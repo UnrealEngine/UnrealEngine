@@ -32,6 +32,7 @@
 #include "Misc/Paths.h"
 #include "UObject/Package.h"
 #include "ProceduralVegetation.h"
+#include "PVWindSettings.h"
 #include "SkinnedAssetCompiler.h"
 #include "StaticMeshCompiler.h"
 #include "GeometryCollection/Facades/CollectionConstraintOverrideFacade.h"
@@ -801,7 +802,8 @@ namespace PV::Export::Internal
 	void ExportCollectionToSkeletalMesh(
 		TObjectPtr<USkeletalMesh> ExportMesh,
 		const FManagedArrayCollection& Collection,
-		ENaniteShapePreservation ShapePreservation,
+		const ENaniteShapePreservation& InShapePreservation,
+		const TObjectPtr<UPVWindSettings> InWindSettings,
 		bool bBuildNaniteAssemblies,
 		const FStatusReportCallback& StatusReportCallback
 	)
@@ -809,9 +811,9 @@ namespace PV::Export::Internal
 		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::ExportCollectionToSkeletalMesh);
 
 		const auto UpdateStatus = [&](EExportMeshStatus NewStatus)
-		{
-			StatusReportCallback(CalculateExpectedWork(NewStatus, bBuildNaniteAssemblies, true), GetStatusText(NewStatus, bBuildNaniteAssemblies, true));
-		};
+			{
+				StatusReportCallback(CalculateExpectedWork(NewStatus, bBuildNaniteAssemblies, true), GetStatusText(NewStatus, bBuildNaniteAssemblies, true));
+			};
 
 		FManagedArrayCollection ExportedCollection;
 		TObjectPtr<UDynamicMesh> DynamicMesh;
@@ -903,7 +905,8 @@ namespace PV::Export::Internal
 			UpdateStatus(EExportMeshStatus::CopyingMeshDataToOutputMesh);
 
 #if WITH_EDITORONLY_DATA
-			FGeometryScriptCopyMeshToAssetOptions Options = GetCopyMeshToAssetOptions(Materials, ExportMesh->GetNaniteSettings(), ShapePreservation);
+			FGeometryScriptCopyMeshToAssetOptions Options = GetCopyMeshToAssetOptions(Materials, ExportMesh->GetNaniteSettings(), InShapePreservation);
+		
 #else
 			FGeometryScriptCopyMeshToAssetOptions Options = GetCopyMeshToAssetOptions(Materials);
 #endif
@@ -985,17 +988,34 @@ namespace PV::Export::Internal
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(DynamicWind);
 
+			bool bWindDataExist = ExportMesh->HasAssetUserDataOfClass(UDynamicWindSkeletalData::StaticClass());
+			bool bOverwriteWindSettings = InWindSettings ? InWindSettings->bOverwriteExisting : false;
 			UpdateStatus(EExportMeshStatus::ImportingDynamicWind);
-
+			
 			FDynamicWindSkeletalImportData ImportData;
 			BuildWindImportData(ImportData, ExportedCollection, BoneNodes);
+
+			if (InWindSettings)
+			{
+				ImportData.SimulationGroups = InWindSettings->SimulationGroupData;
+			}
+		
+			if (bWindDataExist && !bOverwriteWindSettings)
+			{
+				//Get Existing WindSettings
+				UDynamicWindSkeletalData* WindSkeletalData = Cast<UDynamicWindSkeletalData>(ExportMesh->GetAssetUserDataOfClass(UDynamicWindSkeletalData::StaticClass()));
+				if (WindSkeletalData)
+				{
+					ImportData.SimulationGroups = WindSkeletalData->SimulationGroups;
+				}
+			}
 
 			if (!DynamicWind::ImportSkeletalData(*ExportMesh, ImportData))
 			{
 				UE_LOG(LogProceduralVegetation, Warning, TEXT("Failed to build wind data"));
 			}
 		}
-		
+
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(BuildSkinnedMesh);
 			UpdateStatus(EExportMeshStatus::BuildingMesh);
@@ -1221,6 +1241,7 @@ namespace PV::Export
 				ExportMesh,
 				Collection,
 				ExportParams.NaniteShapePreservation,
+				ExportParams.WindSettings,
 				bCreateNaniteFoliage,
 				StatusReportCallback
 			);

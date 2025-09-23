@@ -7,6 +7,7 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Materials/MaterialInterface.h"
 #include "Facades/PVBoneFacade.h"
+#include "PVWindSettings.h"
 #include "PVExportHelper.generated.h"
 
 class UInstancedStaticMeshComponent;
@@ -37,7 +38,7 @@ struct PROCEDURALVEGETATION_API FPVExportParams
 	FName MeshName;
 
 	UPROPERTY(EditAnywhere, Category = "Export", Meta = (DisplayName = "Export Mesh Type", Tooltip="Static Mesh or Skeletal Mesh."))
-	EPVExportMeshType ExportMeshType = EPVExportMeshType::StaticMesh;
+	EPVExportMeshType ExportMeshType = EPVExportMeshType::SkeletalMesh;
 
 	UPROPERTY(EditAnywhere, Category = "Export", Meta = (DisplayName = "Create Nanite Foliage", Tooltip="Add Nanite foliage support for the exported mesh."))
 	bool bCreateNaniteFoliage = true;
@@ -45,12 +46,17 @@ struct PROCEDURALVEGETATION_API FPVExportParams
 	UPROPERTY(EditAnywhere, Category = "Export", Meta = (DisplayName = "Nanite Shape Preservation Method", Tooltip="Shape preservation setting to be used in nanite settings."))
 	ENaniteShapePreservation NaniteShapePreservation = ENaniteShapePreservation::Voxelize;
 
-	void Initialize(const FString& InAssetPath, const FString& InName)
+	UPROPERTY(EditAnywhere, Category = "Export", Meta = (EditCondition = "ExportMeshType == EPVExportMeshType::SkeletalMesh"))
+	TObjectPtr<UPVWindSettings> WindSettings;
+
+	void Initialize(const FString& InAssetPath, const FString& InName, const FString& InDefaultWindSettingsPath)
 	{
 		FString DefaultDirectory = FPaths::GetPath(InAssetPath);
 		ContentBrowserFolder.Path = DefaultDirectory;
 		
 		MeshName = FName(InName);
+
+		WindSettings = LoadObject<UPVWindSettings>(nullptr, InDefaultWindSettingsPath);
 	}
 
 	FString GetOutputObjectPath() const
@@ -109,7 +115,7 @@ namespace PV::Export::Internal
 	void ExportCollectionToSkeletalMesh(
 		TObjectPtr<USkeletalMesh> ExportMesh,
 		const FManagedArrayCollection& Collection,
-		ENaniteShapePreservation ShapePreservation,
+		const FPVExportParams& ExportParams,
 		bool bBuildNaniteAssemblies
 	);
 
