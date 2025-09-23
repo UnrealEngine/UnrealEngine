@@ -361,6 +361,7 @@ FCounterAtomicInt		GCachePutExistingCount(TEXT("Ias/CachePutExistingCount"), Tra
 FCounterAtomicInt		GCachePutRejectCount(TEXT("Ias/CachePutRejectCount"), TraceCounterDisplayHint_None);
 FCounterAtomicInt		GCacheCachedBytes(TEXT("Ias/CacheCachedBytes"), TraceCounterDisplayHint_Memory);
 FCounterAtomicInt		GCacheWrittenBytes(TEXT("Ias/CacheWrittenBytes"), TraceCounterDisplayHint_Memory);
+FCounterFloat			GCacheSuspendedSeconds(TEXT("Ias/CacheSuspendedSeconds"), TraceCounterDisplayHint_None);
 int64					GCacheMaxBytes = 0;
 FCounterAtomicInt		GCachePendingBytes(TEXT("Ias/CachePendingBytes"), TraceCounterDisplayHint_Memory);
 FCounterAtomicInt		GCacheReadBytes(TEXT("Ias/CacheReadBytes"), TraceCounterDisplayHint_Memory);
@@ -829,6 +830,11 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 			CachingText << TEXT(" | Read: ") << FText::AsMemory(GCacheReadBytes.Get()).ToString();
 			CachingText << TEXT(" (") << GCacheGetCount.Get() << TEXT(")");
 			CachingText << TEXT(" (Boot: ") << GCacheBootMs << TEXT("ms)");
+			const double SuspendedSeconds = GCacheSuspendedSeconds.Get();
+			if (SuspendedSeconds > 0.0)
+			{
+				CachingText << FString::Printf(TEXT(" (Suspended: %.2lfs)"), SuspendedSeconds);
+			}
 		}
 		else
 		{
@@ -1202,6 +1208,11 @@ void FOnDemandIoBackendStats::OnCacheWriteBytes(uint64 WriteSize)
 void FOnDemandIoBackendStats::OnCacheSetMaxBytes(uint64 TotalSize)
 {
 	GCacheMaxBytes = TotalSize;
+}
+
+void FOnDemandIoBackendStats::OnCacheSuspended(double Seconds)
+{
+	GCacheSuspendedSeconds.Set(Seconds);
 }
 
 void FOnDemandIoBackendStats::OnHttpDistributedEndpointResolved()
