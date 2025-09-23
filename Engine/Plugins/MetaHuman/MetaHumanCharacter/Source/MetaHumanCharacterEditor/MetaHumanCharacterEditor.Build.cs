@@ -89,6 +89,7 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"MetaHumanCharacterPalette",
 			"MetaHumanCharacterPaletteEditor",
 			"MetaHumanDefaultPipeline",
+			"MetaHumanSDKEditor",
 			"InterchangeDNA",
 			"HTTP",
 			"MetaHumanSDKRuntime",

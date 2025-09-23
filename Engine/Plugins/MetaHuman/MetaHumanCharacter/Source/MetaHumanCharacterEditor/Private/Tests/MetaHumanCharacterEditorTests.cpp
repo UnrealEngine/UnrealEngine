@@ -34,6 +34,8 @@
 #include "MetaHumanRigEvaluatedState.h"
 #include "Cloud/MetaHumanTextureSynthesisServiceRequest.h"
 #include "Cloud/MetaHumanARServiceRequest.h"
+#include "Cloud/MetaHumanTDSUtils.h"
+#include "Cloud/MetaHumanCloudServicesSettings.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
 
@@ -289,6 +291,29 @@ static bool CheckSynthesizedTexturesInFaceMaterial(const UMaterialInterface* Fac
 	}
 
 	return Character->SynthesizedFaceTextures[TextureType].Get() == Cast<UTexture2D>(OutTexture);
+}
+
+static TUniquePtr<UE::MetaHuman::TDSUtils::FScopedExchangeCodeHandler> MakeTDSScopedExchangeCodeHandler()
+{
+	FString TemplateHost;
+
+	if (FParse::Value(FCommandLine::Get(), TEXT("-TdsTemplateHost="), TemplateHost))
+	{
+		FString TemplateName;
+
+		if (FParse::Value(FCommandLine::Get(), TEXT("-TdsTemplateName="), TemplateName))
+		{
+			const UMetaHumanCloudServicesSettings* Settings = GetDefault<UMetaHumanCloudServicesSettings>();
+
+			return MakeUnique<UE::MetaHuman::TDSUtils::FScopedExchangeCodeHandler>(
+				TemplateHost,
+				TemplateName,
+				Settings->ProdEosConstants.ClientCredentialsId
+			);
+		}
+	}
+
+	return {};
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorTest, "MetaHumanCreator.Character.AssetCreation", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter);
@@ -856,13 +881,22 @@ bool FMetaHumanTextureSynthesisServiceTests::RunTest(const FString& InParams)
 		{ EFaceTextureType::Normal_Animated_WM3, TestResolution },
 		{ EFaceTextureType::Cavity, TestResolution },
 	};
-	TextureSynthesisServiceRequest->RequestTexturesAsync(MakeConstArrayView<FFaceTextureRequestParams>(TextureTypesToRequest.GetData(), TextureTypesToRequest.Num()));
 
-	while (!LocalState->bDone)
 	{
-		FHttpModule::Get().GetHttpManager().Tick(0.1f);
-		FPlatformProcess::Sleep(0.05f);
+		// Do TDS authentication, if requested
+		TUniquePtr<UE::MetaHuman::TDSUtils::FScopedExchangeCodeHandler> ScopedExchangeHandler = MakeTDSScopedExchangeCodeHandler();
+		UTEST_TRUE("Exchange code succesfully generated", !ScopedExchangeHandler.IsValid() || ScopedExchangeHandler->HasExchangeCode());
+
+		TextureSynthesisServiceRequest->RequestTexturesAsync(MakeConstArrayView<FFaceTextureRequestParams>(TextureTypesToRequest.GetData(), TextureTypesToRequest.Num()));
+
+		while (!LocalState->bDone)
+		{
+			FHttpModule::Get().GetHttpManager().Tick(0.1f);
+			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+			FPlatformProcess::Sleep(0.05f);
+		}
 	}
+
 	UTEST_TRUE("Didn't get all the textures, missing, invalid, or dupes", LocalState->ResultCode==EMetaHumanServiceRequestResult::Ok);
 	return true;
 }
@@ -919,14 +953,20 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 	UTEST_NOT_NULL_EXPR(CharacterActor.GetObject());
 	UTEST_NOT_SAME_PTR("MetaHuman Character Actor Face Skeletal Mesh", CharacterActor->GetFaceComponent()->GetSkeletalMeshAsset(), FaceArchetypeMesh);
 	
-	// Reset the character to set a face state and autorig with blend shapes
-	MetaHumanCharacterSubsystem->ResetCharacterFace(Character);
-	MetaHumanCharacterSubsystem->RequestAutoRigging(Character, FMetaHumanCharacterAutoRiggingRequestParams
-													{
-														.RigType = EMetaHumanRigType::JointsAndBlendShapes,
-														.bReportProgress = false,
-														.bBlocking = true
-													});
+	{
+		// Do TDS authentication, if requested
+		TUniquePtr<UE::MetaHuman::TDSUtils::FScopedExchangeCodeHandler> ScopedExchangeHandler = MakeTDSScopedExchangeCodeHandler();
+		UTEST_TRUE("Exchange code succesfully generated", !ScopedExchangeHandler.IsValid() || ScopedExchangeHandler->HasExchangeCode());
+
+		// Reset the character to set a face state and autorig with blend shapes
+		MetaHumanCharacterSubsystem->ResetCharacterFace(Character);
+		MetaHumanCharacterSubsystem->RequestAutoRigging(Character, FMetaHumanCharacterAutoRiggingRequestParams
+														{
+															.RigType = EMetaHumanRigType::JointsAndBlendShapes,
+															.bReportProgress = false,
+															.bBlocking = true
+														});
+	}
 
 	// Fetch updated DNA.
 	UserData = CharacterActor->GetFaceComponent()->GetSkeletalMeshAsset()->GetAssetUserDataOfClass(UDNAAsset::StaticClass());

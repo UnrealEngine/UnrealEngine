@@ -129,14 +129,17 @@ namespace UE::MetaHuman::Authentication
 	void EOS_CALL CreateUserCallbackInfo(const EOS_Connect_CreateUserCallbackInfo* Info)
 	{
 		FScopedCallbackContext ScopedCallbackContext(Info);
-		if( FClientState* ClientState = ScopedCallbackContext->ClientState)
+		FClientState* ClientState = ScopedCallbackContext->ClientState;
+		check(ClientState);
+		if (ClientState->OuterClient.IsValid())
 		{
-			if (ClientState->OuterClient.IsValid())
+			if (Info->ResultCode == EOS_EResult::EOS_Success)
 			{
-				if (Info->ResultCode == EOS_EResult::EOS_Success)
-				{
-					ScopedCallbackContext->OnLoginCompleteDelegate.ExecuteIfBound(ClientState->OuterClient.ToSharedRef());
-				}
+				ScopedCallbackContext->OnLoginCompleteDelegate.ExecuteIfBound(ClientState->OuterClient.ToSharedRef());
+			}
+			else
+			{
+				ScopedCallbackContext->OnLoginFailedDelegate.ExecuteIfBound();
 			}
 		}
 	}
@@ -160,6 +163,10 @@ namespace UE::MetaHuman::Authentication
 
 				EOS_HConnect ConnectHandle = EOS_Platform_GetConnectInterface(*ClientState->PlatformHandle);
 				EOS_Connect_CreateUser(ConnectHandle, &Options, ScopedCallbackContext.Release(), CreateUserCallbackInfo);
+			}
+			else
+			{
+				ScopedCallbackContext->OnLoginFailedDelegate.ExecuteIfBound();
 			}
 		}
 	}
@@ -271,6 +278,7 @@ namespace UE::MetaHuman::Authentication
 		CallbackContext.Reset(FCallbackContext::Get(Data));
 
 		FClientState* ClientState = CallbackContext->ClientState;
+		check(ClientState);
 		if (ClientState->OuterClient.IsValid())
 		{
 			if (Data->ResultCode == EOS_EResult::EOS_Success)
