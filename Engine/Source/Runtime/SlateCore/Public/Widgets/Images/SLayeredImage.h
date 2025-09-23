@@ -7,6 +7,12 @@
 
 struct FSlateIcon;
 
+template <>
+struct TWidgetTypeTraits<class SLayeredImage>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** A slate widget to draw an arbitrary number of images over top of each other */
 class SLayeredImage : public SImage
 {
