@@ -658,7 +658,7 @@ namespace AutomatedPerfTest
 			var DetailedReportPath = Path.Combine(ReportPath, "Detailed");
 			string[] CsvGenerationArgs = new[]
 			{
-				 $"{ToolPath.FullName}",
+				 $"\"{ToolPath.FullName}\"",
 				 $"-csvdir \"{NewestDir}\"",
 				 $"-reportType \"{ReportType}\"",
 				 $"-o \"{DetailedReportPath}\"",
