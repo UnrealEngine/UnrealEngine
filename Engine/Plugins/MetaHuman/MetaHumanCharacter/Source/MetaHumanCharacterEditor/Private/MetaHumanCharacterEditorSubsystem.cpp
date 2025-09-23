@@ -3068,7 +3068,7 @@ void UMetaHumanCharacterEditorSubsystem::RequestTextureSources(UMetaHumanCharact
 		return;
 	}
 
-	if (!IsValid(InCharacter))
+	if (!IsObjectAddedForEditing(InCharacter))
 	{
 		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "RequestTextureSources called with {Character} that is not added for editing", InCharacter->GetName());
 		return;
