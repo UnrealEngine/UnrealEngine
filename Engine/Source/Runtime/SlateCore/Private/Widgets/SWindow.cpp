@@ -1569,7 +1569,8 @@ EWindowActivationPolicy SWindow::ActivationPolicy() const
 /** @return true if the window accepts input; false if the window is non-interactive */
 bool SWindow::AcceptsInput() const
 {
-	return Type != EWindowType::CursorDecorator && (Type != EWindowType::ToolTip || !FSlateApplicationBase::Get().IsWindowHousingInteractiveTooltip(SharedThis(this)));
+	return bAcceptsInput && Type != EWindowType::CursorDecorator
+		&& (Type != EWindowType::ToolTip || !FSlateApplicationBase::Get().IsWindowHousingInteractiveTooltip(SharedThis(this)));
 }
 
 /** @return true if the user decides the size of the window; false if the content determines the size of the window */
@@ -2046,6 +2047,7 @@ SWindow::SWindow()
 	, bShouldPreserveAspectRatio( false )
 	, bManualManageDPI( false )
 	, bAllowFastUpdate( false )
+	, bAcceptsInput( true )
 	, WindowActivationPolicy( EWindowActivationPolicy::Always )
 	, InitialDesiredScreenPosition( FVector2f::ZeroVector )
 	, InitialDesiredSize( FVector2f::ZeroVector )
