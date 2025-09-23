@@ -35,7 +35,9 @@ void UNiagaraStatelessModule_AddVelocity::BuildEmitterData(const FNiagaraStatele
 
 		PhysicsBuildData.bConeVelocity = true;
 		PhysicsBuildData.ConeCoordinateSpace = CoordinateSpace;
-		PhysicsBuildData.ConeQuat = FQuat4f(ConeRotation.Quaternion());
+		PhysicsBuildData.bUseConeConeRotator = ConeRotationType == ENSM_ConeRotationType::Rotation;
+		PhysicsBuildData.ConeRotator = ConeRotationType == ENSM_ConeRotationType::Rotation ? BuildContext.ConvertDistributionToRange(ConeRotation, FRotator3f::ZeroRotator) : FNiagaraStatelessRangeRotator(FRotator3f::ZeroRotator);
+		PhysicsBuildData.ConeDirection = ConeRotationType == ENSM_ConeRotationType::Direction ? BuildContext.ConvertDistributionToRange(ConeDirection, FVector3f::ZAxisVector) : FNiagaraStatelessRangeVector3(FVector3f::ZAxisVector);
 		PhysicsBuildData.ConeVelocityRange = BuildContext.ConvertDistributionToRange(ConeVelocityDistribution, 0.0f);
 		PhysicsBuildData.ConeOuterAngle = ConeAngle;
 		PhysicsBuildData.ConeInnerAngle = InnerCone;
@@ -67,7 +69,26 @@ void UNiagaraStatelessModule_AddVelocity::DrawDebug(const FNiagaraStatelessDrawD
 
 		case ENSM_VelocityType::InCone:
 		{
-			const FQuat ConeQuat = DrawDebugContext.TransformRotation(FQuat4f(ConeRotation.Quaternion()));
+			FQuat4f LocalConeQuat;
+			if (ConeRotationType == ENSM_ConeRotationType::Rotation)
+			{
+				if (ConeRotation.IsBinding())
+				{
+					return;
+				}
+
+				LocalConeQuat = ConeRotation.CalculateRange().Min.Quaternion();
+			}
+			else
+			{
+				if (ConeDirection.IsBinding())
+				{
+					return;
+				}
+				LocalConeQuat = NiagaraStateless::DirectionToQuat(ConeDirection.CalculateRange().Min);
+			}
+
+			const FQuat ConeQuat = DrawDebugContext.TransformRotation(LocalConeQuat);
 			const float ConeHAngle = ConeAngle / 2.0f;
 
 			TOptional<float> InnerConeHAngle;

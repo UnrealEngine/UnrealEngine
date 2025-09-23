@@ -10,11 +10,18 @@
 #include "NiagaraStatelessModule_AddVelocity.generated.h"
 
 UENUM()
-enum class ENSM_VelocityType
+enum class ENSM_VelocityType : uint8
 {
 	Linear,			// Velocity Min / Max -> Velocity Speed Scale
 	FromPoint,		// Min / Max / Origin
 	InCone,			// Max, Min, Cone| Cone Axis, Cone Angle, Inner Cone
+};
+
+UENUM()
+enum class ENSM_ConeRotationType : uint8
+{
+	Rotation,
+	Direction,
 };
 
 // Add to the velocity applied to all particles
@@ -34,8 +41,13 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (DisplayName = "Cone Velocity", EditConditionHides, EditCondition = "VelocityType == ENSM_VelocityType::InCone"))
 	FNiagaraDistributionRangeFloat ConeVelocityDistribution = FNiagaraDistributionRangeFloat(500.0f);
-	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (EditConditionHides, EditCondition = "VelocityType == ENSM_VelocityType::InCone"))
-	FRotator ConeRotation = FRotator::ZeroRotator;
+	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (SegmentedDisplay, EditConditionHides, EditCondition = "VelocityType == ENSM_VelocityType::InCone"))
+	ENSM_ConeRotationType ConeRotationType = ENSM_ConeRotationType::Rotation;
+	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (EditConditionHides, EditCondition = "VelocityType == ENSM_VelocityType::InCone && ConeRotationType == ENSM_ConeRotationType::Rotation", DisableRangeDistribution, DisableUniformDistribution))
+	FNiagaraDistributionRangeRotator ConeRotation = FNiagaraDistributionRangeRotator(FRotator3f::ZeroRotator);
+	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (EditConditionHides, EditCondition = "VelocityType == ENSM_VelocityType::InCone && ConeRotationType == ENSM_ConeRotationType::Direction", DisableRangeDistribution, DisableUniformDistribution))
+	FNiagaraDistributionRangeVector3 ConeDirection = FNiagaraDistributionRangeVector3(FVector3f::ZAxisVector);
+
 	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (EditConditionHides, EditCondition = "VelocityType == ENSM_VelocityType::InCone", ClampMin = "0.0", ClampMax = "360.0", UIMin = "0.0", UIMax = "360.0"))
 	float ConeAngle = 45.0f;
 	UPROPERTY(EditAnywhere, Category = "Parameters", meta = (EditConditionHides, EditCondition = "VelocityType == ENSM_VelocityType::InCone", ClampMin = "0.0", ClampMax = "360.0", UIMin = "0.0", UIMax = "360.0"))

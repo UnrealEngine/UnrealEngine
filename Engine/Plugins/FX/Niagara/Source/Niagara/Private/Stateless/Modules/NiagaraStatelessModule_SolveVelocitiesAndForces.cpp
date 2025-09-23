@@ -119,7 +119,7 @@ namespace NiagaraStatelessModuleSolveVelocitiesAndForcesPrivate
 					VelocityScale *= FMath::Lerp(1.0f, pf, Parameters->SolveVelocitiesAndForces_ConeVelocityFalloff);
 				}
 
-				InitialVelocity += ModuleBuiltData->PhysicsData.ConeQuat.RotateVector(Direction) * VelocityScale;
+				InitialVelocity += Parameters->SolveVelocitiesAndForces_ConeQuat.RotateVector(Direction) * VelocityScale;
 			}
 
 			if (Parameters->SolveVelocitiesAndForces_PointVelocityEnabled != 0)
@@ -216,7 +216,18 @@ void UNiagaraStatelessModule_SolveVelocitiesAndForces::SetShaderParameters(const
 
 	Parameters->SolveVelocitiesAndForces_ConeVelocityEnabled = PhysicsData.bConeVelocity ? 1 : 0;
 	{
-		Parameters->SolveVelocitiesAndForces_ConeQuat				= SpaceTransforms.TransformRotation(PhysicsData.ConeCoordinateSpace, PhysicsData.ConeQuat);
+		FQuat4f LocalConeQuat;
+		if (PhysicsData.bUseConeConeRotator)
+		{
+			LocalConeQuat = SetShaderParameterContext.ConvertRangeToValue(PhysicsData.ConeRotator).Quaternion();
+		}
+		else
+		{
+			const FVector3f ConeDirection = SetShaderParameterContext.ConvertRangeToValue(PhysicsData.ConeDirection);
+			LocalConeQuat = NiagaraStateless::DirectionToQuat(ConeDirection);
+		}
+
+		Parameters->SolveVelocitiesAndForces_ConeQuat				= SpaceTransforms.TransformRotation(PhysicsData.ConeCoordinateSpace, LocalConeQuat);
 		SetShaderParameterContext.ConvertRangeToScaleBias(PhysicsData.ConeVelocityRange, Parameters->SolveVelocitiesAndForces_ConeVelocityScale, Parameters->SolveVelocitiesAndForces_ConeVelocityBias);
 		Parameters->SolveVelocitiesAndForces_ConeAngleScale			= (PhysicsData.ConeOuterAngle - PhysicsData.ConeInnerAngle) * (UE_PI / 360.0f);
 		Parameters->SolveVelocitiesAndForces_ConeAngleBias			= PhysicsData.ConeInnerAngle * (UE_PI / 360.0f);
