@@ -322,6 +322,11 @@ namespace Nanite
 	extern void ListStatFilters(FSceneRenderer* SceneRenderer);
 }
 
+namespace RayTracingDebug
+{
+	extern bool UseInlineHardwareRayTracing(const FSceneViewFamily& ViewFamily);
+}
+
 DECLARE_CYCLE_STAT(TEXT("InitViews Intentional Stall"), STAT_InitViews_Intentional_Stall, STATGROUP_InitViews);
 
 DECLARE_CYCLE_STAT(TEXT("DeferredShadingSceneRenderer UpdateDownsampledDepthSurface"), STAT_FDeferredShadingSceneRenderer_UpdateDownsampledDepthSurface, STATGROUP_SceneRendering);
@@ -1027,7 +1032,8 @@ void FDeferredShadingSceneRenderer::SetupRayTracingRenderingData(FRDGBuilder& Gr
 		}
 		
 		if (Lumen::AnyLumenHardwareInlineRayTracingPassEnabled(Scene, View)
-			|| MegaLights::UseInlineHardwareRayTracing(ViewFamily))
+			|| MegaLights::UseInlineHardwareRayTracing(ViewFamily)
+			|| RayTracingDebug::UseInlineHardwareRayTracing(ViewFamily))
 		{
 			bAnyInlineHardwareRayTracingPassEnabled = true;
 		}

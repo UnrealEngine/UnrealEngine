@@ -29,6 +29,31 @@
 
 DECLARE_GPU_STAT(RayTracingDebug);
 
+static uint32 GetRaytracingDebugViewModeID(const FSceneView& View);
+
+namespace RayTracingDebug
+{
+	bool UseInlineHardwareRayTracing(const FSceneViewFamily& ViewFamily)
+	{
+		if (ViewFamily.Views.IsEmpty() || !ViewFamily.EngineShowFlags.RayTracingDebug)
+		{
+			return false;
+		}
+
+		// Any of the views require inline raytracing
+		for (const FSceneView* View : ViewFamily.Views)
+		{
+			if (View && ShouldRenderRayTracingEffect(true, ERayTracingPipelineCompatibilityFlags::Inline, *View) 
+				&& RayTracingDebugModeSupportsInline(GetRaytracingDebugViewModeID(*View)))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+}
+
 TAutoConsoleVariable<int32> CVarRayTracingVisualizePickerDomain(
 	TEXT("r.RayTracing.Visualize.PickerDomain"),
 	0,
@@ -185,6 +210,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FRayTracingDebugParameters, )
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FRayTracingLightGrid, LightGridPacked)
 	SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<int>, SubstrateDebugDataUAV)
+	// Inline data
+	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, RayTracingSceneMetadata)
 END_SHADER_PARAMETER_STRUCT()
 
 class FRayTracingDebugRGS : public FGlobalShader
@@ -258,6 +285,9 @@ class FRayTracingDebugCS : public FGlobalShader
 
 		OutEnvironment.SetDefine(TEXT("INLINE_RAY_TRACING_THREAD_GROUP_SIZE_X"), ThreadGroupSizeX);
 		OutEnvironment.SetDefine(TEXT("INLINE_RAY_TRACING_THREAD_GROUP_SIZE_Y"), ThreadGroupSizeY);
+	
+		// Nanite RayTracing
+		OutEnvironment.SetDefine(TEXT("VF_SUPPORTS_PRIMITIVE_SCENE_DATA"), 1);
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -1723,6 +1753,8 @@ void RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FScene& Scene, const
 	SharedParameters.TopKMostHitInstances = CVarRayTracingVisualizeHitCountTopKHits.GetValueOnRenderThread();
 	SharedParameters.NumTotalInstances = NumInstances;
 	ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, SharedParameters.ShaderPrintUniformBuffer);
+
+	SharedParameters.RayTracingSceneMetadata = View.InlineRayTracingBindingDataBuffer ? GraphBuilder.CreateSRV(View.InlineRayTracingBindingDataBuffer) : nullptr;
 
 	FSubstrateViewDebugData::FTransientPixelDebugBuffer SubstratePixelDebugBuffer;
 	if (bSubstratePixelDebugEnable)

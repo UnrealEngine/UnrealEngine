@@ -19,6 +19,7 @@
 #include "../Substrate/Substrate.ush"
 #include "../Substrate/SubstrateEvaluation.ush"
 #include "../Substrate/SubstrateVisualizeCommon.ush"
+#include "../Nanite/NaniteRayTrace.ush"
 #include "/Engine/Shared/SubstrateVisualizeDefinitions.h"
 
 #include "RayTracingDebugUtils.ush"
@@ -31,6 +32,10 @@ RWTexture2D<float> OutputDepth;
 
 RaytracingAccelerationStructure TLAS;
 RaytracingAccelerationStructure FarFieldTLAS;
+
+#if RAYTRACING_DEBUG_INLINE
+	StructuredBuffer<FRayTracingSceneMetadataRecord> RayTracingSceneMetadata;
+#endif
 
 uint VisualizationMode;
 uint PickerDomain;
@@ -268,10 +273,45 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 	const FInstanceSceneData InstanceSceneData = GetInstanceSceneData(GPUSceneInstanceId);
 
 	Payload.InstanceHash = MurmurAdd(InstanceSceneData.PrimitiveId, InstanceSceneData.RelativeId);
-
 	Payload.TriangleIndex = TraceRayResult.PrimitiveIndex;
 
-	Payload.WorldNormal = TraceRayResult.WorldGeometryNormal;
+	float3 WorldNormal;
+#if PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_NORMALS
+	WorldNormal = TraceRayResult.WorldGeometryNormal;
+#elif PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
+	// NANITE_RAY_TRACING
+	FPrimitiveSceneData PrimitiveData = GetPrimitiveData(InstanceSceneData.PrimitiveId);
+	if (PrimitiveData.NaniteRayTracingDataOffset != uint(-1))
+	{
+		const uint HitGroupFirstPrimitive = GetInlineRayTracingHitGroupFirstPrimitive(
+			RayTracingSceneMetadata,
+			TraceRayResult.InstanceContributionToHitGroupIndex,
+			RAY_TRACING_NUM_SHADER_SLOTS,
+			TraceRayResult.GeometryIndex
+		);
+					
+		float3 LocalEdges[2];
+		GetNaniteTriangleEdges(PrimitiveData.NaniteRayTracingDataOffset + HitGroupFirstPrimitive + TraceRayResult.PrimitiveIndex, PrimitiveData.NaniteAssemblyTransformOffset, LocalEdges[0], LocalEdges[1]);
+
+		float3 LocalNormal = cross(LocalEdges[1], LocalEdges[0]);
+		WorldNormal = normalize(mul(LocalNormal, (float3x3)TraceRayResult.WorldToObject3x4));
+	}
+	else
+	{
+		FTriangleBaseAttributes Attributes = LoadInlineRayTracingTriangleAttributes(
+			RayTracingSceneMetadata,
+			TraceRayResult.InstanceContributionToHitGroupIndex,
+			RAY_TRACING_NUM_SHADER_SLOTS,
+			TraceRayResult.GeometryIndex,
+			TraceRayResult.PrimitiveIndex
+		);
+		float3 LocalNormal = cross(Attributes.LocalPositions[2] - Attributes.LocalPositions[0], Attributes.LocalPositions[1] - Attributes.LocalPositions[0]);
+		WorldNormal = normalize(mul(LocalNormal, (float3x3)TraceRayResult.WorldToObject3x4));	
+	}
+#else // !PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
+	WorldNormal = 0.0f;
+#endif // !PLATFORM_SUPPORTS_INLINE_RAY_TRACING_TRIANGLE_ATTRIBUTES
+	Payload.WorldNormal = WorldNormal;
 	Payload.InstanceIndex = TraceRayResult.InstanceIndex;
 	Payload.GeometryIndex = TraceRayResult.GeometryIndex;
 	Payload.ScenePrimitiveIndex = InstanceSceneData.PrimitiveId;
@@ -301,6 +341,9 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 		default:
 		case RAY_TRACING_DEBUG_VIZ_INSTANCES:
 			Result.rgb = InstanceColor;
+			break;
+		case RAY_TRACING_DEBUG_VIZ_WORLD_NORMAL:
+			Result.rgb = float3(Payload.WorldNormal * 0.5 + 0.5);
 			break;
 		case RAY_TRACING_DEBUG_VIZ_TRIANGLE_HITCOUNT:
 			Result.rgb = ColorMapTurbo(Payload.TriangleHitCountPerRay / TriangleHitCountMaxThreshold);
@@ -363,7 +406,7 @@ float4 DebugRayTracingInstance(FRayDesc Ray, out float OutDepth)
 		const float FakeLighting = dot(Payload.WorldNormal, normalize(float3(1.0f, 1.0f, 1.0f)));
 		const float FakeLightingScale = (VisualizationMode == RAY_TRACING_DEBUG_VIZ_INSTANCE_OVERLAP) ? 0.5f : 0.3f;
 		const float FakeLightingBias = (VisualizationMode == RAY_TRACING_DEBUG_VIZ_INSTANCE_OVERLAP) ? 0.5f : 0.7f;
-		const int NoFakeLighting = (VisualizationMode == RAY_TRACING_DEBUG_VIZ_TRIANGLE_HITCOUNT) || (VisualizationMode == RAY_TRACING_DEBUG_VIZ_HITCOUNT_PER_INSTANCE);
+		const int NoFakeLighting = (VisualizationMode == RAY_TRACING_DEBUG_VIZ_TRIANGLE_HITCOUNT) || (VisualizationMode == RAY_TRACING_DEBUG_VIZ_HITCOUNT_PER_INSTANCE) || (VisualizationMode == RAY_TRACING_DEBUG_VIZ_WORLD_NORMAL);
 
 		if (!NoFakeLighting)
 		{
