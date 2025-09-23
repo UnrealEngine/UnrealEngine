@@ -709,7 +709,9 @@ void UTakeRecorderSubsystemImplementation::ImportPreset(const FAssetData& InPres
 
 bool UTakeRecorderSubsystemImplementation::IsReviewing() const
 {
-	return !IsRecording() && (TakeMetaData && TakeMetaData->Recorded() && GetTakeRecorderMode() != ETakeRecorderMode::RecordIntoSequence);
+	return !IsRecording() && SuppliedLevelSequence &&
+		(TakeMetaData && TakeMetaData->Recorded()
+			&& GetTakeRecorderMode() != ETakeRecorderMode::RecordIntoSequence);
 }
 
 bool UTakeRecorderSubsystemImplementation::IsRecording() const
