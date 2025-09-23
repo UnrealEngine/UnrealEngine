@@ -111,7 +111,7 @@ void SetMobileBasePassDepthState(
 			0x00, 0xff >::GetRHI());
 	}
 
-	uint8 ReceiveDecals = (PrimitiveSceneProxy && !PrimitiveSceneProxy->ReceivesDecals() ? 0x01 : 0x00);
+	uint8 ReceiveDecals = (PrimitiveSceneProxy && PrimitiveSceneProxy->ReceivesDecals() ? 0x01 : 0x00);
 	StencilValue |= GET_STENCIL_BIT_MASK(RECEIVE_DECAL, ReceiveDecals);
 
 	if (bUsesDeferredShading)
