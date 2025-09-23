@@ -135,7 +135,7 @@ public:
 #if WITH_EDITOR
 
 	// Cleanup method that can be used to fix the patch's binding to a landscape. An arbitrary landscape
-	// will be bound to if no guid, or landscape is set on the patch.
+	//  will be bound to if no guid, or no landscape is set on the patch.
 	void FixBindings();
 
 	// Allows the patch to update its UI and cached pointer
