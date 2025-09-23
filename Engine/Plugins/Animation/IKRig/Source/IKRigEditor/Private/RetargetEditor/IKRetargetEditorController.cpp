@@ -555,7 +555,7 @@ FName FIKRetargetEditorController::GetChainNameFromBone(const FName& BoneName, E
 {
 	// get an initialized processor
 	const FIKRetargetProcessor* Processor = GetRetargetProcessor();
-	if (!(Processor && Processor->IsInitialized()))
+	if (!Processor)
 	{
 		return NAME_None;
 	}
