@@ -5,10 +5,10 @@
 #include "Engine/AssetUserData.h"
 #include "IAudioParameterTransmitter.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/ObjectSaveContext.h"
 #include "Sound/SoundSubmix.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SoundBase)
-
 
 USoundBase::USoundBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -252,6 +252,7 @@ void USoundBase::PostLoad()
 	{
 		AudioPropertiesSheet->ConditionalPostLoad();
 		BindToPropertySheetChanges();
+		InjectPropertySheet();
 	}
 }
 #endif // WITH_EDITORONLY_DATA
@@ -264,6 +265,15 @@ bool USoundBase::CanBeClusterRoot() const
 bool USoundBase::CanBeInCluster() const
 {
 	return true;
+}
+
+void USoundBase::PreSave(FObjectPreSaveContext SaveContext)
+{
+#if WITH_EDITORONLY_DATA
+	InjectPropertySheet();
+#endif
+	
+	Super::PreSave(SaveContext);
 }
 
 void USoundBase::Serialize(FArchive& Ar)
@@ -279,8 +289,6 @@ void USoundBase::Serialize(FArchive& Ar)
 			SoundConcurrencySettings_DEPRECATED = nullptr;
 		}
 	}
-
-	InjectPropertySheet();
 #endif // WITH_EDITORONLY_DATA
 }
 

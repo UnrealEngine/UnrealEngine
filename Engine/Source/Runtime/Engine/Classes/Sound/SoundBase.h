@@ -107,6 +107,8 @@ public:
 UCLASS(config=Engine, hidecategories=Object, abstract, editinlinenew, BlueprintType, MinimalAPI)
 class USoundBase : public UObject, public IAudioPropertiesSheetAssetUserInterface, public IInterface_AssetUserData
 {
+
+private:
 	GENERATED_UCLASS_BODY()
 
 public:
@@ -276,6 +278,7 @@ public:
 #endif
 	ENGINE_API virtual bool CanBeClusterRoot() const override;
 	ENGINE_API virtual bool CanBeInCluster() const override;
+	ENGINE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;
 
 #if WITH_EDITOR
