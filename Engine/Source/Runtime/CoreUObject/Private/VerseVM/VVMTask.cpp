@@ -253,6 +253,25 @@ bool VTask::CancelChildren(FRunningContext Context)
 	return true;
 }
 
+void VTask::Terminate(FAllocationContext Context)
+{
+	if (TaskGroup)
+	{
+		TaskGroup->RemoveTask(Context, *this);
+	}
+
+	TerminateRecursively(Context);
+}
+
+void VTask::TerminateRecursively(FAllocationContext Context)
+{
+	Phase = EPhase::Canceled;
+	for (VTask* Child = LastChild.Get(); Child; Child = Child->Prev.Get())
+	{
+		Child->TerminateRecursively(Context);
+	}
+}
+
 void VTask::Await(FAllocationContext Context, VTaskNativeHook& Hook)
 {
 	// This function expects to be run in the open

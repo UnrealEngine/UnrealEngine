@@ -104,6 +104,21 @@ bool VTaskGroup::RemoveTaskTransactionally(FAllocationContext, VTask& Task)
 	return bFoundTask;
 }
 
+void VTaskGroup::TerminateAll(FAllocationContext Context)
+{
+	while (VTask* Task = GetAnyTask())
+	{
+		Task->Terminate(Context);
+	}
+}
+
+VTask* VTaskGroup::GetAnyTask()
+{
+	FCellUniqueLock Lock(Mutex);
+	TWeakBarrier<VTask>* Task = ActiveTasks.FindArbitraryElement();
+	return Task ? Task->Get() : nullptr;
+}
+
 } // namespace Verse
 
 #endif // WITH_VERSE_VM

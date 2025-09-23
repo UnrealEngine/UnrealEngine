@@ -40,11 +40,16 @@ struct VTaskGroup : VCell
 	/** Removes a VTask from the group. Supports rollback. Does not terminate or otherwise affect the task itself. Returns true if the VTask was contained in the group. */
 	COREUOBJECT_API bool RemoveTaskTransactionally(FAllocationContext, VTask& Task);
 
+	/** Terminates every VTask in the group. This is not safe to do when VTasks are running; only terminate at the top level, or during unwinding. */
+	COREUOBJECT_API void TerminateAll(FAllocationContext Context);
+
 private:
 	VTaskGroup(FAllocationContext Context)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 	{
 	}
+
+	VTask* GetAnyTask();
 
 	void ConductCensusImpl();
 
