@@ -26,8 +26,6 @@ namespace
 	};
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 FHMCArchiveIngest::FHMCArchiveIngest(const FString& InInputDirectory, 
 									 bool bInShouldCompressDepthFiles, 
 									 bool bInCopyImagesToProject,
@@ -245,7 +243,5 @@ TResult<void, FMetaHumanCaptureError> FHMCArchiveIngest::IngestFiles(const FStop
 
 	return ResultOk;
 }
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

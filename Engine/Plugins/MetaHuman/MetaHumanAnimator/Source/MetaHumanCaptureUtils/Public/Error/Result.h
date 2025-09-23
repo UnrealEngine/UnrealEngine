@@ -29,37 +29,30 @@ public:
     {
     }
 
-	TResult(const TResult& InOther) :
-		Result(InOther.Result)
-	{
-	}
+    TResult(const TResult& InOther) = default;
+    TResult(TResult&& InOther) = default;
 
-	TResult(TResult&& InOther) :
-		Result(MoveTemp(InOther.Result))
-	{
-	}
+    TResult& operator=(const TResult& InOther)
+    {
+        if (&InOther != this)
+        {
+            Result = InOther.Result;
+        }
 
-	TResult& operator=(const TResult& InOther)
-	{
-		if (&InOther != this)
-		{
-			Result = InOther.Result;
-		}
+        return *this;
+    }
 
-		return *this;
-	}
+    TResult& operator=(TResult&& InOther)
+    {
+        if (&InOther != this)
+        {
+            Result = MoveTemp(InOther.Result);
+        }
 
-	TResult& operator=(TResult&& InOther)
-	{
-		if (&InOther != this)
-		{
-			Result = MoveTemp(InOther.Result);
-		}
+        return *this;
+    }
 
-		return *this;
-	}
-
-	~TResult() = default;
+    ~TResult() = default;
 
     bool IsValid() const
     {
@@ -145,45 +138,33 @@ public:
     {
     }
 
-	TResult(const TResult& InOther) :
-		Error(InOther.Error),
-		bIsResultValid(InOther.bIsResultValid)
-	{
-	}
+    TResult(const TResult& InOther) = default;
 
-	TResult(TResult&& InOther) :
-		Error(MoveTemp(InOther.Error)),
-		bIsResultValid(InOther.bIsResultValid)
-	{
-	};
+    TResult(TResult&& InOther) = default;
 
-	TResult& operator=(const TResult& InOther)
-	{
-		if (&InOther != this)
-		{
-			Error = InOther.Error;
-			bIsResultValid = InOther.bIsResultValid;
-		}
+    TResult& operator=(const TResult& InOther)
+    {
+        if (&InOther != this)
+        {
+            Error = InOther.Error;
+            bIsResultValid = InOther.bIsResultValid;
+        }
 
-		return *this;
-	}
+        return *this;
+    }
 
-	TResult& operator=(TResult&& InOther)
-	{
-		if (&InOther != this)
-		{
-			Error = MoveTemp(InOther.Error);
-			bIsResultValid = InOther.bIsResultValid;
-		}
+    TResult& operator=(TResult&& InOther)
+    {
+        if (&InOther != this)
+        {
+            Error = MoveTemp(InOther.Error);
+            bIsResultValid = InOther.bIsResultValid;
+        }
 
-		return *this;
-	}
+        return *this;
+    }
 
-	// We can not use =default here without triggering deprecation warnings on user supplied types.
-	// Ideally we would want those warnings to fire but there appears to be no way to suppress them for internal usage with our deprecated types.
-	~TResult()
-	{
-	}
+    ~TResult() = default;
 
     bool IsValid() const
     {

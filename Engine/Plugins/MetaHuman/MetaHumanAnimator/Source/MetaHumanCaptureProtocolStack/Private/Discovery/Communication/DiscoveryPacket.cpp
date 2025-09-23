@@ -12,25 +12,30 @@ FDiscoveryPacket::FDiscoveryPacket(EMessageType InMessageType, TArray<uint8> InP
 {
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 TProtocolResult<FDiscoveryPacket> FDiscoveryPacket::Deserialize(const TConstArrayView<uint8>& InData)
 {
     if (InData.Num() < Header.Num() + 1)
     {
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         return FCaptureProtocolError(TEXT("Message with incorrect number of bytes arrived"));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
     }
 
     int32 Result = FMemory::Memcmp(InData.GetData(), Header.GetData(), Header.Num());
     if (Result != 0)
     {
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         return FCaptureProtocolError(TEXT("Message with incorrect header arrived"));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
     }
 
 	EMessageType MessageType = ToMessageType(InData[Header.Num()]);
 
 	if (MessageType == EMessageType::Invalid)
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return FCaptureProtocolError(TEXT("Invalid message type field"));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
     FDiscoveryPacket Packet;
@@ -51,7 +56,6 @@ TProtocolResult<TArray<uint8>> FDiscoveryPacket::Serialize(const FDiscoveryPacke
 
     return OutData;
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 const FDiscoveryPacket::EMessageType FDiscoveryPacket::GetMessageType() const
 {

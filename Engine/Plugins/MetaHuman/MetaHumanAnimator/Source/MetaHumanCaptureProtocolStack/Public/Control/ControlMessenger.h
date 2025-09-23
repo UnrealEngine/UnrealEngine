@@ -35,8 +35,7 @@ private:
 	std::atomic<uint16> Counter;
 };
 
-class UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanCaptureProtocolStack is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module")
-	FControlMessenger final
+class UE_DEPRECATED(5.7, "Capture Protocol Stack in MetaHuman is deprecated. This functionality is now available in the CaptureManagerCore/CaptureProtocolStack module")FControlMessenger final
 {
 public:
 
@@ -90,9 +89,7 @@ public:
         }
 
         TPromise<TProtocolResult<FControlMessage>> Promise;
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         TFuture<TProtocolResult<FControlMessage>> Future = Promise.GetFuture();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
         {
             FScopeLock Lock(&RequestsMutex);

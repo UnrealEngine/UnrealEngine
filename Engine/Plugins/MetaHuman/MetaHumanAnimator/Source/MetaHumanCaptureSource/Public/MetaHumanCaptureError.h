@@ -18,8 +18,7 @@ enum EMetaHumanCaptureError
 };
 
 // This is designed to be used with TResult, which is why there is no "NoError" code
-class UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanCaptureSource is deprecated. This functionality is now available in the CaptureManager/CaptureManagerDevices module")
-	FMetaHumanCaptureError
+class FMetaHumanCaptureError
 {
 public:
 

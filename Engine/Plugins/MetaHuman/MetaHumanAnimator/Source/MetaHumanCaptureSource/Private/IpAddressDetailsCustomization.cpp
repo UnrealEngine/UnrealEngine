@@ -52,10 +52,8 @@ FText FIpAddressDetailsCustomization::OnGetDeviceAddress() const
 
 	if (RawValue.Num())
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const FDeviceAddress* DeviceAddress = static_cast<const FDeviceAddress*>(RawValue[0]);
 		return FText::FromString(DeviceAddress->IpAddress);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	return FText::GetEmpty();
@@ -119,10 +117,8 @@ void FIpAddressDetailsCustomization::OnDeviceAddressCommited(const FText& InText
 
 		DeviceAddressProperty->NotifyPreChange();
 
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FDeviceAddress* DeviceAddress = static_cast<FDeviceAddress*>(RawValue[0]);
 		DeviceAddress->IpAddress = MoveTemp(Value);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		DeviceAddressProperty->NotifyPostChange(EPropertyChangeType::ValueSet);
 		DeviceAddressProperty->NotifyFinishedChangingProperties();
