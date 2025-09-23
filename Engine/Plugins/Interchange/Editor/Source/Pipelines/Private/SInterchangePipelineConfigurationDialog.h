@@ -160,7 +160,7 @@ private:
 	double DeltaClientWindowSize = 0.0;
 	TWeakObjectPtr<UInterchangeSourceData> SourceData;
 	TWeakObjectPtr<UInterchangeBaseNodeContainer> BaseNodeContainer;
-	mutable TObjectPtr<UInterchangeBaseNodeContainer> PreviewNodeContainer = nullptr;
+	mutable TWeakObjectPtr<UInterchangeBaseNodeContainer> PreviewNodeContainer;
 	TWeakObjectPtr<UObject> ReimportObject;
 	TWeakObjectPtr<UInterchangeTranslatorBase> Translator;
 	TObjectPtr<UInterchangeTranslatorSettings> TranslatorSettings = nullptr;
