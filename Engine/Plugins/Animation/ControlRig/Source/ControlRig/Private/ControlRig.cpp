@@ -95,6 +95,7 @@ UControlRig::UControlRig(const FObjectInitializer& ObjectInitializer)
 	, bEvaluationTriggeredFromInteraction(false)
 	, bInteractionJustBegan(false)
 	, bIsAdditive(false)
+	, bOnlyRunConstruction(false)
 	, DebugBoneRadiusMultiplier(1.f)
 #if WITH_EDITOR
 	, bRecordSelectionPoseForConstructionMode(true)
@@ -519,6 +520,11 @@ void UControlRig::Evaluate_AnyThread()
 		if (bRequiresInitExecution)
 		{
 			Super::Evaluate_AnyThread();
+		}
+
+		if (bOnlyRunConstruction)
+		{
+			return;
 		}
 		
 		// we can have other systems trying to poke into running instances of Control Rigs

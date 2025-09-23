@@ -20,6 +20,7 @@
 
 DECLARE_CYCLE_STAT(TEXT("ControlRig_UpdateInput"), STAT_ControlRig_UpdateInput, STATGROUP_Anim);
 DECLARE_CYCLE_STAT(TEXT("ControlRig_Evaluate"), STAT_ControlRig_Evaluate, STATGROUP_Anim);
+DECLARE_CYCLE_STAT(TEXT("ControlRig_Evaluate_Construction"), STAT_ControlRig_Evaluate_Construction, STATGROUP_Anim);
 DECLARE_CYCLE_STAT(TEXT("ControlRig_UpdateOutput"), STAT_ControlRig_UpdateOutput, STATGROUP_Anim);
 
 #if ENABLE_ANIM_DEBUG
@@ -184,6 +185,8 @@ void FAnimNode_ControlRigBase::Evaluate_AnyThread(FPoseContext& Output)
 		SourcePose.ResetToRefPose();
 	}
 
+	ExecuteConstructionIfNeeded();
+
 	if(!ControlRigHierarchyMappings.CheckPoseAdapter())
 	{
 		Output = SourcePose;
@@ -324,6 +327,59 @@ void FAnimNode_ControlRigBase::ExecuteControlRig(FPoseContext& InOutput)
 		// now update output
 		UpdateOutput(ControlRig, InOutput);
 		InOutput.CustomAttributes.CopyFrom(MeshAttributeContainer, InOutput.Pose.GetBoneContainer());
+	}
+}
+
+void FAnimNode_ControlRigBase::ExecuteConstructionIfNeeded()
+{
+	SCOPE_CYCLE_COUNTER(STAT_ControlRig_Evaluate_Construction);
+
+	if (UControlRig* ControlRig = GetControlRig())
+	{
+		if (!ControlRig->IsConstructionRequired())
+		{
+			return;
+		}
+		
+		// Before we start modifying the RigHierarchy, we need to lock the rig to avoid
+		// corrupted state
+		UE::TScopeLock LockRig(ControlRig->GetEvaluateMutex());
+
+		URigHierarchy* Hierarchy = ControlRig->GetHierarchy();
+		if(Hierarchy == nullptr)
+		{
+			return;
+		}
+
+		if (bExecute)
+		{
+			TGuardValue<bool> ResetCurrentTransfromsAfterConstructionGuard(ControlRig->bResetCurrentTransformsAfterConstruction, true);
+			
+#if WITH_EDITOR
+			if(Hierarchy->IsTracingChanges())
+			{
+				Hierarchy->StorePoseForTrace(TEXT("FAnimNode_ControlRigBase::BeforeEvaluate"));
+			}
+#endif
+
+			// empty queue (only leave construction and post construction)
+			const TArray<FName> CurrentEventQueue = ControlRig->GetEventQueue();
+			ControlRig->SetEventQueue({});
+			TGuardValue<bool> OnlyRunConstruction(ControlRig->bOnlyRunConstruction, true);
+
+			// evaluate control rig
+			UpdateGetAssetUserDataDelegate(ControlRig);
+			ControlRig->Evaluate_AnyThread();
+
+#if WITH_EDITOR
+			if(Hierarchy->IsTracingChanges())
+			{
+				Hierarchy->StorePoseForTrace(TEXT("FAnimNode_ControlRigBase::AfterEvaluate"));
+			}
+#endif
+
+			ControlRig->SetEventQueue(CurrentEventQueue);
+		}
 	}
 }
 
