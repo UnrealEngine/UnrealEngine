@@ -37,6 +37,7 @@ FAudioWidgetsStyle::FAudioWidgetsStyle()
 {
 	SetParentStyleName(FAppStyle::GetAppStyleSetName());
 	SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Runtime/AudioWidgets/Content"));
+	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
 	SetResources();
 	SetupStyles();
 
@@ -208,6 +209,8 @@ void FAudioWidgetsStyle::SetupStyles()
 
 	Set("AudioWidgetsStyle.MarkerAdd", new IMAGE_BRUSH_SVG(TEXT("Slate/Icons/Marker_20"), Icon20x20));
 	Set("AudioWidgetsStyle.MarkerDelete", new IMAGE_BRUSH_SVG(TEXT("Slate/Icons/MarkerDelete_20"), Icon20x20));
+
+	Set("AudioWidgetsStyle.Reset", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Reset", Icon16x16));
 }
 
 FAudioWidgetsStyle::~FAudioWidgetsStyle()
