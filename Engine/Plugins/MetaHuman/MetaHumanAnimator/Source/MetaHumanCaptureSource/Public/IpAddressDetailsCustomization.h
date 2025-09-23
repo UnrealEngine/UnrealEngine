@@ -8,8 +8,9 @@
 
 #include "IpAddressDetailsCustomization.generated.h"
 
-USTRUCT(BlueprintType)
-struct FDeviceAddress
+USTRUCT(BlueprintType, meta = (Deprecated = "5.7", DeprecationMessage = "MetaHumanAnimator/MetaHumanCaptureSource is deprecated. This functionality is now available in the CaptureManager/CaptureManagerDevices module"))
+struct UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanCaptureSource is deprecated. This functionality is now available in the CaptureManager/CaptureManagerDevices module")
+	FDeviceAddress
 {
 	GENERATED_BODY()
 

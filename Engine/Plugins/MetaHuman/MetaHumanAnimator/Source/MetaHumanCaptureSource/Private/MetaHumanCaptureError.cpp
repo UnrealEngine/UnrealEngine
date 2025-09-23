@@ -2,6 +2,8 @@
 
 #include "MetaHumanCaptureError.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 FMetaHumanCaptureError::FMetaHumanCaptureError() : Code(EMetaHumanCaptureError::InvalidErrorCode)
 {
 
@@ -21,3 +23,5 @@ EMetaHumanCaptureError FMetaHumanCaptureError::GetCode() const
 {
 	return Code;
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

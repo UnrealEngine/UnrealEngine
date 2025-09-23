@@ -30,6 +30,8 @@
 
 #define LOCTEXT_NAMESPACE "CaptureManager"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 FCaptureManager* FCaptureManager::Instance = nullptr;
 
 static const FName TabName("CaptureManager");
@@ -144,5 +146,7 @@ void FCaptureManager::OnMapOpened([[maybe_unused]] const FString& FileName, [[ma
 		CaptureManagerWidget->UpdateDefaultAssetCreationLocation();
 	}
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

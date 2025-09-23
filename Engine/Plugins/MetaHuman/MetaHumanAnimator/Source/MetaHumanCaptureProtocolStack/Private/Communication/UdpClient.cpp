@@ -2,6 +2,8 @@
 
 #include "Communication/UdpClient.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 FUdpClient::FUdpClient() 
     : bRunning(false)
 {
@@ -16,9 +18,7 @@ TProtocolResult<void> FUdpClient::Init(FUdpClientConfigure InConfig, FOnSocketDa
 {
     if (bRunning)
     {
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         return FCaptureProtocolError(TEXT("Can't initialize the client while running."));
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
     }
 
     FIPv4Endpoint Endpoint(FIPv4Address::Any, InConfig.ListenPort);
@@ -34,9 +34,7 @@ TProtocolResult<void> FUdpClient::Init(FUdpClientConfigure InConfig, FOnSocketDa
 
     if (!UdpSocket)
     {
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         return FCaptureProtocolError(TEXT("Failed to create a client socket"));
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
     }
 
 	if (!InConfig.MulticastIpAddress.IsEmpty())
@@ -61,9 +59,7 @@ TProtocolResult<void> FUdpClient::Start()
 {
     if (bRunning)
     {
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         return FCaptureProtocolError(TEXT("The client is already started"));
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
     }
 
     UdpReceiver->Start();
@@ -77,9 +73,7 @@ TProtocolResult<void> FUdpClient::Stop()
 {
     if (!bRunning)
     {
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         return FCaptureProtocolError(TEXT("The client is already stopped"));
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
     }
 
     UdpReceiver->Stop();
@@ -97,9 +91,7 @@ TProtocolResult<int32> FUdpClient::SendMessage(const TArray<uint8>& InPayload, c
 {
     if (!UdpSocket)
     {
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         return FCaptureProtocolError(TEXT("Udp socket not configured"));
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
     }
 
     FIPv4Endpoint Endpoint;
@@ -111,10 +103,10 @@ TProtocolResult<int32> FUdpClient::SendMessage(const TArray<uint8>& InPayload, c
     bool Result = UdpSocket->SendTo(InPayload.GetData(), InPayload.Num(), Sent, *Address);
     if (!Result)
     {
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
         return FCaptureProtocolError(TEXT("Failed to send the data"));
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
     }
 
     return Sent;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+

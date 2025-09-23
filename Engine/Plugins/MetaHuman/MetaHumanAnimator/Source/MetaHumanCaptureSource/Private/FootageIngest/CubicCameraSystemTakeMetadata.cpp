@@ -22,6 +22,8 @@ static const FText NoImagesFound = LOCTEXT("NoImagesFound", "No images found");
 static const FText ImageLoadFailed = LOCTEXT("ImageLoadFailed", "Failed to load an image");
 static const FText CameraResolutionMismatch = LOCTEXT("CameraResolutionMismatch", "Camera resolutions do not match");
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 static FString ConvertPathToAbsolute(const FString& InBasePath, const FString& InPath)
 {
 	// Convert paths to absolute
@@ -673,5 +675,7 @@ TSharedPtr<FJsonObject> FCubicCameraSystemTakeParser::ParseJsonObjectFromFile(co
 
 	return TSharedPtr<FJsonObject>();
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

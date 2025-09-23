@@ -7,8 +7,9 @@
 #include "ImgMediaSource.h"
 #include "UObject/Package.h"
 
-
 #if WITH_DEV_AUTOMATION_TESTS
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 IMPLEMENT_COMPLEX_AUTOMATION_TEST(FCaptureSourceImportTest, "MetaHuman.FileSize.Capture", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -168,5 +169,7 @@ bool FCaptureSourceImportTest::RunTest(const FString& InTestCommand)
 
 	return bIsOK;
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #endif

@@ -3,6 +3,8 @@
 #include "Async/Event.h"
 #include "Misc/ScopeRWLock.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 FCaptureEvent::FCaptureEvent(FString InName) : Name(MoveTemp(InName))
 {
 }
@@ -13,3 +15,5 @@ const FString& FCaptureEvent::GetName() const
 }
 
 FCaptureEvent::~FCaptureEvent() = default;
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
