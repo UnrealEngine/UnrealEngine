@@ -45,6 +45,7 @@ static FAutoConsoleVariableRef CVarWorldPartitionHLODForceDisableShadows(
 
 #if WITH_EDITOR
 const FName AWorldPartitionHLOD::NAME_HLODHash_AssetTag(TEXT("HLODActor_HLODHash"));
+FWorldPartitionHLODBuildEventDelegate AWorldPartitionHLOD::HLODBuildEventDelegate;
 #endif
 
 AWorldPartitionHLOD::AWorldPartitionHLOD(const FObjectInitializer& ObjectInitializer)
@@ -584,6 +585,8 @@ void AWorldPartitionHLOD::SetHLODHash(uint32 InHLODHash, const FString& InHLODBu
 
 void AWorldPartitionHLOD::BuildHLOD(bool bForceBuild)
 {
+	GetHLODBuildEventDelegate().Broadcast({ FWorldPartitionHLODBuildEvent::EEventType::BeginBuild, this });
+
 	IWorldPartitionHLODUtilitiesModule* WPHLODUtilitiesModule = FModuleManager::Get().LoadModulePtr<IWorldPartitionHLODUtilitiesModule>("WorldPartitionHLODUtilities");
 	if (IWorldPartitionHLODUtilities* WPHLODUtilities = WPHLODUtilitiesModule != nullptr ? WPHLODUtilitiesModule->GetUtilities() : nullptr)
 	{
@@ -600,6 +603,13 @@ void AWorldPartitionHLOD::BuildHLOD(bool bForceBuild)
 	// This built data will be used by the cooking (it will convert it to level texture streaming built data).
 	// Use same quality level and feature level as FEditorBuildUtils::EditorBuildTextureStreaming
 	BuildActorTextureStreamingData(this, EMaterialQualityLevel::High, GMaxRHIFeatureLevel);
+
+	GetHLODBuildEventDelegate().Broadcast({ FWorldPartitionHLODBuildEvent::EEventType::EndBuild, this });
+}
+
+FWorldPartitionHLODBuildEventDelegate& AWorldPartitionHLOD::GetHLODBuildEventDelegate()
+{
+	return HLODBuildEventDelegate;
 }
 
 void AWorldPartitionHLOD::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const

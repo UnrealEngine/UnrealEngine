@@ -23,6 +23,22 @@ class UWorldPartitionHLODSourceActors;
 
 ENGINE_API DECLARE_LOG_CATEGORY_EXTERN(LogHLODHash, Log, All);
 
+#if WITH_EDITOR
+struct FWorldPartitionHLODBuildEvent
+{
+	enum class EEventType
+	{
+		BeginBuild,
+		EndBuild
+	};
+
+	EEventType EventType;
+	TObjectPtr<AWorldPartitionHLOD> TargetHLODActor;
+};
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FWorldPartitionHLODBuildEventDelegate, const FWorldPartitionHLODBuildEvent&)
+#endif
+
 UCLASS(NotPlaceable, MinimalAPI, HideCategories=(Rendering, Replication, Collision, Physics, Navigation, Networking, Input, Actor, LevelInstance, Cooking))
 class AWorldPartitionHLOD : public AActor, public IWorldPartitionHLODObject
 {
@@ -83,6 +99,8 @@ public:
 	ENGINE_API int64 GetStat(FName InStatName) const;
 	void SetStat(FName InStatName, int64 InStatValue) { HLODStats.Add(InStatName, InStatValue); }
 	void ResetStats() { HLODStats.Reset(); }
+
+	ENGINE_API static FWorldPartitionHLODBuildEventDelegate& GetHLODBuildEventDelegate();
 
 	ENGINE_API void UpdateHLODBuildReportHeader();
 	ENGINE_API void UpdateHLODBuildReportContent(const FString& InHLODBuildReportContent);
@@ -187,6 +205,10 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<const UHLODLayer> SubActorsHLODLayer_DEPRECATED;
+#endif
+
+#if WITH_EDITOR
+	static FWorldPartitionHLODBuildEventDelegate HLODBuildEventDelegate;
 #endif
 };
 
