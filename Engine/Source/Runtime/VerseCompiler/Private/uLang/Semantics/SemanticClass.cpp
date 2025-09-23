@@ -68,6 +68,22 @@ const CTypeType* CClass::GetTypeType() const
     return &GetProgram().GetOrCreateTypeType(this->_NegativeClass, this);
 }
 
+// Only callable Phase > Deferred_Attributes
+bool CClass::IsNativeRepresentation() const
+{
+    if (IsNative())
+    {
+        return true;
+    }
+
+    if (_Superclass && _Superclass->IsNativeRepresentation())
+    {
+        return true;
+    }
+
+    return false;
+}
+
 bool CClass::IsAbstract() const
 {
     return _Definition->_EffectAttributable.HasAttributeClass(GetProgram()._abstractClass, GetProgram());

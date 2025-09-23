@@ -3810,27 +3810,60 @@ private:
     //-------------------------------------------------------------------------------------------------
     // Check that a member/parameter of a native class, struct or function signature is native if it is a struct
     // Note: This must run during the Deferred_ValidateAttributes phase or later
-    enum class EValidateTypeIsNativeContext { Parameter, Member };
+    enum class EValidateTypeIsNativeContext { Parameter, Member, NativeMember };
     void ValidateTypeIsNative(const CTypeBase* Type, EValidateTypeIsNativeContext Context, const CExpressionBase& DefineeAst)
     {
-        ValidateTypeIsNative(Type->GetNormalType(), Context, DefineeAst);
+        const CTypeBase& Canonical = SemanticTypeUtils::Canonicalize(*Type);
+		const uLang::CNormalType& NormalType = Canonical.GetNormalType();
+        ValidateTypeIsNative(NormalType, Context, DefineeAst);
     }
 
     void ValidateTypeIsNative(const CNormalType& Type, EValidateTypeIsNativeContext Context, const CExpressionBase& DefineeAst)
     {
         if (const CClass* DataClass = Type.AsNullable<CClass>())
         {
-            if (!DataClass->IsNative())
+            if (Context == EValidateTypeIsNativeContext::Parameter)
             {
-                if (Context == EValidateTypeIsNativeContext::Parameter)
+                if (!DataClass->IsNative())
                 {
                     AppendGlitch(DefineeAst, EDiagnostic::ErrSemantic_NonNativeStructInNativeFunction, CUTF8String("`struct/class %s` used as a parameter/result in a native function must also be native.", DataClass->Definition()->AsNameCString()));
                 }
-                else if (Context == EValidateTypeIsNativeContext::Member && DataClass->IsStruct())
+            }
+            else if (Context == EValidateTypeIsNativeContext::Member)
+            {
+                if (!DataClass->IsNative() && DataClass->IsStruct())
                 {
                     AppendGlitch(DefineeAst, EDiagnostic::ErrSemantic_NonNativeStructInNativeClass, CUTF8String("`struct %s` contained as a member in a native type must also be native.", DataClass->Definition()->AsNameCString()));
                 }
             }
+            else if (Context == EValidateTypeIsNativeContext::NativeMember)
+            {
+                if (!DataClass->IsNativeRepresentation())
+                {
+                    AppendGlitch(DefineeAst, EDiagnostic::ErrSemantic_NonNativeTypeInNativeMember, CUTF8String("`struct/class %s` contained in a native member must have a native representation.", DataClass->Definition()->AsNameCString()));
+                }
+            }
+        }
+        else if (const CArrayType* ArrayType = Type.AsNullable<CArrayType>())
+        {
+            ValidateTypeIsNative(ArrayType->GetElementType(), Context, DefineeAst);
+        }
+        else if (const CGeneratorType* GeneratorType = Type.AsNullable<CGeneratorType>())
+        {
+            ValidateTypeIsNative(GeneratorType->GetElementType(), Context, DefineeAst);
+        }
+        else if (const CMapType* MapType = Type.AsNullable<CMapType>())
+        {
+            ValidateTypeIsNative(MapType->GetKeyType(), Context, DefineeAst);
+            ValidateTypeIsNative(MapType->GetValueType(), Context, DefineeAst);
+        }
+        else if (const CPointerType* PointerType = Type.AsNullable<CPointerType>())
+        {
+            // The inner type of a ref does not impact the layout of the container.
+        }
+        else if (const COptionType* OptionType = Type.AsNullable<COptionType>())
+        {
+            ValidateTypeIsNative(OptionType->GetInnerType(), Context, DefineeAst);
         }
         else if (const CTupleType* TupleType = Type.AsNullable<CTupleType>())
         {
@@ -18309,6 +18342,8 @@ private:
             // This class is not available in all packages as it is <epic_internal>, so make sure not to block the normal @editable checks on it
             const CClass* EditableNonConcreteAttrClass = _Program->_editable_non_concrete.Get();
 
+            const CClass* ReplicatedAttrClass = _Program->_replicated.Get();
+
             // If we are processing editable and the data member has the editable attribute, check that it's an approved type
             // Must defer until after all attributes have been processed
             if (EditableAttrClass)
@@ -18373,6 +18408,29 @@ private:
                 }
             }
 
+            if (ReplicatedAttrClass)
+            {
+                const bool bHasReplicatedAttrClass = DataDefAst->_DataMember->HasAttributeClass(ReplicatedAttrClass, *_Program);
+
+                if (bHasReplicatedAttrClass)
+                {
+                    if (_Context._Scope->GetKind() == CScope::EKind::Class)
+                    {
+                        EnqueueDeferredTask(Deferred_ValidateAttributes, [this, DataDefAst]
+                            {
+                                const CClass* ScopeAsClass = &static_cast<const CClass&>(DataDefAst->_DataMember->_EnclosingScope);
+
+                                if (!ScopeAsClass->IsNativeRepresentation())
+                                {
+                                    AppendGlitch(*DataDefAst, EDiagnostic::ErrSemantic_NativeMemberOfNonNativeClass);
+                                }
+
+                                ValidateTypeIsNative(DataDefAst->_DataMember->GetType(), EValidateTypeIsNativeContext::NativeMember, *DataDefAst);
+                            });
+                    }
+                }
+            }
+
             // If the data member has the native attribute, defer a task until after all attributes have been processed to
             // verify that the parent class also has the native attribute.
             if (DataDefAst->_DataMember->IsNative())
@@ -18392,6 +18450,8 @@ private:
                             {
                                 AppendGlitch(*DataDefAst, EDiagnostic::ErrSemantic_AttributeNotAllowed, "Data definitions inside classes/structs with the `@import_as` attribute are always native and must not be marked as such.");
                             }
+
+                            ValidateTypeIsNative(DataDefAst->_DataMember->GetType(), EValidateTypeIsNativeContext::NativeMember, *DataDefAst);
                         });
                 }
                 else if (_Context._Scope->IsModuleOrSnippet())

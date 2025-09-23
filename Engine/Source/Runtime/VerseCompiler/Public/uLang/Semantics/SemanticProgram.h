@@ -434,6 +434,8 @@ public:
 
     TCachedIntrinsicDefinition<CClassDefinition> _agent_class{ *this, "/Verse.org/Simulation/agent" };
 
+    TCachedIntrinsicDefinition<CClassDefinition> _replicated{ *this, "/Verse.org/Temporary/EpicGamesRestricted/Network/replicated_attribute" };
+
     // Intrinsic functions.
     CFunction* _ComparableEqualOp{nullptr};
     CFunction* _ComparableNotEqualOp{nullptr};
