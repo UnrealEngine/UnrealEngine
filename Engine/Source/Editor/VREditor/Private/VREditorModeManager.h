@@ -108,6 +108,9 @@ private:
 	
 	/** On level changed */
 	void OnMapChanged( UWorld* World, EMapChangeType MapChangeType );
+
+	/** Ensure we shut down cleanly early in editor shutdown. */
+	void HandleEditorPreExit();
 	
 	/** The current mode, nullptr if none */
 	UPROPERTY()

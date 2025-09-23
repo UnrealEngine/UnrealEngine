@@ -44,6 +44,8 @@ FVREditorModeManager::FVREditorModeManager() :
 	{
 		HandleAssetFilesLoaded();
 	}
+
+	FEditorDelegates::OnEditorPreExit.AddRaw(this, &FVREditorModeManager::HandleEditorPreExit);
 }
 
 FVREditorModeManager::~FVREditorModeManager()
@@ -63,6 +65,8 @@ FVREditorModeManager::~FVREditorModeManager()
 		CurrentVREditorMode->OnVRModeEntryComplete().RemoveAll(this);
 		CurrentVREditorMode = nullptr;
 	}
+
+	FEditorDelegates::OnEditorPreExit.RemoveAll(this);
 }
 
 void FVREditorModeManager::Tick( const float DeltaTime )
@@ -366,6 +370,16 @@ void FVREditorModeManager::HandleAssetFilesLoaded()
 void FVREditorModeManager::HandleAssetAddedOrRemoved(TConstArrayView<FAssetData> NewAssetData)
 {
 	UpdateCachedModeClassPaths();
+}
+
+void FVREditorModeManager::HandleEditorPreExit()
+{
+	if (IsVREditorActive())
+	{
+		const bool bEnable_false = false;
+		const bool bForceWithoutHMD_false = false;
+		EnableVREditor(bEnable_false, bForceWithoutHMD_false);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
