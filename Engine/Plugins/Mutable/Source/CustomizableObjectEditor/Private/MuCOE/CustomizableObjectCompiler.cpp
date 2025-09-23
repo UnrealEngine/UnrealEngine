@@ -861,7 +861,7 @@ void FCustomizableObjectCompiler::ProcessCompileTasks()
 	check(IsInGameThread());
 
 	// See if there are compile-time tasks to run
-	constexpr double MaxSecondsPerFrame = 0.4;
+	constexpr double MaxSecondsPerFrame = 0.1;
 	double MaxTime = FPlatformTime::Seconds() + MaxSecondsPerFrame;
 
 	TFunction<void()> Task;

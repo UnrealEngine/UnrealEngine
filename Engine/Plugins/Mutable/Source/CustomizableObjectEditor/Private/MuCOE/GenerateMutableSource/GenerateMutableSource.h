@@ -36,6 +36,7 @@
 #include "MuT/NodeImageParameter.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
+#include "Tasks/Task.h"
 
 class UCustomizableObjectNodeGroupProjectorParameter;
 class UCustomizableObjectNodeMaterialBase;
@@ -1023,4 +1024,4 @@ uint32 AddUniqueSurfaceMetadata(const FMutableSourceSurfaceMetadata& MeshData, F
 
 /** Convert a mesh to Mutable format.
 */
-TSharedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext> MeshConversionContext);
+UE::Tasks::FTask ConvertSkeletalMeshToMutable(TSharedRef<FMeshConversionContext> MeshConversionContext);
