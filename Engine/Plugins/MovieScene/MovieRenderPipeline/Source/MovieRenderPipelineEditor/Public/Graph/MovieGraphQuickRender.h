@@ -184,6 +184,10 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMovieGraphEvaluatedConfig> TemporaryEvaluatedGraph = nullptr;
 
+	/** Maps a graph to its duplicate (which is done during render setup). Includes subgraphs. */
+	UPROPERTY(Transient)
+	TMap<TObjectPtr<UMovieGraphConfig>, TObjectPtr<UMovieGraphConfig>> OriginalGraphToDupeMap;
+
 	/**
 	 * The level sequence that is used for rendering (ie, provided directly to MRG to render from). Sometimes this will be the current level sequence
 	 * in Sequencer, and other times it may be a temporary level sequence solely for use in Quick Render. It depends on the mode that is being used.
