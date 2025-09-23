@@ -723,6 +723,10 @@ FGuid UAIESelectionSets::CreateMirror(TSharedPtr<ISequencer>& InSequencer, const
 			Item.ViewData.Row = SelectionSets.Num();
 			SelectionSets.Add(Item.Guid, Item);
 			TSet<TWeakObjectPtr<UObject>> NoObjectsAdded;
+			if (LastActiveSelectionSetsSet.Contains(InGuid))
+			{
+				LastActiveSelectionSetsSet.Add(NewGuid);
+			}
 			ActorsWithSelectionSets.SetUpFromSequencer(InSequencer, this, NoObjectsAdded);
 
 			SelectionSetsChangedBroadcast();
