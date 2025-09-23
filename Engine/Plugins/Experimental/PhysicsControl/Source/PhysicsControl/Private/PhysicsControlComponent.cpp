@@ -1788,8 +1788,8 @@ bool UPhysicsControlComponent::SetBodyModifierKinematicTarget(
 	FPhysicsBodyModifierRecord* Record = FindBodyModifierRecord(Name);
 	if (Record)
 	{
-		Record->KinematicTargetPosition = KinematicTargetPosition;
-		Record->KinematicTargetOrientation = KinematicTargetOrienation.Quaternion();
+		Record->KinematicTarget.Translation = KinematicTargetPosition;
+		Record->KinematicTarget.Rotation = KinematicTargetOrienation.Quaternion();
 		if (bMakeKinematic)
 		{
 			Record->BodyModifier.ModifierData.MovementType = EPhysicsMovementType::Kinematic;
@@ -1957,41 +1957,41 @@ void UPhysicsControlComponent::SetBodyModifiersInSetPhysicsBlendWeight(
 }
 
 //======================================================================================================================
-bool UPhysicsControlComponent::SetBodyModifierUseSkeletalAnimation(
-	const FName Name,
-	const bool  bUseSkeletalAnimation)
+bool UPhysicsControlComponent::SetBodyModifierKinematicTargetSpace(
+	const FName                               Name,
+	const EPhysicsControlKinematicTargetSpace KinematicTargetSpace)
 {
 	FPhysicsBodyModifierRecord* Record = FindBodyModifierRecord(Name);
 	if (Record)
 	{
-		Record->BodyModifier.ModifierData.bUseSkeletalAnimation = bUseSkeletalAnimation;
+		Record->BodyModifier.ModifierData.KinematicTargetSpace = KinematicTargetSpace;
 		return true;
 	}
 	if (bWarnAboutInvalidNames)
 	{
 		UE_LOG(LogPhysicsControl, Warning,
-			TEXT("SetBodyModifierUseSkeletalAnimation - invalid name %s"), *Name.ToString());
+			TEXT("SetBodyModifierKinematicTargetSpace - invalid name %s"), *Name.ToString());
 	}
 	return false;
 }
 
 //======================================================================================================================
-void UPhysicsControlComponent::SetBodyModifiersUseSkeletalAnimation(
-	const TArray<FName>& Names,
-	const bool           bUseSkeletalAnimation)
+void UPhysicsControlComponent::SetBodyModifiersKinematicTargetSpace(
+	const TArray<FName>&                      Names,
+	const EPhysicsControlKinematicTargetSpace KinematicTargetSpace)
 {
 	for (FName Name : Names)
 	{
-		SetBodyModifierUseSkeletalAnimation(Name, bUseSkeletalAnimation);
+		SetBodyModifierKinematicTargetSpace(Name, KinematicTargetSpace);
 	}
 }
 
 //======================================================================================================================
-void UPhysicsControlComponent::SetBodyModifiersInSetUseSkeletalAnimation(
-	const FName SetName,
-	const bool  bUseSkeletalAnimation)
+void UPhysicsControlComponent::SetBodyModifiersInSetKinematicTargetSpace(
+	const FName                               SetName,
+	const EPhysicsControlKinematicTargetSpace KinematicTargetSpace)
 {
-	SetBodyModifiersUseSkeletalAnimation(GetBodyModifierNamesInSet(SetName), bUseSkeletalAnimation);
+	SetBodyModifiersKinematicTargetSpace(GetBodyModifierNamesInSet(SetName), KinematicTargetSpace);
 }
 
 //======================================================================================================================

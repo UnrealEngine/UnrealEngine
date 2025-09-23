@@ -41,9 +41,6 @@ public:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics)
 	FTransform KinematicTarget;
 
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics)
-	ERigPhysicsKinematicTargetSpace KinematicTargetSpace = ERigPhysicsKinematicTargetSpace::OffsetInBoneSpace;
-
 	// A list of body components with which we should not collide. The solver component can also be included.
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics)
 	TArray<FRigComponentKey> NoCollisionBodies;

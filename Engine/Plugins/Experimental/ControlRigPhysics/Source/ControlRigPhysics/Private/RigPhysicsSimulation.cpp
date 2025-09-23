@@ -962,7 +962,7 @@ void FRigPhysicsSimulation::UpdateBodyPrePhysics(
 	const FRigComponentKey ComponentKey = PhysicsComponent->GetKey();
 
 	FPhysicsControlModifierData BodyData = PhysicsComponent->BodyData;
-	ERigPhysicsKinematicTargetSpace KinematicTargetSpace = PhysicsComponent->KinematicTargetSpace;
+	EPhysicsControlKinematicTargetSpace KinematicTargetSpace = BodyData.KinematicTargetSpace;
 
 	if (SolverComponent->TrackInputCounter > 0)
 	{
@@ -971,7 +971,7 @@ void FRigPhysicsSimulation::UpdateBodyPrePhysics(
 		if (BodyData.MovementType != EPhysicsMovementType::Kinematic)
 		{
 			BodyData.MovementType = EPhysicsMovementType::Kinematic;
-			KinematicTargetSpace = ERigPhysicsKinematicTargetSpace::IgnoreTarget;
+			KinematicTargetSpace = EPhysicsControlKinematicTargetSpace::IgnoreTarget;
 		}
 	}
 
@@ -986,12 +986,12 @@ void FRigPhysicsSimulation::UpdateBodyPrePhysics(
 		FTransform KinematicTargetCS;
 		switch (KinematicTargetSpace)
 		{
-		case ERigPhysicsKinematicTargetSpace::Component:
+		case EPhysicsControlKinematicTargetSpace::Component:
 		{
 			KinematicTargetCS = PhysicsComponent->KinematicTarget;
 			break;
 		}
-		case ERigPhysicsKinematicTargetSpace::World:
+		case EPhysicsControlKinematicTargetSpace::World:
 		{
 			// Record.KinematicTarget * SimulationSpaceState.ComponentTM.Inverse();
 			KinematicTargetCS = PhysicsComponent->KinematicTarget.GetRelativeTransform(
@@ -1011,26 +1011,34 @@ void FRigPhysicsSimulation::UpdateBodyPrePhysics(
 			{
 				switch (KinematicTargetSpace)
 				{
-				case ERigPhysicsKinematicTargetSpace::OffsetInBoneSpace:
+				case EPhysicsControlKinematicTargetSpace::OffsetInBoneSpace:
 				{
 					KinematicTargetCS = PhysicsComponent->KinematicTarget * Record.SourceComponentSpaceTM.ToTransform();
 					break;
 				}
-				case ERigPhysicsKinematicTargetSpace::OffsetInWorldSpace:
+				case EPhysicsControlKinematicTargetSpace::OffsetInWorldSpace:
 				{
-					// Convert the bone to WS, apply the target, and convert back
+					// Convert the bone to WS (it's really component space!), apply the target, and convert back. 
 					FTransform BoneWS = Record.SourceComponentSpaceTM.ToTransform() * SimulationSpaceState.ComponentTM;
-					FTransform KinematicTargetWS = BoneWS * PhysicsComponent->KinematicTarget;
+					FTransform KinematicTargetWS = BoneWS;
+					// Note that we don't want to rotate the translation by the target - we apply it
+					// individually to orientation and position.
+					KinematicTargetWS.AddToTranslation(PhysicsComponent->KinematicTarget.GetTranslation());
+					KinematicTargetWS.SetRotation(
+						PhysicsComponent->KinematicTarget.GetRotation() * KinematicTargetWS.GetRotation());
 					// Danny TODO figure out which of the GetRelativeTransform versions this is
 					KinematicTargetCS = SimulationSpaceState.ComponentTM.Inverse() * KinematicTargetWS;
 					break;
 				}
-				case ERigPhysicsKinematicTargetSpace::OffsetInComponentSpace:
+				case EPhysicsControlKinematicTargetSpace::OffsetInComponentSpace:
 				{
+					// This applies the offset as a transform in component space. Note that this is
+					// different to what PCC does, because in ControlRig "world" is really
+					// "component" space.
 					KinematicTargetCS = Record.SourceComponentSpaceTM.ToTransform() * PhysicsComponent->KinematicTarget;
 					break;
 				}
-				case ERigPhysicsKinematicTargetSpace::IgnoreTarget:
+				case EPhysicsControlKinematicTargetSpace::IgnoreTarget:
 				{
 					KinematicTargetCS = Record.SourceComponentSpaceTM.ToTransform();
 					break;

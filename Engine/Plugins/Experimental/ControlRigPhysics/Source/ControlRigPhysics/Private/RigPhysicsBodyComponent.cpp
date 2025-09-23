@@ -25,7 +25,6 @@ void FRigPhysicsBodyComponent::Save(FArchive& Ar)
 	Ar << Collision;
 	Ar << BodyData;
 	Ar << KinematicTarget;
-	Ar << KinematicTargetSpace;
 	Ar << NoCollisionBodies;
 }
 
@@ -43,7 +42,11 @@ void FRigPhysicsBodyComponent::Load(FArchive& Ar)
 	}
 	Ar << BodyData;
 	Ar << KinematicTarget;
-	Ar << KinematicTargetSpace;
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) < FPhysicsControlObjectVersion::RemoveUseSkeletalAnimation)
+	{
+		EPhysicsControlKinematicTargetSpace KinematicTargetSpace;
+		Ar << KinematicTargetSpace;
+	}
 
 	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) <
 		FPhysicsControlObjectVersion::ControlRigRemoveCurrentDataFromPhysicsComponent)

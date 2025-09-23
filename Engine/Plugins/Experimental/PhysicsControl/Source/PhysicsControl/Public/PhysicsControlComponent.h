@@ -1270,45 +1270,40 @@ public:
 		const float PhysicsBlendWeight = 1.0f);
 
 	/**
-	 * Sets whether a body modifier should use skeletal animation for its kinematic targets
+	 * Sets what space kinematic targets should be applied in
 	 *
 	 * @param Name The name of the body modifier to access. 
-	 * @param bUseSkeletalAnimation Whether the kinematic target is specified in the frame of the skeletal
-	 *        animation, rather than world space. Only relevant if the body is part of a skeletal mesh.
+	 * @param KinematicTargetSpace The space in which the kinematic target should be applied. 
 	 * @return true if the body modifier was found, false if not
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl, Meta = (ReturnDisplayName = "Success"))
-	UE_API bool SetBodyModifierUseSkeletalAnimation(
-		const FName Name,
-		const bool  bUseSkeletalAnimation);
+	UE_API bool SetBodyModifierKinematicTargetSpace(
+		const FName                               Name,
+		const EPhysicsControlKinematicTargetSpace KinematicTargetSpace);
 
 	/**
-	 * Sets whether body modifiers should use skeletal animation for their kinematic targets
+	 * Sets what space kinematic targets should be applied in
 	 *
 	 * @param Names The names of the body modifiers to access. Note that if you have these in a FPhysicsControlNameArray
 	 *        then it can be split.
-	 * @param bUseSkeletalAnimation Whether the kinematic target is specified in the frame of the 
-	 *        skeletal animation, rather than world space. Only relevant if the
-	 *        body is part of a skeletal mesh.
+	 * @param KinematicTargetSpace The space in which the kinematic target should be applied.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetBodyModifiersUseSkeletalAnimation(
-		const TArray<FName>& Names,
-		const bool           bUseSkeletalAnimation);
+	UE_API void SetBodyModifiersKinematicTargetSpace(
+		const TArray<FName>&                      Names,
+		const EPhysicsControlKinematicTargetSpace KinematicTargetSpace);
 
 	/**
-	 * Sets whether body modifiers should use skeletal animation for their kinematic targets
+	 * Sets what space kinematic targets should be applied in
 	 *
 	 * @param Set The set of body modifiers to modify. Standard sets will include "All" and things like
 	 *        "ArmLeft", depending on how body modifiers have been created.
-	 * @param bUseSkeletalAnimation Whether the kinematic target is specified in the frame of the
-	 *        skeletal animation, rather than world space. Only relevant if the
-	 *        body is part of a skeletal mesh.
+	 * @param KinematicTargetSpace The space in which the kinematic target should be applied.
 	 */
 	UFUNCTION(BlueprintCallable, Category = PhysicsControl)
-	UE_API void SetBodyModifiersInSetUseSkeletalAnimation(
-		const FName Set,
-		const bool  bUseSkeletalAnimation);
+	UE_API void SetBodyModifiersInSetKinematicTargetSpace(
+		const FName                               Set,
+		const EPhysicsControlKinematicTargetSpace KinematicTargetSpace);
 
 	/**
 	 * Sets whether a body modifier should update kinematics from the simulation results
