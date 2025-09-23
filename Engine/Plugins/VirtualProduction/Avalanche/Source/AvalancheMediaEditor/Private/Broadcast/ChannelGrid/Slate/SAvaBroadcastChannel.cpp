@@ -602,7 +602,7 @@ FText SAvaBroadcastChannel::GetChannelNameText() const
 
 bool SAvaBroadcastChannel::OnVerifyChannelNameTextChanged(const FText& InText, FText& OutErrorMessage)
 {
-	return UAvaBroadcast::Get().CanRenameChannel(ChannelName, FName(InText.ToString()));
+	return UAvaBroadcast::Get().CanRenameChannel(ChannelName, FName(InText.ToString()), OutErrorMessage);
 }
 
 void SAvaBroadcastChannel::OnChannelNameTextCommitted(const FText& InText, ETextCommit::Type CommitInfo)

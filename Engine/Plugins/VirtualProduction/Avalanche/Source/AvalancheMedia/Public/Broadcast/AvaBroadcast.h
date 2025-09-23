@@ -114,7 +114,10 @@ public:
 	void UpdateChannelNames();
 	
 	bool CanRenameChannel(FName InChannelName, FName InNewChannelName) const;
+	bool CanRenameChannel(FName InChannelName, FName InNewChannelName, FText& OutErrorMessage) const;
+
 	bool RenameChannel(FName InChannelName, FName InNewChannelName);
+	bool RenameChannel(FName InChannelName, FName InNewChannelName, FText& OutErrorMessage);
 
 	/**
 	 * Sets the type (ex: Program or Preview) of the given channel across all profiles.
