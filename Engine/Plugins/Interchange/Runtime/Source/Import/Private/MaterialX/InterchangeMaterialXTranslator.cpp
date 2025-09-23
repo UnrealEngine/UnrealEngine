@@ -77,6 +77,11 @@ TOptional<UE::Interchange::FImportImage> UInterchangeMaterialXTranslator::GetTex
 	}
 #endif
 
+	if (FPaths::GetExtension(Filename).Equals(TEXT("exr"), ESearchCase::IgnoreCase))
+	{
+		CompressionSettings = TextureCompressionSettings::TC_HalfFloat;
+	}
+
 	UE::Interchange::Private::FScopedTranslator ScopedTranslator(Filename, InResults, InAnalyticsHelper);
 	const IInterchangeTexturePayloadInterface* TextureTranslator = ScopedTranslator.GetPayLoadInterface<IInterchangeTexturePayloadInterface>();
 
@@ -117,6 +122,11 @@ TOptional<UE::Interchange::FImportBlockedImage> UInterchangeMaterialXTranslator:
 		CompressionSettings = TextureCompressionSettings(FCString::Atoi(*PayloadKey.Mid(IndexTextureCompression + 1)));
 	}
 #endif
+
+	if (FPaths::GetExtension(Filename).Equals(TEXT("exr"), ESearchCase::IgnoreCase))
+	{
+		CompressionSettings = TextureCompressionSettings::TC_HalfFloat;
+	}
 
 	FImportBlockedImage BlockedImage;
 	BlockedImage.CompressionSettings = CompressionSettings;

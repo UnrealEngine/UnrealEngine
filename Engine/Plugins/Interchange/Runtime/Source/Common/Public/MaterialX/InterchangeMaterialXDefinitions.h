@@ -255,6 +255,7 @@ namespace UE
 			inline constexpr const TCHAR* Foreground = TEXT("Foreground");
 			inline constexpr const TCHAR* Fraction = TEXT("Fraction");
 			inline constexpr const TCHAR* Gamma = TEXT("Gamma");
+			inline constexpr const TCHAR* Height = TEXT("Height");
 			inline constexpr const TCHAR* in1 = TEXT("in1");
 			inline constexpr const TCHAR* in2 = TEXT("in2");
 			inline constexpr const TCHAR* in3 = TEXT("in3");
