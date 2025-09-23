@@ -128,6 +128,7 @@ void UText3DCharacterBase::ResetCharacterState()
 	RelativeScale = CDO->RelativeScale;
 	bVisible = CDO->bVisible;
 	Transform = CDO->Transform;
+	StyleTag = CDO->StyleTag;
 	FontFaceGlyphHandle.Unset();
 }
 

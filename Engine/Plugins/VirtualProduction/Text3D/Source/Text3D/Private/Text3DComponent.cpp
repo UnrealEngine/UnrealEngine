@@ -66,8 +66,7 @@ UText3DComponent::UText3DComponent()
 void UText3DComponent::OnComponentCreated()
 {
 	Super::OnComponentCreated();
-
-	OnTextRendererClassChanged();
+	RequestUpdate(EText3DRendererFlags::All, /** Immediate */ true);
 }
 
 void UText3DComponent::OnComponentDestroyed(bool bInDestroyingHierarchy)
@@ -85,19 +84,21 @@ void UText3DComponent::OnComponentDestroyed(bool bInDestroyingHierarchy)
 	}
 
 	TransformUpdated.RemoveAll(this);
+
+	FTSTicker::GetCoreTicker().RemoveTicker(TextUpdateHandle);
+	TextUpdateHandle.Reset();
 }
 
 void UText3DComponent::PostLoad()
 {
 	Super::PostLoad();
-
 	RefreshTypeface();
-	OnTextRendererClassChanged();
+	RequestUpdate(EText3DRendererFlags::All, /** Immediate */ true);
 }
 
 void UText3DComponent::RequestUpdate(EText3DRendererFlags InFlags, bool bInImmediate)
 {
-	if (InFlags != EText3DRendererFlags::None && !IsTemplate(RF_ClassDefaultObject))
+	if (InFlags != EText3DRendererFlags::None && !IsTemplate())
 	{
 		if (bInImmediate)
 		{
@@ -258,10 +259,9 @@ void UText3DComponent::OnRegister()
 {
 	Super::OnRegister();
 
-	if (TextRenderer && !TextRenderer->IsInitialized())
+	if (TextRenderer)
 	{
-		constexpr bool bImmediate = true;
-		RequestUpdate(EText3DRendererFlags::All, bImmediate);
+		RequestUpdate(UpdateFlags, /** Immediate */true);
 	}
 }
 
@@ -276,6 +276,12 @@ void UText3DComponent::OnUnregister()
 			TextRenderer->Destroy();
 		}
 	}
+}
+
+void UText3DComponent::PostApplyToComponent()
+{
+	Super::PostApplyToComponent();
+	RequestUpdate(EText3DRendererFlags::All);
 }
 
 void UText3DComponent::Serialize(FArchive& InArchive)
@@ -985,6 +991,12 @@ void UText3DComponent::QueueRebuild(EText3DRendererFlags InFlags)
 					// New rebuild requests should only happen when, while building text, existing 'built data' becomes outdated.
 					TextUpdateHandle.Reset();
 
+					if (!IsRegistered())
+					{
+						// Handled in OnRegister()
+						return false;
+					}
+
 					const EText3DRendererFlags CurrentUpdateFlags = UpdateFlags;
 					UpdateFlags = EText3DRendererFlags::None;
 
@@ -1016,12 +1028,6 @@ void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags)
 		}
 	}
 
-	if (!IsRegistered())
-	{
-		UE_LOG(LogText3D, Warning, TEXT("Text3DComponent is not registered yet, cannot proceed"));
-		return;
-	}
-
 	if (!Font)
 	{
 		if (const UText3DProjectSettings* Text3DSettings = UText3DProjectSettings::Get())
@@ -1036,14 +1042,25 @@ void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags)
 		}
 	}
 
+	if (!IsRegistered())
+	{
+		if (!EnumHasAllFlags(UpdateFlags, InUpdateFlags))
+		{
+			UE_LOG(LogText3D, Log, TEXT("[%s] Rebuild called with update flags (%u) while component is not registered yet. This new Rebuild will be deferred to the next tick."), *GetReadableName(), InUpdateFlags);
+			QueueRebuild(InUpdateFlags);
+		}
+
+		return;
+	}
+
 	if (UE::IsSavingPackage(this))
 	{
 		if (!EnumHasAllFlags(UpdateFlags, InUpdateFlags))
 		{
 			UE_LOG(LogText3D, Log, TEXT("[%s] Rebuild called with update flags (%u) while package is being saved. This new Rebuild will be deferred to the next tick."), *GetReadableName(), InUpdateFlags);
+			QueueRebuild(InUpdateFlags);
 		}
 
-		QueueRebuild(InUpdateFlags);
 		return;
 	}
 
@@ -1052,9 +1069,9 @@ void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags)
 		if (!EnumHasAllFlags(UpdateFlags, InUpdateFlags))
 		{
 			UE_LOG(LogText3D, Log, TEXT("[%s] Rebuild called with update flags (%u) while building text. This new Rebuild will be deferred to the next tick."), *GetReadableName(), InUpdateFlags);
+			QueueRebuild(InUpdateFlags);
 		}
 
-		QueueRebuild(InUpdateFlags);
 		return;
 	}
 
@@ -1141,7 +1158,7 @@ void UText3DComponent::OnTextRendererClassChanged()
 	const AActor* ContextActor = GetOwner();
 	UE_LOG(LogText3D, Log, TEXT("%s : Text3D renderer changed : old %s - new %s"), !!ContextActor ? *ContextActor->GetActorNameOrLabel() : TEXT("Invalid owner"), *OldRendererName.ToString(), *TextRenderer->GetFriendlyName().ToString());
 
-	if (IsRegistered())
+	if (!bIsUpdatingText)
 	{
 		constexpr bool bImmediate = true;
 		RequestUpdate(EText3DRendererFlags::All, bImmediate);
@@ -1157,7 +1174,6 @@ void UText3DComponent::OnTextChanged()
 void UText3DComponent::OnFontPropertiesChanged()
 {
 	RefreshTypeface();
-
 	RequestUpdate(EText3DRendererFlags::All);
 }
 
@@ -1170,21 +1186,13 @@ void UText3DComponent::CleanupRenderer()
 	{
 		if (UText3DRendererBase* Renderer = Cast<UText3DRendererBase>(OwnedObject))
 		{
-			if (!TextRenderer && Renderer->GetClass() == TextRendererClass)
+			if (Renderer != TextRenderer)
 			{
-				TextRenderer = Renderer;
-			}
-			else if (Renderer != TextRenderer)
-			{
+				Renderer->Clear();
 				Renderer->Destroy();
 				Renderer->MarkAsGarbage();
 			}
 		}
-	}
-
-	if (TextRenderer)
-	{
-		TextRenderer->Clear();
 	}
 }
 

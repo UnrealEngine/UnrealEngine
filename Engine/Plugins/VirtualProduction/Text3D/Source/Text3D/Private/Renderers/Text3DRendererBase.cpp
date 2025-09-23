@@ -107,7 +107,7 @@ void UText3DRendererBase::Update(EText3DRendererFlags InFlags)
 		return;
 	}
 
-	TArray<UText3DExtensionBase*, TInlineAllocator<6>> Extensions
+	TArray<UText3DExtensionBase*, TInlineAllocator<7>> Extensions
 	{
 		Text3DComponent->GetTokenExtension(),
 		Text3DComponent->GetStyleExtension(),

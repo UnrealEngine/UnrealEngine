@@ -45,10 +45,6 @@ public:
 #endif
 
 protected:
-	//~ Begin UObject
-	virtual void PostEditImport() override;
-	//~ End UObject
-
 	//~ Begin UText3DRendererBase
 	virtual void OnCreate() override;
 	virtual void OnUpdate(const UE::Text3D::Renderer::FUpdateParameters& InParameters) override;
@@ -63,7 +59,6 @@ protected:
 	//~ End UText3DRendererBase
 
 	void AllocateComponents(int32 InCount);
-	void CollectComponents();
 
 #if WITH_EDITOR
 	void SetDebugMode(bool bEnabled);

@@ -81,7 +81,7 @@ protected:
 	void SaveMesh(const FScopedMeshEditor& InMeshEditor);
 	void RestoreMesh(FScopedMeshEditor& InMeshEditor);
 
-	UPROPERTY(VisibleAnywhere, Category="Renderer", meta=(EditCondition="false", EditConditionHides))
+	UPROPERTY(VisibleAnywhere, DuplicateTransient, TextExportTransient, Category="Renderer", meta=(EditCondition="false", EditConditionHides))
 	TObjectPtr<UDynamicMeshComponent> DynamicMeshComponent;
 
 	TArray<FGlyphMeshData> GlyphMeshData;
