@@ -270,6 +270,14 @@ void UGroomBindingAsset::Serialize(FArchive& Ar)
 
 	Super::Serialize(Ar);
 	Ar.UsingCustomVersion(FAnimObjectVersion::GUID);
+
+	// Early out if hair strands are disabled
+	const bool bIsHairEnabled = IsGroomEnabled();
+	if (!bIsHairEnabled)
+	{
+		return;
+	}
+
 #if WITH_EDITOR
 	// When using editor:
 	// * The header are loaded in CacheDerivedData(), and the data are streamed from DDC
@@ -546,6 +554,13 @@ void UGroomBindingAsset::PostLoad()
 	LLM_SCOPE_BYTAG(Groom);
 
 	Super::PostLoad();
+
+	// Early out if hair strands are disabled
+	const bool bIsHairEnabled = IsGroomEnabled();
+	if (!bIsHairEnabled)
+	{
+		return;
+	}
 
 	// Compute a hash of the Groom asset fullname for finding unique groom during LOD selection/streaming
 	AssetNameHash = GetAssetNameHash(GetFullName());
@@ -1557,6 +1572,13 @@ static UGroomBindingAsset::FCachedCookedPlatformData* FindCachedCookedPlatformDa
 
 void UGroomBindingAsset::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
 {
+	// Early out if hair strands are disabled
+	const bool bIsHairEnabled = IsGroomEnabled();
+	if (!bIsHairEnabled)
+	{
+		return;
+	}
+
 	// Finish any async compilation of the editor target before building other platforms
 	if (IsCompiling())
 	{
