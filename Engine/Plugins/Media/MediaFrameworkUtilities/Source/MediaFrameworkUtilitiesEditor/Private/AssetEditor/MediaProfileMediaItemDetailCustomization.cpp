@@ -678,9 +678,7 @@ void FMediaProfileMediaOutputDetailCustomization::SetMediaObject(UMediaOutput* I
 
 	if (!bHasExistingCaptureInfo)
 	{
-		FMediaFrameworkCaptureCameraViewportCameraOutputInfo NewCameraOutputInfo;
-		NewCameraOutputInfo.MediaOutput = InNewMediaObject;
-		CaptureSettings->ViewportCaptures.Add(NewCameraOutputInfo);
+		CaptureSettings->CurrentViewportMediaOutput.MediaOutput = InNewMediaObject;
 	}
 	
 	PinnedMediaProfile->SetMediaOutput(Index, InNewMediaObject);
