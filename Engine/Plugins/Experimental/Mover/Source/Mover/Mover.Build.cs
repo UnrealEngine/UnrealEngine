@@ -44,5 +44,7 @@ public class Mover : ModuleRules
 		SetupModuleChaosVisualDebuggerSupport(Target);
 
 		SetupGameplayDebuggerSupport(Target);
+
+		SetupModulePhysicsSupport(Target);
 	}
 }
