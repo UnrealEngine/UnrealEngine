@@ -9,6 +9,7 @@
 namespace UE::Audio::Insights
 {
 	class FAudioBusTraceProvider;
+	struct FAudioBusDashboardEntry;
 
 	class FAudioBusDashboardViewFactory : public FTraceObjectTableDashboardViewFactory
 	{
@@ -36,7 +37,9 @@ namespace UE::Audio::Insights
 		UE_API virtual void ProcessEntries(FTraceTableDashboardViewFactory::EProcessReason Reason) override;
 		UE_API virtual const TMap<FName, FTraceTableDashboardViewFactory::FColumnData>& GetColumns() const override;
 
-		UE_API void UpdateAudioMeters();
+		UE_API void RebuildAudioMeters() const;
+		UE_API bool ShouldUpdateAudioMeter(const FAudioBusDashboardEntry& InAudioBusDashboardEntry) const;
+		UE_API void UpdateAudioMeters() const;
 
 		UE_API virtual void SortTable() override;
 
@@ -45,11 +48,17 @@ namespace UE::Audio::Insights
 
 		UE_API void HandleOnAudioBusAdded(const uint32 InAudioBusId);
 		UE_API void HandleOnAudioBusRemoved(const uint32 InAudioBusId);
+		UE_API void HandleOnTimeMarkerUpdated();
+		UE_API void HandleOnTimeControlMethodReset();
+
 		UE_API void RequestListRefresh();
 
 		TSharedPtr<FAudioBusTraceProvider> AudioBusProvider;
 
 		TSet<uint32> CheckedAudioBuses;
+
+		bool bShouldRebuildAudioMeters = false;
+		bool bListRefreshed = false;
 
 		using FComboboxSelectionItem = TPair<EAudioBusTypeComboboxSelection, FText>;
 		TArray<TSharedPtr<FComboboxSelectionItem>> AudioBusTypes;
