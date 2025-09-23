@@ -388,7 +388,7 @@ static TAutoConsoleVariable<bool> CVarMobileInsetShadows(
 	TEXT("r.Mobile.SupportInsetShadows"),
 	false,
 	TEXT("Enables inset shadows on mobile. Currently not supported on platforms not using ShadowMaskTexture. Default = false."),
-	ECVF_RenderThreadSafe
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 /** Whether to round the shadow map up to power of two on mobile platform. */
