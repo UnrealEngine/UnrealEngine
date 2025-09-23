@@ -5,6 +5,7 @@
 #include "IDetailCustomization.h"
 
 class UCineAssemblySchema;
+class IPropertyHandle;
 
 /**
  * Detail customization for UCineAssemblySchema
@@ -30,7 +31,14 @@ private:
 	bool ValidateSchemaName(const FText& InText, FText& OutErrorMessage) const;
 	bool ValidateDefaultAssemblyName(const FText& InText, FText& OutErrorMessage) const;
 
+	/** Implements "reset to default" behavior for the schema name property */
+	bool IsSchemaNameResetToDefaultVisible(TSharedPtr<IPropertyHandle> SchemaNamePropertyHandle) const;
+	void OnSchemaNameResetToDefault(TSharedPtr<IPropertyHandle> SchemaNamePropertyHandle);
+
 private:
 	/** The assembly schema being customized */
 	UCineAssemblySchema* CustomizedSchema;
+
+	/** Original name of the schema being customized */
+	FString OriginalSchemaName;
 };
