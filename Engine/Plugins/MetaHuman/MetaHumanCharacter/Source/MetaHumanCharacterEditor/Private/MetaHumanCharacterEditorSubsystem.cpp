@@ -4123,7 +4123,7 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyBodyDNA(TNotNull
 	if (FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(UE::MetaHuman::GetDNAReader(CharacterData->BodyMesh).Get(), InBodyDNAReader.ToSharedPtr().Get()))
 	{
 		 const FString PackagePath = InCharacter->GetOutermost()->GetName() / TEXT("Body");
-		 const FString AssetName = FString::Format(TEXT("SKM_0}_BodyMesh"), { InCharacter->GetName() });
+		 const FString AssetName = FString::Format(TEXT("SKM_{0}_BodyMesh"), { InCharacter->GetName() });
 		 const FString FullPath = FPackageName::GetLongPackagePath(PackagePath / AssetName);
 
 		 FInterchangeDnaModule& DNAImportModule = FInterchangeDnaModule::GetModule();
