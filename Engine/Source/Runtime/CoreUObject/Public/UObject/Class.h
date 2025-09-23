@@ -3744,14 +3744,39 @@ struct FClassFunctionLinkInfo
 };
 
 
+/**
+ * Flag describing desired behavior of GetSparseClassData in the case where the SparseClassData has not been created.
+ * The class's instance is guaranteed already created if the class has sparse data of its own, so the only differences
+ * in behavior are when the class does not have sparse data of its own.
+ */
 enum class EGetSparseClassDataMethod : uint8
 {
-	/** Create a new instance when this class doesn't have any sparse data of its own */
+	/**
+	 * If not yet created, store and return a new instance, whether or not the class can use its archetype's instance.
+	 */
 	CreateIfNull,
-	/** Use the archetype instance (if possible) when this class doesn't have any sparse data of its own */
+	/**
+	 * If not yet created, return the archetype instance (if possible to use for this class). If not possible to use
+	 * the archetype's instance, store and return a new instance.
+	 */
 	ArchetypeIfNull,
-	/** Return null when this class doesn't have any sparse data of its own */
+	/**
+	 * This is an advanced flag and should usually be avoided. Callers should instead call with ArchetypeIfNull if they
+	 * are currently allowed to create an instance, or with DeferIfNull if not. Callers that want to know whether the
+	 * class has sparse data of its own beyond what the archetype has should compare
+	 * GetSparseClassDataStruct() != GetSparseClassDataArchetypeStruct().
+	 * 
+	 * If not yet created, return null. An instance might still be created later when called with ArchetypeIfNull.
+	 * This call never creates an instance.
+	 */
 	ReturnIfNull,
+	/**
+	 * If not yet created, return the archetype's instance (if possible to use for this class). If not possible to use
+	 * the archetype's instance, return null. User should call later with ArchetypeIfNull when they are allowed to
+	 * create an instance.
+	 * This call never creates an instance.
+	 */
+	DeferIfNull,
 };
 
 template<class T>
@@ -4616,7 +4641,8 @@ public:
 	COREUOBJECT_API virtual UObject* GetArchetypeForCDO() const;
 
 	/** Returns archetype for sparse class data */
-	COREUOBJECT_API const void* GetArchetypeForSparseClassData() const;
+	COREUOBJECT_API const void* GetArchetypeForSparseClassData(
+		const EGetSparseClassDataMethod GetMethod = EGetSparseClassDataMethod::ArchetypeIfNull) const;
 
 	/** Returns the struct used by the sparse class data archetype */
 	COREUOBJECT_API UScriptStruct* GetSparseClassDataArchetypeStruct() const;
