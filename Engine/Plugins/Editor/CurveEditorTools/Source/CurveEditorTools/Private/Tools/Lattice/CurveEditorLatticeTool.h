@@ -158,7 +158,10 @@ private:
 			{
 				using namespace UE::CurveEditor;
 				return MakeUnique<FScopedCurveChange>(
-					FCurvesSnapshotBuilder(InCurveEditor, ECurveChangeFlags::MoveKeys | ECurveChangeFlags::KeyAttributes).TrackSelectedCurves()
+					FCurvesSnapshotBuilder(
+						InCurveEditor,
+						ECurveChangeFlags::MoveKeysAndRemoveStackedKeys | ECurveChangeFlags::KeyAttributes
+						).TrackSelectedCurves()
 					);
 			}())
 		{}

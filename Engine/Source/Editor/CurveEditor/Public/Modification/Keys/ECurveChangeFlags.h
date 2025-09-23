@@ -26,7 +26,15 @@ enum class ECurveChangeFlags : uint8
 	/** Detect changes to the curve attributes, e.g. pre and post extrapolation, etc. */
 	CurveAttributes = 1 << 4,
 
+	/**
+	 * Use when you move keys and the keys may end up being stacked (i.e. have the same x positions).
+	 * When keys have the same x positions, curve editor removes the stacked keys so there's only 1 at the same x position.
+	 * So removed keys must be tracked.
+	 */
+	MoveKeysAndRemoveStackedKeys = MoveKeys | RemoveKeys,
+	/** Track anything that modifies key data. */
 	KeyData = MoveKeys | AddKeys | RemoveKeys | KeyAttributes,
+	/** All data should be tracked.*/
 	All = KeyData | CurveAttributes
 };
 ENUM_CLASS_FLAGS(ECurveChangeFlags);

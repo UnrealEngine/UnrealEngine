@@ -788,7 +788,9 @@ void FCurveEditorTransformTool::OnDragStart()
 
 	using namespace UE::CurveEditor;
 	ActiveTransaction = MakeUnique<FScopedCurveChange>(
-		FCurvesSnapshotBuilder(CurveEditor, ECurveChangeFlags::KeyAttributes | ECurveChangeFlags::MoveKeys).TrackSelectedCurves(),
+		FCurvesSnapshotBuilder(CurveEditor,
+			ECurveChangeFlags::KeyAttributes | ECurveChangeFlags::MoveKeysAndRemoveStackedKeys
+			).TrackSelectedCurves(),
 		LOCTEXT("CurveEditorTransformToolTransaction", "Transform Key(s)")
 		);
 	TangentFlattener.Emplace(*CurveEditor);
