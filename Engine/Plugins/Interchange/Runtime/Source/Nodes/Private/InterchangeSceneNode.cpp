@@ -395,7 +395,13 @@ bool UInterchangeSceneNode::GetGlobalTransformInternal(const UE::Interchange::FA
 	if (!CacheTransform.IsSet())
 	{
 		FTransform LocalTransform = FTransform::Identity;
-		UE::Interchange::FAttributeStorage::TAttributeHandle<FTransform> AttributeHandle = GetAttributeHandle<FTransform>(TransformKey);
+
+		UE::Interchange::FAttributeStorage::TAttributeHandle<FTransform> AttributeHandle;
+		if (Attributes->ContainAttribute(TransformKey))
+		{
+			AttributeHandle = GetAttributeHandle<FTransform>(TransformKey);
+		}
+
 		if ((AttributeHandle.IsValid() && AttributeHandle.Get(LocalTransform) == UE::Interchange::EAttributeStorageResult::Operation_Success)
 			|| bAllowsNoTransforms)
 		{
