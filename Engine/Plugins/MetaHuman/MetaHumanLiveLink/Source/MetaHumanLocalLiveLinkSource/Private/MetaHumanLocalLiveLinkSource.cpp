@@ -70,7 +70,7 @@ void FMetaHumanLocalLiveLinkSource::InitializeSettings(ULiveLinkSourceSettings* 
 	Settings->bIsPreset = true;
 }
 
-void FMetaHumanLocalLiveLinkSource::RequestSubjectCreation(const FString& InSubjectName, UMetaHumanLocalLiveLinkSubjectSettings* InMetaHumanLocalLiveLinkSubjectSettings)
+FLiveLinkSubjectKey FMetaHumanLocalLiveLinkSource::RequestSubjectCreation(const FString& InSubjectName, UMetaHumanLocalLiveLinkSubjectSettings* InMetaHumanLocalLiveLinkSubjectSettings)
 {
 	FLiveLinkSubjectKey SubjectKey(SourceGuid, FName(InSubjectName));
 
@@ -83,7 +83,15 @@ void FMetaHumanLocalLiveLinkSource::RequestSubjectCreation(const FString& InSubj
 	if (!LiveLinkClient->CreateSubject(Preset))
 	{
 		UE_LOG(LogMetaHumanLocalLiveLinkSource, Warning, TEXT("Failed to create subject"));
+		return FLiveLinkSubjectKey();
 	}
+
+	return SubjectKey;
+}
+
+const FGuid& FMetaHumanLocalLiveLinkSource::GetSourceGuid() const
+{ 
+	return SourceGuid; 
 }
 
 void FMetaHumanLocalLiveLinkSource::SubjectAdded(FLiveLinkSubjectKey InSubject)

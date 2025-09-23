@@ -6,7 +6,7 @@
 
 #include "LiveLinkFaceSubjectSettings.generated.h"
 
-UCLASS()
+UCLASS(BlueprintType)
 class ULiveLinkFaceSubjectSettings : public UMetaHumanLiveLinkSubjectSettings
 {
 public:
@@ -16,7 +16,18 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Controls", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
 	bool bHeadOrientation = true;
 
+	UFUNCTION(BlueprintCallable, Category = "Live Link Face")
+	void SetHeadOrientation(bool HeadOrientation);
+
+	UFUNCTION(BlueprintCallable, Category = "Live Link Face")
+	void GetHeadOrientation(bool& HeadOrientation) const;
+
 	UPROPERTY(EditAnywhere, Category = "Controls", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
 	bool bHeadTranslation = true;
-	
+
+	UFUNCTION(BlueprintCallable, Category = "Live Link Face")
+	void SetHeadTranslation(bool HeadTranslation);
+
+	UFUNCTION(BlueprintCallable, Category = "Live Link Face")
+	void GetHeadTranslation(bool& HeadTranslation) const;
 };

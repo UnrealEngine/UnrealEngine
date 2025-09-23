@@ -38,7 +38,9 @@ public:
 		return SubjectSettings;
 	}
 
-	void RequestSubjectCreation(const FString& InSubjectName, UMetaHumanLocalLiveLinkSubjectSettings* InMetaHumanLocalLiveLinkSubjectSettings);
+	FLiveLinkSubjectKey RequestSubjectCreation(const FString& InSubjectName, UMetaHumanLocalLiveLinkSubjectSettings* InMetaHumanLocalLiveLinkSubjectSettings);
+
+	const FGuid& GetSourceGuid() const;
 
 protected:
 

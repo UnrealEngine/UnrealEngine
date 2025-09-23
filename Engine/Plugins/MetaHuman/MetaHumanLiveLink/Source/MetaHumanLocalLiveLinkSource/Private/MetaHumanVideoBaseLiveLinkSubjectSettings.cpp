@@ -71,3 +71,68 @@ void UMetaHumanVideoBaseLiveLinkSubjectSettings::CaptureNeutralHeadPose()
 
 	Super::CaptureNeutralHeadPose();
 }
+
+void UMetaHumanVideoBaseLiveLinkSubjectSettings::SetHeadOrientation(bool bInHeadOrientation)
+{
+	bHeadOrientation = bInHeadOrientation;
+
+	FMetaHumanVideoBaseLiveLinkSubject* VideoSubject = (FMetaHumanVideoBaseLiveLinkSubject*) Subject;
+	VideoSubject->SetHeadOrientation(bHeadOrientation);
+}
+
+void UMetaHumanVideoBaseLiveLinkSubjectSettings::GetHeadOrientation(bool& bOutHeadOrientation) const
+{
+	bOutHeadOrientation = bHeadOrientation;
+}
+
+void UMetaHumanVideoBaseLiveLinkSubjectSettings::SetHeadTranslation(bool bInHeadTranslation)
+{
+	bHeadTranslation = bInHeadTranslation;
+
+	FMetaHumanVideoBaseLiveLinkSubject* VideoSubject = (FMetaHumanVideoBaseLiveLinkSubject*) Subject;
+	VideoSubject->SetHeadTranslation(bHeadTranslation);
+}
+
+void UMetaHumanVideoBaseLiveLinkSubjectSettings::GetHeadTranslation(bool& bOutHeadTranslation) const
+{
+	bOutHeadTranslation = bHeadTranslation;
+}
+
+void UMetaHumanVideoBaseLiveLinkSubjectSettings::SetHeadStabilization(bool bInHeadStabilization)
+{
+	bHeadStabilization = bInHeadStabilization;
+
+	FMetaHumanVideoBaseLiveLinkSubject* VideoSubject = (FMetaHumanVideoBaseLiveLinkSubject*) Subject;
+	VideoSubject->SetHeadStabilization(bHeadStabilization);
+}
+
+void UMetaHumanVideoBaseLiveLinkSubjectSettings::GetHeadStabilization(bool& bOutHeadStabilization) const
+{
+	bOutHeadStabilization = bHeadStabilization;
+}
+
+void UMetaHumanVideoBaseLiveLinkSubjectSettings::SetMonitorImage(EHyprsenseRealtimeNodeDebugImage InMonitorImage)
+{
+	MonitorImage = InMonitorImage;
+
+	FMetaHumanVideoBaseLiveLinkSubject* VideoSubject = (FMetaHumanVideoBaseLiveLinkSubject*) Subject;
+	VideoSubject->SetMonitorImage(MonitorImage);
+}
+
+void UMetaHumanVideoBaseLiveLinkSubjectSettings::GetMonitorImage(EHyprsenseRealtimeNodeDebugImage& OutMonitorImage) const
+{
+	OutMonitorImage = MonitorImage;
+}
+
+void UMetaHumanVideoBaseLiveLinkSubjectSettings::SetRotation(EMetaHumanVideoRotation InRotation)
+{
+	Rotation = InRotation;
+
+	FMetaHumanVideoBaseLiveLinkSubject* VideoSubject = (FMetaHumanVideoBaseLiveLinkSubject*) Subject;
+	VideoSubject->SetRotation(Rotation);
+}
+
+void UMetaHumanVideoBaseLiveLinkSubjectSettings::GetRotation(EMetaHumanVideoRotation& OutRotation) const
+{
+	OutRotation = Rotation;
+}

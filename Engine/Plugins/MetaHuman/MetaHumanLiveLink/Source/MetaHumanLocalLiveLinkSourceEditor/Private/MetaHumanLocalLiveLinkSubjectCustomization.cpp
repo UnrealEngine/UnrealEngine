@@ -3,7 +3,6 @@
 #include "MetaHumanLocalLiveLinkSubjectCustomization.h"
 #include "MetaHumanLocalLiveLinkSubjectSettings.h"
 #include "MetaHumanLocalLiveLinkSubjectMonitorWidget.h"
-#include "MetaHumanLocalLiveLinkSubject.h"
 
 #include "DetailLayoutBuilder.h"
 #include "DetailCategoryBuilder.h"
@@ -74,7 +73,7 @@ void FMetaHumanLocalLiveLinkSubjectCustomization::CustomizeDetails(IDetailLayout
 				.TextStyle(&ButtonTextStyle)
 				.OnClicked_Lambda([Settings]()
 				{
-					Settings->Subject->ReloadSubject();
+					Settings->ReloadSubject();
 
 					return FReply::Handled();
 				})
@@ -90,7 +89,7 @@ void FMetaHumanLocalLiveLinkSubjectCustomization::CustomizeDetails(IDetailLayout
 				.TextStyle(&ButtonTextStyle)
 				.OnClicked_Lambda([Settings]()
 				{
-					Settings->Subject->RemoveSubject();
+					Settings->RemoveSubject();
 
 					return FReply::Handled();
 				})

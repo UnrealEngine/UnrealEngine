@@ -9,9 +9,11 @@
 
 
 
+FText FMetaHumanAudioLiveLinkSource::SourceType = LOCTEXT("MetaHumanAudio", "MetaHuman (Audio)");
+
 FText FMetaHumanAudioLiveLinkSource::GetSourceType() const
 {
-	return LOCTEXT("MetaHumanAudio", "MetaHuman (Audio)");
+	return FMetaHumanAudioLiveLinkSource::SourceType;
 }
 
 TSubclassOf<ULiveLinkSourceSettings> FMetaHumanAudioLiveLinkSource::GetSettingsClass() const

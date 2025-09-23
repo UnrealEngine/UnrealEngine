@@ -3,16 +3,10 @@
 #include "MetaHumanMediaSourceWidget.h"
 #include "MetaHumanStringCombo.h"
 #include "MetaHumanPipelineMediaPlayerNode.h"
-
-#include "MediaPlayer.h"
-#include "MediaPlayerFacade.h"
-#include "MediaBundle.h"
-#include "MediaCaptureSupport.h"
+#include "MetaHumanLocalLiveLinkSourceBlueprint.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Widgets/Input/SNumericEntryBox.h"
-#include "UObject/Package.h"
-#include "AssetRegistry/AssetData.h"
 
 #if WITH_EDITOR
 #include "DetailLayoutBuilder.h"
@@ -22,7 +16,7 @@
 
 
 
-class SMetaHumanMediaSourceWidgetImpl : public SCompoundWidget, public FGCObject
+class SMetaHumanMediaSourceWidgetImpl : public SCompoundWidget
 {
 public:
 
@@ -37,6 +31,10 @@ public:
 
 	SMetaHumanMediaSourceWidget::EMediaType MediaType;
 
+	TMap<FString, FMetaHumanLiveLinkVideoDevice> VideoDevices;
+	TMap<FString, FMetaHumanLiveLinkVideoTrack> VideoTracks;
+	TMap<FString, FMetaHumanLiveLinkVideoFormat> VideoTrackFormats;
+
 	TArray<SMetaHumanStringCombo::FComboItemType> VideoDeviceItems;
 	TArray<SMetaHumanStringCombo::FComboItemType> VideoTrackItems;
 	TArray<SMetaHumanStringCombo::FComboItemType> VideoTrackFormatItems;
@@ -47,9 +45,12 @@ public:
 	TSharedPtr<SMetaHumanStringCombo> VideoTrackFormatCombo;
 
 	void OnVideoDeviceSelected(SMetaHumanStringCombo::FComboItemType InItem);
-	void OnVideoDeviceEvent(EMediaEvent InEvent);
 	void OnVideoTrackSelected(SMetaHumanStringCombo::FComboItemType InItem);
 	void OnVideoTrackFormatSelected(SMetaHumanStringCombo::FComboItemType InItem);
+
+	TMap<FString, FMetaHumanLiveLinkAudioDevice> AudioDevices;
+	TMap<FString, FMetaHumanLiveLinkAudioTrack> AudioTracks;
+	TMap<FString, FMetaHumanLiveLinkAudioFormat> AudioTrackFormats;
 
 	TArray<SMetaHumanStringCombo::FComboItemType> AudioDeviceItems;
 	TArray<SMetaHumanStringCombo::FComboItemType> AudioTrackItems;
@@ -60,7 +61,6 @@ public:
 	TSharedPtr<SMetaHumanStringCombo> AudioTrackFormatCombo;
 
 	void OnAudioDeviceSelected(SMetaHumanStringCombo::FComboItemType InItem);
-	void OnAudioDeviceEvent(EMediaEvent InEvent);
 	void OnAudioTrackSelected(SMetaHumanStringCombo::FComboItemType InItem);
 	void OnAudioTrackFormatSelected(SMetaHumanStringCombo::FComboItemType InItem);
 
@@ -73,9 +73,6 @@ public:
 
 	bool CanCreate() const;
 
-	TObjectPtr<UMediaPlayer> VideoPlayer;
-	TObjectPtr<UMediaPlayer> AudioPlayer;
-
 	double StartTimeout = 5;
 	double FormatWaitTime = 0.1;
 	double SampleTimeout = 5;
@@ -85,13 +82,6 @@ public:
 	bool IsTrackEnabled() const;
 	FText GetTrackTooltip() const;
 	EVisibility GetAdvancedVisibility() const;
-
-	//~ Begin FGCObject interface
-
-	virtual void AddReferencedObjects(FReferenceCollector& InCollector) override;
-	virtual FString GetReferencerName() const;
-
-	//~ End FGCObject interface
 
 	FMetaHumanMediaSourceCreateParams GetCreateParams() const;
 };
@@ -111,16 +101,6 @@ void SMetaHumanMediaSourceWidgetImpl::Construct(const FArguments& InArgs, SMetaH
 	AssetRegistryModule.Get().OnAssetRenamed().AddSP(this, &SMetaHumanMediaSourceWidgetImpl::OnAssetRenamed);
 
 	MediaType = InMediaType;
-
-	VideoPlayer = NewObject<UMediaPlayer>(GetTransientPackage());
-	check(VideoPlayer);
-	VideoPlayer->OnMediaEvent().AddSP(this, &SMetaHumanMediaSourceWidgetImpl::OnVideoDeviceEvent);
-	VideoPlayer->PlayOnOpen = false;
-
-	AudioPlayer = NewObject<UMediaPlayer>(GetTransientPackage());
-	check(AudioPlayer);
-	AudioPlayer->OnMediaEvent().AddSP(this, &SMetaHumanMediaSourceWidgetImpl::OnAudioDeviceEvent);
-	AudioPlayer->PlayOnOpen = false;
 
 	VideoDeviceCombo = SNew(SMetaHumanStringCombo, &VideoDeviceItems)
 					   .OnItemSelected(this, &SMetaHumanMediaSourceWidgetImpl::OnVideoDeviceSelected);
@@ -479,49 +459,33 @@ void SMetaHumanMediaSourceWidgetImpl::OnAssetRenamed(const FAssetData& InAsset, 
 
 void SMetaHumanMediaSourceWidgetImpl::PopulateDevices()
 {
+	VideoDevices.Reset();
 	VideoDeviceItems.Reset();
-	AudioDeviceItems.Reset();
 
-	TArray<FMediaCaptureDeviceInfo> VideoDeviceInfos;
-	MediaCaptureSupport::EnumerateVideoCaptureDevices(VideoDeviceInfos);
+	TArray<FMetaHumanLiveLinkVideoDevice> VideoDevicesArray;
+	UMetaHumanLocalLiveLinkSourceBlueprint::GetVideoDevices(VideoDevicesArray);
 
-	for (const FMediaCaptureDeviceInfo& VideoDeviceInfo : VideoDeviceInfos)
+	for (const FMetaHumanLiveLinkVideoDevice& VideoDevice : VideoDevicesArray)
 	{
-		VideoDeviceItems.Add(MakeShared<TPair<FString, FString>>(VideoDeviceInfo.DisplayName.ToString(), VideoDeviceInfo.Url));
-	}
-
-	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-	TArray<FAssetData> MediaBundles;
-	AssetRegistry.GetAssetsByClass(UMediaBundle::StaticClass()->GetClassPathName(), MediaBundles);
-
-	for (const FAssetData& MediaBundle : MediaBundles)
-	{
-		UObject* Bundle = MediaBundle.GetAsset();
-		if (Bundle)
-		{
-			VideoDeviceItems.Add(MakeShared<TPair<FString, FString>>(Bundle->GetName(), UE::MetaHuman::Pipeline::FMediaPlayerNode::BundleURL + Bundle->GetPathName()));
-		}
+		VideoDevices.Add(VideoDevice.Url, VideoDevice);
+		VideoDeviceItems.Add(MakeShared<TPair<FString, FString>>(VideoDevice.Name, VideoDevice.Url));
 	}
 
 	VideoDeviceCombo->RefreshOptions();
 
 	OnVideoDeviceSelected(VideoDeviceItems.IsEmpty() ? nullptr : VideoDeviceItems[0]);
 
-	TArray<FMediaCaptureDeviceInfo> AudioDeviceInfos;
-	MediaCaptureSupport::EnumerateAudioCaptureDevices(AudioDeviceInfos);
 
-	for (const FMediaCaptureDeviceInfo& AudioDeviceInfo : AudioDeviceInfos)
-	{
-		AudioDeviceItems.Add(MakeShared<TPair<FString, FString>>(AudioDeviceInfo.DisplayName.ToString(), AudioDeviceInfo.Url));
-	}
+	AudioDevices.Reset();
+	AudioDeviceItems.Reset();
 
-	for (const FAssetData& MediaBundle : MediaBundles)
+	TArray<FMetaHumanLiveLinkAudioDevice> AudioDevicesArray;
+	UMetaHumanLocalLiveLinkSourceBlueprint::GetAudioDevices(AudioDevicesArray);
+
+	for (const FMetaHumanLiveLinkAudioDevice& AudioDevice : AudioDevicesArray)
 	{
-		UObject* Bundle = MediaBundle.GetAsset();
-		if (Bundle)
-		{
-			AudioDeviceItems.Add(MakeShared<TPair<FString, FString>>(Bundle->GetName(), UE::MetaHuman::Pipeline::FMediaPlayerNode::BundleURL + Bundle->GetPathName()));
-		}
+		AudioDevices.Add(AudioDevice.Url, AudioDevice);
+		AudioDeviceItems.Add(MakeShared<TPair<FString, FString>>(AudioDevice.Name, AudioDevice.Url));
 	}
 
 	AudioDeviceCombo->RefreshOptions();
@@ -533,54 +497,37 @@ void SMetaHumanMediaSourceWidgetImpl::OnVideoDeviceSelected(SMetaHumanStringComb
 {
 	VideoDeviceCombo->CurrentItem = InItem;
 
+	VideoTracks.Reset();
 	VideoTrackItems.Reset();
-	OnVideoTrackSelected(nullptr);
-
-	VideoPlayer->Close();
 
 	if (InItem)
 	{
-		VideoPlayer->OpenUrl(InItem->Value); // async call, picked up in OnVideoDeviceEvent function below
+		TArray<FMetaHumanLiveLinkVideoTrack> VideoTracksArray;
+		bool bTimedOut = false;
+		UMetaHumanLocalLiveLinkSourceBlueprint::GetVideoTracks(VideoDevices[InItem->Value], VideoTracksArray, bTimedOut);
+
+		for (const FMetaHumanLiveLinkVideoTrack& VideoTrack : VideoTracksArray)
+		{
+			VideoTracks.Add(FString::FromInt(VideoTrack.Index), VideoTrack);
+			VideoTrackItems.Add(MakeShared<TPair<FString, FString>>(VideoTrack.Name, FString::FromInt(VideoTrack.Index)));
+		}
 	}
-}
 
-void SMetaHumanMediaSourceWidgetImpl::OnVideoDeviceEvent(EMediaEvent InEvent)
-{
-	// Dont rely on InEvent == EMediaEvent::MediaOpened in this function, EMediaEvent::MediaOpenFailed
-	// may also suffice for our needs here to just list tracks/format. 
-	// We get the failed case for the BRIO camera which has a strange video track 0 (a MSN audio track).
-	// Without the codec for that we can get the "failed" case even though that track wont be used in practice. 
-	// Video track 1 contains all the useable formats for the BRIO.
-	// One solution would be to install the codec, but that would be a step required of all end-users
-	// and is a codec thats never needed in practice. Better to treat the "MediaOpenFailed" more
-	// as a warning and carry on. Error handling when you actually select a video track/format and
-	// attempt to play it will catch any real errors.
+	VideoTrackCombo->RefreshOptions();
 
-	if (InEvent == EMediaEvent::MediaOpened || InEvent == EMediaEvent::MediaOpenFailed)
+	if (VideoTrackItems.IsEmpty())
 	{
-		const int32 NumTracks = VideoPlayer->GetNumTracks(EMediaPlayerTrack::Video);
-
-		for (int32 Track = 0; Track < NumTracks; ++Track)
+		OnVideoTrackSelected(nullptr);
+	}
+	else
+	{
+		for (int32 VideoTrack = 0; VideoTrack < VideoTrackItems.Num(); ++VideoTrack)
 		{
-			VideoTrackItems.Add(MakeShared<TPair<FString, FString>>(FString::FromInt(Track), FString::FromInt(Track)));
-		}
+			OnVideoTrackSelected(VideoTrackItems[VideoTrack]);
 
-		VideoTrackCombo->RefreshOptions();
-
-		if (VideoTrackItems.IsEmpty())
-		{
-			OnVideoTrackSelected(nullptr);
-		}
-		else
-		{
-			for (int32 VideoTrack = 0; VideoTrack < NumTracks; ++VideoTrack)
+			if (!VideoTrackFormatItems.IsEmpty())
 			{
-				OnVideoTrackSelected(VideoTrackItems[VideoTrack]);
-
-				if (!VideoTrackFormatItems.IsEmpty())
-				{
-					break;
-				}
+				break;
 			}
 		}
 	}
@@ -590,63 +537,20 @@ void SMetaHumanMediaSourceWidgetImpl::OnVideoTrackSelected(SMetaHumanStringCombo
 {
 	VideoTrackCombo->CurrentItem = InItem;
 
+	VideoTrackFormats.Reset();
 	VideoTrackFormatItems.Reset();
 
 	if (InItem)
 	{
-		const int32 Track = FCString::Atoi(*InItem->Key);
-		const int32 NumTrackFormats = VideoPlayer->GetNumTrackFormats(EMediaPlayerTrack::Video, Track);
-		TMap<FString, TTuple<FIntPoint, float, FString>> TrackFormatInfo;
+		TArray<FMetaHumanLiveLinkVideoFormat> VideoFormatsArray;
+		bool bTimedOut = false;
+		UMetaHumanLocalLiveLinkSourceBlueprint::GetVideoFormats(VideoTracks[InItem->Value], VideoFormatsArray, bTimedOut, bVideoTrackFormatItemsFiltered);
 
-		for (int32 TrackFormat = NumTrackFormats - 1; TrackFormat >= 0; --TrackFormat)
+		for (const FMetaHumanLiveLinkVideoFormat& VideoFormat : VideoFormatsArray)
 		{
-			const FIntPoint Res = VideoPlayer->GetVideoTrackDimensions(Track, TrackFormat);
-			const float FrameRate = VideoPlayer->GetVideoTrackFrameRate(Track, TrackFormat);
-			const FString Type = VideoPlayer->GetVideoTrackType(Track, TrackFormat);
-
-			if (!bVideoTrackFormatItemsFiltered ||
-				((Type == TEXT("NV12") || Type == TEXT("YUY2") || Type == TEXT("UYVY") || Type == TEXT("BGRA")) && Res.X > 500 && Res.Y > 500 && FrameRate >= 24))
-			{
-				FString DisplayText = FString::Printf(TEXT("%d: %s %ix%i"), TrackFormat, *Type, Res.X, Res.Y);
-
-				int32 IntFrameRate = FMath::RoundToInt(FrameRate);
-				if (FMath::Abs(FrameRate - IntFrameRate) > 0.0001)
-				{
-					DisplayText += FString::Printf(TEXT(" %.2f fps"), FrameRate);
-				}
-				else
-				{
-					DisplayText += FString::Printf(TEXT(" %i fps"), IntFrameRate);
-				}
-
-				VideoTrackFormatItems.Add(MakeShared<TPair<FString, FString>>(DisplayText, FString::FromInt(TrackFormat)));
-
-				TrackFormatInfo.Add(FString::FromInt(TrackFormat), TTuple<FIntPoint, float, FString>(Res, FrameRate, Type));
-			}
+			VideoTrackFormats.Add(FString::FromInt(VideoFormat.Index), VideoFormat);
+			VideoTrackFormatItems.Add(MakeShared<TPair<FString, FString>>(VideoFormat.Name, FString::FromInt(VideoFormat.Index)));
 		}
-
-		VideoTrackFormatItems.Sort([TrackFormatInfo](const SMetaHumanStringCombo::FComboItemType& InItem1, const SMetaHumanStringCombo::FComboItemType& InItem2)
-		{
-			// Sort first by fps, then res, then type
-			const TTuple<FIntPoint, float, FString>& Item1Info = TrackFormatInfo[InItem1->Value];
-			const TTuple<FIntPoint, float, FString>& Item2Info = TrackFormatInfo[InItem2->Value];
-
-			if (Item1Info.Get<float>() == Item2Info.Get<float>())
-			{
-				if (Item1Info.Get<FIntPoint>() == Item2Info.Get<FIntPoint>())
-				{
-					return Item1Info.Get<FString>() > Item2Info.Get<FString>();
-				}
-				else
-				{
-					return Item1Info.Get<FIntPoint>().Size() > Item2Info.Get<FIntPoint>().Size();
-				}
-			}
-			else
-			{
-				return Item1Info.Get<float>() > Item2Info.Get<float>();
-			}
-		});
 	}
 
 	VideoTrackFormatCombo->RefreshOptions();
@@ -663,54 +567,44 @@ void SMetaHumanMediaSourceWidgetImpl::OnAudioDeviceSelected(SMetaHumanStringComb
 {
 	AudioDeviceCombo->CurrentItem = InItem;
 
+	AudioTracks.Reset();
 	AudioTrackItems.Reset();
-	OnAudioTrackSelected(nullptr);
-
-	AudioPlayer->Close();
 
 	if (InItem)
 	{
-		AudioPlayer->OpenUrl(InItem->Value); // async call, picked up in OnAudioDeviceEvent function below
-	}
-}
+		TArray<FMetaHumanLiveLinkAudioTrack> AudioTracksArray;
+		bool bTimedOut = false;
+		UMetaHumanLocalLiveLinkSourceBlueprint::GetAudioTracks(AudioDevices[InItem->Value], AudioTracksArray, bTimedOut);
 
-void SMetaHumanMediaSourceWidgetImpl::OnAudioDeviceEvent(EMediaEvent InEvent)
-{
-	if (InEvent == EMediaEvent::MediaOpened)
-	{
-		const int32 NumTracks = AudioPlayer->GetNumTracks(EMediaPlayerTrack::Audio);
-
-		for (int32 Track = 0; Track < NumTracks; ++Track)
+		for (const FMetaHumanLiveLinkAudioTrack& AudioTrack : AudioTracksArray)
 		{
-			AudioTrackItems.Add(MakeShared<TPair<FString, FString>>(FString::FromInt(Track), FString::FromInt(Track)));
+			AudioTracks.Add(FString::FromInt(AudioTrack.Index), AudioTrack);
+			AudioTrackItems.Add(MakeShared<TPair<FString, FString>>(AudioTrack.Name, FString::FromInt(AudioTrack.Index)));
 		}
-
-		AudioTrackCombo->RefreshOptions();
-
-		OnAudioTrackSelected(AudioTrackItems.IsEmpty() ? nullptr : AudioTrackItems[0]);
 	}
+
+	AudioTrackCombo->RefreshOptions();
+
+	OnAudioTrackSelected(AudioTrackItems.IsEmpty() ? nullptr : AudioTrackItems[0]);
 }
 
 void SMetaHumanMediaSourceWidgetImpl::OnAudioTrackSelected(SMetaHumanStringCombo::FComboItemType InItem)
 {
 	AudioTrackCombo->CurrentItem = InItem;
-
+	
+	AudioTrackFormats.Reset();
 	AudioTrackFormatItems.Reset();
 
 	if (InItem)
 	{
-		const int32 Track = FCString::Atoi(*InItem->Key);
-		const int32 NumTrackFormats = AudioPlayer->GetNumTrackFormats(EMediaPlayerTrack::Audio, Track);
+		TArray<FMetaHumanLiveLinkAudioFormat> AudioFormatsArray;
+		bool bTimedOut = false;
+		UMetaHumanLocalLiveLinkSourceBlueprint::GetAudioFormats(AudioTracks[InItem->Value], AudioFormatsArray, bTimedOut);
 
-		for (int32 TrackFormat = 0; TrackFormat < NumTrackFormats; ++TrackFormat)
+		for (const FMetaHumanLiveLinkAudioFormat& AudioFormat : AudioFormatsArray)
 		{
-			const int32 NumChannels = AudioPlayer->GetAudioTrackChannels(Track, TrackFormat);
-			const int32 SampleRate = AudioPlayer->GetAudioTrackSampleRate(Track, TrackFormat);
-			const FString Type = AudioPlayer->GetAudioTrackType(Track, TrackFormat);
-
-			const FString DisplayText = FString::Printf(TEXT("%d: %s %i channels @ %i Hz"), TrackFormat, *Type, NumChannels, SampleRate);
-
-			AudioTrackFormatItems.Add(MakeShared<TPair<FString, FString>>(DisplayText, FString::FromInt(TrackFormat)));
+			AudioTrackFormats.Add(FString::FromInt(AudioFormat.Index), AudioFormat);
+			AudioTrackFormatItems.Add(MakeShared<TPair<FString, FString>>(AudioFormat.Name, FString::FromInt(AudioFormat.Index)));
 		}
 	}
 
@@ -734,17 +628,6 @@ bool SMetaHumanMediaSourceWidgetImpl::CanCreate() const
 	{
 		return AudioDeviceCombo->CurrentItem.IsValid() && (IsBundle() || (AudioTrackCombo->CurrentItem.IsValid() && AudioTrackFormatCombo->CurrentItem.IsValid()));
 	}
-}
-
-void SMetaHumanMediaSourceWidgetImpl::AddReferencedObjects(FReferenceCollector& InCollector)
-{
-	InCollector.AddReferencedObject(VideoPlayer);
-	InCollector.AddReferencedObject(AudioPlayer);
-}
-
-FString SMetaHumanMediaSourceWidgetImpl::GetReferencerName() const
-{
-	return TEXT("SMetaHumanMediaSourceWidgetImpl");
 }
 
 bool SMetaHumanMediaSourceWidgetImpl::IsBundle() const

@@ -18,7 +18,7 @@ public:
 	GENERATED_BODY()
 
 	void SetSource(class FMetaHumanLocalLiveLinkSource* InSource);
-	void RequestSubjectCreation(const FString& InSubjectName, class UMetaHumanLocalLiveLinkSubjectSettings* InMetaHumanLocalLiveLinkSubjectSettings);
+	FLiveLinkSubjectKey RequestSubjectCreation(const FString& InSubjectName, class UMetaHumanLocalLiveLinkSubjectSettings* InMetaHumanLocalLiveLinkSubjectSettings);
 
 	UPROPERTY()
 	bool bIsPreset = false;

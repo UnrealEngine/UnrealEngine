@@ -42,3 +42,42 @@ void UMetaHumanAudioBaseLiveLinkSubjectSettings::Setup()
 	// but we do need to explicitly set smoothing parameters to null.
 	Parameters = nullptr;
 }
+
+void UMetaHumanAudioBaseLiveLinkSubjectSettings::SetMoodIntensity(float InMoodIntensity)
+{
+	MoodIntensity = InMoodIntensity;
+
+	FMetaHumanAudioBaseLiveLinkSubject* AudioSubject = (FMetaHumanAudioBaseLiveLinkSubject*) Subject;
+	AudioSubject->SetMood(Mood, MoodIntensity);
+}
+
+void UMetaHumanAudioBaseLiveLinkSubjectSettings::GetMoodIntensity(float& OutMoodIntensity) const
+{
+	OutMoodIntensity = MoodIntensity;
+}
+
+void UMetaHumanAudioBaseLiveLinkSubjectSettings::SetMood(ERealtimeAudioDrivenAnimationMood InMood)
+{
+	Mood = InMood;
+
+	FMetaHumanAudioBaseLiveLinkSubject* AudioSubject = (FMetaHumanAudioBaseLiveLinkSubject*) Subject;
+	AudioSubject->SetMood(Mood, MoodIntensity);
+}
+
+void UMetaHumanAudioBaseLiveLinkSubjectSettings::GetMood(ERealtimeAudioDrivenAnimationMood& OutMood) const
+{
+	OutMood = Mood;
+}
+
+void UMetaHumanAudioBaseLiveLinkSubjectSettings::SetLookahead(int32 InLookahead)
+{
+	Lookahead = InLookahead;
+
+	FMetaHumanAudioBaseLiveLinkSubject* AudioSubject = (FMetaHumanAudioBaseLiveLinkSubject*) Subject;
+	AudioSubject->SetLookahead(Lookahead);
+}
+
+void UMetaHumanAudioBaseLiveLinkSubjectSettings::GetLookahead(int32& OutLookahead) const
+{
+	OutLookahead = Lookahead;
+}

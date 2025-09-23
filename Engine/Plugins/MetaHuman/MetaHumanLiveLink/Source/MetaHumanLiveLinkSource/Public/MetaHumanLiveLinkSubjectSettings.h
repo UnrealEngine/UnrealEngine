@@ -11,7 +11,7 @@
 
 
 
-UCLASS()
+UCLASS(BlueprintType)
 class METAHUMANLIVELINKSOURCE_API UMetaHumanLiveLinkSubjectSettings : public ULiveLinkHubSubjectSettings
 {
 public:
@@ -44,11 +44,29 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Controls|Calibration", meta = (ToolTip = "The properties to calibrate.", EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
 	TArray<FName> Properties;
 
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
+	void SetCalibrationProperties(UPARAM(DisplayName = "Properties") const TArray<FName>& InProperties);
+
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
+	void GetCalibrationProperties(UPARAM(DisplayName = "Properties") TArray<FName>& OutProperties) const;
+
 	UPROPERTY(EditAnywhere, Category = "Controls|Calibration", meta = (ClampMin = 0, ClampMax = 1, EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
 	float Alpha = 1.0;
 
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
+	void SetCalibrationAlpha(UPARAM(DisplayName = "Alpha") float InAlpha);
+
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
+	void GetCalibrationAlpha(UPARAM(DisplayName = "Alpha") float& OutAlpha) const;
+
 	UPROPERTY(EditAnywhere, Category = "Controls|Calibration", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
 	TArray<float> NeutralFrame;
+
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
+	void SetCalibrationNeutralFrame(UPARAM(DisplayName = "NeutralFrame") const TArray<float>& InNeutralFrame);
+
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
+	void GetCalibrationNeutralFrame(UPARAM(DisplayName = "NeutralFrame") TArray<float>& OutNeutralFrame) const;
 
 	UPROPERTY(EditAnywhere, Category = "Controls|Calibration", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
 	int32 CaptureNeutralFrameCountdown = -1;
@@ -57,15 +75,33 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Controls|Smoothing", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
 	TObjectPtr<UMetaHumanRealtimeSmoothingParams> Parameters;
 
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
+	void SetSmoothing(UMetaHumanRealtimeSmoothingParams* Smoothing);
+
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
+	void GetSmoothing(UMetaHumanRealtimeSmoothingParams*& Smoothing) const;
+
 	// Head Pose (translation and orientation)
 
 	// Head translation
 	UPROPERTY(EditAnywhere, Category = "Controls|Head Pose", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
 	FVector NeutralHeadTranslation = FVector::ZeroVector;
 
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
+	void SetNeutralHeadTranslation(UPARAM(DisplayName = "NeutralHeadTranslation") const FVector& InNeutralHeadTranslation);
+
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
+	void GetNeutralHeadTranslation(UPARAM(DisplayName = "NeutralHeadTranslation") FVector& OutNeutralHeadTranslation) const;
+
 	// Head orientation
 	UPROPERTY(EditAnywhere, Category = "Controls|Head Pose", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
 	FRotator NeutralHeadOrientation = FRotator::ZeroRotator;
+
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
+	void SetNeutralHeadOrientation(UPARAM(DisplayName = "NeutralHeadOrientation") const FRotator& InNeutralHeadOrientation);
+
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
+	void GetNeutralHeadOrientation(UPARAM(DisplayName = "NeutralHeadOrientation") FRotator& OutNeutralHeadOrientation) const;
 
 	UPROPERTY()
 	FTransform NeutralHeadPoseInverse = FTransform::Identity;
@@ -73,8 +109,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Controls|Head Pose", meta = (EditCondition = "bIsLiveProcessing", HideEditConditionToggle, EditConditionHides))
 	int32 CaptureNeutralHeadPoseCountdown = -1;
 
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
 	virtual void CaptureNeutrals();
+
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
 	virtual void CaptureNeutralFrame();
+
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
 	virtual void CaptureNeutralHeadPose();
 
 	UE_DEPRECATED(5.7, "CaptureNeutralHeadTranslation() is deprecated. Use CaptureNeutralHeadPose() instead.")
