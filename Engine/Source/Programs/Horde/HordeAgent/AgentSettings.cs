@@ -249,6 +249,11 @@ namespace HordeAgent
 		public double CpuMultiplier { get; set; } = 1.0;
 
 		/// <summary>
+		/// Maximum available RAM in gigabytes. Defaults to available RAM.
+		/// </summary>
+		public int? RamGb { get; set; } = null;
+
+		/// <summary>
 		/// Key/value properties in addition to those set internally by the agent
 		/// </summary>
 		public Dictionary<string, string> Properties { get; } = new();
