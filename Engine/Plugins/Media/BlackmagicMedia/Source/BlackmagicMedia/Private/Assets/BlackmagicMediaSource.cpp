@@ -20,7 +20,6 @@ UBlackmagicMediaSource::UBlackmagicMediaSource()
 	, bLogDropFrame(false)
 	, bEncodeTimecodeInTexel(false)
 {
-	AssignDefaultConfiguration();
 }
 
 /*
@@ -292,8 +291,6 @@ void UBlackmagicMediaSource::PostEditChangeChainProperty(struct FPropertyChanged
 void UBlackmagicMediaSource::PostLoad()
 {
 	Super::PostLoad();
-
-	AssignDefaultConfiguration();
 
 #if WITH_EDITORONLY_DATA
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS

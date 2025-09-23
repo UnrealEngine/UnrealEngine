@@ -129,6 +129,9 @@ public:
 	virtual void GetDetailsPanelInfoElements(TArray<FInfoElement>& OutInfoElements) const override;
 #endif //WITH_EDITOR
 	
+	/** Assigns a default configuration (The first one in the list of configurations). */
+	void AssignDefaultConfiguration();
+
 public:
 	//~ UObject interface
 #if WITH_EDITOR
@@ -137,8 +140,4 @@ public:
 #endif //WITH_EDITOR
 	virtual void PostLoad() override;
 	//~ End UObject interface
-
-private:
-	/** Assigns a default configuration if the current configuration is invalid. */
-	void AssignDefaultConfiguration();
 };

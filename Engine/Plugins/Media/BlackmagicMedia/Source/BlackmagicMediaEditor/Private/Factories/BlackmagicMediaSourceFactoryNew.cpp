@@ -23,7 +23,9 @@ UBlackmagicMediaSourceFactoryNew::UBlackmagicMediaSourceFactoryNew(const FObject
 
 UObject* UBlackmagicMediaSourceFactoryNew::FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
 {
-	return NewObject<UBlackmagicMediaSource>(InParent, InClass, InName, Flags);
+	UBlackmagicMediaSource* Source = NewObject<UBlackmagicMediaSource>(InParent, InClass, InName, Flags);
+	Source->AssignDefaultConfiguration();
+	return Source;
 }
 
 
