@@ -5,9 +5,20 @@
 
 namespace UE::PixelStreaming2Servers
 {
+	FServerBase::FServerBase()
+		: FTickableGameObject(ETickableTickType::Never)
+	{
+	}
+
+	FServerBase::~FServerBase()
+	{
+		SetTickableTickType(ETickableTickType::Never);
+	}
 
 	bool FServerBase::Launch(FLaunchArgs& InLaunchArgs)
 	{
+		SetTickableTickType(ETickableTickType::Always);
+
 		LaunchArgs = InLaunchArgs;
 		bPollUntilReady = InLaunchArgs.bPollUntilReady;
 
