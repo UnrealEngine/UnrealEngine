@@ -717,13 +717,6 @@ bool FSlateInvalidationWidgetList::ProcessChildOrderInvalidation(FSlateInvalidat
 		}
 	}
 
-#if UE_SLATE_WITH_DYNAMIC_INVALIDATION
-	// If the children have been modified in any way, the cached value of SupportsInvalidationRecursive might have changed.
-	// We call SupportsInvalidationRecursive to recompute the value and invalidate the parent's value if needed
-	const bool bUseCachedValue = false;
-	bool bNowSupportsInvalidation = WidgetPtr->SupportsInvalidationRecursive(bUseCachedValue);
-#endif
-
 	return bIsInvalidationWidgetStillValid;
 }
 
