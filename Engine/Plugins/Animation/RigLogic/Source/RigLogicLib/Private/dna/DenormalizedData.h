@@ -39,6 +39,15 @@ struct DenormalizedData {
     }
 
     public:
+        void populate(const Reader* source) {
+            populateJointVariableAttributeIndices(source);
+            populateMeshBlendShapeMappingIndices(source);
+            populateRBFPoseJointOutputIndices(source);
+            populateRBFPoseJointOutputValues(source);
+            populateRBFBlendShapeOutputIndices(source);
+            populateRBFAnimatedMapOutputIndices(source);
+        }
+
         void populateJointVariableAttributeIndices(const Reader* source) {
             // Prepare storage for all available LODs
             const auto lodCount = source->getLODCount();

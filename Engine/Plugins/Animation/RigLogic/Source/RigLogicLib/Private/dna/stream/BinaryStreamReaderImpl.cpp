@@ -144,6 +144,8 @@ void BinaryStreamReaderImpl::read() {
         status.set(VersionMismatchError, dna.version.generation, dna.version.version);
         return;
     }
+
+    cache.populate(this);
 }
 
 }  // namespace dna
