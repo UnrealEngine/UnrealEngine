@@ -2481,7 +2481,7 @@ void FStreamingManager::AddPendingGPURequests()
 #endif
 	const FGPUStreamingRequest* StreamingRequestsEndPtr = StreamingRequestsPtr + NumStreamingRequests;
 
-	const bool bVerify = VerificationLevel() >= 1;
+	const bool bVerify = VerificationLevel() >= 2;
 
 	do
 	{
@@ -2508,41 +2508,56 @@ void FStreamingManager::AddPendingGPURequests()
 				const uint32 EndPage = StartPage + PageRangeKey.GetNumPagesOrRanges();
 				
 				const uint32 ClampedStartPage	= FMath::Max(StartPage, RootPageInfo->NumRootPages);
-				const uint32 ClampedEndPage		= FMath::Min(EndPage, RootPageInfo->NumTotalPages);
 
-				if (bVerify && EndPage > RootPageInfo->NumTotalPages)
+				if (ClampedStartPage < EndPage && EndPage <= RootPageInfo->NumTotalPages)
+				{
+					for (uint32 PageIndex = ClampedStartPage; PageIndex < EndPage; PageIndex++)
+					{
+						UpdatePagePriority(*this, RuntimeResourceID, VirtualPageRangeStart, PageIndex, Priority);
+					}
+				}
+				else if (bVerify)
 				{
 					UE_LOG(LogNaniteStreaming, Warning, TEXT("Invalid page range request (%d-%d) for resource (%8X, %s) which has %d root pages and %d total pages."),
 						StartPage, EndPage - 1,
 						RuntimeResourceID, GetNaniteResourceName(*RootPageInfo->Resources),
 						RootPageInfo->NumRootPages, RootPageInfo->NumTotalPages);
 				}
-
-				for (uint32 PageIndex = ClampedStartPage; PageIndex < ClampedEndPage; PageIndex++)
-				{
-					UpdatePagePriority(*this, RuntimeResourceID, VirtualPageRangeStart, PageIndex, Priority);
-				}
 			}
 			else
 			{
 				const FResources* Resources = RootPageInfo->Resources;
-				Resources->ForEachPage(
-					PageRangeKey,
-					[this, RuntimeResourceID, Priority, VirtualPageRangeStart, &UpdatePagePriority, RootPageInfo, bVerify](uint32 PageIndex)
-					{
-						if (PageIndex >= RootPageInfo->NumRootPages && PageIndex < RootPageInfo->NumTotalPages)
+
+				const uint32 StartRange = PageRangeKey.GetStartIndex();
+				const uint32 EndRange = StartRange + PageRangeKey.GetNumPagesOrRanges();
+
+				if (EndRange <= (uint32)Resources->PageRangeLookup.Num())
+				{
+					Resources->ForEachPage(
+						PageRangeKey,
+						[this, RuntimeResourceID, Priority, VirtualPageRangeStart, &UpdatePagePriority, RootPageInfo, bVerify](uint32 PageIndex)
 						{
-							UpdatePagePriority(*this, RuntimeResourceID, VirtualPageRangeStart, PageIndex, Priority);
-						}
-						else if (bVerify)
-						{
-							UE_LOG(LogNaniteStreaming, Warning, TEXT("Invalid page range request (%d) for resource (%8X, %s) which has %d root pages and %d total pages."),
-								PageIndex,
-								RuntimeResourceID, GetNaniteResourceName(*RootPageInfo->Resources),
-								RootPageInfo->NumRootPages, RootPageInfo->NumTotalPages);
-						}
-					},
-					true);
+							if (PageIndex >= RootPageInfo->NumRootPages && PageIndex < RootPageInfo->NumTotalPages)
+							{
+								UpdatePagePriority(*this, RuntimeResourceID, VirtualPageRangeStart, PageIndex, Priority);
+							}
+							else if (bVerify)
+							{
+								UE_LOG(LogNaniteStreaming, Warning, TEXT("Invalid page request (%d) for resource (%8X, %s) which has %d root pages and %d total pages."),
+									PageIndex,
+									RuntimeResourceID, GetNaniteResourceName(*RootPageInfo->Resources),
+									RootPageInfo->NumRootPages, RootPageInfo->NumTotalPages);
+							}
+						},
+						true);
+				}
+				else if(bVerify)
+				{
+					UE_LOG(LogNaniteStreaming, Warning, TEXT("Invalid page multi range request (%d-%d) for resource (%8X, %s) which has %d page range lookups."),
+						StartRange, EndRange - 1,
+						RuntimeResourceID, GetNaniteResourceName(*RootPageInfo->Resources),
+						Resources->PageRangeLookup.Num());
+				}
 			}
 		}
 	} while (++StreamingRequestsPtr < StreamingRequestsEndPtr);
