@@ -1802,7 +1802,7 @@ void UWorld::PostSaveRoot( FObjectPostSaveRootContext ObjectSaveContext )
 		}
 	}
 
-	if (!ObjectSaveContext.IsProceduralSave() && !(ObjectSaveContext.GetSaveFlags() & SAVE_FromAutosave))
+	if (!ObjectSaveContext.IsProceduralSave() && !ObjectSaveContext.IsFromAutoSave())
 	{
 		// Once saved, OriginalWorldName must match World's name
 		OriginalWorldName = GetFName();
