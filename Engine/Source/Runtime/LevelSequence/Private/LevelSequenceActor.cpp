@@ -179,7 +179,18 @@ void ALevelSequenceActor::PreInitializeComponents()
 		ULevelStreaming* LevelStreaming = ULevelStreaming::FindStreamingLevel(Level);
 		if (LevelStreaming)
 		{
-			StreamingWorld = Level->GetTypedOuter<UWorld>();
+			// Sub world partitions as always loaded cells + traditional level streaming
+			if (Level->IsWorldPartitionRuntimeCell())
+			{
+				StreamingWorld = LevelStreaming->GetStreamingWorld();
+				check(StreamingWorld);
+
+				LevelStreaming = ULevelStreaming::FindStreamingLevel(StreamingWorld->PersistentLevel);
+			}
+			else
+			{
+				StreamingWorld = Level->GetTypedOuter<UWorld>();
+			}
 		}
 
 		if (LevelStreaming)
