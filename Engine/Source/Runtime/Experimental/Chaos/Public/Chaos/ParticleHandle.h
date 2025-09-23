@@ -2916,6 +2916,24 @@ public:
 		}
 	}
 
+	void SetShapeFilterData(int32 InShapeIndex, const Chaos::Filter::FShapeFilterData& FilterData)
+	{
+		const Chaos::Filter::FShapeFilterData& Current = MShapesArray[InShapeIndex]->GetShapeFilterData();
+		if (Current != FilterData)
+		{
+			MShapesArray[InShapeIndex]->SetShapeFilterData(FilterData);
+		}
+	}
+
+	void SetShapeFilterInstanceData(int32 InShapeIndex, const Chaos::Filter::FInstanceData& InstanceData)
+	{
+		const Chaos::Filter::FInstanceData& Current = MShapesArray[InShapeIndex]->GetFilterInstanceData();
+		if (Current != InstanceData)
+		{
+			MShapesArray[InShapeIndex]->SetFilterInstanceData(InstanceData);
+		}
+	}
+
 #if CHAOS_DEBUG_NAME
 	const TSharedPtr<FString, ESPMode::ThreadSafe>& DebugName() const { return MNonFrequentData.Read().DebugName(); }
 	void SetDebugName(const TSharedPtr<FString, ESPMode::ThreadSafe>& InDebugName)

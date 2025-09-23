@@ -1168,6 +1168,8 @@ public:
 	void SetShapeSimCollisionEnabled(int32 InShapeIndex, bool bInEnabled) { VerifyContext(); GetParticle_LowLevel()->SetShapeSimCollisionEnabled(InShapeIndex, bInEnabled); }
 	void SetShapeQueryCollisionEnabled(int32 InShapeIndex, bool bInEnabled) { VerifyContext(); GetParticle_LowLevel()->SetShapeQueryCollisionEnabled(InShapeIndex, bInEnabled); }
 	void SetShapeSimData(int32 InShapeIndex, const FCollisionFilterData& SimData) { VerifyContext(); GetParticle_LowLevel()->SetShapeSimData(InShapeIndex, SimData); }
+	CHAOS_API void SetShapeFilterData(int32 InShapeIndex, const Filter::FShapeFilterData& FilterData);
+	CHAOS_API void SetShapeFilterInstanceData(int32 InShapeIndex, const Filter::FInstanceData& InstanceData);
 
 	void SetParticleID(const FParticleID& ParticleID)
 	{

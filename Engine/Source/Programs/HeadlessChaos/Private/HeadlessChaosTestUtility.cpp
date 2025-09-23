@@ -669,11 +669,11 @@ namespace ChaosTest {
 
 	void SetShapeFilterToCollide(Chaos::FPerShapeData& Shape)
 	{
-		// TODO @ JoshD: Update to use new API once builder API is finalized.
-		FCollisionFilterData FilterData = Shape.GetSimData();
-		FilterData.Word1 = 1;
-		FilterData.Word3 = 1;
-		Shape.SetSimData(FilterData);
+		// Change the filter to block everything and to be marked as simple collision
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		const Chaos::Filter::FShapeFilterData ShapeFilterData = Chaos::Filter::FShapeFilterBuilder::BuildBlockAll(Chaos::EFilterFlags::SimpleCollision);
+		Shape.SetShapeFilterData(ShapeFilterData);
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
 	}
 
 	void SetParticleSimDataToCollide(TArray< Chaos::FGeometryParticle* > ParticleArray)

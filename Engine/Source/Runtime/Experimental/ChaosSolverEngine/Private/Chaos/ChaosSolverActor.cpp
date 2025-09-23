@@ -457,10 +457,9 @@ void AChaosSolverActor::MakeFloor()
 		const FVector BoxMax(100000, 100000, 0);
 		FloorParticle->SetGeometry(MakeImplicitObjectPtr<Chaos::TBox<Chaos::FReal, 3>>(BoxMin, BoxMax));
 		FloorParticle->SetX(Chaos::FVec3(SolverLocation.X, SolverLocation.Y, FloorHeight));
-		FCollisionFilterData FilterData;
-		FilterData.Word1 = 0xFFFF;
-		FilterData.Word3 = 0xFFFF;
-		FloorParticle->SetShapeSimData(0, FilterData);
+
+		const Chaos::Filter::FShapeFilterData ShapeFilterData = Chaos::Filter::FShapeFilterBuilder::BuildSimBlockAll(Chaos::EFilterFlags::All);
+		FloorParticle->SetShapeFilterData(0, ShapeFilterData);
 		Proxy = Chaos::FSingleParticlePhysicsProxy::Create(MoveTemp(FloorParticle));
 		RigidSolverProxy.Solver->RegisterObject(Proxy);
 	}

@@ -18,6 +18,9 @@ namespace Chaos::Filter
 	constexpr uint32 CollisionChannelMask = ((1 << NumCollisionChannelBits) - 1) << CollisionChannelBitsOffset;
 	constexpr uint32 MaskFilterMask = ((1 << NumMaskFilterBits) - 1) << MaskFilterBitsOffset;
 
+	// Note: The full mask is currently limited to 32 bits during the transition period
+	constexpr uint64 FullChannelMask = 0xFFFFFFFF;
+
 	constexpr uint32 LegacyQueryFlagsMask = (uint32)(EFilterFlags::SimpleCollision | EFilterFlags::ComplexCollision);
 	constexpr uint32 LegacySimFlagsMask = (uint32)(EFilterFlags::All) & ~LegacyQueryFlagsMask;
 
@@ -48,6 +51,13 @@ namespace Chaos::Filter
 	uint64 GetCollisionChannelMask64(uint32 Word3)
 	{
 		return (uint64)1 << (uint64)GetCollisionChannelIndex(Word3);
+	}
+
+	void SetCollisionChannel(uint32& Word3, uint32 Value)
+	{
+		const uint32 Word3Cleared = Word3 & ~CollisionChannelMask;
+		const uint32 NewCollisionChannelBits = CollisionChannelMask & (Value << CollisionChannelBitsOffset);
+		Word3 = Word3Cleared | NewCollisionChannelBits;
 	}
 
 	uint8 GetMaskFilter(uint32 Word3)
@@ -259,6 +269,73 @@ namespace Chaos::Filter
 		return SimFilter.Word0 != 0 || SimFilter.Word1 != 0 || SimFilter.Word2 != 0 || SimFilter.Word3 != 0;
 	}
 
+	FShapeFilterBuilder::FShapeFilterBuilder(const FShapeFilterData& InFilterData)
+		: ShapeFilterData(InFilterData)
+	{
+	}
+
+	FShapeFilterBuilder& FShapeFilterBuilder::SetCollisionChannelIndex(const uint8 ChannelIndex)
+	{
+		SetCollisionChannel(ShapeFilterData.Word3, (uint32)ChannelIndex);
+		ShapeFilterData.SimWord3 = ShapeFilterData.Word3;
+		return *this;
+	}
+
+	FShapeFilterBuilder& FShapeFilterBuilder::SetBlockChannelMask(const uint64 BlockMask)
+	{
+		ShapeFilterData.SimBlockChannels = (uint32)BlockMask;
+		ShapeFilterData.QueryBlockChannels = (uint32)BlockMask;
+		return *this;
+	}
+
+	FShapeFilterBuilder& FShapeFilterBuilder::SetBlockChannelMasks(const uint64 SimBlockMask, const uint64 QueryBlockMask)
+	{
+		ShapeFilterData.SimBlockChannels = (uint32)SimBlockMask;
+		ShapeFilterData.QueryBlockChannels = (uint32)QueryBlockMask;
+		return *this;
+	}
+
+	FShapeFilterBuilder& FShapeFilterBuilder::SetOverlapChannelMask(const uint64 OverlapMask)
+	{
+		ShapeFilterData.QueryOverlapChannels = (uint32)OverlapMask;
+		return *this;
+	}
+
+	FShapeFilterBuilder& FShapeFilterBuilder::SetMaskFilter(const uint8 InMaskFilter = 0)
+	{
+		ShapeFilterData.SetMaskFilter(InMaskFilter);
+		ShapeFilterData.SimWord3 = ShapeFilterData.Word3;
+		return *this;
+	}
+
+	FShapeFilterBuilder& FShapeFilterBuilder::SetFilterFlags(const EFilterFlags InFilterFlags)
+	{
+		ShapeFilterData.SetFlags(InFilterFlags);
+		ShapeFilterData.SimWord3 = ShapeFilterData.Word3;
+		return *this;
+	}
+
+	FShapeFilterData FShapeFilterBuilder::Build() const
+	{
+		return ShapeFilterData;
+	}
+
+	FShapeFilterData FShapeFilterBuilder::BuildBlockAll(const EFilterFlags InFilterFlags)
+	{
+		FShapeFilterBuilder Builder;
+		Builder.SetBlockChannelMask(FullChannelMask);
+		Builder.SetFilterFlags(InFilterFlags);
+		return Builder.Build();
+	}
+
+	FShapeFilterData FShapeFilterBuilder::BuildSimBlockAll(const EFilterFlags InFilterFlags)
+	{
+		FShapeFilterBuilder Builder;
+		Builder.SetBlockChannelMasks(FullChannelMask, 0);
+		Builder.SetFilterFlags(InFilterFlags);
+		return Builder.Build();
+	}
+
 	FShapeFilterData FShapeFilterBuilder::BuildLegacyShapeFilter(const uint8 InChannelIndex, const uint32 InQueryOverlapChannels, const uint32 InQueryBlockChannels, const uint32 InSimBlockChannels, const uint8 InMaskFilter, const EFilterFlags InFilterFlags)
 	{
 		// (Mask Filter 6 bits) | (Channel Index 5 bits) | (Flags 21 bits)
@@ -266,16 +343,16 @@ namespace Chaos::Filter
 		Result.QueryBlockChannels = InQueryBlockChannels;
 		Result.QueryOverlapChannels = InQueryOverlapChannels;
 		Result.SimBlockChannels = InSimBlockChannels;
-		Result.Word3 = FilterFlagsMask & (uint32)InFilterFlags;
-		Result.Word3 |= CollisionChannelMask & ((uint32)InChannelIndex << CollisionChannelBitsOffset);
-		Result.Word3 |= MaskFilterMask & ((uint32)InMaskFilter << MaskFilterBitsOffset);
+		Filter::SetFlags(Result.Word3, (uint32)InFilterFlags);
+		Filter::SetCollisionChannel(Result.Word3, (uint32)InChannelIndex);
+		Filter::SetMaskFilter(Result.Word3, InMaskFilter);
 		Result.SimWord3 = Result.Word3;
 		return Result;
 	}
 
 	FShapeFilterData FShapeFilterBuilder::BuildLegacyBlockAllSimShapeFilter(const uint8 InChannelIndex, const uint8 InMaskFilter, const EFilterFlags InFilterFlags)
 	{
-		return BuildLegacyShapeFilter(InChannelIndex, 0, 0, (uint32)-1, 0, InFilterFlags);
+		return BuildLegacyShapeFilter(InChannelIndex, 0, 0, (uint32)-1, InMaskFilter, InFilterFlags);
 	}
 
 	FShapeFilterData FShapeFilterBuilder::BuildFromLegacyQueryFilter(const FCollisionFilterData& QueryFilter)
@@ -454,5 +531,101 @@ namespace Chaos::Filter
 		Result.Word2 = QueryFilterData.Word2;
 		Result.Word3 = QueryFilterData.Word3;
 		return Result;
+	}
+
+	FQueryObjectFilterBuilder::FQueryObjectFilterBuilder()
+	{
+		QueryFilterData.Word0 = 0;
+	}
+
+	FQueryObjectFilterBuilder::FQueryObjectFilterBuilder(const FQueryFilterData& InFilter)
+		: QueryFilterData(InFilter)
+	{
+		QueryFilterData.Word0 = 0;
+	}
+
+	FQueryObjectFilterBuilder& FQueryObjectFilterBuilder::SetObjectTypes(uint64 ObjectTypes)
+	{
+		QueryFilterData.Word1 = (uint32)ObjectTypes;
+		return *this;
+	}
+
+	FQueryObjectFilterBuilder& FQueryObjectFilterBuilder::SetMultiQuery(bool bMultiQuery)
+	{
+		const uint32 MultiQueryValue = bMultiQuery ? 0x1 : 0x0;
+		SetCollisionChannel(QueryFilterData.Word3, MultiQueryValue);
+		return *this;
+	}
+
+	FQueryObjectFilterBuilder& FQueryObjectFilterBuilder::SetMaskFilter(const uint8 InMaskFilter)
+	{
+		Filter::SetMaskFilter(QueryFilterData.Word3, InMaskFilter);
+		return *this;
+	}
+
+	FQueryFilterData FQueryObjectFilterBuilder::Build() const
+	{
+		return QueryFilterData;
+	}
+
+	FQueryFilterData FQueryObjectFilterBuilder::BuildBlockAll()
+	{
+		FQueryObjectFilterBuilder Builder;
+		Builder.SetObjectTypes(FullChannelMask);
+		return Builder.Build();
+	}
+
+	FQueryTraceFilterBuilder::FQueryTraceFilterBuilder()
+	{
+		QueryFilterData.Word0 = 1;
+	}
+
+	FQueryTraceFilterBuilder::FQueryTraceFilterBuilder(const FQueryFilterData& InFilter)
+		: QueryFilterData(InFilter)
+	{
+		QueryFilterData.Word0 = 1;
+	}
+
+	FQueryTraceFilterBuilder& FQueryTraceFilterBuilder::SetCollisionChannelIndex(const uint8 CollisionChannelIndex)
+	{
+		SetCollisionChannel(QueryFilterData.Word3, (uint32)CollisionChannelIndex);
+		return *this;
+	}
+
+	FQueryTraceFilterBuilder& FQueryTraceFilterBuilder::SetBlockChannelMask(const uint64 BlockChannelMask)
+	{
+		QueryFilterData.Word1 = (uint32)BlockChannelMask;
+		return *this;
+	}
+
+	FQueryTraceFilterBuilder& FQueryTraceFilterBuilder::SetOverlapChannelMask(const uint64 OverlapChannelMask)
+	{
+		QueryFilterData.Word2 = (uint32)OverlapChannelMask;
+		return *this;
+	}
+
+	FQueryTraceFilterBuilder& FQueryTraceFilterBuilder::SetMaskFilter(const uint8 InMaskFilter)
+	{
+		Filter::SetMaskFilter(QueryFilterData.Word3, InMaskFilter);
+		return *this;
+	}
+
+	FQueryTraceFilterBuilder& FQueryTraceFilterBuilder::SetFilterFlags(const EFilterFlags InFilterFlags)
+	{
+		QueryFilterData.SetFlags(InFilterFlags);
+		return *this;
+	}
+
+	FQueryFilterData FQueryTraceFilterBuilder::Build() const
+	{
+		return QueryFilterData;
+	}
+
+	FQueryFilterData FQueryTraceFilterBuilder::BuildOverlapAll(const EFilterFlags InFilterFlags)
+	{
+		Chaos::Filter::FQueryTraceFilterBuilder Builder;
+		Builder.SetOverlapChannelMask(FullChannelMask);
+		Builder.SetFilterFlags(InFilterFlags);
+		return Builder.Build();
 	}
 } // namespace Chaos::Filter

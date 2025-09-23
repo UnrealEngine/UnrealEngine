@@ -88,7 +88,7 @@ namespace ImmediatePhysics_Chaos
 			// Set the collision filter data for the shapes to collide with everything.
 			// Even though we already tried to do this when we created the original shapes array, 
 			// that gets thrown away and we need to do it here. This is not a good API
-			Chaos::Filter::FShapeFilterData ShapeFilter = Chaos::Filter::FShapeFilterBuilder::BuildLegacyBlockAllSimShapeFilter();
+			const Chaos::Filter::FShapeFilterData ShapeFilter = Chaos::Filter::FShapeFilterBuilder::BuildSimBlockAll(Chaos::EFilterFlags::All);
 
 			FCollisionData CollisionData;
 			CollisionData.SetShapeFilterData(ShapeFilter);

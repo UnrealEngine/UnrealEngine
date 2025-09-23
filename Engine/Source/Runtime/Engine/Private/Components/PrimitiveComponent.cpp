@@ -3540,8 +3540,7 @@ bool UPrimitiveComponent::LineTraceComponent(FHitResult& OutHit, const FVector S
 		{
 			bHaveHit = true;
 
-			FCollisionFilterData QueryFilter;
-			QueryFilter.Word1 = 0xFFFFF;
+			const FCollisionFilterData QueryFilter = Chaos::Filter::FQueryFilterBuilder::GetLegacyQueryFilter(Chaos::Filter::FQueryObjectFilterBuilder::BuildBlockAll());
 			ChaosInterface::SetFlags(BestHit, EHitFlags::Distance | EHitFlags::Normal | EHitFlags::Position);
 
 			ConvertQueryImpactHit(GetWorld(), BestHit, OutHit, (End - Start).Size(), QueryFilter, Start, End, nullptr, FTransform{ Start }, true, Params.bReturnPhysicalMaterial);
@@ -3605,8 +3604,7 @@ bool UPrimitiveComponent::SweepComponent(FHitResult& OutHit, const FVector Start
 	SweepParams.bComputeMTD = true;
 	if (CollisionInterface.ShapeSweep(Objects, Geometry, FTransform{ ShapeWorldRotation, Start }, End, SweepParams, BestHit))
 	{
-		FCollisionFilterData QueryFilter;
-		QueryFilter.Word1 = 0xFFFFF;
+		const FCollisionFilterData QueryFilter = Chaos::Filter::FQueryFilterBuilder::GetLegacyQueryFilter(Chaos::Filter::FQueryObjectFilterBuilder::BuildBlockAll());
 		ChaosInterface::SetFlags(BestHit, EHitFlags::Distance | EHitFlags::Normal | EHitFlags::Position | EHitFlags::FaceIndex);
 
 		bool bHasHit = false;
@@ -3714,8 +3712,7 @@ bool UPrimitiveComponent::ComponentOverlapComponentWithResultImpl(const class UP
 			{
 				TArray<FOverlapResult> Overlaps;
 
-				FCollisionFilterData QueryFilter;
-				QueryFilter.Word1 = 0xFFFFF;
+				const FCollisionFilterData QueryFilter = Chaos::Filter::FQueryFilterBuilder::GetLegacyQueryFilter(Chaos::Filter::FQueryObjectFilterBuilder::BuildBlockAll());
 				ConvertOverlapResults(OverlapHits.Num(), OverlapHits.GetData(), QueryFilter, Overlaps);
 
 				if (!Overlaps.IsEmpty())
@@ -3763,8 +3760,7 @@ bool UPrimitiveComponent::OverlapComponentWithResult(const FVector& Pos, const F
 	{
 		TArray<FOverlapResult> Overlaps;
 
-		FCollisionFilterData QueryFilter;
-		QueryFilter.Word1 = 0xFFFFF;
+		const FCollisionFilterData QueryFilter = Chaos::Filter::FQueryFilterBuilder::GetLegacyQueryFilter(Chaos::Filter::FQueryObjectFilterBuilder::BuildBlockAll());
 		ConvertOverlapResults(OverlapHits.Num(), OverlapHits.GetData(), QueryFilter, Overlaps);
 
 		if (!Overlaps.IsEmpty())

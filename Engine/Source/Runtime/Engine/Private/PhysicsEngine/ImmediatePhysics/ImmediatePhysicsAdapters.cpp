@@ -123,12 +123,11 @@ namespace ImmediatePhysics
 
 		// Set the filter to collide with everything (we use a broad phase that only contains particle pairs that are explicitly set to collide)
 		FBodyCollisionData BodyCollisionData;
-		// @todo(chaos): we need an API for setting up filters
-		BodyCollisionData.CollisionFilterData.SimFilter.Word1 = 0xFFFF;
-		BodyCollisionData.CollisionFilterData.SimFilter.Word3 = 0xFFFF;
-		// Ensure the word3s are equal (until collision filter refactor is complete)
-		BodyCollisionData.CollisionFilterData.QuerySimpleFilter.Word3 = 0xFFFF;
-		BodyCollisionData.CollisionFilterData.QueryComplexFilter.Word3 = 0xFFFF;
+
+		const Chaos::Filter::FShapeFilterData ShapeFilterData = Chaos::Filter::FShapeFilterBuilder::BuildSimBlockAll(EFilterFlags::All);
+		const Chaos::Filter::FCombinedShapeFilterData CombinedShapeFilter(ShapeFilterData, Chaos::Filter::FInstanceData());
+		Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeFilter(CombinedShapeFilter, BodyCollisionData.CollisionFilterData.QuerySimpleFilter, BodyCollisionData.CollisionFilterData.SimFilter);
+		BodyCollisionData.CollisionFilterData.QueryComplexFilter = BodyCollisionData.CollisionFilterData.QuerySimpleFilter;
 		BodyCollisionData.CollisionFlags.bEnableSimCollisionSimple = true;
 
 		BodyInstance->BuildBodyCollisionFlags(BodyCollisionData.CollisionFlags, BodyInstance->GetCollisionEnabled(), BodyInstance->BodySetup->GetCollisionTraceFlag() == CTF_UseComplexAsSimple);

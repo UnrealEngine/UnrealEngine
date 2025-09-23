@@ -206,10 +206,11 @@ namespace GeometryCollectionTest
 		FCollisionFilterData SimFilterData;
 		FCollisionFilterData QueryFilterData;
 
-		// Enable all collisions
-		SimFilterData.Word1 = 0xFFFF; // this body channel
-		SimFilterData.Word3 = 0xFFFF; // collision candidate channels (also enables EPDF_ContactNotify)
-		QueryFilterData.Word3 = 0xFFFF;
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		const Chaos::Filter::FShapeFilterData ShapeFilterData = Chaos::Filter::FShapeFilterBuilder::BuildBlockAll(EFilterFlags::All);
+		Chaos::Filter::FCombinedShapeFilterData CombinedShapeFilter(ShapeFilterData, Chaos::Filter::FInstanceData());
+		Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeFilter(CombinedShapeFilter, QueryFilterData, SimFilterData);
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 		FGeometryCollectionPhysicsProxy* PhysObject =
 			new FGeometryCollectionPhysicsProxy(
@@ -272,11 +273,10 @@ namespace GeometryCollectionTest
 		auto& Particle = Proxy->GetGameThreadAPI();
 		Particle.SetGeometry(MakeImplicitObjectPtr<Chaos::TPlane<FReal, 3>>(FVector(0), FVector(0, 0, 1)));
 
-		FCollisionFilterData FilterData;
-		FilterData.Word1 = 0xFFFF;
-		FilterData.Word3 = 0xFFFF;
-		Particle.SetShapeSimData(0, FilterData);
-
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		const Chaos::Filter::FShapeFilterData ShapeFilterData = Chaos::Filter::FShapeFilterBuilder::BuildBlockAll(EFilterFlags::All);
+		Particle.SetShapeFilterData(0, ShapeFilterData);
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 		return new RigidBodyWrapper(PhysicalMaterial, Proxy);
 	}

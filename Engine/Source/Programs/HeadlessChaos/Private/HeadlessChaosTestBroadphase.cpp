@@ -1094,11 +1094,12 @@ namespace ChaosTest
 		const auto& ParticlesView = Particles.GetAllParticlesView();
 
 		// ensure these can't be filtered out.
-		FCollisionFilterData FilterData;
-		FilterData.Word0 = TNumericLimits<uint32>::Max();
-		FilterData.Word1 = TNumericLimits<uint32>::Max();
-		FilterData.Word2 = TNumericLimits<uint32>::Max();
-		FilterData.Word3 = TNumericLimits<uint32>::Max();
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		Chaos::Filter::FShapeFilterBuilder Builder;
+		Builder.SetBlockChannelMask(TNumericLimits<uint64>::Max());
+		Builder.SetOverlapChannelMask(TNumericLimits<uint64>::Max());
+		const Chaos::Filter::FShapeFilterData ShapeFilterData = Builder.Build();
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 		Chaos::FImplicitObjectPtr Box( new TBox<FReal, 3>(FVec3(0, 0, 0), FVec3(BoxSize, BoxSize, BoxSize)));
 
@@ -1117,9 +1118,9 @@ namespace ChaosTest
 					Handle->SetR(FRotation3::Identity);
 					GTParticle->SetR(FRotation3::Identity);
 					Handle->SetGeometry(Box);
-					Handle->ShapesArray()[0]->SetQueryData(FilterData);
+					Handle->ShapesArray()[0]->SetShapeFilterData(ShapeFilterData);
 					GTParticle->SetGeometry(Box);
-					GTParticle->ShapesArray()[0]->SetQueryData(FilterData);
+					GTParticle->ShapesArray()[0]->SetShapeFilterData(ShapeFilterData);
 					Handle->SetUniqueIdx(FUniqueIdx(Idx));
 					GTParticle->SetUniqueIdx(FUniqueIdx(Idx));
 					++Idx;

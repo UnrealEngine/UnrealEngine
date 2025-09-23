@@ -473,16 +473,14 @@ namespace ChaosTest {
 		Scene.StartFrame();
 		Scene.EndFrame();
 
-
-		// Make query filter that will allow query against particle that blocks/touches all channels.
-		// Filter will fail against particle that has no query allowed (default query filter).
-		FCollisionFilterData QueryFilter;
-		QueryFilter.Word0 = 1; // Setting to non-zero to set query type that will filter
-
-		// This is setting a somewhat arbritrary trace channels. It's very hard to make sense of these bitfields at this level of API.
-		// Below particle uses a filter that touches/blocks anything, so these bits are enough to make filter pass.
-		QueryFilter.Word3 = 7 << 21; 
-
+		// Make a query filter that will block against a particle that blocks all channels but fails on the default particle.
+		// The channel index of 7 is arbitrary.
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		Chaos::Filter::FQueryTraceFilterBuilder Builder;
+		Builder.SetCollisionChannelIndex(7);
+		const Chaos::Filter::FQueryFilterData QueryFilterData = Builder.Build();
+		FCollisionFilterData QueryFilter = Chaos::Filter::FQueryFilterBuilder::GetLegacyQueryFilter(QueryFilterData);
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
 
 		// Get collision data off shape
 		for (const TUniquePtr<Chaos::FPerShapeData>& Shape : Particle.ShapesArray())
@@ -507,24 +505,25 @@ namespace ChaosTest {
 		}
 
 		// Change filter data on game thread to contain touch/block on all channels.
-		FCollisionFilterData NewParticleQueryFilter;
-		NewParticleQueryFilter.Word1 = TNumericLimits<int32>::Max();
-		NewParticleQueryFilter.Word2 = TNumericLimits<int32>::Max();
-		NewParticleQueryFilter.Word3 = TNumericLimits<int32>::Max();
+		PRAGMA_DISABLE_INTERNAL_WARNINGS
+		Chaos::Filter::FShapeFilterBuilder ShapeFilterBuilder;
+		ShapeFilterBuilder.SetBlockChannelMask(TNumericLimits<uint64>::Max());
+		ShapeFilterBuilder.SetOverlapChannelMask(TNumericLimits<uint64>::Max());
+		ShapeFilterBuilder.SetFilterFlags(Chaos::EFilterFlags::All);
+		const Chaos::Filter::FShapeFilterData NewParticleQueryFilter = ShapeFilterBuilder.Build();
+		// Temporarily get the legacy query filter from the new filter until PrePrepQueryFilter is updated.
+		Chaos::Filter::FCombinedShapeFilterData CombinedShapeFilter(NewParticleQueryFilter, Chaos::Filter::FInstanceData());
+		const FCollisionFilterData LegacyQueryFilter = Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeQueryFilter(CombinedShapeFilter);
+		PRAGMA_ENABLE_INTERNAL_WARNINGS
+
 		for (const TUniquePtr<Chaos::FPerShapeData>& Shape : Particle.ShapesArray())
 		{
-			PRAGMA_DISABLE_INTERNAL_WARNINGS
-			const FCollisionData& CollisionData = Shape->GetCollisionData();
-
 			// Update filter
-			FCollisionData NewCollisionData = CollisionData;
-			NewCollisionData.SetQueryData(NewParticleQueryFilter);
-			Shape->SetCollisionData(NewCollisionData);
+			Shape->SetShapeFilterData(NewParticleQueryFilter);
 
 			// Filter with new data, ensuring we pass and are not filtered out.
-			bool bFiltered = PrePreQueryFilterImp(QueryFilter, NewCollisionData.GetQueryData());
+			bool bFiltered = PrePreQueryFilterImp(QueryFilter, LegacyQueryFilter);
 			EXPECT_EQ(bFiltered, false);
-			PRAGMA_ENABLE_INTERNAL_WARNINGS
 		}
 
 		// Update particle in GT accel structure so cached PrePreFilter updates

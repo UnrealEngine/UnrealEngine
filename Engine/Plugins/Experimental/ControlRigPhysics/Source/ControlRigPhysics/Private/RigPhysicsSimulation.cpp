@@ -404,9 +404,11 @@ static bool CreateGeometry(
 	// Set the filter to collide with everything (we use a broad phase that only contains particle
 	// pairs that are explicitly set to collide)
 	FBodyCollisionData BodyCollisionData;
-	// @todo(chaos): we need an API for setting up filters
-	BodyCollisionData.CollisionFilterData.SimFilter.Word1 = 0xFFFF;
-	BodyCollisionData.CollisionFilterData.SimFilter.Word3 = 0xFFFF;
+
+	const Chaos::Filter::FShapeFilterData ShapeFilter = Chaos::Filter::FShapeFilterBuilder::BuildSimBlockAll(Chaos::EFilterFlags::All);
+	Chaos::Filter::FCombinedShapeFilterData CombinedShapeFilter(ShapeFilter, Chaos::Filter::FInstanceData());
+	Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeFilter(CombinedShapeFilter, BodyCollisionData.CollisionFilterData.QuerySimpleFilter, BodyCollisionData.CollisionFilterData.SimFilter);
+	BodyCollisionData.CollisionFilterData.QueryComplexFilter = BodyCollisionData.CollisionFilterData.QuerySimpleFilter;
 
 	// See FBodyInstance::BuildBodyCollisionFlags
 	BodyCollisionData.CollisionFlags.bEnableQueryCollision = false;

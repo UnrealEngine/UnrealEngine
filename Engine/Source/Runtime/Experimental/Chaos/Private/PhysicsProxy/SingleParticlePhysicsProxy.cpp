@@ -545,4 +545,17 @@ void FSingleParticlePhysicsProxy::ClearEvents()
 		Rigid->ClearEvents();
 	}
 }
+
+void FRigidBodyHandle_External::SetShapeFilterData(int32 InShapeIndex, const Filter::FShapeFilterData& FilterData)
+{
+	VerifyContext();
+	GetParticle_LowLevel()->SetShapeFilterData(InShapeIndex, FilterData);
+}
+
+void FRigidBodyHandle_External::SetShapeFilterInstanceData(int32 InShapeIndex, const Filter::FInstanceData& InstanceData)
+{
+	VerifyContext();
+	GetParticle_LowLevel()->SetShapeFilterInstanceData(InShapeIndex, InstanceData);
+}
+
 }
