@@ -14,7 +14,7 @@ Cues are events that are outputted by a Networked Simulation. They have the foll
 -They should not affect the simulation. Or rather, if they do affect the simulation, it will be during the actor tick, effectively the same as any "out of band" modifications.
 -They provide automatic replication and invocation settings (traits). They will not "double play" during resimulates.
 -They are time aware. When dispatched, the receiver is given how much time has passed (relative to local "head" time) since the invocation.
--They are rollback aware. When dispatched, the receiver is given a callback that will be invoked if the cue needs to rollback (undo itself). 
+-They are rollback aware. When dispatched, the receiver is given a callback that will be invoked if the cue needs to rollback (undo itself).
 -The callback is not given in contexts when a rollback is impossible: e.g, on the authority.
 
 Notes on reliability:
@@ -111,7 +111,7 @@ struct FNetSimCueSystemParamemters
 	const int32& TimeSinceInvocation;
 
 	// Callback structure if applicable. This will be null on non-rewindable cues as well as execution contexts where rollbacks wont happen (e.g, authority).
-	FNetSimCueCallbacks* Callbacks;	
+	FNetSimCueCallbacks* Callbacks;
 };
 
 // ----------------------------------------------------------------------------------------------------------------------------------------------
@@ -132,18 +132,18 @@ public:
 	{
 		FRegisteredCueTypeInfo& RegisteredTypes = GetRegistedTypeInfo();
 		UE_LOG(LogNetworkPredictionCues, Verbose, TEXT("RegisterCueType %s @ 0x%X. (NumPending: %d) "), *TypeName, &TCue::ID, RegisteredTypes.CueTypes.Num());
-		
+
 		RegisteredTypes.bDirty = true;
 
 		// Create a TypeInfo for this TCue and store it in the list
-		FTypeInfo TypeInfo = 
+		FTypeInfo TypeInfo =
 		{
-			&TCue::ID, 
+			&TCue::ID,
 			[](){ return new TNetSimCueWrapper<TCue>();},
 			TypeName
 		};
 		RegisteredTypes.CueTypes.Emplace(TypeInfo);
-		
+
 		static_assert(THasMemberFunction_NetSerialize<TCue>::Value || !TNetSimCueTypeRequirements<TCue>::RequiresNetSerialize, "TCue must implement void NetSerialize(FArchive&)");
 		static_assert(THasNetIdenticalHelper<TCue>::Value || !TNetSimCueTypeRequirements<TCue>::RequiresNetIdentical, "TCue must implement bool NetIdentical(const TCue&) const");
 	}
@@ -260,7 +260,7 @@ private:
 
 	// The registered type info lives in its own inlined static function to avoid static variable initialization order conflicts
 	NETWORKPREDICTION_API static FRegisteredCueTypeInfo& GetRegistedTypeInfo();
-	
+
 	TMap<FNetSimCueTypeId, FTypeInfo> TypeInfoMap;
 
 	NETWORKPREDICTION_API static FGlobalCueTypeTable Singleton;
@@ -279,13 +279,13 @@ struct FSavedCue
 
 	FSavedCue(FSavedCue&&) = default;
 	FSavedCue& operator=(FSavedCue&&) = default;
-	
+
 	FSavedCue(const FNetSimCueTypeId& InId, const int32& InFrame, const int32& InTime, const bool& bInAllowRollback, const bool& bInNetConfirmed, const bool& bInResimulates, FNetSimCueWrapperBase* Cue)
 		: ID(InId), Frame(InFrame), Time(InTime), CueInstance(Cue), bAllowRollback(bInAllowRollback), bNetConfirmed(bInNetConfirmed), bResimulates(bInResimulates), ReplicationTarget(Cue->GetReplicationTarget())
 	{
-		
+
 	}
-	
+
 	void NetSerialize(FArchive& Ar, const bool bSerializeFrameNumber)
 	{
 		npCheckSlow(FGlobalCueTypeTable::IsRegisterationTypeInfoDirty() == false);
@@ -351,7 +351,7 @@ struct FSavedCue
 	bool bDispatched = false;		// Cue has been dispatched to the local handler. Never dispatch twice.
 	bool bAllowRollback = false;	// Cue supports rolling back. ie., we should pass the user valid FNetSimCueCallbacks rollback callback (note this is "this saved cue" specifically, not "this cue type". E.g, on authority, bAllowRollback is always false)
 	bool bNetConfirmed = false;		// This cue has been net confirmed, meaning we received it directly via replication or we received a replicated cue that matched this one that was locally predicted.
-	
+
 	bool bResimulates = false;				 // Whether this cue supports invocation during resimulation. Needed to set bResimulatePendingRollback
 	bool bPendingResimulateRollback = false; // Rollback is pending due to resimulation (unless CUe is matched with an Invocation during the resimulate)
 
@@ -444,19 +444,19 @@ struct FCueDispatcherTraitsBase
 };
 template<typename T> struct TCueDispatcherTraits : public FCueDispatcherTraitsBase { };
 
-// Non-templated, "networking model independent" base: this is what the pure simulation code gets to invoke cues. 
+// Non-templated, "networking model independent" base: this is what the pure simulation code gets to invoke cues.
 struct FNetSimCueDispatcher
 {
 	virtual ~FNetSimCueDispatcher() = default;
 
 	// Invoke - this is how to invoke a cue from simulation code. This will construct the CueType T emplace in the saved cue record.
-	// 
+	//
 	// Best way to call:
 	//	Invoke<FMyCue>(a, b, c); // a, b, c are constructor parameters
 	//
 	// This works too, but will cause a move (if possible) or copy
 	//	FMyCue MyCue(a,b,c);
-	//	Invoke<FMyCue>(MyCue);	
+	//	Invoke<FMyCue>(MyCue);
 
 	template<typename T, typename... ArgsType>
 	void Invoke(ArgsType&&... Args)
@@ -495,7 +495,7 @@ struct FNetSimCueDispatcher
 				if (Context.TickContext == ESimulationTickContext::Resimulate)
 				{
 					npEnsure(RollbackFrame >= 0 && RollbackFrame <= Context.Frame);
-					
+
 					// Since we haven't constructed the cue yet, we can't test for uniqueness!
 					// So, create one on the stack. If we let it through we can move it to the appropriate buffer
 					// (not as nice as the non resimulate path, but better than allocating a new FSavedCue+TNetSimCueWrapper and then removing them)
@@ -513,16 +513,16 @@ struct FNetSimCueDispatcher
 						}
 					}
 
-					
+
 					auto& SavedCue = GetBuffer(bTransient).Emplace_GetRef(T::ID, Context.Frame, Context.CurrentSimTime, bAllowRollback, bNetConfirmed, bSupportsResimulate, new TNetSimCueWrapper<T>(MoveTempIfPossible(NewCue)));
 					UE_LOG(LogNetworkPredictionCues, Log, TEXT("%s. Invoking Cue %s during resimulate. Context: %d. Transient: %d. bAllowRollback: %d. bNetConfirmed: %d. Time: %d"), *GetDebugName(), *SavedCue.GetDebugName(), int(Context.TickContext), bTransient, bAllowRollback, bNetConfirmed, Context.CurrentSimTime);
 				}
 				else
 				{
-					// Not resimulate case is simple: construct the new cue emplace in the appropriate list	
+					// Not resimulate case is simple: construct the new cue emplace in the appropriate list
 					auto& SavedCue = GetBuffer(bTransient).Emplace_GetRef(T::ID, Context.Frame, Context.CurrentSimTime, bAllowRollback, bNetConfirmed, bSupportsResimulate, new TNetSimCueWrapper<T>(Forward<ArgsType>(Args)...));
 					UE_LOG(LogNetworkPredictionCues, Log, TEXT("%s. Invoking Cue %s. Context: %d. Transient: %d. bAllowRollback: %d. bNetConfirmed: %d. Time: %d"), *GetDebugName(), *SavedCue.GetDebugName(), int(Context.TickContext), bTransient, bAllowRollback, bNetConfirmed, Context.CurrentSimTime);
-				}				
+				}
 			}
 			else
 			{
@@ -532,7 +532,7 @@ struct FNetSimCueDispatcher
 	}
 
 	virtual FString GetDebugName() const = 0;
-	
+
 protected:
 
 	bool EnsureValidContext()
@@ -540,14 +540,14 @@ protected:
 		return npEnsure(Context.CurrentSimTime > 0 && Context.TickContext != ESimulationTickContext::None);
 	}
 
-	// Sim Context: the Sim has to tell the dispatcher what its doing so that it can decide if it should supress Invocations or not
+	// Sim Context: the Sim has to tell the dispatcher what its doing so that it can decide if it should suppress Invocations or not
 	struct FContext
 	{
 		int32 Frame = INDEX_NONE;
 		int32 CurrentSimTime = 0;
 		ESimulationTickContext TickContext;
 	};
-	
+
 	TArray<FSavedCue> SavedCues;		// Cues that must be saved for some period of time, either for replication or for uniqueness testing
 	TArray<FSavedCue> TransientCues;	// Cues that are dispatched on this frame and then forgotten about
 	TArray<FSavedCue>& GetBuffer(const bool& bTransient) { return bTransient ? TransientCues : SavedCues; }
@@ -575,7 +575,7 @@ struct TNetSimCueDispatcher : public FNetSimCueDispatcher
 	void NetSendSavedCues(FArchive& Ar, ENetSimCueReplicationTarget ReplicationMask, bool bSerializeFrameNumber)
 	{
 		npCheckSlow(Ar.IsSaving());
-		
+
 		// FIXME: requires two passes to count how many elements are valid for this replication mask.
 		// We could count this as saved cues are added or possibly modify the bitstream after writing the elements (tricky and would require casting to FNetBitWriter which feels real bad)
 		FNetSimCueTypeId NumCues = 0;
@@ -596,17 +596,17 @@ struct TNetSimCueDispatcher : public FNetSimCueDispatcher
 				SavedCue.NetSerialize(Ar, bSerializeFrameNumber);
 			}
 		}
-		
+
 	}
 
 	void NetRecvSavedCues(FArchive& Ar, const bool bSerializeFrameNumber, const int32 InLastRecvFrame, const int32 InLastRecvTime)
 	{
 		npCheckSlow(Ar.IsLoading());
-		
+
 		FNetSimCueTypeId NumCues;
 		Ar << NumCues;
 
-		// This is quite inefficient right now. 
+		// This is quite inefficient right now.
 		//	-We are replicating cues in the last X seconds/frames (ReplicationWindow) redundantly
 		//	-Client has to deserialize them (+ heap allocation) and check for uniqueness (have they already processed)
 		//	-If already processed (quite common), they are thrown out.
@@ -642,7 +642,7 @@ struct TNetSimCueDispatcher : public FNetSimCueDispatcher
 				UE_LOG(LogNetworkPredictionCues, Log, TEXT("%s. Discarding replicated NetSimCue %s because it is older (%d) than confirmed TimeMS (%d). CueMask: %d. Our Mask: %d"), *GetDebugName(), *SerializedCue.GetDebugName(), SerializedCue.Frame, LastRecvFrame, int(SerializedCue.ReplicationTarget), int(RecvReplicationMask));
 				continue;
 			}
-				
+
 			// Uniqueness: have we already received/predicted it?
 			// Note: we are basically ignoring invocation time when matching right now. This could potentially be a trait of the cue if needed.
 			// This could create issues if a cue is invoked several times in quick succession, but that can be worked around with arbitrary counter parameters on the cue itself (to force NetUniqueness)
@@ -679,7 +679,7 @@ struct TNetSimCueDispatcher : public FNetSimCueDispatcher
 
 		const int32 SavedCuePruneTimeMS = CalcPrune(CurrentSimTime, LastRecvMS, TCueDispatcherTraits<ModelDef>::ReplicationWindowMS());
 		const int32 SavedCuePruneFrame = CalcPrune(SimFrame, LastRecvFrame, TCueDispatcherTraits<ModelDef>::ReplicationWindowFrames());
-		
+
 		// Prune cues prior to this idx
 		int32 SavedCuePruneIdx = INDEX_NONE;
 
@@ -724,11 +724,11 @@ struct TNetSimCueDispatcher : public FNetSimCueDispatcher
 		// ------------------------------------------------------------------------
 		// Dispatch (call ::HandleCue)
 		// ------------------------------------------------------------------------
-		
+
 		for (int32 SavedCueIdx = 0; SavedCueIdx < SavedCues.Num(); ++ SavedCueIdx)
 		{
 			FSavedCue& SavedCue = SavedCues[SavedCueIdx];
-			
+
 			// See if Cue is ready for prune
 			const bool bCueIsReadyForPrune = (SavedCue.Frame == INDEX_NONE) ?  (SavedCue.Time <= SavedCuePruneTimeMS) : (SavedCue.Frame <= SavedCuePruneFrame);
 			if (bCueIsReadyForPrune)
@@ -743,7 +743,7 @@ struct TNetSimCueDispatcher : public FNetSimCueDispatcher
 
 				if (SavedCue.Frame != INDEX_NONE)
 				{
-					// Frame based comparison (prefer if available)					
+					// Frame based comparison (prefer if available)
 					if (SavedCue.Frame <= SimFrame)
 					{
 						const int32 FramesSinceInvoke = SimFrame - SavedCue.Frame;
@@ -784,7 +784,7 @@ struct TNetSimCueDispatcher : public FNetSimCueDispatcher
 		// ------------------------------------------------------------------------
 		// Prune
 		// ------------------------------------------------------------------------
-		
+
 		// Remove Cues we know longer need to keep around
 		if (SavedCuePruneIdx >= 0)
 		{
@@ -850,7 +850,7 @@ struct TNetSimCueDispatcher : public FNetSimCueDispatcher
 private:
 
 	ENetSimCueReplicationTarget RecvReplicationMask;
-	
+
 	int32 LastRecvFrame = INDEX_NONE;
 	int32 LastRecvMS = 0;
 };

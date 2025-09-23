@@ -4504,7 +4504,7 @@ void AUsdStageActor::OnObjectPropertyChanged(UObject* ObjectBeingModified, FProp
 						if (bIsRootComponent)
 						{
 							// Maybe all the sequence has is a track directly on the actor. That's still enough to
-							// supress a root component animation in case the property is just mirrored on the actor,
+							// suppress a root component animation in case the property is just mirrored on the actor,
 							// so let's try checking for that
 							BindingsToCheck.Add(Sequence->FindBindingFromObject(OwnerActor, PinnedSequencer->GetSharedPlaybackState()));
 						}

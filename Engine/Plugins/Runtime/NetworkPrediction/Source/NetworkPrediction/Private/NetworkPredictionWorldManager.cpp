@@ -131,7 +131,7 @@ void UNetworkPredictionWorldManager::ReconcileSimulationsPostNetworkUpdate_Inter
 	// -------------------------------------------------------------------------
 	//	Non-rollback reconcile services
 	// -------------------------------------------------------------------------
-	
+
 	// Don't reconcile FixedTick interpolates until we've started interpolation
 	// This makes the service's implementation easier if it can rely on a known
 	// ToFrame while reconciling network updates
@@ -175,7 +175,7 @@ void UNetworkPredictionWorldManager::ReconcileSimulationsPostNetworkUpdate_Inter
 
 		if (RollbackFrame < FixedTickState.PendingFrame)
 		{
-			// Common case: rollback to previously ticked frame and resimulate			
+			// Common case: rollback to previously ticked frame and resimulate
 
 			const int32 EndFrame = FixedTickState.PendingFrame;
 			const int32 NumFrames = EndFrame - RollbackFrame;
@@ -207,7 +207,7 @@ void UNetworkPredictionWorldManager::ReconcileSimulationsPostNetworkUpdate_Inter
 				FixedTickState.PendingFrame = Frame;
 				FNetSimTimeStep Step = FixedTickState.GetNextTimeStep();
 				FServiceTimeStep ServiceStep = FixedTickState.GetNextServiceTimeStep();
-			
+
 				const int32 ServerInputFrame = Frame + FixedTickState.Offset;
 				UE_NP_TRACE_PUSH_TICK(Step.TotalSimulationTime, FixedTickState.FixedStepMS, Step.Frame);
 
@@ -226,7 +226,7 @@ void UNetworkPredictionWorldManager::ReconcileSimulationsPostNetworkUpdate_Inter
 				}
 				EnsurePhysicsGTSync(TEXT("PreResimPhysics"));
 
-				// Advance physics 
+				// Advance physics
 				if (bDoPhysics)
 				{
 					AdvancePhysicsResimFrame(PhysicsFrame);
@@ -253,7 +253,7 @@ void UNetworkPredictionWorldManager::ReconcileSimulationsPostNetworkUpdate_Inter
 			// For now, just do nothing. We are either in a really bad state of PL or are just starting up
 			// As our input frames make the round trip, we'll get some slack and be doing corrections in the above code block
 			// (Setting the correction data now most likely is still wrong and not worth the iteration time)
-			
+
 			UE_LOG(LogNetworkPrediction, Warning, TEXT("RollbackFrame %d EQUAL PendingFrame %d... Offset: %d"), RollbackFrame, FixedTickState.PendingFrame, FixedTickState.Offset);
 		}
 		else if (RollbackFrame > FixedTickState.PendingFrame)
@@ -290,7 +290,7 @@ void UNetworkPredictionWorldManager::BeginNewSimulationFrame_Internal(float Delt
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_NP_TICK);
 	TRACE_CPUPROFILER_EVENT_SCOPE(NetworkPrediction::Tick);
-	
+
 	ActiveInstance = this;
 	bLockServices = true;
 
@@ -305,9 +305,9 @@ void UNetworkPredictionWorldManager::BeginNewSimulationFrame_Internal(float Delt
 		TRACE_CPUPROFILER_EVENT_SCOPE(NetworkPrediction::FixedTick);
 
 		FixedTickState.UnspentTimeMS += fEngineFrameDeltaTimeMS;
-		
+
 		// If we are using physics, we can only do one NP sim tick per frame.
-		// For accumulation fixed tick to work, physics needs to support it too 
+		// For accumulation fixed tick to work, physics needs to support it too
 		// see notes in NetworkPredictiontickState.h
 		const bool bSingleTick = Physics.bUsingPhysics;
 
@@ -321,7 +321,7 @@ void UNetworkPredictionWorldManager::BeginNewSimulationFrame_Internal(float Delt
 
 			FNetSimTimeStep Step = FixedTickState.GetNextTimeStep();
 			FServiceTimeStep ServiceStep = FixedTickState.GetNextServiceTimeStep();
-			
+
 			const int32 ServerInputFrame = FixedTickState.PendingFrame + FixedTickState.Offset;
 
 			UE_NP_TRACE_PUSH_INPUT_FRAME(ServerInputFrame);
@@ -336,7 +336,7 @@ void UNetworkPredictionWorldManager::BeginNewSimulationFrame_Internal(float Delt
 			}
 
 			UE_NP_TRACE_PUSH_TICK(Step.TotalSimulationTime, FixedTickState.FixedStepMS, Step.Frame);
-			
+
 			// Should we increment PendingFrame before or after the tick?
 			// Before: sims that are spawned during Tick (of other sims) will not be ticked this frame.
 			// So we want their seed state/cached pending frame to be set to the next pending frame, not this one.
@@ -346,7 +346,7 @@ void UNetworkPredictionWorldManager::BeginNewSimulationFrame_Internal(float Delt
 			{
 				Ptr->Tick(Step, ServiceStep);
 			}
-			
+
 			if (Settings.bEnableFixedTickSmoothing)
 			{
 				for (TUniquePtr<IFixedSmoothingService>& Ptr : Services.FixedSmoothing.Array)
@@ -369,7 +369,7 @@ void UNetworkPredictionWorldManager::BeginNewSimulationFrame_Internal(float Delt
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(NetworkPrediction::IndependentTick);
 
-		// Update VariableTickState	
+		// Update VariableTickState
 		constexpr int32 MinStepMS = 1;
 		constexpr int32 MaxStepMS = 100;
 
@@ -400,7 +400,7 @@ void UNetworkPredictionWorldManager::BeginNewSimulationFrame_Internal(float Delt
 		for (TUniquePtr<ILocalTickService>& Ptr : Services.IndependentLocalTick.Array)
 		{
 			Ptr->Tick(Step, ServiceStep);
-		}	
+		}
 
 		// -------------------------------------------------------------------------
 		//	Remote Independent Tick
@@ -414,7 +414,7 @@ void UNetworkPredictionWorldManager::BeginNewSimulationFrame_Internal(float Delt
 		const int32 EndTotalSimTimeMS = PendingFrameData.TotalMS + PendingFrameData.DeltaMS;
 		VariableTickState.Frames[++VariableTickState.PendingFrame].TotalMS = EndTotalSimTimeMS;
 	}
-	
+
 	// -------------------------------------------------------------------------
 	// Interpolation
 	// -------------------------------------------------------------------------
@@ -453,7 +453,7 @@ void UNetworkPredictionWorldManager::BeginNewSimulationFrame_Internal(float Delt
 						FixedTickState.Interpolation.PCT = 0.f;
 						FixedTickState.Interpolation.AccumulatedTimeMS = 0.f;
 
-						// We need to force a reconcile here since we supress the call until interpolation starts
+						// We need to force a reconcile here since we suppress the call until interpolation starts
 						for (TUniquePtr<IFixedInterpolateService>& Ptr : Services.FixedInterpolate.Array)
 						{
 							Ptr->Reconcile(&FixedTickState);
@@ -509,7 +509,7 @@ void UNetworkPredictionWorldManager::BeginNewSimulationFrame_Internal(float Delt
 		{
 			const int32 DesiredBufferedMS = Settings.IndependentTickInterpolationBufferedMS;
 			const int32 MaxBufferedMS = Settings.IndependentTickInterpolationMaxBufferedMS;
-		
+
 			if (VariableTickState.Interpolation.LatestRecvTimeMS > DesiredBufferedMS)
 			{
 				float InterpolationRate = 1.f;
@@ -579,7 +579,7 @@ void UNetworkPredictionWorldManager::BeginNewSimulationFrame_Internal(float Delt
 		{
 			Ptr->FinalizeFrame(DeltaTimeSeconds, IndependentFrame, IndependentTotalSimTimeMS, 0);
 		}
-	
+
 		for (TUniquePtr<IRemoteFinalizeService>& Ptr : Services.IndependentRemoteFinalize.Array)
 		{
 			Ptr->FinalizeFrame(DeltaTimeSeconds);

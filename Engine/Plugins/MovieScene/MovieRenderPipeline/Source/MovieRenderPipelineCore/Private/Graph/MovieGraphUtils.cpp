@@ -43,12 +43,12 @@ namespace UE::MovieGraph
 	bool ResolveConnectedPinValue(UMovieGraphPin* InFromPin, const TArray<UMovieGraphPin*>& InConnectedPins, const FMovieGraphEvaluationContext& InEvaluationContext, FString& OutResolvedValue)
 	{
 		TArray<UMovieGraphPin*> ConnectionPath;
-			
+
 		// Iterate up the connection chain and find all pins which might have a value that can be resolved.
 		FMovieGraphEvaluationContext ValueConnectionContext;
 		ValueConnectionContext.PinBeingFollowed = InFromPin;
 		ValueConnectionContext.SubgraphStack = InEvaluationContext.SubgraphStack;
-		
+
 		TArray<UMovieGraphPin*> ConnectedValuePins = InConnectedPins;
 		while (!ConnectedValuePins.IsEmpty())
 		{
@@ -58,7 +58,7 @@ namespace UE::MovieGraph
 				// Can't continue following the connection chain if an invalid pin was found
 				break;
 			}
-			
+
 			if (ConnectionPath.Contains(ConnectedValuePin))
 			{
 				// Recursive connection found
@@ -83,7 +83,7 @@ namespace UE::MovieGraph
 		for (int32 Index = ConnectionPath.Num() - 1; Index >= 0; --Index)
 		{
 			const UMovieGraphPin* ConnectedPin = ConnectionPath[Index];
-				
+
 			const FString ResolvedValue = ConnectedPin->Node->GetResolvedValueForOutputPin(ConnectedPin->Properties.Label, &InEvaluationContext.UserContext);
 			if (ResolvedValue.IsEmpty())
 			{
@@ -93,7 +93,7 @@ namespace UE::MovieGraph
 			OutResolvedValue = ResolvedValue;
 			return true;
 		}
-			
+
 		return false;
 	}
 
@@ -116,7 +116,7 @@ namespace UE::MovieGraph
 			{
 				return static_cast<::Audio::FMixerDevice*>(AudioDevice);
 			}
-	
+
 			return nullptr;
 		}
 
@@ -255,7 +255,7 @@ namespace UE::MovieGraph
 				}
 			};
 
-			// If the user has specified to supress this pop up, then just early out and exit	
+			// If the user has specified to suppress this pop up, then just early out and exit
 			if (FSuppressDialogOptions::ShouldSuppressModal())
 			{
 				return;

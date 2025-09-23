@@ -21,7 +21,7 @@ public:
 		: FSlateStyleSet("InputDebugger")
 	{
 		SetParentStyleName(FAppStyle::GetAppStyleSetName());
-		
+
 		SetContentRoot(FPaths::EngineContentDir() / TEXT("Editor/Slate"));
 		SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
@@ -41,7 +41,7 @@ void FInputDebuggingEditorModule::StartupModule()
 
 	// Listen for when input devices change
 	IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().AddRaw(this, &FInputDebuggingEditorModule::OnInputDeviceConnectionChange);
-	
+
 	// Make a new style set for an input debugger, which will register any custom icons for the types in this module
 	StyleSet = MakeShared<FInputDebuggerSlateStyle>();
 	FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());
@@ -56,7 +56,7 @@ void FInputDebuggingEditorModule::ShutdownModule()
 
 	// Remove any input listeners
 	IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().RemoveAll(this);
-	
+
 	// Unregister slate stylings
 	if (StyleSet.IsValid())
 	{
@@ -71,7 +71,7 @@ const FText& FInputDebuggingEditorModule::ConnectionStateToText(const EInputDevi
 	static const FText DisconnectedLabel = LOCTEXT("DisconnectedStateLabel", "has been disconnected");
 	static const FText ConnectedLabel = LOCTEXT("ConnectedStateLabel", "has been connected.");
 	static const FText UnknownLabel = LOCTEXT("UnknownStateLabel", "has an unknown state!");
-	
+
 	switch (NewConnectionState)
 	{
 		case EInputDeviceConnectionState::Invalid:
@@ -79,10 +79,10 @@ const FText& FInputDebuggingEditorModule::ConnectionStateToText(const EInputDevi
 
 		case EInputDeviceConnectionState::Disconnected:
 			return DisconnectedLabel;
-		
+
 		case EInputDeviceConnectionState::Connected:
 			return ConnectedLabel;
-		
+
 		case EInputDeviceConnectionState::Unknown:
 		default:
 			return UnknownLabel;
@@ -104,7 +104,7 @@ void FInputDebuggingEditorModule::OnInputDeviceConnectionChange(EInputDeviceConn
 
 		static ECheckBoxState GetDontAskAgainCheckBoxState()
 		{
-			// Check the config for any preferences			
+			// Check the config for any preferences
 			return ShouldSuppressModal() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 		}
 
@@ -114,14 +114,14 @@ void FInputDebuggingEditorModule::OnInputDeviceConnectionChange(EInputDeviceConn
 			const bool bSuppressNotification = (NewState == ECheckBoxState::Checked);
 			GConfig->SetBool(TEXT("InputDebuggingEditor"), TEXT("SuppressInputDeviceConnectionChangeNotification"), bSuppressNotification, GEditorPerProjectIni);
 		}
-	}; 
+	};
 
-	// If the user has specified to supress this pop up, then just early out and exit	
+	// If the user has specified to suppress this pop up, then just early out and exit
 	if (Local::ShouldSuppressModal())
 	{
 		return;
 	}
-	
+
 	// Send a slate notification that there was a new gamepad plugged in
 	FFormatNamedArguments MainMessageArgs;
 	MainMessageArgs.Add(TEXT("StateMessage"), ConnectionStateToText(NewConnectionState));
@@ -149,7 +149,7 @@ void FInputDebuggingEditorModule::OnInputDeviceConnectionChange(EInputDeviceConn
 	Info->CheckBoxState = TAttribute<ECheckBoxState>::Create(&Local::GetDontAskAgainCheckBoxState);
 	Info->CheckBoxStateChanged = FOnCheckStateChanged::CreateStatic(&Local::OnDontAskAgainCheckBoxStateChanged);
 	Info->CheckBoxText = NSLOCTEXT("ModalDialogs", "DefaultCheckBoxMessage", "Don't show this again");
-	
+
 	FSlateNotificationManager::Get().QueueNotification(Info);
 }
 
