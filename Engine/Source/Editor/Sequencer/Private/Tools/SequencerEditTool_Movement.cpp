@@ -51,7 +51,12 @@ FReply FSequencerEditTool_Movement::OnMouseButtonDown(SWidget& OwnerWidget, cons
 
 		DelayedDrag = FDelayedDrag_Hotspot(VirtualTrackArea.CachedTrackAreaGeometry().AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()), MouseEvent.GetEffectingButton(), Hotspot);
 
-		if (Sequencer.GetSequencerSettings()->GetSnapPlayTimeToPressedKey() || (MouseEvent.IsShiftDown() && MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton) )
+		USequencerSettings* Settings = Sequencer.GetSequencerSettings();
+
+		const bool bSnapPlayTimeToPressedKey = 
+			(Settings->GetIsSnapEnabled() && Settings->GetSnapPlayTimeToPressedKey()) || (MouseEvent.IsShiftDown() && MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton);
+
+		if (bSnapPlayTimeToPressedKey)
 		{
 			if (TSharedPtr<FKeyHotspot> KeyHotspot = HotspotCast<FKeyHotspot>(DelayedDrag->Hotspot))
 			{
@@ -571,7 +576,7 @@ FString FSequencerEditTool_Movement::TimeToString(FFrameTime Time, bool IsDelta)
 			// Convert from sequence resolution into display rate frames.
 			FFrameTime DisplayTime = FFrameRate::TransformTime(Time, TickResolution, DisplayRate);
 			FString SubframeIndicator = FMath::IsNearlyZero(DisplayTime.GetSubFrame()) ? TEXT("") : TEXT("*");
-			int32 ZeroPadFrames = Sequencer.GetSequencerSettings()->GetZeroPadFrames();
+			int32 ZeroPadFrames = Settings->GetZeroPadFrames();
 			return IsDelta ? FString::Printf(TEXT("[%+0*d%s]"), ZeroPadFrames, DisplayTime.GetFrame().Value, *SubframeIndicator) : FString::Printf(TEXT("%0*d%s"), ZeroPadFrames, DisplayTime.GetFrame().Value, *SubframeIndicator);
 		}
 		case EFrameNumberDisplayFormats::NonDropFrameTimecode:

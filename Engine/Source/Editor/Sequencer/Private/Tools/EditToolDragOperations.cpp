@@ -879,7 +879,7 @@ void FMoveKeysAndSections::OnDrag(const FPointerEvent& MouseEvent, FVector2D Loc
 	bool bSectionMovementModifiedStructure = HandleSectionMovement(MouseTime, VirtualMousePos, LocalMousePos, MaxDeltaX, MouseDeltaTime);
 
 	// Update our key times by moving them by our delta.
-	HandleKeyMovement(MaxDeltaX, MouseDeltaTime);
+	HandleKeyMovement(MouseEvent, MaxDeltaX, MouseDeltaTime);
 
 	// Update our marked frames by moving them by our delta.
 	HandleMarkedFrameMovement(MaxDeltaX, MouseDeltaTime);
@@ -1378,7 +1378,7 @@ bool FMoveKeysAndSections::HandleSectionMovement(FFrameTime MouseTime, FVector2D
 	return bRowIndexChanged;
 }
 
-void FMoveKeysAndSections::HandleKeyMovement(TOptional<FFrameNumber> MaxDeltaX, FFrameNumber DesiredDeltaX)
+void FMoveKeysAndSections::HandleKeyMovement(const FPointerEvent& MouseEvent, TOptional<FFrameNumber> MaxDeltaX, FFrameNumber DesiredDeltaX)
 {
 	if (KeysAsArray.Num() == 0)
 	{
@@ -1430,7 +1430,10 @@ void FMoveKeysAndSections::HandleKeyMovement(TOptional<FFrameNumber> MaxDeltaX, 
 
 
 	// Snap the play time to the new dragged key time if all the keyframes were dragged to the same time
-	if (Settings->GetSnapPlayTimeToDraggedKey() && CurrentKeyTimes.Num())
+	const bool bSnapPlayTimeToDraggedKey = 
+		((Settings->GetIsSnapEnabled() && Settings->GetSnapPlayTimeToDraggedKey()) || (MouseEvent.IsShiftDown() && MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))) &&
+		CurrentKeyTimes.Num();
+	if (bSnapPlayTimeToDraggedKey)
 	{
 		FFrameNumber FirstFrame = CurrentKeyTimes[0];
 		auto         EqualsFirstFrame = [=](FFrameNumber In)
