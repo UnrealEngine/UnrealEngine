@@ -809,6 +809,17 @@ void UGeometryCollectionComponent::GetLifetimeReplicatedProps(TArray<FLifetimePr
 	DOREPLIFETIME_WITH_PARAMS_FAST(UGeometryCollectionComponent, RepDynamicData, Params);
 }
 
+void UGeometryCollectionComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
+{
+	if (EventDispatcher)
+	{
+		EventDispatcher->DestroyComponent();
+		EventDispatcher = nullptr;
+	}
+
+	Super::OnComponentDestroyed(bDestroyingHierarchy);
+}
+
 namespace
 {
 	template <typename TTransformType>
