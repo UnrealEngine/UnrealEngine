@@ -861,6 +861,7 @@ bool FAjaMediaPlayer::Open_Internal(const FString& Url, const IMediaOptions* Opt
 		AjaOptions.bBurnTimecode = false;
 		AjaOptions.BurnTimecodePercentY = 80;
 		AjaOptions.bAutoDetectFormat = bAutoDetect;
+		AjaOptions.bStopOnTimeout = Options->GetMediaOption(AjaMediaOption::StopOnTimeout, true);
 
 		//Adjust supported sample types based on what's being captured
 		SupportedSampleTypes = AjaOptions.bUseVideo ? EMediaIOSampleType::Video : EMediaIOSampleType::None;

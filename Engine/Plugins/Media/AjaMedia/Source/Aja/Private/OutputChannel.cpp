@@ -978,6 +978,14 @@ namespace AJA
 				if (!bRunning)
 				{
 					UE_LOG(LogAjaCore, Error, TEXT("AutoCirculate: Can't wait for the output field for channel %d on device %S.\n"), uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
+					if (GetOptions().bStopOnTimeout)
+					{
+						break;
+					}
+					else
+					{
+						bRunning = true;
+					}
 				}
 
 				AUTOCIRCULATE_STATUS ChannelStatus;
@@ -1248,7 +1256,14 @@ namespace AJA
 				if (!bRunning)
 				{
 					UE_LOG(LogAjaCore, Error, TEXT("PingPong: Can't wait for the output field for channel %d on device %S.\n"), uint32_t(Channel) + 1, GetDevice().GetDisplayName().c_str());
-					break;
+					if (GetOptions().bStopOnTimeout)
+					{
+						break;
+					}
+					else
+					{
+						bRunning = true;
+					}
 				}
 
 				if (bStopRequested)

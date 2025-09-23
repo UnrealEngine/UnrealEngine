@@ -448,7 +448,7 @@ namespace AJA
 					bool bWaitResult = Device->WaitForInputOrOutputInterrupt(Channel);
 					if (!bWaitResult)
 					{
-						if (!Options.bAutoDetectFormat)
+						if (!Options.bAutoDetectFormat && Options.bStopOnTimeout)
 						{
 							AJA_CHECK(false);
 						}
@@ -463,7 +463,7 @@ namespace AJA
 					EVerifyFormatResult Result = VerifyFormat();
 					if (Result == EVerifyFormatResult::Failure)
 					{
-						if (!GetOptions().bAutoDetectFormat)
+						if (!GetOptions().bAutoDetectFormat && GetOptions().bStopOnTimeout)
 						{
 							bRunning = false;
 							break;
@@ -553,7 +553,7 @@ namespace AJA
 				bool bWaitResult = Device->WaitForInputOrOutputInterrupt(Channel);
 				if (!bWaitResult)
 				{
-					if (!Options.bAutoDetectFormat)
+					if (!Options.bAutoDetectFormat && Options.bStopOnTimeout)
 					{
 						bRunning = false;
 						AJA_CHECK(false);

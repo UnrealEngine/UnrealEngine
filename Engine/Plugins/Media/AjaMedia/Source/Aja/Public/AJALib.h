@@ -219,6 +219,7 @@ namespace AJA
 		bool bOutput; // port is output
 		bool bWaitForFrameToBeReady; // port is input and we want to wait for the image to be sent to Unreal Engine before ticking
 		bool bAutoDetectFormat;
+		bool bStopOnCardTimeout = true;  // Stop sync channel whenever we timeout while waiting for a vertical interrupt from the card (Default: true)
 	};
 
 	class AJACORE_API AJASyncChannel
@@ -473,6 +474,7 @@ namespace AJA
 				uint32_t bUseGPUDMA : 1; // Whether to use GPU Direct when outputting.
 				uint32_t bAutoDetectFormat : 1; // Whether to autodetect format on input.
 				uint32_t bDirectlyWriteAudio : 1; // Experimental mode to set audio from the audio thread directly.
+				uint32_t bStopOnTimeout : 1; // Stop input/output whenever we timeout while waiting for a vertical interrupt from the card.
 			};
 			uint32_t Options;
 		};

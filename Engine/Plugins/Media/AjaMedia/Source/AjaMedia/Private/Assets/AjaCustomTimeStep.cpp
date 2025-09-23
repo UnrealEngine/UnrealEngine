@@ -196,6 +196,7 @@ bool UAjaCustomTimeStep::Initialize_Internal(UEngine* InEngine)
 	Options.bWaitForFrameToBeReady = bWaitForFrameToBeReady && !bUseReferenceIn;
 	Options.TransportType = AJA::ETransportType::TT_SdiSingle;
 	Options.bAutoDetectFormat = bAutoDetectFormat;
+	Options.bStopOnCardTimeout = bStopOnCardTimeout;
 
 	{
 		const EMediaIOTransportType TransportType = MediaConfiguration.MediaConnection.TransportType;
