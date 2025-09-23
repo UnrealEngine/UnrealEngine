@@ -346,14 +346,16 @@ void UAvaMask2DBaseModifier::OnModifiedActorTransformed()
 void UAvaMask2DBaseModifier::SavePreState()
 {
 	Super::SavePreState();
-	
+
+	ScannedPrimitiveComponents.Empty();
+
 	TMap<TWeakObjectPtr<AActor>, FAvaMask2DActorData> NewActorDatas;
 	NewActorDatas.Reserve(ActorData.Num());
 
 	ForEachActor<AActor>(
 		[this, &NewActorDatas](AActor* InActor)
 		{
-			const UActorModifierCoreBase* MaskModifier = UE::ActorModifierCore::Utilities::FindFirstActorModifierByClass(InActor, GetClass());
+			const UActorModifierCoreBase* MaskModifier = UE::ActorModifierCore::Utilities::FindFirstActorModifierByClass(InActor, UAvaMask2DBaseModifier::StaticClass());
 
 			// If first modifier in the hierarchy is not this modifier, then skip actor
 			if (!MaskModifier || MaskModifier == this)
@@ -382,7 +384,7 @@ void UAvaMask2DBaseModifier::RestorePreState()
 	}
 	
 	TArray<AActor*> ActorDataActors;
-	ActorDataActors.Reserve(ActorData.Num());	
+	ActorDataActors.Reserve(ActorData.Num());
 	Algo::Transform(ActorData, ActorDataActors, [](const TPair<TWeakObjectPtr<AActor>, FAvaMask2DActorData>& InActorDataPair)
 	{
 		return InActorDataPair.Key.Get();
@@ -453,6 +455,13 @@ void UAvaMask2DBaseModifier::SaveActorPreState(AActor* InActor, FAvaMask2DActorD
 
 	FInstancedStruct& HandleData = MaterialCollectionHandleData.FindOrAdd(InActor, MaterialCollectionHandle->MakeDataStruct());
 	MaterialCollectionHandle->SaveOriginalState(HandleData);
+
+	TArray<UPrimitiveComponent*> PrimitiveComponents;
+	InActor->GetComponents(PrimitiveComponents);
+	Algo::Transform(PrimitiveComponents, ScannedPrimitiveComponents, [](UPrimitiveComponent* InComponent)
+	{
+		return InComponent;
+	});
 }
 
 void UAvaMask2DBaseModifier::RestoreActorPreState(AActor* InActor, FAvaMask2DActorData& InActorData)
@@ -533,26 +542,35 @@ void UAvaMask2DBaseModifier::OnRenderStateUpdated(AActor* InActor, UActorCompone
 		return;
 	}
 
+	const UActorModifierCoreBase* MaskModifier = UE::ActorModifierCore::Utilities::FindFirstActorModifierByClass(InActor, UAvaMask2DBaseModifier::StaticClass());
+
+	// Only trigger update if first modifier found in the hierarchy above us is this modifier
+	if (MaskModifier != this)
+	{
+		return;
+	}
+
 	const UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(InComponent);
 	if (!PrimitiveComponent)
 	{
 		return;
 	}
-	
-	if (CanvasWeak.IsValid())
-	{
-		return;
-	}
 
-	if (const FAvaMask2DActorData* ActorMaskData = ActorData.Find(InActor))
+	const int32 MaterialCount = PrimitiveComponent->GetNumMaterials();
+	if (MaterialCount != 0)
 	{
-		if (ActorMaskData->CanvasTextureWeak.IsValid())
+		if (const FAvaMask2DActorData* MaskData = ActorData.Find(InActor))
 		{
-			return;
+			if (CanvasWeak.IsValid()
+				&& MaskData->CanvasTextureWeak.IsValid()
+				&& ScannedPrimitiveComponents.Contains(PrimitiveComponent))
+			{
+				return;
+			}
 		}
-	}
 
-	MarkModifierDirty();
+		MarkModifierDirty();
+	}
 }
 
 FName UAvaMask2DBaseModifier::GenerateUniqueMaskName() const
@@ -891,7 +909,7 @@ void UAvaMask2DBaseModifier::OnMaterialsChanged(UObject* InMaterialOwner, const 
 	{
 		if (const AActor* OwningActor = InMaterialOwner->GetTypedOuter<AActor>())
 		{
-			const UActorModifierCoreBase* MaskModifier = UE::ActorModifierCore::Utilities::FindFirstActorModifierByClass(OwningActor, GetClass());
+			const UActorModifierCoreBase* MaskModifier = UE::ActorModifierCore::Utilities::FindFirstActorModifierByClass(OwningActor, UAvaMask2DBaseModifier::StaticClass());
 
 			// Only trigger update if first modifier found in the hierarchy above us is this modifier
 			if (MaskModifier == this)
