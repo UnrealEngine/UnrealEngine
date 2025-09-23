@@ -11,7 +11,9 @@
 
 class FMenuBuilder;
 class UDMMaterialLayerObject;
+class UDMMaterialStage;
 class UDMMaterialStageInput;
+class UDMMaterialStageInputValue;
 class UDMMaterialValueFloat1;
 class UMaterial;
 enum class EAvaColorChannel : uint8;
@@ -61,6 +63,8 @@ public:
 		UMaterialExpression* InBaseLayerOpacityExpression, int32 InBaseOutputIndex, int32 InBaseOutputChannel,
 		UMaterialExpression* InMyLayerOpacityExpression, int32 InMyOutputIndex, int32 InMyOutputChannel,
 		TArray<UMaterialExpression*>& OutAddedExpressions, int32& OutOutputIndex, int32& OutOutputChannel) const;
+
+	UDMMaterialStageInputValue* GetOpacityValue(UDMMaterialStage* InStage) const;
 
 	//~ Begin UDMMaterialStageThroughput
 	DYNAMICMATERIALEDITOR_API virtual bool CanInputAcceptType(int32 InputIndex, EDMValueType ValueType) const override;
