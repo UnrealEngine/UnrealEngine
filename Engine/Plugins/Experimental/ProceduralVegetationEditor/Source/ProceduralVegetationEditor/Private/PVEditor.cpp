@@ -10,6 +10,7 @@
 #include "PVEditorSchema.h"
 #include "PVEditorSettings.h"
 #include "Helpers/PVExportHelper.h"
+#include "SPVEditorViewport.h"
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
 #include "Misc/UObjectToken.h"
@@ -584,6 +585,11 @@ FReply FPVEditor::ExportInternal()
 	}
 	
 	return FReply::Handled();
+}
+
+TSharedRef<SPCGEditorViewport> FPVEditor::CreateViewportWidget()
+{
+	return SNew(SPVEditorViewport);
 }
 
 bool FPVEditor::GetCollectionFromNode(const UPCGNode* InNode, FName& OutPinName, FManagedArrayCollection& OutCollection) const
