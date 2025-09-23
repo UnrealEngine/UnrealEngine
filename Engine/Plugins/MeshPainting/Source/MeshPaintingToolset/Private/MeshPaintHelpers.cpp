@@ -955,23 +955,6 @@ void UMeshPaintingSubsystem::ForceRenderMeshLOD(UMeshComponent* Component, int32
 	}	
 }
 
-void UMeshPaintingSubsystem::ClearMeshTextureOverrides(const IMeshPaintComponentAdapter& GeometryInfo, UMeshComponent* InMeshComponent)
-{
-	if (InMeshComponent != nullptr)
-	{
-		TArray<UTexture*> UsedTextures;
-		InMeshComponent->GetUsedTextures(/*out*/ UsedTextures, EMaterialQualityLevel::High);
-
-		for (UTexture* Texture : UsedTextures)
-		{
-			if (UTexture2D* Texture2D = Cast<UTexture2D>(Texture))
-			{
-				GeometryInfo.ApplyOrRemoveTextureOverride(Texture2D, nullptr);
-			}
-		}
-	}
-}
-
 void UMeshPaintingSubsystem::ApplyVertexColorsToAllLODs(IMeshPaintComponentAdapter& GeometryInfo, UMeshComponent* InMeshComponent)
 {
 	if (UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(InMeshComponent))

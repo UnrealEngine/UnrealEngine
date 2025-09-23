@@ -198,7 +198,7 @@ public:
 	/** Forces the component to render LOD level at LODIndex instead of the view-based LOD level ( X = 0 means do not force the LOD, X > 0 means force the lod to X - 1 ) */
 	UE_API void ForceRenderMeshLOD(UMeshComponent* Component, int32 LODIndex);
 
-	/** Clears all texture overrides for this component. */
+	UE_DEPRECATED(5.7, "No longer supported. Will be a no-op.")
 	UE_API void ClearMeshTextureOverrides(const IMeshPaintComponentAdapter& GeometryInfo, UMeshComponent* InMeshComponent);
 
 	/** Applies vertex color painting found on LOD 0 to all lower LODs. */
