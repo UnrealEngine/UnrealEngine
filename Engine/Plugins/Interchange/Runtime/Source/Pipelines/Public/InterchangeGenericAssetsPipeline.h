@@ -108,6 +108,10 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Instanced, Category = "Grooms")
 	TObjectPtr<UInterchangeGenericGroomPipeline> GroomPipeline;
 
+	/** Internal property to cache the name of the sub-folder prefix for use during reimport */
+	UPROPERTY(meta = (PipelineInternalEditionData = "True"))
+	FString SceneNameFolderPrefix;
+
 	UE_API virtual void PreDialogCleanup(const FName PipelineStackName) override;
 
 	UE_API virtual bool IsSettingsAreValid(TOptional<FText>& OutInvalidReason) const override;

@@ -1326,12 +1326,17 @@ void UInterchangeGenericAssetsPipeline::ExecutePipeline(UInterchangeBaseNodeCont
 	}
 	if (bSceneNameSubFolder)
 	{
-		FString SceneNameFolderPrefix = FPaths::GetBaseFilename(InSourceDatas[0]->GetFilename());
+		// Update SceneNameFolderPrefix only if it is not a reimport otherwise reimport strategy will be impacted
+		// when reimporting with new file which usually has a different name
+		if (CacheContextParam.ContextType != EInterchangePipelineContext::AssetReimport && CacheContextParam.ContextType != EInterchangePipelineContext::SceneReimport)
+		{
+			SceneNameFolderPrefix = FPaths::GetBaseFilename(InSourceDatas[0]->GetFilename());
 
-		UInterchangeManager::GetInterchangeManager().SanitizeNameInline(
-			SceneNameFolderPrefix,
-			ESanitizeNameTypeFlags::ObjectName | ESanitizeNameTypeFlags::ObjectPath | ESanitizeNameTypeFlags::LongPackage
-		);
+			UInterchangeManager::GetInterchangeManager().SanitizeNameInline(
+				SceneNameFolderPrefix,
+				ESanitizeNameTypeFlags::ObjectName | ESanitizeNameTypeFlags::ObjectPath | ESanitizeNameTypeFlags::LongPackage
+			);
+		}
 
 		SourceNode->SetCustomSubPathPrefix(SceneNameFolderPrefix);
 	}

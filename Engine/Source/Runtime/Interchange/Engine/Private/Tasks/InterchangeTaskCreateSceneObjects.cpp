@@ -120,6 +120,13 @@ void UE::Interchange::FTaskCreateSceneObjects_GameThread::Execute()
 		CreateSceneObjectsParams.bIsReimport = ReimportObject != nullptr;
 		CreateSceneObjectsParams.AsyncHelperUid = AsyncHelper->UniqueId;
 
+		// Skip factory node if this is a reimport but no object to reimport is found and reimport is not requested
+		if (!CreateSceneObjectsParams.ReimportObject && ReimportObject && !FactoryNode->ShouldForceNodeReimport())
+		{
+			FactoryNode->SetSkipNodeImport();
+			continue;
+		}
+
 		if (AsyncHelper->BaseNodeContainers.IsValidIndex(SourceIndex))
 		{
 			CreateSceneObjectsParams.NodeContainer = AsyncHelper->BaseNodeContainers[SourceIndex].Get();

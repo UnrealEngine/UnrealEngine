@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "InterchangeAssetImportData.h"
 #include "InterchangeGenericTexturePipeline.h"
 #include "InterchangeManager.h"
 #include "InterchangeMaterialDefinitions.h"
@@ -11,6 +12,7 @@
 #include "InterchangeMaterialInstanceNode.h"
 #include "InterchangeMaterialReferenceNode.h"
 #include "InterchangePipelineLog.h"
+#include "InterchangeSceneImportAsset.h"
 #include "InterchangeShaderGraphNode.h"
 #include "InterchangeSourceData.h"
 #include "InterchangeSparseVolumeTexturePipeline.h"
@@ -1109,20 +1111,40 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 			BaseMaterialFactoryNode->AddInt32Attribute(TEXT("SearchLocation"), int32(SearchLocation));
 			BaseMaterialFactoryNode->SetCustomReferenceObject(ExistingMaterial);
 
+			const bool bIsReimport = CacheContextParam.ReimportAsset != nullptr;
+
 			// We're reimporting the existing material we found: Enable the factory node if we can.
 			// TODO: Can this potentially lead to issues, since the existing material to reimport is discovered by name and search location?
-			if (CacheContextParam.ReimportAsset && CacheContextParam.ReimportAsset == ExistingMaterial)
+			if (bIsReimport && CacheContextParam.ReimportAsset == ExistingMaterial)
 			{
 				const bool bIsMaterial = BaseMaterialFactoryNode->IsA<UInterchangeMaterialFactoryNode>()
 											&& ExistingMaterial->IsA<UMaterial>();
 
 				const bool bIsMaterialinstance = BaseMaterialFactoryNode->IsA<UInterchangeMaterialInstanceFactoryNode>()
-													&& ExistingMaterial->IsA<UMaterialInstance>();
+					&& ExistingMaterial->IsA<UMaterialInstance>();
+
 
 				// Reimport can only be done on material instances
 				bEnableFactoryNode = !bIsMaterial && bIsMaterialinstance;
 			}
-			// Found an existing material on the search location during an import --> Just use it as-is
+#if WITH_EDITORONLY_DATA
+			// This is a scene reimport of a material instance
+			// check whether or not it is a reimport of the current material instance factory node 
+			else if (bIsReimport && CacheContextParam.ReimportAsset->IsA<UInterchangeSceneImportAsset>() && ExistingMaterial->IsA<UMaterialInstance>())
+			{
+				// Skip it if it is not a reimport of the current material instance factory node
+				bEnableFactoryNode = false;
+
+				if (const UInterchangeAssetImportData* AssetImportData = Cast<UInterchangeAssetImportData>(ExistingMaterial->AssetImportData))
+				{
+					const UInterchangeSceneImportAsset* SceneImportAsset = Cast<UInterchangeSceneImportAsset>(CacheContextParam.ReimportAsset);
+					if (SceneImportAsset->AssetImportData)
+					{
+						bEnableFactoryNode = AssetImportData->GetFirstFilename().Equals(SceneImportAsset->AssetImportData->GetFirstFilename());
+					}
+				}
+			}
+#endif
 			else
 			{
 				// Disabling the factory node here is important so that we don't overwrite the existing asset.

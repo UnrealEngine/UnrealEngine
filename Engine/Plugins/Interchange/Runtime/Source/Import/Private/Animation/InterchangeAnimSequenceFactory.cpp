@@ -1167,6 +1167,10 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::Beg
 			Skeleton = Cast<USkeleton>(SkeletonObject);
 
 		}
+		else if (NewAnimSequence)
+		{
+			Skeleton = NewAnimSequence->GetSkeleton();
+		}
 
 		if (!ensure(Skeleton))
 		{
@@ -1439,6 +1443,10 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeAnimSequenceFactory::End
 		{
 			Skeleton = Cast<USkeleton>(SkeletonObject);
 
+		}
+		else if (AnimSequence)
+		{
+			Skeleton = AnimSequence->GetSkeleton();
 		}
 
 		if (!ensure(Skeleton))

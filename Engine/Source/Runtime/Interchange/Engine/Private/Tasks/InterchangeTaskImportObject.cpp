@@ -303,6 +303,14 @@ void UE::Interchange::FTaskImportObject_GameThread::Execute()
 	FString AssetName;
 	Private::InternalGetPackageName(*AsyncHelper, SourceIndex, PackageBasePath, FactoryNode, PackageName, AssetName);
 	UObject* ObjectToReimport = FFactoryCommon::GetObjectToReimport(Factory, AsyncHelper->TaskData.ReimportObject, *FactoryNode, PackageName, AssetName);
+
+	// Skip factory node if this is a reimport but no object to reimport is found and reimport is not requested
+	if (!ObjectToReimport && AsyncHelper->TaskData.ReimportObject && !FactoryNode->ShouldForceNodeReimport())
+	{
+		FactoryNode->SetSkipNodeImport();
+		return;
+	}
+
 	if (!ensure(!IsGarbageCollecting()))
 	{
 		//Skip this asset
