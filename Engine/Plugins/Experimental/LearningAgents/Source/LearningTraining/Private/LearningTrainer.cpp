@@ -979,6 +979,8 @@ namespace UE::Learning::Trainer
 			const Observation::FSchemaEncodingParameters Parameters = ObservationSchema.GetEncoding(ObservationSchemaElement);
 			
 			ComputeObservationSchemaSubsetIndices(NextIndex, Indices, Object->GetObjectField(TEXT("Element")).ToSharedRef(), ObservationSchema, Parameters.Element);
+
+			return;
 		}
 
 		// We didn't return earlier so we received an invalid Type
