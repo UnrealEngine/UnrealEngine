@@ -7369,8 +7369,9 @@ void FStarshipEditorStyle::FStyle::SetupToolkitStyles()
 
 		Set("ProjectBrowser.TableRow", ProjectBrowserTableRowStyle);
 
-		Set("ProjectBrowser.MajorCategoryViewBorder", new FSlateRoundedBoxBrush(FStyleColors::Recessed, 4.0f));
-
+		Set("ProjectBrowser.MajorCategory.ViewBorder", new FSlateRoundedBoxBrush(FStyleColors::Recessed, 4.0f));
+		Set("ProjectBrowser.MajorCategory.Size", FVector2D(304, 104));
+		Set("ProjectBrowser.MajorCategory.FallBackThumbnail", new IMAGE_BRUSH("Starship/Projects/CustomTemplate_2x", GetVector("ProjectBrowser.MajorCategory.Size")));
 
 		Set("ProjectBrowser.TileViewTooltip.ToolTipBorder", new FSlateColorBrush(FLinearColor::Black));
 		Set("ProjectBrowser.TileViewTooltip.NonContentBorder", new BOX_BRUSH("/Docking/TabContentArea", FMargin(4 / 16.0f)));

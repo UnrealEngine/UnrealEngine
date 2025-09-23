@@ -108,6 +108,9 @@ private:
 	/** Checks the current project path an name for validity and updates cached values accordingly */
 	void UpdateProjectFileValidity();
 
+	/** Checks if the currently selected template is from a plugin that is not enabled and updates the warning message accordingly */
+	void UpdateTemplateTrustWarning();
+
 	/** Returns true if we have a code template selected */
 	bool IsCompilerRequired() const;
 
@@ -122,6 +125,8 @@ private:
 	EVisibility GetSelectedTemplateAssetVisibility() const;
 
 	EVisibility GetGlobalErrorVisibility() const { return GetGlobalErrorLabelText().IsEmpty() ? EVisibility::Hidden : EVisibility::HitTestInvisible; }
+
+	EVisibility GetGlobalWarningVisibility() const { return PersistentGlobalWarningLabelText.IsEmpty() ? EVisibility::Hidden : EVisibility::HitTestInvisible; }
 
 	EVisibility GetCreateButtonVisibility() const;
 
@@ -143,6 +148,8 @@ private:
 
 	FText GetGlobalErrorLabelText() const;
 
+	FText GetGlobalWarningLabelText() const;
+
 	FText GetNameAndLocationValidityErrorText() const;
 
 	/** Gets the assembled project filename with path */
@@ -159,6 +166,8 @@ private:
 	TSharedRef<SWidget> MakeHybridView(EProjectDialogModeMode Mode);
 
 	TSharedRef<SWidget> MakeProjectOptionsWidget();
+
+	TSharedRef<SWidget> MakePluginInformationWidget();
 
 	TSharedRef<SWidget> MakeRecentProjectsTile();
 
@@ -204,6 +213,7 @@ private:
 	bool OpenCodeIDE(const FString& ProjectFile);
 	void CloseWindowIfAppropriate(bool ForceClose = false);
 	void DisplayError(const FText& ErrorText);
+	void DisplayWarning(const FText& WarningText);
 
 
 	static TArray<TSharedPtr<FTemplateCategory>> GetAllTemplateCategories();
@@ -227,13 +237,16 @@ private:
 	TSharedPtr<SWidgetSwitcher> TemplateAndRecentProjectsSwitcher;
 	TSharedPtr<SWidgetSwitcher> PathAreaSwitcher;
 
-	TSharedPtr<SProjectBrowser> ProjectBrowser; 
+	TSharedPtr<SProjectBrowser> ProjectBrowser;
+
+	TSharedPtr<FSlateDynamicImageBrush> PluginIconDynamicImageBrush;
 
 	FString LastBrowsePath;
 	FString CurrentProjectFileName;
 	FString CurrentProjectFilePath;
 
 	FText PersistentGlobalErrorLabelText;
+	FText PersistentGlobalWarningLabelText;
 
 	/** The global error text from the last validity check */
 	FText LastGlobalValidityErrorText;
@@ -250,11 +263,13 @@ private:
 	FName SelectedVariantName;
 	TArray<FName> TemplateVariantNames;
 
-	TUniquePtr<FSlateBrush> RecentProjectsBrush;
+	TSharedPtr<FSlateBrush> RecentProjectsBrush;
 
-	static TUniquePtr<FSlateBrush> CustomTemplateBrush;
+	static TSharedPtr<FSlateBrush> CustomTemplateBrush;
 
 	SVerticalBox::FSlot* ProjectOptionsSlot;
+
+	SVerticalBox::FSlot* PluginInformationSlot;
 
 	/** Whether or not to enable XR in the created project. */
 	bool bEnableXR;
