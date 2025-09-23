@@ -107,12 +107,12 @@ bool FElectraDecodersPlatformResourcesWindows::RunCodeAsync(TFunction<void()>&& 
 
 
 
-static void TriggerDataCopy(TRefCountPtr<ID3D12GraphicsCommandList> D3DCmdList, TRefCountPtr<ID3D12CommandAllocator> D3DCmdAllocator, TRefCountPtr<ID3D12Fence> D3DFence, uint64 FenceValue, const FElectraDecoderOutputSync& OutputSync)
+static void TriggerDataCopy(TRefCountPtr<ID3D12Resource> InDstResource, TRefCountPtr<ID3D12Resource> InSrcResource, TRefCountPtr<ID3D12GraphicsCommandList> D3DCmdList, TRefCountPtr<ID3D12CommandAllocator> D3DCmdAllocator, TRefCountPtr<ID3D12Fence> D3DFence, uint64 FenceValue, const FElectraDecoderOutputSync& OutputSync)
 {
 	// Trigger copy (this will eventually execute on the submission thread of RHI if running in UE)
 	// (note: we pass in all of FElectraDecoderOutputSync to guarantee any references needed to make the decoder output sync work are passed along, too!)
 	GetID3D12PlatformDynamicRHI()->RHIRunOnQueue(ED3D12RHIRunOnQueueType::Copy,
-		[CmdList = D3DCmdList, CmdAllocator = D3DCmdAllocator, DestFence = D3DFence, DestFenceValue = FenceValue, OutputSync](ID3D12CommandQueue* D3DCmdQueue)
+		[DstResource = InDstResource, SrcResource = InSrcResource, CmdList = D3DCmdList, CmdAllocator = D3DCmdAllocator, DestFence = D3DFence, DestFenceValue = FenceValue, OutputSync](ID3D12CommandQueue* D3DCmdQueue)
 		{
 			TRefCountPtr<ID3D12Fence> ResourceFence;
 	#if ELECTRA_DECODERS_ENABLE_DX && ALLOW_MFSAMPLE_WITH_DX12
@@ -317,21 +317,23 @@ static bool SetupOutputTextureSampleFromDX12Resource(FString& OutErrorMessage, T
 		- We need to copy this from the output buffers ASAP to not throttle buffer availability (and hence performance) for the decoder
 		- As RHI limits resource creation to the renderthread, which would delay creation, we need to use a platform API level texture we can create right here and now
 	*/
-	if (!InOutTextureSampleToSetup->TextureDX12.IsValid() || TextureDim != InOutTextureSampleToSetup->TextureDX12Dim)
+	bool bIsCompatibleAsTexture = InOutTextureSampleToSetup->D3D12ResourcePool.IsValid() && InOutTextureSampleToSetup->D3D12ResourcePool->IsCompatibleAsTexture(MaxOutputBuffers + kElectraDecoderPipelineExtraFrames, MaxWidth, MaxHeight, DXGIFmt);
+	if (!InOutTextureSampleToSetup->TextureDX12.IsValid() || TextureDim != InOutTextureSampleToSetup->TextureDX12Dim || !bIsCompatibleAsTexture)
 	{
 		// We get here only after the instance came back from the pool! Hence we can be sure any old texture is no longer actively used.
 		InOutTextureSampleToSetup->TextureDX12 = nullptr;
 
-		if (!InOutTextureSampleToSetup->D3D12ResourcePool.IsValid() || !InOutTextureSampleToSetup->D3D12ResourcePool->IsCompatibleAsTexture(MaxOutputBuffers + kElectraDecoderPipelineExtraFrames, MaxWidth, MaxHeight, DXGIFmt))
+		bool bPoolCompatible = InOutD3D12ResourcePool.IsValid() && InOutD3D12ResourcePool->IsCompatibleAsTexture(MaxOutputBuffers + kElectraDecoderPipelineExtraFrames, MaxWidth, MaxHeight, DXGIFmt);
+		if (!InOutTextureSampleToSetup->D3D12ResourcePool.IsValid() || !bPoolCompatible)
 		{
-			InOutTextureSampleToSetup->D3D12ResourcePool = MakeShared<FElectraMediaDecoderOutputBufferPool_DX12, ESPMode::ThreadSafe>(InD3D12Device, MaxOutputBuffers + kElectraDecoderPipelineExtraFrames, MaxWidth, MaxHeight, DXGIFmt, D3D12_HEAP_TYPE_DEFAULT);
-			if (!InOutTextureSampleToSetup->D3D12ResourcePool.IsValid())
+			InOutD3D12ResourcePool = MakeShared<FElectraMediaDecoderOutputBufferPool_DX12, ESPMode::ThreadSafe>(InD3D12Device, MaxOutputBuffers + kElectraDecoderPipelineExtraFrames, MaxWidth, MaxHeight, DXGIFmt, D3D12_HEAP_TYPE_DEFAULT);
+			if (!InOutD3D12ResourcePool.IsValid())
 			{
 				OutErrorMessage = FString::Printf(TEXT("SetupOutputTextureSampleFromDX12Resource(): Could not allocate texture resource heap"));
 				return false;
 			}
-			InOutD3D12ResourcePool = InOutTextureSampleToSetup->D3D12ResourcePool;
 		}
+		InOutTextureSampleToSetup->D3D12ResourcePool = InOutD3D12ResourcePool;
 
 		FElectraMediaDecoderOutputBufferPool_DX12::FOutputData OutputData;
 		if (!InOutTextureSampleToSetup->D3D12ResourcePool->AllocateOutputDataAsTexture(Result, ResultMsg, OutputData, TextureDim.X, TextureDim.Y, DXGIFmt))
@@ -440,16 +442,16 @@ static bool SetupOutputTextureSampleFromDX12Resource(FString& OutErrorMessage, T
 	if (OutputSync.TaskSync.IsValid())
 	{
 		// Note: we capture "this" as we ensure that this instance only dies once the copy triggered here is actually done, hence ensuring any reference to "this" is done
-		bTriggerOk = FElectraDecodersPlatformResources::RunCodeAsync([D3DCmdList=InOutTextureSampleToSetup->D3DCmdList, D3DCmdAllocator=InOutTextureSampleToSetup->D3DCmdAllocator, D3DFence=InOutTextureSampleToSetup->D3DFence, FenceValue=InOutTextureSampleToSetup->FenceValue, OutputSync]()
+		bTriggerOk = FElectraDecodersPlatformResources::RunCodeAsync([DstResource=InOutTextureSampleToSetup->TextureDX12, SrcResource=InResource, D3DCmdList=InOutTextureSampleToSetup->D3DCmdList, D3DCmdAllocator=InOutTextureSampleToSetup->D3DCmdAllocator, D3DFence=InOutTextureSampleToSetup->D3DFence, FenceValue=InOutTextureSampleToSetup->FenceValue, OutputSync]()
 			{
-				TriggerDataCopy(D3DCmdList, D3DCmdAllocator, D3DFence, FenceValue, OutputSync);
+				TriggerDataCopy(DstResource, SrcResource, D3DCmdList, D3DCmdAllocator, D3DFence, FenceValue, OutputSync);
 			}, OutputSync.TaskSync);
 	}
 
 	if (!bTriggerOk)
 	{
 		// We could not run the trigger async. Schedule the copy right away. Any needed synchronization will be done in the copy-queue by the GPU
-		TriggerDataCopy(InOutTextureSampleToSetup->D3DCmdList, InOutTextureSampleToSetup->D3DCmdAllocator, InOutTextureSampleToSetup->D3DFence, InOutTextureSampleToSetup->FenceValue, OutputSync);
+		TriggerDataCopy(InOutTextureSampleToSetup->TextureDX12, InResource, InOutTextureSampleToSetup->D3DCmdList, InOutTextureSampleToSetup->D3DCmdAllocator, InOutTextureSampleToSetup->D3DFence, InOutTextureSampleToSetup->FenceValue, OutputSync);
 	}
 
 	// Finish initialization.
