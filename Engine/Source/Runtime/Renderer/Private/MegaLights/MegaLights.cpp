@@ -34,17 +34,13 @@ static TAutoConsoleVariable<int32> CVarMegaLightsLightingDataFormat(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarMegaLightsDownsampleFactor(
-	TEXT("r.MegaLights.DownsampleFactor"),
+static TAutoConsoleVariable<int32> CVarMegaLightsDownsampleMode(
+	TEXT("r.MegaLights.DownsampleMode"),
 	2,
-	TEXT("Downsample factor from the main viewport to trace rays."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
-static TAutoConsoleVariable<bool> CVarMegaLightsDownsampleCheckerboard(
-	TEXT("r.MegaLights.DownsampleCheckerboard"),
-	false,
-	TEXT("Whether to use checkerboard downsampling when DownsampleFactor is greater than one."),
+	TEXT("Downsample mode from the main viewport to sample and trace rays. Increases performance, but reduces quality.\n")
+	TEXT("0 - Disabled (1x1)\n")
+	TEXT("1 - Checkerboard (2x1)\n")
+	TEXT("2 - Half-resolution (2x2)"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -235,10 +231,13 @@ static TAutoConsoleVariable<int32> CVarMegaLightsVolumeGridSizeZ(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarMegaLightsVolumeDownsampleFactor(
-	TEXT("r.MegaLights.Volume.DownsampleFactor"),
+static TAutoConsoleVariable<int32> CVarMegaLightsVolumeDownsampleMode(
+	TEXT("r.MegaLights.Volume.DownsampleMode"),
 	2,
-	TEXT("Downsample factor applied to Volumetric Fog resolution. Affects the resolution at which rays are traced."),
+	TEXT("Downsample mode applied for volume (Volumetric Fog and Lit Translucency) to sample and trace rays. Increases performance, but reduces quality.\n")
+	TEXT("0 - Disabled (1x1x1)\n")
+	TEXT("1 - Reserved for a future mode\n")
+	TEXT("2 - Half-resolution (2x2x2)"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -392,17 +391,13 @@ static TAutoConsoleVariable<int32> CVarMegaLightsEnableHairStrands(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarMegaLightsDownsampleFactorHairStrands(
-	TEXT("r.MegaLights.HairStrands.DownsampleFactor"),
-	1,
-	TEXT("Downsample factor from the main viewport to trace rays for hair strands."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
-static TAutoConsoleVariable<bool> CVarMegaLightsDownsampleCheckerboardHairStrands(
-	TEXT("r.MegaLights.HairStrands.DownsampleCheckerboard"),
-	false,
-	TEXT("Whether to use checkerboard downsampling for hair strands when DownsampleFactor is greater than one."),
+static TAutoConsoleVariable<int32> CVarMegaLightsHairStrandsDownsampleMode(
+	TEXT("r.MegaLights.HairStrands.DownsampleMode"),
+	0,
+	TEXT("Downsample mode from the main viewport to sample and trace rays for hair strands. Increases performance, but reduces quality.\n")
+	TEXT("0 - Disabled (1x1)\n")
+	TEXT("1 - Checkerboard (2x1)\n")
+	TEXT("2 - Half-resolution (2x2)"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -619,30 +614,28 @@ namespace MegaLights
 
 	FIntPoint GetDownsampleFactorXY(EMegaLightsInput InputType)
 	{
-		uint32 DownsampleFactor = 1;
-		bool bDownsampleCheckboard = false;
+		uint32 DownsampleMode = 0;
 
 		if (InputType == EMegaLightsInput::GBuffer)
 		{
-			DownsampleFactor = FMath::Clamp(CVarMegaLightsDownsampleFactor.GetValueOnAnyThread(), 1, 2);
-			bDownsampleCheckboard = CVarMegaLightsDownsampleCheckerboard.GetValueOnAnyThread();
+			DownsampleMode = FMath::Clamp(CVarMegaLightsDownsampleMode.GetValueOnAnyThread(), 0, 2);
 		}
 		else if (InputType == EMegaLightsInput::HairStrands)
 		{
-			DownsampleFactor = FMath::Clamp(CVarMegaLightsDownsampleFactorHairStrands.GetValueOnAnyThread(), 1, 2);
-			bDownsampleCheckboard = CVarMegaLightsDownsampleCheckerboardHairStrands.GetValueOnAnyThread();
+			DownsampleMode = FMath::Clamp(CVarMegaLightsHairStrandsDownsampleMode.GetValueOnAnyThread(), 0, 2);
 		}
 		else
 		{
 			checkf(false, TEXT("MegaLight::GetDownsampleFactor not implemented"));
 		}
 
-		FIntPoint DownsampleFactorXY = DownsampleFactor;
-		if (bDownsampleCheckboard)
+		FIntPoint DownsampleFactorXY = FIntPoint(1, 1);
+		switch (DownsampleMode)
 		{
-			DownsampleFactorXY.Y = 1;
+			case 0: DownsampleFactorXY = FIntPoint(1, 1); break;
+			case 1: DownsampleFactorXY = FIntPoint(2, 1); break;
+			case 2: DownsampleFactorXY = FIntPoint(2, 2); break;
 		}
-
 		return DownsampleFactorXY;
 	}
 
@@ -833,7 +826,8 @@ namespace MegaLightsVolume
 {
 	uint32 GetDownsampleFactor()
 	{
-		return FMath::Clamp(CVarMegaLightsVolumeDownsampleFactor.GetValueOnAnyThread(), 1, 2);
+		uint32 DownsampleMode = FMath::Clamp(CVarMegaLightsVolumeDownsampleMode.GetValueOnAnyThread(), 0, 2);
+		return DownsampleMode == 2 ? 2 : 1;
 	}
 
 	FIntVector GetNumSamplesPerVoxel3d()
