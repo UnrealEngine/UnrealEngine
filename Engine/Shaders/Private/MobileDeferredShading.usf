@@ -293,14 +293,6 @@ FDeferredLightData InitDeferredLightFromLightParameters(FLightShaderParameters I
 	Out.bSpotLight				= InLightType == LIGHT_TYPE_SPOT;
 	Out.bRectLight				= InLightType == LIGHT_TYPE_RECT;
 	Out.HairTransmittance		= InitHairTransmittanceData();
-
-// In-line Contact Shadows only in mobile deferred multi-pass
-#if SUPPORT_CONTACT_SHADOWS
-	Out.ContactShadowLength					= abs(ContactShadows.x);
-	Out.ContactShadowLengthInWS				= ContactShadows.x < 0.0f;
-	Out.ContactShadowCastingIntensity		= ContactShadows.y;
-	Out.ContactShadowNonCastingIntensity	= ContactShadows.z;
-#endif
 	Out.ShadowedBits						= ShadowedBits;
 
 #if SUPPORT_SPOTLIGHTS_SHADOW
