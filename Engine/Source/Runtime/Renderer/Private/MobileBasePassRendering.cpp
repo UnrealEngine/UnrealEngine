@@ -102,7 +102,7 @@ EMobileTranslucentColorTransmittanceMode MobileDefaultTranslucentColorTransmitta
 	{
 		return EMobileTranslucentColorTransmittanceMode::DUAL_SRC_BLENDING;
 	}
-	if (IsMetalMobilePlatform(Platform) || IsAndroidOpenGLESPlatform(Platform))
+	if ((IsMetalMobilePlatform(Platform) || IsAndroidOpenGLESPlatform(Platform)) && MobileAllowFramebufferFetch(Platform))
 	{
 		return EMobileTranslucentColorTransmittanceMode::PROGRAMMABLE_BLENDING;
 	}
