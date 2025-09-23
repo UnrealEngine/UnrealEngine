@@ -491,7 +491,8 @@ FJoinPartyResult USocialManager::ValidateJoinTarget(const USocialUser& UserToJoi
 	{
 		return FPartyJoinDenialReason(EPartyJoinDenialReason::NotLoggedIn);
 	}
-	else if (ShouldReadPresenceFromOnlineServices() ? UserToJoin.GetOnlineStatusV2() == UE::Online::EUserPresenceStatus::Away : UserToJoin.GetOnlineStatus() == EOnlinePresenceState::Away)
+	else if ((ShouldReadPresenceFromOnlineServices() ? UserToJoin.GetOnlineStatusV2() == UE::Online::EUserPresenceStatus::Away : UserToJoin.GetOnlineStatus() == EOnlinePresenceState::Away) && // Away indicates they do not want to be joined
+		(!CanAcceptInvitationsFromAwayUsers() || !UserToJoin.HasSentPartyInvite(PartyTypeId))) // They can still send you invitations while away, should we ignore the Away status if we've received an invite?
 	{
 		return FPartyJoinDenialReason(EPartyJoinDenialReason::TargetUserAway);
 	}
@@ -570,6 +571,11 @@ FJoinPartyResult USocialManager::ValidateJoinTarget(const USocialUser& UserToJoi
 	}
 
 	return FJoinPartyResult();
+}
+
+bool USocialManager::CanAcceptInvitationsFromAwayUsers() const
+{
+	return bAcceptInvitationsFromAwayUsers;
 }
 
 void USocialManager::JoinParty(const USocialUser& UserToJoin, const FOnlinePartyTypeId& PartyTypeId, const FOnJoinPartyAttemptComplete& OnJoinPartyComplete, const FName& JoinMethod)

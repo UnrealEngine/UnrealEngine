@@ -80,8 +80,8 @@ public:
 
 	UE_API const FOnlineUserPresence* GetPresenceInfo(ESocialSubsystem SubsystemType) const;
 	UE_API const UE::Online::TOnlineResult<UE::Online::FGetCachedPresence> GetPresenceInfoV2(ESocialSubsystem SubsystemType) const;
-	UE_API void SetLocalUserOnlineState(EOnlinePresenceState::Type OnlineState);
-	UE_API void SetLocalUserOnlineStateV2(UE::Online::EUserPresenceStatus OnlineState);
+	UE_API virtual void SetLocalUserOnlineState(EOnlinePresenceState::Type OnlineState);
+	UE_API virtual void SetLocalUserOnlineStateV2(UE::Online::EUserPresenceStatus OnlineState);
 
 	UE_DEPRECATED(5.6, "AddLocalUserOnlineProperties is deprecated, please use IOnlinePresence::SetPresence instead.")
 	UE_API void AddLocalUserOnlineProperties(FPresenceProperties OnlineProperties);

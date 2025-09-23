@@ -128,6 +128,8 @@ public:
 	UE_API virtual FJoinPartyResult ValidateJoinTarget(const USocialUser& UserToJoin, const FOnlinePartyTypeId& PartyTypeId) const;
 
 	UE_API virtual FJoinPartyResult ValidateJoinTarget(const USocialUser& UserToJoin, const FOnlinePartyTypeId& PartyTypeId, bool bCheckPlatformSession) const;
+	/** @return true if we can join an away user that has sent us an invitation */
+	UE_API bool CanAcceptInvitationsFromAwayUsers() const;
 
 protected:
 	DECLARE_DELEGATE_OneParam(FOnJoinPartyAttemptComplete, const FJoinPartyResult&);
@@ -273,6 +275,10 @@ private:
 	/** Framework instance name to be used in online services presence functionality where adapter functionality is needed */
 	UPROPERTY(Config)
 	FName PresenceFrameworkAdapterInstance;
+
+	/** Can we accept an invitation (ie, join party) from an Away user? */
+	UPROPERTY(config)
+	bool bAcceptInvitationsFromAwayUsers = true;
 
 	bool bIsConnectedToPartyService = false;
 	
