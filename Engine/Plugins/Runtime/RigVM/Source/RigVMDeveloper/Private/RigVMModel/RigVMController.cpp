@@ -8130,7 +8130,7 @@ bool URigVMController::SetNodeCategory(URigVMCollapseNode* InNode, const FString
 		return false;
 	}
 
-	if (InNode->GetNodeCategory() == InCategory)
+	if (InNode->GetNodeCategory().Equals(InCategory))
 	{
 		return false;
 	}
