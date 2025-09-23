@@ -824,8 +824,6 @@ void FSplineComponentVisualizer::UpdatePDICache(const USplineComponent* SplineCo
 		// If not the first keypoint, draw a line to the previous keypoint.
 		if (KeyIdx > 0)
 		{
-			UE::Geometry::FInterval1f SegmentParameterRange(SplineComp->GetInputKeyValueAtSplinePoint(KeyIdx - 1), SplineComp->GetInputKeyValueAtSplinePoint(KeyIdx));
-			
 			// how many?
 			LineBatch.Elements.Reset();
 			
@@ -885,8 +883,8 @@ void FSplineComponentVisualizer::UpdatePDICache(const USplineComponent* SplineCo
 
 				for (int32 StepIdx = 1; StepIdx <= NumStepsPerSegment; StepIdx++)
 				{
-					const float StepRatio = static_cast<float>(StepIdx) / NumStepsPerSegment;
-					const float Key = SegmentParameterRange.Interpolate(StepRatio);
+					const float StepRatio = static_cast<float>(StepIdx) / static_cast<float>(NumStepsPerSegment);
+					const float Key = static_cast<float>(EndIdx) + StepRatio;
 					const FVector NewPos = SplineComp->GetLocationAtSplineInputKey(Key, ESplineCoordinateSpace::World);
 					const FVector NewRightVector = SplineComp->GetRightVectorAtSplineInputKey(Key, ESplineCoordinateSpace::World);
 					const FVector NewScale = SplineComp->GetScaleAtSplineInputKey(Key) * DefaultScale;
