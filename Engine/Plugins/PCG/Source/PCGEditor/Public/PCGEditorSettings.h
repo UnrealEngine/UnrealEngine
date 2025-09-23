@@ -181,6 +181,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = Node, meta = (HideAlphaChannel))
 	FLinearColor PolyLineDataPinColor;
 
+	/** Color used for data pins of type Polygon2D */
+	UPROPERTY(EditAnywhere, config, Category = Node, meta = (HideAlphaChannel))
+	FLinearColor Polygon2DDataPinColor;
+
 	/** Color used for data pins of type Surface */
 	UPROPERTY(EditAnywhere, config, Category = Node, meta = (HideAlphaChannel))
 	FLinearColor SurfaceDataPinColor;

@@ -43,6 +43,7 @@ UPCGEditorSettings::UPCGEditorSettings(const FObjectInitializer& ObjectInitializ
 	ConcreteDataPinColor = FLinearColor(0.45f, 0.38f, 0.96f);
 	PointDataPinColor = FLinearColor(0.05f, 0.25f, 1.0f);
 	PolyLineDataPinColor = FLinearColor(0.05f, 0.75f, 0.82f);
+	Polygon2DDataPinColor = FLinearColor(0.055f, 0.65f, 0.515f);
 	SurfaceDataPinColor = FLinearColor(0.06f, 0.55f, 0.21f);
 	LandscapeDataPinColor = FLinearColor(0.66f, 0.66f, 0.07f);
 	BaseTextureDataPinColor = FLinearColor(0.81f, 0.28f, 0.22f);
