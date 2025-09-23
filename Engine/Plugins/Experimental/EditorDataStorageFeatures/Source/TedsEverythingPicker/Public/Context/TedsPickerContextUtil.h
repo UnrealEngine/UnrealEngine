@@ -13,6 +13,7 @@
 namespace UE::Editor::DataStorage::QueryStack
 {
 	class FRowFilterNode;
+	class IRowNode;
 }
 
 namespace UE::Editor::DataStorage::Picker
@@ -26,6 +27,7 @@ namespace UE::Editor::DataStorage::Picker
 			: _SearchingEnabled(false)
 			{}
 			SLATE_ARGUMENT(FQueryDescription, Query)
+			SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>, QueryStack) // Advanced: QueryStack allows finer control over displayed data. Will be used instead of Query if specified
 			SLATE_ARGUMENT(FOnSelectionChanged, OnSelectionChanged)
 			SLATE_ARGUMENT(bool, SearchingEnabled)
 		SLATE_END_ARGS()
@@ -40,6 +42,7 @@ namespace UE::Editor::DataStorage::Picker
 			: _SearchingEnabled(false)
 			{}
 			SLATE_ARGUMENT(FQueryDescription, Query) // If set will perform the requested query. Ex: Select().Where().All<FClassTypeInfoTag>().Compile(). Results Intersect with BaseType
+			SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>, QueryStack) // Advanced: QueryStack allows finer control over displayed data. Will be used instead of Query if specified
 			SLATE_ARGUMENT(UStruct*, BaseType) // If set, will collect a list of BaseType + SubTypes. Results intersect with Query
 			SLATE_ARGUMENT(FOnSelectionChanged, OnSelectionChanged)
 			SLATE_ARGUMENT(bool, SearchingEnabled)
