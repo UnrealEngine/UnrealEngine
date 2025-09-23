@@ -44,29 +44,18 @@ FVValueProperty::FVValueProperty(FFieldVariant InOwner, const UECodeGen_Private:
 
 FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
 	: Super(InOwner, InName, InObjectFlags)
-#if WITH_EDITORONLY_DATA
-	, LegacyProperty(nullptr)
-#endif
 {
 }
 
 FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseValuePropertyParams& Prop)
 	: Super(InOwner, Prop)
-#if WITH_EDITORONLY_DATA
-	, LegacyProperty(nullptr)
-#endif
 {
 }
 
 FVRestValueProperty::FVRestValueProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseClassPropertyParams& Prop)
 	: Super(InOwner, reinterpret_cast<const UECodeGen_Private::FClassPropertyParams&>(Prop))
-#if WITH_EDITORONLY_DATA
-	, LegacyProperty(nullptr)
-#endif
 {
 }
-
-#if WITH_EDITORONLY_DATA
 
 FVRestValueProperty::~FVRestValueProperty()
 {
@@ -76,6 +65,29 @@ FVRestValueProperty::~FVRestValueProperty()
 		LegacyProperty = nullptr;
 	}
 }
+
+void FVRestValueProperty::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Collector.AddReferencedVerseValue(Type);
+}
+
+FProperty* FVRestValueProperty::GetOrCreateLegacyProperty(Verse::FAllocationContext Context)
+{
+	if (LegacyProperty == nullptr)
+	{
+		AutoRTFM::Open([&] {
+			Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
+			LegacyProperty = Environment->CreateLegacyProperty(Context, this);
+
+			FArchive Ar;
+			LegacyProperty->Link(Ar);
+		});
+	}
+
+	return LegacyProperty;
+}
+
+#if WITH_EDITORONLY_DATA
 
 Verse::VValue FVRestValueProperty::ConvertToVValueLegacy(Verse::FAllocationContext Context, const void* Container, FProperty* Property)
 {
@@ -118,22 +130,6 @@ bool FVRestValueProperty::ConvertFromVValueLegacy(Verse::FAllocationContext Cont
 	}
 
 	return false;
-}
-
-FProperty* FVRestValueProperty::GetOrCreateLegacyProperty(Verse::FAllocationContext Context)
-{
-	if (LegacyProperty == nullptr)
-	{
-		AutoRTFM::Open([&] {
-			Verse::IEngineEnvironment* Environment = Verse::VerseVM::GetEngineEnvironment();
-			LegacyProperty = Environment->CreateLegacyProperty(Context, this);
-
-			FArchive Ar;
-			LegacyProperty->Link(Ar);
-		});
-	}
-
-	return LegacyProperty;
 }
 
 EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults)
@@ -241,12 +237,7 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 	return EConvertFromTypeResult::UseSerializeItem;
 }
 
-void FVRestValueProperty::AddReferencedObjects(FReferenceCollector& Collector)
-{
-	Collector.AddReferencedVerseValue(Type);
-}
-
-#endif // WITH_VERSE_CONVERT_ON_LOAD
+#endif
 
 void FVRestValueProperty::CopyValuesInternal(void* Dest, const void* Src, int32 Count) const
 {

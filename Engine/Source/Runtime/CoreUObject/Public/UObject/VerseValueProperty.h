@@ -176,12 +176,11 @@ class FVRestValueProperty : public TFVersePropertyBase<Verse::VRestValue>
 
 public:
 
+	Verse::TWriteBarrier<Verse::VValue> Type;
+	FProperty* LegacyProperty = nullptr;
 #if WITH_EDITORONLY_DATA
-	// For conversion from uncooked BPVM data during deserialization.
 	// See CDataDefinition::IsNativeRepresentation for the meaning of this flag.
 	bool bNativeRepresentation = true;
-	Verse::TWriteBarrier<Verse::VValue> Type;
-	FProperty* LegacyProperty;
 #endif
 
 	COREUOBJECT_API FVRestValueProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags);
@@ -201,20 +200,15 @@ public:
 	}
 #endif
 
-#if WITH_EDITORONLY_DATA
 	COREUOBJECT_API virtual ~FVRestValueProperty();
+	COREUOBJECT_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	COREUOBJECT_API FProperty* GetOrCreateLegacyProperty(Verse::FAllocationContext Context);
 
+#if WITH_EDITORONLY_DATA
+	// For conversion from uncooked BPVM data during deserialization.
 	COREUOBJECT_API static Verse::VValue ConvertToVValueLegacy(Verse::FAllocationContext Context, const void* Container, FProperty* Property);
 	COREUOBJECT_API static bool ConvertFromVValueLegacy(Verse::FAllocationContext Context, void* Container, FProperty* Property, Verse::VValue Value);
-	COREUOBJECT_API FProperty* GetOrCreateLegacyProperty(Verse::FAllocationContext Context);
-#endif
-
-private:
-
-#if WITH_EDITORONLY_DATA
-	/// Allows us to convert during deserialization if we so choose
 	COREUOBJECT_API virtual EConvertFromTypeResult ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults) override;
-	COREUOBJECT_API virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 #endif
 
 	COREUOBJECT_API virtual void CopyValuesInternal(void* Dest, const void* Src, int32 Count) const override;

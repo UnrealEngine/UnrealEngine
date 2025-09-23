@@ -19,8 +19,18 @@ namespace Verse
 template <typename DefinitionType>
 FAttributeElement::FAttributeElement(DefinitionType* InUeDefinition)
 	: UeDefinition(InUeDefinition)
-	, InvokeHandler([](ICustomAttributeHandler* Handler, const CAttributeValue& Payload, void* UeDefinition, TArray<FString>& OutErrors) {
-		return Handler->ProcessAttribute(Payload, static_cast<DefinitionType*>(UeDefinition), OutErrors);
+	, InvokeHandler([](FAllocationContext Context, ICustomAttributeHandler* Handler, const CAttributeValue& Payload, void* UeDefinition, TArray<FString>& OutErrors) {
+		DefinitionType* Definition = static_cast<DefinitionType*>(UeDefinition);
+		if constexpr (std::is_same_v<DefinitionType, FProperty>)
+		{
+			// TODO: Custom attribute handlers expect legacy property types. They will need to be updated,
+			// and this branch removed, before using VerseVM in the editor.
+			if (FVRestValueProperty* VerseProperty = CastField<FVRestValueProperty>(Definition))
+			{
+				Definition = VerseProperty->GetOrCreateLegacyProperty(Context);
+			}
+		}
+		return Handler->ProcessAttribute(Payload, Definition, OutErrors);
 	})
 {
 }
@@ -147,7 +157,7 @@ void FAttributeElement::Apply(FAllocationContext Context, VValue AttributeValue,
 		return;
 	}
 
-	InvokeHandler(Handler, *Payload, UeDefinition, OutErrors);
+	InvokeHandler(Context, Handler, *Payload, UeDefinition, OutErrors);
 }
 
 } // namespace Verse
