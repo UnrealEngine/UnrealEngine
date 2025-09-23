@@ -8,7 +8,7 @@ namespace UnrealBuildTool.Rules
 	// TODO Possibly split into capture module and replay module??
 	public class XRScribe : ModuleRules
 	{
-        public XRScribe(ReadOnlyTargetRules Target) : base(Target)
+		public XRScribe(ReadOnlyTargetRules Target) : base(Target)
 		{
 			PublicDependencyModuleNames.AddRange(new string[]
 			{
@@ -22,9 +22,15 @@ namespace UnrealBuildTool.Rules
 
 			PrivateDependencyModuleNames.AddRange(new string[]
 			{
-                "DeveloperSettings",
+				"DeveloperSettings",
 				"Projects",
 			});
+
+			if (Target.Platform == UnrealTargetPlatform.Win64)
+			{
+				PrivateDefinitions.Add("OPENXRHMD_HAVE_DX11");
+				PrivateDefinitions.Add("OPENXRHMD_HAVE_DX12");
+			}
 		}
 	}
 }
