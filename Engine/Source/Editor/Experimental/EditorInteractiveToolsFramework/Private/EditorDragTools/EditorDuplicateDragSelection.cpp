@@ -3,6 +3,7 @@
 #include "EditorDragTools/EditorDuplicateDragSelection.h"
 
 #include "ContextObjectStore.h"
+#include "EditorDragTools/EditorDragToolBehaviorTarget.h"
 #include "EditorGizmos/EditorTransformGizmo.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
 #include "EditorInteractiveGizmoManager.h"
@@ -13,8 +14,10 @@
 #include "InteractiveGizmoManager.h"
 #include "InteractiveToolManager.h"
 #include "LevelEditorViewport.h"
-#include "EditorDragTools/EditorDragToolBehaviorTarget.h"
+#include "ScopedTransaction.h"
 #include "Tools/AssetEditorContextInterface.h"
+
+#define LOCTEXT_NAMESPACE "EditorDuplicateDragSelection"
 
 FEditorDuplicateDragSelection::FEditorDuplicateDragSelection(UInteractiveToolManager* InToolManager)
 	: ToolManager(InToolManager)
@@ -98,6 +101,7 @@ void FEditorDuplicateDragSelection::OnUsesNewTRSGizmosChanged(bool bInUseNewTRSG
 {
 	if (!bInUseNewTRSGizmos)
 	{
+		DuplicateTransaction.Reset();
 		Reset();
 	}
 }
@@ -105,6 +109,7 @@ void FEditorDuplicateDragSelection::OnUsesNewTRSGizmosChanged(bool bInUseNewTRSG
 FEditorDuplicateDragSelection::~FEditorDuplicateDragSelection()
 {
 	UEditorInteractiveGizmoManager::OnUsesNewTRSGizmosChangedDelegate().RemoveAll(this);
+	DuplicateTransaction.Reset();
 	Reset();
 }
 
@@ -144,6 +149,7 @@ void FEditorDuplicateDragSelection::OnForceEndCapture()
 {
 	bGizmoIsDragged = false;
 	bModifierKeyIsPressed = false;
+	DuplicateTransaction.Reset();
 }
 
 void FEditorDuplicateDragSelection::OnGizmoMovementBegin(UTransformProxy* InTransformProxy)
@@ -154,6 +160,8 @@ void FEditorDuplicateDragSelection::OnGizmoMovementBegin(UTransformProxy* InTran
 
 		if (bModifierKeyIsPressed)
 		{
+			DuplicateTransaction = MakeShared<FScopedTransaction>(LOCTEXT("DuplicateAndTransformTransactionName", "Duplicate and Transform"));
+
 			// Duplicate selection and select the newly created objects
 			constexpr bool bSelectNewElements = true;
 			DuplicateSelection(bSelectNewElements);
@@ -164,6 +172,7 @@ void FEditorDuplicateDragSelection::OnGizmoMovementBegin(UTransformProxy* InTran
 void FEditorDuplicateDragSelection::OnGizmoMovementEnd(UTransformProxy* InTransformProxy)
 {
 	bGizmoIsDragged = false;
+	DuplicateTransaction.Reset();
 }
 
 void FEditorDuplicateDragSelection::DuplicateSelection(bool bInSelectNewElements) const
@@ -212,3 +221,5 @@ void FEditorDuplicateDragSelection::DuplicateSelection(bool bInSelectNewElements
 		}
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

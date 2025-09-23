@@ -7,6 +7,7 @@
 #include "UObject/GCObject.h"
 
 class FLevelEditorViewportClient;
+class FScopedTransaction;
 class UEditorTransformGizmo;
 class UInteractiveToolManager;
 class UTransformProxy;
@@ -59,4 +60,7 @@ private:
 
 	bool bGizmoIsDragged = false;
 	bool bModifierKeyIsPressed = false;
+
+	/** Keeps the duplicate + transform transaction alive between gizmo movement begin and end */
+	TSharedPtr<FScopedTransaction> DuplicateTransaction;
 };
