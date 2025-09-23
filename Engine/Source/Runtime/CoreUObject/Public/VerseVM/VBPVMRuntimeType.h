@@ -2,9 +2,6 @@
 
 #pragma once
 
-#include "Misc/CoreMiscDefines.h" // Must be here so WITH_EDITORONLY_DATA gets properly set
-
-#if WITH_VERSE_BPVM || WITH_EDITORONLY_DATA
 #include "Containers/ContainersFwd.h"
 #include "Containers/StringFwd.h"
 #include "CoreMinimal.h"
@@ -179,4 +176,3 @@ private:
 VERSE_DEFINE_NONPARAMETRIC_RUNTIME_TYPE(FRuntimeTypeDynamic, FDynamicallyTypedValue)
 
 } // namespace UE::Verse
-#endif // WITH_VERSE_BPVM || WITH_EDITORONLY_DATA

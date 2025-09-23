@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VerseVM/VBPVMDynamicProperty.h"
-
-#if WITH_VERSE_BPVM || WITH_EDITORONLY_DATA
 #include "UObject/GarbageCollectionSchema.h"
 #include "VerseVM/VBPVMRuntimeType.h"
 
@@ -77,4 +75,3 @@ uint32 FVerseDynamicProperty::GetValueTypeHashInternal(const void* Src) const
 {
 	return UE::Verse::FRuntimeTypeDynamic::Get().GetValueHash(Src);
 }
-#endif // WITH_VERSE_BPVM || WITH_EDITORONLY_DATA
