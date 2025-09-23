@@ -1480,6 +1480,14 @@ void USkinnedMeshComponent::PostEditChangeProperty(FPropertyChangedEvent& Proper
 			MeshDeformerInstanceSettings = ActiveMeshDeformer ? ActiveMeshDeformer->CreateSettingsInstance(this) : nullptr;
 		}
 	}
+
+	if (PropertyChangedEvent.ChangeType == EPropertyChangeType::Unspecified)
+	{
+		// NOTE: From 5.8, this call has been simplified and moved to PostEditUndo in USkinnedMeshComponent.
+		// If the PropertyChangedEvent is not a specified change, it may have originated from a transaction such as undo or MU. 
+		// Therefore, make sure that any socket attachments are up to date.
+		UpdateCachedSocketAttachmentFlag();
+	}
 }
 
 EDataValidationResult USkinnedMeshComponent::IsDataValid(class FDataValidationContext& Context) const
