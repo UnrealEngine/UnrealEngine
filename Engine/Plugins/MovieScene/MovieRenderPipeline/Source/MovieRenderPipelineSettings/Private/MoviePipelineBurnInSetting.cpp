@@ -82,7 +82,18 @@ void UMoviePipelineBurnInSetting::RenderSample_GameThreadImpl(const FMoviePipeli
 			CurrentWidget->OnOutputFrameStarted(GetPipeline());
 
 			// Draw the widget to the render target. This leaves the texture in SRV state so no transition is needed.
-			WidgetRenderer->DrawWindow(RenderTarget, VirtualWindow->GetHittestGrid(), VirtualWindow.ToSharedRef(), 1.f, OutputResolution, InSampleState.OutputState.TimeData.FrameDeltaTime);
+			// Note: If this draw call is updated, be sure to also update the one below.
+			WidgetRenderer->DrawWindow(RenderTarget, VirtualWindow->GetHittestGrid(), VirtualWindow.ToSharedRef(),
+				1.f, OutputResolution, InSampleState.OutputState.TimeData.FrameDeltaTime);
+
+			// If this is the first frame being rendered, then re-render. This will ensure that all layout computations are correct (for example, large
+			// text blocks may not have their layouts computed by the time the first render above occurs, especially if the text is driven by the
+			// UMG blueprint).
+			if (InSampleState.OutputState.ShotOutputFrameNumber == 0)
+			{
+				WidgetRenderer->DrawWindow(RenderTarget, VirtualWindow->GetHittestGrid(), VirtualWindow.ToSharedRef(),
+					1.f, OutputResolution, InSampleState.OutputState.TimeData.FrameDeltaTime);
+			}
 
 			FRenderTarget* BackbufferRenderTarget = RenderTarget->GameThread_GetRenderTargetResource();
 			TSharedPtr<FMoviePipelineOutputMerger, ESPMode::ThreadSafe> OutputBuilder = GetPipeline()->OutputBuilder;
