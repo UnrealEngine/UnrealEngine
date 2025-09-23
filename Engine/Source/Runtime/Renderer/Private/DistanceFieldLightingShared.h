@@ -100,7 +100,7 @@ END_SHADER_PARAMETER_STRUCT()
 
 namespace DistanceField
 {
-	constexpr uint32 MinPrimitiveModifiedBoundsAllocation = 16 * 1024;
+	constexpr uint32 MinPrimitiveModifiedBoundsAllocation = 1024;
 
 	FDistanceFieldObjectBufferParameters SetupObjectBufferParameters(FRDGBuilder& GraphBuilder, const FDistanceFieldSceneData& DistanceFieldSceneData);
 	FDistanceFieldAtlasParameters SetupAtlasParameters(FRDGBuilder& GraphBuilder, const FDistanceFieldSceneData& DistanceFieldSceneData);
