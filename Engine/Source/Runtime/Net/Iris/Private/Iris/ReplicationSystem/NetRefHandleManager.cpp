@@ -31,6 +31,11 @@ CSV_DEFINE_CATEGORY(IrisCommon, true);
 namespace UE::Net::Private
 {
 
+static bool IsValidIndex(FInternalNetRefIndex InternalIndex)
+{
+	return InternalIndex != FNetRefHandleManager::InvalidInternalIndex;
+}
+
 FNetRefHandleManager::FNetRefHandleManager(FReplicationProtocolManager& InReplicationProtocolManager)
 	: ReplicationProtocolManager(InReplicationProtocolManager)
 {
@@ -796,12 +801,26 @@ bool FNetRefHandleManager::SetSubObjectNetCondition(FInternalNetRefIndex SubObje
 	return false;
 }
 
+FNetRefHandle FNetRefHandleManager::GetRootObjectOfAnyObject(FNetRefHandle NetRefHandle) const
+{
+	const FInternalNetRefIndex InternalIndex = GetInternalIndex(NetRefHandle);
+	if (!IsValidIndex(InternalIndex))
+	{
+		return FNetRefHandle();
+	}
+
+	// Find the rootobject for subojects, otherwise just use the passed index since its a root.
+	const FInternalNetRefIndex RootObjectInternalIndex = ReplicatedObjectData[InternalIndex].IsSubObject() ? ReplicatedObjectData[InternalIndex].SubObjectRootIndex : InternalIndex;
+
+	return IsValidIndex(RootObjectInternalIndex) ? ReplicatedObjectData[RootObjectInternalIndex].RefHandle : FNetRefHandle();
+}
+
 FNetRefHandle FNetRefHandleManager::GetRootObjectOfSubObject(FNetRefHandle SubObjectRefHandle) const
 {
 	const FInternalNetRefIndex SubObjectInternalIndex = GetInternalIndex(SubObjectRefHandle);
-	const FInternalNetRefIndex OwnerInternalIndex = SubObjectInternalIndex != InvalidInternalIndex ? ReplicatedObjectData[SubObjectInternalIndex].SubObjectRootIndex : InvalidInternalIndex;
+	const FInternalNetRefIndex OwnerInternalIndex = IsValidIndex(SubObjectInternalIndex) ? ReplicatedObjectData[SubObjectInternalIndex].SubObjectRootIndex : InvalidInternalIndex;
 
-	return OwnerInternalIndex != InvalidInternalIndex ? ReplicatedObjectData[OwnerInternalIndex].RefHandle : FNetRefHandle();
+	return IsValidIndex(OwnerInternalIndex) ? ReplicatedObjectData[OwnerInternalIndex].RefHandle : FNetRefHandle();
 }
 
 FInternalNetRefIndex FNetRefHandleManager::GetRootObjectInternalIndexOfSubObject(FInternalNetRefIndex SubObjectIndex) const

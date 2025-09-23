@@ -148,7 +148,13 @@ public:
 	 */
 	IRISCORE_API void SetSubObjectNetCondition(FNetRefHandle SubObjectHandle, ELifetimeCondition Condition);
 
-	/** Get the handle of the root object of any replicated subobject. */
+	/** Returns the root object handle associated with any object. 
+	 * If the passed handle is a subobject it will return its root.  
+	 * If the passed handle is a rootobject it will return the same handle.
+	 */
+	IRISCORE_API FNetRefHandle GetRootObjectOfAnyObject(FNetRefHandle NetRefHandle) const;
+
+	/** Get the handle of the root object of any replicated subobject. SubObjectHandle MUST be binded to a subobject */
 	IRISCORE_API FNetRefHandle GetRootObjectOfSubObject(FNetRefHandle SubObjectHandle) const;
 
 	/** Add static destruction info, this is used when stably named objects are destroyed prior to starting replication */

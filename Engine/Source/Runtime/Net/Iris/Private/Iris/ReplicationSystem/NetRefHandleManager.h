@@ -120,10 +120,13 @@ public:
 			};
 		};
 	
-		// Returns true if this is a SubObject
-		bool IsSubObject() const { return SubObjectRootIndex && !!bDestroySubObjectWithOwner; }
+		/** Returns true if this is a SubObject that gets destroyed when his RootObject is destroyed too. */
+		bool IsOwnedSubObject() const { return SubObjectRootIndex != InvalidInternalIndex && !!bDestroySubObjectWithOwner; }
 
-		// Returns true if this is a DependentObject
+		/** Returns true if this is a SubObject */
+		bool IsSubObject() const { return SubObjectRootIndex != InvalidInternalIndex; }
+
+		/** Returns true if this is a child dependent object  */
 		bool IsDependentObject() const { return bIsDependentObject; }
 	};
 
@@ -258,6 +261,7 @@ public:
 	bool AddSubObject(FNetRefHandle RootObjectHandle, FNetRefHandle SubObjectHandle, EAddSubObjectFlags Flags = EAddSubObjectFlags::Default);
 	void RemoveSubObject(FNetRefHandle SubObjectHandle);
 	
+	FNetRefHandle GetRootObjectOfAnyObject(FNetRefHandle NetRefHandle) const;
 	FNetRefHandle GetRootObjectOfSubObject(FNetRefHandle SubObjectHandle) const;
 	FInternalNetRefIndex GetRootObjectInternalIndexOfSubObject(FInternalNetRefIndex SubObjectIndex) const;
 
