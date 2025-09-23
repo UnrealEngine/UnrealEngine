@@ -68,7 +68,7 @@ namespace UE::Interchange::InterchangeEditorModule
 			}
 
 			// UInterchangeManager::ReleaseAsyncHelper has output logs turned on. To avoid duplication, turning it off here.
-			constexpr bool bMirrorToOutputLog = false;
+			const bool bMirrorToOutputLog = GIsAutomationTesting;
 			LogListing->AddMessages(TokenizedMessages, bMirrorToOutputLog);
 			LogListing->NotifyIfAnyMessages(NSLOCTEXT("Interchange", "LogAndNotify", "There were issues with the import."), EMessageSeverity::Info);
 		}
