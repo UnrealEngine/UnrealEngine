@@ -207,9 +207,12 @@ namespace UE::PixelStreaming2
 		}
 		Mixer = MakeShared<FAudioPatchMixer>(NumChannels, SampleRate, SampleSizeSeconds);
 		MixerTask = FPixelStreamingTickableTask::Create<FMixAudioTask>(this, Mixer);
-		FAudioDeviceManager::Get()->IterateOverAllDevices([this](Audio::FDeviceId AudioDeviceId, FAudioDevice*) {
-			CreateAudioProducer(AudioDeviceId);
-		});
+		if (FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get(); AudioDeviceManager != nullptr)
+		{
+			AudioDeviceManager->IterateOverAllDevices([this](Audio::FDeviceId AudioDeviceId, FAudioDevice*) {
+				CreateAudioProducer(AudioDeviceId);
+			});
+		}
 	}
 
 	// Mixed audio input will push its audio to an FPatchInputProxy for mixing
