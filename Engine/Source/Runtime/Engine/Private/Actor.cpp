@@ -1697,15 +1697,18 @@ void AActor::RegisterAllActorTickFunctions(bool bRegister, bool bDoComponents)
 
 		if (bAsyncPhysicsTickEnabled)
 		{
-			if (FPhysScene_Chaos* Scene = static_cast<FPhysScene_Chaos*>(GetWorld()->GetPhysicsScene()))
+			if (UWorld* World = GetWorld())
 			{
-				if (bRegister)
+				if (FPhysScene_Chaos* Scene = static_cast<FPhysScene_Chaos*>(World->GetPhysicsScene()))
 				{
-					Scene->RegisterAsyncPhysicsTickActor(this);
-				}
-				else
-				{
-					Scene->UnregisterAsyncPhysicsTickActor(this);
+					if (bRegister)
+					{
+						Scene->RegisterAsyncPhysicsTickActor(this);
+					}
+					else
+					{
+						Scene->UnregisterAsyncPhysicsTickActor(this);
+					}
 				}
 			}
 		}
