@@ -118,7 +118,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 			FOnGetContent::CreateSP(this, &SQueryEditorWidget::GetViewModesMenuWidget),
 			TAttribute<FText>::CreateSP(this, &SQueryEditorWidget::GetCurrentViewModeText),
 			TAttribute<FText>(),
-			FSlateIcon(),
+			TAttribute<FSlateIcon>::CreateSP(this, &SQueryEditorWidget::GetCurrentViewModeIcon),
 			/*bInSimpleComboBox*/ false);
 
 		if (HierarchyComboWidget)
@@ -147,7 +147,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		MenuBuilder.AddMenuEntry(
 			GetViewModeAsText(ETableViewMode::List),
 			FText::GetEmpty(),
-			FSlateIcon(), 
+			GetViewModeAsIcon(ETableViewMode::List), 
 			FUIAction(FExecuteAction::CreateLambda([this]()
 			{
 				if (ResultsView)
@@ -160,7 +160,7 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		MenuBuilder.AddMenuEntry(
 			GetViewModeAsText(ETableViewMode::Tree),
 			FText::GetEmpty(),
-			FSlateIcon(), 
+			GetViewModeAsIcon(ETableViewMode::Tree), 
 			FUIAction(FExecuteAction::CreateLambda([this]()
 			{
 				if (ResultsView)
@@ -178,6 +178,11 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 		return ResultsView ? GetViewModeAsText(ResultsView->GetViewMode()) : FText::GetEmpty();
 	}
 
+	FSlateIcon SQueryEditorWidget::GetCurrentViewModeIcon() const
+	{
+		return ResultsView ? GetViewModeAsIcon(ResultsView->GetViewMode()) : FSlateIcon();
+	}
+
 	FText SQueryEditorWidget::GetViewModeAsText(ETableViewMode::Type InViewMode)
 	{
 		switch (InViewMode)
@@ -190,6 +195,21 @@ namespace UE::Editor::DataStorage::Debug::QueryEditor
 			return LOCTEXT("TreeViewMode", "Hierarchy View");
 		default:
 			return FText::GetEmpty();
+		}
+	}
+
+	FSlateIcon SQueryEditorWidget::GetViewModeAsIcon(ETableViewMode::Type InViewMode)
+	{
+		switch (InViewMode)
+		{
+		case ETableViewMode::List:
+			return FSlateIcon("UMGStyle", "ClassIcon.ListView");
+		case ETableViewMode::Tile:
+			return FSlateIcon("UMGStyle", "ClassIcon.TileView");
+		case ETableViewMode::Tree:
+			return FSlateIcon("UMGStyle", "ClassIcon.TreeView");
+		default:
+			return FSlateIcon();
 		}
 	}
 } // namespace UE::Editor::DataStorage::Debug::QueryEditor

@@ -21,9 +21,16 @@ namespace UE::Editor::DataStorage::Debug
 {
 	namespace Private
 	{
-		FName QueryEditorToolTabName = TEXT("TEDS Query Editor");
 		FName ToolbarTabName = TEXT("TEDS Debugger Toolbar");
 	}
+
+enum class EQueryEditorTabs
+{
+	QueryEditorOne,
+	QueryEditorTwo,
+	QueryEditorThree,
+	QueryEditorFour,
+};
 
 STedsDebugger::~STedsDebugger()
 {
@@ -39,11 +46,13 @@ void STedsDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTa
 	TabManager = FGlobalTabmanager::Get()->NewTabManager(ConstructUnderMajorTab);
 	TabManager->SetAllowWindowMenuBar(true);
 
+	Models.SetNum(MaxQueryEditorTabs);
+
 	// Register Tab Spawners
 	RegisterTabSpawners();
 
 	// Setup the default layout
-	TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("TedsDebuggerLayout_v0")
+	TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("TedsDebuggerLayout_v1.0")
 	->AddArea
 	(
 		FTabManager::NewPrimaryArea()
@@ -61,7 +70,12 @@ void STedsDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTa
 			->Split
 			(
 				FTabManager::NewStack()
-					->AddTab(Private::QueryEditorToolTabName, ETabState::OpenedTab)
+					->AddTab(GetQueryTabName(EQueryEditorTabs::QueryEditorOne), ETabState::OpenedTab)
+					->AddTab(GetQueryTabName(EQueryEditorTabs::QueryEditorTwo), ETabState::ClosedTab)
+					->AddTab(GetQueryTabName(EQueryEditorTabs::QueryEditorThree), ETabState::ClosedTab)
+					->AddTab(GetQueryTabName(EQueryEditorTabs::QueryEditorFour), ETabState::ClosedTab)
+					->SetHideTabWell(false)
+					->SetForegroundTab(GetQueryTabName(EQueryEditorTabs::QueryEditorOne))
 			)
 		)
 	);
@@ -109,6 +123,27 @@ void STedsDebugger::FillWindowMenu( FMenuBuilder& MenuBuilder)
 	}
 }
 
+QueryEditor::FTedsQueryEditorModel* STedsDebugger::FindQueryEditorModel(const EQueryEditorTabs QueryTabIdentifier)
+{
+	if (AreEditorDataStorageFeaturesEnabled(); ICoreProvider* DataStorageInterface = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName))
+	{
+		TUniquePtr<QueryEditor::FTedsQueryEditorModel>& Model = Models[static_cast<int32>(QueryTabIdentifier)];
+		if (!Model)
+		{
+			Model = MakeUnique<QueryEditor::FTedsQueryEditorModel>(*DataStorageInterface);
+		}
+		return Model.Get();
+	}
+
+	return nullptr; // Return null if TEDS is disabled
+}
+
+FName STedsDebugger::GetQueryTabName(const EQueryEditorTabs QueryTabIdentifier)
+{
+	// Returns a name with the syntax: QueryEditorTab, QueryEditorTab_1, QueryEditorTab_2, etc...
+	return FName(TEXT("QueryEditorTab"), static_cast<int32>(QueryTabIdentifier));
+}
+
 TSharedRef<SDockTab> STedsDebugger::SpawnToolbar(const FSpawnTabArgs& Args)
 {
 	// The toolbar is currently empty but can be used to house tools that are not specific to a specific tab in the debugger
@@ -122,32 +157,26 @@ TSharedRef<SDockTab> STedsDebugger::SpawnToolbar(const FSpawnTabArgs& Args)
 		];
 }
 
-TSharedRef<SDockTab> STedsDebugger::SpawnQueryEditorTab(const FSpawnTabArgs& Args)
+TSharedRef<SDockTab> STedsDebugger::SpawnQueryEditorTab(const FSpawnTabArgs& Args, const EQueryEditorTabs QueryTabIdentifier)
 {
-	TSharedRef<SDockTab> DockTab = SNew(SDockTab).TabRole(ETabRole::PanelTab);
-	if (!QueryEditorModel)
-	{
-		if (AreEditorDataStorageFeaturesEnabled())
-		{
-			ICoreProvider* DataStorageInterface = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
-			QueryEditorModel = MakeUnique<QueryEditor::FTedsQueryEditorModel>(*DataStorageInterface);
-		}
-	}
-	if (QueryEditorModel)
-	{
-		QueryEditorModel->Reset();	
+	TSharedRef<SDockTab> DockTab = SNew(SDockTab)
+		.TabRole(ETabRole::PanelTab)
+		.Label(FText::Format(LOCTEXT("TedsDebugger_QueryEditorDisplayName", "Query Editor {0}"), FText::AsNumber(static_cast<int32>(QueryTabIdentifier) + 1)));
 
-		TSharedRef<QueryEditor::SQueryEditorWidget> QueryEditor =
+	if (QueryEditor::FTedsQueryEditorModel* QueryEditorModel = FindQueryEditorModel(QueryTabIdentifier))
+	{
+		QueryEditorModel->Reset();
+
+		TSharedRef<QueryEditor::SQueryEditorWidget> QueryEditorWidget =
 			SNew(QueryEditor::SQueryEditorWidget, *QueryEditorModel);
-		DockTab->SetContent(QueryEditor);
+		DockTab->SetContent(QueryEditorWidget);
 	}
 	else
 	{
 		TSharedRef<STextBlock> TextBlock = SNew(STextBlock)
-		.Text(LOCTEXT("TedsDebuggerModule_CannotLoadQueryEditor", "Cannot load Query Editor - Invalid Model"));
+			.Text(LOCTEXT("TedsDebuggerModule_CannotLoadQueryEditor", "Cannot load Query Editor - Invalid Model"));
 		DockTab->SetContent(TextBlock);
 	}
-
 
 	return DockTab;
 }
@@ -156,7 +185,8 @@ void STedsDebugger::RegisterTabSpawners()
 {
 	const TSharedRef<FWorkspaceItem> AppMenuGroup =
 		TabManager->AddLocalWorkspaceMenuCategory(LOCTEXT("TedsDebuggerGroupName", "Teds Debugger"));
-
+	const FText QueryEditorTooltip = LOCTEXT("TedsDebugger_QueryEditorToolTip", "Open a Query Editor tab. Use this to create and view individual queries.");
+	
 	TabManager->RegisterTabSpawner(
 		Private::ToolbarTabName,
 		FOnSpawnTab::CreateRaw(this, &STedsDebugger::SpawnToolbar))
@@ -165,11 +195,35 @@ void STedsDebugger::RegisterTabSpawners()
 		.SetAutoGenerateMenuEntry(false);
 	
 	TabManager->RegisterTabSpawner(
-		Private::QueryEditorToolTabName,
-		FOnSpawnTab::CreateRaw(this, &STedsDebugger::SpawnQueryEditorTab))
+		GetQueryTabName(EQueryEditorTabs::QueryEditorOne),
+		FOnSpawnTab::CreateRaw(this, &STedsDebugger::SpawnQueryEditorTab, EQueryEditorTabs::QueryEditorOne))
 		.SetGroup(AppMenuGroup)
-		.SetDisplayName(LOCTEXT("TedsDebugger_QueryEditorDisplayName", "Query Editor"))
-		.SetTooltipText(LOCTEXT("TedsDebugger_QueryEditorToolTip", "Opens the TEDS Query Editor"))
+		.SetDisplayName(LOCTEXT("TedsDebugger_QueryEditorDisplayNameOne", "Query Editor 1"))
+		.SetTooltipText(QueryEditorTooltip)
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Debug"));
+
+	TabManager->RegisterTabSpawner(
+		GetQueryTabName(EQueryEditorTabs::QueryEditorTwo),
+		FOnSpawnTab::CreateRaw(this, &STedsDebugger::SpawnQueryEditorTab, EQueryEditorTabs::QueryEditorTwo))
+		.SetGroup(AppMenuGroup)
+		.SetDisplayName(LOCTEXT("TedsDebugger_QueryEditorDisplayNameTwo", "Query Editor 2"))
+		.SetTooltipText(QueryEditorTooltip)
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Debug"));
+
+	TabManager->RegisterTabSpawner(
+		GetQueryTabName(EQueryEditorTabs::QueryEditorThree),
+		FOnSpawnTab::CreateRaw(this, &STedsDebugger::SpawnQueryEditorTab, EQueryEditorTabs::QueryEditorThree))
+		.SetGroup(AppMenuGroup)
+		.SetDisplayName(LOCTEXT("TedsDebugger_QueryEditorDisplayNameThree", "Query Editor 3"))
+		.SetTooltipText(QueryEditorTooltip)
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Debug"));
+
+	TabManager->RegisterTabSpawner(
+		GetQueryTabName(EQueryEditorTabs::QueryEditorFour),
+		FOnSpawnTab::CreateRaw(this, &STedsDebugger::SpawnQueryEditorTab, EQueryEditorTabs::QueryEditorFour))
+		.SetGroup(AppMenuGroup)
+		.SetDisplayName(LOCTEXT("TedsDebugger_QueryEditorDisplayNameFour", "Query Editor 4"))
+		.SetTooltipText(QueryEditorTooltip)
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Debug"));
 }
 

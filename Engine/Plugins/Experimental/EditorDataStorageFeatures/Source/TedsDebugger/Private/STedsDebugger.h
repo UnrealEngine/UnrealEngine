@@ -12,6 +12,8 @@ namespace UE::Editor::DataStorage
 {
 	namespace Debug
 	{
+		enum class EQueryEditorTabs;
+		
 		class STedsDebugger : public SCompoundWidget
 		{
 		public:
@@ -34,8 +36,10 @@ namespace UE::Editor::DataStorage
 			*/
 			void Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow);
 		private:
+			QueryEditor::FTedsQueryEditorModel* FindQueryEditorModel(const EQueryEditorTabs QueryTabIdentifier);
+			static FName GetQueryTabName(const EQueryEditorTabs QueryTabIdentifier);
 			TSharedRef<SDockTab> SpawnToolbar(const FSpawnTabArgs& Args);
-			TSharedRef<SDockTab> SpawnQueryEditorTab(const FSpawnTabArgs& Args);
+			TSharedRef<SDockTab> SpawnQueryEditorTab(const FSpawnTabArgs& Args, const EQueryEditorTabs QueryTabIdentifier);
 			void FillWindowMenu( FMenuBuilder& MenuBuilder);
 
 			void RegisterTabSpawners();
@@ -48,8 +52,8 @@ namespace UE::Editor::DataStorage
 			// Table Viewer
 			QueryHandle TableViewerQuery;
 
-			// Query Editor
-			TUniquePtr<QueryEditor::FTedsQueryEditorModel> QueryEditorModel;
+			static constexpr int32 MaxQueryEditorTabs = 4;
+			TArray<TUniquePtr<QueryEditor::FTedsQueryEditorModel>, TInlineAllocator<MaxQueryEditorTabs>> Models;
 		};
 	} // namespace Debug
 } // namespace UE::Editor::DataStorage
