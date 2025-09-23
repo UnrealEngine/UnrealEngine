@@ -514,6 +514,11 @@ void SWebBrowserView::ShowFloatingCloseButton(bool bShow, bool bDraggable)
 	BrowserWindow->ShowFloatingCloseButton(bShow, bDraggable);
 }
 
+TSharedPtr<IWebBrowserWindow> SWebBrowserView::GetBrowserWindow() const
+{
+	return BrowserWindow;
+}
+
 void SWebBrowserView::HandleToolTip(FString ToolTipText)
 {
 	if(ToolTipText.IsEmpty())

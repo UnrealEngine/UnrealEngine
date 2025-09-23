@@ -296,6 +296,9 @@ public:
 	/** Shows floating close button.*/
 	WEBBROWSER_API void ShowFloatingCloseButton(bool bShow, bool bDraggable);
 
+	/** Gets the internal web browser window */
+	WEBBROWSER_API TSharedPtr<IWebBrowserWindow> GetBrowserWindow() const;
+	
 private:
 
 	WEBBROWSER_API void SetupParentWindowHandlers();

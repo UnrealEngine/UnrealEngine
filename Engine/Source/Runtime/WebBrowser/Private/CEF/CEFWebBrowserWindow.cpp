@@ -243,6 +243,8 @@ enum KeyboardCode {
 #define USE_BUFFERED_VIDEO 0
 #endif
 
+#define UE_CEF_HAS_RESIZE_BUG (CEF_VERSION_MAJOR >= 128)
+
 namespace {
 	// Private helper class to post a callback to GetSource.
 	class FWebBrowserClosureVisitor
@@ -1980,6 +1982,21 @@ void FCEFWebBrowserWindow::OnPaint(CefRenderHandler::PaintElementType Type, cons
 		return;
 	}
 
+
+#if UE_CEF_HAS_RESIZE_BUG
+	const FIntPoint PaintedBufferSize(Width / ViewportDPIScaleFactor, Height / ViewportDPIScaleFactor);
+	bHasCorrectNativeCefBuffer = (PaintedBufferSize == ViewportSize);
+	if (IsUsingCapturedCefBuffer()) 
+	{
+		// We attempt to capture a good CEF buffer, especially when it is correct. The CEF buffer size does not actually need to match the viewport
+		// size to end up being captured, but also may not be captured if it fails another test (which we skip if we know we have the correct CEF
+		// buffer.) See code.
+
+		CapturedCefBuffer->SetBufferAsB8G8R8A8(Buffer, Width, Height, ViewportDPIScaleFactor, bHasCorrectNativeCefBuffer);
+	}
+#endif
+
+	
 	bool bNeedsRedraw = false;
 	if (bUsingAcceleratedPaint)
 	{
@@ -2022,8 +2039,8 @@ void FCEFWebBrowserWindow::OnPaint(CefRenderHandler::PaintElementType Type, cons
 			// This is another side-effect of https://github.com/chromiumembedded/cef/issues/3826:
 			// When resizing the view, the last frame we receive occasionally still has a previous viewport size,
 			// which results in contents looking stretched or with black borders.
-#if CEF_VERSION_MAJOR >= 128
-			if (Type == PET_VIEW && ViewportSize != FIntPoint(Width / ViewportDPIScaleFactor, Height / ViewportDPIScaleFactor))
+#if UE_CEF_HAS_RESIZE_BUG
+			if (!IsUsingCapturedCefBuffer() && Type == PET_VIEW && !bHasCorrectNativeCefBuffer)
 			{
 				// Note that calling Invalidate() doesn't work here, and there's no other CEF API to trigger a repaint.
 				InternalCefBrowser->GetHost()->WasHidden(true);
@@ -2711,7 +2728,7 @@ void FCEFWebBrowserWindow::CheckTickActivity()
 		// Recent CEF versions fail to trigger a repaint after WasResized() is called
 		// so we must force one on the view (and the popup if visible):
 		// (upstream issue: https://github.com/chromiumembedded/cef/issues/3826)
-#if CEF_VERSION_MAJOR >= 128
+#if UE_CEF_HAS_RESIZE_BUG
 		InternalCefBrowser->GetHost()->Invalidate(PET_VIEW);
 		if (bPopupHasFocus)
 		{
@@ -2898,6 +2915,53 @@ CefRefPtr<CefDictionaryValue> FCEFWebBrowserWindow::GetProcessInfo()
 		Retval->SetDictionary("bindings", Scripting->GetPermanentBindings());
 	}
 	return Retval;
+}
+
+bool FCEFWebBrowserWindow::HasCorrectNativeCefBuffer() const
+{
+#if UE_CEF_HAS_RESIZE_BUG
+	return bHasCorrectNativeCefBuffer;
+#else
+	return true;
+#endif
+}
+
+void FCEFWebBrowserWindow::SetUseCapturedCefBuffer(const bool bValue)
+{
+#if UE_CEF_HAS_RESIZE_BUG
+	if (bValue)
+	{
+		if (!CapturedCefBuffer.IsValid())
+		{
+			CapturedCefBuffer = MakeShared<FCapturedCefBuffer>();
+		}
+	}
+	else
+	{
+		CapturedCefBuffer.Reset();
+	}
+#else
+	CapturedCefBuffer.Reset();
+#endif
+}
+
+bool FCEFWebBrowserWindow::IsUsingCapturedCefBuffer() const
+{
+#if UE_CEF_HAS_RESIZE_BUG
+	return CapturedCefBuffer.IsValid();
+#else
+	return false;
+#endif
+}
+
+TSharedPtr<FCapturedCefBuffer> FCEFWebBrowserWindow::GetCapturedCefBuffer()
+{
+	return CapturedCefBuffer; // ..may not be set
+}
+
+void FCEFWebBrowserWindow::SetNeedsResize(const bool bInValue)
+{
+	bNeedsResize = bInValue;
 }
 
 bool FCEFWebBrowserWindow::OnProcessMessageReceived(CefRefPtr<CefBrowser> Browser, CefRefPtr<CefFrame> frame, CefProcessId SourceProcess, CefRefPtr<CefProcessMessage> Message)
