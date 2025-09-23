@@ -10,8 +10,6 @@
 #include "PrimitiveDrawingUtils.h"
 #endif
 
-#include "Retargeter/RetargetOps/RetargetPoseOp.h"
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PelvisMotionOp)
 
 #define LOCTEXT_NAMESPACE "PelvisMotionOp"
@@ -51,25 +49,16 @@ USkeleton* FIKRetargetPelvisMotionOpSettings::GetSkeleton(const FName InProperty
 }
 #endif
 
-void FIKRetargetPelvisMotionOpSettings::PostLoad(const FIKRigObjectVersion::Type InVersion)
+void FIKRetargetPelvisMotionOpSettings::PostSerialize(const FArchive& Ar)
 {
-	FIKRetargetOpSettingsBase::PostLoad(InVersion);
-
-	if (InVersion < FIKRigObjectVersion::AddedDebugDrawTogglePerOp)
+	if (Ar.IsLoading())
 	{
-		bDebugDraw = bEnableDebugDraw_DEPRECATED;
+		if (Ar.CustomVer(FIKRigObjectVersion::GUID) < FIKRigObjectVersion::AddedLocalGlobalOffsetsToPelvisOp)
+		{
+			TranslationOffsetGlobal = TranslationOffset_DEPRECATED;
+			RotationOffsetLocal = RotationOffset_DEPRECATED;
+		}
 	}
-
-	if (InVersion < FIKRigObjectVersion::AddedLocalGlobalOffsetsToPelvisOp)
-	{
-		TranslationOffsetGlobal = TranslationOffset_DEPRECATED;
-		RotationOffsetLocal = RotationOffset_DEPRECATED;
-	}
-}
-
-bool FIKRetargetPelvisMotionOpSettings::Serialize(FArchive& Ar)
-{
-	return SerializeOpWithVersion(Ar, *this);
 }
 
 bool FIKRetargetPelvisMotionOp::Initialize(
@@ -273,6 +262,20 @@ FVector FIKRetargetPelvisMotionOp::GetAffectIKWeightAsVector() const
 FVector FIKRetargetPelvisMotionOp::GetPelvisTranslationOffset() const
 {
 	return Target.PelvisTranslationDelta;
+}
+
+void FIKRetargetPelvisMotionOp::PostLoad(const FIKRigObjectVersion::Type InVersion)
+{
+	if (InVersion < FIKRigObjectVersion::AddedDebugDrawTogglePerOp)
+	{
+		Settings.bDebugDraw = Settings.bEnableDebugDraw_DEPRECATED;
+	}
+
+	if (InVersion < FIKRigObjectVersion::AddedLocalGlobalOffsetsToPelvisOp)
+	{
+		Settings.TranslationOffsetGlobal = Settings.TranslationOffset_DEPRECATED;
+		Settings.RotationOffsetLocal = Settings.RotationOffset_DEPRECATED;
+	}
 }
 
 int32 FIKRetargetPelvisMotionOp::GetPelvisBoneIndex(ERetargetSourceOrTarget SourceOrTarget) const

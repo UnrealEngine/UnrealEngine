@@ -101,15 +101,6 @@ struct FIKRetargetStrideWarpingOpSettings : public FIKRetargetOpSettingsBase
 
 	UPROPERTY(meta = (DeprecatedProperty))
 	bool bEnableDebugDraw_DEPRECATED = true;
-
-	virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) override;
-	bool Serialize(FArchive& Ar);
-};
-
-template<>
-struct TStructOpsTypeTraits<FIKRetargetStrideWarpingOpSettings> : public TStructOpsTypeTraitsBase2<FIKRetargetStrideWarpingOpSettings>
-{
-	enum { WithSerializer = true };
 };
 
 struct FStrideWarpGoalData
@@ -155,7 +146,9 @@ struct FIKRetargetStrideWarpingOp : public FIKRetargetOpBase
 	UE_API virtual void OnTargetChainRenamed(const FName InOldChainName, const FName InNewChainName) override;
 
 	UE_API virtual void OnParentReinitPropertyEdited(const FIKRetargetOpBase& InParentOp, const FPropertyChangedEvent* InPropertyChangedEvent) override;
-	
+
+	IKRIG_API virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) override;
+
 	UPROPERTY()
 	FIKRetargetStrideWarpingOpSettings Settings;
 

@@ -138,15 +138,6 @@ struct FIKRetargetPinBoneOpSettings : public FIKRetargetOpSettingsBase
 #if WITH_EDITOR
 	UE_API virtual USkeleton* GetSkeleton(const FName InPropertyName) override;
 #endif
-
-	virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) override;
-	bool Serialize(FArchive& Ar);
-};
-
-template<>
-struct TStructOpsTypeTraits<FIKRetargetPinBoneOpSettings> : public TStructOpsTypeTraitsBase2<FIKRetargetPinBoneOpSettings>
-{
-	enum { WithSerializer = true };
 };
 
 USTRUCT(BlueprintType, meta = (DisplayName = "Pin Bones"))
@@ -172,7 +163,9 @@ struct FIKRetargetPinBoneOp : public FIKRetargetOpBase
 	UE_API virtual const UScriptStruct* GetSettingsType() const override;
 	
 	UE_API virtual const UScriptStruct* GetType() const override;
-	
+
+	UE_API virtual void PostLoad(const FIKRigObjectVersion::Type InVersion) override;
+
 	UPROPERTY()
 	FIKRetargetPinBoneOpSettings Settings;
 	
