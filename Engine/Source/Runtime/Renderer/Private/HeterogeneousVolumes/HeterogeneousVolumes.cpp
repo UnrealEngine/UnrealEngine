@@ -1715,6 +1715,7 @@ namespace HeterogeneousVolumes
 					DestroyAdaptiveVolumetricShadowMapUniformBuffer(Pair.Value);
 				}
 				ViewState->AdaptiveVolumetricShadowMapUniformBufferMap.Empty();
+				ViewState->BeerShadowMapUniformBufferMap.Empty();
 			}
 		}
 	}
