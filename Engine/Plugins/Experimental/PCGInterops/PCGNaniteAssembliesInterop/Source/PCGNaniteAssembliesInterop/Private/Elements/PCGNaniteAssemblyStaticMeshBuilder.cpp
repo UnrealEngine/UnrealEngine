@@ -10,6 +10,7 @@
 #include "Utils/PCGLogErrors.h"
 
 #include "NaniteAssemblyStaticMeshBuilder.h"
+#include "NaniteDefinitions.h"
 #include "Materials/MaterialInterface.h"
 
 #define LOCTEXT_NAMESPACE "PCGNaniteAssemblyStaticMeshBuilderElement"
@@ -22,12 +23,12 @@ FName UPCGNaniteAssemblyStaticMeshBuilderSettings::GetDefaultNodeName() const
 
 FText UPCGNaniteAssemblyStaticMeshBuilderSettings::GetDefaultNodeTitle() const
 {
-	return LOCTEXT("NodeTitle", "[Experimental] Nanite Assembly Static Mesh Builder");
+	return LOCTEXT("NodeTitle", "Nanite Assembly Static Mesh Builder");
 }
 
 FText UPCGNaniteAssemblyStaticMeshBuilderSettings::GetNodeTooltipText() const
 {
-	return LOCTEXT("NodeTooltip", "[Experimental] Create a Static Mesh using Nanite assemblies from the input point data. Points are expected to be in local coordinates.");
+	return LOCTEXT("NodeTooltip", "[EXPERIMENTAL] Create a Static Mesh using Nanite assemblies from the input point data. Points are expected to be in local coordinates.");
 }
 #endif // WITH_EDITOR
 
@@ -81,9 +82,20 @@ bool FPCGNaniteAssemblyStaticMeshBuilderElement::PrepareDataInternal(FPCGContext
 			return true;
 		}
 
-		if (PointData->GetNumPoints() == 0)
+		const int32 NumPoints = PointData->GetNumPoints();
+
+		if (NumPoints == 0)
 		{
 			// Nothing to do
+			return true;
+		}
+
+		// @todo_pcg: If a better API is available to query that number, we should use it
+		constexpr int32 MaxNumInstances = NANITE_HIERARCHY_MAX_ASSEMBLY_TRANSFORMS;
+
+		if (NumPoints > MaxNumInstances)
+		{
+			PCGLog::LogErrorOnGraph(FText::Format(LOCTEXT("TooManyTransforms", "Too many input points ({0}) ; Nanite assemblies have a limit of {1} instances. No assembly generated."), NumPoints, MaxNumInstances), InContext);
 			return true;
 		}
 
