@@ -16,12 +16,6 @@
 #include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMUnreachable.h"
 
-// NOTE: (yiliang.siew) Silence these warnings for now in the cases below.
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wswitch-enum"
-#endif
-
 namespace Verse
 {
 template <typename TBinaryFunction>
@@ -80,7 +74,3 @@ inline FOpResult VObject::SetField(FAllocationContext Context, const VUniqueStri
 
 } // namespace Verse
 #endif // WITH_VERSE_VM
-
-#if defined(__GNUC__) || defined(__clang__)
-#pragma GCC diagnostic pop
-#endif
