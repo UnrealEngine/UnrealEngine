@@ -1948,8 +1948,18 @@ EPackageRole CAstCompilationUnit::GetRole() const
 
 bool CAstCompilationUnit::IsAllowNative() const
 {
-    ULANG_ASSERT(_Packages.Num() == 1); // Semantic analyzer should enforce this
-    return _Packages[0]->_bAllowNative;
+#if ULANG_DO_CHECK
+    if (_Packages.Num() > 1)
+    {
+        // Validate assumption that all packages with mutual dependencies must be non-native
+        for (int32_t Index = 0; Index < _Packages.Num(); ++Index)
+        {
+            ULANG_ASSERTF(!_Packages[Index]->_bAllowNative, "Cicular dependencies with a native package are not supported. Native package found: %s", _Packages[Index]->_Name.AsCString());
+        }
+    }
+#endif
+
+    return _Packages.Num() == 1 && _Packages[0]->_bAllowNative;
 }
 
 //=======================================================================================
