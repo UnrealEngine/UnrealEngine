@@ -27,7 +27,7 @@ public:
 	/**
 	 * Deserializes an archive from a JSON string.
 	 *
-	 * @param InJsonObj			The JSON string to serialize from.
+	 * @param InStr				The JSON string to deserialize from.
 	 * @param InArchive			The archive to populate from the JSON data.
 	 * @param InManifest		The manifest associated with the archive. May be null, but you won't be able to load archives with a version < FInternationalizationArchive::EFormatVersion::AddedKeys.
 	 * @param InNativeArchive	The native archive associated with the archive. May be null.
@@ -39,7 +39,7 @@ public:
 	/**
 	 * Deserializes an archive from a JSON file.
 	 *
-	 * @param InJsonFile		The path to the JSON file to serialize from.
+	 * @param InJsonFile		The path to the JSON file to deserialize from.
 	 * @param InArchive			The archive to populate from the JSON data.
 	 * @param InManifest		The manifest associated with the archive. May be null, but you won't be able to load archives with a version < FInternationalizationArchive::EFormatVersion::AddedKeys.
 	 * @param InNativeArchive	The native archive associated with the archive. May be null.

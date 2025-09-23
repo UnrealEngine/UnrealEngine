@@ -26,7 +26,7 @@ public:
 	/**
 	 * Deserializes a Internationalization manifest from a JSON string.
 	 *
-	 * @param InStr The JSON string to serialize from.
+	 * @param InStr The JSON string to deserialize from.
 	 * @param Manifest The populated Internationalization manifest.
 	 * @return true if deserialization was successful, false otherwise.
 	 */
@@ -35,7 +35,7 @@ public:
 	/**
 	 * Deserializes a Internationalization manifest from a JSON file.
 	 *
-	 * @param InJsonFile The path to the JSON file to serialize from.
+	 * @param InJsonFile The path to the JSON file to deserialize from.
 	 * @param Manifest The populated Internationalization manifest.
 	 * @return true if deserialization was successful, false otherwise.
 	 */
