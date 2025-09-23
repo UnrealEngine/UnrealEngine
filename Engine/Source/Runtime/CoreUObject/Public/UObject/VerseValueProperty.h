@@ -177,9 +177,9 @@ class FVRestValueProperty : public TFVersePropertyBase<Verse::VRestValue>
 public:
 
 #if WITH_EDITORONLY_DATA
-	// For conversion from uncooked BPVM data during deserialization
-	// This property may represent a <native> or non-<native> field.
-	bool bNative = true;
+	// For conversion from uncooked BPVM data during deserialization.
+	// See CDataDefinition::IsNativeRepresentation for the meaning of this flag.
+	bool bNativeRepresentation = true;
 	Verse::TWriteBarrier<Verse::VValue> Type;
 	FProperty* LegacyProperty;
 #endif

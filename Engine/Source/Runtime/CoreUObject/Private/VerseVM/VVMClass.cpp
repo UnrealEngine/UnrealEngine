@@ -112,7 +112,7 @@ void VArchetype::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocation
 			Builder << UTF8TEXT(", HasDefaultValueExpression: ");
 			Builder << (Entry.HasDefaultValueExpression() ? UTF8TEXT("true") : UTF8TEXT("false"));
 			Builder << UTF8TEXT(", IsNative: ");
-			Builder << (Entry.IsNative() ? UTF8TEXT("true") : UTF8TEXT("false"));
+			Builder << (Entry.IsNativeRepresentation() ? UTF8TEXT("true") : UTF8TEXT("false"));
 			Builder << UTF8TEXT("))\n");
 		}
 	}
@@ -538,7 +538,7 @@ VEmergentType& VClass::GetOrCreateEmergentTypeForNativeStruct(FAllocationContext
 
 VShape* VClass::CreateShapeForUStruct(
 	Verse::FAllocationContext Context,
-	TFunction<FProperty*(VArchetype::VEntry&, int32, bool)>&& CreateProperty,
+	TFunction<FProperty*(VArchetype::VEntry&, int32)>&& CreateProperty,
 	TFunction<UFunction*(VArchetype::VEntry&)>&& CreateFunction)
 {
 	UStruct* Struct = GetUETypeChecked<UStruct>();
@@ -579,12 +579,9 @@ VShape* VClass::CreateShapeForUStruct(
 				}
 				else
 				{
-					bool bHasAttributes = AttributeIndices
-									   && 1 + Index + 1 < AttributeIndices->Num()
-									   && AttributeIndices->GetValue(1 + Index + 0).AsInt32() < AttributeIndices->GetValue(1 + Index + 1).AsInt32();
-					FProperty* FieldProperty = CreateProperty(Entry, Index, bHasAttributes);
+					FProperty* FieldProperty = CreateProperty(Entry, Index);
 					V_DIE_UNLESS(FieldProperty != nullptr);
-					if (Entry.IsNative() || bHasAttributes)
+					if (Entry.IsNativeRepresentation())
 					{
 						VValue FieldType = Entry.Type.Follow();
 						V_DIE_IF(FieldType.IsUninitialized() || FieldType.IsPlaceholder());
@@ -613,7 +610,7 @@ VShape* VClass::CreateShapeForExistingUStruct(FAllocationContext Context)
 {
 	UStruct* Struct = GetUETypeChecked<UStruct>();
 
-	auto CreateProperty = [this, Struct](VArchetype::VEntry& Entry, int32, bool) {
+	auto CreateProperty = [this, Struct](VArchetype::VEntry& Entry, int32) {
 		FString Name = Entry.Name.Get()->AsString();
 		FStringView PropName = Verse::Names::RemoveQualifier(Name);
 		FStringView CrcPropName = Entry.UseCRCName() ? Name : PropName;
@@ -887,7 +884,10 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 	VShape* Shape = nullptr;
 	{
 		FField::FLinkedListBuilder PropertyListBuilder(&NativeStruct->ChildProperties);
-		auto CreateProperty = [this, Context, bImported, Environment, NativeStruct, &AttributeElements, &PropertyListBuilder, VerseClass](VArchetype::VEntry& Entry, int32 Index, bool bHasAttributes) {
+		auto CreateProperty = [this, Context, bImported, Environment, NativeStruct, &AttributeElements, &PropertyListBuilder, VerseClass](VArchetype::VEntry& Entry, int32 Index) {
+			bool bHasAttributes = AttributeIndices
+							   && 1 + Index + 1 < AttributeIndices->Num()
+							   && AttributeIndices->GetValue(1 + Index + 0).AsInt32() < AttributeIndices->GetValue(1 + Index + 1).AsInt32();
 			FUtf8StringView PropName = Verse::Names::RemoveQualifier(Entry.Name.Get()->AsStringView());
 			FUtf8StringView CrcPropName = Entry.UseCRCName() ? Entry.Name.Get()->AsStringView() : PropName;
 
@@ -901,7 +901,7 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 					PropName,
 					CrcPropName,
 					Entry.Type.Follow(),
-					Entry.IsNative() || bHasAttributes,
+					Entry.IsNativeRepresentation(),
 					Entry.IsInstanced());
 
 				// If needed update the property flags prior to finalizing the UClass

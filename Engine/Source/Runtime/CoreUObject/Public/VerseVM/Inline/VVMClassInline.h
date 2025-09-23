@@ -64,75 +64,36 @@ inline VArchetype::VArchetype(FAllocationContext Context, const uint32 InNumEntr
 	}
 }
 
-inline VArchetype::VEntry VArchetype::VEntry::Constant(FAllocationContext Context, VUniqueString& InQualifiedField, bool bInNative, bool bIsInstanced, bool bUseCRCName, VValue InType, VValue InValue)
+inline VArchetype::VEntry VArchetype::VEntry::Constant(FAllocationContext Context, VUniqueString& InQualifiedField, VValue InType, VValue InValue)
 {
 	checkSlow(InQualifiedField.AsStringView().Len() > 0);
-	EArchetypeEntryFlags Flags = EArchetypeEntryFlags::HasDefaultValueExpression;
-	if (bInNative)
-	{
-		Flags |= EArchetypeEntryFlags::Native;
-	}
-	if (bIsInstanced)
-	{
-		Flags |= EArchetypeEntryFlags::IsInstanced;
-	}
-	if (bUseCRCName)
-	{
-		Flags |= EArchetypeEntryFlags::UseCRCName;
-	}
 	return {
 		.Name = {Context, InQualifiedField},
 		.Type = {Context,           InType},
 		.Value = {Context,          InValue},
-		.Flags = Flags,
+		.Flags = EArchetypeEntryFlags::HasDefaultValueExpression,
 	};
 }
 
-inline VArchetype::VEntry VArchetype::VEntry::Field(FAllocationContext Context, VUniqueString& InQualifiedField, bool bInNative, bool bIsInstanced, bool bUseCRCName, VValue InType)
+inline VArchetype::VEntry VArchetype::VEntry::Field(FAllocationContext Context, VUniqueString& InQualifiedField, VValue InType)
 {
 	checkSlow(InQualifiedField.AsStringView().Len() > 0);
-	EArchetypeEntryFlags Flags = EArchetypeEntryFlags::None;
-	if (bInNative)
-	{
-		Flags |= EArchetypeEntryFlags::Native;
-	}
-	if (bIsInstanced)
-	{
-		Flags |= EArchetypeEntryFlags::IsInstanced;
-	}
-	if (bUseCRCName)
-	{
-		Flags |= EArchetypeEntryFlags::UseCRCName;
-	}
 	return {
 		.Name = {Context, InQualifiedField},
 		.Type = {Context, InType},
 		.Value = {},
-		.Flags = Flags,
+		.Flags = EArchetypeEntryFlags::None,
 	};
 }
 
-inline VArchetype::VEntry VArchetype::VEntry::InitializedField(FAllocationContext Context, VUniqueString& InQualifiedField, bool bInNative, bool bIsInstanced, bool bUseCRCName, VValue InType)
+inline VArchetype::VEntry VArchetype::VEntry::InitializedField(FAllocationContext Context, VUniqueString& InQualifiedField, VValue InType)
 {
 	checkSlow(InQualifiedField.AsStringView().Len() > 0);
-	EArchetypeEntryFlags Flags = EArchetypeEntryFlags::HasDefaultValueExpression;
-	if (bInNative)
-	{
-		Flags |= EArchetypeEntryFlags::Native;
-	}
-	if (bIsInstanced)
-	{
-		Flags |= EArchetypeEntryFlags::IsInstanced;
-	}
-	if (bUseCRCName)
-	{
-		Flags |= EArchetypeEntryFlags::UseCRCName;
-	}
 	return {
 		.Name = {Context, InQualifiedField},
 		.Type = {Context, InType},
 		.Value = {}, // Uninitialized `VValue` here since the field data is just set by `UnifyField` when the class body procedure runs.
-		.Flags = Flags,
+		.Flags = EArchetypeEntryFlags::HasDefaultValueExpression,
 	};
 }
 
@@ -152,9 +113,9 @@ inline bool VArchetype::VEntry::IsConstant() const
 	return !Value.Get().IsUninitialized();
 }
 
-inline bool VArchetype::VEntry::IsNative() const
+inline bool VArchetype::VEntry::IsNativeRepresentation() const
 {
-	return EnumHasAnyFlags(Flags, EArchetypeEntryFlags::Native);
+	return EnumHasAnyFlags(Flags, EArchetypeEntryFlags::NativeRepresentation);
 }
 
 inline bool VArchetype::VEntry::UseCRCName() const
