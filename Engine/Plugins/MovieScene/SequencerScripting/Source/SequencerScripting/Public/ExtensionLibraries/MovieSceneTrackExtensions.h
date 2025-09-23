@@ -11,6 +11,8 @@ class FText;
 class UMovieSceneTrack;
 class UMovieSceneSection;
 
+#define UE_API SEQUENCERSCRIPTING_API
+
 /**
  * Function library containing methods that should be hoisted onto UMovieSceneTracks for scripting
  */
@@ -28,7 +30,7 @@ public:
 	 * @param InName The name for this track
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod, DevelopmentOnly))
-	static void SetDisplayName(UMovieSceneTrack* Track, const FText& InName);
+	static UE_API void SetDisplayName(UMovieSceneTrack* Track, const FText& InName);
 
 	/**
 	 * Get this track's display name
@@ -37,7 +39,7 @@ public:
 	 * @return This track's display name
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod, DevelopmentOnly))
-	static FText GetDisplayName(UMovieSceneTrack* Track);
+	static UE_API FText GetDisplayName(UMovieSceneTrack* Track);
 
 	/**
 	 * Set this track row's display name
@@ -47,7 +49,7 @@ public:
 	 * @param RowIndex The row index for the track
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod, DevelopmentOnly))
-	static void SetTrackRowDisplayName(UMovieSceneTrack* Track, const FText& InName, int32 RowIndex);
+	static UE_API void SetTrackRowDisplayName(UMovieSceneTrack* Track, const FText& InName, int32 RowIndex);
 
 	/**
 	 * Get this track row's display name
@@ -58,7 +60,7 @@ public:
 	 * 
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod, DevelopmentOnly))
-	static FText GetTrackRowDisplayName(UMovieSceneTrack* Track, int32 RowIndex);
+	static UE_API FText GetTrackRowDisplayName(UMovieSceneTrack* Track, int32 RowIndex);
 
 	/**
 	 * Add a new section to this track
@@ -67,7 +69,7 @@ public:
 	 * @return The newly create section if successful
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod))
-	static UMovieSceneSection* AddSection(UMovieSceneTrack* Track);
+	static UE_API UMovieSceneSection* AddSection(UMovieSceneTrack* Track);
 
 	/**
 	 * Access all this track's sections
@@ -76,7 +78,7 @@ public:
 	 * @return An array of this track's sections
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod))
-	static TArray<UMovieSceneSection*> GetSections(UMovieSceneTrack* Track);
+	static UE_API TArray<UMovieSceneSection*> GetSections(UMovieSceneTrack* Track);
 
 	/**
 	 * Remove the specified section
@@ -85,7 +87,7 @@ public:
 	 * @param Section      The section to remove
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod))
-	static void RemoveSection(UMovieSceneTrack* Track, UMovieSceneSection* Section);
+	static UE_API void RemoveSection(UMovieSceneTrack* Track, UMovieSceneSection* Section);
 
 	/**
 	 * Get the sorting order for this track
@@ -94,7 +96,7 @@ public:
 	 * @return The sorting order of the requested track
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod, DevelopmentOnly))
-	static int32 GetSortingOrder(UMovieSceneTrack* Track);
+	static UE_API int32 GetSortingOrder(UMovieSceneTrack* Track);
  
 	/**
 	 * Set the sorting order for this track
@@ -103,7 +105,7 @@ public:
 	 * @param SortingOrder The sorting order to set
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod, DevelopmentOnly))
-	static void SetSortingOrder(UMovieSceneTrack* Track, int32 SortingOrder);
+	static UE_API void SetSortingOrder(UMovieSceneTrack* Track, int32 SortingOrder);
  
 	/**
 	 * Get the color tint for this track
@@ -112,7 +114,7 @@ public:
 	 * @return The color tint of the requested track
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod, DevelopmentOnly))
-	static FColor GetColorTint(UMovieSceneTrack* Track);
+	static UE_API FColor GetColorTint(UMovieSceneTrack* Track);
  
 	/**
 	 * Set the color tint for this track
@@ -121,7 +123,7 @@ public:
 	 * @param ColorTint The color tint to set
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod, DevelopmentOnly))
-	static void SetColorTint(UMovieSceneTrack* Track, const FColor& ColorTint);
+	static UE_API void SetColorTint(UMovieSceneTrack* Track, const FColor& ColorTint);
 
 	/**
 	 * Get the section to key for this track
@@ -130,7 +132,7 @@ public:
 	 * @return The section to key for the requested track
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod, DevelopmentOnly))
-	static UMovieSceneSection* GetSectionToKey(UMovieSceneTrack* Track);
+	static UE_API UMovieSceneSection* GetSectionToKey(UMovieSceneTrack* Track);
  
 	/**
 	 * Set the section to key for this track. When properties for this section are modified externally, 
@@ -141,5 +143,7 @@ public:
 	 * @param Section      The section to key for this track
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta=(ScriptMethod, DevelopmentOnly))
-	static void SetSectionToKey(UMovieSceneTrack* Track, UMovieSceneSection* Section); 
+	static UE_API void SetSectionToKey(UMovieSceneTrack* Track, UMovieSceneSection* Section);
 };
+
+#undef UE_API

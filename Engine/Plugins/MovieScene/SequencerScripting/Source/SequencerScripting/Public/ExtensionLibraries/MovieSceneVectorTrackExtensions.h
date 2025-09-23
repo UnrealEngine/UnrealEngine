@@ -9,6 +9,8 @@
 class UMovieSceneDoubleVectorTrack;
 class UMovieSceneFloatVectorTrack;
 
+#define UE_API SEQUENCERSCRIPTING_API
+
 /**
  * Function library containing methods that should be hoisted onto UMovieSceneFloatVectorTrack for scripting
  */
@@ -26,7 +28,7 @@ public:
 	 * @param InNumChannelsUsed The number of channels to use for this track
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta = (ScriptMethod))
-	static void SetNumChannelsUsed(UMovieSceneFloatVectorTrack* Track, int32 InNumChannelsUsed);
+	static UE_API void SetNumChannelsUsed(UMovieSceneFloatVectorTrack* Track, int32 InNumChannelsUsed);
 
 	/**
 	 * Get the number of channels used for this track
@@ -35,7 +37,7 @@ public:
 	 * @return The number of channels used for this track
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta = (ScriptMethod))
-	static int32 GetNumChannelsUsed(UMovieSceneFloatVectorTrack* Track);
+	static UE_API int32 GetNumChannelsUsed(UMovieSceneFloatVectorTrack* Track);
 };
 
 /**
@@ -55,7 +57,7 @@ public:
 	 * @param InNumChannelsUsed The number of channels to use for this track
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta = (ScriptMethod))
-	static void SetNumChannelsUsed(UMovieSceneDoubleVectorTrack* Track, int32 InNumChannelsUsed);
+	static UE_API void SetNumChannelsUsed(UMovieSceneDoubleVectorTrack* Track, int32 InNumChannelsUsed);
 
 	/**
 	 * Get the number of channels used for this track
@@ -64,6 +66,8 @@ public:
 	 * @return The number of channels used for this track
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Track", meta = (ScriptMethod))
-	static int32 GetNumChannelsUsed(UMovieSceneDoubleVectorTrack* Track);
+	static UE_API int32 GetNumChannelsUsed(UMovieSceneDoubleVectorTrack* Track);
 };
+
+#undef UE_API
 

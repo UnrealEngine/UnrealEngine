@@ -11,6 +11,8 @@ struct FMovieSceneBindingProxy;
 class UMovieSceneFolder;
 class UMovieSceneTrack;
 
+#define UE_API SEQUENCERSCRIPTING_API
+
 /**
  * Function library containing methods that should be hoisted onto UMovieSceneFolders for scripting
  */
@@ -27,7 +29,7 @@ public:
 	 * @return The target folder's name
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Sequencer|Sequence", meta=(ScriptMethod))
-	static FName GetFolderName(UMovieSceneFolder* Folder);
+	static UE_API FName GetFolderName(UMovieSceneFolder* Folder);
 
 	/**
 	 * Set the name of the given folder
@@ -37,7 +39,7 @@ public:
 	 * @return True if the setting of the folder name succeeds
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta=(ScriptMethod))
-	static bool SetFolderName(UMovieSceneFolder* Folder, FName InFolderName);
+	static UE_API bool SetFolderName(UMovieSceneFolder* Folder, FName InFolderName);
 
 	/**
 	 * Get the display color of the given folder
@@ -46,7 +48,7 @@ public:
 	 * @return The display color of the given folder
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Sequencer|Sequence", meta = (ScriptMethod, DevelopmentOnly))
-	static FColor GetFolderColor(UMovieSceneFolder* Folder);
+	static UE_API FColor GetFolderColor(UMovieSceneFolder* Folder);
 
 	/**
 	 * Set the display color of the given folder
@@ -56,7 +58,7 @@ public:
 	 * @return True if the folder's display color is set successfully
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta=(ScriptMethod, DevelopmentOnly))
-	static bool SetFolderColor(UMovieSceneFolder* Folder, FColor InFolderColor);
+	static UE_API bool SetFolderColor(UMovieSceneFolder* Folder, FColor InFolderColor);
 
 	/**
 	 * Get the child folders of a given folder
@@ -65,7 +67,7 @@ public:
 	 * @return The child folders associated with the given folder
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Sequencer|Sequence", meta=(ScriptMethod))
-	static TArray<UMovieSceneFolder*> GetChildFolders(UMovieSceneFolder* Folder);
+	static UE_API TArray<UMovieSceneFolder*> GetChildFolders(UMovieSceneFolder* Folder);
 
 	/**
 	 * Add a child folder to the target folder
@@ -75,7 +77,7 @@ public:
 	 * @return True if the addition is successful
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta=(ScriptMethod))
-	static bool AddChildFolder(UMovieSceneFolder* TargetFolder, UMovieSceneFolder* FolderToAdd);
+	static UE_API bool AddChildFolder(UMovieSceneFolder* TargetFolder, UMovieSceneFolder* FolderToAdd);
 
 	/**
 	 * Remove a child folder from the given folder
@@ -85,7 +87,7 @@ public:
 	 * @return True if the removal succeeds
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta=(ScriptMethod))
-	static bool RemoveChildFolder(UMovieSceneFolder* TargetFolder, UMovieSceneFolder* FolderToRemove);
+	static UE_API bool RemoveChildFolder(UMovieSceneFolder* TargetFolder, UMovieSceneFolder* FolderToRemove);
 
 	/**
 	 * Get the tracks contained by this folder
@@ -94,7 +96,7 @@ public:
 	 * @return The tracks under the given folder
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Sequencer|Sequence", meta = (ScriptMethod))
-	static TArray<UMovieSceneTrack*> GetChildTracks(UMovieSceneFolder* Folder);
+	static UE_API TArray<UMovieSceneTrack*> GetChildTracks(UMovieSceneFolder* Folder);
 	
 	/**
 	 * Add a track to this folder
@@ -104,7 +106,7 @@ public:
 	 * @return True if the addition is successful
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod))
-	static bool AddChildTrack(UMovieSceneFolder* Folder, UMovieSceneTrack* InTrack);
+	static UE_API bool AddChildTrack(UMovieSceneFolder* Folder, UMovieSceneTrack* InTrack);
 	
 	/**
 	 * Remove a track from the given folder
@@ -114,7 +116,7 @@ public:
 	 * @return True if the removal succeeds
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta=(ScriptMethod))
-	static bool RemoveChildTrack(UMovieSceneFolder* Folder, UMovieSceneTrack* InTrack);
+	static UE_API bool RemoveChildTrack(UMovieSceneFolder* Folder, UMovieSceneTrack* InTrack);
 
 	/**
 	 * Get the object bindings contained by this folder
@@ -123,7 +125,7 @@ public:
 	 * @return The object bindings under the given folder
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Sequencer|Sequence", meta=(ScriptMethod))
-	static TArray<FMovieSceneBindingProxy> GetChildObjectBindings(UMovieSceneFolder* Folder);
+	static UE_API TArray<FMovieSceneBindingProxy> GetChildObjectBindings(UMovieSceneFolder* Folder);
 
 	/** 
 	 * Add a guid for an object binding to this folder 
@@ -133,7 +135,7 @@ public:
 	 * @return True if the addition is successful
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta=(ScriptMethod))
-	static bool AddChildObjectBinding(UMovieSceneFolder* Folder, FMovieSceneBindingProxy InObjectBinding);
+	static UE_API bool AddChildObjectBinding(UMovieSceneFolder* Folder, FMovieSceneBindingProxy InObjectBinding);
 
 	/** 
 	 * Remove an object binding from the given folder
@@ -143,5 +145,7 @@ public:
 	 * @return True if the operation succeeds
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta=(ScriptMethod))
-	static bool RemoveChildObjectBinding(UMovieSceneFolder* Folder, const FMovieSceneBindingProxy InObjectBinding);
+	static UE_API bool RemoveChildObjectBinding(UMovieSceneFolder* Folder, const FMovieSceneBindingProxy InObjectBinding);
 };
+
+#undef UE_API
