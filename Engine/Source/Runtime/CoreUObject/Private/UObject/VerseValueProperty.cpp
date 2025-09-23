@@ -152,32 +152,26 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 	// Note that this type comparison is shallow and does not verify inner types for compatibility
 	if (LegacyProperty && LegacyProperty->CanSerializeFromTypeName(Tag.GetType()))
 	{
-		// Deserialize native value
 		V_DIE_UNLESS(LegacyProperty->GetElementSize() > 0 && LegacyProperty->GetElementSize() <= 1024);
-		void* DeserializedData = FMemory_Alloca_Aligned(LegacyProperty->GetElementSize(), LegacyProperty->GetMinAlignment());
 
-		if (Defaults
-			&& LegacyProperty->IsA<FStructProperty>()
-			&& !static_cast<FStructProperty*>(LegacyProperty)->Struct->UseNativeSerialization())
+		void* DeserializedData = FMemory_Alloca_Aligned(LegacyProperty->GetElementSize(), LegacyProperty->GetMinAlignment());
+		LegacyProperty->InitializeValue(DeserializedData);
+
+		// Convert the default value back to a legacy value in the destination buffer.
+		// This is required for things like structs that delta serialize against the default.
+		Verse::VRestValue& RestValue = *GetPropertyValuePtr_InContainer(Data, Tag.ArrayIndex);
+		if (!RestValue.IsUninitialized())
 		{
-			// We treat structs differently as not all member fields might be present in the serialized data
-			// So we need to initialize them with defaults before we deserialize
-			Verse::VValue DefaultValue = GetPropertyValuePtr_InContainer(const_cast<uint8*>(Defaults), Tag.ArrayIndex)->Get(Context);
-			if (Verse::VRef* DefaultRef = DefaultValue.DynamicCast<Verse::VRef>())
+			Verse::VValue Value = RestValue.Get(Context);
+			if (Verse::VRef* Ref = Value.DynamicCast<Verse::VRef>())
 			{
-				DefaultValue = DefaultRef->Get(Context);
+				Value = Ref->Get(Context);
 			}
 
-			Verse::FOpResult Result = Verse::VNativeRef::Set<false>(Context, nullptr, DeserializedData, LegacyProperty, DefaultValue);
+			Verse::FOpResult Result = Verse::VNativeRef::Set<false>(Context, nullptr, DeserializedData, LegacyProperty, Value);
 			V_DIE_UNLESS(Result.IsReturn());
 		}
-		else
-		{
-			// Non-struct properties are guaranteed to be completely contained in the serialized data, so default initialization suffices
-			LegacyProperty->InitializeValue(DeserializedData);
-		}
 
-		// Now, deserialize
 		if (Tag.Type == NAME_BoolProperty)
 		{
 			// Bool properties are stored directly in the tag and serialize no extra data
@@ -186,10 +180,34 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 		}
 		else
 		{
-			LegacyProperty->SerializeItem(Slot, DeserializedData);
+			if (Defaults)
+			{
+				void* DefaultsData = FMemory_Alloca_Aligned(LegacyProperty->GetElementSize(), LegacyProperty->GetMinAlignment());
+				LegacyProperty->InitializeValue(DefaultsData);
+
+				Verse::VRestValue& DefaultRestValue = *GetPropertyValuePtr_InContainer(const_cast<uint8*>(Defaults), Tag.ArrayIndex);
+				V_DIE_IF(DefaultRestValue.CanDefQuickly());
+
+				Verse::VValue Value = DefaultRestValue.Get(Context);
+				if (Verse::VRef* Ref = Value.DynamicCast<Verse::VRef>())
+				{
+					Value = Ref->Get(Context);
+				}
+
+				Verse::FOpResult Result = Verse::VNativeRef::Set<false>(Context, nullptr, DefaultsData, LegacyProperty, Value);
+				V_DIE_UNLESS(Result.IsReturn());
+
+				LegacyProperty->SerializeItem(Slot, DeserializedData, DefaultsData);
+
+				LegacyProperty->DestroyValue(DefaultsData);
+			}
+			else
+			{
+				LegacyProperty->SerializeItem(Slot, DeserializedData, nullptr);
+			}
 		}
 
-		// Convert native to VValue
+		// Convert legacy to VValue
 		Verse::FOpResult Result = Verse::VNativeRef::Get(Context, DeserializedData, LegacyProperty);
 		V_DIE_UNLESS(Result.IsReturn());
 
@@ -197,7 +215,6 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 		LegacyProperty->DestroyValue(DeserializedData);
 
 		// Store in this property's data value
-		Verse::VRestValue& RestValue = *GetPropertyValuePtr_InContainer(Data, Tag.ArrayIndex);
 		if (!bNative && Type.Follow().IsCellOfType<Verse::VPointerType>())
 		{
 			if (RestValue.CanDefQuickly())
@@ -217,7 +234,7 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 			RestValue.Set(Context, Result.Value);
 		}
 
-		return EConvertFromTypeResult::Converted;
+		return EConvertFromTypeResult::Serialized;
 	}
 
 	// Else, return default which will either deserialize a FVRestValueProperty, or trigger an error
