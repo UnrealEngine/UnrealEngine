@@ -33,11 +33,11 @@ struct FEaseCurvePreset
 	GENERATED_BODY()
 
 	FEaseCurvePreset() {}
-	FEaseCurvePreset(const FText& InName, const FText& InCategory, const FEaseCurveTangents& InTangents)
-		: Name(InName), Category(InCategory), Tangents(InTangents)
+	FEaseCurvePreset(const FText& InCategory, const FText& InName, const FEaseCurveTangents& InTangents)
+		: Category(InCategory), Name(InName), Tangents(InTangents)
 	{}
 	FEaseCurvePreset(const FEaseCurvePresetHandle& InHandle, const FEaseCurveTangents& InTangents)
-		: Name(InHandle.Name), Category(InHandle.Category), Tangents(InTangents)
+		: Category(InHandle.Category), Name(InHandle.Name), Tangents(InTangents)
 	{}
 
 	FORCEINLINE bool operator==(const FEaseCurvePresetHandle& InRhs) const
@@ -67,10 +67,10 @@ struct FEaseCurvePreset
 	}
 
 	UPROPERTY(Config, EditAnywhere, Category = "EaseCurvePreset")
-	FText Name;
+	FText Category;
 
 	UPROPERTY(Config, EditAnywhere, Category = "EaseCurvePreset")
-	FText Category;
+	FText Name;
 
 	UPROPERTY(Config, EditAnywhere, Category = "EaseCurvePreset")
 	FEaseCurveTangents Tangents;

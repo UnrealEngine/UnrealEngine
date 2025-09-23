@@ -28,7 +28,7 @@ TArray<FEaseCurvePreset> UEaseCurveLibrary::GetDefaultPresets()
 	auto AddPreset = [&DefaultPresets](const FText& InName
 		, const FText& InCategory, const TStaticArray<double, 4>& InPoints)
 	{
-		DefaultPresets.Add(FEaseCurvePreset(InName, InCategory
+		DefaultPresets.Add(FEaseCurvePreset(InCategory, InName
 			, FEaseCurveTangents::MakeFromCubicBezier(InPoints)));
 	};
 
@@ -155,7 +155,7 @@ bool UEaseCurveLibrary::AddPresetToNewCategory(const FText& InName, const FEaseC
 		return false;
 	}
 
-	OutNewPreset = FEaseCurvePreset(InName, NewCategory, InTangents);
+	OutNewPreset = FEaseCurvePreset(NewCategory, InName, InTangents);
 
 	return AddPreset(OutNewPreset);
 }
