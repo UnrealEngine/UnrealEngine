@@ -7,10 +7,12 @@ namespace UE::Audio::Insights
 	{
 		const FName Start = "AudioBusStart";
 		const FName HasActivity = "AudioBusHasActivity";
+		const FName EnvelopeFollowerEnabled = "AudioBusEnvelopeFollowerEnabled";
 		const FName EnvelopeValues = "AudioBusEnvelopeValues";
 		const FName Stop = "AudioBusStop";
 	};
 
+	// FAudioBusMessageBase
 	FAudioBusMessageBase::FAudioBusMessageBase(const Trace::IAnalyzer::FOnEventContext& InContext)
     {
 		const UE::Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
@@ -20,6 +22,7 @@ namespace UE::Audio::Insights
 		Timestamp = InContext.EventTime.AsSeconds(EventData.GetValue<uint64>("Timestamp"));
     }
 
+	// FAudioBusStartMessage
 	FAudioBusStartMessage::FAudioBusStartMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
 		: FAudioBusMessageBase(InContext)
 	{
@@ -42,6 +45,7 @@ namespace UE::Audio::Insights
 		return MemorySize;
 	}
 
+	// FAudioBusHasActivityMessage
 	FAudioBusHasActivityMessage::FAudioBusHasActivityMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
 		: FAudioBusMessageBase(InContext)
 	{
@@ -50,11 +54,16 @@ namespace UE::Audio::Insights
 		bHasActivity = EventData.GetValue<bool>("HasActivity");
 	}
 
-	uint32 FAudioBusHasActivityMessage::GetSizeOf() const
+	// FAudioBusEnvelopeFollowerEnabledMessage
+	FAudioBusEnvelopeFollowerEnabledMessage::FAudioBusEnvelopeFollowerEnabledMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
+		: FAudioBusMessageBase(InContext)
 	{
-		return sizeof(FAudioBusHasActivityMessage);
+		const UE::Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
+
+		bEnvelopeFollowerEnabled = EventData.GetValue<bool>("EnvelopeFollowerEnabled");
 	}
 
+	// FAudioBusEnvelopeValuesMessage
 	FAudioBusEnvelopeValuesMessage::FAudioBusEnvelopeValuesMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
 		: FAudioBusMessageBase(InContext)
 	{
@@ -82,13 +91,44 @@ namespace UE::Audio::Insights
 		return MemorySize;
 	}
 
+	// FAudioBusStopMessage
 	FAudioBusStopMessage::FAudioBusStopMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
 		: FAudioBusMessageBase(InContext)
 	{
 	}
 
-	uint32 FAudioBusStopMessage::GetSizeOf() const
+	// FAudioBusDashboardEntry
+	FAudioBusDashboardEntry::FAudioBusDashboardEntry()
+		: AudioMeterInfo(MakeShared<FAudioMeterInfo>())
 	{
-		return sizeof(FAudioBusStopMessage);
 	}
-}
+
+	FAudioBusDashboardEntry::FAudioBusDashboardEntry(FAudioBusDashboardEntry& Other)
+		: AudioBusId(Other.AudioBusId)
+		, Timestamp(Other.Timestamp)
+		, AudioMeterInfo(MakeShared<FAudioMeterInfo>(*Other.AudioMeterInfo))
+		, Name(Other.Name)
+		, bHasActivity(Other.bHasActivity)
+		, bEnvelopeFollowerEnabled(Other.bEnvelopeFollowerEnabled)
+		, AudioBusType(Other.AudioBusType)
+	{
+	}
+
+	FAudioBusDashboardEntry& FAudioBusDashboardEntry::operator=(const FAudioBusDashboardEntry& Other)
+	{
+		if (this == &Other)
+		{
+			return *this;
+		}
+
+		AudioBusId = Other.AudioBusId;
+		Timestamp = Other.Timestamp;
+		AudioMeterInfo = MakeShared<FAudioMeterInfo>(*Other.AudioMeterInfo);
+		Name = Other.Name;
+		bHasActivity = Other.bHasActivity;
+		bEnvelopeFollowerEnabled = Other.bEnvelopeFollowerEnabled;
+		AudioBusType = Other.AudioBusType;
+
+		return *this;
+	}
+} // namespace UE::Audio::Insights

@@ -447,7 +447,7 @@ namespace UE::Audio::Insights
 
 #if WITH_EDITOR
 		const FAudioInsightsCacheManager& CacheManager = FAudioInsightsModule::GetChecked().GetCacheManager();
-		CacheManager.IterateTo<FSubmixLoadedMessage>(SubmixMessageNames::SubmixLoaded, TimeMarker, [&ProcessSubmixLoadedMessage](const FSubmixLoadedMessage& SubmixLoadedCachedMessage)
+		CacheManager.IterateTo<FSubmixLoadedMessage>(SubmixMessageNames::Loaded, TimeMarker, [&ProcessSubmixLoadedMessage](const FSubmixLoadedMessage& SubmixLoadedCachedMessage)
 		{
 			ProcessSubmixLoadedMessage(SubmixLoadedCachedMessage);
 		});
@@ -477,7 +477,7 @@ namespace UE::Audio::Insights
 		};
 
 #if WITH_EDITOR
-		CacheManager.IterateTo<FSubmixUnloadedMessage>(SubmixMessageNames::SubmixUnloaded, TimeMarker, [&ProcessSubmixUnloadedMessage](const FSubmixUnloadedMessage& SubmixUnloadedCachedMessage)
+		CacheManager.IterateTo<FSubmixUnloadedMessage>(SubmixMessageNames::Unloaded, TimeMarker, [&ProcessSubmixUnloadedMessage](const FSubmixUnloadedMessage& SubmixUnloadedCachedMessage)
 		{
 			ProcessSubmixUnloadedMessage(SubmixUnloadedCachedMessage);
 		});
@@ -520,7 +520,7 @@ namespace UE::Audio::Insights
 
 				// HasActivity
 #if WITH_EDITOR
-				const FSubmixHasActivityMessage* FoundHasActivityCachedMessage = CacheManager.FindClosestMessage<FSubmixHasActivityMessage>(SubmixMessageNames::SubmixHasActivity, TimeMarker, SubmixId);
+				const FSubmixHasActivityMessage* FoundHasActivityCachedMessage = CacheManager.FindClosestMessage<FSubmixHasActivityMessage>(SubmixMessageNames::HasActivity, TimeMarker, SubmixId);
 #else
 				const FSubmixHasActivityMessage* FoundHasActivityCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->HasActivityCachedMessages, TimeMarker, SubmixId);
 #endif // WITH_EDITOR
@@ -531,7 +531,7 @@ namespace UE::Audio::Insights
 
 				// EnvelopeValues
 #if WITH_EDITOR
-				const FSubmixEnvelopeValuesMessage* FoundEnvelopeValuesCachedMessage = CacheManager.FindClosestMessage<FSubmixEnvelopeValuesMessage>(SubmixMessageNames::SubmixEnvelopeValues, TimeMarker, SubmixId);
+				const FSubmixEnvelopeValuesMessage* FoundEnvelopeValuesCachedMessage = CacheManager.FindClosestMessage<FSubmixEnvelopeValuesMessage>(SubmixMessageNames::EnvelopeValues, TimeMarker, SubmixId);
 #else
 				const FSubmixEnvelopeValuesMessage* FoundEnvelopeValuesCachedMessage = FindClosestMessageToTimestamp(SessionCachedMessages->EnvelopeValuesCachedMessages, TimeMarker, SubmixId);
 #endif // WITH_EDITOR

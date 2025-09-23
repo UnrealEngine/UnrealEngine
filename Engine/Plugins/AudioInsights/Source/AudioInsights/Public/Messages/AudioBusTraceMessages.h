@@ -18,6 +18,7 @@ namespace UE::Audio::Insights
 	{
 		extern const FName Start;
 		extern const FName HasActivity;
+		extern const FName EnvelopeFollowerEnabled;
 		extern const FName EnvelopeValues;
 		extern const FName Stop;
 	};
@@ -58,10 +59,21 @@ namespace UE::Audio::Insights
 		FAudioBusHasActivityMessage() = default;
 		FAudioBusHasActivityMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext);
 
-		virtual uint32 GetSizeOf() const override;
+		virtual uint32 GetSizeOf() const override { return sizeof(FAudioBusHasActivityMessage); };
 		virtual const FName GetMessageName() const override { return AudioBusMessageNames::HasActivity; }
 
 		bool bHasActivity = false;
+	};
+
+	struct FAudioBusEnvelopeFollowerEnabledMessage : public FAudioBusMessageBase
+	{
+		FAudioBusEnvelopeFollowerEnabledMessage() = default;
+		FAudioBusEnvelopeFollowerEnabledMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext);
+
+		virtual uint32 GetSizeOf() const override { return sizeof(FAudioBusEnvelopeFollowerEnabledMessage); };
+		virtual const FName GetMessageName() const override { return AudioBusMessageNames::EnvelopeFollowerEnabled; }
+
+		bool bEnvelopeFollowerEnabled = false;
 	};
 
 	struct FAudioBusEnvelopeValuesMessage : public FAudioBusMessageBase
@@ -80,7 +92,7 @@ namespace UE::Audio::Insights
 		FAudioBusStopMessage() = default;
 		FAudioBusStopMessage(const UE::Trace::IAnalyzer::FOnEventContext& InContext);
 
-		virtual uint32 GetSizeOf() const override;
+		virtual uint32 GetSizeOf() const override { return sizeof(FAudioBusStopMessage); };
 		virtual const FName GetMessageName() const override { return AudioBusMessageNames::Stop; }
 	};
 
@@ -88,6 +100,7 @@ namespace UE::Audio::Insights
 	{
 		TAnalyzerMessageQueue<FAudioBusStartMessage> StartMessages{ 0.1 };
 		TAnalyzerMessageQueue<FAudioBusHasActivityMessage> HasActivityMessages{ 0.1 };
+		TAnalyzerMessageQueue<FAudioBusEnvelopeFollowerEnabledMessage> EnvelopeFollowerEnabledMessages{ 0.1 };
 		TAnalyzerMessageQueue<FAudioBusEnvelopeValuesMessage> EnvelopeValuesMessages{ 0.1 };
 		TAnalyzerMessageQueue<FAudioBusStopMessage> StopMessages{ 0.1 };
 
@@ -100,6 +113,7 @@ namespace UE::Audio::Insights
 		FAudioBusSessionCachedMessages(TraceServices::IAnalysisSession& InSession)
 			: StartCachedMessages(InSession.GetLinearAllocator(), 4096)
 			, HasActivityCachedMessages(InSession.GetLinearAllocator(), 4096)
+			, EnvelopeFollowerEnabledCachedMessages(InSession.GetLinearAllocator(), 4096)
 			, EnvelopeValuesCachedMessages(InSession.GetLinearAllocator(), 4096)
 			, StopCachedMessages(InSession.GetLinearAllocator(), 4096)
 		{
@@ -108,6 +122,7 @@ namespace UE::Audio::Insights
 
 		TraceServices::TPagedArray<FAudioBusStartMessage> StartCachedMessages;
 		TraceServices::TPagedArray<FAudioBusHasActivityMessage> HasActivityCachedMessages;
+		TraceServices::TPagedArray<FAudioBusEnvelopeFollowerEnabledMessage> EnvelopeFollowerEnabledCachedMessages;
 		TraceServices::TPagedArray<FAudioBusEnvelopeValuesMessage> EnvelopeValuesCachedMessages;
 		TraceServices::TPagedArray<FAudioBusStopMessage> StopCachedMessages;
 	};
@@ -115,41 +130,12 @@ namespace UE::Audio::Insights
 
 	struct FAudioBusDashboardEntry : public IObjectDashboardEntry
 	{
-		FAudioBusDashboardEntry()
-			: AudioMeterInfo(MakeShared<FAudioMeterInfo>())
-		{
-
-		}
-
-		// Copy constructor - make sure we take a deep copy of FAudioMeterInfo
-		FAudioBusDashboardEntry(FAudioBusDashboardEntry& Other)
-			: AudioBusId(Other.AudioBusId)
-			, Timestamp(Other.Timestamp)
-			, AudioMeterInfo(MakeShared<FAudioMeterInfo>(*Other.AudioMeterInfo))
-			, Name(Other.Name)
-			, bHasActivity(Other.bHasActivity)
-			, AudioBusType(Other.AudioBusType)
-		{
-		}
+		FAudioBusDashboardEntry();
+		FAudioBusDashboardEntry(FAudioBusDashboardEntry& Other); // // Copy constructor - make sure we take a deep copy of FAudioMeterInfo
 
 		virtual ~FAudioBusDashboardEntry() = default;
 
-		FAudioBusDashboardEntry& operator=(const FAudioBusDashboardEntry& Other)
-		{
-			if (this == &Other)
-			{
-				return *this;
-			}
-
-			AudioBusId = Other.AudioBusId;
-			Timestamp = Other.Timestamp;
-			AudioMeterInfo = MakeShared<FAudioMeterInfo>(*Other.AudioMeterInfo);
-			Name = Other.Name;
-			bHasActivity = Other.bHasActivity;
-			AudioBusType = Other.AudioBusType;
-
-			return *this;
-		}
+		FAudioBusDashboardEntry& operator=(const FAudioBusDashboardEntry& Other);
 
 		virtual FText GetDisplayName() const override { return FText::FromString(AudioBusType == EAudioBusType::AssetBased ? FSoftObjectPath(Name).GetAssetName() : Name); }
 		virtual const UObject* GetObject() const override { return FSoftObjectPath(Name).ResolveObject(); }
@@ -163,7 +149,7 @@ namespace UE::Audio::Insights
 
 		FString Name;
 		bool bHasActivity = false;
-
+		bool bEnvelopeFollowerEnabled = false;
 		EAudioBusType AudioBusType = EAudioBusType::None;
 	};
 } // namespace UE::Audio::Insights
