@@ -848,6 +848,7 @@ void FUtils::GetAssetFunctions(const UAnimNextRigVMAssetEditorData* InEditorData
 {
 	for (const FRigVMGraphFunctionData& FunctionData : InEditorData->GraphFunctionStore.PublicFunctions)
 	{
+		// Note: By default all public functions should get added for compilation in `UAnimNextRigVMAssetEditorData::BuildFunctionHeadersContext`
 		if (FunctionData.CompilationData.IsValid())
 		{
 			OutExports.Headers.Add(FunctionData.Header);

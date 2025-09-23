@@ -807,6 +807,20 @@ TObjectPtr<URigVMGraph> UAnimNextRigVMAssetEditorData::CreateContainedGraphModel
 	return Model;
 }
 
+void UAnimNextRigVMAssetEditorData::BuildFunctionHeadersContext(const FRigVMCompileSettings& InSettings, FAnimNextGetFunctionHeaderCompileContext& OutCompileContext) const
+{
+	// By default gather & generate event stubs for all public functions so they can be called externally.
+	for (const FRigVMGraphFunctionData& FunctionData : GraphFunctionStore.PublicFunctions)
+	{
+		if (FunctionData.Header.IsValid())
+		{
+			FAnimNextProgrammaticFunctionHeader AnimNextFunctionHeader = {};
+			AnimNextFunctionHeader.FunctionHeader = FunctionData.Header;
+			OutCompileContext.AddUniqueFunctionHeader(AnimNextFunctionHeader);
+		}
+	}
+}
+
 void UAnimNextRigVMAssetEditorData::BuildFunctionWrapperEventVariables(FAnimNextRigVMAssetCompileContext& InContext) const
 {
 	using namespace UE::UAF::UncookedOnly;
