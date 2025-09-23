@@ -17,7 +17,16 @@ bool UInterchangeEditorUtilities::SaveAsset(UObject* Asset) const
 {
 	TArray<UPackage*> PackagesToSave;
 	PackagesToSave.Add(Asset->GetPackage());
-	FEditorFileUtils::EPromptReturnCode ReturnCode = FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, false /*bCheckDirty*/, false /*bPromptToSave*/);
+	FEditorFileUtils::EPromptReturnCode ReturnCode;
+	if (GIsAutomationTesting)
+	{
+		TGuardValue<bool> RunningUnattendedScriptGuard(GIsRunningUnattendedScript, true);
+		ReturnCode = FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, false /*bCheckDirty*/, false /*bPromptToSave*/);
+	}
+	else
+	{
+		ReturnCode = FEditorFileUtils::PromptForCheckoutAndSave(PackagesToSave, false /*bCheckDirty*/, false /*bPromptToSave*/);
+	}
 	return (ReturnCode == FEditorFileUtils::PR_Success);
 }
 
