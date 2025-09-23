@@ -430,7 +430,7 @@ struct FPhysicsControlSparseData
 	float MaxTorque;
 
 	/**
-	 * Multiplier on the velocity, which gets applied to the damping. A value of 1 means the animation target
+	 * Multiplier on the linear velocity, which gets applied to the damping. A value of 1 means the animation target
 	 * velocity is used, which helps it track the animation. A value of 0 means damping happens in "world space" 
 	 * - so damping acts like drag on the movement.
 	 * NOTE This is currently only used in the RigidBodyWithControl implementation
@@ -616,7 +616,7 @@ struct FPhysicsControlData
 	float MaxTorque;
 
 	/**
-	 * Multiplier on the velocity, which gets applied to the damping. A value of 1 means the animation target
+	 * Multiplier on the linear velocity, which gets applied to the damping. A value of 1 means the animation target
 	 * velocity is used, which helps it track the animation. A value of 0 means damping happens in "world space" 
 	 * - so damping acts like drag on the movement.
 	 */
