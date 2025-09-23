@@ -127,9 +127,18 @@ FReply FLandscapeEditorArrayBuilder_NewTargetLayer::ShowAutoFillTargetLayerDialo
 
 		const TSharedPtr<SCustomDialog> DialogWindow = SNew(SCustomDialog)
 			.Title(LOCTEXT("TargetLayerAutoFillLayers", "Auto-Fill Target Layer Assets"))
+			.HAlignButtonBox(HAlign_Center)
+			.VAlignButtonBox(VAlign_Center)
 			.Buttons({
-				SCustomDialog::FButton(LOCTEXT("OK", "OK")).SetPrimary(true),
-				SCustomDialog::FButton(LOCTEXT("Cancel", "Cancel"))
+				SCustomDialog::FButton(
+					LOCTEXT("OK", "OK"),
+					/*InOnClicked = */FSimpleDelegate::CreateLambda([&bIsCreateAssetForEmptyLayersChecked]()
+						{
+							HandleAutoFillTargetLayers(bIsCreateAssetForEmptyLayersChecked);
+						}),
+					SCustomDialog::EButtonRole::Confirm)
+					.SetPrimary(true),
+				SCustomDialog::FButton(LOCTEXT("Cancel", "Cancel"), /*InOnClicked = */FSimpleDelegate(), SCustomDialog::EButtonRole::Cancel)
 				})
 			.ContentAreaPadding(10.0f)
 			.Content()
@@ -171,11 +180,7 @@ FReply FLandscapeEditorArrayBuilder_NewTargetLayer::ShowAutoFillTargetLayerDialo
 					]
 			];
 
-		// -1 is cancel, 0 all layers
-		if (DialogWindow->ShowModal() == 0)
-		{
-			HandleAutoFillTargetLayers(bIsCreateAssetForEmptyLayersChecked);
-		}
+		DialogWindow->ShowModal();
 	}
 	
 	return FReply::Handled();
