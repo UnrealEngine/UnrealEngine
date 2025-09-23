@@ -85,8 +85,13 @@ public:
 #endif // WITH_EDITOR
 
 	//UControlRig Delegates
+	void HandleOnPreConstruct_GameThread();
+	void HandleOnPreConstruct(UControlRig* Subject, const FName& InEventName);
 	void HandleOnPostConstructed_GameThread();
 	void HandleOnPostConstructed(UControlRig* Subject, const FName& InEventName);
+
+	CONTROLRIG_API void BindControlRigDelegates();
+	void UnbindControlRigDelegates();
 
 #if WITH_EDITOR
 	void HandlePackageDone(const FEndLoadPackageContext& Context);
@@ -170,7 +175,7 @@ public:
 	UMovieSceneControlRigParameterSection::FSpaceChannelAddedEvent& SpaceChannelAdded() { return OnSpaceChannelAdded; }
 	IMovieSceneConstrainedSection::FConstraintChannelAddedEvent& ConstraintChannelAdded() { return OnConstraintChannelAdded; }
 
-	CONTROLRIG_API void UpdateAndApplyControlRigSettingsOverrides(const FInstancedPropertyBag& InNewOverrides);
+	CONTROLRIG_API void UpdateControlRigSettingsOverrides(const FInstancedPropertyBag& InNewOverrides);
 	CONTROLRIG_API void ApplyControlRigSettingsOverrides();
 	
 public:

@@ -509,8 +509,16 @@ void FControlRigParameterTrackEditor::OnInitialize()
 	// Register all modified/selections for control rigs
 	IterateTracks([this](UMovieSceneControlRigParameterTrack* Track)
 	{
+			
 		if (UControlRig* ControlRig = Track->GetControlRig())
 		{
+			// Make sure the delegates are bound before the control rig initializes
+			// Usually delegates should have been bound during Track PostLoad, and they stay bound even if the rig is recompiled via FCoreUObjectDelegates::OnObjectsReplaced above
+			// However, the logic in OnObjectsReplaced only runs if the sequencer is running. When the rig is recompiled while the sequencer is closed
+			// the new Control Rig received by the Track won't have its delegates bound to the Track, so we have to rebind them here such
+			// that the track can pull information from latest version of the rig after construction event
+			Track->BindControlRigDelegates();
+			
 			BindControlRig(ControlRig);
 		}
 
@@ -1729,7 +1737,7 @@ void FControlRigParameterTrackEditor::FRecreateRigOperator::OnRigSettingsChanged
 	Track->Modify();
 	ControlRig->Modify();
 
-	Track->UpdateAndApplyControlRigSettingsOverrides(SettingsForNewControlRig);
+	Track->UpdateControlRigSettingsOverrides(SettingsForNewControlRig);
 	ControlRig->Initialize();
 	ControlRig->Evaluate_AnyThread();
 
@@ -1741,7 +1749,6 @@ void FControlRigParameterTrackEditor::FRecreateRigOperator::OnRigSettingsChanged
 			if (CRSection)
 			{
 				Section->Modify();
-				CRSection->ClearAllParameters();
 				CRSection->RecreateWithThisControlRig(CRSection->GetControlRig(), true);
 			}
 		}
