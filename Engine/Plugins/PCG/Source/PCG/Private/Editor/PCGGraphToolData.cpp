@@ -76,7 +76,9 @@ void FPCGInteractiveToolWorkingDataGeneratedResources::Cleanup()
 
 	GeneratedComponents.Empty();
 }
+#endif
 
+#if WITH_EDITORONLY_DATA
 FPCGInteractiveToolWorkingDataContext::FPCGInteractiveToolWorkingDataContext(UPCGComponent* InOwningComponent, UInteractiveTool* InInteractiveTool,	UInteractiveToolPropertySet* InPropertySet, FName InDataInstanceIdentifier)
 {
 	OwningPCGComponent = InOwningComponent;
@@ -87,9 +89,18 @@ FPCGInteractiveToolWorkingDataContext::FPCGInteractiveToolWorkingDataContext(UPC
 }
 #endif
 
+bool FPCGInteractiveToolWorkingData::IsInitialized() const
+{
+	return bInitialized;
+}
+
 bool FPCGInteractiveToolWorkingData::IsValid() const
 {
 	return true;
+}
+
+void FPCGInteractiveToolWorkingData::InitializeRuntimeElementData(FPCGContext* InContext) const
+{
 }
 
 #if WITH_EDITORONLY_DATA
@@ -139,6 +150,11 @@ void FPCGInteractiveToolWorkingData_PointArrayData::InitializeRuntimeElementData
 bool FPCGInteractiveToolWorkingData_PointArrayData::IsValid() const
 {
 	return GeneratedPointData != nullptr;
+}
+
+UPCGPointArrayData* FPCGInteractiveToolWorkingData_PointArrayData::GetPointArrayData() const
+{
+	return GeneratedPointData;
 }
 
 USplineComponent* FPCGInteractiveToolWorkingData_Spline::GetSplineComponent() const
