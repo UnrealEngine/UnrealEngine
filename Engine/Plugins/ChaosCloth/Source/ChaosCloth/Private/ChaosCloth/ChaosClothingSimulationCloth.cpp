@@ -8,6 +8,7 @@
 #include "ChaosCloth/ChaosClothingSimulationConfig.h"
 #include "ChaosCloth/ChaosClothingPatternData.h"
 #include "ChaosCloth/ChaosWeightMapTarget.h"
+#include "ChaosCloth/ChaosClothComplexColliders.h"
 #include "ChaosCloth/ChaosClothPrivate.h"
 #include "Chaos/CollectionPropertyFacade.h"
 #include "Chaos/PBDFlatWeightMap.h"
@@ -436,6 +437,24 @@ void FClothingSimulationCloth::FLODData::Update(FClothingSimulationSolver* Solve
 		const Softs::FSolverReal MeshScale = Cloth->Mesh->GetScale() * LocalSpaceScaleInv;
 		const Softs::FSolverReal MaxDistancesScale = (Softs::FSolverReal)Cloth->MaxDistancesMultiplier;
 		ClothConstraints.Update(Cloth->Config->GetProperties(SolverDatum.LODIndex), WeightMaps, VertexSets, FaceSets, FaceIntMaps, MeshScale, MaxDistancesScale, Solver->GetLocalSpaceRotation(), Cloth->ReferenceSpaceTransform.GetRotation());
+
+		if (const TSharedPtr<Softs::FPBDSkinnedTriangleMeshCollisionConstraints>& SkinnedTriangleCollisionConstraint = ClothConstraints.GetSkinnedTriangleCollisionsConstraint())
+		{
+			const Softs::FSolverReal MinLODSize = SkinnedTriangleCollisionConstraint->GetCollisionThickness() + SkinnedTriangleCollisionConstraint->GetMaxClothCollisionThickness();
+
+			for (FClothingSimulationCollider* const Collider : Cloth->GetColliders())
+			{
+				check(Collider);
+				for (FClothingSimulationCollider::ECollisionDataType CollisionType : TEnumRange<FClothingSimulationCollider::ECollisionDataType>())
+				{
+					const int32 CollisionRangeId = Collider->GetCollisionRangeId(Solver, Cloth, CollisionType);
+					if (FClothComplexColliders* const ComplexCollider = Solver->GetComplexColliders(CollisionRangeId))
+					{
+						ComplexCollider->SetMinLODSize(MinLODSize);
+					}
+				}
+			}
+		}
 	}
 }
 

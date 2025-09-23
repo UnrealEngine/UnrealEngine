@@ -45,9 +45,13 @@ namespace Chaos
 		void AddSkinnedLevelSet(int32 Index, const TArray<int32>& MappedSubBones, const FImplicitObjectPtr& SkinnedLevelSet);
 		void AddMLLevelSet(int32 Index, const TArray<int32>& MappedSubBones, const FImplicitObjectPtr& MLLevelSet);
 		void AddSkinnedTriangleMesh(int32 Index, const TArray<int32>& MappedSubBones, const FImplicitObjectPtr& SkinnedTriangleMesh);
-
 		void Update(const Softs::FSolverTransform3& ComponentToLocalSpace, const TArray<FTransform>& BoneTransforms, const TConstArrayView<Softs::FSolverRigidTransform3>& CollisionRangeTransforms);
 		void ResetStartPose();
+
+		void SetMinLODSize(const Softs::FSolverReal InMinLODSize)
+		{
+			MinLODSize = InMinLODSize;
+		}
 		// ---- End of Collider interface ----
 
 		// -- Constraints interface ----
@@ -153,6 +157,7 @@ namespace Chaos
 		};
 		TArray<FSkinnedTriangleMeshData> SkinnedTriangleMeshes;
 		bool bSkipSkinnedTriangleMeshKinematicUpdate = false;
+		Softs::FSolverReal MinLODSize = 0.f;
 
 	};
 } // namespace Chaos
