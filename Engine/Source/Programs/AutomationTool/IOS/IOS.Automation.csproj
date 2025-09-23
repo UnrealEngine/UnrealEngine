@@ -55,6 +55,6 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.CSharp" Version="4.7.0" PrivateAssets="all" />
     <PackageReference Include="System.Resources.Extensions" Version="4.7.1" PrivateAssets="all" />
-    <PackageReference Include="Portable.BouncyCastle" Version="1.8.6.7" PrivateAssets="all" />
+    <PackageReference Include="Portable.BouncyCastle" Version="1.8.10" PrivateAssets="all" />
   </ItemGroup>
 </Project>
