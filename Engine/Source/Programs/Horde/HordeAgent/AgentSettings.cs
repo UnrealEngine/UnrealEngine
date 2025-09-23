@@ -269,6 +269,11 @@ namespace HordeAgent
 		public string[] HealthCheckEndpoints { get; set; } = [];
 
 		/// <summary>
+		/// Maximum number of temp storage exports to write in a single request
+		/// </summary>
+		public int? TempStorageMaxBatchSize { get; set; } = null;
+
+		/// <summary>
 		/// Gets the current server settings
 		/// </summary>
 		/// <returns>The current server settings</returns>
