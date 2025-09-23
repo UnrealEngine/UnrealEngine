@@ -83,6 +83,9 @@ public:
 	SLATE_API bool IsTabPinnedInSidebar(const TSharedRef<SDockTab>& InTab);
 	SLATE_API void SetTabPinnedInSidebar(const TSharedRef<SDockTab>& InTab, bool bPinnedInSidebar);
 
+	SLATE_API bool IsTabLocked(const TSharedRef<const SDockTab>& InTab) const;
+	SLATE_API void SetTabLocked(const TSharedRef<const SDockTab>& InTab, TOptional<bool> bInLocked);
+
 	/** @return true if the specified tab can be moved to a sidebar */
 	SLATE_API bool CanMoveTabToSideBar(TSharedRef<SDockTab> Tab) const;
 
@@ -242,12 +245,21 @@ private:
 
 	/** Show the stuff needed to unhide the tab well? */
 	SLATE_API EVisibility GetUnhideButtonVisibility() const;
-	
+
+	/** The text to display for the Lock Tab action, dependent on the current state */
+	SLATE_API FText GetLockTabText() const;
+
+	/** The tooltip to display for the Lock Tab action, dependent on the current state  */
+	SLATE_API FText GetLockTabToolTip() const;
+
 	/** Show/Hide the tab well; do it smoothly with an animation */
 	SLATE_API void ToggleTabWellVisibility();
 
 	/** Moves the foreground tab to a sidebar */
 	SLATE_API void MoveForegroundTabToSidebar();
+
+	/** Show/Hide the tab well; do it smoothly with an animation */
+	SLATE_API void ToggleForegroundTabLocked();
 
 	/** Unhides the tab well, revealing all tab headers */
 	SLATE_API FReply UnhideTabWell();
@@ -268,6 +280,9 @@ private:
 
 	/** @return true if the specified tab can be moved to a sidebar */
 	SLATE_API bool IsTabAllowedInSidebar(TSharedPtr<SDockTab> Tab) const;
+
+	/** @return true if the specified tab can ever be locked/unlocked, currently only the HomeScreen and the LevelEditor can't be locked/unlocked from users */
+	SLATE_API bool CanChangeTabLock() const;
 
 	/** The tab well widget shows all tabs, keeps track of the selected tab, allows tab rearranging, etc. */
 	TSharedPtr<class SDockingTabWell> TabWell;
