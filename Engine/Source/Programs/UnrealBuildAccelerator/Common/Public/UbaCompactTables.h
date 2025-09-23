@@ -13,6 +13,9 @@ namespace uba
 	struct BinaryWriter;
 	struct StringKey;
 
+	static constexpr u32 PathTableMaxSize = 128*1024*1024; // Max size for string memory
+	static constexpr u32 CasKeyTableMaxSize = 256*1024*1024;
+
 	class CompactPathTable
 	{
 	public:

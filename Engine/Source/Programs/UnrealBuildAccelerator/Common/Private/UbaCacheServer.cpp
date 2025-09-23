@@ -630,12 +630,18 @@ namespace uba
 
 	bool CacheServer::RunMaintenance(bool force, bool allowSave, const Function<bool()>& shouldExit)
 	{
+		if (m_forceMaintenance)
+		{
+			force = true;
+			m_forceMaintenance = false;
+		}
+
 		if (m_addsSinceMaintenance == 0 && !force && !m_bucketIsOverflowing)
 			return true;
 
 		bool isFirst = true;
 
-		do
+		while (true)
 		{
 			SCOPED_FUTEX(m_connectionsLock, lock2);
 			if (!force && !m_connections.empty())
@@ -651,13 +657,14 @@ namespace uba
 				lock2.Leave();
 				Sleep(200);
 				lock2.Enter();
+				// m_server.DisconnectClients(); // TODO, if we've waited enough we want to kick all clients
 			}
 
 			lock2.Leave();
 
 			PrintContentionSummary(m_logger);
 
-			auto g = MakeGuard([&]()
+			auto runningMaintenanceGuard = MakeGuard([&]()
 				{
 					SCOPED_FUTEX(m_connectionsLock, lock3);
 					m_isRunningMaintenance = false;
@@ -695,8 +702,11 @@ namespace uba
 
 			if(!RunMaintenanceInternal(shouldExit, allowSave))
 				return false;
+			if (!m_bucketIsOverflowing)
+				break;
+			if (force)
+				runningMaintenanceGuard.Cancel();
 		}
-		while (m_bucketIsOverflowing);
 
 		return true;
 	}
@@ -1641,6 +1651,11 @@ namespace uba
 
 				
 				pathOffset = bucket.m_pathTable.Add(path.data, path.count);
+				if (pathOffset == ~0u)
+				{
+					m_forceMaintenance = true;
+					return m_logger.Warning(TC("Path table in bucket %llu too big to store more keys. Forcing maintenance run (Bump max size of split up in more buckets if this happens frequently)"), bucket.m_id);
+				}
 
 				#if 0
 				StringBuffer<> test;
@@ -1650,6 +1665,12 @@ namespace uba
 
 				u32 requiredCasTableSize;
 				outCasKeyOffset = bucket.m_casKeyTable.Add(casKey, pathOffset, requiredCasTableSize);
+				if (outCasKeyOffset == ~0u)
+				{
+					m_forceMaintenance = true;
+					return m_logger.Warning(TC("CasKey table in bucket %llu too big to store more keys. Forcing maintenance run (Bump max size of split up in more buckets if this happens frequently)"), bucket.m_id);
+				}
+
 				auto insres = entries.insert(outCasKeyOffset);
 				if (!insres.second)
 					return m_logger.Warning(TC("Client %u %s file %s exists more than once in cache entry (PathOffset %u, CasKey: %s CasKeyOffset: %u ClientVersion: %u PathtableVersion: %u)"), clientId, direction, path.data, pathOffset, CasKeyString(casKey).str, outCasKeyOffset, clientVersion, connectionBucket.pathTable.GetVersion());

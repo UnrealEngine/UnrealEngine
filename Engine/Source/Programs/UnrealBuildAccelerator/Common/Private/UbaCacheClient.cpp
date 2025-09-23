@@ -1467,7 +1467,7 @@ namespace uba
 
 		UBA_TRACE_FETCH_HINT_SCOPE("FetchCasTable")
 
-		if (requiredCasTableOffset > 256*1024*1024)
+		if (requiredCasTableOffset > CasKeyTableMaxSize)
 			return m_logger.Warning(TC("Cas table offset %u too large. Cache entry corrupt (Bucket %llu)"), bucket.id);
 
 		TimerScope ts2(stats.fetchCasTable);
