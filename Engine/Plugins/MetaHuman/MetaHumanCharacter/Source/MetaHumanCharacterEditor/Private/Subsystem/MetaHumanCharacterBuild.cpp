@@ -774,29 +774,33 @@ void FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 
 		if (UObject* FoundObject = FindObject<UObject>(TargetPackage, *DependencyAsset->GetName()))
 		{
-			if (UBlueprint* FoundBlueprint = Cast<UBlueprint>(FoundObject))
+			UBlueprint* FoundBlueprint = Cast<UBlueprint>(FoundObject);
+			if (FoundBlueprint)
 			{
 				// Skip any blueprints that fail to load
 				if (FoundBlueprint->GeneratedClass == nullptr)
 				{
 					continue;
 				}
+			}
 
-				const FName VersionTag("MHAssetVersion");
-				UE::MetaHuman::FMetaHumanAssetVersion CurrentMetaHumanVersion = GetMetaHumanAssetVersion();
-				if (const TMap<FName, FString>* Metadata = FMetaData::GetMapForObject(FoundObject))
+			const FName VersionTag("MHAssetVersion");
+			UE::MetaHuman::FMetaHumanAssetVersion CurrentMetaHumanVersion = GetMetaHumanAssetVersion();
+			if (const TMap<FName, FString>* Metadata = FMetaData::GetMapForObject(FoundObject))
+			{
+				if (const FString* AssetMetaHumanVersionStr = Metadata->Find(VersionTag))
 				{
-					if (const FString* AssetMetaHumanVersionStr = Metadata->Find(VersionTag))
+					UE::MetaHuman::FMetaHumanAssetVersion AssetMetaHumanVersion(*AssetMetaHumanVersionStr);
+					if (AssetMetaHumanVersion >= CurrentMetaHumanVersion)
 					{
-						UE::MetaHuman::FMetaHumanAssetVersion AssetMetaHumanVersion(*AssetMetaHumanVersionStr);
-						if (AssetMetaHumanVersion >= CurrentMetaHumanVersion)
-						{
-							OutDuplicatedDependencies.Emplace(DependencyAsset, FoundObject);
-							continue;
-						}
+						OutDuplicatedDependencies.Emplace(DependencyAsset, FoundObject);
+						continue;
 					}
 				}
+			}
 
+			if (FoundBlueprint)
+			{
 				// Rename any existing object out of the way
 				if (!FoundBlueprint->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors | REN_SkipGeneratedClasses))
 				{
