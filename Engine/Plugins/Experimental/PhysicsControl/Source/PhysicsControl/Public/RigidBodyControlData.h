@@ -55,7 +55,7 @@ struct FRigidBodyControlTargets
 };
 
 /**
- * A single kinematic target, which may be defined as an offset from the (implicit) animation target.
+ * A single kinematic target, which will be applied in the KinematicTargetSpace set in the relevant body modifier.
  */
 USTRUCT(BlueprintType)
 struct FRigidBodyKinematicTarget
@@ -65,7 +65,6 @@ struct FRigidBodyKinematicTarget
 	FRigidBodyKinematicTarget()
 		: TargetPosition(ForceInitToZero)
 		, TargetOrientation(ForceInitToZero)
-		, bUseSkeletalAnimation(true)
 	{
 	}
 
@@ -76,10 +75,6 @@ struct FRigidBodyKinematicTarget
 	/** The target orientation of the body */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
 	FRotator TargetOrientation;
-
-	/** If true then the target will be applied on top of the skeletal animation */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PhysicsControl)
-	uint8 bUseSkeletalAnimation : 1;
 };
 
 /**
