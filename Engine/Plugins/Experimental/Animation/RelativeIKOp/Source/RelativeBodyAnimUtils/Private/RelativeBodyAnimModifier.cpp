@@ -3,6 +3,7 @@
 #include "RelativeBodyAnimModifier.h"
 
 #include "AnimPose.h"
+#include "AnimationModifiersAssetUserData.h"
 #include "MeshDescription.h"
 #include "RelativeBodyAnimNotifies.h"
 #include "RelativeBodyUtils.h"
@@ -17,6 +18,68 @@
 #include "Spatial/PointHashGrid3.h"
 
 #define LOCTEXT_NAMESPACE "RelativeBodyAnimModifier"
+
+URelativeBodyAnimModifier* FindRelativeBodyModifier(UAnimationModifiersAssetUserData* AssetUserData)
+{
+	const TArray<UAnimationModifier*>& ModifierInstances = AssetUserData->GetAnimationModifierInstances();
+	for (UAnimationModifier* Modifier : ModifierInstances)
+	{
+		if (URelativeBodyAnimModifier* CheckInst = Cast<URelativeBodyAnimModifier>(Modifier))
+		{
+			return CheckInst;
+		}
+	}
+
+	return nullptr;
+}
+
+void URelativeBodyAnimBlueprintFunctions::BulkUpdateRelativeBodyModifiers(TArray<UAnimSequenceBase*>& AnimationList, const FRelativeBodyAnimModifierOptions& Options)
+{
+	FScopedSlowTask ApplyModifiersTask(static_cast<float>(AnimationList.Num()), LOCTEXT("BulkUpdateProgress", "Updating and applying modifier to animation list"));
+	ApplyModifiersTask.MakeDialog();
+	for (UAnimSequenceBase* Anim : AnimationList)
+	{
+		ApplyModifiersTask.EnterProgressFrame(1.0f, FText::FromString(Anim->GetName()));
+		UAnimationModifiersAssetUserData* AssetUserData = Anim->GetAssetUserData<UAnimationModifiersAssetUserData>();
+		if (!AssetUserData)
+		{
+			UE_LOG(LogAnimation, Warning, TEXT("Unable to find modifier user data for anim: %s"), *Anim->GetName());
+			continue;
+		}
+
+		TObjectPtr<URelativeBodyAnimModifier> UpdateModifierInst = FindRelativeBodyModifier(AssetUserData);
+		if (!UpdateModifierInst)
+		{
+			if (!AssetUserData->AddAnimationModifierOfClass(Anim, URelativeBodyAnimModifier::StaticClass()))
+			{
+				UE_LOG(LogAnimation, Warning, TEXT("Unable to create new modifier for anim: %s"), *Anim->GetName());
+				continue;
+			}
+
+			UpdateModifierInst = FindRelativeBodyModifier(AssetUserData);
+		}
+
+		if (!UpdateModifierInst)
+		{
+			continue;
+		}
+
+		UpdateModifierInst->SampleRate = Options.SampleRate;
+		UpdateModifierInst->ContactThreshold = Options.ContactThreshold;
+		UpdateModifierInst->SkeletalMeshAsset = Options.SkeletalMeshAsset;
+		UpdateModifierInst->PhysicsAssetOverride = Options.PhysicsAssetOverride;
+		UpdateModifierInst->DomainBodyNames = Options.DomainBodyNames;
+		UpdateModifierInst->ContactBodyNames = Options.ContactBodyNames;
+		UpdateModifierInst->NotifyClass = Options.NotifyClass;
+
+		UAnimSequence* AnimSeq = Cast<UAnimSequence>(Anim);
+		if (AnimSeq)
+		{
+			UpdateModifierInst->ApplyToAnimationSequence(AnimSeq);
+		}
+	}
+}
+
 
 void URelativeBodyAnimModifier::OnApply_Implementation(UAnimSequence* InAnimation)
 {
