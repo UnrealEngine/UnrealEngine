@@ -166,6 +166,12 @@ bool UMetaHumanCalibrationGenerator::ConfigureCameras(const UFootageCaptureData*
 	const UImgMediaSource* FirstCameraImageSource = InCaptureData->ImageSequences[0];
 	const UImgMediaSource* SecondCameraImageSource = InCaptureData->ImageSequences[1];
 
+	if (!IsValid(FirstCameraImageSource) || !IsValid(SecondCameraImageSource))
+	{
+		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("No valid cameras found"));
+		return false;
+	}
+
 	FString FirstCameraName = FirstCameraImageSource->GetName();
 	FString SecondCameraName = SecondCameraImageSource->GetName();
 

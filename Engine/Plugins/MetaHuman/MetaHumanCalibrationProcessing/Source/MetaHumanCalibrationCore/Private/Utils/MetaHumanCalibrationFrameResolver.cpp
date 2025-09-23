@@ -55,15 +55,18 @@ static TArray<FMetaHumanCalibrationFramePaths> GetStereoFramePaths(const FMetaHu
 	FFrameRate FirstFrameRate = InFirstCamera.GetFrameRate();
 	FFrameRate SecondFrameRate = InSecondCamera.GetFrameRate();
 
-	if (!FirstFrameRate.IsValid() && SecondFrameRate.IsValid())
+	bool bFirstFrameRateValid = FirstFrameRate.IsValid() && !FMath::IsNearlyZero(FirstFrameRate.AsDecimal());
+	bool bSecondFrameRateValid = SecondFrameRate.IsValid() && !FMath::IsNearlyZero(SecondFrameRate.AsDecimal());
+
+	if (!bFirstFrameRateValid && bSecondFrameRateValid)
 	{
 		FirstFrameRate = SecondFrameRate;
 	}
-	else if (FirstFrameRate.IsValid() && !SecondFrameRate.IsValid())
+	else if (bFirstFrameRateValid && !bSecondFrameRateValid)
 	{
 		SecondFrameRate = FirstFrameRate;
 	}
-	else if (!FirstFrameRate.IsValid() && !SecondFrameRate.IsValid())
+	else if (!bFirstFrameRateValid && !bSecondFrameRateValid)
 	{
 		FirstFrameRate = FFrameRate(60, 1);
 		SecondFrameRate = FFrameRate(60, 1);
@@ -147,7 +150,7 @@ FFrameRate FMetaHumanCalibrationFrameResolver::FCameraDescriptor::GetFrameRate()
 
 TOptional<FMetaHumanCalibrationFrameResolver> FMetaHumanCalibrationFrameResolver::CreateFromCaptureData(const UFootageCaptureData* InCaptureData)
 {
-	if (IsValid(InCaptureData))
+	if (IsValid(InCaptureData) && InCaptureData->ImageSequences.Num() >= 2)
 	{
 		if (IsValid(InCaptureData->ImageSequences[0]) && IsValid(InCaptureData->ImageSequences[1]))
 		{
