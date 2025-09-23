@@ -3814,6 +3814,12 @@ namespace ObjectTools
 								ObjectsToReplace.AddUnique(BlueprintObject->GeneratedClass);
 							}
 
+							// Also include the skeleton class, in case it is referenced
+							if (BlueprintObject->SkeletonGeneratedClass)
+							{
+								ObjectsToReplace.AddUnique(BlueprintObject->SkeletonGeneratedClass);
+							}
+
 							// Reparent any direct children to the parent class of the blueprint that's about to be deleted
 							if (BlueprintObject->ParentClass != nullptr)
 							{
