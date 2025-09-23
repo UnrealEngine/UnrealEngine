@@ -204,14 +204,6 @@ int64 ULidarPointCloudComponent::NumSelectedPoints()
 	return PointCloud ? PointCloud->NumSelectedPoints() : 0;
 }
 
-void ULidarPointCloudComponent::GetSelectedPointsAsCopies(TArray64<FLidarPointCloudPoint>& SelectedPoints)
-{
-	if(PointCloud)
-	{
-		PointCloud->GetSelectedPointsAsCopies(SelectedPoints, GetComponentTransform());
-	}
-}
-
 void ULidarPointCloudComponent::ClearSelection()
 {
 	if(PointCloud)
