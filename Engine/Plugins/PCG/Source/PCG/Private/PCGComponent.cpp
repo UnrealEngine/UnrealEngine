@@ -1832,17 +1832,37 @@ void UPCGComponent::CleanupUnusedManagedResources()
 	PCGGeneratedResourcesLogging::LogCleanupUnusedManagedResourcesFinished(this, GeneratedResources);
 }
 
-void UPCGComponent::ClearGraphGeneratedOutput()
+void UPCGComponent::ClearGraphGeneratedOutput(bool bClearLoadedPreviewData)
 {
 	GeneratedGraphOutput.ClearUsage(EPCGDataUsage::ComponentOutputData);
 
+#if WITH_EDITOR
+	// Do not re-outer loaded preview data if bClearLoadedPreviewData is false
+	auto IsLoadedPreviewData = [this, bClearLoadedPreviewData](const UPCGData* InData)
+	{
+		return !bClearLoadedPreviewData && LoadedPreviewGeneratedGraphOutput.TaggedData.ContainsByPredicate([InData](const FPCGTaggedData & TaggedData) { return TaggedData.Data == InData; });
+	};
+#endif
+
 	for (FPCGTaggedData& GeneratedData : GeneratedGraphOutput.TaggedData)
 	{
-		if (GeneratedData.Data && GeneratedData.Data->GetOuter() == this)
+		if ( GeneratedData.Data 
+			&& GeneratedData.Data->GetOuter() == this 
+#if WITH_EDITOR
+			&& !IsLoadedPreviewData(GeneratedData.Data.Get())
+#endif
+			)
 		{
 			const_cast<UPCGData*>(GeneratedData.Data.Get())->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
 		}
 	}
+
+#if WITH_EDITOR
+	if (bClearLoadedPreviewData)
+	{
+		LoadedPreviewGeneratedGraphOutput.Reset();
+	}
+#endif
 
 	GeneratedGraphOutput.Reset();
 }
@@ -1979,7 +1999,7 @@ void UPCGComponent::OnUnregister()
 void UPCGComponent::MarkSubObjectsAsGarbage()
 {
 	// First move out the generated output
-	ClearGraphGeneratedOutput();
+	ClearGraphGeneratedOutput(/*bClearLoadedPreviewData=*/true);
 	ClearPerPinGeneratedOutput();
 
 	auto ModifyAndMarkForGarbage = [](UObject* SubObject)
@@ -2071,11 +2091,15 @@ void UPCGComponent::Serialize(FArchive& Ar)
 
 #if WITH_EDITOR
 	TArray<TObjectPtr<UPCGManagedResource>> GeneratedResourcesCopy;
+	FPCGDataCollection GeneratedGraphOutputCopy;
 
 	if (!Ar.IsLoading() && CurrentEditingMode == EPCGEditorDirtyMode::Preview)
 	{
 		GeneratedResourcesCopy = GeneratedResources;
 		GeneratedResources = LoadedPreviewResources;
+
+		GeneratedGraphOutputCopy = GeneratedGraphOutput;
+		GeneratedGraphOutput = LoadedPreviewGeneratedGraphOutput;
 	}
 
 	// When duplicating for PIE, we need to Update the RuntimeGridDescriptorHash before duplication for unsaved changes
@@ -2115,6 +2139,7 @@ void UPCGComponent::Serialize(FArchive& Ar)
 	if (!Ar.IsLoading() && CurrentEditingMode == EPCGEditorDirtyMode::Preview)
 	{
 		GeneratedResources = GeneratedResourcesCopy;
+		GeneratedGraphOutput = GeneratedGraphOutputCopy;
 	}
 #endif // WITH_EDITOR
 }
@@ -2204,10 +2229,11 @@ void UPCGComponent::PostLoad()
 
 		bGenerated = false;
 	}
-	else if (CurrentEditingMode == EPCGEditorDirtyMode::LoadAsPreview && !PCGHelpers::IsRuntimeOrPIE())
+	else if (CurrentEditingMode == EPCGEditorDirtyMode::LoadAsPreview && !PCGHelpers::IsRuntimeOrPIE() && bGenerated)
 	{
 		CurrentEditingMode = EPCGEditorDirtyMode::Preview;
 		MarkResourcesAsTransientOnLoad();
+		LoadedPreviewGeneratedGraphOutput = GeneratedGraphOutput;
 		bDirtyGenerated = PCGSystemSwitches::CVarDirtyLoadAsPreviewOnLoad.GetValueOnAnyThread();
 	}
 #endif
@@ -4151,6 +4177,9 @@ void UPCGComponent::ChangeTransientState(EPCGEditorDirtyMode NewEditingMode)
 		if (NewEditingMode != EPCGEditorDirtyMode::Preview)
 		{
 			bShouldMarkDirty |= DeletePreviewResources();
+
+			bShouldMarkDirty |= (LoadedPreviewGeneratedGraphOutput != GeneratedGraphOutput);
+			LoadedPreviewGeneratedGraphOutput.Reset();
 		}
 	}
 
@@ -4360,6 +4389,16 @@ void FPCGComponentInstanceData::ApplyToComponent(UActorComponent* Component, con
 			if (DuplicateLoadedPreviewResources.Num() > 0)
 			{
 				PCGComponent->LoadedPreviewResources = DuplicateLoadedPreviewResources;
+			}
+
+			PCGComponent->LoadedPreviewGeneratedGraphOutput = ConstructionSourceComponent->LoadedPreviewGeneratedGraphOutput;
+
+			for (FPCGTaggedData& LoadedPreviewTaggedData : PCGComponent->LoadedPreviewGeneratedGraphOutput.TaggedData)
+			{
+				if (LoadedPreviewTaggedData.Data)
+				{
+					LoadedPreviewTaggedData.Data = CastChecked<UPCGData>(StaticDuplicateObject(LoadedPreviewTaggedData.Data.Get(), PCGComponent));
+				}
 			}
 
 			PCGComponent->bWasGeneratedThisSession = ConstructionSourceComponent->bWasGeneratedThisSession;
