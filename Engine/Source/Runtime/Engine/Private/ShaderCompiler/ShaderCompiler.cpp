@@ -3179,6 +3179,7 @@ void GlobalBeginCompileShader(
 	Input.Target = Target;
 	Input.ShaderPlatformName = FDataDrivenShaderPlatformInfo::GetName(ShaderPlatform);
 	Input.ShaderFormat = ShaderFormatName;
+	Input.PreferredShaderCodeFormat = FDataDrivenShaderPlatformInfo::GetIsPreviewPlatform(ShaderPlatform) ? GRHIGlobals.PreferredPreviewShaderCodeFormat : NAME_None;
 	Input.SupportedHardwareMask = TargetPlatform ? TargetPlatform->GetSupportedHardwareMask() : 0;
 	Input.CompressionFormat = GetShaderCompressionFormat();
 	GetShaderCompressionOodleSettings(Input.OodleCompressor, Input.OodleLevel);

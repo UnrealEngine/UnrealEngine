@@ -4234,23 +4234,19 @@ FArchive& operator<<(FArchive& Ar, FShaderCode& Output)
 
 FArchive& operator<<(FArchive& Ar, FShaderCompilerInput& Input)
 {
+	auto SerializeName = [&Ar](FName& Name)
+		{
+			FString NameString(Name.ToString());
+			Ar << NameString;
+			Name = FName(*NameString);
+		};
+
 	// Note: this serialize is used to pass between UE and the shader compile worker, recompile both when modifying
 	Ar << Input.Target;
-	{
-		FString ShaderFormatString(Input.ShaderFormat.ToString());
-		Ar << ShaderFormatString;
-		Input.ShaderFormat = FName(*ShaderFormatString);
-	}
-	{
-		FString CompressionFormatString(Input.CompressionFormat.ToString());
-		Ar << CompressionFormatString;
-		Input.CompressionFormat = FName(*CompressionFormatString);
-	}
-	{
-		FString ShaderPlatformNameString(Input.ShaderPlatformName.ToString());
-		Ar << ShaderPlatformNameString;
-		Input.ShaderPlatformName = FName(*ShaderPlatformNameString);
-	}
+	SerializeName(Input.ShaderFormat);
+	SerializeName(Input.CompressionFormat);
+	SerializeName(Input.ShaderPlatformName);
+	SerializeName(Input.PreferredShaderCodeFormat);
 	Ar << Input.VirtualSourceFilePath;
 	Ar << Input.EntryPointName;
 	Ar << Input.ShaderName;
@@ -4370,6 +4366,8 @@ FShaderCompilerInputHash FShaderCompileJob::GetInputHash()
 
 	uint32 FormatVersion = GetTargetPlatformManagerRef().ShaderFormatVersion(Input.ShaderFormat);
 	Hasher << FormatVersion;
+
+	Hasher << Input.PreferredShaderCodeFormat;
 	
 	FShaderTarget Target = Input.Target;
 	Hasher << Target;

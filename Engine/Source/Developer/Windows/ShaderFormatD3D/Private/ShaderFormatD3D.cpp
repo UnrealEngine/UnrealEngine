@@ -13,9 +13,13 @@
 
 DEFINE_LOG_CATEGORY(LogD3DShaderCompiler);
 
+// Shader formats
 static FName NAME_PCD3D_SM6(TEXT("PCD3D_SM6"));
 static FName NAME_PCD3D_SM5(TEXT("PCD3D_SM5"));
 static FName NAME_PCD3D_ES3_1(TEXT("PCD3D_ES31"));
+
+// Preferred shader code formats
+static FName NAME_DXIL(TEXT("DXIL"));
 
 static const FGuid UE_SHADER_PCD3D_SHARED_VER = FGuid("9D405D9B-44C0-4747-8E88-1EDB7413F5C3");
 static const FGuid UE_SHADER_PCD3D_SM6_VER    = FGuid("7F9AE1F2-9692-46B4-875A-28C2595E84AA");
@@ -85,87 +89,64 @@ public:
 		OutFormats.Add(NAME_PCD3D_ES3_1);
 	}
 
-	enum class ELanguage
+	static bool IsValidD3DShaderFormat(FName Format)
 	{
-		SM5,
-		SM6,
-		ES3_1,
-		Invalid,
-	};
-
-	static ELanguage LanguageFromFormat(FName Format)
-	{
-		if (Format == NAME_PCD3D_SM6)
-		{
-			return ELanguage::SM6;
-		}
-		
-		if (Format == NAME_PCD3D_SM5)
-		{
-			return ELanguage::SM5;
-		}
-		
-		if (Format == NAME_PCD3D_ES3_1)
-		{
-			return ELanguage::ES3_1;
-		}
-
-		checkf(0, TEXT("Unknown format %s"), *Format.ToString());
-		return ELanguage::Invalid;
+		return
+		(
+			Format == NAME_PCD3D_SM6 ||
+			Format == NAME_PCD3D_SM5 ||
+			Format == NAME_PCD3D_ES3_1
+		);
 	}
 
-	static bool IsSM68(const FShaderCompilerInput& Input, ELanguage Language)
+	static bool IsSM68(const FShaderCompilerInput& Input)
 	{
 		return IsWorkGraphShaderFrequency(Input.Target.GetFrequency());
 	}
 
-	static bool IsSM66(const FShaderCompilerInput& Input, ELanguage Language)
+	static bool IsSM66(const FShaderCompilerInput& Input)
 	{
-		return Language == ELanguage::SM6 || IsRayTracingShaderFrequency(Input.Target.GetFrequency());
+		return Input.ShaderFormat == NAME_PCD3D_SM6 || IsRayTracingShaderFrequency(Input.Target.GetFrequency());
 	}
 
 	// Do we need any SM6.0 features?
-	static bool RequiresSM6Features(const FShaderCompilerInput& Input, ELanguage Language)
+	static bool RequiresSM6Features(const FShaderCompilerInput& Input)
 	{
-		return IsSM68(Input, Language)
-			|| IsSM66(Input, Language)
+		return IsSM68(Input)
+			|| IsSM66(Input)
 			|| Input.Environment.CompilerFlags.Contains(CFLAG_WaveOperations)
 			// TODO: Forcing DXC should not change platform flags, this needs to be moved to IsSM60 once existing uses are accounted for.
 			|| Input.Environment.CompilerFlags.Contains(CFLAG_ForceDXC)
+			|| Input.PreferredShaderCodeFormat == NAME_DXIL
 			;
 	}
 
 	// Do we need to compile with SM6.0 at all? We can compile with 6.0 but not require the language features
-	static bool IsSM60(const FShaderCompilerInput& Input, ELanguage Language)
+	static bool IsSM60(const FShaderCompilerInput& Input)
 	{
-		return RequiresSM6Features(Input, Language)
+		return RequiresSM6Features(Input)
 			|| Input.Environment.GetCompileArgument(TEXT("PLATFORM_MAX_SAMPLERS"), 0) > 16
 			;
 	}
 
-	static ED3DShaderModel DetermineShaderModel(const FShaderCompilerInput& Input, ELanguage Language)
+	static ED3DShaderModel DetermineShaderModel(const FShaderCompilerInput& Input)
 	{
-		if (IsSM68(Input, Language))
+		if (IsSM68(Input))
 		{
 			return ED3DShaderModel::SM6_8;
 		}
 
-		if (IsSM66(Input, Language))
+		if (IsSM66(Input))
 		{
 			return ED3DShaderModel::SM6_6;
 		}
 
-		if (IsSM60(Input, Language))
+		if (IsSM60(Input))
 		{
 			return ED3DShaderModel::SM6_0;
 		}
 
 		return ED3DShaderModel::SM5_0;
-	}
-
-	static ED3DShaderModel DetermineShaderModel(const FShaderCompilerInput& Input)
-	{
-		return DetermineShaderModel(Input, LanguageFromFormat(Input.ShaderFormat));
 	}
 
 #if WITH_ENGINE
@@ -223,8 +204,8 @@ public:
 
 	void ModifyShaderCompilerInput(FShaderCompilerInput& Input) const final
 	{
-		const ELanguage Language = LanguageFromFormat(Input.ShaderFormat);
-		const ED3DShaderModel ShaderModel = DetermineShaderModel(Input, Language);
+		checkf(IsValidD3DShaderFormat(Input.ShaderFormat), TEXT("Unknown D3D shader format %s"), *Input.ShaderFormat.ToString());
+		const ED3DShaderModel ShaderModel = DetermineShaderModel(Input);
 
 		// Our compilers only support HLSL
 		Input.Environment.SetDefine(TEXT("COMPILER_HLSL"), true);
@@ -232,7 +213,7 @@ public:
 		// Assume min. spec HW supports with DX12/SM5
 		Input.Environment.SetDefine(TEXT("PLATFORM_SUPPORTS_ROV"), true);
 
-		const bool bSM6Features = RequiresSM6Features(Input, Language);
+		const bool bSM6Features = RequiresSM6Features(Input);
 		const bool bDXC         = DoesShaderModelRequireDXC(ShaderModel);
 
 		// Compiler specific defines
@@ -246,8 +227,8 @@ public:
 
 		// "profiles" are almost analogous to ERHIFeatureLevel but RT shaders are forcing themselves to SM6
 		Input.Environment.SetDefine(TEXT("SM6_PROFILE"),   ShaderModel >= ED3DShaderModel::SM6_6);
-		Input.Environment.SetDefine(TEXT("SM5_PROFILE"),   (Language == ELanguage::SM5));
-		Input.Environment.SetDefine(TEXT("ES3_1_PROFILE"), (Language == ELanguage::ES3_1));
+		Input.Environment.SetDefine(TEXT("SM5_PROFILE"),   (Input.ShaderFormat == NAME_PCD3D_SM5));
+		Input.Environment.SetDefine(TEXT("ES3_1_PROFILE"), (Input.ShaderFormat == NAME_PCD3D_ES3_1));
 
 		// Add SM6.6+ specific defines. None of these are intended to be enabled in lower SM's
 		if (ShaderModel >= ED3DShaderModel::SM6_6)
