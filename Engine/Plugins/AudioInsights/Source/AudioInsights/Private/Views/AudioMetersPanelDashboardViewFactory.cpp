@@ -82,6 +82,11 @@ namespace UE::Audio::Insights
 
 	void FAudioMetersPanelDashboardViewFactory::HandleOnAddAudioMeter(const uint32 InEntryId, const TSharedRef<FAudioMeterInfo>& InAudioMeterInfo, const FText& InName, const FSlateColor& InNameColor)
 	{
+		if (AudioMeterViews.Contains(InEntryId))
+		{
+			return;
+		}
+
 		const TSharedRef<SAudioMeterView>& AudioMeterView = AudioMeterViews.Emplace(InEntryId, SNew(SAudioMeterView, InAudioMeterInfo)
 			.NameText(InName)
 			.NameTextColor(InNameColor));
@@ -96,15 +101,19 @@ namespace UE::Audio::Insights
 
 	void FAudioMetersPanelDashboardViewFactory::HandleOnRemoveAudioMeter(const uint32 InEntryId)
 	{
-		if (TSharedRef<SAudioMeterView>* FoundAudioMeterView = AudioMeterViews.Find(InEntryId))
-		{
-			if (AudioMeterWidgetsContainer.IsValid())
-			{
-				AudioMeterWidgetsContainer->RemoveSlot(*FoundAudioMeterView);
-			}
+		const TSharedRef<SAudioMeterView>* FoundAudioMeterView = AudioMeterViews.Find(InEntryId);
 
-			AudioMeterViews.Remove(InEntryId);
+		if (FoundAudioMeterView == nullptr)
+		{
+			return;
 		}
+
+		if (AudioMeterWidgetsContainer.IsValid())
+		{
+			AudioMeterWidgetsContainer->RemoveSlot(*FoundAudioMeterView);
+		}
+
+		AudioMeterViews.Remove(InEntryId);
 
 		if (AudioMeterWidgetsScrollBox.IsValid())
 		{
