@@ -495,14 +495,15 @@ void AVREditorDockableWindow::SetDockButtonColor(const FLinearColor& LinearColor
 /******************	******************************************************/
 void UDockableWindowDragOperation::ExecuteDrag( UViewportInteractor* Interactor, IViewportInteractableInterface* Interactable  )
 {
-	UVREditorInteractor* VREditorInteractor = Cast<UVREditorInteractor>( Interactor );
-	AVREditorDockableWindow* DockableWindow = Cast<AVREditorDockableWindow>( Interactable );
-
-	if (DockableWindow && !IsValid(DockableWindow))
+	// This is a "manual" interface Cast<> to avoid emitting a spurious deprecation warning.
+	// This code will all be deleted in UE 5.9.
+	if (!Interactable || !IsValid(Interactable->_getUObject()) || !Interactable->_getUObject()->IsA(AVREditorDockableWindow::StaticClass()))
 	{
 		return;
 	}
+	AVREditorDockableWindow* DockableWindow = (AVREditorDockableWindow*)Interactable->_getUObject();
 
+	UVREditorInteractor* VREditorInteractor = Cast<UVREditorInteractor>(Interactor);
 	if ( VREditorInteractor && DockableWindow )
 	{
 		UVREditorUISystem& UISystem = DockableWindow->GetOwner();

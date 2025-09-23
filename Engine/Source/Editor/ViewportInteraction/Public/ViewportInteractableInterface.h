@@ -11,13 +11,21 @@
 
 #include "ViewportInteractableInterface.generated.h"
 
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 class UActorComponent;
 class UObject;
 class UViewportInteractor;
 struct FHitResult;
 
 UINTERFACE( MinimalAPI )
-class UViewportInteractableInterface : public UInterface
+class
+#if CPP
+	UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.")
+#endif
+	UViewportInteractableInterface : public UInterface
 {
 	GENERATED_UINTERFACE_BODY()
 };
@@ -25,7 +33,11 @@ class UViewportInteractableInterface : public UInterface
 /**
  * Interface for custom objects that can be interacted with by a interactor
  */
-class IViewportInteractableInterface
+class
+#if CPP
+	UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.")
+#endif
+	IViewportInteractableInterface
 {
 	GENERATED_IINTERFACE_BODY()
 
@@ -52,3 +64,6 @@ public:
 	/** Whether this interactable can be selected. */
 	virtual bool CanBeSelected() PURE_VIRTUAL( IViewportInteractableInterface::CanBeSelected, return false; );
 };
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

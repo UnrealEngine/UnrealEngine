@@ -49,29 +49,32 @@ public:
 	static FTransform GetEditorViewportTransform();
 
 	/** Get the location of the VR HMD */
-	UFUNCTION(BlueprintCallable, Category = "Virtual Production")
+	UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
+	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta = (DeprecatedFunction, DeprecationMessage = "VR Editor mode is deprecated; use the XR Creative Framework plugin instead."))
 	static FTransform GetEditorVRHeadTransform();
 
 	/** Get the VR room transform (the playable area shown as a wireframe cage on Vive and Rift */
-	UFUNCTION(BlueprintCallable, Category = "Virtual Production")
+	UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
+	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta = (DeprecatedFunction, DeprecationMessage = "VR Editor mode is deprecated; use the XR Creative Framework plugin instead."))
 	static FTransform GetEditorVRRoomTransform();
 
 	/** Set the VR grab speed cvar */
-	UFUNCTION(BlueprintCallable, Category = "Virtual Production")
+	UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
+	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta = (DeprecatedFunction, DeprecationMessage = "VR Editor mode is deprecated; use the XR Creative Framework plugin instead."))
 	static void SetGrabSpeed(const float Speed);
 
 	/** Get whether the user is in editor VR mode */
-	UE_DEPRECATED(5.6, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
+	UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
 	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta = (DeprecatedFunction, DeprecationMessage = "VR Editor mode is deprecated; use the XR Creative Framework plugin instead."))
 	static bool IsVREditorModeActive();
 
 	/** Get the hitlocation of the interaction controller's laser pointer, in world space */
-	UE_DEPRECATED(5.6, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
+	UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
 	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta = (DeprecatedFunction, DeprecationMessage = "VR Editor mode is deprecated; use the XR Creative Framework plugin instead."))
 	static FVector GetVREditorLaserHoverLocation();
 
 	/** Get the location of the left interactor, in world space */
-	UE_DEPRECATED(5.6, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
+	UE_DEPRECATED(5.7, "VR Editor mode is deprecated; use the XR Creative Framework plugin instead.")
 	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta = (DeprecatedFunction, DeprecationMessage = "VR Editor mode is deprecated; use the XR Creative Framework plugin instead."))
 	static FVector GetLeftInteractorLocation();
 
@@ -84,11 +87,13 @@ public:
 	static bool EditorRedo();
 
 	/** Trigger an UnrealEd Duplicate */
-	UFUNCTION(BlueprintCallable, Category = "Virtual Production")
+	UE_DEPRECATED(5.7, "Use UEditorActorSubsystem::DuplicateSelectedActors instead.")
+	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta = (DeprecatedFunction, DeprecationMessage = "Use UEditorActorSubsystem::DuplicateSelectedActors instead."))
 	static bool EditorDuplicate();
 
 	/** Trigger an UnrealEd Delete */
-	UFUNCTION(BlueprintCallable, Category = "Virtual Production")
+	UE_DEPRECATED(5.7, "Use UEditorActorSubsystem::DeleteSelectedActors instead.")
+	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta = (DeprecatedFunction, DeprecationMessage = "Use UEditorActorSubsystem::DeleteSelectedActors instead."))
 	static bool EditorDeleteSelectedObjects();
 
 	/**

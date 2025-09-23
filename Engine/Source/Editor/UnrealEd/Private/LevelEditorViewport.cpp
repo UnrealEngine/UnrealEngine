@@ -4651,6 +4651,7 @@ EMouseCursor::Type FLevelEditorViewportClient::GetCursor(FViewport* InViewport,i
 
 	if (ViewportWorld != nullptr)
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		// Allow the viewport interaction to override any previously set mouse cursor
 		UViewportWorldInteraction* WorldInteraction = Cast<UViewportWorldInteraction>(GEditor->GetEditorWorldExtensionsManager()->GetEditorWorldExtensions(GetWorld())->FindExtension(UViewportWorldInteraction::StaticClass()));
 		if (WorldInteraction != nullptr)
@@ -4668,6 +4669,7 @@ EMouseCursor::Type FLevelEditorViewportClient::GetCursor(FViewport* InViewport,i
 				UpdateRequiredCursorVisibility();
 			}
 		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	// Don't select widget axes by mouse over while they're being controlled by a mouse drag.

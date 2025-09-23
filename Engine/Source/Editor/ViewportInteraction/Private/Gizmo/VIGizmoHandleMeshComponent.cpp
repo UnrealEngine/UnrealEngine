@@ -8,6 +8,9 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VIGizmoHandleMeshComponent)
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 class FGimzoHandleSceneProxy final : public FStaticMeshSceneProxy
 {
 public:
@@ -89,3 +92,6 @@ FPrimitiveSceneProxy* UGizmoHandleMeshComponent::CreateSceneProxy()
 
 	return new FGimzoHandleSceneProxy(this);
 }
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

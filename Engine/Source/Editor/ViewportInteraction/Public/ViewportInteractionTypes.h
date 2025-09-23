@@ -9,11 +9,14 @@
 
 #define UE_API VIEWPORTINTERACTION_API
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 /**
  * Represents a generic action
 */
 USTRUCT( BlueprintType )
-struct FViewportActionKeyInput
+struct UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") FViewportActionKeyInput
 {
 	GENERATED_BODY()
 	
@@ -75,7 +78,7 @@ struct FViewportActionKeyInput
 
 /** Methods of dragging objects around in VR */
 UENUM()
-enum class EViewportInteractionDraggingMode : uint8
+enum class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") EViewportInteractionDraggingMode : uint8
 {
 	/** Not dragging right now with this hand */
 	Nothing,
@@ -103,7 +106,7 @@ enum class EViewportInteractionDraggingMode : uint8
 };
 
 /* Directions that a transform handle can face along any given axis */
-enum class ETransformGizmoHandleDirection
+enum class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") ETransformGizmoHandleDirection
 {
 	Negative,
 	Center,
@@ -113,7 +116,7 @@ enum class ETransformGizmoHandleDirection
 
 /** Placement of a handle in pivot space */
 USTRUCT()
-struct FTransformGizmoHandlePlacement
+struct UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") FTransformGizmoHandlePlacement
 {
 	GENERATED_BODY()
 
@@ -130,11 +133,14 @@ struct FTransformGizmoHandlePlacement
 };
 
 
-enum class ELockedWorldDragMode
+enum class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") ELockedWorldDragMode
 {
 	Unlocked,
 	OnlyRotating,
 	OnlyScaling,
 };
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef UE_API

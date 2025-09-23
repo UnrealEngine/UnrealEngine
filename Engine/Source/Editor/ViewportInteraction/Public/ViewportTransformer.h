@@ -11,8 +11,11 @@
 
 #define UE_API VIEWPORTINTERACTION_API
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 UCLASS(MinimalAPI,  abstract )
-class UViewportTransformer : public UObject
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") UViewportTransformer : public UObject
 {
 	GENERATED_BODY()
 
@@ -53,5 +56,8 @@ protected:
 	TObjectPtr<UViewportWorldInteraction> ViewportWorldInteraction;
 
 };
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef UE_API

@@ -22,11 +22,14 @@
 
 #define UE_API VIEWPORTINTERACTION_API
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 /**
  * Base class for interactable drag calculations
  */
 UCLASS(MinimalAPI)
-class UViewportDragOperation : public UObject
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") UViewportDragOperation : public UObject
 {
 	GENERATED_BODY()
 
@@ -57,7 +60,7 @@ public:
  * Container component for UViewportDragOperation that can be used by objects in the world that are draggable and implement the ViewportInteractableInterface
  */
 UCLASS(MinimalAPI)
-class UViewportDragOperationComponent : public UActorComponent
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") UViewportDragOperationComponent : public UActorComponent
 {
 	GENERATED_BODY()
 
@@ -96,7 +99,7 @@ private:
  * Data structure that holds all arguments that can be used while dragging a transformable.
  */
 USTRUCT()
-struct FDraggingTransformableData
+struct UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") FDraggingTransformableData
 {
 	GENERATED_BODY()
 
@@ -156,5 +159,8 @@ struct FDraggingTransformableData
 	bool bOutScaled;
 	bool bAllowSnap;
 };
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef UE_API

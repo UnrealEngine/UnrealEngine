@@ -7,7 +7,7 @@
 #include "VIGizmoHandleMeshComponent.generated.h"
 
 UCLASS(hidecategories = Object)
-class UGizmoHandleMeshComponent : public UStaticMeshComponent
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") UGizmoHandleMeshComponent : public UStaticMeshComponent
 {
 	GENERATED_BODY()
 

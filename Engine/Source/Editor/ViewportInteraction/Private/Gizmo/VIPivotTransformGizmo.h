@@ -8,11 +8,15 @@
 #include "VIGizmoHandle.h"
 #include "VIPivotTransformGizmo.generated.h"
 
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 /**
  * A transform gizmo on the pivot that allows you to interact with selected objects by moving, scaling and rotating.
  */
 UCLASS()
-class APivotTransformGizmo : public ABaseTransformGizmo
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") APivotTransformGizmo : public ABaseTransformGizmo
 {
 	GENERATED_BODY()
 
@@ -65,7 +69,7 @@ private:
  * Axis Gizmo handle for translating
  */
 UCLASS()
-class UPivotTranslationGizmoHandleGroup : public UAxisGizmoHandleGroup
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") UPivotTranslationGizmoHandleGroup : public UAxisGizmoHandleGroup
 {
 	GENERATED_BODY()
 
@@ -86,7 +90,7 @@ public:
  * Axis Gizmo handle for scaling
  */
 UCLASS()
-class UPivotScaleGizmoHandleGroup : public UAxisGizmoHandleGroup
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") UPivotScaleGizmoHandleGroup : public UAxisGizmoHandleGroup
 {
 	GENERATED_BODY()
 
@@ -110,7 +114,7 @@ public:
  * Axis Gizmo handle for plane translation
  */
 UCLASS()
-class UPivotPlaneTranslationGizmoHandleGroup : public UAxisGizmoHandleGroup
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") UPivotPlaneTranslationGizmoHandleGroup : public UAxisGizmoHandleGroup
 {
 	GENERATED_BODY()
 
@@ -132,7 +136,7 @@ public:
  * Axis Gizmo handle for rotation
  */
 UCLASS()
-class UPivotRotationGizmoHandleGroup : public UAxisGizmoHandleGroup
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") UPivotRotationGizmoHandleGroup : public UAxisGizmoHandleGroup
 {
 	GENERATED_BODY()
 
@@ -187,3 +191,6 @@ private:
 	/** The rotation when starting to drag the gizmo */
 	TOptional<FQuat> StartDragRotation;
 };
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

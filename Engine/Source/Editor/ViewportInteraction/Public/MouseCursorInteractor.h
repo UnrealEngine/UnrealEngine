@@ -12,9 +12,12 @@
 /**
  * Viewport interactor for a mouse cursor
  */
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UCLASS(MinimalAPI)
-class UMouseCursorInteractor : public UViewportInteractor
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") UMouseCursorInteractor : public UViewportInteractor
 {
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	GENERATED_BODY()
 
 public:

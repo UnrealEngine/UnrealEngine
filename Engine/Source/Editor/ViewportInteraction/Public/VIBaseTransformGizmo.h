@@ -9,12 +9,16 @@
 #include "ViewportInteractionTypes.h"
 #include "VIBaseTransformGizmo.generated.h"
 
+
 #define UE_API VIEWPORTINTERACTION_API
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 
 class UMaterialInterface;
 
 UENUM()
-enum class EGizmoHandleTypes : uint8
+enum class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") EGizmoHandleTypes : uint8
 {
 	All = 0,
 	Translate = 1,
@@ -26,7 +30,7 @@ enum class EGizmoHandleTypes : uint8
 * Displays measurements along the bounds of selected objects
 */
 USTRUCT()
-struct FTransformGizmoMeasurement
+struct UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") FTransformGizmoMeasurement
 {
 	GENERATED_BODY()
 
@@ -39,8 +43,8 @@ struct FTransformGizmoMeasurement
 /**
  * Base class for transform gizmo
  */
-UCLASS(MinimalAPI,  Abstract, NotPlaceable )
-class ABaseTransformGizmo : public AActor
+UCLASS(MinimalAPI, Abstract, NotPlaceable)
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") ABaseTransformGizmo : public AActor
 {
 	GENERATED_BODY()
 
@@ -112,5 +116,8 @@ protected:
 	/** Current gizmo type */
 	EGizmoHandleTypes GizmoType;
 };	
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef UE_API

@@ -9,6 +9,10 @@
 #include "LevelEditor.h"
 #include "SLevelViewport.h"
 
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 namespace VI
 {
 	static FAutoConsoleCommand ForceMode(TEXT("VI.ForceMode"), TEXT("Toggles viewport interaction on desktop"), FConsoleCommandDelegate::CreateStatic(&FViewportInteractionModule::ToggleMode));
@@ -97,3 +101,6 @@ void FViewportInteractionModule::ToggleMode()
 		}
 	}
 }
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

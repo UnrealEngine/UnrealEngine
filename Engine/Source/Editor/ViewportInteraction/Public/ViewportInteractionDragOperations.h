@@ -10,11 +10,14 @@
 
 #define UE_API VIEWPORTINTERACTION_API
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 /**
  * Gizmo translation on one axis.
  */
 UCLASS(MinimalAPI)
-class UTranslationDragOperation : public UViewportDragOperation
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") UTranslationDragOperation : public UViewportDragOperation
 {
 	GENERATED_BODY()
 
@@ -26,7 +29,7 @@ public:
  * Gizmo translation on two axes.
  */
 UCLASS(MinimalAPI)
-class UPlaneTranslationDragOperation: public UViewportDragOperation
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") UPlaneTranslationDragOperation : public UViewportDragOperation
 {
 	GENERATED_BODY()
 
@@ -39,7 +42,7 @@ public:
  * Rotation around one axis based on input angle.
  */
 UCLASS(MinimalAPI)
-class URotateOnAngleDragOperation: public UViewportDragOperation
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") URotateOnAngleDragOperation : public UViewportDragOperation
 {
 	GENERATED_BODY()
 
@@ -67,7 +70,7 @@ private:
  * Scale on one axis.
  */
 UCLASS(MinimalAPI)
-class UScaleDragOperation : public UViewportDragOperation
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") UScaleDragOperation : public UViewportDragOperation
 {
 	GENERATED_BODY()
 
@@ -79,12 +82,15 @@ public:
  * Scale on all axes.
  */
 UCLASS(MinimalAPI)
-class  UUniformScaleDragOperation : public UViewportDragOperation
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") UUniformScaleDragOperation : public UViewportDragOperation
 {
 	GENERATED_BODY()
 
 public:
 	UE_API virtual void ExecuteDrag(struct FDraggingTransformableData& DraggingData) override;
 };
+
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef UE_API

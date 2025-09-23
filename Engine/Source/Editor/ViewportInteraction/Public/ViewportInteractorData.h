@@ -8,8 +8,12 @@
 #include "Components/WidgetComponent.h"
 #include "ViewportInteractionTypes.h"
 
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+
 /** Represents a single virtual hand */
-struct FViewportInteractorData
+struct UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") FViewportInteractorData
 {
 	//
 	// Positional data
@@ -201,3 +205,4 @@ struct FViewportInteractorData
 };
 
 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

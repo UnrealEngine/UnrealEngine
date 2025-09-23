@@ -5,7 +5,10 @@
 #include "CoreMinimal.h"
 #include "IViewportInteractionModule.h"
 
-class FViewportInteractionModule : public IViewportInteractionModule
+class FViewportInteractionModule
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	: public IViewportInteractionModule
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 public:
 	

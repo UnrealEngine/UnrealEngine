@@ -12,7 +12,7 @@ class ISlateStyle;
 struct FSlateBrush;
 
 /**  */
-class FViewportInteractionStyle
+class UE_DEPRECATED(5.7, "The ViewportInteraction module is being deprecated alongside VR Editor mode.") FViewportInteractionStyle
 {
 public:
 
