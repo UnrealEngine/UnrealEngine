@@ -7,8 +7,6 @@
 
 #include "CoreGlobals.h"
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-
 #if WITH_DEV_AUTOMATION_TESTS
 
 BEGIN_DEFINE_SPEC(FMetaHumanCaptureEventSourceTest, "MetaHumanCaptureEventSource", EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter | EAutomationTestFlags::MediumPriority)
@@ -136,5 +134,3 @@ void FMetaHumanCaptureEventSourceTest::Define()
 }
 
 #endif
-
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

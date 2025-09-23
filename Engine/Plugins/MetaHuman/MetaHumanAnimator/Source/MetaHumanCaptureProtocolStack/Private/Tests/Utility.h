@@ -42,14 +42,12 @@ public:
 	{
 	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual TProtocolResult<void> SendMessage(const TArray<uint8>& InPayload) override
 	{
 		Data.Append(InPayload.GetData(), InPayload.Num());
 
 		return ResultOk;
 	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	const TArray<uint8>& GetData() const
 	{

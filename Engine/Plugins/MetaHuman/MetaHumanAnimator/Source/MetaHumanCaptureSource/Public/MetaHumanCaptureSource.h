@@ -7,7 +7,9 @@
 
 #include "UObject/ObjectMacros.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 #include "Error/Result.h"
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #include "MetaHumanCaptureError.h"
 
 #include "IpAddressDetailsCustomization.h"
@@ -17,9 +19,8 @@
 #define UE_API METAHUMANCAPTURESOURCE_API
 
 /** Capture Source Asset Type */
-UENUM(meta = (Deprecated = "5.7", DeprecationMessage = "MetaHumanAnimator/MetaHumanCaptureSource is deprecated. This functionality is now available in the CaptureManager/CaptureManagerDevices module"))
-enum class UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanCaptureSource is deprecated. This functionality is now available in the CaptureManager/CaptureManagerDevices module")
-	EMetaHumanCaptureSourceType : uint8
+UENUM()
+enum class EMetaHumanCaptureSourceType : uint8 // TODO: This name will be changed to ECaptureSourceType at some point
 {
 	Undefined				UMETA(DisplayName = "Undefined"),
 	LiveLinkFaceConnection	UMETA(DisplayName = "LiveLinkFace Connection"),
@@ -42,14 +43,10 @@ enum class EMetaHumanCaptureDepthResolutionType : uint8
 	Quarter
 };
 
-USTRUCT(BlueprintType, meta = (Deprecated = "5.7", DeprecationMessage = "MetaHumanAnimator/MetaHumanCaptureSource is deprecated. This functionality is now available in the CaptureManager/CaptureManagerDevices module"))
-// DEPRECATED: This functionality is now available in the CaptureManager/CaptureManagerDevices module.
+USTRUCT(BlueprintType)
 struct FMetaHumanCaptureVoidResult
 {
 	GENERATED_BODY()
-
-	// Note: We can't use UE_DEPRECATED to deprecate this type unfortunately. If we try, we hit warnings in TTuple which
-	// we can't suppress, or else warnings in UHT generated files which we likewise can't suppress.
 
 	UPROPERTY(VisibleAnywhere, Category = "Capture Void Result")
 	bool bIsValid = true;
@@ -61,19 +58,13 @@ struct FMetaHumanCaptureVoidResult
 	FString Message = TEXT("");
 
 public:
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	void SetResult(TResult<void, FMetaHumanCaptureError> InResult);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
-USTRUCT(BlueprintType, meta = (Deprecated = "5.7", DeprecationMessage = "MetaHumanAnimator/MetaHumanCaptureSource is deprecated. This functionality is now available in the CaptureManager/CaptureManagerDevices module"))
-// DEPRECATED: This functionality is now available in the CaptureManager/CaptureManagerDevices module.
+USTRUCT(BlueprintType)
 struct FMetaHumanCapturePerTakeVoidResult
 {
 	GENERATED_BODY()
-
-	// Note: We can't use UE_DEPRECATED to deprecate this type unfortunately. If we try, we hit warnings in TTuple which
-	// we can't suppress, or else warnings in UHT generated files which we likewise can't suppress.
 
 	UPROPERTY(VisibleAnywhere, Category = "Capture Per Take Void Result")
 	FMetaHumanCaptureVoidResult Result;
@@ -92,17 +83,16 @@ struct FMetaHumanCapturePerTakeVoidResult
 *   Performance asset to generate an Animation Sequence by automatically
 *   tracking facial features of the actor in the performance
 **/
-UCLASS(MinimalAPI, BlueprintType, meta = (Deprecated = "5.7", DeprecationMessage = "MetaHumanAnimator/MetaHumanCaptureSource is deprecated. This functionality is now available in the CaptureManager/CaptureManagerDevices module"))
-class UE_DEPRECATED(5.7, "MetaHumanAnimator/MetaHumanCaptureSource is deprecated. This functionality is now available in the CaptureManager/CaptureManagerDevices module")
-	UMetaHumanCaptureSource : public UObject
+UCLASS(MinimalAPI, BlueprintType)
+class UMetaHumanCaptureSource
+	: public UObject
 {
 	GENERATED_BODY()
 
 public:
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 	UPROPERTY(EditAnywhere, Category = "Capture Source")
 	EMetaHumanCaptureSourceType CaptureSourceType = EMetaHumanCaptureSourceType::Undefined;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UPROPERTY(EditAnywhere, Category = "Capture Source", meta = (EditCondition = "CaptureSourceType == EMetaHumanCaptureSourceType::LiveLinkFaceArchives || CaptureSourceType == EMetaHumanCaptureSourceType::HMCArchives || CaptureSourceType == EMetaHumanCaptureSourceType::LiveLinkFaceArchivesRGB || CaptureSourceType == EMetaHumanCaptureSourceType::MonoArchives", EditConditionHides))
 	FDirectoryPath StoragePath;
@@ -110,10 +100,8 @@ public:
 	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This property has changed its type"))
 	FString DeviceAddress_DEPRECATED;
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UPROPERTY(EditAnywhere, DisplayName = "Device Address", Category = "Capture Source", meta = (EditCondition = "CaptureSourceType == EMetaHumanCaptureSourceType::LiveLinkFaceConnection", EditConditionHides))
 	FDeviceAddress DeviceIpAddress;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UPROPERTY(EditAnywhere, Category = "Capture Source", meta = (EditCondition = "CaptureSourceType == EMetaHumanCaptureSourceType::LiveLinkFaceConnection", EditConditionHides))
 	uint16 DeviceControlPort = 14785;
@@ -144,7 +132,6 @@ public:
 					  EditConditionHides))
 	float MaxDistance = 25.0;
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UPROPERTY(EditAnywhere, Category = "Capture Source",
 			  meta = (ToolTip = "Precision of the calculated depth data. Full precision is more accurate, but requires more disk space to store.",
 					  EditCondition = "CaptureSourceType == EMetaHumanCaptureSourceType::HMCArchives || CaptureSourceType == EMetaHumanCaptureSourceType::MonoArchives || CaptureSourceType == EMetaHumanCaptureSourceType::LiveLinkFaceArchivesRGB ",
@@ -156,7 +143,6 @@ public:
 					  EditCondition = "CaptureSourceType == EMetaHumanCaptureSourceType::HMCArchives || CaptureSourceType == EMetaHumanCaptureSourceType::MonoArchives",
 					  EditConditionHides))
 	EMetaHumanCaptureDepthResolutionType DepthResolution = EMetaHumanCaptureDepthResolutionType::Full;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 private:
 
