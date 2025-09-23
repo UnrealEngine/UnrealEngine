@@ -416,10 +416,13 @@ bool AddConstraint(UWorld* InWorld, UTransformableHandle* InParentHandle, UTrans
 			bSetup = CDO->bUseCurrentOffset;
 		}
 	}
+	else
+	{
+		InNewConstraint->bMaintainOffset = bMaintainOffset;
+	}
 
 	if (bSetup)
 	{
-		InNewConstraint->bMaintainOffset = bMaintainOffset;
 		InNewConstraint->Setup();
 	}
 	InNewConstraint->InitConstraint(InWorld);
