@@ -50,7 +50,6 @@ namespace UE::CurveEditorTools
 {
 	constexpr double AnchorMoveOnlyBarWidth = 3.0;
 	constexpr double AnchorRetimeBarWidth = 5.0;
-	constexpr double AnchorRetimeBarVerticalOffset = 100;
 	constexpr double CloseButtonWidth = 18.0;
 	constexpr double CloseButtonPadding = 2.0;
 	constexpr double HighlightOpacity = 0.75;
