@@ -980,7 +980,8 @@ void UNiagaraComponent::TickComponent(float DeltaSeconds, enum ELevelTick TickTy
 		else if(AgeUpdateMode == ENiagaraAgeUpdateMode::DesiredAge)
 		{
 			float AgeDiff = FMath::Max(DesiredAge, 0.0f) - SystemInstanceController->GetAge();
-			int32 TicksToProcess = 0;
+			bIsSeeking = false;
+
 			if (FMath::Abs(AgeDiff) >= UE_KINDA_SMALL_NUMBER)
 			{
 				if (AgeDiff < 0.0f)
@@ -998,10 +999,10 @@ void UNiagaraComponent::TickComponent(float DeltaSeconds, enum ELevelTick TickTy
 					if (bLockDesiredAgeDeltaTimeToSeekDelta || AgeDiff > TickDelta)
 					{
 						// If we're locking the delta time to the seek delta, or we need to seek more than a frame, tick the simulation by the seek delta.
-						TicksToProcess = FMath::FloorToInt(AgeDiff / TickDelta);
+						const int32 TicksToProcess = FMath::FloorToInt(AgeDiff / TickDelta);
 						CompletionEvent = TicksToProcess == 1 ? CompletionEvent : nullptr;
 
-						SystemInstanceController->MultiTick(TicksToProcess, TickDelta, MaxSimTime, CompletionEvent);
+						bIsSeeking = SystemInstanceController->MultiTick(TicksToProcess, TickDelta, MaxSimTime, CompletionEvent);
 					}
 					else
 					{
@@ -1012,11 +1013,6 @@ void UNiagaraComponent::TickComponent(float DeltaSeconds, enum ELevelTick TickTy
 						}
 					}
 				}
-			}
-
-			if (TicksToProcess == 0)
-			{
-				bIsSeeking = false;
 			}
 		}
 		else if (AgeUpdateMode == ENiagaraAgeUpdateMode::DesiredAgeNoSeek)

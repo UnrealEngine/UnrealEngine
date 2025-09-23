@@ -265,7 +265,7 @@ public:
 	void Tick_Concurrent(FNiagaraSystemSimulationTickContext& Context);
 
 	/** Processes multiple ticks at once on the game thread. */
-	void MultiTick_GameThread(int32 TicksToProcess, float DeltaSecondsPerTick, float MaxSimTime, const FGraphEventRef& MyCompletionGraphEvent);
+	bool MultiTick_GameThread(int32 TicksToProcess, float DeltaSecondsPerTick, float MaxSimTime, const FGraphEventRef& MyCompletionGraphEvent);
 
 	/** Update TickGroups for pending instances and execute tick group promotions. */
 	void UpdateTickGroups_GameThread();
