@@ -388,7 +388,16 @@ void FColorStructCustomization::OnColorPickerInteractiveBegin()
 
 void FColorStructCustomization::OnColorPickerInteractiveEnd()
 {
-	bIsInteractive = false;
+	if (bIsInteractive)
+	{
+		bIsInteractive = false;
+
+		if (!LastPickerColorString.IsEmpty())
+		{
+			StructPropertyHandle->SetValueFromFormattedString(LastPickerColorString, EPropertyValueSetFlags::NotTransactable);
+			StructPropertyHandle->NotifyFinishedChangingProperties();
+		}
+	}
 }
 
 
