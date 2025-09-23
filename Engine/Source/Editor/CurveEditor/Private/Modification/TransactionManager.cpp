@@ -4,7 +4,9 @@
 
 #include "CurveEditorTransactionObject.h"
 #include "ScopedTransaction.h"
+#include "Keys/GenericCurveChangeCommand.h"
 #include "Misc/ITransaction.h"
+#include "Modification/Keys/Data/GenericCurveChangeData.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -15,14 +17,42 @@ FTransactionManager::FTransactionManager(TWeakPtr<FCurveEditor> InCurveEditor)
 {
 	DummyTransactionObject->OwningCurveEditor = MoveTemp(InCurveEditor);
 }
-	
+
+void FTransactionManager::AppendCurveChange(UObject* InObject, FGenericCurveChangeData InChange, const FText& InDescription) const
+{
+	if (const TSharedPtr<FCurveEditor> CurveEditorPin = DummyTransactionObject->OwningCurveEditor.Pin())
+	{
+		// Problem: OnCurvesChangedDelegate should be called after calling StoreUndo in case any follow-up changes by the subscribers. Otherwise, we
+		// may cause some subtle ordering issues during undo / redo.
+		// StoreUndo takes ownership over the TUniquePtr so we cannot access the FGenericCurveChangeData from the FGenericCurveChangeCommand.
+		// Copying here is a bit unfortunate, but it's the easiest solution without having to implement some advanced queueing system.
+		const FGenericCurveChangeData CopiedChange = OnCurvesChangedDelegate.IsBound() ? InChange : FGenericCurveChangeData();
+		
+		// Start a transaction...
+		const FScopedTransaction Transaction(InDescription);
+		AppendChange(
+			InObject,
+			MakeUnique<FGenericCurveChangeCommand>(CurveEditorPin.ToSharedRef(), MoveTemp(InChange)),
+			InDescription
+			);
+		// ... in case any follow-up changes want to add anything to the transaction.
+		OnCurvesChangedDelegate.Broadcast(CopiedChange);
+	}
+}
+
+void FTransactionManager::AppendCurveChange(FGenericCurveChangeData InChange, const FText& InDescription) const
+{
+	AppendCurveChange(DummyTransactionObject, MoveTemp(InChange), InDescription);
+}
+
 void FTransactionManager::AppendChange(UObject* InObject, TUniquePtr<FCurveEditorCommandChange> InChange, const FText& InDescription) const
 {
-	FScopedTransaction Transaction(InDescription);
+	const FScopedTransaction Transaction(InDescription);
 	if (GUndo // GUndo can be reset by external systems, e.g. during world tear down.
 		&& ensure(InChange))
 	{
 		GUndo->StoreUndo(InObject, MoveTemp(InChange));
+		
 		OnCommandAppendedDelegate.Broadcast();
 	}
 }

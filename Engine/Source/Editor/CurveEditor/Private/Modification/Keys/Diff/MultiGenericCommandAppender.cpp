@@ -53,11 +53,8 @@ void FMultiGenericCommandAppender::PostProcessChanges()
 	// There is no package so we don't need to worry about any dirty flags.
 	if (ChangesToCurvesWithoutUObject)
 	{
-		TUniquePtr<FGenericCurveChangeCommand> PerCurveCommand = MakeUnique<FGenericCurveChangeCommand>(
-			CurveEditor, MoveTemp(ChangesToCurvesWithoutUObject)
-			);
-		AllocationSize += PerCurveCommand->GetSize();
-		CurveEditor->GetTransactionManager()->AppendChange(MoveTemp(PerCurveCommand));
+		AllocationSize += ChangesToCurvesWithoutUObject.GetAllocatedSize() + sizeof(FGenericCurveChangeCommand);
+		CurveEditor->GetTransactionManager()->AppendCurveChange(MoveTemp(ChangesToCurvesWithoutUObject));
 	}
 }
 
@@ -75,9 +72,8 @@ void FMultiGenericCommandAppender::ProcessDiff(const FCurveModelID& InCurveId, F
 	
 	if (UObject* OwningObject = CurveModel->GetOwningObject())
 	{
-		TUniquePtr<FGenericCurveChangeCommand> PerCurveCommand = MakeUnique<FGenericCurveChangeCommand>(CurveEditor, MoveTemp(InData));
-		AllocationSize += PerCurveCommand->GetSize();
-		CurveEditor->GetTransactionManager()->AppendChange(OwningObject, MoveTemp(PerCurveCommand));
+		AllocationSize += InData.GetAllocatedSize() + sizeof(FGenericCurveChangeCommand);
+		CurveEditor->GetTransactionManager()->AppendCurveChange(OwningObject, MoveTemp(InData));
 	}
 	else
 	{

@@ -63,6 +63,8 @@
 #include "Misc/SmartSnap.h"
 #include "Modification/Utils/ScopedCurveChange.h"
 #include "Modification/Utils/ScopedSelectionChange.h"
+#include "Selection/SelectionCleanser.h"
+#include "Selection/SelectionUtils.h"
 #include "Widgets/Colors/SColorPicker.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
@@ -142,6 +144,8 @@ void FCurveEditor::InitCurveEditor(const FCurveEditorInitParams& InInitParams)
 	// Listen to global undo so we can fix up our selection state for keys that no longer exist.
 	GEditor->RegisterForUndo(this);
 	TransactionManager = MakeUnique<UE::CurveEditor::FTransactionManager>(SharedThis(this));
+
+	SelectionCleanser = MakePimpl<UE::CurveEditor::FSelectionCleanser>(SharedThis(this));
 }
 
 int32 FCurveEditor::GetSupportedTangentTypes()
@@ -2617,56 +2621,11 @@ bool FCurveEditor::IsActiveBufferedCurve(const TUniquePtr<IBufferedCurveModel>& 
 	return false;
 }
 
-static TAutoConsoleVariable<bool> CVarDisableKeyCleansing(
-	TEXT("CurveEditor.EnableCurveCleansing"), false, TEXT("After undo operations, whether to remove invalid keys from the key selection.")
-	);
-
 void FCurveEditor::PostUndo(bool bSuccess)
 {
 	if (WeakPanel.IsValid())
 	{
 		WeakPanel.Pin()->PostUndo();
-	}
-
-	// Temporary hack while we're testing the new undo / redo system for key selection.
-	// Disabled by default - if animators notice problems, they can enable this CVar. We don't expect issues with this off by default.
-	// If no issues are found in 2 weeks, we'll just remove the entirety of the below code.
-	// 19th of Feb 2025. 
-	if (!CVarDisableKeyCleansing.GetValueOnGameThread())
-	{
-		return;
-	}
-
-	// If you create keys and then undo them the selection set still thinks there's keys selected.
-	// This presents issues with context menus and other things that are activated when there is a selection set.
-	// To fix this, we have to loop through all of our curve models, and re-select only the key handles that were
-	// previously selected that still exist. Ugly, but reasonably functional.
-	TMap<FCurveModelID, FKeyHandleSet> SelectionSet = Selection.GetAll();
-	for (const TPair<FCurveModelID, FKeyHandleSet>& Set : SelectionSet)
-	{
-		FCurveModel* CurveModel = FindCurve(Set.Key);
-
-		// If the entire curve was removed, just dump that out of the selection set.
-		if (!CurveModel)
-		{
-			Selection.Remove(Set.Key);
-			continue;
-		}
-		// Get all of the key handles from this curve.
-		const TArray<FKeyHandle> KeyHandles = CurveModel->GetAllKeys();
-
-		// The set handles will be mutated as we remove things so we need a copy that we can iterate through.
-		TArrayView<const FKeyHandle> SelectedHandles = Set.Value.AsArray();
-		TArray<FKeyHandle> NonMutableArray = TArray<FKeyHandle>(SelectedHandles.GetData(), SelectedHandles.Num());
-		
-		for (const FKeyHandle& Handle : NonMutableArray)
-		{
-			// Check to see if our curve model contains this handle still.
-			if (!KeyHandles.Contains(Handle))
-			{
-				Selection.Remove(Set.Key, ECurvePointType::Key, Handle);
-			}
-		}
 	}
 }
 
