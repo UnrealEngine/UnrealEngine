@@ -134,6 +134,11 @@ class FShadeLightSamplesCS : public FGlobalShader
 			return false;
 		}
 
+		if (PermutationVector.Get<FReferenceMode>() && !MegaLights::ShouldCompileShadersForReferenceMode(Parameters.Platform))
+		{
+			return false;
+		}
+
 		return MegaLights::ShouldCompileShaders(Parameters.Platform);
 	}
 
@@ -556,7 +561,7 @@ void FMegaLightsViewContext::Resolve(
 		MegaLightsVolume->Texture = nullptr;
 	}
 
-	const bool bDebugPass = bDebug && MegaLights::IsDebugEnabledForShadingPass(ShadingPassIndex);
+	const bool bDebugPass = bDebug && MegaLights::IsDebugEnabledForShadingPass(ShadingPassIndex, View.GetShaderPlatform());
 
 	// Compute transmittance estimate for hair sample
 	FRDGTextureRef HairTransmittanceMaskTexture = nullptr;

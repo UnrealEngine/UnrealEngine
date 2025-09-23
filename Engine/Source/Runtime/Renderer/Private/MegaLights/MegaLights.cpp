@@ -587,12 +587,18 @@ namespace MegaLights
 		return EMegaLightsMode::Disabled;
 	}
 
-	uint32 GetReferenceShadingPassCount()
+	bool ShouldCompileShadersForReferenceMode(EShaderPlatform InPlatform)
 	{
-		return (uint32)FMath::Clamp<int32>(CVarMegaLightsReferenceShadingPassCount.GetValueOnRenderThread(), 1, 10*1024);
+		// Only compile reference mode on PC platform
+		return IsPCPlatform(InPlatform);
 	}
 
-	uint32 GetStateFrameIndex(FSceneViewState* ViewState)
+	uint32 GetReferenceShadingPassCount(EShaderPlatform InPlatform)
+	{
+		return ShouldCompileShadersForReferenceMode(InPlatform) ? (uint32)FMath::Clamp<int32>(CVarMegaLightsReferenceShadingPassCount.GetValueOnRenderThread(), 1, 10*1024) : 1u;
+	}
+
+	uint32 GetStateFrameIndex(FSceneViewState* ViewState, EShaderPlatform InPlatform)
 	{
 		uint32 StateFrameIndex = ViewState ? ViewState->GetFrameIndex() : 0;
 
@@ -607,7 +613,7 @@ namespace MegaLights
 		}
 
 		//In case we accumulate we account for this in the state frame index to get the same property out of the BlueNoise.
-		StateFrameIndex *= GetReferenceShadingPassCount();
+		StateFrameIndex *= GetReferenceShadingPassCount(InPlatform);
 
 		return StateFrameIndex;
 	}
@@ -699,9 +705,9 @@ namespace MegaLights
 		return 0;
 	}
 
-	bool IsDebugEnabledForShadingPass(int32 ShadingPassIndex)
+	bool IsDebugEnabledForShadingPass(int32 ShadingPassIndex, EShaderPlatform InPlatform)
 	{
-		int32 NumPass = GetReferenceShadingPassCount();
+		int32 NumPass = GetReferenceShadingPassCount(InPlatform);
 		int32 DebuggedPassIndex = CVarMegaLightsReferenceDebuggedPassIndex.GetValueOnRenderThread();
 		if (DebuggedPassIndex >= 0)
 		{
@@ -1343,7 +1349,7 @@ void FMegaLightsViewContext::Setup(
 		MegaLightsParameters.NumSamplesPerPixel = NumSamplesPerPixel2d;
 		MegaLightsParameters.NumSamplesPerPixelDivideShift.X = FMath::FloorLog2(NumSamplesPerPixel2d.X);
 		MegaLightsParameters.NumSamplesPerPixelDivideShift.Y = FMath::FloorLog2(NumSamplesPerPixel2d.Y);
-		MegaLightsParameters.MegaLightsStateFrameIndex = MegaLights::GetStateFrameIndex(View.ViewState);
+		MegaLightsParameters.MegaLightsStateFrameIndex = MegaLights::GetStateFrameIndex(View.ViewState, View.GetShaderPlatform());
 		MegaLightsParameters.DownsampledSceneDepth = DownsampledSceneDepth;
 		MegaLightsParameters.DownsampledSceneWorldNormal = DownsampledSceneWorldNormal;
 		MegaLightsParameters.DownsampledBufferInvSize = FVector2f(1.0f) / DownsampledBufferSize;
@@ -1596,7 +1602,7 @@ void FMegaLightsViewContext::Setup(
 	// Build available tile types
 	ShadingTileTypes = MegaLights::GetShadingTileTypes(InputType);
 
-	ReferenceShadingPassCount = MegaLights::GetReferenceShadingPassCount();
+	ReferenceShadingPassCount = MegaLights::GetReferenceShadingPassCount(View.GetShaderPlatform());
 	bReferenceMode = ReferenceShadingPassCount > 1;
 	FirstPassStateFrameIndex = MegaLightsParameters.MegaLightsStateFrameIndex;
 	AccumulatedRGBLightingDataFormat = bReferenceMode ? PF_A32B32G32R32F : PF_FloatRGB;
@@ -1647,7 +1653,7 @@ void FMegaLightsViewContext::RayTrace(
 	const TArrayView<FRDGTextureRef> NaniteShadingMasks,
 	uint32 ShadingPassIndex)
 {
-	const bool bDebugPass = bDebug && MegaLights::IsDebugEnabledForShadingPass(ShadingPassIndex);
+	const bool bDebugPass = bDebug && MegaLights::IsDebugEnabledForShadingPass(ShadingPassIndex, View.GetShaderPlatform());
 
 	MegaLights::RayTraceLightSamples(
 		ViewFamily,
