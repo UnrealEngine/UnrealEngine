@@ -16,38 +16,41 @@ public:
 	SLATE_BEGIN_ARGS(SPCGEditorViewport) {}
 	SLATE_END_ARGS()
 
-	SPCGEditorViewport();
-	virtual ~SPCGEditorViewport();
+	PCGEDITOR_API SPCGEditorViewport();
+	PCGEDITOR_API virtual ~SPCGEditorViewport();
 
-	void Construct(const FArguments& InArgs);
+	PCGEDITOR_API void Construct(const FArguments& InArgs);
 
 	//~ Begin ICommonEditorViewportToolbarInfoProvider Interface
-	virtual TSharedRef<class SEditorViewport> GetViewportWidget() override;
-	virtual TSharedPtr<FExtender> GetExtenders() const override;
+	PCGEDITOR_API virtual TSharedRef<class SEditorViewport> GetViewportWidget() override;
+	PCGEDITOR_API virtual TSharedPtr<FExtender> GetExtenders() const override;
 	virtual void OnFloatingButtonClicked() override {}
 	//~ End ICommonEditorViewportToolbarInfoProvider Interface
 
 	/** Rebuilds the scene using the provided resources and setup callback. */
-	void SetupScene(const TArray<UObject*>& InResources, const FPCGSetupSceneFunc& SetupFunc);
-	void ResetScene();
+	PCGEDITOR_API void SetupScene(const TArray<UObject*>& InResources, const FPCGSetupSceneFunc& SetupFunc);
+	PCGEDITOR_API void ResetScene();
 	FAdvancedPreviewScene* GetAdvancedPreviewScene() { return AdvancedPreviewScene.Get(); }
 
 	/** Add UObject references for GC. */
-	void AddReferencedObjects(FReferenceCollector& Collector);
+	PCGEDITOR_API void AddReferencedObjects(FReferenceCollector& Collector);
 
 protected:
 	//~ Begin SEditorViewport Interface
-	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
-	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
-	virtual TSharedPtr<IPreviewProfileController> CreatePreviewProfileController() override;
-	virtual void BindCommands() override;
-	virtual void OnFocusViewportToSelection() override;
+	PCGEDITOR_API virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
+	PCGEDITOR_API virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
+	PCGEDITOR_API virtual TSharedPtr<IPreviewProfileController> CreatePreviewProfileController() override;
+	PCGEDITOR_API virtual void BindCommands() override;
+	PCGEDITOR_API virtual void OnFocusViewportToSelection() override;
 	//~ End SEditorViewport Interface
 
-	void ReleaseManagedResources();
+	PCGEDITOR_API void ReleaseManagedResources();
 
-	void ToggleAutoFocusViewport();
-	bool IsAutoFocusViewportChecked() const;
+	PCGEDITOR_API void ToggleAutoFocusViewport();
+	PCGEDITOR_API bool IsAutoFocusViewportChecked() const;
+
+	virtual void OnSetupScene() {};
+	virtual void OnResetScene() {};
 
 protected:
 	TSharedPtr<FPCGEditorViewportClient> EditorViewportClient = nullptr;
