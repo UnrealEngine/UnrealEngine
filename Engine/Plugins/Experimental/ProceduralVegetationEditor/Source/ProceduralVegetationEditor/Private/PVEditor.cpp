@@ -11,6 +11,7 @@
 #include "PVEditorSettings.h"
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
+#include "Misc/UObjectToken.h"
 
 #include "Dataflow/DataflowCollectionSpreadSheetWidget.h"
 
@@ -352,63 +353,93 @@ FReply FPVEditor::ExportInternal()
 		.Title(LOCTEXT("Export Selection", "Choose outputs to export"))
 		.Graph(ProceduralVegetationGraph);
 
-	if (ExportSelectionWidget->ShowModal() == EAppReturnType::Ok)
+	if (ExportSelectionWidget->ShowModal() != EAppReturnType::Ok)
 	{
-		const TArray<UPCGNode*>& Nodes = ProceduralVegetationGraph->GetNodes();
+		return FReply::Handled();
+	}
 
-		TArray<const UPCGNode*> NodesToExport;
+	const TArray<UPCGNode*> NodesToExport = ProceduralVegetationGraph->GetNodes().FilterByPredicate(
+		[](UPCGNode* Node) 
+		{
+			const UPVOutputSettings* OutputSettings = Cast<UPVOutputSettings>(Node->GetSettings());
+			return OutputSettings && OutputSettings->ExportSettings.bShouldExport;
+		}
+	);
+
+	TArray<TSharedRef<FTokenizedMessage>> ErrorMessages;
+	const auto AddError = [&](const FText& ErrorMsg)->TSharedRef<FTokenizedMessage>
+	{
+		TSharedRef<FTokenizedMessage> Error = FTokenizedMessage::Create(EMessageSeverity::Error, ErrorMsg);
+		ErrorMessages.Add(Error);
+		return Error;
+	};
+
+	FScopedSlowTask Progress(NodesToExport.Num(), LOCTEXT("ExportAsset_SlowTask", "Exporting Asset(s) ..."));
+	Progress.MakeDialog();
+
+	for (int32 i = 0; i < NodesToExport.Num(); ++i)
+	{
+		UPCGNode* Node = NodesToExport[i];
+		const UPVOutputSettings* OutputSettings = Cast<UPVOutputSettings>(Node->GetSettings());
+		check(OutputSettings != nullptr);
+
+		const FText AssetCountText = NodesToExport.Num() > 1
+			? FText::FromString(FString::Printf(TEXT(" [%d/%d]"), i + 1, NodesToExport.Num()))
+			: FText::FromString("");
+
+		Progress.EnterProgressFrame(1.f, FText::Format(LOCTEXT("ExportingAsset", "Exporting \"{0}\"{1}"), FText::FromName(OutputSettings->ExportSettings.MeshName), AssetCountText));
+
+		FManagedArrayCollection OutCollection;
+		FName PinName = NAME_None;
+		if (!GetCollectionFromNode(Node, PinName, OutCollection))
+		{
+			TSharedRef<FTokenizedMessage> Error = AddError(
+				FText::Format(
+					LOCTEXT("ExportFailed_NodeErrors", "Export failed for output node \"{0}\", Invalid output please fix the errors on the node."), 
+					Node->GetAuthoredTitleLine()
+				)
+			);
+			Error->AddToken(FUObjectToken::Create(Node));
+			continue;
+		}
+
+		FString PathError;
+		UClass* MeshClass = OutputSettings->ExportSettings.ExportMeshType == EPVExportMeshType::StaticMesh ? UStaticMesh::StaticClass() : USkeletalMesh::StaticClass();
+		if (!PV::Utilities::ValidateMeshPathAndName(OutputSettings->ExportSettings.MeshName.ToString(), OutputSettings->ExportSettings.ContentBrowserFolder.Path,
+			MeshClass, PathError))
+		{
+			TSharedRef<FTokenizedMessage> Error = AddError(
+				FText::Format(
+					LOCTEXT("ExportFailed_InvalidPath", "Export failed for mesh \"{0}\" with error \"{1}\""),
+					Node->GetAuthoredTitleLine(),
+					FText::FromString(PathError)
+				)
+			);
+			Error->AddToken(FUObjectToken::Create(Node));
+			continue;
+		}
 		
-		for (const UPCGNode* Node : Nodes)
+		FScopedSlowTask ExportCollectionSlowTask(1.f,LOCTEXT("GeneratingMesh", "Generating Mesh ..."));
+		ExportCollectionSlowTask.MakeDialog();
+		float PrevFrameWork = 0.f;
+		const auto OnStatusUpdated = [&](float ExpectedWorkThisFrame, const FText& StatusText)
 		{
-			if(const UPVOutputSettings* OutputSettings = Cast<UPVOutputSettings>(Node->GetSettings()))
-			{
-				if(OutputSettings->ExportSettings.bShouldExport)
-				{
-					NodesToExport.Add(Node);
-				}
-			}
-		}
+			ExportCollectionSlowTask.EnterProgressFrame(PrevFrameWork, StatusText);
 
-		FScopedSlowTask Progress(NodesToExport.Num(), NSLOCTEXT("ExportAsset", "ExportAsset_SlowTask", "Exporting Asset(s) ..."));
-		Progress.MakeDialog();
+			// Since our frames are so slow it does not make sense for the progress bar to progress as we start the frame, but rather as the frame finishes,
+			// hence why we repport the previours frame's work.
+			PrevFrameWork = ExpectedWorkThisFrame;
+		};
+		PV::Export::ExportCollectionAsMesh(ProceduralVegetationBeingEdited, OutCollection, OutCollection, OutputSettings->ExportSettings, OnStatusUpdated);
+		
+		ExportCollectionSlowTask.EnterProgressFrame(PrevFrameWork); // Let the slow task know all work has been completed.
+	}
 
-		FString ErrorMessage;
-					
-		for(auto Node : NodesToExport)
-		{
-			if(const UPVOutputSettings* OutputSettings = Cast<UPVOutputSettings>(Node->GetSettings()))
-			{
-				FManagedArrayCollection OutCollection;
-				FName PinName = NAME_None;
-				if (GetCollectionFromNode(Node, PinName, OutCollection))
-				{
-					FString Reason;
-					UClass* MeshClass = OutputSettings->ExportSettings.ExportMeshType == EPVExportMeshType::StaticMesh ? UStaticMesh::StaticClass() : USkeletalMesh::StaticClass();
-					if (PV::Utilities::ValidateMeshPathAndName(OutputSettings->ExportSettings.MeshName.ToString(), OutputSettings->ExportSettings.ContentBrowserFolder.Path,
-						MeshClass, Reason))
-					{
-						PV::Export::ExportCollectionAsMesh(ProceduralVegetationBeingEdited, OutCollection, OutCollection, OutputSettings->ExportSettings);
-					}
-					else
-					{
-						ErrorMessage += FString::Format( TEXT("Export failed for mesh {0} with error {1}"), {OutputSettings->ExportSettings.MeshName.ToString(), Reason});
-					}
-					Progress.EnterProgressFrame();
-				}
-				else
-				{
-					ErrorMessage += FString::Format( TEXT("Export failed for output node {0}, Invalid output please fix the errors on the node."), { Node->GetAuthoredTitleName().ToString()});
-				}
-			}
-		}
-
-		if (!ErrorMessage.IsEmpty())
-		{
-			FMessageLog EditorErrors("EditorErrors");
-			EditorErrors.Error(LOCTEXT("PVE Mesh Export Failed", "PVE Mesh Export Failed"));
-			EditorErrors.Info(FText::FromString(ErrorMessage));
-			EditorErrors.Notify(LOCTEXT("PVE Mesh Export Failed", "PVE Mesh Export Failed"));
-		}
+	if (ErrorMessages.Num() > 0)
+	{
+		FMessageLog EditorErrors("EditorErrors");
+		EditorErrors.AddMessages(ErrorMessages);
+		EditorErrors.Notify(LOCTEXT("PVE Mesh Export Failed", "PVE Mesh Export Failed"));
 	}
 	
 	return FReply::Handled();

@@ -129,10 +129,13 @@ namespace PV::Export::Internal
 
 namespace PV::Export
 {
+	typedef TFunction<void(float ExpectedWork, const FText& StatusText)> FStatusReportCallback;
+
 	void PROCEDURALVEGETATION_API ExportCollectionAsMesh(
 		const TObjectPtr<UProceduralVegetation> InProceduralVegetation,
 		const FManagedArrayCollection& Collection,
 		const FManagedArrayCollection& FoliageCollection,
-		const FPVExportParams& ExportParams
+		const FPVExportParams& ExportParams,
+		const FStatusReportCallback& StatusReportCallback
 	);
 }
