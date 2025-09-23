@@ -69,9 +69,9 @@ public:
             ::And<FVideoEncoderConfigVT, FVideoEncoderConfigH264>(
                 [CheckCodecSupport](TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance)
                 {
-					static bool bSupportsCodec = CheckCodecSupport(NewDevice, TEXT("H.264"));
+					static bool bSupportsCodec = FAPI::Get<FVT>().IsValid() && CheckCodecSupport(NewDevice, TEXT("H.264"));
 
-                    return FAPI::Get<FVT>().IsValid() && bSupportsCodec;
+					return bSupportsCodec;
                 });
 
         FVideoEncoder::RegisterPermutationsOf<TVideoEncoderVT<FVideoResourceMetal>>
@@ -79,45 +79,46 @@ public:
             ::And<FVideoEncoderConfigVT, FVideoEncoderConfigH265>(
                 [CheckCodecSupport](TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance)
                 {
-					static bool bSupportsCodec = CheckCodecSupport(NewDevice, TEXT("HEVC"));
+					static bool bSupportsCodec = FAPI::Get<FVT>().IsValid() && CheckCodecSupport(NewDevice, TEXT("HEVC"));
 
-                    return FAPI::Get<FVT>().IsValid() && bSupportsCodec;
+					return bSupportsCodec;
                 });
 
         VTRegisterSupplementalVideoDecoderIfAvailable(kCMVideoCodecType_VP9);
 
-        if(VTIsHardwareDecodeSupported(kCMVideoCodecType_H264))
-        {
-            FVideoDecoder::RegisterPermutationsOf<FVideoDecoderVT>
-                ::With<FVideoResourceMetal>
-                ::And<FVideoDecoderConfigVT, FVideoDecoderConfigH264>(
-                    [](TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance)
-                    {
-                        return FAPI::Get<FVT>().IsValid();
-                    });
-        }
+		FVideoDecoder::RegisterPermutationsOf<FVideoDecoderVT>
+			::With<FVideoResourceMetal>
+			::And<FVideoDecoderConfigVT, FVideoDecoderConfigH264>(
+				[](TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance)
+				{
+					// IsValid must be called before VTIsHardwareDecodeSupported as it needs IOSurface support
+					static bool bSupportsCodec = FAPI::Get<FVT>().IsValid() && VTIsHardwareDecodeSupported(kCMVideoCodecType_H264);
+					
+					return bSupportsCodec;
+				});
 
-        if(VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC))
-        {
-            FVideoDecoder::RegisterPermutationsOf<FVideoDecoderVT>
-                ::With<FVideoResourceMetal>
-                ::And<FVideoDecoderConfigVT, FVideoDecoderConfigH265>(
-                    [](TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance)
-                    {
-                        return FAPI::Get<FVT>().IsValid();
-                    });
-        }
+		FVideoDecoder::RegisterPermutationsOf<FVideoDecoderVT>
+			::With<FVideoResourceMetal>
+			::And<FVideoDecoderConfigVT, FVideoDecoderConfigH265>(
+				[](TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance)
+				{
+					// IsValid must be called before VTIsHardwareDecodeSupported as it needs IOSurface support
+					static bool bSupportsCodec = FAPI::Get<FVT>().IsValid() && VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC);
+					
+					return bSupportsCodec;
+				});
 
-        if(VTIsHardwareDecodeSupported(kCMVideoCodecType_VP9))
-        {
-            FVideoDecoder::RegisterPermutationsOf<FVideoDecoderVT>
-                ::With<FVideoResourceMetal>
-                ::And<FVideoDecoderConfigVT, FVideoDecoderConfigVP9>(
-                    [](TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance)
-                    {
-                        return FAPI::Get<FVT>().IsValid();
-                    });
-        }
+		FVideoDecoder::RegisterPermutationsOf<FVideoDecoderVT>
+			::With<FVideoResourceMetal>
+			::And<FVideoDecoderConfigVT, FVideoDecoderConfigVP9>(
+				[](TSharedRef<FAVDevice> const& NewDevice, TSharedRef<FAVInstance> const& NewInstance)
+				{
+					// IsValid must be called before VTIsHardwareDecodeSupported as it needs IOSurface support
+					static bool bSupportsCodec = FAPI::Get<FVT>().IsValid() && VTIsHardwareDecodeSupported(kCMVideoCodecType_VP9);
+					
+					return bSupportsCodec;
+				});
+
 	}
 };
 
