@@ -469,6 +469,17 @@ namespace BuildPatchServices
 		TArray<TSet<FString>> CompareTagSets;
 		// A full file path where a JSON object will be saved for the diff details.Empty string if not desired.
 		FString OutputFilePath;
+
+		// A destination base directory to use for writing out patch description files for the patch between the two
+		// manifest.
+		FString OutputPatchDescriptorPath;
+
+		// If true, the tool will throw an error if the optimized delta file is missing.
+		bool bRequireOptimizedDelta=false;
+
+		// If true, only emit patch descriptors and not the entirety of the diff manifests output.
+		bool bOnlyPatchDescriptors=false;
+		
 	};
 
 	/**

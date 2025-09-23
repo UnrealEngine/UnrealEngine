@@ -46,6 +46,9 @@ public:
 			UE_LOG(LogBuildPatchTool, Display, TEXT("  -InstallTagsB=\"\"       Specifies in quotes a comma seperated list of install tags used on ManifestB. Same rules apply as InstallTagsA."));
 			UE_LOG(LogBuildPatchTool, Display, TEXT("  -CompareTagSet=\"\"      Specifies in quotes a comma seperated list of install tags used to calculate differential statistics betweeen the manifests. Multiple lists are allowed. Same rules apply as InstallTagsA."));
 			UE_LOG(LogBuildPatchTool, Display, TEXT("  -OutputFile=\"\"         Specifies in quotes the file path where the diff will be exported as a JSON object."));
+			UE_LOG(LogBuildPatchTool, Display, TEXT("  -PatchDescriptorPath=\"\" If specified, will write out metadata files specifying what parts of each patched file changed."));
+			UE_LOG(LogBuildPatchTool, Display, TEXT("  -OnlyPatchDescriptors    If specified with PatchDescriptorPath, DiffManifests will only emit the files and not emit diff info."));
+			UE_LOG(LogBuildPatchTool, Display, TEXT("  -RequireOptimizedDelta   If specified, fail if an optimized delta file doesn't exist."));
 			UE_LOG(LogBuildPatchTool, Display, TEXT(""));
 			return EReturnCode::OK;
 		}
@@ -76,6 +79,9 @@ public:
 		Configuration.TagSetB = TagSetB;
 		Configuration.CompareTagSets = CompareTagSets;
 		Configuration.OutputFilePath = OutputFile;
+		Configuration.OutputPatchDescriptorPath = PatchDescriptorPath;
+		Configuration.bOnlyPatchDescriptors = bOnlyPatchDescriptors;
+		Configuration.bRequireOptimizedDelta = bRequireOptimizedDelta;
 
 		// Run the merge manifest routine.
 		bool bSuccess = BpsInterface.DiffManifests(Configuration);
@@ -114,6 +120,12 @@ private:
 
 		ParseSwitches(TEXT("CompareTagSet="), CompareTagsArray, Switches);
 
+		PARSE_SWITCH(PatchDescriptorPath);
+		NormalizeUriFile(PatchDescriptorPath);
+
+		bRequireOptimizedDelta = ParseOption(TEXT("RequireOptimizedDelta"), Switches);
+		bOnlyPatchDescriptors = ParseOption(TEXT("OnlyPatchDescriptors"), Switches);
+
 		return true;
 #undef PARSE_SWITCH
 	}
@@ -144,6 +156,9 @@ private:
 	FString InstallTagsA;
 	FString InstallTagsB;
 	FString OutputFile;
+	FString PatchDescriptorPath;
+	bool bRequireOptimizedDelta;
+	bool bOnlyPatchDescriptors;
 };
 
 BuildPatchTool::IToolModeRef BuildPatchTool::FDiffManifestToolModeFactory::Create(IBuildPatchServicesModule& BpsInterface)
