@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PhysicsControlData.h"
+#include "PhysicsControlObjectVersion.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsActorHandle.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PhysicsControlData)
@@ -62,7 +63,6 @@ FPhysicsControlData Interpolate(
 	INTERPOLATE_PARAM(AngularExtraDamping);
 	INTERPOLATE_PARAM(LinearTargetVelocityMultiplier);
 	INTERPOLATE_PARAM(AngularTargetVelocityMultiplier);
-	INTERPOLATE_PARAM(SkeletalAnimationVelocityMultiplier);
 	INTERPOLATE_PARAM(CustomControlPoint);
 	SELECT_PARAM(bEnabled);
 	SELECT_PARAM(bUseCustomControlPoint);
@@ -85,7 +85,6 @@ FPhysicsControlSparseData Interpolate(
 	INTERPOLATE_PARAM(AngularExtraDamping);
 	INTERPOLATE_PARAM(LinearTargetVelocityMultiplier);
 	INTERPOLATE_PARAM(AngularTargetVelocityMultiplier);
-	INTERPOLATE_PARAM(SkeletalAnimationVelocityMultiplier);
 	INTERPOLATE_PARAM(CustomControlPoint);
 	SELECT_PARAM(bEnabled);
 	SELECT_PARAM(bUseCustomControlPoint);
@@ -101,7 +100,6 @@ FPhysicsControlSparseData Interpolate(
 	SET_ENABLED_PARAM(AngularExtraDamping);
 	SET_ENABLED_PARAM(LinearTargetVelocityMultiplier);
 	SET_ENABLED_PARAM(AngularTargetVelocityMultiplier);
-	SET_ENABLED_PARAM(SkeletalAnimationVelocityMultiplier);
 	SET_ENABLED_PARAM(CustomControlPoint);
 	SET_ENABLED_PARAM(bEnabled);
 	SET_ENABLED_PARAM(bUseCustomControlPoint);
@@ -160,7 +158,6 @@ void FPhysicsControlData::UpdateFromSparseData(const FPhysicsControlSparseData& 
 	SET_SPARSE_DATA(MaxTorque);
 	SET_SPARSE_DATA(LinearTargetVelocityMultiplier);
 	SET_SPARSE_DATA(AngularTargetVelocityMultiplier);
-	SET_SPARSE_DATA(SkeletalAnimationVelocityMultiplier);
 	SET_SPARSE_DATA(CustomControlPoint);
 	SET_SPARSE_DATA(bEnabled);
 	SET_SPARSE_DATA(bUseCustomControlPoint);
@@ -192,6 +189,34 @@ void FPhysicsControlModifierData::UpdateFromSparseData(const FPhysicsControlModi
 	SET_SPARSE_DATA(bUseSkeletalAnimation);
 	SET_SPARSE_DATA(bUpdateKinematicFromSimulation);
 }
+
+//======================================================================================================================
+FArchive& operator<<(FArchive& Ar, FPhysicsControlData& Data)
+{
+	Ar << Data.LinearStrength;
+	Ar << Data.LinearDampingRatio;
+	Ar << Data.LinearExtraDamping;
+	Ar << Data.MaxForce;
+	Ar << Data.AngularStrength;
+	Ar << Data.AngularDampingRatio;
+	Ar << Data.AngularExtraDamping;
+	Ar << Data.MaxTorque;
+	Ar << Data.LinearTargetVelocityMultiplier;
+	Ar << Data.AngularTargetVelocityMultiplier;
+	if (Ar.CustomVer(FPhysicsControlObjectVersion::GUID) < FPhysicsControlObjectVersion::RemoveSkeletalAnimationVelocityMultiplier)
+	{
+		float SkeletalAnimationVelocityMultiplier = 0.0f;
+		Ar << SkeletalAnimationVelocityMultiplier;
+	}
+	Ar << Data.CustomControlPoint;
+	Ar << Data.bEnabled;
+	Ar << Data.bUseCustomControlPoint;
+	Ar << Data.bUseSkeletalAnimation;
+	Ar << Data.bDisableCollision;
+	Ar << Data.bOnlyControlChildObject;
+	return Ar;
+}
+
 
 #undef SET_SPARSE_DATA
 #undef INTERPOLATE_PARAM
