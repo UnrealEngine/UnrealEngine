@@ -255,6 +255,7 @@ void UStateTreeEditorMode::OnStateTreeChanged()
 					OldViewModel->GetOnStateAdded().RemoveAll(this);
 					OldViewModel->GetOnStatesRemoved().RemoveAll(this);
 					OldViewModel->GetOnStatesMoved().RemoveAll(this);
+					OldViewModel->GetOnStateNodesChanged().RemoveAll(this);
 					OldViewModel->GetOnSelectionChanged().RemoveAll(this);
 					OldViewModel->GetOnBringNodeToFocus().RemoveAll(this);
 				}
