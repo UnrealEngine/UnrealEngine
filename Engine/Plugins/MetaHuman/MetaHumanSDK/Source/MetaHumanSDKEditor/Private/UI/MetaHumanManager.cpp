@@ -163,7 +163,7 @@ private:
 			}
 
 			// TODO: get actual export options from UI
-			FMetaHumansVerificationOptions VerificationOptions{
+			FMetaHumanVerificationOptions VerificationOptions{
 				false, // bVerbose
 				false // bTreatWarningsAsErrors
 			};

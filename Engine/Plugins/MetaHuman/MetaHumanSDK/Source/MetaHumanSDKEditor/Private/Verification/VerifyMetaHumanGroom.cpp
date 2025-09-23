@@ -548,7 +548,7 @@ void VerifyWardrobeItem(const UGroomBindingAsset* GroomBindingAsset, UMetaHumanA
 }
 } // namespace UE::MetaHuman::Private
 
-void UVerifyMetaHumanGroom::Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const
+void UVerifyMetaHumanGroom::Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumanVerificationOptions& Options) const
 {
 	using namespace UE::MetaHuman::Private;
 

@@ -27,7 +27,7 @@
 
 bool UMetaHumanCharacterValidationContext::ValidateWardrobeItem(const class UMetaHumanWardrobeItem* InWardrobeItem)
 {
-	FMetaHumansVerificationOptions VerificationOptions;
+	FMetaHumanVerificationOptions VerificationOptions;
 	VerificationOptions.bVerbose = false;
 	VerificationOptions.bTreatWarningsAsErrors = false;
 

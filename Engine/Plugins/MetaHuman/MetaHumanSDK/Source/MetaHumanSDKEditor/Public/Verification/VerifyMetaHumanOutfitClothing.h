@@ -14,7 +14,7 @@ UCLASS(MinimalAPI)
 class UVerifyMetaHumanOutfitClothing : public UMetaHumanVerificationRuleBase
 {
 	GENERATED_BODY()
-	UE_API virtual void Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumansVerificationOptions& Options) const override;
+	UE_API virtual void Verify_Implementation(const UObject* ToVerify, UMetaHumanAssetReport* Report, const FMetaHumanVerificationOptions& Options) const override;
 };
 
 #undef UE_API
