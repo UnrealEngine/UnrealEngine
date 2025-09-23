@@ -544,7 +544,7 @@ void STakeRecorderCockpit::UpdateRecordError()
 		TArrayView<UTakeRecorderSource* const> SourcesArray = SourcesContainer->GetSources();
 		UTakeRecorderSource* const* Source = Algo::FindByPredicate(SourcesArray, [](const UTakeRecorderSource* Source)
 		{
-			return Source->bEnabled && Source->IsValid();
+			return Source && Source->bEnabled && Source->IsValid();
 		});
 		bValidSources = Source != nullptr;
 	}
