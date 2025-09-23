@@ -353,18 +353,19 @@ void USocialToolkit::SetLocalUserOnlineStateV2(UE::Online::EUserPresenceStatus O
 		{
 			if (const FCommonAccountPtr LocalUserCommonAccountPtr = GetCommonAccountFromV1(CommonConfig, LocalUserNetId->AsShared(), GetFirstFrameworkInstanceName(LocalUserNetId)))
 			{
-				FAccountId LocalUserAccountId = LocalUserCommonAccountPtr->GetId(USocialManager::GetPresenceFrameworkInstance());
-
-				if (IPresencePtr Presence = OnlineServices->GetPresenceInterface())
+				if(FAccountId LocalUserAccountId = LocalUserCommonAccountPtr->GetId(USocialManager::GetPresenceFrameworkInstance()))
 				{
-					FPartialUpdatePresence::Params::FMutations Mutations;
-					Mutations.Status = OnlineState;
+					if (IPresencePtr Presence = OnlineServices->GetPresenceInterface())
+					{
+						FPartialUpdatePresence::Params::FMutations Mutations;
+						Mutations.Status = OnlineState;
 
-					FPartialUpdatePresence::Params Params = { LocalUserAccountId, Mutations };
+						FPartialUpdatePresence::Params Params = { LocalUserAccountId, Mutations };
 
-					UE_LOG(LogParty, Verbose, TEXT("Updating rich presence with OnlineServices"));
+						UE_LOG(LogParty, Verbose, TEXT("Updating rich presence with OnlineServices"));
 
-					Presence->PartialUpdatePresence(MoveTemp(Params));
+						Presence->PartialUpdatePresence(MoveTemp(Params));
+					}
 				}
 			}
 		}
@@ -1019,8 +1020,7 @@ void USocialToolkit::HandleServicesPresenceUpdated(const UE::Online::FPresenceUp
 	if (FCommonAccountPtr CommonAccountPtr = GetCommonAccountFromV2(CommonConfig, UpdatedPresence->AccountId, USocialManager::GetPresenceFrameworkInstance()))
 	{
 		// We need a services instance with an Auth adapter to make this conversion
-		const FName& PresenceFrameworkAdapterInstance = USocialManager::GetPresenceFrameworkAdapterInstance();
-		if (FUniqueNetIdPtr UserId = GetV1FromCommonAccount(CommonAccountPtr.ToSharedRef(), PresenceFrameworkAdapterInstance))
+		if (FUniqueNetIdPtr UserId = GetV1FromCommonAccount(CommonAccountPtr.ToSharedRef(), USocialManager::GetPresenceFrameworkAdapterInstance()))
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_USocialToolkit_HandlePresenceReceived);
 			if (USocialUser* UpdatedUser = FindUser(UserId.ToSharedRef()))

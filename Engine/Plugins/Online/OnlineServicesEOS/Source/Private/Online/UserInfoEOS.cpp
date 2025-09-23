@@ -96,10 +96,15 @@ TOnlineAsyncOpHandle<FQueryUserInfo> FUserInfoEOS::QueryUserInfo(FQueryUserInfo:
 					Options.ExternalAccountIds = &TargetUserEasIdUtf8Str;
 					Options.ExternalAccountIdCount = 1;
 					EOS_HConnect ConnectHandle = EOS_Platform_GetConnectInterface(*GetServices<FOnlineServicesEOS>().GetEOSPlatformHandle());
+
+					GetServices<FOnlineServicesEpicCommon>().AddEOSSDKFastTick(Op);
+
 					EOS_Async(EOS_Connect_QueryExternalAccountMappings, ConnectHandle, Options, MoveTemp(Promise));
 				})
 				.Then([this](TOnlineAsyncOp<FQueryUserInfo>& Op, const EOS_Connect_QueryExternalAccountMappingsCallbackInfo* CallbackInfo) mutable
 				{
+					GetServices<FOnlineServicesEpicCommon>().RemoveEOSSDKFastTick(Op);
+
 					if (CallbackInfo->ResultCode != EOS_EResult::EOS_Success)
 					{
 						UE_LOG(LogOnlineServices, Warning, TEXT("EOS_Connect_QueryExternalAccountMappings failed with result=[%s]"), *LexToString(CallbackInfo->ResultCode));
@@ -132,12 +137,6 @@ TOnlineResult<FGetUserInfo> FUserInfoEOS::GetUserInfo(FGetUserInfo::Params&& Par
 		return TOnlineResult<FGetUserInfo>(Errors::InvalidParams());
 	}
 
-	EOS_UserInfo_CopyBestDisplayNameOptions Options = {};
-	Options.ApiVersion = 1;
-	UE_EOS_CHECK_API_MISMATCH(EOS_USERINFO_COPYBESTDISPLAYNAME_API_LATEST, 1);
-	Options.LocalUserId = GetEpicAccountIdChecked(Params.LocalAccountId);
-	Options.TargetUserId = TargetUserEasId;
-
 	EOS_UserInfo_BestDisplayName* EosBestDisplayName = nullptr;
 	ON_SCOPE_EXIT
 	{
@@ -147,9 +146,7 @@ TOnlineResult<FGetUserInfo> FUserInfoEOS::GetUserInfo(FGetUserInfo::Params&& Par
 		}
 	};
 
-	EOS_EResult EosResult = EOS_UserInfo_CopyBestDisplayName(UserInfoHandle, &Options, &EosBestDisplayName);
-
-	if (EosResult == EOS_EResult::EOS_UserInfo_BestDisplayNameIndeterminate)
+	auto CopyBestDisplayNameWithPlatform = [this, &Params, TargetUserEasId](EOS_UserInfo_BestDisplayName** EosBestDisplayName)
 	{
 		EOS_UserInfo_CopyBestDisplayNameWithPlatformOptions WithPlatformOptions = {};
 		WithPlatformOptions.ApiVersion = 1;
@@ -173,7 +170,28 @@ TOnlineResult<FGetUserInfo> FUserInfoEOS::GetUserInfo(FGetUserInfo::Params&& Par
 		
 		WithPlatformOptions.TargetPlatformType = OnlinePlatformType;
 
-		EosResult = EOS_UserInfo_CopyBestDisplayNameWithPlatform(UserInfoHandle, &WithPlatformOptions, &EosBestDisplayName);
+		return EOS_UserInfo_CopyBestDisplayNameWithPlatform(UserInfoHandle, &WithPlatformOptions, EosBestDisplayName);
+	};
+
+	EOS_EResult EosResult;
+	if (Params.DisplayNamePlatform.IsSet())
+	{
+		EosResult = CopyBestDisplayNameWithPlatform(&EosBestDisplayName);
+	}
+	else
+	{
+		EOS_UserInfo_CopyBestDisplayNameOptions Options = {};
+		Options.ApiVersion = 1;
+		UE_EOS_CHECK_API_MISMATCH(EOS_USERINFO_COPYBESTDISPLAYNAME_API_LATEST, 1);
+		Options.LocalUserId = GetEpicAccountIdChecked(Params.LocalAccountId);
+		Options.TargetUserId = TargetUserEasId;
+
+		EosResult = EOS_UserInfo_CopyBestDisplayName(UserInfoHandle, &Options, &EosBestDisplayName);
+
+		if (EosResult == EOS_EResult::EOS_UserInfo_BestDisplayNameIndeterminate)
+		{
+			EosResult = CopyBestDisplayNameWithPlatform(&EosBestDisplayName);
+		}
 	}
 
 	if(EosResult != EOS_EResult::EOS_Success)

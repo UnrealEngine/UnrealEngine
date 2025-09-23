@@ -423,7 +423,7 @@ bool FSocialUserList::EvaluateUserPresence(const USocialUser& User, ESocialSubsy
 			if (GetCachedPresenceResult.IsOk())
 			{
 				const TSharedRef<const FUserPresence> CachedPresence = GetCachedPresenceResult.GetOkValue().Presence;
-				bIsOnline = CachedPresence->Status == UE::Online::EUserPresenceStatus::Online;
+				bIsOnline = CachedPresence->Status != UE::Online::EUserPresenceStatus::Offline;
 				bIsPlayingThisGame = CachedPresence->GameStatus == UE::Online::EUserPresenceGameStatus::PlayingThisGame;
 			}
 		}
