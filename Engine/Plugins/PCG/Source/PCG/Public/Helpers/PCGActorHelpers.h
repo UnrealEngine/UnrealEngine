@@ -231,7 +231,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/**
 	 * Return the grid cell coordinates on the PCG partition grid given a position and the grid size.
 	 */
-	static UE_API FIntVector GetCellCoord(FVector InPosition, int InGridSize, bool bUse2DGrid);
+	static UE_API FIntVector GetCellCoord(FVector InPosition, uint32 InGridSize, bool bUse2DGrid);
 
 	/**
 	 * Return the center of the PCG partition grid cell given a position and the grid size.
