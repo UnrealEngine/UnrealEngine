@@ -57,9 +57,9 @@ bool UPlayMoverMontageCallbackProxy::PlayMoverMontage(
 
 				// Queue a layered move to perform the same anim root motion over the same time span
 				TSharedPtr<FLayeredMove_AnimRootMotion> AnimRootMotionMove = MakeShared<FLayeredMove_AnimRootMotion>();
-				AnimRootMotionMove->Montage = MontageToPlay;
-				AnimRootMotionMove->PlayRate = PlayRate;
-				AnimRootMotionMove->StartingMontagePosition = StartingMontagePosition;
+				AnimRootMotionMove->MontageState.Montage = MontageToPlay;
+				AnimRootMotionMove->MontageState.PlayRate = PlayRate;
+				AnimRootMotionMove->MontageState.StartingMontagePosition = StartingMontagePosition;
 				
 				float RemainingUnscaledMontageSeconds(0.f);
 

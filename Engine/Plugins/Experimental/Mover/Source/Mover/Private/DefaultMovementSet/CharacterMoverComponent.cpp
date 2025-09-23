@@ -2,6 +2,9 @@
 
 #include "DefaultMovementSet/CharacterMoverComponent.h"
 
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "DefaultMovementSet/InstantMovementEffects/BasicInstantMovementEffects.h"
 #include "DefaultMovementSet/Modes/FallingMode.h"
 #include "DefaultMovementSet/Modes/FlyingMode.h"
@@ -9,6 +12,7 @@
 #include "DefaultMovementSet/Settings/CommonLegacyMovementSettings.h"
 #include "MoveLibrary/FloorQueryUtils.h"
 #include "MoveLibrary/MovementUtils.h"
+
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterMoverComponent)
 
@@ -27,6 +31,8 @@ void UCharacterMoverComponent::BeginPlay()
 	Super::BeginPlay();
 
 	OnHandlerSettingChanged();
+
+	OnPostFinalize.AddDynamic(this, &UCharacterMoverComponent::OnMoverPostFinalize);
 }
 
 bool UCharacterMoverComponent::GetHandleJump() const
@@ -198,6 +204,11 @@ void UCharacterMoverComponent::OnMoverPreSimulationTick(const FMoverTimeStep& Ti
 	}
 }
 
+void UCharacterMoverComponent::OnMoverPostFinalize(const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
+{
+	UpdateSyncedMontageState(GetLastTimeStep(), SyncState, AuxState);
+}
+
 void UCharacterMoverComponent::OnHandlerSettingChanged()
 {
 	const bool bIsHandlingAnySettings = bHandleJump || bHandleStanceChanges;
@@ -209,5 +220,71 @@ void UCharacterMoverComponent::OnHandlerSettingChanged()
 	else
 	{
 		OnPreSimulationTick.RemoveDynamic(this, &UCharacterMoverComponent::OnMoverPreSimulationTick);
+	}
+}
+
+void UCharacterMoverComponent::UpdateSyncedMontageState(const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
+{
+	if (GetOwnerRole() == ROLE_SimulatedProxy)
+	{
+		const FLayeredMove_MontageStateProvider* MontageStateProvider = static_cast<const FLayeredMove_MontageStateProvider*>(SyncState.LayeredMoves.FindActiveMove(FLayeredMove_MontageStateProvider::StaticStruct()));
+
+		bool bShouldStopSyncedMontage = false;
+		bool bShouldStartNewMontage = false;
+		FMoverAnimMontageState NewMontageState;
+
+		if (SyncedMontageState.Montage)
+		{
+			if (MontageStateProvider)
+			{
+				NewMontageState = MontageStateProvider->GetMontageState();
+
+				if (NewMontageState.Montage != SyncedMontageState.Montage)
+				{
+					bShouldStartNewMontage = true;
+					bShouldStopSyncedMontage = true;
+				}
+			}
+			else
+			{
+				bShouldStopSyncedMontage = true;
+			}
+		}
+		else // We aren't actively syncing a montage state yet
+		{
+			if (MontageStateProvider)
+			{
+				// We have just received a montage state to sync against
+				NewMontageState = MontageStateProvider->GetMontageState();
+				bShouldStartNewMontage = true;
+			}
+		}
+
+		if (bShouldStopSyncedMontage || bShouldStartNewMontage)
+		{
+			const USkeletalMeshComponent* MeshComp = Cast<USkeletalMeshComponent>(GetPrimaryVisualComponent());
+			UAnimInstance* MeshAnimInstance = MeshComp ? MeshComp->GetAnimInstance() : nullptr;
+
+			if (bShouldStopSyncedMontage)
+			{
+				if (MeshAnimInstance)
+				{
+					MeshAnimInstance->Montage_Stop(SyncedMontageState.Montage->GetDefaultBlendOutTime(), SyncedMontageState.Montage);
+				}
+
+				SyncedMontageState.Reset();
+			}
+
+			if (bShouldStartNewMontage && NewMontageState.Montage && MeshAnimInstance)
+			{
+				const float StartPosition = NewMontageState.StartingMontagePosition + (FMath::Max(0.0f, (TimeStep.BaseSimTimeMs - MontageStateProvider->StartSimTimeMs) * 0.001f) * NewMontageState.PlayRate);
+				const float PlaySeconds = MeshAnimInstance->Montage_Play(NewMontageState.Montage, NewMontageState.PlayRate, EMontagePlayReturnType::MontageLength, StartPosition);
+
+				if (PlaySeconds > 0.0f)
+				{
+					SyncedMontageState = NewMontageState;	// only consider us sync'd if the montage actually started
+				}
+			}
+		}
 	}
 }
