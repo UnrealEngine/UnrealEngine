@@ -226,8 +226,8 @@ void UInheritableComponentHandler::ValidateTemplates()
 	for (int32 Index = 0; Index < Records.Num();)
 	{
 		bool bIsValidAndNecessary = false;
+		FComponentOverrideRecord& Record = Records[Index];
 		{
-			FComponentOverrideRecord& Record = Records[Index];
 			FComponentKey& ComponentKey = Record.ComponentKey;
 			
 			FName VarName = ComponentKey.GetSCSVariableName();
@@ -253,16 +253,6 @@ void UInheritableComponentHandler::ValidateTemplates()
 					if (Record.ComponentTemplate)
 					{
 						Record.ComponentTemplate->SetFlags(RF_Transient);
-#if WITH_EDITOR
-                        // Mark the export as invalid to ensure the loader won't reload the object, 
-                        // should the package owning this object be reloaded.
-                        // Note, Rename will remove the renamed object's linker when moving to a new package so invalidate the export beforehand
-						FLinkerLoad::InvalidateExport(Record.ComponentTemplate);
-						// in editor, move the component template aside so its name is free:
-						Record.ComponentTemplate->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
-						Record.ComponentTemplate->ClearFlags(RF_Standalone);
-						Record.ComponentTemplate->RemoveFromRoot();
-#endif // WITH_EDITOR
 						UnnecessaryComponents.AddUnique(Record.ComponentTemplate);
 					}
 
@@ -283,6 +273,16 @@ void UInheritableComponentHandler::ValidateTemplates()
 		}
 		else
 		{
+#if WITH_EDITOR
+			// Mark the export as invalid to ensure the loader won't reload the object, 
+			// should the package owning this object be reloaded.
+			// Note, Rename will remove the renamed object's linker when moving to a new package so invalidate the export beforehand
+			FLinkerLoad::InvalidateExport(Record.ComponentTemplate);
+			// in editor, move the component template aside so its name is free:
+			Record.ComponentTemplate->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
+			Record.ComponentTemplate->ClearFlags(RF_Standalone);
+			Record.ComponentTemplate->RemoveFromRoot();
+#endif // WITH_EDITOR
 			Records.RemoveAtSwap(Index);
 		}
 	}
