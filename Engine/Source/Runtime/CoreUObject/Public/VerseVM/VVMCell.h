@@ -4,6 +4,8 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "Async/ExternalMutex.h"
+#include "Async/IntrusiveMutex.h"
 #include "Containers/StringFwd.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
@@ -248,6 +250,32 @@ public:
 };
 
 static_assert(sizeof(VCell) <= 8);
+
+/** Each VCell contains an internal mutex byte. `FCellUniqueLock` locks that mutex within a scope. */
+template <UE::CIntrusiveMutexParams ParamsType>
+class FExternalUniqueLock
+{
+	using StateType = UE::TIntrusiveMutexStateType_T<ParamsType>;
+
+public:
+	UE_NONCOPYABLE(FExternalUniqueLock);
+
+	[[nodiscard]] explicit FExternalUniqueLock(std::atomic<StateType>& InState)
+		: ExternalMutex(InState)
+	{
+		ExternalMutex.Lock();
+	}
+
+	~FExternalUniqueLock()
+	{
+		ExternalMutex.Unlock();
+	}
+
+private:
+	UE::TExternalMutex<ParamsType> ExternalMutex;
+};
+
+using FCellUniqueLock = FExternalUniqueLock<Private::VCellMutexParams>;
 
 /// `VHeapValue` represents Verse-facing values, while `VCell` represents VM-internal structures.
 // To be or not to be ...
