@@ -8941,13 +8941,17 @@ private:
             return {};
         }
 
-        const CTypeBase* VarType = DataDefAst->_DataMember->GetType()->GetNormalType().AsChecked<CPointerType>().NegativeValueType();
-        if (!VarType->CanBeCustomAccessorDataType())
+        const STypePair VarType = {
+            DataDefAst->_DataMember->GetType()->GetNormalType().AsChecked<CPointerType>().NegativeValueType(),
+            DataDefAst->_DataMember->GetType()->GetNormalType().AsChecked<CPointerType>().PositiveValueType()
+        };
+
+        if (!VarType.Positive->CanBeCustomAccessorDataType())
         {
             AppendGlitch(*DataDefAst,
                          EDiagnostic::ErrSemantic_Unimplemented,
                          CUTF8String("The type `%s` does not support `<getter(...)>` and `<setter(...)>` attributes.",
-                                     VarType->AsCode().AsCString()));
+                                     VarType.Positive->AsCode().AsCString()));
             return {};
         }
 
@@ -8979,7 +8983,7 @@ private:
             FFieldNode* Parent{};
             int Depth{};
             const CTypeBase* InputType{};
-            const CTypeBase* OutputType{};
+            STypePair OutputType;
         };
 
         TArray<TUPtr<FFieldNode>> AllNodes;
@@ -8995,7 +8999,7 @@ private:
             TArray<FFieldNode*> Remaining;
 
             auto&& MakeNode =
-                [&AllNodes, &Remaining, &LevelInputs, &LevelOutputs](FFieldNode* Parent, int Depth, const CTypeBase* Input, const CTypeBase* Output)
+                [&AllNodes, &Remaining, &LevelInputs, &LevelOutputs](FFieldNode* Parent, int Depth, const CTypeBase* Input, STypePair Output)
             {
                 auto Node = TUPtr<FFieldNode>::New();
                 Remaining.Add(Node.Get());
@@ -9008,7 +9012,7 @@ private:
                 {
                     using TypePtr = const CTypeBase*;
                     LevelInputs.FindOrInsert(int{Depth})._Value.Insert(TypePtr{Input});
-                    LevelOutputs.FindOrInsert(int{Depth})._Value.Insert(TypePtr{Output});
+                    LevelOutputs.FindOrInsert(int{Depth})._Value.Insert(TypePtr{Output.Negative});
                 }
             };
 
@@ -9025,22 +9029,22 @@ private:
                     InnermostAccess = Node;
                 }
 
-                if (const auto* Array = Node->OutputType->GetNormalType().AsNullable<CArrayType>())
+                if (const auto* Array = Node->OutputType.Positive->GetNormalType().AsNullable<CArrayType>())
                 {
-                    MakeNode(Node, NewDepth, _Program->_intType, Array->GetElementType());
+                    MakeNode(Node, NewDepth, _Program->_intType, STypePair{Array->GetElementType(), Array->GetElementType()});
                 }
-                else if (const auto* Map = Node->OutputType->GetNormalType().AsNullable<CMapType>())
+                else if (const auto* Map = Node->OutputType.Positive->GetNormalType().AsNullable<CMapType>())
                 {
-                    MakeNode(Node, NewDepth, Map->GetKeyType(), Map->GetValueType());
+                    MakeNode(Node, NewDepth, Map->GetKeyType(), STypePair{Map->GetValueType(), Map->GetValueType()});
                 }
-                else if (const auto* Class = Node->OutputType->GetNormalType().AsNullable<CClass>();
+                else if (const auto* Class = Node->OutputType.Positive->GetNormalType().AsNullable<CClass>();
                          Class && Class->IsStruct())
                 {
                     for (const auto& Field : Class->GetDefinitionsOfKind<CDataDefinition>())
                     {
                         if (Field->GetType()->CanBeCustomAccessorDataType())
                         {
-                            MakeNode(Node, NewDepth, _Program->_stringAlias->GetType(), Field->_NegativeType);
+                            MakeNode(Node, NewDepth, _Program->_stringAlias->GetType(), STypePair{Field->_NegativeType, Field->GetType()});
                         }
                     }
                 }
@@ -9055,9 +9059,9 @@ private:
                 }
 
                 if (const auto* Indexes = LevelOutputs.Find(N->Depth);
-                    Indexes && N->OutputType && Indexes->Num() > 1)
+                    Indexes && N->OutputType.Negative && Indexes->Num() > 1)
                 {
-                    N->OutputType = &_Program->_anyType;
+                    N->OutputType = STypePair{&_Program->_anyType, &_Program->_anyType};
                 }
 
                 RequiredAccessor.Insert(N, 0);
@@ -9124,21 +9128,21 @@ private:
                 }
 
                 const bool ReturnTypeOk = bSetters
-                    ? Constrain(&_Program->_voidType, Signature.GetReturnType())
-                    : Constrain(RequiredAccessor[I]->OutputType, Signature.GetReturnType());
+                    ? Constrain(Signature.GetReturnType(), &_Program->_voidType)
+                    : Constrain(Signature.GetReturnType(), RequiredAccessor[I]->OutputType.Negative);
                 if (!ReturnTypeOk)
                 {
                     AddError(EAccessorErrorType::Wrong,
                              CUTF8String("incorrect return type `%s`; expected `%s`",
                                          Signature.GetReturnType()->AsCode().AsCString(),
-                                         bSetters ? "void" : RequiredAccessor[I]->OutputType->AsCode().AsCString()));
+                                         bSetters ? "void" : RequiredAccessor[I]->OutputType.Positive->AsCode().AsCString()));
                 }
 
                 for (int J = 1; J < Signature.NumParams() - bSetters; ++J)
                 {
-                    const auto& Actual = Signature.GetParamType(J);
+                    const auto& Actual = Signature.GetParams()[J]->GetType();
                     const auto& Expected = RequiredAccessor[J]->InputType;
-                    if (!Constrain(Actual, Expected))
+                    if (!Constrain(Expected, Actual))
                     {
                         AddError(EAccessorErrorType::Wrong,
                                  CUTF8String("parameter %d has incorrect type `%s`; expected `%s`",
@@ -9150,8 +9154,8 @@ private:
                 {
                     const auto LastParamIndex = Signature.NumParams() - 1;
                     const auto& Actual = Signature.GetParamType(LastParamIndex);
-                    const auto& Expected = RequiredAccessor[I]->OutputType;
-                    if (!Constrain(Actual, Expected))
+                    const auto& Expected = RequiredAccessor[I]->OutputType.Positive;
+                    if (!Constrain(Expected, Actual))
                     {
                         AddError(EAccessorErrorType::Wrong,
                                  CUTF8String("last parameter has incorrect type `%s`; expected `%s`",
@@ -9182,11 +9186,11 @@ private:
             }
             if (bSetter)
             {
-                Result.AppendFormat(",:%s)<transacts>:void", RequiredAccessor[N]->OutputType->AsCode().AsCString());
+                Result.AppendFormat(",:%s)<transacts>:void", RequiredAccessor[N]->OutputType.Positive->AsCode().AsCString());
             }
             else
             {
-                Result.AppendFormat(")<transacts>:%s", RequiredAccessor[N]->OutputType->AsCode().AsCString());
+                Result.AppendFormat(")<transacts>:%s", RequiredAccessor[N]->OutputType.Positive->AsCode().AsCString());
             }
 
             return Result.MoveToString();
@@ -9234,7 +9238,7 @@ private:
                 {
                     WrongDefinitions.AppendFormat("\t\t- %s\n", ErrorMsg.AsCString());
                 }
-                WrongDefinitions.AppendFormat("\t\t- the type signature of this accessor should be: %s\n",
+                WrongDefinitions.AppendFormat("\t\t- the signature of this accessor should be: %s\n",
                                               RequiredAccessorAsString(Key.RequiredPos, AccessorName, Key.bSetter).AsCString());
                 break;
 
