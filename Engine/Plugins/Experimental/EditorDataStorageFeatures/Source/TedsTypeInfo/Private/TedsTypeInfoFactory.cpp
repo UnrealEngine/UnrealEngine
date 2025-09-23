@@ -199,7 +199,7 @@ void UTypeInfoFactory::AddCommonColumns(UE::Editor::DataStorage::ICoreProvider& 
 	using namespace UE::Editor::DataStorage;
 	checkf(InTypeInfo, TEXT("Attempted to add type info columns with null TypeInfo"));
 
-	DataStorage.AddColumn(TypeRowHandle, FTypedElementLabelColumn{ .Label = InTypeInfo->GetName() });
+	DataStorage.AddColumn(TypeRowHandle, FTypedElementLabelColumn{ .Label = InTypeInfo->GetDisplayNameText().ToString() });
 	DataStorage.AddColumns<FTypeInfoTag, FTypeInfoRequiresHierarchyUpdateTag>(TypeRowHandle);
 }
 
