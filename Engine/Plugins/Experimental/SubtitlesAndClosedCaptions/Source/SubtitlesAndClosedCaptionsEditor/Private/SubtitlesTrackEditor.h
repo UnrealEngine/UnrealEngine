@@ -7,9 +7,19 @@
 #include "ContentBrowserDelegates.h"
 
 struct FGuid;
+class FAssetDragDropOp;
 class FReply;
 class UMovieSceneTrack;
 class UMovieSceneSubtitlesTrack;
+class USubtitleAssetUserData;
+
+struct DragDropValidInfo
+{
+	TSharedPtr<FDragDropOperation> Operation = nullptr;
+	TSharedPtr<ISequencer> SequencerPtr = nullptr;
+	UMovieSceneSequence* FocusedSequence = nullptr;
+	TSharedPtr<FAssetDragDropOp> DragDropOp = nullptr;
+};
 
 /**
  * Tools for subtitles tracks
@@ -40,16 +50,27 @@ public:
 	virtual FText GetDisplayName() const override;
 	virtual void BuildAddTrackMenu(FMenuBuilder& MenuBuilder) override;
 	virtual TSharedPtr<SWidget> BuildOutlinerEditWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params) override;
+	virtual bool HandleAssetAdded(UObject* Asset, const FGuid& TargetObjectGuid) override;
 	virtual TSharedRef<ISequencerSection> MakeSectionInterface(UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding) override;
 	virtual bool SupportsType(TSubclassOf<UMovieSceneTrack> Type) const override;
 	virtual bool SupportsSequence(UMovieSceneSequence* InSequence) const override;
 	virtual bool OnAllowDrop(const FDragDropEvent& DragDropEvent, FSequencerDragDropParams& DragDropParams) override;
 	virtual FReply OnDrop(const FDragDropEvent& DragDropEvent, const FSequencerDragDropParams& DragDropParams) override;
 
-private:
+protected:
+	/** Delegate for AnimatablePropertyChanged in HandleAssetAdded for subtitles */
+	FKeyPropertyResult AddNewSubtitle(FFrameNumber KeyTime, class USubtitleAssetUserData* Subtitle, UMovieSceneSubtitlesTrack* InDestinationTrack, int32 RowIndex);
+	/** Delegate for AnimatablePropertyChanged in HandleAssetAdded for attached subtitles */
+	FKeyPropertyResult AddNewAttachedSubtitle(FFrameNumber KeyTime, class USubtitleAssetUserData* Subtitle, UMovieSceneSubtitlesTrack* InDestinationTrack, TArray<TWeakObjectPtr<UObject>> ObjectsToAttachTo);
 
+
+
+private:
 	TSharedRef<SWidget> BuildSubMenu(FOnAssetSelected OnAssetSelected, FOnAssetEnterPressed OnAssetEnterPressed);
 	void OnAssetSelected(const FAssetData& AssetData, UMovieSceneTrack* Track);
 	void OnAssetEnterPressed(const TArray<FAssetData>& AssetData, UMovieSceneTrack* Track);
 	void HandleAddMenuEntryExecute();
+
+	// Helper function: packages up and null-checks common info used by OnAllowDrop and OnDrop
+	bool IsDragDropValid(const FDragDropEvent& DragDropEvent, const FSequencerDragDropParams& DragDropParams, DragDropValidInfo& OutDragDropInfo);
 };

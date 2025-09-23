@@ -16,6 +16,7 @@ namespace UnrealBuildTool.Rules
 					"Blutility",
 					"LevelSequence",
 					"MovieScene",
+					"MovieSceneTools",
 					"Overlay",
 					"Sequencer",
 					"SequencerCore",
