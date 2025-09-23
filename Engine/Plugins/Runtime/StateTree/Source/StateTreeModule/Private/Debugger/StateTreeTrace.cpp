@@ -650,6 +650,7 @@ void RegisterGlobalDelegates()
 	{
 		if (TraceStatus == EStateTreeTraceStatus::TracesStarted)
 		{
+			GBufferedEvents.Reset();
 			GBufferedEvents.OnTracesStarted_GameThread();
 		}
 		// Traces are about to be stopped so allow the buffered events to react.
