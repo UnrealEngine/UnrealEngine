@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+
 #include "Transport/UdpMessageBeacon.h"
 #include "HAL/PlatformProcess.h"
 #include "UdpMessagingPrivate.h"
+#include "Common/UdpSocketSender.h"
 
 #include "HAL/Event.h"
 #include "HAL/RunnableThread.h"
@@ -20,16 +22,17 @@ const FTimespan FUdpMessageBeacon::MinimumInterval = FTimespan::FromMilliseconds
 /* FUdpMessageHelloSender structors
  *****************************************************************************/
 
-FUdpMessageBeacon::FUdpMessageBeacon(FSocket* InSocket, const FGuid& InSocketId, const FIPv4Endpoint& InMulticastEndpoint)
+FUdpMessageBeacon::FUdpMessageBeacon(FUdpSocketSender* InSocketSender, const FGuid& InSocketId, const FIPv4Endpoint& InMulticastEndpoint)
 	: BeaconInterval(MinimumInterval)
-	, LastEndpointCount(1)
+	, LastEndpointCount(0)
 	, LastHelloSent(FDateTime::MinValue())
 	, NextHelloTime(FDateTime::UtcNow())
 	, NodeId(InSocketId)
-	, Socket(InSocket)
+	, SocketSender(InSocketSender)
 	, Stopping(false)
 	, bSocketError(false)
 {
+	check(SocketSender);
 	EndpointLeftEvent = FPlatformProcess::GetSynchEventFromPool(false);
 	MulticastAddress = InMulticastEndpoint.ToInternetAddr();
 	AddLocalEndpoints();
@@ -142,23 +145,15 @@ bool FUdpMessageBeacon::SendSegment(EUdpMessageSegments SegmentType, const FTime
 		Header.SegmentType = SegmentType;
 	}
 
-	FArrayWriter Writer;
-	{
-		Writer << Header;
-		Writer << NodeId;
-	}
+	TSharedRef<FArrayWriter, ESPMode::ThreadSafe> Writer = MakeShared<FArrayWriter, ESPMode::ThreadSafe>();
 
-	int32 Sent;
+	*Writer << Header;
+	*Writer << NodeId;
 
-	if (!Socket->Wait(ESocketWaitConditions::WaitForWrite, SocketWaitTime))
-	{
-		return false; // socket not ready for sending
-	}
-
-	if (!Socket->SendTo(Writer.GetData(), Writer.Num(), Sent, *MulticastAddress))
+	if (!SocketSender->Send(Writer, MulticastAddress))
 	{
 		bSocketError = true;
-		return false; // send failed
+		return false;
 	}
 
 	return true;
@@ -176,28 +171,21 @@ bool FUdpMessageBeacon::SendPing(const FTimespan& SocketWaitTime)
 	}
 	uint8 ActualProtocolVersion = UDP_MESSAGING_TRANSPORT_PROTOCOL_VERSION;
 
-	FArrayWriter Writer;
+	TSharedRef<FArrayWriter, ESPMode::ThreadSafe> Writer = MakeShared<FArrayWriter, ESPMode::ThreadSafe>();
 	{
-		Writer << Header;
-		Writer << NodeId;
-		Writer << ActualProtocolVersion; // Send our actual Protocol version as part of the ping message
+		*Writer << Header;
+		*Writer << NodeId;
+		*Writer << ActualProtocolVersion; // Send our actual Protocol version as part of the ping message
 	}
 
 
-	if (!Socket->Wait(ESocketWaitConditions::WaitForWrite, SocketWaitTime))
-	{
-		return false; // socket not ready for sending
-	}
-
-	int32 Sent;
 	bool Result = true;
 	for (const auto& StaticAddress : StaticAddresses)
 	{
-		if (!Socket->SendTo(Writer.GetData(), Writer.Num(), Sent, *StaticAddress))
+		if (!SocketSender->Send(Writer, StaticAddress))
 		{	
 			Result = false; // send failed
 		}
-
 	}
 	return Result;
 }
@@ -213,7 +201,6 @@ void FUdpMessageBeacon::Update(const FDateTime& CurrentTime, const FTimespan& So
 	}
 
 	BeaconInterval = FMath::Max(MinimumInterval, IntervalPerEndpoint * LastEndpointCount);
-
 	if (SendSegment(EUdpMessageSegments::Hello, SocketWaitTime))
 	{
 		NextHelloTime = CurrentTime + BeaconInterval;

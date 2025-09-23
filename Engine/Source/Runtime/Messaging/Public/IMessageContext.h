@@ -186,8 +186,12 @@ enum class EMessageFlags : uint32
 {
 	/** No special flags */
 	None = 0,
+		
 	/** Guarantee that this message is delivered */
 	Reliable = 1 << 0,
+		
+	/** Trace this object through the transport on message bus. Only supported if the underlying transport handles the flag. */
+	Traced = 1 << 1
 };
 ENUM_CLASS_FLAGS(EMessageFlags);
 

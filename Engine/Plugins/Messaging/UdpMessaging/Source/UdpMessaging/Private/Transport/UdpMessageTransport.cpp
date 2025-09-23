@@ -17,6 +17,10 @@
 #include "Transport/UdpMessageProcessor.h"
 #include "UdpMessageProcessor.h"
 
+#if PLATFORM_DESKTOP
+#include "UdpMessageProcessorLogger.h"
+#endif
+
 /* FUdpMessageTransport structors
  *****************************************************************************/
 
@@ -133,6 +137,12 @@ void FUdpMessageTransport::OnAppPreExit()
 {
 	if (MessageProcessor)
 	{
+#if PLATFORM_DESKTOP
+		if (MessageLogger)
+		{
+			MessageLogger->StopLogging();
+		}
+#endif
 		MessageProcessor->WaitAsyncTaskCompletion();
 	}
 }
@@ -372,6 +382,7 @@ bool FUdpMessageTransport::StartTransport(IMessageTransportHandler& Handler)
 		UnicastReceiver->SetMaxReadBufferSize(2048);
 		UnicastReceiver->Start();
 	}
+	MessageLogger = MakeUnique<FUdpMessageProcessorLogger>(UnicastEndpoint, UnicastSocket ? UnicastSocket->GetPortNo() : 0, MessageProcessor);
 #endif
 
 	UE_LOG(LogUdpMessaging, Verbose, TEXT("Started Transport"));

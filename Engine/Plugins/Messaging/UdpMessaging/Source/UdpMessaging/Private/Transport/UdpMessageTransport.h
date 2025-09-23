@@ -23,6 +23,7 @@ class IMessageAttachment;
 class IMessageContext;
 class IMessageTransportHandler;
 class ISocketSubsystem;
+struct FUdpMessageProcessorLogger;
 
 struct FGuid;
 
@@ -191,4 +192,9 @@ private:
 
 	/** Async task queue for running deserialization of reassembled messages. */
 	TUniquePtr<UE::Tasks::FTaskConcurrencyLimiter> DeserializationTasks;
+
+#if PLATFORM_DESKTOP
+	/** Logging class to enable inspection of message data. */
+	TUniquePtr<FUdpMessageProcessorLogger> MessageLogger;
+#endif
 };

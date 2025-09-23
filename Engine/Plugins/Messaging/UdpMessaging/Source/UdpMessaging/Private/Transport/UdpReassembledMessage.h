@@ -298,6 +298,12 @@ public:
 		}
 	}
 
+	/** True if this message is reliably delivered. */
+	const bool IsReliable() const
+	{
+		return EnumHasAnyFlags(GetFlags(), EMessageFlags::Reliable);
+	}
+
 	/**
 	 * Indicates whether or not this message was found to be malformed.
 	 * Once we detect a message is malformed, we will not attempt to process any data for it.
