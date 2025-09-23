@@ -331,7 +331,8 @@ namespace UsdUtils
 		TextureGroup Group = TEXTUREGROUP_World,
 		EObjectFlags Flags = RF_Public | RF_Standalone | RF_Transactional,
 		UObject* Outer = GetTransientPackage(),
-		bool bForceLinear = false
+		bool bForceLinear = false,
+		bool bIsUDIMPath = false
 	);
 
 	/** Checks if this texture needs virtual textures and emits a warning if it is disabled for the project */
