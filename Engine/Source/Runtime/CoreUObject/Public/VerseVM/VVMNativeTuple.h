@@ -5,16 +5,6 @@
 #include "Templates/IsConstructible.h"
 #include "Templates/UnrealTemplate.h" // Forward
 
-// Allows simpler form of initializer list such as example below.
-// This warning is no longer enabled in GCC's -Wall (for C++ mode), as of 4.8
-// See http://gcc.gnu.org/bugzilla/show_bug.cgi?id=25137 for more info.
-#if defined(__clang__)
-#pragma clang diagnostic ignored "-Wmissing-braces"
-#endif
-#ifdef __GNUC__
-#pragma GCC diagnostic ignored "-Wmissing-braces"
-#endif
-
 namespace Verse
 {
 
