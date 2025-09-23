@@ -24,7 +24,7 @@ FMovieSceneSequenceTransform FMovieSceneSectionTimingParametersSeconds::MakeTran
 
 	// ----------------------------------------------------------------------------
 	// First things first, subtract the section start bound
-	AddPositionInOuterAsOffset(Result, -OuterRange.GetLowerBoundValue());
+	AddPositionInOuterAsOffset(Result, OuterRange);
 
 	// ----------------------------------------------------------------------------
 	// Time warp
@@ -59,8 +59,21 @@ FMovieSceneSequenceTransform FMovieSceneSectionTimingParametersSeconds::MakeTran
 	return Result;
 }
 
-void FMovieSceneSectionTimingParametersSeconds::AddPositionInOuterAsOffset(FMovieSceneSequenceTransform& Transform, const FFrameTime& Offset) const
+void FMovieSceneSectionTimingParametersSeconds::AddOffset(FMovieSceneSequenceTransform& Transform, const FFrameTime& Offset) const
 {
+	Transform.Add(FMovieSceneTimeTransform(Offset));
+}
+
+void FMovieSceneSectionTimingParametersSeconds::AddPositionInOuterAsOffset(FMovieSceneSequenceTransform& Transform, const TRange<FFrameNumber>& OuterRange) const
+{
+	const FFrameNumber Offset = -OuterRange.GetLowerBoundValue();
+	if (bClampToOuterRange)
+	{
+		FMovieSceneTimeWarpVariant Clamp;
+		Clamp.Set(FMovieSceneTimeWarpClamp{ OuterRange.Size<FFrameNumber>() });
+		Transform.Add(Offset, MoveTemp(Clamp));
+	}
+
 	Transform.Add(FMovieSceneTimeTransform(Offset));
 }
 
@@ -92,7 +105,7 @@ void FMovieSceneSectionTimingParametersSeconds::AddLoopingOrClampingAndReverse(F
 		Loop.Set(FMovieSceneTimeWarpLoopFloat{ static_cast<float>(Duration) });
 		Result.Add(FFrameTime::FromDecimal(Offset), MoveTemp(Loop));
 	}
-	else if (bClamp)
+	else if (bClampToInnerRange)
 	{
 		// Clamp
 		FMovieSceneTimeWarpVariant Clamp;
@@ -117,7 +130,7 @@ FMovieSceneSequenceTransform FMovieSceneSectionTimingParametersFrames::MakeTrans
 
 	// ----------------------------------------------------------------------------
 	// First things first, subtract the section start bound
-	AddPositionInOuterAsOffset(Result, -OuterRange.GetLowerBoundValue());
+	AddPositionInOuterAsOffset(Result, OuterRange);
 
 	// ----------------------------------------------------------------------------
 	// Time warp
@@ -152,8 +165,21 @@ FMovieSceneSequenceTransform FMovieSceneSectionTimingParametersFrames::MakeTrans
 	return Result;
 }
 
-void FMovieSceneSectionTimingParametersFrames::AddPositionInOuterAsOffset(FMovieSceneSequenceTransform& Transform, const FFrameTime& Offset) const
+void FMovieSceneSectionTimingParametersFrames::AddOffset(FMovieSceneSequenceTransform& Transform, const FFrameTime& Offset) const
 {
+	Transform.Add(FMovieSceneTimeTransform(Offset));
+}
+
+void FMovieSceneSectionTimingParametersFrames::AddPositionInOuterAsOffset(FMovieSceneSequenceTransform& Transform, const TRange<FFrameNumber>& OuterRange) const
+{
+	const FFrameNumber Offset = -OuterRange.GetLowerBoundValue();
+	if (bClampToOuterRange)
+	{
+		FMovieSceneTimeWarpVariant Clamp;
+		Clamp.Set(FMovieSceneTimeWarpClamp{ OuterRange.Size<FFrameNumber>() });
+		Transform.Add(Offset, MoveTemp(Clamp));
+	}
+
 	Transform.Add(FMovieSceneTimeTransform(Offset));
 }
 
@@ -183,7 +209,7 @@ void FMovieSceneSectionTimingParametersFrames::AddLoopingOrClampingAndReverse(FM
 		Loop.Set(FMovieSceneTimeWarpLoop{ Duration });
 		Result.Add(Offset, MoveTemp(Loop));
 	}
-	else if (bClamp)
+	else if (bClampToInnerRange)
 	{
 		// Clamp
 		FMovieSceneTimeWarpVariant Clamp;
