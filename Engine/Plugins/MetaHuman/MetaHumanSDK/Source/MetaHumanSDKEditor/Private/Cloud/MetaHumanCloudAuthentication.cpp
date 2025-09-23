@@ -131,7 +131,7 @@ namespace UE::MetaHuman::Authentication
 		FScopedCallbackContext ScopedCallbackContext(Info);
 		FClientState* ClientState = ScopedCallbackContext->ClientState;
 		check(ClientState);
-		if (ClientState->OuterClient.IsValid())
+		if (ClientState && ClientState->OuterClient.IsValid())
 		{
 			if (Info->ResultCode == EOS_EResult::EOS_Success)
 			{
@@ -149,7 +149,7 @@ namespace UE::MetaHuman::Authentication
 		FScopedCallbackContext ScopedCallbackContext(Info);
 		FClientState* ClientState = ScopedCallbackContext->ClientState;
 		check(ClientState);
-		if (ClientState->OuterClient.IsValid())
+		if (ClientState && ClientState->OuterClient.IsValid())
 		{
 			if (Info->ResultCode == EOS_EResult::EOS_Success)
 			{
@@ -176,7 +176,7 @@ namespace UE::MetaHuman::Authentication
 		FScopedCallbackContext ScopedCallbackContext(Info);
 		FClientState* ClientState = ScopedCallbackContext->ClientState;
 		check(ClientState);
-		if (ClientState->OuterClient.IsValid())
+		if (ClientState && ClientState->OuterClient.IsValid())
 		{
 			const EOS_EResult ResultCode = Info->ResultCode;
 			switch (ResultCode)
@@ -206,13 +206,13 @@ namespace UE::MetaHuman::Authentication
 					const FTCHARToUTF8 Utf8UserAuthToken(*UserAuthToken);
 					EOS_Auth_Token_Release(UserAuthTokenPtr);
 
-					EOS_Connect_Credentials* Credentials = new EOS_Connect_Credentials;
-					Credentials->ApiVersion = EOS_CONNECT_CREDENTIALS_API_LATEST;
-					Credentials->Token = Utf8UserAuthToken.Get();
-					Credentials->Type = EOS_EExternalCredentialType::EOS_ECT_EPIC;
+					EOS_Connect_Credentials Credentials = {};
+					Credentials.ApiVersion = EOS_CONNECT_CREDENTIALS_API_LATEST;
+					Credentials.Token = Utf8UserAuthToken.Get();
+					Credentials.Type = EOS_EExternalCredentialType::EOS_ECT_EPIC;
 					EOS_Connect_LoginOptions LoginOptions = {};
 					LoginOptions.ApiVersion = EOS_CONNECT_LOGIN_API_LATEST;
-					LoginOptions.Credentials = Credentials;
+					LoginOptions.Credentials = &Credentials;
 					LoginOptions.UserLoginInfo = nullptr;
 					
 					EOS_HConnect ConnectHandle = EOS_Platform_GetConnectInterface(*ClientState->PlatformHandle);
@@ -279,7 +279,7 @@ namespace UE::MetaHuman::Authentication
 
 		FClientState* ClientState = CallbackContext->ClientState;
 		check(ClientState);
-		if (ClientState->OuterClient.IsValid())
+		if (ClientState && ClientState->OuterClient.IsValid())
 		{
 			if (Data->ResultCode == EOS_EResult::EOS_Success)
 			{
