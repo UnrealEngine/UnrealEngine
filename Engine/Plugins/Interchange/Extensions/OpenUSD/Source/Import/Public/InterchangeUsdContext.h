@@ -46,6 +46,8 @@ public:
 	// Properly releases the reference to the current stage cache, whether owned or not (deleting it if owned)
 	void ReleaseInfoCache();
 
+	void Reset();
+
 private:
 	// We never store the stage itself, but only it's Id within the UsdUtils' singleton StageCache.
 	// The intent here is to allow Python stages to be passed in and manipulated via Python in case of Python imports or pipelines.

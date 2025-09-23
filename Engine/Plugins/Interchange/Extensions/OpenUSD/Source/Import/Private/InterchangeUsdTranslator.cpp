@@ -6517,38 +6517,37 @@ bool UInterchangeUSDTranslator::Translate(UInterchangeBaseNodeContainer& NodeCon
 #endif	  // USE_USD_SDK
 }
 
-void UInterchangeUSDTranslator::ReleaseSource()
+void UInterchangeUSDTranslator::ImportFinish()
 {
-#if USE_USD_SDK
-	UE::InterchangeUsdTranslator::Private::UInterchangeUSDTranslatorImpl* ImplPtr = Impl.Get();
-	if (ImplPtr)
-	{
-		ImplPtr->TranslationContext.Reset();	// This holds a reference to the stage
-		ImplPtr->UsdStage = UE::FUsdStage{};
-		ImplPtr->InfoCache = nullptr;
-		ImplPtr->CurrentTrackSet = nullptr;
-
-		{
-			FWriteScopeLock Lock{ImplPtr->PrimPathToVariantToStageLock};
-			ImplPtr->PrimPathToVariantToStage.Reset();
-		}
-	}
-#endif	  // USE_USD_SDK
-
+	// These objects are only set by Translate so they are released here instead of ReleaseSource
 	if (TranslatorSettings)
 	{
 		TranslatorSettings->ClearFlags(RF_Standalone);
 		TranslatorSettings = nullptr;
 	}
-}
 
-void UInterchangeUSDTranslator::ImportFinish()
-{
 #if USE_USD_SDK
+	// The USD context is caching the stage so it must be released once the import is done
+	UInterchangeUsdContext* ContextObject = Cast<UInterchangeUsdContext>(SourceData->GetContextObjectByTag(UE::Interchange::USD::USDContextTag));
+	if (ContextObject)
+	{
+		ContextObject->Reset();
+	}
+
 	UE::InterchangeUsdTranslator::Private::UInterchangeUSDTranslatorImpl* ImplPtr = Impl.Get();
 	if (!ImplPtr)
 	{
 		return;
+	}
+
+	ImplPtr->TranslationContext.Reset();	// This holds a reference to the stage
+	ImplPtr->UsdStage = UE::FUsdStage{};
+	ImplPtr->InfoCache = nullptr;
+	ImplPtr->CurrentTrackSet = nullptr;
+
+	{
+		FWriteScopeLock Lock{ ImplPtr->PrimPathToVariantToStageLock };
+		ImplPtr->PrimPathToVariantToStage.Reset();
 	}
 
 	ImplPtr->CleanUpDecompressedUSDZFolder();
