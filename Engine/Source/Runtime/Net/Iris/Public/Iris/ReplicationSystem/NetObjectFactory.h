@@ -157,11 +157,12 @@ public:
 	virtual void SubObjectCreatedFromReplication(UE::Net::FNetRefHandle RootObject, UE::Net::FNetRefHandle SubObjectCreated) {}
 
 	/**
-	 * Optional callback triggered when a subobject is about to destroyed for the owner root object managed by this factory.
-	 * This callback is called on remotes only.
+	 * Optional callback triggered when a subobject will be detached from the replication system and potentially destroyed
+	 * by it's factory in DestroyReplicatedObject. Both static and dynamic subobjects will be passed to this function.
+	 * Note that this callback is called on remotes (clients) only.
 	 * @param Context Gives access to the subobject about to be destroyed and the root object that owns him.
 	 */
-	virtual void SubObjectDestroyedFromReplication(const FDestroyedContext& Context) {}
+	virtual void SubObjectDetachedFromReplication(const FDestroyedContext& Context) {}
 
 	/**
 	 * Fetch world information about a replicated object so it can be updated in the network engine.

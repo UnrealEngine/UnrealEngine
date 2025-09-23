@@ -1189,7 +1189,7 @@ void UObjectReplicationBridge::DetachInstanceFromRemote(FNetRefHandle Handle, ER
 				DestroyContext.RootObject = NetRefHandleManager->GetReplicatedObjectInstance(DestroyedObjectData.SubObjectRootIndex);
 
 				UNetObjectFactory* RootObjectFactory = GetNetFactory(NetRefHandleManager->GetReplicatedObjectData(DestroyedObjectData.SubObjectRootIndex).NetFactoryId);
-				RootObjectFactory->SubObjectDestroyedFromReplication(DestroyContext);
+				RootObjectFactory->SubObjectDetachedFromReplication(DestroyContext);
 			}			
 
 			// Now ask the object's factory to handle the destruction
