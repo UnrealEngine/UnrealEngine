@@ -389,14 +389,9 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 	{
 		// Native field with VRestValue type: any, comparable, persistable, type, function
 		VRestValue* NativeValue = ValueProperty->ContainerPtrToValuePtr<VRestValue>(const_cast<void*>(Container));
-		if constexpr (bTransactional)
-		{
-			NativeValue->SetTransactionally(Context, Value);
-		}
-		else
-		{
+		WriteImpl<bTransactional>(Context, Base, [Context, Value, NativeValue] {
 			NativeValue->Set(Context, Value);
-		}
+		});
 		return {FOpResult::Return};
 	}
 	else if (FEnumProperty* EnumProperty = CastField<FEnumProperty>(Property))
