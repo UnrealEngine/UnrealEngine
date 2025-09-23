@@ -21,5 +21,6 @@ private:
 
 	FDelegateHandle OnPostEngineInitHandle;
 	FDelegateHandle OnAssetPostImportHandle;
+	FDelegateHandle OnPackageReloadedHandle;
 };
 
