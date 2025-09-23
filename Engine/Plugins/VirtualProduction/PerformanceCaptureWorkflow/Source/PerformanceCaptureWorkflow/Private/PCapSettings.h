@@ -119,7 +119,7 @@ public:
  * Utility object for choosing a content browser path in a message dialog.
  */
 UCLASS(Blueprintable)
-class  UPCapDialogObject : public UObject
+class UPCapDialogObject : public UObject
 {
 	GENERATED_BODY()
 
