@@ -114,10 +114,13 @@ class Uat(unrealcmd.MultiPlatformCmd):
         if not unconventional:
             return self._get_build_script()
 
+        import platform
+        arch = "x64" if platform.machine() == "AMD64" else "Arm64"
+
         variant = variant or "Debug"
         ue_context = self.get_unreal_context()
         engine_dir = ue_context.get_engine().get_dir()
-        return engine_dir / f"Source/Programs/AutomationTool/bin/{variant}/AutomationTool.exe"
+        return engine_dir / f"Source/Programs/AutomationTool/bin/{arch}/{variant}/AutomationTool.exe"
 
     def _launch_debugger(self, *args):
         self.print_info("Launching Visual Studio")

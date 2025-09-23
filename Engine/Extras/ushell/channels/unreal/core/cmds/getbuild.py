@@ -250,8 +250,7 @@ If you find multiple builds that match you will be given the option to pick one,
 
         return [{
             "name" : r["metadata"]["name"],
-            "bucket": r["bucketId"],
-            "platforms": {r["metadata"].get("cookPlatform", r["metadata"]["platform"]): r["buildId"]}, # use cook platform over platform if present as that field follows UE conventions for how the platform is called
+            "platforms": {r["metadata"].get("cookPlatform", r["metadata"]["platform"]): (r["buildId"], r["bucketId"])}, # use cook platform over platform if present as that field follows UE conventions for how the platform is called
             "buildgroup" : r["metadata"].get("buildgroup", ""),
             "commit": r["metadata"].get("commit", "")
         } for r in results]
@@ -410,7 +409,7 @@ If you find multiple builds that match you will be given the option to pick one,
         selected_build = None
         if len(found_builds) == 1:
             selected_build = next(iter(found_builds.values()))
-            selected_build_name = selected_build["name"]
+            selected_build_name = selected_build.get("buildgroup", selected_build["name"])
             print(f"Single build found, using build {selected_build_name}")
         else:
             # Ask the user to select a build
@@ -421,12 +420,11 @@ If you find multiple builds that match you will be given the option to pick one,
                 return False
 
             selected_build = found_builds[selected_build_id]
-            selected_build_name = selected_build["name"]
+            selected_build_name = selected_build.get("buildgroup", selected_build["name"])
             print(f"Using build {selected_build_name}")
 
         # build the selection of build ids to download from which buckets
-        for platform, build_id in selected_build["platforms"].items():
-            bucket = selected_build["bucket"]
+        for platform, (build_id, bucket) in selected_build["platforms"].items():
             builds_to_download.extend([(bucket, build_id, platform)])
 
         result = 0
