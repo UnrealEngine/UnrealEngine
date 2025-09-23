@@ -461,6 +461,7 @@ void FDataflowSimulationScene::AddReferencedObjects(FReferenceCollector& Collect
 	FDataflowPreviewSceneBase::AddReferencedObjects(Collector);
 
 	Collector.AddReferencedObject(SceneDescription);
+	Collector.AddReferencedObject(PreviewActor);
 }
 
 void FDataflowSimulationScene::SceneDescriptionPropertyChanged(const FName& PropertyName)
