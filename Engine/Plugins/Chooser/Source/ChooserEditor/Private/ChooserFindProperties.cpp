@@ -86,10 +86,7 @@ bool UChooserFindProperties::ShouldFilterOutAsset(const FAssetData& InAssetData,
 			}
 		}, UE::String::EParseTokensOptions::SkipEmpty);
 
-		if(bFoundMatch)
-		{
-			return false;
-		}
+		return !bFoundMatch;
 	}
 	
 	bOutIsOldAsset = true;
