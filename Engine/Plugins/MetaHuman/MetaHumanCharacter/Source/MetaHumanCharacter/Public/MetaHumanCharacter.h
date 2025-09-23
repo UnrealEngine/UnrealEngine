@@ -445,6 +445,10 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnRiggingStateChanged);
 	FOnRiggingStateChanged OnRiggingStateChanged;
 
+	/** Callback when animation is reinitialized and anim data needs a refresh */
+	DECLARE_MULTICAST_DELEGATE(FOnAnimationReinitialized);
+	FOnAnimationReinitialized OnAnimationReinitialized;
+
 	/**
 	 * Notifies that the rigging state of the character changed
 	 */

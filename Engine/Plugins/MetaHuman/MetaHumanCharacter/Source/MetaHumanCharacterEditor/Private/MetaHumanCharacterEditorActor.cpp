@@ -110,6 +110,8 @@ void AMetaHumanCharacterEditorActor::ReinitAnimation()
 		RetargetComponent->SetRetargetAsset(nullptr);
 		RetargetComponent->SetControlledMesh(nullptr);
 	}
+
+	Character->OnAnimationReinitialized.Broadcast();
 }
 
 void AMetaHumanCharacterEditorActor::ResetAnimation()

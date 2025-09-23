@@ -214,6 +214,9 @@ FMetaHumanCharacterEditorToolkit::FMetaHumanCharacterEditorToolkit(UMetaHumanCha
 
 	// Build the collection and assemble the character wardrobe items
 	MetaHumanCharacterSubsystem->RunCharacterEditorPipelineForPreview(MetaHumanCharacter);
+
+	// Initialize Preview Scene Details
+	InitPreviewSceneDetails();
 }
 
 FMetaHumanCharacterEditorToolkit::~FMetaHumanCharacterEditorToolkit()
@@ -1449,7 +1452,10 @@ TSharedRef<SDockTab> FMetaHumanCharacterEditorToolkit::SpawnTab_PreviewSceneDeta
 {
 	if(!PreviewSettingsWidget.IsValid())
 	{
-		InitPreviewSceneDetails();
+		GetPreviewSceneDescription();
+
+		SAssignNew(PreviewSettingsWidget, SMetaHumanCharacterEditorPreviewSettingsView)
+			.SettingsObject(PreviewSceneDescription.Get());
 	}
 
 	return SNew(SDockTab)
@@ -1461,15 +1467,20 @@ TSharedRef<SDockTab> FMetaHumanCharacterEditorToolkit::SpawnTab_PreviewSceneDeta
 		];
 }
 
+UMetaHumanCharacterEditorPreviewSceneDescription* FMetaHumanCharacterEditorToolkit::GetPreviewSceneDescription()
+{
+	return PreviewSceneDescription.Get();
+}
+
 void FMetaHumanCharacterEditorToolkit::InitPreviewSceneDetails()
 {
 	TNotNull<UMetaHumanCharacterEditorSubsystem*> MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	AMetaHumanInvisibleDrivingActor* DrivingActor = MetaHumanCharacterSubsystem->GetInvisibleDrivingActor(MetaHumanCharacter);
 
-	UMetaHumanCharacterEditorPreviewSceneDescription* SceneDescription = NewObject<UMetaHumanCharacterEditorPreviewSceneDescription>(MetaHumanCharacter);
+	PreviewSceneDescription = TStrongObjectPtr(NewObject<UMetaHumanCharacterEditorPreviewSceneDescription>(MetaHumanCharacter));
 	
-	SceneDescription->OnAnimationControllerChanged.BindLambda([DrivingActor](EMetaHumanCharacterAnimationController AnimationController, UAnimSequence* FaceAnimSequence, UAnimSequence* BodyAnimSequence)
+	PreviewSceneDescription->OnAnimationControllerChanged.BindLambda([DrivingActor](EMetaHumanCharacterAnimationController AnimationController, UAnimSequence* FaceAnimSequence, UAnimSequence* BodyAnimSequence)
 		{
 			switch (AnimationController)
 			{
@@ -1492,69 +1503,66 @@ void FMetaHumanCharacterEditorToolkit::InitPreviewSceneDetails()
 			}
 		});
 
-	SceneDescription->OnAnimationChanged.BindLambda([DrivingActor](UAnimSequence* FaceAnimSequence, UAnimSequence* BodyAnimSequence)
+	PreviewSceneDescription->OnAnimationChanged.BindLambda([DrivingActor](UAnimSequence* FaceAnimSequence, UAnimSequence* BodyAnimSequence)
 	{
 			DrivingActor->SetAnimation(FaceAnimSequence, BodyAnimSequence);
 	});
 
-	SceneDescription->OnPlayRateChanged.BindLambda([DrivingActor](float NewPlayRate)
+	PreviewSceneDescription->OnPlayRateChanged.BindLambda([DrivingActor](float NewPlayRate)
 	{
 			DrivingActor->SetAnimationPlayRate(NewPlayRate);
 	});
 
-	SceneDescription->OnLiveLinkSubjectChanged.BindLambda([DrivingActor](FLiveLinkSubjectName LiveLinkSubjectName)
+	PreviewSceneDescription->OnLiveLinkSubjectChanged.BindLambda([DrivingActor](FLiveLinkSubjectName LiveLinkSubjectName)
 		{
 			DrivingActor->SetLiveLinkSubjectNameChanged(LiveLinkSubjectName);
 		});
 
-	SceneDescription->OnPreviewModeChanged.BindLambda([MetaHumanCharacter, MetaHumanCharacterSubsystem](EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterial)
+	PreviewSceneDescription->OnPreviewModeChanged.BindLambda([MetaHumanCharacter, MetaHumanCharacterSubsystem](EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterial)
 		{
 			MetaHumanCharacterSubsystem->UpdateCharacterPreviewMaterial(MetaHumanCharacter, InPreviewMaterial);
 		});
 
 	// Initialize Animation on Editor start
-	SceneDescription->BodyAnimationType = EMetaHumanAnimationType::TemplateAnimation;
-	SceneDescription->FaceAnimationType = EMetaHumanAnimationType::TemplateAnimation;
-	SceneDescription->PlayRate = 1.f;
+	PreviewSceneDescription->BodyAnimationType = EMetaHumanAnimationType::TemplateAnimation;
+	PreviewSceneDescription->FaceAnimationType = EMetaHumanAnimationType::TemplateAnimation;
+	PreviewSceneDescription->PlayRate = 1.f;
 
 	if (MetaHumanCharacterSubsystem->GetRiggingState(MetaHumanCharacter) != EMetaHumanCharacterRigState::Rigged)
 	{
-		SceneDescription->bAnimationControllerEnabled = false;
-		SceneDescription->AnimationController = EMetaHumanCharacterAnimationController::None;
+		PreviewSceneDescription->bAnimationControllerEnabled = false;
+		PreviewSceneDescription->AnimationController = EMetaHumanCharacterAnimationController::None;
 	}
 
-	MetaHumanCharacter->OnRiggingStateChanged.AddUObject(SceneDescription, &UMetaHumanCharacterEditorPreviewSceneDescription::OnRiggingStateChanged, MetaHumanCharacter);
+	MetaHumanCharacter->OnAnimationReinitialized.AddUObject(PreviewSceneDescription.Get(), &UMetaHumanCharacterEditorPreviewSceneDescription::OnRiggingStateChanged, MetaHumanCharacter);
 
 	// Iterate through all data table assets specified in the settings and add their animations to the list of available template animations.
 	if (const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>())
 	{
 		for (const FSoftObjectPath& ObjectPath : Settings->TemplateAnimationDataTableAssets)
 		{
-			SceneDescription->AddTemplateAnimationsFromDataTable(ObjectPath);
+			PreviewSceneDescription->AddTemplateAnimationsFromDataTable(ObjectPath);
 		}
 	}
 
 	// Use the default template animation on editor startup.
-	SceneDescription->BodyTemplateAnimation = SceneDescription->DefaultBodyTemplateAnimationName;
-	SceneDescription->FaceTemplateAnimation = SceneDescription->DefaultFaceTemplateAnimationName;
+	PreviewSceneDescription->BodyTemplateAnimation = PreviewSceneDescription->DefaultBodyTemplateAnimationName;
+	PreviewSceneDescription->FaceTemplateAnimation = PreviewSceneDescription->DefaultFaceTemplateAnimationName;
 
-	UAnimSequence* DefaultBodyTemplateAnimation = SceneDescription->GetTemplateAnimation(false, SceneDescription->BodyTemplateAnimation);
-	UAnimSequence* DefaultFaceTemplateAnimation = SceneDescription->GetTemplateAnimation(true, SceneDescription->FaceTemplateAnimation);
+	UAnimSequence* DefaultBodyTemplateAnimation = PreviewSceneDescription->GetTemplateAnimation(false, PreviewSceneDescription->BodyTemplateAnimation);
+	UAnimSequence* DefaultFaceTemplateAnimation = PreviewSceneDescription->GetTemplateAnimation(true, PreviewSceneDescription->FaceTemplateAnimation);
 	DrivingActor->SetAnimation(DefaultFaceTemplateAnimation, DefaultBodyTemplateAnimation);
 
-	SceneDescription->OnGroomHiddenChanged.BindLambda([this](EMetaHumanPreviewAssemblyVisibility InValue)
+	PreviewSceneDescription->OnGroomHiddenChanged.BindLambda([this](EMetaHumanPreviewAssemblyVisibility InValue)
 	{
 		PreviewActor->SetHairVisibilityState(InValue == EMetaHumanPreviewAssemblyVisibility::Hidden ? EMetaHumanHairVisibilityState::Hidden : EMetaHumanHairVisibilityState::Shown);		
 	});
 
-	SceneDescription->OnClothingHiddenChanged.BindLambda([MetaHumanCharacter, MetaHumanCharacterSubsystem](EMetaHumanPreviewAssemblyVisibility InValue)
+	PreviewSceneDescription->OnClothingHiddenChanged.BindLambda([MetaHumanCharacter, MetaHumanCharacterSubsystem](EMetaHumanPreviewAssemblyVisibility InValue)
 	{
 		EMetaHumanClothingVisibilityState ClothingVisibilityState = InValue == EMetaHumanPreviewAssemblyVisibility::Hidden ? EMetaHumanClothingVisibilityState::Hidden : EMetaHumanClothingVisibilityState::Shown;
 		MetaHumanCharacterSubsystem->SetClothingVisibilityState(MetaHumanCharacter, ClothingVisibilityState, true);
 	});
-
-	SAssignNew(PreviewSettingsWidget, SMetaHumanCharacterEditorPreviewSettingsView)
-			.SettingsObject(SceneDescription);
 }
 
 ULevelStreaming* FMetaHumanCharacterEditorToolkit::LoadLevelInWorld(const FSoftObjectPath& LevelPath)

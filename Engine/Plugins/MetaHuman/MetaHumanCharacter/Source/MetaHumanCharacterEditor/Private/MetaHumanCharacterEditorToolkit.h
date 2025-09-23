@@ -153,6 +153,9 @@ private:
 	// This is set in ModeUILayer to be the menu category where new tabs are registered to be enabled by the user
 	TSharedPtr<FWorkspaceItem> MetaHumanCharacterEditorMenuCategory;
 
+	/** Description where all of the preview scene details specific to the MetaHuman Character are stored */
+	TStrongObjectPtr<class UMetaHumanCharacterEditorPreviewSceneDescription> PreviewSceneDescription;
+
 	/** Base and Tonemapper post process levels*/
 	TArray<class ULevelStreaming*> PostProcessLevels;
 
@@ -164,4 +167,6 @@ private:
 	TSharedRef<SDockTab> SpawnTab_PreviewSceneDetails(const FSpawnTabArgs& Args);
 
 	void InitPreviewSceneDetails();
+	
+	class UMetaHumanCharacterEditorPreviewSceneDescription* GetPreviewSceneDescription();
 };
