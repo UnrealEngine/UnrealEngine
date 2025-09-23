@@ -148,6 +148,18 @@ UUIComponent* UUIComponentWidgetBlueprintExtension::AddComponent( const UClass* 
 	return nullptr;
 }
 
+UUIComponent* UUIComponentWidgetBlueprintExtension::AddOrReplaceComponent(UUIComponent* Component, FName OwnerName)
+{
+	// Add the Component to the WidgetBlueprint
+	check(ComponentContainer);
+	Modify();
+	// If we already have a component of that tyype we replace it
+	ComponentContainer->RemoveAllComponentsOfType(Component->GetClass(), OwnerName);
+	ComponentContainer->AddComponent(OwnerName, Component);
+	Component->Rename(nullptr, ComponentContainer, RF_ArchetypeObject);
+	return Component;
+}
+
 void UUIComponentWidgetBlueprintExtension::HandleBeginCompilation(FWidgetBlueprintCompilerContext& InCreationContext)
 {
 	Super::HandleBeginCompilation(InCreationContext);

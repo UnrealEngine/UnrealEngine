@@ -108,6 +108,9 @@ void UUIComponentUserWidgetExtension::CreateAndAddComponent(UUIComponent* Archet
 	{
 		ensure(ComponentContainer && ArchetypeComponent && ArchetypeComponent->HasAllFlags(RF_ArchetypeObject));
 
+		// First, remove any component already on the Widget, replace it with a new one.
+		RemoveComponent(ArchetypeComponent->GetClass(), OwnerName);
+
 		// Create the component with the WBP Component as the Archetype.
 		UObject* Outer = ComponentContainer;	
 		UUIComponent* PreviewWidgetComponent = NewObject<UUIComponent>(Outer,
