@@ -76,7 +76,7 @@ struct TStructOpsTypeTraits<FMovieSceneConstraintChannel> : public TStructOpsTyp
 template<>
 struct TMovieSceneChannelTraits<FMovieSceneConstraintChannel> : TMovieSceneChannelTraitsBase<FMovieSceneConstraintChannel>
 {
-	enum { SupportsDefaults = true };
+	enum { SupportsDefaults = false };
 
 #if WITH_EDITOR
 
