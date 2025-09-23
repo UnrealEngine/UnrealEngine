@@ -408,6 +408,12 @@ PACKAGE_SCOPE:
 		TMap<FString, FString> ResponseHeaders;
 	};
 
+	struct FUrlToMatch
+	{
+		FString Str;
+		FString Verb;
+	};
+
 	/** Used to lock access to add/remove/find requests */
 	mutable FCriticalSection RequestLock;
 
@@ -444,7 +450,7 @@ PACKAGE_SCOPE:
 	HTTP_API bool ShouldLogResponse(FStringView Url) const;
 	HTTP_API bool ShouldDisableFailedLog(FStringView Url) const;
 
-	HTTP_API TOptional<FMockResponse> GetMockResponse(FStringView Url) const;
+	HTTP_API TOptional<FMockResponse> GetMockResponse(FStringView Url, FStringView Verb) const;
 
 	HTTP_API void MarkCurrentThreadCompletingRequest(bool bCompleting);
 	HTTP_API bool IsCurrentThreadCompletingRequest() const;
@@ -457,6 +463,6 @@ PACKAGE_SCOPE:
 	HTTP_API void AddRequest(const FHttpRequestRef& Request);
 
 protected:
-	TMap<FString, FMockResponse> UrlPatternsToMockResponse;
+	TArray<TPair<FUrlToMatch, FMockResponse>> UrlPatternsToMockResponse;
 	mutable FCriticalSection UrlPatternsToMockResponseCriticalSection;
 };

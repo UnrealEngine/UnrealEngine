@@ -103,7 +103,7 @@ bool FHttpRequestCommon::PreCheck() const
 
 bool FHttpRequestCommon::TriggerMockResponse()
 {
-	TOptional<FHttpManager::FMockResponse> MockResponse = FHttpModule::Get().GetHttpManager().GetMockResponse(GetURL());
+	TOptional<FHttpManager::FMockResponse> MockResponse = FHttpModule::Get().GetHttpManager().GetMockResponse(GetURL(), GetVerb());
 	if (MockResponse.IsSet())
 	{
 		if (MockResponse.GetValue().StatusCode == EHttpResponseCodes::Unknown)
