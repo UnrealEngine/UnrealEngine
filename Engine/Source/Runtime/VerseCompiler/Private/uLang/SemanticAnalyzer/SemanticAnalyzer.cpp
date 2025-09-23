@@ -16473,14 +16473,15 @@ private:
         return ReplaceMapping(MacroCall, Move(Await));
     }
 
-    template <typename T, typename UnaryFunction>
+    template <typename T, typename TCreateDomainControlScope, typename TTransformRangeResultType>
     TSRef<CExpressionBase> AnalyzeBinaryAwaitMacro(
         CExprMacroCall& MacroCall,
         const SExprCtx& ExprCtx,
         char const* UnknownIdentifierErrorMessage,
         char const* LoopErrorMessage,
         char const* EffectErrorMessage,
-        UnaryFunction TransformRangeResultType)
+        TCreateDomainControlScope CreateDomainControlScope,
+        TTransformRangeResultType TransformRangeResultType)
     {
         if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
         {
@@ -16507,7 +16508,7 @@ private:
         const TArray<TSRef<CExpressionBase>>& RangeExprs = MacroCall.Clauses()[1].Exprs();
         TSRef<T> NewExpr = TSRef<T>::New(DomainExprs.Num(), RangeExprs.Num());
         TGuardValue<const CExpressionBase*> BreakableGuard{_Context._Breakable, NewExpr.Get()};
-        TSRef<CControlScope> DomainControlScope = _Context._Scope->CreateNestedControlScope();
+        TSRef<CControlScope> DomainControlScope = CreateDomainControlScope(*NewExpr);
         TGuardValue<CScope*> DomainCurrentScopeGuard(_Context._Scope, DomainControlScope.Get());
         {
             SExprCtx DomainCtx = ExprCtx
@@ -16527,7 +16528,7 @@ private:
             SExprCtx RangeCtx = ExprCtx
                 .With(ExprCtx.AllowedEffects & ~EffectSets::NoRollback)
                 .WithResultIsSpawned(nullptr);
-            TSRef<CControlScope> RangeControlScope = _Context._Scope->CreateNestedControlScope();
+            TSRef<CControlScope> RangeControlScope = _Context._Scope->CreateNestedControlScope();;
             TGuardValue<CScope*> RangeCurrentScopeGuard(_Context._Scope, RangeControlScope.Get());
             for (TSRef<CExpressionBase> SubExpr : RangeExprs)
             {
@@ -16557,6 +16558,7 @@ private:
             "Unknown identifier `upon`.",
             "'upon' is not currently supported in loops.",
             "'upon' macro",
+            [&](CExprUpon&) { return _Context._Scope->CreateNestedControlScope(); },
             [](const CTypeBase* RangeResultType) { return RangeResultType; });
     }
 
@@ -16568,6 +16570,11 @@ private:
             "Unknown identifier `when`.",
             "'when' is not currently supported in loops.",
             "'when' macro",
+            [&](CExprWhen& Expr) {
+                TSRef<CCaptureControlScope> DomainScope = _Context._Scope->CreateNestedCaptureControlScope();
+                Expr._DomainScope = DomainScope.Get();
+                return DomainScope;
+            },
             [this](const CTypeBase* RangeResultType) { return &_Program->_voidType; });
     }
 

@@ -440,7 +440,7 @@ private:
         case EAstNodeType::Concurrent_Upon:         // CExprUpon          - upon(E1) {E2}
             return GenBinaryAwaitOp(static_cast<CExprUpon&>(AstNode));
         case EAstNodeType::Concurrent_When:         // CExprWhen          - when(E1) {E2}
-            return GenBinaryAwaitOp(static_cast<CExprWhen&>(AstNode));
+            return GenWhen(static_cast<CExprWhen&>(AstNode));
 
         // Definitions
         case EAstNodeType::Definition_Module:      // CExprModuleDefinition
@@ -2284,6 +2284,13 @@ private:
             IrNode->AppendSubExpr(GenNode(*SubExpr));
         }
         return IrNode;
+    }
+
+    TSRef<CExprWhen> GenWhen(const CExprWhen& AstNode)
+    {
+        TSRef<CExprWhen> Result = GenBinaryAwaitOp(AstNode);
+        Result->_DomainScope = AstNode._DomainScope;
+        return Result;
     }
 
     template <typename T>
