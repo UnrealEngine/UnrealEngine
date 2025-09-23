@@ -150,6 +150,24 @@ void UAvaShapeDynamicMeshBase::SetupMeshes()
 	}
 }
 
+void UAvaShapeDynamicMeshBase::RefreshParametricMaterial()
+{
+	if (bUsePrimaryMaterialEverywhere)
+	{
+		OnParametricMaterialChanged(MESH_INDEX_PRIMARY);
+	}
+	else
+	{
+		for (const int32 Index : GetMeshesIndexes())
+		{
+			if (IsMaterialType(Index, EMaterialType::Parametric))
+			{
+				OnParametricMaterialChanged(Index);
+			}
+		}
+	}
+}
+
 bool UAvaShapeDynamicMeshBase::SetAlignmentSize(AActor* InActor, const FVector& InSizeMultiplier)
 {
 	if (const AAvaShapeActor* ShapeActor = Cast<AAvaShapeActor>(InActor))
@@ -1213,7 +1231,18 @@ void UAvaShapeDynamicMeshBase::OnMaterialTypeChanged(int32 MaterialIndex)
 					CurrentMaterial = nullptr;
 				}
 
-				SetMaterialDirect(MaterialIndex, CurrentMaterial);
+				if (!bUsePrimaryMaterialEverywhere)
+				{
+					SetMaterialDirect(MaterialIndex, CurrentMaterial);
+				}
+				else
+				{
+					for (const int32 SectionIndex : GetMeshesIndexes())
+					{
+						SetMaterialDirect(SectionIndex, CurrentMaterial);
+					}
+				}
+
 				break;
 			}
 
