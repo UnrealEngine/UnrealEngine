@@ -103,7 +103,6 @@ EObjectReverseLookupMode GetObjectReverseLookupMode()
 {
 	if (!GIsGetObjectReverseLookupModeInitialized)
 	{
-		check(IsInGameThread());
 		int32 Mode = 0;
 		if (FParse::Value(FCommandLine::Get(), TEXT("-ObjectReverseLookupMode="), Mode))
 		{
@@ -120,7 +119,6 @@ EObjectReverseLookupMask GetObjectReverseLookupMask()
 {
 	if (!GIsGetObjectReverseLookupMaskInitialized)
 	{
-		check(IsInGameThread());
 		int32 Mask = 0;
 		if (FParse::Value(FCommandLine::Get(), TEXT("-ObjectReverseLookupMask="), Mask))
 		{
