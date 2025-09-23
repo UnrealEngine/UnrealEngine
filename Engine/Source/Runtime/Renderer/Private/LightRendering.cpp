@@ -212,8 +212,6 @@ static FAutoConsoleVariableRef CVarDebugLightDiscardProp(
 );
 #endif // ENABLE_DEBUG_DISCARD_PROP
 
-DECLARE_GPU_STAT_NAMED(VolumetricShadowMask, TEXT("Volumetric Shadow Mask"));
-
 #if RHI_RAYTRACING
 
 static bool ShouldRenderRayTracingShadowsForLightType(ELightComponentType LightType)
@@ -2240,23 +2238,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 
 					if (ShouldHeterogeneousVolumesCastShadows())
 					{
-						RDG_EVENT_SCOPE_STAT(GraphBuilder, VolumetricShadowMask, "VolumetricShadowMask");
-						RDG_GPU_STAT_SCOPE(GraphBuilder, VolumetricShadowMask);
-
-						// Render Volumetric Shadow Mask
-						FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(
-							SceneTextures.Config.Extent,
-							PF_B8G8R8A8,
-							FClearValueBinding::White,
-							TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV);
-						FRDGTextureRef VolumetricShadowMaskTexture = GraphBuilder.CreateTexture(Desc, TEXT("HeterogeneousVolumes.VolumetricShadowMaskTexture"));
-
-						for (const FViewInfo& View : Views)
-						{
-							FRDGTextureRef InputShadowMaskTexture = ScreenShadowMaskTexture ? ScreenShadowMaskTexture : GSystemTextures.GetWhiteDummy(GraphBuilder);
-							RenderVolumetricShadowMaskForLight(GraphBuilder, View.GetSceneTextures(), Scene, View, LightSceneInfo.Type, &LightSceneInfo, InputShadowMaskTexture, VolumetricShadowMaskTexture);
-						}
-						ScreenShadowMaskTexture = VolumetricShadowMaskTexture;
+						RenderVolumetricShadowMaskForLight(GraphBuilder,	SceneTextures.Config, Views, LightSceneInfo.Type, &LightSceneInfo, ScreenShadowMaskTexture);
 					}
 
 					bUsedShadowMaskTexture = true;

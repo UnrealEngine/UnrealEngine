@@ -3451,23 +3451,22 @@ class FRenderVolumetricShadowMaskCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FRenderVolumetricShadowMaskCS, "/Engine/Private/HeterogeneousVolumes/HeterogeneousVolumesShadowMask.usf", "RenderVolumetricShadowMaskCS", SF_Compute);
 
-void RenderVolumetricShadowMaskForLight(
+bool RenderVolumetricShadowMaskForLight(
 	FRDGBuilder& GraphBuilder,
-	// Scene data
-	const FSceneTextures& SceneTextures,
-	//const FMinimalSceneTextures& SceneTextures,
-	FScene* Scene,
 	const FViewInfo& View,
-	// Light data
-	uint32 LightType,
 	const FLightSceneInfo* LightSceneInfo,
-	// Current shadow mask
 	FRDGTextureRef ShadowMaskTexture,
-	// Output
 	FRDGTextureRef& VolumetricShadowMaskTexture
 )
 {
 	FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), FRenderVolumetricShadowMaskCS::GetThreadGroupSize2D());
+
+	TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters> AVSM = HeterogeneousVolumes::GetAdaptiveVolumetricShadowMapUniformBuffer(GraphBuilder, View.ViewState, LightSceneInfo);
+	TRDGUniformBufferRef<FBeerShadowMapUniformBufferParameters> BeerShadowMap = HeterogeneousVolumes::GetBeerShadowMapUniformBuffer(GraphBuilder, View.ViewState, LightSceneInfo);
+	if (AVSM->GetParameters()->bIsEmpty && BeerShadowMap->GetParameters()->bIsEmpty)
+	{
+		return false;
+	}
 
 	// Note must be done in the same scope as we add the pass otherwise the UB lifetime will not be guaranteed
 	FDeferredLightUniformStruct DeferredLightUniform = GetDeferredLightParameters(View, *LightSceneInfo);
@@ -3477,16 +3476,16 @@ void RenderVolumetricShadowMaskForLight(
 	{
 		// Scene data
 		PassParameters->View = View.ViewUniformBuffer;
-		PassParameters->SceneTextures = GetSceneTextureParameters(GraphBuilder, SceneTextures);
+		PassParameters->SceneTextures = GetSceneTextureParameters(GraphBuilder, View.GetSceneTextures());
 		PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 
 		// Light data
-		PassParameters->LightType = LightType;
+		PassParameters->LightType = LightSceneInfo->Type;
 		PassParameters->DeferredLight = DeferredLightUB;
 
 		// Shadow data
-		PassParameters->AVSM = HeterogeneousVolumes::GetAdaptiveVolumetricShadowMapUniformBuffer(GraphBuilder, View.ViewState, LightSceneInfo);
-		PassParameters->BeerShadowMap = HeterogeneousVolumes::GetBeerShadowMapUniformBuffer(GraphBuilder, View.ViewState, LightSceneInfo);
+		PassParameters->AVSM = AVSM;
+		PassParameters->BeerShadowMap = BeerShadowMap;
 
 		// Dispatch data
 		PassParameters->GroupCount = GroupCount;
@@ -3504,8 +3503,6 @@ void RenderVolumetricShadowMaskForLight(
 	PermutationVector = FRenderVolumetricShadowMaskCS::RemapPermutation(PermutationVector);
 	TShaderRef<FRenderVolumetricShadowMaskCS> ComputeShader = View.ShaderMap->GetShader<FRenderVolumetricShadowMaskCS>(PermutationVector);
 
-
-
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
 		//RDG_EVENT_NAME("%s", *PassName),
@@ -3513,4 +3510,43 @@ void RenderVolumetricShadowMaskForLight(
 		ComputeShader,
 		PassParameters,
 		GroupCount);
+
+	return true;
+}
+
+DECLARE_GPU_STAT_NAMED(VolumetricShadowMask, TEXT("Volumetric Shadow Mask"));
+
+void RenderVolumetricShadowMaskForLight(
+	FRDGBuilder& GraphBuilder,
+	// Scene data
+	const FSceneTexturesConfig& Config,
+	const TConstArrayView<FViewInfo>& Views,
+	// Light data
+	uint32 LightType,
+	const FLightSceneInfo* LightSceneInfo,
+	// Current shadow mask
+	FRDGTextureRef& ScreenShadowMaskTexture)
+{
+	RDG_EVENT_SCOPE_STAT(GraphBuilder, VolumetricShadowMask, "VolumetricShadowMask");
+	RDG_GPU_STAT_SCOPE(GraphBuilder, VolumetricShadowMask);
+
+	// Render Volumetric Shadow Mask
+	FRDGTextureDesc Desc = FRDGTextureDesc::Create2D(
+		Config.Extent,
+		PF_B8G8R8A8,
+		FClearValueBinding::White,
+		TexCreate_ShaderResource | TexCreate_RenderTargetable | TexCreate_UAV);
+	FRDGTextureRef VolumetricShadowMaskTexture = GraphBuilder.CreateTexture(Desc, TEXT("HeterogeneousVolumes.VolumetricShadowMaskTexture"));
+
+	bool bVolumetricShadowMaskTexture = false;
+	for (const FViewInfo& View : Views)
+	{
+		FRDGTextureRef InputShadowMaskTexture = ScreenShadowMaskTexture ? ScreenShadowMaskTexture : GSystemTextures.GetWhiteDummy(GraphBuilder);
+		bVolumetricShadowMaskTexture |= RenderVolumetricShadowMaskForLight(GraphBuilder, View, LightSceneInfo, InputShadowMaskTexture, VolumetricShadowMaskTexture);
+	}
+
+	if (bVolumetricShadowMaskTexture)
+	{
+		ScreenShadowMaskTexture = VolumetricShadowMaskTexture;
+	}
 }
