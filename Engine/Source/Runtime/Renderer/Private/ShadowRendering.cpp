@@ -2427,6 +2427,14 @@ void FMobileSceneRenderer::RenderModulatedShadowProjections(FRHICommandList& RHI
 
 void FMobileSceneRenderer::RenderMobileScreenSpaceShadows(FRDGBuilder& GraphBuilder, FIntPoint Extent, FRDGTextureRef ScreenShadowMaskTexture)
 {
+	static auto* ContactShadowsCVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.ContactShadows"));
+	if (ScreenShadowMaskTexture == nullptr
+		|| IsOpenGLPlatform(ShaderPlatform) // FIXME: GL does not support writing to rg32f images
+		|| (ContactShadowsCVar && ContactShadowsCVar->GetValueOnRenderThread() == 0))
+	{
+		return;
+	}
+		
 	RDG_RHI_EVENT_SCOPE(GraphBuilder, RenderMobileScreenSpaceShadows);
 
 	const FMinimalSceneTextures& SceneTextures = GetActiveSceneTextures();
