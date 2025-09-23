@@ -276,6 +276,16 @@ void VTask::TerminateRecursively(FAllocationContext Context)
 	}
 }
 
+int64 VTask::NumChildTasks() const
+{
+	int64 Num = 0;
+	for (VTask* Child = LastChild.Get(); Child; Child = Child->Prev.Get())
+	{
+		Num += Child->NumChildTasks() + 1;
+	}
+	return Num;
+}
+
 void VTask::Await(FAllocationContext Context, VTaskNativeHook& Hook)
 {
 	// This function expects to be run in the open

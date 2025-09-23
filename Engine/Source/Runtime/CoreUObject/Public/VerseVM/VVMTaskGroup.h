@@ -25,7 +25,10 @@ struct VTaskGroup : VCell
 		return *new (Context.Allocate(FHeap::DestructorAndCensusSpace, sizeof(VTaskGroup))) VTaskGroup(Context);
 	}
 
-	/** Reports the number of tasks in the group. */
+	/** Reports if there are any active tasks in the group; analogous to `GetNumActive() > 0`. */
+	COREUOBJECT_API bool HasActiveTasks();
+
+	/** Reports the number of tasks in the group. The exact number is considered an implementation detail and is meant for use in unit tests. */
 	COREUOBJECT_API int64 GetNumActive();
 
 	/** If the passed-in VTask is top-level, adds it to the task group and returns true; returns false otherwise. */

@@ -46,7 +46,22 @@ int64 VTaskGroup::GetNumActive()
 {
 	FCellUniqueLock Lock(Mutex);
 
-	return ActiveTasks.Num();
+	int64 Num = 0;
+	for (TSet<TWeakBarrier<VTask>>::TIterator Iter = ActiveTasks.CreateIterator(); Iter; ++Iter)
+	{
+		if (VTask* RootTask = Iter->Get())
+		{
+			Num += RootTask->NumChildTasks() + 1;
+		}
+	}
+	return Num;
+}
+
+bool VTaskGroup::HasActiveTasks()
+{
+	FCellUniqueLock Lock(Mutex);
+
+	return !ActiveTasks.IsEmpty();
 }
 
 bool VTaskGroup::AddTask(FAllocationContext, VTask& Task)
