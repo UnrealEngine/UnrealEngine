@@ -929,11 +929,17 @@ bool UAIESelectionSets::DeleteSetItem(const FGuid& InGuid)
 	return false;
 }
 
-void UAIESelectionSets::UpdateRowValues(int32 AtRow, bool bIncrease)
+void UAIESelectionSets::UpdateRowValues(int32 StartRow, int32 EndRow, bool bIncrease)
 {
+	if (StartRow > EndRow)
+	{
+		int32 Swap = EndRow;
+		EndRow = StartRow;
+		StartRow = Swap;
+	}
 	for (TPair<FGuid, FAIESelectionSetItem>& Pair : SelectionSets)
 	{
-		if (Pair.Value.ViewData.Row >= AtRow)
+		if (Pair.Value.ViewData.Row >= StartRow && Pair.Value.ViewData.Row <= EndRow)
 		{
 			if (bIncrease)
 			{
@@ -957,7 +963,9 @@ bool UAIESelectionSets::DeleteSetItem(const FGuid& InGuid, TSharedPtr<ISequencer
 		int32 Row = SetItem->ViewData.Row;
 		SelectionSets.Remove(InGuid);
 		constexpr bool bIncrease = false;
-		UpdateRowValues(Row, bIncrease);
+		const int32 StartRow = Row;
+		const int32 EndRow = SelectionSets.Num() - 1;
+		UpdateRowValues(StartRow, EndRow, bIncrease);
 		TSet<TWeakObjectPtr<UObject>> NoObjectsAdded;
 		ActorsWithSelectionSets.SetUpFromSequencer(InSequencer, this, NoObjectsAdded);
 		SelectionSetsChangedBroadcast();
@@ -1025,6 +1033,45 @@ bool UAIESelectionSets::SetItemColor(const FGuid& InGuid, const FLinearColor& In
 		SetItem->ViewData.Color = InColor;
 		SelectionSetsChangedBroadcast();
 		return true;
+	}
+	Transaction.Cancel();
+	return false;
+}
+
+bool UAIESelectionSets::GetItemRow(const FGuid& InGuid, int32& OutRow) const
+{
+	if (const FAIESelectionSetItem* SetItem = SelectionSets.Find(InGuid))
+	{
+		OutRow = SetItem->ViewData.Row;
+		return true;
+	}
+	return false;
+}
+
+bool UAIESelectionSets::SetItemRow(const FGuid& InGuid, int32 InRow)
+{
+	FScopedTransaction Transaction(LOCTEXT("SetItemRow_transaction", "Set Item Row"), !GIsTransacting);
+	if (FAIESelectionSetItem* SetItem = SelectionSets.Find(InGuid))
+	{
+		const int32 OldRow = SetItem->ViewData.Row;
+		if (OldRow != InRow)
+		{
+			Modify();
+			if (InRow < OldRow)
+			{
+				const bool bIncrease = true;
+				UpdateRowValues(InRow , OldRow, bIncrease);
+			}
+			else
+			{
+				const bool bIncrease = false;
+				UpdateRowValues(OldRow, InRow, bIncrease);
+			}
+			SetItem->ViewData.Row = InRow;
+
+			SelectionSetsChangedBroadcast();
+			return true;
+		}
 	}
 	Transaction.Cancel();
 	return false;
@@ -1304,16 +1351,24 @@ bool UAIESelectionSets::IsolateControls(const FGuid& InGuid) const
 											}
 											TSet<FString> ControlsToHide;
 											TArray<FRigControlElement*> Controls = ControlRig->AvailableControls();
+											bool bHasControlSoWeIsolate = false;
 											for (const FRigControlElement* Control : Controls)
 											{
 												if (ControlNames.Contains(Control->GetName()) == false)
 												{
 													ControlsToHide.Add(Control->GetName());
 												}
+												else
+												{
+													bHasControlSoWeIsolate = true;
+												}
 											}
 											//not undoable yet
-											EditMode->ShowControlRigControls(ControlRig, ControlNames, true);
-											EditMode->ShowControlRigControls(ControlRig, ControlsToHide, false);
+											if (bHasControlSoWeIsolate)
+											{
+												EditMode->ShowControlRigControls(ControlRig, ControlNames, true);
+												EditMode->ShowControlRigControls(ControlRig, ControlsToHide, false);
+											}
 
 										}
 										else if (AActor* Actor = Cast<AActor>(Object.Get()))

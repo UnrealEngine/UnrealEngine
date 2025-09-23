@@ -54,6 +54,7 @@
 #include "Math/Abstraction/KeyBlendingAbstraction.h"
 #include "Tools/EvaluateSequencerTools.h"
 #include "Sequencer/AnimLayers/AnimLayers.h"
+#include "Sequencer/SelectionSets/SelectionSets.h"
 
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ControlRigSequencerEditorLibrary)
@@ -3667,6 +3668,19 @@ int32 UControlRigSequencerEditorLibrary::GetAnimLayerIndex(UAnimLayer* AnimLayer
 		UE_LOG(LogControlRig, Error, TEXT("GetAnimLayerIndex: No Anim Layers on Level Sequence"));
 	}
 	return INDEX_NONE;
+}
+
+
+UAIESelectionSets* UControlRigSequencerEditorLibrary::GetSelectionSets(bool bAddIfDoesNotExist)
+{
+	if (TSharedPtr<ISequencer> SequencerPtr = UAIESelectionSets::GetSequencerFromAsset())
+	{
+		if (UAIESelectionSets* SelectionSets = UAIESelectionSets::GetSelectionSets(SequencerPtr, bAddIfDoesNotExist))
+		{
+			return SelectionSets;
+		}
+	}
+	return nullptr;
 }
 
 #undef LOCTEXT_NAMESPACE
