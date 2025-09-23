@@ -2480,7 +2480,8 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::InitResources(
 
 		if (DynamicBoundsStartOffset == INDEX_NONE && GPUSkinTechnique == ESkeletalMeshGPUSkinTechnique::GPUSkinCache)
 		{
-			DynamicBoundsStartOffset = InGPUSkinCache->AllocateDynamicMeshBoundsSlot(LODData.RenderSections.Num());
+			DynamicBoundsNumSections = LODData.RenderSections.Num();
+			DynamicBoundsStartOffset = InGPUSkinCache->AllocateDynamicMeshBoundsSlot(DynamicBoundsNumSections);
 		}
 	});
 }
@@ -2494,7 +2495,7 @@ void FSkeletalMeshObjectGPUSkin::FSkeletalMeshObjectLOD::ReleaseResources(FGPUSk
 
 		if (DynamicBoundsStartOffset != INDEX_NONE)
 		{
-			InGPUSkinCache->ReleaseDynamicMeshBoundsSlot(DynamicBoundsStartOffset, SkelMeshRenderData->LODRenderData[LODIndex].RenderSections.Num());
+			InGPUSkinCache->ReleaseDynamicMeshBoundsSlot(DynamicBoundsStartOffset, DynamicBoundsNumSections);
 			DynamicBoundsStartOffset = INDEX_NONE;
 		}
 	});
