@@ -217,7 +217,8 @@ public:
 void ClearDebugAux(FRDGBuilder& GraphBuilder, const FViewFamilyInfo& ViewFamily, FRDGTextureRef DebugAuxTexture);
 
 void RenderDebugViewMode(
-	FRDGBuilder& GraphBuilder,
+	FRDGBuilder& GraphBuilder, 
 	TArrayView<FViewInfo> Views,
 	FRDGTextureRef DebugAuxTexture,
-	const FRenderTargetBindingSlots& RenderTargets);
+	const FRenderTargetBinding& SceneColorRTBinding, 
+	const FDepthStencilBinding& SceneDepthBinding);
