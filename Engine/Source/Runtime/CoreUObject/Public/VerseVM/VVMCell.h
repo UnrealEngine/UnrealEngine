@@ -49,7 +49,7 @@ struct VCell
 	uint32 EmergentTypeOffset;
 	std::atomic<uint8> GCData{0};
 	// The first two bits of this are used by TIntrusiveMutexes in VCell subclasses.
-	std::atomic<uint8> Mutex{0};
+	mutable std::atomic<uint8> Mutex{0};
 	// The first bit of Misc2 being set indicates this cell is deeply mutable.
 	static constexpr uint8 DeeplyMutableTag = 1;
 	// The second bit of Misc2 being set indicates this cell is a subobject of a CDO.

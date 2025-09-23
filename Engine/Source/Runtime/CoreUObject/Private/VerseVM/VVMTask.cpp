@@ -276,12 +276,12 @@ void VTask::TerminateRecursively(FAllocationContext Context)
 	}
 }
 
-int64 VTask::NumChildrenRecursively() const
+int64 VTask::GetNumChildrenRecursively() const
 {
 	int64 Num = 0;
 	for (VTask* Child = LastChild.Get(); Child; Child = Child->Prev.Get())
 	{
-		Num += Child->NumChildrenRecursively() + 1;
+		Num += Child->GetNumChildrenRecursively() + 1;
 	}
 	return Num;
 }
