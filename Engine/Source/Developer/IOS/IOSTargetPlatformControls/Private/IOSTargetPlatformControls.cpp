@@ -453,14 +453,6 @@ static bool SupportsA8Devices()
     return bSupportAppleA8;
 }
 
-bool FIOSTargetPlatformControls::CanSupportRemoteShaderCompile() const
-{
-	// for 4.22 we are disabling support for XGE Shader compile on IOS
-	bool bRemoteCompilingEnabled = false;
-	GConfig->GetBool(TEXT("/Script/IOSRuntimeSettings.IOSRuntimeSettings"), TEXT("EnableRemoteShaderCompile"), bRemoteCompilingEnabled, GEngineIni);
-	return false; // !bRemoteCompilingEnabled;
-}
-
 void FIOSTargetPlatformControls::GetPlatformSpecificProjectAnalytics( TArray<FAnalyticsEventAttribute>& AnalyticsParamArray ) const
 {
 	TNonDesktopTargetPlatformControlsBase<FIOSPlatformProperties>::GetPlatformSpecificProjectAnalytics( AnalyticsParamArray );
