@@ -20,6 +20,7 @@ class AStrategyHUD : public AHUD
 protected:
 
 	/** Pointer to the UI user widget */
+	UPROPERTY()
 	TObjectPtr<UStrategyUI> UIWidget;
 
 	/** Type of UI Widget to spawn */

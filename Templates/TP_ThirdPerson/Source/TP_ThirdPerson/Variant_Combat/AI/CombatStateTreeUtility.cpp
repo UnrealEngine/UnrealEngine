@@ -127,7 +127,7 @@ EStateTreeRunStatus FStateTreeChargedAttackTask::EnterState(FStateTreeExecutionC
 			}
 		);
 
-		// tell the character to do a combo attack
+		// tell the character to do a charged attack
 		InstanceData.Character->DoAIChargedAttack();
 	}
 
@@ -184,7 +184,7 @@ void FStateTreeWaitForLandingTask::ExitState(FStateTreeExecutionContext& Context
 		// get the instance data
 		FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 
-		// bind the on enemy landed delegate
+		// unbind the on enemy landed delegate
 		InstanceData.Character->OnEnemyLanded.Unbind();
 	}
 }

@@ -26,6 +26,7 @@ protected:
 	TSubclassOf<UHorrorUI> HorrorUIClass;
 
 	/** Pointer to the UI widget */
+	UPROPERTY()
 	TObjectPtr<UHorrorUI> HorrorUI;
 
 public:

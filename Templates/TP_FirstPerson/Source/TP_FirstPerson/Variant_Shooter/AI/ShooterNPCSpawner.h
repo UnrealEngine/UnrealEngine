@@ -31,10 +31,6 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="NPC Spawner")
 	TSubclassOf<AShooterNPC> NPCClass;
 
-	/** If true, the first NPC will be spawned as soon as the game starts */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="NPC Spawner")
-	bool bShouldSpawnNPCsImmediately = true;
-
 	/** Time to wait before spawning the first NPC on game start */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="NPC Spawner", meta = (ClampMin = 0, ClampMax = 10))
 	float InitialSpawnDelay = 5.0f;

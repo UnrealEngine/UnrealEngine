@@ -188,7 +188,7 @@ void ACombatCharacter::ComboAttack()
 	ComboCount = 0;
 
 	// notify enemies they are about to be attacked
-	NotifyEnemiesOfAttack();
+	NotifyEnemiesOfIncomingAttack();
 
 	// play the attack montage
 	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
@@ -214,7 +214,7 @@ void ACombatCharacter::ChargedAttack()
 	bHasLoopedChargedAttack = false;
 
 	// notify enemies they are about to be attacked
-	NotifyEnemiesOfAttack();
+	NotifyEnemiesOfIncomingAttack();
 
 	// play the charged attack montage
 	if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
@@ -315,7 +315,7 @@ void ACombatCharacter::CheckCombo()
 			if (ComboCount < ComboSectionNames.Num())
 			{
 				// notify enemies they are about to be attacked
-				NotifyEnemiesOfAttack();
+				NotifyEnemiesOfIncomingAttack();
 
 				// jump to the next combo section
 				if (UAnimInstance* AnimInstance = GetMesh()->GetAnimInstance())
@@ -339,7 +339,7 @@ void ACombatCharacter::CheckChargedAttack()
 	}
 }
 
-void ACombatCharacter::NotifyEnemiesOfAttack()
+void ACombatCharacter::NotifyEnemiesOfIncomingAttack()
 {
 	// sweep for objects in front of the character to be hit by the attack
 	TArray<FHitResult> OutHits;

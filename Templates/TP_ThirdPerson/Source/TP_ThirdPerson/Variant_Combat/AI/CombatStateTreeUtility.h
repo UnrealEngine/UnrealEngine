@@ -66,7 +66,7 @@ struct FStateTreeIsInDangerConditionInstanceData
 {
 	GENERATED_BODY()
 	
-	/** Character to check grounded status on */
+	/** Character to check danger status on */
 	UPROPERTY(EditAnywhere, Category = "Context")
 	ACombatEnemy* Character;
 

@@ -15,7 +15,7 @@ class ATP_VehicleAdvPawn;
 /**
  *  A simple PlayerController for a Time Trial racing game
  */
-UCLASS(abstract)
+UCLASS(abstract, Config="Game")
 class ATimeTrialPlayerController : public APlayerController
 {
 	GENERATED_BODY()
@@ -35,6 +35,7 @@ protected:
 	TSubclassOf<UUserWidget> MobileControlsWidgetClass;
 
 	/** Pointer to the mobile controls widget */
+	UPROPERTY()
 	TObjectPtr<UUserWidget> MobileControlsWidget;
 
 	/** If true, the player will use UMG touch controls even if not playing on mobile platforms */
