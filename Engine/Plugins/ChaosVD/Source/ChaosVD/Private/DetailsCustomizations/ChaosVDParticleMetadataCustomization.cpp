@@ -91,7 +91,7 @@ TSharedRef<SWidget> FChaosVDParticleMetadataCustomization::GenerateBrowseParticl
 			[
 				SNew(STextBlock)
 				.TextStyle(FAppStyle::Get(), "SmallButtonText")
-				.Text(LOCTEXT("BrowseParticleOwnerText","Attempt To Find Find in Content Browser"))
+				.Text(LOCTEXT("BrowseParticleOwnerText","Attempt To Find in Content Browser"))
 			]
 		]
 	];
