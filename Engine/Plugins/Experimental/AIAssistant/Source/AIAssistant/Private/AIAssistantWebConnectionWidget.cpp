@@ -12,10 +12,13 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SBoxPanel.h"
 #include "Styling/StyleColors.h"
-#include "Interfaces/IHttpResponse.h"
+#include "HAL/PlatformTime.h"
 
 
 #define LOCTEXT_NAMESPACE "SAIAssistantWebConnectionWidget"
+
+
+static constexpr float ReconnectingTickerCheckPeriodSeconds = 5.0;
 
 
 //
@@ -25,13 +28,25 @@
 
 void SAIAssistantWebConnectionWidget::Construct(const FArguments& InArgs)
 {
-	ConnectionTestURL = InArgs._ConnectionTestURL;
-	ConnectionTimeoutSeconds = InArgs._ConnectionTimeoutSeconds;
 	OnConnectedDelegate = InArgs._OnConnected;
 	OnDisconnectedDelegate = InArgs._OnDisconnected;
-	OnReconnectingDelegate = InArgs._OnReconnecting;
+	OnReconnectDelegate = InArgs._OnReconnect;
+	OnRequestConnectionStateFunction = InArgs._OnRequestConnectionState;	
+
 	
+	// Makes Reconnect button enabled at start.
+	if (LastReconnectAttemptSeconds <= 0.0)
+	{
+		LastReconnectAttemptSeconds = FPlatformTime::Seconds() - ReconnectingTickerCheckPeriodSeconds;
+	}
+
 	
+	auto IsReconnectWaiting = [this]() -> bool
+	{
+		return ((FPlatformTime::Seconds() - LastReconnectAttemptSeconds) < ReconnectingTickerCheckPeriodSeconds);
+	};
+	
+		
 	ChildSlot
 	[
 		SNew(SBorder)
@@ -47,10 +62,6 @@ void SAIAssistantWebConnectionWidget::Construct(const FArguments& InArgs)
 								.Clipping(EWidgetClipping::ClipToBounds)
 								.BorderImage(FAppStyle::GetBrush("HomeScreen.NoInternet.Border"))
 								.Padding(16.0f)
-								.Visibility_Lambda([this]() -> EVisibility
-									{
-										return (ConnectionState == EConnectionState::Connected ? EVisibility::Collapsed : EVisibility::Visible);
-									})
 								[
 									SNew(SVerticalBox)
 										+ SVerticalBox::Slot()
@@ -63,9 +74,9 @@ void SAIAssistantWebConnectionWidget::Construct(const FArguments& InArgs)
 													.HeightOverride(24.0f)
 													[
 														SNew(SWidgetSwitcher)
-															.WidgetIndex_Lambda([this]() -> int32
+															.WidgetIndex_Lambda([this, IsReconnectWaiting]() -> int32
 																{
-																	return (ConnectionState == EConnectionState::Reconnecting ? 1 : 0);
+																	return (ConnectionState == EConnectionState::Reconnecting || IsReconnectWaiting() ? 1 : 0);
 																})
 															+ SWidgetSwitcher::Slot()
 																[
@@ -96,14 +107,14 @@ void SAIAssistantWebConnectionWidget::Construct(const FArguments& InArgs)
 													SNew(SButton)
 														.HAlign(HAlign_Center)
 														.ButtonStyle(FAppStyle::Get(), "HomeScreen.MyFolderButton")
-														.Text(LOCTEXT("WebConnection", "Reconnect"))
-														.IsEnabled_Lambda([this]() -> bool
+														.Text(LOCTEXT("AIAssistantWebConnection_Reconnect", "Reconnect"))
+														.IsEnabled_Lambda([this, IsReconnectWaiting]() -> bool
 															{
-																return (ConnectionState == EConnectionState::Disconnected);
+																return ((ConnectionState == EConnectionState::Disconnected) && !IsReconnectWaiting());
 															})
 														.OnClicked_Lambda([this]() -> FReply
 															{
-																AttemptConnection();
+																StartReconnecting();
 																
 																return FReply::Handled();
 															})
@@ -115,100 +126,93 @@ void SAIAssistantWebConnectionWidget::Construct(const FArguments& InArgs)
 }
 
 
-bool SAIAssistantWebConnectionWidget::IsConnected() const
+SAIAssistantWebConnectionWidget::EConnectionState SAIAssistantWebConnectionWidget::GetConnectionState() const
 {
-	return (ConnectionState == EConnectionState::Connected);
+	return ConnectionState;
 }
 
 
-void SAIAssistantWebConnectionWidget::ForceDisconnection()
+void SAIAssistantWebConnectionWidget::Disconnect()
 {
-	FScopeLock Lock(&ConnectionCompleteMutex);
-
-	
-	if (ConnectionTimeoutTicker.IsValid())
+	if (ConnectionState == EConnectionState::Disconnected)
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(ConnectionTimeoutTicker);
-		ConnectionTimeoutTicker.Reset();
-	}
-	
-	if (ConnectionHttpRequest.IsValid())
-	{
-		ConnectionHttpRequest->CancelRequest();
+		return;
 	}
 
-	ConnectionHttpRequest.Reset();
 
+	StopReconnecting();
 	
 	ConnectionState = EConnectionState::Disconnected;
-
 	OnDisconnectedDelegate.ExecuteIfBound();
 }
 
 
-void SAIAssistantWebConnectionWidget::AttemptConnection()
+void SAIAssistantWebConnectionWidget::StartReconnecting()
 {
-	check(!ConnectionTestURL.IsEmpty());
-	
-	if (ConnectionState != EConnectionState::Disconnected)
+	if (ConnectionState == EConnectionState::Connected || ConnectionState == EConnectionState::Reconnecting)
 	{
 		return;	
 	}
 
+
+	LastReconnectAttemptSeconds = FPlatformTime::Seconds();
+	
+	ReconnectingTicker = FTSTicker::GetCoreTicker().AddTicker(
+		FTickerDelegate::CreateSP(this, &SAIAssistantWebConnectionWidget::ReceiveReconnectingTickerUpdate),
+		ReconnectingTickerCheckPeriodSeconds);
+
 	ConnectionState = EConnectionState::Reconnecting;
-
-	
-	ConnectionHttpRequest = FHttpModule::Get().CreateRequest().ToSharedPtr();
-	ConnectionHttpRequest->SetURL(ConnectionTestURL);
-	ConnectionHttpRequest->SetVerb("GET");
-	ConnectionHttpRequest->OnProcessRequestComplete().BindSP(this, &SAIAssistantWebConnectionWidget::ReceiveConnectionComplete);
-	ConnectionHttpRequest->ProcessRequest();
-
-	
-	// Use a ticker for timeouts, as SetTimeout() often never actually times out.
-	ConnectionTimeoutTicker = FTSTicker::GetCoreTicker().AddTicker(
-		FTickerDelegate::CreateSP(this, &SAIAssistantWebConnectionWidget::ReceiveConnectionTimeout),
-		ConnectionTimeoutSeconds);
-
-	
-	OnReconnectingDelegate.ExecuteIfBound();
+	OnReconnectDelegate.ExecuteIfBound();
 }
 
 
-void SAIAssistantWebConnectionWidget::ReceiveConnectionComplete(FHttpRequestPtr, FHttpResponsePtr HttpResponse, bool bSucceeded)
+void SAIAssistantWebConnectionWidget::StopReconnecting()
 {
-	FScopeLock Lock(&ConnectionCompleteMutex);
+	if (ConnectionState != EConnectionState::Reconnecting)
+	{
+		return;
+	}
 
 	
-	if (ConnectionTimeoutTicker.IsValid())
+	if (ReconnectingTicker.IsValid())
 	{
-		FTSTicker::GetCoreTicker().RemoveTicker(ConnectionTimeoutTicker);
-		ConnectionTimeoutTicker.Reset();
+		FTSTicker::GetCoreTicker().RemoveTicker(ReconnectingTicker);
+		ReconnectingTicker.Reset();
+	}
+
+	// Don't set new state, don't call a delegate.
+}
+
+
+bool SAIAssistantWebConnectionWidget::ReceiveReconnectingTickerUpdate(float DeltaTime)
+{
+	if (ConnectionState == EConnectionState::Connected || ConnectionState == EConnectionState::Disconnected)
+	{
+		return false;	
 	}
 	
-	ConnectionHttpRequest.Reset();
-
-	
-	if (bSucceeded && HttpResponse.IsValid() && HttpResponse->GetResponseCode() >= 200 && HttpResponse->GetResponseCode() < 400)
+	if (const EConnectionState RequestedConnectionState = (OnRequestConnectionStateFunction ? OnRequestConnectionStateFunction() : EConnectionState::Connected);
+		RequestedConnectionState == EConnectionState::Connected)
 	{
-		ConnectionState = EConnectionState::Connected;
+		StopReconnecting();
 		
+		ConnectionState = EConnectionState::Connected;
 		OnConnectedDelegate.ExecuteIfBound();
+
+		return false;
 	}
-	else
+	else if (RequestedConnectionState == EConnectionState::Disconnected)
 	{
+		StopReconnecting();
+	
 		ConnectionState = EConnectionState::Disconnected;
-
 		OnDisconnectedDelegate.ExecuteIfBound();
+
+		return false;
 	}
-}
 
 
-bool SAIAssistantWebConnectionWidget::ReceiveConnectionTimeout(float DeltaTime)
-{
-	ForceDisconnection();
-
-	return false;
+	return true;
 }
 
 

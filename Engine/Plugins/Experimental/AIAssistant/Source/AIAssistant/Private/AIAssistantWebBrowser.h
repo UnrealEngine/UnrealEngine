@@ -88,16 +88,16 @@ private:
 	// FExecuteWhenReady interface
 	UE::AIAssistant::FExecuteWhenReady::EExecuteWhenReadyState GetExecuteWhenReadyState() const;
 
-	enum class EWebBrowserLoadState : uint8
+	// Load state of the AI Assistant URL.
+	enum class EAIAssistantUrlLoadState : uint8
 	{
-		Default = 0,
-		LoadStarted,
+		NotLoaded = 0,
 		LoadError,
 		LoadComplete,
 	};
 
-	// Current load state of web browser page.
-	EWebBrowserLoadState WebBrowserLoadState = EWebBrowserLoadState::Default;
+	// Current load state of AI Assistant URL.
+	EAIAssistantUrlLoadState AIAssistantUrlLoadState = EAIAssistantUrlLoadState::NotLoaded;
 	
 	// Determine whether a URL can be loaded.
 	bool CanLoadUrl(const FString& Url) const;
@@ -108,23 +108,17 @@ private:
 	// Initialize conversation ready executor.
 	void InitializeConversationReadyExecutor();
 
-	/**
-	 * Whether the AI assistant page has loaded.
-	 * @return Whether we have a valid AI Assistant web state.
-	 */
-	bool IsAssistantPageLoaded() const;
+	// Whether the AI assistant URL is currently being visited.
+	bool IsVisitingAIAssistantUrl() const;
 
-	/**
-	 * Get the current low level web API.
-	 * @return Web API.
-	 */
+	// Get the current low level web API.
 	UE::AIAssistant::FWebApi& GetWebApi();
 
 	// Set / update the agent environment.
 	void UpdateAgentEnvironment(bool bUseUefnMode);
 
-	// Update the current browser state.
-	void UpdateWebBrowserLoadState(const EWebBrowserLoadState InWebBrowserLoadState);
+	// Update the AI Assistant URL load state.
+	void UpdateAIAssistantUrlLoadState(const EAIAssistantUrlLoadState InAIAssistantUrlLoadState);
 	
 	// Handle language / culture changed notification.
 	void OnCultureChanged();
