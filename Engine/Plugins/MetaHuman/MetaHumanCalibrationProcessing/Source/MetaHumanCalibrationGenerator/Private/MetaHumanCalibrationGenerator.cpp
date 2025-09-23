@@ -275,20 +275,35 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 					return {};
 				}
 
-				NewFirstCameraPath = ScopeLock->Key[FirstCameraPathIndex + InTry];
-				NewSecondCameraPath = ScopeLock->Value[SecondCameraPathIndex + InTry];
+				const int32 FirstPathIndex = FirstCameraPathIndex + InTry;
+
+				if (ScopeLock->Key.IsValidIndex(FirstPathIndex))
+				{
+					NewFirstCameraPath = ScopeLock->Key[FirstPathIndex];
+				}
+
+				const int32 SecondPathIndex = SecondCameraPathIndex + InTry;
+
+				if (ScopeLock->Value.IsValidIndex(SecondPathIndex))
+				{
+					NewSecondCameraPath = ScopeLock->Value[SecondPathIndex];
+				}
 			}
 
 			{
 				TMonitor<FFrameCameraPaths>::FHelper ScopeSelectedLock = ProtectedSelectedPaths.Lock();
+
+				if (NewFirstCameraPath.IsEmpty() || NewSecondCameraPath.IsEmpty())
+				{
+					return {};
+				}
+
 				if (ScopeSelectedLock->Key.Contains(NewFirstCameraPath) ||
 					ScopeSelectedLock->Value.Contains(NewSecondCameraPath))
 				{
 					return {};
 				}
 			}
-
-			check(!NewFirstCameraPath.IsEmpty() && !NewSecondCameraPath.IsEmpty());
 
 			FMetaHumanCalibrationPatternDetector::FFramePaths NewFrame = { MoveTemp(NewFirstCameraPath), MoveTemp(NewSecondCameraPath) };
 			return NewFrame;
