@@ -523,7 +523,7 @@ namespace PV::Export::Internal
 
 		const auto AddStaticMeshToAssembly = [&](const FString& FoliageInstanceObjectPath, TObjectPtr<UStaticMesh> InStaticMesh)
 		{
-			const int32 PartIndex = AssemblyBuilder.FindOrAddPart(FoliageInstanceObjectPath);
+			const int32 PartIndex = AssemblyBuilder.FindOrAddPart(InStaticMesh.GetPath());
 			MeshNamePartMap.FindOrAdd(FoliageInstanceObjectPath) = PartIndex;
 
 			TArray<TObjectPtr<UMaterialInterface>>& MeshMaterials = MeshMaterialsMap.FindOrAdd(FoliageInstanceObjectPath);
@@ -622,7 +622,7 @@ namespace PV::Export::Internal
 
 		const auto AddSkeletalMeshToAssembly = [&](const FString& FoliageInstanceObjectPath, TObjectPtr<USkeletalMesh> InSkeletalMesh)
 		{
-			const int32 PartIndex = AssemblyBuilder.FindOrAddPart(FoliageInstanceObjectPath);
+			const int32 PartIndex = AssemblyBuilder.FindOrAddPart(InSkeletalMesh.GetPath());
 			MeshNamePartMap.FindOrAdd(FoliageInstanceObjectPath) = PartIndex;
 
 			TArray<TObjectPtr<UMaterialInterface>>& MeshMaterials = MeshMaterialsMap.FindOrAdd(FoliageInstanceObjectPath);
