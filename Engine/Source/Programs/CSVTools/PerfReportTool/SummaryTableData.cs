@@ -532,11 +532,18 @@ namespace PerfSummaries
 		{
 			string key = name.ToLower();
 			double numericValue = double.MaxValue;
-			try
+
+			// Always treat csvid as string
+			bool bIsCsvId = type == SummaryTableElement.Type.CsvMetadata && name == "csvid";
+			if (!bIsCsvId)
 			{
-				numericValue = Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
+				try
+				{
+					numericValue = Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
+				}
+				catch { }
 			}
-			catch { }
+
 
 			SummaryTableElement metadataValue = null;
 			if (numericValue != double.MaxValue)

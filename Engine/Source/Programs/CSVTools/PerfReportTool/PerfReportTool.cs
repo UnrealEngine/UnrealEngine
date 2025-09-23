@@ -23,7 +23,7 @@ namespace PerfReportTool
     class Version
     {
 		// Format: Major.Minor.Bugfix
-        private static string VersionString = "4.253.4";
+        private static string VersionString = "4.253.5";
 
         public static string Get() { return VersionString; }
     };
