@@ -554,6 +554,10 @@ void FDataflowEditorCommands::OnSelectedNodesChanged(TSharedPtr<IStructureDetail
 				}
 				if (StructData.Num())
 				{
+					for (TSharedPtr<FStructOnScope>& StructOnScope : StructData)
+					{
+						StructOnScope->SetPackage(Graph->GetPackage());
+					}
 					PropertiesEditor->SetStructureProvider(MakeShared<FStructOnScopeStructureDataProvider>(StructData));
 				}
 			}
