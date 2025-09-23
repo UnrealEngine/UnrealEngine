@@ -7,6 +7,7 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Misc/ConfigCacheIni.h"
 
 #include "AIAssistantCommands.h"
 #include "AIAssistantInputProcessor.h"
@@ -18,7 +19,7 @@
 
 
 //
-// Statics.
+// Statics
 //
 
 
@@ -32,6 +33,14 @@ static const FName AIAssistantTabName("AIAssistant");
 
 /*virtual*/ void FAIAssistantModule::StartupModule()
 {
+	GConfig->GetBool(TEXT("AIAssistant"), TEXT("bIsEnabled"), bIsAIAssistantEnabled, GEditorIni);
+
+	if (!bIsAIAssistantEnabled)
+	{
+		return;
+	}
+	
+		
 	FAIAssistantStyle::Initialize();
 	FAIAssistantStyle::ReloadTextures();
 	
@@ -72,6 +81,12 @@ static const FName AIAssistantTabName("AIAssistant");
 
 /*virtual*/ void FAIAssistantModule::ShutdownModule()
 {
+	if (!bIsAIAssistantEnabled)
+	{
+		return;
+	}
+
+	
 	if (FSlateApplication::IsInitialized())
 	{
 		FSlateApplication::Get().UnregisterInputPreProcessor(InputProcessor);
