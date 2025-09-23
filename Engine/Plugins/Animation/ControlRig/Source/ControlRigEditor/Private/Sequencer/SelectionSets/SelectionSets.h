@@ -312,7 +312,7 @@ public:
 	bool AddChildToItem(const FGuid& InParentGuid, const FGuid& InChildGuid);
 	bool RemoveChildFromItem(const FGuid& InParentGuid, const FGuid& InChildGuid);
 
-	static UAIESelectionSets* GetSelectionSets(TSharedPtr<ISequencer>& InSequencer, bool bAddIfDoesNotExist = false);
+	static UAIESelectionSets* GetSelectionSets(const TSharedPtr<ISequencer>& InSequencer, bool bAddIfDoesNotExist = false);
 	static UAIESelectionSets* GetSelectionSets(ULevelSequence* InLevelSequence, bool bAddIfDoesNotExist = false);
 	static 	TSharedPtr<ISequencer> GetSequencerFromAsset();
 
