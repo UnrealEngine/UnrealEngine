@@ -96,8 +96,6 @@ FAnsiString FError::GetModuleIdString() const
 
 FText FError::GetErrorMessage(bool bIncludeContext) const
 {
-
-
 	FText FormatText = FText::Join(FText::FromString(": "), NSLOCTEXT("UnifiedError", "DefaultLogPrepend", "{Root/ModuleIdString}.{Root/ErrorCodeString}"), GetFormatErrorText());
 
 	if (bIncludeContext)
@@ -108,10 +106,9 @@ FText FError::GetErrorMessage(bool bIncludeContext) const
 		const IErrorDetails* DetailsIt = ErrorDetails.GetReference();
 		while (DetailsIt != nullptr)
 		{
-			if (!DetailsIt->ShouldInclude(EDetailFilter::IncludeInContextLogMessage))
+			if (DetailsIt->ShouldInclude(EDetailFilter::IncludeInContextLogMessage))
 			{
 				AdditionalContext.Add(FText::FromString(FUtf8String::Printf("(%s:{%s})", DetailsIt->GetErrorDetailsTypeNameForLog().GetData(), DetailsIt->GetErrorDetailsTypeNameForLog().GetData())));
-				
 			}
 			const IErrorDetails* Next = DetailsIt->GetInnerErrorDetails().GetReference(); 
 			DetailsIt = Next;

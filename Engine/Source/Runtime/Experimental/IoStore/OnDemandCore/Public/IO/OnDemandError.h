@@ -199,10 +199,14 @@ inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::IoStoreOn
 {
 	Writer.BeginObject();
 	Writer.AddString(ANSITEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::IoStoreOnDemand::FChunkMissingErrorContext>::GetErrorContextTypeNameAsString());
-	Writer.AddString(ANSITEXTVIEW("$format"), TEXT("(MissingCount: {MissingCount})"));
+	Writer.AddString(ANSITEXTVIEW("$format"), TEXT("(MissingCount: {MissingCount}, ChunkIds: [{ChunkIds}])"));
+
 	Writer.AddInteger(ANSITEXTVIEW("MissingCount"), Ctx.ChunkIds.Num());
-	//Writer.BeginArray(TEXT("ChunkIds"));
-	//Writer.EndArray();
+
+	TUtf8StringBuilder<1024> Builder;
+	Builder.Join(Ctx.ChunkIds, UTF8TEXTVIEW(", "));
+	Writer.AddString(ANSITEXTVIEW("ChunkIds"), Builder);
+	
 	Writer.EndObject();
 }
 ////////////////////////////////////////////////////////////////////////////////
