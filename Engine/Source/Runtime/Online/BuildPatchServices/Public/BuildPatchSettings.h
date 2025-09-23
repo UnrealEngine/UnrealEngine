@@ -480,6 +480,8 @@ namespace BuildPatchServices
 		// If true, only emit patch descriptors and not the entirety of the diff manifests output.
 		bool bOnlyPatchDescriptors=false;
 		
+		// If true, emit simulated installation time estimations
+		bool bEmitInstallTime=true;
 	};
 
 	/**
