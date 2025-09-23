@@ -623,7 +623,7 @@ public:
 	bool								HasSuper() const		{ return UsesSuper && MemberIdx == 0; }		
 	
 	PLAINPROPS_API FOptionalMemberId	PeekName() const;			// @pre HasMore()
-	PLAINPROPS_API FOptionalMemberId	PeekNameUnchecked() const;  // @pre HasMore()
+	PLAINPROPS_API FMemberId			PeekNameUnchecked() const;  // @pre HasMore() && !HasSuper()
 	PLAINPROPS_API EMemberKind			PeekKind() const;			// @pre HasMore()
 	PLAINPROPS_API FMemberType			PeekType() const;			// @pre HasMore()
 

@@ -208,7 +208,7 @@ public:
 	bool							HasSuper() const			{ return Reader.HasSuper(); }
 	
 	FOptionalMemberId				PeekName() const			{ return Reader.PeekName(); }
-	FOptionalMemberId				PeekNameUnchecked() const	{ return Reader.PeekNameUnchecked(); }
+	FMemberId						PeekNameUnchecked() const	{ return Reader.PeekNameUnchecked(); }
 	EMemberKind						PeekKind() const			{ return Reader.PeekKind(); }
 	FMemberType						PeekType() const			{ return Reader.PeekType(); }
 
