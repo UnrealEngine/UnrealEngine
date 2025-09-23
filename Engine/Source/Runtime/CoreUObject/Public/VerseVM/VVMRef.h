@@ -57,10 +57,10 @@ private:
 		FHeap::ReportDeallocatedNativeBytes(GetAllocatedSize());
 	}
 
-	static bool ContainsAwaitTask(VTask&, const FOp&);
+	static bool ContainsAwaitTask(const VTask&, const FOp&);
 
 	TWriteBarrier<VTask> LiveTask;
-	TMap<TWriteBarrier<VTask>, const FOp*> AwaitTasks;
+	TArray<TTuple<TWriteBarrier<VTask>, const FOp*>> AwaitTasks;
 };
 
 struct VRef : VHeapValue

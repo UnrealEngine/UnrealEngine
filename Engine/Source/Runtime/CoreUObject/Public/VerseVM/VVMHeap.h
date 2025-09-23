@@ -179,9 +179,12 @@ public:
 
 	static void ReportDeallocatedNativeBytes(size_t Bytes)
 	{
-		size_t AllocatedBytes = static_cast<size_t>(-static_cast<ptrdiff_t>(Bytes));
-		V_DIE_IF(AllocatedBytes == Bytes);
-		ReportAllocatedNativeBytes(AllocatedBytes);
+		if (Bytes)
+		{
+			size_t AllocatedBytes = static_cast<size_t>(-static_cast<ptrdiff_t>(Bytes));
+			V_DIE_IF(AllocatedBytes == Bytes);
+			ReportAllocatedNativeBytes(AllocatedBytes);
+		}
 	}
 
 	static size_t GetLiveNativeBytes()

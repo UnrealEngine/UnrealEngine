@@ -16446,6 +16446,7 @@ private:
         RequireEffects(MacroCall, EEffect::suspends, ExprCtx.AllowedEffects, "'await' macro");
         const TArray<TSRef<CExpressionBase>>& SubExprs = MacroCall.Clauses()[0].Exprs();
         TSRef<CExprAwait> Await = TSRef<CExprAwait>::New(SubExprs.Num());
+        const CTypeBase* ResultType = &_Program->_voidType;
         SExprCtx SubExprCtx = ExprCtx
             .WithResultIsIgnored()
             .With(ExprCtx.AllowedEffects & (EffectSets::Computes | EffectSets::Reads) | EffectSets::Decides);
@@ -16458,10 +16459,11 @@ private:
                 {
                     SubExpr = NewSubExpr.AsRef();
                 }
+                ResultType = SubExpr->GetResultType(*_Program);
                 Await->AppendSubExpr(Move(SubExpr));
             }
         }
-        Await->SetResultType(&_Program->_voidType);
+        Await->SetResultType(ResultType);
         return ReplaceMapping(MacroCall, Move(Await));
     }
 
@@ -18073,6 +18075,7 @@ private:
                     DesiredValueType = DataDefAst->_DataMember->GetType()->GetNormalType().AsChecked<CPointerType>().NegativeValueType();
                 }
 
+                CCaptureControlScope* LiveScope = nullptr;
                 {
                     SExprCtx RightCtx{ExprCtx};
                     SExprArgs RightExprArgs{};
@@ -18107,6 +18110,11 @@ private:
                         {
                             MaybeScopeGuard.Emplace(_Context._Scope, _Context._Scope->CreateNestedControlScope().Get());
                         }
+                    }
+                    if (DataDefAst->_DataMember->IsLive())
+                    {
+                        LiveScope = _Context._Scope->CreateNestedCaptureControlScope().Get();
+                        MaybeScopeGuard.Emplace(_Context._Scope, LiveScope);
                     }
                     TGuardValue<const CExpressionBase*> BreakableGuard{_Context._Breakable, DataDefAst->_DataMember->IsLive()?
                         DataDefAst.Get() :
@@ -18166,7 +18174,7 @@ private:
                     {
                         DataDefAst->SetValue(TSRef<CExprNewPointer>::New(
                             &DataDefAst->_DataMember->GetType()->GetNormalType().AsChecked<CPointerType>(),
-                            DataDefAst->_DataMember->IsLive(),
+                            LiveScope,
                             DataDefAst->Value().AsRef()));
                     }
 
@@ -19280,7 +19288,7 @@ private:
         const CTypeBase* ValueType = Value->GetResultType(*_Program);
         TSRef<CExprNewPointer> Pointer = TSRef<CExprNewPointer>::New(
             static_cast<const CPointerType*>(ValueType),
-            false,
+            nullptr,
             Move(Value));
         DefinitionAst->SetValue(Move(Pointer));
 
@@ -19469,16 +19477,20 @@ private:
                 "Expressions with side effects cannot be used when defining data-members.");
         }
 
+        TOptional<TGuardValue<CScope*>> MaybeScopeGuard;
         SExprCtx RightExprCtx{ExprCtx};
         bool bIsLive = false;
         if (ULANG_ENSURE(Assignment.Lhs()->GetNodeType() == EAstNodeType::Invoke_Set))
         {
-            bIsLive = static_cast<CExprSet&>(*Assignment.Lhs())._bIsLive;
-        }
-
-        if (bIsLive)
-        {
-            RightExprCtx = RightExprCtx.With(EffectSets::Computes | EffectSets::Reads);
+            CExprSet& Set = static_cast<CExprSet&>(*Assignment.Lhs());
+            if (Set._bIsLive)
+            {
+                CCaptureControlScope* LiveScope = _Context._Scope->CreateNestedCaptureControlScope().Get();
+                Set._LiveScope = LiveScope;
+                MaybeScopeGuard.Emplace(_Context._Scope, LiveScope);
+                RightExprCtx = RightExprCtx.With(EffectSets::Computes | EffectSets::Reads);
+                bIsLive = true;
+            }
         }
 
         // If the op is =, just set the CExprAssignment's result type and use it as is.

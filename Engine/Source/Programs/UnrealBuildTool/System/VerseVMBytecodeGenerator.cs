@@ -887,9 +887,12 @@ namespace UnrealBuildTool
 				.Jump("Done")
 				.Const("Id", "FFailureContextId");
 
+			Inst("SelfTask")
+				.Arg("Dest", Role.UnifyDef);
+
 			Inst("BeginTask")
 				.Arg("Dest", Role.UnifyDef)
-				.Const("bAttached", "bool")
+				.Arg("Parent", Role.Use)
 				.Jump("OnYield");
 			Inst("EndTask")
 				.Arg("Write", Role.ClobberDef, Arity.Optional)
@@ -945,15 +948,20 @@ namespace UnrealBuildTool
 				.CapturesEffectToken()
 				.Suspends();
 
-			foreach (string Op in (string[])["RefSet", "RefSetLive"])
-			{
-				Inst(Op)
-					.Arg("Ref", Role.Use)
-					.Arg("Value", Role.Use)
-					.CapturesEffectToken()
-					.CreatesNewReturnEffectToken()
-					.Suspends();
-			}
+			Inst("RefSet")
+				.Arg("Ref", Role.Use)
+				.Arg("Value", Role.Use)
+				.CapturesEffectToken()
+				.CreatesNewReturnEffectToken()
+				.Suspends();
+
+			Inst("RefSetLive")
+				.Arg("Ref", Role.Use)
+				.Arg("Value", Role.Use)
+				.Arg("Task", Role.Use)
+				.CapturesEffectToken()
+				.CreatesNewReturnEffectToken()
+				.Suspends();
 
 			Inst("Freeze")
 				.Arg("Dest", Role.UnifyDef)
@@ -972,16 +980,22 @@ namespace UnrealBuildTool
 				.Arg("Container", Role.Use)
 				.Suspends();
 
-			foreach (string Op in (string[])["CallSet", "CallSetLive"])
-			{
-				Inst(Op)
-					.Arg("Container", Role.Use)
-					.Arg("Index", Role.Use)
-					.Arg("ValueToSet", Role.Use)
-					.CapturesEffectToken()
-					.CreatesNewReturnEffectToken()
-					.Suspends();
-			}
+			Inst("CallSet")
+				.Arg("Container", Role.Use)
+				.Arg("Index", Role.Use)
+				.Arg("ValueToSet", Role.Use)
+				.CapturesEffectToken()
+				.CreatesNewReturnEffectToken()
+				.Suspends();
+
+			Inst("CallSetLive")
+				.Arg("Container", Role.Use)
+				.Arg("Index", Role.Use)
+				.Arg("ValueToSet", Role.Use)
+				.Arg("Task", Role.Use)
+				.CapturesEffectToken()
+				.CreatesNewReturnEffectToken()
+				.Suspends();
 
 			Inst("NewArray")
 				.Arg("Dest", Role.UnifyDef)
@@ -1156,16 +1170,22 @@ namespace UnrealBuildTool
 				.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
 				.Suspends();
 
-			foreach (string Op in (string[])["SetField", "SetFieldLive"])
-			{
-				Inst(Op)
-					.Arg("Object", Role.Use)
-					.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
-					.Arg("Value", Role.Use)
-					.CapturesEffectToken()
-					.CreatesNewReturnEffectToken()
-					.Suspends();
-			}
+			Inst("SetField")
+				.Arg("Object", Role.Use)
+				.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
+				.Arg("Value", Role.Use)
+				.CapturesEffectToken()
+				.CreatesNewReturnEffectToken()
+				.Suspends();
+
+			Inst("SetFieldLive")
+				.Arg("Object", Role.Use)
+				.Arg("Name", Role.Immediate, Arity.Fixed, "VUniqueString")
+				.Arg("Value", Role.Use)
+				.Arg("Task", Role.Use)
+				.CapturesEffectToken()
+				.CreatesNewReturnEffectToken()
+				.Suspends();
 
 			Inst("UnifyNativeObject")
 				.Arg("Token", Role.Use)

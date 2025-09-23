@@ -1835,14 +1835,14 @@ class AUTORTFM_DISABLE FInterpreter
 		return {FOpResult::Return};
 	}
 
-	bool CancelLiveTask(VRef& Ref, VTask* CurrentTask)
+	bool CancelLiveTask(VRef& Ref, VValue CurrentLiveTask)
 	{
 		VTask* LiveTask = Ref.GetLiveTask();
 		if (!LiveTask)
 		{
 			return true;
 		}
-		if (LiveTask == CurrentTask)
+		if (CurrentLiveTask && LiveTask == &CurrentLiveTask.StaticCast<VTask>())
 		{
 			return true;
 		}
@@ -1897,16 +1897,16 @@ class AUTORTFM_DISABLE FInterpreter
 		VValue& IncomingEffectToken,
 		GetFailureContextType GetFailureContext,
 		VTask* CurrentTask,
-		bool bIsLive)
+		VValue CurrentLiveTask)
 	{
 		REQUIRE_CONCRETE(IncomingEffectToken);
-		if (!CancelLiveTask(Ref, CurrentTask))
+		if (!CancelLiveTask(Ref, CurrentLiveTask))
 		{
 			RUNTIME_ERROR();
 		}
-		if (bIsLive)
+		if (CurrentLiveTask)
 		{
-			Ref.SetLiveTask(Context, CurrentTask);
+			Ref.SetLiveTask(Context, &CurrentLiveTask.StaticCast<VTask>());
 		}
 		Ref.Set(Context, Value);
 		if (!SignalAwaiters(Ref, IncomingEffectToken, GetFailureContext, CurrentTask))
@@ -1924,24 +1924,24 @@ class AUTORTFM_DISABLE FInterpreter
 		GetFailureContextType GetFailureContext,
 		VTask* CurrentTask,
 		FOp* CurrentAwaitPC,
-		bool bIsLive)
+		VValue CurrentLiveTask)
 	{
 		VValue RefValue = GetOperand(Op.Ref);
 		VValue Value = GetOperand(Op.Value);
 		REQUIRE_CONCRETE(RefValue);
 		if (VRef* Ref = RefValue.DynamicCast<VRef>())
 		{
-			return RefSetImpl(*Ref, Value, IncomingEffectToken, GetFailureContext, CurrentTask, bIsLive);
+			return RefSetImpl(*Ref, Value, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentLiveTask);
 		}
 		if (VNativeRef* NativeRef = RefValue.DynamicCast<VNativeRef>())
 		{
-			V_DIE_IF(bIsLive);
+			V_DIE_IF(CurrentLiveTask);
 			REQUIRE_CONCRETE(IncomingEffectToken);
 			return NativeRef->Set(Context, Value);
 		}
 		if (VAccessChain* AccessChain = RefValue.DynamicCast<VAccessChain>())
 		{
-			V_DIE_IF(bIsLive);
+			V_DIE_IF(CurrentLiveTask);
 			return CallSetter(*AccessChain, Value, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC);
 		}
 		V_DIE("Unexpected ref type %s", *RefValue.AsCell().DebugName());
@@ -1955,7 +1955,7 @@ class AUTORTFM_DISABLE FInterpreter
 		GetFailureContextType GetFailureContext,
 		VTask* CurrentTask,
 		FOp* CurrentAwaitPC,
-		bool bIsLive)
+		VValue CurrentLiveTask)
 	{
 		const VValue Container = GetOperand(Op.Container);
 		const VValue Argument = GetOperand(Op.Index);
@@ -1965,7 +1965,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 		if (VAccessChain* AccessChain = Container.DynamicCast<VAccessChain>())
 		{
-			V_DIE_IF(bIsLive);
+			V_DIE_IF(CurrentLiveTask);
 			VAccessChain& NewAccessChain = VAccessChain::New(Context, *AccessChain, Argument);
 			return CallSetter(NewAccessChain, ValueToSet, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC);
 		}
@@ -1984,7 +1984,7 @@ class AUTORTFM_DISABLE FInterpreter
 			}
 			if (VRef* Ref = Array->GetValue(Index).ExtractTransparentRef())
 			{
-				return RefSetImpl(*Ref, ValueToSet, IncomingEffectToken, GetFailureContext, CurrentTask, bIsLive);
+				return RefSetImpl(*Ref, ValueToSet, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentLiveTask);
 			}
 			Array->SetValueTransactionally(Context, Index, ValueToSet);
 			return {FOpResult::Return};
@@ -2001,7 +2001,7 @@ class AUTORTFM_DISABLE FInterpreter
 
 			if (VRef* Ref = PMap->Find(Context, Argument).ExtractTransparentRef())
 			{
-				return RefSetImpl(*Ref, ValueToSet, IncomingEffectToken, GetFailureContext, CurrentTask, bIsLive);
+				return RefSetImpl(*Ref, ValueToSet, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentLiveTask);
 			}
 
 			bool bIsNewKey = !PMap->Find(Context, Argument);
@@ -2027,7 +2027,7 @@ class AUTORTFM_DISABLE FInterpreter
 			REQUIRE_CONCRETE(IncomingEffectToken);
 			if (VRef* Ref = Map->Find(Context, Argument).ExtractTransparentRef())
 			{
-				return RefSetImpl(*Ref, ValueToSet, IncomingEffectToken, GetFailureContext, CurrentTask, bIsLive);
+				return RefSetImpl(*Ref, ValueToSet, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentLiveTask);
 			}
 			Map->AddTransactionally(Context, Argument, ValueToSet);
 			return {FOpResult::Return};
@@ -3480,7 +3480,7 @@ class AUTORTFM_DISABLE FInterpreter
 		GetFailureContextType GetFailureContext,
 		VTask* CurrentTask,
 		FOp* CurrentAwaitPC,
-		bool bIsLive)
+		VValue CurrentLiveTask)
 	{
 		VValue ObjectOperand = GetOperand(Op.Object);
 		REQUIRE_CONCRETE(ObjectOperand);
@@ -3506,7 +3506,7 @@ class AUTORTFM_DISABLE FInterpreter
 				VRestValue& FieldValue = Object->GetFieldData(*EmergentType->CppClassInfo)[Field->Index];
 				if (VRef* Ref = FieldValue.GetRaw().ExtractTransparentRef())
 				{
-					return RefSetImpl(*Ref, Value, IncomingEffectToken, GetFailureContext, CurrentTask, bIsLive);
+					return RefSetImpl(*Ref, Value, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentLiveTask);
 				}
 				FieldValue.SetTransactionally(Context, Value);
 				return FOpResult{FOpResult::Return};
@@ -3522,7 +3522,7 @@ class AUTORTFM_DISABLE FInterpreter
 				VRestValue* FieldValue = Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Object->GetData(*EmergentType->CppClassInfo));
 				if (VRef* Ref = FieldValue->GetRaw().ExtractTransparentRef())
 				{
-					return RefSetImpl(*Ref, Value, IncomingEffectToken, GetFailureContext, CurrentTask, bIsLive);
+					return RefSetImpl(*Ref, Value, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentLiveTask);
 				}
 				FieldValue->SetTransactionally(Context, Value);
 			}
@@ -4362,12 +4362,12 @@ class AUTORTFM_DISABLE FInterpreter
 	}
 	END_OP_CASE(NewRef)
 	OP_IMPL_THREAD_EFFECTS(RefGet)
-	OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(RefSet, RefSetImpl, false)
-	OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(RefSetLive, RefSetImpl, true)
-	OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(SetField, SetFieldImpl, false)
-	OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(SetFieldLive, SetFieldImpl, true)
-	OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(CallSet, CallSetImpl, false)
-	OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(CallSetLive, CallSetImpl, true)
+	OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(RefSet, RefSetImpl, {})
+	OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(RefSetLive, RefSetImpl, GetOperand(Op.Task))
+	OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(SetField, SetFieldImpl, {})
+	OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(SetFieldLive, SetFieldImpl, GetOperand(Op.Task))
+	OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(CallSet, CallSetImpl, {})
+	OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(CallSetLive, CallSetImpl, GetOperand(Op.Task))
 
 	OP(NewOption)
 	OP(Length)
@@ -4626,9 +4626,16 @@ class AUTORTFM_DISABLE FInterpreter
 	}
 	END_OP_CASE(EndFastFailureContext)
 
+	BEGIN_OP_CASE(SelfTask)
+	{
+		DEF(Op.Dest, *Task);
+	}
+	END_OP_CASE(SelfTask)
+
 	BEGIN_OP_CASE(BeginTask)
 	{
-		VTask* Parent = Op.bAttached ? Task : nullptr;
+		VValue ParentValue = GetOperand(Op.Parent);
+		VTask* Parent = ParentValue ? &ParentValue.StaticCast<VTask>() : nullptr;
 		Task = &VTask::New(Context, Op.OnYield.GetLabeledPC(), State.Frame, Task, Parent);
 
 		DEF(Op.Dest, *Task);
@@ -5084,12 +5091,12 @@ class AUTORTFM_DISABLE FInterpreter
 						OP_IMPL_CAPTURE_EFFECTS(Freeze)
 
 						OP_IMPL_THREAD_EFFECTS(RefGet)
-						OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(RefSet, RefSetImpl, false)
-						OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(RefSetLive, RefSetImpl, true)
-						OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(SetField, SetFieldImpl, false)
-						OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(SetFieldLive, SetFieldImpl, true)
-						OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(CallSet, CallSetImpl, false)
-						OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(CallSetLive, CallSetImpl, true)
+						OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(RefSet, RefSetImpl, {})
+						OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(RefSetLive, RefSetImpl, GetOperand(Op.Task))
+						OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(SetField, SetFieldImpl, {})
+						OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(SetFieldLive, SetFieldImpl, GetOperand(Op.Task))
+						OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(CallSet, CallSetImpl, {})
+						OP_IMPL_CAPTURE_EFFECTS_WITH_IMPL(CallSetLive, CallSetImpl, GetOperand(Op.Task))
 
 						OP(Length)
 						OP(NewMutableArrayWithCapacity)
