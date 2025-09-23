@@ -1744,7 +1744,7 @@ namespace UE::UsdGeomMeshConversion::Private
 		// not), but naming it this way allows us to use it like an offset, which should make it easier to
 		// understand whenever it is used
 		// TODO: Can this be done simpler by just performing it after the joint remapping?
-		uint32 NumAdditionalBones = USDSkeletalDataConversion::HasMultipleRootBones(*SkeletonQuery) ? 1 : 0;
+		uint32 NumAdditionalBones = (Options.bOffsetJointIndicesForMultipleRootBones && USDSkeletalDataConversion::HasMultipleRootBones(*SkeletonQuery)) ? 1 : 0;
 		if (NumAdditionalBones > 0)
 		{
 			for (int32 Index = 0; Index < InOutMeshData.JointIndices.size(); ++Index)
@@ -3376,6 +3376,8 @@ namespace UsdToUnreal
 		, TimeCode(pxr::UsdTimeCode::EarliestTime())
 		, bMergeIdenticalMaterialSlots(true)
 		, SubdivisionLevel(0)
+		, ImportPrimvars(EImportPrimvar::Standard)
+		, bOffsetJointIndicesForMultipleRootBones(true)
 	{
 	}
 }
