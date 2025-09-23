@@ -34,7 +34,7 @@ struct FNiagaraSystemMemReport
 	uint64 GetDataInterfaceSizeBytes() const { return DataInterfaceSizeBytes; }
 
 private:
-	uint64 GatherResourceMemory(EReportType ReportType, UObject* Object, uint32 Depth);
+	uint64 GatherResourceMemory(EReportType ReportType, UNiagaraSystem* OwningSystem, UObject* Object, uint32 Depth);
 
 	TArray<FNode> Nodes;
 	uint64 DataInterfaceSizeBytes = 0;

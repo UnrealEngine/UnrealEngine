@@ -307,6 +307,8 @@ void FNiagaraEmitterInstanceImpl::Init(int32 InEmitterIndex)
 #endif
 	}
 
+	UNiagaraSystem* ParentSystem = ParentSystemInstance->GetSystem();
+
 	{
 		const int32 UpdateEventGeneratorCount = EmitterData->UpdateScriptProps.EventGenerators.Num();
 		const int32 SpawnEventGeneratorCount = EmitterData->SpawnScriptProps.EventGenerators.Num();
@@ -349,21 +351,21 @@ void FNiagaraEmitterInstanceImpl::Init(int32 InEmitterIndex)
 				UNiagaraScript* EventScript = EmitterData->GetEventHandlers()[i].Script;
 
 				//This is cpu explicitly? Are we doing event handlers on GPU?
-				EventInstanceData->EventExecContexts[i].Init(ParentSystemInstance, EventScript, ENiagaraSimTarget::CPUSim);
+				EventInstanceData->EventExecContexts[i].Init(ParentSystemInstance, EventScript, ParentSystem->GetScriptRuntimeData(&EmitterHandle, *EventScript));
 				EventInstanceData->EventExecCountBindings[i].Init(EventInstanceData->EventExecContexts[i].Parameters, SYS_PARAM_ENGINE_EXEC_COUNT);
 			}
 		}
 	}
 
 	{
-		SpawnExecContext.Init(ParentSystemInstance, EmitterData->SpawnScriptProps.Script, EmitterData->SimTarget);
-		UpdateExecContext.Init(ParentSystemInstance, EmitterData->UpdateScriptProps.Script, EmitterData->SimTarget);
+		SpawnExecContext.Init(ParentSystemInstance, EmitterData->SpawnScriptProps.Script, ParentSystem->GetScriptRuntimeData(&EmitterHandle, *EmitterData->SpawnScriptProps.Script));
+		UpdateExecContext.Init(ParentSystemInstance, EmitterData->UpdateScriptProps.Script, ParentSystem->GetScriptRuntimeData(&EmitterHandle, *EmitterData->UpdateScriptProps.Script));
 
 		// setup the parameer store for the GPU execution context; since spawn and update are combined here, we build one with params from both script props
-		if (EmitterData->SimTarget == ENiagaraSimTarget::GPUComputeSim)
+		if (EmitterData->SimTarget == ENiagaraSimTarget::GPUComputeSim && EmitterData->GetGPUComputeScript() != nullptr)
 		{
 			GPUExecContext = new FNiagaraComputeExecutionContext();
-			GPUExecContext->InitParams(EmitterData->GetGPUComputeScript(), EmitterData->GetSimStageExcecutionData(), EmitterData->SimTarget);
+			GPUExecContext->InitParams(EmitterData->GetGPUComputeScript(), ParentSystem->GetScriptRuntimeData(&EmitterHandle, *EmitterData->GetGPUComputeScript()), EmitterData->GetSimStageExcecutionData());
 			GPUExecContext->SetDebugSimName(EmitterData->GetDebugSimName(), ParentSystemInstance ? ParentSystemInstance->GetSystem()->GetFName() : NAME_None);
 			GPUExecContext->ProfilingComponentPtr = ParentSystemInstance ? ParentSystemInstance->GetAttachComponent() : nullptr;
 			GPUExecContext->ProfilingEmitterPtr = VersionedEmitter.ToWeakPtr();

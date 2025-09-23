@@ -4,6 +4,7 @@
 #include "NiagaraGpuComputeDispatchInterface.h"
 #include "NiagaraDataInterface.h"
 #include "NiagaraScript.h"
+#include "NiagaraScriptRuntimeData.h"
 #include "NiagaraSystemInstance.h"
 #include "NiagaraGPUInstanceCountManager.h"
 #include "NiagaraGPUSystemTick.h"
@@ -38,11 +39,17 @@ void FNiagaraComputeExecutionContext::Reset(FNiagaraGpuComputeDispatchInterface*
 	);
 }
 
-void FNiagaraComputeExecutionContext::InitParams(UNiagaraScript* InGPUComputeScript, const FNiagaraSimStageExecutionDataPtr& InSimStageExecData, ENiagaraSimTarget InSimTarget)
+void FNiagaraComputeExecutionContext::InitParams(UNiagaraScript* InGPUComputeScript, TSharedPtr<const FNiagaraScriptRuntimeData> InScriptRuntimeData, const FNiagaraSimStageExecutionDataPtr& InSimStageExecData)
 {
+	if (InGPUComputeScript == nullptr || InScriptRuntimeData.IsValid() == false)
+	{
+		return;
+	}
+
 	GPUScript = InGPUComputeScript;
+	ScriptRuntimeData = InScriptRuntimeData;
 	SimStageExecData = InSimStageExecData;
-	CombinedParamStore.InitFromOwningContext(InGPUComputeScript, InSimTarget, true);
+	CombinedParamStore.InitFromOwningContext(InGPUComputeScript, ScriptRuntimeData.Get(), true);
 	
 	HasInterpolationParameters = GPUScript && GPUScript->GetComputedVMCompilationId().HasInterpolatedParameters();
 
@@ -174,9 +181,10 @@ bool FNiagaraComputeExecutionContext::Tick(FNiagaraSystemInstance* ParentSystemI
 
 bool FNiagaraComputeExecutionContext::OptionalContexInit(FNiagaraSystemInstance* ParentSystemInstance)
 {
-	if (GPUScript)
+	if (GPUScript && ScriptRuntimeData.IsValid())
 	{
 		FNiagaraVMExecutableData& VMData = GPUScript->GetVMExecutableData();
+		TConstArrayView<FNiagaraScriptResolvedDataInterfaceInfo> ScriptDataInterfaceInfos = ScriptRuntimeData->GetResolvedDataInterfaces();
 
 		if (VMData.IsValid() && VMData.bNeedsGPUContextInit)
 		{
@@ -185,13 +193,13 @@ bool FNiagaraComputeExecutionContext::OptionalContexInit(FNiagaraSystemInstance*
 			{
 				UNiagaraDataInterface* Interface = DataInterfaces[i];
 
-				int32 UserPtrIdx = VMData.DataInterfaceInfo[i].UserPtrIdx;
+				int32 UserPtrIdx = ScriptDataInterfaceInfos[i].UserPtrIdx;
 				if (UserPtrIdx != INDEX_NONE)
 				{
 					void* InstData = ParentSystemInstance->FindDataInterfaceInstanceData(Interface);
 					if (Interface->NeedsGPUContextInit())
 					{
-						Interface->GPUContextInit(VMData.DataInterfaceInfo[i], InstData, ParentSystemInstance);
+						Interface->GPUContextInit(ScriptDataInterfaceInfos[i], VMData.CalledVMExternalFunctions, InstData, ParentSystemInstance);
 					}
 				}
 			}

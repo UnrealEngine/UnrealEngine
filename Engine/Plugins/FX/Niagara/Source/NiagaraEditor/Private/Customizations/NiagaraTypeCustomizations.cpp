@@ -38,6 +38,7 @@
 #include "NiagaraParameterDefinitions.h"
 #include "NiagaraParameterMapHistory.h"
 #include "NiagaraRendererProperties.h"
+#include "NiagaraScriptRuntimeData.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraScriptVariable.h"
 #include "NiagaraSimulationStageBase.h"
@@ -1029,13 +1030,18 @@ TArray<TPair<FNiagaraVariableBase, FNiagaraVariableBase> > FNiagaraMaterialAttri
 		const bool bUser = true;
 		const bool bStatic = false;
 		BaseVars = FNiagaraStackAssetAction_VarBind::FindVariables(BaseSystem, BaseEmitter, bSystem, bEmitter, bParticles, bUser, bStatic);
-
-		TArray<UNiagaraScript*> Scripts;
-		Scripts.Add(BaseSystem->GetSystemUpdateScript());
-		Scripts.Add(BaseSystem->GetSystemSpawnScript());
+		
+		TArray<FNiagaraScriptDataKey> ScriptDataKeys;
+		ScriptDataKeys.Add(FNiagaraScriptDataKey(nullptr, *BaseSystem->GetSystemSpawnScript()));
+		ScriptDataKeys.Add(FNiagaraScriptDataKey(nullptr, *BaseSystem->GetSystemUpdateScript()));
 		if (FVersionedNiagaraEmitterData* EmitterData = BaseEmitter.GetEmitterData())
 		{
+			TArray<UNiagaraScript*> Scripts;
 			EmitterData->GetScripts(Scripts, false);
+			for (UNiagaraScript* Script : Scripts)
+			{
+				ScriptDataKeys.Add(FNiagaraScriptDataKey(BaseEmitterHandleId, Script->GetUsage(), Script->GetUsageId()));
+			}
 		}
 
 		TMap<FString, FString> EmitterAlias;
@@ -1049,24 +1055,33 @@ TArray<TPair<FNiagaraVariableBase, FNiagaraVariableBase> > FNiagaraMaterialAttri
 		auto FindCachedDI = 
 			[&](const FNiagaraVariableBase& BaseVariable) -> UNiagaraDataInterface*
 			{
-				FName VariableName = BaseVariable.GetName();
+				FNiagaraVariableBase ResolvedVariable;
 				if (BaseVariable.IsInNameSpace(FNiagaraConstants::EmitterNamespaceString))
 				{
 					//-TODO:stateless:Remove and unify emitter
 					check(BaseEmitter.Emitter);
 					//-TODO:stateless:Remove and unify emitter
-					VariableName = FNiagaraUtilities::ResolveAliases(BaseVariable, FNiagaraAliasContext()
-						.ChangeEmitterToEmitterName(BaseEmitter.Emitter->GetUniqueEmitterName())).GetName();
+					ResolvedVariable = FNiagaraUtilities::ResolveAliases(BaseVariable, FNiagaraAliasContext()
+						.ChangeEmitterToEmitterName(BaseEmitter.Emitter->GetUniqueEmitterName()));
+				}
+				else
+				{
+					ResolvedVariable = BaseVariable;
 				}
 
-				for (UNiagaraScript* Script : Scripts)
+				for (const FNiagaraScriptDataKey& ScriptDataKey : ScriptDataKeys)
 				{
-					TArray<FNiagaraScriptDataInterfaceInfo>& CachedDIs = Script->GetCachedDefaultDataInterfaces();
-					for (const FNiagaraScriptDataInterfaceInfo& Info : CachedDIs)
+					const FNiagaraScriptRuntimeData* ScriptRuntimeData = BaseSystem->GetScriptRuntimeData(ScriptDataKey).Get();
+					if (ScriptRuntimeData == nullptr)
 					{
-						if (Info.RegisteredParameterMapWrite == VariableName)
+						continue;
+					}
+					
+					for (const FNiagaraScriptResolvedDataInterfaceInfo& ResolvedDataInterfaceData : ScriptRuntimeData->GetResolvedDataInterfaces())
+					{
+						if (ResolvedDataInterfaceData.ParameterStoreVariable == ResolvedVariable)
 						{
-							return Info.DataInterface;
+							return ResolvedDataInterfaceData.ResolvedDataInterface;
 						}
 					}
 				}
@@ -1422,6 +1437,7 @@ void FNiagaraMaterialAttributeBindingCustomization::CustomizeChildren(TSharedRef
 	RenderProps = nullptr;
 	BaseSystem =  nullptr;
 	BaseEmitter = FVersionedNiagaraEmitter();
+	BaseEmitterHandleId = FGuid();
 	  
 	TArray<UObject*> Objects;
 	PropertyHandle->GetOuterObjects(Objects);
@@ -1432,6 +1448,14 @@ void FNiagaraMaterialAttributeBindingCustomization::CustomizeChildren(TSharedRef
 		if (RenderProps)
 		{
 			BaseEmitter = RenderProps->GetOuterEmitter();
+			if (BaseEmitter.Emitter != nullptr)
+			{
+				const FNiagaraEmitterHandle* EmitterHandle = BaseSystem != nullptr 
+					? BaseSystem->GetEmitterHandles().FindByPredicate([this]
+						(const FNiagaraEmitterHandle& EmitterHandle) { return EmitterHandle.GetInstance().Emitter == BaseEmitter.Emitter; })
+					: nullptr;
+				BaseEmitterHandleId = EmitterHandle != nullptr ? EmitterHandle->GetId() : FGuid();
+			}
 			//-TODO:stateless:Remove and unify emitter
 			StatelessEmitter = RenderProps->GetTypedOuter<UNiagaraStatelessEmitter>();
 			//-TODO:stateless:Remove and unify emitter

@@ -6,6 +6,9 @@
 #include "NiagaraParameterStore.h"
 #include "NiagaraScriptExecutionParameterStore.generated.h"
 
+struct FNiagaraScriptRuntimeCompiledData;
+class  FNiagaraScriptRuntimeData;
+
 USTRUCT()
 struct FNiagaraScriptExecutionPaddingInfo
 {
@@ -50,8 +53,8 @@ public:
 	//Special care with prev params and internal params will have to be taken there.
 #if WITH_EDITORONLY_DATA
 	/** Call this init function if you are using a Niagara parameter store within a UNiagaraScript.*/
-	void InitFromOwningScript(UNiagaraScript* Script, ENiagaraSimTarget SimTarget, bool bNotifyAsDirty);
-	void AddScriptParams(UNiagaraScript* Script, ENiagaraSimTarget SimTarget, bool bTriggerRebind);
+	void InitFromOwningScript(UNiagaraScript* Script, const FNiagaraScriptRuntimeCompiledData* ScriptRuntimeCompiledData, bool bNotifyAsDirty);
+	void AddScriptParams(UNiagaraScript* Script, const FNiagaraScriptRuntimeCompiledData* ScriptRuntimeData);
 #endif
 
 	virtual bool AddParameter(const FNiagaraVariable& Param, bool bInitInterfaces = true, bool bTriggerRebind = true, int32* OutOffset = nullptr) override
@@ -151,7 +154,7 @@ public:
 	virtual ~FNiagaraScriptInstanceParameterStore() = default;
 
 	/** Call this init function if you are using a Niagara parameter store within an FNiagaraScriptExecutionContext.*/
-	void InitFromOwningContext(UNiagaraScript* Script, ENiagaraSimTarget SimTarget, bool bNotifyAsDirty);
+	void InitFromOwningContext(UNiagaraScript* Script, const FNiagaraScriptRuntimeData* InScriptRuntimeData, bool bNotifyAsDirty);
 	void CopyCurrToPrev();
 
 	virtual bool AddParameter(const FNiagaraVariable& Param, bool bInitInterfaces = true, bool bTriggerRebind = true, int32* OutOffset = nullptr) override

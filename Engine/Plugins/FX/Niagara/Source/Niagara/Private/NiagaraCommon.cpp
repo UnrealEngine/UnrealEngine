@@ -149,7 +149,7 @@ void FNiagaraSystemUpdateContext::CommitUpdate()
 	bool bNeedsWaitOnGpu = true;
 	for (UNiagaraSystem* NiagaraSystem : SystemSimsToRecache)
 	{
-		if (NiagaraSystem)
+		if (NiagaraSystem && NiagaraSystem->IsReadyToRun())
 		{
 			if (bNeedsWaitOnGpu == true && NiagaraSystem->HasAnyGPUEmitters())
 			{
@@ -368,6 +368,13 @@ void FNiagaraSystemUpdateContext::AddInternal(UNiagaraComponent* Comp, bool bReI
 
 	// If we got here, we didn't add the component to any list, so end the reset immediately
 	Comp->EndUpdateContextReset();
+}
+
+FNiagaraScriptDataKey::FNiagaraScriptDataKey(const FNiagaraEmitterHandle* EmitterHandle, const UNiagaraScript& Script)
+	: EmitterHandleId(EmitterHandle != nullptr ? EmitterHandle->GetId() : FGuid())
+	, ScriptUsage(Script.GetUsage())
+	, ScriptUsageId(Script.GetUsageId())
+{
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -1191,8 +1198,9 @@ bool FNiagaraScriptDataInterfaceInfo::IsUserDataInterface() const
 bool FNiagaraScriptResolvedDataInterfaceInfo::NeedsPerInstanceBinding() const
 {
 	FNameBuilder NameBuilder;
-	ResolvedVariable.GetName().ToString(NameBuilder);
-	return NameBuilder.ToView().StartsWith(PARAM_MAP_USER_STR);
+	Name.ToString(NameBuilder);
+	return NameBuilder.ToView().StartsWith(PARAM_MAP_USER_STR) 
+		|| (ResolvedDataInterface != nullptr && ResolvedDataInterface->PerInstanceDataSize() > 0);
 }
 
 bool FNiagaraScriptDataInterfaceCompileInfo::CanExecuteOnTarget(ENiagaraSimTarget SimTarget) const

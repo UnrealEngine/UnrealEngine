@@ -42,6 +42,7 @@
 #include "NiagaraParameterDefinitionsSubscriber.h"
 #include "NiagaraRecentAndFavoritesManager.h"
 #include "NiagaraScriptGraphViewModel.h"
+#include "NiagaraScriptRuntimeData.h"
 #include "NiagaraScriptSource.h"
 #include "NiagaraScriptVariable.h"
 #include "Sequencer/NiagaraSequence/NiagaraSequence.h"
@@ -2063,11 +2064,13 @@ void FNiagaraSystemViewModel::NotifyObjectAssetChanged(UNiagaraNode& OwningNode,
 	FNiagaraStackGraphUtilities::GetEmitterHandleAndCompiledScriptsForStackNode(NiagaraSystem, OwningNode, EmitterHandle, CompiledScripts);
 	if (ensureMsgf(CompiledScripts.Num() > 0, TEXT("Could not find compiled scripts for UObject input node.")))
 	{
+		FGuid EmitterHandleId;
 		FNameBuilder EmitterNamespace;
 		if ( EmitterHandle != nullptr )
 		{
 			EmitterHandle->GetName().ToString(EmitterNamespace);
 			EmitterNamespace.AppendChar('.');
+			EmitterHandleId = EmitterHandle->GetId();
 		}
 
 		for (const UNiagaraScript* CompiledScript : CompiledScripts)
@@ -2102,7 +2105,13 @@ void FNiagaraSystemViewModel::NotifyObjectAssetChanged(UNiagaraNode& OwningNode,
 
 				const_cast<FNiagaraScriptUObjectCompileInfo&>(CompileInfo).Object = NewValue;
 
-				for (const FNiagaraResolvedUObjectInfo& ResolvedInfo : CompiledScript->GetResolvedUObjects())
+				const FNiagaraScriptRuntimeData* ScriptRuntimeData = NiagaraSystem.GetScriptRuntimeData(EmitterHandle, *CompiledScript).Get();
+				if (ScriptRuntimeData == nullptr)
+				{
+					continue;
+				}
+
+				for (const FNiagaraResolvedUObjectInfo& ResolvedInfo : ScriptRuntimeData->GetResolvedUObjects())
 				{
 					if (CompileInfo.RegisteredParameterMapWrites.Contains(ResolvedInfo.ResolvedVariable.GetName()))
 					{

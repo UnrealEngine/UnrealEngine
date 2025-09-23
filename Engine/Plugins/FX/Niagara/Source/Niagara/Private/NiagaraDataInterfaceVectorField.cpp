@@ -6,6 +6,7 @@
 #include "VectorField/VectorFieldStatic.h"
 #include "VectorField/VectorFieldAnimated.h"
 #include "NiagaraSystem.h"
+#include "NiagaraSystemImpl.h"
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraComponent.h"
 #include "NiagaraShaderParametersBuilder.h"
@@ -267,23 +268,9 @@ void UNiagaraDataInterfaceVectorField::GetFeedback(UNiagaraSystem* InAsset, UNia
 	bool bHasCPUFunctions = false;
 	if (InAsset)
 	{
-		TArray<UNiagaraScript*> Scripts;
-		Scripts.Add(InAsset->GetSystemSpawnScript());
-		Scripts.Add(InAsset->GetSystemUpdateScript());
-		for (auto&& EmitterHandle : InAsset->GetEmitterHandles())
+		InAsset->ForEachScriptWithRuntimeData([&bHasCPUFunctions,&DIAliases,this](const UNiagaraScript* Script, const FNiagaraScriptRuntimeData* ScriptRuntimeData)
 		{
-			if (FVersionedNiagaraEmitterData* EmitterData = EmitterHandle.GetEmitterData())
-			{
-				TArray<UNiagaraScript*> OutScripts;
-				EmitterData->GetScripts(OutScripts, false);
-				Scripts.Append(OutScripts);
-			}
-		}
-
-		for (const auto Script : Scripts)
-		{
-			const TArray<FNiagaraScriptDataInterfaceInfo>& CachedDefaultDIs = Script->GetCachedDefaultDataInterfaces();
-
+			TConstArrayView<FNiagaraScriptResolvedDataInterfaceInfo> ResolvedDIs = ScriptRuntimeData->GetResolvedDataInterfaces();
 			for (int32 Idx = 0; Idx < Script->GetVMExecutableData().DataInterfaceInfo.Num(); Idx++)
 			{
 				const auto& DIInfo = Script->GetVMExecutableData().DataInterfaceInfo[Idx];
@@ -303,8 +290,8 @@ void UNiagaraDataInterfaceVectorField::GetFeedback(UNiagaraSystem* InAsset, UNia
 					if (bHasCPUFunctionsReferenced)
 					{
 						// We assume that if the properties match or we are referencing an external variable whose name is in the list of candidates found in the prior search, it's a valid match for us.
-						if (CachedDefaultDIs.IsValidIndex(Idx) && CachedDefaultDIs[Idx].DataInterface != nullptr &&
-							(CachedDefaultDIs[Idx].DataInterface->Equals(this) || DIAliases.Contains(CachedDefaultDIs[Idx].Name)))
+						if (ResolvedDIs.IsValidIndex(Idx) && ResolvedDIs[Idx].ResolvedDataInterface != nullptr &&
+							(ResolvedDIs[Idx].ResolvedDataInterface->Equals(this) || DIAliases.Contains(ResolvedDIs[Idx].CompileName)))
 						{
 							FVersionedNiagaraEmitter OuterEmitter = Script->GetOuterEmitter();
 							if (OuterEmitter.Emitter && OuterEmitter.GetEmitterData() && (OuterEmitter.GetEmitterData()->SimTarget == ENiagaraSimTarget::CPUSim || Script->IsSystemScript(Script->Usage)))
@@ -315,7 +302,7 @@ void UNiagaraDataInterfaceVectorField::GetFeedback(UNiagaraSystem* InAsset, UNia
 					}
 				}
 			}
-		}
+		});
 	}
 
 	if (StaticVectorField != nullptr && !StaticVectorField->bAllowCPUAccess && bHasCPUFunctions)
