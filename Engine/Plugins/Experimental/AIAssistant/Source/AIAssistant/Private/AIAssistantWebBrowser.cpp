@@ -12,6 +12,7 @@
 #include "Misc/EngineVersion.h"
 #include "Misc/FileHelper.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
+#include "Framework/Application/SlateApplication.h"
 
 #include "AIAssistantLog.h"
 
@@ -40,8 +41,8 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 	// Load config.
 
 	LoadConfig();
-	
-	
+
+
 	// Web connection widget.
 	
 	SAssignNew(WebConnectionWidget, SAIAssistantWebConnectionWidget)
@@ -72,7 +73,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 	{
 		UE_LOG(LogAIAssistant, Error, TEXT("Could not get Web Browser singleton."));
 	}
-
+	
 	
 	// Web Browser.
 
@@ -84,89 +85,97 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 		.ShowErrorMessage(false) // ..suppress showing error pages
 		.Visibility(EVisibility::Visible)
 		.OnBeforeNavigation_Lambda([this](const FString& Url, const FWebNavigationRequest& Request) -> bool
-			{
+		{
 				bOpenedUrlChanged = (Url != LastOpenedUrl);
-				LastOpenedUrl = Url;
+			LastOpenedUrl = Url;
+			
+			// 'Navigation' means an attempt to redirect the current browser window.
+			bool bOpenInThisBrowser = CanLoadUrl(Url);
 				
-				// 'Navigation' means an attempt to redirect the current browser window.
-				bool bOpenInThisBrowser = CanLoadUrl(Url);
-					
-				// If this is a redirect and the last non-redirect page loaded is in the allow-list, allow the
-				// page to load.
-				if (!bOpenInThisBrowser && Request.bIsRedirect)
-				{
-					bOpenInThisBrowser = CanLoadUrl(LastOpenedNonRedirectUrl);
-				}
-					
-				if (bOpenInThisBrowser)
-				{
-					if (!Request.bIsRedirect)
-					{
-						LastOpenedNonRedirectUrl = Url;
-					}
-					
-					return false; // ..means don't block navigation in THIS browser
-				}
-				else
-				{
-					(void) LoadUrl(Url, true); // ..open link externally instead
-
-					return true; // ..means block navigation in THIS browser
-				}
-			})
-		.OnBeforePopup_Lambda([this](/*no const&*/FString Url, /*no const&*/FString Frame) -> bool
+			// If this is a redirect and the last non-redirect page loaded is in the allow-list, allow the
+			// page to load.
+			if (!bOpenInThisBrowser && Request.bIsRedirect)
 			{
-				// 'Popup' means an attempt to open a new browser window.
-
+				bOpenInThisBrowser = CanLoadUrl(LastOpenedNonRedirectUrl);
+			}
+				
+			if (bOpenInThisBrowser)
+			{
+				if (!Request.bIsRedirect)
+				{
+					LastOpenedNonRedirectUrl = Url;
+				}
+				
+				return false; // ..means don't block navigation in THIS browser
+			}
+			else
+			{
 				(void) LoadUrl(Url, true); // ..open link externally instead
 
 				return true; // ..means block navigation in THIS browser
-			})
+			}
+		})
+		.OnBeforePopup_Lambda([this](/*no const&*/FString Url, /*no const&*/FString Frame) -> bool
+		{
+			// 'Popup' means an attempt to open a new browser window.
+
+			(void) LoadUrl(Url, true); // ..open link externally instead
+
+			return true; // ..means block navigation in THIS browser
+		})
 		.OnConsoleMessage_Lambda([](const FString& Message, const FString& Source, int32 Line, EWebBrowserConsoleLogSeverity WebBrowserConsoleLogSeverity) -> void
-			{
+		{
 				// Receives messages from JavaScript.
-									
-				if (WebBrowserConsoleLogSeverity == EWebBrowserConsoleLogSeverity::Error || WebBrowserConsoleLogSeverity == EWebBrowserConsoleLogSeverity::Fatal)
-				{
-					UE_LOG(LogAIAssistant, Error, TEXT("JavaScript Error - '%s' @ %s:%d"), *Message, *Source, Line);
-				}
-				else if (WebBrowserConsoleLogSeverity == EWebBrowserConsoleLogSeverity::Warning)
-				{
-					UE_LOG(LogAIAssistant, Warning, TEXT("JavaScript Warning - '%s' @ %s:%d"), *Message, *Source, Line);
-				}
-				else
-				{
-					UE_LOG(LogAIAssistant, Display, TEXT("JavaScript - '%s' @ %s:%d"), *Message, *Source, Line);
-				}
-			})
+								
+			if (WebBrowserConsoleLogSeverity == EWebBrowserConsoleLogSeverity::Error || WebBrowserConsoleLogSeverity == EWebBrowserConsoleLogSeverity::Fatal)
+			{
+				UE_LOG(LogAIAssistant, Error, TEXT("JavaScript Error - '%s' @ %s:%d"), *Message, *Source, Line);
+			}
+			else if (WebBrowserConsoleLogSeverity == EWebBrowserConsoleLogSeverity::Warning)
+			{
+				UE_LOG(LogAIAssistant, Warning, TEXT("JavaScript Warning - '%s' @ %s:%d"), *Message, *Source, Line);
+			}
+			else
+			{
+				UE_LOG(LogAIAssistant, Display, TEXT("JavaScript - '%s' @ %s:%d"), *Message, *Source, Line);
+			}
+		})
 		.OnLoadStarted_Lambda([this]() -> void
-			{
-				UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadStarted);
-			})
+		{
+			UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadStarted);
+		})
 		.OnLoadError_Lambda([this]() -> void
-			{
+		{
 				WebConnectionWidget->ForceDisconnection();
 
-				UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadError);
-			})
+			UpdateWebBrowserLoadState(EWebBrowserLoadState::LoadError);
+		})
 		.OnLoadCompleted_Lambda([this]() -> void
+		{
+			// If UEFN mode changes aren't being monitored, subscribe to updates.
+			if (!UefnModeSubscription.IsSet())
 			{
-				// If UEFN mode changes aren't being monitored, subscribe to updates.
-				if (!UefnModeSubscription.IsSet())
-				{
-					UefnModeSubscription.Emplace(
-						[this](bool bIsUefnMode) -> void
-						{
-							UpdateAgentEnvironment(bIsUefnMode);
-						});
-				}
-				// If the URL changed, try updating the agent environment mode.
-				if (bOpenedUrlChanged)
-				{
-					UpdateAgentEnvironment(
-						bAgentEnvironmentIsUefn.IsSet() ? bAgentEnvironmentIsUefn.GetValue() : false);
-				}
-			});
+				UefnModeSubscription.Emplace(
+					[this](bool bIsUefnMode) -> void
+					{
+						UpdateAgentEnvironment(bIsUefnMode);
+					});
+			}
+				
+			// If the URL changed, try updating the agent environment mode.
+			if (bOpenedUrlChanged)
+			{
+				UpdateAgentEnvironment(
+					bAgentEnvironmentIsUefn.IsSet() ? bAgentEnvironmentIsUefn.GetValue() : false);
+			}
+
+			// Set keyboard focus. This makes sure that a blinking cursor will appear in text boxes that are clicked on. Without this, this isn't
+			// always the case.
+			if (WebBrowserWidget.IsValid())
+			{
+				FSlateApplication::Get().SetKeyboardFocus(WebBrowserWidget, EFocusCause::SetDirectly);
+			}
+		});
 	
 	
 	// Widget switcher widget.
@@ -200,7 +209,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 
 	
 	FInternationalization::Get().OnCultureChanged().AddSP(SharedThis(this), &SAIAssistantWebBrowser::OnCultureChanged);
-
+	
 	
 #if !UE_AIA_SET_INITIAL_URL_VIA_WEB_BROWSER_SLATE_ARG
 
