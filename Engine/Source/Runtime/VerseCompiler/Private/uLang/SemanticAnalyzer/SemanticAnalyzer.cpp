@@ -15829,6 +15829,12 @@ private:
                             MaybeAppendUnsupportedAttributeValueErrors(InvokeType->_Argument);
                         }
                     }
+
+                    if (VerseFN::UploadedAtFNVersion::EnforceAllInitializersBeforeDelegatingConstructor(_Context._Package->_UploadedAtFNVersion) &&
+                        ConstructorPositiveReturnType)
+                    {
+                        AppendGlitch(*Expr, EDiagnostic::ErrSemantic_FieldInitializerAfterConstructorInvocation);
+                    }
                 }
                 else if (ExprCtx.ResultContext == ResultIsUsedAsAttribute)
                 {
