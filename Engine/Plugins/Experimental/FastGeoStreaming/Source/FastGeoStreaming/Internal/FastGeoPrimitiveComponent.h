@@ -203,7 +203,6 @@ protected:
 	enum class EProxyCreationState : uint8
 	{
 		None, // Constructed/Initialized
-		Pending, // AddedToWorld & proxy creation is pending
 		Creating, // Actively creating the proxy
 		Created, // Proxy is now created
 		Delayed // Proxy creation delayed (used when PSO precaching is not ready when creating proxy)

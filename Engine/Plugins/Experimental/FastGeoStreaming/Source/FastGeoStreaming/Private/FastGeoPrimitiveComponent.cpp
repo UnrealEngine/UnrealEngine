@@ -347,6 +347,7 @@ FPrimitiveSceneDesc FFastGeoPrimitiveComponent::BuildSceneDesc()
 void FFastGeoPrimitiveComponent::CreateRenderState(FRegisterComponentContext* Context)
 {
 	FWriteScopeLock WriteLock(*Lock.Get());
+	check(ProxyState == EProxyCreationState::None);
 	ProxyState = EProxyCreationState::Creating;
 	bRenderStateDirty = false;
 
@@ -418,13 +419,18 @@ void FFastGeoPrimitiveComponent::DestroyRenderState(FFastGeoDestroyRenderStateCo
 
 		PrimitiveSceneData.SceneProxy = nullptr;
 
-		ProxyState = EProxyCreationState::Pending;
+		ProxyState = EProxyCreationState::None;
 
 		bRenderStateDirty = false;
 
 #if WITH_EDITOR
 		GetEditorProxy<EditorProxyType>()->NotifyRenderStateChanged();
 #endif
+	}
+	else
+	{
+		check(ProxyState == EProxyCreationState::None || ProxyState == EProxyCreationState::Delayed);
+		ProxyState = EProxyCreationState::None;
 	}
 }
 
