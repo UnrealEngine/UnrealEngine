@@ -3440,6 +3440,15 @@ class UClass* USkeletalMeshComponent::GetAnimClass()
 
 void USkeletalMeshComponent::SetAnimInstanceClass(class UClass* NewClass)
 {
+	if (bPostEvaluatingAnimation
+#if DO_CHECK
+		|| (AnimScriptInstance && (AnimScriptInstance->IsUpdatingAnimation() || AnimScriptInstance->IsPostUpdatingAnimation()))
+#endif
+		)
+	{
+		UE_LOG(LogAnimation, Warning, TEXT("USkeletalMeshComponent::SetAnimInstanceClass: Cannot set anim instance class while animation is still updating/evaluating. Apply a delay or perform the switch elsewhere."));
+		return;
+	}
 	if (NewClass != nullptr)
 	{
 		// set the animation mode
