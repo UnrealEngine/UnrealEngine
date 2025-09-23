@@ -486,7 +486,7 @@ static FAutoConsoleVariableRef CVarGOnlyProcessRequiredPackagesWhenSyncLoading(
 	ECVF_Default
 );
 
-static bool GFailLoadOnFailedImport = true;
+static bool GFailLoadOnFailedImport = false;
 static FAutoConsoleVariableRef CVarGFailLoadOnFailedImport(
 	TEXT("s.FailLoadOnFailedImport"),
 	GFailLoadOnFailedImport,
