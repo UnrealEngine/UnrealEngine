@@ -2351,7 +2351,8 @@ bool USubobjectDataSubsystem::CanCopySubobjects(const TArray<FSubobjectDataHandl
 			{
 				ComponentTemplate = Data->FindMutableComponentInstanceInActor(ActorData->GetObject<AActor>());
 			}
-			else
+			
+			if (!ComponentTemplate)
 			{
 				ComponentTemplate = Data->GetMutableComponentTemplate();
 			}
@@ -2389,7 +2390,8 @@ void USubobjectDataSubsystem::CopySubobjects(const TArray<FSubobjectDataHandle>&
 			{
 				ComponentTemplate = Data->FindMutableComponentInstanceInActor(ActorData->GetObject<AActor>());
 			}
-			else
+			
+			if (!ComponentTemplate)
 			{
 				ComponentTemplate = Data->GetMutableComponentTemplate();
 			}
