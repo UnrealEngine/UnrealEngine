@@ -2,6 +2,7 @@
 
 #include "CineAssemblyFactory.h"
 
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetViewUtils.h"
 #include "AssetToolsModule.h"
 #include "CineAssemblyNamingTokens.h"
@@ -176,6 +177,12 @@ void UCineAssemblyFactory::CreateConfiguredAssembly(UCineAssembly* ConfiguredAss
 
 	// Analytics
 	UE::CineAssemblyToolsAnalytics::RecordEvent_CreateAssembly(ConfiguredAssembly);
+
+	// Notify the asset registry about the new assembly
+	FAssetRegistryModule::AssetCreated(ConfiguredAssembly);
+
+	// Mark the package dirty
+	Package->MarkPackageDirty();
 
 	// Refresh the content browser to make any new assets and folders are immediately visible
 	IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
