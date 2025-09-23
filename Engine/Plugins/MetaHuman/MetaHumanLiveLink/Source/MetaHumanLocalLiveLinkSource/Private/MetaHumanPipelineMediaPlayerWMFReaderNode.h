@@ -28,6 +28,7 @@ public:
 		FailedToGetVideoSampleBuffer,
 		FailedToGetVideoSampleLength,
 		FailedToGetVideoSampleData,
+		FailedToReleaseVideoSampleData,
 	};
 
 private:
