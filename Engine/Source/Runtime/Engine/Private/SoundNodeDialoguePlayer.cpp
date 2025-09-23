@@ -3,6 +3,7 @@
 #include "Sound/SoundNodeDialoguePlayer.h"
 #include "ActiveSound.h"
 #include "Sound/DialogueWave.h"
+#include "Sound/DialogueSoundWaveProxy.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SoundNodeDialoguePlayer)
 
@@ -89,6 +90,22 @@ FText USoundNodeDialoguePlayer::GetTitle() const
 void USoundNodeDialoguePlayer::SetDialogueWave(UDialogueWave* Value)
 {
 	DialogueWaveParameter.DialogueWave = Value;
+}
+
+const UDialogueSoundWaveProxy* USoundNodeDialoguePlayer::GetContextualDialogueSoundWaveProxy() const
+{
+	const UDialogueWave* DialogueWave = GetDialogueWave();
+	check(IsValid(DialogueWave));
+
+	const USoundBase* SoundBase = DialogueWave ? DialogueWave->GetWaveFromContext(DialogueWaveParameter.Context) : NULL;
+	if (IsValid(SoundBase))
+	{
+		const UDialogueSoundWaveProxy* Proxy = Cast<UDialogueSoundWaveProxy>(SoundBase);
+		check(IsValid(Proxy));	// GetWaveFromContext() specifically uses DialogueSoundWaveProxy, but casts to SoundBase before returning.
+		return Proxy;
+	}
+
+	return nullptr;
 }
 
 UDialogueWave* USoundNodeDialoguePlayer::GetDialogueWave() const

@@ -4,6 +4,8 @@
 
 #include "ActiveSound.h"
 #include "Sound/DialogueSoundWaveProxy.h"
+#include "Sound/SoundCue.h"
+#include "Sound/SoundNodeDialoguePlayer.h"
 #include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubtitlesAudioSubsystem)
@@ -27,16 +29,32 @@ void USubtitlesAudioSubsystem::NotifyActiveSoundCreated(FActiveSound& ActiveSoun
 		// Also check for DialogueWaves with localized text
 		if (ActiveSound.bHandleSubtitles)
 		{
-			const UDialogueSoundWaveProxy* DialogueWave = Cast<UDialogueSoundWaveProxy>(ActiveSound.GetSound());
+			FSubtitleAssetData SubtitleCue;
+
+			const UDialogueSoundWaveProxy* DialogueWave = Cast<UDialogueSoundWaveProxy>(Sound);
 			if (IsValid(DialogueWave))
 			{
-				FSubtitleAssetData SubtitleCue;
-				SubtitleCue.Text = DialogueWave->GetSubtitleText();
-				SubtitleCue.Priority = ActiveSound.SubtitlePriority;
-				SubtitleCue.Duration = DialogueWave->GetDuration();
-				SubtitleCue.StartOffset = ActiveSound.RequestedStartTime;
+				QueueSubtitleFromDialogueWaveProxy(DialogueWave, ActiveSound);
+			}
+			else
+			{
+				// Check inside Sound Cues for DialogueWaves as well.
+				const USoundCue* SoundCue = Cast<USoundCue>(Sound);
+				if (IsValid(SoundCue))
+				{
+					const bool bQueuedFromTopLevelNode = CheckSoundCueNodeForDialogueWaves(SoundCue->FirstNode, ActiveSound);
 
-				FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.ExecuteIfBound(FQueueSubtitleParameters{ SubtitleCue }, ESubtitleTiming::InternallyTimed);
+					// If the parent node is not a DialogueWavePlayer, check for nested nodes that may also have DialogueWaves
+					if(!bQueuedFromTopLevelNode)
+					{
+						TArray<USoundNode*> ChildNodes;
+						SoundCue->FirstNode->GetAllNodes(ChildNodes);
+						for (const USoundNode* Node : ChildNodes)
+						{
+							CheckSoundCueNodeForDialogueWaves(Node, ActiveSound);
+						}
+					}
+				}
 			}
 		}
 	}
@@ -64,4 +82,31 @@ void USubtitlesAudioSubsystem::NotifyActiveSoundDeleting(const FActiveSound& Act
 			}
 		}
 	}
+}
+
+bool USubtitlesAudioSubsystem::CheckSoundCueNodeForDialogueWaves(const USoundNode* Node, const FActiveSound& ActiveSound)
+{
+	const USoundNodeDialoguePlayer* DialoguePlayerNode = Cast<USoundNodeDialoguePlayer>(Node);
+	if (IsValid(DialoguePlayerNode))
+	{
+		const UDialogueSoundWaveProxy* Proxy = DialoguePlayerNode->GetContextualDialogueSoundWaveProxy();
+		check(Proxy);
+
+		QueueSubtitleFromDialogueWaveProxy(Proxy, ActiveSound);
+		return true;
+	}
+
+	return false;
+}
+
+void USubtitlesAudioSubsystem::QueueSubtitleFromDialogueWaveProxy(const UDialogueSoundWaveProxy* DialogueWaveProxy, const FActiveSound& ActiveSound)
+{
+	check(ActiveSound.bHandleSubtitles);	// Function should only be called if the Active Sound actually has subtitles it needs queued.
+	FSubtitleAssetData SubtitleCue;
+	SubtitleCue.Text = DialogueWaveProxy->GetSubtitleText();
+	SubtitleCue.Priority = ActiveSound.SubtitlePriority;
+	SubtitleCue.Duration = DialogueWaveProxy->GetDuration();
+	SubtitleCue.StartOffset = ActiveSound.RequestedStartTime;
+
+	FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.ExecuteIfBound(FQueueSubtitleParameters{ SubtitleCue }, ESubtitleTiming::InternallyTimed);
 }
