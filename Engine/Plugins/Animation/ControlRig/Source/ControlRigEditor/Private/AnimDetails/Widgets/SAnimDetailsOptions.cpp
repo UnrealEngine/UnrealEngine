@@ -2,7 +2,9 @@
 
 #include "SAnimDetailsOptions.h"
 
+#include "AnimDetails/AnimDetailsOptionsMenuContext.h"
 #include "AnimDetails/AnimDetailsSettings.h"
+#include "LevelEditor.h"
 #include "ToolMenuEntry.h"
 #include "ToolMenus.h"
 #include "Widgets/Images/SImage.h"
@@ -47,64 +49,91 @@ namespace UE::ControlRigEditor
 		{
 			UToolMenu* Menu = UToolMenus::Get()->RegisterMenu(AnimDetailsOptionsMenuName);
 
-			FToolMenuSection& OptionsSection = Menu->AddSection("Options");
-			{
-				constexpr bool bIndent = false;
-				constexpr bool bSearchable = false;
-				constexpr bool bNoPadding = true;
-
-				// Num fractional digits option
-				{
-					const TSharedRef<SWidget> NumFractionalDigitsOptionWidget =
-						SNew(SEditableTextBox)
-						.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
-						.Justification(ETextJustify::Right)
-						.MinDesiredWidth(40.f)
-						.SelectAllTextWhenFocused(true)
-						.Text(this, &SAnimDetailsOptions::GetNumFractionalDigitsText)
-						.OnTextCommitted(this, &SAnimDetailsOptions::OnNumFractionalDigitsCommitted);
-
-					OptionsSection.AddEntry(
-						FToolMenuEntry::InitWidget(
-							"NumFractionalDigitsOptionWidget", 
-							NumFractionalDigitsOptionWidget,
-							LOCTEXT("NumFractionalDigitsLabel", "Num Fractional Digits"),
-							bIndent,
-							bSearchable,
-							bNoPadding,
-							LOCTEXT("NumFractionalDigitsTooltip", "Sets the displayed num fractional digits"))
-					);
-				}
-
-				// LMB selects range option
-				{
-					const TSharedRef<SWidget> LMBSelectsRangeOptionWidget =
-						SNew(SBox)
-						.MinDesiredWidth(40.f)
-						.HAlign(HAlign_Right)
-						.VAlign(VAlign_Center)
-						[
-							SNew(SCheckBox)
-							.HAlign(HAlign_Right)
-							.IsChecked(this, &SAnimDetailsOptions::GetLMBSelectsRangeCheckState)
-							.OnCheckStateChanged(this, &SAnimDetailsOptions::OnLMBSelectsRangeCheckStateChanged)
-						];
-
-					OptionsSection.AddEntry(
-						FToolMenuEntry::InitWidget(
-							"LMBSelectsRangeOptionWidget",
-							LMBSelectsRangeOptionWidget,
-							LOCTEXT("LMBSelectsRangeLabel", "LMB selects range"),
-							bIndent,
-							bSearchable,
-							bNoPadding,
-							LOCTEXT("LMBSelectsRangeTooltip", "When checked, selects a range when the left mouse button is down"))
-						);
-				}
-			}
+			Menu->AddDynamicSection("PopulateAnimDetailsMenu", FNewToolMenuDelegate::CreateStatic(&SAnimDetailsOptions::PopulateMenu));
 		}
 
-		return UToolMenus::Get()->GenerateWidget(AnimDetailsOptionsMenuName, FToolMenuContext());
+		FLevelEditorModule& LevelEditorModule = FModuleManager::Get().LoadModuleChecked<FLevelEditorModule>("LevelEditor");
+		const TSharedRef<FUICommandList> CommandList = LevelEditorModule.GetGlobalLevelEditorActions();
+
+		UAnimDetailsOptionsMenuContext* ContextObject = NewObject<UAnimDetailsOptionsMenuContext>();
+		ContextObject->WeakAnimDetailsOptions = SharedThis(this);
+
+		const FToolMenuContext MenuContext(CommandList, TSharedPtr<FExtender>(), ContextObject);
+		UToolMenu* ToolMenu = UToolMenus::Get()->GenerateMenu(AnimDetailsOptionsMenuName, MenuContext);
+
+		return UToolMenus::Get()->GenerateWidget(AnimDetailsOptionsMenuName, MenuContext);
+	}
+
+	void SAnimDetailsOptions::PopulateMenu(UToolMenu* InMenu)
+	{
+		constexpr const TCHAR* AnimDetailsOptionsMenuName = TEXT("AnimDetails.Options");
+
+		UAnimDetailsOptionsMenuContext* ContextObject = InMenu ? InMenu->FindContext<UAnimDetailsOptionsMenuContext>() : nullptr;
+		SAnimDetailsOptions* This = ContextObject && ContextObject->WeakAnimDetailsOptions.IsValid() ?
+			ContextObject->WeakAnimDetailsOptions.Pin().Get() :
+			nullptr;
+
+		if (!InMenu ||
+			!This)
+		{
+			return;
+		}
+
+		FToolMenuSection& OptionsSection = InMenu->AddSection("Options");
+		{
+			constexpr bool bIndent = false;
+			constexpr bool bSearchable = false;
+			constexpr bool bNoPadding = true;
+
+			// Num fractional digits option
+			{
+				const TSharedRef<SWidget> NumFractionalDigitsOptionWidget =
+					SNew(SEditableTextBox)
+					.Font(FAppStyle::GetFontStyle("PropertyWindow.NormalFont"))
+					.Justification(ETextJustify::Right)
+					.MinDesiredWidth(40.f)
+					.SelectAllTextWhenFocused(true)
+					.Text(This, &SAnimDetailsOptions::GetNumFractionalDigitsText)
+					.OnTextCommitted(This, &SAnimDetailsOptions::OnNumFractionalDigitsCommitted);
+
+				OptionsSection.AddEntry(
+					FToolMenuEntry::InitWidget(
+						"NumFractionalDigitsOptionWidget", 
+						NumFractionalDigitsOptionWidget,
+						LOCTEXT("NumFractionalDigitsLabel", "Num Fractional Digits"),
+						bIndent,
+						bSearchable,
+						bNoPadding,
+						LOCTEXT("NumFractionalDigitsTooltip", "Sets the displayed num fractional digits"))
+				);
+			}
+
+			// LMB selects range option
+			{
+				const TSharedRef<SWidget> LMBSelectsRangeOptionWidget =
+					SNew(SBox)
+					.MinDesiredWidth(40.f)
+					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
+					[
+						SNew(SCheckBox)
+						.HAlign(HAlign_Right)
+						.IsChecked(This, &SAnimDetailsOptions::GetLMBSelectsRangeCheckState)
+						.OnCheckStateChanged(This, &SAnimDetailsOptions::OnLMBSelectsRangeCheckStateChanged)
+					];
+
+				OptionsSection.AddEntry(
+					FToolMenuEntry::InitWidget(
+						"LMBSelectsRangeOptionWidget",
+						LMBSelectsRangeOptionWidget,
+						LOCTEXT("LMBSelectsRangeLabel", "LMB selects range"),
+						bIndent,
+						bSearchable,
+						bNoPadding,
+						LOCTEXT("LMBSelectsRangeTooltip", "When checked, selects a range when the left mouse button is down"))
+					);
+			}
+		}
 	}
 
 	FText SAnimDetailsOptions::GetNumFractionalDigitsText() const
