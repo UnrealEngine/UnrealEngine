@@ -256,6 +256,11 @@ bool VTask::CancelChildren(FRunningContext Context)
 
 void VTask::Terminate(FAllocationContext Context)
 {
+	// The logic for unhooking this task from the parent task's list of child tasks is unimplemented.
+	// If we need to support terminating a sub-task in the future, we would need to update the parent
+	// to remove this child task from its list of children.
+	V_DIE_IF(Parent);
+
 	if (TaskGroup)
 	{
 		TaskGroup->RemoveTask(Context, *this);
@@ -270,6 +275,16 @@ void VTask::TerminateRecursively(FAllocationContext Context)
 	V_DIE_IF(TaskGroup); // Only top-level tasks should be associated with a task group.
 
 	Phase = EPhase::Canceled;
+
+	// Resetting the task frames will allow objects associated with the terminated task to be GCed sooner.
+	ResumeFrame.Reset();
+	ResumePC = nullptr;
+	YieldFrame.Reset();
+	YieldPC = nullptr;
+
+	// TODO: Clear NativeDefer. Run and clear the NativeAwaits. Clear ResumeSlot (it points into ResumeFrame).
+	//       Clear YieldTask (it can indirectly keep some of the same things alive as YieldFrame). #jira SOL-8357
+
 	for (VTask* Child = LastChild.Get(); Child; Child = Child->Prev.Get())
 	{
 		Child->TerminateRecursively(Context);
