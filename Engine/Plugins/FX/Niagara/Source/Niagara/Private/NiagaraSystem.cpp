@@ -3828,6 +3828,10 @@ void UNiagaraSystem::InitSystemCompiledData()
 
 void UNiagaraSystem::ResetToEmptySystem()
 {
+#if WITH_EDITORONLY_DATA
+	KillAllActiveCompilations();
+#endif
+
 	// in order to handle resetting transient systems that can be created (FNiagaraScriptMergeManager::UpdateModuleVersions) we make sure
 	// to mark the system as having been fully loaded to bypass any future work that might be done (generating compile requests)
 	bFullyLoaded = true;
