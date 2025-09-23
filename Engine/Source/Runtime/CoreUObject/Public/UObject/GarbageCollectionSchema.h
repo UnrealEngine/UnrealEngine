@@ -76,6 +76,7 @@ public:
 	 * @returns true if the conversion was successful, false otherwise
 	 */
 	COREUOBJECT_API static bool ConvertPathToProperties(UClass* ObjectClass, FName InPropertyPath, TArray<FProperty*>& OutProperties);
+	COREUOBJECT_API static bool ConvertPathToProperties(UClass* ObjectClass, FStringView InPropertyPath, TArray<FProperty*>& OutProperties);
 private:
 	friend class FPropertyStackScope;
 	TArray<const FProperty*> Props;

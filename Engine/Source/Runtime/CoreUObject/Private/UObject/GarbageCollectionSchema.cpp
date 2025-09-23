@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UObject/GarbageCollectionSchema.h"
+
+#include "Misc/AsciiSet.h"
 #include "UObject/FastReferenceCollector.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
@@ -567,15 +569,20 @@ FString FPropertyStack::GetPropertyPath() const
 
 bool FPropertyStack::ConvertPathToProperties(UClass* ObjectClass, FName InPropertyPath, TArray<FProperty*>& OutProperties)
 {
-	const TCHAR DelimiterChar = TEXT('.');
-	FString PropertyNameOrPath = InPropertyPath.ToString();
-	int32 DelimiterIndex = -1;
+	FNameBuilder Buffer(InPropertyPath);
+	return ConvertPathToProperties(ObjectClass, Buffer.ToView(), OutProperties);
+}
+
+bool FPropertyStack::ConvertPathToProperties(UClass* ObjectClass, FStringView PropertyNameOrPath, TArray<FProperty*>& OutProperties)
+{
+	constexpr FAsciiSet Delimiters(".");
 	bool bFullPathConstructed = true;
 
-	if (!PropertyNameOrPath.FindChar(DelimiterChar, DelimiterIndex))
+	FStringView PropertyName = FAsciiSet::FindPrefixWithout(PropertyNameOrPath, Delimiters);
+	if (PropertyName.Len() == PropertyNameOrPath.Len())
 	{
 		// 99% of the time we're be dealing with just a single property
-		if (FProperty* FoundProperty = ObjectClass->FindPropertyByName(*PropertyNameOrPath))
+		if (FProperty* FoundProperty = ObjectClass->FindPropertyByName(FName(PropertyNameOrPath)))
 		{
 			OutProperties.Add(FoundProperty);
 		}
@@ -587,28 +594,24 @@ bool FPropertyStack::ConvertPathToProperties(UClass* ObjectClass, FName InProper
 	else
 	{
 		// Try and find the first property as we can't start processing the rest of the path without it
-		FString PropertyName = PropertyNameOrPath.Left(DelimiterIndex);
-		if (FProperty* FoundProperty = ObjectClass->FindPropertyByName(*PropertyName))
+		if (FProperty* FoundProperty = ObjectClass->FindPropertyByName(FName(PropertyName)))
 		{
+			FStringView Remaining = FAsciiSet::TrimPrefixWith(PropertyNameOrPath.RightChop(PropertyName.Len()), Delimiters);
 			OutProperties.Add(FoundProperty);
-
-			int32 StartIndex = DelimiterIndex + 1;
-			const TCHAR DelimiterStr[] = { DelimiterChar, TEXT('\0') };
 			do
 			{
 				// Determine the next property name
-				DelimiterIndex = PropertyNameOrPath.Find(DelimiterStr, ESearchCase::CaseSensitive, ESearchDir::FromStart, StartIndex);
-				PropertyName = PropertyNameOrPath.Mid(StartIndex, DelimiterIndex >= 0 ? (DelimiterIndex - StartIndex) : (PropertyNameOrPath.Len() - StartIndex));
-
+				PropertyName = FAsciiSet::FindPrefixWithout(Remaining, Delimiters);
+				Remaining = FAsciiSet::TrimPrefixWith(Remaining.RightChop(PropertyName.Len()), Delimiters);
 				if (FStructProperty* StructProp = CastField<FStructProperty>(FoundProperty))
 				{
 					// If the previous property was a struct property, the next one belongs to the struct the previous property represented
-					FoundProperty = StructProp->Struct->FindPropertyByName(*PropertyName);
+					FoundProperty = StructProp->Struct->FindPropertyByName(FName(PropertyName));
 				}
 				else
 				{
 					// In all other case (though in reality it should only be a TMap) find the inner property
-					FoundProperty = CastField<FProperty>(FoundProperty->GetInnerFieldByName(*PropertyName));
+					FoundProperty = CastField<FProperty>(FoundProperty->GetInnerFieldByName(FName(PropertyName)));
 				}
 
 				if (FoundProperty)
@@ -619,7 +622,7 @@ bool FPropertyStack::ConvertPathToProperties(UClass* ObjectClass, FName InProper
 				{
 					bFullPathConstructed = false;
 				}
-			} while (DelimiterIndex >= 0 && bFullPathConstructed);
+			} while (Remaining.Len() > 0 && bFullPathConstructed);
 		}
 		else
 		{
