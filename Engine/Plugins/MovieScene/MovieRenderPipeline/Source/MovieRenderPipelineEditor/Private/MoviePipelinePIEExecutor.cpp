@@ -173,6 +173,8 @@ void UMoviePipelinePIEExecutor::Start(const UMoviePipelineExecutorJob* InJob)
 		.SupportsMinimize(true)
 		.SizingRule(ESizingRule::UserSized);
 
+	CustomWindow->SetAcceptsInput(false);
+
 	WeakCustomWindow = CustomWindow;
 	FSlateApplication::Get().AddWindow(CustomWindow, !IsRenderingOffscreen());
 
