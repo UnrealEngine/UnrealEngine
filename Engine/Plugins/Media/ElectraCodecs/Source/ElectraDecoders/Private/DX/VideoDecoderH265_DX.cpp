@@ -369,7 +369,7 @@ private:
 	uint32 MaxWidth;
 	uint32 MaxHeight;
 #if !ALLOW_MFSAMPLE_WITH_DX12
-	mutable TSharedPtr<FElectraMediaDecoderOutputBufferPool_DX12> D3D12ResourcePool;
+	mutable TSharedPtr<FElectraMediaDecoderOutputBufferPool_DX12, ESPMode::ThreadSafe> D3D12ResourcePool;
 	mutable TSharedPtr<FElectraDecodersPlatformResources::FAsyncConsecutiveTaskSync, ESPMode::ThreadSafe> TaskSync;
 #endif
 
