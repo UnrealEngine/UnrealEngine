@@ -177,9 +177,9 @@ public:
 	}
 
 	// Allocate a buffer resource and return suitable sync fence data
-	TRefCountPtr<ID3D12Resource> AllocateOutputDataAsBuffer(TWeakPtr<FElectraMediaDecoderOutputBufferPool_DX12> InPoolWeakRef, uint32& OutPitch)
+	TRefCountPtr<ID3D12Resource> AllocateOutputDataAsBuffer(HRESULT& OutResult, FString& OutMessage, TWeakPtr<FElectraMediaDecoderOutputBufferPool_DX12> InPoolWeakRef, uint32& OutPitch)
 	{
-		TRefCountPtr<ID3D12Resource> Resource = AllocateBuffer(InPoolWeakRef, OutPitch, [NumBytes = BufferSize](D3D12_RESOURCE_DESC& Desc)
+		TRefCountPtr<ID3D12Resource> Resource = AllocateBuffer(OutResult, OutMessage, InPoolWeakRef, OutPitch, [NumBytes = BufferSize](D3D12_RESOURCE_DESC& Desc)
 		{
 			Desc.MipLevels = 1;
 			Desc.Format = DXGI_FORMAT_UNKNOWN;
@@ -196,10 +196,10 @@ public:
 	}
 
 	// Allocate a texture resource and return suitable sync fence data
-	TRefCountPtr<ID3D12Resource> AllocateOutputDataAsTexture(TWeakPtr<FElectraMediaDecoderOutputBufferPool_DX12> InPoolWeakRef, uint32 InWidth, uint32 InHeight, DXGI_FORMAT InPixFmt)
+	TRefCountPtr<ID3D12Resource> AllocateOutputDataAsTexture(HRESULT& OutResult, FString& OutMessage, TWeakPtr<FElectraMediaDecoderOutputBufferPool_DX12> InPoolWeakRef, uint32 InWidth, uint32 InHeight, DXGI_FORMAT InPixFmt)
 	{
 		uint32 OutPitch;
-		TRefCountPtr<ID3D12Resource> Resource = AllocateBuffer(InPoolWeakRef, OutPitch, [InWidth, InHeight, InPixFmt](D3D12_RESOURCE_DESC& Desc)
+		TRefCountPtr<ID3D12Resource> Resource = AllocateBuffer(OutResult, OutMessage, InPoolWeakRef, OutPitch, [InWidth, InHeight, InPixFmt](D3D12_RESOURCE_DESC& Desc)
 		{
 			Desc.MipLevels = 1;
 			Desc.Format = InPixFmt;
@@ -236,9 +236,10 @@ private:
 #endif
 	}
 
-	TRefCountPtr<ID3D12Resource> AllocateBuffer(TWeakPtr<FElectraMediaDecoderOutputBufferPool_DX12> InPoolWeakRef, uint32& OutBufferPitch, TFunction<void(D3D12_RESOURCE_DESC& Desc)> && InitializeDesc)
+	TRefCountPtr<ID3D12Resource> AllocateBuffer(HRESULT& OutResult, FString& OutMessage, TWeakPtr<FElectraMediaDecoderOutputBufferPool_DX12> InPoolWeakRef, uint32& OutBufferPitch, TFunction<void(D3D12_RESOURCE_DESC& Desc)> && InitializeDesc)
 	{
 		TRefCountPtr<ID3D12Resource> Resource;
+		OutResult = S_OK;
 
 		// Find the buffer index we can use...
 		int32 BufferIdx, OldFreeMask, NewFreeMask;
@@ -260,8 +261,8 @@ private:
 			// Make a placed resource to use...
 			D3D12_RESOURCE_DESC Desc = {};
 			InitializeDesc(Desc);
-			HRESULT Res = D3D12Device->CreatePlacedResource(D3D12OutputHeap, BufferSize * BufferIdx, &Desc, (D3D12HeapType == D3D12_HEAP_TYPE_UPLOAD) ? D3D12_RESOURCE_STATE_GENERIC_READ : D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(Resource.GetInitReference()));
-			if (Res == S_OK)
+			OutResult = D3D12Device->CreatePlacedResource(D3D12OutputHeap, BufferSize * BufferIdx, &Desc, (D3D12HeapType == D3D12_HEAP_TYPE_UPLOAD) ? D3D12_RESOURCE_STATE_GENERIC_READ : D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(Resource.GetInitReference()));
+			if (OutResult == S_OK)
 			{
 #if !UE_BUILD_SHIPPING
 				Resource->SetName(TEXT("ElectraOutputBufferPoolBufferResource"));
@@ -271,26 +272,29 @@ private:
 
 				// Register a destruction callback so we can reset our memory management here transparently...
 				TRefCountPtr<ID3DDestructionNotifier> Notifier;
-				Res = Resource->QueryInterface(__uuidof(ID3DDestructionNotifier), (void**)Notifier.GetInitReference());
-				if (SUCCEEDED(Res))
+				OutResult = Resource->QueryInterface(__uuidof(ID3DDestructionNotifier), (void**)Notifier.GetInitReference());
+				if (SUCCEEDED(OutResult))
 				{
 					// note: we keep a reference to the heap in our context data for the destruction callback, so we can ensure the heap lives as long as there are placed resources in it
 					UINT CallbackID;
-					Res = Notifier->RegisterDestructionCallback(ResourceDestructionCallback, new FResourceInfo(InPoolWeakRef, BlockIdx, BufferIdx, D3D12OutputHeap), &CallbackID);
-					if (!(SUCCEEDED(Res)))
+					OutResult = Notifier->RegisterDestructionCallback(ResourceDestructionCallback, new FResourceInfo(InPoolWeakRef, BlockIdx, BufferIdx, D3D12OutputHeap), &CallbackID);
+					if (!(SUCCEEDED(OutResult)))
 					{
 						Resource = nullptr;
 						FreeBuffer(BufferIdx);
+						OutMessage = TEXT("Call to RegisterDestructionCallback() failed");
 					}
 				}
 				else
 				{
 					Resource = nullptr;
 					FreeBuffer(BufferIdx);
+					OutMessage = TEXT("Call to QueryInterface(ID3DDestructionNotifier) failed");
 				}
 			}
 			else
 			{
+				OutMessage = TEXT("Call to CreatePlacedResource() failed");
 				FreeBuffer(BufferIdx);
 			}
 		}
@@ -416,17 +420,18 @@ public:
 		}
 	};
 
-	bool AllocateOutputDataAsBuffer(FOutputData& OutData, uint32& OutPitch)
+	bool AllocateOutputDataAsBuffer(HRESULT& OutResult, FString& OutMessage, FOutputData& OutData, uint32& OutPitch)
 	{
 		check(BytesPerPixel != 0);
 
+		OutResult = S_OK;
 		OutData.Resource = nullptr;
 		for(FElectraMediaDecoderOutputBufferPoolBlock_DX12* Block : Blocks)
 		{
 			if (Block->BufferAvailable())
 			{
-				OutData.Resource = Block->AllocateOutputDataAsBuffer(AsWeak(), OutPitch);
-				if (OutData.Resource)
+				OutData.Resource = Block->AllocateOutputDataAsBuffer(OutResult, OutMessage, AsWeak(), OutPitch);
+				if (OutResult != S_OK || OutData.Resource)
 				{
 					break;
 				}
@@ -434,10 +439,11 @@ public:
 		}
 
 		const uint32 NumAllocatedSlots = ((Blocks.Num() - 1) * 32U) + Blocks.Last()->GetMaxNumBuffers();
-		if (!OutData.Resource.IsValid() && NumAllocatedSlots < MaxNumBuffers)
+		// Allocate a new block if we could not get a buffer, but only when there is no error yet.
+		if (!OutData.Resource.IsValid() && OutResult == S_OK && NumAllocatedSlots < MaxNumBuffers)
 		{
 			Blocks.Emplace(new FElectraMediaDecoderOutputBufferPoolBlock_DX12(Blocks.Num(), D3D12Device, MaxNumBuffers-NumAllocatedSlots > 32 ? 32 : MaxNumBuffers-NumAllocatedSlots, Width, Height, BytesPerPixel, D3D12HeapType));
-			OutData.Resource = Blocks.Last()->AllocateOutputDataAsBuffer(AsWeak(), OutPitch);
+			OutData.Resource = Blocks.Last()->AllocateOutputDataAsBuffer(OutResult, OutMessage, AsWeak(), OutPitch);
 		}
 
 		if (OutData.Resource.IsValid())
@@ -448,17 +454,18 @@ public:
 		return false;
 	}
 
-	bool AllocateOutputDataAsTexture(FOutputData& OutData, uint32 InWidth, uint32 InHeight, DXGI_FORMAT InPixFmt)
+	bool AllocateOutputDataAsTexture(HRESULT& OutResult, FString& OutMessage, FOutputData& OutData, uint32 InWidth, uint32 InHeight, DXGI_FORMAT InPixFmt)
 	{
 		check(PixFmt != DXGI_FORMAT_UNKNOWN);
 
 		OutData.Resource = nullptr;
+		OutResult = S_OK;
 		for(FElectraMediaDecoderOutputBufferPoolBlock_DX12* Block : Blocks)
 		{
 			if (Block->BufferAvailable())
 			{
-				OutData.Resource = Block->AllocateOutputDataAsTexture(AsWeak(), InWidth, InHeight, InPixFmt);
-				if (OutData.Resource)
+				OutData.Resource = Block->AllocateOutputDataAsTexture(OutResult, OutMessage, AsWeak(), InWidth, InHeight, InPixFmt);
+				if (OutResult != S_OK || OutData.Resource)
 				{
 					break;
 				}
@@ -466,10 +473,11 @@ public:
 		}
 
 		const uint32 NumAllocatedSlots = ((Blocks.Num() - 1) * 32U) + Blocks.Last()->GetMaxNumBuffers();
-		if (!OutData.Resource.IsValid() && NumAllocatedSlots < MaxNumBuffers)
+		// Allocate a new block if we could not get a buffer, but only when there is no error yet.
+		if (!OutData.Resource.IsValid() && OutResult == S_OK && NumAllocatedSlots < MaxNumBuffers)
 		{
 			Blocks.Emplace(new FElectraMediaDecoderOutputBufferPoolBlock_DX12(Blocks.Num(), D3D12Device, MaxNumBuffers-NumAllocatedSlots > 32 ? 32 : MaxNumBuffers-NumAllocatedSlots, Width, Height, PixFmt, D3D12HeapType));
-			OutData.Resource = Blocks.Last()->AllocateOutputDataAsTexture(AsWeak(), InWidth, InHeight, InPixFmt);
+			OutData.Resource = Blocks.Last()->AllocateOutputDataAsTexture(OutResult, OutMessage, AsWeak(), InWidth, InHeight, InPixFmt);
 		}
 
 		if (OutData.Resource.IsValid())

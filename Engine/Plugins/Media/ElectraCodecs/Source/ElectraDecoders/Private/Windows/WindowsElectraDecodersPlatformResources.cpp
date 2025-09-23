@@ -172,6 +172,7 @@ static bool SetupOutputTextureSampleFromDX12Resource(FString& OutErrorMessage, T
 													 uint32 MaxWidth, uint32 MaxHeight, uint32 MaxOutputBuffers)
 {
 	HRESULT Result;
+	FString ResultMsg;
 
 	// Check that the sample is a fresh or a cleanly released one.
 	check(!InOutTextureSampleToSetup->D3DFence.IsValid());
@@ -333,9 +334,9 @@ static bool SetupOutputTextureSampleFromDX12Resource(FString& OutErrorMessage, T
 		}
 
 		FElectraMediaDecoderOutputBufferPool_DX12::FOutputData OutputData;
-		if (!InOutTextureSampleToSetup->D3D12ResourcePool->AllocateOutputDataAsTexture(OutputData, TextureDim.X, TextureDim.Y, DXGIFmt))
+		if (!InOutTextureSampleToSetup->D3D12ResourcePool->AllocateOutputDataAsTexture(Result, ResultMsg, OutputData, TextureDim.X, TextureDim.Y, DXGIFmt))
 		{
-			OutErrorMessage = FString::Printf(TEXT("SetupOutputTextureSampleFromDX12Resource(): Could not allocate texture resource from heap"));
+			OutErrorMessage = FString::Printf(TEXT("SetupOutputTextureSampleFromDX12Resource(): Could not allocate texture resource from heap (%x, %s)"), Result, *ResultMsg);
 			return false;
 		}
 

@@ -665,7 +665,7 @@ IElectraDecoder::EDecoderError FVideoDecoderHAPElectra::DecodeAccessUnit(const F
 		{
 			auto& BufferInfo = NewOutput->Buffer[BufIdx];
 
-			uint8* BufferAddr;
+			uint8* BufferAddr = nullptr;
 			uint32 BufferPitch = 0;
 			uint32 ResourcePitch = 0;
 			uint32 BlockSizeX = InstanceBufferData[BufIdx].AllocBlockSize ? 4 : 1;
@@ -677,6 +677,8 @@ IElectraDecoder::EDecoderError FVideoDecoderHAPElectra::DecodeAccessUnit(const F
 			if (bUseGPUBuffers)
 			{
 				TRefCountPtr D3D12Device(static_cast<ID3D12Device*>(PlatformDevice));
+				HRESULT HResult;
+				FString HResultMsg;
 
 				// Create the resource pool as needed...
 				if (!InstanceBufferData[BufIdx].D3D12ResourcePool.IsValid())
@@ -691,23 +693,29 @@ IElectraDecoder::EDecoderError FVideoDecoderHAPElectra::DecodeAccessUnit(const F
 					TaskSync = FElectraDecodersPlatformResources::CreateAsyncConsecutiveTaskSync();
 				}
 
-				InstanceBufferData[BufIdx].D3D12ResourcePool->AllocateOutputDataAsBuffer(BufferInfo.GPUBuffer, ResourcePitch);
-
-				// Make the decoder write to a cached, temp buffer (otherwise performance is quite bad)
-				TempBuffer = MakeShared<TArray<uint8>, ESPMode::ThreadSafe>();
-				if (!TempBuffer.IsValid())
+				if (InstanceBufferData[BufIdx].D3D12ResourcePool->AllocateOutputDataAsBuffer(HResult, HResultMsg, BufferInfo.GPUBuffer, ResourcePitch))
 				{
-					PostError(Result, TEXT("Could not allocate HAP decoder output buffer"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
+					// Make the decoder write to a cached, temp buffer (otherwise performance is quite bad)
+					TempBuffer = MakeShared<TArray<uint8>, ESPMode::ThreadSafe>();
+					if (!TempBuffer.IsValid())
+					{
+						PostError(Result, TEXT("Could not allocate HAP decoder output buffer"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
+						return IElectraDecoder::EDecoderError::Error;
+					}
+					TempBuffer->AddUninitialized(InstanceBufferData[BufIdx].AllocSize);
+					BufferAddr = TempBuffer->GetData();
+					if (BufferAddr == nullptr)
+					{
+						PostError(Result, TEXT("Could not allocate HAP decoder output buffer"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
+						return IElectraDecoder::EDecoderError::Error;
+					}
+					BufferPitch = (DecodedWidth / BlockSizeX) * BlockBytes;
+				}
+				else
+				{
+					PostError(Result, FString::Printf(TEXT("Could not allocate D3D12 buffer (%s)"), *HResultMsg), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
 					return IElectraDecoder::EDecoderError::Error;
 				}
-				TempBuffer->AddUninitialized(InstanceBufferData[BufIdx].AllocSize);
-				BufferAddr = TempBuffer->GetData();
-				if (BufferAddr == nullptr)
-				{
-					PostError(Result, TEXT("Could not allocate HAP decoder output buffer"), ERRCODE_INTERNAL_FAILED_TO_DECODE_INPUT);
-					return IElectraDecoder::EDecoderError::Error;
-				}
-				BufferPitch = (DecodedWidth / BlockSizeX) * BlockBytes;
 			}
 			else
 #endif

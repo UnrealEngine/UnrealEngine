@@ -1020,9 +1020,9 @@ bool FVideoDecoderVPxElectra::ConvertDecodedImageToNV12orP010(FVideoDecoderOutpu
 		return false;
 	}
 
-	uint8* DstY;
-	uint8* DstUV;
-	uint32 DstPitch;
+	uint8* DstY = nullptr;
+	uint8* DstUV = nullptr;
+	uint32 DstPitch = 0;
 
 	TSharedPtr<TArray64<uint8>, ESPMode::ThreadSafe>& OutNV12Buffer = InNewOutput->ColorBuffer;
 #if ELECTRA_MEDIAGPUBUFFER_DX12
@@ -1047,6 +1047,8 @@ bool FVideoDecoderVPxElectra::ConvertDecodedImageToNV12orP010(FVideoDecoderOutpu
 	else
 	{
 		TRefCountPtr D3D12Device(static_cast<ID3D12Device*>(PlatformDevice));
+		HRESULT Result;
+		FString ResultMsg;
 
 		OutNV12Buffer.Reset();
 		InNewOutput->GPUBuffer.Resource = nullptr;
@@ -1059,16 +1061,24 @@ bool FVideoDecoderVPxElectra::ConvertDecodedImageToNV12orP010(FVideoDecoderOutpu
 
 		// Request resource and fence...
 		uint32 BufferPitch;
-		D3D12ResourcePool->AllocateOutputDataAsBuffer(InNewOutput->GPUBuffer, BufferPitch);
+		if (D3D12ResourcePool->AllocateOutputDataAsBuffer(Result, ResultMsg, InNewOutput->GPUBuffer, BufferPitch))
+		{
+			// Correct pitch to reflect resource's setup
+			InNewOutput->ColorPitch = BufferPitch;
 
-		// Correct pitch to reflect resource's setup
-		InNewOutput->ColorPitch = BufferPitch;
-
-		// Map the buffer so we can get a CPU address to the WC configured buffer
-		HRESULT Res = InNewOutput->GPUBuffer.Resource->Map(0, nullptr, (void**)&DstY);
-		check(SUCCEEDED(Res));
-		DstUV = DstY + BufferPitch * ah;
-		DstPitch = BufferPitch;
+			// Map the buffer so we can get a CPU address to the WC configured buffer
+			Result = InNewOutput->GPUBuffer.Resource->Map(0, nullptr, (void**)&DstY);
+			if (FAILED(Result))
+			{
+				return false;
+			}
+			DstUV = DstY + BufferPitch * ah;
+			DstPitch = BufferPitch;
+		}
+		else
+		{
+			return false;
+		}
 	}
 #endif // ELECTRA_MEDIAGPUBUFFER_DX12
 
@@ -1189,6 +1199,8 @@ bool FVideoDecoderVPxElectra::ConvertDecodedImageWithAlpha(FVideoDecoderOutputVP
 	else
 	{
 		TRefCountPtr D3D12Device(static_cast<ID3D12Device*>(PlatformDevice));
+		HRESULT Result;
+		FString ResultMsg;
 
 		OutPixelBuffer.Reset();
 		InNewOutput->GPUBuffer.Resource = nullptr;
@@ -1202,15 +1214,23 @@ bool FVideoDecoderVPxElectra::ConvertDecodedImageWithAlpha(FVideoDecoderOutputVP
 
 		// Request resource and fence...
 		uint32 BufferPitch;
-		D3D12ResourcePool->AllocateOutputDataAsBuffer(InNewOutput->GPUBuffer, BufferPitch);
-
-		// Map the buffer so we can get a CPU address to the WC configured buffer
-		HRESULT Res = InNewOutput->GPUBuffer.Resource->Map(0, nullptr, (void**)&Dst0);
-		check(SUCCEEDED(Res));
-		InNewOutput->ColorPitch = BufferPitch;
-		DstPitch = BufferPitch / sizeof(uint16);
-		LineSkipDst = ((DstPitch / 4) - aw) * 4;
-		Dst1 = Dst0 + DstPitch;
+		if (D3D12ResourcePool->AllocateOutputDataAsBuffer(Result, ResultMsg, InNewOutput->GPUBuffer, BufferPitch))
+		{
+			// Map the buffer so we can get a CPU address to the WC configured buffer
+			Result = InNewOutput->GPUBuffer.Resource->Map(0, nullptr, (void**)&Dst0);
+			if (FAILED(Result))
+			{
+				return false;
+			}
+			InNewOutput->ColorPitch = BufferPitch;
+			DstPitch = BufferPitch / sizeof(uint16);
+			LineSkipDst = ((DstPitch / 4) - aw) * 4;
+			Dst1 = Dst0 + DstPitch;
+		}
+		else
+		{
+			return false;
+		}
 	}
 #endif
 	InNewOutput->NumBits = 16;
