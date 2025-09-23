@@ -9,7 +9,7 @@
 
 #define UE_API IKRIG_API
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta=(UIWrapper="/Script/IKRigEditor.BodyMoverGoalSettingsWrapper"))
 struct FIKRigBodyMoverGoalSettings : public FIKRigGoalSettingsBase
 {
 	GENERATED_BODY()
@@ -23,7 +23,7 @@ struct FIKRigBodyMoverGoalSettings : public FIKRigGoalSettingsBase
 	float InfluenceMultiplier = 1.0f;
 };
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta=(UIWrapper="/Script/IKRigEditor.BodyMoverSettingsWrapper"))
 struct FIKRigBodyMoverSettings : public FIKRigSolverSettingsBase
 {
 	GENERATED_BODY()

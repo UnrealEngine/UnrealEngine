@@ -9,7 +9,7 @@
 
 #define UE_API IKRIG_API
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta=(UIWrapper="/Script/IKRigEditor.PoleSolverSettingsWrapper"))
 struct FIKRigPoleSolverSettings : public FIKRigSolverSettingsBase
 {
 	GENERATED_BODY()

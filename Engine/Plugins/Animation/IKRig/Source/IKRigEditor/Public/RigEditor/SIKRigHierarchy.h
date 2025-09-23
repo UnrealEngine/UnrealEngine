@@ -19,7 +19,7 @@ class FIKRigEditorToolkit;
 class USkeletalMesh;
 class UIKRigBoneDetails;
 
-enum class IKRigTreeElementType { BONE, GOAL, SOLVERGOAL, BONE_SETTINGS };
+enum class EIKRigTreeElementType { BONE, GOAL, GOAL_SETTINGS, BONE_SETTINGS };
 
 class FIKRigTreeElement : public TSharedFromThis<FIKRigTreeElement>
 {
@@ -27,11 +27,11 @@ public:
 	
 	FIKRigTreeElement(
 		const FText& InKey,
-		IKRigTreeElementType InType,
+		EIKRigTreeElementType InType,
 		const TSharedRef<FIKRigEditorController>& InEditorController);
 
 	FText Key;
-	IKRigTreeElementType ElementType;
+	EIKRigTreeElementType ElementType;
 
 	/** determines if this item is filtered out of the view */
 	bool bIsHidden = false;
@@ -196,7 +196,7 @@ public:
 	bool IsGoalSelected(const FName& GoalName);
 	void AddSelectedItemFromViewport(
 		const FName& ItemName,
-		IKRigTreeElementType ItemType,
+		EIKRigTreeElementType ItemType,
 		const bool bReplace);
 	void GetSelectedBoneChains(TArray<FBoneChain>& OutChains) const;
 	TArray<TSharedPtr<FIKRigTreeElement>> GetSelectedItems() const;

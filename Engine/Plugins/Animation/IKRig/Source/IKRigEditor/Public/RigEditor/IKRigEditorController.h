@@ -24,6 +24,7 @@ class FIKRigTreeElement;
 class UAnimInstance;
 class UDebugSkelMeshComponent;
 class UIKRigStructViewer;
+class UIKRigStructWrapperBase;
 struct FIKRigProcessor;
 
 enum EIKRigSelectionType : int8
@@ -174,19 +175,19 @@ public:
 	// show single transform of bone in details view 
 	void ShowDetailsForBone(const FName BoneName) const;
 	// show single BONE settings in details view 
-	void ShowDetailsForBoneSettings(const FName& BoneName, int32 SolverIndex) const;
+	void ShowDetailsForBoneSettings(const TArray<TSharedPtr<FIKRigTreeElement>>& InItems) const;
 	// show single GOAL settings in details view 
-	void ShowDetailsForGoal(const FName& GoalName) const;
+	void ShowDetailsForGoals(const TArray<FName>& GoalName) const;
 	// show single EFFECTOR settings in details view 
-	void ShowDetailsForGoalSettings(const FName GoalName, const int32 SolverIndex) const;
+	void ShowDetailsForGoalSettings(const TArray<TSharedPtr<FIKRigTreeElement>>& InItems) const;
 	// show single SOLVER settings in details view 
-	void ShowDetailsForSolver(const int32 SolverIndex) const;
+	void ShowDetailsForSolvers(const TArray<int32>& InSolverIndices) const;
 	// show nothing in details view 
 	void ShowAssetDetails() const;
 	// show selected items in details view 
 	void ShowDetailsForElements(const TArray<TSharedPtr<FIKRigTreeElement>>& InItems) const;
 	// show the currently configured StructViewer object in the details tab
-	void ShowStructViewerInDetailsView(UIKRigStructViewer* StructViewer) const;
+	void ShowStructWrappersInDetailsView(TArray<UIKRigStructWrapperBase*> InStructViewers) const;
 	// callback when detail is edited 
 	void OnFinishedChangingDetails(const FPropertyChangedEvent& PropertyChangedEvent) const;
 	// returns true if the supplied UObject is being shown in the details panel
@@ -250,6 +251,10 @@ public:
 	TObjectPtr<UIKRigBoneDetails> CreateBoneDetails(const TSharedPtr<FIKRigTreeElement const>& InItem) const;
 	
 private:
+
+	TArray<TSharedPtr<FIKRigTreeElement>> FilterByFirstItemType(
+		const TArray<TSharedPtr<FIKRigTreeElement>>& InItems,
+		TFunctionRef<TSubclassOf<UObject>(const TSharedPtr<FIKRigTreeElement>&)> GetTypeOfItem) const;
 
 	// asset properties tab 
 	TSharedPtr<IDetailsView> DetailsView;

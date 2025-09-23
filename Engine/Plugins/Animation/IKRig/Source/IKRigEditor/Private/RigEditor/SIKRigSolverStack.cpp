@@ -284,7 +284,7 @@ void SIKRigSolverStack::Construct(const FArguments& InArgs, TSharedRef<FIKRigEdi
         .Padding(0.0f)
         [
 			SAssignNew( ListView, SSolverStackListViewType )
-			.SelectionMode(ESelectionMode::Single)
+			.SelectionMode(ESelectionMode::Multi)
 			.IsEnabled(this, &SIKRigSolverStack::IsAddSolverEnabled)
 			.ListItemsSource( &ListViewItems )
 			.OnGenerateRow( this, &SIKRigSolverStack::MakeListRowWidget )
@@ -392,7 +392,7 @@ void SIKRigSolverStack::AddNewSolver(UScriptStruct* SolverType)
 	// select it
 	ListView->SetSelection(ListViewItems[NewSolverIndex]);
 	// show details for it
-	Controller->ShowDetailsForSolver(NewSolverIndex);
+	Controller->ShowDetailsForSolvers({NewSolverIndex});
 }
 
 void SIKRigSolverStack::DeleteSolver(TSharedPtr<FSolverStackElement> SolverToDelete)
@@ -474,17 +474,17 @@ void SIKRigSolverStack::OnSelectionChanged(TSharedPtr<FSolverStackElement> InIte
 {
 	if (SelectInfo != ESelectInfo::Direct)
 	{
-		ShowDetailsForItem(InItem);	
+		ShowDetailsForItems(ListView->GetSelectedItems());	
 	}
 }
 
 void SIKRigSolverStack::OnItemClicked(TSharedPtr<FSolverStackElement> InItem)
 {
-	ShowDetailsForItem(InItem);
+	ShowDetailsForItems({InItem});
 	EditorController.Pin()->SetLastSelectedType(EIKRigSelectionType::SolverStack);
 }
 
-void SIKRigSolverStack::ShowDetailsForItem(TSharedPtr<FSolverStackElement> InItem)
+void SIKRigSolverStack::ShowDetailsForItems(const TArray<TSharedPtr<FSolverStackElement>>& InItems)
 {
 	const TSharedPtr<FIKRigEditorController> Controller = EditorController.Pin();
 	if (!Controller.IsValid())
@@ -496,7 +496,7 @@ void SIKRigSolverStack::ShowDetailsForItem(TSharedPtr<FSolverStackElement> InIte
 	Controller->RefreshTreeView();
 
 	// the solver selection must be done after we rebuilt the skeleton tree has it keeps the selection
-	if (!InItem.IsValid())
+	if (InItems.IsEmpty())
 	{
 		// clear the details panel only if there's nothing selected in the skeleton view
 		if (Controller->DoesSkeletonHaveSelectedItems())
@@ -508,7 +508,12 @@ void SIKRigSolverStack::ShowDetailsForItem(TSharedPtr<FSolverStackElement> InIte
 	}
 	else
 	{
-		Controller->ShowDetailsForSolver(InItem.Get()->IndexInStack);
+		TArray<int32> SolverIndices;
+		for (const TSharedPtr<FSolverStackElement>& Item : InItems)
+		{
+			SolverIndices.Add(Item->IndexInStack);
+		}
+		Controller->ShowDetailsForSolvers(SolverIndices);
 	}
 }
 
@@ -582,7 +587,7 @@ FReply SIKRigSolverStack::OnAcceptDrop(
 	{
 		RefreshStackView();
 		Controller->RefreshTreeView(); // update solver indices in effector items
-		Controller->ShowDetailsForSolver(TargetIndex);
+		Controller->ShowDetailsForSolvers({TargetIndex});
 		ListView->SetSelection(ListViewItems[TargetIndex]);
 	}
 	

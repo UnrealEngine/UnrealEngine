@@ -21,8 +21,7 @@ UIKRigController::UIKRigController()
 {
 	AutoCharacterizer = MakeUnique<FAutoCharacterizer>();
 	AutoFBIKCreator = MakeUnique<FAutoFBIKCreator>();
-
-	StructViewer = CreateDefaultSubobject<UIKRigStructViewer>(TEXT("SettingsViewer"));
+	StructViewerPool.Init(this);
 }
 
 UIKRigController* UIKRigController::GetController(const UIKRigDefinition* InIKRigDefinition)
@@ -625,10 +624,9 @@ bool UIKRigController::ValidateChain(
 	}
 }
 
-UIKRigStructViewer* UIKRigController::GetStructViewer()
+TArray<UIKRigStructWrapperBase*> UIKRigController::GetStructWrappers(const int32 InNum, TSubclassOf<UIKRigStructWrapperBase> InType)
 {
-	StructViewer->Reset();
-	return StructViewer;
+	return StructViewerPool.GetStructWrappers(InNum, InType);
 }
 
 FName UIKRigController::GetRetargetChainFromBone(const FName BoneName, const FIKRigSkeleton* OptionalSkeleton) const
