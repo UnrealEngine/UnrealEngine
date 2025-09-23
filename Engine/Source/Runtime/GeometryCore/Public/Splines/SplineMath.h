@@ -83,18 +83,9 @@ namespace Internal
 		const float ay = FMath::Abs(y);
 		if (ay > 0.0f && ay < minNorm)
 		{
-			// Preserve the computed result's sign to maintain monotonicity
-			const float snapped = std::copysign(minNorm, y);
-
-			if (snapped == from)
-			{
-				// We're at ±FLT_MIN stepping toward zero; make monotone progress to signed zero
-				y = std::copysign(0.0f, y);
-			}
-			else
-			{
-				y = snapped;
-			}
+			y = bStepRight
+				? +minNorm
+				: -minNorm;
 		}
 		if (!FMath::IsFinite(y))
 		{
