@@ -2184,16 +2184,13 @@ void PopulateViewModesMenu(UToolMenu* InMenu)
 							"GeometryInspectionWireframe", LOCTEXT("GeometryInspectionWireframeHeader", "Wireframe")
 						);
 
-						if (!IsViewModeSupported.IsBound() || IsViewModeSupported.Execute(VMI_Lit_Wireframe))
-						{
-							Section.AddMenuEntry(FEditorViewportCommands::Get().GeometryInspectionShowWireframe);
+						Section.AddMenuEntry(FEditorViewportCommands::Get().GeometryInspectionShowWireframe);
 
-							if (TSharedPtr<SEditorViewport> EditorViewport = EditorViewportWeakPtr.Pin())
-							{
-								Section.AddEntry(FToolMenuEntry::InitWidget(
-							"WireframeOpacity", EditorViewport->BuildWireframeMenu(), LOCTEXT("WireframeOpacity", "Opacity")
-								));
-							}
+						if (TSharedPtr<SEditorViewport> EditorViewport = EditorViewportWeakPtr.Pin())
+						{
+							Section.AddEntry(FToolMenuEntry::InitWidget(
+						"WireframeOpacity", EditorViewport->BuildWireframeMenu(), LOCTEXT("WireframeOpacity", "Opacity")
+							));
 						}
 					}
 				}
