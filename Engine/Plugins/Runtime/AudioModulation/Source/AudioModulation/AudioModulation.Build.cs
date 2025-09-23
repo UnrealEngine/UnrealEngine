@@ -17,7 +17,9 @@ namespace UnrealBuildTool.Rules
 				{
 					"AudioExtensions",
 					"Core",
-					"WaveTable"
+					"WaveTable",
+					"MovieSceneTracks",
+					"MovieScene"
 				}
 			);
 

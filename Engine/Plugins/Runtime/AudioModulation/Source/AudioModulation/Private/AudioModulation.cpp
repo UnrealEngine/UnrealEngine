@@ -15,6 +15,7 @@
 #include "SoundModulationPatch.h"
 #include "SoundModulatorAsset.h"
 #include "UObject/NoExportTypes.h"
+#include "AudioModulationStatics.h"
 
 #if WITH_AUDIOMODULATION_METASOUND_SUPPORT
 #include "MetasoundDataTypeRegistrationMacro.h"
@@ -24,6 +25,8 @@
 REGISTER_METASOUND_DATATYPE(AudioModulation::FSoundModulatorAsset, "Modulator", Metasound::ELiteralType::UObjectProxy, USoundModulatorBase);
 REGISTER_METASOUND_DATATYPE(AudioModulation::FSoundModulationParameterAsset, "ModulationParameter", Metasound::ELiteralType::UObjectProxy, USoundModulationParameter);
 #endif // WITH_AUDIOMODULATION_METASOUND_SUPPORT
+
+
 
 namespace AudioModulationCVars
 {
@@ -40,6 +43,7 @@ namespace AudioModulation
 	FAudioModulationManager::FAudioModulationManager()
 		: ModSystem(new FAudioModulationSystem())
 	{
+
 	}
 
 	FAudioModulationManager::~FAudioModulationManager()
@@ -55,6 +59,75 @@ namespace AudioModulation
 	void FAudioModulationManager::OnAuditionEnd()
 	{
 		ModSystem->OnAuditionEnd();
+	}
+
+	void FAudioModulationManager::GetControlBusAssetPath(TArray<FTopLevelAssetPath>& OutClassNames)
+	{
+		OutClassNames.Add(USoundControlBus::StaticClass()->GetClassPathName());
+	}
+
+	void FAudioModulationManager::CreateNewSequencerBusMix(const UObject* WorldContextObject, FName Name, const TArray<USoundModulatorBase*>& Buses, float Value, float AttackTime, float ReleaseTime, bool bActivate)
+	{
+		UWorld* World = UAudioModulationStatics::GetAudioWorld(WorldContextObject);
+		TArray<USoundControlBus*> BusArray;
+
+		for (USoundModulatorBase* Bus : Buses)
+		{
+			USoundControlBus* CastBus = Cast<USoundControlBus>(Bus);
+
+			if (CastBus != nullptr)
+			{
+				BusArray.Add(CastBus);
+			}
+		}
+
+		if (USoundControlBusMix* NewMix = CreateBusMixFromValue(Name, BusArray, Value, AttackTime, ReleaseTime))
+		{
+			// If we already have an entry with this ID for some reason, clear it to avoid untracked handles before adding the new entry
+			if (SequencerBusMixes.Contains(Name))
+			{
+				ClearSequencerBusMix(Name);
+			}
+
+			if (bActivate)
+			{
+				ModSystem->ActivateBusMix(*NewMix);
+			}
+
+			SequencerBusMixes.Add(Name, NewMix);
+		}
+	}
+
+	void FAudioModulationManager::UpdateMixByModulator(const UObject* WorldContextObject, FName Mix, USoundModulatorBase& Modulator, float Value, float FadeTime)
+	{
+		if (SequencerBusMixes.Contains(Mix))
+		{
+			USoundControlBusMix* ControlBusMix = SequencerBusMixes[Mix];
+			USoundControlBus* CastBus = Cast<USoundControlBus>(&Modulator);
+
+			check(ControlBusMix);
+			check(CastBus);
+
+			if (CastBus == nullptr || ControlBusMix == nullptr)
+			{
+				return;
+			}
+
+			UpdateMixByFilter(CastBus->Address, nullptr, CastBus->Parameter, Value, FadeTime, *ControlBusMix);
+		}
+	}
+
+	void FAudioModulationManager::ClearSequencerBusMix(FName Name)
+	{
+		if (SequencerBusMixes.Contains(Name))
+		{
+			USoundControlBusMix* Mix = SequencerBusMixes[Name];
+			check(Mix);
+
+			ModSystem->DeactivateBusMix(*Mix);
+
+			SequencerBusMixes.Remove(Name);
+		}
 	}
 
 	void FAudioModulationManager::ActivateBus(const USoundControlBus& InBus)

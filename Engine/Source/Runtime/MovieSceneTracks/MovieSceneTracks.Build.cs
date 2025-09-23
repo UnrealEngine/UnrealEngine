@@ -14,7 +14,6 @@ public class MovieSceneTracks : ModuleRules
 				"MovieScene",
 				"TimeManagement",
 				"AnimationCore",
-				"AudioExtensions",
 				"Constraints",
 				"AudioMixer"
 			});

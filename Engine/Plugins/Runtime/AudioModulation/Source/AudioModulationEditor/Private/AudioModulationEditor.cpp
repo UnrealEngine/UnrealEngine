@@ -25,12 +25,15 @@
 #include "Layouts/SoundModulationTransformLayout.h"
 #include "LevelEditor.h"
 #include "Modules/ModuleManager.h"
+#include "MovieSceneToolsModule.h"
 #include "Sound/SoundBase.h"
 #include "SoundModulationParameter.h"
 #include "SoundModulationPatch.h"
 #include "Templates/SharedPointer.h"
 #include "Textures/SlateIcon.h"
 #include "UObject/UObjectIterator.h"
+#include "ISequencerModule.h"
+#include "AudioControlBusTrackEditor.h"
 
 #if WITH_AUDIOMODULATION_METASOUND_SUPPORT
 #include "MetasoundDataReference.h"
@@ -155,6 +158,16 @@ void FAudioModulationEditorModule::StartupModule()
 
 	FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());
 
+	using namespace UE::MovieScene;
+
+#if WITH_EDITOR
+	if (GIsEditor)
+	{
+		ISequencerModule& SequencerModule = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
+		AudioControlBusTrackCreateEditorHandle = SequencerModule.RegisterTrackEditor(FOnCreateTrackEditor::CreateStatic(&FAudioControlBusTrackEditor::CreateTrackEditor));
+	}
+#endif
+
 #if WITH_AUDIOMODULATION_METASOUND_SUPPORT
 	{
 		using namespace Metasound;
@@ -234,6 +247,14 @@ void FAudioModulationEditorModule::ShutdownModule()
 	FModPatchCurveEditorModel::ModPatchViewId = ECurveEditorViewID::Invalid;
 
 	FSlateStyleRegistry::UnRegisterSlateStyle(*StyleSet.Get());
+
+#if WITH_EDITOR
+	if (GIsEditor)
+	{
+		ISequencerModule& SequencerModule = FModuleManager::Get().LoadModuleChecked<ISequencerModule>("Sequencer");
+		SequencerModule.UnRegisterTrackEditor(AudioControlBusTrackCreateEditorHandle);
+	}
+#endif
 
 	::UnregisterModulationInAudioInsights();
 }

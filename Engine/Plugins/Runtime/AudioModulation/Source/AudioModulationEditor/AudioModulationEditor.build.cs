@@ -36,7 +36,19 @@ public class AudioModulationEditor : ModuleRules
 				"ToolWidgets",
 				"TraceAnalysis",
 				"WaveTable",
-				"WaveTableEditor"
+				"WaveTableEditor",
+				"MovieScene",
+				"Sequencer",
+				"SequencerCore",
+				"MovieSceneTools"
+			}
+		);
+
+		PublicDependencyModuleNames.AddRange(
+			new string[]
+			{
+				"Sequencer",
+				"MovieSceneTools"
 			}
 		);
 

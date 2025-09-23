@@ -6,6 +6,7 @@
 #include "HAL/ThreadSafeBool.h"
 #include "IAudioExtensionPlugin.h"
 #include "IAudioModulation.h"
+#include "AudioModulationDestination.h"
 #include "Modules/ModuleInterface.h"
 #include "SoundControlBus.h"
 #include "SoundControlBusMix.h"
@@ -36,6 +37,26 @@ namespace AudioModulation
 		//~ Begin IAudioModulationManager implementation
 		UE_API virtual void Initialize(const FAudioPluginInitializationParams& InitializationParams) override;
 		UE_API virtual void OnAuditionEnd() override;
+
+		UE_API virtual void GetControlBusAssetPath(TArray<FTopLevelAssetPath>& OutClassNames) override;
+
+		UE_API virtual void CreateNewSequencerBusMix(
+			const UObject* WorldContextObject,
+			FName Name,
+			const TArray<USoundModulatorBase*>& Buses,
+			float Value = 1.0f,
+			float AttackTime = 0.1f,
+			float ReleaseTime = 0.1f,
+			bool bActivate = true) override;
+
+		UE_API virtual void UpdateMixByModulator(
+			const UObject* WorldContextObject,
+			FName Mix,
+			USoundModulatorBase& Modulator,
+			float Value = 1.0f,
+			float FadeTime = -1.0f);
+
+		UE_API virtual void ClearSequencerBusMix(FName Name) override;
 
 #if !UE_BUILD_SHIPPING
 		UE_API virtual void SetDebugBusFilter(const FString* InFilter);
@@ -103,6 +124,7 @@ namespace AudioModulation
 
 	private:
 		FAudioModulationSystem* ModSystem = nullptr;
+		TMap<FName, TObjectPtr<USoundControlBusMix>> SequencerBusMixes;
 	};
 
 	AUDIOMODULATION_API FAudioModulationManager* GetDeviceModulationManager(Audio::FDeviceId InDeviceId);
