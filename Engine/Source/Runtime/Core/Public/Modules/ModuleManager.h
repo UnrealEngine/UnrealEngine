@@ -218,6 +218,14 @@ public:
 	CORE_API IModuleInterface* GetModule( const FName InModuleName );
 
 	/**
+	 * Checks whether a module is compiled-in, or currently loaded, with all code inside safe to call.
+	 * 
+	 * @param InModuleName Name of the module to check.
+	 * @return true for a module that exists and is not compiled into the executable.
+	 */
+	CORE_API bool IsModuleSafeToUse( const FName InModuleName ) const;
+
+	/**
 	 * Checks whether the specified module is currently loaded.
 	 *
 	 * This is an O(1) operation.
@@ -741,6 +749,9 @@ private:
 
 	/** True once AddExtraBinarySearchPaths has been called */
 	bool bExtraBinarySearchPathsAdded;
+
+	/** Check if we're in the middle of loading a dynamic library */
+	bool bIsLoadingDynamicLibrary;
 
 	/** Cache of known module paths. Used for performance. Can increase editor startup times by up to 30% */
 	mutable TMap<FName, FString> ModulePathsCache;

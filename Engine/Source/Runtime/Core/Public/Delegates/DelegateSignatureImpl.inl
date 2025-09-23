@@ -605,6 +605,7 @@ public:
 		FReadAccessScope ReadScope = GetReadAccessScope();
 
 		const DelegateInstanceInterfaceType* LocalDelegateInstance = GetDelegateInstanceProtected();
+		CHECK_DELEGATE_LIFETIME(LocalDelegateInstance);
 
 		// If this assert goes off, Execute() was called before a function was bound to the delegate.
 		// Consider using ExecuteIfBound() instead.
@@ -626,6 +627,7 @@ public:
 
 		if (const DelegateInstanceInterfaceType* Ptr = GetDelegateInstanceProtected())
 		{
+			CHECK_DELEGATE_LIFETIME(Ptr);
 			return Ptr->ExecuteIfSafe(Forward<ParamTypes>(Params)...);
 		}
 

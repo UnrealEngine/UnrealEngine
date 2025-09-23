@@ -114,6 +114,8 @@ public:
 		for (const UnicastDelegateType& DelegateBaseRef : InvocationList)
 		{
 			const IDelegateInstance* DelegateInstance = DelegateBaseRef.GetDelegateInstanceProtected();
+			CHECK_DELEGATE_LIFETIME(DelegateInstance);
+
 			if ((DelegateInstance != nullptr) && DelegateInstance->HasSameObject(InUserObject))
 			{
 				return true;
@@ -140,6 +142,8 @@ public:
 			for (UnicastDelegateType& DelegateBaseRef : InvocationList)
 			{
 				IDelegateInstance* DelegateInstance = DelegateBaseRef.GetDelegateInstanceProtected();
+				CHECK_DELEGATE_LIFETIME(DelegateInstance);
+
 				if ((DelegateInstance != nullptr) && DelegateInstance->HasSameObject(InUserObject))
 				{
 					// Manually unbind the delegate here so the compaction will find and remove it.
@@ -162,6 +166,8 @@ public:
 				UnicastDelegateType& DelegateBaseRef = InvocationList[InvocationListIndex];
 
 				IDelegateInstance* DelegateInstance = DelegateBaseRef.GetDelegateInstanceProtected();
+				CHECK_DELEGATE_LIFETIME(DelegateInstance);
+
 				if (DelegateInstance == nullptr
 					|| DelegateInstance->HasSameObject(InUserObject)
 					|| DelegateInstance->IsCompactable())
@@ -199,6 +205,39 @@ public:
 		return Size;
 	}
 
+#if UE_DELEGATE_CHECK_LIFETIME
+
+	/**
+	 * Gets a list of all delegate call sites & module names registered to this multicast
+	 *
+	 * @return A list of pair of call site + module name, including for delegates that were unbound but not yet compacted.
+	 */
+	TArray<TPair<FName, FName>> GetInvocationNames() const
+	{
+		TArray<TPair<FName, FName>> FoundFunctionsAndModules;
+
+		FReadAccessScope ReadScope = GetReadAccessScope();
+
+		for (const UnicastDelegateType& DelegateBaseRef : InvocationList)
+		{
+			const IDelegateInstance* DelegateInstance = DelegateBaseRef.GetDelegateInstanceProtected();
+			CHECK_DELEGATE_LIFETIME(DelegateInstance);
+
+			if (DelegateInstance != nullptr)
+			{
+				const FTrackedDelegateInstanceExtras* TrackedDelegateInstance = static_cast<const FTrackedDelegateInstanceExtras*>(DelegateInstance);
+
+				FoundFunctionsAndModules.Add(TPair<FName, FName>(
+					TrackedDelegateInstance->GetBoundFunctionName(),
+					TrackedDelegateInstance->GetModuleName()));
+			}
+		}
+
+		return FoundFunctionsAndModules;
+	}
+
+#endif // UE_DELEGATE_CHECK_LIFETIME
+
 protected:
 
 	/** Hidden default constructor. */
@@ -221,6 +260,8 @@ protected:
 		    {
 				if (const IDelegateInstance* OtherInstance = OtherDelegateRef.GetDelegateInstanceProtected())
 			    {
+					CHECK_DELEGATE_LIFETIME(OtherInstance);
+
 				    UnicastDelegateType TempDelegate;
 					static_cast<const DelegateInstanceInterfaceType*>(OtherInstance)->CreateCopy(FPrivateDelegateAllocation{TempDelegate});
 				    TempInvocationList.Add(MoveTemp(TempDelegate));
@@ -255,6 +296,8 @@ protected:
 				const UnicastDelegateType& DelegateBase = LocalInvocationList[InvocationListIndex];
 
 				const IDelegateInstance* DelegateInstanceInterface = DelegateBase.GetDelegateInstanceProtected();
+				CHECK_DELEGATE_LIFETIME(DelegateInstanceInterface);
+
 				if (DelegateInstanceInterface == nullptr || !static_cast<const DelegateInstanceInterfaceType*>(DelegateInstanceInterface)->ExecuteIfSafe(Params...))
 				{
 					NeedsCompaction = true;
@@ -305,6 +348,8 @@ protected:
 			UnicastDelegateType& DelegateBase = InvocationList[InvocationListIndex];
 
 			IDelegateInstance* DelegateInstance = DelegateBase.GetDelegateInstanceProtected();
+			CHECK_DELEGATE_LIFETIME(DelegateInstance);
+
 			if (DelegateInstance && DelegateInstance->GetHandle() == Handle)
 			{
 				DelegateBase.Unbind();
@@ -360,6 +405,8 @@ private:
 			auto& DelegateBaseRef = InvocationList[InvocationListIndex];
 
 			IDelegateInstance* DelegateInstance = DelegateBaseRef.GetDelegateInstanceProtected();
+			CHECK_DELEGATE_LIFETIME(DelegateInstance);
+
 			if (DelegateInstance == nullptr	|| DelegateInstance->IsCompactable())
 			{
 				InvocationList.RemoveAtSwap(InvocationListIndex, EAllowShrinking::No);
@@ -427,6 +474,11 @@ private:
 	{
 		for (UnicastDelegateType& DelegateBaseRef : InvocationList)
 		{
+#if UE_DELEGATE_CHECK_LIFETIME
+			IDelegateInstance* DelegateInstance = DelegateBaseRef.GetDelegateInstanceProtected();
+			CHECK_DELEGATE_LIFETIME(DelegateInstance);
+#endif // UE_DELEGATE_CHECK_LIFETIME
+
 			DelegateBaseRef.Unbind();
 		}
 
