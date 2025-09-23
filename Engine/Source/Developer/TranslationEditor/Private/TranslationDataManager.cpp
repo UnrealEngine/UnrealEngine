@@ -280,17 +280,17 @@ bool FTranslationDataManager::WriteTranslationData(bool bForceWrite /*= false*/)
 
 		if (bForceWrite || bNeedsWrite)
 		{
-			TSharedRef<FJsonObject> FinalArchiveJsonObj = MakeShareable(new FJsonObject);
-			FJsonInternationalizationArchiveSerializer::SerializeArchive(Archive, FinalArchiveJsonObj);
+			FString FinalArchiveJson;
+			FJsonInternationalizationArchiveSerializer::SerializeArchiveToString(Archive, FinalArchiveJson);
 
-			bSuccess = WriteJSONToTextFile(FinalArchiveJsonObj, OpenedArchiveFilePath);
+			bSuccess = WriteJSONToTextFile(FinalArchiveJson, OpenedArchiveFilePath);
 		}
 	}
 
 	return bSuccess;
 }
 
-bool FTranslationDataManager::WriteJSONToTextFile(TSharedRef<FJsonObject>& Output, const FString& Filename)
+bool FTranslationDataManager::WriteJSONToTextFile(const FString& Output, const FString& Filename)
 {
 	bool CheckoutAndSaveWasSuccessful = true;
 	bool bPreviouslyCheckedOut = false;
@@ -326,11 +326,7 @@ bool FTranslationDataManager::WriteJSONToTextFile(TSharedRef<FJsonObject>& Outpu
 		if( CheckoutAndSaveWasSuccessful )
 		{
 			//Print the JSON data out to the ref file.
-			FString OutputString;
-			TSharedRef< TJsonWriter<> > Writer = TJsonWriterFactory<>::Create( &OutputString );
-			FJsonSerializer::Serialize( Output, Writer );
-
-			if (!FFileHelper::SaveStringToFile(OutputString, *Filename, FFileHelper::EEncodingOptions::ForceUnicode))
+			if (!FFileHelper::SaveStringToFile(Output, *Filename, FFileHelper::EEncodingOptions::ForceUnicode))
 			{
 				// If we already checked out the file, but cannot write it, perhaps the user checked it in via perforce, so try to check it out again
 				if (bPreviouslyCheckedOut)

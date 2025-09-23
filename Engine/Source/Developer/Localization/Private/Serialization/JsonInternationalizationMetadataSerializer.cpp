@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Serialization/JsonInternationalizationMetadataSerializer.h"
-#include "Serialization/JsonSerializer.h"
 
 
 struct FCompareLocMetadataValue
@@ -21,173 +20,166 @@ struct FCompareLocMetadataValue
 };
 
 
-TSharedPtr<FLocMetadataValue> JSonValueToLocMetaDataValue( const TSharedRef< FJsonValue > JsonValue )
+TSharedPtr<FLocMetadataValue> JsonValueToLocMetaDataValue(const UE::Json::FValue& JsonValue)
 {
-	switch( JsonValue->Type )
+	switch (JsonValue.GetType())
 	{
-	case EJson::Boolean:
+		case rapidjson::kFalseType:
+		case rapidjson::kTrueType:
 		{
-			return MakeShareable( new FLocMetadataValueBoolean( JsonValue->AsBool() ) );
+			return MakeShared<FLocMetadataValueBoolean>(JsonValue.GetBool());
 		}
-	case EJson::String:
+
+		case rapidjson::kStringType:
 		{
-			return MakeShareable( new FLocMetadataValueString( JsonValue->AsString() ) );
+			return MakeShared<FLocMetadataValueString>(FString(FStringView(JsonValue.GetString(), JsonValue.GetStringLength())));
 		}
-	case EJson::Array:
+
+		case rapidjson::kArrayType:
 		{
-			TArray< TSharedPtr< FLocMetadataValue > > MetadataArray;
-			TArray< TSharedPtr< FJsonValue > > JsonArray = JsonValue->AsArray();
-			for( auto ArrayIter = JsonArray.CreateConstIterator(); ArrayIter; ++ArrayIter )
+			TArray<TSharedPtr<FLocMetadataValue>> MetadataArray;
+			UE::Json::FConstArray JsonArray = JsonValue.GetArray();
+			for (const UE::Json::FValue& Item : JsonArray)
 			{
-				const TSharedPtr< FJsonValue >& Item = *ArrayIter;
-				if( Item.IsValid() )
+				if (TSharedPtr<FLocMetadataValue> Entry = JsonValueToLocMetaDataValue(Item))
 				{
-					TSharedPtr< FLocMetadataValue > Entry = JSonValueToLocMetaDataValue( Item.ToSharedRef() );
-					if( Entry.IsValid() )
-					{
-						MetadataArray.Add( Entry );
-					}
+					MetadataArray.Add(Entry);
 				}
 			}
-			if( MetadataArray.Num() > 0 )
+			if (MetadataArray.Num() > 0)
 			{
-				return MakeShareable( new FLocMetadataValueArray( MetadataArray ) );
+				return MakeShared<FLocMetadataValueArray>(MoveTemp(MetadataArray));
 			}
 		}
 		break;
-	case EJson::Object:
+
+		case rapidjson::kObjectType:
 		{
-			TSharedPtr< FLocMetadataObject > MetadataSubObject = MakeShareable( new FLocMetadataObject );
-			TSharedPtr< FJsonObject > JsonObject = JsonValue->AsObject();
-			for( auto ValueIter = JsonObject->Values.CreateConstIterator(); ValueIter; ++ValueIter )
+			TSharedPtr<FLocMetadataObject> MetadataSubObject = MakeShared<FLocMetadataObject>();
+			UE::Json::FConstObject JsonObject = JsonValue.GetObject();
+			for (const UE::Json::FMember& ValueIter : JsonObject)
 			{
-				const FString Name = (*ValueIter).Key;
-				TSharedPtr< FJsonValue > Value = (*ValueIter).Value;
-				if( Value.IsValid() )
+				if (TSharedPtr<FLocMetadataValue> MetadataValue = JsonValueToLocMetaDataValue(ValueIter.value))
 				{
-					TSharedPtr< FLocMetadataValue > MetadataValue = JSonValueToLocMetaDataValue( Value.ToSharedRef() );
-					if( MetadataValue.IsValid() )
-					{
-						MetadataSubObject->SetField( Name, MetadataValue );
-					}
+					MetadataSubObject->SetField(FString(FStringView(ValueIter.name.GetString(), ValueIter.name.GetStringLength())), MetadataValue);
 				}
 			}
-			return MakeShareable( new FLocMetadataValueObject(MetadataSubObject) );
+			return MakeShared<FLocMetadataValueObject>(MoveTemp(MetadataSubObject));
 		}
-	default:
+
+		default:
 		{
 			// At the moment we do not support all the json types as metadata.  In the future these types will be handled in a way that they can be stored in an unprocessed way.
 		}
 		break;
 	}
 
-	return NULL;
+	return nullptr;
 }
 
 
-TSharedPtr<FJsonValue> LocMetaDataValueToJsonValue( const TSharedRef< FLocMetadataValue > MetadataValue )
+TOptional<UE::Json::FValue> LocMetaDataValueToJsonValue(const TSharedRef< FLocMetadataValue > MetadataValue, UE::Json::FValue* OutTopLevelObjectValuePtr, UE::Json::FAllocator& Allocator)
 {
-	switch( MetadataValue->GetType() )
+	switch (MetadataValue->GetType())
 	{
-	case ELocMetadataType::Boolean:
+		case ELocMetadataType::Boolean:
 		{
-			return MakeShareable( new FJsonValueBoolean( MetadataValue->AsBool() ) );
+			return UE::Json::FValue(MetadataValue->AsBool());
 		}
 
-	case ELocMetadataType::String:
+		case ELocMetadataType::String:
 		{
-			return MakeShareable( new FJsonValueString( MetadataValue->AsString() ) );
+			return UE::Json::MakeStringValue(MetadataValue->AsString(), Allocator);
 		}
 
-	case ELocMetadataType::Array:
+		case ELocMetadataType::Array:
 		{
-			TArray< TSharedPtr<FJsonValue> > JsonArrayVals;
 			TArray< TSharedPtr< FLocMetadataValue > > MetaDataArray = MetadataValue->AsArray();
-			
-			MetaDataArray.Sort( FCompareLocMetadataValue() );
-			for( auto ArrayIter = MetaDataArray.CreateConstIterator(); ArrayIter; ++ArrayIter )
+			MetaDataArray.Sort(FCompareLocMetadataValue());
+
+			UE::Json::FValue JsonArrayVals(rapidjson::kArrayType);
+			for (const TSharedPtr<FLocMetadataValue>& Item : MetaDataArray)
 			{
-				const TSharedPtr<FLocMetadataValue>& Item = *ArrayIter;
-				if( Item.IsValid() )
+				if (Item)
 				{
-					TSharedPtr<FJsonValue> Entry = LocMetaDataValueToJsonValue( Item.ToSharedRef() );
-					if( Entry.IsValid() )
+					if (TOptional<UE::Json::FValue> Entry = LocMetaDataValueToJsonValue(Item.ToSharedRef(), nullptr, Allocator))
 					{
-						JsonArrayVals.Add( Entry );
+						JsonArrayVals.PushBack(MoveTemp(*Entry), Allocator);
 					}
 				}
 			}
 
-			if( JsonArrayVals.Num() > 0 )
+			if (JsonArrayVals.Size() > 0)
 			{
-				return MakeShareable( new FJsonValueArray( JsonArrayVals ) );
+				return JsonArrayVals;
 			}
 		}
 		break;
 
-	case ELocMetadataType::Object:
+		case ELocMetadataType::Object:
 		{
-			TSharedPtr< FJsonObject > JsonSubObject = MakeShareable( new FJsonObject );
-			TSharedPtr< FLocMetadataObject > MetaDataObject = MetadataValue->AsObject();
-			for( auto ValueIter = MetaDataObject->Values.CreateConstIterator(); ValueIter; ++ValueIter )
-			{
-				const FString Name = (*ValueIter).Key;
-				TSharedPtr< FLocMetadataValue > Value = (*ValueIter).Value;
-				if( Value.IsValid() )
-				{
-					TSharedPtr< FJsonValue > JsonValue = LocMetaDataValueToJsonValue( Value.ToSharedRef() );
-					if( JsonValue.IsValid() )
-					{
-						JsonSubObject->SetField( Name, JsonValue );
-					}
-				}
-			}
-
+			TMap<FString, TSharedPtr<FLocMetadataValue>> MetaDataMap = MetadataValue->AsObject()->Values;
 			// Sorting by key is probably sufficient for now but ideally we would sort the resulting json object using
 			//  the same logic that is in the FLocMetadata < operator
-			JsonSubObject->Values.KeySort( TLess<FString>() );
+			MetaDataMap.KeySort(TLess<FString>());
 
-			return MakeShareable( new FJsonValueObject(JsonSubObject) );
+			TOptional<UE::Json::FValue> JsonSubObject;
+			if (!OutTopLevelObjectValuePtr)
+			{
+				JsonSubObject.Emplace(rapidjson::kObjectType);
+			}
+
+			UE::Json::FValue& JsonObject = OutTopLevelObjectValuePtr ? *OutTopLevelObjectValuePtr : JsonSubObject.GetValue();
+			check(JsonObject.IsObject());
+			for (const TTuple<FString, TSharedPtr<FLocMetadataValue>>& MetaDataPair : MetaDataMap)
+			{
+				if (MetaDataPair.Value)
+				{
+					if (TOptional<UE::Json::FValue> JsonValue = LocMetaDataValueToJsonValue(MetaDataPair.Value.ToSharedRef(), nullptr, Allocator))
+					{
+						JsonObject.AddMember(UE::Json::MakeStringValue(MetaDataPair.Key, Allocator), MoveTemp(*JsonValue), Allocator);
+					}
+				}
+			}
+
+			return JsonSubObject;
 		}
 
-	default:
-		break;
+		default:
+			break;
 	}
-	return NULL;
+
+	return {};
 }
 
 
-void FJsonInternationalizationMetaDataSerializer::DeserializeMetadata( const TSharedRef< FJsonObject > JsonObj, TSharedPtr< FLocMetadataObject >& OutMetaDataObj )
+void FJsonInternationalizationMetaDataSerializer::DeserializeMetadata( UE::Json::FConstObject JsonObj, TSharedPtr< FLocMetadataObject >& OutMetaDataObj )
 {
-	OutMetaDataObj = JSonValueToLocMetaDataValue( MakeShareable( new FJsonValueObject( JsonObj ) ) )->AsObject();
+	OutMetaDataObj = JsonValueToLocMetaDataValue(JsonObj)->AsObject();
 }
 
 
-void FJsonInternationalizationMetaDataSerializer::SerializeMetadata( const TSharedRef< FLocMetadataObject > MetaData, TSharedPtr< FJsonObject >& OutJsonObj )
+void FJsonInternationalizationMetaDataSerializer::SerializeMetadata( const TSharedRef< FLocMetadataObject > MetaData, UE::Json::FValue& OutJsonObj, UE::Json::FAllocator& Allocator )
 {
-	OutJsonObj = LocMetaDataValueToJsonValue( MakeShareable( new FLocMetadataValueObject( MetaData ) ) )->AsObject();
+	check(OutJsonObj.IsObject());
+	LocMetaDataValueToJsonValue(MakeShared<FLocMetadataValueObject>(MetaData), &OutJsonObj, Allocator);
 }
 
 
 FString FJsonInternationalizationMetaDataSerializer::MetadataToString( const TSharedPtr<FLocMetadataObject> Metadata )
 {
-	FString StringMetadata = TEXT("");
-	if( Metadata.IsValid() )
+	FString StringMetadata;
+	if (Metadata)
 	{
-		TSharedPtr< FJsonObject > JsonKeyMetadata;
-		FJsonInternationalizationMetaDataSerializer::SerializeMetadata( Metadata.ToSharedRef(), JsonKeyMetadata );
+		UE::Json::FDocument Document(rapidjson::kObjectType);
 
-		if( JsonKeyMetadata.IsValid() )
+		FJsonInternationalizationMetaDataSerializer::SerializeMetadata(Metadata.ToSharedRef(), Document, Document.GetAllocator());
+		if (Document.MemberCount() > 0)
 		{
-			JsonKeyMetadata->Values.KeySort( TLess<FString>() );
-
-			TSharedRef< TJsonWriter<> > Writer = TJsonWriterFactory<>::Create( &StringMetadata );
-			FJsonSerializer::Serialize( JsonKeyMetadata.ToSharedRef(), Writer );
-			Writer->Close();
-
-			StringMetadata.ReplaceInline( TEXT("\t"), TEXT(" ") );
-			StringMetadata.ReplaceInline( TEXT("\r\n"), TEXT(" ") );
-			StringMetadata.ReplaceInline( TEXT("\n"), TEXT(" ") );
+			StringMetadata = UE::Json::WritePretty(Document);
+			StringMetadata.ReplaceInline(TEXT("\t"), TEXT(" "));
+			StringMetadata.ReplaceInline(TEXT("\r\n"), TEXT(" "));
+			StringMetadata.ReplaceInline(TEXT("\n"), TEXT(" "));
 		}
 	}
 	return StringMetadata;

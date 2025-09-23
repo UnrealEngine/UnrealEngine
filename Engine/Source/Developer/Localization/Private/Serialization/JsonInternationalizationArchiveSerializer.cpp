@@ -1,11 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Serialization/JsonInternationalizationArchiveSerializer.h"
-#include "Misc/FileHelper.h"
-#include "Serialization/JsonReader.h"
-#include "Serialization/JsonSerializer.h"
-#include "Serialization/JsonInternationalizationMetadataSerializer.h"
+
 #include "LocTextHelper.h"
+#include "Misc/FileHelper.h"
+#include "Serialization/JsonInternationalizationMetadataSerializer.h"
 
 
 DEFINE_LOG_CATEGORY_STATIC(LogInternationalizationArchiveSerializer, Log, All);
@@ -28,23 +27,24 @@ const FString FJsonInternationalizationArchiveSerializer::TAG_METADATA_KEY = TEX
 const FString FJsonInternationalizationArchiveSerializer::NAMESPACE_DELIMITER = TEXT(".");
 
 
-bool FJsonInternationalizationArchiveSerializer::DeserializeArchive(const FString& InStr, TSharedRef<FInternationalizationArchive> InArchive, TSharedPtr<const FInternationalizationManifest> InManifest, TSharedPtr<const FInternationalizationArchive> InNativeArchive)
+bool FJsonInternationalizationArchiveSerializer::DeserializeArchiveFromString(const FString& InStr, TSharedRef<FInternationalizationArchive> InArchive, TSharedPtr<const FInternationalizationManifest> InManifest, TSharedPtr<const FInternationalizationArchive> InNativeArchive)
 {
-	TSharedPtr< FJsonObject > JsonArchiveObj;
-	TSharedRef< TJsonReader<> > Reader = TJsonReaderFactory<>::Create(InStr);
-	
-	if (FJsonSerializer::Deserialize(Reader, JsonArchiveObj) && JsonArchiveObj.IsValid())
+	TValueOrError<UE::Json::FDocument, UE::Json::FParseError> Document = UE::Json::Parse(InStr);
+
+	if (Document.HasError())
 	{
-		return DeserializeInternal(JsonArchiveObj.ToSharedRef(), InArchive, InManifest, InNativeArchive);
+		UE_LOG(LogInternationalizationArchiveSerializer, Error, TEXT("Failed to parse archive. %s."), *Document.GetError().CreateMessage(InStr));
+		return false;
 	}
 
-	return false;
-}
+	TOptional<UE::Json::FConstObject> RootObject = UE::Json::GetRootObject(Document.GetValue());
+	if (!RootObject.IsSet())
+	{
+		UE_LOG(LogInternationalizationArchiveSerializer, Error, TEXT("Failed to parse archive. No root object."));
+		return false;
+	}
 
-
-bool FJsonInternationalizationArchiveSerializer::DeserializeArchive(TSharedRef<FJsonObject> InJsonObj, TSharedRef<FInternationalizationArchive> InArchive, TSharedPtr<const FInternationalizationManifest> InManifest, TSharedPtr<const FInternationalizationArchive> InNativeArchive)
-{
-	return DeserializeInternal(InJsonObj, InArchive, InManifest, InNativeArchive);
+	return DeserializeInternal(*RootObject, InArchive, InManifest, InNativeArchive);
 }
 
 
@@ -58,58 +58,55 @@ bool FJsonInternationalizationArchiveSerializer::DeserializeArchiveFromFile(cons
 		return false;
 	}
 
-	// Parse as JSON
-	TSharedPtr<FJsonObject> JsonObject;
+	// Grab the internal character array so we can do an insitu parse
+	TArray<TCHAR> FileData = MoveTemp(FileContents.GetCharArray());
+	TValueOrError<UE::Json::FDocument, UE::Json::FParseError> Document = UE::Json::ParseInPlace(FileData);
 
-	TSharedRef<TJsonReader<>> JsonReader = TJsonReaderFactory<>::Create(FileContents);
-	if (!FJsonSerializer::Deserialize(JsonReader, JsonObject) || !JsonObject.IsValid())
+	if (Document.HasError())
 	{
-		UE_LOG(LogInternationalizationArchiveSerializer, Error, TEXT("Failed to parse archive '%s'. %s."), *InJsonFile, *JsonReader->GetErrorMessage());
+		// Have to load the file again as the JSON contents was rewritten by the insitu parse
+		ensure(FFileHelper::LoadFileToString(FileContents, *InJsonFile));
+		UE_LOG(LogInternationalizationArchiveSerializer, Error, TEXT("Failed to parse archive '%s'. %s."), *InJsonFile, *Document.GetError().CreateMessage(FileContents));
 		return false;
 	}
 
-	return DeserializeInternal(JsonObject.ToSharedRef(), InArchive, InManifest, InNativeArchive);
-}
-
-
-bool FJsonInternationalizationArchiveSerializer::SerializeArchive( TSharedRef< const FInternationalizationArchive > InArchive, FString& Str )
-{
-	TSharedRef< FJsonObject > JsonArchiveObj = MakeShareable( new FJsonObject );
-	bool bExecSuccessful = SerializeInternal( InArchive, JsonArchiveObj );
-
-	if( bExecSuccessful )
+	TOptional<UE::Json::FConstObject> RootObject = UE::Json::GetRootObject(Document.GetValue());
+	if (!RootObject.IsSet())
 	{
-		TSharedRef< TJsonWriter<> > Writer = TJsonWriterFactory<>::Create( &Str );
-		bExecSuccessful = FJsonSerializer::Serialize( JsonArchiveObj, Writer );
-		Writer->Close();
+		UE_LOG(LogInternationalizationArchiveSerializer, Error, TEXT("Failed to parse archive '%s'. No root object."), *InJsonFile);
+		return false;
 	}
 
-	return bExecSuccessful;
+	return DeserializeInternal(*RootObject, InArchive, InManifest, InNativeArchive);
 }
 
 
-bool FJsonInternationalizationArchiveSerializer::SerializeArchive( TSharedRef< const FInternationalizationArchive > InArchive, TSharedRef< FJsonObject > InJsonObj )
+bool FJsonInternationalizationArchiveSerializer::SerializeArchiveToString( TSharedRef< const FInternationalizationArchive > InArchive, FString& Str )
 {
-	return SerializeInternal( InArchive, InJsonObj );
+	UE::Json::FDocument Document(rapidjson::kObjectType);
+
+	if (SerializeInternal(InArchive, Document.GetObject(), Document.GetAllocator()))
+	{
+		Str = UE::Json::WritePretty(Document);
+		return true;
+	}
+
+	return false;
 }
 
 
 bool FJsonInternationalizationArchiveSerializer::SerializeArchiveToFile(TSharedRef<const FInternationalizationArchive> InArchive, const FString& InJsonFile)
 {
-	TSharedRef<FJsonObject> JsonObject = MakeShareable(new FJsonObject());
-	if (!SerializeArchive(InArchive, JsonObject))
+	FString JsonString;
+	if (!SerializeArchiveToString(InArchive, JsonString))
 	{
 		UE_LOG(LogInternationalizationArchiveSerializer, Error, TEXT("Failed to serialize archive '%s'."), *InJsonFile);
 		return false;
 	}
 
-	// Print the JSON data to a string
-	FString OutputJsonString;
-	TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&OutputJsonString);
-	FJsonSerializer::Serialize(JsonObject, JsonWriter);
-
 	// Save the JSON string (force Unicode for our manifest and archive files)
-	if (!FFileHelper::SaveStringToFile(OutputJsonString, *InJsonFile, FFileHelper::EEncodingOptions::ForceUnicode))
+	// TODO: Switch to UTF-8 by default, unless the file on-disk is already UTF-16
+	if (!FFileHelper::SaveStringToFile(JsonString, *InJsonFile, FFileHelper::EEncodingOptions::ForceUnicode))
 	{
 		UE_LOG(LogInternationalizationArchiveSerializer, Error, TEXT("Failed to save archive '%s'."), *InJsonFile);
 		return false;
@@ -119,18 +116,17 @@ bool FJsonInternationalizationArchiveSerializer::SerializeArchiveToFile(TSharedR
 }
 
 
-bool FJsonInternationalizationArchiveSerializer::DeserializeInternal(TSharedRef<FJsonObject> InJsonObj, TSharedRef<FInternationalizationArchive> InArchive, TSharedPtr<const FInternationalizationManifest> InManifest, TSharedPtr<const FInternationalizationArchive> InNativeArchive)
+bool FJsonInternationalizationArchiveSerializer::DeserializeInternal(UE::Json::FConstObject InJsonObj, TSharedRef<FInternationalizationArchive> InArchive, TSharedPtr<const FInternationalizationManifest> InManifest, TSharedPtr<const FInternationalizationArchive> InNativeArchive)
 {
-	if (InJsonObj->HasField(TAG_FORMATVERSION))
+	if (TOptional<int32> FormatVersion = UE::Json::GetInt32Field(InJsonObj, *TAG_FORMATVERSION))
 	{
-		const int32 FormatVersion = static_cast<int32>(InJsonObj->GetNumberField(TAG_FORMATVERSION));
-		if (FormatVersion > (int32)FInternationalizationArchive::EFormatVersion::Latest)
+		if (*FormatVersion > (int32)FInternationalizationArchive::EFormatVersion::Latest)
 		{
 			// Archive is too new to be loaded!
 			return false;
 		}
 
-		InArchive->SetFormatVersion(static_cast<FInternationalizationArchive::EFormatVersion>(FormatVersion));
+		InArchive->SetFormatVersion(static_cast<FInternationalizationArchive::EFormatVersion>(*FormatVersion));
 	}
 	else
 	{
@@ -154,75 +150,72 @@ bool FJsonInternationalizationArchiveSerializer::DeserializeInternal(TSharedRef<
 }
 
 
-bool FJsonInternationalizationArchiveSerializer::SerializeInternal(TSharedRef<const FInternationalizationArchive> InArchive, TSharedRef<FJsonObject> JsonObj)
+bool FJsonInternationalizationArchiveSerializer::SerializeInternal(TSharedRef<const FInternationalizationArchive> InArchive, UE::Json::FObject JsonObj, UE::Json::FAllocator& Allocator)
 {
-	TSharedPtr<FStructuredArchiveEntry> RootElement = MakeShareable(new FStructuredArchiveEntry(FString()));
+	TSharedPtr<FStructuredArchiveEntry> RootElement = MakeShared<FStructuredArchiveEntry>(FString());
 
 	// Condition the data so that it exists in a structured hierarchy for easy population of the JSON object.
 	GenerateStructuredData(InArchive, RootElement);
 
 	SortStructuredData(RootElement);
 
-	// Clear anything that may be in the JSON object
-	JsonObj->Values.Empty();
+	// Clear out anything that may be in the JSON object
+	JsonObj.RemoveAllMembers();
 
 	// Set format version.
-	JsonObj->SetNumberField(TAG_FORMATVERSION, static_cast<double>(InArchive->GetFormatVersion()));
+	JsonObj.AddMember(UE::Json::MakeStringRef(TAG_FORMATVERSION), UE::Json::FValue((int32)InArchive->GetFormatVersion()), Allocator);
 
 	// Setup the JSON object using the structured data created
-	StructuredDataToJsonObj(RootElement, JsonObj);
+	StructuredDataToJsonObj(RootElement, JsonObj, Allocator);
+
 	return true;
 }
 
 
-bool FJsonInternationalizationArchiveSerializer::JsonObjToArchive(TSharedRef<FJsonObject> InJsonObj, const FString& ParentNamespace, TSharedRef<FInternationalizationArchive> InArchive, TSharedPtr<const FInternationalizationManifest> InManifest, TSharedPtr<const FInternationalizationArchive> InNativeArchive)
+bool FJsonInternationalizationArchiveSerializer::JsonObjToArchive(UE::Json::FConstObject InJsonObj, const FString& ParentNamespace, TSharedRef<FInternationalizationArchive> InArchive, TSharedPtr<const FInternationalizationManifest> InManifest, TSharedPtr<const FInternationalizationArchive> InNativeArchive)
 {
-	bool bConvertSuccess = true;
 	FString AccumulatedNamespace = ParentNamespace;
 
-	if (InJsonObj->HasField(TAG_NAMESPACE))
+	if (TOptional<FStringView> Namespace = UE::Json::GetStringField(InJsonObj, *TAG_NAMESPACE))
 	{
-		if (!(AccumulatedNamespace.IsEmpty()))
+		if (!AccumulatedNamespace.IsEmpty())
 		{
 			AccumulatedNamespace += NAMESPACE_DELIMITER;
 		}
-		AccumulatedNamespace += InJsonObj->GetStringField(TAG_NAMESPACE);
+		AccumulatedNamespace += *Namespace;
 	}
 	else
 	{
 		UE_LOG(LogInternationalizationArchiveSerializer, Warning, TEXT("Encountered an object with a missing namespace while converting to Internationalization archive."));
-		bConvertSuccess = false;
+		return false;
 	}
 
 	// Process all the child objects
-	if (bConvertSuccess && InJsonObj->HasField(TAG_CHILDREN))
+	if (TOptional<UE::Json::FConstArray> ChildrenArray = UE::Json::GetArrayField(InJsonObj, *TAG_CHILDREN))
 	{
-		const TArray< TSharedPtr<FJsonValue> > ChildrenArray = InJsonObj->GetArrayField(TAG_CHILDREN);
-
-		for (TArray< TSharedPtr< FJsonValue > >::TConstIterator ChildIter(ChildrenArray.CreateConstIterator()); ChildIter; ++ChildIter)
+		for (const UE::Json::FValue& ChildEntry : *ChildrenArray)
 		{
-			const TSharedPtr< FJsonValue >  ChildEntry = *ChildIter;
-			const TSharedPtr< FJsonObject > ChildJSONObject = ChildEntry->AsObject();
+			if (!ChildEntry.IsObject())
+			{
+				return false;
+			}
+
+			UE::Json::FConstObject ChildJSONObject = ChildEntry.GetObject();
 
 			FString SourceText;
 			TSharedPtr< FLocMetadataObject > SourceMetadata;
-			if (ChildJSONObject->HasTypedField< EJson::String >(TAG_DEPRECATED_DEFAULTTEXT))
+			if (TOptional<UE::Json::FConstObject> SourceJSONObject = UE::Json::GetObjectField(ChildJSONObject, *TAG_SOURCE))
 			{
-				SourceText = ChildJSONObject->GetStringField(TAG_DEPRECATED_DEFAULTTEXT);
-			}
-			else if (ChildJSONObject->HasTypedField< EJson::Object >(TAG_SOURCE))
-			{
-				const TSharedPtr< FJsonObject > SourceJSONObject = ChildJSONObject->GetObjectField(TAG_SOURCE);
-				if (SourceJSONObject->HasTypedField< EJson::String >(TAG_SOURCE_TEXT))
+				if (TOptional<FStringView> SourceTextValue = UE::Json::GetStringField(*SourceJSONObject, *TAG_SOURCE_TEXT))
 				{
-					SourceText = SourceJSONObject->GetStringField(TAG_SOURCE_TEXT);
+					SourceText = *SourceTextValue;
 
 					// Source meta data is mixed in with the source text, we'll process metadata if the source json object has more than one entry
-					if (SourceJSONObject->Values.Num() > 1)
+					if (SourceJSONObject->MemberCount() > 1)
 					{
 						// We load in the entire source object as metadata and just remove the source text.
-						FJsonInternationalizationMetaDataSerializer::DeserializeMetadata(SourceJSONObject.ToSharedRef(), SourceMetadata);
-						if (SourceMetadata.IsValid())
+						FJsonInternationalizationMetaDataSerializer::DeserializeMetadata(*SourceJSONObject, SourceMetadata);
+						if (SourceMetadata)
 						{
 							SourceMetadata->Values.Remove(TAG_SOURCE_TEXT);
 						}
@@ -230,128 +223,124 @@ bool FJsonInternationalizationArchiveSerializer::JsonObjToArchive(TSharedRef<FJs
 				}
 				else
 				{
-					bConvertSuccess = false;
+					return false;
 				}
+			}
+			else if (TOptional<FStringView> DefaultText = UE::Json::GetStringField(ChildJSONObject, *TAG_DEPRECATED_DEFAULTTEXT))
+			{
+				SourceText = *DefaultText;
 			}
 			else
 			{
-				bConvertSuccess = false;
+				return false;
 			}
 
 			FString TranslationText;
 			TSharedPtr< FLocMetadataObject > TranslationMetadata;
-			if (ChildJSONObject->HasTypedField< EJson::String >(TAG_DEPRECATED_TRANSLATEDTEXT))
+			if (TOptional<UE::Json::FConstObject> TranslationJSONObject = UE::Json::GetObjectField(ChildJSONObject, *TAG_TRANSLATION))
 			{
-				TranslationText = ChildJSONObject->GetStringField(TAG_DEPRECATED_TRANSLATEDTEXT);
-			}
-			else if (ChildJSONObject->HasTypedField< EJson::Object >(TAG_TRANSLATION))
-			{
-				const TSharedPtr< FJsonObject > TranslationJSONObject = ChildJSONObject->GetObjectField(TAG_TRANSLATION);
-				if (TranslationJSONObject->HasTypedField< EJson::String >(TAG_TRANSLATION_TEXT))
+				if (TOptional<FStringView> TranslationTextValue = UE::Json::GetStringField(*TranslationJSONObject, *TAG_TRANSLATION_TEXT))
 				{
-					TranslationText = TranslationJSONObject->GetStringField(TAG_TRANSLATION_TEXT);
+					TranslationText = *TranslationTextValue;
 
-					// Source meta data is mixed in with the source text, we'll process metadata if the source json object has more than one entry
-					if (TranslationJSONObject->Values.Num() > 1)
+					// Translation meta data is mixed in with the translation text, we'll process metadata if the source json object has more than one entry
+					if (TranslationJSONObject->MemberCount() > 1)
 					{
-						// We load in the entire source object as metadata and remove the source text
-						FJsonInternationalizationMetaDataSerializer::DeserializeMetadata(TranslationJSONObject.ToSharedRef(), TranslationMetadata);
-						if (TranslationJSONObject.IsValid())
+						// We load in the entire translation object as metadata and remove the translation text
+						FJsonInternationalizationMetaDataSerializer::DeserializeMetadata(*TranslationJSONObject, TranslationMetadata);
+						if (TranslationMetadata)
 						{
-							TranslationJSONObject->Values.Remove(TAG_TRANSLATION_TEXT);
+							TranslationMetadata->Values.Remove(TAG_TRANSLATION_TEXT);
 						}
 					}
 				}
+				else if (TOptional<FStringView> TranslatedText = UE::Json::GetStringField(ChildJSONObject, *TAG_DEPRECATED_TRANSLATEDTEXT))
+				{
+					TranslationText = *TranslatedText;
+				}
 				else
 				{
-					bConvertSuccess = false;
+					return false;
 				}
 			}
 			else
 			{
-				bConvertSuccess = false;
+				return false;
 			}
 
-			if (bConvertSuccess)
+			FLocItem Source(SourceText);
+			Source.MetadataObj = SourceMetadata;
+
+			FLocItem Translation(TranslationText);
+			Translation.MetadataObj = TranslationMetadata;
+
+			bool bIsOptional = false;
+			if (TOptional<bool> IsOptionalValue = UE::Json::GetBoolField(ChildJSONObject, *TAG_OPTIONAL))
 			{
-				FLocItem Source(SourceText);
-				Source.MetadataObj = SourceMetadata;
+				bIsOptional = *IsOptionalValue;
+			}
 
-				FLocItem Translation(TranslationText);
-				Translation.MetadataObj = TranslationMetadata;
-
-				bool bIsOptional = false;
-				if (ChildJSONObject->HasTypedField< EJson::Boolean >(TAG_OPTIONAL))
+			TArray<FLocKey> Keys;
+			TSharedPtr< FLocMetadataObject > KeyMetadataNode;
+			if (InArchive->GetFormatVersion() < FInternationalizationArchive::EFormatVersion::AddedKeys)
+			{
+				// We used to store the key meta-data as a top-level value, rather than within a "MetaData" object
+				if (TOptional<UE::Json::FConstObject> MetaDataKeyJSONObject = UE::Json::GetObjectField(ChildJSONObject, *TAG_METADATA_KEY))
 				{
-					bIsOptional = ChildJSONObject->GetBoolField(TAG_OPTIONAL);
+					FJsonInternationalizationMetaDataSerializer::DeserializeMetadata(*MetaDataKeyJSONObject, KeyMetadataNode);
 				}
 
-				TArray<FLocKey> Keys;
-				TSharedPtr< FLocMetadataObject > KeyMetadataNode;
-				if (InArchive->GetFormatVersion() < FInternationalizationArchive::EFormatVersion::AddedKeys)
+				if (InManifest)
 				{
-					// We used to store the key meta-data as a top-level value, rather than within a "MetaData" object
-					if (ChildJSONObject->HasTypedField< EJson::Object >(TAG_METADATA_KEY))
-					{
-						const TSharedPtr< FJsonObject > MetaDataKeyJSONObject = ChildJSONObject->GetObjectField(TAG_METADATA_KEY);
-						FJsonInternationalizationMetaDataSerializer::DeserializeMetadata(MetaDataKeyJSONObject.ToSharedRef(), KeyMetadataNode);
-					}
-
-					if (InManifest.IsValid())
-					{
-						// We have no key in the archive data, so we must try and infer it from the manifest
-						FLocTextHelper::FindKeysForLegacyTranslation(InManifest.ToSharedRef(), InNativeArchive, AccumulatedNamespace, SourceText, KeyMetadataNode, Keys);
-					}
+					// We have no key in the archive data, so we must try and infer it from the manifest
+					FLocTextHelper::FindKeysForLegacyTranslation(InManifest.ToSharedRef(), InNativeArchive, AccumulatedNamespace, SourceText, KeyMetadataNode, Keys);
 				}
-				else
+			}
+			else
+			{
+				if (TOptional<FStringView> KeyValue = UE::Json::GetStringField(ChildJSONObject, *TAG_KEY))
 				{
-					if (ChildJSONObject->HasTypedField< EJson::String >(TAG_KEY))
-					{
-						Keys.Add(ChildJSONObject->GetStringField(TAG_KEY));
-					}
-
-					if (ChildJSONObject->HasTypedField< EJson::Object >(TAG_METADATA))
-					{
-						const TSharedPtr< FJsonObject > MetaDataJSONObject = ChildJSONObject->GetObjectField(TAG_METADATA);
-
-						if (MetaDataJSONObject->HasTypedField< EJson::Object >(TAG_METADATA_KEY))
-						{
-							const TSharedPtr< FJsonObject > MetaDataKeyJSONObject = MetaDataJSONObject->GetObjectField(TAG_METADATA_KEY);
-							FJsonInternationalizationMetaDataSerializer::DeserializeMetadata(MetaDataKeyJSONObject.ToSharedRef(), KeyMetadataNode);
-						}
-					}
+					Keys.Add(FString(*KeyValue));
 				}
 
-				for (const FLocKey& Key : Keys)
+				if (TOptional<UE::Json::FConstObject> MetaDataJSONObject = UE::Json::GetObjectField(ChildJSONObject, *TAG_METADATA))
 				{
-					const bool bAddSuccessful = InArchive->AddEntry(AccumulatedNamespace, Key, Source, Translation, KeyMetadataNode, bIsOptional);
-					if (!bAddSuccessful)
+					if (TOptional<UE::Json::FConstObject> MetaDataKeyJSONObject = UE::Json::GetObjectField(*MetaDataJSONObject, *TAG_METADATA_KEY))
 					{
-						UE_LOG(LogInternationalizationArchiveSerializer, Warning, TEXT("Could not add JSON entry to the Internationalization archive: Namespace:%s Key:%s DefaultText:%s"), *AccumulatedNamespace, *Key.GetString(), *SourceText);
+						FJsonInternationalizationMetaDataSerializer::DeserializeMetadata(*MetaDataKeyJSONObject, KeyMetadataNode);
 					}
+				}
+			}
+
+			for (const FLocKey& Key : Keys)
+			{
+				const bool bAddSuccessful = InArchive->AddEntry(AccumulatedNamespace, Key, Source, Translation, KeyMetadataNode, bIsOptional);
+				if (!bAddSuccessful)
+				{
+					UE_LOG(LogInternationalizationArchiveSerializer, Warning, TEXT("Could not add JSON entry to the Internationalization archive: Namespace:%s Key:%s DefaultText:%s"), *AccumulatedNamespace, *Key.GetString(), *SourceText);
 				}
 			}
 		}
 	}
 
-	if (bConvertSuccess && InJsonObj->HasField(TAG_SUBNAMESPACES))
+	if (TOptional<UE::Json::FConstArray> SubnamespaceArray = UE::Json::GetArrayField(InJsonObj, *TAG_SUBNAMESPACES))
 	{
-		const TArray< TSharedPtr<FJsonValue> > SubnamespaceArray = InJsonObj->GetArrayField(TAG_SUBNAMESPACES);
-
-		for (TArray< TSharedPtr< FJsonValue > >::TConstIterator SubnamespaceIter(SubnamespaceArray.CreateConstIterator()); SubnamespaceIter; ++SubnamespaceIter)
+		for (const UE::Json::FValue& SubnamespaceEntry : *SubnamespaceArray)
 		{
-			const TSharedPtr< FJsonValue >  SubnamespaceEntry = *SubnamespaceIter;
-			const TSharedPtr< FJsonObject > SubnamespaceJSONObject = SubnamespaceEntry->AsObject();
-
-			if (!JsonObjToArchive(SubnamespaceJSONObject.ToSharedRef(), AccumulatedNamespace, InArchive, InManifest, InNativeArchive))
+			if (!SubnamespaceEntry.IsObject())
 			{
-				bConvertSuccess = false;
-				break;
+				return false;
+			}
+
+			UE::Json::FConstObject SubnamespaceJSONObject = SubnamespaceEntry.GetObject();
+			if (!JsonObjToArchive(SubnamespaceJSONObject, AccumulatedNamespace, InArchive, InManifest, InNativeArchive))
+			{
+				return false;
 			}
 		}
 	}
 
-	return bConvertSuccess;
+	return true;
 }
 
 
@@ -433,94 +422,92 @@ void FJsonInternationalizationArchiveSerializer::SortStructuredData( TSharedPtr<
 }
 
 
-void FJsonInternationalizationArchiveSerializer::StructuredDataToJsonObj( TSharedPtr< const FStructuredArchiveEntry > InElement, TSharedRef< FJsonObject > OutJsonObj )
+void FJsonInternationalizationArchiveSerializer::StructuredDataToJsonObj( TSharedPtr< const FStructuredArchiveEntry > InElement, UE::Json::FObject JsonObj, UE::Json::FAllocator& Allocator )
 {
-	OutJsonObj->SetStringField( TAG_NAMESPACE, InElement->Namespace );
+	JsonObj.AddMember(UE::Json::MakeStringRef(TAG_NAMESPACE), UE::Json::MakeStringValue(InElement->Namespace, Allocator), Allocator);
 
-	TArray< TSharedPtr< FJsonValue > > NamespaceArray;
-	TArray< TSharedPtr< FJsonValue > > EntryArray;
-
-	//Write namespace content entries
-	for( TArray< TSharedPtr< FArchiveEntry > >::TConstIterator Iter( InElement->ArchiveEntries ); Iter; ++Iter )
+	// Write namespace content entries
+	UE::Json::FValue EntryJSONArray(rapidjson::kArrayType);
+	for (const TSharedPtr<FArchiveEntry>& Entry : InElement->ArchiveEntries)
 	{
-		const TSharedPtr< FArchiveEntry > Entry = *Iter;
-		TSharedPtr< FJsonObject > EntryNode = MakeShareable( new FJsonObject );
+		UE::Json::FValue EntryJSONObject(rapidjson::kObjectType);
 
-		FString ProcessedSourceText = Entry->Source.Text;
-		FString ProcessedTranslation = Entry->Translation.Text;
-
-		TSharedPtr< FJsonObject > SourceNode;
-		if( Entry->Source.MetadataObj.IsValid() )
 		{
-			FJsonInternationalizationMetaDataSerializer::SerializeMetadata( Entry->Source.MetadataObj.ToSharedRef(), SourceNode );
-		}
+			UE::Json::FValue SourceJSONObject(rapidjson::kObjectType);
 
-		if( !SourceNode.IsValid() )
-		{
-			SourceNode = MakeShareable( new FJsonObject );
-		}
-
-		SourceNode->SetStringField( TAG_SOURCE_TEXT, ProcessedSourceText );
-		EntryNode->SetObjectField( TAG_SOURCE, SourceNode );
-		
-		TSharedPtr< FJsonObject > TranslationNode;
-		if( Entry->Translation.MetadataObj.IsValid() )
-		{
-			FJsonInternationalizationMetaDataSerializer::SerializeMetadata( Entry->Translation.MetadataObj.ToSharedRef(), TranslationNode );
-		}
-
-		if( !TranslationNode.IsValid() )
-		{
-			TranslationNode = MakeShareable( new FJsonObject );
-		}
-
-		TranslationNode->SetStringField( TAG_TRANSLATION_TEXT, ProcessedTranslation );
-		EntryNode->SetObjectField( TAG_TRANSLATION, TranslationNode );
-
-		EntryNode->SetStringField( TAG_KEY, Entry->Key.GetString() );
-
-		if( Entry->KeyMetadataObj.IsValid() )
-		{
-			TSharedRef< FJsonObject > MetaDataNode = MakeShareable(new FJsonObject());
-			EntryNode->SetObjectField( TAG_METADATA, MetaDataNode );
-
-			TSharedPtr< FJsonObject > KeyMetaDataNode;
-			FJsonInternationalizationMetaDataSerializer::SerializeMetadata( Entry->KeyMetadataObj.ToSharedRef(), KeyMetaDataNode );
-			if( KeyMetaDataNode.IsValid() )
+			if (Entry->Source.MetadataObj)
 			{
-				MetaDataNode->SetObjectField( TAG_METADATA_KEY, KeyMetaDataNode );
+				FJsonInternationalizationMetaDataSerializer::SerializeMetadata(Entry->Source.MetadataObj.ToSharedRef(), SourceJSONObject, Allocator);
+			}
+
+			SourceJSONObject.AddMember(UE::Json::MakeStringRef(TAG_SOURCE_TEXT), UE::Json::MakeStringValue(Entry->Source.Text, Allocator), Allocator);
+
+			EntryJSONObject.AddMember(UE::Json::MakeStringRef(TAG_SOURCE), MoveTemp(SourceJSONObject), Allocator);
+		}
+		
+		{
+			UE::Json::FValue TranslationJSONObject(rapidjson::kObjectType);
+
+			if (Entry->Translation.MetadataObj)
+			{
+				FJsonInternationalizationMetaDataSerializer::SerializeMetadata(Entry->Translation.MetadataObj.ToSharedRef(), TranslationJSONObject, Allocator);
+			}
+
+			TranslationJSONObject.AddMember(UE::Json::MakeStringRef(TAG_TRANSLATION_TEXT), UE::Json::MakeStringValue(Entry->Translation.Text, Allocator), Allocator);
+
+			EntryJSONObject.AddMember(UE::Json::MakeStringRef(TAG_TRANSLATION), MoveTemp(TranslationJSONObject), Allocator);
+		}
+
+		EntryJSONObject.AddMember(UE::Json::MakeStringRef(TAG_KEY), UE::Json::MakeStringValue(Entry->Key.GetString(), Allocator), Allocator);
+
+		if (Entry->KeyMetadataObj)
+		{
+			UE::Json::FValue MetaDataJSONObject(rapidjson::kObjectType);
+
+			{
+				UE::Json::FValue KeyDataJSONObject(rapidjson::kObjectType);
+				FJsonInternationalizationMetaDataSerializer::SerializeMetadata(Entry->KeyMetadataObj.ToSharedRef(), KeyDataJSONObject, Allocator);
+				if (KeyDataJSONObject.MemberCount() > 0)
+				{
+					MetaDataJSONObject.AddMember(UE::Json::MakeStringRef(TAG_METADATA_KEY), MoveTemp(KeyDataJSONObject), Allocator);
+				}
+			}
+
+			if (MetaDataJSONObject.MemberCount() > 0)
+			{
+				EntryJSONObject.AddMember(UE::Json::MakeStringRef(TAG_METADATA), MoveTemp(MetaDataJSONObject), Allocator);
 			}
 		}
 
 		// We only add the optional field if it is true, it is assumed to be false otherwise.
-		if( Entry->bIsOptional == true )
+		if (Entry->bIsOptional)
 		{
-			EntryNode->SetBoolField( TAG_OPTIONAL, Entry->bIsOptional );
+			EntryJSONObject.AddMember(UE::Json::MakeStringRef(TAG_OPTIONAL), UE::Json::FValue(Entry->bIsOptional), Allocator);
 		}
 
-		EntryArray.Add( MakeShareable( new FJsonValueObject( EntryNode ) ) );
+		EntryJSONArray.PushBack(MoveTemp(EntryJSONObject), Allocator);
 	}
 
-	//Write the subnamespaces
-	for( auto Iter = InElement->SubNamespaces.CreateConstIterator(); Iter; ++Iter )
+	// Write the subnamespaces
+	UE::Json::FValue NamespaceJSONArray(rapidjson::kArrayType);
+	for (const TTuple<FString, TSharedPtr<FStructuredArchiveEntry>>& SubElementPair : InElement->SubNamespaces)
 	{
-		const TSharedPtr<FStructuredArchiveEntry> SubElement = Iter->Value;
-		if( SubElement.IsValid() )
+		if (SubElementPair.Value)
 		{
-			TSharedRef<FJsonObject> SubObject = MakeShareable( new FJsonObject );
-			StructuredDataToJsonObj( SubElement, SubObject );
+			UE::Json::FValue SubJSONObject(rapidjson::kObjectType);
+			StructuredDataToJsonObj(SubElementPair.Value, SubJSONObject.GetObject(), Allocator);
 
-			NamespaceArray.Add( MakeShareable( new FJsonValueObject( SubObject ) ) );
+			NamespaceJSONArray.PushBack(MoveTemp(SubJSONObject), Allocator);
 		}
 	}
 
-	if( EntryArray.Num() > 0 )
+	if (EntryJSONArray.Size() > 0)
 	{
-		OutJsonObj->SetArrayField( TAG_CHILDREN, EntryArray );
+		JsonObj.AddMember(UE::Json::MakeStringRef(TAG_CHILDREN), MoveTemp(EntryJSONArray), Allocator);
 	}
 
-	if( NamespaceArray.Num() > 0 )
+	if (NamespaceJSONArray.Size() > 0)
 	{
-		OutJsonObj->SetArrayField( TAG_SUBNAMESPACES, NamespaceArray );
+		JsonObj.AddMember(UE::Json::MakeStringRef(TAG_SUBNAMESPACES), MoveTemp(NamespaceJSONArray), Allocator);
 	}
 }
