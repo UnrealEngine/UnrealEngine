@@ -8475,13 +8475,10 @@ private:
                     }
                     else if (Function->IsNative())
                     {
-                        if (!Function->GetReturnTypeAst())
-                        {
-                            AppendGlitch(
-                                *FunctionDefinitionAst,
-                                EDiagnostic::ErrSemantic_InvalidReturnType,
-                                "Native constructor functions must declare a return type.");
-                        }
+                        AppendGlitch(
+                            *FunctionDefinitionAst,
+                            EDiagnostic::ErrSyntax_Unimplemented,
+                            "Native constructor functions are not currently supported.");
                     }
                     else if (Function->GetReturnTypeAst())
                     {
