@@ -726,13 +726,15 @@ FReply SMetaHumanCalibrationGeneratorWindow::OnKeyDown(const FGeometry& MyGeomet
 {
 	if (InKeyEvent.IsShiftDown())
 	{
+		double Step = FMath::IsNearlyZero(CaptureData->Metadata.FrameRate) ? 60.0 : CaptureData->Metadata.FrameRate;
+
 		if (InKeyEvent.GetKey() == EKeys::A)
 		{
-			ImageViewer->PreviousFrame(CaptureData->Metadata.FrameRate);
+			ImageViewer->PreviousFrame(Step);
 		}
 		else if (InKeyEvent.GetKey() == EKeys::D)
 		{
-			ImageViewer->NextFrame(CaptureData->Metadata.FrameRate);
+			ImageViewer->NextFrame(Step);
 		}
 	}
 	else

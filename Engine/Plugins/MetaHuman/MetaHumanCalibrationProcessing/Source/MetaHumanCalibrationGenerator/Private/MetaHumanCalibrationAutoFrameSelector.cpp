@@ -4,6 +4,7 @@
 
 #include "MetaHumanCalibrationPatternDetector.h"
 #include "Utils/MetaHumanCalibrationAutoFrameSelection.h"
+#include "Utils/MetaHumanCalibrationFrameResolver.h"
 
 #include "ImageSequenceUtils.h"
 #include "ImgMediaSource.h"
@@ -45,7 +46,7 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 		return TArray<int32>();
 	}
 
-	if (InCaptureData->ImageSequences.Num() != 2)
+	if (InCaptureData->ImageSequences.Num() < 2)
 	{
 		UE_LOG(LogMetaHumanCalibrationAutoFrameSelector, Error, TEXT("Stereo calibration process expects 2 cameras, but found %d"), InCaptureData->ImageSequences.Num());
 		return TArray<int32>();
@@ -79,10 +80,25 @@ TArray<int32> UMetaHumanCalibrationAutoFrameSelector::Run(const UFootageCaptureD
 		FMetaHumanCalibrationPatternDetector::CreateFromNew(PatternInfo, Cameras, Settings->ScaleFactor);
 
 	using FFrameCameraPaths = TPair<TArray<FString>, TArray<FString>>;
-	FFrameCameraPaths CameraPaths = FilterFramePaths(InCaptureData, [](int32 InFrameIndex) -> bool
+	FFrameCameraPaths CameraPaths;
+
+	TOptional<FMetaHumanCalibrationFrameResolver> ResolverOpt = FMetaHumanCalibrationFrameResolver::CreateFromCaptureData(InCaptureData);
+	if (!ResolverOpt.IsSet())
 	{
-		return true;
-	});
+		UE_LOG(LogMetaHumanCalibrationAutoFrameSelector, Error, TEXT("Frame Resolver is NOT valid."));
+		return TArray<int32>();
+	}
+
+	FMetaHumanCalibrationFrameResolver Resolver = MoveTemp(ResolverOpt.GetValue());
+
+	if (!Resolver.HasFrames())
+	{
+		UE_LOG(LogMetaHumanCalibrationAutoFrameSelector, Error, TEXT("No matching frames found."));
+		return TArray<int32>();
+	}
+
+	Resolver.GetFramePathsForCameraIndex(0, CameraPaths.Key);
+	Resolver.GetFramePathsForCameraIndex(1, CameraPaths.Value);
 
 	TArray<int32> FilteredFrameIndices =
 		FilterFrameIndices(CameraPaths, [SampleRate = Settings->AutomaticFrameSelectionSampleRate](int32 InFrame)

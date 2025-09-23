@@ -31,6 +31,7 @@ public class MetaHumanCalibrationCore : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"MetaHumanCalibrationLib",
+			"MetaHumanCaptureData",
 			"CaptureDataEditor",
 			"CaptureDataUtils",
 			"SlateCore",
