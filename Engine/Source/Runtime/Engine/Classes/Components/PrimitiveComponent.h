@@ -258,6 +258,7 @@ UCLASS(abstract, HideCategories=(Mobility, VirtualTexture), ShowCategories=(Phys
 class UPrimitiveComponent : public USceneComponent, public INavRelevantInterface, public IInterface_AsyncCompilation, public IPhysicsComponent
 {
 	GENERATED_BODY()
+	UE_DECLARE_COMPONENT_ACTOR_INTERFACE(PrimitiveComponent)
 
 public:
 	/**
@@ -923,8 +924,6 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Category=Rendering, meta=(UIMin = "1", UIMax = "10.0"))
 	float BoundsScale;
-
-	UE_DECLARE_COMPONENT_ACTOR_INTERFACE(PrimitiveComponent)
 
 private:
 	

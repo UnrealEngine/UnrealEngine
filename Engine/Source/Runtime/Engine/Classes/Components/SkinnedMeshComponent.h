@@ -258,7 +258,9 @@ UCLASS(hidecategories=Object, config=Engine, editinlinenew, abstract, MinimalAPI
 class USkinnedMeshComponent : public UMeshComponent, public ILODSyncInterface, public IClothSimulationDataProvider
 {
 	GENERATED_UCLASS_BODY()
+	UE_DECLARE_COMPONENT_ACTOR_INTERFACE(SkinnedMeshComponent)
 
+public:
 	/** Access granted to the render state recreator in order to trigger state rebuild */
 	friend class FSkinnedMeshComponentRecreateRenderStateContext;
 
@@ -1279,9 +1281,6 @@ protected:
 	ENGINE_API virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction) override;
 	ENGINE_API virtual UObject const* AdditionalStatObject() const override;
 	//~ End UActorComponent Interface
-
-public:
-	UE_DECLARE_COMPONENT_ACTOR_INTERFACE(SkinnedMeshComponent)
 
 public:
 	//~ Begin USceneComponent Interface

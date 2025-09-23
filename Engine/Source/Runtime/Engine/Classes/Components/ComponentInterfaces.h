@@ -178,44 +178,54 @@ protected:
 // 
 // Example...
 // 
-//		class FActorSomeInteface : ISomeInterface
+//		class FActorFooComponentInterface : IFooComponent
 //		{
 //			// Nothing but the overrides
 //			virtual void OverrideSomething() override;
 //		};
 //		
-//		class UHostClass
+//		class UFooComponent
 //		{
-//			UE_ComponentInterfaceDeclaration(SomeInterface, FActor);
+//			UE_DECLARE_COMPONENT_INTERFACE(FooComponent, FActor);
 //		}
 // 
-//	    void FActorSomeInterface::OverrideSomething()
+//	    void FActorFooComponentInterface::OverrideSomething()
 //		{
-//			UHostClass::GetHostClass(this)->OverrideSomethingImplementer();
+//			UFooComponent::GetFooComponent(this)->OverrideSomethingImplementer();
 //		}
 //
 
-
-
-#define UE_DECLARE_COMPONENT_INTERFACE_INTERNAL(actorcomponenttype, componentinterfacetype, actorcomponentinterfacetype, actorcomponentinterfacemember, interfacename )\
+#define UE_DECLARE_COMPONENT_INTERFACE_INTERNAL(ThisType, ComponentInterfaceType, InterfaceType, InterfaceMember, InterfaceName)\
 	public:\
-		componentinterfacetype* Get##interfacename ##Interface() const { return (componentinterfacetype*)&actorcomponentinterfacemember; } \
-	protected: \
-		actorcomponentinterfacetype	actorcomponentinterfacemember;\
+		ComponentInterfaceType* Get##InterfaceName##Interface()\
+		{\
+			return &InterfaceMember;\
+		}\
+		const ComponentInterfaceType* Get##InterfaceName##Interface() const\
+		{\
+			return &InterfaceMember;\
+		}\
+	protected:\
+		InterfaceType InterfaceMember;\
 		\
-		static actorcomponenttype* Get##interfacename(actorcomponentinterfacetype* InImpl)\
+		static uintptr_t GetAddress(const InterfaceType* InImpl)\
 		{\
-			return (actorcomponenttype*)(((size_t)InImpl) - offsetof(actorcomponenttype, actorcomponentinterfacemember));\
+			return reinterpret_cast<uintptr_t>(InImpl) - offsetof(ThisType, InterfaceMember);\
 		}\
-		static const actorcomponenttype* Get##interfacename(const actorcomponentinterfacetype* InImpl)\
+		static ThisType* Get##InterfaceName(InterfaceType* InImpl)\
 		{\
-			return (const actorcomponenttype*)(((size_t)InImpl) - offsetof(actorcomponenttype, actorcomponentinterfacemember));\
+			return reinterpret_cast<ThisType*>(GetAddress(InImpl));\
 		}\
-		friend class actorcomponentinterfacetype;
+		static const ThisType* Get##InterfaceName(const InterfaceType* InImpl)\
+		{\
+			return reinterpret_cast<const ThisType*>(GetAddress(InImpl));\
+		}\
+		friend class InterfaceType;
 
+#define UE_DECLARE_COMPONENT_INTERFACE(ComponentName, BasePrefix)\
+	UE_DECLARE_COMPONENT_INTERFACE_INTERNAL(U##ComponentName, I##ComponentName , BasePrefix##ComponentName##Interface, ComponentName##Interface, ComponentName)
 
-#define UE_DECLARE_COMPONENT_INTERFACE(name, baseprefix)  UE_DECLARE_COMPONENT_INTERFACE_INTERNAL(U##name, I##name , PREPROCESSOR_JOIN(PREPROCESSOR_JOIN(baseprefix, name), Interface), PREPROCESSOR_JOIN(name, Interface), name)
-
-#define UE_DECLARE_COMPONENT_ACTOR_INTERFACE(name)  UE_DECLARE_COMPONENT_INTERFACE(name, FActor)
+#define UE_DECLARE_COMPONENT_ACTOR_INTERFACE(ComponentName)\
+	UE_DECLARE_COMPONENT_INTERFACE(ComponentName, FActor)
 
 #pragma endregion

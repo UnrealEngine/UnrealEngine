@@ -102,7 +102,9 @@ UCLASS(Blueprintable, ClassGroup=(Rendering, Common), hidecategories=(Object,Act
 class UStaticMeshComponent : public UMeshComponent
 {
 	GENERATED_UCLASS_BODY()
+	UE_DECLARE_COMPONENT_ACTOR_INTERFACE(StaticMeshComponent)
 
+public:
 	/** If 0, auto-select LOD level. if >0, force to (ForcedLodModel-1). */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=LOD)
 	int32 ForcedLodModel;
@@ -548,8 +550,6 @@ public:
 	ENGINE_API virtual bool ShouldRenderSelected() const override;
 #endif
 	//~ End USceneComponent Interface
-
-	UE_DECLARE_COMPONENT_ACTOR_INTERFACE(StaticMeshComponent)	
 
 	//~ Begin UActorComponent Interface.
 protected: 

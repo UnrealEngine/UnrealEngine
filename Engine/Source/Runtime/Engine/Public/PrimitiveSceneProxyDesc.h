@@ -26,7 +26,7 @@ struct FPrimitiveSceneProxyDesc
 	mutable TArray<uint32> ActorOwners;
 	const FCustomPrimitiveData* CustomPrimitiveData = nullptr;
 	FSceneInterface* Scene = nullptr;
-	IPrimitiveComponent* PrimitiveComponentInterface = nullptr;
+	const IPrimitiveComponent* PrimitiveComponentInterface = nullptr;
 
 	const UObject* AdditionalStatObjectPtr = nullptr;
 
@@ -260,7 +260,7 @@ struct FPrimitiveSceneProxyDesc
 		return StatId;
 	}
 
-	IPrimitiveComponent* GetPrimitiveComponentInterface() const
+	const IPrimitiveComponent* GetPrimitiveComponentInterface() const
 	{
 		return PrimitiveComponentInterface;
 	}
