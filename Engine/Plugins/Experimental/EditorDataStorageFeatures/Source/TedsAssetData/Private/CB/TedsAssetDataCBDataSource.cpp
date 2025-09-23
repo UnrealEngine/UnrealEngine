@@ -365,9 +365,15 @@ void FTedsAssetDataCBDataSource::ProcessPathQueryCallback(DataStorage::IQueryCon
 	int32 NumOfRowToProcess = Context.GetRowCount();
 	FNameBuilder InternalPath;
 	FNameBuilder VirtualPath;
+	FString Path;
 
 	for (int32 Index = 0; Index < NumOfRowToProcess; ++Index)
 	{
+		Path = PathColumn[Index].Path.ToString();
+
+		InternalPath.Reset();
+		InternalPath.Append(PathColumn[Index].Path.ToString());
+
 		if (GenerateVirtualPath(InternalPath, VirtualPath))
 		{
 			FVirtualPathColumn_Experimental VirtualPathColumn;
@@ -375,8 +381,6 @@ void FTedsAssetDataCBDataSource::ProcessPathQueryCallback(DataStorage::IQueryCon
 			// Todo investigate for a batch add Maybe?
 			Context.AddColumn(Rows[Index], MoveTemp(VirtualPathColumn));
 
-
-			FString Path = PathColumn->Path.ToString();
 			FFolderTypeColumn_Experimental FolderType;
 
 			if (AssetViewUtils::IsPluginFolder(Path))
