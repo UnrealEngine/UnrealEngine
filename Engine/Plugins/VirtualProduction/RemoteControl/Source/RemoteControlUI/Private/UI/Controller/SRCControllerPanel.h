@@ -74,8 +74,14 @@ public:
 	/** Delete Items UI command implementation for this panel */
 	virtual void DeleteSelectedPanelItems() override;
 
+	/** Checks to make sure selected items are duplicatable */
+	virtual bool CanDuplicateItems() const override;
+
 	/** "Duplicate Items" UI command implementation for Controller panel*/
 	virtual void DuplicateSelectedPanelItems() override;
+
+	/** Checks to make sure selected items are copyable. */
+	virtual bool CanCopyItems() const override;
 
 	/** "Copy Items" UI command implementation for Controller panel*/
 	virtual void CopySelectedPanelItems() override;

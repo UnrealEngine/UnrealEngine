@@ -163,18 +163,47 @@ void SRCControllerPanel::DeleteSelectedPanelItems()
 	}
 }
 
+bool SRCControllerPanel::CanDuplicateItems() const
+{
+	for (const TSharedPtr<FRCLogicModeBase>& LogicItem : GetSelectedLogicItems())
+	{
+		if (LogicItem->GetModelType() == FRCControllerModel::ControllerModelName)
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 void SRCControllerPanel::DuplicateSelectedPanelItems()
 {
 	for (const TSharedPtr<FRCLogicModeBase>& LogicItem : GetSelectedLogicItems())
 	{
-		if (const TSharedPtr<FRCControllerModel>& ControllerItem = StaticCastSharedPtr<FRCControllerModel>(LogicItem))
+		if (LogicItem->GetModelType() == FRCControllerModel::ControllerModelName)
 		{
-			if (URCController* Controller = Cast<URCController>(ControllerItem->GetVirtualProperty()))
+			if (const TSharedPtr<FRCControllerModel>& ControllerItem = StaticCastSharedPtr<FRCControllerModel>(LogicItem))
 			{
-				DuplicateController(Controller);
+				if (URCController* Controller = Cast<URCController>(ControllerItem->GetVirtualProperty()))
+				{
+					DuplicateController(Controller);
+				}
 			}
 		}
 	}
+}
+
+bool SRCControllerPanel::CanCopyItems() const
+{
+	for (const TSharedPtr<FRCLogicModeBase>& LogicItem : GetSelectedLogicItems())
+	{
+		if (LogicItem->GetModelType() == FRCControllerModel::ControllerModelName)
+		{
+			return true;
+		}
+	}
+
+	return false;
 }
 
 void SRCControllerPanel::CopySelectedPanelItems()
@@ -187,11 +216,14 @@ void SRCControllerPanel::CopySelectedPanelItems()
 
 		for (const TSharedPtr<FRCLogicModeBase>& LogicItem : LogicItems)
 		{
-			if (const TSharedPtr<FRCControllerModel>& ControllerItem = StaticCastSharedPtr<FRCControllerModel>(LogicItem))
+			if (LogicItem->GetModelType() == FRCControllerModel::ControllerModelName)
 			{
-				if (URCController* Controller = Cast<URCController>(ControllerItem->GetVirtualProperty()))
+				if (const TSharedPtr<FRCControllerModel>& ControllerItem = StaticCastSharedPtr<FRCControllerModel>(LogicItem))
 				{
-					ItemsToCopy.Add(Controller);
+					if (URCController* Controller = Cast<URCController>(ControllerItem->GetVirtualProperty()))
+					{
+						ItemsToCopy.Add(Controller);
+					}
 				}
 			}
 		}
