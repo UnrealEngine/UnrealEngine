@@ -9,6 +9,7 @@
 
 class UActorComponent;
 struct FSubobjectData;
+struct FSubobjectDataHandle;
 
 /** SCSEditor UI customization */
 class ISCSEditorUICustomization
@@ -68,4 +69,8 @@ public:
 
 	/** @return A component type that limits visible nodes when filtering the tree view */
 	virtual TSubclassOf<UActorComponent> GetComponentTypeFilter(TArrayView<UObject*> Context) const { return nullptr; }
+
+	/** Optionally sorts the given SubobjectDataHandles for the tree view as appropriate for this editor.
+	 * @return Whether any sorting was attempted */
+	virtual bool SortSubobjectData(TArray<FSubobjectDataHandle>& SubobjectData) { return false; }
 };

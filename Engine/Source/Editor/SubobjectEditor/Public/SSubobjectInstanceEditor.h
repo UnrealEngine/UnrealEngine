@@ -23,6 +23,7 @@ private:
 	    SLATE_ATTRIBUTE(bool, AllowEditing)
 	    SLATE_EVENT(FOnSelectionUpdated, OnSelectionUpdated)
 	    SLATE_EVENT(FOnItemDoubleClicked, OnItemDoubleClicked)
+		SLATE_ARGUMENT(TSharedPtr<ISCSEditorUICustomization>, SCSEditorUICustomization)
 	
 	SLATE_END_ARGS()
 	

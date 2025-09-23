@@ -43,6 +43,7 @@ void SSubobjectInstanceEditor::Construct(const FArguments& InArgs)
 	OnItemDoubleClicked = InArgs._OnItemDoubleClicked;
 	AllowEditing = InArgs._AllowEditing;
 	bAllowTreeUpdates = true;
+	UICustomization = InArgs._SCSEditorUICustomization;
 	
 	CreateCommandList();
 

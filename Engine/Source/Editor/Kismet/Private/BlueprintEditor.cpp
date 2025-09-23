@@ -179,6 +179,7 @@
 #include "AnimationBlendSpaceSampleGraph.h"
 #include "SSubobjectEditor.h"
 #include "BlueprintActionDatabase.h"
+#include "BlueprintEditorSCSEditorUICustomization.h"
 #include "Algo/MinElement.h"
 #include "Editor/EditorEngine.h"
 #include "EditorViewportSelectabilityBridge.h"
@@ -2421,9 +2422,12 @@ void FBlueprintEditor::InitBlueprintEditor(
 	const EToolkitMode::Type Mode,
 	const TSharedPtr< IToolkitHost >& InitToolkitHost,
 	const TArray<UBlueprint*>& InBlueprints,
-	bool bShouldOpenInDefaultsMode)
+	bool bShouldOpenInDefaultsMode, 
+	TSharedPtr<ISCSEditorUICustomization> InSCSEditorUICustomization)
 {
 	check(InBlueprints.Num() == 1 || bShouldOpenInDefaultsMode);
+
+	SCSEditorUICustomization = InSCSEditorUICustomization;
 
 	// TRUE if a single Blueprint is being opened and is marked as newly created
 	bool bNewlyCreated = InBlueprints.Num() == 1 && InBlueprints[0]->bIsNewlyCreated;
@@ -3078,8 +3082,9 @@ void FBlueprintEditor::CreateSubobjectEditors()
 		.AllowEditing(this, &FBlueprintEditor::InEditingMode)
 		.OnSelectionUpdated(this, &FBlueprintEditor::OnSelectionUpdated)
 		.OnItemDoubleClicked(this, &FBlueprintEditor::OnComponentDoubleClicked)
-		.SubobjectClassListFilters(ClassFilters);
-	
+		.SubobjectClassListFilters(ClassFilters)
+		.SCSEditorUICustomization(SCSEditorUICustomization);
+
 	LLM_SCOPE_BYNAME(TEXT("BPCreateSubobjectEditorViewportClient"));
 
 	SubobjectViewport = SAssignNew(SubobjectViewport, SSCSEditorViewport)
@@ -8015,8 +8020,10 @@ void FBlueprintEditor::SetDetailsCustomization(TSharedPtr<FDetailsViewObjectFilt
 	}
 }
 
-void FBlueprintEditor::SetSubobjectEditorUICustomization(TSharedPtr<ISCSEditorUICustomization> SCSEditorUICustomization)
+void FBlueprintEditor::SetSubobjectEditorUICustomization(TSharedPtr<ISCSEditorUICustomization> InSCSEditorUICustomization)
 {
+	SCSEditorUICustomization = InSCSEditorUICustomization;
+
 	if(SubobjectEditor.IsValid())
 	{
 		SubobjectEditor->SetUICustomization(SCSEditorUICustomization);

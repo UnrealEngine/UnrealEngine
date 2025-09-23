@@ -5,6 +5,7 @@
 
 #include "BlueprintDebugger.h"
 #include "BlueprintEditor.h"
+#include "BlueprintEditorSCSEditorUICustomization.h"
 #include "BlueprintGraphPanelPinFactory.h"
 #include "BlueprintNamespaceRegistry.h"
 #include "Containers/ContainerAllocationPolicies.h"
@@ -253,6 +254,8 @@ void FBlueprintEditorModule::StartupModule()
 	// Add a page for pre-loading of the editor
 	MessageLogModule.GetLogListing("BlueprintLog")->NewPage(LOCTEXT("PreloadLogPageLabel", "Editor Load"));
 
+	SCSEditorUICustomization = FFBlueprintEditorSCSEditorUICustomization::GetInstance();
+
 	// Register internal SCS editor customizations
 	RegisterSCSEditorCustomization("InstancedStaticMeshComponent", FSCSEditorCustomizationBuilder::CreateStatic(&FInstancedStaticMeshSCSEditorCustomization::MakeInstance));
 	RegisterSCSEditorCustomization("HierarchicalInstancedStaticMeshComponent", FSCSEditorCustomizationBuilder::CreateStatic(&FInstancedStaticMeshSCSEditorCustomization::MakeInstance));
@@ -313,10 +316,9 @@ TSharedRef<IBlueprintEditor> FBlueprintEditorModule::CreateBlueprintEditor(const
 {
 	TSharedRef< FBlueprintEditor > NewBlueprintEditor( new FBlueprintEditor() );
 
-	NewBlueprintEditor->InitBlueprintEditor(Mode, InitToolkitHost, BlueprintsToEdit, bShouldOpenInDefaultsMode);
+	NewBlueprintEditor->InitBlueprintEditor(Mode, InitToolkitHost, BlueprintsToEdit, bShouldOpenInDefaultsMode, SCSEditorUICustomization);
 
 	NewBlueprintEditor->SetDetailsCustomization(DetailsObjectFilter, DetailsRootCustomization);
-	NewBlueprintEditor->SetSubobjectEditorUICustomization(SCSEditorUICustomization);
 
 	for(auto It(SCSEditorCustomizations.CreateConstIterator()); It; ++It)
 	{
@@ -387,11 +389,27 @@ void FBlueprintEditorModule::SetDetailsCustomization(TSharedPtr<FDetailsViewObje
 
 void FBlueprintEditorModule::SetSubobjectEditorUICustomization(TSharedPtr<ISCSEditorUICustomization> InSCSEditorUICustomization)
 {
-	SCSEditorUICustomization = InSCSEditorUICustomization;
+	AddCustomization(InSCSEditorUICustomization);
 
 	for (const TSharedRef<IBlueprintEditor>& BlueprintEditor : GetBlueprintEditors())
 	{
 		StaticCastSharedRef<FBlueprintEditor>(BlueprintEditor)->SetSubobjectEditorUICustomization(SCSEditorUICustomization);
+	}
+}
+
+void FBlueprintEditorModule::AddCustomization(TSharedPtr<ISCSEditorUICustomization> InSCSEditorUICustomization)
+{
+	if (SCSEditorUICustomization)
+	{
+		SCSEditorUICustomization->AddCustomization(InSCSEditorUICustomization);
+	}
+}
+
+void FBlueprintEditorModule::RemoveCustomization(TSharedPtr<ISCSEditorUICustomization> InSCSEditorUICustomization)
+{
+	if (SCSEditorUICustomization)
+	{
+		SCSEditorUICustomization->RemoveCustomization(InSCSEditorUICustomization);
 	}
 }
 

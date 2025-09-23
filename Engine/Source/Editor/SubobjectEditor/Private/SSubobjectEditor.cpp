@@ -2535,6 +2535,11 @@ void SSubobjectEditor::UpdateTree(bool bRegenerateTreeNodes /* = true */)
 
 			DataSubsystem->GatherSubobjectData(Context, SubobjectData);
 
+			if (UICustomization)
+			{
+				UICustomization->SortSubobjectData(SubobjectData);
+			}
+
 			FSubobjectEditorTreeNodePtrType SeperatorNode;
 			TMap<FSubobjectDataHandle, FSubobjectEditorTreeNodePtrType> AddedNodes;
 

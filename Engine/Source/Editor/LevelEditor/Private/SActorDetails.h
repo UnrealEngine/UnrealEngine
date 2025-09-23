@@ -11,6 +11,7 @@
 #include "EditorUndoClient.h"
 #include "Elements/Interfaces/TypedElementDetailsInterface.h"
 
+class FActorDetailsSCSEditorUICustomization;
 class AActor;
 class FSCSEditorTreeNode;
 class FTabManager;
@@ -39,6 +40,7 @@ class SActorDetails : public SCompoundWidget, public FEditorUndoClient, public F
 {
 public:
 	SLATE_BEGIN_ARGS(SActorDetails) {}
+		SLATE_ARGUMENT(TSharedPtr<ISCSEditorUICustomization>, SCSEditorUICustomization)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, UTypedElementSelectionSet* InSelectionSet, const FName TabIdentifier, TSharedPtr<FUICommandList> InCommandList, TSharedPtr<FTabManager> InTabManager);
