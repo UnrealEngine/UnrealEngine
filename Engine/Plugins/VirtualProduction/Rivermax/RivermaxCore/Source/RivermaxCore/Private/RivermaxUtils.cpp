@@ -7,6 +7,11 @@
 #include "RivermaxTypes.h"
 #include "RTPHeader.h"
 
+#if RIVERMAX_PACKET_DEBUG
+#include "Serialization/JsonSerializer.h"
+#include "Misc/FileHelper.h"
+#endif
+
 namespace UE::RivermaxCore::Private::Utils
 {
 	uint32 TimestampToFrameNumber(uint32 Timestamp, const FFrameRate& FrameRate)
