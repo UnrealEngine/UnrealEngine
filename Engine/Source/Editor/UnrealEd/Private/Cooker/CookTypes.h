@@ -541,7 +541,10 @@ public:
 	/** DlcName setup if we are cooking dlc will be used as the directory to save cooked files to */
 	FString							DlcName;
 
-	/** Create a release from this manifest and store it in the releases directory for this cgame */
+	/** If cooking DLC or a patch, the release version of the basegame it is based on. */
+	FString							BasedOnReleaseVersion;
+
+	/** Create a release from this manifest and store it in the releases directory for this game. */
 	FString							CreateReleaseVersion;
 
 	/**
@@ -660,7 +663,14 @@ private:
 	EDiscoveredPlatformSet Source;
 };
 
-}
+/** Platform-specific data about each ICookArtifact during cook start. */
+struct FCookArtifactsCurrentSettings
+{
+	FConfigFile Settings;
+	bool bRequestInvalidate = false;
+};
+
+} // namespace UE::Cook
 
 
 /** Helper struct for FBeginCookContext; holds the context data for each platform being cooked */
@@ -668,7 +678,7 @@ struct FBeginCookContextPlatform
 {
 	ITargetPlatform* TargetPlatform = nullptr;
 	UE::Cook::FPlatformData* PlatformData = nullptr;
-	TMap<FName, FString> CurrentCookSettings;
+	TMap<UE::Cook::ICookArtifact*, UE::Cook::FCookArtifactsCurrentSettings> CookArtifactsCurrentSettings;
 
 	/** If true, we are deleting all old results from the previous cook. If false, we are keeping the old results. */
 	bool bFullBuild = false;

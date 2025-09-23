@@ -4,6 +4,7 @@
 
 #include "Containers/ArrayView.h"
 #include "Containers/RingBuffer.h"
+#include "Cooker/CookArtifact.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CookPackageSplitter.h"
 #include "HAL/PlatformMemory.h"
@@ -185,6 +186,7 @@ namespace UE::Cook
 	class FCookWorkerServer;
 	class FDiagnostics;
 	class FIncrementallyModifiedDiagnostics;
+	class FGlobalCookArtifact;
 	class FLogHandler;
 	class FODSCClientData;
 	class FPackagePreloader;
@@ -192,6 +194,7 @@ namespace UE::Cook
 	class FRequestCluster;
 	class FRequestQueue;
 	class FSaveCookedPackageContext;
+	class FShaderLibraryCookArtifact;
 	class FSoftGCHistory;
 	class FStallDetector;
 	class FWorkerRequestsLocal;
@@ -699,6 +702,8 @@ public:
 	UNREALED_API virtual UE::Cook::ECookType GetCookType() override;
 	UNREALED_API virtual UE::Cook::ECookingDLC GetCookingDLC() override;
 	UNREALED_API virtual FString GetDLCName() override;
+	UNREALED_API virtual FString GetBasedOnReleaseVersion() override;
+	UNREALED_API virtual FString GetCreateReleaseVersion() override;
 	UNREALED_API virtual UE::Cook::EProcessType GetProcessType() override;
 	UNREALED_API virtual UE::Cook::ECookValidationOptions GetCookValidationOptions() override;
 	UNREALED_API virtual bool IsIncremental() override;
@@ -709,6 +714,9 @@ public:
 	UNREALED_API virtual void RegisterCollector(UE::Cook::IMPCollector* Collector,
 		UE::Cook::EProcessType ProcessType = UE::Cook::EProcessType::AllMPCook) override;
 	UNREALED_API virtual void UnregisterCollector(UE::Cook::IMPCollector* Collector) override;
+	UNREALED_API virtual void RegisterArtifact(UE::Cook::ICookArtifact* Artifact) override;
+	UNREALED_API virtual void UnregisterArtifact(UE::Cook::ICookArtifact* Artifact) override;
+
 	UNREALED_API virtual void GetCulturesToCook(TArray<FString>& OutCulturesToCook) const override;
 	// End ICookInfo interface
 
@@ -1068,6 +1076,8 @@ private:
 	/** Return the name to use for the project's global shader library */
 	FString GetProjectShaderLibraryName() const;
 
+	void RegisterShaderLibraryIncrementalCookArtifact(FBeginCookContext& BeginContext);
+
 	/** Invokes the necessary FShaderCodeLibrary functions to start cooking the shader code library. */
 	void BeginCookStartShaderCodeLibrary(FBeginCookContext& BeginContext);
 	/**
@@ -1099,9 +1109,6 @@ private:
 	 * (.spc, in the past textual .stablepc.csv) file, if any
 	 */
 	void CreatePipelineCache(const ITargetPlatform* TargetPlatform, const FString& LibraryName);
-
-	/** Invokes the necessary FShaderCodeLibrary functions to clean out all the temporary files. */
-	void CleanShaderCodeLibraries();
 
 	void RegisterShaderChunkDataGenerator();
 
@@ -1318,23 +1325,14 @@ private:
 	bool GetCookedIniVersionStrings( const ITargetPlatform* TargetPlatform,
 		UE::Cook::FIniSettingContainer& IniVersionStrings, TMap<FString, FString>& AdditionalStrings ) const;
 
-	/**
-	 * Test the CurrentCookSettings against the previous cooksettings to decide if we have to wipe the
-	 * previous cook even when running incrementally.
-	 */
-	bool ArePreviousCookSettingsCompatible(const TMap<FName, FString>& CurrentCookSettings,
-		const ITargetPlatform* TargetPlatform);
-	/** Save the CurrentCookSettings into the output directory. */
-	void SaveCookSettings(const TMap<FName, FString>& CurrentCookSettings, const ITargetPlatform* TargetPlatform);
-	/** Load the CookSettings written at beginning of cook and rewrite them with CookInProgress flag removed. */
-	void ClearCookInProgressFlagFromCookSettings(const ITargetPlatform* TargetPlatform) const;
-	/**
-	 * Populate a map suitable for saving as an ini with the current value of the Cook settings that need to be
-	 * tested for compatibility.
-	 */
-	TMap<FName, FString> CalculateCookSettingStrings(const FCookByTheBookStartupOptions* StartupOptions) const;
-	/** Get the path to the CookSettings metadata file for the given platform and current output directory. */
-	FString GetCookSettingsFileName(const ITargetPlatform* TargetPlatform) const;
+	/** Get the path to the CookSettings file for the given artifact in the output directory for the given platform. */
+	FString GetCookSettingsFileName(const ITargetPlatform* TargetPlatform, const FString& ArtifactName) const;
+	/** Load the CookSettings configfile for the given ArtifactName from output directory for the given platform. */
+	FConfigFile LoadCookSettings(const ITargetPlatform* TargetPlatform, const FString& ArtifactName);
+	/** Save the CookSettings configfile for the given ArtifactName to the output directory for the given platform. */
+	void SaveCookSettings(const FConfigFile& ConfigFile, const ITargetPlatform* TargetPlatform, const FString& ArtifactName) const;
+	/** Load the global CookSettings written at beginning of cook and rewrite them with CookInProgress flag removed. */
+	void ClearCookInProgressFlagFromGlobalCookSettings(const ITargetPlatform* TargetPlatform) const;
 
 	/**
 	 * Convert a path to a full sandbox path. Is effected by the cooking dlc settings.
@@ -1723,6 +1721,9 @@ private:
 	/** Override for Cook.CVarControl, parsed from the commandline (-CookCVarControl=) */
 	int32 OverrideCookCVarControl = -1;
 
+	TArray<TRefCountPtr<UE::Cook::ICookArtifact>> CookArtifacts;
+	UE::Cook::FGlobalCookArtifact* GlobalArtifact = nullptr;
+
 	/**
 	 * Heap of Pollables to tick, ordered by NextTimeSeconds.
 	 * Only accessible by PumpPollables when bPollablesInTick==true, can be accessed outside of PollablesLock.
@@ -1763,6 +1764,7 @@ private:
 	friend UE::Cook::FCookWorkerServer;
 	friend UE::Cook::FDiagnostics;
 	friend UE::Cook::FGenerationHelper;
+	friend UE::Cook::FGlobalCookArtifact;
 	friend UE::Cook::FInitializeConfigSettings;
 	friend UE::Cook::FLogHandler;
 	friend UE::Cook::FPackageData;
@@ -1775,6 +1777,7 @@ private:
 	friend UE::Cook::FRequestCluster;
 	friend UE::Cook::FSaveCookedPackageContext;
 	friend UE::Cook::FScopeFindCookReferences;
+	friend UE::Cook::FShaderLibraryCookArtifact;
 	friend UE::Cook::FSoftGCHistory;
 	friend UE::Cook::FWorkerRequestsLocal;
 	friend UE::Cook::FWorkerRequestsRemote;

@@ -152,7 +152,7 @@ void FWorkerRequestsRemote::GetBeginCookIncrementalFlags(UCookOnTheFlyServer& CO
 			*TargetPlatform->PlatformName());
 
 		UE::Cook::FPlatformData* PlatformData = PlatformContext.PlatformData;
-		PlatformContext.CurrentCookSettings.Empty(); // Not needed on CookWorkerClients
+		PlatformContext.CookArtifactsCurrentSettings.Empty(); // Not needed on CookWorkerClients
 		PlatformContext.bHasMemoryResults = false; // Not needed on CookWorkerClients
 		PlatformContext.bFullBuild = DirectorPlatformContext->bFullBuild;
 		PlatformContext.bClearMemoryResults = false; // Not needed on CookWorkerClients
