@@ -22,7 +22,7 @@
 
 static TAutoConsoleVariable<bool> CVarPCGFullDataCrcInCommandlets(
 	TEXT("pcg.FullDataCrcInCommandlets"),
-	false,
+	true,
 	TEXT("Always compute full data Crcs in Commandlets (to improve reusability)."));
 
 UPCGData::UPCGData(const FObjectInitializer& ObjectInitializer)
