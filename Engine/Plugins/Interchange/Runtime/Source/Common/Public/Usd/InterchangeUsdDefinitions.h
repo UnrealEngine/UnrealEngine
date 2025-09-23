@@ -83,4 +83,15 @@ namespace UE::Interchange::USD
 		// Attribute that informs how we should handle primvars on MeshDescriptions
 		const FString Import = TEXT("USD_Import_Primvars");
 	}
+
+	// Append a case sensistive hash of NodeUid to the NodeUid itself, making it so that any TMap<FString, T> that stores
+	// these IDs behaves in a case sensitive manner.
+	//
+	// This is needed because unfortunately the default TMap<FString, T> is not case sensitive on the key FStrings, while prim
+	// names are case sensitive. Even if we could modify the UInterchangeBaseNodeContainer::Nodes map to be case sensitive, we'd
+	// still constantly get issues as any other TMap<FString, T> in the codebase that stores NodeUids would show collisions
+	inline FString MakeNodeUid(const FString& NodeUid)
+	{
+		return NodeUid + TEXT("_") + LexToString(FCrc::StrCrc32(*NodeUid));
+	}
 }	 // namespace UE::Interchange::USD
