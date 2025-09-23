@@ -2892,7 +2892,6 @@ void ALandscape::CopyOldDataToDefaultLayer(ALandscapeProxy* InProxy)
 
 	TMap<UTexture2D*, FWeightmapTextureData> ProcessedWeightmaps;
 	TArray<UTexture2D*> ProcessedHeightmaps;
-	TArray<ULandscapeComponent*> WeightmapsComponentsToCleanup;
 
 	for (ULandscapeComponent* Component : InProxy->LandscapeComponents)
 	{
@@ -2926,8 +2925,10 @@ void ALandscape::CopyOldDataToDefaultLayer(ALandscapeProxy* InProxy)
 				DefaultLayerHeightmap->UpdateResource();
 			}
 
-			// Weightmaps
-			WeightmapsComponentsToCleanup.Add(Component);
+			// Weightmaps:
+			// Existing weightmap allocations are not freed after being copied
+			// Processes like PIE/Cook can run the non-edit layers conversion but will not run UpdateLayersContent/ReallocateWeightmaps
+			// Instead of having freed allocations, leave the data since the next ReallocateWeightmaps will restore a similar state anyways
 
 			const TArray<UTexture2D*>& ComponentWeightmapTextures = Component->GetWeightmapTextures();
 			const TArray<FWeightmapLayerAllocationInfo>& ComponentLayerAllocations = Component->GetWeightmapLayerAllocations();
@@ -3007,16 +3008,6 @@ void ALandscape::CopyOldDataToDefaultLayer(ALandscapeProxy* InProxy)
 					NewLayerWeightmapTexture->UpdateResource();
 				}
 			}
-		}
-	}
-
-	for (ULandscapeComponent* Component : WeightmapsComponentsToCleanup)
-	{
-		TArray<FWeightmapLayerAllocationInfo>& ComponentLayerAllocations = Component->GetWeightmapLayerAllocations();
-
-		for (FWeightmapLayerAllocationInfo& Allocation : ComponentLayerAllocations)
-		{
-			Allocation.Free();
 		}
 	}
 
