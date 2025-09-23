@@ -29,13 +29,13 @@ public:
 	float Level = 0;
 
 	UPROPERTY(EditAnywhere, Category = "AudioControls")
-	EAudioDrivenAnimationMood Mood = EAudioDrivenAnimationMood::Neutral;
+	ERealtimeAudioDrivenAnimationMood Mood = ERealtimeAudioDrivenAnimationMood::Neutral;
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
-	void SetMood(UPARAM(DisplayName = "Mood") EAudioDrivenAnimationMood InMood);
+	void SetMood(UPARAM(DisplayName = "Mood") ERealtimeAudioDrivenAnimationMood InMood);
 
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman Live Link")
-	void GetMood(UPARAM(DisplayName = "Mood") EAudioDrivenAnimationMood& OutMood) const;
+	void GetMood(UPARAM(DisplayName = "Mood") ERealtimeAudioDrivenAnimationMood& OutMood) const;
 
 	UPROPERTY(EditAnywhere, Category = "AudioControls", Meta = (UIMin = 0.0, ClampMin = 0.0, UIMax = 1.0, ClampMax = 1.0, Delta = 0.01))
 	float MoodIntensity = 1.0;

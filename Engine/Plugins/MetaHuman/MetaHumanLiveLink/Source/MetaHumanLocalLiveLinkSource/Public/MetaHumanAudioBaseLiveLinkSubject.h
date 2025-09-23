@@ -19,7 +19,7 @@ public:
 
 	FMetaHumanAudioBaseLiveLinkSubject(ILiveLinkClient* InLiveLinkClient, const FGuid& InSourceGuid, const FName& InSubjectName, UMetaHumanAudioBaseLiveLinkSubjectSettings* InSettings);
 
-	void SetMood(const EAudioDrivenAnimationMood& InMood, float InMoodIntensity);
+	void SetMood(const ERealtimeAudioDrivenAnimationMood& InMood, float InMoodIntensity);
 	void SetLookahead(int32 InLookahead);
 
 protected:

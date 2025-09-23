@@ -29,8 +29,6 @@ public class MetaHumanCoreTech : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"Projects",
-			"Slate",
-			"SlateCore",
 		});
 	}
 }

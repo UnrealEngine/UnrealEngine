@@ -314,17 +314,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (DisplayName = "Solve Overrides", ExpandByDefault, EditCondition = "InputType == EDataInputType::Audio && !bRealtimeAudio", EditConditionHides))
 	FAudioDrivenAnimationSolveOverrides AudioDrivenAnimationSolveOverrides;
 
-	/* The mood of the realtime audio driven animation solve */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters|Solve Overrides", meta = (DisplayName = "Mood", EditCondition = "InputType == EDataInputType::Audio && bRealtimeAudio", EditConditionHides))
-	EAudioDrivenAnimationMood RealtimeAudioMood = EAudioDrivenAnimationMood::Neutral;
-
-	/* The mood intensity of the realtime audio driven animation solve */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters|Solve Overrides", meta = (UIMin = 0.0, ClampMin = 0.0, UIMax = 1.0, ClampMax = 1.0, Delta = 0.01, DisplayName = "Mood Intensity", EditCondition = "InputType == EDataInputType::Audio && bRealtimeAudio", EditConditionHides))
-	float RealtimeAudioMoodIntensity = 1.0;
-
-	/* The amount of time, in milliseconds, that the audio solver looks ahead into the audio stream to produce the current frame of animation. A larger value will produce higher quality animation but will come at the cost of increased latency. */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters|Solve Overrides", meta = (UIMin = 80.0, ClampMin = 80.0, UIMax = 240.0, ClampMax = 240.0, Delta = 20.0, DisplayName = "Lookahead", EditCondition = "InputType == EDataInputType::Audio && bRealtimeAudio", EditConditionHides))
-	int32 RealtimeAudioLookahead = 80.0;
+	/* Settings to change the behavior of the realtime audio driven animation solve */
+	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (DisplayName = "Solve Overrides", ExpandByDefault, EditCondition = "InputType == EDataInputType::Audio && bRealtimeAudio", EditConditionHides))
+	FRealtimeAudioDrivenAnimationSolveOverrides RealtimeAudioDrivenAnimationSolveOverrides;
 
 	/* Flag indicating whether processing diagnostics should be calculated during processing */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Processing Diagnostics", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
