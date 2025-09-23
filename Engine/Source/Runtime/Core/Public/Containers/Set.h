@@ -21,6 +21,9 @@ using TScriptSet = TScriptCompactSet<Allocator>;
 #include "Containers/CompactSet.h.inl"
 #undef UE_TCOMPACT_SET
 
+// Todo: This should be removed when existing code is fixed to explicitly include what it uses
+#include "Containers/BitArray.h"
+
 #else
 
 #include "Containers/ScriptSparseSet.h"

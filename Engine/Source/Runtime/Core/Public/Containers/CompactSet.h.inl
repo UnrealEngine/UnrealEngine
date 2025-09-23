@@ -579,23 +579,6 @@ public:
 		return Super::GetTotalMemoryRequiredInBytes(NumElements, GetSetLayout());
 	}
 
-
-	/* Get the alignment required for the allocation */
-	[[nodiscard]] UE_FORCEINLINE_HINT static constexpr size_t GetAlignment()
-	{
-		return FGenericPlatformMath::Max<size_t>(alignof(ElementType), UE::Core::CompactHashTable::GetMemoryAlignment());
-	}
-
-	[[nodiscard]] UE_FORCEINLINE_HINT ElementType* GetData()
-	{
-		return (ElementType*)this->Elements.GetAllocation();
-	}
-
-	[[nodiscard]] UE_FORCEINLINE_HINT const ElementType* GetData() const
-	{
-		return (const ElementType*)this->Elements.GetAllocation();
-	}
-
 	/**
 	 * Checks whether an element id is valid.
 	 * @param Id - The element id to check.
@@ -735,7 +718,9 @@ public:
 			ExistingIndex = FindIndexByHash(KeyHash, Key);
 		}
 
-		if (ExistingIndex == INDEX_NONE)
+		const bool bAlreadyInSet = ExistingIndex != INDEX_NONE;
+
+		if (!bAlreadyInSet)
 		{
 			ExistingIndex = this->NumElements;
 			ElementType& NewElement = AddUninitialized(KeyHash);
@@ -747,7 +732,7 @@ public:
 			MoveByRelocate(ExistingElement, TempElement);
 		}
 
-		return { FSetElementId::FromInteger(ExistingIndex), ExistingIndex != INDEX_NONE };
+		return { FSetElementId::FromInteger(ExistingIndex), bAlreadyInSet };
 	}
 	
 	/**
@@ -793,21 +778,21 @@ public:
 			ExistingIndex = FindIndexByHash(KeyHash, KeyFuncs::GetSetKey(TempElement));
 		}
 
-		if (ExistingIndex == INDEX_NONE)
+		const bool bAlreadyInSet = ExistingIndex != INDEX_NONE;
+
+		if (!bAlreadyInSet)
 		{
 			ExistingIndex = this->NumElements;
 			ElementType& NewElement = AddUninitialized(KeyHash);
 			RelocateConstructItem<ElementType, ElementType, SizeType>(&NewElement, &TempElement);
-
-			return { FSetElementId::FromInteger(ExistingIndex), false };
 		}
 		else
 		{
 			ElementType& ExistingElement = GetData()[ExistingIndex];
 			MoveByRelocate(ExistingElement, TempElement);
-
-			return { FSetElementId::FromInteger(ExistingIndex), true };
 		}
+
+		return { FSetElementId::FromInteger(ExistingIndex), bAlreadyInSet };
 	}
 
 	/**
@@ -1394,6 +1379,22 @@ public:
 	}
 
 private:
+	/* Get the alignment required for the allocation */
+	[[nodiscard]] UE_FORCEINLINE_HINT static constexpr size_t GetAlignment()
+	{
+		return FGenericPlatformMath::Max<size_t>(alignof(ElementType), UE::Core::CompactHashTable::GetMemoryAlignment());
+	}
+
+	[[nodiscard]] UE_FORCEINLINE_HINT ElementType* GetData()
+	{
+		return (ElementType*)this->Elements.GetAllocation();
+	}
+
+	[[nodiscard]] UE_FORCEINLINE_HINT const ElementType* GetData() const
+	{
+		return (const ElementType*)this->Elements.GetAllocation();
+	}
+
 	[[nodiscard]] UE_FORCEINLINE_HINT static constexpr FCompactSetLayout GetSetLayout()
 	{
 		return { sizeof(ElementType), GetAlignment() };
@@ -1424,8 +1425,9 @@ private:
 	/** Recalculate the lookup table, used after bulk operations are performed */
 	void Rehash()
 	{
-		if (const ElementType* ElementData = GetData())
+		if (this->MaxElements > 0)
 		{
+			const ElementType* ElementData = GetData();
 			FCompactHashTableView HashTable = GetHashTableView();
 
 			HashTable.Reset();
