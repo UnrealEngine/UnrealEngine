@@ -215,6 +215,8 @@ namespace UE::NNERuntimeIREE
 				FFileHelper::SaveArrayToFile(InFileData, *InputFilePath);
 			}
 
+			const FString PluginDir = FPaths::ConvertRelativePathToFull(*IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME)->GetBaseDir());
+
 			bool bResult = true;
 			for (int32 i = 0; i < BuildTargets.Num(); i++)
 			{
@@ -239,7 +241,7 @@ namespace UE::NNERuntimeIREE
 				{
 					SCOPED_NAMED_EVENT_TEXT("Compile", FColor::Magenta);
 
-					IREEUtils::RunCommand(CompilerCommand, CompilerArguments, IntermediateFilePathNoExt + "_compile-log.txt");
+					IREEUtils::RunCommand(CompilerCommand, CompilerArguments, PluginDir, IntermediateFilePathNoExt + "_compile-log.txt");
 				}
 
 				if (!PlatformFile.FileExists(*ObjectFilePath) || !PlatformFile.FileExists(*VmfbFilePath))
@@ -263,7 +265,7 @@ namespace UE::NNERuntimeIREE
 				{
 					SCOPED_NAMED_EVENT_TEXT("Link", FColor::Magenta);
 
-					IREEUtils::RunCommand(LinkerCommand, LinkerArguments, IntermediateFilePathNoExt + "_link-log.txt");
+					IREEUtils::RunCommand(LinkerCommand, LinkerArguments, PluginDir, IntermediateFilePathNoExt + "_link-log.txt");
 				}
 
 				if (!PlatformFile.FileExists(*SharedLibFilePath))
