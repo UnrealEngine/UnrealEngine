@@ -26,7 +26,7 @@ namespace UE::Audio::Insights
 	}
 
 	FSoundPlotsWidgetView::FSoundPlotsWidgetView(TMap<FName, FSoundPlotsWidgetView::FPlotColumnInfo>&& InColumnInfo, const TFunction<bool(const IDashboardDataTreeViewEntry& InEntry)> InIsPlotEnabledForEntryFunc)
-		: ColumnInfo(InColumnInfo)
+		: ColumnInfo(MoveTemp(InColumnInfo))
 		, IsPlotEnabledForEntryFunc(InIsPlotEnabledForEntryFunc)
 	{
 		FTraceModule& AudioInsightsTraceModule = static_cast<FTraceModule&>(FAudioInsightsModule::GetChecked().GetTraceModule());
