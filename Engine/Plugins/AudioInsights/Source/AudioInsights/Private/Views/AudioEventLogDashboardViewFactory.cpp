@@ -1368,6 +1368,12 @@ namespace UE::Audio::Insights
 		if (TimestampIsInChunkMarkedToDelete(SelectedEventLogEntry.Timestamp))
 		{
 			AudioInsightsModule.GetTimingViewExtender().StopCachingAndProcessingNewMessages();
+
+			if (FilteredEntriesListView->IsItemVisible(SelectedItems[0]))
+			{
+				// Make sure the selected row remains visible if the top of the cache is removed
+				FocusedItem = SelectedItems[0];
+			}
 		}
 #endif // WITH_EDITOR
 	}
