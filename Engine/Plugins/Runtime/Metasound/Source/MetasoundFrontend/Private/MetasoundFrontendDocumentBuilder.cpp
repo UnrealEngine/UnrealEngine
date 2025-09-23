@@ -22,6 +22,7 @@
 #include "MetasoundFrontendDocumentModifyDelegates.h"
 #include "MetasoundFrontendDocumentVersioning.h"
 #include "MetasoundFrontendNodeTemplateRegistry.h"
+#include "MetasoundFrontendNodeUpdateTransform.h"
 #include "MetasoundFrontendRegistries.h"
 #include "MetasoundFrontendRegistryKey.h"
 #include "MetasoundFrontendSearchEngine.h"
@@ -1807,38 +1808,25 @@ const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddGraphNode(co
 	return AddNodeInternal(ClassKey, FinalizeNode, PageID, InNodeID, NewNodeIndex);
 }
 
-const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddNodeByClassName(const FMetasoundFrontendClassName& InClassName, int32 InMajorVersion, FGuid InNodeID, const FGuid* InPageID)
+const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddNodeByClassInternal(FMetasoundFrontendClass&& InClass, FGuid InNodeID, const FGuid* InPageID)
 {
-	using namespace Metasound;
 	using namespace Metasound::Frontend;
 
 	const FMetasoundFrontendClass* Dependency = nullptr;
-	FNodeRegistryKey ClassKey;
+	const EMetasoundFrontendClassType ClassType = InClass.Metadata.GetType();
+	if (ClassType != EMetasoundFrontendClassType::External && ClassType != EMetasoundFrontendClassType::Graph)
 	{
-		FMetasoundFrontendClass RegisteredClass;
-		if (!ISearchEngine::Get().FindClassWithHighestMinorVersion(InClassName, InMajorVersion, RegisteredClass))
-		{
-			UE_LOG(LogMetaSound, Error, TEXT("Failed to add new node by class name '%s' and major version '%d': Class not found"), *InClassName.ToString(), InMajorVersion);
-			return nullptr;
-		}
-
-		const EMetasoundFrontendClassType ClassType = RegisteredClass.Metadata.GetType();
-		if (ClassType != EMetasoundFrontendClassType::External && ClassType != EMetasoundFrontendClassType::Graph)
-		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Failed to add new node by class name '%s': Class is restricted type '%s' that cannot be added via this function."),
-				*InClassName.ToString(),
-				LexToString(ClassType));
-			return nullptr;
-		}
-
-		// Dependency is considered "External" when looked up or added as a dependency to a graph
-		RegisteredClass.Metadata.SetType(EMetasoundFrontendClassType::External);
-		ClassKey = FNodeRegistryKey(RegisteredClass.Metadata);
-		Dependency = FindDependency(RegisteredClass.Metadata);
-		if (!Dependency)
-		{
-			Dependency = AddDependency(MoveTemp(RegisteredClass));
-		}
+		UE_LOG(LogMetaSound, Warning, TEXT("Failed to add new node by class name '%s': Class is restricted type '%s' that cannot be added via this function."),
+			*InClass.Metadata.GetClassName().ToString(),
+			LexToString(ClassType));
+		return nullptr;
+	}
+	// Dependency is considered "External" when looked up or added as a dependency to a graph
+	InClass.Metadata.SetType(EMetasoundFrontendClassType::External);
+	Dependency = FindDependency(InClass.Metadata);
+	if (!Dependency)
+	{
+		Dependency = AddDependency(MoveTemp(InClass));
 	}
 
 	if (Dependency)
@@ -1852,54 +1840,32 @@ const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddNodeByClassN
 	return nullptr;
 }
 
+const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddNodeByClassName(const FMetasoundFrontendClassName& InClassName, int32 InMajorVersion, FGuid InNodeID, const FGuid* InPageID)
+{
+	using namespace Metasound::Frontend;
+	
+	FMetasoundFrontendClass RegisteredClass;
+	if (!ISearchEngine::Get().FindClassWithHighestMinorVersion(InClassName, InMajorVersion, RegisteredClass))
+	{
+		UE_LOG(LogMetaSound, Error, TEXT("Failed to add new node by class name '%s' and major version '%d': Class info not registered"), *InClassName.ToString(), InMajorVersion);
+		return nullptr;
+	}
+	
+	return AddNodeByClassInternal(MoveTemp(RegisteredClass), InNodeID, InPageID);
+}
+
 const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddNodeByClassName(const FMetasoundFrontendClassName& InClassName, int32 InMajorVersion, int32 InMinorVersion, FGuid InNodeID, const FGuid* InPageID)
 {
-	using namespace Metasound;
 	using namespace Metasound::Frontend;
 
-	const FMetasoundFrontendClass* Dependency = nullptr;
-	FNodeRegistryKey ClassKey;
+	FNodeRegistryKey LookupKey(EMetasoundFrontendClassType::External, InClassName, InMajorVersion, InMinorVersion);
+	FMetasoundFrontendClass RegisteredClass;
+	if (!INodeClassRegistry::GetChecked().FindFrontendClassFromRegistered(LookupKey, RegisteredClass))
 	{
-		INodeClassRegistry* NodeRegistry = INodeClassRegistry::Get();
-		if (ensure(NodeRegistry))
-		{
-			FNodeRegistryKey LookupKey(EMetasoundFrontendClassType::External, InClassName, InMajorVersion, InMinorVersion);
-			FMetasoundFrontendClass RegisteredClass;
-			if (!NodeRegistry->FindFrontendClassFromRegistered(LookupKey, RegisteredClass))
-			{
-				UE_LOG(LogMetaSound, Error, TEXT("Failed to add new node by class name '%s' and major version '%d' and minor version '%d': Class not found"), *InClassName.ToString(), InMajorVersion, InMinorVersion);
-				return nullptr;
-			}
-
-			const EMetasoundFrontendClassType ClassType = RegisteredClass.Metadata.GetType();
-			if (ClassType != EMetasoundFrontendClassType::External && ClassType != EMetasoundFrontendClassType::Graph)
-			{
-				UE_LOG(LogMetaSound, Warning, TEXT("Failed to add new node by class name '%s': Class is restricted type '%s' that cannot be added via this function."),
-					*InClassName.ToString(),
-					LexToString(ClassType));
-				return nullptr;
-			}
-
-			// Dependency is considered "External" when looked up or added as a dependency to a graph
-			RegisteredClass.Metadata.SetType(EMetasoundFrontendClassType::External);
-			ClassKey = FNodeRegistryKey(RegisteredClass.Metadata);
-			Dependency = FindDependency(RegisteredClass.Metadata);
-			if (!Dependency)
-			{
-				Dependency = AddDependency(MoveTemp(RegisteredClass));
-			}
-		}
+		UE_LOG(LogMetaSound, Error, TEXT("Failed to add new node by class name '%s' and major version '%d' and minor version '%d': Class not found"), *InClassName.ToString(), InMajorVersion, InMinorVersion);
+		return nullptr;
 	}
-
-	if (Dependency)
-	{
-		auto FinalizeNode = [](const FMetasoundFrontendNode& Node, const Metasound::Frontend::FNodeRegistryKey& ClassKey) { return Node.Name; };
-		constexpr int32* NewNodeIndex = nullptr;
-		const FGuid& PageID = InPageID ? *InPageID : BuildPageID;
-		return AddNodeInternal(Dependency->Metadata, FinalizeNode, PageID, InNodeID, NewNodeIndex);
-	}
-
-	return nullptr;
+	return AddNodeByClassInternal(MoveTemp(RegisteredClass), InNodeID, InPageID);
 }
 
 const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddNodeByTemplate(const Metasound::Frontend::INodeTemplate& InTemplate, FNodeTemplateGenerateInterfaceParams Params, FGuid InNodeID, const FGuid* InPageID)
@@ -2019,6 +1985,47 @@ const FMetasoundFrontendGraph& FMetaSoundFrontendDocumentBuilder::AddGraphPage(c
 		SetBuildPageID(InPageID);
 	}
 	return ToReturn;
+}
+
+void FMetaSoundFrontendDocumentBuilder::ApplyDependencyUpdateTransform(const Metasound::Frontend::FNodeClassRegistryKey& InNodeClassKey)
+{
+	using namespace Metasound::Frontend;
+
+	const TSharedPtr<const INodeUpdateTransform>& NodeUpdateTransform = INodeClassRegistry::GetChecked().FindNodeUpdateTransform(InNodeClassKey);
+	if (!NodeUpdateTransform.IsValid())
+	{
+		UE_LOG(LogMetaSound, Warning, TEXT("Dependency update transform %s not registered."), *InNodeClassKey.ToString());
+		return;
+	}
+	
+	// Apply node update transform to all nodes of this class
+	// Can't directly iterate because node updates may change the underlying node arrays
+	// Array of node id, page id pairs
+	TArray<TTuple<const FGuid, const FGuid*>> NodesToUpdate;
+	auto CollectNodesToUpdate = [&](const FMetasoundFrontendClass&, const FMetasoundFrontendNode& Node, const FGuid& PageID)
+	{
+		NodesToUpdate.Emplace(Node.GetID(), &PageID);
+	};
+
+	auto GetNodesOfClass = [&](const FMetasoundFrontendNode& Node)
+	{
+		const FMetasoundFrontendClass* Class = FindDependency(Node.ClassID);
+		if (Class)
+		{
+			const FNodeClassRegistryKey KeyToCompare(Class->Metadata);
+			return KeyToCompare == InNodeClassKey;
+		}
+		return false;
+	};
+	IterateNodesByPredicate(CollectNodesToUpdate, GetNodesOfClass, /*InPageID =*/nullptr, /*bIterateAllPages=*/true);
+
+	for (const TTuple<const FGuid, const FGuid*>& NodePair : NodesToUpdate)
+	{
+		if (const FMetasoundFrontendNode* Node = FindNode(NodePair.Key, NodePair.Value))
+		{
+			NodeUpdateTransform->Update(*this, NodePair.Key, NodePair.Value);
+		}
+	}
 }
 #endif // WITH_EDITORONLY_DATA
 
@@ -2152,22 +2159,22 @@ bool FMetaSoundFrontendDocumentBuilder::CanAddEdge(const FMetasoundFrontendEdge&
 }
 
 #if WITH_EDITORONLY_DATA
-bool FMetaSoundFrontendDocumentBuilder::CanAutoUpdate(const FGuid& InNodeID, Metasound::Frontend::FClassInterfaceUpdates& OutInterfaceUpdates, const FGuid* InPageID)
+Metasound::Frontend::EAutoUpdateEligibility FMetaSoundFrontendDocumentBuilder::CanAutoUpdate(const FGuid& InNodeID, const FGuid* InPageID) const
 {
 	using namespace Metasound::Frontend;
 	METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(FMetaSoundFrontendDocumentBuilder::CanAutoUpdate);
 
-	OutInterfaceUpdates = { };
+	FClassInterfaceUpdates InterfaceUpdates;
 	const FGuid& PageID = InPageID ? *InPageID : BuildPageID;
 	const FMetasoundFrontendNode* Node = FindNode(InNodeID, InPageID);
 	if (!Node)
 	{
-		return false;
+		return EAutoUpdateEligibility::Ineligible;
 	}
 	const FMetasoundFrontendClass* Class = FindDependency(Node->ClassID);
 	if (!Class)
 	{
-		return false;
+		return EAutoUpdateEligibility::Ineligible;
 	}
 
 	const FMetasoundFrontendClassMetadata& NodeClassMetadata = Class->Metadata;
@@ -2176,13 +2183,13 @@ bool FMetaSoundFrontendDocumentBuilder::CanAutoUpdate(const FGuid& InNodeID, Met
 	FMetasoundFrontendClass RegistryClass;
 	if (!ISearchEngine::Get().FindClassWithHighestMinorVersion(NodeClassMetadata.GetClassName().ToNodeClassName(), NodeClassMetadata.GetVersion().Major, RegistryClass))
 	{
-		return false;
+		return EAutoUpdateEligibility::Ineligible;
 	}
 
 	// 1. Document's class version is somehow higher than registries, so can't update.
 	if (RegistryClass.Metadata.GetVersion() < NodeClassMetadata.GetVersion())
 	{
-		return false;
+		return EAutoUpdateEligibility::Ineligible;
 	}
 
 	// 2. Document's class version is equal, so have to dif and check change IDs
@@ -2205,7 +2212,7 @@ bool FMetaSoundFrontendDocumentBuilder::CanAutoUpdate(const FGuid& InNodeID, Met
 					const FGuid& NodeClassInterfaceChangeID = ClassInterface.GetChangeID();
 					if (RegistryClass.GetDefaultInterface().GetChangeID() == NodeClassInterfaceChangeID)
 					{
-						return false;
+						return EAutoUpdateEligibility::Ineligible;
 					}
 				}
 			}
@@ -2213,7 +2220,7 @@ bool FMetaSoundFrontendDocumentBuilder::CanAutoUpdate(const FGuid& InNodeID, Met
 			{
 				if (!MetaSoundAutoUpdateNativeClassesOfEqualVersionCVar)
 				{
-					return false;
+					return EAutoUpdateEligibility::Ineligible;
 				}
 			}
 		}
@@ -2221,9 +2228,26 @@ bool FMetaSoundFrontendDocumentBuilder::CanAutoUpdate(const FGuid& InNodeID, Met
 		constexpr bool bUseHighestMinorVersion = true;
 		constexpr bool bForceRegenerateClassInterfaceOverride = true;
 
-		DiffAgainstRegistryInterface(InNodeID, PageID, bUseHighestMinorVersion, OutInterfaceUpdates, bForceRegenerateClassInterfaceOverride);
+		DiffAgainstRegistryInterface(InNodeID, PageID, bUseHighestMinorVersion, InterfaceUpdates, bForceRegenerateClassInterfaceOverride);
 
-		return OutInterfaceUpdates.ContainsChanges();
+		if (InterfaceUpdates.ContainsChanges())
+		{
+			return EAutoUpdateEligibility::Eligible_InterfaceChange;
+		}
+
+		// Check for registered node transform that can be autoapplied
+		const FNodeClassRegistryKey NodeClassKey(NodeClassMetadata);
+
+		if (TSharedPtr<const INodeUpdateTransform> NodeTransform = INodeClassRegistry::Get()->FindNodeUpdateTransform(NodeClassKey))
+		{
+			if (NodeTransform && NodeTransform->ShouldAutoApply())
+			{
+				return EAutoUpdateEligibility::Eligible_NodeUpdateTransform;
+			}
+		}
+		
+		// No interface change or eligible transform
+		return EAutoUpdateEligibility::Ineligible;
 	}
 
 	// 3. Document's class version is out-of-date, so dif and always return true that can auto-update
@@ -2231,9 +2255,9 @@ bool FMetaSoundFrontendDocumentBuilder::CanAutoUpdate(const FGuid& InNodeID, Met
 	// contains no changes).
 	constexpr bool bUseHighestMinorVersion = true;
 	constexpr bool bForceRegenerateClassInterfaceOverride = true;
-	DiffAgainstRegistryInterface(InNodeID, PageID, bUseHighestMinorVersion, OutInterfaceUpdates, bForceRegenerateClassInterfaceOverride);
+	DiffAgainstRegistryInterface(InNodeID, PageID, bUseHighestMinorVersion, InterfaceUpdates, bForceRegenerateClassInterfaceOverride);
 
-	return true;
+	return EAutoUpdateEligibility::Eligible_MinorVersionUpdate;
 }
 #endif // WITH_EDITORONLY_DATA
 
@@ -5505,7 +5529,7 @@ bool FMetaSoundFrontendDocumentBuilder::ReplaceDependency(const Metasound::Front
 	// Readd nodes with new class
 	for (FNodeInstanceReplacementData& NodeInstanceData : NodeData)
 	{
-		const FMetasoundFrontendNode* NewNode = AddNodeByClassName(NewNodeClassKey.ClassName, NewNodeClassKey.Version.Major, NodeInstanceData.NodeID, &NodeInstanceData.PageID);
+		const FMetasoundFrontendNode* NewNode = AddNodeByClassName(NewNodeClassKey.ClassName, NewNodeClassKey.Version.Major, NewNodeClassKey.Version.Minor, NodeInstanceData.NodeID, &NodeInstanceData.PageID);
 		bSuccess |= (NewNode != nullptr);
 	}
 

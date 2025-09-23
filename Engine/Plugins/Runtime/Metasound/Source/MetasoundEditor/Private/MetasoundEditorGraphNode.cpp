@@ -1155,9 +1155,8 @@ bool UMetasoundEditorGraphExternalNode::CanAutoUpdate() const
 {
 	using namespace Metasound::Frontend;
 
-	FClassInterfaceUpdates InterfaceUpdates;
 	FMetaSoundFrontendDocumentBuilder& DocBuilder = GetBuilderChecked().GetBuilder();
-	return DocBuilder.CanAutoUpdate(GetNodeID(), InterfaceUpdates);
+	return DocBuilder.CanAutoUpdate(GetNodeID()) != EAutoUpdateEligibility::Ineligible;
 }
 
 void UMetasoundEditorGraphExternalNode::CacheBreadcrumb()

@@ -1003,6 +1003,64 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		return bSuccess;
 	}
+
+	bool FNodeClassRegistry::RegisterNodeUpdateTransform(const FNodeClassRegistryKey& InNodeClassKey, const TSharedRef<const INodeUpdateTransform>& InNodeUpdateTransform)
+	{
+		if (IsNodeRegistered(InNodeClassKey))
+		{
+			FScopeLock Lock(&RegistryMapsCriticalSection);
+			NodeUpdateTransforms.Add(InNodeClassKey, InNodeUpdateTransform);
+			return true;
+		}
+		UE_LOG(LogMetaSound, Error, TEXT("Invalid attempt to register node update transform for node key %s that is not registered."), *InNodeClassKey.ToString());
+		return false;
+	}
+
+	bool FNodeClassRegistry::RegisterNodeUpdateTransform(const TArray<const FNodeClassRegistryKey>& InNodeClassKeys, const TSharedRef<const INodeUpdateTransform>& InNodeUpdateTransform)
+	{
+		bool bSuccess = true;
+		FScopeLock Lock(&RegistryMapsCriticalSection);
+		for (const FNodeClassRegistryKey& Key : InNodeClassKeys)
+		{
+			if (IsNodeRegistered(Key))
+			{
+				NodeUpdateTransforms.Add(Key, InNodeUpdateTransform);
+			}
+			else
+			{
+				bSuccess = false;
+				UE_LOG(LogMetaSound, Error, TEXT("Invalid attempt to register node update transform for node key %s that is not registered."), *Key.ToString());
+			}
+		}
+		return bSuccess;
+	}
+
+	bool FNodeClassRegistry::UnregisterNodeUpdateTransform(const FNodeClassRegistryKey& InNodeUpdateTransformKey)
+	{
+		FScopeLock Lock(&RegistryMapsCriticalSection);
+		return NodeUpdateTransforms.Remove(InNodeUpdateTransformKey) > 0;
+	}
+
+	bool FNodeClassRegistry::UnregisterNodeUpdateTransform(const TArray<const FNodeClassRegistryKey>& InNodeUpdateTransformKeys)
+	{
+		bool bSuccess = true;
+		FScopeLock Lock(&RegistryMapsCriticalSection);
+		for (const FNodeClassRegistryKey& Key : InNodeUpdateTransformKeys)
+		{
+			bSuccess &= NodeUpdateTransforms.Remove(Key) > 0;
+		}
+		return bSuccess;
+	}
+
+	TSharedPtr<const INodeUpdateTransform> FNodeClassRegistry::FindNodeUpdateTransform(const FNodeClassRegistryKey& InUpdateKey) const
+	{
+		const TSharedRef<const INodeUpdateTransform, ESPMode::ThreadSafe>* NodeUpdateTransform = NodeUpdateTransforms.Find(InUpdateKey);
+		if (NodeUpdateTransform)
+		{
+			return *NodeUpdateTransform;
+		}
+		return nullptr;
+	}
 #endif // WITH_EDITORONLY_DATA
 
 	FNodeClassRegistryKey FNodeClassRegistry::RegisterNodeTemplate(TUniquePtr<INodeTemplateRegistryEntry>&& InEntry)
