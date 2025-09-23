@@ -820,3 +820,11 @@ IPackageWriter::ECommitStatus PackageResultToCommitStatus(ESavePackageResult Res
 extern int32 GCookProgressDisplay;
 
 const TCHAR* LexToString(UE::Cook::ECookResult CookResult);
+
+/**
+ * Uses the FMessageLog to log a message
+ *
+ * @param Message to log
+ * @param Severity of the message
+ */
+void LogCookerMessage(const FString& MessageText, EMessageSeverity::Type Severity);

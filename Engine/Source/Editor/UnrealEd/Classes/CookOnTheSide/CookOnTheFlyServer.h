@@ -1104,6 +1104,12 @@ private:
 	/** Invokes the necessary FShaderCodeLibrary functions to save and close a named code library. */
 	void SaveShaderLibrary(const ITargetPlatform* TargetPlatform, FString const& Name);
 
+	/** Called during CookByTheBookFinished. */
+	void ShutdownShaderLibraryCookerAndCompilers(const FString& ProjectShaderLibraryName);
+
+	/** Log shader stats during CookByTheBookFinished. */
+	void DumpShaderTypeStats(const FString& PlatformNameString);
+
 	/**
 	 * Calls the ShaderPipelineCacheToolsCommandlet to build a upipelinecache file from the stable pipeline cache
 	 * (.spc, in the past textual .stablepc.csv) file, if any
