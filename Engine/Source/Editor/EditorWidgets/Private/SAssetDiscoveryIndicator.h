@@ -19,6 +19,12 @@
 
 struct FGeometry;
 
+template <>
+struct TWidgetTypeTraits<class SAssetDiscoveryIndicator>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** An indicator for the progress of the asset registry background search */
 class SAssetDiscoveryIndicator : public SCompoundWidget
 {

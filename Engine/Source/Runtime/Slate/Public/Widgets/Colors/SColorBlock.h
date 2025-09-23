@@ -24,6 +24,13 @@ enum class EColorBlockAlphaDisplayMode : uint8
 	Ignore,
 };
 
+
+template <>
+struct TWidgetTypeTraits<class SColorBlock>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SColorBlock : public SLeafWidget
 {
 	SLATE_DECLARE_WIDGET_API(SColorBlock, SLeafWidget, SLATE_API)

@@ -11,6 +11,12 @@
 class FPaintArgs;
 class FSlateWindowElementList;
 
+template <>
+struct TWidgetTypeTraits<class SSpacer>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SSpacer : public SLeafWidget
 {
 	SLATE_DECLARE_WIDGET_API(SSpacer, SLeafWidget, SLATE_API)

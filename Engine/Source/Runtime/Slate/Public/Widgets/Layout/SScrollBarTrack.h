@@ -11,6 +11,12 @@
 
 class FArrangedChildren;
 
+template <>
+struct TWidgetTypeTraits<class SScrollBarTrack>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** Arrange 3 widgets: the top track, bottom track, and thumb. */
 class SScrollBarTrack : public SPanel
 {

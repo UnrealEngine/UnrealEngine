@@ -8,6 +8,12 @@
 
 #define UE_API TOOLWIDGETS_API
 
+template <>
+struct TWidgetTypeTraits<class SPrimaryButton>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SPrimaryButton
 	: public SButton
 {

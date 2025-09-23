@@ -15,6 +15,12 @@
 class FPaintArgs;
 class FSlateWindowElementList;
 
+template <>
+struct TWidgetTypeTraits<class SBorder>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A border is an widget that can be used to contain other widgets.
  * It has a BorderImage property, which allows it to take on different appearances.

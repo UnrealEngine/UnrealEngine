@@ -20,6 +20,12 @@ class FSlateWindowElementList;
 enum class ETextFlowDirection : uint8;
 enum class ETextShapingMethod : uint8;
 
+template <>
+struct TWidgetTypeTraits<class SButton>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Slate's Buttons are clickable Widgets that can contain arbitrary widgets as its Content().
  */

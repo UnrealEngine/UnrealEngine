@@ -21,6 +21,12 @@
 
 #define LOCTEXT_NAMESPACE "SHeaderRow"
 
+template <>
+struct TWidgetTypeTraits<class STableColumnHeader>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class STableColumnHeader : public SCompoundWidget
 {
 public:

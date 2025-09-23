@@ -8,6 +8,12 @@
 #include "Styling/CoreStyle.h"
 #include "Widgets/Layout/SBorder.h"
 
+template <>
+struct TWidgetTypeTraits<class SSeparator>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SSeparator : public SBorder
 {
 public:

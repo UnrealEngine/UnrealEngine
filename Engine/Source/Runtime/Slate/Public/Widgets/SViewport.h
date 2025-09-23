@@ -19,6 +19,13 @@ class FPaintArgs;
 class FSlateWindowElementList;
 class ICustomHitTestPath;
 
+
+template <>
+struct TWidgetTypeTraits<class SViewport>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SViewport
 	: public SCompoundWidget
 {
