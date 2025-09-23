@@ -39,7 +39,8 @@ protected:
 
 	void ConvertSample(const FIntPoint& InRes, const int32 InStride, const EMediaTextureSampleFormat InFormat, const uint8* InVideoSampleData, FUEImageDataType& OutImage) const;
 
-	bool bIsFirstFrame = false;
+	bool bIsFirstVideoFrame = false;
+	bool bIsFirstAudioFrame = false;
 	bool bAllowFrameDropping = true;
 
 	const double StartWaitTime = 0.1;

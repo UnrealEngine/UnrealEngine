@@ -718,21 +718,42 @@ bool FHyprsenseRealtimeNode::LoadModels()
 		return false;
 	}
 
-	FaceDetector = Runtime->CreateModelGPU(FaceDetectorModelData)->CreateModelInstanceGPU();
+	TSharedPtr<IModelGPU> FaceDetectorModelGPU = Runtime->CreateModelGPU(FaceDetectorModelData);
+	if (!FaceDetectorModelGPU)
+	{
+		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create face detector model"));
+		return false;
+	}
+
+	TSharedPtr<IModelGPU> HeadposeModelGPU = Runtime->CreateModelGPU(HeadposeModelData);
+	if (!HeadposeModelGPU)
+	{
+		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create head pose model"));
+		return false;
+	}
+
+	TSharedPtr<IModelGPU> SolverModelGPU = Runtime->CreateModelGPU(SolverModelData);
+	if (!SolverModelGPU)
+	{
+		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create solver model"));
+		return false;
+	}
+
+	FaceDetector = FaceDetectorModelGPU->CreateModelInstanceGPU();
 	if (!FaceDetector)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create face detector"));
 		return false;
 	}
 
-	Headpose = Runtime->CreateModelGPU(HeadposeModelData)->CreateModelInstanceGPU();
+	Headpose = HeadposeModelGPU->CreateModelInstanceGPU();
 	if (!Headpose)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create head pose"));
 		return false;
 	}
 
-	Solver = Runtime->CreateModelGPU(SolverModelData)->CreateModelInstanceGPU();
+	Solver = SolverModelGPU->CreateModelInstanceGPU();
 	if (!Solver)
 	{
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create solver"));

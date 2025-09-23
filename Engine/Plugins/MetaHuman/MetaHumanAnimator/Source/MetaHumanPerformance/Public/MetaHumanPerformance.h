@@ -217,7 +217,7 @@ public:
 
 	/** Head reference frame, calculated from the two properties above. If set to -1, indicates it has not been calculated*/
 	UPROPERTY(Transient)
-	int32 HeadMovementReferenceFrameCalculated;
+	int32 HeadMovementReferenceFrameCalculated = -1;
 
 	/* If set to true perform neutral pose calibration for mono solve, default to false. Changing this will cause a re-bake of Control Rig data */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, DisplayName = "Enable Neutral Pose Calibration", Category = "Visualization")
@@ -516,7 +516,7 @@ private:
 	TArray<struct FFrameAnimationData> AnimationData_DEPRECATED;
 
 	UPROPERTY()
-	TObjectPtr<class USkeletalMesh> OverrideVisualizationMesh_DEPCRECATED;
+	TObjectPtr<class USkeletalMesh> OverrideVisualizationMesh_DEPRECATED;
 
 	bool bMetaHumanAuthoringObjectsPresent = false;
 

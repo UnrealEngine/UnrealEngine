@@ -398,10 +398,10 @@ void UMetaHumanPerformance::PostLoad()
 		ControlRig_DEPRECATED = nullptr;
 	}
 
-	if (OverrideVisualizationMesh_DEPCRECATED)
+	if (OverrideVisualizationMesh_DEPRECATED)
 	{
-		VisualizationMesh = OverrideVisualizationMesh_DEPCRECATED;
-		OverrideVisualizationMesh_DEPCRECATED = nullptr;
+		VisualizationMesh = OverrideVisualizationMesh_DEPRECATED;
+		OverrideVisualizationMesh_DEPRECATED = nullptr;
 	}
 
 	LoadDefaultTracker();

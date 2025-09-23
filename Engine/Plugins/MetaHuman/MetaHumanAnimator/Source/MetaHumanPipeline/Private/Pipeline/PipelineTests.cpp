@@ -1223,7 +1223,7 @@ bool FPipelineTestBasicNodes::RunTest(const FString& InTestCommand)
 
 							if (bIsOK)
 							{
-								bIsOK &= TestEqual(TEXT("Data0"), DepthData.Data[0], (0.0000f + 0.0100f + 2.4900f + 2.5000f) / 3);
+								bIsOK &= TestEqual(TEXT("Data0"), DepthData.Data[0], (0.0100f + 2.4900f + 2.5000f) / 3); // We dont sample depth values of zero, those represent no depth data and we dont want to interpolate that value into know depth value pixels. 
 								bIsOK &= TestEqual(TEXT("Data1"), DepthData.Data[1], (0.0125f + 0.0150f + 2.5100f + 2.5200f) / 4);
 							}
 						}
