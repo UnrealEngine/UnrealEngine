@@ -1346,7 +1346,7 @@ void FArchive::SerializeIntPacked(uint32& Value)
 
 			more = NextByte & 1;				// Check 1 bit to see if theres more after this
 			NextByte = NextByte >> 1;			// Shift to get actual 7 bit value
-			TempValue += (uint32)NextByte << (7 * cnt++);	// Add to total value
+			TempValue += (uint32)((uint64)NextByte << (7 * cnt++));	// Add to total value
 		}
 
 		Value = TempValue;
