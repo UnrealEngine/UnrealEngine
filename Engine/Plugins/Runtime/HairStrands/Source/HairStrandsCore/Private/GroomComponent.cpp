@@ -3234,7 +3234,7 @@ void UGroomComponent::InitResources(bool bIsBindingReloading)
 				}
 
 				#if RHI_RAYTRACING
-				if (IsRayTracingAllowed() && bVisibleInRayTracing)
+				if (IsHairRayTracingEnabled() && IsRayTracingAllowed() && bVisibleInRayTracing)
 				{
 					if (bNeedDeformedPositions)
 					{
@@ -3306,7 +3306,7 @@ void UGroomComponent::InitResources(bool bIsBindingReloading)
 				}
 
 				#if RHI_RAYTRACING
-				if (IsRayTracingAllowed() && bVisibleInRayTracing)
+				if (IsHairRayTracingEnabled() && IsRayTracingAllowed() && bVisibleInRayTracing)
 				{
 					if (bNeedDeformedPositions)
 					{
