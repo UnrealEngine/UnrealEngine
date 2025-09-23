@@ -76,9 +76,6 @@ static void ComputeHLODHash(FHLODHashBuilder& InHashBuilder, AWorldPartitionHLOD
 
 	// Append all components hashes
 	UHLODBuilder::ComputeHLODHash(InHashBuilder, InSourceComponents);
-	
-	FString HashReport = InHashBuilder.BuildHashReport();
-	UE_LOG(LogHLODHash, Warning, TEXT("%s"), *HashReport);
 }
 
 void AddSourceActor(const FStreamingGenerationActorDescView& ActorDescView, const FName WorldPackageName, TMap<FGuid, FWorldPartitionRuntimeCellObjectMapping>& SourceActors)

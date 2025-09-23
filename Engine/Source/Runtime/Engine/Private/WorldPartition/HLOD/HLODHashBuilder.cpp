@@ -22,6 +22,7 @@ void FHLODHashBuilder::PushObjectContext(const UObject* InObjectContext)
 void FHLODHashBuilder::PopObjectContext()
 {
 	check(!ObjectContextStack.IsEmpty());
+	ObjectsHashes.FindOrAdd(ObjectContextStack.Top()).Hash = GetCrc();
 	ObjectContextStack.Pop();
 }
 
@@ -46,7 +47,7 @@ uint32 FHLODHashBuilder::AddAssetReference(UObject* Asset, TFunctionRef<uint32()
 
 	if (!ObjectContextStack.IsEmpty())
 	{		
-		ObjectsReferences.FindOrAdd(ObjectContextStack.Top()).ReferencedAssets.Add(AssetName);
+		ObjectsHashes.FindOrAdd(ObjectContextStack.Top()).ReferencedAssets.Add(AssetName);
 	}
 
 	return AssetHash.Hash;
@@ -237,7 +238,7 @@ FString FHLODHashBuilder::BuildHashReport() const
 
 		FString RefsStr;
 		const FString ContextKey = Type.ToString() + TEXT(" ") + AssetName.ToString();
-		if (const FObjectHash* ContextObj = ObjectsReferences.Find(ContextKey))
+		if (const FObjectHash* ContextObj = ObjectsHashes.Find(ContextKey))
 		{
 			if (!ContextObj->ReferencedAssets.IsEmpty())
 			{
@@ -256,8 +257,8 @@ FString FHLODHashBuilder::BuildHashReport() const
 
 	// Objects section (sorted), skipping any keys consumed above
 	TArray<FString> SortedObjectPaths;
-	SortedObjectPaths.Reserve(ObjectsReferences.Num());
-	ObjectsReferences.GenerateKeyArray(SortedObjectPaths);
+	SortedObjectPaths.Reserve(ObjectsHashes.Num());
+	ObjectsHashes.GenerateKeyArray(SortedObjectPaths);
 	SortedObjectPaths.Sort([](const FString& A, const FString& B)
 	{
 		return A.Compare(B, ESearchCase::IgnoreCase) < 0;
@@ -272,19 +273,19 @@ FString FHLODHashBuilder::BuildHashReport() const
 			continue; // Object already shown in the "Referenced Assets" section
 		}
 
-		const FObjectHash& ObjectHashes = ObjectsReferences.FindChecked(ObjPath);
+		const FObjectHash& ObjectHash = ObjectsHashes.FindChecked(ObjPath);
 
-		Out += ObjPath;
+		Out += FString::Printf(TEXT("%s (Hash=%08X)\n"), *ObjPath, ObjectHash.Hash);
 
-		for (const TTuple<FName, FString>& Field : ObjectHashes.Fields)
+		for (const TTuple<FName, FString>& Field : ObjectHash.Fields)
 		{
 			Out += FString::Printf(TEXT("    * %s: %s\n"), *Field.Key.ToString(), *Field.Value);
 		}
 
-		if (!ObjectHashes.ReferencedAssets.IsEmpty())
+		if (!ObjectHash.ReferencedAssets.IsEmpty())
 		{
 			Out += TEXT("    * References: ");
-			Out += GetReferencesString(ObjectHashes);
+			Out += GetReferencesString(ObjectHash);
 			Out += TEXT("\n");
 		}
 
