@@ -448,10 +448,7 @@ namespace uba
 	u32 StringBufferBase::Parse(char* out, u64 outCapacity) const
 	{
 		#if PLATFORM_WINDOWS
-		size_t destLen;
-		if (wcstombs_s(&destLen, out, outCapacity, data, outCapacity-1) != 0)
-			return 0;
-		return (u32)destLen;
+		return WideCharToMultiByte(CP_ACP, 0, data, count+1, out, int(outCapacity), nullptr, nullptr);
 		#else
 		if (outCapacity == 0)
 			return 0;
