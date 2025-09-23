@@ -12,6 +12,7 @@
 #include "USDLightConversion.h"
 #include "USDLog.h"
 #include "USDMaterialXShaderGraph.h"
+#include "USDNaniteAssemblyUtils.h"
 #include "USDObjectUtils.h"
 #include "USDPrimConversion.h"
 #include "USDProjectSettings.h"
@@ -142,6 +143,8 @@ namespace UE::InterchangeUsdTranslator::Private
 	// Information intended to be passed down from parent to children (by value) as we traverse the stage
 	struct FTraversalInfo
 	{
+		using FNaniteAssemblyTraversalResult = UsdToUnreal::NaniteAssemblyUtils::FNaniteAssemblyTraversalResult;
+
 		UInterchangeBaseNode* ParentNode = nullptr;
 
 		TSharedPtr<UE::FUsdSkelCache> FurthestSkelCache;
@@ -149,6 +152,10 @@ namespace UE::InterchangeUsdTranslator::Private
 		TSharedPtr<FString> ClosestParentSkelRootPath;
 		TSharedPtr<FString> BoundSkeletonPrimPath;
 		TSharedPtr<TArray<FString>> SkelJointNames;	   // Needed for skel mesh payloads
+
+		// Nanite Assembly info
+		TSharedPtr<FString> ClosestNaniteAssemblySkelBindingPath;
+		TSharedPtr<const FNaniteAssemblyTraversalResult> NaniteAssemblyTraversalResult;
 
 		bool bVisible = true;
 		bool bInsideLOD = false;
@@ -197,6 +204,11 @@ namespace UE::InterchangeUsdTranslator::Private
 						}
 					}
 				}
+			}
+
+			if (CurrentPrim.HasAPI(*UsdToUnreal::ConvertToken(UnrealIdentifiers::NaniteAssemblySkelBindingAPI)))
+			{
+				ClosestNaniteAssemblySkelBindingPath = MakeShared<FString>(CurrentPrim.GetPrimPath().GetString());
 			}
 		}
 
@@ -306,7 +318,8 @@ namespace UE::InterchangeUsdTranslator::Private
 			UInterchangeUsdTranslatorSettings* TranslatorSettings,
 			UInterchangeBaseNodeContainer& NodeContainer,
 			const FTraversalInfo& Info,
-			bool bPrimitiveShape = false
+			bool bPrimitiveShape = false,
+			const TArray<FString>& AssemblyDependencies = {}
 		);
 
 		void AddLODMeshNodes(
@@ -335,6 +348,13 @@ namespace UE::InterchangeUsdTranslator::Private
 			UInterchangeBaseNodeContainer& NodeContainer
 		);
 
+		void AddSkeletonNodes(
+			const UE::FUsdPrim& Prim,
+			UInterchangeSceneNode& SkeletonPrimNode,
+			UInterchangeBaseNodeContainer& NodeContainer,
+			FTraversalInfo& Info
+		);
+
 		/**
 		 * Search for a MaterialX file embedded in the file, in case there's none, create a ShaderGraph using MaterialX
 		 * @param GeomPropValueNames - Array of the <geompropvalue> node names from the shader graph that has been converted to <image> nodes (used
@@ -346,6 +366,12 @@ namespace UE::InterchangeUsdTranslator::Private
 			UInterchangeBaseNodeContainer& NodeContainer,
 			TArray<FUsdMaterialXShaderGraph::FGeomProp>& OutGeomPropValues
 		);
+
+		void AddNaniteAssemblyHierarchy(const UE::FUsdPrim& Prim,
+			UInterchangeUsdTranslatorSettings* TranslatorSettings,
+			UInterchangeBaseNodeContainer& NodeContainer,
+			UInterchangeSceneNode* ParentSceneNode,
+			FTraversalInfo& Info);
 
 		/**
 		 * If we're not translating a decompressed USD root, returns TexturePathOnDisk.
@@ -1441,6 +1467,699 @@ namespace UE::InterchangeUsdTranslator::Private
 		const TMap<FString, int32>& PrimvarToUVIndex;
 		const FString* BaseParameterName = nullptr;
 	};
+
+	// Helper to traverse a Nanite assembly root subtree (i.e. a prim with NaniteAssemblyRootAPI schema applied)
+	class FNaniteAssemblyTraversalHelper
+	{
+		using FNaniteAssemblyTraversalResult = UsdToUnreal::NaniteAssemblyUtils::FNaniteAssemblyTraversalResult;
+		using ENaniteAssemblyMeshType = UsdToUnreal::NaniteAssemblyUtils::ENaniteAssemblyMeshType;
+		using EMeshCategory = UsdToUnreal::NaniteAssemblyUtils::EMeshCategory;
+		using FPrimPrototypeEntry = UsdToUnreal::NaniteAssemblyUtils::FPrimPrototypeEntry;
+		using FMeshEntry = UsdToUnreal::NaniteAssemblyUtils::FMeshEntry;
+
+		UInterchangeUSDTranslatorImpl& TranslatorImpl;
+		UInterchangeBaseNodeContainer& NodeContainer;
+		UInterchangeUsdTranslatorSettings* TranslatorSettings;
+		UInterchangeSceneNode* ParentSceneNode;
+		const FString ParentSceneNodeUid;
+
+		// Our root assembly prim with the NaniteAssemblyRootAPI schema applied
+		UE::FUsdPrim AssemblyRootPrim;
+
+		// The type of assembly mesh - skeletal or static
+		ENaniteAssemblyMeshType AssemblyMeshType;
+
+		// Base skeleton path (required for skeletal mesh assemblies only)
+		UE::FSdfPath BaseSkeletonPrimPath;
+
+		// Base skeleton skel-root prim path.
+		UE::FSdfPath BaseSkelRootPrimPath;
+
+		// Computed traversal result that we'll attach to the base mesh's TraversalInfo
+		// and access again during mesh payload retrieval
+		TSharedPtr<FNaniteAssemblyTraversalResult> Result;
+
+		// The FTraversalInfo's for each base/part mesh
+		TMap<UE::FSdfPath, FTraversalInfo> TraversalInfoByCachedPrimPath;
+
+		// The USD implicit prototype path to generated mesh uid. We use this to work-around 
+		// interchange not currently handling instanced skeletal meshes too well.
+		TMap<UE::FSdfPath, FString> ImplicitPrototypePrimPathToCachedMeshUid;
+
+		// In the skeletal mesh case, parts must have the NaniteAssemblySkelBindingAPI applied. 
+		TArray<UE::FSdfPath> InvalidPartMeshNoSkelBindingPaths;
+
+	public:
+
+		FNaniteAssemblyTraversalHelper(
+			UInterchangeUSDTranslatorImpl& InTranslatorImpl,
+			UInterchangeBaseNodeContainer& InNodeContainer,
+			UInterchangeUsdTranslatorSettings* InTranslatorSettings,
+			UInterchangeSceneNode* InParentSceneNode)
+			: TranslatorImpl(InTranslatorImpl)
+			, NodeContainer(InNodeContainer)
+			, TranslatorSettings(InTranslatorSettings)
+			, ParentSceneNode(InParentSceneNode)
+			, ParentSceneNodeUid(ParentSceneNode->GetUniqueID())
+		{
+
+		}
+
+	private:
+
+		bool MeshTypeIs(ENaniteAssemblyMeshType MeshType) const
+		{
+			return MeshType == AssemblyMeshType;
+		}
+
+		bool IsCachableSkeletalMeshPrim(const UE::FUsdPrim& Prim, EMeshCategory Category)
+		{
+			return 
+				MeshTypeIs(ENaniteAssemblyMeshType::SkeletalMesh)
+				&& Category == EMeshCategory::Part
+				&& Prim.IsInstanceProxy();
+		}
+
+		bool GetCachedSkeletalMeshUid(const UE::FUsdPrim& Prim, EMeshCategory Category, FString& OutMeshUid)
+		{
+			if (IsCachableSkeletalMeshPrim(Prim, Category))
+			{
+				UE::FUsdPrim PrototypePrim = UsdUtils::GetPrototypePrim(Prim);
+				if (const FString* CachedMeshUid = ImplicitPrototypePrimPathToCachedMeshUid.Find(PrototypePrim.GetPrimPath()))
+				{
+					OutMeshUid = *CachedMeshUid;
+					return true;
+				}
+			}
+			return false;
+		}
+
+		void SetCachedSkeletalMeshUid(const UE::FUsdPrim& Prim, EMeshCategory Category, const FString& MeshUid)
+		{
+			if (IsCachableSkeletalMeshPrim(Prim, Category))
+			{
+				UE::FUsdPrim PrototypePrim = UsdUtils::GetPrototypePrim(Prim);
+				ImplicitPrototypePrimPathToCachedMeshUid.Add(PrototypePrim.GetPrimPath(), MeshUid);
+			}
+		}
+
+		FString CreateMeshNode(const UE::FSdfPath& Path, EMeshCategory Category, const TArray<FString>& AssemblyDependencies = {})
+		{
+			FTraversalInfo* Info = TraversalInfoByCachedPrimPath.Find(Path);
+			if (!ensure(Info))
+			{
+				return {};
+			}
+
+			const UE::FUsdPrim Prim = AssemblyRootPrim.GetStage().GetPrimAtPath(Path);
+			if (!ensure(Prim.IsA(TEXT("Mesh"))))
+			{
+				return {};
+			}
+
+			// If this is a repeated instanced skeletal mesh part, reuse the previously generated uid. This is
+			// a workaround for the current lack of instanced skeletal mesh support in Interchange.
+			if (FString CachedMeshUid; GetCachedSkeletalMeshUid(Prim, Category, CachedMeshUid))
+			{
+				return CachedMeshUid;
+			}
+
+			// If the mesh node we're creating has assembly dependencies, it must be the first base mesh, and so 
+            // attach the traversal result to our traversal info for retrieval during payload creation.
+			if (AssemblyDependencies.Num() > 0 && ensure(Result.IsValid()))
+			{
+				Info->NaniteAssemblyTraversalResult = Result;
+			}
+			
+			FString MeshUid = TranslatorImpl.AddMeshNode(Prim, TranslatorSettings, NodeContainer, *Info, false, AssemblyDependencies);
+
+			const FString SceneNodeUid = Prim.GetPrimPath().GetString();
+			const FString DisplayLabel(Prim.GetName().ToString());
+
+			UInterchangeSceneNode* SceneNode = NewObject<UInterchangeSceneNode>(&NodeContainer);
+			static const FString NoParentUid = TEXT("");
+			NodeContainer.SetupNode(SceneNode, SceneNodeUid, DisplayLabel, EInterchangeNodeContainerType::TranslatedScene, NoParentUid);
+
+			constexpr bool bResetCache = false;
+			SceneNode->SetCustomLocalTransform(&NodeContainer, FTransform::Identity, bResetCache);
+			SceneNode->SetCustomAssetInstanceUid(MeshUid);
+
+			// TODO: TranslateAttributes, TranslateMetadata to scene node?
+
+			// Store the mesh uid for the instanced skeletal mesh case
+			SetCachedSkeletalMeshUid(Prim, Category, MeshUid);
+
+			return MeshUid;
+		}
+
+		UE::FSdfPath GetSkelBindingPrimPathForPart(const UE::FUsdPrim& Prim, const FTraversalInfo& Info)
+		{
+			// This should only be called for skeletal mesh parts.
+			// 
+			// Check and get the path to the (possibly ancestor) prim holding skel binding data
+
+			UE::FSdfPath EmptyPath;
+			if (!MeshTypeIs(ENaniteAssemblyMeshType::SkeletalMesh))
+			{
+				return EmptyPath;
+			}
+
+			if (Info.ClosestNaniteAssemblySkelBindingPath)
+			{
+				const UE::FSdfPath SkelBindingPrimPath = UE::FSdfPath(**Info.ClosestNaniteAssemblySkelBindingPath);
+				if (SkelBindingPrimPath.IsPrimPath())
+				{
+					return SkelBindingPrimPath;
+				}
+			}
+
+			InvalidPartMeshNoSkelBindingPaths.Add(Prim.GetPrimPath());
+
+			return EmptyPath;
+		}
+
+		EMeshCategory GetMeshCategory(const UE::FUsdPrim& Prim, const FTraversalInfo& Info, TArray<FPrimPrototypeEntry>& PrototypeStack)
+		{
+			if (!Prim.IsA(TEXT("Mesh")))
+			{
+				return EMeshCategory::None;
+			}
+
+			// A mesh in a skeletal assembly must:
+			//  i: have a bound skeleton 
+			// ii: if it's a 'base' mesh (i.e. connected to the designated assembly root skeleton)
+			//      - must NOT be inside a pointinstancer
+			//      - must NOT be USD native instanced
+			//     or, if it's a 'part' mesh (i.e. attached to some other skeleton)
+			//      - may be inside a pointinstancer, but, not nested, or
+			//      - must be USD native instanced (because we don't want to encourage users to create tons of unique non-instanced parts) 
+			//
+			if (MeshTypeIs(ENaniteAssemblyMeshType::SkeletalMesh) && Info.BoundSkeletonPrimPath)
+			{
+				if (BaseSkeletonPrimPath.GetString() == **Info.BoundSkeletonPrimPath) // base skeleton mesh
+				{
+					if (PrototypeStack.IsEmpty() && !Prim.IsInstanceProxy())
+					{
+						return EMeshCategory::Base;
+					}
+				}
+				else // part skeleton mesh
+				{
+					if (PrototypeStack.Num() == 1 || Prim.IsInstanceProxy())
+					{
+						return EMeshCategory::Part;
+					}
+				}
+			}
+
+			// A part mesh in a static assembly must 
+			//  i: not have skel binding data
+			// ii: must be inside a pointinstancer prototype, or, be USD native instanced.
+			//
+			else if (MeshTypeIs(ENaniteAssemblyMeshType::StaticMesh))
+			{
+				if (!Prim.HasAPI(TEXT("SkelBindingAPI")) && (PrototypeStack.Num() > 0 || Prim.IsInstanceProxy()))
+				{
+					return EMeshCategory::Part;
+				}
+			}
+
+			// TODO: communicate all of the above to the user, somehow
+			return EMeshCategory::None;
+		}
+
+		void HandleOrIgnoreMesh(
+			const UE::FUsdPrim& Prim, 
+			FTraversalInfo Info, 
+			TArray<FTransform>& TransformStack, 
+			TArray<FPrimPrototypeEntry>& PrototypeStack)
+		{
+			if (!Prim.IsA(TEXT("Mesh")) || !Result.IsValid())
+			{
+				return;
+			}
+
+			EMeshCategory Category = GetMeshCategory(Prim, Info, PrototypeStack);
+			if (Category == EMeshCategory::None)
+			{
+				return;
+			}
+
+			// If this is a skeletal mesh part, check we have a prim with binding data
+			UE::FSdfPath SkelBindingPrimPath;
+			if (MeshTypeIs(ENaniteAssemblyMeshType::SkeletalMesh) && Category == EMeshCategory::Part)
+			{
+				SkelBindingPrimPath = GetSkelBindingPrimPathForPart(Prim, Info);
+				if (!SkelBindingPrimPath.IsPrimPath())
+				{
+					return;
+				}
+			}
+
+			ensure(
+				Result->AddEntry(MakeShared<FMeshEntry>(
+					Category, 
+					Prim.GetPrimPath(), 
+					SkelBindingPrimPath, 
+					TransformStack, 
+					PrototypeStack)));
+
+			TraversalInfoByCachedPrimPath.Add(Prim.GetPrimPath(), Info);
+		}
+
+		void HandleExternalAssetReference(
+			const UE::FUsdPrim& Prim,
+			FTraversalInfo Info,
+			TArray<FTransform>& TransformStack,
+			TArray<FPrimPrototypeEntry>& PrototypeStack,
+			const FString& AssetReference)
+		{
+			if (!Result.IsValid())
+			{
+				return;
+			}
+
+			UE::FSdfPath SkelBindingPrimPath;
+
+			// External asset references are only supported on parts.
+			EMeshCategory Category = EMeshCategory::Part;
+
+			if (MeshTypeIs(ENaniteAssemblyMeshType::SkeletalMesh))
+			{
+				// If we found the schema applied to a descendant of the base skelroot prim
+				// we should skip as we're not a part.
+				if (Prim.GetPrimPath().HasPrefix(BaseSkelRootPrimPath))
+				{
+					return;
+				}
+
+				// This is a skeletal mesh part - check we have prim with binding data
+				SkelBindingPrimPath = GetSkelBindingPrimPathForPart(Prim, Info);
+				if (!SkelBindingPrimPath.IsPrimPath())
+				{
+					return;
+				}
+			}
+
+			TSharedPtr<FMeshEntry> Entry = MakeShared<FMeshEntry>(
+				Category,
+				Prim.GetPrimPath(),
+				SkelBindingPrimPath,
+				TransformStack,
+				PrototypeStack);
+
+			if (!ensure(Result->AddEntry(Entry)))
+			{
+				return;
+			}
+			
+			Entry->NodeUid = AssetReference;
+
+			TraversalInfoByCachedPrimPath.Add(Prim.GetPrimPath(), Info);
+		}
+
+		void HandleSkeleton(const UE::FUsdPrim& Prim, FTraversalInfo Info, TArray<FTransform>& TransformStack) const
+		{
+			const bool bIsBaseSkeleton = Prim.GetPrimPath() == BaseSkeletonPrimPath;
+
+			const FString SceneNodeUid = Prim.GetPrimPath().GetString();
+			const FString DisplayLabel(Prim.GetName().ToString());
+
+			UInterchangeSceneNode* SceneNode = NewObject<UInterchangeSceneNode>(&NodeContainer);
+			FString ThisParentSceneUid = bIsBaseSkeleton ? ParentSceneNodeUid : TEXT("");
+			NodeContainer.SetupNode(SceneNode, SceneNodeUid, DisplayLabel, EInterchangeNodeContainerType::TranslatedScene, ThisParentSceneUid);
+
+			// TODO: TranslateAttributes, TranslateMetadata to scene node?
+
+			const FTransform Transform = bIsBaseSkeleton ? TransformStack.Last() : FTransform::Identity;
+			constexpr bool bResetCache = false;
+			SceneNode->SetCustomLocalTransform(&NodeContainer, Transform, bResetCache);
+
+			TranslatorImpl.AddSkeletonNodes(Prim, *SceneNode, NodeContainer, Info);
+		}
+
+		bool FindAndSetBaseSkeleton()
+		{
+			if (!MeshTypeIs(ENaniteAssemblyMeshType::SkeletalMesh))
+			{
+				return true;
+			}
+
+			// Get the "base" skeleton prim as specified by the schemas "unreal:naniteAssembly:skeleton" relationship
+			
+			const UE::FUsdPrim SkelPrim = UsdToUnreal::NaniteAssemblyUtils::GetBaseSkeletonPrimForSkeletalMeshAssembly(AssemblyRootPrim);
+			if (!SkelPrim)
+			{
+				// Note reason for failure will have been logged by utility call above.
+				return false;
+			}
+			BaseSkeletonPrimPath = SkelPrim.GetPrimPath();
+
+			// We got the skeleton prim, so now check we have an ancestor SkelRoot prim before the assembly root prim in order to try
+			// detect weird or broken hierarchy configurations.
+
+			UE::FUsdPrim CurrentPrim = SkelPrim;
+			while (!CurrentPrim.IsPseudoRoot())
+			{
+				if (CurrentPrim.IsA(TEXT("SkelRoot")))
+				{
+					BaseSkelRootPrimPath = CurrentPrim.GetPrimPath();
+					break;
+				}
+				CurrentPrim = CurrentPrim.GetParent();
+			}
+
+			if (BaseSkelRootPrimPath.IsEmpty())
+			{
+				UE_LOG(LogUsd, Warning, 
+					TEXT("Failed to find SkelRoot prim for base Skeleton prim '%s' while processing NaniteAssemblyRoot prim '%s'")
+					, *BaseSkeletonPrimPath.GetString()
+					, *AssemblyRootPrim.GetPrimPath().GetString()
+				);
+				return false;
+			}
+			
+			return true;
+		}
+
+		bool ComputeTraversalResult(FTraversalInfo Info, const FTransform& ParentGlobalTransform)
+		{
+			Result = MakeShared<FNaniteAssemblyTraversalResult>(AssemblyMeshType, AssemblyRootPrim.GetPrimPath());
+
+			TArray<FTransform> TransformStack = { ParentGlobalTransform };
+			TArray<FPrimPrototypeEntry> PrototypeStack;
+			constexpr bool bTraverseInstanceProxies = true;
+			for (const UE::FUsdPrim& ChildPrim : AssemblyRootPrim.GetFilteredChildren(bTraverseInstanceProxies))
+			{
+				TraverseImpl(ChildPrim, Info, TransformStack, PrototypeStack);
+			}
+
+			if (!ValidateTraversalResult())
+			{
+				Result.Reset();
+				return false;
+			}
+
+			return true;
+		}
+
+		void TraversePointInstancerHierarchy(
+			const UE::FUsdPrim& Prim,
+			FTraversalInfo Info,
+			TArray<FTransform> TransformStack,
+			TArray<FPrimPrototypeEntry>& PrototypeStack
+		)
+		{
+			const TArray<UE::FSdfPath> PrototypePaths = UsdToUnreal::NaniteAssemblyUtils::GetPointInstancerPrototypePaths(Prim);
+			if (PrototypePaths.IsEmpty())
+			{
+				return;
+			}
+
+			for (int32 PrototypeIndex = 0; PrototypeIndex < PrototypePaths.Num(); ++PrototypeIndex)
+			{
+				UE::FUsdPrim PrototypePrim = Prim.GetStage().GetPrimAtPath(PrototypePaths[PrototypeIndex]);
+				if (!PrototypePrim)
+				{
+					continue;
+				}
+
+				FTraversalInfo PrototypePrimInfo = Info;
+				PrototypePrimInfo.UpdateWithCurrentPrim(PrototypePrim);
+
+				// Push transforms and prototype before entering each pointinstancer prototype
+				TransformStack.Add(FTransform::Identity);
+				PrototypeStack.Emplace(Prim.GetPrimPath(), PrototypePrim.GetPrimPath(), PrototypeIndex, PrototypePaths.Num());
+
+				TraverseImpl(PrototypePrim, Info, TransformStack, PrototypeStack);
+
+				// Pop before entering the next
+				PrototypeStack.Pop();
+				TransformStack.Pop();
+			}
+		}
+
+		void TraverseImpl(const UE::FUsdPrim& Prim, FTraversalInfo Info, TArray<FTransform> TransformStack, TArray<FPrimPrototypeEntry>& PrototypeStack)
+		{
+			if (!ensure(TransformStack.Num() > 0))
+			{
+				return;
+			}
+
+			if (Prim.HasAPI(TEXT("NaniteAssemblyRootAPI")))
+			{
+				UE_LOG(LogUsd, Warning,
+					TEXT("Skipping nested NaniteAssemblyRootAPI prim '%s' found below current root '%s'")
+					, *Prim.GetPrimPath().GetString()
+					, *AssemblyRootPrim.GetPrimPath().GetString()
+				);
+				return;
+			}
+
+			if (Prim.IsA(TEXT("Material")))
+			{
+				return;
+			}
+
+			Info.UpdateWithCurrentPrim(Prim);
+
+			if (Prim.IsA(TEXT("Xformable")))
+			{
+				FTransform LocalTransform = FTransform::Identity;
+				bool bResetTransformStack = false;
+				UsdToUnreal::ConvertXformable(Prim.GetStage(), UE::FUsdTyped(Prim), LocalTransform, UsdUtils::GetEarliestTimeCode(), &bResetTransformStack);
+				
+				FTransform& CurrentTransform = TransformStack.Last();
+				CurrentTransform = LocalTransform * CurrentTransform;
+			}
+
+			if (FString AssetRef; UsdToUnreal::NaniteAssemblyUtils::GetExternalAssetReference(Prim, AssetRef))
+			{
+				HandleExternalAssetReference(Prim, Info, TransformStack, PrototypeStack, AssetRef);
+				// The user is mostly likely expecting the subtree below the prim with the external
+				// reference applied to be pruned, so we stop the traversal.
+				return;
+			}
+
+			if (Prim.IsA(TEXT("Mesh")))
+			{
+				HandleOrIgnoreMesh(Prim, Info, TransformStack, PrototypeStack);
+			}
+			else if (Prim.IsA(TEXT("PointInstancer")))
+			{
+				TraversePointInstancerHierarchy(Prim, Info, TransformStack, PrototypeStack);
+			}
+			else if (Prim.IsA(TEXT("Skeleton")))
+			{
+				HandleSkeleton(Prim, Info, TransformStack);
+			}
+			else
+			{
+				constexpr bool bTraverseInstanceProxies = true;
+				for (const UE::FUsdPrim& ChildPrim : Prim.GetFilteredChildren(bTraverseInstanceProxies))
+				{
+					TraverseImpl(ChildPrim, Info, TransformStack, PrototypeStack);
+				}
+			}
+		}
+
+		bool ValidateHierarchy(const FTraversalInfo& Info) const
+		{
+			if (AssemblyMeshType == ENaniteAssemblyMeshType::None)
+			{
+				return false;
+			}
+
+			// Nanite assemblies cannot be inside LODs.
+			if (Info.bInsideLOD || Info.bIsLODContainer)
+			{
+				UE_LOG(LogUsd, Warning,
+					TEXT("Ignoring NaniteAssemblyRootAPI prim '%s' which is inside an LOD (not supported).")
+					, *AssemblyRootPrim.GetPrimPath().GetString()
+				);
+				return false;
+			}
+
+			// Check ancestors for configurations that we know will cause problems:
+			
+			UE::FUsdPrim CurrentPrim = AssemblyRootPrim;
+
+			while (!CurrentPrim.IsPseudoRoot())
+			{
+				if (CurrentPrim.IsA(TEXT("PointInstancer")))
+				{
+					UE_LOG(LogUsd, Warning,
+						TEXT("NaniteAssemblyRoot '%s' cannot currently be a descendant of a pointinstancer - '%s'")
+						, *AssemblyRootPrim.GetPrimPath().GetString()
+						, *CurrentPrim.GetPrimPath().GetString()
+					);
+					return false;
+				}
+				else if (CurrentPrim.HasAPI(*UsdToUnreal::ConvertToken(UnrealIdentifiers::LodSubtreeAPI)))
+				{
+					UE_LOG(LogUsd, Warning,
+						TEXT("NaniteAssemblyRoot '%s' cannot be nested inside an %s container.")
+						, *AssemblyRootPrim.GetPrimPath().GetString()
+						, *UsdToUnreal::ConvertToken(UnrealIdentifiers::LodSubtreeAPI)
+					);
+					return false;
+				}
+				CurrentPrim = CurrentPrim.GetParent();
+			}
+
+			return true;
+		}
+
+		bool ValidateTraversalResult() const
+		{
+			if (!Result)
+			{
+				return false;
+			}
+
+			// Report skel mesh parts that were dropped due to missing bindings
+			if (InvalidPartMeshNoSkelBindingPaths.Num() > 0)
+			{
+				FString Message = FString::Printf(
+					TEXT("Ignoring (%d) skeletal mesh prims missing joint binding data while generating parts for Nanite assembly ")
+					TEXT("prim '%s'.\nPlease check that the %s schema is applied to an ancestor prim and valid primvar data ")
+					TEXT("authored for attributes '%s' and '%s'...\n")
+					, InvalidPartMeshNoSkelBindingPaths.Num()
+					, *AssemblyRootPrim.GetPrimPath().GetString()
+					, *UsdToUnreal::ConvertToken(UnrealIdentifiers::NaniteAssemblySkelBindingAPI)
+					, *UsdToUnreal::ConvertToken(UnrealIdentifiers::PrimvarsUnrealNaniteAssemblyBindJoints)
+					, *UsdToUnreal::ConvertToken(UnrealIdentifiers::PrimvarsUnrealNaniteAssemblyBindJointWeights)
+				);
+				for (int32 Index = 0; Index < InvalidPartMeshNoSkelBindingPaths.Num(); ++Index)
+				{
+					// there might be a massive number of prims here, so only print the first few
+					int32 constexpr MaxEntries = 50;
+					if (Index < MaxEntries)
+					{
+						Message.Append(FString::Printf(TEXT("... %s\n"), *InvalidPartMeshNoSkelBindingPaths[Index].GetString()));
+					}
+					else
+					{
+						Message.Append(FString::Printf(TEXT("... (skipped %d more)"), InvalidPartMeshNoSkelBindingPaths.Num() - MaxEntries));
+						break;
+					}
+				}
+
+				UE_LOG(LogUsd, Warning, TEXT("%s"), *Message);
+			}
+
+			// Check we found some parts, and, if this is a skeletal mesh assembly, we also require at least one base mesh
+			const bool bHasBaseMeshes = Result->HasEntriesForCategory(EMeshCategory::Base);
+			const bool bHasPartMeshes = Result->HasEntriesForCategory(EMeshCategory::Part);
+			if (!bHasPartMeshes || (MeshTypeIs(ENaniteAssemblyMeshType::SkeletalMesh) && !bHasBaseMeshes))
+			{
+				UE_LOG(LogUsd, Warning,
+					TEXT("Failed to find any valid base/part meshes for NaniteAssemblyRootAPI prim '%s'")
+					, *AssemblyRootPrim.GetPrimPath().GetString()
+				);
+
+				return false;
+			}
+
+			return true;
+		}
+
+	public:
+
+		void Traverse(const UE::FUsdPrim& InAssemblyRootPrim, FTraversalInfo Info, const FTransform& ParentGlobalTransform)
+		{
+			AssemblyRootPrim = InAssemblyRootPrim;
+
+			if (!AssemblyRootPrim.HasAPI(TEXT("NaniteAssemblyRootAPI")))
+			{
+				return;
+			}
+
+			// Setup and initial validation
+
+			AssemblyMeshType = UsdToUnreal::NaniteAssemblyUtils::GetNaniteAssemblyMeshType(AssemblyRootPrim);
+
+			if (!ValidateHierarchy(Info) || !FindAndSetBaseSkeleton())
+			{
+				return;
+			}
+
+			// Compute the traversal result that will be attached to the traversal info object of
+			// the skeletal or static assembly base mesh. 
+			if (!ComputeTraversalResult(Info, ParentGlobalTransform) || !Result.IsValid())
+			{
+				return;
+			}
+			
+			// Now create mesh and scene nodes for parts. Do these first because we will need the resulting node 
+			// uids when creating the base meshes in a moment, in order to setup the correct dependencies.
+			for (TSharedPtr<FMeshEntry>& Entry : Result->GetEntriesForCategory(EMeshCategory::Part))
+			{
+				// Note that external asset ref part entries will have already set the uid to whatever asset.
+				if (Entry->NodeUid.IsEmpty()) 
+				{
+					// If create mesh fails here we'll wind up with an invalid/empty node uid for the entry.
+					// That's ok however because the payload processing will validate all entries anyway.
+					Entry->NodeUid = CreateMeshNode(Entry->PrimPath, Entry->Category);
+				}
+			}
+
+			// Skeletal mesh - now create base meshes and register dependencies on the parts we created
+			// above. Note also that we only need to apply the dependencies to one of the base meshes
+			// since Interchange will currently combine all the meshes anyway.
+			if (MeshTypeIs(ENaniteAssemblyMeshType::SkeletalMesh))
+			{
+				static const TArray<FString> EmptyDependencyArray;
+				bool bIsFirst = true;
+				for (TSharedPtr<FMeshEntry>& Entry : Result->GetEntriesForCategory(EMeshCategory::Base))
+				{
+					const TArray<FString> PartDependencies = bIsFirst 
+						? Result->GetMeshUidsForCategory(EMeshCategory::Part) 
+						: EmptyDependencyArray;
+
+					Entry->NodeUid = CreateMeshNode(Entry->PrimPath, Entry->Category, PartDependencies);
+
+					bIsFirst = false;
+				}
+			}
+			// Static mesh - the NaniteAssemblyRootAPI schema doesn't currently support specifying a base 
+			// mesh when in static mesh mode. So here we create a dummy mesh node that will result in an 
+			// empty mesh that the mesh factory can eventually add the assembly data to. 
+			else if (MeshTypeIs(ENaniteAssemblyMeshType::StaticMesh))
+			{
+				const FString MeshUid = MeshPrefix + AssemblyRootPrim.GetPrimPath().GetString();
+				const FString NodeName(AssemblyRootPrim.GetPrimPath().GetName());
+
+				UInterchangeMeshNode* MeshNode = NewObject<UInterchangeMeshNode>(&NodeContainer);
+				NodeContainer.SetupNode(MeshNode, MeshUid, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
+				MeshNode->SetAssetName(NodeName);
+				MeshNode->SetPayLoadKey(ParentSceneNodeUid, EInterchangeMeshPayLoadType::STATIC);
+
+				for (const FString& PartUid : Result->GetMeshUidsForCategory(EMeshCategory::Part))
+				{
+					MeshNode->AddAssemblyPartDependencyUid(PartUid);
+				}
+
+				ParentSceneNode->SetCustomAssetInstanceUid(MeshUid);
+
+				// Store the traversal result and cache the info for the mesh
+				Info.NaniteAssemblyTraversalResult = Result;
+				FWriteScopeLock ScopedInfoWriteLock{ TranslatorImpl.CachedTraversalInfoLock };
+				TranslatorImpl.NodeUidToCachedTraversalInfo.Add(MeshUid, Info);
+			}
+		}
+	};
+
+	void UInterchangeUSDTranslatorImpl::AddNaniteAssemblyHierarchy(
+		const UE::FUsdPrim& Prim,
+		UInterchangeUsdTranslatorSettings* TranslatorSettings,
+		UInterchangeBaseNodeContainer& NodeContainer,
+		UInterchangeSceneNode* ParentSceneNode,
+		FTraversalInfo& Info)
+	{
+		FNaniteAssemblyTraversalHelper NaniteAssemblyTraversalHelper(*this, NodeContainer, TranslatorSettings, ParentSceneNode);
+		NaniteAssemblyTraversalHelper.Traverse(Prim, Info, FTransform());
+	}
 
 	//Helper to traverse PointInstancer subhierarchy and process it into InstancedStaticMeshComponents (only).
 	struct FISMComponentTraversalHelper
@@ -2574,7 +3293,8 @@ namespace UE::InterchangeUsdTranslator::Private
 		UInterchangeUsdTranslatorSettings* TranslatorSettings,
 		UInterchangeBaseNodeContainer& NodeContainer,
 		const FTraversalInfo& Info,
-		bool bPrimitiveShape
+		bool bPrimitiveShape,
+		const TArray<FString>& AssemblyDependencies
 	)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeUSDTranslatorImpl::AddMeshNode)
@@ -2679,8 +3399,14 @@ namespace UE::InterchangeUsdTranslator::Private
 
 			AddMorphTargetNodes(PrototypePrim, *this, *MeshNode, NodeContainer, Info);
 
-			// When returning the payload data later, we'll need at the very least our SkeletonQuery, so
-			// here we store the Info object into the Impl
+			// Set skeletal mesh Nanite assembly dependencies, if any
+			for (const FString& PartUid : AssemblyDependencies)
+			{
+				MeshNode->AddAssemblyPartDependencyUid(PartUid);
+			}
+
+			// When returning the payload data later, we'll need at the very least our SkeletonQuery,
+			// and possibly Nanite assembly info, so here we store the Info object into the Impl
 			{
 				FWriteScopeLock ScopedInfoWriteLock{CachedTraversalInfoLock};
 				NodeUidToCachedTraversalInfo.Add(NodeUid, Info);
@@ -2751,6 +3477,12 @@ namespace UE::InterchangeUsdTranslator::Private
 						MeshNode->SetCustomCollisionType(InterchangeApproximation);
 					}
 				}
+			}
+
+			// Set static mesh Nanite assembly dependencies, if any
+			for (const FString& PartUid : AssemblyDependencies)
+			{
+				MeshNode->AddAssemblyPartDependencyUid(PartUid);
 			}
 		}
 
@@ -3820,9 +4552,8 @@ namespace UE::InterchangeUsdTranslator::Private
 		return SkelAnimNode;
 	}
 
-	void AddSkeletonNodes(
+	void UInterchangeUSDTranslatorImpl::AddSkeletonNodes(
 		const UE::FUsdPrim& Prim,
-		UInterchangeUSDTranslatorImpl& TranslatorImpl,
 		UInterchangeSceneNode& SkeletonPrimNode,
 		UInterchangeBaseNodeContainer& NodeContainer,
 		FTraversalInfo& Info
@@ -3940,7 +4671,7 @@ namespace UE::InterchangeUsdTranslator::Private
 		const UInterchangeSkeletalAnimationTrackNode* SkelAnimNode = AddSkeletalAnimationNode(
 			SkelQuery,
 			BoneToUidAndBoneIndex,
-			TranslatorImpl,
+			*this,
 			SkeletonPrimNode,
 			NodeContainer,
 			Info
@@ -3972,8 +4703,8 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 
 		{
-			FWriteScopeLock ScopedInfoWriteLock{TranslatorImpl.CachedTraversalInfoLock};
-			TranslatorImpl.NodeUidToCachedTraversalInfo.Add(SkeletonPrimNodeUid, Info);
+			FWriteScopeLock ScopedInfoWriteLock{CachedTraversalInfoLock};
+			NodeUidToCachedTraversalInfo.Add(SkeletonPrimNodeUid, Info);
 		}
 #endif	  // WITH_EDITOR
 	}
@@ -4292,7 +5023,7 @@ namespace UE::InterchangeUsdTranslator::Private
 					Func(FullKey, Pair.Value, Node);
 				}
 			}
-			};
+		};
 
 		const FString ConcatParentKey;
 		ParseMetadataMap(Prim.GetAllAuthoredMetadata(), ConcatParentKey);
@@ -4468,7 +5199,7 @@ namespace UE::InterchangeUsdTranslator::Private
 			// Skeleton joints are separate scene nodes in Interchange, so we need to emit that node hierarchy now
 			if (Prim.IsA(TEXT("Skeleton")))
 			{
-				AddSkeletonNodes(Prim, TranslatorImpl, *SceneNode, NodeContainer, Info);
+				TranslatorImpl.AddSkeletonNodes(Prim, *SceneNode, NodeContainer, Info);
 			}
 
 			if (Prim.IsA(TEXT("Volume")))
@@ -4524,7 +5255,11 @@ namespace UE::InterchangeUsdTranslator::Private
 		{
 			Info.ParentNode = SceneNode;
 
-			if (Prim.IsA(TEXT("PointInstancer")))
+			if (Prim.HasAPI(TEXT("NaniteAssemblyRootAPI")))
+			{
+				TranslatorImpl.AddNaniteAssemblyHierarchy(Prim, TranslatorSettings, NodeContainer, SceneNode, Info);
+			}
+			else if (Prim.IsA(TEXT("PointInstancer")))
 			{
 				FISMComponentTraversalHelper ISMComponentTraversalHelper(TranslatorImpl, NodeContainer, TranslatorSettings, SceneNode);
 				ISMComponentTraversalHelper.TraversePointInstancerHierarchy(Prim, Info, FTransform());
@@ -4546,11 +5281,218 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 	}
 
+	TArray<UE::Interchange::FNaniteAssemblyDescription::FBoneInfluence> CreateBoneInfluences(
+		const TArray<int32>& JointIndices, 
+		const TArray<float>& JointWeights)
+	{
+		// Create the bone influence (joint index + weight) array from the primvar attributes.
+		TArray<UE::Interchange::FNaniteAssemblyDescription::FBoneInfluence> BoneInfluences;
+		if (ensure(JointIndices.Num() == JointWeights.Num()))
+		{
+			BoneInfluences.Reserve(JointIndices.Num());
+			for (int32 InfluenceIndex = 0; InfluenceIndex < JointIndices.Num(); ++InfluenceIndex)
+			{
+				BoneInfluences.Emplace(JointIndices[InfluenceIndex], JointWeights[InfluenceIndex]);
+			}
+		}
+
+		return BoneInfluences;
+	}
+
+	void GetNaniteAssemblyPayloadDataForPrims(
+		const UE::FUsdStage& UsdStage,
+		const UsdToUnreal::FUsdMeshConversionOptions& Options,
+		const UsdToUnreal::NaniteAssemblyUtils::FNaniteAssemblyTraversalResult& TraversalResult,
+		const FString& SkelIdentifier,
+		const TArray<FString>& JointNames,
+		TOptional<UE::Interchange::FNaniteAssemblyDescription>& OutNaniteAssemblyDescription)
+	{
+		using namespace UsdToUnreal::NaniteAssemblyUtils;
+
+		const bool bIsNewDescription = !OutNaniteAssemblyDescription.IsSet();
+		const int32 PartIndexStartOffset = bIsNewDescription ? 0 : OutNaniteAssemblyDescription.GetValue().PartUids.Num();
+
+		TArray<TSharedPtr<FMeshEntry>> NativeInstancedEntries;
+		TMap<FString, int32> MeshUidToPartIndexTable;
+		TArray<TArray<FString>> PartUids;
+
+		if (!TraversalResult.CheckAndGetNativeInstancedPartMeshEntries(NativeInstancedEntries, MeshUidToPartIndexTable, PartUids)
+			|| NativeInstancedEntries.IsEmpty())
+		{
+			return;
+		}
+
+		if (bIsNewDescription)
+		{
+			OutNaniteAssemblyDescription = UE::Interchange::FNaniteAssemblyDescription{};
+		}
+		UE::Interchange::FNaniteAssemblyDescription& Description = OutNaniteAssemblyDescription.GetValue();
+
+		FJointBindingHelper JointBindings{ SkelIdentifier, JointNames, static_cast<float>(Options.TimeCode.GetValue()) };
+
+		// For each entry add an instance to the description
+		int32 NumAdded = 0;
+		for (const TSharedPtr<FMeshEntry>& Entry : NativeInstancedEntries)
+		{
+			int32* PartIndex = MeshUidToPartIndexTable.Find(Entry->NodeUid);
+			if (!PartIndex)
+			{
+				continue;
+			}
+			
+			// If we have a skeleton get joint bindings
+			if (!JointNames.IsEmpty())
+			{
+				UE::FUsdPrim Prim = UsdStage.GetPrimAtPath(Entry->PrimPath);
+				UE::FUsdPrim SkelBindingPrim = UsdStage.GetPrimAtPath(Entry->SkelBindingPath);
+				if (!(Prim && SkelBindingPrim))
+				{
+					continue;
+				}
+
+				TArray<int32> JointIndices;
+				TArray<float> JointWeights;
+				int32 ElementSize;
+				if (!JointBindings.Get(SkelBindingPrim, JointIndices, JointWeights, ElementSize))
+				{
+					continue;
+				}
+
+				TArray<UE::Interchange::FNaniteAssemblyDescription::FBoneInfluence> BoneInfluences
+					= CreateBoneInfluences(JointIndices, JointWeights);
+
+				Description.NumInfluencesPerInstance.Add(ElementSize);
+				Description.BoneInfluences.Append(BoneInfluences);
+			}
+	
+			Description.Transforms.Add(Entry->TransformStack[0] * Options.AdditionalTransform);
+			Description.PartIndices.Add(*PartIndex + PartIndexStartOffset);
+			NumAdded++;
+		}
+
+		if (NumAdded > 0)
+		{
+			Description.PartUids.Append(PartUids);
+		}
+		
+		if (NumAdded != NativeInstancedEntries.Num())
+		{
+			const int32 NumFailed = NativeInstancedEntries.Num() - NumAdded;
+			UE_LOG(LogUsd, Warning,
+				TEXT("Failed to add (%d) skeletal mesh instances for Nanite assembly '%s'")
+				, NumFailed
+				, *TraversalResult.AssemblyRootPrimPath.GetString()
+			);
+		}
+	}
+
+	void GetNaniteAssemblyPayloadDataForPointInstancer(
+		const UE::FUsdPrim& PointInstancerPrim,
+		const UsdToUnreal::FUsdMeshConversionOptions& Options,
+		const UsdToUnreal::NaniteAssemblyUtils::FNaniteAssemblyTraversalResult& TraversalResult,
+		const FString& SkelIdentifier,
+		const TArray<FString>& JointNames,
+		TOptional<UE::Interchange::FNaniteAssemblyDescription>& OutNaniteAssemblyDescription)
+	{
+		using namespace UsdToUnreal::NaniteAssemblyUtils;
+
+		const bool bIsNewDescription = !OutNaniteAssemblyDescription.IsSet();
+		const int32 PartIndexStartOffset = bIsNewDescription ? 0 : OutNaniteAssemblyDescription.GetValue().PartUids.Num();
+
+		FNaniteAssemblyPointInstancerData PointInstancerData =
+			GetPointInstancerData(
+				PointInstancerPrim,
+				Options,
+				TraversalResult,
+				SkelIdentifier,
+				JointNames,
+				PartIndexStartOffset
+			);
+
+		if (!PointInstancerData.bIsValid)
+		{
+			return;
+		}
+
+		TArray<UE::Interchange::FNaniteAssemblyDescription::FBoneInfluence> BoneInfluences 
+			= CreateBoneInfluences(PointInstancerData.JointIndices, PointInstancerData.JointWeights);
+
+		// Now we have everything needed to create a new, or append to an existing, output description...
+
+		if (bIsNewDescription)
+		{
+			OutNaniteAssemblyDescription = UE::Interchange::FNaniteAssemblyDescription{};
+		}
+		UE::Interchange::FNaniteAssemblyDescription& Description = OutNaniteAssemblyDescription.GetValue();
+
+		// Helper to move or append to the description arrays
+		auto UpdateDescriptionArray = [bIsNewDescription]<typename T>(T& Dst, T& Src)
+		{
+			if (bIsNewDescription) { Dst = MoveTemp(Src); }
+			else { Dst.Append(Src); }
+		};
+
+		// If all the transform stacks leading to the part meshes were i) at identity and ii) not nested, we can 
+		// use the arrays of part uids as-is.
+		if (!PointInstancerData.ProtoRemappingInfo.IsRemapped())
+		{
+			UpdateDescriptionArray(Description.Transforms, PointInstancerData.Transforms);
+			UpdateDescriptionArray(Description.PartIndices, PointInstancerData.ProtoIndices);
+			UpdateDescriptionArray(Description.PartUids, PointInstancerData.ProtoRemappingInfo.PartUids);
+			UpdateDescriptionArray(Description.BoneInfluences, BoneInfluences);
+			UpdateDescriptionArray(Description.NumInfluencesPerInstance, PointInstancerData.NumInfluencesPerInstance);
+			return;
+		}
+		else if (TraversalResult.IsMeshType(ENaniteAssemblyMeshType::SkeletalMesh))
+		{
+			// Remapped prototypes is unexpected for skeletal mesh assemblies here because Interchange always
+			// combines the USD meshes bound to the same skeleton into a single uasset. As a result there
+			// should only be a single part/uasset slot required for each prototype.
+			return;
+		}
+		
+		// Otherwise generate expanded arrays incorporating the appropriate transform stack for each part.
+		TArray<FTransform> RemappedTransforms;
+		TArray<int32> RemappedPartIndices;
+		TArray<TArray<FString>>& RemappedPartUids = PointInstancerData.ProtoRemappingInfo.PartUids;
+
+		TArray<FTransform>& LocalTransforms = PointInstancerData.ProtoRemappingInfo.LocalTransforms;
+		TMap<int32, FInt32Range>& RangeTable = PointInstancerData.ProtoRemappingInfo.OriginalPrototypeIndexToNewPartRangeTable;
+
+		// Submit each original transform/prototype multiple times, once per part...
+		for (int32 Index = 0; Index < PointInstancerData.Transforms.Num(); ++Index)
+		{
+			const FTransform& InstanceTransform = PointInstancerData.Transforms[Index];
+			int32 OriginalProtoIndex = PointInstancerData.ProtoIndices[Index] - PartIndexStartOffset;
+
+			if (OriginalProtoIndex >= 0 && ensure(RangeTable.Contains(OriginalProtoIndex)))
+			{
+				const FInt32Range& PartIndexRange = RangeTable.FindChecked(OriginalProtoIndex);
+				const int32 Start = PartIndexRange.GetLowerBound().GetValue();
+				const int32 End = PartIndexRange.GetUpperBound().GetValue();
+				for (int32 CurrentIndex = Start; CurrentIndex < End; ++CurrentIndex)
+				{
+					const int32 OriginalCurrentIndex = CurrentIndex - PartIndexStartOffset;
+					if (ensure(LocalTransforms.IsValidIndex(OriginalCurrentIndex)))
+					{
+						RemappedTransforms.Add(LocalTransforms[OriginalCurrentIndex] * InstanceTransform);
+						RemappedPartIndices.Add(CurrentIndex);
+					}
+				}
+			}
+		}
+
+		UpdateDescriptionArray(Description.Transforms, RemappedTransforms);
+		UpdateDescriptionArray(Description.PartIndices, RemappedPartIndices);
+		UpdateDescriptionArray(Description.PartUids, RemappedPartUids);
+	}
+
 	bool GetStaticMeshPayloadData(
 		FString PayloadKey,
 		UInterchangeUSDTranslatorImpl& Impl,
-		const UsdToUnreal::FUsdMeshConversionOptions& Options,
-		FMeshDescription& OutMeshDescription
+		UsdToUnreal::FUsdMeshConversionOptions& Options,
+		FMeshDescription& OutMeshDescription,
+		TOptional<UE::Interchange::FNaniteAssemblyDescription>& OutNaniteAssemblyDescription
 	)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(GetStaticMeshPayloadData)
@@ -4577,6 +5519,51 @@ namespace UE::InterchangeUsdTranslator::Private
 		FStaticMeshAttributes StaticMeshAttributes(TempMeshDescription);
 		StaticMeshAttributes.Register();
 
+		// Get Nanite assembly static mesh data, if available
+		
+		const FString MeshNodeUid = MeshPrefix + Prim.GetPrimPath().GetString();
+		FTraversalInfo* MeshInfo;
+		{
+			FReadScopeLock ReadLock{ Impl.CachedTraversalInfoLock };
+			MeshInfo = Impl.NodeUidToCachedTraversalInfo.Find(MeshNodeUid);
+		}
+
+		if (MeshInfo && MeshInfo->NaniteAssemblyTraversalResult)
+		{
+			if (const UsdToUnreal::NaniteAssemblyUtils::FNaniteAssemblyTraversalResult* TraversalResult = MeshInfo->NaniteAssemblyTraversalResult.Get())
+			{
+				static const FString UnusedSkelIdentifier;
+				static const TArray<FString> UnusedJointNames;
+				
+				// Add native instance data to the output description
+				GetNaniteAssemblyPayloadDataForPrims(
+					Impl.UsdStage,
+					Options,
+					*TraversalResult,
+					UnusedSkelIdentifier,
+					UnusedJointNames,
+					OutNaniteAssemblyDescription);
+
+				// Add pointinstancer data to the output description
+				for (const UE::FSdfPath& TopLevelPointInstancerPath : TraversalResult->GetTopLevelPointInstancerPaths())
+				{
+					UE::FUsdPrim PointInstancerPrim = Impl.UsdStage.GetPrimAtPath(TopLevelPointInstancerPath);
+					GetNaniteAssemblyPayloadDataForPointInstancer(
+						PointInstancerPrim,
+						Options,
+						*TraversalResult,
+						UnusedSkelIdentifier,
+						UnusedJointNames,
+						OutNaniteAssemblyDescription);
+				}
+
+				// Right now we only support empty static mesh base meshes, since the NaniteAssemblyRootAPI schema only 
+				// allows the user to specify a base mesh for the skeletal mesh case.
+				OutMeshDescription = MoveTemp(TempMeshDescription);
+				return true;
+			}
+		}
+		
 		UsdUtils::FUsdPrimMaterialAssignmentInfo TempMaterialInfo;
 
 		bool bSuccess = false;
@@ -4623,7 +5610,8 @@ namespace UE::InterchangeUsdTranslator::Private
 		UInterchangeUSDTranslatorImpl& Impl,
 		const UsdToUnreal::FUsdMeshConversionOptions& Options,
 		FMeshDescription& OutMeshDescription,
-		TArray<FString>& OutJointNames
+		TArray<FString>& OutJointNames,
+		TOptional<UE::Interchange::FNaniteAssemblyDescription>& OutNaniteAssemblyDescription
 	)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(GetSkeletalMeshPayloadData)
@@ -4646,7 +5634,12 @@ namespace UE::InterchangeUsdTranslator::Private
 			}
 		}
 
-		const FString& MeshNodeUid = MeshPrefix + UsdUtils::GetPrototypePrimPath(Prim).GetString();
+		// Note: skeletal mesh are currently always added with an instance proxy prim based node uid,
+		// not prototype prim based uid, because instanced skeletal meshes are not well supported. Once
+		// Interchange can instance skeletal meshes we should use the line below to obtain the node uid
+		//  (in the same way static mesh does already).
+		// const FString& MeshNodeUid = MeshPrefix + UsdUtils::GetPrototypePrimPath(Prim).GetString();
+		const FString& MeshNodeUid = MeshPrefix + Prim.GetPrimPath().GetString();
 
 		// Read these variables from the data we cached during traversal for translation
 		TSharedPtr<TArray<FString>> JointNames = nullptr;
@@ -4678,6 +5671,35 @@ namespace UE::InterchangeUsdTranslator::Private
 			if (!JointNames)
 			{
 				return false;
+			}
+
+			// Get skeletal mesh Nanite assembly data, if available
+			if (MeshInfo && MeshInfo->NaniteAssemblyTraversalResult)
+			{
+				if (const UsdToUnreal::NaniteAssemblyUtils::FNaniteAssemblyTraversalResult* TraversalResult = MeshInfo->NaniteAssemblyTraversalResult.Get())
+				{
+					// Add native instance data to the output description
+					GetNaniteAssemblyPayloadDataForPrims(
+						Impl.UsdStage,
+						Options,
+						*TraversalResult,
+						SkeletonNodeUid,
+						*JointNames,
+						OutNaniteAssemblyDescription);
+
+					// Add pointinstancer to the output description
+					for (const UE::FSdfPath& TopLevelPointInstancerPath : TraversalResult->GetTopLevelPointInstancerPaths())
+					{
+						UE::FUsdPrim PointInstancerPrim = Impl.UsdStage.GetPrimAtPath(TopLevelPointInstancerPath);
+						GetNaniteAssemblyPayloadDataForPointInstancer(
+							PointInstancerPrim, 
+							Options,
+							*TraversalResult,
+							SkeletonNodeUid, 
+							*JointNames, 
+							OutNaniteAssemblyDescription);
+					}
+				}
 			}
 		}
 
@@ -4794,8 +5816,9 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 
 		TArray<FString> UnusedJointNames;
+		TOptional<UE::Interchange::FNaniteAssemblyDescription> UnusedNaniteData;
 		const FString MeshPayloadKey = bIsLODMesh ? LODPrefix + MeshPrimPath : MeshPrimPath;
-		bool bConverted = GetSkeletalMeshPayloadData(MeshPayloadKey, Impl, Options, OutMeshDescription, UnusedJointNames);
+		bool bConverted = GetSkeletalMeshPayloadData(MeshPayloadKey, Impl, Options, OutMeshDescription, UnusedJointNames, UnusedNaniteData);
 		if (!bConverted || OutMeshDescription.IsEmpty())
 		{
 			return false;
@@ -5616,7 +6639,8 @@ TOptional<UE::Interchange::FMeshPayloadData> UInterchangeUSDTranslator::GetMeshP
 				PayloadKey.UniqueId,
 				*ImplPtr,
 				OptionsCopy,
-				MeshPayloadData.MeshDescription
+				MeshPayloadData.MeshDescription,
+				MeshPayloadData.NaniteAssemblyDescription
 			);
 			break;
 		}
@@ -5640,7 +6664,8 @@ TOptional<UE::Interchange::FMeshPayloadData> UInterchangeUSDTranslator::GetMeshP
 				*ImplPtr,
 				OptionsCopy,
 				MeshPayloadData.MeshDescription,
-				MeshPayloadData.JointNames
+				MeshPayloadData.JointNames,
+				MeshPayloadData.NaniteAssemblyDescription
 			);
 			break;
 		}
@@ -5676,7 +6701,8 @@ TOptional<UE::Interchange::FMeshPayloadData> UInterchangeUSDTranslator::GetMeshP
 				PayloadKey.UniqueId,
 				*ImplPtr,
 				OptionsCopy,
-				MeshPayloadData.MeshDescription
+				MeshPayloadData.MeshDescription,
+				MeshPayloadData.NaniteAssemblyDescription
 			);
 			break;
 		}
