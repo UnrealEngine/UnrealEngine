@@ -71,7 +71,7 @@ void FPlatformElectraDecodersWindows::Shutdown()
 void FPlatformElectraDecodersWindows::RegisterWithCodecFactory(IElectraCodecRegistry* InCodecFactoryToRegisterWith)
 {
 	check(InCodecFactoryToRegisterWith);
-	if (InCodecFactoryToRegisterWith)
+	if (InCodecFactoryToRegisterWith && PlatformElectraDecodersWindows::bMFInitialized)
 	{
 #ifdef ELECTRA_DECODERS_ENABLE_DX
 		auto RegisterFactory = [&](TSharedPtr<IElectraCodecFactory, ESPMode::ThreadSafe> InFactory) -> void
