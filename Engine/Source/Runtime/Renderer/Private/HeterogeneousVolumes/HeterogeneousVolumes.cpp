@@ -21,8 +21,8 @@ static TAutoConsoleVariable<int32> CVarHeterogeneousVolumes(
 
 static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesShadows(
 	TEXT("r.HeterogeneousVolumes.Shadows"),
-	0,
-	TEXT("Enables heterogeneous volume-casting shadows (default = 0)"),
+	1,
+	TEXT("Enables heterogeneous volume-casting shadows (default = 1)"),
 	ECVF_RenderThreadSafe
 );
 
@@ -262,8 +262,8 @@ static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesLightingCache(
 
 static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesLightingCacheUseAVSM(
 	TEXT("r.HeterogeneousVolumes.LightingCache.UseAVSM"),
-	1,
-	TEXT("Enables use of AVSMs when evaluating self-shadowing (Default = 1)"),
+	0,
+	TEXT("Enables use of AVSMs when evaluating self-shadowing (Default = 0)"),
 	ECVF_RenderThreadSafe
 );
 

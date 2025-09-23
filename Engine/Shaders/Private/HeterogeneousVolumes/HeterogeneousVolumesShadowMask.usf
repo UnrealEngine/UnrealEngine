@@ -35,7 +35,7 @@ int3 GroupCount;
 int DownsampleFactor;
 
 // Shadow mask
-Texture2D<float> ShadowMaskTexture;
+Texture2D<float4> ShadowMaskTexture;
 
 // Output
 RWTexture2D<float4> RWVolumetricShadowMaskTexture;
