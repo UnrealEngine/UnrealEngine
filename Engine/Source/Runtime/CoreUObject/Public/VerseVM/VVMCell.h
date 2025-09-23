@@ -4,8 +4,8 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
-#include "Async/ExternalMutex.h"
 #include "Async/IntrusiveMutex.h"
+#include "Async/IntrusiveUniqueLock.h"
 #include "Containers/StringFwd.h"
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
@@ -48,7 +48,7 @@ struct VCell
 	// (one reserved for GC)
 	uint32 EmergentTypeOffset;
 	std::atomic<uint8> GCData{0};
-	// The first two bits of this are used by TExternalMutexes in VCell subclasses.
+	// The first two bits of this are used by TIntrusiveMutexes in VCell subclasses.
 	std::atomic<uint8> Mutex{0};
 	// The first bit of Misc2 being set indicates this cell is deeply mutable.
 	static constexpr uint8 DeeplyMutableTag = 1;
@@ -252,30 +252,7 @@ public:
 static_assert(sizeof(VCell) <= 8);
 
 /** Each VCell contains an internal mutex byte. `FCellUniqueLock` locks that mutex within a scope. */
-template <UE::CIntrusiveMutexParams ParamsType>
-class FExternalUniqueLock
-{
-	using StateType = UE::TIntrusiveMutexStateType_T<ParamsType>;
-
-public:
-	UE_NONCOPYABLE(FExternalUniqueLock);
-
-	[[nodiscard]] explicit FExternalUniqueLock(std::atomic<StateType>& InState)
-		: ExternalMutex(InState)
-	{
-		ExternalMutex.Lock();
-	}
-
-	~FExternalUniqueLock()
-	{
-		ExternalMutex.Unlock();
-	}
-
-private:
-	UE::TExternalMutex<ParamsType> ExternalMutex;
-};
-
-using FCellUniqueLock = FExternalUniqueLock<Private::VCellMutexParams>;
+using FCellUniqueLock = UE::TIntrusiveUniqueLock<Private::VCellMutexParams>;
 
 /// `VHeapValue` represents Verse-facing values, while `VCell` represents VM-internal structures.
 // To be or not to be ...

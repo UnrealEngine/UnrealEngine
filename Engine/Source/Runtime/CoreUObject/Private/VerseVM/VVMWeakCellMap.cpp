@@ -2,8 +2,6 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMWeakCellMap.h"
-#include "Async/ExternalMutex.h"
-#include "Async/UniqueLock.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/VVMNativeAllocationGuard.h"
 #include "VerseVM/VVMWriteBarrier.h"
