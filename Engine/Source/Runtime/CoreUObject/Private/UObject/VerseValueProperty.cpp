@@ -353,10 +353,8 @@ Verse::FOpResult InstanceValue(Verse::FAllocationContext Context, bool bTransact
 			return FreezeResult;
 		}
 	}
-	else if (Verse::VValueObject* Struct = Value.DynamicCast<Verse::VValueObject>())
+	else if (Verse::VValueObject* Struct = Value.DynamicCast<Verse::VValueObject>(); Struct && Struct->IsStruct())
 	{
-		V_DIE_UNLESS(Struct->IsStruct());
-
 		Verse::VValueObject* DefaultStruct = DefaultValue.DynamicCast<Verse::VValueObject>();
 
 		auto InstanceStruct = [Context, bTransactional, Owner, InstanceGraph, DefaultStruct](Verse::VValueObject* Struct) {
@@ -406,10 +404,6 @@ Verse::FOpResult InstanceValue(Verse::FAllocationContext Context, bool bTransact
 			V_DIE_UNLESS(FreezeResult.IsReturn());
 			return FreezeResult;
 		}
-	}
-	else if (Verse::VObject* Object = Value.DynamicCast<Verse::VObject>())
-	{
-		V_DIE("Cannot instance VObject");
 	}
 	else if (Verse::VArrayBase* Array = Value.DynamicCast<Verse::VArrayBase>())
 	{

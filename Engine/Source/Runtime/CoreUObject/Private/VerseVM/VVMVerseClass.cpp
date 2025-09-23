@@ -1001,10 +1001,8 @@ void TraverseSubobjectsInternal(UObject* InObject, void* ContainerPtr, FProperty
 				UScriptStruct* ScriptStruct = Verse::VNativeStruct::GetUScriptStruct(*NativeStruct->GetEmergentType());
 				TraverseSubobjectsInternal(InObject, StructAddress, ScriptStruct, NewPrefix, Operation, Flags);
 			}
-			else if (Verse::VValueObject* Struct = Value.DynamicCast<Verse::VValueObject>())
+			else if (Verse::VValueObject* Struct = Value.DynamicCast<Verse::VValueObject>(); Struct && Struct->IsStruct())
 			{
-				V_DIE_UNLESS(Struct->IsStruct());
-
 				FString NewPrefix;
 
 				if (bShouldGenerateSubobjectName)
