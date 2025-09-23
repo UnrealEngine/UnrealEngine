@@ -4716,24 +4716,25 @@ void UMaterialInstance::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 	}
 	UpdateStaticPermutation(GetStaticParameters(), BasePropertyOverrides, bForceStaticPermutationUpdate);
 
-	if (PropertyChangedEvent.ChangeType & (EPropertyChangeType::ValueSet | EPropertyChangeType::ArrayClear | EPropertyChangeType::ArrayRemove | EPropertyChangeType::ArrayMove | EPropertyChangeType::Unspecified | EPropertyChangeType::Duplicate))
+	// To avoid unnecessary work, don't apply to child instances and RVT during interactive edits.
+	if ((PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive) == 0)
 	{
 		RecacheMaterialInstanceUniformExpressions(this, false);
+
+		if (GIsEditor)
+		{
+			// Brute force all flush virtual textures if this material writes to any runtime virtual texture.
+			if (WritesToRuntimeVirtualTexture())
+			{
+				ENQUEUE_RENDER_COMMAND(FlushVTCommand)([ResourcePtr = Resource](FRHICommandListImmediate& RHICmdList)
+				{
+					GetRendererModule().FlushVirtualTextureCache();
+				});
+			}
+		}
 	}
 
 	UpdateCachedData();
-
-	if (GIsEditor)
-	{
-		// Brute force all flush virtual textures if this material writes to any runtime virtual texture.
-		if (WritesToRuntimeVirtualTexture())
-		{
-			ENQUEUE_RENDER_COMMAND(FlushVTCommand)([ResourcePtr = Resource](FRHICommandListImmediate& RHICmdList) 
-			{
-				GetRendererModule().FlushVirtualTextureCache();	
-			});
-		}
-	}
 }
 
 void UMaterialInstance::PostEditUndo()
