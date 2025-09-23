@@ -2,12 +2,14 @@
 
 #include "ChaosClothAsset/ChaosClothAssetEditorModule.h"
 
+
 #include "ChaosClothAsset/AssetDefinition_ClothAsset.h"
 #include "ChaosClothAsset/ChaosClothAssetThumbnailRenderer.h"
 #include "ChaosClothAsset/ClothAsset.h"
 #include "ChaosClothAsset/ClothComponent.h"
 #include "ChaosClothAsset/ClothDataflowConstructionVisualization.h"
 #include "ChaosClothAsset/ClothDataflowSimulationVisualization.h"
+#include "ChaosClothAsset/ClothEditor.h"
 #include "ChaosClothAsset/ClothSimulationNodeDetailExtender.h"
 #include "ChaosClothAsset/ClothEditorCommands.h"
 #include "ChaosClothAsset/ClothEditorMode.h"
@@ -87,37 +89,20 @@ namespace UE::Chaos::ClothAsset
 					const TSharedPtr<class FUICommandList> CommandListToBind = MakeShared<FUICommandList>();
 
 					CommandListToBind->MapAction(
-						FChaosClothAssetEditorCommands::Get().OpenClothAssetInDataflowEditor,
+						FChaosClothAssetEditorCommands::Get().OpenClothAssetInLegacyClothPanelEditor,
 						FExecuteAction::CreateWeakLambda(DataflowEditorSubsystem, [Context, DataflowEditorSubsystem]()
 						{
 							// When we actually do want to open the editor, trigger the load to get the objects
 							TArray<TObjectPtr<UObject>> AssetsToEdit;
 							AssetsToEdit.Append(Context->LoadSelectedObjects<UObject>());
 
-							UDataflowEditor* const AssetEditor = NewObject<UDataflowEditor>(DataflowEditorSubsystem, NAME_None, RF_Transient);
-							AssetEditor->RegisterToolCategories({"General", "Cloth"});
-
-							// Macke sure the cloth asset has a Dataflow asset
-							UChaosClothAsset* const ClothAsset = CastChecked<UChaosClothAsset>(AssetsToEdit[0]);
-							if (!ClothAsset->GetDataflow())
-							{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-								if (UDataflow* const NewDataflowAsset = Cast<UDataflow>(UAssetDefinition_ClothAsset::NewOrOpenDataflowAsset(ClothAsset)))
-								{
-									ClothAsset->SetDataflow(NewDataflowAsset);
-								}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-							}
-
-							const TSubclassOf<AActor> PreviewActorClass = StaticLoadClass(AActor::StaticClass(), nullptr,
-								TEXT("/ChaosClothAssetEditor/BP_ClothPreview.BP_ClothPreview_C"), nullptr, LOAD_None, nullptr);
-
-							AssetEditor->Initialize({AssetsToEdit[0]}, PreviewActorClass);
+							UChaosClothAssetEditor* const AssetEditor = NewObject<UChaosClothAssetEditor>(DataflowEditorSubsystem, NAME_None, RF_Transient);
+							AssetEditor->Initialize({ AssetsToEdit[0] });
 						}),
 						FCanExecuteAction::CreateWeakLambda(Context, [Context]() { return Context->bCanBeModified; }));
 
 					const TAttribute<FText> ToolTipOverride = Context->bCanBeModified ? TAttribute<FText>() : LOCTEXT("ReadOnlyAssetWarning", "The selected asset(s) are read-only and cannot be edited.");
-					Section.AddMenuEntryWithCommandList(FChaosClothAssetEditorCommands::Get().OpenClothAssetInDataflowEditor,
+					Section.AddMenuEntryWithCommandList(FChaosClothAssetEditorCommands::Get().OpenClothAssetInLegacyClothPanelEditor,
 						CommandListToBind,
 						TAttribute<FText>(),
 						ToolTipOverride,
