@@ -103,8 +103,15 @@ void UPhysicsControlComponent::UpdateControls(float DeltaTime)
 		FPhysicsControlRecord& Record = RecordPair.Value;
 		if (!Record.ConstraintInstance)
 		{
-			Record.InitConstraint(this, ControlName);
+			Record.InitConstraint(this, ControlName, bWarnAboutInvalidNames);
 		}
+		else if (bAttemptToRecreateDisabledControls && !Record.ConstraintInstance->GetPhysicsScene())
+		{
+			// If bodies have been removed from the simulation, then the constraint is removed too,
+			// so attempt to quietly reinitialize the constraint.
+			Record.InitConstraint(this, ControlName, false);
+		}
+
 		ApplyControl(Record);
 	}
 
@@ -736,7 +743,7 @@ bool UPhysicsControlComponent::SetControlParent(
 
 		Record->ParentComponent = ParentComponent;
 		Record->PhysicsControl.ParentBoneName = ParentBoneName;
-		return Record->InitConstraint(this, Name);
+		return Record->InitConstraint(this, Name, bWarnAboutInvalidNames);
 	}
 	if (bWarnAboutInvalidNames)
 	{
