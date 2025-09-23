@@ -476,6 +476,7 @@ uint ShaderPrintGetOffset(FShaderPrintText InTextEntry);
 uint ShaderPrintGetHash(FShaderPrintText InTextEntry);
  
 // Function for reading global TEXT string
+ISOLATE
 float2 ShaderPrintText_Internal(FShaderPrintContext Ctx, bool bIsActive, float2 InPos, FShaderPrintText InTextEntry, FFontColor InColor)
 {
 	// If MaxCharacterCount is 0 then we don't reset the buffer counter so early out here

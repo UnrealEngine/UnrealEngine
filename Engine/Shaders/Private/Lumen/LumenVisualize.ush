@@ -48,6 +48,7 @@ float3 VisualizeTonemap(float3 LinearColor)
 /**
  * Common Lumen Visualization part, shared between SWRT and HWRT visualization shaders.
  */
+ISOLATE
 void LumenVisualizationFinalize(
 	uint2 OutputScreenCoord,
 	float2 ViewportUV,
