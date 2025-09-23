@@ -28,9 +28,16 @@ struct FVulkanSwapChainRecreateInfo
 
 class FVulkanSwapChain
 {
+	FVulkanSwapChain(VkInstance InInstance, FVulkanDevice& InDevice, VkSurfaceKHR InSurface, VkSwapchainKHR InSwapChain, 
+		VkSurfaceTransformFlagBitsKHR PreTransform, uint32 InWidth, uint32 InHeight, bool InIsFullscreen, uint32 NumSwapChainImages,
+		int8 InLockToVsync, FVulkanPlatformWindowContext& WindowContext);
+
 public:
-	FVulkanSwapChain(VkInstance InInstance, FVulkanDevice& InDevice, EPixelFormat& InOutPixelFormat, uint32 Width, uint32 Height, bool bIsFullscreen,
-		uint32* InOutDesiredNumBackBuffers, TArray<VkImage>& OutImages, int8 bLockToVsync, FVulkanPlatformWindowContext& PlatformContext, FVulkanSwapChainRecreateInfo* RecreateInfo);
+	static FVulkanSwapChain* Create(
+		VkInstance InInstance, FVulkanDevice& Device, EPixelFormat& InOutPixelFormat,
+		uint32 Width, uint32 Height, bool bIsFullScreen,
+		uint32* InOutDesiredNumBackBuffers, TArray<VkImage>& OutImages, int8 LockToVsync,
+		FVulkanPlatformWindowContext& WindowContext, FVulkanSwapChainRecreateInfo* RecreateInfo);
 
 	void Destroy(FVulkanSwapChainRecreateInfo* RecreateInfo);
 
@@ -49,22 +56,24 @@ public:
 	inline VkSurfaceTransformFlagBitsKHR GetCachedSurfaceTransform() const { return PreTransform; }
 
 protected:
-	VkSurfaceTransformFlagBitsKHR PreTransform;
-	VkFormat ImageFormat = VK_FORMAT_UNDEFINED;
-
-	VkSwapchainKHR SwapChain;
+	const VkInstance Instance;
 	FVulkanDevice& Device;
 
-	VkSurfaceKHR Surface;
-	void* WindowHandle;
-		
-	int32 CurrentImageIndex;
-	int32 SemaphoreIndex;
-	uint32 NumPresentCalls;
-	uint32 NumAcquireCalls;
+	VkSurfaceKHR Surface = VK_NULL_HANDLE;
+	VkSwapchainKHR SwapChain = VK_NULL_HANDLE;
+
+	const VkSurfaceTransformFlagBitsKHR PreTransform;
+
 	uint32 InternalWidth = 0;
 	uint32 InternalHeight = 0;
 	bool bInternalFullScreen = false;
+
+	void* WindowHandle = nullptr;
+		
+	int32 CurrentImageIndex = -1;
+	int32 SemaphoreIndex = 0;
+	uint32 NumPresentCalls = 0;
+	uint32 NumAcquireCalls = 0;
 
 	uint32 RTPacingSampleCount = 0;
 	double RTPacingPreviousFrameCPUTime = 0;
@@ -72,12 +81,11 @@ protected:
 	
 	double NextPresentTargetTime = 0;
 
-	VkInstance Instance;
 	TArray<FVulkanSemaphore*> ImageAcquiredSemaphore;
 #if VULKAN_USE_IMAGE_ACQUIRE_FENCES
 	TArray<FVulkanFence*> ImageAcquiredFences;
 #endif
-	int8 LockToVsync;
+	int8 LockToVsync = 0;
 
 	uint32 PresentID = 0;
 

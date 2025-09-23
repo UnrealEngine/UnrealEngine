@@ -464,17 +464,6 @@ void FVulkanDynamicRHI::RHIRead3DSurfaceFloatData(FRHITexture* TextureRHI, FIntR
 	Device->GetStagingManager().ReleaseBuffer(nullptr, StagingBuffer);
 }
 
-VkFormat FVulkanCommandListContext::GetSwapchainImageFormat() const
-{
-	TArray<FVulkanViewport*>& viewports = FVulkanDynamicRHI::Get().GetViewports();
-	if (viewports.Num() == 0)
-	{
-		return VK_FORMAT_UNDEFINED;
-	}
-
-	return viewports[0]->GetSwapchainImageFormat();
-}
-
 FVulkanSwapChain* FVulkanCommandListContext::GetSwapChain() const
 {
 	TArray<FVulkanViewport*>& viewports = FVulkanDynamicRHI::Get().GetViewports();

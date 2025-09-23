@@ -72,7 +72,7 @@ public:
 
 	virtual void Tick(float DeltaTime) override final;
 	
-	bool Present(FVulkanCommandListContext& Context, FVulkanQueue* PresentQueue, bool bLockToVsync);
+	bool Present(FVulkanCommandListContext& Context, bool bLockToVsync);
 
 	inline uint32 GetPresentCount() const
 	{
@@ -106,7 +106,6 @@ public:
 		return SwapChain;
 	}
 
-	VkFormat GetSwapchainImageFormat() const;
 	inline void* GetWindowHandle() { return WindowHandle; }
 
 	void DestroySwapchain(struct FVulkanSwapChainRecreateInfo* RecreateInfo);
@@ -160,7 +159,7 @@ protected:
 	}
 	void Resize(FRHICommandListImmediate& RHICmdList, uint32 InSizeX, uint32 InSizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat, FVulkanPlatformWindowContext& WindowContext);
 
-	bool DoCheckedSwapChainJob(FVulkanCommandListContext& Context, TFunction<int32(FVulkanViewport*)> SwapChainJob);
+	bool DoCheckedSwapChainJob(FVulkanCommandListContext& Context);
 	bool SupportsStandardSwapchain();
 	bool RequiresRenderingBackBuffer();
 	EPixelFormat GetPixelFormatForNonDefaultSwapchain();
