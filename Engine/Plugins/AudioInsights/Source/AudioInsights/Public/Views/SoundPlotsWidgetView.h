@@ -133,6 +133,11 @@ namespace UE::Audio::Insights
 #endif // !WITH_EDITOR
 
 		bool bTimeMarkerMoved = false;
+
+#if WITH_EDITOR
+		bool bIsTraceActive = false;
+		bool bIsPIEPaused = false;
+#endif // WITH_EDITOR
 	};
 } // namespace UE::Audio::Insights
 
