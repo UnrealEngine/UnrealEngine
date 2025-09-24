@@ -568,6 +568,8 @@ $ bStripExports (Boolean): Experimental: Strip unused exports from libraries. On
 
 $ bMergeModules (Boolean): Experimental: Merge modular modules into combined libraries. Sets LinkType to Modular and enables bStripExports
 
+$ bCheckDelegateLifetime (Boolean): Experimental: Check lifetimes for delegate instances. Recommended for merged modules testing
+
 $ bMergeOnlyGameFeatures (Boolean): Experimental: Whether to merge only game feature plugins, ignoring regular plugins.
 
 $ bReportModuleMergingData (Boolean): Experimental: Whether to report module merging data to the game target.
