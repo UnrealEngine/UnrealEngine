@@ -915,7 +915,7 @@ void WriteHair(
 	bool bWriteHairData,
 	inout FSubstrateTopLayerData TopLayerData,
 	inout FRWSubstrateMaterialContainer SubstrateBuffer,
-	inout RWTexture2DArray<uint> ExtraMaterialDataUAV)
+	RWTexture2DArray<uint> ExtraMaterialDataUAV)
 {
 	// Top layer data
 	{
