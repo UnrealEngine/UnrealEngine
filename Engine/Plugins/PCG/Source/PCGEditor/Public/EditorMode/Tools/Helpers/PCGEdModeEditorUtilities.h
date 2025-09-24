@@ -1,10 +1,11 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
-#include "Templates/SharedPointer.h"
-#include "Editor/PCGGraphToolData.h"
+#include "Data/PCGToolData.h"
+
 #include "AssetRegistry/AssetData.h"
+#include "Templates/SharedPointer.h"
 
 class FUICommandInfo;
 class FBindingContext;
