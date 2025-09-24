@@ -4692,10 +4692,9 @@ class AUTORTFM_DISABLE FInterpreter
 			// Communicate the result to the parent task, if there is one.
 			if (Op.Write.Index < FRegisterIndex::UNINITIALIZED)
 			{
-				VRef& Write = State.Registers[Op.Write.Index].Get(Context).StaticCast<VRef>();
-				if (Write.Get(Context).IsUninitialized())
+				if (State.Registers[Op.Write.Index].Get(Context).IsUninitialized())
 				{
-					Write.Set(Context, Result);
+					State.Registers[Op.Write.Index].SetTrailed(Context, Result);
 				}
 			}
 			if (Op.Signal.IsRegister())
