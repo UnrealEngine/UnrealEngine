@@ -286,6 +286,13 @@ TSet<FLiveLinkSubjectKey> FLiveLinkClient::BuildThisTicksSubjectSnapshot(const T
 				{
 					VSubject->Update();
 					UpdatedSubjects.Add(SubjectItem.Key);
+				
+					// If we want the LiveLinkTimecodeProvider to pick up on the timecode from the Virtual Subject, then we 
+					// need to broadcast this delegate as if it were any other subject that received data.
+					if (VSubject->HasValidFrameSnapshot())
+					{
+						BroadcastFrameDataUpdate(VSubject->GetSubjectKey(), VSubject->GetFrameData());
+					}
 				}
 
 				EnabledSubjects.Add(SubjectItem.Key.SubjectName, SubjectItem.Key);
