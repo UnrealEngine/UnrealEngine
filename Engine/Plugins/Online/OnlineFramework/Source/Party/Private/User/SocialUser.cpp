@@ -1070,7 +1070,7 @@ FUserPlatform USocialUser::GetCurrentPlatform() const
 				const TSharedRef<const FUserPresence> CachedPresence = GetCachedPresenceResult.GetOkValue().Presence;
 
 				bIsPrimaryPresenceValid = true;
-				bIsPrimaryPresenceUserOnline = CachedPresence->Status == UE::Online::EUserPresenceStatus::Online;
+				bIsPrimaryPresenceUserOnline = CachedPresence->Status != UE::Online::EUserPresenceStatus::Offline;
 				bIsPrimariPresenceUserPlayingThisGame = CachedPresence->GameStatus == UE::Online::EUserPresenceGameStatus::PlayingThisGame;
 				PrimaryPresencePlatformStr = LexToString(CachedPresence->PlatformType);
 			}
