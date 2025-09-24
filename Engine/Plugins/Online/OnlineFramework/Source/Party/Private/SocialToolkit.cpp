@@ -1002,12 +1002,12 @@ void USocialToolkit::HandleServicesPresenceUpdated(const UE::Online::FPresenceUp
 
 	TSharedRef<const FUserPresence> UpdatedPresence = Event.UpdatedPresence;
 
-	const FName& PresenceFrameworkAdapterInstance = USocialManager::GetPresenceFrameworkAdapterInstance();
 	FCommonConfig CommonConfig(this);
 	
-	// We need a services instance with an Auth adapter to make this conversion
-	if (FCommonAccountPtr CommonAccountPtr = GetCommonAccountFromV2(CommonConfig, UpdatedPresence->AccountId, PresenceFrameworkAdapterInstance))
+	if (FCommonAccountPtr CommonAccountPtr = GetCommonAccountFromV2(CommonConfig, UpdatedPresence->AccountId, USocialManager::GetPresenceFrameworkInstance()))
 	{
+		// We need a services instance with an Auth adapter to make this conversion
+		const FName& PresenceFrameworkAdapterInstance = USocialManager::GetPresenceFrameworkAdapterInstance();
 		if (FUniqueNetIdPtr UserId = GetV1FromCommonAccount(CommonAccountPtr.ToSharedRef(), PresenceFrameworkAdapterInstance))
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_USocialToolkit_HandlePresenceReceived);
