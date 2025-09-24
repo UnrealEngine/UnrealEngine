@@ -323,7 +323,6 @@ bool MetaHumanCreatorBodyAPI::GetVertex(int lod, const float* InVertices, int DN
     }
 }
 
-
 void MetaHumanCreatorBodyAPI::GetVertexInfluenceWeights(const State& State, std::vector<TITAN_NAMESPACE::SparseMatrix<float>>& vertexInfluenceWeights) const
 {
     m->ptr.GetVertexInfluenceWeights(*State.m->ptr, vertexInfluenceWeights);
@@ -439,6 +438,33 @@ int MetaHumanCreatorBodyAPI::NumJoints() const
 void MetaHumanCreatorBodyAPI::GetNeutralJointTransform(const State& State, std::uint16_t JointIndex, Eigen::Vector3f& OutJointTranslation, Eigen::Vector3f& OutJointRotation) const
 {
     m->ptr.GetNeutralJointTransform(*State.m->ptr, JointIndex, OutJointTranslation, OutJointRotation);
+}
+
+void MetaHumanCreatorBodyAPI::SetNeutralJointsTranslations(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InJoints) const
+{
+    m->ptr.SetNeutralJointsTranslations(*State.m->ptr, InJoints);
+}
+
+void MetaHumanCreatorBodyAPI::SetNeutralMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& inMesh) const
+{
+    m->ptr.SetNeutralMesh(*State.m->ptr, inMesh);
+}
+
+av::ConstArrayView<int> MetaHumanCreatorBodyAPI::CoreJoints() const
+{
+    return m->ptr.JointEstimator().CoreJoints();
+}
+
+av::ConstArrayView<int> MetaHumanCreatorBodyAPI::HelperJoints() const
+{
+    return m->ptr.JointEstimator().SurfaceJoints();
+}
+
+void MetaHumanCreatorBodyAPI::FixJoints(State& State) const
+{
+    auto meshView = State.GetMesh(0);
+    auto jointEstimate = m->ptr.JointEstimator().EstimateJointWorldTranslations(Eigen::Map<const Eigen::Matrix<float, 3, Eigen::Dynamic>> (meshView.data(), 3, meshView.size() / 3u));
+    SetNeutralJointsTranslations(State, jointEstimate);
 }
 
 const std::string& MetaHumanCreatorBodyAPI::LegacyBodyName(int LegacyBodyIndex) const
@@ -598,28 +624,21 @@ bool MetaHumanCreatorBodyAPI::SetVertexDeltaScale(State& state, float VertexDelt
     }
 }
 
-bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions& options, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InJoints) const
+bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions& options, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices) const
 {
     try
     {
         TITAN_RESET_ERROR;
-
         auto newState = std::make_shared<BodyShapeEditor::State>(*state.m->ptr);
         BodyShapeEditor::FitToTargetOptions bseOptions;
-        bseOptions.optimizeEdges = false;
         bseOptions.enforceAnatomicalPose = options.enforceAnatomicalPose;
         bseOptions.iterations = options.iterations;
-
         m->ptr.SolveForTemplateMesh(*newState, InVertices, bseOptions);
-        if(options.fitSkeleton){
-            m->ptr.SetNeutralJointsTranslations(*newState, InJoints);
-        }
 
         for (int constraintIndex = 0; constraintIndex < newState->GetConstraintNum(); constraintIndex++)
         {
             newState->RemoveConstraintTarget(constraintIndex);
         }
-
         state.m->ptr = newState;
         return true;
     }
@@ -629,27 +648,26 @@ bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions
     }
 }
 
-bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions& options, bool fitFromJoints, const dna::Reader* InDnaReader) const
+TITAN_API bool MetaHumanCreatorBodyAPI::FitToTarget(State& state,
+        const FitToTargetOptions& options,
+        const dna::Reader* InDnaReader) const
 {
     try
     {
         TITAN_RESET_ERROR;
 
-        RigGeometry<float> rigGeometry;
-        TITAN_CHECK_OR_RETURN(rigGeometry.Init(InDnaReader, true), false, "cannot load rig geometry");
-        Eigen::Ref<const Eigen::Matrix<float, 3, -1>> vertices = rigGeometry.GetMesh(0).Vertices();
-
-        Eigen::Matrix3Xf joints = Eigen::Matrix3Xf::Zero(3, 0);
-        if (fitFromJoints)
+        auto xs = InDnaReader->getVertexPositionXs(0);
+        auto ys = InDnaReader->getVertexPositionYs(0);
+        auto zs = InDnaReader->getVertexPositionZs(0);
+        Eigen::Matrix<float, 3, -1> vertices;
+        vertices.conservativeResize(3, xs.size());
+        for(int i = 0; i < static_cast<int>(xs.size()); ++i)
         {
-            joints = Eigen::Matrix3Xf::Zero(3, rigGeometry.GetJointRig().NumJoints());
-            for (int i = 0; i < rigGeometry.GetJointRig().NumJoints(); ++i)
-            {
-                joints.col(i) = Affine<float, 3, 3>(rigGeometry.GetBindMatrix(i)).Translation();
-            }
+            vertices(0, i) = xs[i];
+            vertices(1, i) = ys[i];
+            vertices(2, i) = zs[i];
         }
-
-        return FitToTarget(state, options, vertices, joints);
+        return FitToTarget(state, options, vertices);
     }
     catch (const std::exception& e)
     {
@@ -696,6 +714,11 @@ bool MetaHumanCreatorBodyAPI::GetNumLOD0MeshVertices(int& OutNumMeshVertices, bo
 	}
 }
 	
+av::ConstArrayView<int> MetaHumanCreatorBodyAPI::GetBodyToCombinedMapping(int lod) const
+{
+    return m->ptr.GetBodyToCombinedMapping(lod);
+}
+
 av::ConstArrayView<float> MetaHumanCreatorBodyAPI::State::GetMesh(int lod) const
 {
     return m->ptr->GetMesh(lod).Vertices();
@@ -718,9 +741,9 @@ av::ConstArrayView<float> MetaHumanCreatorBodyAPI::State::GetMeasurements() cons
     return m->ptr->GetNamedConstraintMeasurements();
 }
 
-av::ConstArrayView<float> MetaHumanCreatorBodyAPI::State::GetPose() const
+void MetaHumanCreatorBodyAPI::State::SetCustomVertexInfluenceWeightsLOD0( const SparseMatrix<float>& vertexInfluenceWeights)
 {
-    return m->ptr->GetPose();
+   m->ptr->SetVertexInfluenceWeights(vertexInfluenceWeights);
 }
 
 Eigen::Matrix3Xf MetaHumanCreatorBodyAPI::State::GetContourVertices(int ConstraintIndex) const
@@ -784,9 +807,27 @@ bool MetaHumanCreatorBodyAPI::State::RemoveConstraintTarget(int ConstraintIndex)
     }
 }
 
+
+bool MetaHumanCreatorBodyAPI::State::SetApplyFloorOffset(bool bFloorOffset)
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        auto newBodyShapeState = std::make_shared<BodyShapeEditor::State>(*m->ptr);
+        newBodyShapeState->SetApplyFloorOffset(bFloorOffset);
+        m->ptr = newBodyShapeState;
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to set target constraint: {}", e.what());
+    }
+}
+
 float MetaHumanCreatorBodyAPI::State::VertexDeltaScale() const
 {
     return m->ptr->VertexDeltaScale();
 }
 
 } // namespace TITAN_API_NAMESPACE
+

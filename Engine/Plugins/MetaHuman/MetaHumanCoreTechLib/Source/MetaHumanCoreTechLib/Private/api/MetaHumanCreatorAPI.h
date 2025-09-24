@@ -338,6 +338,8 @@ public:
     //! Dump all data required for auto rigging to local directory @p directoryName
     bool DumpDataForAR(const std::string& directoryName) const;
 
+    int GetSerializationVersion() const;
+
 private:
     State();
     State(const State&);

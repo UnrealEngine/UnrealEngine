@@ -28,6 +28,35 @@ enum class EMetaHumanCharacterBodyFitOptions : uint8
 	FitFromMeshToFixedSkeleton	UMETA(Tooltip="Uses mesh from the DNA file and the core (animation) skeleton from the current MHC state")
 };
 
+USTRUCT(BlueprintType)
+struct FConformBodyParams
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Options")
+	bool bImportMesh = true;
+
+	/** Generate helper joints, skin weights and RBFs */
+	UPROPERTY(EditAnywhere, Category = "Conforming Options")
+	bool bGenerateDeformationSystem = true;
+
+	UPROPERTY(EditAnywhere, Category = "Conforming Options")
+	bool bImportCoreSkeletonJoints = false;
+
+	UPROPERTY(EditAnywhere, Category = "Conforming Options")
+	bool bImportHelperJoints = false;
+
+	UPROPERTY(EditAnywhere, Category = "Advanced Options")
+	bool bRepose = true;
+
+	UPROPERTY(EditAnywhere, Category = "Advanced Options")
+	bool bFixCoreJoints = false;
+	
+	bool bEnforceAnatomicalPose = false;
+
+	uint16 SolveIteration = 20;
+};
+
 class FMetaHumanCharacterBodyIdentity
 {
 public:
@@ -131,6 +160,12 @@ public:
 	/* Copy the combined body model skinning weights as an array of triplets which can be used to reconstruct a sparse matrix of skinning weights*/
 	UE_API void CopyCombinedModelVertexInfluenceWeights(TArray<TPair<int32, TArray<FFloatTriplet>>> & OutCombinedModelVertexInfluenceWeights) const;
 
+	/* Copy the combined body model skinning weights as an array of triplets for LOD0*/
+	UE_API void SetCombinedModelVertexInfluenceWeightsLOD0(TArray<FFloatTriplet> InCombinedModelVertexInfluenceWeightsLOD0);
+
+	/* Copy the combined body model skinning weights as an array of triplets for LOD0*/
+	UE_API void GetCombinedModelVertexInfluenceWeightsLOD0(TArray<FFloatTriplet> & OutCombinedModelVertexInfluenceWeightsLOD0) const;
+
 	/** Reset the body to the archetype */
 	UE_API void Reset();
 
@@ -140,11 +175,26 @@ public:
 	/** Set MetaHuman body type */
 	UE_API void SetMetaHumanBodyType(EMetaHumanBodyType InMetaHumanBodyType, bool bFitFromLegacy = false);
 
-	/* Fit the Character to the supplied DNA */ 
+#if WITH_EDITORONLY_DATA
+	/* Fit the Character to the supplied DNA */
+	UE_DEPRECATED(5.7, "FitToBodyDna with EMetaHumanCharacterBodyFitOptions has been deprecated, please use FitToBodyDna with FConformBodyParams instead.")
 	UE_API bool FitToBodyDna(TSharedRef<class IDNAReader> InBodyDna, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);
 
-	/* Fit the Character to the supplied vertices */ 
+	/* Fit the Character to the supplied vertices */
+	UE_DEPRECATED(5.7, "FitToTarget with EMetaHumanCharacterBodyFitOptions has been deprecated, please use FitToTarget with FConformBodyParams instead.")
 	UE_API bool FitToTarget(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InComponentJointTranslations, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);
+#endif // WITH_EDITORONLY_DATA
+
+	UE_API bool FitToBodyDna(TSharedRef<class IDNAReader> InBodyDna, TSharedRef<class IDNAReader> InHeadDna, const FConformBodyParams& InConformBodyParams);
+	/* Fit the Character to the supplied DNA */
+	UE_API bool FitToBodyDna(TSharedRef<class IDNAReader> InBodyDna, const FConformBodyParams& InConformBodyParams);
+
+	/* Fit the Character to the supplied vertices */
+	UE_API bool FitToTarget(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InComponentJointTranslations, const FConformBodyParams& InConformBodyParams);
+
+	/* Fit the Character to the supplied vertices */
+	UE_API bool FitToTarget(const TArray<FVector3f>& InBodyVertices, const TArray<FVector3f>& InHeadVertices, const TArray<FVector3f>& InComponentJointTranslations, const FConformBodyParams& InConformBodyParams);
+	
 
 	/* Get and set the body vertex and joint global delta scale */
 	UE_API float GetGlobalDeltaScale() const;
