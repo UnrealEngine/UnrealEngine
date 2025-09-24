@@ -35,6 +35,87 @@ class TDelegateBase;
 
 ALIAS_TEMPLATE_TYPE_LAYOUT(template<typename ElementType>, FDelegateAllocatorType::ForElementType<ElementType>, void*);
 
+#if UE_DELEGATE_CHECK_LIFETIME
+
+// This tracking layer allows us to safely check if the code for virtual calls in IDelegateInstance are safe
+// This code will be called on instances that potentially have their code unloaded!
+class FTrackedDelegateInstanceExtras : public IDelegateInstance
+{
+public:
+	FTrackedDelegateInstanceExtras()
+#ifdef UE_MODULE_NAME
+		: ModuleName(UE_MODULE_NAME)
+#else
+		: ModuleName(NAME_None)
+#endif //UE_MODULE_NAME
+		, BoundFunctionName(NAME_None)
+	{}
+
+	/**
+	 * Set the name of the module this was compiled in.
+	 */
+	void SetModuleName(FName InModuleName)
+	{
+		ModuleName = InModuleName;
+	}
+
+	/**
+	 * Retrieves the name of the module this was compiled in.
+	 */
+	FName GetModuleName() const
+	{
+		return ModuleName;
+	}
+
+	/**
+	 * Stores the debug name for this delegate's call site - could be a context object, filename, etc.
+	 */
+	void SetBoundFunctionName(FName InBoundFunctionName)
+	{
+		BoundFunctionName = InBoundFunctionName;
+	}
+
+	/**
+	 * Retrieves the debug name of the bound function or call site.
+	 * This is similar to TryGetBoundFunctionName in IDelegateInstance but we need a non-virtual version with its own storage.
+	 * In turn, TryGetBoundFunctionName will call this if compiled with UE_DELEGATE_CHECK_LIFETIME.
+	 */
+	FName GetBoundFunctionName() const
+	{
+		return BoundFunctionName;
+	}
+
+	/**
+	 * Checks whether this delegate instance is safe to call virtual functions on (i.e. the module for it is loaded).
+	 * 
+	 * Returns whether the instance is valid.
+	 */
+	CORE_API bool IsValid() const;
+
+	/**
+	 * Checks whether this delegate instance is safe, and produce debug logging if not.
+	 * 
+	 * Returns whether the instance is valid.
+	 */
+	CORE_API bool CheckValid() const;
+
+protected:
+
+	FName ModuleName;
+	FName BoundFunctionName;
+};
+
+// Convenience macro to check for lifetime validity as widely as possible
+#define CHECK_DELEGATE_LIFETIME(DelegateInstance)                                           \
+    if (DelegateInstance != nullptr)                                                        \
+    {                                                                                       \
+    	static_cast<const FTrackedDelegateInstanceExtras*>(DelegateInstance)->CheckValid(); \
+    }
+
+#else
+#define CHECK_DELEGATE_LIFETIME(DelegateInstance)
+#endif // UE_DELEGATE_CHECK_LIFETIME
+
 // not thread-safe version, with automatic race detection in dev builds
 struct FDefaultDelegateUserPolicy
 {
@@ -61,7 +142,12 @@ struct FDefaultDelegateUserPolicy
 	//     holds an array of FDelegateExtras-derived objects which is the invocation list).
 	//   - Public data members and member functions are accessible directly through the TMulticastDelegate object.
 
+#if UE_DELEGATE_CHECK_LIFETIME
+	using FDelegateInstanceExtras = FTrackedDelegateInstanceExtras;
+#else
 	using FDelegateInstanceExtras = IDelegateInstance;
+#endif // UE_DELEGATE_CHECK_LIFETIME
+
 	using FThreadSafetyMode =
 #if UE_DETECT_DELEGATES_RACE_CONDITIONS
 		FNotThreadSafeDelegateMode;
@@ -76,7 +162,13 @@ struct FDefaultDelegateUserPolicy
 struct FDefaultTSDelegateUserPolicy
 {
 	// see `FDefaultDelegateUserPolicy` for documentation
+
+#if UE_DELEGATE_CHECK_LIFETIME
+	using FDelegateInstanceExtras = FTrackedDelegateInstanceExtras;
+#else
 	using FDelegateInstanceExtras = IDelegateInstance;
+#endif // UE_DELEGATE_CHECK_LIFETIME
+
 	using FThreadSafetyMode = FThreadSafeDelegateMode;
 	using FDelegateExtras = TDelegateBase<FThreadSafetyMode>;
 	using FMulticastDelegateExtras = TMulticastDelegateBase<FDefaultTSDelegateUserPolicy>;
@@ -85,7 +177,12 @@ struct FDefaultTSDelegateUserPolicy
 // not thread-safe version, no race detection. used primarily for deprecated unsafe delegates that must be kept running for backward compatibility
 struct FNotThreadSafeNotCheckedDelegateUserPolicy
 {
+#if UE_DELEGATE_CHECK_LIFETIME
+	using FDelegateInstanceExtras = FTrackedDelegateInstanceExtras;
+#else
 	using FDelegateInstanceExtras = IDelegateInstance;
+#endif // UE_DELEGATE_CHECK_LIFETIME
+
 	using FThreadSafetyMode = FNotThreadSafeNotCheckedDelegateMode;
 	using FDelegateExtras = TDelegateBase<FThreadSafetyMode>;
 	using FMulticastDelegateExtras = TMulticastDelegateBase<FNotThreadSafeNotCheckedDelegateUserPolicy>;

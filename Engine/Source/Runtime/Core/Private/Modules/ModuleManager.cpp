@@ -186,6 +186,7 @@ FModuleManager& FModuleManager::Get()
 FModuleManager::FModuleManager(FPrivateToken)
 	: bCanProcessNewlyLoadedObjects(false)
 	, bExtraBinarySearchPathsAdded(false)
+	, bIsLoadingDynamicLibrary(false)
 {
 	check(IsInGameThread());
 
@@ -552,7 +553,10 @@ void* FModuleManager::InternalLoadLibrary(FName ModuleName, const FString& Libra
 
 	// Do the actual loading
 	const uint64_t InitialMemUsed = FPlatformMemory::GetMemoryUsedFast();
-	Handle = FPlatformProcess::GetDllHandle(*LibraryToLoad);
+	{
+		TGuardValue<bool> IsLoadingDynamicLibraryGuard(bIsLoadingDynamicLibrary, true);
+		Handle = FPlatformProcess::GetDllHandle(*LibraryToLoad);
+	}
 	const uint64_t FinalMemUsed = FPlatformMemory::GetMemoryUsedFast();
 
 #if UE_MERGED_MODULES
@@ -1442,6 +1446,45 @@ IModuleInterface* FModuleManager::GetModule( const FName InModuleName )
 #endif
 
 	return nullptr;
+}
+
+bool FModuleManager::IsModuleSafeToUse(const FName InModuleName) const
+{
+	FScopeLock Lock(&ModulesCriticalSection);
+
+	if (bIsLoadingDynamicLibrary)
+	{
+		// Dynamic library loading triggers a lot of construction at a time where we don't have good bookkeeping on modules
+		return true;
+	}
+
+	if (!ModulePathsCache.Contains(InModuleName))
+	{
+		// Module is compiled-in
+		return true;
+	}
+
+	else
+	{
+#if UE_MERGED_MODULES
+
+		const FString& ModuleLibrary = ModulePathsCache[InModuleName];
+		if (LibraryHandles.Contains(ModuleLibrary))
+		{
+			// The merged library for this module is currently live
+			return true;
+		}
+
+#else
+
+		// Just check if the module is loaded
+		return IsModuleLoaded(InModuleName);
+
+#endif // UE_MERGED_MODULES
+	}
+
+	// Module is neither compiled-in, nor currently loaded
+	return false;
 }
 
 bool FModuleManager::Exec_Dev( UWorld* Inworld, const TCHAR* Cmd, FOutputDevice& Ar )

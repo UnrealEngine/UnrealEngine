@@ -2560,6 +2560,13 @@ namespace UnrealBuildTool
 		public bool bMergeModules { get; set; }
 
 		/// <summary>
+		/// Experimental: Check lifetimes for delegate instances. Recommended for merged modules testing
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		[CommandLine("-CheckDelegateLifetime")]
+		public bool bCheckDelegateLifetime { get; set; }
+
+		/// <summary>
 		/// Experimental: List of modules to exclude from Engine to be placed in Common
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]

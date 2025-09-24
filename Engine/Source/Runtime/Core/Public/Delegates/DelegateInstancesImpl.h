@@ -22,6 +22,17 @@
 #include "UObject/NameTypes.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
+#if UE_DELEGATE_CHECK_LIFETIME
+#  ifdef UE_MODULE_NAME
+#    define INSTRUMENT_DELEGATE_MODULE() FTrackedDelegateInstanceExtras::SetModuleName(UE_MODULE_NAME)
+#  else
+#    define INSTRUMENT_DELEGATE_MODULE()
+#  endif // UE_MODULE_NAME
+#  define INSTRUMENT_DELEGATE_FUNCTION(Function) FTrackedDelegateInstanceExtras::SetBoundFunctionName(Function)
+#else
+#  define INSTRUMENT_DELEGATE_MODULE()
+#  define INSTRUMENT_DELEGATE_FUNCTION(Function)
+#endif // UE_DELEGATE_CHECK_LIFETIME
 
 namespace UE::Delegates::Private
 {
@@ -30,7 +41,7 @@ namespace UE::Delegates::Private
 }
 
 template <typename FuncType, typename UserPolicy, typename... VarTypes>
-class TCommonDelegateInstanceState : IBaseDelegateInstance<FuncType, UserPolicy>
+class TCommonDelegateInstanceState : protected IBaseDelegateInstance<FuncType, UserPolicy>
 {
 public:
 	template <typename... InVarTypes>
@@ -73,6 +84,9 @@ public:
 		, UserObjectPtr(InUserObject)
 	{
 		check(InFunctionName != NAME_None);
+
+		INSTRUMENT_DELEGATE_MODULE();
+		INSTRUMENT_DELEGATE_FUNCTION(*UserClass::StaticClass()->GetName());
 
 		if (InUserObject != nullptr)
 		{
@@ -211,6 +225,9 @@ public:
 		// NOTE: Shared pointer delegates are allowed to have a null incoming object pointer.  Weak pointers can expire,
 		//       an it is possible for a copy of a delegate instance to end up with a null pointer.
 		checkSlow(MethodPtr != nullptr);
+
+		INSTRUMENT_DELEGATE_MODULE();
+		INSTRUMENT_DELEGATE_FUNCTION(__FUNCTION__);
 	}
 
 	// IDelegateInstance interface
@@ -341,6 +358,8 @@ public:
 		, ContextObject(InContextObject)
 		, Functor(Forward<InFunctorType>(InFunctor))
 	{
+		INSTRUMENT_DELEGATE_MODULE();
+		INSTRUMENT_DELEGATE_FUNCTION(__FUNCTION__);
 	}
 
 	// IDelegateInstance interface
@@ -451,6 +470,9 @@ public:
 	{
 		// Non-expirable delegates must always have a non-null object pointer on creation (otherwise they could never execute.)
 		check(InUserObject != nullptr && MethodPtr != nullptr);
+
+		INSTRUMENT_DELEGATE_MODULE();
+		INSTRUMENT_DELEGATE_FUNCTION(__FUNCTION__);
 	}
 
 	// IDelegateInstance interface
@@ -577,6 +599,9 @@ public:
 		// NOTE: UObject delegates are allowed to have a null incoming object pointer.  UObject weak pointers can expire,
 		//       an it is possible for a copy of a delegate instance to end up with a null pointer.
 		checkSlow(MethodPtr != nullptr);
+
+		INSTRUMENT_DELEGATE_MODULE();
+		INSTRUMENT_DELEGATE_FUNCTION(*UserClass::StaticClass()->GetName());
 	}
 
 	// IDelegateInstance interface
@@ -718,6 +743,8 @@ public:
 		, StaticFuncPtr(InStaticFuncPtr)
 	{
 		check(StaticFuncPtr != nullptr);
+
+		INSTRUMENT_DELEGATE_MODULE();
 	}
 
 	// IDelegateInstance interface
@@ -822,6 +849,7 @@ public:
 		: Super  (Forward<InVarTypes>(Vars)...)
 		, Functor(Forward<InFunctorType>(InFunctor))
 	{
+		INSTRUMENT_DELEGATE_MODULE();
 	}
 
 	// IDelegateInstance interface
@@ -922,6 +950,8 @@ public:
 		, ContextObject(InContextObject)
 		, Functor      (Forward< InFunctorType>(InFunctor))
 	{
+		INSTRUMENT_DELEGATE_MODULE();
+		INSTRUMENT_DELEGATE_FUNCTION(*InContextObject->GetName());
 	}
 
 	// IDelegateInstance interface
