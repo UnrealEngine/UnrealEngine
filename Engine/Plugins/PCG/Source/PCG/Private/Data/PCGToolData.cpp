@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Editor/PCGGraphToolData.h"
+#include "Data/PCGToolData.h"
+
 #include "PCGComponent.h"
 #include "PCGContext.h"
 #include "Data/PCGPointArrayData.h"
@@ -375,4 +376,10 @@ void FPCGInteractiveToolWorkingData_Spline::InitializeRuntimeElementData(FPCGCon
 bool FPCGInteractiveToolWorkingData_Spline::IsValid() const
 {
 	return SplineComponent.IsValid();
+}
+
+FPCGGraphToolData::FPCGGraphToolData()
+	: InitialActorClassToSpawn(AActor::StaticClass())
+{
+
 }

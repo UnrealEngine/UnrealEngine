@@ -2,13 +2,12 @@
 
 #pragma once
 
-//#include "PCGPointArray.h"
 #include "Data/PCGSplineData.h"
 #include "UObject/WeakObjectPtrTemplates.h"
-#include "PCGGraphToolData.generated.h"
+
+#include "PCGToolData.generated.h"
 
 class AActor;
-class UBoxComponent;
 class USplineComponent;
 class UPCGPointArrayData;
 class UPCGComponent;
@@ -109,7 +108,7 @@ public:
 	PCG_API FOnInitialized& OnInitialized() { return OnInitializedDelegate; }
 private:
 	/** Implement your initialization logic here. Called by Initialize. */
-	virtual void InitializeInternal(const FPCGInteractiveToolWorkingDataContext& Context);
+	PCG_API virtual void InitializeInternal(const FPCGInteractiveToolWorkingDataContext& Context);
 protected:
 	/** Each working data struct keeps track of its generated resources. They have to be reverted during OnToolCancel. */
 	UPROPERTY(Transient)
@@ -216,7 +215,7 @@ struct FPCGGraphToolData
 {
 	GENERATED_BODY()
 
-	FPCGGraphToolData() = default;
+	PCG_API FPCGGraphToolData();
 	virtual ~FPCGGraphToolData() = default;
 	
 	UPROPERTY(EditAnywhere, Category = Tool)
