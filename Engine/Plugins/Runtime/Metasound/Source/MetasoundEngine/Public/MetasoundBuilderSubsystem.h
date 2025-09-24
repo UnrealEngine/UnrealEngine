@@ -118,8 +118,7 @@ protected:
 private:
 	UE_API const FMetasoundFrontendGraph& GetConstTargetPageGraphChecked() const;
 
-	UE_API const UMetaSoundSource& GetMetaSoundSource() const;
-	UE_API UMetaSoundSource& GetMetaSoundSource();
+	UE_API UMetaSoundSource& GetMetaSoundSource() const;
 
 	UE_API void InitTargetPageDelegates(Metasound::Frontend::FDocumentModifyDelegates& OutDocumentDelegates);
 
@@ -131,6 +130,7 @@ private:
 	UE_API void OnNodeInputLiteralSet(int32 NodeIndex, int32 VertexIndex, int32 LiteralIndex) const;
 	UE_API void OnOutputAdded(int32 OutputIndex) const;
 	UE_API void OnPageAdded(const Metasound::Frontend::FDocumentMutatePageArgs& InArgs);
+	UE_API void OnPresetStateChanged(const Metasound::Frontend::FDocumentPresetStateChangedArgs& InArgs) const;
 	UE_API void OnRemoveSwappingEdge(int32 SwapIndex, int32 LastIndex) const;
 	UE_API void OnRemovingInput(int32 InputIndex);
 	UE_API void OnRemoveSwappingNode(int32 SwapIndex, int32 LastIndex) const;

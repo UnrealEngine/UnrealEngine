@@ -394,14 +394,9 @@ const FMetasoundFrontendGraph& UMetaSoundSourceBuilder::GetConstTargetPageGraphC
 	return RootGraph.FindConstGraphChecked(TargetPageID);
 }
 
-const UMetaSoundSource& UMetaSoundSourceBuilder::GetMetaSoundSource() const
+UMetaSoundSource& UMetaSoundSourceBuilder::GetMetaSoundSource() const
 {
 	return GetConstBuilder().CastDocumentObjectChecked<UMetaSoundSource>();
-}
-
-UMetaSoundSource& UMetaSoundSourceBuilder::GetMetaSoundSource()
-{
-	return Builder.CastDocumentObjectChecked<UMetaSoundSource>();
 }
 
 void UMetaSoundSourceBuilder::InitDelegates(Metasound::Frontend::FDocumentModifyDelegates& OutDocumentDelegates)
@@ -412,6 +407,7 @@ void UMetaSoundSourceBuilder::InitDelegates(Metasound::Frontend::FDocumentModify
 	{
 		OutDocumentDelegates.PageDelegates.OnPageAdded.AddUObject(this, &UMetaSoundSourceBuilder::OnPageAdded);
 		OutDocumentDelegates.PageDelegates.OnRemovingPage.AddUObject(this, &UMetaSoundSourceBuilder::OnRemovingPage);
+		OutDocumentDelegates.OnPresetStateChanged.AddUObject(this, &UMetaSoundSourceBuilder::OnPresetStateChanged);
 
 		OutDocumentDelegates.InterfaceDelegates.OnInputAdded.AddUObject(this, &UMetaSoundSourceBuilder::OnInputAdded);
 		OutDocumentDelegates.InterfaceDelegates.OnOutputAdded.AddUObject(this, &UMetaSoundSourceBuilder::OnOutputAdded);
@@ -733,7 +729,7 @@ void UMetaSoundSourceBuilder::OnOutputAdded(int32 OutputIndex) const
 	});
 }
 
-void UMetaSoundSourceBuilder::OnPageAdded(const Metasound::Frontend::FDocumentMutatePageArgs& Args)
+void UMetaSoundSourceBuilder::OnPageAdded(const Metasound::Frontend::FDocumentMutatePageArgs& InArgs)
 {
 	using namespace Metasound::Frontend;
 
@@ -741,7 +737,14 @@ void UMetaSoundSourceBuilder::OnPageAdded(const Metasound::Frontend::FDocumentMu
 	InitTargetPageDelegates(DocDelegates);
 }
 
-void UMetaSoundSourceBuilder::OnRemovingPage(const Metasound::Frontend::FDocumentMutatePageArgs& Args)
+void UMetaSoundSourceBuilder::OnPresetStateChanged(const Metasound::Frontend::FDocumentPresetStateChangedArgs& InArgs) const
+{
+	using namespace Metasound::Frontend;
+
+	GetMetaSoundSource().InvalidateCachedRuntimeInputData();
+}
+
+void UMetaSoundSourceBuilder::OnRemovingPage(const Metasound::Frontend::FDocumentMutatePageArgs& InArgs)
 {
 	using namespace Metasound::Frontend;
 

@@ -6,84 +6,12 @@
 namespace Metasound::Frontend
 {
 	FDocumentModifyDelegates::FDocumentModifyDelegates()
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		: NodeDelegates()
-		, EdgeDelegates()
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-	}
-
-	FDocumentModifyDelegates::FDocumentModifyDelegates(const FDocumentModifyDelegates& InModifyDelegates)
-		: OnDocumentMetadataChanged(InModifyDelegates.OnDocumentMetadataChanged)
-		, OnDependencyAdded(InModifyDelegates.OnDependencyAdded)
-		, OnRemoveSwappingDependency(InModifyDelegates.OnRemoveSwappingDependency)
-		, OnRenamingDependencyClass(InModifyDelegates.OnRenamingDependencyClass)
-		, PageDelegates(InModifyDelegates.PageDelegates)
-		, InterfaceDelegates(InModifyDelegates.InterfaceDelegates)
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		, NodeDelegates(InModifyDelegates.NodeDelegates)
-		, EdgeDelegates(InModifyDelegates.EdgeDelegates)
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		, PageNodeDelegates(InModifyDelegates.PageNodeDelegates)
-		, PageEdgeDelegates(InModifyDelegates.PageEdgeDelegates)
-	{
-	}
-
-	FDocumentModifyDelegates::FDocumentModifyDelegates(FDocumentModifyDelegates&& InModifyDelegates)
-		: OnDocumentMetadataChanged(MoveTemp(InModifyDelegates.OnDocumentMetadataChanged))
-		, OnDependencyAdded(MoveTemp(InModifyDelegates.OnDependencyAdded))
-		, OnRemoveSwappingDependency(MoveTemp(InModifyDelegates.OnRemoveSwappingDependency))
-		, OnRenamingDependencyClass(MoveTemp(InModifyDelegates.OnRenamingDependencyClass))
-		, PageDelegates(MoveTemp(InModifyDelegates.PageDelegates))
-		, InterfaceDelegates(MoveTemp(InModifyDelegates.InterfaceDelegates))
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		, NodeDelegates(MoveTemp(InModifyDelegates.NodeDelegates))
-		, EdgeDelegates(MoveTemp(InModifyDelegates.EdgeDelegates))
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		, PageNodeDelegates(MoveTemp(InModifyDelegates.PageNodeDelegates))
-		, PageEdgeDelegates(MoveTemp(InModifyDelegates.PageEdgeDelegates))
-	{
-	}
-
-	FDocumentModifyDelegates& FDocumentModifyDelegates::operator=(const FDocumentModifyDelegates& InModifyDelegates)
-	{
-		OnDocumentMetadataChanged = InModifyDelegates.OnDocumentMetadataChanged;
-		OnDependencyAdded = InModifyDelegates.OnDependencyAdded;
-		OnRemoveSwappingDependency = InModifyDelegates.OnRemoveSwappingDependency;
-		OnRenamingDependencyClass = InModifyDelegates.OnRenamingDependencyClass;
-		PageDelegates = InModifyDelegates.PageDelegates;
-		InterfaceDelegates = InModifyDelegates.InterfaceDelegates;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		NodeDelegates = InModifyDelegates.NodeDelegates;
-		EdgeDelegates = InModifyDelegates.EdgeDelegates;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		PageNodeDelegates = InModifyDelegates.PageNodeDelegates;
-		PageEdgeDelegates = InModifyDelegates.PageEdgeDelegates;
-		return *this;
-	}
-
-	FDocumentModifyDelegates& FDocumentModifyDelegates::operator=(FDocumentModifyDelegates&& InModifyDelegates)
-	{
-		OnDocumentMetadataChanged = MoveTemp(InModifyDelegates.OnDocumentMetadataChanged);
-		OnDependencyAdded = MoveTemp(InModifyDelegates.OnDependencyAdded);
-		OnRemoveSwappingDependency = MoveTemp(InModifyDelegates.OnRemoveSwappingDependency);
-		OnRenamingDependencyClass = MoveTemp(InModifyDelegates.OnRenamingDependencyClass);
-		PageDelegates = MoveTemp(InModifyDelegates.PageDelegates);
-		InterfaceDelegates = MoveTemp(InModifyDelegates.InterfaceDelegates);
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		NodeDelegates = MoveTemp(InModifyDelegates.NodeDelegates);
-		EdgeDelegates = MoveTemp(InModifyDelegates.EdgeDelegates);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		PageNodeDelegates = MoveTemp(InModifyDelegates.PageNodeDelegates);
-		PageEdgeDelegates = MoveTemp(InModifyDelegates.PageEdgeDelegates);
-		return *this;
+		AddPageDelegates(Frontend::DefaultPageID);
 	}
 
 	FDocumentModifyDelegates::FDocumentModifyDelegates(const FMetasoundFrontendDocument& Document)
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		: NodeDelegates()
-		, EdgeDelegates()
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		: FDocumentModifyDelegates()
 	{
 		Document.RootGraph.IterateGraphPages([this](const FMetasoundFrontendGraph& Graph)
 		{
@@ -93,35 +21,63 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	void FDocumentModifyDelegates::AddPageDelegates(const FGuid& InPageID)
 	{
-		PageNodeDelegates.Add(InPageID, FNodeModifyDelegates());
-		PageEdgeDelegates.Add(InPageID, FEdgeModifyDelegates());
+		bool bDelegatesAdded = false;
 
-		PageDelegates.OnPageAdded.Broadcast(FDocumentMutatePageArgs{ InPageID });
+		if (!PageNodeDelegates.Contains(InPageID))
+		{
+			bDelegatesAdded = true;
+			PageNodeDelegates.Add(InPageID, FNodeModifyDelegates());
+		}
+
+		if (!PageEdgeDelegates.Contains(InPageID))
+		{
+			checkf(bDelegatesAdded, TEXT("All page delegates should be initialized together."));
+			PageEdgeDelegates.Add(InPageID, FEdgeModifyDelegates());
+		}
+		else
+		{
+			checkf(!bDelegatesAdded, TEXT("Page delegates should be initialized together, but were not reflective of same initial state when attempting to add delegates."));
+		}
+
+		if (bDelegatesAdded)
+		{
+			PageDelegates.OnPageAdded.Broadcast(FDocumentMutatePageArgs{ InPageID });
+		}
 	}
 
 	FNodeModifyDelegates& FDocumentModifyDelegates::FindNodeDelegatesChecked(const FGuid& InPageID)
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return InPageID == DefaultPageID
-		? NodeDelegates
-		: PageNodeDelegates.FindChecked(InPageID);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return PageNodeDelegates.FindChecked(InPageID);
 	}
 
 	FEdgeModifyDelegates& FDocumentModifyDelegates::FindEdgeDelegatesChecked(const FGuid& InPageID)
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return InPageID == DefaultPageID
-		? EdgeDelegates
-		: PageEdgeDelegates.FindChecked(InPageID);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return PageEdgeDelegates.FindChecked(InPageID);
+	}
+
+	void FDocumentModifyDelegates::IterateGraphEdgeDelegates(TFunctionRef<void(FEdgeModifyDelegates&)> Func)
+	{
+		for (TPair<FGuid, FEdgeModifyDelegates>& Delegates : PageEdgeDelegates)
+		{
+			Func(Delegates.Value);
+		}
+	}
+
+	void FDocumentModifyDelegates::IterateGraphNodeDelegates(TFunctionRef<void(FNodeModifyDelegates&)> Func)
+	{
+		for (TPair<FGuid, FNodeModifyDelegates>& Delegates : PageNodeDelegates)
+		{
+			Func(Delegates.Value);
+		}
 	}
 
 	void FDocumentModifyDelegates::RemovePageDelegates(const FGuid& InPageID, bool bBroadcastNotify)
 	{
+		checkf(InPageID != ::Metasound::Frontend::DefaultPageID, TEXT("Cannot remove delegates for the default page. Should always contain default page delegates."));
+
 		if (bBroadcastNotify)
 		{
-			PageDelegates.OnRemovingPage.Broadcast(FDocumentMutatePageArgs{ InPageID });
+			PageDelegates.OnRemovingPage.Broadcast(FDocumentMutatePageArgs { InPageID });
 		}
 
 		PageNodeDelegates.Remove(InPageID);
