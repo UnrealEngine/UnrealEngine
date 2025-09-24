@@ -101,8 +101,8 @@ echo =========================================
 echo ============= Copy Source ===============
 echo =========================================
 
-mkdir -p "$WORKING_DIR/iree/compiler"
-cp -a "$UE_SOURCE_DIR/Iree/Compiler/." "$WORKING_DIR/iree/compiler/" > /dev/null
+mkdir -p "$WORKING_DIR/Iree/Compiler"
+cp -a "$UE_SOURCE_DIR/Iree/Compiler/." "$WORKING_DIR/Iree/Compiler/" > /dev/null
 
 echo
 echo Copied IREE compiler plugin.
