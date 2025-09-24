@@ -682,6 +682,11 @@ namespace uba
 		{
 			return DependencyCrawlerType_MsvcLinker;
 		}
+
+		virtual bool ReportAllExceptions() const override
+		{
+			return true;
+		}
 	};
 
 	class ApplicationRulesUbaTestApp : public ApplicationRules
