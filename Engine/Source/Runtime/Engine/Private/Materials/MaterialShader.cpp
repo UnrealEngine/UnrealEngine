@@ -809,7 +809,6 @@ void FStaticTerrainLayerWeightParameter::Append(FShaderKeyGenerator& KeyGen) con
 {
 	KeyGen.Append(LayerName);
 	KeyGen.Append(WeightmapIndex);
-	KeyGen.AppendBoolInt(bWeightBasedBlend);
 }
 
 FStaticParameterSet::FStaticParameterSet(const FStaticParameterSet& InValue) = default;
@@ -897,6 +896,7 @@ void FStaticParameterSet::SerializeLegacy(FArchive& Ar)
 
 void FStaticParameterSet::UpdateLegacyTerrainLayerWeightData()
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	int32 ParameterIndex = 0;
 	while (ParameterIndex < EditorOnly.TerrainLayerWeightParameters.Num())
 	{
@@ -912,6 +912,7 @@ void FStaticParameterSet::UpdateLegacyTerrainLayerWeightData()
 			EditorOnly.TerrainLayerWeightParameters.RemoveAt(ParameterIndex);
 		}
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FStaticParameterSet::UpdateLegacyMaterialLayersData()

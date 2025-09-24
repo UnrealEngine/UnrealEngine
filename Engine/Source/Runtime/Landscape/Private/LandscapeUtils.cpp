@@ -545,7 +545,7 @@ ULandscapeMaterialInstanceConstant* CreateLandscapeLayerThumbnailMIC(FMaterialUp
 	MaterialInstance->GetStaticParameterValues(StaticParameters);
 
 	// Customize that material instance to only enable our terrain layer's weightmap : 
-	StaticParameters.EditorOnly.TerrainLayerWeightParameters.Add(FStaticTerrainLayerWeightParameter(LayerName, /*InWeightmapIndex = */0, /*bInWeightBasedBlend = */false));
+	StaticParameters.EditorOnly.TerrainLayerWeightParameters.Add(FStaticTerrainLayerWeightParameter(LayerName, /*InWeightmapIndex = */0));
 
 	MaterialInstance->UpdateStaticPermutation(StaticParameters, &MaterialUpdateContext);
 

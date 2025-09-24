@@ -9368,14 +9368,7 @@ int32 FHLSLMaterialTranslator::StaticTerrainLayerWeight(FName LayerName,int32 De
 	{
 		const FStaticTerrainLayerWeightParameter& Parameter = StaticParameters.EditorOnly.TerrainLayerWeightParameters[ParameterIndex];
 
-		// If there are multiple weight maps with the same name, they should be numbered to allow for unique masks
-		FName LayerNameTest = Parameter.LayerName;
-		if(Parameter.bIsRepeatedLayer)
-		{
-			LayerNameTest.SetNumber(0);
-		}
-
-		if(LayerNameTest != LayerName)
+		if(Parameter.LayerName != LayerName)
 		{
 			continue;
 		}
