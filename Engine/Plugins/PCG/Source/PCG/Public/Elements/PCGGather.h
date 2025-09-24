@@ -24,19 +24,20 @@ public:
 #endif
 
 	virtual bool HasDynamicPins() const override { return true; }
+	virtual FPCGDataTypeIdentifier GetCurrentPinTypesID(const UPCGPin* Pin) const override;
 
 protected:
-	TArray<FPCGPinProperties> StaticInputPinProperties() const override;
+	virtual TArray<FPCGPinProperties> StaticInputPinProperties() const override;
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual FPCGElementPtr CreateElement() const override;
 	//~End UPCGSettings interface
 
 	//~Begin PCGSettingsWithDynamicInputs interface
-	FName GetDynamicInputPinsBaseLabel() const override;
+	virtual FName GetDynamicInputPinsBaseLabel() const override;
 
 public:
 #if WITH_EDITOR
-	void AddDefaultDynamicInputPin() override;
+	virtual void AddDefaultDynamicInputPin() override;
 #endif // WITH_EDITOR
 	//~End PCGSettingsWithDynamicInputs interface
 };

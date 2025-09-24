@@ -5,6 +5,8 @@
 #include "PCGContext.h"
 #include "PCGPin.h"
 
+#include "Algo/Transform.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGGather)
 
 #define LOCTEXT_NAMESPACE "PCGGatherElement"
@@ -44,6 +46,24 @@ FPCGElementPtr UPCGGatherSettings::CreateElement() const
 FName UPCGGatherSettings::GetDynamicInputPinsBaseLabel() const
 {
 	return PCGPinConstants::DefaultInputLabel;
+}
+
+FPCGDataTypeIdentifier UPCGGatherSettings::GetCurrentPinTypesID(const UPCGPin* Pin) const
+{
+	// Output pin depends on the union of all input pins.
+	if (Pin->IsOutputPin())
+	{
+		TArray<FPCGPinProperties> InputPins = InputPinProperties();
+		TArray<FName> InputPinLabels;
+		Algo::Transform(InputPins, InputPinLabels, [](const FPCGPinProperties& InPinProperty) { return InPinProperty.Label; });
+		
+		const FPCGDataTypeIdentifier InputTypeUnion = GetTypeUnionIDOfAllIncidentEdges(InputPinLabels);
+		return InputTypeUnion.IsValid() ? InputTypeUnion : FPCGDataTypeIdentifier{ EPCGDataType::Any };
+	}
+	else
+	{
+		return Super::GetCurrentPinTypesID(Pin);
+	}
 }
 
 #if WITH_EDITOR
