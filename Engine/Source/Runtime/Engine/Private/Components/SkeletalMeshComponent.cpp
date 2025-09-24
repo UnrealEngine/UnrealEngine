@@ -2428,28 +2428,16 @@ void USkeletalMeshComponent::EvaluatePostProcessMeshInstance(TArray<FTransform>&
 }
 
 // UE_DEPRECATED(5.7, "Use GetClothingSimulationInstances instead.")
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 const IClothingSimulation* USkeletalMeshComponent::GetClothingSimulation() const
 {
-	if (const IClothingSimulationInterface* const ClothingSimulation = GetClothingSimulationInstances().Num() ? ClothingSimulationInstances[0].GetClothingSimulation() : nullptr)
-	{
-		return ClothingSimulation->DynamicCastToIClothingSimulation();
-	}
-	return nullptr;
+	return GetClothingSimulationInstances().Num() ? ClothingSimulationInstances[0].GetClothingSimulation() : nullptr;
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 // UE_DEPRECATED(5.7, "Use GetClothingSimulationInstances instead.")
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 IClothingSimulation* USkeletalMeshComponent::GetClothingSimulation()
 {
-	if (IClothingSimulationInterface* const ClothingSimulation = GetClothingSimulationInstances().Num() ? ClothingSimulationInstances[0].GetClothingSimulation() : nullptr)
-	{
-		return ClothingSimulation->DynamicCastToIClothingSimulation();
-	}
-	return nullptr;
+	return GetClothingSimulationInstances().Num() ? ClothingSimulationInstances[0].GetClothingSimulation() : nullptr;
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 // UE_DEPRECATED(5.7, "Use GetClothingSimulationInstances instead.")
 const IClothingSimulationContext* USkeletalMeshComponent::GetClothingSimulationContext() const

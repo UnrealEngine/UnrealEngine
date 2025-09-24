@@ -14,6 +14,7 @@
 
 class FClothingSimulationContextNv;
 class FClothingSimulationNv;
+class IClothingSimulation;
 class IClothingSimulationContext;
 class UObject;
 struct FFrame;
@@ -30,7 +31,7 @@ class UClothingSimulationInteractorNv : public UClothingSimulationInteractor
 public:
 
 	// UClothingSimulationInteractor Interface
-	CLOTHINGSYSTEMRUNTIMENV_API virtual void Sync(IClothingSimulationInterface* InSimulation, const IClothingSimulationContext* InContext) override;
+	CLOTHINGSYSTEMRUNTIMENV_API virtual void Sync(IClothingSimulation* InSimulation, IClothingSimulationContext* InContext) override;
 
 	CLOTHINGSYSTEMRUNTIMENV_API virtual void PhysicsAssetUpdated() override;
 	CLOTHINGSYSTEMRUNTIMENV_API virtual void ClothConfigUpdated() override;

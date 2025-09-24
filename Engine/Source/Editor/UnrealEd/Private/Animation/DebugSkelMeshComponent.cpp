@@ -1284,23 +1284,13 @@ void UDebugSkelMeshComponent::GetUsedMaterials(TArray<UMaterialInterface *>& Out
 	}
 }
 
-
 // UE_DEPRECATED(5.7, "Use GetClothingSimulationInstances instead.")
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 IClothingSimulation* UDebugSkelMeshComponent::GetMutableClothingSimulation()
 {
-	if (GetClothingSimulationInstances().Num())
-	{
-		// This function seems unused, and therefore a const_cast is probably a better idea than compromising the const version of GetClothingSimulation()
-		if (IClothingSimulationInterface* const ClothingSimulation =
-			const_cast<IClothingSimulationInterface*>(GetClothingSimulationInstances()[0].GetClothingSimulation()))
-		{
-			return ClothingSimulation->DynamicCastToIClothingSimulation();
-		}
-	}
-	return nullptr;
+	// This function seems unused, and therefore a const_cast is probably a better idea than compromising the const version of GetClothingSimulation()
+	return GetClothingSimulationInstances().Num() ?
+		const_cast<IClothingSimulation*>(GetClothingSimulationInstances()[0].GetClothingSimulation()) : nullptr;
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void UDebugSkelMeshComponent::RebuildCachedClothBounds()
 {

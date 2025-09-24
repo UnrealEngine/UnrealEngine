@@ -15,7 +15,7 @@ void UChaosClothAssetSKMClothingInteractor::Initialize(const UChaosClothAssetSKM
 	ClothingAsset = InClothingAsset;
 }
 
-void UChaosClothAssetSKMClothingSimulationInteractor::Sync(IClothingSimulationInterface* Simulation, const IClothingSimulationContext* Context)
+void UChaosClothAssetSKMClothingSimulationInteractor::Sync(IClothingSimulation* Simulation, IClothingSimulationContext* Context)
 {
 	using namespace UE::Chaos::ClothAsset;
 
@@ -97,10 +97,7 @@ void UChaosClothAssetSKMClothingSimulationInteractor::SetNumIterations(int32 Num
 	using namespace UE::Chaos::ClothAsset;
 	Commands.Add(FCommand::CreateLambda([NumIterations](FSKMClothingSimulation* SKMClothingSimulation)
 		{
-			if (SKMClothingSimulation)
-			{
-				SKMClothingSimulation->SetNumIterations(NumIterations);
-			}
+			static_cast<IClothingSimulation*>(SKMClothingSimulation)->SetNumIterations(NumIterations);
 		}));
 }
 
@@ -109,10 +106,7 @@ void UChaosClothAssetSKMClothingSimulationInteractor::SetMaxNumIterations(int32 
 	using namespace UE::Chaos::ClothAsset;
 	Commands.Add(FCommand::CreateLambda([MaxNumIterations](FSKMClothingSimulation* SKMClothingSimulation)
 		{
-			if (SKMClothingSimulation)
-			{
-				SKMClothingSimulation->SetMaxNumIterations(MaxNumIterations);
-			}
+			static_cast<IClothingSimulation*>(SKMClothingSimulation)->SetMaxNumIterations(MaxNumIterations);
 		}));
 }
 
@@ -121,10 +115,7 @@ void UChaosClothAssetSKMClothingSimulationInteractor::SetNumSubsteps(int32 NumSu
 	using namespace UE::Chaos::ClothAsset;
 	Commands.Add(FCommand::CreateLambda([NumSubsteps](FSKMClothingSimulation* SKMClothingSimulation)
 		{
-			if (SKMClothingSimulation)
-			{
-				SKMClothingSimulation->SetNumSubsteps(NumSubsteps);
-			}
+			static_cast<IClothingSimulation*>(SKMClothingSimulation)->SetNumSubsteps(NumSubsteps);
 		}));
 }
 

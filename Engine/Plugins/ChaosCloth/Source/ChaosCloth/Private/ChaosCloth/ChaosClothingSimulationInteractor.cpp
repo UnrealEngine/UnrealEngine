@@ -24,19 +24,19 @@ namespace ChaosClothingInteractor
 	static const float InvStiffnessLogBase = 1.f / FMath::Loge(1.e3f);  // Log base for updating old linear stiffnesses to the new stiffness exponentiation
 }
 
-void UChaosClothingInteractor::Sync(IClothingSimulationInterface* Simulation)
+void UChaosClothingInteractor::Sync(IClothingSimulation* Simulation)
 {
 	check(Simulation);
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(UChaosClothingInteractor_Sync);
 	if (Chaos::FClothingSimulationCloth* const Cloth = static_cast<Chaos::FClothingSimulation*>(Simulation)->GetCloth(ClothingId))
 	{
-		for (Chaos::Internal::FClothingInteractorCommand& Command : Commands)
+		for (FChaosClothingInteractorCommand& Command : Commands)
 		{
 			Command.Execute(Cloth);
 		}
 		Commands.Reset();
-		for (Chaos::Internal::FClothingInteractorConfigCommand& ConfigCommand : ConfigCommands)
+		for (FChaosClothingInteractorConfigCommand& ConfigCommand : ConfigCommands)
 		{
 			check(Cloth->GetConfig()->IsLegacySingleLOD());
 			ConfigCommand.Execute(Cloth->GetConfig(), 0);
@@ -54,7 +54,7 @@ void UChaosClothingInteractor::SetMaterialLinear(float EdgeStiffnessLinear, floa
 	const FVector2f BendingStiffness((FMath::Clamp(FMath::Loge(BendingStiffnessLinear) * ChaosClothingInteractor::InvStiffnessLogBase + 1.f, 0.f, 1.f)), 1.f);
 	const FVector2f AreaStiffness((FMath::Clamp(FMath::Loge(AreaStiffnessLinear) * ChaosClothingInteractor::InvStiffnessLogBase + 1.f, 0.f, 1.f)), 1.f);
 
-	ConfigCommands.Add(Chaos::Internal::FClothingInteractorConfigCommand::CreateLambda([EdgeStiffness, BendingStiffness, AreaStiffness](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
+	ConfigCommands.Add(FChaosClothingInteractorConfigCommand::CreateLambda([EdgeStiffness, BendingStiffness, AreaStiffness](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
 	{
 		Config->GetProperties(LODIndex).SetWeightedFloatValue(Chaos::Softs::FPBDEdgeSpringConstraints::EdgeSpringStiffnessName, EdgeStiffness);
 		Config->GetProperties(LODIndex).SetWeightedFloatValue(Chaos::Softs::FPBDBendingSpringConstraints::BendingSpringStiffnessName, BendingStiffness);
@@ -64,7 +64,7 @@ void UChaosClothingInteractor::SetMaterialLinear(float EdgeStiffnessLinear, floa
 
 void UChaosClothingInteractor::SetMaterial(FVector2D EdgeStiffness, FVector2D BendingStiffness, FVector2D AreaStiffness)
 {
-	ConfigCommands.Add(Chaos::Internal::FClothingInteractorConfigCommand::CreateLambda([EdgeStiffness, BendingStiffness, AreaStiffness](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
+	ConfigCommands.Add(FChaosClothingInteractorConfigCommand::CreateLambda([EdgeStiffness, BendingStiffness, AreaStiffness](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
 	{
 		Config->GetProperties(LODIndex).SetWeightedFloatValue(Chaos::Softs::FPBDEdgeSpringConstraints::EdgeSpringStiffnessName, FVector2f(EdgeStiffness));
 		Config->GetProperties(LODIndex).SetWeightedFloatValue(Chaos::Softs::FPBDBendingSpringConstraints::BendingSpringStiffnessName, FVector2f(BendingStiffness));
@@ -74,7 +74,7 @@ void UChaosClothingInteractor::SetMaterial(FVector2D EdgeStiffness, FVector2D Be
 
 void UChaosClothingInteractor::SetMaterialBuckling(FVector2D BucklingRatio, FVector2D BucklingStiffness)
 {
-	ConfigCommands.Add(Chaos::Internal::FClothingInteractorConfigCommand::CreateLambda([BucklingRatio, BucklingStiffness](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
+	ConfigCommands.Add(FChaosClothingInteractorConfigCommand::CreateLambda([BucklingRatio, BucklingStiffness](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
 	{
 		Config->GetProperties(LODIndex).SetValue(Chaos::Softs::FPBDBendingConstraints::BucklingRatioName, (float)BucklingRatio[0]);  // TODO: Make BuckingRatio weighted
 		Config->GetProperties(LODIndex).SetWeightedFloatValue(Chaos::Softs::FPBDBendingConstraints::BucklingStiffnessName, FVector2f(BucklingStiffness));
@@ -85,7 +85,7 @@ void UChaosClothingInteractor::SetLongRangeAttachmentLinear(float TetherStiffnes
 {
 	// Deprecated
 	const FVector2f TetherStiffness((FMath::Clamp(FMath::Loge(TetherStiffnessLinear) * ChaosClothingInteractor::InvStiffnessLogBase + 1.f, 0.f, 1.f)), 1.f);
-	ConfigCommands.Add(Chaos::Internal::FClothingInteractorConfigCommand::CreateLambda([TetherStiffness, TetherScale](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
+	ConfigCommands.Add(FChaosClothingInteractorConfigCommand::CreateLambda([TetherStiffness, TetherScale](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
 	{
 		Config->GetProperties(LODIndex).SetWeightedFloatValue(Chaos::Softs::FPBDLongRangeConstraints::TetherStiffnessName, TetherStiffness);
 		Config->GetProperties(LODIndex).SetWeightedFloatValue(Chaos::Softs::FPBDLongRangeConstraints::TetherScaleName, FVector2f(TetherScale));
@@ -94,7 +94,7 @@ void UChaosClothingInteractor::SetLongRangeAttachmentLinear(float TetherStiffnes
 
 void UChaosClothingInteractor::SetLongRangeAttachment(FVector2D TetherStiffness, FVector2D TetherScale)
 {
-	ConfigCommands.Add(Chaos::Internal::FClothingInteractorConfigCommand::CreateLambda([TetherStiffness, TetherScale](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
+	ConfigCommands.Add(FChaosClothingInteractorConfigCommand::CreateLambda([TetherStiffness, TetherScale](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
 	{
 		Config->GetProperties(LODIndex).SetWeightedFloatValue(Chaos::Softs::FPBDLongRangeConstraints::TetherStiffnessName, FVector2f(TetherStiffness));
 		Config->GetProperties(LODIndex).SetWeightedFloatValue(Chaos::Softs::FPBDLongRangeConstraints::TetherScaleName, FVector2f(TetherScale));
@@ -103,7 +103,7 @@ void UChaosClothingInteractor::SetLongRangeAttachment(FVector2D TetherStiffness,
 
 void UChaosClothingInteractor::SetCollision(float CollisionThickness, float FrictionCoefficient, bool bUseCCD, float SelfCollisionThickness)
 {
-	ConfigCommands.Add(Chaos::Internal::FClothingInteractorConfigCommand::CreateLambda([CollisionThickness, FrictionCoefficient, bUseCCD, SelfCollisionThickness](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
+	ConfigCommands.Add(FChaosClothingInteractorConfigCommand::CreateLambda([CollisionThickness, FrictionCoefficient, bUseCCD, SelfCollisionThickness](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
 	{
 		Config->GetProperties(LODIndex).SetValue(Chaos::FClothingSimulationCloth::CollisionThicknessName, CollisionThickness);
 		Config->GetProperties(LODIndex).SetValue(Chaos::FClothingSimulationCloth::FrictionCoefficientName, FrictionCoefficient);
@@ -114,14 +114,14 @@ void UChaosClothingInteractor::SetCollision(float CollisionThickness, float Fric
 
 void UChaosClothingInteractor::SetBackstop(bool bEnabled)
 {
-	ConfigCommands.Add(Chaos::Internal::FClothingInteractorConfigCommand::CreateLambda([bEnabled](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
+	ConfigCommands.Add(FChaosClothingInteractorConfigCommand::CreateLambda([bEnabled](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
 	{
 		Config->GetProperties(LODIndex).SetEnabled(Chaos::Softs::FPBDSphericalBackstopConstraint::BackstopRadiusName, bEnabled);  // BackstopRadius controls whether the backstop is enabled or not
 	}));
 }
 void UChaosClothingInteractor::SetDamping(float DampingCoefficient, float LocalDampingCoefficient)
 {
-	ConfigCommands.Add(Chaos::Internal::FClothingInteractorConfigCommand::CreateLambda([DampingCoefficient, LocalDampingCoefficient](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
+	ConfigCommands.Add(FChaosClothingInteractorConfigCommand::CreateLambda([DampingCoefficient, LocalDampingCoefficient](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
 	{
 		Config->GetProperties(LODIndex).SetValue(Chaos::FClothingSimulationCloth::DampingCoefficientName, DampingCoefficient);
 		Config->GetProperties(LODIndex).SetValue(Chaos::FClothingSimulationCloth::LocalDampingCoefficientName, LocalDampingCoefficient);
@@ -130,7 +130,7 @@ void UChaosClothingInteractor::SetDamping(float DampingCoefficient, float LocalD
 
 void UChaosClothingInteractor::SetAerodynamics(float DragCoefficient, float LiftCoefficient, FVector WindVelocity)
 {
-	ConfigCommands.Add(Chaos::Internal::FClothingInteractorConfigCommand::CreateLambda([DragCoefficient, LiftCoefficient, WindVelocity](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
+	ConfigCommands.Add(FChaosClothingInteractorConfigCommand::CreateLambda([DragCoefficient, LiftCoefficient, WindVelocity](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
 	{
 		constexpr float AirDensity = 1.225f;
 		constexpr float WorldScale = 100.f;  // Unreal's world unit is the cm
@@ -143,7 +143,7 @@ void UChaosClothingInteractor::SetAerodynamics(float DragCoefficient, float Lift
 
 void UChaosClothingInteractor::SetWind(FVector2D Drag, FVector2D Lift, float AirDensity, FVector WindVelocity, FVector2D OuterDrag, FVector2D OuterLift)
 {
-	ConfigCommands.Add(Chaos::Internal::FClothingInteractorConfigCommand::CreateLambda([Drag, Lift, AirDensity, WindVelocity, OuterDrag, OuterLift](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
+	ConfigCommands.Add(FChaosClothingInteractorConfigCommand::CreateLambda([Drag, Lift, AirDensity, WindVelocity, OuterDrag, OuterLift](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
 	{
 		constexpr float WorldScale = 100.f;  // Unreal's world unit is the cm
 		Config->GetProperties(LODIndex).SetWeightedFloatValue(Chaos::Softs::FVelocityAndPressureField::DragName, FVector2f(Drag));
@@ -157,7 +157,7 @@ void UChaosClothingInteractor::SetWind(FVector2D Drag, FVector2D Lift, float Air
 
 void UChaosClothingInteractor::SetPressure(FVector2D Pressure)
 {
-	ConfigCommands.Add(Chaos::Internal::FClothingInteractorConfigCommand::CreateLambda([Pressure](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
+	ConfigCommands.Add(FChaosClothingInteractorConfigCommand::CreateLambda([Pressure](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
 	{
 		Config->GetProperties(LODIndex).SetWeightedFloatValue(Chaos::Softs::FVelocityAndPressureField::PressureName, FVector2f(Pressure));
 	}));
@@ -165,7 +165,7 @@ void UChaosClothingInteractor::SetPressure(FVector2D Pressure)
 
 void UChaosClothingInteractor::SetGravity(float GravityScale, bool bIsGravityOverridden, FVector GravityOverride)
 {
-	ConfigCommands.Add(Chaos::Internal::FClothingInteractorConfigCommand::CreateLambda([GravityScale, bIsGravityOverridden, GravityOverride](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
+	ConfigCommands.Add(FChaosClothingInteractorConfigCommand::CreateLambda([GravityScale, bIsGravityOverridden, GravityOverride](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
 	{
 		Config->GetProperties(LODIndex).SetValue(Chaos::FClothingSimulationCloth::GravityScaleName, GravityScale);
 		Config->GetProperties(LODIndex).SetValue(Chaos::FClothingSimulationCloth::UseGravityOverrideName, bIsGravityOverridden);
@@ -177,7 +177,7 @@ void UChaosClothingInteractor::SetAnimDriveLinear(float AnimDriveStiffnessLinear
 {
 	// Deprecated
 	const FVector2f AnimDriveStiffness(0.f, FMath::Clamp(FMath::Loge(AnimDriveStiffnessLinear) * ChaosClothingInteractor::InvStiffnessLogBase + 1.f, 0.f, 1.f));
-	ConfigCommands.Add(Chaos::Internal::FClothingInteractorConfigCommand::CreateLambda([AnimDriveStiffness](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
+	ConfigCommands.Add(FChaosClothingInteractorConfigCommand::CreateLambda([AnimDriveStiffness](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
 	{
 		// The Anim Drive stiffness Low value needs to be 0 in order to keep backward compatibility with existing mask (this wouldn't be an issue if this property had no legacy mask)
 		static const FVector2f AnimDriveDamping(0.f, 1.f);
@@ -188,7 +188,7 @@ void UChaosClothingInteractor::SetAnimDriveLinear(float AnimDriveStiffnessLinear
 
 void UChaosClothingInteractor::SetAnimDrive(FVector2D AnimDriveStiffness, FVector2D AnimDriveDamping)
 {
-	ConfigCommands.Add(Chaos::Internal::FClothingInteractorConfigCommand::CreateLambda([AnimDriveStiffness, AnimDriveDamping](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
+	ConfigCommands.Add(FChaosClothingInteractorConfigCommand::CreateLambda([AnimDriveStiffness, AnimDriveDamping](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
 	{
 		Config->GetProperties(LODIndex).SetWeightedFloatValue(Chaos::Softs::FPBDAnimDriveConstraint::AnimDriveStiffnessName, FVector2f(AnimDriveStiffness));
 		Config->GetProperties(LODIndex).SetWeightedFloatValue(Chaos::Softs::FPBDAnimDriveConstraint::AnimDriveDampingName, FVector2f(AnimDriveDamping));
@@ -197,7 +197,7 @@ void UChaosClothingInteractor::SetAnimDrive(FVector2D AnimDriveStiffness, FVecto
 
 void UChaosClothingInteractor::SetVelocityScale(FVector LinearVelocityScale, float AngularVelocityScale, float FictitiousAngularScale)
 {
-	ConfigCommands.Add(Chaos::Internal::FClothingInteractorConfigCommand::CreateLambda([LinearVelocityScale, AngularVelocityScale, FictitiousAngularScale](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
+	ConfigCommands.Add(FChaosClothingInteractorConfigCommand::CreateLambda([LinearVelocityScale, AngularVelocityScale, FictitiousAngularScale](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
 	{
 		Config->GetProperties(LODIndex).SetValue(Chaos::FClothingSimulationCloth::LinearVelocityScaleName, FVector3f(LinearVelocityScale));
 		Config->GetProperties(LODIndex).SetValue(Chaos::FClothingSimulationCloth::AngularVelocityScaleName, AngularVelocityScale);
@@ -208,7 +208,7 @@ void UChaosClothingInteractor::SetVelocityScale(FVector LinearVelocityScale, flo
 void UChaosClothingInteractor::SetVelocityClamps(bool bEnableLinearVelocityClamping, FVector MaxLinearVelocity, bool bEnableLinearAccelerationClamping, FVector MaxLinearAcceleration,
 	bool bEnableAngularVelocityClamping, float MaxAngularVelocity, bool bEnableAngularAccelerationClamping, float MaxAngularAcceleration)
 {
-	ConfigCommands.Add(Chaos::Internal::FClothingInteractorConfigCommand::CreateLambda([bEnableLinearVelocityClamping, MaxLinearVelocity, bEnableLinearAccelerationClamping, MaxLinearAcceleration, bEnableAngularVelocityClamping, MaxAngularVelocity, bEnableAngularAccelerationClamping, MaxAngularAcceleration](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
+	ConfigCommands.Add(FChaosClothingInteractorConfigCommand::CreateLambda([bEnableLinearVelocityClamping, MaxLinearVelocity, bEnableLinearAccelerationClamping, MaxLinearAcceleration, bEnableAngularVelocityClamping, MaxAngularVelocity, bEnableAngularAccelerationClamping, MaxAngularAcceleration](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
 		{
 			static const FVector3f DefaultLinearClamp = { TNumericLimits<float>::Max(), TNumericLimits<float>::Max(), TNumericLimits<float>::Max() };
 			Config->GetProperties(LODIndex).SetValue(Chaos::FClothingSimulationCloth::MaxLinearVelocityName, bEnableLinearVelocityClamping ? FVector3f(MaxLinearVelocity) : DefaultLinearClamp);
@@ -222,31 +222,31 @@ void UChaosClothingInteractor::ResetAndTeleport(bool bReset, bool bTeleport)
 {
 	if (bReset)
 	{
-		Commands.Add(Chaos::Internal::FClothingInteractorCommand::CreateLambda([](Chaos::FClothingSimulationCloth* Cloth)
+		Commands.Add(FChaosClothingInteractorCommand::CreateLambda([](Chaos::FClothingSimulationCloth* Cloth)
 		{
 			Cloth->Reset();
 		}));
 	}
 	if (bTeleport)
 	{
-		Commands.Add(Chaos::Internal::FClothingInteractorCommand::CreateLambda([](Chaos::FClothingSimulationCloth* Cloth)
+		Commands.Add(FChaosClothingInteractorCommand::CreateLambda([](Chaos::FClothingSimulationCloth* Cloth)
 		{
 			Cloth->Teleport();
 		}));
 	}
 }
 
-void UChaosClothingSimulationInteractor::Sync(IClothingSimulationInterface* Simulation, const IClothingSimulationContext* Context)
+void UChaosClothingSimulationInteractor::Sync(IClothingSimulation* Simulation, IClothingSimulationContext* Context)
 {
 	check(Simulation);
 	check(Context);
 
-	for (Chaos::Internal::FClothingSimulationInteractorCommand& Command : Commands)
+	for (FChaosClothingSimulationInteractorCommand& Command : Commands)
 	{
-		Command.Execute(static_cast<Chaos::FClothingSimulation*>(Simulation), static_cast<const Chaos::FClothingSimulationContext*>(Context));
+		Command.Execute(static_cast<Chaos::FClothingSimulation*>(Simulation), static_cast<Chaos::FClothingSimulationContext*>(Context));
 	}
 	Commands.Reset();
-	for (Chaos::Internal::FClothingInteractorConfigCommand& ConfigCommand : ConfigCommands)
+	for (FChaosClothingInteractorConfigCommand& ConfigCommand : ConfigCommands)
 	{
 		ensure(static_cast<Chaos::FClothingSimulation*>(Simulation)->GetSolver()->GetConfig()->IsLegacySingleLOD());
 		ConfigCommand.Execute(static_cast<Chaos::FClothingSimulation*>(Simulation)->GetSolver()->GetConfig(), 0);
@@ -259,7 +259,7 @@ void UChaosClothingSimulationInteractor::Sync(IClothingSimulationInterface* Simu
 
 void UChaosClothingSimulationInteractor::PhysicsAssetUpdated()
 {
-	Commands.Add(Chaos::Internal::FClothingSimulationInteractorCommand::CreateLambda([](Chaos::FClothingSimulation* Simulation, const Chaos::FClothingSimulationContext* /*Context*/)
+	Commands.Add(FChaosClothingSimulationInteractorCommand::CreateLambda([](Chaos::FClothingSimulation* Simulation, Chaos::FClothingSimulationContext* /*Context*/)
 	{
 		Simulation->RefreshPhysicsAsset();
 	}));
@@ -267,7 +267,7 @@ void UChaosClothingSimulationInteractor::PhysicsAssetUpdated()
 
 void UChaosClothingSimulationInteractor::ClothConfigUpdated()
 {
-	Commands.Add(Chaos::Internal::FClothingSimulationInteractorCommand::CreateLambda([](Chaos::FClothingSimulation* Simulation, const Chaos::FClothingSimulationContext* Context)
+	Commands.Add(FChaosClothingSimulationInteractorCommand::CreateLambda([](Chaos::FClothingSimulation* Simulation, Chaos::FClothingSimulationContext* Context)
 	{
 		Simulation->RefreshClothConfig(Context);
 	}));
@@ -287,7 +287,7 @@ void UChaosClothingSimulationInteractor::SetAnimDriveSpringStiffness(float Stiff
 
 void UChaosClothingSimulationInteractor::EnableGravityOverride(const FVector& Gravity)
 {
-	Commands.Add(Chaos::Internal::FClothingSimulationInteractorCommand::CreateLambda([Gravity](Chaos::FClothingSimulation* Simulation, const Chaos::FClothingSimulationContext* /*Context*/)
+	Commands.Add(FChaosClothingSimulationInteractorCommand::CreateLambda([Gravity](Chaos::FClothingSimulation* Simulation, Chaos::FClothingSimulationContext* /*Context*/)
 	{
 		Simulation->SetGravityOverride(Gravity);
 	}));
@@ -295,7 +295,7 @@ void UChaosClothingSimulationInteractor::EnableGravityOverride(const FVector& Gr
 
 void UChaosClothingSimulationInteractor::DisableGravityOverride()
 {
-	Commands.Add(Chaos::Internal::FClothingSimulationInteractorCommand::CreateLambda([](Chaos::FClothingSimulation* Simulation, const Chaos::FClothingSimulationContext* /*Context*/)
+	Commands.Add(FChaosClothingSimulationInteractorCommand::CreateLambda([](Chaos::FClothingSimulation* Simulation, Chaos::FClothingSimulationContext* /*Context*/)
 	{
 		Simulation->DisableGravityOverride();
 	}));
@@ -303,7 +303,7 @@ void UChaosClothingSimulationInteractor::DisableGravityOverride()
 
 void UChaosClothingSimulationInteractor::SetNumIterations(int32 NumIterations)
 {
-	ConfigCommands.Add(Chaos::Internal::FClothingInteractorConfigCommand::CreateLambda([NumIterations](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
+	ConfigCommands.Add(FChaosClothingInteractorConfigCommand::CreateLambda([NumIterations](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
 	{
 		Config->GetProperties(LODIndex).SetValue(Chaos::FClothingSimulationSolver::NumIterationsName, NumIterations);
 	}));
@@ -311,7 +311,7 @@ void UChaosClothingSimulationInteractor::SetNumIterations(int32 NumIterations)
 
 void UChaosClothingSimulationInteractor::SetMaxNumIterations(int32 MaxNumIterations)
 {
-	ConfigCommands.Add(Chaos::Internal::FClothingInteractorConfigCommand::CreateLambda([MaxNumIterations](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
+	ConfigCommands.Add(FChaosClothingInteractorConfigCommand::CreateLambda([MaxNumIterations](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
 	{
 		Config->GetProperties(LODIndex).SetValue(Chaos::FClothingSimulationSolver::MaxNumIterationsName, MaxNumIterations);
 	}));
@@ -319,7 +319,7 @@ void UChaosClothingSimulationInteractor::SetMaxNumIterations(int32 MaxNumIterati
 
 void UChaosClothingSimulationInteractor::SetNumSubsteps(int32 NumSubsteps)
 {
-	ConfigCommands.Add(Chaos::Internal::FClothingInteractorConfigCommand::CreateLambda([NumSubsteps](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
+	ConfigCommands.Add(FChaosClothingInteractorConfigCommand::CreateLambda([NumSubsteps](Chaos::FClothingSimulationConfig* Config, int32 LODIndex)
 	{
 		Config->GetProperties(LODIndex).SetValue(Chaos::FClothingSimulationSolver::NumSubstepsName, NumSubsteps);
 	}));

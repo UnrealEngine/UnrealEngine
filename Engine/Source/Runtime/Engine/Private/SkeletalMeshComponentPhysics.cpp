@@ -3565,6 +3565,12 @@ void USkeletalMeshComponent::UpdateClothStateAndSimulate(float DeltaTime, FTickF
 	}
 #endif // WITH_CLOTH_COLLISION_DETECTION
 
+
+	for (FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
+	{
+		ClothingSimulationInstance.UpdateWorldForces(this);
+	}
+
 	UpdateClothSimulationContext(DeltaTime);
 
 	ParallelClothTask = TGraphTask<FParallelClothTask>::CreateTask(nullptr, ENamedThreads::GameThread).ConstructAndDispatchWhenReady(*this, DeltaTime);

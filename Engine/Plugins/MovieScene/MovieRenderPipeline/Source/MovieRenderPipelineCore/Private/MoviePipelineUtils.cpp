@@ -1280,7 +1280,7 @@ namespace UE
 					{
 						for (const FClothingSimulationInstance& ClothingSimulationInstance : Component->GetClothingSimulationInstances())
 						{
-							const IClothingSimulationInterface* const ClothingSimulation = ClothingSimulationInstance.GetClothingSimulation();
+							const IClothingSimulation* const ClothingSimulation = ClothingSimulationInstance.GetClothingSimulation();
 							UClothingSimulationInteractor* const ClothingSimulationInteractor = ClothingSimulationInstance.GetClothingSimulationInteractor();
 							if (ClothingSimulation && ClothingSimulationInteractor)
 							{

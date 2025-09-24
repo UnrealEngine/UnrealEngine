@@ -35,65 +35,21 @@ UClothingInteractor* UClothingSimulationInteractor::GetClothingInteractor(const 
 	return UClothingInteractor::StaticClass()->GetDefaultObject<UClothingInteractor>();
 }
 
-void UClothingSimulationInteractor::Sync(IClothingSimulationInterface* Simulation, const IClothingSimulationContext* Context)
+void UClothingSimulationInteractor::Sync(IClothingSimulation* Simulation, IClothingSimulationContext* Context)
 {
-	if (Simulation)
+	LastNumCloths = Simulation->GetNumCloths();
+	LastNumKinematicParticles = Simulation->GetNumKinematicParticles();
+	LastNumDynamicParticles = Simulation->GetNumDynamicParticles();
+	LastNumIterations = Simulation->GetNumIterations();
+	LastNumSubsteps = Simulation->GetNumSubsteps();
+	LastSimulationTime = Simulation->GetSimulationTime();
+
+	for (const auto& ClothingInteractor : UClothingSimulationInteractor::ClothingInteractors)
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.7, "Use IClothingSimulationInterface instead.")
-		if (Simulation->DynamicCastToIClothingSimulation())
+		if (ClothingInteractor.Value)
 		{
-			Sync(Simulation->DynamicCastToIClothingSimulation(), Context);
-			return;
-		}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-		LastNumCloths = Simulation->GetNumCloths();
-		LastNumKinematicParticles = Simulation->GetNumKinematicParticles();
-		LastNumDynamicParticles = Simulation->GetNumDynamicParticles();
-		LastNumIterations = Simulation->GetNumIterations();
-		LastNumSubsteps = Simulation->GetNumSubsteps();
-		LastSimulationTime = Simulation->GetSimulationTime();
-
-		for (const TPair<FName, TObjectPtr<UClothingInteractor>>& ClothingInteractor : UClothingSimulationInteractor::ClothingInteractors)
-		{
-			if (ClothingInteractor.Value)
-			{
-				ClothingInteractor.Value->Sync(Simulation);
-			}
-		}
-	}
-	else
-	{
-		LastNumCloths = 0;
-		LastNumKinematicParticles = 0;
-		LastNumDynamicParticles = 0;
-		LastNumIterations = 0;
-		LastNumSubsteps = 0;
-		LastSimulationTime = 0.f;
-	}
-}
-
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.7, "Use IClothingSimulationInterface instead.")
-void UClothingSimulationInteractor::Sync(IClothingSimulation* Simulation, IClothingSimulationContext* /*Context*/)  // TODO 5.9: Remove pragmas and replace IClothingSimulation with IClothingSimulationInterface
-{
-	if (Simulation)
-	{
-		LastNumCloths = Simulation->GetNumCloths();
-		LastNumKinematicParticles = Simulation->GetNumKinematicParticles();
-		LastNumDynamicParticles = Simulation->GetNumDynamicParticles();
-		LastNumIterations = Simulation->GetNumIterations();
-		LastNumSubsteps = Simulation->GetNumSubsteps();
-		LastSimulationTime = Simulation->GetSimulationTime();
-
-		for (const auto& ClothingInteractor : UClothingSimulationInteractor::ClothingInteractors)
-		{
-			if (ClothingInteractor.Value)
-			{
-				ClothingInteractor.Value->Sync(Simulation);
-			}
+			ClothingInteractor.Value->Sync(Simulation);
 		}
 	}
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 

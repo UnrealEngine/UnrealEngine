@@ -118,11 +118,11 @@ namespace UE::Chaos::ClothAsset
 				// Keep track of the component
 				if (!OwnerComponent || OwnerComponent != InOwnerComponent)
 				{
-					checkf(!OwnerComponent, TEXT("IClothingSimulationInterface::CreateActor() can't be called from multiple components."));
+					checkf(!OwnerComponent, TEXT("IClothingSimulation::CreateActor() can't be called from multiple components."));
 					OwnerComponent = InOwnerComponent;
 
 					// Set the collision sources when CreateActor is setting the component
-					checkf(CollisionSources, TEXT("IClothingSimulationInterface::Initialize() must be called before calling IClothingSimulationInterface::CreateActor()."));
+					checkf(CollisionSources, TEXT("IClothingSimulation::Initialize() must be called before calling IClothingSimulation::CreateActor()."));
 					CollisionSources->SetOwnerComponent(OwnerComponent);
 					CollisionSources->SetCollideWithEnvironment(OwnerComponent->bCollideWithEnvironment);
 				}
@@ -186,7 +186,7 @@ namespace UE::Chaos::ClothAsset
 		return LODHasAnyRenderClothMappingData.IsValidIndex(OwnerLODIndex) && LODHasAnyRenderClothMappingData[OwnerLODIndex] && HasAnySimulationMeshData(OwnerLODIndex);
 	}
 
-	void FSKMClothingSimulation::Simulate_AnyThread(const IClothingSimulationContext* Context)
+	void FSKMClothingSimulation::Simulate(const IClothingSimulationContext* Context)
 	{
 		if (const FSKMClothingSimulationContext* const SKMClothingSimulationContext = static_cast<const FSKMClothingSimulationContext*>(Context))
 		{
@@ -197,7 +197,7 @@ namespace UE::Chaos::ClothAsset
 		}
 	}
 	
-	void FSKMClothingSimulation::ForceClothNextUpdateTeleportAndReset_AnyThread()
+	void FSKMClothingSimulation::ForceClothNextUpdateTeleportAndReset()
 	{
 		// Do nothing here. This is handled in FillContextAndPrepareTick
 	}

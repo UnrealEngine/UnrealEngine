@@ -5,15 +5,9 @@
 #include "Features/IModularFeature.h"
 #include "Templates/SharedPointer.h"
 
-#define UE_API CLOTHINGSYSTEMEDITORINTERFACE_API
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
-class UE_DEPRECATED(5.7, "Use IClothingSimulationInterface instead.") IClothingSimulation;
-#endif
-
 class UClass;
 class FMenuBuilder;
-class IClothingSimulationInterface;
+class IClothingSimulation;
 class USkeletalMeshComponent;
 class IPersonaPreviewScene;
 class FPrimitiveDrawInterface;
@@ -53,10 +47,7 @@ public:
 	 * @param InOwnerComponent - The component that owns the running clothing simulation
 	 * @param PDI - The drawing interface to use
 	 */
-	UE_API virtual void DebugDrawSimulation(const IClothingSimulationInterface* InSimulation, USkeletalMeshComponent* InOwnerComponent, FPrimitiveDrawInterface* PDI);
-
-	UE_DEPRECATED(5.7, "Use IClothingSimulationInterface instead.")
-	virtual void DebugDrawSimulation(const class IClothingSimulation* InSimulation, USkeletalMeshComponent* InOwnerComponent, FPrimitiveDrawInterface* PDI) {}
+	virtual void DebugDrawSimulation(const IClothingSimulation* InSimulation, USkeletalMeshComponent* InOwnerComponent, FPrimitiveDrawInterface* PDI) = 0;
 
 	/**
 	 * Called from the editor when clothing is active to process any active debug drawing of any text strings
@@ -66,10 +57,5 @@ public:
 	 * @param Canvas - The canvas to use for drawing the text
 	 * @param SceneView - The view on which to project the text
 	 */
-	UE_API virtual void DebugDrawSimulationTexts(const IClothingSimulationInterface* InSimulation, USkeletalMeshComponent* InOwnerComponent, FCanvas* Canvas, const FSceneView* SceneView);
-
-	UE_DEPRECATED(5.7, "Use IClothingSimulationInterface instead.")
-	virtual void DebugDrawSimulationTexts(const class IClothingSimulation* InSimulation, USkeletalMeshComponent* InOwnerComponent, FCanvas* Canvas, const FSceneView* SceneView) {}
+	virtual void DebugDrawSimulationTexts(const IClothingSimulation* InSimulation, USkeletalMeshComponent* InOwnerComponent, FCanvas* Canvas, const FSceneView* SceneView) = 0;
 };
-
-#undef UE_API
