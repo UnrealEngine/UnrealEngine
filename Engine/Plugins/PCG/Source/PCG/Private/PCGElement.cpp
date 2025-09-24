@@ -222,7 +222,10 @@ bool IPCGElement::Execute(FPCGContext* Context) const
 				TRACE_CPUPROFILER_EVENT_SCOPE(EPCGExecutionPhase::NotExecuted);
 				PCG_ELEMENT_EXECUTION_BREAKPOINT();
 
-				PreExecute(Context);
+				if (!PreExecute(Context))
+				{
+					bExecutionPostponed = true;
+				}
 
 				break;
 			}
@@ -293,7 +296,7 @@ bool IPCGElement::Execute(FPCGContext* Context) const
 	return Context->CurrentPhase == EPCGExecutionPhase::Done;
 }
 
-void IPCGElement::PreExecute(FPCGContext* Context) const
+bool IPCGElement::PreExecute(FPCGContext* Context) const
 {
 	check(Context);
 	// Check for early outs (task cancelled + node disabled)
@@ -306,7 +309,7 @@ void IPCGElement::PreExecute(FPCGContext* Context) const
 		{
 			// Skip task completely
 			Context->CurrentPhase = EPCGExecutionPhase::Done;
-			return;
+			return true;
 		}
 	}
 
@@ -317,7 +320,7 @@ void IPCGElement::PreExecute(FPCGContext* Context) const
 
 	if (!SettingsInterface)
 	{
-		return;
+		return true;
 	}
 
 	if (!SettingsInterface->bEnabled)
@@ -325,21 +328,29 @@ void IPCGElement::PreExecute(FPCGContext* Context) const
 		//Pass-through - no execution
 		DisabledPassThroughData(Context);
 		Context->CurrentPhase = EPCGExecutionPhase::PostExecute;
-		return;
+		return true;
+	}
+
+	const UPCGSettings* OriginalSettings = Context->GetOriginalSettings<UPCGSettings>();
+
+	// If we were supposed to execute on GPU and end up here, then GPU compilation failed. Pass through.
+	if (OriginalSettings && OriginalSettings->ShouldExecuteOnGPU())
+	{
+		DisabledPassThroughData(Context);
+		Context->CurrentPhase = EPCGExecutionPhase::PostExecute;
+		return true;
+	}
+
+	if (!ReadbackGPUDataForOverrides(Context))
+	{
+		Context->CurrentPhase = EPCGExecutionPhase::NotExecuted;
+		return false;
 	}
 
 	// Will override the settings if there is any override.
 	Context->OverrideSettings();
 
 	const UPCGSettings* Settings = Context->GetInputSettings<UPCGSettings>();
-
-	// If we were supposed to execute on GPU and end up here, then GPU compilation failed. Pass through.
-	if (Settings && Settings->ShouldExecuteOnGPU())
-	{
-		DisabledPassThroughData(Context);
-		Context->CurrentPhase = EPCGExecutionPhase::PostExecute;
-		return;
-	}
 
 	if (CVarPCGAllowPerDataCaching.GetValueOnAnyThread())
 	{
@@ -352,6 +363,8 @@ void IPCGElement::PreExecute(FPCGContext* Context) const
 			PreExecutePrimaryLoopElement(Context, Settings);
 		}
 	}
+
+	return true;
 }
 
 void IPCGElement::PreExecutePrimaryLoopElement(FPCGContext* Context, const UPCGSettings* Settings) const
@@ -1212,6 +1225,87 @@ EPCGCachingStatus IPCGElement::RetrieveResultsFromCache(IPCGGraphCache* Cache, c
 	{
 		return EPCGCachingStatus::NotInCache;
 	}
+}
+
+bool IPCGElement::ReadbackGPUDataForOverrides(FPCGContext* Context) const
+{
+	check(Context);
+	
+	if (Context->InputData.TaggedData.IsEmpty())
+	{
+		return true;
+	}
+
+	const UPCGSettings* OriginalSettings = Context->GetOriginalSettings<UPCGSettings>();
+
+	if (!OriginalSettings)
+	{
+		return true;
+	}
+
+	const TArray<FPCGSettingsOverridableParam>& OverridableParams = OriginalSettings->OverridableParams();
+
+	if (OverridableParams.IsEmpty())
+	{
+		return true;
+	}
+
+	bool bHasPendingReadbacks = false;
+
+	// If there are any proxies in the input data, request readback to CPU.
+	for (FPCGTaggedData& TaggedData : Context->InputData.TaggedData)
+	{
+		const UPCGProxyForGPUData* DataWithGPUSupport = Cast<UPCGProxyForGPUData>(TaggedData.Data);
+
+		if (DataWithGPUSupport && OverridableParams.ContainsByPredicate([&TaggedData](const FPCGSettingsOverridableParam& InOverridableParam) { return InOverridableParam.Label == TaggedData.Pin; }))
+		{
+#if WITH_EDITOR
+			if (Context->Node && Context->GetStack() && Context->ExecutionSource.IsValid())
+			{
+				Context->ExecutionSource->GetExecutionState().GetInspection().NotifyGPUToCPUReadback(Context->Node, Context->GetStack());
+			}
+#endif
+
+			// Poll until readback is done.
+			UPCGProxyForGPUData::FReadbackResult Result = DataWithGPUSupport->GetCPUData(Context);
+
+			if (Result.bComplete)
+			{
+				// Readback done, replace the proxy with the result data.
+				ensure(Result.TaggedData.Data);
+				TaggedData.Data = Result.TaggedData.Data;
+				TaggedData.Tags.Append(Result.TaggedData.Tags);
+
+				// Will update referenced data objects.
+				Context->bInputDataModified = true;
+			}
+			else
+			{
+				bHasPendingReadbacks = true;
+			}
+		}
+	}
+
+	if (bHasPendingReadbacks)
+	{
+		Context->bIsPaused = true;
+
+		// Not ready to execute and unlikely to be in the very short term, sleep until next frame.
+		ExecuteOnGameThread(UE_SOURCE_LOCATION, [ContextHandle = Context->GetOrCreateHandle()]()
+		{
+			if (TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin())
+			{
+				if (FPCGContext* ContextPtr = SharedHandle->GetContext())
+				{
+					ContextPtr->bIsPaused = false;
+				}
+			}
+		});
+
+		return false;
+	}
+
+	return true;
 }
 
 #undef PCG_ELEMENT_EXECUTION_BREAKPOINT
