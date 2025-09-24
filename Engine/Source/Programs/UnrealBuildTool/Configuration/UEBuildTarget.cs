@@ -2899,7 +2899,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		internal static void WaitCodeGen(List<CodeGenContext> contexts)
+		internal static void WaitCodeGen(List<CodeGenContext> contexts, bool prefetchAfterReset)
 		{
 			foreach (var context in contexts)
 			{
@@ -2907,8 +2907,10 @@ namespace UnrealBuildTool
 				{
 					UHTExecution.WaitForExecution(context.uhtRun, context.Makefile);
 
-					// TODO: Kick prefetch of folders
-					Task task = FileMetadataPrefetch.QueueDirectoryTrees(context.Makefile.UObjectModules.Select(m => m.GeneratedCodeDirectory));
+					if (prefetchAfterReset)
+					{
+						Task task = FileMetadataPrefetch.QueueDirectoryTrees(context.Makefile.UObjectModules.Select(m => m.GeneratedCodeDirectory));
+					}
 				}
 #if __VPROJECT_AVAILABLE__
 				if (context.vniRun != null)

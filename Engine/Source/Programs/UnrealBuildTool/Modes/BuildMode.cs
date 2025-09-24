@@ -1349,7 +1349,7 @@ namespace UnrealBuildTool
 							// Make sure to wait for previous pass codegen and timestamp writes
 							if (lastContextsForCodeGen != null)
 							{
-								UEBuildTarget.WaitCodeGen(lastContextsForCodeGen);
+								UEBuildTarget.WaitCodeGen(lastContextsForCodeGen, false);
 								Task.WaitAll(UEBuildTarget.GetTimestampTasks(lastContextsForCodeGen).ToArray());
 							}
 
@@ -1451,7 +1451,7 @@ namespace UnrealBuildTool
 					if (lastContextsForCodeGen != null)
 					{
 						List<Task> timestampTasks = UEBuildTarget.GetTimestampTasks(lastContextsForCodeGen);
-						UEBuildTarget.WaitCodeGen(lastContextsForCodeGen);
+						UEBuildTarget.WaitCodeGen(lastContextsForCodeGen, true); // We want to prefetch generated dirs since actiongraph will read file info
 
 						lock (outTasks)
 						{
