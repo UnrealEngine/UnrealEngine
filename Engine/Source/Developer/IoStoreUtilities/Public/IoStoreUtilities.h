@@ -5,9 +5,13 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
-#include "CoreMinimal.h"
 #include "HAL/Platform.h"
 #include "Misc/IEngineCrypto.h"
+#include "Templates/Function.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
+#include "CoreMinimal.h"
+#endif
 
 struct FGuid;
 struct FKeyChain;
