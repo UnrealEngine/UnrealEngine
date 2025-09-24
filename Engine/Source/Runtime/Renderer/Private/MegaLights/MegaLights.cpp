@@ -481,6 +481,7 @@ namespace MegaLights
 	{
 		return ViewFamily.Views[0]->FinalPostProcessSettings.bMegaLights
 			&& CVarMegaLightsAllowed.GetValueOnRenderThread() != 0
+			&& ViewFamily.EngineShowFlags.Lighting
 			&& ViewFamily.EngineShowFlags.MegaLights
 			&& ShouldCompileShaders(ViewFamily.GetShaderPlatform());
 	}
