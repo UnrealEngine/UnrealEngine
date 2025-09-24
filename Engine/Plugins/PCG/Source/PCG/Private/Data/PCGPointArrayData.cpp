@@ -208,16 +208,6 @@ void UPCGPointArrayData::SetNumPoints(int32 InNumPoints, bool bInitializeValues)
 	}
 }
 
-void UPCGPointArrayData::RemoveAt(int32 Index)
-{
-	if(Index >= 0 && Index < PointArray.GetNumPoints())
-	{
-		FlattenPropertiesIfNeeded();
-		PointArray.RemoveAt(Index);
-		DirtyCache();
-	}
-}
-
 void UPCGPointArrayData::AllocateProperties(EPCGPointNativeProperties Properties)
 {
 	FlattenPropertiesIfNeeded(Properties);

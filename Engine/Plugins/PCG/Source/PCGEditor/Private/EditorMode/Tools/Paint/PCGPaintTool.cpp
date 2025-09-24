@@ -2,19 +2,7 @@
 
 #include "EditorMode/Tools/Paint/PCGPaintTool.h"
 
-#include "InteractiveGizmoManager.h"
-#include "InteractiveToolManager.h"
-#include "MaterialEditingLibrary.h"
-#include "PreviewMesh.h"
-#include "ToolTargetManager.h"
-#include "BaseBehaviors/TwoAxisPropertyEditBehavior.h"
-#include "BaseGizmos/VolumetricBrushStampIndicator.h"
-#include "Components/BoxComponent.h"
 #include "EditorMode/PCGEdModeStyle.h"
-#include "Helpers/PCGHelpers.h"
-#include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
-#include "ToolTargets/PrimitiveComponentToolTarget.h"
-#include "Materials/MaterialInstanceDynamic.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGPaintTool)
 
@@ -22,358 +10,73 @@
 
 namespace PCGPaintTool::Constants
 {
-	const FText ToolDisplayName = LOCTEXT("ToolName", "PaintTool");
-	const FName ToolTag = "PaintTool";
-	const FText ToolDescription = LOCTEXT("DisplayMessage", "Draw points onto a surface and let the PCG graph process them.");
+	const FText ToolName = LOCTEXT("ToolName", "PaintTool");
+	const FText ToolDescription = LOCTEXT("DisplayMessage", "Tool not yet implemented.");
 }
 
-UPCGInteractiveToolSettings_PaintTool::UPCGInteractiveToolSettings_PaintTool()
-{
-	// We turn auto generation off, as we'll make use of the tracking system to regenerate instead
-	bAutoGenerate = false;
-} 
+UPCGPaintSettings::UPCGPaintSettings(const FObjectInitializer& ObjectInitializer)
+	: Brush(Cast<UPCGEdModeBrushBase>(
+		ObjectInitializer.CreateEditorOnlyDefaultSubobject(
+			this,
+			GET_MEMBER_NAME_CHECKED(UPCGPaintSettings, Brush),
+			UPCGEdModeBrushBase::StaticClass(),
+			/*bIsTransient=*/true)))
+{} // @todo_pcg: The brush will inevitably be serialized somewhere as the user modifies it.
 
-FName UPCGInteractiveToolSettings_PaintTool::GetToolTag() const
+FText UPCGPaintSettings::GetToolTag() const
 {
-	return PCGPaintTool::Constants::ToolTag;
+	return PCGPaintTool::Constants::ToolName;
 }
 
-const UScriptStruct* UPCGInteractiveToolSettings_PaintTool::GetWorkingDataType() const
+FSoftObjectPath UPCGPaintSettings::GetDefaultGraph() const
 {
-	return FPCGInteractiveToolWorkingData_PointArrayData::StaticStruct();
+	return FSoftObjectPath{};
+}
+
+bool UPCGPaintSettings::ApplyTool(UWorld* World, FText& OutWarning) const
+{
+	// @todo_pcg: Apply the output of the tool here.
+	return false;
 }
 
 void UPCGPaintTool::Setup()
 {
-	PropertyClass = UPCGEdModeBrushBase::StaticClass();
-	
-	AddToolPropertySource(ToolSettings);
+	// @todo_pcg: Set up the tool here.
+	Super::Setup();
 
-	AActor* TargetActor = Cast<UPrimitiveComponentToolTarget>(GetTarget())->GetOwnerActor();
+	UPCGPaintSettings* Settings = CastChecked<UPCGPaintSettings>(ToolSettings);
 
-	if(ToolSettings->GeneratedResources.SpawnedActor.IsValid())
-	{
-		ToolSettings->GeneratedResources.SpawnedActor->SetActorLocation(TargetActor->GetActorLocation());
-	}
-	
-	Super::Setup();	
+	NotifyError(LOCTEXT("ToolNotYetImplemented", "The tool is not yet implemented."));
 }
 
-void UPCGPaintTool::Shutdown(EToolShutdownType ShutdownType)
+TSubclassOf<UPCGInteractiveToolSettings> UPCGPaintTool::GetSettingsClass() const
 {
-	UE::PCG::EditorMode::Tool::Shutdown(this, ShutdownType);
-	
-	Super::Shutdown(ShutdownType);
-}
-
-bool UPCGPaintTool::HasAccept() const
-{
-	return true;
+	return UPCGPaintSettings::StaticClass();
 }
 
 bool UPCGPaintTool::CanAccept() const
 {
-	return true;
-}
-
-bool UPCGPaintTool::HasCancel() const
-{
-	return true;
-}
-
-void UPCGPaintTool::OnTick(float DeltaTime)
-{
-	Super::OnTick(DeltaTime);
-
-	bool bShiftPressedThisTick = GetShiftToggle();
-	bool bShiftPressedChanged = bShiftPressedThisTick != bShiftPressedLastTick;
-	
-	if(bPaintOnTick)
-	{
-		if(bShiftPressedThisTick)
-		{
-			TryDeletePointsFromBrush();	
-		}
-		else
-		{
-			AddSinglePointFromBrush();
-		}
-
-		bPaintOnTick = false;
-	}
-
-	if(bShiftPressedChanged)
-	{
-		if(UVolumetricBrushStampIndicator* VolumetricStampIndicator = Cast<UVolumetricBrushStampIndicator>(BrushStampIndicator))
-		{
-			if(UMaterialInstanceDynamic* Instance = Cast<UMaterialInstanceDynamic>(VolumetricStampIndicator->GetPreviewMesh()->GetActiveMaterial()))
-			{
-				if(bShiftPressedThisTick)
-				{
-					Instance->SetVectorParameterValue("IndicatorColor", FLinearColor::Red);
-				}
-				else
-				{
-					FLinearColor DefaultColor;
-					Instance->GetVectorParameterDefaultValue(FName("IndicatorColor"), DefaultColor);
-					Instance->SetVectorParameterValue("IndicatorColor", DefaultColor);
-				}
-			}
-		}
-	}
-
-	bShiftPressedLastTick = bShiftPressedThisTick;
-}
-
-void UPCGPaintTool::OnClickPress(const FInputDeviceRay& PressPos)
-{
-	Super::OnClickPress(PressPos);
-
-	bPaintOnTick = true;
-}
-
-void UPCGPaintTool::OnUpdateDrag(const FRay& Ray)
-{
-	Super::OnUpdateDrag(Ray);
-
-	bPaintOnTick = true;
-}
-
-void UPCGPaintTool::SetupBrushStampIndicator()
-{
-	if (!BrushStampIndicator)
-	{
-		// See USkinWeightsPaintTool::SetupBrushStampIndicator
-		FString VolumetricBrushIndicatorGizmoType = TEXT("VolumetricBrushIndicatorGizmoType");
-		// register and spawn brush indicator gizmo
-		GetToolManager()->GetPairedGizmoManager()->RegisterGizmoType(VolumetricBrushIndicatorGizmoType, NewObject<UVolumetricBrushStampIndicatorBuilder>());
-		BrushStampIndicator = GetToolManager()->GetPairedGizmoManager()->CreateGizmo<UVolumetricBrushStampIndicator>(VolumetricBrushIndicatorGizmoType, FString(), this);
-		if (UVolumetricBrushStampIndicator* VolumetricBrushIndicator = Cast<UVolumetricBrushStampIndicator>(BrushStampIndicator))
-		{
-			VolumetricBrushIndicator->MakeBrushIndicatorMesh(this, GetTargetWorld());
-		}
-	}
-}
-
-void UPCGPaintTool::UpdateBrushStampIndicator()
-{
-	if (BrushStampIndicator)
-	{
-		if (BrushEditBehavior.IsValid())
-		{
-			FLinearColor NewColor;
-			if(BrushEditBehavior->IsEditing())
-			{
-				NewColor = FLinearColor::White;
-			}
-			else
-			{
-				if(GetShiftToggle())
-				{
-					NewColor = FLinearColor::Red;
-				}
-				else
-				{
-					NewColor = FLinearColor::Green;
-				}
-			}
-			
-			BrushStampIndicator->LineColor = NewColor;	
-		}
-		
-		BrushStampIndicator->Update(BrushProperties->BrushRadius, LastBrushStamp.WorldPosition, LastBrushStamp.WorldNormal, BrushProperties->BrushFalloffAmount, BrushProperties->BrushStrength);
-	}
-}
-
-void UPCGPaintTool::ShutdownBrushStampIndicator()
-{
-	if (BrushStampIndicator)
-	{
-		FString VolumetricBrushIndicatorGizmoType = TEXT("VolumetricBrushIndicatorGizmoType");
-		
-		GetToolManager()->GetPairedGizmoManager()->DestroyGizmo(BrushStampIndicator);
-		BrushStampIndicator = nullptr;
-		GetToolManager()->GetPairedGizmoManager()->DeregisterGizmoType(VolumetricBrushIndicatorGizmoType);
-	}
-}
-
-double UPCGPaintTool::EstimateMaximumTargetDimension()
-{
-	// We return the target actor's max dimension
-	return ToolSettings->EditActor->GetComponentsBoundingBox().GetExtent().GetAbsMax();
-}
-
-void UPCGPaintTool::AddSinglePointFromBrush()
-{
-	UPCGPointArrayData* PointData = ToolSettings->GetTypedWorkingData<FPCGInteractiveToolWorkingData_PointArrayData>(ToolSettings->DataInstance)->GetPointArrayData();
-	
-	const int32 PointIndex = PointData->GetNumPoints();
-	PointData->SetNumPoints(PointIndex + 1);
-	
-	// Values to assign
-	const float PointSteepness = 1.0f;
-	const FTransform PointTransform = FTransform(LastBrushStamp.WorldPosition);
-	const FVector& Position = PointTransform.GetLocation();
-	const int32 PointSeed = PCGHelpers::ComputeSeed((int)Position.X, (int)Position.Y, (int)Position.Z);
-	const FBox LocalBounds = FBox(FVector(-CurrentBrushRadius), FVector(CurrentBrushRadius));
-	const FVector PointBoundsMin = LocalBounds.Min;
-	const FVector PointBoundsMax = LocalBounds.Max;
-	const int64 PointMetadataEntry = PointData->Metadata->AddEntry();
-
-	// SteepnessRange - Initialize and Allocate if needed 
-	const TConstPCGValueRange<float> ConstSteepnessRange = PointData->GetConstSteepnessValueRange();
-	TOptional<const float> SteepnessSingleValue = ConstSteepnessRange.GetSingleValue();
-	const bool bAllocateSteepness = SteepnessSingleValue.IsSet() && SteepnessSingleValue.GetValue() != PointSteepness;
-	TPCGValueRange<float> SteepnessRange = PointData->GetSteepnessValueRange(bAllocateSteepness);
-	
-	// TransformRange - Initialize and Allocate if needed 
-	const TConstPCGValueRange<FTransform> ConstTransformRange = PointData->GetConstTransformValueRange();
-	TOptional<const FTransform> TransformSingleValue = ConstTransformRange.GetSingleValue();
-	const bool bAllocateTransform = TransformSingleValue.IsSet() && !TransformSingleValue.GetValue().Equals(PointTransform);
-	TPCGValueRange<FTransform> TransformRange = PointData->GetTransformValueRange(bAllocateTransform);
-
-	// SeedRange - Initialize and Allocate if needed 
-	const TConstPCGValueRange<int32> ConstSeedRange = PointData->GetConstSeedValueRange();
-	TOptional<const int32> SeedSingleValue = ConstSeedRange.GetSingleValue();
-	const bool bAllocateSeed = SeedSingleValue.IsSet() && SeedSingleValue.GetValue() != PointSeed;
-	TPCGValueRange<int32> SeedRange = PointData->GetSeedValueRange(bAllocateSeed);
-
-	// BoundsMinRange - Initialize and Allocate if needed 
-	const TConstPCGValueRange<FVector> ConstBoundsMinRange = PointData->GetConstBoundsMinValueRange();
-	TOptional<const FVector> BoundsMinSingleValue = ConstBoundsMinRange.GetSingleValue();
-	const bool bAllocateBoundsMin = BoundsMinSingleValue.IsSet() && BoundsMinSingleValue.GetValue() != PointBoundsMin;
-	TPCGValueRange<FVector> BoundsMinRange = PointData->GetBoundsMinValueRange(bAllocateBoundsMin);
-		
-	// BoundsMaxRange - Initialize and Allocate if needed 
-	const TConstPCGValueRange<FVector> ConstBoundsMaxRange = PointData->GetConstBoundsMaxValueRange();
-	TOptional<const FVector> BoundsMaxSingleValue = ConstBoundsMaxRange.GetSingleValue();
-	const bool bAllocateBoundsMax = BoundsMaxSingleValue.IsSet() && BoundsMaxSingleValue.GetValue() != PointBoundsMax;
-	TPCGValueRange<FVector> BoundsMaxRange = PointData->GetBoundsMaxValueRange(bAllocateBoundsMax);
-
-	// MetadataEntryRange - Initialize and Allocate if needed 
-	const TConstPCGValueRange<int64> ConstMetadataEntryRange = PointData->GetConstMetadataEntryValueRange();
-	TOptional<const int64> MetadataEntrySingleValue = ConstMetadataEntryRange.GetSingleValue();
-	const bool bAllocateMetadataEntry = MetadataEntrySingleValue.IsSet() && MetadataEntrySingleValue.GetValue() != PointMetadataEntry;
-	TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange(bAllocateMetadataEntry);
-
-	// Assign values
-	SteepnessRange[PointIndex] = PointSteepness;
-	TransformRange[PointIndex] = PointTransform;
-	SeedRange[PointIndex] = PointSeed;
-	BoundsMinRange[PointIndex] = PointBoundsMin;
-	BoundsMaxRange[PointIndex] = PointBoundsMax;
-	MetadataEntryRange[PointIndex] = PointMetadataEntry;
-
-	FPCGAttributeIdentifier BrushSizeAttributeIdentifier;
-	BrushSizeAttributeIdentifier.Name = "BrushSize";
-	BrushSizeAttributeIdentifier.MetadataDomain = PointData->Metadata->GetConstDefaultMetadataDomain()->GetDomainID();
-	
-	FPCGMetadataAttribute<float>* BrushSizeAttribute = PointData->Metadata->FindOrCreateAttribute(BrushSizeAttributeIdentifier, 100.f, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/false, /*bOverwriteIfTypeMismatch=*/false);
-	if (BrushSizeAttribute)
-	{
-		BrushSizeAttribute->SetValue(PointMetadataEntry, CurrentBrushRadius);
-	}
-
-	FPCGAttributeIdentifier FalloffAttributeIdentifier;
-	FalloffAttributeIdentifier.Name = "BrushFalloff";
-	FalloffAttributeIdentifier.MetadataDomain = PointData->Metadata->GetConstDefaultMetadataDomain()->GetDomainID();
-	FPCGMetadataAttribute<float>* FalloffAttribute = PointData->Metadata->FindOrCreateAttribute(FalloffAttributeIdentifier, 100.f, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/false, /*bOverwriteIfTypeMismatch=*/false);
-	if (FalloffAttribute)
-	{
-		FalloffAttribute->SetValue(PointMetadataEntry, BrushProperties->BrushFalloffAmount);
-	}
-	
-
-	// @todo_pcg
-	// Instead of using a queue on timer, can we put this on another thread? Direct broadcasting takes too much perf on tick, timed queue results in delays
-
-	// GetToolData dynamically tracks the pointdata object and will rerun the graph when it changes
-	// To avoid doing this on tick, we queue up the changes
-	
-	FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
-	if(UE::PCG::EditorMode::Tool::CVarCommitPropertyChangedEventOnTimer.GetValueOnAnyThread())
-	{
-		ToolSettings->PropertyChangedEventQueue.Add(PointData, EmptyPropertyChangedEvent);
-	}
-	else
-	{
-		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(PointData, EmptyPropertyChangedEvent);
-	}
-}
-
-void UPCGPaintTool::TryDeletePointsFromBrush()
-{
-	auto DeletePointsFromDataInstance = [this](FName DataInstanceName)
-	{
-		UPCGPointArrayData* PointData = ToolSettings->GetTypedWorkingData<FPCGInteractiveToolWorkingData_PointArrayData>(DataInstanceName)->GetPointArrayData();
-		FSphere Sphere(LastBrushStamp.WorldPosition, CurrentBrushRadius);
-
-		TArray<FTransform> Transforms = PointData->GetTransformsCopy();
-		for(int32 Index = PointData->GetNumPoints() - 1; Index >= 0 ; --Index)
-		{
-			if(Sphere.IsInside(Transforms[Index].GetLocation()))
-			{
-				PointData->RemoveAt(Index);
-			}
-		}
-
-		FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
-		if(UE::PCG::EditorMode::Tool::CVarCommitPropertyChangedEventOnTimer.GetValueOnAnyThread())
-		{
-			ToolSettings->PropertyChangedEventQueue.Add(PointData, EmptyPropertyChangedEvent);
-		}
-		else
-		{
-			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(PointData, EmptyPropertyChangedEvent);
-		}
-	};
-	
-	if(ToolSettings->bErasePointsOfSelectedDataInstance)
-	{
-		DeletePointsFromDataInstance(ToolSettings->DataInstance);
-	}
-	else
-	{
-		for(const FName& DataInstanceName : ToolSettings->GetValidDataInstanceNamesForGraph())
-		{
-			DeletePointsFromDataInstance(DataInstanceName);
-		}
-	}
-	
+	// @todo_pcg: true once implemented
+	return false;
 }
 
 bool UPCGPaintToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
 {
-	return SceneState.TargetManager->CountSelectedAndTargetable(SceneState, GetTargetRequirements()) > 0;
+	return true;
 }
 
 UInteractiveTool* UPCGPaintToolBuilder::BuildTool(const FToolBuilderState& SceneState) const
 {
 	UPCGPaintTool* NewTool = NewObject<UPCGPaintTool>(SceneState.ToolManager);
-	
+
 	NewTool->SetToolInfo(
 	{
-		.ToolDisplayName = PCGPaintTool::Constants::ToolDisplayName,
+		.ToolDisplayName = PCGPaintTool::Constants::ToolName,
 		.ToolDisplayMessage = PCGPaintTool::Constants::ToolDescription,
 		.ToolIcon = FPCGEditorModeStyle::Get().GetBrush("PCGEditorMode.Tools.Paint")
 	});
 
-	UToolTarget* const Target = SceneState.TargetManager->BuildFirstSelectedTargetable(SceneState, GetTargetRequirements());
-	NewTool->SetTarget(Target);
-	NewTool->SetWorld(SceneState.World);
-
-	if(UE::PCG::EditorMode::Tool::BuildTool(NewTool) == false)
-	{
-		return nullptr;
-	}
-	
 	return NewTool;
-}
-
-const FToolTargetTypeRequirements& UPCGPaintToolBuilder::GetTargetRequirements() const
-{
-	static FToolTargetTypeRequirements TypeRequirements(UPrimitiveComponentBackedTarget::StaticClass());
-	return TypeRequirements;
 }
 
 #undef LOCTEXT_NAMESPACE

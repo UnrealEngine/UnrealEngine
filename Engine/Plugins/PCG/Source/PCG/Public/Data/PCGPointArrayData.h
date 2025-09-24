@@ -36,8 +36,7 @@ public:
 	
 	virtual int32 GetNumPoints() const override { return PointArray.GetNumPoints(); }
 	UE_API virtual void SetNumPoints(int32 InNumPoints, bool bInitializeValues = true) override;
-	UE_API void RemoveAt(int32 Index);
-	
+		
 	UE_API virtual void AllocateProperties(EPCGPointNativeProperties Properties) override;
 	UE_API virtual void FreeProperties(EPCGPointNativeProperties Properties) override;
 	UE_API virtual void MoveRange(int32 RangeStartIndex, int32 MoveToIndex, int32 NumElements) override;
@@ -63,7 +62,7 @@ public:
 	UE_API virtual FPCGPointSeed::ConstValueRange GetConstSeedValueRange() const override;
 	UE_API virtual FPCGPointMetadataEntry::ConstValueRange GetConstMetadataEntryValueRange() const override;
 	//~End UPCGBasePointData Interface
-
+		
 protected:
 	UE_API virtual void InitializeSpatialDataInternal(const FPCGInitializeFromDataParams& InParams) override;
 

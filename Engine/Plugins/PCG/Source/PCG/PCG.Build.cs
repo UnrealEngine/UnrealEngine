@@ -45,7 +45,6 @@ namespace UnrealBuildTool.Rules
 						"UnrealEd",
 						"Settings",
 						"SourceControl",
-						"InteractiveToolsFramework"
 					});
 			}
 

@@ -633,33 +633,6 @@ UPCGNode* UPCGGraph::FindNodeWithSettings(const UPCGSettingsInterface* InSetting
 	return NodeFound;
 }
 
-TArray<UPCGNode*> UPCGGraph::FindNodesWithSettings(const TSubclassOf<UPCGSettingsInterface> InSettingsClass, bool bRecursive) const
-{
-	TArray<UPCGNode*> Result;
-
-	auto FindNode = [&Result, InSettingsClass](UPCGNode* InNode)
-	{
-		if (InNode && InNode->GetSettingsInterface() && InNode->GetSettingsInterface()->GetClass() == InSettingsClass)
-		{
-			Result.AddUnique(InNode);
-		}
-
-		// Always return true so we never stop execution
-		return true;
-	};
-
-	if (bRecursive)
-	{
-		ForEachNodeRecursively(FindNode);
-	}
-	else
-	{
-		ForEachNode(FindNode);
-	}
-
-	return Result;
-}
-
 UPCGNode* UPCGGraph::FindNodeByTitleName(FName NodeTitle, bool bRecursive, const TSubclassOf<const UPCGSettings> OptionalClass) const
 {
 	UPCGNode* NodeFound = nullptr;

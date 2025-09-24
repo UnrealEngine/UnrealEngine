@@ -2,13 +2,13 @@
 
 #pragma once
 
+#include "EditorMode/Tools/PCGInteractiveTool.h"
 #include "EditorMode/Tools/PCGInteractiveToolBuilder.h"
 #include "EditorMode/Tools/PCGInteractiveToolCommon.h"
 #include "EditorMode/Tools/PCGInteractiveToolSettings.h"
 #include "EditorMode/Tools/Helpers/PCGEdModeSceneQueryHelpers.h"
 
 #include "BaseBehaviors/BehaviorTargetInterfaces.h"
-#include "Components/SplineComponent.h"
 
 #include "PCGDrawSplineTool.generated.h"
 
@@ -23,20 +23,21 @@ enum class EPCGDrawSplineDrawMode : uint8
 	FreeDraw UMETA(ToolTip = "Drag to place multiple points, with spacing controlled by Min Point Spacing.")
 };
 
-UCLASS(Abstract, BlueprintType)
-class PCGEDITOR_API UPCGInteractiveToolSettings_SplineBase : public UPCGInteractiveToolSettings
+UCLASS(BlueprintType)
+class PCGEDITOR_API UPCGDrawSplineToolSettings : public UPCGInteractiveToolSettings
 {
 	GENERATED_BODY()
 
 public:
-	UPCGInteractiveToolSettings_SplineBase();
-	
-	USplineComponent* GetWorkingSplineComponent(FName DataInstanceIdentifier) const;
-	TArray<USplineComponent*> GetWorkingSplineComponents() const;
-	
+	UPCGDrawSplineToolSettings();
+
+	// ~Begin UPCGInteractiveToolSettings interface
+	virtual FText GetToolTag() const override;
+	// ~End UPCGInteractiveToolSettings interface
+
 	UPROPERTY(EditAnywhere, Category = "Spline")
-	EPCGDrawSplineDrawMode DrawMode = EPCGDrawSplineDrawMode::FreeDraw;
-	
+	EPCGDrawSplineDrawMode DrawMode = EPCGDrawSplineDrawMode::TangentDrag;
+
 	/** Minimum world distance to cover while free drawing before a point will be generated. */
 	UPROPERTY(EditAnywhere, Category = "Spline", meta = (
 			ClampMin = 0,
@@ -53,35 +54,8 @@ public:
 	FName SplineName;
 };
 
-UCLASS(BlueprintType)
-class PCGEDITOR_API UPCGInteractiveToolSettings_Spline : public UPCGInteractiveToolSettings_SplineBase
-{
-	GENERATED_BODY()
-
-	
-protected:
-	virtual const UScriptStruct* GetWorkingDataType() const override;
-	virtual FName GetToolTag() const override;
-	virtual void OnWorkingDataInitialized(FPCGInteractiveToolWorkingData* WorkingData) const override;
-	virtual void OnPropertyModified(UObject* Object, FProperty* Property) override;
-public:
-	UPROPERTY(EditAnywhere, Category = "Spline")
-	bool bClosedSpline = false;
-};
-
-
-UCLASS(BlueprintType)
-class PCGEDITOR_API UPCGInteractiveToolSettings_SplineSurface : public UPCGInteractiveToolSettings_SplineBase
-{
-	GENERATED_BODY()
-
-protected:
-	virtual const UScriptStruct* GetWorkingDataType() const override;
-	virtual FName GetToolTag() const override;
-};
-
-UCLASS(Abstract, Experimental)
-class PCGEDITOR_API UPCGDrawSplineToolBase : public UInteractiveTool, public IClickBehaviorTarget, public IClickDragBehaviorTarget
+UCLASS(Experimental)
+class PCGEDITOR_API UPCGDrawSplineTool : public UPCGInteractiveTool, public IClickBehaviorTarget, public IClickDragBehaviorTarget
 {
 	GENERATED_BODY()
 
@@ -97,6 +71,11 @@ public:
 	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 	// ~End UInteractiveTool interface
 
+	// ~Begin UPCGInteractiveTool interface
+	virtual void OnRefresh() override;
+	virtual TSubclassOf<UPCGInteractiveToolSettings> GetSettingsClass() const override { return UPCGDrawSplineToolSettings::StaticClass(); }
+	// ~End UPCGInteractiveTool interface
+
 	// ~Begin IClickBehaviorTarget interface
 	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPosition) override;
 	virtual void OnClicked(const FInputDeviceRay& ClickPosition) override;
@@ -110,45 +89,26 @@ public:
 	virtual void OnTerminateDragSequence() override;
 	// ~End IClickDragBehaviorTarget interface
 
-	UPCGInteractiveToolSettings_SplineBase* GetSplineSettings() const;
+	void SetIsSplineSurface(const bool bInIsSplineSurface) { bIsSplineSurface = bInIsSplineSurface; }
+
+protected:
+	virtual void ApplyToolInternal() const override;
 private:
 	void AddSplinePoint(const FVector& HitLocation, const FVector& HitNormal) const;
 	FVector GetNewPointNormal(const FVector& HitNormal) const;
 
 	UPROPERTY(Instanced)
 	TObjectPtr<USingleClickOrDragInputBehavior> ClickOrDragBehavior = nullptr;
-	
+
+	UPROPERTY(Transient)
+	TObjectPtr<USplineComponent> WorkingSpline = nullptr;
+
 	PCG::EditorMode::Scene::FViewRayParams CachedRayParams{};
+	bool bIsSplineSurface = false;
 	bool bDrawTangentForPreviousPoint = false;
 	bool bFreeDrawPlacedPreviewPoint = false;
 	int32 FreeDrawStrokeStartIndex = 0;
-
-protected:
 	double CachedMinPointSpacingSquared = 0;
-};
-
-UCLASS(Experimental)
-class PCGEDITOR_API UPCGDrawSplineTool : public UPCGDrawSplineToolBase
-{
-	GENERATED_BODY()
-
-public:
-	virtual void Setup() override;
-public:
-	UPROPERTY(Transient)
-	TObjectPtr<UPCGInteractiveToolSettings_Spline> ToolSettings;
-};
-
-UCLASS(Experimental)
-class PCGEDITOR_API UPCGDrawSplineSurfaceTool : public UPCGDrawSplineToolBase
-{
-	GENERATED_BODY()
-
-public:
-	virtual void Setup() override;
-public:
-	UPROPERTY(Transient)
-	TObjectPtr<UPCGInteractiveToolSettings_SplineSurface> ToolSettings;
 };
 
 UCLASS(Transient)
@@ -160,8 +120,8 @@ public:
 	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 
-	void SetSplineToolClass(TSubclassOf<UPCGDrawSplineToolBase> InClass);
+	void SetIsSplineSurface(const bool bInIsSplineSurface) { bIsSplineSurface = bInIsSplineSurface; }
+
 private:
-	UPROPERTY()
-	TSubclassOf<UPCGDrawSplineToolBase> SplineToolClass;
+	bool bIsSplineSurface = false;
 };
