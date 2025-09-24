@@ -3273,6 +3273,11 @@ void FAudioDevice::VirtualizeInactiveLoops()
 			continue;
 		}
 
+		if (!ActiveSound->Sound)
+		{
+			continue;
+		}
+
 		ActiveSoundsToVirtualize.Add(ActiveSound);
 	}
 
