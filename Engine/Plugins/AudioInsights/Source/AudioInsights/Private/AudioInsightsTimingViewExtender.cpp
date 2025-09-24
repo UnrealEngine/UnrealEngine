@@ -13,6 +13,8 @@ namespace UE::Audio::Insights
 			TimingView = &InSession;
 		}
 
+		SystemControllingTime.Reset();
+
 		InSession.OnTimeMarkerChanged().AddRaw(this, &FAudioInsightsTimingViewExtender::OnTimeMarkerChanged);
 	}
 
@@ -36,6 +38,8 @@ namespace UE::Audio::Insights
 	void FAudioInsightsTimingViewExtender::ResetMessageProcessType()
 	{
 		CacheAndProcessMessageStatus = ECacheAndProcess::Latest;
+		SystemControllingTime.Reset();
+
 		OnTimeControlMethodReset.Broadcast();
 	}
 
@@ -44,8 +48,20 @@ namespace UE::Audio::Insights
 		return TraceDurationSeconds;
 	}
 
-	void FAudioInsightsTimingViewExtender::SetTimeMarker(const double Timestamp)
+	void FAudioInsightsTimingViewExtender::SetTimeMarker(const double Timestamp, const ESystemControllingTimeMarker ControllingSystem, TOptional<TRange<double>> InPlottingRange /*= TOptional<TRange<double>>()*/)
 	{
+		SystemControllingTime = ControllingSystem;
+		bUserInputDetected = true;
+
+		if (InPlottingRange.IsSet())
+		{
+			PlottingRange = InPlottingRange.GetValue();
+		}
+		else
+		{
+			PlottingRange = TRange<double>(Timestamp - 5.0, Timestamp);
+		}
+
 		// If you set the time marker on the TimingView, it will Broadcast OnTimingViewTimeMarkerChanged. Otherwise we gotta do it ourselves.
 		if (TimingView != nullptr)
 		{
@@ -61,6 +77,7 @@ namespace UE::Audio::Insights
 	{
 		if (AnalysisSession == nullptr)
 		{
+			bUserInputDetected = false;
 			return;
 		}
 		
@@ -71,7 +88,18 @@ namespace UE::Audio::Insights
 		// Scrub Audio Insights when all data is loaded in non-live sessions
 		if (AnalysisSession->IsAnalysisComplete() && bIsValidTime)
 		{
+			if (!bUserInputDetected)
+			{
+				SystemControllingTime = ESystemControllingTimeMarker::External;
+			}
+
 			OnTimingViewTimeMarkerChanged.Broadcast(InTimeMarker);
 		}
+		else
+		{
+			SystemControllingTime.Reset();
+		}
+
+		bUserInputDetected = false;
 	}
 } // namespace UE::Audio::Insights

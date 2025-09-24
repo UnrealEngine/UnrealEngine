@@ -216,10 +216,11 @@ namespace UE::Audio::Insights
 
 		const FAudioEventLogEditorCommands& Commands = FAudioEventLogEditorCommands::Get();
 
+		CommandList->MapAction(Commands.GetResetInspectTimestampCommand(), FExecuteAction::CreateLambda([this]() { ResetInspectTimestamp(); }));
+
 #if WITH_EDITOR
 		CommandList->MapAction(Commands.GetBrowseCommand(), FExecuteAction::CreateLambda([this]() { BrowseToAsset(); }));
 		CommandList->MapAction(Commands.GetEditCommand(), FExecuteAction::CreateLambda([this]() { OpenAsset(); }));
-		CommandList->MapAction(Commands.GetResetInspectTimestampCommand(), FExecuteAction::CreateLambda([this]() { ResetInspectTimestamp(); }));
 
 		CommandList->MapAction(
 			Commands.GetAutoStopCachingWhenLastInCacheCommand(),
@@ -958,33 +959,7 @@ namespace UE::Audio::Insights
 		if (SelectInfo != ESelectInfo::Type::Direct)
 		{
 			FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
-			AudioInsightsModule.GetTimingViewExtender().SetTimeMarker(SelectedEventLogEntry.Timestamp);
-
-#if WITH_EDITOR
-			if (AutoStopCachingMode == EAutoStopCachingMode::OnInspect)
-			{
-				AudioInsightsModule.GetTimingViewExtender().StopCachingAndProcessingNewMessages();
-				bAutoScroll = false;
-			}
-			else if (AutoStopCachingMode == EAutoStopCachingMode::WhenInLastChunk)
-			{
-				if (TimestampIsInChunkMarkedToDelete(SelectedEventLogEntry.Timestamp))
-				{
-					AudioInsightsModule.GetTimingViewExtender().StopCachingAndProcessingNewMessages();
-					bAutoScroll = false;
-				}
-				else if (AudioInsightsModule.GetTimingViewExtender().GetMessageCacheAndProcessingStatus() != ECacheAndProcess::None)
-				{
-					AudioInsightsModule.GetTimingViewExtender().StopProcessingNewMessages();
-				}
-			}
-			else
-			{
-				AudioInsightsModule.GetTimingViewExtender().StopProcessingNewMessages();
-			}
-#else
-			bAutoScroll = false;
-#endif	// WITH_EDITOR
+			AudioInsightsModule.GetTimingViewExtender().SetTimeMarker(SelectedEventLogEntry.Timestamp, ESystemControllingTimeMarker::EventLog);
 		}
 	}
 
@@ -1296,12 +1271,39 @@ namespace UE::Audio::Insights
 	{
 		using namespace AudioEventLogPrivate;
 
+#if WITH_EDITOR
+		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
+
+		if (AutoStopCachingMode == EAutoStopCachingMode::OnInspect)
+		{
+			AudioInsightsModule.GetTimingViewExtender().StopCachingAndProcessingNewMessages();
+			bAutoScroll = false;
+		}
+		else if (AutoStopCachingMode == EAutoStopCachingMode::WhenInLastChunk)
+		{
+			if (TimestampIsInChunkMarkedToDelete(InTimeMarker))
+			{
+				AudioInsightsModule.GetTimingViewExtender().StopCachingAndProcessingNewMessages();
+				bAutoScroll = false;
+			}
+			else if (AudioInsightsModule.GetTimingViewExtender().GetMessageCacheAndProcessingStatus() != ECacheAndProcess::None)
+			{
+				AudioInsightsModule.GetTimingViewExtender().StopProcessingNewMessages();
+			}
+		}
+		else
+		{
+			AudioInsightsModule.GetTimingViewExtender().StopProcessingNewMessages();
+		}
+#endif // WITH_EDITOR
+
+		bAutoScroll = false;
+
 		if (!FilteredEntriesListView.IsValid())
 		{
 			return;
 		}
 
-#if !WITH_EDITOR
 		// We assume the data entries are in timestamp order (earliest to latest)
 		for (int32 Index = 0; Index < DataViewEntries.Num(); ++Index)
 		{
@@ -1338,7 +1340,6 @@ namespace UE::Audio::Insights
 				FilteredEntriesListView->SetSelection(Entry);
 			}
 		}
-#endif // !WITH_EDITOR
 	}
 
 	void FAudioEventLogDashboardViewFactory::UpdateCacheMessageProcessMethod()

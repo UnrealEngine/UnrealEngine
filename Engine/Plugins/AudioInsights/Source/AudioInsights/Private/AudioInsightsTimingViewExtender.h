@@ -3,6 +3,8 @@
 
 #include "Delegates/Delegate.h"
 #include "Insights/ITimingViewExtender.h"
+#include "Math/Range.h"
+#include "Misc/Optional.h"
 
 namespace Insights
 {
@@ -24,6 +26,13 @@ namespace UE::Audio::Insights
 		None					// Do not cache or process any new messages
 	};
 
+	enum class ESystemControllingTimeMarker
+	{
+		EventLog = 0,
+		PlotsWidget,
+		External
+	};
+
 	class  FAudioInsightsTimingViewExtender : public UE::Insights::Timing::ITimingViewExtender
 	{
 	public:
@@ -33,14 +42,16 @@ namespace UE::Audio::Insights
 		virtual void Tick(UE::Insights::Timing::ITimingViewSession& InSession, const TraceServices::IAnalysisSession& InAnalysisSession) override;
 
 		ECacheAndProcess GetMessageCacheAndProcessingStatus() const { return CacheAndProcessMessageStatus; }
+		TOptional<ESystemControllingTimeMarker> TryGetSystemControllingTimeMarker() const { return SystemControllingTime; }
 
 		void StopProcessingNewMessages() { CacheAndProcessMessageStatus = ECacheAndProcess::CacheLatestNoProcess; }
 		void StopCachingAndProcessingNewMessages() { CacheAndProcessMessageStatus = ECacheAndProcess::None; }
 		void ResetMessageProcessType();
 
 		double GetCurrentDurationSeconds() const;
+		TRange<double> GetPlottingRange() const { return PlottingRange; }
 
-		void SetTimeMarker(const double Timestamp);
+		void SetTimeMarker(const double Timestamp, const ESystemControllingTimeMarker ControllingSystem, TOptional<TRange<double>> InPlottingRange = TOptional<TRange<double>>());
 
 		DECLARE_MULTICAST_DELEGATE_OneParam(FOnTimingViewTimeMarkerChanged, double /*TimeMarker*/);
 		FOnTimingViewTimeMarkerChanged OnTimingViewTimeMarkerChanged;
@@ -55,6 +66,9 @@ namespace UE::Audio::Insights
 		UE::Insights::Timing::ITimingViewSession* TimingView = nullptr;
 
 		ECacheAndProcess CacheAndProcessMessageStatus = ECacheAndProcess::Latest;
+		TOptional<ESystemControllingTimeMarker> SystemControllingTime;
+		TRange<double> PlottingRange { 0.0, 5.0 };
 		double TraceDurationSeconds = 0.0;
+		bool bUserInputDetected = false;
 	};
 } // namespace UE::Audio::Insights
