@@ -53,7 +53,7 @@ namespace AJA
 		{
 		}
 
-		bool DeviceConnection::SyncThreadInfoThread::WaitForVerticalInterrupt(DeviceConnection* InDeviceConnection, ChannelInfo* InChannelInfo)
+		bool DeviceConnection::SyncThreadInfoThread::WaitForVerticalInterrupt(DeviceConnection* InDeviceConnection, ChannelInfo* InChannelInfo, uint32& OutSyncCount)
 		{
 			assert(InDeviceConnection);
 			assert(InChannelInfo);
@@ -82,6 +82,7 @@ namespace AJA
 						bSecondCountValid = InDeviceConnection->GetCard()->GetOutputVerticalInterruptCount(AfterCount, InChannelInfo->Channel);
 					} while (bFirstCountValid && bSecondCountValid && BeforeCount == AfterCount && bResult);
 				}
+				OutSyncCount = AfterCount;
 			}
 
 			return bResult;
@@ -120,8 +121,11 @@ namespace AJA
 		bool DeviceConnection::SyncThreadInfoThread::ThreadLoop()
 		{
 			// do the wait
-			bWaitResult = WaitForVerticalInterrupt(DeviceConnectionPtr, ChannelInfoPtr);
+			uint32 NewSyncCount = 0;
+			bWaitResult = WaitForVerticalInterrupt(DeviceConnectionPtr, ChannelInfoPtr, NewSyncCount);
 			SyncCondition.notify_all();
+
+			OnVerticalInterruptDelegate.Broadcast(NewSyncCount);
 
 			return true;
 		}
@@ -706,6 +710,47 @@ namespace AJA
 			assert(Commands.Size() == 0);
 
 			CommandThread.Kill(-1);
+		}
+
+		FDelegateHandle DeviceConnection::SetOnInterruptEvent(NTV2Channel InChannel, AJA::Private::DeviceConnection::FOnVerticalInterrupt::FDelegate OnInterrupt)
+		{
+			FDelegateHandle DelegateHandle;
+
+			AJAAutoLock Lock(&ChannelInfoLock);
+			auto FoundIt = std::find_if(std::begin(ChannelInfos), std::end(ChannelInfos), [=](const ChannelInfo* Info) { return Info->Channel == InChannel; });
+
+			if (FoundIt != std::end(ChannelInfos))
+			{
+				ChannelInfo* FoundChannel = *FoundIt;
+
+				if (FoundChannel->SyncThread)
+				{
+					DelegateHandle = FoundChannel->SyncThread->OnVerticalInterrupt().Add(MoveTemp(OnInterrupt));
+				}
+				else
+				{
+					UE_LOG(LogAjaCore, Error, TEXT("No sync thread available when calling SetOnInterruptEvent."));
+				}
+			}
+
+			return DelegateHandle;
+		}
+
+		void DeviceConnection::ClearOnInterruptEvent(NTV2Channel InChannel, FDelegateHandle DelegateHandle)
+		{
+			AJAAutoLock Lock(&ChannelInfoLock);
+			auto FoundIt = std::find_if(std::begin(ChannelInfos), std::end(ChannelInfos), [=](const ChannelInfo* Info) { return Info->Channel == InChannel; });
+			if (FoundIt == std::end(ChannelInfos))
+			{
+				return;
+			}
+
+			ChannelInfo* FoundChannel = *FoundIt;
+
+			if (FoundChannel->SyncThread)
+			{
+				FoundChannel->SyncThread->OnVerticalInterrupt().Remove(DelegateHandle);
+			}
 		}
 
 		bool DeviceConnection::WaitForInputOrOutputInterrupt(NTV2Channel InChannel, int32_t InRepeatCount, EInterruptType InInterrupt)
