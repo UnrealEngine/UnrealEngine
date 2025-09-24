@@ -26,7 +26,7 @@ namespace UE::Chaos::ClothAsset
 		//~ Begin ::Chaos::FSimulationEditorExtender Interface
 		virtual FName GetSectionName() const override;
 		virtual FText GetSectionHeadingText() const override;
-		virtual const ::Chaos::FClothVisualizationNoGC* GetClothVisualization(const IClothingSimulationInterface* Simulation) const override;
+		virtual const ::Chaos::FClothVisualizationNoGC* GetClothVisualization(const IClothingSimulation* Simulation) const override;
 		//~ End ::Chaos::FSimulationEditorExtender Interface
 	};
 }

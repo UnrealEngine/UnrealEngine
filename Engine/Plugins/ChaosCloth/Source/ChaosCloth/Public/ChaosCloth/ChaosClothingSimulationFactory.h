@@ -11,8 +11,8 @@ class UChaosClothingSimulationFactory final : public UClothingSimulationFactory
 {
 	GENERATED_BODY()
 public:
-	CHAOSCLOTH_API virtual IClothingSimulationInterface* CreateSimulation() const override;
-	CHAOSCLOTH_API virtual void DestroySimulation(IClothingSimulationInterface* InSimulation) const override;
+	CHAOSCLOTH_API virtual IClothingSimulation* CreateSimulation() override;
+	CHAOSCLOTH_API virtual void DestroySimulation(IClothingSimulation* InSimulation) override;
 	CHAOSCLOTH_API virtual bool SupportsAsset(const UClothingAssetBase* InAsset) const override;
 
 	CHAOSCLOTH_API virtual bool SupportsRuntimeInteraction() const override;

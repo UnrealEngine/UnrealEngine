@@ -37,7 +37,7 @@ private:
 
 	//~ Begin UClothingSimulationInteractor Interface
 	virtual void CreateClothingInteractor(const UClothingAssetBase* ClothingAsset, int32 ClothingId) override;
-	virtual void Sync(IClothingSimulationInterface* InSimulation, const IClothingSimulationContext* InContext) override;
+	virtual void Sync(IClothingSimulation* InSimulation, IClothingSimulationContext* InContext) override;
 
 	virtual void PhysicsAssetUpdated() override;
 	virtual void ClothConfigUpdated() override;

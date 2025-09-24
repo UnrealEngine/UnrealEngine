@@ -9,12 +9,13 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosClothingSimulationFactory)
 
-IClothingSimulationInterface* UChaosClothingSimulationFactory::CreateSimulation() const
+IClothingSimulation* UChaosClothingSimulationFactory::CreateSimulation()
 {
-	return new Chaos::FClothingSimulation();
+	IClothingSimulation* Simulation = new Chaos::FClothingSimulation();
+	return Simulation;
 }
 
-void UChaosClothingSimulationFactory::DestroySimulation(IClothingSimulationInterface* InSimulation) const
+void UChaosClothingSimulationFactory::DestroySimulation(IClothingSimulation* InSimulation)
 {
 	delete InSimulation;
 }

@@ -16,7 +16,7 @@ void UClothingSimulationInteractorNv::ClothConfigUpdated()
 {
 }
 
-void UClothingSimulationInteractorNv::Sync(IClothingSimulationInterface* InSimulation, const IClothingSimulationContext* InContext)
+void UClothingSimulationInteractorNv::Sync(IClothingSimulation* InSimulation, IClothingSimulationContext* InContext)
 {
 }
 
