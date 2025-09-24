@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "AjaCoreModule.h"
+#include "Misc/FrameRate.h"
 
 #define MSWindows 1
 #define AJA_WINDOWS 1
@@ -106,6 +107,7 @@ namespace AJA
 			static EAjaHDRMetadataLuminance ConvertFromAjaHDRLuminance(NTV2HDRLuminance AjaHDRLuminance);
 			
 			static NTV2FrameRate ConvertToFrameRate(uint32_t InNumerator, uint32_t InDenominator);
+			static FFrameRate ConvertToUnrealFramerate(NTV2VideoFormat InVideoFormat);
 			static TimecodeFormat ConvertToTimecodeFormat(NTV2VideoFormat InVideoFormat);
 
 			static bool TryVideoFormatIndexToNTV2VideoFormat(FAJAVideoFormat InVideoFormatIndex, NTV2VideoFormat& OutFoundVideoFormat);

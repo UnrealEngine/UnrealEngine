@@ -33,6 +33,7 @@ namespace AJA
 			static const uint32_t NumberOfFrameToAquire = 4;
 			static const uint32_t NumberOfFrameForAutoCirculate = NumberOfFrameToAquire;
 			static const uint32_t InvalidFrameBufferIndex = 0xFFFFFFFF;
+			DECLARE_TS_MULTICAST_DELEGATE_OneParam(FOnVerticalInterrupt, uint32 /*NewSyncCount*/);
 
 		private:
 			struct ChannelInfo;
@@ -42,6 +43,8 @@ namespace AJA
 			{
 			public:
 				SyncThreadInfoThread(DeviceConnection* InDeviceConnection, ChannelInfo* InChannelInfo);
+				/** Delegate triggered whenever the VBI count has increased. */
+				FOnVerticalInterrupt& OnVerticalInterrupt() { return OnVerticalInterruptDelegate; }
 
 			private:
 				ChannelInfo* ChannelInfoPtr;
@@ -50,9 +53,10 @@ namespace AJA
 				std::mutex SyncMutex;
 				std::condition_variable SyncCondition;
 				volatile bool bWaitResult;
+				FOnVerticalInterrupt OnVerticalInterruptDelegate;
 
 			public:
-				bool WaitForVerticalInterrupt(DeviceConnection* InDeviceConnection, ChannelInfo* InChannelInfo);
+				bool WaitForVerticalInterrupt(DeviceConnection* InDeviceConnection, ChannelInfo* InChannelInfo, uint32& OutSyncCount);
 				static bool IsCurrentField(DeviceConnection* InDeviceConnection, ChannelInfo* InChannelInfo, NTV2FieldID InFieldId = NTV2_FIELD0);
 				bool Wait_ExternalThread();
 				virtual bool ThreadLoop() override;
@@ -104,6 +108,13 @@ namespace AJA
 				InputField,
 				Auto,
 			};
+
+			/**
+			 * Set a callback to be invoked whenever the card sends a vertical interrupt signal.
+			 * @return a valid Delegate if the delegate was set correctly.
+			 */
+			FDelegateHandle SetOnInterruptEvent(NTV2Channel InChannel, AJA::Private::DeviceConnection::FOnVerticalInterrupt::FDelegate OnInterrupt);
+			void ClearOnInterruptEvent(NTV2Channel InChannel, FDelegateHandle DelegateHandle);
 			bool WaitForInputOrOutputInterrupt(NTV2Channel InChannel, int32_t InRepeatCount = 1, EInterruptType InInterrupt = EInterruptType::Auto);
 			bool WaitForInputOrOutputInputField(NTV2Channel InChannel, int32_t InRepeatCount, NTV2FieldID& OutInputField);
 			NTV2VideoFormat GetVideoFormat(NTV2Channel InChannel);

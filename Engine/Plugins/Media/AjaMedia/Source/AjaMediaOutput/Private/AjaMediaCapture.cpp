@@ -806,7 +806,7 @@ void UAjaMediaCapture::OnRHIResourceCaptured_AnyThread(const FCaptureBaseData& I
 		
 		AJA::AJAOutputFrameBufferData FrameBuffer;
 		FrameBuffer.Timecode = Timecode;
-		FrameBuffer.FrameIdentifier = InBaseData.SourceFrameNumber;
+		FrameBuffer.FrameIdentifier = InBaseData.SourceFrameNumberRenderThread;
 
 		bool bSetVideoResult = false;
 		{

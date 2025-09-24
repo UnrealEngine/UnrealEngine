@@ -251,6 +251,26 @@ namespace AJA
 			return NTV2_FRAMERATE_UNKNOWN;
 		}
 
+		FFrameRate Helpers::ConvertToUnrealFramerate(NTV2VideoFormat InVideoFormat)
+		{
+			FFrameRate Result;
+			switch (::GetNTV2FrameRateFromVideoFormat(InVideoFormat))
+			{
+			case NTV2_FRAMERATE_6000:	Result = FFrameRate(60,1);	break;
+			case NTV2_FRAMERATE_5994:	Result = FFrameRate(60000,1001);	break;
+			case NTV2_FRAMERATE_4800:	Result = FFrameRate(48,1);	break;
+			case NTV2_FRAMERATE_4795:	Result = FFrameRate(48000, 1001);	break;
+			case NTV2_FRAMERATE_3000:	Result = FFrameRate(30,1);	break;
+			case NTV2_FRAMERATE_2997:	Result = FFrameRate(30000, 1001);	break;
+			case NTV2_FRAMERATE_2500:	Result = FFrameRate(25, 1);	break;
+			case NTV2_FRAMERATE_2400:	Result = FFrameRate(24, 1);	break;
+			case NTV2_FRAMERATE_2398:	Result = FFrameRate(24000, 1001);	break;
+			case NTV2_FRAMERATE_5000:	Result = FFrameRate(50, 1);	break;
+			default:					break;
+			}
+			return Result;
+		}
+
 		TimecodeFormat Helpers::ConvertToTimecodeFormat(NTV2VideoFormat InVideoFormat)
 		{
 			TimecodeFormat Result = kTCFormatUnknown;
