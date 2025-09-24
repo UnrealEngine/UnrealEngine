@@ -52,7 +52,8 @@ void FPCGInteractiveToolSettingsDetails::CustomizeDetails(IDetailLayoutBuilder& 
 	}
 	
 	IDetailCategoryBuilder& CategoryBuilder = DetailBuilder.EditCategory("PCG");
-	if(ToolSettings.IsValid() && ToolSettings->GraphInstance != nullptr && ToolSettings->GraphInstance->GetUserParametersStruct()->GetNumPropertiesInBag() > 0)
+	UPCGGraphInstance* GraphInstance = ToolSettings.IsValid() ? ToolSettings->GetGraphInstance() : nullptr;
+	if(GraphInstance != nullptr && GraphInstance->GetUserParametersStruct()->GetNumPropertiesInBag() > 0)
 	{
 		TArray<TSharedRef<IPropertyHandle>> PropertyHandles;
 		CategoryBuilder.GetDefaultProperties(PropertyHandles);
@@ -62,10 +63,10 @@ void FPCGInteractiveToolSettingsDetails::CustomizeDetails(IDetailLayoutBuilder& 
 			CategoryBuilder.AddProperty(PropertyHandle);
 
 			// We add the parameters right behind the graph property
-			if(PropertyHandle->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGInteractiveToolSettings, TargetGraph))
-			{			
+			if(PropertyHandle->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGInteractiveToolSettings, ToolGraph))
+			{
 				IDetailPropertyRow* PropertyRow = CategoryBuilder.AddExternalObjectProperty(
-				{ToolSettings->GraphInstance}, 
+				{GraphInstance}, 
 				GET_MEMBER_NAME_CHECKED(UPCGGraphInstance, ParametersOverrides),
 				 EPropertyLocation::Default,
 				 FAddPropertyParams());
@@ -86,9 +87,12 @@ void FPCGInteractiveToolSettingsDetails::Rebuild(UObject* Object, const FPropert
 {
 	if(Object == ToolSettings)
 	{
-		if(PropertyChangedChainEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGInteractiveToolSettings, TargetGraph))
+		if(PropertyChangedChainEvent.Property && PropertyChangedChainEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGInteractiveToolSettings, ToolGraph))
 		{
-			DetailLayoutBuilder.Pin()->ForceRefreshDetails();
+			if(DetailLayoutBuilder.IsValid())
+			{
+				DetailLayoutBuilder.Pin()->ForceRefreshDetails();
+			}
 		}
 	}
 }

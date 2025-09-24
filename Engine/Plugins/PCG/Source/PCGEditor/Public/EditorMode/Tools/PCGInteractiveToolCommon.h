@@ -7,13 +7,6 @@
 #include "PCGInteractiveToolCommon.generated.h"
 
 UENUM()
-enum class EPCGToolInteractionMode : uint8
-{
-	CreateNewActor,
-	AddToSelectedActor
-};
-
-UENUM()
 enum class EPCGToolDrawTargetOffset : uint8
 {
 	// Drawn points will be at the hit location.
