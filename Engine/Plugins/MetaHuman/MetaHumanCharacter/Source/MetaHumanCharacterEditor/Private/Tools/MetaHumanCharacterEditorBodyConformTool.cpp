@@ -10,7 +10,6 @@
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "InteractiveToolManager.h"
 #include "ToolTargetManager.h"
-#include "DNAUtils.h"
 #include "Editor/EditorEngine.h"
 #include "Misc/ScopedSlowTask.h"
 #include "DNAUtils.h"
@@ -184,13 +183,12 @@ void UMetaHumanCharacterImportBodyDNAProperties::Import()
 		UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 		check(Character);
 
-		EImportErrorCode ErrorCode = UMetaHumanCharacterEditorSubsystem::Get()->ImportFromBodyDna(Character, DNAReader.ToSharedRef(), ImportOptions);
 		TSharedPtr<IDNAReader> HeadDNA;
 		if (FPaths::FileExists(HeadDNAFile.FilePath))
 		{
 			HeadDNA = ReadDNAFromFile(HeadDNAFile.FilePath);
 		}
-		?		UE::MetaHuman::Analytics::RecordConformBodyFromDnaEvent(Character);
+		UE::MetaHuman::Analytics::RecordConformBodyFromDnaEvent(Character);
 		EImportErrorCode ErrorCode = UMetaHumanCharacterEditorSubsystem::Get()->ImportFromBodyDna(Character, DNAReader.ToSharedRef(), HeadDNA, ImportOptions);
 
 
