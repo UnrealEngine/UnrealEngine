@@ -564,9 +564,6 @@ static Eigen::ComputationInfo PreprocessSearchIndexPCAData(FSearchIndex& SearchI
 #if WITH_EDITORONLY_DATA
 	SearchIndex.PCAExplainedVarianceEditorOnly = 0.f;
 #endif
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	SearchIndex.PCAExplainedVariance = 0.f;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	SearchIndex.PCAValues.Reset();
 	SearchIndex.Mean.Reset();
@@ -648,17 +645,12 @@ static Eigen::ComputationInfo PreprocessSearchIndexPCAData(FSearchIndex& SearchI
 				AccumulatedVariance += EigenValues[Indexer[PCAComponentIndex]];
 			}
 
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			// @todo: move this code under WITH_EDITORONLY_DATA once SearchIndex.PCAExplainedVariance has been removed
+#if WITH_EDITORONLY_DATA
 			// calculating the total variance knowing that eigen values measure variance along the principal components:
 			const float TotalVariance = EigenValues.sum();
 			// and explained variance as ratio between AccumulatedVariance and TotalVariance: https://ro-che.info/articles/2017-12-11-pca-explained-variance
-			SearchIndex.PCAExplainedVariance = TotalVariance > UE_KINDA_SMALL_NUMBER ? AccumulatedVariance / TotalVariance : 0.f;
-
-#if WITH_EDITORONLY_DATA
-			SearchIndex.PCAExplainedVarianceEditorOnly = SearchIndex.PCAExplainedVariance;
+			SearchIndex.PCAExplainedVarianceEditorOnly = TotalVariance > UE_KINDA_SMALL_NUMBER ? AccumulatedVariance / TotalVariance : 0.f;
 #endif // WITH_EDITORONLY_DATA
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			MapPCAValues = CenteredValues * PCAProjectionMatrix;
 
@@ -1396,13 +1388,6 @@ static void CompareSearchIndex(const FSearchIndex& A, const FSearchIndex& B, con
 		StringBuilder.Append(TEXT("PCAExplainedVarianceEditorOnly mismatch\n"));
 	}
 #endif // WITH_EDITORONLY_DATA
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (A.PCAExplainedVariance != B.PCAExplainedVariance)
-	{
-		StringBuilder.Append(TEXT("PCAExplainedVariance mismatch\n"));
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 #endif // ENABLE_ANIM_DEBUG

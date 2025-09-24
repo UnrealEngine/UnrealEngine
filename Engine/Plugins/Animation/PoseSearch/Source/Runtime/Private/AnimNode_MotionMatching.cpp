@@ -231,12 +231,6 @@ void FAnimNode_MotionMatching::UpdateAssetPlayer(const FAnimationUpdateContext& 
 				// const casting here is safe since we're in the thread owning the pose history, and it's the correct place to update the previously selected poses
 				const_cast<FPoseIndicesHistory*>(PoseIndicesHistory)->Update(SearchResult, DeltaTime, PoseReselectHistory);
 			}
-
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			MotionMatchingState.CurrentSearchResult = SearchResult;
-			MotionMatchingState.WantedPlayRate = WantedPlayRate;
-			MotionMatchingState.bJumpedToPose = MotionMatchingState.SearchResult.SelectedAnim && !MotionMatchingState.SearchResult.bIsContinuingPoseSearch;
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		float DesiredPlayRate = MotionMatchingState.SearchResult.WantedPlayRate * PlayRateMultiplier;

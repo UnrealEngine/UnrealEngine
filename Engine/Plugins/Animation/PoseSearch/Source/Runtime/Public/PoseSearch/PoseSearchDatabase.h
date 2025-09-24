@@ -59,8 +59,6 @@ struct FPoseSearchDatabaseAnimationAssetBase
 	virtual ~FPoseSearchDatabaseAnimationAssetBase() = default;
 	virtual UObject* GetAnimationAsset() const { return nullptr; }
 	
-	UE_DEPRECATED(5.6, "Use other signatures")
-	virtual float GetPlayLength() const { return GetPlayLength(FVector::ZeroVector); }
 	UE_API virtual float GetPlayLength(const FVector& BlendParameters) const;
 
 	virtual int32 GetNumRoles() const { return 1; }
@@ -68,8 +66,6 @@ struct FPoseSearchDatabaseAnimationAssetBase
 	UE_API virtual UAnimationAsset* GetAnimationAssetForRole(const UE::PoseSearch::FRole& Role) const;
 	UE_API virtual FTransform GetRootTransformOriginForRole(const UE::PoseSearch::FRole& Role) const;
 #if WITH_EDITOR
-	UE_DEPRECATED(5.6, "GetFrameAtTime is no longer supported")
-	UE_API virtual int32 GetFrameAtTime(float Time) const;
 	UE_API virtual bool IsSkeletonCompatible(TObjectPtr<const UPoseSearchSchema> InSchema) const;
 	// Experimental, this feature might be removed without warning, not for production use
 	UE_API virtual USkeletalMesh* GetPreviewMeshForRole(const UE::PoseSearch::FRole& Role) const;
@@ -93,8 +89,6 @@ struct FPoseSearchDatabaseAnimationAssetBase
 	virtual void SetSamplingRange(const FFloatInterval& NewRange) { }
 	UE_API virtual FFloatInterval GetEffectiveSamplingRange(const FVector& BlendParameters) const;
 	
-	UE_DEPRECATED(5.6, "Use other signatures")
-	UE_API FFloatInterval GetEffectiveSamplingRange() const;
 	static UE_API FFloatInterval GetEffectiveSamplingRange(float PlayLength, const FFloatInterval& SamplingRange);
 
 	UE_API virtual int64 GetEditorMemSize() const;
@@ -190,11 +184,6 @@ struct FPoseSearchDatabaseAnimationAsset : public FPoseSearchDatabaseAnimationAs
 	UE_API virtual FFloatInterval GetEffectiveSamplingRange(const FVector& BlendParameters) const override;
 	UE_API virtual void IterateOverSamplingParameter(const TFunction<void(const FVector& BlendParameters)>& ProcessSamplingParameter) const override;
 	virtual void SetSamplingRange(const FFloatInterval& NewRange) override { SamplingRange = NewRange; }
-
-	UE_DEPRECATED(5.6, "Use IterateOverSamplingParameter to iterate over all the sampling parameters for the blend space")
-	UE_API void GetBlendSpaceParameterSampleRanges(int32& HorizontalBlendNum, int32& VerticalBlendNum) const;
-	UE_DEPRECATED(5.6, "Use IterateOverSamplingParameter to iterate over all the sampling parameters for the blend space")
-	UE_API FVector BlendParameterForSampleRanges(int32 HorizontalBlendIndex, int32 VerticalBlendIndex) const;
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
@@ -325,11 +314,6 @@ struct UE_DEPRECATED(5.7, "Use FPoseSearchDatabaseAnimationAsset instead. To con
 	UE_API virtual FFloatInterval GetEffectiveSamplingRange(const FVector& BlendParameters) const override;
 	UE_API virtual void IterateOverSamplingParameter(const TFunction<void(const FVector& BlendParameters)>& ProcessSamplingParameter) const override;
 	virtual void SetSamplingRange(const FFloatInterval& NewRange) override { SamplingRange = NewRange; }
-
-	UE_DEPRECATED(5.6, "Use IterateOverSamplingParameter to iterate over all the sampling parameters for the blend space")
-	UE_API void GetBlendSpaceParameterSampleRanges(int32& HorizontalBlendNum, int32& VerticalBlendNum) const;
-	UE_DEPRECATED(5.6, "Use IterateOverSamplingParameter to iterate over all the sampling parameters for the blend space")
-	UE_API FVector BlendParameterForSampleRanges(int32 HorizontalBlendIndex, int32 VerticalBlendIndex) const;
 #endif // WITH_EDITORONLY_DATA
 
 	UE_API virtual UObject* GetAnimationAsset() const override;
@@ -646,11 +630,6 @@ public:
 	UE_API const UE::PoseSearch::FSearchIndex& GetSearchIndex() const;
 	
 	UE_API bool GetSkipSearchIfPossible() const;
-
-	UE_DEPRECATED(5.6, "Use SearchIndexAsset.GetPoseIndexFromTime instead")
-	// given RealTimeInSeconds in seconds (not a normalized time, so for blend spaces needs to be multiplied by the 
-	// blendspace length given the blend parameters). it'll return the associated pose index
-	UE_API int32 GetPoseIndexFromTime(float RealTimeInSeconds, const UE::PoseSearch::FSearchIndexAsset& SearchIndexAsset) const;
 
 	// given an AnimationAsset, a normalized time AnimationAssetTime (in [0-1] range for blend spaces), and mirror state bMirrored
 	// will retrieve the associated pose index from this database closest in distance to BlendParameters.

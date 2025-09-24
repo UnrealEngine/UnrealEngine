@@ -194,12 +194,6 @@ struct FPoseSearchBlueprintResult
 {
 	GENERATED_BODY()
 
-#if WITH_EDITORONLY_DATA
-	// Deprecated in 5.6. Use "SelectedAnim" property instead
-	UPROPERTY(Transient, meta = (DeprecatedProperty, DeprecationMessage = "Use SelectedAnim instead"))
-	TObjectPtr<const UObject> SelectedAnimation_DEPRECATED = nullptr;
-#endif // WITH_EDITORONLY_DATA
-
 	// selected animation selected by the motion matching alghoritm that matches the query (trajectory + historical pose) the best
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
 	TObjectPtr<UObject> SelectedAnim = nullptr;

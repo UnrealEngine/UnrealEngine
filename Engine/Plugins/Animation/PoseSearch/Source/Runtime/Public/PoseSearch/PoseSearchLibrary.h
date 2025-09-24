@@ -67,36 +67,15 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Reset the state to a default state using the current Database
-	UE_DEPRECATED(5.6, "Use other Reset signatures instead")
-	void Reset(const FTransform& ComponentTransform);
-
-	// Reset the state to a default state using the current Database
 	POSESEARCH_API void Reset();
 
-	UE_DEPRECATED(5.6, "Use CurrentSearchResult.UpdateWithNormalizedTime or CurrentSearchResult.UpdateWithRealTime instead")
-	POSESEARCH_API void AdjustAssetTime(float AssetTime);
-
-	UE_DEPRECATED(5.6, "This API is deprecated and it'll be made private")
-	POSESEARCH_API void UpdateWantedPlayRate(const UE::PoseSearch::FSearchContext& SearchContext, const FFloatInterval& PlayRate, float TrajectorySpeedMultiplier, const FPoseSearchEvent& EventToSearch /*= FPoseSearchEvent()*/);
-
 	FVector GetEstimatedFutureRootMotionVelocity() const;
-
-	UE_DEPRECATED(5.6, "Use SearchResult instead")
-	UE::PoseSearch::FSearchResult CurrentSearchResult;
 
 	UPROPERTY(Transient)
 	FPoseSearchBlueprintResult SearchResult;
 
 	// Time since the last pose jump (real time in seconds, not a normalized time)
 	float ElapsedPoseSearchTime = 0.f;
-
-	UE_DEPRECATED(5.6, "Use SearchResult.WantedPlayRate instead")
-	// wanted PlayRate to have the selected animation playing at the estimated requested speed from the query.
-	float WantedPlayRate = 1.f;
-
-	// true if a new animation has been selected
-	UE_DEPRECATED(5.6, "Derive this value via 'CurrentSearchResult.IsValid() && !CurrentSearchResult.bIsContinuingPoseSearch' if needed")
-	bool bJumpedToPose = false;
 
 	UE_DEPRECATED(5.7, "this property has been moved into the pose history. Use IPoseHistory::GetPoseIndicesHistory to access it")
 	UE::PoseSearch::FPoseIndicesHistory PoseIndicesHistory;
@@ -179,31 +158,6 @@ class UPoseSearchLibrary : public UBlueprintFunctionLibrary
 		float ElapsedPoseSearchTime,
 		float WantedPlayRate,
 		EPoseSearchInterruptMode InterruptMode);
-
-	UE_DEPRECATED(5.6, "Use TraceMotionMatching with different signature instead.")
-	static void TraceMotionMatching(
-		UE::PoseSearch::FSearchContext& SearchContext,
-		const UE::PoseSearch::FSearchResult& SearchResult,
-		float ElapsedPoseSearchTime,
-		float DeltaTime,
-		bool bSearch,
-		float WantedPlayRate)
-	{
-		TraceMotionMatching(SearchContext, SearchResult, ElapsedPoseSearchTime, DeltaTime, bSearch, WantedPlayRate, EPoseSearchInterruptMode::DoNotInterrupt);
-	}
-
-	UE_DEPRECATED(5.6, "Use TraceMotionMatching with different signature instead.")
-	static void TraceMotionMatching(
-		UE::PoseSearch::FSearchContext& SearchContext,
-		FMotionMatchingState& CurrentState,
-		float DeltaTime,
-		bool bSearch,
-		float RecordingTime)
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		TraceMotionMatching(SearchContext, CurrentState.CurrentSearchResult, CurrentState.ElapsedPoseSearchTime, DeltaTime, bSearch, CurrentState.WantedPlayRate, EPoseSearchInterruptMode::DoNotInterrupt);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 
 public:
@@ -241,40 +195,6 @@ public:
 		bool bDebugDrawCurResult = false,
 		const FPoseSearchEvent& EventToSearch = FPoseSearchEvent());
 	
-	UE_DEPRECATED(5.6, "Use MotionMatch API instead")
-	static UE_API void UpdateMotionMatchingState(
-		const UObject* AnimContext,
-		const UE::PoseSearch::IPoseHistory* PoseHistory,
-		const TConstArrayView<TObjectPtr<const UPoseSearchDatabase>> Databases,
-		float DeltaTime,
-		const FFloatInterval& PoseJumpThresholdTime,
-		float PoseReselectHistory,
-		float SearchThrottleTime,
-		const FFloatInterval& PlayRate,
-		FMotionMatchingState& InOutMotionMatchingState,
-		EPoseSearchInterruptMode InterruptMode,
-		bool bShouldUseCachedChannelData,
-		bool bDebugDrawQuery = false,
-		bool bDebugDrawCurResult = false,
-		const FPoseSearchEvent& EventToSearch = FPoseSearchEvent());
-	
-	UE_DEPRECATED(5.6, "Use MotionMatch API instead")
-	static UE_API void UpdateMotionMatchingState(
-		const FAnimationUpdateContext& Context,
-		const TArray<TObjectPtr<const UPoseSearchDatabase>>& Databases,
-		float BlendTime,
-		int32 MaxActiveBlends,
-		const FFloatInterval& PoseJumpThresholdTime,
-		float PoseReselectHistory,
-		float SearchThrottleTime,
-		const FFloatInterval& PlayRate,
-		FMotionMatchingState& InOutMotionMatchingState,
-		EPoseSearchInterruptMode InterruptMode = EPoseSearchInterruptMode::DoNotInterrupt,
-		bool bShouldSearch = true,
-		bool bShouldUseCachedChannelData = true,
-		bool bDebugDrawQuery = false,
-		bool bDebugDrawCurResult = false);
-
 	/**
 	* Implementation of the core motion matching algorithm
 	*
@@ -293,16 +213,6 @@ public:
 		const FName PoseHistoryName,
 		const FPoseSearchContinuingProperties ContinuingProperties,
 		const FPoseSearchFutureProperties Future,
-		FPoseSearchBlueprintResult& Result);
-
-	UE_DEPRECATED(5.6, "Use other MotionMatch signatures instead")
-	static UE_API void MotionMatch(
-		const TArrayView<UAnimInstance*> AnimInstances,
-		const TArrayView<const UE::PoseSearch::FRole> Roles,
-		const TArrayView<const UObject*> AssetsToSearch,
-		const FName PoseHistoryName,
-		const FPoseSearchContinuingProperties& ContinuingProperties,
-		const FPoseSearchFutureProperties& Future,
 		FPoseSearchBlueprintResult& Result);
 
 	// deprecate in favor of MotionMatch with the FSearchResults parameter once we settle on FSearchResults API signatures

@@ -574,28 +574,11 @@ namespace UE::PoseSearch
 //////////////////////////////////////////////////////////////////////////
 // FMotionMatchingState
 
-void FMotionMatchingState::Reset(const FTransform& ComponentTransform)
-{
-	Reset();
-}
-
 void FMotionMatchingState::Reset()
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	bJumpedToPose = false;
-	WantedPlayRate = 1.f;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	SearchResult = FPoseSearchBlueprintResult();
 	// Set the elapsed time to INFINITY to trigger a search right away
 	ElapsedPoseSearchTime = std::numeric_limits<float>::infinity();
-}
-
-void FMotionMatchingState::AdjustAssetTime(float AssetTime)
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	CurrentSearchResult.UpdateWithNormalizedTime(AssetTime);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 FVector FMotionMatchingState::GetEstimatedFutureRootMotionVelocity() const
@@ -616,13 +599,6 @@ FVector FMotionMatchingState::GetEstimatedFutureRootMotionVelocity() const
 	}
 
 	return FVector::ZeroVector;
-}
-
-void FMotionMatchingState::UpdateWantedPlayRate(const UE::PoseSearch::FSearchContext& SearchContext, const FFloatInterval& PlayRate, float TrajectorySpeedMultiplier, const FPoseSearchEvent& EventToSearch)
-{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	WantedPlayRate = CalculateWantedPlayRate(CurrentSearchResult, SearchContext, PlayRate, TrajectorySpeedMultiplier, EventToSearch);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -895,80 +871,6 @@ void UPoseSearchLibrary::TraceMotionMatching(
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
 
 void UPoseSearchLibrary::UpdateMotionMatchingState(
-	const FAnimationUpdateContext& Context,
-	const TArray<TObjectPtr<const UPoseSearchDatabase>>& Databases,
-	float BlendTime,
-	int32 MaxActiveBlends,
-	const FFloatInterval& PoseJumpThresholdTime,
-	float PoseReselectHistory,
-	float SearchThrottleTime,
-	const FFloatInterval& PlayRate,
-	FMotionMatchingState& InOutMotionMatchingState,
-	EPoseSearchInterruptMode InterruptMode,
-	bool bShouldSearch,
-	bool bShouldUseCachedChannelData,
-	bool bDebugDrawQuery,
-	bool bDebugDrawCurResult)
-{
-	using namespace UE::PoseSearch;
-
-	if (Databases.IsEmpty())
-	{
-		Context.LogMessage(
-			EMessageSeverity::Error,
-			LOCTEXT("NoDatabases", "No database assets provided for motion matching."));
-		return;
-	}
-
-	const IPoseHistory* PoseHistory = nullptr;
-	if (const FPoseHistoryProvider* PoseHistoryProvider = Context.GetMessage<FPoseHistoryProvider>())
-	{
-		PoseHistory = &PoseHistoryProvider->GetPoseHistory();
-	}
-
-	check(Context.AnimInstanceProxy);
-	FChooserEvaluationContext AnimContext(Context.AnimInstanceProxy->GetAnimInstanceObject());
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UpdateMotionMatchingState(&AnimContext, PoseHistory, Databases, Context.GetDeltaTime(),
-		PoseJumpThresholdTime, PoseReselectHistory, bShouldSearch ? SearchThrottleTime : UE_BIG_NUMBER, PlayRate, InOutMotionMatchingState,
-		InterruptMode, bShouldUseCachedChannelData, bDebugDrawQuery, bDebugDrawCurResult);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-void UPoseSearchLibrary::UpdateMotionMatchingState(
-	const UObject* AnimContext,
-	const UE::PoseSearch::IPoseHistory* PoseHistory,
-	const TConstArrayView<TObjectPtr<const UPoseSearchDatabase>> Databases,
-	float DeltaTime,
-	const FFloatInterval& PoseJumpThresholdTime,
-	float PoseReselectHistory,
-	float SearchThrottleTime,
-	const FFloatInterval& PlayRate,
-	FMotionMatchingState& InOutMotionMatchingState,
-	EPoseSearchInterruptMode InterruptMode,
-	bool bShouldUseCachedChannelData,
-	bool bDebugDrawQuery,
-	bool bDebugDrawCurResult,
-	const FPoseSearchEvent& EventToSearch)
-{
-	FChooserEvaluationContext Context(const_cast<UObject*>(AnimContext));
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UpdateMotionMatchingState(&Context,
-		PoseHistory,
-		Databases,
-		DeltaTime,
-		PoseJumpThresholdTime,
-		PoseReselectHistory,
-		SearchThrottleTime,
-		PlayRate,
-		InOutMotionMatchingState,
-		InterruptMode,
-		bShouldUseCachedChannelData,
-		bDebugDrawQuery, bDebugDrawCurResult);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-void UPoseSearchLibrary::UpdateMotionMatchingState(
 	FChooserEvaluationContext* AnimContext,
 	const UE::PoseSearch::IPoseHistory* PoseHistory,
 	const TConstArrayView<TObjectPtr<const UPoseSearchDatabase>> Databases,
@@ -1110,11 +1012,6 @@ void UPoseSearchLibrary::UpdateMotionMatchingState(
 
 	InOutMotionMatchingState.SearchResult.InitFrom(SearchResult, WantedPlayRate);
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	InOutMotionMatchingState.WantedPlayRate = WantedPlayRate;
-	InOutMotionMatchingState.CurrentSearchResult = SearchResult;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 #if UE_POSE_SEARCH_TRACE_ENABLED
 	TraceMotionMatching(SearchContext, SearchResult, InOutMotionMatchingState.ElapsedPoseSearchTime, DeltaTime, bSearch, InOutMotionMatchingState.SearchResult.WantedPlayRate, InterruptMode);
 #endif // UE_POSE_SEARCH_TRACE_ENABLED
@@ -1183,78 +1080,44 @@ void UPoseSearchLibrary::MotionMatch(
 	const FPoseSearchFutureProperties Future,
 	FPoseSearchBlueprintResult& Result)
 {
-	using namespace UE::PoseSearch;
-
-	FMemMark Mark(FMemStack::Get());
-
-	TArray<UAnimInstance*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimInstances;
-	AnimInstances.Add(AnimInstance);
-
-	TArray<FName, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> Roles;
-	Roles.Add(DefaultRole);
-
-	TArray<const UObject*>& AssetsToSearchConst = reinterpret_cast<TArray<const UObject*>&>(AssetsToSearch);
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	MotionMatch(AnimInstances, Roles, AssetsToSearchConst, PoseHistoryName, ContinuingProperties, Future, Result);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-}
-
-void UPoseSearchLibrary::MotionMatch(
-	const TArrayView<UAnimInstance*> AnimInstances,
-	const TArrayView<const UE::PoseSearch::FRole> Roles,
-	const TArrayView<const UObject*> AssetsToSearch,
-	const FName PoseHistoryName,
-	const FPoseSearchContinuingProperties& ContinuingProperties,
-	const FPoseSearchFutureProperties& Future,
-	FPoseSearchBlueprintResult& Result)
-{
-	using namespace UE::Anim;
+	//using namespace UE::Anim;
 	using namespace UE::PoseSearch;
 
 	Result = FPoseSearchBlueprintResult();
 
-	if (AnimInstances.IsEmpty() || AnimInstances.Num() != Roles.Num())
+	if (!AnimInstance)
 	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchLibrary::MotionMatch - invalid input AnimInstances or Roles"));
+		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchLibrary::MotionMatch - null AnimInstances"));
 		return;
 	}
-	
-	for (UAnimInstance* AnimInstance : AnimInstances)
-	{
-		if (!AnimInstance)
-		{
-			UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchLibrary::MotionMatch - null AnimInstances"));
-			return;
-		}
 
-		if (!AnimInstance->CurrentSkeleton)
-		{
-			UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchLibrary::MotionMatch - null AnimInstances->CurrentSkeleton"));
-			return;
-		}
+	if (!AnimInstance->CurrentSkeleton)
+	{
+		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchLibrary::MotionMatch - null AnimInstances->CurrentSkeleton"));
+		return;
 	}
 
 	FMemMark Mark(FMemStack::Get());
 
 	TArray<const IPoseHistory*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> PoseHistories;
-	TArray<const UObject*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimContexts;
-	for (UAnimInstance* AnimInstance : AnimInstances)
+	if (const FAnimNode_PoseSearchHistoryCollector_Base* PoseHistoryNode = FindPoseHistoryNode(PoseHistoryName, AnimInstance))
 	{
-		if (const FAnimNode_PoseSearchHistoryCollector_Base* PoseHistoryNode = FindPoseHistoryNode(PoseHistoryName, AnimInstance))
-		{
-			PoseHistories.Add(&PoseHistoryNode->GetPoseHistory());
-		}
-
-		AnimContexts.Add(AnimInstance);
+		PoseHistories.Add(&PoseHistoryNode->GetPoseHistory());
 	}
-
-	if (PoseHistories.Num() != AnimInstances.Num())
+	else
 	{
 		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchLibrary::MotionMatch - Couldn't find pose history with name '%s'"), *PoseHistoryName.ToString());
 		return;
 	}
 
-	const FSearchResult SearchResult = MotionMatch(AnimContexts, Roles, PoseHistories, AssetsToSearch, ContinuingProperties, Future, FPoseSearchEvent());
+	TArray<const UObject*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimContexts;
+	AnimContexts.Add(AnimInstance);
+
+	TArray<FName, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> Roles;
+	Roles.Add(DefaultRole);
+
+	TArray<const UObject*>& AssetsToSearchConst = reinterpret_cast<TArray<const UObject*>&>(AssetsToSearch);
+	const FSearchResult SearchResult = MotionMatch(AnimContexts, Roles, PoseHistories, AssetsToSearchConst, ContinuingProperties, Future, FPoseSearchEvent());
 	if (SearchResult.IsValid())
 	{
 		const UPoseSearchDatabase* Database = SearchResult.Database.Get();

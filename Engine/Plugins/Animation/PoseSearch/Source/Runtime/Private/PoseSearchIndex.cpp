@@ -225,6 +225,7 @@ FArchive& operator<<(FArchive& Ar, FSearchIndexAsset& IndexAsset)
 	return Ar;
 }
 
+#if WITH_EDITORONLY_DATA
 //////////////////////////////////////////////////////////////////////////
 // FSearchStats
 void FSearchStats::Reset()
@@ -252,6 +253,7 @@ FArchive& operator<<(FArchive& Ar, FSearchStats& Stats)
 	Ar << Stats.MaxAcceleration;
 	return Ar;
 }
+#endif // WITH_EDITORONLY_DATA
 
 //////////////////////////////////////////////////////////////////////////
 // FEventDataCollector
@@ -393,9 +395,9 @@ FSearchIndexBase::FSearchIndexBase()
 	, Assets()
 	, EventData()
 	, MinCostAddend(-MAX_FLT)
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+#if WITH_EDITORONLY_DATA
 	, Stats()
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
 {
 }
 
@@ -411,9 +413,9 @@ FSearchIndexBase::FSearchIndexBase(const FSearchIndexBase& Other)
 	, Assets(Other.Assets)
 	, EventData(Other.EventData)
 	, MinCostAddend(Other.MinCostAddend)
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+#if WITH_EDITORONLY_DATA
 	, Stats(Other.Stats)
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
 {
 }
 
@@ -425,9 +427,9 @@ FSearchIndexBase::FSearchIndexBase(FSearchIndexBase&& Other)
 	, Assets(MoveTemp(Other.Assets))
 	, EventData(MoveTemp(Other.EventData))
 	, MinCostAddend(MoveTemp(Other.MinCostAddend))
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+#if WITH_EDITORONLY_DATA
 	, Stats(MoveTemp(Other.Stats))
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
 {
 }
 
@@ -485,9 +487,9 @@ void FSearchIndexBase::Reset()
 	Assets.Reset();
 	EventData.Reset();
 	MinCostAddend = -MAX_FLT;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+#if WITH_EDITORONLY_DATA
 	Stats.Reset();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif // WITH_EDITORONLY_DATA
 }
 
 void FSearchIndexBase::PruneDuplicateValues(float SimilarityThreshold, int32 DataCardinality, bool bDoNotGenerateValuesVectorToPoseIndexes)
@@ -563,17 +565,17 @@ void FSearchIndexBase::AllocateData(int32 DataCardinality, int32 NumPoses)
 
 bool FSearchIndexBase::operator==(const FSearchIndexBase& Other) const
 {
-	return
-		Values == Other.Values &&
-		ValuesVectorToPoseIndexes == Other.ValuesVectorToPoseIndexes &&
-		PoseMetadata == Other.PoseMetadata &&
-		bAnyBlockTransition == Other.bAnyBlockTransition &&
-		Assets == Other.Assets &&
-		EventData == Other.EventData &&
-		MinCostAddend == Other.MinCostAddend &&
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Stats == Other.Stats;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	return Values == Other.Values
+		&& ValuesVectorToPoseIndexes == Other.ValuesVectorToPoseIndexes
+		&& PoseMetadata == Other.PoseMetadata
+		&& bAnyBlockTransition == Other.bAnyBlockTransition
+		&& Assets == Other.Assets
+		&& EventData == Other.EventData
+		&& MinCostAddend == Other.MinCostAddend
+#if WITH_EDITORONLY_DATA
+		&& Stats == Other.Stats
+#endif // WITH_EDITORONLY_DATA
+		;
 }
 
 FArchive& operator<<(FArchive& Ar, FSearchIndexBase& Index)
@@ -585,9 +587,14 @@ FArchive& operator<<(FArchive& Ar, FSearchIndexBase& Index)
 	Ar << Index.Assets;
 	Ar << Index.EventData;
 	Ar << Index.MinCostAddend;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	Ar << Index.Stats;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
+#if WITH_EDITORONLY_DATA
+	if (!Ar.IsFilterEditorOnly())
+	{
+		Ar << Index.Stats;
+	}
+#endif // WITH_EDITORONLY_DATA
+
 	return Ar;
 }
 
@@ -606,9 +613,6 @@ FSearchIndex::FSearchIndex(const FSearchIndex& Other)
 	, DeviationEditorOnly(Other.DeviationEditorOnly)
 	, PCAExplainedVarianceEditorOnly(Other.PCAExplainedVarianceEditorOnly)
 	#endif
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	, PCAExplainedVariance(Other.PCAExplainedVariance)
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	check(!PCAValues.IsEmpty() || KDTree.DataSource.PointCount == 0);
 	KDTree.DataSource.Data = PCAValues.IsEmpty() ? nullptr : PCAValues.GetData();
@@ -627,9 +631,6 @@ FSearchIndex::FSearchIndex(FSearchIndex&& Other)
 	, DeviationEditorOnly(MoveTemp(Other.DeviationEditorOnly))
 	, PCAExplainedVarianceEditorOnly(MoveTemp(Other.PCAExplainedVarianceEditorOnly))
 	#endif
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	, PCAExplainedVariance(MoveTemp(Other.PCAExplainedVariance))
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 	check(!PCAValues.IsEmpty() || KDTree.DataSource.PointCount == 0);
 	KDTree.DataSource.Data = PCAValues.IsEmpty() ? nullptr : PCAValues.GetData();
@@ -869,25 +870,6 @@ void FSearchIndex::PruneDuplicatePCAValues(float SimilarityThreshold, int32 Numb
 	}
 }
 
-TArray<float> FSearchIndex::GetPoseValuesSafe(int32 PoseIdx) const
-{
-	TArray<float> PoseValues;
-	if (PoseIdx >= 0 && PoseIdx < GetNumPoses())
-	{
-		if (IsValuesEmpty())
-		{
-			const int32 NumDimensions = GetNumDimensions();
-			PoseValues.SetNumUninitialized(NumDimensions);
-			GetReconstructedPoseValues(PoseIdx, PoseValues);
-		}
-		else
-		{
-			PoseValues = GetPoseValues(PoseIdx);
-		}
-	}
-	return PoseValues;
-}
-
 TConstArrayView<float> FSearchIndex::GetPoseValuesSafe(int32 PoseIdx, TArray<float>& BufferUsedForReconstruction) const
 {
 	if (PoseIdx < 0 || PoseIdx >= GetNumPoses())
@@ -923,16 +905,6 @@ TConstArrayView<float> FSearchIndex::GetPCAPoseValues(int32 PCAValuesVectorIdx) 
 
 	const int32 ValueOffset = PCAValuesVectorIdx * NumberOfPrincipalComponents;
 	return MakeArrayView(&PCAValues[ValueOffset], NumberOfPrincipalComponents);
-}
-
-FPoseSearchCost FSearchIndex::ComparePoses(int32 PoseIdx, float ContinuingPoseCostBias, TConstArrayView<float> PoseValues, TConstArrayView<float> QueryValues) const
-{
-	return FPoseSearchCost(CompareFeatureVectors<false>(PoseValues, QueryValues, WeightsSqrt), PoseMetadata[PoseIdx].GetCostAddend(), ContinuingPoseCostBias, 0.f);
-}
-
-FPoseSearchCost FSearchIndex::CompareAlignedPoses(int32 PoseIdx, float ContinuingPoseCostBias, TConstArrayView<float> PoseValues, TConstArrayView<float> QueryValues) const
-{
-	return FPoseSearchCost(CompareFeatureVectors<true>(PoseValues, QueryValues, WeightsSqrt), PoseMetadata[PoseIdx].GetCostAddend(), ContinuingPoseCostBias, 0.f);
 }
 
 void FSearchIndex::GetPoseToPCAValuesVectorIndexes(TArray<uint32>& PoseToPCAValuesVectorIndexes) const
@@ -985,9 +957,6 @@ bool FSearchIndex::operator==(const FSearchIndex& Other) const
 		&& Mean == Other.Mean
 		&& KDTree == Other.KDTree
 		&& VPTree == Other.VPTree
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		&& PCAExplainedVariance == Other.PCAExplainedVariance
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #if WITH_EDITORONLY_DATA
 		&& DeviationEditorOnly == Other.DeviationEditorOnly
 		&& PCAExplainedVarianceEditorOnly == Other.PCAExplainedVarianceEditorOnly
@@ -1007,10 +976,6 @@ FArchive& operator<<(FArchive& Ar, FSearchIndex& Index)
 	Ar << Index.VPTree;
 
 	Serialize(Ar, Index.KDTree, Index.PCAValues.GetData());
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	Ar << Index.PCAExplainedVariance;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if WITH_EDITORONLY_DATA
 	if (!Ar.IsFilterEditorOnly())

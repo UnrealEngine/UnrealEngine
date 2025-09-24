@@ -398,19 +398,6 @@ float FPoseSearchDatabaseAnimationAssetBase::GetPlayLength(const FVector& BlendP
 }
 
 #if WITH_EDITOR
-int32 FPoseSearchDatabaseAnimationAssetBase::GetFrameAtTime(float Time) const
-{
-	if (const UAnimSequenceBase* SequenceBase = Cast<UAnimSequenceBase>(GetAnimationAsset()))
-	{
-		return SequenceBase->GetFrameAtTime(Time);
-	}
-
-	// estimating the frame for blend spaces in a non precise way. Anyways this method is deprecated and should not be used
-	const float RealAssetTime = GetPlayLength(FVector::ZeroVector);
-	const FFrameRate& DefaultFrameRate = UAnimationSettings::Get()->GetDefaultFrameRate();
-	return DefaultFrameRate.AsFrameTime(RealAssetTime).RoundToFrame().Value;
-}
-
 bool FPoseSearchDatabaseAnimationAssetBase::IsSkeletonCompatible(TObjectPtr<const UPoseSearchSchema> InSchema) const
 {
 	if (InSchema)
@@ -498,11 +485,6 @@ int64 FPoseSearchDatabaseAnimationAssetBase::GetEditorMemSize() const
 FFloatInterval FPoseSearchDatabaseAnimationAssetBase::GetEffectiveSamplingRange(const FVector& BlendParameters) const
 {
 	return GetEffectiveSamplingRange(GetPlayLength(BlendParameters), GetSamplingRange());
-}
-
-FFloatInterval FPoseSearchDatabaseAnimationAssetBase::GetEffectiveSamplingRange() const
-{
-	return GetEffectiveSamplingRange(GetPlayLength(FVector::ZeroVector), GetSamplingRange());
 }
 
 FFloatInterval FPoseSearchDatabaseAnimationAssetBase::GetEffectiveSamplingRange(float PlayLength, const FFloatInterval& SamplingRange)
@@ -822,73 +804,6 @@ void FPoseSearchDatabaseBlendSpace::IterateOverSamplingParameter(const TFunction
 	}
 }
 
-void FPoseSearchDatabaseBlendSpace::GetBlendSpaceParameterSampleRanges(int32& HorizontalBlendNum, int32& VerticalBlendNum) const
-{
-	check(BlendSpace);
-
-	if (bUseSingleSample)
-	{
-		HorizontalBlendNum = 1;
-		VerticalBlendNum = 1;
-	}
-	else if (bUseGridForSampling)
-	{
-		HorizontalBlendNum = BlendSpace->GetBlendParameter(0).GridNum + 1;
-		VerticalBlendNum = BlendSpace->IsA<UBlendSpace1D>() ? 1 : BlendSpace->GetBlendParameter(1).GridNum + 1;
-	}
-	else
-	{
-		HorizontalBlendNum = FMath::Max(NumberOfHorizontalSamples, 1);
-		VerticalBlendNum = BlendSpace->IsA<UBlendSpace1D>() ? 1 : FMath::Max(NumberOfVerticalSamples, 1);
-	}
-
-	check(HorizontalBlendNum >= 1 && VerticalBlendNum >= 1);
-}
-
-FVector FPoseSearchDatabaseBlendSpace::BlendParameterForSampleRanges(int32 HorizontalBlendIndex, int32 VerticalBlendIndex) const
-{
-	check(BlendSpace);
-
-	if (bUseSingleSample)
-	{
-		check(HorizontalBlendIndex == 0 && VerticalBlendIndex == 0);
-		return FVector(BlendParamX, BlendParamY, 0.f);
-	}
-	
-	const bool bWrapInputOnHorizontalAxis = BlendSpace->GetBlendParameter(0).bWrapInput;
-	const bool bWrapInputOnVerticalAxis = BlendSpace->GetBlendParameter(1).bWrapInput;
-
-	int32 HorizontalBlendNum, VerticalBlendNum;
-	GetBlendSpaceParameterSampleRanges(HorizontalBlendNum, VerticalBlendNum);
-
-	if (bWrapInputOnHorizontalAxis)
-	{
-		++HorizontalBlendNum;
-	}
-
-	if (bWrapInputOnVerticalAxis)
-	{
-		++VerticalBlendNum;
-	}
-
-	const float HorizontalBlendMin = BlendSpace->GetBlendParameter(0).Min;
-	const float HorizontalBlendMax = BlendSpace->GetBlendParameter(0).Max;
-
-	const float VerticalBlendMin = BlendSpace->GetBlendParameter(1).Min;
-	const float VerticalBlendMax = BlendSpace->GetBlendParameter(1).Max;
-
-	return FVector(
-		HorizontalBlendNum > 1 ? 
-			HorizontalBlendMin + (HorizontalBlendMax - HorizontalBlendMin) * 
-			((float)HorizontalBlendIndex) / (HorizontalBlendNum - 1) : 
-		HorizontalBlendMin,
-		VerticalBlendNum > 1 ? 
-			VerticalBlendMin + (VerticalBlendMax - VerticalBlendMin) * 
-			((float)VerticalBlendIndex) / (VerticalBlendNum - 1) : 
-		VerticalBlendMin,
-		0.f);
-}
-
 #endif // WITH_EDITORONLY_DATA
 
 //////////////////////////////////////////////////////////////////////////
@@ -1134,11 +1049,6 @@ const UE::PoseSearch::FSearchIndex& UPoseSearchDatabase::GetSearchIndex() const
 	// making sure the search index is consistent. if it fails the calling code hasn't been protected by FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildIndex
 	check(Schema && !SearchIndexPrivate.IsEmpty() && SearchIndexPrivate.GetNumDimensions() == Schema->SchemaCardinality);
 	return SearchIndexPrivate;
-}
-
-int32 UPoseSearchDatabase::GetPoseIndexFromTime(float RealTimeInSeconds, const UE::PoseSearch::FSearchIndexAsset& SearchIndexAsset) const
-{
-	return SearchIndexAsset.GetPoseIndexFromTime(RealTimeInSeconds, Schema->SampleRate);
 }
 
 int32 UPoseSearchDatabase::GetPoseIndex(const UObject* AnimationAsset, float AnimationAssetTime, bool bMirrored, const FVector& BlendParameters) const

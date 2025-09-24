@@ -10,16 +10,12 @@ struct FPoseSearchCost
 	GENERATED_BODY()
 public:
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// Note: We need to explicitly disable warnings on these constructors/operators for clang to be happy with deprecated variables
-	// this is a requirement for clang to compile without warnings.
 	FPoseSearchCost() = default;
 	~FPoseSearchCost() = default;
 	FPoseSearchCost(const FPoseSearchCost&) = default;
 	FPoseSearchCost(FPoseSearchCost&&) = default;
 	FPoseSearchCost& operator=(const FPoseSearchCost&) = default;
 	FPoseSearchCost& operator=(FPoseSearchCost&&) = default;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FPoseSearchCost(float DissimilarityCost, float InNotifyCostAddend, float InContinuingPoseCostAddend, float InContinuingInteractionCostAddend = 0.f)
 		: TotalCost(DissimilarityCost + InNotifyCostAddend + InContinuingPoseCostAddend + InContinuingInteractionCostAddend)
@@ -27,9 +23,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, NotifyCostAddend(InNotifyCostAddend)
 		, ContinuingPoseCostAddend(InContinuingPoseCostAddend)
 		, ContinuingInteractionCostAddend(InContinuingInteractionCostAddend)
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		, CostAddend(InNotifyCostAddend + InContinuingPoseCostAddend + InContinuingInteractionCostAddend)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITORONLY_DATA
 	{
 	}
@@ -37,9 +30,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	static bool IsCostValid(const float Cost) { return Cost != MAX_flt; }
 	bool IsValid() const { return IsCostValid(TotalCost); }
 	
-	UE_DEPRECATED(5.6, "Use operator float() instead.")
-	float GetTotalCost() const { return TotalCost; }
-
 	operator float() const { return TotalCost; }
 
 #if WITH_EDITORONLY_DATA
@@ -58,11 +48,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		Ar << PoseSearchCost.NotifyCostAddend;
 		Ar << PoseSearchCost.ContinuingPoseCostAddend;
 		Ar << PoseSearchCost.ContinuingInteractionCostAddend;
-
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		Ar << PoseSearchCost.CostAddend;
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 #endif // WITH_EDITORONLY_DATA
 			
 		return Ar;
@@ -88,11 +73,6 @@ protected:
 	UPROPERTY()
 	float ContinuingInteractionCostAddend = 0.f;
 
-public:
-
-	UE_DEPRECATED(5.6, "Use GetCostAddend instead")
-	UPROPERTY()
-	float CostAddend = 0.f;
 #endif // WITH_EDITORONLY_DATA
 };
 

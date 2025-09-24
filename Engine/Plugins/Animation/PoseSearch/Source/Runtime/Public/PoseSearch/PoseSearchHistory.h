@@ -192,21 +192,12 @@ struct FPoseHistory : public IPoseHistory
 	// @todo: deprecate and delete this method in favor of providing the trajectory via SetTrajectory
 	UE_API void GenerateTrajectory(const UObject* AnimContext, float DeltaTime, const FPoseSearchTrajectoryData& TrajectoryData, const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling);
 	
-	UE_DEPRECATED(5.6, "No longer necessary method")
-	void PreUpdate() {}
-
 	UE_API void Initialize_AnyThread(int32 InNumPoses, float InSamplingInterval);
 	UE_API void EvaluateComponentSpace_AnyThread(float DeltaTime, IComponentSpacePoseProvider& ComponentSpacePoseProvider, bool bStoreScales,
 		float RootBoneRecoveryTime, float RootBoneTranslationRecoveryRatio, float RootBoneRotationRecoveryRatio,
 		bool bNeedsReset, bool bCacheBones, const TArray<FBoneIndexType>& RequiredBones, 
 		const FBlendedCurve& Curves = FBlendedCurve(), const TConstArrayView<FName>& InCollectedCurves = TConstArrayView<FName>());
 
-	UE_DEPRECATED(5.6, "Use other EvaluateComponentSpace_AnyThread signatures instead")
-	UE_API void EvaluateComponentSpace_AnyThread(float DeltaTime, FCSPose<FCompactPose>& ComponentSpacePose, bool bStoreScales,
-		float RootBoneRecoveryTime, float RootBoneTranslationRecoveryRatio, float RootBoneRotationRecoveryRatio,
-		bool bNeedsReset, bool bCacheBones, const TArray<FBoneIndexType>& RequiredBones,
-		const FBlendedCurve& Curves = FBlendedCurve(), const TConstArrayView<FName>& InCollectedCurves = TConstArrayView<FName>());
-		
 	// IPoseHistory interface
 	UE_API virtual bool GetTransformAtTime(float Time, FTransform& OutBoneTransform, const USkeleton* BoneIndexSkeleton = nullptr, FBoneIndexType BoneIndexType = RootBoneIndexType, FBoneIndexType ReferenceBoneIndexType = ComponentSpaceIndexType, bool bExtrapolate = false) const override;
 	UE_API virtual bool GetCurveValueAtTime(float Time, const FName& CurveName, float& outcurvevalue, bool bExtrapolate = false) const override;
@@ -220,13 +211,7 @@ struct FPoseHistory : public IPoseHistory
 	UE_API virtual const FBoneToTransformMap& GetBoneToTransformMap() const override;
 	UE_API virtual const TConstArrayView<FName> GetCollectedCurves() const override;
 
-	// We need to handle the changes from CL 39422514 since licensees still haven't gotten the move of this function to the IPoseHistory, as of 5.5, therefore this function still needs to be marked as deprecated even tho it was deleted later on.
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.6, "SetTrajectory() that takes in FPoseSearchQueryTrajectory is deprecated. Use version that takes FTransformTrajectory instead.")
-	UE_API void SetTrajectory(const FPoseSearchQueryTrajectory& InTrajectory, float InTrajectorySpeedMultiplier = 1.f);
-	UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
-	virtual int32 GetNumEntries() const override;
+	UE_API virtual int32 GetNumEntries() const override;
 	UE_API virtual const FPoseHistoryEntry& GetEntry(int32 EntryIndex) const override;
 	UE_API virtual const FPoseIndicesHistory* GetPoseIndicesHistory() const override;
 
@@ -319,9 +304,6 @@ struct FMemStackPoseHistory : public IPoseHistory
 	// extracting a pose from AnimationAsset at AnimationTime and  (using BlendParameters in case it's a blend space) and placing it in the FMemStackPoseHistory at IntervalTime seconds
 	// if FiniteDeltaTime is > FiniteDeltaTime a second pose will be extracted at AnimationTime - FiniteDeltaTime and placed at IntervalTime - FiniteDeltaTime (for MM to be able to calculate velocities)
 	UE_API void ExtractAndAddFuturePoses(const UAnimationAsset* AnimationAsset, float AnimationTime, float FiniteDeltaTime, const FVector& BlendParameters, float IntervalTime, const USkeleton* OverrideSkeleton = nullptr, bool bUseRefPoseRootBone = false);
-
-	UE_DEPRECATED(5.6, "Use other AddFuturePose signatures instead")
-	UE_API void AddFuturePose(float Time, FCSPose<FCompactPose>& ComponentSpacePose, const FBlendedCurve& Curves = FBlendedCurve());
 
 	const IPoseHistory* GetThisOrPoseHistory() const { return FutureEntries.IsEmpty() ? PoseHistory : this; }
 

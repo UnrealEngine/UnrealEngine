@@ -189,24 +189,6 @@ static const UWorld* GetWorld(TConstArrayView<FChooserEvaluationContext*> AnimCo
 
 //////////////////////////////////////////////////////////////////////////
 // FDebugDrawParams
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FDebugDrawParams::FDebugDrawParams(TArrayView<FAnimInstanceProxy*> InAnimInstanceProxies, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDebugDrawFlags InFlags)
-: AnimContexts()
-, PoseHistories(InPoseHistories)
-, RoleToIndex(InRoleToIndex)
-, Database(InDatabase)
-{
-}
-
-FDebugDrawParams::FDebugDrawParams(TArrayView<const USkinnedMeshComponent*> InMeshes, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDebugDrawFlags InFlags)
-: AnimContexts()
-, PoseHistories(InPoseHistories)
-, RoleToIndex(InRoleToIndex)
-, Database(InDatabase)
-{
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 FDebugDrawParams::FDebugDrawParams(TConstArrayView<FChooserEvaluationContext*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase)
 : FDebugDrawParams()
 {
@@ -866,13 +848,6 @@ FSearchContext::FPoseCandidate FSearchContext::FBestPoseCandidates::GetUnsortedC
 //////////////////////////////////////////////////////////////////////////
 // FSearchContext
 FSearchContext::FSearchContext(float InDesiredPermutationTimeOffset, const FPoseIndicesHistory* InPoseIndicesHistory,
-	const FSearchResult& InCurrentResult, const FFloatInterval& InPoseJumpThresholdTime, bool bInUseCachedChannelData)
-: FSearchContext(InDesiredPermutationTimeOffset, InPoseJumpThresholdTime, FPoseSearchEvent())
-{
-	UpdateContinuingPoseSearchResult(InCurrentResult, InCurrentResult);
-}
-
-FSearchContext::FSearchContext(float InDesiredPermutationTimeOffset, const FPoseIndicesHistory* InPoseIndicesHistory,
 	const FSearchResult& InCurrentResult, const FFloatInterval& InPoseJumpThresholdTime, const FPoseSearchEvent& InEventToSearch)
 : FSearchContext(InDesiredPermutationTimeOffset, InPoseJumpThresholdTime, FPoseSearchEvent())
 {
@@ -1105,16 +1080,6 @@ bool FSearchContext::ArePoseHistoriesValid() const
 const IPoseHistory* FSearchContext::GetPoseHistory(const FRole& Role) const
 {
 	return PoseHistories[RoleToIndex[Role]];
-}
-
-const UAnimInstance* FSearchContext::GetAnimInstance(const FRole& Role) const
-{
-	return Cast<UAnimInstance>(AnimContexts[RoleToIndex[Role]]->GetFirstObjectParam());
-}
-
-const UObject* FSearchContext::GetAnimContext(const FRole& Role) const
-{
-	return AnimContexts[RoleToIndex[Role]]->GetFirstObjectParam();
 }
 
 const FChooserEvaluationContext* FSearchContext::GetContext(const FRole& Role) const

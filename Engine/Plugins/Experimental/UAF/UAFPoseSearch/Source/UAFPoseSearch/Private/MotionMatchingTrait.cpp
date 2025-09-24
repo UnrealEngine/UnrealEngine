@@ -282,12 +282,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					// const casting here is safe since we're in the thread owning the pose history, and it's the correct place to update the previously selected poses
 					const_cast<FPoseIndicesHistory*>(PoseIndicesHistory)->Update(SearchResult, DeltaTime, SharedData->GetPoseReselectHistory(Binding));
 				}
-
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				MotionMatchingState.CurrentSearchResult = SearchResult;
-				MotionMatchingState.WantedPlayRate = WantedPlayRate;
-				MotionMatchingState.bJumpedToPose = MotionMatchingState.SearchResult.SelectedAnim && !MotionMatchingState.SearchResult.bIsContinuingPoseSearch;
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 

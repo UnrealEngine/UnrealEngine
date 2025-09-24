@@ -876,13 +876,6 @@ const TConstArrayView<FName> FPoseHistory::GetCollectedCurves() const
 	return MakeConstArrayView(CollectedCurves);
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void FPoseHistory::SetTrajectory(const FPoseSearchQueryTrajectory& InTrajectory, float InTrajectorySpeedMultiplier)
-{
-	SetTrajectory(FTransformTrajectory(InTrajectory), InTrajectorySpeedMultiplier);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
 int32 FPoseHistory::GetNumEntries() const
 {
 	UE_MT_SCOPED_READ_ACCESS(PoseDataThreadSafeCounter);
@@ -1045,16 +1038,6 @@ void FPoseHistory::EvaluateComponentSpace_AnyThread(float DeltaTime, IComponentS
 		FutureEntryTemp.AccumulatedSeconds = RootBoneRecoveryTime;
 		Entries.Emplace(MoveTemp(FutureEntryTemp));
 	}
-}
-
-void FPoseHistory::EvaluateComponentSpace_AnyThread(float DeltaTime, FCSPose<FCompactPose>& ComponentSpacePose, bool bStoreScales,
-	float RootBoneRecoveryTime, float RootBoneTranslationRecoveryRatio, float RootBoneRotationRecoveryRatio,
-	bool bNeedsReset, bool bCacheBones, const TArray<FBoneIndexType>& RequiredBones,
-	const FBlendedCurve& Curves, const TConstArrayView<FName>& InCollectedCurves)
-{
-	FComponentSpacePoseProvider ComponentSpacePoseProvider(ComponentSpacePose);
-	EvaluateComponentSpace_AnyThread(DeltaTime, ComponentSpacePoseProvider, bStoreScales, RootBoneRecoveryTime, RootBoneTranslationRecoveryRatio,
-		RootBoneRotationRecoveryRatio, bNeedsReset, bCacheBones, RequiredBones, Curves, InCollectedCurves);
 }
 
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
@@ -1291,12 +1274,6 @@ void FMemStackPoseHistory::ExtractAndAddFuturePoses(const UAnimationAsset* Anima
 		FComponentSpacePoseProvider ComponentSpacePoseProvider(ComponentSpacePose);
 		AddFuturePose(FuturePoseAnimationTime, ComponentSpacePoseProvider);
 	}
-}
-
-void FMemStackPoseHistory::AddFuturePose(float Time, FCSPose<FCompactPose>& ComponentSpacePose, const FBlendedCurve& Curves)
-{
-	FComponentSpacePoseProvider ComponentSpacePoseProvider(ComponentSpacePose);
-	AddFuturePose(Time, ComponentSpacePoseProvider, Curves);
 }
 
 int32 FMemStackPoseHistory::GetNumEntries() const

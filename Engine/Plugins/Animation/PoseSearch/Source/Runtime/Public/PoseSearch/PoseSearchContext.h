@@ -37,17 +37,6 @@ const FBoneContainer GetBoneContainer(const UObject* AnimContext, bool bCheckIsI
 struct FPoseIndicesHistory;
 struct IPoseHistory;
 
-enum class UE_DEPRECATED(5.6, "EDebugDrawFlags is no longer used") EDebugDrawFlags : uint32
-{
-	None = 0,
-
-	// used to differenciate channels debug drawing of the query
-	DrawQuery = 1 << 0,
-};
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-ENUM_CLASS_FLAGS(EDebugDrawFlags);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 enum class EPoseCandidateFlags : uint32
 {
 	None = 0,
@@ -73,13 +62,7 @@ ENUM_CLASS_FLAGS(EPoseCandidateFlags);
 #if ENABLE_DRAW_DEBUG
 struct FDebugDrawParams
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.6, "Use other FDebugDrawParams signatures instead")
-	UE_API FDebugDrawParams(TArrayView<FAnimInstanceProxy*> InAnimInstanceProxies, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDebugDrawFlags InFlags = EDebugDrawFlags::None);
-	UE_DEPRECATED(5.6, "Use other FDebugDrawParams signatures instead")
-	UE_API FDebugDrawParams(TArrayView<const USkinnedMeshComponent*> InMeshes, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase, EDebugDrawFlags InFlags = EDebugDrawFlags::None);
-	UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	FDebugDrawParams(TConstArrayView<FChooserEvaluationContext*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase);
+	UE_API FDebugDrawParams(TConstArrayView<FChooserEvaluationContext*> InAnimContexts, TConstArrayView<const IPoseHistory*> InPoseHistories, const FRoleToIndex& InRoleToIndex, const UPoseSearchDatabase* InDatabase);
 	FDebugDrawParams() = default;
 
 	UE_API FDebugDrawParams(const FDebugDrawParams& Other);
@@ -171,10 +154,6 @@ struct FCachedChannel
 
 struct FSearchContext
 {
-	UE_DEPRECATED(5.6, "Use other signaure instead")
-	UE_API FSearchContext(float InDesiredPermutationTimeOffset = 0.f, const FPoseIndicesHistory* InPoseIndicesHistory = nullptr,
-		const FSearchResult& InCurrentResult = FSearchResult(), const FFloatInterval& InPoseJumpThresholdTime = FFloatInterval(0.f, 0.f), bool bInUseCachedChannelData = false);
-
 	UE_DEPRECATED(5.7, "Use other signaure instead")
 	UE_API FSearchContext(float InDesiredPermutationTimeOffset, const FPoseIndicesHistory* InPoseIndicesHistory,
 		const FSearchResult& InCurrentResult, const FFloatInterval& InPoseJumpThresholdTime, const FPoseSearchEvent& InEventToSearch);
@@ -256,34 +235,8 @@ struct FSearchContext
 
 	float GetDesiredPermutationTimeOffset() const { return DesiredPermutationTimeOffset; }
 	
-	UE_DEPRECATED(5.6, "Use GetContext instead")
-	UE_API const UAnimInstance* GetAnimInstance(const FRole& Role) const;
-	UE_DEPRECATED(5.6, "Use GetContext instead")
-	UE_API const UObject* GetAnimContext(const FRole& Role) const;
-
 	UE_API const FChooserEvaluationContext* GetContext(const FRole& Role) const;
 	UE_API FChooserEvaluationContext* GetContext(const FRole& Role);
-	UE_DEPRECATED(5.6, "Use GetContexts instead")
-	const TArray<const UAnimInstance*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> GetAnimInstances() const 
-	{
-	 	TArray<const UAnimInstance*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimInstances;
-	 	for (const FChooserEvaluationContext* AnimContext : AnimContexts)
-	 	{
-	 		AnimInstances.Add(Cast<UAnimInstance>(AnimContext->GetFirstObjectParam()));
-	 	}
-	 	return AnimInstances;
-	}
-
-	UE_DEPRECATED(5.6, "Use GetContexts instead")
-	const TArray<const UAnimInstance*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> GetAnimContexts() const 
-	{
-		TArray<const UAnimInstance*, TInlineAllocator<PreallocatedRolesNum, TMemStackAllocator<>>> AnimInstances;
-		for (const FChooserEvaluationContext* AnimContext : AnimContexts)
-		{
-			AnimInstances.Add(Cast<UAnimInstance>(AnimContext->GetFirstObjectParam()));
-		}
-		return AnimInstances;
-	}
 	
 	TArrayView<FChooserEvaluationContext*> GetContexts() { return AnimContexts; }
 

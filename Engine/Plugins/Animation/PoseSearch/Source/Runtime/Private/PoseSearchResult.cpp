@@ -494,10 +494,6 @@ bool FPoseSearchBlueprintResult::InitFrom(const UE::PoseSearch::FSearchResult& S
 		const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = Database->GetDatabaseAnimationAsset(*SearchIndexAsset);
 		check(DatabaseAsset);
 		
-#if WITH_EDITORONLY_DATA
-		SelectedAnimation_DEPRECATED = DatabaseAsset->GetAnimationAsset();
-#endif // WITH_EDITORONLY_DATA
-
 		SelectedAnim = DatabaseAsset->GetAnimationAsset();
 		SelectedTime = SearchResult.GetAssetTime();
 		bIsContinuingPoseSearch = SearchResult.bIsContinuingPoseSearch;
@@ -538,9 +534,6 @@ UAnimationAsset* FPoseSearchBlueprintResult::GetAnimationAssetForRole()
 bool FPoseSearchBlueprintResult::operator==(const FPoseSearchBlueprintResult& Other) const
 {
 	return	
-#if WITH_EDITORONLY_DATA
-		SelectedAnimation_DEPRECATED == Other.SelectedAnimation_DEPRECATED &&
-#endif // WITH_EDITORONLY_DATA
 		SelectedAnim == Other.SelectedAnim &&
 		SelectedTime == Other.SelectedTime &&
 		bIsContinuingPoseSearch == Other.bIsContinuingPoseSearch &&

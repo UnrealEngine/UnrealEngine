@@ -290,6 +290,7 @@ private:
 	const float ToRealTimeFactor = 1.f;
 };
 
+#if WITH_EDITORONLY_DATA
 struct FSearchStats
 {
 	float AverageSpeed = 0.f;
@@ -301,6 +302,7 @@ struct FSearchStats
 	bool operator==(const FSearchStats& Other) const;
 	friend FArchive& operator<<(FArchive& Ar, FSearchStats& Stats);
 };
+#endif // WITH_EDITORONLY_DATA
 
 // compact representation of an array of arrays
 template <typename Type = int32>
@@ -512,9 +514,9 @@ struct FSearchIndexBase
 	// minimum of the database metadata CostAddend: it represents the minimum cost of any search for the associated database (we'll skip the search in case the search result total cost is already less than MinCostAddend)
 	float MinCostAddend = -MAX_FLT;
 
-	// @todo: this property should be editor only
-	UE_DEPRECATED(5.6, "this property will become editor only. wrap its usage with #if WITH_EDITORONLY_DATA")
+#if WITH_EDITORONLY_DATA
 	FSearchStats Stats;
+#endif // WITH_EDITORONLY_DATA
 
 	// overriding ctor, copy, move to allow deprecations.
 	FSearchIndexBase();
@@ -595,8 +597,6 @@ struct FSearchIndex : public FSearchIndexBase
 	TAlignedArray<float> DeviationEditorOnly;
 	float PCAExplainedVarianceEditorOnly = 0.f;
 #endif
-	UE_DEPRECATED(5.6, "Use PCAExplainedVarianceEditorOnly")
-	float PCAExplainedVariance = 0.f;
 
 	FSearchIndex() = default;
 	~FSearchIndex() = default;
@@ -612,8 +612,6 @@ struct FSearchIndex : public FSearchIndexBase
 	int32 GetNumberOfPrincipalComponents() const;
 	POSESEARCH_API TConstArrayView<float> PCAProject(TConstArrayView<float> PoseValues, TArrayView<float> BufferUsedForProjection) const;
 
-	UE_DEPRECATED(5.6, "Use other GetPoseValuesSafe signatures instead")
-	POSESEARCH_API TArray<float> GetPoseValuesSafe(int32 PoseIdx) const;
 	POSESEARCH_API TConstArrayView<float> GetPoseValuesSafe(int32 PoseIdx, TArray<float>& BufferUsedForReconstruction) const;
 
 	// since PCAValues (as well as Values can be pruned out from duplicate data, we lose the 1:1 mapping between PoseIdx and PCAValuesVectorIdx
@@ -627,11 +625,6 @@ struct FSearchIndex : public FSearchIndexBase
 		check(PCAValues.Num() % DataCardinality == 0);
 		return PCAValues.Num() / DataCardinality;
 	}
-
-	UE_DEPRECATED(5.6, "Use the bAlignedAndPadded templated way of calculating FPoseSearchCost(CompareFeatureVectors<false>(PoseValues, QueryValues, WeightsSqrt), PoseMetadata[PoseIdx].GetCostAddend(), ContinuingPoseCostBias, 0.f) instead")
-	POSESEARCH_API FPoseSearchCost ComparePoses(int32 PoseIdx, float ContinuingPoseCostBias, TConstArrayView<float> PoseValues, TConstArrayView<float> QueryValues) const;
-	UE_DEPRECATED(5.6, "Use the bAlignedAndPadded templated way of calculating FPoseSearchCost(CompareFeatureVectors<true>(PoseValues, QueryValues, WeightsSqrt), PoseMetadata[PoseIdx].GetCostAddend(), ContinuingPoseCostBias, 0.f) instead")
-	POSESEARCH_API FPoseSearchCost CompareAlignedPoses(int32 PoseIdx, float ContinuingPoseCostBias, TConstArrayView<float> PoseValues, TConstArrayView<float> QueryValues) const;
 
 	void PruneDuplicatePCAValues(float SimilarityThreshold, int32 NumberOfPrincipalComponents);
 	void PrunePCAValuesFromBlockTransitionPoses(int32 NumberOfPrincipalComponents);
