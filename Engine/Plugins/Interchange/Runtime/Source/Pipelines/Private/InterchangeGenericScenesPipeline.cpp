@@ -664,9 +664,10 @@ void UInterchangeGenericLevelPipeline::ExecuteSceneNodePreImport(const FTransfor
 			return SpecializeTypes.Contains(UE::Interchange::FSceneNodeStaticData::GetLodGroupSpecializeTypeString());
 		}();
 
-	const UInterchangeStaticMeshFactoryNode* LodGroupStaticMeshFactoryNode = SceneNodeData.LodGroupFactoryNode;
+	const UInterchangeStaticMeshFactoryNode* LodGroupStaticMeshFactoryNode = nullptr;
 	if (bIsLodGroup)
 	{	
+		LodGroupStaticMeshFactoryNode = SceneNodeData.LodGroupFactoryNode;
 		if (LodGroupStaticMeshFactoryNode)
 		{
 			TArray<FString> LodDataUids;
