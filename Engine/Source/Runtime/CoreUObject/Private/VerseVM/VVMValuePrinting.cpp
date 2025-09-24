@@ -59,7 +59,7 @@ void VInt::AppendHexToString(FUtf8StringBuilderBase& Builder) const
 	}
 }
 
-void VValue::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth) const
+void VValue::AppendToString(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth) const
 {
 	// Don't deeply recurse into data structures to guard against reference cycles.
 	if (RecursionDepth > 10)
@@ -81,7 +81,7 @@ void VValue::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext 
 	}
 	else if (IsCell())
 	{
-		AsCell().AppendToString(Builder, Context, Format, RecursionDepth);
+		AsCell().AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth);
 	}
 	else if (VRef* Ref = ExtractTransparentRef())
 	{
@@ -89,7 +89,7 @@ void VValue::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext 
 		{
 			Builder.Append(UTF8TEXT("TransparentRef("));
 		}
-		Ref->AppendToStringImpl(Builder, Context, Format, RecursionDepth);
+		Ref->AppendToStringImpl(Context, Builder, Format, VisitedObjects, RecursionDepth);
 		if (Format != EValueStringFormat::VerseSyntax)
 		{
 			Builder.Append(UTF8TEXT(")"));
@@ -97,7 +97,7 @@ void VValue::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext 
 	}
 	else if (IsUObject())
 	{
-		::Verse::AppendToString(Builder, AsUObject(), Format, RecursionDepth);
+		::Verse::AppendToString(Builder, AsUObject(), Format, VisitedObjects, RecursionDepth);
 	}
 	else if (IsPlaceholder())
 	{
@@ -111,7 +111,7 @@ void VValue::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext 
 			}
 			else
 			{
-				Pointee.AppendToString(Builder, Context, Format, RecursionDepth + 1);
+				Pointee.AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
 			}
 		}
 		else
@@ -123,15 +123,13 @@ void VValue::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext 
 			}
 			else
 			{
-				Pointee.AppendToString(Builder, Context, Format, RecursionDepth + 1);
+				Pointee.AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
 			}
 			Builder.Append(TEXT(")"));
 		}
 	}
 	else
 	{
-		const bool bNeedsQuotes = Format == EValueStringFormat::JSON && (!IsFloat() || !AsFloat().IsFinite());
-		Builder.Append(bNeedsQuotes ? UTF8TEXT("\"") : UTF8TEXT(""));
 		if (IsFloat())
 		{
 			AppendDecimalToString(Builder, AsFloat());
@@ -156,16 +154,15 @@ void VValue::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext 
 		{
 			V_DIE("Unhandled Verse value encoding: 0x%" PRIxPTR, GetEncodedBits());
 		}
-		Builder.Append(bNeedsQuotes ? UTF8TEXT("\"") : UTF8TEXT(""));
 	}
 }
 
-void VRestValue::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth) const
+void VRestValue::AppendToString(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth) const
 {
-	Value.Get().AppendToString(Builder, Context, Format, RecursionDepth);
+	Value.Get().AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth);
 }
 
-void VCell::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
+void VCell::AppendToString(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
 {
 	// Don't deeply recurse into data structures to guard against reference cycles.
 	if (RecursionDepth > 10)
@@ -186,6 +183,11 @@ void VCell::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext C
 		Builder << UTF8TEXT("true");
 		return;
 	}
+	else if (IsA<VVoidType>())
+	{
+		Builder << UTF8TEXT("void");
+		return;
+	}
 
 	VEmergentType* EmergentType = GetEmergentType();
 
@@ -200,13 +202,12 @@ void VCell::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext C
 		Builder << DebugNameWithoutV;
 		if (Format == EValueStringFormat::CellsWithAddresses)
 		{
-			Builder << UTF8TEXT('@');
-			Builder.Appendf(UTF8TEXT("0x%p"), this);
+			Builder.Appendf(UTF8TEXT("@0x%p"), this);
 		}
 		Builder << UTF8TEXT('(');
 	}
 
-	EmergentType->CppClassInfo->AppendToString(this, Builder, Context, Format, RecursionDepth);
+	EmergentType->CppClassInfo->AppendToString(Context, this, Builder, Format, VisitedObjects, RecursionDepth);
 
 	if (IsCellFormat(Format))
 	{
@@ -214,27 +215,28 @@ void VCell::AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext C
 	}
 }
 
-void VCell::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
+void VCell::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
 {
 	Builder << UTF8TEXT("\"");
 	Builder << GetEmergentType()->CppClassInfo->DebugName();
 	Builder << UTF8TEXT("\{}\"");
 }
 
-void AppendToString(VCell* Cell, FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
+void AppendToString(VCell* Cell, FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
 {
-	Cell->AppendToString(Builder, Context, Format, RecursionDepth);
+	Cell->AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth);
 }
 
-void AppendToString(VValue Value, FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
+void AppendToString(VValue Value, FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
 {
-	Value.AppendToString(Builder, Context, Format, RecursionDepth);
+	Value.AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth);
 }
 
 FUtf8String VValue::ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth) const
 {
 	TUtf8StringBuilder<64> Builder;
-	AppendToString(Builder, Context, Format, RecursionDepth);
+	TSet<const void*> VisitedObjects;
+	AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth);
 	return FUtf8String(Builder);
 }
 
@@ -246,21 +248,24 @@ FUtf8String VRestValue::ToString(FAllocationContext Context, EValueStringFormat 
 FUtf8String VCell::ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
 	TUtf8StringBuilder<64> Builder;
-	AppendToString(Builder, Context, Format, RecursionDepth);
+	TSet<const void*> VisitedObjects;
+	AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth);
 	return FUtf8String(Builder);
 }
 
 FUtf8String ToString(VCell* Cell, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
 	TUtf8StringBuilder<64> Builder;
-	Cell->AppendToString(Builder, Context, Format, RecursionDepth);
+	TSet<const void*> VisitedObjects;
+	Cell->AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth);
 	return FUtf8String(Builder);
 }
 
 FUtf8String ToString(VValue Value, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
 	TUtf8StringBuilder<64> Builder;
-	Value.AppendToString(Builder, Context, Format, RecursionDepth);
+	TSet<const void*> VisitedObjects;
+	Value.AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth);
 	return FUtf8String(Builder);
 }
 } // namespace Verse

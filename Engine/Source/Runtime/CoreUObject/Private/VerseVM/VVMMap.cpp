@@ -11,6 +11,8 @@
 #include "VerseVM/Inline/VVMWriteBarrierInline.h"
 #include "VerseVM/VVMDebuggerVisitor.h"
 #include "VerseVM/VVMEngineEnvironment.h"
+#include "VerseVM/VVMJson.h"
+#include "VerseVM/VVMLog.h"
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMRuntimeError.h"
@@ -86,12 +88,11 @@ void VMapBase::VisitMembersImpl(FAllocationContext Context, FDebuggerVisitor& Vi
 	});
 }
 
-void VMapBase::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
+void VMapBase::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
 {
-	const bool bJSON = Format == EValueStringFormat::JSON;
 	if (!IsCellFormat(Format))
 	{
-		Builder << (bJSON ? UTF8TEXT("{") : UTF8TEXT("map{"));
+		Builder << UTF8TEXT("map{");
 	}
 
 	FUtf8StringView Separator = UTF8TEXT("");
@@ -100,15 +101,42 @@ void VMapBase::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationCo
 		Builder << Separator;
 		Separator = UTF8TEXT(", ");
 
-		Pair.Key.AppendToString(Builder, Context, Format, RecursionDepth + 1);
-		Builder << (bJSON ? UTF8TEXT(": ") : UTF8TEXT(" => "));
-		Pair.Value.AppendToString(Builder, Context, Format, RecursionDepth + 1);
+		Pair.Key.AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
+		Builder << UTF8TEXT(" => ");
+		Pair.Value.AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
 	}
 
 	if (!IsCellFormat(Format))
 	{
 		Builder << UTF8TEXT("}");
 	}
+}
+
+TSharedPtr<FJsonValue> VMapBase::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+{
+	TArray<TSharedPtr<FJsonValue>> Array;
+	Array.Reserve(Num());
+	FString KeyString = Format == EValueJSONFormat::Persistence ? Persistence::KeyKey : TEXT("Key");
+	FString ValueString = Format == EValueJSONFormat::Persistence ? Persistence::ValueKey : TEXT("Value");
+	for (auto&& [Key, Value] : *this)
+	{
+		TSharedPtr<FJsonValue> JsonKey = Key.ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs);
+		if (!JsonKey)
+		{
+			return nullptr;
+		}
+		TSharedPtr<FJsonValue> JsonValue = Value.ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs);
+		if (!JsonValue)
+		{
+			return nullptr;
+		}
+		TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
+		// Wrap in an object to match legacy representation.
+		Entry->SetField(KeyString, Wrap(::MoveTemp(JsonKey), Format));
+		Entry->SetField(ValueString, Wrap(::MoveTemp(JsonValue), Format));
+		Array.Add(MakeShared<FJsonValueObject>(::MoveTemp(Entry)));
+	}
+	return MakeShared<FJsonValueArray>(::MoveTemp(Array));
 }
 
 void VMapBase::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)

@@ -132,12 +132,17 @@ inline bool VArchetype::VEntry::HasDefaultValueExpression() const
 
 inline bool VArchetype::VEntry::IsInstanced() const
 {
-	return EnumHasAnyFlags(Flags, EArchetypeEntryFlags::IsInstanced);
+	return EnumHasAnyFlags(Flags, EArchetypeEntryFlags::Instanced);
 }
 
 inline bool VArchetype::VEntry::IsPredicts() const
 {
 	return EnumHasAnyFlags(Flags, EArchetypeEntryFlags::Predicts);
+}
+
+inline bool VArchetype::VEntry::IsVar() const
+{
+	return EnumHasAnyFlags(Flags, EArchetypeEntryFlags::Var);
 }
 
 template <class CppStructType>
