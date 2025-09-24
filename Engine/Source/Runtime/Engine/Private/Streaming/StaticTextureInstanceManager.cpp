@@ -51,10 +51,6 @@ void FStaticRenderAssetInstanceManager::OnRefreshVisibilityDone(int32 InBeginInd
 	}
 }
 
-/*-----------------------------------
------- IRenderAssetInstanceManager ------
------------------------------------*/
-
 bool FStaticRenderAssetInstanceManager::CanManage(const UPrimitiveComponent* Component) const
 {
 	// This manager only manages static components from static actors.

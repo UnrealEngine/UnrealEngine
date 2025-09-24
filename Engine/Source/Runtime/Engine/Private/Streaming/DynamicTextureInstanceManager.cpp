@@ -243,11 +243,6 @@ void FDynamicRenderAssetInstanceManager::OnPreGarbageCollect(FRemovedRenderAsset
 	}
 }
 
-
-/*-----------------------------------
------- IRenderAssetInstanceManager ------
------------------------------------*/
-
 bool FDynamicRenderAssetInstanceManager::CanManage(const UPrimitiveComponent* Component) const
 {
 	return IsValid(Component) && !Component->HasAnyFlags(RF_BeginDestroyed|RF_FinishDestroyed);
