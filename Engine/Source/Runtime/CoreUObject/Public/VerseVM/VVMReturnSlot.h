@@ -72,6 +72,13 @@ struct VReturnSlot
 		Kind = EReturnKind::Value;
 	}
 
+	void Reset()
+	{
+		EffectToken.Reset(0);
+		Kind = EReturnKind::RestValue;
+		RestValue = nullptr;
+	}
+
 	template <typename TVisitor>
 	friend void Visit(TVisitor& Visitor, VReturnSlot& Value)
 	{
