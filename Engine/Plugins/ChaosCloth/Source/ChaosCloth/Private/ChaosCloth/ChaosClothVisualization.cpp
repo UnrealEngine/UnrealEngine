@@ -573,6 +573,34 @@ namespace Chaos
 #endif
 	}
 
+	static void DrawArrow(FPrimitiveDrawInterface* PDI, const FVector& StartLocation, const FVector& EndLocation, const FLinearColor& Color)
+	{
+		// This is just taken from FChaosVDDebugDrawUtils::DrawArrowVector
+		
+		const FVector LineVectorToDraw = EndLocation - StartLocation;
+
+		FVector ArrowDir;
+		float ArrowLength;
+		LineVectorToDraw.ToDirectionAndLength(ArrowDir, ArrowLength);
+
+		FVector YAxis, ZAxis;
+		ArrowDir.FindBestAxisVectors(YAxis, ZAxis);
+		const FMatrix ArrowTransformMatrix(ArrowDir, YAxis, ZAxis, StartLocation);
+
+		constexpr float MinTipOfArrowSize = 0.2f;
+		constexpr float MaxTipOfArrowSize = 10.0f;
+		constexpr float MaxVectorSizeForArrow = 100.0f; // The vector size that is the upper limit after which we just use the max size for the tip of the arrow
+
+		const float ProportionalArrowSize = MaxTipOfArrowSize * (ArrowLength / MaxVectorSizeForArrow);
+		const float ArrowSize = FMath::Clamp(ProportionalArrowSize, MinTipOfArrowSize, MaxTipOfArrowSize);
+
+		DrawLine(PDI, ArrowTransformMatrix.TransformPosition(FVector(ArrowLength, 0, 0)), ArrowTransformMatrix.TransformPosition(FVector::ZeroVector), Color);
+		DrawLine(PDI, ArrowTransformMatrix.TransformPosition(FVector(ArrowLength, 0, 0)), ArrowTransformMatrix.TransformPosition(FVector(ArrowLength - ArrowSize, +ArrowSize, +ArrowSize)), Color);
+		DrawLine(PDI, ArrowTransformMatrix.TransformPosition(FVector(ArrowLength, 0, 0)), ArrowTransformMatrix.TransformPosition(FVector(ArrowLength - ArrowSize, +ArrowSize, -ArrowSize)), Color);
+		DrawLine(PDI, ArrowTransformMatrix.TransformPosition(FVector(ArrowLength, 0, 0)), ArrowTransformMatrix.TransformPosition(FVector(ArrowLength - ArrowSize, -ArrowSize, +ArrowSize)), Color);
+		DrawLine(PDI, ArrowTransformMatrix.TransformPosition(FVector(ArrowLength, 0, 0)), ArrowTransformMatrix.TransformPosition(FVector(ArrowLength - ArrowSize, -ArrowSize, -ArrowSize)), Color);
+	}
+
 	static void DrawArc(FPrimitiveDrawInterface* PDI, const FVector& Base, const FVector& X, const FVector& Y, ::Chaos::FReal MinAngle, float MaxAngle, ::Chaos::FReal Radius, const FLinearColor& Color)
 	{
 		static const int32 Sections = 10;
@@ -1076,25 +1104,23 @@ namespace Chaos
 					{
 						const FVector Pos0 = GetWorldPosition(*Solver, Positions[ParticleIndex]);
 						const FVector Pos1 = Pos0 + GravityVectorLengthMultiplier * GetWorldVector(*Solver, ExternalForces->GetScaledGravity(ParticleIndex));
-						DrawLine(PDI, Pos0, Pos1, FLinearColor::Red);
+						DrawArrow(PDI, Pos0, Pos1, FLinearColor::Red);
 					}
 				}
 				else
 				{
-					const FAABB3 Bounds = Cloth->CalculateBoundingBox(Solver);
-
-					const FVector Pos0 = Bounds.Center();
+					const FRigidTransform3& ReferenceSpaceTransform = Cloth->GetReferenceSpaceTransform();
+					const FVector Pos0 = ReferenceSpaceTransform.GetLocation();
 					const FVector Pos1 = Pos0 + GravityVectorLengthMultiplier * GetWorldVector(*Solver, ExternalForces->GetScaledGravity(0));
-					DrawLine(PDI, Pos0, Pos1, FLinearColor::Red);
+					DrawArrow(PDI, Pos0, Pos1, FLinearColor::Red);
 				}
 			}
 			else
 			{
-				const FAABB3 Bounds = Cloth->CalculateBoundingBox(Solver);
-
-				const FVector Pos0 = Bounds.Center();
+				const FRigidTransform3& ReferenceSpaceTransform = Cloth->GetReferenceSpaceTransform();
+				const FVector Pos0 = ReferenceSpaceTransform.GetLocation();
 				const FVector Pos1 = Pos0 + GravityVectorLengthMultiplier * GetWorldVector(*Solver, Cloth->GetGravity(Solver));
-				DrawLine(PDI, Pos0, Pos1, FLinearColor::Red);
+				DrawArrow(PDI, Pos0, Pos1, FLinearColor::Red);
 			}
 		}
 	}
@@ -2633,6 +2659,42 @@ namespace Chaos
 
 				const FVec3 Force = GetWorldVector(*Solver, FVec3(VelocityField->CalculateForce(Positions, Velocities, ElementIndex)) * ForceLength);
 				DrawLine(PDI, Position, Position + Force, bIsKinematic ? FColor::Cyan : FColor::Green);
+			}
+		}
+	}
+
+	void FClothVisualizationNoGC::DrawWindVelocity(FPrimitiveDrawInterface* PDI, const FReal LengthScale) const
+	{
+		if (!Solver)
+		{
+			return;
+		}
+
+		for (const FClothingSimulationCloth* const Cloth : Solver->GetCloths())
+		{
+			const int32 ParticleRangeId = Cloth->GetParticleRangeId(Solver);
+			if (ParticleRangeId == INDEX_NONE)
+			{
+				continue;
+			}
+
+			const Softs::FVelocityAndPressureField* VelocityField = nullptr;
+			if (!Solver->IsLegacySolver())
+			{
+				const FClothConstraints& ClothConstraints = Solver->GetClothConstraints(ParticleRangeId);
+				VelocityField = ClothConstraints.GetVelocityAndPressureField().Get();
+			}
+			else
+			{
+				VelocityField = &Solver->GetWindVelocityAndPressureField(Cloth->GetGroupId());
+			}
+
+			if (VelocityField)
+			{
+				const FRigidTransform3& ReferenceSpaceTransform = Cloth->GetReferenceSpaceTransform();
+				const FVector Pos0 = ReferenceSpaceTransform.GetLocation();
+				const FVector Pos1 = Pos0 + LengthScale * GetWorldVector(*Solver, VelocityField->GetVelocity());
+				DrawArrow(PDI, Pos0, Pos1, FLinearColor::Blue);
 			}
 		}
 	}

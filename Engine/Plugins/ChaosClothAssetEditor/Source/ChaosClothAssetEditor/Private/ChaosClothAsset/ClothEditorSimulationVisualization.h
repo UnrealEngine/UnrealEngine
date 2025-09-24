@@ -70,10 +70,15 @@ public:
 	{
 		ExtendViewportShowMenuSpinBox(MenuBuilder, AccessoryMeshNormalLength, 0.f, FLT_MAX, 0.f, 40.f);
 	}
+	void ExtendViewportShowMenuWindVelocityLength(FMenuBuilder& MenuBuilder)
+	{
+		ExtendViewportShowMenuSpinBox(MenuBuilder, WindVelocityLengthScale, 0.f, FLT_MAX, 0.f, 40.f);
+	}
 	float GetPointNormalLength() const { return PointNormalLength; }
 	float GetAnimatedNormalLength() const { return AnimatedNormalLength; }
 	float GetAccessoryMeshNormalLength() const { return AccessoryMeshNormalLength; }
 	float GetAerodynamicsLengthScale() const { return AerodynamicsLengthScale; }
+	float GetWindVelocityLengthScale() const { return WindVelocityLengthScale; }
 
 private:
 	struct FNameSelectionData
@@ -103,6 +108,7 @@ private:
 	float AnimatedNormalLength = 20.f;
 	float AccessoryMeshNormalLength = 20.f;
 	float AerodynamicsLengthScale = 10.f;
+	float WindVelocityLengthScale = .1f;
 	
 };
 } // namespace UE::Chaos::ClothAsset
