@@ -1854,14 +1854,20 @@ FName FIKRetargetProcessor::GetPelvisBone(ERetargetSourceOrTarget SourceOrTarget
 		}
 	}
 
-	// fallback to going directly to the IK Rig
-	const UIKRigDefinition* IKRigAsset = GetRetargetAsset()->GetIKRig(SourceOrTarget);
-	if (IKRigAsset)
+	const UIKRetargeter* Asset = GetRetargetAsset();
+	if (!Asset)
 	{
-		return IKRigAsset->GetPelvis();
+		return NAME_None;
 	}
 
-	return NAME_None;
+	// fallback to going directly to the IK Rig
+	const UIKRigDefinition* IKRigAsset = Asset->GetIKRig(SourceOrTarget);
+	if (!IKRigAsset)
+	{
+		return NAME_None;	
+	}
+
+	return IKRigAsset->GetPelvis();
 }
 
 void FIKRetargetProcessor::ApplySourceScaleToPose(TArray<FTransform>& InOutSourceGlobalPose) const
