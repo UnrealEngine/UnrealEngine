@@ -2,8 +2,6 @@
 
 #include "Group.h"
 
-#include "Core/System.h"
-
 namespace UE::CADKernel
 { 
 

@@ -12,7 +12,6 @@
 #include "Math/Boundary.h"
 #include "Math/MatrixH.h"
 #include "Math/Point.h"
-#include "UI/Display.h"
 #include "Utils/IndexOfCoordinateFinder.h"
 
 #include "Serialization/Archive.h"

@@ -2,7 +2,6 @@
 #pragma once
 
 #include "Core/Types.h"
-#include "UI/Message.h"
 
 #include "HAL/FileManager.h"
 #include "Serialization/Archive.h"
@@ -60,7 +59,6 @@ public:
 		FArchive* Ar = IFileManager::Get().CreateFileWriter(FileName);
 		if (Ar == nullptr)
 		{
-			FMessage::Printf(Log, TEXT("The archive file %s is corrupted\n"), FileName);
 			return TSharedPtr<FCADKernelArchive>();
 		}
 		return MakeShared<FCADKernelArchive>(InSession, Ar);
@@ -71,7 +69,6 @@ public:
 		FArchive* Ar = IFileManager::Get().CreateFileReader(FileName);
 		if (!Ar)
 		{
-			FMessage::Printf(Log, TEXT("The archive file %s is corrupted\n"), FileName);
 			return TSharedPtr<FCADKernelArchive>();
 		}
 		return MakeShared<FCADKernelArchive>(InSession, Ar);
@@ -82,7 +79,6 @@ public:
 		FArchive* Ar = new FMemoryWriter(InRawData, true);
 		if (!Ar)
 		{
-			FMessage::Printf(Log, TEXT("The archive is corrupted\n"));
 			return TSharedPtr<FCADKernelArchive>();
 		}
 		return MakeShared<FCADKernelArchive>(InSession, Ar);
@@ -93,7 +89,6 @@ public:
 		FArchive* Ar = new FMemoryReader(InRawData, true);
 		if (!Ar)
 		{
-			FMessage::Printf(Log, TEXT("The archive buffer is corrupted\n"));
 			return TSharedPtr<FCADKernelArchive>();
 		}
 		return MakeShared<FCADKernelArchive>(InSession, Ar);

@@ -9,7 +9,6 @@
 #include "Topo/TopologicalEdge.h"
 #include "Topo/TopologicalLink.h"
 #include "Topo/TopologicalFace.h"
-#include "UI/Display.h"
 #include "UI/Message.h"
 #include "Utils/Util.h"
 
@@ -140,7 +139,7 @@ EOrientation FTopologicalLoop::GetDirection(TSharedPtr<FTopologicalEdge>& InEdge
 		}
 	}
 
-	FMessage::Printf(Debug, TEXT("Edge %d is not in boundary %d Edges\n"), InEdge->GetId(), GetId());
+	UE_LOG(LogCADKernelBase, Verbose, TEXT("Edge %d is not in boundary %d Edges\n"), InEdge->GetId(), GetId());
 	ensureCADKernel(false);
 	return EOrientation::Front;
 }
@@ -506,7 +505,7 @@ bool FTopologicalLoop::Orient()
 #endif
 
 		bSucceed = false;
-		FMessage::Printf(Log, TEXT("WARNING: Loop Orientation of surface %d is doubtful\n"), Face->GetId());
+		UE_LOG(LogCADKernelBase, Warning, TEXT("Loop Orientation of surface %d is doubtful\n"), Face->GetId());
 	}
 
 	if ((WrongOrientationCount > GoodOrientationCount) == bIsExternal)
@@ -733,8 +732,7 @@ void FTopologicalLoop::CheckEdgesOrientation()
 			|| (EIndex == 0 && OrientedEdge.Direction != EOrientation::Front)
 			|| (EIndex == 1 && OrientedEdge.Direction != EOrientation::Back))
 		{
-			FMessage::Printf(EVerboseLevel::Log, TEXT("CheckEdgesOrientation failed for loop %d edge %d\n"), GetId(), OrientedEdge.Entity->GetId());
-			//ensureCADKernel(false);
+			UE_LOG(LogCADKernelBase, Verbose, TEXT("CheckEdgesOrientation failed for loop %d edge %d\n"), GetId(), OrientedEdge.Entity->GetId());
 		}
 	};
 
@@ -792,7 +790,7 @@ void FTopologicalLoop::CheckLoopWithTwoEdgesOrientation()
 	if ((IndexEdge0 == IndexEdge1 && Edge0.Direction == Edge1.Direction)
 		|| (IndexEdge0 != IndexEdge1 && Edge0.Direction != Edge1.Direction))
 	{
-		FMessage::Printf(EVerboseLevel::Log, TEXT("CheckEdgesOrientation failed for loop %d between edge %d and edge %d\n"), GetId(), Edge0.Entity->GetId(), Edge1.Entity->GetId());
+		UE_LOG(LogCADKernelBase, Verbose, TEXT("CheckEdgesOrientation failed for loop %d between edge %d and edge %d\n"), GetId(), Edge0.Entity->GetId(), Edge1.Entity->GetId());
 		//ensureCADKernel(false);
 	}
 }
@@ -912,7 +910,7 @@ void FTopologicalLoop::EnsureLogicalClosing(const double Tolerance3D)
 		const FVector2d Gap2D = EdgeExtremities[ExtremityIndex].Point2D - PreviousExtremity.Point2D;
 		if (SquareGap3D > SquareTolerance3D)
 		{
-			FMessage::Printf(Log, TEXT("Loop %d Gap 3D : %f\n"), Id, sqrt(SquareGap3D));
+			UE_LOG(LogCADKernelBase, Warning, TEXT("Loop %d Gap 3D : %f\n"), Id, sqrt(SquareGap3D));
 			const FVector PreviousTangent = PreviousEdge.Entity->GetTangentAt(*PreviousEdgeEndVertex);
 			const FVector EdgeTangent = OrientedEdge.Entity->GetTangentAt(*EdgeStartVertex);
 
@@ -952,7 +950,7 @@ void FTopologicalLoop::EnsureLogicalClosing(const double Tolerance3D)
 		else if (FMath::Abs(Gap2D.X) > LargeGapTolerance2D.X || FMath::Abs(Gap2D.Y) > LargeGapTolerance2D.Y)
 		{
 			// if the gap is not so large and the extremity of on edge is tangent to the gap segment then we extend the edge to close the gap
-			FMessage::Printf(Debug, TEXT("Loop %d Gap 2D : [%f, %f] vs Tol2D [%f, %f]\n"), Id, FMath::Abs(Gap2D.X), FMath::Abs(Gap2D.Y), Tolerance2D.X, Tolerance2D.Y);
+			UE_LOG(LogCADKernelBase, Verbose, TEXT("Loop %d Gap 2D : [%f, %f] vs Tol2D [%f, %f]\n"), Id, FMath::Abs(Gap2D.X), FMath::Abs(Gap2D.Y), Tolerance2D.X, Tolerance2D.Y);
 
 			// If the gap in 2d is big e.g. side of a degenerated patch => build an edge
 			TSharedPtr<FTopologicalEdge> Edge = FTopologicalEdge::Make(Surface, PreviousExtremity.Point2D, PreviousEdgeEndVertex, EdgeExtremities[ExtremityIndex].Point2D, EdgeStartVertex);
@@ -968,7 +966,7 @@ void FTopologicalLoop::EnsureLogicalClosing(const double Tolerance3D)
 		else if (FMath::Abs(Gap2D.X) > SmallGapTolerance2D.X || FMath::Abs(Gap2D.Y) > SmallGapTolerance2D.Y)
 		{
 			// if the gap is not so large and the extremity of on edge is tangent to the gap segment then we extend the edge to close the gap
-			FMessage::Printf(Log, TEXT("Loop %d Gap 2D : [%f, %f] vs Tol2D [%f, %f]\n"), Id, FMath::Abs(Gap2D.X), FMath::Abs(Gap2D.Y), Tolerance2D.X, Tolerance2D.Y);
+			UE_LOG(LogCADKernelBase, Warning, TEXT("Loop %d Gap 2D : [%f, %f] vs Tol2D [%f, %f]\n"), Id, FMath::Abs(Gap2D.X), FMath::Abs(Gap2D.Y), Tolerance2D.X, Tolerance2D.Y);
 
 			const FVector2d PreviousTangent = PreviousEdge.Entity->GetTangent2DAt(*PreviousEdgeEndVertex);
 			const FVector2d EdgeTangent = OrientedEdge.Entity->GetTangent2DAt(*EdgeStartVertex);
@@ -995,7 +993,7 @@ void FTopologicalLoop::EnsureLogicalClosing(const double Tolerance3D)
 				else
 				{
 					// if the gap is not so large and the extremity of on edge is tangent to the gap segment then we extend the edge to close the gap
-					FMessage::Printf(Log, TEXT("Add degenerated edges for small 2d gap\n"));
+					UE_LOG(LogCADKernelBase, Warning, TEXT("Add degenerated edges for small 2d gap\n"));
 					TSharedPtr<FTopologicalEdge> Edge = FTopologicalEdge::Make(Surface, PreviousExtremity.Point2D, PreviousEdgeEndVertex, EdgeExtremities[ExtremityIndex].Point2D, EdgeStartVertex);
 					if (Edge.IsValid())
 					{

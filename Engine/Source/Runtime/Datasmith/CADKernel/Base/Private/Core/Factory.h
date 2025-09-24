@@ -3,9 +3,6 @@
 
 #include "Core/Types.h"
 #include "Core/Group.h"
-#ifdef CADKERNEL_DEV
-#include "UI/DefineForDebug.h"
-#endif
 
 #include "Containers/List.h"
 

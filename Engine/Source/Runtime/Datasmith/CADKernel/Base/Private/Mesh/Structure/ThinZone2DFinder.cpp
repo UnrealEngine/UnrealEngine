@@ -10,7 +10,6 @@
 #include "Topo/TopologicalEdge.h"
 #include "Topo/TopologicalFace.h"
 #include "Topo/TopologicalLoop.h"
-#include "UI/Display.h"
 
 namespace UE::CADKernel
 {
@@ -1261,99 +1260,25 @@ void FThinZone2DFinder::BuildThinZone(const TArray<FEdgeSegment*>& FirstSide, co
 
 bool FThinZone2DFinder::SearchThinZones(double InTolerance)
 {
-#ifdef DEBUG_THIN_ZONES
-	F3DDebugSession A(bDisplay, FString::Printf(TEXT("ThinZone Finder %d"), Grid.GetFace().GetId()));
-#endif
-
-#ifdef DEBUG_SEARCH_THIN_ZONES
-	if (bDisplay)
-	{
-		F3DDebugSession _(TEXT("Thin surface grid"));
-		Grid.DisplayGridPoints(EGridSpace::UniformScaled);
-	}
-#endif
-
 	SetTolerance(InTolerance);
 
-	//FMessage::Printf(DBG, TEXT("Searching thin zones on Surface %d\n", Surface->GetId());
-	FTimePoint StartTime = FChrono::Now();
 	if (!BuildLoopSegments())
 	{
 		Face.SetAsDegenerated();
 		return false;
 	}
-	Chronos.BuildLoopSegmentsTime = FChrono::Elapse(StartTime);
 
-#ifdef DEBUG_SEARCH_THIN_ZONES
-	DisplayLoopSegments();
-#endif
-
-	StartTime = FChrono::Now();
 	FindCloseSegments();
-	Chronos.FindCloseSegmentTime = FChrono::Elapse(StartTime);
 
-#ifdef DEBUG_SEARCH_THIN_ZONES
-	if (bDisplay)
-	{
-		DisplayCloseSegments();
-		Wait(false);
-	}
-#endif
-
-	StartTime = FChrono::Now();
 	LinkCloseSegments();
-
-#ifdef DEBUG_SEARCH_THIN_ZONES
-	if (bDisplay)
-	{
-		ThinZone::DisplayThinZoneSides(ThinZoneSides);
-		Wait(false);
-	}
-#endif
 
 	CheckIfCloseSideOfThinSidesAreNotDegenerated();
 
-#ifdef DEBUG_SEARCH_THIN_ZONES
-	if (bDisplay)
-	{
-		ThinZone::DisplayThinZoneSides(ThinZoneSides);
-		Wait(false);
-	}
-#endif
-
 	ImproveThinSide();
-
-#ifdef DEBUG_SEARCH_THIN_ZONES
-	if (bDisplay)
-	{
-		ThinZone::DisplayThinZoneSides2(ThinZoneSides);
-		Wait(false);
-	}
-#endif
 
 	SplitThinSide();
 
-#ifdef DEBUG_SEARCH_THIN_ZONES
-	if (bDisplay)
-	{
-		ThinZone::DisplayThinZoneSidesAndCloses(ThinZoneSides);
-		Wait(false);
-	}
-#endif
-
-	Chronos.LinkCloseSegmentTime = FChrono::Elapse(StartTime);
-
-	StartTime = FChrono::Now();
 	BuildThinZone();
-	Chronos.BuildThinZoneTime = FChrono::Elapse(StartTime);
-
-#ifdef DEBUG_THIN_ZONES
-	if (bDisplay)
-	{
-		ThinZone::DisplayThinZones(ThinZones);
-		//Wait();
-	}
-#endif
 
 	return (ThinZones.Num() > 0);
 }

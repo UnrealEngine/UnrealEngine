@@ -7,11 +7,6 @@
 #include "Geo/GeoPoint.h"
 #include "Math/Point.h"
 #include "Mesh/MeshEnum.h"
-#include "UI/Display.h"
-
-#ifdef CADKERNEL_DEV
-#include "UI/DefineForDebug.h"
-#endif
 
 
 namespace UE::CADKernel
@@ -26,48 +21,6 @@ class FLoopNode;
 class FModelMesh;
 class FThinZone2DFinder;
 class FTopologicalFace;
-
-struct FGridChronos
-{
-	FDuration DefineCuttingParametersDuration;
-	FDuration GeneratePointCloudDuration;
-	FDuration ProcessPointCloudDuration;
-	FDuration FindInnerDomainPointsDuration;
-	FDuration Build2DLoopDuration;
-	FDuration RemovePointsClosedToLoopDuration;
-	FDuration FindPointsCloseToLoopDuration;
-	FDuration ScaleGridDuration;
-
-	FGridChronos()
-		: DefineCuttingParametersDuration(FChrono::Init())
-		, GeneratePointCloudDuration(FChrono::Init())
-		, ProcessPointCloudDuration(FChrono::Init())
-		, FindInnerDomainPointsDuration(FChrono::Init())
-		, Build2DLoopDuration(FChrono::Init())
-		, RemovePointsClosedToLoopDuration(FChrono::Init())
-		, FindPointsCloseToLoopDuration(FChrono::Init())
-		, ScaleGridDuration(FChrono::Init())
-	{}
-
-	void PrintTimeElapse() const
-	{
-		FDuration GridDuration = FChrono::Elapse(FChrono::Now());
-		GridDuration += DefineCuttingParametersDuration;
-		GridDuration += GeneratePointCloudDuration;
-		GridDuration += FindInnerDomainPointsDuration;
-		GridDuration += Build2DLoopDuration;
-		GridDuration += RemovePointsClosedToLoopDuration;
-		GridDuration += FindPointsCloseToLoopDuration;
-		FChrono::PrintClockElapse(Log, TEXT(""), TEXT("Grid"), GridDuration);
-		FChrono::PrintClockElapse(Log, TEXT("  "), TEXT("DefineCuttingParameters"), DefineCuttingParametersDuration);
-		FChrono::PrintClockElapse(Log, TEXT("  "), TEXT("GeneratePointCloud"), GeneratePointCloudDuration);
-		FChrono::PrintClockElapse(Log, TEXT("  "), TEXT("GenerateDomainPoints"), ProcessPointCloudDuration);
-		FChrono::PrintClockElapse(Log, TEXT("    "), TEXT("FindInnerDomainPointsDuration"), FindInnerDomainPointsDuration);
-		FChrono::PrintClockElapse(Log, TEXT("    "), TEXT("FindPointsCloseToLoop"), FindPointsCloseToLoopDuration);
-		FChrono::PrintClockElapse(Log, TEXT("    "), TEXT("RemovePointsClosedToLoop"), RemovePointsClosedToLoopDuration);
-		FChrono::PrintClockElapse(Log, TEXT("    "), TEXT("Build2DLoopDuration"), Build2DLoopDuration);
-	}
-};
 
 class FGridBase : public FHaveStates
 {
@@ -99,9 +52,6 @@ protected:
 	 * Surface Normal at each inner nodes
 	 */
 	TArray<FVector3f> Normals;
-
-public:
-	FGridChronos Chronos;
 
 public:
 	FGridBase(FTopologicalFace& InFace);

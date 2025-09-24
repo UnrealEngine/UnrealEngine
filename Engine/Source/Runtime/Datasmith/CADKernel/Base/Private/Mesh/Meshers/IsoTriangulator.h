@@ -10,12 +10,6 @@
 #include "Mesh/Meshers/IsoTriangulator/IsoNode.h"
 #include "Mesh/Meshers/IsoTriangulator/IsoSegment.h"
 #include "Mesh/Meshers/ParametricMesherConstantes.h"
-#include "UI/Visu.h"
-
-#ifdef CADKERNEL_DEV
-#include "UI/DefineForDebug.h"
-#include "Mesh/Meshers/MesherReport.h"
-#endif
 
 namespace UE::CADKernel
 {
@@ -28,52 +22,6 @@ struct FCell;
 using FMeshPolygonFunc = TFunction<void(const FGrid&, FIsoNode*[], FFaceMesh&)>;
 
 struct FCellConnexion;
-
-struct CADKERNEL_API FIsoTriangulatorChronos
-{
-	FDuration TriangulateDuration = FChrono::Init();
-	FDuration BuildIsoNodesDuration = FChrono::Init();
-	FDuration BuildLoopSegmentsDuration = FChrono::Init();
-	FDuration BuildInnerSegmentsDuration = FChrono::Init();
-	FDuration FindLoopSegmentOfInnerTriangulationDuration = FChrono::Init();
-	FDuration FindSegmentIsoUVSurroundingSmallLoopDuration = FChrono::Init();
-	FDuration FindIsoSegmentToLinkInnerToLoopDuration = FChrono::Init();
-	FDuration FindInnerSegmentToLinkLoopToLoopDuration = FChrono::Init();
-	FDuration FindSegmentToLinkLoopToLoopDuration = FChrono::Init();
-	FDuration FindSegmentToLinkInnerToLoopDuration = FChrono::Init();
-	FDuration TriangulateOverCycleDuration = FChrono::Init();
-	FDuration TriangulateInnerNodesDuration = FChrono::Init();
-
-	FIsoTriangulatorChronos()
-	{}
-
-	void PrintTimeElapse() const
-	{
-		FDuration IsoTriangulerDuration = FChrono::Init();
-		IsoTriangulerDuration += BuildIsoNodesDuration;
-		IsoTriangulerDuration += BuildLoopSegmentsDuration;
-		IsoTriangulerDuration += BuildInnerSegmentsDuration;
-		IsoTriangulerDuration += FindLoopSegmentOfInnerTriangulationDuration;
-		IsoTriangulerDuration += FindIsoSegmentToLinkInnerToLoopDuration;
-		IsoTriangulerDuration += FindSegmentToLinkLoopToLoopDuration;
-		IsoTriangulerDuration += FindSegmentToLinkInnerToLoopDuration;
-		IsoTriangulerDuration += TriangulateOverCycleDuration;
-		IsoTriangulerDuration += TriangulateInnerNodesDuration;
-
-		FChrono::PrintClockElapse(Log, TEXT(""), TEXT("IsoTrianguler"), IsoTriangulerDuration);
-		FChrono::PrintClockElapse(Log, TEXT("  "), TEXT("Triangulate"), TriangulateDuration);
-		FChrono::PrintClockElapse(Log, TEXT("    "), TEXT("BuildIsoNodes"), BuildIsoNodesDuration);
-		FChrono::PrintClockElapse(Log, TEXT("    "), TEXT("BuildLoopSegments"), BuildLoopSegmentsDuration);
-		FChrono::PrintClockElapse(Log, TEXT("    "), TEXT("BuildInnerSegments"), BuildInnerSegmentsDuration);
-		FChrono::PrintClockElapse(Log, TEXT("    "), TEXT("FindLoopSegmentOfInnerTriangulation"), FindLoopSegmentOfInnerTriangulationDuration);
-		FChrono::PrintClockElapse(Log, TEXT("      "), TEXT("FindSegmentIsoUVSurroundingSmallLoop"), FindSegmentIsoUVSurroundingSmallLoopDuration);
-		FChrono::PrintClockElapse(Log, TEXT("    "), TEXT("Find IsoSegment ToLink InnerToLoop"), FindIsoSegmentToLinkInnerToLoopDuration);
-		FChrono::PrintClockElapse(Log, TEXT("    "), TEXT("Find Segment ToLink LoopToLoop"), FindSegmentToLinkLoopToLoopDuration);
-		FChrono::PrintClockElapse(Log, TEXT("    "), TEXT("Find Segment ToLink InnerToLoop"), FindSegmentToLinkInnerToLoopDuration);
-		FChrono::PrintClockElapse(Log, TEXT("    "), TEXT("Mesh Over Cycle"), TriangulateOverCycleDuration);
-		FChrono::PrintClockElapse(Log, TEXT("    "), TEXT("Mesh Inner Nodes"), TriangulateInnerNodesDuration);
-	}
-};
 
 class FIsoTriangulator
 {

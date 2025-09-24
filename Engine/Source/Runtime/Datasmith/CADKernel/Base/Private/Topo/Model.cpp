@@ -7,10 +7,6 @@
 #include "Topo/TopologicalFace.h"
 #include "Topo/TopologicalVertex.h"
 
-#ifdef CADKERNEL_DEV
-#include "Topo/TopologyReport.h"
-#endif
-
 namespace UE::CADKernel
 {
 
@@ -35,20 +31,6 @@ bool FModel::Contains(TSharedPtr<FTopologicalEntity> Entity)
 	default:
 		return false;
 	}
-}
-
-void FModel::PrintBodyAndShellCount()
-{
-	int32 NbBody = 0;
-	int32 NbShell = 0;
-
-	TArray<TSharedPtr<FBody>> NewBodies;
-	for (TSharedPtr<FBody> Body : Bodies)
-	{
-		NbShell += Body->GetShells().Num();
-		NbBody++;
-	}
-	FMessage::Printf(Log, TEXT("Body count %d shell count %d \n"), NbBody, NbShell);
 }
 
 int32 FModel::FaceCount() const
@@ -144,50 +126,26 @@ void FModel::CheckTopology()
 				{
 					if (SubShells[0].BorderEdgeCount > 0 || SubShells[0].NonManifoldEdgeCount > 0)
 					{
-#ifdef CORETECHBRIDGE_DEBUG
-						FMessage::Printf(Log, TEXT("Body %d shell %d CADId %d is opened and has %d faces "), Body->GetKioId(), Shell->GetKioId(), Shell->GetId(), Shell->FaceCount());
-#else
-						FMessage::Printf(Log, TEXT("Body %d shell %d is opened and has %d faces "), Body->GetId(), Shell->GetId(), Shell->FaceCount());
-#endif
-						FMessage::Printf(Log, TEXT("and has %d border edges and %d nonManifold edges\n"), SubShells[0].BorderEdgeCount, SubShells[0].NonManifoldEdgeCount);
+						UE_LOG(LogCADKernelBase, Verbose, TEXT("Body %d shell %d is opened and has %d faces "), Body->GetId(), Shell->GetId(), Shell->FaceCount());
+						UE_LOG(LogCADKernelBase, Verbose, TEXT("and has %d border edges and %d nonManifold edges\n"), SubShells[0].BorderEdgeCount, SubShells[0].NonManifoldEdgeCount);
 					}
 					else
 					{
-#ifdef CORETECHBRIDGE_DEBUG
-						FMessage::Printf(Log, TEXT("Body %d shell %d CADId %d is closed and has %d faces\n"), Body->GetKioId(), Shell->GetKioId(), Shell->GetId(), Shell->FaceCount());
-#else
-						FMessage::Printf(Log, TEXT("Body %d shell %d is closed and has %d faces\n"), Body->GetId(), Shell->GetId(), Shell->FaceCount());
-#endif
+						UE_LOG(LogCADKernelBase, Verbose, TEXT("Body %d shell %d is closed and has %d faces\n"), Body->GetId(), Shell->GetId(), Shell->FaceCount());
 					}
 				}
 			}
 			else
 			{
-#ifdef CORETECHBRIDGE_DEBUG
-				FMessage::Printf(Log, TEXT("Body %d shell %d CADId %d has %d subshells\n"), Body->GetKioId(), Shell->GetKioId(), Shell->GetId(), SubShells.Num());
-#else
-				FMessage::Printf(Log, TEXT("Body %d shell %d has %d subshells\n"), Body->GetId(), Shell->GetId(), SubShells.Num());
-#endif
-for (const FFaceSubset& Subset : SubShells)
+				UE_LOG(LogCADKernelBase, Verbose, TEXT("Body %d shell %d has %d subshells\n"), Body->GetId(), Shell->GetId(), SubShells.Num());
+				for (const FFaceSubset& Subset : SubShells)
 				{
-					FMessage::Printf(Log, TEXT("     - Subshell of %d faces %d border edges and %d nonManifold edges\n"), Subset. Faces.Num(), Subset.BorderEdgeCount, Subset.NonManifoldEdgeCount);
+					UE_LOG(LogCADKernelBase, Verbose, TEXT("     - Subshell of %d faces %d border edges and %d nonManifold edges\n"), Subset. Faces.Num(), Subset.BorderEdgeCount, Subset.NonManifoldEdgeCount);
 				}
 			}
 		}
 	}
 }
-
-#ifdef CADKERNEL_DEV
-void FModel::FillTopologyReport(FTopologyReport& Report) const
-{
-	for (TSharedPtr<FBody> Body : Bodies)
-	{
-		Body->FillTopologyReport(Report);
-	}
-
-	Report.ResetMarkers();
-}
-#endif
 
 void FModel::Orient()
 {

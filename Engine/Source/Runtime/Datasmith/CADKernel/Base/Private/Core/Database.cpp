@@ -61,17 +61,17 @@ void FDatabase::RemoveEntity(FEntity& Entity)
 	FIdent EntityId = Entity.GetId();
 	if (EntityId == 0)
 	{
-		FMessage::Printf(Debug, TEXT("Warning in FDataBasse::RemoveEntity: the entity is not in the database.\n"), EntityId);
+		UE_LOG(LogCADKernelBase, Verbose, TEXT("Warning in FDataBasse::RemoveEntity: the entity is not in the database.\n"));
 	}
 	else if (EntityId >= (FIdent)DatabaseEntities.Num())
 	{
-		FMessage::Printf(Debug, TEXT("Warning in FDataBasse::RemoveEntity: the Id=%d is not yet defined, the entity has never exist.\n"), EntityId);
+		UE_LOG(LogCADKernelBase, Verbose, TEXT("Warning in FDataBasse::RemoveEntity: the Id=%d is not yet defined, the entity has never exist.\n"), EntityId);
 	}
 	else if (DatabaseEntities[EntityId].IsValid())
 	{
 		if (DatabaseEntities[EntityId].Get() != &Entity)
 		{
-			FMessage::Printf(Debug, TEXT("Warning in FDataBasse::RemoveEntity: the entity with Id=%d is not in the database.\n"), EntityId);
+			UE_LOG(LogCADKernelBase, Verbose, TEXT("Warning in FDataBasse::RemoveEntity: the entity with Id=%d is not in the database.\n"), EntityId);
 			return;
 		}
 		DatabaseEntities[EntityId] = TSharedPtr<FEntity>();
@@ -79,7 +79,7 @@ void FDatabase::RemoveEntity(FEntity& Entity)
 	}
 	else
 	{
-		FMessage::Printf(Debug, TEXT("Warning in FDataBasse::RemoveEntity: the entity with Id=%d is already deleted.\n"), EntityId);
+		UE_LOG(LogCADKernelBase, Verbose, TEXT("Warning in FDataBasse::RemoveEntity: the entity with Id=%d is already deleted.\n"), EntityId);
 	}
 }
 
@@ -87,7 +87,7 @@ void FDatabase::RemoveEntity(FIdent EntityId)
 {
 	if (EntityId >= (FIdent)DatabaseEntities.Num())
 	{
-		FMessage::Printf(Debug, TEXT("Warning in FDataBasse::RemoveEntity: the Id=%d is not yet defined, the entity has never exist.\n"), EntityId);
+		UE_LOG(LogCADKernelBase, Verbose, TEXT("Warning in FDataBasse::RemoveEntity: the Id=%d is not yet defined, the entity has never exist.\n"), EntityId);
 	}
 	else if (DatabaseEntities[EntityId].IsValid())
 	{
@@ -96,7 +96,7 @@ void FDatabase::RemoveEntity(FIdent EntityId)
 	}
 	else
 	{
-		FMessage::Printf(Debug, TEXT("Warning in FDataBasse::RemoveEntity: the entity with Id=%d is already deleted.\n"), EntityId);
+		UE_LOG(LogCADKernelBase, Verbose, TEXT("Warning in FDataBasse::RemoveEntity: the entity with Id=%d is already deleted.\n"), EntityId);
 	}
 }
 
@@ -104,12 +104,12 @@ TSharedPtr<FEntity> FDatabase::GetEntity(FIdent EntityId) const
 {
 	if (EntityId >= (FIdent)DatabaseEntities.Num())
 	{
-		FMessage::Printf(Debug, TEXT("Warning in FDataBasse::GetEntity: the Id=%d is not yet defined\n"), EntityId);
+		UE_LOG(LogCADKernelBase, Verbose, TEXT("Warning in FDataBasse::GetEntity: the Id=%d is not yet defined\n"), EntityId);
 		return TSharedPtr<FEntity>();
 	}
 	if (!DatabaseEntities[EntityId].IsValid())
 	{
-		FMessage::Printf(Debug, TEXT("Warning in FDataBasse::GetEntity: the entity with Id=%d no longer exists.\n"), EntityId);
+		UE_LOG(LogCADKernelBase, Verbose, TEXT("Warning in FDataBasse::GetEntity: the entity with Id=%d no longer exists.\n"), EntityId);
 	}
 	return DatabaseEntities[EntityId];
 }
@@ -296,8 +296,6 @@ void FDatabase::SerializeSelection(FCADKernelArchive& Ar, const TArray<FIdent>& 
 	bIsRecursiveSerialization = false;
 
 	RemoveEntity(TmpModel->GetId());
-
-	FMessage::Printf(Log, TEXT("End Serialisation of %d entities\n"), Index);
 }
 
 void FDatabase::Serialize(FCADKernelArchive& Ar)
@@ -314,11 +312,8 @@ void FDatabase::Serialize(FCADKernelArchive& Ar)
 	Ar << DatabaseSize;
 
 	int32 Index = 0;
-	FProgress Progess(DatabaseEntities.Num());
 	for (TSharedPtr<FEntity> Entity : DatabaseEntities)
 	{
-		Progess.Increase();
-
 		if (!Entity.IsValid() || Entity->IsDeleted())
 		{
 			EEntity Type = EEntity::None;
@@ -331,7 +326,6 @@ void FDatabase::Serialize(FCADKernelArchive& Ar)
 		Entity->Serialize(Ar);
 		Index++;
 	}
-	FMessage::Printf(Log, TEXT("End Serialisation of %d %d entity\n"), DatabaseEntities.Num(), Index);
 }
 
 void FDatabase::Deserialize(FCADKernelArchive& Ar)
@@ -352,11 +346,9 @@ void FDatabase::Deserialize(FCADKernelArchive& Ar)
 	ArchiveEntities.Init(TSharedPtr<FEntity>(), ArchiveSize);
 
 	int64 TotalSize = Ar.TotalSize();
-	FProgress Progress(ArchiveSize);
 	int32 Index = 0;
 	for( ; Ar.Tell() < TotalSize; ++Index)
 	{
-		Progress.Increase();
 		TSharedPtr<FEntity> Entity = FEntity::Deserialize(Ar);
 	}
 
@@ -368,8 +360,6 @@ void FDatabase::Deserialize(FCADKernelArchive& Ar)
 
 	ArchiveIdToWaitingSharedPointers.Empty();
 	ArchiveEntities.Empty();
-	
-	FMessage::Printf(Log, TEXT("End Deserialisation of %d %d entity\n"), DatabaseEntities.Num(), ArchiveSize);
 }
 
 void FDatabase::CleanArchiveEntities()
@@ -396,9 +386,6 @@ void FDatabase::CleanArchiveEntities()
 			{
 				TSharedPtr<FVertexLink> VertexLink = StaticCastSharedPtr<FVertexLink>(Entity);
 				VertexLink->CleanLink();
-#ifdef CADKERNEL_DEV
- 				ensureCADKernel(VertexLink->GetTwinEntityCount());
-#endif
 				break;
 			}
 			case EEntity::Body:
@@ -538,19 +525,6 @@ uint32 FDatabase::SpawnEntityIdent(FEntity& Entity, bool bInForceSpawning)
 	return EntityCount;
 }
 
-
-// =========================================================================================================================================================================================================
-// =========================================================================================================================================================================================================
-// =========================================================================================================================================================================================================
-//
-//
-//                                                                            NOT YET REVIEWED
-//
-//
-// =========================================================================================================================================================================================================
-// =========================================================================================================================================================================================================
-// =========================================================================================================================================================================================================
-
 void FDatabase::ExpandSelection(const TArray<TSharedPtr<FEntity>>& Entities, const TSet<EEntity>& Filters, TArray<TSharedPtr<FEntity>>& Selection) const
 {
 	TSet<TSharedPtr<FEntity>> EntitySet;
@@ -630,11 +604,6 @@ void FDatabase::ExpandSelection(TSharedPtr<FEntity> Entity, const TSet<EEntity>&
 	case EEntity::MeshModel:
 	{
 		ensureCADKernel(false);
-		//TSharedPtr<FModelMesh> MeshModel = StaticCastSharedPtr<FModelMesh>(Entity);
-		//for (const FMesh* Mesh : MeshModel->GetMeshes())
-		//{
-		//	ExpandSelection(Mesh, Filter, Selection);
-		//}
 		break;
 	}
 

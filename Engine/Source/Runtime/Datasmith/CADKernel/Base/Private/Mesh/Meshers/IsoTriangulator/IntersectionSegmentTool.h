@@ -4,7 +4,6 @@
 #include "Core/Types.h"
 #include "Math/Boundary.h"
 #include "Math/Geometry.h"
-#include "UI/Visu.h"
 
 namespace UE::CADKernel
 {

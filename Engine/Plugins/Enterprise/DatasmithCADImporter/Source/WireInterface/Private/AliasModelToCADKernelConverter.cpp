@@ -260,7 +260,6 @@ TSharedPtr<FTopologicalFace> FAliasModelToCADKernelConverter::AddTrimRegion(cons
 
 	if (Loops.Num() == 0)
 	{
-		FMessage::Printf(EVerboseLevel::Log, TEXT("The Face %s is degenerate, this face is ignored\n"), TrimRegion.name());
 		return TSharedPtr<FTopologicalFace>();
 	}
 
@@ -275,7 +274,6 @@ TSharedPtr<FTopologicalFace> FAliasModelToCADKernelConverter::AddTrimRegion(cons
 		Face->SetAsDegenerated();
 		Face->Delete();
 
-		FMessage::Printf(EVerboseLevel::Log, TEXT("The Face %s is degenerate, this face is ignored\n"), TrimRegion.name());
 		return TSharedPtr<FTopologicalFace>();
 	}
 

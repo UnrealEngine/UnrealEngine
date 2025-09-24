@@ -112,35 +112,18 @@ void FParametricMesher::PreMeshingTasks()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ParametricMesher::PreMeshingTasks);
 
-	FTimePoint ApplyCriteriaStartTime = FChrono::Now();
-
-	FProgress ProgressBar(Faces.Num() * 2, TEXT("Meshing Entities : Apply Surface Criteria"));
-
 	const TArray<TSharedPtr<FCriterion>>& Criteria = GetMeshModel().GetCriteria();
 
 	// ============================================================================================================
 	//      Apply Surface Criteria
 	// ============================================================================================================
 	const double MeshingTolerance = Tolerances.MeshingTolerance;
-#ifdef CADKernelMultiThread
-	TArray<FTopologicalFace*>& LocalFaces = Faces;
-	ParallelFor(Faces.Num(), [&LocalFaces, &Criteria, &MeshingTolerance, &bThinZone = bThinZoneMeshing](int32 Index) {
-
-		FProgress _(1, TEXT("Meshing Entities : Apply Surface Criteria"));
-
-	FTopologicalFace* Face = LocalFaces[Index];
-#else
 	bool bThinZone = bThinZoneMeshing;
 	for (FTopologicalFace* Face : Faces)
 	{ 
-#endif
 		if (Face == nullptr || Face->IsNotMeshable())
 		{
-#ifdef CADKernelMultiThread
-			return;
-#else
 			continue;
-#endif
 		}
 		ApplyFaceCriteria(*Face, Criteria, MeshingTolerance, bThinZone);
 		if (!Face->IsDeletedOrDegenerated())
@@ -148,33 +131,11 @@ void FParametricMesher::PreMeshingTasks()
 			Face->ComputeSurfaceSideProperties();
 		}
 	}
-#ifdef CADKernelMultiThread
-	, EParallelForFlags::Unbalanced);
-#endif
-
-#ifdef CADKERNEL_DEV
-	FMesherReport::GetChronos().ApplyCriteriaDuration = FChrono::Elapse(ApplyCriteriaStartTime);
-
-	for (FTopologicalFace* Face : Faces)
-	{
-		if (Face->IsDegenerated())
-		{
-			FMesherReport::GetLogs().AddDegeneratedGrid();
-		}
-		FMesherReport::GetLogs().AddThinZone(Face->GetThinZones().Num());
-	}
-#endif
 }
 
 void FParametricMesher::MeshEntities()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(ParametricMesher::MeshEntities);
-
-	FTimePoint StartTime = FChrono::Now();
-
-	FProgress ProgressBar(Faces.Num() * 2, TEXT("Meshing Entities : Find quad surfaces"));
-
-	FTimePoint MeshingStartTime = FChrono::Now();
 
 	// ============================================================================================================
 	//      Find and sort quad surfaces 
@@ -184,33 +145,16 @@ void FParametricMesher::MeshEntities()
 
 	if (Faces.Num() > 1)
 	{
-		FTimePoint IsolateQuadPatchStartTime = FChrono::Now();
 		TArray<FTopologicalFace*> OtherEntities;
 
-		FMessage::Printf(Log, TEXT("  Isolate QuadPatch\n"));
-
 		IsolateQuadFace(QuadTrimmedSurfaceSet, OtherEntities);
-
-		FMessage::Printf(Log, TEXT("  %d Quad Surfaces found\n"), QuadTrimmedSurfaceSet.Num());
-
-#ifdef CADKERNEL_DEV
-		FMesherReport::GetLogs().AddQuadPatch(QuadTrimmedSurfaceSet.Num());
-		FMesherReport::GetChronos().IsolateQuadPatchDuration = FChrono::Elapse(IsolateQuadPatchStartTime);
-#endif
 	}
 
 	// ============================================================================================================
 	//      Mesh surfaces 
 	// ============================================================================================================
 
-	FTimePoint MeshStartTime = FChrono::Now();
 	MeshSurfaceByFront(QuadTrimmedSurfaceSet);
-
-#ifdef CADKERNEL_DEV
-	FMesherReport::GetChronos().GlobalMeshDuration = FChrono::Elapse(MeshStartTime);
-	FMesherReport::GetChronos().GlobalDuration = FChrono::Elapse(StartTime);
-#endif
-
 }
 
 void FParametricMesher::ApplyFaceCriteria(FTopologicalFace& Face, const TArray<TSharedPtr<FCriterion>>& Criteria, const double MeshingTolerance, bool bThinZoneMeshing)
@@ -240,17 +184,8 @@ void FParametricMesher::ApplyFaceCriteria(FTopologicalFace& Face, const TArray<T
 
 	if (bThinZoneMeshing)
 	{
-		FTimePoint ThinZone2DFinderStartTime = FChrono::Now();
 		Grid.ScaleGrid();
 
-#ifdef DEBUG_ONLY_SURFACE_TO_DEBUG
-		if (Grid.bDisplay)
-		{
-			Grid.DisplayGridPoints(EGridSpace::Default2D);
-			Grid.DisplayGridPoints(EGridSpace::UniformScaled);
-			Grid.DisplayGridPoints(EGridSpace::Scaled);
-		}
-#endif
 		FThinZone2DFinder ThinZoneFinder(Grid, Face);
 
 		// Size (length of segment of the loop sampling) is equal to MinimalElementLength / ElementRatio
@@ -270,10 +205,6 @@ void FParametricMesher::ApplyFaceCriteria(FTopologicalFace& Face, const TArray<T
 			Face.SetHasThinZoneMarker();
 			Face.MoveThinZones(ThinZoneFinder.GetThinZones());
 		}
-
-#ifdef CADKERNEL_DEV
-		FMesherReport::GetChronos().FindThinSurfaceDuration += FChrono::Elapse(ThinZone2DFinderStartTime);
-#endif
 	}
 
 	if (Face.IsDegenerated())
@@ -381,39 +312,6 @@ void FParametricMesher::IsolateQuadFace(TArray<ParametricMesherTool::FCostToFace
 			return (SurfaceA.Cost > SurfaceB.Cost);
 		}
 	);
-
-#ifdef DEBUG_ISOLATEQUADFACE
-	if (QuadSurfaces.Num() > 0)
-	{
-		F3DDebugSession A(TEXT("Quad Entities"));
-		for (const FCostToFace& Quad : QuadSurfaces)
-		{
-			F3DDebugSession _(FString::Printf(TEXT("Face %d %f"), Quad.Face->GetId(), Quad.Cost));
-			Display(*Quad.Face);
-		}
-	}
-
-	if (FlatQuadsAndTriangles.Num() > 0)
-	{
-		F3DDebugSession A(TEXT("Flat Quads & Triangles"));
-		for (const FTopologicalFace* Face : FlatQuadsAndTriangles)
-		{
-			F3DDebugSession _(FString::Printf(TEXT("Face %d"), Face->GetId()));
-			Display(*Face);
-		}
-	}
-
-	if (OtherSurfaces.Num() > 0)
-	{
-		F3DDebugSession A(TEXT("Other Entities"));
-		for (const FTopologicalFace* Face : OtherSurfaces)
-		{
-			F3DDebugSession _(FString::Printf(TEXT("Face %d"), Face->GetId()));
-			Display(*Face);
-		}
-	}
-	Wait();
-#endif
 }
 
 void FParametricMesher::LinkQuadSurfaceForMesh(TArray<ParametricMesherTool::FCostToFace>& QuadTrimmedSurfaceSet, TArray<TArray<FTopologicalFace*>>& OutStrips)
@@ -583,8 +481,6 @@ void FParametricMesher::MeshSurfaceByFront(TArray<ParametricMesherTool::FCostToF
 	// Marker1 : Surfaces added in CandidateSurfacesForMesh
 	// Marker2 : Surfaces added in SecondChoiceOfCandidateSurfacesForMesh
 
-	FMessage::Printf(EVerboseLevel::Debug, TEXT("Start MeshSurfaceByFront\n"));
-
 	for (FTopologicalFace* Face : Faces)
 	{
 		if (Face == nullptr || Face->IsDeletedOrDegenerated())
@@ -606,21 +502,7 @@ void FParametricMesher::MeshSurfaceByFront(TArray<ParametricMesherTool::FCostToF
 
 	TFunction<void(FTopologicalFace&)> MeshFace = [&](FTopologicalFace& Face)
 	{
-#ifdef DISPLAYDEBUGMESHFACEBYFACESTEP
-		{
-			F3DDebugSession A(FString::Printf(TEXT("Surface %d"), Face.GetId()));
-			Display(Face);
-		}
-#endif
 		Mesh(Face);
-
-#ifdef DISPLAYDEBUGMESHFACEBYFACESTEP
-		{
-			F3DDebugSession A(FString::Printf(TEXT("Mesh %d"), Face.GetId()));
-			DisplayMesh(*Face.GetOrCreateMesh(GetMeshModel()));
-			Wait(bStop);
-		}
-#endif
 
 		if (Face.HasMarker1())
 		{

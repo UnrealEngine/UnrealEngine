@@ -112,8 +112,6 @@ public:
 
 	void RemoveEmptyBodies();
 
-	void PrintBodyAndShellCount();
-
 	bool Contains(TSharedPtr<FTopologicalEntity> InEntity);
 
 	/**

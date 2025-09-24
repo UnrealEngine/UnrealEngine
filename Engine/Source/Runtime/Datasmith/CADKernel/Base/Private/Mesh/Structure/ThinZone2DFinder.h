@@ -11,10 +11,6 @@
 #include "Mesh/Structure/GridBase.h"
 #include "Mesh/Structure/ThinZone2D.h"
 
-#ifdef CADKERNEL_DEBUG
-#include "UI/DefineForDebug.h"
-#endif
-
 namespace UE::CADKernel
 {
 	class FTopologicalLoop;
@@ -23,21 +19,9 @@ namespace UE::CADKernel
 	class FThinZone2D;
 	class FThinZone2DFinder;
 
-	struct FThinZoneChronos
-	{
-		FDuration BuildLoopSegmentsTime;
-		FDuration DisplayBoundarySegmentTime;
-		FDuration FindCloseSegmentTime;
-		FDuration LinkCloseSegmentTime;
-		FDuration BuildThinZoneTime;
-	};
-
 	class FThinZone2DFinder
 	{
 		friend class FThinZone2D;
-
-	public:
-		FThinZoneChronos Chronos;
 
 	protected:
 		const FGridBase& Grid;

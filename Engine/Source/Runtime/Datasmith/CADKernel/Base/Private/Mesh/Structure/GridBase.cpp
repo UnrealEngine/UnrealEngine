@@ -26,8 +26,6 @@ bool FGridBase::ScaleGrid()
 {
 	const FCoordinateGrid& CoordinateGrid = GetCoordinateGrid();
 
-	FTimePoint StartTime = FChrono::Now();
-
 	TFunction<double(const TArray<double>&)> GetMean = [](const TArray<double>& Lengths)
 	{
 		double MeanLength = 0;
@@ -211,9 +209,7 @@ bool FGridBase::ScaleGrid()
 			}
 		}
 	}
-#ifdef CADKERNEL_DEV
-	Chronos.ScaleGridDuration = FChrono::Elapse(StartTime);
-#endif
+
 	return true;
 }
 

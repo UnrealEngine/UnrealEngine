@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Mesh/Criteria/SizeCriterion.h"
 
-#include "Core/System.h"
 #include "Geo/GeoPoint.h"
 #include "Topo/TopologicalEdge.h"
 

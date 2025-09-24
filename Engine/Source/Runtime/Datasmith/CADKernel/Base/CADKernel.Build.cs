@@ -10,7 +10,8 @@ namespace UnrealBuildTool.Rules
 		{
 			//OptimizeCode = CodeOptimization.Never;
 			CppCompileWarningSettings.DeterministicWarningLevel = WarningLevel.Off; // __DATE__ in Private/CADKernel/Core/System.cpp
-			
+
+			PublicIncludePaths.Add(Path.Combine(ModuleDirectory, "Private"));
 			PublicDefinitions.Add("CADKERNEL_THINZONE=0");
 
 			PublicDependencyModuleNames.AddRange(

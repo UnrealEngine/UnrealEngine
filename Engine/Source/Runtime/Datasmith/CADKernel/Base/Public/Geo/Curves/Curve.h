@@ -223,7 +223,7 @@ public:
 	{
 		ensureCADKernel(Dimension == 3);
 
-		NOT_IMPLEMENTED;
+		UE_LOG(LogCADKernelBase, Warning, TEXT("The function \"FCurve::ExtendTo\" at line %d of the file Curve.h is not implemented"), __LINE__);
 		ensureCADKernel(false);
 	}
 

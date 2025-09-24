@@ -2,7 +2,6 @@
 
 #include "Geo/Surfaces/PlaneSurface.h"
 
-#include "Core/System.h"
 #include "Geo/GeoPoint.h"
 #include "Geo/Sampling/SurfacicSampling.h"
 

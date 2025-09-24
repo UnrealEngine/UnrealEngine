@@ -2,8 +2,6 @@
 
 #include "Geo/Surfaces/Surface.h"
 
-#include "Core/System.h"
-
 #include "Geo/GeoPoint.h"
 #include "Geo/Sampler/SamplerOnParam.h"
 #include "Geo/Sampling/SurfacicPolyline.h"

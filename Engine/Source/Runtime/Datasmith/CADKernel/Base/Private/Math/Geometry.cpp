@@ -2,7 +2,6 @@
 
 #include "Math/Geometry.h"
 
-#include "Core/System.h"
 #include "Math/Geometry.h"
 #include "Math/Point.h"
 #include "Math/MatrixH.h"

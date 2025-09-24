@@ -4,7 +4,6 @@
 #include "Core/Types.h"
 #include "Mesh/Meshers/IsoTriangulator/IsoSegment.h"
 #include "Math/Boundary.h"
-#include "UI/Visu.h"
 
 namespace UE::CADKernel
 {

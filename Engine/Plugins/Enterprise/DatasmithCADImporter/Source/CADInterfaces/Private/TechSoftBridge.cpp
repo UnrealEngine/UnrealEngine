@@ -28,8 +28,6 @@
 
 #include "Utils/StringUtil.h"
 
-#include "UI/Display.h"
-
 #ifdef CADKERNEL_DEV
 #include "CADFileReport.h"
 #endif
@@ -897,11 +895,6 @@ void FTechSoftBridge::AddFace(const A3DTopoFace* A3DFace, UE::CADKernel::EOrient
 
 			if (!ExternalLoop->IsExternal())
 			{
-#ifdef CADKERNEL_DEV
-				FCADFileReport::Get().WrongExternalLoopCount++;
-				FMessage::Printf(Log, TEXT("ERROR: Face %d had wrong external loop\n"), Face->GetId());
-#endif
-
 				for (TSharedPtr<FTopologicalLoop>& Loop : Loops)
 				{
 					if (Loop->IsExternal())
@@ -935,10 +928,6 @@ void FTechSoftBridge::AddFace(const A3DTopoFace* A3DFace, UE::CADKernel::EOrient
 
 	if (Face->GetLoops().Num() == 0)
 	{
-#ifdef CADKERNEL_DEV
-		FMessage::Printf(EVerboseLevel::Log, TEXT("A Face is degenerate, this face is ignored\n"));
-		FCADFileReport::Get().FailedFaceCount++;
-#endif
 		Face->SetAsDegenerated();
 		Face->Delete();
 		return;

@@ -1,14 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Geo/Curves/Curve.h"
 
-#include "Core/System.h"
 #include "Geo/Curves/BoundedCurve.h"
 #include "Geo/Sampling/Polyline.h"
 #include "Geo/Sampling/PolylineTools.h"
 #include "Geo/Sampling/SurfacicPolyline.h"
 #include "Geo/Sampler/SamplerOnChord.h"
 #include "Geo/Sampler/SamplerOnParam.h"
-#include "UI/Display.h"
 
 namespace UE::CADKernel
 {
@@ -82,7 +80,7 @@ TSharedPtr<FCurve> FCurve::Rebound(const FLinearBoundary& InBoundary)
 {
 	if (FMath::IsNearlyEqual(InBoundary.Min, GetUMin()) && FMath::IsNearlyEqual(InBoundary.Max, GetUMax()))
 	{
-		FMessage::Printf(Debug, TEXT("Invalid rebound (UMin and UMax are nearly equal) on curve %d\n"), GetId());
+		UE_LOG(LogCADKernelBase, Verbose, TEXT("Invalid rebound (UMin and UMax are nearly equal) on curve %d\n"), GetId());
 		TSharedPtr<FEntity> Entity = AsShared();
 		return StaticCastSharedPtr<FCurve>(Entity);
 	}
@@ -106,13 +104,13 @@ TSharedPtr<FCurve> FCurve::MakeBoundedCurve(const FLinearBoundary& InBoundary)
 
 	if (NewBoundary.IsDegenerated())
 	{
-		FMessage::Printf(Log, TEXT("Invalid bounds (u1=%f u2=%f) on curve %d\n"), NewBoundary.Min, NewBoundary.Max, GetId());
+		UE_LOG(LogCADKernelBase, Warning, TEXT("Invalid bounds (u1=%f u2=%f) on curve %d\n"), NewBoundary.Min, NewBoundary.Max, GetId());
 		return TSharedPtr<FCurve>();
 	}
 
 	if (FMath::IsNearlyEqual(NewBoundary.Min, GetUMin()) && FMath::IsNearlyEqual(NewBoundary.Max, GetUMax()))
 	{
-		FMessage::Printf(Debug, TEXT("Invalid rebound (UMin and UMax are nearly equal) on curve %d\n"), GetId());
+		UE_LOG(LogCADKernelBase, Verbose, TEXT("Invalid rebound (UMin and UMax are nearly equal) on curve %d\n"), GetId());
 		return TSharedPtr<FCurve>();
 	}
 

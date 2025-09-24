@@ -295,7 +295,6 @@ TSharedPtr<UE::CADKernel::FTopologicalFace> FOpenNurbsBRepToCADKernelConverter::
 		Face->SetAsDegenerated();
 		Face->Delete();
 
-		FMessage::Printf(EVerboseLevel::Log, TEXT("A Face is degenerate, this face is ignored\n"));
 		return TSharedPtr<FTopologicalFace>();
 	}
 
