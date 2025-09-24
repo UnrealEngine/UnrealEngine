@@ -74,6 +74,8 @@ protected:
 
 	void SetActorPropertySelected(const FDMObjectMaterialProperty& InObjectProperty);
 
+	int32 GetDuplicateIndex(const FDMObjectMaterialProperty& InObjectProperty) const;
+
 	void UpdateButtonVisibilities();
 
 	TSharedRef<SWidget> CreateToolBarButton(TAttribute<const FSlateBrush*> InImageBrush, const TAttribute<FText>& InTooltipText, FOnClicked InOnClicked);
@@ -81,7 +83,8 @@ protected:
 	TSharedRef<SWidget> CreateSlotsComboBoxWidget();
 
 	TSharedRef<SWidget> GenerateSelectedMaterialSlotRow(TSharedPtr<FDMObjectMaterialProperty> InSelectedSlot) const;
-	FText GetSlotDisplayName(TSharedPtr<FDMObjectMaterialProperty> InSlot) const;
+	FText GetSlotDisplayName(TWeakPtr<FDMObjectMaterialProperty> InSlotWeak) const;
+	bool GetSlotEnabled(TWeakPtr<FDMObjectMaterialProperty> InSlotWeak) const;
 	FText GetSelectedMaterialSlotName() const;
 	void OnMaterialSlotChanged(TSharedPtr<FDMObjectMaterialProperty> InSelectedSlot, ESelectInfo::Type InSelectInfoType);
 
