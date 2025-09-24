@@ -4,6 +4,7 @@
 
 #include "Algo/Find.h"
 #include "Algo/RemoveIf.h"
+#include "AnimDetails/AnimDetailsMultiEditUtil.h"
 #include "AnimDetails/AnimDetailsSelection.h"
 #include "AnimDetails/Proxies/AnimDetailsProxyBool.h"
 #include "AnimDetails/Proxies/AnimDetailsProxyEnum.h"
@@ -247,7 +248,11 @@ void UAnimDetailsProxyManager::OnSequencerSelectionChanged(TArray<FGuid> ObjectG
 
 void UAnimDetailsProxyManager::OnObjectsReplaced(const TMap<UObject*, UObject*>& OldToNewInstanceMap)
 {
-	RequestUpdateProxies();
+	// Objects may be replaced while we are editing interactively, don't update proxies in these cases.
+	if (!UE::ControlRigEditor::FAnimDetailsMultiEditUtil::Get().IsInteractive())
+	{
+		RequestUpdateProxies();
+	}
 }
 
 void UAnimDetailsProxyManager::ForceUpdateProxies()
