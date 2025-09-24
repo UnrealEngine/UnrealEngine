@@ -213,15 +213,17 @@ void SMetaHumanCalibrationImageViewer::Construct(const FArguments& InArgs, const
 
 	SetCanTick(true);
 
-	ScrubberSlider->SetMinAndMaxValues(0.f, SingleImageViewers[0]->GetImageNum() - 1);
-
-	PendingValueChange = 0;
-	ScrubberSlider->SetValue(PendingValueChange.GetValue());
-
 	UMetaHumanCalibrationGeneratorSettings* Settings =
 		GetMutableDefault<UMetaHumanCalibrationGeneratorSettings>();
 
-	ChessboardPointCounter.Reset(new FMetaHumanChessboardPointCounter(FVector2D(Settings->CoverageMap), GetCameraNames(), GetFrameDimensions()));
+	if (!SingleImageViewers.IsEmpty())
+	{
+		ScrubberSlider->SetMinAndMaxValues(0.f, SingleImageViewers[0]->GetImageNum() - 1);
+		PendingValueChange = 0;
+		ScrubberSlider->SetValue(PendingValueChange.GetValue());
+
+		ChessboardPointCounter.Reset(new FMetaHumanChessboardPointCounter(FVector2D(Settings->CoverageMap), GetCameraNames(), GetFrameDimensions()));
+	}
 
 	Settings->OnCoverageMapChanged().AddSP(this, &SMetaHumanCalibrationImageViewer::InvalidateCounter);
 }
@@ -754,6 +756,11 @@ TSharedPtr<SWidget> SMetaHumanCalibrationImageViewer::GetViewToolbarWidget(int32
 
 void SMetaHumanCalibrationImageViewer::RegisterCommandHandlers()
 {
+	if (CameraToolkitCommands.IsEmpty())
+	{
+		return;
+	}
+
 	FMetaHumanCalibrationViewCommands& Commands = FMetaHumanCalibrationViewCommands::Get();
 
 	for (int32 Index = 0; Index < CaptureData->ImageSequences.Num(); ++Index)

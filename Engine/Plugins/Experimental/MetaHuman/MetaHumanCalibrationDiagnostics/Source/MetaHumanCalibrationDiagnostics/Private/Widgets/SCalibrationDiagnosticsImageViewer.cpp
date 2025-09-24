@@ -39,7 +39,9 @@ void SCalibrationDiagnosticsImageViewer::Construct(const FArguments& InArgs)
 	ImageViewers.Reserve(CaptureData->ImageSequences.Num());
 
 	bool bShouldInitialize = true;
-	if (CaptureData->ImageSequences.IsEmpty())
+	if (CaptureData->ImageSequences.IsEmpty() || 
+		!IsValid(CaptureData->ImageSequences[0]) ||
+		!IsValid(CaptureData->ImageSequences[1]))
 	{
 		bShouldInitialize = false;
 	}
@@ -655,7 +657,7 @@ void SCalibrationDiagnosticsImageViewer::Tick(const FGeometry& InAllottedGeometr
 		SetImages(PendingValueChange.GetValue());
 		PendingValueChange.Reset();
 
-		if (Calculator->ContainsErrors(CurrentFrameId))
+		if (Calculator && Calculator->ContainsErrors(CurrentFrameId))
 		{
 			CurrentFrameRMS = Calculator->GetRMSErrorForFrame(CurrentFrameId);
 			CurrentFrameMean = Calculator->GetMeanErrorForFrame(CurrentFrameId);
@@ -667,7 +669,7 @@ void SCalibrationDiagnosticsImageViewer::Tick(const FGeometry& InAllottedGeometr
 		}
 	}
 
-	if (!Calculator->ContainsErrors())
+	if (Calculator && !Calculator->ContainsErrors())
 	{
 		UpdateErrors();
 	}
@@ -740,6 +742,11 @@ TSharedRef<SWidget> SCalibrationDiagnosticsImageViewer::FillDisplayOptionsForVie
 
 void SCalibrationDiagnosticsImageViewer::RegisterCommandHandlers()
 {
+	if (CameraToolkitCommands.IsEmpty())
+	{
+		return;
+	}
+
 	FMetaHumanCalibrationDiagnosticsCommands& Commands = FMetaHumanCalibrationDiagnosticsCommands::Get();
 
 	for (int32 Index = 0; Index < CaptureData->ImageSequences.Num(); ++Index)
