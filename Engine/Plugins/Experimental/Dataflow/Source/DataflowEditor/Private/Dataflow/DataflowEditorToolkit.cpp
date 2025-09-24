@@ -1427,6 +1427,12 @@ void FDataflowEditorToolkit::OnPropertyValueChanged(const FPropertyChangedEvent&
 	}
 }
 
+void FDataflowEditorToolkit::OnDataflowAssetChanged()
+{
+	const FPropertyChangedEvent PropertyChangedEvent(FDataflowInstance::StaticStruct()->FindPropertyByName(FDataflowInstance::GetDataflowAssetPropertyName()));
+	OnAssetPropertyValueChanged(PropertyChangedEvent);
+}
+
 void FDataflowEditorToolkit::OnAssetPropertyValueChanged(const FPropertyChangedEvent& PropertyChangedEvent)
 {
 	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())

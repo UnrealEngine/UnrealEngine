@@ -109,6 +109,8 @@ public:
 
 	UE_API const FString& GetDebugDrawOverlayString() const;
 	
+	UE_API void OnDataflowAssetChanged();
+
 	/** Get the toolkit evaluation mode */
 	const EDataflowEditorEvaluationMode& GetEvaluationMode() const { return EvaluationMode; }
 
