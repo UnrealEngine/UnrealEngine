@@ -189,6 +189,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	ArShouldSkipCompilingAssets			= false;
 	ArMaxSerializeSize					= 0;
 	ArIsFilterEditorOnly				= false;
+	ArIsSavingOptionalObject			= false;
 	ArIsSaveGame						= false;
 	ArIsNetArchive						= false;
 	ArCustomPropertyList				= nullptr;
