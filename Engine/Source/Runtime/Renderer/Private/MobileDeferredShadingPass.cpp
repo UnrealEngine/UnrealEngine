@@ -1220,7 +1220,14 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersDirectional
 
 			FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
 			RenderTargetsInfo.NumSamples = 1;
-			AddRenderTargetInfo(SceneTexturesConfig.ColorFormat, SceneTexturesConfig.ColorCreateFlags, RenderTargetsInfo);
+			if (MobileAllowFramebufferFetch(GMaxRHIShaderPlatform))
+			{
+				SetupGBufferRenderTargetInfo(SceneTexturesConfig, RenderTargetsInfo, false /*bSetupDepthStencil*/);
+			}
+			else
+			{
+				AddRenderTargetInfo(SceneTexturesConfig.ColorFormat, SceneTexturesConfig.ColorCreateFlags, RenderTargetsInfo);
+			}
 
 			SetupDepthStencilInfo(PF_DepthStencil, SceneTexturesConfig.DepthCreateFlags, ERenderTargetLoadAction::ELoad,
 				ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite, RenderTargetsInfo);
@@ -1330,7 +1337,17 @@ void FDeferredMobileLightMaterialPSOCollector::CollectPSOInitializersLocal(
 
 			FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
 			RenderTargetsInfo.NumSamples = 1;
-			AddRenderTargetInfo(SceneTexturesConfig.ColorFormat, SceneTexturesConfig.ColorCreateFlags, RenderTargetsInfo);
+			if (MobileAllowFramebufferFetch(GMaxRHIShaderPlatform))
+			{
+				SetupGBufferRenderTargetInfo(SceneTexturesConfig, RenderTargetsInfo, false /*bSetupDepthStencil*/);
+			}
+			else
+			{
+				AddRenderTargetInfo(SceneTexturesConfig.ColorFormat, SceneTexturesConfig.ColorCreateFlags, RenderTargetsInfo);
+			}
+			
+			SetupDepthStencilInfo(PF_DepthStencil, SceneTexturesConfig.DepthCreateFlags, ERenderTargetLoadAction::ELoad,
+				ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite, RenderTargetsInfo);
 
 			GraphicsPSOInit.StatePrecachePSOHash = RHIComputeStatePrecachePSOHash(GraphicsPSOInit);
 			ApplyTargetsInfo(GraphicsPSOInit, RenderTargetsInfo);
