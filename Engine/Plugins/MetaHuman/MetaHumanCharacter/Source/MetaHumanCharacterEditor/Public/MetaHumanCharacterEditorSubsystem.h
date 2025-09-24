@@ -347,11 +347,18 @@ struct FImportBodyFromDNAParams
 
 	// When enabled, imports mesh, joints, RBF, and skin weights from the DNA file, resulting in a fixed, non-editable body type. Must be body only, using MetaHuman topology. Disabling this option allows for generating a parametric body type using mesh and, optionally, skeleton from DNA.
 	UPROPERTY(EditAnywhere, Category = "Import DNA Options")
-	bool bImportWholeRig = true;
+	bool bImportWholeRig = false;
 
+#if WITH_EDITORONLY_DATA
 	// Set the fit options  to use when importing a MetaHuman DNA body asset
-	UPROPERTY(EditAnywhere, Category = "Import DNA Options", meta = (EditCondition = "!bImportWholeRig", EditConditionHides))
+	UE_DEPRECATED(5.7, "Use ConformBodyParams instead")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use ConformBodyParams instead"))
 	EMetaHumanCharacterBodyFitOptions BodyFitOptions = EMetaHumanCharacterBodyFitOptions::FitFromMeshAndSkeleton;
+#endif // WITH_EDITORONLY_DATA
+
+	// Set the conform options to use when conforming a MetaHuman DNA body asset
+	UPROPERTY(EditAnywhere, Category = "Import DNA Options", meta = (ShowOnlyInnerProperties, EditCondition = "!bImportWholeRig"))
+	FConformBodyParams ConformBodyParams;
 };
 
 
@@ -1397,27 +1404,53 @@ public:
 	* Either fits the Character body state to the input body DNA, or imports the DNA as-is, depending on options
 	*/
 	EImportErrorCode ImportFromBodyDna(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InBodyDna, const FImportBodyFromDNAParams& InImportOptions);
-
+	/**
+	* Either fits the Character body state to the input body DNA, or imports the DNA as-is, depending on options
+	*/
+	EImportErrorCode ImportFromBodyDna(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InBodyDna, TSharedPtr<IDNAReader> InHeadDna, const FImportBodyFromDNAParams& InImportOptions);
+#if WITH_EDITORONLY_DATA
 	/**
 	 * @brief Fits the Character body state to the conformed mesh of the input asset, which must be a SkelMesh or Static Mesh which has the correct number of vertices.
 	 * 	 
 	 * @param InMetaHumanCharacter The character to import the body template mesh to
-	 * @param InTemplateMesh The head mesh (either StaticMesh or SkelMesh) which much match the topology of a MetaHuman head mesh
+	 * @param InTemplateMesh The mesh (either StaticMesh or SkelMesh) which much match the topology of a MetaHuman body or combined head and body mesh
 	 * @param InBodyFitOptions the fitting options used during the fitting process
 	 * @return code indicating success or failure
 	 */
+	UE_DEPRECATED(5.7, "ImportFromBodyTemplate option has been deprecatd. Please use ConformBodyFromTemplate with FConformBodyParams instead.")
 	UFUNCTION(BlueprintCallable, Category = "Conforming")
 	EImportErrorCode ImportFromBodyTemplate(UMetaHumanCharacter* InMetaHumanCharacter, UObject* InTemplateMesh, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);
+#endif // WITH_EDITORONLY_DATA
+
+	/**
+	 * @brief Conforms the Character body state using the mesh of the input asset, which must be a SkelMesh or Static Mesh with the correct number of vertices.
+	 * 	 
+	 * @param InMetaHumanCharacter The character to import the body template mesh to
+	 * @param InTemplateMesh The mesh (either StaticMesh or SkelMesh) which must match the topology of a MetaHuman body or combined head and body mesh
+	 * @param InHeadTemplateMesh Optional head mesh which must match the topology of MetaHuman head, this head will be merged with body mesh without any adjustments  
+	 * @param InConformBodyParams Options used during the conform process
+	 * @return code indicating success or failure
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Conforming")
+	EImportErrorCode ConformBodyFromTemplate(UMetaHumanCharacter* InMetaHumanCharacter, UObject* InTemplateMesh, UObject* InHeadTemplateMesh, const FConformBodyParams& InConformBodyParams);
 
 	/**
 	 * Get the data for performing import from body template mesh
 	 */
 	EImportErrorCode GetDataForBodyConforming(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, TArray<FVector3f>& OutVertices);
 
+#if WITH_EDITORONLY_DATA
 	/**
 	 * Fit the state to the supplied body DNA. Returns true if successful, false otherwise
 	 */
+	UE_DEPRECATED(5.7, "FitToBodyDna option has been deprecatd. Please use ConformBodyFromDna with FConformBodyParams instead.")
 	bool FitToBodyDna(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<class IDNAReader> InBodyDna, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);
+#endif // WITH_EDITORONLY_DATA
+
+	/**
+	 *  Conforms the Character body state using the supplied body DNA. Returns true if successful, false otherwise
+	 */
+	bool ConformBodyFromDna(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<class IDNAReader> InBodyDna, TSharedPtr<IDNAReader> InHeadDna, const FConformBodyParams& InConformBodyParams);
 
 	/**
 	 * @brief Gets the list of body constrains from the underlying parametric body model

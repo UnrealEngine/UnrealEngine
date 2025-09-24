@@ -267,6 +267,8 @@ public:
 	/** Returns the high frequency variant used by this state. */
 	UE_API int32 GetHighFrequencyVariant() const;
 
+	/** Gets internal face serialization version */
+	UE_API int32 GetInternalSerializationVersion() const;
 
 	/** 
 	 * Fit the Character Identity to the map of supplied part vertices (which must contain the Head, but also optionally can contain Eyes and Teeth), using the supplied options.

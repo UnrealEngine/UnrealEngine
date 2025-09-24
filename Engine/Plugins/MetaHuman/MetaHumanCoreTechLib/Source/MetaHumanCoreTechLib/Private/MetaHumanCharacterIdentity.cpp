@@ -1069,6 +1069,12 @@ int32 FMetaHumanCharacterIdentity::FState::GetHighFrequencyVariant() const
 	return Impl->MHCState->GetHFVariant();
 }
 
+int32 FMetaHumanCharacterIdentity::FState::GetInternalSerializationVersion() const
+{
+	check(Impl->MHCState);
+	return Impl->MHCState->GetSerializationVersion();
+}
+
 TSharedRef<IDNAReader> FMetaHumanCharacterIdentity::FState::StateToDna(dna::Reader* InDnaReader) const
 {
 	check(Impl->MHCState);

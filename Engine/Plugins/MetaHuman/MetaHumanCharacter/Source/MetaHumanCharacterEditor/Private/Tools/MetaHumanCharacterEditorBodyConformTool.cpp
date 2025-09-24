@@ -179,11 +179,16 @@ void UMetaHumanCharacterImportBodyDNAProperties::Import()
 	if (TSharedPtr<IDNAReader> DNAReader = ReadDNAFromFile(DNAFile.FilePath))
 	{
 		ImportDnaTask.EnterProgressFrame(0.5f);
-
+		
 		UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 		check(Character);
-
-		EImportErrorCode ErrorCode = UMetaHumanCharacterEditorSubsystem::Get()->ImportFromBodyDna(Character, DNAReader.ToSharedRef(), ImportOptions);
+		TSharedPtr<IDNAReader> HeadDNA;
+		if (FPaths::FileExists(HeadDNAFile.FilePath))
+		{
+			HeadDNA = ReadDNAFromFile(HeadDNAFile.FilePath);
+		}
+		
+		EImportErrorCode ErrorCode = UMetaHumanCharacterEditorSubsystem::Get()->ImportFromBodyDna(Character, DNAReader.ToSharedRef(), HeadDNA, ImportOptions);
 
 		if (ErrorCode == EImportErrorCode::Success)
 		{
@@ -260,10 +265,11 @@ void UMetaHumanCharacterImportBodyTemplateProperties::Import()
 	TNotNull<UMetaHumanCharacter*> Character = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 	ImportTemplateTask.EnterProgressFrame(0.5f);
 	TNotNull<UObject*> ImportedMetaHumanTemplate = Mesh.LoadSynchronous();
+	auto ImportedHeadMesh = HeadMesh.LoadSynchronous();
 
 	ImportTemplateTask.EnterProgressFrame(1.5f);
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
-	EImportErrorCode ErrorCode = Subsystem->ImportFromBodyTemplate(Character, ImportedMetaHumanTemplate, BodyFitOptions);
+	EImportErrorCode ErrorCode = Subsystem->ConformBodyFromTemplate(Character, ImportedMetaHumanTemplate, ImportedHeadMesh, ConformBodyParams);
 	
 	if (ErrorCode == EImportErrorCode::Success)
 	{

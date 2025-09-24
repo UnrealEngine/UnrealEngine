@@ -1047,7 +1047,7 @@ const Eigen::Matrix3X<T> BodyGeometry<T>::EvaluateInverseSkinning(const int lod,
         {
             t += it.value() * state.skinningMatrices[it.col()].matrix();
         }
-        t = t.inverse();
+        t = t.inverse().eval();
         result.col(vID) = t.template topLeftCorner<3, 3>() * vertices.col(vID) + t.template topRightCorner<3, 1>();
     }
 

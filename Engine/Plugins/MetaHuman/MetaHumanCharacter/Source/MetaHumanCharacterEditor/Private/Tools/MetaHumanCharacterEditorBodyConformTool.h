@@ -37,6 +37,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "File", meta = (FilePathFilter = "DNA file (*.dna)|*.dna"))
 	FFilePath DNAFile;
 
+	UPROPERTY(EditAnywhere, Category = "File", meta = (FilePathFilter = "DNA file (*.dna)|*.dna"))
+	FFilePath HeadDNAFile;
+
 	UPROPERTY(EditAnywhere, Category = "Import DNA Options", meta = (ShowOnlyInnerProperties))
 	FImportBodyFromDNAParams ImportOptions;
 
@@ -59,9 +62,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Asset", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh"))
 	TSoftObjectPtr<UObject> Mesh;
 
+	UPROPERTY(EditAnywhere, Category = "Asset", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh"))
+	TSoftObjectPtr<UObject> HeadMesh;
 	// Provides options for constructing the skeleton
-	UPROPERTY(EditAnywhere, Category = "Import Template Options")
+	UE_DEPRECATED(5.7, "Use ConformBodyParams instead")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use ConformBodyParams instead"))
 	EMetaHumanCharacterBodyFitOptions BodyFitOptions = EMetaHumanCharacterBodyFitOptions::FitFromMeshAndSkeleton;
+
+	UPROPERTY(EditAnywhere, Category = "Conform Body Params", meta = (ShowOnlyInnerProperties))
+	FConformBodyParams ConformBodyParams;
 
 public:
 

@@ -408,6 +408,9 @@ public:
     std::shared_ptr<const DmtLandmarkData> dmtLandmarkData;
     std::shared_ptr<const DmtModel<float>> dmtModel;
 
+    // temp to account for change of neck setup
+    int serializationVersionOnLoad = 1;
+
     //! global scale
     float combinedScale { 1.0f };
     float faceScale { 1.0f };
@@ -1468,16 +1471,26 @@ bool MetaHumanCreatorAPI::Evaluate(const State& State, float* OutVertices) const
         }
 
         // add body delta
-        if (State.m->settings->m->evaluationSettings.useBodyDelta && State.m->bodyDeltas)
+        if (State.m->bodyDeltas)
         {
             const int offset = m->patchBlendModelDataManipulator->NumJoints();
             auto it = m->masks.find(BodyBlendMaskName);
             if (it != m->masks.end())
             {
-                for (const auto& [vID, alpha] : it->second.NonzeroVerticesAndWeights())
+                if(State.m->settings->m->evaluationSettings.useBodyDelta)
                 {
-                    Vertices.col(offset + vID) += alpha * (*State.m->bodyDeltas).col(vID);
-                    // Vertices.col(offset + vID) = alpha * (*State.m->bodyFaceVertices).col(vID) + (1.0f - alpha) * Vertices.col(offset + vID);
+                    for (const auto& [vID, alpha] : it->second.NonzeroVerticesAndWeights())
+                    {
+                        Vertices.col(offset + vID) = alpha * (*State.m->bodyFaceVertices).col(vID) + (1.0f - alpha) * Vertices.col(offset + vID);
+                    }
+                }
+                else
+                {
+                    // This is old evaluate function prior to UE5.7 (currently used just to migrate to UE5.7)
+                    for (const auto& [vID, alpha] : it->second.NonzeroVerticesAndWeights())
+                    {
+                        Vertices.col(offset + vID) += alpha * (*State.m->bodyDeltas).col(vID);
+                    }
                 }
             }
         }
@@ -2919,7 +2932,7 @@ bool MetaHumanCreatorAPI::State::Serialize(trio::BoundedIOStream* OutputStream) 
         MHCBinaryOutputArchive archive { OutputStream };
         using SizeType = MHCBinaryOutputArchive::SizeType;
 
-        int32_t Version = 1;
+        int32_t Version = 2;
         archive(m->MagicNumber);
         archive(Version);
         archive(m->mhcApi->m->rigCalibrationModelData->GetModelVersionIdentifier());
@@ -2965,7 +2978,7 @@ bool MetaHumanCreatorAPI::State::Deserialize(trio::BoundedIOStream* InputStream)
         MHCBinaryInputArchive archive { InputStream };
         using SizeType = MHCBinaryOutputArchive::SizeType;
 
-        int32_t Version = { -1 };
+        m->serializationVersionOnLoad = { -1 };
         int32_t MagicNumber = { -1 };
         archive(MagicNumber);
         if (MagicNumber != m->MagicNumber)
@@ -2973,10 +2986,10 @@ bool MetaHumanCreatorAPI::State::Deserialize(trio::BoundedIOStream* InputStream)
             LOG_WARNING("stream does not contain a MHC state");
             return false;
         }
-        archive(Version);
-        if (Version != 1)
+        archive(m->serializationVersionOnLoad);
+        if (m->serializationVersionOnLoad > 2)
         {
-            LOG_ERROR("version {} is not supported", Version);
+            LOG_ERROR("version {} is not supported", m->serializationVersionOnLoad);
             return false;
         }
 
@@ -4063,6 +4076,11 @@ bool MetaHumanCreatorAPI::State::GetVariant(const std::string& VariantType, floa
     {
         TITAN_HANDLE_EXCEPTION("failure to get variant: {}", e.what());
     }
+}
+
+int MetaHumanCreatorAPI::State::GetSerializationVersion() const
+{
+    return m->serializationVersionOnLoad;
 }
 
 bool MetaHumanCreatorAPI::State::SetHFVariant(int HFIndex)

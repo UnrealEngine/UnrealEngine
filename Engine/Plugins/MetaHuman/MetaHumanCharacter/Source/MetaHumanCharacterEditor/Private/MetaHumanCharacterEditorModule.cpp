@@ -21,6 +21,7 @@
 #include "ThumbnailRendering/ThumbnailManager.h"
 #include "MetaHumanWardrobeItem.h"
 #include "MetaHumanWardrobeItemThumbnailRenderer.h"
+#include "Tools/MetaHumanCharacterEditorBodyConformTool.h"
 #include "Tools/MetaHumanCharacterEditorBodyEditingTools.h"
 #include "Tools/MetaHumanCharacterEditorConformTool.h"
 #include "Tools/MetaHumanCharacterEditorCostumeTools.h"
@@ -32,6 +33,8 @@
 #include "Tools/Customizations/MetaHumanCharacterImportTemplatePropertiesCustomization.h"
 #include "Tools/Customizations/MetaHumanCharacterEditorCostumeItemDetailCustomization.h"
 #include "Tools/Customizations/MetaHumanCharacterEditorPipelineToolPropertiesCustomization.h"
+#include "Tools/Customizations/MetaHumanCharacterImportBodyDNAPropertiesCustomization.h"
+#include "Tools/Customizations/MetaHumanCharacterImportBodyTemplatePropertiesCustomization.h"
 #include "UI/Viewport/SMetaHumanCharacterEditorViewportToolBar.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
@@ -112,6 +115,12 @@ void FMetaHumanCharacterEditorModule::StartupModule()
 	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterImportTemplateProperties::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterImportTemplatePropertiesCustomization::MakeInstance));
 
+	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterImportBodyDNAProperties::StaticClass()->GetFName(),
+			FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterImportBodyDNAPropertiesCustomization::MakeInstance));
+	
+	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterImportBodyTemplateProperties::StaticClass()->GetFName(),
+			FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterImportBodyTemplatePropertiesCustomization::MakeInstance));
+	
 	PropertyModule.RegisterCustomClassLayout(UMetaHumanCharacterEditorPipelineToolProperties::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FMetaHumanCharacterEditorPipelineToolPropertiesCustomization::MakeInstance));
 
