@@ -219,7 +219,7 @@ TArray<USplineComponent*> UPCGInteractiveToolSettings_SplineBase::GetWorkingSpli
 {
 	TArray<USplineComponent*> Result;
 
-	TArray<FName> AllWorkingDataInstanceNames = GetValidDataInstanceNamesForGraph();
+	TArray<FName> AllWorkingDataInstanceNames = GetDataInstanceNamesForGraph();
 	for(const FName& DataInstanceIdentifier : AllWorkingDataInstanceNames)
 	{
 		if(USplineComponent* WorkingSplineComponent = GetWorkingSplineComponent(DataInstanceIdentifier))

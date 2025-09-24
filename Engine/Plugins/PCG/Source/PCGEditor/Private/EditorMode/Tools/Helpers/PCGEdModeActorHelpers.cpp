@@ -48,7 +48,7 @@ namespace UE::PCG::EditorMode
 	{
 		UPCGComponent* Find(const AActor* Owner)
 		{
-			if (!ensure(Owner))
+			if (!Owner)
 			{
 				return nullptr;
 			}

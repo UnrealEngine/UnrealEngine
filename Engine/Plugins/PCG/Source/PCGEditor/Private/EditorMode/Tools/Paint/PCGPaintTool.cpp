@@ -334,7 +334,7 @@ void UPCGPaintTool::TryDeletePointsFromBrush()
 	}
 	else
 	{
-		for(const FName& DataInstanceName : ToolSettings->GetValidDataInstanceNamesForGraph())
+		for(const FName& DataInstanceName : ToolSettings->GetDataInstanceNamesForGraph())
 		{
 			DeletePointsFromDataInstance(DataInstanceName);
 		}

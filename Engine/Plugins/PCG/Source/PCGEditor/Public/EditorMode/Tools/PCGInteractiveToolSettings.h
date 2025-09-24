@@ -68,6 +68,9 @@ public:
 	UPCGGraphInstance* GetGraphInstance() const;
 
 	UFUNCTION()
+	TArray<FName> GetDataInstanceNamesForGraph() const;
+
+	UFUNCTION()
 	TArray<FName> GetValidDataInstanceNamesForGraph() const;
 	FName GetDefaultDataInstanceName() const;
 	
@@ -123,7 +126,7 @@ public:
 
 		UPCGComponent* PCGComponent = GetWorkingPCGComponent();
 		
-		for(const FName& DataInstanceName : GetValidDataInstanceNamesForGraph())
+		for(const FName& DataInstanceName : GetDataInstanceNamesForGraph())
 		{
 			FName WorkingDataIdentifier = GetWorkingDataIdentifier(DataInstanceName);
 			
@@ -145,7 +148,7 @@ public:
 
 		UPCGComponent* PCGComponent = GetWorkingPCGComponent();
 		
-		for(const FName& DataInstanceName : GetValidDataInstanceNamesForGraph())
+		for(const FName& DataInstanceName : GetDataInstanceNamesForGraph())
 		{
 			FName WorkingDataIdentifier = GetWorkingDataIdentifier(DataInstanceName);
 			
@@ -159,7 +162,7 @@ public:
 	}
 protected:
 	/** Try to load the default graph into ToolGraph. */
-	virtual void TryLoadDefaultGraph();
+	virtual void TryLoadDefaults();
 	
 	virtual void Tick(float DeltaTime) override;
 	virtual bool IsTickable() const override;
