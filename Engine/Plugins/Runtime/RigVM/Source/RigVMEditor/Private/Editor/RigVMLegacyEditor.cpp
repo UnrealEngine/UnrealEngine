@@ -12,7 +12,7 @@ struct FRigVMEditorZoomLevelsContainer;
 
 FRigVMLegacyEditor::FRigVMLegacyEditor()
 {
-	
+	DocumentManager = MakeShareable(new FDocumentTracker(NAME_None));
 }
 
 void FRigVMLegacyEditor::OnClose()

@@ -18,7 +18,7 @@ FRigVMLegacyEditorMode::FRigVMLegacyEditorMode(const TSharedRef<FRigVMLegacyEdit
 	TabFactories.RegisterFactory(MakeShared<FRigVMExecutionStackTabSummoner>(InRigVMEditor));
 	TabFactories.RegisterFactory(MakeShared<FRigVMEditorGraphExplorerTabSummoner>(InRigVMEditor));
 
-	TabLayout = FTabManager::NewLayout("Standalone_RigVMEditMode_Layout_v1.5")
+	TabLayout = FTabManager::NewLayout("Standalone_RigVMEditMode_Layout_v1.6")
 		->AddArea
 		(
 			// Main application area
@@ -48,7 +48,7 @@ FRigVMLegacyEditorMode::FRigVMLegacyEditorMode(const TSharedRef<FRigVMLegacyEdit
 						// Middle top - document edit area
 						FTabManager::NewStack()
 						->SetSizeCoefficient(0.8f)
-						->AddTab("Document", ETabState::ClosedTab)
+						->AddTab("GraphEditor", ETabState::ClosedTab)
 					)
 					->Split
 					(
