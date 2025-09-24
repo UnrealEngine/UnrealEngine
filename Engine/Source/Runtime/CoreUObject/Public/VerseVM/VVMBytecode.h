@@ -52,6 +52,10 @@ inline bool IsBranch(EOpcode Opcode)
 		case EOpcode::TypeCastFastFail:
 		case EOpcode::QueryFastFail:
 		case EOpcode::CreateField:
+		case EOpcode::CreateFieldICValueObjectConstant:
+		case EOpcode::CreateFieldICValueObjectField:
+		case EOpcode::CreateFieldICNativeStruct:
+		case EOpcode::CreateFieldICUObject:
 		case EOpcode::EndTask:
 		case EOpcode::Yield:
 		case EOpcode::BeginDefaultConstructor:
@@ -104,6 +108,10 @@ inline bool MightFallThrough(EOpcode Opcode)
 		case EOpcode::TypeCastFastFail:
 		case EOpcode::QueryFastFail:
 		case EOpcode::CreateField:
+		case EOpcode::CreateFieldICValueObjectConstant:
+		case EOpcode::CreateFieldICValueObjectField:
+		case EOpcode::CreateFieldICNativeStruct:
+		case EOpcode::CreateFieldICUObject:
 		case EOpcode::BeginDefaultConstructor:
 			return true;
 		default:

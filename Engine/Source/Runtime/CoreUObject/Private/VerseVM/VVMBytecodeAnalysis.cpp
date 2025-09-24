@@ -79,6 +79,12 @@ static TSet<uint32> ComputeJumpTargets(VProcedure& Procedure)
 			case EOpcode::CreateField:
 				static_cast<FOpCreateField&>(CurrentOp).ForEachJump(AddOffset);
 				break;
+			case EOpcode::CreateFieldICValueObjectConstant:
+			case EOpcode::CreateFieldICValueObjectField:
+			case EOpcode::CreateFieldICNativeStruct:
+			case EOpcode::CreateFieldICUObject:
+				static_cast<FOpCreateField&>(CurrentOp).ForEachJump(AddOffset);
+				break;
 			case EOpcode::BeginFailureContext:
 				// We treat the failure PC as a jump target.
 				static_cast<FOpBeginFailureContext&>(CurrentOp).ForEachJump(AddOffset);
@@ -105,8 +111,8 @@ static TSet<uint32> ComputeJumpTargets(VProcedure& Procedure)
 
 		if (!bHandled)
 		{
-			CurrentOp.ForEachJump(Procedure, [](auto&, const TCHAR*) {
-				V_DIE("Jump should be handled above. Don't forget to also handle them below in `MakeBytecodeCFG`.");
+			CurrentOp.ForEachJump(Procedure, [Opcode](auto&, const TCHAR*) {
+				V_DIE("Jumps for opcode %hs should be handled above. Don't forget to also handle them below in `MakeBytecodeCFG`.", ToString(Opcode));
 			});
 		}
 	});
@@ -221,6 +227,10 @@ TUniquePtr<FCFG> MakeBytecodeCFG(VProcedure& Procedure)
 				AppendSuccessor(*CFG->Blocks[I + 1]);
 				break;
 			case EOpcode::CreateField:
+			case EOpcode::CreateFieldICValueObjectConstant:
+			case EOpcode::CreateFieldICValueObjectField:
+			case EOpcode::CreateFieldICNativeStruct:
+			case EOpcode::CreateFieldICUObject:
 				AppendSuccessor(FindBlock(static_cast<FOpCreateField*>(LastOp)->OnFailure.GetLabeledPC()));
 				AppendSuccessor(*CFG->Blocks[I + 1]);
 				break;
