@@ -5,6 +5,8 @@
 #include "Delegates/Delegate.h"
 #include "Containers/ObservableArray.h"
 #include "Features/IModularFeatures.h"
+#include "LiveLinkMessages.h"
+
 #include "ILiveLinkHubClientsModel.generated.h"
 
 
@@ -14,6 +16,20 @@ struct FLiveLinkHubUEClientInfo;
 struct FLiveLinkSubjectKey;
 class FMessageEndpoint;
 
+/** Information about a discovered client. */
+struct FLiveLinkHubDiscoveredClientInfo
+{
+	/** Topology of the Client. */
+	ELiveLinkTopologyMode TopologyMode = ELiveLinkTopologyMode::UnrealClient;
+	/** IP of the client. */
+	FString IP;
+	/** Hostname of the client. */
+	FString Hostname;
+	/** Current level. */
+	FString LevelName;
+	/** Project that the client is in. */
+	FString ProjectName;
+};
 
 /**
  * Identifier for a UE client receiving data from the hub.
@@ -116,6 +132,9 @@ public:
 
 	/** Get the list of clients discovered by the hub. */
 	virtual TArray<FLiveLinkHubClientId> GetDiscoveredClients() const = 0;
+
+	/** Get information about a discovered client. */
+	virtual TOptional<FLiveLinkHubDiscoveredClientInfo> GetDiscoveredClientInfo(FLiveLinkHubClientId InClient) const = 0;
 
 	/** Get information about a given client given its address. */
 	virtual TOptional<FLiveLinkHubUEClientInfo> GetClientInfo(FLiveLinkHubClientId InClient) const = 0;

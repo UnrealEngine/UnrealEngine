@@ -858,6 +858,31 @@ TArray<FLiveLinkHubClientId> FLiveLinkHubProvider::GetDiscoveredClients() const
 	return DiscoveredClients;
 }
 
+TOptional<FLiveLinkHubDiscoveredClientInfo> FLiveLinkHubProvider::GetDiscoveredClientInfo(FLiveLinkHubClientId InClientId) const
+{
+	UE::TReadScopeLock Locker(AddressBookLock);
+
+	TOptional<FLiveLinkHubDiscoveredClientInfo> ClientInfo;
+
+	for (const FLiveLinkHubAddressBookEntry& Entry : AddressBook)
+	{
+		if (Entry.ClientId == InClientId)
+		{
+			ClientInfo = FLiveLinkHubDiscoveredClientInfo{};
+
+			ClientInfo->Hostname = Entry.Hostname;
+			ClientInfo->IP = Entry.IP;
+			ClientInfo->LevelName = Entry.LevelName;
+			ClientInfo->ProjectName = Entry.ProjectName;
+			ClientInfo->TopologyMode = Entry.TopologyMode;
+
+			break;
+		}
+	}
+
+	return ClientInfo;
+}
+
 FText FLiveLinkHubProvider::GetClientDisplayName(FLiveLinkHubClientId InId) const
 {
 	UE::TReadScopeLock Locker(ClientsMapLock);
@@ -871,7 +896,7 @@ FText FLiveLinkHubProvider::GetClientDisplayName(FLiveLinkHubClientId InId) cons
 		}
 		else
 		{
-			DisplayName = FText::FromString(FString::Format(TEXT("{0} ({1})"), {*ClientInfoPtr->Hostname, *ClientInfoPtr->CurrentLevel }));
+			DisplayName = FText::FromString(FString::Format(TEXT("{0}"), { *ClientInfoPtr->Hostname }));
 		}
 	}
 	else
@@ -879,7 +904,7 @@ FText FLiveLinkHubProvider::GetClientDisplayName(FLiveLinkHubClientId InId) cons
 		UE::TReadScopeLock Lock(AddressBookLock);
 		if (const FLiveLinkHubAddressBookEntry* Entry = AddressBook.FindByPredicate([InId](const FLiveLinkHubAddressBookEntry& Entry) { return Entry.ClientId == InId; }))
 		{
-			DisplayName = FText::FromString(FString::Format(TEXT("{0} ({1})"), { *Entry->Hostname, *Entry->IP }));
+			DisplayName = FText::FromString(FString::Format(TEXT("{0}"), { *Entry->Hostname }));
 		}
 		else
 		{
@@ -1062,7 +1087,7 @@ void FLiveLinkHubProvider::RequestAuxiliaryChannel(
 	}
 }
 
-FLiveLinkHubClientId FLiveLinkHubProvider::UpdateAddressBookEntry(const FMessageAddress& ControlEndpointAddress, int32 DiscoveryProtocolVersion, ELiveLinkTopologyMode TopologyMode, const FString& Hostname, const FString& ProjectName)
+FLiveLinkHubClientId FLiveLinkHubProvider::UpdateAddressBookEntry(const FMessageAddress& ControlEndpointAddress, int32 DiscoveryProtocolVersion, ELiveLinkTopologyMode TopologyMode, const FString& Hostname, const FString& ProjectName, const FString& LevelName)
 {
 	TOptional<FLiveLinkHubAddressBookEntry> ReadOnlyEntry;
 
@@ -1087,9 +1112,14 @@ FLiveLinkHubClientId FLiveLinkHubProvider::UpdateAddressBookEntry(const FMessage
 				}
 			}
 
-			if (Entry->ProjectName != ProjectName && !ProjectName.IsEmpty())
+			if (!ProjectName.IsEmpty() && Entry->ProjectName != ProjectName)
 			{
 				Entry->ProjectName = ProjectName;
+			}
+
+			if (!LevelName.IsEmpty() && Entry->LevelName != LevelName)
+			{
+				Entry->LevelName = LevelName;
 			}
 
 			ReadOnlyEntry = *Entry;
@@ -1135,6 +1165,7 @@ FLiveLinkHubClientId FLiveLinkHubProvider::UpdateAddressBookEntry(const FMessage
 			.IP = LiveLinkHubProviderUtils::GetIPAddress(ControlEndpointAddress),
 			.Hostname = Hostname,
 			.ProjectName = ProjectName,
+			.LevelName = LevelName,
 			.LastBeaconTimestamp = FPlatformTime::Seconds(),
 			.DiscoveryProtocolVersion = DiscoveryProtocolVersion
 		};
@@ -1168,7 +1199,7 @@ void FLiveLinkHubProvider::HandleBeaconMessage(const FLiveLinkHubBeaconMessage& 
 	{
 		// Beacons were added in the second version of the discovery protocol.
 		constexpr int32 DiscoveryProtocolVersion = 2;
-		UpdateAddressBookEntry(Context->GetSender(), DiscoveryProtocolVersion, Message.TopologyMode, Message.Hostname, Message.ProjectName);
+		UpdateAddressBookEntry(Context->GetSender(), DiscoveryProtocolVersion, Message.TopologyMode, Message.Hostname, Message.ProjectName, Message.LevelName);
 	}
 }
 
