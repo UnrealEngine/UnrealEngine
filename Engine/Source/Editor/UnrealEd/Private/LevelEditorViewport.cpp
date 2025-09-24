@@ -4366,10 +4366,10 @@ void FLevelEditorViewportClient::MoveCameraToLockedActor()
 				FMinimalViewInfo ViewInfo;
 				if (ensure(ViewComponent->GetEditorPreviewInfo(0.f, ViewInfo)))
 				{
-					ViewFOV = ControllingActorViewInfo.FOV;
-					AspectRatio = ControllingActorViewInfo.AspectRatio;
-					SetViewLocation(ControllingActorViewInfo.Location);
-					SetViewRotation(ControllingActorViewInfo.Rotation);
+					ViewFOV = ViewInfo.FOV;
+					AspectRatio = ViewInfo.AspectRatio;
+					SetViewLocation(ViewInfo.Location);
+					SetViewRotation(ViewInfo.Rotation);
 					bGotCameraView = true;
 				}
 			}
