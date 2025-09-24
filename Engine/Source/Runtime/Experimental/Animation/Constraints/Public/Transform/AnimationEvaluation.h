@@ -51,8 +51,8 @@ struct FAnimationEvaluator
 	/** Returns InSocketName component space transform composed with the skeletal mesh component's global transform. */
 	FTransform GetGlobalTransform(const FName InSocketName) const;
 
-	/** Adds a post-evaluation task to this evaluator if it has not already been added. */
-	void AddPostEvaluationTask(const FAnimationEvaluationTask& InTask);
+	/** Adds a post-evaluation task to this evaluator if it has not already been added (returns true if added). */
+	bool AddPostEvaluationTask(const FAnimationEvaluationTask& InTask);
 	
 private:
 
