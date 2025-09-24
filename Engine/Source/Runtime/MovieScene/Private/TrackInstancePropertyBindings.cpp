@@ -99,7 +99,7 @@ void ResolvePropertyRecursive(void* BasePointer, UStruct* InStruct, TArrayView<c
 		// As above but for a property bag, unless the property path is specifically targeting its inner 
 		// instanced struct, in which case we don't need to do anything, we'll end up in the previous code
 		// block on the next iteration.
-		else if (InStruct == FInstancedPropertyBag::StaticStruct() && InPropertyNames[Index] != PropertyBagValueProperty->GetFName())
+		else if (InStruct->IsChildOf<FInstancedPropertyBag>() && InPropertyNames[Index] != PropertyBagValueProperty->GetFName())
 		{
 			// Property bags may be reallocated, flag this property path as volatile.
 			OutResolutionState.bIsVolatile = true;
@@ -438,26 +438,29 @@ TOptional<TPair<const FProperty*, UE::MovieScene::FSourcePropertyValue>> FTrackI
 	FPropertyResolutionState ResolutionState;
 	UE::MovieScene::ResolveProperty(*Object, InPropertyPath, ResolutionState);
 
-	if (const FPropertyResolutionStep* LastStep = ResolutionState.GetLastStep())
+	if (ResolutionState.bIsValid)
 	{
-		const FProperty* Property = LastStep->Property;
-		if (ensure(Property && LastStep->ContainerAddress && LastStep->ArrayIndex == INDEX_NONE))
+		if (const FPropertyResolutionStep* LastStep = ResolutionState.GetLastStep())
 		{
-			const void* PropertyAddress = Property->ContainerPtrToValuePtr<void>(LastStep->ContainerAddress);
-
-			// Bool property values are stored in a bit field so using a straight cast of the pointer to get their value does not
-			// work.  Instead use the actual property to get the correct value.
-			if (const FBoolProperty* BoolProperty = CastField<const FBoolProperty>(Property))
+			const FProperty* Property = LastStep->Property;
+			if (ensure(Property && LastStep->ContainerAddress && LastStep->ArrayIndex == INDEX_NONE))
 			{
-				return MakeTuple(Property, FSourcePropertyValue::FromValue(BoolProperty->GetPropertyValue(PropertyAddress)));
-			}
-			// Object properties might have various different types of storage, but we always expose them as a raw ptr
-			else if (const FObjectPropertyBase* ObjectProperty = CastField<const FObjectPropertyBase>(Property))
-			{
-				return MakeTuple(Property, FSourcePropertyValue::FromValue(ObjectProperty->GetObjectPropertyValue(PropertyAddress)));
-			}
+				const void* PropertyAddress = Property->ContainerPtrToValuePtr<void>(LastStep->ContainerAddress);
 
-			return MakeTuple(Property, FSourcePropertyValue::FromAddress(PropertyAddress, *Property));
+				// Bool property values are stored in a bit field so using a straight cast of the pointer to get their value does not
+				// work.  Instead use the actual property to get the correct value.
+				if (const FBoolProperty* BoolProperty = CastField<const FBoolProperty>(Property))
+				{
+					return MakeTuple(Property, FSourcePropertyValue::FromValue(BoolProperty->GetPropertyValue(PropertyAddress)));
+				}
+				// Object properties might have various different types of storage, but we always expose them as a raw ptr
+				else if (const FObjectPropertyBase* ObjectProperty = CastField<const FObjectPropertyBase>(Property))
+				{
+					return MakeTuple(Property, FSourcePropertyValue::FromValue(ObjectProperty->GetObjectPropertyValue(PropertyAddress)));
+				}
+
+				return MakeTuple(Property, FSourcePropertyValue::FromAddress(PropertyAddress, *Property));
+			}
 		}
 	}
 
@@ -521,9 +524,12 @@ FProperty* FTrackInstancePropertyBindings::FindProperty(const UObject* Object, F
 	using namespace UE::MovieScene;
 	FPropertyResolutionState ResolutionState;
 	UE::MovieScene::ResolveProperty(*Object, InPropertyPath, ResolutionState);
-	if (const FPropertyResolutionStep* LastStep = ResolutionState.GetLastStep())
+	if (ResolutionState.bIsValid)
 	{
-		return LastStep->Property;
+		if (const FPropertyResolutionStep* LastStep = ResolutionState.GetLastStep())
+		{
+			return LastStep->Property;
+		}
 	}
 	return nullptr;
 }
@@ -534,7 +540,7 @@ FTrackInstancePropertyBindings::FResolvedPropertyAndFunction FTrackInstancePrope
 	FPropertyResolutionState ResolutionState;
 	UE::MovieScene::ResolveProperty(*Object, InPropertyPath, ResolutionState);
 
-	if (ResolutionState.PropertySteps.IsEmpty())
+	if (!ResolutionState.bIsValid || ResolutionState.PropertySteps.IsEmpty())
 	{
 		return FResolvedPropertyAndFunction();
 	}
