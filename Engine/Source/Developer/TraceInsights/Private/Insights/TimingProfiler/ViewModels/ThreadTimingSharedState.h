@@ -281,7 +281,7 @@ private:
 	bool Command_ShowGpuFencesRelations_CanExecute() { return GpuTracks.Num() > 0; }
 	bool Command_ShowGpuFencesRelations_IsChecked() { return AreGpuFenceRelationsVisible(); }
 
-	void Command_ShowGpuFencesTracks_Execute() { ToggleOptionState(FTimingViewSettings::Option_ShowGpuFencesTracks); }
+	void Command_ShowGpuFencesTracks_Execute() { SetGpuFencesTracksVisibility(!AreGpuFencesTracksVisible()); }
 	bool Command_ShowGpuFencesTracks_CanExecute() { return GpuTracks.Num() > 0; }
 	bool Command_ShowGpuFencesTracks_IsChecked() { return AreGpuFencesTracksVisible(); }
 
