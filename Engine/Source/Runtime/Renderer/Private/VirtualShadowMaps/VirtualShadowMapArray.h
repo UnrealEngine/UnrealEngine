@@ -39,6 +39,7 @@ namespace Nanite
 	struct FPackedView;
 	class  FPackedViewArray;
 	struct FRasterResults;
+	struct FExplicitChunkDrawInfo;
 }
 
 
@@ -50,6 +51,7 @@ struct FNaniteVirtualShadowMapRenderPass
 	uint32 TotalPrimaryViews = 0u;
 	uint32 MaxCullingViews = 0u;
 	Nanite::FPackedViewArray* VirtualShadowMapViews = nullptr;
+	Nanite::FExplicitChunkDrawInfo* ExplicitChunkDrawInfo = nullptr;
 };
 
 inline bool IsSinglePageVirtualShadowMap(int32 VirtualShadowMapId)

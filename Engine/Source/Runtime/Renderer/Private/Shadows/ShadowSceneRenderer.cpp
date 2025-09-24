@@ -617,11 +617,47 @@ void FShadowSceneRenderer::AddDirectionalLightShadow(FLightSceneInfo& LightScene
 
 		FPInfo.ProjectedShadowInfo = AddLegacySetup(FPInfo.Clipmap, false);
 
+		// Record the first chunk
+		check((ExplicitChunkDrawInstanceIds.Num() % INSTANCE_HIERARCHY_MAX_CHUNK_SIZE) == 0);
+		FPInfo.ProjectedShadowInfo->ExplicitNaniteInstanceChunkStartOffset = ExplicitChunkDrawInstanceIds.Num() / INSTANCE_HIERARCHY_MAX_CHUNK_SIZE;
+
 		for (FPrimitiveSceneInfo* PrimitiveSceneInfo : ShadowScene.FirstPersonWorldSpacePrimitives)
 		{
-			// _invert_ the shadow relevance because we want to render the thing despite being owner no see, and NOT anyting that is the opposite (owned by other views).
-			FPInfo.ProjectedShadowInfo->AddSubjectPrimitive(PrimitiveSceneInfo, SceneRenderer.Views, false, true);
+			// This is the visibility results we want for a First Person World Space Representation (FPWSR) primitive owned by Player A:
+			// 
+			// 			| Main View | Regular Clipmap | FP Clipmap
+			// ---------|-----------|-----------------|-----------
+			// Player A |	False	|	False		  |	True
+			// Player B	|	True	|	True		  | False
+			// 
+			// The way we achieve that is that we force FPWSR primitives to bOwnerNoSee=true and bCastHiddenShadow=false, which will result in their bShadowRelevance only being
+			// true for views which do NOT own the primitive (all views except Player A). In order to also draw the primitive into Player A's FP clipmap,
+			// we explicitly invert the shadow relevance here. Also in order to not draw the primitive into Player B's FP clipmap, we need to explicitly check for ownership here.
+			if (PrimitiveSceneInfo->Proxy->IsOwnedBy(View.ViewActor))
+			{
+				if (!PrimitiveSceneInfo->Proxy->IsNaniteMesh())
+				{
+					FPInfo.ProjectedShadowInfo->AddSubjectPrimitive(PrimitiveSceneInfo, SceneRenderer.Views, false, true);
+				}
+				else
+				{
+					const int32 InstanceSceneDataOffset = PrimitiveSceneInfo->GetInstanceSceneDataOffset();
+					// Note: for larger instance counts one could also use the RLE capabilities here
+					for (int32 InstanceIndex = 0; InstanceIndex < PrimitiveSceneInfo->GetNumInstanceSceneDataEntries(); ++InstanceIndex)
+					{
+						ExplicitChunkDrawInstanceIds.Emplace(InstanceSceneDataOffset + InstanceIndex);
+					}
+				}
+			}
 		}
+
+		// Round up to even chunk size
+		const int32 NumExplicitChunkDrawInstanceIds = ExplicitChunkDrawInstanceIds.Num();
+		const int32 ExplicitChunkDrawInstanceIdsRemainder = NumExplicitChunkDrawInstanceIds % INSTANCE_HIERARCHY_MAX_CHUNK_SIZE;
+		const int32 AlignedNumExplicitChunkDrawInstanceIds = FMath::DivideAndRoundUp(NumExplicitChunkDrawInstanceIds, int32(INSTANCE_HIERARCHY_MAX_CHUNK_SIZE)) * INSTANCE_HIERARCHY_MAX_CHUNK_SIZE;
+		FPInfo.ProjectedShadowInfo->ExplicitNaniteInstanceLastChunkSize = NumExplicitChunkDrawInstanceIds > 0 && ExplicitChunkDrawInstanceIdsRemainder == 0 ? INSTANCE_HIERARCHY_MAX_CHUNK_SIZE : ExplicitChunkDrawInstanceIdsRemainder;
+		FPInfo.ProjectedShadowInfo->ExplicitNaniteInstanceChunkEndOffset = AlignedNumExplicitChunkDrawInstanceIds / INSTANCE_HIERARCHY_MAX_CHUNK_SIZE;
+		ExplicitChunkDrawInstanceIds.SetNumZeroed(AlignedNumExplicitChunkDrawInstanceIds);
 	}
 
 	ELightOcclusionType OcclusionType = GetLightOcclusionType(*LightSceneInfo.Proxy, SceneRenderer.ViewFamily);
@@ -1207,31 +1243,41 @@ void FShadowSceneRenderer::CreateNaniteRenderPasses(
 	FSceneCullingRenderer* SceneCullingRenderer = SceneRenderer.GetSceneExtensionsRenderers().GetRendererPtr<FSceneCullingRenderer>();
 	if (ensure(SceneCullingRenderer))
 	{
+		FRDGBufferRef ExplicitChunkDrawInstanceIdsRDG = !ExplicitChunkDrawInstanceIds.IsEmpty() ? CreateStructuredBuffer(GraphBuilder, TEXT("Shadow.Virtual.ExplicitChunkDrawInstanceIds"), ExplicitChunkDrawInstanceIds) : nullptr;
+		TArray<FInstanceCullingGroupWork, SceneRenderingAllocator> ExplicitChunkDraws;
+		
 		const bool bAllowMultipass = CVarVirtualShadowMapNaniteAllowMultipassViews.GetValueOnRenderThread() != 0;		
 		FNaniteVirtualShadowMapRenderPass RenderPass;
-		auto Flush = [this](FNaniteVirtualShadowMapRenderPass& NaniteRenderPass)
+		auto Flush = [this, ExplicitChunkDrawInstanceIdsRDG, &ExplicitChunkDraws, &GraphBuilder](FNaniteVirtualShadowMapRenderPass& NaniteRenderPass)
 		{
 			if (NaniteRenderPass.MaxCullingViews > 0)
 			{
 				// Flush any previous render pass
 				check(NaniteRenderPass.TotalPrimaryViews > 0);
 				check(NaniteRenderPass.SceneInstanceCullingQuery);
+				
+				if (!ExplicitChunkDraws.IsEmpty())
+				{
+					check(ExplicitChunkDrawInstanceIdsRDG);
+					Nanite::FExplicitChunkDrawInfo* ExplicitChunkDrawInfo = GraphBuilder.AllocObject<Nanite::FExplicitChunkDrawInfo>();
+					ExplicitChunkDrawInfo->NumChunks = ExplicitChunkDraws.Num();
+					ExplicitChunkDrawInfo->ExplicitChunkDraws = CreateStructuredBuffer(GraphBuilder, TEXT("Shadow.Virtual.ExplicitChunkDraws"), MoveTemp(ExplicitChunkDraws));
+					ExplicitChunkDrawInfo->InstanceIds = ExplicitChunkDrawInstanceIdsRDG;
+
+					NaniteRenderPass.ExplicitChunkDrawInfo = ExplicitChunkDrawInfo;
+				}
+
 				NaniteRenderPasses.Add(NaniteRenderPass);
 				NaniteRenderPass = FNaniteVirtualShadowMapRenderPass();
+				ExplicitChunkDraws = {};
 			}
 		};
 
 		for (FProjectedShadowInfo* ProjectedShadowInfo : Shadows)
 		{
-			// First person VSM clipmaps currently do not support Nanite primitives because Nanite does not yet support filtering for such primitives
-			// so that they'll end up in the correct clipmap. Without this check, all Nanite primitives will end being rendered into the first person clipmap,
-			// when we actually only want primitives tagged as FirstPersonWorldSpaceRepresentation to be rendered into it.
-			if (ProjectedShadowInfo->VirtualShadowMapClipmap && ProjectedShadowInfo->VirtualShadowMapClipmap->IsFirstPersonShadow())
-			{
-				continue;
-			}
-
-			if (ProjectedShadowInfo->bShouldRenderVSM)
+			const bool bIsFirstPersonShadowClipmap = ProjectedShadowInfo->VirtualShadowMapClipmap->IsFirstPersonShadow();
+			const bool bHasExplicitInstanceChunks = ProjectedShadowInfo->ExplicitNaniteInstanceChunkStartOffset < ProjectedShadowInfo->ExplicitNaniteInstanceChunkEndOffset;
+			if (ProjectedShadowInfo->bShouldRenderVSM && (!bIsFirstPersonShadowClipmap || bHasExplicitInstanceChunks))
 			{
 				FVSMRenderViewInfo Info = GetRenderViewInfo(ProjectedShadowInfo);
 
@@ -1247,7 +1293,25 @@ void FShadowSceneRenderer::CreateNaniteRenderPasses(
 				{
 					RenderPass.SceneInstanceCullingQuery = SceneCullingRenderer->CreateInstanceQuery(GraphBuilder);
 				}
-				RenderPass.SceneInstanceCullingQuery->Add(RenderPass.TotalPrimaryViews, Info.NumPrimaryViews, Info.MaxCullingViews, Info.CullingVolume);
+
+				if (bHasExplicitInstanceChunks)
+				{
+					const int32 ViewGroupIndex = RenderPass.SceneInstanceCullingQuery->AddViewDrawGroup(RenderPass.TotalPrimaryViews, Info.NumPrimaryViews);
+					for (int32 ChunkIndex = ProjectedShadowInfo->ExplicitNaniteInstanceChunkStartOffset; ChunkIndex < ProjectedShadowInfo->ExplicitNaniteInstanceChunkEndOffset; ++ChunkIndex)
+					{
+						const bool bIsLastChunk = (ChunkIndex + 1) == ProjectedShadowInfo->ExplicitNaniteInstanceChunkEndOffset;
+						const int32 CurrentChunkCount = bIsLastChunk ? ProjectedShadowInfo->ExplicitNaniteInstanceLastChunkSize : INSTANCE_HIERARCHY_MAX_CHUNK_SIZE;
+						
+						FInstanceCullingGroupWork& InstanceCullingGroupWork = ExplicitChunkDraws.AddDefaulted_GetRef();
+						InstanceCullingGroupWork.ViewGroupId = static_cast<uint32>(ViewGroupIndex);
+						InstanceCullingGroupWork.PackedItemChunkDesc = uint32(ChunkIndex) | (uint32(CurrentChunkCount) << INSTANCE_HIERARCHY_ITEM_CHUNK_COUNT_SHIFT);
+						InstanceCullingGroupWork.ActiveViewMask = UINT32_MAX; // This mask will later be properly set on the GPU after view compaction.
+					}
+				}
+				else
+				{
+					RenderPass.SceneInstanceCullingQuery->Add(RenderPass.TotalPrimaryViews, Info.NumPrimaryViews, Info.CullingVolume);
+				}
 
 				RenderPass.MaxCullingViews += Info.MaxCullingViews;
 				RenderPass.TotalPrimaryViews += Info.NumPrimaryViews;

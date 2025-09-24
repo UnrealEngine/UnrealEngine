@@ -80,7 +80,7 @@ FSceneInstanceCullingQuery* FSceneCullingRenderer::CullInstances(FRDGBuilder& Gr
 			// Assume world-space
 			CullingVolume.WorldToVolumeTranslation = FVector3d::ZeroVector;
 			CullingVolume.ConvexVolume = ViewCullVolumes[Index];
-			Query->Add(Index, 1, 1, CullingVolume);
+			Query->Add(Index, 1, CullingVolume);
 		}
 
 		Query->Dispatch(GraphBuilder);
@@ -201,7 +201,23 @@ FSceneInstanceCullingQuery* FSceneCullingRenderer::CreateInstanceQuery(FRDGBuild
 	return nullptr;
 }
 
-int32 FSceneInstanceCullingQuery::Add(uint32 FirstPrimaryView, uint32 NumPrimaryViews, uint32 MaxNumViews, const FCullingVolume& CullingVolume)
+int32 FSceneInstanceCullingQuery::AddViewDrawGroup(uint32 FirstPrimaryView, uint32 NumPrimaryViews)
+{
+	check(!CullingResult);
+	check(!AsyncTaskHandle.IsValid());
+
+	if (SceneCullingRenderer.IsEnabled())
+	{
+		FViewDrawGroup ViewDrawGroup;
+		ViewDrawGroup.FirstView = FirstPrimaryView;
+		ViewDrawGroup.NumViews = NumPrimaryViews;
+		int32 ViewGroupId = ViewDrawGroups.Add(ViewDrawGroup);
+		return ViewGroupId;
+	}
+	return INDEX_NONE;
+}
+
+void FSceneInstanceCullingQuery::Add(uint32 FirstPrimaryView, uint32 NumPrimaryViews, const FCullingVolume& CullingVolume)
 {
 	check(!CullingResult);
 	check(!AsyncTaskHandle.IsValid());
@@ -209,18 +225,10 @@ int32 FSceneInstanceCullingQuery::Add(uint32 FirstPrimaryView, uint32 NumPrimary
 	if (SceneCullingRenderer.IsEnabled())
 	{
 		FCullingJob Job;
-		Job.MaxNumViews = MaxNumViews;
-		Job.ViewDrawGroup.FirstView = FirstPrimaryView;
-		Job.ViewDrawGroup.NumViews = NumPrimaryViews;
 		Job.CullingVolume = CullingVolume;
+		Job.ViewGroupId = AddViewDrawGroup(FirstPrimaryView, NumPrimaryViews);
 		CullingJobs.Add(Job);
-
-		ViewDrawGroups.Add(Job.ViewDrawGroup);
-
-		// return index of the job / view group
-		return CullingJobs.Num() - 1;
 	}
-	return INDEX_NONE;
 }
 
 void FSceneInstanceCullingQuery::Dispatch(FRDGBuilder& GraphBuilder, bool bInAllowAsync)
@@ -267,9 +275,8 @@ void FSceneInstanceCullingQuery::ComputeResult()
 
 	const FSceneCulling& SceneCulling = SceneCullingRenderer.SceneCulling;
 	// loop and append all results
-	for (uint32 ViewGroupId = 0; ViewGroupId < uint32(CullingJobs.Num()); ++ViewGroupId)
+	for (const FCullingJob& CullingJob : CullingJobs)
 	{
-		const FCullingJob& CullingJob = CullingJobs[ViewGroupId];
 		if (SceneCulling.IsSmallCullingVolume(CullingJob.CullingVolume))
 		{
 			struct FResultConsumer
@@ -288,14 +295,14 @@ void FSceneInstanceCullingQuery::ComputeResult()
 				}
 			};
 
-			FResultConsumer ResultConsumer { CullingResult, ViewGroupId, SceneCulling.CellHeaders };
+			FResultConsumer ResultConsumer { CullingResult, CullingJob.ViewGroupId, SceneCulling.CellHeaders };
 
 			SceneCulling.TestSphere(CullingJob.CullingVolume.Sphere, ResultConsumer);
 		}
 		else 
 		{
 			// broad phase test, go wide over chunks will dispatch one thread per view group ID
-			CullingResult->ChunkCullViewGroupIds.Add(ViewGroupId);
+			CullingResult->ChunkCullViewGroupIds.Add(CullingJob.ViewGroupId);
 		}
 
 	}

@@ -949,6 +949,7 @@ class FInstanceCull_CS : public FNaniteGlobalShader
 		SHADER_PARAMETER( uint32, MaxNodes )
 		SHADER_PARAMETER( int32,  ImposterMaxPixels )
 		SHADER_PARAMETER( uint32, MaxInstanceWorkGroups )
+		SHADER_PARAMETER( uint32, IsExplicitDraw )
 		
 		SHADER_PARAMETER_STRUCT_INCLUDE( FCullingParameters, CullingParameters )
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER( FSceneUniformParameters, Scene )
@@ -3652,6 +3653,8 @@ private:
 	FVirtualTargetParameters	VirtualTargetParameters;
 	FInstanceHierarchyDriver	InstanceHierarchyDriver;
 
+	const FExplicitChunkDrawInfo* ExplicitChunkDrawInfo = nullptr;
+
 	void PrepareRasterizerPasses(
 		FDispatchContext& Context,
 		const ERasterHardwarePath HardwarePath,
@@ -3712,7 +3715,8 @@ private:
 		FRDGBufferRef InViewDrawRanges,
 		int32 NumViews,
 		FSceneInstanceCullingQuery* SceneInstanceCullingQuery,
-		const TConstArrayView<FInstanceDraw>* OptionalInstanceDraws );
+		const TConstArrayView<FInstanceDraw>* OptionalInstanceDraws,
+		const FExplicitChunkDrawInfo* OptionalExplicitChunkDrawInfo );
 
 	virtual void	DrawGeometry(
 		FNaniteRasterPipelines& RasterPipelines,
@@ -4360,18 +4364,19 @@ void FRenderer::AddPass_InstanceHierarchyAndClusterCull( uint32 CullingPass )
 		FRDGBufferUAVRef OccludedInstancesArgsSkipBarrierUAV = nullptr;
 	
 		if (CullingPass == CULLING_PASS_OCCLUSION_MAIN)
-	{
+		{
 			OccludedInstancesSkipBarrierUAV = GraphBuilder.CreateUAV( OccludedInstances, ERDGUnorderedAccessViewFlags::SkipBarrier );
 			OccludedInstancesArgsSkipBarrierUAV = GraphBuilder.CreateUAV( OccludedInstancesArgs, ERDGUnorderedAccessViewFlags::SkipBarrier );
 		}
 
-		auto DispatchInstanceCullPass = [&](const FInstanceWorkGroupParameters &InstanceWorkGroupParameters)
+		auto DispatchInstanceCullPass = [&](const FInstanceWorkGroupParameters& InstanceWorkGroupParameters, TOptional<uint32> MaxInstanceWorkGroupsOverride = {}, bool bIsExplicitDraw = false)
 		{
 			FInstanceCull_CS::FParameters SharedParameters;
 
 			SharedParameters.NumInstances						= NumInstancesPreCull;
 			SharedParameters.MaxNodes							= Nanite::FGlobalResources::GetMaxNodes();
 			SharedParameters.ImposterMaxPixels					= CVarNaniteImposterMaxPixels.GetValueOnRenderThread();
+			SharedParameters.IsExplicitDraw						= bIsExplicitDraw ? 1 : 0;
 
 			SharedParameters.Scene = SceneUniformBuffer;
 			SharedParameters.RasterParameters = RasterContext.Parameters;
@@ -4449,12 +4454,13 @@ void FRenderer::AddPass_InstanceHierarchyAndClusterCull( uint32 CullingPass )
 					ERDGPassFlags::Compute,
 					[DeferredSetupContext = InstanceHierarchyDriver.DeferredSetupContext, 
 					bAllowStaticGeometryPath = InstanceHierarchyDriver.bAllowStaticGeometryPath,
+					MaxInstanceWorkGroupsOverride,
 					PassParameters, 
 					PermutationVector, 
 					GeneralComputeShader, 
 					StaticComputeShader](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList) mutable
 					{
-						PassParameters->MaxInstanceWorkGroups = DeferredSetupContext->GetMaxInstanceWorkGroups();
+						PassParameters->MaxInstanceWorkGroups = MaxInstanceWorkGroupsOverride.Get(DeferredSetupContext->GetMaxInstanceWorkGroups());
 
 						// always run the general path, everything gets funneled here if the static path is disabled
 						FComputeShaderUtils::DispatchIndirect(RHICmdList, GeneralComputeShader, *PassParameters, PassParameters->IndirectArgs->GetIndirectRHICallBuffer(), 4 * sizeof(uint32));
@@ -4494,6 +4500,28 @@ void FRenderer::AddPass_InstanceHierarchyAndClusterCull( uint32 CullingPass )
 				}
 			}
 		};
+
+		if (ExplicitChunkDrawInfo)
+		{
+			check(InstanceWorkGroupParameters.InViewDrawRanges);
+
+			TArray<uint32> InstanceWorkArgs;
+			InstanceWorkArgs.SetNumZeroed(8);
+			InstanceWorkArgs[4] = ExplicitChunkDrawInfo->NumChunks;
+			InstanceWorkArgs[5] = 1;
+			InstanceWorkArgs[6] = 1;
+
+			FRDGBufferRef IndirectArgsRDG = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateRawIndirectDesc(InstanceWorkArgs.Num() * sizeof(InstanceWorkArgs[0])), TEXT("Nanite.ExplicitChunkInstanceWorkArgs"));
+			GraphBuilder.QueueBufferUpload(IndirectArgsRDG, InstanceWorkArgs.GetData(), InstanceWorkArgs.Num() * sizeof(InstanceWorkArgs[0]));
+
+			FInstanceWorkGroupParameters ExplicitInstanceWorkGroupParameters;
+			ExplicitInstanceWorkGroupParameters.InInstanceWorkArgs = GraphBuilder.CreateSRV(IndirectArgsRDG, PF_R32_UINT);
+			ExplicitInstanceWorkGroupParameters.InInstanceWorkGroups = GraphBuilder.CreateSRV(ExplicitChunkDrawInfo->ExplicitChunkDraws);
+			ExplicitInstanceWorkGroupParameters.InstanceIds = GraphBuilder.CreateSRV(ExplicitChunkDrawInfo->InstanceIds);
+			ExplicitInstanceWorkGroupParameters.InViewDrawRanges = InstanceWorkGroupParameters.InViewDrawRanges;
+			DispatchInstanceCullPass(ExplicitInstanceWorkGroupParameters, ExplicitChunkDrawInfo->NumChunks, true /*bIsExplicitDraw*/);
+		}
+
 		// We need to add an extra pass to cover for the post-pass occluded instances, this is a workaround for an issue where the instances from 
 		// pre-pass & hierarchy cull were not able to co-exist in the same args, for obscure reasons. We should perhaps re-merge them.
 		if (CullingPass == CULLING_PASS_OCCLUSION_POST && IsValid(InstanceWorkGroupParameters))
@@ -6243,7 +6271,8 @@ void FRenderer::DrawGeometry(
 		ViewDrawRanges,
 		ViewArray.NumViews,
 		OptionalSceneInstanceCullingQuery,
-		OptionalInstanceDraws);
+		OptionalInstanceDraws,
+		nullptr);
 }
 
 void FRenderer::DrawGeometry(
@@ -6253,7 +6282,8 @@ void FRenderer::DrawGeometry(
 	FRDGBufferRef InViewDrawRanges,
 	int32 NumViews,
 	FSceneInstanceCullingQuery* SceneInstanceCullingQuery,
-	const TConstArrayView<FInstanceDraw>* OptionalInstanceDraws
+	const TConstArrayView<FInstanceDraw>* OptionalInstanceDraws,
+	const FExplicitChunkDrawInfo* InOptionalExplicitChunkDrawInfo
 )
 {
 	LLM_SCOPE_BYTAG(Nanite);
@@ -6266,6 +6296,8 @@ void FRenderer::DrawGeometry(
 	check(!Nanite::GStreamingManager.IsAsyncUpdateInProgress());
 	// It is not possible to drive rendering from both an explicit list and instance culling at the same time.
 	check(!(SceneInstanceCullingQuery != nullptr && OptionalInstanceDraws != nullptr));
+	// It is not possible to drive rendering from both an explicit chunk draw list without instance culling.
+	check(!(SceneInstanceCullingQuery == nullptr && InOptionalExplicitChunkDrawInfo != nullptr));
 	// Calling CullRasterize more than once is illegal unless bSupportsMultiplePasses is enabled.
 	check(DrawPassIndex == 0 || Configuration.bSupportsMultiplePasses);
 	// VSMs should always be using the multiview path
@@ -6274,6 +6306,7 @@ void FRenderer::DrawGeometry(
 	const bool bTessellationEnabled = UseNaniteTessellation() && (RenderFlags & NANITE_RENDER_FLAG_DISABLE_PROGRAMMABLE) == 0u;
 
 	ViewsBuffer = InViewsBuffer;
+	ExplicitChunkDrawInfo = InOptionalExplicitChunkDrawInfo;
 
 	if (OptionalInstanceDraws)
 	{

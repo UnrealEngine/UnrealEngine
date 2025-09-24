@@ -466,6 +466,10 @@ public:
 	/** Index of the subject primitive for per object shadows. */
 	int32 SubjectPrimitiveComponentIndex = -1;
 
+	int32 ExplicitNaniteInstanceChunkStartOffset = INDEX_NONE;
+	int32 ExplicitNaniteInstanceChunkEndOffset = INDEX_NONE;
+	int32 ExplicitNaniteInstanceLastChunkSize = 0;
+
 	TArray<int32, TInlineAllocator<6> > ViewIds;
 	
 public:

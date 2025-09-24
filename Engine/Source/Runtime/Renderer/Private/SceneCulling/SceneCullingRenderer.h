@@ -80,11 +80,16 @@ class FSceneInstanceCullingQuery
 {
 public:
 	FSceneInstanceCullingQuery(FSceneCullingRenderer& InSceneCullingRenderer);
+
 	/**
-	 * Add a view-group to the query. Culling results are indexed by the returned index.
-	 * MaxNumViews should be the maximum number of views that may be referenced. This includes mip views when relevant.
+	 * Add a view-group without culling job to the query. The return value is the index of the view-group.
 	 */
-	int32 Add(uint32 FirstPrimaryView, uint32 NumPrimaryViews, uint32 MaxNumViews, const FCullingVolume& CullingVolume);
+	int32 AddViewDrawGroup(uint32 FirstPrimaryView, uint32 NumPrimaryViews);
+
+	/**
+	 * Add a job for a view-group to the query.
+	 */
+	void Add(uint32 FirstPrimaryView, uint32 NumPrimaryViews, const FCullingVolume& CullingVolume);
 
 	/**
 	 * Run culling job.
@@ -131,8 +136,7 @@ private:
 	struct FCullingJob
 	{
 		FCullingVolume CullingVolume;
-		FViewDrawGroup ViewDrawGroup;
-		uint32 MaxNumViews = 1u;
+		int32 ViewGroupId = 0;
 	};
 
 	TArray<FCullingJob, SceneRenderingAllocator> CullingJobs;

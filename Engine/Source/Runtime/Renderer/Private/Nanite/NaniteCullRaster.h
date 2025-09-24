@@ -165,6 +165,16 @@ struct FConfiguration
 	void SetViewFlags(const FViewInfo& View);
 };
 
+/**
+ * Used to supply an explicit list of chunks of draws.
+ */
+struct FExplicitChunkDrawInfo
+{
+	uint32 NumChunks = 0;
+	FRDGBufferRef ExplicitChunkDraws = nullptr; // Buffer of FInstanceCullingGroupWork
+	FRDGBufferRef InstanceIds = nullptr; // Buffer of instance ids indexed by ExplicitChunkDraws elements.
+};
+
 class IRenderer
 {
 public:
@@ -191,7 +201,8 @@ public:
 		FRDGBufferRef InViewDrawRanges,
 		int32 NumViews,
 		FSceneInstanceCullingQuery* OptionalSceneInstanceCullingQuery,
-		const TConstArrayView<FInstanceDraw>* OptionalInstanceDraws) = 0;
+		const TConstArrayView<FInstanceDraw>* OptionalInstanceDraws,
+		const FExplicitChunkDrawInfo* OptionalExplicitChunkDrawInfo) = 0;
 
 	/**
 	* Draw scene geometry with a CPU-provided view array
