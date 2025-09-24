@@ -148,7 +148,7 @@ void UMetaHumanCharacterValidationContext::EndReport()
 			MessageLog.AddMessages(TokenizedMessages);
 
 			const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
-			if (!Settings->bSupressMessageLogWhenValidatingItems)
+			if (!Settings->bSuppressMessageLogWhenValidatingItems)
 			{
 				MessageLog.Open();
 			}
