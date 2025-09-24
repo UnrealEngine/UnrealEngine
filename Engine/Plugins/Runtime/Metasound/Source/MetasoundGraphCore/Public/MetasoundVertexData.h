@@ -12,6 +12,7 @@
 #include "MetasoundOperatorSettings.h"
 #include "MetasoundVertex.h"
 #include "Traits/ElementType.h"
+#include "MetasoundPolymorphic.h"
 
 #include <type_traits>
 
@@ -238,7 +239,10 @@ namespace Metasound
 			template<typename DataReferenceType>
 			void Set(const DataReferenceType& InDataReference)
 			{
-				check(Vertex.DataTypeName == InDataReference.GetDataTypeName());
+				PRAGMA_DISABLE_INTERNAL_WARNINGS
+				check(Metasound::IsCastable(Vertex.DataTypeName, InDataReference.GetDataTypeName()));
+				PRAGMA_ENABLE_INTERNAL_WARNINGS
+				
 				Data.Emplace(InDataReference);
 				CheckAccessTypeCompatibility(Vertex, *Data);
 			}
@@ -371,7 +375,9 @@ namespace Metasound
 			template<typename DataReferenceType>
 			void Set(const DataReferenceType& InDataReference)
 			{
-				check(Vertex.DataTypeName == InDataReference.GetDataTypeName());
+				PRAGMA_DISABLE_INTERNAL_WARNINGS
+				check(Metasound::IsCastable( Vertex.DataTypeName, InDataReference.GetDataTypeName()));
+				PRAGMA_ENABLE_INTERNAL_WARNINGS				
 				Data.Emplace(InDataReference);
 				CheckAccessTypeCompatibility(Vertex, *Data);
 			}

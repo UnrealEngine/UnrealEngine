@@ -889,8 +889,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TArray<TSharedRef<INodeClassRegistryEntry>> Entries;
 #endif // !NO_LOGGING
 
+		TSharedRef<INodeClassRegistryEntry, ESPMode::ThreadSafe> Entry(InEntry.Release());
 		{
-			TSharedRef<INodeClassRegistryEntry, ESPMode::ThreadSafe> Entry(InEntry.Release());
 			UE::TScopeLock Lock(RegistryMapsCriticalSection);
 			// check to see if an identical node was already registered, and log if necessary
 			// Store registry elements in map so nodes can be queried using registry key.
@@ -901,20 +901,27 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // !NO_LOGGING
 		}
 
-#if !NO_LOGGING
+#if !NO_LOGGING 
 		if (Entries.Num() > 1)
 		{
 			if (IMetaSoundAssetManager* AssetManager = IMetaSoundAssetManager::Get())
 			{
-				const TArray<FTopLevelAssetPath> AssetPaths = AssetManager->FindAssetPaths(FMetaSoundAssetKey(Key));
-				TArray<FString> ExistingPaths;
-				Algo::Transform(AssetPaths, ExistingPaths, [](const FTopLevelAssetPath& AssetPath) { return AssetPath.ToString(); });
-				const FString ExistingAssetPaths = FString::Join(ExistingPaths, TEXT("\n"));
-				UE_LOG(LogMetaSound, Error,
-					TEXT("Multiple node classes with key '%s' registered. Assets currently registered with class name:\n%s"),
-						* Key.ToString(),
-						*ExistingAssetPaths
-				);
+				if (AssetManager->IsAssetClass(Entry->GetFrontendClass().Metadata))
+				{
+					const TArray<FTopLevelAssetPath> AssetPaths = AssetManager->FindAssetPaths(FMetaSoundAssetKey(Key));
+					TArray<FString> ExistingPaths;
+					Algo::Transform(AssetPaths, ExistingPaths, [](const FTopLevelAssetPath& AssetPath) { return AssetPath.ToString(); });
+					const FString ExistingAssetPaths = FString::Join(ExistingPaths, TEXT("\n"));
+					UE_LOG(LogMetaSound, Error,
+						TEXT("Multiple node classes with key '%s' registered. Assets currently registered with class name:\n%s"),
+							* Key.ToString(),
+							*ExistingAssetPaths
+					);
+				}
+				else
+				{
+					UE_LOG(LogMetaSound, Error, TEXT("Multiple node classes with key '%s' registered."),*Key.ToString());
+				}
 			}
 		}
 #endif // !NO_LOGGING

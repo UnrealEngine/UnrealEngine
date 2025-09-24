@@ -6,6 +6,7 @@ namespace Metasound::Frontend
 {
 	namespace MetasoundDataTypeRegistrationPrivate
 	{
+
 		// Base registry entry for any data type
 		FDataTypeRegistryEntryBase::FDataTypeRegistryEntryBase(const Frontend::FDataTypeRegistryInfo& Info, const TSharedPtr<Frontend::IEnumDataTypeInterface>& EnumInterface)
 			: Info(Info), EnumInterface(EnumInterface)
@@ -24,6 +25,11 @@ namespace Metasound::Frontend
 			return EnumInterface;
 		}
 
+		TSharedPtr<IPolymorphicDataTypeInterface> FDataTypeRegistryEntryBase::GetPolymorphicInterface() const
+		{
+			return PolymorphicInterface;
+		}
+		
 		const FMetasoundFrontendClass& FDataTypeRegistryEntryBase::GetFrontendInputClass() const
 		{
 			return InputClass;

@@ -540,7 +540,7 @@ namespace Metasound
 					OutConnectability.Connectable = FConnectability::EConnectable::No;
 					OutConnectability.Reason = FConnectability::EReason::IncompatibleDataTypes;
 				}
-				else if (DataType0 == DataType1)
+				else if (IsCastable(DataType0, DataType1))
 				{
 					OutConnectability.Connectable = FConnectability::EConnectable::Yes;
 					OutConnectability.Reason = FConnectability::EReason::None;

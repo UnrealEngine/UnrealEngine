@@ -81,7 +81,7 @@ namespace Metasound
 
 		void FInputBinding::Set(FAnyDataReference&& InAnyDataReference)
 		{
-			check(Vertex.DataTypeName == InAnyDataReference.GetDataTypeName());
+			check(IsCastable(Vertex.DataTypeName,InAnyDataReference.GetDataTypeName()));
 			Data.Emplace(MoveTemp(InAnyDataReference));
 			CheckAccessTypeCompatibility(Vertex, *Data);
 		}
@@ -128,7 +128,7 @@ namespace Metasound
 
 		void FInputBinding::Bind(FInputBinding& InBinding)
 		{
-			check(Vertex.DataTypeName == InBinding.GetVertex().DataTypeName);
+			check(IsCastable(Vertex.DataTypeName, InBinding.GetVertex().DataTypeName));
 
 			if (Data.IsSet()) 
 			{ 
@@ -166,7 +166,7 @@ namespace Metasound
 
 		void FOutputBinding::Set(FAnyDataReference&& InAnyDataReference)
 		{
-			check(Vertex.DataTypeName == InAnyDataReference.GetDataTypeName());
+			check(IsCastable(Vertex.DataTypeName, InAnyDataReference.GetDataTypeName()));
 			Data.Emplace(MoveTemp(InAnyDataReference));
 			CheckAccessTypeCompatibility(Vertex, *Data);
 		}
@@ -251,7 +251,7 @@ namespace Metasound
 		{
 			if (BindingType* Binding = Find(InBindings, InVertexName))
 			{
-				if (Binding->GetVertex().DataTypeName == InDataReference.GetDataTypeName())
+				if (IsCastable(Binding->GetVertex().DataTypeName,InDataReference.GetDataTypeName()))
 				{
 					Binding->Set(MoveTemp(InDataReference));
 				}
@@ -286,7 +286,7 @@ namespace Metasound
 				if (BindingType* ThisBinding = Find(InThisBindings, OtherVertexName))
 				{
 					const FName& OtherDataTypeName= OtherBinding.GetVertex().DataTypeName;
-					if (OtherDataTypeName == ThisBinding->GetVertex().DataTypeName)
+					if (IsCastable(OtherDataTypeName,ThisBinding->GetVertex().DataTypeName))
 					{
 						ThisBinding->Bind(OtherBinding);
 					}
