@@ -73,7 +73,7 @@ void SMetaHumanBatchExportPathDialog::Construct(const FArguments& InArgs)
 				.AutoWidth()
 				[
 					SNew(STextBlock)
-					.Text(LOCTEXT("MetaHumanBatchExport_Folder", "Export Path: "))
+					.Text(LOCTEXT("MetaHumanBatchExport_Folder", "Export Path:"))
 					.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
 				]
 
@@ -181,7 +181,7 @@ void SMetaHumanBatchExportPathDialog::Construct(const FArguments& InArgs)
 					.VAlign(VAlign_Center)
 					.Padding(2, 1)
 					[
-						SNew(STextBlock).Text(LOCTEXT("MetaHumanBatchExport_Search", "Search "))
+						SNew(STextBlock).Text(LOCTEXT("MetaHumanBatchExport_Search", "Search"))
 					]
 
 					+SHorizontalBox::Slot()
@@ -213,7 +213,7 @@ void SMetaHumanBatchExportPathDialog::Construct(const FArguments& InArgs)
 					.VAlign(VAlign_Center)
 					.Padding(2, 1)
 					[
-						SNew(STextBlock).Text(LOCTEXT("MetaHumanBatchExport_Replace", "Replace "))
+						SNew(STextBlock).Text(LOCTEXT("MetaHumanBatchExport_Replace", "Replace"))
 					]
 
 					+SHorizontalBox::Slot()
