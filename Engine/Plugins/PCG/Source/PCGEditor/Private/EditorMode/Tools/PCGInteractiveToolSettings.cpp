@@ -67,6 +67,9 @@ bool UPCGInteractiveToolSettings::Initialize(UInteractiveTool* InTool)
 	InTool->GetToolManager()->GetContextQueriesAPI()->GetCurrentSelectionState(State);
 	TArray<AActor*> SelectedActors = State.SelectedActors;
 
+	// In order to constrain component selection and actor creation, we need to make sure to setup the default settings first.
+	TryLoadDefaults();
+
 	// If we have selected one actor, that's the actor we want to edit
 	// This actor might:
 	// - Not have a PCG Component
@@ -98,17 +101,16 @@ bool UPCGInteractiveToolSettings::Initialize(UInteractiveTool* InTool)
 	}
 
 	OnModified.AddUObject(this, &UPCGInteractiveToolSettings::OnPropertyModified);
-	
-	// If we don't have a valid graph already, we try to load a default graph
-	if(PCGComponent->GetGraph() == nullptr)
+
+	// If we don't have a valid graph already, we try to assign the default graph to the newly created pcg component.
+	if (PCGComponent->GetGraph() == nullptr)
 	{
-		TryLoadDefaultGraph();
+		PCGComponent->SetGraph(ToolGraph);
 	}
-	// Otherwise, we use the graph we already have
-	else
-	{
-		SetToolGraph(PCGComponent->GetGraph());
-	}
+
+	// Finally, update the tool using the component graph (either the newly set one or a previously existing one).
+	// This will also update all tool data.
+	SetToolGraph(PCGComponent->GetGraph());
 	
 	// Keyboard setup for switching between data instance identifiers
 	UKeyInputBehavior* KeyInputBehavior = NewObject<UKeyInputBehavior>();
@@ -331,10 +333,14 @@ void UPCGInteractiveToolSettings::DeleteGeneratedResources() const
 	}
 }
 
-void UPCGInteractiveToolSettings::TryLoadDefaultGraph()
+void UPCGInteractiveToolSettings::TryLoadDefaults()
 {
 	check(!HasAnyFlags(RF_ClassDefaultObject));
-	SetToolGraph(CastChecked<UPCGGraphInterface>(GetDefaultGraph().TryLoad(), ECastCheckedType::NullAllowed));
+	if (UPCGGraphInterface* DefaultGraphInterface = CastChecked<UPCGGraphInterface>(GetDefaultGraph().TryLoad(), ECastCheckedType::NullAllowed))
+	{
+		SetToolGraph(DefaultGraphInterface);
+		SetActorClassToSpawn(DefaultGraphInterface->ToolData.InitialActorClassToSpawn);
+	}
 }
 
 void UPCGInteractiveToolSettings::Tick(float DeltaTime)
@@ -409,7 +415,7 @@ void UPCGInteractiveToolSettings::CommitPropertyChangedEvents()
 
 void UPCGInteractiveToolSettings::OnKeyPressed(const FKey& InKeyID)
 {
-	TArray<FName> ValidDataInstanceNames = GetValidDataInstanceNamesForGraph();
+	TArray<FName> ValidDataInstanceNames = GetDataInstanceNamesForGraph();
 
 	int32 Index = INDEX_NONE;
 	
@@ -470,7 +476,10 @@ void UPCGInteractiveToolSettings::OnPropertyModified(UObject* Object, FProperty*
 {
 	if(Object == this && Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGInteractiveToolSettings, ToolGraph))
 	{
-		GetWorkingPCGComponent()->SetGraph(ToolGraph);
+		if (UPCGComponent* WorkingComponent = GetWorkingPCGComponent())
+		{
+			WorkingComponent->SetGraph(ToolGraph);
+		}
 
 		if(ToolGraph)
 		{
@@ -482,30 +491,12 @@ void UPCGInteractiveToolSettings::OnPropertyModified(UObject* Object, FProperty*
 		FName DefaultDataInstanceName = GetDefaultDataInstanceName();
 		SetDataInstance(DefaultDataInstanceName);
 		
-		// If we have a graph, we update the working data to the available data instances ones from the graph
-		if(ToolGraph)
-		{
-			// We update the working data
-			TArray<FName> ValidDataInstanceNames = GetValidDataInstanceNamesForGraph();
+		// Update the working data to the available data instances ones from the graph
+		TArray<FName> ValidDataInstanceNames = GetDataInstanceNamesForGraph();
 
-			if(ValidDataInstanceNames.Num() > 0)
-			{
-				for(const FName& DataInstanceIdentifier : ValidDataInstanceNames)
-				{
-					InitializeWorkingData(DataInstanceIdentifier);
-				}
-			}
-			// We make sure at least the default is available so that the tool data exists and can be used even if the graph doesn't make use of it
-			else
-			{
-				InitializeWorkingData(DefaultDataInstanceName);
-			}
-			
-		}
-		// If not, we use the default
-		else
+		for (const FName& DataInstanceIdentifier : ValidDataInstanceNames)
 		{
-			InitializeWorkingData(DefaultDataInstanceName);
+			InitializeWorkingData(DataInstanceIdentifier);
 		}
 	}
 	if(Object == this && Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGInteractiveToolSettings, ActorClassToSpawn))
@@ -576,6 +567,18 @@ UPCGGraphInstance* UPCGInteractiveToolSettings::GetGraphInstance() const
 	return nullptr;
 }
 
+TArray<FName> UPCGInteractiveToolSettings::GetDataInstanceNamesForGraph() const
+{
+	TArray<FName> Result = GetValidDataInstanceNamesForGraph();
+
+	if (Result.IsEmpty())
+	{
+		Result.Add(GetDefaultDataInstanceName());
+	}
+
+	return Result;
+}
+
 TArray<FName> UPCGInteractiveToolSettings::GetValidDataInstanceNamesForGraph() const
 {
 	TArray<FName> Result;
@@ -596,11 +599,11 @@ TArray<FName> UPCGInteractiveToolSettings::GetValidDataInstanceNamesForGraph() c
 			{
 				continue;
 			}
-			
+
 			Result.AddUnique(DataFromTool->DataInstance);
 		}
 	}
-	
+
 	return Result;
 }
 
