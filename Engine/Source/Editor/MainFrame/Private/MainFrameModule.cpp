@@ -686,6 +686,7 @@ void FMainFrameModule::StartupModule( )
     		FGlobalTabmanager::Get()->RegisterTabSpawner(
     			"HomeScreen", FOnSpawnTab::CreateRaw(this, &FMainFrameModule::SpawnHomeScreenWindow))
     			.SetAutoGenerateMenuEntry(false)
+				.SetIsTabLocked(true)
     			.SetMenuType(ETabSpawnerMenuType::Hidden)
     			.SetDisplayName(FText::GetEmpty());
     
