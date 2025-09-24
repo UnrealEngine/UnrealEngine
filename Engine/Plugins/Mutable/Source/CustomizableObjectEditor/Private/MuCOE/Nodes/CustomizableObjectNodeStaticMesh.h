@@ -148,6 +148,7 @@ public:
 	UE_API virtual bool HasPinViewer() const override;
 	UE_API virtual bool IsNodeOutDatedAndNeedsRefresh() override;
 	UE_API virtual FString GetRefreshMessage() const override;
+	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// UCustomizableObjectNodeMesh interface
 	UE_API virtual UTexture2D* FindTextureForPin(const UEdGraphPin* Pin) const override;

@@ -3950,67 +3950,62 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMesh> GenerateMutableSourceM
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMeshConstant> MeshNode = new UE::Mutable::Private::NodeMeshConstant();
 		Result = MeshNode;
 
-		if (TypedNodeStatic->StaticMesh)
-		{			
-			int32 LODIndex = 0; // TODO MTBL-1474
-			int32 SectionIndex = 0;
+		int32 LODIndex = 0; // TODO MTBL-1474
+		int32 SectionIndex = 0;
 
-			// Find out what material do we need
-			[&LODIndex, &SectionIndex, &TypedNodeStatic, &Pin]()
+		// Find out what material do we need
+		[&LODIndex, &SectionIndex, &TypedNodeStatic, &Pin]()
+		{
+			for (; LODIndex < TypedNodeStatic->LODs.Num(); ++LODIndex)
 			{
-				for (; LODIndex < TypedNodeStatic->LODs.Num(); ++LODIndex)
+				for (; SectionIndex < TypedNodeStatic->LODs[LODIndex].Materials.Num(); ++SectionIndex)
 				{
-					for (; SectionIndex < TypedNodeStatic->LODs[LODIndex].Materials.Num(); ++SectionIndex)
+					if (TypedNodeStatic->LODs[LODIndex].Materials[SectionIndex].MeshPinRef.Get() == Pin)
 					{
-						if (TypedNodeStatic->LODs[LODIndex].Materials[SectionIndex].MeshPinRef.Get() == Pin)
-						{
-							return;
-						}
+						return;
 					}
 				}
+			}
 
-				LODIndex = -1;
-				SectionIndex = -1;
-			}();
+			LODIndex = -1;
+			SectionIndex = -1;
+		}();
 			
-			check(TypedNodeStatic->LODs.IsValidIndex(LODIndex) && SectionIndex < TypedNodeStatic->LODs[LODIndex].Materials.Num());
+		check(TypedNodeStatic->LODs.IsValidIndex(LODIndex) && SectionIndex < TypedNodeStatic->LODs[LODIndex].Materials.Num());
 
-			constexpr bool bIsPassthrough = false;
-			TSharedPtr<UE::Mutable::Private::FMesh> MutableMesh = GenerateMutableStaticMesh(TypedNodeStatic->StaticMesh, TSoftClassPtr<UAnimInstance>(), LODIndex, SectionIndex,
-														  FString(), GenerationContext, TypedNodeStatic, nullptr, bIsPassthrough);
-			if (MutableMesh)
-			{
-				MeshNode->Value = MutableMesh;
+		constexpr bool bIsPassthrough = false;
+		TSharedPtr<UE::Mutable::Private::FMesh> MutableMesh = GenerateMutableStaticMesh(TypedNodeStatic->StaticMesh, TSoftClassPtr<UAnimInstance>(), LODIndex, SectionIndex,
+													  FString(), GenerationContext, TypedNodeStatic, nullptr, bIsPassthrough);
+		if (MutableMesh)
+		{
+			MeshNode->Value = MutableMesh;
 
-				// Layouts
-				MeshNode->Layouts.SetNum(1);
+			// Layouts
+			MeshNode->Layouts.SetNum(1);
 
-				UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLayout> LayoutNode;
+			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeLayout> LayoutNode;
 
-				const TArray<UCustomizableObjectLayout*>& Layouts = TypedNodeStatic->GetLayouts(*Pin);
-				const UCustomizableObjectLayout* Layout = Layouts.IsValidIndex(0) ? Layouts[0] : nullptr;
+			const TArray<UCustomizableObjectLayout*>& Layouts = TypedNodeStatic->GetLayouts(*Pin);
 				
-				if (Layout)
-				{
-					LayoutNode = CreateMutableLayoutNode(Layout, false);
-				}
-				else
-				{
-					LayoutNode = CreateDefaultLayout();
-				}
-
-				MeshNode->Layouts[0] = LayoutNode;
-				LayoutNode->SetMessageContext(Node);  // We need it here because we create multiple nodes.
-
-
-				const FString MeshName = TypedNodeStatic->StaticMesh.GetLongPackageName().ToLower();
-				MeshNode->SourceDataDescriptor.SourceId = CityHash32(reinterpret_cast<const char*>(*MeshName), MeshName.Len() * sizeof(FString::ElementType));
-				MeshNode->SourceDataDescriptor.OptionalMaxLODSize = 0;
+			if (const UCustomizableObjectLayout* Layout = Layouts.IsValidIndex(0) ? Layouts[0] : nullptr)
+			{
+				LayoutNode = CreateMutableLayoutNode(Layout, false);
 			}
 			else
 			{
-				Result = nullptr;
+				LayoutNode = CreateDefaultLayout();
 			}
+
+			MeshNode->Layouts[0] = LayoutNode;
+			LayoutNode->SetMessageContext(Node);  // We need it here because we create multiple nodes.
+			
+			const FString MeshName = TypedNodeStatic->StaticMesh.GetLongPackageName().ToLower();
+			MeshNode->SourceDataDescriptor.SourceId = CityHash32(reinterpret_cast<const char*>(*MeshName), MeshName.Len() * sizeof(FString::ElementType));
+			MeshNode->SourceDataDescriptor.OptionalMaxLODSize = 0;
+		}
+		else
+		{
+			Result = nullptr;
 		}
 	}
 
