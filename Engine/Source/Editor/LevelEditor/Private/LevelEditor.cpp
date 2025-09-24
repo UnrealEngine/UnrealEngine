@@ -317,6 +317,7 @@ void FLevelEditorModule::StartupModule()
 	const IWorkspaceMenuStructure& MenuStructure = WorkspaceMenu::GetMenuStructure();
 
 	FGlobalTabmanager::Get()->RegisterTabSpawner("LevelEditor", FOnSpawnTab::CreateRaw(this, &FLevelEditorModule::SpawnLevelEditor))
+		.SetIsTabLocked(true)
 		.SetDisplayName(NSLOCTEXT("LevelEditor", "LevelEditorTab", "Level Editor"))
 		.SetAutoGenerateMenuEntry(false);
 
