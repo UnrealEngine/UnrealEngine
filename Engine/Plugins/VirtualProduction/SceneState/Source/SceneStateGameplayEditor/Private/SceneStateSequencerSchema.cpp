@@ -145,7 +145,7 @@ void FSequencerSchema::AddSceneStateComponents(TWeakPtr<ISequencer> InSequencerW
 
 	const FScopedTransaction Transaction(LOCTEXT("AddSceneState", "Add Scene State"));
 
-	FSelectionEventSuppressor SupressEvents = Selection->SuppressEvents();
+	FSelectionEventSuppressor SuppressEvents = Selection->SuppressEvents();
 	Selection->Outliner.Empty();
 
 	for (USceneStateObject* SceneStateObject : SceneStateObjects)

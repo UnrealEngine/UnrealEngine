@@ -456,7 +456,7 @@ const FVersionedNiagaraScriptData* UNiagaraScript::GetScriptData(const FGuid& Ve
 	{
 		return nullptr;
 	}
-	
+
 	// check if we even need to support different versions
 	if (!bVersioningEnabled)
     {
@@ -602,7 +602,7 @@ void UNiagaraScript::EnableVersioning()
 	}
 	Modify();
 	ensure(VersionData.Num() == 1);
-	bVersioningEnabled = true;	
+	bVersioningEnabled = true;
 	ExposedVersion = VersionData[0].Version.VersionGuid;
 
 	NiagaraAnalytics::RecordEvent(TEXT("Versioning.ScriptEnabled"), TEXT("Usage"), NiagaraScriptUsageToString(Usage));
@@ -642,7 +642,7 @@ struct FNiagaraScriptVersionDataAccessor final : FNiagaraVersionDataAccessor
 	virtual ENiagaraPythonUpdateScriptReference& GetUpdateScriptExecutionType() override { return ScriptData->UpdateScriptExecution; }
 	virtual FString& GetPythonUpdateScript() override { return ScriptData->PythonUpdateScript; }
 	virtual FFilePath& GetScriptAsset() override { return ScriptData->ScriptAsset; }
-	
+
 	FVersionedNiagaraScriptData* ScriptData;
 };
 
@@ -701,7 +701,7 @@ UNiagaraScript* UNiagaraScript::CreateCompilationCopy()
 
 		Property->CopyCompleteValue(DestinationAddr, SourceAddr);
 	}
-	
+
 	return Result;
 }
 
@@ -1022,14 +1022,14 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 	Id.bDisableDebugSwitches = false;
 	Id.bRequiresPersistentIDs = false;
 	Id.ScriptVersionID = IsVersioningEnabled() ? (VersionGuid.IsValid() ? VersionGuid : ExposedVersion) : FGuid();
-	
+
 	const UNiagaraSettings* NiagaraSettings = GetDefault<UNiagaraSettings>();
 	Id.AdditionalDefines.Add(TEXT("InvalidNamespaceWrite=") + FString::FormatAsNumber(static_cast<int32>(NiagaraSettings->InvalidNamespaceWriteSeverity)));
 	if (NiagaraSettings->bAccurateQuatInterpolation)
 	{
 		Id.AdditionalDefines.Add(FNiagaraCompileOptions::AccurateQuatInterpolation);
 	}
-	
+
 	TArray<FNiagaraVariableBase> ReferencedStaticVars;
 	TArray<const uint8*> ReferencedStaticVarValues;
 	ENiagaraSimTarget SimTargetToBuild = ENiagaraSimTarget::CPUSim;
@@ -1175,7 +1175,7 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 		// Gather up the scripts we will use to iterate for static rapid iteration vars later...
 		EmitterData->GetScripts(Scripts, false, true);
 		bool bUsesInterpolatedSpawning = EmitterData->UsesInterpolatedSpawning();
-		
+
 		if ((bUsesInterpolatedSpawning && Usage == ENiagaraScriptUsage::ParticleGPUComputeScript) ||
 			(bUsesInterpolatedSpawning && Usage == ENiagaraScriptUsage::ParticleSpawnScript) ||
 			Usage == ENiagaraScriptUsage::ParticleSpawnScriptInterpolated)
@@ -1312,7 +1312,7 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 		UNiagaraScript* Script = Scripts[ScriptIdx];
 		const bool bIsThisEmitterUsage = UNiagaraScript::IsEmitterScript(Usage);
 		const bool bIsThisParticleUsage = UNiagaraScript::IsParticleScript(Usage);
-	
+
 		const bool bIsOtherSystemUsage = UNiagaraScript::IsSystemScript(Script->Usage);
 		const bool bIsOtherParticleUsage = UNiagaraScript::IsParticleScript(Script->Usage);
 		const bool bIsOtherEmitterUsage = UNiagaraScript::IsEmitterScript(Script->Usage);
@@ -1320,7 +1320,7 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 		// Emitter scripts don't depend on static variables from particle scripts.
 		if (bIsThisEmitterUsage && bIsOtherParticleUsage)
 			continue;
-		
+
 		// We assume that latest source is ok because these are all top-level scripts in either systems or emitters.
 		if (Script->GetLatestSource())
 		{
@@ -1337,7 +1337,7 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 					TArray<FStringView> SplitName;
 					UE::String::ParseTokens(VarNameBuilder.ToView(), TEXT("."), SplitName);
 
-					// Only include System based rapid iteration static variables if we're an emitter/particle script as system scripts can contain the amalgam of 
+					// Only include System based rapid iteration static variables if we're an emitter/particle script as system scripts can contain the amalgam of
 					// it's own and any child emitter script rapid iteration variables.
 					if (SplitName.Num() == 3)
 					{
@@ -1360,7 +1360,7 @@ void UNiagaraScript::ComputeVMCompilationId(FNiagaraVMExecutableDataId& Id, cons
 
 	// If we aren't using rapid iteration parameters, we need to bake them into the hashstate for the compile id. This
 	// makes their values part of the lookup.
-	
+
 	{
 		FSHA1 HashState;
 		auto UpdateHashState = [&](FName InName) -> void
@@ -1775,8 +1775,8 @@ void UNiagaraScript::Serialize(FArchive& Ar)
 	if (Ar.IsCooking())
 	{
 		// Cook optimization can temporarily modify the rapid iteration parameters for the serialize call.  We don't want this to broadcast
-		// on changed messages because it will modify the change id on owning objects so we supress those messages starting here.
-		FNiagaraParameterStore::FScopedSuppressOnChanged SupressOnChanged(RapidIterationParameters);
+		// on changed messages because it will modify the change id on owning objects so we suppress those messages starting here.
+		FNiagaraParameterStore::FScopedSuppressOnChanged SuppressOnChanged(RapidIterationParameters);
 
 		UNiagaraSystem* System = GetTypedOuter<UNiagaraSystem>();
 		bool bUsesRapidIterationParams = System != nullptr && System->ShouldUseRapidIterationParameters();
@@ -1974,7 +1974,7 @@ void FNiagaraModuleDependency::CheckVersionCache() const
 	if (VersionDependencyCache.SourceProperty != RequiredVersion)
 	{
 		VersionDependencyCache.SourceProperty = RequiredVersion;
-		
+
 		FString PatternString(TEXT("^\\s*(\\d+)\\.(\\d+)\\s*(?:(\\+)|(-)\\s*(\\d+)\\.(\\d+))?\\s*$"));
 		FRegexPattern Pattern(PatternString);
 		FRegexMatcher Matcher(Pattern, RequiredVersion);
@@ -2097,7 +2097,7 @@ void UNiagaraScript::PostLoad()
 #if WITH_EDITORONLY_DATA
 	CheckVersionDataAvailable();
 #endif
-	
+
 	RapidIterationParameters.PostLoad(this);
 
 	if (FPlatformProperties::RequiresCookedData() || IsScriptCooked())
@@ -2106,7 +2106,7 @@ void UNiagaraScript::PostLoad()
 
 		// if our bindings aren't valid, then something has gone wrong with our cook and we need to disable this Script, which will in turn
 		// disable the owning script and system
-		
+
 		if (!HasValidParameterBindings())
 		{
 #if WITH_EDITOR && IS_MONOLITHIC
@@ -2114,7 +2114,7 @@ void UNiagaraScript::PostLoad()
 #else
 			UE_LOG(LogNiagara, Error, TEXT("Mismatch between binding between RapidIterationParamters and ScriptExecutionParameters for system %s"), *GetFullName());
 #endif
-			
+
 			CachedScriptVM.Reset();
 			return;
 		}
@@ -2203,10 +2203,10 @@ void UNiagaraScript::PostLoad()
 
 	const bool bRequestHierarchyRootMigration = bMigrateParameterDataToHierarchyRoot;
 	bMigrateParameterDataToHierarchyRoot = false;
-	
+
 	VersionedScriptAdapters.Reserve(VersionData.Num());
 	for (FVersionedNiagaraScriptData& Data : VersionData)
-	{		
+	{
 		UNiagaraScriptSourceBase* Source = Data.Source;
 		if (Source != nullptr)
 		{
@@ -2420,19 +2420,19 @@ void UNiagaraScript::PostEditChangeVersionedProperty(FPropertyChangedEvent& Prop
 	if (UNiagaraScriptSourceBase* Source = GetSource(Version))
 	{
 		FString UnsynchronizedMessage = TEXT("Script property changed");
-		if (PropertyName == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraScriptData, bDeprecated) || 
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraScriptData, bDeprecated) ||
          PropertyName == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraScriptData, DeprecationMessage) ||
          PropertyName == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraScriptData, DeprecationRecommendation))
 		{
 			UnsynchronizedMessage = TEXT("Deprecation changed.");
 		}
 
-		if (PropertyName == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraScriptData, bExperimental) || 
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraScriptData, bExperimental) ||
             PropertyName == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraScriptData, ExperimentalMessage))
 		{
 			UnsynchronizedMessage = TEXT("Experimental changed.");
 		}
-	
+
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(FVersionedNiagaraScriptData, NoteMessage))
 		{
 			UnsynchronizedMessage = TEXT("Note changed.");
@@ -2451,7 +2451,7 @@ UNiagaraScriptSourceBase* UNiagaraScript::GetSource(const FGuid& VersionGuid)
 {
 	if (VersionData.Num() == 0)
 	{
-		// this should only happen when loading old assets where our PostLoad method was not yet called 
+		// this should only happen when loading old assets where our PostLoad method was not yet called
 		return Source_DEPRECATED;
 	}
 	FVersionedNiagaraScriptData* ScriptData = GetScriptData(VersionGuid);
@@ -3144,7 +3144,7 @@ bool UNiagaraScript::ApplyRapidIterationParameters(TConstArrayView<FNiagaraVaria
 		{
 			TConstArrayView<FNiagaraVariableWithOffset> ExistingParameters = RapidIterationParameters.ReadParameterVariables();
 			TArray<FNiagaraVariableBase> ParametersToRemove;
-	
+
 			for (const FNiagaraVariableWithOffset& ExistingParameter : ExistingParameters)
 			{
 				const bool bStaleParameter = !InParameters.ContainsByPredicate([&ExistingParameter](const FNiagaraVariable& Variable) -> bool
@@ -3165,7 +3165,7 @@ bool UNiagaraScript::ApplyRapidIterationParameters(TConstArrayView<FNiagaraVaria
 			}
 		}
 
-		// try to add 
+		// try to add
 		for (const FNiagaraVariable& Parameter : InParameters)
 		{
 			constexpr bool bInitInterfaces = false;
@@ -3347,7 +3347,7 @@ void UNiagaraScript::GetAssetRegistryTags(FAssetRegistryTagsContext Context) con
 	const FVersionedNiagaraScriptData* ScriptData = GetLatestScriptData();
 
 	// Dependencies
-	TArray<FName> ProvidedDependencies = ScriptData ? ScriptData->ProvidedDependencies : ProvidedDependencies_DEPRECATED; 
+	TArray<FName> ProvidedDependencies = ScriptData ? ScriptData->ProvidedDependencies : ProvidedDependencies_DEPRECATED;
 	if (ProvidedDependencies.Num() > 0)
 	{
 		FName ProvidedDependenciesName = GET_MEMBER_NAME_CHECKED(FVersionedNiagaraScriptData, ProvidedDependencies);
@@ -3425,7 +3425,7 @@ void UNiagaraScript::GetAssetRegistryTags(FAssetRegistryTagsContext Context) con
 	FString& SuggestedTag = CustomAssetRegistryTagCache->FindOrAdd(SuggestedName);
 	SuggestedTag = FString::FromInt(bSuggested);
 	Context.AddTag(FAssetRegistryTag(SuggestedName, SuggestedTag, FAssetRegistryTag::TT_Hidden));
-	
+
 	// Add the current custom version to the tags so that tags can be fixed up in the future without having to load
 	// the whole asset.
 	const int32 NiagaraVer = GetLinkerCustomVersion(FNiagaraCustomVersion::GUID);
@@ -4518,7 +4518,7 @@ ENiagaraScriptCompileStatus UNiagaraScript::GetLastCompileStatus() const
 				}
 			}
 			bHasWarnings = true;
-		}	
+		}
 	}
 	if (CachedScriptVM.IsValid())
 	{

@@ -37,7 +37,7 @@ namespace UE
 				{
 					{
 						UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(InParentComponent);
-						
+
 						if (PluginSettings->IsAllowedPrimitiveClass(PrimitiveComponent))
 						{
 							OutPrimitiveComponents.Add(PrimitiveComponent);
@@ -50,7 +50,7 @@ namespace UE
 					for (USceneComponent* ParentChild : ParentChildComponents)
 					{
 						UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(ParentChild);
-						
+
 						if (PluginSettings->IsAllowedPrimitiveClass(PrimitiveComponent))
 						{
 							OutPrimitiveComponents.Add(PrimitiveComponent);
@@ -157,7 +157,7 @@ void UHoldoutCompositeComponent::OnAttachmentChanged()
 		{
 #if WITH_EDITOR
 			const UCompositeCorePluginSettings* PluginSettings = GetDefault<UCompositeCorePluginSettings>();
-			
+
 			if (!PluginSettings->IsAllowedComponentClass(SceneComponent))
 			{
 				/** Utility functions for notifications */
@@ -183,7 +183,7 @@ void UHoldoutCompositeComponent::OnAttachmentChanged()
 					}
 				};
 
-				// Skip if the user has specified to supress this pop up.
+				// Skip if the user has specified to suppress this pop up.
 				if (!FSuppressDialogOptions::ShouldSuppressModal())
 				{
 					FNotificationInfo Info(LOCTEXT("CompositeParentNotification",

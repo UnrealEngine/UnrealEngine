@@ -66,7 +66,7 @@ void UCompositeCoreSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 void UCompositeCoreSubsystem::Deinitialize()
 {
 	CompositeCoreViewExtension.Reset();
-	
+
 	Super::Deinitialize();
 }
 
@@ -143,7 +143,7 @@ bool UCompositeCoreSubsystem::IsProjectSettingsValid()
 {
 	static const auto CVarAlphaOutput = IConsoleManager::Get().FindConsoleVariable(TEXT("r.PostProcessing.PropagateAlpha"));
 	static const auto CVarSupportPrimitiveAlphaHoldout = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Deferred.SupportPrimitiveAlphaHoldout"));
-	
+
 	const bool bAlphaOutput = CVarAlphaOutput ? CVarAlphaOutput->GetBool() : false;
 	const bool bSupportPrimitiveAlphaHoldout = CVarSupportPrimitiveAlphaHoldout ? CVarSupportPrimitiveAlphaHoldout->GetBool() : false;
 
@@ -211,7 +211,7 @@ void UCompositeCoreSubsystem::PrimitiveHoldoutSettingsNotification()
 		}
 	};
 
-	// If the user has specified to supress this pop up, then just early out and exit	
+	// If the user has specified to suppress this pop up, then just early out and exit
 	if (FSuppressDialogOptions::ShouldSuppressModal())
 	{
 		return;
