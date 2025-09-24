@@ -23,6 +23,24 @@ using namespace UE::Geometry;
 #define LOCTEXT_NAMESPACE "UGeometryScriptLibrary_MeshDeformFunctions"
 
 
+namespace UE::MeshDeformFunctionsLocals
+{
+	void ComputePerlinNoiseRandomOffsets(int RandomSeed, FVector FrequencyShift, FVector3d Offset[3])
+	{
+		FRandomStream Random(RandomSeed);
+		FVector3d Offsets[3];
+		for (int k = 0; k < 3; ++k)
+		{
+			const float RandomOffset = 10000.0f * Random.GetFraction();
+			Offsets[k] = FVector3d(RandomOffset, RandomOffset, RandomOffset);
+			Offsets[k] += FrequencyShift;
+		}
+
+	}
+}
+
+
+
 UDynamicMesh* UGeometryScriptLibrary_MeshDeformFunctions::ApplyBendWarpToMesh(
 	UDynamicMesh* TargetMesh,
 	FGeometryScriptBendWarpOptions Options,
@@ -258,20 +276,26 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDeformFunctions::ApplyPerlinNoiseToMesh
 
 	TargetMesh->EditMesh([&](FDynamicMesh3& EditMesh) 
 	{
-		FRandomStream Random(Options.BaseLayer.RandomSeed);
 		FVector3d Offsets[3];
-		for (int k = 0; k < 3; ++k)
-		{
-			const float RandomOffset = 10000.0f * Random.GetFraction();
-			Offsets[k] = FVector3d(RandomOffset, RandomOffset, RandomOffset);
-			Offsets[k] += (FVector3d)Options.BaseLayer.FrequencyShift;
-		}
+		UE::MeshDeformFunctionsLocals::ComputePerlinNoiseRandomOffsets(Options.BaseLayer.RandomSeed, Options.BaseLayer.FrequencyShift, Offsets);
 
 		FMeshNormals Normals(&EditMesh);
 		bool bAlignWithNormal = Options.bApplyAlongNormal;
 		if (bAlignWithNormal)
 		{
-			Normals.ComputeVertexNormals();
+			if (Options.NormalSource == EGeometryScriptPerVertexNormalSource::Computed)
+			{
+				Normals.ComputeVertexNormals();
+			}
+			else // EGeometryScriptPerVertexNormalSource::Averaged
+			{
+				if (!EditMesh.HasAttributes() || !EditMesh.Attributes()->PrimaryNormals())
+				{
+					UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("ApplyPerlinNoiseToMesh_MissingOverlayNormals", "ApplyPerlinNoiseToMesh: TargetMesh did not have overlay normals computed"));
+					return;
+				}
+				Normals.GetVertexNormalsFromOverlayNormals();
+			}
 		}
 
 		auto GetDisplacedPosition = [&EditMesh, &Options, &Offsets, &Normals, bAlignWithNormal](int32 VertexID)
@@ -320,7 +344,32 @@ UDynamicMesh* UGeometryScriptLibrary_MeshDeformFunctions::ApplyPerlinNoiseToMesh
 }
 
 
+FGeometryScriptScalarList
+UGeometryScriptLibrary_MeshDeformFunctions::ComputePerlinNoise(FGeometryScriptVectorList Positions, FGeometryScriptPerlinNoiseOptions Options)
+{
+	FGeometryScriptScalarList NoiseValues;
+	NoiseValues.Reset();
 
+	if (!Positions.List)
+	{
+		return NoiseValues;
+	}
+
+	FVector3d Offsets[3];
+	UE::MeshDeformFunctionsLocals::ComputePerlinNoiseRandomOffsets(Options.BaseLayer.RandomSeed, Options.BaseLayer.FrequencyShift, Offsets);
+
+	TArray<double>& NoiseArray = *NoiseValues.List;
+	TArray<FVector>& PosArray = *Positions.List;
+	NoiseArray.SetNumUninitialized(PosArray.Num());
+	ParallelFor(PosArray.Num(), [&PosArray, &NoiseArray, &Options, &Offsets](int32 Idx)
+		{
+			FVector NoisePos = (FVector)((double)Options.BaseLayer.Frequency * (PosArray[Idx] + Offsets[0]));
+			NoiseArray[Idx] = Options.BaseLayer.Magnitude * FMath::PerlinNoise3D(NoisePos);
+		}
+	);
+
+	return NoiseValues;
+}
 
 
 

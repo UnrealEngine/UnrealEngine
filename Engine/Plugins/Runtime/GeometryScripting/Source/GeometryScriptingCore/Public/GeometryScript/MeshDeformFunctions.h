@@ -129,6 +129,14 @@ public:
 };
 
 
+UENUM(BlueprintType)
+enum class EGeometryScriptPerVertexNormalSource : uint8
+{
+	// Compute new per-vertex normals from the mesh geometry
+	Computed,
+	// Average existing overlay normals to compute per-vertex normals
+	AverageFromOverlay
+};
 
 
 USTRUCT(BlueprintType)
@@ -141,6 +149,9 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	bool bApplyAlongNormal = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta=(EditCondition="bApplyAlongNormal"))
+	EGeometryScriptPerVertexNormalSource NormalSource = EGeometryScriptPerVertexNormalSource::Computed;
 
 	/** EmptyBehavior Defines how an empty input selection should be interpreted */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
@@ -272,6 +283,13 @@ public:
 		FGeometryScriptMeshSelection Selection,
 		FGeometryScriptPerlinNoiseOptions Options,
 		UGeometryScriptDebug* Debug = nullptr);
+
+	/**
+	 * Compute Perlin Noise at the requested positions
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|Deformations", meta = (ScriptMethod))
+	static UE_API UPARAM(DisplayName = "Noise Values") FGeometryScriptScalarList
+	ComputePerlinNoise(FGeometryScriptVectorList Positions, FGeometryScriptPerlinNoiseOptions Options);
 
 	/**
 	* Applies a number of iterations of mesh smoothing to a Dynamic Mesh.
