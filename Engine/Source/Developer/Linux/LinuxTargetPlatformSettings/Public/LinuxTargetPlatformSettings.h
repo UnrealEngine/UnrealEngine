@@ -14,6 +14,7 @@
 #include "Linux/LinuxPlatformProperties.h"
 
 #define LOCTEXT_NAMESPACE "TLinuxTargetPlatformSettings"
+#define LINUX_SECTION_TEXT TEXT("/Script/LinuxTargetPlatform.LinuxTargetSettings")
 
 class UTextureLODSettings;
 
@@ -88,7 +89,7 @@ public:
 	{
 		// Get the Target RHIs for this platform, we do not always want all those that are supported. (reload in case user changed in the editor)
 		TArray<FString>TargetedShaderFormats;
-		GConfig->GetArray(TEXT("/Script/LinuxTargetPlatform.LinuxTargetSettings"), TEXT("TargetedRHIs"), TargetedShaderFormats, GEngineIni);
+		GConfig->GetArray(LINUX_SECTION_TEXT, TEXT("TargetedRHIs"), TargetedShaderFormats, GEngineIni);
 
 		// Gather the list of Target RHIs and filter out any that may be invalid.
 		TArray<FName> PossibleShaderFormats;
@@ -143,6 +144,21 @@ public:
 		GConfig->GetBool(TEXT("/Script/LinuxTargetPlatform.LinuxTargetSettings"), TEXT("bGenerateNaniteFallbackMeshes"), bGenerateNaniteFallbackMeshes, GEngineIni);
 
 		return !bGenerateNaniteFallbackMeshes;
+	}
+	
+	virtual bool UsesRayTracing() const override
+	{
+		return GetRayTracingMode() != ERayTracingRuntimeMode::Disabled;
+	}
+
+	virtual ERayTracingRuntimeMode GetRayTracingMode() const override
+	{
+		if (!TTargetPlatformSettingsBase<TProperties>::UsesRayTracing())
+		{
+			return ERayTracingRuntimeMode::Disabled;
+		}
+
+		return TTargetPlatformSettingsBase<TProperties>::ParseRuntimeRayTracingMode(LINUX_SECTION_TEXT);
 	}
 
 	//~ End ITargetPlatform Interface

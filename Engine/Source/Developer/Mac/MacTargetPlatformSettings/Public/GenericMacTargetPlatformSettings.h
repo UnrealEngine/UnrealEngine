@@ -129,6 +129,12 @@ public:
 	 
 		return bEnableRayTracing;
 	}
+
+	virtual ERayTracingRuntimeMode GetRayTracingMode() const override
+	{
+		return UsesRayTracing() ? ERayTracingRuntimeMode::Inline : ERayTracingRuntimeMode::Disabled;
+	}
+
 	//~ End ITargetPlatform Interface
 
 private:

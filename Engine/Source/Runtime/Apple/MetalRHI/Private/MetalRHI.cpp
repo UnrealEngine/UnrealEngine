@@ -29,6 +29,7 @@
 #include "MetalBindlessDescriptors.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "MetalResourceCollection.h"
+#include "RHICore.h"
  
 #if METAL_RHI_RAYTRACING
 #include "MetalRayTracing.h"
@@ -1185,7 +1186,7 @@ FMetalDynamicRHI::FMetalDynamicRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
 		if (!FParse::Param(FCommandLine::Get(), TEXT("noraytracing")))
 		{
 			GRHISupportsRayTracing = RHISupportsRayTracing(GMaxRHIShaderPlatform);
-			GRHISupportsRayTracingShaders = RHISupportsRayTracingShaders(GMaxRHIShaderPlatform);
+			GRHISupportsRayTracingShaders = RHISupportsRayTracingShaders(GMaxRHIShaderPlatform) && UE::RHICore::AreRayTracingShadersEnabled();
 
 			GRHISupportsRayTracingPSOAdditions = false;
 			GRHISupportsRayTracingAMDHitToken = false;
