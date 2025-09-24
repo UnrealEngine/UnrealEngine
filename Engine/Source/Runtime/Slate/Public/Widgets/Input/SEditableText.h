@@ -137,6 +137,9 @@ public:
 		 */
 		SLATE_EVENT( FOnIsTypedCharValid, OnIsTypedCharValid )
 
+		/** Callback when the text starts to be edited */
+		SLATE_EVENT( FOnBeginTextEdit, OnBeginTextEdit )
+
 		/** Called whenever the text is changed programmatically or interactively by the user */
 		SLATE_EVENT( FOnTextChanged, OnTextChanged )
 
@@ -455,6 +458,7 @@ protected:
 	SLATE_API virtual TSharedRef<SWidget> GetSlateWidget() override;
 	SLATE_API virtual TSharedPtr<SWidget> GetSlateWidgetPtr() override;
 	SLATE_API virtual TSharedPtr<SWidget> BuildContextMenuContent() const override;
+	SLATE_API virtual void OnBeginTextEdit(const FText& InText) override;
 	SLATE_API virtual void OnTextChanged(const FText& InText) override;
 	SLATE_API virtual void OnTextCommitted(const FText& InText, const ETextCommit::Type InTextAction) override;
 	SLATE_API virtual void OnCursorMoved(const FTextLocation& InLocation) override;
@@ -513,6 +517,9 @@ protected:
 
 	/** Called when a character is typed and we want to know if the text field supports typing this character. */
 	FOnIsTypedCharValid OnIsTypedCharValid;
+
+	/** Called when the text starts to be edited */
+	FOnBeginTextEdit OnBeginTextEditCallback;
 
 	/** Called whenever the text is changed programmatically or interactively by the user */
 	FOnTextChanged OnTextChangedCallback;

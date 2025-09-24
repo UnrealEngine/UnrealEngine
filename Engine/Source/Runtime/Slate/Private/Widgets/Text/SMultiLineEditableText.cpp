@@ -426,6 +426,11 @@ TSharedPtr<SWidget> SMultiLineEditableText::BuildContextMenuContent() const
 	return EditableTextLayout->BuildDefaultContextMenu(MenuExtender);
 }
 
+void SMultiLineEditableText::OnBeginTextEdit(const FText& InText)
+{
+	OnBeginTextEditCallback.ExecuteIfBound(InText);
+}
+
 void SMultiLineEditableText::OnTextChanged(const FText& InText)
 {
 	OnTextChangedCallback.ExecuteIfBound(InText);

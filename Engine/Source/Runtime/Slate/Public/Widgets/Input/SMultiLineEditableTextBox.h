@@ -165,6 +165,9 @@ public:
 		 */
 		SLATE_EVENT( FOnIsTypedCharValid, OnIsTypedCharValid )
 
+		/** Callback when the text starts to be edited */
+		SLATE_EVENT( FOnBeginTextEdit, OnBeginTextEdit )
+
 		/** Called whenever the text is changed programmatically or interactively by the user */
 		SLATE_EVENT( FOnTextChanged, OnTextChanged )
 

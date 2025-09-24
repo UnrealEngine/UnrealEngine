@@ -85,6 +85,9 @@ DECLARE_DELEGATE_RetVal(
 /** Delegate for hooking up to an inline editable text block 'IsSelected' check. */
 DECLARE_DELEGATE_RetVal( bool, FIsSelected );
 
+/** Delegate for hooking up to an editable text box's 'OnBeginTextEdit' */
+DECLARE_DELEGATE_OneParam(FOnBeginTextEdit, const FText&)
+
 /** Delegate for hooking up to an editable text box's 'OnTextChanged' */
 DECLARE_DELEGATE_OneParam( FOnTextChanged, const FText& );
 

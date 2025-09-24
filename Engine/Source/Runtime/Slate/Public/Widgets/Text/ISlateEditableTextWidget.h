@@ -266,6 +266,9 @@ public:
 
 	/** Build the context menu content to use for this widget (if any) */
 	virtual TSharedPtr<SWidget> BuildContextMenuContent() const = 0;
+	
+	/** Called when the text starts to be edited */
+    virtual void OnBeginTextEdit(const FText& InText) = 0;
 
 	/** Called when the text has been changed by an edit operation */
 	virtual void OnTextChanged(const FText& InText) = 0;
