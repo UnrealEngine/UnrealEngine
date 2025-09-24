@@ -766,6 +766,9 @@ protected:
 		ENGINE_API virtual ~FHitProxyMap();
 
 		/** Initializes the hit proxy map with the given dimensions. */
+		void Init(FRHICommandListBase& RHICmdList, uint32 NewSizeX, uint32 NewSizeY);
+
+		UE_DEPRECATED(5.8, "RHI command list is now a required argument")
 		void Init(uint32 NewSizeX,uint32 NewSizeY);
 
 		/** Releases the hit proxy resources. */

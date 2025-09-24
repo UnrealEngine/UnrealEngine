@@ -2777,7 +2777,7 @@ int32 FOpenXRHMD::AcquireDepthTexture()
 	return 0;
 }
 
-bool FOpenXRHMD::AllocateRenderTargetTextures(uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumMips, ETextureCreateFlags Flags, ETextureCreateFlags TargetableTextureFlags, TArray<FTextureRHIRef>& OutTargetableTextures, TArray<FTextureRHIRef>& OutShaderResourceTextures, uint32 NumSamples)
+bool FOpenXRHMD::AllocateRenderTargetTextures(FRHICommandListBase& RHICmdList, uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumMips, ETextureCreateFlags Flags, ETextureCreateFlags TargetableTextureFlags, TArray<FTextureRHIRef>& OutTargetableTextures, TArray<FTextureRHIRef>& OutShaderResourceTextures, uint32 NumSamples)
 {
 	check(IsInRenderingThread());
 
@@ -2847,15 +2847,14 @@ bool FOpenXRHMD::AllocateRenderTargetTextures(uint32 SizeX, uint32 SizeY, uint8 
 	// Image will be acquired by the renderer if supported, if not we acquire it ahead of time here
 	if (!bIsAcquireOnAnyThreadSupported)
 	{
-		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-		RHICmdList.EnqueueLambda([this, Swapchain](FRHICommandListImmediate&)
+		RHICmdList.EnqueueLambda([this, Swapchain](FRHICommandListBase&)
 		{
 			RenderBridge->RunOnRHISubmissionThread([Swapchain]()
 			{
 				Swapchain->IncrementSwapChainIndex_RHIThread();
 			});
 		});
-		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+		RHICmdList.GetAsImmediate().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 	}
 	if (Swapchain)
 	{
@@ -2898,16 +2897,15 @@ bool FOpenXRHMD::AllocateRenderTargetTextures(uint32 SizeX, uint32 SizeY, uint8 
 		// Image will be acquired by the renderer if supported, if not we acquire it ahead of time here
 		if (!bIsAcquireOnAnyThreadSupported)
 		{
-			FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 			FXRSwapChainPtr& EmulationSwapchain = PipelinedLayerStateRendering.EmulatedLayerState.EmulationSwapchain;
-			RHICmdList.EnqueueLambda([this, EmulationSwapchain](FRHICommandListImmediate&)
+				RHICmdList.EnqueueLambda([this, EmulationSwapchain](FRHICommandListBase&)
 			{
 				RenderBridge->RunOnRHISubmissionThread([EmulationSwapchain]
 				{
 					EmulationSwapchain->IncrementSwapChainIndex_RHIThread();
 				});
 			});
-			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+				RHICmdList.GetAsImmediate().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 		}
 	}
 
@@ -2949,10 +2947,9 @@ bool FOpenXRHMD::AllocateRenderTargetTextures(uint32 SizeX, uint32 SizeY, uint8 
 		// Images will be acquired by the renderer if supported, if not we acquire it ahead of time here
 		if (!bIsAcquireOnAnyThreadSupported)
 		{
-			FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
 			FXRSwapChainPtr& MotionVectorSwapchain = PipelinedLayerStateRendering.MotionVectorSwapchain;
 			FXRSwapChainPtr& MotionVectorDepthSwapchain = PipelinedLayerStateRendering.MotionVectorDepthSwapchain;
-			RHICmdList.EnqueueLambda([this, MotionVectorSwapchain, MotionVectorDepthSwapchain](FRHICommandListImmediate&)
+			RHICmdList.EnqueueLambda([this, MotionVectorSwapchain, MotionVectorDepthSwapchain](FRHICommandListBase&)
 			{
 				RenderBridge->RunOnRHISubmissionThread([MotionVectorSwapchain, MotionVectorDepthSwapchain]
 				{
@@ -2960,7 +2957,7 @@ bool FOpenXRHMD::AllocateRenderTargetTextures(uint32 SizeX, uint32 SizeY, uint8 
 					MotionVectorDepthSwapchain->IncrementSwapChainIndex_RHIThread();
 				});
 			});
-			RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+			RHICmdList.GetAsImmediate().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 		}
 	}
 

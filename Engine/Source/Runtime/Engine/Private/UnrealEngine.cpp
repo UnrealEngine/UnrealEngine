@@ -4186,7 +4186,7 @@ public:
 
 	virtual void UpdateViewport(bool bUseSeparateRenderTarget, const class FViewport& Viewport, class SViewport* ViewportWidget = nullptr) override {};
 
-	virtual bool AllocateRenderTargetTextures(uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumLayers, ETextureCreateFlags Flags, ETextureCreateFlags TargetableTextureFlags, TArray<FTextureRHIRef>& OutTargetableTextures, TArray<FTextureRHIRef>& OutShaderResourceTextures, uint32 NumSamples = 1)
+	virtual bool AllocateRenderTargetTextures(FRHICommandListBase& RHICmdList, uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumLayers, ETextureCreateFlags Flags, ETextureCreateFlags TargetableTextureFlags, TArray<FTextureRHIRef>& OutTargetableTextures, TArray<FTextureRHIRef>& OutShaderResourceTextures, uint32 NumSamples = 1)
 	{ 
 		check(IsInRenderingThread());
 		checkf(bLayeredRTs, TEXT("Non-layered stereo can use the backbuffer directly"));
@@ -4229,7 +4229,7 @@ public:
 		SwapchainImageDesc.SetFlags(UnifiedCreateFlags);
 
 		// this will be owned by the caller
-		FTextureRHIRef NewImage = RHICreateTexture(SwapchainImageDesc);
+		FTextureRHIRef NewImage = RHICmdList.CreateTexture(SwapchainImageDesc);
 
 		OutTargetableTextures.Add(NewImage);
 		OutShaderResourceTextures = OutTargetableTextures;

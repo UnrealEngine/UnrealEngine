@@ -5,10 +5,12 @@ StereoRenderTargetManager.h: Abstract interface returned from IStereoRendering t
 =============================================================================*/
 
 #pragma once
+
 #include "CoreMinimal.h"
 #include "Engine/GameViewportClient.h"
 #include "PixelFormat.h"
 
+class FRHICommandListBase;
 class FRHITexture;
 enum class ETextureCreateFlags : uint64;
 enum EShaderPlatform : uint16;
@@ -50,31 +52,9 @@ public:
 	virtual bool NeedReAllocateViewportRenderTarget(const class FViewport& Viewport) = 0;
 
 	/**
-	* Returns true, if render target texture must be re-calculated.
-	*/
-	UE_DEPRECATED(5.2, "Return true in NeedReAllocateViewportRenderTarget instead")
-	virtual bool NeedReAllocateDepthTexture(const TRefCountPtr<struct IPooledRenderTarget>& DepthTarget) { return false; }
-
-	/**
 	* Returns true, if shading rate texture must be re-calculated.
 	*/
 	virtual bool NeedReAllocateShadingRateTexture(const TRefCountPtr<struct IPooledRenderTarget>& ShadingRateTarget) { return false; }
-
-	/**
-	 * Returns number of required buffered frames.
-	 */
-	UE_DEPRECATED(5.2, "Inferred from the array size returned in AllocateRenderTargetTextures")
-	virtual uint32 GetNumberOfBufferedFrames() const { return 1; }
-
-	/**
-	 * Allocates a render target texture.
-	 * The default implementation always return false to indicate that the default texture allocation should be used instead.
-	 *
-	 * @param Index			(in) index of the buffer, changing from 0 to GetNumberOfBufferedFrames()
-	 * @return				true, if texture was allocated; false, if the default texture allocation should be used.
-	 */
-	UE_DEPRECATED(5.2, "Implement AllocateRenderTargetTextures to allocate all textures at once")
-	virtual bool AllocateRenderTargetTexture(uint32 Index, uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumMips, ETextureCreateFlags Flags, ETextureCreateFlags TargetableTextureFlags, FTextureRHIRef& OutTargetableTexture, FTextureRHIRef& OutShaderResourceTexture, uint32 NumSamples = 1) { return false; }
 
 	/**
 	 * Allocates the render target textures, which includes the color textures and optionally other textures like depth.
@@ -82,6 +62,14 @@ public:
 	 *
 	 * @return				true, if textures were allocated; false, if the default texture allocation should be used.
 	 */
+	virtual bool AllocateRenderTargetTextures(FRHICommandListBase& RHICmdList, uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumLayers, ETextureCreateFlags Flags, ETextureCreateFlags TargetableTextureFlags, TArray<FTextureRHIRef>& OutTargetableTextures, TArray<FTextureRHIRef>& OutShaderResourceTextures, uint32 NumSamples = 1)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return AllocateRenderTargetTextures(SizeX, SizeY, Format, NumLayers, Flags, TargetableTextureFlags, OutTargetableTextures, OutShaderResourceTextures, NumSamples);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	UE_DEPRECATED(5.8, "RHI command list is now a required argument")
 	virtual bool AllocateRenderTargetTextures(uint32 SizeX, uint32 SizeY, uint8 Format, uint32 NumLayers, ETextureCreateFlags Flags, ETextureCreateFlags TargetableTextureFlags, TArray<FTextureRHIRef>& OutTargetableTextures, TArray<FTextureRHIRef>& OutShaderResourceTextures, uint32 NumSamples = 1) { return false; }
 
 	/**

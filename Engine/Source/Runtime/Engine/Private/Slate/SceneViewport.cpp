@@ -2055,7 +2055,7 @@ void FSceneViewport::InitRHI(FRHICommandListBase& RHICmdList)
 	if(bRequiresHitProxyStorage)
 	{
 		// Initialize the hit proxy map.
-		HitProxyMap.Init(SizeX,SizeY);
+		HitProxyMap.Init(RHICmdList, SizeX,SizeY);
 	}
 	RTTSize = FIntPoint(0, 0);
 
@@ -2082,10 +2082,7 @@ void FSceneViewport::InitRHI(FRHICommandListBase& RHICmdList)
 		if (StereoRenderTargetManager != nullptr)
 		{
 			StereoRenderTargetManager->CalculateRenderTargetSize(*this, TexSizeX, TexSizeY);
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			NumBufferedFrames = StereoRenderTargetManager->GetNumberOfBufferedFrames();
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-			bHMDAllocatedSeparateRenderTargets = StereoRenderTargetManager->AllocateRenderTargetTextures(TexSizeX, TexSizeY, SceneTargetFormat, 1, TexCreate_None, TexCreate_RenderTargetable, BufferedRTRHI, BufferedSRVRHI);
+			bHMDAllocatedSeparateRenderTargets = StereoRenderTargetManager->AllocateRenderTargetTextures(RHICmdList, TexSizeX, TexSizeY, SceneTargetFormat, 1, TexCreate_None, TexCreate_RenderTargetable, BufferedRTRHI, BufferedSRVRHI);
 			if (bHMDAllocatedSeparateRenderTargets)
 			{
 				check(BufferedRTRHI.Num() == BufferedSRVRHI.Num());
@@ -2135,9 +2132,7 @@ void FSceneViewport::InitRHI(FRHICommandListBase& RHICmdList)
 				RTRHI = BufferedRTRHI[i];
 				SRVRHI = BufferedSRVRHI[i];
 			}
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			else if (StereoRenderTargetManager == nullptr || !StereoRenderTargetManager->AllocateRenderTargetTexture(i, TexSizeX, TexSizeY, SceneTargetFormat, 1, TexCreate_None, TexCreate_RenderTargetable, RTRHI, SRVRHI))
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			else if (StereoRenderTargetManager == nullptr)
 			{
 				const FRHITextureCreateDesc Desc =
 					FRHITextureCreateDesc::Create2D(TEXT("BufferedRT"))

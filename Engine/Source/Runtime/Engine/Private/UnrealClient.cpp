@@ -2246,7 +2246,7 @@ void FViewport::InitRHI(FRHICommandListBase& RHICmdList)
 	if(bRequiresHitProxyStorage)
 	{
 		// Initialize the hit proxy map.
-		HitProxyMap.Init(SizeX,SizeY);
+		HitProxyMap.Init(RHICmdList, SizeX, SizeY);
 	}
 }
 
@@ -2267,7 +2267,7 @@ FViewport::FHitProxyMap::~FHitProxyMap()
 }
 
 
-void FViewport::FHitProxyMap::Init(uint32 NewSizeX,uint32 NewSizeY)
+void FViewport::FHitProxyMap::Init(FRHICommandListBase& RHICmdList, uint32 NewSizeX,uint32 NewSizeY)
 {
 	SizeX = NewSizeX;
 	SizeY = NewSizeY;
@@ -2282,7 +2282,7 @@ void FViewport::FHitProxyMap::Init(uint32 NewSizeX,uint32 NewSizeY)
 			.SetClearValue(FClearValueBinding::White)
 			.SetInitialState(ERHIAccess::SRVMask);
 
-		RenderTargetTextureRHI = RHICreateTexture(Desc);
+		RenderTargetTextureRHI = RHICmdList.CreateTexture(Desc);
 	}
 	{
 		const FRHITextureCreateDesc Desc =
@@ -2291,8 +2291,13 @@ void FViewport::FHitProxyMap::Init(uint32 NewSizeX,uint32 NewSizeY)
 			.SetFormat(PF_B8G8R8A8)
 			.SetFlags(ETextureCreateFlags::CPUReadback);
 
-		HitProxyCPUTexture = RHICreateTexture(Desc);
+		HitProxyCPUTexture = RHICmdList.CreateTexture(Desc);
 	}
+}
+
+void FViewport::FHitProxyMap::Init(uint32 NewSizeX, uint32 NewSizeY)
+{
+	Init(FRHICommandListImmediate::Get(), NewSizeX, NewSizeY);
 }
 
 void FViewport::FHitProxyMap::Release()
