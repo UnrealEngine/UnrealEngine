@@ -43,9 +43,17 @@ void FCEFBrowserApp::OnBeforeCommandLineProcessing(const CefString& ProcessType,
 
 #if PLATFORM_LINUX
 	CommandLine->AppendSwitchWithValue("ozone-platform", "headless");
+	// Stick to the GL backend for Angle as the Vulkan backend is failing to initialize,
+	// likely due to the removal of the conflicting libvulkan.so.1 loader at CL43202912
+#if 0
 	CommandLine->AppendSwitchWithValue("use-gl", "angle");
 	CommandLine->AppendSwitchWithValue("use-angle", "vulkan");
-	CommandLine->AppendSwitch("use-vulkan");
+	CommandLine->AppendSwitchWithValue("use-vulkan", "native");
+	CommandLine->AppendSwitchWithValue("enable-features", "Vulkan");
+#else
+	CommandLine->AppendSwitchWithValue("use-gl", "angle");
+	CommandLine->AppendSwitchWithValue("use-angle", "gl");
+#endif
 #endif
 
 	CommandLine->AppendSwitch("enable-begin-frame-scheduling");
