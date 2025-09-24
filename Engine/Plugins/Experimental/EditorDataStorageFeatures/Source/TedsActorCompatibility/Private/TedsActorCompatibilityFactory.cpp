@@ -46,10 +46,6 @@ void UTedsActorCompatibilityFactory::RegisterTable(UE::Editor::DataStorage::ICor
 		FLevelColumn>(),
 		FName("Editor_StandardActorTable"));
 
-	StandardActorWithTransformTable = DataStorage.RegisterTable(StandardActorTable,
-		TTypedElementColumnTypeList<FTypedElementLocalTransformColumn>(),
-		FName("Editor_StandardActorWithTransformTable"));
-
 	DataStorageCompatibility->RegisterTypeTableAssociation(AActor::StaticClass(), StandardActorTable);
 }
 
