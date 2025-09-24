@@ -21,7 +21,8 @@ namespace UE
 {
 	namespace Anim
 	{
-		static FName BoneAttributeNamespace("bone");
+		extern ENGINE_API const FName BoneAttributeNamespace;
+
 		/** Runtime identifier for an attribute */
 		struct FAttributeId
 		{
