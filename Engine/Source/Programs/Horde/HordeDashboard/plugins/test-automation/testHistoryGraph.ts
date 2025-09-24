@@ -5,7 +5,7 @@ import { TestDataHandler, TestNameRef, MetadataRef, TestMetaStatus, TestSessionR
 import dashboard, { StatusColor } from 'horde/backend/Dashboard';
 import { getHumanTime, getShortNiceTime, msecToElapsed } from 'horde/base/utilities/timeUtils';
 import { getHordeStyling } from 'horde/styles/Styles';
-import { getStatusColors, SessionValues } from "./testAutomationCommon";
+import { getStatusColors, statusTexts, SessionValues } from "./testAutomationCommon";
 import { renderToString } from "react-dom/server"
 import { TestOutcome } from "./api";
 
@@ -393,17 +393,17 @@ const SessionPieChart = (container: SVGGElement, session: TestSessionResult, rad
     const stack: ItemStack[] = [
         {
             value: metaUnspecifiedFactor * 100,
-            name: "Unspecified",
+            name: statusTexts.get(TestOutcome.Unspecified)!,
             color: statusColors.get(StatusColor.Unspecified)!,
         },
         {
             value: metaFailedFactor * 100,
-            name: "Failure",
+            name: statusTexts.get(TestOutcome.Failure)!,
             color: statusColors.get(StatusColor.Failure)!,
         },
         {
             value: (1 - (metaFailedFactor + metaUnspecifiedFactor)) * 100,
-            name: "Passed",
+            name: statusTexts.get(TestOutcome.Success)!,
             color: statusColors.get(StatusColor.Success)!
         }
     ];
@@ -442,17 +442,17 @@ const SessionConcentricCircle = (container: SVGGElement, session: TestSessionRes
     const stack: ItemStack[] = [
         {
             value: metaSuccessFactor && 1,
-            name: "Passed",
+            name: statusTexts.get(TestOutcome.Success)!,
             color: statusColors.get(StatusColor.Success)!
         },
         {
             value: metaUnspecifiedFactor && ((metaSuccessFactor && (metaFailedFactor + metaUnspecifiedFactor)) || 1),
-            name: "Unspecified",
+            name: statusTexts.get(TestOutcome.Unspecified)!,
             color: statusColors.get(StatusColor.Unspecified)!,
         },
         {
             value: metaFailedFactor,
-            name: "Failure",
+            name: statusTexts.get(TestOutcome.Failure)!,
             color: statusColors.get(StatusColor.Failure)!,
         },
     ];

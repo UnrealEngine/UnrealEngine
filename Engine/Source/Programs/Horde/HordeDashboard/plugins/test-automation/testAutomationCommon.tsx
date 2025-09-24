@@ -91,22 +91,27 @@ const getStyles = () => {
    return styles;
 }
 
-let _colors: Map<StatusColor, string> | undefined = undefined;
-
 export const getStatusColors = (): Map<StatusColor, string> => {
 
     const dashboardStatusColors = dashboard.getStatusColors();
 
-    const colors = _colors ?? new Map<StatusColor, string>([
+    const colors = new Map<StatusColor, string>([
         [StatusColor.Success, dashboardStatusColors.get(StatusColor.Success)!],
         [StatusColor.Warnings, dashboardStatusColors.get(StatusColor.Warnings)!],
         [StatusColor.Failure, dashboardStatusColors.get(StatusColor.Failure)!],
         [StatusColor.Skipped,  dashboard.darktheme ? "#c5c4c3ff" : "#a1a1a1ff"],
-        [StatusColor.Unspecified, "#515151ff"]
+        [StatusColor.Unspecified, "#8e4747ff"]
     ]);
 
     return colors;
 }
+
+export const statusTexts = new Map<TestOutcome, string>([
+    [TestOutcome.Success, "Passed"],
+    [TestOutcome.Failure, "Failure"],
+    [TestOutcome.Skipped, "Skipped"],
+    [TestOutcome.Unspecified, "Catastrophic"]
+]);
 
 export const MultiOptionChooser: React.FC<{options: IComboBoxOption[], initialSelection: string[], updateKeys: (selectedKeys: string[]) => void, placeholder?: string, style?: any, disabled?: boolean }> = ({ options, initialSelection, updateKeys, placeholder, style, disabled }) => {
     const [selection, setSelection] = useState<string[]>(initialSelection);
@@ -193,14 +198,14 @@ export const SessionStatusBar = (session: TestSessionResult | TestSessionDetails
     const stack: StatusBarStack[] = [
         {
             value: metaUnspecifiedFactor * 100,
-            title: "Unspecified",
+            title: statusTexts.get(TestOutcome.Unspecified),
             titleValue: `${ Math.ceil(session.phasesUnspecifiedCount / (sessionTotalCount || 1) * 100)}%`,
             color: statusColors.get(StatusColor.Unspecified)!,
             stripes: true
         },
         {
             value: metaFailedFactor * 100,
-            title: "Failure",
+            title: statusTexts.get(TestOutcome.Failure),
             titleValue: `${ Math.ceil(session.phasesFailedCount / (sessionTotalCount || 1) * 100)}%`,
             color: statusColors.get(StatusColor.Failure)!,
             stripes: true
@@ -254,17 +259,17 @@ export const SessionStatusPie = (session: TestSessionResult, radius: number): JS
     const stack: StatusBarStack[] = [
         {
             value: metaUnspecifiedFactor * 100,
-            title: "Unspecified",
+            title: statusTexts.get(TestOutcome.Unspecified),
             color: statusColors.get(StatusColor.Unspecified)!
         },
         {
             value: metaFailedFactor * 100,
-            title: "Failure",
+            title: statusTexts.get(TestOutcome.Failure),
             color: statusColors.get(StatusColor.Failure)!
         },
         {
             value: (1 - (metaFailedFactor + metaUnspecifiedFactor)) * 100,
-            title: "Passed",
+            title: statusTexts.get(TestOutcome.Success),
             color: statusColors.get(StatusColor.Success)!
         }
     ];
@@ -302,22 +307,22 @@ export const PhasesStatusPie = (phases: TestPhaseStatus[], radius: number): JSX.
     const stack: StatusBarStack[] = [
         {
             value: unspecifiedFactor * 100,
-            title: "Unspecified",
+            title: statusTexts.get(TestOutcome.Unspecified),
             color: statusColors.get(StatusColor.Unspecified)!
         },
         {
             value: skippedFactor * 100,
-            title: "Skipped",
+            title: statusTexts.get(TestOutcome.Skipped),
             color: statusColors.get(StatusColor.Skipped)!
         },
         {
             value: failedFactor * 100,
-            title: "Failure",
+            title: statusTexts.get(TestOutcome.Failure),
             color: statusColors.get(StatusColor.Failure)!
         },
         {
             value: (1 - (failedFactor + unspecifiedFactor + skippedFactor)) * 100,
-            title: "Passed",
+            title: statusTexts.get(TestOutcome.Success),
             color: statusColors.get(StatusColor.Success)!
         }
     ];
@@ -328,9 +333,9 @@ export const PhasesStatusPie = (phases: TestPhaseStatus[], radius: number): JSX.
 export const SessionValues = (session: TestSessionResult, style?: any): JSX.Element => {
     const statusColors = getStatusColors();
     return <Text style={style}>
-                {!!session.phasesUnspecifiedCount && <span style={{color: statusColors.get(StatusColor.Unspecified)}}> Unspecified: {session.phasesUnspecifiedCount}</span>}
-                {!!session.phasesFailedCount && <span style={{color: statusColors.get(StatusColor.Failure)}}> Failed: {session.phasesFailedCount}</span>}
-                {!!session.phasesSucceededCount && <span style={{color: statusColors.get(StatusColor.Success)}}> Success: {session.phasesSucceededCount}</span>}
+                {!!session.phasesUnspecifiedCount && <span style={{color: statusColors.get(StatusColor.Unspecified)}}> {statusTexts.get(TestOutcome.Unspecified)}: {session.phasesUnspecifiedCount}</span>}
+                {!!session.phasesFailedCount && <span style={{color: statusColors.get(StatusColor.Failure)}}> {statusTexts.get(TestOutcome.Failure)}: {session.phasesFailedCount}</span>}
+                {!!session.phasesSucceededCount && <span style={{color: statusColors.get(StatusColor.Success)}}> {statusTexts.get(TestOutcome.Success)}: {session.phasesSucceededCount}</span>}
             </Text>
 }
 
@@ -467,25 +472,25 @@ export const getPhaseOutcomeOptions = (): ICheckListOption[] => {
     return [
         {
             key: TestOutcome.Unspecified,
-            text: 'Unspecified',
+            text: statusTexts.get(TestOutcome.Unspecified),
             checked: true,
             color: statusColors.get(StatusColor.Unspecified)
         },
         {
             key: TestOutcome.Failure,
-            text: 'Failed',
+            text: statusTexts.get(TestOutcome.Failure),
             checked: true,
             color: statusColors.get(StatusColor.Failure)
         },
         {
             key: TestOutcome.Success,
-            text: 'Passed',
+            text: statusTexts.get(TestOutcome.Success),
             checked: true,
             color: statusColors.get(StatusColor.Success)
         },
         {
             key: TestOutcome.Skipped,
-            text: 'Skipped',
+            text: statusTexts.get(TestOutcome.Skipped),
             checked: true,
             color: statusColors.get(StatusColor.Skipped)
         },
