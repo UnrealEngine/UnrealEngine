@@ -16,7 +16,7 @@ namespace UE::PixelStreaming2
 			Iter.RemoveCurrent();
 			if (TStrongPtrVariant<IPixelStreaming2AudioConsumer> PinnedAudioConsumer = AudioConsumer.Pin(); PinnedAudioConsumer.IsValid())
 			{
-				PinnedAudioConsumer.Get()->OnConsumerRemoved();
+				PinnedAudioConsumer.Get()->OnAudioConsumerRemoved();
 			}
 		}
 	}
@@ -30,7 +30,7 @@ namespace UE::PixelStreaming2
 			AudioConsumers.Add(AudioConsumer);
 			if (TStrongPtrVariant<IPixelStreaming2AudioConsumer> PinnedAudioConsumer = AudioConsumer.Pin(); PinnedAudioConsumer.IsValid())
 			{
-				PinnedAudioConsumer.Get()->OnConsumerAdded();
+				PinnedAudioConsumer.Get()->OnAudioConsumerAdded();
 			}
 		}
 	}
@@ -44,7 +44,7 @@ namespace UE::PixelStreaming2
 
 			if (TStrongPtrVariant<IPixelStreaming2AudioConsumer> PinnedAudioConsumer = AudioConsumer.Pin(); PinnedAudioConsumer.IsValid())
 			{
-				PinnedAudioConsumer.Get()->OnConsumerAdded();
+				PinnedAudioConsumer.Get()->OnAudioConsumerRemoved();
 			}
 		}
 	}

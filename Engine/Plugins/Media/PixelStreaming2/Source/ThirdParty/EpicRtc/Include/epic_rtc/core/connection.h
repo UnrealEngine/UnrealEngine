@@ -14,7 +14,7 @@
 #pragma pack(push, 8)
 
 /**
- * Represents media connection with the MediaGateway or another Participant. In terms of WebRTC, this would be PeerConnection.
+ * Represents media connection with the Media-Server or another Participant. In terms of WebRTC, this would be PeerConnection.
  * Holds all the media-related state and methods.
  */
 class EpicRtcConnectionInterface : public EpicRtcRefCountInterface
@@ -24,19 +24,20 @@ public:
      * Add audio source.
      * @param InAudioSource Audio source to be added.
      */
-    virtual EPICRTC_API void AddAudioSource(const EpicRtcAudioSource& inAudioSource) = 0;
+    virtual EPICRTC_API EpicRtcErrorCode AddAudioSource(const EpicRtcAudioSource& inAudioSource) = 0;
 
     /**
      * Add video source.
      * @param InVideoSource Video source to be added.
      */
-    virtual EPICRTC_API void AddVideoSource(const EpicRtcVideoSource& inVideoSource) = 0;
+    virtual EPICRTC_API EpicRtcErrorCode AddVideoSource(const EpicRtcVideoSource& inVideoSource) = 0;
 
     /**
      * Add data source.
+     * @param inParticipantId Participant ID this source will be added to. In MediaServer mode use local participant ID.
      * @param InDataSource Data source to be added.
      */
-    virtual EPICRTC_API void AddDataSource(const EpicRtcDataSource& inDataSource) = 0;
+    virtual EPICRTC_API EpicRtcErrorCode AddDataSource(const EpicRtcStringView& inParticipantId, const EpicRtcDataSource& inDataSource) = 0;
 
     /**
      * Gets maximum frame size for data Track in bytes.
@@ -49,32 +50,31 @@ public:
      * In WebRTC terms, this would be the same as restarting ice.
      * @param InConnectionConfig New connection configuration.
      */
-    virtual EPICRTC_API void RestartConnection(const EpicRtcConnectionConfig& inConnectionConfig) = 0;
+    virtual EPICRTC_API EpicRtcErrorCode RestartConnection(const EpicRtcStringView& inParticipantId, const EpicRtcConnectionConfig& inConnectionConfig) = 0;
 
     /**
-     * Sets negotiation mode. In manual mode consumer is responsible for starting the negotiation process.
-     * In Auto mode negotiation will start automatically once user adds a track or the other side indicates that negotiation is needed.
-     * @param bInManualNegotiation manual negotiation flag
-     */
-    virtual EPICRTC_API void SetManualNegotiation(EpicRtcBool inManualNegotiation) = 0;
-
-    /**
-     * Start the negotiation with the remote peer. This has effect only in manual negotiation mode.
+     * Start the negotiation with the remote peer. Call this method after adding local sources to an active Room or after P2P participant has joined to kick off the negotiation.
      */
     virtual EPICRTC_API void StartNegotiation() = 0;
+
+    /**
+     * Start the negotiation with the remote peer. Call this method after adding local sources to an active Room or after P2P participant has joined to kick off the negotiation.
+     * @param inParticipantId Participant ID the negotiation should be started with. In MediaServer mode use local participant ID.
+     */
+    virtual EPICRTC_API EpicRtcErrorCode StartNegotiation(const EpicRtcStringView& inParticipantId) = 0;
 
     /**
      * Sets the bitrates used for this connection. Default values are set in the EpicRtcRoomConfig during CreateRoom, but this method
      * can be used to update the rate on a per connection basis.
      * @param inBitrate New bitrate configuration.
      */
-    virtual EPICRTC_API void SetConnectionRates(const EpicRtcBitrate& inBitrate) = 0;
+    virtual EPICRTC_API EpicRtcErrorCode SetConnectionRates(const EpicRtcStringView& inParticipantId, const EpicRtcBitrate& inBitrate) = 0;
 
     /**
      * Stats toggle at Connection level, set to false to disable stats for this specific connection only.
      * @param enabled Enable/disable flag
      */
-    virtual EPICRTC_API void SetStatsEnabled(EpicRtcBool enabled) = 0;
+    virtual EPICRTC_API EpicRtcErrorCode SetStatsEnabled(const EpicRtcStringView& inParticipantId, EpicRtcBool enabled) = 0;
 
     // Prevent copying
     EpicRtcConnectionInterface(const EpicRtcConnectionInterface&) = delete;

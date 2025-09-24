@@ -46,12 +46,6 @@ public:
      */
     virtual EPICRTC_API void UnsubscribeAll() = 0;
 
-    /**
-     * Get P2P EpicRtcConnectionInterface associated with this participant
-     * @return P2P Connection
-     */
-    virtual EPICRTC_API EpicRtcConnectionInterface* GetConnection() = 0;
-
     // Prevent copying
     EpicRtcParticipantInterface(const EpicRtcParticipantInterface&) = delete;
     EpicRtcParticipantInterface& operator=(const EpicRtcParticipantInterface&) = delete;

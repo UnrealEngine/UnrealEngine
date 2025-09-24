@@ -158,6 +158,58 @@ namespace UE::PixelStreaming2
 
 		EpicRtcRoom->Join();
 
+		TRefCountPtr<EpicRtcConnectionInterface> ConnectionInterface;
+		Result = EpicRtcRoom->GetConnection(ConnectionInterface.GetInitReference());
+		if (Result != EpicRtcErrorCode::Ok)
+		{
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to get connection interface. GetConnection returned {0}", *ToString(Result));
+			return false;
+		}
+
+		const bool bSyncVideoAndAudio = !UPixelStreaming2PluginSettings::CVarWebRTCDisableAudioSync.GetValueOnAnyThread();
+
+		if (VideoDirection == EMediaDirection::SendOnly || VideoDirection == EMediaDirection::Bidirectional)
+		{
+			TArray<EpicRtcVideoEncodingConfig> VideoEncodingConfigs;
+
+			VideoEncodingConfigs.Add({
+				._rid = EpicRtcStringView{ ._ptr = nullptr, ._length = 0 },
+				._scaleResolutionDownBy = 1.0,
+				._scalabilityMode = EpicRtcVideoScalabilityMode::L1T1,
+				._minBitrate = 1'000'000,
+				._maxBitrate = 10'000'000,
+				._maxFrameRate = 60 //
+			});
+
+			EpicRtcVideoEncodingConfigSpan VideoEncodingConfigSpan = {
+				._ptr = VideoEncodingConfigs.GetData(),
+				._size = (uint64_t)VideoEncodingConfigs.Num()
+			};
+
+			FUtf8String		   VideoStreamID = bSyncVideoAndAudio ? "pixelstreaming_av_stream_id" : "pixelstreaming_video_stream_id";
+			EpicRtcVideoSource VideoSource = {
+				._streamId = ToEpicRtcStringView(VideoStreamID),
+				._encodings = VideoEncodingConfigSpan,
+				._direction = EpicRtcMediaSourceDirection::SendRecv
+			};
+
+			ConnectionInterface->AddVideoSource(VideoSource);
+		}
+
+		if (AudioDirection == EMediaDirection::SendOnly || AudioDirection == EMediaDirection::Bidirectional)
+		{
+
+			FUtf8String		   AudioStreamID = bSyncVideoAndAudio ? "pixelstreaming_av_stream_id" : "pixelstreaming_audio_stream_id";
+			EpicRtcAudioSource AudioSource = {
+				._streamId = ToEpicRtcStringView(AudioStreamID),
+				._bitrate = 510000,
+				._channels = 2,
+				._direction = EpicRtcMediaSourceDirection::SendRecv
+			};
+
+			ConnectionInterface->AddAudioSource(AudioSource);
+		}
+
 		return true;
 	}
 
@@ -188,15 +240,11 @@ namespace UE::PixelStreaming2
 	{
 	}
 
-	void FMockPlayer::OnVideoTrackRemoved(EpicRtcVideoTrackInterface* VideoTrack)
-	{
-	}
-
 	void FMockPlayer::OnVideoTrackState(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcTrackState State)
 	{
 	}
 
-	void FMockPlayer::OnVideoTrackEncodedFrame(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcEncodedVideoFrame& EncodedFrame)
+	void FMockPlayer::OnVideoTrackEncodedFrame(EpicRtcStringView ParticipantId, EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcEncodedVideoFrame& EncodedFrame)
 	{
 	}
 
@@ -224,52 +272,16 @@ namespace UE::PixelStreaming2
 		FString ParticipantId{ (int32)Participant->GetId()._length, Participant->GetId()._ptr };
 		UE_LOG(LogPixelStreaming2RTC, Log, TEXT("OnRoomJoinedUpdate: Player (%s) joined"), *ParticipantId);
 
-		TRefCountPtr<EpicRtcConnectionInterface> ParticipantConnection = Participant->GetConnection();
-		ParticipantConnection->SetManualNegotiation(true);
-
-		const bool bSyncVideoAndAudio = !UPixelStreaming2PluginSettings::CVarWebRTCDisableAudioSync.GetValueOnAnyThread();
-
-		if (VideoDirection == EMediaDirection::SendOnly || VideoDirection == EMediaDirection::Bidirectional)
+		TRefCountPtr<EpicRtcConnectionInterface> ConnectionInterface;
+		const EpicRtcErrorCode Result = EpicRtcRoom->GetConnection(ConnectionInterface.GetInitReference());
+		if (Result != EpicRtcErrorCode::Ok)
 		{
-			TArray<EpicRtcVideoEncodingConfig> VideoEncodingConfigs;
-
-			VideoEncodingConfigs.Add({
-				._rid = EpicRtcStringView{ ._ptr = nullptr, ._length = 0 },
-				._scaleResolutionDownBy = 1.0,
-				._scalabilityMode = EpicRtcVideoScalabilityMode::L1T1,
-				._minBitrate = 1'000'000,
-				._maxBitrate = 10'000'000,
-				._maxFrameRate = 60 //
-			});
-
-			EpicRtcVideoEncodingConfigSpan VideoEncodingConfigSpan = {
-				._ptr = VideoEncodingConfigs.GetData(),
-				._size = (uint64_t)VideoEncodingConfigs.Num()
-			};
-
-			FUtf8String		   VideoStreamID = bSyncVideoAndAudio ? "pixelstreaming_av_stream_id" : "pixelstreaming_video_stream_id";
-			EpicRtcVideoSource VideoSource = {
-				._streamId = ToEpicRtcStringView(VideoStreamID),
-				._encodings = VideoEncodingConfigSpan,
-				._direction = EpicRtcMediaSourceDirection::SendRecv
-			};
-
-			ParticipantConnection->AddVideoSource(VideoSource);
+			UE_LOGFMT(LogPixelStreaming2RTC, Error, "FEpicRtcStreamer::OnRoomJoinedUpdate: Failed to get connection interface. GetConnection returned {0}", *ToString(Result));
+			return;
 		}
 
-		if (AudioDirection == EMediaDirection::SendOnly || AudioDirection == EMediaDirection::Bidirectional)
-		{
-
-			FUtf8String		   AudioStreamID = bSyncVideoAndAudio ? "pixelstreaming_av_stream_id" : "pixelstreaming_audio_stream_id";
-			EpicRtcAudioSource AudioSource = {
-				._streamId = ToEpicRtcStringView(AudioStreamID),
-				._bitrate = 510000,
-				._channels = 2,
-				._direction = EpicRtcMediaSourceDirection::SendRecv
-			};
-
-			ParticipantConnection->AddAudioSource(AudioSource);
-		}
+		FUtf8String Utf8ParticipantId = *ParticipantId;
+		ConnectionInterface->StartNegotiation(ToEpicRtcStringView(Utf8ParticipantId));
 	}
 
 	void FMockPlayer::OnRoomLeftUpdate(const EpicRtcStringView ParticipantId)
@@ -362,10 +374,6 @@ namespace UE::PixelStreaming2
 	}
 
 	void FMockPlayer::OnAudioTrackFrame(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcAudioFrame& Frame)
-	{
-	}
-
-	void FMockPlayer::OnAudioTrackRemoved(EpicRtcAudioTrackInterface* AudioTrack)
 	{
 	}
 

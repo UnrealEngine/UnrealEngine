@@ -18,9 +18,13 @@ namespace UE::PixelStreaming2
  * A Texture Object that can be used in materials etc. that takes updates from webrtc frames.
  */
 UCLASS(MinimalAPI, NotBlueprintType, NotBlueprintable, HideDropdown, HideCategories = (ImportSettings, Compression, Texture, Adjustments, Compositing, LevelOfDetail, Object), META = (DisplayName = "PixelStreaming Media Texture"))
-class UPixelStreaming2MediaTexture : public UTexture2DDynamic, public IPixelStreaming2VideoConsumer
+class UPixelStreaming2MediaTexture : public UTexture2DDynamic
 {
 	GENERATED_UCLASS_BODY()
+
+public:
+	// IPixelStreamingVideoConsumer implementation
+	UE_API void ConsumeFrame(FTextureRHIRef Frame);
 
 protected:
 	// UObject overrides.
@@ -29,11 +33,6 @@ protected:
 
 	// UTexture implementation
 	UE_API virtual FTextureResource* CreateResource() override;
-
-	// IPixelStreamingVideoConsumer implementation
-	UE_API virtual void ConsumeFrame(FTextureRHIRef Frame) override;
-	virtual void OnConsumerAdded() override {}
-	virtual void OnConsumerRemoved() override {}
 
 private:
 	UE_API void InitializeResources();

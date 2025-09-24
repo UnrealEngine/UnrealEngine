@@ -86,7 +86,7 @@ public:
 
 	//~ Begin IPixelStreaming2AudioConsumer interface
 	void ConsumeRawPCM(const int16_t* AudioData, int InSampleRate, size_t NChannels, size_t NFrames);
-	void OnConsumerAdded();
-	void OnConsumerRemoved();
+	void OnAudioConsumerAdded();
+	void OnAudioConsumerRemoved();
 	//~ End IPixelStreaming2AudioConsumer interface
 };

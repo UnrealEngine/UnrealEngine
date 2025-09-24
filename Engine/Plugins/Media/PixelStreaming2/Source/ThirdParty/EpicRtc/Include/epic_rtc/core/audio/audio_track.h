@@ -45,20 +45,11 @@ public:
     virtual EPICRTC_API void Unsubscribe() = 0;
 
     /**
-     * Pop frame for processing.
-     * @param OutFrame Frame to populate.
-     * @return False if no frame was avaliable or failed to pop the frame
-     */
-    virtual EPICRTC_API EpicRtcBool PopFrame(EpicRtcAudioFrame& outFrame) = 0;
-
-    /**
-     * Supply frame for processing. This will push the frame onto the ADM pipeline or directly to the encoder.
-     * Use ADM to push `main` audio source (such as microphone) as this will go through processing (AGC, EC, NS...).
-     * @param InFrame Frame to process.
-     * @param bBypassADM If true will push the frame onto track's encoder bypassing ADM.
+     * Supply frame for processing. This will push the frame directly to the encoder.
+     * @param InFrame Frame to process
      * @return False if error pushing frame
      */
-    virtual EPICRTC_API EpicRtcBool PushFrame(const EpicRtcAudioFrame& inFrame, EpicRtcBool bypassAdm) = 0;
+    virtual EPICRTC_API EpicRtcBool PushFrame(const EpicRtcAudioFrame& inFrame) = 0;
 
     /**
      * Indicates the track belongs to the remote participant.

@@ -90,10 +90,9 @@ bool UPixelStreaming2VideoComponent::StreamerWatch(FString StreamerId, FString P
 
 	VideoSink = CandidateSink;
 
-	if (TSharedPtr<IPixelStreaming2VideoSink> PinnedSink = VideoSink.Pin(); PinnedSink && VideoConsumer)
+	if (TSharedPtr<IPixelStreaming2VideoSink> PinnedSink = VideoSink.Pin(); PinnedSink)
 	{
-		PinnedSink->AddVideoConsumer(TWeakPtrVariant<IPixelStreaming2VideoConsumer>(VideoConsumer.Get()));
-		bIsWatchingPlayer = true;
+		PinnedSink->AddVideoConsumer(TWeakPtrVariant<IPixelStreaming2VideoConsumer>(this));
 	}
 
 	return true;
@@ -103,11 +102,11 @@ void UPixelStreaming2VideoComponent::Reset()
 {
 	PlayerToWatch = FString();
 	StreamerToWatch = FString();
+	bIsWatchingPlayer = false;
 
-	if (TSharedPtr<IPixelStreaming2VideoSink> PinnedSink = VideoSink.Pin(); PinnedSink && VideoConsumer)
+	if (TSharedPtr<IPixelStreaming2VideoSink> PinnedSink = VideoSink.Pin(); PinnedSink)
 	{
-		PinnedSink->RemoveVideoConsumer(TWeakPtrVariant<IPixelStreaming2VideoConsumer>(VideoConsumer.Get()));
-		bIsWatchingPlayer = false;
+		PinnedSink->RemoveVideoConsumer(TWeakPtrVariant<IPixelStreaming2VideoConsumer>(this));
 	}
 
 	VideoSink = nullptr;
@@ -149,4 +148,22 @@ void UPixelStreaming2VideoComponent::TickComponent(float DeltaTime, ELevelTick T
 	{
 		UE_LOG(LogPixelStreaming2, Log, TEXT("PixelStreaming2 video component found a WebRTC peer to watch."));
 	}
+}
+
+void UPixelStreaming2VideoComponent::ConsumeFrame(FTextureRHIRef Frame) 
+{
+	if (TObjectPtr<UPixelStreaming2MediaTexture> LocalVideoConsumer = VideoConsumer; LocalVideoConsumer)
+	{
+		LocalVideoConsumer->ConsumeFrame(Frame);
+	}
+}
+
+void UPixelStreaming2VideoComponent::OnVideoConsumerAdded() 
+{
+	bIsWatchingPlayer = true;
+}
+
+void UPixelStreaming2VideoComponent::OnVideoConsumerRemoved() 
+{
+	Reset();
 }

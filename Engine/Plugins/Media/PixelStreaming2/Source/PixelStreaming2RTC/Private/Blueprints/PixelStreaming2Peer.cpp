@@ -68,6 +68,8 @@ bool UPixelStreaming2Peer::Connect(const FString& Url)
 		._observer = SessionObserver.GetReference()
 	};
 
+	TickableTasks = UE::PixelStreaming2::FPixelStreaming2RTCModule::GetModule()->GetSharedTickableTasks();
+
 	if (const EpicRtcErrorCode Result = EpicRtcConference->CreateSession(SessionConfig, EpicRtcSession.GetInitReference()); Result != EpicRtcErrorCode::Ok)
 	{
 		UE_LOGFMT(LogPixelStreaming2RTC, Error, "Failed to create EpicRtc session, CreateSession returned: {0}", UE::PixelStreaming2::ToString(Result));
@@ -111,12 +113,9 @@ bool UPixelStreaming2Peer::Disconnect(const FString& OptionalReason)
 	// lock inside AVCodecs on a RHI fence. With the sink nulled, OnVideoTrackFrame will early exit
 	if (VideoSink)
 	{
-		if (VideoConsumer)
+		if (TSharedPtr<UE::PixelStreaming2::FEpicRtcVideoSink> SafeVideoSink = VideoSink; SafeVideoSink)
 		{
-			if (TSharedPtr<UE::PixelStreaming2::FEpicRtcVideoSink> SafeVideoSink = VideoSink; SafeVideoSink)
-			{
-				SafeVideoSink->RemoveVideoConsumer(TWeakPtrVariant<IPixelStreaming2VideoConsumer>(VideoConsumer.Get()));
-			}
+			SafeVideoSink->RemoveVideoConsumer(this);
 		}
 		VideoSink = nullptr;
 		RemoteVideoTrack = 0;
@@ -146,6 +145,8 @@ bool UPixelStreaming2Peer::Disconnect(const FString& OptionalReason)
 	}
 
 	EpicRtcConference->RemoveSession({ ._ptr = reinterpret_cast<const char*>(*PlayerName), ._length = static_cast<uint64_t>(PlayerName.Len()) });
+
+	TickableTasks.Reset();
 
 	return true;
 }
@@ -237,18 +238,34 @@ void UPixelStreaming2Peer::ConsumeRawPCM(const int16_t* AudioData, int InSampleR
 	SoundGenerator->AddAudio(Buffer.GetData(), InSampleRate, NChannels, Buffer.GetNumSamples());
 }
 
-void UPixelStreaming2Peer::OnConsumerAdded()
+void UPixelStreaming2Peer::OnAudioConsumerAdded()
 {
 	SoundGenerator->bShouldGenerateAudio = true;
 }
 
-void UPixelStreaming2Peer::OnConsumerRemoved()
+void UPixelStreaming2Peer::OnAudioConsumerRemoved()
 {
 	if (SoundGenerator)
 	{
 		SoundGenerator->bShouldGenerateAudio = false;
 		SoundGenerator->EmptyBuffers();
 	}
+}
+
+void UPixelStreaming2Peer::ConsumeFrame(FTextureRHIRef Frame) 
+{
+	if(VideoConsumer)
+	{
+		VideoConsumer->ConsumeFrame(Frame);
+	}
+}
+void UPixelStreaming2Peer::OnVideoConsumerAdded() 
+{
+	
+}
+void UPixelStreaming2Peer::OnVideoConsumerRemoved() 
+{
+	
 }
 
 void UPixelStreaming2Peer::OnSessionStateUpdate(const EpicRtcSessionState StateUpdate)
@@ -332,13 +349,10 @@ void UPixelStreaming2Peer::OnVideoTrackUpdate(EpicRtcParticipantInterface* Parti
 		// and webrtc will try to flush remaining frames during session removal. 
 		VideoSink = UE::PixelStreaming2::FEpicRtcVideoSink::Create(nullptr);
 		RemoteVideoTrack = reinterpret_cast<uintptr_t>(VideoTrack); // Keep track of which remote track we're receiving video from as we only support display one track
-		if (VideoConsumer)
+		// As EpicRtc work can happen on different threads, we always need to call functions on a copy of the VideoSink to ensure it doesn't get deleted out from underneath us
+		if (TSharedPtr<UE::PixelStreaming2::FEpicRtcVideoSink> SafeVideoSink = VideoSink; SafeVideoSink)
 		{
-			// As EpicRtc work can happen on different threads, we always need to call functions on a copy of the VideoSink to ensure it doesn't get deleted out from underneath us
-			if (TSharedPtr<UE::PixelStreaming2::FEpicRtcVideoSink> SafeVideoSink = VideoSink; SafeVideoSink)
-			{
-				SafeVideoSink->AddVideoConsumer(TWeakPtrVariant<IPixelStreaming2VideoConsumer>(VideoConsumer.Get()));
-			}
+			SafeVideoSink->AddVideoConsumer(this);
 		}
 	}
 }
@@ -387,10 +401,6 @@ void UPixelStreaming2Peer::OnAudioTrackFrame(EpicRtcAudioTrackInterface* AudioTr
 	}
 }
 
-void UPixelStreaming2Peer::OnAudioTrackRemoved(EpicRtcAudioTrackInterface* AudioTrack)
-{
-}
-
 void UPixelStreaming2Peer::OnAudioTrackState(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcTrackState State)
 {
 }
@@ -421,15 +431,11 @@ void UPixelStreaming2Peer::OnVideoTrackFrame(EpicRtcVideoTrackInterface* VideoTr
 	}
 }
 
-void UPixelStreaming2Peer::OnVideoTrackRemoved(EpicRtcVideoTrackInterface* VideoTrack)
-{
-}
-
 void UPixelStreaming2Peer::OnVideoTrackState(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcTrackState State)
 {
 }
 
-void UPixelStreaming2Peer::OnVideoTrackEncodedFrame(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcEncodedVideoFrame& EncodedFrame)
+void UPixelStreaming2Peer::OnVideoTrackEncodedFrame(EpicRtcStringView ParticipantId, EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcEncodedVideoFrame& EncodedFrame)
 {
 }
 

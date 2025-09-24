@@ -27,14 +27,6 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	void FEpicRtcAudioTrackObserver::OnAudioTrackRemoved(EpicRtcAudioTrackInterface* AudioTrack)
-	{
-		if (UserObserver)
-		{
-			UserObserver->OnAudioTrackRemoved(AudioTrack);
-		}
-	}
-
 	void FEpicRtcAudioTrackObserver::OnAudioTrackState(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcTrackState State)
 	{
 		if (UserObserver)

@@ -149,16 +149,14 @@ namespace UE::PixelStreaming2
 		// Begin IPixelStreaming2AudioTrackObserver
 		virtual void OnAudioTrackMuted(EpicRtcAudioTrackInterface* AudioTrack, EpicRtcBool bIsMuted) override;
 		virtual void OnAudioTrackFrame(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcAudioFrame& Frame) override;
-		virtual void OnAudioTrackRemoved(EpicRtcAudioTrackInterface* AudioTrack) override;
 		virtual void OnAudioTrackState(EpicRtcAudioTrackInterface* AudioTrack, const EpicRtcTrackState State) override;
 		// End IPixelStreaming2AudioTrackObserver
 
 		// Begin IPixelStreaming2VideoTrackObserver
 		virtual void		OnVideoTrackMuted(EpicRtcVideoTrackInterface* VideoTrack, EpicRtcBool bIsMuted) override;
 		virtual void		OnVideoTrackFrame(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcVideoFrame& Frame) override;
-		virtual void		OnVideoTrackRemoved(EpicRtcVideoTrackInterface* VideoTrack) override;
 		virtual void		OnVideoTrackState(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcTrackState State) override;
-		virtual void		OnVideoTrackEncodedFrame(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcEncodedVideoFrame& EncodedFrame) override;
+		virtual void		OnVideoTrackEncodedFrame(EpicRtcStringView ParticipantId, EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcEncodedVideoFrame& EncodedFrame) override;
 		virtual EpicRtcBool Enabled() const override;
 		// End IPixelStreaming2VideoTrackObserver
 
@@ -170,13 +168,14 @@ namespace UE::PixelStreaming2
 
 		// Begin IPixelStreaming2VideoConsumer
 		virtual void ConsumeFrame(FTextureRHIRef Frame) override;
-		virtual void OnConsumerAdded() override;
-		virtual void OnConsumerRemoved() override;
+		virtual void OnVideoConsumerAdded() override;
+		virtual void OnVideoConsumerRemoved() override;
 		// End IPixelStreaming2VideoConsumer
 
 		// Begin IPixelStreaming2AudioConsumer
-		void ConsumeRawPCM(const int16_t* AudioData, int InSampleRate, size_t NChannels, size_t NFrames) override;
-		// NOTE: OnConsumerAdded/Removed is already overridden by the video consumer
+		virtual void ConsumeRawPCM(const int16_t* AudioData, int InSampleRate, size_t NChannels, size_t NFrames) override;
+		virtual void OnAudioConsumerAdded() override;
+		virtual void OnAudioConsumerRemoved() override;
 		// End IPixelStreaming2AudioConsumer
 
 		void OnStatsReady(const FString& PeerId, const EpicRtcConnectionStats& ConnectionStats);

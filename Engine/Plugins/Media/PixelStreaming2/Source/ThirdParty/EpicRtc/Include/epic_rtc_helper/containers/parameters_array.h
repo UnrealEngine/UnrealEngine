@@ -31,7 +31,8 @@ namespace EpicRtc
         {
             return _data_view.data();
         }
-        uint64_t Size() const override {
+        uint64_t Size() const override
+        {
             return _data_view.size();
         }
 

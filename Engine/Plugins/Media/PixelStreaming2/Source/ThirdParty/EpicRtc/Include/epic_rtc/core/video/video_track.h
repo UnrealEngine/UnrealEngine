@@ -43,12 +43,6 @@ public:
     virtual EPICRTC_API void Unsubscribe() = 0;
 
     /**
-     * Pop frame for processing.
-     * @return Returns next available frame.
-     */
-    virtual EPICRTC_API EpicRtcVideoFrame PopFrame() = 0;
-
-    /**
      * Supply frame for processing.
      * @param InFrame Frame to process.
      * @return False if error pushing frame.

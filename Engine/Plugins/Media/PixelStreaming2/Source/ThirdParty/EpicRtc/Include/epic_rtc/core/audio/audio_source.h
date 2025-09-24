@@ -34,7 +34,12 @@ struct EpicRtcAudioSource
      * Indicates source direction.
      */
     EpicRtcMediaSourceDirection _direction;
+    /**
+     * Id that is set on the internal WebRTC track.
+     * If set to null, a default value is used.
+     */
+    EpicRtcStringView _trackId;
 };
 
-static_assert(sizeof(EpicRtcAudioSource) == 24);  // Ensure EpicRtcAudioSource is expected size on all platforms
+static_assert(sizeof(EpicRtcAudioSource) == 40);  // Ensure EpicRtcAudioSource is expected size on all platforms
 #pragma pack(pop)

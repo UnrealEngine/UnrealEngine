@@ -66,17 +66,18 @@ namespace UE::PixelStreaming2
 
 			TSharedPtr<FVideoResourceRHI, ESPMode::ThreadSafe> VideoResource = FrameBuffer->GetVideoResource();
 
-			if (VideoResource->GetFormat() != EVideoFormat::BGRA)
-			{
-				VideoResource = VideoResource->TransformResource(FVideoDescriptor(EVideoFormat::BGRA, Width, Height));
-			}
-
 			TWeakPtr<FEpicRtcVideoSink> WeakSink = AsWeak();
 			ENQUEUE_RENDER_COMMAND(CaptureDecodedFrameCommand)
-			([WeakSink, VideoResource](FRHICommandList& RHICmdList) {
+			([WeakSink, VideoResource, Width, Height](FRHICommandList& RHICmdList) {
 				if (TSharedPtr<FEpicRtcVideoSink> PinnedSink = WeakSink.Pin())
 				{
-					auto& Raw = VideoResource->GetRaw();
+					TSharedPtr<FVideoResourceRHI, ESPMode::ThreadSafe> LocalVideoResource = VideoResource;
+					if (LocalVideoResource->GetFormat() != EVideoFormat::BGRA)
+					{
+						LocalVideoResource = LocalVideoResource->TransformResource(FVideoDescriptor(EVideoFormat::BGRA, Width, Height));
+					}
+
+					auto& Raw = LocalVideoResource->GetRaw();
 					PinnedSink->VideoCapturer->OnFrame(FPixelCaptureInputFrameRHI(Raw.Texture));
 				}
 			});
@@ -127,7 +128,7 @@ namespace UE::PixelStreaming2
 					OutputFrame->Metadata.ProcessName = FString::Printf(TEXT("VideoSink %s"), *(OutputFrame->Metadata.ProcessName));
 				}
 
-				FStats::Get()->AddFrameTimingStats(OutputFrame->Metadata);
+				FStats::Get()->AddFrameTimingStats(OutputFrame->Metadata, { OutputFrame->GetWidth(), OutputFrame->GetHeight() });
 
 				PinnedSink->OnVideoData(RHIFrame->GetFrameTexture());
 			}

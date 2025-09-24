@@ -394,7 +394,7 @@ namespace UE::PixelStreaming2
 
 				if (!SsrcSinks.Contains(RtpStats._local._ssrc))
 				{
-					FName SinkName = FName(*FString::Printf(TEXT("%s [%u] (%u)"), *RTCStatCategories::LocalVideoTrack, i, RtpStats._local._ssrc));
+					FName SinkName = FName(*FString::Printf(TEXT("%s [%u] (%s)"), *RTCStatCategories::LocalVideoTrack, i, *ToString(RtpStats._local._rid)));
 					SsrcSinks.Add(RtpStats._local._ssrc, MakeUnique<FRTPLocalVideoTrackStatsSink>(SinkName));
 				}
 
@@ -436,7 +436,7 @@ namespace UE::PixelStreaming2
 
 			if (!SsrcSinks.Contains(RtpStats._local._ssrc))
 			{
-				FName SinkName = FName(*FString::Printf(TEXT("%s [%u] (%u)"), *RTCStatCategories::LocalAudioTrack, i, RtpStats._local._ssrc));
+				FName SinkName = FName(*FString::Printf(TEXT("%s [%u] (%s)"), *RTCStatCategories::LocalAudioTrack, i, *ToString(RtpStats._local._rid)));
 				SsrcSinks.Add(RtpStats._local._ssrc, MakeUnique<FRTPLocalAudioTrackStatsSink>(SinkName));
 			}
 
@@ -542,6 +542,8 @@ namespace UE::PixelStreaming2
 		Stats.Add(PixelStreaming2StatNames::Jitter, FStat({ .Name = PixelStreaming2StatNames::Jitter }, 0.f));
 		Stats.Add(PixelStreaming2StatNames::RoundTripTime, FStat({ .Name = PixelStreaming2StatNames::RoundTripTime }, 0.f));
 		Stats.Add(PixelStreaming2StatNames::EncoderImplementation, FStat({ .Name = PixelStreaming2StatNames::EncoderImplementation }, FString(TEXT(""))));
+		Stats.Add(PixelStreaming2StatNames::QualityLimitationReason, FStat({ .Name = PixelStreaming2StatNames::QualityLimitationReason }, FString(TEXT(""))));
+		Stats.Add(PixelStreaming2StatNames::Rid, FStat({ .Name = PixelStreaming2StatNames::Rid }, FString(TEXT(""))));
 
 		// These are values used to calculate extra values (stores time deltas etc)
 		Stats.Add(PixelStreaming2StatNames::TargetBitrate, FStat({ .Name = PixelStreaming2StatNames::TargetBitrate, .DisplayFlags = EDisplayFlags::HIDDEN }, 0.f));
@@ -817,6 +819,14 @@ namespace UE::PixelStreaming2
 			else if (Tuple.Key == PixelStreaming2StatNames::RoundTripTime)
 			{
 				NewValue = FStatVariant(TInPlaceType<double>(), InStats._remote._roundTripTime);
+			}
+			else if (Tuple.Key == PixelStreaming2StatNames::QualityLimitationReason)
+			{
+				NewValue = FStatVariant(TInPlaceType<FString>(), ToString(InStats._local._qualityLimitationReason));
+			}
+			else if (Tuple.Key == PixelStreaming2StatNames::Rid)
+			{
+				NewValue = FStatVariant(TInPlaceType<FString>(), ToString(InStats._local._rid));
 			}
 
 			if (NewValue.GetIndex() == FStatVariant::IndexOfType<TYPE_OF_NULLPTR>())
@@ -1418,7 +1428,7 @@ namespace UE::PixelStreaming2
 	FRTCStatsCollector::FAudioSourceStatsSink::FAudioSourceStatsSink(FName InCategory)
 		: FStatsSink(InCategory)
 	{
-		Stats.Add(PixelStreaming2StatNames::AudioLevel, FStat({ .Name = PixelStreaming2StatNames::AudioLevel }, 0.f));
+		Stats.Add(PixelStreaming2StatNames::AudioLevel, FStat({ .Name = PixelStreaming2StatNames::AudioLevel }, 0.f, 2));
 		Stats.Add(PixelStreaming2StatNames::TotalSamplesDuration, FStat({ .Name = PixelStreaming2StatNames::TotalSamplesDuration }, 0.f));
 	}
 

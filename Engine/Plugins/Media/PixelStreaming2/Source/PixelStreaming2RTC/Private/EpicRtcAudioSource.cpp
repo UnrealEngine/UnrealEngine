@@ -44,7 +44,7 @@ namespace UE::PixelStreaming2
 
 		// Because UE handles all audio processing, we can bypass the ADM.
 		// This also has the added benefit of increasing audio quality
-		Track->PushFrame(Frame, true);
+		Track->PushFrame(Frame);
 	}
 
 } // namespace UE::PixelStreaming2

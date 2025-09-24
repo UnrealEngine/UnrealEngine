@@ -31,10 +31,16 @@ public:
 	/**
 	 * @brief Called when a video consumer is added.
 	 */
-	virtual void OnConsumerAdded() = 0;
+	virtual void OnVideoConsumerAdded() = 0;
+
+	UE_DEPRECATED(5.7, "OnConsumerAdded has been deprecated. Please use OnVideoConsumerAdded instead.")
+	virtual void OnConsumerAdded() {}
 
 	/**
 	 * @brief Called when a video consumer is removed.
 	 */
-	virtual void OnConsumerRemoved() = 0;
+	virtual void OnVideoConsumerRemoved() = 0;
+
+	UE_DEPRECATED(5.7, "OnConsumerRemoved has been deprecated. Please use OnVideoConsumerRemoved instead.")
+	virtual void OnConsumerRemoved() {}
 };

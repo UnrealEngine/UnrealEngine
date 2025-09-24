@@ -28,14 +28,6 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	void FEpicRtcVideoTrackObserver::OnVideoTrackRemoved(EpicRtcVideoTrackInterface* VideoTrack)
-	{
-		if (UserObserver)
-		{
-			return UserObserver->OnVideoTrackRemoved(VideoTrack);
-		}
-	}
-
 	void FEpicRtcVideoTrackObserver::OnVideoTrackState(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcTrackState State)
 	{
 		if (UserObserver)
@@ -44,11 +36,11 @@ namespace UE::PixelStreaming2
 		}
 	}
 
-	void FEpicRtcVideoTrackObserver::OnVideoTrackEncodedFrame(EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcEncodedVideoFrame& EncodedFrame)
+	void FEpicRtcVideoTrackObserver::OnVideoTrackEncodedFrame(EpicRtcStringView ParticipantId, EpicRtcVideoTrackInterface* VideoTrack, const EpicRtcEncodedVideoFrame& EncodedFrame)
 	{
 		if (UserObserver)
 		{
-			return UserObserver->OnVideoTrackEncodedFrame(VideoTrack, EncodedFrame);
+			return UserObserver->OnVideoTrackEncodedFrame(ParticipantId, VideoTrack, EncodedFrame);
 		}
 	}
 
