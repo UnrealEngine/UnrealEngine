@@ -235,12 +235,24 @@ struct FStaticTerrainLayerWeightParameter
 {
 	GENERATED_USTRUCT_BODY();
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// These are necessary to prevent deprecation warnings from UE_DEPRECATED on some compilers because of auto-generated code
+	FStaticTerrainLayerWeightParameter() = default;
+	FStaticTerrainLayerWeightParameter(const FStaticTerrainLayerWeightParameter&) = default;
+	FStaticTerrainLayerWeightParameter(FStaticTerrainLayerWeightParameter&&) = default;
+	FStaticTerrainLayerWeightParameter& operator=(const FStaticTerrainLayerWeightParameter&) = default;
+	FStaticTerrainLayerWeightParameter& operator=(FStaticTerrainLayerWeightParameter&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	UE_DEPRECATED(all, "ParameterInfo_DEPRECATED remains in the code for backwards-compatibility reasons but shall not be used")
 	UPROPERTY()
 	FMaterialParameterInfo ParameterInfo_DEPRECATED;
 
+	UE_DEPRECATED(5.7, "ExpressionGUID_DEPRECATED is now unused and will be removed in a future version")
 	UPROPERTY()
 	FGuid ExpressionGUID_DEPRECATED;
 
+	UE_DEPRECATED(all, "bOverride_DEPRECATED remains in the code for backwards-compatibility reasons but shall not be used")
 	UPROPERTY()
 	bool bOverride_DEPRECATED = true;
 
@@ -248,39 +260,42 @@ struct FStaticTerrainLayerWeightParameter
 	FName LayerName;
 
 	UPROPERTY()
-	int32 WeightmapIndex;
+	int32 WeightmapIndex = INDEX_NONE;
 
+	UE_DEPRECATED(5.7, "bIsRepeatedLayer is now unused and will be removed in a future version")
 	UPROPERTY()
 	bool bIsRepeatedLayer = false;
 
+	UE_DEPRECATED(5.7, "bWeightBasedBlend is now unused and will be removed in a future version")
 	UPROPERTY()
-	bool bWeightBasedBlend;
+	bool bWeightBasedBlend = false;
 
-	FStaticTerrainLayerWeightParameter() :
-		WeightmapIndex(INDEX_NONE),
-		bWeightBasedBlend(true)
+	UE_DEPRECATED(5.7, "bWeightBasedBlend being deprecated, this constructor is now useless")
+	FStaticTerrainLayerWeightParameter(const FName& InName, int32 InWeightmapIndex, bool InWeightBasedBlend) 
+		: LayerName(InName)
+		, WeightmapIndex(InWeightmapIndex)
 	{ }
 
-	FStaticTerrainLayerWeightParameter(const FName& InName, int32 InWeightmapIndex, bool InWeightBasedBlend) :
-		LayerName(InName),
-		WeightmapIndex(InWeightmapIndex),
-		bWeightBasedBlend(InWeightBasedBlend)
-	{ }
+	UE_DEPRECATED(5.7, "bWeightBasedBlend being deprecated, this constructor is now useless")
+	FStaticTerrainLayerWeightParameter(const FName& InName, int32 InWeightmapIndex, bool InWeightBasedBlend, bool InIsRepeatedLayer)
+		: LayerName(InName)
+		, WeightmapIndex(InWeightmapIndex)
+	{
+	}
 
-	FStaticTerrainLayerWeightParameter(const FName& InName, int32 InWeightmapIndex, bool InWeightBasedBlend, bool InIsRepeatedLayer) :
-		LayerName(InName),
-		WeightmapIndex(InWeightmapIndex),
-		bIsRepeatedLayer(InIsRepeatedLayer),
-		bWeightBasedBlend(InWeightBasedBlend)
-	{ }
+	FStaticTerrainLayerWeightParameter(const FName& InName, int32 InWeightmapIndex)
+		: LayerName(InName)
+		, WeightmapIndex(InWeightmapIndex)
+	{}
 
 	bool operator==(const FStaticTerrainLayerWeightParameter& Reference) const
 	{
-		return LayerName == Reference.LayerName && WeightmapIndex == Reference.WeightmapIndex && bWeightBasedBlend == Reference.bWeightBasedBlend;
+		return LayerName == Reference.LayerName && WeightmapIndex == Reference.WeightmapIndex;
 	}
 
 	friend FArchive& operator<<(FArchive& Ar, FStaticTerrainLayerWeightParameter& P)
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		Ar.UsingCustomVersion(FRenderingObjectVersion::GUID);
 		Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
@@ -302,7 +317,10 @@ struct FStaticTerrainLayerWeightParameter
 
 		if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::StaticParameterTerrainLayerWeightBlendType)
 		{
-			Ar << P.bWeightBasedBlend;
+			// For backwards compatibility reasons, we now serialize a bogus value and this code shall remain here forever, but the member 
+			//  variable bWeightBasedBlend can be removed after the deprecation grace period has passed
+			bool bDummyWeightBasedBlend = false;
+			Ar << bDummyWeightBasedBlend;
 		}
 
 		Ar << P.WeightmapIndex;
@@ -310,21 +328,21 @@ struct FStaticTerrainLayerWeightParameter
 		if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::TerrainLayerWeightsAreNotParameters)
 		{
 			Ar << P.bOverride_DEPRECATED;
-			Ar << P.ExpressionGUID_DEPRECATED;
+			// For backwards compatibility reasons, we now serialize a bogus value and this code shall remain here forever, but the member 
+			//  variable ExpressionGUID_DEPRECATED can be removed after the deprecation grace period has passed
+			FGuid DummyExpressionGUID_DEPRECATED;
+			Ar << DummyExpressionGUID_DEPRECATED;
 		}
 #endif // WITH_EDITORONLY_DATA
 		return Ar;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	void UpdateHash(FSHA1& HashState) const
 	{
 		const FString LayerNameString = LayerName.ToString();
 		HashState.Update((const uint8*)*LayerNameString, LayerNameString.Len() * sizeof(TCHAR));
-
-		int32 Values[2];
-		Values[0] = WeightmapIndex;
-		Values[1] = bWeightBasedBlend;
-		HashState.Update((const uint8*)&Values, sizeof(Values));
+		HashState.Update((const uint8*)&WeightmapIndex, sizeof(WeightmapIndex));
 	}
 	ENGINE_API void AppendKeyString(FString& KeyString) const;
 	ENGINE_API void Append(FShaderKeyGenerator& KeyGen) const;

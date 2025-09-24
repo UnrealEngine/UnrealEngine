@@ -535,13 +535,11 @@ bool ULandscapeComponent::ValidateCombinationMaterial(UMaterialInstanceConstant*
 		}
 
 		// Each weightmap allocation must have its equivalent in the material's TerrainLayerWeightParameters : 
-		if (!TerrainLayerWeightParameters.FindByPredicate([&](const FStaticTerrainLayerWeightParameter& TerrainLayerWeightParameter)
+		if (!TerrainLayerWeightParameters.ContainsByPredicate(([&Allocation](const FStaticTerrainLayerWeightParameter& TerrainLayerWeightParameter)
 			{
 				return ((TerrainLayerWeightParameter.LayerName == Allocation.LayerInfo->LayerName)
-					&& (TerrainLayerWeightParameter.WeightmapIndex == Allocation.WeightmapTextureIndex)
-					// TODO [jonathan.bard] : TerrainLayerWeightParameter.bWeightBasedBlend is unused now, remove it
-					&& (TerrainLayerWeightParameter.bWeightBasedBlend == (Allocation.LayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::FinalWeightBlending)));
-			}))
+					&& (TerrainLayerWeightParameter.WeightmapIndex == Allocation.WeightmapTextureIndex));
+			})))
 		{
 			UE_LOG(LogLandscape, Display, TEXT("Material instance %s in landscape component %s doesn't match the expected shader combination: missing layer %s"),
 				*InCombinationMaterial->GetName(), *GetPathName(), *Allocation.LayerInfo->LayerName.ToString());
@@ -654,8 +652,7 @@ UMaterialInstanceConstant* ULandscapeComponent::GetCombinationMaterial(FMaterial
 					FName LayerName = Allocation.GetLayerName();
 					if (LayerName != NAME_None) // ignore allocations that have no name
 					{
-						// TODO [jonathan.bard] : remove from layer allocation key : this doesn't make any difference in the shader anymore since mobile landscape mesh was removed (see bAtLeastOneWeightBasedBlend in UE4.27)
-						StaticParameters.EditorOnly.TerrainLayerWeightParameters.Add(FStaticTerrainLayerWeightParameter(LayerName, Allocation.WeightmapTextureIndex, (Allocation.LayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::FinalWeightBlending)));
+						StaticParameters.EditorOnly.TerrainLayerWeightParameters.Add(FStaticTerrainLayerWeightParameter(LayerName, Allocation.WeightmapTextureIndex));
 					}
 				}
 			}
