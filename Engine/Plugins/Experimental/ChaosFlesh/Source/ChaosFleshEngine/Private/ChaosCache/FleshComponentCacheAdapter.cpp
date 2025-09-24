@@ -692,7 +692,7 @@ namespace Chaos
 				}
 
 				const UFleshAsset* RestCollectionAsset = FleshComp->GetRestCollection();
-				TSharedPtr<const FFleshCollection> RestCollection = RestCollectionAsset ? RestCollectionAsset->GetFleshCollection() : nullptr;
+				const FFleshCollection* RestCollection = RestCollectionAsset ? RestCollectionAsset->GetCollection() : nullptr;
 				if (!RestCollection)
 				{
 					UE_LOG(LogChaosFleshCache, Error, TEXT("Failed to get rest collection from flesh component: '%s'"), *FleshComp->GetName());

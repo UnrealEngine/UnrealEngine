@@ -84,7 +84,7 @@ namespace Chaos::Softs
 		FTransform PrevComponentToBoneXf = FTransform::Identity; // bone xf
 		FTransform PrevBoneToComponentXf = FTransform::Identity; // inv bone xf
 
-		TSharedRef<const FManagedArrayCollection> Rest;
+		const FManagedArrayCollection& Rest;
 		FManagedArrayCollection Dynamic;
 		Chaos::FRange SolverParticleRange = Chaos::FRange(0, 0);
 		ChaosDeformableSimSpace SimSpace = ChaosDeformableSimSpace::World;
@@ -97,7 +97,7 @@ namespace Chaos::Softs
 			const FTransform& InWorldToComponentXf, // ComponentXf
 			const FTransform& InComponentToBoneXf,
 			const ChaosDeformableSimSpace InSimSpace,
-			TSharedRef<const FManagedArrayCollection> InRest,
+			const FManagedArrayCollection& InRest,
 			const FManagedArrayCollection& InDynamic)
 			: Super(InOwner, TypeName())
 			, WorldToComponentXf(InWorldToComponentXf)
@@ -118,7 +118,7 @@ namespace Chaos::Softs
 
 		bool CanSimulate() const
 		{
-			return Rest->NumElements(FGeometryCollection::VerticesGroup) > 0;
+			return Rest.NumElements(FGeometryCollection::VerticesGroup) > 0;
 		}
 
 		bool IsBoneSpace() const
@@ -245,7 +245,7 @@ namespace Chaos::Softs
 
 		FManagedArrayCollection& GetDynamicCollection()				{ return Dynamic; }
 		const FManagedArrayCollection& GetDynamicCollection() const { return Dynamic; }
-		const FManagedArrayCollection& GetRestCollection() const	{ return *Rest; }
+		const FManagedArrayCollection& GetRestCollection() const	{ return Rest; }
 
 		class FFleshInputBuffer : public FThreadingProxy::FBuffer
 		{

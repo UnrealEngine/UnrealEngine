@@ -96,9 +96,6 @@ void UDeformableTetrahedralComponent::EndPlay(const EEndPlayReason::Type ReasonE
 void UDeformableTetrahedralComponent::SetRestCollection(const UFleshAsset* InRestCollection)
 {
 	RestCollection = InRestCollection;
-	ResetDynamicCollection();
-	// Rebuild the physics state since the dynamic collection has changed
-	RecreatePhysicsState();
 	Invalidate();
 	UpdateLocalBounds();
 	ResetProceduralMesh();
@@ -112,7 +109,7 @@ UDeformablePhysicsComponent::FThreadingProxy* UDeformableTetrahedralComponent::N
 	UpdateSimSpaceTransformIndex();
 	if (const UFleshAsset* RestAsset = GetRestCollection())
 	{
-		if (TSharedPtr<const FFleshCollection> Rest = RestAsset->GetFleshCollection())
+		if (const FFleshCollection* Rest = RestAsset->GetCollection())
 		{
 			if (Rest->NumElements(FGeometryCollection::VerticesGroup))
 			{
@@ -125,7 +122,7 @@ UDeformablePhysicsComponent::FThreadingProxy* UDeformableTetrahedralComponent::N
 					SimulationCollection = NewObject<USimulationAsset>(this, TEXT("Flesh Simulation Asset"));
 				}
 
-				GetDynamicCollection()->Reset(Rest.Get());
+				GetDynamicCollection()->Reset(Rest);
 				if (const FManagedArrayCollection* Dynamic = GetDynamicCollection()->GetCollection())
 				{
 					// Mesh points are in component space, such that the exterior hull aligns with the
@@ -137,7 +134,7 @@ UDeformablePhysicsComponent::FThreadingProxy* UDeformableTetrahedralComponent::N
 						ComponentToWorldXf,
 						ComponentToSimXf,
 						SimulationSpace.SimSpace,
-						Rest.ToSharedRef(),
+						*Rest,
 						*Dynamic);
 				}
 			}
@@ -155,7 +152,7 @@ UDeformablePhysicsComponent::FDataMapValue UDeformableTetrahedralComponent::NewD
 	{
 		if (const UFleshAsset* FleshAsset = GetRestCollection())
 		{
-			if (TSharedPtr<const FFleshCollection> Rest = FleshAsset->GetFleshCollection())
+			if (const FFleshCollection* Rest = FleshAsset->GetCollection())
 			{
 				FTransformSource TransformSource(*Rest);
 				FMuscleActivationFacade MuscleActivationFacade(*Rest);
@@ -352,6 +349,7 @@ FTransform UDeformableTetrahedralComponent::GetSimSpaceRestTransform() const
 void UDeformableTetrahedralComponent::UpdateFromSimulation(const FDataMapValue* SimulationBuffer)
 {
 	PERF_SCOPE(STAT_ChaosDeformable_UDeformableTetrahedralComponent_UpdateFromSimualtion);
+
 	if (const FFleshThreadingProxy::FFleshOutputBuffer* FleshBuffer = (*SimulationBuffer)->As<FFleshThreadingProxy::FFleshOutputBuffer>())
 	{
 		if (GetDynamicCollection())
@@ -364,9 +362,9 @@ void UDeformableTetrahedralComponent::UpdateFromSimulation(const FDataMapValue* 
 			const TManagedArray<FVector3f>& SimulationVertex = FleshBuffer->Dynamic.GetAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup);
 
 			TArray<FTransform3f> Transforms;
-			const TManagedArray<int32>& Parent = GetRestCollection()->GetFleshCollection()->GetAttribute<int32>(FTransformCollection::ParentAttribute, FTransformCollection::TransformGroup);
-			const TManagedArray<FTransform3f>& Transform = GetRestCollection()->GetFleshCollection()->GetAttribute<FTransform3f>(FTransformCollection::TransformAttribute, FTransformCollection::TransformGroup);
-			const TManagedArray<int32>& BoneIndex = GetRestCollection()->GetFleshCollection()->GetAttribute<int32>("BoneMap", FGeometryCollection::VerticesGroup);
+			const TManagedArray<int32>& Parent = GetRestCollection()->GetCollection()->GetAttribute<int32>(FTransformCollection::ParentAttribute, FTransformCollection::TransformGroup);
+			const TManagedArray<FTransform3f>& Transform = GetRestCollection()->GetCollection()->GetAttribute<FTransform3f>(FTransformCollection::TransformAttribute, FTransformCollection::TransformGroup);
+			const TManagedArray<int32>& BoneIndex = GetRestCollection()->GetCollection()->GetAttribute<int32>("BoneMap", FGeometryCollection::VerticesGroup);
 			GeometryCollectionAlgo::GlobalMatrices(Transform, Parent, Transforms);
 			// Simulator produces results in component space.
 			for (int i = DynamicVertex.Num() - 1; i >= 0; i--)
@@ -419,7 +417,7 @@ void UDeformableTetrahedralComponent::UpdateLocalBounds()
 				Collection->UpdateBoundingBox();
 			}
 		}
-		BoundingBox = RestCollection->GetFleshCollection()->GetBoundingBox();
+		BoundingBox = RestCollection->GetCollection()->GetBoundingBox();
 		bBoundsNeedsUpdate = false;
 	}
 
@@ -438,12 +436,16 @@ void UDeformableTetrahedralComponent::ResetDynamicCollection()
 		{
 			DynamicCollection = NewObject<UFleshDynamicAsset>(this, TEXT("Flesh Dynamic Asset"));
 		}
-		GetDynamicCollection()->Reset(RestAsset->GetFleshCollection().Get()); //always reset from a new copy to avoid shrinking group size
 
 		if (!GetDynamicCollection()->GetCollection() || 
 			!GetDynamicCollection()->GetCollection()->NumElements(FGeometryCollection::VerticesGroup))
 		{
+			GetDynamicCollection()->Reset(RestAsset->GetCollection());
 			ResetProceduralMesh();
+		}
+		else
+		{
+			GetDynamicCollection()->ResetAttributesFrom(RestAsset->GetCollection());
 		}
 	}
 }
@@ -512,7 +514,7 @@ void UDeformableTetrahedralComponent::RenderProceduralMesh()
 				{
 					PERF_SCOPE(STAT_ChaosDeformable_UDeformableTetrahedralComponent_RenderProceduralMesh);
 
-					if (TSharedPtr<const FFleshCollection> FleshCollection = FleshAsset->GetFleshCollection())
+					if (const FFleshCollection* FleshCollection = FleshAsset->GetCollection())
 					{
 						const Chaos::FFleshCollectionFacade Flesh(*FleshCollection);
 
@@ -699,12 +701,12 @@ TArray<FVector3f> UDeformableTetrahedralComponent::GetGeometryCachePositions(con
 	TArray<FVector3f> Positions;
 	if (RestCollection && DynamicCollection && SkeletalMesh)
 	{
-		TSharedPtr<const FFleshCollection> FleshCollection = RestCollection->GetFleshCollection();
+		const FFleshCollection* FleshCollection = RestCollection->GetCollection();
 		const TManagedArray<FVector3f>* RestVertices = RestCollection->FindPositions();
 		const TManagedArray<FVector3f>* SimulatedVertices = DynamicCollection->FindPositions();
 		if (FleshCollection && RestVertices && SimulatedVertices)
 		{
-			ChaosFlesh::BoundSurfacePositions(SkeletalMesh, FleshCollection.Get(), RestVertices, SimulatedVertices, Positions);
+			ChaosFlesh::BoundSurfacePositions(SkeletalMesh, FleshCollection, RestVertices, SimulatedVertices, Positions);
 		}
 	}
 	return Positions;
@@ -715,12 +717,12 @@ TArray<FVector3f> UDeformableTetrahedralComponent::GetGeometryCachePositions(con
 	TArray<FVector3f> Positions;
 	if (RestCollection && DynamicCollection && StaticMesh)
 	{
-		TSharedPtr<const FFleshCollection> FleshCollection = RestCollection->GetFleshCollection();
+		const FFleshCollection* FleshCollection = RestCollection->GetCollection();
 		const TManagedArray<FVector3f>* RestVertices = RestCollection->FindPositions();
 		const TManagedArray<FVector3f>* SimulatedVertices = DynamicCollection->FindPositions();
 		if (FleshCollection && RestVertices && SimulatedVertices)
 		{
-			ChaosFlesh::BoundSurfacePositions(StaticMesh, FleshCollection.Get(), RestVertices, SimulatedVertices, Positions);
+			ChaosFlesh::BoundSurfacePositions(StaticMesh, FleshCollection, RestVertices, SimulatedVertices, Positions);
 		}
 	}
 	return Positions;
@@ -760,7 +762,7 @@ TOptional<TArray<int32>> UDeformableTetrahedralComponent::GetMeshImportVertexMap
 	const TManagedArray<FVector3f>* RestVertices = RestCollection->FindPositions();
 	if (SkeletalMeshAsset && RestCollection && RestVertices)
 	{
-		ChaosFlesh::BoundSurfacePositions(SkeletalMeshAsset, RestCollection->GetFleshCollection().Get(), RestVertices, RestVertices, Positions);
+		ChaosFlesh::BoundSurfacePositions(SkeletalMeshAsset, RestCollection->GetCollection(), RestVertices, RestVertices, Positions);
 
 		int32 NumSections = MLDLOD.Sections.Num();
 		int32 VertexOffset = 0;
@@ -812,7 +814,7 @@ bool UDeformableTetrahedralComponent::IsSkeletalMeshAnimationCompatible(const US
 	{
 		if (const UFleshAsset* FleshAsset = GetRestCollection())
 		{
-			if (TSharedPtr<const FFleshCollection> Rest = FleshAsset->GetFleshCollection())
+			if (const FFleshCollection* Rest = FleshAsset->GetCollection())
 			{
 				GeometryCollection::Facades::FTransformSource TransformSource(*Rest);
 				if (TransformSource.IsValid())
@@ -1097,7 +1099,7 @@ TArray<FVector> UDeformableTetrahedralComponent::GetEmbeddedPositionsInternal(
 
 	if (const UFleshAsset* RestAsset = GetRestCollection())
 	{
-		if (TSharedPtr<const FFleshCollection> Rest = RestAsset->GetFleshCollection())
+		if (const FFleshCollection* Rest = RestAsset->GetCollection())
 		{
 			GeometryCollection::Facades::FTetrahedralSkeletalBindings TetBindings(*Rest);
 
@@ -1157,7 +1159,7 @@ TArray<FVector> UDeformableTetrahedralComponent::GetSkeletalMeshBindingPositions
 		FName SkeletalMeshName(InSkeletalMesh->GetName());
 		if (const UFleshAsset* RestAsset = GetRestCollection())
 		{
-			if (TSharedPtr<const FFleshCollection> Rest = RestAsset->GetFleshCollection())
+			if (const FFleshCollection* Rest = RestAsset->GetCollection())
 			{
 				GeometryCollection::Facades::FTetrahedralSkeletalBindings TetBindings(*Rest);
 

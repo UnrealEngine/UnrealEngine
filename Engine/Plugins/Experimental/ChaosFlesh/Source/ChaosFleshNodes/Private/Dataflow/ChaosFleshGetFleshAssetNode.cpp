@@ -22,7 +22,7 @@ void FGetFleshAssetDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const
 
 		if (FleshAssetValue)
 		{
-			if (TSharedPtr<const FFleshCollection> AssetCollection = FleshAssetValue->GetFleshCollection())
+			if (const FFleshCollection* AssetCollection = FleshAssetValue->GetCollection())
 			{
 				SetValue(Context, (const FManagedArrayCollection&)(*AssetCollection), &Output);
 			}
