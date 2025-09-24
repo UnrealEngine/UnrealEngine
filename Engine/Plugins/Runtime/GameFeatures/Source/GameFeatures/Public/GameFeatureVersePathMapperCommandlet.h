@@ -40,6 +40,15 @@ namespace GameFeatureVersePathMapper
 		TMap<FName, FGameFeaturePluginInfo> GfpInfoMap;
 	};
 
+	GAMEFEATURES_API struct FDLCInfo
+	{
+		FString DLCName;
+		FString InstallBundleName;
+		TArray<FString> Plugins;
+	};
+
+	GAMEFEATURES_API TArray<FDLCInfo> FindGFPToDLC(const ITargetPlatform* TargetPlatform);
+
 	GAMEFEATURES_API FString GetVerseAppDomain();
 	GAMEFEATURES_API FString GetAltVerseAppDomain();
 
