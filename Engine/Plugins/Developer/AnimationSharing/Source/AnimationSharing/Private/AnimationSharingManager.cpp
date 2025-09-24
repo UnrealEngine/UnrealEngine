@@ -1127,6 +1127,8 @@ void UAnimSharingInstance::SetupState(FPerStateData& StateData, const FAnimation
 
 							/** Set the current animation length length */
 							StateData.AnimationLengths.Add(AnimSequence->GetPlayLength());
+
+							AnimInstance->InitializeAnimation(false);
 						}
 					}
 					else if (AnimSequence != nullptr)
