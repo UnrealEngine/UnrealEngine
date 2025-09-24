@@ -8,7 +8,6 @@
 
 #define UE_API DATAFLOWEDITOR_API
 
-
 namespace UE::DataflowAssetDefinitionHelpers
 {
 	// Return true if we should proceed, false if we should re-open the dialog
@@ -22,6 +21,9 @@ namespace UE::DataflowAssetDefinitionHelpers
 
 	// Create a new UDataflow if one doesn't already exist for the Cloth Asset
 	DATAFLOWEDITOR_API UObject* NewOrOpenDataflowAsset(const UObject* Asset);
+
+	// Determine whether or not a UDataflow can be opened directly in the Dataflow Editor
+	DATAFLOWEDITOR_API bool CanOpenDataflowAssetInEditor(const UObject* DataflowAsset);
 }
 
 struct FDataflowInput;
