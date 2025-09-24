@@ -2623,7 +2623,7 @@ void FObjectReplicator::UpdateUnmappedObjects(bool & bOutHasMoreUnmapped)
 	}
 }
 
-void FObjectReplicator::ExecutePendingTransactionalRPCs()
+void FObjectReplicator::EnqueuePendingTransactionalRPCs()
 {
 	ensureMsgf(AutoRTFM::IsClosed(), TEXT("%hs is meant to be executed inside of a transaction"), __func__);
 	if (!ensure(Connection) || !ensure(Connection->Driver) || !ensure(Connection->Driver->NetCache))
@@ -2644,66 +2644,76 @@ void FObjectReplicator::ExecutePendingTransactionalRPCs()
 	}
 
 	const UObject* Object = GetObject();
-	const FClassNetCache* ClassCache = Connection->Driver->NetCache->GetClassNetCache(ObjectClass);
+	FString ObjectFullName = Object->GetFullName();
 
 	// Handle pending RPCs, in order
 	TArray<FRPCPendingLocalCall> ServiceTheseRPCs;
 	Swap(PendingTransactionalRPCs, ServiceTheseRPCs);
 
+	TArray<TFunction<void(void)>> TransactionsToEnqueue;
+	TransactionsToEnqueue.Reserve(ServiceTheseRPCs.Num());
+
 	for (const FRPCPendingLocalCall& Pending : ServiceTheseRPCs)
 	{
-		ensureMsgf(Pending.UnmappedGuids.IsEmpty(), TEXT("PendingTransactionalRPCs are never expected to have UnmappedGuids (UnmappedGuids are in PendingLocalRPCs)"));
-
-		bool bSuccess;
-		const FFieldNetCache* FieldCache = ClassCache->GetFromIndex(Pending.RPCFieldIndex);			
-		if (FieldCache == nullptr)
-		{
-			UE_LOG(LogNet, Warning, TEXT("%hs: FieldCache not found. Object: %s"), __func__, *Object->GetFullName());
-			bSuccess = false;
-		}
-		else
-		{
-			// Help us keep track of this function's execution time
-			FName FunctionName = FieldCache->Field.GetFName();
-			UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(FunctionName);
-			AutoRTFM::PushOnAbortHandler(&Pending, []()
+		TransactionsToEnqueue.Emplace([this, Pending, ObjectFullName]()
 			{
-				UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT("Abort"));
+				const FClassNetCache* ClassCache = Connection->Driver->NetCache->GetClassNetCache(ObjectClass);
+
+				ensureMsgf(Pending.UnmappedGuids.IsEmpty(), TEXT("PendingTransactionalRPCs are never expected to have UnmappedGuids (UnmappedGuids are in PendingLocalRPCs)"));
+
+				bool bSuccess;
+				const FFieldNetCache* FieldCache = ClassCache->GetFromIndex(Pending.RPCFieldIndex);			
+				if (FieldCache == nullptr)
+				{
+					UE_LOG(LogNet, Warning, TEXT("%hs: FieldCache not found. Object: %s"), __func__, *ObjectFullName);
+					bSuccess = false;
+				}
+				else
+				{
+					// Help us keep track of this function's execution time
+					FName FunctionName = FieldCache->Field.GetFName();
+					UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(FunctionName);
+					AutoRTFM::PushOnAbortHandler(&Pending, []()
+					{
+						UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT("Abort"));
+					});
+
+					FNetBitReader Reader(Connection->PackageMap, Pending.Buffer.GetData(), Pending.NumBits);
+					Connection->SetNetVersionsOnArchive(Reader);
+
+					TSet<FNetworkGUID> UnmappedGuids;
+					bool bSkipped = false;
+					bSuccess = ReceivedRPC(Reader, UnmappedGuids, bSkipped, Pending.RepFlags, FieldCache, ESkipRpcBehavior::NeverSkip);
+
+					ensureMsgf(UnmappedGuids.IsEmpty(), TEXT("%hs: Servers are expected to never have UnmappedGuids"), __func__);
+					ensureMsgf(!bSkipped, TEXT("%hs: We should never skip an RPC when requesting NeverSkip"), __func__);
+
+					UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT(""));
+					AutoRTFM::PopOnAbortHandler(&Pending);
+				}
+
+				if (!bSuccess)
+				{
+					FString FunctionName = FieldCache ? FieldCache->Field.GetName() : TEXT("Unknown");
+
+					const bool bDemoMode = Connection->IsInternalAck();
+					if (!bDemoMode)
+					{
+						// Close our connection and abort rpcs as things are invalid
+						UE_LOG(LogNet, Error, TEXT("%hs: Failed executing delayed RPC %s on Object %s, closing connection!"), __func__, *FunctionName, *ObjectFullName);
+
+						Connection->Close();
+						return;
+					}
+					else
+					{
+						UE_LOG(LogNet, Warning, TEXT("%hs: Failed executing delayed RPC %s on Object %s, skipping RPC!"), __func__, *FunctionName, *ObjectFullName);
+					}
+				}
 			});
-
-			FNetBitReader Reader(Connection->PackageMap, Pending.Buffer.GetData(), Pending.NumBits);
-			Connection->SetNetVersionsOnArchive(Reader);
-
-			TSet<FNetworkGUID> UnmappedGuids;
-			bool bSkipped = false;
-			bSuccess = ReceivedRPC(Reader, UnmappedGuids, bSkipped, Pending.RepFlags, FieldCache, ESkipRpcBehavior::NeverSkip);
-
-			ensureMsgf(UnmappedGuids.IsEmpty(), TEXT("%hs: Servers are expected to never have UnmappedGuids"), __func__);
-			ensureMsgf(!bSkipped, TEXT("%hs: We should never skip an RPC when requesting NeverSkip"), __func__);
-
-			UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT(""));
-			AutoRTFM::PopOnAbortHandler(&Pending);
-		}
-
-		if (!bSuccess)
-		{
-			FString FunctionName = FieldCache ? FieldCache->Field.GetName() : TEXT("Unknown");
-
-			const bool bDemoMode = Connection->IsInternalAck();
-			if (!bDemoMode)
-			{
-				// Close our connection and abort rpcs as things are invalid
-				UE_LOG(LogNet, Error, TEXT("%hs: Failed executing delayed RPC %s on Object %s, closing connection!"), __func__, *FunctionName, *Object->GetFullName());
-
-				Connection->Close();
-				return;
-			}
-			else
-			{
-				UE_LOG(LogNet, Warning, TEXT("%hs: Failed executing delayed RPC %s on Object %s, skipping RPC!"), __func__, *FunctionName, *Object->GetFullName());
-			}
-		}
 	}
+
+	UE::RemoteExecutor::EnqueueWorkList(Object->GetFName(), true, TransactionsToEnqueue);
 }
 
 void FObjectReplicator::QueuePropertyRepNotify(

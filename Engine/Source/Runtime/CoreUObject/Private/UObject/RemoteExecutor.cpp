@@ -52,6 +52,27 @@ FArchive& operator<<(FArchive& Ar, FRemoteTransactionId& Id)
 	return Ar;
 }
 
+struct FRemoteExecutorWorkList
+{
+	// bWorking is false until the executor starts working on it
+	bool bWorking = false;
+
+	FName Name;
+	FRemoteWorkPriority Priority;
+	bool bIsTransactional = false;
+
+	TArray<TFunction<void(void)>> PendingWork;
+
+	void Reset()
+	{
+		bWorking = false;
+		Name = FName{};
+		Priority = FRemoteWorkPriority{};
+		bIsTransactional = false;
+		PendingWork.Empty();
+	}
+};
+
 struct FRemoteExecutorWork
 {
 	FName Name;
@@ -68,6 +89,10 @@ struct FRemoteExecutorWork
 	
 	bool bRequiresMultiServerCommit = false;
 	FString RequiresMultiServerCommitReason;
+
+    // for work that belongs to a work list, this lets 
+	// us find the worklist in order to enqueue the next item
+	int32 WorkListIndex = INDEX_NONE;
 };
 
 class FRemoteExecutor
@@ -77,6 +102,7 @@ class FRemoteExecutor
 	uint32 NextTransactionRequestId = 0;
 
 	TArray<FRemoteExecutorWork> PendingWorks;
+	TArray<FRemoteExecutorWorkList> PendingWorkLists;
 
 	// GRemoteExecutorForcedNetPumpIterationCount controls how many iterations
 	// we're allowed to go before we unconditionally try to pump the network
@@ -114,14 +140,15 @@ public:
 		return FRemoteTransactionId((RawRequestId++ % 0x800000u) + 1000u);
 	}
 
-	void EnqueueWork(FName WorkName, FRemoteWorkPriority InWorkPriority, bool bIsTransactional, const TFunction<void(void)>& InWork)
+	void EnqueueWork(FName InWorkName, FRemoteWorkPriority InWorkPriority, bool bIsTransactional, int32 InWorkListIndex, const TFunction<void(void)>& InWork)
 	{
 		FRemoteExecutorWork& NewWork = PendingWorks.Emplace_GetRef();
-		NewWork.Name = WorkName;
+		NewWork.Name = InWorkName;
 		NewWork.Priority = InWorkPriority;
 		NewWork.Work = InWork;
 		NewWork.bIsTransactional = bIsTransactional;
 		NewWork.RequestId = GenerateNextTransactionId();
+		NewWork.WorkListIndex = InWorkListIndex;
 
 		if (bIsTransactional)
 		{
@@ -129,14 +156,59 @@ public:
 		}
 	}
 
+	void EnqueueWorkList(FName WorkName, FRemoteWorkPriority InWorkPriority, bool bIsTransactional, const TArray<TFunction<void(void)>>& InWorkList)
+	{
+		FRemoteExecutorWorkList& NewWorkList = PendingWorkLists.Emplace_GetRef();
+
+		NewWorkList.Name = WorkName;
+		NewWorkList.Priority = InWorkPriority;
+		NewWorkList.bIsTransactional = bIsTransactional;
+		NewWorkList.PendingWork = InWorkList;
+	}
+
 	void ExecutePendingWork()
 	{
 		check(ExecutingWork == nullptr);
 
-		if (PendingWorks.Num() > 0)
+		if ((PendingWorks.Num() > 0) || (PendingWorkLists.Num() > 0))
 		{
-			UE_LOG(LogRemoteExec, VeryVerbose, TEXT("ExecutePendingWork BEGIN with %d enqueued work"), PendingWorks.Num());
+			UE_LOG(LogRemoteExec, VeryVerbose, TEXT("ExecutePendingWork BEGIN with %d work items and %d work lists"), PendingWorks.Num(), PendingWorkLists.Num());
 		}
+
+		auto EnqueueFirstWorkFromList = [this](int32 WorkListIndex) -> void
+			{
+				if (WorkListIndex != INDEX_NONE)
+				{
+					FRemoteExecutorWorkList& WorkList = PendingWorkLists[WorkListIndex];
+
+					// is bWorking is already true then we already have work enqueued from this list
+					if (!WorkList.bWorking)
+					{
+						WorkList.bWorking = true;
+
+						if (WorkList.PendingWork.Num() > 0)
+						{
+							EnqueueWork(WorkList.Name, WorkList.Priority, WorkList.bIsTransactional, WorkListIndex, WorkList.PendingWork[0]);
+							WorkList.PendingWork.RemoveAt(0, EAllowShrinking::No);
+						}
+					}
+				}
+			};
+
+		auto EnqueueNextWorkFromList = [this](int32 WorkListIndex) -> void
+			{
+				if (WorkListIndex != INDEX_NONE)
+				{
+					FRemoteExecutorWorkList& WorkList = PendingWorkLists[WorkListIndex];
+					check(WorkList.bWorking);
+
+					if (WorkList.PendingWork.Num() > 0)
+					{
+						EnqueueWork(WorkList.Name, WorkList.Priority, WorkList.bIsTransactional, WorkListIndex, WorkList.PendingWork[0]);
+						WorkList.PendingWork.RemoveAt(0, EAllowShrinking::No);
+					}
+				}
+			};
 
 		double LastStallPrintTime = FPlatformTime::Seconds();
 
@@ -197,6 +269,12 @@ public:
 				}
 
 				continue;
+			}
+
+			// enqueue the first work item from any new work lists
+			for (int32 WorkListIndex = 0; WorkListIndex < PendingWorkLists.Num(); WorkListIndex++)
+			{
+				EnqueueFirstWorkFromList(WorkListIndex);
 			}
 
 			// subsystem ticking
@@ -625,6 +703,7 @@ public:
 						UE::RemoteExecutor::OnTransactionReleasedDelegate.Broadcast(ExecutingWork->RequestId);
 
 						// remove this work from the list and do not increment PendingWorkIndex
+						EnqueueNextWorkFromList(ExecutingWork->WorkListIndex);
 						PendingWorks.RemoveAt(PendingWorkIndex, EAllowShrinking::No);
 					}
 					else
@@ -639,6 +718,7 @@ public:
 					ExecutingWork->Work();
 
 					// remove this work from the list and do not increment PendingWorkIndex
+					EnqueueNextWorkFromList(ExecutingWork->WorkListIndex);
 					PendingWorks.RemoveAt(PendingWorkIndex, EAllowShrinking::No);
 				}
 
@@ -652,6 +732,8 @@ public:
 				}
 			}
 		}
+
+		PendingWorkLists.Empty();
 	}
 };
 
@@ -662,7 +744,7 @@ void ExecuteTransactionalInternal(FName WorkName, FRemoteWorkPriority InWorkPrio
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	check(!AutoRTFM::IsClosed());
 
-	UE::RemoteExecutor::EnqueueWorkWithExplicitPriority(WorkName, InWorkPriority, true, [&InWork]() { InWork(); });
+	GRemoteExecutor.EnqueueWork(WorkName, InWorkPriority, true, INDEX_NONE, [&InWork]() { InWork(); });
 	UE::RemoteExecutor::ExecutePendingWork();
 #else
 	InWork();
@@ -955,11 +1037,7 @@ void ExecutePendingWork()
 
 void ExecuteTransactionalWithExplicitPriority(FName WorkName, FRemoteWorkPriority WorkPriority, const TFunctionRef<void(void)>& Work)
 {
-#if UE_WITH_REMOTE_OBJECT_HANDLE
 	ExecuteTransactionalInternal(WorkName, WorkPriority, Work);
-#else
-	Work();
-#endif
 }
 
 void ExecuteTransactional(FName WorkName, const TFunctionRef<void(void)>& Work)
@@ -971,7 +1049,7 @@ void ExecuteTransactional(FName WorkName, const TFunctionRef<void(void)>& Work)
 void EnqueueWorkWithExplicitPriority(FName WorkName, FRemoteWorkPriority WorkPriority, bool bIsTransactional, const TFunction<void(void)>& InWork)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	GRemoteExecutor.EnqueueWork(WorkName, WorkPriority, bIsTransactional, InWork);
+	GRemoteExecutor.EnqueueWork(WorkName, WorkPriority, bIsTransactional, INDEX_NONE, InWork);
 #else
 	InWork();
 #endif
@@ -979,9 +1057,27 @@ void EnqueueWorkWithExplicitPriority(FName WorkName, FRemoteWorkPriority WorkPri
 
 void EnqueueWork(FName WorkName, bool bIsTransactional, const TFunction<void(void)>& InWork)
 {
-	check(!AutoRTFM::IsClosed());
 	FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(FRemoteServerId::GetLocalServerId(), GRemoteExecutor.GenerateNextTransactionId());
 	EnqueueWorkWithExplicitPriority(WorkName, RootWorkPriority, bIsTransactional, InWork);
+}
+
+void EnqueueWorkListWithExplicitPriority(FName WorkName, FRemoteWorkPriority WorkPriority, bool bIsTransactional, const TArray<TFunction<void(void)>>& InWorkList)
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	GRemoteExecutor.EnqueueWorkList(WorkName, WorkPriority, bIsTransactional, InWorkList);
+#else
+	for(int32 WorkIndex = 0; WorkIndex < InWorkList.Num(); WorkIndex++)
+	{
+		const TFunction<void(void)>& Work = InWorkList[WorkIndex];
+		Work();
+	}
+#endif
+}
+
+void EnqueueWorkList(FName WorkName, bool bIsTransactional, const TArray<TFunction<void(void)>>& InWorkList)
+{
+	FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(FRemoteServerId::GetLocalServerId(), GRemoteExecutor.GenerateNextTransactionId());
+	EnqueueWorkListWithExplicitPriority(WorkName, RootWorkPriority, bIsTransactional, InWorkList);
 }
 
 } // namespace UE::RemoteExecutor

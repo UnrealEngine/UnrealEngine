@@ -2783,7 +2783,7 @@ void UNetDriver::PostTickDispatch()
 
 			for (FObjectReplicator* Replicator : TransactingReplicators)
 			{
-				static const FName WorkName { __func__ };
+				static const FName WorkName { TEXT("EnqueuePendingTransactionalRPCs") };
 				constexpr bool bIsTransactional = true;
 				UE::RemoteExecutor::EnqueueWork(WorkName, bIsTransactional, [Replicator, &TransactingReplicators]()
 				{
@@ -2800,10 +2800,10 @@ void UNetDriver::PostTickDispatch()
 							UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT("Commit"));
 						};
 
-						Replicator->ExecutePendingTransactionalRPCs();
-					}
+						Replicator->EnqueuePendingTransactionalRPCs();
 
-					TransactingReplicators.Remove(Replicator);
+						TransactingReplicators.Remove(Replicator);
+					}
 				});
 			}
 
