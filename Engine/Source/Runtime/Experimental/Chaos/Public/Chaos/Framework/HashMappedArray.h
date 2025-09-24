@@ -95,7 +95,7 @@ namespace Chaos::Private
 		}
 
 		// Add an element with the specified ID to the map. Asserts if an Element with the same ID is already in the map.
-		FORCEINLINE void Add(const FIDType ID, const FElementType& Element)
+		FORCEINLINE FElementType& Add(const FIDType ID, const FElementType& Element)
 		{
 			checkSlow(Find(ID) == nullptr);
 
@@ -103,13 +103,15 @@ namespace Chaos::Private
 			const FHashType Key = FTraits::GetIDHash(ID);
 
 			HashTable.Add(Key, Index);
+
+			return Elements[Index];
 		}
 
 		// Add an element with the specified ID to the map. 
 		// NOTE: since your element type will also need to contain the ID, you usually have to pass the ID twice
 		// to emplace, which is a little annoying, but shouldn't affect much.
 		template <typename... ArgsType>
-		FORCEINLINE void Emplace(const FIDType ID, ArgsType&&... Args)
+		FORCEINLINE FElementType& Emplace(const FIDType ID, ArgsType&&... Args)
 		{
 			checkSlow(Find(ID) == nullptr);
 
@@ -117,6 +119,8 @@ namespace Chaos::Private
 			const FHashType Key = FTraits::GetIDHash(ID);
 
 			HashTable.Add(Key, Index);
+
+			return Elements[Index];
 		}
 
 		void Remove(const FIDType ID)
