@@ -8,6 +8,25 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MoverSimulationTypes)
 
+namespace DefaultModeNames
+{
+	const FName Walking = TEXT("Walking");
+	const FName Falling = TEXT("Falling");
+	const FName Flying  = TEXT("Flying");
+	const FName Swimming  = TEXT("Swimming");
+}
+
+namespace CommonBlackboard
+{
+	const FName LastFloorResult = TEXT("LastFloor");
+	const FName LastWaterResult = TEXT("LastWater");
+	const FName LastFoundDynamicMovementBase = TEXT("LastFoundDynamicMovementBase");
+	const FName LastAppliedDynamicMovementBase = TEXT("LastAppliedDynamicMovementBase");
+	const FName TimeSinceSupported = TEXT("TimeSinceSupported");
+
+	const FName LastModeChangeRecord = TEXT("LastModeChangeRecord");
+}
+
 UScriptStruct* FMoverSimulationEventData::GetScriptStruct() const
 {
 	checkf(false, TEXT("%hs is being called erroneously. This must be overridden in derived types!"), __FUNCTION__);
