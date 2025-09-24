@@ -256,6 +256,8 @@ bool VTask::CancelChildren(FRunningContext Context)
 
 void VTask::Terminate(FAllocationContext Context)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 	// The logic for unhooking this task from the parent task's list of child tasks is unimplemented.
 	// If we need to support terminating a sub-task in the future, we would need to update the parent
 	// to remove this child task from its list of children.
@@ -272,18 +274,30 @@ void VTask::Terminate(FAllocationContext Context)
 
 void VTask::TerminateRecursively(FAllocationContext Context)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+
 	V_DIE_IF(TaskGroup); // Only top-level tasks should be associated with a task group.
 
 	Phase = EPhase::Canceled;
 
-	// Resetting the task frames will allow objects associated with the terminated task to be GCed sooner.
+	// If anything was awaiting this task's completion, now is the time!
+	// This loop is structured similarly to ExecNativeAwaits, but the hooks are invoked non-transactionally.
+	while (NativeAwaitsHead)
+	{
+		VTaskNativeHook& Hook = *NativeAwaitsHead;
+		NativeAwaitsHead.Set(Context, Hook.Next.Get());
+		Hook.Invoke(Context, this);
+	}
+	NativeAwaitsTail.Reset();
+
+	// Resetting the task fields will allow objects associated with the terminated task to be GCed sooner.
 	ResumeFrame.Reset();
 	ResumePC = nullptr;
 	YieldFrame.Reset();
 	YieldPC = nullptr;
-
-	// TODO: Clear NativeDefer. Run and clear the NativeAwaits. Clear ResumeSlot (it points into ResumeFrame).
-	//       Clear YieldTask (it can indirectly keep some of the same things alive as YieldFrame). #jira SOL-8357
+	NativeDefer.Reset();
+	ResumeSlot.Reset();
+	YieldTask.Reset();
 
 	for (VTask* Child = LastChild.Get(); Child; Child = Child->Prev.Get())
 	{

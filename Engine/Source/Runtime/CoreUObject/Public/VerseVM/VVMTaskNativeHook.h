@@ -24,9 +24,13 @@ struct VTaskNativeHook : VCell
 	TWriteBarrier<VTaskNativeHook> Next;
 
 	// The lambda can be mutable, therefore invocation is not const
-	void InvokeTransactionally(FAllocationContext Context, VTask* Task)
+	void Invoke(FAllocationContext Context, VTask* Task)
 	{
 		Invoker(Context, this, Task);
+	}
+	void InvokeTransactionally(FAllocationContext Context, VTask* Task)
+	{
+		TransactionalInvoker(Context, this, Task);
 	}
 
 	// WARNING 1: The destructor of the lambda passed in must be thread safe since it can be invoked on the GC thread
@@ -49,9 +53,10 @@ protected:
 	using InvokerType = void (*)(FAllocationContext, VTaskNativeHook*, VTask*);
 	using DestructorType = void (*)(VTaskNativeHook*);
 
-	VTaskNativeHook(FAllocationContext Context, InvokerType InInvoker, DestructorType InDestructor)
+	VTaskNativeHook(FAllocationContext Context, InvokerType InInvoker, InvokerType InTransactionalInvoker, DestructorType InDestructor)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 		, Invoker(InInvoker)
+		, TransactionalInvoker(InTransactionalInvoker)
 		, Destructor(InDestructor)
 	{
 	}
@@ -66,6 +71,7 @@ protected:
 
 private:
 	InvokerType Invoker;
+	InvokerType TransactionalInvoker;
 	DestructorType Destructor;
 };
 
@@ -78,16 +84,15 @@ struct AUTORTFM_INFER TTaskNativeHookClosed : VTaskNativeHook
 	TTaskNativeHookClosed(FAllocationContext Context, FunctorTypeDecayed&& InFunc)
 		: VTaskNativeHook(
 			Context,
-			[](FAllocationContext Context, VTaskNativeHook* This, VTask* Task) {
+			/*InInvoker*/ [](FAllocationContext Context, VTaskNativeHook* This, VTask* Task) { static_cast<TTaskNativeHookClosed*>(This)->Func(Context, Task); },
+			/*InTransactionalInvoker*/ [](FAllocationContext Context, VTaskNativeHook* This, VTask* Task) {
 				AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] {
 					static_cast<TTaskNativeHookClosed*>(This)->Func(Context, Task);
 				});
-				V_DIE_UNLESS(Status == AutoRTFM::EContextStatus::OnTrack);
-			},
-			[](VTaskNativeHook* This) {
+				V_DIE_UNLESS(Status == AutoRTFM::EContextStatus::OnTrack); },
+			/*InDestructor*/ [](VTaskNativeHook* This) {
 				// Destroy only what's not already contained in the base class
-				static_cast<TTaskNativeHookClosed*>(This)->Func.~FunctorTypeDecayed();
-			})
+				static_cast<TTaskNativeHookClosed*>(This)->Func.~FunctorTypeDecayed(); })
 		, Func(Forward<FunctorTypeDecayed>(InFunc))
 	{
 	}
@@ -104,13 +109,11 @@ struct AUTORTFM_INFER TTaskNativeHookOpen : VTaskNativeHook
 	TTaskNativeHookOpen(FAllocationContext Context, FunctorTypeDecayed&& InFunc)
 		: VTaskNativeHook(
 			Context,
-			[](FAllocationContext Context, VTaskNativeHook* This, VTask* Task) {
-				static_cast<TTaskNativeHookOpen*>(This)->Func(Context, Task);
-			},
-			[](VTaskNativeHook* This) {
+			/*InInvoker*/ [](FAllocationContext Context, VTaskNativeHook* This, VTask* Task) { static_cast<TTaskNativeHookOpen*>(This)->Func(Context, Task); },
+			/*InTransactionalInvoker*/ [](FAllocationContext Context, VTaskNativeHook* This, VTask* Task) { static_cast<TTaskNativeHookOpen*>(This)->Func(Context, Task); },
+			/*InDestructor*/ [](VTaskNativeHook* This) {
 				// Destroy only what's not already contained in the base class
-				static_cast<TTaskNativeHookOpen*>(This)->Func.~FunctorTypeDecayed();
-			})
+				static_cast<TTaskNativeHookOpen*>(This)->Func.~FunctorTypeDecayed(); })
 		, Func(Forward<FunctorTypeDecayed>(InFunc))
 	{
 	}

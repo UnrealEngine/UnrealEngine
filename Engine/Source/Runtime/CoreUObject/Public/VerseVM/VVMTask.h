@@ -98,7 +98,7 @@ struct VTask : VValueObject
 	/**
 	 * Terminates this task and all of its child sub-tasks. This immediately sets their phase to canceled.
 	 * This is only safe if we are in the process of unwinding the stack, or the stack is already empty.
-	 * This is not done transactionally and cannot be rolled back.
+	 * Only a top-level task should be terminated. This is not done transactionally and cannot be rolled back.
 	 */
 	COREUOBJECT_API void Terminate(FAllocationContext Context);
 
