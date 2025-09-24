@@ -67,6 +67,10 @@ bool IsViewModeSupported(EViewModeIndex InViewModeIndex)
 	case VMI_Lit:
 	case VMI_BrushWireframe:
 	case VMI_CollisionVisibility:
+	case VMI_Clay:
+	case VMI_Zebra:
+	case VMI_FrontBackFace:
+	case VMI_RandomColor:
 		return true;
 	default:
 		return false;
