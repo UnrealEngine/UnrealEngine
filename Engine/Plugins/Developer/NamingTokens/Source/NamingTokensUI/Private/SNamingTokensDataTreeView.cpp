@@ -331,34 +331,33 @@ void SNamingTokenDataTreeViewWidget::FilterTreeItems(const FString& InFilterText
 	}
 }
 
-void SNamingTokenDataTreeViewWidget::ForwardKeyEventForNavigation(const FKeyEvent& InKeyEvent)
+bool SNamingTokenDataTreeViewWidget::ForwardKeyEventForNavigation(const FKeyEvent& InKeyEvent)
 {
 	check(TreeView.IsValid());
 
-	if (InKeyEvent.GetKey() == EKeys::Tab || InKeyEvent.GetKey() == EKeys::Enter)
+	const FKey Key = InKeyEvent.GetKey();
+	if (Key == EKeys::Tab || Key == EKeys::Enter)
 	{
 		FinalizeSelection(GetSelectedItem());
-		return;
+		return true;
 	}
 	
 	const EUINavigation Direction = FSlateApplicationBase::Get().GetNavigationDirectionFromKey(InKeyEvent);
-	if (Direction != EUINavigation::Invalid)
+	switch (Direction)
 	{
-		int32 NewIndex = CurrentSelectionIndex;
-		if (Direction == EUINavigation::Down)
-		{
-			NewIndex++;
-		}
-		else if (Direction == EUINavigation::Up)
-		{
+		case EUINavigation::Down:
+			SetItemFromIndex(CurrentSelectionIndex + 1);
+			return true;
+		case EUINavigation::Up:
 			if (CurrentSelectionIndex > 0)
 			{
-				NewIndex--;
+				SetItemFromIndex(CurrentSelectionIndex - 1);
 			}
-		}
-
-		SetItemFromIndex(NewIndex);
+			return true;
+		default:
+			break;
 	}
+	return false;
 }
 
 FNamingTokenDataTreeItemPtr SNamingTokenDataTreeViewWidget::GetSelectedItem() const

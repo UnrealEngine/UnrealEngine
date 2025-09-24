@@ -358,19 +358,14 @@ void SNamingTokensEditableTextBox::OnFocusChanging(const FWeakWidgetPath& Previo
 
 FReply SNamingTokensEditableTextBox::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
-	const FKey Key = InKeyEvent.GetKey();
-	if (Key == EKeys::Escape && EditableText->HasKeyboardFocus())
+	if (InKeyEvent.GetKey() == EKeys::Escape && EditableText->HasKeyboardFocus())
 	{
 		// Clear focus
 		return FReply::Handled().SetUserFocus(SharedThis(this), EFocusCause::Cleared);
 	}
-	if (DropdownAnchor.IsValid() && DropdownAnchor->IsOpen() && FilterWidget.IsValid())
-	{
-		FilterWidget->ForwardKeyEventForNavigation(InKeyEvent);
-		// Set focus back to the editable text so the user can keep typing.
-		return FReply::Handled().SetUserFocus(EditableText.ToSharedRef(), EFocusCause::OtherWidgetLostFocus);
-	}
-
+	// Other keydown events for navigation need to be handled in the SMultiLineEditableText callback OnEditableTextKeyDown,
+	// because this callback will not always fire if bMultiline is true.
+	
 	return FReply::Unhandled();
 }
 
@@ -690,9 +685,30 @@ FReply SNamingTokensEditableTextBox::OnEditableTextKeyChar(const FGeometry& MyGe
 {
 	if (InCharacterEvent.GetCharacter() == TEXT('{'))
 	{
+		// Create a closing bracket.
 		const FTextLocation FilterCursorLocation = EditableText->GetCursorLocation();
 		EditableText->InsertTextAtCursor(TEXT("}"));
 		EditableText->GoTo(FilterCursorLocation);
+	}
+	else if (InCharacterEvent.GetCharacter() == TEXT('}'))
+	{
+		// If we are manually typing the closing bracket, and we already have one, simply move the cursor
+		// to after the pre-existing closing bracket instead.
+		const FTextLocation CursorLocation = EditableText->GetCursorLocation();
+		
+		FString Line;
+		EditableText->GetTextLine(CursorLocation.GetLineIndex(), Line);
+		// Make sure we're not already at the end of the text line.
+		if (CursorLocation.GetOffset() < Line.Len())
+		{
+			const TCHAR NextCharacter = EditableText->GetCharacterAt(CursorLocation);
+			if (NextCharacter == TEXT('}'))
+			{
+				const FTextLocation NextCursorLocation(CursorLocation.GetLineIndex(), CursorLocation.GetOffset() + 1);
+				EditableText->GoTo(NextCursorLocation);
+				return FReply::Handled();
+			}
+		}
 	}
 	
 	return FReply::Unhandled();
@@ -715,7 +731,14 @@ FReply SNamingTokensEditableTextBox::OnEditableTextKeyDown(const FGeometry& MyGe
 		// Use a timer to ensure our updated text is submitted before we check cursor location.
 		OpenOrCloseSuggestionDropdownNextTick();
 	}
-
+	
+	if (DropdownAnchor.IsValid() && DropdownAnchor->IsOpen() && FilterWidget.IsValid()
+		&& FilterWidget->ForwardKeyEventForNavigation(InKeyEvent))
+	{
+		// Set focus back to the editable text so the user can keep typing.
+		return FReply::Handled().SetUserFocus(EditableText.ToSharedRef(), EFocusCause::OtherWidgetLostFocus);
+	}
+	
 	return FReply::Unhandled();
 }
 
