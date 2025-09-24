@@ -192,6 +192,8 @@ public:
 
 	void SetVelocity(const FSolverVec3& InVelocity) { Velocity = InVelocity; }
 
+	const FSolverVec3& GetVelocity() const { return Velocity; }
+
 	TConstArrayView<TVector<int32, 3>> GetElements() const { return TConstArrayView<TVector<int32, 3>>(Elements); }
 	TConstArrayView<FSolverVec3> GetForces() const { return TConstArrayView<FSolverVec3>(Forces); }
 
