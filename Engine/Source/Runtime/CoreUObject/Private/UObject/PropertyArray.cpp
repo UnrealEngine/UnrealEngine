@@ -1340,12 +1340,30 @@ EConvertFromTypeResult FArrayProperty::ConvertFromType(const FPropertyTag& Tag, 
 	FUObjectSerializeContext* Context = FUObjectThreadContext::Get().GetSerializeContext();
 	FStructuredArchive::FStream ValueStream = Slot.EnterStream();
 
-	EConvertFromTypeResult ConvertResult = Inner->ConvertFromType(InnerPropertyTag, ValueStream.EnterElement(), ScriptArrayHelper.GetRawPtr(0), DefaultsStruct, nullptr);
+	TOptional<FBoolProperty> InnerBool;
+	if (InnerPropertyTag.Type == NAME_BoolProperty)
+	{
+		// ConvertFromType expects a bool value to be stored on the property tag.
+		// Call SerializeItem to populate BoolVal before calling ConvertFromType.
+		InnerBool.Emplace(this, GetFName(), RF_NoFlags);
+	}
+
+	FStructuredArchive::FSlot FirstElementSlot = ValueStream.EnterElement();
+	if (InnerBool)
+	{
+		InnerBool->SerializeItem(FirstElementSlot, &InnerPropertyTag.BoolVal, nullptr);
+	}
+	EConvertFromTypeResult ConvertResult = Inner->ConvertFromType(InnerPropertyTag, FirstElementSlot, ScriptArrayHelper.GetRawPtr(0), DefaultsStruct, nullptr);
 	if (ConvertResult == EConvertFromTypeResult::Converted || ConvertResult == EConvertFromTypeResult::Serialized)
 	{
 		for (int32 ElementIndex = 1; ElementIndex < ElementCount; ++ElementIndex)
 		{
-			ConvertResult = Inner->ConvertFromType(InnerPropertyTag, ValueStream.EnterElement(), ScriptArrayHelper.GetRawPtr(ElementIndex), DefaultsStruct, nullptr);
+			FStructuredArchive::FSlot ElementSlot = ValueStream.EnterElement();
+			if (InnerBool)
+			{
+				InnerBool->SerializeItem(ElementSlot, &InnerPropertyTag.BoolVal, nullptr);
+			}
+			ConvertResult = Inner->ConvertFromType(InnerPropertyTag, ElementSlot, ScriptArrayHelper.GetRawPtr(ElementIndex), DefaultsStruct, nullptr);
 			check(ConvertResult == EConvertFromTypeResult::Converted || ConvertResult == EConvertFromTypeResult::Serialized);
 		}
 		return ConvertResult;
