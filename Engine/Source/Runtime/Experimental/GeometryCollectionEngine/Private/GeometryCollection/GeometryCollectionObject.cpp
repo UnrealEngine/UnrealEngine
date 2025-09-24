@@ -115,6 +115,7 @@ UGeometryCollection::UGeometryCollection(const FObjectInitializer& ObjectInitial
 	, bStripRenderDataOnCook(false)
 	, EnableNanite(false)
 	, bEnableNaniteFallback(false)
+	, NaniteMinimumResidencyInKB(0)
 #if WITH_EDITORONLY_DATA
 	, CollisionType_DEPRECATED(ECollisionTypeEnum::Chaos_Volumetric)
 	, ImplicitType_DEPRECATED(EImplicitTypeEnum::Chaos_Implicit_Convex)
@@ -1499,7 +1500,15 @@ void UGeometryCollection::RebuildRenderData()
 		}
 
 		// Create new RenderData and initialize render resources (happens on render thread).
-		RenderData = FGeometryCollectionRenderData::Create(*GetGeometryCollection(), EnableNanite, bEnableNaniteFallback, bUseFullPrecisionUVs, bConvertVertexColorsToSRGB);
+		FGeometryCollectionRenderData::FCreateDesc CreateDesc = {
+			.bEnableNanite = EnableNanite,
+			.bEnableNaniteFallback = bEnableNaniteFallback,
+			.bUseFullPrecisionUVs = bUseFullPrecisionUVs,
+			.bConvertVertexColorsToSRGB = bConvertVertexColorsToSRGB,
+			.NaniteMinimumResidencyInKB = NaniteMinimumResidencyInKB
+		};
+
+		RenderData = FGeometryCollectionRenderData::Create(*GetGeometryCollection(), CreateDesc);
 		InitResources();
 
 		PropagateMarkDirtyToComponents();
@@ -1892,6 +1901,11 @@ void UGeometryCollection::PostEditChangeProperty(struct FPropertyChangedEvent& P
 			bRebuildRenderData = true;
 		}
 		else if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UGeometryCollection, bEnableNaniteFallback))
+		{
+			bDoInvalidateCollection = true;
+			bRebuildRenderData = true;
+		}
+		else if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UGeometryCollection, NaniteMinimumResidencyInKB))
 		{
 			bDoInvalidateCollection = true;
 			bRebuildRenderData = true;

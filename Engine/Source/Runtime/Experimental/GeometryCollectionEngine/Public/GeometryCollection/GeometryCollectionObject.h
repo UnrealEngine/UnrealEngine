@@ -635,6 +635,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Nanite", Meta = (EditCondition = "EnableNanite"))
 	bool bEnableNaniteFallback;
 
+	/**
+	 * How much of the nanite resource should always be resident (In KB). Approximate due to paging. 0: Minimum size (single page). MAX_uint32: Entire mesh.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Nanite", Meta = (EditCondition = "EnableNanite", DisplayName = "Nanite Minimum Residency"))
+	uint32 NaniteMinimumResidencyInKB;
+
 	UFUNCTION(BlueprintCallable, Category = "Rendering")
 	GEOMETRYCOLLECTIONENGINE_API void SetConvertVertexColorsToSRGB(bool bValue);
 

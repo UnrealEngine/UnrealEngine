@@ -160,7 +160,7 @@ struct FGeometryCollectionBuiltMeshData
 };
 
 /** Get the data needed to build render data from a Geometry Collection. */
-bool BuildMeshDataFromGeometryCollection(FGeometryCollection& InCollection, FGeometryCollectionBuiltMeshData& OutMeshData, bool bConvertVertexColorsToSRGB)
+bool BuildMeshDataFromGeometryCollection(FGeometryCollection& InCollection, FGeometryCollectionRenderData::FCreateDesc const& InDesc, FGeometryCollectionBuiltMeshData& OutMeshData)
 {
 	// Vertices Group
 	const TManagedArray<FVector3f>& VertexArray = InCollection.Vertex;
@@ -244,7 +244,7 @@ bool BuildMeshDataFromGeometryCollection(FGeometryCollection& InCollection, FGeo
 
 				if (bHasColors)
 				{
-					BuildVertexData.Color[DestVertexStart + VertexIndex] = ColorArray[VertexStart + VertexIndex].ToFColor(bConvertVertexColorsToSRGB /* sRGB */);
+					BuildVertexData.Color[DestVertexStart + VertexIndex] = ColorArray[VertexStart + VertexIndex].ToFColor(InDesc.bConvertVertexColorsToSRGB /* sRGB */);
 				}
 
 				for (int32 TexCoord = 0; TexCoord < NumTexCoords; ++TexCoord)
@@ -604,7 +604,7 @@ FBoxSphereBounds BuildPreSkinnedBounds(FGeometryCollection& InCollection)
 	return bBoundsInit ? FBoxSphereBounds(PreSkinnedBounds) : FBoxSphereBounds(ForceInit);
 }
 
-void CreateMeshData(FGeometryCollection& InCollection, FGeometryCollectionBuiltMeshData const& InMeshData, bool bInUseFullPrecisionUVs, FGeometryCollectionRenderData& OutRenderData)
+void CreateMeshData(FGeometryCollectionBuiltMeshData const& InMeshData, FGeometryCollectionRenderData::FCreateDesc const& InDesc, FGeometryCollectionRenderData& OutRenderData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FGeometryCollectionRenderData::CreateMeshData);
 
@@ -618,7 +618,7 @@ void CreateMeshData(FGeometryCollection& InCollection, FGeometryCollectionBuiltM
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FGeometryCollectionRenderData::BufferInit);
 		OutRenderData.MeshResource.PositionVertexBuffer.Init(VertexView);
-		OutRenderData.MeshResource.StaticMeshVertexBuffer.SetUseFullPrecisionUVs(bInUseFullPrecisionUVs);
+		OutRenderData.MeshResource.StaticMeshVertexBuffer.SetUseFullPrecisionUVs(InDesc.bUseFullPrecisionUVs);
 		OutRenderData.MeshResource.StaticMeshVertexBuffer.Init(VertexView);
 		OutRenderData.MeshResource.ColorVertexBuffer.Init(VertexView);
 		OutRenderData.MeshResource.BoneMapVertexBuffer.Init(InMeshData.BonesPerVertex);
@@ -635,7 +635,7 @@ void CreateMeshData(FGeometryCollection& InCollection, FGeometryCollectionBuiltM
 	OutRenderData.MeshDescription.SubSections = MoveTemp(SectionData.SubSections);
 }
 
-void CreateNaniteData(FGeometryCollectionBuiltMeshData&& InMeshData, FGeometryCollectionRenderData& OutRenderData)
+void CreateNaniteData(FGeometryCollectionBuiltMeshData&& InMeshData, FGeometryCollectionRenderData::FCreateDesc const& InDesc, FGeometryCollectionRenderData& OutRenderData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FGeometryCollectionRenderData::CreateNaniteData);
 
@@ -643,7 +643,7 @@ void CreateNaniteData(FGeometryCollectionBuiltMeshData&& InMeshData, FGeometryCo
 
 	FMeshNaniteSettings NaniteSettings = {};
 	NaniteSettings.bEnabled = true;
-	NaniteSettings.TargetMinimumResidencyInKB = 0;	// Default to smallest possible, which is a single page
+	NaniteSettings.TargetMinimumResidencyInKB = InDesc.NaniteMinimumResidencyInKB;
 	NaniteSettings.KeepPercentTriangles = 1.0f;
 	NaniteSettings.TrimRelativeError = 0.0f;
 	NaniteSettings.FallbackPercentTriangles = 1.0f; // 100% - no reduction
@@ -675,23 +675,23 @@ void CreateNaniteData(FGeometryCollectionBuiltMeshData&& InMeshData, FGeometryCo
 	}
 }
 
-TUniquePtr<FGeometryCollectionRenderData> FGeometryCollectionRenderData::Create(FGeometryCollection& InCollection, bool bInEnableNanite, bool bInEnableNaniteFallback, bool bInUseFullPrecisionUVs, bool bConvertVertexColorsToSRGB)
+TUniquePtr<FGeometryCollectionRenderData> FGeometryCollectionRenderData::Create(FGeometryCollection& InCollection, FCreateDesc const& InDesc)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FGeometryCollectionRenderData::Create);
 
 	TUniquePtr<FGeometryCollectionRenderData> RenderData = MakeUnique<FGeometryCollectionRenderData>();
 
 	FGeometryCollectionBuiltMeshData MeshBuildData;
-	if (BuildMeshDataFromGeometryCollection(InCollection, MeshBuildData, bConvertVertexColorsToSRGB))
+	if (BuildMeshDataFromGeometryCollection(InCollection, InDesc, MeshBuildData))
 	{
-		if (!bInEnableNanite || bInEnableNaniteFallback)
+		if (!InDesc.bEnableNanite || InDesc.bEnableNaniteFallback)
 		{
-			CreateMeshData(InCollection, MeshBuildData, bInUseFullPrecisionUVs, *RenderData.Get());
+			CreateMeshData(MeshBuildData, InDesc, *RenderData.Get());
 		}
 
-		if (bInEnableNanite)
+		if (InDesc.bEnableNanite)
 		{
-			CreateNaniteData(MoveTemp(MeshBuildData), *RenderData.Get());
+			CreateNaniteData(MoveTemp(MeshBuildData), InDesc, *RenderData.Get());
 		}
 
 		RenderData->PreSkinnedBounds = BuildPreSkinnedBounds(InCollection);
