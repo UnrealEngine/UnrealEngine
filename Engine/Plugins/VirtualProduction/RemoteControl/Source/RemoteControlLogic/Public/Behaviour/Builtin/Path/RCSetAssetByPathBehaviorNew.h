@@ -73,8 +73,8 @@ struct FRCSetAssetPathNew
 struct FRCSetAssetByPathBehaviorNewPathElement
 {
 	FString Path;
-	bool bIsController = false;
 	URCVirtualPropertyBase* Controller = nullptr;
+	FName ControllerName = NAME_None;
 	bool bIsError = false;
 };
 

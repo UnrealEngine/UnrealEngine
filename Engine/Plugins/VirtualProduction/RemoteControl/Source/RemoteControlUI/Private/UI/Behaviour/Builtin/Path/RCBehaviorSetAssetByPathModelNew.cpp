@@ -224,7 +224,7 @@ void FRCSetAssetByPathBehaviorModelNew::RefreshPreview() const
 
 	for (const FRCSetAssetByPathBehaviorNewPathElement& PathElement : PathElements)
 	{
-		if (PathElement.bIsController)
+		if (!PathElement.ControllerName.IsNone())
 		{
 			if (PathElement.Controller)
 			{
@@ -232,7 +232,7 @@ void FRCSetAssetByPathBehaviorModelNew::RefreshPreview() const
 			}
 			else
 			{
-				ControllerValues.Add({TEXT("{InvalidController}"), PathElement.Path});
+				ControllerValues.Add({PathElement.ControllerName, PathElement.Path});
 			}			
 		}
 
