@@ -789,7 +789,8 @@ private:
 	/** Watcher thread looking after end of capturing frames */
 	TPimplPtr<UE::MediaCaptureData::FSyncPointWatcher> SyncPointWatcher;
 
-	TSharedPtr<UE::MediaCapture::Private::FCaptureSource> CaptureSource;
+	/** Capture source */
+	TSharedPtr<UE::MediaCapture::Private::FCaptureSource, ESPMode::ThreadSafe> CaptureSource;
 
 	/** Holds a view extension that callbacks  */
 	TSharedPtr<class FMediaCaptureSceneViewExtension> ViewExtension;
