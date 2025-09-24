@@ -247,6 +247,9 @@ namespace UE::PixelStreamingVCam
 			MediaCapture->StopCapture(false);
 			MediaCapture = nullptr;
 		}
+
+		TransformControlHolder.Reset();
+		TransformControlQueue.Empty();
 	}
 
 	void FVCamPixelStreamingSessionLogic::OnPreStreaming(IPixelStreamingStreamer* PreConnectionStreamer, TWeakObjectPtr<UVCamPixelStreamingSession> WeakThisUObjectPtr)
@@ -820,6 +823,11 @@ namespace UE::PixelStreamingVCam
 
 	void FVCamPixelStreamingSessionLogic::SendTransformControlStatus(const FString& PlayerId, bool bHasControl)
 	{
+		if (!MediaOutput)
+		{
+			return;
+		}
+
 		if (const TSharedPtr<IPixelStreamingStreamer> Streamer = MediaOutput->GetStreamer())
 		{
 			TSharedPtr<FJsonObject> CommandJson = MakeShareable(new FJsonObject);
