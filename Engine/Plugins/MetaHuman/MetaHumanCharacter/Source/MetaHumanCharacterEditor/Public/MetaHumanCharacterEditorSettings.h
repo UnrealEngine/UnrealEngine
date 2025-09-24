@@ -137,7 +137,7 @@ public:
 
 	// If enabled, prevents the Message Log from automatically opening even if there are warnings or errors.
 	UPROPERTY(config, EditAnywhere, Category = "Wardrobe|Validation")
-	bool bSupressMessageLogWhenValidatingItems = false;
+	bool bSuppressMessageLogWhenValidatingItems = false;
 	
 	UPROPERTY(config, EditAnywhere, Category = "Rendering", EditFixedSize, NoClear)
 	TMap<EMetaHumanCharacterRenderingQuality, FPostProcessSettings> DefaultRenderingQualities;
