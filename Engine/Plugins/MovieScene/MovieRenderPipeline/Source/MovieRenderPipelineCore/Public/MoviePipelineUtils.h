@@ -167,23 +167,23 @@ MOVIERENDERPIPELINECORE_API void GetPassCompositeData(FMoviePipelineMergerOutput
  * render if it appears in different scopes).
  */
 #define MRG_LOG_ONCE_PER_RENDER(Identifier, LogCategory, LogVerbosity, LogFormat, ...)									\
-	static UWorld* PREPROCESSOR_JOIN(__LastRenderWorld__, Identifier) = nullptr;										\
-	static TArray<FString> PREPROCESSOR_JOIN(__LoggedMessages__, Identifier);											\
+	static UWorld* UE_JOIN(__LastRenderWorld__, Identifier) = nullptr;													\
+	static TArray<FString> UE_JOIN(__LoggedMessages__, Identifier);														\
 																														\
 	/* If this world has not been encountered yet (ie, no renders yet, or this is a new render), clear out */			\
 	/* the messages that have been recorded as already logged. */														\
-	if (PREPROCESSOR_JOIN(__LastRenderWorld__, Identifier) != MoviePipeline::FindCurrentWorld())						\
+	if (UE_JOIN(__LastRenderWorld__, Identifier) != MoviePipeline::FindCurrentWorld())									\
 	{																													\
-		PREPROCESSOR_JOIN(__LastRenderWorld__, Identifier) = MoviePipeline::FindCurrentWorld();							\
-		PREPROCESSOR_JOIN(__LoggedMessages__, Identifier).Empty();														\
+		UE_JOIN(__LastRenderWorld__, Identifier) = MoviePipeline::FindCurrentWorld();									\
+		UE_JOIN(__LoggedMessages__, Identifier).Empty();																\
 	}																													\
 																														\
 	/* If this message hasn't been logged, record that it has been logged so we can skip it for other frames. */		\
-	const FString PREPROCESSOR_JOIN(__FinalLogMsg__, Identifier) = FString::Printf(LogFormat, ##__VA_ARGS__);			\
-	if (!PREPROCESSOR_JOIN(__LoggedMessages__, Identifier).Contains(PREPROCESSOR_JOIN(__FinalLogMsg__, Identifier)))	\
+	const FString UE_JOIN(__FinalLogMsg__, Identifier) = FString::Printf(LogFormat, ##__VA_ARGS__);						\
+	if (!UE_JOIN(__LoggedMessages__, Identifier).Contains(UE_JOIN(__FinalLogMsg__, Identifier)))						\
 	{																													\
-		UE_LOG(LogCategory, LogVerbosity, TEXT("%s"), *PREPROCESSOR_JOIN(__FinalLogMsg__, Identifier));					\
-		PREPROCESSOR_JOIN(__LoggedMessages__, Identifier).Add(PREPROCESSOR_JOIN(__FinalLogMsg__, Identifier));			\
+		UE_LOG(LogCategory, LogVerbosity, TEXT("%s"), *UE_JOIN(__FinalLogMsg__, Identifier));							\
+		UE_JOIN(__LoggedMessages__, Identifier).Add(UE_JOIN(__FinalLogMsg__, Identifier));								\
 	}																													\
 
 namespace UE

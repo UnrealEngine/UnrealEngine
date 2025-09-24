@@ -1363,12 +1363,12 @@ namespace UE::RHI::GPUProfiler
 	#define RHI_BREADCRUMB_FIELD(Name, Value) std::forward_as_tuple(TEXT(Name), Value)
 
 	#define RHI_BREADCRUMB_EVENT_PRIVATE_IMPL(RHICmdList_Or_RHIContext, Stat, Condition, StaticName, Format, ...)\
-		TOptional<FRHIBreadcrumbScope> PREPROCESSOR_JOIN(BreadcrumbScope, __LINE__);							 \
+		TOptional<FRHIBreadcrumbScope> UE_JOIN(BreadcrumbScope, __LINE__);										 \
 		do																										 \
 		{																										 \
 			if (Condition)																						 \
 			{																									 \
-				PREPROCESSOR_JOIN(BreadcrumbScope, __LINE__).Emplace(											 \
+				UE_JOIN(BreadcrumbScope, __LINE__).Emplace(														 \
 					UE::RHI::Breadcrumbs::Private::GetRHICmdList(RHICmdList_Or_RHIContext),						 \
 					RHI_BREADCRUMB_DESC_FORWARD_VALUES(															 \
 						  StaticName																			 \

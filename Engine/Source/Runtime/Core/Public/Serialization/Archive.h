@@ -1699,9 +1699,9 @@ public:
 
 #define SerializeBitfield(Ar, BitField) \
 	{ \
-		bool PREPROCESSOR_JOIN(TempBitfield, __LINE__) = BitField; \
-		Ar.SerializeBits(&PREPROCESSOR_JOIN(TempBitfield, __LINE__), 1); \
-		BitField = PREPROCESSOR_JOIN(TempBitfield, __LINE__); \
+		bool UE_JOIN(TempBitfield, __LINE__) = BitField; \
+		Ar.SerializeBits(&UE_JOIN(TempBitfield, __LINE__), 1); \
+		BitField = UE_JOIN(TempBitfield, __LINE__); \
 	}
 
 	virtual void SerializeBits(void* V, int64 LengthBits)

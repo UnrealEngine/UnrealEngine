@@ -553,7 +553,7 @@ template <UE::CCharType CharType>
 	#define TEXTVIEW(str) TEXT(str##_PrivateSV)
 #endif
 #define ANSITEXTVIEW(str) (str##_PrivateASV)
-#define WIDETEXTVIEW(str) PREPROCESSOR_JOIN(WIDETEXT(str), _PrivateWSV)
+#define WIDETEXTVIEW(str) UE_JOIN(WIDETEXT(str), _PrivateWSV)
 #define UTF8TEXTVIEW(str) (str##_PrivateU8SV)
 
 namespace UE::Core::Private

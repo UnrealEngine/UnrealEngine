@@ -263,11 +263,11 @@ struct FCountersTrace
 
 #define __TRACE_DECLARE_INLINE_COUNTER(CounterDisplayName, CounterType, CounterDisplayHint) \
 	__TRACE_CHECK_COUNTER_NAME(CounterDisplayName) \
-	static FCountersTrace::CounterType PREPROCESSOR_JOIN(__TraceCounter, __LINE__)(CounterDisplayName, CounterDisplayHint);
+	static FCountersTrace::CounterType UE_JOIN(__TraceCounter, __LINE__)(CounterDisplayName, CounterDisplayHint);
 
 #define __TRACE_INLINE_COUNTER_SET(CounterDisplayName, Value, CounterType, CounterDisplayHint) \
 	__TRACE_DECLARE_INLINE_COUNTER(CounterDisplayName, CounterType, CounterDisplayHint) \
-	PREPROCESSOR_JOIN(__TraceCounter, __LINE__).Set(Value);
+	UE_JOIN(__TraceCounter, __LINE__).Set(Value);
 
 #define TRACE_INT_VALUE(CounterDisplayName, Value)                      __TRACE_INLINE_COUNTER_SET(CounterDisplayName, Value, FCounterInt, TraceCounterDisplayHint_None)
 #define TRACE_ATOMIC_INT_VALUE(CounterDisplayName, Value)               __TRACE_INLINE_COUNTER_SET(CounterDisplayName, Value, FCounterAtomicInt, TraceCounterDisplayHint_None)
@@ -287,7 +287,7 @@ struct FCountersTrace
 
 #define TRACE_DECLARE_COUNTER(CounterType, CounterName, CounterDisplayName, CounterDisplayHint) \
 	__TRACE_CHECK_COUNTER_NAME(CounterDisplayName) \
-	FCountersTrace::CounterType PREPROCESSOR_JOIN(__GTraceCounter, CounterName)(CounterDisplayName, CounterDisplayHint);
+	FCountersTrace::CounterType UE_JOIN(__GTraceCounter, CounterName)(CounterDisplayName, CounterDisplayHint);
 
 //////////////////////////////////////////////////
 // Declare Int Counters
@@ -299,10 +299,10 @@ struct FCountersTrace
 	TRACE_DECLARE_COUNTER(FCounterUncheckedInt, CounterName, CounterDisplayName, TraceCounterDisplayHint_None)
 
 #define TRACE_DECLARE_INT_COUNTER_EXTERN(CounterName) \
-	extern FCountersTrace::FCounterInt PREPROCESSOR_JOIN(__GTraceCounter, CounterName);
+	extern FCountersTrace::FCounterInt UE_JOIN(__GTraceCounter, CounterName);
 
 #define TRACE_DECLARE_UNCHECKED_INT_COUNTER_EXTERN(CounterName) \
-	extern FCountersTrace::FCounterUncheckedInt PREPROCESSOR_JOIN(__GTraceCounter, CounterName);
+	extern FCountersTrace::FCounterUncheckedInt UE_JOIN(__GTraceCounter, CounterName);
 
 //////////////////////////////////////////////////
 // Declare Atomic Int Counters
@@ -314,10 +314,10 @@ struct FCountersTrace
 	TRACE_DECLARE_COUNTER(FCounterUncheckedAtomicInt, CounterName, CounterDisplayName, TraceCounterDisplayHint_None)
 
 #define TRACE_DECLARE_ATOMIC_INT_COUNTER_EXTERN(CounterName) \
-	extern FCountersTrace::FCounterAtomicInt PREPROCESSOR_JOIN(__GTraceCounter, CounterName);
+	extern FCountersTrace::FCounterAtomicInt UE_JOIN(__GTraceCounter, CounterName);
 
 #define TRACE_DECLARE_UNCHECKED_ATOMIC_INT_COUNTER_EXTERN(CounterName) \
-	extern FCountersTrace::FCounterUncheckedAtomicInt PREPROCESSOR_JOIN(__GTraceCounter, CounterName);
+	extern FCountersTrace::FCounterUncheckedAtomicInt UE_JOIN(__GTraceCounter, CounterName);
 
 //////////////////////////////////////////////////
 // Declare Float Counters
@@ -329,10 +329,10 @@ struct FCountersTrace
 	TRACE_DECLARE_COUNTER(FCounterUncheckedFloat, CounterName, CounterDisplayName, TraceCounterDisplayHint_None)
 
 #define TRACE_DECLARE_FLOAT_COUNTER_EXTERN(CounterName) \
-	extern FCountersTrace::FCounterFloat PREPROCESSOR_JOIN(__GTraceCounter, CounterName);
+	extern FCountersTrace::FCounterFloat UE_JOIN(__GTraceCounter, CounterName);
 
 #define TRACE_DECLARE_UNCHECKED_FLOAT_COUNTER_EXTERN(CounterName) \
-	extern FCountersTrace::FCounterUncheckedFloat PREPROCESSOR_JOIN(__GTraceCounter, CounterName);
+	extern FCountersTrace::FCounterUncheckedFloat UE_JOIN(__GTraceCounter, CounterName);
 
 //////////////////////////////////////////////////
 // Declare Atomic Float Counters
@@ -344,10 +344,10 @@ struct FCountersTrace
 	TRACE_DECLARE_COUNTER(FCounterUncheckedAtomicFloat, CounterName, CounterDisplayName, TraceCounterDisplayHint_None)
 
 #define TRACE_DECLARE_ATOMIC_FLOAT_COUNTER_EXTERN(CounterName) \
-	extern FCountersTrace::FCounterAtomicFloat PREPROCESSOR_JOIN(__GTraceCounter, CounterName);
+	extern FCountersTrace::FCounterAtomicFloat UE_JOIN(__GTraceCounter, CounterName);
 
 #define TRACE_DECLARE_UNCHECKED_ATOMIC_FLOAT_COUNTER_EXTERN(CounterName) \
-	extern FCountersTrace::FCounterUncheckedAtomicFloat PREPROCESSOR_JOIN(__GTraceCounter, CounterName);
+	extern FCountersTrace::FCounterUncheckedAtomicFloat UE_JOIN(__GTraceCounter, CounterName);
 
 //////////////////////////////////////////////////
 // Declare Memory Counters
@@ -385,46 +385,46 @@ struct FCountersTrace
 // A value that does not change will be traced (or not) depending on how the counter is created.
 
 #define TRACE_COUNTER_SET(CounterName, Value) \
-	PREPROCESSOR_JOIN(__GTraceCounter, CounterName).Set(Value);
+	UE_JOIN(__GTraceCounter, CounterName).Set(Value);
 
 #define TRACE_COUNTER_GET(CounterName) \
-	PREPROCESSOR_JOIN(__GTraceCounter, CounterName).Get();
+	UE_JOIN(__GTraceCounter, CounterName).Get();
 
 #define TRACE_COUNTER_ADD(CounterName, Value) \
-	PREPROCESSOR_JOIN(__GTraceCounter, CounterName).Add(Value);
+	UE_JOIN(__GTraceCounter, CounterName).Add(Value);
 
 #define TRACE_COUNTER_SUBTRACT(CounterName, Value) \
-	PREPROCESSOR_JOIN(__GTraceCounter, CounterName).Subtract(Value);
+	UE_JOIN(__GTraceCounter, CounterName).Subtract(Value);
 
 #define TRACE_COUNTER_INCREMENT(CounterName) \
-	PREPROCESSOR_JOIN(__GTraceCounter, CounterName).Increment();
+	UE_JOIN(__GTraceCounter, CounterName).Increment();
 
 #define TRACE_COUNTER_DECREMENT(CounterName) \
-	PREPROCESSOR_JOIN(__GTraceCounter, CounterName).Decrement();
+	UE_JOIN(__GTraceCounter, CounterName).Decrement();
 
 // _IF_DIFFERENT / _IF_NOT_ZERO
 // It will not trace a value that doesn't change (no matter how the counter was created).
 
 #define TRACE_COUNTER_SET_IF_DIFFERENT(CounterName, Value) \
-	PREPROCESSOR_JOIN(__GTraceCounter, CounterName).SetIfDifferent(Value);
+	UE_JOIN(__GTraceCounter, CounterName).SetIfDifferent(Value);
 
 #define TRACE_COUNTER_ADD_IF_NOT_ZERO(CounterName, Value) \
-	PREPROCESSOR_JOIN(__GTraceCounter, CounterName).AddIfNotZero(Value);
+	UE_JOIN(__GTraceCounter, CounterName).AddIfNotZero(Value);
 
 #define TRACE_COUNTER_SUBTRACT_IF_NOT_ZERO(CounterName, Value) \
-	PREPROCESSOR_JOIN(__GTraceCounter, CounterName).SubtractIfNotZero(Value);
+	UE_JOIN(__GTraceCounter, CounterName).SubtractIfNotZero(Value);
 
 // _ALWAYS
 // It will trace even if value doesn't change (no matter how the counter was created).
 
 #define TRACE_COUNTER_SET_ALWAYS(CounterName, Value) \
-	PREPROCESSOR_JOIN(__GTraceCounter, CounterName).SetAlways(Value);
+	UE_JOIN(__GTraceCounter, CounterName).SetAlways(Value);
 
 #define TRACE_COUNTER_ADD_ALWAYS(CounterName, Value) \
-	PREPROCESSOR_JOIN(__GTraceCounter, CounterName).AddAlways(Value);
+	UE_JOIN(__GTraceCounter, CounterName).AddAlways(Value);
 
 #define TRACE_COUNTER_SUBTRACT_ALWAYS(CounterName, Value) \
-	PREPROCESSOR_JOIN(__GTraceCounter, CounterName).SubtractAlways(Value);
+	UE_JOIN(__GTraceCounter, CounterName).SubtractAlways(Value);
 
 #else // COUNTERSTRACE_ENABLED
 

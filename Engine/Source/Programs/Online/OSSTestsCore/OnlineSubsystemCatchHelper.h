@@ -188,18 +188,18 @@ TArray<TFunction<void()>>* GetGlobalInitalizers();
 
 #define INTERNAL_ONLINESUBSYSTEM_TEST_CASE_NAMED_FIXTURE(RegName, ClassName, Name, Tags, ...)\
 namespace {\
-class PREPROCESSOR_JOIN(OnlineSubsystemTest_,RegName) : public ClassName {\
+class UE_JOIN(OnlineSubsystemTest_,RegName) : public ClassName {\
 public:\
 	virtual void invoke() const override;\
 	void test();\
 };\
-	FOnlineSubsystemAutoReg RegName( ::MakeTestInvokerFixture( PREPROCESSOR_JOIN(&OnlineSubsystemTest_,RegName)::test ), CATCH_INTERNAL_LINEINFO, Name, Tags, "");\
+	FOnlineSubsystemAutoReg RegName( ::MakeTestInvokerFixture( UE_JOIN(&OnlineSubsystemTest_,RegName)::test ), CATCH_INTERNAL_LINEINFO, Name, Tags, "");\
 }\
-void PREPROCESSOR_JOIN(OnlineSubsystemTest_,RegName)::test()\
+void UE_JOIN(OnlineSubsystemTest_,RegName)::test()\
 {\
 	invoke();\
 }\
-void PREPROCESSOR_JOIN(OnlineSubsystemTest_,RegName)::invoke() const\
+void UE_JOIN(OnlineSubsystemTest_,RegName)::invoke() const\
 
 #define ONLINESUBSYSTEM_TEST_CASE_FIXTURE(ClassName, Name, Tags, ...) \
 	INTERNAL_ONLINESUBSYSTEM_TEST_CASE_NAMED_FIXTURE(INTERNAL_CATCH_UNIQUE_NAME(OnlineSubsystemRegistrar), ClassName, Name, Tags, __VA_ARGS__)

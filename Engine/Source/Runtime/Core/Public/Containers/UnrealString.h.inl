@@ -33,7 +33,7 @@
 struct FStringFormatArg;
 template<typename InKeyType,typename InValueType,typename SetAllocator ,typename KeyFuncs > class TMap;
 
-using PREPROCESSOR_JOIN(UE_STRING_CLASS, FormatNamedArguments) = TMap<UE_STRING_CLASS, FStringFormatArg>;
+using UE_JOIN(UE_STRING_CLASS, FormatNamedArguments) = TMap<UE_STRING_CLASS, FStringFormatArg>;
 using FStringFormatOrderedArguments = TArray<FStringFormatArg>;
 
 [[nodiscard]] UE_STRING_CHARTYPE*       GetData(UE_STRING_CLASS&);
@@ -1462,12 +1462,12 @@ public:
 	 * @param InNamedArguments		A map of named arguments that match the tokens specified in InExpression
 	 * @return A string containing the formatted text
 	 */
-	[[nodiscard]] static UE_STRING_CLASS Format(const FmtCharType* InFormatString, const PREPROCESSOR_JOIN(UE_STRING_CLASS, FormatNamedArguments)& InNamedArguments)
+	[[nodiscard]] static UE_STRING_CLASS Format(const FmtCharType* InFormatString, const UE_JOIN(UE_STRING_CLASS, FormatNamedArguments)& InNamedArguments)
 	{
 		return FormatImpl((const ElementType*)InFormatString, InNamedArguments);
 	}
 #ifdef UE_STRING_PRINTF_FMT_CHARTYPE2
-	[[nodiscard]] static UE_STRING_CLASS Format(const FmtCharType2* InFormatString, const PREPROCESSOR_JOIN(UE_STRING_CLASS, FormatNamedArguments)& InNamedArguments)
+	[[nodiscard]] static UE_STRING_CLASS Format(const FmtCharType2* InFormatString, const UE_JOIN(UE_STRING_CLASS, FormatNamedArguments)& InNamedArguments)
 	{
 		return FormatImpl((const ElementType*)InFormatString, InNamedArguments);
 	}
@@ -1491,7 +1491,7 @@ public:
 #endif
 
 private:
-	static CORE_API UE_STRING_CLASS FormatImpl(const ElementType* InFormatString, const PREPROCESSOR_JOIN(UE_STRING_CLASS, FormatNamedArguments)& InNamedArguments);
+	static CORE_API UE_STRING_CLASS FormatImpl(const ElementType* InFormatString, const UE_JOIN(UE_STRING_CLASS, FormatNamedArguments)& InNamedArguments);
 	static CORE_API UE_STRING_CLASS FormatImpl(const ElementType* InFormatString, const FStringFormatOrderedArguments& InOrderedArguments);
 public:
 

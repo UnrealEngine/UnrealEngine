@@ -374,13 +374,13 @@ struct FCookDependencyFunctionRegistration
 */
 #define UE_COOK_DEPENDENCY_FUNCTION(Name, Function) \
 	UE::Cook::Dependency::Private::FCookDependencyFunctionRegistration \
-	PREPROCESSOR_JOIN(FCookDependencyFunctionRegistration_,Name)(TEXT(#Name), Function)
+	UE_JOIN(FCookDependencyFunctionRegistration_,Name)(TEXT(#Name), Function)
 /**
  * Return the FName to use to call a function that was registered via UE_COOK_DEPENDENCY_FUNCTION(Name, Function).
  * Name should be the same bare cpptoken that was passed into UE_COOK_DEPENDENCY_FUNCTION.
  */
 #define UE_COOK_DEPENDENCY_FUNCTION_CALL(Name) \
-	PREPROCESSOR_JOIN(FCookDependencyFunctionRegistration_,Name).GetFName()
+	UE_JOIN(FCookDependencyFunctionRegistration_,Name).GetFName()
 
 #else // WITH_EDITOR
 

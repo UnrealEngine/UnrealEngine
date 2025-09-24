@@ -170,16 +170,16 @@ TArray<TFunction<void()>>* GetGlobalInitalizers();
 
 #define INTERNAL_ONLINE_TEST_CASE_NAMED(RegName, Name, Tags, ...)\
 namespace {\
-class PREPROCESSOR_JOIN(OnlineTest_,RegName) : public OnlineTestBase {\
+class UE_JOIN(OnlineTest_,RegName) : public OnlineTestBase {\
 protected:\
 	virtual void invoke() const override;\
 };\
-	OnlineTestBase* PREPROCESSOR_JOIN(Construct_,RegName) (){\
-		return new PREPROCESSOR_JOIN(OnlineTest_,RegName) ();\
+	OnlineTestBase* UE_JOIN(Construct_,RegName) (){\
+		return new UE_JOIN(OnlineTest_,RegName) ();\
 	}\
-	OnlineAutoReg RegName( PREPROCESSOR_JOIN(&Construct_,RegName) , CATCH_INTERNAL_LINEINFO , Name, Tags, "");\
+	OnlineAutoReg RegName( UE_JOIN(&Construct_,RegName) , CATCH_INTERNAL_LINEINFO , Name, Tags, "");\
 }\
-void PREPROCESSOR_JOIN(OnlineTest_,RegName)::invoke() const\
+void UE_JOIN(OnlineTest_,RegName)::invoke() const\
 
 #define ONLINE_TEST_CASE(Name, Tags, ...) \
 	INTERNAL_ONLINE_TEST_CASE_NAMED(INTERNAL_CATCH_UNIQUE_NAME(OnlineRegistrar), Name, Tags, __VA_ARGS__)

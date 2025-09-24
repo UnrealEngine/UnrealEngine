@@ -238,12 +238,12 @@ private:
 
 /** Declares a new render command tag type from a name. */
 #define DECLARE_RENDER_COMMAND_TAG(Type, Name) \
-	struct PREPROCESSOR_JOIN(TSTR_, PREPROCESSOR_JOIN(Name, __LINE__)) \
+	struct UE_JOIN(TSTR_, UE_JOIN(Name, __LINE__)) \
 	{  \
 		static const char* CStr() { return #Name; } \
 		static const TCHAR* TStr() { return TEXT(#Name); } \
 	}; \
-	using Type = TRenderCommandTag<PREPROCESSOR_JOIN(TSTR_, PREPROCESSOR_JOIN(Name, __LINE__))>;
+	using Type = TRenderCommandTag<UE_JOIN(TSTR_, UE_JOIN(Name, __LINE__))>;
 
 /** Describes which pipes are configured to use the render command pipe system. */
 enum class ERenderCommandPipeMode : uint8
@@ -1165,8 +1165,8 @@ public:
  *  pipe, if enabled.
  */
 #define ENQUEUE_RENDER_COMMAND(Type) \
-	DECLARE_RENDER_COMMAND_TAG(PREPROCESSOR_JOIN(FRenderCommandTag_, PREPROCESSOR_JOIN(Type, __LINE__)), Type) \
-	FRenderCommandDispatcher::Enqueue<PREPROCESSOR_JOIN(FRenderCommandTag_, PREPROCESSOR_JOIN(Type, __LINE__))>
+	DECLARE_RENDER_COMMAND_TAG(UE_JOIN(FRenderCommandTag_, UE_JOIN(Type, __LINE__)), Type) \
+	FRenderCommandDispatcher::Enqueue<UE_JOIN(FRenderCommandTag_, UE_JOIN(Type, __LINE__))>
 
 ////////////////////////////////////
 // RenderThread scoped work

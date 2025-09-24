@@ -77,7 +77,7 @@ class FTextFilterExpressionEvaluator;
 // This macro allows for early exit of the executing unit test function when the condition is false
 // It explicitly uses the condition to ensure static analysis is happy with nullptr checks
 #ifndef UE_RETURN_ON_ERROR
-#define UE_RETURN_ON_ERROR(Condition, Message) const bool PREPROCESSOR_JOIN(UE____bCondition_Line_, __LINE__) = (Condition); AddErrorIfFalse(PREPROCESSOR_JOIN(UE____bCondition_Line_, __LINE__), (Message)); if(!PREPROCESSOR_JOIN(UE____bCondition_Line_, __LINE__)) return false
+#define UE_RETURN_ON_ERROR(Condition, Message) const bool UE_JOIN(UE____bCondition_Line_, __LINE__) = (Condition); AddErrorIfFalse(UE_JOIN(UE____bCondition_Line_, __LINE__), (Message)); if(!UE_JOIN(UE____bCondition_Line_, __LINE__)) return false
 #endif
 
 /**

@@ -25,7 +25,7 @@ namespace UE::Core::Private
 	[[noreturn]] CORE_API void OnInvalidSetNum(unsigned long long NewNum);
 }
 
-#define TSETPRIVATEFRIEND PREPROCESSOR_JOIN(UE_TCOMPACT_SET, PrivateFriend)
+#define TSETPRIVATEFRIEND UE_JOIN(UE_TCOMPACT_SET, PrivateFriend)
 
 /**
  * A set with an optional KeyFuncs parameters for customizing how the elements are compared and searched.  

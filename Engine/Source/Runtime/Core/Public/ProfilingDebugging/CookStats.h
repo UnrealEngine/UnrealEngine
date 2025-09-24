@@ -510,7 +510,7 @@ private:
 #endif
 
 #define UE_SCOPED_COOK_STAT(Name, StatType) \
-	FScopedCookStat  PREPROCESSOR_JOIN(__CookTimerScope, __LINE__)(Name.ToUnstableInt(), StatType);
+	FScopedCookStat  UE_JOIN(__CookTimerScope, __LINE__)(Name.ToUnstableInt(), StatType);
 
 #define UE_MULTI_SCOPED_COOK_STAT_INIT() \
 	TOptional<FScopedCookStat> __CookStatScope; \

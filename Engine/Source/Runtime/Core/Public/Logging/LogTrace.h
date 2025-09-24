@@ -62,26 +62,26 @@ private:
 #define TRACE_LOG_MESSAGE(Category, Verbosity, Format, ...) \
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(LogChannel)) \
 	{ \
-		static bool PREPROCESSOR_JOIN(__LogPoint, __LINE__); \
-		if (!PREPROCESSOR_JOIN(__LogPoint, __LINE__)) \
+		static bool UE_JOIN(__LogPoint, __LINE__); \
+		if (!UE_JOIN(__LogPoint, __LINE__)) \
 		{ \
-			FLogTrace::OutputLogMessageSpec(&PREPROCESSOR_JOIN(__LogPoint, __LINE__), &Category, ELogVerbosity::Verbosity, __FILE__, __LINE__, TEXT("%s")); \
-			PREPROCESSOR_JOIN(__LogPoint, __LINE__) = true; \
+			FLogTrace::OutputLogMessageSpec(&UE_JOIN(__LogPoint, __LINE__), &Category, ELogVerbosity::Verbosity, __FILE__, __LINE__, TEXT("%s")); \
+			UE_JOIN(__LogPoint, __LINE__) = true; \
 		} \
-		FLogTrace::OutputLogMessageSimple(&PREPROCESSOR_JOIN(__LogPoint, __LINE__), Format, ##__VA_ARGS__); \
+		FLogTrace::OutputLogMessageSimple(&UE_JOIN(__LogPoint, __LINE__), Format, ##__VA_ARGS__); \
 	}
 #else
 #define TRACE_LOG_MESSAGE(Category, Verbosity, Format, ...) \
 	static_assert(TIsArrayOrRefOfTypeByPredicate<decltype(Format), TIsCharEncodingCompatibleWithTCHAR>::Value, "Formatting string must be a TCHAR array."); \
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(LogChannel)) \
 	{ \
-		static bool PREPROCESSOR_JOIN(__LogPoint, __LINE__); \
-		if (!PREPROCESSOR_JOIN(__LogPoint, __LINE__)) \
+		static bool UE_JOIN(__LogPoint, __LINE__); \
+		if (!UE_JOIN(__LogPoint, __LINE__)) \
 		{ \
-			FLogTrace::OutputLogMessageSpec(&PREPROCESSOR_JOIN(__LogPoint, __LINE__), &Category, ELogVerbosity::Verbosity, __FILE__, __LINE__, (const TCHAR*)Format); \
-			PREPROCESSOR_JOIN(__LogPoint, __LINE__) = true; \
+			FLogTrace::OutputLogMessageSpec(&UE_JOIN(__LogPoint, __LINE__), &Category, ELogVerbosity::Verbosity, __FILE__, __LINE__, (const TCHAR*)Format); \
+			UE_JOIN(__LogPoint, __LINE__) = true; \
 		} \
-		FLogTrace::OutputLogMessage(&PREPROCESSOR_JOIN(__LogPoint, __LINE__), ##__VA_ARGS__); \
+		FLogTrace::OutputLogMessage(&UE_JOIN(__LogPoint, __LINE__), ##__VA_ARGS__); \
 	}
 #endif
 

@@ -60,7 +60,7 @@ CORE_API uint32 CallstackTrace_GetCurrentId();
   * preventing us to resolve it without crashing. Instead the callstack will be 
   * only the caller address.
   */
-#define CALLSTACK_TRACE_LIMIT_CALLSTACKRESOLVE_SCOPE() 						FCallStackTraceLimitResolveScope PREPROCESSOR_JOIN(FCTLMScope,__LINE__)
+#define CALLSTACK_TRACE_LIMIT_CALLSTACKRESOLVE_SCOPE() 						FCallStackTraceLimitResolveScope UE_JOIN(FCTLMScope,__LINE__)
 
 extern CORE_API uint32 GCallStackTracingTlsSlotIndex;
 

@@ -129,24 +129,24 @@ namespace Audio
 
 #if WITH_AUDIO_BUFFERDIAGNOSTICS
 #define AUDIO_CHECK_BUFFER(BUFFER)\
-	static FCheckedBufferState PREPROCESSOR_JOIN(BufferCheck, __LINE__)(__LINE__,TEXT(__FILE__),TEXT(PREPROCESSOR_TO_STRING(BUFFER)));\
-	if (!PREPROCESSOR_JOIN(BufferCheck, __LINE__).DoCheck(BUFFER) )\
+	static FCheckedBufferState UE_JOIN(BufferCheck, __LINE__)(__LINE__,TEXT(__FILE__),TEXT(PREPROCESSOR_TO_STRING(BUFFER)));\
+	if (!UE_JOIN(BufferCheck, __LINE__).DoCheck(BUFFER) )\
 	{\
-		PREPROCESSOR_JOIN(BufferCheck, __LINE__).FailedBufferCheckImpl(TEXT(""));\
+		UE_JOIN(BufferCheck, __LINE__).FailedBufferCheckImpl(TEXT(""));\
 	}
 
 #define AUDIO_CHECK_BUFFER_NAMED(BUFFER,NAME)\
-	static FCheckedBufferState PREPROCESSOR_JOIN(BufferCheck, __LINE__)(__LINE__,TEXT(__FILE__),NAME);\
-	if (!PREPROCESSOR_JOIN(BufferCheck, __LINE__).DoCheck(BUFFER) )\
+	static FCheckedBufferState UE_JOIN(BufferCheck, __LINE__)(__LINE__,TEXT(__FILE__),NAME);\
+	if (!UE_JOIN(BufferCheck, __LINE__).DoCheck(BUFFER) )\
 	{\
-		PREPROCESSOR_JOIN(BufferCheck, __LINE__).FailedBufferCheckImpl(TEXT(""));\
+		UE_JOIN(BufferCheck, __LINE__).FailedBufferCheckImpl(TEXT(""));\
 	}
 
 #define AUDIO_CHECK_BUFFER_NAMED_MSG(BUFFER,NAME,MSG,...)\
-	static FCheckedBufferState PREPROCESSOR_JOIN(BufferCheck, __LINE__)(__LINE__,TEXT(__FILE__),NAME);\
-	if (!PREPROCESSOR_JOIN(BufferCheck, __LINE__).DoCheck(BUFFER))\
+	static FCheckedBufferState UE_JOIN(BufferCheck, __LINE__)(__LINE__,TEXT(__FILE__),NAME);\
+	if (!UE_JOIN(BufferCheck, __LINE__).DoCheck(BUFFER))\
 	{\
-		PREPROCESSOR_JOIN(BufferCheck, __LINE__).FailedBufferCheckImpl(MSG,__VA_ARGS__);\
+		UE_JOIN(BufferCheck, __LINE__).FailedBufferCheckImpl(MSG,__VA_ARGS__);\
 	}
 #else //WITH_AUDIO_BUFFERDIAGNOSTICS
 	#define AUDIO_CHECK_BUFFER_NAMED(BUFFER,NAME)

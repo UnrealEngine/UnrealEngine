@@ -407,7 +407,7 @@ class DynamicMulticastDelegateClassName : public TBaseDynamicMulticastDelegate<F
 		return {};
 	}
 
-	#define STATIC_FUNCTION_FNAME(str) NStrAfterLastDoubleColon_Private::TStaticFNameFromCharSequence<typename NStrAfterLastDoubleColon_Private::TStrAfterLastDoubleColon<decltype(PREPROCESSOR_JOIN(str, _intseq))>::Type>::Get()
+	#define STATIC_FUNCTION_FNAME(str) NStrAfterLastDoubleColon_Private::TStaticFNameFromCharSequence<typename NStrAfterLastDoubleColon_Private::TStrAfterLastDoubleColon<decltype(UE_JOIN(str, _intseq))>::Type>::Get()
 
 #else
 

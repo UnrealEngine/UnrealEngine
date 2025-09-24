@@ -59,12 +59,12 @@
 	};
 
 	#define RHI_BREADCRUMB_EVENT_GAMETHREAD_PRIVATE_IMPL(Stat, Condition, StaticName, Format, ...)	\
-		TOptional<FRHIBreadcrumbScope_GameThread> PREPROCESSOR_JOIN(BreadcrumbScope, __LINE__);		\
+		TOptional<FRHIBreadcrumbScope_GameThread> UE_JOIN(BreadcrumbScope, __LINE__);				\
 		do																							\
 		{																							\
 			if (Condition)																			\
 			{																						\
-				PREPROCESSOR_JOIN(BreadcrumbScope, __LINE__).Emplace(								\
+				UE_JOIN(BreadcrumbScope, __LINE__).Emplace(											\
 					RHI_BREADCRUMB_DESC_COPY_VALUES(												\
 						  StaticName																\
 						, Format																	\
@@ -231,15 +231,15 @@ CSV_DECLARE_CATEGORY_MODULE_EXTERN(RENDERCORE_API, GPU);
 	#define DEFINE_GPU_STAT(StatName)                           DEFINE_STAT(Stat_GPU_##StatName);                                                    CSV_DEFINE_STAT(GPU,StatName);                FRHIDrawStatsCategory DrawcallCountCategory_##StatName;
 	#define DEFINE_GPU_DRAWCALL_STAT(StatName)                  DEFINE_STAT(Stat_GPU_##StatName);                                                    CSV_DEFINE_STAT(GPU,StatName);                FRHIDrawStatsCategory DrawcallCountCategory_##StatName((TCHAR*)TEXT(#StatName));
 
-	#define SCOPED_GPU_STAT_VERBOSE(RHICmdList, StatName, Description)                 \
-		FScopedGPUStatEvent PREPROCESSOR_JOIN(GPUStatEvent_##StatName,__LINE__)(       \
-			  RHICmdList														       \
-			, CSV_STAT_FNAME(StatName)											       \
-			, GET_STATID(Stat_GPU_##StatName)                                          \
-			, Description														       \
-		);																			   \
-		FScopedDrawStatCategory PREPROCESSOR_JOIN(DrawCallScope_##StatName, __LINE__)( \
-			RHICmdList, DrawcallCountCategory_##StatName							   \
+	#define SCOPED_GPU_STAT_VERBOSE(RHICmdList, StatName, Description)			\
+		FScopedGPUStatEvent UE_JOIN(GPUStatEvent_##StatName,__LINE__)(			\
+			  RHICmdList														\
+			, CSV_STAT_FNAME(StatName)											\
+			, GET_STATID(Stat_GPU_##StatName)									\
+			, Description														\
+		);																		\
+		FScopedDrawStatCategory UE_JOIN(DrawCallScope_##StatName, __LINE__)(	\
+			RHICmdList, DrawcallCountCategory_##StatName						\
 		);
 
 	#define SCOPED_GPU_STAT(RHICmdList, StatName) SCOPED_GPU_STAT_VERBOSE(RHICmdList, StatName, nullptr)

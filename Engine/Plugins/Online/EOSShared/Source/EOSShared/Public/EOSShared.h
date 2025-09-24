@@ -19,12 +19,12 @@
  */
 #if UE_WITH_EOS_SDK_APIVERSION_WARNINGS
 #define UE_EOS_CHECK_API_MISMATCH(Actual, Expected) \
-	struct PREPROCESSOR_JOIN(FEosApiMismatchMsg_, __LINE__) { \
+	struct UE_JOIN(FEosApiMismatchMsg_, __LINE__) { \
 		[[deprecated(#Actual " updated from " #Expected " to " PREPROCESSOR_TO_STRING(Actual) ", behaviour/params may have changed")]] \
 		static constexpr int condition(TStaticDeprecateExpression<true>) { return 1; } \
 		static constexpr int condition(TStaticDeprecateExpression<false>) { return 1; } \
 	}; \
-	enum class PREPROCESSOR_JOIN(EEosApiMismatchMsg_, __LINE__) { Value = PREPROCESSOR_JOIN(FEosApiMismatchMsg_, __LINE__)::condition(TStaticDeprecateExpression<Actual != Expected>()) }
+	enum class UE_JOIN(EEosApiMismatchMsg_, __LINE__) { Value = UE_JOIN(FEosApiMismatchMsg_, __LINE__)::condition(TStaticDeprecateExpression<Actual != Expected>()) }
 #else
 #define UE_EOS_CHECK_API_MISMATCH(Actual, Expected)
 #endif

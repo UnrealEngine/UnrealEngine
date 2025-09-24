@@ -98,28 +98,28 @@ namespace UE::Oodle
 
 /** To be placed outside and before the scope of the measured code */
 #define UE_OODLE_LIGHTWEIGHT_TIME_GUARD_DECLARE(Name, ThresholdMS) \
-	const double PREPROCESSOR_JOIN(__TimeGuard_ThresholdMS_, Name) = ThresholdMS; \
-	double PREPROCESSOR_JOIN(__TimeGuard_MSElapsed_, Name) = 0.0;
+	const double UE_JOIN(__TimeGuard_ThresholdMS_, Name) = ThresholdMS; \
+	double UE_JOIN(__TimeGuard_MSElapsed_, Name) = 0.0;
 
 /** To be placed inside the scope, directly before the measured code */
 #define UE_OODLE_LIGHTWEIGHT_TIME_GUARD_BEGIN(Name) \
-	uint64 PREPROCESSOR_JOIN(__TimeGuard_StartCycles_, Name) = \
-		(PREPROCESSOR_JOIN(__TimeGuard_ThresholdMS_, Name) > 0.0 && UE::Oodle::GOodleTimeguardLimit > 0) ? FPlatformTime::Cycles64() : 0;
+	uint64 UE_JOIN(__TimeGuard_StartCycles_, Name) = \
+		(UE_JOIN(__TimeGuard_ThresholdMS_, Name) > 0.0 && UE::Oodle::GOodleTimeguardLimit > 0) ? FPlatformTime::Cycles64() : 0;
 
 /** To be placed inside the scope, directly after the measured code */
 #define UE_OODLE_LIGHTWEIGHT_TIME_GUARD_END(Name) \
-	if (PREPROCESSOR_JOIN(__TimeGuard_ThresholdMS_, Name) > 0.0 && UE::Oodle::GOodleTimeguardLimit > 0) \
+	if (UE_JOIN(__TimeGuard_ThresholdMS_, Name) > 0.0 && UE::Oodle::GOodleTimeguardLimit > 0) \
 	{ \
-		PREPROCESSOR_JOIN(__TimeGuard_MSElapsed_, Name) = \
-			FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - PREPROCESSOR_JOIN(__TimeGuard_StartCycles_, Name)); \
+		UE_JOIN(__TimeGuard_MSElapsed_, Name) = \
+			FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - UE_JOIN(__TimeGuard_StartCycles_, Name)); \
 	}
 
 /** To be placed outside and after the scope of the measured code */
 #define UE_OODLE_LIGHTWEIGHT_TIME_GUARD_REPORT(Name) \
-	if (PREPROCESSOR_JOIN(__TimeGuard_MSElapsed_, Name) > PREPROCESSOR_JOIN(__TimeGuard_ThresholdMS_, Name)) \
+	if (UE_JOIN(__TimeGuard_MSElapsed_, Name) > UE_JOIN(__TimeGuard_ThresholdMS_, Name)) \
 	{ \
 		UE_LOG(OodleNetworkHandlerComponentLog, Warning, TEXT("OodleNetworkHandlerComponent '%s' took %.2fms!"), TEXT(#Name), \
-				PREPROCESSOR_JOIN(__TimeGuard_MSElapsed_, Name)); \
+				UE_JOIN(__TimeGuard_MSElapsed_, Name)); \
 		UE::Oodle::GOodleTimeguardLimit--; \
 	}
 

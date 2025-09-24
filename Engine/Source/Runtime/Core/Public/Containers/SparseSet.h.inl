@@ -27,7 +27,7 @@
 template <typename AllocatorType>
 class TScriptSparseSet;
 
-#define TSETPRIVATEFRIEND PREPROCESSOR_JOIN(UE_TSPARSE_SET, PrivateFriend)
+#define TSETPRIVATEFRIEND UE_JOIN(UE_TSPARSE_SET, PrivateFriend)
 
 /**
  * A set with an optional KeyFuncs parameters for customizing how the elements are compared and searched.

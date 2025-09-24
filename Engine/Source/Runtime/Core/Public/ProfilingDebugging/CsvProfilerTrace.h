@@ -47,17 +47,17 @@ struct FCsvProfilerTrace
 	FCsvProfilerTrace::OutputRegisterCategory(Index, Name);
 
 #define TRACE_CSV_PROFILER_INLINE_STAT(StatName, CategoryIndex) \
-	static bool PREPROCESSOR_JOIN(__CsvProfilerStat, __LINE__); \
-	if (!PREPROCESSOR_JOIN(__CsvProfilerStat, __LINE__)) { \
+	static bool UE_JOIN(__CsvProfilerStat, __LINE__); \
+	if (!UE_JOIN(__CsvProfilerStat, __LINE__)) { \
 		FCsvProfilerTrace::OutputInlineStat(StatName, CategoryIndex); \
-		PREPROCESSOR_JOIN(__CsvProfilerStat, __LINE__) = true; \
+		UE_JOIN(__CsvProfilerStat, __LINE__) = true; \
 	}
 
 #define TRACE_CSV_PROFILER_INLINE_STAT_EXCLUSIVE(StatName) \
-	static bool PREPROCESSOR_JOIN(__CsvProfilerStat, __LINE__); \
-	if (!PREPROCESSOR_JOIN(__CsvProfilerStat, __LINE__)) { \
+	static bool UE_JOIN(__CsvProfilerStat, __LINE__); \
+	if (!UE_JOIN(__CsvProfilerStat, __LINE__)) { \
 		FCsvProfilerTrace::OutputInlineStatExclusive(StatName); \
-		PREPROCESSOR_JOIN(__CsvProfilerStat, __LINE__) = true; \
+		UE_JOIN(__CsvProfilerStat, __LINE__) = true; \
 	}
 
 #define TRACE_CSV_PROFILER_DECLARED_STAT(StatName, CategoryIndex) \

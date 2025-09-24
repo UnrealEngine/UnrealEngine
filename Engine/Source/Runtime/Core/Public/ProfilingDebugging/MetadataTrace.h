@@ -89,7 +89,7 @@ private:
  * When this scope is exited, the previous metadata stack is restored.
  */
 #define UE_TRACE_METADATA_RESTORE_SCOPE(SavedMetadataIdentifier) \
-	FMetadataRestoreScope PREPROCESSOR_JOIN(__MetadataRestoreScope, __LINE__)(SavedMetadataIdentifier);
+	FMetadataRestoreScope UE_JOIN(__MetadataRestoreScope, __LINE__)(SavedMetadataIdentifier);
 
 #else // UE_TRACE_METADATA_ENABLED
 

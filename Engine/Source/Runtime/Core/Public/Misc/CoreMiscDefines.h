@@ -175,11 +175,11 @@ enum EPerElement {PerElement};
 
 #ifdef __COUNTER__
 	// Created a variable with a unique name
-	#define ANONYMOUS_VARIABLE( Name ) PREPROCESSOR_JOIN(Name, __COUNTER__)
+	#define ANONYMOUS_VARIABLE( Name ) UE_JOIN(Name, __COUNTER__)
 #else
 	// Created a variable with a unique name.
 	// Less reliable than the __COUNTER__ version.
-	#define ANONYMOUS_VARIABLE( Name ) PREPROCESSOR_JOIN(Name, __LINE__)
+	#define ANONYMOUS_VARIABLE( Name ) UE_JOIN(Name, __LINE__)
 #endif
 
 /** Thread-safe call once helper for void functions, similar to std::call_once without the std::once_flag */
@@ -418,23 +418,23 @@ struct TStaticDeprecateExpression
  * Can be used in the same contexts as static_assert but gives a warning rather than an error, and 'fails' if the expression is true rather than false.
  */
 #define UE_STATIC_DEPRECATE(Version, bExpression, Message) \
-	struct PREPROCESSOR_JOIN(FDeprecationMsg_, __LINE__) { \
+	struct UE_JOIN(FDeprecationMsg_, __LINE__) { \
 		[[deprecated(Message " - Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile.")]] \
 		static constexpr int condition(TStaticDeprecateExpression<true>) { return 1; } \
 		static constexpr int condition(TStaticDeprecateExpression<false>) { return 1; } \
 	}; \
-	enum class PREPROCESSOR_JOIN(EDeprecationMsg_, __LINE__) { Value = PREPROCESSOR_JOIN(FDeprecationMsg_, __LINE__)::condition(TStaticDeprecateExpression<!!(bExpression)>()) }
+	enum class UE_JOIN(EDeprecationMsg_, __LINE__) { Value = UE_JOIN(FDeprecationMsg_, __LINE__)::condition(TStaticDeprecateExpression<!!(bExpression)>()) }
 
 /**
  * Can be used in the same contexts as static_assert but gives a warning rather than an error
  */
 #define UE_STATIC_ASSERT_WARN(bExpression, Message) \
-	struct PREPROCESSOR_JOIN(FStaticWarningMsg_, __LINE__) { \
+	struct UE_JOIN(FStaticWarningMsg_, __LINE__) { \
 		[[deprecated(Message)]] \
 		static constexpr int condition(TStaticDeprecateExpression<true>) { return 1; } \
 		static constexpr int condition(TStaticDeprecateExpression<false>) { return 1; } \
 	}; \
-	enum class PREPROCESSOR_JOIN(EStaticWarningMsg_, __LINE__) { Value = PREPROCESSOR_JOIN(FStaticWarningMsg_, __LINE__)::condition(TStaticDeprecateExpression<!(bExpression)>()) }
+	enum class UE_JOIN(EStaticWarningMsg_, __LINE__) { Value = UE_JOIN(FStaticWarningMsg_, __LINE__)::condition(TStaticDeprecateExpression<!(bExpression)>()) }
 
 // These defines are used to mark a difference between two pointers as expected to fit into the specified range
 // while still leaving something searchable if the surrounding code is updated to work with a 64 bit count/range

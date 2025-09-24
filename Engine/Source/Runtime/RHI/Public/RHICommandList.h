@@ -1630,19 +1630,19 @@ struct FRHICommand : public FRHICommandBase
 	struct CommandName final : public FRHICommand<CommandName<TemplateType>, FUnnamedRhiCommand>
 
 #define FRHICOMMAND_MACRO(CommandName)								\
-	struct PREPROCESSOR_JOIN(CommandName##String, __LINE__)			\
+	struct UE_JOIN(CommandName##String, __LINE__)					\
 	{																\
 		static const TCHAR* TStr() { return TEXT(#CommandName); }	\
 	};																\
-	struct CommandName final : public FRHICommand<CommandName, PREPROCESSOR_JOIN(CommandName##String, __LINE__)>
+	struct CommandName final : public FRHICommand<CommandName, UE_JOIN(CommandName##String, __LINE__)>
 
 #define FRHICOMMAND_MACRO_TPL(TemplateType, CommandName)			\
-	struct PREPROCESSOR_JOIN(CommandName##String, __LINE__)			\
+	struct UE_JOIN(CommandName##String, __LINE__)					\
 	{																\
 		static const TCHAR* TStr() { return TEXT(#CommandName); }	\
 	};																\
 	template<typename TemplateType>									\
-	struct CommandName final : public FRHICommand<CommandName<TemplateType>, PREPROCESSOR_JOIN(CommandName##String, __LINE__)>
+	struct CommandName final : public FRHICommand<CommandName<TemplateType>, UE_JOIN(CommandName##String, __LINE__)>
 
 FRHICOMMAND_MACRO(FRHICommandBeginUpdateMultiFrameResource)
 {
@@ -5112,7 +5112,7 @@ struct FRHIScopedGPUMask
 };
 
 #if WITH_MGPU
-	#define SCOPED_GPU_MASK(RHICmdList, GPUMask) FRHIScopedGPUMask PREPROCESSOR_JOIN(ScopedGPUMask, __LINE__){ RHICmdList, GPUMask }
+	#define SCOPED_GPU_MASK(RHICmdList, GPUMask) FRHIScopedGPUMask UE_JOIN(ScopedGPUMask, __LINE__){ RHICmdList, GPUMask }
 #else
 	#define SCOPED_GPU_MASK(RHICmdList, GPUMask)
 #endif // WITH_MGPU
@@ -5152,7 +5152,7 @@ private:
 #endif
 };
 
-#define SCOPED_UNIFORM_BUFFER_STATIC_BINDINGS(RHICmdList, UniformBuffers) FScopedUniformBufferStaticBindings PREPROCESSOR_JOIN(UniformBuffers, __LINE__){ RHICmdList, UniformBuffers }
+#define SCOPED_UNIFORM_BUFFER_STATIC_BINDINGS(RHICmdList, UniformBuffers) FScopedUniformBufferStaticBindings UE_JOIN(UniformBuffers, __LINE__){ RHICmdList, UniformBuffers }
 
 // Helper to enable the use of graphics RHI command lists from within platform RHI implementations.
 // Recorded commands are dispatched when the command list is destructed. Intended for use on the stack / in a scope block.

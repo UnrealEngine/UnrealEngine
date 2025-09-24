@@ -366,8 +366,8 @@ private:
 #define TRACE_CPUPROFILER_EVENT_MANUAL_START(EventNameStr) \
 	if (CpuChannel) \
 	{ \
-		static uint32 PREPROCESSOR_JOIN(__CpuProfilerEventSpecId, __LINE__) = FCpuProfilerTrace::OutputEventType(EventNameStr, __FILE__, __LINE__); \
-		FCpuProfilerTrace::OutputBeginEvent(PREPROCESSOR_JOIN(__CpuProfilerEventSpecId, __LINE__)); \
+		static uint32 UE_JOIN(__CpuProfilerEventSpecId, __LINE__) = FCpuProfilerTrace::OutputEventType(EventNameStr, __FILE__, __LINE__); \
+		FCpuProfilerTrace::OutputBeginEvent(UE_JOIN(__CpuProfilerEventSpecId, __LINE__)); \
 	}
 
 // Advanced macro that will check if CpuChannel is enabled and, if so, ends the previously started CPU event.
@@ -393,8 +393,8 @@ private:
 //       the name should be guaranteed to not change between calls.
 // Example: TRACE_CPUPROFILER_EVENT_SCOPE_STR_CONDITIONAL("My Scoped Timer A", Condition)
 #define TRACE_CPUPROFILER_EVENT_SCOPE_STR_CONDITIONAL(NameStr, Condition) \
-	TRACE_CPUPROFILER_EVENT_DECLARE(PREPROCESSOR_JOIN(__CpuProfilerEventSpecId, __LINE__)); \
-	TRACE_CPUPROFILER_EVENT_SCOPE_USE(PREPROCESSOR_JOIN(__CpuProfilerEventSpecId, __LINE__), NameStr, PREPROCESSOR_JOIN(__CpuProfilerEventScope, __LINE__), (Condition));
+	TRACE_CPUPROFILER_EVENT_DECLARE(UE_JOIN(__CpuProfilerEventSpecId, __LINE__)); \
+	TRACE_CPUPROFILER_EVENT_SCOPE_USE(UE_JOIN(__CpuProfilerEventSpecId, __LINE__), NameStr, UE_JOIN(__CpuProfilerEventScope, __LINE__), (Condition));
 
 // Trace a scoped CPU timing event providing a static/constant string (const ANSICHAR* or
 // const TCHAR* or FName) as the scope name. It will use the CPU trace channel.
@@ -411,8 +411,8 @@ private:
 // Note: The event will be emitted only if both the given channel and the CpuChannel are enabled.
 // Example: TRACE_CPUPROFILER_EVENT_SCOPE_STR_ON_CHANNEL_CONDITIONAL("My Scoped Timer A", CustomChannel, Condition)
 #define TRACE_CPUPROFILER_EVENT_SCOPE_STR_ON_CHANNEL_CONDITIONAL(NameStr, Channel, Condition) \
-	TRACE_CPUPROFILER_EVENT_DECLARE(PREPROCESSOR_JOIN(__CpuProfilerEventSpecId, __LINE__)); \
-	TRACE_CPUPROFILER_EVENT_SCOPE_USE_ON_CHANNEL(PREPROCESSOR_JOIN(__CpuProfilerEventSpecId, __LINE__), NameStr, PREPROCESSOR_JOIN(__CpuProfilerEventScope, __LINE__), Channel, (Condition));
+	TRACE_CPUPROFILER_EVENT_DECLARE(UE_JOIN(__CpuProfilerEventSpecId, __LINE__)); \
+	TRACE_CPUPROFILER_EVENT_SCOPE_USE_ON_CHANNEL(UE_JOIN(__CpuProfilerEventSpecId, __LINE__), NameStr, UE_JOIN(__CpuProfilerEventScope, __LINE__), Channel, (Condition));
 #define TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_STR_CONDITIONAL(NameStr, Channel, Condition) \
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR_ON_CHANNEL_CONDITIONAL(NameStr, Channel, Condition)
 #define TRACE_CPUPROFILER_EVENT_SCOPE_ON_CHANNEL_CONDITIONAL_STR(NameStr, Channel, Condition) \
@@ -475,7 +475,7 @@ private:
 //       or a static string. Use it only if scope name really needs to be a dynamic string.
 // Example: TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_CONDITIONAL(*MyScopedTimerNameString, Condition)
 #define TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_CONDITIONAL(Name, Condition) \
-	FCpuProfilerTrace::FDynamicEventScope PREPROCESSOR_JOIN(__CpuProfilerEventScope, __LINE__)(Name, (Condition), __FILE__, __LINE__);
+	FCpuProfilerTrace::FDynamicEventScope UE_JOIN(__CpuProfilerEventScope, __LINE__)(Name, (Condition), __FILE__, __LINE__);
 
 // Trace a scoped CPU timing event providing a dynamic string (const ANSICHAR* or
 // const TCHAR* or FName) as the scope name. It will use the CPU trace channel.
@@ -492,7 +492,7 @@ private:
 // Note: The event will be emitted only if both the given channel and the CpuChannel are enabled.
 // Example: TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_ON_CHANNEL_CONDITIONAL(*MyScopedTimerNameString, CustomChannel, Condition)
 #define TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_ON_CHANNEL_CONDITIONAL(Name, Channel, Condition) \
-	FCpuProfilerTrace::FDynamicEventScope PREPROCESSOR_JOIN(__CpuProfilerEventScope, __LINE__)(Name, Channel, (Condition), __FILE__, __LINE__);
+	FCpuProfilerTrace::FDynamicEventScope UE_JOIN(__CpuProfilerEventScope, __LINE__)(Name, Channel, (Condition), __FILE__, __LINE__);
 
 // Trace a scoped CPU timing event providing a dynamic string (const ANSICHAR* or const TCHAR* or FName)
 // as the scope name and a trace channel.
