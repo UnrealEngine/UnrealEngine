@@ -44,7 +44,7 @@ namespace UE::Editor::DataStorage
 			FName ColumnIdentifier = NAME_None);
 			
 		template <typename DataType, TDataColumnType ColumnType, typename FunctionType> 
-			requires Private::AttributeBinderInvocable<FunctionType, DataType>
+			requires DataStorage::Private::AttributeBinderInvocable<FunctionType, DataType>
 		FTextAttributeFormatted& Arg(FString Name, DataType ColumnType::* Variable, FunctionType Converter, FFormatArgumentValue Default = {},
 			FName ColumnIdentifier = NAME_None);
 	
@@ -55,7 +55,7 @@ namespace UE::Editor::DataStorage
 
 		struct FPropertyInfo
 		{
-			Private::TProperty<FText> Property;
+			DataStorage::Private::TProperty<FText> Property;
 			FFormatArgumentValue Default;
 			FName DynamicColumnIdentifier;
 		};
@@ -72,7 +72,7 @@ namespace UE::Editor::DataStorage
 	FTextAttributeFormatted& FTextAttributeFormatted::Arg(
 		FString Name, FText ColumnType::* Variable, FFormatArgumentValue Default, FName ColumnIdentifier)
 	{
-		Private::TProperty<FText> Prop;
+		DataStorage::Private::TProperty<FText> Prop;
 		Prop.Bind(Variable);
 		NamedProperties.Add(MoveTemp(Name), FPropertyInfo{ .Property = MoveTemp(Prop), .Default = MoveTemp(Default),
 			.DynamicColumnIdentifier = ColumnIdentifier});
@@ -102,7 +102,7 @@ namespace UE::Editor::DataStorage
 		FFormatArgumentValue Default,
 		FName ColumnIdentifier)
 	{
-		Private::TProperty<FText> Prop;
+		DataStorage::Private::TProperty<FText> Prop;
 		Prop.Bind(Variable, Converter);
 		NamedProperties.Add(MoveTemp(Name), FPropertyInfo{ .Property = MoveTemp(Prop), .Default = MoveTemp(Default),
 			.DynamicColumnIdentifier = ColumnIdentifier });
@@ -111,7 +111,7 @@ namespace UE::Editor::DataStorage
 	}
 
 	template <typename DataType, TDataColumnType ColumnType, typename FunctionType>
-		requires Private::AttributeBinderInvocable<FunctionType, DataType>
+		requires DataStorage::Private::AttributeBinderInvocable<FunctionType, DataType>
 	FTextAttributeFormatted& FTextAttributeFormatted::Arg(
 		FString Name,
 		DataType ColumnType::* Variable,
