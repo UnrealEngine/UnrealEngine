@@ -3,7 +3,9 @@
 #pragma once
 
 #include "EditorUndoClient.h"
+#include "EditorViewportClient.h"
 #include "Layers/CompositeLayerBase.h"
+#include "Misc/Optional.h"
 #include "Widgets/SCompoundWidget.h"
 
 class FUICommandList;
@@ -180,6 +182,15 @@ private:
 
 	/** Last active actor. */
 	TWeakObjectPtr<ACompositeActor> LastActiveActor;
+
+	/**
+	 * Used to store last perspective camera transform before piloting (Actor Lock)
+	 * Once piloting ends, this transform is re-applied to the camera.
+	 */
+	TOptional<FViewportCameraTransform> CachedPerspectiveCameraTransform;
+
+	/** Cached field of view to re-apply once piloting ends. */
+	TOptional<float> CachedViewFOV;
 	
 	friend class SCompositePanelLayerTreeItemRow;
 	friend class SCompositePanelLayerTreeToolbar;

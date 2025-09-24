@@ -7,6 +7,7 @@
 #include "Editor.h"
 #include "EngineUtils.h"
 #include "Factories.h"
+#include "LevelEditor.h"
 #include "LevelEditorSubsystem.h"
 #include "ScopedTransaction.h"
 #include "SPositiveActionButton.h"
@@ -17,6 +18,7 @@
 #include "Framework/Commands/GenericCommands.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Layers/CompositeLayerBase.h"
+#include "SLevelViewport.h"
 #include "Styling/SlateIconFinder.h"
 #include "Styling/ToolBarStyle.h"
 #include "UObject/Class.h"
@@ -1277,14 +1279,46 @@ void SCompositePanelLayerTree::OnPilotCameraToggled(bool bPilotCamera)
 	
 	if (ULevelEditorSubsystem* LevelEditorSubsystem = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>())
 	{
+		// The subsytem currently has no method for capturing the view transform, so we extract it ourselves for now.
+		FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+		TSharedPtr<SLevelViewport> ActiveLevelViewport = nullptr;
+		TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule.GetFirstLevelEditor();
+		if (LevelEditor.IsValid())
+		{
+			ActiveLevelViewport = LevelEditor->GetActiveViewportInterface();
+		}
+
 		if (bPilotCamera)
 		{
+			if (ActiveLevelViewport.IsValid())
+			{
+				FLevelEditorViewportClient& Client = ActiveLevelViewport->GetLevelViewportClient();
+				CachedPerspectiveCameraTransform = Client.GetViewTransform();
+				CachedViewFOV = Client.ViewFOV;
+			}
+
 			LevelEditorSubsystem->PilotLevelActor(CompositeCameraActor);
 			LevelEditorSubsystem->SetExactCameraView(true);
 		}
 		else
 		{
 			LevelEditorSubsystem->EjectPilotLevelActor();
+
+			if (ActiveLevelViewport.IsValid())
+			{
+				// Restore the previously cached view transform
+				FLevelEditorViewportClient& Client = ActiveLevelViewport->GetLevelViewportClient();
+				if (CachedPerspectiveCameraTransform.IsSet())
+				{
+					Client.SetViewLocation(CachedPerspectiveCameraTransform.GetValue().GetLocation());
+					Client.SetViewRotation(CachedPerspectiveCameraTransform.GetValue().GetRotation());
+				}
+
+				if(CachedViewFOV.IsSet())
+				{
+					Client.ViewFOV = CachedViewFOV.GetValue();
+				}
+			}
 		}
 	}
 }
