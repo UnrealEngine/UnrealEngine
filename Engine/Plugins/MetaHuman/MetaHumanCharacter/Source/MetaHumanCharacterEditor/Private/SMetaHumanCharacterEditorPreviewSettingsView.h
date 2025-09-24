@@ -130,6 +130,8 @@ public:
 
 	void SceneDescriptionPropertyChanged(const FName& PropertyName);
 
+	void RefreshAnimationData();
+
 private:
 	virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 	FName GetFirstLiveLinkSubject() const;
@@ -146,7 +148,7 @@ protected:
 };
 
 class SMetaHumanCharacterEditorPreviewSettingsView :
-    public SCompoundWidget , public FGCObject
+    public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorPreviewSettingsView) {}
@@ -156,13 +158,8 @@ public:
 	/** Constructs the widget */
 	void Construct(const FArguments& InArgs);
 
-	/** FGCObject interface Begin*/
-	virtual void AddReferencedObjects( FReferenceCollector& Collector ) override;
-	virtual FString GetReferencerName() const override;
-	/** FGCObject interface End*/
-
 private:
-	TObjectPtr<UMetaHumanCharacterEditorPreviewSceneDescription> PreviewSceneDescription;
+	TWeakObjectPtr<UMetaHumanCharacterEditorPreviewSceneDescription> PreviewSceneDescription;
 	TSharedPtr<class IDetailsView> SettingsDetailsView;
 };
 
