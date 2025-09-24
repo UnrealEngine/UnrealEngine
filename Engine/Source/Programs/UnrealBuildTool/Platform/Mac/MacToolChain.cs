@@ -866,7 +866,7 @@ namespace UnrealBuildTool
 				{
 					if (Framework.ZipFile != null)
 					{
-						FileItem ExtractedTokenFile = ExtractFramework(Framework, Graph, Logger);
+						FileItem ExtractedTokenFile = ExtractFramework(Framework, Graph, LinkEnvironment.IntermediateDirectory!, Logger);
 						LinkAction.PrerequisiteItems.Add(ExtractedTokenFile);
 					}
 

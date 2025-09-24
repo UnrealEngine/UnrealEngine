@@ -308,7 +308,7 @@ namespace UnrealBuildTool
 				{
 					// even in modern, we have to try to unzip in UBT, so that commandline builds extract the frameworks _before_ building (the Xcode finalize
 					// happens after building). We still need the unzip in Xcode pre-build phase, because Xcode wants the frameworks around for its build graph
-					ExtractFramework(Framework, Graph, Logger);
+					ExtractFramework(Framework, Graph, OutputDir, Logger);
 					FrameworkTokenFiles.Add(Framework.ExtractedTokenFile!);
 				}
 			}
@@ -406,7 +406,7 @@ namespace UnrealBuildTool
 			return DestFile;
 		}
 
-		protected FileItem ExtractFramework(UEBuildFramework Framework, IActionGraphBuilder Graph, ILogger Logger)
+		protected FileItem ExtractFramework(UEBuildFramework Framework, IActionGraphBuilder Graph, DirectoryReference IntermediateDirectory, ILogger Logger)
 		{
 			if (Framework.ZipFile == null)
 			{
@@ -426,7 +426,8 @@ namespace UnrealBuildTool
 				ExtractScript.AppendLine(String.Format("unzip -q -o {0} -d {1}", Utils.MakePathSafeToUseWithCommandLine(Framework.ZipFile.FullName), Utils.MakePathSafeToUseWithCommandLine(Framework.ZipOutputDirectory.ParentDirectory!.FullName))); // Zip contains folder with the same name, hence ParentDirectory
 				ExtractScript.AppendLine(String.Format("touch {0}", Utils.MakePathSafeToUseWithCommandLine(Framework.ExtractedTokenFile!.AbsolutePath)));
 
-				FileItem ExtractScriptFileItem = Graph.CreateIntermediateTextFile(new FileReference(Framework.ZipOutputDirectory.FullName + ".sh"), ExtractScript.ToString());
+				FileReference ScriptFile = FileReference.Combine(IntermediateDirectory, Framework.ZipOutputDirectory.GetDirectoryName() + ".sh");
+				FileItem ExtractScriptFileItem = Graph.CreateIntermediateTextFile(ScriptFile, ExtractScript.ToString());
 
 				Action UnzipAction = Graph.CreateAction(ActionType.BuildProject);
 				UnzipAction.CommandPath = new FileReference("/bin/sh");
