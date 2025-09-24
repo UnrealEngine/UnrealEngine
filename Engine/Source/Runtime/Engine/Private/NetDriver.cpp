@@ -2801,9 +2801,9 @@ void UNetDriver::PostTickDispatch()
 						};
 
 						Replicator->EnqueuePendingTransactionalRPCs();
-
-						TransactingReplicators.Remove(Replicator);
 					}
+
+					TransactingReplicators.Remove(Replicator);
 				});
 			}
 
