@@ -92,7 +92,7 @@ public:
 		FName DataIdentifier = GetWorkingDataIdentifier(DataInstanceIdentifier);
 		
 		UPCGComponent* PCGComponent = GetWorkingPCGComponent();
-		if (PCGComponent->ToolDataContainer.ToolData.Contains(DataIdentifier))
+		if (PCGComponent && PCGComponent->ToolDataContainer.ToolData.Contains(DataIdentifier))
 		{
 			return PCGComponent->ToolDataContainer.ToolData[DataIdentifier].GetMutablePtr<T>(); 
 		}
@@ -109,7 +109,7 @@ public:
 		FName WorkingDataIdentifier = GetWorkingDataIdentifier(DataInstanceIdentifier);
 
 		UPCGComponent* PCGComponent = GetWorkingPCGComponent();
-		if(PCGComponent->ToolDataContainer.ToolData.Contains(WorkingDataIdentifier))
+		if(PCGComponent && PCGComponent->ToolDataContainer.ToolData.Contains(WorkingDataIdentifier))
 		{
 			return PCGComponent->ToolDataContainer.ToolData[WorkingDataIdentifier].GetPtr<T>(); 
 		}
@@ -124,15 +124,16 @@ public:
 
 		TMap<FName, T*> Result;
 
-		UPCGComponent* PCGComponent = GetWorkingPCGComponent();
-		
-		for(const FName& DataInstanceName : GetDataInstanceNamesForGraph())
+		if (UPCGComponent* PCGComponent = GetWorkingPCGComponent())
 		{
-			FName WorkingDataIdentifier = GetWorkingDataIdentifier(DataInstanceName);
-			
-			if(PCGComponent->ToolDataContainer.ToolData.Contains(WorkingDataIdentifier))
+			for(const FName& DataInstanceName : GetDataInstanceNamesForGraph())
 			{
-				Result.Add(WorkingDataIdentifier, PCGComponent->ToolDataContainer.ToolData[WorkingDataIdentifier].GetMutablePtr<T>()); 
+				FName WorkingDataIdentifier = GetWorkingDataIdentifier(DataInstanceName);
+			
+				if(PCGComponent->ToolDataContainer.ToolData.Contains(WorkingDataIdentifier))
+				{
+					Result.Add(WorkingDataIdentifier, PCGComponent->ToolDataContainer.ToolData[WorkingDataIdentifier].GetMutablePtr<T>()); 
+				}
 			}
 		}
 
@@ -146,15 +147,16 @@ public:
 
 		TMap<FName, const T*> Result;
 
-		UPCGComponent* PCGComponent = GetWorkingPCGComponent();
-		
-		for(const FName& DataInstanceName : GetDataInstanceNamesForGraph())
+		if (UPCGComponent* PCGComponent = GetWorkingPCGComponent())
 		{
-			FName WorkingDataIdentifier = GetWorkingDataIdentifier(DataInstanceName);
-			
-			if(PCGComponent->ToolDataContainer.ToolData.Contains(WorkingDataIdentifier))
+			for(const FName& DataInstanceName : GetDataInstanceNamesForGraph())
 			{
-				Result.Add(WorkingDataIdentifier, PCGComponent->ToolDataContainer.ToolData[WorkingDataIdentifier].GetPtr<T>()); 
+				FName WorkingDataIdentifier = GetWorkingDataIdentifier(DataInstanceName);
+			
+				if(PCGComponent->ToolDataContainer.ToolData.Contains(WorkingDataIdentifier))
+				{
+					Result.Add(WorkingDataIdentifier, PCGComponent->ToolDataContainer.ToolData[WorkingDataIdentifier].GetPtr<T>()); 
+				}
 			}
 		}
 
