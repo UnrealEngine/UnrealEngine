@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "EditorMode/Tools/PCGInteractiveTool.h"
 #include "EditorMode/Tools/PCGInteractiveToolBuilder.h"
 #include "EditorMode/Tools/PCGInteractiveToolSettings.h"
 #include "EditorMode/Tools/Helpers/PCGEdModeSceneQueryHelpers.h"
@@ -11,13 +10,14 @@
 #include "PCGCreateVolumeTool.generated.h"
 
 UCLASS()
-class PCGEDITOR_API UPCGCreateVolumeToolSettings : public UPCGInteractiveToolSettings
+class PCGEDITOR_API UPCGInteractiveToolSettings_CreateVolume : public UPCGInteractiveToolSettings
 {
 	GENERATED_BODY()
 
 public:
 	// ~Begin UPCGInteractiveToolSettings interface
-	virtual FText GetToolTag() const override;
+	virtual FName GetToolTag() const override;
+	virtual const UScriptStruct* GetWorkingDataType() const override;
 	virtual FSoftObjectPath GetDefaultGraph() const override;
 	// ~End UPCGInteractiveToolSettings interface
 
@@ -41,7 +41,7 @@ public:
 };
 
 UCLASS(Transient, MinimalAPI)
-class UPCGCreateVolumeTool : public UPCGInteractiveTool, public IClickBehaviorTarget
+class UPCGCreateVolumeTool : public UInteractiveTool, public IClickBehaviorTarget
 {
 	GENERATED_BODY()
 
@@ -57,19 +57,18 @@ public:
 	virtual void Render(IToolsContextRenderAPI* RenderAPI) override;
 	// ~End UInteractiveTool interface
 
-	// ~Begin UPCGInteractiveTool interface
-	virtual TSubclassOf<UPCGInteractiveToolSettings> GetSettingsClass() const override;
-	// ~End UPCGInteractiveTool interface
-
 	// ~Begin IClickBehaviorTarget interface
 	virtual FInputRayHit IsHitByClick(const FInputDeviceRay& ClickPosition) override;
 	virtual void OnClicked(const FInputDeviceRay& ClickPosition) override;
 	// ~End IClickBehaviorTarget interface
 
 protected:
-	virtual void ApplyToolInternal() const override {}
+	void ApplyTool() const;
 private:
 	PCG::EditorMode::Scene::FViewRayParams CachedRayParams;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UPCGInteractiveToolSettings_CreateVolume> ToolSettings;
 };
 
 UCLASS(Transient, MinimalAPI)

@@ -14,6 +14,7 @@
 #endif // WITH_EDITOR
 
 #include "ComputeFramework/ComputeGraphInstance.h"
+#include "Editor/PCGGraphToolData.h"
 #include "StructUtils/PropertyBag.h"
 #include "UObject/ObjectPtr.h"
 
@@ -178,9 +179,9 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta = (EditCondition = "IsExportToLibraryEnabled", EditConditionHides, PCGNoHash))
 	bool bExposeToLibrary = false;
 
-	/** Signifies the graph has compatibility with the annotated tags. Multiple tags may be comma separated. Ex. "PCGTool1, PCGTool2, PCGTool3" */
+	/** Contains the data relevant for PCG Editor Mode usage. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta=(EditCondition = "bExposeToLibrary", EditConditionHides, PCGNoHash))
-	FString CompatibleToolTags;
+	FPCGGraphToolData ToolData;
 
 	/** When enabled, this graph can be executed outside of the world using an editor execution source. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta = (PCGNoHash, EditCondition = "CanToggleStandaloneGraph()", EditConditionHides))
@@ -393,6 +394,8 @@ public:
 
 	/** Returns the node with the given settings in the graph, if any */
 	UE_API UPCGNode* FindNodeWithSettings(const UPCGSettingsInterface* InSettings, bool bRecursive = false) const;
+	
+	UE_API TArray<UPCGNode*> FindNodesWithSettings(const TSubclassOf<UPCGSettingsInterface> InSettingsClass, bool bRecursive = false) const;
 
 	/** Returns the first node that matches the given name in the graph, if any.*/
 	UE_API UPCGNode* FindNodeByTitleName(FName NodeTitle, bool bRecursive = false, TSubclassOf<const UPCGSettings> OptionalClass = {}) const;

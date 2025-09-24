@@ -1,0 +1,359 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Editor/PCGGraphToolData.h"
+#include "PCGComponent.h"
+#include "PCGContext.h"
+#include "Data/PCGPointArrayData.h"
+#include "Helpers/PCGDynamicTrackingHelpers.h"
+
+#include "Engine/Engine.h"
+#include "Components/SplineComponent.h"
+#include "Components/BoxComponent.h"
+#include "Logging/StructuredLog.h"
+#include "UObject/UObjectGlobals.h"
+#include "UObject/Package.h"
+#if WITH_EDITOR
+#include "InteractiveTool.h"
+#endif
+
+#if WITH_EDITORONLY_DATA
+void FPCGInteractiveToolWorkingData::Initialize(const FPCGInteractiveToolWorkingDataContext& Context)
+{
+	ensureMsgf(Context.OwningPCGComponent.IsValid() && Context.OwningActor.IsValid(), TEXT("Owning PCG Component or Owning Actor invalid! This should never happen so an assumption was hurt."));
+
+	InitializeInternal(Context);
+	
+	OnInitializedDelegate.ExecuteIfBound(this);
+
+	bInitialized = true;
+}
+
+void FPCGInteractiveToolWorkingData::InitializeInternal(const FPCGInteractiveToolWorkingDataContext& Context)
+{
+}
+
+void FPCGInteractiveToolWorkingData::OnToolStart(const FPCGInteractiveToolWorkingDataContext& Context)
+{
+}
+
+void FPCGInteractiveToolWorkingData::OnToolApply(const FPCGInteractiveToolWorkingDataContext& Context)
+{
+	GeneratedResources.Finalize();
+}
+
+void FPCGInteractiveToolWorkingData::OnToolCancel(const FPCGInteractiveToolWorkingDataContext& Context)
+{
+	GeneratedResources.Cleanup();
+}
+
+void FPCGInteractiveToolWorkingDataGeneratedResources::Finalize()
+{
+	for(TWeakObjectPtr<UActorComponent> GeneratedComponent : GeneratedComponents)
+	{
+		if(GeneratedComponent.IsValid())
+		{
+			GeneratedComponent->ClearFlags(RF_Transient);
+		}
+	}
+}
+
+void FPCGInteractiveToolWorkingDataGeneratedResources::Cleanup()
+{
+	for(TWeakObjectPtr<UActorComponent> GeneratedComponent : GeneratedComponents)
+	{
+		if(GeneratedComponent.IsValid())
+		{
+			if(UPCGComponent* PCGComponent = Cast<UPCGComponent>(GeneratedComponent))
+			{
+				PCGComponent->Cleanup(true);	
+			}
+			
+			GeneratedComponent->DestroyComponent();
+		}
+	}
+}
+
+FPCGInteractiveToolWorkingDataContext::FPCGInteractiveToolWorkingDataContext(UPCGComponent* InOwningComponent, UInteractiveTool* InInteractiveTool,	UInteractiveToolPropertySet* InPropertySet, FName InDataInstanceIdentifier)
+{
+	OwningPCGComponent = InOwningComponent;
+	OwningActor = OwningPCGComponent->GetOwner();
+	DataInstanceIdentifier = InDataInstanceIdentifier;
+	InteractiveTool = InInteractiveTool;
+	PCGSettings = InPropertySet;
+}
+#endif
+
+bool FPCGInteractiveToolWorkingData::IsValid() const
+{
+	return true;
+}
+
+#if WITH_EDITORONLY_DATA
+void FPCGInteractiveToolWorkingData_PointArrayData::InitializeInternal(const FPCGInteractiveToolWorkingDataContext& Context)
+{
+	GeneratedPointData = NewObject<UPCGPointArrayData>(Context.OwningPCGComponent.Get());
+}
+
+void FPCGInteractiveToolWorkingData_PointArrayData::OnToolStart(const FPCGInteractiveToolWorkingDataContext& Context)
+{
+	OnToolStartPointArray = Cast<UPCGPointArrayData>(StaticDuplicateObject(GeneratedPointData, GetTransientPackage()));
+	
+	FPCGInteractiveToolWorkingData::OnToolStart(Context);
+}
+
+void FPCGInteractiveToolWorkingData_PointArrayData::OnToolCancel(const FPCGInteractiveToolWorkingDataContext& Context)
+{
+	if(OnToolStartPointArray != nullptr)
+	{
+		UEngine::CopyPropertiesForUnrelatedObjects(OnToolStartPointArray, GeneratedPointData);
+	}
+	
+	FPCGInteractiveToolWorkingData::OnToolCancel(Context);
+}
+#endif
+
+void FPCGInteractiveToolWorkingData_PointArrayData::InitializeRuntimeElementData(FPCGContext* Context) const
+{
+	FPCGInteractiveToolWorkingData::InitializeRuntimeElementData(Context);
+
+	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
+
+	FPCGTaggedData& Output = Outputs.Emplace_GetRef();
+	// We duplicate it so that PCG can take 'ownership'.
+	// If not, it can't process references and caches properly
+	// Might be relying on the fact it shouldn't access the same object over multiple generations
+	// And if we recreate it every time it gets properly managed
+	// If it gets dropped from cache, it's expected to be invalid
+	Output.Data = GeneratedPointData->DuplicateData(Context);
+	Output.Pin = PCGPinConstants::DefaultOutputLabel;
+#if WITH_EDITOR
+	FPCGSelectionKey Key = FPCGSelectionKey::CreateFromObjectPtr(GeneratedPointData);
+	FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(Context, MoveTemp(Key), false);
+#endif
+}
+
+bool FPCGInteractiveToolWorkingData_PointArrayData::IsValid() const
+{
+	return GeneratedPointData != nullptr;
+}
+
+USplineComponent* FPCGInteractiveToolWorkingData_Spline::GetSplineComponent() const
+{
+	return SplineComponent.Get();
+}
+
+#if WITH_EDITORONLY_DATA
+void FPCGInteractiveToolWorkingData_Spline::InitializeInternal(const FPCGInteractiveToolWorkingDataContext& Context)
+{	
+	SplineComponent = FindOrGenerateSplineComponent(Context);
+}
+
+void FPCGInteractiveToolWorkingData_Spline::OnToolStart(const FPCGInteractiveToolWorkingDataContext& Context)
+{
+	FPCGInteractiveToolWorkingData::OnToolStart(Context);
+
+	if(SplineComponent.IsValid())
+	{
+		OnToolStartSplineComponent = Cast<USplineComponent>(StaticDuplicateObject(SplineComponent.Get(), GetTransientPackage()));
+
+		// We wipe the spline points on tool start so it becomes easy to edit them after the fact.
+		// @todo_pcg
+		// When the Spline Tool exposes more controls, such as selecting spline points to move them, resetting the spline etc., we will remove this.
+		SplineComponent->bSplineHasBeenEdited = true;
+		SplineComponent->ClearSplinePoints(true);
+	}
+}
+
+void FPCGInteractiveToolWorkingData_Spline::OnToolCancel(const FPCGInteractiveToolWorkingDataContext& Context)
+{
+	// If the Spline Component is valid and isn't a generated component, we revert its state.
+	if(SplineComponent.IsValid() && GeneratedResources.GeneratedComponents.Contains(SplineComponent) == false)
+	{
+		if(OnToolStartSplineComponent)
+		{
+			// We restore the spline component to its previous state
+			UEngine::CopyPropertiesForUnrelatedObjects(OnToolStartSplineComponent, SplineComponent.Get());
+			
+			SplineComponent->UpdateSpline();
+			
+			OnToolStartSplineComponent->MarkAsGarbage();
+			OnToolStartSplineComponent = nullptr;
+		}
+	}
+
+	// This will delete the spline component if it was generated
+	FPCGInteractiveToolWorkingData::OnToolCancel(Context);
+}
+
+USplineComponent* FPCGInteractiveToolWorkingData_Spline::FindOrGenerateSplineComponent(const FPCGInteractiveToolWorkingDataContext& Context)
+{
+	USplineComponent* MatchingSplineComponent = FindMatchingSplineComponent(Context);
+
+	// If we didn't find any spline component to match with, we create it now
+	if (MatchingSplineComponent == nullptr)
+	{
+		MatchingSplineComponent = GenerateMatchingSplineComponent(Context);
+	}	
+	
+	ensureMsgf(MatchingSplineComponent != nullptr, TEXT("Matching Spline Component should always be found after initialization as it was either found or created."));
+	return MatchingSplineComponent;
+}
+
+USplineComponent* FPCGInteractiveToolWorkingData_Spline::FindMatchingSplineComponent(const FPCGInteractiveToolWorkingDataContext& Context)
+{
+	TArray<USplineComponent*> AllSplineComponents;
+	Context.OwningActor->GetComponents<USplineComponent>(AllSplineComponents, false);
+	
+	USplineComponent* MatchingSplineComponent = nullptr;
+	if (Context.DataInstanceIdentifier.IsNone())
+	{
+		if(AllSplineComponents.Num() > 0)
+		{			
+			MatchingSplineComponent = AllSplineComponents[0];
+		}
+	}
+	else
+	{
+		// When the DataInstanceIdentifier is set, we only care about the splines with the given tag
+		AllSplineComponents.RemoveAll([DataInstanceIdentifier = Context.DataInstanceIdentifier](USplineComponent* Candidate)
+		{
+			return Candidate->ComponentHasTag(DataInstanceIdentifier) == false;
+		});
+		
+		// If we find a matching spline component with the specific tag, use it
+		if (AllSplineComponents.Num() > 0)
+		{
+			MatchingSplineComponent = Cast<USplineComponent>(AllSplineComponents[0]);
+		}
+	}
+
+	if(AllSplineComponents.Num() > 1 && MatchingSplineComponent != nullptr)
+	{
+		UE_LOGFMT(LogPCG, Warning, "More than one spline component found. Choosing the first available: {0}", MatchingSplineComponent->GetName());
+	}
+	
+	return MatchingSplineComponent;
+}
+
+USplineComponent* FPCGInteractiveToolWorkingData_Spline::GenerateMatchingSplineComponent(const FPCGInteractiveToolWorkingDataContext& Context)
+{
+	USplineComponent* MatchingSplineComponent = NewObject<USplineComponent>(Context.OwningActor.Get());
+	MatchingSplineComponent->SetMobility(Context.OwningActor->GetRootComponent()->GetMobility());
+	MatchingSplineComponent->SetupAttachment(Context.OwningActor->GetRootComponent());
+	// Transient until Applied. 
+	MatchingSplineComponent->SetFlags(RF_Transient);
+
+	if (Context.DataInstanceIdentifier.IsNone() == false)
+	{
+		MatchingSplineComponent->ComponentTags.Add(Context.DataInstanceIdentifier);
+	}
+
+	MatchingSplineComponent->ClearSplinePoints();
+	MatchingSplineComponent->bSplineHasBeenEdited = true;
+
+	// @todo_pcg
+	// When creating a new spline, we don't know if it should be closed or not
+	// We have access to the tool & property set; if we move them into runtime, we can read the spline tool's bClosedSpline setting
+	MatchingSplineComponent->SetClosedLoop(false);
+		
+	MatchingSplineComponent->RegisterComponent();
+	Context.OwningActor->AddInstanceComponent(MatchingSplineComponent);
+
+	return MatchingSplineComponent;
+}
+
+USplineComponent* FPCGInteractiveToolWorkingData_SplineSurface::FindMatchingSplineComponent(const FPCGInteractiveToolWorkingDataContext& Context)
+{
+	TArray<USplineComponent*> AllClosedSplineComponents;
+	Context.OwningActor->GetComponents<USplineComponent>(AllClosedSplineComponents, false);
+
+	// We remove all spline components that are open loops since this working data struct is only for spline surfaces
+	AllClosedSplineComponents.RemoveAll([](USplineComponent* Candidate)
+	{
+		return Candidate->IsClosedLoop() == false;
+	});
+	
+	USplineComponent* MatchingSplineComponent = nullptr;
+	if (Context.DataInstanceIdentifier.IsNone())
+	{
+		if(AllClosedSplineComponents.Num() > 0)
+		{
+			MatchingSplineComponent = AllClosedSplineComponents[0];
+		}
+	}
+	else
+	{
+		// When the DataInstanceIdentifier is set, we only care about the closed splines with the given tag
+		AllClosedSplineComponents.RemoveAll([DataInstanceIdentifier = Context.DataInstanceIdentifier](USplineComponent* Candidate)
+		{
+			return Candidate->ComponentHasTag(DataInstanceIdentifier) == false;
+		});
+		
+		// If we find a matching spline component with the specific tag, use i
+		if (AllClosedSplineComponents.Num() > 0)
+		{
+			MatchingSplineComponent = Cast<USplineComponent>(AllClosedSplineComponents[0]);
+		}
+	}
+
+	if(AllClosedSplineComponents.Num() > 1 && MatchingSplineComponent != nullptr)
+	{
+		UE_LOGFMT(LogPCG, Warning, "More than one spline component found. Choosing the first available: {0}", MatchingSplineComponent->GetName());
+	}
+
+	return MatchingSplineComponent;
+}
+
+USplineComponent* FPCGInteractiveToolWorkingData_SplineSurface::GenerateMatchingSplineComponent(const FPCGInteractiveToolWorkingDataContext& Context)
+{
+	USplineComponent* MatchingSplineComponent = NewObject<USplineComponent>(Context.OwningActor.Get());
+	MatchingSplineComponent->SetMobility(Context.OwningActor->GetRootComponent()->GetMobility());
+	MatchingSplineComponent->SetupAttachment(Context.OwningActor->GetRootComponent());
+	// Transient until Applied. 
+	MatchingSplineComponent->SetFlags(RF_Transient);
+
+	if (Context.DataInstanceIdentifier.IsNone() == false)
+	{
+		MatchingSplineComponent->ComponentTags.Add(Context.DataInstanceIdentifier);
+	}
+
+	MatchingSplineComponent->ClearSplinePoints();
+	MatchingSplineComponent->bSplineHasBeenEdited = true;
+	MatchingSplineComponent->SetClosedLoop(true);
+		
+	MatchingSplineComponent->RegisterComponent();
+	Context.OwningActor->AddInstanceComponent(MatchingSplineComponent);
+
+	return MatchingSplineComponent;
+}
+#endif
+
+void FPCGInteractiveToolWorkingData_Spline::InitializeRuntimeElementData(FPCGContext* Context) const
+{
+	FPCGInteractiveToolWorkingData::InitializeRuntimeElementData(Context);
+
+	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
+
+	if(SplineComponent.IsValid())
+	{
+		FPCGTaggedData& Output = Outputs.Emplace_GetRef();
+		// We duplicate it so that PCG can take 'ownership'.
+		// If not, it can't process references and caches properly
+		// Might be relying on the fact it shouldn't access the same object over multiple generations
+		// And if we recreate it every time it gets properly managed
+		// If it gets dropped from cache, it's expected to be invalid
+		UPCGSplineData* SplineData = FPCGContext::NewObject_AnyThread<UPCGSplineData>(Context);
+		SplineData->Initialize(SplineComponent.Get());
+		Output.Data = SplineData;
+		Output.Pin = PCGPinConstants::DefaultOutputLabel;
+#if WITH_EDITOR
+		FPCGSelectionKey Key = FPCGSelectionKey::CreateFromObjectPtr(SplineComponent.Get());
+		FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(Context, MoveTemp(Key), false);
+#endif
+	}
+}
+
+bool FPCGInteractiveToolWorkingData_Spline::IsValid() const
+{
+	return SplineComponent.IsValid();
+}

@@ -3,53 +3,75 @@
 #pragma once
 
 #include "PCGEdModeBrushBase.h"
-#include "EditorMode/Tools/PCGInteractiveTool.h"
+#include "BaseBehaviors/KeyAsModifierInputBehavior.h"
 #include "EditorMode/Tools/PCGInteractiveToolBuilder.h"
 #include "EditorMode/Tools/PCGInteractiveToolSettings.h"
-
 #include "PCGPaintTool.generated.h"
 
 UCLASS()
-class PCGEDITOR_API UPCGPaintSettings : public UPCGInteractiveToolSettings
+class PCGEDITOR_API UPCGInteractiveToolSettings_PaintTool : public UPCGInteractiveToolSettings
 {
 	GENERATED_BODY()
 
-	UPCGPaintSettings(const FObjectInitializer& ObjectInitializer);
+public:
+	UPCGInteractiveToolSettings_PaintTool();
 
 	// ~Begin UPCGInteractiveToolSettings interface
-	virtual FText GetToolTag() const override;
-	virtual FSoftObjectPath GetDefaultGraph() const override;
+	virtual FName GetToolTag() const override;
+	virtual const UScriptStruct* GetWorkingDataType() const override;
 	// ~End UPCGInteractiveToolSettings interface
 
-	bool ApplyTool(UWorld* World, FText& OutWarning) const;
-
-public:
-	UPROPERTY(EditAnywhere, Category = "Brush", Instanced, meta = (ShowOnlyInnerProperties))
-	TObjectPtr<UPCGEdModeBrushBase> Brush = nullptr;
+	/** If false, will erase points on all paint data instances. */
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Paint")
+	bool bErasePointsOfSelectedDataInstance = true;
 };
 
 UCLASS(Transient)
-class UPCGPaintTool : public UPCGInteractiveTool
+class UPCGPaintTool : public UBaseBrushTool
 {
 	GENERATED_BODY()
 
 public:
 	// ~Begin UPCGInteractiveToolSettings interface
 	virtual void Setup() override;
-	virtual TSubclassOf<UPCGInteractiveToolSettings> GetSettingsClass() const override;
+	virtual void Shutdown(EToolShutdownType ShutdownType) override;
+	virtual bool HasAccept() const override;
 	virtual bool CanAccept() const override;
+	virtual bool HasCancel() const override;
+	virtual void OnTick(float DeltaTime) override;
 	// ~End UPCGInteractiveToolSettings interface
 
 protected:
-	virtual void ApplyToolInternal() const override {}
+	virtual void OnClickPress(const FInputDeviceRay& PressPos) override;
+	virtual void OnUpdateDrag(const FRay& Ray) override;
+	
+	virtual void SetupBrushStampIndicator() override;
+	virtual void UpdateBrushStampIndicator() override;
+	virtual void ShutdownBrushStampIndicator() override;
+	
+	/** This will be used as the brush base, if not specifying a radius directly */
+	virtual double EstimateMaximumTargetDimension() override;
+private:
+	void AddSinglePointFromBrush();
+	void TryDeletePointsFromBrush();
+private:
+	UPROPERTY(Transient)
+	TObjectPtr<UPCGInteractiveToolSettings_PaintTool> ToolSettings;
+
+	UPROPERTY(Transient)
+	bool bPaintOnTick = false;
+
+	UPROPERTY(Transient)
+	bool bShiftPressedLastTick = false;
 };
 
 UCLASS(Transient)
-class UPCGPaintToolBuilder : public UPCGInteractiveToolBuilder
+class UPCGPaintToolBuilder : public UPCGInteractiveToolWithToolTargetsBuilder
 {
 	GENERATED_BODY()
 
 public:
 	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
+	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
