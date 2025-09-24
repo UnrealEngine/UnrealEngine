@@ -273,6 +273,9 @@ void FMetaHumanCharacterEditorToolkit::OnClose()
 	// Close any color picker opened during an edit session
 	DestroyColorPicker();
 
+	// Remove all of the streaming levels
+	PreviewScene->GetWorld()->ClearStreamingLevels();
+
 	if (UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit())
 	{
 		UE::MetaHuman::Analytics::RecordCloseCharacterEditorEvent(MetaHumanCharacter);
@@ -817,29 +820,44 @@ void FMetaHumanCharacterEditorToolkit::OnEnvironmentChanged()
 		const bool bLoadAsTempPackage = true;
 		TSubclassOf<ULevelStreamingDynamic> OptionalStreamingClass;
 
-		ULevelStreamingDynamic* StreamingLevel = ULevelStreamingDynamic::LoadLevelInstanceBySoftObjectPtr(PreviewScene->GetWorld(),
-			TSoftObjectPtr<UWorld>(CharacterViewportSettings.CustomEnvironment),
-			FTransform::Identity,
-			bLoaded,
-			OptionalOverrideName,
-			OptionalStreamingClass,
-			bLoadAsTempPackage);
-		check(bLoaded);
-		check(StreamingLevel);
+		bool bLevelAlreadyLoaded = false;
 
-		if (StreamingLevel)
+		// Check if the level is already loaded in memory
+		for (ULevelStreaming* LevelStreaming : PreviewScene->GetWorld()->GetStreamingLevels())
 		{
-			for (ULevelStreaming* LevelStreaming : PreviewScene->GetWorld()->GetStreamingLevels())
+			const FSoftObjectPath StreamingLevelPath = LevelStreaming->GetWorldAsset().ToSoftObjectPath();
+			// Unload all levels including post process ones
+			LevelStreaming->SetShouldBeVisibleInEditor(false);
+
+			if (StreamingLevelPath.GetAssetName() == CharacterViewportSettings.CustomEnvironment.GetAssetName())
 			{
-				// Unload all levels including post process ones
-				LevelStreaming->SetShouldBeVisibleInEditor(false);
+				LevelStreaming->SetShouldBeVisibleInEditor(true);
+				bLevelAlreadyLoaded = true;
 			}
-			StreamingLevel->SetShouldBeVisibleInEditor(true);
 		}
-		else
+
+		if (!bLevelAlreadyLoaded)
 		{
-			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to add custom lighting scenario.");
+			ULevelStreamingDynamic* StreamingLevel = ULevelStreamingDynamic::LoadLevelInstanceBySoftObjectPtr(PreviewScene->GetWorld(),
+				TSoftObjectPtr<UWorld>(CharacterViewportSettings.CustomEnvironment),
+				FTransform::Identity,
+				bLoaded,
+				OptionalOverrideName,
+				OptionalStreamingClass,
+				bLoadAsTempPackage);
+			check(bLoaded);
+			check(StreamingLevel);
+
+			if (StreamingLevel)
+			{
+				StreamingLevel->SetShouldBeVisibleInEditor(true);
+			}
+			else
+			{
+				UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to add custom lighting scenario.");
+			}
 		}
+
 		PreviewScene->GetWorld()->FlushLevelStreaming(EFlushLevelStreamingType::Full);
 	}
 	else
