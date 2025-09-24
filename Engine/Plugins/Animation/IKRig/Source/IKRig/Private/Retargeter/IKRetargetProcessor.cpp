@@ -1345,6 +1345,10 @@ void FIKRetargetProcessor::RunRetargetOps(
 	};
 
 	TArray<FIKRetargetOpBase*> OpsRunBeforeChildrenThisTick;
+
+	// TODO: This won't work if child ops can have children
+	FIKRetargetOpBase* CurrentParentOp = nullptr;
+	TArray<FIKRetargetOpBase*> OpsToRunAfterParent;
 	
 	for (FInstancedStruct& OpStruct : OpStack)
 	{
@@ -1366,8 +1370,26 @@ void FIKRetargetProcessor::RunRetargetOps(
 		
 		if (ShouldExecuteOp(Op))
 		{
+			// Give child ops entry point to run after parent op finishes
+			if (ParentOp)
+			{
+				ensure(!CurrentParentOp || CurrentParentOp == ParentOp);
+				CurrentParentOp = ParentOp;
+				OpsToRunAfterParent.Add(&Op);
+			}
+			
 			// run the op
-			Op.Run(*this, InDeltaTime, InSourceGlobalPose, OutTargetGlobalPose);	
+			Op.Run(*this, InDeltaTime, InSourceGlobalPose, OutTargetGlobalPose);
+
+			// Run children list after parent
+			if (CurrentParentOp == &Op)
+			{
+				CurrentParentOp = nullptr;
+				for (FIKRetargetOpBase* ChildOp : OpsToRunAfterParent)
+				{
+					ChildOp->RunAfterParent(*this, InDeltaTime, InSourceGlobalPose, OutTargetGlobalPose);
+				}
+			}
 		}
 
 		// END op profiler scope

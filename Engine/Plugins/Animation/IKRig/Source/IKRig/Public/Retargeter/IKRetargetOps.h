@@ -281,6 +281,15 @@ public:
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose){};
 
+	/** (optional) override to give this op a chance to do work after it's parent is run
+	* This is executed right after the parent op in the stack and right before the next op after parent
+	* NOTE: unless this is a child op, this will have no effect */
+	virtual void RunAfterParent(
+		FIKRetargetProcessor& InProcessor,
+		const double InDeltaTime,
+		const TArray<FTransform>& InSourceGlobalPose,
+		TArray<FTransform>& OutTargetGlobalPose){};
+
 	/** (optional) return true to disallow multiple copies of this op in the stack */
 	virtual bool IsSingleton() const { return false; };
 
