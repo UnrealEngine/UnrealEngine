@@ -1065,17 +1065,16 @@ void FMobileBasePassMeshProcessor::CollectPSOInitializers(const FSceneTexturesCo
 
 	FGraphicsPipelineRenderTargetsInfo RenderTargetsInfo;
 	RenderTargetsInfo.NumSamples = 1;
-	if (bTranslucentBasePass && 
-		!SceneTexturesConfig.bRequiresDepthAux) // Really need to detect if we use single pass rendering
+	if (MobileAllowFramebufferFetch(ShaderPlatform) || !bTranslucentBasePass)
 	{		
+		SetupGBufferRenderTargetInfo(SceneTexturesConfig, RenderTargetsInfo, false /*bSetupDepthStencil*/);
+	}
+	else
+	{
 		EPixelFormat SceneColorFormat = SceneTexturesConfig.ColorFormat;
 		ETextureCreateFlags SceneColorCreateFlags = SceneTexturesConfig.ColorCreateFlags;
 		AddRenderTargetInfo(SceneColorFormat, SceneColorCreateFlags, RenderTargetsInfo);
 		ExclusiveDepthStencil = FExclusiveDepthStencil::DepthRead_StencilWrite;
-	}
-	else
-	{
-		SetupGBufferRenderTargetInfo(SceneTexturesConfig, RenderTargetsInfo, false /*bSetupDepthStencil*/);
 	}
 	SetupDepthStencilInfo(PF_DepthStencil, SceneTexturesConfig.DepthCreateFlags, ERenderTargetLoadAction::ELoad,
 		ERenderTargetLoadAction::ELoad, ExclusiveDepthStencil, RenderTargetsInfo);
