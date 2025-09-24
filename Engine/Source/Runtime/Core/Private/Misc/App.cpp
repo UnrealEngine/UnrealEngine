@@ -97,6 +97,10 @@ const TCHAR* FApp::GetExecutingJobURL()
 		{
 			return FString();
 		}
+		else
+		{
+			HordeUrl.RemoveFromEnd(TEXT("/"));
+		}
 		FString HordeJobId = FPlatformMisc::GetEnvironmentVariable(TEXT("UE_HORDE_JOBID"));
 		if (HordeJobId.IsEmpty())
 		{

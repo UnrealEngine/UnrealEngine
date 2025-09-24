@@ -122,7 +122,7 @@ private:
 	// Add a field to the current object context
 	void AddField(const FName& InFieldName, const FString& InFieldValue)
 	{
-		FFieldArray& Fields = ObjectContextStack.IsEmpty() ? GlobalFields : ObjectsReferences.FindOrAdd(ObjectContextStack.Top()).Fields;
+		FFieldArray& Fields = ObjectContextStack.IsEmpty() ? GlobalFields : ObjectsHashes.FindOrAdd(ObjectContextStack.Top()).Fields;
 		Fields.Emplace(InFieldName, InFieldValue);
 	}
 
@@ -200,12 +200,13 @@ private:
 	// Track assets references & fields values for a given object.
 	struct FObjectHash
 	{
+		uint32		Hash = 0;
 		TSet<FName>	ReferencedAssets;
 		FFieldArray Fields;
 	};
 
 	// Map of objects names to their data.
-	TMap<FString, FObjectHash> ObjectsReferences;
+	TMap<FString, FObjectHash> ObjectsHashes;
 
 	// Stack of objects.
 	TArray<FString> ObjectContextStack;

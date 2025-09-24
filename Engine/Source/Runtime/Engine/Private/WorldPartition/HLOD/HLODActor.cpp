@@ -639,7 +639,7 @@ FString AWorldPartitionHLOD::GenerateHLODBuildReportHeaderString() const
 	CommandLine.ReplaceInline(TEXT("\n"), TEXT(""));
 	CommandLine.ReplaceInline(TEXT("\r"), TEXT(""));
 	FString EngineMode = FGenericPlatformMisc::GetEngineMode();
-	FString GraphicsRHI = FApp::GetGraphicsRHI();
+	FString GraphicsRHI = !FApp::GetGraphicsRHI().IsEmpty() ? FApp::GetGraphicsRHI() : TEXT("NullRHI");
 	FString DateTimeUTC = FDateTime::UtcNow().ToString(TEXT("%Y-%m-%d %H:%M:%S"));
 
 	BuildReportHeader << HLODLastBuildInfoSectionHeader << LINE_TERMINATOR;
@@ -650,7 +650,7 @@ FString AWorldPartitionHLOD::GenerateHLODBuildReportHeaderString() const
 	BuildReportHeader << TEXT(" * BuildConfiguration: ") << BuildConfiguration << LINE_TERMINATOR;
 	BuildReportHeader << TEXT(" * CommandLine:        ") << CommandLine        << LINE_TERMINATOR;
 	BuildReportHeader << TEXT(" * EngineMode:         ") << EngineMode         << LINE_TERMINATOR;
-	BuildReportHeader << TEXT(" * GraphicsRHI:	      ") << GraphicsRHI        << LINE_TERMINATOR;
+	BuildReportHeader << TEXT(" * GraphicsRHI:        ") << GraphicsRHI        << LINE_TERMINATOR;
 	BuildReportHeader << TEXT(" * DateTimeUTC:        ") << DateTimeUTC        << LINE_TERMINATOR;
 	BuildReportHeader << LINE_TERMINATOR;
 	// Actor Details
@@ -703,6 +703,7 @@ void AWorldPartitionHLOD::UpdateHLODBuildReportHeader()
 	HLODBuildReport  = HLOD_REPORT_BEGIN;
 	HLODBuildReport += LINE_TERMINATOR;
 	HLODBuildReport += GenerateHLODBuildReportHeaderString();
+	HLODBuildReport += LINE_TERMINATOR;
 	HLODBuildReport += BuildReportContent;
 }
 
