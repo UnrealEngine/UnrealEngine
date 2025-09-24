@@ -159,7 +159,7 @@ FString FSocialInteraction_AcceptPartyInvite::GetSlashCommandToken()
 
 bool FSocialInteraction_AcceptPartyInvite::CanExecute(const USocialUser& User)
 {
-	return User.HasSentPartyInvite(IOnlinePartySystem::GetPrimaryPartyTypeId());
+	return User.HasSentPartyInvite(IOnlinePartySystem::GetPrimaryPartyTypeId()) && User.CheckPartyJoinability(IOnlinePartySystem::GetPrimaryPartyTypeId()).WasSuccessful();
 }
 
 void FSocialInteraction_AcceptPartyInvite::ExecuteInteraction(USocialUser& User)
