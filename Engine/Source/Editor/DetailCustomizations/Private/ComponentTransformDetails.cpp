@@ -1679,7 +1679,7 @@ void FComponentTransformDetails::OnSetTransform(ETransformField::Type TransformF
 					}
 				}
 				
-				if (!Object->IsTemplate())
+				if (SceneComponent && !Object->IsTemplate())
 				{
 					if (TransformField == ETransformField::Rotation || TransformField == ETransformField::Location)
 					{
