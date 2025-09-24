@@ -22,7 +22,7 @@ public:
 	 * @param	InString String you wish to clean
 	 * @return	Cleaned string
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Performance Capture|Workflow")
+	UFUNCTION(BlueprintCallable, Category = "Performance Capture|Workflow",meta=(DisplayName="Sanitize File Name String"))
 	static FString SanitizeFileString(FString InString);
 	
 	/**
@@ -30,7 +30,7 @@ public:
 	 * @param	InString String you wish to clean
 	 * @return	Cleaned string 
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Performance Capture|Workflow")
+	UFUNCTION(BlueprintCallable, Category = "Performance Capture|Workflow",meta=(DisplayName="Sanitize File Path String"))
 	static FString SanitizePathString(FString InString);
 	
 	/** 
