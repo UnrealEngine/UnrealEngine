@@ -3,6 +3,8 @@
 #pragma once
 
 #include "Modules/ModuleInterface.h"
+#include "Containers/Array.h"
+#include "UObject/NameTypes.h"
 
 class FActorModifierCoreEditorModule : public IModuleInterface
 {
@@ -13,8 +15,10 @@ public:
 	//~ End IModuleInterface
 
 protected:
-	void RegisterDetailCustomizations() const;
-	void UnregisterDetailCustomizations() const;
+	void RegisterDetailCustomizations();
+	void UnregisterDetailCustomizations();
 
 	void RegisterBlueprintCustomizations();
+
+	TArray<FName> CustomizationNames;
 };

@@ -83,13 +83,17 @@ public:
 		return ReferenceFrame;
 	}
 
-	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|Taper")
+	UE_DEPRECATED(5.7, "Use subdivide modifier before this modifier instead")
+	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|Taper", meta=(DeprecatedFunction, DeprecatedMessage="Use subdivide modifier before this modifier instead"))
 	AVALANCHEMODIFIERS_API void SetResolution(int32 InResolution);
 
-	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|Taper")
+	UE_DEPRECATED(5.7, "Use subdivide modifier before this modifier instead")
+	UFUNCTION(BlueprintPure, Category="Motion Design|Modifiers|Taper", meta=(DeprecatedFunction, DeprecatedMessage="Use subdivide modifier before this modifier instead"))
 	int32 GetResolution() const
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return Resolution;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|Taper")
@@ -137,7 +141,8 @@ protected:
 	UPROPERTY(EditInstanceOnly, Setter="SetInterpolationType", Getter="GetInterpolationType", Category="Taper", meta=(AllowPrivateAccess="true"))
 	EAvaTaperInterpolationType InterpolationType = EAvaTaperInterpolationType::Linear;
 
-	UPROPERTY(EditInstanceOnly, Setter="SetResolution", Getter="GetResolution", Category="Taper", meta=(ClampMin="1", ClampMax="20", ToolTip="The number of vertical control points used to apply the taper. If the modifier is in a stack with Subdivide modifiers, taper will use the max value between Resolution and the total subdivision cuts.", AllowPrivateAccess="true"))
+	UE_DEPRECATED(5.7, "Use subdivide modifier before this modifier instead")
+	UPROPERTY(Transient, meta=(DeprecatedProperty, DeprecatedMessage="Use subdivide modifier before this modifier instead"))
 	int32 Resolution = 5;
 
 	UPROPERTY(EditInstanceOnly, Setter="SetReferenceFrame", Getter="GetReferenceFrame", Category="Taper", meta=(AllowPrivateAccess="true"))

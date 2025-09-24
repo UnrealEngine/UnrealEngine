@@ -69,11 +69,11 @@ protected:
 	FVector GetExtrudeDirection() const;
 
 	/** Handles mesh depth to extrude primary section */
-	UPROPERTY(EditInstanceOnly, Setter="SetDepth", Getter="GetDepth", Category="Extrude", meta=(ClampMin="0", DisplayName="Extrude depth", Units="Centimeters", AllowPrivateAccess="true"))
+	UPROPERTY(EditInstanceOnly, Setter="SetDepth", Getter="GetDepth", Category="Extrude", meta=(ClampMin="0", DisplayName="Extrude Depth", Units="Centimeters", AllowPrivateAccess="true"))
 	float Depth = 30.f;
 
 	/** Closes the back of the extrude for a 2D shape for example */
-	UPROPERTY(EditInstanceOnly, Setter="SetCloseBack", Getter="GetCloseBack", Category="Extrude", meta=(DisplayName="Close back", AllowPrivateAccess="true"))
+	UPROPERTY(EditInstanceOnly, Setter="SetCloseBack", Getter="GetCloseBack", Category="Extrude", meta=(AllowPrivateAccess="true"))
 	bool bCloseBack = true;
 
 	/** Moves the mesh in the opposite extrude direction by the depth distance */
@@ -81,6 +81,6 @@ protected:
 	bool bMoveMeshOppositeDirection_DEPRECATED = true;
 
 	/** Specifies the Extrude direction */
-	UPROPERTY(EditInstanceOnly, Setter="SetExtrudeMode", Getter="GetExtrudeMode", Category="Extrude", meta=(DisplayName = "Extrude Mode", AllowPrivateAccess="true"))
+	UPROPERTY(EditInstanceOnly, Setter="SetExtrudeMode", Getter="GetExtrudeMode", Category="Extrude", meta=(AllowPrivateAccess="true"))
 	EAvaExtrudeMode ExtrudeMode = EAvaExtrudeMode::Opposite;
 };
