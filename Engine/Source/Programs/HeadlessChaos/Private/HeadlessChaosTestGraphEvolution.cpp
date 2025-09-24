@@ -49,6 +49,11 @@ namespace ChaosTest
 			bPartialWakePreIntegration_EditorDefault = CVarPartialWakePreIntegration->GetBool();
 			CVarPartialWakePreIntegration->Set(bPartialWakePreIntegration_UnitTestDefault);
 
+			CVarMinMotionlessRatio = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep.MinimumMotionlessRatio"), false);
+			check(CVarMinMotionlessRatio && CVarMinMotionlessRatio->IsVariableFloat());
+			MinimumMotionlessThreshold_EditorDefault = CVarMinMotionlessRatio->GetFloat();
+			CVarMinMotionlessRatio->Set(MinimumMotionlessThreshold_UnitTestDefault);
+
 			CVarLinearWakeThresholdMultiplier = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep.LinearWakeThresholdMultiplier"), false);
 			check(CVarLinearWakeThresholdMultiplier && CVarLinearWakeThresholdMultiplier->IsVariableFloat());
 			LinearWakeThresholdMultiplier_EditorDefault = CVarLinearWakeThresholdMultiplier->GetFloat();
@@ -66,6 +71,7 @@ namespace ChaosTest
 			CVarMomentumPropagation->Set(MomentumPropagation_EditorDefault);
 			CVarPartialSleepCollisionConstraintsOnly->Set(bPartialSleepCollisionConstraintsOnly_EditorDefault);
 			CVarPartialWakePreIntegration->Set(bPartialWakePreIntegration_EditorDefault);
+			CVarMinMotionlessRatio->Set(MinimumMotionlessThreshold_EditorDefault);
 			CVarLinearWakeThresholdMultiplier->Set(LinearWakeThresholdMultiplier_EditorDefault);
 			CVarAngularWakeThresholdMultiplier->Set(AngularWakeThresholdMultiplier_EditorDefault);
 		}
@@ -75,6 +81,7 @@ namespace ChaosTest
 		FRealSingle MomentumPropagation_UnitTestDefault = 0.0f;
 		bool bPartialSleepCollisionConstraintsOnly_UnitTestDefault = false;
 		bool bPartialWakePreIntegration_UnitTestDefault = false;
+		FRealSingle MinimumMotionlessThreshold_UnitTestDefault = 0.0f;
 		FRealSingle LinearWakeThresholdMultiplier_UnitTestDefault = 1.0f;
 		FRealSingle AngularWakeThresholdMultiplier_UnitTestDefault = 1.0f;
 
@@ -83,6 +90,7 @@ namespace ChaosTest
 		FRealSingle MomentumPropagation_EditorDefault;
 		bool bPartialSleepCollisionConstraintsOnly_EditorDefault;
 		bool bPartialWakePreIntegration_EditorDefault;
+		FRealSingle MinimumMotionlessThreshold_EditorDefault;
 		FRealSingle LinearWakeThresholdMultiplier_EditorDefault;
 		FRealSingle AngularWakeThresholdMultiplier_EditorDefault;
 
@@ -92,6 +100,7 @@ namespace ChaosTest
 		IConsoleVariable* CVarMomentumPropagation;
 		IConsoleVariable* CVarPartialSleepCollisionConstraintsOnly;
 		IConsoleVariable* CVarPartialWakePreIntegration;
+		IConsoleVariable* CVarMinMotionlessRatio;
 		IConsoleVariable* CVarLinearWakeThresholdMultiplier;
 		IConsoleVariable* CVarAngularWakeThresholdMultiplier;
 	};
@@ -2631,6 +2640,104 @@ namespace ChaosTest
 			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[4])->Sleeping());
 		}
 		CVarMomentumPropagation->Set(MomentumPropagationDefault);
+	}
+
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_SwitchBewtweenFullAndPartialIslandSleep)
+	{
+		const bool bEnablePartialSleep = true;
+		const FRealSingle MinMotionlessRatio = GetParam() ? 0.5f : 0.1f;
+
+		const FRealSingle MinMotionlessRatioDefault = CVarMinMotionlessRatio->GetFloat();
+		CVarMinMotionlessRatio->Set(MinMotionlessRatio);
+
+		const IConsoleVariable* CVarSleepModeSwitchCounterThreshold = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep.SleepModeSwitchCounterThreshold"), false);
+		check(CVarSleepModeSwitchCounterThreshold && CVarSleepModeSwitchCounterThreshold->IsVariableInt());
+		const int32 SleepModeSwitchCounterThreshold = CVarSleepModeSwitchCounterThreshold->GetInt();
+		const int32 Steps = SleepModeSwitchCounterThreshold;
+
+		FGraphEvolutionTest Test(6, bEnablePartialSleep);
+		Test.MakeChain();
+		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[0], EObjectStateType::Kinematic);
+
+		Test.AdvanceUntilSleeping();
+
+		FParticleDynamics Dynamics;
+		Dynamics.SetAcceleration(FVec3(0, 0, 0));
+		Dynamics.SetAngularAcceleration(FVec3(0, 0, 0));
+		Dynamics.SetLinearImpulseVelocity(FVec3(0, 0.1, 0));
+		Dynamics.SetAngularImpulseVelocity(FVec3(0, 0, 0));
+
+		// Explicitly wake up one of the top 3 particles and apply and impulse
+		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[3], EObjectStateType::Dynamic);
+		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[4], EObjectStateType::Dynamic);
+		Test.Evolution.SetParticleObjectState(Test.ParticleHandles[5], EObjectStateType::Dynamic);
+		Test.Evolution.SetParticleDynamics(Test.ParticleHandles[3], Dynamics);
+		Test.Evolution.SetParticleDynamics(Test.ParticleHandles[4], Dynamics);
+		Test.Evolution.SetParticleDynamics(Test.ParticleHandles[5], Dynamics);
+		
+		for (int32 I = 0; I < Steps; ++I)
+		{
+			Test.Advance();
+		}
+
+		// The particles explicitly woken and the particle next to it are awake.
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[0])->IsKinematic());
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping()); // sleeping
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping()); // awake, motionless
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping()); // awake, moving
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[4])->Sleeping()); // awake, moving
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[5])->Sleeping()); // awake, moving
+
+		// Partial island sleep remains enabled because particles have not moved enough steps
+		EXPECT_TRUE(Test.IslandManager->GetIsland(0)->IsPartialSleepEnabled());
+
+		Test.Advance();
+		
+		if (MinMotionlessRatio == 0.5f)
+		{
+			// Partial island sleeping is internally disabled since 2/5 = 40% of dynamic particles are motionless.
+			EXPECT_FALSE(Test.IslandManager->GetIsland(0)->IsPartialSleepEnabled());
+		}
+		else
+		{
+			// Partial island sleeping is internally enabled since 2/5 = 40% of dynamic particles are motionless.
+			EXPECT_TRUE(Test.IslandManager->GetIsland(0)->IsPartialSleepEnabled());
+		}
+
+		Test.Advance();
+
+		if (MinMotionlessRatio == 0.5f)
+		{
+			// All particles wake up
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[0])->IsKinematic());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[4])->Sleeping());
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[5])->Sleeping());
+		}
+		else
+		{
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[0])->IsKinematic());
+			EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping()); // sleeping
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping()); // awake, motionless
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping()); // awake, moving
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[4])->Sleeping()); // awake, moving
+			EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[5])->Sleeping()); // awake, moving
+		}
+
+		Test.CVarPartialSleeping->Set(false);
+		Test.Advance();
+
+		// All particles wake up when disabling partial island sleep explicitly (CVar).
+		EXPECT_TRUE(FConstGenericParticleHandle(Test.ParticleHandles[0])->IsKinematic());
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[1])->Sleeping());
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[2])->Sleeping());
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[4])->Sleeping());
+		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[5])->Sleeping());
+
+		CVarMinMotionlessRatio->Set(MinMotionlessRatioDefault);
 	}
 
 	INSTANTIATE_TEST_SUITE_P(, GraphEvolutionTests,	testing::Bool());
