@@ -2399,8 +2399,13 @@ void FNiagaraRendererRibbons::InitializeVertexBuffersResources(FRHICommandListBa
                                                                FGlobalDynamicReadBuffer& DynamicReadBuffer, const TSharedPtr<FNiagaraRibbonRenderingFrameResources>& RenderingResources, bool bShouldUseGPUInit) const
 {
 
-	// Make sure our ribbon data buffers are setup
-	VertexBuffers.InitializeOrUpdateBuffers(RHICmdList, GenerationConfig, DynamicDataRibbon->GenerationOutput, SourceParticleData, DynamicDataRibbon->MaxAllocationCount, bShouldUseGPUInit);
+	{
+		//-OPT: We only need to update this data once for all GDME passes
+		UE::TScopeLock VertexBuffersLock(VertexBuffersGuard);
+
+		// Make sure our ribbon data buffers are setup
+		VertexBuffers.InitializeOrUpdateBuffers(RHICmdList, GenerationConfig, DynamicDataRibbon->GenerationOutput, SourceParticleData, DynamicDataRibbon->MaxAllocationCount, bShouldUseGPUInit);
+	}
 	
 	// Now we need to bind the source particle data, copying it to the gpu if necessary
 	if (DynamicDataRibbon->bIsGPUSystem)
