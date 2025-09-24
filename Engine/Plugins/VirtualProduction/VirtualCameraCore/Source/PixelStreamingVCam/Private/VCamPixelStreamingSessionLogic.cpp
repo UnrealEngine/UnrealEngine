@@ -791,6 +791,7 @@ namespace UE::PixelStreamingVCam
 			MediaOutput = nullptr;
 		}
 	}
+	
 	void FVCamPixelStreamingSessionLogic::SetTransformControlHolder(const TOptional<FString>& NewPlayerId)
 	{
 		const FString EmptyString;
@@ -800,10 +801,14 @@ namespace UE::PixelStreamingVCam
 			return;
 		}
 
-		TransformControlQueue.RemoveAll([&](const FString& QueuedPlayerId)
+		// Remove the new transform holder from the queue
+		if (NewPlayerId.IsSet())
 		{
-			return QueuedPlayerId.Equals(NewPlayerId.GetValue());
-		});
+			TransformControlQueue.RemoveAll([&NewPlayerId](const FString& QueuedPlayerId)
+			{
+				return QueuedPlayerId.Equals(NewPlayerId.GetValue());
+			});
+		}
 
 		// Notify affected players of control changes
 		if (TransformControlHolder.IsSet())
