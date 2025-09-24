@@ -431,7 +431,8 @@ namespace UE::ControlRigEditor
 			constexpr bool bInteractive = false;
 			MultiEditChangePropertyValue(Value, bInteractive);
 		}
-		else if (WeakPropertyHandle.IsValid())
+		else if (WeakProxyManager.IsValid() &&
+			WeakPropertyHandle.IsValid())
 		{
 			const TSharedRef<IPropertyHandle> PropertyHandle = WeakPropertyHandle.Pin().ToSharedRef();
 
