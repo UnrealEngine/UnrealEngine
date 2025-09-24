@@ -195,6 +195,7 @@ void FClothingSimulationContextCommon::FillSolverGeometryScale(const USkeletalMe
 // FClothingSimulationCommon
 //==============================================================================
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.7, "Use IClothingSimulationInterface instead.")
 FClothingSimulationCommon::FClothingSimulationCommon()
 {
 	MaxPhysicsDelta = UPhysicsSettings::Get()->MaxPhysicsDeltaTime;
@@ -202,6 +203,7 @@ FClothingSimulationCommon::FClothingSimulationCommon()
 
 FClothingSimulationCommon::~FClothingSimulationCommon()
 {}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FClothingSimulationCommon::FillContextAndPrepareTick(const USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext, bool bIsInitialization, bool bForceTeleportResetOnly)
 {

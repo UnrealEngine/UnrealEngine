@@ -12,6 +12,7 @@
 class USkinnedMeshComponent;
 class UChaosClothAssetInteractor;
 class UChaosClothAssetSKMClothingAsset;
+class UChaosClothAssetSKMClothingSimulationInteractor;
 struct FChaosClothSimulationProperties;
 
 namespace Chaos
@@ -41,7 +42,7 @@ namespace UE::Chaos::ClothAsset
 
 	/** Skeletal Mesh simulation class that interfaces between the Skeletal Mesh Component and the Cloth Simulation Proxy. */
 	class FSKMClothingSimulation final
-		: public IClothingSimulation
+		: public IClothingSimulationInterface
 		, public IClothComponentAdapter
 		, public FGCObject
 	{
@@ -65,7 +66,13 @@ namespace UE::Chaos::ClothAsset
 		}
 
 	private:
-		//~ Begin IClothingSimulation Interface
+		friend UChaosClothAssetSKMClothingSimulationInteractor;  // For the SetNumIterations/SetNumSubsteps methods
+
+		void SetNumIterations(int32 NumIterations);
+		void SetMaxNumIterations(int32 MaxNumIterations);
+		void SetNumSubsteps(int32 NumSubsteps);
+
+		//~ Begin IClothingSimulationInterface Interface
 		virtual void Initialize() override;
 		virtual void Shutdown() override;
 
@@ -84,8 +91,8 @@ namespace UE::Chaos::ClothAsset
 		virtual void DestroyActors() override;
 
 		virtual bool ShouldSimulateLOD(int32 OwnerLODIndex) const override;
-		virtual void Simulate(const IClothingSimulationContext* Context) override;
-		virtual void ForceClothNextUpdateTeleportAndReset() override;
+		virtual void Simulate_AnyThread(const IClothingSimulationContext* Context) override;
+		virtual void ForceClothNextUpdateTeleportAndReset_AnyThread() override;
 		virtual void HardResetSimulation(const IClothingSimulationContext* InContext) override;
 		virtual void AppendSimulationData(TMap<int32, FClothSimulData>& OutData, const USkeletalMeshComponent* OwnerComponent, const USkinnedMeshComponent* OverrideComponent) const override;
 
@@ -94,9 +101,6 @@ namespace UE::Chaos::ClothAsset
 		virtual void AddExternalCollisions(const FClothCollisionData& Data) override;
 		virtual void ClearExternalCollisions() override;
 		virtual void GetCollisions(FClothCollisionData& OutCollisions, bool bIncludeExternal = true) const override;
-		virtual void SetNumIterations(int32 NumIterations) override;
-		virtual void SetMaxNumIterations(int32 MaxNumIterations) override;
-		virtual void SetNumSubsteps(int32 NumSubsteps) override;
 		virtual int32 GetNumCloths() const override { return ClothSimulationProxy.IsValid() ? ClothSimulationProxy->GetNumCloths() : 0; }
 		virtual int32 GetNumKinematicParticles() const override { return ClothSimulationProxy.IsValid() ? ClothSimulationProxy->GetNumKinematicParticles() : 0; }
 		virtual int32 GetNumDynamicParticles() const override { return ClothSimulationProxy.IsValid() ? ClothSimulationProxy->GetNumDynamicParticles() : 0; }
@@ -104,7 +108,7 @@ namespace UE::Chaos::ClothAsset
 		virtual int32 GetNumSubsteps() const override { return ClothSimulationProxy.IsValid() ? ClothSimulationProxy->GetNumSubsteps() : 0; }
 		virtual float GetSimulationTime() const override { return ClothSimulationProxy.IsValid() ? ClothSimulationProxy->GetSimulationTime() : 0.f; }
 		virtual bool IsTeleported() const override { return ClothSimulationProxy.IsValid() ? ClothSimulationProxy->IsTeleported() : false; }
-		//~ End IClothingSimulation Interface
+		//~ End IClothingSimulationInterface Interface
 
 		//~ Begin IClothComponentAdapter Interface
 		virtual const USkinnedMeshComponent& GetOwnerComponent() const override;
@@ -169,12 +173,12 @@ public:
 
 private:
 	//~ Begin UClothingSimulationFactory Interface
-	virtual IClothingSimulation* CreateSimulation() override
+	virtual IClothingSimulationInterface* CreateSimulation() const override
 	{
-		return static_cast<IClothingSimulation*>(new UE::Chaos::ClothAsset::FSKMClothingSimulation());
+		return static_cast<IClothingSimulationInterface*>(new UE::Chaos::ClothAsset::FSKMClothingSimulation());
 	}
 
-	virtual void DestroySimulation(IClothingSimulation* Simulation) override
+	virtual void DestroySimulation(IClothingSimulationInterface* Simulation) const override
 	{
 		delete Simulation;
 	}

@@ -10,7 +10,6 @@
 
 #include "ClothingSimulationFactoryNv.generated.h"
 
-class IClothingSimulation;
 class UClothConfigBase;
 class UClothingAssetBase;
 class UClothingSimulationInteractor;
@@ -26,8 +25,8 @@ class UClothingSimulationFactoryNv final : public UClothingSimulationFactory
 	GENERATED_BODY()
 public:
 
-	CLOTHINGSYSTEMRUNTIMENV_API virtual IClothingSimulation* CreateSimulation() override;
-	CLOTHINGSYSTEMRUNTIMENV_API virtual void DestroySimulation(IClothingSimulation* InSimulation) override;
+	CLOTHINGSYSTEMRUNTIMENV_API virtual IClothingSimulationInterface* CreateSimulation() const override;
+	CLOTHINGSYSTEMRUNTIMENV_API virtual void DestroySimulation(IClothingSimulationInterface* InSimulation) const override;
 	CLOTHINGSYSTEMRUNTIMENV_API virtual bool SupportsAsset(const UClothingAssetBase* InAsset) const override;
 
 	CLOTHINGSYSTEMRUNTIMENV_API virtual bool SupportsRuntimeInteraction() const override;

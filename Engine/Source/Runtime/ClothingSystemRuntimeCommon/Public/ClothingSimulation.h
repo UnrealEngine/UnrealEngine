@@ -86,7 +86,10 @@ public:
 };
 
 // Base simulation to fill in common data for the base context
-class FClothingSimulationCommon : public IClothingSimulation
+class FClothingSimulationCommon
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	: public IClothingSimulation  // UE_DEPRECATED(5.7, "Use IClothingSimulationInterface instead.")
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 public:
 	UE_API FClothingSimulationCommon();

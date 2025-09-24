@@ -77,13 +77,13 @@ public:
 	}
 
 	/** Return the clothing simulation pointer. */
-	const IClothingSimulation* GetClothingSimulation() const
+	const IClothingSimulationInterface* GetClothingSimulation() const
 	{
 		return ClothingSimulation;
 	}
 
 	/** Return the clothing simulation pointer. */
-	IClothingSimulation* GetClothingSimulation()
+	IClothingSimulationInterface* GetClothingSimulation()
 	{
 		return ClothingSimulation;
 	}
@@ -139,12 +139,6 @@ public:
 		ClothingSimulation->ClearExternalCollisions();
 	}
 
-	/** Update external forces. */
-	void UpdateWorldForces(const USkeletalMeshComponent* OwnerComponent)
-	{
-		ClothingSimulation->UpdateWorldForces(OwnerComponent);
-	}
-
 	/** Fill the simulation context and do any other related game-thread initialization. */
 	UE_API void FillContextAndPrepareTick(const USkeletalMeshComponent* OwnerComponent, float DeltaTime, bool bIsInitialization);
 
@@ -153,11 +147,11 @@ public:
 	{
 		if (ClothingSimulation->ShouldSimulateLOD(CurrentOwnerLODIndex))
 		{
-			ClothingSimulation->Simulate(static_cast<const IClothingSimulationContext*>(ClothingSimulationContext));
+			ClothingSimulation->Simulate_AnyThread(static_cast<const IClothingSimulationContext*>(ClothingSimulationContext));
 		}
 		else
 		{
-			ClothingSimulation->ForceClothNextUpdateTeleportAndReset();
+			ClothingSimulation->ForceClothNextUpdateTeleportAndReset_AnyThread();
 		}
 	}
 
@@ -183,7 +177,7 @@ public:
 
 private:
 	/** ClothingSimulations are responsible for maintaining and simulating clothing actors. */
-	IClothingSimulation* ClothingSimulation = nullptr;
+	IClothingSimulationInterface* ClothingSimulation = nullptr;
 
 	/** ClothingSimulationContexts are a datastore for simulation data sent to the clothing thread. */
 	IClothingSimulationContext* ClothingSimulationContext = nullptr;
