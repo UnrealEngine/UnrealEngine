@@ -5,6 +5,7 @@
 #include "Behaviour/Builtin/Path/RCSetAssetByPathBehaviorNew.h"
 #include "IDetailTreeNode.h"
 #include "RemoteControlPreset.h"
+#include "ScopedTransaction.h"
 #include "SlateOptMacros.h"
 #include "SPositiveActionButton.h"
 #include "Styling/StyleColors.h"
@@ -115,11 +116,14 @@ void SRCBehaviorSetAssetByPathNew::OnInternalExternalSwitchStateChanged(ECheckBo
 		return;
 	}
 
+	FScopedTransaction Transaction(LOCTEXT("PathBehaviorInternalToggle", "Toggled Path Behavior Internal/External."));
+	PathBehaviour->Modify();
 	PathBehaviour->bInternal = bInIsInternal;
 
-	if (const TSharedPtr<const FRCSetAssetByPathBehaviorModelNew>& SetAssetPath = SetAssetByPathWeakPtr.Pin())
+	if (const TSharedPtr<FRCSetAssetByPathBehaviorModelNew>& SetAssetPath = SetAssetByPathWeakPtr.Pin())
 	{
 		SetAssetPath->RefreshPreview();
+		SetAssetPath->RefreshValidity();
 	}
 }
 

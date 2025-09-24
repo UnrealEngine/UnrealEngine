@@ -7,15 +7,25 @@
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
 
+class FRCSetAssetByPathBehaviorModelNew;
+struct FRCPathBehaviorElementRow;
+struct FSlateBrush;
+
+using RCBehaviorSetAssetByPathNewElementListItem = TSharedPtr<FRCPathBehaviorElementRow>;
+
+enum ERCPathBehaviorElementValidty
+{
+	Valid,
+	Invalid,
+	Unchecked
+};
+
 struct FRCPathBehaviorElementRow
 {
 	int32 Index;
 	TSharedRef<SWidget> Widget;
+	ERCPathBehaviorElementValidty Validity = ERCPathBehaviorElementValidty::Unchecked;
 };
-
-class FRCSetAssetByPathBehaviorModelNew;
-
-using RCBehaviorSetAssetByPathNewElementListItem = TSharedPtr<FRCPathBehaviorElementRow>;
 
 class SRCBehaviorSetAssetByPathNewElementRow : public STableRow<RCBehaviorSetAssetByPathNewElementListItem>
 {
@@ -39,6 +49,10 @@ private:
 	FReply OnAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, RCBehaviorSetAssetByPathNewElementListItem InItem);
 
 	FReply OnRowDragDetected(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent);
+
+	const FSlateBrush* GetValidityImage() const;
+
+	FText GetValidityToolTip() const;
 
 	TWeakPtr<FRCSetAssetByPathBehaviorModelNew> SetAssetByPathBehaviorModelNewWeak;
 	RCBehaviorSetAssetByPathNewElementListItem ElementItem;
