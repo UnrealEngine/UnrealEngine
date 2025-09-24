@@ -115,6 +115,13 @@ namespace UE::Gameplay::CVars
 		TEXT("If true, APlayerController's replicated properties will use push-based networking, and will therefore need to be marked dirty when changed."),
 		ECVF_Default);
 
+	bool bSortInputStackByPriority = true;
+	static FAutoConsoleVariableRef CVarSortInputStackByPriority(
+		TEXT("PlayerController.Input.SortInputStackByPriority"), 
+		bSortInputStackByPriority,
+		TEXT("If true, APlayerController's input component stack will be sorted by priority after being built. False will maintain 'legacy' ordering."),
+		ECVF_Default);
+
 	extern bool bAlwaysNotifyClientOnControllerChange;
 }
 
@@ -2744,6 +2751,17 @@ void APlayerController::BuildInputStack(TArray<UInputComponent*>& InputStack)
 		{
 			CurrentInputStack.RemoveAt(Idx--);
 		}
+	}
+
+	// We need to sort the input stack in order to respect the priority of each input component.
+	// This way, all input components and their priorities will have their order respected. Not just those
+	// manually added via "PushInputComponent"
+	if (UE::Gameplay::CVars::bSortInputStackByPriority)
+	{
+		Algo::StableSort(InputStack, [](const UInputComponent* A, const UInputComponent* B)
+			{
+				return A->Priority < B->Priority;
+			});	
 	}
 }
 
