@@ -96,7 +96,7 @@ public:
 	
 	virtual TArray<FLiveLinkRecordedFrame> FetchNextFramesAtTimestamp(const FQualifiedFrameTime& InFrameTime) override
 	{
-		if (StreamPlayback(InFrameTime.Time.GetFrame().Value))
+		if (StreamPlayback(InFrameTime.Time.RoundToFrame().Value))
 		{
 			return CurrentRecordingPlayback.FetchNextFrames(InFrameTime);
 		}
@@ -105,7 +105,7 @@ public:
 
 	virtual TArray<FLiveLinkRecordedFrame> FetchPreviousFramesAtTimestamp(const FQualifiedFrameTime& InFrameTime) override
 	{
-		if (StreamPlayback(InFrameTime.Time.GetFrame().Value))
+		if (StreamPlayback(InFrameTime.Time.RoundToFrame().Value))
 		{
 			return CurrentRecordingPlayback.FetchPreviousFrames(InFrameTime);
 		}
@@ -114,7 +114,7 @@ public:
 
 	virtual TArray<FLiveLinkRecordedFrame> FetchNextFramesAtIndex(const FQualifiedFrameTime& InFrameTime) override
 	{
-		if (StreamPlayback(InFrameTime.Time.GetFrame().Value))
+		if (StreamPlayback(InFrameTime.Time.RoundToFrame().Value))
 		{
 			return CurrentRecordingPlayback.FetchNextFramesAtIndex(InFrameTime);
 		}

@@ -216,11 +216,11 @@ int32 FLiveLinkPlaybackTrack::ConvertFrameTimeToFrameIndex(const FQualifiedFrame
 	{
 		// Localize the frame time relative to this track's framerate.
 		const FFrameTime LocalizedFrameTime = InFrameTime.ConvertTo(LocalFrameRate);
-		LocalizedIndex = LocalizedFrameTime.GetFrame().Value;
+		LocalizedIndex = LocalizedFrameTime.RoundToFrame().Value;
 	}
 	else
 	{
-		LocalizedIndex = InFrameTime.Time.GetFrame().Value;
+		LocalizedIndex = InFrameTime.Time.RoundToFrame().Value;
 	}
 
 	int32 CurrentIndex = GetRelativeIndex(LocalizedIndex);

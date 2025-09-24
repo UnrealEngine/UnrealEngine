@@ -38,6 +38,7 @@ public:
 	virtual bool IsSavingRecordingData() const override { return bIsSavingRecordingData; }
 	virtual int32 GetMaxFrames() const override { return RecordingMaxFrames; }
 	virtual double GetLastTimestamp() const override { return RecordingLastTimestamp; }
+	virtual FQualifiedFrameTime GetLastFrameTime() const override;
 	virtual FFrameRate GetGlobalFrameRate() const override;
 	virtual void LoadEntireRecording() override;
 	virtual bool IsLoadingEntireRecording() const override { return bIsPerformingFullLoad;}
@@ -212,6 +213,13 @@ private:
 
 	/** The last time stamp of the recording.  */
 	std::atomic<double> RecordingLastTimestamp = 0.0;
+
+	/**
+	 * The framerate of the track the last timestamp belongs to.
+	 * We store this because we need to calculate all frames conversion between tracks to this
+	 * "global" rate.
+	 */
+	FFrameRate RecordingLastTimestampFramerate;
 
 	/** Frames buffered, divided into ranges. */
 	UE::LiveLinkHub::RangeHelpers::Private::TRangeArray<int32> BufferedFrameRanges;

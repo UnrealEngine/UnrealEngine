@@ -97,8 +97,8 @@ void SLiveLinkHubPlaybackWidget::Construct(const FArguments& InArgs)
 					.ScrubPosition_Lambda([this]()
 					{
 						// TimeSlider needs actual time in seconds, not the frame time.
-						const double Seconds = GetCurrentTime() / GetFrameRate().Numerator;
-						return Seconds;
+						const FQualifiedFrameTime Now = GetCurrentTime();
+						return Now.AsSeconds();
 					})
 					.ViewRange(this, &SLiveLinkHubPlaybackWidget::GetViewRange)
 					.OnViewRangeChanged(this, &SLiveLinkHubPlaybackWidget::SetViewRange)
@@ -111,7 +111,7 @@ void SLiveLinkHubPlaybackWidget::Construct(const FArguments& InArgs)
 									if (bIsScrubbing)
 									{
 										//  Convert time in seconds to frame time as double.
-										SetCurrentTime(NewScrubTime * GetFrameRate().Numerator);
+										SetCurrentTime(NewScrubTime);
 									}
 								})
 					)
@@ -307,7 +307,7 @@ void SLiveLinkHubPlaybackWidget::Construct(const FArguments& InArgs)
 				[
 					SNew(SSpinBox<double>)
 					.IsEnabled(IsPlaybackEnabled)
-					.Value(this, &SLiveLinkHubPlaybackWidget::GetCurrentTime)
+					.Value(this, &SLiveLinkHubPlaybackWidget::GetCurrentTimeDouble)
 					.ToolTipText(LOCTEXT("CurrentTime", "Current playback time"))
 					.OnValueChanged(this, &SLiveLinkHubPlaybackWidget::SetCurrentTime)
 					.MinValue(TOptional<double>())
@@ -530,26 +530,34 @@ void SLiveLinkHubPlaybackWidget::SetCurrentTime(double InTime)
 	OnSetCurrentTimeDelegate.Execute(FrameTime);
 }
 
-double SLiveLinkHubPlaybackWidget::GetCurrentTime() const
+double SLiveLinkHubPlaybackWidget::GetCurrentTimeDouble() const
 {
 	check(OnGetCurrentTimeDelegate.IsBound());
 	const FQualifiedFrameTime FrameTime = OnGetCurrentTimeDelegate.Execute();
 		
-	return FrameTime.Time.AsDecimal();
+	return FrameTime.AsSeconds();
+}
+
+FQualifiedFrameTime SLiveLinkHubPlaybackWidget::GetCurrentTime() const
+{
+	check(OnGetCurrentTimeDelegate.IsBound());
+	const FQualifiedFrameTime FrameTime = OnGetCurrentTimeDelegate.Execute();
+		
+	return FrameTime;
 }
 
 double SLiveLinkHubPlaybackWidget::GetTotalLength() const
 {
 	check(OnGetTotalLengthDelegate.IsBound());
 	const FQualifiedFrameTime FrameTime = OnGetTotalLengthDelegate.Execute();
-	return FrameTime.Time.AsDecimal();
+	return FrameTime.AsSeconds();
 }
 
 double SLiveLinkHubPlaybackWidget::GetSelectionStartTime() const
 {
 	check(OnGetSelectionStartTimeDelegate.IsBound());
 	const FQualifiedFrameTime FrameTime = OnGetSelectionStartTimeDelegate.Execute();
-	return FrameTime.Time.AsDecimal();
+	return FrameTime.AsSeconds();
 }
 
 void SLiveLinkHubPlaybackWidget::SetSelectionStartTime(double InTime)
@@ -564,7 +572,7 @@ double SLiveLinkHubPlaybackWidget::GetSelectionEndTime() const
 	check(OnGetSelectionEndTimeDelegate.IsBound());
 	const FQualifiedFrameTime FrameTime = OnGetSelectionEndTimeDelegate.Execute();
 
-	return FrameTime.Time.AsDecimal();
+	return FrameTime.AsSeconds();
 }
 
 void SLiveLinkHubPlaybackWidget::SetSelectionEndTime(double InTime)
@@ -588,9 +596,8 @@ void SLiveLinkHubPlaybackWidget::SetViewRange(TRange<double> InRange)
 
 TRange<double> SLiveLinkHubPlaybackWidget::GetClampRange() const
 {
-	const FFrameRate FrameRate = GetFrameRate();
-	const double Start = GetSelectionStartTime() / FrameRate.Numerator;
-	const double End = GetSelectionEndTime() / FrameRate.Numerator;
+	const double Start = GetSelectionStartTime();
+	const double End = GetSelectionEndTime();
 	return UE::LiveLinkHub::RangeHelpers::Private::MakeInclusiveRange(Start, End);
 }
 
@@ -664,7 +671,8 @@ FFrameRate SLiveLinkHubPlaybackWidget::GetFrameRate() const
 
 FQualifiedFrameTime SLiveLinkHubPlaybackWidget::SecondsToFrameTime(double InTime) const
 {
-	return FQualifiedFrameTime(FFrameTime::FromDecimal(InTime), GetFrameRate());
+	const FFrameRate FrameRate = GetFrameRate();
+	return FQualifiedFrameTime(FrameRate.AsFrameTime(InTime), FrameRate);
 }
 
 const FSlateBrush* SLiveLinkHubPlaybackWidget::GetPlayForwardIcon() const
