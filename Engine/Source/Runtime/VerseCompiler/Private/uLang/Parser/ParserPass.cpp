@@ -100,7 +100,7 @@ namespace uLang
                     InClause.SetPunctuation(Clause::EPunctuation::Colon);
                     // Force a newline after the clause if it doesn't have one since otherwise this
                     // is otherwise invalid syntax.
-                    if (!InClause.HasNewLineAfter())
+                    if (!InClause.HasNewLinesAfter())
                     {
                         InClause.SetNewLineAfter(true);
                     }
@@ -991,6 +991,7 @@ namespace uLang
             return TSRef<CharLiteral>::New(
                 CUTF8StringView((UTF8Char*)&Char8, (UTF8Char*)&Char8 + 1),  //AsStringView(Snippet.Text),
                 CharLiteral::EFormat::UTF8CodeUnit,
+                Char8,
                 AsLocus(Snippet));
         }
 
@@ -1004,6 +1005,7 @@ namespace uLang
                 (!bCode && CodePoint.NumUnits == 1)
                     ? CharLiteral::EFormat::UTF8CodeUnit
                     : CharLiteral::EFormat::UnicodeCodePoint,
+                Char32,
                 AsLocus(Snippet));
         }
 
@@ -1838,9 +1840,20 @@ namespace uLang
                 }
 
                 // Wrap the RHS expression(s) in a Clause node.
-                const syntax_t RhsClause = AsWrappedClause(BlockAsSingleExpression(RightBlock));
+                const TSRef<Clause> WrappedClause = AsWrappedClause(BlockAsSingleExpression(RightBlock));
+                TSRef<Definition> NewDefinition = TSRef<Definition>::New(Whence, Left, WrappedClause);
+                // TODO: (yiliang.siew) This is a HACK, but we will move the newline before from the first
+                // child of the clause of the typespec to be a line after the typespec. This is in keeping
+                // with the expectations of the pretty-printer for the time being.
+                // TransferFirstLeadingNewLineOfClauseMember(*WrappedClause);
+                if (WrappedClause->GetChildCount() > 0 && WrappedClause->GetChildren()[0]->HasNewLinesBefore())
+                {
+                    const int32_t CurrentNumNewLinesBefore = WrappedClause->GetChildren()[0]->NumNewLinesBefore();
+                    WrappedClause->GetChildren()[0]->SetNumNewLinesBefore(CurrentNumNewLinesBefore - 1);
+                    Left->SetNumNewLinesAfter(Left->NumNewLinesAfter() + 1);
+                }
+                return NewDefinition;
 
-                return TSRef<Definition>::New(Whence, Left, RhsClause);
             }
 
             if (SymbolId == token(u8"=>"))

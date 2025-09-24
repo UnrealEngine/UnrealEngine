@@ -1567,10 +1567,10 @@ private:
             switch (CharValue->_Type)
             {
             case CExprChar::EType::UTF8CodeUnit:
-                ResultValue = TSRef<CharLiteral>::New(uLang::CUTF8String("0o%X", CharValue->_CodePoint), CharLiteral::EFormat::UTF8CodeUnit, NullWhence()).As<Node>();
+                ResultValue = TSRef<CharLiteral>::New(uLang::CUTF8String("0o%X", CharValue->_CodePoint), CharLiteral::EFormat::UTF8CodeUnit, CharValue->_CodePoint, NullWhence()).As<Node>();
                 break;
             case CExprChar::EType::UnicodeCodePoint:
-                ResultValue = TSRef<CharLiteral>::New(uLang::CUTF8String("0u%X", CharValue->_CodePoint), CharLiteral::EFormat::UnicodeCodePoint, NullWhence()).As<Node>();
+                ResultValue = TSRef<CharLiteral>::New(uLang::CUTF8String("0u%X", CharValue->_CodePoint), CharLiteral::EFormat::UnicodeCodePoint, CharValue->_CodePoint, NullWhence()).As<Node>();
                 break;
             default:
                 _Diagnostics->AppendGlitch(

@@ -119,6 +119,9 @@ namespace Private_ToolchainImpl
                             {
                                 // Hoist remaining children of this macro up to the top level
                                 NodeArray ClauseChildren = MacroNode.GetClause(0)->TakeChildren();
+                                // Need to keep any new lines before/after macro to make it possible to parse pretty printed code. 
+                                ClauseChildren[0]->SetNumNewLinesBefore(ClauseChildren[0]->NumNewLinesBefore() + MacroNode.NumNewLinesBefore());
+                                ClauseChildren[ClauseChildren.Num() - 1]->SetNumNewLinesAfter(ClauseChildren[ClauseChildren.Num() - 1]->NumNewLinesAfter() + MacroNode.NumNewLinesAfter());
                                 Vst->AccessChildren().Reserve(Vst->GetChildCount() + ClauseChildren.Num());
                                 for (const TSRef<Node>& Child : ClauseChildren)
                                 {

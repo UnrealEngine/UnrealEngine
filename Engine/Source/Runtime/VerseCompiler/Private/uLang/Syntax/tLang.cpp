@@ -36,6 +36,17 @@ namespace Verse
             do_indent();
         }
 
+        // Called when done printing to process any pending newlines.
+        void CleanUp()
+        {
+            if (os.LastByte() != '\n' && (bSpacingNewlinePending || bNewlinePending))
+            {
+                os.Append('\n');
+                bSpacingNewlinePending = false;
+                bNewlinePending = false;
+            }
+        }
+
         void PrintCommaSeparatedChildren(const Vst::Node& parent)
         {
             const int32_t NumChildren = parent.GetChildCount();
@@ -104,7 +115,7 @@ namespace Verse
 
         void PrintNodeNewLinesAfter(const TSRef<Vst::Node>& InNode)
         {
-            if (bNewlinePending && InNode->HasNewLineAfter())
+            if (bNewlinePending && InNode->HasNewLinesAfter())
             {
                 for (int32_t Index = 0; Index < InNode->NumNewLinesAfter(); ++Index)
                 {
@@ -177,7 +188,7 @@ namespace Verse
                     const TSRef<Vst::Node> AttributeNode = CurrentChild->GetChildren()[0];
                     PrintElement(AttributeNode);
                     // NOTE: (yiliang.siew) Force spaces between attributes or newlines, depending on the context.
-                    if (!AttributeNode->HasNewLineAfter()
+                    if (!AttributeNode->HasNewLinesAfter()
                         // If there is already a newline, do not add a space. This newline could have been printed by a postfix comment.
                         && bCanHaveLineBreak && !HasTrailingNewLine(this->os))
                     {
@@ -227,7 +238,7 @@ namespace Verse
                 PrintElement(PostCommentNode);
             }
 
-            bNewlinePending = bNewlinePending || InNode->HasNewLineAfter();
+            bNewlinePending = bNewlinePending || InNode->HasNewLinesAfter();
             PrintNodeNewLinesAfter(InNode);
         }
 
@@ -275,7 +286,7 @@ namespace Verse
             // We do not want the printing of the `f():void` typespec to print a newline before printing the `=` operand,
             // if we notice that the typespec expression has a newline after, we manually remove it and print that newline here
             // _after_ printing the operand. However, it is forced to be limited to 1 newline, as any other value would be invalid.
-            if (Operand1->HasNewLineAfter())
+            if (Operand1->HasNewLinesAfter())
             {
                 ULANG_ENSUREF(Operand1->NumNewLinesAfter() == 1, "A typespec definition had more than 1 newline set after it, which would result in an invalid parse; this was forced to a single newline instead!");
                 Operand1->SetNewLineAfter(false);    // So that we don't print a newline before the operand in this pretty-printing.
@@ -291,24 +302,36 @@ namespace Verse
 
             int32_t SavedIndentAmount = indent_amount;
             const bool bIsRhsIndentedBlock = bNewlinePending;
-            if (bNewlinePending)
-            {
-                os.Append('\n');
-                ++indent_amount;
-                do_indent();
-                bNewlinePending = false;
-            }
 
             if (Operand2->GetElementType() == Vst::NodeType::Clause)
             {
                 const TSRef<Vst::Clause>& RhsClause = Operand2.As<Vst::Clause>();
+                bool bUseBraces = RhsClause->GetPunctuation() == Vst::Clause::EPunctuation::Braces;
+
+                for (const TSRef<Vst::Node>& CommentNode : RhsClause->GetPrefixComments())
+                {
+                    Vst::Node::VisitWith(CommentNode, *this);
+                }
+                if (bNewlinePending)
+                {
+                    os.Append('\n');
+                    if (bUseBraces)
+                    {
+                        do_indent();
+                        os.Append("{\n");
+                    }
+                    bNewlinePending = false;
+                    ++indent_amount;
+                    do_indent();
+                }
+                else if (bUseBraces)
+                {
+                    os.Append('{');
+                }
+
                 if (bIsRhsIndentedBlock)
                 {
-                    for (const TSRef<Vst::Node>& CommentNode : RhsClause->GetPrefixComments())
-                    {
-                        Vst::Node::VisitWith(CommentNode, *this);
-                    }
-                    VisitClause(RhsClause, "");
+                    VisitClause(RhsClause, "; ");
                     for (const TSRef<Vst::Node>& CommentNode : RhsClause->GetPostfixComments())
                     {
                         Vst::Node::VisitWith(CommentNode, *this);
@@ -318,34 +341,6 @@ namespace Verse
                 {
                     if (RhsClause->GetChildCount() == 0)
                     {
-                        for (const TSRef<Vst::Node>& CommentNode : RhsClause->GetPrefixComments())
-                        {
-                            Vst::Node::VisitWith(CommentNode, *this);
-                        }
-                        os.Append('{');
-                        for (const TSRef<Vst::Node>& CommentNode : RhsClause->GetPostfixComments())
-                        {
-                            Vst::Node::VisitWith(CommentNode, *this);
-                        }
-                        os.Append('}');
-                    }
-                    else if (RhsClause->GetChildCount() == 1)
-                    {
-                        for (const TSRef<Vst::Node>& CommentNode : RhsClause->GetPrefixComments())
-                        {
-                            Vst::Node::VisitWith(CommentNode, *this);
-                        }
-                        const Vst::Clause::EPunctuation RhsClausePunctuation = RhsClause->GetPunctuation();
-                        if (RhsClausePunctuation == Vst::Clause::EPunctuation::Braces)
-                        {
-                            os.Append('{');
-                            VisitClause(RhsClause, ", ");
-                            os.Append('}');
-                        }
-                        else
-                        {
-                            VisitClause(RhsClause, ", ");
-                        }
                         for (const TSRef<Vst::Node>& CommentNode : RhsClause->GetPostfixComments())
                         {
                             Vst::Node::VisitWith(CommentNode, *this);
@@ -353,13 +348,7 @@ namespace Verse
                     }
                     else
                     {
-                        for (const TSRef<Vst::Node>& CommentNode : RhsClause->GetPrefixComments())
-                        {
-                            Vst::Node::VisitWith(CommentNode, *this);
-                        }
-                        os.Append('{');
                         VisitClause(RhsClause, ", ");
-                        os.Append('}');
                         for (const TSRef<Vst::Node>& CommentNode : RhsClause->GetPostfixComments())
                         {
                             Vst::Node::VisitWith(CommentNode, *this);
@@ -372,9 +361,7 @@ namespace Verse
                     {
                         Vst::Node::VisitWith(CommentNode, *this);
                     }
-                    os.Append('{');
                     VisitClause(RhsClause, "; ");
-                    os.Append(";}");
                     for (const TSRef<Vst::Node>& CommentNode : RhsClause->GetPostfixComments())
                     {
                         Vst::Node::VisitWith(CommentNode, *this);
@@ -387,7 +374,7 @@ namespace Verse
                     // bool bUsingCurlyBraces = false;
                     // for (const TSRef<Vst::Node>& Node : RhsClause->GetChildren())
                     // {
-                    //     if (!Node->HasNewLineAfter())
+                    //     if (!Node->HasNewLinesAfter())
                     //     {
                     //         bUsingCurlyBraces = true;
                     //         break;
@@ -417,9 +404,41 @@ namespace Verse
                     //     os.Append('}');
                     // }
                 }
+                if (bUseBraces)
+                {
+                    if (bIsRhsIndentedBlock)
+                    {
+                        if (os.LastByte() != '\n')
+                        {
+                            os.Append('\n');
+                        }
+                        --indent_amount;
+                        do_indent();
+                        os.Append('}');
+                        bNewlinePending = true;
+                    }
+                    else
+                    {
+                        if (os.LastByte() == '\n')
+                        {
+                            do_indent();
+                        }
+                        os.Append('}');
+                    }
+                }
             }
             else
             {
+                if (bIsRhsIndentedBlock || Operand2->HasNewLinesBefore())
+                {
+                    ++indent_amount;
+                }
+                if (bNewlinePending)
+                {
+                    os.Append('\n');
+                    do_indent();
+                    bNewlinePending = false;
+                }
                 PrintElement(Operand2);
             }
 
@@ -428,14 +447,16 @@ namespace Verse
 
         void visit(const Vst::Comment& node)
         {
-            if (this->bNewlinePending)
+            if (this->bNewlinePending || node.HasNewLinesBefore())
             {
                 os.Append("\n");
+                do_indent();
                 this->bNewlinePending = false;
             }
             if (node._Type == Vst::Comment::EType::block)
             {
                 os.Append(node.GetSourceText());
+                bNewlinePending = node.HasNewLinesAfter();
             }
             else if(node._Type == Vst::Comment::EType::line)
             {
@@ -527,11 +548,11 @@ namespace Verse
 
             // Adding a newline between declarations
             // Search RHS child[0][0][0][0]... for a newline
-            bool bEncounteredNewline = LeftOperand->HasNewLineAfter();
+            bool bEncounteredNewline = LeftOperand->HasNewLinesAfter();
             auto CurrentNode = RightOperand;
             while (CurrentNode || !bEncounteredNewline)
             {
-                if (CurrentNode->HasNewLineAfter())
+                if (CurrentNode->HasNewLinesAfter())
                 {
                     bEncounteredNewline = true;
                     break;
@@ -877,8 +898,13 @@ namespace Verse
             }
         }
 
+        enum class EVariant { Colon, Braces, Parenthesis, Keyword};
+
         void visit(const Vst::FlowIf& node)
         {
+            // Not enough information to recrerate the input
+            // if (a). b   => if (a) then b
+            
             // if any children have a trailing newline we are vertical form.                 
             struct CheckChildrenForNewLine
             {
@@ -886,7 +912,7 @@ namespace Verse
                 {
                     for (auto& curNode : NodeArray)
                     {
-                        if (curNode->HasNewLineAfter())
+                        if (curNode->HasNewLinesAfter())
                         {
                             return true;
                         }
@@ -906,54 +932,38 @@ namespace Verse
             const int32_t NumChildren = node.GetChildCount();
 
             bool bIsVerticalForm = CheckChildrenForNewLine::Do(NodeChildren);
-            bool bCStyleIf = (NumChildren >= 1) && (NodeChildren[1]->As<Vst::Clause>().GetChildCount() == 1);
+            EVariant Variant = EVariant::Colon;
 
             for (int32_t idx = 0; idx < NumChildren; idx += 1)
             {
                 const auto& IfClause = NodeChildren[idx]->As<Vst::Clause>();
                 const bool bIsFirstEntry = (idx == 0);
-                const bool bMoreThanOneChild = IfClause.GetChildCount() > 1; 
-                const bool bNoChildren = IfClause.GetChildCount() == 0; 
-                const bool bOneChild = IfClause.GetChildCount() == 1; 
-                const bool bSingleChildIsComment = bOneChild && IfClause.GetChildren()[0]->IsA< Vst::Comment>();
-
-                bool bUseBraces = false;
-                bool bDoIndent = false; // indent after tag
-
-                // TODO: (yiliang.siew) Maybe not needed?
-                if (bIsVerticalForm && (idx != 0) && (IfClause.GetTag<EOp>() != EOp::condition) && (IfClause.GetTag<EOp>() != EOp::then_body || !bCStyleIf))
-                {
-                    if (os.LastByte() != '\n')
-                    {
-                        os.Append('\n');
-                    }
-                    // NOTE: (YiLiangSiew) If we already added a newline, doesn't matter which node prior has a pending newline anymore;
-                    // it's no longer relevant. This way, we avoid "doubling up" on newline formattting.
-                    this->bNewlinePending = false;
-                    do_indent();
-                }
+                bool bDoIndent = false;
 
                 if (IfClause.GetTag<EOp>() == EOp::if_identifier)
                 {
-                    if (!bIsFirstEntry)
-                    {
-                        if (bIsVerticalForm && !bCStyleIf)
-                        {
-                            bNewlinePending = true;
-                        }
-                        else
-                        {
-                            bUseBraces = true;
-                        }
-                    }
-
                     for (const TSRef<Vst::Node>& CommentNode : IfClause.GetPrefixComments())
                     {
                         Vst::Node::VisitWith(CommentNode, *this);
                     }
 
-                    if(!bIsFirstEntry)
+                    if (bNewlinePending)
                     {
+                        bNewlinePending = false;
+                        os.Append('\n');
+                        do_indent();
+                    }
+
+                    if (!bIsFirstEntry)
+                    {
+                        if (os.LastByte() == '\n')
+                        {
+                            do_indent();
+                        }
+                        else if (!bIsVerticalForm)
+                        {
+                            os.Append(' ');
+                        }
                         os.Append("else ");
                     }
 
@@ -963,126 +973,112 @@ namespace Verse
                     {
                         Vst::Node::VisitWith(CommentNode, *this);
                     }
+                    continue;
                 }
 
-                if (IfClause.GetTag<EOp>() == EOp::condition)
+                const char* Keyword = "";
+                if (IfClause.GetTag<EOp>() == EOp::then_body) { Keyword = "then"; }
+                if (IfClause.GetTag<EOp>() == EOp::else_body) { Keyword = "else"; }
+
+                bool bWasParenthesis = Variant == EVariant::Parenthesis;
+                switch (IfClause.GetPunctuation())
                 {
-                    // For printing an if with a conditional, but no body
-                    if (NumChildren == 1 && bOneChild)
+                case Vst::Clause::EPunctuation::Unknown:
+                    Variant = IfClause.GetTag<EOp>() == EOp::condition ? EVariant::Parenthesis : EVariant::Keyword;
+                    if (Variant == EVariant::Parenthesis)
                     {
-                        os.Append(":");
-                        bIsVerticalForm = true;
-                        bUseBraces = false; 
-                        bDoIndent = true;
+                        bIsVerticalForm = false;
                     }
-                    else if (bIsVerticalForm)
-                    {
-                        if (bCStyleIf)
-                        {
-                            os.Append(" ");
-                            bDoIndent = false;
-                            bUseBraces = true;
-                        }
-                        else
-                        {
-                            bNewlinePending = true;
-                            bDoIndent = true;
-                            os.Append(':');
-                        }
-                    }
-                    else
-                    {
-                        bUseBraces = true;
-                    }
+                    break;
+                case Vst::Clause::EPunctuation::Braces:
+                    Variant = EVariant::Braces;
+                    break;
+                case Vst::Clause::EPunctuation::Colon:
+                    Variant = EVariant::Colon;
+                    break;
+                case Vst::Clause::EPunctuation::Indentation:
+                    printf("Ignore unexpected Indentation when printing FlowIf\n");
+                    break;
                 }
 
-                if (IfClause.GetTag<EOp>() == EOp::then_body)
+                // Special code of "if (xxx):"
+                bool bIfBraces = bWasParenthesis && IfClause.GetTag<EOp>() == EOp::then_body
+                    && Variant == EVariant::Colon;
+                if (!bIfBraces && bNewlinePending)
                 {
+                    bNewlinePending = false;
+                    os.Append('\n');
+                    do_indent();
+                }
+                switch (Variant)
+                {
+                case EVariant::Colon:
+                    if (!bIfBraces) { os.Append(Keyword); }
+                    os.Append(":");
+                    bNewlinePending = true;
+                    bIsVerticalForm = true;
+                    bDoIndent = true;
+                    break;
+                case EVariant::Braces:
                     if (bIsVerticalForm)
                     {
-                        if (bCStyleIf)
-                        {
-                            bDoIndent = true;
-                        }
-                        else
-                        {
-                            os.Append("then:");
-
-                            bNewlinePending = true;
-                            bDoIndent = true;
-                        }
+                        if (!bIfBraces) { os.Append(Keyword); }
+                        os.Append('\n');
+                        do_indent();
+                        os.Append("{");
+                        bNewlinePending = true;
+                        bDoIndent = true;
                     }
                     else
                     {
-                        os.Append("then ");
+                        os.Append(' ');
+                        os.Append(Keyword);
+                        os.Append(' ');
                     }
-                }
-
-                if (IfClause.GetTag<EOp>() == EOp::else_body)
-                {
+                    break;
+                case EVariant::Parenthesis:
+                    os.Append(" (");
                     if (bIsVerticalForm)
                     {
                         bNewlinePending = true;
+                        bDoIndent = true;
                     }
-                    for (const TSRef<Vst::Node>& CurComment : IfClause.GetPrefixComments())
+                    break;
+                case EVariant::Keyword:
+                    if (os.LastByte() == '\n')
                     {
-                        Vst::Node::VisitWith(CurComment, *this);
-                    }
-                    os.Append("else");
-
-                    if (bIsVerticalForm)
-                    {
-                        os.Append(':');
+                        do_indent();
                     }
                     else
                     {
                         os.Append(" ");
                     }
+                    os.Append(Keyword);
+                    os.Append(" ");
+                    bIsVerticalForm = false;
+                    break;
+                }
 
-                    if (bCStyleIf)
-                    {
-                        if (bIsVerticalForm)
-                        {
-                            bDoIndent = true;
-                        }
-                    }
-                    else
-                    {
-                        if (bIsVerticalForm)
-                            bDoIndent = true;
-                    }
+                for (const TSRef<Vst::Node>& CurComment : IfClause.GetPrefixComments())
+                {
+                    Vst::Node::VisitWith(CurComment, *this);
+                }
+
+                // Add starting '{' after the prefix comments
+                if (Variant == EVariant::Braces && !bIsVerticalForm)
+                {
+                    os.Append('{');
                 }
 
                 const int32_t ConditionalChildCount = IfClause.GetChildCount();
                 bool bWasIndented = false;
-                if (bIsVerticalForm && bDoIndent)
+                if (bDoIndent)
                 {
                     // TODO: (yiliang.siew) Maybe not required?
                     ++indent_amount;
                     bWasIndented = true;
-                    if (bCStyleIf)
-                    {
-                        bNewlinePending = true;
-                    }
                 }
-
-                if (IfClause.GetTag<EOp>() != EOp::if_identifier)
-                {
-                    // NOTE: (yiliang.siew) We can skip this for `else` clauses because we already printed it above.
-                    if (IfClause.GetTag<EOp>() != EOp::else_body)
-                    {
-                        for (const TSRef<Vst::Node>& CommentNode : IfClause.GetPrefixComments())
-                        {
-                            Vst::Node::VisitWith(CommentNode, *this);
-                        }
-                    }
-
-                    if (bUseBraces)
-                        os.Append("(");
-                    else if ((bMoreThanOneChild || bNoChildren || bSingleChildIsComment) && !bIsVerticalForm)
-                        os.Append("{");
-                }
-
+                char Separator = IfClause.GetForm() == Vst::Clause::EForm::NoSemicolonOrNewline ? ',' : ';';
                 for (int32_t ConditionalIdx = 0; ConditionalIdx < ConditionalChildCount; ConditionalIdx += 1)
                 {
                     if (!bIsVerticalForm)
@@ -1092,50 +1088,72 @@ namespace Verse
 
                     PrintElement(IfClause.GetChildren()[ConditionalIdx]);
 
-                    if (bIsVerticalForm)
+                    if (ConditionalIdx != ConditionalChildCount - 1)
                     {
-                        if (!IfClause.GetChildren()[ConditionalIdx]->HasNewLineAfter())
+                        if (bIsVerticalForm)
                         {
-                            if (ConditionalIdx != ConditionalChildCount - 1)
-                            {
-                                os.Append(", ");
+                            if (os.LastByte() != '\n') {
+                                os.Append(Separator);
+                                os.Append(' ');
                             }
                         }
-                    }
-                    else
-                    {
-                        if (ConditionalIdx != ConditionalChildCount - 1)
+                        else
                         {
-                            os.Append("; ");
+                            os.Append(Separator);
+                            os.Append(' ');
                         }
                     }
                 }
 
-                if (IfClause.GetTag<EOp>() != EOp::if_identifier)
+                if (bWasIndented) { --indent_amount; }
+
+                switch (Variant)
                 {
-                    if (bUseBraces)
+                case EVariant::Colon:
+                    bNewlinePending = os.LastByte() != '\n';
+                    if (!bNewlinePending && idx != NumChildren - 1) do_indent();
+                    break;
+                case EVariant::Braces:
+                    if (bIsVerticalForm)
                     {
-                        os.Append(")");
+                        if (os.LastByte() != '\n') os.Append('\n');
+                        do_indent();
+                        os.Append("}");
+                        bNewlinePending = true;
                     }
-                    else if ((bMoreThanOneChild || bNoChildren || bSingleChildIsComment) && !bIsVerticalForm)
+                    else
                     {
+                        if (os.LastByte() == '\n')
+                        {
+                            do_indent();
+                        }
                         os.Append("}");
                     }
-
-                    for (const TSRef<Vst::Node>& CommentNode : IfClause.GetPostfixComments())
+                    break;
+                case EVariant::Parenthesis:
+                    if (bIsVerticalForm)
                     {
-                        Vst::Node::VisitWith(CommentNode, *this);
+                        if (os.LastByte() != '\n') os.Append('\n');
+                        do_indent();
+                        os.Append(")");
+                        bNewlinePending = true;
                     }
-
-                    if (bCStyleIf && IfClause.GetTag<EOp>() == EOp::condition && bIsVerticalForm && NumChildren != 1)
+                    else
                     {
-                        os.Append(':');
+                        if (os.LastByte() == '\n')
+                        {
+                            do_indent();
+                        }
+                        os.Append(")");
                     }
+                    break;
+                case EVariant::Keyword:
+                    break;
+                }
 
-                    // TODO: (yiliang.siew) Maybe not required anymore?
-                    if (bWasIndented){ --indent_amount; }
-
-                    if (!bIsVerticalForm && idx != NumChildren-1) { os.Append(' '); }
+                for (const TSRef<Vst::Node>& CommentNode : IfClause.GetPostfixComments())
+                {
+                    Vst::Node::VisitWith(CommentNode, *this);
                 }
             }
         }
@@ -1210,6 +1228,12 @@ namespace Verse
                 {
                     Vst::Node::VisitWith(CurComment, *this);
                 }
+                if (bNewlinePending)
+                {
+                    os.Append('\n');
+                    do_indent();
+                    bNewlinePending = false;
+                }
                 os.Append('(');
                 PrintCommaSeparatedChildren(node);
                 os.Append(":)");
@@ -1222,6 +1246,12 @@ namespace Verse
                 {
                     Vst::Node::VisitWith(PostCommentNode, *this);
                 }
+            }
+            if (bNewlinePending)
+            {
+                os.Append('\n');
+                bNewlinePending = false;
+                do_indent();
             }
             os.Append(node.GetStringValue());
         }
@@ -1243,9 +1273,40 @@ namespace Verse
 
         void visit(const Vst::CharLiteral& node)
         {
-            os.Append("\'");
-            os.Append(node.GetStringValue());
-            os.Append("\'");
+            switch (char32_t Char = node._Value)
+            {
+            case '\t': os.Append("'\\t'"); break;
+            case '\n': os.Append("'\\n'"); break;
+            case '\r': os.Append("'\\r'"); break;
+            case '"':
+            case '&':
+            case '\'':
+            case '<':
+            case '>':
+            case '\\':
+            case '{':
+            case '}':
+            case '~':
+                os.Append("'\\");
+                os.Append((char8_t)Char);
+                os.Append('\'');
+                break;
+            default:
+                if (Char >= 32 && Char < 128)
+                {
+                    os.Append('\'');
+                    os.Append((char8_t)Char);
+                    os.Append('\'');
+                }
+                else if (node._Format == Vst::CharLiteral::EFormat::UTF8CodeUnit)
+                {
+                    os.Append(uLang::CUTF8String("0o%02X", Char));
+                }
+                else
+                {
+                    os.Append(uLang::CUTF8String("0u%05X", Char));
+                }
+            }
         }
 
         void visit(const Vst::StringLiteral& node)
@@ -1408,29 +1469,65 @@ namespace Verse
                 SecondChild = node.GetChildren()[1].As<Vst::Clause>();
             }
             bool bIsVerticalForm = false;
+            bool bUseRoundBrackets = false;
             for (int ChildIndex = 1; ChildIndex < node.GetChildCount(); ++ChildIndex)
             {
                 const TSRef<Vst::Clause>& Child = node.GetChildren()[ChildIndex].As<Vst::Clause>();
-                if ((SecondChild && SecondChild->HasNewLineAfter() && SecondChild->GetChildCount() > 0 &&    // If the clause has no children, there's no point giving it a vertical form.
-                        ChildIndex == node.GetChildCount() - 1) ||
-                    LeftChild->HasNewLineAfter() ||    // If there is a newline after, it has to be a vertical form.
-                    Child->HasNewLineAfter())
-                {
-                    bIsVerticalForm = true;
-                }
-                else
-                {
-                    bIsVerticalForm = false;
-                }
-                const auto Keyword = Child->GetTag<vsyntax::res_t>();
 
-                const bool bUseRoundBrackets = Keyword == vsyntax::res_of && ChildIndex == 1;
+                Vst::Clause::EForm Form = Child->GetForm();
+                bool bSeparatorIsComma = Form == Vst::Clause::EForm::NoSemicolonOrNewline;
+
+                vsyntax::res_t Keyword = Child->GetTag<vsyntax::res_t>();
+
+                Vst::Clause::EPunctuation Punctation = Child->GetPunctuation();
+                switch (Punctation)
+                {
+                case Vst::Clause::EPunctuation::Unknown:
+                {
+                    if ((SecondChild && SecondChild->HasNewLinesAfter() && SecondChild->GetChildCount() > 0 &&    // If the clause has no children, there's no point giving it a vertical form.
+                        ChildIndex == node.GetChildCount() - 1) ||
+                        LeftChild->HasNewLinesAfter() ||    // If there is a newline after, it has to be a vertical form.
+                        Child->HasNewLinesAfter())
+                    {
+                        bIsVerticalForm = true;
+                    }
+                    else
+                    {
+                        bIsVerticalForm = false;
+                    }
+
+                    bUseRoundBrackets = Keyword == vsyntax::res_of && ChildIndex == 1;
+                    break;
+                }
+                case Vst::Clause::EPunctuation::Braces:
+                    bIsVerticalForm = false;
+                    bUseRoundBrackets = false;
+                    break;
+                case Vst::Clause::EPunctuation::Colon:
+                    bIsVerticalForm = true;
+                    bUseRoundBrackets = false;
+                    break;
+                case Vst::Clause::EPunctuation::Indentation:
+                    bIsVerticalForm = true;
+                    bUseRoundBrackets = false;
+                    break;
+                }
+
                 if (bUseRoundBrackets)
                 {
                     os.Append("(");
                 }
                 else
                 {
+                    if (Keyword != vsyntax::res_t::res_none)
+                    {
+                        if (os.LastByte() == '\n')
+                        {
+                            do_indent();
+                        }
+                        os.Append(vsyntax::scan_reserved_t()[Keyword]);
+                    }
+
                     if (bIsVerticalForm)
                     {
                         os.Append(':');
@@ -1440,8 +1537,6 @@ namespace Verse
                     {
                         os.Append(" ");
                     }
-
-                    os.Append(vsyntax::scan_reserved_t()[Keyword]);
 
                     if (!bIsVerticalForm && Keyword != '\0')
                         os.Append(" ");
@@ -1463,7 +1558,7 @@ namespace Verse
                     // Always print the newlines regardless of whether it is the final element, since
                     // that best respects the attribute set on the VST node.
                     bool bIndentationMaybeNeeded = false;
-                    if (bNewlinePending && CurChild->HasNewLineAfter())
+                    if (bNewlinePending && CurChild->HasNewLinesAfter())
                     {
                         for (int32_t Index = 0; Index < CurChild->NumNewLinesAfter(); ++Index)
                         {
@@ -1483,11 +1578,21 @@ namespace Verse
                         }
                         VERSE_SUPPRESS_UNUSED(PrettyFlags);
 
-                        // We do not add commas after comments since it actually changes their text.
-                        // We also do not add commas if there is already a trailing newline separator or a newline about to be printed.
-                        if (!bNewlinePending && !CurChild->HasNewLineAfter() && !CurChild->IsA<Vst::Comment>() && !HasTrailingNewLine(this->os))
+                        // We do not add comma/semicolons after comments since it actually changes their text.
+                        if (!CurChild->IsA<Vst::Comment>())
                         {
-                            os.Append(", ");
+                            if (bSeparatorIsComma)
+                            {
+                                os.Append(", ");
+                            }
+                            else
+                            {
+                                // We also do not add semicolons if there is already a trailing newline separator or a newline about to be printed.
+                                if (!bNewlinePending && !CurChild->HasNewLinesAfter() && !HasTrailingNewLine(this->os))
+                                {
+                                    os.Append("; ");
+                                }
+                            }
                         }
                     }
                 }
@@ -1508,6 +1613,10 @@ namespace Verse
                     }
                     else
                     {
+                        if (os.LastByte() == '\n')
+                        {
+                            do_indent();
+                        }
                         os.Append('}');
                     }
                 }
@@ -1520,7 +1629,7 @@ namespace Verse
                 // Account for clauses that have newlines after themselves set, even if their children do not.
                 // NOTE: (yiliang.siew) We print the comments first before setting this attribute so that trailing
                 // block comments do not have newlines inserted _before_ they get printed.
-                if (Child->HasNewLineAfter())
+                if (Child->HasNewLinesAfter())
                 {
                     PrintNodeNewLinesAfter(Child);
                 }
@@ -1544,9 +1653,25 @@ namespace Verse
 
                 for (int32_t i = 1; i < ChildCount; ++i)
                 {
-                    os.Append(", ");
+                    if (node.GetForm() == Vst::Clause::EForm::NoSemicolonOrNewline)
+                    {
+                        os.Append(',');
+                        if (!node.GetChildren()[i]->HasNewLinesBefore())
+                        {
+                            os.Append(' ');
+                        }
+                    }
+                    else if (!node.GetChildren()[i-1]->HasNewLinesAfter() && !node.GetChildren()[i]->HasNewLinesBefore())
+                    {
+                        os.Append("; ");
+                    }
+
                     PrintElement(node.GetChildren()[i]);
                 }
+            }
+            if (os.LastByte() == '\n')
+            {
+                do_indent();
             }
             os.Append(')');
         }
@@ -1642,6 +1767,7 @@ namespace Verse
         {
             Vst::Node::VisitWith(CommentNode, prettyPrinter);
         }
+        prettyPrinter.CleanUp();
     }
 
     bool GeneratePathToPostfixComment(const TSRef<Vst::Node>& Target, const TSRef<Vst::Node>& Node, int32_t& CommentIndex)
@@ -2379,6 +2505,10 @@ namespace Verse
                 return false;
             }
 
+            // Move all pre comments to be in front of the new qualifier
+            NodeArray& PrefixComments = AccessPrefixComments();
+            _QualifierPreComments = Move(PrefixComments);
+
             // TODO: (yiliang.siew) This is a brittle assumption we're making here about the format of a Verse path literal,
             // but there doesn't seem to be a better way to ascertain this, nor can we somehow change this during semantic
             // analysis later on.
@@ -2562,7 +2692,7 @@ namespace Verse
 
         TSRef<Node> CharLiteral::CloneNode() const
         {
-            TSRef<CharLiteral> NewNode = TSRef<CharLiteral>::New(GetSourceText(), _Format, _Whence);
+            TSRef<CharLiteral> NewNode = TSRef<CharLiteral>::New(GetSourceText(), _Format, _Value, _Whence);
             CloneNodeFields(NewNode);
 
             return NewNode;

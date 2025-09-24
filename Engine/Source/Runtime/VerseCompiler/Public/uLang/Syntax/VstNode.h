@@ -325,7 +325,7 @@ namespace Vst
             }
         }
 
-        bool HasNewLineAfter() const
+        bool HasNewLinesAfter() const
         {
             return _NumNewLinesAfter > 0;
         }
@@ -1772,10 +1772,12 @@ namespace Vst
         };
 
         EFormat _Format;
+        char32_t _Value;
 
-        CharLiteral(const CUTF8StringView& InSourceText, EFormat Format, const SLocus& Whence)
+        CharLiteral(const CUTF8StringView& InSourceText, EFormat Format, char32_t Value, const SLocus& Whence)
             : CAtom(InSourceText, StaticType, Whence)
             , _Format(Format)
+            , _Value(Value)
         {}
 
         VERSECOMPILER_API TSRef<Node> CloneNode() const override;
@@ -1905,6 +1907,12 @@ namespace Vst
         }
 
         VERSECOMPILER_API TSRef<Node> CloneNode() const override;
+
+        void ReplaceWith(const TSRef<Vst::Node>& MacroName, const TSRef<Vst::Clause>& Child) {
+            _Children.Empty(2);
+            AppendChildInternal(MacroName);
+            AppendChildInternal(Child);
+        }
     };
 
     struct Parens : public Node
