@@ -8,6 +8,7 @@
 #include "DataflowSkeletalMeshNodes.h"
 #include "Dataflow/DataflowCollectionAttributeKeyNodes.h"
 #include "Dataflow/DataflowNode.h"
+#include "DynamicMesh/DynamicMesh3.h"
 #include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "GPUSkinPublicDefs.h"
@@ -194,6 +195,9 @@ private:
 
 	/** Valid skeletal mesh boolean to trigger the construction */
 	bool bValidSkeletalMeshes = false;
+
+	/** Transient dynamic meshes built from dataflow render collection */
+	TArray<UE::Geometry::FDynamicMesh3> DynamicMeshes;
 };
 
 #undef UE_API
