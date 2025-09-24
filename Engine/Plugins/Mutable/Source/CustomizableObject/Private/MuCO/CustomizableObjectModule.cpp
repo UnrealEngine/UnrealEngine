@@ -210,8 +210,15 @@ void FCustomizableObjectModule::UnregisterExternalOperation(const UScriptStruct*
 	{
 		return;
 	}
-	
-	RegisteredOperations.Remove(TStrongObjectPtr(Operation));
+
+	for (TArray<TStrongObjectPtr<const UScriptStruct>>::TIterator It = RegisteredOperations.CreateIterator(); It; ++It)
+	{
+		if (It->Get() == Operation)
+		{
+			It.RemoveCurrent();
+			break;
+		}
+	}
 }
 
 

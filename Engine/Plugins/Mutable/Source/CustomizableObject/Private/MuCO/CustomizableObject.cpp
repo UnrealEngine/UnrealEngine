@@ -918,9 +918,7 @@ void UCustomizableObjectPrivate::LoadEmbeddedData(FArchive& Ar)
 		// Load model
 		FUnrealMutableInputStream Stream(Ar);
 		UE::Mutable::Private::FInputArchive Arch(&Stream);
-		TSharedPtr<UE::Mutable::Private::FModel, ESPMode::ThreadSafe> Model = UE::Mutable::Private::FModel::StaticUnserialise(Arch);
-
-		SetModel(Model, FGuid(), false);
+		SerializedModel = UE::Mutable::Private::FModel::StaticUnserialise(Arch);
 	}
 }
 
@@ -2154,6 +2152,17 @@ void UModelStreamableData::PostLoad()
 }
 
 
+void UCustomizableObjectPrivate::PostLoad()
+{
+	Super::PostLoad();
+
+	if (SerializedModel)
+	{
+		SetModel(SerializedModel, FGuid(), false);
+	}
+}
+
+
 void UCustomizableObjectPrivate::SetModel(const TSharedPtr<UE::Mutable::Private::FModel>& Model, const FGuid Id, bool bIsCooking)
 {
 	if (MutableModel == Model
@@ -2178,8 +2187,6 @@ void UCustomizableObjectPrivate::SetModel(const TSharedPtr<UE::Mutable::Private:
 
 	if (Model)
 	{
-		// TODO GMT Extensions disabled due to a crash in packaged build
-		/*
 		UModelResources* LocalModelResources = nullptr;
 #if WITH_EDITORONLY_DATA
 		LocalModelResources = GetModelResources(bIsCooking);
@@ -2189,7 +2196,6 @@ void UCustomizableObjectPrivate::SetModel(const TSharedPtr<UE::Mutable::Private:
 
 		check(LocalModelResources);
 		MutableModel->GetPrivate()->Program.ExternalOperationProvider = MakeShared<UE::Mutable::Private::FExternalOperationProvider>(*LocalModelResources);
-		*/
 	}
 	
 	// Create parameter properties
