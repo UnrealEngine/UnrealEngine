@@ -549,9 +549,10 @@ public:
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneColor)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SceneDepth)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, SceneStencil)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWColor)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDepth)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWStencil)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWColorOut)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDepthOut)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWStencilOut)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWBlurStencilOut)
 		SHADER_PARAMETER(FMatrix44f, NormalCorrectionMatrix)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -582,13 +583,19 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMeshProjectionNormalsFilterParameters, )
 	SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 	SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Input)
 	SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, SceneStencil)
-	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWColor)
-	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDepth)
-	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWStencil)
+	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWColorIn)
+	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWColorOut)
+	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDepthIn)
+	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDepthOut)
+	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWStencilIn)
+	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWStencilOut)
+	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWBlurStencilIn)
+	SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint>, RWBlurStencilOut)
 	SHADER_PARAMETER_SCALAR_ARRAY(float, SpatialKernel, [FILTER_KERNEL_SIZE])
 	SHADER_PARAMETER_SCALAR_ARRAY(float, InteriorSpatialKernel, [FILTER_KERNEL_SIZE])
 	SHADER_PARAMETER(FVector2f, SampleDirection)
 	SHADER_PARAMETER(FVector2f, SampleOffsetScale)
+	SHADER_PARAMETER(uint32, bCopyToBlurStencil)
 END_SHADER_PARAMETER_STRUCT()
 
 template<EMeshProjectionFilterType FilterType>
@@ -636,8 +643,8 @@ public:
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Input)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWColor)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDepth)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWColorIn)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float>, RWDepthIn)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -1281,14 +1288,41 @@ void GaussianSpatialFilter(float Sigma, TArray<float>& OutKernel)
 	}
 }
 
+/** Structure that holds two textures, one for input and one for output */
+struct FTextureUAVWithIntermediate
+{
+	FRDGTextureRef PrimaryTexture = nullptr;
+	FRDGTextureUAVRef PrimaryUAV = nullptr;
+
+	FRDGTextureRef IntermediateTexture = nullptr;
+	FRDGTextureUAVRef IntermediateUAV = nullptr;
+
+	void CreateTexture(FRDGBuilder& GraphBuilder, const FRDGTextureDesc& TextureDesc, const FString& TextureName)
+	{
+		const FString PrimaryTextureName = *FString::Format(TEXT("{0}.{1}"), { TextureName, TEXT("Primary") });
+		PrimaryTexture = GraphBuilder.CreateTexture(TextureDesc, *PrimaryTextureName);
+		
+		const FString IntermediateTextureName = *FString::Format(TEXT("{0}.{1}"), { TextureName, TEXT("Primary") });
+		IntermediateTexture = GraphBuilder.CreateTexture(TextureDesc, *IntermediateTextureName);
+	}
+	
+	void CreateUAV(FRDGBuilder& GraphBuilder)
+	{
+		PrimaryUAV = GraphBuilder.CreateUAV(PrimaryTexture);
+		IntermediateUAV = GraphBuilder.CreateUAV(IntermediateTexture);
+	}
+};
+
 template<EMeshProjectionFilterType FilterType>
 void AddSeparableFilterPass(FRDGBuilder& GraphBuilder,
 	FGlobalShaderMap* GlobalShaderMap,
 	const FSceneView* View,
 	FRDGTexture* SceneDepth,
-	FRDGTextureUAV* RWColorUAV,
-	FRDGTextureUAV* RWDepthUAV,
-	FRDGTextureUAV* RWStencilUAV)
+	const FTextureUAVWithIntermediate& InColorTextures,
+	const FTextureUAVWithIntermediate& InDepthTextures,
+	const FTextureUAVWithIntermediate& InStencilTextures,
+	const FTextureUAVWithIntermediate& InFinalStencilTextures,
+	bool bCopyToFinalStencil = false)
 {
 	TArray<float> SpatialKernel;
 	TArray<float> InteriorSpatialKernel;
@@ -1296,17 +1330,23 @@ void AddSeparableFilterPass(FRDGBuilder& GraphBuilder,
 	GaussianSpatialFilter(100.0f, SpatialKernel);
 	GaussianSpatialFilter(1.0f, InteriorSpatialKernel);
 
-	const FScreenPassTextureViewport InputViewport(RWColorUAV->Desc.Texture);
+	const FScreenPassTextureViewport InputViewport(InColorTextures.PrimaryUAV->Desc.Texture);
 
 	FMeshProjectionNormalsFilterParameters* HorizontalPassParameters = GraphBuilder.AllocParameters<FMeshProjectionNormalsFilterParameters>();
 	HorizontalPassParameters->View = View->ViewUniformBuffer;
 	HorizontalPassParameters->Input = GetScreenPassTextureViewportParameters(InputViewport);
 	HorizontalPassParameters->SceneStencil = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateWithPixelFormat(SceneDepth, PF_X24_G8));
-	HorizontalPassParameters->RWColor = RWColorUAV;
-	HorizontalPassParameters->RWDepth = RWDepthUAV;
-	HorizontalPassParameters->RWStencil = RWStencilUAV;
+	HorizontalPassParameters->RWColorIn = InColorTextures.PrimaryUAV;
+	HorizontalPassParameters->RWColorOut = InColorTextures.IntermediateUAV;
+	HorizontalPassParameters->RWDepthIn = InDepthTextures.PrimaryUAV;
+	HorizontalPassParameters->RWDepthOut = InDepthTextures.IntermediateUAV;
+	HorizontalPassParameters->RWStencilIn = InStencilTextures.PrimaryUAV;
+	HorizontalPassParameters->RWStencilOut = InStencilTextures.IntermediateUAV;
+	HorizontalPassParameters->RWBlurStencilIn = InFinalStencilTextures.PrimaryUAV;
+	HorizontalPassParameters->RWBlurStencilOut = InFinalStencilTextures.IntermediateUAV;
 	HorizontalPassParameters->SampleDirection = FVector2f(1.0f, 0.0f);
 	HorizontalPassParameters->SampleOffsetScale = FVector2f(1.f);
+	HorizontalPassParameters->bCopyToBlurStencil = bCopyToFinalStencil;
 
 	for (int Index = 0; Index < FILTER_KERNEL_SIZE; ++Index)
 	{
@@ -1332,11 +1372,17 @@ void AddSeparableFilterPass(FRDGBuilder& GraphBuilder,
 	VerticalPassParameters->View = View->ViewUniformBuffer;
 	VerticalPassParameters->Input = GetScreenPassTextureViewportParameters(InputViewport);
 	VerticalPassParameters->SceneStencil = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateWithPixelFormat(SceneDepth, PF_X24_G8));
-	VerticalPassParameters->RWColor = RWColorUAV;
-	VerticalPassParameters->RWDepth = RWDepthUAV;
-	VerticalPassParameters->RWStencil = RWStencilUAV;
+	VerticalPassParameters->RWColorIn = InColorTextures.IntermediateUAV;
+	VerticalPassParameters->RWColorOut = InColorTextures.PrimaryUAV;
+	VerticalPassParameters->RWDepthIn = InDepthTextures.IntermediateUAV;
+	VerticalPassParameters->RWDepthOut = InDepthTextures.PrimaryUAV;
+	VerticalPassParameters->RWStencilIn = InStencilTextures.IntermediateUAV;
+	VerticalPassParameters->RWStencilOut = InStencilTextures.PrimaryUAV;
+	VerticalPassParameters->RWBlurStencilIn = InFinalStencilTextures.IntermediateUAV;
+	VerticalPassParameters->RWBlurStencilOut = InFinalStencilTextures.PrimaryUAV;
 	VerticalPassParameters->SampleDirection = FVector2f(0.0f, 1.0f);
 	VerticalPassParameters->SampleOffsetScale = FVector2f(1.f);
+	VerticalPassParameters->bCopyToBlurStencil = bCopyToFinalStencil;
 
 	for (int Index = 0; Index < FILTER_KERNEL_SIZE; ++Index)
 	{
@@ -1370,16 +1416,23 @@ void FDisplayClusterMeshProjectionRenderer::AddNormalsFilterPass(FRDGBuilder& Gr
 	// * Finally, the RW textures are rendered back to a render target. Here, the normals are placed into the RGB components, while the depth is placed in the A component
 
 	const FRDGTextureDesc RWColorDesc(FRDGTextureDesc::Create2D(SceneColor->Desc.Extent, PF_B8G8R8A8, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV));
-	FRDGTextureRef RWColor = GraphBuilder.CreateTexture(RWColorDesc, TEXT("DisplayClusterMeshProjection.NormalsRWTexture"));
-	FRDGTextureUAVRef RWColorUAV = GraphBuilder.CreateUAV(RWColor);
+	FTextureUAVWithIntermediate RWColor;
+	RWColor.CreateTexture(GraphBuilder, RWColorDesc, TEXT("DisplayClusterMeshProjection.NormalsRWTexture"));
+	RWColor.CreateUAV(GraphBuilder);
 
 	const FRDGTextureDesc RWDepthDesc = FRDGTextureDesc::Create2D(SceneDepth->Desc.Extent, PF_G16, FClearValueBinding::White, TexCreate_UAV | TexCreate_ShaderResource);
-	FRDGTextureRef RWDepth = GraphBuilder.CreateTexture(RWDepthDesc, TEXT("DisplayClusterMeshProjection.RWDepth"));
-	FRDGTextureUAVRef RWDepthUAV = GraphBuilder.CreateUAV(RWDepth);
+	FTextureUAVWithIntermediate RWDepth;
+	RWDepth.CreateTexture(GraphBuilder, RWDepthDesc, TEXT("DisplayClusterMeshProjection.RWDepth"));
+	RWDepth.CreateUAV(GraphBuilder);
 
 	const FRDGTextureDesc RWStencilDesc = FRDGTextureDesc::Create2D(SceneDepth->Desc.Extent, PF_R32_UINT, FClearValueBinding::Black, TexCreate_UAV | TexCreate_ShaderResource);
-	FRDGTextureRef RWStencil = GraphBuilder.CreateTexture(RWStencilDesc, TEXT("DisplayClusterMeshProjection.RWStencil"));
-	FRDGTextureUAVRef RWStencilUAV = GraphBuilder.CreateUAV(RWStencil);
+	FTextureUAVWithIntermediate RWStencil;
+	RWStencil.CreateTexture(GraphBuilder, RWStencilDesc, TEXT("DisplayClusterMeshProjection.RWStencil"));
+	RWStencil.CreateUAV(GraphBuilder);
+
+	FTextureUAVWithIntermediate RWBlurStencil;
+	RWBlurStencil.CreateTexture(GraphBuilder, RWStencilDesc, TEXT("DisplayClusterMeshProjection.RWBlurStencil"));
+	RWBlurStencil.CreateUAV(GraphBuilder);
 
 	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(View->FeatureLevel);
 
@@ -1390,9 +1443,10 @@ void FDisplayClusterMeshProjectionRenderer::AddNormalsFilterPass(FRDGBuilder& Gr
 		PassParameters->SceneColor = SceneColor;
 		PassParameters->SceneDepth = SceneDepth;
 		PassParameters->SceneStencil = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::CreateWithPixelFormat(SceneDepth, PF_X24_G8));
-		PassParameters->RWColor = RWColorUAV;
-		PassParameters->RWDepth = RWDepthUAV;
-		PassParameters->RWStencil = RWStencilUAV;
+		PassParameters->RWColorOut = RWColor.PrimaryUAV;
+		PassParameters->RWDepthOut = RWDepth.PrimaryUAV;
+		PassParameters->RWStencilOut = RWStencil.PrimaryUAV;
+		PassParameters->RWBlurStencilOut = RWBlurStencil.PrimaryUAV;
 		PassParameters->NormalCorrectionMatrix = NormalCorrectionMatrix;
 
 		TShaderMapRef<FMeshProjectionNormalsCreateRWTexturesCS> ComputeShader(GlobalShaderMap);
@@ -1417,28 +1471,31 @@ void FDisplayClusterMeshProjectionRenderer::AddNormalsFilterPass(FRDGBuilder& Gr
 	// Filter the RW buffers, dilating and blurring them appropriately
 	for (int32 Index = 0; Index < DepthDilatePasses; Index++)
 	{
-		AddSeparableFilterPass<EMeshProjectionFilterType::DepthDilate>(GraphBuilder, GlobalShaderMap, View, SceneDepth, RWColorUAV, RWDepthUAV, RWStencilUAV);
+		AddSeparableFilterPass<EMeshProjectionFilterType::DepthDilate>(GraphBuilder, GlobalShaderMap, View, SceneDepth, RWColor, RWDepth, RWStencil, RWBlurStencil);
 	}
 
 	for (int32 Index = 0; Index < DilatePasses; ++Index)
 	{
-		AddSeparableFilterPass<EMeshProjectionFilterType::Dilate>(GraphBuilder, GlobalShaderMap, View, SceneDepth, RWColorUAV, RWDepthUAV, RWStencilUAV);
+		// Copy the second iteration of the dilated stencil to the blur stencil so that the region using the smaller
+		// interior blur kernel extends a little beyond the stage's geometry bounds
+		const bool bCopyToBlurStencil = Index == 1;
+		AddSeparableFilterPass<EMeshProjectionFilterType::Dilate>(GraphBuilder, GlobalShaderMap, View, SceneDepth, RWColor, RWDepth, RWStencil, RWBlurStencil, bCopyToBlurStencil);
 	}
 
 	for (int32 Index = 0; Index < BlurPasses; Index++)
 	{
-		AddSeparableFilterPass<EMeshProjectionFilterType::Blur>(GraphBuilder, GlobalShaderMap, View, SceneDepth, RWColorUAV, RWDepthUAV, RWStencilUAV);
+		AddSeparableFilterPass<EMeshProjectionFilterType::Blur>(GraphBuilder, GlobalShaderMap, View, SceneDepth, RWColor, RWDepth, RWStencil, RWBlurStencil);
 	}
 
 	// Copy the RW buffers to the output render target
 	{
-		const FScreenPassTextureViewport InputViewport(RWColor);
+		const FScreenPassTextureViewport InputViewport(RWColor.PrimaryTexture);
 		const FScreenPassTextureViewport OutputViewport(OutputRenderTargetBinding.GetTexture());
 
 		FMeshProjectionNormalsOutputPS::FParameters* ScreenPassParameters = GraphBuilder.AllocParameters<FMeshProjectionNormalsOutputPS::FParameters>();
 		ScreenPassParameters->Input = GetScreenPassTextureViewportParameters(InputViewport);
-		ScreenPassParameters->RWColor = RWColorUAV;
-		ScreenPassParameters->RWDepth = RWDepthUAV;
+		ScreenPassParameters->RWColorIn = RWColor.PrimaryUAV;
+		ScreenPassParameters->RWDepthIn = RWDepth.PrimaryUAV;
 		ScreenPassParameters->RenderTargets[0] = OutputRenderTargetBinding;
 
 		TShaderMapRef<FScreenPassVS> ScreenPassVS(GlobalShaderMap);
