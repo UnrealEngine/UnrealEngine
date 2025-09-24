@@ -222,8 +222,6 @@ public:
 	virtual void ExtendTo(const FVector& DesiredPosition)
 	{
 		ensureCADKernel(Dimension == 3);
-
-		UE_LOG(LogCADKernelBase, Warning, TEXT("The function \"FCurve::ExtendTo\" at line %d of the file Curve.h is not implemented"), __LINE__);
 		ensureCADKernel(false);
 	}
 
