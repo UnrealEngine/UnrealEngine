@@ -33,6 +33,13 @@ namespace UE::IoStore
 			IoStoreErrorOnRequest,
 			TEXT("When the request with a debug name partially matching this cvar is found iostore will error with a random error.")
 			);
+
+		FString IoStoreDebugRequest = "";
+		static FAutoConsoleVariableRef CVar_IoStoreDebugRequest(
+			TEXT("iostore.DebugRequest"),
+			IoStoreDebugRequest,
+			TEXT("When the request with a debug name partially matching this cvar is found iostore will error with a random error.")
+		);
 #endif
 
 		static bool bContentInstallerFlushOnIdle = false;
@@ -700,6 +707,15 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 					TEXT("InstallArgs"),
 					FString::Printf(TEXT("Debug error requested on debug name %s"), *UE::IoStore::CVars::IoStoreErrorOnRequest)));
 			return CompleteInstallRequest(Request);
+		}
+	}
+
+	if (!UE::IoStore::CVars::IoStoreDebugRequest.IsEmpty())
+	{
+		if (FCString::Strstr(*ContentHandle->DebugName, *UE::IoStore::CVars::IoStoreDebugRequest) != nullptr ||
+			FCString::Strstr(*InstallRequest.Args.DebugName, *UE::IoStore::CVars::IoStoreDebugRequest) != nullptr)
+		{
+			UE_LOG(LogIoStoreOnDemand, Log, TEXT("Place breakpoint here to debug FOnDemandContentInstaller::ProcessInstallRequest for asset %s"), *ContentHandle->DebugName);
 		}
 	}
 #endif
