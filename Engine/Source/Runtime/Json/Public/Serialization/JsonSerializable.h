@@ -9,6 +9,7 @@
 #include "Serialization/JsonSerializerReader.h"
 #include "JsonSerializerWriter.h"
 #include "Misc/TVariant.h"
+#include "Templates/Overload.h"
 
 /**
  * Base class for a JSON serializable object
@@ -170,41 +171,36 @@ inline void ToJson(TArray<T>& InArray, const FToJsonVariantArgs& InArgs)
 	using FPrettySerializerAndWriter = TTuple<FPrettySerializer, FPrettyWriter>;
 	using FCondensedSerializerAndWriter = TTuple<FCondensedSerializer, FCondensedWriter>;
 
-	using SerializerVariant = TVariant<FPrettySerializerAndWriter, FCondensedSerializerAndWriter>;
+	using FSerializerVariant = TVariant<FPrettySerializerAndWriter, FCondensedSerializerAndWriter>;
 
-	SerializerVariant SerializerToUse = ::Visit([](auto& StoredValue)
+	FSerializerVariant SerializerToUse = ::Visit(UE::Overload(
+		[](const FReturnStringArgs& ReturnStringArgs)
 		{
-			using StoredValueType = std::decay_t<decltype(StoredValue)>;
-			if constexpr (std::is_same_v<StoredValueType, FReturnStringArgs>)
+			if (ReturnStringArgs.template Get<1>())
 			{
-				if (StoredValue.template Get<1>())
-				{
-					FPrettyWriter NewWriter = TJsonWriterFactory<>::Create(StoredValue.template Get<0>());
-					return SerializerVariant(TInPlaceType<FPrettySerializerAndWriter>(), FPrettySerializer(NewWriter), NewWriter);
-				}
-				else
-				{
-					FCondensedWriter NewWriter = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(StoredValue.template Get<0>());
-					return SerializerVariant(TInPlaceType<FCondensedSerializerAndWriter>(), FCondensedSerializer(NewWriter), NewWriter);
-				}
+				FPrettyWriter NewWriter = TJsonWriterFactory<>::Create(ReturnStringArgs.template Get<0>());
+				return FSerializerVariant(TInPlaceType<FPrettySerializerAndWriter>(), FPrettySerializer(NewWriter), NewWriter);
 			}
 			else
 			{
-				return ::Visit([](auto& StoredWriter)
-					{
-						using StoredWriterType = std::decay_t<decltype(StoredWriter)>;
-						if constexpr (std::is_same_v<StoredWriterType, FPrettyWriter>)
-						{
-							return SerializerVariant(TInPlaceType<FPrettySerializerAndWriter>(), FPrettySerializer(StoredWriter), StoredWriter);
-						}
-						else if constexpr (std::is_same_v<StoredWriterType, FCondensedWriter>)
-						{
-							return SerializerVariant(TInPlaceType<FCondensedSerializerAndWriter>(), FCondensedSerializer(StoredWriter), StoredWriter);
-						}
-					}, StoredValue);
+				FCondensedWriter NewWriter = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>::Create(ReturnStringArgs.template Get<0>());
+				return FSerializerVariant(TInPlaceType<FCondensedSerializerAndWriter>(), FCondensedSerializer(NewWriter), NewWriter);
 			}
-		}, InArgs);
-
+		},
+		[](const FWriterVariants& WriterVariants)
+		{
+			return ::Visit(UE::Overload(
+				[](const FPrettyWriter& PrettyWriter)
+				{
+					return FSerializerVariant(TInPlaceType<FPrettySerializerAndWriter>(), FPrettySerializer(PrettyWriter), PrettyWriter);
+				},
+				[](const FCondensedWriter& CondensedWriter)
+				{
+					return FSerializerVariant(TInPlaceType<FCondensedSerializerAndWriter>(), FCondensedSerializer(CondensedWriter), CondensedWriter);
+				}
+			), WriterVariants);
+		}
+	), InArgs);
 
 	const bool bCloseWriter = InArgs.IsType<FReturnStringArgs>();
 
