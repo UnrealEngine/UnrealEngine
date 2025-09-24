@@ -609,12 +609,12 @@ void FLiveLinkHubPlaybackController::SetSelectionEndTime(FQualifiedFrameTime InT
 
 FQualifiedFrameTime FLiveLinkHubPlaybackController::GetLength() const
 {
-	const FFrameRate FrameRate = GetFrameRate();
-	const double LastTimestamp = RecordingToPlay ? RecordingToPlay->GetLastTimestamp() : 0.f;
+	if (RecordingToPlay)
+	{
+		return RecordingToPlay->GetLastFrameTime();
+	}
 
-	const FTimecode LastTimeCode(LastTimestamp, FrameRate, /*bRollover*/ true);
-	const FQualifiedFrameTime FrameTime(LastTimeCode, FrameRate);
-	return FrameTime;
+	return FQualifiedFrameTime();
 }
 
 FQualifiedFrameTime FLiveLinkHubPlaybackController::GetCurrentTime() const
@@ -691,9 +691,9 @@ uint32 FLiveLinkHubPlaybackController::Run()
 					const double TimeDilatedDelta = (FPlatformTime::Seconds() - PlaybackStartTime) * PlayRate;
 					double Position = bIsReverse ? StartTimestamp - TimeDilatedDelta : StartTimestamp + TimeDilatedDelta;
 					Position = FMath::Clamp(Position, GetSelectionStartTime().AsSeconds(), GetSelectionEndTime().AsSeconds());
-					Playhead->SetValue(FQualifiedFrameTime(FFrameTime::FromDecimal(Position * GetFrameRate().Numerator), GetFrameRate()));
+					const FFrameRate FrameRate = GetFrameRate();
+					Playhead->SetValue(FQualifiedFrameTime(FrameRate.AsFrameTime(Position), FrameRate));
 				};
-
 				SetPlayhead();
 			
 				// Don't sleep if we pushed frames since that can take a small amount of time.

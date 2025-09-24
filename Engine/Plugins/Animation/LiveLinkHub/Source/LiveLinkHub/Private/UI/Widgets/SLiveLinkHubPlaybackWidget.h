@@ -134,7 +134,8 @@ private:
 	void SetCurrentTime(double InTime);
 
 	/** The current playhead time. */
-	double GetCurrentTime() const;
+	double GetCurrentTimeDouble() const;
+	FQualifiedFrameTime GetCurrentTime() const;
 	/** The total length of the recording. */
 	double GetTotalLength() const;
 

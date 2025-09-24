@@ -4,6 +4,7 @@
 
 #include "LiveLinkPreset.h"
 #include "Misc/FrameRate.h"
+#include "Misc/QualifiedFrameTime.h"
 #include "UObject/Object.h"
 
 #include "LiveLinkRecording.generated.h"
@@ -30,6 +31,9 @@ public:
 
 	/** Return the last timestamp of the recording. */
 	virtual double GetLastTimestamp() const { return 0.0; }
+
+	/** Return the last frame time. */
+	virtual FQualifiedFrameTime GetLastFrameTime() const { return FQualifiedFrameTime(); }
 
 	/** Retrieve the generalized framerate of this recording. */
 	virtual FFrameRate GetGlobalFrameRate() const { return FFrameRate(); }
