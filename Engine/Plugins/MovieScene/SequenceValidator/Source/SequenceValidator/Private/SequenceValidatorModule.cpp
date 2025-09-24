@@ -4,6 +4,7 @@
 
 #include "Editor.h"
 #include "SequenceValidatorCommands.h"
+#include "Validation/Rules/SequenceValidationRule_DuplicateKeys.h"
 #include "Validation/Rules/SequenceValidationRule_SectionAlignments.h"
 #include "Validation/Rules/SequenceValidationRule_UnassignedBindingsAndAssets.h"
 #include "Validation/Rules/SequenceValidationRule_WholeSectionRanges.h"
@@ -82,6 +83,8 @@ void FSequenceValidatorModule::RegisterBuiltInRules()
 		RegisterValidationRule(FSequenceValidationRule_UnassignedBindingsAndAssets::MakeRuleInfo()));
 	BuiltInValidationRules.Add(
 		RegisterValidationRule(FSequenceValidationRule_WholeSectionRanges::MakeRuleInfo()));
+	BuiltInValidationRules.Add(
+		RegisterValidationRule(FSequenceValidationRule_DuplicateKeys::MakeRuleInfo()));
 }
 
 void FSequenceValidatorModule::UnregisterBuiltInRules()
