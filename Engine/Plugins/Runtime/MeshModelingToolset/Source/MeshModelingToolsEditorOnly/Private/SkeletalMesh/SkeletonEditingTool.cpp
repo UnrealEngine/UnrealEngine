@@ -304,9 +304,9 @@ void USkeletonEditingTool::SetupComponentsSelection()
 	SelectionMechanic->SetMarqueeSelectionUpdateType(EMarqueeSelectionUpdateType::OnRelease);
 	SelectionMechanic->Properties->bDisplayPolygroupReliantControls = false;
 
-	SelectionMechanic->Properties->bSelectVertices = true;
+	SelectionMechanic->Properties->bSelectVertices = false;
 	SelectionMechanic->Properties->bSelectEdges = false;
-	SelectionMechanic->Properties->bSelectFaces = false;
+	SelectionMechanic->Properties->bSelectFaces = true;
 	SelectionMechanic->SetShowSelectableCorners(true);
 
 	// adjust selection rendering for this context
