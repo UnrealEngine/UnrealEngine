@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MovieSceneCommonHelpers.h"
+#include "Channels/MovieSceneChannelEditorData.h"
+#include "Channels/MovieSceneChannel.h"
 #include "EntitySystem/MovieSceneIntermediatePropertyValue.h"
 #include "Components/SceneComponent.h"
 #include "GameFramework/Actor.h"
@@ -25,6 +27,67 @@
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "Conditions/MovieSceneGroupCondition.h"
 #include "String/ParseTokens.h"
+
+FText MovieSceneHelpers::GetDisplayPathName(const UMovieSceneTrack* Track)
+{
+	FText DisplayPathName;
+
+	FGuid ObjectGuid = Track->FindObjectBindingGuid();
+	if (ObjectGuid.IsValid())
+	{
+		if (UMovieScene* MovieScene = Cast<UMovieScene>(Track->GetOuter()))
+		{
+			DisplayPathName = MovieScene->GetObjectDisplayName(ObjectGuid);
+		}
+	}
+
+#if WITH_EDITOR
+	DisplayPathName = DisplayPathName.IsEmpty() ? Track->GetDisplayName() : FText::Join(FText::FromString("."), DisplayPathName, Track->GetDisplayName());
+#endif
+
+	return DisplayPathName;
+}
+
+FText MovieSceneHelpers::GetDisplayPathName(const UMovieSceneSection* Section)
+{
+	FText DisplayPathName;
+
+	UMovieSceneTrack* Track = Cast<UMovieSceneTrack>(Section->GetOuter());
+	if (Track)
+	{
+		DisplayPathName = GetDisplayPathName(Track);
+	}
+
+	FString SectionName;
+	if (const UObject* SourceObject = Section->GetSourceObject())
+	{
+		SectionName = SourceObject->GetName();
+	}
+	else
+	{
+		Section->GetName(SectionName);
+	}
+	
+	DisplayPathName = DisplayPathName.IsEmpty() ? FText::FromString(SectionName) : FText::Join(FText::FromString("."), DisplayPathName, FText::FromString(SectionName));
+	
+	return DisplayPathName;
+}
+
+FText MovieSceneHelpers::GetDisplayPathName(const UMovieSceneSection* Section, const FMovieSceneChannel* Channel, const FMovieSceneChannelMetaData& ChannelMetaData)
+{
+	FText DisplayPathName;
+
+	DisplayPathName = GetDisplayPathName(Section);
+
+#if WITH_EDITOR
+	if (Channel)
+	{
+		DisplayPathName = DisplayPathName.IsEmpty() ? FText::Join(FText::FromString("."), ChannelMetaData.Group, ChannelMetaData.DisplayText) : FText::Join(FText::FromString("."), DisplayPathName, ChannelMetaData.Group, ChannelMetaData.DisplayText);
+	}
+#endif
+
+	return DisplayPathName;
+}
 
 bool MovieSceneHelpers::IsSectionKeyable(const UMovieSceneSection* Section)
 {

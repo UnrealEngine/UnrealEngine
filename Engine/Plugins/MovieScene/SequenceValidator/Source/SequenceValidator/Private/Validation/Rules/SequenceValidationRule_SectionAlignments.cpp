@@ -5,6 +5,7 @@
 #include "Algo/BinarySearch.h"
 #include "Internationalization/Internationalization.h"
 #include "MovieScene.h"
+#include "MovieSceneCommonHelpers.h"
 #include "MovieSceneTimeHelpers.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneSequence.h"
@@ -151,7 +152,7 @@ public:
 
 private:
 
-	void MaybeWarnAbout(FSequenceValidationResults& OutResults, const FMovieSceneInverseSequenceTransform& SequenceToRootTransform, FFrameTime InTime, UObject* InTarget = nullptr)
+	void MaybeWarnAbout(FSequenceValidationResults& OutResults, const FMovieSceneInverseSequenceTransform& SequenceToRootTransform, FFrameTime InTime, UMovieSceneSection* Section)
 	{
 		// Convert the local time to a root sequence time, so that we can compare it to all the important times that
 		// are also in root time space.
@@ -189,12 +190,12 @@ private:
 
 		if (bDoWarn)
 		{
-			TSharedRef<FSequenceValidationResult> NewResult = MakeShared<FSequenceValidationResult>(EMessageSeverity::Warning, InTarget, RuleInfo);
+			TSharedRef<FSequenceValidationResult> NewResult = MakeShared<FSequenceValidationResult>(EMessageSeverity::Warning, Section, RuleInfo);
 			NewResult->SetSubSectionTrail(CurrentSubSectionTrail);
 			NewResult->SetLocalTime(InTime);
 			NewResult->SetUserMessage(FText::Format(
-						LOCTEXT("AlignmentWarningFmt", "Section bound is within two frames of {0}."),
-						TimeLabel));
+				LOCTEXT("AlignmentWarningFmt", "Section {0} : bound is within two frames of {1}."),
+						MovieSceneHelpers::GetDisplayPathName(Section), TimeLabel));
 			OutResults.AddResult(NewResult);
 		}
 	}

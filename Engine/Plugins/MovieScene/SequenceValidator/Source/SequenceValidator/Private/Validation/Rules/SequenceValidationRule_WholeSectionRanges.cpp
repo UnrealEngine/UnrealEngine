@@ -4,6 +4,7 @@
 
 #include "Internationalization/Internationalization.h"
 #include "MovieScene.h"
+#include "MovieSceneCommonHelpers.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneSequence.h"
 #include "MovieSceneSequenceVisitor.h"
@@ -51,7 +52,8 @@ public:
 			const FFrameTime StartTime = ConvertFrameTime(SectionRange.GetLowerBoundValue(), TickResolution, DisplayRate);
 			if (StartTime.GetSubFrame() != 0.f)
 			{
-				AddWarning(Section, StartTime);
+				const bool bIsLowerBound = true;
+				AddWarning(Section, StartTime, bIsLowerBound);
 			}
 		}
 		if (SectionRange.HasUpperBound() && ShouldSectionHaveWholeFrameUpperBound(Section))
@@ -59,7 +61,8 @@ public:
 			const FFrameTime EndTime = ConvertFrameTime(SectionRange.GetUpperBoundValue(), TickResolution, DisplayRate);
 			if (EndTime.GetSubFrame() != 0.f)
 			{
-				AddWarning(Section, EndTime);
+				const bool bIsLowerBound = true;
+				AddWarning(Section, EndTime, bIsLowerBound);
 			}
 		}
 	}
@@ -79,12 +82,19 @@ private:
 		return true;
 	}
 
-	void AddWarning(UMovieSceneSection* Section, FFrameTime LocalTime)
+	void AddWarning(UMovieSceneSection* Section, FFrameTime LocalTime, const bool bIsLowerBound)
 	{
 		TSharedRef<FSequenceValidationResult> NewResult = MakeShared<FSequenceValidationResult>(EMessageSeverity::Warning, Section, RuleInfo);
 		NewResult->SetSubSectionTrail(CurrentSubSectionTrail);
 		NewResult->SetLocalTime(LocalTime);
-		NewResult->SetUserMessage(LOCTEXT("WholeFrameWarningFmt", "Section bound is not on a whole frame."));
+		if (bIsLowerBound)
+		{
+			NewResult->SetUserMessage(FText::Format(LOCTEXT("WholeFrameLowerBoundWarningFmt", "Section {0} : lower bound is not on a whole frame."), MovieSceneHelpers::GetDisplayPathName(Section)));
+		}
+		else
+		{
+			NewResult->SetUserMessage(FText::Format(LOCTEXT("WholeFrameUpperBoundWarningFmt", "Section {0} : upper bound is not on a whole frame."), MovieSceneHelpers::GetDisplayPathName(Section)));
+		}
 		Results.AddResult(NewResult);
 	}
 

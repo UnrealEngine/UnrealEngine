@@ -24,6 +24,8 @@ template <class TClass> class TSubclassOf;
 class UMovieSceneCustomBinding;
 struct FRichCurve;
 enum class EMovieSceneKeyInterpolation : uint8;
+struct FMovieSceneChannel;
+struct FMovieSceneChannelMetaData;
 struct FMovieSceneSequenceID;
 class UMovieSceneCondition;
 class UMovieSceneTrack;
@@ -53,6 +55,11 @@ public:
 		class USceneComponent* Component;
 		bool bPackageWasDirty;
 	};
+
+	/** Get displayable names */
+	static MOVIESCENE_API FText GetDisplayPathName(const UMovieSceneTrack* Track);
+	static MOVIESCENE_API FText GetDisplayPathName(const UMovieSceneSection* Section);
+	static MOVIESCENE_API FText GetDisplayPathName(const UMovieSceneSection* Section, const FMovieSceneChannel* Channel, const FMovieSceneChannelMetaData& ChannelMetaData);
 
 	/** 
 	 * @return Whether the section is keyable (active, on a track that is not muted, etc 

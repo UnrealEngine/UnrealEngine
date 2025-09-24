@@ -5,6 +5,7 @@
 #include "Algo/BinarySearch.h"
 #include "Internationalization/Internationalization.h"
 #include "MovieScene.h"
+#include "MovieSceneCommonHelpers.h"
 #include "MovieSceneSection.h"
 #include "MovieSceneSequence.h"
 #include "MovieSceneSequenceVisitor.h"
@@ -92,13 +93,13 @@ public:
 
 private:
 
-	void WarnAbout(FSequenceValidationResults& OutResults, UObject* InTarget = nullptr)
+	void WarnAbout(FSequenceValidationResults& OutResults, UMovieSceneSection* Section)
 	{
-		TSharedRef<FSequenceValidationResult> NewResult = MakeShared<FSequenceValidationResult>(EMessageSeverity::Warning, InTarget, RuleInfo);
+		TSharedRef<FSequenceValidationResult> NewResult = MakeShared<FSequenceValidationResult>(EMessageSeverity::Warning, Section, RuleInfo);
 		NewResult->SetSubSectionTrail(CurrentSubSectionTrail);
 		NewResult->SetUserMessage(FText::Format(
-			LOCTEXT("UnassignedBindingsAndAssetsWarningFmt", "Section {0} has an unassigned binding/asset."),
-			FText::FromString(InTarget->GetName())));
+			LOCTEXT("UnassignedBindingsAndAssetsWarningFmt", "Section {0} : contains an unassigned binding/asset."),
+			MovieSceneHelpers::GetDisplayPathName(Section)));
 		OutResults.AddResult(NewResult);
 	}
 
