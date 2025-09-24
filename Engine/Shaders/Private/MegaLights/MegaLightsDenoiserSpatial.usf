@@ -91,8 +91,10 @@ void DenoiserSpatialCS(
 				float3 DiffuseLighting = InverseTonemapLighting(DiffuseLightingSum / DiffuseLightingWeightSum, DisocclusionFactor);
 				float3 SpecularLighting = 0.f;
 
-				// Do not modulate/demodulate hair lighting ModulateLighting() as does not work with hair shading (demodulation is done in ShadeLightSamplesCS())
-				//ModulateLighting(Material, TranslatedWorldPosition, DiffuseLighting, SpecularLighting);
+				// Do not modulate/demodulate hair lighting as GetDenoisingModulateFactors() does not work with hair shading (demodulation is done in ShadeLightSamplesCS())
+				// FDenoisingModulateFactors Factors = GetDenoisingModulateFactors(Material, TranslatedWorldPosition);
+				// DiffuseLighting *= Factors.Diffuse;
+				// SpecularLighting *= Factors.Specular;
 
 				// Composite diffuse and specular into scene color
 				FLightAccumulator LightAccumulator = (FLightAccumulator)0;
@@ -240,7 +242,9 @@ void DenoiserSpatialCS(
 			float3 DiffuseLighting = InverseTonemapLighting(DiffuseLightingSum / DiffuseLightingWeightSum, DisocclusionFactor);
 			float3 SpecularLighting = InverseTonemapLighting(SpecularLightingSum / SpecularLightingWeightSum, DisocclusionFactor);
 
-			ModulateLighting(Material, TranslatedWorldPosition, DiffuseLighting, SpecularLighting);
+			FDenoisingModulateFactors Factors = GetDenoisingModulateFactors(Material, TranslatedWorldPosition);
+			DiffuseLighting *= Factors.Diffuse;
+			SpecularLighting *= Factors.Specular;
 
 			// Composite diffuse and specular into scene color
 			FLightAccumulator LightAccumulator = (FLightAccumulator)0;
