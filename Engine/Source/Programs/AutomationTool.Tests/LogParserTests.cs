@@ -1369,7 +1369,7 @@ namespace AutomationTool.Tests
 			List<LogEvent> logEvents = Parse(lines);
 			// generic error level matching is currently disabled
 			//Assert.AreEqual(8, logEvents.Count);
-			Assert.AreEqual(1, logEvents.Count);
+			Assert.AreEqual(6, logEvents.Count);
 
 			// the last error event is on line 15
 			// generic error level matching is currently disabled
