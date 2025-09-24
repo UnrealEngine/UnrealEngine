@@ -309,7 +309,6 @@ struct FTabSpawnerEntry : public FWorkspaceItem
 	}
 
 	/** Sets the tab lock state default value, where a locked tab cannot be undocked or closed.\n
-	 *	Locked state in spawn arg have priority on this one, if you use it in both places the spawn arg one will be the one set.\n
 	 *	This property is also saved and loaded, if saved the loaded value will be the one used.
 	 */
 	FTabSpawnerEntry& SetIsTabLocked(bool bInIsLocked)
