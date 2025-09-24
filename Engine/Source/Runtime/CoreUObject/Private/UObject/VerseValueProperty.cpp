@@ -14,7 +14,7 @@
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMValue.h"
-#include "VerseVM/VVMValuePrinting.h"
+#include "VerseVM/VVMJson.h"
 #include "VerseVM/VVMWriteBarrier.h"
 #if WITH_EDITORONLY_DATA
 #include "VerseVM/VBPVMDynamicProperty.h"
@@ -680,32 +680,24 @@ void TFVersePropertyBase<T>::EmitReferenceInfo(UE::GC::FSchemaBuilder& Schema, i
 	}
 }
 
-void VersePropertyToJSON(FUtf8StringBuilderBase& OutJSON, const FProperty* Property, const void* InValue, const uint32 RecursionDepth)
+TSharedPtr<FJsonValue> VersePropertyToJSON(Verse::FRunningContext Context, const FProperty* Property, const void* InValue, TMap<const void*, Verse::EVisitState>& VisitedObjects, const Verse::VerseVMToJsonCallback& Callback, const uint32 RecursionDepth)
 {
-	Verse::FRunningContext Context = Verse::FRunningContextPromise{};
-	AutoRTFM::Open([&] {
-		Context.EnterVM([&] {
-			if (const FVRestValueProperty* VRestValueProp = CastField<FVRestValueProperty>(Property))
-			{
-				const Verse::VRestValue* RestValue = static_cast<const Verse::VRestValue*>(InValue);
-				RestValue->AppendToString(OutJSON, Context, Verse::EValueStringFormat::JSON, RecursionDepth + 1);
-			}
-			else if (const FVValueProperty* VValueProp = CastField<FVValueProperty>(Property))
-			{
-				const Verse::TWriteBarrier<Verse::VValue>* Value = static_cast<const Verse::TWriteBarrier<Verse::VValue>*>(InValue);
-				Value->Get().AppendToString(OutJSON, Context, Verse::EValueStringFormat::JSON, RecursionDepth + 1);
-			}
-			else if (const FVCellProperty* VCellProp = CastField<FVCellProperty>(Property))
-			{
-				const Verse::TWriteBarrier<Verse::VCell>* Cell = static_cast<const Verse::TWriteBarrier<Verse::VCell>*>(InValue);
-				Cell->Get()->AppendToString(OutJSON, Context, Verse::EValueStringFormat::JSON, RecursionDepth + 1);
-			}
-			else
-			{
-				V_DIE("Could not convert Verse property to string - Unknown property type!");
-			}
-		});
-	});
+	if (const FVRestValueProperty* VRestValueProp = CastField<FVRestValueProperty>(Property))
+	{
+		const Verse::VRestValue* RestValue = static_cast<const Verse::VRestValue*>(InValue);
+		return RestValue->ToJSON(Context, Verse::EValueJSONFormat::Analytics, VisitedObjects, Callback, RecursionDepth + 1);
+	}
+	if (const FVValueProperty* VValueProp = CastField<FVValueProperty>(Property))
+	{
+		const Verse::TWriteBarrier<Verse::VValue>* Value = static_cast<const Verse::TWriteBarrier<Verse::VValue>*>(InValue);
+		return Value->Get().ToJSON(Context, Verse::EValueJSONFormat::Analytics, VisitedObjects, Callback, RecursionDepth + 1);
+	}
+	if (const FVCellProperty* VCellProp = CastField<FVCellProperty>(Property))
+	{
+		const Verse::TWriteBarrier<Verse::VCell>* Cell = static_cast<const Verse::TWriteBarrier<Verse::VCell>*>(InValue);
+		return Cell->Get()->ToJSON(Context, Verse::EValueJSONFormat::Analytics, VisitedObjects, Callback, RecursionDepth + 1);
+	}
+	V_DIE("Could not convert Verse property to JSON - Unknown property type!");
 }
 
 IMPLEMENT_FIELD(FVCellProperty)

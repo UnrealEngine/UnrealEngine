@@ -135,7 +135,7 @@ void VUniqueStringSet::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(Strings, TEXT("Strings"));
 }
 
-void VUniqueStringSet::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
+void VUniqueStringSet::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
 {
 	int Index = 0;
 	for (auto& CurrentString : *this)
@@ -145,7 +145,7 @@ void VUniqueStringSet::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllo
 			Builder.Append(UTF8TEXT(", "));
 		}
 		Builder.Append(UTF8TEXT("("));
-		CurrentString->AppendToString(Builder, Context, Format, RecursionDepth + 1);
+		CurrentString->AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
 		Builder.Append(UTF8TEXT(")"));
 	}
 }

@@ -57,11 +57,9 @@ VNamedType::VNamedType(FAllocationContext Context, VEmergentType* EmergentType)
 {
 }
 
-void VNamedType::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
+void VNamedType::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
 {
-	Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
 	AppendQualifiedName(Builder);
-	Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
 }
 
 void VNamedType::AppendQualifiedName(FUtf8StringBuilderBase& Builder) const
@@ -75,6 +73,18 @@ void VNamedType::AppendQualifiedName(FUtf8StringBuilderBase& Builder) const
 	}
 	Builder << ":)";
 	Builder << BaseName->AsStringView();
+}
+
+FUtf8String VNamedType::GetFullName()
+{
+	TUtf8StringBuilder<Names::DefaultNameLength> Builder;
+
+	EVersePackageType PackageType;
+	Names::GetUPackagePath(GetPackage().GetName().AsStringView(), &PackageType);
+	UTF8CHAR Separator = PackageType == EVersePackageType::VNI ? UTF8CHAR('_') : UTF8CHAR('-');
+
+	AppendMangledName(Builder, Separator);
+	return Builder.ToString();
 }
 
 void VNamedType::AppendScopeName(FUtf8StringBuilderBase& Builder) const

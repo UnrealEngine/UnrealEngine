@@ -248,19 +248,17 @@ uint32 VRational::GetTypeHashImpl()
 			 : ::HashCombineFast(NumeratorHash, GetTypeHash(Denominator.Get()));
 }
 
-void VRational::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
+void VRational::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
 {
 	Reduce(Context);
 	NormalizeSigns(Context);
 
-	Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
 	Numerator.Get().AppendDecimalToString(Builder, Context);
 	if (!Numerator.Get().IsZero() && Denominator.Get() != VInt(1))
 	{
 		Builder << UTF8TEXT('/');
 		Denominator.Get().AppendDecimalToString(Builder, Context);
 	}
-	Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
 }
 
 } // namespace Verse

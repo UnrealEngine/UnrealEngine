@@ -3,9 +3,11 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMEnumerator.h"
 #include "Templates/TypeHash.h"
+#include "VerseVM/Inline/VVMArrayBaseInline.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMEnumeration.h"
+#include "VerseVM/VVMJson.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMTextPrinting.h"
 #include "VerseVM/VVMUniqueString.h"
@@ -29,16 +31,23 @@ uint32 VEnumerator::GetTypeHashImpl()
 	return PointerHash(this);
 }
 
-void VEnumerator::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
+void VEnumerator::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
 {
-	Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
 	if (VEnumeration* MyEnumeration = GetEnumeration())
 	{
 		MyEnumeration->AppendQualifiedName(Builder);
 	}
 	Builder << UTF8TEXT('.');
 	Builder << GetName()->AsStringView();
-	Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
+}
+
+TSharedPtr<FJsonValue> VEnumerator::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
+{
+	FUtf8String String{GetEnumeration()->GetFullName()};
+	String += "::";
+	VUniqueString* ShortName = GetName();
+	String.Append(ShortName->GetData<UTF8CHAR>(), ShortName->Num());
+	return MakeShared<TJsonValueString<UTF8CHAR>>(::MoveTemp(String));
 }
 
 void VEnumerator::SerializeLayout(FAllocationContext Context, VEnumerator*& This, FStructuredArchiveVisitor& Visitor)

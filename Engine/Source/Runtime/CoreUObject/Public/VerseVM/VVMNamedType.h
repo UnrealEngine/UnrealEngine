@@ -28,6 +28,7 @@ struct VNamedType : VType
 	void AppendQualifiedName(FUtf8StringBuilderBase& Builder) const;
 	void AppendScopeName(FUtf8StringBuilderBase& Builder) const;
 	COREUOBJECT_API void AppendMangledName(FUtf8StringBuilderBase& Builder, UTF8CHAR Separator = UTF8CHAR('-')) const;
+	COREUOBJECT_API FUtf8String GetFullName(); // used by ToJSON
 
 	bool HasUEType() const { return !!NativeType; }
 	template <typename FieldType>
@@ -38,7 +39,7 @@ struct VNamedType : VType
 
 	void AddRedirect(ECoreRedirectFlags Kind);
 
-	void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
+	COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
 
 	void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
