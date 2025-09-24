@@ -146,17 +146,17 @@ protected:
 	UE_API void DrawCurves(TSharedRef<FCurveEditor> CurveEditor, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 BaseLayerId, const FWidgetStyle& InWidgetStyle, ESlateDrawEffect DrawEffects) const;
 	UE_API void DrawBufferedCurves(TSharedRef<FCurveEditor> CurveEditor, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 BaseLayerId, const FWidgetStyle& InWidgetStyle, ESlateDrawEffect DrawEffects) const;
 	UE_API void DrawValueIndicatorLines(TSharedRef<FCurveEditor> InCurveEditor, const FGeometry& InAllottedGeometry, FSlateWindowElementList& OutDrawElements, int32 InBaseLayerId) const;
-	
+
 	/** Updates the keys that will be drawn with value indicator lines. */
 	UE_API void UpdatedKeysWithValueIndicatorLines(const FCurveEditor& InCurveEditor) const;
 	/** Picks which keys will have value indicator lines drawn for them. Returns true if the selection. */
 	UE_API bool PickPointsToPlaceValueIndicatorLinesOn(const FCurveModel& InCurveModel, const FKeyHandleSet& InUserSelectedKeys, FKeyHandle& OutMinKey, FKeyHandle& OutMaxKey) const;
-	
+
 	UE_API FSlateColor GetCurveCaptionColor() const;
 	UE_API FText GetCurveCaption() const;
 
 private:
-	
+
 	UE_API void HandleDirectKeySelectionByMouse(TSharedPtr<FCurveEditor> CurveEditor, const FPointerEvent& MouseEvent, TOptional<FCurvePointHandle> MouseDownPoint);
 
 	UE_API void CreateContextMenu(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
@@ -233,7 +233,7 @@ private:
 	/** Array of curve proximities in slate units that's updated on mouse move. Does not necessarily hold all curves. */
 	TArray<TTuple<FCurveModelID, float>> CurveProximities;
 
-	/** Track if we have a context menu active. Used to supress hover updates as it causes flickers in the CanExecute bindings. */
+	/** Track if we have a context menu active. Used to suppress hover updates as it causes flickers in the CanExecute bindings. */
 	TWeakPtr<IMenu> ActiveContextMenu;
 
 	/** Cached location of the mouse relative to this widget each tick. This is so that command bindings related to the mouse cursor can create them at the right time. */
@@ -246,7 +246,7 @@ private:
 	mutable FSlateColor CachedCurveCaptionColor;
 
 	mutable bool bNeedsRefresh = false;
-	
+
 	struct FValueIndicatorLineData
 	{
 		/** The curve for which the value indicator lines are being drawn. */
@@ -268,7 +268,7 @@ private:
 	 * Requirements:
 	 * - Only draw value indicator line if 1 curve is selected. More curves selected = no line.
 	 * - The value indicator lines are drawn through the min and max value keys in the selected range.
-	 * - If only 1 key is selected, only draw 1 line (obviously). 
+	 * - If only 1 key is selected, only draw 1 line (obviously).
 	 * The per-curve upper limit of value indicator lines that are drawn is configured in UCurveEditorSettings::MaxNumHorizontalSelectionLinesPerCurve.
 	 *
 	 * This is called in OnPaint, which is const. Mutable is a workaround.

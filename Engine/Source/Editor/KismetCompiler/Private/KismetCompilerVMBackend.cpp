@@ -61,7 +61,7 @@ public:
 		: ScriptBuffer( InScriptBuffer )
 	{
 	}
-	
+
 	void Serialize( void* V, int64 Length ) override
 	{
 		int32 iStart = ScriptBuffer.AddUninitialized(IntCastChecked<int32, int64>(Length));
@@ -74,7 +74,7 @@ public:
 	{
 		FArchive& Ar = *this;
 
-		// This must match the format and endianness expected by XFERNAME 
+		// This must match the format and endianness expected by XFERNAME
 		FNameEntryId ComparisonIndex = Name.GetComparisonIndex(), DisplayIndex = Name.GetDisplayIndex();
 		uint32 Number = Name.GetNumber();
 		Ar << ComparisonIndex;
@@ -86,7 +86,7 @@ public:
 
 	FArchive& operator<<(UObject*& Res) override
 	{
-		ScriptPointerType D = (ScriptPointerType)Res; 
+		ScriptPointerType D = (ScriptPointerType)Res;
 		FArchive& Ar = *this;
 
 		Ar << D;
@@ -132,7 +132,7 @@ public:
 
 	FArchive& operator<<(TCHAR* S)
 	{
-		Serialize(S, FCString::Strlen(S) + 1); 
+		Serialize(S, FCString::Strlen(S) + 1);
 		return *this;
 	}
 
@@ -140,15 +140,15 @@ public:
 	{
 		checkSlow(E < 0xFF);
 
-		uint8 B = static_cast<uint8>(E); 
-		Serialize(&B, 1); 
+		uint8 B = static_cast<uint8>(E);
+		Serialize(&B, 1);
 		return *this;
 	}
 
 	FArchive& operator<<(ECastToken E)
 	{
 		uint8 B = static_cast<uint8>(E);
-		Serialize(&B, 1); 
+		Serialize(&B, 1);
 		return *this;
 	}
 
@@ -164,7 +164,7 @@ public:
 	FArchive& operator<<(EPropertyType E)
 	{
 		uint8 B = static_cast<uint8>(E);
-		Serialize(&B, 1); 
+		Serialize(&B, 1);
 		return *this;
 	}
 
@@ -296,7 +296,7 @@ private:
 
 	// Fixup list for jump targets (location to overwrite; jump target)
 	TMap<CodeSkipSizeType, FCodeSkipInfo> JumpTargetFixupMap;
-	
+
 	// Is this compiling the ubergraph?
 	bool bIsUbergraph;
 
@@ -312,7 +312,7 @@ private:
 protected:
 	/**
 	 * This class is designed to be used like so to emit a bytecode context expression:
-	 * 
+	 *
 	 *   {
 	 *       FContextEmitter ContextHandler;
 	 *       if (Needs Context)
@@ -646,7 +646,7 @@ public:
 			    {
 				    FEdGraphPinType TrueType;
 				    const bool bValidProperty = Schema->ConvertPropertyToPinType(CoerceProperty, TrueType);
-    
+
 				    auto AreTypesBinaryCompatible = [](const FEdGraphPinType& TypeA, const FEdGraphPinType& TypeB) -> bool
 				    {
 					    if (TypeA.PinCategory != TypeB.PinCategory)
@@ -683,7 +683,7 @@ public:
 			else if (FLiteralTypeHelper::IsText(&Term->Type, CoerceProperty))
 			{
 				Writer << EX_TextConst;
-				
+
 				const FString& StringValue = FTextInspector::GetDisplayString(Term->TextLiteral);
 
 				// What kind of text are we dealing with?
@@ -755,24 +755,24 @@ public:
 				{
 					Value = FCString::Atod(*(Term->Name));
 				}
-				
+
 				Writer << EX_DoubleConst;
 				Writer << Value;
 			}
 			else if (FLiteralTypeHelper::IsInt(&Term->Type, CoerceProperty))
 			{
 				// In certain cases (like UKismetArrayLibrary functions), we have
-				// polymorphic functions that provide their own "custom thunk" 
-				// (custom execution code). The actual function acts as a 
-				// template, where the parameter types can be changed out for 
-				// other types (much like c++ template functions, the "custom 
-				// thunk" is generic). Traditionally, we use integer refs as the 
-				// place holder type (that's why this is nested in a FIntProperty 
-				// check)... Complications arise here, when we try to emit 
-				// literal values fed into the function when they don't match 
-				// the template's (int) type. For most types, this here is 
-				// circumvented with AutoCreateRefTerm, but when it is a self 
-				// (literal) node we still end up here. So, we try to detect and 
+				// polymorphic functions that provide their own "custom thunk"
+				// (custom execution code). The actual function acts as a
+				// template, where the parameter types can be changed out for
+				// other types (much like c++ template functions, the "custom
+				// thunk" is generic). Traditionally, we use integer refs as the
+				// place holder type (that's why this is nested in a FIntProperty
+				// check)... Complications arise here, when we try to emit
+				// literal values fed into the function when they don't match
+				// the template's (int) type. For most types, this here is
+				// circumvented with AutoCreateRefTerm, but when it is a self
+				// (literal) node we still end up here. So, we try to detect and
 				// handle that case here.
 				if ((Term->Type.PinSubCategory == UEdGraphSchema_K2::PN_Self) && CoerceProperty && CoerceProperty->HasAnyPropertyFlags(CPF_ReferenceParm))
 				{
@@ -843,7 +843,7 @@ public:
 				// when a calling expressing allocates only a single bit for us to write to:
 				bool bValue = Term->Name.ToBool();
 				const bool bIsBit = bCallerRequiresBit && FLiteralTypeHelper::IsBit(CoerceProperty);
-				
+
 				if(bIsBit)
 				{
 					check(CoerceProperty);
@@ -948,7 +948,7 @@ public:
 					Writer << StructSize;
 
 					// TODO: Change this once structs/classes can be declared as explicitly editor only
-					bool bIsEditorOnlyStruct = false; 
+					bool bIsEditorOnlyStruct = false;
 
 					checkSlow(Schema);
 					for( FProperty* Prop = Struct->PropertyLink; Prop; Prop = Prop->PropertyLinkNext )
@@ -964,7 +964,7 @@ public:
 						{
 							FBPTerminal NewTerm;
 							if(!Schema->ConvertPropertyToPinType(Prop, NewTerm.Type))
-							{								
+							{
 								// Do nothing for unsupported/unhandled property types. This will leave the value unchanged from its constructed default.
 								Writer << EX_Nothing;
 								continue;
@@ -1066,7 +1066,7 @@ public:
 				{
 					FunctionName = *Term->Name; //@TODO: K2 Delegate Support: Need to verify this function actually exists and has the right signature?
 				}
-	
+
 				Writer << EX_InstanceDelegate;
 				Writer << FunctionName;
 			}
@@ -1330,7 +1330,7 @@ public:
 			// Don't emit math calls if the target function may disapear on us at loadtime/runtime:
 			&& FBuildTargetSet::GetCallerTargetsUnsupportedByCallee(ClassBeingBuilt, FunctionToCall) == FBuildTargetSet();
 
-		const bool bLocalScriptFunction = 
+		const bool bLocalScriptFunction =
 			!FunctionToCall->HasAnyFunctionFlags(FUNC_Native|FUNC_NetFuncFlags|FUNC_BlueprintAuthorityOnly|FUNC_BlueprintCosmetic|FUNC_NetRequest|FUNC_NetResponse);
 
 		// Handle the function calling context if needed
@@ -1339,7 +1339,7 @@ public:
 		if (!bMathCall) // math call doesn't need context
 		{
 			// RValue property is used to clear value after Access Violation. See UObject::ProcessContextOpcod
-			// If the property from LHS is used, then the retured property (with CPF_ReturnParm) is cleared. But properties returned by ref are not cleared. 
+			// If the property from LHS is used, then the retured property (with CPF_ReturnParm) is cleared. But properties returned by ref are not cleared.
 			FProperty* RValueProperty = Statement.LHS ? Statement.LHS->AssociatedVarProperty : nullptr;
 			CallContextWriter.TryStartContext(Statement.FunctionContext, /*bUnsafeToSkip=*/ bHasOutputValue, Statement.bIsInterfaceContext, RValueProperty);
 		}
@@ -1380,7 +1380,7 @@ public:
 			}
 			Writer << FunctionName;
 		}
-		
+
 		const bool bIsCustomThunk = FunctionToCall->HasMetaData(FBlueprintMetadata::MD_CustomThunk);
 		// Emit function parameters
 		int32 NumParams = 0;
@@ -1595,7 +1595,7 @@ public:
 		EmitTerm(TargetExpression, (FProperty*)(GetDefault<FObjectProperty>()));
 	}
 
-	void EmitCastBetweenInterfacesStatement(FBlueprintCompiledStatement& Statement) 
+	void EmitCastBetweenInterfacesStatement(FBlueprintCompiledStatement& Statement)
 	{
 		FBPTerminal* DestinationExpression = Statement.LHS;
 		FBPTerminal* InterfaceExpression   = Statement.RHS[0];
@@ -1682,7 +1682,7 @@ public:
 		ECastToken CastToken = !bIsInterfaceCast ? CST_ObjectToBool : CST_InterfaceToBool;
 		uint8 CastType = static_cast<uint8>(CastToken);
 		Writer << CastType;
-		
+
 		FProperty* TargetProperty = !bIsInterfaceCast ? ((FProperty*)(GetDefault<FObjectProperty>())) : ((FProperty*)(GetDefault<FInterfaceProperty>()));
 		EmitTerm(TargetExpression, TargetProperty);
 	}
@@ -1720,7 +1720,7 @@ public:
 		FName FunctionName(*(NameTerm->Name));
 		Writer << EX_BindDelegate;
 		Writer << FunctionName;
-		
+
 		EmitTerm(Delegate);
 		EmitTerm(ObjectTerm, (FProperty*)(GetDefault<FObjectProperty>()));
 	}
@@ -1739,7 +1739,7 @@ public:
 
 		FBPTerminal* ArrayTerm = Statement.LHS;
 		EmitTerm(ArrayTerm);
-		
+
 		FArrayProperty* ArrayProperty = CastFieldChecked<FArrayProperty>(ArrayTerm->AssociatedVarProperty);
 		FProperty* InnerProperty = ArrayProperty->Inner;
 
@@ -1761,7 +1761,7 @@ public:
 		int32 ElementNum = Statement.RHS.Num();
 
 		Writer << ElementNum; // number of elements in the set, used for reserve call
-		
+
 		FSetProperty* SetProperty = CastFieldChecked<FSetProperty>(SetTerm->AssociatedVarProperty);
 		FProperty* InnerProperty = SetProperty->ElementProp;
 
@@ -1779,14 +1779,14 @@ public:
 
 		FBPTerminal* MapTerm = Statement.LHS;
 		EmitTerm(MapTerm);
-		
+
 		ensureMsgf(Statement.RHS.Num() % 2 == 0, TEXT("Expected even number of key/values whe emitting map statement"));
 		int32 ElementNum = Statement.RHS.Num() / 2;
 
 		Writer << ElementNum;
 
 		FMapProperty* MapProperty = CastFieldChecked<FMapProperty>(MapTerm->AssociatedVarProperty);
-		
+
 		for(auto MapItemIt = Statement.RHS.CreateIterator(); MapItemIt; ++MapItemIt)
 		{
 			FBPTerminal* Item = *MapItemIt;
@@ -1886,13 +1886,13 @@ public:
 		FProperty* ReturnProperty = Context.Function->GetReturnProperty();
 
 		Writer << EX_Return;
-		
+
 		if (ReturnProperty == NULL)
 		{
 			Writer << EX_Nothing;
 		}
 		else
-		{			
+		{
 			Writer << EX_LocalOutVariable;
 			Writer << ReturnProperty;
 		}
@@ -1946,8 +1946,8 @@ public:
 	void EmitInstrumentation(FKismetCompilerContext& CompilerContext, FKismetFunctionContext& FunctionContext, FBlueprintCompiledStatement& Statement, UEdGraphNode* SourceNode)
 	{
 		// Allows us to turn off instrumentation to clean up the disassembly of functions for comparing the output of different USVM bytecode compilers
-		static const FBoolConfigValueHelper bShouldSupressInstrumentation(TEXT("Kismet"), TEXT("bSuppressInstrumentation"), GEngineIni);
-		if (bShouldSupressInstrumentation)
+		static const FBoolConfigValueHelper bShouldSuppressInstrumentation(TEXT("Kismet"), TEXT("bSuppressInstrumentation"), GEngineIni);
+		if (bShouldSuppressInstrumentation)
 		{
 			return;
 		}
@@ -2058,7 +2058,7 @@ public:
 						{
 							ExpansionSourceNodes.Add(MakeWeakObjectPtr(const_cast<UEdGraphNode*>(ExpansionSourceNode)));
 						}
-						
+
 						// Continue back up the chain until we run out of expansion source nodes (this ensures that we include any nested expansions).
 						OuterTunnelInstance = FunctionContext.MessageLog.GetIntermediateTunnelInstance(OuterTunnelInstance);
 
@@ -2091,7 +2091,7 @@ public:
 			}
 		}
 	}
-	
+
 	void EmitArrayGetByRef(FBlueprintCompiledStatement& Statement)
 	{
 		Writer << EX_ArrayGetByRef;
@@ -2336,7 +2336,7 @@ void FKismetCompilerVMBackend::ConstructFunction(FKismetFunctionContext& Functio
 		{
 			ScriptWriter.PushReturnAddress(ReturnStatement);
 		}
-	
+
 		// Emit code in the order specified by the linear execution list (the first node is always the entry point for the function)
 		for (int32 NodeIndex = 0; NodeIndex < FunctionContext.LinearExecutionList.Num(); ++NodeIndex)
 		{
@@ -2370,7 +2370,7 @@ void FKismetCompilerVMBackend::ConstructFunction(FKismetFunctionContext& Functio
 	}
 
 	// Handle the function return value
-	ScriptWriter.GenerateCodeForStatement(CompilerContext, FunctionContext, ReturnStatement, nullptr);	
+	ScriptWriter.GenerateCodeForStatement(CompilerContext, FunctionContext, ReturnStatement, nullptr);
 
 	// Fix up jump addresses
 	ScriptWriter.PerformFixups();
