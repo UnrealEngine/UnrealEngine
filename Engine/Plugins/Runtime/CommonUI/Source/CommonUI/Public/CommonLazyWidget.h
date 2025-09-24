@@ -23,9 +23,15 @@ class UCommonLazyWidget : public UWidget
 	GENERATED_UCLASS_BODY()
 
 public:
+	DECLARE_DYNAMIC_DELEGATE_OneParam(FOnWidgetCreated, UUserWidget*, Widget);
+
 	/** Loads and creates an instance of SoftWidget. */
 	UFUNCTION(BlueprintCallable, Category = LazyContent)
 	UE_API void SetLazyContent(const TSoftClassPtr<UUserWidget> SoftWidget);
+
+	/** Loads and creates an instance of SoftWidget. */
+	UFUNCTION(BlueprintCallable, Category = LazyContent)
+	UE_API void SetLazyContentWithCallback(const TSoftClassPtr<UUserWidget> SoftWidget, const FOnWidgetCreated& OnCreatedCallback);
 
 	/** Loads and creates an instance of the WidgetClass property. */
 	UFUNCTION(BlueprintCallable, Category = LazyContent)
