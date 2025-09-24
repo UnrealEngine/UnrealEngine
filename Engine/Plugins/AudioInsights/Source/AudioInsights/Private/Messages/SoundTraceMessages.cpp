@@ -95,59 +95,27 @@ namespace UE::Audio::Insights
 	{
 		constexpr uint32 DataPointsCapacity = 256u;
 
-		PriorityDataPoints.SetCapacity(DataPointsCapacity);
-		DistanceDataPoints.SetCapacity(DataPointsCapacity);
-		DistanceAttenuationDataPoints.SetCapacity(DataPointsCapacity);
-		LPFFreqDataPoints.SetCapacity(DataPointsCapacity);
-		HPFFreqDataPoints.SetCapacity(DataPointsCapacity);
-		AmplitudeDataPoints.SetCapacity(DataPointsCapacity);
-		VolumeDataPoints.SetCapacity(DataPointsCapacity);
-		PitchDataPoints.SetCapacity(DataPointsCapacity);
-		RelativeRenderCostDataPoints.SetCapacity(DataPointsCapacity);
+		PriorityDataRange.SetCapacity(DataPointsCapacity);
+		DistanceDataRange.SetCapacity(DataPointsCapacity);
+		DistanceAttenuationDataRange.SetCapacity(DataPointsCapacity);
+		LPFFreqDataRange.SetCapacity(DataPointsCapacity);
+		HPFFreqDataRange.SetCapacity(DataPointsCapacity);
+		AmplitudeDataRange.SetCapacity(DataPointsCapacity);
+		VolumeDataRange.SetCapacity(DataPointsCapacity);
+		PitchDataRange.SetCapacity(DataPointsCapacity);
+		RelativeRenderCostDataRange.SetCapacity(DataPointsCapacity);
 	}
 
 	void FSoundDashboardEntry::ResetDataBuffers(const uint32 DataPointsCapacity)
 	{
-		PriorityDataPoints.Reset(DataPointsCapacity);
-		DistanceDataPoints.Reset(DataPointsCapacity);
-		DistanceAttenuationDataPoints.Reset(DataPointsCapacity);
-		LPFFreqDataPoints.Reset(DataPointsCapacity);
-		HPFFreqDataPoints.Reset(DataPointsCapacity);
-		AmplitudeDataPoints.Reset(DataPointsCapacity);
-		VolumeDataPoints.Reset(DataPointsCapacity);
-		PitchDataPoints.Reset(DataPointsCapacity);
-		RelativeRenderCostDataPoints.Reset(DataPointsCapacity);
-	}
-
-	void FSoundDashboardEntry::SwitchBuffersToSingleValues()
-	{
-		constexpr uint32 DataPointsCapacity = 1u;
-
-		PriorityDataPoints.Empty();
-		PriorityDataPoints.SetCapacity(DataPointsCapacity);
-
-		DistanceDataPoints.Empty();
-		DistanceDataPoints.SetCapacity(DataPointsCapacity);
-
-		DistanceAttenuationDataPoints.Empty();
-		DistanceAttenuationDataPoints.SetCapacity(DataPointsCapacity);
-
-		LPFFreqDataPoints.Empty();
-		LPFFreqDataPoints.SetCapacity(DataPointsCapacity);
-
-		HPFFreqDataPoints.Empty();
-		HPFFreqDataPoints.SetCapacity(DataPointsCapacity);
-
-		AmplitudeDataPoints.Empty();
-		AmplitudeDataPoints.SetCapacity(DataPointsCapacity);
-
-		VolumeDataPoints.Empty();
-		VolumeDataPoints.SetCapacity(DataPointsCapacity);
-
-		PitchDataPoints.Empty();
-		PitchDataPoints.SetCapacity(DataPointsCapacity);
-
-		RelativeRenderCostDataPoints.Empty();
-		RelativeRenderCostDataPoints.SetCapacity(DataPointsCapacity);
+		PriorityDataRange.Reset(DataPointsCapacity);
+		DistanceDataRange.Reset(DataPointsCapacity);
+		DistanceAttenuationDataRange.Reset(DataPointsCapacity);
+		LPFFreqDataRange.Reset(DataPointsCapacity);
+		HPFFreqDataRange.Reset(DataPointsCapacity);
+		AmplitudeDataRange.Reset(DataPointsCapacity);
+		VolumeDataRange.Reset(DataPointsCapacity);
+		PitchDataRange.Reset(DataPointsCapacity);
+		RelativeRenderCostDataRange.Reset(DataPointsCapacity);
 	}
 }

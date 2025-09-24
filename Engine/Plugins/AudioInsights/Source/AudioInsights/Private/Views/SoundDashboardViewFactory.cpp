@@ -49,17 +49,6 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 		}
 
-		float GetLastEntryArrayValue(const ::Audio::TCircularAudioBuffer<FDataPoint>& InDataPoints)
-		{
-			if (InDataPoints.Num() > 0)
-			{
-				const ::Audio::DisjointedArrayView<const FDataPoint> DataPointsDisjointedArrayView = InDataPoints.PeekInPlace(InDataPoints.Num());
-				return DataPointsDisjointedArrayView.FirstBuffer.Last().Value;
-			}
-
-			return 0.0f;
-		};
-
 		bool SetFilteredVisibility(IDashboardDataTreeViewEntry& InEntry, const FString& InFilterString)
 		{
 			FSoundDashboardEntry& SoundEntry = FSoundDashboardViewFactoryPrivate::CastEntry(InEntry);
@@ -596,32 +585,15 @@ namespace UE::Audio::Insights
 			PinnedEntry.TimeoutTimestamp = OriginalEntry.TimeoutTimestamp;
 			PinnedEntry.bIsVisible = OriginalEntry.bIsVisible;
 
-			// Just copy the last entry in the buffer rather than the whole buffer
-			auto AddLastValueInBuffer = [](::Audio::TCircularAudioBuffer<FDataPoint>& To, const ::Audio::TCircularAudioBuffer<FDataPoint>& From)
-			{
-				if (From.Num() == 0)
-				{
-					return;
-				}
-
-				if (To.Num() > 0)
-				{
-					To.Pop(1);
-				}
-
-				const ::Audio::DisjointedArrayView<const FDataPoint> DataPointsDisjointedArrayView = From.PeekInPlace(From.Num());
-				To.Push(DataPointsDisjointedArrayView.FirstBuffer.Last());
-			};
-
-			AddLastValueInBuffer(PinnedEntry.PriorityDataPoints, OriginalEntry.PriorityDataPoints);
-			AddLastValueInBuffer(PinnedEntry.DistanceDataPoints, OriginalEntry.DistanceDataPoints);
-			AddLastValueInBuffer(PinnedEntry.DistanceAttenuationDataPoints, OriginalEntry.DistanceAttenuationDataPoints);
-			AddLastValueInBuffer(PinnedEntry.LPFFreqDataPoints, OriginalEntry.LPFFreqDataPoints);
-			AddLastValueInBuffer(PinnedEntry.HPFFreqDataPoints, OriginalEntry.HPFFreqDataPoints);
-			AddLastValueInBuffer(PinnedEntry.AmplitudeDataPoints, OriginalEntry.AmplitudeDataPoints);
-			AddLastValueInBuffer(PinnedEntry.VolumeDataPoints, OriginalEntry.VolumeDataPoints);
-			AddLastValueInBuffer(PinnedEntry.PitchDataPoints, OriginalEntry.PitchDataPoints);
-			AddLastValueInBuffer(PinnedEntry.RelativeRenderCostDataPoints, OriginalEntry.RelativeRenderCostDataPoints);
+			PinnedEntry.PriorityDataPoint = OriginalEntry.PriorityDataPoint;
+			PinnedEntry.DistanceDataPoint = OriginalEntry.DistanceDataPoint;
+			PinnedEntry.DistanceAttenuationDataPoint = OriginalEntry.DistanceAttenuationDataPoint;
+			PinnedEntry.LPFFreqDataPoint = OriginalEntry.LPFFreqDataPoint;
+			PinnedEntry.HPFFreqDataPoint = OriginalEntry.HPFFreqDataPoint;
+			PinnedEntry.AmplitudeDataPoint = OriginalEntry.AmplitudeDataPoint;
+			PinnedEntry.VolumeDataPoint = OriginalEntry.VolumeDataPoint;
+			PinnedEntry.PitchDataPoint = OriginalEntry.PitchDataPoint;
+			PinnedEntry.RelativeRenderCostDataPoint = OriginalEntry.RelativeRenderCostDataPoint;
 		};
 	} // namespace FPinnedSoundEntryWrapperPrivate
 
@@ -2032,7 +2004,7 @@ namespace UE::Audio::Insights
 							return FText::GetEmpty();
 						}
 
-						const float PriorityValue = GetLastEntryArrayValue(SoundDashboardEntry.PriorityDataPoints);
+						const float PriorityValue = SoundDashboardEntry.PriorityDataPoint;
 
 						// Max priority as defined in SoundWave.cpp
 						static constexpr float VolumeWeightedMaxPriority = TNumericLimits<float>::Max() / MAX_VOLUME;
@@ -2054,7 +2026,7 @@ namespace UE::Audio::Insights
 							return FText::GetEmpty();
 						}
 
-						return FText::AsNumber(GetLastEntryArrayValue(SoundDashboardEntry.DistanceDataPoints), FSlateStyle::Get().GetDefaultFloatFormat());
+						return FText::AsNumber(SoundDashboardEntry.DistanceDataPoint, FSlateStyle::Get().GetDefaultFloatFormat());
 					}
 				}
 			},
@@ -2069,7 +2041,7 @@ namespace UE::Audio::Insights
 							return FText::GetEmpty();
 						}
 
-						return FText::AsNumber(GetLastEntryArrayValue(SoundDashboardEntry.DistanceAttenuationDataPoints), FSlateStyle::Get().GetLinearVolumeFloatFormat());
+						return FText::AsNumber(SoundDashboardEntry.DistanceAttenuationDataPoint, FSlateStyle::Get().GetLinearVolumeFloatFormat());
 					}
 				}
 			},
@@ -2084,7 +2056,7 @@ namespace UE::Audio::Insights
 							return FText::GetEmpty();
 						}
 
-						const float AmplitudeValue = GetLastEntryArrayValue(SoundDashboardEntry.AmplitudeDataPoints);
+						const float AmplitudeValue = SoundDashboardEntry.AmplitudeDataPoint;
 
 						return bDisplayAmpPeakInDb 
 							? AudioInsightsUtils::ConvertToDecibelsText(AmplitudeValue) 
@@ -2103,7 +2075,7 @@ namespace UE::Audio::Insights
 							return FText::GetEmpty();
 						}
 
-						return FText::AsNumber(GetLastEntryArrayValue(SoundDashboardEntry.VolumeDataPoints), FSlateStyle::Get().GetLinearVolumeFloatFormat());
+						return FText::AsNumber(SoundDashboardEntry.VolumeDataPoint, FSlateStyle::Get().GetLinearVolumeFloatFormat());
 					}
 				}
 			},
@@ -2118,7 +2090,7 @@ namespace UE::Audio::Insights
 							return FText::GetEmpty();
 						}
 
-						return FText::AsNumber(GetLastEntryArrayValue(SoundDashboardEntry.LPFFreqDataPoints), FSlateStyle::Get().GetFreqFloatFormat());
+						return FText::AsNumber(SoundDashboardEntry.LPFFreqDataPoint, FSlateStyle::Get().GetFreqFloatFormat());
 					}
 				}
 			},
@@ -2133,7 +2105,7 @@ namespace UE::Audio::Insights
 							return FText::GetEmpty();
 						}
 
-						return FText::AsNumber(GetLastEntryArrayValue(SoundDashboardEntry.HPFFreqDataPoints), FSlateStyle::Get().GetFreqFloatFormat());
+						return FText::AsNumber(SoundDashboardEntry.HPFFreqDataPoint, FSlateStyle::Get().GetFreqFloatFormat());
 					}
 				}
 			},
@@ -2148,7 +2120,7 @@ namespace UE::Audio::Insights
 							return FText::GetEmpty();
 						}
 
-						return FText::AsNumber(GetLastEntryArrayValue(SoundDashboardEntry.PitchDataPoints), FSlateStyle::Get().GetPitchFloatFormat());
+						return FText::AsNumber(SoundDashboardEntry.PitchDataPoint, FSlateStyle::Get().GetPitchFloatFormat());
 					}
 				}
 			},
@@ -2163,7 +2135,7 @@ namespace UE::Audio::Insights
 							return FText::GetEmpty();
 						}
 
-						return FText::AsNumber(GetLastEntryArrayValue(SoundDashboardEntry.RelativeRenderCostDataPoints), FSlateStyle::Get().GetRelativeRenderCostFormat());
+						return FText::AsNumber(SoundDashboardEntry.RelativeRenderCostDataPoint, FSlateStyle::Get().GetRelativeRenderCostFormat());
 					}
 				}
 			},
@@ -2220,7 +2192,7 @@ namespace UE::Audio::Insights
 
 		auto SortByPriority = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
 		{
-			const float ComparisonDiff = GetLastEntryArrayValue(First.PriorityDataPoints) - GetLastEntryArrayValue(Second.PriorityDataPoints);
+			const float ComparisonDiff = First.PriorityDataPoint - Second.PriorityDataPoint;
 			if (FMath::IsNearlyZero(ComparisonDiff, UE_KINDA_SMALL_NUMBER))
 			{
 				return SortByPlayOrder(First, Second);
@@ -2231,7 +2203,7 @@ namespace UE::Audio::Insights
 
 		auto SortByDistance = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
 		{
-			const float ComparisonDiff = GetLastEntryArrayValue(First.DistanceDataPoints) - GetLastEntryArrayValue(Second.DistanceDataPoints);
+			const float ComparisonDiff = First.DistanceDataPoint- Second.DistanceDataPoint;
 			if (FMath::IsNearlyZero(ComparisonDiff, UE_KINDA_SMALL_NUMBER))
 			{
 				return SortByPlayOrder(First, Second);
@@ -2242,7 +2214,7 @@ namespace UE::Audio::Insights
 
 		auto SortByDistanceAttenuation = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
 		{
-			const float ComparisonDiff = GetLastEntryArrayValue(First.DistanceAttenuationDataPoints) - GetLastEntryArrayValue(Second.DistanceAttenuationDataPoints);
+			const float ComparisonDiff = First.DistanceAttenuationDataPoint - Second.DistanceAttenuationDataPoint;
 			if (FMath::IsNearlyZero(ComparisonDiff, UE_KINDA_SMALL_NUMBER))
 			{
 				return SortByPlayOrder(First, Second);
@@ -2253,7 +2225,7 @@ namespace UE::Audio::Insights
 
 		auto SortByLPFFreq = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
 		{
-			const float ComparisonDiff = GetLastEntryArrayValue(First.LPFFreqDataPoints) - GetLastEntryArrayValue(Second.LPFFreqDataPoints);
+			const float ComparisonDiff = First.LPFFreqDataPoint - Second.LPFFreqDataPoint;
 			if (FMath::IsNearlyZero(ComparisonDiff, UE_KINDA_SMALL_NUMBER))
 			{
 				return SortByPlayOrder(First, Second);
@@ -2264,7 +2236,7 @@ namespace UE::Audio::Insights
 
 		auto SortByHPFFreq = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
 		{
-			const float ComparisonDiff = GetLastEntryArrayValue(First.HPFFreqDataPoints) - GetLastEntryArrayValue(Second.HPFFreqDataPoints);
+			const float ComparisonDiff = First.HPFFreqDataPoint - Second.HPFFreqDataPoint;
 			if (FMath::IsNearlyZero(ComparisonDiff, UE_KINDA_SMALL_NUMBER))
 			{
 				return SortByPlayOrder(First, Second);
@@ -2275,7 +2247,7 @@ namespace UE::Audio::Insights
 
 		auto SortByAmplitude = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
 		{
-			const float ComparisonDiff = GetLastEntryArrayValue(First.AmplitudeDataPoints) - GetLastEntryArrayValue(Second.AmplitudeDataPoints);
+			const float ComparisonDiff = First.AmplitudeDataPoint - Second.AmplitudeDataPoint;
 			if (FMath::IsNearlyZero(ComparisonDiff, UE_KINDA_SMALL_NUMBER))
 			{
 				return SortByPlayOrder(First, Second);
@@ -2286,7 +2258,7 @@ namespace UE::Audio::Insights
 
 		auto SortByVolume = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
 		{
-			const float ComparisonDiff = GetLastEntryArrayValue(First.VolumeDataPoints) - GetLastEntryArrayValue(Second.VolumeDataPoints);
+			const float ComparisonDiff = First.VolumeDataPoint - Second.VolumeDataPoint;
 			if (FMath::IsNearlyZero(ComparisonDiff, UE_KINDA_SMALL_NUMBER))
 			{
 				return SortByPlayOrder(First, Second);
@@ -2297,7 +2269,7 @@ namespace UE::Audio::Insights
 
 		auto SortByPitch = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
 		{
-			const float ComparisonDiff = GetLastEntryArrayValue(First.PitchDataPoints) - GetLastEntryArrayValue(Second.PitchDataPoints);
+			const float ComparisonDiff = First.PitchDataPoint - Second.PitchDataPoint;
 			if (FMath::IsNearlyZero(ComparisonDiff, UE_KINDA_SMALL_NUMBER))
 			{
 				return SortByPlayOrder(First, Second);
@@ -2308,7 +2280,7 @@ namespace UE::Audio::Insights
 
 		auto SortByRelativeRenderCost = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
 		{
-			const float ComparisonDiff = GetLastEntryArrayValue(First.RelativeRenderCostDataPoints) - GetLastEntryArrayValue(Second.RelativeRenderCostDataPoints);
+			const float ComparisonDiff = First.RelativeRenderCostDataPoint - Second.RelativeRenderCostDataPoint;
 			if (FMath::IsNearlyZero(ComparisonDiff, UE_KINDA_SMALL_NUMBER))
 			{
 				return SortByPlayOrder(First, Second);
@@ -3226,7 +3198,7 @@ namespace UE::Audio::Insights
 					AmplitudeColumnName,
 					{
 						AmplitudeColumnDisplayName,
-						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).AmplitudeDataPoints; },
+						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).AmplitudeDataRange; },
 						[this](const float InValue) { return bDisplayAmpPeakInDb ? ::Audio::ConvertToDecibels(InValue) : InValue; },
 						[this]() { return bDisplayAmpPeakInDb ? FSlateStyle::Get().GetAmpFloatFormat() : FSlateStyle::Get().GetLinearVolumeFloatFormat(); },
 						[this]()
@@ -3272,7 +3244,7 @@ namespace UE::Audio::Insights
 					VolumeColumnName,
 					{
 						VolumeColumnDisplayName,
-						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).VolumeDataPoints; },
+						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).VolumeDataRange; },
 						nullptr,
 						[this]() { return FSlateStyle::Get().GetLinearVolumeFloatFormat(); },
 						[]() { return FSoundPlotsDashboardPlotRanges::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FSoundPlotsDashboardPlotRanges, Volume)); },
@@ -3286,7 +3258,7 @@ namespace UE::Audio::Insights
 					DistanceColumnName,
 					{
 						DistanceColumnDisplayName,
-						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).DistanceDataPoints; },
+						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).DistanceDataRange; },
 						nullptr,
 						[this]() { return FSlateStyle::Get().GetFreqFloatFormat(); },
 						[]() { return FSoundPlotsDashboardPlotRanges::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FSoundPlotsDashboardPlotRanges, Distance)); },
@@ -3300,7 +3272,7 @@ namespace UE::Audio::Insights
 					DistanceAttenuationColumnName,
 					{
 						DistanceAttenuationColumnDisplayName,
-						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).DistanceAttenuationDataPoints; },
+						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).DistanceAttenuationDataRange; },
 						nullptr,
 						[this]() { return FSlateStyle::Get().GetLinearVolumeFloatFormat(); },
 						[]() { return FSoundPlotsDashboardPlotRanges::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FSoundPlotsDashboardPlotRanges, DistanceAttenuation)); },
@@ -3314,7 +3286,7 @@ namespace UE::Audio::Insights
 					PitchColumnName,
 					{
 						PitchColumnDisplayName,
-						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).PitchDataPoints; },
+						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).PitchDataRange; },
 						nullptr,
 						[this]() { return FSlateStyle::Get().GetPitchFloatFormat(); },
 						[]() { return FSoundPlotsDashboardPlotRanges::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FSoundPlotsDashboardPlotRanges, Pitch)); },
@@ -3328,7 +3300,7 @@ namespace UE::Audio::Insights
 					PriorityColumnName,
 					{
 						PriorityColumnDisplayName,
-						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).PriorityDataPoints; },
+						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).PriorityDataRange; },
 						nullptr,
 						[this]() { return FSlateStyle::Get().GetLinearVolumeFloatFormat(); },
 						[]() { return FSoundPlotsDashboardPlotRanges::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FSoundPlotsDashboardPlotRanges, Priority)); },
@@ -3342,7 +3314,7 @@ namespace UE::Audio::Insights
 					LPFFreqColumnName,
 					{
 						LPFFreqColumnDisplayName,
-						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).LPFFreqDataPoints; },
+						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).LPFFreqDataRange; },
 						nullptr,
 						[this]() { return FSlateStyle::Get().GetFreqFloatFormat(); },
 						[]() { return FSoundPlotsDashboardPlotRanges::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FSoundPlotsDashboardPlotRanges, LPFFreq)); },
@@ -3356,7 +3328,7 @@ namespace UE::Audio::Insights
 					HPFFreqColumnName,
 					{
 						HPFFreqColumnDisplayName,
-						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).HPFFreqDataPoints; },
+						[](const IDashboardDataTreeViewEntry& InEntry) -> const ::Audio::TCircularAudioBuffer<FDataPoint>& { return CastEntry(InEntry).HPFFreqDataRange; },
 						nullptr,
 						[this]() { return FSlateStyle::Get().GetFreqFloatFormat(); },
 						[]() { return FSoundPlotsDashboardPlotRanges::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FSoundPlotsDashboardPlotRanges, HPFFreq)); },
