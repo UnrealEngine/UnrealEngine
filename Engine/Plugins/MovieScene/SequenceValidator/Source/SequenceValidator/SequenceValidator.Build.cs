@@ -22,6 +22,7 @@ public class SequenceValidator : ModuleRules
 				"MovieSceneTracks",
 				"Projects",
 				"Sequencer",
+				"SequencerCore",
 				"Slate",
 				"SlateCore",
 				"ToolMenus",

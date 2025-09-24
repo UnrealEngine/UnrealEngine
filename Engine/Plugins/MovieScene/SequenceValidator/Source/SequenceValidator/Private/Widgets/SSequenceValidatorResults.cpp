@@ -16,6 +16,11 @@
 #include "Validation/SequenceValidationResult.h"
 #include "Validation/SequenceValidator.h"
 
+#include "MVVM/Selection/Selection.h"
+#include "MVVM/ViewModels/ChannelModel.h"
+#include "MVVM/ViewModels/SectionModel.h"
+#include "MVVM/ViewModels/SequencerEditorViewModel.h"
+
 #define LOCTEXT_NAMESPACE "SSequenceValidatorResults"
 
 namespace UE::Sequencer
@@ -300,6 +305,14 @@ void SSequenceValidatorResults::OnTreeViewMouseButtonDoubleClick(FTreeItemPtr It
 		return;
 	}
 
+	TSharedPtr<FSequencerSelection> Selection = Sequencer->GetViewModel()->GetSelection();
+
+	const bool bAdd = FSlateApplication::Get().GetModifierKeys().IsShiftDown();
+	if (!bAdd)
+	{
+		Selection->Empty();
+	}
+
 	UObject* Target = Item->GetTarget();
 	if (Target)
 	{
@@ -321,6 +334,41 @@ void SSequenceValidatorResults::OnTreeViewMouseButtonDoubleClick(FTreeItemPtr It
 		else if (UMovieSceneSection* TargetSection = Cast<UMovieSceneSection>(Target))
 		{
 			Sequencer->SelectSection(TargetSection);
+		}
+
+		FTargetKeys TargetKeys = Item->GetTargetKeys();
+		if (TargetKeys.Channel != nullptr)
+		{
+			TSharedPtr<FChannelModel> ChannelModel;
+
+			for (const FViewModelPtr TrackAreaItem : Selection->TrackArea)
+			{
+				if (const TViewModelPtr<FSectionModel> SectionModel = TrackAreaItem.ImplicitCast())
+				{
+					TParentFirstChildIterator<FChannelGroupModel> KeyAreaNodes = SectionModel->GetParentTrackModel().AsModel()->GetDescendantsOfType<FChannelGroupModel>();
+					for (const TViewModelPtr<FChannelGroupModel>& KeyAreaNode : KeyAreaNodes)
+					{
+						TSharedPtr<FChannelModel> KeyAreaChannelModel = KeyAreaNode->GetChannel(SectionModel);
+						if (KeyAreaChannelModel && KeyAreaChannelModel->GetChannel() == TargetKeys.Channel)
+						{
+							ChannelModel = KeyAreaChannelModel;
+							break;
+						}
+					}
+				}
+				if (ChannelModel)
+				{
+					break;
+				}
+			}
+
+			if (ChannelModel)
+			{
+				for (FKeyHandle KeyHandle : TargetKeys.KeyHandles)
+				{
+					Selection->KeySelection.Select(ChannelModel, KeyHandle);
+				}
+			}
 		}
 
 		// Move the time head to a time that relates to the message.

@@ -10,11 +10,19 @@
 #include "SequenceValidationRule.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtr.h"
+#include "Channels/MovieSceneChannel.h"
 
 class UMovieSceneSubSection;
+class UMovieSceneSection;
 
 namespace UE::Sequencer
 {
+
+struct FTargetKeys
+{
+	FMovieSceneChannel* Channel;
+	TArray<FKeyHandle> KeyHandles;
+};
 
 /**
  * A single validation result, indicating a note, warning, error, etc. inside the sequence.
@@ -63,6 +71,9 @@ public:
 	UObject* GetTarget() const { return WeakTarget.Get(); }
 	void SetTarget(UObject* InTarget) { WeakTarget = InTarget; }
 
+	FTargetKeys GetTargetKeys() const { return TargetKeys; }
+	void SetTargetKeys(FTargetKeys InTargetKeys) { TargetKeys = InTargetKeys; }
+
 	const FText& GetUserMessage() const { return UserMessage; }
 	void SetUserMessage(const FText& InUserMessage) { UserMessage = InUserMessage; }
 
@@ -98,6 +109,7 @@ private:
 	EMessageSeverity::Type Severity = EMessageSeverity::Info;
 	TArray<TWeakObjectPtr<UMovieSceneSubSection>> WeakSubSectionTrail;
 	TWeakObjectPtr<> WeakTarget;
+	FTargetKeys TargetKeys;
 	FText UserMessage;
 	TOptional<FFrameTime> LocalTime;
 	FSequenceValidationRuleInfo RuleInfo;
