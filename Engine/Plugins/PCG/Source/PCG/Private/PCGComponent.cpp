@@ -4624,7 +4624,7 @@ FPCGGridDescriptor FPCGComponentExecutionState::GetGridDescriptor(uint32 InGridS
 uint32 FPCGComponentExecutionState::GetGenerationGridSize() const
 {
 	check(Component);
-	return Component->GetGenerationGridSize();
+	return (IsPartitioned() || IsLocalSource()) ? Component->GetGenerationGridSize() : PCGHiGenGrid::UninitializedGridSize();
 }
 
 FPCGTaskId FPCGComponentExecutionState::GetGenerationTaskId() const
