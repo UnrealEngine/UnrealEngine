@@ -33,8 +33,10 @@
 #include "Widgets/Layout/SScaleBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Input/SComboButton.h"
+#include "Widgets/SNullWidget.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/STreeView.h"
+
 
 struct FGuid;
 class FLiveLinkHub;
@@ -46,12 +48,21 @@ DECLARE_DELEGATE_OneParam(FOnDiscoveredClientPicked, FLiveLinkHubClientId/*Clien
 DECLARE_DELEGATE_OneParam(FOnRemoveClientFromSession, FLiveLinkHubClientId/*ClientIdentifier*/);
 
 
-static const FName NameColumnId = "Name"; //-V1043
-static const FName StatusColumnId = "Status"; //-V1043
-static const FName EnabledIconColumnId = "EnabledIcon"; //-V1043
-static const FName DisabledIconName = "LiveLinkHub.AutoConnect.Disabled"; //-V1043
-static const FName GlobalIconName = "LiveLinkHub.AutoConnect.Global"; //-V1043
-static const FName LocalOnlyIconName = "LiveLinkHub.AutoConnect.Local"; //-V1043
+namespace ClientsView
+{
+	static const FName NameColumnId = "Name";
+	static const FName StatusColumnId = "Status";
+	static const FName EnabledIconColumnId = "EnabledIcon";
+	static const FName DisabledIconName = "LiveLinkHub.AutoConnect.Disabled";
+	static const FName GlobalIconName = "LiveLinkHub.AutoConnect.Global";
+	static const FName LocalOnlyIconName = "LiveLinkHub.AutoConnect.Local";
+
+	static const FName TopologyModeColumnId = "ModeIcon";
+	static const FName HostnameColumnId = "Hostname";
+	static const FName IPColumnId = "IP";
+	static const FName ProjectNameColumnId = "Project";
+	static const FName LevelNameColumnId = "Level";
+}
 
 namespace LiveLinkHubClientsViewUtils
 {
@@ -62,15 +73,15 @@ namespace LiveLinkHubClientsViewUtils
 		switch (Mode)
 		{
 			case ELiveLinkHubAutoConnectMode::Disabled:
-				IconName = DisabledIconName;
+				IconName = ClientsView::DisabledIconName;
 				break;
 			
 			case ELiveLinkHubAutoConnectMode::All:
-				IconName = GlobalIconName;
+				IconName = ClientsView::GlobalIconName;
 				break;
 
 			case ELiveLinkHubAutoConnectMode::LocalOnly:
-				IconName = LocalOnlyIconName;
+				IconName = ClientsView::LocalOnlyIconName;
 				break;
 			default:
 				checkNoEntry();
@@ -79,7 +90,6 @@ namespace LiveLinkHubClientsViewUtils
 		return FSlateIcon("LiveLinkStyle", IconName);
 	}
 }
-
 
 /** Tree view item that represents either a client or a livelink subject. */
 struct FClientTreeViewItem
@@ -121,6 +131,12 @@ struct FClientTreeViewItem
 	void GetFilterText(TArray<FString>& OutStrings) const
 	{
 		OutStrings.Add(Name.ToString());
+	}
+
+	/** Get level name for this client. */
+	virtual FText GetLevelName() const
+	{
+		return FText::GetEmpty();
 	}
 	
 public:
@@ -182,6 +198,18 @@ struct FClientTreeViewClientItem : public FClientTreeViewItem
 
 		return LOCTEXT("InvalidStatus", "Disconnected");
 	}
+
+	virtual FText GetLevelName() const override
+	{
+		if (const TSharedPtr<ILiveLinkHubClientsModel> ClientsModelPtr = ClientsModel.Pin())
+		{
+			if (TOptional<FLiveLinkHubUEClientInfo> Info = ClientsModelPtr->GetClientInfo(ClientId))
+			{
+				return FText::FromString(Info->CurrentLevel);
+			}
+		}
+		return FText::GetEmpty();
+	}
 	//~ End FClientTreeViewItem interface
 };
 
@@ -241,6 +269,73 @@ struct FClientTreeViewSubjectItem : public FClientTreeViewItem
 	FLiveLinkSubjectKey LiveLinkSubjectKey;
 };
 
+
+/** Holds a discovered client row's data. */
+class SLiveLinkHubDiscoveredClientRow : public SMultiColumnTableRow<TSharedPtr<FLiveLinkHubClientId>>
+{
+public:
+	SLATE_BEGIN_ARGS(SLiveLinkHubDiscoveredClientRow) {}
+		/** The list item for this row */
+		SLATE_ARGUMENT(TSharedPtr<FLiveLinkHubClientId>, Item)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, TSharedRef<ILiveLinkHubClientsModel> InClientsModel)
+	{
+		if (InArgs._Item)
+		{
+			TOptional<FLiveLinkHubDiscoveredClientInfo> Info = InClientsModel->GetDiscoveredClientInfo(*InArgs._Item);
+			if (ensure(Info))
+			{
+				DiscoveredClientInfo = *Info;
+			}
+		}
+
+		SMultiColumnTableRow<TSharedPtr<FLiveLinkHubClientId>>::Construct(
+			FSuperRowType::FArguments()
+			.Style(&FAppStyle().GetWidgetStyle<FTableRowStyle>("TableView.AlternatingRow"))
+			.Padding(FMargin(5.0f, 7.0f)),
+			InOwnerTableView
+		);
+	}
+
+	//~ Begin SMultiColumnTableRow interface
+	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
+	{
+		if (ColumnName == ClientsView::TopologyModeColumnId)
+		{
+			/** Intentionally No-Op for now, but we might display a LLH or UE icon in the future. */
+			return SNullWidget::NullWidget;
+		}
+		else if (ColumnName == ClientsView::HostnameColumnId)
+		{
+			return SNew(STextBlock)
+				.Text_Lambda([this]() { return FText::FromString(DiscoveredClientInfo.Hostname); });
+		}
+		else if (ColumnName == ClientsView::IPColumnId)
+		{
+			return SNew(STextBlock)
+				.Text_Lambda([this]() { return FText::FromString(DiscoveredClientInfo.IP); });
+		}
+		else if (ColumnName == ClientsView::ProjectNameColumnId)
+		{
+			return SNew(STextBlock)
+				.Text_Lambda([this]() { return FText::FromString(DiscoveredClientInfo.ProjectName); });
+		}
+		else if (ColumnName == ClientsView::LevelNameColumnId)
+		{
+			return SNew(STextBlock)
+				.Text_Lambda([this]() { return FText::FromString(DiscoveredClientInfo.LevelName); });
+		}
+
+		return SNullWidget::NullWidget;
+	}
+	//~ End SMultiColumnTableRow interface
+
+private:
+	/** Information about this client. */
+	FLiveLinkHubDiscoveredClientInfo DiscoveredClientInfo;
+};
+
 /** Holds a client row's data. */
 class SLiveLinkHubClientsRow : public SMultiColumnTableRow<TSharedPtr<FClientTreeViewItem>>
 {
@@ -265,7 +360,7 @@ public:
 	//~ Begin SMultiColumnTableRow interface
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
 	{
-		if (ColumnName == NameColumnId)
+		if (ColumnName == ClientsView::NameColumnId)
 		{
 			return SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
@@ -282,12 +377,17 @@ public:
 					.Text(TreeItem->Name)
 				];
 		}
-		else if (ColumnName == StatusColumnId)
+		else if (ColumnName == ClientsView::LevelNameColumnId)
+		{
+			return SNew(STextBlock)
+				.Text(this, &SLiveLinkHubClientsRow::GetLevelName);
+		}
+		else if (ColumnName == ClientsView::StatusColumnId)
 		{
 			return SNew(STextBlock)
 				.Text(this, &SLiveLinkHubClientsRow::GetStatusText);
 		}
-		else if (ColumnName == EnabledIconColumnId)
+		else if (ColumnName == ClientsView::EnabledIconColumnId)
 		{
 			return SNew(SCheckBox)
 				.IsChecked(MakeAttributeSP(this, &SLiveLinkHubClientsRow::IsItemEnabled))
@@ -322,6 +422,11 @@ private:
 	FText GetStatusText() const
 	{
 		return TreeItem->GetStatusText();
+	}
+
+	FText GetLevelName() const
+	{
+		return TreeItem->GetLevelName();
 	}
 
 private:
@@ -432,13 +537,16 @@ public:
 				.HeaderRow
 				(
 					SNew(SHeaderRow)
-					+ SHeaderRow::Column(NameColumnId)
-					.FillWidth(0.75f)
+					+ SHeaderRow::Column(ClientsView::NameColumnId)
+					.FillWidth(0.5f)
 					.DefaultLabel(LOCTEXT("ItemName", "Name"))
-					+ SHeaderRow::Column(StatusColumnId)
+					+ SHeaderRow::Column(ClientsView::LevelNameColumnId)
+					.FillWidth(0.5f)
+					.DefaultLabel(LOCTEXT("LevelName", "Level"))
+					+ SHeaderRow::Column(ClientsView::StatusColumnId)
 					.DefaultLabel(LOCTEXT("Status", "Status"))
 					.FillWidth(0.25f)
-					+ SHeaderRow::Column(EnabledIconColumnId)
+					+ SHeaderRow::Column(ClientsView::EnabledIconColumnId)
 					.ManualWidth(20.f)
 					.DefaultLabel(FText())
 				)
@@ -504,30 +612,39 @@ private:
 		Algo::Transform(DiscoveredClientList, DiscoveredClients, [](const FLiveLinkHubClientId& Client) { return MakeShared<FLiveLinkHubClientId>(Client); });
 
 		return SNew(SBox)
-			.HeightOverride(200.0)
-			.WidthOverride(200.0)
+			.MinDesiredHeight(200.0)
+			.MinDesiredWidth(500.0)
 			[
 				SNew(SListView<TSharedPtr<FLiveLinkHubClientId>>)
 					.ListItemsSource(&DiscoveredClients)
 					.OnSelectionChanged(this, &SLiveLinkHubClientsView::OnDiscoveredClientPicked)
 					.OnGenerateRow(this, &SLiveLinkHubClientsView::OnGenerateDiscoveredClientsRow)
+					.HeaderRow
+					(
+						SNew(SHeaderRow)
+						/*  todo: Implement topology mode column to show UE, LLH, UEFN icon
+						+ SHeaderRow::Column(ClientsView::TopologyModeColumnId)
+						.FixedWidth(32.f)
+						.DefaultLabel(FText::GetEmpty())
+						*/
+						+ SHeaderRow::Column(ClientsView::HostnameColumnId)
+						.DefaultLabel(LOCTEXT("Hostname", "Hostname"))
+						//.ManualWidth(40.f)
+						+ SHeaderRow::Column(ClientsView::IPColumnId)
+						.DefaultLabel(LOCTEXT("IP", "IP"))
+						+ SHeaderRow::Column(ClientsView::ProjectNameColumnId)
+						.DefaultLabel(LOCTEXT("ProjectName", "Project"))
+						+ SHeaderRow::Column(ClientsView::LevelNameColumnId)
+						.DefaultLabel(LOCTEXT("LevelName", "Level"))
+					)
 			];
 	}
 
 	/** Handler used to generate a widget for a given client row. */
 	TSharedRef<ITableRow> OnGenerateDiscoveredClientsRow(TSharedPtr<FLiveLinkHubClientId> Item, const TSharedRef<STableViewBase>& OwnerTable)
 	{
-		FText ClientName = LOCTEXT("InvalidClient", "Invalid Client");
-		if (ClientsModel && Item)
-		{
-			ClientName = ClientsModel->GetClientDisplayName(*Item);
-		}
-
-		return SNew(STableRow<TSharedPtr<FLiveLinkHubClientId>>, OwnerTable)
-		[
-			SNew(STextBlock)
-			.Text(ClientName)
-		];
+		return SNew(SLiveLinkHubDiscoveredClientRow, OwnerTable, ClientsModel.ToSharedRef())
+			.Item(Item);
 	}
 
 	/** Handler used to generate a widget for a given client row. */

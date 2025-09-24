@@ -38,6 +38,8 @@ struct FLiveLinkHubAddressBookEntry
 	FString Hostname;
 	/** Project that the client is in. */
 	FString ProjectName;
+	/** Name of the current level. */
+	FString LevelName;
 	/** Timestamp of the last beacon message received for this client. */
 	double LastBeaconTimestamp = 0.0;
 	/** This is set when a user removes a client from the session so as to not autoconnect it again. */
@@ -188,7 +190,7 @@ private:
 	 * Update (or creates if needed) an entry for this address.
 	 * @return the client ID.
 	 */
-	FLiveLinkHubClientId UpdateAddressBookEntry(const FMessageAddress& ControlEndpointAddress, int32 DiscoveryProtocolVersion, ELiveLinkTopologyMode TopologyMode = ELiveLinkTopologyMode::UnrealClient, const FString& Hostname = FString(), const FString& ProjectName = FString());
+	FLiveLinkHubClientId UpdateAddressBookEntry(const FMessageAddress& ControlEndpointAddress, int32 DiscoveryProtocolVersion, ELiveLinkTopologyMode TopologyMode = ELiveLinkTopologyMode::UnrealClient, const FString& Hostname = FString(), const FString& ProjectName = FString(), const FString& LevelName = FString());
 
 	/** Utility method that constructs a discovery message. */
 	FLiveLinkHubDiscoveryMessage* MakeLiveLinkHubDiscoveryMessage() const;
@@ -208,6 +210,7 @@ protected:
 	virtual TArray<FLiveLinkHubClientId> GetSessionClients() const override;
 	virtual TMap<FName, FString> GetAnnotations() const override;
 	virtual TArray<FLiveLinkHubClientId> GetDiscoveredClients() const override;
+	virtual TOptional<FLiveLinkHubDiscoveredClientInfo> GetDiscoveredClientInfo(FLiveLinkHubClientId InClientId) const override;
 	virtual FText GetClientDisplayName(FLiveLinkHubClientId InAddress) const override;
 	virtual FOnClientEvent& OnClientEvent() override
 	{

@@ -216,9 +216,13 @@ struct FLiveLinkHubBeaconMessage
 	UPROPERTY()
 	FString Hostname = FPlatformProcess::ComputerName();
 
-	/** Name of the machine that sent the beacon. */
+	/** Name of the project of the client sending this message. */
 	UPROPERTY()
 	FString ProjectName;
+
+	/** Name of the level of the client sending this message. */
+	UPROPERTY()
+	FString LevelName;
 
 	/** Unique ID for a given client process. */
 	UPROPERTY()
