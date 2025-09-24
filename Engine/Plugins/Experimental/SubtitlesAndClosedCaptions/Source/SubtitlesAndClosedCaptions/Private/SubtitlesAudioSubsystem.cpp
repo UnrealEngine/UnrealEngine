@@ -87,13 +87,17 @@ void USubtitlesAudioSubsystem::NotifyActiveSoundDeleting(const FActiveSound& Act
 bool USubtitlesAudioSubsystem::CheckSoundCueNodeForDialogueWaves(const USoundNode* Node, const FActiveSound& ActiveSound)
 {
 	const USoundNodeDialoguePlayer* DialoguePlayerNode = Cast<USoundNodeDialoguePlayer>(Node);
+
+	// These pointers might be null or invalid:
+	// A SoundCue might have a Dialogue node that doesn't actually reference any assets, or the asset itself might lack any actual soundwaves to play.
 	if (IsValid(DialoguePlayerNode))
 	{
 		const UDialogueSoundWaveProxy* Proxy = DialoguePlayerNode->GetContextualDialogueSoundWaveProxy();
-		check(Proxy);
-
-		QueueSubtitleFromDialogueWaveProxy(Proxy, ActiveSound);
-		return true;
+		if (IsValid(Proxy))
+		{
+			QueueSubtitleFromDialogueWaveProxy(Proxy, ActiveSound);
+			return true;
+		}
 	}
 
 	return false;

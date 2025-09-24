@@ -95,16 +95,17 @@ void USoundNodeDialoguePlayer::SetDialogueWave(UDialogueWave* Value)
 const UDialogueSoundWaveProxy* USoundNodeDialoguePlayer::GetContextualDialogueSoundWaveProxy() const
 {
 	const UDialogueWave* DialogueWave = GetDialogueWave();
-	check(IsValid(DialogueWave));
 
-	const USoundBase* SoundBase = DialogueWave ? DialogueWave->GetWaveFromContext(DialogueWaveParameter.Context) : NULL;
-	if (IsValid(SoundBase))
+	if (IsValid(DialogueWave))
 	{
-		const UDialogueSoundWaveProxy* Proxy = Cast<UDialogueSoundWaveProxy>(SoundBase);
-		check(IsValid(Proxy));	// GetWaveFromContext() specifically uses DialogueSoundWaveProxy, but casts to SoundBase before returning.
-		return Proxy;
+		const USoundBase* SoundBase = DialogueWave ? DialogueWave->GetWaveFromContext(DialogueWaveParameter.Context) : NULL;
+		if (IsValid(SoundBase))
+		{
+			const UDialogueSoundWaveProxy* Proxy = Cast<UDialogueSoundWaveProxy>(SoundBase);
+			check(IsValid(Proxy));	// GetWaveFromContext() specifically uses DialogueSoundWaveProxy, but casts to SoundBase before returning.
+			return Proxy;
+		}
 	}
-
 	return nullptr;
 }
 
