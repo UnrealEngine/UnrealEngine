@@ -2703,8 +2703,6 @@ FActiveGameplayEffect& FActiveGameplayEffect::operator=(FActiveGameplayEffect&& 
 	{
 		MostRecentArrayReplicationKey = Other.MostRecentArrayReplicationKey;
 	}
-	
-	bPostPredictObject = Other.bPostPredictObject;
 
 	return *this;
 }
@@ -2742,8 +2740,6 @@ FActiveGameplayEffect& FActiveGameplayEffect::operator=(const FActiveGameplayEff
 	{
 		MostRecentArrayReplicationKey = Other.MostRecentArrayReplicationKey;
 	}
-	
-	bPostPredictObject = Other.bPostPredictObject;
 
 	return *this;
 }
@@ -2816,11 +2812,11 @@ void FActiveGameplayEffect::PostReplicatedAdd(const struct FActiveGameplayEffect
 	}
 
 	bool ShouldInvokeGameplayCueEvents = true;
-	bPostPredictObject = PredictionKey.IsLocalClientKey();
-	if (bPostPredictObject)
+	if (PredictionKey.IsLocalClientKey())
 	{
 		// PredictionKey will only be valid on the client that predicted it. So if this has a valid PredictionKey, we can assume we already predicted it and shouldn't invoke GameplayCues.
 		// We may need to do more bookkeeping here in the future. Possibly give the predicted gameplayeffect a chance to pass something off to the new replicated gameplay effect.
+		
 		if (InArray.HasPredictedEffectWithPredictedKey(PredictionKey))
 		{
 			ShouldInvokeGameplayCueEvents = false;
@@ -4443,8 +4439,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			// Once replicated state has caught up to this prediction key, we must remove this gameplay effect.
 			constexpr int32 RemoveAllStacks = -1;
-			InPredictionKey.NewCaughtUpDelegate().BindUObject(Owner, &UAbilitySystemComponent::OnCaughtUpActiveGameplayEffect, AppliedActiveGE->Handle, RemoveAllStacks);
-			InPredictionKey.NewRejectedDelegate().BindUObject(Owner, &UAbilitySystemComponent::OnRejectedActiveGameplayEffect, AppliedActiveGE->Handle, RemoveAllStacks);
+			InPredictionKey.NewRejectOrCaughtUpDelegate(FPredictionKeyEvent::CreateUObject(Owner, &UAbilitySystemComponent::RemoveActiveGameplayEffect_AllowClientRemoval, AppliedActiveGE->Handle, RemoveAllStacks));
 		}
 		else // We have an existing Stackable GE
 		{
@@ -4470,7 +4465,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const bool bInvokeGameplayCueEvents = (Spec.Def->DurationPolicy != EGameplayEffectDurationType::Instant);
 		InternalOnActiveGameplayEffectAdded(*AppliedActiveGE, bInvokeGameplayCueEvents);
 	}
-	
+
 	return AppliedActiveGE;
 }
 
@@ -4512,12 +4507,6 @@ void FActiveGameplayEffectsContainer::AddActiveGameplayEffectGrantedTagsAndModif
 		return;
 	}
 
-	if (!Owner)
-	{
-		UE_LOG(LogGameplayEffects, Error, TEXT("AddActiveGameplayEffectGrantedTagsAndModifiers called with null Owner!"));
-		return;
-	}
-
 	GAMEPLAYEFFECT_SCOPE_LOCK();
 
 	// Register this ActiveGameplayEffects modifiers with our Attribute Aggregators
@@ -4535,7 +4524,7 @@ void FActiveGameplayEffectsContainer::AddActiveGameplayEffectGrantedTagsAndModif
 			const FGameplayModifierInfo &ModInfo = Effect.Spec.Def->Modifiers[ModIdx];
 
 			// skip over any modifiers for attributes that we don't have
-			if (Owner->HasAttributeSetForAttribute(ModInfo.Attribute) == false)
+			if (!Owner || Owner->HasAttributeSetForAttribute(ModInfo.Attribute) == false)
 			{
 				continue;
 			}
@@ -4554,7 +4543,7 @@ void FActiveGameplayEffectsContainer::AddActiveGameplayEffectGrantedTagsAndModif
 	}
 	else
 	{
-		if (Effect.Spec.Def->PeriodicInhibitionPolicy != EGameplayEffectPeriodInhibitionRemovedPolicy::NeverReset && Owner->IsOwnerActorAuthoritative())
+		if (Effect.Spec.Def->PeriodicInhibitionPolicy != EGameplayEffectPeriodInhibitionRemovedPolicy::NeverReset && Owner && Owner->IsOwnerActorAuthoritative())
 		{
 			FTimerManager& TimerManager = Owner->GetWorld()->GetTimerManager();
 			FTimerDelegate Delegate = FTimerDelegate::CreateUObject(Owner, &UAbilitySystemComponent::ExecutePeriodicEffect, Effect.Handle);
@@ -4569,14 +4558,11 @@ void FActiveGameplayEffectsContainer::AddActiveGameplayEffectGrantedTagsAndModif
 		}
 	}
 
-	// Local application should be responsible for applying tags
-	if (!Effect.bPostPredictObject)
-	{
-		// Update our owner with the tags this GameplayEffect grants them
-		Owner->UpdateTagMap(Effect.Spec.Def->GetGrantedTags(), 1, EGameplayTagReplicationState::CountToOwner);
-		Owner->UpdateTagMap(Effect.Spec.DynamicGrantedTags, 1, EGameplayTagReplicationState::CountToOwner);
-	}
-	
+
+	// Update our owner with the tags this GameplayEffect grants them
+	Owner->UpdateTagMap(Effect.Spec.Def->GetGrantedTags(), 1, ShouldUseMinimalReplication() ? EGameplayTagReplicationState::TagOnly : EGameplayTagReplicationState::None);
+	Owner->UpdateTagMap(Effect.Spec.DynamicGrantedTags, 1, ShouldUseMinimalReplication() ? EGameplayTagReplicationState::TagOnly : EGameplayTagReplicationState::None);
+
 	// Update our owner with the blocked ability tags this GameplayEffect adds to them
 	Owner->BlockAbilitiesWithTags(Effect.Spec.Def->GetBlockedAbilityTags());
 
@@ -4638,8 +4624,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	Owner->OnActiveGameplayEffectAddedDelegateToSelf.Broadcast(Owner, Effect.Spec, Effect.Handle);
 }
 
-/** Called on server to remove a GameplayEffect and on owning client for Post-Prediction cleanup */
-bool FActiveGameplayEffectsContainer::RemoveActiveGameplayEffect(FActiveGameplayEffectHandle Handle, int32 StacksToRemove, bool bPredictionRejected)
+/** Called on server to remove a GameplayEffect */
+bool FActiveGameplayEffectsContainer::RemoveActiveGameplayEffect(FActiveGameplayEffectHandle Handle, int32 StacksToRemove)
 {
 	// Iterating through manually since this is a removal operation and we need to pass the index into InternalRemoveActiveGameplayEffect
 	int32 NumGameplayEffects = GetNumGameplayEffects();
@@ -4648,7 +4634,7 @@ bool FActiveGameplayEffectsContainer::RemoveActiveGameplayEffect(FActiveGameplay
 		FActiveGameplayEffect& Effect = *GetActiveGameplayEffect(ActiveGEIdx);
 		if (Effect.Handle == Handle && Effect.IsPendingRemove == false)
 		{
-			InternalRemoveActiveGameplayEffect(ActiveGEIdx, StacksToRemove, true, bPredictionRejected);
+			InternalRemoveActiveGameplayEffect(ActiveGEIdx, StacksToRemove, true);
 			return true;
 		}
 	}
@@ -4692,7 +4678,7 @@ void FActiveGameplayEffectsContainer::InternalExecutePeriodicGameplayEffect(FAct
 }
 
 /** Called by server to actually remove a GameplayEffect */
-bool FActiveGameplayEffectsContainer::InternalRemoveActiveGameplayEffect(int32 Idx, int32 StacksToRemove, bool bPrematureRemoval, bool bPredictionRejected)
+bool FActiveGameplayEffectsContainer::InternalRemoveActiveGameplayEffect(int32 Idx, int32 StacksToRemove, bool bPrematureRemoval)
 {
 	SCOPE_CYCLE_COUNTER(STAT_RemoveActiveGameplayEffect);
 
@@ -4725,7 +4711,6 @@ bool FActiveGameplayEffectsContainer::InternalRemoveActiveGameplayEffect(int32 I
 		GameplayEffectRemovalInfo.ActiveEffect = &Effect;
 		GameplayEffectRemovalInfo.StackCount = Effect.Spec.GetStackCount();
 		GameplayEffectRemovalInfo.bPrematureRemoval = bPrematureRemoval;
-		GameplayEffectRemovalInfo.bPredictionRejected = bPredictionRejected;
 		GameplayEffectRemovalInfo.EffectContext = Effect.Spec.GetEffectContext();
 
 		if (StacksToRemove > 0 && Effect.Spec.GetStackCount() > StacksToRemove)
@@ -4831,7 +4816,7 @@ void FActiveGameplayEffectsContainer::InternalOnActiveGameplayEffectRemoved(FAct
 		// Only Need to update tags and modifiers if the gameplay effect is active.
 		if (!Effect.bIsInhibited)
 		{
-			RemoveActiveGameplayEffectGrantedTagsAndModifiers(Effect, bInvokeGameplayCueEvents, GameplayEffectRemovalInfo.bPredictionRejected);
+			RemoveActiveGameplayEffectGrantedTagsAndModifiers(Effect, bInvokeGameplayCueEvents);
 		}
 
 		RemoveCustomMagnitudeExternalDependencies(Effect);
@@ -4846,7 +4831,7 @@ void FActiveGameplayEffectsContainer::InternalOnActiveGameplayEffectRemoved(FAct
 	OnActiveGameplayEffectRemovedDelegate.Broadcast(Effect);
 }
 
-void FActiveGameplayEffectsContainer::RemoveActiveGameplayEffectGrantedTagsAndModifiers(const FActiveGameplayEffect& Effect, bool bInvokeGameplayCueEvents, bool bPredictionRejected)
+void FActiveGameplayEffectsContainer::RemoveActiveGameplayEffectGrantedTagsAndModifiers(const FActiveGameplayEffect& Effect, bool bInvokeGameplayCueEvents)
 {
 	// Update AttributeAggregators: remove mods from this ActiveGE Handle
 	if (Effect.Spec.GetPeriod() <= UGameplayEffect::NO_PERIOD)
@@ -4863,13 +4848,9 @@ void FActiveGameplayEffectsContainer::RemoveActiveGameplayEffectGrantedTagsAndMo
 		}
 	}
 
-	// We're no longer predicting for remove unless it was rejected, so let the server replication handle the tags.
-	if (IsNetAuthority() || bPredictionRejected)
-	{
-		// Update gameplaytag count and broadcast delegate if we are at 0
-		Owner->UpdateTagMap(Effect.Spec.Def->GetGrantedTags(), -1, EGameplayTagReplicationState::None);
-		Owner->UpdateTagMap(Effect.Spec.DynamicGrantedTags, -1, EGameplayTagReplicationState::None);
-	}
+	// Update gameplaytag count and broadcast delegate if we are at 0
+	Owner->UpdateTagMap(Effect.Spec.Def->GetGrantedTags(), -1, ShouldUseMinimalReplication() ? EGameplayTagReplicationState::TagOnly : EGameplayTagReplicationState::None);
+	Owner->UpdateTagMap(Effect.Spec.DynamicGrantedTags, -1, ShouldUseMinimalReplication() ? EGameplayTagReplicationState::TagOnly : EGameplayTagReplicationState::None);
 
 	// Update our owner with the blocked ability tags this GameplayEffect adds to them
 	Owner->UnBlockAbilitiesWithTags(Effect.Spec.Def->GetBlockedAbilityTags());
