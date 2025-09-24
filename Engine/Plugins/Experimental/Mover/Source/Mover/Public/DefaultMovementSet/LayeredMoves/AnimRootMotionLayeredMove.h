@@ -24,7 +24,7 @@ struct FLayeredMove_AnimRootMotion : public FLayeredMove_MontageStateProvider
 	UE_API FLayeredMove_AnimRootMotion();
 	virtual ~FLayeredMove_AnimRootMotion() {}
 
-	UPROPERTY(BlueprintReadOnly, Category = Mover)
+	UPROPERTY(BlueprintReadWrite, Category = Mover)
 	FMoverAnimMontageState MontageState;
 
 	// Generate a movement 
