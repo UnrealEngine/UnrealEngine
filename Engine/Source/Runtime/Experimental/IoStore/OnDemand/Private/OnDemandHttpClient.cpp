@@ -437,6 +437,10 @@ FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::IssueRequest(F
 			case FTicketStatus::EId::Error:
 			case FTicketStatus::EId::Cancelled:
 			{
+#if DO_CHECK
+				check(Request.SinkCounter++ == Request.RetryCount);
+#endif //DO_CHECK
+
 				Log(Request, TicketStatus);
 
 				// We only want to retry the request if there was an internal or server problem. There is no point retrying a 404 error for example/
