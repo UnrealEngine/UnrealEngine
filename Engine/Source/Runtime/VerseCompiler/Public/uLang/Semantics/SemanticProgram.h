@@ -372,6 +372,7 @@ public:
     CClass* _persistableClass{nullptr};  // <persistable> - `struct` may be stored in a module-scoped `var` with `persistent` key
     CClass* _moduleScopedVarWeakMapKeyClass{nullptr}; // <module_scoped_var_weak_map_key> - allow use as module-scoped `var` `weak_map` key
     CClass* _rtfmAlwaysOpen{nullptr};    // @rtfm_always_open - this native function can always run in the open
+    CClass* _vmNoEffectToken{nullptr};   // @vm_no_effect_token - this native function can run without a concrete effect token
     CClass* _getterClass{nullptr};
     CClass* _setterClass{nullptr};
     CClass* _predictsClass{nullptr};     // <predicts> - data definition that should be accessible from <predicts> contexts
