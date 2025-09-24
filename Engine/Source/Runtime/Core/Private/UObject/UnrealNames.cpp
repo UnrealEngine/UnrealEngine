@@ -892,8 +892,12 @@ constexpr uint32 FNamePoolShardBits = 10;
 constexpr uint32 FNamePoolShardBits = 8;
 #endif
 
+#if !defined(UE_FNAME_POOL_INITIAL_SLOT_BITS)
+#define UE_FNAME_POOL_INITIAL_SLOT_BITS 8
+#endif
+
 constexpr uint32 FNamePoolShards = 1 << FNamePoolShardBits;
-constexpr uint32 FNamePoolInitialSlotBits = 8;
+constexpr uint32 FNamePoolInitialSlotBits = UE_FNAME_POOL_INITIAL_SLOT_BITS;
 constexpr uint32 FNamePoolInitialSlotsPerShard = 1 << FNamePoolInitialSlotBits;
 
 /** Hashes name into 64 bits that determines shard and slot index.
