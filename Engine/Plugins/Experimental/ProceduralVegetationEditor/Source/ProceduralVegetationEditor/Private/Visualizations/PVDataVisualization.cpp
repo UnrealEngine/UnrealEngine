@@ -107,23 +107,6 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 			}
 		}
 
-		if (GetDefault<UPVEditorSettings>()->bShowMannequin)
-		{
-			UStaticMesh* MannequinMesh = LoadObject<UStaticMesh>(
-				nullptr,
-				TEXT("/ProceduralVegetationEditor/Mannequin/Viewport_Mannequin_T_Pose.Viewport_Mannequin_T_Pose")
-			);
-			UStaticMeshComponent* MannequinComponent = NewObject<UStaticMeshComponent>(GetTransientPackage(), NAME_None, RF_Transient);
-			MannequinComponent->SetStaticMesh(MannequinMesh);
-			FBoxSphereBounds MannequinBounds = MannequinComponent->CalcLocalBounds();
-
-			InOutParams.ManagedResources.Add(MannequinComponent);
-			InOutParams.Scene->AddComponent(
-				MannequinComponent,
-				FTransform(FVector((-Bounds.BoxExtent.X - MannequinBounds.BoxExtent.X) * 1.5f, 0, 0))
-			);
-		}
-
 		if (PV::Utilities::DebugModeEnabled())
 		{
 			if (WeakSettings.IsValid() && WeakSettings->bDebug)

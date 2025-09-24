@@ -67,4 +67,7 @@ private:
 	bool GetCollectionFromNode(const UPCGNode* InNode, FName& OutPinName, FManagedArrayCollection& OutCollection) const;
 	void OnExport_Clicked();
 	FReply ExportInternal();
+
+protected:
+	virtual TSharedRef<SPCGEditorViewport> CreateViewportWidget() override;
 };
