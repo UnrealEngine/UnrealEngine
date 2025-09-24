@@ -50,7 +50,7 @@ void UTypeInfoFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& D
 
 	DataStorage.RegisterQuery(
 		Select(
-			TEXT("Setup Class Hierachy Info"),
+			TEXT("Setup Class Hierarchy Info"),
 			FProcessor(EQueryTickPhase::DuringPhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::Default))
 				.MakeActivatable(ClassSetupActionName),
 			[this](IQueryContext& Context, RowHandle Row, const FTypedElementClassTypeInfoColumn& ClassTypeColumn)
@@ -194,7 +194,7 @@ void UTypeInfoFactory::AddCommonColumns(UE::Editor::DataStorage::ICoreProvider& 
 	using namespace UE::Editor::DataStorage;
 	checkf(InTypeInfo, TEXT("Attempted to add type info columns with null TypeInfo"));
 
-	DataStorage.AddColumn(TypeRowHandle, FTypedElementLabelColumn{ .Label = InTypeInfo->GetName() });
+	DataStorage.AddColumn(TypeRowHandle, FTypedElementLabelColumn{ .Label = InTypeInfo->GetDisplayNameText().ToString() });
 	DataStorage.AddColumns<FTypeInfoTag, FTypeInfoRequiresHierarchyUpdateTag>(TypeRowHandle);
 }
 
