@@ -103,10 +103,37 @@ void SCineAssemblyConfigPanel::Construct(const FArguments& InArgs, UCineAssembly
 												CineAssemblyToConfigure->Modify();
 												CineAssemblyToConfigure->AssemblyName.Template = InText.ToString();
 											})
+										.OnValidateTokenizedText(this, &SCineAssemblyConfigPanel::ValidateAssemblyName)
 								]
 						]
 				]
 		];
+}
+
+bool SCineAssemblyConfigPanel::ValidateAssemblyName(const FText& InText, FText& OutErrorMessage) const
+{
+	// Ensure that the name does not contain any characters that would be invalid for an asset name
+	// This matches the validation that would happen if the user was renaming an asset in the content browser
+	FString InvalidCharacters = INVALID_OBJECTNAME_CHARACTERS INVALID_LONGPACKAGE_CHARACTERS;
+
+	// These characters are actually valid, because we want to support naming tokens
+	InvalidCharacters = InvalidCharacters.Replace(TEXT("{}"), TEXT(""));
+	InvalidCharacters = InvalidCharacters.Replace(TEXT(":"), TEXT(""));
+
+	const FString PotentialName = InText.ToString();
+
+	if (!FName::IsValidXName(PotentialName, InvalidCharacters, &OutErrorMessage))
+	{
+		return false;
+	}
+
+	if (PotentialName.Contains(TEXT("{assembly}")))
+	{
+		OutErrorMessage = LOCTEXT("RecursiveAssemblyTokenError", "You cannot use the {assembly} token");
+		return false;
+	}
+
+	return true;
 }
 
 void SCineAssemblyConfigPanel::Refresh()

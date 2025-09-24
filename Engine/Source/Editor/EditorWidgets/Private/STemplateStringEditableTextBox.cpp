@@ -370,7 +370,10 @@ void STemplateStringEditableTextBox::OnEditableTextChanged(const FText& InTokeni
 
 void STemplateStringEditableTextBox::OnEditableTextCommitted(const FText& InTokenizedText, ETextCommit::Type InCommitType)
 {
-	ValidateTokenizedText(InTokenizedText);
+	if (!ValidateTokenizedText(InTokenizedText))
+	{
+		return;
+	}
 
 	if (!TokenizedText.IsBound())
 	{

@@ -82,6 +82,9 @@ private:
 	/** Recursively evaluates the tokens in the path of each item in the tree view */
 	void EvaluateHierarchyTokensRecursive(TSharedPtr<FHierarchyTreeItem> TreeItem);
 
+	/** Validates the user input text for the assembly name */
+	bool ValidateAssemblyName(const FText& InText, FText& OutErrorMessage) const;
+
 	/**
 	 * Evaluates the input template string with the naming tokens subsystem, and stores the result in the Resolved text.
 	 * This function is throttled to only run at a set frequency, to avoid the potential to constantly query the naming tokens subsystem.
