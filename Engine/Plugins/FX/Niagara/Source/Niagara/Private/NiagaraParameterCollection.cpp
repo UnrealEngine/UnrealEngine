@@ -678,8 +678,35 @@ void UNiagaraParameterCollection::PostEditChangeProperty(struct FPropertyChanged
 			OnCollectionChangedDelegate.Broadcast();
 		}
 	}
-
 }
+
+#if WITH_EDITOR
+void UNiagaraParameterCollection::PreEditUndo()
+{
+	Super::PreEditUndo();
+
+	// managing the editor delegates in Pre/Post EditChange breaks down with undo, so if we hit an undo we clean up the delegate
+	if (SourceMaterialCollection && OnMaterialCollectionChanged.IsValid())
+	{
+		SourceMaterialCollection->OnCollectionChanged().Remove(OnMaterialCollectionChanged);
+		OnMaterialCollectionChanged.Reset();
+	}
+}
+
+void UNiagaraParameterCollection::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	// managing the editor delegates in Pre/Post EditChange breaks down with undo, so if we hit an undo, verify that they are setup
+	if (SourceMaterialCollection && !OnMaterialCollectionChanged.IsValid())
+	{
+		OnMaterialCollectionChanged = SourceMaterialCollection->OnCollectionChanged().AddUObject(this, &UNiagaraParameterCollection::RefreshSourceMaterialCollection);
+		RefreshSourceMaterialCollection();
+		OnCollectionChangedDelegate.Broadcast();
+	}
+}
+#endif
+
 
 void UNiagaraParameterCollection::PostDuplicate(EDuplicateMode::Type DuplicateMode)
 {
