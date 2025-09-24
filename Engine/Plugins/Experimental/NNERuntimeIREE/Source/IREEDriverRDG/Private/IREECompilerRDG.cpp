@@ -285,6 +285,8 @@ namespace UE::IREE::Compiler
 				FFileHelper::SaveArrayToFile(InFileData, *InputFilePath);
 			}
 
+			const FString PluginDir = FPaths::ConvertRelativePathToFull(*IPluginManager::Get().FindPlugin(UE_PLUGIN_NAME)->GetBaseDir());
+
 			bool bResult = true;
 			for (EShaderPlatform ShaderPlatform : ShaderPlatforms)
 			{
@@ -315,7 +317,7 @@ namespace UE::IREE::Compiler
 				CompilerArguments.ReplaceInline(*FString("${VMFB_PATH}"), *(FString("\"") + VmfbFilePath + "\""));
 				CompilerArguments.ReplaceInline(*FString("${INPUT_PATH}"), *(FString("\"") + InputFilePath + "\""));
 
-				IREEUtils::RunCommand(CompilerCommand, CompilerArguments, IntermediateFilePathNoExt + "_compile-log.txt");
+				IREEUtils::RunCommand(CompilerCommand, CompilerArguments, PluginDir, IntermediateFilePathNoExt + "_compile-log.txt");
 
 				if (!PlatformFile.FileExists(*VmfbFilePath))
 				{

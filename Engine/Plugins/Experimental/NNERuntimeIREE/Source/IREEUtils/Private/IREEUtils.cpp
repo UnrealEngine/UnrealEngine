@@ -44,12 +44,12 @@ bool ResolveEnvironmentVariables(FString& String)
 	return true;
 }
 
-void RunCommand(const FString& Command, const FString& Arguments, const FString& LogFilePath)
+void RunCommand(const FString& Command, const FString& Arguments, const FString& WorkingDir, const FString& LogFilePath)
 {
 	int32 ReturnCode = 0;
 	bool IsCanceled = false;
 
-	FMonitoredProcess Process(Command, Arguments, true);
+	FMonitoredProcess Process(Command, Arguments, WorkingDir, true);
 	Process.OnCompleted().BindLambda([&ReturnCode] (int32 _ReturnCode) { ReturnCode = _ReturnCode; });
 	Process.OnCanceled().BindLambda([&IsCanceled] (){ IsCanceled = true; });
 
@@ -125,7 +125,7 @@ bool ImportOnnx(const FString& ImporterCommand, const FString& ImporterArguments
 	{
 		SCOPED_NAMED_EVENT_TEXT("Import", FColor::Magenta);
 
-		IREEUtils::RunCommand(ImporterCommand, ImporterArgumentsCopy, IntermediateFilePathNoExt + "_import-log.txt");
+		IREEUtils::RunCommand(ImporterCommand, ImporterArgumentsCopy, FPaths::RootDir(), IntermediateFilePathNoExt + "_import-log.txt");
 	}
 
 	if (!PlatformFile.FileExists(*OutputFilePath))
