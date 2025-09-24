@@ -98,3 +98,11 @@ UObject* AAvaShapeActor::GetModeDetailsObject_Implementation() const
 {
 	return DynamicMesh.Get();
 }
+
+void AAvaShapeActor::RefreshParametricMaterial()
+{
+	if (DynamicMesh)
+	{
+		DynamicMesh->RefreshParametricMaterial();
+	}
+}

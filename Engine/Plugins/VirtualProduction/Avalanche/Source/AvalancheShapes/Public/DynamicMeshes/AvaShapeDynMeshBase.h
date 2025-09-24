@@ -233,6 +233,9 @@ public:
 		return bRunAsync;
 	}
 
+	/** Updates parametric material by reapplying parameters */
+	AVALANCHESHAPES_API void RefreshParametricMaterial();
+
 protected:
 	static bool SetAlignmentSize(AActor* InActor, const FVector& InSizeMultiplier);
 	static EAvaAnchors GetAnchorFromNumerics(const FVector2D& AnchorNumeric);

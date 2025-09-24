@@ -45,6 +45,10 @@ public:
 	virtual UObject* GetModeDetailsObject_Implementation() const override;
 	//~ End IAvaInteractiveToolsModeDetailsObjectProvider
 
+	/** Used to trigger a refresh of the parametric material if needed through RC or blueprint */
+	UFUNCTION(BlueprintCallable, CallInEditor, Category="Material")
+	void RefreshParametricMaterial();
+
 protected:
 	static const FName ShapeComponentName;
 
