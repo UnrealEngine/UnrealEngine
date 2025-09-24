@@ -1195,7 +1195,7 @@ IMPLEMENT_GLOBAL_SHADER(FVolumetricFogFinalIntegrationCS, "/Engine/Private/Volum
 
 bool DoesPlatformSupportVolumetricFogVoxelization(const FStaticShaderPlatform Platform)
 {
-	return !IsMobileVolumetricFog(Platform) && RHISupportsGeometryShaders(Platform);
+	return !IsMobileVolumetricFog(Platform);
 }
 bool ShouldRenderVolumetricFog(const FScene* Scene, const FSceneViewFamily& ViewFamily)
 {
