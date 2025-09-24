@@ -63,6 +63,7 @@ protected:
 	TSubclassOf<UTP_VehicleAdvUI> VehicleUIClass;
 
 	/** Pointer to the UI widget */
+	UPROPERTY()
 	TObjectPtr<UTP_VehicleAdvUI> VehicleUI;
 		
 protected:

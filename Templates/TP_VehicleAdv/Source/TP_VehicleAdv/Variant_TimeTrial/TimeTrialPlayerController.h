@@ -57,6 +57,7 @@ protected:
 	TSubclassOf<UTimeTrialUI> UIWidgetClass;
 
 	/** Pointer to the UI Widget */
+	UPROPERTY()
 	TObjectPtr<UTimeTrialUI> UIWidget;
 
 	/** Type of the UI to spawn */
@@ -64,6 +65,7 @@ protected:
 	TSubclassOf<UTP_VehicleAdvUI> VehicleUIClass;
 
 	/** Pointer to the UI widget */
+	UPROPERTY()
 	TObjectPtr<UTP_VehicleAdvUI> VehicleUI;
 
 	/** Next track gate the car should pass */
