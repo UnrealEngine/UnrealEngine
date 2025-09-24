@@ -472,7 +472,11 @@ void ShadeLightSamplesCS(
 					SpecularLighting *= View.PreExposure;
 
 					#if INPUT_TYPE != INPUT_TYPE_HAIRSTRANDS
-						DemodulateLighting(Material, TranslatedWorldPosition, DiffuseLighting, SpecularLighting);
+					{
+						FDenoisingModulateFactors Factors = GetDenoisingModulateFactors(Material, TranslatedWorldPosition);
+						DiffuseLighting /= Factors.Diffuse;
+						SpecularLighting /= Factors.Specular;
+					}
 					#endif
 				}
 			}
