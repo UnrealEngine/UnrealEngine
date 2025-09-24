@@ -342,6 +342,8 @@ namespace Chaos::Private
 			Iterations = InIterations;
 		}
 
+		bool IsPartialSleepEnabled() const;
+
 	private:
 		friend class FPBDIslandManager;
 
@@ -358,8 +360,9 @@ namespace Chaos::Private
 				uint32 bItemsAdded : 1;
 				uint32 bItemsRemoved : 1;
 				uint32 bIsSleepAllowed : 1;
-				uint32 bIsPartialSleepAllowed : 1;
+				uint32 bIsPartialSleepAllowedInAllNodes : 1;
 				uint32 bHasSleepingNode : 1;
+				uint32 bEnoughMotionlessNodesForPartialSleep : 1;
 				uint32 bIsSleeping : 1;
 				uint32 bWasSleeping : 1;
 				uint32 bCheckSleep : 1;
@@ -395,6 +398,10 @@ namespace Chaos::Private
 
 		// When DisableCounter hits a threshold the island particle will be disabled
 		int32 DisableCounter = 0;
+
+		// When SleepTypeSwitchCounter hits a threshold, the island sleep type (partial or full) 
+		// will change if CVars::bChaosSolverPartialIslandSleep == true.
+		int32 SleepTypeSwitchCounter = 0;
 
 		int32 ResimFrame = INDEX_NONE;
 
@@ -623,6 +630,7 @@ namespace Chaos::Private
 		CHAOS_API void RewakeConstraintsNotSupportingPartialSleep(FPBDIsland* Island);
 		CHAOS_API void PropagateParticleSleepToConstraints(FPBDIsland* Island);
 		CHAOS_API void PostStepPartialWake(FPBDIsland* Island);
+		CHAOS_API void SwitchIslandSleepType(FPBDIsland* Island, const int32 MotionlessCount);
 
 		// Partial Island Waking
 		CHAOS_API void ProcessPartialIslandWake(FPBDIsland* Island, const bool bProcessEdgeBasedWake);

@@ -46,6 +46,11 @@ namespace ChaosTest
 			bPartialWakePreIntegration_EditorDefault = CVarPartialWakePreIntegration->GetBool();
 			CVarPartialWakePreIntegration->Set(bPartialWakePreIntegration_UnitTestDefault);
 
+			CVarMinMotionlessRatio = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep.MinimumMotionlessRatio"), false);
+			check(CVarMinMotionlessRatio && CVarMinMotionlessRatio->IsVariableFloat());
+			MinimumMotionlessThreshold_EditorDefault = CVarMinMotionlessRatio->GetFloat();
+			CVarMinMotionlessRatio->Set(MinimumMotionlessThreshold_UnitTestDefault);
+
 			CVarLinearWakeThresholdMultiplier = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep.LinearWakeThresholdMultiplier"), false);
 			check(CVarLinearWakeThresholdMultiplier && CVarLinearWakeThresholdMultiplier->IsVariableFloat());
 			LinearWakeThresholdMultiplier_EditorDefault = CVarLinearWakeThresholdMultiplier->GetFloat();
@@ -63,6 +68,7 @@ namespace ChaosTest
 			CVarMomentumPropagation->Set(MomentumPropagation_EditorDefault);
 			CVarPartialSleepCollisionConstraintsOnly->Set(bPartialSleepCollisionConstraintsOnly_EditorDefault);
 			CVarPartialWakePreIntegration->Set(bPartialWakePreIntegration_EditorDefault);
+			CVarMinMotionlessRatio->Set(MinimumMotionlessThreshold_EditorDefault);
 			CVarLinearWakeThresholdMultiplier->Set(LinearWakeThresholdMultiplier_EditorDefault);
 			CVarAngularWakeThresholdMultiplier->Set(AngularWakeThresholdMultiplier_EditorDefault);
 		}
@@ -72,6 +78,7 @@ namespace ChaosTest
 		FRealSingle MomentumPropagation_UnitTestDefault = 0.0f;
 		bool bPartialSleepCollisionConstraintsOnly_UnitTestDefault = false;
 		bool bPartialWakePreIntegration_UnitTestDefault = false;
+		FRealSingle MinimumMotionlessThreshold_UnitTestDefault = 0.0f;
 		FRealSingle LinearWakeThresholdMultiplier_UnitTestDefault = 1.0f;
 		FRealSingle AngularWakeThresholdMultiplier_UnitTestDefault = 1.0f;
 
@@ -80,6 +87,7 @@ namespace ChaosTest
 		FRealSingle MomentumPropagation_EditorDefault;
 		bool bPartialSleepCollisionConstraintsOnly_EditorDefault;
 		bool bPartialWakePreIntegration_EditorDefault;
+		FRealSingle MinimumMotionlessThreshold_EditorDefault;
 		FRealSingle LinearWakeThresholdMultiplier_EditorDefault;
 		FRealSingle AngularWakeThresholdMultiplier_EditorDefault;
 
@@ -89,6 +97,7 @@ namespace ChaosTest
 		IConsoleVariable* CVarMomentumPropagation;
 		IConsoleVariable* CVarPartialSleepCollisionConstraintsOnly;
 		IConsoleVariable* CVarPartialWakePreIntegration;
+		IConsoleVariable* CVarMinMotionlessRatio;
 		IConsoleVariable* CVarLinearWakeThresholdMultiplier;
 		IConsoleVariable* CVarAngularWakeThresholdMultiplier;
 	};
