@@ -24,6 +24,7 @@
 #include "Templates/Greater.h"
 #include "Settings/MetaHumanCalibrationGeneratorSettings.h"
 #include "Utils/MetaHumanCalibrationUtils.h"
+#include "Utils/MetaHumanCalibrationFrameResolver.h"
 
 #include "Styling/StyleColors.h"
 
@@ -34,6 +35,7 @@ void SMetaHumanCalibrationImageViewer::Construct(const FArguments& InArgs, const
 	using namespace UE::MetaHuman;
 
 	FrameSelected = InArgs._FrameSelected;
+
 	State = InArgs._State;
 	check(State.Pin());
 	DetectForFrame = InArgs._DetectForFrame;
@@ -46,38 +48,50 @@ void SMetaHumanCalibrationImageViewer::Construct(const FArguments& InArgs, const
 	TSharedPtr<FMetaHumanCalibrationGeneratorState> SharedState = State.Pin();
 	SharedState->Options->AreaOfInterestsForCameras.AddUninitialized(CaptureData->ImageSequences.Num());
 
+	TOptional<FMetaHumanCalibrationFrameResolver> ResolverOpt = FMetaHumanCalibrationFrameResolver::CreateFromCaptureData(CaptureData.Get());
+
 	TSharedPtr<SHorizontalBox> ImageViewerBox = SNew(SHorizontalBox);
-	for (int32 Index = 0; Index < CaptureData->ImageSequences.Num(); ++Index)
+	if (ResolverOpt.IsSet())
 	{
-		TSharedPtr<SMetaHumanCalibrationSingleImageViewer> CameraImageViewer =
-			SNew(SMetaHumanCalibrationSingleImageViewer)
-			.Images(Image::GetImagePaths(CaptureData->ImageSequences[Index]))
-			.OnAddOverlays(this, &SMetaHumanCalibrationImageViewer::AddOverlay, Index);
+		FMetaHumanCalibrationFrameResolver Resolver = MoveTemp(ResolverOpt.GetValue());
 
-		SingleImageViewers.Add(MoveTemp(CameraImageViewer));
-		CameraToolkitCommands.Add(Index, MakeShared<FUICommandList>());
+		for (int32 Index = 0; Index < CaptureData->ImageSequences.Num(); ++Index)
+		{
+			TArray<FString> CameraImagePaths;
+			Resolver.GetFramePathsForCameraIndex(Index, CameraImagePaths);
 
-		ImageViewerBox->AddSlot()
-			.FillWidth(0.5f)
-			[
-				SNew(SOverlay)
-					+ SOverlay::Slot()
-					[
-						SingleImageViewers[Index].ToSharedRef()
-					]
-					+ SOverlay::Slot()
-					.VAlign(VAlign_Top)
-					.HAlign(HAlign_Center)
-					[
-						GetViewToolbarWidget(Index).ToSharedRef()
-					]
-			];
+			TSharedPtr<SMetaHumanCalibrationSingleImageViewer> CameraImageViewer =
+				SNew(SMetaHumanCalibrationSingleImageViewer)
+				.Images(MoveTemp(CameraImagePaths))
+				.OnAddOverlays(this, &SMetaHumanCalibrationImageViewer::AddOverlay, Index);
 
-		FIntVector2 ImageSize = SingleImageViewers[Index]->GetImageSize();
-		FBox2D InitialArea(FVector2D::ZeroVector, FVector2D(ImageSize));
+			SingleImageViewers.Add(MoveTemp(CameraImageViewer));
+			CameraToolkitCommands.Add(Index, MakeShared<FUICommandList>());
 
-		SharedState->Options->AreaOfInterestsForCameras[Index].SetFromBox2D(InitialArea);
+			ImageViewerBox->AddSlot()
+				.FillWidth(0.5f)
+				[
+					SNew(SOverlay)
+						+ SOverlay::Slot()
+						[
+							SingleImageViewers[Index].ToSharedRef()
+						]
+						+ SOverlay::Slot()
+						.VAlign(VAlign_Top)
+						.HAlign(HAlign_Center)
+						[
+							GetViewToolbarWidget(Index).ToSharedRef()
+						]
+				];
+
+			FIntVector2 ImageSize = SingleImageViewers[Index]->GetImageSize();
+			FBox2D InitialArea(FVector2D::ZeroVector, FVector2D(ImageSize));
+
+			SharedState->Options->AreaOfInterestsForCameras[Index].SetFromBox2D(InitialArea);
+		}
 	}
+
+	double FrameRate = FMath::IsNearlyZero(CaptureData->Metadata.FrameRate) ? 60.0 : CaptureData->Metadata.FrameRate;
 
 	RegisterCommandHandlers();
 
@@ -110,7 +124,7 @@ void SMetaHumanCalibrationImageViewer::Construct(const FArguments& InArgs, const
 				.Style(&FMetaHumanCalibrationStyle::Get().GetWidgetStyle<FSliderStyle>("MetaHumanCalibration.Scrubber"))
 				.OnValueChanged(this, &SMetaHumanCalibrationImageViewer::OnScrubberValueChanged)
 				.AllowVisualization(true)
-				.FrameRate(CaptureData->Metadata.FrameRate)
+				.FrameRate(FrameRate)
 			]
 		]
 		+ SVerticalBox::Slot()
@@ -202,6 +216,7 @@ void SMetaHumanCalibrationImageViewer::Construct(const FArguments& InArgs, const
 	ScrubberSlider->SetMinAndMaxValues(0.f, SingleImageViewers[0]->GetImageNum() - 1);
 
 	PendingValueChange = 0;
+	ScrubberSlider->SetValue(PendingValueChange.GetValue());
 
 	UMetaHumanCalibrationGeneratorSettings* Settings =
 		GetMutableDefault<UMetaHumanCalibrationGeneratorSettings>();
@@ -240,7 +255,7 @@ void SMetaHumanCalibrationImageViewer::NextFrame(int32 InStep)
 	CurrentFrame += InStep;
 
 	ScrubberSlider->SetValue(CurrentFrame);
-	PendingValueChange = CurrentFrame;
+	PendingValueChange = ScrubberSlider->GetValue();
 }
 
 void SMetaHumanCalibrationImageViewer::PreviousFrame(int32 InStep)
@@ -249,7 +264,7 @@ void SMetaHumanCalibrationImageViewer::PreviousFrame(int32 InStep)
 	CurrentFrame -= InStep;
 
 	ScrubberSlider->SetValue(CurrentFrame);
-	PendingValueChange = CurrentFrame;
+	PendingValueChange = ScrubberSlider->GetValue();
 }
 
 void SMetaHumanCalibrationImageViewer::SetDetectedPointsForFrame(int32 InFrame, FMetaHumanCalibrationPatternDetector::FDetectedFrame InDetectedFrame)

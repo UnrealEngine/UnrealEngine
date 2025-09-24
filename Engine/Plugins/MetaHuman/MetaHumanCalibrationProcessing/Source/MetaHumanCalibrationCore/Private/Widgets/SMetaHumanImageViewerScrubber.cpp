@@ -247,7 +247,7 @@ void SMetaHumanImageViewerScrubber::SetMinAndMaxValues(float InMinValue, float I
 
 int32 SMetaHumanImageViewerScrubber::GetNumberOfFrames() const
 {
-	return Scrubber->GetMaxValue();
+	return Scrubber->GetMaxValue() - Scrubber->GetMinValue();
 }
 
 const TMap<int32, EFrameState::Type>& SMetaHumanImageViewerScrubber::GetFrameStates() const
@@ -279,8 +279,8 @@ FText SMetaHumanImageViewerScrubber::HandleTimerTextBlock() const
 {
 	using namespace UE::MetaHuman::Image;
 
-	FFrameNumber FrameNumber(static_cast<int32>(FMath::Floor(GetValue())));
-	FFrameNumber LastFrameNumber(GetNumberOfFrames());
+	FFrameNumber FrameNumber(FMath::FloorToInt(GetValue()));
+	FFrameNumber LastFrameNumber(FMath::FloorToInt(Scrubber->GetMaxValue()));
 
 	FFrameRate ConvertedFrameRate = ConvertFrameRate(FrameRate);
 
@@ -298,8 +298,8 @@ FText SMetaHumanImageViewerScrubber::HandleTimerTextBlock() const
 
 FText SMetaHumanImageViewerScrubber::HandleFrameTextBlock() const
 {
-	FFrameNumber FrameNumber(static_cast<int32>(FMath::Floor(GetValue())));
-	FFrameNumber LastFrameNumber(GetNumberOfFrames());
+	FFrameNumber FrameNumber(FMath::FloorToInt(GetValue()));
+	FFrameNumber LastFrameNumber(FMath::FloorToInt(Scrubber->GetMaxValue()));
 
 	return FText::Format(LOCTEXT("FrameTextBlock", "{0} / {1}"), FText::AsNumber(FrameNumber.Value), FText::AsNumber(LastFrameNumber.Value));
 }

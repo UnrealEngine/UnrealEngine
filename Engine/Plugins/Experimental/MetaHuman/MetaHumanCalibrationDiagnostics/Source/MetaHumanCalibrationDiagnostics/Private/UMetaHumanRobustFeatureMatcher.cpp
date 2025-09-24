@@ -57,7 +57,7 @@ bool UMetaHumanRobustFeatureMatcher::Init(UFootageCaptureData* InCaptureData, UM
 		return false;
 	}
 
-	if (InCaptureData->ImageSequences.Num() != 2)
+	if (InCaptureData->ImageSequences.Num() < 2)
 	{
 		UE_LOG(LogMetaHumanRobustFeatureMatcher, Error, TEXT("Feature matching process expects two cameras but found %d"), InCaptureData->ImageSequences.Num());
 		return false;

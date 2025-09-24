@@ -16,6 +16,7 @@
 
 #include "Utils/MetaHumanCalibrationNotificationManager.h"
 #include "Utils/MetaHumanCalibrationUtils.h"
+#include "Utils/MetaHumanCalibrationFrameResolver.h"
 
 #include "MetaHumanCalibrationPatternDetector.h"
 
@@ -156,7 +157,7 @@ bool UMetaHumanCalibrationGenerator::ConfigureCameras(const UFootageCaptureData*
 {
 	bCamerasConfigured = false;
 
-	if (InCaptureData->ImageSequences.Num() != 2)
+	if (InCaptureData->ImageSequences.Num() < 2)
 	{
 		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("Stereo calibration process expects 2 cameras, but found %d"), InCaptureData->ImageSequences.Num());
 		return false;
@@ -174,14 +175,6 @@ bool UMetaHumanCalibrationGenerator::ConfigureCameras(const UFootageCaptureData*
 
 	int32 SecondNumberOfImages = 0;
 	FImageSequenceUtils::GetImageSequenceInfoFromAsset(SecondCameraImageSource, ImageDimensions, SecondNumberOfImages);
-
-	if (FirstNumberOfImages != SecondNumberOfImages)
-	{
-		UE_LOG(LogMetaHumanCalibrationGenerator, Error,
-			   TEXT("Number of frames for stereo camera pair is different:\n%s: %d \n%s: %d)"),
-			   *FirstCameraName, FirstNumberOfImages, *SecondCameraName, SecondNumberOfImages);
-		return false;
-	}
 
 	UE_LOG(LogMetaHumanCalibrationGenerator, Display, TEXT("Adding %s camera with image size %dx%d"), *FirstCameraName, ImageDimensions.X, ImageDimensions.Y);
 	StereoCalibrator->AddCamera(FirstCameraName, ImageDimensions.X, ImageDimensions.Y);
@@ -224,14 +217,29 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 		ConfigureCameras(InCaptureData);
 	}
 
+	TOptional<FMetaHumanCalibrationFrameResolver> ResolverOpt = FMetaHumanCalibrationFrameResolver::CreateFromCaptureData(InCaptureData);
+	if (!ResolverOpt.IsSet())
+	{
+		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("Frame Resolver is NOT valid."));
+		return false;
+	}
+
+	FMetaHumanCalibrationFrameResolver Resolver = MoveTemp(ResolverOpt.GetValue());
+
+	if (!Resolver.HasFrames())
+	{
+		UE_LOG(LogMetaHumanCalibrationGenerator, Error, TEXT("No matching frames found."));
+		return false;
+	}
+
 	FString FirstCameraName = InCaptureData->ImageSequences[0]->GetName();
 	FString SecondCameraName = InCaptureData->ImageSequences[1]->GetName();
 
 	using FFrameCameraPaths = TPair<TArray<FString>, TArray<FString>>;
-	FFrameCameraPaths AllCameraPaths = FilterFramePaths(InCaptureData, [&](int32 InFrameIndex) -> bool
-	{
-		return true;
-	});
+
+	FFrameCameraPaths AllCameraPaths;
+	Resolver.GetFramePathsForCameraIndex(0, AllCameraPaths.Key);
+	Resolver.GetFramePathsForCameraIndex(1, AllCameraPaths.Value);
 
 	TSharedPtr<FMetaHumanCalibrationNotificationManager> NotificationManager = 
 		MakeShared<FMetaHumanCalibrationNotificationManager>();
