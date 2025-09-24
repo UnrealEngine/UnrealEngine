@@ -52,6 +52,7 @@
 #include "Extensions/UIComponentContainer.h"
 #include "Extensions/UIComponentContainerDesignerExtension.h"
 #include "UIComponentUtils.h"
+#include "UIComponentClipboardExtension.h"
 
 #define LOCTEXT_NAMESPACE "UMG"
 
@@ -101,6 +102,10 @@ public:
 
 		PropertyBindingExtensibilityManager = MakeShared<FPropertyBindingExtensibilityManager>();
 		ClipboardExtensibilityManager = MakeShared<FClipboardExtensibilityManager>();
+
+		ComponentClipboardExtension = MakeShared<FUIComponentClipboardExtension>();
+		GetClipboardExtensibilityManager()->AddExtension(ComponentClipboardExtension.ToSharedRef());
+		
 		WidgetDragDropExtensibilityManager = MakeShared<FWidgetDragDropExtensibilityManager>();
 		WidgetContextMenuExtensibilityManager = MakeShared<FWidgetContextMenuExtensibilityManager >();
 
@@ -514,6 +519,7 @@ private:
 	TSharedPtr<FExtensibilityManager> MenuExtensibilityManager;
 	TSharedPtr<FExtensibilityManager> ToolBarExtensibilityManager;
 	TSharedPtr<FDesignerExtensibilityManager> DesignerExtensibilityManager;
+	TSharedPtr<FUIComponentClipboardExtension> ComponentClipboardExtension;
 	TSharedPtr<FPropertyBindingExtensibilityManager> PropertyBindingExtensibilityManager;
 	TSharedPtr<FClipboardExtensibilityManager> ClipboardExtensibilityManager;
 	TSharedPtr<FWidgetDragDropExtensibilityManager> WidgetDragDropExtensibilityManager;
