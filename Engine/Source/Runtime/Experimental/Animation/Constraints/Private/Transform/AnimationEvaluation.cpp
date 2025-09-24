@@ -102,15 +102,18 @@ FTransform FAnimationEvaluator::GetGlobalTransform(const FName InSocketName) con
 	return RawSkeletalMeshComponent->GetSocketTransform(InSocketName);
 }
 
-void FAnimationEvaluator::AddPostEvaluationTask(const FAnimationEvaluationTask& InTask)
+bool FAnimationEvaluator::AddPostEvaluationTask(const FAnimationEvaluationTask& InTask)
 {
 	if (USkeletalMeshComponent* RawSkeletalMeshComponent = SkeletalMeshComponent.Get())
 	{
-		if (InTask.IsValid(RawSkeletalMeshComponent))
+		if (InTask.IsValid(RawSkeletalMeshComponent) && !PostEvaluationTasks.Contains(InTask.Guid))
 		{
 			PostEvaluationTasks.FindOrAdd(InTask.Guid, InTask);
+			return true;
 		}
 	}
+	
+	return false;
 }
 	
 void FAnimationEvaluator::UpdateContext()
@@ -390,7 +393,7 @@ const FAnimationEvaluator& FAnimationEvaluationCache::GetEvaluator(USkeletalMesh
 
 	if (FAnimationEvaluator* Found = PerSkeletalMeshEvaluator.Find(InSkeletalMeshComponent))
 	{
-		Found->AddPostEvaluationTask(InTask);
+		const bool bAdded = Found->AddPostEvaluationTask(InTask);
 		if (!Found->IsValid())
 		{
 			if (bLogNewEvaluation)
@@ -399,7 +402,7 @@ const FAnimationEvaluator& FAnimationEvaluationCache::GetEvaluator(USkeletalMesh
 			}
 			Found->Update(bRefreshBones);
 		}
-		else if (InTask.IsValid(InSkeletalMeshComponent))
+		else if (bAdded && InTask.IsValid(InSkeletalMeshComponent))
 		{
 			InTask.PostEvaluationFunction();
 		}
