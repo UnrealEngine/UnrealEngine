@@ -31,10 +31,10 @@ class ULandscapeLayerInfoObject;
 class FMenuBuilder;
 
 /**
- * Slate widgets customizer for the edit layer stack in the Landscape Editor
+ * Slate widgets customizer for the edit layer stack (Edit Layer ordered list) in the Landscape Editor
  */
 
-class FLandscapeEditorDetailCustomization_Layers : public FLandscapeEditorDetailCustomization_Base
+class FLandscapeEditorDetailCustomization_EditLayersStack : public FLandscapeEditorDetailCustomization_Base
 {
 public:
 	/** Makes a new instance of this detail layout class for a specific detail view requesting it */

@@ -11,7 +11,7 @@
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/SWidget.h"
 #include "Widgets/Layout/SBorder.h"
-#include "LandscapeEditorDetailCustomization_Layers.h" // FLandscapeListElementDragDropOp
+#include "LandscapeEditorDetailCustomization_EditLayersStack.h" // FLandscapeListElementDragDropOp
 #include "LandscapeEdMode.h"
 #include "IDetailCustomNodeBuilder.h"
 #include "IDetailCustomization.h"

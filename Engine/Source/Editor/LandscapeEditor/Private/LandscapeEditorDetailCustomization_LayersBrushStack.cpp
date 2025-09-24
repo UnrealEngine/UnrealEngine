@@ -22,7 +22,6 @@
 #include "IDetailPropertyRow.h"
 #include "DetailCategoryBuilder.h"
 #include "PropertyCustomizationHelpers.h"
-#include "LandscapeEditorDetailCustomization_Layers.h"
 #include "LandscapeEditTypes.h"
 #include "LandscapeEditLayer.h"
 #include "Styling/StyleColors.h"

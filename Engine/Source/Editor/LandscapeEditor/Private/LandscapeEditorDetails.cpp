@@ -210,8 +210,8 @@ void FLandscapeEditorDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuild
 		Customization_Blueprint->CustomizeDetails(DetailBuilder);
 
 		// Layers
-		Customization_Layers = MakeShareable(new FLandscapeEditorDetailCustomization_Layers);
-		Customization_Layers->CustomizeDetails(DetailBuilder);
+		Customization_EditLayersStack = MakeShareable(new FLandscapeEditorDetailCustomization_EditLayersStack);
+		Customization_EditLayersStack->CustomizeDetails(DetailBuilder);
 
 		// Brush Stack
 		Customization_LayersBrushStack = MakeShareable(new FLandscapeEditorDetailCustomization_LayersBrushStack);
