@@ -165,6 +165,9 @@ protected:
 		{
 			OutEnvironment.CompilerFlags.Add(CFLAG_AllowRealTypes);
 		}
+
+		// On all supported platforms we prefer wave32
+		OutEnvironment.CompilerFlags.Add(CFLAG_Wave32);
 	}
 #endif // WITH_EDITOR
 };
