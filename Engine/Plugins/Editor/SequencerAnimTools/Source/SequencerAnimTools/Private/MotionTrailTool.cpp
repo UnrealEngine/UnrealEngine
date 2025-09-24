@@ -403,9 +403,21 @@ void UMotionTrailTool::UpdateGizmoLocation()
 
 	if (TRSGizmo)
 	{
+		UInteractiveToolManager* ToolManager = GetToolManager();
+		const IToolsContextQueriesAPI* ToolsContextQueries = ToolManager ? ToolManager->GetContextQueriesAPI() : nullptr;
+		const bool bWorld = ToolsContextQueries ? ToolsContextQueries->GetCurrentCoordinateSystem() == EToolContextCoordinateSystem::World : false;
+
 		// note: this is a trick to avoid cycling notifications... (cf. UCombinedTransformGizmo::ReinitializeGizmoTransform)
 		TGuardValue<bool> PivotModeGuard(TransformProxy->bSetPivotMode, true);
-		TransformProxy->SetTransform(GizmoTransform);
+		if (bWorld)
+		{
+			const FTransform TransformNoRot(FQuat::Identity, GizmoTransform.GetTranslation(), GizmoTransform.GetScale3D());
+			TransformProxy->SetTransform(TransformNoRot);			
+		}
+		else
+		{
+			TransformProxy->SetTransform(GizmoTransform);
+		}
 	}
 }
 
