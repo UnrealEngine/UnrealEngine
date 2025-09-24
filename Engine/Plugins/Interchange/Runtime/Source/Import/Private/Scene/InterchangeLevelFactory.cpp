@@ -87,7 +87,7 @@ namespace UE::Interchange::Private::InterchangeLevelFactory
 				.CreateWorldPartition(bCreateWorldPartition)
 				.EnableWorldPartitionStreaming(bEnableWorldPartitionStreaming);
 
-			UWorld* NewWorld = UWorld::CreateWorld(EWorldType::Editor, bInformEngineOfWorld, *Arguments.AssetName, Cast<UPackage>(Arguments.Parent), bAddToRoot, ERHIFeatureLevel::Num, &InitValues);
+			UWorld* NewWorld = UWorld::CreateWorld(EWorldType::Inactive, bInformEngineOfWorld, *Arguments.AssetName, Cast<UPackage>(Arguments.Parent), bAddToRoot, ERHIFeatureLevel::Num, &InitValues);
 			NewWorld->SetFlags(RF_Public | RF_Standalone);
 			TargetAsset = NewWorld;
 		}
