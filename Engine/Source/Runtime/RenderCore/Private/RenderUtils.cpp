@@ -2311,7 +2311,8 @@ namespace Substrate
 	bool IsOpaqueRoughRefractionEnabled(EShaderPlatform InPlatform)
 	{
 		static FShaderPlatformCachedIniValue<int32> CVar(TEXT("r.Substrate.OpaqueMaterialRoughRefraction"));
-		return IsSubstrateEnabled() && CVar.Get(InPlatform) > 0 && !IsSubstrateBlendableGBufferEnabled(InPlatform);
+		const bool bManyClosures = GetClosurePerPixel(InPlatform) > 1; // Opaque Rough refraction can only happen when there is at least 2 closures.
+		return IsSubstrateEnabled() && CVar.Get(InPlatform) > 0 && !IsSubstrateBlendableGBufferEnabled(InPlatform) && bManyClosures;
 	}
 
 	bool IsAdvancedVisualizationEnabled()
