@@ -78,6 +78,7 @@ public class AwsCloudWatchMultiplexer : IAmazonCloudWatch
 	public Task<DeleteDashboardsResponse> DeleteDashboardsAsync(DeleteDashboardsRequest request, CancellationToken cancellationToken = default) { throw new NotImplementedException(); }
 	public Task<DeleteInsightRulesResponse> DeleteInsightRulesAsync(DeleteInsightRulesRequest request, CancellationToken cancellationToken = default) { throw new NotImplementedException(); }
 	public Task<DeleteMetricStreamResponse> DeleteMetricStreamAsync(DeleteMetricStreamRequest request, CancellationToken cancellationToken = default) { throw new NotImplementedException(); }
+	public Task<DescribeAlarmContributorsResponse> DescribeAlarmContributorsAsync(DescribeAlarmContributorsRequest request, CancellationToken cancellationToken) { throw new NotImplementedException(); }
 	public Task<DescribeAlarmHistoryResponse> DescribeAlarmHistoryAsync(CancellationToken cancellationToken = default) { throw new NotImplementedException(); }
 	public Task<DescribeAlarmHistoryResponse> DescribeAlarmHistoryAsync(DescribeAlarmHistoryRequest request, CancellationToken cancellationToken = default) { throw new NotImplementedException(); }
 	public Task<DescribeAlarmsResponse> DescribeAlarmsAsync(CancellationToken cancellationToken = default) { throw new NotImplementedException(); }
