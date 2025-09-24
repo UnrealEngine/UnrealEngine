@@ -83,36 +83,31 @@ void USimpleWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 	DesiredFacingDir -= DesiredFacingDir.ProjectOnTo(GetMoverComponent()->GetUpDirection());
 	FQuat CurrentFacing = StartingSyncState->GetOrientation_WorldSpace().Quaternion();
 	FQuat DesiredFacing = CurrentFacing;
-	FQuat PrevFacing = CurrentFacing;
 	
 	if (DesiredFacingDir.Normalize())
 	{
 		DesiredFacing = FQuat::FindBetween(FVector::ForwardVector, DesiredFacingDir);
 	}
 
-	FQuat OutputFacing = CurrentFacing;
 	OutProposedMove.LinearVelocity = StartingSyncState->GetVelocity_WorldSpace();
+	FVector AngularVelocityDegrees = StartingSyncState->GetAngularVelocityDegrees_WorldSpace();
 	
 	// Hack const_cast stuff
 	// Why is this needed?
 	// Because some modes want to mutate their data inside the generate walk move
 	USimpleWalkingMode* MutableSimpleWalkMode  = const_cast<USimpleWalkingMode*>(this);
-	MutableSimpleWalkMode->GenerateWalkMove(const_cast<FMoverTickStartData&>(StartState), DeltaSeconds, DesiredVelocity, DesiredFacing, OutProposedMove.LinearVelocity, OutputFacing);
+	MutableSimpleWalkMode->GenerateWalkMove(const_cast<FMoverTickStartData&>(StartState), DeltaSeconds, DesiredVelocity, DesiredFacing, CurrentFacing, AngularVelocityDegrees, OutProposedMove.LinearVelocity);
 
-	// Calc angular velocity
-	FQuat Diff = (PrevFacing.Inverse() * OutputFacing);
-	Diff.Normalize();
-	Diff.EnforceShortestArcWith(FQuat::Identity);
-
-	FRotator AngularVelocity = Diff.Rotator();
-	AngularVelocity *= (1.0f / DeltaSeconds);
-	OutProposedMove.AngularVelocity = AngularVelocity;
+	// Calc angular velocity from final facing
+	OutProposedMove.AngularVelocityDegrees = AngularVelocityDegrees;
 }
 
 void USimpleWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& StartState, float DeltaSeconds, const FVector& DesiredVelocity,
-	const FQuat& DesiredFacing, FVector& OutVelocity, FQuat& OutFacing)
+	const FQuat& DesiredFacing, const FQuat& CurrentFacing, FVector& InOutAngularVelocityDegrees, FVector& InOutVelocity)
 {
-	OutVelocity = DesiredVelocity;
-	OutFacing = DesiredFacing;
+	InOutVelocity = DesiredVelocity;
+
+	FQuat ToFacing = CurrentFacing.Inverse() * DesiredFacing;
+	InOutAngularVelocityDegrees = DeltaSeconds > 0.0f ? FMath::RadiansToDegrees(ToFacing.ToRotationVector() / DeltaSeconds) : FVector::ZeroVector;
 }
 

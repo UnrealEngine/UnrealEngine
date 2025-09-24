@@ -159,7 +159,7 @@ void UZipliningMode::SimulationTick_Implementation(const FSimulationTickParams& 
 				DefaultAirMode = LegacySettings->AirMovementModeName;
 			}
 
-			OutputState.MovementEndState.NextModeName = DefaultModeNames::Falling;
+			OutputState.MovementEndState.NextModeName = DefaultAirMode;
 			OutputState.MovementEndState.RemainingMs = Params.TimeStep.StepMs;
 			return;
 		}
@@ -222,6 +222,7 @@ void UZipliningMode::SimulationTick_Implementation(const FSimulationTickParams& 
 	OutputSyncState.SetTransforms_WorldSpace(FinalLocation,
 		UpdatedComponent->GetComponentRotation(),
 		FinalVelocity,
+		FVector::ZeroVector,
 		nullptr); // no movement base
 
 	UpdatedComponent->ComponentVelocity = FinalVelocity;

@@ -41,8 +41,4 @@ struct FSmoothWalkingState : public FMoverDataStructBase
 	// Angular velocity of the intermediate spring when using a double spring
 	UPROPERTY(BlueprintReadOnly, Category = "Mover|Experimental")
 	FVector IntermediateAngularVelocity = FVector::ZeroVector;
-
-	// Angular velocity of rotational spring model in radians per second
-	UPROPERTY(BlueprintReadOnly, Category = "Mover|Experimental")
-	FVector CurrentAngularVelocity = FVector::ZeroVector;
 };

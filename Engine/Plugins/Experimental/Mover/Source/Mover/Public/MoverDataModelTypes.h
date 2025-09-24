@@ -158,6 +158,10 @@ protected:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
 	FVector Velocity;
 
+	// Angular velocity, degrees per second, relative to MovementBase if set, world space otherwise.
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
+	FVector AngularVelocityDegrees;
+
 public:
 	// Movement intent direction relative to MovementBase if set, world space otherwise. Magnitude of range (0-1)
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Mover)
@@ -184,6 +188,7 @@ public:
 		: Location(ForceInitToZero)
 		, Orientation(ForceInitToZero)
 		, Velocity(ForceInitToZero)
+		, AngularVelocityDegrees(ForceInitToZero)
 		, MoveDirectionIntent(ForceInitToZero)
 		, MovementBase(nullptr)
 		, MovementBaseBoneName(NAME_None)
@@ -207,7 +212,10 @@ public:
 
 	UE_API virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
 
+	UE_DEPRECATED(5.7, "Use the SetTransforms_WorldSpace with an angular velocity")
 	UE_API void SetTransforms_WorldSpace(FVector WorldLocation, FRotator WorldOrient, FVector WorldVelocity, UPrimitiveComponent* Base=nullptr, FName BaseBone = NAME_None);
+	
+	UE_API void SetTransforms_WorldSpace(FVector WorldLocation, FRotator WorldOrient, FVector WorldVelocity, FVector WorldAngularVelocityDegrees, UPrimitiveComponent* Base=nullptr, FName BaseBone = NAME_None);
 
 	// Returns whether the base setting succeeded
 	UE_API bool SetMovementBase(UPrimitiveComponent* Base, FName BaseBone=NAME_None);
@@ -237,6 +245,9 @@ public:
 
 	UE_API FTransform GetTransform_WorldSpace() const;
 	UE_API FTransform GetTransform_BaseSpace() const;
+
+	UE_API FVector GetAngularVelocityDegrees_WorldSpace() const;
+	UE_API FVector GetAngularVelocityDegrees_BaseSpace() const;
 };
 
 template<>
@@ -282,6 +293,10 @@ public:	// FMoverDefaultSyncState
 	/** Returns the velocity in world space */
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	static UE_API FVector GetVelocityFromSyncState(const FMoverDefaultSyncState& SyncState);
+
+	/** Returns the angular velocity in world space, in degrees per second */
+	UFUNCTION(BlueprintCallable, Category = Mover)
+	static UE_API FVector GetAngularVelocityDegreesFromSyncState(const FMoverDefaultSyncState& SyncState);
 
 	/** Returns the orientation in world space */
 	UFUNCTION(BlueprintCallable, Category = Mover)

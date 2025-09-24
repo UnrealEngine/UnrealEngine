@@ -22,7 +22,7 @@ void USmoothWalkingMode::SimulationTick_Implementation(const FSimulationTickPara
 }
 
 void USmoothWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& StartState, float DeltaSeconds, const FVector& DesiredVelocity,
-	const FQuat& DesiredFacing, FVector& InOutVelocity, FQuat& InOutFacing) 
+	const FQuat& DesiredFacing, const FQuat& CurrentFacing, FVector& InOutAngularVelocityDegrees, FVector& InOutVelocity) 
 {
 	if (DeltaSeconds <= FLT_EPSILON)
 	{
@@ -47,9 +47,8 @@ void USmoothWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& St
 		SpringState.SpringVelocity = InOutVelocity;
 		SpringState.SpringAcceleration = FVector::ZeroVector;
 		SpringState.IntermediateVelocity = InOutVelocity;
-		SpringState.IntermediateFacing = InOutFacing;
+		SpringState.IntermediateFacing = CurrentFacing;
 		SpringState.IntermediateAngularVelocity = FVector::ZeroVector;
-		SpringState.CurrentAngularVelocity = FVector::ZeroVector;
 	}
 
 	// We can compute the degree to which the internal velocity matches the actual velocity by projecting the spring velocity onto the actual velocity 
@@ -146,33 +145,41 @@ void USmoothWalkingMode::GenerateWalkMove_Implementation(FMoverTickStartData& St
 	// Update the intermediate velocity
 	SpringState.IntermediateVelocity = NextVelocity;
 
+	FVector CurrentAngularVelocityRadians = FMath::DegreesToRadians(InOutAngularVelocityDegrees);
+	FQuat UpdatedFacing = CurrentFacing;
+
 	// For controlling the facing direction we use either a spring or a double spring
 	if (bSmoothFacingWithDoubleSpring)
 	{
 		SpringMath::CriticalSpringDamperQuat(SpringState.IntermediateFacing, SpringState.IntermediateAngularVelocity, DesiredFacing, FacingSmoothingTime / 2.0f, DeltaSeconds);
-		SpringMath::CriticalSpringDamperQuat(InOutFacing, SpringState.CurrentAngularVelocity, SpringState.IntermediateFacing, FacingSmoothingTime / 2.0f, DeltaSeconds);
+		SpringMath::CriticalSpringDamperQuat(UpdatedFacing, CurrentAngularVelocityRadians, SpringState.IntermediateFacing, FacingSmoothingTime / 2.0f, DeltaSeconds);
 	}
 	else
 	{
 		SpringState.IntermediateFacing = DesiredFacing;
-		SpringState.IntermediateAngularVelocity = SpringState.CurrentAngularVelocity;
-		SpringMath::CriticalSpringDamperQuat(InOutFacing, SpringState.CurrentAngularVelocity, DesiredFacing, FacingSmoothingTime, DeltaSeconds);
+		SpringState.IntermediateAngularVelocity = CurrentAngularVelocityRadians;
+		SpringMath::CriticalSpringDamperQuat(UpdatedFacing, CurrentAngularVelocityRadians, DesiredFacing, FacingSmoothingTime, DeltaSeconds);
 	}
 
 	// Snap the facing to the desired facing based on the dead-zone
-	if (DesiredFacing.AngularDistance(InOutFacing) < FMath::DegreesToRadians(FacingDeadzoneThreshold))
+	if (DesiredFacing.AngularDistance(UpdatedFacing) < FMath::DegreesToRadians(FacingDeadzoneThreshold))
 	{
 		// We reached our target
-		InOutFacing = DesiredFacing;
+		// Ensure the output angular velocity will snap perfectly to the target
+		// Note we don't do this normally because its better to have a consistent angular velocity
+		// If we output the angular velocity based on the updated facing every frame it can cause errors at low dt due to inaccuracy in the inverse
+		// exponential approximation inside thne spring damper
+		CurrentAngularVelocityRadians = DeltaSeconds > 0.0f ? (CurrentFacing.Inverse() * UpdatedFacing).ToRotationVector() / DeltaSeconds : FVector::ZeroVector;
 		SpringState.IntermediateFacing = DesiredFacing;
 
 		// If we've reached our target then also snap the angular velocity to zero once it is close enough
-		if (SpringState.CurrentAngularVelocity.SquaredLength() < FMath::Square(FMath::DegreesToRadians(AngularVelocityDeadzoneThreshold)))
+		if (CurrentAngularVelocityRadians.SquaredLength() < FMath::Square(FMath::DegreesToRadians(AngularVelocityDeadzoneThreshold)))
 		{
-			SpringState.CurrentAngularVelocity = FVector::ZeroVector;
 			SpringState.IntermediateAngularVelocity = FVector::ZeroVector;
 		}
 	}
+
+	InOutAngularVelocityDegrees = FMath::RadiansToDegrees(CurrentAngularVelocityRadians);
 }
 
 

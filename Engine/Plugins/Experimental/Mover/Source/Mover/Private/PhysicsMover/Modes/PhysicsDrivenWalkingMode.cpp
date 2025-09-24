@@ -447,7 +447,7 @@ void UPhysicsDrivenWalkingMode::SimulationTick_Implementation(const FSimulationT
 
 		// Target orientation
 		// This is always applied regardless of whether the character is supported
-		const FRotator TargetOrientation = UMovementUtils::ApplyAngularVelocity(StartingSyncState->GetOrientation_WorldSpace(), ProposedMove.AngularVelocity, DeltaSeconds);
+		const FRotator TargetOrientation = UMovementUtils::ApplyAngularVelocityToRotator(StartingSyncState->GetOrientation_WorldSpace(), ProposedMove.AngularVelocityDegrees, DeltaSeconds);
 
 		if (bIsSupported)
 		{
@@ -457,6 +457,7 @@ void UPhysicsDrivenWalkingMode::SimulationTick_Implementation(const FSimulationT
 				TargetPosition,
 				TargetOrientation,
 				TargetVelocity,
+				ProposedMove.AngularVelocityDegrees,
 				nullptr);
 		}
 		else
@@ -490,6 +491,7 @@ void UPhysicsDrivenWalkingMode::SwitchToState(const FName& StateName, const FSim
 		StartingSyncState->GetLocation_WorldSpace(),
 		StartingSyncState->GetOrientation_WorldSpace(),
 		StartingSyncState->GetVelocity_WorldSpace(),
+		StartingSyncState->GetAngularVelocityDegrees_WorldSpace(),
 		nullptr);
 }
 

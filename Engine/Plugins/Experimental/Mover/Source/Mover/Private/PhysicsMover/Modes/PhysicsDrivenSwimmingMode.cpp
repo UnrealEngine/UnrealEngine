@@ -153,7 +153,7 @@ void UPhysicsDrivenSwimmingMode::SimulationTick_Implementation(const FSimulation
 		const bool bWalkTrigger = WaterResult.WaterSplineData.ImmersionDepth < CommonLegacySettings->SwimmingStopImmersionDepth;
 		const bool bFallTrigger = FMath::Clamp((WaterResult.WaterSplineData.ImmersionDepth + TargetHeight) / (2 * TargetHeight), -2.f, 2.f) < -1.f;
 	
-		const FRotator TargetOrient = UMovementUtils::ApplyAngularVelocity(StartingSyncState->GetOrientation_WorldSpace(), ProposedMove.AngularVelocity, DeltaSeconds);
+		const FRotator TargetOrient = UMovementUtils::ApplyAngularVelocityToRotator(StartingSyncState->GetOrientation_WorldSpace(), ProposedMove.AngularVelocityDegrees, DeltaSeconds);
 
 		FVector TargetVel = ProposedMove.LinearVelocity;		
 		if (const APhysicsVolume* CurPhysVolume = UpdatedComponent->GetPhysicsVolume())
@@ -168,7 +168,8 @@ void UPhysicsDrivenSwimmingMode::SimulationTick_Implementation(const FSimulation
 		OutputSyncState.SetTransforms_WorldSpace(
 			TargetPos,
 			TargetOrient,
-			TargetVel);
+			TargetVel,
+			ProposedMove.AngularVelocityDegrees);
 	
 		if (bWalkTrigger && bIsWithinReach)
 		{

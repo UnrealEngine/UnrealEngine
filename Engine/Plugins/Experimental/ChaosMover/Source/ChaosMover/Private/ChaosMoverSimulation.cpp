@@ -359,7 +359,8 @@ void UChaosMoverSimulation::PreSimulationTickCharacter(const IChaosCharacterMove
 				PreSimDefaultSyncState.SetTransforms_WorldSpace(
 					PreSimDefaultSyncState.GetLocation_WorldSpace(),
 					PreSimDefaultSyncState.GetOrientation_WorldSpace(),
-					PreSimDefaultSyncState.GetVelocity_WorldSpace() - LocalGroundVelocity);
+					PreSimDefaultSyncState.GetVelocity_WorldSpace() - LocalGroundVelocity,
+					PreSimDefaultSyncState.GetAngularVelocityDegrees_WorldSpace());
 			}
 		}
 	}
@@ -394,7 +395,7 @@ void UChaosMoverSimulation::OnPreSimulationTick(const FMoverTimeStep& TimeStep, 
 	PreSimDefaultSyncState.SetMovementBase(nullptr);
 	if (const Chaos::FPBDRigidParticleHandle* ParticleHandle = GetControlledParticle())
 	{
-		PreSimDefaultSyncState.SetTransforms_WorldSpace(ParticleHandle->GetX(), FRotator(ParticleHandle->GetR()), ParticleHandle->GetV());
+		PreSimDefaultSyncState.SetTransforms_WorldSpace(ParticleHandle->GetX(), FRotator(ParticleHandle->GetR()), ParticleHandle->GetV(), FMath::RadiansToDegrees(ParticleHandle->GetW()));
 	}
 
 	if (TStrongObjectPtr<UBaseMovementMode> CurrentModePtr = StateMachine.GetCurrentMode().Pin())
@@ -745,7 +746,7 @@ void UChaosMoverSimulation::Teleport(const FTransform& TargetTransform, const FM
 	// Invalidate the movement base for now, until we reestablish the character ground constraint
 	DefaultSyncState.SetMovementBase(nullptr);
 	// Make sure the sync state matches the particle transforms
-	DefaultSyncState.SetTransforms_WorldSpace(ParticleHandle->GetX(), FRotator(ParticleHandle->GetR()), ParticleHandle->GetV());
+	DefaultSyncState.SetTransforms_WorldSpace(ParticleHandle->GetX(), FRotator(ParticleHandle->GetR()), ParticleHandle->GetV(), FMath::RadiansToDegrees(ParticleHandle->GetW()));
 	// Rotate the move direction intent
 	DefaultSyncState.MoveDirectionIntent = TeleportDeltaTransform.TransformVector(DefaultSyncState.MoveDirectionIntent);
 }

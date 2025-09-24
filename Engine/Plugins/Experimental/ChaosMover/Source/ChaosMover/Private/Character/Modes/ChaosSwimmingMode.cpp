@@ -238,10 +238,7 @@ void UChaosSwimmingMode::SimulationTick_Implementation(const FSimulationTickPara
 	const float DeltaSeconds = Params.TimeStep.StepMs * 0.001f;
 
 	FRotator TargetOrient = StartingSyncState->GetOrientation_WorldSpace();
-	if (!UMovementUtils::IsAngularVelocityZero(ProposedMove.AngularVelocity))
-	{
-		TargetOrient += (ProposedMove.AngularVelocity * DeltaSeconds);
-	}
+	TargetOrient = UMovementUtils::ApplyAngularVelocityToRotator(TargetOrient, ProposedMove.AngularVelocityDegrees, DeltaSeconds);
 
 	FVector TargetVel = ProposedMove.LinearVelocity;
 	TargetVel -= DefaultSimInputs->PhysicsObjectGravity * DefaultSimInputs->UpDir * DeltaSeconds;;
@@ -252,7 +249,8 @@ void UChaosSwimmingMode::SimulationTick_Implementation(const FSimulationTickPara
 	OutputSyncState.SetTransforms_WorldSpace(
 		TargetPos,
 		TargetOrient,
-		TargetVel);
+		TargetVel,
+		ProposedMove.AngularVelocityDegrees);
 
 	OutputState.MovementEndState.RemainingMs = 0.0f;
 	OutputState.MovementEndState.NextModeName = Params.StartState.SyncState.MovementMode;

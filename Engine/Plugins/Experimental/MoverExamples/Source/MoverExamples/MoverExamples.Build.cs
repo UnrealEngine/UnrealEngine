@@ -14,7 +14,8 @@ public class MoverExamples : ModuleRules
 				"Engine", 
 				"InputCore", 
 				"Mover",
-				"EnhancedInput"
+				"EnhancedInput",
+				"CableComponent"
 			});
 	}
 }

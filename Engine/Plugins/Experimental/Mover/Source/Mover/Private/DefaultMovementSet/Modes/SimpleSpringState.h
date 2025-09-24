@@ -8,7 +8,7 @@
 #include "SimpleSpringState.generated.h"
 
 /**
-* Internal state data for the SimpleWalkingMode
+* Internal state data for the SimpleSpringWalkingMode
 */
 USTRUCT()
 struct FSimpleSpringState : public FMoverDataStructBase
@@ -22,16 +22,7 @@ struct FSimpleSpringState : public FMoverDataStructBase
 	virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override;
 	virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override;
 
-
-	// Velocity of internal spring model. Not necessarily the velocity of the character
-	UPROPERTY(BlueprintReadOnly, Category = "Mover|Experimental")
-	FVector CurrentVelocity = FVector::ZeroVector;
-
 	// Acceleration of internal spring model
 	UPROPERTY(BlueprintReadOnly, Category = "Mover|Experimental")
 	FVector CurrentAccel = FVector::ZeroVector;
-
-	// Angular velocity of internal spring model in radians per second
-	UPROPERTY(BlueprintReadOnly, Category = "Mover|Experimental")
-	FVector CurrentAngularVelocity = FVector::ZeroVector;
 };

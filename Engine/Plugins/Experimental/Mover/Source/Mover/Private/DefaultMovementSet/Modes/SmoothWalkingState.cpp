@@ -24,7 +24,6 @@ bool FSmoothWalkingState::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOu
 	Ar << IntermediateVelocity;
 	Ar << IntermediateFacing;
 	Ar << IntermediateAngularVelocity;
-	Ar << CurrentAngularVelocity;
 
 	return bSuccess;
 }
@@ -33,13 +32,12 @@ void FSmoothWalkingState::ToString(FAnsiStringBuilderBase& Out) const
 {
 	Super::ToString(Out);
 
-	Out.Appendf("SpringVelocity=%s SpringAcceleration=%s IntVel=%s IntFac=%s IntAng=%s AngVel=%s\n",
+	Out.Appendf("SpringVelocity=%s SpringAcceleration=%s IntVel=%s IntFac=%s IntAng=%s\n",
 		*SpringVelocity.ToCompactString(),
 		*SpringAcceleration.ToCompactString(),
 		*IntermediateVelocity.ToCompactString(),
 		*IntermediateFacing.ToString(), 
-		*IntermediateAngularVelocity.ToString(),  
-		*CurrentAngularVelocity.ToCompactString());
+		*IntermediateAngularVelocity.ToString());
 }
 
 bool FSmoothWalkingState::ShouldReconcile(const FMoverDataStructBase& AuthorityState) const
@@ -50,8 +48,7 @@ bool FSmoothWalkingState::ShouldReconcile(const FMoverDataStructBase& AuthorityS
 			!(SpringAcceleration - AuthoritySpringState->SpringAcceleration).IsNearlyZero() ||
 			!(IntermediateVelocity - AuthoritySpringState->IntermediateVelocity).IsNearlyZero() ||
 			 (IntermediateFacing.AngularDistance(AuthoritySpringState->IntermediateFacing) > UE_SMALL_NUMBER ||
-			!(IntermediateAngularVelocity - AuthoritySpringState->IntermediateAngularVelocity).IsNearlyZero() ||
-			!(CurrentAngularVelocity - AuthoritySpringState->CurrentAngularVelocity).IsNearlyZero()));
+			!(IntermediateAngularVelocity - AuthoritySpringState->IntermediateAngularVelocity).IsNearlyZero()));
 }
 
 
@@ -65,5 +62,4 @@ void FSmoothWalkingState::Interpolate(const FMoverDataStructBase& From, const FM
 	IntermediateVelocity = FMath::Lerp(FromState->IntermediateVelocity, ToState->IntermediateVelocity, Pct);
 	IntermediateFacing = FQuat::Slerp(FromState->IntermediateFacing, ToState->IntermediateFacing, Pct);
 	IntermediateAngularVelocity = FMath::Lerp(FromState->IntermediateAngularVelocity, ToState->IntermediateAngularVelocity, Pct);
-	CurrentAngularVelocity = FMath::Lerp(FromState->CurrentAngularVelocity, ToState->CurrentAngularVelocity, Pct);
 }

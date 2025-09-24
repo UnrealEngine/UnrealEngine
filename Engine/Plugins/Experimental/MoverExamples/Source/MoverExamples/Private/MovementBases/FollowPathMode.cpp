@@ -30,6 +30,7 @@ void UFollowPathMode::SimulationTick_Implementation(const FSimulationTickParams&
 	FFollowPathState& OutputPathState		= OutputState.SyncState.SyncStateCollection.FindOrAddMutableDataByType<FFollowPathState>();
 
 	FVector StartingLocation = StartingMoveState->GetLocation_WorldSpace();
+	FRotator StartingRotation = StartingMoveState->GetOrientation_WorldSpace();
 
 	const float DeltaSeconds = Params.TimeStep.StepMs * 0.001f;
 
@@ -94,9 +95,15 @@ void UFollowPathMode::SimulationTick_Implementation(const FSimulationTickParams&
 
 	// Capture final state
 	FVector Velocity = (UpdatedComponent->GetComponentLocation() - StartingLocation) / DeltaSeconds;
+
+	// Compute angular velocity
+	FRotator NewRotation = UpdatedComponent->GetComponentRotation();
+	FVector AngularVelocityDegrees = UMovementUtils::ComputeAngularVelocityDegrees(StartingRotation, NewRotation, DeltaSeconds);
+	
 	OutputMoveState.SetTransforms_WorldSpace( UpdatedComponent->GetComponentLocation(),
-		                                      UpdatedComponent->GetComponentRotation(),
+		                                      NewRotation,
 											  Velocity,
+											  AngularVelocityDegrees,
 											  nullptr ); // no movement base
 
 	UpdatedComponent->ComponentVelocity = Velocity;

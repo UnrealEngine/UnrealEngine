@@ -604,6 +604,24 @@ FRotator UMovementUtils::ComputeAngularVelocity(const FRotator& FromOrientation,
 	return AngularVelocityDpS;
 }
 
+FVector UMovementUtils::ComputeAngularVelocityDegrees(const FRotator& From, const FRotator& To, float DeltaSeconds, float TurningRateLimit)
+{
+	if (DeltaSeconds <= UE_SMALL_NUMBER)
+	{
+		return FVector::ZeroVector;
+	}
+
+	FQuat Diff = From.Quaternion().Inverse() * To.Quaternion();
+	Diff.EnforceShortestArcWith(FQuat::Identity);
+	FVector AngularVelocity = FMath::RadiansToDegrees(Diff.ToRotationVector() / DeltaSeconds);
+
+	if (TurningRateLimit >= 0.0f)
+	{
+		AngularVelocity = AngularVelocity.GetClampedToMaxSize(TurningRateLimit);
+	}
+
+	return AngularVelocity;
+}
 
 FVector UMovementUtils::ComputeDirectionIntent(const FVector& MoveInput, EMoveInputType MoveInputType, float MaxSpeed)
 {
@@ -634,8 +652,10 @@ bool UMovementUtils::IsAngularVelocityZero(const FRotator& AngularVelocity)
 
 FRotator UMovementUtils::ApplyAngularVelocity(const FRotator& StartingOrient, const FRotator& AngularVelocity, float DeltaSeconds)
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (!UMovementUtils::IsAngularVelocityZero(AngularVelocity))
 	{
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const FQuat ProposedMoveQuat(AngularVelocity * DeltaSeconds);
 		const FQuat TargetOrientQuat = FQuat(StartingOrient) * ProposedMoveQuat;
 		return TargetOrientQuat.Rotator();
@@ -644,6 +664,21 @@ FRotator UMovementUtils::ApplyAngularVelocity(const FRotator& StartingOrient, co
 	return StartingOrient;
 }
 
+FRotator UMovementUtils::ApplyAngularVelocityToRotator(const FRotator& StartingOrient, const FVector& AngularVelocityDegrees, float DeltaSeconds)
+{
+	return ApplyAngularVelocityToQuat(StartingOrient.Quaternion(), AngularVelocityDegrees, DeltaSeconds).Rotator();
+}
+
+FQuat UMovementUtils::ApplyAngularVelocityToQuat(const FQuat& StartingOrient, const FVector& AngularVelocityDegrees, float DeltaSeconds)
+{
+	if (!AngularVelocityDegrees.IsZero())
+	{
+		const FQuat TargetOrientQuat = StartingOrient * FQuat::MakeFromRotationVector(FMath::DegreesToRadians(AngularVelocityDegrees) * DeltaSeconds);
+		return TargetOrientQuat;
+	}
+
+	return StartingOrient;
+}
 
 bool UMovementUtils::FindTeleportSpot(const UMoverComponent* MoverComp, FVector& TestLocation, FRotator TestRotation)
 {

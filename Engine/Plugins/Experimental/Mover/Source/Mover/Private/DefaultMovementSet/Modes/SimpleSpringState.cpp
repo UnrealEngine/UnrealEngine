@@ -19,9 +19,7 @@ bool FSimpleSpringState::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOut
 	bool bSuccess = Super::NetSerialize(Ar, Map, bOutSuccess);
 
 	// Could be quantized to save bandwidth
-	Ar << CurrentVelocity;
 	Ar << CurrentAccel;
-	Ar << CurrentAngularVelocity;
 
 	return bSuccess;
 }
@@ -30,16 +28,15 @@ void FSimpleSpringState::ToString(FAnsiStringBuilderBase& Out) const
 {
 	Super::ToString(Out);
 
-	Out.Appendf("Vel=%s Accel=%s AngVel=%s\n", *CurrentVelocity.ToCompactString(), *CurrentAccel.ToCompactString(), *CurrentAngularVelocity.ToCompactString());
+	Out.Appendf("Accel=%s\n", *CurrentAccel.ToCompactString());
 }
 
 bool FSimpleSpringState::ShouldReconcile(const FMoverDataStructBase& AuthorityState) const
 {
 	const FSimpleSpringState* AuthoritySpringState = static_cast<const FSimpleSpringState*>(&AuthorityState);
 
-	return (!(CurrentVelocity - AuthoritySpringState->CurrentVelocity).IsNearlyZero() ||
-			!(CurrentAccel - AuthoritySpringState->CurrentAccel).IsNearlyZero() ||
-			!(CurrentAngularVelocity - AuthoritySpringState->CurrentAngularVelocity).IsNearlyZero());
+	return !(CurrentAccel - AuthoritySpringState->CurrentAccel).IsNearlyZero();
+		
 }
 
 
@@ -48,7 +45,5 @@ void FSimpleSpringState::Interpolate(const FMoverDataStructBase& From, const FMo
 	const FSimpleSpringState* FromState = static_cast<const FSimpleSpringState*>(&From);
 	const FSimpleSpringState* ToState   = static_cast<const FSimpleSpringState*>(&To);
 
-	CurrentVelocity        = FMath::Lerp(FromState->CurrentVelocity, ToState->CurrentVelocity, Pct);
 	CurrentAccel           = FMath::Lerp(FromState->CurrentAccel, ToState->CurrentAccel, Pct);
-	CurrentAngularVelocity = FMath::Lerp(FromState->CurrentAngularVelocity, ToState->CurrentAngularVelocity, Pct);
 }

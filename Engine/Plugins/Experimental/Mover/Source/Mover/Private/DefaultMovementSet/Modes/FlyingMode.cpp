@@ -103,7 +103,7 @@ void UFlyingMode::SimulationTick_Implementation(const FSimulationTickParams& Par
 	// Use the orientation intent directly. If no intent is provided, use last frame's orientation. Note that we are assuming rotation changes can't fail. 
 	const FRotator StartingOrient = StartingSyncState->GetOrientation_WorldSpace();
 
-	const FRotator TargetOrient = UMovementUtils::ApplyAngularVelocity(StartingOrient, ProposedMove.AngularVelocity, DeltaSeconds);
+	const FRotator TargetOrient = UMovementUtils::ApplyAngularVelocityToRotator(StartingOrient, ProposedMove.AngularVelocityDegrees, DeltaSeconds);
 	const bool bIsOrientationChanging = !StartingOrient.Equals(TargetOrient);
 	
 	FVector MoveDelta = ProposedMove.LinearVelocity * DeltaSeconds;
@@ -142,11 +142,11 @@ void UFlyingMode::SimulationTick_Implementation(const FSimulationTickParams& Par
 		}
 	}
 
-	CaptureFinalState(UpdatedComponent, MoveRecord, *StartingSyncState, OutputSyncState, DeltaSeconds);
+	CaptureFinalState(UpdatedComponent, MoveRecord, *StartingSyncState, ProposedMove.AngularVelocityDegrees, OutputSyncState, DeltaSeconds);
 }
 
 // TODO: replace this function with simply looking at/collapsing the MovementRecord
-void UFlyingMode::CaptureFinalState(USceneComponent* UpdatedComponent, FMovementRecord& Record, const FMoverDefaultSyncState& StartSyncState, FMoverDefaultSyncState& OutputSyncState, const float DeltaSeconds) const
+void UFlyingMode::CaptureFinalState(USceneComponent* UpdatedComponent, FMovementRecord& Record, const FMoverDefaultSyncState& StartSyncState, const FVector& AngularVelocityDegrees, FMoverDefaultSyncState& OutputSyncState, const float DeltaSeconds) const
 {
 	const FVector FinalLocation = UpdatedComponent->GetComponentLocation();
 	const FVector FinalVelocity = Record.GetRelevantVelocity();
@@ -156,6 +156,7 @@ void UFlyingMode::CaptureFinalState(USceneComponent* UpdatedComponent, FMovement
 	OutputSyncState.SetTransforms_WorldSpace(FinalLocation,
 											  UpdatedComponent->GetComponentRotation(),
 											  FinalVelocity,
+											  AngularVelocityDegrees,
 											  nullptr); // no movement base
 
 	UpdatedComponent->ComponentVelocity = FinalVelocity;

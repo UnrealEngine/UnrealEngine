@@ -264,9 +264,12 @@ void UChaosWalkingMode::SimulationTick_Implementation(const FSimulationTickParam
 
 		// Target orientation
 		// This is always applied regardless of whether the character is supported
-		const FRotator TargetOrientation = UMovementUtils::ApplyAngularVelocity(StartingSyncState->GetOrientation_WorldSpace(), ProposedMove.AngularVelocity, DeltaSeconds);
+		const FRotator TargetOrientation = UMovementUtils::ApplyAngularVelocityToRotator(StartingSyncState->GetOrientation_WorldSpace(), ProposedMove.AngularVelocityDegrees, DeltaSeconds);
 
-		OutputSyncState.SetTransforms_WorldSpace(TargetPosition, TargetOrientation, TargetVelocity);
+		OutputSyncState.SetTransforms_WorldSpace(TargetPosition,
+			TargetOrientation,
+			TargetVelocity,
+			ProposedMove.AngularVelocityDegrees);
 	}
 	
 	OutputState.MovementEndState.RemainingMs = 0.0f;

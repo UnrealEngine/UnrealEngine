@@ -62,6 +62,7 @@ bool FTeleportEffect::ApplyMovementEffect(FApplyMovementEffectParams& ApplyEffec
 		OutputSyncState.SetTransforms_WorldSpace(UpdatedLocation,
 													UpdatedComponent->GetComponentRotation(),
 													OutputSyncState.GetVelocity_WorldSpace(),
+													OutputSyncState.GetAngularVelocityDegrees_WorldSpace(),
 													nullptr ); // no movement base
 		
 		// TODO: instead of invalidating it, consider checking for a floor. Possibly a dynamic base?
@@ -164,6 +165,7 @@ bool FAsyncTeleportEffect::ApplyMovementEffect(FApplyMovementEffectParams& Apply
 			OutputSyncState.SetTransforms_WorldSpace(TeleportLocation,
 				TeleportRotation,
 				OutputSyncState.GetVelocity_WorldSpace(),
+				OutputSyncState.GetAngularVelocityDegrees_WorldSpace(),
 				nullptr); // no movement base
 
 			// TODO: instead of invalidating it, consider checking for a floor. Possibly a dynamic base?
@@ -241,6 +243,7 @@ bool FJumpImpulseEffect::ApplyMovementEffect(FApplyMovementEffectParams& ApplyEf
 		OutputSyncState.SetTransforms_WorldSpace( ApplyEffectParams.UpdatedComponent->GetComponentLocation(),
 												  ApplyEffectParams.UpdatedComponent->GetComponentRotation(),
 												  FinalVelocity,
+												  FVector::ZeroVector,
 												  MovementBaseInfo.MovementBase.Get(),
 												  MovementBaseInfo.BoneName);
 		
@@ -315,6 +318,7 @@ bool FApplyVelocityEffect::ApplyMovementEffect(FApplyMovementEffectParams& Apply
 	OutputSyncState.SetTransforms_WorldSpace( ApplyEffectParams.UpdatedComponent->GetComponentLocation(),
 											  ApplyEffectParams.UpdatedComponent->GetComponentRotation(),
 											  Velocity,
+											  FVector::ZeroVector,
 											  MovementBaseInfo.MovementBase.Get(),
 											  MovementBaseInfo.BoneName);
 

@@ -53,10 +53,10 @@ struct FProposedMove
 	// Units per second, world space, possibly mapped onto walking surface
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	FVector LinearVelocity = FVector::ZeroVector;
-	
-	// Degrees per second, local space
+
+	// Angular velocity in degrees per second. Direction points along rotation axis.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
-	FRotator AngularVelocity = FRotator::ZeroRotator;
+	FVector AngularVelocityDegrees = FVector::ZeroVector;
 	
 	// Signals whether there was any directional intent specified
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
