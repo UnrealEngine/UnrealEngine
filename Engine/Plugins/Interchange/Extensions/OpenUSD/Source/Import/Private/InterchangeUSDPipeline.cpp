@@ -50,7 +50,7 @@ namespace UE::InterchangeUsdPipeline::Private
 #if USE_USD_SDK
 	const FString& GetPseudoRootTranslatedNodeUid()
 	{
-		const static FString Result = UE::FSdfPath::AbsoluteRootPath().GetString();
+		const static FString Result = UE::Interchange::USD::MakeNodeUid(UE::FSdfPath::AbsoluteRootPath().GetString());
 		return Result;
 	}
 
