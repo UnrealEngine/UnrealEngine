@@ -92,7 +92,7 @@ namespace FNavigationSystem
 	void NAVIGATIONSYSTEM_API MakeAllComponentsNeverAffectNav(AActor& Actor);
 
 #if ALLOW_TIME_SLICE_DEBUG
-	const FName DebugTimeSliceDefaultSectionName = FName(TEXT("DefaultSection"));
+	extern NAVIGATIONSYSTEM_API const FName DebugTimeSliceDefaultSectionName;
 #endif // ALLOW_TIME_SLICE_DEBUG
 }
 

@@ -174,6 +174,13 @@ CSV_DEFINE_CATEGORY(NavTasksDelays, true);
 CSV_DEFINE_CATEGORY(NavTasks, true);
 CSV_DEFINE_CATEGORY(NavInvokers, true);
 
+namespace FNavigationSystem
+{	
+#if ALLOW_TIME_SLICE_DEBUG
+	const FName DebugTimeSliceDefaultSectionName(TEXT("DefaultSection"));
+#endif // ALLOW_TIME_SLICE_DEBUG
+}
+
 namespace UE::Navigation::Private
 {
 
