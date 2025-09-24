@@ -325,6 +325,7 @@ void FNiagaraParameterCollectionAssetViewModel::RefreshParameterViewModels()
 	if (!Collection)
 	{
 		ParameterViewModels.Empty();
+		OnCollectionChangedDelegate.Broadcast();
 		return;
 	}
 

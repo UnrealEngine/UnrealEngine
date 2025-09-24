@@ -176,8 +176,13 @@ public:
 	//~UObject interface
 #if WITH_EDITORONLY_DATA
 	NIAGARA_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
-	NIAGARA_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)override;
+	NIAGARA_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	NIAGARA_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
+#endif
+
+#if WITH_EDITOR
+	NIAGARA_API virtual void PreEditUndo() override;
+	NIAGARA_API virtual void PostEditUndo() override;
 #endif
 	//~UObject interface
 
