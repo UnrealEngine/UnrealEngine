@@ -120,11 +120,6 @@ public:
 		return bEnableRayTracing;
 	}
 
-	virtual ERayTracingRuntimeMode GetRayTracingMode() const override
-	{
-		return UsesRayTracing() ? ERayTracingRuntimeMode::Inline : ERayTracingRuntimeMode::Disabled;
-	}
-
 #if WITH_ENGINE
 	ANDROIDTARGETPLATFORMSETTINGS_API virtual void GetReflectionCaptureFormats(TArray<FName>& OutFormats) const override;
 	ANDROIDTARGETPLATFORMSETTINGS_API virtual const UTextureLODSettings& GetTextureLODSettings() const override;

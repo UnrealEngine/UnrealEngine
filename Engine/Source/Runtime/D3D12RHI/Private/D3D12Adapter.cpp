@@ -1236,16 +1236,15 @@ void FD3D12Adapter::InitializeDevices()
 							UE_LOG(LogD3D12RHI, Log, TEXT("D3D12 ray tracing tier 1.1 and bindless resources are supported."));
 
 							GRHISupportsRayTracing = RHISupportsRayTracing(GMaxRHIShaderPlatform);
+							GRHISupportsRayTracingShaders = GRHISupportsRayTracing && RHISupportsRayTracingShaders(GMaxRHIShaderPlatform);
 
-							// inline raytracing requires bindless on d3d12
 							const ERHIBindlessConfiguration BindlessConfiguration = RHIGetRuntimeBindlessConfiguration(GMaxRHIShaderPlatform);
+
+							GRHISupportsRayTracingPSOAdditions = true;
 							GRHISupportsInlineRayTracing = GRHISupportsRayTracing && RHISupportsInlineRayTracing(GMaxRHIShaderPlatform) && (GMaxRHIFeatureLevel >= ERHIFeatureLevel::SM6) && !IsBindlessDisabled(BindlessConfiguration);
 														
 							// Inline RayTracing SBT is required
 							GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT = GRHISupportsInlineRayTracing;
-														
-							GRHISupportsRayTracingPSOAdditions = true;
-							GRHISupportsRayTracingShaders = GRHISupportsRayTracing && RHISupportsRayTracingShaders(GMaxRHIShaderPlatform) && UE::RHICore::AreRayTracingShadersEnabled();
 						}
 						else
 						{

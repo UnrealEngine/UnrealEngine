@@ -9,7 +9,6 @@
 #include "CoreMinimal.h"
 #include "UObject/Object.h"
 #include "AudioCompressionSettings.h"
-#include "Misc/TargetSettingsDefinitions.h"
 #include "WindowsTargetSettings.generated.h"
 
 #define UE_API WINDOWSTARGETPLATFORMSETTINGS_API
@@ -68,14 +67,6 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Renderer", meta = (DisplayName = "Generate Nanite Fallback Meshes", ConfigRestartRequired = true))
 	bool bGenerateNaniteFallbackMeshes = true;
 
-	/** Deprecated use RayTracingMode instead. */
-	UPROPERTY(config, meta = (DeprecatedProperty))
-	bool bEnableRayTracing_DEPRECATED;
-
-	/** Controls the level of ray tracing support for Windows. r.RayTracing cvar also needs to be enabled. */
-	UPROPERTY(config, EditAnywhere, Category = "Renderer", meta = (DisplayName = "Hardware Ray Tracing Mode"))
-	ETargetSettingsRayTracingRuntimeMode RayTracingMode;
-	
 	/** The compiler version to use for this project. May be different to the chosen IDE. */
 	UPROPERTY(EditAnywhere, config, Category = "Toolchain", Meta = (DisplayName = "Compiler Version"))
 	ECompilerVersion Compiler;

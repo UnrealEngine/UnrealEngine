@@ -3,7 +3,6 @@
 #include "RHICore.h"
 #include "Modules/ModuleManager.h"
 #include "Misc/CommandLine.h"
-#include "Misc/ConfigCacheIni.h"
 
 DEFINE_LOG_CATEGORY(LogRHICore);
 
@@ -61,31 +60,6 @@ bool AllowVendorDevice()
 {
 	static const bool bAllowVendorDevice = !FParse::Param(FCommandLine::Get(), TEXT("novendordevice"));
 	return bAllowVendorDevice;
-}
-
-bool AreRayTracingShadersEnabled()
-{
-	struct FInit
-	{
-		bool bEnableRayTracingShaders = true;
-		FInit()
-		{
-			FString ModeString;
-			GConfig->GetString(FPlatformProperties::GetRuntimeSettingsClassName(), TEXT("RayTracingMode"), ModeString, GEngineIni);
-
-			if (ModeString.Equals(TEXT("Inline"), ESearchCase::IgnoreCase))
-			{
-				bEnableRayTracingShaders = false;
-			}
-			else if (ModeString.Equals(TEXT("Full"), ESearchCase::IgnoreCase))
-			{
-				bEnableRayTracingShaders = true;
-			}
-		}
-
-	} static Init;
-
-	return Init.bEnableRayTracingShaders;
 }
 
 } //! RHICore

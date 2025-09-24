@@ -9,7 +9,6 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
-#include "Misc/TargetSettingsDefinitions.h"
 #include "LinuxTargetSettings.generated.h"
 
 
@@ -23,8 +22,6 @@ class ULinuxTargetSettings
 public:
 
 	GENERATED_UCLASS_BODY()
-
-	LINUXTARGETPLATFORMSETTINGS_API virtual void PostInitProperties() override;
 
 	/** Which of the currently enabled spatialization plugins to use. */
 	UPROPERTY(config, EditAnywhere, Category = "Audio")
@@ -56,14 +53,6 @@ public:
 	/** Whether to include Nanite Fallback Meshes in cooked builds for Linux. Can be overriden for specific assets in Static Mesh Editor. */
 	UPROPERTY(config, EditAnywhere, Category = "Renderer", meta = (DisplayName = "Generate Nanite Fallback Meshes", ConfigRestartRequired = true))
 	bool bGenerateNaniteFallbackMeshes = true;
-
-	/** Deprecated use RayTracingMode instead. */
-	UPROPERTY(config, meta = (DeprecatedProperty))
-	bool bEnableRayTracing_DEPRECATED;
-
-	/** Controls the level of ray tracing support for Windows. r.RayTracing cvar also needs to be enabled. */
-	UPROPERTY(config, EditAnywhere, Category = "Renderer", meta = (DisplayName = "Hardware Ray Tracing Mode"))
-	ETargetSettingsRayTracingRuntimeMode RayTracingMode;
 
 	void virtual OverrideConfigSection(FString& InOutSectionName) override
 	{

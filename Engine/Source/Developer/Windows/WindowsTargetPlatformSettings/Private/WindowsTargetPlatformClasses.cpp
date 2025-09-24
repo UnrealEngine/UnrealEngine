@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WindowsTargetSettings.h"
-#include "Misc/ConfigCacheIni.h"
 
 /* UWindowsTargetSettings structors
  *****************************************************************************/
@@ -42,19 +41,6 @@ static void AddToShaderFormatList(TArray<FString>& Dest, const TArray<FString>& 
 void UWindowsTargetSettings::PostInitProperties()
 {
 	Super::PostInitProperties();
-	
-	FConfigFile LocalEngineIni;
-	FConfigFile* EngineIni = FConfigCacheIni::FindOrLoadPlatformConfig(LocalEngineIni, TEXT("Engine"), TEXT("Win64"));
-	
-	// Convert and delete deprecated properties
-	// Deprecated properties are automatically deleted from .inis when updated via UpdateSinglePropertyInConfigFile()
-	bool bOldEnableRayTracing = false;
-	if (EngineIni->GetBool(TEXT("/Script/WindowsTargetPlatform.WindowsTargetSettings"), TEXT("bEnableRayTracing"), bOldEnableRayTracing))
-	{
-		RayTracingMode = bOldEnableRayTracing ? ETargetSettingsRayTracingRuntimeMode::Full : ETargetSettingsRayTracingRuntimeMode::Disabled;
-		UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UWindowsTargetSettings, RayTracingMode)), GetDefaultConfigFilename());
-		UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(FName(TEXT("bEnableRayTracing"))), GetDefaultConfigFilename());
-	};
 
 	if (!TargetedRHIs_DEPRECATED.IsEmpty())
 	{

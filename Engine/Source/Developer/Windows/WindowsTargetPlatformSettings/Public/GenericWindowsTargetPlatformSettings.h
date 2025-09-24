@@ -14,7 +14,6 @@
 #include "HAL/PlatformMisc.h"
 
 #define LOCTEXT_NAMESPACE "TGenericWindowsTargetPlatformSettings"
-#define WIN_SECTION_TEXT TEXT("/Script/WindowsTargetPlatform.WindowsTargetSettings")
 
 /**
  * Template for Windows target platforms settings
@@ -145,7 +144,7 @@ public:
 		for (const TCHAR* Name : RelevantSettings)
 		{
 			TArray<FString> NewTargetedShaderFormats;
-			ConfigSystem->GetArray(WIN_SECTION_TEXT, Name, NewTargetedShaderFormats, GEngineIni);
+			ConfigSystem->GetArray(TEXT("/Script/WindowsTargetPlatform.WindowsTargetSettings"), Name, NewTargetedShaderFormats, GEngineIni);
 
 			for (const FString& NewShaderFormat : NewTargetedShaderFormats)
 			{
@@ -258,7 +257,7 @@ public:
 	virtual bool ShouldStripNaniteFallbackMeshes() const override
 	{
 		bool bGenerateNaniteFallbackMeshes = true;
-		GConfig->GetBool(WIN_SECTION_TEXT, TEXT("bGenerateNaniteFallbackMeshes"), bGenerateNaniteFallbackMeshes, GEngineIni);
+		GConfig->GetBool(TEXT("/Script/WindowsTargetPlatform.WindowsTargetSettings"), TEXT("bGenerateNaniteFallbackMeshes"), bGenerateNaniteFallbackMeshes, GEngineIni);
 
 		return !bGenerateNaniteFallbackMeshes;
 	}
@@ -266,24 +265,17 @@ public:
 	virtual bool UsesDistanceFields() const override
 	{
 		bool bEnableDistanceFields = false;
-		GConfig->GetBool(WIN_SECTION_TEXT, TEXT("bEnableDistanceFields"), bEnableDistanceFields, GEngineIni);
+		GConfig->GetBool(TEXT("/Script/WindowsTargetPlatform.WindowsTargetSettings"), TEXT("bEnableDistanceFields"), bEnableDistanceFields, GEngineIni);
 
 		return bEnableDistanceFields && TSuper::UsesDistanceFields();
 	}
 
 	virtual bool UsesRayTracing() const override
 	{
-		return GetRayTracingMode() != ERayTracingRuntimeMode::Disabled;
-	}
+		bool bEnableRayTracing = false;
+		GConfig->GetBool(TEXT("/Script/WindowsTargetPlatform.WindowsTargetSettings"), TEXT("bEnableRayTracing"), bEnableRayTracing, GEngineIni);
 
-	virtual ERayTracingRuntimeMode GetRayTracingMode() const override
-	{
-		if (!TTargetPlatformSettingsBase<TProperties>::UsesRayTracing())
-		{
-			return ERayTracingRuntimeMode::Disabled;
-		}
-
-		return TTargetPlatformSettingsBase<TProperties>::ParseRuntimeRayTracingMode(WIN_SECTION_TEXT);
+		return bEnableRayTracing && TSuper::UsesRayTracing();
 	}
 
 	//~ End ITargetPlatform Interface
