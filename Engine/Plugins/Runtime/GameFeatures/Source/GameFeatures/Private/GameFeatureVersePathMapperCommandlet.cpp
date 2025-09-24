@@ -4,6 +4,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryState.h"
+#include "CoreGlobals.h"
 #include "GameFeatureData.h"
 #include "GameFeaturesSubsystem.h"
 #include "Misc/App.h"
@@ -178,11 +179,12 @@ namespace GameFeatureVersePathMapper
 		{
 			if (TargetPlatform)
 			{
-				bPlatformAlwaysResident = TargetPlatform->IsServerOnly();
+				bPlatformAlwaysResident = TargetPlatform->IsServerOnly() || TargetPlatform->HasEditorOnlyData();
 			}
 			else
 			{
-				bPlatformAlwaysResident = IsRunningDedicatedServer();
+				// DS and cooked editor should always resolve to file protocol for now.
+				bPlatformAlwaysResident = IsRunningDedicatedServer() || GIsEditor;
 			}
 		}
 
@@ -205,43 +207,6 @@ namespace GameFeatureVersePathMapper
 	static FString GetChunkPattern(const FString& ChunkPatternFormat, int32 Chunk)
 	{
 		return FString::Format(*ChunkPatternFormat, FStringFormatNamedArguments{ {TEXT("Chunk"), Chunk} });
-	}
-
-	static TArray<int32> GetAlwaysResidentChunks(const FString& IniPlatformName)
-	{
-		FConfigCacheIni* ConfigCache = GetPlatformConfigCacheIni(IniPlatformName);
-
-		TArray<int32> AlwaysResidentChunks;
-		TArray<FString> AlwaysResidentChunksStr;
-
-		if (!ConfigCache->GetArray(TEXT("GameFeaturePlugins"), TEXT("GFPAlwaysResidentChunks"), AlwaysResidentChunksStr, GInstallBundleIni))
-		{
-			AlwaysResidentChunks.Empty(1);
-			AlwaysResidentChunks.Add(0);
-		}
-		else
-		{
-			AlwaysResidentChunks.Empty(AlwaysResidentChunksStr.Num());
-			for (const FString& ChunkStr : AlwaysResidentChunksStr)
-			{
-				AlwaysResidentChunks.Add(FCString::Atoi(*ChunkStr));
-			}
-		}
-
-		return AlwaysResidentChunks;
-	}
-
-	static TArray<FString> GetAlwaysResidentBundles(const FString& IniPlatformName)
-	{
-		FConfigCacheIni* ConfigCache = GetPlatformConfigCacheIni(IniPlatformName);
-
-		TArray<FString> AlwaysResidentBundles;
-		if (!ConfigCache->GetArray(TEXT("GameFeaturePlugins"), TEXT("GFPAlwaysResidentBundles"), AlwaysResidentBundles, GInstallBundleIni))
-		{
-			AlwaysResidentBundles.Empty();
-		}
-
-		return AlwaysResidentBundles;
 	}
 
 	static FString GetDevARPathForPlatform(FStringView PlatformName)
@@ -512,8 +477,6 @@ namespace GameFeatureVersePathMapper
 		
 		const FString& IniPlatformName = TargetPlatform ? TargetPlatform->IniPlatformName() : FPlatformProperties::IniPlatformName();
 		const FString ChunkPatternFormat = GetChunkPatternFormat(IniPlatformName);
-		const TArray<int32> AlwaysResidentChunks = GetAlwaysResidentChunks(IniPlatformName);
-		const TArray<FString> AlwaysResidentBundles = GetAlwaysResidentBundles(IniPlatformName);
 		const bool bPlatformChunksAreAlwaysResident = PlatformChunksAreAlwaysResident(TargetPlatform);
 
 		FString TargetPlatformName = TargetPlatform ? TargetPlatform->IniPlatformName() : FPlatformMisc::GetUBTPlatform();
@@ -624,12 +587,12 @@ namespace GameFeatureVersePathMapper
 			}
 			else
 			{
-				const bool bIsChunkAlwaysResident = bPlatformChunksAreAlwaysResident || IsChunkAlwaysResident(AlwaysResidentChunks, ChunkOrBundle.Chunk);
+				const bool bIsChunkAlwaysResident = bPlatformChunksAreAlwaysResident;
 				const FString ChunkPattern = bIsChunkAlwaysResident ? FString() : GetChunkPattern(ChunkPatternFormat, ChunkOrBundle.Chunk);
 				InstallBundleName = bIsChunkAlwaysResident ? FString() : InstallBundleResolver.Resolve(PluginNameView, ChunkPattern);
 			}
 
-			GfpInfo.GfpUri = (InstallBundleName.IsEmpty() || AlwaysResidentBundles.Contains(InstallBundleName)) ?
+			GfpInfo.GfpUri = (InstallBundleName.IsEmpty()) ?
 				UGameFeaturesSubsystem::GetPluginURL_FileProtocol(DescriptorFileName) :
 				UGameFeaturesSubsystem::GetPluginURL_InstallBundleProtocol(DescriptorFileName, InstallBundleName);
 
