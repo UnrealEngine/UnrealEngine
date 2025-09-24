@@ -37,13 +37,13 @@ private:
 	};
 
 	/* The Process IDs we will measure */
-	TArray<uint32> RootProcessIds;
+	TSet<uint32> RootProcessIds;
 
 	/* All Processes in the system */
 	TArray<FProcessInfo> AllProcesses;
 
 	/* The root Process IDs and all child Process IDs */
-	TArray<uint32> TreeProcessIds;
+	TSet<uint32> TreeProcessIds;
 
 	/* Populate the TreeProcessIds with RootProcessIds and their children. */
 	void CollectTreeProcessIds();
