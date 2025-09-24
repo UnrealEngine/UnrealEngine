@@ -1114,8 +1114,12 @@ void AddPostProcessingPasses(
 		{
 			FScreenPassTextureSlice NewSceneColorSlice = AddAfterPassForSceneColorSlice(EPass::MotionBlur, SceneColorSlice);
 
+			// Force invalidation if MotionBlur pass is not enabled and Post motion blur translucency overrides the scene color 
+			// so that the translucency affects bloom.
+			const bool InvalidationRequired = !PassSequence.IsEnabled(EPass::MotionBlur) && PostMotionBlurTranslucencyResources.IsValid();
+
 			// Invalidate half and quarter res.
-			if (NewSceneColorSlice != SceneColorSlice)
+			if (NewSceneColorSlice != SceneColorSlice || InvalidationRequired)
 			{
 				HalfResSceneColor = FScreenPassTextureSlice();
 				QuarterResSceneColor = FScreenPassTextureSlice();
