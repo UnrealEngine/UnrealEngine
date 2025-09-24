@@ -175,8 +175,11 @@ public:
 	/** Filter down to specific tokens and namespaces. */
 	void FilterTreeItems(const FString& InFilterText);
 	
-	/** Provide a key event from the user to determine a navigation path, highlighting an item. */
-	void ForwardKeyEventForNavigation(const FKeyEvent& InKeyEvent);
+	/**
+	 * Provide a key event from the user to determine a navigation path, highlighting an item.
+	 * @return True if the key event contained a recognized navigation key.
+	 */
+	bool ForwardKeyEventForNavigation(const FKeyEvent& InKeyEvent);
 
 	/** Retrieve the currently selected item. */
 	FNamingTokenDataTreeItemPtr GetSelectedItem() const;
