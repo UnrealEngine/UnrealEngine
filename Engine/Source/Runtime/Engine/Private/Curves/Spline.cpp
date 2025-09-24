@@ -2353,7 +2353,7 @@ EInterpCurveMode FNewSpline::GetSplinePointType(int32 Index) const
 
 float FNewSpline::GetParameterAtIndex(int32 Index) const
 {
-    if (Index < 0 || Index >= GetSpline().GetNumPoints())
+    if (Index < 0 || (!IsClosedLoop() && Index >= GetSpline().GetNumPoints()) || (IsClosedLoop() && Index > GetSpline().GetNumPoints()))
     {
     	return 0.f;
     }
