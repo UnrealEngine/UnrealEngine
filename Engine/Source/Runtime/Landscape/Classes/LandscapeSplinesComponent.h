@@ -154,7 +154,9 @@ public:
 
 	LANDSCAPE_API ILandscapeSplineInterface* GetSplineOwner();
 
-	void CheckSplinesValid();
+	// Run some ensures on the internal state of the data
+	LANDSCAPE_API void CheckSplinesValid();
+
 	bool ModifySplines(bool bAlwaysMarkDirty = true);
 
 	const TArray<TObjectPtr<ULandscapeSplineControlPoint>>& GetControlPoints() const { return ControlPoints; }
