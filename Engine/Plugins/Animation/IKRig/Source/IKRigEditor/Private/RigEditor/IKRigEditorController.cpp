@@ -461,13 +461,13 @@ void FIKRigEditorController::HandleDeleteSelectedElements()
 	{
 		switch(SelectedItem->ElementType)
 		{
-		case IKRigTreeElementType::GOAL:
+		case EIKRigTreeElementType::GOAL:
 			AssetController->RemoveGoal(SelectedItem->GoalName);
 			break;
-		case IKRigTreeElementType::SOLVERGOAL:
+		case EIKRigTreeElementType::GOAL_SETTINGS:
 			AssetController->DisconnectGoalFromSolver(SelectedItem->EffectorGoalName, SelectedItem->EffectorIndex);
 			break;
-		case IKRigTreeElementType::BONE_SETTINGS:
+		case EIKRigTreeElementType::BONE_SETTINGS:
 			AssetController->RemoveBoneSetting(SelectedItem->BoneSettingBoneName, SelectedItem->BoneSettingsSolverIndex);
 			break;
 		default:
@@ -672,7 +672,7 @@ void FIKRigEditorController::AddNewGoals(const TArray<FName>& GoalNames, const T
 	// show last created goal in details view
 	if (LastCreatedGoalName != NAME_None)
 	{
-		ShowDetailsForGoal(LastCreatedGoalName);
+		ShowDetailsForGoals({LastCreatedGoalName});
 	}
 }
 
@@ -690,19 +690,19 @@ void FIKRigEditorController::HandleGoalSelectedInViewport(const FName& GoalName,
 {
 	if (SkeletonView.IsValid())
 	{
-		SkeletonView->AddSelectedItemFromViewport(GoalName, IKRigTreeElementType::GOAL, bReplace);
+		SkeletonView->AddSelectedItemFromViewport(GoalName, EIKRigTreeElementType::GOAL, bReplace);
 		ShowDetailsForElements(SkeletonView->GetSelectedItems());
 		return;
 	}
 
-	ShowDetailsForGoal(GoalName);
+	ShowDetailsForGoals({GoalName});
 }
 
 void FIKRigEditorController::HandleBoneSelectedInViewport(const FName& BoneName, bool bReplace) const
 {
 	if (SkeletonView.IsValid())
 	{
-		SkeletonView->AddSelectedItemFromViewport(BoneName, IKRigTreeElementType::BONE, bReplace);
+		SkeletonView->AddSelectedItemFromViewport(BoneName, EIKRigTreeElementType::BONE, bReplace);
 		ShowDetailsForElements(SkeletonView->GetSelectedItems());
 		return;
 	}
@@ -956,98 +956,246 @@ void FIKRigEditorController::ShowDetailsForBone(const FName BoneName) const
 	DetailsView->SetObject(BoneDetails);
 }
 
-void FIKRigEditorController::ShowDetailsForBoneSettings(const FName& BoneName, int32 SolverIndex) const
+void FIKRigEditorController::ShowDetailsForBoneSettings(const TArray<TSharedPtr<FIKRigTreeElement>>& InItems) const
 {
+	if (InItems.IsEmpty())
+	{
+		return;
+	}
+	
 	const UIKRigDefinition* Asset = AssetController->GetAsset();
 	
-	auto MemoryProvider = [Asset, SolverIndex, BoneName]() -> uint8*
+	auto GetTypeOfItem = [Asset](const TSharedPtr<FIKRigTreeElement>& InItem)->TSubclassOf<UIKRigStructWrapperBase>
 	{
+		const int32 SolverIndex = InItem->BoneSettingsSolverIndex;
 		const UIKRigController* Controller = UIKRigController::GetController(Asset);
-		if (FIKRigSolverBase* Solver = Controller->GetSolverAtIndex(SolverIndex))
+		FIKRigSolverBase* Solver = Controller->GetSolverAtIndex(SolverIndex);
+		if (!Solver)
 		{
-			return reinterpret_cast<uint8*>(Solver->GetBoneSettings(BoneName));
+			return nullptr;
 		}
-		
-		return nullptr;
+		const UScriptStruct* BoneSettingsType = Solver->GetBoneSettingsType();
+		if (!BoneSettingsType)
+		{
+			return nullptr;
+		}
+
+		return UIKRigStructWrapperBase::GetStructWrapperFromMetaData(BoneSettingsType);
 	};
 
-	FInstancedStruct* InstancedStruct = AssetController->GetSolverStructAtIndex(SolverIndex);
-	const FIKRigSolverBase* Solver = InstancedStruct->GetPtr<FIKRigSolverBase>();
+	TSubclassOf<UIKRigStructWrapperBase> TypeToDisplay = GetTypeOfItem(InItems[0]);
+	if (!ensureMsgf(TypeToDisplay.Get(), TEXT("Selected settings do not have a UI wrapper class. Cannot be displayed.")))
+	{
+		return;
+	}
+	
+	// can only display homogenous array
+	TArray<TSharedPtr<FIKRigTreeElement>> ItemsToDisplay = FilterByFirstItemType(InItems, GetTypeOfItem);
+	TArray<UIKRigStructWrapperBase*> StructWrappers = AssetController->GetStructWrappers(ItemsToDisplay.Num(), TypeToDisplay);
+	for (int32 Index = 0; Index < ItemsToDisplay.Num(); ++Index)
+	{
+		TSharedPtr<FIKRigTreeElement> Item = ItemsToDisplay[Index];
+		const int32 SolverIndex = Item->BoneSettingsSolverIndex;
+		const FName BoneName = Item->BoneSettingBoneName;
+		
+		auto MemoryProvider = [Asset, SolverIndex, BoneName]() -> uint8*
+			{
+				const UIKRigController* Controller = UIKRigController::GetController(Asset);
+				if (FIKRigSolverBase* Solver = Controller->GetSolverAtIndex(SolverIndex))
+				{
+					return reinterpret_cast<uint8*>(Solver->GetBoneSettings(BoneName));
+				}
+		
+				return nullptr;
+			};
 
-	FIKRigStructToView StructToView;
-	StructToView.Type = Solver->GetBoneSettingsType();
-	StructToView.MemoryProvider = MemoryProvider;
-	StructToView.Owner = AssetController->GetAsset();
-	StructToView.UniqueName = BoneName;
+		FInstancedStruct* InstancedStruct = AssetController->GetSolverStructAtIndex(SolverIndex);
+		const FIKRigSolverBase* Solver = InstancedStruct->GetPtr<FIKRigSolverBase>();
+
+		FIKRigStructToView StructToView;
+		StructToView.Type = Solver->GetBoneSettingsType();
+		StructToView.MemoryProvider = MemoryProvider;
+		StructToView.Owner = AssetController->GetAsset();
+		StructToView.UniqueName = BoneName;
 	
-	UIKRigStructViewer* StructViewer = AssetController->GetStructViewer();
-	StructViewer->SetStructToView(StructToView);
+		StructWrappers[Index]->Initialize(StructToView, FName("Settings"));
+	}
 	
-	ShowStructViewerInDetailsView(StructViewer);
+	ShowStructWrappersInDetailsView(StructWrappers);
 }
 
-void FIKRigEditorController::ShowDetailsForGoal(const FName& GoalName) const
+void FIKRigEditorController::ShowDetailsForGoals(const TArray<FName>& InGoalNames) const
 {
-	DetailsView->SetObject(AssetController->GetGoal(GoalName));
+	TArray<UObject*> Goals;
+	for (const FName& GoalName : InGoalNames)
+	{
+		if (UIKRigEffectorGoal* Goal = AssetController->GetGoal(GoalName))
+		{
+			Goals.Add(Goal);
+		}
+	}
+	
+	DetailsView->SetObjects(Goals);
 }
 
-void FIKRigEditorController::ShowDetailsForGoalSettings(const FName GoalName, const int32 SolverIndex) const
+void FIKRigEditorController::ShowDetailsForGoalSettings(const TArray<TSharedPtr<FIKRigTreeElement>>& InItems) const
 {
+	if (InItems.IsEmpty())
+	{
+		return;
+	}
+	
 	const UIKRigDefinition* Asset = AssetController->GetAsset();
 	
-	auto MemoryProvider = [Asset, SolverIndex, GoalName]() -> uint8*
+	auto GetTypeOfItem = [Asset](const TSharedPtr<FIKRigTreeElement>& InItem)->TSubclassOf<UIKRigStructWrapperBase>
 	{
+		const int32 SolverIndex = InItem->EffectorIndex;
 		const UIKRigController* Controller = UIKRigController::GetController(Asset);
-		if (FIKRigSolverBase* Solver = Controller->GetSolverAtIndex(SolverIndex))
+		FIKRigSolverBase* Solver = Controller->GetSolverAtIndex(SolverIndex);
+		if (!Solver)
 		{
-			return reinterpret_cast<uint8*>(Solver->GetGoalSettings(GoalName));
+			return nullptr;
 		}
-		
-		return nullptr;
-	};
-	
-	FInstancedStruct* InstancedStruct = AssetController->GetSolverStructAtIndex(SolverIndex);
+		const UScriptStruct* GoalSettingsType = Solver->GetGoalSettingsType();
+		if (!GoalSettingsType)
+		{
+			return nullptr;
+		}
 
-	FIKRigStructToView StructToView;
-	StructToView.Type = InstancedStruct->GetPtr<FIKRigSolverBase>()->GetGoalSettingsType();
-	StructToView.MemoryProvider = MemoryProvider;
-	StructToView.Owner = AssetController->GetAsset();
-	StructToView.UniqueName = GoalName;
+		return UIKRigStructWrapperBase::GetStructWrapperFromMetaData(GoalSettingsType);
+	};
+
+	TSubclassOf<UIKRigStructWrapperBase> TypeToDisplay = GetTypeOfItem(InItems[0]);
+	if (!ensureMsgf(TypeToDisplay.Get(), TEXT("Selected settings do not have a UI wrapper class. Cannot be displayed.")))
+	{
+		return;
+	}
 	
-	UIKRigStructViewer* StructViewer = AssetController->GetStructViewer();
-	StructViewer->SetStructToView(StructToView);
+	// can only display homogenous array
+	TArray<TSharedPtr<FIKRigTreeElement>> ItemsToDisplay = FilterByFirstItemType(InItems, GetTypeOfItem);
+	TArray<UIKRigStructWrapperBase*> StructWrappers = AssetController->GetStructWrappers(ItemsToDisplay.Num(), TypeToDisplay);
+	for (int32 Index = 0; Index < ItemsToDisplay.Num(); ++Index)
+	{
+		TSharedPtr<FIKRigTreeElement> Item = InItems[Index];
+		const int32 SolverIndex = Item->EffectorIndex;
+		const FName GoalName = Item->EffectorGoalName;
+		
+		auto MemoryProvider = [Asset, SolverIndex, GoalName]() -> uint8*
+			{
+				const UIKRigController* Controller = UIKRigController::GetController(Asset);
+				if (FIKRigSolverBase* Solver = Controller->GetSolverAtIndex(SolverIndex))
+				{
+					return reinterpret_cast<uint8*>(Solver->GetGoalSettings(GoalName));
+				}
+		
+				return nullptr;
+			};
+
+		FInstancedStruct* InstancedStruct = AssetController->GetSolverStructAtIndex(SolverIndex);
+		const FIKRigSolverBase* Solver = InstancedStruct->GetPtr<FIKRigSolverBase>();
+
+		FIKRigStructToView StructToView;
+		StructToView.Type = Solver->GetGoalSettingsType();
+		StructToView.MemoryProvider = MemoryProvider;
+		StructToView.Owner = AssetController->GetAsset();
+		StructToView.UniqueName = GoalName;
 	
-	ShowStructViewerInDetailsView(StructViewer);
+		StructWrappers[Index]->Initialize(StructToView, FName("Settings"));
+	}
+	
+	ShowStructWrappersInDetailsView(StructWrappers);
 }
 
-void FIKRigEditorController::ShowDetailsForSolver(const int32 SolverIndex) const
+void FIKRigEditorController::ShowDetailsForSolvers(const TArray<int32>& InSolverIndices) const
 {
+	if (InSolverIndices.IsEmpty())
+	{
+		return;
+	}
+	
 	const UIKRigDefinition* Asset = AssetController->GetAsset();
 	
-	auto MemoryProvider = [Asset, SolverIndex]() -> uint8*
+	auto GetTypeOfItem = [Asset](const int32 InSolverIndex)->TSubclassOf<UIKRigStructWrapperBase>
 	{
 		const UIKRigController* Controller = UIKRigController::GetController(Asset);
-		if (FIKRigSolverBase* Solver = Controller->GetSolverAtIndex(SolverIndex))
+		FIKRigSolverBase* Solver = Controller->GetSolverAtIndex(InSolverIndex);
+		if (!Solver)
 		{
-			return reinterpret_cast<uint8*>(Solver->GetSolverSettings());
+			return nullptr;
 		}
-		
-		return nullptr;
+		const UScriptStruct* SettingsType = Solver->GetSolverSettingsType();
+		if (!SettingsType)
+		{
+			return nullptr;
+		}
+
+		return UIKRigStructWrapperBase::GetStructWrapperFromMetaData(SettingsType);
 	};
+
+	TSubclassOf<UIKRigStructWrapperBase> TypeToDisplay = GetTypeOfItem(InSolverIndices[0]);
+	if (!ensureMsgf(TypeToDisplay.Get(), TEXT("Selected settings do not have a UI wrapper class. Cannot be displayed.")))
+	{
+		return;
+	}
+
+	auto FilterByFirstType = [](
+		const TArray<int32>& InIndices,
+		TFunctionRef<TSubclassOf<UObject>(int32)> GetTypeOfItem) -> TArray<int32>
+		{
+			TArray<int32> Out;
+			if (InIndices.IsEmpty())
+			{
+				return Out;
+			}
+
+			// filter by first item type
+			TSubclassOf<UObject> RefType = GetTypeOfItem(InIndices[0]);
+
+			// collect only items with the same type
+			Out.Reserve(InIndices.Num());
+			for (const int32 Index : InIndices)
+			{
+				const TSubclassOf<UObject> ItemType = GetTypeOfItem(Index);
+				if (ItemType == RefType) 
+				{
+					Out.Add(Index);
+				}
+			}
 	
-	FInstancedStruct* InstancedStruct = AssetController->GetSolverStructAtIndex(SolverIndex);
-	const FIKRigSolverBase* Solver = InstancedStruct->GetPtr<FIKRigSolverBase>();
+			return Out;	
+		};
 	
-	FIKRigStructToView StructToView;
-	StructToView.Type = Solver->GetSolverSettingsType();
-	StructToView.MemoryProvider = MemoryProvider;
-	StructToView.Owner = AssetController->GetAsset();
-	StructToView.UniqueName = FName(Solver->GetNiceName().ToString());
+	// can only display homogenous array
+	TArray<int32> SolversToDisplay = FilterByFirstType(InSolverIndices, GetTypeOfItem);
+	TArray<UIKRigStructWrapperBase*> StructWrappers = AssetController->GetStructWrappers(SolversToDisplay.Num(), TypeToDisplay);
+	for (int32 Index = 0; Index < SolversToDisplay.Num(); ++Index)
+	{
+		const int32 SolverIndex = SolversToDisplay[Index];
+		
+		auto MemoryProvider = [Asset, SolverIndex]() -> uint8*
+			{
+				const UIKRigController* Controller = UIKRigController::GetController(Asset);
+				if (FIKRigSolverBase* Solver = Controller->GetSolverAtIndex(SolverIndex))
+				{
+					return reinterpret_cast<uint8*>(Solver->GetSolverSettings());
+				}
+		
+				return nullptr;
+			};
+
+		FInstancedStruct* InstancedStruct = AssetController->GetSolverStructAtIndex(SolverIndex);
+		const FIKRigSolverBase* Solver = InstancedStruct->GetPtr<FIKRigSolverBase>();
+
+		FIKRigStructToView StructToView;
+		StructToView.Type = Solver->GetSolverSettingsType();
+		StructToView.MemoryProvider = MemoryProvider;
+		StructToView.Owner = AssetController->GetAsset();
+		StructToView.UniqueName = FName(Solver->GetNiceName().ToString());
 	
-	UIKRigStructViewer* StructViewer = AssetController->GetStructViewer();
-	StructViewer->SetStructToView(StructToView);
+		StructWrappers[Index]->Initialize(StructToView, FName("Settings"));
+	}
 	
-	ShowStructViewerInDetailsView(StructViewer);
+	ShowStructWrappersInDetailsView(StructWrappers);
 }
 
 void FIKRigEditorController::ShowAssetDetails() const
@@ -1057,30 +1205,60 @@ void FIKRigEditorController::ShowAssetDetails() const
 
 void FIKRigEditorController::ShowDetailsForElements(const TArray<TSharedPtr<FIKRigTreeElement>>& InItems) const
 {
-	if (!InItems.Num())
+	if (InItems.IsEmpty())
 	{
 		ShowAssetDetails();
 		return;
 	}
 
-	// edit the last selected element
-	const TSharedPtr<FIKRigTreeElement>& LastItem = InItems.Last();
-	switch (LastItem->ElementType)
+	auto FilterSameTypeAsFirst = [](const TArray<TSharedPtr<FIKRigTreeElement>>& InItems) -> TArray<TSharedPtr<FIKRigTreeElement>>
+		{
+			TArray<TSharedPtr<FIKRigTreeElement>> Result;
+
+			if (InItems.Num() == 0)
+			{
+				return Result;
+			}
+
+			const EIKRigTreeElementType FirstType = InItems[0]->ElementType;
+
+			for (const TSharedPtr<FIKRigTreeElement>& Item : InItems)
+			{
+				if (Item->ElementType == FirstType)
+				{
+					Result.Add(Item);
+				}
+			}
+
+			return Result;
+		};
+
+	// edit the last selected element (first in list) and all selected elements of that same type
+	TArray<TSharedPtr<FIKRigTreeElement>> ToEdit = FilterSameTypeAsFirst(InItems);
+	const TSharedPtr<FIKRigTreeElement>& LastSelected = InItems[0];
+	switch (LastSelected->ElementType)
 	{
-	case IKRigTreeElementType::BONE:
-		ShowDetailsForBone(LastItem->BoneName);
+	case EIKRigTreeElementType::BONE:
+		ShowDetailsForBone(LastSelected->BoneName); // multi-select not supported for bones
 		break;
 		
-	case IKRigTreeElementType::GOAL:
-		ShowDetailsForGoal(LastItem->GoalName);
+	case EIKRigTreeElementType::GOAL:
+		{
+			TArray<FName> GoalsToEdit;
+			for (const TSharedPtr<FIKRigTreeElement>& GoalToEdit : ToEdit)
+			{
+				GoalsToEdit.Add(GoalToEdit->GoalName);
+			}
+			ShowDetailsForGoals(GoalsToEdit);	
+		}
 		break;
 		
-	case IKRigTreeElementType::SOLVERGOAL:
-		ShowDetailsForGoalSettings(LastItem->EffectorGoalName, LastItem->EffectorIndex);
+	case EIKRigTreeElementType::GOAL_SETTINGS:
+		ShowDetailsForGoalSettings(ToEdit);
 		break;
 		
-	case IKRigTreeElementType::BONE_SETTINGS:
-		ShowDetailsForBoneSettings(LastItem->BoneSettingBoneName, LastItem->BoneSettingsSolverIndex);
+	case EIKRigTreeElementType::BONE_SETTINGS:
+		ShowDetailsForBoneSettings(ToEdit);
 		break;
 		
 	default:
@@ -1089,10 +1267,17 @@ void FIKRigEditorController::ShowDetailsForElements(const TArray<TSharedPtr<FIKR
 	}
 }
 
-void FIKRigEditorController::ShowStructViewerInDetailsView(UIKRigStructViewer* StructViewer) const
+void FIKRigEditorController::ShowStructWrappersInDetailsView(TArray<UIKRigStructWrapperBase*> InStructWrappers) const
 {
-	constexpr bool bForceRefresh = true; // must forcibly refresh because struct viewer is a recycled UObject
-	DetailsView->SetObject(StructViewer, bForceRefresh);
+	// convert to TArray<UObject*>
+	TArray<UObject*> Viewers;
+	for (UIKRigStructWrapperBase* StructWrapper : InStructWrappers)
+	{
+		Viewers.Add(StructWrapper);
+	}
+	
+	constexpr bool bForceRefresh = true; // must forcibly refresh because struct wrapper is a recycled UObject
+	DetailsView->SetObjects(Viewers, bForceRefresh);
 }
 
 void FIKRigEditorController::OnFinishedChangingDetails(const FPropertyChangedEvent& PropertyChangedEvent) const
@@ -1370,7 +1555,7 @@ void FIKRigEditorController::SetLastSelectedType(EIKRigSelectionType SelectionTy
 TObjectPtr<UIKRigBoneDetails> FIKRigEditorController::CreateBoneDetails(const TSharedPtr<FIKRigTreeElement const>& InBoneItem) const
 {
 	// ensure that the element is related to a bone
-	if (InBoneItem->ElementType != IKRigTreeElementType::BONE)
+	if (InBoneItem->ElementType != EIKRigTreeElementType::BONE)
 	{
 		return nullptr;
 	}
@@ -1382,6 +1567,33 @@ TObjectPtr<UIKRigBoneDetails> FIKRigEditorController::CreateBoneDetails(const TS
 	NewBoneDetails->AssetPtr = AssetController->GetAsset();
 	
 	return NewBoneDetails;
+}
+
+TArray<TSharedPtr<FIKRigTreeElement>> FIKRigEditorController::FilterByFirstItemType(
+	const TArray<TSharedPtr<FIKRigTreeElement>>& InItems,
+	TFunctionRef<TSubclassOf<UObject>(const TSharedPtr<FIKRigTreeElement>&)> GetTypeOfItem) const
+{
+	TArray<TSharedPtr<FIKRigTreeElement>> Out;
+	if (InItems.IsEmpty())
+	{
+		return Out;
+	}
+
+	// filter by first item type
+	TSubclassOf<UObject> RefType = GetTypeOfItem(InItems[0]);
+
+	// collect only items with the same type
+	Out.Reserve(InItems.Num());
+	for (const TSharedPtr<FIKRigTreeElement>& Item : InItems)
+	{
+		const TSubclassOf<UObject> ItemType = GetTypeOfItem(Item);
+		if (ItemType == RefType) 
+		{
+			Out.Add(Item);
+		}
+	}
+	
+	return Out;
 }
 
 #undef LOCTEXT_NAMESPACE

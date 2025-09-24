@@ -11,7 +11,7 @@ struct FIKRigGoal;
 
 #define UE_API IKRIG_API
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta=(UIWrapper="/Script/IKRigEditor.StretchLimbBoneSettingsWrapper"))
 struct FIKRigStretchLimbBoneSettings : public FIKRigBoneSettingsBase
 {
 	GENERATED_BODY()
@@ -45,7 +45,7 @@ enum class EStretchLimbRotationMode : uint8
 	OrientToGoal,
 };
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta=(UIWrapper="/Script/IKRigEditor.StretchLimbSettingsWrapper"))
 struct FIKRigStretchLimbSettings : public FIKRigSolverSettingsBase
 {
 	GENERATED_BODY()
@@ -187,4 +187,4 @@ private:
 	double InitialPoleVectorLenSq;
 };
 
-
+#undef UE_API

@@ -12,7 +12,7 @@
 #define UE_API IKRIG_API
 
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta=(UIWrapper="/Script/IKRigEditor.LimbSolverSettingsWrapper"))
 struct FIKRigLimbSolverSettings : public FLimbSolverSettings
 {
 	GENERATED_BODY()

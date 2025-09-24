@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "IKRigStructViewer.h"
 #include "StructUtils/InstancedStruct.h"
 #include "UObject/Object.h"
 
@@ -400,8 +401,9 @@ public:
 	// Optionally provide a runtime skeleton from an IKRigProcessor to get indices for a running instance (otherwise uses stored hierarchy in asset)
 	UE_API bool ValidateChain( const FName ChainName, const FIKRigSkeleton* OptionalSkeleton, TSet<int32>& OutChainIndices) const;
 
-	// a singleton wrapper to display structs in the details panel
-	UE_API UIKRigStructViewer* GetStructViewer();
+	// returns an array of wrappers to display structs in the details panel
+	// NOTE: these are recycled by the editor using this controller (assumes one editor per asset)
+	UE_API TArray<UIKRigStructWrapperBase*> GetStructWrappers(const int32 InNum, TSubclassOf<UIKRigStructWrapperBase> InType);
 
 private:
 
@@ -444,9 +446,10 @@ private:
 	UPROPERTY(transient)
 	TObjectPtr<UIKRigDefinition> Asset = nullptr;
 
-	// a dummy UObject to wrap UStructs for the details panel
+	// a pool of objects inheriting from UIKRigStructWrapperBase for editing various IK Rig struct types in a details view
+	// NOTE: pool contains a bucket per settings type
 	UPROPERTY(transient)
-	TObjectPtr<UIKRigStructViewer> StructViewer = nullptr;
+	FIKRigStructWrapperPool StructViewerPool;
 
 	// Static global map of assets to their associated controller
 	static UE_API TMap<UIKRigDefinition*, UIKRigController*> Controllers;

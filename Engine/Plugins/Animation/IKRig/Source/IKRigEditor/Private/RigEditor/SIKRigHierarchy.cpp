@@ -28,7 +28,7 @@
 static const FName IKRigElementColumnName(TEXT("ElementName"));
 static const FName IKRigChainColumnName(TEXT("RetargetChainName"));
 
-FIKRigTreeElement::FIKRigTreeElement(const FText& InKey, IKRigTreeElementType InType,
+FIKRigTreeElement::FIKRigTreeElement(const FText& InKey, EIKRigTreeElementType InType,
 									 const TSharedRef<FIKRigEditorController>& InEditorController)
 	: Key(InKey)
 	, ElementType(InType)
@@ -84,13 +84,13 @@ FName FIKRigTreeElement::GetChainName() const
 	
 	switch(ElementType)
 	{
-	case IKRigTreeElementType::BONE:
+	case EIKRigTreeElementType::BONE:
 		return AssetController->GetRetargetChainFromBone(BoneName, Skeleton);
-	case IKRigTreeElementType::BONE_SETTINGS:
+	case EIKRigTreeElementType::BONE_SETTINGS:
 		return AssetController->GetRetargetChainFromBone(BoneSettingBoneName, Skeleton);
-	case IKRigTreeElementType::GOAL:
+	case EIKRigTreeElementType::GOAL:
 		return AssetController->GetRetargetChainFromGoal(GoalName);
-	case IKRigTreeElementType::SOLVERGOAL:
+	case EIKRigTreeElementType::GOAL_SETTINGS:
 		return AssetController->GetRetargetChainFromGoal(EffectorGoalName);
 	default:
 		return NAME_None;
@@ -138,7 +138,7 @@ void SIKRigHierarchyItem::Construct(const FArguments& InArgs)
 	const FSlateBrush* Brush = FAppStyle::Get().GetBrush("SkeletonTree.Bone");
 	switch(TreeElement->ElementType)
 	{
-		case IKRigTreeElementType::BONE:
+		case EIKRigTreeElementType::BONE:
 			if (!HierarchyView.Pin()->IsElementExcludedBone(WeakTreeElement))
 			{
 				Brush = FAppStyle::Get().GetBrush("SkeletonTree.Bone");
@@ -148,13 +148,13 @@ void SIKRigHierarchyItem::Construct(const FArguments& InArgs)
 				Brush = FAppStyle::Get().GetBrush("SkeletonTree.BoneNonWeighted");
 			}
 			break;
-		case IKRigTreeElementType::BONE_SETTINGS:
+		case EIKRigTreeElementType::BONE_SETTINGS:
 			Brush = FIKRigEditorStyle::Get().GetBrush("IKRig.Tree.BoneWithSettings");
 			break;
-		case IKRigTreeElementType::GOAL:
+		case EIKRigTreeElementType::GOAL:
 			Brush = FIKRigEditorStyle::Get().GetBrush("IKRig.Tree.Goal");
 			break;
-		case IKRigTreeElementType::SOLVERGOAL:
+		case EIKRigTreeElementType::GOAL_SETTINGS:
 			Brush = FIKRigEditorStyle::Get().GetBrush("IKRig.Tree.Effector");
 			break;
 		default:
@@ -177,7 +177,7 @@ void SIKRigHierarchyItem::Construct(const FArguments& InArgs)
 		]
 	];
 	
-	if (TreeElement->ElementType == IKRigTreeElementType::BONE)
+	if (TreeElement->ElementType == EIKRigTreeElementType::BONE)
 	{
 		RowBox->AddSlot()
         .AutoWidth()
@@ -320,7 +320,7 @@ FReply SIKRigSkeletonRow::HandleDragDetected(const FGeometry& MyGeometry, const 
 	}
 
 	const TSharedPtr<FIKRigTreeElement> DraggedElement = SelectedItems[0];
-	if (DraggedElement->ElementType != IKRigTreeElementType::GOAL)
+	if (DraggedElement->ElementType != EIKRigTreeElementType::GOAL)
 	{
 		return FReply::Unhandled();
 	}
@@ -344,7 +344,7 @@ TOptional<EItemDropZone> SIKRigSkeletonRow::HandleCanAcceptDrop(
 	const TSharedPtr<FIKRigSkeletonDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FIKRigSkeletonDragDropOp>();
 	if (DragDropOp.IsValid())
 	{
-		if (TargetItem.Get()->ElementType == IKRigTreeElementType::BONE)
+		if (TargetItem.Get()->ElementType == EIKRigTreeElementType::BONE)
         {
         	ReturnedDropZone = EItemDropZone::BelowItem;	
         }
@@ -371,8 +371,8 @@ FReply SIKRigSkeletonRow::HandleAcceptDrop(
 	}
 
 	const FIKRigTreeElement& DraggedElement = *DragDropOp.Get()->Element.Pin().Get();
-	ensure(DraggedElement.ElementType == IKRigTreeElementType::GOAL);		// drag only supported for goals
-	ensure(TargetItem.Get()->ElementType == IKRigTreeElementType::BONE);	// drop only supported for bones
+	ensure(DraggedElement.ElementType == EIKRigTreeElementType::GOAL);		// drag only supported for goals
+	ensure(TargetItem.Get()->ElementType == EIKRigTreeElementType::BONE);	// drop only supported for bones
 
 	// re-parent the goal to a different bone
 	const UIKRigController* AssetController = Controller->AssetController;
@@ -510,7 +510,7 @@ void SIKRigHierarchy::Construct(const FArguments& InArgs, TSharedRef<FIKRigEdito
 
 void SIKRigHierarchy::AddSelectedItemFromViewport(
 	const FName& ItemName,
-	IKRigTreeElementType ItemType,
+	EIKRigTreeElementType ItemType,
 	const bool bReplace)
 {	
 	// nothing to add
@@ -527,13 +527,13 @@ void SIKRigHierarchy::AddSelectedItemFromViewport(
 		bool bIsBeingAdded = false;
 		switch (ItemType)
 		{
-		case IKRigTreeElementType::GOAL:
+		case EIKRigTreeElementType::GOAL:
 			if (ItemName == Item->GoalName)
 			{
 				bIsBeingAdded = true;
 			}
 			break;
-		case IKRigTreeElementType::BONE:
+		case EIKRigTreeElementType::BONE:
 			if (ItemName == Item->BoneName)
 			{
 				bIsBeingAdded = true;
@@ -669,25 +669,25 @@ bool SIKRigHierarchy::IsElementConnectedToSolver(TWeakPtr<FIKRigTreeElement> InT
 		return false; // not a valid solver index
 	}
 	
-	if (TreeElement->ElementType == IKRigTreeElementType::BONE)
+	if (TreeElement->ElementType == EIKRigTreeElementType::BONE)
 	{
 		// is this bone affected by this solver?
 		return Solver->IsBoneAffectedBySolver(TreeElement->BoneName, AssetController->GetIKRigSkeleton());
 	}
 
-	if (TreeElement->ElementType == IKRigTreeElementType::BONE_SETTINGS)
+	if (TreeElement->ElementType == EIKRigTreeElementType::BONE_SETTINGS)
 	{
 		// is this bone setting belonging to the solver?
 		return Solver->HasSettingsOnBone(TreeElement->BoneSettingBoneName);
 	}
 
-	if (TreeElement->ElementType == IKRigTreeElementType::GOAL)
+	if (TreeElement->ElementType == EIKRigTreeElementType::GOAL)
 	{
 		// is goal connected to the solver?
 		return AssetController->IsGoalConnectedToSolver(TreeElement->GoalName, SolverIndex);
 	}
 
-	if (TreeElement->ElementType == IKRigTreeElementType::SOLVERGOAL)
+	if (TreeElement->ElementType == EIKRigTreeElementType::GOAL_SETTINGS)
 	{
 		// is this an effector for this solver?
 		return TreeElement->EffectorIndex == SolverIndex;
@@ -716,7 +716,7 @@ bool SIKRigHierarchy::IsElementConnectedToAnySolver(TWeakPtr<FIKRigTreeElement> 
 
 bool SIKRigHierarchy::IsElementExcludedBone(TWeakPtr<FIKRigTreeElement> TreeElement)
 {
-	if (TreeElement.Pin()->ElementType != IKRigTreeElementType::BONE)
+	if (TreeElement.Pin()->ElementType != EIKRigTreeElementType::BONE)
 	{
 		return false;
 	}
@@ -892,7 +892,7 @@ void SIKRigHierarchy::HandleNewGoal() const
 	const TArray<TSharedPtr<FIKRigTreeElement>> SelectedItems = TreeView.Get()->GetSelectedItems();
 	for (const TSharedPtr<FIKRigTreeElement>& Item : SelectedItems)
 	{
-		if (Item->ElementType != IKRigTreeElementType::BONE)
+		if (Item->ElementType != EIKRigTreeElementType::BONE)
 		{
 			continue; // can only add goals to bones
 		}
@@ -921,7 +921,7 @@ bool SIKRigHierarchy::CanAddNewGoal() const
 	// can only add goals to selected bones
 	for (const TSharedPtr<FIKRigTreeElement>& Item : SelectedItems)
 	{
-		if (Item->ElementType != IKRigTreeElementType::BONE)
+		if (Item->ElementType != EIKRigTreeElementType::BONE)
 		{
 			return false;
 		}
@@ -952,7 +952,7 @@ bool SIKRigHierarchy::CanDeleteElement() const
 	// are all selected items goals, effectors or bone settings?
 	for (const TSharedPtr<FIKRigTreeElement>& Item : SelectedItems)
 	{
-		const bool bIsBone = Item->ElementType == IKRigTreeElementType::BONE;
+		const bool bIsBone = Item->ElementType == EIKRigTreeElementType::BONE;
 		if (bIsBone)
 		{
 			return false;
@@ -1069,15 +1069,17 @@ void SIKRigHierarchy::HandleSetRootBoneOnSolvers()
 	UIKRigController* AssetController = Controller->AssetController;
 	TArray<TSharedPtr<FSolverStackElement>> SelectedSolvers;
 	Controller->GetSelectedSolvers(SelectedSolvers);
-	int32 SolverToShow = 0;
+	TArray<int32> SolversToShow;
 	for (const TSharedPtr<FSolverStackElement>& Solver : SelectedSolvers)
 	{
-		AssetController->SetStartBone(RootBoneName, Solver->IndexInStack);
-		SolverToShow = Solver->IndexInStack;
+		if (AssetController->SetStartBone(RootBoneName, Solver->IndexInStack))
+		{
+			SolversToShow.Add(Solver->IndexInStack);
+		}
 	}
 
 	// show solver that had it's root bone updated
-	Controller->ShowDetailsForSolver(SolverToShow);
+	Controller->ShowDetailsForSolvers(SolversToShow);
 	
 	// show new icon when bone has settings applied
 	RefreshTreeView();
@@ -1131,15 +1133,17 @@ void SIKRigHierarchy::HandleSetEndBoneOnSolvers()
 	UIKRigController* AssetController = Controller->AssetController;
 	TArray<TSharedPtr<FSolverStackElement>> SelectedSolvers;
 	Controller->GetSelectedSolvers(SelectedSolvers);
-	int32 SolverToShow = 0;
+	TArray<int32> SolversToShow;
 	for (const TSharedPtr<FSolverStackElement>& Solver : SelectedSolvers)
 	{
-		AssetController->SetEndBone(RootBoneName, Solver->IndexInStack);
-		SolverToShow = Solver->IndexInStack;
+		if (AssetController->SetEndBone(RootBoneName, Solver->IndexInStack))
+		{
+			SolversToShow.Add(Solver->IndexInStack);
+		}
 	}
 
 	// show solver that had it's root bone updated
-	Controller->ShowDetailsForSolver(SolverToShow);
+	Controller->ShowDetailsForSolvers(SolversToShow);
 	
 	// show new icon when bone has settings applied
 	RefreshTreeView();
@@ -1197,19 +1201,15 @@ void SIKRigHierarchy::HandleAddBoneSettings()
 	UIKRigController* AssetController = Controller->AssetController;
 	TArray<TSharedPtr<FSolverStackElement>> SelectedSolvers;
 	Controller->GetSelectedSolvers(SelectedSolvers);
-	FName BoneNameForSettings;
-	int32 SolverIndex = INDEX_NONE;
 	for (const TSharedPtr<FIKRigTreeElement>& BoneItem : SelectedBones)
 	{
 		for (const TSharedPtr<FSolverStackElement>& Solver : SelectedSolvers)
 		{
 			AssetController->AddBoneSetting(BoneItem->BoneName, Solver->IndexInStack);
-			BoneNameForSettings = BoneItem->BoneName;
-			SolverIndex = Solver->IndexInStack;
         }
 	}
 
-	Controller->ShowDetailsForBoneSettings(BoneNameForSettings, SolverIndex);
+	Controller->ShowDetailsForBone(SelectedBones[0]->BoneName);
 
 	// show new icon when bone has settings applied
 	RefreshTreeView();
@@ -1509,7 +1509,7 @@ void SIKRigHierarchy::GetSelectedBones(TArray<TSharedPtr<FIKRigTreeElement>>& Ou
 	const TArray<TSharedPtr<FIKRigTreeElement>> SelectedItems = TreeView->GetSelectedItems();
 	for (const TSharedPtr<FIKRigTreeElement>& Item : SelectedItems)
 	{
-		if (Item->ElementType == IKRigTreeElementType::BONE)
+		if (Item->ElementType == EIKRigTreeElementType::BONE)
 		{
 			OutBoneItems.Add(Item);
         }
@@ -1533,7 +1533,7 @@ void SIKRigHierarchy::GetSelectedGoals(TArray<TSharedPtr<FIKRigTreeElement>>& Ou
 	TArray<TSharedPtr<FIKRigTreeElement>> SelectedItems = TreeView->GetSelectedItems();
 	for (const TSharedPtr<FIKRigTreeElement>& Item : SelectedItems)
 	{
-		if (Item->ElementType == IKRigTreeElementType::GOAL)
+		if (Item->ElementType == EIKRigTreeElementType::GOAL)
 		{
 			OutSelectedGoals.Add(Item);
 		}
@@ -1772,7 +1772,7 @@ void SIKRigHierarchy::RefreshTreeView(bool IsInitialSetup /*=false*/)
 		// create "Bone" tree element for this bone
 		const FName BoneName = Skeleton.BoneNames[BoneIndex];
 		const FText BoneDisplayName = FText::FromName(BoneName);
-		TSharedPtr<FIKRigTreeElement> BoneElement = MakeShared<FIKRigTreeElement>(BoneDisplayName, IKRigTreeElementType::BONE, ControllerRef);
+		TSharedPtr<FIKRigTreeElement> BoneElement = MakeShared<FIKRigTreeElement>(BoneDisplayName, EIKRigTreeElementType::BONE, ControllerRef);
 		BoneElement.Get()->BoneName = BoneName;
 		const int32 BoneElementIndex = AllElements.Add(BoneElement);
 		BoneTreeElementIndices.Add(BoneName, BoneElementIndex);
@@ -1815,7 +1815,7 @@ void SIKRigHierarchy::RefreshTreeView(bool IsInitialSetup /*=false*/)
 			
 			const FText SolverDisplayName = FText::FromString(AssetController->GetSolverUniqueName(SolverIndex));
 			const FText BoneSettingDisplayName = FText::Format(LOCTEXT("BoneSettings", "{0} bone settings."), SolverDisplayName);
-			TSharedPtr<FIKRigTreeElement> SettingsItem = MakeShared<FIKRigTreeElement>(BoneSettingDisplayName, IKRigTreeElementType::BONE_SETTINGS, ControllerRef);
+			TSharedPtr<FIKRigTreeElement> SettingsItem = MakeShared<FIKRigTreeElement>(BoneSettingDisplayName, EIKRigTreeElementType::BONE_SETTINGS, ControllerRef);
 			SettingsItem->BoneSettingBoneName = BoneName;
 			SettingsItem->BoneSettingsSolverIndex = SolverIndex;
 			AllElements.Add(SettingsItem);
@@ -1846,7 +1846,7 @@ void SIKRigHierarchy::RefreshTreeView(bool IsInitialSetup /*=false*/)
 			
 			// make new element for goal
 			const FText GoalDisplayName = FText::FromName(Goal->GoalName);
-			TSharedPtr<FIKRigTreeElement> GoalItem = MakeShared<FIKRigTreeElement>(GoalDisplayName, IKRigTreeElementType::GOAL, ControllerRef);
+			TSharedPtr<FIKRigTreeElement> GoalItem = MakeShared<FIKRigTreeElement>(GoalDisplayName, EIKRigTreeElementType::GOAL, ControllerRef);
 			GoalItem->GoalName = Goal->GoalName;
 			AllElements.Add(GoalItem);
 
@@ -1878,7 +1878,7 @@ void SIKRigHierarchy::RefreshTreeView(bool IsInitialSetup /*=false*/)
 				// make new element for effector
 				const FText SolverDisplayName = FText::FromString(AssetController->GetSolverUniqueName(SolverIndex));
 				const FText EffectorDisplayName = FText::Format(LOCTEXT("GoalSettingsForSolver", "{0} goal settings."), SolverDisplayName);
-				TSharedPtr<FIKRigTreeElement> EffectorItem = MakeShared<FIKRigTreeElement>(EffectorDisplayName, IKRigTreeElementType::SOLVERGOAL, ControllerRef);
+				TSharedPtr<FIKRigTreeElement> EffectorItem = MakeShared<FIKRigTreeElement>(EffectorDisplayName, EIKRigTreeElementType::GOAL_SETTINGS, ControllerRef);
 				EffectorItem->EffectorIndex = SolverIndex;
 				EffectorItem->EffectorGoalName = Goal->GoalName;
 				AllElements.Add(EffectorItem);

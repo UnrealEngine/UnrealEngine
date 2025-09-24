@@ -11,7 +11,7 @@
 
 #define UE_API IKRIG_API
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta=(UIWrapper="/Script/IKRigEditor.FBIKGoalSettingsWrapper"))
 struct FIKRigFBIKGoalSettings : public FIKRigGoalSettingsBase
 {
 	GENERATED_BODY()
@@ -55,7 +55,7 @@ struct FIKRigFBIKGoalSettings : public FIKRigGoalSettingsBase
 	int32 IndexInSolver = -1;
 };
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta=(UIWrapper="/Script/IKRigEditor.FBIKBoneSettingsWrapper"))
 struct FIKRigFBIKBoneSettings : public FIKRigBoneSettingsBase
 {
 	GENERATED_BODY()
@@ -141,7 +141,7 @@ struct FIKRigFBIKBoneSettings : public FIKRigBoneSettingsBase
 	}
 };
 
-USTRUCT(BlueprintType)
+USTRUCT(BlueprintType, meta=(UIWrapper="/Script/IKRigEditor.FBIKSettingsWrapper"))
 struct FIKRigFBIKSettings : public FIKRigSolverSettingsBase
 {
 	GENERATED_BODY()
