@@ -594,7 +594,7 @@ void FMultiEndpointHttpClient::ProcessRetryAttempts(uint32 TicketCount)
 					.Reason = TEXT("Canceled"),
 					.DurationMilliseconds = uint64(FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - Request.StartTime)),
 					.StatusCode = Request.StatusCode,
-					.RetryCount = Request.RetryCount,
+					.RetryCount = Request.RetryCount -1, // Reduce retry count by 1 as this retry attempt didn't really do anything
 					.HostIndex = Request.Host,
 					.bCanceled = true,
 					.CDNCacheStatus = Request.CDNCacheStatus
