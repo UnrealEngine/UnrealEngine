@@ -4,6 +4,7 @@
 #include "Modules/ModuleManager.h"
 #include "ControlRigEditorModule.h"
 #include "ControlRigBlueprintLegacy.h"
+#include "Editor/ControlRigViewportToolbarExtensionControlRig.h"
 #include "SBlueprintEditorToolbar.h"
 #include "Editor/ControlRigEditorMode.h"
 #include "SEnumCombo.h"
@@ -135,118 +136,6 @@
 #endif
 
 #define LOCTEXT_NAMESPACE "ControlRigEditor"
-
-namespace UE::ControlRigEditor::Private
-{
-TOptional<float> GetToolbarAxesScale()
-{
-	if (const UControlRigEditModeSettings* Settings = GetDefault<UControlRigEditModeSettings>())
-	{
-		return Settings->AxisScale;
-	}
-	return 0.0f;
-}
-
-void OnToolbarAxesScaleChanged(float InValue)
-{
-	if (UControlRigEditModeSettings* Settings = GetMutableDefault<UControlRigEditModeSettings>())
-	{
-		Settings->AxisScale = InValue;
-		Settings->SaveConfig();
-	}
-}
-
-FControlRigAssetInterfacePtr GetControlRigBlueprintFromContext(const UUnrealEdViewportToolbarContext* InContext)
-{
-	if (InContext)
-	{
-		if (TSharedPtr<SEditorViewport> Viewport = InContext->Viewport.Pin())
-		{
-			if (const TSharedPtr<FAnimationViewportClient>& AnimViewportClient =
-					StaticCastSharedPtr<FAnimationViewportClient>(Viewport->GetViewportClient()))
-			{
-#if WITH_RIGVMLEGACYEDITOR
-				// Check if we are editing UControlRigBlueprints, otherwise this is not a ControlRigEditor
-				if (const TArray<UObject*>* EditingObjects = AnimViewportClient->GetAssetEditorToolkit()->GetObjectsCurrentlyBeingEdited())
-				{
-					for (UObject* Object : *EditingObjects)
-					{
-						if (!Object->Implements<UControlRigAssetInterface>())
-						{
-							return nullptr;
-						}
-					}
-				}
-
-				if (AnimViewportClient->GetAssetEditorToolkit()->IsBlueprintEditor())
-				{
-					const TSharedRef<FBlueprintEditor>& BlueprintEditor =
-						StaticCastSharedRef<FBlueprintEditor>(AnimViewportClient->GetAssetEditorToolkit());
-
-					return BlueprintEditor->GetBlueprintObj();
-				}
-#endif
-				const TSharedRef<FControlRigEditor>& Editor =
-					StaticCastSharedRef<FControlRigEditor>(AnimViewportClient->GetAssetEditorToolkit());
-
-				return Editor->GetRigVMAssetInterface().GetObject();
-			}
-		}
-	}
-
-	return nullptr;
-}
-
-void FillControlRigMenu(UToolMenu* InMenu)
-{
-	if (const UUnrealEdViewportToolbarContext* const Context = InMenu->FindContext<UUnrealEdViewportToolbarContext>())
-	{
-		if (const FControlRigAssetInterfacePtr ControlRigBlueprint = GetControlRigBlueprintFromContext(Context))
-		{
-			FToolMenuSection& ControlRigSection = InMenu->FindOrAddSection("ControlRig", LOCTEXT("ControlRig_Label", "Control Rig"));
-			ControlRigSection.AddMenuEntry(FControlRigEditorCommands::Get().ToggleControlVisibility);
-			ControlRigSection.AddMenuEntry(FControlRigEditorCommands::Get().ToggleControlsAsOverlay);
-			ControlRigSection.AddMenuEntry(FControlRigEditorCommands::Get().ToggleDrawNulls);
-			ControlRigSection.AddMenuEntry(FControlRigEditorCommands::Get().ToggleDrawSockets);
-			ControlRigSection.AddMenuEntry(FControlRigEditorCommands::Get().ToggleDrawAxesOnSelection);
-
-			// Asset Axes Custom Widget
-			// clang-format off
-			TSharedRef<SWidget> AxesScaleEntryWidget = SNew(SBox)
-				.HAlign(HAlign_Right)
-				[
-					SNew(SBox)
-					.Padding(FMargin(4.0f, 0.0f, 0.0f, 0.0f))
-					.WidthOverride(100.0f)
-					[
-						SNew(SNumericEntryBox<float>)
-						.Font(FAppStyle::GetFontStyle(TEXT("MenuItem.Font")))
-						.AllowSpin(true)
-						.MinSliderValue(0.0f)
-						.MaxSliderValue(100.0f)
-						.Value_Static(&UE::ControlRigEditor::Private::GetToolbarAxesScale)
-						.OnValueChanged_Static(&UE::ControlRigEditor::Private::OnToolbarAxesScaleChanged)
-						.ToolTipText(LOCTEXT("ControlRigAxesScaleToolTip", "Scale of axes drawn for selected rig elements"))
-					]
-				];
-			// clang-format on
-
-			ControlRigSection.AddEntry(
-				FToolMenuEntry::InitWidget("AxesScale", AxesScaleEntryWidget, LOCTEXT("ControlRigAxesScale", "Axes Scale"))
-			);
-
-			// This entry only for Modular Rig
-			if (ControlRigBlueprint->IsModularRig())
-			{
-				FToolMenuSection& ModularRigSection =
-					InMenu->FindOrAddSection("ModularRig", LOCTEXT("ModularRig_Label", "Modular Rig"));
-				ModularRigSection.AddMenuEntry(FControlRigEditorCommands::Get().ToggleSchematicViewportVisibility);
-			}
-		}
-	}
-}
-
-} // namespace UE::ControlRigEditor::Private
 
 TAutoConsoleVariable<bool> CVarControlRigShowTestingToolbar(TEXT("ControlRig.Test.EnableTestingToolbar"), false, TEXT("When true we'll show the testing toolbar in Control Rig Editor."));
 TAutoConsoleVariable<bool> CVarShowSchematicPanelOverlay(TEXT("ControlRig.Preview.ShowSchematicPanelOverlay"), true, TEXT("When true we'll add an overlay to the persona viewport to show modular rig information."));
@@ -2921,38 +2810,7 @@ void FControlRigBaseEditor::HandleViewportCreated(const TSharedRef<class IPerson
 		ChangeShapeTransformNotificationOptions
 	);
 
-	if (UToolMenu* const Submenu = UToolMenus::Get()->ExtendMenu("AnimationEditor.ViewportToolbar.Show"))
-	{
-		FToolMenuSection& ControlRigSection = Submenu->FindOrAddSection(
-			"AnimViewportSceneElements", LOCTEXT("CharacterMenu_SceneElements", "Scene Elements")
-		);
-
-		ControlRigSection.AddDynamicEntry(
-			"ControlRigSubmenu",
-			FNewToolMenuSectionDelegate::CreateLambda(
-				[](FToolMenuSection& InSection)
-				{
-					if (UUnrealEdViewportToolbarContext* Context = InSection.FindContext<UUnrealEdViewportToolbarContext>())
-					{
-						const bool bIsControlRigEditor = !!UE::ControlRigEditor::Private::GetControlRigBlueprintFromContext(Context);
-
-						// This Submenu needs to be visible only for Control Rig Viewport Toolbars
-						if (bIsControlRigEditor)
-						{
-							InSection.AddSubMenu(
-								"ControlRigSubmenu",
-								LOCTEXT("ControlRigSubmenuLabel", "Control Rig"),
-								LOCTEXT("ControlRigSubmenuLabelToolTip", "Control Rig Options"),
-								FNewToolMenuChoice(
-									FNewToolMenuDelegate::CreateStatic(&UE::ControlRigEditor::Private::FillControlRigMenu)
-								)
-							);
-						}
-					}
-				}
-			)
-		);
-	}
+	UE::ControlRigEditor::PopulateControlRigViewportToolbarControlRigSubmenu("AnimationEditor.ViewportToolbar");
 
 	auto GetBorderColorAndOpacity = [this]()
 	{
