@@ -297,7 +297,7 @@ void FMediaThumbnailSection::Tick(const FGeometry& AllottedGeometry, const FGeom
 
 		// Logic for updating the "missing media texture" warning message.
 		if (!MediaSection->bUseExternalMediaPlayer				// Using external player has its own texture. (we can't check anyway)
-			&& !MediaSection->GetMediaSourceProxy().IsValid()	// Using a media source proxy will have its own texture.
+			&& !MediaSection->bHasMediaPlayerProxy				// Using a media player proxy will have its own texture.
 			&& MediaSection->MediaTexture == nullptr)			// Section texture is unspecified.
 		{
 			bDrawMissingMediaTextureWarning = true;
