@@ -8,6 +8,7 @@
 #include "AssetViewerSettings.h"
 #include "DataflowEditorStyle.h"
 #include "DetailCategoryBuilder.h"
+#include "Dataflow/AssetDefinition_DataflowAsset.h"
 #include "Dataflow/DataflowAdvancedPreviewDetailsTab.h"
 #include "Dataflow/DataflowAssetViewerSettingsCustomization.h"
 #include "Dataflow/DataflowDebugDrawComponent.h"
@@ -1191,6 +1192,24 @@ void FDataflowEditorToolkit::OnAssetsSavedAs(const TArray<UObject*>& SavedObject
 		// (Sadly this function is only called after the editor re-launches as part of the Save As process, so the editor is already open at this point.)
 		UPackageTools::ReloadPackages(PackagesToSave);
 	}
+}
+
+bool FDataflowEditorToolkit::ShouldReopenEditorForSavedAsset(const UObject* Asset) const
+{
+	// Do not re-open known dependent assets.
+	if (Asset->IsA<UDataflow>())
+	{
+		return UE::DataflowAssetDefinitionHelpers::CanOpenDataflowAssetInEditor(Asset);
+	}
+	if (Asset->IsA<UChaosCacheCollection>())
+	{
+		return false;
+	}
+	if (Asset->IsA<UGeometryCache>())
+	{
+		return false;
+	}
+	return true;
 }
 
 //~ End FBaseCharacterFXEditorToolkit overrides
