@@ -84,8 +84,8 @@ static FIoHash GetCacheKey(const FName& HostGroup, const FIoRelativeUrl Url, con
 	FIoHashBuilder HashBuilder;
 
 	TCHAR NameString[NAME_SIZE];
-	HostGroup.GetPlainNameString(NameString);
-	HashBuilder.Update(NameString, NAME_SIZE);
+	const uint32 NameLength = HostGroup.GetPlainNameString(NameString);
+	HashBuilder.Update(NameString, NameLength);
 	HashBuilder.Update(Url.ToString(), Url.Len());
 	
 	TConstArrayView<FAnsiString> HeadersView = Headers.ToArrayView();
