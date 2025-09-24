@@ -75,6 +75,12 @@ public:
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, AdvancedDisplay, Category="Ancillary", meta=(EditCondition="bCaptureAncillary", ClampMin="1", ClampMax="32"))
 	int32 MaxNumAncillaryFrameBuffer;
 
+	/**
+	 * If this is disabled, input will keep going even if we hit a timeout when waiting for a vertical interrupt from the card. 
+	 */
+	UPROPERTY(EditAnywhere, Category = "AJA")
+	bool bStopInputOnCardTimeout = true;
+
 public:
 	/** Capture Audio from the AJA source. */
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category="Audio")

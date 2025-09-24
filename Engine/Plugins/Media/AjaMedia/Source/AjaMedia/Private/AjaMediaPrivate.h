@@ -26,6 +26,7 @@ namespace AjaMediaOption
 	static const FName LogDropFrame("LogDropFrame");
 	static const FName EncodeTimecodeInTexel("EncodeTimecodeInTexel");
 	static const FName CaptureWithAutoCirculating("CaptureWithAutoCirculating");
+	static const FName StopOnTimeout("StopOnTimeout");
 	static const FName CaptureAncillary("CaptureAncillary");
 	static const FName CaptureAudio("CaptureAudio");
 	static const FName CaptureVideo("CaptureVideo");

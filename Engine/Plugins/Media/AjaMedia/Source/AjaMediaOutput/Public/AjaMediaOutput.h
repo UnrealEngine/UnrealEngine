@@ -52,6 +52,12 @@ public:
 	UPROPERTY(EditAnywhere, Category="AJA", meta=(DisplayName="Configuration"))
 	FMediaIOOutputConfiguration OutputConfiguration;
 
+	/**
+	 * If this is disabled, output will keep going even if we hit a timeout when waiting for a vertical interrupt from the card.
+	 */
+	UPROPERTY(EditAnywhere, Category = "AJA")
+	bool bStopOutputOnCardTimeout = true;
+
 public:
 	/**
 	 * The output of the Audio, Ancillary and/or video will be perform at the same time.

@@ -341,6 +341,13 @@ namespace AJA
 				bResult = Device->WaitForInputOrOutputInterrupt(Channel, 1, InterruptType);
 			}
 
+			if (!bResult && !SyncOption.bStopOnCardTimeout)
+			{
+				// If bStopOnCardTimeout is disabled, then we want sync to keep going if the SDK timeouts while waiting for a card interupt.
+				UE_LOG(LogAjaCore, Error, TEXT("SyncChannel: Was not able to wait for an interrupt signal on device %S for channel %d.\n"), GetDevice().GetDisplayName().c_str(), uint32_t(Channel) + 1);
+				bResult = true;
+			}
+
 			return bResult;
 		}
 

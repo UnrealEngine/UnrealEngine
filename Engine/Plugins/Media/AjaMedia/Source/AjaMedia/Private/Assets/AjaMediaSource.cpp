@@ -55,6 +55,10 @@ bool UAjaMediaSource::GetMediaOption(const FName& Key, bool DefaultValue) const
 	{
 		return bEncodeTimecodeInTexel;
 	}
+	if (Key == AjaMediaOption::StopOnTimeout)
+	{
+		return bStopInputOnCardTimeout;
+	}
 
 	return Super::GetMediaOption(Key, DefaultValue);
 }
