@@ -72,6 +72,11 @@ namespace EpicGames.UBA
 		TimeSpan TotalWallTime { get; }
 
 		/// <summary>
+		/// Peak memory used, requires a job object so will only be non-zero for Windows hosts.
+		/// </summary>
+		long PeakMemoryUsed { get; }
+
+		/// <summary>
 		/// UserData that was provided in EnqueueProcess
 		/// </summary>
 		object UserData { get; }
