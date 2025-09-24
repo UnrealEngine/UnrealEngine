@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Factories/Factory.h"
+
 #include "ProceduralVegetationFactory.generated.h"
 
 class UProceduralVegetation;
@@ -19,8 +20,12 @@ public:
 	virtual UObject* FactoryCreateNew(UClass* InClass, UObject* InParent, FName InName, EObjectFlags InFlags, UObject* InContext, FFeedbackContext* Warn) override;
 	virtual bool ShouldShowInNewMenu() const override { return true; }
 	virtual bool ConfigureProperties() override;
+	virtual FString GetDefaultNewAssetName() const override;
 
 private:
 	UPROPERTY()
 	TObjectPtr<UProceduralVegetation> SampleProceduralVegetation = nullptr;
+
+	UPROPERTY()
+	TOptional<FString> SampleName;
 };
