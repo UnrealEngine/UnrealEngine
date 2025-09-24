@@ -788,6 +788,11 @@ void FUserManagerEOS::OnEOSAuthLoginComplete(int32 LocalUserNum, const EOS_ELogi
 		Credentials.Type = TEXT("accountportal");
 		CallEOSAuthLogin(LocalUserNum, Credentials, true);
 	}
+	else if (Data->ResultCode == EOS_EResult::EOS_Auth_PinGrantPending)
+	{
+		FString PendingMessage = FString::Printf(TEXT("Login(%d) Auth attempt already pending (%s)"), LocalUserNum, *LexToString(Data->ResultCode));
+		UE_LOG_ONLINE(Warning, TEXT("%s"), *PendingMessage);
+	}
 	else
 	{
 		auto TriggerLoginFailure = [this, LocalUserNum, LoginResultCode = Data->ResultCode]()
