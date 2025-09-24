@@ -17293,7 +17293,11 @@ private:
             }
             else if (QualifierTypeType._Tag == ETypeTypesTag::NotType)
             {
-                if (Qualifier->GetNodeType() == EAstNodeType::Identifier_Module)
+                if (CExprIdentifierFunction* IdentifierFunction = AsNullable<CExprIdentifierFunction>(Qualifier))
+                {
+                    return SQualifier::LogicalScope(&IdentifierFunction->_Function); 
+                }
+                else if (Qualifier->GetNodeType() == EAstNodeType::Identifier_Module)
                 {
                     const CModule* Module = static_cast<const CExprIdentifierModule&>(*Qualifier).GetModule(*_Program);
                     if (ULANG_ENSUREF(Module, "Could not determine the module referred to by this qualifier."))
