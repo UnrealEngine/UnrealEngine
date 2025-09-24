@@ -4,6 +4,8 @@
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
+#include "Templates/TypeHash.h"
+
 #include "VerseVM/VVMRef.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMTask.h"
@@ -23,42 +25,50 @@ inline void VRestValue::SetTrailed(FAllocationContext Context, VValue NewValue)
 	Value.SetTrailed(Context, NewValue);
 }
 
-template <typename UnaryFunction>
-inline bool VRefRareData::AnyAwaitTask(UnaryFunction F) const
+template <typename FunctionType>
+bool FRefAwaiterHeader::AnyOf(const TSet<FRefAwaiter>& Set, FunctionType F) const
 {
-	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
-
-	TMap<VTask*, int32> Visited;
-	for (auto Last = AwaitTasks.GetData(), I = Last + AwaitTasks.Num(); I != Last; --I)
+	TArray<FSetElementId> ElementIds;
+	ElementIds.Reserve(Set.Num());
+	for (FSetElementId I = Next; I.IsValidId(); I = Set.Get(I).Next)
 	{
-		auto& [Task, AwaitPC] = *(I - 1);
-		if (!ContainsAwaitTask(*Task, *AwaitPC))
-		{
-			continue;
-		}
-		if (Visited.Contains(Task.Get()))
-		{
-			continue;
-		}
-		Visited.Emplace(Task.Get(), I - Last - 1);
+		ElementIds.Add(I);
 	}
-	for (auto Last = AwaitTasks.Num(), I = 0; I != Last; ++I)
+	for (FSetElementId ElementId : ElementIds)
 	{
-		auto& [Task, AwaitPC] = AwaitTasks[I];
-		if (!ContainsAwaitTask(*Task, *AwaitPC))
-		{
-			continue;
-		}
-		if (Visited[Task.Get()] != I)
-		{
-			continue;
-		}
-		if (F(*Task))
+		if (F(Set[ElementId]))
 		{
 			return true;
 		}
 	}
 	return false;
+}
+
+inline bool operator==(const FRefAwaiter& Left, const FRefAwaiter& Right)
+{
+	return Left.Task == Right.Task && Left.AwaitPC == Right.AwaitPC;
+}
+
+inline uint32 GetTypeHash(const FRefAwaiter& Arg)
+{
+	uint32 Result = 0;
+	Result = HashCombineFast(Result, GetTypeHash(Arg.Task));
+	Result = HashCombineFast(Result, PointerHash(Arg.AwaitPC));
+	return Result;
+}
+
+template <typename UnaryFunction>
+inline bool VRefRareData::AnyAwaitTask(UnaryFunction F) const
+{
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+	return AwaiterHeader.AnyOf(AwaiterBuffer, [&](const FRefAwaiter& Awaiter) {
+		AutoRTFM::UnreachableIfClosed("#jira SOL-8415");
+		if (!ContainsAwaitTask(*Awaiter.Task, *Awaiter.AwaitPC))
+		{
+			return false;
+		}
+		return F(*Awaiter.Task);
+	});
 }
 
 inline void VRef::Set(FAllocationContext Context, VValue NewValue)

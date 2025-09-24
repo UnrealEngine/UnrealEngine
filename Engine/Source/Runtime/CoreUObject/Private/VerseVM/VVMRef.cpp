@@ -6,6 +6,7 @@
 #include "VerseVM/Inline/VVMAbstractVisitorInline.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
+#include "VerseVM/Inline/VVMRefInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/Inline/VVMWriteBarrierInline.h"
 #include "VerseVM/VVMBytecodesAndCaptures.h"
@@ -36,24 +37,18 @@ void VRefRareData::VisitReferencesImpl(TVisitor& Visitor)
 		}
 	}
 	FCellUniqueLock Lock(Mutex);
-	TSet<VTask*> Visited;
-	for (auto Last = AwaitTasks.GetData(), I = Last + AwaitTasks.Num(); I != Last; --I)
+	for (auto I = AwaiterBuffer.CreateIterator(); I; ++I)
 	{
-		auto& [Task, AwaitPC] = *(I - 1);
-		bool ContainedTask;
-		if (ContainsAwaitTask(*Task, *AwaitPC) && (Visited.Add(Task.Get(), &ContainedTask), !ContainedTask))
+		if (ContainsAwaitTask(*I->Task, *I->AwaitPC))
 		{
-			Visitor.Visit(Task, TEXT("Tasks"));
+			Visitor.Visit(I->Task, TEXT("Tasks"));
 		}
 		else
 		{
-			AwaitPC = nullptr;
+			I->Detach(AwaiterBuffer, AwaiterHeader);
+			I.RemoveCurrent();
 		}
 	}
-	AwaitTasks.RemoveAll([](const auto& Arg) {
-		const auto& [Task, AwaitPC] = Arg;
-		return !AwaitPC;
-	});
 	Visitor.ReportNativeBytes(GetAllocatedSize());
 }
 
@@ -71,7 +66,20 @@ void VRefRareData::AddAwaitTask(FAccessContext Context, VTask& Task, const FOp& 
 {
 	FCellUniqueLock Lock(Mutex);
 	TNativeAllocationGuard NativeAllocationGuard{this};
-	AwaitTasks.Emplace(TWriteBarrier{Context, Task}, &AwaitPC);
+	FRefAwaiter Key{Context, Task, AwaitPC};
+	FSetElementId ElementId;
+	FRefAwaiter* Awaiter;
+	if (ElementId = AwaiterBuffer.FindId(Key); ElementId.IsValidId())
+	{
+		Awaiter = &AwaiterBuffer[ElementId];
+		Awaiter->Detach(AwaiterBuffer, AwaiterHeader);
+	}
+	else
+	{
+		ElementId = AwaiterBuffer.Emplace(::MoveTemp(Key));
+		Awaiter = &AwaiterBuffer[ElementId];
+	}
+	Awaiter->Attach(AwaiterBuffer, AwaiterHeader, ElementId);
 }
 
 bool VRefRareData::ContainsAwaitTask(const VTask& Task, const FOp& AwaitPC)
