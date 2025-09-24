@@ -1727,6 +1727,8 @@ enum class ECustomizableObjectVersions : int32
 
 	CompilationEarlyOutOnRepeatedParameters,
 
+	FixSkinWeightProfilesConversion,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };
