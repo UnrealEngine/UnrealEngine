@@ -10,7 +10,13 @@ public class ClothingSystemEditorInterface : ModuleRules
         PublicDependencyModuleNames.AddRange(
             new string[] {
                 "Core",
-                "CoreUObject",
+                "CoreUObject"
+            }
+        );
+
+        PrivateDependencyModuleNames.AddRange(
+            new string[] {
+                "ClothingSystemRuntimeInterface"
             }
         );
     }

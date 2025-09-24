@@ -18,8 +18,8 @@ namespace Chaos
 		// ISimulationEditorExtender Interface
 		virtual UClass* GetSupportedSimulationFactoryClass() override;
 		CHAOSCLOTHEDITOR_API virtual void ExtendViewportShowMenu(FMenuBuilder& MenuBuilder, TSharedRef<IPersonaPreviewScene> PreviewScene) override;
-		CHAOSCLOTHEDITOR_API virtual void DebugDrawSimulation(const IClothingSimulation* Simulation, USkeletalMeshComponent* OwnerComponent, FPrimitiveDrawInterface* PDI) override;
-		CHAOSCLOTHEDITOR_API virtual void DebugDrawSimulationTexts(const IClothingSimulation* Simulation, USkeletalMeshComponent* OwnerComponent, FCanvas* Canvas, const FSceneView* SceneView) override;
+		CHAOSCLOTHEDITOR_API virtual void DebugDrawSimulation(const IClothingSimulationInterface* Simulation, USkeletalMeshComponent* OwnerComponent, FPrimitiveDrawInterface* PDI) override;
+		CHAOSCLOTHEDITOR_API virtual void DebugDrawSimulationTexts(const IClothingSimulationInterface* Simulation, USkeletalMeshComponent* OwnerComponent, FCanvas* Canvas, const FSceneView* SceneView) override;
 		// End ISimulationEditorExtender Interface
 
 	private:
@@ -30,7 +30,7 @@ namespace Chaos
 		virtual FText GetSectionHeadingText() const;
 
 		/** Return the visualization object for the specified simulation. */
-		virtual const FClothVisualizationNoGC* GetClothVisualization(const IClothingSimulation* Simulation) const;
+		virtual const FClothVisualizationNoGC* GetClothVisualization(const IClothingSimulationInterface* Simulation) const;
 
 		/** Return whether or not - given the current enabled options - the simulation should be disabled. */
 		bool ShouldDisableSimulation() const;
