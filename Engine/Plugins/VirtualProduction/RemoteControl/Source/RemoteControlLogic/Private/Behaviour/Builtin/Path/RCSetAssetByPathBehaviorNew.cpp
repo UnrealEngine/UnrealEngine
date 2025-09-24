@@ -215,8 +215,8 @@ TArray<FRCSetAssetByPathBehaviorNewPathElement> URCSetAssetByPathBehaviorNew::Ge
 
 		if (PathPart.bIsInput)
 		{
-			PathElement.bIsController = true;
 			PathElement.Controller = nullptr;
+			PathElement.ControllerName = *PathPart.Path;
 
 			if (PathPart.Path.IsEmpty())
 			{
@@ -269,7 +269,6 @@ TArray<FRCSetAssetByPathBehaviorNewPathElement> URCSetAssetByPathBehaviorNew::Ge
 		{
 			PathElement.Path = PathPart.Path;
 			PathElement.Controller = nullptr;
-			PathElement.bIsController = false;
 		}
 
 		PathElement.Path.ReplaceCharInline(TCHAR('\\'), TCHAR('/'), ESearchCase::IgnoreCase);
