@@ -33,7 +33,7 @@ struct FElectraDecodersPlatformResourcesWindows::IDecoderPlatformResource
 	uint32 MaxHeight = 0;
 	uint32 MaxOutputBuffers = 0;
 
-	TSharedPtr<FElectraMediaDecoderOutputBufferPool_DX12> D3D12ResourcePool;
+	TSharedPtr<FElectraMediaDecoderOutputBufferPool_DX12, ESPMode::ThreadSafe> D3D12ResourcePool;
 };
 
 FElectraDecodersPlatformResourcesWindows::IDecoderPlatformResource* FElectraDecodersPlatformResourcesWindows::CreatePlatformVideoResource(void* InOwnerHandle, const TMap<FString, FVariant> InOptions)
@@ -168,7 +168,7 @@ static void TriggerDataCopy(TRefCountPtr<ID3D12GraphicsCommandList> D3DCmdList, 
 static bool SetupOutputTextureSampleFromDX12Resource(FString& OutErrorMessage, TSharedPtr<FElectraTextureSample, ESPMode::ThreadSafe> InOutTextureSampleToSetup,
 													 TRefCountPtr<ID3D12Device>& InD3D12Device, TRefCountPtr<ID3D12Resource> InResource, uint32 ResourcePitch,
 													 const FElectraDecoderOutputSync& OutputSync, const FIntPoint& InSampleDim, const Electra::FParamDict& InParamDict,
-													 TSharedPtr<FElectraMediaDecoderOutputBufferPool_DX12>& InOutD3D12ResourcePool,
+													 TSharedPtr<FElectraMediaDecoderOutputBufferPool_DX12, ESPMode::ThreadSafe>& InOutD3D12ResourcePool,
 													 uint32 MaxWidth, uint32 MaxHeight, uint32 MaxOutputBuffers)
 {
 	HRESULT Result;
@@ -324,7 +324,7 @@ static bool SetupOutputTextureSampleFromDX12Resource(FString& OutErrorMessage, T
 
 		if (!InOutTextureSampleToSetup->D3D12ResourcePool.IsValid() || !InOutTextureSampleToSetup->D3D12ResourcePool->IsCompatibleAsTexture(MaxOutputBuffers + kElectraDecoderPipelineExtraFrames, MaxWidth, MaxHeight, DXGIFmt))
 		{
-			InOutTextureSampleToSetup->D3D12ResourcePool = MakeShared<FElectraMediaDecoderOutputBufferPool_DX12>(InD3D12Device, MaxOutputBuffers + kElectraDecoderPipelineExtraFrames, MaxWidth, MaxHeight, DXGIFmt, D3D12_HEAP_TYPE_DEFAULT);
+			InOutTextureSampleToSetup->D3D12ResourcePool = MakeShared<FElectraMediaDecoderOutputBufferPool_DX12, ESPMode::ThreadSafe>(InD3D12Device, MaxOutputBuffers + kElectraDecoderPipelineExtraFrames, MaxWidth, MaxHeight, DXGIFmt, D3D12_HEAP_TYPE_DEFAULT);
 			if (!InOutTextureSampleToSetup->D3D12ResourcePool.IsValid())
 			{
 				OutErrorMessage = FString::Printf(TEXT("SetupOutputTextureSampleFromDX12Resource(): Could not allocate texture resource heap"));

@@ -315,7 +315,7 @@ private:
 		uint32 AllocSize = 0;
 		uint32 AllocBlockSize = 0;
 #if ELECTRA_MEDIAGPUBUFFER_DX12
-		mutable TSharedPtr<FElectraMediaDecoderOutputBufferPool_DX12> D3D12ResourcePool;
+		mutable TSharedPtr<FElectraMediaDecoderOutputBufferPool_DX12, ESPMode::ThreadSafe> D3D12ResourcePool;
 #endif
 	};
 	FBufferInstanceInfo InstanceBufferData[FVideoDecoderOutputHAPElectra::Buffer_Max];

@@ -105,7 +105,7 @@ public:
 	TRefCountPtr<ID3D12Resource> DecoderOutputResource;
 	TRefCountPtr<ID3D12CommandAllocator> D3DCmdAllocator;
 	TRefCountPtr<ID3D12GraphicsCommandList> D3DCmdList;
-	TSharedPtr<FElectraMediaDecoderOutputBufferPool_DX12> D3D12ResourcePool;
+	TSharedPtr<FElectraMediaDecoderOutputBufferPool_DX12, ESPMode::ThreadSafe> D3D12ResourcePool;
 
 	// CPU-side buffer
 	TSharedPtr<TArray64<uint8>, ESPMode::ThreadSafe> Buffer;
