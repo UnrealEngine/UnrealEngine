@@ -483,13 +483,6 @@ public:
 	// End WebRTC CVars
 
 	// Begin EditorStreaming CVars
-	static UE_API TAutoConsoleVariable<bool> CVarEditorStartOnLaunch;
-	UPROPERTY(config, EditAnywhere, Category = "EditorStreaming", meta = (
-		DisplayName = "Start On Launch",
-		ToolTip = "Start Editor Streaming as soon as the Unreal Editor is launched. Default: false"
-		))
-	bool EditorStartOnLaunch = false;
-
 	static UE_API TAutoConsoleVariable<bool> CVarEditorUseRemoteSignallingServer;
 	UPROPERTY(config, EditAnywhere, Category = "EditorStreaming", meta = (
 		DisplayName = "Use Remote Signalling Server",
@@ -497,9 +490,23 @@ public:
 		))
 	bool EditorUseRemoteSignallingServer = false;
 
+	static UE_API TAutoConsoleVariable<bool> CVarAutoStreamPIE;
+	UPROPERTY(config, EditAnywhere, Category = "EditorStreaming", meta = (
+		DisplayName = "Auto Stream Play In Editor",
+		ToolTip = "Automatically start streaming when playing in the editor. Default: true"
+		))
+	bool AutoStreamPlayInEditor = true;
+
+	static UE_API TAutoConsoleVariable<bool> CVarEditorStartOnLaunch;
+	UPROPERTY(config, EditAnywhere, Category = "EditorStreaming", meta = (
+		DisplayName = "Start Editor Streamer On Launch",
+		ToolTip = "Start Editor Streaming as soon as the Unreal Editor is launched. Default: false"
+		))
+	bool EditorStartOnLaunch = false;
+
 	static UE_API TAutoConsoleVariable<FString> CVarEditorSource;
 	UPROPERTY(config, EditAnywhere, Category = "EditorStreaming", meta = (
-		DisplayName = "Source",
+		DisplayName = "Editor Streamer Source",
 		ToolTip = "Editor PixelStreaming source. Supported values are `Editor`, `LevelEditorViewport`. Default: Editor"
 		))
 	EPixelStreaming2EditorStreamTypes EditorSource = EPixelStreaming2EditorStreamTypes::Editor;

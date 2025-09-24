@@ -208,6 +208,7 @@ static const TSet<TPair<FString, FString>> GetCmdArg = {
 	{ "PixelStreaming2.WebRTC.VideoPacing.MaxDelay", "WebRTCVideoPacingMaxDelay" },
 	{ "PixelStreaming2.WebRTC.VideoPacing.Factor", "WebRTCVideoPacingFactor" },
 	{ "PixelStreaming2.Editor.StartOnLaunch", "EditorStartOnLaunch" },
+	{ "PixelStreaming2.Editor.AutoStreamPIE", "AutoStreamPlayInEditor" },
 	{ "PixelStreaming2.Editor.UseRemoteSignallingServer", "EditorUseRemoteSignallingServer" },
 	{ "PixelStreaming2.HMD.Enable", "HMDEnable" },
 	{ "PixelStreaming2.HMD.MatchAspectRatio", "HMDMatchAspectRatio" },
@@ -538,6 +539,12 @@ TAutoConsoleVariable<bool> UPixelStreaming2PluginSettings::CVarEditorStartOnLaun
 	TEXT("PixelStreaming2.Editor.StartOnLaunch"),
 	false,
 	TEXT("Start Editor Streaming as soon as the Unreal Editor is launched. Default: false"),
+	ECVF_Default);
+
+TAutoConsoleVariable<bool> UPixelStreaming2PluginSettings::CVarAutoStreamPIE(
+	TEXT("PixelStreaming2.Editor.AutoStreamPIE"),
+	true,
+	TEXT("Automatically start streaming when playing in the editor. Default: true"),
 	ECVF_Default);
 
 TAutoConsoleVariable<bool> UPixelStreaming2PluginSettings::CVarEditorUseRemoteSignallingServer(
