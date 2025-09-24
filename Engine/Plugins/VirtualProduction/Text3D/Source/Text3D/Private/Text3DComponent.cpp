@@ -255,6 +255,22 @@ void UText3DComponent::OnComponentTransformed(USceneComponent*, EUpdateTransform
 	}
 }
 
+#if WITH_EDITOR
+void UText3DComponent::PostEditChangeOwner()
+{
+	// Refresh nested component tree in editor after user duplication to force subcomponents to register/attach
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)->bool
+	{
+		if (AActor* TextActor = GetOwner())
+		{
+			TextActor->PostEditChange();
+		}
+
+		return false;
+	}));
+}
+#endif
+
 void UText3DComponent::OnRegister()
 {
 	Super::OnRegister();
@@ -350,6 +366,15 @@ void UText3DComponent::PostEditImport()
 	Super::PostEditImport();
 	CleanupRenderer();
 	RequestUpdate(EText3DRendererFlags::All);
+}
+
+void UText3DComponent::PostDuplicate(bool bInDuplicateForPIE)
+{
+	Super::PostDuplicate(bInDuplicateForPIE);
+
+#if WITH_EDITOR
+	PostEditChangeOwner();
+#endif
 }
 
 #if WITH_EDITOR
@@ -1162,6 +1187,10 @@ void UText3DComponent::OnTextRendererClassChanged()
 	{
 		constexpr bool bImmediate = true;
 		RequestUpdate(EText3DRendererFlags::All, bImmediate);
+
+#if WITH_EDITOR
+		PostEditChangeOwner();
+#endif
 	}
 }
 
