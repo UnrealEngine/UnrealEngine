@@ -371,7 +371,6 @@ uint32 FRayTracingShaderBindingTable::GetNumGeometrySegments() const
 
 uint32 FRayTracingShaderBindingTable::GetMaxAllocatedStaticSegmentCount() const
 {
-	ensure(bStaticAllocationsLocked);
 	return StaticRangeAllocator.GetMaxSize() / NumShaderSlotsPerGeometrySegment;
 }
 
