@@ -832,7 +832,8 @@ TArray<FAssetData> UIKRetargetBatchOperation::DuplicateAndRetarget(
 	const FString& Replace,
 	const FString& Prefix,
 	const FString& Suffix,
-	const bool bIncludeReferencedAssets)
+	const bool bIncludeReferencedAssets,
+	const bool bOverwriteExistingFiles)
 {
 	// fill the context with all the data needed to run a batch retarget
 	FIKRetargetBatchOperationContext Context;
@@ -851,6 +852,7 @@ TArray<FAssetData> UIKRetargetBatchOperation::DuplicateAndRetarget(
 	Context.NameRule.ReplaceFrom = Search;
 	Context.NameRule.ReplaceTo = Replace;
 	Context.bIncludeReferencedAssets = bIncludeReferencedAssets;
+	Context.bOverwriteExistingFiles = bOverwriteExistingFiles;
 
 	// actually run the batch operation
 	UIKRetargetBatchOperation* BatchOperation = NewObject<UIKRetargetBatchOperation>();
