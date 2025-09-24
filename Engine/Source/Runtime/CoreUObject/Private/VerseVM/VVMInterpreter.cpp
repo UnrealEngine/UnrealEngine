@@ -2742,15 +2742,26 @@ class AUTORTFM_DISABLE FInterpreter
 
 		if (VNativeConstructorWrapper* ObjectWrapper = ObjectOperand.DynamicCast<VNativeConstructorWrapper>())
 		{
-			if (VNativeStruct* NativeStruct = ObjectWrapper->WrappedObject().DynamicCast<VNativeStruct>())
+			VValue Object = ObjectWrapper->WrappedObject();
+			bool bArchetype;
+			if (UObject* NativeObject = Object.ExtractUObject())
 			{
-				if (NativeStruct->Misc2 & VCell::ArchetypeTag)
-				{
-					VValue OutgoingOperand = GetOperand(Op.Outgoing);
-					DEF(Op.Dest, OutgoingOperand);
-					DEF(Op.Incoming, ObjectOperand);
-					return {FOpResult::Return};
-				}
+				bArchetype = NativeObject->HasAnyFlags(RF_ClassDefaultObject | RF_DefaultSubObject);
+			}
+			else if (VNativeStruct* NativeStruct = ObjectWrapper->WrappedObject().DynamicCast<VNativeStruct>())
+			{
+				bArchetype = NativeStruct->Misc2 & VCell::ArchetypeTag;
+			}
+			else
+			{
+				V_DIE("Unexpected wrapped object");
+			}
+			if (bArchetype)
+			{
+				VValue OutgoingOperand = GetOperand(Op.Outgoing);
+				DEF(Op.Dest, OutgoingOperand);
+				DEF(Op.Incoming, ObjectOperand);
+				return {FOpResult::Return};
 			}
 		}
 
