@@ -152,12 +152,13 @@ namespace Metasound::Frontend
 			FNodeClassRegistryTransaction::ETransactionType TransactionType = FNodeClassRegistryTransaction::ETransactionType::NodeRegistration;
 			UE::Tasks::FTask Task;
 			FTopLevelAssetPath AssetPath;
+			int32 RegistrationTaskID = 0;
 		};
 
 		void BuildAndRegisterGraphFromDocument(const FMetasoundFrontendDocument& InDocument, const FProxyDataCache& InProxyDataCache, FNodeClassInfo&& InNodeClassInfo, const FTopLevelAssetPath& AssetPath, TArrayView<const FGuid> InPageOrder);
 
 		void AddRegistrationTask(const FGraphRegistryKey& InKey, FActiveRegistrationTaskInfo&& TaskInfo);
-		void RemoveRegistrationTask(const FGraphRegistryKey& InKey, FNodeClassRegistryTransaction::ETransactionType TransactionType);
+		void RemoveRegistrationTask(const FGraphRegistryKey& InKey, int32 InRegistrationTaskID, FNodeClassRegistryTransaction::ETransactionType TransactionType);
 
 		// Adds reference to document's owning UObject to internal ObjectReferencer,
 		// indicating async registration/unregistration task(s) are depending on it.
@@ -220,6 +221,7 @@ namespace Metasound::Frontend
 		mutable FTransactionallySafeCriticalSection ObjectReferencerCriticalSection;
 
 		UE::Tasks::FPipe AsyncRegistrationPipe;
+		int32 RegistrationTaskCntr = 0;
 		TMap<FNodeClassRegistryKey, TArray<FActiveRegistrationTaskInfo>> ActiveRegistrationTasks;
 		TUniquePtr<INodeClassRegistry::IObjectReferencer> ObjectReferencer;
 	};
