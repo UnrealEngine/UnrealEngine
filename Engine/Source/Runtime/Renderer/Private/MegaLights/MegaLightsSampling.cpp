@@ -127,6 +127,11 @@ class FGenerateLightSamplesCS : public FGlobalShader
 			return false;
 		}
 
+		if (PermutationVector.Get<FReferenceMode>() && !MegaLights::ShouldCompileShadersForReferenceMode(Parameters.Platform))
+		{
+			return false;
+		}
+
 		return MegaLights::ShouldCompileShaders(Parameters.Platform);
 	}
 
@@ -310,7 +315,7 @@ void FMegaLightsViewContext::GenerateSamples(
 {
 	RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, bReferenceMode, "Pass%d", ShadingPassIndex);
 
-	const bool bDebugPass = bDebug && MegaLights::IsDebugEnabledForShadingPass(ShadingPassIndex);
+	const bool bDebugPass = bDebug && MegaLights::IsDebugEnabledForShadingPass(ShadingPassIndex, View.GetShaderPlatform());
 	MegaLightsParameters.MegaLightsStateFrameIndex = FirstPassStateFrameIndex + ShadingPassIndex;
 
 	// Generate new candidate light samples

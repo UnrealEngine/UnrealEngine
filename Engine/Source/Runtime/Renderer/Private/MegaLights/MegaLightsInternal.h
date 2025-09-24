@@ -121,7 +121,7 @@ namespace MegaLights
 	bool UseWaveOps(EShaderPlatform ShaderPlatform);
 	EPixelFormat GetLightingDataFormat();
 
-	bool IsDebugEnabledForShadingPass(int32 ShadingPassIndex);
+	bool IsDebugEnabledForShadingPass(int32 ShadingPassIndex, EShaderPlatform InPlatform);
 	int32 GetDebugMode(EMegaLightsInput Input);
 
 	FIntPoint GetNumSamplesPerPixel2d(EMegaLightsInput InputType);
