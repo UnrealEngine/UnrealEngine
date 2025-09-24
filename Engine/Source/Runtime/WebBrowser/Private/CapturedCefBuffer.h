@@ -11,9 +11,9 @@
 #include "Rendering/DrawElements.h"
 
 #if UE_WITH_CAPTURED_CEF_BUFFER
-#include "Engine/Texture2D.h"
 #include "UObject/StrongObjectPtrTemplates.h"
 #include "Styling/SlateBrush.h"
+class UTexture2D;
 #endif
 
 #include "CapturedCefBuffer.generated.h"

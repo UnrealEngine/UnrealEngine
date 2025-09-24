@@ -5,6 +5,7 @@
 
 
 #if UE_WITH_CAPTURED_CEF_BUFFER
+#include "Engine/Texture2D.h"
 #include "Runtime/Engine/Public/TextureResource.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Styling/StyleColors.h"
