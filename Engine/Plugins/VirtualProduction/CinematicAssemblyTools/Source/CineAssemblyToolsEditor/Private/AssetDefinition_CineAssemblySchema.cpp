@@ -34,10 +34,20 @@ const FSlateBrush* UAssetDefinition_CineAssemblySchema::GetThumbnailBrush(const 
 {
 	if (UCineAssemblySchema* CineAssemblySchema = Cast<UCineAssemblySchema>(InAssetData.GetAsset()))
 	{
-		if (CineAssemblySchema->ThumbnailImage)
+		FCineAssemblyToolsStyle& Style = FCineAssemblyToolsStyle::Get();
+
+		// Get the thumbnail brush associated with this schema asset
+		const FName ThumbnailBrushName = Style.GetThumbnailBrushNameForSchema(CineAssemblySchema->SchemaName);
+		const FSlateBrush* ThumbnailBrush = Style.GetBrush(ThumbnailBrushName);
+
+		// If no thumbnail brush exists yet for this schema, create a new one
+		if (!ThumbnailBrush || ThumbnailBrush == Style.GetDefaultBrush())
 		{
-			return CineAssemblySchema->GetThumbnailBrush();
+			Style.SetThumbnailBrushTextureForSchema(CineAssemblySchema->SchemaName, CineAssemblySchema->ThumbnailImage);
+			ThumbnailBrush = Style.GetBrush(ThumbnailBrushName);
 		}
+
+		return ThumbnailBrush;
 	}
 
 	return FCineAssemblyToolsStyle::Get().GetBrush("ClassThumbnail.CineAssemblySchema");

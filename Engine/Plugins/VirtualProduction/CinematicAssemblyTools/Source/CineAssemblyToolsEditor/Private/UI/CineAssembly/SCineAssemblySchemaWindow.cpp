@@ -1379,6 +1379,11 @@ void SCineAssemblySchemaWindow::OnSchemaPropertiesChanged(const FPropertyChanged
 			CineAssemblyNamingTokens->AddMetadataToken(MetadataDesc.Key);
 		}
 	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UCineAssemblySchema, ThumbnailImage))
+	{
+		// Update the schema's thumbnail brush in the style set to use the new thumbnail image
+		FCineAssemblyToolsStyle::Get().SetThumbnailBrushTextureForSchema(SchemaToConfigure->SchemaName, SchemaToConfigure->ThumbnailImage);
+	}
 }
 
 FReply SCineAssemblySchemaWindow::OnCreateAssetClicked()

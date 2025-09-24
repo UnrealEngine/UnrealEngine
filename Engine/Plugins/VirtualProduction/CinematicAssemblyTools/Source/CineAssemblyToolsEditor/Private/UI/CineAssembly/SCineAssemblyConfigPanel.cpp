@@ -2,6 +2,7 @@
 
 #include "SCineAssemblyConfigPanel.h"
 
+#include "AssetToolsModule.h"
 #include "CineAssemblyNamingTokens.h"
 #include "CineAssemblyToolsStyle.h"
 #include "IStructureDetailsView.h"
@@ -161,11 +162,7 @@ TSharedRef<SWidget> SCineAssemblyConfigPanel::MakeDetailsWidget()
 								.Padding(0.0f, 0.0f, 8.0f, 0.0f)
 								[
 									SNew(SImage)
-										.Image_Lambda([this]()
-											{
-												const UCineAssemblySchema* Schema = CineAssemblyToConfigure->GetSchema();
-												return Schema ? Schema->GetThumbnailBrush() : FCineAssemblyToolsStyle::Get().GetBrush("Thumbnails.Schema");
-											})
+										.Image(this, &SCineAssemblyConfigPanel::GetSchemaThumbnail)
 								]
 
 							+ SHorizontalBox::Slot()
@@ -223,6 +220,26 @@ bool SCineAssemblyConfigPanel::IsCustomRowVisible(FName RowName, FName ParentNam
 		return false;
 	}
 	return true;
+}
+
+const FSlateBrush* SCineAssemblyConfigPanel::GetSchemaThumbnail() const
+{
+	if (const UCineAssemblySchema* Schema = CineAssemblyToConfigure->GetSchema())
+	{
+		// Find the thumbnail brush associated with the selected schema
+		FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
+		TSharedPtr<IAssetTypeActions> AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(UCineAssemblySchema::StaticClass()).Pin();
+
+		if (AssetTypeActions)
+		{
+			const FAssetData AssetData = FAssetData(Schema);
+			const FName AssetClassName = AssetData.AssetClassPath.GetAssetName();
+
+			return AssetTypeActions->GetThumbnailBrush(AssetData, AssetClassName);
+		}
+	}
+
+	return FCineAssemblyToolsStyle::Get().GetBrush("ClassThumbnail.CineAssemblySchema");
 }
 
 TSharedRef<SWidget> SCineAssemblyConfigPanel::MakeHierarchyWidget()

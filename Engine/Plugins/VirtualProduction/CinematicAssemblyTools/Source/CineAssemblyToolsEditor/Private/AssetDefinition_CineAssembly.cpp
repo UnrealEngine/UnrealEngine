@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AssetDefinition_CineAssembly.h"
+#include "AssetToolsModule.h"
 #include "CineAssembly.h"
 #include "CineAssemblyToolsStyle.h"
 
@@ -61,11 +62,19 @@ const FSlateBrush* UAssetDefinition_CineAssembly::GetThumbnailBrush(const FAsset
 {
 	if (const UCineAssembly* const CineAssembly = Cast<UCineAssembly>(InAssetData.GetAsset()))
 	{
-		if (const UCineAssemblySchema* Schema = CineAssembly->GetSchema())
+		const UCineAssemblySchema* Schema = CineAssembly->GetSchema();
+		if (Schema && Schema->ThumbnailImage)
 		{
-			if (Schema->ThumbnailImage)
+			// Use the thumbnail brush associated with the schema
+			FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
+			TSharedPtr<IAssetTypeActions> AssetTypeActions = AssetToolsModule.Get().GetAssetTypeActionsForClass(UCineAssemblySchema::StaticClass()).Pin();
+
+			if (AssetTypeActions)
 			{
-				return Schema->GetThumbnailBrush();
+				const FAssetData AssetData = FAssetData(Schema);
+				const FName AssetClassName = AssetData.AssetClassPath.GetAssetName();
+
+				return AssetTypeActions->GetThumbnailBrush(AssetData, AssetClassName);
 			}
 		}
 	}

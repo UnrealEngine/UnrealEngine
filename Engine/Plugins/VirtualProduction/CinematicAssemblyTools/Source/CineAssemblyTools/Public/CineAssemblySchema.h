@@ -65,17 +65,10 @@ public:
 	virtual void PostInitProperties() override;
 	virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	virtual void PostLoad() override;
-
-#if WITH_EDITOR
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
-#endif
 	//~ End UObject overrides
 
 	/** Get the unique ID of this schema */
 	CINEASSEMBLYTOOLS_API FGuid GetSchemaGuid() const;
-
-	/** Returns the thumbnail brush used by this schema */
-	CINEASSEMBLYTOOLS_API const FSlateBrush* GetThumbnailBrush() const;
 
 	/** Whether or not this schema can be renamed */
 	CINEASSEMBLYTOOLS_API bool SupportsRename() const;
@@ -84,10 +77,6 @@ public:
 	/** Renames the underlying schema asset */
 	CINEASSEMBLYTOOLS_API void RenameAsset(const FString& InNewName);
 #endif
-
-private:
-	/** Updates the thumbnail brush resource */
-	void UpdateThumbnailBrush();
 
 public:
 	/** The schema name, which will be used by assemblies made from this schema as their "assembly type" */
@@ -148,15 +137,6 @@ private:
 	UPROPERTY(AssetRegistrySearchable, meta = (IgnoreForMemberInitializationTest))
 	FGuid SchemaGuid;
 
-	/** Slate brush used to actually render the thumbnail image */
-	TSharedPtr<FSlateBrush> ThumbnailBrush;
-
-	/** Whether the thumbnail brush needs to be updated */
-	bool bThumbnailPendingReset = false;
-
 	/** Whether the schema asset supports renaming */
 	bool bSupportsRename = false;
-
-	/** Asset path of the default thumbnail to use for schema assets */
-	static const FSoftObjectPath DefaultThumbnailPath;
 };
