@@ -25,8 +25,7 @@ public class CustomizableObject : ModuleRules
 			//"ClothingSystemEditor",
 			"UMG",
 			"ImageCore",
-			"TraceLog",
-			"MeshDescription"
+			"TraceLog"
 		]);
 
         PublicDependencyModuleNames.AddRange([
