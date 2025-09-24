@@ -628,6 +628,8 @@ void ANavigationData::CancelBuild()
 
 void ANavigationData::OnNavigationBoundsChanged()
 {
+	UE_LOG(LogNavigation, Log, TEXT("%hs %s"), __FUNCTION__, *GetNameSafe(this));
+	
 	// Create generator if it wasn't yet
 	if (NavDataGenerator.Get() == nullptr)
 	{
