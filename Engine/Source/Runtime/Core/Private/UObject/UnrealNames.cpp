@@ -4437,7 +4437,7 @@ void FNameEntry::DebugDump(FOutputDevice& Out) const
 	{
 		TCHAR Buffer[NAME_SIZE];
 		GetName(Buffer);
-		Out.Logf(Buffer);
+		Out.Log(Buffer);
 	}
 }
 
