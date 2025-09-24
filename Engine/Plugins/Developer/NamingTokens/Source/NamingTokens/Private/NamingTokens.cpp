@@ -11,6 +11,10 @@
 #include "Internationalization/Regex.h"
 #include "UObject/Package.h"
 
+#if WITH_EDITOR
+#include "Editor.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NamingTokens)
 
 #define LOCTEXT_NAMESPACE "NamingTokens"
@@ -23,6 +27,36 @@ void UNamingTokens::PostInitProperties()
 {
 	UObject::PostInitProperties();
 	CreateDefaultTokens();
+}
+
+UWorld* UNamingTokens::GetWorld() const
+{
+#if WITH_EDITOR
+	if (GEditor)
+	{
+		if (const FWorldContext* PIEWorldContext = GEditor->GetPIEWorldContext())
+		{
+			return PIEWorldContext->World();
+		}
+
+		return GEditor->GetEditorWorldContext(false).World();
+	}
+
+	if (IsValid(GWorld))
+	{
+		return GWorld;
+	}
+#endif
+
+	for (const FWorldContext& WorldContext : GEngine->GetWorldContexts())
+	{
+		if (WorldContext.WorldType == EWorldType::Game)
+		{
+			return WorldContext.World();
+		}
+	}
+
+	return nullptr;
 }
 
 void UNamingTokens::Validate() const

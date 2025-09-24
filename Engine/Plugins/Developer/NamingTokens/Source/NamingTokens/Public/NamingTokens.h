@@ -22,6 +22,7 @@ public:
 	UE_API UNamingTokens();
 
 	UE_API virtual void PostInitProperties() override;
+	UE_API virtual UWorld* GetWorld() const override;
 
 	/** Validate internal values including namespace and token keys. */
 	UE_API void Validate() const;
