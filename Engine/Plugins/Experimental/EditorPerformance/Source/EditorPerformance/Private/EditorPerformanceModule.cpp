@@ -608,8 +608,12 @@ void FEditorPerformanceModule::UpdateKPIs(float InDeltaTime)
 		KPIRegistry.SetKPIValue(PIEStallRateKPI, StallRate);
 	}
 
+	DebugForceKPIIntoBadStateIfNeeded();
+
 	static TArray<FGuid> RecordedKPIEvent;
 	
+	const bool bGoodStateBefore = RecordedKPIEvent.IsEmpty();
+
 	// Check for KPIs that have exceeded their value
 	for (FKPIValues::TConstIterator It(GetKPIRegistry().GetKPIValues()); It; ++It)
 	{
@@ -648,7 +652,12 @@ void FEditorPerformanceModule::UpdateKPIs(float InDeltaTime)
 		}
 	}
 
-	DebugForceKPIIntoBadStateIfNeeded();
+	const bool bGoodStateAfter = RecordedKPIEvent.IsEmpty();
+
+	if (bGoodStateBefore != bGoodStateAfter)
+	{
+		OnPerformanceStateChanged.Broadcast();
+	}
 }
 
 void FEditorPerformanceModule::DebugForceKPIIntoBadStateIfNeeded()

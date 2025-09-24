@@ -108,10 +108,11 @@ void SEditorPerformanceStatusBarWidget::Construct(const FArguments& InArgs)
 			.OnClicked(FOnClicked::CreateStatic(&SEditorPerformanceStatusBarWidget::ViewPerformanceReport_Clicked))
 		];
 
-	RegisterActiveTimer(5.0f, FWidgetActiveTimerDelegate::CreateSP(this, &SEditorPerformanceStatusBarWidget::UpdateState));
+	FEditorPerformanceModule& EditorPerfModule = FModuleManager::LoadModuleChecked<FEditorPerformanceModule>("EditorPerformance");
+	EditorPerfModule.GetOnPerformanceStateChanged().AddSP(this, &SEditorPerformanceStatusBarWidget::UpdateState);
 }
 
-EActiveTimerReturnType SEditorPerformanceStatusBarWidget::UpdateState(double InCurrentTime, float InDeltaTime)
+void SEditorPerformanceStatusBarWidget::UpdateState()
 {
 	EditorPerformanceState = EEditorPerformanceState::Good;
 	EditorPerformanceStateMessage = LOCTEXT("ToolTipMessageGood", "Nothing to report.");
@@ -121,8 +122,6 @@ EActiveTimerReturnType SEditorPerformanceStatusBarWidget::UpdateState(double InC
 	const UEditorPerformanceSettings* EditorPerformanceSettings = GetDefault<UEditorPerformanceSettings>();
 
 	WarningCount = 0;
-	
-	EditorPerfModule.UpdateKPIs(InDeltaTime);
 
 	FText NotificationTitle;
 
@@ -272,8 +271,6 @@ EActiveTimerReturnType SEditorPerformanceStatusBarWidget::UpdateState(double InC
 		NotificationItem->SetCompletionState(SNotificationItem::CS_None);
 		NotificationItem->ExpireAndFadeout();
 	}
-
-	return EActiveTimerReturnType::Continue;
 }
 
 const FSlateBrush* SEditorPerformanceStatusBarWidget::GetStatusIcon() const

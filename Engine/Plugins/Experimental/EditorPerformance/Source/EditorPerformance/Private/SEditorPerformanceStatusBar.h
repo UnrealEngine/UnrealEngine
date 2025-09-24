@@ -36,7 +36,7 @@ private:
 	const FSlateBrush*				GetStatusIcon() const;
 	const FSlateBrush*				GetStatusBadgeIcon() const;
 	FText							GetStatusToolTipText() const;
-	EActiveTimerReturnType			UpdateState(double InCurrentTime, float InDeltaTime);
+	void							UpdateState();
 	
 	TSharedPtr<SNotificationItem>	NotificationItem;
 	EEditorPerformanceState			EditorPerformanceState= EEditorPerformanceState::Good;

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Delegates/Delegate.h"
 #include "Engine/EngineTypes.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
@@ -58,18 +59,21 @@ public:
 	UE_API bool IsHotLocalCacheCase() const;
 	UE_API FEditorPerformanceModule::EEditorState GetEditorState() const;
 
+	DECLARE_EVENT(FEditorPerformanceModule, FPerformanceStateChangedEvent);
+	UE_API FPerformanceStateChangedEvent& GetOnPerformanceStateChanged() { return OnPerformanceStateChanged; }
+
 private:
-	UE_API TSharedRef<SDockTab> CreatePerformanceReportTab(const FSpawnTabArgs& Args);	
+	TSharedRef<SDockTab> CreatePerformanceReportTab(const FSpawnTabArgs& Args);	
 	TWeakPtr<SDockTab> PerformanceReportTab;
 
-	UE_API void InitializeEditor();
-	UE_API void TerminateEditor();
+	void InitializeEditor();
+	void TerminateEditor();
 
-	UE_API void InitializeKPIs();
-	UE_API void TerminateKPIs();
+	void InitializeKPIs();
+	void TerminateKPIs();
 
-	UE_API void HeartBeatCallback();
-	UE_API void HitchSamplerCallback();
+	void HeartBeatCallback();
+	void HitchSamplerCallback();
 
 	void DebugForceKPIIntoBadStateIfNeeded();
 
@@ -78,6 +82,9 @@ private:
 	FKPIRegistry					KPIRegistry;
 	TMap<FString,FKPIProfile>		KPIProfiles;
 	FString							KPIProfileName=TEXT("Default");
+
+	FPerformanceStateChangedEvent	OnPerformanceStateChanged;
+
 	FDateTime						LoadMapStartTime;
 	FDateTime						PIEStartTime;
 	FDateTime						PIEEndTime;
