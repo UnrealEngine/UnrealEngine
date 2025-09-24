@@ -275,7 +275,7 @@ void UEditorTransformGizmoContextObject::UpdateGizmo(const TArray<FEditorViewpor
 	// create a new one
 	if (UTransformGizmo* TransformGizmo = UE::EditorTransformGizmoUtil::GetDefaultTransformGizmo(ToolManager))
 	{
-		TransformGizmo->SetVisibility(Swapped ? UEditorInteractiveGizmoManager::UsesNewTRSGizmos() : false);
+		TransformGizmo->SetVisibility(Swapped ? ModeTools->UsesViewportITF() : false);
 	}
 }
 

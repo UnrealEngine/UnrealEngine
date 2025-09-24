@@ -13,6 +13,7 @@
 #include "EditorDragTools/EditorDragToolBehaviorTarget.h"
 #include "EditorInteractiveGizmoManager.h"
 #include "Misc/AxisDisplayInfo.h"
+#include "EditorModeManager.h"
 
 #define LOCTEXT_NAMESPACE "MouseDeltaTracker"
 
@@ -218,7 +219,7 @@ void FMouseDeltaTracker::StartTracking(FEditorViewportClient* InViewportClient, 
 	const bool MiddleMouseButtonDown = InViewportClient->Viewport->KeyState(EKeys::MiddleMouseButton);
 
 	constexpr bool bAllowWidgetManipulationWithNewTRSGizmo = false;
-	const bool bUsesNewGizmo = UEditorInteractiveGizmoManager::UsesNewTRSGizmos();
+	const bool bUsesNewGizmo = InViewportClient->GetModeTools()->UsesViewportITF();
 
 	const bool bAllowWidgetManipulation = !bUsesNewGizmo || bAllowWidgetManipulationWithNewTRSGizmo;
 

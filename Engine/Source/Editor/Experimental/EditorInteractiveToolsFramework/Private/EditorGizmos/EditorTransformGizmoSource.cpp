@@ -105,7 +105,7 @@ bool UEditorTransformGizmoSource::CanInteract(const EViewportContext InViewportC
 			bool bUseLegacyWidget = (WidgetMode == UE::Widget::WM_TranslateRotateZ || WidgetMode == UE::Widget::WM_2D);
 			if (!bUseLegacyWidget)
 			{
-				bUseLegacyWidget = !UEditorInteractiveGizmoManager::UsesNewTRSGizmos();
+				bUseLegacyWidget = !ModeTools.UsesViewportITF();
 			}
 			return !bUseLegacyWidget;
 		}

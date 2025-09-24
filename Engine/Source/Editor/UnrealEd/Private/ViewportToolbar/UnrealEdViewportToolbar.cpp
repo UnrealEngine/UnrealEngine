@@ -9,6 +9,7 @@
 #include "Editor/EditorPerformanceSettings.h"
 #include "EditorViewportClient.h"
 #include "EditorViewportCommands.h"
+#include "EditorModeManager.h"
 #include "Engine/GameViewportClient.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "GPUSkinCache.h"
@@ -1062,19 +1063,22 @@ FToolMenuEntry CreateTransformsSubmenu()
 													);
 													UnnamedSection.AddEntry(LocalCoords);
 
-													if (UEditorInteractiveGizmoManager::UsesNewTRSGizmos())
+													if (TSharedPtr<FEditorViewportClient> Client = UUnrealEdViewportToolbarContext::GetEditorViewportClient(InSubmenu))
 													{
-														FToolMenuEntry ParentCoords = FToolMenuEntry::InitMenuEntry(
-															FEditorViewportCommands::Get().RelativeCoordinateSystem_Parent
-														);
-														UnnamedSection.AddEntry(ParentCoords);
-
-														if (UEditorInteractiveGizmoManager::IsExplicitModeEnabled())
+														if (FEditorModeTools* ModeTools = Client->GetModeTools(); ModeTools && ModeTools->UsesViewportITF())
 														{
-															FToolMenuEntry ExplicitCoords = FToolMenuEntry::InitMenuEntry(
-															   FEditorViewportCommands::Get().RelativeCoordinateSystem_Explicit
-														   );
-														   UnnamedSection.AddEntry(ExplicitCoords);
+															FToolMenuEntry ParentCoords = FToolMenuEntry::InitMenuEntry(
+																FEditorViewportCommands::Get().RelativeCoordinateSystem_Parent
+															);
+															UnnamedSection.AddEntry(ParentCoords);
+
+															if (UEditorInteractiveGizmoManager::IsExplicitModeEnabled())
+															{
+																FToolMenuEntry ExplicitCoords = FToolMenuEntry::InitMenuEntry(
+																   FEditorViewportCommands::Get().RelativeCoordinateSystem_Explicit
+															   );
+															   UnnamedSection.AddEntry(ExplicitCoords);
+															}
 														}
 													}
 												}

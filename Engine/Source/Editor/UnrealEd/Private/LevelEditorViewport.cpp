@@ -3279,7 +3279,7 @@ bool FLevelEditorViewportClient::InputWidgetDelta(FViewport* InViewport, EAxisLi
 				const bool MiddleMouseButtonDown = InViewport->KeyState(EKeys::MiddleMouseButton);
 
 				// Some functionality can be skipped if new gizmos and ITF drag tools are active
-				const bool bUseLegacyGizmoDragTools = !(UEditorInteractiveGizmoManager::UsesNewTRSGizmos() && UE::Editor::DragTools::UseEditorDragTools());
+				const bool bUseLegacyGizmoDragTools = !(ModeTools->UsesViewportITF() && UE::Editor::DragTools::UseEditorDragTools());
 
 				// If duplicate dragging . . .
 				if (IsAltPressed() && (LeftMouseButtonDown || RightMouseButtonDown) && bUseLegacyGizmoDragTools)
@@ -3346,7 +3346,7 @@ bool FLevelEditorViewportClient::InputWidgetDelta(FViewport* InViewport, EAxisLi
 
 				// We do not want actors updated if we are holding down the middle mouse button.
 				// enable MMB for New TRS Gizmos
-				const bool bEnableMMB = UEditorInteractiveGizmoManager::UsesNewTRSGizmos() ? !bDraggingByHandle : false;
+				const bool bEnableMMB = ModeTools->UsesViewportITF() ? !bDraggingByHandle : false;
 				
 				if(!MiddleMouseButtonDown || bEnableMMB)
 				{
@@ -3391,7 +3391,7 @@ bool FLevelEditorViewportClient::InputWidgetDelta(FViewport* InViewport, EAxisLi
 				ModeTools->SnappedLocation += Drag;
 
 				const bool CameraFollowsGizmo = GetViewportNavigationHelper()->bCameraFollowsGizmo;
-				if ((IsShiftPressed() && !UEditorInteractiveGizmoManager::UsesNewTRSGizmos()) || CameraFollowsGizmo)
+				if ((IsShiftPressed() && !ModeTools->UsesViewportITF()) || CameraFollowsGizmo)
 				{
 					bApplyCameraSpeedScaleByDistance = false;
 					FVector CameraDelta( Drag );

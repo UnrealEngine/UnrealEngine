@@ -188,6 +188,7 @@ int32 EditorInit( IEngineLoop& EngineLoop )
 	if (!Internal::EditorModeToolsSingleton.IsValid())
 	{
 		Internal::EditorModeToolsSingleton = MakeShared<FEditorModeTools>();
+		Internal::EditorModeToolsSingleton->SetSupportsViewportITF(true);
 	}
 
 	// Initialize the misc editor

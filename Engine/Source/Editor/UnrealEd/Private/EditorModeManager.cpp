@@ -145,8 +145,7 @@ void FEditorModeTools::LoadConfig(void)
 	if (CoordinateSystem == COORD_Parent || CoordinateSystem == COORD_Explicit)
 	{
 		// parent mode is only supported with new trs gizmos for now
-		const bool bUseNewGizmo = UEditorInteractiveGizmoManager::UsesNewTRSGizmos();
-		if (!bUseNewGizmo)
+		if (!UsesViewportITF())
 		{
 			CoordSystemAsInt = static_cast<int32>(COORD_Local);
 		}
@@ -2072,6 +2071,16 @@ bool FEditorModeTools::IsOperationSupportedForCurrentAsset(EAssetOperation InOpe
 UModeManagerInteractiveToolsContext* FEditorModeTools::GetInteractiveToolsContext() const
 {
 	return InteractiveToolsContext;
+}
+
+bool FEditorModeTools::UsesViewportITF() const
+{
+	return bViewportITF && UEditorInteractiveGizmoManager::UsesNewTRSGizmos();
+}
+
+void FEditorModeTools::SetSupportsViewportITF(bool bIsSupported)
+{
+	bViewportITF = bIsSupported;
 }
 
 IGizmoStateTarget* FEditorModeTools::GetGizmoStateTarget()
