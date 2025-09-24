@@ -40,7 +40,8 @@ UPVOutputSettings::UPVOutputSettings()
 	{
 		static FString DefaultMeshName = "ProceduralVegetationOutput";
 		static FString DefaultAssetPath = "/Game/ProceduralVegetation/";
-		ExportSettings.Initialize(DefaultAssetPath, DefaultMeshName);
+		static FString DefaultWindSettingsPath = "/ProceduralVegetationEditor/SampleAssets/WindSettings/DefaultTreeWindSettings.DefaultTreeWindSettings";
+		ExportSettings.Initialize(DefaultAssetPath, DefaultMeshName, DefaultWindSettingsPath);
 	}
 }
 

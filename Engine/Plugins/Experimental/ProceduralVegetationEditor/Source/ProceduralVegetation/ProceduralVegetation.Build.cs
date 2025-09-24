@@ -11,6 +11,7 @@ namespace UnrealBuildTool.Rules
 			PublicDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"DynamicWind"
 				});
 
 			PrivateDependencyModuleNames.AddRange(
@@ -32,8 +33,7 @@ namespace UnrealBuildTool.Rules
 					"SkeletalMeshDescription",
 					"StaticMeshDescription",
 					"ModelingComponents",
-					"PCG",
-					"DynamicWind"// ... add private dependencies that you statically link with here ...	
+					"PCG", // ... add private dependencies that you statically link with here ...	
 				}
 			);
 			
