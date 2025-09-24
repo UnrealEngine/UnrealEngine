@@ -177,8 +177,21 @@ void FFastGeoSkinnedMeshComponentBase::DestroyMeshObject()
 {
 	if (MeshObject)
 	{
-		MeshObject->ReleaseResources();
-		BeginCleanup(MeshObject);
+		if (IsInGameThread() || IsInParallelGameThread())
+		{
+			MeshObject->ReleaseResources();
+			BeginCleanup(MeshObject);
+		}
+		else
+		{
+			// MeshObject->ReleaseResources() needs to be called from the game thread
+			AsyncTask(ENamedThreads::GameThread, [MeshObject = MeshObject]()
+			{
+				MeshObject->ReleaseResources();
+				BeginCleanup(MeshObject);
+			});
+		}
+
 		MeshObject = nullptr;
 	}
 }
