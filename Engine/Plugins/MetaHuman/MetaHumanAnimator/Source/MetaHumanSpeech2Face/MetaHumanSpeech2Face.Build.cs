@@ -54,7 +54,8 @@ public class MetaHumanSpeech2Face : ModuleRules
 			"LevelSequence",
 			"AssetRegistry",
 			"MetaHumanCore",
-			"SignalProcessing"
+			"SignalProcessing",
+			"MetaHumanCoreTech",
 		});
 
 		if (Target.bBuildEditor == true)

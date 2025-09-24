@@ -72,7 +72,7 @@ void FMetaHumanAudioBaseLiveLinkSubject::SetError(const FString& InErrorMessage)
 	AudioSource->SetError(InErrorMessage);
 }
 
-void FMetaHumanAudioBaseLiveLinkSubject::SetMood(const ERealtimeAudioDrivenAnimationMood& InMood, float InMoodIntensity)
+void FMetaHumanAudioBaseLiveLinkSubject::SetMood(const EAudioDrivenAnimationMood& InMood, float InMoodIntensity)
 {
 	RealtimeAudioSolver->SetMood(InMood);
 	RealtimeAudioSolver->SetMoodIntensity(InMoodIntensity);

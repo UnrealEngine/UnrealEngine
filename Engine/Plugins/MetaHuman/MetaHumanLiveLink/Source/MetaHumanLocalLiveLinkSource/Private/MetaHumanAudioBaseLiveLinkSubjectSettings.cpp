@@ -56,7 +56,7 @@ void UMetaHumanAudioBaseLiveLinkSubjectSettings::GetMoodIntensity(float& OutMood
 	OutMoodIntensity = MoodIntensity;
 }
 
-void UMetaHumanAudioBaseLiveLinkSubjectSettings::SetMood(ERealtimeAudioDrivenAnimationMood InMood)
+void UMetaHumanAudioBaseLiveLinkSubjectSettings::SetMood(EAudioDrivenAnimationMood InMood)
 {
 	Mood = InMood;
 
@@ -64,7 +64,7 @@ void UMetaHumanAudioBaseLiveLinkSubjectSettings::SetMood(ERealtimeAudioDrivenAni
 	AudioSubject->SetMood(Mood, MoodIntensity);
 }
 
-void UMetaHumanAudioBaseLiveLinkSubjectSettings::GetMood(ERealtimeAudioDrivenAnimationMood& OutMood) const
+void UMetaHumanAudioBaseLiveLinkSubjectSettings::GetMood(EAudioDrivenAnimationMood& OutMood) const
 {
 	OutMood = Mood;
 }
