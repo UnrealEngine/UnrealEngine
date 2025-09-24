@@ -158,7 +158,7 @@ static TAutoConsoleVariable<bool> CVarOpenXRAlphaInvertPass(
 
 static TAutoConsoleVariable<bool> CVarOpenXRFrameSynthesis(
 	TEXT("xr.OpenXRFrameSynthesis"),
-	1,
+	0,
 	TEXT("If true and supported via XR_EXT_frame_synthesis or XR_FB_space_warp, enable and submit motion vector and motion vector depth swapchains for frame synthesis.\n")
 	TEXT("Currently only supported when using the Vulkan mobile renderer, using mobile multi-view, and r.Velocity.DirectlyRenderOpenXRMotionVectors=True.\n")
 	TEXT("Because normal velocity rendering is disabled when r.Velocity.DirectlyRenderOpenXRMotionVectors=True, temporal anti-aliasing and motion blur will be automatically disabled."),
