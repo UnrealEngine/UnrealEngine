@@ -220,6 +220,7 @@ public:
 #endif
 	
 	void PushDescriptorUpdates();
+	void InsertComputeMemoryBarrier();
 	
 	enum class EPhase
 	{

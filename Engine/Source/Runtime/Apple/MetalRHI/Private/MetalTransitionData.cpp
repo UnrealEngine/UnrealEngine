@@ -54,7 +54,7 @@ void FMetalTransitionData::EndResourceTransitions(FMetalCommandEncoder& CurrentE
 
 		checkf(Info.AccessAfter != ERHIAccess::Unknown, TEXT("Transitioning a resource to an unknown state is not allowed."));
 
-		UAVBarrier = UAVBarrier || EnumHasAnyFlags(Info.AccessBefore, ERHIAccess::UAVCompute) || EnumHasAnyFlags(Info.AccessAfter, ERHIAccess::UAVCompute);
+		UAVBarrier = UAVBarrier || EnumHasAnyFlags(Info.AccessBefore, ERHIAccess::UAVMask) || EnumHasAnyFlags(Info.AccessAfter, ERHIAccess::UAVMask);
 		
 		switch (Info.Type)
 		{
@@ -132,9 +132,14 @@ void FMetalRHICommandContext::RHIEndTransitions(TArrayView<const FRHITransition*
 	
 	if (UAVBarrier)
 	{
-		if (CurrentEncoder.IsComputeCommandEncoderActive())
-		{
-			CurrentEncoder.GetComputeCommandEncoder()->memoryBarrier(MTL::BarrierScopeBuffers | MTL::BarrierScopeTextures);
-		}
+		InsertComputeMemoryBarrier();
+	}
+}
+
+void FMetalRHICommandContext::InsertComputeMemoryBarrier()
+{
+	if (CurrentEncoder.IsComputeCommandEncoderActive())
+	{
+		CurrentEncoder.GetComputeCommandEncoder()->memoryBarrier(MTL::BarrierScopeBuffers | MTL::BarrierScopeTextures);
 	}
 }
