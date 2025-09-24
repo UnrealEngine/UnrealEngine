@@ -128,14 +128,10 @@ struct FVertexFactoryInput
 	uint VertexId : SV_VertexID;
 };
 
-#if SUPPORT_GPUSKIN_PASSTHROUGH
-uint bIsGPUSkinPassThrough;
-#endif
-
 bool IsGPUSkinPassThrough()
 {
 	#if SUPPORT_GPUSKIN_PASSTHROUGH
-		return bIsGPUSkinPassThrough;
+		return LocalVF.bIsGPUSkinPassThrough;
 	#else
 		return false;
 	#endif

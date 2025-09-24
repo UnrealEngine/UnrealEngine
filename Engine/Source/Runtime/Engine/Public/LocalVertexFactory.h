@@ -20,6 +20,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FLocalVertexFactoryUniformShaderParameters,
 	SHADER_PARAMETER(FIntVector4,VertexFetch_Parameters)
 	SHADER_PARAMETER(int32, PreSkinBaseVertexIndex)
 	SHADER_PARAMETER(uint32,LODLightmapDataIndex)
+	SHADER_PARAMETER(uint32,bIsGPUSkinPassThrough)
 	SHADER_PARAMETER_SRV(Buffer<float2>, VertexFetch_TexCoordBuffer)
 	SHADER_PARAMETER_SRV(Buffer<float>, VertexFetch_PositionBuffer)
 	SHADER_PARAMETER_SRV(Buffer<float>, VertexFetch_PreSkinPositionBuffer)
@@ -164,6 +165,11 @@ public:
 		return UniformBuffer.GetReference();
 	}
 
+	inline const bool IsGPUSkinPassThrough() const
+	{
+		return bGPUSkinPassThrough;
+	}
+
 #if WITH_EDITORONLY_DATA
 	virtual bool IsCoarseProxyMesh() const override { return Data.bIsCoarseProxy; }
 
@@ -245,8 +251,6 @@ class FLocalVertexFactoryShaderParameters : public FLocalVertexFactoryShaderPara
 {
 	DECLARE_EXPORTED_TYPE_LAYOUT(FLocalVertexFactoryShaderParameters, ENGINE_API, NonVirtual);
 public:
-	void Bind(const FShaderParameterMap& ParameterMap);
-
 	void GetElementShaderBindings(
 		const FSceneInterface* Scene,
 		const FSceneView* View,
@@ -258,7 +262,4 @@ public:
 		FMeshDrawSingleShaderBindings& ShaderBindings,
 		FVertexInputStreamArray& VertexStreams
 	) const; 
-
-private:
-	LAYOUT_FIELD(FShaderParameter, IsGPUSkinPassThrough);
 };
