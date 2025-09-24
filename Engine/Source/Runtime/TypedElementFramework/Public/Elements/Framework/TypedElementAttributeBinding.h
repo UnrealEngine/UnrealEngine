@@ -110,7 +110,7 @@ namespace UE::Editor::DataStorage
 		 * @param InDefaultValue The default value to be used when the column isn't present on a row\
 		 */
 		template <typename DataType, TDataColumnType ColumnType, typename FunctionType>
-			requires Private::AttributeBinderInvocable<FunctionType, DataType>
+			requires DataStorage::Private::AttributeBinderInvocable<FunctionType, DataType>
 		auto BindData(DataType ColumnType::* InVariable, FunctionType&& InConverter, const DataType& InDefaultValue = DataType());
 
 		/**
@@ -123,7 +123,7 @@ namespace UE::Editor::DataStorage
 		 * @return A TAttribute bound to the row, column pair specified
 		 */
 		template <typename DataType, TDynamicColumnTemplate ColumnType, typename FunctionType>
-			requires Private::AttributeBinderInvocable<FunctionType, DataType>
+			requires DataStorage::Private::AttributeBinderInvocable<FunctionType, DataType>
 		auto BindData(const FName& InIdentifier, DataType ColumnType::* InVariable, FunctionType&& InConverter, const DataType& InDefaultValue = DataType());
 
 		/**
@@ -148,7 +148,7 @@ namespace UE::Editor::DataStorage
 		 * @return A TAttribute bound to the row, column pair specified
 		 */
 		template <TDataColumnType ColumnType, typename FunctionType>
-			requires Private::AttributeBinderColumnInvocable<FunctionType, ColumnType>
+			requires DataStorage::Private::AttributeBinderColumnInvocable<FunctionType, ColumnType>
 		auto BindColumn(FunctionType&& InConverter);
 		
 		/**
@@ -175,7 +175,7 @@ namespace UE::Editor::DataStorage
 		 * @return A TAttribute bound to the row, column pair specified
 		 */
 		template <typename FunctionType>
-			requires Private::AttributeBinderColumnDataInvocable<FunctionType>
+			requires DataStorage::Private::AttributeBinderColumnDataInvocable<FunctionType>
 		auto BindColumnData(const TWeakObjectPtr<const UScriptStruct>& InColumnType, FunctionType&& InConverter);
 
 		/**
