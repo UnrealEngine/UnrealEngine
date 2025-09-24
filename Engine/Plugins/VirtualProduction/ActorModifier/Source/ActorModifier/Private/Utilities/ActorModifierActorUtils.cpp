@@ -28,7 +28,7 @@ bool UE::ActorModifier::ActorUtils::IsActorVisible(const AActor* InActor)
 	return bIsActorVisible && bIsActorVisibleInEditor && bIsRootComponentVisible;
 }
 
-FBox UE::ActorModifier::ActorUtils::GetActorsBounds(const TSet<TWeakObjectPtr<AActor>>& InActors, const FTransform& InReferenceTransform, bool bInSkipHidden)
+FBox UE::ActorModifier::ActorUtils::GetActorsBounds(const TSet<TWeakObjectPtr<AActor>>& InActors, const FTransform& InReferenceTransform, bool bInSkipHidden, bool bInTransformBox)
 {
 	FBox ActorsBounds = FBox(EForceInit::ForceInit);
 	ActorsBounds.IsValid = 0;
@@ -51,7 +51,7 @@ FBox UE::ActorModifier::ActorUtils::GetActorsBounds(const TSet<TWeakObjectPtr<AA
 			continue;
 		}
 
-		FBox ActorBounds = UE::ActorModifier::ActorUtils::GetActorBounds(Actor);
+		const FBox ActorBounds = UE::ActorModifier::ActorUtils::GetActorBounds(Actor);
 
 		if (ActorBounds.IsValid > 0)
 		{
@@ -73,7 +73,13 @@ FBox UE::ActorModifier::ActorUtils::GetActorsBounds(const TSet<TWeakObjectPtr<AA
 
 	AccumulatedTransform.SetScale3D(FVector::OneVector);
 
-	return ActorsBounds.TransformBy(AccumulatedTransform);
+	return bInTransformBox ? ActorsBounds.TransformBy(AccumulatedTransform) : ActorsBounds;
+}
+
+FBox UE::ActorModifier::ActorUtils::GetActorsBounds(const TSet<TWeakObjectPtr<AActor>>& InActors, const FTransform& InReferenceTransform, bool bInSkipHidden)
+{
+	constexpr bool bTransformBox = true;
+	return GetActorsBounds(InActors, InReferenceTransform, bInSkipHidden, bTransformBox);
 }
 
 FBox UE::ActorModifier::ActorUtils::GetActorsBounds(AActor* InActor, bool bInIncludeChildren, bool bInSkipHidden)
