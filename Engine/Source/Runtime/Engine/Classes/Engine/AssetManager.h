@@ -978,6 +978,8 @@ public:
 	 * @param ChunkIdStringOverride - Out parameter for the override information of a chunkID to string.
 	 */
 	virtual void GetPakChunkIdToStringMapping(TMap<int32, FString>& ChunkIdStringOverride) {}
+	virtual void GetPakChunkIdToStringMapping(const FString& PlatformName, TMap<int32, FString>& ChunkIdStringOverride) {}
+
 	/**
 	 * Helper to make it easy to get the ChunkId based on the string override for a pakchunk.
 	 * see "GetPakChunkIdToStringMapping" for more information

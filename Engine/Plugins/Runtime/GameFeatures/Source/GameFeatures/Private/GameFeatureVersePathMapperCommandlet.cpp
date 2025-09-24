@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryState.h"
 #include "CoreGlobals.h"
+#include "Engine/AssetManager.h"
 #include "GameFeatureData.h"
 #include "GameFeaturesSubsystem.h"
 #include "Misc/App.h"
@@ -202,6 +203,11 @@ namespace GameFeatureVersePathMapper
 		}
 
 		return ChunkPatternFormat;
+	}
+
+	static FString GetChunkPattern(const FString& ChunkPatternFormat, const FString& ChunkName)
+	{
+		return FString::Format(*ChunkPatternFormat, FStringFormatNamedArguments{ {TEXT("Chunk"), ChunkName} });
 	}
 
 	static FString GetChunkPattern(const FString& ChunkPatternFormat, int32 Chunk)
@@ -472,6 +478,10 @@ namespace GameFeatureVersePathMapper
 		const FString ChunkPatternFormat = GetChunkPatternFormat(IniPlatformName);
 		const bool bPlatformChunksAreAlwaysResident = PlatformChunksAreAlwaysResident(TargetPlatform);
 
+		TMap<int32, FString> ChunkIdStringOverride;
+		UAssetManager::Get().GetPakChunkIdToStringMapping(IniPlatformName, ChunkIdStringOverride);
+		const FString NamedChunkPatternFormat = FString::Printf(TEXT("chunk%c{Chunk}%c.pak"), NAMED_PAK_CHUNK_DELIMITER_CHAR, NAMED_PAK_CHUNK_DELIMITER_CHAR);
+
 		FString TargetPlatformName = TargetPlatform ? TargetPlatform->IniPlatformName() : FPlatformMisc::GetUBTPlatform();
 		if (TargetPlatformName.Equals(TEXT("Windows"), ESearchCase::IgnoreCase))
 		{
@@ -581,7 +591,19 @@ namespace GameFeatureVersePathMapper
 			else
 			{
 				const bool bIsChunkAlwaysResident = bPlatformChunksAreAlwaysResident;
-				const FString ChunkPattern = bIsChunkAlwaysResident ? FString() : GetChunkPattern(ChunkPatternFormat, ChunkOrBundle.Chunk);
+				FString ChunkPattern;
+				if (bIsChunkAlwaysResident)
+				{
+					// pass. ChunkPattern is empty.
+				}
+				else if (ChunkIdStringOverride.Contains(ChunkOrBundle.Chunk))
+				{
+					ChunkPattern = GetChunkPattern(NamedChunkPatternFormat, Plugin->GetName());
+				}
+				else
+				{
+					ChunkPattern = GetChunkPattern(ChunkPatternFormat, ChunkOrBundle.Chunk);
+				}
 				InstallBundleName = bIsChunkAlwaysResident ? FString() : InstallBundleResolver.Resolve(PluginNameView, ChunkPattern);
 			}
 
