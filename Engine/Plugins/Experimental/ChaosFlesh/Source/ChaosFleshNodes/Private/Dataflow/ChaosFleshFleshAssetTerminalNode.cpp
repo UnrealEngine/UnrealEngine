@@ -16,7 +16,11 @@ void FFleshAssetTerminalDataflowNode::SetAssetValue(TObjectPtr<UObject> Asset, U
 	if (UFleshAsset* InFleshAsset = Cast<UFleshAsset>(Asset.Get()))
 	{
 		const FManagedArrayCollection& InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
-		InFleshAsset->SetCollection(InCollection.NewCopy<FFleshCollection>());
+		TUniquePtr<FFleshCollection> NewFleshCollection(InCollection.NewCopy<FFleshCollection>());
+		InFleshAsset->SetFleshCollection(MoveTemp(NewFleshCollection));
+#if WITH_EDITOR
+		InFleshAsset->PropagateTransformUpdateToComponents();
+#endif
 	}
 }
 
