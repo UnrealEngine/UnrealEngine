@@ -3869,8 +3869,12 @@ TArray<UObject*> UAssetToolsImpl::ImportAssetsInternal(const TArray<FString>& Fi
 								}
 							}
 
-							//Force browser to sync to the import asset if there is only one asset imported
-							if (bSyncToBrowser)
+							const IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(TEXT("Interchange.FeatureFlags.Import.SyncToBrowser")); // Declared in InterchangeEngineModule.cpp
+
+							// If the CVar is found, it overrides the passed value.
+							const bool bResolvedSyncToBrowser = Var ? Var->GetBool() : bSyncToBrowser;
+							
+							if (bResolvedSyncToBrowser)
 							{
 								UAssetToolsImpl::Get().SyncBrowserToAssets(MainAssets);
 							}
