@@ -678,7 +678,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 			TotalWeight += Entry.Weight;
 		}
 
-		if (!ensure(TotalWeight > UE_SMALL_NUMBER))
+		if (TotalWeight < UE_SMALL_NUMBER)
 		{
 			return;
 		}
@@ -691,6 +691,14 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 		{
 			if (Entry.Descriptor.StaticMesh.IsNull())
 			{
+				PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(PCGStaticMeshSpawnerDataInterface::CouldNotLoadStaticMeshFormat, FText::FromString(Entry.Descriptor.StaticMesh.ToString())));
+				continue;
+			}
+
+			const float Weight = float(Entry.Weight) / TotalWeight;
+
+			if (Weight < UE_SMALL_NUMBER)
+			{
 				continue;
 			}
 
@@ -702,45 +710,36 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 				break;
 			}
 
-			if (!Entry.Descriptor.StaticMesh.IsNull())
+			CumulativeWeight += Weight;
+			PrimitiveSelectionCDF.Add(CumulativeWeight);
+			PrimitiveStringKeys.Add(InBinding->GetStringTable().IndexOfByKey(Entry.Descriptor.StaticMesh.ToString()));
+
+			FPCGProceduralISMComponentDescriptor Descriptor;
+			Descriptor = Entry.Descriptor;
+			Descriptor.WorldBounds = InContext->ExecutionSource->GetExecutionState().GetBounds();
+			Descriptor.NumCustomFloats = CustomFloatCount;
+			Descriptor.StaticMesh = Entry.Descriptor.StaticMesh;
+
+			int32 InstanceCount = FMath::CeilToInt(TotalInputPointCount * Weight);
+
+			if (SelectorWeighted->MeshEntries.Num() > 1)
 			{
-				const float Weight = float(Entry.Weight) / TotalWeight;
-				CumulativeWeight += Weight;
-				PrimitiveSelectionCDF.Add(CumulativeWeight);
-				PrimitiveStringKeys.Add(InBinding->GetStringTable().IndexOfByKey(Entry.Descriptor.StaticMesh.ToString()));
+				// Since we'll be selecting meshes based on random draws using the point random seeds which we don't have on CPU,
+				// we may pick more or less than the expected number of instances for each mesh. Use binomial variance to calculate
+				// the overallocation that gives 99.7% confidence (3 sigma).
+				const double Variance = double(TotalInputPointCount) * Weight * (1.0f - Weight);
+				const double Sigma = FMath::Sqrt(Variance);
+				const uint32 AdditionalAllocation = FMath::CeilToInt(3.0f * Sigma);
 
-				FPCGProceduralISMComponentDescriptor Descriptor;
-				Descriptor = Entry.Descriptor;
-				Descriptor.WorldBounds = InContext->ExecutionSource->GetExecutionState().GetBounds();
-				Descriptor.NumCustomFloats = CustomFloatCount;
-				Descriptor.StaticMesh = Entry.Descriptor.StaticMesh;
+				// Useful for debugging instance counts.
+				//UE_LOG(LogPCG, Warning, TEXT("Over allocation, N = %d, P = %.2f, NP = %d, 3sig = %f, Extra = %d (%.2f%%), Calculated = %d, Final = %d"), TotalInputPointCount, Weight, InstanceCount, float(3.0f * Sigma), AdditionalAllocation, float(AdditionalAllocation) / TotalInputPointCount, InstanceCount + AdditionalAllocation, FMath::Min(InstanceCount + AdditionalAllocation, TotalInputPointCount));
 
-				int32 InstanceCount = FMath::CeilToInt(TotalInputPointCount * Weight);
-
-				if (SelectorWeighted->MeshEntries.Num() > 1)
-				{
-					// Since we'll be selecting meshes based on random draws using the point random seeds which we don't have on CPU,
-					// we may pick more or less than the expected number of instances for each mesh. Use binomial variance to calculate
-					// the overallocation that gives 99.7% confidence (3 sigma).
-					const double Variance = double(TotalInputPointCount) * Weight * (1.0f - Weight);
-					const double Sigma = FMath::Sqrt(Variance);
-					const uint32 AdditionalAllocation = FMath::CeilToInt(3.0f * Sigma);
-
-					// Useful for debugging instance counts.
-					//UE_LOG(LogPCG, Warning, TEXT("Over allocation, N = %d, P = %.2f, NP = %d, 3sig = %f, Extra = %d (%.2f%%), Calculated = %d, Final = %d"), TotalInputPointCount, Weight, InstanceCount, float(3.0f * Sigma), AdditionalAllocation, float(AdditionalAllocation) / TotalInputPointCount, InstanceCount + AdditionalAllocation, FMath::Min(InstanceCount + AdditionalAllocation, TotalInputPointCount));
-
-					InstanceCount += AdditionalAllocation;
-				}
-
-				Descriptor.NumInstances = FMath::Min(InstanceCount, TotalInputPointCount);
-
-				PrimitiveDescriptors.Add(MoveTemp(Descriptor));
+				InstanceCount += AdditionalAllocation;
 			}
-			else
-			{
-				PCG_KERNEL_VALIDATION_ERR(InContext, Settings,
-					FText::Format(PCGStaticMeshSpawnerDataInterface::CouldNotLoadStaticMeshFormat, FText::FromString(Entry.Descriptor.StaticMesh.ToString())));
-			}
+
+			Descriptor.NumInstances = FMath::Min(InstanceCount, TotalInputPointCount);
+
+			PrimitiveDescriptors.Add(MoveTemp(Descriptor));
 		}
 	}
 
