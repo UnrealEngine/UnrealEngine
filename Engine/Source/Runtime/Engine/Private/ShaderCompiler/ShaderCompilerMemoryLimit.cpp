@@ -17,7 +17,10 @@
 
 void FWindowsResourceProcessTreeMemory::AddRootProcessId(uint32 ProcessId)
 {
-	RootProcessIds.AddUnique(ProcessId);
+	if (ProcessId != 0 )
+	{
+		RootProcessIds.Add(ProcessId);
+	}
 }
 
 void FWindowsResourceProcessTreeMemory::Reset()
@@ -101,7 +104,18 @@ void FWindowsResourceProcessTreeMemory::CollectTreeProcessIds()
 
 void FWindowsResourceProcessTreeMemory::CollectTreeProcessIdsRecurse(uint32 RootProcessId)
 {
-	TreeProcessIds.Push(RootProcessId);
+	if (RootProcessId == 0)
+	{
+		return;
+	}
+
+	bool AlreadyVisited = false;
+	TreeProcessIds.Add(RootProcessId, &AlreadyVisited);
+
+	if (AlreadyVisited)
+	{
+		return;
+	}
 
 	for (const FProcessInfo& JobProcessInfo : AllProcesses)
 	{
