@@ -66,6 +66,17 @@ enum class EToolMenuInsertType : uint8
 	Last
 };
 
+UENUM(BlueprintType, meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor="true"))
+enum class EToolMenuInsertFallback : uint8
+{
+	None = 0 UMETA(Hidden),
+	/** Inset the item even when the target is not found */
+	Insert = 1 << 0,
+	/** Log a warning if the target is not found */
+	Log = 1 << 1,
+};
+ENUM_CLASS_FLAGS(EToolMenuInsertFallback);
+
 USTRUCT(BlueprintType)
 struct FToolMenuInsert
 {
@@ -81,6 +92,10 @@ struct FToolMenuInsert
 	// How to insert
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tool Menus")
 	EToolMenuInsertType Position;
+	
+	// Whether failure to find a target should log a warning
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Tool Menus")
+	EToolMenuInsertFallback Fallback = EToolMenuInsertFallback::Insert | EToolMenuInsertFallback::Log;
 
 	FORCEINLINE bool operator==(const FToolMenuInsert& Other) const
 	{
