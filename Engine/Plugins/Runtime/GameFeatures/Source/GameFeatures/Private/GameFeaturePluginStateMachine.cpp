@@ -413,8 +413,6 @@ namespace UE::GameFeatures
 				FPluginInstallBundleReferencers* PluginRefs = InstallBundleToGFPRefs.Find(Bundle);
 				if (PluginRefs)
 				{
-					FNameBuilder BundleName;
-					Bundle.ToString(BundleName);
 					EGFPInstallLevel* Level = PluginRefs->GFPs.FindByHash(PluginNameHash, PluginName);
 					if (Level && *Level >= InLevel)
 					{
