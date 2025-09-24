@@ -3502,7 +3502,7 @@ bool FSubstrateBSDF::HasScatteringData()
 bool FSubstrateBSDF::HasBackScattering()
 {
 	const uint SSSType = BSDF_GETSSSTYPE(this);
-	return SSSType != SSS_TYPE_NONE && SSSType != SSS_TYPE_SIMPLEVOLUME;
+	return SSSType == SSS_TYPE_WRAP || SSSType == SSS_TYPE_TWO_SIDED_WRAP;
 }
 
 bool FSubstrateBSDF::HasSSSDiffusion()
