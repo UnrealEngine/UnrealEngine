@@ -41,10 +41,10 @@ namespace UnrealBuildTool.Rules
 					"OpenSubdiv",
 					"RenderCore",
 					"RHI", // So that we can use GMaxRHIFeatureLevel when force-loading textures before baking materials
+					"SkeletalMeshDescription",
 					"Slate",
 					"SlateCore",
 					"StaticMeshDescription",
-					"SkeletalMeshDescription"
 				}
 			);
 
@@ -63,6 +63,7 @@ namespace UnrealBuildTool.Rules
 						"MeshUtilities",
 						"MessageLog",
 						"PropertyEditor",
+						"TextureUtilitiesCommon",
 						"UnrealEd",
 					}
 				);

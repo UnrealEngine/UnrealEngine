@@ -26,6 +26,7 @@
 #include "IImageWrapper.h"
 #include "IImageWrapperModule.h"
 #include "ImageUtils.h"
+#include "Internationalization/Regex.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionConstant4Vector.h"
@@ -39,6 +40,7 @@
 #include "Modules/ModuleManager.h"
 #include "RenderUtils.h"
 #include "TextureResource.h"
+#include "UDIMUtilities.h"
 
 #if WITH_EDITOR
 #include "Factories/TextureFactory.h"
@@ -1248,7 +1250,8 @@ namespace UE::UsdShadeConversion::Private
 		TextureGroup Group,
 		EObjectFlags ObjectFlags,
 		UObject* Outer,
-		bool bForceLinear
+		bool bForceLinear,
+		bool bIsUDIM
 	)
 	{
 		UTexture* Texture = nullptr;
@@ -1268,17 +1271,19 @@ namespace UE::UsdShadeConversion::Private
 		// To maintain existing behavior, ColorSpaceMode is left at auto if linear is not requested
 		TextureFactory->ColorSpaceMode = bForceLinear ? ETextureSourceColorSpace::Linear : ETextureSourceColorSpace::Auto;
 
-		const bool bIsSupportedUdimTexture = ResolvedTexturePath.Contains(TEXT("<UDIM>"));
-		if (bIsSupportedUdimTexture)
+		if (bIsUDIM)
 		{
-			FString BaseFileName = FPaths::GetBaseFilename(ResolvedTexturePath);
+			const static FRegexPattern RegexPattern(TEXT(R"((.+[._])(\d{4}|<UDIM>)(.*))"));
+			const FString BaseFileName = FPaths::GetBaseFilename(ResolvedTexturePath);
+			FRegexMatcher RegexMatcher(RegexPattern, BaseFileName);
+			if (RegexMatcher.FindNext())
+			{
+				FString BaseFileNameBeforeUdim = RegexMatcher.GetCaptureGroup(1);
+				FString BaseFileNameAfterUdim = RegexMatcher.GetCaptureGroup(3);
 
-			FString BaseFileNameBeforeUdim;
-			FString BaseFileNameAfterUdim;
-			BaseFileName.Split(TEXT("<UDIM>"), &BaseFileNameBeforeUdim, &BaseFileNameAfterUdim);
-
-			FString UdimRegexPattern = FString::Printf(TEXT(R"((%s)(\d{4})(%s))"), *BaseFileNameBeforeUdim, *BaseFileNameAfterUdim);
-			TextureFactory->UdimRegexPattern = MoveTemp(UdimRegexPattern);
+				FString UdimRegexPattern = FString::Printf(TEXT(R"((%s)(\d{4})(%s))"), *BaseFileNameBeforeUdim, *BaseFileNameAfterUdim);
+				TextureFactory->UdimRegexPattern = MoveTemp(UdimRegexPattern);
+			}
 		}
 
 		if (!ResolvedTexturePath.IsEmpty())
@@ -2073,12 +2078,14 @@ namespace UE::UsdShadeConversion::Private
 
 			const EObjectFlags DesiredFlags = RF_Public | RF_Standalone | RF_Transactional;
 
+			const bool bIsUDIM = TextureParameter->bIsUDIM || TextureParameter->TextureFilePath.Contains(TEXT("<UDIM>"));
+
 			bool bCreatedTexture = false;
 			UTexture* Texture = TexturesCache->GetOrCreateCustomCachedAsset<UTexture2D>(
 				PrefixedTextureHash,
 				DesiredTextureName,
 				DesiredFlags,
-				[TextureParameter, TexturesCache, bSRGB](UPackage* Outer, FName SanitizedName, EObjectFlags DesiredFlags)
+				[TextureParameter, TexturesCache, bSRGB, bIsUDIM](UPackage* Outer, FName SanitizedName, EObjectFlags DesiredFlags)
 				{
 					return UsdUtils::CreateTexture(
 						TextureParameter->TextureFilePath,
@@ -2086,7 +2093,8 @@ namespace UE::UsdShadeConversion::Private
 						TextureParameter->Group,
 						DesiredFlags,
 						Outer,
-						!bSRGB
+						!bSRGB,
+						bIsUDIM
 					);
 				},
 				&bCreatedTexture
@@ -2096,8 +2104,11 @@ namespace UE::UsdShadeConversion::Private
 			{
 				TextureParameter->Texture = Texture;
 
+				const bool bNeedVirtualTextureStreaming = bIsUDIM;
+
 				// The texture resource needs to be updated only if the following settings have changed from their default values
 				bool bNeedUpdateResource = false;
+				bNeedUpdateResource |= bNeedVirtualTextureStreaming != Texture->VirtualTextureStreaming;
 				bNeedUpdateResource |= TextureParameter->AddressX != TextureAddress::TA_Wrap;
 				bNeedUpdateResource |= TextureParameter->AddressY != TextureAddress::TA_Wrap;
 #if !WITH_EDITOR
@@ -2111,6 +2122,11 @@ namespace UE::UsdShadeConversion::Private
 #if WITH_EDITOR
 					Texture->PreEditChange(nullptr);
 #endif	  // WITH_EDITOR
+					if (bNeedVirtualTextureStreaming)
+					{
+						Texture->VirtualTextureStreaming = true;
+					}
+
 					Texture->SRGB = bSRGB;
 					Texture->CompressionSettings = CompressionSettings;
 					if (UTexture2D* Texture2D = Cast<UTexture2D>(Texture))
@@ -2778,7 +2794,8 @@ UTexture* UsdUtils::CreateTexture(
 	TextureGroup Group,
 	EObjectFlags Flags,
 	UObject* Outer,
-	bool bForceLinear
+	bool bForceLinear,
+	bool bIsUDIMPath
 )
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UsdUtils::CreateTexture);
@@ -2786,7 +2803,7 @@ UTexture* UsdUtils::CreateTexture(
 	// Standalone game does have WITH_EDITOR defined, but it can't use the texture factories, so we need to check this instead
 	if (GIsEditor)
 	{
-		return UsdShadeConversionImpl::CreateTextureWithEditor(ResolvedTexturePath, SanitizedName, Group, Flags, Outer, bForceLinear);
+		return UsdShadeConversionImpl::CreateTextureWithEditor(ResolvedTexturePath, SanitizedName, Group, Flags, Outer, bForceLinear, bIsUDIMPath);
 	}
 	else
 	{

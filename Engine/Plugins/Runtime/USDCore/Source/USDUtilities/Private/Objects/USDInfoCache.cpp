@@ -1276,108 +1276,98 @@ namespace UE::USDInfoCache::Private
 			TMap<UE::FSdfPath, TSet<UE::FSdfPath>> NewMaterialUsers;
 
 			pxr::UsdShadeMaterialBindingAPI BindingAPI{UsdPrim};
+
+			// Check for material users via collections-based material bindings
 			if (BindingAPI || bPossibleInheritedBindings)
 			{
-				// Check for material users via collections-based material bindings
+				// When retrieving the relationships directly we'll always need to check the universal render context
+				// manually, as it won't automatically "compute the fallback" for us like when we ComputeBoundMaterial()
+				std::unordered_set<pxr::TfToken, pxr::TfHash> MaterialPurposeTokens{
+					MaterialPurposeToken,
+					pxr::UsdShadeTokens->universalRenderContext
+				};
+				for (const pxr::TfToken& SomeMaterialPurposeToken : MaterialPurposeTokens)
 				{
-					// When retrieving the relationships directly we'll always need to check the universal render context
-					// manually, as it won't automatically "compute the fallback" for us like when we ComputeBoundMaterial()
-					std::unordered_set<pxr::TfToken, pxr::TfHash> MaterialPurposeTokens{
-						MaterialPurposeToken,
-						pxr::UsdShadeTokens->universalRenderContext
-					};
-					for (const pxr::TfToken& SomeMaterialPurposeToken : MaterialPurposeTokens)
+					// Each one of those relationships must have two targets: A collection, and a material
+					for (const pxr::UsdRelationship& Rel : BindingAPI.GetCollectionBindingRels(SomeMaterialPurposeToken))
 					{
-						// Each one of those relationships must have two targets: A collection, and a material
-						for (const pxr::UsdRelationship& Rel : BindingAPI.GetCollectionBindingRels(SomeMaterialPurposeToken))
+						const pxr::SdfPath* CollectionPath = nullptr;
+						const pxr::SdfPath* MaterialPath = nullptr;
+
+						std::vector<pxr::SdfPath> PathVector;
+						if (Rel.GetTargets(&PathVector))
 						{
-							const pxr::SdfPath* CollectionPath = nullptr;
-							const pxr::SdfPath* MaterialPath = nullptr;
-
-							std::vector<pxr::SdfPath> PathVector;
-							if (Rel.GetTargets(&PathVector))
+							for (const pxr::SdfPath& Path : PathVector)
 							{
-								for (const pxr::SdfPath& Path : PathVector)
+								if (Path.IsPrimPath())
 								{
-									if (Path.IsPrimPath())
-									{
-										MaterialPath = &Path;
-									}
-									else if (Path.IsPropertyPath())
-									{
-										CollectionPath = &Path;
-									}
+									MaterialPath = &Path;
+								}
+								else if (Path.IsPropertyPath())
+								{
+									CollectionPath = &Path;
 								}
 							}
+						}
 
-							if (!CollectionPath || !MaterialPath || PathVector.size() != 2)
-							{
-								// Emit this warning here as USD doesn't seem to and just seems to just ignores this relationship instead
-								USD_LOG_USERWARNING(FText::Format(
-									LOCTEXT(
-										"InvalidCollection",
-										"Prim '{0}' describes a collection-based material binding, but the relationship '{1}' is invalid: It should "
-										"contain exactly one Material path and one path to a collection relationship"
-									),
-									FText::FromString(Info.PrimPath.GetString()),
-									FText::FromString(UsdToUnreal::ConvertToken(Rel.GetName()))
-								));
-								continue;
-							}
+						if (!CollectionPath || !MaterialPath || PathVector.size() != 2)
+						{
+							// Emit this warning here as USD doesn't seem to and just seems to just ignores this relationship instead
+							USD_LOG_USERWARNING(FText::Format(
+								LOCTEXT(
+									"InvalidCollection",
+									"Prim '{0}' describes a collection-based material binding, but the relationship '{1}' is invalid: It should "
+									"contain exactly one Material path and one path to a collection relationship"
+								),
+								FText::FromString(Info.PrimPath.GetString()),
+								FText::FromString(UsdToUnreal::ConvertToken(Rel.GetName()))
+							));
+							continue;
+						}
 
-							if (pxr::UsdCollectionAPI Collection = pxr::UsdCollectionAPI::Get(Stage, *CollectionPath))
-							{
-								TSet<UE::FSdfPath>& MaterialUsers = NewMaterialUsers.FindOrAdd(UE::FSdfPath{*MaterialPath});
+						if (pxr::UsdCollectionAPI Collection = pxr::UsdCollectionAPI::Get(Stage, *CollectionPath))
+						{
+							TSet<UE::FSdfPath>& MaterialUsers = NewMaterialUsers.FindOrAdd(UE::FSdfPath{*MaterialPath});
 
-								std::set<pxr::SdfPath> IncludedPaths = Collection.ComputeIncludedPaths(Collection.ComputeMembershipQuery(), Stage);
-								for (const pxr::SdfPath& IncludedPath : IncludedPaths)
-								{
-									TryAddMaterialUser(UE::FSdfPath{IncludedPath}, MaterialUsers);
-								}
-							}
-							else
+							std::set<pxr::SdfPath> IncludedPaths = Collection.ComputeIncludedPaths(Collection.ComputeMembershipQuery(), Stage);
+							for (const pxr::SdfPath& IncludedPath : IncludedPaths)
 							{
-								USD_LOG_USERWARNING(FText::Format(
-									LOCTEXT(
-										"MissingCollection",
-										"Failed to find collection at path '{0}' when processing collection-based material bindings on prim '{1}'"
-									),
-									FText::FromString(UsdToUnreal::ConvertPath(CollectionPath->GetPrimPath())),
-									FText::FromString(Info.PrimPath.GetString())
-								));
+								TryAddMaterialUser(UE::FSdfPath{IncludedPath}, MaterialUsers);
 							}
+						}
+						else
+						{
+							USD_LOG_USERWARNING(FText::Format(
+								LOCTEXT(
+									"MissingCollection",
+									"Failed to find collection at path '{0}' when processing collection-based material bindings on prim '{1}'"
+								),
+								FText::FromString(UsdToUnreal::ConvertPath(CollectionPath->GetPrimPath())),
+								FText::FromString(Info.PrimPath.GetString())
+							));
 						}
 					}
 				}
-
-				// Check for material bindings directly for this prim
-				if (pxr::UsdShadeMaterial ShadeMaterial = BindingAPI.ComputeBoundMaterial(MaterialPurposeToken))
-				{
-					bPrimHasInheritableMaterialBindings = true;
-
-					TSet<UE::FSdfPath>& MaterialUsers = NewMaterialUsers.FindOrAdd(UE::FSdfPath{ShadeMaterial.GetPrim().GetPath()});
-					TryAddMaterialUser(Info.PrimPath, MaterialUsers);
-				}
 			}
-			// Temporary fallback for prims that don't have the MaterialBindingAPI but do have the relationship.
-			// USD will emit a warning for these though
-			else if (pxr::UsdRelationship Relationship = UsdPrim.GetRelationship(pxr::UsdShadeTokens->materialBinding))
+
+			// Check for material bindings directly for this prim.
+			//
+			// Note how we don't actually check the BindingAPI here: This is intentional as it will cover the case where the prim
+			// doesn't have the MaterialBindingAPI applied but still has the material relationships, which is also how
+			// UsdUtils::GetPrimMaterialAssignments also operates. The MaterialBindingAPI schema code will still work even if the
+			// schema is not actually applied to the prim.
+			//
+			// We used to check for a relationship directly here using the "material:binding" token, but that is inferior to using ComputeBoundMaterial
+			// as it will not use the MaterialPurposeToken: If the prim only had "material:binding:preview", we would fail to find a relationship when
+			// just querying with "material:binding"
+			//
+			// USD will emit a warning for the missing MaterialBindingAPI though.
+			if (pxr::UsdShadeMaterial ShadeMaterial = BindingAPI.ComputeBoundMaterial(MaterialPurposeToken))
 			{
-				pxr::SdfPathVector Targets;
-				Relationship.GetTargets(&Targets);
+				bPrimHasInheritableMaterialBindings = true;
 
-				if (Targets.size() > 0)
-				{
-					const pxr::SdfPath& TargetMaterialPrimPath = Targets[0];
-					pxr::UsdPrim MaterialPrim = Stage->GetPrimAtPath(TargetMaterialPrimPath);
-					if (pxr::UsdShadeMaterial ShadeMaterial = pxr::UsdShadeMaterial{MaterialPrim})
-					{
-						bPrimHasInheritableMaterialBindings = true;
-
-						TSet<UE::FSdfPath>& MaterialUsers = NewMaterialUsers.FindOrAdd(UE::FSdfPath{TargetMaterialPrimPath});
-						TryAddMaterialUser(Info.PrimPath, MaterialUsers);
-					}
-				}
+				TSet<UE::FSdfPath>& MaterialUsers = NewMaterialUsers.FindOrAdd(UE::FSdfPath{ShadeMaterial.GetPrim().GetPath()});
+				TryAddMaterialUser(Info.PrimPath, MaterialUsers);
 			}
 
 			for (const TPair<UE::FSdfPath, TSet<UE::FSdfPath>>& NewMaterialToUsers : NewMaterialUsers)
