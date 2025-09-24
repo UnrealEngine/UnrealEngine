@@ -153,25 +153,26 @@ namespace UE::MetaHuman
 							HighFrequencyData->GetMutable(RequestParams.Type).SetNumUninitialized(Data.GetSize());
 							FMemory::Memcpy(HighFrequencyData->GetMutable(RequestParams.Type).GetData(), Data.GetData(), Data.GetSize());
 							
-							AsyncTask(ENamedThreads::Type::GameThread, 
-								[
-									SharedFromThis, 
-									RequestCounter,
-									TextureCount,
-									HighFrequencyDataSharedRef = HighFrequencyData.ToSharedRef()
-							]
-							{
-									const bool bInvokeDelegate = ++(*RequestCounter) == TextureCount;
-									SharedFromThis->MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(*RequestCounter / static_cast<float>(TextureCount));
-									if (bInvokeDelegate)
-									{
-										AsyncTask(ENamedThreads::Type::GameThread, [SharedFromThis, HighFrequencyDataSharedRef]
-											{
-												TSharedRef<THighFrequencyData> Response(HighFrequencyDataSharedRef);
-												SharedFromThis->CachedRequestCompleteDelegate.Execute(Response);
-											});
-									}
-							});
+							// Callback to be executed on the game thread. TaskGraphMainTick guarantees that the function
+							// will be run at a safe place, i.e. outside GC, PostLoads and Flushing. The delegates will spawn
+							// slow talk dialogs which are also going to flush the render thread. Not running on the main tick
+							// may cause recursive flush calls and a potential crash.
+							Async(EAsyncExecution::TaskGraphMainTick,
+								  [
+									  SharedFromThis,
+									  RequestCounter,
+									  TextureCount,
+									  HighFrequencyDataSharedRef = HighFrequencyData.ToSharedRef()
+								  ]
+								  {
+									  const bool bInvokeDelegate = ++(*RequestCounter) == TextureCount;
+									  SharedFromThis->MetaHumanServiceRequestProgressDelegate.ExecuteIfBound(*RequestCounter / static_cast<float>(TextureCount));
+									  if (bInvokeDelegate)
+									  {
+										  TSharedRef<THighFrequencyData> Response(HighFrequencyDataSharedRef);
+										  SharedFromThis->CachedRequestCompleteDelegate.Execute(Response);
+									  }
+								  });
 						}
 						else
 						{
