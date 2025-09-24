@@ -45,9 +45,7 @@ namespace uba
 
 		m_server.RegisterOnClientConnected(ServiceId, [this](const Guid& clientUid, u32 clientId)
 			{
-				SCOPED_FUTEX(m_loadCasTableLock, lock);
-				if (!m_casTableLoaded)
-					LoadCasTable(true);
+				LoadCasTable(true);
 			});
 
 		m_server.RegisterOnClientDisconnected(ServiceId, [this](const Guid& clientUid, u32 clientId)
