@@ -34,8 +34,8 @@ private:
 	/** The Movie Pipeline that owns us. */
 	TWeakObjectPtr<UMoviePipeline> WeakMoviePipeline;
 
-	/** Data that is expected but not fully available yet. */
-	TMap<FMoviePipelineFrameOutputState, FMoviePipelineMergerOutputFrame> PendingData;
+	/** Data that is expected but not fully available yet. Sorted by frame number. */
+	TSortedMap<FMoviePipelineFrameOutputState, FMoviePipelineMergerOutputFrame> PendingData;
 
 	/** Mutex that protects adding/updating/removing from ActiveData */
 	FCriticalSection ActiveDataMutex;

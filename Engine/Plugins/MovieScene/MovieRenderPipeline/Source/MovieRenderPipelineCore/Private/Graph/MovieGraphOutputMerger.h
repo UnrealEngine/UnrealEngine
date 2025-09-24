@@ -43,8 +43,8 @@ namespace UE::MovieGraph
 		/** The Movie Pipeline that owns us. */
 		TWeakObjectPtr<UMovieGraphPipeline> WeakMoviePipeline;
 
-		/** Data that is expected but not fully available yet. */
-		TMap<int32, FMovieGraphOutputMergerFrame> PendingData;
+		/** Data that is expected but not fully available yet. Sorted by frame number. */
+		TSortedMap<int32, FMovieGraphOutputMergerFrame> PendingData;
 
 		/** Mutex that protects adding/updating/removing from PendingData */
 		FCriticalSection PendingDataMutex;

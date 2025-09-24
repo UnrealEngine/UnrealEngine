@@ -811,6 +811,11 @@ public:
 		return !(*this == InRHS);
 	}
 
+	bool operator < (const FMoviePipelineFrameOutputState& InRHS) const
+	{
+		return this->OutputFrameNumber < InRHS.OutputFrameNumber;
+	}
+
 	friend uint32 GetTypeHash(FMoviePipelineFrameOutputState OutputState)
 	{
 		return GetTypeHash(OutputState.OutputFrameNumber);

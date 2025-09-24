@@ -147,8 +147,8 @@ namespace UE::MovieGraph
 		OutputFrame->ImageOutputData.FindOrAdd(NewLayerId) = MoveTemp(InData);
 		
 		// Check to see if this was the last piece of data needed for this frame.
-		int32 TotalPasses = OutputFrame->ExpectedRenderPasses.Num();
-		int32 FinishedPasses = OutputFrame->ImageOutputData.Num();
+		const int32 TotalPasses = OutputFrame->ExpectedRenderPasses.Num();
+		const int32 FinishedPasses = OutputFrame->ImageOutputData.Num();
 		
 		if (FinishedPasses == TotalPasses)
 		{
@@ -171,9 +171,26 @@ namespace UE::MovieGraph
 					return FirstPayload->CompositingSortOrder < SecondPayload->CompositingSortOrder;
 				}
 			);
+		}
+
+		// Frames can arrive out-of-order in some cases. We should process them in order though, which is especially important for movies (since
+		// those write to one file, vs. many individual files for image sequences, so it's important to provide movie writers the frames in order).
+		// Note: PendingData is kept sorted by its key (frame number).
+		TArray<int32> PendingFrameNumbers;
+		PendingData.GetKeys(PendingFrameNumbers);
+		for (const int32 PendingFrameNumber : PendingFrameNumbers)
+		{
+			const FMovieGraphOutputMergerFrame& OutputMergerFrame = PendingData[PendingFrameNumber];
+			const bool bFrameIsComplete = OutputMergerFrame.ExpectedRenderPasses.Num() == OutputMergerFrame.ImageOutputData.Num();
+			if (!bFrameIsComplete)
+			{
+				// This frame hasn't finished yet, so delay pushing it (and any other out-of-order frames) to FinishedFrames until it's finished.
+				break;
+			}
+			
 			// Move this frame into our FinishedFrames array so the Game Thread can read it at its leisure
 			FMovieGraphOutputMergerFrame FinalFrame;
-			ensureMsgf(PendingData.RemoveAndCopyValue(IndexedFrameNumber, FinalFrame), TEXT("Could not find frame in pending data, output will be skipped!"));
+			ensureMsgf(PendingData.RemoveAndCopyValue(PendingFrameNumber, FinalFrame), TEXT("Could not find frame in pending data, output will be skipped!"));
 			
 			// TQueue is thread safe so it's okay to just push the data into it.
 			FinishedFrames.Enqueue(MoveTemp(FinalFrame));

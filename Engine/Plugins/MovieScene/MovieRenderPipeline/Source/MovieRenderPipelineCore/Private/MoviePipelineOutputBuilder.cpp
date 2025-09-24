@@ -92,8 +92,8 @@ void FMoviePipelineOutputMerger::OnCompleteRenderPassDataAvailable_AnyThread(TUn
 	OutputFrame->ImageOutputData.FindOrAdd(Payload->PassIdentifier) = MoveTemp(InData);
 	
 	// Check to see if this was the last piece of data needed for this frame.
-	int32 TotalPasses = OutputFrame->ExpectedRenderPasses.Num();
-	int32 SucceededPasses = OutputFrame->ImageOutputData.Num();
+	const int32 TotalPasses = OutputFrame->ExpectedRenderPasses.Num();
+	const int32 SucceededPasses = OutputFrame->ImageOutputData.Num();
 
 	if (SucceededPasses == TotalPasses)
 	{
@@ -107,12 +107,28 @@ void FMoviePipelineOutputMerger::OnCompleteRenderPassDataAvailable_AnyThread(TUn
 					return FirstPayload->SortingOrder < SecondPayload->SortingOrder;
 				}
 		);
+	}
+
+	// Frames can arrive out-of-order in some cases. We should process them in order though, which is especially important for movies (since
+	// those write to one file, vs. many individual files for image sequences, so it's important to provide movie writers the frames in order).
+	// Note: PendingData is kept sorted by frame number.
+	TArray<FMoviePipelineFrameOutputState> PendingFrameKeys;
+	PendingData.GetKeys(PendingFrameKeys);
+	for (const FMoviePipelineFrameOutputState& PendingFrameKey : PendingFrameKeys)
+	{
+		const FMoviePipelineMergerOutputFrame& OutputMergerFrame = PendingData[PendingFrameKey];
+		const bool bFrameIsComplete = OutputMergerFrame.ExpectedRenderPasses.Num() == OutputMergerFrame.ImageOutputData.Num();
+		if (!bFrameIsComplete)
+		{
+			// This frame hasn't finished yet, so delay pushing it (and any other out-of-order frames) to FinishedFrames until it's finished.
+			break;
+		}
 
 		// Transfer ownership from the map to here; It's important that we use the manually looked up OutputFrame from PendingData
 		// as PendingData uses the equality operator. Some combinations of temporal sampling + slowmo tracks results in different
 		// original source frame numbers, which would cause the tmap lookup to fail and thus returning an empty frame.
 		FMoviePipelineMergerOutputFrame FinalFrame;
-		ensureMsgf(PendingData.RemoveAndCopyValue(OutputFrame->FrameOutputState, FinalFrame), TEXT("Could not find frame in pending data, output will be skipped!"));
+		ensureMsgf(PendingData.RemoveAndCopyValue(PendingFrameKey, FinalFrame), TEXT("Could not find frame in pending data, output will be skipped!"));
 		FinishedFrames.Enqueue(MoveTemp(FinalFrame));
 	}
 }
