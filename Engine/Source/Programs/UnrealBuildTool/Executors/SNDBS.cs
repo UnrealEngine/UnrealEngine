@@ -52,6 +52,12 @@ namespace UnrealBuildTool
 		private Dictionary<string, string> ActiveTemplates = BuiltInTemplates.ToDictionary(p => p.Key, p => p.Value);
 
 		/// <summary>
+		/// When enabled, dependency scanning is prioritized to avoid being slowed down by running local jobs.
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		bool bPrioritizeDependencyScanning = false;
+
+		/// <summary>
 		/// When enabled, SN-DBS will stop compiling targets after a compile error occurs.  Recommended, as it saves computing resources for others.
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
@@ -328,6 +334,10 @@ namespace UnrealBuildTool
 			if (!bStopSNDBSCompilationAfterErrors)
 			{
 				StartInfo.Arguments += " -k";
+			}
+			if (bPrioritizeDependencyScanning)
+			{
+				StartInfo.Arguments += " --prioritize-dependency-scanning";
 			}
 			return ExecuteProcessWithProgressMarkup(StartInfo, Actions.Count(), Logger);
 		}
