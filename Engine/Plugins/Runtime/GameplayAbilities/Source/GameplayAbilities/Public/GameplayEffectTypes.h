@@ -36,10 +36,8 @@ struct FGameplayEffectModCallbackData;
 struct FGameplayEffectSpec;
 struct FHitResult;
 struct FMinimalReplicationTagCountMapForNetSerializer;
-struct FNetGameplayTagCountContainerStateForNetSerialize;
 namespace UE::Net
 {
-	struct FGameplayTagCountContainerNetSerializer;
 	struct FGameplayEffectContextHandleAccessorForNetSerializer;
 	class FMinimalReplicationTagCountMapReplicationFragment;
 }
@@ -821,10 +819,6 @@ struct FGameplayEffectRemovalInfo
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Removal")
 	bool bPrematureRemoval = false;
 
-	/** True when the effect is being removed due to prediction rejection */
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Removal")
-	bool bPredictionRejected = false;
-
 	/** Number of Stacks this gameplay effect had before it was removed. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Removal")
 	int32 StackCount = 0;
@@ -832,7 +826,7 @@ struct FGameplayEffectRemovalInfo
 	/** Actor this gameplay effect was targeting. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Removal")
 	FGameplayEffectContextHandle EffectContext;
-	
+
 	/** The Effect being Removed */
 	const FActiveGameplayEffect* ActiveEffect = nullptr;
 };
@@ -1053,7 +1047,7 @@ enum class EGameplayTagReplicationState : uint8
 {
 	None,				// Tag will not replicate
 	TagOnly,			// Tag will replicate to all without count
-	CountToOwner,		// Tag will replicate to all and Count will replicate to owner, Functions same as TagAndCountToAll with Iris
+	CountToOwner,		// Tag will replicate to all and Count will replicate to owner
 	TagAndCountToAll	// Tag and Count will replicate to all
 };
 
@@ -1352,30 +1346,7 @@ struct FGameplayTagCountContainer
 
 	UE_API void SetOwner(UAbilitySystemComponent* ASC);
 
-	bool operator==(const FGameplayTagCountContainer& Other) const
-	{
-		if (Items.Num() != Other.Items.Num())
-		{
-			return false;
-		}
-
-		int32 Idx = INDEX_NONE;
-		for (const FGameplayTagCountItem& Item : Items)
-		{
-			Idx = Other.Items.Find(Item);
-			if (Idx == INDEX_NONE || Item.Count != Other.Items[Idx].Count)
-			{
-				return false;
-			}
-		}
-
-		return true;
-	}
-
 private:
-
-	friend UE::Net::FGameplayTagCountContainerNetSerializer;
-	friend FNetGameplayTagCountContainerStateForNetSerialize;
 
 	struct FDelegateInfo
 	{
@@ -1412,7 +1383,7 @@ private:
 	UE_API bool UpdateExplicitTags(const FGameplayTag& Tag, int32 CountDelta, bool bDeferParentTagsOnRemove, EGameplayTagReplicationState TagRepState = EGameplayTagReplicationState::None);
 
 	/** Internal helper function to collect the delegates that need to be called when Tag has its count changed by CountDelta. */
-	UE_API bool GatherTagChangeDelegates(const FGameplayTag& Tag, int32 CountDelta, TArray<FDeferredTagChangeDelegate>& TagChangeDelegates, EGameplayTagReplicationState TagRepState);
+	UE_API bool GatherTagChangeDelegates(const FGameplayTag& Tag, int32 CountDelta, TArray<FDeferredTagChangeDelegate>& TagChangeDelegates);
 };
 
 template<>
