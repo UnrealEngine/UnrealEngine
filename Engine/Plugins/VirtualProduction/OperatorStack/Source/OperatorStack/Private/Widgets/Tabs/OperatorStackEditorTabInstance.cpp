@@ -258,7 +258,37 @@ void FOperatorStackEditorTabInstance::OnSelectionSetChanged(const UTypedElementS
 		return;
 	}
 
-	TSet<UObject*> SelectedObjects(InSelection->GetSelectedObjects());
+	// Cancel previous request
+	if (SelectionDelegateHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(SelectionDelegateHandle);
+		SelectionDelegateHandle.Reset();
+	}
+
+	// Wait one tick before processing since selection event can do : Select New -> Deselect Previous to avoid handling Previous again
+	TWeakObjectPtr<const UTypedElementSelectionSet> SelectionWeak(InSelection);
+	SelectionDelegateHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSP(this, &FOperatorStackEditorTabInstance::CheckActiveSelection, SelectionWeak, bInForce));
+}
+
+void FOperatorStackEditorTabInstance::OnSelectionChanged(UObject* InSelectionObject)
+{
+	if (const USelection* Selection = Cast<USelection>(InSelectionObject))
+	{
+		constexpr bool bForce = false;
+		OnSelectionSetChanged(Selection->GetElementSelectionSet(), bForce);
+	}
+}
+
+bool FOperatorStackEditorTabInstance::CheckActiveSelection(float, TWeakObjectPtr<const UTypedElementSelectionSet> InSelectionWeak, bool bInForce)
+{
+	const UTypedElementSelectionSet* Selection = InSelectionWeak.Get();
+
+	if (!GEditor || !Selection || IsEngineExitRequested())
+	{
+		return false; // Stop
+	}
+
+	TSet<UObject*> SelectedObjects(Selection->GetSelectedObjects());
 
 	if (USelection* ActorSelection = GEditor->GetSelectedActors())
 	{
@@ -299,7 +329,7 @@ void FOperatorStackEditorTabInstance::OnSelectionSetChanged(const UTypedElementS
 
 	if (!Widget.IsValid() && SelectedItems.IsEmpty())
 	{
-		return;
+		return false; // Stop
 	}
 
 	const FOperatorStackEditorContext NewContext(SelectedItems);
@@ -309,7 +339,7 @@ void FOperatorStackEditorTabInstance::OnSelectionSetChanged(const UTypedElementS
 		&& Widget->GetContext()
 		&& *Widget->GetContext().Get() == NewContext)
 	{
-		return;
+		return false; // Stop
 	}
 
 	if (!Widget.IsValid())
@@ -319,13 +349,15 @@ void FOperatorStackEditorTabInstance::OnSelectionSetChanged(const UTypedElementS
 
 		check(!!Subsystem)
 
-		bool bInvokeTab = !Subsystem->ForEachCustomization([this, &NewContext](UOperatorStackEditorStackCustomization* InCustomization)->bool
+		bool bInvokeTab = false;
+		Subsystem->ForEachCustomization([this, &NewContext, &bInvokeTab](UOperatorStackEditorStackCustomization* InCustomization)->bool
 		{
 			if (InCustomization && InCustomization->ShouldFocusCustomization(NewContext))
 			{
+				bInvokeTab = true;
 				return false;
 			}
-				
+
 			return true;
 		});
 
@@ -340,15 +372,8 @@ void FOperatorStackEditorTabInstance::OnSelectionSetChanged(const UTypedElementS
 	{
 		Widget->SetContext(NewContext);
 	}
-}
 
-void FOperatorStackEditorTabInstance::OnSelectionChanged(UObject* InSelectionObject)
-{
-	if (const USelection* Selection = Cast<USelection>(InSelectionObject))
-	{
-		constexpr bool bForce = false;
-		OnSelectionSetChanged(Selection->GetElementSelectionSet(), bForce);
-	}
+	return false; // Stop
 }
 
 bool FOperatorStackEditorTabInstance::UnregisterTab()
