@@ -2702,7 +2702,11 @@ void APlayerController::BuildInputStack(TArray<UInputComponent*>& InputStack)
 			for (UActorComponent* ActorComponent : ControlledPawn->GetComponents())
 			{
 				UInputComponent* PawnInputComponent = Cast<UInputComponent>(ActorComponent);
-				if (PawnInputComponent && PawnInputComponent != ControlledPawn->InputComponent)
+
+				// Do not add this input component it is already contained on the "CurrentInputStack". Input components which are on the CurrentInputStack
+				// already, will have been specifically added via the PushInputComponent function already. Adding them again here would result in them being
+				// processed twice
+				if (PawnInputComponent && PawnInputComponent != ControlledPawn->InputComponent && !CurrentInputStack.Contains(PawnInputComponent))
 				{
 					InputStack.Push(PawnInputComponent);
 				}
