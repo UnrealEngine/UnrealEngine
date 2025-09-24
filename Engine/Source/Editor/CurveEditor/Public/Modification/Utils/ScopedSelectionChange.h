@@ -21,7 +21,7 @@ enum class EScopedSelectionChangeFlags : uint8
 
 	/**
 	 * While the scope is constructed, also construct a FScopedSelectionChangeEventSuppression.
-	 * 
+	 *
 	 * If set, then the curve editor's FCurveEditorSelection::OnSelectionChanged will not be broadcast during the scope. Once the scope ends, and a
 	 * change has been made to selection, FCurveEditorSelection::OnSelectionChanged is invoked.
 	 */
@@ -30,7 +30,7 @@ enum class EScopedSelectionChangeFlags : uint8
 	Default = RevertOnCancel | SuppressOnSelectionChangedEvent
 };
 ENUM_CLASS_FLAGS(EScopedSelectionChangeFlags);
-	
+
 /**
  * Saves the current selection state and on destruction compares it against the then current selection.
  * If the selection has changed when the scope ends, then
@@ -57,7 +57,7 @@ public:
 		TWeakPtr<FCurveEditor> InCurveEditor, const FText& InDescription,
 		EScopedSelectionChangeFlags = EScopedSelectionChangeFlags::Default
 		);
-	
+
 	UE_API ~FScopedSelectionChange();
 
 private:
@@ -65,9 +65,9 @@ private:
 	/** Flags that affect the behaviour of this change. */
 	const EScopedSelectionChangeFlags Flags;
 
-	/** Supresses FCurveEditorSelection::OnSelectionChanged until the scope ends. Only set if the flags requested it. */
+	/** Suppresses FCurveEditorSelection::OnSelectionChanged until the scope ends. Only set if the flags requested it. */
 	TOptional<FScopedSelectionChangeEventSuppression> SelectionChangedSuppressor;
-	
+
 	/** The selection the editor had when the transaction was started.  */
 	FCurveEditorSelection OriginalSelection;
 };

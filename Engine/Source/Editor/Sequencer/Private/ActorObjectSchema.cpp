@@ -105,7 +105,7 @@ void FActorSchema::HandleTrackMenuExtensionAddTrack(FMenuBuilder& AddTrackMenuBu
 		}
 	};
 
-	TArray<FComponentData> ComponentData; 
+	TArray<FComponentData> ComponentData;
 
 	AddTrackMenuBuilder.BeginSection("Components", LOCTEXT("ComponentsSection", "Components"));
 	{
@@ -154,7 +154,7 @@ void FActorSchema::HandleTrackMenuExtensionAddTrack(FMenuBuilder& AddTrackMenuBu
 
 			for (UActorComponent* Component : Actor->GetComponents())
 			{
-				if (!Component || 
+				if (!Component ||
 					Component->IsVisualizationComponent() ||
 					Sequencer->GetHandleToObject(Component, false).IsValid() ||
 					ComponentDataContainsComponent(Component))
@@ -186,7 +186,7 @@ void FActorSchema::HandleTrackMenuExtensionAddTrack(FMenuBuilder& AddTrackMenuBu
 			FUIAction AddComponentAction(FExecuteAction::CreateSP(this, &FActorSchema::HandleAddComponentActionExecute, ComponentName, WeakSequencer, Actors));
 			FText AddComponentLabel = FText::FromString(DisplayString);
 			FText AddComponentToolTip = FText::Format(LOCTEXT("ComponentToolTipFormat", "Add {0}"), FText::FromString(FullDisplayString));
-			
+
 			AddTrackMenuBuilder.AddMenuEntry(AddComponentLabel, AddComponentToolTip, FSlateIcon(), AddComponentAction);
 		}
 	}
@@ -208,7 +208,7 @@ void FActorSchema::HandleAddComponentActionExecute(FText ComponentName, TWeakPtr
 
 	TSharedPtr<FSequencerSelection> Selection = Sequencer->GetViewModel()->GetSelection();
 
-	FSelectionEventSuppressor SupressEvents = Selection->SuppressEvents();
+	FSelectionEventSuppressor SuppressEvents = Selection->SuppressEvents();
 	Selection->Outliner.Empty();
 
 	USubobjectDataSubsystem* DataSubsystem = USubobjectDataSubsystem::Get();
@@ -216,7 +216,7 @@ void FActorSchema::HandleAddComponentActionExecute(FText ComponentName, TWeakPtr
 
 	for (AActor* Actor : Actors)
 	{
-		// See comment above: 
+		// See comment above:
 		// Prefer to gather the components from the SubobjectDataSubsystem which is where the Details panel gets the list of components.
 		// But FN character parts list is not visible through those means, so for now, just gather all of the components
 		/*

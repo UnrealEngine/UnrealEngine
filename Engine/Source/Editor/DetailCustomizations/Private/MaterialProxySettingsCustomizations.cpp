@@ -60,8 +60,8 @@ void FMaterialProxySettingsCustomizations::CustomizeChildren(TSharedRef<IPropert
 {
 	// Retrieve structure's child properties
 	uint32 NumChildren;
-	StructPropertyHandle->GetNumChildren( NumChildren );	
-	TMap<FName, TSharedPtr< IPropertyHandle > > PropertyHandles;	
+	StructPropertyHandle->GetNumChildren( NumChildren );
+	TMap<FName, TSharedPtr< IPropertyHandle > > PropertyHandles;
 	for( uint32 ChildIndex = 0; ChildIndex < NumChildren; ++ChildIndex )
 	{
 		TSharedRef<IPropertyHandle> ChildHandle = StructPropertyHandle->GetChildHandle( ChildIndex ).ToSharedRef();
@@ -70,10 +70,10 @@ void FMaterialProxySettingsCustomizations::CustomizeChildren(TSharedRef<IPropert
 		PropertyHandles.Add(PropertyName, ChildHandle);
 	}
 
-	// Determine if we are using our native module  If so, we will supress some of the options used by the current thirdparty tool (simplygon).
+	// Determine if we are using our native module  If so, we will suppress some of the options used by the current thirdparty tool (simplygon).
 	// NB: this only needs to be called once (static) since the tool can only change on editor restart
 	static bool bUseNativeTool = UseNativeProxyLODTool();
-	
+
 
 	// Retrieve special case properties
 	TextureSizingTypeHandle = PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FMaterialProxySettings, TextureSizingType));
@@ -95,7 +95,7 @@ void FMaterialProxySettingsCustomizations::CustomizeChildren(TSharedRef<IPropert
 	{
 		MergeTypeHandle = PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FMaterialProxySettings, MaterialMergeType));
 	}
-	
+
 	GutterSpaceHandle = PropertyHandles.FindChecked(GET_MEMBER_NAME_CHECKED(FMaterialProxySettings, GutterSpace));
 
 	auto Parent = StructPropertyHandle->GetParentHandle();
@@ -145,7 +145,7 @@ void FMaterialProxySettingsCustomizations::CustomizeChildren(TSharedRef<IPropert
 		else
 		{
 			ChildBuilder.AddProperty(Iter.Value().ToSharedRef());
-		}		
+		}
 	}
 }
 
@@ -153,13 +153,13 @@ void FMaterialProxySettingsCustomizations::AddTextureSizeClamping(TSharedPtr<IPr
 {
 	TSharedPtr<IPropertyHandle> PropertyX = TextureSizeProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FIntPoint, X));
 	TSharedPtr<IPropertyHandle> PropertyY = TextureSizeProperty->GetChildHandle(GET_MEMBER_NAME_CHECKED(FIntPoint, Y));
-	// NB: the current gobal value 16384 GetMax2DTextureDimension() will cause int32 overflow for 32bit color formats 
+	// NB: the current global value 16384 GetMax2DTextureDimension() will cause int32 overflow for 32bit color formats
 	//     with 16 bytes per pixel.
 	//     See implimentations of ImageUtils.cpp :: GetRawData()  and ImageCore.cpp :: CopyTo()
 	//     11585 = Floor( Sqrt ( Max_int32 / 16)  )
 	const int32 TmpMaxSize = FMath::FloorToInt(FMath::Sqrt(static_cast<float>(MAX_int32) / 16));
 	const int32 MaxProxyTextureResolution = FMath::Min(TmpMaxSize, (int32)GetMax2DTextureDimension());
-	
+
 	const FString MaxTextureResolutionString = FString::FromInt(MaxProxyTextureResolution);
 	TextureSizeProperty->GetProperty()->SetMetaData(TEXT("ClampMax"), *MaxTextureResolutionString);
 	TextureSizeProperty->GetProperty()->SetMetaData(TEXT("UIMax"), *MaxTextureResolutionString);
@@ -194,7 +194,7 @@ EVisibility FMaterialProxySettingsCustomizations::IsTextureSizeEnabled() const
 	TextureSizingTypeHandle->GetValue(TypeValue);
 
 	if (TypeValue == TextureSizingType_UseSingleTextureSize || TypeValue == TextureSizingType_UseAutomaticBiasedSizes)
-	{		
+	{
 		return EVisibility::Visible;
 	}
 

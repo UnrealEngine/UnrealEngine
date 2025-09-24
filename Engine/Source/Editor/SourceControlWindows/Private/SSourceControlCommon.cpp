@@ -183,7 +183,7 @@ static void RefreshAssetInformationInternal(const TArray<FAssetData>* Assets, co
 		200); // Opacity
 
 	const FString Extension = FPaths::GetExtension(InFilename);
-	bool bIsPackageExtension = 
+	bool bIsPackageExtension =
 		FPackageName::IsPackageExtension(*Extension) ||
 		FPackageName::IsVerseExtension(*Extension);
 
@@ -208,7 +208,7 @@ static void RefreshAssetInformationInternal(const TArray<FAssetData>* Assets, co
 				{
 					TempAssetName += TEXT(";") + RetrieveAssetName(OtherAssetData);
 				}
-			}			
+			}
 		}
 		else
 		{
@@ -550,7 +550,7 @@ FText GetSingleLineChangelistDescription(const FText& InFullDescription, ESingle
 /** Wraps the execution of a changelist operations with a slow task. */
 void ExecuteChangelistOperationWithSlowTaskWrapper(const FText& Message, const TFunction<void()>& ChangelistTask)
 {
-	// NOTE: This is a ugly workaround for P4 because the generic popup feedback operations in FScopedSourceControlProgress() was supressed for all synchrounous
+	// NOTE: This is a ugly workaround for P4 because the generic popup feedback operations in FScopedSourceControlProgress() was suppressed for all synchrounous
 	//       operations. For other source control providers, the popup still shows up and showing a slow task and the FScopedSourceControlProgress at the same
 	//       time is a bad user experience. Until we fix source control popup situation in general in the Editor, this hack is in place to avoid the double popup.
 	//       At the time of writing, the other source control provider that supports changelists is Plastic.
@@ -583,7 +583,7 @@ TOptional<FNotificationInfo> ConstructSourceControlOperationNotification(const F
 	NotificationInfo.ExpireDuration = 6.0f;
 	NotificationInfo.Hyperlink = FSimpleDelegate::CreateLambda([]() { FGlobalTabmanager::Get()->TryInvokeTab(FName("OutputLog")); });
 	NotificationInfo.HyperlinkText = LOCTEXT("ShowOutputLogHyperlink", "Show Output Log");
-	
+
 	return NotificationInfo;
 }
 

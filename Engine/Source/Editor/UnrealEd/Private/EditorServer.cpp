@@ -199,7 +199,7 @@ struct FEditorTransactionDeltaContext
 	}
 };
 
-namespace 
+namespace
 {
 	/**
 	 * A stat group use to track memory usage.
@@ -244,13 +244,13 @@ static int32 CleanBSPMaterials(UWorld* InWorld, bool bPreviewOnly, bool bLogBrus
 				Brushes.Add( ItBrush );
 			}
 		}
-	}													
+	}
 
 	// Iterate over all surfaces and mark the corresponding brush polys.
 	for ( TSurfaceIterator<> It(InWorld) ; It ; ++It )
 	{
 		if ( It->Actor && It->iBrushPoly != INDEX_NONE )
-		{										
+		{
 			It->Actor->Brush->Polys->Element[ It->iBrushPoly ].PolyFlags |= PF_EdProcessed;
 		}
 	}
@@ -459,7 +459,7 @@ bool UEditorEngine::SafeExec( UWorld* InWorld, const TCHAR* InStr, FOutputDevice
 			UPackage* Pkg = *PackageIt;
 			if ( Pkg->HasThumbnailMap() )
 			{
-				
+
 				FThumbnailMap& Thumbs = Pkg->AccessThumbnailMap();
 				FArchiveCountMem MemArc(NULL);
 				MemArc << Thumbs;
@@ -467,7 +467,7 @@ bool UEditorEngine::SafeExec( UWorld* InWorld, const TCHAR* InStr, FOutputDevice
 
 				SIZE_T PkgThumbnailFootprint = MemArc.GetMax() / 1024;
 				Ar.Logf(TEXT("Pkg %s has %i thumbnails (%i KB)"), *Pkg->GetName(), Thumbs.Num(), PkgThumbnailFootprint);
-				
+
 				TotalThumbnailCount += Thumbs.Num();
 				TotalKB += PkgThumbnailFootprint;
 
@@ -631,7 +631,7 @@ bool UEditorEngine::Exec_Brush( UWorld* InWorld, const TCHAR* Str, FOutputDevice
 				SnapLocation = DefaultBrush->GetActorLocation();
 				PrePivot = DefaultBrush->GetPivotOffset();
 			}
-			
+
 			FSnappingUtils::SnapToBSPVertex( SnapLocation, FVector::ZeroVector, Temp );
 
 			WorldBrush->SetActorLocation(SnapLocation - PrePivot, false);
@@ -855,7 +855,7 @@ bool UEditorEngine::Exec_Brush( UWorld* InWorld, const TCHAR* Str, FOutputDevice
 			}
 			InWorld->InvalidateModelGeometry( InWorld->GetCurrentLevel() );
 		}
-		
+
 		InWorld->GetCurrentLevel()->UpdateModelComponents();
 		RedrawLevelEditingViewports();
 		if ( NewBrush )
@@ -881,7 +881,7 @@ bool UEditorEngine::Exec_Brush( UWorld* InWorld, const TCHAR* Str, FOutputDevice
 				if( FParse::Command(&Str,TEXT("NOTRANSACTION")) )
 				{
 					BSPIntersectionHelper(InWorld, CSG_Intersect);
-				} 
+				}
 				else
 				{
 					const FScopedTransaction Transaction( NSLOCTEXT("UnrealEd", "BrushFromIntersection", "Brush From Intersection") );
@@ -901,7 +901,7 @@ bool UEditorEngine::Exec_Brush( UWorld* InWorld, const TCHAR* Str, FOutputDevice
 				if( FParse::Command(&Str,TEXT("NOTRANSACTION")) )
 				{
 					BSPIntersectionHelper(InWorld, CSG_Deintersect);
-				} 
+				}
 				else
 				{
 					const FScopedTransaction Transaction( NSLOCTEXT("UnrealEd", "BrushFromDeintersection", "Brush From Deintersection") );
@@ -1103,7 +1103,7 @@ int32 UEditorEngine::EndTransaction()
 {
 	int32 Index = INDEX_NONE;
 
-	if (Trans) 
+	if (Trans)
 	{
 		Index = Trans->End();
 	}
@@ -1138,7 +1138,7 @@ void UEditorEngine::ShowUndoRedoNotification(const FText& NotificationText, bool
 
 		UndoRedoNotificationItem = FSlateNotificationManager::Get().AddNotification(Info);
 	}
-	
+
 	if ( UndoRedoNotificationItem.IsValid() )
 	{
 		// Update the text and completion state to reflect current info
@@ -1187,7 +1187,7 @@ void UEditorEngine::HandleTransactorRedoUndo(const FTransactionContext& Transact
 		}
 	}
 
-	if (!bSquelchTransactionNotification 
+	if (!bSquelchTransactionNotification
 		// We skip this notification if we failed and there's nothing valid to display. Currently this can occur because
 		// UTransBuffer::Undo/Redo issues broadcasts even when there wasn't a transaction to Undo/Redo, but in these cases
 		// Succeeded is set to false and the context is invalid.
@@ -1217,7 +1217,7 @@ void UEditorEngine::HandleObjectTransacted(UObject* InObject, const FTransaction
 	}
 }
 
-bool UEditorEngine::AreEditorAnalyticsEnabled() const 
+bool UEditorEngine::AreEditorAnalyticsEnabled() const
 {
 	return GetDefault<UAnalyticsPrivacySettings>()->bSendUsageData;
 }
@@ -1579,7 +1579,7 @@ void UEditorEngine::RebuildMap(UWorld* InWorld, EMapRebuildType RebuildType)
 			IFA->MapRebuild();
 		}
 	}
-	
+
 	GWarn->StatusUpdate( -1, -1, NSLOCTEXT("UnrealEd", "CleaningUpE", "Cleaning up...") );
 
 	RedrawLevelEditingViewports();
@@ -1587,7 +1587,7 @@ void UEditorEngine::RebuildMap(UWorld* InWorld, EMapRebuildType RebuildType)
 	// Building the map can cause actors be created, so trigger a notification for that
 	FEditorDelegates::MapChange.Broadcast(MapChangeEventFlags::MapRebuild);
 	GEngine->BroadcastLevelActorListChanged();
-	
+
 	GWarn->EndSlowTask();
 }
 
@@ -1608,7 +1608,7 @@ void UEditorEngine::RebuildLevel(ULevel& Level)
 	// Note: most of the following code was taken from UEditorEngine::csgRebuild()
 	FinishAllSnaps();
 	FBSPOps::GFastRebuild = 1;
-	
+
 	UWorld* World = Level.OwningWorld;
 	// Build CSG for the level
 	World->InvalidateModelGeometry(&Level);
@@ -1638,7 +1638,7 @@ void UEditorEngine::RebuildLevel(ULevel& Level)
 			IFA->MapRebuild();
 		}
 	}
-	
+
 	if (!IsRunningCommandlet())
 	{
 		GLevelEditorModeTools().MapChangeNotify();
@@ -1908,8 +1908,8 @@ void UEditorEngine::CheckForWorldGCLeaks( UWorld* NewWorld, UPackage* WorldPacka
 		UWorld* RemainingWorld = *It;
 		const bool bIsNewWorld = (NewWorld && RemainingWorld == NewWorld);
 		const bool bIsPersistantWorldType = (
-			RemainingWorld->WorldType == EWorldType::Inactive) || 
-			(RemainingWorld->WorldType == EWorldType::EditorPreview) || 
+			RemainingWorld->WorldType == EWorldType::Inactive) ||
+			(RemainingWorld->WorldType == EWorldType::EditorPreview) ||
 			(RemainingWorld->WorldType == EWorldType::GamePreview);
 		if(!bIsNewWorld && !bIsPersistantWorldType && !WorldHasValidContext(RemainingWorld))
 		{
@@ -1932,7 +1932,7 @@ void UEditorEngine::CheckForWorldGCLeaks( UWorld* NewWorld, UPackage* WorldPacka
 			}
 		}
 	}
-	
+
 	if (NumFailedToCleanup > 0)
 	{
 		UE_LOG(LogEditorServer, Fatal, TEXT("World Memory Leaks: %d leaks objects and packages. See The output above."), NumFailedToCleanup);
@@ -2003,7 +2003,7 @@ void UEditorEngine::EditorDestroyWorld( FWorldContext & Context, const FText& Cl
 	// Make sure we don't have any apps open on for assets owned by the world we are closing
 	CloseEditedWorldAssets(ContextWorld);
 
-	// Stop all audio and remove references 
+	// Stop all audio and remove references
 	if (FAudioDevice* AudioDevice = ContextWorld->GetAudioDeviceRaw())
 	{
 		AudioDevice->Flush(ContextWorld);
@@ -2137,7 +2137,7 @@ void UEditorEngine::CreateNewMapForEditing(bool bPromptUserToSave, bool bIsParti
 
 	if( FEditorFileUtils::SaveDirtyPackages(bPromptUserToSave, bSaveMapPackages, bSaveContentPackages) == false )
 	{
-		// something went wrong or the user pressed cancel.  Return to the editor so the user doesn't lose their changes		
+		// something went wrong or the user pressed cancel.  Return to the editor so the user doesn't lose their changes
 		return;
 	}
 
@@ -2156,7 +2156,7 @@ void UEditorEngine::CreateNewMapForEditing(bool bPromptUserToSave, bool bIsParti
 			ModeManager->DeactivateAllModes();
 		}
 	}
-		
+
 	NewMap(bIsPartitionedWorld);
 
 	FEditorFileUtils::ResetLevelFilenames();
@@ -2272,7 +2272,7 @@ bool UEditorEngine::PackageIsAMapFile( const TCHAR* PackageFilename, FText& OutN
 		{
 			FFormatNamedArguments Arguments;
 			Arguments.Add(TEXT("File"), FText::FromString( FString( PackageFilename ) ));
-			OutNotMapReason = FText::Format( LOCTEXT( "FileIsAnAsset", "{File} appears to be an asset file." ), 
+			OutNotMapReason = FText::Format( LOCTEXT( "FileIsAnAsset", "{File} appears to be an asset file." ),
 				Arguments );
 			return false;
 		}
@@ -2284,7 +2284,7 @@ bool UEditorEngine::PackageIsAMapFile( const TCHAR* PackageFilename, FText& OutN
 			Arguments.Add(TEXT("File"), FText::FromString( FString( PackageFilename ) ));
 			Arguments.Add(TEXT("Version"), Summary.GetFileVersionUE().FileVersionUE4);
 			Arguments.Add(TEXT("First"), VER_UE4_OLDEST_LOADABLE_PACKAGE);
-			OutNotMapReason = FText::Format( LOCTEXT( "UEFileIsOlder", "{File} is an UE4 map [File:v{Version}], from an engine release no longer supported [Min:v{First}]." ), 
+			OutNotMapReason = FText::Format( LOCTEXT( "UEFileIsOlder", "{File} is an UE4 map [File:v{Version}], from an engine release no longer supported [Min:v{First}]." ),
 				Arguments);
 			return false;
 		}
@@ -2300,7 +2300,7 @@ bool UEditorEngine::PackageIsAMapFile( const TCHAR* PackageFilename, FText& OutN
 			Arguments.Add(TEXT("UE5Version"), Summary.GetFileVersionUE().FileVersionUE5);
 			Arguments.Add(TEXT("UE4Lastest"), GPackageFileUEVersion.FileVersionUE4);
 			Arguments.Add(TEXT("UE5Lastest"), GPackageFileUEVersion.FileVersionUE5);
-			OutNotMapReason = FText::Format( LOCTEXT( "UEFileIsNewerUE5", "{File} is a UE map [File:v{UE4Version}|{UE5Version}], from an engine release newer than this [Cur:v{UE4Lastest}|{UE5Lastest}]." ), 
+			OutNotMapReason = FText::Format( LOCTEXT( "UEFileIsNewerUE5", "{File} is a UE map [File:v{UE4Version}|{UE5Version}], from an engine release newer than this [Cur:v{UE4Lastest}|{UE5Lastest}]." ),
 				Arguments);
 			return false;
 		}
@@ -2310,7 +2310,7 @@ bool UEditorEngine::PackageIsAMapFile( const TCHAR* PackageFilename, FText& OutN
 			Arguments.Add(TEXT("File"), FText::FromString( FString( PackageFilename ) ));
 			Arguments.Add(TEXT("Version"), UELicenseeVersion);
 			Arguments.Add(TEXT("Last"), GPackageFileLicenseeUEVersion);
-			OutNotMapReason = FText::Format( LOCTEXT( "UEFileIsNewer", "{File} is a UE map [File:v{Version}], from an engine release newer than this [Cur:v{Last}]." ), 
+			OutNotMapReason = FText::Format( LOCTEXT( "UEFileIsNewer", "{File} is a UE map [File:v{Version}], from an engine release newer than this [Cur:v{Last}]." ),
 				Arguments);
 			return false;
 		}
@@ -2419,7 +2419,7 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 				{
 					LocalizedLoadingMap = NSLOCTEXT("UnrealEd", "LoadingMap_Template", "New Map");
 				}
-				
+
 				// Don't show progress dialogs when loading one of our startup maps. They should load rather quickly.
 				FScopedSlowTask SlowTask(100, LocalizedLoadingMap, bShowProgress != 0);
 				SlowTask.MakeDialogDelayed(3.0f);
@@ -2495,7 +2495,7 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 						ExistingWorld = nullptr;
 					}
 
-					// If the existing world is not valid for re-use then the unload attempts above failed, and we need to 
+					// If the existing world is not valid for re-use then the unload attempts above failed, and we need to
 					// fatally error and dump any lingering references (like we would when unloading the main editor world).
 					if ((ExistingWorld && !IsWorldValidForReuse(ExistingWorld)) || (ExistingPackage && !ExistingWorld))
 					{
@@ -2503,7 +2503,7 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 
 						if (ExistingWorld)
 						{
-							// If this fires then something in the logic of deciding whether to keep this world 
+							// If this fires then something in the logic of deciding whether to keep this world
 							// alive is out-of-sync with ensuring that only uninitialized worlds are kept alive
 							check(ExistingWorld != NewWorld);
 
@@ -2511,14 +2511,14 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 							UE_LOG(LogEditorServer, Error, TEXT("Old world %s not cleaned up by garbage collection while loading new map! Referenced by:") LINE_TERMINATOR TEXT("%s"), *ExistingWorld->GetPathName(), *RefChainSearch.GetRootPath());
 							++NumFailedToCleanup;
 						}
-						
+
 						if (ExistingPackage)
 						{
 							FReferenceChainSearch RefChainSearch(ExistingPackage, EReferenceChainSearchMode::Shortest | EReferenceChainSearchMode::PrintResults);
 							UE_LOG(LogEditorServer, Error, TEXT("Old level package %s not cleaned up by garbage collection while loading new map! Referenced by:") LINE_TERMINATOR TEXT("%s"), *ExistingPackage->GetPathName(), *RefChainSearch.GetRootPath());
 							++NumFailedToCleanup;
 						}
-						
+
 						if (NumFailedToCleanup > 0)
 						{
 							UE_LOG(LogEditorServer, Fatal, TEXT("World Memory Leaks: %d leaks objects and packages. See The output above."), NumFailedToCleanup);
@@ -2530,7 +2530,7 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 
 				// Record the name of this file to make sure we load objects in this package on top of in-memory objects in this package.
 				UserOpenedFile				= TempFname;
-				
+
 				uint32 LoadFlags = LOAD_None;
 
 				const int32 MAX_STREAMLVL_SIZE = 16384;  // max cmd line size (16kb)
@@ -2539,7 +2539,7 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 				if(FParse::Value(Str, TEXT("STREAMLVL="), StreamLvlBuf, UE_ARRAY_COUNT(StreamLvlBuf)))
 				{
 					TCHAR *ContextStr = NULL;
-					
+
 					TCHAR* CurStreamMap = FCString::Strtok(StreamLvlBuf, TEXT(";"), &ContextStr);
 
 					while(CurStreamMap)
@@ -2550,7 +2550,7 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 					}
 				}
 
-				
+
 				FLinkerInstancingContext WorldPackageInstancingContext;
 				WorldPackageInstancingContext.AddTag(UWorld::KeepInitializedDuringLoadTag);
 
@@ -2570,7 +2570,7 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 					//now load the map into the package created above
 					const FName WorldPackageFName = WorldPackage->GetFName();
 					UWorld::WorldTypePreLoadMap.FindOrAdd(WorldPackageFName) = EWorldType::Editor;
-					
+
 					// SoftObjectPaths: Specific case for new maps (/Temp/Untitled) where we need to remap the AssetPath and not just the Package name because the World gets renamed (See UWorld::PostLoad)
 					const FString ShortPackageName = FPackageName::GetShortName(LongTempFname);
 					const FString ShortWorldPackageName = FPackageName::GetShortName(WorldPackage);
@@ -2582,7 +2582,7 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 					// Add remapping for the _BuiltData.uasset package file as well (assuming that the template has one)
 					FName BuiltDataOriginal = FName(*WriteToString<256>(LongTempFname, TEXT("_BuiltData")));
 					FName BuiltDataRemapped = FName(*WriteToString<256>(WorldPackageFName, TEXT("_BuiltData")));
-					
+
 					WorldPackageInstancingContext.AddPackageMapping(BuiltDataOriginal, BuiltDataRemapped);
 
 					WorldPackage = LoadPackage( WorldPackage, *LongTempFname, LoadFlags, nullptr /* InReaderOverride */, &WorldPackageInstancingContext);
@@ -2623,7 +2623,7 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 				UserOpenedFile				= FString();
 
 				UWorld* World = FindWorldInPackageOrFollowRedirector(WorldPackage);
-				
+
 				if (World == nullptr)
 				{
 					FText Message = FText::Format(NSLOCTEXT("UnrealEd", "MapPackageFindWorldFailed", "Failed to find the world in already loaded world package {0}! See log for more details."), FText::FromString(WorldPackage->GetPathName()));
@@ -2663,7 +2663,7 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 					World->SetFeatureLevel(FeatureLevel);
 					World->InitWorld(GetEditorWorldInitializationValues());
 				}
-				
+
 				SlowTask.EnterProgressFrame(20, FText::Format( LOCTEXT( "LoadingMapStatus_Initializing", "Loading map: {0}... (Initializing world)" ), FText::FromString(MapFileName) ));
 				{
 					FBSPOps::bspValidateBrush(Context.World()->GetDefaultBrush()->Brush, 0, 1);
@@ -2677,7 +2677,7 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 
 					Context.World()->PersistentLevel->SetFlags( RF_Transactional );
 					Context.World()->GetModel()->SetFlags( RF_Transactional );
-					if( Context.World()->GetModel()->Polys ) 
+					if( Context.World()->GetModel()->Polys )
 					{
 						Context.World()->GetModel()->Polys->SetFlags( RF_Transactional );
 					}
@@ -2722,7 +2722,7 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 						if( Actor->GetOutermost() == WorldPackage && !Context.World()->ContainsActor(Actor) && IsValidChecked(Actor)
 							&& !Actor->HasAnyFlags(RF_ArchetypeObject) )
 						{
-							UE_LOG(LogEditorServer, Log,  TEXT("Destroying orphan Actor: %s"), *Actor->GetName() );					
+							UE_LOG(LogEditorServer, Log,  TEXT("Destroying orphan Actor: %s"), *Actor->GetName() );
 							Actor->MarkAsGarbage();
 							Actor->MarkComponentsAsGarbage();
 						}
@@ -2838,7 +2838,7 @@ bool UEditorEngine::Map_Import( UWorld* InWorld, const TCHAR* Str, FOutputDevice
 		FFormatNamedArguments Args;
 		Args.Add( TEXT("MapFilename"), FText::FromString( FPaths::GetCleanFilename(*FileName) ) );
 		const FText LocalizedImportingMap = FText::Format( NSLOCTEXT("UnrealEd", "ImportingMap_F", "Importing map: {MapFilename}..." ), Args );
-		
+
 		ResetTransaction( LocalizedImportingMap );
 		FScopedSlowTask SlowTask(0, LocalizedImportingMap);
 
@@ -2950,7 +2950,7 @@ struct FGridBounds
 {
 	/**
 	 * Constructor, intializing grid bounds based on passed in center and extent.
-	 * 
+	 *
 	 * @param InCenter	Center location of bounds.
 	 * @param InExtent	Extent of bounds.
 	 */
@@ -2979,16 +2979,16 @@ struct FGridBounds
 	 */
 	bool operator == ( const FGridBounds& Other ) const
 	{
-		return CenterX == Other.CenterX 
-			&& CenterY == Other.CenterY 
+		return CenterX == Other.CenterX
+			&& CenterY == Other.CenterY
 			&& CenterZ == Other.CenterZ
 			&& ExtentX == Other.ExtentX
 			&& ExtentY == Other.ExtentY
 			&& ExtentZ == Other.ExtentZ;
 	}
-	
+
 	/**
-	 * Helper function for TMap support, generating a hash value for the passed in 
+	 * Helper function for TMap support, generating a hash value for the passed in
 	 * grid bounds.
 	 *
 	 * @param GridBounds Bounds to calculated hash value for
@@ -3052,7 +3052,7 @@ public:
 				.SetAllowSubRootSelection(true);
 
 			// Set the selection set to be precisely the actors belonging to this job,
-			// but make sure not to deselect selected BSP surfaces. 
+			// but make sure not to deselect selected BSP surfaces.
 			GEditor->SelectNone(false, true);
 			for (int32 ActorIndex = 0; ActorIndex < Actors.Num(); ++ActorIndex)
 			{
@@ -3099,12 +3099,12 @@ public:
 
 			if( bCopySurfaceToBuffer )
 			{
-				// When copying surfaces, we need to override the level's UModel to 
-				// point to the existing UModel containing the BSP surface. This is 
+				// When copying surfaces, we need to override the level's UModel to
+				// point to the existing UModel containing the BSP surface. This is
 				// because a buffer level is setup with an empty UModel.
 				BufferLevel->Model = SrcLevel->Model;
 
-				// Select the surface because we deselected everything earlier because 
+				// Select the surface because we deselected everything earlier because
 				// we wanted to deselect all but the first selected BSP surface.
 				GEditor->SelectBSPSurf( BufferLevel->Model, SurfaceIndex, true, false );
 			}
@@ -3121,7 +3121,7 @@ public:
 				// Restore buffer level's original empty UModel
 				BufferLevel->Model = OldModel;
 			}
-			
+
 			if( OutClipboardContents != NULL )
 			{
 				*OutClipboardContents = *ScratchData;
@@ -3182,7 +3182,7 @@ public:
 TArray<UFoliageType*> UEditorEngine::GetFoliageTypesInWorld(UWorld* InWorld)
 {
 	TSet<UFoliageType*> FoliageSet;
-	
+
 	// Iterate over all foliage actors in the world
 	for (TActorIterator<AInstancedFoliageActor> It(InWorld); It; ++It)
 	{
@@ -3205,7 +3205,7 @@ ULevel*  UEditorEngine::CreateTransLevelMoveBuffer( UWorld* InWorld )
 	BufferLevel->Model = NewObject<UModel>(BufferLevel);
 	BufferLevel->Model->Initialize(nullptr, true);
 	BufferLevel->bIsVisible = true;
-		
+
 	BufferLevel->SetFlags( RF_Transactional );
 	BufferLevel->Model->SetFlags( RF_Transactional );
 
@@ -3289,7 +3289,7 @@ bool UEditorEngine::CanCopySelectedActorsToClipboard( UWorld* InWorld, FCopySele
 		}
 	}
 
-	// Next, check for selected BSP surfaces. 
+	// Next, check for selected BSP surfaces.
 	{
 		for( TSelectedSurfaceIterator<> SurfaceIter(InWorld); SurfaceIter; ++SurfaceIter )
 		{
@@ -3335,12 +3335,12 @@ void UEditorEngine::CopySelectedActorsToClipboard( UWorld* InWorld, bool bShould
 
 	using namespace MoveSelectedActors;
 
-	// Perform a quick copy if all the conditions are right. 
+	// Perform a quick copy if all the conditions are right.
 	if( CopySelected.CanPerformQuickCopy() )
-	{	
+	{
 		UWorld* World = NULL;
 		ULevel* OldCurrentLevel = NULL;
-		
+
 		if( CopySelected.LevelAllActorsAreIn != NULL )
 		{
 			World = CopySelected.LevelAllActorsAreIn->OwningWorld;
@@ -3396,15 +3396,15 @@ void UEditorEngine::CopySelectedActorsToClipboard( UWorld* InWorld, bool bShould
 
 		const FScopedBusyCursor BusyCursor;
 
-		// If we have selected actors and/or selected BSP surfaces, we need to setup some copy jobs. 
+		// If we have selected actors and/or selected BSP surfaces, we need to setup some copy jobs.
 		if( CopySelected.bHasSelectedActors || CopySelected.bHasSelectedSurfaces )
 		{
 			// Create per-level job lists.
 			typedef TMap<ULevel*, FCopyJob*>	CopyJobMap;
 			CopyJobMap							CopyJobs;
 
-			
-			// First, create new copy jobs for BSP surfaces if we have selected surfaces. 
+
+			// First, create new copy jobs for BSP surfaces if we have selected surfaces.
 			if( CopySelected.bHasSelectedSurfaces )
 			{
 				// Create copy job for the selected surfaces that need copying.
@@ -3412,8 +3412,8 @@ void UEditorEngine::CopySelectedActorsToClipboard( UWorld* InWorld, bool bShould
 				{
 					ULevel* LevelWithSelectedSurface = SurfaceIter.GetLevel();
 
-					// Currently, we only support one selected surface per level. So, If the 
-					// level is already in the map, we don't need to copy this surface. 
+					// Currently, we only support one selected surface per level. So, If the
+					// level is already in the map, we don't need to copy this surface.
 					if( !CopyJobs.Find(LevelWithSelectedSurface) )
 					{
 						FCopyJob* NewJob = new FCopyJob( LevelWithSelectedSurface );
@@ -3499,7 +3499,7 @@ void UEditorEngine::CopySelectedActorsToClipboard( UWorld* InWorld, bool bShould
 					// Update the clipboard with the final string
 					FPlatformApplicationMisc::ClipboardCopy(*ClipboardString);
 				}
-				
+
 
 				// Cleanup.
 				for ( CopyJobMap::TIterator It( CopyJobs ) ; It ; ++It )
@@ -3533,7 +3533,7 @@ void UEditorEngine::CopySelectedActorsToClipboard( UWorld* InWorld, bool bShould
 				if (AActor* ActorPtr = Actor.Get())
 				{
 					FTypedElementHandle ElementHandle = UEngineElementsLibrary::AcquireEditorActorElementHandle(ActorPtr);
-					
+
 					SelectionSet->SelectElement(ElementHandle, SelectionOptions);
 				}
 			}
@@ -3562,7 +3562,7 @@ void UEditorEngine::PasteSelectedActorsFromClipboard( UWorld* InWorld, const FTe
 	const FSnappedPositioningData PositioningData = FSnappedPositioningData(GCurrentLevelEditingViewportClient, ClickLocation, ClickPlane)
 		.AlignToSurfaceRotation(false);
 	FVector SaveClickLocation = FActorPositioning::GetSnappedSurfaceAlignedTransform(PositioningData).GetLocation();
-	
+
 	ULevel* DesiredLevel = InWorld->GetCurrentLevel();
 
 	// Don't allow pasting to levels that are locked
@@ -3728,7 +3728,7 @@ namespace
 
 void UEditorEngine::SetPropertyColorationTarget(UWorld* InWorld, const FString& PropertyValue, FProperty* Property, UClass* CommonBaseClass, TSharedRef<FEditPropertyChain>* PropertyChain)
 {
-	if ( GPropertyColorationProperty != Property || 
+	if ( GPropertyColorationProperty != Property ||
 		GPropertyColorationClass != CommonBaseClass ||
 		!!GPropertyColorationChain != !!PropertyChain ||
 		GPropertyColorationValue != PropertyValue )
@@ -3740,13 +3740,13 @@ void UEditorEngine::SetPropertyColorationTarget(UWorld* InWorld, const FString& 
 		GPropertyColorationValue = PropertyValue;
 		GPropertyColorationProperty = Property;
 		GPropertyColorationClass = CommonBaseClass;
-		
+
 		if (PropertyChain)
 		{
 			GPropertyColorationChain = new TSharedRef<FEditPropertyChain>(*PropertyChain);
 			GbColorationClassIsActor = GPropertyColorationClass && GPropertyColorationClass->IsChildOf(AActor::StaticClass());
 			GbColorationPropertyIsObjectProperty = CastField<FObjectPropertyBase>(GPropertyColorationProperty) != NULL;
-			
+
 			FActorPrimitiveColorHandler::Get().RefreshPrimitiveColorHandler(TEXT("PropertyColor"), InWorld);
 		}
 
@@ -3816,7 +3816,7 @@ bool UEditorEngine::GetPropertyColorationMatch(UObject* Object)
 			}
 
 			// Export the property value.  We don't want to exactly compare component properties.
-			if ( !bDontCompareProps && Base) 
+			if ( !bDontCompareProps && Base)
 			{
 				FString PropertyValue;
 				GPropertyColorationProperty->ExportText_Direct(PropertyValue, Base, Base, NULL, 0 );
@@ -3931,7 +3931,7 @@ bool UEditorEngine::Map_Check( UWorld* InWorld, const TCHAR* Str, FOutputDevice&
 		ULevel* Level = InWorld->GetLevel( LevelIndex );
 		UPackage* LevelPackage = Level->GetOutermost();
 		FString PackageFilename;
-		if( FPackageName::DoesPackageExist( LevelPackage->GetName(), &PackageFilename ) && 
+		if( FPackageName::DoesPackageExist( LevelPackage->GetName(), &PackageFilename ) &&
 			FPaths::GetBaseFilename(PackageFilename).Len() > MaxFilenameLen )
 		{
 			const FString BaseFilenameOfPackageFilename = FPaths::GetBaseFilename(PackageFilename);
@@ -3969,14 +3969,14 @@ bool UEditorEngine::Map_Check( UWorld* InWorld, const TCHAR* Str, FOutputDevice&
 	int32 LastUpdateCount = 0;
 	int32 UpdateGranularity = ProgressDenominator / 5;
 	TMap<ULevel*, TMap<FGuid, AActor*>> ActorGuidMap;
-	for( FActorIterator It(InWorld); It; ++It ) 
+	for( FActorIterator It(InWorld); It; ++It )
 	{
 		if(It.GetProgressNumerator() >= LastUpdateCount + UpdateGranularity)
 		{
 			GWarn->UpdateProgress( It.GetProgressNumerator(), ProgressDenominator );
 			LastUpdateCount=It.GetProgressNumerator();
 		}
-		
+
 		AActor* Actor = *It;
 		if(bCheckDeprecatedOnly)
 		{
@@ -3985,7 +3985,7 @@ bool UEditorEngine::Map_Check( UWorld* InWorld, const TCHAR* Str, FOutputDevice&
 		else
 		{
 			Actor->CheckForErrors();
-			
+
 			// Determine actor location and bounds, falling back to actor location property and 0 extent
 			FVector Center = Actor->GetActorLocation();
 			FVector Extent = FVector::ZeroVector;
@@ -4008,7 +4008,7 @@ bool UEditorEngine::Map_Check( UWorld* InWorld, const TCHAR* Str, FOutputDevice&
 				ULightComponent* LightComponent = LightActor->GetLightComponent();
 				// LightComponent component can be null, for example when creating a blueprint deriving from ALight.
 				// Movable light components have a light guid of 0, so skip them as well
-				if (LightComponent && LightComponent->HasStaticShadowing()) 
+				if (LightComponent && LightComponent->HasStaticShadowing())
 				{
 					AActor* ExistingLightActor = LightGuidToActorMap.FindRef( LightComponent->LightGuid );
 					if( ExistingLightActor )
@@ -4060,7 +4060,7 @@ bool UEditorEngine::Map_Check( UWorld* InWorld, const TCHAR* Str, FOutputDevice&
 
 		Game_Map_Check_Actor(Str, Ar, bCheckDeprecatedOnly, Actor);
 	}
-	
+
 	// Add a summary of the Map Check
 	const int32 ErrorCount = MapCheckLog.NumMessages( EMessageSeverity::Error );
 	const int32 WarningCount = MapCheckLog.NumMessages( EMessageSeverity::Warning );
@@ -4096,7 +4096,7 @@ bool UEditorEngine::Map_Check( UWorld* InWorld, const TCHAR* Str, FOutputDevice&
 				MapCheckLog.Open(EMessageSeverity::Info, true);
 			}
 			else if(Notification == EMapCheckNotification::NotifyOfResults)
-			{				
+			{
 				if (ErrorCount > 0)
 				{
 					MapCheckLog.Notify(LOCTEXT("MapCheckFoundErrors", "Map Check found some errors!"));
@@ -4315,7 +4315,7 @@ bool UEditorEngine::Exec_Poly( UWorld* InWorld, const TCHAR* Str, FOutputDevice&
 			const FScopedTransaction Transaction( NSLOCTEXT("UnrealEd", "SelectAll", "Select All") );
 			GetSelectedActors()->Modify();
 			SelectNone( false, true );
-			
+
 			for( FConstLevelIterator Iterator = InWorld->GetLevelIterator(); Iterator; ++Iterator )
 			{
 				UModel* Model = (*Iterator)->Model;
@@ -4333,19 +4333,19 @@ bool UEditorEngine::Exec_Poly( UWorld* InWorld, const TCHAR* Str, FOutputDevice&
 		else if( FParse::Command(&Str,TEXT("MATCHING")) )
 		{
 			if (FParse::Command(&Str,TEXT("GROUPS")))
-			{				
+			{
 				FSelectCommand SelectCommand = FSelectCommand::CreateUObject(this, &UEditorEngine::polySelectMatchingGroups);
 				ExecuteCommandForAllLevelModels( InWorld, SelectCommand, NSLOCTEXT("UnrealEd", "SelectMatchingGroups", "Selet Matching Groups") );
 			}
 			else if (FParse::Command(&Str,TEXT("ITEMS")))
 			{
 				FSelectCommand SelectCommand = FSelectCommand::CreateUObject(this, &UEditorEngine::polySelectMatchingItems);
-				ExecuteCommandForAllLevelModels( InWorld, SelectCommand, NSLOCTEXT("UnrealEd", "SelectMatchingItems", "Select Matching Items") );				
+				ExecuteCommandForAllLevelModels( InWorld, SelectCommand, NSLOCTEXT("UnrealEd", "SelectMatchingItems", "Select Matching Items") );
 			}
 			else if (FParse::Command(&Str,TEXT("BRUSH")))
 			{
 				FSelectCommand SelectCommand = FSelectCommand::CreateUObject(this, &UEditorEngine::polySelectMatchingBrush);
-				ExecuteCommandForAllLevelModels( InWorld, SelectCommand, NSLOCTEXT("UnrealEd", "SelectMatchingBrush", "Select Matching Brush") );					
+				ExecuteCommandForAllLevelModels( InWorld, SelectCommand, NSLOCTEXT("UnrealEd", "SelectMatchingBrush", "Select Matching Brush") );
 			}
 			else if (FParse::Command(&Str,TEXT("TEXTURE")))
 			{
@@ -4364,7 +4364,7 @@ bool UEditorEngine::Exec_Poly( UWorld* InWorld, const TCHAR* Str, FOutputDevice&
 				}
 				USelection::NoteUnknownSelectionChanged();
 			}
-			
+
 			return true;
 		}
 		else if( FParse::Command(&Str,TEXT("ADJACENT")) )
@@ -4398,12 +4398,12 @@ bool UEditorEngine::Exec_Poly( UWorld* InWorld, const TCHAR* Str, FOutputDevice&
 			{
 				FSelectInWorldCommand SelectCommand = FSelectInWorldCommand::CreateUObject(this, &UEditorEngine::polySelectAdjacentSlants);
 				ExecuteCommandForAllLevelModels( InWorld, SelectCommand, NSLOCTEXT("UnrealEd", "SelectAdjacentSlants", "Select Adjacent Slants") );
-			}			
+			}
 			return true;
 		}
 		else if( FParse::Command(&Str,TEXT("MEMORY")) )
-		{			
-			
+		{
+
 			if (FParse::Command(&Str,TEXT("SET")))
 			{
 				FSelectCommand SelectCommand = FSelectCommand::CreateUObject(this, &UEditorEngine::polyMemorizeSet);
@@ -4434,7 +4434,7 @@ bool UEditorEngine::Exec_Poly( UWorld* InWorld, const TCHAR* Str, FOutputDevice&
 		else if( FParse::Command(&Str,TEXT("ZONE")) )
 		{
 			FSelectCommand SelectCommand = FSelectCommand::CreateUObject(this, &UEditorEngine::polySelectZone);
-			ExecuteCommandForAllLevelModels( InWorld, SelectCommand, NSLOCTEXT("UnrealEd", "SelectZone", "Select Zone") );			
+			ExecuteCommandForAllLevelModels( InWorld, SelectCommand, NSLOCTEXT("UnrealEd", "SelectZone", "Select Zone") );
 			return true;
 		}
 		RedrawLevelEditingViewports();
@@ -4598,7 +4598,7 @@ bool UEditorEngine::Exec_Obj( const TCHAR* Str, FOutputDevice& Ar )
 	if( FParse::Command(&Str,TEXT("EXPORT")) )//oldver
 	{
 		FName Package=NAME_None;
-		
+
 		UObject* Res;
 		FParse::Value( Str, TEXT("PACKAGE="), Package );
 		FString TypeName;
@@ -4653,7 +4653,7 @@ bool UEditorEngine::Exec_Obj( const TCHAR* Str, FOutputDevice& Ar )
 
 			// Save the package.
 			const bool bIsMapPackage = UWorld::FindWorldInPackage(Pkg) != nullptr;
-			const FText SavingPackageText = (bIsMapPackage) 
+			const FText SavingPackageText = (bIsMapPackage)
 				? FText::Format(NSLOCTEXT("UnrealEd", "SavingMapf", "Saving map {0}"), FText::FromString(Pkg->GetName()))
 				: FText::Format(NSLOCTEXT("UnrealEd", "SavingAssetf", "Saving asset {0}"), FText::FromString(Pkg->GetName()));
 
@@ -4722,9 +4722,9 @@ AActor* UEditorEngine::SelectNamedActor(const TCHAR* TargetActorName)
 }
 
 
-/** 
+/**
  * Handy util to tell us if Obj is 'within' a ULevel.
- * 
+ *
  * @return Returns whether or not an object is 'within' a ULevel.
  */
 static bool IsInALevel(UObject* Obj)
@@ -4782,7 +4782,7 @@ void UEditorEngine::MoveViewportCamerasToActor(const TArray<AActor*> &Actors, co
 					continue;
 				}
 
-				// Some components can have huge bounds but are not visible.  Ignore these components unless it is the only component on the actor 
+				// Some components can have huge bounds but are not visible.  Ignore these components unless it is the only component on the actor
 				const bool bIgnore = Components.Num() > 1 && PrimitiveComponent->GetIgnoreBoundsForEditorFocus();
 
 				if(!bIgnore && PrimitiveComponent->IsRegistered())
@@ -4833,7 +4833,7 @@ void UEditorEngine::MoveViewportCamerasToActor(const TArray<AActor*> &Actors, co
 
 							if (PrimitiveComponent && PrimitiveComponent->IsRegistered())
 							{
-								// Some components can have huge bounds but are not visible.  Ignore these components unless it is the only component on the actor 
+								// Some components can have huge bounds but are not visible.  Ignore these components unless it is the only component on the actor
 								const bool bIgnore = SceneComponents.Num() > 1 && PrimitiveComponent->GetIgnoreBoundsForEditorFocus();
 
 								if (!bIgnore)
@@ -4866,7 +4866,7 @@ void UEditorEngine::MoveViewportCamerasToActor(const TArray<AActor*> &Actors, co
 
 	MoveViewportCamerasToBox(BoundingBox, bActiveViewportOnly);
 
-	// Warn the user with a supressable dialog if they attempted to zoom to actors that are in an invisible level
+	// Warn the user with a suppressable dialog if they attempted to zoom to actors that are in an invisible level
 	if ( InvisLevelActors.Num() > 0 )
 	{
 		FString InvisLevelActorString;
@@ -4891,8 +4891,8 @@ void UEditorEngine::MoveViewportCamerasToActor(const TArray<AActor*> &Actors, co
 void UEditorEngine::MoveViewportCamerasToComponent(const USceneComponent* Component, bool bActiveViewportOnly)
 {
 	/** Limit the minimum size of the bounding box when centering cameras on individual components to avoid extreme zooming */
-	constexpr float MinComponentBoundsForZoom = 50.0f; 
-	
+	constexpr float MinComponentBoundsForZoom = 50.0f;
+
 	if (Component != nullptr)
 	{
 		if (FLevelUtils::IsLevelVisible(Component->GetComponentLevel()) && Component->IsRegistered())
@@ -4926,7 +4926,7 @@ void UEditorEngine::MoveViewportCamerasToElement(const UTypedElementSelectionSet
 	{
 		return;
 	}
-	
+
 	// Create a bounding volume of all of the selected elements.
 	FBox BoundingBox(ForceInit);
 
@@ -5256,7 +5256,7 @@ bool UEditorEngine::Exec_Camera( const TCHAR* Str, FOutputDevice& Ar )
 		if( FParse::Value( Str, TEXT("NAME="), TempStr ) )
 		{
 			TargetSelectedActor = SelectNamedActor( *TempStr );
-			if ( TargetSelectedActor ) 
+			if ( TargetSelectedActor )
 			{
 				NoteSelectionChange();
 			}
@@ -5273,7 +5273,7 @@ bool UEditorEngine::Exec_Camera( const TCHAR* Str, FOutputDevice& Ar )
 			MoveViewportCamerasToActor( *TargetSelectedActor, bActiveViewportOnly );
 			Ar.Log( TEXT("Aligned camera to the specified actor.") );
 		}
-		else 
+		else
 		{
 			FBox ComponentVisBoundingBox;
 			bool bComponentVisHasFocusOnSelectionBoundingBox = GUnrealEd && GUnrealEd->ComponentVisManager.HasFocusOnSelectionBoundingBox(ComponentVisBoundingBox);
@@ -5297,7 +5297,7 @@ bool UEditorEngine::Exec_Camera( const TCHAR* Str, FOutputDevice& Ar )
 				}
 				*/
 				else
-				{					
+				{
 					Ar.Log(TEXT("Can't find target element."));
 					return false;
 				}
@@ -5337,12 +5337,12 @@ bool UEditorEngine::Exec_Transaction(const TCHAR* Str, FOutputDevice& Ar)
 
 void UEditorEngine::BroadcastPostUndoRedo(const FTransactionContext& UndoContext, bool bWasUndo)
 {
-	// This sanitization code can be removed once blueprint ::Conform(ImplementedEvents/ImplementedInterfaces) 
+	// This sanitization code can be removed once blueprint ::Conform(ImplementedEvents/ImplementedInterfaces)
 	// functions have been fixed. For the time being it improves editor stability, though:
 	UEdGraphPin::SanitizePinsPostUndoRedo();
-	
+
 	check(InflightUndoClients.IsEmpty());
-	
+
 	// Note that we use a copy here as clients can register/unregister with the undo system while in PostUndo()/PostRedo()
 	// which modifies UndoClients during the loop. This can cause an infinite loop where the iterator never finishes.
 	InflightUndoClients = UndoClients;
@@ -5373,7 +5373,7 @@ bool UEditorEngine::Exec_Particle(const TCHAR* Str, FOutputDevice& Ar)
 {
 	bool bHandled = false;
 	UE_LOG(LogEditorServer, Log, TEXT("Exec Particle!"));
-	
+
 	// Store off the input string here, as it is adjusted by subsequent parsing commands...
 	const TCHAR* InputStr = Str;
 	if (FParse::Command(&Str,TEXT("RESET")))
@@ -5558,7 +5558,7 @@ void ListMapPackageDependencies(const TCHAR* InStr)
 		FName CheckTexture2DArrayName(TEXT("Texture2DArray"));
 		FName CheckLightmap2DName(TEXT("Lightmap2D"));
 		FName CheckShadowmap2DName(TEXT("Shadowmap2D"));
-		
+
 		for (TMap<FString,bool>::TIterator PkgIt(ReferencedPackages); PkgIt; ++PkgIt)
 		{
 			FString RefdPkgName = PkgIt.Key();
@@ -5602,7 +5602,7 @@ void ListMapPackageDependencies(const TCHAR* InStr)
 	}
 
 	UE_LOG(LogEditorServer, Warning, TEXT("--------------------------------------------------------------------------------"));
-	UE_LOG(LogEditorServer, Warning, TEXT("Referenced packages%s..."), 
+	UE_LOG(LogEditorServer, Warning, TEXT("Referenced packages%s..."),
 		bTexturesOnly ? TEXT(" (containing Textures)") : TEXT(""));
 	for (TMap<FString,bool>::TIterator PkgIt(ReferencedPackages); PkgIt; ++PkgIt)
 	{
@@ -5839,7 +5839,7 @@ bool UEditorEngine::Exec_Editor( UWorld* InWorld, const TCHAR* Stream, FOutputDe
 	}
 	//----------------------------------------------------------------------------------
 	// LMDEBUGMAT - Toggles Lightmass dumping of exported material samples.
-	//	If true, Lightmass will write out BMPs for each generated material property 
+	//	If true, Lightmass will write out BMPs for each generated material property
 	//	sample to <GAME>\ScreenShots\Materials.
 	//
 	else if ( FParse::Command(&Str,TEXT("LMDEBUGMAT")) )
@@ -5920,7 +5920,7 @@ bool UEditorEngine::Exec_Editor( UWorld* InWorld, const TCHAR* Stream, FOutputDe
 		return HandleFixupBadAnimNotifiersCommand( Str, Ar );
 	}
 	else if( FParse::Command(&Str,TEXT("SETDETAILMODE")) )
-	{		
+	{
 		bProcessed = HandleSetDetailModeCommand( Str, Ar );
 	}
 	else if( FParse::Command(&Str,TEXT("SETDETAILMODEVIEW")) )
@@ -5928,11 +5928,11 @@ bool UEditorEngine::Exec_Editor( UWorld* InWorld, const TCHAR* Stream, FOutputDe
 		bProcessed = HandleSetDetailModeViewCommand( Str, Ar, InWorld );
 	}
 	else if( FParse::Command(&Str,TEXT("CLEANBSPMATERIALS")) )
-	{		
+	{
 		bProcessed = HandleCleanBSPMaterialCommand( Str, Ar, InWorld );
 	}
 	else if( FParse::Command(&Str,TEXT("AUTOMERGESM")) )
-	{		
+	{
 		bProcessed = HandleAutoMergeStaticMeshCommand( Str, Ar );
 	}
 	else if (FParse::Command(&Str, TEXT("ADDSELECTED")))
@@ -6002,7 +6002,7 @@ bool UEditorEngine::HandleTestPropsCommand( const TCHAR* Str, FOutputDevice& Ar 
 		UObject* Object;
 		UClass* Class = NULL;
 		if( ParseObject<UClass>( Str, TEXT("CLASS="), Class, nullptr ) != false )
-		{ 
+		{
 			Object = NewObject<UObject>(GetTransientPackage(), Class);
 		}
 		else
@@ -6016,7 +6016,7 @@ bool UEditorEngine::HandleTestPropsCommand( const TCHAR* Str, FOutputDevice& Ar 
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		TSharedPtr<IDetailsView> DetailsView = PropertyModule.CreateDetailView(Args);
 		DetailsView->SetObject(Object);
-		
+
 		// TreeView
 		Window->SetContent
 			(
@@ -6048,11 +6048,11 @@ bool UEditorEngine::HandleTestPropsCommand( const TCHAR* Str, FOutputDevice& Ar 
 		}
 
 		Window->SetContent
-			( 
+			(
 			SNew(SBorder)
 			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 			[
-				Module.CreatePropertyTableWidget( Table ) 
+				Module.CreatePropertyTableWidget( Table )
 			]
 		);
 	}
@@ -6083,7 +6083,7 @@ bool UEditorEngine::HandleTestPropsCommand( const TCHAR* Str, FOutputDevice& Ar 
 	else if ( FParse::Command(&Str, TEXT("GENERATOR")) )
 	{
 		UPropertyEditorRowGeneratorTest* TestGenerator = NewObject<UPropertyEditorRowGeneratorTest>();
-		
+
 		Window->SetContent(
 			SNew(SBorder)
 			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
@@ -6097,7 +6097,7 @@ bool UEditorEngine::HandleTestPropsCommand( const TCHAR* Str, FOutputDevice& Ar 
 		UObject* Object;
 		UClass* Class = nullptr;
 		if( ParseObject<UClass>( Str, TEXT("CLASS="), Class, nullptr ) != false )
-		{ 
+		{
 			Object = NewObject<UObject>(GetTransientPackage(), Class);
 		}
 		else
@@ -6117,7 +6117,7 @@ bool UEditorEngine::HandleTestPropsCommand( const TCHAR* Str, FOutputDevice& Ar 
 			SNew(SBorder)
 			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 			[
-				DetailsView 
+				DetailsView
 			]
 		);
 
@@ -6235,7 +6235,7 @@ bool UEditorEngine::HandleSelectCommand( const TCHAR* Str, FOutputDevice& Ar, UW
 		RedrawLevelEditingViewports();
 		return true;
 	}
-	
+
 	return false;
 }
 
@@ -6341,7 +6341,7 @@ bool UEditorEngine::HandleSelectNameCommand( const TCHAR* Str, FOutputDevice& Ar
 
 	USelection* Selection = GetSelectedActors();
 	Selection->BeginBatchSelectOperation();
-	for( FActorIterator It(InWorld); It; ++It ) 
+	for( FActorIterator It(InWorld); It; ++It )
 	{
 		AActor* Actor = *It;
 		SelectActor( Actor, Actor->GetFName()==FindName, 0 );
@@ -6430,7 +6430,7 @@ bool UEditorEngine::HandleBugItGoCommand( const TCHAR* Str, FOutputDevice& Ar )
 	Stream = GetFROTATORSpaceDelimited( Stream, Rot, 1.0f );
 	if( Stream != NULL )
 	{
-		// Zero out roll as the editor camera should not roll 
+		// Zero out roll as the editor camera should not roll
 		Rot.Roll = 0;
 		for(FLevelEditorViewportClient* ViewportClient : GetLevelViewportClients())
 		{
@@ -6673,7 +6673,7 @@ bool UEditorEngine::HandleAddSelectedCommand( const TCHAR* Str, FOutputDevice& A
 
 	if (FParse::Value(Str, TEXT("VOLUME="), VolumeName))
 	{
-		UE_LOG(LogEditorServer, Log, TEXT("Adding selected actors to %s group of PrecomputedVisibiltyOverrideVolume %s"), 
+		UE_LOG(LogEditorServer, Log, TEXT("Adding selected actors to %s group of PrecomputedVisibiltyOverrideVolume %s"),
 			bVisible ? TEXT(" VISIBLE ") : TEXT("INVISIBLE"), *VolumeName);
 
 		APrecomputedVisibilityOverrideVolume* PrecompOverride = NULL;
@@ -6691,7 +6691,7 @@ bool UEditorEngine::HandleAddSelectedCommand( const TCHAR* Str, FOutputDevice& A
 
 		if (PrecompOverride != NULL)
 		{
-			auto* OverrideActorList = 
+			auto* OverrideActorList =
 				bVisible ? &(PrecompOverride->OverrideVisibleActors) : &(PrecompOverride->OverrideInvisibleActors);
 			// Grab a list of selected actors...
 			for (FSelectionIterator ActorIt(GetSelectedActorIterator()) ; ActorIt; ++ActorIt)
@@ -6897,8 +6897,8 @@ void UEditorEngine::AutoMergeStaticMeshes()
 					bool bHasMatchingMaterials = Material == OtherComponent->GetMaterial(0);
 
 					// we shouldn't go over 65535 verts so the index buffer can use 16 bit indices
-					bool bWouldResultingMeshBeSmallEnough = 
-						(Component->StaticMesh->RenderData->LODResources[0].VertexBuffer.GetNumVertices() + 
+					bool bWouldResultingMeshBeSmallEnough =
+						(Component->StaticMesh->RenderData->LODResources[0].VertexBuffer.GetNumVertices() +
 						 OtherComponent->StaticMesh->RenderData->LODResources[0].VertexBuffer.GetNumVertices()) < 65535;
 
 					// make sure they are in the same level
@@ -6976,7 +6976,7 @@ void UEditorEngine::AutoMergeStaticMeshes()
 		}
 
 		// clamp the multiplied res to 1024
-		// @todo: maybe 2048? 
+		// @todo: maybe 2048?
 		int32 LightmapRes = FMath::Min(1024, MaxLightMapResolution * LightmapMultiplier);
 
 		// now, use the max resolution in the new mesh
@@ -7036,7 +7036,7 @@ void UEditorEngine::AutoMergeStaticMeshes()
 			Params.Offset = TransformToOwnerSpace.GetOrigin();
 			Params.Rotation = TransformToOwnerSpace.Rotator();
 
-			// set the UV offset 
+			// set the UV offset
 			int32 XSlot = (ComponentIndex + 1) % LightmapMultiplier;
 			int32 YSlot = (ComponentIndex + 1) / LightmapMultiplier;
 			Params.UVScaleBias[LightmapUVChannel].Z = (float)XSlot * InvLightmapMultiplier;
