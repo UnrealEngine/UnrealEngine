@@ -161,16 +161,16 @@ private:
 		FDepthSpace DepthSpace;
 	
 		/** The Top of the bar (i.e. the far plane max) */
-		float BarMin;
+		double BarMin;
 		/** The Bottom of the bar (i.e. the near plane min) */
-		float BarMax;
+		double BarMax;
 		
-		float BarFarPlane;
-		float BarNearPlane;
+		double BarFarPlane;
+		double BarNearPlane;
 		
-		float WorldToBarPosition(const FVector& WorldPosition) const;
-		float RelativeToBarPosition(double RelativePosition) const;
-		double BarToAlignedPosition(float BarPosition) const;
+		double WorldToBarPosition(const FVector& WorldPosition) const;
+		double RelativeToBarPosition(double RelativePosition) const;
+		double BarToAlignedPosition(double BarPosition) const;
 	};
 
 	DECLARE_DELEGATE_RetVal_OneParam(float, FGetBarPosition, const FBarPositions& BarPositions)
@@ -251,8 +251,10 @@ private:
 	};
 	EDragTarget HoverTarget = EDragTarget::None;
 	EDragTarget DragTarget = EDragTarget::None;
-	FVector2f StartDragPosition = FVector2f::Zero();
-	FVector2f DragPosition = FVector2f::Zero();
+	
+	// Store drag position as doubles rather than floats to handle precision drags on very large worlds
+	FVector2D StartDragPosition = FVector2D::Zero();
+	FVector2D DragPosition = FVector2D::Zero();
 	
 	TAttribute<EMode> Mode;
 	TAttribute<TOptional<FDepthSpace>> DepthSpace;
