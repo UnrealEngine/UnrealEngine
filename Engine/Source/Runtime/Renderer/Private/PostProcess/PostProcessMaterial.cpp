@@ -150,7 +150,7 @@ static FRHIBlendState* GetMaterialBlendState(const FMaterial* Material)
 
 	check(Material);
 
-	if (Substrate::IsSubstrateEnabled())
+	if (Material->IsSubstrateMaterial())
 	{
 		switch (Material->GetBlendMode())
 		{
