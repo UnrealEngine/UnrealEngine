@@ -981,6 +981,10 @@ namespace uba
 		if (!m_writeToDisk)
 			return true;
 
+		SCOPED_FUTEX(m_casTableLoadSaveLock, loadSaveLock);
+		if (m_casTableLoaded)
+			return true;
+
 		if (m_exclusiveMutex == InvalidMutexHandle)
 		{
 			m_exclusiveMutex = GetExclusiveAccess(m_logger, m_rootDir, true);
@@ -990,9 +994,6 @@ namespace uba
 
 		CreateDirectory(m_rootDir.data);
 
-		SCOPED_FUTEX(m_casTableLoadSaveLock, loadSaveLock);
-
-		UBA_ASSERTF(!m_casTableLoaded, TC("CasTable already loaded..."));
 		m_casTableLoaded = true;
 		u64 startTime = GetTime();
 		tchar isRunningName[256];

@@ -134,8 +134,6 @@ namespace uba
 		ReaderWriterLock m_connectionInfoLock;
 		UnorderedMap<u32, Info> m_connectionInfo;
 
-		Futex m_loadCasTableLock;
-
 		Trace* m_trace = nullptr;
 
 		Vector<TString> m_disallowedPaths;
