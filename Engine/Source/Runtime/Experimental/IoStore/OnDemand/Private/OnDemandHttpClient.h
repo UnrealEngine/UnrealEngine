@@ -176,6 +176,11 @@ private:
 		int32				Host = INDEX_NONE;
 		bool				bIsChunkedTransfer = false;
 		int8				CDNCacheStatus = -1;
+
+#if DO_CHECK
+		/** Used to make sure that the sink is only called with a completed state one per request attempt */
+		int32				SinkCounter = 0;
+#endif // DO_CHECK
 	};
 
 										FMultiEndpointHttpClient(const FMultiEndpointHttpClientConfig& Config);
