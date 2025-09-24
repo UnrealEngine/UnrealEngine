@@ -93,7 +93,7 @@ TArray<TSubclassOf<UTaggedAssetBrowserFilterBase>> UTaggedAssetBrowserConfigurat
 		
 		if(Candidate->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated))
 		{
-			UE_LOGFMT(LogUserAssetTags, Warning, "Abstract or deprecated class found in list of valid default filter classes in %s", Candidate->GetName());
+			UE_LOGFMT(LogUserAssetTags, Warning, "Abstract or deprecated class found in list of valid default filter classes in {Candidate}", Candidate->GetName());
 			return true;
 		}
 
