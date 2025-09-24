@@ -117,7 +117,7 @@ namespace UE::Dataflow::Private
 			// Performance control for curve based geometry that can ghave a lot of geometry
 					// if the threshold is reached, we only render a certain percentage of the curves
 			const int32 NumVertices = GeomCollection.NumElements(FGeometryCollection::VerticesGroup);
-			if (CurveSurfaceVertexThreshold > 0 && NumVertices > 0)
+			if (CurveSurfaceVertexThreshold > 0 && NumVertices > CurveSurfaceVertexThreshold)
 			{
 				const float CullingRatio = 1.0 - FMath::Clamp((float)CurveSurfaceVertexThreshold / (float)NumVertices, 0, 1);
 
