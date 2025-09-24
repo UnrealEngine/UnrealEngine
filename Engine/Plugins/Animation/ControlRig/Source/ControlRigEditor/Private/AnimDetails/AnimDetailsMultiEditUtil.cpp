@@ -49,7 +49,7 @@ namespace UE::ControlRigEditor
 					EPropertyChangeType::Interactive : 
 					EPropertyChangeType::ValueSet;
 
-				 PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+				 PropertyHandle->NotifyPostChange(ChangeType);
 			}
 		}
 	}
@@ -234,6 +234,7 @@ namespace UE::ControlRigEditor
 		{
 			GEditor->BeginTransaction(LOCTEXT("MultiEditSetPropertyValues", "Set Property Value"));
 		}
+		bIsInteractiveChangeOngoing = bInteractive;
 
 		PropertiesBeingEditedInteractively = GetPropertiesBeingEdited<ValueType>(ProxyManager, InstigatorProperty);
 
@@ -265,8 +266,6 @@ namespace UE::ControlRigEditor
 			}
 		}
 
-		// Only remember the interactive state now, the first change is not considered interactive. 
-		bIsInteractiveChangeOngoing = bInteractive;
 		if (IsInteractive())
 		{
 			AccumulatedDelta = AccumulatedDelta.Get<ValueType>() + Delta;
