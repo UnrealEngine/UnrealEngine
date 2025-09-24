@@ -380,7 +380,7 @@ public:
 
 	// are we selecting vertices, edges or faces
 	UPROPERTY(Config)
-	EComponentSelectionMode ComponentSelectionMode;
+	EComponentSelectionMode ComponentSelectionMode = EComponentSelectionMode::Faces;
 
 	// weight color properties
 	UPROPERTY(EditAnywhere, Config, Category = MeshDisplay)
