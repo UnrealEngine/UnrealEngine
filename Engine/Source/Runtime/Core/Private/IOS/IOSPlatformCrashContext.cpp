@@ -95,6 +95,9 @@ void FIOSCrashContext::GenerateInfoInFolder(char const* const InfoFolder, bool b
             
             close(ReportFile);
         }
+		
+		// generate additional files from providers.
+		DumpAdditionalContext(*FString(CrashInfoFolder));
                 
         // generate "minidump" (Apple crash log format)
         FCStringAnsi::Strncpy(FilePath, CrashInfoFolder, PATH_MAX);
