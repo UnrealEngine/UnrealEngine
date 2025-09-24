@@ -238,40 +238,53 @@ namespace UE::MetaHuman
 
 	static bool GetSynthesizedFaceTextureDataCopy(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter, EFaceTextureType InTextureType, FImageView& OutFaceImage, TArray<uint8>& OutDataCopy)
 	{
-		bool bResult = true;
-
 		const FMetaHumanCharacterTextureInfo* TextureInfo = InMetaHumanCharacter->SynthesizedFaceTexturesInfo.Find(InTextureType);
+
+		const FString TextureName = StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(InTextureType));
+		const FText FailMessage = FText::Format(LOCTEXT("DCCExportFailure_Error", "Failed to load face texture '{0}'"), FText::FromString(TextureName));
 
 		if (!TextureInfo)
 		{
-			bResult = false;
+			FMessageLog(UE::MetaHuman::MessageLogName)
+				.Error(FailMessage)
+				->AddText(LOCTEXT("DCCExportFailure_InvalidTextureInfo", "Failed to find texture info"))
+				->AddToken(FUObjectToken::Create(InMetaHumanCharacter));
+
+			return false;
 		}
-		else
+
+		TFuture<FSharedBuffer> SynthesizedImageBuffer = InMetaHumanCharacter->GetSynthesizedFaceTextureDataAsync(InTextureType);
+
+		if (SynthesizedImageBuffer.Get().IsNull() || SynthesizedImageBuffer.Get().GetData() == nullptr)
 		{
-			TFuture<FSharedBuffer> SynthesizedImageBuffer = InMetaHumanCharacter->GetSynthesizedFaceTextureDataAsync(InTextureType);
-			if (!SynthesizedImageBuffer.Get().IsNull())
-			{
-				FImageInfo ImageInfo = TextureInfo->ToImageInfo();
-				int32 TotalSize = ImageInfo.GetBytesPerPixel() * ImageInfo.GetNumPixels();
-				OutDataCopy.SetNumUninitialized(TotalSize);
+			FMessageLog(UE::MetaHuman::MessageLogName)
+				.Error(FailMessage)
+				->AddText(LOCTEXT("DCCExportFailure_InvalidTextureData", "Failed to get texture data"))
+				->AddToken(FUObjectToken::Create(InMetaHumanCharacter));
 
-				if (SynthesizedImageBuffer.Get().GetData() != nullptr)
-				{
-					FMemory::Memcpy(OutDataCopy.GetData(), SynthesizedImageBuffer.Get().GetData(), TotalSize);
-				}
-
-				OutFaceImage = FImageView(ImageInfo, reinterpret_cast<void*>(OutDataCopy.GetData()));
-			}
-			else
-			{
-				const FText Message = FText::Format(LOCTEXT("DCCExportFailure_NoFaceTexture", "Failed to load face texture {0}."),
-					FText::FromString(StaticEnum<EFaceTextureType>()->GetAuthoredNameStringByValue(static_cast<int64>(InTextureType))));
-				FMessageLog(UE::MetaHuman::MessageLogName).Error(Message);
-				bResult = false;
-			}
+			return false;
 		}
 
-		return bResult;
+		FImageInfo ImageInfo = TextureInfo->ToImageInfo();
+		const int32 TotalSize = ImageInfo.GetBytesPerPixel() * ImageInfo.GetNumPixels();
+
+		if (TotalSize <= 0)
+		{
+			FMessageLog(UE::MetaHuman::MessageLogName)
+				.Error(FailMessage)
+				->AddText(FailMessage)
+				->AddToken(FUObjectToken::Create(InMetaHumanCharacter));
+
+			return false;
+		}
+
+		OutDataCopy.SetNumUninitialized(TotalSize);
+
+		FMemory::Memcpy(OutDataCopy.GetData(), SynthesizedImageBuffer.Get().GetData(), TotalSize);
+
+		OutFaceImage = FImageView(ImageInfo, reinterpret_cast<void*>(OutDataCopy.GetData()));
+
+		return true;
 	}
 
 	static bool BakeTextures(TNotNull<const UMetaHumanCharacter*> InMetaHumanCharacter,
@@ -320,6 +333,11 @@ namespace UE::MetaHuman
 		bResult &= GetSynthesizedFaceTextureDataCopy(InMetaHumanCharacter, EFaceTextureType::Normal_Animated_WM1, NormalWM1, NormalWM1Data);
 		bResult &= GetSynthesizedFaceTextureDataCopy(InMetaHumanCharacter, EFaceTextureType::Normal_Animated_WM2, NormalWM2, NormalWM2Data);
 		bResult &= GetSynthesizedFaceTextureDataCopy(InMetaHumanCharacter, EFaceTextureType::Normal_Animated_WM3, NormalWM3, NormalWM3Data);
+
+		if (!bResult)
+		{
+			return false;
+		}
 
 		auto CreateAnimatedColorMapTexture = [](FImageView ImageView, FName Name)
 			{
