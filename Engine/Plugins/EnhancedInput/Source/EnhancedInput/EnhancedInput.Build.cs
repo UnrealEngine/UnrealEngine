@@ -6,6 +6,9 @@ namespace UnrealBuildTool.Rules
 	{
         public EnhancedInput(ReadOnlyTargetRules Target) : base(Target)
         {
+			// Uncomment this line to make for easier debugging
+	        //OptimizeCode = CodeOptimization.Never;
+	        
             PrivateDependencyModuleNames.AddRange(
 				new string[] {
                     "ApplicationCore",
