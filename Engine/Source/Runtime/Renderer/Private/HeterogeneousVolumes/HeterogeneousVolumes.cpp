@@ -86,7 +86,7 @@ static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesShadowType(
 	1,
 	TEXT("0: Adaptive Volumetric Shadow Map\n")
 	TEXT("1: Beer Shadow Map (Default)"),
-	ECVF_RenderThreadSafe
+	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesShadowPipeline(
