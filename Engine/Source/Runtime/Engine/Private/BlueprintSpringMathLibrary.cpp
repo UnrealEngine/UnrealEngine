@@ -21,18 +21,31 @@ void UBlueprintSpringMathLibrary::CriticalSpringDampFloat(float& InOutX, float& 
 	SpringMath::CriticalSpringDamper(InOutX, InOutV, TargetX, SmoothingTime, DeltaTime);
 }
 
+void UBlueprintSpringMathLibrary::CriticalSpringDampAngle(float& InOutAngle, float& InOutAngularVelocity, const float& TargetAngle, float DeltaTime, float SmoothingTime)
+{
+	float InOutAngleRadians = FMath::DegreesToRadians(InOutAngle);
+	float InOutAngularVelocityRadians = FMath::DegreesToRadians(InOutAngularVelocity);
+	SpringMath::CriticalSpringDamperAngle(InOutAngleRadians, InOutAngularVelocityRadians, FMath::DegreesToRadians(TargetAngle), SmoothingTime, DeltaTime);
+	InOutAngle = FMath::RadiansToDegrees(InOutAngleRadians);
+	InOutAngularVelocity = FMath::RadiansToDegrees(InOutAngularVelocityRadians);
+}
+
 void UBlueprintSpringMathLibrary::CriticalSpringDampQuat(FQuat& InOutRotation, FVector& InOutAngularVelocity, const FQuat& TargetRotation,
 	float DeltaTime, float SmoothingTime)
 {
-	SpringMath::CriticalSpringDamperQuat(InOutRotation, InOutAngularVelocity, TargetRotation, SmoothingTime, DeltaTime);
+	FVector InOutAngularVelocityRadians = FMath::DegreesToRadians(InOutAngularVelocity);
+	SpringMath::CriticalSpringDamperQuat(InOutRotation, InOutAngularVelocityRadians, TargetRotation, SmoothingTime, DeltaTime);
+	InOutAngularVelocity = FMath::RadiansToDegrees(InOutAngularVelocityRadians);
 }
 
 void UBlueprintSpringMathLibrary::CriticalSpringDampRotator(FRotator& InOutRotation, FVector& InOutAngularVelocity, const FRotator& TargetRotation,
 	float DeltaTime, float SmoothingTime)
 {
 	FQuat InOutRotationQuat = InOutRotation.Quaternion();
-	SpringMath::CriticalSpringDamperQuat(InOutRotationQuat, InOutAngularVelocity, TargetRotation.Quaternion(), SmoothingTime, DeltaTime);
+	FVector InOutAngularVelocityRadians = FMath::DegreesToRadians(InOutAngularVelocity);
+	SpringMath::CriticalSpringDamperQuat(InOutRotationQuat, InOutAngularVelocityRadians, TargetRotation.Quaternion(), SmoothingTime, DeltaTime);
 	InOutRotation = InOutRotationQuat.Rotator();
+	InOutAngularVelocity = FMath::RadiansToDegrees(InOutAngularVelocityRadians);
 }
 
 void UBlueprintSpringMathLibrary::VelocitySpringDampFloat(float& InOutX, float& InOutV, float& InOutVi, float TargetX, float MaxSpeed,
@@ -78,6 +91,13 @@ float UBlueprintSpringMathLibrary::DampFloat(float Value, float Target, float De
 	return DampedValue;
 }
 
+float UBlueprintSpringMathLibrary::DampAngle(float Angle, float TargetAngle, float DeltaTime, float SmoothingTime)
+{
+	float DampedAngle = FMath::DegreesToRadians(Angle);
+	SpringMath::ExponentialSmoothingApproxAngle(DampedAngle, FMath::DegreesToRadians(TargetAngle), DeltaTime, SmoothingTime);
+	return FMath::RadiansToDegrees(DampedAngle);
+}
+
 FVector UBlueprintSpringMathLibrary::DampVector(const FVector& Value, const FVector& Target, float DeltaTime, float SmoothingTime)
 {
 	FVector DampedValue = Value;
@@ -92,18 +112,18 @@ FVector2D UBlueprintSpringMathLibrary::DampVector2D(const FVector2D& Value, cons
 	return DampedValue;
 }
 
-FQuat UBlueprintSpringMathLibrary::DampQuat(const FQuat& Value, const FQuat& Target, float DeltaTime, float SmoothingTime)
+FQuat UBlueprintSpringMathLibrary::DampQuat(const FQuat& Rotation, const FQuat& TargetRotation, float DeltaTime, float SmoothingTime)
 {
-	FQuat DampedValue = Value;
-	SpringMath::ExponentialSmoothingApproxQuat(DampedValue, Target, DeltaTime, SmoothingTime);
-	return DampedValue;
+	FQuat DampedRotation = Rotation;
+	SpringMath::ExponentialSmoothingApproxQuat(DampedRotation, TargetRotation, DeltaTime, SmoothingTime);
+	return DampedRotation;
 }
 
-FRotator UBlueprintSpringMathLibrary::DampRotator(const FRotator& Value, const FRotator& Target, float DeltaTime, float SmoothingTime)
+FRotator UBlueprintSpringMathLibrary::DampRotator(const FRotator& Rotation, const FRotator& TargetRotation, float DeltaTime, float SmoothingTime)
 {
-	FQuat DampedValue = Value.Quaternion();
-	SpringMath::ExponentialSmoothingApproxQuat(DampedValue, Target.Quaternion(), DeltaTime, SmoothingTime);
-	return DampedValue.Rotator();
+	FQuat DampedRotation = Rotation.Quaternion();
+	SpringMath::ExponentialSmoothingApproxQuat(DampedRotation, TargetRotation.Quaternion(), DeltaTime, SmoothingTime);
+	return DampedRotation.Rotator();
 }
 
 void UBlueprintSpringMathLibrary::SpringCharacterUpdate(FVector& InOutPosition, FVector& InOutVelocity, FVector& InOutAcceleration,

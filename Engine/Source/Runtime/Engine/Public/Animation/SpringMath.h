@@ -57,20 +57,19 @@ public:
 	 * @return The smoothing time of the spring in seconds. It is the time by which the output lags the input when critically damped, when the input is changing at a constant rate.
 	 */
 	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
-
 	static constexpr float StrengthToSmoothingTime(float Strength)
 	{
 		return 2.0f / FMath::Max(Strength, UE_KINDA_SMALL_NUMBER);
 	}
 
 	/** Simplified version of FMath::CriticallyDampedSmoothing where v_goal is assumed to be 0. This interpolates the value InOutX towards TargetX
-	 * with the motion of a critically damped spring. The velocity of X is stored in InOutV.
+	 * with the motion of a critically damped spring. The velocity of InOutX is stored in InOutV.
 	 * 
 	 * @tparam T The type to be damped 
 	 * @param InOutX The value to be damped
 	 * @param InOutV The speed of the value to be damped
 	 * @param TargetX The goal to damp towards
-	 * @param SmoothingTime The smoothing time to use for the spring. Longer times lead to more damped behaviour. A time of 0 will snap X to XGoal
+	 * @param SmoothingTime The smoothing time to use for the spring. Longer times lead to more damped behaviour. A time of 0 will snap InOutX to TargetX
 	 * @param DeltaTime Timestep in seconds
 	 */
 	template <typename T>
@@ -91,13 +90,41 @@ public:
 		InOutV = EyDt * (InOutV - J1 * Y * DeltaTime);
 	}
 
+	/** Specialized angle version of CriticalSpringDamper that handles angle wrapping.
+	 *
+	 * @param InOutAngleRadians The value to be damped
+	 * @param InOutAngularVelocityRadians The speed of the value to be damped
+	 * @param TargetAngleRadians The goal to damp towards
+	 * @param SmoothingTime The smoothing time to use for the spring. Longer times lead to more damped behaviour. A time of 0 will snap InOutAngleRadians to TargetAngleRadians
+	 * @param DeltaTime Timestep in seconds
+	 */
+	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
+	static void CriticalSpringDamperAngle(
+		float& InOutAngleRadians,
+		float& InOutAngularVelocityRadians,
+		float TargetAngleRadians,
+		float SmoothingTime,
+		float DeltaTime)
+	{
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		float Y = SmoothingTimeToDamping(SmoothingTime) / 2.0f;
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		float J0 = FMath::FindDeltaAngleRadians(TargetAngleRadians, InOutAngleRadians);
+		float J1 = InOutAngularVelocityRadians + J0 * Y;
+		float EyDt = FMath::InvExpApprox(Y * DeltaTime);
+
+		InOutAngleRadians = EyDt * (J0 + J1 * DeltaTime) + TargetAngleRadians;
+		InOutAngularVelocityRadians = EyDt * (InOutAngularVelocityRadians - J1 * Y * DeltaTime);
+	}
+
 	/** Specialized quaternion version of CriticalSpringDamper, uses FVector for angular velocity
-	 * 
+	 *
 	 * @param InOutRotation The value to be damped
 	 * @param InOutAngularVelocityRadians The angular velocity of the rotation in radians
 	 * @param TargetRotation The target rotation to damp towards
 	 * @param SmoothingTime he smoothing time to use for the spring. Longer times lead to more damped behaviour. A time of 0 will snap InOutRotation to TargetRotation
-	 * @param DeltaTime 
+	 * @param DeltaTime
 	 */
 	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
 	static void CriticalSpringDamperQuat(
@@ -166,7 +193,7 @@ public:
 	}
 
 	/** A velocity spring will damp towards a target that follows a fixed linear target velocity, allowing control of the interpolation speed
-	* while still giving a smoothed beheaviour. A SmoothingTime of 0 will give a linear interpolation between X and TargetX
+	* while still giving a smoothed behaviour. A SmoothingTime of 0 will give a linear interpolation between X and TargetX
 	 * 
 	 * @tparam TVector The type of vector to use (e.g. FVector2D, FVector4, FVector etc)
 	 * @param InOutX The value to be damped
@@ -490,6 +517,27 @@ public:
 		else
 		{
 			InOutRotation = InTargetRotation;
+		}
+	}
+
+	/** Specialized angle damper, similar to FMath::ExponentialSmoothingApprox but deals correctly with angle wrap-around.
+	 *  Smooths an angle using exponential damping towards a target.
+	 *
+	 * @param InOutAngleRadians		The angle to be smoothed
+	 * @param InTargetAngleRadians	The target to smooth towards
+	 * @param InDeltaTime			Time interval
+	 * @param InSmoothingTime		Timescale over which to smooth. Larger values result in more smoothed behaviour. Can be zero.
+	 */
+	UE_EXPERIMENTAL(5.7, "SpringMath is experimental")
+	static constexpr void ExponentialSmoothingApproxAngle(float& InOutAngleRadians, const float& InTargetAngleRadians, const float InDeltaTime, const float InSmoothingTime)
+	{
+		if (InSmoothingTime > UE_KINDA_SMALL_NUMBER)
+		{
+			InOutAngleRadians += FMath::FindDeltaAngleRadians(InOutAngleRadians, InTargetAngleRadians) * (1.0f - FMath::InvExpApprox(InDeltaTime / InSmoothingTime));
+		}
+		else
+		{
+			InOutAngleRadians = InTargetAngleRadians;
 		}
 	}
 };
