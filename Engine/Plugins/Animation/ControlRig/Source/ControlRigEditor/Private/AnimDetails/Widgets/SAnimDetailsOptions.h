@@ -4,6 +4,8 @@
 
 #include "Widgets/SCompoundWidget.h"
 
+class UToolMenu;
+
 namespace UE::ControlRigEditor
 {
 	/** The options menu for anim details */
@@ -25,6 +27,9 @@ namespace UE::ControlRigEditor
 	private:
 		/** Creates the options menu */
 		TSharedRef<SWidget> MakeOptionsMenu();
+
+		/** Populates the menu */
+		static void PopulateMenu(UToolMenu* InMenu);
 
 		/** Returns text for the num fractional digits option */
 		FText GetNumFractionalDigitsText() const;
