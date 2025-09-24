@@ -40,7 +40,7 @@ namespace GameFeatureVersePathMapper
 		TMap<FName, FGameFeaturePluginInfo> GfpInfoMap;
 	};
 
-	GAMEFEATURES_API struct FDLCInfo
+	struct FDLCInfo
 	{
 		FString DLCName;
 		FString InstallBundleName;
