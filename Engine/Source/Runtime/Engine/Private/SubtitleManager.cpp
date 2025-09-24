@@ -486,7 +486,7 @@ FSubtitleManager* FSubtitleManager::GetSubtitleManager()
 	return SSubtitleManager;
 }
 
-void FSubtitleManager::SetMovieSubtitle(UObject* SubtitleOwner, const TArray<FString>& Subtitles)
+void FSubtitleManager::SetMovieSubtitle(UObject* SubtitleOwner, const TArray<FStringView>& Subtitles)
 {
 	if (SubtitleOwner != nullptr)
 	{
@@ -498,10 +498,10 @@ void FSubtitleManager::SetMovieSubtitle(UObject* SubtitleOwner, const TArray<FSt
 		{
 			TArray<FSubtitleCue> Cues;
 
-			for (const FString& Subtitle : Subtitles)
+			for (const FStringView& Subtitle : Subtitles)
 			{
 				FSubtitleCue Cue;
-				Cue.Text = FText::FromString(Subtitle);
+				Cue.Text = FText::FromStringView(Subtitle);
 
 				Cues.Add(Cue);
 			}
