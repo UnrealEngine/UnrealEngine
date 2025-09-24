@@ -79,6 +79,9 @@ struct FIoContainerHeaderSoftPackageReferences
 	// Flag indicating whether any soft package references exists.
 	bool bContainsSoftPackageReferences = false;
 
+	// Transient flag indicating that the soft package references were loaded at runtime
+	bool bLoadedSoftPackageReferences = false;
+
 	CORE_API friend FArchive& operator<<(FArchive& Ar, FIoContainerHeaderSoftPackageReferences& SoftPackageReferences);
 };
 

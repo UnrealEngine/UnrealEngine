@@ -34,6 +34,7 @@ FArchive& operator<<(FArchive& Ar, FIoContainerHeaderSoftPackageReferences& Soft
 	{
 		Ar << SoftPackageReferences.PackageIds;
 		Ar << SoftPackageReferences.PackageIndices;
+		SoftPackageReferences.bLoadedSoftPackageReferences = true;
 	}
 	return Ar;
 }

@@ -934,7 +934,8 @@ TIoStatusOr<FIoContainerHeader> FFileIoStoreReader::ReadContainerHeader(bool bRe
 		ContainerHeader = FIoContainerHeader();
 	}
 
-	if (bReadSoftRefs && ContainerHeader.SoftPackageReferencesSerialInfo.Size > 0)
+	// todo, ensure here if the container didn't include softreferences and we want to load them, the size check isn't really sufficent
+	if (bReadSoftRefs && ensureMsgf(ContainerHeader.SoftPackageReferencesSerialInfo.Size > 4, TEXT("Need to cook with softreferences enabled")))
 	{
 		if (ContainerHeader.SoftPackageReferencesSerialInfo.Offset < 0)
 		{

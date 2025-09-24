@@ -390,20 +390,46 @@ bool FFilePackageStoreBackend::GetPackageRedirectInfo(FPackageId PackageId, FNam
 
 TConstArrayView<uint32> FFilePackageStoreBackend::GetSoftReferences(FPackageId PackageId, TConstArrayView<FPackageId>& OutPackageIds)
 {
-	if (const FEntryHandle* Entry = PackageEntries.Find(PackageId); Entry != nullptr && Entry->HasSoftRefs)
+	if (const FEntryHandle* Entry = PackageEntries.Find(PackageId); Entry != nullptr)
 	{
-		FMountedContainer* Container = Algo::FindByPredicate(
-			MountedContainers,
-			[Entry](const FMountedContainer& C) { return C.EntryDataRange.Contains(Entry->Offset); });
-
-		if (Container != nullptr)
+		if (Entry->HasSoftRefs)
 		{
-			OutPackageIds = Container->ContainerHeader->SoftPackageReferences.PackageIds;
-			return GetSoftReferenceIndices(*Entry);
+			FMountedContainer* Container = Algo::FindByPredicate(
+				MountedContainers,
+				[Entry](const FMountedContainer& C) { return C.EntryDataRange.Contains(Entry->Offset); });
+
+			if (Container != nullptr)
+			{
+				// to do: figure out a better way to make sure softreference information wasn't loaded for this container, also this should make the outer request fail completely and error with appropriate information
+				if (Container->ContainerHeader->SoftPackageReferences.bLoadedSoftPackageReferences)
+				{
+					UE_LOG(LogFilePackageStore, Error, TEXT("Attempting to read softreference information for package %s but container %s never loaded softreference information"), *LexToString(PackageId), *LexToString(Container->ContainerHeader->ContainerId));
+				}
+				OutPackageIds = Container->ContainerHeader->SoftPackageReferences.PackageIds;
+				return GetSoftReferenceIndices(*Entry);
+			}
+			else
+			{
+				UE_LOG(LogFilePackageStore, Warning, TEXT("Failed to find container with soft references for package ID '%s'"), *LexToString(PackageId));
+			}
 		}
 		else
 		{
-			UE_LOG(LogFilePackageStore, Warning, TEXT("Failed to find container with soft references for package ID '%s'"), *LexToString(PackageId));
+			// make sure tha tit's containers mounted soft refs
+#if !UE_BUILD_SHIPPING
+			FMountedContainer* Container = Algo::FindByPredicate(
+				MountedContainers,
+				[Entry](const FMountedContainer& C) { return C.EntryDataRange.Contains(Entry->Offset); });
+
+			if (Container != nullptr)
+			{
+				// to do: figure out a better way to make sure softreference information wasn't loaded for this container, also this should make the outer request fail completely and error with appropriate information
+				if (!Container->ContainerHeader->SoftPackageReferences.bLoadedSoftPackageReferences)
+				{
+					UE_LOG(LogFilePackageStore, Error, TEXT("Attempting to read softreference information for package %s but container %s never loaded softreference information"), *LexToString(PackageId), *LexToString(Container->ContainerHeader->ContainerId));
+				}
+			}
+#endif
 		}
 	}
 
