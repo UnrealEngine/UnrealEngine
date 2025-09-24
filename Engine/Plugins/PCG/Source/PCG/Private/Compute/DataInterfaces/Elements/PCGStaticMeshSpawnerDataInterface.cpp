@@ -540,6 +540,12 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 		return;
 	}
 
+	if (TotalInputPointCount >= MAX_INSTANCE_ID)
+	{
+		PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(LOCTEXT("TooManyInstances", "Tried to spawn too many instances ({0}), procedural ISM component creation skipped and instances will not be rendered."), TotalInputPointCount));
+		return;
+	}
+
 	if (!InContext->ExecutionSource.IsValid())
 	{
 		return;
@@ -741,22 +747,6 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 
 			PrimitiveDescriptors.Add(MoveTemp(Descriptor));
 		}
-	}
-
-	// Validate instance count is not too large.
-	uint64 TotalInstanceCount = 0;
-	for (const FPCGProceduralISMComponentDescriptor& Desc : PrimitiveDescriptors)
-	{
-		TotalInstanceCount += Desc.NumInstances;
-	}
-
-	if (TotalInstanceCount >= MAX_INSTANCE_ID)
-	{
-		PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(
-			LOCTEXT("TooManyInstances", "Tried to spawn too many instances ({0}), procedural ISM component creation skipped and instances will not be rendered."),
-			FText::FromString(FString::FromInt(TotalInstanceCount))));
-
-		return;
 	}
 
 	FPCGSpawnerPrimitives& Primitives = InBinding->MeshSpawnersToPrimitives.FindOrAdd(ProducerKernel);

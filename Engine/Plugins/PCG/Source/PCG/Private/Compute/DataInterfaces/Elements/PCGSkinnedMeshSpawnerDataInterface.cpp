@@ -476,13 +476,18 @@ void UPCGSkinnedMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext*
 		return;
 	}
 
+	if (TotalInputPointCount >= MAX_INSTANCE_ID)
+	{
+		PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(LOCTEXT("TooManyInstances", "Tried to spawn too many instances ({0}), procedural ISM component creation skipped and instances will not be rendered."), TotalInputPointCount));
+		return;
+	}
+
 	UPCGComponent* SourceComponent = Cast<UPCGComponent>(InContext->ExecutionSource.Get());
 	if (!SourceComponent)
 	{
 		return;
 	}
 
-	
 	if (Settings->InstanceDataPackerParameters && Settings->InstanceDataPackerParameters->GetAttributeNames(/*OutNames=*/nullptr))
 	{
 		TArray<FName> AttributeNames;
@@ -603,22 +608,6 @@ void UPCGSkinnedMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext*
 		}
 
 		PrimitiveSelectionCDF.SetNumZeroed(PrimitiveDescriptors.Num());
-	}
-
-	// Validate instance count is not too large.
-	uint64 TotalInstanceCount = 0;
-	for (const FPCGSoftSkinnedMeshComponentDescriptor& Desc : PrimitiveDescriptors)
-	{
-		TotalInstanceCount += Desc.NumInstancesGPUOnly;
-	}
-
-	if (TotalInstanceCount >= MAX_INSTANCE_ID)
-	{
-		PCG_KERNEL_VALIDATION_ERR(InContext, Settings, FText::Format(
-			LOCTEXT("TooManyInstances", "Tried to spawn too many instances ({0}), procedural ISM component creation skipped and instances will not be rendered."),
-			FText::FromString(FString::FromInt(TotalInstanceCount))));
-
-		return;
 	}
 
 	FPCGSpawnerPrimitives& Primitives = InBinding->MeshSpawnersToPrimitives.FindOrAdd(ProducerKernel);
