@@ -856,11 +856,21 @@ void UToolMenus::AssembleMenuSection(UToolMenu* GeneratedMenu, const UToolMenu* 
 			}
 			if (NumHandled == 0)
 			{
-				// Insert the first remaining block and try again. Later blocks may have depended on that first block.
 				FToolMenuEntry& Block = RemainingBlocks[0];
-				UE_LOG(LogToolMenus, Warning, TEXT("Menu item not found: '%s' for insert: '%s'"), *Block.InsertPosition.Name.ToString(), *Block.Name.ToString());
-				DestSection->Blocks.Add(Block);
-				RemainingBlocks.RemoveAt(0);
+				if ((Block.InsertPosition.Fallback & EToolMenuInsertFallback::Log) == EToolMenuInsertFallback::Log)
+				{
+					UE_LOG(LogToolMenus, Warning, TEXT("Menu item not found: '%s' for insert: '%s'"), *Block.InsertPosition.Name.ToString(), *Block.Name.ToString());
+				}
+				if ((Block.InsertPosition.Fallback & EToolMenuInsertFallback::Insert) == EToolMenuInsertFallback::Insert)
+				{
+					// Insert the first remaining block and try	again. Later blocks may have depended on that first block.
+					DestSection->Blocks.Add(Block);
+					RemainingBlocks.RemoveAt(0);
+				}
+				else
+				{
+					break;	
+				}
 			}
 		}
 	}

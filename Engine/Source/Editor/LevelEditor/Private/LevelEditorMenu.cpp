@@ -289,14 +289,15 @@ void FLevelEditorMenu::RegisterLevelEditorMenus()
 				// Making sure the separator exist - the one in Window menu might be missing if not on a Win build.
 				// See FMainMenu::RegisterWindowMenu().
 				LayoutSection.AddSeparator("FullscreenSeparator");
+				
+				FToolMenuInsert Insert("ToggleFullscreen", EToolMenuInsertType::Before);
+				Insert.Fallback = EToolMenuInsertFallback::Insert;
 
 				FToolMenuEntry& ToggleViewportToolbar = LayoutSection.AddMenuEntry(FLevelViewportCommands::Get().ToggleViewportToolbar);
-				ToggleViewportToolbar.InsertPosition.Position = EToolMenuInsertType::Before;
-				ToggleViewportToolbar.InsertPosition.Name = "ToggleFullscreen";
+				ToggleViewportToolbar.InsertPosition = Insert;
 				
 				FToolMenuEntry& ToggleUIEntry = LayoutSection.AddMenuEntry(FLevelEditorCommands::Get().ToggleHideViewportUI);
-				ToggleUIEntry.InsertPosition.Position = EToolMenuInsertType::Before;
-				ToggleUIEntry.InsertPosition.Name = "ToggleFullscreen";
+				ToggleUIEntry.InsertPosition = Insert;
 			}
 		}
 
