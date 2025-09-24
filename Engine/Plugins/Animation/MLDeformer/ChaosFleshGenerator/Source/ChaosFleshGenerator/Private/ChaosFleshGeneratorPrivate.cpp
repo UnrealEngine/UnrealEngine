@@ -127,11 +127,11 @@ namespace UE::Chaos::FleshGenerator
 			TArray<FVector3f> Positions;
 
 			const USkeletalMesh* SkeletalMeshAsset = Cast<USkeletalMesh>(&SkinnedMeshAsset);
-			const FFleshCollection* FleshCollection = FleshAsset.GetCollection();
+			TSharedPtr<const FFleshCollection> FleshCollection = FleshAsset.GetFleshCollection();
 			const TManagedArray<FVector3f>* RestVertices = FleshAsset.FindPositions();
 			if (SkeletalMeshAsset && FleshCollection && RestVertices)
 			{
-				ChaosFlesh::BoundSurfacePositions(SkeletalMeshAsset, FleshCollection, RestVertices, RestVertices, Positions);
+				ChaosFlesh::BoundSurfacePositions(SkeletalMeshAsset, FleshCollection.Get(), RestVertices, RestVertices, Positions);
 
 				//@todo(Flesh Sections) : Add checks for multiple sections. 
 				int32 NumSections = MLDLOD.Sections.Num();

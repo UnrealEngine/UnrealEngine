@@ -158,7 +158,7 @@ FChaosFleshCommands::FindQualifyingTetrahedra(const TArray<FString>& Args, UWorl
 					{
 						if (const UFleshAsset* RestCollection = FleshComponent->GetRestCollection())
 						{
-							const FFleshCollection* FleshCollection = RestCollection->GetCollection();
+							TSharedPtr<const FFleshCollection> FleshCollection = RestCollection->GetFleshCollection();
 
 							const TManagedArray<FIntVector4>* TetMesh =
 								FleshCollection->FindAttribute<FIntVector4>(
@@ -568,7 +568,7 @@ void FChaosFleshCommands::CreateGeometryCache(const TArray<FString>& Args, UWorl
 			{
 				continue;
 			}
-			const FFleshCollection* FleshCollection = RestCollection->GetCollection();
+			TSharedPtr<const FFleshCollection> FleshCollection = RestCollection->GetFleshCollection();
 			if (!FleshCollection)
 			{
 				continue;
