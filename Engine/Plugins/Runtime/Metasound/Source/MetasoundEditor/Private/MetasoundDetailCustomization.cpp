@@ -292,13 +292,13 @@ namespace Metasound::Editor
 				GeneralCategoryBuilder.AddProperty(CategoryHierarchyHandle);
 				GeneralCategoryBuilder.AddProperty(KeywordsHandle);
 
-				DetailLayout.HideCategory("Attenuation");
-				DetailLayout.HideCategory("Developer");
-				DetailLayout.HideCategory("Effects");
-				DetailLayout.HideCategory("Loading");
-				DetailLayout.HideCategory("Modulation");
 				DetailLayout.HideCategory("Sound");
 				DetailLayout.HideCategory("Voice Management");
+				DetailLayout.HideCategory("Routing");
+				DetailLayout.HideCategory("Modulation");
+				DetailLayout.HideCategory("Memory");
+				DetailLayout.HideCategory("Developer");
+				DetailLayout.HideCategory("Advanced");
 			}
 			break;
 
@@ -345,15 +345,10 @@ namespace Metasound::Editor
 
 		// Hack to hide parent structs for nested metadata properties
 		DetailLayout.HideCategory("CustomView");
-
-		DetailLayout.HideCategory("Analysis");
+		
 		DetailLayout.HideCategory("Curves");
 		DetailLayout.HideCategory("File Path");
-		DetailLayout.HideCategory("Format");
 		DetailLayout.HideCategory("Info");
-		DetailLayout.HideCategory("Loading");
-		DetailLayout.HideCategory("Playback");
-		DetailLayout.HideCategory("Subtitles");
 		DetailLayout.HideCategory("Waveform Processing");
 	}
 

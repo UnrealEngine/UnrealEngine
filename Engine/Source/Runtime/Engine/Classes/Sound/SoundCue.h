@@ -103,7 +103,7 @@ class USoundCue : public USoundBase
 	float PitchMultiplier;
 
 	/* Attenuation settings to use if Override Attenuation is set to true */
-	UPROPERTY(EditAnywhere, Category = Attenuation)
+	UPROPERTY(EditAnywhere, Category = "Sound")
 	FSoundAttenuationSettings AttenuationOverrides;
 
 #if WITH_EDITORONLY_DATA
@@ -116,7 +116,7 @@ class USoundCue : public USoundBase
 
 protected:
 	// NOTE: Use GetSubtitlePriority() to fetch this value for external use.
-	UPROPERTY(EditAnywhere, Category = "Voice Management|Priority", Meta = (Tooltip = "The priority of the subtitle.  Defaults to 10000.  Higher values will play instead of lower values."))
+	UPROPERTY(EditAnywhere, Category = "Voice Management", Meta = (Tooltip = "The priority of the subtitle.  Defaults to 10000.  Higher values will play instead of lower values."))
 	float SubtitlePriority;
 
 private:
@@ -125,15 +125,15 @@ private:
 public:
 
 	/* Makes this sound cue automatically load any sound waves it can play into the cache when it is loaded. */
-	UPROPERTY(EditAnywhere, Category = Memory)
+	UPROPERTY(EditAnywhere, Category = "Memory")
 	uint8 bPrimeOnLoad : 1;
 
 	/* Indicates whether attenuation should use the Attenuation Overrides or the Attenuation Settings asset */
-	UPROPERTY(EditAnywhere, Category = Attenuation)
+	UPROPERTY(EditAnywhere, Category = "Sound", meta=(DisplayAfter="AttenuationSettings"))
 	uint8 bOverrideAttenuation : 1;
 
 	/* Ignore per-platform random node culling for memory purposes */
-	UPROPERTY(EditAnywhere, Category = Memory, Meta = (DisplayName = "Disable Random Branch Culling"))
+	UPROPERTY(EditAnywhere, Category = "Memory", Meta = (DisplayName = "Disable Random Branch Culling"))
 	uint8 bExcludeFromRandomNodeBranchCulling : 1;
 
 private:

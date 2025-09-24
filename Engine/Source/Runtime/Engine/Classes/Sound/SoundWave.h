@@ -420,7 +420,7 @@ class USoundWave : public USoundBase, public IAudioProxyDataFactory, public IInt
 private:
 
 	/** Platform agnostic compression quality. 1..100 with 1 being best compression and 100 being best quality. ADPCM and PCM sound asset compression types ignore this parameter. */
-	UPROPERTY(Config, EditAnywhere, Category = "Format|Quality", meta = (DisplayName = "Compression", ClampMin = "1", ClampMax = "100", EditCondition = "SoundAssetCompressionType != ESoundAssetCompressionType::PCM && SoundAssetCompressionType != ESoundAssetCompressionType::ADPCM"), AssetRegistrySearchable)
+	UPROPERTY(Config, EditAnywhere, Category = "Info|Quality", meta = (DisplayName = "Compression", ClampMin = "1", ClampMax = "100", EditCondition = "SoundAssetCompressionType != ESoundAssetCompressionType::PCM && SoundAssetCompressionType != ESoundAssetCompressionType::ADPCM"), AssetRegistrySearchable)
 	int32 CompressionQuality;
 
 public:
@@ -432,17 +432,17 @@ public:
 	*	For example, if the platform enables Resampling For Device and specifies 32000 for High, then setting High here will
 	*	force the sound wave to be _at most_ 32000. Does nothing if Resampling For Device is disabled.
 	*/
-	UPROPERTY(EditAnywhere, Category = "Format|Quality")
+	UPROPERTY(EditAnywhere, Category = "Info|Quality")
 	ESoundwaveSampleRateSettings SampleRateQuality;
 
 	/** Type of buffer this wave uses. Set once on load */
 	TEnumAsByte<EDecompressionType> DecompressionType;
 
-	UPROPERTY(EditAnywhere, Category = Sound, meta = (DisplayName = "Group"))
+	UPROPERTY(EditAnywhere, Category = "Info", meta = (DisplayName = "Group"))
 	TEnumAsByte<ESoundGroup> SoundGroup;
 
 	/** If set, when played directly (not through a sound cue) the wave will be played looping. */
-	UPROPERTY(EditAnywhere, Category = Sound, AssetRegistrySearchable)
+	UPROPERTY(EditAnywhere, Category = "Sound", AssetRegistrySearchable)
 	uint8 bLooping : 1;
 
 	/** Here for legacy code. */
@@ -459,7 +459,7 @@ private:
 	uint8 bUseBinkAudio : 1;
 
 	/** The compression type to use for the sound wave asset. */
-	UPROPERTY(Config, EditAnywhere, Category = "Format", AssetRegistrySearchable)
+	UPROPERTY(Config, EditAnywhere, Category = "Info|Format", AssetRegistrySearchable)
 	ESoundAssetCompressionType SoundAssetCompressionType = ESoundAssetCompressionType::PlatformSpecific;
 
 public:
@@ -525,50 +525,50 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	/** Specify a sound to use for the baked analysis. Will default to this USoundWave if not set. */
-	UPROPERTY(EditAnywhere, Category = "Analysis")
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis")
 	TObjectPtr<USoundWave> OverrideSoundToUseForAnalysis;
 
 	/**
 		Whether or not we should treat the sound wave used for analysis (this or the override) as looping while performing analysis.
 		A looping sound may include the end of the file for inclusion in analysis for envelope and FFT analysis.
 	*/
-	UPROPERTY(EditAnywhere, Category = "Analysis")
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis")
 	uint8 TreatFileAsLoopingForAnalysis : 1;
 
 	/** Whether or not to enable cook-time baked FFT analysis. */
-	UPROPERTY(EditAnywhere, Category = "Analysis|FFT")
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT")
 	uint8 bEnableBakedFFTAnalysis : 1;
 
 	/** Whether or not to enable cook-time amplitude envelope analysis. */
-	UPROPERTY(EditAnywhere, Category = "Analysis|Envelope")
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|Envelope")
 	uint8 bEnableAmplitudeEnvelopeAnalysis : 1;
 
 	/** The FFT window size to use for fft analysis. */
-	UPROPERTY(EditAnywhere, Category = "Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis"))
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis"))
 	ESoundWaveFFTSize FFTSize;
 
 	/** How many audio frames analyze at a time. */
-	UPROPERTY(EditAnywhere, Category = "Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis", ClampMin = "512", UIMin = "512"))
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis", ClampMin = "512", UIMin = "512"))
 	int32 FFTAnalysisFrameSize;
 
 	/** Attack time in milliseconds of the spectral envelope follower. */
-	UPROPERTY(EditAnywhere, Category = "Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis", ClampMin = "0", UIMin = "0"))
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis", ClampMin = "0", UIMin = "0"))
 	int32 FFTAnalysisAttackTime;
 
 	/** Release time in milliseconds of the spectral envelope follower. */
-	UPROPERTY(EditAnywhere, Category = "Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis", ClampMin = "0", UIMin = "0"))
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis", ClampMin = "0", UIMin = "0"))
 	int32 FFTAnalysisReleaseTime;
 
 	/** How many audio frames to average a new envelope value. Larger values use less memory for audio envelope data but will result in lower envelope accuracy. */
-	UPROPERTY(EditAnywhere, Category = "Analysis|Envelope", meta = (EditCondition = "bEnableAmplitudeEnvelopeAnalysis", ClampMin = "512", UIMin = "512"))
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|Envelope", meta = (EditCondition = "bEnableAmplitudeEnvelopeAnalysis", ClampMin = "512", UIMin = "512"))
 	int32 EnvelopeFollowerFrameSize;
 
 	/** The attack time in milliseconds. Describes how quickly the envelope analyzer responds to increasing amplitudes. */
-	UPROPERTY(EditAnywhere, Category = "Analysis|Envelope", meta = (EditCondition = "bEnableAmplitudeEnvelopeAnalysis", ClampMin = "0", UIMin = "0"))
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|Envelope", meta = (EditCondition = "bEnableAmplitudeEnvelopeAnalysis", ClampMin = "0", UIMin = "0"))
 	int32 EnvelopeFollowerAttackTime;
 
 	/** The release time in milliseconds. Describes how quickly the envelope analyzer responds to decreasing amplitudes. */
-	UPROPERTY(EditAnywhere, Category = "Analysis|Envelope", meta = (EditCondition = "bEnableAmplitudeEnvelopeAnalysis", ClampMin = "0", UIMin = "0"))
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|Envelope", meta = (EditCondition = "bEnableAmplitudeEnvelopeAnalysis", ClampMin = "0", UIMin = "0"))
 	int32 EnvelopeFollowerReleaseTime;
 #endif // WITH_EDITORONLY_DATA
 
@@ -577,7 +577,7 @@ public:
 	FSoundModulationDefaultRoutingSettings ModulationSettings;
 
 	/** The frequencies (in hz) to analyze when doing baked FFT analysis. */
-	UPROPERTY(EditAnywhere, Category = "Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis"))
+	UPROPERTY(EditAnywhere, Category = "Info|Analysis|FFT", meta = (EditCondition = "bEnableBakedFFTAnalysis"))
 	TArray<float> FrequenciesToAnalyze;
 
 	/** The cooked spectral time data. */
@@ -681,15 +681,15 @@ public:
 	uint8 bDynamicResource : 1;
 
 	/** If set to true if this sound is considered to contain mature/adult content. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Subtitles, AssetRegistrySearchable)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Info", AssetRegistrySearchable)
 	uint8 bMature : 1;
 
 	/** If set to true will disable automatic generation of line breaks - use if the subtitles have been split manually. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Subtitles)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Info|Subtitles")
 	uint8 bManualWordWrap : 1;
 
 	/** If set to true the subtitles display as a sequence of single lines as opposed to multiline. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Subtitles)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Info|Subtitles")
 	uint8 bSingleLine : 1;
 
 #if WITH_EDITORONLY_DATA
@@ -700,7 +700,7 @@ public:
 	/** Whether or not this source is ambisonics file format. If set, sound always uses the
 	  * 'Master Ambisonics Submix' as set in the 'Audio' category of Project Settings'
 	  * and ignores submix if provided locally or in the referenced SoundClass. */
-	UPROPERTY(EditAnywhere, Category = Format)
+	UPROPERTY(EditAnywhere, Category = "Info")
 	uint8 bIsAmbisonics : 1;
 
 	/** Whether this SoundWave was decompressed from OGG. */
@@ -739,7 +739,7 @@ private:
 public:
 	// Loading behavior members are lazily initialized in const getters
 	/** Specifies how and when compressed audio data is loaded for asset if stream caching is enabled. */
-	UPROPERTY(EditAnywhere, Category = "Loading", meta = (DisplayName = "Loading Behavior Override"))
+	UPROPERTY(EditAnywhere, Category = "Memory", meta = (DisplayName = "Loading Behavior Override"))
 	mutable ESoundWaveLoadingBehavior LoadingBehavior;
 	
 private:
@@ -749,7 +749,7 @@ private:
 public:
 #if WITH_EDITORONLY_DATA
    	/** How much audio to add to First Audio Chunk (in seconds) */
-	UPROPERTY(EditAnywhere, Category = Loading, meta = (UIMin = 0, UIMax = 10, EditCondition = "LoadingBehavior == ESoundWaveLoadingBehavior::RetainOnLoad || LoadingBehavior == ESoundWaveLoadingBehavior::PrimeOnLoad"), DisplayName="Size of First Audio Chunk (seconds)")
+	UPROPERTY(EditAnywhere, Category = "Memory", meta = (UIMin = 0, UIMax = 10, EditCondition = "LoadingBehavior == ESoundWaveLoadingBehavior::RetainOnLoad || LoadingBehavior == ESoundWaveLoadingBehavior::PrimeOnLoad", EditConditionHides), DisplayName="Size of First Audio Chunk (seconds)")
    	FPerPlatformFloat SizeOfFirstAudioChunkInSeconds = 0.0f;
 #endif //WITH_EDITOR_ONLY_DATA
 
@@ -758,19 +758,19 @@ public:
 	FString SpokenText_DEPRECATED;
 
 	/** The priority of the subtitle. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Subtitles)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Info|Subtitles")
 	float SubtitlePriority;
 
 	/** Linear volume multiplier for sound playback, default is 1.0 */
-	UPROPERTY(Category = Sound, meta = (ClampMin = "0.0"), EditAnywhere)
+	UPROPERTY(Category = "Sound", meta = (ClampMin = "0.0"), EditAnywhere)
 	float Volume;
 
 	/** Playback rate multiplier for sound, range is 0.125 - 4.0, default is 1.0  */
-	UPROPERTY(Category = Sound, meta = (ClampMin = "0.125", ClampMax = "4.0"), EditAnywhere)
+	UPROPERTY(Category = "Sound", meta = (ClampMin = "0.125", ClampMax = "4.0"), EditAnywhere)
 	float Pitch;
 
 	/** Number of channels of multichannel data; 1 or 2 for regular mono and stereo files */
-	UPROPERTY(Category = Info, AssetRegistrySearchable, VisibleAnywhere)
+	UPROPERTY(Category = "Info|Format", AssetRegistrySearchable, VisibleAnywhere)
 	int32 NumChannels;
 
 #if WITH_EDITORONLY_DATA
@@ -783,11 +783,11 @@ public:
 	TArray<int32> ChannelSizes;
 
 	/** Gated Loudness Units Full Scale of the SoundWave. Can be modified by transformations. */
-	UPROPERTY(Category = Info, AssetRegistrySearchable, VisibleAnywhere)
+	UPROPERTY(Category = "Info|Analysis", AssetRegistrySearchable, VisibleAnywhere)
 	float LUFS;
 
 	/** Highest Sample Peak in db of the SoundWave. Can be modified by transformations. */
-	UPROPERTY(Category = Info, AssetRegistrySearchable, VisibleAnywhere)
+	UPROPERTY(Category = "Info|Analysis", AssetRegistrySearchable, VisibleAnywhere)
 	float SamplePeakDB;
 
 #endif // WITH_EDITORONLY_DATA
@@ -795,22 +795,22 @@ public:
 protected:
 
 	/** Cooked sample rate of the asset. Can be modified by sample rate override. */
-	UPROPERTY(Category = Info, AssetRegistrySearchable, VisibleAnywhere)
+	UPROPERTY(Category = "Info|Format", AssetRegistrySearchable, VisibleAnywhere)
 	int32 SampleRate;
 
 #if WITH_EDITORONLY_DATA
 	/** Sample rate of the imported sound wave. */
-	UPROPERTY(Category = Info, AssetRegistrySearchable, VisibleAnywhere)
+	UPROPERTY(Category = "Info|Format", AssetRegistrySearchable, VisibleAnywhere)
 	int32 ImportedSampleRate;
 
 	/** Cue point data parsed from the .wav file. Contains "Loop Regions" as cue points as well! */
-	UPROPERTY(Category = Info, VisibleAnywhere, BlueprintGetter = GetCuePoints)
+	UPROPERTY(Category = "Info|Markers", VisibleAnywhere, BlueprintGetter = GetCuePoints)
 	TArray<FSoundWaveCuePoint> CuePoints;
 
 	/** Dictates whether to use the CuePoints and Loop Regions from the .wav file or from the waveform editor 
 	 *	Marker transformations during playback.
 	 */
-	UPROPERTY(Category = Info, EditAnywhere)
+	UPROPERTY(Category = "Info|Markers", EditAnywhere)
 	ESoundWaveCuePointOrigin CuePointOrigin;
 #endif
 
@@ -832,12 +832,12 @@ public:
 	/**
 	 * Subtitle cues. 
 	 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Subtitles)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Info|Subtitles")
 	TArray<struct FSubtitleCue> Subtitles;
 
 #if WITH_EDITORONLY_DATA
 	/** Provides contextual information for the sound to the translator. */
-	UPROPERTY(EditAnywhere, Category = Subtitles)
+	UPROPERTY(EditAnywhere, Category = "Info|Subtitles")
 	FString Comment;
 
 #endif // WITH_EDITORONLY_DATA
@@ -845,7 +845,7 @@ public:
 #if WITH_EDITORONLY_DATA
 	
 	/** Information about the time-code from import, if available.  */
-	UPROPERTY(VisibleAnywhere, Category = Info)
+	UPROPERTY(VisibleAnywhere, Category = "Info", Meta=(DisplayName="Timecode"))
 	FSoundWaveTimecodeInfo TimecodeInfo;
 
 #endif // WITH_EDITORONLY_DATA
@@ -865,7 +865,7 @@ public:
 protected:
 
 	/** Curves associated with this sound wave */
-	UPROPERTY(EditAnywhere, Category = SoundWave, AdvancedDisplay)
+	UPROPERTY(EditAnywhere, Category = "Info|Curves")
 	TObjectPtr<class UCurveTable> Curves;
 
 	/** Hold a reference to our internal curve so we can switch back to it if we want to */
@@ -875,10 +875,10 @@ protected:
 #if WITH_EDITORONLY_DATA
 protected:
 	/** If enabled, this wave may be streamed from the cloud using the Opus format. Loading behavior must NOT be `Force Inline`. Requires a suitable support plugin to be installed. */
-	UPROPERTY(EditAnywhere, Category = "Format", Meta=(DisplayName="Enable cloud streaming", DisplayAfter="SoundAssetCompressionType", EditCondition = "LoadingBehavior != ESoundWaveLoadingBehavior::ForceInline"), AssetRegistrySearchable)
+	UPROPERTY(EditAnywhere, Category = "Info|Format", Meta=(DisplayName="Enable Cloud Streaming", DisplayAfter="SoundAssetCompressionType", EditCondition = "LoadingBehavior != ESoundWaveLoadingBehavior::ForceInline"), AssetRegistrySearchable)
 	uint8 bEnableCloudStreaming : 1;
 	/** Platform specific. */
-	UPROPERTY(EditAnywhere, config, Category="Platform specific", Meta=(DisplayName="Platform specific settings", ToolTip="Optionally disables cloud streaming per platform"))
+	UPROPERTY(EditAnywhere, config, Category="Info|Format", Meta=(DisplayName="Platform Specific Settings", ToolTip="Optionally disables cloud streaming per platform"))
 	TMap<FGuid, FSoundWaveCloudStreamingPlatformSettings> PlatformSettings;
 public:
 	static FName GetCloudStreamingEnabledPropertyName() { return GET_MEMBER_NAME_CHECKED(USoundWave, bEnableCloudStreaming); }

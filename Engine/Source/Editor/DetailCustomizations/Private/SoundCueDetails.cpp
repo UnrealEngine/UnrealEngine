@@ -13,13 +13,11 @@ namespace SoundCueDetailsUtils
 	static const TArray<FName> CategoryOrder =
 	{
 		"Sound",
-		"Attenuation",
-		"Effects",
 		"Voice Management",
-		"AudioProperties",
+		"Routing",
 		"Memory",
-		"Advanced",
 		"Developer",
+		"Advanced",
 	};
 
 	void SortCategories(const TMap<FName, IDetailCategoryBuilder*>& AllCategoryMap)
@@ -36,6 +34,7 @@ TSharedRef<IDetailCustomization> FSoundCueDetails::MakeInstance()
 void FSoundCueDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
 	DetailBuilder.SortCategories(SoundCueDetailsUtils::SortCategories);
+	DetailBuilder.HideCategory("Info");
 }
 
 #undef LOCTEXT_NAMESPACE

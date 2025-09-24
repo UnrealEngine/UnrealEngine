@@ -8,23 +8,14 @@ namespace SoundBaseDetailsUtils
 
 	static const TArray<FName> DefaultCategoryOrder =
 	{
-		"SoundWave",
-		"Format",
 		"Sound",
-		"Analysis",
-		"Modulation",
-		"Subtitles",
-		"Loading",
-		"Info",
-		"File Path",
-		"Waveform Processing",
-		"Developer",
 		"Voice Management",
-		"Effects",
-		"Attenuation",
-		"Curves",
-		"Advanced",
+		"Routing",
+		"Modulation",
 		"Memory",
+		"Info",
+		"Developer",
+		"Advanced",
 	};
 } // namespace SoundBaseDetailsUtils
 

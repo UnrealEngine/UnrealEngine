@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SoundSourceBusDetails.h"
+#include "Sound/SoundWave.h"
 
 #include "DetailLayoutBuilder.h"
 
@@ -15,6 +16,7 @@ void FSoundSourceBusDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilde
 {
 	// Hide details of sound base that aren't relevant for buses
 	DetailBuilder.HideCategory("Waveform Processing");
+	DetailBuilder.HideProperty("Pitch", USoundWave::StaticClass());
 }
 
 #undef LOCTEXT_NAMESPACE

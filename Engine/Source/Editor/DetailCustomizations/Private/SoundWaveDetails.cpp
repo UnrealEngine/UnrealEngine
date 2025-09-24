@@ -43,24 +43,17 @@ namespace SoundWaveDetailsUtils
 {
 	static const TArray<FName> CategoryOrder =
 	{
-		"SoundWave",
-		"Info",
-		"Format",
-		"Loading",
-		"Subtitles",
-		"Waveform Processing",
 		"Sound",
-		"Attenuation",
-		"Effects",
-		"Modulation",
 		"Voice Management",
-		"Audio Properties",
-		"Curves",
-		"Analysis",
+		"Routing",
+		"Modulation",
 		"Memory",
-		"Advanced",
+		"Info",
 		"Developer",
+		"Curves",
 		"File Path",
+		"Advanced",
+		"Waveform Processing",
 	};
 
 	void SortCategories(const TMap<FName, IDetailCategoryBuilder*>& AllCategoryMap)
@@ -225,7 +218,7 @@ void FSoundWaveDetails::CustomizeCloudStreamingPlatformDetails(IDetailLayoutBuil
 	}
 	if (!bEnabled)
 	{
-		DetailBuilder.HideCategory("Platform specific");
+		DetailBuilder.HideProperty("PlatformSettings");
 
 		// If there are objects that have the cloud streaming flag set without there being a suitable feature plugin available now,
 		// we do not hide the flag so that it can be disabled.

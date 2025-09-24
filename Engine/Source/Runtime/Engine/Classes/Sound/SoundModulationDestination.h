@@ -137,19 +137,19 @@ struct FSoundModulationDefaultRoutingSettings : public FSoundModulationDefaultSe
 	ENGINE_API FSoundModulationDefaultRoutingSettings();
 
 	/** What volume modulation settings to use */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Modulation")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Modulation", meta=(DisplayPriority=100))
 	EModulationRouting VolumeRouting = EModulationRouting::Inherit;
 
 	/** What pitch modulation settings to use */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Modulation")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Modulation", meta=(DisplayPriority=100))
 	EModulationRouting PitchRouting = EModulationRouting::Inherit;
 
 	/** What high-pass modulation settings to use */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Modulation")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Modulation", meta=(DisplayPriority=100))
 	EModulationRouting HighpassRouting = EModulationRouting::Inherit;
 
 	/** What low-pass modulation settings to use */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Modulation")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Modulation", meta=(DisplayPriority=100))
 	EModulationRouting LowpassRouting = EModulationRouting::Inherit;
 	
 	EModulationRouting GetRoutingForDestination(EModulationDestination Destination) const;
