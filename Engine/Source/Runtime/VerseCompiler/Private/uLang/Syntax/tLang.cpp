@@ -550,7 +550,7 @@ namespace Verse
             // Search RHS child[0][0][0][0]... for a newline
             bool bEncounteredNewline = LeftOperand->HasNewLinesAfter();
             auto CurrentNode = RightOperand;
-            while (CurrentNode || !bEncounteredNewline)
+            while (CurrentNode && !bEncounteredNewline)
             {
                 if (CurrentNode->HasNewLinesAfter())
                 {
