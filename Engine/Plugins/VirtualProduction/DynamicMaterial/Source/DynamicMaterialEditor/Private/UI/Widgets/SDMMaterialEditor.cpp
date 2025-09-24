@@ -339,7 +339,7 @@ void SDMMaterialEditor::SetMaterialActor(AActor* InActor)
 		return;
 	}
 
-	TSharedRef<SDMToolBar> NewToolBar = SNew(SDMToolBar, SharedThis(this), InActor);
+	TSharedRef<SDMToolBar> NewToolBar = SNew(SDMToolBar, SharedThis(this), FDMObjectMaterialProperty(InActor, 0));
 
 	ToolBarSlot << NewToolBar;
 }
@@ -1276,8 +1276,8 @@ TSharedRef<SDMToolBar> SDMMaterialEditor::CreateSlot_ToolBar()
 		SDMToolBar, 
 		SharedThis(this), 
 		ObjectMaterialPropertyOpt.IsSet()
-			? ObjectMaterialPropertyOpt->GetTypedOuter<AActor>()
-			: nullptr
+			? ObjectMaterialPropertyOpt.GetValue()
+			: FDMObjectMaterialProperty(GetMaterialActor(), 0)
 	);
 }
 

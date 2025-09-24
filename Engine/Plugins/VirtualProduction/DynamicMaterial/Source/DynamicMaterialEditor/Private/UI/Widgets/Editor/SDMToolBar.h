@@ -38,7 +38,7 @@ public:
 
 	virtual ~SDMToolBar() override = default;
 
-	void Construct(const FArguments& InArgs, const TSharedRef<SDMMaterialEditor>& InEditorWidget, AActor* InActor);
+	void Construct(const FArguments& InArgs, const TSharedRef<SDMMaterialEditor>& InEditorWidget, const FDMObjectMaterialProperty& InObjectProperty);
 
 	AActor* GetMaterialActor() const { return MaterialActorWeak.Get(); }
 
@@ -72,7 +72,7 @@ protected:
 
 	TSharedRef<SWidget> CreateToolBarEntries();
 
-	void SetActorPropertySelected(AActor* InActor);
+	void SetActorPropertySelected(const FDMObjectMaterialProperty& InObjectProperty);
 
 	void UpdateButtonVisibilities();
 

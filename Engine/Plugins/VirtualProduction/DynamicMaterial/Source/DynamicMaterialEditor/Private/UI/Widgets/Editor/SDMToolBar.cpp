@@ -46,12 +46,24 @@ namespace UE::DynamicMaterialEditor::Private
 	static const FVector2D LargeIconToolBarButtonSize = FVector2D(16.f);
 }
 
-void SDMToolBar::Construct(const FArguments& InArgs, const TSharedRef<SDMMaterialEditor>& InEditorWidget, AActor* InActor)
+void SDMToolBar::Construct(const FArguments& InArgs, const TSharedRef<SDMMaterialEditor>& InEditorWidget, const FDMObjectMaterialProperty& InObjectProperty)
 {
 	EditorWidgetWeak = InEditorWidget;
-	MaterialActorWeak = InActor;
-	SelectedMaterialElementIndex = INDEX_NONE;
 
+	if (UObject* Outer = InObjectProperty.GetOuter())
+	{
+		if (AActor* OuterActor = Cast<AActor>(Outer))
+		{
+			MaterialActorWeak = OuterActor;
+		}
+		else if (AActor* OuterActorOuter = Outer->GetTypedOuter<AActor>())
+		{
+			MaterialActorWeak = OuterActorOuter;
+		}
+	}
+
+	SelectedMaterialElementIndex = InObjectProperty.GetIndex();
+	
 	SetCanTick(false);
 	
 	ChildSlot
@@ -69,7 +81,7 @@ void SDMToolBar::Construct(const FArguments& InArgs, const TSharedRef<SDMMateria
 			]
 		];
 
-	SetActorPropertySelected(InActor);
+	SetActorPropertySelected(InObjectProperty);
 	UpdateButtonVisibilities();
 }
 
@@ -375,14 +387,32 @@ TSharedRef<SWidget> SDMToolBar::CreateToolBarEntries()
 		];
 }
 
-void SDMToolBar::SetActorPropertySelected(AActor* InActor)
+void SDMToolBar::SetActorPropertySelected(const FDMObjectMaterialProperty& InObjectProperty)
 {
-	if (IsValid(InActor))
+	AActor* Actor = nullptr;
+
+	if (UObject* Outer = InObjectProperty.GetOuter())
 	{
+		if (AActor* OuterActor = Cast<AActor>(Outer))
+		{
+			Actor = OuterActor;
+		}
+		else if (AActor* OuterActorOuter = Outer->GetTypedOuter<AActor>())
+		{
+			Actor = OuterActorOuter;
+		}
+	}
+	
+	// We can only deal with non-property materials.
+	if (Actor && InObjectProperty.IsValid() && InObjectProperty.IsElement())
+	{
+		MaterialActorWeak = Actor;
+		SelectedMaterialElementIndex = InObjectProperty.GetIndex();
+
 		ActorNameWidget->SetText(GetActorName());
 		ActorRowWidget->SetVisibility(EVisibility::Visible);
 
-		TArray<FDMObjectMaterialProperty> ActorProperties = UDMMaterialInstanceFunctionLibrary::GetActorMaterialProperties(InActor);
+		TArray<FDMObjectMaterialProperty> ActorProperties = UDMMaterialInstanceFunctionLibrary::GetActorMaterialProperties(Actor);
 		UDynamicMaterialModelBase* MaterialModelBase = GetOriginalMaterialModelBase();
 
 		const int32 ActorPropertyCount = ActorProperties.Num();
@@ -391,17 +421,12 @@ void SDMToolBar::SetActorPropertySelected(AActor* InActor)
 		for (int32 MaterialPropertyIdx = 0; MaterialPropertyIdx < ActorPropertyCount; ++MaterialPropertyIdx)
 		{
 			const FDMObjectMaterialProperty& MaterialProperty = ActorProperties[MaterialPropertyIdx];
-
 			ActorMaterialProperties.Add(MakeShared<FDMObjectMaterialProperty>(MaterialProperty));
-
-			if (MaterialProperty.GetMaterialModelBase() == MaterialModelBase)
-			{
-				SelectedMaterialElementIndex = MaterialPropertyIdx;
-			}
 		}
 	}
 	else
 	{
+		MaterialActorWeak.Reset();
 		ActorMaterialProperties.Empty(0);
 		ActorNameWidget->SetText(FText::GetEmpty());
 		ActorRowWidget->SetVisibility(EVisibility::Collapsed);
