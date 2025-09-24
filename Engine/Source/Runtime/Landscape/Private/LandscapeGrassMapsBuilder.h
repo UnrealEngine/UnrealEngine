@@ -134,7 +134,7 @@ private:
 		#endif // WITH_EDITOR
 
 		// list of textures to stream prior to rendering this component (valid only in TextureSreaming and Rendering stages)
-		TArray<UTexture*> TexturesToStream;
+		TArray<TWeakObjectPtr<UTexture>> TexturesToStream;
 		
 		// the active render (valid only in Rendering stage)
 		TUniquePtr<FLandscapeGrassWeightExporter> ActiveRender;
@@ -144,7 +144,7 @@ private:
 
 		FComponentState(ULandscapeComponent* Component);
 
-		bool AreTexturesStreamedIn() const;
+		bool AreTexturesStreamedIn();
 		bool IsBeyondEvictionRange(const TArray<FVector>& Cameras) const;
 	};
 

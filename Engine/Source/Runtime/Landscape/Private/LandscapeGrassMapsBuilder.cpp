@@ -1584,9 +1584,12 @@ void FLandscapeGrassMapsBuilder::PendingToStreaming(FComponentState& State)
 	}
 
 	// Request streaming for our textures
-	for (UTexture* Texture : State.TexturesToStream)
+	for (const TWeakObjectPtr<UTexture>& TexturePtr : State.TexturesToStream)
 	{
-		TextureStreamingManager.RequestTextureFullyStreamedIn(Texture, /* bWaitForStreaming= */ false);
+		if (UTexture* Texture = TexturePtr.Get())
+		{
+			TextureStreamingManager.RequestTextureFullyStreamedIn(Texture, /* bWaitForStreaming= */ false);
+		}
 	}
 
 	check(PendingCount > 0);
@@ -1739,19 +1742,30 @@ void FLandscapeGrassMapsBuilder::PopulateGrassDataFromReadback(FComponentState& 
 
 void FLandscapeGrassMapsBuilder::RemoveTextureStreamingRequests(FComponentState& State)
 {
-	for (UTexture* Texture : State.TexturesToStream)
+	for (const TWeakObjectPtr<UTexture>& TexturePtr : State.TexturesToStream)
 	{
-		TextureStreamingManager.UnrequestTextureFullyStreamedIn(Texture);
+		if (UTexture* Texture = TexturePtr.Get())
+		{
+			TextureStreamingManager.UnrequestTextureFullyStreamedIn(Texture);
+		}
 	}
 	State.TexturesToStream.Empty();
 }
 
-bool FLandscapeGrassMapsBuilder::FComponentState::AreTexturesStreamedIn() const
+bool FLandscapeGrassMapsBuilder::FComponentState::AreTexturesStreamedIn()
 {
-	for (UTexture* Texture : TexturesToStream)
+	for (auto It = TexturesToStream.CreateIterator(); It; It++)
 	{
-		if (!FLandscapeTextureStreamingManager::IsTextureFullyStreamedIn(Texture))
-			return false;
+		if (UTexture* Texture = It->Get())
+		{
+			if (!FLandscapeTextureStreamingManager::IsTextureFullyStreamedIn(Texture))
+				return false;
+		}
+		else
+		{
+			// Texture was garbage collected unexpectedly, remove from our list
+			It.RemoveCurrentSwap();
+		}
 	}
 	return true;
 }
