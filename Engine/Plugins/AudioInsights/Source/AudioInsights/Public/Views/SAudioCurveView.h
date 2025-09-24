@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Framework/SlateDelegates.h"
 #include "SSimpleTimeSlider.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
@@ -18,6 +19,8 @@ public:
 	// A curve point is a (double XValue, float YValue) pair
 	using FCurvePoint = TPair<double, float>;
 
+	DECLARE_DELEGATE_TwoParams(FOnScrubPositionChanged, double, float)
+
 	struct FCurveMetadata
 	{
 		FLinearColor CurveColor;
@@ -33,6 +36,7 @@ public:
 		, _GridLineColor(FLinearColor(0.5f, 0.5f, 0.5f, 0.25f))
 		, _AxesLabelColor(FLinearColor::White)
 		, _DesiredSize(FVector2D(100.f,100.f))
+		, _AdditionalToolTipText(FText::GetEmpty())
 	{}
     	/** View X axis range (in value space) */
     	SLATE_ATTRIBUTE(TRange<double>, ViewRange);
@@ -51,6 +55,15 @@ public:
 
 		/** Desired widget size */
 		SLATE_ATTRIBUTE(FVector2D, DesiredSize);
+
+		/** Additional text displayed below the standard tooltip */
+		SLATE_ATTRIBUTE(FText, AdditionalToolTipText);
+
+		/** Called when user clicks/drags on the widget. Only returns when there is a valid crosshair position */
+		SLATE_EVENT(FOnScrubPositionChanged, OnScrubPositionChanged);
+
+		/** Called when user presses a key when the widget is in focus */
+		SLATE_EVENT(FOnKeyDown, OnKeyDown);
 	
 	SLATE_END_ARGS()
 
@@ -84,8 +97,12 @@ protected:
 	// SWidget interface
 	virtual FVector2D ComputeDesiredSize(float) const override;
 	virtual int32 OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
+	virtual FReply OnPreviewMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
+	virtual FReply OnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& KeyEvent) override;
+	virtual bool SupportsKeyboardFocus() const override { return true; }
 	
 	int32 PaintCurves(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const;
 	int32 PaintGridLines(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled, const SSimpleTimeSlider::FScrubRangeToScreen& RangeToScreen) const;
@@ -95,6 +112,8 @@ protected:
 	void UpdateYDataRange();
 	TSharedRef<SToolTip> CreateCurveTooltip();
 
+	void BroadcastScrubPosition();
+
 	TAttribute<TRange<double>> ViewRange;
 	TAttribute<bool> AutoRangeYAxis;
 	TAttribute<float> YMargin;
@@ -102,6 +121,10 @@ protected:
 	TAttribute<FLinearColor> GridLineColor;
 	TAttribute<FLinearColor> AxesLabelColor;
 	TAttribute<FVector2D> DesiredSize;
+	TAttribute<FText> AdditionalToolTipText;
+
+	FOnScrubPositionChanged OnScrubPositionChanged;
+	FOnKeyDown OnKeyDownHandler;
 
 	// Point data and metadata, keyed by curve id
 	TSharedPtr<TMap<int32, TArray<FCurvePoint>>> PointDataPerCurve;
@@ -123,4 +146,5 @@ protected:
 	FSlateFontInfo LabelFont;
 
 	TOptional<FCurvePoint> CrosshairPosition;
+	bool bIsMouseDragging = false;
 };
