@@ -13,9 +13,8 @@
 
 #define LOCTEXT_NAMESPACE "PCGTemplateKernel"
 
-TSharedPtr<const FPCGDataCollectionDesc> UPCGNormalToDensityKernel::ComputeOutputBindingDataDesc(const UPCGComputeGraph* InGraph, FName InOutputPinLabel, UPCGDataBinding* InBinding) const
+TSharedPtr<const FPCGDataCollectionDesc> UPCGNormalToDensityKernel::ComputeOutputBindingDataDesc(FName InOutputPinLabel, UPCGDataBinding* InBinding) const
 {
-	check(InGraph);
 	check(InBinding);
 
 	// Code assumes single output pin.

@@ -8,7 +8,6 @@
 #include "PCGNode.h"
 #include "PCGPin.h"
 #include "PCGSettings.h"
-#include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGComputeSource.h"
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGPinPropertiesGPU.h"
