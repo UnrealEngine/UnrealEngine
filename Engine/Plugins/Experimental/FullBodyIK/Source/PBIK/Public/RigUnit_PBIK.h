@@ -17,6 +17,33 @@
 
 struct FControlRigExecuteContext;
 
+using PBIK::FDebugLine;
+
+USTRUCT(BlueprintType)
+struct FPBIKDebug
+{
+	GENERATED_BODY()
+
+	/** The scale of the debug drawing. */
+	UPROPERTY(EditAnywhere, Category = Debug)
+	float DrawScale = 1.0f;
+
+	/** If true, turns on debug drawing for the node. */
+	UPROPERTY(EditAnywhere, Category = Debug)
+	bool bDrawDebug = false;
+
+	void Draw(FRigVMDrawInterface* DrawInterface, FPBIKSolver* Solver) const
+	{
+		if (!(DrawInterface && Solver && bDrawDebug))
+		{
+			return;
+		}
+
+		const FLinearColor Bright = FLinearColor(0.f, 1.f, 1.f, 1.f);
+		DrawInterface->DrawBox(FTransform::Identity, FTransform(FQuat::Identity, FVector(0, 0, 0), FVector(1.f, 1.f, 1.f) * DrawScale * 0.1f), Bright);
+	}
+};
+
 USTRUCT(BlueprintType)
 struct FPBIKEffector
 {
@@ -140,6 +167,10 @@ struct FRigUnit_PBIK : public FRigUnit_HighlevelBaseMutable
 	/** Global solver settings. */
 	UPROPERTY(meta = (Input))
 	FPBIKSolverSettings Settings;
+
+	/** Debug drawing options. */
+	UPROPERTY(meta = (Input))
+	FPBIKDebug Debug;
 
 	/** Runtime-only data */
 	UPROPERTY(transient)

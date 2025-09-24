@@ -201,5 +201,8 @@ FRigUnit_PBIK_Execute()
 		constexpr bool bPropagateTransform = false;
 		Hierarchy->SetGlobalTransform(WorkData.SolverBoneToElementIndex[BoneIndex], NewTransform, false, bPropagateTransform);
 	}
+
+	// do all debug drawing
+	Debug.Draw(ExecuteContext.GetDrawInterface(), &WorkData.Solver);
 }
 
