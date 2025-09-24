@@ -88,7 +88,7 @@ void FIOSMallocCrashHandler::Enable( FIOSCrashContext* Context, uint32 CrashedTh
 	OriginalHeap = UE::Private::GMalloc;
 	if (PLATFORM_USES_FIXED_GMalloc_CLASS && GFixedMallocLocationPtr)
 	{
-		*GFixedMallocLocationPtr = nullptr; // this disables any fast-path inline allocators
+		*GFixedMallocLocationPtr = this; // replace fixed allocator with crash allocator
 	}
 	UE::Private::GMalloc = this;
 }

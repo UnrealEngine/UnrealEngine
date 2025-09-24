@@ -314,7 +314,7 @@ void FGenericPlatformMallocCrash::SetAsGMalloc()
 	FPlatformAtomics::InterlockedExchangePtr((void**)&UE::Private::GMalloc, this);
 	if (PLATFORM_USES_FIXED_GMalloc_CLASS && GFixedMallocLocationPtr)
 	{
-		*GFixedMallocLocationPtr = nullptr; // this disables any fast-path inline allocators
+		*GFixedMallocLocationPtr = this; // replace fixed allocator with crash allocator
 	}
 	CrashedThreadId = FPlatformTLS::GetCurrentThreadId();
 	GIsMallocCrashActive = true;
@@ -697,7 +697,7 @@ void FGenericStackBasedMallocCrash::SetAsGMalloc()
 {
 	if (PLATFORM_USES_FIXED_GMalloc_CLASS && GFixedMallocLocationPtr)
 	{
-		*GFixedMallocLocationPtr = nullptr; // this disables any fast-path inline allocators
+		*GFixedMallocLocationPtr = this; // replace fixed allocator with crash allocator
 	}
 	UE::Private::GMalloc = this;
 	GIsMallocCrashActive = true;
