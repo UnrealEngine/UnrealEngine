@@ -33,10 +33,10 @@ namespace CrashUploadDefs
 {
 	const float PingTimeoutSeconds = 5.f;
 
-	const FString APIKey(TEXT("CrashReporter"));
-	const FString AppEnvironmentInternal(TEXT("Dev"));
-	const FString AppEnvironmentExternal(TEXT("Release"));
-	const FString UploadType(TEXT("crashreports"));
+	const FString APIKey("CrashReporter");
+	const FString AppEnvironmentInternal("Dev");
+	const FString AppEnvironmentExternal("Release");
+	const FString UploadType("crashreports");
 }
 
 enum class ECompressedCrashFileHeader
@@ -699,7 +699,7 @@ bool FCrashUploadToReceiver::ParseServerResponse(FHttpResponsePtr Response, bool
 		return false;
 	}
 	// Turn the snippet into a complete XML document, to keep the XML parser happy
-	FXmlFile ParsedResponse(FString(TEXT("<Root>")) + Response->GetContentAsString() + TEXT("</Root>"), EConstructMethod::ConstructFromBuffer);
+	FXmlFile ParsedResponse(FString("<Root>") + Response->GetContentAsString() + TEXT("</Root>"), EConstructMethod::ConstructFromBuffer);
 	UE_LOG(CrashReportCoreLog, Log, TEXT("Response->GetContentAsString(): '%s'"), *Response->GetContentAsString());
 	if (!ParsedResponse.IsValid())
 	{

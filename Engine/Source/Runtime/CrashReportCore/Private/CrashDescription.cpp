@@ -512,7 +512,7 @@ void FPrimaryCrashProperties::MakeCrashEventAttributes(TArray<FAnalyticsEventAtt
 	}
 	else
 	{
-		FString KeyName = FString(TEXT("EngineData.InvalidXML"));
+		FString KeyName = FString("EngineData.InvalidXML");
 		OutCrashAttributes.Add(FAnalyticsEventAttribute(*KeyName, true));
 	}
 }
@@ -670,7 +670,7 @@ FCrashWERContext::FCrashWERContext( const FString& WERXMLFilepath )
 			{
 				BranchName = ParsedParameters9[0].Replace( TEXT( "+" ), TEXT( "/" ), ESearchCase::CaseSensitive);
 
-				const FString DepotRoot = TEXT( "//depot/" );
+				const FString DepotRoot = "//depot/";
 				if (BranchName.StartsWith( DepotRoot ))
 				{
 					BranchName.MidInline( DepotRoot.Len(), MAX_int32, EAllowShrinking::No );

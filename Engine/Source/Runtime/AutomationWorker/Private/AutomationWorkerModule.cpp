@@ -555,7 +555,7 @@ TSet<FName> GetRHIForAutomation()
 #if WITH_ENGINE
 	FString FeatureLevel = LexToString(GMaxRHIFeatureLevel);
 #else
-	FString FeatureLevel = TEXT("N/A");
+	FString FeatureLevel = "N/A";
 #endif
 
 	if (RHI.IsEmpty())

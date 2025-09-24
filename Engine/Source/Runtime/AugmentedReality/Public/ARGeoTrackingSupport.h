@@ -93,7 +93,7 @@ class UARGeoTrackingSupport : public UObject, public IModularFeature
 public:
 	static FName GetModularFeatureName()
 	{
-		static FName FeatureName = FName(TEXT("ARGeoTrackingSupport"));
+		static FName FeatureName = FName("ARGeoTrackingSupport");
 		return FeatureName;
 	}
 	

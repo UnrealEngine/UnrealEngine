@@ -136,13 +136,13 @@ FName IAudioEndpointFactory::GetEndpointTypeName()
 
 FName IAudioEndpointFactory::GetTypeNameForDefaultEndpoint()
 {
-	static FName DefaultEndpointName = FName(TEXT("Default Endpoint"));
+	static FName DefaultEndpointName = FName("Default Endpoint");
 	return DefaultEndpointName;
 }
 
 FName IAudioEndpointFactory::GetModularFeatureName()
 {
-	static FName ModularFeatureName = TEXT("External Audio Endpoint");
+	static FName ModularFeatureName = "External Audio Endpoint";
 	return ModularFeatureName;
 }
 

@@ -20,7 +20,7 @@ class FSystem
 
 protected:
 
-	FString ProductName = FString(TEXT("CADKernel"));
+	FString ProductName = FString("CADKernel");
 
 	FVisu DefaultVisu;
 	FVisu* Viewer;

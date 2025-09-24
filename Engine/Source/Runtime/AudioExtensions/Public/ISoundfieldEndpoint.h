@@ -178,7 +178,7 @@ public:
 	/** This is the FName used to register Soundfield Endpoint factories with the modular feature system. */
 	static FName GetModularFeatureName()
 	{
-		static FName SoundfieldEndpointName = FName(TEXT("Soundfield Endpoint"));
+		static FName SoundfieldEndpointName = FName("Soundfield Endpoint");
 		return SoundfieldEndpointName;
 	}
 

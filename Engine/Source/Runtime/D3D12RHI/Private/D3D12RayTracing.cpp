@@ -230,7 +230,7 @@ static void DumpRayTracingGeometries(EDumpRayTracingGeometryMode Mode, int32 Num
 		return GetGeometrySize(A) > GetGeometrySize(B);
 	});
 
-	FName CategoryName(TEXT("D3D12RayTracing"));
+	FName CategoryName("D3D12RayTracing");
 	uint64 TotalSizeBytes = 0;
 	uint64 TopSizeBytes = 0;
 	BufferedOutput.CategorizedLogf(CategoryName, ELogVerbosity::Log, TEXT("Tracked FD3D12RayTracingGeometry objects"));
@@ -3612,7 +3612,7 @@ FD3D12RayTracingGeometry::FD3D12RayTracingGeometry(FRHICommandListBase& RHICmdLi
 {
 	INC_DWORD_STAT(STAT_D3D12RayTracingAllocatedBLAS);
 
-	static const FName NAME_BLAS(TEXT("BLAS"));
+	static const FName NAME_BLAS("BLAS");
 
 	DebugName = !Initializer.DebugName.IsNone() ? Initializer.DebugName : NAME_BLAS;
 	OwnerName = Initializer.OwnerName;
@@ -3778,7 +3778,7 @@ void FD3D12RayTracingGeometry::Swap(FD3D12RayTracingGeometry& Other)
 
 	Initializer = Other.Initializer;
 
-	DebugName = !Initializer.DebugName.IsNone() ? Initializer.DebugName : FName(TEXT("BLAS"));
+	DebugName = !Initializer.DebugName.IsNone() ? Initializer.DebugName : FName("BLAS");
 
 	checkf(Initializer.Segments.Num() > 0, TEXT("Ray tracing geometry must be initialized with at least one segment."));
 

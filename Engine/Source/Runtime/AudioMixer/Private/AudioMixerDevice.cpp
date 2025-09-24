@@ -1325,7 +1325,7 @@ namespace Audio
 		// 2. If Unset or not found, fallback to engine asset
 		if (!NewSubmix)
 		{
-			static const FString EngineSubmixDir = TEXT("/Engine/EngineSounds/Submixes");
+			static const FString EngineSubmixDir = "/Engine/EngineSounds/Submixes";
 
 			InObjectPath = FString::Printf(TEXT("%s/%s.%s"), *EngineSubmixDir, *InDefaultName, *InDefaultName);
 			NewSubmix = Cast<USoundSubmix>(InObjectPath.TryLoad());

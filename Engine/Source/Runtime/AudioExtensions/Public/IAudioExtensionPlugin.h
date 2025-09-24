@@ -205,7 +205,7 @@ public:
 	*/
 	virtual FString GetDisplayName()
 	{
-		static FString DisplayName = FString(TEXT("Generic Audio Plugin"));
+		static FString DisplayName = FString("Generic Audio Plugin");
 		return DisplayName;
 	}
 
@@ -253,14 +253,14 @@ public:
 	// IModularFeature
 	static FName GetModularFeatureName()
 	{
-		static FName AudioExtFeatureName = FName(TEXT("AudioSpatializationPlugin"));
+		static FName AudioExtFeatureName = FName("AudioSpatializationPlugin");
 		return AudioExtFeatureName;
 	}
 
 	/* Begin IAudioPluginWithMetadata implementation */
 	virtual FString GetDisplayName() override
 	{
-		static FString DisplayName = FString(TEXT("Generic Audio Spatialization Plugin"));
+		static FString DisplayName = FString("Generic Audio Spatialization Plugin");
 		return DisplayName;
 	}
 	/* End IAudioPluginWithMetadata implementation */
@@ -415,14 +415,14 @@ public:
 	// IModularFeature
 	static FName GetModularFeatureName()
 	{
-		static FName AudioExtFeatureName = FName(TEXT("AudioSourceDataOverridePlugin"));
+		static FName AudioExtFeatureName = FName("AudioSourceDataOverridePlugin");
 		return AudioExtFeatureName;
 	}
 
 	/* Begin IAudioPluginWithMetadata implementation */
 	virtual FString GetDisplayName() override
 	{
-		static FString DisplayName = FString(TEXT("Generic Audio Source Data Override Plugin"));
+		static FString DisplayName = FString("Generic Audio Source Data Override Plugin");
 		return DisplayName;
 	}
 	/* End IAudioPluginWithMetadata implementation */
@@ -499,14 +499,14 @@ public:
 	// IModularFeature
 	static FName GetModularFeatureName()
 	{
-		static FName AudioExtFeatureName = FName(TEXT("AudioOcclusionPlugin"));
+		static FName AudioExtFeatureName = FName("AudioOcclusionPlugin");
 		return AudioExtFeatureName;
 	}
 
 	/* Begin IAudioPluginWithMetadata implementation */
 	virtual FString GetDisplayName() override
 	{
-		static FString DisplayName = FString(TEXT("Generic Audio Occlusion Plugin"));
+		static FString DisplayName = FString("Generic Audio Occlusion Plugin");
 		return DisplayName;
 	}
 	/* End IAudioPluginWithMetadata implementation */
@@ -574,7 +574,7 @@ public:
 	// IModularFeature
 	static FName GetModularFeatureName()
 	{
-		static FName AudioExtFeatureName = FName(TEXT("AudioModulationPlugin"));
+		static FName AudioExtFeatureName = FName("AudioModulationPlugin");
 		return AudioExtFeatureName;
 	}
 
@@ -610,14 +610,14 @@ public:
 	// IModularFeature
 	static FName GetModularFeatureName()
 	{
-		static FName AudioExtFeatureName = FName(TEXT("AudioReverbPlugin"));
+		static FName AudioExtFeatureName = FName("AudioReverbPlugin");
 		return AudioExtFeatureName;
 	}
 
 	/* Begin IAudioPluginWithMetadata implementation */
 	virtual FString GetDisplayName() override
 	{
-		static FString DisplayName = FString(TEXT("Generic Audio Reverb Plugin"));
+		static FString DisplayName = FString("Generic Audio Reverb Plugin");
 		return DisplayName;
 	}
 	/* End IAudioPluginWithMetadata implementation */

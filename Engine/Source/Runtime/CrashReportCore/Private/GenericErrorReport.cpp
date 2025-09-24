@@ -382,6 +382,6 @@ FString FGenericErrorReport::FindCrashedAppName() const
 FString FGenericErrorReport::FindCrashedAppPath() const
 {
 	UE_LOG( LogTemp, Warning, TEXT( "FGenericErrorReport::FindCrashedAppPath not implemented on this platform" ) );
-	return FString( TEXT( "GenericAppPath" ) );
+	return FString( "GenericAppPath" );
 }
 

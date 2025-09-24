@@ -159,7 +159,7 @@ TArray<FName> ISoundfieldEndpointFactory::GetAllSoundfieldEndpointTypes()
 
 FName ISoundfieldEndpointFactory::DefaultSoundfieldEndpointName()
 {
-	static FName DefaultEndpointName = FName(TEXT("Default Soundfield Endpoint"));
+	static FName DefaultEndpointName = FName("Default Soundfield Endpoint");
 	return DefaultEndpointName;
 }
 

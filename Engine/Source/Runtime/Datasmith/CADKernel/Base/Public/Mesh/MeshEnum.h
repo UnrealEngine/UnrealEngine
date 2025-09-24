@@ -45,13 +45,13 @@ inline FString ToString(EGridSpace Space)
 	switch (Space)
 	{
 	case Default2D:
-		return FString(TEXT("Default2D"));
+		return FString("Default2D");
 	case Scaled:
-		return FString(TEXT("Scaled"));
+		return FString("Scaled");
 	case UniformScaled:
-		return FString(TEXT("UniformScaled"));
+		return FString("UniformScaled");
 	default:
-		return FString(TEXT(""));
+		return FString();
 	}
 }
 

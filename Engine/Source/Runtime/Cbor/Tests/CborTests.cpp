@@ -169,7 +169,7 @@ GROUP_TEST_CASE("CBor", "CBor::FCbor::Smoke Test", "[Smoke]")
 
 		// String
 
-		FString TestString(TEXT("ANSIString"));
+		FString TestString("ANSIString");
 
 		Writer.WriteValue(TestString);
 		CHECK(Reader.ReadNext(Context) == true);

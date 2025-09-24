@@ -87,7 +87,7 @@ class UARDependencyHandler : public UObject, public IModularFeature
 public:
 	static FName GetModularFeatureName()
 	{
-		static FName FeatureName = FName(TEXT("ARDependencyHandler"));
+		static FName FeatureName = FName("ARDependencyHandler");
 		return FeatureName;
 	}
 	

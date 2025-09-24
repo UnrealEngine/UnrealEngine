@@ -17,7 +17,7 @@
  * using FNestedVariant = TNestedVariant<FString, bool, int64, double, FString>; // The first FString is the TMap key type.
  * FNestedVariant::FMapRef Data = FNestedVariant::FMap::CreateVariant();
  *
- * Data->AddVariant(TEXT("MyString"), FString(TEXT("1234-5678-9000")));
+ * Data->AddVariant(TEXT("MyString"), FString("1234-5678-9000"));
  * Data->AddVariant(TEXT("MyInt"), 42LL);
  * Data->AddVariant(TEXT("MyObject"), FNestedVariant::FMap::CreateVariant())->AddVariant(TEXT("MyNestedObjectDouble"), 1.0);
  * FNestedVariant::FArrayRef& Array = Data->AddVariant(TEXT("MyArray"), FNestedVariant::FArray::CreateVariant());

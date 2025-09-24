@@ -93,7 +93,7 @@ namespace AVEncoder
 				
 				if (Str.IsEmpty())
 				{
-					return FString(TEXT("None"));
+					return FString("None");
 				}
 				else
 				{

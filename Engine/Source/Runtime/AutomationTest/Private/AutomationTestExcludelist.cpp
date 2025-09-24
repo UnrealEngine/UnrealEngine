@@ -19,7 +19,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogAutomationTestExcludelist, Log, All);
 
 namespace
 {
-	const FString FunctionalTestsPreFix = TEXT("Project.Functional Tests.");
+	const FString FunctionalTestsPreFix = "Project.Functional Tests.";
 
 	void SortExcludelist(TMap<FString, FAutomationTestExcludelistEntry>& List)
 	{
@@ -41,8 +41,8 @@ namespace
 			});
 	}
 
-	const FString TicketTrackerURLHashtagPropertyName = TEXT("URLHashtag");
-	const FString TicketTrackerURLBasePropertyName = TEXT("URLBase");
+	const FString TicketTrackerURLHashtagPropertyName = "URLHashtag";
+	const FString TicketTrackerURLBasePropertyName = "URLBase";
 } // anonymous namespace
 
 #if WITH_EDITOR
@@ -285,7 +285,7 @@ FString UAutomationTestExcludelist::GetConfigTaskTrackerHashtag() const
 
 FString UAutomationTestExcludelist::GetBeautifiedTaskTrackerTicketTagSuffix() const
 {
-	static const FString DefaultTaskTrackerTagSuffix = TEXT("unknown");
+	static const FString DefaultTaskTrackerTagSuffix = "unknown";
 
 	FString TaskTrackerTicketTagSuffix = DefaultConfig->GetTaskTrackerURLHashtag();
 	TaskTrackerTicketTagSuffix.TrimStartAndEndInline();

@@ -9,19 +9,19 @@
 
 FName ISoundfieldFactory::GetFormatNameForNoEncoding()
 {
-	static FName NoEncodingFormatName = FName(TEXT("No Encoding"));
+	static FName NoEncodingFormatName = FName("No Encoding");
 	return NoEncodingFormatName;
 }
 
 FName ISoundfieldFactory::GetFormatNameForInheritedEncoding()
 {
-	static FName InheritedFormatName = FName(TEXT("Inherited Encoding"));
+	static FName InheritedFormatName = FName("Inherited Encoding");
 	return InheritedFormatName;
 }
 
 FName ISoundfieldFactory::GetModularFeatureName()
 {
-	static FName SoundfieldFactoryName = FName(TEXT("Soundfield Format"));
+	static FName SoundfieldFactoryName = FName("Soundfield Format");
 	return SoundfieldFactoryName;
 }
 

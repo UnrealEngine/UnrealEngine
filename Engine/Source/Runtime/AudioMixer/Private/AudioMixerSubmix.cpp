@@ -227,7 +227,7 @@ namespace Audio
 
 		if (RecoverRecordingOnShutdownCVar && OwningSubmixObject.IsValid() && bIsRecording)
 		{
-			FString InterruptedFileName = TEXT("InterruptedRecording.wav");
+			FString InterruptedFileName = "InterruptedRecording.wav";
 			UE_LOG(LogAudioMixer, Warning, TEXT("Recording of Submix %s was interrupted. Saving interrupted recording as %s."), *(OwningSubmixObject->GetName()), *InterruptedFileName);
 			if (const USoundSubmix* SoundSubmix = Cast<const USoundSubmix>(OwningSubmixObject))
 			{

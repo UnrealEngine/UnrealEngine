@@ -13,7 +13,7 @@ class IARSessionConfigCookSupport : public IModularFeature
 public:
 	static FName GetModularFeatureName()
 	{
-		static FName FeatureName = FName(TEXT("ARSessionConfigCookingSupport"));
+		static FName FeatureName = FName("ARSessionConfigCookingSupport");
 		return FeatureName;
 	}
 

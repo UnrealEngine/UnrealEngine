@@ -166,7 +166,7 @@ static FString GetD3D12ErrorString(HRESULT ErrorCode, ID3D12Device* Device)
 	if (ErrorCode == DXGI_ERROR_DEVICE_REMOVED && Device)
 	{
 		HRESULT hResDeviceRemoved = Device->GetDeviceRemovedReason();
-		ErrorCodeText += FString(TEXT(" with Reason: ")) + GetD3D12DeviceHungErrorString(hResDeviceRemoved);
+		ErrorCodeText += FString(" with Reason: ") + GetD3D12DeviceHungErrorString(hResDeviceRemoved);
 	}
 
 	return ErrorCodeText;
@@ -176,7 +176,7 @@ static FString GetD3D12ErrorString(HRESULT ErrorCode, ID3D12Device* Device)
 
 static FString GetD3D12TextureFlagString(uint32 TextureFlags)
 {
-	FString TextureFormatText = TEXT("");
+	FString TextureFormatText;
 
 	if (TextureFlags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)
 	{

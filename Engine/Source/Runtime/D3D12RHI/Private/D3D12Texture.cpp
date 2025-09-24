@@ -2003,7 +2003,7 @@ FRHILockTextureResult FD3D12Texture::Lock(FRHICommandListBase& RHICmdList, const
 {
 	SCOPE_CYCLE_COUNTER(STAT_D3D12LockTextureTime);
 
-	const static FName RHITextureLockName(TEXT("FRHITexture Lock"));
+	const static FName RHITextureLockName("FRHITexture Lock");
 	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(GetName(), RHITextureLockName, GetOwnerName());
 
 	FD3D12Device* Device = GetParentDevice();

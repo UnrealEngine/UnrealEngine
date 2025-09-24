@@ -34,7 +34,7 @@ public:
 
 	static FName GetModularFeatureName()
 	{
-		static const FName ModularFeatureName = FName(TEXT("ARSystem"));
+		static const FName ModularFeatureName = FName("ARSystem");
 		return ModularFeatureName;
 	}
 

@@ -122,7 +122,7 @@ public:
 
 	inline static FName GetModularFeatureName()
 	{
-		static FName FeatureName = FName(TEXT("AudioLink Factory"));
+		static FName FeatureName = FName("AudioLink Factory");
 		return FeatureName;
 	}
 

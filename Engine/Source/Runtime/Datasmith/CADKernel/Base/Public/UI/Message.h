@@ -36,7 +36,7 @@ public:
 	static void Error(const FmtType& Text, Types... Args)
 	{
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FString::Printf");
-		FString CompleteText = TEXT("ERROR: ");
+		FString CompleteText = "ERROR: ";
 		CompleteText += Text;
 		VPrintf(Log, *CompleteText, Args...);
 	}
@@ -45,7 +45,7 @@ public:
 	static void Warning(const FmtType& Text, Types... Args)
 	{
 		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to FString::Printf");
-		FString CompleteText = TEXT("WARNING: ");
+		FString CompleteText = "WARNING: ";
 		CompleteText += Text;
 		VPrintf(Log, *CompleteText, Args...);
 	}

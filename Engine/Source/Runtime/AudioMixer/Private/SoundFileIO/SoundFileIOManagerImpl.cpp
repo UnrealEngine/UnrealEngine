@@ -103,16 +103,16 @@ namespace Audio
 #if WITH_SNDFILE_IO 
 	#if PLATFORM_WINDOWS
 		#if PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
-			const FString PlatformPath = TEXT("Win64/arm64/");
+			const FString PlatformPath = "Win64/arm64/";
 		#else
-			const FString PlatformPath = TEXT("Win64/");
+			const FString PlatformPath = "Win64/";
 		#endif // PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
-		const FString DllName = TEXT("libsndfile-1.dll");
+		const FString DllName = "libsndfile-1.dll";
 	#elif PLATFORM_MAC //PLATFORM_WINDOWS
-		const FString PlatformPath = TEXT("Mac/");
-		const FString DllName = TEXT("libsndfile.1.dylib");
+		const FString PlatformPath = "Mac/";
+		const FString DllName = "libsndfile.1.dylib";
 	#elif PLATFORM_LINUX //PLATFORM_MAC
-		const FString PlatformPath = TEXT("Linux/");
+		const FString PlatformPath = "Linux/";
 		const FString DllName = ("libsndfile.so.1");
 	#else //PLATFORM_LINUX
 		#pragma message ("Platform not supported");
@@ -120,7 +120,7 @@ namespace Audio
 		const FString DllName;
 	#endif //PLATFORM_LINUX
 
-		const FString Path = FPaths::EngineDir() / FString(TEXT("Binaries/ThirdParty/libsndfile/")) / PlatformPath;
+		const FString Path = FPaths::EngineDir() / FString("Binaries/ThirdParty/libsndfile/") / PlatformPath;
 		FPlatformProcess::PushDllDirectory(*Path);
 		DllHandle = FPlatformProcess::GetDllHandle(*(Path + DllName));
 		FPlatformProcess::PopDllDirectory(*Path);
