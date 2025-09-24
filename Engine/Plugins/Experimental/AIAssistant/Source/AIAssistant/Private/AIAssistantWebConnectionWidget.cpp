@@ -28,6 +28,7 @@ static constexpr float ReconnectingTickerCheckPeriodSeconds = 5.0;
 
 void SAIAssistantWebConnectionWidget::Construct(const FArguments& InArgs)
 {
+	bUseReconnectingTicker = InArgs._bUseReconnectingTicker;
 	OnConnectedDelegate = InArgs._OnConnected;
 	OnDisconnectedDelegate = InArgs._OnDisconnected;
 	OnReconnectDelegate = InArgs._OnReconnect;
@@ -156,11 +157,14 @@ void SAIAssistantWebConnectionWidget::StartReconnecting()
 
 
 	LastReconnectAttemptSeconds = FPlatformTime::Seconds();
-	
-	ReconnectingTicker = FTSTicker::GetCoreTicker().AddTicker(
-		FTickerDelegate::CreateSP(this, &SAIAssistantWebConnectionWidget::ReceiveReconnectingTickerUpdate),
-		ReconnectingTickerCheckPeriodSeconds);
 
+	if (bUseReconnectingTicker)
+	{
+		ReconnectingTicker = FTSTicker::GetCoreTicker().AddTicker(
+			FTickerDelegate::CreateSP(this, &SAIAssistantWebConnectionWidget::ReceiveReconnectingTickerUpdate),
+			ReconnectingTickerCheckPeriodSeconds);
+	}
+	
 	ConnectionState = EConnectionState::Reconnecting;
 	OnReconnectDelegate.ExecuteIfBound();
 }
@@ -184,11 +188,11 @@ void SAIAssistantWebConnectionWidget::StopReconnecting()
 }
 
 
-bool SAIAssistantWebConnectionWidget::ReceiveReconnectingTickerUpdate(float DeltaTime)
+void SAIAssistantWebConnectionWidget::UpdateReconnecting()
 {
 	if (ConnectionState == EConnectionState::Connected || ConnectionState == EConnectionState::Disconnected)
 	{
-		return false;	
+		return;	
 	}
 	
 	if (const EConnectionState RequestedConnectionState = (OnRequestConnectionStateFunction ? OnRequestConnectionStateFunction() : EConnectionState::Connected);
@@ -198,8 +202,6 @@ bool SAIAssistantWebConnectionWidget::ReceiveReconnectingTickerUpdate(float Delt
 		
 		ConnectionState = EConnectionState::Connected;
 		OnConnectedDelegate.ExecuteIfBound();
-
-		return false;
 	}
 	else if (RequestedConnectionState == EConnectionState::Disconnected)
 	{
@@ -207,12 +209,15 @@ bool SAIAssistantWebConnectionWidget::ReceiveReconnectingTickerUpdate(float Delt
 	
 		ConnectionState = EConnectionState::Disconnected;
 		OnDisconnectedDelegate.ExecuteIfBound();
-
-		return false;
 	}
+}
 
 
-	return true;
+bool SAIAssistantWebConnectionWidget::ReceiveReconnectingTickerUpdate(float DeltaTime)
+{
+	UpdateReconnecting();
+
+	return (ConnectionState == EConnectionState::Reconnecting);
 }
 
 

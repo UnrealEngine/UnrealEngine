@@ -38,10 +38,12 @@ public:
 	
 	
 	SLATE_BEGIN_ARGS(SAIAssistantWebConnectionWidget) :
-		_WhenDisconnectedMessage(LOCTEXT("AIAssistantWebConnection_NoInternetConnection", "No Internet Connection"))
+		_WhenDisconnectedMessage(LOCTEXT("AIAssistantWebConnection_NoInternetConnection", "No Internet Connection")),
+		_bUseReconnectingTicker(true)
 		{
 		}
 		SLATE_ARGUMENT(FText, WhenDisconnectedMessage)
+		SLATE_ARGUMENT(bool, bUseReconnectingTicker)
 		SLATE_ARGUMENT(FOnRequestConnectionState, OnRequestConnectionState)
 		SLATE_EVENT(FOnConnected, OnConnected)
 		SLATE_EVENT(FOnDisconnected, OnDisconnected)
@@ -71,6 +73,11 @@ public:
 	 * Stop attempting to acquire connected state.
 	 */
 	void StopReconnecting();
+
+	/**
+	 * Update to check reconnection. Should probably only call this if not using the reconnecting ticker, which calls this automatically.
+	 */
+	void UpdateReconnecting();
 	
 	
 private:
@@ -83,6 +90,7 @@ private:
 	FOnConnected OnConnectedDelegate;
 	FOnDisconnected OnDisconnectedDelegate;
 	FOnReconnect OnReconnectDelegate;
+	bool bUseReconnectingTicker = true;
 	FTSTicker::FDelegateHandle ReconnectingTicker;
 	FOnRequestConnectionState OnRequestConnectionStateFunction;
 	double LastReconnectAttemptSeconds = 0.0;
