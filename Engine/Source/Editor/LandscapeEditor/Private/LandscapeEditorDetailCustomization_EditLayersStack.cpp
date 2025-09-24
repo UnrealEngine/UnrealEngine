@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "LandscapeEditorDetailCustomization_Layers.h"
+#include "LandscapeEditorDetailCustomization_EditLayersStack.h"
 #include "IDetailChildrenBuilder.h"
 #include "Framework/Commands/UIAction.h"
 #include "Widgets/Text/STextBlock.h"
@@ -57,13 +57,13 @@
 
 #define LOCTEXT_NAMESPACE "LandscapeEditor.Layers"
 
-TSharedRef<IDetailCustomization> FLandscapeEditorDetailCustomization_Layers::MakeInstance()
+TSharedRef<IDetailCustomization> FLandscapeEditorDetailCustomization_EditLayersStack::MakeInstance()
 {
-	return MakeShareable(new FLandscapeEditorDetailCustomization_Layers);
+	return MakeShareable(new FLandscapeEditorDetailCustomization_EditLayersStack);
 }
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-void FLandscapeEditorDetailCustomization_Layers::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
+void FLandscapeEditorDetailCustomization_EditLayersStack::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
 	IDetailCategoryBuilder& LayerCategory = DetailBuilder.EditCategory("Edit Layers");
 
@@ -82,14 +82,14 @@ void FLandscapeEditorDetailCustomization_Layers::CustomizeDetails(IDetailLayoutB
 				.IsReadOnly(true)
 				.Font(DetailBuilder.GetDetailFontBold())
 				.BackgroundColor(TAttribute<FSlateColor>::Create(TAttribute<FSlateColor>::FGetter::CreateLambda([]() { return FAppStyle::GetColor("ErrorReporting.WarningBackgroundColor"); })))
-				.Text(TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateStatic(&FLandscapeEditorDetailCustomization_Layers::GetLayersErrorMessageText)))
+				.Text(TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateStatic(&FLandscapeEditorDetailCustomization_EditLayersStack::GetLayersErrorMessageText)))
 				.AutoWrapText(true)
 			];
 	}
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
-bool FLandscapeEditorDetailCustomization_Layers::ShouldShowLayersErrorMessageTip()
+bool FLandscapeEditorDetailCustomization_EditLayersStack::ShouldShowLayersErrorMessageTip()
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 	if (LandscapeEdMode && LandscapeEdMode->DoesCurrentToolAffectEditLayers())
@@ -99,7 +99,7 @@ bool FLandscapeEditorDetailCustomization_Layers::ShouldShowLayersErrorMessageTip
 	return false;
 }
 
-FText FLandscapeEditorDetailCustomization_Layers::GetLayersErrorMessageText()
+FText FLandscapeEditorDetailCustomization_EditLayersStack::GetLayersErrorMessageText()
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 	FText Reason;

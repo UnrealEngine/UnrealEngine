@@ -9,7 +9,7 @@
 #include "UnrealClient.h"
 #include "IDetailCustomization.h"
 #include "LandscapeEditorDetailCustomization_Base.h"
-#include "LandscapeEditorDetailCustomization_Layers.h"
+#include "LandscapeEditorDetailCustomization_EditLayersStack.h"
 #include "LandscapeEditorDetailCustomization_LayersBrushStack.h"
 
 class FLandscapeEditorDetailCustomization_AlphaBrush;
@@ -72,6 +72,6 @@ protected:
 	TSharedPtr<FLandscapeEditorDetailCustomization_AlphaBrush> Customization_AlphaBrush;
 	TSharedPtr<FLandscapeEditorDetailCustomization_Blueprint> Customization_Blueprint;
 	TSharedPtr<FLandscapeEditorDetailCustomization_TargetLayers> Customization_TargetLayers;
-	TSharedPtr<FLandscapeEditorDetailCustomization_Layers> Customization_Layers;
+	TSharedPtr<FLandscapeEditorDetailCustomization_EditLayersStack> Customization_EditLayersStack;
 	TSharedPtr<FLandscapeEditorDetailCustomization_LayersBrushStack> Customization_LayersBrushStack;
 };
