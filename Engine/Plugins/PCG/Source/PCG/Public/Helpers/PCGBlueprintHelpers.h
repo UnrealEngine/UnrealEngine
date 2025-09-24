@@ -16,6 +16,7 @@ class UPCGData;
 class UPCGGraphInterface;
 class UPCGSettings;
 
+struct FPCGBlueprintContextHandle;
 struct FPCGContext;
 struct FPCGLandscapeLayerWeight;
 struct FPCGPoint;
@@ -78,23 +79,47 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "PCG|Helpers", meta = (ScriptMethod))
 	static PCG_API FRandomStream GetRandomStreamFromTwoPoints(const FPCGPoint& InPointA, const FPCGPoint& InPointB, const UPCGSettings* OptionalSettings = nullptr, const UPCGComponent* OptionalComponent = nullptr);
 
+	/** Prefer using GetSettingsWithContext */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Helpers", meta = (ScriptMethod))
 	static PCG_API const UPCGSettings* GetSettings(UPARAM(ref) FPCGContext& Context);
 
+	UFUNCTION(BlueprintCallable, Category = "PCG|Helpers", meta = (ScriptMethod))
+	static PCG_API const UPCGSettings* GetSettingsWithContext(const FPCGBlueprintContextHandle& ContextHandle);
+
+	/** Prefer using GetActorDataWithContext */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Temporary", meta = (ScriptMethod))
 	static PCG_API UPCGData* GetActorData(UPARAM(ref) FPCGContext& Context);
 
+	UFUNCTION(BlueprintCallable, Category = "PCG|Helpers", meta = (ScriptMethod))
+	static PCG_API UPCGData* GetActorDataWithContext(const FPCGBlueprintContextHandle& ContextHandle);
+
+	/** Prefer using GetInputDataWithContext */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Temporary", meta = (ScriptMethod))
 	static PCG_API UPCGData* GetInputData(UPARAM(ref) FPCGContext& Context);
 
+	UFUNCTION(BlueprintCallable, Category = "PCG|Helpers", meta = (ScriptMethod))
+	static PCG_API UPCGData* GetInputDataWithContext(const FPCGBlueprintContextHandle& ContextHandle);
+
+	/** Prefer using GetComponentWithContext */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Temporary", meta = (ScriptMethod))
 	static PCG_API UPCGComponent* GetComponent(UPARAM(ref) FPCGContext& Context);
 
+	UFUNCTION(BlueprintCallable, Category = "PCG|Helpers", meta = (ScriptMethod))
+	static PCG_API UPCGComponent* GetComponentWithContext(const FPCGBlueprintContextHandle& ContextHandle);
+
+	/** Prefer using GetOriginalComponentWithContext */
 	UFUNCTION(BlueprintCallable, Category = "PCG|Temporary", meta = (ScriptMethod))
 	static PCG_API UPCGComponent* GetOriginalComponent(UPARAM(ref) FPCGContext& Context);
 
-	UFUNCTION(BlueprintCallable, Category = "PCG", meta = (ScriptMethod))
+	UFUNCTION(BlueprintCallable, Category = "PCG|Helpers", meta = (ScriptMethod))
+	static PCG_API UPCGComponent* GetOriginalComponentWithContext(const FPCGBlueprintContextHandle& ContextHandle);
+
+	/** Prefer using GetTargetActorWithContext */
+	UFUNCTION(BlueprintCallable, Category = "PCG|Temporary", meta = (ScriptMethod))
 	static PCG_API AActor* GetTargetActor(UPARAM(ref) FPCGContext& Context, UPCGSpatialData* SpatialData);
+
+	UFUNCTION(BlueprintCallable, Category = "PCG|Helpers", meta = (ScriptMethod))
+	static PCG_API AActor* GetTargetActorWithContext(const FPCGBlueprintContextHandle& ContextHandle, UPCGSpatialData* SpatialData);
 
 	UFUNCTION(BlueprintCallable, Category = "PCG|Points", meta = (ScriptMethod))
 	static PCG_API void SetExtents(UPARAM(ref) FPCGPoint& InPoint, const FVector& InExtents);
@@ -123,8 +148,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "PCG|Helpers", meta = (WorldContext="WorldContextObject"))
 	static PCG_API TArray<FPCGLandscapeLayerWeight> GetInterpolatedPCGLandscapeLayerWeights(UObject* WorldContextObject, const FVector& Location);
 
-	UFUNCTION(BlueprintCallable, Category = "PCG|Helpers", meta = (ScriptMethod))
+	/** Prefer using GetTaskIdWithContext */
+	UFUNCTION(BlueprintCallable, Category = "PCG|Temporary", meta = (ScriptMethod))
 	static PCG_API int64 GetTaskId(UPARAM(ref) FPCGContext& Context);
+
+	UFUNCTION(BlueprintCallable, Category = "PCG|Helpers", meta = (ScriptMethod))
+	static PCG_API int64 GetTaskIdWithContext(const FPCGBlueprintContextHandle& ContextHandle);
 
 	/** Flush the cache, to be used if you have changed something PCG depends on at runtime. Same as `pcg.FlushCache` command. Returns true if it succeeded. */
 	UFUNCTION(BlueprintCallable, Category = "PCG", meta=(DisplayName = "Flush PCG Cache"))
@@ -134,8 +163,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "PCG|Runtime", meta = (ScriptMethod, DisplayName = "Refresh PCG Runtime Component"))
 	static PCG_API void RefreshPCGRuntimeComponent(UPCGComponent* InComponent, const bool bFlushCache = false);
 
+	/** Prefer using DuplicateDataWithContext */
+	UFUNCTION(BlueprintCallable, Category="PCG|Temporary", meta = (ScriptMethod))
+	static PCG_API UPCGData* DuplicateData(const UPCGData* InData, UPARAM(ref) FPCGContext& Context, bool bInitializeMetadata = true);
+
 	// Implementation note: Needs to be done outside of UPCGData because of circular dependency between PCGContext.h and PCGData.h
 	/** Return a copy of the data, with Metadata inheritance for spatial data. */
-	UFUNCTION(BlueprintCallable, Category="PCG|Data", meta = (ScriptMethod))
-	static PCG_API UPCGData* DuplicateData(const UPCGData* InData, UPARAM(ref) FPCGContext& Context, bool bInitializeMetadata = true);
+	UFUNCTION(BlueprintCallable, Category = "PCG|Data", meta = (ScriptMethod))
+	static PCG_API UPCGData* DuplicateDataWithContext(const UPCGData* InData, const FPCGBlueprintContextHandle& ContextHandle, bool bInitializeMetadata = true);
 };
