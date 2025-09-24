@@ -285,7 +285,6 @@ namespace UE::Audio::Insights
 		virtual void ResetHasSetInitExpansion() override { bHasSetInitExpansion = true; }
 
 		void ResetDataBuffers(const uint32 DataPointsCapacity);
-		void SwitchBuffersToSingleValues();
 
 		enum class EPinnedEntryType : uint8
 		{
@@ -308,15 +307,25 @@ namespace UE::Audio::Insights
 		bool bIsPlotActive = false;
 		bool bForceKeepEntryAlive = false;
 
-		::Audio::TCircularAudioBuffer<FDataPoint> PriorityDataPoints;
-		::Audio::TCircularAudioBuffer<FDataPoint> DistanceDataPoints;
-		::Audio::TCircularAudioBuffer<FDataPoint> DistanceAttenuationDataPoints;
-		::Audio::TCircularAudioBuffer<FDataPoint> LPFFreqDataPoints;
-		::Audio::TCircularAudioBuffer<FDataPoint> HPFFreqDataPoints;
-		::Audio::TCircularAudioBuffer<FDataPoint> AmplitudeDataPoints;
-		::Audio::TCircularAudioBuffer<FDataPoint> VolumeDataPoints;
-		::Audio::TCircularAudioBuffer<FDataPoint> PitchDataPoints;
-		::Audio::TCircularAudioBuffer<FDataPoint> RelativeRenderCostDataPoints;
+		::Audio::TCircularAudioBuffer<FDataPoint> PriorityDataRange;
+		::Audio::TCircularAudioBuffer<FDataPoint> DistanceDataRange;
+		::Audio::TCircularAudioBuffer<FDataPoint> DistanceAttenuationDataRange;
+		::Audio::TCircularAudioBuffer<FDataPoint> LPFFreqDataRange;
+		::Audio::TCircularAudioBuffer<FDataPoint> HPFFreqDataRange;
+		::Audio::TCircularAudioBuffer<FDataPoint> AmplitudeDataRange;
+		::Audio::TCircularAudioBuffer<FDataPoint> VolumeDataRange;
+		::Audio::TCircularAudioBuffer<FDataPoint> PitchDataRange;
+		::Audio::TCircularAudioBuffer<FDataPoint> RelativeRenderCostDataRange;
+
+		float PriorityDataPoint = 0.0f;
+		float DistanceDataPoint = 0.0f;
+		float DistanceAttenuationDataPoint = 0.0f;
+		float LPFFreqDataPoint = 20000.0f;
+		float HPFFreqDataPoint = 0.0f;
+		float AmplitudeDataPoint = -160.0f;
+		float VolumeDataPoint = 0.0f;
+		float PitchDataPoint = 1.0f;
+		float RelativeRenderCostDataPoint = 0.0f;
 
 		FText ActorLabel;
 
