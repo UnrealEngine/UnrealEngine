@@ -4,6 +4,7 @@
 #include "AudioInsightsModule.h"
 #include "AudioInsightsStyle.h"
 #include "Features/IModularFeatures.h"
+#include "SoundPlotsWidgetCommands.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
@@ -32,6 +33,9 @@ namespace UE::Audio::Insights
 		FTraceModule& AudioInsightsTraceModule = static_cast<FTraceModule&>(FAudioInsightsModule::GetChecked().GetTraceModule());
 		AudioInsightsTraceModule.OnAnalysisStarting.AddRaw(this, &FSoundPlotsWidgetView::OnAnalysisStarting);
 
+		FSoundPlotsWidgetCommands::Register();
+		BindCommands();
+
 #if !WITH_EDITOR
 		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
 		const TSharedPtr<FAudioInsightsComponent> AudioInsightsComponent = AudioInsightsModule.GetAudioInsightsComponent();
@@ -49,6 +53,8 @@ namespace UE::Audio::Insights
 
 	FSoundPlotsWidgetView::~FSoundPlotsWidgetView()
 	{
+		FSoundPlotsWidgetCommands::Unregister();
+
 		if (FModuleManager::Get().IsModuleLoaded("AudioInsights") && IModularFeatures::Get().IsModularFeatureAvailable(TraceServices::ModuleFeatureName))
 		{
 			FTraceModule& TraceModule = static_cast<FTraceModule&>(FAudioInsightsModule::GetChecked().GetTraceModule());
@@ -326,6 +332,11 @@ namespace UE::Audio::Insights
 #endif // WITH_EDITOR
 	}
 
+	FReply FSoundPlotsWidgetView::OnHandleKeyDown(const FGeometry& Geometry, const FKeyEvent& KeyEvent)
+	{
+		return (CommandList && CommandList->ProcessCommandBindings(KeyEvent)) ? FReply::Handled() : FReply::Unhandled();
+	}
+
 	TSharedRef<SWidget> FSoundPlotsWidgetView::MakePlotsWidget()
 	{
 		if (!PlotWidget.IsValid() || !ComboBox.IsValid())
@@ -470,7 +481,10 @@ namespace UE::Audio::Insights
 		SAssignNew(PlotWidget, SAudioCurveView)
 			.AutoRangeYAxis_Lambda([this]() { return !GetPlotColumnUseCustomYRange(SelectedPlotColumnName); })
 			.ViewRange_Lambda([this]() { return GetViewRange(); })
-			.PixelSnappingMethod(EWidgetPixelSnapping::Disabled);
+			.PixelSnappingMethod(EWidgetPixelSnapping::Disabled)
+			.AdditionalToolTipText_Lambda([this]() { return GetAdditionalTooltipText(); })
+			.OnScrubPositionChanged_Lambda([this](const double TimestampPosition, const float YValue) { SetTimestampFromCurveView(TimestampPosition); })
+			.OnKeyDown_Lambda([this](const FGeometry& Geometry, const FKeyEvent& KeyEvent) { return OnHandleKeyDown(Geometry, KeyEvent); });
 
 		PlotWidget->SetYValueFormattingOptions(*GetPlotColumnNumberFormat(SelectedPlotColumnName));
 		PlotWidget->SetYAxisRange(GetPlotColumnCustomizedOrDefaultYRange(SelectedPlotColumnName));
@@ -506,6 +520,20 @@ namespace UE::Audio::Insights
 					return GetPlotColumnDisplayName(SelectedPlotColumnName);
 				})
 			];
+	}
+
+	void FSoundPlotsWidgetView::BindCommands()
+	{
+		CommandList = MakeShared<FUICommandList>();
+
+		const FSoundPlotsWidgetCommands& Commands = FSoundPlotsWidgetCommands::Get();
+		CommandList->MapAction(Commands.GetResetInspectTimestampCommand(), FExecuteAction::CreateLambda([this]() { ResetInspectTimestamp(); }));
+	}
+
+	void FSoundPlotsWidgetView::ResetInspectTimestamp()
+	{
+		FAudioInsightsModule& AudioInsightsModule = FAudioInsightsModule::GetChecked();
+		AudioInsightsModule.GetTimingViewExtender().ResetMessageProcessType();
 	}
 
 	void FSoundPlotsWidgetView::CollectDataRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedEntries, bool& bOutHasNewMetadata)
@@ -717,6 +745,17 @@ namespace UE::Audio::Insights
 		return FText::GetEmpty();
 	}
 
+	FText FSoundPlotsWidgetView::GetAdditionalTooltipText() const
+	{
+		FAudioInsightsModule& AudioInsightsModule = UE::Audio::Insights::FAudioInsightsModule::GetChecked();
+		if (AudioInsightsModule.GetTimingViewExtender().GetMessageCacheAndProcessingStatus() != ECacheAndProcess::Latest)
+		{
+			return LOCTEXT("SoundPlotsWidgetView_ResetTimeControlMethod", "Audio Insights has been paused. Press Esc to resume.");
+		}
+
+		return LOCTEXT("SoundPlotsWidgetView_InspectTimestampHint", "Left Click to inspect timestamp.");
+	}
+
 	TOptional<float> FSoundPlotsWidgetView::GetPlotColumnYRangeFloatMetaData(const FName& ColumnName, const FName& MetaDataKey)
 	{
 		if (const FSoundPlotsWidgetView::FPlotColumnInfo* PlotColumnInfo = ColumnInfo.Find(ColumnName))
@@ -793,8 +832,30 @@ namespace UE::Audio::Insights
 		}
 	}
 
+	void FSoundPlotsWidgetView::SetTimestampFromCurveView(const double Timestamp)
+	{
+		// Timestamp from SAudioCurve is a relative one - we need to transform it back to the actual timestamp
+#if WITH_EDITOR
+		const double AbsoluteTimestamp = Timestamp + BeginTimestamp;
+		const TRange<double> AbsolutePlottingRange = TRange<double>(CurrentRange.GetLowerBoundValue() + BeginTimestamp, CurrentRange.GetUpperBoundValue() + BeginTimestamp);
+#else
+		const double AbsoluteTimestamp = Timestamp;
+		const TRange<double> AbsolutePlottingRange = CurrentRange;
+#endif // WITH_EDITOR
+
+		FAudioInsightsModule& AudioInsightsModule = UE::Audio::Insights::FAudioInsightsModule::GetChecked();
+		AudioInsightsModule.GetTimingViewExtender().SetTimeMarker(AbsoluteTimestamp, ESystemControllingTimeMarker::PlotsWidget, AbsolutePlottingRange);
+	}
+
 	TRange<double> FSoundPlotsWidgetView::GetViewRange()
 	{
+		const FAudioInsightsModule& AudioInsightsModule = UE::Audio::Insights::FAudioInsightsModule::GetChecked();
+		TOptional<ESystemControllingTimeMarker> ControllingSystem = AudioInsightsModule.GetTimingViewExtender().TryGetSystemControllingTimeMarker();
+		if (ControllingSystem.IsSet() && ControllingSystem.GetValue() == ESystemControllingTimeMarker::PlotsWidget)
+		{
+			return CurrentRange;
+		}
+
 		if (BeginTimestamp == TNumericLimits<double>::Max())
 		{
 			return TRange<double>(0, MaxPlotHistorySeconds);
@@ -823,7 +884,8 @@ namespace UE::Audio::Insights
 		const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
 		if (AudioInsightsComponent.IsValid() && !AudioInsightsComponent->GetIsLiveSession())
 		{
-			return TRange<double>(CurrentTimestamp - MaxPlotHistorySeconds, CurrentTimestamp);
+			CurrentRange = TRange<double>(CurrentTimestamp - MaxPlotHistorySeconds, CurrentTimestamp);
+			return CurrentRange;
 		}
 		else
 		{
@@ -841,7 +903,8 @@ namespace UE::Audio::Insights
 		}
 #endif // WITH_EDITOR
 
-		return TRange<double>(RangeUpperBound - MaxPlotHistorySeconds, RangeUpperBound);
+		CurrentRange = TRange<double>(RangeUpperBound - MaxPlotHistorySeconds, RangeUpperBound);
+		return CurrentRange;
 	}
 
 	bool FSoundPlotsWidgetView::GetIsPlotEnabledForEntry(const IDashboardDataTreeViewEntry& InEntry) const

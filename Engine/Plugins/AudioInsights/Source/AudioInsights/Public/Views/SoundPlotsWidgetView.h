@@ -3,6 +3,7 @@
 
 #include "AudioInsightsDataSource.h"
 #include "DSP/Dsp.h"
+#include "Framework/Commands/UICommandList.h"
 #include "Templates/Function.h"
 #include "Views/SAudioCurveView.h"
 
@@ -61,8 +62,12 @@ namespace UE::Audio::Insights
 		void OnTimingViewTimeMarkerChanged(double InTimeMarker);
 		void OnTimeControlMethodReset();
 
+		FReply OnHandleKeyDown(const FGeometry& Geometry, const FKeyEvent& KeyEvent);
+
 		TSharedRef<SWidget> MakePlotsWidget();
 		void ConstructPlotsWidgetContents();
+		void BindCommands();
+		void ResetInspectTimestamp();
 
 		void CollectDataRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedEntries, bool& bOutHasNewMetadata);
 		void ResetPlots();
@@ -75,6 +80,7 @@ namespace UE::Audio::Insights
 		const FNumberFormattingOptions* GetPlotColumnNumberFormat(const FName& ColumnName);
 		FFloatInterval GetPlotColumnCustomizedOrDefaultYRange(const FName& ColumnName);
 		const FText GetPlotColumnDisplayName(const FName& ColumnName);
+		FText GetAdditionalTooltipText() const;
 
 		TOptional<float> GetPlotColumnYRangeFloatMetaData(const FName& ColumnName, const FName& MetaDataKey);
 		TOptional<FFloatInterval> GetPlotColumnCustomizedYRange(const FName& ColumnName);
@@ -82,6 +88,7 @@ namespace UE::Audio::Insights
 		void SetPlotColumnUseCustomYRange(const FName& ColumnName, bool bUseCustomYRange);
 		void SetPlotColumnCustomYRangeMin(const FName& ColumnName, float Value, TOptional<ETextCommit::Type> CommitType = NullOpt);
 		void SetPlotColumnCustomYRangeMax(const FName& ColumnName, float Value, TOptional<ETextCommit::Type> CommitType = NullOpt);
+		void SetTimestampFromCurveView(const double Timestamp);
 
 		TRange<double> GetViewRange();
 
@@ -112,6 +119,8 @@ namespace UE::Audio::Insights
 		double BeginTimestamp = TNumericLimits<double>::Max();
 		double CurrentTimestamp = TNumericLimits<double>::Lowest();
 
+		TRange<double> CurrentRange { TNumericLimits<double>::Lowest(), TNumericLimits<double>::Lowest() };
+
 		enum class EGameState : uint8
 		{
 			Running,
@@ -126,6 +135,8 @@ namespace UE::Audio::Insights
 		TSharedPtr<SAudioCurveView> PlotWidget;
 		TSharedPtr<SComboBox<FName>> ComboBox;
 		FName SelectedPlotColumnName;
+
+		TSharedPtr<FUICommandList> CommandList;
 
 #if !WITH_EDITOR
 		double PreviousTime = 0.0;

@@ -24,8 +24,11 @@ void SAudioCurveView::Construct( const SAudioCurveView::FArguments& InArgs )
 	YMargin = FMath::Clamp(InArgs._YMargin.Get(), 0.0f, 0.5f);
 	HorizontalAxisIncrement = InArgs._HorizontalAxisIncrement;
 	DesiredSize = InArgs._DesiredSize;
+	AdditionalToolTipText = InArgs._AdditionalToolTipText;
 	YDataRange = FFloatInterval(0.0f, 1.0f);
 	NumHorizontalGridLines = 10;
+	OnScrubPositionChanged = InArgs._OnScrubPositionChanged;
+	OnKeyDownHandler = InArgs._OnKeyDown;
 
 	// set clipping on by default, since the OnPaint function is drawing outside the bounds
 	Clipping = EWidgetClipping::ClipToBounds;
@@ -43,15 +46,53 @@ int32 SAudioCurveView::OnPaint( const FPaintArgs& Args, const FGeometry& Allotte
 	return FMath::Max( NewLayer, SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, NewLayer, InWidgetStyle, ShouldBeEnabled( bParentEnabled ) ) );
 }
 
+FReply SAudioCurveView::OnPreviewMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		bIsMouseDragging = true;
+	}
+
+	BroadcastScrubPosition();
+
+	return bIsMouseDragging ? FReply::Handled() : FReply::Unhandled();
+}
+
 FReply SAudioCurveView::OnMouseMove(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
 {
 	UpdateCurveToolTip(InMyGeometry, InMouseEvent);
+	BroadcastScrubPosition();
+
 	return FReply::Handled();
+}
+
+FReply SAudioCurveView::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	BroadcastScrubPosition();
+	
+	if (MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	{
+		bIsMouseDragging = false;
+		return FReply::Handled();
+	}
+
+	return FReply::Unhandled();
 }
 
 void SAudioCurveView::OnMouseLeave(const FPointerEvent& MouseEvent)
 {
 	CrosshairPosition.Reset();
+	bIsMouseDragging = false;
+}
+
+FReply SAudioCurveView::OnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& KeyEvent)
+{
+	if (OnKeyDownHandler.IsBound())
+	{
+		return OnKeyDownHandler.Execute(Geometry, KeyEvent);
+	}
+
+	return SCompoundWidget::OnPreviewKeyDown(Geometry, KeyEvent);
 }
 
 TSharedRef<SToolTip> SAudioCurveView::CreateCurveTooltip()
@@ -85,7 +126,24 @@ TSharedRef<SToolTip> SAudioCurveView::CreateCurveTooltip()
 				.Font(FCoreStyle::Get().GetFontStyle("ToolTip.LargerFont"))
 				.ColorAndOpacity(FLinearColor::Black)
 			]
+			+ SVerticalBox::Slot()
+			[
+				SNew(STextBlock)
+				.Text(AdditionalToolTipText)
+				.Font(FCoreStyle::Get().GetFontStyle("ToolTip.LargerFont"))
+				.ColorAndOpacity(FLinearColor::Black)
+				.Visibility_Lambda([this]() { return AdditionalToolTipText.IsSet() && !AdditionalToolTipText.Get().IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
+			]
 		];
+}
+
+void SAudioCurveView::BroadcastScrubPosition()
+{
+	if (bIsMouseDragging && OnScrubPositionChanged.IsBound() && CrosshairPosition.IsSet())
+	{
+		const FCurvePoint CrosshairPoint = CrosshairPosition.GetValue();
+		OnScrubPositionChanged.Execute(CrosshairPoint.Key, CrosshairPoint.Value);
+	}
 }
 
 void SAudioCurveView::UpdateCurveToolTip(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)
@@ -93,6 +151,11 @@ void SAudioCurveView::UpdateCurveToolTip(const FGeometry& InMyGeometry, const FP
 	if (!InMyGeometry.IsUnderLocation(InMouseEvent.GetScreenSpacePosition()) || !MetadataPerCurve.IsValid())
 	{
 		CrosshairPosition.Reset();
+		return;
+	}
+
+	if (!PointDataPerCurve.IsValid())
+	{
 		return;
 	}
 
@@ -119,6 +182,11 @@ void SAudioCurveView::UpdateCurveToolTip(const FGeometry& InMyGeometry, const FP
 		}
 
 		const TArray<FCurvePoint>* CurvePoints = PointDataPerCurve->Find(CurveId);
+		if (CurvePoints == nullptr)
+		{
+			continue;
+		}
+
 		const int32 NumPoints = CurvePoints->Num();
 		if (NumPoints > 0)
 		{
@@ -128,7 +196,7 @@ void SAudioCurveView::UpdateCurveToolTip(const FGeometry& InMyGeometry, const FP
 				const FCurvePoint& Point2 = (*CurvePoints)[i];
 
 				// Find points that contain mouse hit-point x
-				if (Point1.Key >= TargetX && TargetX <= Point2.Key)
+				if (Point1.Key <= TargetX && Point2.Key >= TargetX)
 				{
 					// Choose point with the smallest x delta
 					const float Delta1 = abs(TargetX - Point1.Key);
