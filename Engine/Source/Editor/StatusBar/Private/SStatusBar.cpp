@@ -14,6 +14,7 @@
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Layout/SSeparator.h"
+#include "Framework/Docking/TabManager.h"
 #include "TimerManager.h"
 #include "Framework/Commands/Commands.h"
 #include "ToolMenuContext.h"
@@ -26,6 +27,8 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/Notifications/INotificationWidget.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Styling/StyleColors.h"
 
 #define LOCTEXT_NAMESPACE "StatusBar"
 
@@ -557,13 +560,15 @@ private:
 	TSharedPtr<FActiveTimerHandle> OpenCloseTimer;
 };
 
+TUniquePtr<FSlateRoundedBoxBrush> SStatusBar::SummonPanelDrawerRoundedBox;
+
 SStatusBar::~SStatusBar()
 {
 	// Ensure the content browser is removed if we're being destroyed
 	CloseDrawerImmediately();
 }
 
-void SStatusBar::Construct(const FArguments& InArgs, FName InStatusBarName, const TSharedRef<SDockTab> InParentTab)
+void SStatusBar::Construct(const FArguments& InArgs, FName InStatusBarName, const TSharedRef<SDockTab> InParentTab, TArray<UStatusBarSubsystem::FTabIdAndButtonLabel>&& PanelDrawerSummons)
 {
 	ParentTab = InParentTab;
 	bCreateSourceControlSection = InArgs._CreateSourceControlSection;
@@ -572,6 +577,10 @@ void SStatusBar::Construct(const FArguments& InArgs, FName InStatusBarName, cons
 	DownArrow = FAppStyle::Get().GetBrush("StatusBar.ContentBrowserDown");
 
 	const FSlateBrush* StatusBarBackground = FAppStyle::Get().GetBrush("Brushes.Panel");
+
+	TSharedPtr<SHorizontalBox> MainContentBox;
+	TSharedPtr<SWidget> SummonPanelDrawerWidget = MakeSummonPanelDrawer(MoveTemp(PanelDrawerSummons));
+
 	ChildSlot
 	[
 		SNew(SBox)
@@ -585,7 +594,7 @@ void SStatusBar::Construct(const FArguments& InArgs, FName InStatusBarName, cons
 			]
 			+SHorizontalBox::Slot()
 			[
-				SNew(SHorizontalBox)
+				SAssignNew(MainContentBox, SHorizontalBox)
 				+SHorizontalBox::Slot()
 				.FillWidth(1.0f)
 				.Padding(1.0f, 0.0f)
@@ -616,7 +625,6 @@ void SStatusBar::Construct(const FArguments& InArgs, FName InStatusBarName, cons
 				.Padding(1.0f, 0.0f)
 				[
 					SNew(SBorder)
-					.Padding(0.0f)
 					.BorderImage(StatusBarBackground)
 					.VAlign(VAlign_Center)
 					.Padding(FMargin(6.0f, 0.0f))
@@ -627,6 +635,17 @@ void SStatusBar::Construct(const FArguments& InArgs, FName InStatusBarName, cons
 			]
 		]
 	];
+
+	if (SummonPanelDrawerWidget)
+	{
+		MainContentBox->AddSlot()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Fill)
+			.AutoWidth()
+			[
+				SummonPanelDrawerWidget.ToSharedRef()
+			];
+	}
 }
 
 void SStatusBar::PushMessage(FStatusBarMessageHandle InHandle, const TAttribute<FText>& InMessage, const TAttribute<FText>& InHintText)
@@ -784,6 +803,128 @@ TSharedRef<SWidget> SStatusBar::MakeProgressBar()
 	return 
 		SAssignNew(ProgressBar, SStatusBarProgressArea)
 		.OnGetProgressMenuContent(this, &SStatusBar::OnGetProgressBarMenuContent);
+}
+
+TSharedPtr<SWidget> SStatusBar::MakeSummonPanelDrawer(TArray<UStatusBarSubsystem::FTabIdAndButtonLabel>&& InTabIdAndLabels)
+{
+	if (InTabIdAndLabels.IsEmpty())
+	{
+		return {};
+	}
+
+	TSharedPtr<FTabManager> TabManager = FGlobalTabmanager::Get()->GetTabManagerForMajorTab(ParentTab.Pin());
+
+	if (!TabManager || !TabManager->HasPanelDrawer())
+	{
+		return {};
+	}
+
+	TabManager->RegisterOnPanelDrawerStateChanges(
+		FTabManager::FOnPanelDrawerStateChanged::FDelegate::CreateSP(this, &SStatusBar::UpdateSummonPanelDrawerArrowRotation)
+		);
+
+
+	// Todo add its own style when more mature and less a proof of concept
+	const float StatusBarHalfHeight = FAppStyle::Get().GetFloat("StatusBar.Height") / 2;
+	if (!SummonPanelDrawerRoundedBox)
+	{
+		FVector4 Radius(StatusBarHalfHeight, 0.f, 0.f, StatusBarHalfHeight);
+		SummonPanelDrawerRoundedBox = MakeUnique<FSlateRoundedBoxBrush>(FStyleColors::Panel, Radius);
+	}
+
+	const bool bOneEntry = InTabIdAndLabels.Num() == 1;
+
+	TSharedPtr<SHorizontalBox> HorizontalBox;
+	if (bOneEntry)
+	{
+		HorizontalBox= SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Fill)
+			[
+				SNew(SBorder)
+				.BorderImage(SummonPanelDrawerRoundedBox.Get())
+				.VAlign(VAlign_Center)
+				[
+					SNew(SButton)
+					.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("StatusBar.StatusBarButton"))
+					.OnClicked(this, &SStatusBar::ToggleTabInPanelDrawer, InTabIdAndLabels[0].Key)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.Padding(FMargin(0.0f, 2.f))
+						.VAlign(VAlign_Center)
+						.AutoWidth()
+						[
+							SAssignNew(PanelDrawerArrow, SImage)
+								.ColorAndOpacity(FSlateColor::UseForeground())
+								
+						]
+						+ SHorizontalBox::Slot()
+						.VAlign(VAlign_Center)
+						.AutoWidth()
+						.Padding(FMargin(0.f, 2.f))
+						[
+							SNew(STextBlock)
+								.TextStyle(&FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText"))
+								.Text(InTabIdAndLabels[0].Value)
+						]
+					]
+				]
+			];
+	}
+	else
+	{
+		// If there is multiple entries
+		HorizontalBox = SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Fill)
+			[
+				SNew(SBorder)
+				.BorderImage(SummonPanelDrawerRoundedBox.Get())
+				.VAlign(VAlign_Center)
+				[
+					SNew(SButton)
+					.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("StatusBar.StatusBarButton"))
+					.OnClicked(this, &SStatusBar::ClosePanelDrawer)
+					[
+
+						SAssignNew(PanelDrawerArrow, SImage)
+						.ColorAndOpacity(FSlateColor::UseForeground())
+
+					]
+				]
+			];
+
+		const FSlateBrush* StatusBarBackground = FAppStyle::Get().GetBrush("Brushes.Panel");
+
+		for (int32 Index = 0; Index < InTabIdAndLabels.Num(); ++Index)
+		{
+			HorizontalBox->AddSlot()
+				.VAlign(VAlign_Fill)
+				.AutoWidth()
+				.Padding(FMargin(1.f, 0.f, 0.f, 0.f))
+				[
+					SNew(SBorder)
+					.BorderImage(StatusBarBackground)
+					.VAlign(VAlign_Center)
+					[
+						SNew(SButton)
+						.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("StatusBar.StatusBarButton"))
+						.OnClicked(this, &SStatusBar::ToggleTabInPanelDrawer, InTabIdAndLabels[Index].Key)
+						[
+							SNew(STextBlock)
+							.TextStyle(&FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText"))
+							.Text(InTabIdAndLabels[Index].Value)
+						]
+					]
+				];
+		}
+	}
+	
+
+	UpdateSummonPanelDrawerArrowRotation(*TabManager.Get());
+
+	return HorizontalBox;
 }
 
 void SStatusBar::RegisterDrawer(FWidgetDrawerConfig&& Drawer, int32 SlotIndex)
@@ -947,6 +1088,39 @@ void SStatusBar::DismissProgressBar()
 {
 	ProgressBar->DismissProgressBar();
 	ProgressNotifications.Empty();
+}
+
+void SStatusBar::UpdateSummonPanelDrawerArrowRotation(const FTabManager& TabManager)
+{
+	// Todo add its own style when more mature and less a proof of concept
+	if (TabManager.IsPanelDrawerOpen())
+	{
+		PanelDrawerArrow->SetImage(FAppStyle::Get().GetBrush(TEXT("Icons.ChevronRight")));
+	}
+	else
+	{
+		PanelDrawerArrow->SetImage(FAppStyle::Get().GetBrush(TEXT("Icons.ChevronLeft")));
+	}
+}
+
+FReply SStatusBar::ToggleTabInPanelDrawer(FName TabId)
+{
+	if (TSharedPtr<FTabManager> TabManager = FGlobalTabmanager::Get()->GetTabManagerForMajorTab(ParentTab.Pin()))
+	{
+		TabManager->TryToggleTabInPanelDrawer(TabId);
+	}
+
+	return FReply::Handled();
+}
+
+FReply SStatusBar::ClosePanelDrawer()
+{
+	if (TSharedPtr<FTabManager> TabManager = FGlobalTabmanager::Get()->GetTabManagerForMajorTab(ParentTab.Pin()))
+	{
+		TabManager->ClosePanelDrawer();
+	}
+
+	return FReply::Handled();
 }
 
 TSharedRef<SWidget> SStatusBar::OnGetProgressBarMenuContent()

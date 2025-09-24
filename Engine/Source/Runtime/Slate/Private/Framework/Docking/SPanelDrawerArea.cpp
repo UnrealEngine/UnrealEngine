@@ -72,7 +72,11 @@ void SPanelDrawerArea::OpenPanel(bool bWithAnimation)
 		SetupOpenedLayout();
 	}
 
-	bIsOpen = true;
+	if (!bIsOpen)
+	{
+		bIsOpen = true;
+		OnExternalStateChange.ExecuteIfBound();
+	}
 }
 
 void SPanelDrawerArea::ClosePanel(bool bWithAnimation)
@@ -87,7 +91,11 @@ void SPanelDrawerArea::ClosePanel(bool bWithAnimation)
 		SetupClosedLayout();
 	}
 
-	bIsOpen = false;
+	if (bIsOpen)
+	{
+		bIsOpen = false;
+		OnExternalStateChange.ExecuteIfBound();
+	}
 }
 
 void SPanelDrawerArea::SetupAnimationLayout()
@@ -325,6 +333,11 @@ void SPanelDrawerArea::TransferOwnershipOfHostedTab(FPanelDrawerData&& InDrawerD
 		OpenPanel(bWithAnimation);
 
 	}
+}
+
+FSimpleDelegate& SPanelDrawerArea::GetOnExternalStateChanged()
+{
+	return OnExternalStateChange;
 }
 
 bool SPanelDrawerArea::IsHostingNomadTab() const

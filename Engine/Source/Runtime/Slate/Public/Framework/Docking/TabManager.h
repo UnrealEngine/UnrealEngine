@@ -1014,10 +1014,15 @@ class FTabManager : public TSharedFromThis<FTabManager>
 
 		/**
 		 * Try to open tab in the drawer. If it already exists elsewhere, it will draw attention to the tab.
+		 * If no drawer is available in the manager we will just open a new standard tab
+		 */
+		UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
+		SLATE_API TSharedPtr<SDockTab> TryOpenTabInPanelDrawer(const FTabId& TabId);
+
+		/**
+		 * Try to open tab in the drawer. If it already exists elsewhere, it will draw attention to the tab.
 		 * If the drawer is already open with the tab it will close the drawer
 		 * If no drawer is available in the manager we will just open a new standard tab
-		 * 
-		 * @param TabId The tab identifier.
 		 */
 		UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
 		SLATE_API TSharedPtr<SDockTab> TryToggleTabInPanelDrawer(const FTabId& TabId);
@@ -1108,6 +1113,26 @@ class FTabManager : public TSharedFromThis<FTabManager>
 
 		/** Find a tab spawner by name. */
 		SLATE_API const TSharedPtr<const FTabSpawnerEntry> FindTabSpawnerFor(FName TabId) const;
+
+		UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
+		SLATE_API bool HasPanelDrawer() const;
+
+		UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
+		SLATE_API bool IsPanelDrawerOpen() const;
+
+		UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
+		SLATE_API void ClosePanelDrawer();
+
+		UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
+		DECLARE_MULTICAST_DELEGATE_OneParam(FOnPanelDrawerStateChanged, const FTabManager&);
+
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
+		SLATE_API FDelegateHandle RegisterOnPanelDrawerStateChanges(FOnPanelDrawerStateChanged::FDelegate&& InDelegate);
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+		UE_EXPERIMENTAL(5.7, "The panel drawer is still in devel1opment and might be removed. The api, implementation details and its form may change in near releases.")
+		SLATE_API void UnregisterOnPanelDrawerStateChanges(FDelegateHandle InHandle);
 
 	protected:
 		SLATE_API void InvokeTabForMenu( FName TabId );
@@ -1237,7 +1262,12 @@ protected:
 		TUniquePtr<UE::Slate::Private::FPanelDrawerData> GetQueuedNomadDrawerPanelForWindow(const TSharedPtr<SWindow>& InWindow);
 		
 		UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
-		TUniquePtr<UE::Slate::Private::FPanelDrawerData> TakeOwnerShipOfHiddenTabInDrawerPanel(const TSharedPtr<SDockTab>& InTab);
+		TUniquePtr<UE::Slate::Private::FPanelDrawerData> TakeOwnershipOfHiddenTabInDrawerPanel(const TSharedPtr<SDockTab>& InTab);
+
+		/*
+		 * Search the docking area to see if we have one that is part of the window.
+		 */
+		TSharedPtr<SDockingArea> GetDockingAreaForWindow(const TSharedRef<SWindow>& InWindow) const;
 
 	private:
 		/** Checks all dock areas and adds up the number of open tabs and unique parent windows in the manager */
@@ -1264,9 +1294,13 @@ protected:
 	FText GetTabLabelBasedOnSpawner(const TSharedPtr<FTabSpawnerEntry>& InSpawnerEntry) const;
 
 	/*
-	 * Does the shared logic between InvokeTab_Internal and TryInvokeTabInDrawer
+	 * Does the shared logic between InvokeTab_Internal, TryOpenTabInPanelDrawer and TryToggleTabInPanelDrawer
 	 */
-	bool InvokeTab_SharedInternal(const FTabId& TabID, bool bInvokeAsInactive, TSharedPtr<SDockTab>& OutExistingTab);
+	bool InvokeTab_SharedInternal(const FTabId& TabId, bool bInvokeAsInactive, TSharedPtr<SDockTab>& OutExistingTab);
+
+	TSharedPtr<SDockTab> InvokeTabInPanelDrawer(const FTabId& TabId, bool bToggleIfActiveInDrawer);
+
+	void OnPanelDrawerStateChanged() const;
 
 	protected:
 		FTabSpawner TabSpawner;
@@ -1362,6 +1396,11 @@ protected:
 
 		/** Delegate that broadcasts when the tab manager enters/leaves read only mode */
 		FOnReadOnlyModeChanged OnReadOnlyModeChanged;
+
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		/** Delegate that broadcast when the PanelDrawer of the manager open or close */
+		FOnPanelDrawerStateChanged OnPanelDrawerStateChangedDelegate;
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 };
 
 
@@ -1427,6 +1466,11 @@ public:
 	 * Note: this is not the same as DockTab->GetTabManager(). That function returns the tab manager the major tab is in
 	 */
 	SLATE_API TSharedPtr<FTabManager> GetTabManagerForMajorTab(const TSharedPtr<SDockTab> DockTab) const;
+
+	/**
+	 * Get the tab manager that manage the minor tabs for a window if there is one
+	 */
+	SLATE_API TSharedPtr<FTabManager> GetSubTabManagerForWindow(const TSharedRef<SWindow>& InWindow) const;
 
 	/** Draw the user's attention to a child tab manager */
 	SLATE_API void DrawAttentionToTabManager( const TSharedRef<FTabManager>& ChildManager );

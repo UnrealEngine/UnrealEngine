@@ -9,6 +9,7 @@
 #include "IContentBrowserSingleton.h"
 #include "SourceControlMenuHelpers.h"
 #include "SStatusBar.h"
+#include "Framework/Docking/TabManager.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Editor.h"
 #include "Toolkits/GlobalEditorCommonCommands.h"
@@ -27,6 +28,7 @@
 #include "OutputLogSettings.h"
 #include "SOneTimeIndustryQuery.h"
 #include "Types/SlateAttributeMetaData.h"
+#include "HAL/IConsoleManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StatusBarSubsystem)
 
@@ -81,10 +83,37 @@ namespace UE
 				else if (ParentWindow->GetType() == EWindowType::Notification)
 				{
 					// Get the parent window directly behind the notification. 
-					ParentWindow = FSlateApplication::Get().GetActiveTopLevelRegularWindow(); 
+					ParentWindow = FSlateApplication::Get().GetActiveTopLevelRegularWindow();
 				}
 
 				return ParentWindow;
+			}
+
+			TArray<UStatusBarSubsystem::FTabIdAndButtonLabel> CreatePanelDrawerSummonsData(const TSharedRef<SDockTab>& InParentDockTab, UStatusBarSubsystem::FRegisterPanelDrawerSummonDelegate& InPanelDrawerSummonsDelegate)
+			{
+				// Not great but that will do it as quick toggle to turn off the feature in 5.7 if needed
+				if (TConsoleVariableData<bool>* EnablePanelDrawer = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("EnablePanelDrawer")))
+				{
+					if (!EnablePanelDrawer->GetValueOnGameThread())
+					{
+						return {};
+					}
+				}
+
+				TSharedPtr<FTabManager> TabManager = InParentDockTab->GetTabManagerPtr();
+				if (InParentDockTab->GetTabRole() == ETabRole::MajorTab)
+				{
+					TabManager = FGlobalTabmanager::Get()->GetTabManagerForMajorTab(InParentDockTab);
+				}
+
+				if (!TabManager || !TabManager->HasPanelDrawer())
+				{
+					return {};
+				}
+
+				TArray<UStatusBarSubsystem::FTabIdAndButtonLabel> PanelDrawerSummons;
+				InPanelDrawerSummonsDelegate.Broadcast(PanelDrawerSummons, InParentDockTab);
+				return PanelDrawerSummons;
 			}
 		}
 	}
@@ -481,8 +510,10 @@ TSharedRef<SWidget> UStatusBarSubsystem::MakeStatusBarWidget(FName StatusBarName
 
 	CreateContentBrowserIfNeeded();
 
+	TArray<UStatusBarSubsystem::FTabIdAndButtonLabel> PanelDrawerSummons = UE::StatusBarSubsystem::Private::CreatePanelDrawerSummonsData(InParentTab, RegisteredPanelDrawerSummons);
+
 	TSharedRef<SStatusBar> StatusBar =
-		SNew(SStatusBar, StatusBarName, InParentTab)
+		SNew(SStatusBar, StatusBarName, InParentTab, MoveTemp(PanelDrawerSummons))
 		.CreateSourceControlSection(!EnumHasAnyFlags(CreateStatusBarOptions, ECreateStatusBarOptions::HideSourceControl));
 
 	if (!EnumHasAnyFlags(CreateStatusBarOptions, UE::Editor::Toolbars::ECreateStatusBarOptions::HideContentBrowser))
@@ -698,6 +729,15 @@ TUniquePtr<IGlobalStatusBarExtension> UStatusBarSubsystem::UnregisterGlobalStatu
 	TUniquePtr<IGlobalStatusBarExtension> RemovedExtension = MoveTemp(GlobalStatusBarExtensions[Index]);
 	GlobalStatusBarExtensions.RemoveAtSwap(Index);
 	return RemovedExtension;
+}
+
+FDelegateHandle UStatusBarSubsystem::RegisterPanelDrawerSummon(FRegisterPanelDrawerSummonDelegate::FDelegate&& InRegistrationCallback)
+{
+	return RegisteredPanelDrawerSummons.Add(MoveTemp(InRegistrationCallback));
+}
+void UStatusBarSubsystem::UnregisterPanelDrawerSummon(FDelegateHandle InHandle)
+{
+	RegisteredPanelDrawerSummons.Remove(InHandle);
 }
 
 void UStatusBarSubsystem::StartProgressNotification(FProgressNotificationHandle Handle, FText DisplayText, int32 TotalWorkToDo)

@@ -56,6 +56,8 @@ public:
 	FPanelDrawerData TakeOwnershipOfHostedTab(bool bWithAnimation);
 	void TransferOwnershipOfHostedTab(FPanelDrawerData&& InDrawerData, bool bWithAnimation);
 
+	FSimpleDelegate& GetOnExternalStateChanged();
+
 private:
 	void SetupAnimationLayout();
 
@@ -95,5 +97,7 @@ private:
 	float DesiredOpenWidth = 0.f;
 	// The animated include also sliding in of the splitter handle
 	float AnimatedSlideWidth = 0.f;
+
+	FSimpleDelegate OnExternalStateChange;
 };
 }

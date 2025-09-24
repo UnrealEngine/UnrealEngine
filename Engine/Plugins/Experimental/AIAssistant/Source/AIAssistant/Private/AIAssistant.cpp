@@ -3,14 +3,15 @@
 
 #include "AIAssistant.h"
 
+#include "Editor.h"
 #include "Editor/EditorEngine.h"
 #include "Engine/GameViewportClient.h"
-#include "ToolMenus.h"
-#include "Widgets/Docking/SDockTab.h"
-#include "HAL/PlatformApplicationMisc.h"
 #include "Framework/Application/SlateApplication.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Slate/SceneViewport.h"
+#include "ToolMenus.h"
+#include "Widgets/Docking/SDockTab.h"
 
 #include "AIAssistantCommands.h"
 #include "AIAssistantInputProcessor.h"
@@ -46,8 +47,8 @@ static const FName AIAssistantTabName("AIAssistant");
 		
 	FAIAssistantStyle::Initialize();
 	FAIAssistantStyle::ReloadTextures();
-	
-	
+
+
 	FAIAssistantCommands::Register();
 
 	PluginCommands = MakeShareable(new FUICommandList);
@@ -58,21 +59,35 @@ static const FName AIAssistantTabName("AIAssistant");
 		FCanExecuteAction());
 
 	PluginCommands->MapAction(
-		FAIAssistantCommands::Get().SlateQueryCommand,
+		FAIAssistantCommands::Get().SummonAIAssistantTab,
+		FExecuteAction::CreateRaw(this, &FAIAssistantModule::OnTogglePluginTabBasedOnCursorLocation),
+		FCanExecuteAction());
+
+	PluginCommands->MapAction(
+		FAIAssistantCommands::Get().AISlateQueryCommand,
 		FExecuteAction::CreateRaw(this, &FAIAssistantModule::OnSlateQuery),
 		FCanExecuteAction());
-	
-	
+
+
 	UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FAIAssistantModule::RegisterMenus));
 
-	
+
 	FGlobalTabmanager::Get()->RegisterNomadTabSpawner(AIAssistantTabName, FOnSpawnTab::CreateRaw(this, &FAIAssistantModule::OnSpawnPluginTab))
 		.SetDisplayName(LOCTEXT("FAIAssistantTabTitle", "AI Assistant"))
 		.SetMenuType(ETabSpawnerMenuType::Hidden)
 		.SetIcon(FSlateIcon("AIAssistantStyle","AIAssistant.OpenPluginWindow"));
 
-	
+
 	InputProcessor = MakeShared<FAIAssistantInputProcessor>(PluginCommands);
+
+	if (GEditor)
+	{
+		RegisterStatusBarPanelDrawerSummon();
+	}
+	else
+	{
+		FCoreDelegates::OnPostEngineInit.AddRaw(this, &FAIAssistantModule::RegisterStatusBarPanelDrawerSummon);
+	}
 
 	// Some scenarios, like commandlets, don't have slate initialized
 	if (FSlateApplication::IsInitialized())
@@ -94,9 +109,11 @@ static const FName AIAssistantTabName("AIAssistant");
 	{
 		FSlateApplication::Get().UnregisterInputPreProcessor(InputProcessor);
 	}
+
+	UnregisterStatusBarPanelDrawerSummon();
 	InputProcessor.Reset();
 
-	
+
 	UToolMenus::UnRegisterStartupCallback(this);
 
 	UToolMenus::UnregisterOwner(this);
@@ -108,12 +125,50 @@ static const FName AIAssistantTabName("AIAssistant");
 	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(AIAssistantTabName);
 }
 
-
 void FAIAssistantModule::OnOpenPluginTab()
 {
 	FGlobalTabmanager::Get()->TryInvokeTab(AIAssistantTabName);
 }
 
+void FAIAssistantModule::OnTogglePluginTabBasedOnCursorLocation()
+{
+	FWidgetPath WidgetPath = UE::AIAssistant::SlateQuerier::GetWidgetPathUnderCursor();
+
+	TSharedPtr<FTabManager> TabManager;
+	if (WidgetPath.IsValid())
+	{
+		TabManager = FGlobalTabmanager::Get()->GetSubTabManagerForWindow(WidgetPath.GetWindow());
+	}
+
+
+	if (TabManager)
+	{
+		TabManager->TryToggleTabInPanelDrawer(AIAssistantTabName);
+	}
+	else
+	{
+		OnOpenPluginTab();
+	}
+}
+
+void FAIAssistantModule::OnOpenPluginTab(const FWidgetPath& InWidgetPath)
+{
+	TSharedPtr<FTabManager> TabManager;
+	if (InWidgetPath.IsValid())
+	{
+		TabManager = FGlobalTabmanager::Get()->GetSubTabManagerForWindow(InWidgetPath.GetWindow());
+	}
+
+
+	if (TabManager)
+	{
+		TabManager->TryOpenTabInPanelDrawer(AIAssistantTabName);
+	}
+	else
+	{
+		OnOpenPluginTab();
+	}
+}
 
 void FAIAssistantModule::OnSlateQuery()
 {
@@ -135,13 +190,15 @@ void FAIAssistantModule::OnSlateQuery()
 		}
 	}
 
-	OnOpenPluginTab(); // ..idempotent, call before query to ensure tab is open and guarantee a valid AIAssistantWebBrowserWidget
+	FWidgetPath WidgetPath = UE::AIAssistant::SlateQuerier::GetWidgetPathUnderCursor();
 
-	UE::AIAssistant::SlateQuerier::QueryAIAssistantAboutSlateWidgetUnderCursor();
+	// ..idempotent, call before query to ensure tab is open and guarantee a valid AIAssistantWebBrowserWidget
+	OnOpenPluginTab(WidgetPath);
+	UE::AIAssistant::SlateQuerier::QueryAIAssistantAboutSlateWidget(WidgetPath);
 }
 
 
-TSharedPtr<SAIAssistantWebBrowser> FAIAssistantModule::GetAIAssistantWebBrowserWidget() 
+TSharedPtr<SAIAssistantWebBrowser> FAIAssistantModule::GetAIAssistantWebBrowserWidget()
 {
 	return AIAssistantWebBrowserWidget;
 }
@@ -153,10 +210,10 @@ void FAIAssistantModule::ShowContextMenu(const FString& SelectedString, const FV
 	{
 		return;
 	}
-	
+
 	const bool bIsSelectedTextValid = (!SelectedString.IsEmpty());
 
-	
+
 	FMenuBuilder MenuBuilder(true, nullptr);
 
 	MenuBuilder.AddMenuEntry(
@@ -165,24 +222,24 @@ void FAIAssistantModule::ShowContextMenu(const FString& SelectedString, const FV
 		FSlateIcon("AIAssistantStyle", "AIAssistant.Copy"),
 		FUIAction(
 			FExecuteAction::CreateLambda([SelectedString]() -> void
-			{
-				// When chosen.
+				{
+					// When chosen.
 
-				FPlatformApplicationMisc::ClipboardCopy(*SelectedString);
-			}),
+					FPlatformApplicationMisc::ClipboardCopy(*SelectedString);
+				}),
 			FCanExecuteAction::CreateLambda([bIsSelectedTextValid]() -> bool
-			{
-				// Whether is enabled.
+				{
+					// Whether is enabled.
 
-				return bIsSelectedTextValid;
-			})
+					return bIsSelectedTextValid;
+				})
 		)
 	);
 
-	
+
 	const FGeometry Geometry = AIAssistantWebBrowserWidget->GetCachedGeometry();
 	const FVector2f ScreenLocation = Geometry.LocalToAbsolute(ClientLocation);
-	
+
 	FSlateApplication::Get().PushMenu(
 		AIAssistantWebBrowserWidget.ToSharedRef(),
 		FWidgetPath(),
@@ -208,28 +265,57 @@ void FAIAssistantModule::RegisterMenus()
 
 }
 
+void FAIAssistantModule::RegisterStatusBarPanelDrawerSummon()
+{
+	if (GEditor)
+	{
+		// Load the module in case it wasn't yet loaded
+		FModuleManager::Get().LoadModuleChecked(TEXT("StatusBar"));
+		if (UStatusBarSubsystem* StatusBarSubsystem = GEditor->GetEditorSubsystem<UStatusBarSubsystem>())
+		{
+			StatusBarPanelDrawerSummonHandle = StatusBarSubsystem->RegisterPanelDrawerSummon(
+				UStatusBarSubsystem::FRegisterPanelDrawerSummonDelegate::FDelegate::CreateRaw(this, &FAIAssistantModule::GenerateStatusBarPanelDrawerSummon)
+			);
+		}
+	}
+}
+
+void FAIAssistantModule::UnregisterStatusBarPanelDrawerSummon()
+{
+	if (GEditor)
+	{
+		if (UStatusBarSubsystem* StatusBarSubsystem = GEditor->GetEditorSubsystem<UStatusBarSubsystem>())
+		{
+			StatusBarSubsystem->UnregisterPanelDrawerSummon(StatusBarPanelDrawerSummonHandle);
+		}
+	}
+}
+
+void FAIAssistantModule::GenerateStatusBarPanelDrawerSummon(TArray<UStatusBarSubsystem::FTabIdAndButtonLabel>& OutTabIdsAndLabels, const TSharedRef<SDockTab>& InParentTab) const
+{
+	OutTabIdsAndLabels.Emplace(AIAssistantTabName, LOCTEXT("StatusBarSummonAI", "Ask AI"));
+}
 
 TSharedRef<SDockTab> FAIAssistantModule::OnSpawnPluginTab(const FSpawnTabArgs& SpawnTabArgs)
 {
 	AIAssistantWebBrowserWidget = SNew(SAIAssistantWebBrowser);
-	
-	
+
+
 	TSharedRef<SDockTab> DockTabWidget = SNew(SDockTab)
 		.TabRole(ETabRole::NomadTab)
 		.OnTabClosed_Lambda([this](TSharedRef<SDockTab>) -> void
-		{
-			AIAssistantWebBrowserWidget->OnClosed();			
-		})
+			{
+				AIAssistantWebBrowserWidget->OnClosed();
+			})
 		[
 			AIAssistantWebBrowserWidget.ToSharedRef()
 		];
 
-	
+
 	return DockTabWidget;
 }
 
 
 #undef LOCTEXT_NAMESPACE
-
 
 IMPLEMENT_MODULE(FAIAssistantModule, AIAssistant)

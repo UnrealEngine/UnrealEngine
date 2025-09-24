@@ -60,6 +60,7 @@ public class AIAssistant : ModuleRules
 				"ContentBrowser",
 				"AssetRegistry",
 				"LevelEditor",
+				"StatusBar",
 				// For Python execution -
 				"PythonScriptPlugin",
 				// For Slate input -

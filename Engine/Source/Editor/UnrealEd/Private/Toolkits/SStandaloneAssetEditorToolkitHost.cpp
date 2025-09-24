@@ -208,14 +208,19 @@ void SStandaloneAssetEditorToolkitHost::RestoreFromLayout( const TSharedRef<FTab
 			RestoredUI.ToSharedRef()
 		];
 
-	if (UStatusBarSubsystem* StatusBarSubsystem = GEditor ? GEditor->GetEditorSubsystem<UStatusBarSubsystem>() : nullptr)
-	{
-		StatusBarWidget = StatusBarSubsystem->MakeStatusBarWidget(StatusBarName, HostTab, StatusBarCreationOptions);
-	}
 
+	/**
+	 * The ordering is important here, otherwise the status bar won't have a summon tab in PanelDrawer widget.
+	 * The layout and panel drawer area must be restored before creating the status bar.
+	 */
 	if (TSharedPtr<SWidget> PanelDrawer = MyTabManager->RestorePanelDrawerFrom(NewLayout, AssetEditorContent, ParentWindow))
 	{
 		AssetEditorContent = PanelDrawer.ToSharedRef();
+	}
+
+	if (UStatusBarSubsystem* StatusBarSubsystem = GEditor ? GEditor->GetEditorSubsystem<UStatusBarSubsystem>() : nullptr)
+	{
+		StatusBarWidget = StatusBarSubsystem->MakeStatusBarWidget(StatusBarName, HostTab, StatusBarCreationOptions);
 	}
 
 	this->ChildSlot
