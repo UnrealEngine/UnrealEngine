@@ -29,6 +29,7 @@
 #include "DataTypes/PVFoliageMeshData.h"
 #include "DataTypes/PVGrowthData.h"
 #include "DataTypes/PVMeshData.h"
+#include "PVExportParams.h"
 
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"

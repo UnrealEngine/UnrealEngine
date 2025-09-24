@@ -76,13 +76,10 @@ bool FPVOutputElement::ExecuteInternal(FPCGContext* InContext) const
 	{
 		if (const UPVData* InputData = Cast<UPVData>(Input.Data))
 		{
-			const FString OutputPath = Settings->ExportSettings.ContentBrowserFolder.Path;
-			const FName MeshName = Settings->ExportSettings.MeshName;
-
-			UClass* MeshClass = Settings->ExportSettings.ExportMeshType == EPVExportMeshType::StaticMesh ? UStaticMesh::StaticClass() : USkeletalMesh::StaticClass();
-			if (FString Reason; !PV::Utilities::ValidateMeshPathAndName(MeshName.ToString(), OutputPath, MeshClass, Reason))
+			FString Error;
+			if (!Settings->ExportSettings.Validate(Error))
 			{
-				PCGLog::LogErrorOnGraph(FText::FromString(Reason), InContext);
+				PCGLog::LogErrorOnGraph(FText::FromString(Error), InContext);
 				return true;
 			}
 

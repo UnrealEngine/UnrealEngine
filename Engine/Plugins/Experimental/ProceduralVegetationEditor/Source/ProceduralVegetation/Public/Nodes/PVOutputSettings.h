@@ -2,7 +2,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Helpers/PVExportHelper.h"
+#include "PVExportParams.h"
 #include "Nodes/PVBaseSettings.h"
 #include "PVOutputSettings.generated.h"
 

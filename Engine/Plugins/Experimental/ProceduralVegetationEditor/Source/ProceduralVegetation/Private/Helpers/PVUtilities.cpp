@@ -10,7 +10,6 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/MeshComponent.h"
 #include "Nodes/PVImporterSettings.h"
-#include "Helpers/PVExportHelper.h"
 #include "Misc/PackageName.h"
 #include "AssetRegistry/AssetData.h"
 #include "Misc/FileHelper.h"
@@ -160,17 +159,7 @@ namespace PV::Utilities
 		return FString();
 	}
 
-	TArray<FAssetData> GetExistingAssets(FString PackageName)
-	{
-		// Get the Asset Registry Module
-		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
-		// Get all asset data in the Content Browser
-		TArray<FAssetData> AssetData;
-		AssetRegistryModule.Get().GetAssetsByPackageName(FName(*PackageName), AssetData);
-		return AssetData;
-	}
-
-	bool ValidateMeshPathAndName(FString MeshName, FString Path, UClass* InClass, FString& OutError)
+	bool ValidateAssetPathAndName(const FString& AssetName, const FString& Path, UClass* InClass, FString& OutError)
 	{
 		if (FPackageName::EErrorCode ErrorCode; !FPackageName::IsValidLongPackageName(Path, false, &ErrorCode))
         {
@@ -178,28 +167,18 @@ namespace PV::Utilities
         	return false;
         }
 
-       if (FText Reason; !IsFileNameValid(FName(MeshName), Reason))
+		if (FText Reason; !IsFileNameValid(FName(AssetName), Reason))
         {
 			OutError = Reason.ToString();
         	return false;
         }
 
-        if (IsInGameThread())
+        const FString PackageName = FPaths::Combine(Path, AssetName);
+        if (DoesConflictingPackageExist(PackageName, InClass))
         {
-        	FString PackageName = FPaths::Combine(Path, MeshName);
-        	bool bPackageExists = GetExistingAssets(PackageName).Num() > 0;
-        	
-        	FAssetData Asset;
-        	if (bPackageExists && !CanOverwriteAsset(PackageName, InClass, Asset, OutError))
-        	{
-        		 return false;
-        	}
+			OutError = FString::Format(TEXT("Create a Unique name for the output as another asset of different type {0} exists with same name {1}"), { *InClass->GetName(), *PackageName});
+        	return false;
         }
-		else
-		{
-			OutError = FString(TEXT("ValidateMeshPathAndName needs to be called from Game Thread. Returning validation failed result."));
-			return false;
-		}
 
 		return true;
 	}
@@ -212,35 +191,33 @@ namespace PV::Utilities
 		return Reason.IsEmpty();
 	}
 
-	bool CanOverwriteAsset(FString PackageName, UClass* InClass, FAssetData& OutAsset, FString& OutError)
+	bool DoesConflictingPackageExist(const FString& LongPackageName, UClass* AssetClass)
 	{
-		bool bCanOverwrite = false;
-		
-		TArray<FAssetData> AssetData = GetExistingAssets(PackageName);
-
-		if (AssetData.Num() > 0)
+		UPackage* Package = FindPackage(nullptr, *LongPackageName);
+		if (Package != nullptr)
 		{
-			FString AssetType = "";
-			// Iterate through the asset data
-			for (FAssetData& Asset : AssetData)
+			const FName AssetName = FPackageName::GetShortFName(Package->GetFName());
+			const bool bPackageIsOfSameType = StaticFindObjectFast(AssetClass, Package, AssetName) != nullptr;
+			return !bPackageIsOfSameType;
+		}
+		else
+		{
+			TArray<FAssetData> OutAssets;
+			IAssetRegistry& AssetRegistry = FAssetRegistryModule::GetRegistry();
+			AssetRegistry.GetAssetsByPackageName(*LongPackageName, OutAssets, true);
+
+			if (OutAssets.Num() == 0)
 			{
-				AssetType = Asset.GetClass()->GetName();
-				if (Asset.IsInstanceOf(InClass))
-				{
-					OutAsset = Asset;
-					bCanOverwrite = true;
-					break;
-				}
-			}
-			// It is an error if we are trying to replace an object of a different class
-			if (!bCanOverwrite)
-			{
-				bCanOverwrite = false;
-				OutError = FString::Format(TEXT("Create a Unique name for the output as another asset of different type {0} exists with same name {1}"), {*AssetType, *PackageName});
 				return false;
+			}
+
+			if (OutAssets.Num() != 1
+				|| OutAssets[0].AssetClassPath != AssetClass->GetClassPathName())
+			{
+				return true;
 			}
 		}
 
-		return bCanOverwrite;
+		return false;
 	}
 }
