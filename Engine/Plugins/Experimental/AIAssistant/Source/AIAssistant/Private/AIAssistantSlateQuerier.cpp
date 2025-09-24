@@ -967,20 +967,16 @@ static FString CleanExtraWhiteSpaceFromString(const FString& InString)
 //
 // UE::AIAssistant::SlateQuerier
 //
-
-
-void UE::AIAssistant::SlateQuerier::QueryAIAssistantAboutSlateWidgetUnderCursor()
+FWidgetPath UE::AIAssistant::SlateQuerier::GetWidgetPathUnderCursor()
 {
-	// Get the path to the widget under the cursor.
+	const FVector2f CursorPos = FSlateApplication::Get().GetCursorPos();
+	const TArray<TSharedRef<SWindow>>& Windows = FSlateApplication::Get().GetTopLevelWindows();
+	return FSlateApplication::Get().LocateWindowUnderMouse(CursorPos, Windows, true);
+}
 
-	FWidgetPath WidgetPath;
-	{
-		const FVector2f CursorPos = FSlateApplication::Get().GetCursorPos();
-		const TArray<TSharedRef<SWindow>>& Windows = FSlateApplication::Get().GetTopLevelWindows();
-		WidgetPath = FSlateApplication::Get().LocateWindowUnderMouse(CursorPos, Windows, true);
-	}
-
-	if (!WidgetPath.IsValid())
+void UE::AIAssistant::SlateQuerier::QueryAIAssistantAboutSlateWidget(const FWidgetPath& InWidgetPath)
+{
+	if (!InWidgetPath.IsValid())
 	{
 		UE_LOG(LogAIAssistant, Warning, TEXT("No valid widget path found to generate widget query."));
 		return;
@@ -995,7 +991,7 @@ void UE::AIAssistant::SlateQuerier::QueryAIAssistantAboutSlateWidgetUnderCursor(
 
 	// For menu items, we want to generate the context based on the root widget that spawned the menu,
 	// not on the actual menu item itself.
-	const FWidgetPath ContextWidgetPath = FindContextWidgetPath(WidgetPath);
+	const FWidgetPath ContextWidgetPath = FindContextWidgetPath(InWidgetPath);
 
 	// Is there an identifiable asset editor, mode, or window?
 	FindEditorName(ContextWidgetPath, SlateQueryContext);
@@ -1005,10 +1001,10 @@ void UE::AIAssistant::SlateQuerier::QueryAIAssistantAboutSlateWidgetUnderCursor(
 	FindTabName(ContextWidgetPath, SlateQueryContext);
 
 	// Is there text under the cursor??
-	FindTextUnderCursor(WidgetPath, SlateQueryContext);
+	FindTextUnderCursor(InWidgetPath, SlateQueryContext);
 
 	// Is there an identifiable item?
-	FindItemName(WidgetPath, SlateQueryContext);
+	FindItemName(InWidgetPath, SlateQueryContext);
 
 	// Construct query.
 	{
@@ -1089,8 +1085,8 @@ void UE::AIAssistant::SlateQuerier::QueryAIAssistantAboutSlateWidgetUnderCursor(
 	{
 		SlateQueryContext.StructuredContext.ToolTipText = SlateQueryContext.CurrentToolTipText.ToString();
 
-		GenerateModeToolContext(WidgetPath, SlateQueryContext);
-		GenerateDetailsViewContext(WidgetPath, SlateQueryContext);
+		GenerateModeToolContext(InWidgetPath, SlateQueryContext);
+		GenerateDetailsViewContext(InWidgetPath, SlateQueryContext);
 
 		if (!SlateQueryContext.ItemName.IsEmpty())
 		{
@@ -1099,7 +1095,7 @@ void UE::AIAssistant::SlateQuerier::QueryAIAssistantAboutSlateWidgetUnderCursor(
 		}
 
 		// Get top level window title.
-		TSharedRef<SWindow> WidgetWindow = WidgetPath.GetWindow();
+		TSharedRef<SWindow> WidgetWindow = InWidgetPath.GetWindow();
 		FText WindowTitle = WidgetWindow->GetTitle();
 		if (!WindowTitle.IsEmpty())
 		{
@@ -1116,9 +1112,9 @@ void UE::AIAssistant::SlateQuerier::QueryAIAssistantAboutSlateWidgetUnderCursor(
 		{
 			SlateQueryContext.StructuredContext.WidgetPath = TArray<FString>();
 			// Add simplified widget path
-			for (int32 WidgetIndex = 0; WidgetIndex < WidgetPath.Widgets.Num(); WidgetIndex++)
+			for (int32 WidgetIndex = 0; WidgetIndex < InWidgetPath.Widgets.Num(); WidgetIndex++)
 			{
-				const FArrangedWidget* ArrangedWidget = &WidgetPath.Widgets[WidgetIndex];
+				const FArrangedWidget* ArrangedWidget = &InWidgetPath.Widgets[WidgetIndex];
 				const TSharedRef<SWidget>& ThisWidget = ArrangedWidget->Widget;
 				FString NextWidgetString = ThisWidget->GetType().ToString();
 				// Skip uninteresting widgets

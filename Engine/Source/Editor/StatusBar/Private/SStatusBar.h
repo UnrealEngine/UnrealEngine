@@ -2,21 +2,25 @@
 
 #pragma once
 
+#include "Input/Reply.h"
 #include "StatusBarSubsystem.h"
-#include "Widgets/SCompoundWidget.h"
+#include "Styling/SlateBrush.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/SCompoundWidget.h"
 
 DECLARE_DELEGATE_OneParam(FOnStatusBarDrawerTargetHeightChanged, float);
 
-class SWindow;
+class FTabManager;
 class SDockTab;
-class SWidget;
-class SMultiLineEditableTextBox;
 class SDrawerOverlay;
 class SHorizontalBox;
+class SMultiLineEditableTextBox;
 class SStatusBarProgressArea;
 class SStatusBarProgressWidget;
+class SWidget;
 class SWidgetDrawer;
+class SWindow;
+struct FSlateRoundedBoxBrush;
 
 namespace StatusBarDrawerIds
 {
@@ -68,7 +72,7 @@ public:
 
 	/** SWidget interface */
 	virtual bool SupportsKeyboardFocus() const { return false; }
-	void Construct(const FArguments& InArgs, FName InStatusBarName, const TSharedRef<SDockTab> InParentTab);
+	void Construct(const FArguments& InArgs, FName InStatusBarName, const TSharedRef<SDockTab> InParentTab, TArray<UStatusBarSubsystem::FTabIdAndButtonLabel>&& PanelDrawerSummons);
 
 	/** 
 	 * Pushes a new status bar message
@@ -170,6 +174,7 @@ private:
 	TSharedRef<SWidget> MakeStatusBarToolBarWidget();
 	TSharedRef<SWidget> MakeStatusMessageWidget();
 	TSharedRef<SWidget> MakeProgressBar();
+	TSharedPtr<SWidget> MakeSummonPanelDrawer(TArray<UStatusBarSubsystem::FTabIdAndButtonLabel>&& InTabIdAndLabels);
 
 	FReply OnDrawerButtonClicked(const FName DrawerId);
 
@@ -182,6 +187,10 @@ private:
 	void OpenProgressBar();
 	void DismissProgressBar();
 	
+	void UpdateSummonPanelDrawerArrowRotation(const FTabManager& TabManager);
+	FReply ToggleTabInPanelDrawer(FName TabId);
+	FReply ClosePanelDrawer();
+
 	TSharedRef<SWidget> OnGetProgressBarMenuContent();
 
 	FName GetToolbarName() const;
@@ -194,6 +203,9 @@ private:
 	TWeakPtr<SDockTab> ParentTab;
 	TSharedPtr<SWidgetDrawer> WidgetDrawer;
 	TSharedPtr<SStatusBarProgressArea> ProgressBar;
+
+	TSharedPtr<SImage> PanelDrawerArrow;
+	static TUniquePtr<FSlateRoundedBoxBrush> SummonPanelDrawerRoundedBox;
 
 	const FSlateBrush* UpArrow = nullptr;
 	const FSlateBrush* DownArrow = nullptr;

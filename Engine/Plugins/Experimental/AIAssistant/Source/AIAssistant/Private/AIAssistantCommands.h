@@ -15,8 +15,8 @@ public:
 	// IMPORTANT: The variable name of a command installed in a menu ends up being used as the menu
 	// item name, for example this is installed by AIAssistant.cpp as
 	// "LevelEditor.MainMenu.Window.OpenAIAssistantTab".
-	// If this is modified please make sure any Fortnite configuration is similarly updated.
-	TSharedPtr<FUICommandInfo> OpenAIAssistantTab;
 
-	TSharedPtr<FUICommandInfo> SlateQueryCommand; // ..key event can be configured in Editor Preferences -> Keyboard Shortcuts
+	TSharedPtr<FUICommandInfo> OpenAIAssistantTab;
+	TSharedPtr<FUICommandInfo> SummonAIAssistantTab;
+	TSharedPtr<FUICommandInfo> AISlateQueryCommand;
 };

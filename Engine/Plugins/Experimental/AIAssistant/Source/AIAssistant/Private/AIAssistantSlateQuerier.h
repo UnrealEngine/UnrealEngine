@@ -15,7 +15,12 @@
 namespace UE::AIAssistant::SlateQuerier
 {
 	/**
+	 * Get the widget path under the cursor
+	 */
+	FWidgetPath GetWidgetPathUnderCursor();
+
+	/**
 	 * Initiates an AI Assistant query to describe a Slate widget.
 	 */
-	void QueryAIAssistantAboutSlateWidgetUnderCursor();
+	void QueryAIAssistantAboutSlateWidget(const FWidgetPath& InWidgetPath);
 };

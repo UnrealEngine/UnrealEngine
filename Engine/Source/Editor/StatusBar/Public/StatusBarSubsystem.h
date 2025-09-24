@@ -2,10 +2,16 @@
 
 #pragma once
 
+#include "Containers/Array.h"
 #include "CoreMinimal.h"
+#include "Delegates/DelegateCombinations.h"
 #include "EditorSubsystem.h"
+#include "Framework/Docking/TabManager.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "GlobalStatusBarExtension.h"
+#include "Internationalization/Text.h"
+#include "Templates/Tuple.h"
+#include "UObject/NameTypes.h"
 #include "StatusBarSubsystem.generated.h"
 
 #define UE_API STATUSBAR_API
@@ -210,6 +216,20 @@ public:
 	UE_API TUniquePtr<IGlobalStatusBarExtension> UnregisterGlobalStatusBarExtension(IGlobalStatusBarExtension* Extension);
 
 
+	UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
+	typedef TPair<FName, FText> FTabIdAndButtonLabel;
+
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FRegisterPanelDrawerSummonDelegate, TArray<FTabIdAndButtonLabel>& /*OutTabIdsAndLabels*/, const TSharedRef<SDockTab>& /*InParentTab*/);
+
+	UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
+	UE_API FDelegateHandle RegisterPanelDrawerSummon(FRegisterPanelDrawerSummonDelegate::FDelegate&& InRegistrationCallback);
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+
+	UE_EXPERIMENTAL(5.7, "The panel drawer is still in development and might be removed. The api, implementation details and its form may change in near releases.")
+	UE_API void UnregisterPanelDrawerSummon(FDelegateHandle ResgistrationHandle);
+
 private:
 	/** IProgressNotificationHandler interface */
 	UE_API virtual void StartProgressNotification(FProgressNotificationHandle Handle, FText DisplayText, int32 TotalWorkToDo) override;
@@ -256,6 +276,10 @@ private:
 	TSharedPtr<SWidget> StatusBarOutputLog;
 	static UE_API int32 MessageHandleCounter;
 	TArray<TUniquePtr<IGlobalStatusBarExtension>> GlobalStatusBarExtensions;
+
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	FRegisterPanelDrawerSummonDelegate RegisteredPanelDrawerSummons;
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 };
 
 #undef UE_API
