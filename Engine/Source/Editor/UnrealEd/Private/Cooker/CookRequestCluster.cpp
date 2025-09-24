@@ -29,6 +29,7 @@
 #include "Engine/Level.h"
 #include "HAL/Event.h"
 #include "HAL/PlatformProcess.h"
+#include "Logging/StructuredLog.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Misc/RedirectCollector.h"
 #include "Misc/ReverseIterate.h"
@@ -2011,6 +2012,12 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::QueueVisitsOfDependenc
 			GenerationHelper.GetReference());
 		if (!DependencyVertex.GetPackageData())
 		{
+			TStringBuilder<256> DependencyNameStr(InPlace, DependencyName);
+			if (!FPackageName::IsScriptPackage(DependencyNameStr))
+			{
+				UE_LOGFMT(LogCook, Display, "Package {PackageName} has a dependency on package {MissingDependency} which does not exist.",
+					PackageName.ToString(), *DependencyNameStr);
+			}
 			continue;
 		}
 		FPackageData& DependencyPackageData(*DependencyVertex.GetPackageData());
