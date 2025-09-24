@@ -23,7 +23,7 @@ FRigVMNewEditorMode::FRigVMNewEditorMode(const TSharedRef<FRigVMNewEditor>& InRi
 	TabFactories.RegisterFactory(MakeShared<FRigVMCompilerResultsTabSummoner>(InRigVMEditor));
 	TabFactories.RegisterFactory(MakeShared<FRigVMFindReferencesTabSummoner>(InRigVMEditor));
 
-	TabLayout = FTabManager::NewLayout("Standalone_RigVMEditMode_Layout_v1.5")
+	TabLayout = FTabManager::NewLayout("Standalone_RigVMEditMode_Layout_v1.6")
 		->AddArea
 		(
 			// Main application area
@@ -52,7 +52,7 @@ FRigVMNewEditorMode::FRigVMNewEditorMode(const TSharedRef<FRigVMNewEditor>& InRi
 						// Middle top
 						FTabManager::NewStack()
 						->SetSizeCoefficient(0.8f)
-						->AddTab("Document", ETabState::ClosedTab)
+						->AddTab("GraphEditor", ETabState::ClosedTab)
 					)
 					->Split
 						(
