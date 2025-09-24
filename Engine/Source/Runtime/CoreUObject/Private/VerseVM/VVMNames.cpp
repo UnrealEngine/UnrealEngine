@@ -3,13 +3,10 @@
 #include "VerseVM/VVMNames.h"
 #include "Containers/StringConv.h"
 #include "Containers/Utf8String.h"
-#include "Containers/VersePath.h"
 #include "Misc/StringBuilder.h"
 #include "UObject/Object.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
-#include "VerseVM/VVMVerseClass.h"
-#include "VerseVM/VVMVerseStruct.h"
 
 namespace Verse::Names
 {
@@ -525,36 +522,6 @@ void MakeTypeDead(UObject* Object, UObject* NewOuter)
 	check(NewOuter != nullptr);
 	const FName NewNameUnique = MakeUniqueObjectName(NewOuter, Object->GetClass(), *AddVerseDeadPrefix(Object->GetName()));
 	const bool bRenameSuccess = Object->Rename(*NewNameUnique.ToString(), NewOuter, REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
-}
-
-FString GetDecoratedName(FProperty* Property)
-{
-	bool bWasVerseName = false;
-	FString PropertyName = ::Verse::Names::UEPropToVerseName(Property->GetFName(), &bWasVerseName);
-	if (!bWasVerseName)
-	{
-		return {};
-	}
-
-	if (UVerseClass* Class = Cast<UVerseClass>(Property->GetOwnerClass()))
-	{
-		if (Class->MangledPackageVersePath.IsNone())
-		{
-			return {};
-		}
-
-		FString PackageVersePath = Verse::Names::Private::UnmangleCasedName(Class->MangledPackageVersePath);
-		FString Path = Class->PackageRelativeVersePath.IsEmpty() ? PackageVersePath : PackageVersePath / Class->PackageRelativeVersePath;
-		return GetDecoratedName<TCHAR>(Path, FString(), PropertyName).ToString();
-	}
-	if (UVerseStruct* Struct = Cast<UVerseStruct>(Property->GetOwnerStruct()))
-	{
-		FString Path = FString(Struct->QualifiedName);
-		Path.ReplaceInline(TEXT(":)"), TEXT("/"));
-		Path += TEXT(":)");
-		return Path + PropertyName;
-	}
-	return {};
 }
 
 } // namespace Verse::Names

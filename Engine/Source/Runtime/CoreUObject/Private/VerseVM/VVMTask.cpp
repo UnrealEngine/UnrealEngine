@@ -414,12 +414,12 @@ void VTask::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(NextTask, TEXT("NextTask"));
 }
 
-void VTask::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
+void VTask::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
 	// If we're printing it from the VM, don't print the fields to reduce log spam.
 	if (!IsCellFormat(Format))
 	{
-		VValueObject::AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth);
+		VValueObject::AppendToString(Builder, Context, Format, RecursionDepth);
 	}
 }
 

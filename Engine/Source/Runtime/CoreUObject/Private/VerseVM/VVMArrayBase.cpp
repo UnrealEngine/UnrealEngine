@@ -9,7 +9,6 @@
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMDebuggerVisitor.h"
-#include "VerseVM/VVMJson.h"
 #include "VerseVM/VVMMutableArray.h"
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMTextPrinting.h"
@@ -133,10 +132,10 @@ void VArrayBase::VisitMembersImpl(FAllocationContext Context, FDebuggerVisitor& 
 	});
 }
 
-void VArrayBase::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
+void VArrayBase::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
 	// We print UTF8 Arrays as strings for ease of reading when debugging and logging.
-	if (IsNullTerminatedString(GetArrayType()))
+	if (Num() || ::Verse::IsNullTerminatedString(GetArrayType()))
 	{
 		if (TOptional<FUtf8String> Utf8String = AsOptionalUtf8String())
 		{
@@ -148,7 +147,12 @@ void VArrayBase::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuild
 	FUtf8StringView Terminator = UTF8TEXT("");
 	if (!IsCellFormat(Format))
 	{
-		if (Num() == 1)
+		if (Format == EValueStringFormat::JSON)
+		{
+			Builder << UTF8TEXT("[");
+			Terminator = UTF8TEXT("]");
+		}
+		else if (Num() == 1)
 		{
 			Builder << UTF8TEXT("array{");
 			Terminator = UTF8TEXT("}");
@@ -166,76 +170,10 @@ void VArrayBase::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuild
 		Builder << Separator;
 		Separator = UTF8TEXT(", ");
 
-		Element.AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
+		Element.AppendToString(Builder, Context, Format, RecursionDepth + 1);
 	}
 
 	Builder << Terminator;
-}
-
-TSharedPtr<FJsonValue> VArrayBase::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
-{
-	if (Num() == 0)
-	{
-		return MakeShared<FJsonValueArray>(TArray<TSharedPtr<FJsonValue>>{});
-	}
-	EArrayType ArrayType = GetArrayType();
-	if (ArrayType == EArrayType::Char8)
-	{
-		return MakeShared<FJsonValueString>(FString{AsStringView()});
-	}
-	TArray<TSharedPtr<FJsonValue>> JsonArray;
-	JsonArray.Reserve(Num());
-	switch (ArrayType)
-	{
-		case EArrayType::None:
-			break;
-		case EArrayType::VValue:
-		{
-			bool bAllChar = Num() != 0;
-			FUtf8StringBuilderBase Builder;
-			for (auto I = GetData<VValue>(), Last = I + Num(); I != Last; ++I)
-			{
-				if (I->IsChar())
-				{
-					if (bAllChar)
-					{
-						Builder.AppendChar(I->AsChar());
-					}
-				}
-				else
-				{
-					bAllChar = false;
-				}
-				TSharedPtr<FJsonValue> JsonValue = I->ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs);
-				if (!JsonValue)
-				{
-					return nullptr;
-				}
-				JsonArray.Emplace(::MoveTemp(JsonValue));
-			}
-			if (bAllChar)
-			{
-				return MakeShared<FJsonValueString>(Builder.ToString());
-			}
-			break;
-		}
-		case EArrayType::Int32:
-			for (auto I = GetData<int32>(), Last = I + Num(); I != Last; ++I)
-			{
-				JsonArray.Emplace(MakeShared<FJsonValueNumber>(*I));
-			}
-			break;
-		case EArrayType::Char32:
-			for (auto I = GetData<UTF32CHAR>(), Last = I + Num(); I != Last; ++I)
-			{
-				JsonArray.Emplace(MakeShared<FJsonValueNumber>(*I));
-			}
-			break;
-		case EArrayType::Char8:
-		default:
-			VERSE_UNREACHABLE();
-	}
-	return MakeShared<FJsonValueArray>(::MoveTemp(JsonArray));
 }
 
 void VArrayBase::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)

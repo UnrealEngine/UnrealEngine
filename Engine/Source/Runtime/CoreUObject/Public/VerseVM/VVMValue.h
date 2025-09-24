@@ -14,17 +14,12 @@
 #include <cinttypes>
 
 class UObject;
-class FJsonObject;
-class FJsonValue;
 
 namespace Verse
 {
 enum class EValueStringFormat;
-enum class EValueJSONFormat;
-enum class EVisitState;
 struct FAccessContext;
 struct FAllocationContext;
-struct FRunningContext;
 struct FOp;
 struct FOpResult;
 struct FPlaceholder;
@@ -36,7 +31,6 @@ struct VPlaceholder;
 struct VSuspension;
 struct VTask;
 struct VRef;
-using VerseVMToJsonCallback = TFunction<TSharedPtr<FJsonValue>(FRunningContext Context, VValue Value, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, uint32 RecursionDepth, FJsonObject* Defs)>;
 
 enum class ECompares : uint8
 {
@@ -250,10 +244,8 @@ struct VValue
 
 	void EnqueueSuspension(FAccessContext Context, VSuspension& Suspension);
 
-	COREUOBJECT_API void AppendToString(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth = 0) const;
+	COREUOBJECT_API void AppendToString(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0) const;
 	COREUOBJECT_API FUtf8String ToString(FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth = 0) const;
-	COREUOBJECT_API TSharedPtr<FJsonValue> ToJSON(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth = 0, FJsonObject* Defs = nullptr);
-	COREUOBJECT_API VValue FromJSON(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format);
 
 	static VValue Char(uint8 V)
 	{

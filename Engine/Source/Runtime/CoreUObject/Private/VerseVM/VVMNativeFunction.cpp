@@ -22,24 +22,26 @@ void VNativeFunction::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(Self, TEXT("Self"));
 }
 
-void VNativeFunction::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
+void VNativeFunction::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
 	if (IsCellFormat(Format))
 	{
 		Builder.Append(TEXT("Name="));
-		Name->AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
+		Name->AppendToString(Builder, Context, Format, RecursionDepth + 1);
 		if (Self)
 		{
 			Builder.Append(TEXT(", Self="));
 			// NOTE: (yiliang.siew) `Self` should always be a class object instance, which should be a `VValueObject` or a `UObject`.
 			// If no `Self` is present, it should be a `VFalse`.
 			VValue SelfValue = Self.Get();
-			SelfValue.AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
+			SelfValue.AppendToString(Builder, Context, Format, RecursionDepth + 1);
 		}
 	}
 	else
 	{
+		Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
 		Builder << Name->AsStringView();
+		Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
 	}
 }
 

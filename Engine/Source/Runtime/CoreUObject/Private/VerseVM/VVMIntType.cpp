@@ -6,7 +6,6 @@
 #include "VerseVM/Inline/VVMIntInline.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMAbstractVisitor.h"
-#include "VerseVM/VVMJson.h"
 #include "VerseVM/VVMMarkStackVisitor.h"
 #include "VerseVM/VVMRational.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
@@ -47,8 +46,9 @@ bool VIntType::SubsumesImpl(FAllocationContext Context, VValue Value)
 	return false;
 }
 
-void VIntType::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
+void VIntType::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
+	Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
 	if (GetMin().IsUninitialized() && GetMax().IsUninitialized())
 	{
 		Builder << UTF8TEXT("int");
@@ -63,56 +63,26 @@ void VIntType::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilder
 		if (GetMin().IsUninitialized())
 		{
 			Builder << UTF8TEXT(":int<=");
-			GetMax().AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
+			GetMax().AppendToString(Builder, Context, Format, RecursionDepth + 1);
 		}
 		else if (GetMax().IsUninitialized())
 		{
 			Builder << UTF8TEXT(":int>=");
-			GetMin().AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
+			GetMin().AppendToString(Builder, Context, Format, RecursionDepth + 1);
 		}
 		else if (GetMin() == GetMax())
 		{
-			GetMin().AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
+			GetMin().AppendToString(Builder, Context, Format, RecursionDepth + 1);
 		}
 		else
 		{
-			GetMin().AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
+			GetMin().AppendToString(Builder, Context, Format, RecursionDepth + 1);
 			Builder << UTF8TEXT("..");
-			GetMax().AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
+			GetMax().AppendToString(Builder, Context, Format, RecursionDepth + 1);
 		}
 		Builder << UTF8TEXT('}');
 	}
-}
-
-TSharedPtr<FJsonValue> VIntType::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
-{
-	TSharedRef<FJsonObject> Object = MakeShared<FJsonObject>();
-	Object->SetStringField(PERSONA_FIELD(Type), Persona::IntegerString);
-	if (GetMin())
-	{
-		Object->SetField(PERSONA_FIELD(Minimum), GetMin().ToJSON(Context));
-	}
-	if (GetMax())
-	{
-		Object->SetField(PERSONA_FIELD(Maximum), GetMax().ToJSON(Context));
-	}
-	return MakeShared<FJsonValueObject>(Object);
-}
-
-VValue VIntType::FromJSONImpl(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format)
-{
-	int64 IntValue;
-	if (!TryGetInt64(JsonValue, IntValue))
-	{
-		return VValue();
-	}
-
-	VInt Result = VInt(Context, IntValue);
-	if ((GetMin() && VInt::Lt(Context, Result, GetMin())) || (GetMax() && VInt::Gt(Context, Result, GetMax())))
-	{
-		return VValue();
-	}
-	return Result;
+	Builder.Append(Format == EValueStringFormat::JSON ? UTF8TEXT("\"") : UTF8TEXT(""));
 }
 
 void VIntType::SerializeLayout(FAllocationContext Context, VIntType*& This, FStructuredArchiveVisitor& Visitor)

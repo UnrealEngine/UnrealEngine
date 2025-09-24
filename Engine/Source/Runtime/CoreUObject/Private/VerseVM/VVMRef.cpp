@@ -117,14 +117,9 @@ void VRef::AddAwaitTask(FAllocationContext Context, VTask& AwaitTask, const FOp&
 	RareData->AddAwaitTask(Context, AwaitTask, AwaitPC);
 }
 
-void VRef::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
+void VRef::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
-	Get(Context).AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
-}
-
-TSharedPtr<FJsonValue> VRef::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
-{
-	return Get(Context).ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs);
+	Get(Context).AppendToString(Builder, Context, Format, RecursionDepth + 1);
 }
 
 void VRef::SerializeLayout(FAllocationContext Context, VRef*& This, FStructuredArchiveVisitor& Visitor)

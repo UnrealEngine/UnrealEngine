@@ -6,7 +6,6 @@
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMDebuggerVisitor.h"
 #include "VerseVM/VVMFalse.h"
-#include "VerseVM/VVMJson.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMValuePrinting.h"
@@ -41,7 +40,7 @@ void VOption::VisitMembersImpl(FAllocationContext Context, FDebuggerVisitor& Vis
 	});
 }
 
-void VOption::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
+void VOption::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
 	if (this == &GlobalTrue())
 	{
@@ -49,27 +48,18 @@ void VOption::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderB
 	}
 	else
 	{
-		if (!IsCellFormat(Format))
+		if (!IsCellFormat(Format) && Format != EValueStringFormat::JSON)
 		{
 			Builder << UTF8TEXT("option{");
 		}
 
-		GetValue().AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
+		GetValue().AppendToString(Builder, Context, Format, RecursionDepth + 1);
 
-		if (!IsCellFormat(Format))
+		if (!IsCellFormat(Format) && Format != EValueStringFormat::JSON)
 		{
 			Builder << UTF8TEXT('}');
 		}
 	}
-}
-
-TSharedPtr<FJsonValue> VOption::ToJSONImpl(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs)
-{
-	if (this == &GlobalTrue())
-	{
-		return MakeShared<FJsonValueBoolean>(true);
-	}
-	return Wrap(GetValue().ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs), Format);
 }
 
 void VOption::SerializeLayout(FAllocationContext Context, VOption*& This, FStructuredArchiveVisitor& Visitor)

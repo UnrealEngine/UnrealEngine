@@ -143,19 +143,6 @@ public:
 		return Type->Subsumes(Context, Object);
 	}
 
-	TSharedPtr<FJsonValue> ToJSON(FRunningContext Context, EValueJSONFormat Format, TMap<const void*, EVisitState>& VisitedObjects, const VerseVMToJsonCallback& Callback, uint32 RecursionDepth, FJsonObject* Defs) const
-	{
-		return Type->ToJSON(Context, Format, VisitedObjects, Callback, RecursionDepth, Defs);
-	}
-	VValue FromJSON(FRunningContext Context, const FJsonValue& JsonValue, EValueJSONFormat Format) const
-	{
-		return Type->FromJSON(Context, JsonValue, Format);
-	}
-	bool IsSubtype(const Verse::VType& InType)
-	{
-		return InType.GetCppClassInfo()->IsA(Type->GetCppClassInfo());
-	}
-
 protected:
 	UClass* AsUEClassChecked() const
 	{
