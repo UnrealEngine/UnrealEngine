@@ -87,7 +87,7 @@
 
     <PackageReference Include="CassandraCSharpDriver" Version="3.19.5" />
 
-    <PackageReference Include="System.Linq.Async" Version="6.0.1" />
+    <PackageReference Include="System.Linq.Async" Version="6.0.3" />
 
     <!-- Embeds git information into the build process 
         Enable this if you are on git to embedd the git hash into the build 
