@@ -152,8 +152,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Scripting")
 	NIAGARAEDITOR_API void ResetToDefault(const FString& InputName);
 
+	TArray<UNiagaraClipboardFunctionInput*> CopyOldInputs() const;
+	TArray<UNiagaraClipboardFunctionInput*> CopyNewInputs() const;
+	
 private:
 	UNiagaraPythonScriptModuleInput* GetNewInput(const FName& InputName) const;
+	TArray<UNiagaraClipboardFunctionInput*> CopyInputs(const TArray<TObjectPtr<UNiagaraPythonScriptModuleInput>>& Source) const;
 
 	// This is used as a placeholder object for python to interact with when a module input could not be found. Returning a nullptr instead would crash the script.
 	UPROPERTY(Transient)

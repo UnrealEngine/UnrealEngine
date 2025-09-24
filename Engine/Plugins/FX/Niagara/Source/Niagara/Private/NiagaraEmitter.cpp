@@ -2585,6 +2585,7 @@ struct FNiagaraEmitterVersionDataAccessor final : FNiagaraVersionDataAccessor
 	virtual ENiagaraPythonUpdateScriptReference& GetUpdateScriptExecutionType() override { return EmitterData->UpdateScriptExecution; }
 	virtual FString& GetPythonUpdateScript() override { return EmitterData->PythonUpdateScript; }
 	virtual FFilePath& GetScriptAsset() override { return EmitterData->ScriptAsset; }
+	virtual TSubclassOf<UNiagaraVersionUpgradeBase>& GetUpdateUtilityClass() override { return EmitterData->UpdateUtilityClass; }
 	
 	FVersionedNiagaraEmitterData* EmitterData;
 };

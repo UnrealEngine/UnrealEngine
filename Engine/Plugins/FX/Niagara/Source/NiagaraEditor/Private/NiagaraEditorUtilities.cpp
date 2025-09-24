@@ -20,6 +20,7 @@
 #include "IPythonScriptPlugin.h"
 #include "NiagaraAnalytics.h"
 #include "NiagaraClipboard.h"
+#include "NiagaraConvertInPlaceUtilityBase.h"
 #include "NiagaraEditorSettings.h"
 #include "NiagaraEditorStyle.h"
 #include "NiagaraGraph.h"
@@ -54,7 +55,7 @@
 #include "ViewModels/Stack/NiagaraStackNote.h"
 #include "Widgets/SNiagaraParameterName.h"
 
-
+#include "Logging/StructuredLog.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Editor/EditorEngine.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -64,6 +65,8 @@
 #include "Logging/StructuredLog.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSystemEditorData.h"
+#include "NiagaraVersionUpgradeBase.h"
+
 #include "Toolkits/NiagaraSystemToolkit.h"
 #include "ScopedTransaction.h"
 #include "Selection.h"
@@ -3682,13 +3685,15 @@ void FNiagaraEditorUtilities::RunPythonUpgradeScripts(UNiagaraNodeFunctionCall* 
 			FFileHelper::LoadFileToString(PythonScript, *NewData->ScriptAsset.FilePath);
 		}
 
-		if (PythonScript.IsEmpty())
+		UNiagaraVersionUpgradeBase* VersionUpdateUtility = NewData->UpdateUtilityClass.GetDefaultObject();
+		if (PythonScript.IsEmpty() && VersionUpdateUtility == nullptr)
 		{
 			continue;
 		}
 
 		bool bLoggedWarning = false;
-		if (!IPythonScriptPlugin::Get()->IsPythonAvailable())
+		bool bIsPythonAvailable = IPythonScriptPlugin::Get()->IsPythonAvailable() && !PythonScript.IsEmpty();
+		if (!bIsPythonAvailable && VersionUpdateUtility == nullptr)
 		{
 			UE_LOG(LogNiagaraEditor, Log, TEXT("Python is not available update script skipped"));
 			AddStackWarning(PreviousData->Version, NewData->Version, "Python is not available, upgrade script ignored!", bLoggedWarning, OutWarnings);
@@ -3706,60 +3711,97 @@ void FNiagaraEditorUtilities::RunPythonUpgradeScripts(UNiagaraNodeFunctionCall* 
 		SourceNode->RefreshFromExternalChanges();
 		Results->NewInputs = GetFunctionCallInputs(UpgradeContext);
 		Results->Init();
-			
-		// save python script to a temp file to execute
-		FString TempScriptFile = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("VersionUpgrade-"), TEXT(".py"));
-		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-		ON_SCOPE_EXIT
-		{
-			// Delete temp script file
-			if (GNiagaraDeletePythonFilesOnError || !Results->bCancelledByPythonError)
-			{
-				PlatformFile.DeleteFile(*TempScriptFile);
-			}
-		};
-		if (!FFileHelper::SaveStringToFile(FString::Format(*PythonUpgradeScriptStub, {Results->GetPathName(), PythonScript}), *TempScriptFile))
-		{
-			UE_LOG(LogNiagaraEditor, Error, TEXT("Unable to save python script to file %s"), *TempScriptFile);
-			AddStackWarning(PreviousData->Version, NewData->Version, "Cannot create python script file!", bLoggedWarning, OutWarnings);
-			continue;
-		}
 
-		Results->bCancelledByPythonError = true;
-		FPythonCommandEx PythonCommand = FPythonCommandEx();
-		PythonCommand.ExecutionMode = EPythonCommandExecutionMode::ExecuteFile;
-		PythonCommand.Command = TempScriptFile;
-
-		// execute python script
-		IPythonScriptPlugin::Get()->ExecPythonCommandEx(PythonCommand);
-
-		if (Results->bCancelledByPythonError)
+		if (bIsPythonAvailable)
 		{
-			UE_LOG(LogNiagaraEditor, Error, TEXT("%s\n\nPython script:\n%s\nTo keep the intermediate script around, set fx.Niagara.DeletePythonFilesOnError to 0."), *PythonCommand.CommandResult, *PythonCommand.Command);
-			AddStackWarning(PreviousData->Version, NewData->Version, "Python script ended with error!", bLoggedWarning, OutWarnings);
-		}
-		else
-		{
-			UNiagaraClipboardContent* ClipboardContent = UNiagaraClipboardContent::Create();
-			for (UNiagaraPythonScriptModuleInput* ModuleInput : Results->NewInputs)
+			// save python script to a temp file to execute
+			FString TempScriptFile = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("VersionUpgrade-"), TEXT(".py"));
+			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+			ON_SCOPE_EXIT
 			{
-				ClipboardContent->FunctionInputs.Add(ModuleInput->Input);	
-			}
-			if (ClipboardContent->FunctionInputs.Num() > 0)
-			{
-				FText Warnings;
-				UpgradeContext.ApplyClipboardCallback(ClipboardContent, Warnings);
-				if (!Warnings.IsEmpty())
+				// Delete temp script file
+				if (GNiagaraDeletePythonFilesOnError || !Results->bCancelledByPythonError)
 				{
-					AddStackWarning(PreviousData->Version, NewData->Version, Warnings.ToString(), bLoggedWarning, OutWarnings);
+					PlatformFile.DeleteFile(*TempScriptFile);
+				}
+			};
+			if (!FFileHelper::SaveStringToFile(FString::Format(*PythonUpgradeScriptStub, {Results->GetPathName(), PythonScript}), *TempScriptFile))
+			{
+				UE_LOG(LogNiagaraEditor, Error, TEXT("Unable to save python script to file %s"), *TempScriptFile);
+				AddStackWarning(PreviousData->Version, NewData->Version, "Cannot create python script file!", bLoggedWarning, OutWarnings);
+				continue;
+			}
+
+			Results->bCancelledByPythonError = true;
+			FPythonCommandEx PythonCommand = FPythonCommandEx();
+			PythonCommand.ExecutionMode = EPythonCommandExecutionMode::ExecuteFile;
+			PythonCommand.Command = TempScriptFile;
+
+			// execute python script
+			IPythonScriptPlugin::Get()->ExecPythonCommandEx(PythonCommand);
+
+			if (Results->bCancelledByPythonError)
+			{
+				UE_LOG(LogNiagaraEditor, Error, TEXT("%s\n\nPython script:\n%s\nTo keep the intermediate script around, set fx.Niagara.DeletePythonFilesOnError to 0."), *PythonCommand.CommandResult, *PythonCommand.Command);
+				AddStackWarning(PreviousData->Version, NewData->Version, "Python script ended with error!", bLoggedWarning, OutWarnings);
+			}
+			else
+			{
+				UNiagaraClipboardContent* ClipboardContent = UNiagaraClipboardContent::Create();
+				for (UNiagaraPythonScriptModuleInput* ModuleInput : Results->NewInputs)
+				{
+					ClipboardContent->FunctionInputs.Add(ModuleInput->Input);	
+				}
+				if (ClipboardContent->FunctionInputs.Num() > 0)
+				{
+					FText Warnings;
+					UpgradeContext.ApplyClipboardCallback(ClipboardContent, Warnings);
+					if (!Warnings.IsEmpty())
+					{
+						AddStackWarning(PreviousData->Version, NewData->Version, Warnings.ToString(), bLoggedWarning, OutWarnings);
+					}
+				}
+			}
+			if (PythonCommand.LogOutput.Num() > 0)
+			{
+				for (FPythonLogOutputEntry& Entry : PythonCommand.LogOutput)
+				{
+					AddStackWarning(PreviousData->Version, NewData->Version, Entry.Output, bLoggedWarning, OutWarnings);
 				}
 			}
 		}
-		if (PythonCommand.LogOutput.Num() > 0)
+		else
 		{
-			for (FPythonLogOutputEntry& Entry : PythonCommand.LogOutput)
+			NiagaraVersionUpgrade::ScriptInputs OldInputs;
+			OldInputs.Version = PreviousData->Version;
+			OldInputs.FunctionInputs = Results->CopyOldInputs();
+			
+			NiagaraVersionUpgrade::ScriptInputs NewInputs;
+			NewInputs.Version = NewData->Version;
+			NewInputs.FunctionInputs = Results->CopyNewInputs();
+			
+			FText OutMessage;
+			if (VersionUpdateUtility->ConvertScript(OldInputs, NewInputs, OutMessage))
 			{
-				AddStackWarning(PreviousData->Version, NewData->Version, Entry.Output, bLoggedWarning, OutWarnings);
+				UNiagaraClipboardContent* ClipboardContent = UNiagaraClipboardContent::Create();
+				for (UNiagaraClipboardFunctionInput* ModuleInput : NewInputs.FunctionInputs)
+				{
+					ClipboardContent->FunctionInputs.Add(ModuleInput);
+				}
+				if (ClipboardContent->FunctionInputs.Num() > 0)
+				{
+					FText Warnings;
+					UpgradeContext.ApplyClipboardCallback(ClipboardContent, Warnings);
+					if (!Warnings.IsEmpty())
+					{
+						AddStackWarning(PreviousData->Version, NewData->Version, Warnings.ToString(), bLoggedWarning, OutWarnings);
+					}
+				}
+			}
+			else
+			{
+				UE_LOGFMT(LogNiagaraEditor, Error, "Script upgrade ended with error! {ErrorMessage}", OutMessage.ToString());
+				AddStackWarning(PreviousData->Version, NewData->Version, OutMessage.ToString(), bLoggedWarning, OutWarnings);
 			}
 		}
 	}

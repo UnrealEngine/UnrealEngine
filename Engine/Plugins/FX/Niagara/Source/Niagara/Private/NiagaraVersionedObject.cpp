@@ -2,7 +2,9 @@
 
 #include "NiagaraVersionedObject.h"
 
+#include "NiagaraVersionUpgradeBase.h"
 #include "NiagaraTypes.h"
+#include "Templates/SubclassOf.h"
 
 //------------ dummy implementations -------------------------
 
@@ -16,6 +18,7 @@ namespace NiagaraVersionedObject
 		virtual FString& GetPythonUpdateScript() override {return Script; }
 		virtual FFilePath& GetScriptAsset() override {return Path; }
 		virtual bool& IsDeprecated() override { return bDeprecated; }
+		virtual TSubclassOf<UNiagaraVersionUpgradeBase>& GetUpdateUtilityClass() override { return UpdateClass; }
 
 		FNiagaraAssetVersion Version;
 		FText Desc;
@@ -23,6 +26,7 @@ namespace NiagaraVersionedObject
 		FString Script;
 		FFilePath Path;
 		bool bDeprecated;
+		TSubclassOf<UNiagaraVersionUpgradeBase> UpdateClass;
 	};
 
 	static DummyObject Dummy;
@@ -30,100 +34,106 @@ namespace NiagaraVersionedObject
 
 FNiagaraAssetVersion& FNiagaraVersionDataAccessor::GetObjectVersion()
 {
-	ensure(false);
+	unimplemented();
 	return NiagaraVersionedObject::Dummy.GetObjectVersion();
 }
 
 FText& FNiagaraVersionDataAccessor::GetVersionChangeDescription()
 {
-	ensure(false);
+	unimplemented();
 	return NiagaraVersionedObject::Dummy.GetVersionChangeDescription();
 }
 
 bool& FNiagaraVersionDataAccessor::IsDeprecated()
 {
-	ensure(false);
+	unimplemented();
 	return NiagaraVersionedObject::Dummy.IsDeprecated();
 }
 
 FText& FNiagaraVersionDataAccessor::GetDeprecationMessage()
 {
-	ensure(false);
+	unimplemented();
 	return NiagaraVersionedObject::Dummy.GetVersionChangeDescription();
 }
 
 ENiagaraPythonUpdateScriptReference& FNiagaraVersionDataAccessor::GetUpdateScriptExecutionType()
 {
-	ensure(false);
+	unimplemented();
 	return NiagaraVersionedObject::Dummy.GetUpdateScriptExecutionType();
 }
 
 FString& FNiagaraVersionDataAccessor::GetPythonUpdateScript()
 {
-	ensure(false);
+	unimplemented();
 	return NiagaraVersionedObject::Dummy.GetPythonUpdateScript();
 }
 
 FFilePath& FNiagaraVersionDataAccessor::GetScriptAsset()
 {
-	ensure(false);
+	unimplemented();
 	return NiagaraVersionedObject::Dummy.GetScriptAsset();
+}
+
+TSubclassOf<UNiagaraVersionUpgradeBase>& FNiagaraVersionDataAccessor::GetUpdateUtilityClass()
+{
+	unimplemented();
+	return NiagaraVersionedObject::Dummy.GetUpdateUtilityClass();
 }
 
 TArray<FNiagaraAssetVersion> FNiagaraVersionedObject::GetAllAvailableVersions() const
 {
-	ensure(false);
+	unimplemented();
 	return TArray<FNiagaraAssetVersion>();
 }
 
 #if WITH_EDITORONLY_DATA
 TSharedPtr<FNiagaraVersionDataAccessor> FNiagaraVersionedObject::GetVersionDataAccessor(const FGuid& Version)
 {
-	ensure(false);
+	unimplemented();
 	return TSharedPtr<FNiagaraVersionDataAccessor>();
 }
 
 bool FNiagaraVersionedObject::IsVersioningEnabled() const
 {
-	ensure(false);
+	unimplemented();
 	return false;
 }
 
 FNiagaraAssetVersion FNiagaraVersionedObject::GetExposedVersion() const
 {
-	ensure(false);
+	unimplemented();
 	return FNiagaraAssetVersion();
 }
 
 FNiagaraAssetVersion const* FNiagaraVersionedObject::FindVersionData(const FGuid& VersionGuid) const
 {
-	ensure(false);
+	unimplemented();
 	return nullptr;
 }
 
 FGuid FNiagaraVersionedObject::AddNewVersion(int32 MajorVersion, int32 MinorVersion)
 {
-	ensure(false);
+	unimplemented();
 	return FGuid();
 }
 
 void FNiagaraVersionedObject::DeleteVersion(const FGuid& VersionGuid)
 {
-	ensure(false);
+	unimplemented();
 }
 
 void FNiagaraVersionedObject::ExposeVersion(const FGuid& VersionGuid)
 {
-	ensure(false);
+	unimplemented();
 }
 
 void FNiagaraVersionedObject::EnableVersioning()
 {
-	ensure(false);
+	unimplemented();
 }
 
 void FNiagaraVersionedObject::DisableVersioning(const FGuid& VersionGuidToUse)
 {
-	ensure(false);
+	unimplemented();
 }
 #endif //WITH_EDITORONLY_DATA

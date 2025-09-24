@@ -263,6 +263,9 @@ struct FVersionedNiagaraEmitterData
 	/** Asset reference to a python script to run when updating to this script version. */
 	UPROPERTY()
 	FFilePath ScriptAsset;
+
+	UPROPERTY()
+	TSubclassOf<UNiagaraVersionUpgradeBase> UpdateUtilityClass;
 #endif //WITH_EDITORONLY_DATA
 
 	/* If this emitter version is no longer meant to be used, this option should be set.*/

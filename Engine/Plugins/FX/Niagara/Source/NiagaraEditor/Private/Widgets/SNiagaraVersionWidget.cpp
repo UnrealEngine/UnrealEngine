@@ -223,6 +223,7 @@ void SNiagaraVersionWidget::NotifyPostChange(const FPropertyChangedEvent& Proper
 	ObjectData->GetUpdateScriptExecutionType() = VersionMetadata->UpdateScriptExecution;
 	ObjectData->GetScriptAsset() = VersionMetadata->ScriptAsset;
 	ObjectData->GetPythonUpdateScript() = VersionMetadata->PythonUpdateScript;
+	ObjectData->GetUpdateUtilityClass() = VersionMetadata->UpdateUtilityClass;
 
 	if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UNiagaraVersionMetaData, bIsExposedVersion) && VersionMetadata->bIsExposedVersion)
 	{
@@ -448,6 +449,7 @@ void SNiagaraVersionWidget::VersionInListSelected(FNiagaraAssetVersion InSelecte
 	VersionMetadata->UpdateScriptExecution = ObjectData->GetUpdateScriptExecutionType();
 	VersionMetadata->ScriptAsset = ObjectData->GetScriptAsset();
 	VersionMetadata->PythonUpdateScript = ObjectData->GetPythonUpdateScript();
+	VersionMetadata->UpdateUtilityClass = ObjectData->GetUpdateUtilityClass();
 
 	VersionSettingsDetails->SetObject(VersionMetadata, true);
 }

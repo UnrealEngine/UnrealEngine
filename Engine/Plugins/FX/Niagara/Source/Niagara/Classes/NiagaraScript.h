@@ -22,6 +22,7 @@
 
 #include "NiagaraScript.generated.h"
 
+class UNiagaraVersionUpgradeBase;
 struct FAppendToClassSchemaContext;
 class UNiagaraDataInterface;
 class FNiagaraCompileRequestDataBase;
@@ -668,7 +669,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = Script)
 	TObjectPtr<UNiagaraScript> DeprecationRecommendation;
 
-	/* If true then a python script will be executed when changing from this script to the selected deprectation recommendation. This allows the current script to transfer its inputs to the new script. */
+	/* If true then a python script will be executed when changing from this script to the selected deprecation recommendation. This allows the current script to transfer its inputs to the new script. */
 	UPROPERTY(EditAnywhere, Category = Script)
 	bool bUsePythonScriptConversion = false;
 
@@ -684,8 +685,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = Script, meta=(EditCondition="bUsePythonScriptConversion && ConversionScriptExecution == ENiagaraPythonUpdateScriptReference::ScriptAsset", EditConditionHides))
 	FFilePath ConversionScriptAsset;
 
-	/* Custom logic to convert the contents of an existing script assignment to this script.*/
-	UPROPERTY(EditAnywhere, Category = Script, meta=(EditCondition="!bUsePythonScriptConversion", EditConditionHides))
+	/* Custom logic to convert the contents of an existing script assignment to this script. Will also be used as a fallback if a python script is configured but the environment doesn't allow executing python scripts. */
+	UPROPERTY(EditAnywhere, Category = Script)
 	TSubclassOf<UNiagaraConvertInPlaceUtilityBase> ConversionUtility;
 
 	/** Is this script experimental and less supported? */
@@ -753,6 +754,10 @@ public:
 	/** Asset reference to a python script to run when updating to this script version. */
 	UPROPERTY()
 	FFilePath ScriptAsset;
+
+	/* Custom logic to convert the contents of an existing script assignment to this script.*/
+	UPROPERTY()
+	TSubclassOf<UNiagaraVersionUpgradeBase> UpdateUtilityClass;
 
 	/** Subscriptions to parameter definitions for this script version */
 	UPROPERTY()

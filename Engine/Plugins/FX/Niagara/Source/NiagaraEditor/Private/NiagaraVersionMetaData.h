@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 
 #include "NiagaraTypes.h"
+#include "NiagaraVersionUpgradeBase.h"
 #include "Engine/EngineTypes.h"
 #include "UObject/Object.h"
 #include "NiagaraVersionMetaData.generated.h"
@@ -52,4 +53,8 @@ public:
 	/** Asset reference to a python script to run when updating to this script version. */
 	UPROPERTY(EditAnywhere, Category="Scripting", meta=(EditCondition="UpdateScriptExecution == ENiagaraPythonUpdateScriptReference::ScriptAsset"))
 	FFilePath ScriptAsset;
+
+	/* Custom logic class to convert between version. Will also be used as fallback when no python script is assigned or the python runtime is unavailable. Needs to be a subclass of UNiagaraVersionUpgradeBase.*/
+	UPROPERTY(EditAnywhere, Category="Scripting")
+	TSubclassOf<UNiagaraVersionUpgradeBase> UpdateUtilityClass;
 };

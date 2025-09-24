@@ -7,6 +7,7 @@
 #include "EdGraphSchema_Niagara.h"
 #include "Editor.h"
 #include "INiagaraEditorTypeUtilities.h"
+#include "IPythonScriptPlugin.h"
 #include "NiagaraAnalytics.h"
 #include "NiagaraClipboard.h"
 #include "NiagaraConstants.h"
@@ -2905,32 +2906,9 @@ void UNiagaraStackFunctionInput::ReassignDynamicInputScript(UNiagaraScript* Dyna
 
 		InputValues.DynamicNode->MarkNodeRequiresSynchronization(TEXT("Dynamic input script reassigned."), true);
 		RefreshChildren();
-		
-		if (NewScriptData->ConversionUtility != nullptr && OldClipboardContent != nullptr)
-		{
-			UNiagaraConvertInPlaceUtilityBase* ConversionUtility = NewObject< UNiagaraConvertInPlaceUtilityBase>(GetTransientPackage(), NewScriptData->ConversionUtility);
 
-			UNiagaraClipboardContent* NewClipboardContent = UNiagaraClipboardContent::Create();
-			Copy(NewClipboardContent);
-			TArray<UNiagaraStackScriptHierarchyRoot*> DynamicInputRoots;
-			GetUnfilteredChildrenOfType(DynamicInputRoots);
-
-			if (ConversionUtility && DynamicInputRoots.Num() == 1)
-			{
-				FText ConvertMessage;
-				bool bConverted = ConversionUtility->Convert(OldScript, OldClipboardContent, DynamicInputScript, DynamicInputRoots[0], NewClipboardContent, InputValues.DynamicNode.Get(), ConvertMessage);
-				if (!ConvertMessage.IsEmptyOrWhitespace())
-				{
-					// Notify the end-user about the convert message, but continue the process as they could always undo.
-					FNotificationInfo Msg(FText::Format(LOCTEXT("FixConvertInPlace", "Conversion Note: {0}"), ConvertMessage));
-					Msg.ExpireDuration = 5.0f;
-					Msg.bFireAndForget = true;
-					Msg.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Note"));
-					FSlateNotificationManager::Get().AddNotification(Msg);
-				}
-			}
-		}
-		else if (NewScriptData && OldScriptData && OldScriptData->bUsePythonScriptConversion && OldClipboardContent != nullptr)
+		bool bIsPythonAvailable = IPythonScriptPlugin::Get()->IsPythonAvailable();
+		if (OldScriptData->bUsePythonScriptConversion && bIsPythonAvailable && OldClipboardContent != nullptr)
 		{
 			UNiagaraClipboardContent* NewClipboardContent = UNiagaraClipboardContent::Create();
 			UNiagaraClipboardContent* NewPythonContent = nullptr;
@@ -2954,6 +2932,40 @@ void UNiagaraStackFunctionInput::ReassignDynamicInputScript(UNiagaraScript* Dyna
 					InputValues.DynamicNode->PythonUpgradeScriptWarnings = Warnings.ToString();
 				}
 			}			
+		}
+		else if (NewScriptData->ConversionUtility != nullptr && OldClipboardContent != nullptr)
+		{
+			UNiagaraConvertInPlaceUtilityBase* ConversionUtility = NewScriptData->ConversionUtility.GetDefaultObject();
+
+			UNiagaraClipboardContent* NewClipboardContent = UNiagaraClipboardContent::Create();
+			Copy(NewClipboardContent);
+			TArray<UNiagaraStackScriptHierarchyRoot*> DynamicInputRoots;
+			GetUnfilteredChildrenOfType(DynamicInputRoots);
+
+			if (ConversionUtility && DynamicInputRoots.Num() == 1)
+			{
+				FText ConvertMessage;
+				if (ConversionUtility->UsesLegacyConversion())
+				{
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					ConversionUtility->Convert(OldScript, OldClipboardContent, DynamicInputScript, DynamicInputRoots[0], NewClipboardContent, InputValues.DynamicNode.Get(), ConvertMessage);
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				}
+				else if (ConversionUtility->ConvertInputs(OldScript, OldClipboardContent, DynamicInputScript, NewClipboardContent, ConvertMessage))
+				{
+					Paste(NewClipboardContent, ConvertMessage);
+				}
+				
+				if (!ConvertMessage.IsEmptyOrWhitespace())
+				{
+					// Notify the end-user about the convert message, but continue the process as they could always undo.
+					FNotificationInfo Msg(FText::Format(LOCTEXT("FixConvertInPlace", "Conversion Note: {0}"), ConvertMessage));
+					Msg.ExpireDuration = 5.0f;
+					Msg.bFireAndForget = true;
+					Msg.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Note"));
+					FSlateNotificationManager::Get().AddNotification(Msg);
+				}
+			}
 		}
 	}
 }
