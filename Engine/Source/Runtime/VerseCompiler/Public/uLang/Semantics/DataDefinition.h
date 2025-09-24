@@ -158,6 +158,8 @@ public:
 
     UE_API virtual bool IsPersistenceCompatConstraint() const override;
 
+    virtual bool IsProductCompatConstraint() const override { return false; }
+
     SClassVarAccessorFunctions _OptionalAccessors;
     UE_API bool CanHaveCustomAccessors() const;
 

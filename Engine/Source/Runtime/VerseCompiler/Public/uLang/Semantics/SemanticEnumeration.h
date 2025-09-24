@@ -47,6 +47,8 @@ public:
     UE_API CExprEnumLiteral* GetIrNode(bool bForce = false) const;
 
     UE_API virtual bool IsPersistenceCompatConstraint() const override;
+
+    virtual bool IsProductCompatConstraint() const override { return false; }
 };
 
 
@@ -94,6 +96,8 @@ public:
     virtual const CLogicalScope* DefinitionAsLogicalScopeNullable() const override { return this; }
 
     virtual bool IsPersistenceCompatConstraint() const override { return IsPersistable(); }
+
+    virtual bool IsProductCompatConstraint() const override { return false; }
 
     bool IsOpen() const { return GetOpenness() == EEnumOpenness::Open; }
     bool IsClosed() const { return GetOpenness() == EEnumOpenness::Closed; }

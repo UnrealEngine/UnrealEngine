@@ -239,12 +239,17 @@ public:
 
     UE_API TArray<TSRef<CExpressionBase>> FindMembersWithPredictsAttribute(bool bIncludeSupers = false) const;
 
-    UE_API bool IsPersistenceCompatConstraint() const override { return _bPersistenceCompatConstraint; }
+    bool IsPersistenceCompatConstraint() const override { return _bPersistenceCompatConstraint; }
 
     UE_API void MarkPersistenceCompatConstraint() const;
 
+    bool IsProductCompatConstraint() const override { return _bProductCompatConstraint; }
+
+    UE_API void MarkProductCompatConstraint() const;
+
 private:
     mutable bool _bPersistenceCompatConstraint{false};
+    mutable bool _bProductCompatConstraint{false};
 };
 
 class CInstantiatedClass : public CInstantiatedType

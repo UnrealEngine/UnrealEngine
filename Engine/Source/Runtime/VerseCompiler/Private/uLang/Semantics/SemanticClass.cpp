@@ -463,6 +463,19 @@ void CClassDefinition::MarkPersistenceCompatConstraint() const
     }
 }
 
+void CClassDefinition::MarkProductCompatConstraint() const
+{
+    if (IsProductCompatConstraint())
+    {
+        return;
+    }
+    _bProductCompatConstraint = true;
+    if (const CModule* EnclosingModule = _EnclosingScope.GetModule())
+    {
+        EnclosingModule->MarkProductCompatConstraint();
+    }
+}
+
 const CNormalType& CInstantiatedClass::CreateNormalType() const
 {
     if (CClass* InstClass = InstantiateClass(*_Class, GetPolarity(), GetSubstitutions()))

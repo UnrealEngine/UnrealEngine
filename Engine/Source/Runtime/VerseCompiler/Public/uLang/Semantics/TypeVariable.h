@@ -83,6 +83,8 @@ public:
 
     virtual bool IsPersistenceCompatConstraint() const override { return false; }
 
+    virtual bool IsProductCompatConstraint() const override { return false; }
+
     virtual bool IsPersistable() const override { return false; }
 
     virtual bool IsExplicitlyCastable() const override

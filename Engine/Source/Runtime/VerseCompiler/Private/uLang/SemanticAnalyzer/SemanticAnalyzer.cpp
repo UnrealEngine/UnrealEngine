@@ -2188,24 +2188,31 @@ public:
         }
     }
 
-    void AnalyzeNonPersistableCompatConstraints(const CClassDefinition& Class, const CClassDefinition& CompatConstraintClass)
+    void AnalyzeProductCompatConstraints(const CClassDefinition& Class, const CClassDefinition& CompatConstraintClass)
     {
         if (SemanticTypeUtils::IsProductType(&CompatConstraintClass, GetPackage(CompatConstraintClass)->_UploadedAtFNVersion))
         {
-            EPackageRole CompatConstraintRole = GetConstraintPackageRole(CompatConstraintClass);
             if (!SemanticTypeUtils::IsProductType(&Class, GetPackage(Class)->_UploadedAtFNVersion))
             {
+                CUTF8String MissingProduct = Class.GetScopePath('/', CScope::EPathMode::PackageRelative);
+                _Diagnostics->AppendMissingProduct(MissingProduct);
                 AppendGlitch(
                     *Class.GetAstNode(),
-                    GetCompatRequirementValueDiagnostic(CompatConstraintRole),
-                    "The published definition is a concrete product subclass, but this definition is not a product subclass. Removal of a concrete product subclass is not backwards compatible.");
+                    EDiagnostic::WarnSemantic_MissingProductDefinition,
+                    CUTF8String(
+                        "The published definition %s is a concrete product subclass, but this definition is not a product subclass. The product %s has been effectively removed.",
+                        GetQualifiedNameString(CompatConstraintClass).AsCString(),
+                        MissingProduct.AsCString()));
             }
-            if (CompatConstraintClass.IsExplicitlyConcrete() && !Class.IsExplicitlyConcrete())
+            else if (CompatConstraintClass.IsExplicitlyConcrete() && !Class.IsExplicitlyConcrete())
             {
+                _Diagnostics->AppendMissingProduct(Class.GetScopePath('/', CScope::EPathMode::PackageRelative));
                 AppendGlitch(
                     *Class.GetAstNode(),
-                    GetCompatRequirementValueDiagnostic(CompatConstraintRole),
-                    "The published definition is a concrete product subclass, but this definition is not concrete. Removing `concrete` from a product subclass is not backwards compatible.");
+                    EDiagnostic::WarnSemantic_MissingProductDefinition,
+                    CUTF8String(
+                        "The published definition %s is a concrete product subclass, but this definition is not concrete. Removing `concrete` from a product subclass effectively removes the product.",
+                        GetQualifiedNameString(CompatConstraintClass).AsCString()));
             }
         }
     }
@@ -2215,10 +2222,11 @@ public:
     {
         EPackageRole CompatConstraintRole = GetConstraintPackageRole(CompatConstraintClass);
 
-        if (CompatConstraintRole == EPackageRole::PersistenceCompatConstraint && !CompatConstraintClass.IsPersistable())
+        if (CompatConstraintRole == EPackageRole::PersistenceCompatConstraint &&
+            !CompatConstraintClass.IsPersistenceCompatConstraint() &&
+            CompatConstraintClass.IsProductCompatConstraint())
         {
-            AnalyzeNonPersistableCompatConstraints(Class, CompatConstraintClass);
-            return;
+            AnalyzeProductCompatConstraints(Class, CompatConstraintClass);
         }
 
         AnalyzeCompatConstraintScope(CompatConstraintClass);
@@ -2733,7 +2741,8 @@ public:
             if (const CDefinition* Definition = CompatConstraintDefinition->GetConstrainedDefinition())
             {
                 TGuardValue<CAstPackage*> PackageContextGuard(_Context._Package, Definition->_EnclosingScope.GetPackage());
-                if (CompatConstraintDefinition->IsPersistenceCompatConstraint())
+                if (CompatConstraintDefinition->IsPersistenceCompatConstraint() ||
+                    CompatConstraintDefinition->IsProductCompatConstraint())
                 {
                     SAccessibilityScope CompatConstraintAccessibilityScope = GetRemappedAccessibilityScope(*CompatConstraintDefinition);
                     AnalyzeDefinitionCompatConstraints(
@@ -2744,7 +2753,7 @@ public:
                 else if (GetConstraintPackageRole(*CompatConstraintDefinition) == EPackageRole::GeneralCompatConstraint)
                 {
                     SAccessibilityScope CompatConstraintAccessibilityScope = GetRemappedAccessibilityScope(*CompatConstraintDefinition);
-                    if (CompatConstraintAccessibilityScope.IsVisibleInDigest(SDigestScope{.bEpicInternal=true}))
+                    if (CompatConstraintAccessibilityScope.IsVisibleInDigest(SDigestScope{.bEpicInternal = true}))
                     {
                         AnalyzeDefinitionCompatConstraints(
                             *Definition,
@@ -3270,15 +3279,54 @@ public:
         {
             EnqueueDeferredTask(Deferred_ValidateAttributes, [this, &ConstrainedDefinitionScope, CompatConstraintDefinition]
             {
-                if (CompatConstraintDefinition->IsPersistenceCompatConstraint() ||
-                    GetConstraintPackageRole(*CompatConstraintDefinition) == EPackageRole::GeneralCompatConstraint)
-                {
+                auto AppendMissingDefinitionGlitch = [&] {
                     AppendGlitch(
                         GetErrorAstNodeForScope(ConstrainedDefinitionScope),
                         GetCompatRequirementMissingDiagnostic(GetConstraintPackageRole(*CompatConstraintDefinition)),
                         CUTF8String(
                             "Missing definition in source package that corresponds to published definition %s.",
                             GetQualifiedNameString(*CompatConstraintDefinition).AsCString()));
+                };
+                EPackageRole CompatConstraintRole = GetConstraintPackageRole(*CompatConstraintDefinition);
+                if (CompatConstraintRole == EPackageRole::PersistenceCompatConstraint)
+                {
+                    if (CompatConstraintDefinition->IsPersistenceCompatConstraint())
+                    {
+                        AppendMissingDefinitionGlitch();
+                    }
+                    else if (CompatConstraintDefinition->IsProductCompatConstraint())
+                    {
+                        if (const CLogicalScope* Scope = CompatConstraintDefinition->DefinitionAsLogicalScopeNullable())
+                        {
+                            Scope->IterateRecurseLogicalScopes([&](const CLogicalScope& Scope) {
+                                const CDefinition* Definition = Scope.ScopeAsDefinition();
+                                if (!Definition)
+                                {
+                                    return EVisitResult::Continue;
+                                }
+                                const CClassDefinition* ClassDefinition = Definition->AsNullable<CClassDefinition>();
+                                if (!ClassDefinition)
+                                {
+                                    return EVisitResult::Continue;
+                                }
+                                if (ClassDefinition->IsProductCompatConstraint())
+                                {
+                                    _Diagnostics->AppendMissingProduct(ClassDefinition->GetScopePath('/', CScope::EPathMode::PackageRelative));
+                                    AppendGlitch(
+                                        GetErrorAstNodeForScope(ConstrainedDefinitionScope),
+                                        EDiagnostic::WarnSemantic_MissingProductDefinition,
+                                        CUTF8String(
+                                            "Missing product definition in source package that corresponds to published definition %s.",
+                                            GetQualifiedNameString(*ClassDefinition).AsCString()));
+                                }
+                                return EVisitResult::SkipChildren;
+                            });
+                        }
+                    }
+                }
+                else
+                {
+                    AppendMissingDefinitionGlitch();
                 }
             });
         }
@@ -3288,6 +3336,7 @@ public:
             EnqueueDeferredTask(Deferred_ValidateAttributes, [this, &ConstrainedDefinitionScope, CompatConstraintDefinition, FormattedDefinitionList]
             {
                 if (CompatConstraintDefinition->IsPersistenceCompatConstraint() ||
+                    CompatConstraintDefinition->IsProductCompatConstraint() ||
                     GetConstraintPackageRole(*CompatConstraintDefinition) == EPackageRole::GeneralCompatConstraint)
                 {
                     // Produce an error if it's ambiguous which overload this definition constrains.
@@ -5360,7 +5409,7 @@ private:
 
                 if (bClassIsConcrete && SemanticTypeUtils::IsProductType(Class, _Context._Package->_UploadedAtFNVersion))
                 {
-                    Class->_Definition->MarkPersistenceCompatConstraint();
+                    Class->_Definition->MarkProductCompatConstraint();
                 }
 
                 if (Class->IsAbstract())

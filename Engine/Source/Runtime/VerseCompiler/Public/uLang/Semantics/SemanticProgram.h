@@ -134,11 +134,16 @@ public:
 
     virtual bool IsPersistenceCompatConstraint() const override { return _bPersistenceCompatConstraint; }
 
+    UE_API void MarkProductCompatConstraint() const;
+
+    virtual bool IsProductCompatConstraint() const override { return _bProductCompatConstraint; }
+
 private:
     // The partial modules that make up this module (in 99% of cases there will be just one)
     PartArray _Parts;
 
-    mutable bool _bPersistenceCompatConstraint{ false };
+    mutable bool _bPersistenceCompatConstraint{false};
+    mutable bool _bProductCompatConstraint{false};
 };
 
 /**

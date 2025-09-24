@@ -71,6 +71,22 @@ void CModule::MarkPersistenceCompatConstraint() const
     }
 }
 
+void CModule::MarkProductCompatConstraint() const
+{
+    if (IsProductCompatConstraint())
+    {
+        return;
+    }
+    _bProductCompatConstraint = true;
+    if (_Parent)
+    {
+        if (const CModule* ParentModule = _Parent->GetModule())
+        {
+            ParentModule->MarkProductCompatConstraint();
+        }
+    }
+}
+
 SmallDefinitionArray CModule::FindDefinitions(const CSymbol& Name, EMemberOrigin Origin, const SQualifier& Qualifier, const CAstPackage* ContextPackage, VisitStampType VisitStamp) const
 {
     SmallDefinitionArray Definitions = CLogicalScope::FindDefinitions(Name, Origin, Qualifier, ContextPackage, VisitStamp);

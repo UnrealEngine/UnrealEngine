@@ -201,6 +201,8 @@ public:
 
     virtual bool IsPersistenceCompatConstraint() const override { return false; }
 
+    virtual bool IsProductCompatConstraint() const override { return false; }
+
     virtual CCaptureScope* GetParentCaptureScope() const override
     {
         return _EnclosingScope.GetCaptureScope();
