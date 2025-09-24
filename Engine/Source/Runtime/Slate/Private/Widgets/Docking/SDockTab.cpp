@@ -75,6 +75,11 @@ FReply SDockTab::OnMouseButtonDoubleClick( const FGeometry& MyGeometry, const FP
 
 FReply SDockTab::OnDragDetected( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent  )
 {
+	if (IsTabLocked())
+	{
+		return FReply::Unhandled();
+	}
+
 	// Need to remember where within a tab we grabbed
 	const FVector2D TabGrabOffset = MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() );
 	const FVector2D TabSize = MyGeometry.GetLocalSize();
@@ -988,7 +993,7 @@ EVisibility SDockTab::HandleIsCloseButtonVisible() const
 	TSharedPtr<FTabManager> Manager = MyTabManager.Pin();
 	const bool bIsVisibled = IsHovered() || IsForeground();
 	const bool bIsTabCloseable = Manager == nullptr || Manager->IsTabCloseable(SharedThis(this));
-	return bCanEverClose && bIsVisibled && bIsTabCloseable ? EVisibility::Visible : EVisibility::Hidden;
+	return bCanEverClose && !IsTabLocked() && bIsVisibled && bIsTabCloseable ? EVisibility::Visible : EVisibility::Hidden;
 }
 
 TOptional<FVector2D> SDockTab::GetTabIconSize() const
@@ -997,6 +1002,11 @@ TOptional<FVector2D> SDockTab::GetTabIconSize() const
 }
 
 bool SDockTab::CanCloseTab() const
+{
+	return CanCloseTab(false);
+}
+
+bool SDockTab::CanCloseTab(bool bIgnoreLockedTabs) const
 {
 	// Check the below conditions separately and early out to prevent the OnCanCloseTab delegate
 	// from being called if we already know we cannot close the tab.
@@ -1011,7 +1021,15 @@ bool SDockTab::CanCloseTab() const
 	{
 		return false;
 	}
-	
+
+	if (!bIgnoreLockedTabs)
+	{
+		if (IsTabLocked())
+		{
+			return false;
+		}
+	}
+
 	if (OnCanCloseTab.IsBound() && !OnCanCloseTab.Execute())
 	{
 		return false;
@@ -1043,6 +1061,12 @@ bool SDockTab::RequestCloseTab()
 	}
 
 	return bCanCloseTabNow;
+}
+
+bool SDockTab::IsTabLocked() const
+{
+	const TSharedPtr<SDockingTabStack>& StackTab = GetParentDockTabStack();
+	return StackTab.IsValid() ? StackTab->IsTabLocked(SharedThis(this)) : false;
 }
 
 void SDockTab::PersistVisualState()

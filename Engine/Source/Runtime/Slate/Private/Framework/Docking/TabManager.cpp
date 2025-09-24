@@ -315,7 +315,14 @@ TSharedRef<FTabManager::FLayoutNode> FTabManager::FLayout::NewFromString_Helper(
 				TabAsJson->TryGetBoolField(TEXT("SidebarPinned"), bPinnedInSidebar);
 			}
 
-			NewStack->AddTab(TabId, TabStateFromString( TabAsJson->GetStringField(TEXT("TabState"))), SidebarLocationFromString(SidebarLocation), SidebarSizeCoefficient, bPinnedInSidebar);
+			bool bLockedInPlace = true;
+			TOptional<bool> bLockedInPlaceOptional = TOptional<bool>();
+			if (TabAsJson->TryGetBoolField(TEXT("LockedInPlace"), bLockedInPlace))
+			{
+				bLockedInPlaceOptional = bLockedInPlace;
+			}
+
+			NewStack->AddTab(TabId, TabStateFromString( TabAsJson->GetStringField(TEXT("TabState"))), SidebarLocationFromString(SidebarLocation), SidebarSizeCoefficient, bPinnedInSidebar, bLockedInPlaceOptional);
 		}
 		return NewStack;
 	}
@@ -486,6 +493,12 @@ TSharedRef<FJsonObject> FTabManager::FLayout::PersistToString_Helper(const TShar
 					TabAsJson->SetStringField(TEXT("SidebarLocation"), StringFromSidebarLocation(Tab.SidebarLocation));
 					TabAsJson->SetNumberField(TEXT("SidebarCoeff"), Tab.SidebarSizeCoefficient);
 					TabAsJson->SetBoolField(TEXT("SidebarPinned"), Tab.bPinnedInSidebar);
+				}
+
+				// Save it only if set
+				if (Tab.bIsLockedInPlace.IsSet())
+				{
+					TabAsJson->SetBoolField("LockedInPlace", Tab.bIsLockedInPlace.GetValue());
 				}
 
 				TabsAsJson.Add( MakeShareable( new FJsonValueObject(TabAsJson) ) );
@@ -1790,12 +1803,13 @@ TSharedPtr<SDockingNode> FTabManager::RestoreArea_Helper(const TSharedRef<FLayou
 			NewStackWidget->SetSizeCoefficient(LayoutNode->GetSizeCoefficient());
 		}
 		// Open Tabs
-		for (const FTab& SomeTab : NodeAsStack->Tabs)
+		for (FTab& SomeTab : NodeAsStack->Tabs)
 		{
 			if ((SomeTab.TabState == ETabState::OpenedTab || SomeTab.TabState == ETabState::SidebarTab) && IsValidTabForSpawning(SomeTab))
 			{
 				const bool bCanUnrecognizedTabBeNullptr = true;
 				const TSharedPtr<SDockTab> NewTabWidget = SpawnTab(SomeTab.TabId, ParentWindow, bCanUnrecognizedTabBeNullptr);
+				TSharedPtr<FTabSpawnerEntry> Spawner = FindTabSpawnerFor(SomeTab.TabId.TabType);
 
 				if (NewTabWidget.IsValid())
 				{
@@ -1810,6 +1824,13 @@ TSharedPtr<SDockingNode> FTabManager::RestoreArea_Helper(const TSharedRef<FLayou
 					{
 						NewStackWidget = SNew(SDockingTabStack, NodeAsStack.ToSharedRef());
 						NewStackWidget->SetSizeCoefficient(LayoutNode->GetSizeCoefficient());
+					}
+
+					// If the config didn't have a locked state saved check if the spawner one is set and use that one instead
+					// The config have priority over the Spawner one since it should be used as a default value
+					if (!SomeTab.bIsLockedInPlace.IsSet() && Spawner->bIsLocked.IsSet())
+					{
+						NewStackWidget->SetTabLocked(NewTabWidget.ToSharedRef(), Spawner->bIsLocked.GetValue());
 					}
 
 					if (SomeTab.TabState == ETabState::OpenedTab)
@@ -2642,7 +2663,7 @@ bool FTabManager::CanCloseManager( const TSet< TSharedRef<SDockTab> >& TabsToIgn
 			bCanCloseManager =
 				TabsToIgnore.Contains( AreasTabs[TabIndex] ) ||
 				AreasTabs[TabIndex]->GetTabRole() != ETabRole::MajorTab ||
-				AreasTabs[TabIndex]->CanCloseTab();
+				AreasTabs[TabIndex]->CanCloseTab(/** Ignore locked tabs */ true);
 		}		
 	}
 
