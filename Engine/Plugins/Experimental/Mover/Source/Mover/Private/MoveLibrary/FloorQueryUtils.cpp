@@ -18,7 +18,7 @@ namespace UE::FloorQueryUtility
 	const float SWEEP_EDGE_REJECT_DISTANCE = 0.15f;
 }
 
-void UFloorQueryUtils::FindFloor(const FMovingComponentSet& MovingComps, float FloorSweepDistance, float MaxWalkSlopeCosine, const FVector& Location, FFloorCheckResult& OutFloorResult)
+void UFloorQueryUtils::FindFloor(const FMovingComponentSet& MovingComps, float FloorSweepDistance, float MaxWalkSlopeCosine, bool bUseFlatBaseForFloorChecks, const FVector& Location, FFloorCheckResult& OutFloorResult)
 {
 	if (!MovingComps.UpdatedComponent->IsQueryCollisionEnabled())
 	{
@@ -28,10 +28,10 @@ void UFloorQueryUtils::FindFloor(const FMovingComponentSet& MovingComps, float F
 
 	// Sweep for the floor
 	// TODO: Might need to plug in a different value for LineTraceDistance - using the same value as FloorSweepDistance for now - function takes both so we can plug in different values if needed
-	ComputeFloorDist(MovingComps,FloorSweepDistance, FloorSweepDistance, MaxWalkSlopeCosine, Location, OutFloorResult);
+	ComputeFloorDist(MovingComps,FloorSweepDistance, FloorSweepDistance, MaxWalkSlopeCosine, Location, bUseFlatBaseForFloorChecks, OutFloorResult);
 }
 
-void UFloorQueryUtils::ComputeFloorDist(const FMovingComponentSet& MovingComps, float LineTraceDistance, float FloorSweepDistance, float MaxWalkSlopeCosine, const FVector& Location, FFloorCheckResult& OutFloorResult)
+void UFloorQueryUtils::ComputeFloorDist(const FMovingComponentSet& MovingComps, float LineTraceDistance, float FloorSweepDistance, float MaxWalkSlopeCosine, const FVector& Location, bool bUseFlatBaseForFloorChecks, FFloorCheckResult& OutFloorResult)
 {
 	OutFloorResult.Clear();
 
@@ -63,7 +63,7 @@ void UFloorQueryUtils::ComputeFloorDist(const FMovingComponentSet& MovingComps, 
 
 		FHitResult Hit(1.f);
 		FVector SweepDirection = UpDirection * -TraceDist;
-		bBlockingHit = FloorSweepTest(MovingComps, Hit, Location, Location + SweepDirection, CollisionChannel, CapsuleShape, QueryParams, ResponseParam);
+		bBlockingHit = FloorSweepTest(MovingComps, Hit, Location, Location + SweepDirection, CollisionChannel, CapsuleShape, QueryParams, ResponseParam, bUseFlatBaseForFloorChecks);
 
 		if (bBlockingHit)
 		{
@@ -82,7 +82,7 @@ void UFloorQueryUtils::ComputeFloorDist(const FMovingComponentSet& MovingComps, 
 					CapsuleShape.Capsule.HalfHeight = FMath::Max(PawnHalfHeight - ShrinkHeight, CapsuleShape.Capsule.Radius);
 					Hit.Reset(1.f, false);
 
-					bBlockingHit = FloorSweepTest(MovingComps, Hit, Location, Location + SweepDirection, CollisionChannel, CapsuleShape, QueryParams, ResponseParam);
+					bBlockingHit = FloorSweepTest(MovingComps, Hit, Location, Location + SweepDirection, CollisionChannel, CapsuleShape, QueryParams, ResponseParam, bUseFlatBaseForFloorChecks);
 				}
 			}
 
@@ -145,13 +145,42 @@ void UFloorQueryUtils::ComputeFloorDist(const FMovingComponentSet& MovingComps, 
 	OutFloorResult.bWalkableFloor = false;
 }
 
-bool UFloorQueryUtils::FloorSweepTest(const FMovingComponentSet& MovingComps, FHitResult& OutHit, const FVector& Start, const FVector& End, ECollisionChannel TraceChannel, const struct FCollisionShape& CollisionShape, const struct FCollisionQueryParams& Params, const struct FCollisionResponseParams& ResponseParam)
+bool UFloorQueryUtils::FloorSweepTest(const FMovingComponentSet& MovingComps, FHitResult& OutHit, const FVector& Start, const FVector& End, ECollisionChannel TraceChannel, const struct FCollisionShape& CollisionShape, const struct FCollisionQueryParams& Params, const struct FCollisionResponseParams& ResponseParam, bool bUseFlatBaseForFloorChecks)
 {
+	const FVector DirAwayFromFloor = (Start - End).GetSafeNormal();
+	if (!MovingComps.UpdatedPrimitive.IsValid() || !DirAwayFromFloor.IsNormalized())
+	{
+		return false;
+	}
+
+	UWorld* World = MovingComps.UpdatedPrimitive->GetWorld();
+
+	const FQuat UpDirOrientation = FRotationMatrix::MakeFromZX(DirAwayFromFloor, FVector::ForwardVector).ToQuat();
+
 	bool bBlockingHit = false;
 
-	if (MovingComps.UpdatedPrimitive.IsValid())
+	if (bUseFlatBaseForFloorChecks)
 	{
-		bBlockingHit = MovingComps.UpdatedPrimitive->GetWorld()->SweepSingleByChannel(OutHit, Start, End, MovingComps.UpdatedComponent->GetComponentRotation().Quaternion(), TraceChannel, CollisionShape, Params, ResponseParam);
+		// Test with a box that is enclosed by the capsule: 2 checks at different rotations to get a good approximation of a circular flat bottom.
+		const float CapsuleRadius = CollisionShape.GetCapsuleRadius();
+		const float CapsuleHeight = CollisionShape.GetCapsuleHalfHeight();
+		const FCollisionShape BoxShape = FCollisionShape::MakeBox(FVector(CapsuleRadius * 0.707f, CapsuleRadius * 0.707f, CapsuleHeight));
+
+		// First test with the box rotated so the corners are along the major axes (ie rotated 45 degrees).
+		const FQuat Rotate45LocalYaw = FQuat::MakeFromEuler(FVector(0.0f, 0.0f, 45.0f));
+
+		bBlockingHit = World->SweepSingleByChannel(OutHit, Start, End, UpDirOrientation * Rotate45LocalYaw, TraceChannel, BoxShape, Params, ResponseParam);
+
+		if (!bBlockingHit)
+		{
+			// Test again with the same box, not rotated.
+			OutHit.Reset(1.f, false);
+			bBlockingHit = World->SweepSingleByChannel(OutHit, Start, End, UpDirOrientation, TraceChannel, BoxShape, Params, ResponseParam);
+		}
+	}
+	else
+	{
+		bBlockingHit = World->SweepSingleByChannel(OutHit, Start, End, UpDirOrientation, TraceChannel, CollisionShape, Params, ResponseParam);
 	}
 
 	return bBlockingHit;
