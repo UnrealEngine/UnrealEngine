@@ -247,7 +247,7 @@ namespace UE::Interchange::Private
 			for (ufbx_material* Material: Mesh->materials)
 			{
 				const FString MaterialName = Parser.GetMaterialName(*Material).ToString();
-				const FString MaterialUid = UInterchangeShaderGraphNode::MakeNodeUid(*MaterialName);
+				const FString MaterialUid = Parser.GetMaterialUid(MaterialName);
 				MeshNode->SetSlotMaterialDependencyUid(MaterialName, MaterialUid);
 			}
 
