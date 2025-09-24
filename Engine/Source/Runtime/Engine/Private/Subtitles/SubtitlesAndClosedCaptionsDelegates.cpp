@@ -8,3 +8,13 @@ TDelegate<void(const FQueueSubtitleParameters&, const ESubtitleTiming)> FSubtitl
 TDelegate<bool(const FSubtitleAssetData&)> FSubtitlesAndClosedCaptionsDelegates::IsSubtitleActive;
 TDelegate<void(const FSubtitleAssetData&)> FSubtitlesAndClosedCaptionsDelegates::StopSubtitle;
 TDelegate<void()> FSubtitlesAndClosedCaptionsDelegates::StopAllSubtitles;
+
+#if WITH_EDITORONLY_DATA
+void USubtitleAssetUserData::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	for (FSubtitleAssetData& Subtitle : Subtitles)
+	{
+		Subtitle.bCanEditDuration = (Subtitle.SubtitleDurationType == ESubtitleDurationType::UseDurationProperty);
+	}
+}
+#endif // WITH_EDITORONLY_DATA
