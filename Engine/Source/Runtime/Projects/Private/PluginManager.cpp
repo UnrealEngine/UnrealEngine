@@ -62,7 +62,7 @@ void CheckForDeprecatedPlugin(FPlugin& Plugin)
 		UE_LOG(LogPluginManager, Display, TEXT("The Plugin %s has been marked deprecated for %s and will be removed soon. Please update your dependencies."), *Plugin.GetName(), *DeprecatedEngineVersion);
 	}
 }
-	
+
 TArray<FString> GetPluginPathsByEnv( const TCHAR* EnvVariable )
 {
 	TArray<FString> AdditionalPaths;
@@ -148,20 +148,20 @@ namespace PluginSystemDefs
 	}
 }
 
-/** 
- * Set of simple (ideally inlinable) helper methods intended to obscure how 
+/**
+ * Set of simple (ideally inlinable) helper methods intended to obscure how
  * `FDiscoveredPluginMap` is implemented (so that we can more easily change out it's type as needed).
- * 
- * Also dictates how we separate the one "offered"  plugin out from other versions of the same plugin 
+ *
+ * Also dictates how we separate the one "offered"  plugin out from other versions of the same plugin
  * (see DiscoveredPluginMapUtils::EInsertionType).
  */
 namespace DiscoveredPluginMapUtils
 {
 	using FDiscoveredPluginMap = TMap<FString, TArray<TSharedRef<FPlugin>>>; // intended to match FPluginManager::FDiscoveredPluginMap
 
-	/** 
+	/**
 	 * Given how UE is currently structured, we can only load/enable/display one plugin for any given name.
-	 * This enum is used to distinctualize how a plugin is handled -- should it be promoted as the one "offered" plugin, or supressed?
+	 * This enum is used to distinctualize how a plugin is handled -- should it be promoted as the one "offered" plugin, or suppressed?
 	 */
 	enum class EInsertionType
 	{
@@ -291,7 +291,7 @@ namespace DiscoveredPluginMapUtils
 		MapEntry.Insert(NewPlugin, FMath::Max(MapEntry.Num() - 1, 0));
 	}
 
-	/* 
+	/*
 	 * Adds the specified plugin to the map, blindly assuming that the specified plugin is not a duplicate already in the map.
 	 * NOTE: When specifying `EInsertionType::AsOfferedPlugin`, you're overridding the previous "offered" plugin of this name.
 	 */
@@ -327,10 +327,10 @@ namespace DiscoveredPluginMapUtils
 	/**
 	 * Given how UE is currently structured, we can only load/enable/display one plugin for a given name -- this is the "offered" plugin.
 	 * This method let's us swap out the current "offered" plugin with the one we specify.
-	 * 
+	 *
 	 * NOTE: This method assumes that the specified plugin pointer is already in the map under the specified name.
 	 * NOTE: After this method is ran the supplied TSharedRef<> is subject to change (use the returned value instead).
-	 * 
+	 *
 	 * @return Null if the promotion failed, otherwise returns a new TSharedRef<> referencing the plugin that `PluginPtr` was initially.
 	 */
 	static TSharedRef<FPlugin>* PromotePluginToOfferedVersion(FDiscoveredPluginMap& Map, TSharedRef<FPlugin>* PluginPtr)
@@ -570,7 +570,7 @@ void FPluginManager::RefreshPluginsList()
 		}
 	}
 
-	// With the map only containing what was already enabled, fill in the rest 
+	// With the map only containing what was already enabled, fill in the rest
 	// of the map (duplicate plugins are skipped using a check to the plugin's `FileName` -- see `CreatePluginObject()`)
 	ReadAllPlugins(AllPlugins, PluginDiscoveryPaths);
 
@@ -661,7 +661,7 @@ bool FPluginManager::AddToPluginsList(const FString& PluginFilename, FText* OutF
 		CreatePluginObject(PluginFilename, Descriptor, PluginType, NewPlugins, ChildPlugins);
 		ensureMsgf(ChildPlugins.Num() == 0, TEXT("AddToPluginsList does not allow plugins with bIsPluginExtension set to true. Plugin: %s"), *PluginFilename);
 		ensure(NewPlugins.Num() == 1);
-		
+
 		// Add the loaded plugin
 		TSharedRef<FPlugin>* NewPlugin = DiscoveredPluginMapUtils::FindPluginInMap(NewPlugins, PluginName);
 		if (ensure(NewPlugin))
@@ -804,7 +804,7 @@ void FPluginManager::ReadAllPlugins(FDiscoveredPluginMap& Plugins, const TSet<FS
 		}
 		{
 			FScopedSlowTask SlowTask_ReadEngine((float)EnginePluginDirs.Num());
-			
+
 			for (const FString& EnginePluginDir : EnginePluginDirs)
 			{
 				SlowTask_ReadEngine.EnterProgressFrame();
@@ -996,13 +996,13 @@ void FPluginManager::ReadAllPlugins(FDiscoveredPluginMap& Plugins, const TSet<FS
 										}
 									}
 								}
-							}							
+							}
 						};
 						MergePlatformArchitectureLists( ParentModule.PlatformArchitectureAllowList, ChildModule.PlatformArchitectureAllowList);
 						MergePlatformArchitectureLists( ParentModule.PlatformArchitectureDenyList, ChildModule.PlatformArchitectureDenyList);
 					}
 				}
-				
+
 				if (!bFound)
 				{
 					Parent->Descriptor.Modules.Add(ChildModule);
@@ -1118,14 +1118,14 @@ void FPluginManager::FindPluginsInDirectory(const FString& PluginsDirectory, TAr
 {
 	//
 	// Use our own custom file discovery method (over something like `IPlatformFile::IterateDirectoryRecursively()`)
-	// to find all the .uplugin files. We utilize optimizations that `IterateDirectoryRecursively()` cannot, because 
+	// to find all the .uplugin files. We utilize optimizations that `IterateDirectoryRecursively()` cannot, because
 	// we know once we find one .uplugin file that there shouldn't be anymore in the same folder hierarchy.
 	//
 
 	// Directory visitor which aborts iteration once it finds a single .uplugin file
 	class FFindPluginsInDirectory_Visitor : public IPlatformFile::FDirectoryVisitor
 	{
-	public:	
+	public:
 		FFindPluginsInDirectory_Visitor(TArray<FString>& OutSubDirectories)
 			: IPlatformFile::FDirectoryVisitor(EDirectoryVisitorFlags::ThreadSafe)
 			, SubDirectories(OutSubDirectories)
@@ -1200,7 +1200,7 @@ void FPluginManager::FindPluginsInDirectory(const FString& PluginsDirectory, TAr
 				PlatformFile.IterateDirectory(*DirectoriesToVisit[Index], Visitor);
 				if (!Visitor.FoundPluginFile.IsEmpty())
 				{
-					// Since we found a .uplugin, ignore sub-directories (stop from iterating deeper) -- 
+					// Since we found a .uplugin, ignore sub-directories (stop from iterating deeper) --
 					// there shouldn't be any other .uplugin files deeper.
 					// Also, disallow shrinking -- because we're trying to be fast and would rather skip mem reallocs.
 					OutDirectoriesToVisitNext.RemoveAt(StartingDirIndex, OutDirectoriesToVisitNext.Num() - StartingDirIndex, EAllowShrinking::No);
@@ -1211,7 +1211,7 @@ void FPluginManager::FindPluginsInDirectory(const FString& PluginsDirectory, TAr
 				}
 			},
 			EParallelForFlags::Unbalanced);
-		
+
 		// Adjust the scope of work done this frame, since we discovered more work
 		const int32 NewKnownUnitsOfWork = UnitsOfWorkTodoThisLoop + DirectoriesToVisitNext.Num();
 		SlowTask.CurrentFrameScope = (float)UnitsOfWorkTodoThisLoop * (TotalWorkRemaining / (float)NewKnownUnitsOfWork);
@@ -1222,7 +1222,7 @@ void FPluginManager::FindPluginsInDirectory(const FString& PluginsDirectory, TAr
 		for (TArray<FString>& Directories : DirectoriesToVisitNext)
 		{
 			DirectoriesToVisit.Append(MoveTemp(Directories));
-		}		
+		}
 	}
 }
 
@@ -1368,7 +1368,7 @@ static TUniquePtr<FTargetReceipt> FindMatchingTargetFile (const FString& Receipt
 {
 	FString DefaultEditorTarget;
 	GConfig->GetString(TEXT("/Script/BuildSettings.BuildSettings"), TEXT("DefaultEditorTarget"), DefaultEditorTarget, GEngineIni);
-	
+
 	TArray<FString> AllTargetFilesWithoutPath;
 	const FString ReceiptPath = FPaths::GetPath(ReceiptWildcard);
 	IFileManager::Get().FindFiles(AllTargetFilesWithoutPath, *ReceiptWildcard, true, false);
@@ -2063,7 +2063,7 @@ bool FPluginManager::ConfigureEnabledPlugins()
 
 		PluginsToConfigure.Empty();
 	}
-	else 
+	else
 	{
 		bHaveAllRequiredPlugins = true;
 	}
@@ -2166,7 +2166,7 @@ bool FPluginManager::GetCodePluginsForProject(const FProjectDescriptor* ProjectD
 		}
 	}
 
-	// Figure out which plugins have code 
+	// Figure out which plugins have code
 	bool bBuildDeveloperTools = (TargetType == EBuildTargetType::Editor || TargetType == EBuildTargetType::Program || (Configuration != EBuildConfiguration::Test && Configuration != EBuildConfiguration::Shipping));
 	bool bRequiresCookedData = (TargetType != EBuildTargetType::Editor);
 	for (const TPair<FString, FPlugin*>& Pair : EnabledPlugins)
@@ -2387,7 +2387,7 @@ bool FPluginManager::ConfigureEnabledPluginForTarget(const FPluginReferenceDescr
 			{
 				const FPluginReferenceDescriptor** Next = SeenPlugins.Find(Reference->Name);
 				// SeenPlugins[FIrstReference] == FirstReference, so stop when we reach that cycle. No other cycles are possible.
-				if (!Next || Reference == *Next) 
+				if (!Next || Reference == *Next)
 				{
 					break;
 				}
@@ -2745,7 +2745,7 @@ bool FPluginManager::TryLoadModulesForPlugin( const FPlugin& Plugin, const ELoad
 			{
 				FailureMessage = FText::Format( LOCTEXT("PluginModuleFailedToInitialize", "Plugin '{0}' failed to load because module '{1}' could not be initialized successfully after it was loaded."), PluginNameText, TextModuleName );
 			}
-			else 
+			else
 			{
 				ensure(0);	// If this goes off, the error handling code should be updated for the new enum values!
 				FailureMessage = FText::Format( LOCTEXT("PluginGenericLoadFailure", "Plugin '{0}' failed to load because module '{1}' could not be loaded for an unspecified reason.  This plugin's functionality will not be available.  Please report this error."), PluginNameText, TextModuleName );
@@ -2942,7 +2942,7 @@ void FPluginManager::GetLocalizationPathsForEnabledPlugins( TArray<FString>& Out
 		{
 			continue;
 		}
-		
+
 		PluginLocalizationUtils::GetLocalizationPathsForPlugin(*Plugin, OutLocResPaths);
 	}
 }
@@ -3495,7 +3495,7 @@ bool FPluginManager::TryMountExplicitlyLoadedPluginVersion(TSharedRef<FPlugin>* 
 			AddToModuleNameToPluginMap(*AllPlugins_PluginPtr);
 #endif //if WITH_EDITOR
 
-			// NOTE: This mutates what the passed `DescribedPlugin` pointer is referencing, which is why 
+			// NOTE: This mutates what the passed `DescribedPlugin` pointer is referencing, which is why
 			//       we re-assign it to the return value (to keep it referencing the same plugin)
 			AllPlugins_PluginPtr = DiscoveredPluginMapUtils::PromotePluginToOfferedVersion(AllPlugins, AllPlugins_PluginPtr);
 			if (ensure(AllPlugins_PluginPtr))
@@ -3523,7 +3523,7 @@ void FPluginManager::MountPluginFromExternalSource(const TSharedRef<FPlugin>& Pl
 	PluginsEnabledForTarget.Add(Plugin->GetName());
 
 	UE::PluginManager::Private::CheckForDeprecatedPlugin(*Plugin);
-	
+
 	// Mount the plugin content directory
 	const bool bHasContentOrVerse = (Plugin->CanContainContent() || Plugin->CanContainVerse()) && ensure(RegisterMountPointDelegate.IsBound());
 	if (bHasContentOrVerse)
@@ -3693,8 +3693,8 @@ bool FPluginManager::UnmountExplicitlyLoadedPlugin(const FString& PluginName, FT
 	}
 
 	// Actually unload all the plugin modules now that content unmount is finished
-	for (ELoadingPhase::Type LoadingPhase = (ELoadingPhase::Type)(ELoadingPhase::Max - 1); 
-		 LoadingPhase >= (ELoadingPhase::Type)0; 
+	for (ELoadingPhase::Type LoadingPhase = (ELoadingPhase::Type)(ELoadingPhase::Max - 1);
+		 LoadingPhase >= (ELoadingPhase::Type)0;
 		 LoadingPhase = (ELoadingPhase::Type)(LoadingPhase - 1))
 	{
 		if (LoadingPhase != ELoadingPhase::None)

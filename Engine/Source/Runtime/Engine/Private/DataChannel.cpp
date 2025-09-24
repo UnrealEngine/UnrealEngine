@@ -219,8 +219,8 @@ namespace DataChannelInternal
 	/** When enabled store all subobjects written into the bunch in the ReplicatedSubObjectsTracker array */
 	bool bTrackReplicatedSubObjects = false;
 
-	/** 
-	* This flag is true when an actor using the new subobject list is calling the legacy function to look for divergences between the old and new method. 
+	/**
+	* This flag is true when an actor using the new subobject list is calling the legacy function to look for divergences between the old and new method.
 	* This ensures that the subobjects replicated the old way are only collected and not replicated.
 	*/
 	bool bTestingLegacyMethodForComparison = false;
@@ -239,10 +239,10 @@ namespace DataChannelInternal
 
 		FString Describe(AActor* ReplicatedActor) const
 		{
-			return FString::Printf(TEXT("Subobject %s(%s)::%s [owner %s]"), 
-				*ReplicatedActor->GetName(), 
+			return FString::Printf(TEXT("Subobject %s(%s)::%s [owner %s]"),
+				*ReplicatedActor->GetName(),
                 ReplicatedActor->HasActorBegunPlay() ? TEXT("BegunPlay") : ReplicatedActor->IsActorBeginningPlay() ? TEXT("BeginningPlay") : TEXT("HasNotBegunPlay"),
-				*SubObject->GetName(),				
+				*SubObject->GetName(),
 				*GetPathNameSafe(SubObjectOwner));
 		}
 	};
@@ -256,13 +256,13 @@ namespace DataChannelInternal
 
     /**
 	* The subobjects actually replicated into the bunch.
-	* This list is static to prevent memory overhead on every actor channel. 
+	* This list is static to prevent memory overhead on every actor channel.
     * It is emptied at the end of every call to UActorChannel::ReplicateActor()
 	*/
 	TArray<FSubObjectReplicatedInfo> ReplicatedSubObjectsTracker;
 #endif
 
-	/** 
+	/**
 	* Temporary pointer to the NetworkSubsystem that gets set and released in ReplicateActor
 	* Prevents having to grab it for every unique subobject condition test.
 	*/
@@ -421,7 +421,7 @@ void UChannel::BeginDestroy()
 	{
 		ConditionalCleanUp(true, EChannelCloseReason::Destroyed);
 	}
-	
+
 	Super::BeginDestroy();
 }
 
@@ -463,7 +463,7 @@ bool UChannel::ReceivedAcks(EChannelCloseReason& OutCloseReason)
 	// Release all acknowledged outgoing queued bunches.
 	bool bCleanup = false;
 	EChannelCloseReason CloseReason = EChannelCloseReason::Destroyed;
-	
+
 	while( OutRec && OutRec->ReceivedAck )
 	{
 		if (OutRec->bOpen)
@@ -518,7 +518,7 @@ bool UChannel::ReceivedAcks(EChannelCloseReason& OutCloseReason)
 	if (OpenTemporary && OpenAcked)
 	{
 		// If this was a temporary channel we can close it now as we do not expect the other side to immediately close the temporary channel
-		UE_LOG(LogNetDormancy, Verbose, TEXT("ReceivedAcks: Cleaning up after close acked. CloseReason: %s %s"), LexToString(CloseReason), *Describe());		
+		UE_LOG(LogNetDormancy, Verbose, TEXT("ReceivedAcks: Cleaning up after close acked. CloseReason: %s %s"), LexToString(CloseReason), *Describe());
 
 		check(!OutRec);
 		ConditionalCleanUp(false, CloseReason);
@@ -527,7 +527,7 @@ bool UChannel::ReceivedAcks(EChannelCloseReason& OutCloseReason)
 	{
 		// If a close has been acknowledged in sequence, we're done.
 		// We leave it to the caller to cleanup non-temporary channels since we want to process incoming data on the channel contained in the same packet.
-		UE_LOG(LogNetDormancy, Verbose, TEXT("ReceivedAcks: Channel queued for cleaning up after close acked. CloseReason: %s %s"), LexToString(CloseReason), *Describe());		
+		UE_LOG(LogNetDormancy, Verbose, TEXT("ReceivedAcks: Channel queued for cleaning up after close acked. CloseReason: %s %s"), LexToString(CloseReason), *Describe());
 
 		check(!OutRec);
 		OutCloseReason = CloseReason;
@@ -708,7 +708,7 @@ void UChannel::ReceivedRawBunch( FInBunch & Bunch, bool & bOutSkipAck )
 		{
 			return;
 		}
-		
+
 		// Dispatch any waiting bunches.
 		while( InRec )
 		{
@@ -724,7 +724,7 @@ void UChannel::ReceivedRawBunch( FInBunch & Bunch, bool & bOutSkipAck )
 
 			// Removed from InRec, clear pointer to the rest of the chain before processing
 			Release->Next = nullptr;
-			
+
 			// Just keep a local copy of the bSkipAck flag, since these have already been acked and it doesn't make sense on this context
 			// Definitely want to warn when this happens, since it's really not possible
 			bool bLocalSkipAck = false;
@@ -759,7 +759,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 static void LogPartialBunch(const FString& Label, const FInBunch& UberBunch, const FInBunch& PartialBunch)
 {
 	// Don't want to call appMemcrc unless we need to
-	if (UE_LOG_ACTIVE(LogNetPartialBunch, Verbose)) 
+	if (UE_LOG_ACTIVE(LogNetPartialBunch, Verbose))
 	{
 		UE_LOG(LogNetPartialBunch, Verbose, TEXT("%s Channel: %d ChSequence: %d. NumBits Total: %" INT64_FMT ". NumBytes Left: %" INT64_FMT ". Rel: %d CRC 0x%X"), *Label, PartialBunch.ChIndex, PartialBunch.ChSequence, PartialBunch.GetNumBits(), UberBunch.GetBytesLeft(), UberBunch.bReliable, FCrc::MemCrc_DEPRECATED(PartialBunch.GetData(), PartialBunch.GetNumBytes()));
 	}
@@ -771,7 +771,7 @@ bool UChannel::ReceivedNextBunch( FInBunch & Bunch, bool & bOutSkipAck )
 	//	-We know this is in order if reliable
 	//	-We dont know if this is partial or not
 	// If its not a partial bunch, of it completes a partial bunch, we can call ReceivedSequencedBunch to actually handle it
-	
+
 	// Note this bunch's retirement.
 	if ( Bunch.bReliable )
 	{
@@ -812,15 +812,15 @@ bool UChannel::ReceivedNextBunch( FInBunch & Bunch, bool & bOutSkipAck )
 					// We didn't complete the last partial bunch - this isn't fatal since they can be unreliable, but may want to log it.
 					UE_LOG(LogNetPartialBunch, Verbose, TEXT("Incomplete partial bunch. Channel: %d ChSequence: %d"), InPartialBunch->ChIndex, InPartialBunch->ChSequence);
 				}
-				
+
 				delete InPartialBunch;
 				InPartialBunch = NULL;
 			}
 
 			InPartialBunch = new FInBunch(Bunch, false);
-			
+
 			if ( InPartialBunch!=nullptr )
-			{		
+			{
 				if ( !Bunch.bHasPackageMapExports && Bunch.GetBitsLeft() > 0 )
 				{
 					// If we're an extensions bunch, we're not byte aligned
@@ -927,7 +927,7 @@ bool UChannel::ReceivedNextBunch( FInBunch & Bunch, bool & bOutSkipAck )
 
 				// We shouldn't hit this path on 100% reliable connections
 				check( !Connection->IsInternalAck());
-				
+
 				bOutSkipAck = true;	// Don't ack the packet, since we didn't process the bunch
 
 				if ( InPartialBunch && InPartialBunch->bReliable )
@@ -964,7 +964,7 @@ bool UChannel::ReceivedNextBunch( FInBunch & Bunch, bool & bOutSkipAck )
 					InPartialBunch = NULL;
 				}
 
-				
+
 			}
 		}
 
@@ -979,7 +979,7 @@ bool UChannel::ReceivedNextBunch( FInBunch & Bunch, bool & bOutSkipAck )
 		}
 
 		// This flag denotes that the previous partial data has now fully reassembled the exports data, and we should now reconstruct it
-		// The reading of the exports data is guaranteed to occur in the same frame it's received (and therefore ack'd).  This is so an ack 
+		// The reading of the exports data is guaranteed to occur in the same frame it's received (and therefore ack'd).  This is so an ack
 		// guarantees that the export data has been read (so we can change our representation to a fully ack'd representation).
 		if (!bOutSkipAck && Bunch.bPartialCustomExportsFinal)
 		{
@@ -1041,7 +1041,7 @@ bool UChannel::ReceivedNextBunch( FInBunch & Bunch, bool & bOutSkipAck )
 
 		if ( !bBothSidesCanOpen )	// Voice channels can open from both side simultaneously, so ignore this logic until we resolve this
 		{
-			// Don't process any packets until we've fully opened this channel 
+			// Don't process any packets until we've fully opened this channel
 			// (unless we opened it locally, in which case it's safe to process packets)
 			if ( !OpenedLocally && !OpenAcked )
 			{
@@ -1192,7 +1192,7 @@ TArray<FOutBunch*> UActorChannel::GetAdditionalRequiredBunches(const FOutBunch& 
 {
 	TArray<FOutBunch*> AdditionalBunches;
 
-	// Tell super to skip appending NetGUID export bunches. 
+	// Tell super to skip appending NetGUID export bunches.
 	// This is used from fastpath to disallow NetGUID exports but since we now allow "stable" exports we need to get the additional bunches for that type of exportdata.
 	Flags |= bHoldQueuedExportBunchesAndGUIDs ? EChannelGetAdditionalRequiredBunchesFlags::SkipNetGUIDExports : EChannelGetAdditionalRequiredBunchesFlags::None;
 
@@ -1281,7 +1281,7 @@ FPacketIdRange UChannel::SendBunch( FOutBunch* Bunch, bool Merge )
 			bOpenBunch = !bOpenedForCheckpoint;
 			bOpenedForCheckpoint = true;
 		}
-		
+
 		if (bOpenBunch)
 		{
 			Bunch->bOpen = 1;
@@ -1353,7 +1353,7 @@ FPacketIdRange UChannel::SendBunch( FOutBunch* Bunch, bool Merge )
 		Connection->LastOut.SerializeBits( Bunch->GetData(), Bunch->GetNumBits() );
 		Connection->LastOut.bOpen     |= Bunch->bOpen;
 		Connection->LastOut.bClose    |= Bunch->bClose;
-#if UE_NET_TRACE_ENABLED		
+#if UE_NET_TRACE_ENABLED
 		SetTraceCollector(Connection->LastOut, GetTraceCollector(*Bunch));
 		SetTraceCollector(*Bunch, nullptr);
 #endif
@@ -1391,12 +1391,12 @@ FPacketIdRange UChannel::SendBunch( FOutBunch* Bunch, bool Merge )
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			PartialBunch->DebugString = FString::Printf(TEXT("Partial[%d]: %s"), OutgoingBunches.Num(), *Bunch->DebugString);
 #endif
-		
+
 			bitsLeft -= bitsThisBunch;
 			data += (bitsThisBunch >> 3);
 
 			UE_LOG(LogNetPartialBunch, Log, TEXT("	Making partial bunch from content bunch. bitsThisBunch: %" INT64_FMT " bitsLeft: %" INT64_FMT), bitsThisBunch, bitsLeft );
-			
+
 			ensure(bitsLeft == 0 || bitsThisBunch % 8 == 0); // Byte aligned or it was the last bunch
 		}
 	}
@@ -1443,7 +1443,7 @@ FPacketIdRange UChannel::SendBunch( FOutBunch* Bunch, bool Merge )
 		FNetControlMessage<NMT_Failure>::Send(Connection, ErrorMsg);
 		Connection->FlushNet(true);
 		Connection->Close(ENetCloseResult::ReliableBufferOverflow);
-	
+
 		return PacketIdRange;
 	}
 
@@ -1504,7 +1504,7 @@ FPacketIdRange UChannel::SendBunch( FOutBunch* Bunch, bool Merge )
 	// Update open range if necessary
 	if (Bunch->bOpen && (Connection->ResendAllDataState == EResendAllDataState::None))
 	{
-		OpenPacketId = PacketIdRange;		
+		OpenPacketId = PacketIdRange;
 	}
 
 	// Destroy outgoing bunches now that they are sent, except the one that was passed into ::SendBunch
@@ -1624,7 +1624,7 @@ int32 UChannel::IsNetReady( bool Saturate )
 	{
 		return false;
 	}
-	
+
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return Connection->IsNetReady(Saturate);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -1654,7 +1654,7 @@ void UChannel::ReceivedNak( int32 NakPacketId )
 		{
 			check(Out->bReliable);
 			UE_LOG(LogNetTraffic, Log, TEXT("      Channel %i nak); resending %i..."), Out->ChIndex, Out->ChSequence );
-			
+
 			FNetTraceCollector* Collector = Connection->GetOutTraceCollector();
 			if (Collector)
 			{
@@ -1662,7 +1662,7 @@ void UChannel::ReceivedNak( int32 NakPacketId )
 				// The reason behind the complexity is that the outgoing sendbuffer migth be flushed during the call to SendRawBunch()
 				FNetTraceCollector* TempCollector = UE_NET_TRACE_CREATE_COLLECTOR(ENetTraceVerbosity::Trace);
 				if (TempCollector!=nullptr)
-				{				
+				{
 					UE_NET_TRACE(ResendBunch, TempCollector, 0U, Out->GetNumBits(), ENetTraceVerbosity::Trace);
 					Connection->SendRawBunch(*Out, 0, TempCollector);
 					UE_NET_TRACE_DESTROY_COLLECTOR(TempCollector);
@@ -2475,7 +2475,7 @@ void UActorChannel::CleanupReplicators(const bool bKeepReplicators)
 
 			// If we want to keep the replication state of the actor/sub-objects around, transfer ownership to the connection
 			// This way, if this actor opens another channel on this connection, we can reclaim or use this replicator to compare state, etc.
-			// For example, we may want to see if any state changed since the actor went dormant, and is now active again. 
+			// For example, we may want to see if any state changed since the actor went dormant, and is now active again.
 			//	NOTE - Commenting out this assert, since the case that it's happening for should be benign.
 			//	Here is what is likely happening:
 			//		We move a channel to the KeepProcessingActorChannelBunchesMap
@@ -2613,7 +2613,7 @@ bool UActorChannel::CleanUp(const bool bForDestroy, EChannelCloseReason CloseRea
 
 		// Allow channels in replays to be cleaned up even if the guid was never set
 		checkf(ActorNetGUID.IsValid() || Connection->IsInternalAck(), TEXT("UActorChannel::Cleanup: ActorNetGUID is invalid! Channel: %i"), ChIndex);
-		
+
 		if (ActorNetGUID.IsValid())
 		{
 			auto& ChannelsStillProcessing = Connection->KeepProcessingActorChannelBunchesMap.FindOrAdd(ActorNetGUID);
@@ -2688,7 +2688,7 @@ bool UActorChannel::CleanUp(const bool bForDestroy, EChannelCloseReason CloseRea
 					Connection->Driver->ClientSetActorTornOff(Actor);
 				}
 			}
-			else if (Dormant && (CloseReason == EChannelCloseReason::Dormancy) && !Actor->GetTearOff())	
+			else if (Dormant && (CloseReason == EChannelCloseReason::Dormancy) && !Actor->GetTearOff())
 			{
 				Connection->Driver->ClientSetActorDormant(Actor);
 				Connection->Driver->NotifyActorFullyDormantForConnection(Actor, Connection);
@@ -2747,7 +2747,7 @@ bool UActorChannel::CleanUp(const bool bForDestroy, EChannelCloseReason CloseRea
 	}
 
 	// We check for -1 here, which will be true if this channel has already been closed but still needed to process bunches before fully closing
-	if (ChIndex >= 0)	
+	if (ChIndex >= 0)
 	{
 		return Super::CleanUp(bForDestroy, CloseReason);
 	}
@@ -2762,7 +2762,7 @@ bool UActorChannel::CleanUp(const bool bForDestroy, EChannelCloseReason CloseRea
 
 void UActorChannel::ReceivedNak( int32 NakPacketId )
 {
-	UChannel::ReceivedNak(NakPacketId);	
+	UChannel::ReceivedNak(NakPacketId);
 	for (auto CompIt = ReplicationMap.CreateIterator(); CompIt; ++CompIt)
 	{
 		CompIt.Value()->ReceivedNak(NakPacketId);
@@ -2807,8 +2807,8 @@ void UActorChannel::SetChannelActor(AActor* InActor, ESetChannelActorFlags Flags
 
 	// Set stuff.
 	Actor = InActor;
-	
-	// We could check Actor->IsPendingKill here, but that would supress the warning later.
+
+	// We could check Actor->IsPendingKill here, but that would suppress the warning later.
 	// Further, expect calling code to do these checks.
 	bActorIsPendingKill = false;
 
@@ -2931,7 +2931,7 @@ bool UActorChannel::ShouldProcessAllQueuedBunches(float CurrentTimeSeconds)
 
 	const float SecondsWithQueuedBunches = static_cast<float>(CurrentTimeSeconds - QueuedBunchStartTime);
 	const bool bExceededFailsafeTime = SecondsWithQueuedBunches > QueuedBunchTimeFailsafeSeconds;
-	
+
 	if (bExceededFailsafeTime)
 	{
 		Connection->Driver->AddQueuedBunchFailsafeChannel();
@@ -3002,7 +3002,7 @@ bool UActorChannel::ProcessQueuedBunches()
 
 			// Check failsafe timer so we don't end up starving the queue indefinitely due to frame time limits
 			const bool bProcessAllBunches = ShouldProcessAllQueuedBunches(FPlatformTime::ToSeconds64(QueueBunchStartCycles));
-			
+
 			int32 BunchIndex = 0;
 			while ((BunchIndex < QueuedBunches.Num()) && (bProcessAllBunches || !Connection->Driver->HasExceededIncomingBunchFrameProcessingTime()))
 			{
@@ -3108,7 +3108,7 @@ void UActorChannel::ReceivedBunch( FInBunch & Bunch )
 		{
 			UE_NET_TRACE_SCOPE(MustBeMappedGUIDs, Bunch, Connection->GetInTraceCollector(), ENetTraceVerbosity::Trace);
 
-			// If this bunch has any guids that must be mapped, we need to wait until they resolve before we can 
+			// If this bunch has any guids that must be mapped, we need to wait until they resolve before we can
 			// process the rest of the stream on this channel
 			uint16 NumMustBeMappedGUIDs = 0;
 			Bunch << NumMustBeMappedGUIDs;
@@ -3208,7 +3208,7 @@ void UActorChannel::ReceivedBunch( FInBunch & Bunch )
 			}
 
 			QueuedBunches.Add(new FInBunch(Bunch));
-			
+
 			// Start ticking this channel so we can process the queued bunches when possible
 			Connection->StartTickingChannel(this);
 
@@ -3380,7 +3380,7 @@ void UActorChannel::ProcessBunchInternal(FInBunch & Bunch)
 
 		// Special case where we offset the events to avoid having to create a new collector for reading from the Reader
 		UE_NET_TRACE_OFFSET_SCOPE(Bunch.GetPosBits() - Reader.GetNumBits(), Connection->GetInTraceCollector());
-		
+
 		if ( Bunch.IsError() )
 		{
 			if ( Connection->IsInternalAck() )
@@ -3440,7 +3440,7 @@ void UActorChannel::ProcessBunchInternal(FInBunch & Bunch)
 			Connection->Close(ENetCloseResult::ObjectReplicatorReceivedBunchFail);
 			return;
 		}
-	
+
 		// Check to see if the actor was destroyed
 		// If so, don't continue processing packets on this channel, or we'll trigger an error otherwise
 		// note that this is a legitimate occurrence, particularly on client to server RPCs
@@ -3448,7 +3448,7 @@ void UActorChannel::ProcessBunchInternal(FInBunch & Bunch)
 		{
 			UE_LOG( LogNet, VeryVerbose, TEXT( "UActorChannel::ProcessBunch: Actor was destroyed during Replicator.ReceivedBunch processing" ) );
 			// If we lose the actor on this channel, we can no longer process bunches, so consider this channel broken
-			Broken = 1;		
+			Broken = 1;
 			break;
 		}
 
@@ -3477,7 +3477,7 @@ void UActorChannel::ProcessBunchInternal(FInBunch & Bunch)
 				ReferencesToRemove.Add(ObjectReplicator.Get().GetWeakObjectPtr());
 #endif
 
-				RepComp.RemoveCurrent(); // This should cause the replicator to be cleaned up as there should be no outstandings refs. 
+				RepComp.RemoveCurrent(); // This should cause the replicator to be cleaned up as there should be no outstandings refs.
 			}
 			continue;
 		}
@@ -3696,7 +3696,7 @@ int64 UActorChannel::ReplicateActor()
 
 	// Create export scope to capture NetToken exports and store them in Bunch.NetTokensPendingExport
 	UE::Net::FNetTokenExportScope NetTokenExportScope(Bunch, Connection->GetDriver()->GetNetTokenStore(), Bunch.NetTokensPendingExport, "ReplicateActor");
-	
+
 	if( Bunch.IsError() )
 	{
 		return 0;
@@ -3840,7 +3840,7 @@ int64 UActorChannel::ReplicateActor()
 	// Replicate Actor and Component properties and RPCs
 	// ---------------------------------------------------
 
-#if USE_NETWORK_PROFILER 
+#if USE_NETWORK_PROFILER
 	const uint32 ActorReplicateStartTime = GNetworkProfiler.IsTrackingEnabled() ? FPlatformTime::Cycles() : 0;
 #endif
 
@@ -3874,7 +3874,7 @@ int64 UActorChannel::ReplicateActor()
 			MemMark.Pop();
 			NETWORK_PROFILER(GNetworkProfiler.TrackReplicateActor(Actor, RepFlags, FPlatformTime::Cycles() - ActorReplicateStartTime, Connection));
 			Connection->GetDriver()->GetMetrics()->IncrementInt(UE::Net::Metric::NumReplicatedActorBytes, (NumBitsWrote + 7) >> 3);
-			
+
 			return NumBitsWrote;
 		}
 
@@ -3952,7 +3952,7 @@ int64 UActorChannel::ReplicateActor()
 	MemMark.Pop();
 
 	bForceCompareProperties = false;		// Only do this once per frame when set
-	
+
 	Connection->GetDriver()->GetMetrics()->IncrementInt(UE::Net::Metric::NumReplicatedActorBytes, (NumBitsWrote + 7) >> 3);
 	return NumBitsWrote;
 }
@@ -4150,7 +4150,7 @@ bool UActorChannel::CanSubObjectReplicateToClient(
 
 	return bCanReplicateToClient;
 }
-	
+
 bool UActorChannel::ReplicateRegisteredSubObjects(FOutBunch& Bunch, FReplicationFlags RepFlags)
 {
 	using namespace UE::Net;
@@ -4275,7 +4275,7 @@ bool UActorChannel::ReplicateSubobject(UObject* SubObj, FOutBunch& Bunch, FRepli
 		// Make sure the SubObjectOwner actually has the SubObject in its list and will replicate it later.
 		UActorComponent* Component = CastChecked<UActorComponent>(DataChannelInternal::CurrentSubObjectOwner);
 		const bool bIsInRegistry = FSubObjectRegistryGetter::IsSubObjectInRegistry(Actor, Component, SubObj);
-		ensureMsgf(bIsInRegistry, TEXT("ReplicatedSubObject %s was replicated using the legacy method but it is not in %s::%s registered list. It won't be replicated at all."), 
+		ensureMsgf(bIsInRegistry, TEXT("ReplicatedSubObject %s was replicated using the legacy method but it is not in %s::%s registered list. It won't be replicated at all."),
 			*SubObj->GetName(), *Actor->GetName(), *Component->GetName());
 #endif
 	}
@@ -4336,7 +4336,7 @@ bool UActorChannel::ReplicateSubobject(UActorComponent* ReplicatedComponent, FOu
 
 		const TStaticBitArray<COND_Max> ConditionMap = UE::Net::BuildConditionMapFromRepFlags(RepFlags);
 
-		checkf(Actor->IsUsingRegisteredSubObjectList() == false, TEXT("This code should only be hit when an Actor that does NOT support the SubObjectList is replicating an ActorComponent that does: %s replicating %s."), 
+		checkf(Actor->IsUsingRegisteredSubObjectList() == false, TEXT("This code should only be hit when an Actor that does NOT support the SubObjectList is replicating an ActorComponent that does: %s replicating %s."),
 			*Actor->GetName(), *ReplicatedComponent->GetName());
 
 		// Write all the subobjects of the component
@@ -4456,7 +4456,7 @@ bool UActorChannel::ValidateReplicatedSubObjects()
 	{
 		const DataChannelInternal::FSubObjectReplicatedInfo& Info = DataChannelInternal::ReplicatedSubObjectsTracker[i];
 
-		ensureMsgf(false, TEXT("%s was replicated only in the registered subobject list in %s. Not in the legacy path."), 
+		ensureMsgf(false, TEXT("%s was replicated only in the registered subobject list in %s. Not in the legacy path."),
 			*Info.Describe(Actor), *Connection->GetDriver()->NetDriverName.ToString());
 		UE_CLOG(bLogAllErrors, LogNet, Warning, TEXT("%s was replicated only in the registered subobject list. Not in the legacy path."), *Info.Describe(Actor));
 	}
@@ -4487,7 +4487,7 @@ FString UActorChannel::Describe()
 
 void UActorChannel::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
-	UActorChannel* This = CastChecked<UActorChannel>(InThis);	
+	UActorChannel* This = CastChecked<UActorChannel>(InThis);
 	Super::AddReferencedObjects( This, Collector );
 }
 
@@ -4504,8 +4504,8 @@ void UActorChannel::Serialize(FArchive& Ar)
 
 			// ObjectReplicators are going to be counted by UNetDriver::Serialize AllOwnedReplicators.
 		);
-	
-		GRANULAR_NETWORK_MEMORY_TRACKING_TRACK("QueudBunches",	
+
+		GRANULAR_NETWORK_MEMORY_TRACKING_TRACK("QueudBunches",
 			QueuedBunches.CountBytes(Ar);
 			for (const FInBunch* Bunch : QueuedBunches)
 			{
@@ -4560,8 +4560,8 @@ void UActorChannel::PrepareForRemoteFunction(UObject* TargetObj)
 }
 
 bool UActorChannel::IsActorReadyForReplication() const
-{ 
-	return (Actor ? (Actor->HasActorBegunPlay() || Actor->IsActorBeginningPlay()) : false); 
+{
+	return (Actor ? (Actor->HasActorBegunPlay() || Actor->IsActorBeginningPlay()) : false);
 }
 
 void UActorChannel::QueueRemoteFunctionBunch( UObject* CallTarget, UFunction* Func, FOutBunch &Bunch )
@@ -4713,7 +4713,7 @@ void UActorChannel::WriteContentBlockForSubObjectDelete( FOutBunch& Bunch, FNetw
 	check( GuidToDelete.IsValid() );
 
 	//	-Deleted object's NetGUID
-	Bunch << GuidToDelete; 
+	Bunch << GuidToDelete;
 	NET_CHECKSUM(Bunch);	// Matches checksum in UPackageMapClient::InternalWriteObject
 	NET_CHECKSUM(Bunch);	// Matches checksum in UActorChannel::ReadContentBlockHeader
 
@@ -4735,7 +4735,7 @@ void UActorChannel::WriteContentBlockForSubObjectDelete( FOutBunch& Bunch, FNetw
 int32 UActorChannel::WriteContentBlockPayload( UObject* Obj, FNetBitWriter &Bunch, const bool bHasRepLayout, FNetBitWriter& Payload )
 {
 	const int32 StartHeaderBits = Bunch.GetNumBits();
-	
+
 	// Trace header
 	{
 		UE_NET_TRACE_SCOPE(ContentBlockHeader, Bunch, GetTraceCollector(Bunch), ENetTraceVerbosity::Trace);
@@ -4923,7 +4923,7 @@ UObject* UActorChannel::ReadContentBlockHeader(FInBunch& Bunch, bool& bObjectDel
 	{
 		bSerializeClass = true;
 	}
-	
+
 
 	UObject* SubObjClassObj = nullptr;
 	if (bSerializeClass)
@@ -4936,7 +4936,7 @@ UObject* UActorChannel::ReadContentBlockHeader(FInBunch& Bunch, bool& bObjectDel
 		// When ClassNetGUID is empty it means the sender requested to delete the subobject
 		bDeleteSubObject = !ClassNetGUID.IsValid();
 	}
-	
+
 
 	if (bDeleteSubObject)
 	{
@@ -5038,7 +5038,7 @@ UObject* UActorChannel::ReadContentBlockHeader(FInBunch& Bunch, bool& bObjectDel
 				// When replicating subobjects, the engine will by default replicate lower subobjects before their outers, using the owning actor as the outer on the client.
 				// To have a chain of subobjects maintain their correct outers on the client, the subobjects should be replicated top-down, so the outers are received before any subobjects they own.
 				UE_LOG(LogNetTraffic, Log, TEXT("UActorChannel::ReadContentBlockHeader: Unable to serialize subobject's outer, using owning actor as outer instead. Class: %s, Actor: %s"), *GetNameSafe(SubObjClass), *GetNameSafe(Actor));
-				
+
 				ObjOuter = Actor;
 			}
 		}
@@ -5056,7 +5056,7 @@ UObject* UActorChannel::ReadContentBlockHeader(FInBunch& Bunch, bool& bObjectDel
 
 		// Construct the sub-object
 		UE_LOG( LogNetTraffic, Log, TEXT( "UActorChannel::ReadContentBlockHeader: Instantiating sub-object. Class: %s, Actor: %s, Outer: %s" ), *GetNameSafe(SubObjClass), *Actor->GetName(), *ObjOuter->GetName() );
-		
+
 		SubObj = NewObject< UObject >(ObjOuter, SubObjClass);
 
 		// Sanity check some things
@@ -5163,7 +5163,7 @@ int32 UActorChannel::WriteFieldHeaderAndPayload( FNetBitWriter& Bunch, const FCl
 
 	UE_NET_TRACE(FieldHeader, GetTraceCollector(Bunch), NumOriginalBits, Bunch.GetNumBits(), ENetTraceVerbosity::Trace);
 
-	// Inject trace data from payload stream	
+	// Inject trace data from payload stream
 	UE_NET_TRACE_EVENTS(GetTraceCollector(Bunch), GetTraceCollector(Payload), Bunch);
 
 	Bunch.SerializeBits( Payload.GetData(), NumPayloadBits );
@@ -5181,7 +5181,7 @@ bool UActorChannel::ReadFieldHeaderAndPayload( UObject* Object, const FClassNetC
 	}
 
 	const int64 HeaderBitPos = Bunch.GetPosBits();
-	
+
 	NET_CHECKSUM( Bunch );
 
 	if ( Connection->IsInternalAck() )
@@ -5351,10 +5351,10 @@ FNetFieldExportGroup* UActorChannel::GetNetFieldExportGroupForClassNetCache(UCla
 	if (!Connection->IsInternalAck())
 	{
 		return nullptr;
-	}	
+	}
 
 	FString NetFieldExportGroupName;
-	
+
 	if (Connection->GetNetworkCustomVersion(FEngineNetworkCustomVersion::Guid) < FEngineNetworkCustomVersion::ClassNetCacheFullName)
 	{
 		NetFieldExportGroupName = ObjectClass->GetName() + ClassNetCacheSuffix;
@@ -5520,7 +5520,7 @@ bool UActorChannel::KeyNeedsToReplicate(int32 ObjID, int32 RepKey)
 
 	int32 &MapKey = SubobjectRepKeyMap.FindOrAdd(ObjID);
 	if (MapKey == RepKey)
-	{ 
+	{
 		return false;
 	}
 
@@ -5637,7 +5637,7 @@ bool UActorChannel::WriteSubObjectInBunch(UObject* Obj, FOutBunch& Bunch, FRepli
 		if (UE::Net::bEnableNetInitialSubObjects)
 		{
 			ObjRepFlags.bNetInitial = true;
-		}	
+		}
 	}
 	UE_NET_TRACE_OBJECT_SCOPE(ObjectReplicator->ObjectNetGUID, Bunch, GetTraceCollector(Bunch), ENetTraceVerbosity::Trace);
 	bool bWroteSomething = ObjectReplicator.Get().ReplicateProperties(Bunch, ObjRepFlags);
@@ -5685,8 +5685,8 @@ static void	DebugNetGUIDs( UWorld* InWorld )
 }
 
 FAutoConsoleCommandWithWorld DormantActorCommand(
-	TEXT("net.ListNetGUIDs"), 
-	TEXT( "Lists NetGUIDs for actors" ), 
+	TEXT("net.ListNetGUIDs"),
+	TEXT( "Lists NetGUIDs for actors" ),
 	FConsoleCommandWithWorldDelegate::CreateStatic(DebugNetGUIDs)
 	);
 
@@ -5707,7 +5707,7 @@ static void	ListOpenActorChannels( UWorld* InWorld )
 	}
 
 	TMap<UClass*, int32> ClassMap;
-	
+
 	for (auto It = Connection->ActorChannelConstIterator(); It; ++It)
 	{
 		UActorChannel* Chan = It.Value();
@@ -5742,8 +5742,8 @@ static void	ListOpenActorChannels( UWorld* InWorld )
 }
 
 FAutoConsoleCommandWithWorld ListOpenActorChannelsCommand(
-	TEXT("net.ListActorChannels"), 
-	TEXT( "Lists open actor channels" ), 
+	TEXT("net.ListActorChannels"),
+	TEXT( "Lists open actor channels" ),
 	FConsoleCommandWithWorldDelegate::CreateStatic(ListOpenActorChannels)
 	);
 
@@ -5778,7 +5778,7 @@ static void	DeleteDormantActor( UWorld* InWorld )
 
 #if ENABLE_DRAW_DEBUG
 		FBox Box = ThisActor->GetComponentsBoundingBox();
-		
+
 		DrawDebugBox( InWorld, Box.GetCenter(), Box.GetExtent(), FQuat::Identity, FColor::Red, true, 30 );
 #endif
 
@@ -5789,8 +5789,8 @@ static void	DeleteDormantActor( UWorld* InWorld )
 }
 
 FAutoConsoleCommandWithWorld DeleteDormantActorCommand(
-	TEXT("net.DeleteDormantActor"), 
-	TEXT( "Lists open actor channels" ), 
+	TEXT("net.DeleteDormantActor"),
+	TEXT( "Lists open actor channels" ),
 	FConsoleCommandWithWorldDelegate::CreateStatic(DeleteDormantActor)
 	);
 
@@ -5850,8 +5850,8 @@ static void	FindNetGUID( const TArray<FString>& Args, UWorld* InWorld )
 }
 
 FAutoConsoleCommandWithWorldAndArgs FindNetGUIDCommand(
-	TEXT("net.Packagemap.FindNetGUID"), 
-	TEXT( "Looks up object that was assigned a given NetGUID" ), 
+	TEXT("net.Packagemap.FindNetGUID"),
+	TEXT( "Looks up object that was assigned a given NetGUID" ),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(FindNetGUID)
 	);
 #endif
@@ -5899,8 +5899,8 @@ static void	TestObjectRefSerialize( const TArray<FString>& Args, UWorld* InWorld
 }
 
 FAutoConsoleCommandWithWorldAndArgs TestObjectRefSerializeCommand(
-	TEXT("net.TestObjRefSerialize"), 
-	TEXT( "Attempts to replicate an object reference to all clients" ), 
+	TEXT("net.TestObjRefSerialize"),
+	TEXT( "Attempts to replicate an object reference to all clients" ),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(TestObjectRefSerialize)
 	);
 #endif

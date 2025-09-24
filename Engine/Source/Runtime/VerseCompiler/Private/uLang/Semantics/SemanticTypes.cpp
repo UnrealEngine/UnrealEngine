@@ -224,7 +224,7 @@ bool CTupleType::IsPersistable() const
 CTupleType::ElementArray CTupleType::ElementsWithSortedNames() const
 {
     ElementArray Elements = GetElements();
-    Algo::Sort(TRangeView{Elements.begin() + GetFirstNamedIndex(), Elements.end()}, 
+    Algo::Sort(TRangeView{Elements.begin() + GetFirstNamedIndex(), Elements.end()},
         [] (const CTypeBase* Type1, const CTypeBase* Type2)
         {
             const CNamedType* NamedType1 = Type1->GetNormalType().AsNullable<CNamedType>();
@@ -434,7 +434,7 @@ CUTF8String CFloatType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, T
         {
             int Exponent;
             double Unused = std::frexp(Value, &Exponent);
-            // Supress unused result warning.
+            // Suppress unused result warning.
             (void)Unused;
             if (std::abs(Exponent) > 5)
             {
@@ -1747,7 +1747,7 @@ namespace {
             return true;
         }
         return uLang::Invoke(
-            F, 
+            F,
             Type1, uLang::ForwardArg<TArg1>(Arg1),
             Type2, uLang::ForwardArg<TArg2>(Arg2));
     }
@@ -1929,7 +1929,7 @@ namespace {
         }
         int32_t NumDefinitions = Interface1.GetDefinitions().Num();
         ULANG_ASSERTF(
-            NumDefinitions == Interface2.GetDefinitions().Num(), 
+            NumDefinitions == Interface2.GetDefinitions().Num(),
             "Interfaces with same definition should have the same number of members: %s %d <> %d",
             Interface1.AsNameCString(), NumDefinitions, Interface2.GetDefinitions().Num());
         for (int32_t DefinitionIndex = 0; DefinitionIndex != NumDefinitions; ++DefinitionIndex)
@@ -2878,7 +2878,7 @@ namespace {
         ULANG_ASSERTF(Type2, "Expected non-`nullptr` `Type2`");
         return IsSubtype(*Type1, *Type2, UploadedAtFnVersion);
     }
-    
+
     bool IsEquivalent(const CTypeBase& Type1, const CTypeBase& Type2, const uint32_t UploadedAtFnVersion)
     {
         TArrayG<SSubsumedTypes, TInlineElementAllocator<16>> NegativeFlowTypes;
@@ -4148,7 +4148,7 @@ const CTypeBase* SemanticTypeUtils::Meet(const CTypeBase* Type1, const CTypeBase
             ULANG_UNREACHABLE();
         }
     }
-} 
+}
 
 namespace {
 
@@ -4203,7 +4203,7 @@ bool IsNamedTypeDistinct(const CNamedType& NamedType1, const CNormalType& Type2,
     //
     // Also, if we had a syntax to write this, this property nests, so this
     // wouldn't be distinct:
-    // 
+    //
     // F(A:tuple(int, ?X:int))
     // F(A:tuple(int, tuple(?X:int, ?Y:int=42)))
     if (const CTupleType* Tuple = Type2.AsNullable<CTupleType>())
@@ -4229,11 +4229,11 @@ bool IsNamedTypeDistinct(const CNamedType& NamedType1, const CNormalType& Type2,
 
     // If only one or neither named types have a default value, then we are
     // distinct if the types are distinct. Consider the example:
-    // F(X?:int=42) 
+    // F(X?:int=42)
     // F(X?:float)
-    // when deciding which function to invoke. If a value is provided for X, we can 
+    // when deciding which function to invoke. If a value is provided for X, we can
     // decide based on that value's type. If a value isn't provided for X, we can
-    // decide based only having one function with a default value. Naturally, if 
+    // decide based only having one function with a default value. Naturally, if
     // neither has a default value, the only way to tell a difference is via their types.
     return AreDomainsDistinct(NamedType1.GetValueType(), NamedType2->GetValueType(), UploadedAtFnVersion);
 }
@@ -4294,7 +4294,7 @@ bool IsDomainNonEmptyTupleDistinct(const CNormalType& DomainType1, const CTupleT
 
         // The ways named sections of tuples can be distinct:
         // - If the named value shows up in both tuples and is distinct.
-        // - If a named value is present in one tuple, but not the other, and is a required value in one. 
+        // - If a named value is present in one tuple, but not the other, and is a required value in one.
         //   Notably, if it's optional in one, but not present in the other, then we can't use it as
         //   a form of distinction.
         ULANG_ASSERTF(DomainTupleType1->GetFirstNamedIndex() == DomainTupleType2.GetFirstNamedIndex(), "Otherwise we would've already said they're distinct.");
@@ -4497,10 +4497,10 @@ bool AreDomainsDistinct(const CNormalType& DomainType1, const CNormalType& Domai
     {
         return false;
     }
-    // Names types. 
-    // We put this before tuples so that at the top level, named type 
-    // comparison has special handling when compared against a tuple. 
-    // No need to implement the same logic both in named type comparison 
+    // Names types.
+    // We put this before tuples so that at the top level, named type
+    // comparison has special handling when compared against a tuple.
+    // No need to implement the same logic both in named type comparison
     // and tuple comparison, so we do named types first.
     if (const CNamedType* NamedType1 = DomainType1.AsNullable<CNamedType>())
     {
@@ -5176,8 +5176,8 @@ SemanticTypeUtils::EIsEditable SemanticTypeUtils::IsEditableClassType(const uLan
     if (const CClass* Class = NormalType.AsNullable<CClass>())
     {
         // @HACK: https://jira.it.epicgames.com/browse/SOL-3577, https://jira.it.epicgames.com/browse/SOL-8017
-        // @editable classifiable_subset only supports tags as the parametric type atm. 
-        // At some point the editor should have better knowledge about verse types, and specifically the arguments to parametric verse types. 
+        // @editable classifiable_subset only supports tags as the parametric type atm.
+        // At some point the editor should have better knowledge about verse types, and specifically the arguments to parametric verse types.
         // When that happens this hack should be removed and classifiable_subset should support any @editable type that can be instantiated at editor time.
         if (Class->GetScopePath('/', EPathMode::Default) == "Verse.org/Verse/classifiable_subset")
         {
