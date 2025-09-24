@@ -6,12 +6,8 @@ const FString UAvaShapeRingDynamicMesh::MeshName = TEXT("Ring");
 
 void UAvaShapeRingDynamicMesh::SetNumSides(uint8 InNumSides)
 {
+	InNumSides = FMath::Clamp(InNumSides, UAvaShapeRingDynamicMesh::MinNumSides, UAvaShapeRingDynamicMesh::MaxNumSides);
 	if (NumSides == InNumSides)
-	{
-		return;
-	}
-
-	if (InNumSides < UAvaShapeRingDynamicMesh::MinNumSides || InNumSides > UAvaShapeRingDynamicMesh::MaxNumSides)
 	{
 		return;
 	}
@@ -22,17 +18,8 @@ void UAvaShapeRingDynamicMesh::SetNumSides(uint8 InNumSides)
 
 void UAvaShapeRingDynamicMesh::SetInnerSize(float InInnerSize)
 {
-	if (InnerSize == InInnerSize)
-	{
-		return;
-	}
-
-	if (InInnerSize < 0.01f)
-	{
-		return;
-	}
-
-	if (InInnerSize > 0.99f)
+	InInnerSize = FMath::Clamp(InInnerSize, 0.f, 1.f);
+	if (FMath::IsNearlyEqual(InnerSize, InInnerSize))
 	{
 		return;
 	}
@@ -43,12 +30,8 @@ void UAvaShapeRingDynamicMesh::SetInnerSize(float InInnerSize)
 
 void UAvaShapeRingDynamicMesh::SetAngleDegree(float InDegree)
 {
-	if (AngleDegree == InDegree)
-	{
-		return;
-	}
-
-	if (InDegree < 0.f || InDegree > 360.f)
+	InDegree = FMath::Clamp(InDegree, 0.f, 360.f);
+	if (FMath::IsNearlyEqual(AngleDegree, InDegree))
 	{
 		return;
 	}
@@ -59,12 +42,8 @@ void UAvaShapeRingDynamicMesh::SetAngleDegree(float InDegree)
 
 void UAvaShapeRingDynamicMesh::SetStartDegree(float InDegree)
 {
-	if (StartDegree == InDegree)
-	{
-		return;
-	}
-
-	if (InDegree < 0.f || InDegree > 360.f)
+	InDegree = FMath::Clamp(InDegree, 0.f, 360.f);
+	if (FMath::IsNearlyEqual(StartDegree, InDegree))
 	{
 		return;
 	}
@@ -128,7 +107,7 @@ bool UAvaShapeRingDynamicMesh::IsMeshVisible(int32 MeshIndex)
 	switch (MeshIndex)
 	{
 		case MESH_INDEX_PRIMARY:
-			return AngleDegree > UE_KINDA_SMALL_NUMBER;
+			return AngleDegree > UE_KINDA_SMALL_NUMBER && InnerSize < (1.f - UE_KINDA_SMALL_NUMBER);
 		default:
 		return true;
 	}
