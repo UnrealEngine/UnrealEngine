@@ -576,7 +576,7 @@ void SDatabaseDataDetails::Reconstruct(int32 MaxPreviewActors)
 		for (const FDatabasePreviewActor& PreviewActor : PreviewActorGroup)
 		{
 			HeaderRow->AddColumn(SHeaderRow::Column(*GetNameSafe(PreviewActor.GetActor())) 
-				.DefaultLabel(FText::FromString(PreviewActor.GetSampler().GetAsset()->GetName())));
+				.DefaultLabel(FText::FromString(GetNameSafe(PreviewActor.GetSampler().GetAsset()))));
 
 			++AddedColumns;
 			if (AddedColumns >= MaxPreviewActors)

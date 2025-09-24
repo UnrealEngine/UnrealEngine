@@ -273,6 +273,9 @@ void SDebuggerDatabaseView::Update(const FTraceMotionMatchingStateMessage& State
 	TArray<uint32> PoseToPCAValuesVectorIndexes;
 	TAlignedArray<float> DynamicWeightsSqrtBuffer;
 
+	TSharedRef<FDebuggerDatabaseSharedData> InvalidDatabaseRowSharedData = MakeShared<FDebuggerDatabaseSharedData>();
+	TSharedRef<FDebuggerDatabaseRowData>& InvalidDatabaseRow = InvalidDatabaseRows.Add_GetRef(MakeShared<FDebuggerDatabaseRowData>(InvalidDatabaseRowSharedData));
+
 	FAsyncPoseSearchDatabasesManagementCache DatabasesManagementCache;
 	for (const FTraceMotionMatchingStateDatabaseEntry& DbEntry : State.DatabaseEntries)
 	{
@@ -815,39 +818,14 @@ void SDebuggerDatabaseView::PopulateViewRows()
 	ContinuingPoseView.ListView->RequestListRefresh();
 	FilteredDatabaseView.ListView->RequestListRefresh();
 
-	if (ActiveView.Rows.Num() > 0)
+	if (ActiveView.Rows.IsEmpty())
 	{
-		ReasonForNoActivePose = FText::GetEmpty();
-	}
-	else
-	{
-		ReasonForNoActivePose = LOCTEXT("ReasonForNoActivePose", "Database search didn't find any candidates, or the search has not been performed");
+		ActiveView.Rows.Add(InvalidDatabaseRows[0]);
 	}
 
-	if (ContinuingPoseView.Rows.Num() > 0)
+	if (ContinuingPoseView.Rows.IsEmpty())
 	{
-		ReasonForNoContinuingPose = FText::GetEmpty();
-	}
-	else
-	{
-		ReasonForNoContinuingPose = LOCTEXT("ReasonForNoContinuingPose", "Invalid continuing pose");
-	}
-
-	if (FilteredDatabaseView.Rows.Num() > 0)
-	{
-		ReasonForNoCandidates = FText::GetEmpty();
-	}
-	else if (UnfilteredDatabaseRows.Num() == 0)
-	{
-		ReasonForNoCandidates = LOCTEXT("ReasonForNoCandidates_NoSearch", "Database search didn't find any candidates, or the search has not been performed");
-	}
-	else if (UnfilteredDatabaseRows.Num() == 1)
-	{
-		ReasonForNoCandidates = LOCTEXT("ReasonForNoCandidates_OnlyContinuingPose", "The continuing pose cost cannot be lowered by searching the databases, so the search has been skipped");
-	}
-	else
-	{
-		ReasonForNoCandidates = FText::Format(LOCTEXT("ReasonForNoCandidates_AllFilteredOut", "All {0} databases poses have been filtered out"), UnfilteredDatabaseRows.Num());
+		ContinuingPoseView.Rows.Add(InvalidDatabaseRows[0]);
 	}
 }
 
@@ -990,35 +968,11 @@ void SDebuggerDatabaseView::Construct(const FArguments& InArgs)
 					.VAlign(VAlign_Fill)
 					.Padding(0.0f)
 					[
-						SNew(SOverlay)
-						+ SOverlay::Slot()
+						SNew(SBorder)
+						.BorderImage(FAppStyle::GetBrush("NoBorder"))
+						.Padding(0.0f)
 						[
-							SNew(SBorder)
-							.BorderImage(FAppStyle::GetBrush("NoBorder"))
-							.Padding(0.0f)
-							[
-								ActiveView.ListView.ToSharedRef()
-							]
-						]
-						+ SOverlay::Slot()
-						[
-							SNew(SBorder)
-							.Visibility(EVisibility::SelfHitTestInvisible)
-							.Padding(FMargin(5.f, 5.f, 5.f, 5.f))
-							.HAlign(HAlign_Center)
-							.VAlign(VAlign_Fill)
-							[
-								SNew(STextBlock)
-								.Visibility_Lambda([this]()
-								{
-									return ReasonForNoActivePose.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible;
-								})
-								.Margin(FMargin(5.f, 5.f, 5.f, 5.f))
-								.Text_Lambda([this]()
-								{
-									return ReasonForNoActivePose;
-								})
-							]
+							ActiveView.ListView.ToSharedRef()
 						]
 					]
 
@@ -1072,35 +1026,12 @@ void SDebuggerDatabaseView::Construct(const FArguments& InArgs)
 					.VAlign(VAlign_Fill)
 					.Padding(0.0f)
 					[
-						SNew(SOverlay)
-						+ SOverlay::Slot()
+						
+						SNew(SBorder)
+						.BorderImage(FAppStyle::GetBrush("NoBorder"))
+						.Padding(0.0f)
 						[
-							SNew(SBorder)
-							.BorderImage(FAppStyle::GetBrush("NoBorder"))
-							.Padding(0.0f)
-							[
-								ContinuingPoseView.ListView.ToSharedRef()
-							]
-						]
-						+ SOverlay::Slot()
-						[
-							SNew(SBorder)
-							.Visibility(EVisibility::SelfHitTestInvisible)
-							.Padding(FMargin(5.f, 5.f, 5.f, 5.f))
-							.HAlign(HAlign_Center)
-							.VAlign(VAlign_Fill)
-							[
-								SNew(STextBlock)
-								.Visibility_Lambda([this]()
-								{
-									return ReasonForNoContinuingPose.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible;
-								})
-								.Margin(FMargin(5.f, 5.f, 5.f, 5.f))
-								.Text_Lambda([this]()
-								{
-									return ReasonForNoContinuingPose;
-								})
-							]
+							ContinuingPoseView.ListView.ToSharedRef()
 						]
 					]
 
@@ -1249,35 +1180,11 @@ void SDebuggerDatabaseView::Construct(const FArguments& InArgs)
 					+ SHorizontalBox::Slot()
 					.Padding(0.0f)
 					[
-						SNew(SOverlay)
-						+SOverlay::Slot()
+						SNew(SBorder)
+						.BorderImage(FAppStyle::GetBrush("NoBorder"))
+						.Padding(0.0f)
 						[
-							SNew(SBorder)
-							.BorderImage(FAppStyle::GetBrush("NoBorder"))
-							.Padding(0.0f)
-							[
-								FilteredDatabaseView.ListView.ToSharedRef()
-							]
-						]
-						+ SOverlay::Slot()
-						[
-							SNew(SBorder)
-							.Visibility(EVisibility::SelfHitTestInvisible)
-							.Padding(FMargin(5.f, 5.f, 5.f, 5.f))
-							.HAlign(HAlign_Center)
-							.VAlign(VAlign_Fill)
-							[
-								SNew(STextBlock)
-								.Visibility_Lambda([this]()
-								{
-									return ReasonForNoCandidates.IsEmpty() ? EVisibility::Collapsed : EVisibility::HitTestInvisible;
-								})
-								.Margin(FMargin(5.f, 5.f, 5.f, 5.f))
-								.Text_Lambda([this]()
-								{
-									return ReasonForNoCandidates;
-								})
-							]
+							FilteredDatabaseView.ListView.ToSharedRef()
 						]
 					]
 				

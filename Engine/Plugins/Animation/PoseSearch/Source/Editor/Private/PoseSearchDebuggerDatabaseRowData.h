@@ -27,8 +27,9 @@ class FDebuggerDatabaseRowData : public TSharedFromThis<FDebuggerDatabaseRowData
 {
 public:
 	explicit FDebuggerDatabaseRowData(TSharedRef<FDebuggerDatabaseSharedData> InSharedData) : SharedData(InSharedData) {}
+	bool IsValid() const { return PoseIdx != INDEX_NONE; }
 
-	int32 PoseIdx = 0;
+	int32 PoseIdx = INDEX_NONE;
 	EPoseCandidateFlags PoseCandidateFlags = EPoseCandidateFlags::None;
 	FString AssetName = "";
 	FString AssetPath = "";

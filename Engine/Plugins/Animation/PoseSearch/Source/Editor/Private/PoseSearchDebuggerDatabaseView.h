@@ -148,6 +148,7 @@ private:
 
 	/** All database poses */
 	TArray<TSharedRef<FDebuggerDatabaseRowData>> UnfilteredDatabaseRows;
+	TArray<TSharedRef<FDebuggerDatabaseRowData>> InvalidDatabaseRows;
 
 	/** Database listing for filtered poses */
 	FTable FilteredDatabaseView;
@@ -157,10 +158,6 @@ private:
 
 	/** Text used to filter DatabaseView */
 	FText FilterText;
-
-	FText ReasonForNoActivePose;
-	FText ReasonForNoContinuingPose;
-	FText ReasonForNoCandidates;
 };
 
 } // namespace UE::PoseSearch
