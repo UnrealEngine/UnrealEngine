@@ -339,11 +339,15 @@ void FMetalBindlessDescriptorManager::FlushPendingDescriptorUpdates(FMetalRHICom
 
 	Context.GetStateCache().SetOverriddenDescriptorHeap(Heap);
 
-	FMetalBufferPtr Buffer;
-	Context.GetStateCache().IRBindPackedUniforms(EMetalShaderStages::Compute, 0, (const uint8*)UBDataPtr, 16, Buffer);
+	FMetalBufferPtr NullBuffer;
+	Context.GetStateCache().IRBindPackedUniforms(EMetalShaderStages::Compute, 0, (const uint8*)UBDataPtr, 16, NullBuffer);
 	Context.GetStateCache().GetShaderParameters(EMetalShaderStages::Compute).MarkAllDirty();
 
 	Context.RHIDispatchComputeShader(1, 1, 1);
+	
+	// Insert a compute memory barrier after this write for subsequent compute shader reads of bindless heap
+	Context.InsertComputeMemoryBarrier();
+	
 	Context.GetStateCache().SetOverriddenDescriptorHeap(nullptr);
 
 	FMetalDynamicRHI::Get().DeferredDelete([DescriptorEntriesBuffer, DescriptorIndiciesBuffer, Heap, UBDataPtr]()
