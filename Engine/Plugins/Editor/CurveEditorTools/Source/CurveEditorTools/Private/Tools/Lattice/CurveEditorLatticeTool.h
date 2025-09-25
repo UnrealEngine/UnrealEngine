@@ -133,8 +133,6 @@ private:
 	};
 	/** Set when there is a valid selection in view. */
 	TOptional<FLatticeDeformerState> LatticeDeformerState;
-	/** The selection serial number when the deformer was initialized. */
-	uint32 SelectionSerialNumber = 0;
 	
 	/** How to draw LatticeDeformer. Set only when the selection, over which the controls are drawn, is visible.*/
 	TOptional<FLatticeControlsDrawData> DrawData;
@@ -209,6 +207,8 @@ private:
 
 	/** Updates the bounds after the user has externally moved the keys, e.g. MMB move keys, etc. */
 	void OnCurvesModified();
+	/** Skips recomputing the bounds if the selection was changed due us modifying curves (e.g. because of stacked keys being removed) */
+	void OnSelectionChanged();
 	/** Regenerates the lattice. */
 	void OnCurvePanelRebuilt() { RecomputeLatticeGrid(); }
 	/**  */

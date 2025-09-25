@@ -48,7 +48,7 @@ struct FLatticeSnapshot
 bool ApplySnapshot(
 	const FLatticeSnapshot& InSnapshot, const FCurveEditor& InCurveEditor,
 	FTransform2d& OutControlPointToCurveSpace, FGlobalLatticeDeformer2D& OutGlobalDeformer,
-	TMap<FCurveModelID, FPerCurveLatticeData>& OutPerCurveData, uint32& OutSerialNumber
+	TMap<FCurveModelID, FPerCurveLatticeData>& OutPerCurveData
 	);
 
 /** Takes a snapshot of the lattice tool and the curve editor's data required in the future to validate that the data can be applied. */
