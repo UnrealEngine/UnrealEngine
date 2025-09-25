@@ -985,6 +985,15 @@ namespace Jupiter.Controllers
 				await Response.Body.WriteAsync(payload);
 				return new EmptyResult();
 			}
+			catch (AggregateException e)
+			{
+				if (e.InnerExceptions.Any(exception => exception.GetType() == typeof(RemoteServiceException)))
+				{
+					return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);
+				}
+
+				throw;
+			}
 			catch (RemoteServiceException e)
 			{
 				return Problem(e.Message, null, (int)HttpStatusCode.ServiceUnavailable);

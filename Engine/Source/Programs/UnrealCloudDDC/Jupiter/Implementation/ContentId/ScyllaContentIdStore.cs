@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using Cassandra;
 using Cassandra.Mapping;
 using EpicGames.Horde.Storage;
+using Jupiter.Common;
 using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
 
@@ -117,6 +118,11 @@ namespace Jupiter.Implementation
 						// not enough replicas available fall back to non-consistent reads to limit impact
 						executionProfile = DefaultProfile;
 						continue;
+					}
+					catch (QueryExecutionException e)
+					{
+						// Other communication issues occurred
+						throw new RemoteServiceException("Error communicating with Scylla", e);
 					}
 
 					break;
