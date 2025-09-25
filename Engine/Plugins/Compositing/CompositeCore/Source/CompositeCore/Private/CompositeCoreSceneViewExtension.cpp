@@ -134,6 +134,7 @@ void FCompositeCoreSceneViewExtension::UnregisterPrimitives_GameThread(const TAr
 void FCompositeCoreSceneViewExtension::SetRenderWork_GameThread(UE::CompositeCore::FRenderWork&& InWork)
 {
 	bHasCustomRenderWork = !InWork.IsEmpty();
+	MainRenderMode = InWork.MainRenderMode;
 
 	ENQUEUE_RENDER_COMMAND(CopyCompositeCoreRenderWork)(
 		[FrameWork = MoveTemp(InWork), WeakThis = AsWeak()](FRHICommandListImmediate& RHICmdList) mutable
@@ -164,8 +165,6 @@ void FCompositeCoreSceneViewExtension::SetRenderWork_GameThread(UE::CompositeCor
 				SVE->RenderWork_RenderThread = MoveTemp(FrameWork);
 			}
 		});
-
-	MainRenderMode = InWork.MainRenderMode;
 }
 
 void FCompositeCoreSceneViewExtension::ResetRenderWork_GameThread()
