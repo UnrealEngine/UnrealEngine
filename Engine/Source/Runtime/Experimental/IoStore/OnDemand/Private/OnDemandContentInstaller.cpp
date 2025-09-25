@@ -1163,7 +1163,7 @@ void FOnDemandContentInstaller::OnProcessDownloadedChunkNotifyRequest(FChunkHttp
 			{
 				const FSharedOnDemandContainer& PendingContainer = InstallRequest.ResolvedChunks[PendingHttpRequest.ContainerIndex].Container;
 				const FOnDemandChunkEntry& PendingChunkEntry = PendingContainer->ChunkEntries[PendingHttpRequest.EntryIndex];
-				const FIoHash& PendingChunkHash = ChunkEntry.Hash;
+				const FIoHash& PendingChunkHash = PendingChunkEntry.Hash;
 
 				if (FChunkDownloadRequest* ChunkDownload = PendingChunkDownloads.Find(PendingChunkHash))
 				{
