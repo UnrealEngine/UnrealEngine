@@ -57,6 +57,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// register node category for groom asset
 	UE_DATAFLOW_REGISTER_CATEGORY_FORASSET_TYPE("Groom", UGroomAsset);
+	UE_DATAFLOW_REGISTER_CATEGORY_FORASSET_TYPE("GeometryCollection", UGroomAsset);
 }
 
 void FHairStrandsDataflowModule::ShutdownModule()
