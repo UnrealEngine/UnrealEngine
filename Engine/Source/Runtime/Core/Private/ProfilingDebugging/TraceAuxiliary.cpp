@@ -654,7 +654,7 @@ bool FTraceAuxiliaryImpl::ConnectRelay(UPTRINT Handle, UE::Trace::IoWriteFunc Wr
 		return true;
 	}
 
-	const bool bConnected = UE::Trace::RelayTo(Handle, WriteFunc, CloseFunc);
+	const bool bConnected = UE::Trace::RelayTo(Handle, WriteFunc, CloseFunc, SendFlags);
 	if (bConnected)
 	{
 		UE_LOG(LogTrace, Display, TEXT("Trace started (connected to relay endpoint)."));
