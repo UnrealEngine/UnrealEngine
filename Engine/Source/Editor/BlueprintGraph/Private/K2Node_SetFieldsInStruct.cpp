@@ -258,7 +258,18 @@ void UK2Node_SetFieldsInStruct::ValidateNodeDuringCompilation(FCompilerResultsLo
 			{
 				if (FProperty* BoundProperty = GetterNode->GetPropertyForVariable())
 				{
-					if (BoundProperty->HasAnyPropertyFlags(CPF_BlueprintReadOnly))
+					const bool bIsFunctionInput =
+						!BoundProperty->HasAnyPropertyFlags(CPF_ReturnParm) &&
+						(!BoundProperty->HasAnyPropertyFlags(CPF_OutParm) || BoundProperty->HasAnyPropertyFlags(CPF_ReferenceParm))
+					;
+
+					const bool bIsReadOnly =
+						BoundProperty->HasAnyPropertyFlags(CPF_BlueprintReadOnly)
+					;
+
+					// Function input parameters generally get tagged as readonly by the compiler.
+					// If they're actually input/ouput reference parameters, then we can make an exception here.
+					if (bIsReadOnly && !bIsFunctionInput)
 					{
 						// TODO, This should REALLY be an error, but too much code may have been written not following this standard.
 						FText ErrorMessage = LOCTEXT("SetStructFields_StructIsConst", "The @@ is a Read Only property and can not be modified directly.");
