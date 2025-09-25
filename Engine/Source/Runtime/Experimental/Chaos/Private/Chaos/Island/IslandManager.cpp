@@ -92,7 +92,7 @@ namespace Chaos::CVars
 
 	/** Cvar to set the minimum ratio of particles which needs to be motionless to activate partial island sleep. */
 	FRealSingle ChaosSolverMinMotionlessRatio = 0.1f;
-	FAutoConsoleVariableRef CVarChaosSolverMinMotionlessRatio(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep.MinimumMotionlessRatio"), ChaosSolverMinMotionlessRatio, TEXT("[EXPERIMENTAL] Ratio of the particles which need to be motionless in an island for partial island sleep to become active.[def:0.1]"));
+	FAutoConsoleVariableRef CVarChaosSolverMinMotionlessRatio(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep.MinimumMotionlessRatio"), ChaosSolverMinMotionlessRatio, TEXT("[EXPERIMENTAL] Ratio of the particles which need to be motionless in an island for partial island sleep to become active (0 to always activate partial island sleep).[def:0.1]"));
 
 	/** Cvar to set the minimum number of ticks the ratio of motionless particles needs to be exceeded before switching between partial and full island sleep. */
 	int32 ChaosSolverSleepModeSwitchThreshold = 10;
@@ -3052,11 +3052,11 @@ namespace Chaos::Private
 		{
 			const FReal RatioMotionless = MotionlessCount / (FReal)Island->GetNumParticles();
 
-			const bool bIsAboveMinMotionlessRatio = RatioMotionless > CVars::ChaosSolverMinMotionlessRatio;
+			const bool bIsBelowMinMotionlessRatio = RatioMotionless < CVars::ChaosSolverMinMotionlessRatio;
 			const bool bExceedSleepCounterSwitchThreshold = Island->SleepTypeSwitchCounter >= CVars::ChaosSolverSleepModeSwitchThreshold;
 
-			const bool bPotentialSwitchToPartialIslandSleep = !Island->Flags.bEnoughMotionlessNodesForPartialSleep && bIsAboveMinMotionlessRatio;
-			const bool bPotentialSwitchToFullIslandSleep = !!Island->Flags.bEnoughMotionlessNodesForPartialSleep && !bIsAboveMinMotionlessRatio;
+			const bool bPotentialSwitchToPartialIslandSleep = !Island->Flags.bEnoughMotionlessNodesForPartialSleep && !bIsBelowMinMotionlessRatio;
+			const bool bPotentialSwitchToFullIslandSleep = !!Island->Flags.bEnoughMotionlessNodesForPartialSleep && bIsBelowMinMotionlessRatio;
 
 			// Switch sleep type: flip the switch and reset the counter
 			const bool bSwitchSleepType = (bPotentialSwitchToPartialIslandSleep || bPotentialSwitchToFullIslandSleep) && bExceedSleepCounterSwitchThreshold;
