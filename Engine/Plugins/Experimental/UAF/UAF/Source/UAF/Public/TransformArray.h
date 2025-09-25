@@ -40,7 +40,7 @@ struct TTransformArrayAoS
 		Transforms.Reset(NumTransforms);
 	}
 
-	void SetNum(int32 NumTransforms, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
+	void SetNum(int32 NumTransforms, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<AllocatorType>())
 	{
 		Transforms.SetNum(NumTransforms, AllowShrinking);
 	}
@@ -50,7 +50,7 @@ struct TTransformArrayAoS
 		SetNum(NumTransforms, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
-	void SetNumUninitialized(int32 NumTransforms, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
+	void SetNumUninitialized(int32 NumTransforms, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<AllocatorType>())
 	{
 		Transforms.SetNumUninitialized(NumTransforms, AllowShrinking);
 	}
@@ -69,7 +69,7 @@ struct TTransformArrayAoS
 	{
 		check(Index < Num() && Index < Other.Num());
 		check(Index + (NumTransforms - 1) < Num() && Index + (NumTransforms - 1) < Other.Num());
-		
+
 		std::copy(Other.Transforms.GetData() + Index, Other.Transforms.GetData() + (Index + NumTransforms), Transforms.GetData() + Index);
 	}
 
@@ -353,7 +353,7 @@ struct TTransformArraySoA
 		AllocatedMemory.Reset(NumTransforms * TransformSize + Padding);
 	}
 
-	void SetNum(int32 NumTransforms, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
+	void SetNum(int32 NumTransforms, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<AllocatorType>())
 	{
 		const int32 Padding = NumTransforms != 0 ? PaddingSize : 0;
 		AllocatedMemory.SetNum(NumTransforms * TransformSize + Padding, AllowShrinking);
@@ -361,7 +361,7 @@ struct TTransformArraySoA
 		UpdateViews(AllocatedMemory.GetData(), NumTransforms);
 	}
 
-	void SetNumUninitialized(int32 NumTransforms, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
+	void SetNumUninitialized(int32 NumTransforms, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<AllocatorType>())
 	{
 		const int32 Padding = NumTransforms != 0 ? PaddingSize : 0;
 		AllocatedMemory.SetNumUninitialized(NumTransforms * TransformSize + Padding, AllowShrinking);
