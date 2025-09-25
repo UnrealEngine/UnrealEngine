@@ -20,7 +20,7 @@ static TStripedMap<32, uint64, TWeakObjectPtr<const UAnimNextModule>> GSystemMap
 static TMap<const UClass*, TPair<FUAFSystemFactoryParams, FSystemFactory::FParamsInitializer>> GDefaultParamsForObject;
 static TArray<UClass*> GAllFactoryClasses;
 
-const TPair<FUAFSystemFactoryParams, FSystemFactory::FParamsInitializer>* FindParamsForClass(const UClass* InClass)
+const TPair<FUAFSystemFactoryParams, FSystemFactory::FParamsInitializer>* FindSystemParamsForClass(const UClass* InClass)
 {
 	const UClass* CurrentClass = InClass;
 	const TPair<FUAFSystemFactoryParams, FSystemFactory::FParamsInitializer>* FoundParams = nullptr;
@@ -64,7 +64,7 @@ const UAnimNextModule* FSystemFactory::BuildSystem(const ISystemBuilder& InBuild
 	TWeakObjectPtr<const UAnimNextModule> System;
 	auto ApplyWeakSystem = [&ProduceSystem, &System](TWeakObjectPtr<const UAnimNextModule>& InFoundSystem)
 	{
-		if (InFoundSystem.IsStale())
+		if (InFoundSystem.IsStale() || InFoundSystem.Get() == nullptr)
 		{
 			// Found a stale weak ptr, so regenerate (this may be a procedural system or a previously loaded system that has been GCed)
 			InFoundSystem = ProduceSystem();
@@ -79,7 +79,7 @@ const UAnimNextModule* FSystemFactory::BuildSystem(const ISystemBuilder& InBuild
 const FUAFSystemFactoryParams& FSystemFactory::GetDefaultParamsForClass(const UClass* InClass)
 {
 	check(InClass);
-	const TPair<FUAFSystemFactoryParams, FParamsInitializer>* ParamsTask = Private::FindParamsForClass(InClass);
+	const TPair<FUAFSystemFactoryParams, FParamsInitializer>* ParamsTask = Private::FindSystemParamsForClass(InClass);
 	check(ParamsTask != nullptr);	// Unregistered object type
 	return ParamsTask->Key;
 }
@@ -87,7 +87,7 @@ const FUAFSystemFactoryParams& FSystemFactory::GetDefaultParamsForClass(const UC
 FUAFSystemFactoryParams FSystemFactory::GetDefaultParamsForObject(const UObject* InObject)
 {
 	check(InObject);
-	const TPair<FUAFSystemFactoryParams, FParamsInitializer>* ParamsTask = Private::FindParamsForClass(InObject->GetClass());
+	const TPair<FUAFSystemFactoryParams, FParamsInitializer>* ParamsTask = Private::FindSystemParamsForClass(InObject->GetClass());
 	check(ParamsTask != nullptr);	// Unregistered object type
 
 	FUAFSystemFactoryParams ParamsCopy = ParamsTask->Key;
