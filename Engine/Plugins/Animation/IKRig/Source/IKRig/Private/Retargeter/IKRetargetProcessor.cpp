@@ -596,7 +596,8 @@ bool FResolvedBoneChain::IsValid() const
 	return bFoundStartBone &&
 		bFoundEndBone &&
 		bEndIsStartOrChildOfStart &&
-		BoneIndices.Num() == RefPoseGlobalTransforms.Num() == RefPoseLocalTransforms.Num();
+		BoneIndices.Num() == RefPoseGlobalTransforms.Num() &&
+		BoneIndices.Num() == RefPoseLocalTransforms.Num();
 }
 
 void FResolvedBoneChain::UpdatePoseFromSkeleton(const FRetargetSkeleton& InSkeleton)
