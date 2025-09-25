@@ -17,17 +17,22 @@ namespace UE::Editor::DataStorage
 	 * A search bar widget that can be used to search across a TEDS table viewer widget using a QueryStack Search node.
 	 * Example future usage:
 	 * 
-	 *	SNew(STedsSearchBar)
-     *		.OutSearchNode(&OutSearchNode) // TSharedPtr<QueryStack::IRowNode> OutSearchNode
-     *		.InSearchableRowNode(ReferenceQueryResultsNode)
+	 *	SNew(STedsSearchBox)
+	 *	.OutSearchNode(&OutSearchNode) // TSharedPtr<QueryStack::IRowNode> OutSearchNode
+	 *	.InSearchableRowNode(ReferenceQueryResultsNode)
 	 */
 	class STedsSearchBox : public SCompoundWidget
 	{
 	public:
 		
 		SLATE_BEGIN_ARGS(STedsSearchBox) {}
-			SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>, InSearchableRowNode) // The node whose rows we'll perform a search on
-			SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>*, OutSearchNode)      // The search results node we receive back
+
+		// The node whose rows we'll perform a search on
+		SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>, InSearchableRowNode)
+
+		// The search results node we create and receive back
+		SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>*, OutSearchNode)
+			
 		SLATE_END_ARGS()
 
 	public:
@@ -38,7 +43,7 @@ namespace UE::Editor::DataStorage
 		void OnTextChanged(const FText& InSearchText);
 
 		/** Internal SharedPtr of the OutSearchNode so that when text is updated, it can ForceRefresh the node */
-		TSharedPtr<QueryStack::FRowFilterNode> SearchNode;
+		TSharedPtr<QueryStack::FRowFilterNode> OutSearchNode;
 		FText SearchText;
 	};
 }

@@ -123,13 +123,13 @@ namespace UE::Editor::DataStorage
 		TMap<FName, Queries::TQueryFunction<bool>> ClassFilters;
 
 		// Array to store all filter nodes created from the active query functions
-		TArray<TSharedPtr<QueryStack::FRowFilterNode>> FilterNodes;
+		TArray<TSharedPtr<QueryStack::IRowNode>> FilterNodes;
 
 		// Array to store all filter nodes created from the active class filters
-		TArray<TSharedPtr<QueryStack::FRowFilterNode>> ClassFilterNodes;
+		TArray<TSharedPtr<QueryStack::IRowNode>> ClassFilterNodes;
 		
 		// The query stack node responsible for collecting all rows that match the composite query on FullRefresh()
-		TSharedPtr<QueryStack::FRowQueryResultsNode> CombinedRowCollectorNode;
+		TSharedPtr<QueryStack::IRowNode> CombinedRowCollectorNode;
 
 		// The query stack node responsible for combining query filters - utilizes the repeated merge approach (AND)
 		TSharedPtr<QueryStack::IRowNode> CombinedQueryFilterRowNode;

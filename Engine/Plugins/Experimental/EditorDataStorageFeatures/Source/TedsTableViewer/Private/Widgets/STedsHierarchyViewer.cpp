@@ -110,6 +110,11 @@ namespace UE::Editor::DataStorage
 		CreateInternalWidget();
 	}
 
+	TSharedPtr<FTedsTableViewerModel> SHierarchyViewer::GetModel() const
+	{
+		return Model;
+	}
+
 	void SHierarchyViewer::AddWidgetColumns()
 	{
 		if(ICoreProvider* DataStorage = Model->GetDataStorageInterface())

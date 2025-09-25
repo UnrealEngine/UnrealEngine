@@ -119,6 +119,7 @@ namespace UE::Editor::DataStorage
 		// Get if a specific row is selected exclusively
 		TEDSTABLEVIEWER_API virtual bool IsSelectedExclusively(RowHandle InRow) const override;
 
+		TEDSTABLEVIEWER_API TSharedPtr<FTedsTableViewerModel> GetModel() const;
 
 	protected:
 		
