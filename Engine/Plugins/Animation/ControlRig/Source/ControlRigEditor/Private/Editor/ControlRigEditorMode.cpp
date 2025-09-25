@@ -165,7 +165,7 @@ FModularRigLegacyEditorMode::FModularRigLegacyEditorMode(const TSharedRef<FContr
 	TabFactories.RegisterFactory(MakeShared<FRigModuleAssetBrowserTabSummoner>(InControlRigEditor));
 	TabFactories.RegisterFactory(MakeShared<FModularRigEventQueueTabSummoner>(InControlRigEditor));
 
-	TabLayout = FTabManager::NewLayout("Standalone_ModularRigEditMode_Layout_v1.4")
+	TabLayout = FTabManager::NewLayout("Standalone_ModularRigEditMode_Layout_v1.5")
 		->AddArea
 		(
 			// Main application area
@@ -218,7 +218,6 @@ FModularRigLegacyEditorMode::FModularRigLegacyEditorMode(const TSharedRef<FContr
 					->AddTab(FBlueprintEditorTabs::DetailsID, ETabState::OpenedTab)
 					->AddTab(FPersonaTabs::AdvancedPreviewSceneSettingsID, ETabState::OpenedTab)
 					->AddTab(FRigHierarchyTabSummoner::TabID, ETabState::OpenedTab)
-					->AddTab("GraphEditor", ETabState::ClosedTab) // Adding the graph editor to avoid a warning about blueprint assumption there will be a graph editor
 				)
 			)
 		);
