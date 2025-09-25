@@ -29,8 +29,6 @@ namespace PCGPaintTool::Constants
 
 UPCGInteractiveToolSettings_PaintTool::UPCGInteractiveToolSettings_PaintTool()
 {
-	// We turn auto generation off, as we'll make use of the tracking system to regenerate instead
-	bAutoGenerate = false;
 } 
 
 FName UPCGInteractiveToolSettings_PaintTool::GetToolTag() const

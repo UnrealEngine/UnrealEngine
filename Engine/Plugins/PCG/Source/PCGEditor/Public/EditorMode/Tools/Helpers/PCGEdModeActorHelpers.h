@@ -24,7 +24,7 @@ namespace UE::PCG::EditorMode
 	namespace PCGComponent
 	{
 		/** Find a PCG Component on an actor if it exists. */
-		UPCGComponent* Find(const AActor* Owner);
+		UPCGComponent* Find(const AActor* Owner, const FName ToolTag);
 		/** Spawn a PCG Component on an actor. */
 		UPCGComponent* Create(AActor* Owner, FName ComponentName);
 		/** Helper to spawn a temporary working PCG component for a tool. */

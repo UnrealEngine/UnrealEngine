@@ -97,7 +97,6 @@ public:
 			return PCGComponent->ToolDataContainer.ToolData[DataIdentifier].GetMutablePtr<T>(); 
 		}
 
-		checkNoEntry();
 		return nullptr;
 	}
 	
@@ -163,8 +162,8 @@ public:
 		return Result;
 	}
 protected:
-	/** Try to load the default graph into ToolGraph. */
-	virtual void TryLoadDefaults();
+	/** Try to load the defaults (graph, actor class, ...) into the tool settings (ToolGraph, etc.). */
+	virtual bool TryLoadDefaults();
 	
 	virtual void Tick(float DeltaTime) override;
 	virtual bool IsTickable() const override;
@@ -194,10 +193,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "PCG", meta = (NoResetToDefault, EditCondition="ToolGraph != nullptr", EditConditionHides, GetOptions="GetValidDataInstanceNamesForGraph"))
 	FName DataInstance = NAME_None;
 	
-	/** Automatically generate the PCG component while using the tool. */
-	UPROPERTY(EditAnywhere, Category = "PCG")
-	bool bAutoGenerate = true;
-
 	// @todo_pcg: Convert to a target object, rather than actor, to ease transition into SceneGraph
 	/** The selected actor to modify with the tool. */
 	UPROPERTY(EditAnywhere, Category = "PCG", meta = (TransientToolProperty))
@@ -235,4 +230,6 @@ public:
 	};
 	
 	mutable FGeneratedResources GeneratedResources;
+
+	bool bTryToGenerate = false;
 };
