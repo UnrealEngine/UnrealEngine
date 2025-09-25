@@ -367,6 +367,8 @@ TSharedRef<SDockTab> FFabBrowser::OpenTab(const FSpawnTabArgs&)
 	[
 		WebBrowserInstance.ToSharedRef()
 	];
+	
+	WebBrowserWindow->SetParentDockTab(DockTab);
 
 	return DockTab.ToSharedRef();
 }
@@ -387,6 +389,11 @@ void FFabBrowser::OnPluginTabClosed(TSharedRef<SDockTab> InParentTab)
 		}
 	);
 
+#if PLATFORM_MAC && !WITH_CEF3
+	WebBrowserWindow->SetIsDisabled(true);
+	WebBrowserWindow->SetParentDockTab(nullptr);
+#endif
+	
 	AsyncTask(ENamedThreads::AnyBackgroundThreadNormalTask, []()
 	{
 		// add a small delay so that the frontend can register the close event

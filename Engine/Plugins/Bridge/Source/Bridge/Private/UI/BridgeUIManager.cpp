@@ -339,6 +339,7 @@ TSharedRef<SDockTab> FBridgeUIManagerImpl::CreateBridgeTab(const FSpawnTabArgs& 
 			FBridgeUIManager::Instance->LocalBrowserDock = NULL;
 			if (FBridgeUIManager::Instance->WebBrowserWidget.IsValid())
 			{
+				FBridgeUIManager::Instance->Browser->SetParentDockTab(nullptr);
 				FBridgeUIManager::Instance->WebBrowserWidget.Reset();
 				FBridgeUIManager::Instance->Browser.Reset();
 			}
@@ -371,10 +372,15 @@ TSharedRef<SDockTab> FBridgeUIManagerImpl::CreateBridgeTab(const FSpawnTabArgs& 
 
 	if (LocalBrowserDock.IsValid())
 	{
+		Browser->SetParentDockTab(LocalBrowserDock);
 		return LocalBrowserDock.ToSharedRef();
 	}
+	
+	SAssignNew(LocalBrowserDock, SDockTab);
+	
+	Browser->SetParentDockTab(LocalBrowserDock);
 
-	return SAssignNew(LocalBrowserDock, SDockTab);
+	return LocalBrowserDock.ToSharedRef();
 }
 
 #undef LOCTEXT_NAMESPACE
