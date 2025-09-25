@@ -250,8 +250,11 @@ void FPVFloatRampCustomization::CustomizeHeader(
 					if (YAxisMin != -FLT_MAX || YAxisMax != FLT_MAX)
 						ClampKeyValue(Curve, *KeyIter, YAxisMin, YAxisMax);
 				}
-
-				FloatRampOwner->GetOwner()->PostEditChange();
+				
+				if (UObject* const Owner = FloatRampOwner->GetOwner()) 
+				{
+					Owner->PostEditChange();
+				}
 			}
 		);
 

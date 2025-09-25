@@ -227,7 +227,7 @@ bool SPVEditorViewport::IsShowScaleVisChecked() const
 
 void SPVEditorViewport::SetScaleVisState(bool InEnable)
 {
-	if (MannequinComponent)
+	if (ScaleVisualizationComponent)
 	{
 		ScaleVisualizationComponent->SetVisibility(InEnable, true);
 		Client->Invalidate();
