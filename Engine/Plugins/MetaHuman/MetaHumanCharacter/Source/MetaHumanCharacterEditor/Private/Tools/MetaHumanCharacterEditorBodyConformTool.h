@@ -64,10 +64,6 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Asset", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh"))
 	TSoftObjectPtr<UObject> HeadMesh;
-	// Provides options for constructing the skeleton
-	UE_DEPRECATED(5.7, "Use ConformBodyParams instead")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use ConformBodyParams instead"))
-	EMetaHumanCharacterBodyFitOptions BodyFitOptions = EMetaHumanCharacterBodyFitOptions::FitFromMeshAndSkeleton;
 
 	UPROPERTY(EditAnywhere, Category = "Conform Body Params", meta = (ShowOnlyInnerProperties))
 	FConformBodyParams ConformBodyParams;
