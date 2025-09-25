@@ -81,6 +81,7 @@
 #include "Styling/ToolBarStyle.h"
 #include "UMGEditorProjectSettings.h"
 #include "Types/InvisibleToWidgetReflectorMetaData.h"
+#include "SequencerCommands.h"
 
 #define LOCTEXT_NAMESPACE "UMG"
 
@@ -481,15 +482,6 @@ TSharedRef<SWidget> SDesignerView::CreateOverlayUI()
 				.ColorAndOpacity(this, &SDesignerView::GetZoomTextColorAndOpacity)
 				.Visibility(EVisibility::SelfHitTestInvisible)
 			]
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				SNew(STextBlock)
-				.TextStyle(FAppStyle::Get(), TEXT("Graph.ZoomText"))
-				.Text(LOCTEXT("SequencerSelectionLimited", "Sequencer Selection Limited"))
-				.ColorAndOpacity(FLinearColor(1.f, 1.f, 1.f, 0.25f))
-				.Visibility(this, &SDesignerView::GetSelectionLimitedTextVisibility)
-			]
 		]
 
 		+ SHorizontalBox::Slot()
@@ -846,6 +838,13 @@ void SDesignerView::BindCommands()
 		FExecuteAction::CreateSP(this, &SDesignerView::ToggleRespectingLocks),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &SDesignerView::IsRespectingLocks)
+	);
+
+	CommandList->MapAction(
+		FSequencerCommands::Get().ToggleLimitViewportSelection,
+		FExecuteAction::CreateSP(this, &SDesignerView::ToggleViewportSelectionLimited),
+		FCanExecuteAction::CreateSP(this, &SDesignerView::CanToggleViewportSelectionLimited),
+		FIsActionChecked::CreateSP(this, &SDesignerView::IsViewportSelectionLimited)
 	);
 }
 
@@ -3989,22 +3988,55 @@ void SDesignerView::DeselectNonSequencerWidgets()
 	WidgetBlueprintEditor->SelectWidgets(NewSelection, false);
 }
 
-EVisibility SDesignerView::GetSelectionLimitedTextVisibility() const
+void SDesignerView::ToggleViewportSelectionLimited()
 {
 	const TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor = BlueprintEditor.Pin();
-	if (!WidgetBlueprintEditor.IsValid())
+	if (!WidgetBlueprintEditor.IsValid() || WidgetBlueprintEditor->GetCurrentAnimation() == UWidgetAnimation::GetNullAnimation())
 	{
-		return EVisibility::Collapsed;
+		return;
 	}
 
 	const TSharedPtr<ISequencer>& ActiveSequencer = WidgetBlueprintEditor->GetSequencer();
-	if (!ActiveSequencer.IsValid() || !ActiveSequencer->IsViewportSelectionLimited())
+	if (!ActiveSequencer.IsValid())
 	{
-		return EVisibility::Collapsed;
+		return;
 	}
 
-	return (WidgetBlueprintEditor->GetCurrentAnimation() == UWidgetAnimation::GetNullAnimation())
-		? EVisibility::Collapsed : EVisibility::SelfHitTestInvisible;
+	ActiveSequencer->SetViewportSelectionLimited(!ActiveSequencer->IsViewportSelectionLimited());
+}
+
+bool SDesignerView::CanToggleViewportSelectionLimited() const
+{
+	const TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor = BlueprintEditor.Pin();
+	if (!WidgetBlueprintEditor.IsValid() || WidgetBlueprintEditor->GetCurrentAnimation() == UWidgetAnimation::GetNullAnimation())
+	{
+		return false;
+	}
+
+	const TSharedPtr<ISequencer>& ActiveSequencer = WidgetBlueprintEditor->GetSequencer();
+	if (!ActiveSequencer.IsValid())
+	{
+		return false;
+	}
+
+	return true;
+}
+
+bool SDesignerView::IsViewportSelectionLimited() const
+{
+	const TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor = BlueprintEditor.Pin();
+	if (!WidgetBlueprintEditor.IsValid() || WidgetBlueprintEditor->GetCurrentAnimation() == UWidgetAnimation::GetNullAnimation())
+	{
+		return false;
+	}
+
+	const TSharedPtr<ISequencer>& ActiveSequencer = WidgetBlueprintEditor->GetSequencer();
+	if (!ActiveSequencer.IsValid())
+	{
+		return false;
+	}
+
+	return ActiveSequencer->IsViewportSelectionLimited();
 }
 
 #undef LOCTEXT_NAMESPACE

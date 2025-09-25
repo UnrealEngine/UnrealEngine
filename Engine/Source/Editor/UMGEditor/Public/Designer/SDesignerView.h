@@ -309,7 +309,11 @@ private:
 
 	UE_API void DeselectNonSequencerWidgets();
 
-	UE_API EVisibility GetSelectionLimitedTextVisibility() const;
+	UE_API void ToggleViewportSelectionLimited();
+	
+	UE_API bool CanToggleViewportSelectionLimited() const;
+
+	UE_API bool IsViewportSelectionLimited() const;
 
 private:
 	/** A reference to the BP Editor that owns this designer */

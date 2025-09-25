@@ -31,6 +31,43 @@
 DECLARE_DELEGATE_OneParam(FOnComponentSelected, TSharedPtr<FSCSEditorTreeNode>);
 DECLARE_DELEGATE_RetVal_OneParam(bool, FIsComponentValid, UActorComponent*);
 
+namespace UE::ActorSequenceEditor::Private
+{
+	const FName ViewportToolbarOwnerName = "ActorSequenceEditorViewportToolbar";
+
+	FToolMenuEntry CreateToggleViewportSelectionEntry(TWeakPtr<ISequencer> InWeakSequencer)
+	{
+		return FToolMenuEntry::InitDynamicEntry(
+			"DynamicToggleViewportSelection",
+			FNewToolMenuSectionDelegate::CreateLambda(
+				[InWeakSequencer](FToolMenuSection& InDynamicSection)
+				{
+					// First attempt to use the non-context Sequencer.
+					TSharedPtr<ISequencer> Sequencer = InWeakSequencer.Pin();
+					if (!Sequencer)
+					{
+						return;
+					}
+
+					if (!Sequencer->GetHostCapabilities().bSupportsViewportSelectability)
+					{
+						return;
+					}
+
+					const TSharedPtr<FUICommandList> CommandList =
+						Sequencer->GetCommandBindings(ESequencerCommandBindings::Sequencer);
+
+					FToolMenuEntry& Entry = InDynamicSection.AddMenuEntryWithCommandList(
+						FSequencerCommands::Get().ToggleLimitViewportSelection, CommandList
+					);
+					Entry.InsertPosition.Position = EToolMenuInsertType::Last;
+					Entry.SetShowInToolbarTopLevel(true);
+				}
+			)
+		);
+	}
+
+}; // namespace UE::ActorSequenceEditor::Private
 
 class SComponentSelectionTree
 	: public SCompoundWidget
@@ -250,8 +287,10 @@ public:
 			{
 				SelectabilityBridge->OnIsViewportSelectionLimited().Unbind();
 				SelectabilityBridge->OnGetIsObjectSelectableInViewport().Unbind();
-				SelectabilityBridge->OnGetViewportSelectionLimitedText().Unbind();
 			}
+
+			// Remove the viewport toolbar extensions we added earlier.
+			UToolMenus::Get()->UnregisterOwnerByName(UE::ActorSequenceEditor::Private::ViewportToolbarOwnerName);
 		}
 
 		GEditor->UnregisterForUndo(this);
@@ -452,7 +491,23 @@ public:
 			{
 				SelectabilityBridge->OnIsViewportSelectionLimited().BindSP(this, &SActorSequenceEditorWidgetImpl::IsViewportSelectionLimited);
 				SelectabilityBridge->OnGetIsObjectSelectableInViewport().BindSP(this, &SActorSequenceEditorWidgetImpl::IsObjectSelectableInViewport);
-				SelectabilityBridge->OnGetViewportSelectionLimitedText().BindSP(this, &SActorSequenceEditorWidgetImpl::GetViewportSelectionLimitedText);
+			}
+		}
+
+		// Extend the SCSEditor viewport toolbar.
+		{
+			FToolMenuOwnerScoped ScopeOwner(UE::ActorSequenceEditor::Private::ViewportToolbarOwnerName);
+
+			const FName TransformMenu = "SCSEditor.ViewportToolbar.Transform";
+			UToolMenu* const Menu = UToolMenus::Get()->ExtendMenu(TransformMenu);
+
+			FToolMenuSection& SelectionSection = Menu->FindOrAddSection("Selection");
+
+			{
+				FToolMenuEntry Entry = UE::ActorSequenceEditor::Private::CreateToggleViewportSelectionEntry(Sequencer.ToWeakPtr());
+				Entry.InsertPosition.Position = EToolMenuInsertType::Last;
+
+				SelectionSection.AddEntry(Entry);
 			}
 		}
 	}
@@ -718,17 +773,6 @@ public:
 				}
 			}
 		}
-	}
-
-	FText GetViewportSelectionLimitedText() const
-	{
-		if (Sequencer.IsValid())
-		{
-			const FSequencerCommands& SequencerCommands = FSequencerCommands::Get();
-			return FEditorViewportSelectability::GetLimitedSelectionText(SequencerCommands.ToggleLimitViewportSelection
-				, LOCTEXT("SequencerSelectionLimitHelpText", "Sequencer Selection Limited"));
-		}
-		return FText();
 	}
 
 private:

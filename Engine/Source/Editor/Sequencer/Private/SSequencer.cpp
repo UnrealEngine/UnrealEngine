@@ -1639,20 +1639,6 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 	}
 
 	{
-		if (Sequencer->GetHostCapabilities().bSupportsViewportSelectability)
-		{
-			FToolMenuSection& SelectionSection = InMenu->AddSection(TEXT("Selection"));
-
-			FToolMenuEntry ToggleLockViewportSelectionEntry =
-				FToolMenuEntry::InitToolBarButton(FSequencerCommands::Get().ToggleLimitViewportSelection);
-			ToggleLockViewportSelectionEntry.StyleNameOverride = SequencerToolbarStyleName;
-			SelectionSection.AddEntry(ToggleLockViewportSelectionEntry);
-
-			SelectionSection.AddSeparator(NAME_None);
-		}
-	}
-
-	{
 		FToolMenuSection& SnappingSection = InMenu->AddSection("Snapping");
 
 		FToolMenuEntry ToggleIsSnapEnabledEntry = FToolMenuEntry::InitToolBarButton(FSequencerCommands::Get().ToggleIsSnapEnabled, TAttribute<FText>(FText::GetEmpty()));
