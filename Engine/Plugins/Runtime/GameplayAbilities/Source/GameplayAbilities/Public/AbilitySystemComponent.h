@@ -615,7 +615,7 @@ class UAbilitySystemComponent : public UGameplayTasksComponent, public IGameplay
 	/** Forcibly sets the number of instances of a given tag */
 	inline void SetTagMapCount(const FGameplayTag& Tag, int32 NewCount, EGameplayTagReplicationState TagRepState = EGameplayTagReplicationState::None)
 	{
-		const int32 CurrentCount = GameplayTagCountContainer.GetTagCount(Tag);
+		const int32 CurrentCount = GameplayTagCountContainer.GetExplicitTagCount(Tag);
 		UpdateTagMapSingle_Internal(Tag, NewCount - CurrentCount, TagRepState);
 	}
 
