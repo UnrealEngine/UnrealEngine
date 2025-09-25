@@ -365,6 +365,8 @@ private:
 	UE_API void UpdateMappingPCGComponentPartitionActor(UPCGComponent* InComponent);
 
 	UE_API void SetChainedDispatchToLocalComponents(bool bInChainedDispatch);
+
+	void OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNewInstances);
 #endif // WITH_EDITOR
 	
 private:

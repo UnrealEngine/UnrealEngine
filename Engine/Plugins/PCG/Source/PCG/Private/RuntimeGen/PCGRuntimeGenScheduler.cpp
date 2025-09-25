@@ -1491,6 +1491,29 @@ void FPCGRuntimeGenScheduler::OnOriginalComponentUnregistered(UPCGComponent* InO
 	CleanupRemainingComponents(InOriginalComponent);
 }
 
+#if WITH_EDITOR
+void FPCGRuntimeGenScheduler::OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNewInstances)
+{
+	for (const TPair<UObject*, UObject*>& OldToNew : InOldToNewInstances)
+	{
+		UPCGComponent* OldComponent = Cast<UPCGComponent>(OldToNew.Key);
+		UPCGComponent* NewComponent = Cast<UPCGComponent>(OldToNew.Value);
+
+		// Replace all usage of OldComponent with NewComponent.
+		if (OldComponent && NewComponent)
+		{
+			for (FGridGenerationKey& GenerationKey : GeneratedComponents)
+			{
+				if (GenerationKey.OriginalComponent == OldComponent)
+				{
+					GenerationKey.OriginalComponent = NewComponent;
+				}
+			}
+		}
+	}
+}
+#endif
+
 void FPCGRuntimeGenScheduler::CleanupRemainingComponents(UPCGComponent* InOriginalComponent)
 {
 	// Check for remaining PAs to cleanup
