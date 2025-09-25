@@ -1307,6 +1307,21 @@ namespace Audio
 				WetLevelMod.ClearModulators();
 				DryLevelMod.ClearModulators();
 				
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+				const bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(AudioChannel);
+				if (bChannelEnabled && OwningSubmixObject.IsValid())
+				{
+					TArray<float> SilentEnvelopeValues;
+					SilentEnvelopeValues.Init(MIN_VOLUME_DECIBELS, NumChannels);
+
+					UE_TRACE_LOG(Audio, SubmixEnvelopeValues, AudioChannel)
+						<< SubmixEnvelopeValues.DeviceId(MixerDevice->DeviceID)
+						<< SubmixEnvelopeValues.SubmixId(GetTypeHash(OwningSubmixObject->GetPathName()))
+						<< SubmixEnvelopeValues.Timestamp(FPlatformTime::Cycles64())
+						<< SubmixEnvelopeValues.EnvelopeValues(SilentEnvelopeValues.GetData(), NumChannels);
+				}
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 				UE_CLOG(LogSubmixEnablementCVar == 1, LogAudioMixer, Verbose,
 					TEXT("Submix Disabled. Num Sources: %d, Time Silent: %.2f, Disablement Threshold: %.2f, Submix Name: %s"), 
 					MixerSourceVoices.Num(),
