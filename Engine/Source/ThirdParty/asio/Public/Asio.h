@@ -2,6 +2,10 @@
 
 #pragma once
 
+#ifndef WITH_ASIO_SSL_SUPPORT
+	#define WITH_ASIO_SSL_SUPPORT 0
+#endif
+
 #include "HAL/Platform.h"
 
 #if PLATFORM_WINDOWS

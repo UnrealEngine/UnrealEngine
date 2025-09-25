@@ -142,6 +142,8 @@ namespace UnrealBuildTool
 		public bool bUseChaosMemoryTracking => Inner.bUseChaosMemoryTracking;
 
 		public bool bCompileChaosVisualDebuggerSupport => Inner.bCompileChaosVisualDebuggerSupport;
+	
+		public bool bCompileAsioSSLSupport => Inner.bCompileAsioSSLSupport;
 
 		public bool bUseChaosChecked => Inner.bUseChaosChecked;
 

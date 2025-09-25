@@ -1011,6 +1011,19 @@ namespace UnrealBuildTool
 			set => bEnableChaosVisualDebuggerSupport = value;
 		}
 		private bool? bEnableChaosVisualDebuggerSupport;
+		
+		/// <summary>
+		/// Whether to compile in ssl support in the third party asio module
+		/// </summary>
+		[XmlConfigFile(Name = "bCompileAsioSSLSupport")]
+		[CommandLine("-bCompileAsioSSLSupport")]
+		[RequiresUniqueBuildEnvironment]
+		public bool bCompileAsioSSLSupport 
+		{
+			get => bEnableCompileAsioSSLSupport.HasValue && bEnableCompileAsioSSLSupport.Value;
+			set => bEnableCompileAsioSSLSupport = value;
+		}
+		private bool? bEnableCompileAsioSSLSupport;
 
 		/// <summary>
 		/// Whether to include ICU unicode/i18n support in Core.

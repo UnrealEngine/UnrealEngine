@@ -2,6 +2,8 @@
 
 #include "Asio.h"
 
+#include "Modules/ModuleManager.h"
+
 #include "HAL/Platform.h"
 #include "Misc/AssertionMacros.h"
 
@@ -23,6 +25,10 @@ THIRD_PARTY_INCLUDES_START
 
 #include "asio/impl/src.hpp"
 
+#if WITH_ASIO_SSL_SUPPORT
+#include "asio/ssl/impl/src.hpp"
+#endif
+
 THIRD_PARTY_INCLUDES_END
 
 #if defined(_MSC_VER)
@@ -33,3 +39,5 @@ THIRD_PARTY_INCLUDES_END
 #	include "Windows/HideWindowsPlatformAtomics.h"
 #	include "Windows/HideWindowsPlatformTypes.h"
 #endif
+
+IMPLEMENT_MODULE(FDefaultModuleImpl, Asio);
