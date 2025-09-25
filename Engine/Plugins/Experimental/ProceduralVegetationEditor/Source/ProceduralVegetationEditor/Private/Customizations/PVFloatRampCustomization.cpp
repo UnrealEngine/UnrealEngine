@@ -106,6 +106,16 @@ void FPVFloatRampOwner::ModifyOwner()
 	}
 }
 
+UObject* FPVFloatRampOwner::GetOwner()
+{
+	return CurveOwner;
+}
+
+const UObject* FPVFloatRampOwner::GetOwner() const
+{
+	return CurveOwner;
+}
+
 TArray<const UObject*> FPVFloatRampOwner::GetOwners() const
 {
 	if (CurveOwner)
@@ -240,6 +250,8 @@ void FPVFloatRampCustomization::CustomizeHeader(
 					if (YAxisMin != -FLT_MAX || YAxisMax != FLT_MAX)
 						ClampKeyValue(Curve, *KeyIter, YAxisMin, YAxisMax);
 				}
+
+				FloatRampOwner->GetOwner()->PostEditChange();
 			}
 		);
 
@@ -664,6 +676,8 @@ void FPVFloatRampCustomization::OnRampPresetSelected(const FString& Selection) c
 		Curve.SetKeyInterpMode(Curve.AddKey(0.5f, 0.0f), RCIM_Cubic);
 		Curve.SetKeyInterpMode(Curve.AddKey(1.0f, 1.0f), RCIM_Cubic);
 	}
+
+	FloatRampOwner->OnCurveChanged(FloatRampOwner->GetCurves());
 }
 
 FReply FPVFloatRampCustomization::OnRampPreviewDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent)

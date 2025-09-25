@@ -8,19 +8,19 @@
 #include "ProceduralVegetation.h"
 #include "PVEditorCommands.h"
 #include "PVEditorSchema.h"
-#include "PVEditorSettings.h"
-#include "Helpers/PVExportHelper.h"
 #include "SPVEditorViewport.h"
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
-#include "Misc/UObjectToken.h"
-#include "FileHelpers.h"
 
 #include "Dataflow/DataflowCollectionSpreadSheetWidget.h"
 
 #include "DataTypes/PVData.h"
 
+#include "Helpers/PVExportHelper.h"
 #include "Helpers/PVUtilities.h"
+
+#include "Misc/MessageDialog.h"
+#include "Misc/UObjectToken.h"
 
 #include "Nodes/PCGEditorGraphNodeBase.h"
 #include "Nodes/PVOutputSettings.h"
@@ -272,14 +272,6 @@ void FPVEditor::RegisterToolbarInternal(FToolMenuSection& PCGSection) const
 			TAttribute<FText>(),
 			TAttribute<FText>(),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Toolbar.Export")));
-
-	PCGSection.AddSeparator("Debug Settings");
-
-	PCGSection.AddEntry(FToolMenuEntry::InitToolBarButton(
-		Commands.ShowMannequin,
-		TAttribute<FText>(),
-		TAttribute<FText>(),
-		FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.PoseAsset")));
 }
 
 void FPVEditor::BindCommands()
@@ -291,24 +283,6 @@ void FPVEditor::BindCommands()
 	ToolkitCommands->MapAction(
 		EditorCommands.Export,
 		FExecuteAction::CreateSP(this, &FPVEditor::OnExport_Clicked));
-
-	ToolkitCommands->MapAction(
-		EditorCommands.ShowMannequin,
-		FExecuteAction::CreateLambda(
-			[this]
-				{
-					UPVEditorSettings* Settings = GetMutableDefault<UPVEditorSettings>();
-					Settings->bShowMannequin = !Settings->bShowMannequin;
-					GetPCGEditorGraph()->GetPCGGraph()->ForceNotificationForEditor(EPCGChangeType::Settings);
-				}
-		),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateLambda([]
-			{
-				return GetDefault<UPVEditorSettings>()->bShowMannequin;
-			}
-		)
-	);
 }
 
 void FPVEditor::OnSelectedNodesChanged(const TSet<UObject*>& InNewSelection)
@@ -407,7 +381,7 @@ FReply FPVEditor::ExportInternal()
 		return !bHasInvalidPath;
 	};
 
-	const static auto ShouldOverwriteOutstandingChanges = [](const TArray<UPCGNode*>& NodesToExport)->bool 
+	const static auto ShouldOverwriteAssets = [](const TArray<UPCGNode*>& NodesToExport)->bool 
 	{
 		TArray<FString> ExportPaths;
 		ExportPaths.Reserve(NodesToExport.Num() * 2);
@@ -423,37 +397,23 @@ FReply FPVEditor::ExportInternal()
 			}
 		}
 
-		TArray<UPackage*> DirtyPackages;
-		DirtyPackages.Reserve(ExportPaths.Num());
+		int32 NumExistingPackages = 0;
 		for (const FString& AssetPath : ExportPaths)
 		{
-			UPackage* ExistingPackage = FindPackage(nullptr, *AssetPath);
-			if (ExistingPackage && ExistingPackage->IsDirty())
-			{
-				DirtyPackages.Add(ExistingPackage);
-			}
+			NumExistingPackages += FPackageName::DoesPackageExist(AssetPath);
 		}
 
-		if (DirtyPackages.Num() == 0)
+		if (NumExistingPackages == 0)
 		{
 			return true;
 		}
 
-		FEditorFileUtils::FPromptForCheckoutAndSaveParams SaveParams;
-		SaveParams.bCheckDirty = false;
-		SaveParams.bPromptToSave = true;
-		SaveParams.bAlreadyCheckedOut = false;
-		SaveParams.bCanBeDeclined = true;
-		SaveParams.bIsExplicitSave = false;
-		SaveParams.Title = LOCTEXT("PackagesNeedResave_Title", "WARNING: Unsaved changes may be lost!");
-		SaveParams.Message = LOCTEXT("PackagesNeedResave_Message", "Assets have unsaved changes which may be lost during the export process. Please save the assets, or cancel, if you do not want to risk loosing changes to the assets.");
-
-		const FEditorFileUtils::EPromptReturnCode Return = FEditorFileUtils::PromptForCheckoutAndSave(DirtyPackages, SaveParams);
-		if (Return == FEditorFileUtils::EPromptReturnCode::PR_Cancelled)
+		if (FMessageDialog::Open(EAppMsgType::YesNo,
+			FText::Format(LOCTEXT("PVE_OverwritePackagesWarning", "WARNING: {0} assets will be overwritten on export.\nDo you want to continue?"),
+				NumExistingPackages)) == EAppReturnType::No)
 		{
 			return false;
 		}
-
 		return true;
 	};
 
@@ -490,7 +450,7 @@ FReply FPVEditor::ExportInternal()
 		return FReply::Handled();
 	}
 
-	if (!ShouldOverwriteOutstandingChanges(NodesToExport))
+	if (!ShouldOverwriteAssets(NodesToExport))
 	{
 		return FReply::Handled();
 	}

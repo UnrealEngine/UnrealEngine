@@ -68,7 +68,6 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 		}
 			
 		InOutParams.EditorViewportClient->SetRealtime(true);
-
 		if (!InOutParams.Scene->IsGridEnabled())
 		{
 			InOutParams.Scene->HandleToggleGrid();
@@ -189,6 +188,11 @@ void FPVDataVisualization::FoliageRenderer(const FManagedArrayCollection& InColl
 	PV::Utilities::AddFoliageInstances(FoliageFacade, nullptr,
 	                                           PV::Utilities::FFoliageComponentCreatedCallback::CreateLambda(OnComponentCreated),
 	                                           OutInstancedComponentMap);
+
+	for (const auto& [FoliageName , Component] : OutInstancedComponentMap)
+	{
+		OutBounds = OutBounds + Component->CalcLocalBounds();
+	}
 }
 
 void FPVDataVisualization::BonesRenderer(const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,

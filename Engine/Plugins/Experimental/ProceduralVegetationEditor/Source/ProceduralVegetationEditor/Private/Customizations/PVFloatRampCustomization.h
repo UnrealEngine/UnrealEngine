@@ -36,6 +36,8 @@ public:
 	const FRichCurve& GetRichCurve() const;
 
 	void SetOwner(UObject* InOwner);
+	UObject* GetOwner();
+	const UObject* GetOwner() const;
 	virtual TArray<const UObject*> GetOwners() const override;
 	virtual void ModifyOwner() override;
 	virtual void MakeTransactional() override;
