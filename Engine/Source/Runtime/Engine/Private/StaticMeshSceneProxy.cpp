@@ -373,6 +373,7 @@ FStaticMeshSceneProxy::FStaticMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 #if RHI_RAYTRACING
 	bSupportRayTracing = IsRayTracingAllowed() && InProxyDesc.GetStaticMesh()->bSupportRayTracing;
 	bHasRayTracingRepresentation = false;
+	bDynamicRayTracingInstances = false;
 	bDynamicRayTracingGeometry = false;
 	bCreateDynamicRayTracingGeometries = true;
 

@@ -177,7 +177,7 @@ public:
 	virtual bool IsRayTracingStaticRelevant() const override 
 	{ 
 		const bool bAllowStaticLighting = IsStaticLightingAllowed();
-		const bool bIsStaticInstance = !bDynamicRayTracingGeometry;
+		const bool bIsStaticInstance = !bDynamicRayTracingInstances && !bDynamicRayTracingGeometry;
 		return bIsStaticInstance && !HasViewDependentDPG() && !(bAllowStaticLighting && HasStaticLighting() && !HasValidSettingsForStaticLighting());
 	}
 	ENGINE_API virtual RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const override;
@@ -283,6 +283,7 @@ protected:
 
 	bool bSupportRayTracing : 1;
 	bool bHasRayTracingRepresentation : 1;
+	bool bDynamicRayTracingInstances : 1;
 	bool bDynamicRayTracingGeometry : 1;
 	bool bCreateDynamicRayTracingGeometries : 1;
 
