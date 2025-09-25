@@ -26,11 +26,13 @@ public class TedsTableViewer : ModuleRules
 				{
 					"Core",
 					"CoreUObject",
+					"EditorWidgets",
 					"Engine",
 					"InputCore",
 					"Slate",
 					"SlateCore",
 					"WorkspaceMenuStructure",
+					"ToolMenus",
 					"ToolWidgets"
 				});
 		}
