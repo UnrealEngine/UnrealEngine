@@ -50,7 +50,7 @@ void URefSkeletonPoser::SetRefSkeleton(const FReferenceSkeleton& InRefSkeleton)
 	RefSkeleton = InRefSkeleton;
 	
 	Transforms = RefSkeleton.GetRefBonePose();
-	TransformCached = TBitArray<>(false, RefSkeleton.GetRawBoneNum());
+	TransformCached = TBitArray<>(false, RefSkeleton.GetNum());
 	
 	RefSkeleton.GetBoneAbsoluteTransforms(RefTransforms);
 

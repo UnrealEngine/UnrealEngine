@@ -708,7 +708,7 @@ URefSkeletonPoser* USkeletalMeshEditingCache::GetSkeletonPoser() const
 
 const TArray<FTransform>& USkeletalMeshEditingCache::GetComponentSpaceBoneTransformsRefPose() const
 {
-	return RefSkeletonPoser->GetComponentSpaceTransformsRefPose();
+	return EditingMeshComponent->GetComponentSpaceBoneTransformsRefPose();
 }
 
 const TMap<FName, float>& USkeletalMeshEditingCache::GetSkeletalMeshComponentMorphTargetWeights() const
@@ -725,6 +725,11 @@ void USkeletalMeshEditingCache::DeformPreviewMesh(const TArray<FTransform>& Comp
 	}
 
 	if (ComponentSpaceTransforms.IsEmpty())
+	{
+		return;
+	}
+
+	if (GetComponentSpaceBoneTransformsRefPose().Num() != ComponentSpaceTransforms.Num())
 	{
 		return;
 	}

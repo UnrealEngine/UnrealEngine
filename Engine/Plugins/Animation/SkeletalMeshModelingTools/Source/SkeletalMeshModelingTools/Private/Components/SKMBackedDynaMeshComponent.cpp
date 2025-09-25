@@ -345,6 +345,7 @@ void USkeletalMeshBackedDynamicMeshComponent::HandleSkeletonChange(USkeletonModi
 	FTrackerChangeScope ChangeScope(this);
 	
 	Trackers.RefSkeleton = InModifier->GetReferenceSkeleton();
+	Trackers.RefSkeleton.GetBoneAbsoluteTransforms(Trackers.ComponentSpaceBoneTransformsRefPose);
 	Trackers.SkeletonChangeTracker.HandleSkeletonChanged(InModifier->GetBoneIndexTracker());
 	MarkDirtyInternal();
 }
@@ -535,7 +536,7 @@ void USkeletalMeshBackedDynamicMeshComponent::ResetTrackersDirect()
 	Trackers.ChangeCount = 0;
 	
 	Trackers.RefSkeleton = WeakSkeletalMesh->GetRefSkeleton();
-
+	Trackers.RefSkeleton.GetBoneAbsoluteTransforms(Trackers.ComponentSpaceBoneTransformsRefPose);
 	Trackers.SkeletonChangeTracker.Init(Trackers.RefSkeleton.GetRawBoneNum());
 	
 	TArray<FName> MorphTargetNames;
