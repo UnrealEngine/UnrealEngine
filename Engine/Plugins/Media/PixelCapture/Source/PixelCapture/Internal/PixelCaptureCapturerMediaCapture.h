@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Containers/Deque.h"
+#include "Containers/StripedMap.h"
 #include "MediaCapture.h"
 #include "MediaOutput.h"
 #include "PixelCaptureBufferFormat.h"
@@ -33,14 +33,14 @@ class UPixelCaptureMediaCapture : public UMediaCapture
 	GENERATED_BODY()
 
 public:
-	void AddOutputFrame(TSharedPtr<IPixelCaptureOutputFrame> InOutputFrame)
+	void AddOutputFrame(uint64 InFrameNumberRenderThread, TSharedPtr<IPixelCaptureOutputFrame> InOutputFrame)
 	{
-		OutputFrames.PushLast(InOutputFrame);
+		OutputFrames.Add(InFrameNumberRenderThread, InOutputFrame);
 	}
 
-	void RemoveLastOutputFrame()
+	void RemoveOutputFrame(uint64 InFrameNumberRenderThread)
 	{
-		OutputFrames.PopLast();
+		OutputFrames.Remove(InFrameNumberRenderThread);
 	}
 
 	void SetFormat(int32 InFormat)
@@ -116,15 +116,15 @@ protected:
 
 	UE_API virtual ETextureCreateFlags GetOutputTextureFlags() const override;
 	UE_API virtual void				WaitForGPU(FRHITexture* InRHITexture) override;
-
 private:
 	int32 Format = PixelCaptureBufferFormat::FORMAT_UNKNOWN;
 
 	bool bIsSRGB = false;
 
-	TDeque<FGPUFenceRHIRef> Fences;
+	TStripedMap<32, uintptr_t, FGPUFenceRHIRef> Fences;
 
-	TDeque<TSharedPtr<IPixelCaptureOutputFrame>> OutputFrames;
+	//  SourceFrameNumberRenderThread, OutputFrame
+	TStripedMap<32, uint64, TSharedPtr<IPixelCaptureOutputFrame>> OutputFrames;
 };
 
 /**
@@ -143,7 +143,7 @@ public:
 	UE_API virtual ~FPixelCaptureCapturerMediaCapture() override;
 
 protected:
-	virtual FString					  GetCapturerName() const override { return "MediaCapture Copy"; }
+	UE_API virtual FString					  GetCapturerName() const override;
 	UE_API virtual IPixelCaptureOutputFrame* CreateOutputBuffer(int32 InputWidth, int32 InputHeight) override;
 	UE_API virtual void					  BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override;
 

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Containers/Deque.h"
+#include "Containers/StripedMap.h"
 #include "MediaCapture.h"
 #include "PixelStreamingVideoInput.h"
 #include "Slate/SceneViewport.h"
@@ -90,6 +90,6 @@ private:
 	/* Whether we want the UMediaCapture to read back to frame into cpu memory or not. */
 	bool bDoGPUCopy = true;
 
-	// Deque of fences used to wait on to ensure the media capture conversion is complete
-	TDeque<FGPUFenceRHIRef> Fences;
+	// Thread safe map of fences used to wait on to ensure the media capture conversion is complete
+	TStripedMap<32, uintptr_t, FGPUFenceRHIRef> Fences;
 };

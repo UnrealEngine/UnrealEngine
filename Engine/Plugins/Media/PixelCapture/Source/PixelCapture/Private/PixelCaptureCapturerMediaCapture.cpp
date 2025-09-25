@@ -19,14 +19,14 @@ void UPixelCaptureMediaCapture::OnRHIResourceCaptured_AnyThread(
 	TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> UserData,
 	FTextureRHIRef										   Texture)
 {
+	check(Format == PixelCaptureBufferFormat::FORMAT_RHI);
+
 	TSharedPtr<IPixelCaptureOutputFrame> OutputFrame;
-	if (!OutputFrames.TryPopFirst(OutputFrame) || !OutputFrame)
+	if (!OutputFrames.RemoveAndCopyValue(BaseData.SourceFrameNumberRenderThread, OutputFrame) || !OutputFrame)
 	{
-		UE_LOGFMT(LogPixelCapture, Warning, "UPixelCaptureMediaCapture::OnRHIResourceCaptured_AnyThread: No output frame set!");
+		UE_LOGFMT(LogPixelCapture, Warning, "UPixelCaptureMediaCapture::OnRHIResourceCaptured_AnyThread: No output frame set for frame number {0}!", BaseData.SourceFrameNumberRenderThread);
 		return;
 	}
-
-	check(Format == PixelCaptureBufferFormat::FORMAT_RHI);
 
 	StaticCastSharedPtr<FPixelCaptureOutputFrameRHI>(OutputFrame)->SetFrameTexture(Texture);
 
@@ -47,14 +47,14 @@ void UPixelCaptureMediaCapture::OnFrameCaptured_AnyThread(
 	TSharedPtr<FMediaCaptureUserData, ESPMode::ThreadSafe> UserData,
 	const FMediaCaptureResourceData&					   ResourceData)
 {
+	check(Format == PixelCaptureBufferFormat::FORMAT_I420);
+
 	TSharedPtr<IPixelCaptureOutputFrame> OutputFrame;
-	if (!OutputFrames.TryPopFirst(OutputFrame) || !OutputFrame)
+	if (!OutputFrames.RemoveAndCopyValue(BaseData.SourceFrameNumberRenderThread, OutputFrame) || !OutputFrame)
 	{
-		UE_LOGFMT(LogPixelCapture, Warning, "UPixelCaptureMediaCapture::OnFrameCaptured_AnyThread: No output frame set!");
+		UE_LOGFMT(LogPixelCapture, Warning, "UPixelCaptureMediaCapture::OnFrameCaptured_AnyThread: No output frame set for frame number {0}!", BaseData.SourceFrameNumberRenderThread);
 		return;
 	}
-
-	check(Format == PixelCaptureBufferFormat::FORMAT_I420);
 
 	TSharedPtr<FPixelCaptureBufferI420> I420Buffer = MakeShared<FPixelCaptureBufferI420>(ResourceData.Width, ResourceData.Height);
 	libyuv::ARGBToI420(
@@ -99,7 +99,7 @@ void UPixelCaptureMediaCapture::OnCustomCapture_RenderingThread(
 	FGPUFenceRHIRef Fence = GDynamicRHI->RHICreateGPUFence(TEXT("UPixelCaptureMediaCapture Fence"));
 	if (UseExperimentalScheduling() && ShouldCaptureRHIResource())
 	{
-		Fences.PushLast(Fence);
+		Fences.Add(reinterpret_cast<uintptr_t>(OutputTexture->GetRHI()), Fence);
 	}
 
 	bool bRequiresFormatConversion = InSourceTexture->Desc.Format != OutputTexture->Desc.Format;
@@ -215,8 +215,9 @@ ETextureCreateFlags UPixelCaptureMediaCapture::GetOutputTextureFlags() const
 void UPixelCaptureMediaCapture::WaitForGPU(FRHITexture* InRHITexture)
 {
 	FGPUFenceRHIRef Fence;
-	if (!Fences.TryPopFirst(Fence))
+	if (!Fences.RemoveAndCopyValue(reinterpret_cast<uintptr_t>(InRHITexture), Fence))
 	{
+		UE_LOGFMT(LogPixelCapture, Error, "UPixelCaptureMediaCapture::WaitForGPU: No associating fence!");
 		return;
 	}
 
@@ -259,6 +260,7 @@ FPixelCaptureCapturerMediaCapture::~FPixelCaptureCapturerMediaCapture()
 	// as UE will already have killed all UObjects by this point.
 	if (!IsEngineExitRequested() && MediaCapture)
 	{
+		MediaCapture->StopCapture(false);
 		MediaCapture->RemoveFromRoot();
 	}
 }
@@ -296,6 +298,22 @@ void FPixelCaptureCapturerMediaCapture::InitializeMediaCapture()
 	MediaCapture->CaptureRHITexture(ResourceDescription, CaptureOptions);
 
 	bMediaCaptureInitialized = true;
+}
+
+FString FPixelCaptureCapturerMediaCapture::GetCapturerName() const 
+{
+	FString FormatString = TEXT("Unknown");
+	switch (Format)
+	{
+		case PixelCaptureBufferFormat::FORMAT_RHI:
+			FormatString = TEXT("RHI");
+			break;
+		case PixelCaptureBufferFormat::FORMAT_I420:
+			FormatString = TEXT("I420");
+			break;
+	}
+	
+	return FString::Printf(TEXT("MediaCapture (RHI->%s)"), *FormatString);
 }
 
 IPixelCaptureOutputFrame* FPixelCaptureCapturerMediaCapture::CreateOutputBuffer(int32 InputWidth, int32 InputHeight)
@@ -351,7 +369,7 @@ void FPixelCaptureCapturerMediaCapture::BeginProcess(const IPixelCaptureInputFra
 	UE::PixelCapture::MarkCPUWorkStart(OutputBuffer);
 
 	// We need to ensure the output frame is valid before calling TryCaptureImmediate_RenderThread
-	MediaCapture->AddOutputFrame(OutputBuffer);
+	MediaCapture->AddOutputFrame(LastFrameCounterRenderThread, OutputBuffer);
 
 	FRDGBuilder GraphBuilder(FRHICommandListImmediate::Get());
 
@@ -383,7 +401,7 @@ void FPixelCaptureCapturerMediaCapture::BeginProcess(const IPixelCaptureInputFra
 	if (!bPassesAdded)
 	{
 		// TryCaptureImmediate_RenderThread didn't add any passes so remove the latest enqueued output frame from the MediaCapture
-		MediaCapture->RemoveLastOutputFrame();
+		MediaCapture->RemoveOutputFrame(LastFrameCounterRenderThread);
 		// No passes added. Invalidate the output buffer so that the encoder won't pull old data from the ring buffer
 		InvalidateOutputBuffer(OutputBuffer);
 		// RDG graph had no passes so we can manually call EndProcess()

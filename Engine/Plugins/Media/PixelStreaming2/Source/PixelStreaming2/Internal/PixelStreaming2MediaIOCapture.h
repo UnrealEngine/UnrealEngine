@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Containers/Deque.h"
+#include "Containers/StripedMap.h"
 #include "MediaCapture.h"
 #include "Slate/SceneViewport.h"
 #include "VideoProducer.h"
@@ -76,7 +76,7 @@ private:
 	/* Whether we want the UMediaCapture to read back to frame into cpu memory or not. */
 	bool bDoGPUCopy = true;
 
-	TDeque<FGPUFenceRHIRef> Fences;
+	TStripedMap<32, uintptr_t, FGPUFenceRHIRef> Fences;
 };
 
 #undef UE_API
