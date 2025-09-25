@@ -3,13 +3,14 @@
 #include "SConstrainToolsRoot.h"
 
 #include "ControlRigEditorStyle.h"
-#include "SConstraintsEditionWidget_ConstrainPanel.h"
 #include "EditMode/ControlRigEditMode.h"
 #include "EditMode/SControlRigSnapper.h"
 #include "EditMode/SControlRigSpacePicker.h"
+#include "EditMode/Settings/ConstraintsTabRestoreState.h"
 #include "Editor/Constraints/SConstraintsWidget.h"
 #include "Misc/RigEditModeUtils.h"
 #include "Misc/Tab/SInlineTabPanel.h"
+#include "SConstraintsEditionWidget_ConstrainPanel.h"
 
 #define LOCTEXT_NAMESPACE "SConstrainToolsRoot"
 
@@ -20,9 +21,13 @@ void SConstrainToolsRoot::Construct(
 	)
 {
 	static_assert(
-		static_cast<int32>(EConstrainTab::Spaces) == 0 && static_cast<int32>(EConstrainTab::Constraints) == 1 && static_cast<int32>(EConstrainTab::Snapper) == 2,
+		static_cast<int32>(EControlRigConstrainTab::Spaces) == 0
+		&& static_cast<int32>(EControlRigConstrainTab::Constraints) == 1
+		&& static_cast<int32>(EControlRigConstrainTab::Snapper) == 2,
 		"Open tab relies on this order. Update the code accordingly."
 		);
+
+	OnTabSelectedDelegate = InArgs._OnTabSelected;
 	
 	ChildSlot
 	[
@@ -31,6 +36,7 @@ void SConstrainToolsRoot::Construct(
 			FInlineTabArgs()
 				.SetLabel(LOCTEXT("Spaces", "Spaces"))
 				.SetContent(CreateSpacesContent(InOwningEditMode, InSelectionViewModel))
+				.SetOnTabSelected(FSimpleDelegate::CreateSP(this, &SConstrainToolsRoot::BroadcastOnTabSelected, EControlRigConstrainTab::Spaces))
 				.SetIcon(FSlateIcon(FControlRigEditorStyle::Get().GetStyleSetName(), "ControlRig.Constrain.Spaces")),
 			
 			FInlineTabArgs()
@@ -42,12 +48,13 @@ void SConstrainToolsRoot::Construct(
 			FInlineTabArgs()
 				.SetLabel(LOCTEXT("Snapper", "Snapper"))
 				.SetContent(CreateSnapperContent())
+				.SetOnTabSelected(FSimpleDelegate::CreateSP(this, &SConstrainToolsRoot::BroadcastOnTabSelected, EControlRigConstrainTab::Snapper))
 				.SetIcon(FSlateIcon(FControlRigEditorStyle::Get().GetStyleSetName(), "ControlRig.Constrain.Snapper")),
 		})
 	];
 }
 
-void SConstrainToolsRoot::OpenTab(EConstrainTab InTab) const
+void SConstrainToolsRoot::OpenTab(EControlRigConstrainTab InTab) const
 {
 	// The enumeration is declared in display order.
 	InlineTabs->SwitchToTab(static_cast<int32>(InTab));
@@ -84,6 +91,7 @@ TSharedRef<SWidget> SConstrainToolsRoot::CreateSnapperContent()
 void SConstrainToolsRoot::OnTabSelected_ConstraintsEditionWidget() const
 {
 	ConstrainsEditionWidget->RefreshConstraintList();
+	BroadcastOnTabSelected(EControlRigConstrainTab::Constraints);
 }
 }
 

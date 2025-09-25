@@ -12,12 +12,12 @@ class FToolBarBuilder;
 class FUICommandList;
 class FWorkspaceItem;
 class SDockTab;
+enum class EControlRigConstrainTab : uint8;
 
 namespace UE::ControlRigEditor
 {
 class FRigSelectionViewModel;
 class SConstrainToolsRoot;
-enum class EConstrainTab : uint8;
 	
 /**
  * Manages UI that is used for constraining, namely:
@@ -70,7 +70,7 @@ private:
 	// Commands
 	void BindCommands();
 	void UnbindCommands();
-	void HandleOpenTabCommand(EConstrainTab InTab);
+	void HandleOpenTabCommand(EControlRigConstrainTab InTab);
 };
 }
 
