@@ -56,7 +56,7 @@ void UPixelStreamingMediaIOCapture::OnCustomCapture_RenderingThread(
 	FGPUFenceRHIRef Fence = GDynamicRHI->RHICreateGPUFence(TEXT("UPixelStreamingMediaIOCapture Fence"));
 	if (UseExperimentalScheduling() && ShouldCaptureRHIResource())
 	{
-		Fences.PushLast(Fence);
+		Fences.Add(reinterpret_cast<uintptr_t>(OutputTexture->GetRHI()), Fence);
 	}
 
 	bool bRequiresFormatConversion = InSourceTexture->Desc.Format != OutputTexture->Desc.Format;
@@ -190,8 +190,9 @@ ETextureCreateFlags UPixelStreamingMediaIOCapture::GetOutputTextureFlags() const
 void UPixelStreamingMediaIOCapture::WaitForGPU(FRHITexture* InRHITexture)
 {
 	FGPUFenceRHIRef Fence;
-	if (!Fences.TryPopFirst(Fence))
+	if (!Fences.RemoveAndCopyValue(reinterpret_cast<uintptr_t>(InRHITexture), Fence))
 	{
+		UE_LOG(LogPixelStreaming, Error, TEXT("UPixelStreamingMediaIOCapture::WaitForGPU: No associating fence!"));
 		return;
 	}
 
