@@ -86,53 +86,52 @@ FAutoConsoleVariableRef CVarValidateRotScale(
 	
 }
 
-using namespace UE::Geometry::Spline;
 
 /**
  * Converts from EInterpCurveMode to ETangentMode
  */
-inline ETangentMode ConvertInterpCurveModeToTangentMode(EInterpCurveMode Mode)
+inline UE::Geometry::Spline::ETangentMode ConvertInterpCurveModeToTangentMode(EInterpCurveMode Mode)
 {
 	switch (Mode)
 	{
 	case CIM_Linear:
-		return ETangentMode::Linear;
+		return UE::Geometry::Spline::ETangentMode::Linear;
 	case CIM_CurveAuto:
-		return ETangentMode::Auto;
+		return UE::Geometry::Spline::ETangentMode::Auto;
 	case CIM_Constant:
-		return ETangentMode::Constant;
+		return UE::Geometry::Spline::ETangentMode::Constant;
 	case CIM_CurveUser:
-		return ETangentMode::User;
+		return UE::Geometry::Spline::ETangentMode::User;
 	case CIM_CurveBreak:
-		return ETangentMode::Broken;
+		return UE::Geometry::Spline::ETangentMode::Broken;
 	case CIM_CurveAutoClamped:
-		return ETangentMode::AutoClamped;
+		return UE::Geometry::Spline::ETangentMode::AutoClamped;
 	case CIM_Unknown:
 	default:
-		return ETangentMode::Unknown;
+		return UE::Geometry::Spline::ETangentMode::Unknown;
 	}
 }
 
 /**
  * Converts from ETangentMode to EInterpCurveMode
  */
-inline EInterpCurveMode ConvertTangentModeToInterpCurveMode(ETangentMode Mode)
+inline EInterpCurveMode ConvertTangentModeToInterpCurveMode(UE::Geometry::Spline::ETangentMode Mode)
 {
 	switch (Mode)
 	{
-	case ETangentMode::Linear:
+	case UE::Geometry::Spline::ETangentMode::Linear:
 		return CIM_Linear;
-	case ETangentMode::Auto:
+	case UE::Geometry::Spline::ETangentMode::Auto:
 		return CIM_CurveAuto;
-	case ETangentMode::Constant:
+	case UE::Geometry::Spline::ETangentMode::Constant:
 		return CIM_Constant;
-	case ETangentMode::User:
+	case UE::Geometry::Spline::ETangentMode::User:
 		return CIM_CurveUser;
-	case ETangentMode::Broken:
+	case UE::Geometry::Spline::ETangentMode::Broken:
 		return CIM_CurveBreak;
-	case ETangentMode::AutoClamped:
+	case UE::Geometry::Spline::ETangentMode::AutoClamped:
 		return CIM_CurveAutoClamped;
-	case ETangentMode::Unknown:
+	case UE::Geometry::Spline::ETangentMode::Unknown:
 	default:
 		return CIM_Unknown;
 	}
@@ -146,9 +145,9 @@ inline EInterpCurveMode ConvertTangentModeToInterpCurveMode(ETangentMode Mode)
  * tangent control and automatic tangent computation.
  */
 
-class FNewSpline: public TMultiSpline<FTangentBezierSpline3d>
+class FNewSpline: public UE::Geometry::Spline::TMultiSpline<UE::Geometry::Spline::FTangentBezierSpline3d>
 {
-	using FTangentBezierControlPoint = TTangentBezierControlPoint<FVector3d>;
+	using FTangentBezierControlPoint = UE::Geometry::Spline::TTangentBezierControlPoint<FVector3d>;
 	
 public:
 	
@@ -350,8 +349,8 @@ private:
 template <typename AttrType>
 int32 FNewSpline::AddAttributeValue(FName Name, const AttrType& Value, float Parameter)
 {
-	using AttrSplineType = TTangentBezierSpline<AttrType>;
-	using ControlPointType = TTangentBezierControlPoint<AttrType>;
+	using AttrSplineType = UE::Geometry::Spline::TTangentBezierSpline<AttrType>;
+	using ControlPointType = UE::Geometry::Spline::TTangentBezierControlPoint<AttrType>;
 	
 	if (AttrSplineType* Channel = GetTypedAttributeChannel<AttrSplineType>(Name))
 	{
@@ -374,14 +373,14 @@ int32 FNewSpline::AddAttributeValue(FName Name, const AttrType& Value, float Par
 			if (ParentSpaceParameter > MappedChildSpace.Min)
 			{
 				Channel->AppendPoint(ControlPoint);
-				Channel->Reparameterize(EParameterizationPolicy::Uniform);
+				Channel->Reparameterize(UE::Geometry::Spline::EParameterizationPolicy::Uniform);
 				SetAttributeChannelRange(Name, FInterval1f(MappedChildSpace.Min, ParentSpaceParameter), EMappingRangeSpace::Parent);
 				return 1;
 			}
 			else
 			{
 				Channel->PrependPoint(ControlPoint);
-				Channel->Reparameterize(EParameterizationPolicy::Uniform);
+				Channel->Reparameterize(UE::Geometry::Spline::EParameterizationPolicy::Uniform);
 				SetAttributeChannelRange(Name, FInterval1f(ParentSpaceParameter, MappedChildSpace.Min), EMappingRangeSpace::Parent);
 				return 0;
 			}
@@ -429,7 +428,7 @@ int32 FNewSpline::AddAttributeValue(FName Name, const AttrType& Value, float Par
 template <typename AttrType>
 void FNewSpline::SetAttributeValue(FName Name, const AttrType& Value, int32 Index)
 {
-	using AttrSplineType = TTangentBezierSpline<AttrType>;
+	using AttrSplineType = UE::Geometry::Spline::TTangentBezierSpline<AttrType>;
 
 	if (AttrSplineType* Channel = GetTypedAttributeChannel<AttrSplineType>(Name))
 	{
@@ -440,7 +439,7 @@ void FNewSpline::SetAttributeValue(FName Name, const AttrType& Value, int32 Inde
 template <typename AttrType>
 void FNewSpline::RemoveAttributeValue(FName Name, int32 Index)
 {
-	using AttrSplineType = TTangentBezierSpline<AttrType>;
+	using AttrSplineType = UE::Geometry::Spline::TTangentBezierSpline<AttrType>;
 
 	if (AttrSplineType* Channel = GetTypedAttributeChannel<AttrSplineType>(Name))
 	{
@@ -467,7 +466,7 @@ void FNewSpline::RemoveAttributeValue(FName Name, int32 Index)
 template <typename AttrType>
 AttrType FNewSpline::GetAttributeValue(const FName& Name, int32 Index) const
 {
-	using AttrSplineType = TTangentBezierSpline<AttrType>;
+	using AttrSplineType = UE::Geometry::Spline::TTangentBezierSpline<AttrType>;
 	
 	if (AttrSplineType* Channel = GetTypedAttributeChannel<AttrSplineType>(Name))
 	{
@@ -480,7 +479,7 @@ AttrType FNewSpline::GetAttributeValue(const FName& Name, int32 Index) const
 template <typename AttrType>
 int32 FNewSpline::NumAttributeValues(FName Name) const
 {
-	using AttrSplineType = TTangentBezierSpline<AttrType>;
+	using AttrSplineType = UE::Geometry::Spline::TTangentBezierSpline<AttrType>;
 	
 	if (AttrSplineType* Channel = GetTypedAttributeChannel<AttrSplineType>(Name))
 	{
@@ -493,7 +492,7 @@ int32 FNewSpline::NumAttributeValues(FName Name) const
 template <typename AttrType>
 int32 FNewSpline::SetAttributeParameter(const FName& Name, int32 Index, float Parameter)
 {
-	using AttrSplineType = TTangentBezierSpline<AttrType>;
+	using AttrSplineType = UE::Geometry::Spline::TTangentBezierSpline<AttrType>;
 	
 	if (AttrSplineType* Channel = GetTypedAttributeChannel<AttrSplineType>(Name))
 	{
@@ -505,9 +504,8 @@ int32 FNewSpline::SetAttributeParameter(const FName& Name, int32 Index, float Pa
 			const FInterval1f ChannelSpace = Channel->GetParameterSpace();
 			const float KnotOffset = -1.f * ChannelSpace.Min;
 			const float KnotScaleFactor = 1.f / (ChannelSpace.Max - ChannelSpace.Min);
-
-			TArray<FKnot> Knots = Channel->GetKnotVector();
-			for (FKnot& Knot : Knots)
+			TArray<UE::Geometry::Spline::FKnot> Knots = Channel->GetKnotVector();
+			for (UE::Geometry::Spline::FKnot& Knot : Knots)
 			{
 				Knot.Value += KnotOffset;
 				Knot.Value *= KnotScaleFactor;
@@ -703,7 +701,7 @@ int32 FNewSpline::SetAttributeParameter(const FName& Name, int32 Index, float Pa
 template <typename AttrType>
 float FNewSpline::GetAttributeParameter(const FName& Name, int32 Index) const
 {
-	using AttrSplineType = TTangentBezierSpline<AttrType>;
+	using AttrSplineType = UE::Geometry::Spline::TTangentBezierSpline<AttrType>;
 	
 	if (AttrSplineType* Channel = GetTypedAttributeChannel<AttrSplineType>(Name))
 	{
@@ -1311,10 +1309,10 @@ bool FSpline::CreateAttributeChannel(FName AttributeName) const
 {
 	if (NewData && SupportsAttributes())
 	{
-		if (TTangentBezierSpline<AttrType>* NewAttrChannel = NewData->CreateAttributeChannel<TTangentBezierSpline<AttrType>>(AttributeName); NewAttrChannel != nullptr)
+		if (UE::Geometry::Spline::TTangentBezierSpline<AttrType>* NewAttrChannel = NewData->CreateAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<AttrType>>(AttributeName); NewAttrChannel != nullptr)
 		{
-			NewAttrChannel->SetPreInfinityMode(EOutOfBoundsHandlingMode::Constant);
-			NewAttrChannel->SetPostInfinityMode(EOutOfBoundsHandlingMode::Constant);
+			NewAttrChannel->SetPreInfinityMode(UE::Geometry::Spline::EOutOfBoundsHandlingMode::Constant);
+			NewAttrChannel->SetPostInfinityMode(UE::Geometry::Spline::EOutOfBoundsHandlingMode::Constant);
 		
 			return true;
 		}
@@ -1710,11 +1708,11 @@ void FSpline::UpdateSpline()
 	UpdateSpline(CachedUpdateSplineParams);
 }
 
-TSharedPtr<TSplineInterface<FVector>> FSpline::GetSplineInterface() const
+TSharedPtr<UE::Geometry::Spline::TSplineInterface<FVector>> FSpline::GetSplineInterface() const
 {
 	if (IsNew())
 	{
-		return StaticCastSharedPtr<TSplineInterface<FVector>>(NewData);
+		return StaticCastSharedPtr<UE::Geometry::Spline::TSplineInterface<FVector>>(NewData);
 	}
 
 	return nullptr;
@@ -1780,10 +1778,10 @@ FNewSpline::FNewSpline()
 {
 	// This is a hack. We just need to make sure that this spline type registers itself with the spline registry.
 	// This should be removed in the future once we can register this spline type automatically without instantiation.
-	TTangentBezierSpline<float> AutoRegister;
+	UE::Geometry::Spline::TTangentBezierSpline<float> AutoRegister;
 	
-	CreateAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
-	CreateAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
+	CreateAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FQuat>>(RotationAttrName);
+	CreateAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName);
 	
 	ValidateRotScale();
 }
@@ -1797,8 +1795,8 @@ FNewSpline::FNewSpline(const FNewSpline& Other)
 
 FNewSpline::FNewSpline(const FLegacySpline& Other)
 {
-	CreateAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
-	CreateAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
+	CreateAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FQuat>>(RotationAttrName);
+	CreateAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName);
 	
 	TArray<FTangentBezierControlPoint> Points;
     for (int32 Idx = 0; Idx < Other.GetNumControlPoints(); Idx++)
@@ -1833,8 +1831,8 @@ FNewSpline::FNewSpline(const FLegacySpline& Other)
 
 FNewSpline::FNewSpline(const FSplineCurves& Other)
 {
-	CreateAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
-	CreateAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
+	CreateAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FQuat>>(RotationAttrName);
+	CreateAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName);
 	
 	TArray<FTangentBezierControlPoint> Points;
     for (int32 Idx = 0; Idx < Other.Position.Points.Num(); Idx++)
@@ -1946,7 +1944,7 @@ float FNewSpline::GetSegmentLength(const int32 Index, const float Param, const F
 	const auto& T1 = GetSpline().GetTangentOut(Index == LastPoint ? 0 : Index + 1);
 
 	// Special cases for linear
-	if (GetSpline().GetTangentModes()[Index] == ETangentMode::Linear)
+	if (GetSpline().GetTangentModes()[Index] == UE::Geometry::Spline::ETangentMode::Linear)
 	{
 		return ((P1 - P0) * Scale3D).Size() * Param;
 	}
@@ -1982,11 +1980,11 @@ void FNewSpline::SetClosedLoop(bool bInClosedLoop)
 {
     GetSpline().SetClosedLoop(bInClosedLoop);
 	
-	TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
+	UE::Geometry::Spline::TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName);
 	ScaleChild->SetClosedLoop(bInClosedLoop);
 	ScaleChild->SetKnotVector(GetSpline().GetKnotVector());
 		
-	TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
+	UE::Geometry::Spline::TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FQuat>>(RotationAttrName);
 	RotChild->SetClosedLoop(bInClosedLoop);
 	RotChild->SetKnotVector(GetSpline().GetKnotVector());
 	
@@ -1996,7 +1994,7 @@ void FNewSpline::SetClosedLoop(bool bInClosedLoop)
 void FNewSpline::Reset()
 {
 	Clear();
-	GetSpline().SetTangentModes(TArray<ETangentMode>());
+	GetSpline().SetTangentModes(TArray<UE::Geometry::Spline::ETangentMode>());
 	PositionCurve.Reset();
 	RotationCurve.Reset();
 	ScaleCurve.Reset();
@@ -2012,7 +2010,7 @@ void FNewSpline::ResetRotation()
     }
 
 	SetAttributeChannelRange(RotationAttrName, FInterval1f(0.f, 1.f), EMappingRangeSpace::Normalized);
-	TTangentBezierSpline<FQuat>* RotSpline = GetTypedAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
+	UE::Geometry::Spline::TTangentBezierSpline<FQuat>* RotSpline = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FQuat>>(RotationAttrName);
 	RotSpline->SetKnotVector(GetSpline().GetKnotVector());
 }
 
@@ -2026,7 +2024,7 @@ void FNewSpline::ResetScale()
     }
 
 	SetAttributeChannelRange(ScaleAttrName, FInterval1f(0.f, 1.f), EMappingRangeSpace::Normalized);
-	TTangentBezierSpline<FVector>* ScaleSpline = GetTypedAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
+	UE::Geometry::Spline::TTangentBezierSpline<FVector>* ScaleSpline = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName);
 	ScaleSpline->SetKnotVector(GetSpline().GetKnotVector());
 }
 
@@ -2051,12 +2049,12 @@ void FNewSpline::AddPoint(const FSplinePoint& Point)
 	{
 		GetSpline().AppendPoint(ControlPoint);
 
-		TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
-		ScaleChild->AppendPoint(TTangentBezierSpline<FVector>::FTangentBezierControlPoint(FVector::OneVector));
+		UE::Geometry::Spline::TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName);
+		ScaleChild->AppendPoint(UE::Geometry::Spline::TTangentBezierSpline<FVector>::FTangentBezierControlPoint(FVector::OneVector));
 		ScaleChild->SetKnotVector(GetSpline().GetKnotVector());
 		
-		TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
-		RotChild->AppendPoint(TTangentBezierSpline<FQuat>::FTangentBezierControlPoint(FQuat::Identity));
+		UE::Geometry::Spline::TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FQuat>>(RotationAttrName);
+		RotChild->AppendPoint(UE::Geometry::Spline::TTangentBezierSpline<FQuat>::FTangentBezierControlPoint(FQuat::Identity));
 		RotChild->SetKnotVector(GetSpline().GetKnotVector());
 		
 		MarkLegacyCurvesDirty();
@@ -2066,12 +2064,12 @@ void FNewSpline::AddPoint(const FSplinePoint& Point)
     {
     	GetSpline().PrependPoint(ControlPoint);
     	
-    	TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
-    	ScaleChild->PrependPoint(TTangentBezierSpline<FVector>::FTangentBezierControlPoint(FVector::OneVector));
+    	UE::Geometry::Spline::TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName);
+    	ScaleChild->PrependPoint(UE::Geometry::Spline::TTangentBezierSpline<FVector>::FTangentBezierControlPoint(FVector::OneVector));
     	ScaleChild->SetKnotVector(GetSpline().GetKnotVector());
     
-    	TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
-    	RotChild->PrependPoint(TTangentBezierSpline<FQuat>::FTangentBezierControlPoint(FQuat::Identity));
+    	UE::Geometry::Spline::TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FQuat>>(RotationAttrName);
+    	RotChild->PrependPoint(UE::Geometry::Spline::TTangentBezierSpline<FQuat>::FTangentBezierControlPoint(FQuat::Identity));
     	RotChild->SetKnotVector(GetSpline().GetKnotVector());
     	
     	MarkLegacyCurvesDirty();
@@ -2083,13 +2081,13 @@ void FNewSpline::AddPoint(const FSplinePoint& Point)
 	float NewPointInternalParam = GetSpline().GetParameter(InsertedIndex);
 	
 	float ScaleParam = MapParameterToChildSpace(ScaleAttrName, NewPointInternalParam);
-	TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
-	ScaleChild->InsertPointAtGlobalParam(ScaleParam, TTangentBezierSpline<FVector>::FTangentBezierControlPoint(FVector::OneVector));
+	UE::Geometry::Spline::TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName);
+	ScaleChild->InsertPointAtGlobalParam(ScaleParam, UE::Geometry::Spline::TTangentBezierSpline<FVector>::FTangentBezierControlPoint(FVector::OneVector));
 	ScaleChild->SetKnotVector(GetSpline().GetKnotVector());
 	
 	float RotParam = MapParameterToChildSpace(RotationAttrName, NewPointInternalParam);
-	TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
-	RotChild->InsertPointAtGlobalParam(RotParam, TTangentBezierSpline<FQuat>::FTangentBezierControlPoint(FQuat::Identity));
+	UE::Geometry::Spline::TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FQuat>>(RotationAttrName);
+	RotChild->InsertPointAtGlobalParam(RotParam, UE::Geometry::Spline::TTangentBezierSpline<FQuat>::FTangentBezierControlPoint(FQuat::Identity));
 	RotChild->SetKnotVector(GetSpline().GetKnotVector());
 	
 	MarkLegacyCurvesDirty();
@@ -2113,12 +2111,12 @@ void FNewSpline::InsertPoint(const FSplinePoint& Point, int32 Index)
 	{
 		GetSpline().AppendPoint(ControlPoint);
 		
-		TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
-		ScaleChild->AppendPoint(TTangentBezierSpline<FVector>::FTangentBezierControlPoint(FVector::OneVector));
+		UE::Geometry::Spline::TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName);
+		ScaleChild->AppendPoint(UE::Geometry::Spline::TTangentBezierSpline<FVector>::FTangentBezierControlPoint(FVector::OneVector));
 		ScaleChild->SetKnotVector(GetSpline().GetKnotVector());
 		
-		TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
-		RotChild->AppendPoint(TTangentBezierSpline<FQuat>::FTangentBezierControlPoint(FQuat::Identity));
+		UE::Geometry::Spline::TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FQuat>>(RotationAttrName);
+		RotChild->AppendPoint(UE::Geometry::Spline::TTangentBezierSpline<FQuat>::FTangentBezierControlPoint(FQuat::Identity));
 		RotChild->SetKnotVector(GetSpline().GetKnotVector());
 		
 		MarkLegacyCurvesDirty();
@@ -2128,12 +2126,12 @@ void FNewSpline::InsertPoint(const FSplinePoint& Point, int32 Index)
 	{
 		GetSpline().PrependPoint(ControlPoint);
 		
-		TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
-		ScaleChild->PrependPoint(TTangentBezierSpline<FVector>::FTangentBezierControlPoint(FVector::OneVector));
+		UE::Geometry::Spline::TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName);
+		ScaleChild->PrependPoint(UE::Geometry::Spline::TTangentBezierSpline<FVector>::FTangentBezierControlPoint(FVector::OneVector));
 		ScaleChild->SetKnotVector(GetSpline().GetKnotVector());
 	
-		TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
-		RotChild->PrependPoint(TTangentBezierSpline<FQuat>::FTangentBezierControlPoint(FQuat::Identity));
+		UE::Geometry::Spline::TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FQuat>>(RotationAttrName);
+		RotChild->PrependPoint(UE::Geometry::Spline::TTangentBezierSpline<FQuat>::FTangentBezierControlPoint(FQuat::Identity));
 		RotChild->SetKnotVector(GetSpline().GetKnotVector());
 		
 		MarkLegacyCurvesDirty();
@@ -2146,13 +2144,13 @@ void FNewSpline::InsertPoint(const FSplinePoint& Point, int32 Index)
 	float NewPointInternalParam = GetSpline().GetParameter(InsertedIndex);
 	
 	float ScaleParam = MapParameterToChildSpace(ScaleAttrName, NewPointInternalParam);
-	TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
-	ScaleChild->InsertPointAtGlobalParam(ScaleParam, TTangentBezierSpline<FVector>::FTangentBezierControlPoint(FVector::OneVector));
+	UE::Geometry::Spline::TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName);
+	ScaleChild->InsertPointAtGlobalParam(ScaleParam, UE::Geometry::Spline::TTangentBezierSpline<FVector>::FTangentBezierControlPoint(FVector::OneVector));
 	ScaleChild->SetKnotVector(GetSpline().GetKnotVector());
 	
 	float RotParam = MapParameterToChildSpace(RotationAttrName, NewPointInternalParam);
-	TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
-	RotChild->InsertPointAtGlobalParam(RotParam, TTangentBezierSpline<FQuat>::FTangentBezierControlPoint(FQuat::Identity));
+	UE::Geometry::Spline::TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FQuat>>(RotationAttrName);
+	RotChild->InsertPointAtGlobalParam(RotParam, UE::Geometry::Spline::TTangentBezierSpline<FQuat>::FTangentBezierControlPoint(FQuat::Identity));
 	RotChild->SetKnotVector(GetSpline().GetKnotVector());
 	
 	MarkLegacyCurvesDirty();
@@ -2198,11 +2196,11 @@ void FNewSpline::RemovePoint(int32 Index)
 	
 	GetSpline().RemovePoint(Index);
 
-	TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
+	UE::Geometry::Spline::TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName);
 	ScaleChild->RemovePoint(Index);
 	ScaleChild->SetKnotVector(GetSpline().GetKnotVector());
 	
-	TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
+	UE::Geometry::Spline::TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FQuat>>(RotationAttrName);
 	RotChild->RemovePoint(Index);
 	RotChild->SetKnotVector(GetSpline().GetKnotVector());
 	
@@ -2239,7 +2237,7 @@ void FNewSpline::SetInTangent(const int32 Index, const FVector& InTangent)
     	return;
     }
 
-	GetSpline().SetPointTangentMode(Index, ETangentMode::User);
+	GetSpline().SetPointTangentMode(Index, UE::Geometry::Spline::ETangentMode::User);
     GetSpline().SetTangentIn(Index, InTangent);
 
 	MarkReparamTableDirty();
@@ -2263,7 +2261,7 @@ void FNewSpline::SetOutTangent(const int32 Index, const FVector& OutTangent)
     	return;
     }
 	
-	GetSpline().SetPointTangentMode(Index, ETangentMode::User);
+	GetSpline().SetPointTangentMode(Index, UE::Geometry::Spline::ETangentMode::User);
 	GetSpline().SetTangentOut(Index, OutTangent);
 
 	MarkReparamTableDirty();
@@ -2347,7 +2345,7 @@ EInterpCurveMode FNewSpline::GetSplinePointType(int32 Index) const
     {
     	return CIM_Unknown;
     }
-	ETangentMode TangentMode = GetSpline().GetTangentMode(Index);
+	UE::Geometry::Spline::ETangentMode TangentMode = GetSpline().GetTangentMode(Index);
     return ConvertTangentModeToInterpCurveMode(TangentMode);
 }
 
@@ -2662,8 +2660,8 @@ void FNewSpline::ValidateRotScale() const
 	}
 	
 	// Validate child existence
-	TTangentBezierSpline<FQuat>* RotSpline = GetTypedAttributeChannel<TTangentBezierSpline<FQuat>>(RotationAttrName);
-	TTangentBezierSpline<FVector>* ScaleSpline = GetTypedAttributeChannel<TTangentBezierSpline<FVector>>(ScaleAttrName);
+	UE::Geometry::Spline::TTangentBezierSpline<FQuat>* RotSpline = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FQuat>>(RotationAttrName);
+	UE::Geometry::Spline::TTangentBezierSpline<FVector>* ScaleSpline = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName);
 	ensure (RotSpline && ScaleSpline);
 
 	if (RotSpline && ScaleSpline)
