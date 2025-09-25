@@ -171,12 +171,12 @@ public:
 					)
 				);
 
-				RHI.Transition(FRHITransitionInfo(TilesHistogramBuffer.UAV, ERHIAccess::UAVCompute, ERHIAccess::UAVCompute));
+				RHI.Transition(FRHITransitionInfo(TilesHistogramBuffer.UAV, ERHIAccess::UAVMask, ERHIAccess::UAVMask));
 			}
 
 			// All the per tiles histograms have been collected
 			// transition to srv read
-			RHI.Transition(FRHITransitionInfo(TilesHistogramBuffer.UAV, ERHIAccess::UAVCompute, ERHIAccess::SRVCompute));
+			RHI.Transition(FRHITransitionInfo(TilesHistogramBuffer.UAV, ERHIAccess::UAVMask, ERHIAccess::SRVMask));
 
 			// Last pass
 			TShaderMapRef<CSH_Histogram> computeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationDomain);

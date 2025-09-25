@@ -5590,6 +5590,15 @@ void FRendererModule::FlushVirtualTextureCache(IAllocatedVirtualTexture* Allocat
 	}
 }
 
+void FRendererModule::SyncVirtualTextureUpdates(FRHICommandListImmediate& RHICmdList, ERHIFeatureLevel::Type FeatureLevel)
+{
+	FRDGBuilder GraphBuilder(RHICmdList);
+	FVirtualTextureUpdateSettings Settings;
+	Settings.EnableThrottling(false);
+	FVirtualTextureSystem::Get().Update(GraphBuilder, FeatureLevel, nullptr, Settings);
+	GraphBuilder.Execute();
+}
+
 uint64 FRendererModule::GetNaniteRequestRecordBuffer(TArray<uint32>& OutPageRequests)
 {
 #if WITH_EDITOR

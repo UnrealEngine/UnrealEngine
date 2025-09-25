@@ -46,6 +46,7 @@ struct FVirtualTextureUpdateSettings
 			MaxRVTPageUploads = 99999;
 			MaxSVTPageUploads = 99999;
 			MaxPagesProduced = 99999;
+			bForceSyncPageUpdate = true;
 		}
 		return *this;
 	}
@@ -69,8 +70,9 @@ struct FVirtualTextureUpdateSettings
 	bool bEnableFeedback;
 	bool bEnableFeedbackProduce;
 	bool bEnablePlayback;
-	bool bForceContinuousUpdate;
 	bool bParallelFeedbackTasks;
+	bool bForceContinuousUpdate;
+	bool bForceSyncPageUpdate;
 	int32 NumFeedbackTasks;
 	int32 NumGatherTasks;
 	int32 MaxGatherPagesBeforeFlush;
