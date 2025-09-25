@@ -29,7 +29,7 @@ namespace Chaos
 		}
 	}
 
-	#if !IS_MERGEDMODULES
+	#if !UE_MERGED_MODULES
 	template class CHAOS_API Chaos::ISpatialAcceleration<int32, FReal, 3>;
 	template class CHAOS_API Chaos::ISpatialAcceleration<FAccelerationStructureHandle, FReal, 3>;
 	template class CHAOS_API Chaos::ISpatialVisitor<int32, FReal>;

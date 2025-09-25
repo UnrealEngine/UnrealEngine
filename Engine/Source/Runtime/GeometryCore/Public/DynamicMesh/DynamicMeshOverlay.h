@@ -830,7 +830,7 @@ public:
 #define UE_EXTERN_TEMPLATE_API
 #endif
 
-#if !IS_MERGEDMODULES
+#if !UE_MERGED_MODULES
 extern template class UE_EXTERN_TEMPLATE_API TDynamicMeshOverlay<float, 1>;
 extern template class UE_EXTERN_TEMPLATE_API TDynamicMeshOverlay<double, 1>;
 extern template class UE_EXTERN_TEMPLATE_API TDynamicMeshOverlay<int, 1>;
