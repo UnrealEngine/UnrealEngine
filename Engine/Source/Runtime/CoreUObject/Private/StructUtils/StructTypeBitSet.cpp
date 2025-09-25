@@ -125,6 +125,8 @@ int32 FStructTracker::RegisterImplementation(const UStruct& InStructType, const 
 	check(StructTypesList.Num() == NewIndex);
 	StructTypesList.Add(&InStructType);
 
+	OnTypeRegistered.Broadcast(&InStructType, NewIndex);
+
 	if (bIsSerializable)
 	{
 		// first-time SerializationHash initialization
