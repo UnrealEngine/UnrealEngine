@@ -21,7 +21,7 @@ TEST_CASE_NAMED(FPreprocessorHelperArgCountTest, "System::Core::HAL::UE_VA_ARG_C
 	STATIC_CHECK(UE_VA_ARG_COUNT(a, b, c, d, e, f, g, h, i, j) == 10);
 }
 
-TEST_CASE_NAMED(FPreprocessorHelperArgAppendCountTest, "System::Core::HAL::UE_APPEND_VA_ARG_COUNT", "[ApplicationContextMask][EngineFilter]")
+TEST_CASE_NAMED(FPreprocessorHelperJoinTest, "System::Core::HAL::UE_APPEND_VA_ARG_COUNT", "[ApplicationContextMask][EngineFilter]")
 {
 	#define TESTPREFIX_0 22
 	#define TESTPREFIX_1 32
@@ -46,6 +46,41 @@ TEST_CASE_NAMED(FPreprocessorHelperArgAppendCountTest, "System::Core::HAL::UE_AP
 	STATIC_CHECK(UE_APPEND_VA_ARG_COUNT(TESTPREFIX_, a, b, c, d, e, f, g, h) == TESTPREFIX_8);
 	STATIC_CHECK(UE_APPEND_VA_ARG_COUNT(TESTPREFIX_, a, b, c, d, e, f, g, h, i) == TESTPREFIX_9);
 	STATIC_CHECK(UE_APPEND_VA_ARG_COUNT(TESTPREFIX_, a, b, c, d, e, f, g, h, i, j) == TESTPREFIX_10);
+
+	#undef TESTPREFIX_10
+	#undef TESTPREFIX_9
+	#undef TESTPREFIX_8
+	#undef TESTPREFIX_7
+	#undef TESTPREFIX_6
+	#undef TESTPREFIX_5
+	#undef TESTPREFIX_4
+	#undef TESTPREFIX_3
+	#undef TESTPREFIX_2
+	#undef TESTPREFIX_1
+	#undef TESTPREFIX_0
+}
+
+TEST_CASE_NAMED(FPreprocessorHelperArgAppendCountTest, "System::Core::HAL::UE_JOIN", "[ApplicationContextMask][EngineFilter]")
+{
+	#define TESTMACRO_0 abc
+	#define TESTMACRO_1 defgh
+	#define TESTMACRO_2 ij
+	#define TESTMACRO_3 klmn
+	#define TESTMACRO_4 o
+	#define TESTMACRO_5 pqrstuvwxyz
+
+	CHECK(FCStringAnsi::Strcmp(UE_STRINGIZE(UE_JOIN(TESTMACRO_0, TESTMACRO_1)), "abcdefgh") == 0);
+	CHECK(FCStringAnsi::Strcmp(UE_STRINGIZE(UE_JOIN(TESTMACRO_0, TESTMACRO_1, TESTMACRO_2)), "abcdefghij") == 0);
+	CHECK(FCStringAnsi::Strcmp(UE_STRINGIZE(UE_JOIN(TESTMACRO_0, TESTMACRO_1, TESTMACRO_2, TESTMACRO_3)), "abcdefghijklmn") == 0);
+	CHECK(FCStringAnsi::Strcmp(UE_STRINGIZE(UE_JOIN(TESTMACRO_0, TESTMACRO_1, TESTMACRO_2, TESTMACRO_3, TESTMACRO_4)), "abcdefghijklmno") == 0);
+	CHECK(FCStringAnsi::Strcmp(UE_STRINGIZE(UE_JOIN(TESTMACRO_0, TESTMACRO_1, TESTMACRO_2, TESTMACRO_3, TESTMACRO_4, TESTMACRO_5)), "abcdefghijklmnopqrstuvwxyz") == 0);
+
+	#undef TESTMACRO_5
+	#undef TESTMACRO_4
+	#undef TESTMACRO_3
+	#undef TESTMACRO_2
+	#undef TESTMACRO_1
+	#undef TESTMACRO_0
 }
 
 #endif //WITH_TESTS

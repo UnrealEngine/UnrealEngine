@@ -574,8 +574,8 @@ struct FStat_##StatName\
 // ----------------------------------------------------------------
 
 #define SCOPE_CYCLE_COUNTER_TO_TRACE(StatString, StatName, Condition) \
-	TRACE_CPUPROFILER_EVENT_DECLARE(UE_JOIN(UE_JOIN(__Decl_, StatName), __LINE__)); \
-	TRACE_CPUPROFILER_EVENT_SCOPE_USE(UE_JOIN(UE_JOIN(__Decl_, StatName), __LINE__), StatString, UE_JOIN(UE_JOIN(__Scope_, StatName), __LINE__), Condition && GCycleStatsShouldEmitNamedEvents);
+	TRACE_CPUPROFILER_EVENT_DECLARE(UE_JOIN(__Decl_, StatName, __LINE__)); \
+	TRACE_CPUPROFILER_EVENT_SCOPE_USE(UE_JOIN(__Decl_, StatName, __LINE__), StatString, UE_JOIN(__Scope_, StatName, __LINE__), Condition && GCycleStatsShouldEmitNamedEvents);
 
 // Note: Since these are defining the stat inline, no custom stat data will exist.
 #define DECLARE_SCOPE_CYCLE_COUNTER(CounterName,Stat,GroupId) \

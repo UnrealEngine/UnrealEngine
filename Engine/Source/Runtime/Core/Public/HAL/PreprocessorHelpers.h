@@ -6,9 +6,13 @@
 #define UE_STRINGIZE(Token) UE_PRIVATE_STRINGIZE(Token)
 #define UE_PRIVATE_STRINGIZE(Token) #Token
 
-// Concatenates two preprocessor tokens, performing macro expansion on them first
-#define UE_JOIN(TokenA, TokenB) UE_PRIVATE_JOIN(TokenA, TokenB)
-#define UE_PRIVATE_JOIN(TokenA, TokenB) TokenA##TokenB
+// Concatenates two or more preprocessor tokens, performing macro expansion on them first
+#define UE_JOIN(TokenA, TokenB, ...) UE_APPEND_VA_ARG_COUNT(UE_PRIVATE_JOIN, __VA_ARGS__)(TokenA, TokenB, __VA_ARGS__)
+#define UE_PRIVATE_JOIN0(TokenA, TokenB) TokenA##TokenB
+#define UE_PRIVATE_JOIN1(TokenA, TokenB, TokenC) TokenA##TokenB##TokenC
+#define UE_PRIVATE_JOIN2(TokenA, TokenB, TokenC, TokenD) TokenA##TokenB##TokenC##TokenD
+#define UE_PRIVATE_JOIN3(TokenA, TokenB, TokenC, TokenD, TokenE) TokenA##TokenB##TokenC##TokenD##TokenE
+#define UE_PRIVATE_JOIN4(TokenA, TokenB, TokenC, TokenD, TokenE, TokenF) TokenA##TokenB##TokenC##TokenD##TokenE##TokenF
 
 // Concatenates the first two preprocessor tokens of a variadic list, after performing macro expansion on them
 #define UE_JOIN_FIRST(Token, ...) UE_PRIVATE_JOIN_FIRST(Token, __VA_ARGS__)

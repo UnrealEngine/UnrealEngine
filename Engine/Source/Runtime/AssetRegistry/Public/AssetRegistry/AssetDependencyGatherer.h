@@ -94,7 +94,7 @@ namespace UE::AssetDependencyGatherer::Private
  * REGISTER_ASSETDEPENDENCY_GATHERER(FMyAssetDependencyGatherer, UMyAssetClass);
  */
 #define REGISTER_ASSETDEPENDENCY_GATHERER(GathererClass, AssetClass) \
-class UE_JOIN(UE_JOIN(GathererClass, AssetClass), _Register) : public UE::AssetDependencyGatherer::Private::FRegisteredAssetDependencyGatherer \
+class UE_JOIN(GathererClass, AssetClass, _Register) : public UE::AssetDependencyGatherer::Private::FRegisteredAssetDependencyGatherer \
 { \
 	virtual UClass* GetAssetClass() const override { return AssetClass::StaticClass(); } \
 	virtual void GatherDependencies(const FAssetData& AssetData, const FAssetRegistryState& AssetRegistryState, TFunctionRef<FARCompiledFilter(const FARFilter&)> CompileFilterFunc, TArray<IAssetDependencyGatherer::FGathereredDependency>& OutDependencies, TArray<FString>& OutDependencyDirectories) const override \
@@ -105,7 +105,7 @@ class UE_JOIN(UE_JOIN(GathererClass, AssetClass), _Register) : public UE::AssetD
 }; \
 namespace UE_JOIN(GathererClass, AssetClass) \
 { \
-	static UE_JOIN(UE_JOIN(GathererClass, AssetClass), _Register) DefaultObject; \
+	static UE_JOIN(GathererClass, AssetClass, _Register) DefaultObject; \
 }
 
 #endif // WITH_EDITOR

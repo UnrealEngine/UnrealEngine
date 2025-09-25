@@ -441,10 +441,10 @@ private:
  * REGISTER_COOKPACKAGE_SPLITTER(FMyCookPackageSplitter, UMySplitDataClass);
  */
 #define DEFINE_COOKPACKAGE_SPLITTER(SplitterClass, SplitDataClass) \
-friend class UE_JOIN(UE_JOIN(SplitterClass, SplitDataClass), _Register)
+friend class UE_JOIN(SplitterClass, SplitDataClass, _Register)
 
 #define REGISTER_COOKPACKAGE_SPLITTER(SplitterClass, SplitDataClass) \
-class UE_JOIN(UE_JOIN(SplitterClass, SplitDataClass), _Register) \
+class UE_JOIN(SplitterClass, SplitDataClass, _Register) \
 	: public UE::Cook::Private::FRegisteredCookPackageSplitter \
 { \
 	virtual UClass* GetSplitDataClass() const override \
@@ -470,7 +470,7 @@ class UE_JOIN(UE_JOIN(SplitterClass, SplitDataClass), _Register) \
 }; \
 namespace UE_JOIN(SplitterClass, SplitDataClass) \
 { \
-	static UE_JOIN(UE_JOIN(SplitterClass, SplitDataClass), _Register) DefaultObject; \
+	static UE_JOIN(SplitterClass, SplitDataClass, _Register) DefaultObject; \
 }
 
 #endif
