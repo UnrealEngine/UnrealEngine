@@ -130,9 +130,6 @@ void URendererSettings::PostInitProperties()
 		ImportConsoleVariableValues();
 	}
 #endif // #if WITH_EDITOR
-
-	// Only sanitize Substrate value "after" the CVar import, to be sure default value are correct.
-	SanitizeSubstrateSettings(true /*bSyncConsoleVariables*/);
 }
 
 #if WITH_EDITOR
@@ -440,17 +437,6 @@ void URendererSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 		}
 
 		FixAntiAliasingOnShadingPathChange(PropertyChangedEvent);
-
-		// Update Substrate closure count if project's GBuffer format change
-		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, SubstrateGBufferFormat) ||
-			PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, SubstrateProjectClosuresPerPixel) ||
-			PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(URendererSettings, SubstrateProjectBytesPerPixel))
-		{
-			// These settings require a restart
-			// Do not update the console variable to avoid a mismatch between the settings used for materials compilation, and the 'new' settings. 
-			// The 'new' settings will be applied on the next restart
-			SanitizeSubstrateSettings(false /*SanitizeSubstrateSettings*/);
-		}
 	}
 }
 
@@ -735,31 +721,6 @@ void URendererSettings::SanitizeReflectionCaptureResolution()
 		PreEditReflectionCaptureResolution = ReflectionCaptureResolution;
 	}
 #endif // WITH_EDITOR
-}
-
-void URendererSettings::SanitizeSubstrateSettings(bool bSyncConsoleVariables)
-{
-	// When blendable GBuffer is used, force project closure count to 1 for clarity
-	if (SubstrateGBufferFormat == ESubstrateStorageFormat::Type::BlendableGBuffer)
-	{
-		SubstrateProjectClosuresPerPixel = 1;
-		SubstrateProjectBytesPerPixel = 20u;
-	}
-
-	// Ensure project settings and the attached CVar are consistent
-	// Don't use ExportValuesToConsoleVariables() as it filters out ReadOnly CVars
-	if (bSyncConsoleVariables)
-	{
-		if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.ProjectClosuresPerPixel")))
-		{
-			CVar->Set((int32)SubstrateProjectClosuresPerPixel, ECVF_SetByProjectSetting);
-		}
-
-		if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.BytesPerPixel")))
-		{
-			CVar->Set((int32)SubstrateProjectBytesPerPixel, ECVF_SetByProjectSetting);
-		}
-	}
 }
 
 void URendererSettings::UpdateWorkingColorSpaceAndChromaticities()

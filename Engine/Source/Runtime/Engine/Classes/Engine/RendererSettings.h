@@ -1216,7 +1216,7 @@ class URendererSettings : public UDeveloperSettings
 	UPROPERTY(config, EditAnywhere, Category = Substrate, meta = (
 		ConsoleVariable = "r.Substrate.ProjectGBufferFormat",
 		DisplayName = "Substrate GBuffer Format (Project)",
-		ToolTip = "Select the GBuffer format used for this project.\n - Blendable GBuffer is supported on all platforms. \n - Adaptive GBuffer is supported on certains platforms. Unsupported platforms will fallback onto 'Blendable GBuffer' format.\nChanging this setting requires restarting the editor.",
+		ToolTip = "Select the GBuffer format used for this project.\n - Blendable GBuffer is supported on all platforms (=> 1 closure and 20 bytes per pixel maximum). \n - Adaptive GBuffer is supported on certains platforms. Unsupported platforms will fallback onto 'Blendable GBuffer' format.\nChanging this setting requires restarting the editor.",
 		ConfigRestartRequired = true))
 	TEnumAsByte<ESubstrateStorageFormat::Type> SubstrateGBufferFormat;
 
@@ -1566,7 +1566,6 @@ private:
 #endif // WITH_EDITOR
 
 	void SanitizeReflectionCaptureResolution();
-	void SanitizeSubstrateSettings(bool bSyncConsoleVariables);
 	void UpdateWorkingColorSpaceAndChromaticities();
 };
 
