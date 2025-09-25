@@ -113,6 +113,14 @@ void FVPUtilitiesEditorModule::RegisterSettings()
 			LOCTEXT("VirtualProductionEditorSettingsDescription", "Configure the Virtual Production Editor settings."),
 			GetMutableDefault<UVPUtilitiesEditorSettings>());
 
+		ISettingsSectionPtr EditorUserSettingsSection = SettingsModule->RegisterSettings("Editor", "Plugins", "VirtualProduction",
+			LOCTEXT("VirtualProductionEditorUserSettingsName", "Virtual Production"),
+			LOCTEXT("VirtualProductionEditorUserSettingsNameDescription", "Configure the Virtual Production Editor user settings"),
+			GetMutableDefault<UVPUtilitiesEditorUserSettings>()
+		);
+
+		EditorUserSettingsSection->OnModified().BindRaw(this, &FVPUtilitiesEditorModule::OnSettingsModified);
+
 		EditorSettingsSection->OnModified().BindRaw(this, &FVPUtilitiesEditorModule::OnSettingsModified);
 	}
 
@@ -132,6 +140,7 @@ void FVPUtilitiesEditorModule::UnregisterSettings()
 	ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings");
 	if (SettingsModule != nullptr)
 	{
+		SettingsModule->UnregisterSettings("Editor", "Plugins", "VirtualProduction");
 		SettingsModule->UnregisterSettings("Project", "Plugins", "VirtualProduction");
 		SettingsModule->UnregisterSettings("Project", "Plugins", "VirtualProductionEditor");
 	}
@@ -151,8 +160,24 @@ void FVPUtilitiesEditorModule::InitializeOSCServer()
 	}
 
 	const UVPUtilitiesEditorSettings* Settings = GetDefault<UVPUtilitiesEditorSettings>();
-	const FString& ServerAddress = Settings->OSCServerAddress;
+	FString ServerAddress = Settings->OSCServerAddress;
 	uint16 ServerPort = Settings->OSCServerPort;
+
+	const UVPUtilitiesEditorUserSettings* UserSettings = GetDefault<UVPUtilitiesEditorUserSettings>();
+	const FString& OverrideAddress = UserSettings->OverrideOSCServerAddress;
+	uint16 OverridePort = UserSettings->OverrideOSCServerPort;
+
+	if (!OverrideAddress.IsEmpty())
+	{
+		UE_LOG(LogVPUtilitiesEditor, Display, TEXT("OSC Server address was overridden from %s to %s."), *ServerAddress, *OverrideAddress);
+		ServerAddress = OverrideAddress;
+	}
+
+	if (OverridePort != 0)
+	{
+		UE_LOG(LogVPUtilitiesEditor, Display, TEXT("OSC Server port was overridden from %d to %d."), ServerPort, OverridePort);
+		ServerPort = OverridePort;
+	}
 
 	if (OSCServer)
 	{
