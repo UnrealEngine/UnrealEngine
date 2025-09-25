@@ -8,6 +8,11 @@
 UCompositeLayerBase::UCompositeLayerBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+	// Ensure instances are always transactional
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		SetFlags(RF_Transactional);
+	}
 }
 
 UCompositeLayerBase::~UCompositeLayerBase() = default;

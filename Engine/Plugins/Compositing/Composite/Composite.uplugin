@@ -47,6 +47,10 @@
 		{
 			"Name": "ConcertSyncClient",
 			"Enabled": true
+		},
+		{
+			"Name": "ConcertSyncCore",
+			"Enabled": true
 		}
 	]
 }
