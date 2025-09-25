@@ -159,7 +159,7 @@ private:
 		TArray<FAnsiString>	Headers;
 		FAnsiString			RelativeUrl;
 		FIoOffsetAndLength	Range;
-		FHttpTicketId		TicketId;
+		FHttpTicketId		TicketId = 0;
 		FConnection&		Connection;
 		/** Stored the response body */
 		FIoBuffer			Body;
