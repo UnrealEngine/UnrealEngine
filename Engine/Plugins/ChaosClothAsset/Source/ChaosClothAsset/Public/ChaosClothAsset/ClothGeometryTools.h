@@ -180,12 +180,6 @@ namespace UE::Chaos::ClothAsset
 		 */
 		static UE_API void ApplyProxyDeformer(const TSharedRef<FManagedArrayCollection>& ClothCollection, bool bIgnoreSkinningBlend);
 		static UE_API void ApplyProxyDeformer(FCollectionClothFacade& ClothFacade, bool bIgnoreSkinningBlend, const TConstArrayView<FVector3f>& SimPositions, const TConstArrayView<FVector3f>& SimNormals);
-
-		/** Create a new SimAccessoryMesh by copying the SimMesh data from one collection into another.
-		 *  Optionally use SimImportVertexID to match data rather than a straight copy of SimVertices3D.
-		 *  Any unmatched vertices will copy the data from the existing Sim Mesh.
-		 *  Returns the newly created accessory mesh's index */
-		static UE_API int32 CopySimMeshToSimAccessoryMesh(const FName& AccessoryMeshName, FCollectionClothFacade& ToCloth, const FCollectionClothConstFacade& FromCloth, bool bUseSimImportVertexID);
 	};
 }  // End namespace UE::Chaos::ClothAsset
 

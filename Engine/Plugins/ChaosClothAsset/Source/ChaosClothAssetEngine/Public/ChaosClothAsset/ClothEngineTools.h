@@ -12,6 +12,7 @@ struct FManagedArrayCollection;
 class FName;
 class FSkeletalMeshLODModel;
 struct FReferenceSkeleton;
+struct FSoftObjectPath;
 namespace Chaos
 {
 	namespace Softs
@@ -22,7 +23,9 @@ namespace Chaos
 
 namespace UE::Chaos::ClothAsset
 {
+	class FCollectionClothFacade;
 	class FCollectionClothConstFacade;
+	class FCollectionClothFacade;
 
 	/**
 	 *  Tools operating on cloth collections with Engine dependency
@@ -44,6 +47,27 @@ namespace UE::Chaos::ClothAsset
 		static UE_API int32 CalculateReferenceBoneIndex(const TArray<int32>& UsedBones, const FReferenceSkeleton& ReferenceSkeleton);
 		/** Calculate ReferenceBone from bone closest to the root of all used weighted sim bones in a collection */
 		static UE_API int32 CalculateReferenceBoneIndex(const TSharedRef<const FManagedArrayCollection>& ClothCollection, const FReferenceSkeleton& ReferenceSkeleton);
+
+		/** Determine if skeletal meshes on two different cloth collections are compatible (one's reference skeleton is a subset of the other). If they are, determine which skeletal mesh is the superset,
+		 *  and calculate remap indices that can be used to remap bone indices from the subset collection to the superset skeletal mesh. 
+		 *  Use RemapBoneIndices to apply remapping.
+		 *  @param OutBoneIndicesRemapCloth1 is remap indices to convert Cloth1 BoneIndices to OutMergedSkeletalMeshPath's ref skeleton. Empty if no remapping is required.
+		 *  @param OutBoneIndicesRemapCloth2 is remap indices to convert Cloth2 BoneIndices to OutMergedSkeletalMeshPath's ref skeleton. Empty if no remapping is required.
+		 *  @param OutIncompatibleErrorDetails optional text describing why the skeletal meshes aren't compatible (empty if no error).
+		 *  @return Whether or not the collections are compatible
+		 */
+		static UE_API bool CalculateRemappedBoneIndicesIfCompatible(const FCollectionClothConstFacade& Cloth1, const FCollectionClothConstFacade& Cloth2, FSoftObjectPath& OutMergedSkeletalMeshPath, TArray<int32>& OutBoneIndicesRemapCloth1, TArray<int32>& OutBoneIndicesRemapCloth2, FText* OutIncompatibleErrorDetails = nullptr);
+
+		/**
+		 * Remap Bone indices for a cloth collection using remap array calculated by CalculateRemappedBoneIndicesIfCompatible. 
+		 * Only vertices beginning with the provided Offsets will be remapped (can be set to non-zero to remap after merging collections) */
+		static UE_API void RemapBoneIndices(FCollectionClothFacade& Cloth, const TArray<int32>& BoneIndicesRemap, const int32 SimVertex3DOffset = 0, const int32 RenderVertexOffset = 0);
+
+		/** Create a new SimAccessoryMesh by copying the SimMesh data from one collection into another.
+		 *  Optionally use SimImportVertexID to match data rather than a straight copy of SimVertices3D.
+		 *  Any unmatched vertices will copy the data from the existing Sim Mesh.
+		 *  Returns the newly created accessory mesh's index */
+		static UE_API int32 CopySimMeshToSimAccessoryMesh(const FName& AccessoryMeshName, FCollectionClothFacade& ToCloth, const FCollectionClothConstFacade& FromCloth, bool bUseSimImportVertexID, FText* OutIncompatibleErrorDetails = nullptr);
 	};
 }  // End namespace UE::Chaos::ClothAsset
 
