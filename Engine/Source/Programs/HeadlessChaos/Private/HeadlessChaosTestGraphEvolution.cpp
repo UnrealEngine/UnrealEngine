@@ -2642,7 +2642,7 @@ namespace ChaosTest
 		CVarMomentumPropagation->Set(MomentumPropagationDefault);
 	}
 
-	TEST_P(GraphEvolutionTests, TestConstraintGraph_SwitchBewtweenFullAndPartialIslandSleep)
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_MinimumMotionlessRatio)
 	{
 		const bool bEnablePartialSleep = true;
 		const FRealSingle MinMotionlessRatio = GetParam() ? 0.5f : 0.1f;
@@ -2736,6 +2736,64 @@ namespace ChaosTest
 		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[3])->Sleeping());
 		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[4])->Sleeping());
 		EXPECT_FALSE(FConstGenericParticleHandle(Test.ParticleHandles[5])->Sleeping());
+
+		CVarMinMotionlessRatio->Set(MinMotionlessRatioDefault);
+	}
+
+	TEST_P(GraphEvolutionTests, TestConstraintGraph_MinimumMotionlessRatio_Extremes)
+	{
+		const bool bEnablePartialSleep = true;
+		// MinMotionlessRatio == 0.0f => 0% of particles need to be motionless for partial island sleep to be active
+		// MinMotionlessRatio == 1.0f => 100% of particles need to be motionless for partial island sleep to be active
+		const FRealSingle MinMotionlessRatio = GetParam() ? 1.0f : 0.0f;
+
+		const FRealSingle MinMotionlessRatioDefault = CVarMinMotionlessRatio->GetFloat();
+		CVarMinMotionlessRatio->Set(MinMotionlessRatio);
+
+		const IConsoleVariable* CVarSleepModeSwitchCounterThreshold = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep.SleepModeSwitchCounterThreshold"), false);
+		check(CVarSleepModeSwitchCounterThreshold && CVarSleepModeSwitchCounterThreshold->IsVariableInt());
+		const int32 SleepModeSwitchCounterThreshold = CVarSleepModeSwitchCounterThreshold->GetInt();
+		const int32 Steps = SleepModeSwitchCounterThreshold + 1;
+
+		FGraphEvolutionTest Test(5, bEnablePartialSleep);
+		Test.MakeChain();
+
+		FParticleDynamics Dynamics;
+		Dynamics.SetAcceleration(FVec3(0, 0, 0));
+		Dynamics.SetAngularAcceleration(FVec3(0, 0, 0));
+		if (MinMotionlessRatio == 0.0f)
+		{
+			Dynamics.SetLinearImpulseVelocity(FVec3(0, 0.1, 0));
+		}
+		else // MinMotionlessRatio == 1.0f
+		{
+			Dynamics.SetLinearImpulseVelocity(FVec3(0, 0, 0));
+		}
+		Dynamics.SetAngularImpulseVelocity(FVec3(0, 0, 0));
+
+		for (FPBDRigidParticleHandle* Particle : Test.ParticleHandles)
+		{
+			Test.Evolution.SetParticleObjectState(Particle, EObjectStateType::Dynamic);
+			Test.Evolution.SetParticleDynamics(Particle, Dynamics);
+		}
+
+		for (int32 I = 0; I < Steps; ++I)
+		{
+			Test.Advance();
+
+			EXPECT_TRUE(Test.IslandManager->GetIsland(0)->IsPartialSleepEnabled());
+		}
+
+		if (MinMotionlessRatio == 0.0f)
+		{
+			// Partial island sleeping remains enabled since all particles are in motion
+			EXPECT_TRUE(Test.IslandManager->GetIsland(0)->IsPartialSleepEnabled());
+		}
+		else // MinMotionlessRatio == 1.0f
+		{
+			// Partial island sleeping remains enabled since all particles are in motionless
+			EXPECT_TRUE(Test.IslandManager->GetIsland(0)->IsPartialSleepEnabled());
+		}
 
 		CVarMinMotionlessRatio->Set(MinMotionlessRatioDefault);
 	}
