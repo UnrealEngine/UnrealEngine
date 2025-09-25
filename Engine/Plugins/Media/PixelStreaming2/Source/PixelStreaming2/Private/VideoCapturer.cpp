@@ -223,7 +223,7 @@ namespace UE::PixelStreaming2
 			switch (FinalFormat)
 			{
 				case PixelCaptureBufferFormat::FORMAT_RHI:
-					return FPixelCaptureCapturerI420ToRHI::Create();
+					return FPixelCaptureCapturerI420ToRHI::Create({ .bIsSRGB = bIsSRGB }); // TODO (william.belcher): This capturer doesn't support scaling as part of the capture process
 				case PixelCaptureBufferFormat::FORMAT_I420:
 					return FPixelCaptureCapturerI420::Create();
 				default:
