@@ -24,12 +24,6 @@ namespace Metasound::Frontend
 		FGuid PageID;
 	};
 
-	struct FDocumentPresetStateChangedArgs
-	{
-	};
-
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDocumentPresetStateChanged, const FDocumentPresetStateChangedArgs& /* Args */);
-
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDocumentPageAdded, const FDocumentMutatePageArgs& /* Args */);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDocumentRemovingPage, const FDocumentMutatePageArgs& /* Args */);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDocumentPageSet, const FDocumentMutatePageArgs& /* Args */);
@@ -90,51 +84,63 @@ namespace Metasound::Frontend
 		FOnMetaSoundFrontendDocumentRemoveSwappingArray OnRemoveSwappingEdge;
 	};
 
-	struct FGraphModifyDelegates
-	{
-		FEdgeModifyDelegates EdgeDelegates;
-		FNodeModifyDelegates NodeDelegates;
-	};
-
 	struct FDocumentModifyDelegates : TSharedFromThis<FDocumentModifyDelegates>
 	{
 		UE_API FDocumentModifyDelegates();
+		UE_API FDocumentModifyDelegates(const FDocumentModifyDelegates& InModifyDelegates);
+		UE_API FDocumentModifyDelegates(FDocumentModifyDelegates&&);
 		UE_API FDocumentModifyDelegates(const FMetasoundFrontendDocument& Document);
-
-		~FDocumentModifyDelegates() = default;
+		UE_API FDocumentModifyDelegates& operator=(const FDocumentModifyDelegates&);
+		UE_API FDocumentModifyDelegates& operator=(FDocumentModifyDelegates&&);
 
 		FOnMetaSoundFrontendDocumentMutateMetadata OnDocumentMetadataChanged;
 		FOnMetaSoundFrontendDocumentMutateArray OnDependencyAdded;
 		FOnMetaSoundFrontendDocumentRemoveSwappingArray OnRemoveSwappingDependency;
 		FOnMetaSoundFrontendDocumentRenameClass OnRenamingDependencyClass;
 
-		FOnDocumentPresetStateChanged OnPresetStateChanged;
-
 		FPageModifyDelegates PageDelegates;
 		FInterfaceModifyDelegates InterfaceDelegates;
 
-	private:
-		TSortedMap<FGuid, FGraphModifyDelegates> GraphDelegates;
+		UE_DEPRECATED(5.5, "Public exposition of NodeDelegates will be removed in a future build.  Use accessor 'FindNodeDelegates' instead")
+		FNodeModifyDelegates NodeDelegates;
 
-	public:
+		UE_DEPRECATED(5.5, "Public exposition of EdgeDelegates will be removed in a future build.  Use accessor 'FindEdgeDelegates' instead")
+		FEdgeModifyDelegates EdgeDelegates;
+
 		UE_API void AddPageDelegates(const FGuid& InPageID);
 		UE_API void RemovePageDelegates(const FGuid& InPageID, bool bBroadcastNotify = true);
 
-		UE_DEPRECATED(5.7, TEXT("Use FindGraphDelegatesChecked instead"))
-		UE_API FNodeModifyDelegates& FindNodeDelegatesChecked(const FGuid& InPageID);
+	private:
+		TSortedMap<FGuid, FNodeModifyDelegates> PageNodeDelegates;
+		TSortedMap<FGuid, FEdgeModifyDelegates> PageEdgeDelegates;
 
-		UE_DEPRECATED(5.7, TEXT("Use FindGraphDelegatesChecked instead"))
+	public:
+		UE_API FNodeModifyDelegates& FindNodeDelegatesChecked(const FGuid& InPageID);
 		UE_API FEdgeModifyDelegates& FindEdgeDelegatesChecked(const FGuid& InPageID);
 
-		UE_DEPRECATED(5.7, TEXT("Use IterateGraphDelegates instead"))
-		UE_API void IterateGraphEdgeDelegates(TFunctionRef<void(FEdgeModifyDelegates&)> Func);
+		void IterateGraphEdgeDelegates(TFunctionRef<void(FEdgeModifyDelegates&)> Func)
+		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			Func(EdgeDelegates);
 
-		UE_DEPRECATED(5.7, TEXT("Use IterateGraphDelegates instead"))
-		UE_API void IterateGraphNodeDelegates(TFunctionRef<void(FNodeModifyDelegates&)> Func);
+			for (TPair<FGuid, FEdgeModifyDelegates>& Delegates : PageEdgeDelegates)
+			{
+				Func(Delegates.Value);
+			}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
 
-		UE_API FGraphModifyDelegates& FindGraphDelegatesChecked(const FGuid& InPageID);
+		void IterateGraphNodeDelegates(TFunctionRef<void(FNodeModifyDelegates&)> Func)
+		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			Func(NodeDelegates);
 
-		UE_API void IterateGraphDelegates(TFunctionRef<void(FGraphModifyDelegates&)> Func);
+			for (TPair<FGuid, FNodeModifyDelegates>& Delegates : PageNodeDelegates)
+			{
+				Func(Delegates.Value);
+			}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
 	};
 
 	class IDocumentBuilderTransactionListener : public TSharedFromThis<IDocumentBuilderTransactionListener>

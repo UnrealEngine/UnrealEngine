@@ -394,9 +394,14 @@ const FMetasoundFrontendGraph& UMetaSoundSourceBuilder::GetConstTargetPageGraphC
 	return RootGraph.FindConstGraphChecked(TargetPageID);
 }
 
-UMetaSoundSource& UMetaSoundSourceBuilder::GetMetaSoundSource() const
+const UMetaSoundSource& UMetaSoundSourceBuilder::GetMetaSoundSource() const
 {
 	return GetConstBuilder().CastDocumentObjectChecked<UMetaSoundSource>();
+}
+
+UMetaSoundSource& UMetaSoundSourceBuilder::GetMetaSoundSource()
+{
+	return Builder.CastDocumentObjectChecked<UMetaSoundSource>();
 }
 
 void UMetaSoundSourceBuilder::InitDelegates(Metasound::Frontend::FDocumentModifyDelegates& OutDocumentDelegates)
@@ -407,7 +412,6 @@ void UMetaSoundSourceBuilder::InitDelegates(Metasound::Frontend::FDocumentModify
 	{
 		OutDocumentDelegates.PageDelegates.OnPageAdded.AddUObject(this, &UMetaSoundSourceBuilder::OnPageAdded);
 		OutDocumentDelegates.PageDelegates.OnRemovingPage.AddUObject(this, &UMetaSoundSourceBuilder::OnRemovingPage);
-		OutDocumentDelegates.OnPresetStateChanged.AddUObject(this, &UMetaSoundSourceBuilder::OnPresetStateChanged);
 
 		OutDocumentDelegates.InterfaceDelegates.OnInputAdded.AddUObject(this, &UMetaSoundSourceBuilder::OnInputAdded);
 		OutDocumentDelegates.InterfaceDelegates.OnOutputAdded.AddUObject(this, &UMetaSoundSourceBuilder::OnOutputAdded);
@@ -440,16 +444,19 @@ void UMetaSoundSourceBuilder::InitTargetPageDelegates(Metasound::Frontend::FDocu
 		return bComponentsStopped;
 	});
 
-	OutDocumentDelegates.IterateGraphDelegates([this](FGraphModifyDelegates& GraphDelegates)
+	OutDocumentDelegates.IterateGraphNodeDelegates([this](FNodeModifyDelegates& NodeDelegates)
 	{
-		GraphDelegates.NodeDelegates.OnNodeAdded.RemoveAll(this);
-		GraphDelegates.NodeDelegates.OnNodeConfigurationUpdated.RemoveAll(this);
-		GraphDelegates.NodeDelegates.OnNodeInputLiteralSet.RemoveAll(this);
-		GraphDelegates.NodeDelegates.OnRemoveSwappingNode.RemoveAll(this);
-		GraphDelegates.NodeDelegates.OnRemovingNodeInputLiteral.RemoveAll(this);
+		NodeDelegates.OnNodeAdded.RemoveAll(this);
+		NodeDelegates.OnNodeConfigurationUpdated.RemoveAll(this);
+		NodeDelegates.OnNodeInputLiteralSet.RemoveAll(this);
+		NodeDelegates.OnRemoveSwappingNode.RemoveAll(this);
+		NodeDelegates.OnRemovingNodeInputLiteral.RemoveAll(this);
+	});
 
-		GraphDelegates.EdgeDelegates.OnEdgeAdded.RemoveAll(this);
-		GraphDelegates.EdgeDelegates.OnRemoveSwappingEdge.RemoveAll(this);
+	OutDocumentDelegates.IterateGraphEdgeDelegates([this](FEdgeModifyDelegates& EdgeDelegates)
+	{
+		EdgeDelegates.OnEdgeAdded.RemoveAll(this);
+		EdgeDelegates.OnRemoveSwappingEdge.RemoveAll(this);
 	});
 
 	const IMetaSoundDocumentInterface& DocInterface = GetConstBuilder().GetConstDocumentInterfaceChecked();
@@ -461,16 +468,16 @@ void UMetaSoundSourceBuilder::InitTargetPageDelegates(Metasound::Frontend::FDocu
 		TargetPageID = GraphPage->PageID;
 	}
 
-	FGraphModifyDelegates& GraphDelegates = OutDocumentDelegates.FindGraphDelegatesChecked(TargetPageID);
+	FEdgeModifyDelegates& EdgeDelegates = OutDocumentDelegates.FindEdgeDelegatesChecked(TargetPageID);
+	EdgeDelegates.OnEdgeAdded.AddUObject(this, &UMetaSoundSourceBuilder::OnEdgeAdded);
+	EdgeDelegates.OnRemoveSwappingEdge.AddUObject(this, &UMetaSoundSourceBuilder::OnRemoveSwappingEdge);
 
-	GraphDelegates.EdgeDelegates.OnEdgeAdded.AddUObject(this, &UMetaSoundSourceBuilder::OnEdgeAdded);
-	GraphDelegates.EdgeDelegates.OnRemoveSwappingEdge.AddUObject(this, &UMetaSoundSourceBuilder::OnRemoveSwappingEdge);
-
-	GraphDelegates.NodeDelegates.OnNodeAdded.AddUObject(this, &UMetaSoundSourceBuilder::OnNodeAdded);
-	GraphDelegates.NodeDelegates.OnNodeConfigurationUpdated.AddUObject(this, &UMetaSoundSourceBuilder::OnNodeConfigurationUpdated);
-	GraphDelegates.NodeDelegates.OnNodeInputLiteralSet.AddUObject(this, &UMetaSoundSourceBuilder::OnNodeInputLiteralSet);
-	GraphDelegates.NodeDelegates.OnRemoveSwappingNode.AddUObject(this, &UMetaSoundSourceBuilder::OnRemoveSwappingNode);
-	GraphDelegates.NodeDelegates.OnRemovingNodeInputLiteral.AddUObject(this, &UMetaSoundSourceBuilder::OnRemovingNodeInputLiteral);
+	FNodeModifyDelegates& NodeDelegates = OutDocumentDelegates.FindNodeDelegatesChecked(TargetPageID);
+	NodeDelegates.OnNodeAdded.AddUObject(this, &UMetaSoundSourceBuilder::OnNodeAdded);
+	NodeDelegates.OnNodeConfigurationUpdated.AddUObject(this, &UMetaSoundSourceBuilder::OnNodeConfigurationUpdated);
+	NodeDelegates.OnNodeInputLiteralSet.AddUObject(this, &UMetaSoundSourceBuilder::OnNodeInputLiteralSet);
+	NodeDelegates.OnRemoveSwappingNode.AddUObject(this, &UMetaSoundSourceBuilder::OnRemoveSwappingNode);
+	NodeDelegates.OnRemovingNodeInputLiteral.AddUObject(this, &UMetaSoundSourceBuilder::OnRemovingNodeInputLiteral);
 }
 
 void UMetaSoundSourceBuilder::OnAssetReferenceAdded(TScriptInterface<IMetaSoundDocumentInterface> DocInterface)
@@ -726,7 +733,7 @@ void UMetaSoundSourceBuilder::OnOutputAdded(int32 OutputIndex) const
 	});
 }
 
-void UMetaSoundSourceBuilder::OnPageAdded(const Metasound::Frontend::FDocumentMutatePageArgs& InArgs)
+void UMetaSoundSourceBuilder::OnPageAdded(const Metasound::Frontend::FDocumentMutatePageArgs& Args)
 {
 	using namespace Metasound::Frontend;
 
@@ -734,14 +741,7 @@ void UMetaSoundSourceBuilder::OnPageAdded(const Metasound::Frontend::FDocumentMu
 	InitTargetPageDelegates(DocDelegates);
 }
 
-void UMetaSoundSourceBuilder::OnPresetStateChanged(const Metasound::Frontend::FDocumentPresetStateChangedArgs& InArgs) const
-{
-	using namespace Metasound::Frontend;
-
-	GetMetaSoundSource().InvalidateCachedRuntimeInputData();
-}
-
-void UMetaSoundSourceBuilder::OnRemovingPage(const Metasound::Frontend::FDocumentMutatePageArgs& InArgs)
+void UMetaSoundSourceBuilder::OnRemovingPage(const Metasound::Frontend::FDocumentMutatePageArgs& Args)
 {
 	using namespace Metasound::Frontend;
 
