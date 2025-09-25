@@ -158,7 +158,7 @@ void FEditorDuplicateDragSelection::OnGizmoMovementBegin(UTransformProxy* InTran
 	{
 		bGizmoIsDragged = true;
 
-		if (bModifierKeyIsPressed)
+		if (bModifierKeyIsPressed && !TransformGizmo->IsIndirectManipulation())
 		{
 			DuplicateTransaction = MakeShared<FScopedTransaction>(LOCTEXT("DuplicateAndTransformTransactionName", "Duplicate and Transform"));
 

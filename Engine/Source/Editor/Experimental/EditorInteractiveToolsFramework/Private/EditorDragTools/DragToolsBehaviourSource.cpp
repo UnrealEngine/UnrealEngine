@@ -71,25 +71,13 @@ void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* 
 		DragTools.Add(EDragTool::BoxSelect, BoxSelectTool);
 
 		// Add drag input behavior
-		UClickDragInputBehavior* MouseBehavior = NewObject<UClickDragInputBehavior>();
+		UViewportClickDragBehavior* MouseBehavior = NewObject<UViewportClickDragBehavior>();
 		MouseBehavior->Initialize(BoxSelectTool.Get());
-		MouseBehavior->SetDefaultPriority(BOX_SELECT_PRIORITY);
+		MouseBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::DRAG_PRIORITY);
+		MouseBehavior->SetDragConfirmedPriority(HANDLED_AFTER_GIZMO_PRIORITY);
 		MouseBehavior->SetAllowsCaptureStealing(true);
+		MouseBehavior->EnableButton(EKeys::LeftMouseButton);
 		BehaviorSet->Add(MouseBehavior);
-
-		// Register modifier listeners
-		UKeyAsModifierInputBehavior* KeyModifierInputBehavior = NewObject<UKeyAsModifierInputBehavior>();
-		KeyModifierInputBehavior->Initialize(
-			BoxSelectTool.Get(), UE::Editor::DragTools::ShiftKeyMod, FInputDeviceState::IsShiftKeyDown
-		);
-		KeyModifierInputBehavior->Initialize(
-			BoxSelectTool.Get(), UE::Editor::DragTools::CtrlKeyMod, FInputDeviceState::IsCtrlKeyDown
-		);
-		KeyModifierInputBehavior->Initialize(
-			BoxSelectTool.Get(), UE::Editor::DragTools::AltKeyMod, FInputDeviceState::IsAltKeyDown
-		);
-		KeyModifierInputBehavior->SetDefaultPriority(BOX_SELECT_PRIORITY);
-		BehaviorSet->Add(KeyModifierInputBehavior);
 
 		BoxSelectTool->OnActivateTool().AddUObject(this, &UDragToolsBehaviorSource::OnActivateTool, EDragTool::BoxSelect);
 		BoxSelectTool->OnDeactivateTool().AddUObject(this, &UDragToolsBehaviorSource::OnDeactivateTool, EDragTool::BoxSelect);
@@ -103,25 +91,17 @@ void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* 
 		DragTools.Add(EDragTool::FrustumSelect, FrustumSelectTool);
 
 		// Add drag input behavior
-		UClickDragInputBehavior* MouseBehavior = NewObject<UClickDragInputBehavior>();
+		UViewportClickDragBehavior* MouseBehavior = NewObject<UViewportClickDragBehavior>();
 		MouseBehavior->Initialize(FrustumSelectTool.Get());
-		MouseBehavior->SetDefaultPriority(FRUSTUM_SELECT_PRIORITY);
-		MouseBehavior->SetUseLeftMouseButton();
+		MouseBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::DRAG_PRIORITY);
+		MouseBehavior->SetDragConfirmedPriority(UE::Editor::ViewportInteractions::VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY);
+		MouseBehavior->EnableButton(EKeys::LeftMouseButton);
+		MouseBehavior->SetAllowsCaptureStealing(true);
+		MouseBehavior->ModifierCheckFunc = [](const FInputDeviceState& InputState)
+		{
+			return FInputDeviceState::IsCtrlKeyDown(InputState) && FInputDeviceState::IsAltKeyDown(InputState);
+		};
 		BehaviorSet->Add(MouseBehavior);
-
-		// Register modifier listeners
-		UKeyAsModifierInputBehavior* KeyModifierInputBehavior = NewObject<UKeyAsModifierInputBehavior>();
-		KeyModifierInputBehavior->Initialize(
-			FrustumSelectTool.Get(), UE::Editor::DragTools::ShiftKeyMod, FInputDeviceState::IsShiftKeyDown
-		);
-		KeyModifierInputBehavior->Initialize(
-			FrustumSelectTool.Get(), UE::Editor::DragTools::CtrlKeyMod, FInputDeviceState::IsCtrlKeyDown
-		);
-		KeyModifierInputBehavior->Initialize(
-			FrustumSelectTool.Get(), UE::Editor::DragTools::AltKeyMod, FInputDeviceState::IsAltKeyDown
-		);
-		KeyModifierInputBehavior->SetDefaultPriority(FRUSTUM_SELECT_PRIORITY);
-		BehaviorSet->Add(KeyModifierInputBehavior);
 
 		FrustumSelectTool->OnActivateTool().AddUObject(
 			this, &UDragToolsBehaviorSource::OnActivateTool, EDragTool::FrustumSelect
@@ -138,10 +118,11 @@ void UDragToolsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* 
 		DragTools.Add(EDragTool::Measure, MeasureTool);
 
 		// Add drag input behavior
-		UClickDragInputBehavior* MouseBehavior = NewObject<UClickDragInputBehavior>();
+		UViewportClickDragBehavior* MouseBehavior = NewObject<UViewportClickDragBehavior>();
 		MouseBehavior->Initialize(MeasureTool.Get());
-		MouseBehavior->SetDefaultPriority(MEASURE_PRIORITY);
-		MouseBehavior->SetUseMiddleMouseButton();
+		MouseBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::DRAG_PRIORITY);
+		MouseBehavior->SetDragConfirmedPriority(HANDLED_AFTER_GIZMO_PRIORITY);
+		MouseBehavior->EnableButton(EKeys::MiddleMouseButton);
 		BehaviorSet->Add(MouseBehavior);
 
 		MeasureTool->OnActivateTool().AddUObject(this, &UDragToolsBehaviorSource::OnActivateTool, EDragTool::Measure);
@@ -367,19 +348,16 @@ void UDragToolsBehaviorSource::ActivateViewportChangeTool()
 			DragTools.Emplace(EDragTool::ViewportChange, ViewportChangeTool);
 
 			// Add drag input behavior
-			UClickDragInputBehavior* MouseBehavior = NewObject<UClickDragInputBehavior>();
+			UViewportClickDragBehavior* MouseBehavior = NewObject<UViewportClickDragBehavior>();
 			MouseBehavior->Initialize(ViewportChangeTool.Get());
-			MouseBehavior->SetDefaultPriority(VIEWPORT_CHANGE_PRIORITY);
-			MouseBehavior->SetUseMiddleMouseButton();
+			MouseBehavior->SetDefaultPriority(UE::Editor::ViewportInteractions::DRAG_PRIORITY - 1);
+			MouseBehavior->SetDragConfirmedPriority(HANDLED_AFTER_GIZMO_PRIORITY);
+			MouseBehavior->EnableButton(EKeys::MiddleMouseButton);
+			MouseBehavior->ModifierCheckFunc = [](const FInputDeviceState& InputState)
+			{
+				return FInputDeviceState::IsCtrlKeyDown(InputState) && !FInputDeviceState::IsAltKeyDown(InputState) && !FInputDeviceState::IsShiftKeyDown(InputState);
+			};
 			BehaviorSet->Add(MouseBehavior, this, UE::Editor::DragTools::ViewportChangeBehaviorGroup);
-
-			// Register modifier listeners
-			UKeyAsModifierInputBehavior* KeyModifierInputBehavior = NewObject<UKeyAsModifierInputBehavior>();
-			KeyModifierInputBehavior->Initialize(
-				ViewportChangeTool.Get(), UE::Editor::DragTools::CtrlKeyMod, FInputDeviceState::IsCtrlKeyDown
-			);
-			KeyModifierInputBehavior->SetDefaultPriority(VIEWPORT_CHANGE_PRIORITY);
-			BehaviorSet->Add(KeyModifierInputBehavior, this, UE::Editor::DragTools::ViewportChangeBehaviorGroup);
 
 			ViewportChangeTool->OnActivateTool().AddUObject(
 				this, &UDragToolsBehaviorSource::OnActivateTool, EDragTool::ViewportChange

@@ -69,24 +69,12 @@ FEditorDragToolBehaviorTarget::FEditorDragToolBehaviorTarget(FEditorViewportClie
 	}
 }
 
-void FEditorDragToolBehaviorTarget::OnUpdateModifierState(int InModifierID, bool bInIsOn)
+void FEditorDragToolBehaviorTarget::OnStateUpdated(const FInputDeviceState& InInputDeviceState)
 {
-	switch (InModifierID)
-	{
-	case UE::Editor::DragTools::ShiftKeyMod:
-		InputState.bShiftKeyDown = bInIsOn;
-		break;
-	case UE::Editor::DragTools::CtrlKeyMod:
-		InputState.bCtrlKeyDown = bInIsOn;
-		break;
-	case UE::Editor::DragTools::AltKeyMod:
-		InputState.bAltKeyDown = bInIsOn;
-		break;
-	default:;
-	}
+	InputState = InInputDeviceState;
 }
 
-void FEditorDragToolBehaviorTarget::OnClickRelease(const FInputDeviceRay& InReleasePos)
+void FEditorDragToolBehaviorTarget::OnDragEnd(const FInputDeviceRay& InDragEndPos)
 {
 	Start = End = FVector::ZeroVector;
 	bIsDragging = false;
@@ -113,28 +101,6 @@ void FEditorDragToolBehaviorTarget::OnTerminateDragSequence()
 	OnDeactivateTool().Broadcast();
 
 	EditorViewportClientProxy->GetEditorViewportClient()->Invalidate(true, false);
-}
-
-bool FEditorDragToolBehaviorTarget::IsActivationChordPressed(const FInputChord& InChord) const
-{
-	bool bIsChordPressed = true;
-
-	if (InChord.NeedsControl())
-	{
-		bIsChordPressed = bIsChordPressed && FInputDeviceState::IsCtrlKeyDown(InputState);
-	}
-
-	if (InChord.NeedsAlt())
-	{
-		bIsChordPressed = bIsChordPressed && FInputDeviceState::IsAltKeyDown(InputState);
-	}
-
-	if (InChord.NeedsShift())
-	{
-		bIsChordPressed = bIsChordPressed && FInputDeviceState::IsShiftKeyDown(InputState);
-	}
-
-	return bIsChordPressed;
 }
 
 bool FEditorDragToolBehaviorTarget::IsCurrentModeSupported()

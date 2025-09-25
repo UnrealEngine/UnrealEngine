@@ -104,7 +104,7 @@ FInputRayHit FEditorMeasureTool::CanBeginClickDragSequence(const FInputDeviceRay
 	return FInputRayHit();
 }
 
-void FEditorMeasureTool::OnClickPress(const FInputDeviceRay& InPressPos)
+void FEditorMeasureTool::OnDragStart(const FInputDeviceRay& InPressPos)
 {
 	FEditorViewportClient* const EditorViewportClient = EditorViewportClientProxy->GetEditorViewportClient();
 	if (EditorViewportClient && EditorViewportClient->Viewport)
@@ -134,7 +134,7 @@ void FEditorMeasureTool::OnClickPress(const FInputDeviceRay& InPressPos)
 	}
 }
 
-void FEditorMeasureTool::OnClickDrag(const FInputDeviceRay& InDragPos)
+void FEditorMeasureTool::OnDrag(const FInputDeviceRay& InDragPos)
 {
 	if (FEditorViewportClient* const EditorViewportClient = EditorViewportClientProxy->GetEditorViewportClient())
 	{
@@ -145,16 +145,6 @@ void FEditorMeasureTool::OnClickDrag(const FInputDeviceRay& InDragPos)
 			PixelEnd = GetSnappedPixelPos(FVector2D(MousePos));
 		}
 	}
-}
-
-void FEditorMeasureTool::OnClickRelease(const FInputDeviceRay& InReleasePos)
-{
-	FEditorDragToolBehaviorTarget::OnClickRelease(InReleasePos);
-}
-
-void FEditorMeasureTool::OnTerminateDragSequence()
-{
-	FEditorDragToolBehaviorTarget::OnTerminateDragSequence();
 }
 
 FVector2D FEditorMeasureTool::GetSnappedPixelPos(FVector2D InPixelPos) const

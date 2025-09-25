@@ -81,7 +81,7 @@ FInputRayHit FEditorBoxSelect::CanBeginClickDragSequence(const FInputDeviceRay& 
 	return FInputRayHit();
 }
 
-void FEditorBoxSelect::OnClickPress(const FInputDeviceRay& InPressPos)
+void FEditorBoxSelect::OnDragStart(const FInputDeviceRay& InPressPos)
 {
 	if (!EditorViewportClientProxy)
 	{
@@ -134,7 +134,7 @@ void FEditorBoxSelect::OnClickPress(const FInputDeviceRay& InPressPos)
 	}
 }
 
-void FEditorBoxSelect::OnClickDrag(const FInputDeviceRay& InDragPos)
+void FEditorBoxSelect::OnDrag(const FInputDeviceRay& InDragPos)
 {
 	if (!EditorViewportClientProxy)
 	{
@@ -218,7 +218,7 @@ void FEditorBoxSelect::OnClickDrag(const FInputDeviceRay& InDragPos)
 	}
 }
 
-void FEditorBoxSelect::OnClickRelease(const FInputDeviceRay& InReleasePos)
+void FEditorBoxSelect::OnDragEnd(const FInputDeviceRay& InReleasePos)
 {
 	if (EditorViewportClientProxy)
 	{
@@ -268,6 +268,7 @@ void FEditorBoxSelect::OnClickRelease(const FInputDeviceRay& InReleasePos)
 			FBox SelBBox;
 			CalculateBox(SelBBox);
 
+			// TODO: with ITF Gizmos indirect interactions, this is probably not going to be triggered
 			const bool bControlDown = FInputDeviceState::IsCtrlKeyDown(InputState);
 			const bool bShiftDown = FInputDeviceState::IsShiftKeyDown(InputState);
 
@@ -380,7 +381,7 @@ void FEditorBoxSelect::OnClickRelease(const FInputDeviceRay& InReleasePos)
 		}
 	}
 
-	FEditorDragToolBehaviorTarget::OnClickRelease(InReleasePos);
+	FEditorDragToolBehaviorTarget::OnDragEnd(InReleasePos);
 }
 
 void FEditorBoxSelect::OnTerminateDragSequence()

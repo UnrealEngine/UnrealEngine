@@ -138,16 +138,12 @@ void FViewportFrustum::Calculate(FConvexVolume& OutFrustum) const
 
 FInputRayHit FEditorFrustumSelect::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
 {
-	// Todo: this could be retrieved from a command for customization
-	FInputChord ActivationChord(EModifierKey::Control | EModifierKey::Alt, EKeys::LeftMouseButton);
-
-	return IsActivationChordPressed(ActivationChord)
-				&& IsCurrentModeSupported()
+	return IsCurrentModeSupported()
 			 ? FInputRayHit(TNumericLimits<float>::Max()) // bHit is true. Depth is max to lose the standard tiebreaker.
 			 : FInputRayHit();
 }
 
-void FEditorFrustumSelect::OnClickPress(const FInputDeviceRay& InPressPos)
+void FEditorFrustumSelect::OnDragStart(const FInputDeviceRay& InPressPos)
 {
 	// Signal that this tool is now active
 	OnActivateTool().Broadcast();
@@ -171,12 +167,12 @@ void FEditorFrustumSelect::OnClickPress(const FInputDeviceRay& InPressPos)
 	End = Start;
 }
 
-void FEditorFrustumSelect::OnClickDrag(const FInputDeviceRay& InDragPos)
+void FEditorFrustumSelect::OnDrag(const FInputDeviceRay& InDragPos)
 {
 	End = FVector(InDragPos.ScreenPosition.X, InDragPos.ScreenPosition.Y, 0);
 }
 
-void FEditorFrustumSelect::OnClickRelease(const FInputDeviceRay& InReleasePos)
+void FEditorFrustumSelect::OnDragEnd(const FInputDeviceRay& InReleasePos)
 {
 	End = FVector(InReleasePos.ScreenPosition.X, InReleasePos.ScreenPosition.Y, 0);
 
@@ -382,7 +378,7 @@ void FEditorFrustumSelect::OnClickRelease(const FInputDeviceRay& InReleasePos)
 	// Clear any hovered objects that might have been created while dragging
 	FLevelEditorViewportClient::ClearHoverFromObjects();
 
-	FEditorDragToolBehaviorTarget::OnClickRelease(InReleasePos);
+	FEditorDragToolBehaviorTarget::OnDragEnd(InReleasePos);
 }
 
 void FEditorFrustumSelect::OnTerminateDragSequence()

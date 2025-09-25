@@ -320,7 +320,15 @@ public:
 	 * Handle user parameters changes
 	 */
 	UE_API virtual void OnParametersChanged(const FGizmosParameters& InParameters);
-	
+
+	/**
+	 * True if gizmo is being used for indirect manipulation
+	 */
+	bool IsIndirectManipulation() const
+	{
+		return bIndirectManipulation;
+	}
+
 public:
 
 	/** The active target object for the Gizmo */

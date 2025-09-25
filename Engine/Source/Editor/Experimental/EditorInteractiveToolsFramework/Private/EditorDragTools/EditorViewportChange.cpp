@@ -40,15 +40,10 @@ void FEditorViewportChange::Render(const FSceneView* View, FCanvas* Canvas, EVie
 
 FInputRayHit FEditorViewportChange::CanBeginClickDragSequence(const FInputDeviceRay& InPressPos)
 {
-	// Todo: this could be retrieved from a command for customization
-	FInputChord ActivationChord(EModifierKey::Control, EKeys::MiddleMouseButton);
-
-	return IsActivationChordPressed(ActivationChord)
-			 ? FInputRayHit(TNumericLimits<float>::Max()) // bHit is true. Depth is max to lose the standard tiebreaker.
-			 : FInputRayHit();
+	return FInputRayHit(TNumericLimits<float>::Max()); // bHit is true. Depth is max to lose the standard tiebreaker.
 }
 
-void FEditorViewportChange::OnClickPress(const FInputDeviceRay& InPressPos)
+void FEditorViewportChange::OnDragStart(const FInputDeviceRay& InPressPos)
 {
 	FEditorViewportClient* const EditorViewportClient = EditorViewportClientProxy->GetEditorViewportClient();
 	if (EditorViewportClient && EditorViewportClient->Viewport)
@@ -75,7 +70,7 @@ void FEditorViewportChange::OnClickPress(const FInputDeviceRay& InPressPos)
 	}
 }
 
-void FEditorViewportChange::OnClickDrag(const FInputDeviceRay& InDragPos)
+void FEditorViewportChange::OnDrag(const FInputDeviceRay& InDragPos)
 {
 	if (FEditorViewportClient* const EditorViewportClient = EditorViewportClientProxy->GetEditorViewportClient())
 	{
@@ -90,19 +85,14 @@ void FEditorViewportChange::OnClickDrag(const FInputDeviceRay& InDragPos)
 	}
 }
 
-void FEditorViewportChange::OnClickRelease(const FInputDeviceRay& InReleasePos)
+void FEditorViewportChange::OnDragEnd(const FInputDeviceRay& InReleasePos)
 {
 	if (FEditorViewportClient* const EditorViewportClient = EditorViewportClientProxy->GetEditorViewportClient())
 	{
 		EditorViewportClient->SetViewportType(GetDesiredViewportType());
 	}
 
-	FEditorDragToolBehaviorTarget::OnClickRelease(InReleasePos);
-}
-
-void FEditorViewportChange::OnTerminateDragSequence()
-{
-	FEditorDragToolBehaviorTarget::OnTerminateDragSequence();
+	FEditorDragToolBehaviorTarget::OnDragEnd(InReleasePos);
 }
 
 ELevelViewportType FEditorViewportChange::GetDesiredViewportType() const

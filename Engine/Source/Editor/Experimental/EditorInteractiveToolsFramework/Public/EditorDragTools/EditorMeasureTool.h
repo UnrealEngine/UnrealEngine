@@ -13,13 +13,11 @@ public:
 
 	virtual void Render(const FSceneView* InView,FCanvas* InCanvas, EViewInteractionState InInteractionState) override;
 
-	//~ Begin IClickDragBehaviorTarget
+	//~ Begin IViewportClickDragBehaviorTarget
 	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;
-	virtual void OnClickPress(const FInputDeviceRay& InPressPos) override;
-	virtual void OnClickDrag(const FInputDeviceRay& InDragPos) override;
-	virtual void OnClickRelease(const FInputDeviceRay& InReleasePos) override;
-	virtual void OnTerminateDragSequence() override;
-	//~ End IClickDragBehaviorTarget
+	virtual void OnDragStart(const FInputDeviceRay& InPressPos) override;
+	virtual void OnDrag(const FInputDeviceRay& InDragPos) override;
+	//~ End IViewportClickDragBehaviorTarget
 
 private:
 	/**

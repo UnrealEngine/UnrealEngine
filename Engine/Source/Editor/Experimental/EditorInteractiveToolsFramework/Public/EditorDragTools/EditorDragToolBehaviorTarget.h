@@ -5,6 +5,7 @@
 #include "BaseBehaviors/BehaviorTargetInterfaces.h"
 #include "Editor.h"
 #include "ToolContextInterfaces.h"
+#include "Behaviors/ViewportClickDragBehavior.h"
 
 class IEditorViewportClientProxy;
 struct FWorldSelectionElementArgs;
@@ -41,10 +42,8 @@ constexpr int CtrlKeyMod = 3;
 /**
  * The base class that all drag tools inherit from.
  * The drag tools implement special behaviors for the user clicking and dragging in a viewport.
- *
- * Inheriting from IClickDragBehaviorTarget so that Drag Tools logic can be shared between legacy and ITF usage of the same tools
  */
-class FEditorDragToolBehaviorTarget : public IClickDragBehaviorTarget
+class FEditorDragToolBehaviorTarget : public IViewportClickDragBehaviorTarget
 {
 public:
 	FEditorDragToolBehaviorTarget(FEditorViewportClient* InEditorViewportClient);
@@ -69,32 +68,28 @@ public:
 	/** Does this drag tool need to have the mouse movement converted to the viewport orientation? */
 	bool bConvertDelta;
 
-	//~ Begin IModifierToggleBehaviorTarget
-	virtual void OnUpdateModifierState(int InModifierID, bool bInIsOn) override;
-	//~ End IModifierToggleBehaviorTarget
-
-	//~ Begin IClickDragBehaviorTarget
+	//~ Begin IViewportClickDragBehaviorTarget
 	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override
 	{
 		return FInputRayHit();
 	}
 
-	virtual void OnClickPress(const FInputDeviceRay& InPressPos) override
+	virtual void OnDragStart(const FInputDeviceRay& InDragStartPos) override
 	{
 	}
 
-	virtual void OnClickDrag(const FInputDeviceRay& InDragPos) override
+	virtual void OnDrag(const FInputDeviceRay& InDragPos) override
 	{
 	}
 
-	virtual void OnClickRelease(const FInputDeviceRay& InReleasePos) override;
+	virtual void OnDragEnd(const FInputDeviceRay& InDragEndPos) override;
 
 	virtual void OnForceEndCapture() override;
 
 	virtual void OnTerminateDragSequence() override;
-	//~ End IClickDragBehaviorTarget
 
-	bool IsActivationChordPressed(const FInputChord& InChord) const;
+	virtual void OnStateUpdated(const FInputDeviceState& InInputDeviceState) override;
+	//~ End IViewportClickDragBehaviorTarget
 
 	DECLARE_MULTICAST_DELEGATE(FOnToolStateChange);
 	FOnToolStateChange& OnActivateTool()

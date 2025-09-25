@@ -16,13 +16,13 @@ public:
 	{
 	}
 
-	//~ Begin IClickDragBehaviorTarget
+	//~ Begin IViewportClickDragBehaviorTarget
 	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& InPressPos) override;
-	virtual void OnClickPress(const FInputDeviceRay& InPressPos) override;
-	virtual void OnClickDrag(const FInputDeviceRay& InDragPos) override;
-	virtual void OnClickRelease(const FInputDeviceRay& InReleasePos) override;
+	virtual void OnDragStart(const FInputDeviceRay& InPressPos) override;
+	virtual void OnDrag(const FInputDeviceRay& InDragPos) override;
+	virtual void OnDragEnd(const FInputDeviceRay& InReleasePos) override;
 	virtual void OnTerminateDragSequence() override;
-	//~ End IClickDragBehaviorTarget
+	//~ End IViewportClickDragBehaviorTarget
 
 protected:
 	virtual TArray<FEditorModeID> GetUnsupportedModes() override;
