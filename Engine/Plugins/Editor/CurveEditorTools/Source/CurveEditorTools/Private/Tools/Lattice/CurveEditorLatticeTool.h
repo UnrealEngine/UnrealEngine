@@ -33,8 +33,17 @@ struct FLatticeBounds;
 enum class ELatticeUpdateFlags : uint8
 {
 	None,
-	/** Don't generate any transaction for this update. */
-	NoTransaction = 1 << 1
+	
+	/**
+	 * Tries to restore the grid bounds from what is saved in the undo object.
+	 * This is set when an undo operation is performed.
+	 *
+	 * If the data is compatible, the grid is restored to that and the grid is not recomputed.
+	 * If the data is incompatible, the entire deformer is recomputed.
+	 *
+	 * The data may be incompatible, if e.g. you switched from normalized view to absolute view.
+	 */
+	TryRestoreBoundsFromUndo = 1 << 1,
 };
 ENUM_CLASS_FLAGS(ELatticeUpdateFlags);
 	
@@ -196,12 +205,12 @@ private:
 	TObjectPtr<UCurveEditorTools_LatticeUndoObject> UndoObject;
 
 	/** Creates or destroys LatticeDeformer based on the selection. */
-	void UpdateDeformerBounds(const TSharedRef<FCurveEditor>& InCurveEditor, ELatticeUpdateFlags InRefreshFlags = ELatticeUpdateFlags::None);
+	void UpdateDeformerBounds(const TSharedRef<FCurveEditor>& InCurveEditor);
 
 	/** Updates the bounds after the user has externally moved the keys, e.g. MMB move keys, etc. */
 	void OnCurvesModified();
 	/** Regenerates the lattice. */
-	void OnCurvePanelRebuilt() { RecomputeLatticeGrid(ELatticeUpdateFlags::NoTransaction); }
+	void OnCurvePanelRebuilt() { RecomputeLatticeGrid(); }
 	/**  */
 	void OnTransactionStateChanged(const FTransactionContext& TransactionContext, ETransactionStateEventType TransactionStateEvent);
 	
@@ -260,7 +269,7 @@ private:
 
 	/** Saves the undo state in the undo object. */
 	void SaveUndoState(const FCurveEditor& InCurveEditor);
-	void ApplyUndoState(FCurveEditor& InCurveEditor);
+	bool ApplyUndoState(FCurveEditor& InCurveEditor);
 };
 
 inline void FCurveEditorLatticeTool::RecomputeLatticeGrid(ELatticeUpdateFlags InRefreshFlags)

@@ -46,7 +46,8 @@ FCurveEditorLatticeTool::FCurveEditorLatticeTool(TWeakPtr<FCurveEditor> InCurveE
 		// LatticeDeformerState is unset if the user redo-es the first transaction which set the initial selection...
 		if (LatticeDeformerState)
 		{
-			ApplyUndoState(*Editor);
+			LatticeDeformerState->bHasRequestedRefresh = true;
+			LatticeDeformerState->RefreshFlags |= ELatticeUpdateFlags::TryRestoreBoundsFromUndo;
 			// If user undo-es the first transaction, next tick we'll notice that nothing is selected and destroy the deformer.
 		}
 	});
@@ -308,7 +309,7 @@ TArray<FVector2D> FCurveEditorLatticeTool::FLatticeDeformerState::TransformContr
 	return Result;
 }
 
-void FCurveEditorLatticeTool::UpdateDeformerBounds(const TSharedRef<FCurveEditor>& InCurveEditor, ELatticeUpdateFlags InRefreshFlags)
+void FCurveEditorLatticeTool::UpdateDeformerBounds(const TSharedRef<FCurveEditor>& InCurveEditor)
 {
 	if (SelectionSerialNumber != InCurveEditor->Selection.GetSerialNumber())
 	{
@@ -337,19 +338,10 @@ void FCurveEditorLatticeTool::UpdateDeformerBounds(const TSharedRef<FCurveEditor
 void FCurveEditorLatticeTool::OnCurvesModified()
 {
 	// The modification was driven by us?
-	if (LatticeDeformerState->bIsModifyingCurves)
+	if (!LatticeDeformerState->bIsModifyingCurves)
 	{
-		return;
+		LatticeDeformerState->bHasRequestedRefresh = true;
 	}
-
-	// If an external change happens during a transaction or undo / redo, and we refresh the grid shape next tick, do not generate another transaction.
-	// Instead of next tick, we should defer the change to the end of the current transaction but that is a bit tricky.
-	// Instead of implementing the deferring TODO UE-242452: the lattice tool should stop tracking key selection and we should make core Curve Editor track the key selection with transactions. 
-	if (GUndo || GIsTransacting)
-	{
-		LatticeDeformerState->RefreshFlags = ELatticeUpdateFlags::NoTransaction;
-	}
-	LatticeDeformerState->bHasRequestedRefresh = true;
 }
 
 void FCurveEditorLatticeTool::OnTransactionStateChanged(
@@ -384,11 +376,17 @@ void FCurveEditorLatticeTool::OnTransactionStateChanged(
 
 void FCurveEditorLatticeTool::RecomputeLatticeGrid(const TSharedRef<FCurveEditor>& InCurveEditor, ELatticeUpdateFlags InRefreshFlags)
 {
+	if (EnumHasAnyFlags(InRefreshFlags, ELatticeUpdateFlags::TryRestoreBoundsFromUndo)
+		&& ApplyUndoState(*InCurveEditor))
+	{
+		return;
+	}
+	
 	// This will calculate a new rectangular grid around the points.
 	// In the past, we tried to preserve the existing shape by just moving it over the moved keys but there were too many different tools interacting
 	// which made this difficult to get right in every case. Hence, we decided just to recompute the grid on move.
 	LatticeDeformerState.Reset();
-	UpdateDeformerBounds(InCurveEditor, InRefreshFlags);
+	UpdateDeformerBounds(InCurveEditor);
 }
 	
 void FCurveEditorLatticeTool::RecomputeDrawData(const FGeometry& InViewContainerGeometry, const TSharedPtr<FCurveEditor>& InCurveEditor)
@@ -880,8 +878,13 @@ void FCurveEditorLatticeTool::SaveUndoState(const FCurveEditor& InCurveEditor)
 	}
 }
 
-void FCurveEditorLatticeTool::ApplyUndoState(FCurveEditor& InCurveEditor)
+bool FCurveEditorLatticeTool::ApplyUndoState(FCurveEditor& InCurveEditor)
 {
+	if (!LatticeDeformerState)
+	{
+		return false;
+	}
+	
 	const bool bWereViewModesCompatible = ApplySnapshot(
 		UndoObject->Snapshot, InCurveEditor,
 		LatticeDeformerState->ControlPointToCurveSpace,
@@ -894,8 +897,10 @@ void FCurveEditorLatticeTool::ApplyUndoState(FCurveEditor& InCurveEditor)
 	// Since the lattice shapes are incompatible between modes, we'll just regenerate the entire grid.
 	if (!bWereViewModesCompatible)
 	{
-		RecomputeLatticeGrid(InCurveEditor.AsShared());
+		LatticeDeformerState.Reset();
 	}
+
+	return bWereViewModesCompatible;
 }
 }
 
