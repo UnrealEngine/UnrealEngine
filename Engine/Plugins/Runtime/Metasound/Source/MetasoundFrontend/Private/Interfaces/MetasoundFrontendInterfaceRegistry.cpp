@@ -116,7 +116,7 @@ namespace Metasound::Frontend
 			if (const TUniquePtr<IInterfaceRegistryEntry>* Entry = Entries.Find(InVersion))
 			{
 				check(Entry);
-				return (*Entry)->GetInterface().Inputs.ContainsByPredicate(IsVertex);
+				return (*Entry)->GetInterface().Outputs.ContainsByPredicate(IsVertex);
 			}
 		}
 
@@ -138,9 +138,9 @@ namespace Metasound::Frontend
 	bool FInterfaceRegistry::FindInterfaceRouter(const FMetasoundFrontendVersion& InVersion, FName& OutRouter) const
 	{
 		UE::TScopeLock Lock(EntriesCriticalSection);
-		if (const TUniquePtr<IInterfaceRegistryEntry>* Entry = Entries.Find(InVersion))
+		if (const TUniquePtr<IInterfaceRegistryEntry>* Entry = Entries.Find(InVersion); Entry && Entry->IsValid())
 		{
-			OutRouter = Entry->Get()->GetRouterName();
+			OutRouter = (*Entry)->GetRouterName();
 			return true;
 		}
 
@@ -150,9 +150,9 @@ namespace Metasound::Frontend
 	TSharedPtr<IBuilderVersionTransform> FInterfaceRegistry::FindInterfaceUpdateTransform(const FMetasoundFrontendVersion& InVersion) const
 	{
 		UE::TScopeLock Lock(EntriesCriticalSection);
-		if (const TUniquePtr<IInterfaceRegistryEntry>* Entry = Entries.Find(InVersion))
+		if (const TUniquePtr<IInterfaceRegistryEntry>* Entry = Entries.Find(InVersion); Entry && Entry->IsValid())
 		{
-			return Entry->Get()->GetUpdateTransform();
+			return (*Entry)->GetUpdateTransform();
 		}
 
 		return { };

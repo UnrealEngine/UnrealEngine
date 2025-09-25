@@ -132,6 +132,8 @@ namespace Metasound
 
 			void GetUpdatePathForDocument(const FMetasoundFrontendVersion& InCurrentVersion, const FMetasoundFrontendVersion& InTargetVersion, TArray<TSharedPtr<IBuilderVersionTransform>>& OutUpgradePath)
 			{
+				OutUpgradePath.Reset();
+
 				if (InCurrentVersion.Name == InTargetVersion.Name)
 				{
 					// Get all associated registered interfaces
@@ -151,11 +153,11 @@ namespace Metasound
 					RegisteredVersions.Sort();
 
 					// Get registry entries from registry keys.
-					auto GetRegistryEntry = [](const FMetasoundFrontendVersion& InVersion)
+					auto GetUpdateTransform = [](const FMetasoundFrontendVersion& InVersion)
 					{
 						return IInterfaceRegistry::Get().FindInterfaceUpdateTransform(InVersion);
 					};
-					Algo::Transform(RegisteredVersions, OutUpgradePath, GetRegistryEntry);
+					Algo::Transform(RegisteredVersions, OutUpgradePath, GetUpdateTransform);
 				}
 			}
 
@@ -164,10 +166,12 @@ namespace Metasound
 				const FMetasoundFrontendVersionNumber* LastVersionUpdated = nullptr;
 				for (const TSharedPtr<IBuilderVersionTransform>& Transform : InUpgradePath)
 				{
-					check(Transform.IsValid());
-					if (Transform->Transform(Builder))
+					if (ensureAlwaysMsgf(Transform.IsValid(), TEXT("Transform should always be provided, even if referencing the default transform, by this point in updating document interfaces")))
 					{
-						LastVersionUpdated = &Transform->GetVersion().Number;
+						if (Transform->Transform(Builder))
+						{
+							LastVersionUpdated = &Transform->GetVersion().Number;
+						}
 					}
 				}
 

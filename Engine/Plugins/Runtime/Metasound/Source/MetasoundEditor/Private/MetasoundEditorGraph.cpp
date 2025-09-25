@@ -484,6 +484,7 @@ bool UMetasoundEditorGraphVertex::NameContainsInterfaceNamespace(FMetasoundFront
 			{
 				const bool bIsValid = IInterfaceRegistry::Get().FindInterface(InterfaceVersion, *OutInterface);
 				checkf(bIsValid, TEXT("Version found in search engine must be registered with interface registry"));
+				return bIsValid;
 			}
 			return true;
 		}
