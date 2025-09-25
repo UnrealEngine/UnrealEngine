@@ -372,13 +372,6 @@ struct FImportBodyFromDNAParams
 	UPROPERTY(EditAnywhere, Category = "Import DNA Options")
 	bool bImportWholeRig = false;
 
-#if WITH_EDITORONLY_DATA
-	// Set the fit options  to use when importing a MetaHuman DNA body asset
-	UE_DEPRECATED(5.7, "Use ConformBodyParams instead")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use ConformBodyParams instead"))
-	EMetaHumanCharacterBodyFitOptions BodyFitOptions = EMetaHumanCharacterBodyFitOptions::FitFromMeshAndSkeleton;
-#endif // WITH_EDITORONLY_DATA
-
 	// Set the conform options to use when conforming a MetaHuman DNA body asset
 	UPROPERTY(EditAnywhere, Category = "Import DNA Options", meta = (ShowOnlyInnerProperties, EditCondition = "!bImportWholeRig"))
 	FConformBodyParams ConformBodyParams;
