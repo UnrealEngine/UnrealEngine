@@ -29,6 +29,9 @@ struct FDataflowRootProxyMesh
 
 	UPROPERTY(EditAnywhere, Category = RootProxyMesh);
 	FTransform Transform;
+
+	UPROPERTY(EditAnywhere, Category = RootProxyMesh);
+	TArray<TObjectPtr<UMaterialInterface>> OverrideMaterials;
 };
 
 /**
@@ -49,6 +52,9 @@ private:
 	/** transform to use for the proxy, relative to the asset it will be used for */
 	UPROPERTY(EditAnywhere, Category = RootProxyMesh, meta = (DataflowInput));
 	FTransform Transform;
+
+	UPROPERTY(EditAnywhere, Category = RootProxyMesh, meta = (DataflowInput));
+	TArray<TObjectPtr<UMaterialInterface>> OverrideMaterials;
 
 	/** mesh to use as a proxy */
 	UPROPERTY(meta = (DataflowOutput));

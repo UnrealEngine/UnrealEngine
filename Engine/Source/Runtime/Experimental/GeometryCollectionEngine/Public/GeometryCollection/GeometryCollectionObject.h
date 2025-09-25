@@ -327,6 +327,15 @@ struct TStructOpsTypeTraits<FGeometryCollectionSizeSpecificData> : public TStruc
 };
 
 USTRUCT(BlueprintType)
+struct FGeometryCollectionProxyMeshMaterials
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Materials")
+	TArray<TObjectPtr<UMaterialInterface>> Materials;
+};
+
+USTRUCT(BlueprintType)
 struct FGeometryCollectionProxyMeshData
 {
 	GENERATED_BODY()
@@ -343,7 +352,16 @@ struct FGeometryCollectionProxyMeshData
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering")
 	TArray<FTransform3f> MeshTransforms;
 
+	/**
+	* Optional arrays of override material matching each proxy Mesh
+	* if an entry is missing or if the arary is empty , then no material will be assigned
+	*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rendering")
+	TArray<FGeometryCollectionProxyMeshMaterials> MeshOverrideMaterials;
+
 	GEOMETRYCOLLECTIONENGINE_API const FTransform3f& GetMeshTransform(int32 MeshIndex) const;
+
+	GEOMETRYCOLLECTIONENGINE_API void Reset();
 };
 
 USTRUCT()

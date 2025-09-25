@@ -63,13 +63,16 @@ void UGeometryCollectionRootProxyRenderer::CreateRootProxyComponents(UGeometryCo
 		return;
 	}
 	ClearRootProxyComponents();
-	StaticMeshComponents.Reserve(GeometryCollection->RootProxyData.ProxyMeshes.Num());
 
-	for (UStaticMesh* ProxyMesh : GeometryCollection->RootProxyData.ProxyMeshes)
+	const FGeometryCollectionProxyMeshData& ProxyData = GeometryCollection->RootProxyData;
+	const int32 NumProxyMesh = ProxyData.ProxyMeshes.Num();
+	StaticMeshComponents.Reserve(NumProxyMesh);
+
+	for (int32 MeshIndex = 0; MeshIndex < NumProxyMesh; ++MeshIndex)
 	{
 		UStaticMeshComponent* MeshComponent = nullptr;
 		
-		if (ProxyMesh != nullptr)
+		if (UStaticMesh* ProxyMesh = ProxyData.ProxyMeshes[MeshIndex])
 		{
 			MeshComponent = NewObject<UStaticMeshComponent>(this, NAME_None, RF_DuplicateTransient | RF_Transient);
 
@@ -79,6 +82,15 @@ void UGeometryCollectionRootProxyRenderer::CreateRootProxyComponents(UGeometryCo
 			MeshComponent->SetMobility(InComponent.Mobility);
 			MeshComponent->SetupAttachment(&InComponent);
 			MeshComponent->RegisterComponent();
+
+			if (ProxyData.MeshOverrideMaterials.IsValidIndex(MeshIndex))
+			{
+				const FGeometryCollectionProxyMeshMaterials& ProxyMaterials = ProxyData.MeshOverrideMaterials[MeshIndex];
+				for (int32 MatIndex = 0; MatIndex < ProxyMaterials.Materials.Num(); ++MatIndex)
+				{
+					MeshComponent->SetMaterial(MatIndex, ProxyMaterials.Materials[MatIndex]);
+				}
+			}
 		}
 
 		StaticMeshComponents.Add(MeshComponent);

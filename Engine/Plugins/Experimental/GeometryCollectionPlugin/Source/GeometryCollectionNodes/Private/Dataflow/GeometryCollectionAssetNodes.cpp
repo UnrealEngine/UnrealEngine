@@ -46,6 +46,7 @@ FMakeRootProxyMeshDataflowNode::FMakeRootProxyMeshDataflowNode(const UE::Dataflo
 {
 	RegisterInputConnection(&Mesh);
 	RegisterInputConnection(&Transform);
+	RegisterInputConnection(&OverrideMaterials);
 
 	RegisterOutputConnection(&RootProxyMesh);
 }
@@ -57,6 +58,7 @@ void FMakeRootProxyMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, c
 		FDataflowRootProxyMesh OutRootProxyMesh;
 		OutRootProxyMesh.Mesh = GetValue(Context, &Mesh);
 		OutRootProxyMesh.Transform = GetValue(Context, &Transform);
+		OutRootProxyMesh.OverrideMaterials = GetValue(Context, &OverrideMaterials);
 
 		SetValue(Context, MoveTemp(OutRootProxyMesh), &RootProxyMesh);
 	}
@@ -127,8 +129,7 @@ void FGeometryCollectionTerminalDataflowNode_v2::SetAssetValue(TObjectPtr<UObjec
 		// make sure to always reset the root proxies even if the collection is empty 
 		if (IsConnected(&RootProxyMeshes))
 		{
-			CollectionAsset->RootProxyData.ProxyMeshes.Reset();
-			CollectionAsset->RootProxyData.MeshTransforms.Reset();
+			CollectionAsset->RootProxyData.Reset();
 		}
 
 		if (FGeometryCollectionPtr GeometryCollection = CollectionAsset->GetGeometryCollection())
@@ -154,6 +155,7 @@ void FGeometryCollectionTerminalDataflowNode_v2::SetAssetValue(TObjectPtr<UObjec
 					Data.ProxyMeshes.Add(ProxyMesh.Mesh);
 					// root proxy transforms are relative to the root transform but FDataflowRootProxyMesh is in component space 
 					Data.MeshTransforms.Add(FTransform3f(ProxyMesh.Transform.GetRelativeTransform(RootTransform)));
+					Data.MeshOverrideMaterials.AddDefaulted_GetRef().Materials = ProxyMesh.OverrideMaterials;
 				}
 			}
 
@@ -473,6 +475,7 @@ void FCreateGeometryCollectionFromSourcesDataflowNode_v2::Evaluate(UE::Dataflow:
 		FDataflowRootProxyMesh RootProxyMesh;
 		RootProxyMesh.Mesh = StaticMeshObject;
 		RootProxyMesh.Transform = Source.LocalTransform;
+		RootProxyMesh.OverrideMaterials = Source.SourceMaterial;
 		OutRootProxyMeshes.Add(RootProxyMesh);
 
 	}
@@ -564,11 +567,16 @@ void FGeometryCollectionToCollectionDataflowNode_v2::Evaluate(UE::Dataflow::FCon
 			RootTransform = TransformFacade.GetRootTransform();
 		}
 
+		const FGeometryCollectionProxyMeshData& RootProxyData = GeometryCollection->RootProxyData;
 		for (int32 MeshIndex = 0; MeshIndex < GeometryCollection->RootProxyData.ProxyMeshes.Num(); MeshIndex++)
 		{
 			FDataflowRootProxyMesh RootProxyMesh;
-			RootProxyMesh.Mesh = GeometryCollection->RootProxyData.ProxyMeshes[MeshIndex];
-			RootProxyMesh.Transform = FTransform(GeometryCollection->RootProxyData.GetMeshTransform(MeshIndex)) * RootTransform;
+			RootProxyMesh.Mesh = RootProxyData.ProxyMeshes[MeshIndex];
+			RootProxyMesh.Transform = FTransform(RootProxyData.GetMeshTransform(MeshIndex)) * RootTransform;
+			if (RootProxyData.MeshOverrideMaterials.IsValidIndex(MeshIndex))
+			{
+				RootProxyMesh.OverrideMaterials = RootProxyData.MeshOverrideMaterials[MeshIndex].Materials;
+			}
 			OutRootProxyMeshes.Emplace(RootProxyMesh);
 		}
 	}
@@ -682,6 +690,7 @@ void FBlueprintToCollectionDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Con
 								FDataflowRootProxyMesh RootProxyMesh;
 								RootProxyMesh.Mesh = StaticMeshObject;
 								RootProxyMesh.Transform = MeshTransform;
+								RootProxyMesh.OverrideMaterials = StaticMeshComponent->GetMaterials();
 								OutRootProxyMeshes.Add(RootProxyMesh);
 							}
 						}

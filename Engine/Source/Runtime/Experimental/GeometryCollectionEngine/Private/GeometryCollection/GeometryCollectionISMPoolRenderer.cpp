@@ -142,7 +142,8 @@ UISMPoolComponent* UGeometryCollectionISMPoolRenderer::GetOrCreateISMPoolCompone
 
 void UGeometryCollectionISMPoolRenderer::InitMergedMeshFromGeometryCollection(UGeometryCollection const& InGeometryCollection)
 {
-	if (InGeometryCollection.RootProxyData.ProxyMeshes.Num() == 0)
+	const FGeometryCollectionProxyMeshData& RootProxyData = InGeometryCollection.RootProxyData;
+	if (RootProxyData.ProxyMeshes.Num() == 0)
 	{
 		return;
 	}
@@ -155,8 +156,10 @@ void UGeometryCollectionISMPoolRenderer::InitMergedMeshFromGeometryCollection(UG
 		return;
 	}
 
-	for (UStaticMesh* StaticMesh : InGeometryCollection.RootProxyData.ProxyMeshes)
+	const int32 NumProxyMesh = RootProxyData.ProxyMeshes.Num();
+	for (int32 MeshIndex = 0; MeshIndex < NumProxyMesh; ++MeshIndex)
 	{
+		UStaticMesh* StaticMesh = RootProxyData.ProxyMeshes[MeshIndex];
 		if (StaticMesh == nullptr)
 		{
 			continue;
@@ -164,6 +167,15 @@ void UGeometryCollectionISMPoolRenderer::InitMergedMeshFromGeometryCollection(UG
 
 		FISMPoolStaticMeshInstance StaticMeshInstance;
 		StaticMeshInstance.StaticMesh = StaticMesh;
+
+		if (RootProxyData.MeshOverrideMaterials.IsValidIndex(MeshIndex))
+		{
+			const FGeometryCollectionProxyMeshMaterials& ProxyMaterials = RootProxyData.MeshOverrideMaterials[MeshIndex];
+			for (int32 MatIndex = 0; MatIndex < ProxyMaterials.Materials.Num(); ++MatIndex)
+			{
+				StaticMeshInstance.MaterialsOverrides.Add(ProxyMaterials.Materials[MatIndex]);
+			}
+		}
 
 		TArray<float> DummyCustomData;
 		MergedMeshGroup.MeshIds.Add(ISMPoolComponent->AddMeshToGroup(MergedMeshGroup.GroupIndex, StaticMeshInstance, 1, DummyCustomData));
