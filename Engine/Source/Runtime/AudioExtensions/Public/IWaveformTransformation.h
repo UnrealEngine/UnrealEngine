@@ -118,6 +118,7 @@ struct FWaveTransformUObjectConfiguration
 struct FWaveformTransformationInfo
 {
 	TArray<FSoundWaveCuePoint> AllCuePoints; // Cue Points and Loop Regions
+	TArray<FSoundWaveCuePoint> AllCuePointsRelativeToStartTime; // Cue Points and Loop Regions offset by start time
 };
 #endif //WITH_EDITORONLY_DATA
 
