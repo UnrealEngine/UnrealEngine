@@ -1807,21 +1807,14 @@ namespace UE::Interchange::Private::MeshHelper
 				}
 			}
 
-			// Report invalid instance indices and return false if we failed to add any nodes at all.
+			// Report invalid instance indices
 			if (NumInstancesWithInvalidPartIndex > 0)
 			{
 				UE_LOG(LogInterchangeImport, Warning
 					, TEXT("Nanite assembly description part index data for mesh '%s' contains one or more invalid indices.")
 					, *MeshFactoryNode->GetDisplayLabel()
 				);
-
-				if (NumInstancesWithInvalidPartIndex == NumInstances)
-				{
-					return;
-				}
 			}
-
-			return;
 		}
 
 		/** Enable nanite and finalize/apply the FNaniteAssemblyDataBuilder data to the mesh. If the finalize process 

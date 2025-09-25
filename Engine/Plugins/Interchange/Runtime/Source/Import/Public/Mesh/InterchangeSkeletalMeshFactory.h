@@ -109,12 +109,20 @@ public:
 		TMap<FInterchangeMeshPayLoadKey, TOptional<UE::Interchange::FMeshPayloadData>> MorphPayloadPerKey;
 	};
 
+	struct FNaniteAssemblyData
+	{
+		UE::Interchange::FNaniteAssemblyDescription Description;
+		TArray<FString> JointNames;
+	};
+
 private:
 	TUniquePtr<FSkinnedMeshComponentRecreateRenderStateContext> ScopedReimportUtility;
 
 	TMap<int32, FLodPayloads> PayloadsPerLodIndex;
 
 	FImportAssetObjectData ImportAssetObjectData;
+
+	TArray<FNaniteAssemblyData> NaniteAssemblyData;
 };
 
 
