@@ -39,6 +39,20 @@ struct FPartyRepData : public FOnlinePartyRepDataBase
 
 public:
 	FPartyRepData() {}
+	FPartyRepData& operator=(const FPartyRepData& Other)
+	{
+		FOnlinePartyRepDataBase::operator=(Other);
+		
+		// Do not copy multicasts, because this makes it very hard to track the lifetime of registered delegates
+		
+		OwnerParty = Other.OwnerParty;
+		bAllowOwnerless = Other.bAllowOwnerless;
+		PrivacySettings = Other.PrivacySettings;
+		PlatformSessions = Other.PlatformSessions;
+
+		return *this;
+	}
+
 	UE_API virtual void SetOwningParty(const class USocialParty& InOwnerParty);
 	/** Mark the party data as ownerless. This will bypass any "CanEdit" checks. Useful for using this object in a test context. */
 	UE_API void MarkOwnerless();
