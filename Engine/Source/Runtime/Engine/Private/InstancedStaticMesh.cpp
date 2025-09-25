@@ -1750,7 +1750,7 @@ void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingIn
 	// Workaround: SetEvaluateWorldPositionOffsetInRayTracing(...) calls UpdateCachedRayTracingState(...)
 	// however the update only happens after gathering relevant ray tracing primitives
 	// so ERayTracingPrimitiveFlags::Dynamic is set for one frame after the WPO evaluation is disabled.
-	if (!bDynamicRayTracingGeometry)
+	if (!bDynamicRayTracingInstances && !bDynamicRayTracingGeometry)
 	{
 		return;
 	}
@@ -1849,6 +1849,7 @@ void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingIn
 	const uint32 RequestedSimulatedInstances = CVarRayTracingSimulatedInstanceCount.GetValueOnRenderThread();
 	const uint32 SimulatedInstances = FMath::Min(RequestedSimulatedInstances == -1 ? InstanceCount : FMath::Clamp(RequestedSimulatedInstances, 1u, InstanceCount), MaxSimulatedInstances);
 
+	if (bDynamicRayTracingGeometry)
 	{
 		int32 SectionCount = InstancedRenderData.LODModels[LODIndex].Sections.Num();
 
@@ -1889,7 +1890,7 @@ void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingIn
 
 		ActiveInstances.AddZeroed(SimulatedInstances);
 
-		for (auto &Instance : ActiveInstances)
+		for (auto& Instance : ActiveInstances)
 		{
 			Instance = INDEX_NONE;
 		}
@@ -2001,7 +2002,7 @@ void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingIn
 	}
 
 	// Bucket which visible instances to simulate based on camera distance
-	if (VisibleInstances.Num() > 0)
+	if (bDynamicRayTracingGeometry && VisibleInstances.Num() > 0)
 	{
 		float SimulationClusterRadius = CVarRayTracingInstancesSimulationClusterRadius.GetValueOnRenderThread();
 
@@ -2056,7 +2057,7 @@ void FInstancedStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingIn
 		FMatrix InstanceToWorld = InstanceSceneDataBuffers->GetInstanceToWorld(InstanceIndex);
 		const uint32 DynamicInstanceIdx = InstanceIndex % SimulatedInstances;
 
-		if (InstancedRenderData.VertexFactories[LODIndex].GetType()->SupportsRayTracingDynamicGeometry())
+		if (bDynamicRayTracingGeometry && InstancedRenderData.VertexFactories[LODIndex].GetType()->SupportsRayTracingDynamicGeometry())
 		{
 			FRayTracingInstance* DynamicInstance = nullptr;
 
