@@ -75,10 +75,7 @@ TSharedPtr<FSceneSnapshot> SnapshotScene(ISceneGraphNode* RootElement)
 	}
 
 	TSet<ISceneGraphNode*> Nodes = BuildIndexForScene(RootElement);
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(DirectLink::SnapshotScene/Compact);
-		Nodes.Compact(); // expectation: No-op because the set was just built
-	}
+	check(Nodes.Num() == Nodes.GetMaxIndex()); // We use direct indexing later so no holes are allowed
 
 	if (!ensure(RootElement->GetSharedState().IsValid()))
 	{

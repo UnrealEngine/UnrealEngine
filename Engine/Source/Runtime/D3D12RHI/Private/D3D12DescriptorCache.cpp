@@ -1092,8 +1092,6 @@ void FD3D12GlobalOnlineSamplerHeap::ConsolidateUniqueSamplerTables(TArrayView<FD
 
 	if (bModified)
 	{
-		// Rearrange the set for better look-up performance
-		UniqueDescriptorTables->Compact();
 		SET_DWORD_STAT(STAT_NumReuseableSamplerOnlineDescriptorTables, UniqueDescriptorTables->Num());
 		SET_DWORD_STAT(STAT_NumReuseableSamplerOnlineDescriptors, GetNextSlotIndex());
 	}

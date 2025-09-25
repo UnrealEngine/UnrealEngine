@@ -227,7 +227,7 @@ struct FSetHashBucket
 		TSet<UObjectBase*>* Items = GetItems();
 		if (Items)
 		{
-			Items->Compact();
+			Items->Shrink();
 		}
 	}
 

@@ -115,7 +115,6 @@ void FCultureFilter::Init(const EBuildConfiguration BuildConfig, const ELocaliza
 				UE_LOG(LogLocalization, Warning, TEXT("Culture '%s' is unknown and has been ignored when parsing the enabled/disabled culture list."), *CultureName);
 			}
 		}
-		OutCulturesSet.Compact();
 	};
 
 	const TArray<FString> EnabledCulturesArray = LoadInternationalizationConfigArray(TEXT("EnabledCultures"));
