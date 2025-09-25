@@ -547,7 +547,10 @@ FConcertSyncObjectReader::FConcertSyncObjectReader(const FConcertLocalIdentifier
 void FConcertSyncObjectReader::SerializeObject(UObject* InObject)
 {
 	CurrentOuter = InObject;
-	InObject->Serialize(*this);
+	if (InObject)
+	{
+		InObject->Serialize(*this);
+	}
 }
 
 void FConcertSyncObjectReader::SerializeProperty(const FProperty* InProp, UObject* InObject)
