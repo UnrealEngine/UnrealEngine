@@ -677,12 +677,11 @@ void FRenderAssetStreamingManager::ConditionalUpdateStaticData()
 			}
 
 			// Reinsert dynamic components
-			TArray<const UPrimitiveComponent*> DynamicComponents;
-			DynamicComponentManager.GetReferencedComponents(DynamicComponents);
-			for (const UPrimitiveComponent* Primitive : DynamicComponents)
-			{
-				NotifyPrimitiveUpdated_Concurrent(Primitive);
-			}
+			DynamicComponentManager.ForEachReferencedComponent(
+				[this](const UPrimitiveComponent* PrimitiveComponent)
+				{
+					NotifyPrimitiveUpdated_Concurrent(PrimitiveComponent);
+				});
 		}
 
 		// Update the cache variables.

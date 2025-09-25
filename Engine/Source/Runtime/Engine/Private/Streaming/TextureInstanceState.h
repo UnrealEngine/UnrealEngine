@@ -101,7 +101,14 @@ public:
 	// Remove any record associated with pending remove components. Returns an array of render assets with all components removed.
 	void FlushPendingRemoveComponents(FRemovedRenderAssetArray& RemovedRenderAssets);
 
-	void GetReferencedComponents(TArray<const UPrimitiveComponent*>& Components) const;
+	template<typename CallableT>
+	void ForEachReferencedComponent(CallableT Callable) const
+	{
+		for (const TPair<const UPrimitiveComponent*, int32>& Component : ComponentMap)
+		{
+			Callable(Component.Key);
+		}
+	}
 
 	void UpdateBounds(const UPrimitiveComponent* Component);
 	bool UpdateBounds(int32 BoundIndex);

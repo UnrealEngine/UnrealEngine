@@ -28,8 +28,12 @@ public:
 
 	void IncrementalUpdate(FRemovedRenderAssetArray& RemovedRenderAssets, float Percentage);
 
-	// Get all (non removed) components refered by the manager. Debug only.
-	void GetReferencedComponents(TArray<const UPrimitiveComponent*>& Components);
+	// Iterate all (non removed) components refered by the manager. Debug only.
+	template<typename CallableT>
+	void ForEachReferencedComponent(CallableT Callable)
+	{
+		StateSync.SyncAndGetState()->ForEachReferencedComponent(Callable);
+	}
 
 	/** Remove all pending components that are marked for delete. This prevents searching in the pending list for each entry. */
 	void OnPreGarbageCollect(FRemovedRenderAssetArray& RemovedRenderAssets);

@@ -167,11 +167,6 @@ void FDynamicRenderAssetInstanceManager::IncrementalUpdate(FRemovedRenderAssetAr
 	Refresh(Percentage);
 }
 
-void FDynamicRenderAssetInstanceManager::GetReferencedComponents(TArray<const UPrimitiveComponent *>& Components)
-{
-	StateSync.SyncAndGetState()->GetReferencedComponents(Components);
-}
-
 void FDynamicRenderAssetInstanceManager::OnCreateViewDone(FRenderAssetInstanceView* InView)
 {
 	// Don't call get state here to prevent recursion as this is a task callback.

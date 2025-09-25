@@ -34,8 +34,12 @@ public:
 	/** Return whether this component can be managed by this manager. */
 	FORCEINLINE bool IsReferenced(const UPrimitiveComponent* Component) const { return StateSync.GetState()->HasComponentReferences(Component); }
 
-	/** Return whether this component can be managed by this manager. */
-	FORCEINLINE void GetReferencedComponents(TArray<const UPrimitiveComponent*>& Components) const { StateSync.GetState()->GetReferencedComponents(Components); }
+	/** Invoke a callable for each referenced component. */
+	template<typename CallableT>
+	void ForEachReferencedComponent(CallableT Callable)
+	{
+		StateSync.GetState()->ForEachReferencedComponent(Callable);
+	}
 
 	/** Return whether this component is be managed by this manager. */
 	bool CanManage(const UPrimitiveComponent* Component) const;

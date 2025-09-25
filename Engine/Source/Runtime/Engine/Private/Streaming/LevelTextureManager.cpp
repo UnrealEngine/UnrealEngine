@@ -14,6 +14,7 @@
 #include "Streaming/StreamingManagerTexture.h"
 #include "Async/ParallelFor.h"
 #include "Materials/MaterialInterface.h"
+#include "Algo/ForEach.h"
 
 FLevelRenderAssetManager::FLevelRenderAssetManager(ULevel* InLevel, RenderAssetInstanceTask::FDoWorkTask& AsyncTask)
 	: Level(InLevel)
@@ -31,22 +32,24 @@ FLevelRenderAssetManager::FLevelRenderAssetManager(ULevel* InLevel, RenderAssetI
 
 void FLevelRenderAssetManager::Remove(FRemovedRenderAssetArray* RemovedRenderAssets)
 { 
-	TArray<const UPrimitiveComponent*> ReferencedComponents;
-	StaticInstances.GetReferencedComponents(ReferencedComponents);
-	ReferencedComponents.Append(UnprocessedComponents);
-	ReferencedComponents.Append(PendingComponents);
-	for (const UPrimitiveComponent* Component : ReferencedComponents)
+	auto DetachComponent = [](const UPrimitiveComponent* PrimitiveComponent)
 	{
-		if (Component)
+		if (PrimitiveComponent)
 		{
-			check(Component->IsValidLowLevelFast()); // Check that this component was not already destroyed.
+			// Check that this component was not already destroyed.
+			check(PrimitiveComponent->IsValidLowLevelFast());
+
 			// Don't check as there can be duplicates in PendingComponents
-			// check(Component->bAttachedToStreamingManagerAsStatic);  
+			//check(PrimitiveComponent->bAttachedToStreamingManagerAsStatic);
 
 			// A component can only be referenced in one level, so if it was here, we can clear the flag
-			Component->bAttachedToStreamingManagerAsStatic = false;
+			PrimitiveComponent->bAttachedToStreamingManagerAsStatic = false;
 		}
-	}
+	};
+
+	StaticInstances.ForEachReferencedComponent(DetachComponent);
+	Algo::ForEach(UnprocessedComponents, DetachComponent);
+	Algo::ForEach(PendingComponents, DetachComponent);
 
 	// Mark all static textures/meshes for removal.
 	if (RemovedRenderAssets)

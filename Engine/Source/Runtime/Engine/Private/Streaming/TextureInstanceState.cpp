@@ -670,14 +670,6 @@ void FRenderAssetInstanceState::FlushPendingRemoveComponents(FRemovedRenderAsset
 	PendingRemoveComponents.Reset();
 }
 
-void FRenderAssetInstanceState::GetReferencedComponents(TArray<const UPrimitiveComponent*>& Components) const
-{
-	for (TMap<const UPrimitiveComponent*, int32>::TConstIterator It(ComponentMap); It; ++It)
-	{
-		Components.Add(It.Key());
-	}
-}
-
 void FRenderAssetInstanceState::UpdateBounds(const UPrimitiveComponent* Component)
 {
 	checkf(bIsDynamicInstanceState, TEXT("Bounds shouldn't be updated after creation unless the instances are dynamic"));
