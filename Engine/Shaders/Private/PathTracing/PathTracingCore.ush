@@ -101,21 +101,23 @@ RaytracingAccelerationStructure TLAS;
 RaytracingAccelerationStructure DecalTLAS;
 uint SceneVisibleLightCount;
 
-Buffer<float> StartingExtinctionCoefficient;
+Buffer<float> StartingMediumData;
 
 struct FPathState
 {                                   // packed size
 	FRandomSequence RandSequence;   //  8 bytes
 	float3 Radiance;                // 12 bytes
-	float  Alpha;                   //  4 bytes
+	float Alpha;                   //  4 bytes
 	uint3 PackedAlbedoNormal;       //  6 bytes // half precision (Albedo)
-                                    //  6 bytes // half precision (Normal)
+	//  6 bytes // half precision (Normal)
 	FRayDesc Ray;                   // 12+12 = 24 bytes (TMin/TMax do not need to be stored)
 	float3 PathThroughput;          // 12 bytes
 	uint2 PackedRoughnessSigma;     // 2 bytes // half precision (PathRoughness)
 	                                // 6 bytes // half precision  (SigmaT)
 	                                // 3 bits - packed in sign bits of SigmaT (FirstScatterType)
-									// 80 bytes total (see FPathTracingPackedPathState)
+	uint2 PackedScatterPhase;       // 6 bytes // half precision (SigmaS)
+	                                // 2 bytes // phase g (could be quantized further)
+	                                // 80 bytes total (see FPathTracingPackedPathState)
 
 	// Temporary parameters not stored				
 	float DepthZ;                   // Camera ray depth
@@ -123,23 +125,21 @@ struct FPathState
 
 	float3 GetAlbedo()
 	{
-		return float3(f16tof32(PackedAlbedoNormal.x),
-		              f16tof32(PackedAlbedoNormal.x >> 16),
-		              f16tof32(PackedAlbedoNormal.y));
+		return float3(UnpackFloat2FromUInt(PackedAlbedoNormal.x),
+		              UnpackFloat2FromUInt(PackedAlbedoNormal.y).x);
 	}
 
 	float3 GetNormal()
 	{
-		return float3(f16tof32(PackedAlbedoNormal.y >> 16),
-		              f16tof32(PackedAlbedoNormal.z),
-		              f16tof32(PackedAlbedoNormal.z >> 16));
+		return float3(UnpackFloat2FromUInt(PackedAlbedoNormal.y).y,
+		              UnpackFloat2FromUInt(PackedAlbedoNormal.z));
 	}
 
 	void SetAlbedoNormal(float3 Albedo, float3 Normal)
 	{
-		PackedAlbedoNormal.x = f32tof16(Albedo.x) | (f32tof16(Albedo.y) << 16);
-		PackedAlbedoNormal.y = f32tof16(Albedo.z) | (f32tof16(Normal.x) << 16);
-		PackedAlbedoNormal.z = f32tof16(Normal.y) | (f32tof16(Normal.z) << 16);
+		PackedAlbedoNormal.x = PackFloat2ToUInt(Albedo.xy);
+		PackedAlbedoNormal.y = PackFloat2ToUInt(float2(Albedo.z, Normal.x));
+		PackedAlbedoNormal.z = PackFloat2ToUInt(Normal.yz);
 	}
 
 	uint GetFirstScatterType()
@@ -193,6 +193,17 @@ struct FPathState
 		PackedRoughnessSigma.x |= f32tof16(SigmaT.x) << 16;
 		PackedRoughnessSigma.y |= f32tof16(SigmaT.y);
 		PackedRoughnessSigma.y |= f32tof16(SigmaT.z) << 16;
+	}
+
+	float4 GetSigmaSAndPhase()
+	{
+		return float4(UnpackFloat2FromUInt(PackedScatterPhase.x), UnpackFloat2FromUInt(PackedScatterPhase.y));
+	}
+
+	void SetSigmaSAndPhase(float3 SigmaS, float PhaseG)
+	{
+		PackedScatterPhase.x = PackFloat2ToUInt(SigmaS.xy);
+		PackedScatterPhase.y = PackFloat2ToUInt(float2(SigmaS.z, PhaseG));
 	}
 
 	bool HasMadeContributionScatter()
@@ -697,6 +708,56 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 			}
 		}
 
+		if (any(PathState.GetSigmaT() > 0))
+		{
+			float3 SigmaT = PathState.GetSigmaT();
+			float4 ScatterData = PathState.GetSigmaSAndPhase();
+			float3 MediumAlbedo = select(SigmaT > 0, ScatterData.xyz / SigmaT, 0.0);
+			float3 ColorChannelPdf = PathState.PathThroughput * MediumAlbedo;
+			float ScatterT = !bLastBounce ? SampleSpectralTransmittance(PathState.RandSequence.Get1D(), SigmaT, ColorChannelPdf) : -1;
+			float HitT = PackedPayload.IsHit() ? PackedPayload.HitT : PathState.Ray.TMax;
+			if (ScatterT < 0)
+			{
+				// scattering not present, just apply Beer's law through the current medium
+				PathState.PathThroughput *= exp(-SigmaT * (HitT - PathState.Ray.TMin));
+			}
+			else if (PathState.Ray.TMin + ScatterT < HitT)
+			{
+				float3 PathThroughput = PathState.PathThroughput * EvaluateSpectralTransmittanceHit(ScatterT, SigmaT, ColorChannelPdf).xyz;
+				ScatterT += PathState.Ray.TMin;
+				float3 Contrib = PathThroughput * ScatterData.xyz;
+
+				// accumulate what the denoiser wants into albedo/normal (as long as the current path is rough enough)
+				float3 Albedo = PathState.GetAlbedo();
+				AccumulateAlbedo(ScatterData.xyz, PathThroughput, PathState.GetPathRoughness(), Albedo);
+				PathState.SetAlbedoNormal(Albedo, PathState.GetNormal());
+
+				float SelectionWeight = max3(Contrib.x, Contrib.y, Contrib.z);
+				if (HitSample.Accept(SelectionWeight))
+				{
+					FVolumeShadedResult Result = (FVolumeShadedResult) 0;
+					Result.SigmaT = SigmaT;
+					Result.SigmaSHG = ScatterData.xyz;
+					Result.PhaseG = ScatterData.w;
+					// stash hit
+					Payload = PackPathTracingPayload(CreateMediumHitPayload(ScatterT, PathState.Ray.Origin + ScatterT * PathState.Ray.Direction, Result));
+					PayloadThroughput = Contrib / SelectionWeight;
+				}
+				break; // no more hits left
+			}
+			else
+			{
+				// no hit in scattering medium, continue to next surface hit
+				PathState.PathThroughput *= EvaluateSpectralTransmittanceMiss(HitT - PathState.Ray.TMin, SigmaT, ColorChannelPdf).xyz;
+			}
+
+			// Pretend like we didn't hit any volume to exlude them from the internal medium we are going through
+			// It is fairly unlikely (and probably undesireable) to want atmo/cloud/fog to be rendererd inside glass/water.
+			// We may eventually want to support heterogeneous volumes in these cases, but this will require unifying the ray marching of the ambient medium with the current one
+			VolumeIsectList.VolumeMask = 0;
+		}
+
+
 		// Volume Transmittance + Scatter Segment/Point selection
 		// This loop splits the potential volumetric segments into sub-intervals that do not overlap.
 		while (VolumeIsectList.HitVolume())
@@ -953,13 +1014,6 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 			ApplyDecal(DecalPayload, PackedPayload, PathState.Ray.Direction, PathState.GetPathRoughness());
 		}
 #endif
-		{
-			// account for Beer's law through the currently active medium
-			// TODO: merge this with the volume raymarching?
-			// NOTE: select statement is to avoid corner case of 0.0*inf that can occur with directly visible skydomes
-			float3 SigmaT = PathState.GetSigmaT();
-			PathState.PathThroughput *= select(SigmaT > 0.0, exp(-SigmaT * (PackedPayload.HitT - PathState.Ray.TMin)), 1.0);
-		}
 
 		if (!PackedPayload.IsHoldout() && bIsCameraRay)
 		{
@@ -1697,7 +1751,8 @@ FPathState CreatePathState(int2 PixelIndex, int2 TextureIndex)
 	// path state variables (these cary information between bounces)
 	Output.PathThroughput = 1.0;
 	Output.SetPathRoughness(0.0);
-	Output.SetSigmaT(float3(StartingExtinctionCoefficient[0], StartingExtinctionCoefficient[1], StartingExtinctionCoefficient[2]));
+	Output.SetSigmaT(float3(StartingMediumData[0], StartingMediumData[1], StartingMediumData[2]));
+	Output.SetSigmaSAndPhase(float3(StartingMediumData[3], StartingMediumData[4], StartingMediumData[5]), StartingMediumData[6]);
 	Output.SetFirstScatterType(PATHTRACER_SCATTER_CAMERA);
 
 	#if DEBUG_ENABLE
@@ -1864,11 +1919,6 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 	FPathTracingPayload Payload = UnpackPathTracingPayload(PackedPayload, PathState.Ray);
 	AdjustPayloadAfterUnpack(Payload, ApplyDiffuseSpecularOverrides);
 
-#if 0
-	PathState.Radiance = 0.5 * Payload.WorldGeoNormal + 0.5;
-	return false;
-#endif
-
 	// As soon as the path is blurry enough, we can get away with diffuse sampling only
 	const bool bSimplifySSS = PathState.GetPathRoughness() >= 0.15;
 
@@ -1879,9 +1929,11 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 		return false;
 	}
 
-	const bool bIsVolumeSample = Payload.ShadingModelID == SHADINGMODELID_MEDIUM;
+	// Don't treat internal volume scattering as a volume sample (so its not affected by those options in the lights)
+	const bool bIsVolumeSample = Payload.ShadingModelID == SHADINGMODELID_MEDIUM && !any(PathState.GetSigmaT() > 0);
 
 	FLightLoopCount LightLoopCount = LightGridLookup(Payload.TranslatedWorldPos);
+	// If this is a volume sample, we have not forced the renderer to ignore volume segment sampling _and_ we aren't in an internal medium which does not use volume segments
 	if (bIsVolumeSample && VolumeMISMode != 0)
 	{
 		// if we are using the volume segment for local lights, exclude them from the light loop below
@@ -2070,19 +2122,29 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 	if (MaterialSample.PositionBiasSign < 0 && Payload.IsMaterialSolidGlass())
 	{
 		const float3 LocalSigmaT = Payload.GetExtinction();
+		const float3 LocalSigmaS = Payload.GetGlassAlbedo() * LocalSigmaT;
+		const float LocalPhase = Payload.GetGlassPhase();
 		float3 SigmaT = PathState.GetSigmaT();
+		float4 ScatterData = PathState.GetSigmaSAndPhase();
+		float WeightPrev = max(LobeColorToWeight(SigmaT), 0);
+		float WeightCurr = max(LobeColorToWeight(LocalSigmaT), 0);
 		if (Payload.IsFrontFace())
 		{
 			// entering
 			SigmaT += LocalSigmaT;
+			ScatterData.xyz += LocalSigmaS;
 		}
 		else
 		{
 			// exiting
 			SigmaT -= LocalSigmaT;
 			SigmaT = max(SigmaT, 0);
+			ScatterData.xyz -= LocalSigmaS;
 		}
+		ScatterData.xyz = clamp(ScatterData.xyz, 0, LocalSigmaT);
+		ScatterData.w = lerp(ScatterData.w, LocalPhase, MISWeightBalanced(WeightCurr, WeightPrev));
 		PathState.SetSigmaT(SigmaT);
+		PathState.SetSigmaSAndPhase(ScatterData.xyz, ScatterData.w);
 	}
 
 	// If we are using Material sampling for lights

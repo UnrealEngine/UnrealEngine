@@ -841,8 +841,8 @@ struct FPathTracingState
 	TRefCountPtr<IPooledRenderTarget> AtmosphereOpticalDepthLUT;
 	FAtmosphereConfig LastAtmosphereConfig;
 
-	// Buffer containing the starting medium extinction
-	TRefCountPtr<FRDGPooledBuffer>    StartingExtinctionCoefficient;
+	// Buffer containing the starting medium coefficients
+	TRefCountPtr<FRDGPooledBuffer>    StartingMediumData;
 
 	// Custom path tracing spacial temporal denoiser result, used by plugins
 	TRefCountPtr<UE::Renderer::Private::IPathTracingSpatialTemporalDenoiser::IHistory> SpatialTemporalDenoiserHistory;
@@ -1420,8 +1420,8 @@ class FPathTracingRG : public FGlobalShader
 		// scene decals
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FRayTracingDecals, DecalParameters)
 
-		// camera ray starting extinction coefficient
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, StartingExtinctionCoefficient)
+		// camera ray starting medium coefficients
+		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<float>, StartingMediumData)
 
 		// Used by multi-GPU rendering and TDR-avoidance tiling
 		SHADER_PARAMETER(FIntPoint, TilePixelOffset)
@@ -1587,7 +1587,7 @@ class FPathTracingInitExtinctionCoefficientRG : public FGlobalShader
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FNaniteRayTracingUniformParameters, NaniteRayTracing)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
 		RDG_BUFFER_ACCESS_ARRAY(SBTBuffers)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float>, RWStartingExtinctionCoefficient)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float>, RWStartingMediumData)
 	END_SHADER_PARAMETER_STRUCT()
 };
 IMPLEMENT_GLOBAL_SHADER(FPathTracingInitExtinctionCoefficientRG, "/Engine/Private/PathTracing/PathTracingInitExtinctionCoefficient.usf", "PathTracingInitExtinctionCoefficientRG", SF_RayGen);
@@ -3769,15 +3769,15 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 
 	// If this is the first sample, recompute the initial medium
 	// In this case of an offline render, do this every frame so that motion blur through a boundary is properly accounted for
-	FRDGBufferRef StartingExtinctionCoefficient = nullptr;
+	FRDGBufferRef StartingMediumData = nullptr;
 	if (!Config.UseCameraMediumTracking)
 	{
-		PathTracingState->StartingExtinctionCoefficient.SafeRelease();
+		PathTracingState->StartingMediumData.SafeRelease();
 		// camera medium tracking is not enabled - just make a temp buffer and set it to 0
-		StartingExtinctionCoefficient = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(float), 3), TEXT("PathTracer.StartingExtinctionCoefficient"));
-		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(StartingExtinctionCoefficient, PF_R32_FLOAT), 0);
+		StartingMediumData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(float), 7), TEXT("PathTracer.StartingMediumData"));
+		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(StartingMediumData, PF_R32_FLOAT), 0);
 	}
-	else if (!PathTracingState->StartingExtinctionCoefficient.IsValid() || PathTracingState->SampleIndex == 0 || View.bIsOfflineRender)
+	else if (!PathTracingState->StartingMediumData.IsValid() || PathTracingState->SampleIndex == 0 || View.bIsOfflineRender)
 	{
 		FPathTracingInitExtinctionCoefficientRG::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FPathTracingInitExtinctionCoefficientRG::FNeedTMinWorkaround>(GPUNeedsTMinWorkaround());
@@ -3785,14 +3785,14 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 		auto RayGenShader = GetGlobalShaderMap(View.FeatureLevel)->GetShader<FPathTracingInitExtinctionCoefficientRG>(PermutationVector);
 
 		// prepare extinction coefficient for camera rays
-		StartingExtinctionCoefficient = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(float), 3), TEXT("PathTracer.StartingExtinctionCoefficient"));
+		StartingMediumData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(float), 7), TEXT("PathTracer.StartingMediumData"));
 
 		FPathTracingInitExtinctionCoefficientRG::FParameters* PassParameters = GraphBuilder.AllocParameters<FPathTracingInitExtinctionCoefficientRG::FParameters>();
 		PassParameters->TLAS = Scene->RayTracingScene.GetLayerView(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle());
 		PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 		PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
 		PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
-		PassParameters->RWStartingExtinctionCoefficient = GraphBuilder.CreateUAV(StartingExtinctionCoefficient, PF_R32_FLOAT);
+		PassParameters->RWStartingMediumData = GraphBuilder.CreateUAV(StartingMediumData, PF_R32_FLOAT);
 
 		for (FRDGBuffer* RDGBuffer : View.DynamicRayTracingRDGBuffers)
 		{
@@ -3818,12 +3818,12 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 					1, 1
 				);
 			});
-		GraphBuilder.QueueBufferExtraction(StartingExtinctionCoefficient, &PathTracingState->StartingExtinctionCoefficient);
+		GraphBuilder.QueueBufferExtraction(StartingMediumData, &PathTracingState->StartingMediumData);
 	}
 	else
 	{
-		check(PathTracingState->StartingExtinctionCoefficient.IsValid());
-		StartingExtinctionCoefficient = GraphBuilder.RegisterExternalBuffer(PathTracingState->StartingExtinctionCoefficient, TEXT("PathTracer.StartingExtinctionCoefficient"));
+		check(PathTracingState->StartingMediumData.IsValid());
+		StartingMediumData = GraphBuilder.RegisterExternalBuffer(PathTracingState->StartingMediumData, TEXT("PathTracer.StartingMediumData"));
 	}
 
 	// prepare atmosphere optical depth lookup texture (if needed)
@@ -4176,7 +4176,7 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 							PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 							PassParameters->PathTracingData = Config.PathTracingData;
 							PassParameters->RandomSequenceSpaceFillingCurve = GSystemTextures.GetSpaceFillingCurveTexture(GraphBuilder);
-							PassParameters->StartingExtinctionCoefficient = GraphBuilder.CreateSRV(StartingExtinctionCoefficient, PF_R32_FLOAT);
+							PassParameters->StartingMediumData = GraphBuilder.CreateSRV(StartingMediumData, PF_R32_FLOAT);
 							if (PreviousPassParameters == nullptr)
 							{
 								// upload sky/lights data

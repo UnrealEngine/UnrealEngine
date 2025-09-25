@@ -61,6 +61,7 @@ FPathState LoadPathStateData(uint Index)
 	Output.Ray.TMax = RAY_DEFAULT_T_MAX;
 	Output.PathThroughput = Data.PathThroughput;
 	Output.PackedRoughnessSigma = Data.PackedRoughnessSigma;
+	Output.PackedScatterPhase = Data.PackedScatterPhase;
 	return Output;
 }
 
@@ -77,6 +78,7 @@ void StorePathStateData(FPathState PathState, uint Index)
 	Data.RayDirection = PathState.Ray.Direction;
 	Data.PathThroughput = PathState.PathThroughput;
 	Data.PackedRoughnessSigma = PathState.PackedRoughnessSigma;
+	Data.PackedScatterPhase = PathState.PackedScatterPhase;
 	PathStateData[Index] = Data;
 }
 #endif
