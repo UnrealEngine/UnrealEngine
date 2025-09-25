@@ -696,7 +696,7 @@ namespace UnrealBuildTool
 
 							string executingHost = info.ExecutingHost ?? "Unknown";
 
-							var rerun = (string error) =>
+							ProcessFinishedResponse rerun(string error)
 							{
 								logger.LogInformation("{Description} {StatusDescription} [RemoteExecutor: {ExecutingHost}]: Exited with error code {ExitCode} ({Error}). This action will retry locally", action.CommandDescription, action.StatusDescription, executingHost, exitCode, error);
 								foreach (string line in logLines)
@@ -727,6 +727,11 @@ namespace UnrealBuildTool
 							else if (exitCode != 0 && logLines.Any(x => x.Contains(" C1001: ", StringComparison.Ordinal)))
 							{
 								return rerun("C1001");
+							}
+							else if (exitCode != 0 && logLines.Any(x => x.Contains("cannot overwrite the original file", StringComparison.Ordinal)))
+							{
+								// We have seen this once on the farm and have no idea how it can happen.
+								return rerun("Cannot overwrite original file");
 							}
 							else if (exitCode >= 9000 && exitCode < 10000)
 							{
