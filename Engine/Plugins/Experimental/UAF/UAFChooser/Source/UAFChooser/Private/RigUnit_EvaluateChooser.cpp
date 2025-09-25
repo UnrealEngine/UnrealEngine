@@ -103,7 +103,7 @@ void FRigVMDispatch_EvaluateChooser::Execute(FRigVMExtendedExecuteContext& InCon
 	if (InContext.GetContextPublicDataStruct()->IsChildOf(FAnimNextExecuteContext::StaticStruct()))
 	{
 		FAnimNextExecuteContext& VMExecuteContext = InContext.GetPublicData<FAnimNextExecuteContext>();
-		const FUAFAssetInstance& Instance = VMExecuteContext.GetContextData<FAnimNextModuleContextData>().GetInstance();
+		const FUAFAssetInstance& Instance = VMExecuteContext.GetContextData<FUAFAssetContextData>().GetInstance();
 		ChooserContext.AddStructViewParam(	FStructView::Make(const_cast<FUAFAssetInstance&>(Instance)));
 	}
 	else
