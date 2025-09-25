@@ -712,6 +712,13 @@ public:
 			: (Dividend - Divisor / 2 + 1) / Divisor;
 	}
 
+	/** Performs a safe division, which returns the largest possible value when divisor is nearly zero */
+	template <class T, class U> 
+	[[nodiscard]] static constexpr auto SafeDivide(T Dividend, U Divisor) -> decltype(Dividend / Divisor)
+	{
+		return FMath::IsNearlyZero(Divisor) ? TNumericLimits<decltype(Dividend / Divisor)>::Max() : (Dividend / Divisor);
+	};
+
 	/**
 	 * Computes the base 2 logarithm of the specified value
 	 *
