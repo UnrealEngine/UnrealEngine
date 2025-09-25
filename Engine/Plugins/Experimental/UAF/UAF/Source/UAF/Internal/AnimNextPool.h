@@ -75,16 +75,16 @@ public:
 			Handle.Index = HeadFreeIndex;
 			HeadFreeIndex = Entries[Handle.Index].ValueOrNextFreeIndex.template Get<uint32>();
 			FEntry& RecycledEntry = Entries[Handle.Index];
-			RecycledEntry.ValueOrNextFreeIndex.template Emplace<ElementType>(Forward<ArgsType>(InArgs)...);
 			RecycledEntry.SerialNumber = Handle.SerialNumber;
+			RecycledEntry.ValueOrNextFreeIndex.template Emplace<ElementType>(Forward<ArgsType>(InArgs)...);
 		}
 		else
 		{
 			// Add a new element
 			Handle.Index = Entries.Num();
 			FEntry& NewEntry = Entries.Emplace_GetRef();
-			NewEntry.ValueOrNextFreeIndex.template Emplace<ElementType>(Forward<ArgsType>(InArgs)...);
 			NewEntry.SerialNumber = Handle.SerialNumber;
+			NewEntry.ValueOrNextFreeIndex.template Emplace<ElementType>(Forward<ArgsType>(InArgs)...);
 		}
 
 		return Handle;
