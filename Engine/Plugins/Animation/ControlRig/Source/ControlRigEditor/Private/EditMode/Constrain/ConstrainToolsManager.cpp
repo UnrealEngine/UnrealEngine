@@ -6,6 +6,7 @@
 #include "Framework/Docking/TabManager.h"
 #include "SConstrainToolsRoot.h"
 #include "EditMode/ControlRigEditModeCommands.h"
+#include "EditMode/ControlRigEditModeSettings.h"
 #include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "FConstrainToolsManager"
@@ -50,6 +51,12 @@ void FConstrainToolsManager::ToggleVisibility() const
 void FConstrainToolsManager::ShowWidget() const
 {
 	TabManager->TryInvokeTab(FControlRigEditModeToolkit::ConstrainingTabName);
+	
+	if (const TSharedPtr<SConstrainToolsRoot> WidgetContentPin = ConstrainWindowContent.Pin())
+	{
+		EControlRigConstrainTab TabState = UControlRigEditModeSettings::Get()->LastUIStates.ConstraintsTabState.LastOpenInlineTab;
+		WidgetContentPin->OpenTab(TabState);
+	}
 }
 
 void FConstrainToolsManager::HideWidget() const
@@ -87,6 +94,12 @@ TSharedRef<SDockTab> FConstrainToolsManager::SpawnSnapperTab(const FSpawnTabArgs
 	return SAssignNew(SpawnedTab, SDockTab)
 	[
 		SAssignNew(ConstrainWindowContent, SConstrainToolsRoot, OwningEditMode, SelectionViewModel)
+		.OnTabSelected_Lambda([](EControlRigConstrainTab NewTab)
+		{
+			UControlRigEditModeSettings* Settings = UControlRigEditModeSettings::Get();
+			Settings->LastUIStates.ConstraintsTabState.LastOpenInlineTab = NewTab;
+			Settings->SaveConfig();
+		})
 	];
 }
 
@@ -100,9 +113,9 @@ void FConstrainToolsManager::BindCommands()
 	
 	FControlRigEditModeCommands& Commands = FControlRigEditModeCommands::Get();
 	CommandListPin->MapAction(Commands.ToggleConstrainTab, FExecuteAction::CreateRaw(this, &FConstrainToolsManager::ToggleVisibility));
-	CommandListPin->MapAction(Commands.OpenSpacesTab, FExecuteAction::CreateRaw(this, &FConstrainToolsManager::HandleOpenTabCommand, EConstrainTab::Spaces));
-	CommandListPin->MapAction(Commands.OpenConstraintsTab, FExecuteAction::CreateRaw(this, &FConstrainToolsManager::HandleOpenTabCommand, EConstrainTab::Constraints));
-	CommandListPin->MapAction(Commands.OpenSnapperTab, FExecuteAction::CreateRaw(this, &FConstrainToolsManager::HandleOpenTabCommand, EConstrainTab::Snapper));
+	CommandListPin->MapAction(Commands.OpenSpacesTab, FExecuteAction::CreateRaw(this, &FConstrainToolsManager::HandleOpenTabCommand, EControlRigConstrainTab::Spaces));
+	CommandListPin->MapAction(Commands.OpenConstraintsTab, FExecuteAction::CreateRaw(this, &FConstrainToolsManager::HandleOpenTabCommand, EControlRigConstrainTab::Constraints));
+	CommandListPin->MapAction(Commands.OpenSnapperTab, FExecuteAction::CreateRaw(this, &FConstrainToolsManager::HandleOpenTabCommand, EControlRigConstrainTab::Snapper));
 }
 
 void FConstrainToolsManager::UnbindCommands()
@@ -120,7 +133,7 @@ void FConstrainToolsManager::UnbindCommands()
 	CommandListPin->UnmapAction(Commands.OpenSnapperTab);
 }
 
-void FConstrainToolsManager::HandleOpenTabCommand(EConstrainTab InTab)
+void FConstrainToolsManager::HandleOpenTabCommand(EControlRigConstrainTab InTab)
 {
 	// This will flash the tab if already visible, which is desirable.
 	ShowWidget();

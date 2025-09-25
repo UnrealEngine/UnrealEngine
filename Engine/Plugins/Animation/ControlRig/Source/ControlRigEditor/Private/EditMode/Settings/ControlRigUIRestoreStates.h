@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ConstraintsTabRestoreState.h"
 #include "Misc/Flyout/FlyoutSavedState.h"
 #include "Overlay/DragBoxPosition.h"
 #include "ControlRigUIRestoreStates.generated.h"
@@ -25,7 +26,7 @@ struct FControlRigUIRestoreStates
 	bool bSnapperTabOpen = false;
 	
 	UPROPERTY()
-	bool bConstraintsOpen = false;
+	FControlRigConstraintsTabRestoreState ConstraintsTabState;
 
 	/** Whether the selection set was open when SELECTION_SETS_AS_TAB == 1 */
 	UPROPERTY()

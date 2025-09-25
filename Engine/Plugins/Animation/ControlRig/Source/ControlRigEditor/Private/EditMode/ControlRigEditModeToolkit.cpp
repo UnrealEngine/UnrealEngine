@@ -496,7 +496,7 @@ void FControlRigEditModeToolkit::InvokeUI()
 	}
 #endif	
 
-	if (RestoreStates.bConstraintsOpen)
+	if (RestoreStates.ConstraintsTabState.bWasOpen)
 	{
 		ConstrainToolsManager->ShowWidget();
 	}
@@ -623,7 +623,7 @@ void FControlRigEditModeToolkit::SaveLayoutState() const
 	RestoreStates.bAnimLayerTabOpen = IsToolkitUIActive(AnimLayerTabName);
 	RestoreStates.bPoseTabOpen = IsToolkitUIActive(PoseTabName);
 	RestoreStates.bSnapperTabOpen = IsToolkitUIActive(SnapperTabName);
-	RestoreStates.bConstraintsOpen = IsToolkitUIActive(ConstrainingTabName);
+	RestoreStates.ConstraintsTabState.bWasOpen = IsToolkitUIActive(ConstrainingTabName);
 #if SELECTION_SETS_AS_TAB
 	RestoreStates.bSelectionSetsOpen = IsToolkitUIActive(SelectionSetsTabName);
 #else

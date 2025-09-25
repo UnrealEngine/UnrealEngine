@@ -52,7 +52,7 @@ static TArray<FTabEntry> Transform(TConstArrayView<FInlineTabArgs> InArgs, const
 				.OverflowPolicy(ETextOverflowPolicy::Ellipsis) // ... and cut off the rest of the text when there's not enough space
 			];
 		
-		Entry.OnTabSelected.BindLambda([Index, WeakOwnerPanel = This.ToWeakPtr(), Delegate = Entry.OnTabSelected]()
+		Entry.OnTabSelected.BindLambda([Index, WeakOwnerPanel = This.ToWeakPtr(), Delegate = CurrentArgs.OnTabSelected]()
 		{
 			if (const TSharedPtr<SInlineTabPanel> OwnerPin = WeakOwnerPanel.Pin())
 			{
