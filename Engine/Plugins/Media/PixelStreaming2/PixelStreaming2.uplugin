@@ -90,10 +90,11 @@
 			"Enabled": true,
 			"PlatformAllowList": [ "Win64" ]
 		},
-		{
-			"Name": "AVCodecsCore",
-			"Enabled": true
-		},
+    {
+      "Name": "AVCodecsCore",
+      "Enabled": true,
+      "PlatformAllowList": [ "Win64", "Linux", "Mac" ]
+    },
 		{
 			"Name": "NVCodecs",
 			"Enabled": true,
