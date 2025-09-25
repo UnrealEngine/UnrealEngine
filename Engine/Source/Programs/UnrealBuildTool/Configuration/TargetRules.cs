@@ -1018,12 +1018,7 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Name = "bCompileAsioSSLSupport")]
 		[CommandLine("-bCompileAsioSSLSupport")]
 		[RequiresUniqueBuildEnvironment]
-		public bool bCompileAsioSSLSupport 
-		{
-			get => bEnableCompileAsioSSLSupport.HasValue && bEnableCompileAsioSSLSupport.Value;
-			set => bEnableCompileAsioSSLSupport = value;
-		}
-		private bool? bEnableCompileAsioSSLSupport;
+		public bool bCompileAsioSSLSupport { get; set; } = false;
 
 		/// <summary>
 		/// Whether to include ICU unicode/i18n support in Core.
