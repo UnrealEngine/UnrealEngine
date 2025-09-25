@@ -48,6 +48,7 @@ public:
 	virtual const void* GetCurve() const override;
 
 	virtual void Modify() override;
+	virtual void OnCloseRootChangeScope() override;
 
 	virtual void DrawCurve(const FCurveEditor& CurveEditor, const FCurveEditorScreenSpace& ScreenSpace, TArray<TTuple<double, double>>& OutInterpolatingPoints) const override;
 	virtual void GetKeys(double MinTime, double MaxTime, double MinValue, double MaxValue, TArray<FKeyHandle>& OutKeyHandles) const override;
@@ -106,17 +107,20 @@ protected:
 	virtual double GetKeyValue(TArrayView<const ChannelValue> Values, int32 Index) const = 0;
 	virtual void SetKeyValue(int32 Index, double KeyValue) const = 0;
 
+	/** Performs actions that should take place after any mutating call, like SetKeyPositions, etc. */
+	void PostProcessChanges(TNotNull<ChannelType*> Channel, TNotNull<UMovieSceneSection*> Section);
+	
 	/**
 	 * Updates all dependent systems after a change has been made to the channel, namely:
 	 *	- Invalidate LastSignature,
 	 *	- ChannelType::PostEditChange,
 	 *	- ChannelType::OnChannelChanged(),
 	 *	- UMovieSceneSection::MarkAsChanged,
-	 *	- MarkPackageDirty: this is required so the user is prompted to save the package after editing keys.
-	 *	If currently recording a transaction, the generated transaction will undo this flag when the user performs an undo op.
+	 *	- MarkPackageDirty: this is required so the user is prompted to save the package after editing keys. If currently recording a transaction,
+	 *	the generated transaction will undo this flag when the user performs an undo op.
 	 *	- FCurveModel::OnCurvesModified
 	 */
-	void OnPostChannelChanged(TNotNull<ChannelType*> Channel, TNotNull<UMovieSceneSection*> Section);
+	void InvokePostChannelChangedEvents(TNotNull<UMovieSceneSection*> Section);
 
 public:
 
