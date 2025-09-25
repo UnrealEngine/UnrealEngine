@@ -1306,7 +1306,7 @@ public:
     //-------------------------------------------------------------------------------------------------
     // Determine access level based on attributes.
     // [Currently used internally with CAttributable classes though could be cached for speed]
-    TOptional<SAccessLevel> GetAccessLevelFromAttributes(const Vst::Node& ErrorNode, const CAttributable& AttributableObj)
+    TOptional<SAccessLevel> GetAccessLevelFromAttributes(const Vst::Node& ErrorNode, const CAttributable& AttributableObj, bool bClassConstructor = false)
     {
         const int32_t PublicCount = AttributableObj.GetAttributeClassCount(_Program->_publicClass, *_Program);
         const int32_t ProtectedCount = AttributableObj.GetAttributeClassCount(_Program->_protectedClass, *_Program);
@@ -1359,16 +1359,22 @@ public:
                     CUTF8String("Duplicate access levels:%s. Only one access level may be used or omit for default access.", GetLevelsString().AsCString()));
             }
         }
-        else if ((ProtectedCount || PrivateCount) && _Context._Scope->GetKind() != Cases<CScope::EKind::Class, CScope::EKind::Interface>)
+        if (PrivateCount && _Context._Scope->GetKind() != Cases<CScope::EKind::Class, CScope::EKind::Interface>)
         {
-            // Allow `protected`/`private` only inside classes and interfaces
             AppendGlitch(
                 &ErrorNode,
                 EDiagnostic::ErrSemantic_InvalidAccessLevel,
-                CUTF8String("Access levels protected and private are only allowed inside classes."));
+                CUTF8String("Access level private is only allowed inside classes and interfaces."));
             return TOptional<SAccessLevel>{SAccessLevel::EKind::Public};
         }
-
+        if (ProtectedCount && !bClassConstructor && _Context._Scope->GetKind() != Cases<CScope::EKind::Class, CScope::EKind::Interface>)
+        {
+            AppendGlitch(
+                &ErrorNode,
+                EDiagnostic::ErrSemantic_InvalidAccessLevel,
+                CUTF8String("Access level protected is only allowed on class constructors and inside classes and interfaces."));
+            return TOptional<SAccessLevel>{SAccessLevel::EKind::Public};
+        }
         if (NumAccessLevelAttributes <= 1 && !PublicCount && _Context._Scope->GetKind() == CScope::EKind::Class && static_cast<const CClass*>(_Context._Scope)->IsStruct())
         {
             if (_Context._Package->_EffectiveVerseVersion < Verse::Version::StructFieldsMustBePublic)
@@ -4646,26 +4652,10 @@ private:
                                 EDiagnostic::ErrSemantic_ConflictingAttributeScope,
                                 CUTF8String("`attribscope_name` can't be mixed with `attribscope_effect`."));
                         }
-
-                        Class->_ConstructorAccessLevel = GetAccessLevelFromAttributes(*Class->GetAstNode()->GetMappedVstNode(), Class->_EffectAttributable);
-                        if (Class->DerivedConstructorAccessLevel()._Kind == SAccessLevel::EKind::Private)
-                        {
-                            AppendGlitch(
-                                *Class->GetAstNode(),
-                                EDiagnostic::ErrSemantic_InvalidAccessLevel,
-                                CUTF8String("`private` access level not allowed on `class` or `struct` (would make it impossible to create)."));
-                        }
-                        if (Class->DerivedConstructorAccessLevel()._Kind == SAccessLevel::EKind::Protected)
-                        {
-                            AppendGlitch(
-                                *Class->GetAstNode(),
-                                EDiagnostic::ErrSemantic_InvalidAccessLevel,
-                                CUTF8String(
-                                    AttributedExprScope == CAttributable::EAttributableScope::Struct
-                                    ? "`protected` access level not allowed on `struct`."
-                                    : "`protected` access level not allowed on `class` (use `abstract` instead)."));
-                        }
-
+                        Class->_ConstructorAccessLevel = GetAccessLevelFromAttributes(
+                            *Class->GetAstNode()->GetMappedVstNode(),
+                            Class->_EffectAttributable,
+                            /*bClassConstructor*/ !Class->IsStruct());
                     });
             });
 
