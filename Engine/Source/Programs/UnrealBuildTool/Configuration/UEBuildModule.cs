@@ -1118,25 +1118,25 @@ namespace UnrealBuildTool
 		/// <param name="bIncludePrivateModules">Whether to include private modules.</param>
 		private void InternalGetAllDependencyModulesForPCH(HashSet<UEBuildModule> ReferencedModules, HashSet<UEBuildModule> IgnoreReferencedModules, bool bIncludePrivateModules)
 		{
-			List<UEBuildModule> AllDependencyModules = new List<UEBuildModule>(
+			HashSet<UEBuildModule> AllDependencyModules = new(
 				((bIncludePrivateModules && PrivateDependencyModules != null) ? PrivateDependencyModules.Count : 0) +
 				(PublicDependencyModules != null ? PublicDependencyModules.Count : 0) +
 				(PublicIncludePathModules != null ? PublicIncludePathModules!.Count : 0)
 				);
 			if (bIncludePrivateModules && PrivateDependencyModules != null)
 			{
-				AllDependencyModules.AddRange(PrivateDependencyModules);
+				AllDependencyModules.UnionWith(PrivateDependencyModules);
 			}
 			if (PublicDependencyModules != null)
 			{
-				AllDependencyModules.AddRange(PublicDependencyModules!);
+				AllDependencyModules.UnionWith(PublicDependencyModules!);
 			}
 			if (PublicIncludePathModules != null)
 			{
-				AllDependencyModules.AddRange(PublicIncludePathModules);
+				AllDependencyModules.UnionWith(PublicIncludePathModules);
 			}
 
-			foreach (UEBuildModule DependencyModule in AllDependencyModules.Distinct())
+			foreach (UEBuildModule DependencyModule in AllDependencyModules)
 			{
 				// Don't follow circular back-references!
 				if (!HasCircularDependencyOn(DependencyModule))

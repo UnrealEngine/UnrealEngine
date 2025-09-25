@@ -84,6 +84,11 @@ namespace UnrealBuildTool
 		public readonly DirectoryReference? GeneratedCodeDirectoryVNI;
 
 		/// <summary>
+		/// Module directory. This is just here to reduce number of string creation since it is used in 
+		/// </summary>
+		private readonly DirectoryReference ModuleInterfaceDir;
+
+		/// <summary>
 		/// Global override to force all include paths to be always added
 		/// </summary>
 		public static bool bForceAddGeneratedCodeIncludePath;
@@ -262,6 +267,8 @@ namespace UnrealBuildTool
 				GeneratedCodeDirectoryUHT = DirectoryReference.Combine(GeneratedCodeDirectory!, "UHT");
 				GeneratedCodeDirectoryVNI = DirectoryReference.Combine(GeneratedCodeDirectory!, "VNI");
 			}
+
+			ModuleInterfaceDir = UEToolChain.GetModuleInterfaceDir(IntermediateDirectory);
 
 			// Check for a Verse directory next to the rules file
 			DirectoryItem RulesDirectory = DirectoryItem.GetItemByDirectoryReference(Rules.File.Directory);
@@ -468,7 +475,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			ModuleInterfacePaths.Add(UEToolChain.GetModuleInterfaceDir(IntermediateDirectory));
+			ModuleInterfacePaths.Add(ModuleInterfaceDir);
 
 			base.AddModuleToCompileEnvironment(SourceModule, SourceBinary, IncludePaths, SystemIncludePaths, ModuleInterfacePaths, Definitions, AdditionalFrameworks, AutoRTFMExternalMappingFiles, AdditionalPrerequisites, bLegacyPublicIncludePaths, bLegacyParentIncludePaths);
 		}
