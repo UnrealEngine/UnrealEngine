@@ -309,7 +309,6 @@ public class Core : ModuleRules
 			PrivateDependencyModuleNames.Add("Detours");
 		}
 
-		PublicDefinitions.Add("UE_MERGED_MODULES=" + (Target.bMergeModules ? "1" : "0"));
 		PublicDefinitions.Add("UE_DELEGATE_CHECK_LIFETIME=" + (Target.bCheckDelegateLifetime ? "1" : "0"));
 		
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Apple) && Target.Platform != UnrealTargetPlatform.TVOS)

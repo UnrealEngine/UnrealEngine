@@ -26,7 +26,7 @@ namespace Chaos
 	    MaxDirtyElements,
 	    TEXT("The max number of dirty elements. This forces a flush which is very expensive"));
 
-#if !IS_MERGEDMODULES
+#if !UE_MERGED_MODULES
 	template class CHAOS_API Chaos::TBoundingVolume<int32, FReal, 3>;
 	template class CHAOS_API Chaos::TBoundingVolume<FAccelerationStructureHandle, FReal, 3>;
 #endif
