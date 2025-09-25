@@ -26,6 +26,23 @@ namespace Audio
 {	
 	TSharedPtr<FWindowsMMNotificationClient> WasapiWinNotificationClient;
 
+#if PLATFORM_WINDOWS
+	void FAudioMixerWasapi::RegisterForSessionEvents(const FString& InDeviceId)
+	{
+		if (WasapiWinNotificationClient)
+		{
+			WasapiWinNotificationClient->RegisterForSessionNotifications(InDeviceId);
+		}
+	}
+	void FAudioMixerWasapi::UnregisterForSessionEvents()
+	{
+		if (WasapiWinNotificationClient)
+		{
+			WasapiWinNotificationClient->UnregisterForSessionNotifications();
+		}
+	}
+#endif //PLATFORM_WINDOWS
+
 	void FAudioMixerWasapi::RegisterDeviceChangedListener()
 	{
 		if (!WasapiWinNotificationClient.IsValid())

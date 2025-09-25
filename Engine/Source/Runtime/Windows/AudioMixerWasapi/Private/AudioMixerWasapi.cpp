@@ -637,6 +637,10 @@ namespace Audio
 				return {};
 			}
 			
+#if PLATFORM_WINDOWS
+			RegisterForSessionEvents(InDeviceContext->RequestedDeviceId);
+#endif // PLATFORM_WINDOWS
+
 			DeviceSwapResult->SuccessfulDurationMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - StartTimeCycles);
 			DeviceSwapResult->DeviceInfo = InDeviceContext->StreamParams[0].HardwareDeviceInfo;
 			DeviceSwapResult->bIsAggregateDevice = InDeviceContext->bIsAggregateDevice;
