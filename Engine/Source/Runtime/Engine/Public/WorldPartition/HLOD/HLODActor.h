@@ -39,6 +39,29 @@ struct FWorldPartitionHLODBuildEvent
 DECLARE_MULTICAST_DELEGATE_OneParam(FWorldPartitionHLODBuildEventDelegate, const FWorldPartitionHLODBuildEvent&)
 #endif
 
+UENUM(BlueprintType)
+enum class EExportHLODMeshOrigin : uint8
+{
+	Actor   UMETA(DisplayName = "Actor Origin"),		// Origin is at actor location
+	World   UMETA(DisplayName = "World Origin"),        // Origin is at world <0,0,0>
+};
+
+USTRUCT(BlueprintType)
+struct FExportHLODAssetsParams
+{
+	GENERATED_USTRUCT_BODY()
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(EditAnywhere, Category = "Export Options")
+	EExportHLODMeshOrigin MeshOrigin = EExportHLODMeshOrigin::World;
+
+	UPROPERTY(EditAnywhere, Category = "Export Options", meta=(ContentDir))
+	FDirectoryPath ExportRootPath;
+
+	bool bTestExportOnly = false;
+#endif
+};
+
 UCLASS(NotPlaceable, MinimalAPI, HideCategories=(Rendering, Replication, Collision, Physics, Navigation, Networking, Input, Actor, LevelInstance, Cooking))
 class AWorldPartitionHLOD : public AActor, public IWorldPartitionHLODObject
 {
@@ -102,6 +125,9 @@ public:
 
 	ENGINE_API static FWorldPartitionHLODBuildEventDelegate& GetHLODBuildEventDelegate();
 
+	UFUNCTION(BlueprintCallable, Category = "World Partition", meta = (DevelopmentOnly))
+	ENGINE_API TArray<UObject*> ExportHLODAssets(const struct FExportHLODAssetsParams& ExportHLODAssetsParams, FString& OutErrorMessage) const;
+
 	ENGINE_API void UpdateHLODBuildReportHeader();
 	ENGINE_API void UpdateHLODBuildReportContent(const FString& InHLODBuildReportContent);
 
@@ -148,6 +174,7 @@ protected:
 	virtual bool ShouldImport(FStringView ActorPropString, bool IsMovingLevel) override { return false; }
 	virtual bool IsLockLocation() const override { return true; }
 	virtual bool IsUserManaged() const override { return false; }
+	virtual bool IsActorLabelEditable() const override { return false; }
 	ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
 #endif
 	//~ End AActor Interface.

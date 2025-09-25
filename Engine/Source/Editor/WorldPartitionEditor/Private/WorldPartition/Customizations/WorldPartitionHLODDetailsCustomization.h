@@ -19,14 +19,18 @@ protected:
 	FWorldPartitionHLODDetailsCustomization()
 	{}
 
-	bool CanBuildHLOD() const;
-	FReply OnBuildHLOD();
-
 private:
 	/** IDetailCustomization interface */
 	virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder) override;
 
 	TArray<AWorldPartitionHLOD*> GetSelectedHLODActors() const;
+
+	bool CanBuildHLOD() const;
+	FReply OnBuildHLOD();
+
+	static bool CanExportHLODAssets(const AWorldPartitionHLOD* HLODActor);
+	bool CanExportAssets() const;
+	FReply OnExportAssets();
 
 private:
 	TArray<TWeakObjectPtr<UObject>> SelectedObjects;

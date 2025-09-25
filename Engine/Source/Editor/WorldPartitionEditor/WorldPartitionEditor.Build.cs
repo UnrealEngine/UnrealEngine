@@ -9,27 +9,29 @@ public class WorldPartitionEditor : ModuleRules
         PrivateDependencyModuleNames.AddRange(
             new string[] {
 				"ApplicationCore",
+				"ContentBrowser",
+				"ContentBrowserData",
 				"Core",
 				"CoreUObject",
+				"DataLayerEditor",
+				"DeveloperSettings",
 				"EditorFramework",
 				"EditorSubsystem",
 				"EditorWidgets",
 				"Engine",
 				"InputCore",
-				"LevelEditor",
+				"LevelEditor",	
+				"MainFrame",
+				"PropertyEditor",				
+				"SceneOutliner",
 				"Slate",
 				"SlateCore",
-				"UnrealEd",
-				"WorldBrowser",
-				"MainFrame",
-				"PropertyEditor",
-				"DeveloperSettings",
-				"ToolMenus",
 				"RenderCore",
 				"Renderer",
-				"RHI",
-				"SceneOutliner",
-				"DataLayerEditor"
+				"RHI",				
+				"ToolMenus",
+				"UnrealEd",
+				"WorldBrowser"
 			}
 		);
 

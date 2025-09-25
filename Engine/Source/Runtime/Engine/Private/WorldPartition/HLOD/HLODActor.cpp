@@ -18,13 +18,19 @@
 #include "WorldPartition/WorldPartitionHelpers.h"
 
 #if WITH_EDITOR
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/StaticMeshComponent.h"
 #include "Editor.h"
+#include "Engine/StaticMeshSocket.h"
+#include "Engine/Texture.h"
 #include "HAL/FileManager.h"
-#include "Modules/ModuleManager.h"
+#include "MeshDescription.h"
 #include "Misc/ArchiveMD5.h"
+#include "Modules/ModuleManager.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "Serialization/ArchiveReplaceObjectRef.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "Subsystems/EditorAssetSubsystem.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
 #include "WorldPartition/HLOD/HLODActorDesc.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
@@ -726,6 +732,246 @@ void AWorldPartitionHLOD::UpdateHLODBuildReportContent(const FString& InHLODBuil
 	HLODBuildReport += LINE_TERMINATOR;
 	HLODBuildReport += HLOD_REPORT_END;
 	HLODBuildReport += LINE_TERMINATOR;
+}
+
+TArray<UObject*> AWorldPartitionHLOD::ExportHLODAssets(const FExportHLODAssetsParams& ExportHLODAssetsParams, FString& OutErrorMessage) const
+{
+	TArray<UObject*> ExportedAssets;
+	OutErrorMessage = TEXT("");
+		
+	auto ShouldExportAsset = [ActorPackage = GetPackage()](const UObject* InAsset)
+	{
+		// Skip null entries and assets that are not in the HLOD package (no need for export)
+		return InAsset && InAsset->IsInPackage(ActorPackage);
+	};
+
+	// Unbuilt HLODs will have no static mesh components, we can ignore them
+	UStaticMeshComponent* MeshComp = FindComponentByClass<UStaticMeshComponent>();
+	if (!MeshComp)
+	{
+		return ExportedAssets;
+	}
+
+	UStaticMesh* StaticMesh = MeshComp->GetStaticMesh();
+	if (!ShouldExportAsset(StaticMesh))
+	{
+		return ExportedAssets;
+	}
+
+	FString ExportRootPath = ExportHLODAssetsParams.ExportRootPath.Path;
+	FPaths::NormalizeDirectoryName(ExportRootPath);
+
+	if (ExportRootPath.IsEmpty() || !FPackageName::IsValidLongPackageName(ExportRootPath))
+	{
+		OutErrorMessage = FString::Printf(TEXT("Invalid export path: %s"), *ExportRootPath);
+		return ExportedAssets;
+	}	
+
+	UEditorAssetSubsystem* EditorAssetSubsystem = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>();
+
+	FString MeshPackagePath = ExportRootPath / GetActorLabel();
+	FString MeshAssetName = FPackageName::GetLongPackageAssetName(MeshPackagePath);
+	FString AssetsRootPath = FPackageName::GetLongPackagePath(MeshPackagePath);
+
+	if (EditorAssetSubsystem->DoesAssetExist(MeshPackagePath))
+	{
+		OutErrorMessage = FString::Printf(TEXT("Mesh asset already exists at %s"), *MeshPackagePath);
+		return ExportedAssets;
+	}
+
+
+	for (int32 MatIndex = 0; MatIndex < StaticMesh->GetStaticMaterials().Num(); ++MatIndex)
+	{
+		UMaterialInterface* Mat = MeshComp->GetMaterial(MatIndex);
+
+		// Skip null entries and materials that are not in the HLOD package (no need for export)
+		if (!ShouldExportAsset(Mat))
+		{
+			continue;
+		}
+
+		FString MatPath = AssetsRootPath / Mat->GetName();
+		if (EditorAssetSubsystem->DoesAssetExist(MatPath))
+		{
+			OutErrorMessage = FString::Printf(TEXT("Material asset already exists at %s"), *MatPath);
+			return ExportedAssets;
+		}
+
+		TArray<UTexture*> UsedTextures;
+		Mat->GetUsedTextures(UsedTextures);
+		for (UTexture* Tex : UsedTextures)
+		{
+			// Skip null entries and textures that are not in the HLOD package (no need for export)
+			if (!ShouldExportAsset(Tex))
+			{
+				continue;
+			}
+
+			FString TexPath = AssetsRootPath / Tex->GetName();
+			if (EditorAssetSubsystem->DoesAssetExist(TexPath))
+			{
+				OutErrorMessage = FString::Printf(TEXT("Texture asset already exists at %s"), *TexPath);
+				return ExportedAssets;
+			}
+		}
+	}
+
+	if (ExportHLODAssetsParams.bTestExportOnly)
+	{
+		OutErrorMessage = TEXT("");
+		return ExportedAssets;
+	}
+
+	// Duplicate mesh
+	UPackage* MeshPackage = CreatePackage(*MeshPackagePath);
+	UStaticMesh* NewMesh = DuplicateObject<UStaticMesh>(StaticMesh, MeshPackage, *MeshAssetName);
+	if (!NewMesh)
+	{
+		OutErrorMessage = TEXT("Failed to duplicate static mesh.");
+		return ExportedAssets;
+	}
+
+	// Offset calculation	
+	if (ExportHLODAssetsParams.MeshOrigin == EExportHLODMeshOrigin::Actor)
+	{
+		FVector Offset = -GetActorLocation();
+
+		// Offset vertex positions
+		if (NewMesh->IsMeshDescriptionValid(0))
+		{
+			FMeshDescription* MeshDesc = NewMesh->GetMeshDescription(0);
+			if (MeshDesc)
+			{
+				TVertexAttributesRef<FVector3f> VertexPositions = MeshDesc->GetVertexPositions();
+				for (const FVertexID VertexID : MeshDesc->Vertices().GetElementIDs())
+				{
+					VertexPositions[VertexID] += (FVector3f)Offset;
+				}
+				NewMesh->CommitMeshDescription(0);
+			}
+		}
+
+		// Offset sockets
+		for (UStaticMeshSocket* Socket : NewMesh->Sockets)
+		{
+			if (Socket)
+			{
+				Socket->RelativeLocation += Offset;
+			}
+		}
+
+		// Offset collision data
+		if (NewMesh->GetBodySetup())
+		{
+			UBodySetup* Body = NewMesh->GetBodySetup();
+
+			for (FKConvexElem& Convex : Body->AggGeom.ConvexElems)
+			{
+				for (FVector& V : Convex.VertexData)
+				{
+					V += Offset;
+				}
+				Convex.UpdateElemBox();
+			}
+			for (FKBoxElem& Elem : Body->AggGeom.BoxElems)
+			{
+				Elem.Center += Offset;
+			}
+
+			for (FKSphereElem& Elem : Body->AggGeom.SphereElems)
+			{
+				Elem.Center += Offset;
+			}
+
+			for (FKSphylElem& Elem : Body->AggGeom.SphylElems)
+			{
+				Elem.Center += Offset;
+			}
+
+			Body->InvalidatePhysicsData();
+			Body->CreatePhysicsMeshes();
+		}
+	}
+
+	// Helper to finalize asset export
+	auto OnAssetExported = [&ExportedAssets](UObject* InAsset)
+	{
+		InAsset->SetFlags(RF_Public | RF_Standalone);
+		FAssetRegistryModule::AssetCreated(InAsset);
+		InAsset->MarkPackageDirty();
+		InAsset->PostEditChange();
+		ExportedAssets.Add(InAsset);
+	};
+
+	// Duplicate materials and textures
+	TMap<UMaterialInterface*, UMaterialInterface*> DuplicatedMaterials;
+	TMap<UTexture*, UTexture*> DuplicatedTextures;
+	for (int32 MatIndex = 0; MatIndex < StaticMesh->GetStaticMaterials().Num(); ++MatIndex)
+	{
+		UMaterialInterface* Mat = MeshComp->GetMaterial(MatIndex);
+
+		// Skip null entries and materials that are not in the HLOD package (no need for export)
+		if (!ShouldExportAsset(Mat))
+		{
+			continue;
+		}
+
+		// Skip materials that were already exported
+		if (DuplicatedMaterials.Contains(Mat))
+		{
+			continue;
+		}
+
+		FString MatPath = AssetsRootPath / Mat->GetName();
+		UPackage* MatPackage = CreatePackage(*MatPath);
+		UMaterialInterface* NewMat = DuplicateObject<UMaterialInterface>(Mat, MatPackage, *Mat->GetName());
+
+		if (NewMat)
+		{
+			DuplicatedMaterials.Emplace(Mat, NewMat);
+
+			TArray<UTexture*> UsedTextures;
+			NewMat->GetUsedTextures(UsedTextures);
+
+			for (UTexture* Tex : UsedTextures)
+			{
+				// Skip null entries and textures that are not in the HLOD package (no need for export)
+				if (!ShouldExportAsset(Tex))
+				{
+					continue;
+				}
+
+				// Skip textures that were already exported
+				if (DuplicatedTextures.Contains(Tex))
+				{
+					continue;
+				}
+
+				FString TexPath = AssetsRootPath / Tex->GetName();
+				UPackage* TexPackage = CreatePackage(*TexPath);
+				UTexture* NewTex = DuplicateObject<UTexture>(Tex, TexPackage, *Tex->GetName());
+				if (NewTex)
+				{
+					DuplicatedTextures.Emplace(Tex, NewTex);
+					OnAssetExported(NewTex);
+				}
+			}
+
+			// Replace all the original textures by their duplicate in the new material
+			FArchiveReplaceObjectRef<UTexture> MeshReplacer(NewMat, DuplicatedTextures);
+
+			OnAssetExported(NewMat);
+		}
+	}
+
+	// Replace all the original materials by their duplicate in the new mesh
+	FArchiveReplaceObjectRef<UMaterialInterface> MeshReplacer(NewMesh, DuplicatedMaterials);
+
+	OnAssetExported(NewMesh);
+
+	OutErrorMessage = TEXT("");
+
+	return ExportedAssets;
 }
 
 #endif // WITH_EDITOR
