@@ -11,7 +11,8 @@ namespace Geometry
 namespace Spline
 {
     
-DEFINE_LOG_CATEGORY_STATIC(LogSpline, Log, All);
+GEOMETRYCORE_API DECLARE_LOG_CATEGORY_EXTERN(LogSpline, Log, All);
+
 /** Helper for static_assert that depends on template parameter */
 template<typename T>
 struct TDependentFalse : std::false_type {};

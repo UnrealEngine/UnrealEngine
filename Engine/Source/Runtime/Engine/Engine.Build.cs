@@ -173,6 +173,7 @@ public class Engine : ModuleRules
 				"XmlParser",
 				"IoStoreOnDemand",
 				"HTTP",
+				"GeometryCore",
 			}
 		);
 

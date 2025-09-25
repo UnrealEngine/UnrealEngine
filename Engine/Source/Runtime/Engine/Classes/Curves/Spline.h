@@ -163,9 +163,9 @@ struct FSpline
 
 private:
 	
-	static inline const FInterpCurveVector PositionCurve;
-	static inline const FInterpCurveQuat RotationCurve;
-	static inline const FInterpCurveVector ScaleCurve;
+	static ENGINE_API const FInterpCurveVector PositionCurve;
+	static ENGINE_API const FInterpCurveQuat RotationCurve;
+	static ENGINE_API const FInterpCurveVector ScaleCurve;
 	
 	// Used for upgrade logic in spline component.
 	// Not ideal, but allows us to automatically populate the proxy

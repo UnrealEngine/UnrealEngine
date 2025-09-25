@@ -16,6 +16,10 @@
 
 using UE::Geometry::FInterval1f;
 
+const FInterpCurveVector FSpline::PositionCurve;
+const FInterpCurveQuat FSpline::RotationCurve;
+const FInterpCurveVector FSpline::ScaleCurve;
+
 namespace UE::Spline
 {
 
