@@ -94055,6 +94055,7 @@
     <File Name="Engine/Content/Slate/Starship/Launcher/PaperAirplane.svg" Hash="f9b8eb40ed57162006718632062cd778d3f1e619" />
     <File Name="Engine/Content/Slate/Starship/Notifications/Throbber.png" Hash="6e60be7cf5d274175856c304d036292f5381d9ec" />
     <File Name="Engine/Content/Slate/Starship/SourceControl/RC_Added.svg" Hash="140483db9af051f5c7ecf11b454755aa047c3fd8" />
+    <File Name="Engine/Content/Slate/Starship/SourceControl/RC_Branch.svg" Hash="0c127ce5d36ecfb0eaef07b73e1cb3d7a437901c" />
     <File Name="Engine/Content/Slate/Starship/SourceControl/RC_BranchModifiedBadge.svg" Hash="9ed069aa08f80410244ac7d2c4a32fbd061223de" />
     <File Name="Engine/Content/Slate/Starship/SourceControl/RC_CheckCircleLine.svg" Hash="db8e0368c1cb518c1ec12e12ac49a4aaaa0d9635" />
     <File Name="Engine/Content/Slate/Starship/SourceControl/RC_CheckIn.svg" Hash="8287253f4598e7422b596299b195945ce84e545a" />
