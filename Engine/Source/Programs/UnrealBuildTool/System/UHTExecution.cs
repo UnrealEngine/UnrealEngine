@@ -1359,7 +1359,7 @@ namespace UnrealBuildTool
 
 						WriteUHTManifest(Makefile, TargetName, ModuleInfoFileName, ExternalDependenciesFile);
 						string ActualTargetName = String.IsNullOrEmpty(TargetName) ? "UE5" : TargetName;
-						Logger.LogInformation("Parsing headers for {ActualTargetName}", ActualTargetName);
+						Logger.LogDebug("Parsing headers for {ActualTargetName}", ActualTargetName);
 
 						// Generate the command line
 						List<string> CmdArgs = [
@@ -1402,7 +1402,7 @@ namespace UnrealBuildTool
 
 						uhtManifestScope.Finish();
 
-						Logger.LogInformation("  Running Internal UnrealHeaderTool {CmdLine}", CmdLine);
+						Logger.LogDebug("  Running Internal UnrealHeaderTool {CmdLine}", CmdLine);
 
 						using var uhtExecute = Timeline.ScopeEvent("UHT");
 

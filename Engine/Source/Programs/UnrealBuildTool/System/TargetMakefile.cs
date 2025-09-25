@@ -223,7 +223,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Additional diagnostic output to print before building this target (toolchain version, etc...)
 		/// </summary>
-		public List<string> Diagnostics = new List<string>();
+		public List<string> Diagnostics;
 
 		/// <summary>
 		/// Any additional information about the build environment which the platform can use to invalidate the makefile

@@ -1033,7 +1033,7 @@ namespace UnrealBuildTool
 			{
 				foreach (string Diagnostic in Makefiles[OutputIndices[0]].Diagnostics)
 				{
-					Logger.LogInformation("{Diagnostic}", Diagnostic);
+					Logger.LogDebug("{Diagnostic}", Diagnostic);
 				}
 			}
 			else
@@ -1042,7 +1042,7 @@ namespace UnrealBuildTool
 				{
 					foreach (string Diagnostic in Makefiles[OutputIndex].Diagnostics)
 					{
-						Logger.LogInformation("{Name}: {Diagnostic}", TargetDescriptors[OutputIndex].Name, Diagnostic);
+						Logger.LogDebug("{Name}: {Diagnostic}", TargetDescriptors[OutputIndex].Name, Diagnostic);
 					}
 				}
 			}

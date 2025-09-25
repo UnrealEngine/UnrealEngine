@@ -796,8 +796,10 @@ namespace UnrealBuildTool.Modes
 				stopwatch.Stop();
 				if (!Session.HasErrors || Session.TotalFilesWritten != 0)
 				{
+					double elapsed = stopwatch.Elapsed.TotalSeconds;
 					string ActualTargetName = Session.Manifest != null ? Session.Manifest.TargetName : "UnknownTarget";
-					Logger.LogInformation("UHT processed {TargetName} in {Time} seconds ({TotalFilesWritten} files written)", ActualTargetName, stopwatch.Elapsed.TotalSeconds, Session.TotalFilesWritten);
+					LogLevel level = elapsed > 5 ? LogLevel.Information : LogLevel.Debug;
+					Logger.Log(level, "UHT processed {TargetName} in {Time} seconds ({TotalFilesWritten} files written)", ActualTargetName, elapsed, Session.TotalFilesWritten);
 				}
 
 				return (int)(Session.HasErrors ? CompilationResult.OtherCompilationError : CompilationResult.Succeeded);
