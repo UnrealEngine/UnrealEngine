@@ -5,6 +5,8 @@
 #include "SCompositeActorPickerTable.h"
 #include "Widgets/SCompoundWidget.h"
 
+struct FSceneOutlinerFilters;
+
 /**
  * Scene Outliner used for picking multiple actors quickly for a composite actor list
  */
@@ -13,6 +15,7 @@ class SCompositeActorPickerSceneOutliner : public SCompoundWidget
 public:
 	SLATE_BEGIN_ARGS(SCompositeActorPickerSceneOutliner) { }
 		SLATE_EVENT(FSimpleDelegate, OnActorListChanged)
+		SLATE_ARGUMENT(TSharedPtr<FSceneOutlinerFilters>, SceneOutlinerFilters)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const FCompositeActorPickerListRef& InActorListRef);

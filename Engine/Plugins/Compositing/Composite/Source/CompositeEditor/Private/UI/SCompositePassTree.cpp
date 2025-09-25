@@ -17,6 +17,8 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Layers/CompositeLayerPlate.h"
 #include "Misc/StringOutputDevice.h"
+#include "Passes/CompositePassDistortion.h"
+#include "Passes/CompositePassMaterial.h"
 #include "Styling/SlateIconFinder.h"
 #include "UObject/Package.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
@@ -148,16 +150,19 @@ private:
 public:
 	DECLARE_DELEGATE(FOnFilterChanged)
 	DECLARE_DELEGATE_OneParam(FOnPassAdded, const UClass* /* InPassClass */)
+	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnFilterNewPassType, const UClass*);
 	
 	SLATE_BEGIN_ARGS(SCompositePassTreeToolbar) {}
 		SLATE_EVENT(FOnFilterChanged, OnFilterChanged)
 		SLATE_EVENT(FOnPassAdded, OnPassAdded)
+		SLATE_EVENT(FOnFilterNewPassType, OnFilterNewPassType)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs)
 	{
 		OnFilterChanged = InArgs._OnFilterChanged;
 		OnPassAdded = InArgs._OnPassAdded;
+		OnFilterNewPassType = InArgs._OnFilterNewPassType;
 
 		TArray<TSharedRef<FFilterBase<FFilterType>>> AllFilters;
 		InitializeFilters(AllFilters);
@@ -353,6 +358,14 @@ private:
 			{
 				continue;
 			}
+
+			if (OnFilterNewPassType.IsBound())
+			{
+				if (OnFilterNewPassType.Execute(BaseLayerType))
+				{
+					continue;
+				}
+			}
 			
 			MenuBuilder.AddMenuEntry(
 				BaseLayerType->GetDisplayNameText(),
@@ -373,6 +386,14 @@ private:
 				if (ShouldSkipClass(ChildLayerType))
 				{
 					continue;
+				}
+
+				if (OnFilterNewPassType.IsBound())
+				{
+					if (OnFilterNewPassType.Execute(BaseLayerType))
+					{
+						continue;
+					}
 				}
 				
 				if (!bHasAddedSeparator)
@@ -466,6 +487,7 @@ private:
 	
 	FOnFilterChanged OnFilterChanged;
 	FOnPassAdded OnPassAdded;
+	FOnFilterNewPassType OnFilterNewPassType;
 };
 
 /** Table row that displays the pass tree item content in the tree view */
@@ -758,6 +780,15 @@ private:
 		FTreeItemPtr DraggedItem = DragDropOp->DraggedItem.Pin();
 		if (DraggedItem->Plate.IsValid())
 		{
+			if (UCompositePassBase* Pass = DraggedItem->GetPass())
+			{
+				// PPM passes can only be added to the Layer passes list
+				if (Pass->GetClass()->IsChildOf<UCompositePassMaterial>() && InTreeItem->PassType != SCompositePassTree::EPassType::Layer)
+				{
+					return TOptional<EItemDropZone>();
+				}
+			}
+			
 			if (!InTreeItem->HasValidPassIndex())
 			{
 				return EItemDropZone::BelowItem;
@@ -849,6 +880,7 @@ void SCompositePassTree::Construct(const FArguments& InArgs, const TWeakObjectPt
 			SAssignNew(Toolbar, SCompositePassTreeToolbar)
 			.OnFilterChanged(this, &SCompositePassTree::OnFilterChanged)
 			.OnPassAdded(this, &SCompositePassTree::OnPassAdded)
+			.OnFilterNewPassType(this, &SCompositePassTree::OnFilterNewPassType)
 		]
 
 		+SVerticalBox::Slot()
@@ -1278,8 +1310,15 @@ void SCompositePassTree::OnPassAdded(const UClass* InPassClass)
 	TArray<FPassTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FPassTreeItemPtr>();
 	if (SelectedItems.IsEmpty())
 	{
-		// If there are no selected items, add the pass to the media passes list
-		SelectedItems.Add(PassTreeItems[0]);
+		// If there are no selected items, add the pass to the media passes list, unless it is a PPM pass, which can only get added to the layers passes list
+		if (InPassClass->IsChildOf<UCompositePassMaterial>())
+		{
+			SelectedItems.Add(PassTreeItems[1]);
+		}
+		else
+		{
+			SelectedItems.Add(PassTreeItems[0]);
+		}
 	}
 
 	// Item after which the new pass will get added
@@ -1289,6 +1328,12 @@ void SCompositePassTree::OnPassAdded(const UClass* InPassClass)
 		return;
 	}
 
+	// Post-process material pass can only be added to the Layer passes list
+	if (InPassClass->IsChildOf<UCompositePassMaterial>() && AnchorItem->PassType != EPassType::Layer)
+	{
+		return;
+	}
+	
 	FScopedTransaction AddPassTransaction(LOCTEXT("AddPassTransaction", "Add Pass"));
 	AnchorItem->Plate->Modify();
 	
@@ -1316,6 +1361,29 @@ void SCompositePassTree::OnPassAdded(const UClass* InPassClass)
 		TreeView->ClearSelection();
 		TreeView->SetItemSelection(PassToSelect, true);
 	}
+}
+
+bool SCompositePassTree::OnFilterNewPassType(const UClass* InPassType) const
+{
+	// Filter out Distortion passes as those are implicitly added when there is a lens file on the composite actor camera
+	if (InPassType->IsChildOf<UCompositePassDistortion>())
+	{
+		return true;
+	}
+
+	TArray<FPassTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FPassTreeItemPtr>();
+	const bool bLayerPassesSelected = SelectedItems.IsEmpty() || SelectedItems.ContainsByPredicate([](const FPassTreeItemPtr& InSelectedItem)
+	{
+		return InSelectedItem->PassType == EPassType::Layer;
+	});
+
+	// Post-process material pass can only be added to the Layer passes list
+	if (!bLayerPassesSelected && InPassType->IsChildOf<UCompositePassMaterial>())
+	{
+		return true;
+	}
+	
+	return false;
 }
 
 FText SCompositePassTree::GetFilterStatusText() const

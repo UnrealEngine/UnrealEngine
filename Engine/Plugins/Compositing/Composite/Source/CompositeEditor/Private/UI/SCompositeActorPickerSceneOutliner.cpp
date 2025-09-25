@@ -119,6 +119,7 @@ void SCompositeActorPickerSceneOutliner::Construct(const FArguments& InArgs, con
 		InitOptions.bShowSearchBox = true;
 		InitOptions.bShowCreateNewFolder = false;
 		InitOptions.bFocusSearchBoxWhenOpened = true;
+		InitOptions.Filters = InArgs._SceneOutlinerFilters;
 
 		InitOptions.ColumnMap.Add(FCompositeActorPickerSelectedColumn::GetID(), FSceneOutlinerColumnInfo(
 			ESceneOutlinerColumnVisibility::Visible,
