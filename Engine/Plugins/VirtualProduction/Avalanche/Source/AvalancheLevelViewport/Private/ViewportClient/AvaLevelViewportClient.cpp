@@ -827,9 +827,9 @@ void FAvaLevelViewportClient::OnMapChanged(UWorld* InWorld, EMapChangeType InCha
 			{
 				PostProcessManager->LoadPostProcessInfo();
 			}
+			LoadActiveCameraComponent();
 			break;
 		}
-
 		default:
 			// Do nothing
 			break;
