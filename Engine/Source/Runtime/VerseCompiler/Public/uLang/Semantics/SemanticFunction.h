@@ -84,11 +84,11 @@ public:
 
     const CFunctionType* _NegativeType = nullptr;
 
-    /// Function whose type has a more precise result than `this` function for
-    /// a given parameter type.  If both `this` function and
-    /// `_LowerIdenticalFunction` are in the same overload set,
+    /// Functions whose types have a more precise result than `this` function
+    /// for a given parameter type.  If both `this` function and
+    /// any of `_LowerIdenticalFunctions` are in the same overload set,
     /// `this` function should removed from the set.
-    const CFunction* _LowerIdenticalFunction = nullptr;
+    TArray<const CFunction*> _LowerIdenticalFunctions;
 
     UE_API CFunction(const int32_t Index, const CSymbol& FunctionName, CScope& EnclosingScope);
 

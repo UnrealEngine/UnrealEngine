@@ -483,12 +483,12 @@ public:
     CFunction* _ArrayAddAssignOp{nullptr};
     CFunction* _ArrayLength{nullptr};
     CFunction* _ArrayCallOp{nullptr};
-    CFunction* _ArrayRefCallOp{nullptr};
-
-    CFunction* _MapRefCallOp0{nullptr};
+    CFunction* _ArrayRefCallOp0{nullptr};
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-    CFunction* _MapRefCallOp1{nullptr};
+    CFunction* _ArrayRefCallOp1{nullptr};
 #endif
+
+    CFunction* _MapRefCallOp{nullptr};
     CFunction* _MapLength{nullptr};
     CFunction* _MapConcatenateMaps{nullptr};
 

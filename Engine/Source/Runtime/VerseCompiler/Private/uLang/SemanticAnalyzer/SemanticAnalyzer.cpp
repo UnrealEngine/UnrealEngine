@@ -13547,7 +13547,14 @@ private:
             }
         }
         ResolvedOverloads.RemoveAllSwap([&](const SOverload& ResolvedOverload) {
-            return OverloadSet.Contains(ResolvedOverload._Definition->_LowerIdenticalFunction);
+            for (const CFunction* LowerIdenticalFunction : ResolvedOverload._Definition->_LowerIdenticalFunctions)
+            {
+                if (OverloadSet.Contains(LowerIdenticalFunction))
+                {
+                    return true;
+                }
+            }
+            return false;
         });
     }
 

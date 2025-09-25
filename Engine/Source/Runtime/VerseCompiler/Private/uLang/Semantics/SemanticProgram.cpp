@@ -1355,26 +1355,58 @@ void CSemanticProgram::PopulateCoreAPI()
     }
 
     {
-        _ArrayRefCallOp = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameCall);
-        TSRef<CTypeVariable> ElementType = _ArrayRefCallOp->CreateTypeVariable(
+        // tuple(ref([]t, []u), int) -> ref(t, u)
+        _ArrayRefCallOp0 = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameCall);
+        TSRef<CTypeVariable> ElementNegativeType = _ArrayRefCallOp0->CreateTypeVariable(
             _Symbols->AddChecked("t"),
             _typeType,
             _typeType);
-        CArrayType& ArrayType = GetOrCreateArrayType(ElementType.Get());
-        CReferenceType& ArrayReferenceType = GetOrCreateReferenceType(&ArrayType, &ArrayType);
+        TSRef<CTypeVariable> ElementPositiveType = _ArrayRefCallOp0->CreateTypeVariable(
+            _Symbols->AddChecked("u"),
+            _typeType,
+            _typeType);
+        CArrayType& ArrayNegativeType = GetOrCreateArrayType(ElementNegativeType.Get());
+        CArrayType& ArrayPositiveType = GetOrCreateArrayType(ElementPositiveType.Get());
+        CReferenceType& ArrayReferenceType = GetOrCreateReferenceType(&ArrayNegativeType, &ArrayPositiveType);
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
             GetOrCreateTupleType({&ArrayReferenceType, _intType}),
-            GetOrCreateReferenceType(ElementType.Get(), ElementType.Get()),
+            GetOrCreateReferenceType(ElementNegativeType.Get(), ElementPositiveType.Get()),
             ConvergesReadsDecidesPredictsEffectSet,
-            {ElementType.Get()},
+            {ElementNegativeType.Get(), ElementPositiveType.Get()},
             true);
-        _ArrayRefCallOp->_NegativeType = &FunctionType;
-        _ArrayRefCallOp->_Signature = SSignature(FunctionType, {
-            _ArrayRefCallOp->CreateDataDefinition(_Symbols->AddChecked("Array"), &ArrayReferenceType),
-            _ArrayRefCallOp->CreateDataDefinition(_Symbols->AddChecked("Index"), _intType)});
-        _ArrayRefCallOp->SetAccessLevel({SAccessLevel::EKind::Public});
-        _ArrayRefCallOp->AddAttributeClass(_intrinsicClass);
+        _ArrayRefCallOp0->_NegativeType = &FunctionType;
+        _ArrayRefCallOp0->_Signature = SSignature(FunctionType, {
+            _ArrayRefCallOp0->CreateDataDefinition(_Symbols->AddChecked("Array"), &ArrayReferenceType),
+            _ArrayRefCallOp0->CreateDataDefinition(_Symbols->AddChecked("Index"), _intType)});
+        _ArrayRefCallOp0->SetAccessLevel({SAccessLevel::EKind::Public});
+        _ArrayRefCallOp0->AddAttributeClass(_intrinsicClass);
     }
+
+#if WITH_VERSE_VM || defined(__INTELLISENSE__)
+    {
+        // tuple(ref(false, []u), comparable) -> ref(false, u)
+        _ArrayRefCallOp1 = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameCall);
+        TSRef<CTypeVariable> ElementPositiveType = _ArrayRefCallOp1->CreateTypeVariable(
+            _Symbols->AddChecked("u"),
+            _typeType,
+            _typeType);
+        CArrayType& ArrayPositiveType = GetOrCreateArrayType(ElementPositiveType.Get());
+        CReferenceType& ArrayReferenceType = GetOrCreateReferenceType(&_falseType, &ArrayPositiveType);
+        const CFunctionType& FunctionType = GetOrCreateFunctionType(
+            GetOrCreateTupleType({&ArrayReferenceType, _intType}),
+            GetOrCreateReferenceType(&_falseType, ElementPositiveType.Get()),
+            ConvergesReadsDecidesPredictsEffectSet,
+            {ElementPositiveType.Get()},
+            true);
+        _ArrayRefCallOp1->_NegativeType = &FunctionType;
+        _ArrayRefCallOp1->_Signature = SSignature(FunctionType, {
+            _ArrayRefCallOp1->CreateDataDefinition(_Symbols->AddChecked("Array"), &ArrayReferenceType),
+            _ArrayRefCallOp1->CreateDataDefinition(_Symbols->AddChecked("Index"), _intType)});
+        _ArrayRefCallOp1->SetAccessLevel({SAccessLevel::EKind::Public});
+        _ArrayRefCallOp1->AddAttributeClass(_intrinsicClass);
+        _ArrayRefCallOp1->_LowerIdenticalFunctions.Emplace(_ArrayRefCallOp0);
+    }
+#endif
 
     CTypeType& ComparableSubtypeType = GetOrCreateTypeType(&_falseType, &_comparableType);
 
@@ -1383,16 +1415,16 @@ void CSemanticProgram::PopulateCoreAPI()
     //
     {
         // tuple(ref([t]u, [comparable]v), t) -> ref(u, v)
-        _MapRefCallOp0 = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameCall);
-        TSRef<CTypeVariable> KeyType = _MapRefCallOp0->CreateTypeVariable(
+        _MapRefCallOp = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameCall);
+        TSRef<CTypeVariable> KeyType = _MapRefCallOp->CreateTypeVariable(
             _Symbols->AddChecked("t"),
             &ComparableSubtypeType,
             &ComparableSubtypeType);
-        TSRef<CTypeVariable> ValueNegativeType = _MapRefCallOp0->CreateTypeVariable(
+        TSRef<CTypeVariable> ValueNegativeType = _MapRefCallOp->CreateTypeVariable(
             _Symbols->AddChecked("u"),
             _typeType,
             _typeType);
-        TSRef<CTypeVariable> ValuePositiveType = _MapRefCallOp0->CreateTypeVariable(
+        TSRef<CTypeVariable> ValuePositiveType = _MapRefCallOp->CreateTypeVariable(
             _Symbols->AddChecked("v"),
             _typeType,
             _typeType);
@@ -1405,42 +1437,14 @@ void CSemanticProgram::PopulateCoreAPI()
             ConvergesReadsDecidesPredictsEffectSet,
             {KeyType.Get(), ValueNegativeType.Get(), ValuePositiveType.Get()},
             true);
-        _MapRefCallOp0->_NegativeType = &FunctionType;
-        _MapRefCallOp0->_Signature = SSignature(FunctionType, {
-            _MapRefCallOp0->CreateDataDefinition(_Symbols->AddChecked("Map"), &MapReferenceType),
-            _MapRefCallOp0->CreateDataDefinition(_Symbols->AddChecked("Key"), KeyType.Get())
+        _MapRefCallOp->_NegativeType = &FunctionType;
+        _MapRefCallOp->_Signature = SSignature(FunctionType, {
+            _MapRefCallOp->CreateDataDefinition(_Symbols->AddChecked("Map"), &MapReferenceType),
+            _MapRefCallOp->CreateDataDefinition(_Symbols->AddChecked("Key"), KeyType.Get())
         });
-        _MapRefCallOp0->SetAccessLevel({SAccessLevel::EKind::Public});
-        _MapRefCallOp0->AddAttributeClass(_intrinsicClass);
+        _MapRefCallOp->SetAccessLevel({SAccessLevel::EKind::Public});
+        _MapRefCallOp->AddAttributeClass(_intrinsicClass);
     }
-
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-    {
-        // tuple(ref([false]false, [comparable]v), comparable) -> ref(false, v)
-        _MapRefCallOp1 = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameCall);
-        TSRef<CTypeVariable> ValuePositiveType = _MapRefCallOp1->CreateTypeVariable(
-            _Symbols->AddChecked("v"),
-            _typeType,
-            _typeType);
-        CMapType& MapNegativeType = GetOrCreateMapType(&_falseType, &_falseType);
-        CMapType& MapPositiveType = GetOrCreateMapType(&_comparableType, ValuePositiveType.Get());
-        CReferenceType& MapReferenceType = GetOrCreateReferenceType(&MapNegativeType, &MapPositiveType);
-        const CFunctionType& FunctionType = GetOrCreateFunctionType(
-            GetOrCreateTupleType({&MapReferenceType, &_comparableType}),
-            GetOrCreateReferenceType(&_falseType, ValuePositiveType.Get()),
-            ConvergesReadsDecidesPredictsEffectSet,
-            {ValuePositiveType.Get()},
-            true);
-        _MapRefCallOp1->_NegativeType = &FunctionType;
-        _MapRefCallOp1->_Signature = SSignature(FunctionType, {
-            _MapRefCallOp1->CreateDataDefinition(_Symbols->AddChecked("Map"), &MapReferenceType),
-            _MapRefCallOp1->CreateDataDefinition(_Symbols->AddChecked("Key"), &_comparableType)
-        });
-        _MapRefCallOp1->SetAccessLevel({SAccessLevel::EKind::Public});
-        _MapRefCallOp1->AddAttributeClass(_intrinsicClass);
-        _MapRefCallOp1->_LowerIdenticalFunction = _MapRefCallOp0;
-    }
-#endif
 
     {
         _MapLength = CreateIntrinsicFunction(
@@ -1546,15 +1550,14 @@ void CSemanticProgram::PopulateCoreAPI()
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
     {
-        // tuple(ref(weak_map(false, false), weak_map(comparable, v)), comparable) -> ref(false, v)
+        // tuple(ref(false, weak_map(comparable, v)), comparable) -> ref(false, v)
         _WeakMapRefCallOp1 = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameCall);
         TSRef<CTypeVariable> ValuePositiveType = _WeakMapRefCallOp1->CreateTypeVariable(
             _Symbols->AddChecked("v"),
             _typeType,
             _typeType);
-        CMapType& WeakMapNegativeType = GetOrCreateWeakMapType(_falseType, _falseType);
         CMapType& WeakMapPositiveType = GetOrCreateWeakMapType(_comparableType, *ValuePositiveType);
-        CReferenceType& WeakMapReferenceType = GetOrCreateReferenceType(&WeakMapNegativeType, &WeakMapPositiveType);
+        CReferenceType& WeakMapReferenceType = GetOrCreateReferenceType(&_falseType, &WeakMapPositiveType);
         const CFunctionType& FunctionType = GetOrCreateFunctionType(
             GetOrCreateTupleType({&WeakMapReferenceType, &_comparableType}),
             GetOrCreateReferenceType(&_falseType, ValuePositiveType.Get()),
@@ -1568,7 +1571,8 @@ void CSemanticProgram::PopulateCoreAPI()
         });
         _WeakMapRefCallOp1->SetAccessLevel({ SAccessLevel::EKind::Public });
         _WeakMapRefCallOp1->AddAttributeClass(_intrinsicClass);
-        _WeakMapRefCallOp1->_LowerIdenticalFunction = _WeakMapRefCallOp0;
+        _WeakMapRefCallOp1->_LowerIdenticalFunctions.Emplace(_MapRefCallOp);
+        _WeakMapRefCallOp1->_LowerIdenticalFunctions.Emplace(_WeakMapRefCallOp0);
     }
 #endif
 
