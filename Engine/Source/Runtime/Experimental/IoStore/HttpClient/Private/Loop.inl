@@ -1162,9 +1162,9 @@ uint32 FEventLoop::FImpl::Tick(int32 PollTimeoutMs)
 		PrevFreeSlots += ReturnedSlots;
 	}
 
-	if (CancelsLoad)
+	if (uint32 Mask = CancelsLoad | ReturnedSlots; Mask)
 	{
-		Cancels.fetch_and(~CancelsLoad, std::memory_order_relaxed);
+		Cancels.fetch_and(~Mask, std::memory_order_relaxed);
 	}
 
 	return BusyCount + BusyBias;
