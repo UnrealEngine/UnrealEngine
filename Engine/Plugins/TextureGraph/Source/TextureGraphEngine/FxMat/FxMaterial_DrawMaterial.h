@@ -106,6 +106,11 @@ public:
 
 	FSceneView* CreateSceneView(UTextureRenderTarget2D* RenderTarget, const FIntPoint& TargetSizeXY);
 
+	bool HasVirtualTextureFeedback(FMaterial const& RenderMaterial, EShaderPlatform ShaderPlatform) const;
+	int32 GetVirtualTextureWarmupFrames() const;
+	void VirtualTextureFeedbackBegin(FRDGBuilder& GraphBuilder, FIntPoint TargetSize, ERHIFeatureLevel::Type FeatureLevel) const;
+	void VirtualTextureFeedbackEnd(FRDGBuilder& GraphBuilder) const;
+	void VirtualTextureFeedbackSync(FRHICommandListImmediate& RHICmdList, ERHIFeatureLevel::Type FeatureLevel) const;
 
 	static bool ValidateMaterialShaderMap(UMaterial* InMaterial, FShaderType* InPixelShaderType);
 };
@@ -115,6 +120,11 @@ class FxMaterial_DrawMaterial : public FxMaterial_DrawMaterialBase
 {
 public:
 
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(VSH_Type::FParameters, VS)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FSH_Type::FParameters, PS)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
 
 
 	// type name for the permutation domain
@@ -165,57 +175,75 @@ public:
 
 	void MyBlit(FRHICommandListImmediate& RHI, UTextureRenderTarget2D* RenderTarget, FRHITexture* Target, const RenderMesh* MeshObj, int32 TargetId, FGraphicsPipelineStateInitializer* InPSO = nullptr)
 	{
+		const ERHIFeatureLevel::Type FeatureLevel = GMaxRHIFeatureLevel;
+
 		BindTexturesForBlitting();
-
-		// Make a Scene view for this pass
-		FSceneView* SceneView = CreateSceneView(RenderTarget, Target->GetSizeXY());
-
-		//const typename FSH_Type::FParameters* params = reinterpret_cast<typename FSH_Type::FParameters*>(params_);
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_ShaderPlugin_PixelShader); // Used to gather CPU profiling data for the UE4 session frontend
-		SCOPED_DRAW_EVENT(RHI, ShaderPlugin_Pixel); // Used to profile GPU activity and add metadata to be consumed by for example RenderDoc
-
 
 		// Pixel shader combined with Material
 		const FMaterialRenderProxy* MaterialProxy = Material->GetRenderProxy();
-		MaterialProxy->UpdateUniformExpressionCacheIfNeeded(SceneView->GetFeatureLevel());
+		MaterialProxy->UpdateUniformExpressionCacheIfNeeded(FeatureLevel);
 		FMaterialRenderProxy::UpdateDeferredCachedUniformExpressions();
-		GetRendererModule().RequestVirtualTextureTiles(MaterialProxy, Target->GetSizeXY(), SceneView->GetFeatureLevel());
-		GetRendererModule().LoadPendingVirtualTextureTiles(RHI, SceneView->GetFeatureLevel());
 
-		const FMaterial& RenderMaterial = MaterialProxy->GetMaterialWithFallback(SceneView->GetFeatureLevel(), MaterialProxy);
+		const FMaterial& RenderMaterial = MaterialProxy->GetMaterialWithFallback(FeatureLevel, MaterialProxy);
 		const FMaterialShaderMap* const MaterialShaderMap = RenderMaterial.GetRenderingThreadShaderMap();
 
 		TShaderRef<VSH_Type> VertexShader = MaterialShaderMap->GetShader<VSH_Type>();
-		FRHIVertexShader* RHIVertexShader = VertexShader.GetVertexShader();
 		TShaderRef<FSH_Type> PixelShader = MaterialShaderMap->GetShader<FSH_Type>();
-		FRHIPixelShader* RHIPixelShader = PixelShader.GetPixelShader();
 
-		// Target render target needs to transition to RTV for rendering
-		RHI.Transition(FRHITransitionInfo(Target, ERHIAccess::Unknown, ERHIAccess::RTV));
+		const bool bUseVirtualTexturing = HasVirtualTextureFeedback(RenderMaterial, GMaxRHIShaderPlatform);
+		const int32 RenderCount = bUseVirtualTexturing ? GetVirtualTextureWarmupFrames() : 1;
 
-		FRHIRenderPassInfo passInfo(Target, ERenderTargetActions::Clear_Store);
-		RHI.BeginRenderPass(passInfo, TEXT("FxMaterial_UMaterial"));
+		QUICK_SCOPE_CYCLE_COUNTER(STAT_ShaderPlugin_PixelShader); // Used to gather CPU profiling data for the session frontend
+		SCOPED_DRAW_EVENT(RHI, ShaderPlugin_Pixel); // Used to profile GPU activity and add metadata to be consumed by for example RenderDoc
 
-	
-		// Set the graphic pipeline state.
-		FGraphicsPipelineStateInitializer PSO;
-		
-		InitPSO_Default(PSO, RHIVertexShader, RHIPixelShader);
+		for (int32 RenderIndex = 0; RenderIndex < RenderCount; ++RenderIndex)
+		{
+			FRDGBuilder GraphBuilder(RHI);
+			FRDGTextureRef TargetRDG = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Target, TEXT("FxMaterial_Target")));
 
-		RHI.ApplyCachedRenderTargets(PSO);
+			// Call VirtualTextureFeedbackBegin() before CreateSceneView() so that we have feedback buffer ready for creation of scene uniform buffer.
+			if (bUseVirtualTexturing)
+			{
+				VirtualTextureFeedbackBegin(GraphBuilder, Target->GetSizeXY(), FeatureLevel);
+			}
 
-		SetGraphicsPipelineState(RHI, PSO, 0);
+			FSceneView* SceneView = CreateSceneView(RenderTarget, Target->GetSizeXY());
 
-		SetShaderParametersMixedVS(RHI, VertexShader, VSHParams, *SceneView);
-		SetShaderParametersMixedPS(RHI, PixelShader, FSHParams, *SceneView, MaterialProxy, RenderMaterial);
+			auto* PassParameters = GraphBuilder.AllocParameters<FParameters>();
+			PassParameters->VS = VSHParams;
+			PassParameters->PS = FSHParams;
+			PassParameters->RenderTargets[0] = FRenderTargetBinding(TargetRDG, ERenderTargetLoadAction::EClear);
 
-		RHI.SetStreamSource(0, GQuadBuffer.VertexBufferRHI, 0);
-		RHI.DrawPrimitive(0, 2, 1);
+			GraphBuilder.AddPass(
+				RDG_EVENT_NAME("FxMaterial (TargetId: %d, RenderIndex: %d)", TargetId, RenderIndex),
+				PassParameters,
+				ERDGPassFlags::Raster,
+				[&](FRHICommandList& RHICmdList)
+			{
+				FGraphicsPipelineStateInitializer PSO;
+				InitPSO_Default(PSO, VertexShader.GetVertexShader(), PixelShader.GetPixelShader());
+				RHICmdList.ApplyCachedRenderTargets(PSO);
+				SetGraphicsPipelineState(RHICmdList, PSO, 0);
 
-		RHI.EndRenderPass();
+				SetShaderParametersMixedVS(RHICmdList, VertexShader, PassParameters->VS, *SceneView);
+				SetShaderParametersMixedPS(RHICmdList, PixelShader, PassParameters->PS, *SceneView, MaterialProxy, RenderMaterial);
 
-		// Target render target has been rendered, transition to the default SRV state for read
-		RHI.Transition(FRHITransitionInfo(Target, ERHIAccess::RTV, ERHIAccess::SRVMask));
+				RHICmdList.SetStreamSource(0, GQuadBuffer.VertexBufferRHI, 0);
+				RHICmdList.DrawPrimitive(0, 2, 1);
+			});
+
+			if (bUseVirtualTexturing)
+			{
+				VirtualTextureFeedbackEnd(GraphBuilder);
+			}
+
+			GraphBuilder.Execute();
+
+			if (bUseVirtualTexturing)
+			{
+				VirtualTextureFeedbackSync(RHI, FeatureLevel);
+			}
+		}
 	}
 
 	static bool ValidateMaterial(UMaterialInterface* InMaterial)

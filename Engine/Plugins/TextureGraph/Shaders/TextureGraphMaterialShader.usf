@@ -42,7 +42,10 @@ void TextureGraphMaterialShaderPS(
 
 	ResolvedView = ResolveView();
 	FMaterialPixelParameters MaterialParameters = MakeInitializedMaterialPixelParameters();
-	FPixelMaterialInputs PixelMaterialInputs;
+
+#if MATERIAL_VIRTUALTEXTURE_FEEDBACK
+	InitializeVirtualTextureFeedback(MaterialParameters.VirtualTextureFeedback);
+#endif
 
 	float2 ViewportUV = InUV;
 
@@ -57,6 +60,7 @@ void TextureGraphMaterialShaderPS(
 	SvPosition.z = max(SvPosition.z, 1e-18);
 
 	// fill out other related material parameters
+	FPixelMaterialInputs PixelMaterialInputs;
 	CalcMaterialParametersPost(MaterialParameters, PixelMaterialInputs, SvPosition, true);
 	
 	// Extract the value we want to represent
@@ -97,6 +101,14 @@ void TextureGraphMaterialShaderPS(
 		MaterialParameters.WorldPosition_CamRelative,
 		0.0f // Curvature
 	);
+
+#if MATERIAL_VIRTUALTEXTURE_FEEDBACK
+	FinalizeVirtualTextureFeedback(
+		MaterialParameters.VirtualTextureFeedback,
+		MaterialParameters.SvPosition,
+		View.VTFeedbackBuffer
+	);
+#endif
 	
 	MatBaseColor = Export.BaseColor;
 	MatMetallic = Export.Metallic;
@@ -133,5 +145,3 @@ void TextureGraphMaterialShaderPS(
 
 	OutColor = float4(Color, 1.0);
 }
-
-

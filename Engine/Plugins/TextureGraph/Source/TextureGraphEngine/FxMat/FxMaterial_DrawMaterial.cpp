@@ -1,12 +1,28 @@
 // Copyright Epic Games, Inc. All Rights Reserved
 #include "FxMaterial_DrawMaterial.h"
+
+#include "EngineModule.h"
 #include "SceneView.h"
+#include "VT/VirtualTextureFeedbackResource.h"
 
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FTextureGraphMaterialShaderVS, TEXT("/Plugin/TextureGraph/TextureGraphMaterialShader.usf"), TEXT("TextureGraphMaterialShaderVS"), SF_Vertex);
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FTextureGraphMaterialShaderPS, TEXT("/Plugin/TextureGraph/TextureGraphMaterialShader.usf"), TEXT("TextureGraphMaterialShaderPS"), SF_Pixel);
 
 FName FTextureGraphMaterialShaderPS::PSCONTROL_ARG = TEXT("PSControl");
 
+static int32 GVirtualTextureWarmupFrames = 8;
+static FAutoConsoleVariableRef CVarVirtualTextureWarmupFrames(
+	TEXT("TG.VirtualTexture.WarmupFrames"),
+	GVirtualTextureWarmupFrames,
+	TEXT("Number of warmup render frames when sampling from virtual textures."),
+	ECVF_RenderThreadSafe);
+
+static int32 GVirtualTextureFeedbackFactor = 16;
+static FAutoConsoleVariableRef CVarVirtualTextureFeedbackFactor(
+	TEXT("TG.VirtualTexture.FeedbackFactor"),
+	GVirtualTextureFeedbackFactor,
+	TEXT("Texel size of tile used to generate one item of virtual texture feedback."),
+	ECVF_RenderThreadSafe);
 
 FSceneView* FxMaterial_DrawMaterialBase::CreateSceneView(UTextureRenderTarget2D* RenderTarget, const FIntPoint& TargetSizeXY)
 {
@@ -74,6 +90,13 @@ FSceneView* FxMaterial_DrawMaterialBase::CreateSceneView(UTextureRenderTarget2D*
 
 		ViewUniformShaderParameters.MobilePreviewMode = 0.0f;
 
+		// Setup virtual texture feedback.
+		// Use a local static frame counter to vary feedback location independent of global render frame count.
+		static uint32 FrameIndex = 0;
+		VirtualTexture::FFeedbackShaderParams VirtualTextureFeedbackShaderParams;
+		VirtualTexture::GetFeedbackShaderParams(FrameIndex++, GVirtualTextureFeedbackFactor, VirtualTextureFeedbackShaderParams);
+		VirtualTexture::UpdateViewUniformShaderParameters(VirtualTextureFeedbackShaderParams, ViewUniformShaderParameters);
+
 		{
 			QUICK_SCOPE_CYCLE_COUNTER(STAT_Slate_CreateViewUniformBufferImmediate);
 			View->ViewUniformBuffer = TUniformBufferRef<FViewUniformShaderParameters>::CreateUniformBufferImmediate(ViewUniformShaderParameters, UniformBuffer_SingleFrame);
@@ -83,9 +106,37 @@ FSceneView* FxMaterial_DrawMaterialBase::CreateSceneView(UTextureRenderTarget2D*
 	return View;
 }
 
+bool FxMaterial_DrawMaterialBase::HasVirtualTextureFeedback(FMaterial const& RenderMaterial, EShaderPlatform ShaderPlatform) const
+{
+	// todo: Would be better if there was a bGeneratesVirtualTextureFeedback flag on the cached material data, since it
+	// is possible to have virtual texture samples that don't generate feedback.
+	return UseVirtualTexturing(ShaderPlatform) && !RenderMaterial.GetUniformVirtualTextureExpressions().IsEmpty();
+}
 
- bool FxMaterial_DrawMaterialBase::ValidateMaterialShaderMap(UMaterial * InMaterial, FShaderType* InPixelShaderType)
- {
+int32 FxMaterial_DrawMaterialBase::GetVirtualTextureWarmupFrames() const
+{
+	return FMath::Max(GVirtualTextureWarmupFrames, 1);
+}
+
+void FxMaterial_DrawMaterialBase::VirtualTextureFeedbackBegin(FRDGBuilder& GraphBuilder, FIntPoint TargetSize, ERHIFeatureLevel::Type FeatureLevel) const
+{
+	VirtualTexture::BeginFeedback(GraphBuilder, TargetSize, GVirtualTextureFeedbackFactor, /*bInExtendFeedbackForDebug*/false, FeatureLevel);
+}
+
+void FxMaterial_DrawMaterialBase::VirtualTextureFeedbackEnd(FRDGBuilder& GraphBuilder) const
+{
+	VirtualTexture::EndFeedback(GraphBuilder);
+}
+
+void FxMaterial_DrawMaterialBase::VirtualTextureFeedbackSync(FRHICommandListImmediate& RHICmdList, ERHIFeatureLevel::Type FeatureLevel) const
+{
+	// Need a flush before we can read back the virtual texture feedback buffer.
+	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+	GetRendererModule().SyncVirtualTextureUpdates(RHICmdList, FeatureLevel);
+}
+
+bool FxMaterial_DrawMaterialBase::ValidateMaterialShaderMap(UMaterial * InMaterial, FShaderType* InPixelShaderType)
+{
 	// Pixel shader combined with Material
 	const FMaterialRenderProxy* MaterialProxy = InMaterial->GetRenderProxy();
 
