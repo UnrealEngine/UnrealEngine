@@ -713,7 +713,7 @@ static AlignmentArrangeResult AlignChild(EFlowDirection InLayoutFlow, float Allo
 	case HAlign_Left: // same as Align_Top
 		return AlignmentArrangeResult(MarginPre, ChildSize);
 	case HAlign_Center:
-		return AlignmentArrangeResult(MarginPre + (FMath::Max((AllottedSize - TotalMargin - ChildSize), 0.f) / 2.0f), ChildSize);
+		return AlignmentArrangeResult(( AllottedSize - ChildSize ) / 2.0f + MarginPre - MarginPost, ChildSize);
 	case HAlign_Right: // same as Align_Bottom		
 		return AlignmentArrangeResult(AllottedSize - ChildSize - MarginPost, ChildSize);
 	}
