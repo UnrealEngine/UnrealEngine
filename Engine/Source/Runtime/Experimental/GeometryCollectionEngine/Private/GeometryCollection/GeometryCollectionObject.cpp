@@ -254,6 +254,12 @@ const FTransform3f& FGeometryCollectionProxyMeshData::GetMeshTransform(int32 Mes
 	return FTransform3f::Identity;
 }
 
+void FGeometryCollectionProxyMeshData::Reset()
+{
+	ProxyMeshes.Reset();
+	MeshTransforms.Reset();
+	MeshOverrideMaterials.Reset();
+}
 
 void FillSharedSimulationSizeSpecificData(FSharedSimulationSizeSpecificData& ToData, const FGeometryCollectionSizeSpecificData& FromData)
 {
@@ -1543,8 +1549,7 @@ void  UGeometryCollection::PropagateTransformUpdateToComponents() const
 
 void UGeometryCollection::SetRootProxiesFromGeometrySources()
 {
-	RootProxyData.ProxyMeshes.Reset();
-	RootProxyData.MeshTransforms.Reset();
+	RootProxyData.Reset();
 
 	// make sure the root index is properly cached
 	if (RootIndex == INDEX_NONE)
@@ -1567,6 +1572,9 @@ void UGeometryCollection::SetRootProxiesFromGeometrySources()
 
 			const FTransform3f MeshTransform = FTransform3f(Source.LocalTransform).GetRelativeTransform(RootTransform);
 			RootProxyData.MeshTransforms.Add(MeshTransform);
+
+			FGeometryCollectionProxyMeshMaterials& MeshMaterials = RootProxyData.MeshOverrideMaterials.AddDefaulted_GetRef();
+			MeshMaterials.Materials = Source.SourceMaterial;
 		}
 	}
 }
