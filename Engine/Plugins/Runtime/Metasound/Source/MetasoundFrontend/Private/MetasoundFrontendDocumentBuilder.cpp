@@ -881,7 +881,7 @@ void FMetaSoundFrontendDocumentBuilder::AddEdge(FMetasoundFrontendEdge&& InNewEd
 	FMetasoundFrontendGraph& Graph = Document.RootGraph.FindGraphChecked(PageID);
 	Graph.Edges.Add(MoveTemp(InNewEdge));
 	const int32 NewIndex = Graph.Edges.Num() - 1;
-	DocumentDelegates->FindEdgeDelegatesChecked(PageID).OnEdgeAdded.Broadcast(NewIndex);
+	DocumentDelegates->FindGraphDelegatesChecked(PageID).EdgeDelegates.OnEdgeAdded.Broadcast(NewIndex);
 }
 
 bool FMetaSoundFrontendDocumentBuilder::AddNamedEdges(const TSet<Metasound::Frontend::FNamedEdge>& EdgesToMake, TArray<const FMetasoundFrontendEdge*>* OutNewEdges, bool bReplaceExistingConnections, const FGuid* InPageID)
@@ -1963,7 +1963,7 @@ FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddNodeInternal(const
 		// Update document builder cache
 		const int32 NewIndex = Nodes.Num() - 1;
 		const IDocumentGraphNodeCache& NodeCache = DocumentCache->GetNodeCache(InPageID);
-		DocumentDelegates->FindNodeDelegatesChecked(InPageID).OnNodeAdded.Broadcast(NewIndex);
+		DocumentDelegates->FindGraphDelegatesChecked(InPageID).NodeDelegates.OnNodeAdded.Broadcast(NewIndex);
 
 		if (NewNodeIndex)
 		{
@@ -2349,7 +2349,7 @@ bool FMetaSoundFrontendDocumentBuilder::ConformGraphInputNodeToClass(const FMeta
 				{
 					TArray<FMetasoundFrontendNode>& Nodes = Graph.Nodes;
 					FMetasoundFrontendNode& Node = Nodes[*NodeIndexPtr];
-					FNodeModifyDelegates& NodeDelegates = DocumentDelegates->FindNodeDelegatesChecked(Graph.PageID);
+					FNodeModifyDelegates& NodeDelegates = DocumentDelegates->FindGraphDelegatesChecked(Graph.PageID).NodeDelegates;
 					const int32 RemovalIndex = *NodeIndexPtr; // Have to cache as next delegate broadcast invalidates index pointer
 					NodeDelegates.OnRemoveSwappingNode.Broadcast(RemovalIndex, Nodes.Num() - 1);
 					FMetasoundFrontendNode NewNode = MoveTemp(Node);
@@ -2407,7 +2407,7 @@ bool FMetaSoundFrontendDocumentBuilder::ConformGraphOutputNodeToClass(const FMet
 				{
 					TArray<FMetasoundFrontendNode>& Nodes = Graph.Nodes;
 					FMetasoundFrontendNode& Node = Nodes[*NodeIndexPtr];
-					FNodeModifyDelegates& NodeDelegates = DocumentDelegates->FindNodeDelegatesChecked(Graph.PageID);
+					FNodeModifyDelegates& NodeDelegates = DocumentDelegates->FindGraphDelegatesChecked(Graph.PageID).NodeDelegates;
 					const int32 RemovalIndex = *NodeIndexPtr; // Have to cache as next delegate broadcast invalidates index pointer
 					NodeDelegates.OnRemoveSwappingNode.Broadcast(RemovalIndex, Nodes.Num() - 1);
 					FMetasoundFrontendNode NewNode = MoveTemp(Node);
@@ -2464,6 +2464,7 @@ bool FMetaSoundFrontendDocumentBuilder::ConvertFromPreset()
 		Style.bIsGraphEditable = true;
 #endif // WITH_EDITOR
 
+		DocumentDelegates->OnPresetStateChanged.Broadcast(FDocumentPresetStateChangedArgs { });
 		return true;
 	}
 
@@ -2497,6 +2498,7 @@ bool FMetaSoundFrontendDocumentBuilder::ConvertToPreset(const FMetaSoundFrontend
 	if (RebuildPresetRootGraph.Transform(*this))
 	{
 		DocumentInterface->ConformObjectToDocument();
+		DocumentDelegates->OnPresetStateChanged.Broadcast(FDocumentPresetStateChangedArgs { });
 		return true;
 	}
 
@@ -4161,7 +4163,9 @@ void FMetaSoundFrontendDocumentBuilder::InitDocument(const FMetasoundFrontendDoc
 		if (Document.RootGraph.GetConstGraphPages().IsEmpty())
 		{
 			Document.RootGraph.InitDefaultGraphPage();
+			DocumentDelegates->AddPageDelegates(Frontend::DefaultPageID);
 		}
+
 		InitGraphClassMetadata(bResetVersion, InNewClassName);
 	}
 	else
@@ -4170,7 +4174,9 @@ void FMetaSoundFrontendDocumentBuilder::InitDocument(const FMetasoundFrontendDoc
 		if (Document.RootGraph.GetConstGraphPages().IsEmpty())
 		{
 			Document.RootGraph.InitDefaultGraphPage();
+			DocumentDelegates->AddPageDelegates(Frontend::DefaultPageID);
 		}
+
 		FMetasoundFrontendClassMetadata& ClassMetadata = Document.RootGraph.Metadata;
 		InitGraphClassMetadata(Document.RootGraph.Metadata, bResetVersion, InNewClassName);
 
@@ -4825,7 +4831,7 @@ bool FMetaSoundFrontendDocumentBuilder::RemoveEdge(const FMetasoundFrontendEdge&
 		if (EdgeToRemove.FromNodeID == FoundEdge.FromNodeID && EdgeToRemove.FromVertexID == FoundEdge.FromVertexID)
 		{
 			const int32 LastIndex = Edges.Num() - 1;
-			DocumentDelegates->FindEdgeDelegatesChecked(PageID).OnRemoveSwappingEdge.Broadcast(Index, LastIndex);
+			DocumentDelegates->FindGraphDelegatesChecked(PageID).EdgeDelegates.OnRemoveSwappingEdge.Broadcast(Index, LastIndex);
 			Edges.RemoveAtSwap(Index, EAllowShrinking::No);
 			return true;
 		}
@@ -4976,7 +4982,7 @@ bool FMetaSoundFrontendDocumentBuilder::RemoveNodeInputDefault(const FGuid& InNo
 			const int32 LiteralIndex = Node.InputLiterals.IndexOfByPredicate(IsLiteral);
 			if (LiteralIndex != INDEX_NONE)
 			{
-				FNodeModifyDelegates& NodeDelegates = DocumentDelegates->FindNodeDelegatesChecked(PageID);
+				FNodeModifyDelegates& NodeDelegates = DocumentDelegates->FindGraphDelegatesChecked(PageID).NodeDelegates;
 				const FOnMetaSoundFrontendDocumentMutateNodeInputLiteralArray& OnRemovingNodeInputLiteral = NodeDelegates.OnRemovingNodeInputLiteral;
 				const int32 LastIndex = Node.InputLiterals.Num() - 1;
 				OnRemovingNodeInputLiteral.Broadcast(*NodeIndex, VertexIndex, LastIndex);
@@ -5069,7 +5075,7 @@ bool FMetaSoundFrontendDocumentBuilder::RemoveEdgesFromNodeOutput(const FGuid& I
 		// Copy off indices and sort descending as the edge array will be modified when notifying the cache in the loop below
 		TArray<int32> IndicesCopy(Indices.GetData(), Indices.Num());
 		Algo::Sort(IndicesCopy, [](const int32& L, const int32& R) { return L > R; });
-		FEdgeModifyDelegates& EdgeDelegates = DocumentDelegates->FindEdgeDelegatesChecked(PageID);
+		FEdgeModifyDelegates& EdgeDelegates = DocumentDelegates->FindGraphDelegatesChecked(PageID).EdgeDelegates;
 		for (int32 Index : IndicesCopy)
 		{
 #if WITH_EDITORONLY_DATA
@@ -5110,7 +5116,7 @@ bool FMetaSoundFrontendDocumentBuilder::RemoveEdgeToNodeInput(const FGuid& InNod
 		const int32 Index = *IndexPtr; // Copy off indices as the pointer may be modified when notifying the cache below
 
 #if WITH_EDITORONLY_DATA
-		if (const FMetasoundFrontendVertex* Vertex = FindNodeOutput(InNodeID, Graph.Edges[Index].FromVertexID))
+		if (const FMetasoundFrontendVertex* Vertex = FindNodeOutput(Graph.Edges[Index].FromNodeID, Graph.Edges[Index].FromVertexID))
 		{
 			auto IsEdgeStyle = [&InNodeID, OutputName = Vertex->Name](const FMetasoundFrontendEdgeStyle& EdgeStyle)
 			{
@@ -5120,7 +5126,7 @@ bool FMetaSoundFrontendDocumentBuilder::RemoveEdgeToNodeInput(const FGuid& InNod
 		}
 #endif // WITH_EDITORONLY_DATA
 
-		const FEdgeModifyDelegates& EdgeDelegates = DocumentDelegates->FindEdgeDelegatesChecked(PageID);
+		const FEdgeModifyDelegates& EdgeDelegates = DocumentDelegates->FindGraphDelegatesChecked(PageID).EdgeDelegates;
 		const int32 LastIndex = Graph.Edges.Num() - 1;
 		EdgeDelegates.OnRemoveSwappingEdge.Broadcast(Index, LastIndex);
 		Graph.Edges.RemoveAtSwap(Index, EAllowShrinking::No);
@@ -5436,7 +5442,7 @@ bool FMetaSoundFrontendDocumentBuilder::RemoveNode(const FGuid& InNodeID, const 
 
 		RemoveEdges(NodeID, InPageID);
 		const int32 LastIndex = Nodes.Num() - 1;
-		FNodeModifyDelegates& NodeDelegates = DocumentDelegates->FindNodeDelegatesChecked(PageID);
+		FNodeModifyDelegates& NodeDelegates = DocumentDelegates->FindGraphDelegatesChecked(PageID).NodeDelegates;
 		NodeDelegates.OnRemoveSwappingNode.Broadcast(Index, LastIndex);
 		Nodes.RemoveAtSwap(Index, EAllowShrinking::No);
 
@@ -6720,7 +6726,7 @@ bool FMetaSoundFrontendDocumentBuilder::SetNodeInputDefault(const FGuid& InNodeI
 				Node.InputLiterals[LiteralIndex] = MoveTemp(NewVertexLiteral);
 			}
 
-			FNodeModifyDelegates& NodeDelegates = DocumentDelegates->FindNodeDelegatesChecked(PageID);
+			FNodeModifyDelegates& NodeDelegates = DocumentDelegates->FindGraphDelegatesChecked(PageID).NodeDelegates;
 			const FOnMetaSoundFrontendDocumentMutateNodeInputLiteralArray& OnNodeInputLiteralSet = NodeDelegates.OnNodeInputLiteralSet;
 
 #if WITH_EDITORONLY_DATA
@@ -7163,7 +7169,7 @@ bool FMetaSoundFrontendDocumentBuilder::UpdateNodeInterfaceFromConfiguration(con
 	};
 
 	const bool bInterfaceUpdated = Node.Interface.Update(ClassInterface, DisconnectInput, DisconnectOutput);
-	DocumentDelegates->FindNodeDelegatesChecked(PageID).OnNodeConfigurationUpdated.Broadcast(*NodeIndex);
+	DocumentDelegates->FindGraphDelegatesChecked(PageID).NodeDelegates.OnNodeConfigurationUpdated.Broadcast(*NodeIndex);
 
 #if WITH_EDITORONLY_DATA
 	if (bInterfaceUpdated)
