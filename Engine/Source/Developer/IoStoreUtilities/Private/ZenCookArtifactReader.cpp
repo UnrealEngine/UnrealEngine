@@ -17,12 +17,8 @@ FZenCookArtifactReader::FZenCookArtifactReader(
 #if !UE_BUILD_SHIPPING
 	: ScopeZenService(MakeUnique<UE::Zen::FScopeZenService>())
 	, ZenRootPath(InputPath)
-	, StorageServerPlatformFile(IStorageServerClientModule::Get().TryCreateCustomPlatformFile(*InputPath, &FPlatformFileManager::Get().GetPlatformFile()))
+	, StorageServerPlatformFile(nullptr)
 {
-	if (StorageServerPlatformFile)
-	{
-		StorageServerPlatformFile->SetLowerLevel(nullptr);
-	}
 }
 #else
 {
@@ -31,6 +27,17 @@ FZenCookArtifactReader::FZenCookArtifactReader(
 
 FZenCookArtifactReader::~FZenCookArtifactReader()
 {
+}
+
+void FZenCookArtifactReader::Initialize()
+{
+#if !UE_BUILD_SHIPPING
+	StorageServerPlatformFile.Reset(IStorageServerClientModule::Get().TryCreateCustomPlatformFile(*ZenRootPath, &FPlatformFileManager::Get().GetPlatformFile()));
+	if (StorageServerPlatformFile)
+	{
+		StorageServerPlatformFile->SetLowerLevel(nullptr);
+	}
+#endif // !UE_BUILD_SHIPPING
 }
 
 bool FZenCookArtifactReader::FileExists(const TCHAR* Filename)

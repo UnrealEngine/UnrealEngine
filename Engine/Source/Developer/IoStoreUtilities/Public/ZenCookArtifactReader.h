@@ -18,6 +18,7 @@ public:
 												const FString& MetadataDirectoryPath, 
 												const ITargetPlatform* TargetPlatform);
 	IOSTOREUTILITIES_API virtual ~FZenCookArtifactReader();
+	IOSTOREUTILITIES_API void Initialize() override;
 
 	IOSTOREUTILITIES_API bool FileExists(const TCHAR* Filename) override;
 	IOSTOREUTILITIES_API int64 FileSize(const TCHAR* Filename) override;
