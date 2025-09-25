@@ -93,7 +93,7 @@ class FOnDemandContentInstaller
 			FOnDemandInstallProgress					Progress;
 			uint64										DownloadedChunkCount = 0;
 			uint64										LastProgressCycles = 0;
-			std::atomic_bool							bHttpRequestsIssued{false}; // TODO: does this need to be atomic? All access is from the installer pipe
+			bool										bHttpRequestsIssued = false;
 			std::atomic_bool							bNotifyingProgressOnGameThread{false};
 		};
 
@@ -160,8 +160,13 @@ class FOnDemandContentInstaller
 			Variant.Emplace<FFlushLastAccess>(MoveTemp(OnCompleted));
 		}
 
-		bool				IsCancelled() const			{ return bCancelled.load(std::memory_order_relaxed); }
-		bool				TryCancel()					{ bool bExpected = false; return bCancelled.compare_exchange_strong(bExpected, true); }
+		bool				IsCancelled() const			{ return bCancelled; }
+		bool				TryCancel()
+		{ 
+			bool bPrev = bCancelled;
+			bCancelled = true;
+			return bPrev == false;
+		}
 		bool				IsOk() const				{ return !IsCancelled() && !Result.HasError(); }
 		FString				GetErrorString() const		{ return IsOk() ? TEXT("Ok") : IsCancelled() ? TEXT("Cancelled") : LexToString(Result.GetError()); }
 
@@ -185,7 +190,7 @@ class FOnDemandContentInstaller
 		int32						Priority = 0;
 		uint64						StartTimeCycles = FPlatformTime::Cycles64();
 		FResult						Result = MakeValue();
-		std::atomic_bool			bCancelled{false};
+		bool						bCancelled = false;
 		FRequestVariant				Variant;
 	};
 
@@ -193,6 +198,10 @@ class FOnDemandContentInstaller
 	{
 		TVariant<void*, FIoHttpRequest> HttpHandle;
 		TIntrusiveList<FChunkHttpRequestHandle> ChunkRequestHttpHandles;
+
+		// Should only be used to compare two requests for the same iochunk, otherwise RequestId is not unique
+		uint32				RequestId = 0;
+		bool				bChunkCanceled = false;
 	};
 
 	static bool RequestSortPredicate(const FRequest& LHS, const FRequest& RHS)
@@ -239,8 +248,14 @@ private:
 	void							ExecuteDefragRequest(FRequest& Request);
 	void							ExecuteVerifyRequest(FRequest& Request);
 	void							ExectuteFlushLastAccessRequest(FRequest& Request);
-	void							ProcessDownloadedChunk(const FIoHash& ChunkHash, uint32 HttpStatusCode, FIoBuffer&& Chunk);
-	void							OnProcessDownloadedChunkNotifyRequest(FChunkHttpRequestHandle& HttpRequest, const FResult& ChunkDownloadResult);
+	void							ProcessDownloadedChunk(
+										const FIoHash& ChunkHash, 
+										uint32 RequestId, 
+										EIoErrorCode InErrorCode, 
+										uint32 HttpStatusCode, 
+										FIoBuffer&& Chunk);
+	void							OnProcessDownloadedChunkNotifyRequest(const FChunkHttpRequestHandle& HttpRequest, const FResult& ChunkDownloadResult, bool bChunkCancelled);
+	void							TryCancelHttpRequestsForInstallRequest(FRequest::FInstall& InstallRequest, int32& OutNumCancelled);
 	void							NotifyInstallProgress(FRequest& Request);
 	void							DestroyRequest(FRequest& Request);
 	void							CompleteInstallRequest(FRequest& Request);
@@ -258,7 +273,10 @@ private:
 	FRequestAllocator				RequestAllocator;
 	TArray<FRequest*>				RequestQueue;
 	TArray<FRequest*>				RunningRequests;
-	TMap<FIoHash, FChunkDownloadRequest> PendingChunkDownloads;
+	// This needs to be a multimap to support cancelation. At any time, there may be multiple
+	// requests for the same iochunk but only one of them should be active with the remainder
+	// waiting on final callbacks after being cancelled. See FChunkDownloadRequest.
+	TMultiMap<FIoHash, FChunkDownloadRequest> PendingChunkDownloads;
 	std::atomic_bool				bShuttingDown{false};
 };
 
