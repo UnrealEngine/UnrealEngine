@@ -4300,6 +4300,13 @@ void UWorld::RenameToPIEWorld(int32 PIEInstanceID)
 	WorldPackage->Rename(*PIEPackageName, nullptr);
 	FSoftObjectPath::AddPIEPackageName(FName(*PIEPackageName));
 
+	for (UPackage* ExternalPackage : WorldPackage->GetExternalPackages())
+	{
+		const FString ExternalPackageName = *UWorld::ConvertToPIEPackageName(ExternalPackage->GetName(), PIEInstanceID);
+		ExternalPackage->Rename(*ExternalPackageName, nullptr);
+		FSoftObjectPath::AddPIEPackageName(FName(*ExternalPackageName));
+	}
+
 	StreamingLevelsPrefix = UWorld::BuildPIEPackagePrefix(PIEInstanceID);
 	
 	if (WorldComposition)
