@@ -1141,7 +1141,7 @@ TSharedRef<SWidget> SAvaLevelViewportActorColorMenu::BuildRenameColorMenu(int32 
 
 	FLinearColor CurrentColor = ThemeColors[InColorIdx].Color;
 
-	constexpr bool bInShouldCloseWindowAfterMenuSelection = true;
+	constexpr bool bInShouldCloseWindowAfterMenuSelection = false;
 
 	FMenuBuilder ColorMenuBuilder(bInShouldCloseWindowAfterMenuSelection, nullptr);
 	{
