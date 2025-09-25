@@ -6,6 +6,19 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubtitlesBlueprintFunctionLibrary)
 
+void USubtitlesBlueprintFunctionLibrary::QueueSubtitlesFromAsset(const USubtitleAssetUserData* SubtitleAsset, const ESubtitleTiming Timing)
+{
+	if (IsValid(SubtitleAsset))
+	{
+		for (const FSubtitleAssetData& Subtitle : SubtitleAsset->Subtitles)
+		{
+			FQueueSubtitleParameters Params{ Subtitle };
+			FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.ExecuteIfBound(Params, Timing);
+		}
+	}
+	return;
+}
+
 void USubtitlesBlueprintFunctionLibrary::QueueSubtitle(const FSubtitleAssetData& Subtitle, const ESubtitleTiming Timing)
 {
 	FQueueSubtitleParameters Params{ Subtitle };

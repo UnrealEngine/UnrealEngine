@@ -14,7 +14,11 @@ class USubtitlesBlueprintFunctionLibrary : public UBlueprintFunctionLibrary
 	GENERATED_BODY()
 
 public:
+	// Queues all of the subtitles in a Subtitle asset, accounting for any delayed start offsets set for each.
+	UFUNCTION(BlueprintCallable, Category = Subtitles)
+	static UE_API void QueueSubtitlesFromAsset(const USubtitleAssetUserData* SubtitleAsset, const ESubtitleTiming Timing = ESubtitleTiming::InternallyTimed);
 
+	// Queues an individual subtitle from a struct, or a single entry in a Subtitle asset's array.
 	UFUNCTION(BlueprintCallable, Category = Subtitles)
 	static UE_API void QueueSubtitle(const FSubtitleAssetData& Subtitle, const ESubtitleTiming Timing = ESubtitleTiming::InternallyTimed);
 
