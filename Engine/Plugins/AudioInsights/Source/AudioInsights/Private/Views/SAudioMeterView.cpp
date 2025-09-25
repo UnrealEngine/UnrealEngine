@@ -2,6 +2,7 @@
 
 #include "Views/SAudioMeterView.h"
 
+#include "AudioDefines.h"
 #include "AudioInsightsDataSource.h"
 #include "DSP/Dsp.h"
 #include "Providers/AudioMeterProvider.h"
@@ -30,7 +31,7 @@ namespace UE::Audio::Insights
 
 						for (const float EnvelopeValue : EnvelopeValues)
 						{
-							MeterChannelInfo.Emplace(::Audio::ConvertToDecibels(EnvelopeValue), -160.0f, -160.0f);
+							MeterChannelInfo.Emplace(::Audio::ConvertToDecibels(EnvelopeValue), MIN_VOLUME_DECIBELS, MIN_VOLUME_DECIBELS);
 						}
 					}
 					else
@@ -39,7 +40,7 @@ namespace UE::Audio::Insights
 							
 						for (int32 Index = 0; Index < NumChannels; ++Index)
 						{
-							MeterChannelInfo.Emplace(-160.0f, -160.0f, -160.0f);
+							MeterChannelInfo.Emplace(MIN_VOLUME_DECIBELS, MIN_VOLUME_DECIBELS, MIN_VOLUME_DECIBELS);
 						}
 					}
 

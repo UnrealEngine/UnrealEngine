@@ -80,7 +80,7 @@ const float FVolumeProcessor::GetSliderValueForText(const FVector2D OutputRange,
 	return GetSliderValueFromDb(OutputRange, OutputValue);;
 }
 
-const float FVolumeProcessor::MinDbValue = -160.0f;
+const float FVolumeProcessor::MinDbValue = MIN_VOLUME_DECIBELS;
 const float FVolumeProcessor::MaxDbValue = 770.0f;
 const FVector2D FVolumeProcessor::GetOutputRange(const FVector2D InRange)
 {

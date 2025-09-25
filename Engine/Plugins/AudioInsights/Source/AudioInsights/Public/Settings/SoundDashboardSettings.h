@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "AudioDefines.h"
 #include "Delegates/DelegateCombinations.h"
 #include "Engine/DeveloperSettings.h"
 #include "Settings/VisibleColumnsSettingsMenu.h"
@@ -127,7 +128,7 @@ struct FSoundPlotsDashboardPlotRanges
 	bool bUseCustomAmplitude_dBRange = false;
 
 	UPROPERTY(EditAnywhere, config, Category = "SoundDashboard|CustomPlotRanges", meta = (EditCondition = "bUseCustomAmplitude_dBRange", UIMin = "-160", UIMax = "0", ClampMin = "-160", ClampMax = "24", DisplayName = "Amplitude (dB)"))
-	FFloatInterval Amplitude_dB = { -160.0f, 0.0f };
+	FFloatInterval Amplitude_dB = { MIN_VOLUME_DECIBELS, 0.0f };
 
 
 	UPROPERTY(EditAnywhere, config, Category = "SoundDashboard|CustomPlotRanges", meta = (InlineEditConditionToggle))
