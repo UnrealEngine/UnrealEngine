@@ -100,7 +100,7 @@ namespace Metasound
 
 			virtual void BindOutputs(FOutputVertexInterfaceData& InOutVertexData) override
 			{
-				InOutVertexData.BindVertex(DataReferenceName, DataRef);
+				InOutVertexData.BindReadVertex<DataType>(DataReferenceName, DataRef);
 			}
 
 			virtual FExecuteFunction GetExecuteFunction() override

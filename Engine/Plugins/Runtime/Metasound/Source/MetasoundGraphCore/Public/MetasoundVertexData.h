@@ -341,6 +341,12 @@ namespace Metasound
 			}
 
 			template<typename DataType>
+			void BindReadFromAny(FAnyDataReference& InOutDataReference)
+			{
+				Set(InOutDataReference.GetAs<TDataReadReference<DataType>>());
+			}
+
+			template<typename DataType>
 			void BindWrite(TDataWriteReference<DataType>& InOutDataReference)
 			{
 				Set(InOutDataReference);
@@ -1099,7 +1105,25 @@ namespace Metasound
 		{
 			using namespace VertexDataPrivate;
 			auto BindData = [&](FOutputBinding& Binding) { Binding.BindRead(InOutDataReference); };
+
 			Apply(InVertexName, TCreateOutputBinding(InVertexName, InOutDataReference), BindData);
+		}
+
+		/** Bind a read vertex from a any reference. */
+		template<typename DataType>
+		void BindReadVertex(const FVertexName& InVertexName, FAnyDataReference& InOutDataReference)
+		{
+			using namespace VertexDataPrivate;
+			check(InOutDataReference.GetDataTypeName() == GetMetasoundDataTypeName<DataType>());
+
+			auto BindData = [&](FOutputBinding& Binding) { Binding.BindReadFromAny<DataType>(InOutDataReference); };
+			auto CreateBinding = [&]()
+			{
+				FOutputDataVertex Vertex(InVertexName, GetMetasoundDataTypeName<DataType>(), FDataVertexMetadata{}, EVertexAccessType::Reference);
+				return FOutputBinding(Vertex);
+			};
+
+			Apply(InVertexName, CreateBinding, BindData);
 		}
 
 		/** Bind a write vertex from a write reference.*/
