@@ -564,3 +564,5 @@ int32 FClothEngineTools::CopySimMeshToSimAccessoryMesh(const FName& AccessoryMes
 
 }
 }  // End namespace UE::Chaos::ClothAsset
+
+#undef LOCTEXT_NAMESPACE
