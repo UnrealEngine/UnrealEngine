@@ -1055,7 +1055,7 @@ bool FMediaPlateCustomization::IsButtonEventAllowedForAnyPlate(EMediaPlateEventS
 		if (UMediaPlateComponent* MediaPlate = MediaPlateWeak.Get())
 		{
 			if (MediaPlate->IsEventStateChangeAllowed(InState)
-				&& IsButtonEventAllowedForPlayer(InState, MediaPlate->GetMediaPlayer()))
+				&& IsMediaPlateEventAllowedForPlayer(InState, MediaPlate->GetMediaPlayer()))
 			{
 				return true;
 			}
@@ -1064,7 +1064,7 @@ bool FMediaPlateCustomization::IsButtonEventAllowedForAnyPlate(EMediaPlateEventS
 	return false;
 }
 
-bool FMediaPlateCustomization::IsButtonEventAllowedForPlayer(EMediaPlateEventState InState, UMediaPlayer* InMediaPlayer) const
+bool FMediaPlateCustomization::IsMediaPlateEventAllowedForPlayer(EMediaPlateEventState InState, UMediaPlayer* InMediaPlayer)
 {
 	// Note: centralize the state switch conditions here to make it easier to maintain.
 	if (!InMediaPlayer)
@@ -1107,15 +1107,20 @@ bool FMediaPlateCustomization::IsButtonEventAllowedForPlayer(EMediaPlateEventSta
 
 void FMediaPlateCustomization::OnButtonEvent(EMediaPlateEventState InState)
 {
+	HandleMediaPlateEvent(MediaPlatesList, InState);
+}
+
+void FMediaPlateCustomization::HandleMediaPlateEvent(TConstArrayView<TWeakObjectPtr<UMediaPlateComponent>> InMediaPlates, EMediaPlateEventState InState)
+{
 	IMediaAssetsModule* MediaAssets = FModuleManager::LoadModulePtr<IMediaAssetsModule>("MediaAssets");
 	TArray<FString> ActorsPathNames;
-	ActorsPathNames.Reserve(MediaPlatesList.Num());
-	for (const TWeakObjectPtr<UMediaPlateComponent>& MediaPlateWeak : MediaPlatesList)
+	ActorsPathNames.Reserve(InMediaPlates.Num());
+	for (const TWeakObjectPtr<UMediaPlateComponent>& MediaPlateWeak : InMediaPlates)
 	{
 		UMediaPlateComponent* MediaPlate = MediaPlateWeak.Get();
 
 		// Note: because of multi-selection and the possibility of different player states, we need check restrictions per plate again.
-		if (!MediaPlate || !MediaPlate->IsEventStateChangeAllowed(InState) || !IsButtonEventAllowedForPlayer(InState, MediaPlate->GetMediaPlayer()))
+		if (!MediaPlate || !MediaPlate->IsEventStateChangeAllowed(InState) || !IsMediaPlateEventAllowedForPlayer(InState, MediaPlate->GetMediaPlayer()))
 		{
 			continue;
 		}

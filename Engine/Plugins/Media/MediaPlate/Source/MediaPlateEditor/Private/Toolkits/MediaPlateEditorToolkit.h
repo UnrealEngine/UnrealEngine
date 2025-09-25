@@ -9,6 +9,7 @@
 #include "Toolkits/AssetEditorToolkit.h"
 #include "UObject/GCObject.h"
 
+enum class EMediaPlateEventState : uint8;
 class UMediaPlateComponent;
 
 /**
@@ -84,6 +85,11 @@ protected:
 	float GetReverseRate() const;
 
 private:
+	/** Callback to validate playback button events. */
+	bool CanHandleMediaPlateEvent(EMediaPlateEventState InState);
+
+	/** Callback to handle playback button events. */
+	void HandleMediaPlateEvent(EMediaPlateEventState InState);
 
 	/** Callback for spawning tabs. */
 	TSharedRef<SDockTab> HandleTabManagerSpawnTab(const FSpawnTabArgs& Args, FName TabIdentifier);
