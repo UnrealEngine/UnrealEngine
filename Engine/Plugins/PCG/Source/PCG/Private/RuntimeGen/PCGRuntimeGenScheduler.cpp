@@ -2017,6 +2017,9 @@ void FPCGRuntimeGenScheduler::AddPartitionActorPoolCount(int32 Count)
 	SpawnParams.ObjectFlags |= RF_Transient;
 	SpawnParams.ObjectFlags &= ~RF_Transactional;
 
+	// Important to override the level to make sure we spawn in the persistent level and not the editor's current editing level
+	SpawnParams.OverrideLevel = World->PersistentLevel;
+
 	// Create RuntimeGen PA pool.
 	for (int32 I = 0; I < Count; ++I)
 	{

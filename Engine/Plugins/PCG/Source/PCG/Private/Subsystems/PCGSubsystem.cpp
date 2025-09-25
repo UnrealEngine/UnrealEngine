@@ -1260,6 +1260,10 @@ APCGPartitionActor* UPCGSubsystem::FindOrCreatePCGPartitionActor(const FPCGGridD
 	}
 
 	FActorSpawnParameters SpawnParams;
+
+	// Important to override the level to make sure we spawn in the persistent level and not the editor's current editing level
+	SpawnParams.OverrideLevel = World->PersistentLevel;
+
 #if WITH_EDITOR
 	SpawnParams.Name = *APCGPartitionActor::GetPCGPartitionActorName(GridDescriptor, GridCoords);
 	SpawnParams.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Required_Fatal;
