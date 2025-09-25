@@ -933,7 +933,10 @@ void FVulkanDynamicRHI::InitInstance()
 				GRHISupportsRayTracingShaders = false;
 				GRHISupportsInlineRayTracing = false;
 				static auto CVarPathTracing = IConsoleManager::Get().FindConsoleVariable(TEXT("r.PathTracing"));
-				CVarPathTracing->Set(0);
+				if (CVarPathTracing)
+				{
+					CVarPathTracing->Set(0);
+				}
 				
 				UE_LOG(LogVulkanRHI, Display, TEXT("Using AMD Propriertary Driver, ray tracing disabled."));
 			}
