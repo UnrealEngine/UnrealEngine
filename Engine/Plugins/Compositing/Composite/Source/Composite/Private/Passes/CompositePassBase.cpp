@@ -7,7 +7,11 @@
 UCompositePassBase::UCompositePassBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-
+	// Ensure instances are always transactional
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		SetFlags(RF_Transactional);
+	}
 }
 
 UCompositePassBase::~UCompositePassBase() = default;

@@ -19,6 +19,8 @@ public:
 	// End of IModuleInterface interface
 
 private:
+	// Engine all module loaded callback
+	void OnAllModuleLoadingPhasesComplete();
 	// Engine pre-exit callback
 	void OnEnginePreExit();
 };
