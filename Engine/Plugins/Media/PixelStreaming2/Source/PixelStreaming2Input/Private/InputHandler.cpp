@@ -35,6 +35,9 @@ namespace UE::PixelStreaming2Input
 		, FocusedPos(UnfocusedPos)
 
 	{
+		// Manually call OnFilteredKeysChanged to initially populate the FilteredKeys list
+		OnFilteredKeysChanged(UPixelStreaming2PluginSettings::CVarInputKeyFilter.AsVariable());
+
 		// Register this input handler as an IMotionController. The module handles the registering as an IInputDevice
 		IModularFeatures::Get().RegisterModularFeature(GetModularFeatureName(), this);
 
