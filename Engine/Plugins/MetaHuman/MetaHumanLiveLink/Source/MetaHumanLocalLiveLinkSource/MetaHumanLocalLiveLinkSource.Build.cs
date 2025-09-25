@@ -28,7 +28,8 @@ public class MetaHumanLocalLiveLinkSource : ModuleRules
 			"AudioPlatformConfiguration",
 			"MetaHumanPipelineCore",
 			"MetaHumanImageViewer",
-			"MetaHumanCoreTech"
+			"MetaHumanCoreTech",
+			"AudioMixerWasapi"
 		});
 
 		if (Target.Type == TargetType.Editor)
