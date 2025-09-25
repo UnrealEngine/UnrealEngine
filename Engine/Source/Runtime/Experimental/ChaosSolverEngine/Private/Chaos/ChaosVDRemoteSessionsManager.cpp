@@ -39,12 +39,12 @@ bool FChaosVDSessionInfo::IsRecording() const
 
 EChaosVDRecordingMode FChaosVDSessionInfo::GetRecordingMode() const
 {
-	return LastKnownRecordingState.TraceDetails.Mode;
+	return LastKnownConnectionDetails.Mode;
 }
 
 bool FChaosVDSessionInfo::IsConnected() const
 {
-	return LastKnownRecordingState.TraceDetails.bIsConnected;
+	return false;
 }
 
 bool FChaosVDMultiSessionInfo::IsRecording() const
@@ -91,8 +91,23 @@ bool FChaosVDMultiSessionInfo::IsConnected() const
 	return bIsAnyConnected;
 }
 
+void FChaosVDRemoteSessionsManager::RegisterBuiltInMessageTypes()
+{
+	SupportedMessageTypes.Emplace(FChaosVDSessionPong::StaticStruct());
+	SupportedMessageTypes.Emplace(FChaosVDRecordingStatusMessage::StaticStruct());
+	SupportedMessageTypes.Emplace(FChaosVDSessionPing::StaticStruct());
+	SupportedMessageTypes.Emplace(FChaosVDStartRecordingCommandMessage::StaticStruct());
+	SupportedMessageTypes.Emplace(FChaosVDStopRecordingCommandMessage::StaticStruct());
+	SupportedMessageTypes.Emplace(FChaosVDChannelStateChangeCommandMessage::StaticStruct());
+	SupportedMessageTypes.Emplace(FChaosVDFullSessionInfoRequestMessage::StaticStruct());
+	SupportedMessageTypes.Emplace(FChaosVDFullSessionInfoResponseMessage::StaticStruct());
+	SupportedMessageTypes.Emplace(FChaosVDChannelStateChangeResponseMessage::StaticStruct());
+	SupportedMessageTypes.Emplace(FChaosVDTraceConnectionDetailsMessage::StaticStruct());
+}
+
 FChaosVDRemoteSessionsManager::FChaosVDRemoteSessionsManager()
 {
+	RegisterBuiltInMessageTypes();
 }
 
 void FChaosVDRemoteSessionsManager::Initialize(const TSharedPtr<IMessageBus>& InMessageBus)
@@ -145,7 +160,8 @@ TSharedPtr<FMessageEndpoint> FChaosVDRemoteSessionsManager::CreateEndPoint(const
 		EndPointBuilder.Handling<FChaosVDSessionPong>(this, &FChaosVDRemoteSessionsManager::HandleSessionPongMessage)
 						.Handling<FChaosVDRecordingStatusMessage>(this, &FChaosVDRemoteSessionsManager::HandleRecordingStatusUpdateMessage)
 						.Handling<FChaosVDFullSessionInfoResponseMessage>(this, &FChaosVDRemoteSessionsManager::HandleFullSessionStateResponseMessage)
-						.Handling<FChaosVDChannelStateChangeResponseMessage>(this, &FChaosVDRemoteSessionsManager::HandleChangeDataChannelStateResponseMessage);
+						.Handling<FChaosVDChannelStateChangeResponseMessage>(this, &FChaosVDRemoteSessionsManager::HandleChangeDataChannelStateResponseMessage)
+						.Handling<FChaosVDTraceConnectionDetailsMessage>(this, &FChaosVDRemoteSessionsManager::HandleConnectionDetailsUpdateMessage);
 	}
 
 	return EndPointBuilder.Build();
@@ -155,6 +171,14 @@ void FChaosVDRemoteSessionsManager::ReInitializeMessagingSystem(const TSharedPtr
 {
 	ShutdownMessagingSystem();
 	InitializeMessagingSystem(InMessageBus);
+}
+
+void FChaosVDRemoteSessionsManager::RegisterExternalSupportedMessageType(const UScriptStruct* ScriptStruct)
+{
+	if (ensure(ScriptStruct))
+	{
+		SupportedMessageTypes.Emplace(ScriptStruct);
+	}
 }
 
 void FChaosVDRemoteSessionsManager::InitializeMessagingSystem(const TSharedPtr<IMessageBus>& InMessageBus)
@@ -178,6 +202,7 @@ void FChaosVDRemoteSessionsManager::InitializeMessagingSystem(const TSharedPtr<I
 		MessageEndpoint->Subscribe<FChaosVDRecordingStatusMessage>();
 		MessageEndpoint->Subscribe<FChaosVDFullSessionInfoResponseMessage>();
 		MessageEndpoint->Subscribe<FChaosVDChannelStateChangeResponseMessage>();
+		MessageEndpoint->Subscribe<FChaosVDTraceConnectionDetailsMessage>();
 	}
 
 	MessageEndpoint->Subscribe<FChaosVDSessionPing>();
@@ -245,17 +270,13 @@ void FChaosVDRemoteSessionsManager::Shutdown()
 
 void FChaosVDRemoteSessionsManager::EnumerateMessageTypes(const FVisitorFunction& InVisitor)
 {
-	InVisitor(FChaosVDSessionPong::StaticStruct());
-	InVisitor(FChaosVDRecordingStatusMessage::StaticStruct());
-	InVisitor(FChaosVDSessionPing::StaticStruct());
-	InVisitor(FChaosVDStartRecordingCommandMessage::StaticStruct());
-	InVisitor(FChaosVDStopRecordingCommandMessage::StaticStruct());
-	InVisitor(FChaosVDChannelStateChangeCommandMessage::StaticStruct());
-	InVisitor(FChaosVDFullSessionInfoRequestMessage::StaticStruct());
-	InVisitor(FChaosVDFullSessionInfoResponseMessage::StaticStruct());
-	InVisitor(FChaosVDChannelStateChangeResponseMessage::StaticStruct());
-	InVisitor(FChaosVDRelayTraceDataMessage::StaticStruct());
-	InVisitor(FChaosVDRelayTraceStatusMessage::StaticStruct());
+	for (const UScriptStruct* MessageType : SupportedMessageTypes)
+	{
+		if (MessageType)
+		{
+			InVisitor(MessageType);
+		}
+	}
 }
 
 void FChaosVDRemoteSessionsManager::StartSessionDiscovery()
@@ -280,11 +301,19 @@ void FChaosVDRemoteSessionsManager::StopSessionDiscovery()
 	}
 }
 
-void FChaosVDRemoteSessionsManager::PublishRecordingStatusUpdate(const FChaosVDRecordingStatusMessage& UpdateMessage)
+void FChaosVDRemoteSessionsManager::PublishRecordingStatusUpdate(const FChaosVDRecordingStatusMessage& InUpdateMessage)
 {
 	if (ensure(MessageEndpoint))
 	{
-		MessageEndpoint->Publish(FMessageEndpoint::MakeMessage<FChaosVDRecordingStatusMessage>(UpdateMessage), EMessageScope::Network);
+		MessageEndpoint->Publish(FMessageEndpoint::MakeMessage<FChaosVDRecordingStatusMessage>(InUpdateMessage), EMessageScope::Network);
+	}
+}
+
+void FChaosVDRemoteSessionsManager::PublishTraceConnectionDetailsUpdate(const FChaosVDTraceConnectionDetailsMessage& InUpdateMessage)
+{
+	if (ensure(MessageEndpoint))
+	{
+		MessageEndpoint->Publish(FMessageEndpoint::MakeMessage<FChaosVDTraceConnectionDetailsMessage>(InUpdateMessage), EMessageScope::Network);
 	}
 }
 
@@ -445,6 +474,12 @@ void FChaosVDRemoteSessionsManager::DeRegisterSessionInMultiSessionWrapper(const
 	StaticCastSharedPtr<FChaosVDMultiSessionInfo>(ActiveSessionsByInstanceId.FindChecked(AllRemoteClientsWrapperGUID))->InnerSessionsByInstanceID.Remove(InSessionInfoRef->InstanceId);
 }
 
+void FChaosVDRemoteSessionsManager::ProcessPendingMessagesForSession(const FChaosVDSessionPong& InMessage, const TSharedRef<FChaosVDSessionInfo>& InSessionInfoPtr)
+{
+	PendingRecordingStatusMessages.RemoveAndCopyValue(InMessage.InstanceId, InSessionInfoPtr->LastKnownRecordingState);
+	PendingRecordingConnectionDetailsMessages.RemoveAndCopyValue(InMessage.InstanceId, InSessionInfoPtr->LastKnownConnectionDetails);
+}
+
 void FChaosVDRemoteSessionsManager::HandleSessionPongMessage(const FChaosVDSessionPong& InMessage, const TSharedRef<IMessageContext>& InContext)
 {
 	TSharedPtr<FChaosVDSessionInfo>& SessionInfoPtr = ActiveSessionsByInstanceId.FindOrAdd(InMessage.InstanceId);
@@ -465,7 +500,7 @@ void FChaosVDRemoteSessionsManager::HandleSessionPongMessage(const FChaosVDSessi
 
 	SessionInfoPtr->LastPingTime = FDateTime::UtcNow();
 
-	PendingRecordingStatusMessages.RemoveAndCopyValue(InMessage.InstanceId, SessionInfoPtr->LastKnownRecordingState);
+	ProcessPendingMessagesForSession(InMessage, SessionInfoPtr.ToSharedRef());
 	
 	SessionsUpdatedDelegate.Broadcast();
 }
@@ -505,13 +540,28 @@ void FChaosVDRemoteSessionsManager::HandleRecordingStatusUpdateMessage(const FCh
 	}
 }
 
+void FChaosVDRemoteSessionsManager::HandleConnectionDetailsUpdateMessage(const FChaosVDTraceConnectionDetailsMessage& InMessage, const TSharedRef<IMessageContext>& InContext)
+{
+	if (TSharedPtr<FChaosVDSessionInfo>* SessionInfoPtrPtr = ActiveSessionsByInstanceId.Find(InMessage.InstanceId))
+	{
+		TSharedPtr<FChaosVDSessionInfo>& SessionInfoPtr = *SessionInfoPtrPtr;
+		check(SessionInfoPtr);
+
+		SessionInfoPtr->LastKnownConnectionDetails = InMessage.TraceDetails;
+	}
+	else
+	{
+		PendingRecordingConnectionDetailsMessages.FindOrAdd(InMessage.InstanceId) = InMessage.TraceDetails;
+	}
+}
+
 void FChaosVDRemoteSessionsManager::HandleRecordingStartCommandMessage(const FChaosVDStartRecordingCommandMessage& InMessage, const TSharedRef<IMessageContext>& InContext)
 {
 #if WITH_CHAOS_VISUAL_DEBUGGER
 	UE_AUTORTFM_ONCOMMIT(InMessage, InContext)
 	{
 		FChaosVisualDebuggerTrace::OverrideDefaultEnabledDataChannels(InMessage.DataChannelsEnabledOverrideList);
-		FChaosVDRuntimeModule::Get().StartRecording(InMessage, InContext->GetSender().ToString());
+		FChaosVDRuntimeModule::Get().StartRecording(InMessage);
 	};
 
 #endif
@@ -575,7 +625,7 @@ void FChaosVDRemoteSessionsManager::HandleFullSessionStateRequestMessage(const F
 			FChaosVDChannelStateChangeCommandMessage DataChannelStateMessage = {Channel->GetId().ToString(), Channel->IsChannelEnabled(), Channel->CanChangeEnabledState() };
 			FullSessionStateResponse->DataChannelsStates.Emplace(DataChannelStateMessage.NewState);
 			return true;
-		});	
+		});
 #endif
 
 		MessageEndpoint->Send(

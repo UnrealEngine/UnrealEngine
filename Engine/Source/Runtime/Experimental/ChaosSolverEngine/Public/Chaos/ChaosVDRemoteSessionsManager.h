@@ -52,11 +52,19 @@ struct FChaosVDStopRecordingCommandMessage
 USTRUCT()
 struct FChaosVDRecordingStatusMessage
 {
+
 	GENERATED_BODY()
-	
+
 	FChaosVDRecordingStatusMessage()
 	{
 	}
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FChaosVDRecordingStatusMessage(const FChaosVDRecordingStatusMessage& Other) = default;
+	FChaosVDRecordingStatusMessage(FChaosVDRecordingStatusMessage&& Other) noexcept = default;
+	FChaosVDRecordingStatusMessage& operator=(const FChaosVDRecordingStatusMessage& Other) = default;
+	FChaosVDRecordingStatusMessage& operator=(FChaosVDRecordingStatusMessage&& Other) noexcept = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UPROPERTY()
 	FGuid InstanceId = FGuid();
@@ -66,7 +74,23 @@ struct FChaosVDRecordingStatusMessage
 
 	UPROPERTY()
 	float ElapsedTime = false;
-	
+
+	UE_DEPRECATED(5.7, "Please get the trace details directly from the session info object")
+	FChaosVDTraceDetails TraceDetails;
+};
+
+USTRUCT()
+struct FChaosVDTraceConnectionDetailsMessage
+{
+	GENERATED_BODY()
+
+	FChaosVDTraceConnectionDetailsMessage()
+	{
+	}
+
+	UPROPERTY()
+	FGuid InstanceId = FGuid();
+
 	UPROPERTY()
 	FChaosVDTraceDetails TraceDetails;
 };
@@ -218,12 +242,15 @@ public:
 	EChaosVDRemoteSessionReadyState ReadyState = EChaosVDRemoteSessionReadyState::Ready;
 
 	FChaosVDRecordingStatusMessage LastKnownRecordingState;
+	FChaosVDTraceDetails LastKnownConnectionDetails;
+
 	TMap<FString, FChaosVDDataChannelState> DataChannelsStatesByName;
 
 	virtual bool IsRecording() const;
 	
 	virtual EChaosVDRecordingMode GetRecordingMode() const;
-	
+
+	UE_DEPRECATED(5.7, "This method will no longer be used and there is not a replacement planned.")
 	virtual bool IsConnected() const;
 
 	EChaosVDRemoteSessionAttributes GetSessionTypeAttributes() const
@@ -269,7 +296,7 @@ struct FChaosVDMultiSessionInfo : public FChaosVDSessionInfo
 	TMap<FGuid, TWeakPtr<FChaosVDSessionInfo>> InnerSessionsByInstanceID;
 };
 
-DECLARE_LOG_CATEGORY_EXTERN(LogChaosVDRemoteSession, Log, Log);
+DECLARE_LOG_CATEGORY_EXTERN(LogChaosVDRemoteSession, Log, VeryVerbose);
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDRecordingStateChangeDelegate, TWeakPtr<FChaosVDSessionInfo> Session)
 
@@ -277,7 +304,6 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDRecordingStateChangeDelegate, TWeakP
 class FChaosVDRemoteSessionsManager
 {
 public:
-
 	FChaosVDRemoteSessionsManager();
 
 	UE_DEPRECATED(5.7, "Use Initialize()")
@@ -298,8 +324,7 @@ public:
 	 * Enumerate messages types allowed by this module.
 	 * @param InVisitor
 	 */
-	CHAOSSOLVERENGINE_API static void EnumerateMessageTypes(const FVisitorFunction& InVisitor);
-
+	CHAOSSOLVERENGINE_API void EnumerateMessageTypes(const FVisitorFunction& InVisitor);
 
 	/**
 	 * Starts sending ping requests that potential targets (client, servers or other editors) can answer to and report themselves as available
@@ -338,7 +363,7 @@ public:
 	CHAOSSOLVERENGINE_API TWeakPtr<FChaosVDSessionInfo> GetSessionInfo(FGuid Id);
 
 	/**
-	 * Iterates trough all active and valid cvd sessions, and executes the provided callback to it.
+	 * Iterates through all active and valid cvd sessions, and executes the provided callback to it.
 	 * if the callbacks returns false, the iteration will stop
 	* */
 	template<typename CallbackType>
@@ -358,18 +383,23 @@ public:
 		}
 	}
 
-
 	/**
 	 * Broadcast to the network a recording state update
-	 * @param UpdateMessage latest recording state of the issuing instance
+	 * @param InUpdateMessage latest recording state of the issuing instance
 	 */
-	void PublishRecordingStatusUpdate(const FChaosVDRecordingStatusMessage& UpdateMessage);
+	void PublishRecordingStatusUpdate(const FChaosVDRecordingStatusMessage& InUpdateMessage);
+
+	/**
+	 * Broadcast to the network new trace connection details as they become available
+	 * @param InUpdateMessage latest connection details
+	 */
+	void PublishTraceConnectionDetailsUpdate(const FChaosVDTraceConnectionDetailsMessage& InUpdateMessage);
+	
 	/**
 	 * Broadcast to the network a data channel state update
 	 * @param InNewStateData latest data channel state of the issuing instance
 	 */
 	void PublishDataChannelStateChangeUpdate(const FChaosVDChannelStateChangeResponseMessage& InNewStateData);
-
 
 	/**
 	 * Delegate that broadcast when a recording was started in a session (either local or remote)
@@ -424,7 +454,15 @@ public:
 	 */
 	CHAOSSOLVERENGINE_API static constexpr bool IsController();
 
+	/**
+	 * Adds a message type to the list of supported message types for this session system.
+	 * @param ScriptStruct Message type info
+	 */
+	CHAOSSOLVERENGINE_API void RegisterExternalSupportedMessageType(const UScriptStruct* ScriptStruct);
+
 private:
+
+	void RegisterBuiltInMessageTypes();
 
 	void InitializeMessagingSystem(const TSharedPtr<IMessageBus>& InMessageBus);
 	void ShutdownMessagingSystem();
@@ -476,6 +514,7 @@ private:
 	void HandleSessionPongMessage(const FChaosVDSessionPong& InMessage, const TSharedRef<IMessageContext>& InContext);
 	void HandleSessionPingMessage(const FChaosVDSessionPing& InMessage, const TSharedRef<IMessageContext>& InContext);
 	void HandleRecordingStatusUpdateMessage(const FChaosVDRecordingStatusMessage& InMessage, const TSharedRef<IMessageContext>& InContext);
+	void HandleConnectionDetailsUpdateMessage(const FChaosVDTraceConnectionDetailsMessage& InMessage, const TSharedRef<IMessageContext>& InContext);
 	void HandleRecordingStartCommandMessage(const FChaosVDStartRecordingCommandMessage& InMessage, const TSharedRef<IMessageContext>& InContext);
 	void HandleRecordingStopCommandMessage(const FChaosVDStopRecordingCommandMessage& InMessage, const TSharedRef<IMessageContext>& InContext);
 	void HandleChangeDataChannelStateCommandMessage(const FChaosVDChannelStateChangeCommandMessage& InMessage, const TSharedRef<IMessageContext>& InContext);
@@ -492,6 +531,8 @@ private:
 
 	void RemoveExpiredSessions(ERemoveSessionOptions Options = ERemoveSessionOptions::None);
 
+	void ProcessPendingMessagesForSession(const FChaosVDSessionPong& InMessage, const TSharedRef<FChaosVDSessionInfo>& InSessionInfoPtr);
+
 	/** Holds the time at which the last ping was sent. */
     FDateTime LastPingTime;
 
@@ -503,6 +544,7 @@ private:
 
 	TMap<FGuid, TSharedPtr<FChaosVDSessionInfo>> ActiveSessionsByInstanceId;
 	TMap<FGuid, FChaosVDRecordingStatusMessage> PendingRecordingStatusMessages;
+	TMap<FGuid, FChaosVDTraceDetails> PendingRecordingConnectionDetailsMessages;
 
 	FSimpleMulticastDelegate SessionsUpdatedDelegate;
 
@@ -512,6 +554,8 @@ private:
 	FTSTicker::FDelegateHandle TickHandle;
 
 	FMessagingInitialized MessagingInitializedDelegate;
+
+	TArray<const UScriptStruct*> SupportedMessageTypes;
 
 	bool bInitialized = false;
 };

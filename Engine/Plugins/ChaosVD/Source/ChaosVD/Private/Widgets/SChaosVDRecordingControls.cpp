@@ -20,6 +20,7 @@
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "Chaos/ChaosVDEngineEditorBridge.h"
+#include "Chaos/ChaosVDTraceRelayTransport.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Settings/ChaosVDGeneralSettings.h"
@@ -553,11 +554,11 @@ void SChaosVDRecordingControls::HandleRecordingStop(TWeakPtr<FChaosVDSessionInfo
 
 	FString TraceTarget;
 
-	switch (SessionInfoPtr->LastKnownRecordingState.TraceDetails.TransportMode)
+	switch (SessionInfoPtr->LastKnownConnectionDetails.TransportMode)
 	{
 		case EChaosVDTransportMode::FileSystem:
 			{
-				TraceTarget = SessionInfoPtr->LastKnownRecordingState.TraceDetails.TraceTarget;
+				TraceTarget = SessionInfoPtr->LastKnownConnectionDetails.TraceTarget;
 				break;
 			}
 		case EChaosVDTransportMode::TraceServer:
@@ -566,11 +567,11 @@ void SChaosVDRecordingControls::HandleRecordingStop(TWeakPtr<FChaosVDSessionInfo
 				TraceTarget = FChaosVDModule::Get().GetTraceManager()->GetTraceFileNameFromStoreForSession(ConnectionDetails.SessionAddress, ConnectionDetails.TraceID);
 				break;
 			}
-		case EChaosVDTransportMode::Memory:
+		case EChaosVDTransportMode::Direct:
 		case EChaosVDTransportMode::Relay:
 		case EChaosVDTransportMode::Invalid:
 		default:
-		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Transport mode is not supported | [%s]"), __func__, *UEnum::GetValueAsString(SessionInfoPtr->LastKnownRecordingState.TraceDetails.TransportMode));
+		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Transport mode is not supported | [%s]"), __func__, *UEnum::GetValueAsString(SessionInfoPtr->LastKnownConnectionDetails.TransportMode));
 			break;
 	}
 
@@ -699,7 +700,7 @@ SChaosVDRecordingControls::FTraceStoreConnectionSettings SChaosVDRecordingContro
 		return ConnectionSettings;
 	}
 
-	FChaosVDTraceDetails& RecordingSessionDetails = InSessionInfoRef->LastKnownRecordingState.TraceDetails;
+	FChaosVDTraceDetails& RecordingSessionDetails = InSessionInfoRef->LastKnownConnectionDetails;
 
 	if (const UE::Trace::FStoreClient::FSessionInfo* TraceSessionInfo = FChaosVDTraceManager::GetTraceSessionInfo(RecordingSessionDetails.TraceTarget, RecordingSessionDetails.TraceGuid))
 	{
@@ -813,7 +814,7 @@ void SChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, ECha
 			});
 #endif
 
-			if (RecordingParams.TransportMode == EChaosVDTransportMode::Memory)
+			if (RecordingParams.TransportMode == EChaosVDTransportMode::Direct)
 			{
 				// Memory Tracing mode requires opening a trace session in the editor side first before starting the recording
 				// so targets have something to connect to (Usually targets connect to a running trace server)
@@ -843,6 +844,55 @@ void SChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, ECha
 				}
 
 				RemoteSessionManager->SendStartRecordingCommand(SessionInfoRef->Address, RecordingParams);
+
+				// Once the start recording command is issued, we can try to connect to the created session (if everything went well).
+				// If it didn't go well, this will take care of update the UI to notify the user
+				ExecuteAsyncConnectionAttemptTaskWithRetry(RemainingRetries, [WeakThis = AsWeak(), SessionInstanceId = SessionInfoRef->InstanceId]()
+				{
+					TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManagerPtr = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager();
+					TSharedPtr<FChaosVDSessionInfo> SessionInfoPtr = RemoteSessionManagerPtr ? RemoteSessionManagerPtr->GetSessionInfo(SessionInstanceId).Pin() : nullptr;
+					if (!SessionInfoPtr)
+					{
+						return false;
+					}
+    
+					FChaosVDTraceDetails& RecordingSessionDetails = SessionInfoPtr->LastKnownConnectionDetails;
+
+					// We didn't receive the connection details yet. Trying again later...
+					if (!RecordingSessionDetails.IsValid())
+					{
+						return false;
+					}
+
+					// Check if there is a connection attempt in progress and its results
+					const Chaos::VD::EConnectionAttemptResult ConnectionAttemptStatus = FChaosVDEngineEditorBridge::Get().GetRelayTransportInstance()->GetConnectionAttemptResult(SessionInstanceId);
+					switch (ConnectionAttemptStatus)
+					{
+					case Chaos::VD::InProgress:
+						{
+							// A connection attempt started but we don't have the results yet. Trying again later...
+							return false;
+						}
+					case Chaos::VD::NotStarted:
+						{
+							Chaos::VD::FRelayConnectionInfo ConnectionInfo;
+							ConnectionInfo.Port = RecordingSessionDetails.Port;
+							ConnectionInfo.Address = RecordingSessionDetails.TraceTarget;
+							ConnectionInfo.CertificateAuthority = RecordingSessionDetails.CertAuth;
+							Chaos::VD::EConnectionAttemptResult Result = FChaosVDEngineEditorBridge::Get().GetRelayTransportInstance()->ConnectToRelay(SessionInstanceId, ConnectionInfo);
+
+							return Result == Chaos::VD::EConnectionAttemptResult::Success;
+						}
+					case Chaos::VD::Success:
+						// The current connection attempt succeed, we can stop the async retry loop
+						return true;
+					case Chaos::VD::Failed:
+					default:
+						// There was a connection attempt, but it failed. Abandoning the retry attempt as they will not succeed
+						return false;
+					}
+				},
+				RecordingAttemptFailedCallback);
 			}
 			else
 			{

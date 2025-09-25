@@ -7,7 +7,7 @@
 #if WITH_CHAOS_VISUAL_DEBUGGER
 
 #include "ChaosVDRuntimeModule.h"
-#include "Chaos/ChaosVDBusTraceRelayTransport.h"
+#include "Chaos/ChaosVDTraceRelayTransport.h"
 #include "ChaosVisualDebugger/ChaosVDTraceMacros.h"
 #include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
 #include "Components/PrimitiveComponent.h"
@@ -20,6 +20,7 @@
 #include "Runtime/Experimental/Chaos/Private/Chaos/PhysicsObjectInternal.h"
 #include "Serialization/MemoryWriter.h"
 #include "UObject/Package.h"
+
 
 bool FChaosVDEngineEditorBridge::AddOnScreenRecordingMessage(float DummyDeltaTime)
 {
@@ -175,7 +176,6 @@ bool FChaosVDEngineEditorBridge::BroadcastSessionStatus(float DeltaTime)
 	StatusMessage.InstanceId = FApp::GetInstanceId();
 	StatusMessage.bIsRecording = RuntimeModule.IsRecording();
 	StatusMessage.ElapsedTime = RuntimeModule.GetAccumulatedRecordingTime();
-	StatusMessage.TraceDetails = RuntimeModule.GetCurrentTraceSessionDetails();
 
 	RemoteSessionsManager->PublishRecordingStatusUpdate(StatusMessage);
 
@@ -260,38 +260,40 @@ FChaosVDParticleMetadata FChaosVDEngineEditorBridge::GenerateParticleMetadata(co
 	return Metadata;
 }
 
-void FChaosVDEngineEditorBridge::InitializeTraceRelayInstance()
+void FChaosVDEngineEditorBridge::SetExternalTraceRelayInstance(const TSharedPtr<Chaos::VD::ITraceDataRelayTransport>& InExternalTraceRelayInstance)
 {
-	// TODO: Add a way for a CVD extension define the relay instance type
-	TSharedPtr<Chaos::VD::FBusTraceRelayTransport> BusRelayDataTransport = MakeShared<Chaos::VD::FBusTraceRelayTransport>();
-	BusRelayDataTransport->SetMessageBus(RemoteSessionsManager->GetMessageBusInstance());
-	RemoteSessionsManager->OnMessagingInitialized().AddLambda([WeakRelayInstance = BusRelayDataTransport.ToWeakPtr()] (TSharedPtr<IMessageBus> NewMessageBus, TSharedPtr<FMessageEndpoint> NewEndpoint)
-		{
-			if (TSharedPtr<Chaos::VD::FBusTraceRelayTransport> RelayInstance = WeakRelayInstance.Pin())
-			{
-				RelayInstance->SetMessageBus(NewMessageBus);
-			}
-		});
+	if (!ensure(!RelayTraceDataTransportInstance))
+	{
+		UE_LOG(LogChaos, Error, TEXT("An external relay instance was already set. This cannot be changed afterwards. Ignoring set request..."));
+		return;
+	}
 
-	BusRelayDataTransport->Initialize();
-	
-	RelayTraceDataTransportInstance = BusRelayDataTransport;
+	RelayTraceDataTransportInstance = InExternalTraceRelayInstance;
+}
+
+void FChaosVDEngineEditorBridge::HandleTraceConnectionDetailsUpdated()
+{
+	FChaosVDRuntimeModule& RuntimeModule = FChaosVDRuntimeModule::Get();
+
+	FChaosVDTraceConnectionDetailsMessage ConnectionDetailsMessage;
+	ConnectionDetailsMessage.InstanceId = FApp::GetInstanceId();
+	ConnectionDetailsMessage.TraceDetails = RuntimeModule.GetCurrentTraceSessionDetails();
+
+	RemoteSessionsManager->PublishTraceConnectionDetailsUpdate(ConnectionDetailsMessage);
 }
 
 void FChaosVDEngineEditorBridge::Initialize()
 {
 	FChaosVDRuntimeModule& CVDRuntimeModule = FChaosVDRuntimeModule::Get();
 
-	FChaosVDTraceDetails TraceDetails = CVDRuntimeModule.GetCurrentTraceSessionDetails();
-
 	RemoteSessionsManager->Initialize();
-
-	InitializeTraceRelayInstance();
 
 	RecordingStartedHandle = CVDRuntimeModule.RegisterRecordingStartedCallback(FChaosVDRecordingStateChangedDelegate::FDelegate::CreateRaw(this, &FChaosVDEngineEditorBridge::HandleCVDRecordingStarted));
 	PostRecordingStartedHandle = CVDRuntimeModule.RegisterPostRecordingStartedCallback(FChaosVDRecordingStateChangedDelegate::FDelegate::CreateRaw(this, &FChaosVDEngineEditorBridge::HandleCVDPostRecordingStarted));
 	RecordingStoppedHandle = CVDRuntimeModule.RegisterRecordingStopCallback(FChaosVDRecordingStateChangedDelegate::FDelegate::CreateRaw(this, &FChaosVDEngineEditorBridge::HandleCVDRecordingStopped));
 	RecordingStartFailedHandle = CVDRuntimeModule.RegisterRecordingStartFailedCallback(FChaosVDRecordingStartFailedDelegate::FDelegate::CreateRaw(this, &FChaosVDEngineEditorBridge::HandleCVDRecordingStartFailed));
+
+	CVDRuntimeModule.OnTraceConnectionDetailsUpdated().AddRaw(this, &FChaosVDEngineEditorBridge::HandleTraceConnectionDetailsUpdated);
 
 	FChaosVisualDebuggerTrace::RegisterExternalParticleDebugNameGenerator(Chaos::VD::FRecordingSessionState::FParticleMetaDataGeneratorDelegate::CreateStatic(&FChaosVDEngineEditorBridge::GenerateParticleMetadata));
 
@@ -346,6 +348,8 @@ void FChaosVDEngineEditorBridge::TearDown()
 		RecordingStoppedHandle.Reset();
 		CVDRuntimeModule.RemoveRecordingStartFailedCallback(RecordingStartFailedHandle);
 		RecordingStartFailedHandle.Reset();
+
+		CVDRuntimeModule.OnTraceConnectionDetailsUpdated().RemoveAll(this);
 
 		// Make sure of removing the message from the screen in case the recording didn't quite stopped yet
 		if (CVDRuntimeModule.IsRecording())

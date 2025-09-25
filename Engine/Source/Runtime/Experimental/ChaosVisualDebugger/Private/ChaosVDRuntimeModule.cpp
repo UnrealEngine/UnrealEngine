@@ -67,7 +67,7 @@ static FAutoConsoleVariable CVarChaosVDMaxTimeToWaitForDisconnect(
 
 static FAutoConsoleVariable CVarChaosVDMaxBytesPerRelayChunk(
 	TEXT("p.Chaos.VD.MaxBytesPerRelayChunk"),
-	8192,
+	65536,
 	TEXT("How many bytes per relay data message we should send"));
 
 FChaosVDRecordingStateChangedDelegate FChaosVDRuntimeModule::RecordingStartedDelegate = FChaosVDRecordingStateChangedDelegate();
@@ -161,21 +161,21 @@ FString FChaosVDRuntimeModule::GetLastRecordingFileNamePath() const
 FChaosVDTraceDetails FChaosVDRuntimeModule::GetCurrentTraceSessionDetails() const
 {
 	FChaosVDTraceDetails Details;
-	if (bool bIsConnected = FTraceAuxiliary::IsConnected(Details.SessionGuid, Details.TraceGuid))
+	if (ExternalTraceStatusDelegate.IsBound())
+	{
+		return ExternalTraceStatusDelegate.Execute();
+	}
+	
+	if (FTraceAuxiliary::IsConnected(Details.SessionGuid, Details.TraceGuid))
 	{
 		Details.TraceTarget = FTraceAuxiliary::GetTraceDestinationString();
 		Details.Mode = GetCurrentRecordingMode();
 		Details.TransportMode = CurrentTransportMode;
-		Details.bIsConnected = bIsConnected;
+		Details.MarkAsValid();
 		return Details;
 	}
 
 	return Details;
-}
-
-const FString& FChaosVDRuntimeModule::GetConnectedToAddress() const
-{
-	return CurrentlyConnectedToAddress;
 }
 
 void FChaosVDRuntimeModule::StopTrace()
@@ -206,14 +206,40 @@ void FChaosVDRuntimeModule::UnregisterCurrentExternalRelayExecutor()
 	ExternalRelayExecutorDelegate.Unbind();
 }
 
-bool FChaosVDRuntimeModule::RelayTraceData(float DeltaTime)
+void FChaosVDRuntimeModule::RegisterExternalTraceStatusProvider(const FChaosVDExternalTraceStatusDelegate& InExternalTraceStatusCallback)
+{
+	ExternalTraceStatusDelegate = InExternalTraceStatusCallback;
+}
+
+void FChaosVDRuntimeModule::UnregisterExternalTraceStatusProvider()
+{
+	ExternalTraceStatusDelegate.Unbind();
+}
+
+void FChaosVDRuntimeModule::RelayTraceData()
 {
 	if (ensure(ExternalRelayExecutorDelegate.IsBound() && RelayWriter.IsValid()))
 	{
 		ExternalRelayExecutorDelegate.Execute(*RelayWriter);
 	}
+}
 
-	return true;
+void FChaosVDRuntimeModule::SetupRelayDataPumpDelegates()
+{
+	if (!ensure(RelayWriter))
+	{
+		return;
+	}
+
+	RelayWriter->OnNewDataAvailable().BindRaw(this, &FChaosVDRuntimeModule::RelayTraceData);
+}
+
+void FChaosVDRuntimeModule::ClearRelayDataPumpDelegates()
+{
+	if (RelayWriter)
+	{
+		RelayWriter->OnNewDataAvailable().Unbind();
+	}
 }
 
 bool FChaosVDRuntimeModule::RequestFullCapture(float DeltaTime)
@@ -253,6 +279,8 @@ void FChaosVDRuntimeModule::HandleTraceConnectionEstablished()
 		UE::TReadScopeLock ReadLock(DelegatesRWLock);
 		RecordingStartedDelegate.Broadcast();
 	}
+
+	TraceConnectionDetailsUpdatedDelegate.Broadcast();
 	
 	constexpr int32 MinAllowedTimeInSecondsBetweenCaptures = 1;
 	int32 ConfiguredTimeBetweenCaptures = CVarChaosVDGTimeBetweenFullCaptures->GetInt();
@@ -273,7 +301,7 @@ void FChaosVDRuntimeModule::HandleTraceConnectionEstablished()
 }
 
 
-void FChaosVDRuntimeModule::StartRecording(const FChaosVDStartRecordingCommandMessage& InRecordingStartCommand, const FString& InConnectedToAddress)
+void FChaosVDRuntimeModule::StartRecording(const FChaosVDStartRecordingCommandMessage& InRecordingStartCommand)
 {
 	if (!ensureAlwaysMsgf(!bIsRecording, TEXT("Received a recording start command while a recording is already active")))
 	{
@@ -325,7 +353,7 @@ void FChaosVDRuntimeModule::StartRecording(const FChaosVDStartRecordingCommandMe
 		case EChaosVDTransportMode::TraceServer:
 			bIsRecording = FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, *InRecordingStartCommand.Target, nullptr, &TracingOptions);
 			break;
-		case EChaosVDTransportMode::Memory:
+		case EChaosVDTransportMode::Direct:
 		case EChaosVDTransportMode::Relay:
 		case EChaosVDTransportMode::Invalid:
 			UE_LOG(LogChaosVDRuntime, Error, TEXT("[%hs] Unsupported Transport mode [%s]"), __func__, *UEnum::GetValueAsString(InRecordingStartCommand.TransportMode))
@@ -338,7 +366,7 @@ void FChaosVDRuntimeModule::StartRecording(const FChaosVDStartRecordingCommandMe
 	{
 		switch (InRecordingStartCommand.TransportMode)
 		{
-		case EChaosVDTransportMode::Memory:
+		case EChaosVDTransportMode::Direct:
 		case EChaosVDTransportMode::TraceServer:
 			bIsRecording = FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, *InRecordingStartCommand.Target, nullptr, &TracingOptions);
 			break;
@@ -363,10 +391,7 @@ void FChaosVDRuntimeModule::StartRecording(const FChaosVDStartRecordingCommandMe
 
 				if (bIsRecording)
 				{
-					if (!RelayExecutorTickerHandle.IsValid())
-					{
-						RelayExecutorTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FChaosVDRuntimeModule::RelayTraceData));
-					}
+					SetupRelayDataPumpDelegates();
 				}
 
 				break;
@@ -401,8 +426,6 @@ void FChaosVDRuntimeModule::StartRecording(const FChaosVDStartRecordingCommandMe
 		{
 			OnTraceStoppedDelegateHandle = FTraceAuxiliary::OnTraceStopped.AddRaw(this, &FChaosVDRuntimeModule::HandleTraceStopRequest);
 		}
-
-		CurrentlyConnectedToAddress = InConnectedToAddress;
 	}
 	else
 	{
@@ -436,8 +459,6 @@ void FChaosVDRuntimeModule::StopRecording()
 
 	if (!bIsRecording)
 	{
-		CurrentlyConnectedToAddress = FString();
-
 		UE_LOG(LogChaosVDRuntime, Warning, TEXT("[%s] Attempted to stop recorded when there is no CVD recording active."), ANSI_TO_TCHAR(__FUNCTION__));
 		return;
 	}
@@ -461,11 +482,7 @@ void FChaosVDRuntimeModule::StopRecording()
 		RecordingTimerHandle.Reset();
 	}
 
-	if (RelayExecutorTickerHandle.IsValid())
-	{
-		FTSTicker::RemoveTicker(RelayExecutorTickerHandle);
-		RelayExecutorTickerHandle.Reset();
-	}
+	ClearRelayDataPumpDelegates();
 
 	if (RelayWriter)
 	{
@@ -479,8 +496,6 @@ void FChaosVDRuntimeModule::StopRecording()
 		UE::TReadScopeLock ReadLock(DelegatesRWLock);
 		RecordingStopDelegate.Broadcast();
 	}
-
-	CurrentlyConnectedToAddress = FString();
 }
 
 void FChaosVDRuntimeModule::HandleTraceStopRequest(FTraceAuxiliary::EConnectionType TraceType, const FString& TraceDestination)

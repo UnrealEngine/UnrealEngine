@@ -105,6 +105,8 @@ namespace Chaos::VD
 				++PendingBunchesCount;
 				CurrentPendingBunch = CreateBunch();
 				AvailableSpaceInCurrentBunch = MaxPendingBytesPerBunch;
+
+				NewDataAvailableDelegate.ExecuteIfBound();
 			}
 
 			const uint32 BytesToCopyNum = static_cast<uint32>(AvailableSpaceInCurrentBunch) > RemainingSizeToCopy ? RemainingSizeToCopy : static_cast<uint32>(AvailableSpaceInCurrentBunch);

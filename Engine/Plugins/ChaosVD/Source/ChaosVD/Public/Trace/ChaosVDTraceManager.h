@@ -54,6 +54,7 @@ namespace Chaos::VD
 
 		virtual ~FRelayDataStream() override;
 
+		void EnqueueRelayedData(const TConstArrayView<uint8> InTraceDataBuffer);
 		void EnqueueRelayedData(TArray<uint8>&& InTraceDataBuffer);
 		void EnqueueRelayedData(const FChaosVDRelayTraceDataMessage& InTraceDataMessage);
 

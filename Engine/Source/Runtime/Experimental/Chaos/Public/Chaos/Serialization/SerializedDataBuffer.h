@@ -10,6 +10,10 @@ namespace Chaos
 	/** Wrapper around a data buffer used for serialization of chaos data */
 	struct FSerializedDataBuffer
 	{
+		FSerializedDataBuffer(const TConstArrayView<uint8> ConstView) : DataBuffer(ConstView.GetData(), ConstView.Num())
+		{	
+		}
+
 		FSerializedDataBuffer(TArray<uint8>&& InByteArray) : DataBuffer(MoveTemp(InByteArray))
 		{	
 		}
