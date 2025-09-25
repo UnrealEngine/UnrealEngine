@@ -301,6 +301,17 @@ namespace EWorkingColorSpace
 	};
 }
 
+UENUM()
+enum class ESlateMaterialShaderMode : uint8
+{
+	/* Use static specializations for all Slate material shaders. This results in the most shaders and PSOs compiled for each Slate material, but leads to optimal performance. */
+	Static = 0		UMETA(DisplayName = "Static"),
+	/* Use static specialization for Default Slate shader type and dynamic branch version for the rest. This balances performance and PSO/shader count. */
+	Hybrid  = 1 	UMETA(DisplayName = "Hybrid"),
+	/* Only use dynamic branch version of Slate material shaders. Leads to some performance overhead, but the least number of total shaders. */
+	Dynamic = 2 	UMETA(DisplayName = "Dynamic"),
+};
+
 /**
  * Rendering settings.
  */
@@ -1438,6 +1449,13 @@ class URendererSettings : public UDeveloperSettings
 		ToolTip = "Support reversed index buffers, which provide a minor rendering speedup at the expense of using twice the index buffer memory.",
 		ConfigRestartRequired = true))
 		uint32 bSupportReversedIndexBuffers : 1;
+
+	UPROPERTY(config, EditAnywhere, Category = Optimizations, meta = (
+		ConsoleVariable = "slate.MaterialShaderMode", DisplayName = "Slate Material Shader Mode",
+		ToolTip = "Specify how Slate material shaders should be compiled to balance GPU performance and number of shaders",
+		ConfigRestartRequired = true))
+		ESlateMaterialShaderMode SlateMaterialShaderMode;
+
 
 	UPROPERTY(config, EditAnywhere, Category = Mobile, meta = (
 		ConsoleVariable = "r.Mobile.AmbientOcclusion", DisplayName = "Ambient Occlusion (When using ForwardShading)",
