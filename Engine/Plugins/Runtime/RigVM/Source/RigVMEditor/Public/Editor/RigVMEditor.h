@@ -364,7 +364,7 @@ protected:
 	UE_API FReply OnSpawnGraphNodeByShortcut(FInputChord InChord, const FVector2f& InPosition, UEdGraph* InGraph);
 	bool ShouldLoadBPLibrariesFromAssetRegistry() { return false; }
 	UE_API bool JumpToHyperlinkImpl(const UObject* ObjectReference, bool bRequestRename = false);
-	bool ShouldOpenGraphByDefault() const { return true; }
+	virtual bool ShouldOpenGraphByDefault() const { return true; }
 	UE_API virtual void AddNewFunctionVariant(const UEdGraph* InOriginalFunction) override;
 
 	// FEditorUndoClient Interface
