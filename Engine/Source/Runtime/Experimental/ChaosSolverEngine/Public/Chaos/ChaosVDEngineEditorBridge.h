@@ -72,7 +72,10 @@ public:
 		return EngineEditorBridgeInitializedDelegate;
 	}
 
+	CHAOSSOLVERENGINE_API void SetExternalTraceRelayInstance(const TSharedPtr<Chaos::VD::ITraceDataRelayTransport>& InExternalTraceRelayInstance);
+
 private:
+	void HandleTraceConnectionDetailsUpdated();
 	bool AddOnScreenRecordingMessage(float DummyDeltaTime = 0.1f);
 	void RemoveOnScreenRecordingMessage();
 	void HandleCVDRecordingStarted();
@@ -88,7 +91,6 @@ private:
 	bool BroadcastSessionStatus(float DeltaTime);
 
 	static FChaosVDParticleMetadata GenerateParticleMetadata(const IPhysicsProxyBase* ParticleProxy, const Chaos::FGeometryParticleHandle* ParticleHandle);
-	void InitializeTraceRelayInstance();
 
 	FDelegateHandle RecordingStartedHandle;
 	FDelegateHandle PostRecordingStartedHandle;

@@ -6,6 +6,7 @@
 #include <atomic>
 #include "Containers/Array.h"
 #include "Containers/SpscQueue.h"
+#include "Delegates/Delegate.h"
 #include "Serialization/BitWriter.h"
 #include "Templates/UniquePtr.h"
 
@@ -87,18 +88,26 @@ public:
 		return bClosed;
 	}
 
+	DECLARE_DELEGATE(FNewDataAvailableDelegate)
+	FNewDataAvailableDelegate& OnNewDataAvailable()
+	{
+		return NewDataAvailableDelegate;
+	}
+
 	private:
 
-		TUniquePtr<FBufferArchive> CreateBunch();
+	FNewDataAvailableDelegate NewDataAvailableDelegate;
 
-		bool Write_Internal(const void* Data, uint32 Size);
+	TUniquePtr<FBufferArchive> CreateBunch();
 
-		TSpscQueue<TUniquePtr<FBufferArchive>> PendingBunchesToRelay;
-		TUniquePtr<FBufferArchive> CurrentPendingBunch;
-		std::atomic<int32> PendingBunchesCount = 0;
-		std::atomic<bool> bClosed = false;
-		uint32 MaxPendingBytesPerBunch = 0;
-		std::atomic<int64> QueuedBytesNum = 0;
+	bool Write_Internal(const void* Data, uint32 Size);
+
+	TSpscQueue<TUniquePtr<FBufferArchive>> PendingBunchesToRelay;
+	TUniquePtr<FBufferArchive> CurrentPendingBunch;
+	std::atomic<int32> PendingBunchesCount = 0;
+	std::atomic<bool> bClosed = false;
+	uint32 MaxPendingBytesPerBunch = 0;
+	std::atomic<int64> QueuedBytesNum = 0;
 };
 }
 #endif // WITH_CHAOS_VISUAL_DEBUGGER

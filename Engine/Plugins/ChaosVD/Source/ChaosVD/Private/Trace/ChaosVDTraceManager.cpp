@@ -120,6 +120,12 @@ namespace Chaos::VD
 #endif
 	}
 
+	void FRelayDataStream::EnqueueRelayedData(const TConstArrayView<uint8> InTraceDataBuffer)
+	{
+		FSerializedDataBuffer DataBuffer(InTraceDataBuffer);
+		DataQueue.Enqueue(MoveTemp(DataBuffer));
+	}
+
 	void FRelayDataStream::EnqueueRelayedData(TArray<uint8>&& InTraceDataBuffer)
 	{
 		FSerializedDataBuffer DataBuffer(MoveTemp(InTraceDataBuffer));

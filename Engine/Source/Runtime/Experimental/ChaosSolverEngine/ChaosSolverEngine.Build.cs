@@ -18,13 +18,16 @@ namespace UnrealBuildTool.Rules
 					"DataflowCore",
 					"DataflowEngine",
 					"DataflowSimulation",
-					"ChaosVDRuntime" // If CVD is compiled out, this only provides access to its structs data types
+					"ChaosVDRuntime", // If CVD is compiled out, this only provides access to its structs data types
 				}
 				);
+			
 
 			SetupModulePhysicsSupport(Target);
 			SetupModuleChaosVisualDebuggerSupport(Target);
 			PrivateDefinitions.Add("CHAOS_INCLUDE_LEVEL_1=1");
+
+			bAllowUETypesInNamespaces = true;
 		}
 	}
 }
