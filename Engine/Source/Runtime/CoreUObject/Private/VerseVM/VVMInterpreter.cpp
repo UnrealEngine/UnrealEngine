@@ -871,6 +871,19 @@ class AUTORTFM_DISABLE FInterpreter
 		return Def(Context, ReturnSlot, Value, UnblockedSuspensionQueue);
 	}
 
+	// ValueForOp returns a reference for the value of the given operand.
+	// This is overloaded for a `TWriteBarrier<VValue>&` or `FRegisterIndex`
+	// parameter type to match the main loop and the suspension loop operand
+	// types.
+	V_FORCEINLINE TWriteBarrier<VValue>& ValueForOp(TWriteBarrier<VValue>& Op)
+	{
+		return Op;
+	}
+	V_FORCEINLINE VRestValue& ValueForOp(FRegisterIndex Op)
+	{
+		return State.Frame->Registers[Op.Index];
+	}
+
 	void BumpEffectEpoch()
 	{
 		EffectToken.Reset(0);
@@ -2035,6 +2048,8 @@ class AUTORTFM_DISABLE FInterpreter
 		V_DIE("Unsupported container type passed!");
 	}
 
+	// Caution: This function may return with a different frame, so register to
+	// value lookups must be performed before calling.
 	template <typename ArgumentsType, typename NamedArgumentsType, typename DestOperandType, typename GetFailureContextType>
 	FOpResult CallFunction(
 		VFunction* Function, VValue Self, ArgumentsType& Arguments, NamedArgumentsType& NamedArguments, ArgumentsType& NamedArgumentValues, DestOperandType Dest,
@@ -2223,6 +2238,8 @@ class AUTORTFM_DISABLE FInterpreter
 		return {FOpResult::Return};
 	}
 
+	// Caution: This function may return with a different frame, so register to
+	// value lookups must be performed before calling.
 	template <typename DestOperandType, typename GetFailureContextType>
 	FOpResult CallGetter(
 		VAccessChain& AccessChain, DestOperandType Dest,
@@ -2232,6 +2249,8 @@ class AUTORTFM_DISABLE FInterpreter
 		return CallAccessor(AccessChain, *FieldName, Dest, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC);
 	}
 
+	// Caution: This function may return with a different frame, so register to
+	// value lookups must be performed before calling.
 	template <typename GetFailureContextType>
 	FOpResult CallSetter(
 		VAccessChain& AccessChain, VValue Value,
@@ -2243,6 +2262,8 @@ class AUTORTFM_DISABLE FInterpreter
 		return CallAccessor(NewAccessChain, *FieldName, Dest, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC);
 	}
 
+	// Caution: This function may return with a different frame, so register to
+	// value lookups must be performed before calling.
 	template <typename DestOperandType, typename GetFailureContextType>
 	FOpResult CallAccessor(
 		VAccessChain& AccessChain, VUniqueString& FieldName, DestOperandType Dest,
@@ -3361,6 +3382,10 @@ class AUTORTFM_DISABLE FInterpreter
 			return Wrapper ? Wrapper->UnifyFieldPlaceholder(Context, FieldName) : VValue();
 		};
 
+		// Lookup the value for Op.Dest early, as CallSetter() may change
+		// the frame, resulting in an incorrect register lookup.
+		auto& DestValue = ValueForOp(Op.Dest);
+
 		bool bSucceeded = false;
 		if (VObject* Object = UnwrappedObject.DynamicCast<VObject>())
 		{
@@ -3417,7 +3442,10 @@ class AUTORTFM_DISABLE FInterpreter
 						// LoadField stored a placeholder as we had a wrapper and tried to load an un-created accessor so we need to unify the expected accessor here
 						DEF(Placeholder, NewAccessChain);
 					}
-					return CallSetter(NewAccessChain, ValueOperand, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC);
+					FOpResult Result = CallSetter(NewAccessChain, ValueOperand, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC);
+					OP_RESULT_HELPER(Result);
+					bSucceeded = true;
+					break;
 				}
 
 				case EFieldType::FProperty:
@@ -3478,7 +3506,10 @@ class AUTORTFM_DISABLE FInterpreter
 						// LoadField stored a placeholder as we had a wrapper and tried to load an un-created accessor so we need to unify the expected accessor here
 						DEF(Placeholder, NewAccessChain);
 					}
-					return CallSetter(NewAccessChain, ValueOperand, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC);
+					FOpResult Result = CallSetter(NewAccessChain, ValueOperand, NextPC, IncomingEffectToken, GetFailureContext, CurrentTask, CurrentAwaitPC);
+					OP_RESULT_HELPER(Result);
+					bSucceeded = true;
+					break;
 				}
 
 				case EFieldType::Offset:
@@ -3492,7 +3523,13 @@ class AUTORTFM_DISABLE FInterpreter
 			V_DIE("Unsupported object operand to InitializeVar");
 		}
 
-		DEF(Op.Dest, GlobalFalse());
+		// TODO(SOL-8560): CallSetter() does not call the setter function
+		// immediately. Instead, the frame is setup for the call and the PC is
+		// set to the setter function. If the setter suspends, then we will
+		// define Op.Dest too early, allowing instructions that should wait on
+		// Op.Dest to run before the setter has complete. We need only define
+		// Op.Dest once the setter has complete.
+		DEF(DestValue, GlobalFalse());
 		return bSucceeded ? FOpResult{FOpResult::Return} : FOpResult{FOpResult::Fail};
 	}
 
