@@ -597,6 +597,8 @@ TSharedRef<SWidget> SMediaImageViewerOverlay::CreateOverlay(bool bInComparisonVi
 				.HAlign(HAlign)
 				.VAlign(VAlign_Top)
 				.Padding(5.f)
+				.Visibility(EVisibility::HitTestInvisible)
+				.Tag(IgnoreOverlayToggle)
 				[
 					SNew(STextBlock)
 					.Font(IDetailLayoutBuilder::GetDetailFont())
