@@ -1181,7 +1181,7 @@ FString SBuildSelection::GetDefaultDestination() const
 		}
 
 		return PlatformFile.ConvertToAbsolutePathForExternalAppForRead(
-				*FPaths::FPaths::Combine(FPaths::EngineSavedDir(), TEXT("DownloadedBuilds"))
+				*FPaths::Combine(FPaths::EngineSavedDir(), TEXT("DownloadedBuilds"))
 			);
 	}
 
