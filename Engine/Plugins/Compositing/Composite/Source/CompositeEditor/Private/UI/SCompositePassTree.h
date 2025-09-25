@@ -113,6 +113,9 @@ private:
 	/** Raised when a new pass is being added */
 	void OnPassAdded(const UClass* InPassClass);
 
+	/** Raised when the toolbar is adding pass types to the Add Pass menu, allowing types to be filtered out */
+	bool OnFilterNewPassType(const UClass* InPassType) const;
+	
 	/** Gets status text based on selection and active filter */
 	FText GetFilterStatusText() const;
 

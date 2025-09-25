@@ -5,6 +5,7 @@
 #include "EditorUndoClient.h"
 #include "Widgets/SCompoundWidget.h"
 
+struct FSceneOutlinerFilters;
 class SCompositeActorPickerToolbar;
 class FMenuBuilder;
 class FUICommandList;
@@ -67,6 +68,7 @@ public:
 	
 public:
 	SLATE_BEGIN_ARGS(SCompositeActorPickerTable) { }
+		SLATE_ATTRIBUTE(TSharedPtr<FSceneOutlinerFilters>, SceneOutlinerFilters)
 		SLATE_EVENT(FOnExtendAddMenu, OnExtendAddMenu)
 		SLATE_EVENT(FSimpleDelegate, OnLayoutSizeChanged)
 	SLATE_END_ARGS()

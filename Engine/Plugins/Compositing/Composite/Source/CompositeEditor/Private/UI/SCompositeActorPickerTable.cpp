@@ -41,6 +41,7 @@ private:
 	
 public:	
 	SLATE_BEGIN_ARGS(SCompositeActorPickerToolbar) {}
+		SLATE_ATTRIBUTE(TSharedPtr<FSceneOutlinerFilters>, SceneOutlinerFilters)
 		SLATE_EVENT(FSimpleDelegate, OnFilterChanged)
 		SLATE_EVENT(FSimpleDelegate, OnActorListChanged)
 		SLATE_EVENT(FOnExtendAddMenu, OnExtendAddMenu)
@@ -49,6 +50,7 @@ public:
 	void Construct(const FArguments& InArgs, const FCompositeActorPickerListRef& InActorListRef)
 	{
 		ActorListRef = InActorListRef;
+		SceneOutlinerFilters = InArgs._SceneOutlinerFilters;
 		OnFilterChanged = InArgs._OnFilterChanged;
 		OnActorListChanged = InArgs._OnActorListChanged;
 		OnExtendAddMenu = InArgs._OnExtendAddMenu;
@@ -151,6 +153,7 @@ private:
 		{
 			TSharedRef<SWidget> SceneOutliner =
 				SNew(SCompositeActorPickerSceneOutliner, ActorListRef)
+				.SceneOutlinerFilters(SceneOutlinerFilters.Get(nullptr))
 				.OnActorListChanged(OnActorListChanged);
 			
 			MenuBuilder.AddWidget(SceneOutliner, FText::GetEmpty(), true);
@@ -227,6 +230,9 @@ private:
 	TSharedPtr<FTreeFilter> TreeTextFilter;
 	
 	TSharedPtr<SFilterSearchBox> TextFilterSearchBox;
+
+	/** Attribute to retrieve the filters to apply to the scene outliner actor picker when it is opened */
+	TAttribute<TSharedPtr<FSceneOutlinerFilters>> SceneOutlinerFilters;
 
 	FSimpleDelegate OnFilterChanged;
 	FSimpleDelegate OnActorListChanged;
@@ -390,6 +396,7 @@ void SCompositeActorPickerTable::Construct(const FArguments& InArgs, const FComp
 		.Padding(0.0f, 4.0f)
 		[
 			SAssignNew(Toolbar, SCompositeActorPickerToolbar, ActorListRef)
+			.SceneOutlinerFilters(InArgs._SceneOutlinerFilters)
 			.OnFilterChanged(this, &SCompositeActorPickerTable::OnFilterChanged)
 			.OnActorListChanged_Lambda([this]
 			{
