@@ -41,6 +41,7 @@ class UDataLayerAsset : public UDataAsset
 public:
 	virtual bool CanEditDataLayerType() const;
 	ENGINE_API void SetType(EDataLayerType Type);
+	ENGINE_API void SetLoadFilter(EDataLayerLoadFilter LoadFilter);
 	void SetDebugColor(FColor InDebugColor) { DebugColor = InDebugColor; }
 	ENGINE_API bool CanBeReferencedByActor(AActor* InActor) const;
 	static ENGINE_API bool CanBeReferencedByActor(const TSoftObjectPtr<UDataLayerAsset>& InDataLayerAsset, AActor* InActor);

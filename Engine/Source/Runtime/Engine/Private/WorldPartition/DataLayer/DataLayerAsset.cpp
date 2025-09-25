@@ -94,5 +94,13 @@ void UDataLayerAsset::SetType(EDataLayerType InDataLayerType)
 		DataLayerType = InDataLayerType;
 	}
 }
+void UDataLayerAsset::SetLoadFilter(EDataLayerLoadFilter InLoadFilter)
+{
+	check(DataLayerType == EDataLayerType::Runtime || !IsPrivate());
+	if (CanEditDataLayerType())
+	{
+		LoadFilter = InLoadFilter;
+	}
+}
 
 #endif
