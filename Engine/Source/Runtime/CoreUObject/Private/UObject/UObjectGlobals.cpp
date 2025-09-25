@@ -431,8 +431,8 @@ int32 UpdateSuffixForNextNewObject(UObject* Parent, FName BaseName, TFunctionRef
 	static FCriticalSection PerClassNumberSuffixAnnotationMutex;
 	static FUObjectAnnotationDense<FPerClassNumberSuffixAnnotation, true> PerClassNumberSuffixAnnotation;
 
-	FPerClassNumberSuffixAnnotation& Annotation = PerClassNumberSuffixAnnotation.GetAnnotationRef(Parent);
 	FScopeLock Lock(&PerClassNumberSuffixAnnotationMutex);
+	FPerClassNumberSuffixAnnotation& Annotation = PerClassNumberSuffixAnnotation.GetAnnotationRef(Parent);
 	int32& Result = Annotation.Suffixes.FindOrAdd(BaseName);
 	IndexMutator(Result);
 	return Result;
