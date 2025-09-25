@@ -85,6 +85,7 @@ public:
 	const FSkeletonChangeTracker& GetSkeletonChangeTracker() const {return Trackers.SkeletonChangeTracker;}
 	const FMorphTargetChangeTracker& GetMorphTargetChangeTracker() const {return Trackers.MorphTargetChangeTracker;}
 	const FReferenceSkeleton& GetRefSkeleton() const {return Trackers.RefSkeleton;}
+	const TArray<FTransform>& GetComponentSpaceBoneTransformsRefPose() const {return Trackers.ComponentSpaceBoneTransformsRefPose;}
 
 	bool IsSkeletonDirty() const;
 	bool IsDirty() const;
@@ -111,6 +112,7 @@ protected:
 		int32 ChangeCount = 0;
 		
 		FReferenceSkeleton RefSkeleton;
+		TArray<FTransform> ComponentSpaceBoneTransformsRefPose;
 		FSkeletonChangeTracker SkeletonChangeTracker;
 		FMorphTargetChangeTracker MorphTargetChangeTracker;
 	};
