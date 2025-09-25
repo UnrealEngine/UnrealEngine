@@ -810,6 +810,7 @@ protected:
 	TMap<FIoHash, TUniquePtr<FCompressedAnimSequence>> DataByPlatformKeyHash;
 	TMap<FIoHash, TPimplPtr<UE::Anim::FAnimationSequenceAsyncCacheTask>> CacheTasksByKeyHash;
 	mutable UE::FSharedRecursiveMutex SharedCompressedDataMutex;
+	mutable UE::FMutex CacheTasksMutex;
 
 	// Cached FIoHash keys stored according to ITargetPlatform type-hash
 	mutable TMap<uint32, FIoHash> PlatformHashToKeyHash;
