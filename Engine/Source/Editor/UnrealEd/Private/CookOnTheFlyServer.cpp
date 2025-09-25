@@ -10417,6 +10417,9 @@ void UCookOnTheFlyServer::BeginCookSandbox(FBeginCookContext& BeginContext)
 			// Refresh PackageWriterCapabilities because they can change during Initialize
 			SavePackageContext.PackageWriterCapabilities = PackageWriter.GetCookCapabilities();
 
+			ICookArtifactReader& Reader = *SavePackageContext.ArtifactReader;
+			Reader.Initialize();
+
 			if (!PlatformContext.bWorkerOnSharedSandbox)
 			{
 				check(!IsCookWorkerMode());
