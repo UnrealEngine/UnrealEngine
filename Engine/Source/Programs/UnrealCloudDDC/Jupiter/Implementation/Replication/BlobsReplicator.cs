@@ -536,18 +536,21 @@ namespace Jupiter.Implementation
 				}
 				catch (AggregateException e)
 				{
-					if (e.InnerException is not IOException)
+					if (e.InnerException is not IOException && e.InnerException is not HttpIOException)
 					{
+						_logger.LogError(e, "Failed to replicate {Blob} in {Namespace} due to unknown exception", blob, ns);
 						throw;
 					}
 
+					_logger.LogWarning("Failed to replicate {Blob} in {Namespace} due to retriable exception {Exception}", blob, ns, e);
 					lastException = e;
 				}
 				catch (HttpRequestException e)
 				{
 					// rethrow unknown exceptions
-					if (e.InnerException is not IOException)
+					if (e.InnerException is not IOException && e.InnerException is not HttpIOException)
 					{
+						_logger.LogError(e, "Failed to replicate {Blob} in {Namespace} due to unknown exception", blob, ns);
 						throw;
 					}
 
@@ -559,6 +562,8 @@ namespace Jupiter.Implementation
 						// delay the retry with a second if blob is missing, as its really not expected for it to actually miss, likely we just haven't reached consistency on the fact that it does exist
 						await Task.Delay(1000, cancellationToken);
 					}
+
+					_logger.LogWarning("Failed to replicate {Blob} in {Namespace} due to retriable exception {Exception}.", blob, ns, e);
 				}
 			}
 
