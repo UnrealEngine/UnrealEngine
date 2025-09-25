@@ -20,6 +20,7 @@
 #include "UObject/WeakInterfacePtr.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 #include "Widgets/Input/SNumericEntryBox.h"
+#include <limits>
 
 #define LOCTEXT_NAMESPACE "ControlRigViewportToolbarExtensionControlRig"
 
@@ -112,6 +113,9 @@ namespace UE::ControlRigEditor
 			Entry.InsertPosition = FToolMenuInsert("Show", EToolMenuInsertType::After);
 			Entry.Icon = FSlateIcon(FControlRigEditorStyle::Get().GetStyleSetName(), "ControlRig.Editor.TabIcon");
 			Entry.ToolBarData.LabelOverride = FText::GetEmpty();
+
+			// Set resize prio to highest as other entries in other sections dominate otherwise
+			Entry.ToolBarData.ResizeParams.ClippingPriority = std::numeric_limits<int32>::max(); 
 
 			return Entry;
 		}
