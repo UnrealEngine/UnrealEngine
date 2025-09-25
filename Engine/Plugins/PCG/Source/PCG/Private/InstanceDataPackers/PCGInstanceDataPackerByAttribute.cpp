@@ -96,4 +96,9 @@ bool UPCGInstanceDataPackerByAttribute::GetAttributeNames(TArray<FName>* OutName
 	return true;
 }
 
+TOptional<TConstArrayView<FPCGAttributePropertyInputSelector>> UPCGInstanceDataPackerByAttribute::GetAttributeSelectors() const
+{
+	return MakeConstArrayView(AttributeSelectors);
+}
+
 #undef LOCTEXT_NAMESPACE

@@ -551,13 +551,21 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 		return;
 	}
 
-	if (Settings->InstanceDataPackerParameters && Settings->InstanceDataPackerParameters->GetAttributeNames(/*OutNames=*/nullptr))
-	{
-		TArray<FName> AttributeNames;
-		Settings->InstanceDataPackerParameters->GetAttributeNames(&AttributeNames);
+	const TOptional<TConstArrayView<FPCGAttributePropertyInputSelector>> AttributeSelectors = Settings->InstanceDataPackerParameters ? Settings->InstanceDataPackerParameters->GetAttributeSelectors() : TOptional<TConstArrayView<FPCGAttributePropertyInputSelector>>();
 
-		for (FName AttributeName : AttributeNames)
+	if (AttributeSelectors.IsSet())
+	{
+		for (const FPCGAttributePropertyInputSelector& AttributeSelector : AttributeSelectors.GetValue())
 		{
+			const FName AttributeName = AttributeSelector.GetAttributeName();
+
+			if (!AttributeSelector.IsBasicAttribute() || AttributeName == PCGMetadataAttributeConstants::LastAttributeName)
+			{
+				PCG_KERNEL_VALIDATION_ERR(InContext, Settings,
+					FText::Format(LOCTEXT("OnlyBasicAttributesSupported", "Attribute '{0}' is invalid. GPU instance packer implementation currently only supports basic attributes."), AttributeSelector.GetDisplayText()));
+				continue;
+			}
+
 			if (AttributeName == NAME_None)
 			{
 				PCG_KERNEL_VALIDATION_ERR(InContext, Settings,
@@ -575,7 +583,7 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 			}
 		}
 
-		PCGDataForGPUHelpers::ComputeCustomFloatPacking(InContext, Settings, AttributeNames, InBinding, InputDataDesc, CustomFloatCount, AttributeIdOffsetStrides);
+		PCGDataForGPUHelpers::ComputeCustomFloatPacking(InContext, Settings, AttributeSelectors.GetValue(), InBinding, InputDataDesc, CustomFloatCount, AttributeIdOffsetStrides);
 	}
 
 	if (const UPCGMeshSelectorByAttribute* SelectorByAttribute = Cast<UPCGMeshSelectorByAttribute>(Settings->MeshSelectorParameters))

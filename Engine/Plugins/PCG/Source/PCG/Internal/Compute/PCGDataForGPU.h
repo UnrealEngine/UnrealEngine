@@ -322,7 +322,7 @@ namespace PCGDataForGPUHelpers
 	void ComputeCustomFloatPacking(
 		FPCGContext* InContext,
 		const UPCGSettings* InSettings,
-		TArray<FName>& InAttributeNames,
+		TConstArrayView<FPCGAttributePropertyInputSelector> InAttributeSelectors,
 		const UPCGDataBinding* InBinding,
 		const TSharedPtr<const FPCGDataCollectionDesc> InDataCollectionDescription,
 		uint32& OutCustomFloatCount,

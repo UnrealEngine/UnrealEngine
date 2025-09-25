@@ -574,7 +574,7 @@ namespace PCGDataForGPUHelpers
 	void ComputeCustomFloatPacking(
 		FPCGContext* InContext,
 		const UPCGSettings* InSettings,
-		TArray<FName>& InAttributeNames,
+		TConstArrayView<FPCGAttributePropertyInputSelector> InAttributeSelectors,
 		const UPCGDataBinding* InBinding,
 		const TSharedPtr<const FPCGDataCollectionDesc> InDataCollectionDescription,
 		uint32& OutCustomFloatCount,
@@ -586,8 +586,10 @@ namespace PCGDataForGPUHelpers
 
 		uint32 OffsetFloats = 0;
 
-		for (FName AttributeName : InAttributeNames)
+		for (const FPCGAttributePropertyInputSelector& AttributeSelector : InAttributeSelectors)
 		{
+			const FName AttributeName = AttributeSelector.GetAttributeName();
+
 			// We need to do a lookup here as the user does not provide the full attribute description, only the attribute name. So we see what we can
 			// find in the input data similar to the CPU SM Spawner.
 			FPCGKernelAttributeDesc AttributeDesc;

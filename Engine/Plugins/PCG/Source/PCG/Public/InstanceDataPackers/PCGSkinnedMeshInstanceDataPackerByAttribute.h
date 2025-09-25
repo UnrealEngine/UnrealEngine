@@ -20,6 +20,7 @@ public:
 #endif
 	virtual void PackInstances_Implementation(UPARAM(ref) FPCGContext& Context, const UPCGSpatialData* InSpatialData, UPARAM(ref) const FPCGSkinnedMeshInstanceList& InstanceList, FPCGSkinnedMeshPackedCustomData& OutPackedCustomData) const override;
 	virtual bool GetAttributeNames(TArray<FName>* OutNames) override;
+	virtual TOptional<TConstArrayView<FPCGAttributePropertyInputSelector>> GetAttributeSelectors() const override;
 
 public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = InstanceDataPacker)
