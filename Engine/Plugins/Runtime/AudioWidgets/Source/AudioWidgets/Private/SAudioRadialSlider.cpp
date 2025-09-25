@@ -276,7 +276,7 @@ void SAudioRadialSlider::SetSliderThickness(const float Thickness)
 }
 
 // SAudioVolumeRadialSlider
-const float SAudioVolumeRadialSlider::MinDbValue = -160.0f;
+const float SAudioVolumeRadialSlider::MinDbValue = MIN_VOLUME_DECIBELS;
 const float SAudioVolumeRadialSlider::MaxDbValue = 770.0f;
 
 SAudioVolumeRadialSlider::SAudioVolumeRadialSlider()

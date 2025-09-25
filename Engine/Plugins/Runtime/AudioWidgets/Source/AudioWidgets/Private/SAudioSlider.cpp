@@ -388,7 +388,7 @@ const float SAudioSlider::GetSliderValue(const float OutputValue)
 }
 
 // SAudioVolumeSlider
-const float SAudioVolumeSlider::MinDbValue = -160.0f;
+const float SAudioVolumeSlider::MinDbValue = MIN_VOLUME_DECIBELS;
 const float SAudioVolumeSlider::MaxDbValue = 770.0f;
 SAudioVolumeSlider::SAudioVolumeSlider()
 {

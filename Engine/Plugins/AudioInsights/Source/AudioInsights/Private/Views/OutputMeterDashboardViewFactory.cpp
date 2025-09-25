@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Views/OutputMeterDashboardViewFactory.h"
 
+#include "AudioDefines.h"
 #include "AudioInsightsStyle.h"
 #include "DSP/Dsp.h"
 #include "ISessionServicesModule.h"
@@ -145,8 +146,6 @@ namespace UE::Audio::Insights
 
 		if (SubmixDashboardEntry.IsValid())
 		{
-			constexpr float MinDecibelValue = -160.0f;
-
 			const FAudioMeterInfo& AudioMeterInfo = *SubmixDashboardEntry->AudioMeterInfo;
 			const TArray<float>& EnvelopeValues = AudioMeterInfo.EnvelopeValues;
 
@@ -155,7 +154,7 @@ namespace UE::Audio::Insights
 				MeterChannelInfo.Reserve(EnvelopeValues.Num());
 				for (const float EnvelopeValue : EnvelopeValues)
 				{
-					MeterChannelInfo.Emplace(::Audio::ConvertToDecibels(EnvelopeValue), MinDecibelValue, MinDecibelValue);
+					MeterChannelInfo.Emplace(::Audio::ConvertToDecibels(EnvelopeValue), MIN_VOLUME_DECIBELS, MIN_VOLUME_DECIBELS);
 				}
 			}
 			else
@@ -163,7 +162,7 @@ namespace UE::Audio::Insights
 				MeterChannelInfo.Reserve(AudioMeterInfo.NumChannels);
 				while (MeterChannelInfo.Num() < AudioMeterInfo.NumChannels)
 				{
-					MeterChannelInfo.Emplace(MinDecibelValue, MinDecibelValue, MinDecibelValue);
+					MeterChannelInfo.Emplace(MIN_VOLUME_DECIBELS, MIN_VOLUME_DECIBELS, MIN_VOLUME_DECIBELS);
 				}
 			}
 		}

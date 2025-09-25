@@ -322,7 +322,7 @@ namespace UE::Audio::Insights
 		float DistanceAttenuationDataPoint = 0.0f;
 		float LPFFreqDataPoint = 20000.0f;
 		float HPFFreqDataPoint = 0.0f;
-		float AmplitudeDataPoint = -160.0f;
+		float AmplitudeDataPoint = MIN_VOLUME_DECIBELS;
 		float VolumeDataPoint = 0.0f;
 		float PitchDataPoint = 1.0f;
 		float RelativeRenderCostDataPoint = 0.0f;
