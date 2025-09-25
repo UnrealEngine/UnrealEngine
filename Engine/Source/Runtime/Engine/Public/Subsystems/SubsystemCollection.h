@@ -92,11 +92,16 @@ protected:
 	/** Remove all subsystems in this list of packages */
 	ENGINE_API void RemoveSubsystemsInPackages(TConstArrayView<UPackage*> Packages);
 
-private:
-	ENGINE_API USubsystem* AddAndInitializeSubsystem(UClass* SubsystemClass);
+	/** Get the outer object associated with this collection */
+	UObject* GetOuter() const { return Outer; }
 
+	/** Adds a subsystem to the collection and initializes it */
+	ENGINE_API virtual USubsystem* AddAndInitializeSubsystem(UClass* SubsystemClass);
+
+	/** Removes a subsystem to the collection and deinitializes it */
 	ENGINE_API void RemoveAndDeinitializeSubsystem(USubsystem* Subsystem);
 
+private:
 	TMap<TObjectPtr<UClass>, TObjectPtr<USubsystem>> SubsystemMap;
 
 	mutable TMap<UClass*, TUniquePtr<FSubsystemArray>> SubsystemArrayMap;

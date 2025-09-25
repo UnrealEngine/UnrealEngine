@@ -901,6 +901,16 @@ struct FDeferredComponentMoveData
 	int32 FinalOverlapCandidatesIndex = INDEX_NONE;
 };
 
+class FWorldSubsystemCollection : public FObjectSubsystemCollection<UWorldSubsystem>
+{
+public:
+	FWorldSubsystemCollection();
+	virtual ~FWorldSubsystemCollection();
+private:
+	virtual USubsystem* AddAndInitializeSubsystem(UClass* SubsystemClass) override;
+
+};
+
 
 /** 
  * The World is the top level object representing a map or a sandbox in which Actors and Components will exist and be rendered.  
@@ -4348,7 +4358,7 @@ public:
 	FWorldPSCPool PSCPool;
 
 	//PSC Pooling END
-	FObjectSubsystemCollection<UWorldSubsystem> SubsystemCollection;
+	FWorldSubsystemCollection SubsystemCollection;
 };
 
 /** Global UWorld pointer. Use of this pointer should be avoided whenever possible. */

@@ -44,21 +44,6 @@ bool UWorldSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) con
 void UWorldSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
-	//run relevant functions we may have missed if we are initialized after the world has set up
-	if (UWorld* World = GetWorld())
-	{
-		if (!bHasCalledPostInitialize && World->bIsWorldInitialized)
-		{
-			PostInitialize();
-			EnsureHasCalledPostInitialize();
-		}
-
-		if (!bHasCalledBeginPlay && World->HasBegunPlay())
-		{
-			OnWorldBeginPlay(*World);
-			EnsureHasCalledBeginPlay();
-		}
-	}
 }
 
 void UWorldSubsystem::PostInitialize()

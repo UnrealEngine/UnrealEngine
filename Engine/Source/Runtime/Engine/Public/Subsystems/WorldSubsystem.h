@@ -50,6 +50,12 @@ public:
 	/** Called after world components (e.g. line batcher and all level components) have been updated */
 	virtual void OnWorldComponentsUpdated(UWorld& World) {}
 
+	/** Returns true once the subsystem has executed PostInitialize **/
+	bool HasCalledPostInitialize() const { return bHasCalledPostInitialize; }
+
+	/** Returns true once the subsystem has executed OnWorldBeginPlay **/
+	bool HasCalledBeginPlay() const { return bHasCalledBeginPlay; }
+
 	ENGINE_API void EnsureHasCalledPostInitialize() const;
 
 	ENGINE_API void EnsureHasCalledBeginPlay() const;

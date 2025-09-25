@@ -729,6 +729,35 @@ void FWorldPartitionEvents::BroadcastWorldPartitionUninitialized(UWorld* InWorld
 	InWorld->BroadcastWorldPartitionUninitialized(InWorldPartition);
 }
 
+FWorldSubsystemCollection::FWorldSubsystemCollection() = default;
+FWorldSubsystemCollection::~FWorldSubsystemCollection() = default;
+
+USubsystem* FWorldSubsystemCollection::AddAndInitializeSubsystem(UClass* SubsystemClass)
+{
+	USubsystem* Subsystem = FObjectSubsystemCollection<UWorldSubsystem>::AddAndInitializeSubsystem(SubsystemClass);
+	if (!Subsystem)
+	{
+		return nullptr;
+	}
+
+	UWorldSubsystem* WorldSubsystem = CastChecked<UWorldSubsystem>(Subsystem);
+	UWorld* World = CastChecked<UWorld>(GetOuter());
+
+	//run relevant functions we may have missed if we are initialized after the world has set up
+	if (!WorldSubsystem->HasCalledPostInitialize() && World->bIsWorldInitialized)
+	{
+		WorldSubsystem->PostInitialize();
+		WorldSubsystem->EnsureHasCalledPostInitialize();
+	}
+
+	if (!WorldSubsystem->HasCalledBeginPlay() && World->HasBegunPlay())
+	{
+		WorldSubsystem->OnWorldBeginPlay(*World);
+		WorldSubsystem->EnsureHasCalledBeginPlay();
+	}
+	return Subsystem;
+}
+
 
 FAudioDeviceWorldDelegates::FOnWorldRegisteredToAudioDevice FAudioDeviceWorldDelegates::OnWorldRegisteredToAudioDevice;
 
