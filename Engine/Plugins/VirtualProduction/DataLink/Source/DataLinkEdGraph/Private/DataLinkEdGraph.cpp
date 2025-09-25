@@ -23,17 +23,10 @@ void UDataLinkEdGraph::InitializeNodes()
 {
 	for (UEdGraphNode* Node : Nodes)
 	{
-		UDataLinkEdNode* DataLinkEdNode = Cast<UDataLinkEdNode>(Node);
-		if (!DataLinkEdNode)
+		if (UDataLinkEdNode* DataLinkEdNode = Cast<UDataLinkEdNode>(Node))
 		{
-			continue;
-		}
-
-		DataLinkEdNode->UpdateMetadata();
-
-		if (DataLinkEdNode->RequiresPinRecreation())
-		{
-			DataLinkEdNode->RecreatePins();	
+			DataLinkEdNode->UpdateMetadata();
+			DataLinkEdNode->RefreshPins();
 		}
 	}
 }

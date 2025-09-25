@@ -59,10 +59,16 @@ public:
 	DATALINKEDGRAPH_API virtual bool RequiresPinRecreation() const;
 
 	/** Destroys existing pins and recreates new ones based on the underlying Template Node while also restoring pin links where available */
-	void RecreatePins();
+	void RefreshPins();
 
 private:
-	void CreatePins(EEdGraphPinDirection InPinDirection, TConstArrayView<FDataLinkPin> InDataLinkPins);
+	/**
+	 * Syncs the node pins to match the given data link pins
+	 * @param InPinDirection the direction of pins to consider
+	 * @param InTemplatePins the pins to match
+	 * @return true if the pin structure was changed
+	 */
+	bool SyncPins(EEdGraphPinDirection InPinDirection, TConstArrayView<FDataLinkPin> InTemplatePins);
 
 	/** Underlying Data Link Node this Editor Node represents */
 	UPROPERTY(VisibleAnywhere, Instanced, Category="Data Link")

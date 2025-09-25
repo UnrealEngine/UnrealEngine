@@ -140,7 +140,7 @@ void FDataLinkGraphEditorTool::DeleteSelectedNodes()
 		const TSet<UObject*>& SelectedNodes = GraphEditor->GetSelectedNodes();
 		NodesToDelete.Reserve(SelectedNodes.Num());
 
-		for (UObject* SelectedNode : GraphEditor->GetSelectedNodes())
+		for (UObject* SelectedNode : SelectedNodes)
 		{
 			UEdGraphNode* Node = Cast<UEdGraphNode>(SelectedNode);
 			if (Node && Node->CanUserDeleteNode())
