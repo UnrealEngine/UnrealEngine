@@ -5,6 +5,7 @@
 #include "AudioSpectrogram.h"
 #include "AudioSpectrumAnalyzer.h"
 #include "Engine/DeveloperSettings.h"
+#include "LoudnessMeterRackUnitSettings.h"
 #include "Settings/AudioEventLogSettings.h"
 #include "Settings/SoundDashboardSettings.h"
 
@@ -40,6 +41,10 @@ public:
 	/** Settings for analyzer rack spectrum analyzer widget */
 	UPROPERTY(EditAnywhere, config, Category = SpectrumAnalyzer, meta = (ShowOnlyInnerProperties))
 	FSpectrumAnalyzerRackUnitSettings SpectrumAnalyzerSettings;
+
+	/** Settings for analyzer rack loudness meter widget */
+	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter, meta = (ShowOnlyInnerProperties))
+	FLoudnessMeterRackUnitSettings LoudnessMeterSettings;
 
 	/** Settings for the Event Log */
 	UPROPERTY(EditAnywhere, config, Category = EventLog, meta = (ShowOnlyInnerProperties))

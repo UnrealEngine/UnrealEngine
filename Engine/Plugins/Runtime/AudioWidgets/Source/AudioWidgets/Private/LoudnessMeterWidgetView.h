@@ -26,6 +26,8 @@ namespace AudioWidgets
 		{
 			TAttribute<FTimespan> AnalysisTime = FTimespan::Zero();
 			FOnClicked OnResetButtonClicked;
+			TAttribute<bool> bIsVisible = false;
+			FSimpleDelegate OnVisibilityToggleRequested;
 		};
 
 		FLoudnessMeterWidgetView();

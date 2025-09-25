@@ -3,6 +3,7 @@
 
 #include "AudioSpectrogram.h"
 #include "AudioSpectrumAnalyzer.h"
+#include "LoudnessMeterRackUnitSettings.h"
 #include "MetasoundFrontendDocument.h"
 #include "Misc/CoreDefines.h"
 #include "ToolMenuMisc.h"
@@ -266,6 +267,10 @@ public:
 	/** Settings for metasound output spectrum analyzer widget */
 	UPROPERTY(EditAnywhere, config, Category = SpectrumAnalyzer, meta = (ShowOnlyInnerProperties))
 	FSpectrumAnalyzerRackUnitSettings SpectrumAnalyzerSettings;
+
+	/** Settings for metasound output loudness meter widget */
+	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter, meta = (ShowOnlyInnerProperties))
+	FLoudnessMeterRackUnitSettings LoudnessMeterSettings;
 
 	/** Widget type to show on input nodes by default */
 	UPROPERTY(EditAnywhere, config, Category = General)
