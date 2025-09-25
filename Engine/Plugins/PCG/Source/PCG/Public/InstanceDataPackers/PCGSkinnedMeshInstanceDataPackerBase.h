@@ -11,6 +11,7 @@ class IPCGAttributeAccessor;
 class IPCGAttributeAccessorKeys;
 class UPCGMetadata;
 class UPCGSpatialData;
+struct FPCGAttributePropertyInputSelector;
 struct FPCGContext;
 struct FPCGSkinnedMeshInstanceList;
 
@@ -57,6 +58,9 @@ public:
 
 	/** If OutNames is not null, returns a list of all attributes that will be packed. Returns true if this list can be statically determined (prior to execution). */
 	virtual bool GetAttributeNames(TArray<FName>* OutNames) { return false; }
+
+	/** Returns a list of all attribute selectors that will be packed, if they can be statically determined (prior to execution). */
+	virtual TOptional<TConstArrayView<FPCGAttributePropertyInputSelector>> GetAttributeSelectors() const { return {}; }
 };
 
 #undef UE_API

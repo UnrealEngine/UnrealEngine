@@ -86,4 +86,9 @@ bool UPCGSkinnedMeshInstanceDataPackerByAttribute::GetAttributeNames(TArray<FNam
 	return true;
 }
 
+TOptional<TConstArrayView<FPCGAttributePropertyInputSelector>> UPCGSkinnedMeshInstanceDataPackerByAttribute::GetAttributeSelectors() const
+{
+	return MakeConstArrayView(AttributeSelectors);
+}
+
 #undef LOCTEXT_NAMESPACE
