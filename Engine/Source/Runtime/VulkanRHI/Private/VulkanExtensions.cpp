@@ -109,6 +109,15 @@ TAutoConsoleVariable<int32> GVulkanAllowGraphicPipelineLibraryCVar(
 	ECVF_ReadOnly
 );
 
+TAutoConsoleVariable<int32> GVulkanAllowHostImageCopyCVar(
+	TEXT("r.Vulkan.AllowHostImageCopy"),
+	0,
+	TEXT("Enables the use of VK_EXT_host_image_copy to avoid an extra copy on unified memory devices. \n")
+	TEXT("0: Do not enable support for Host Image Copy (default)\n")
+	TEXT("1: Enable Host Image Copy"),
+	ECVF_ReadOnly
+);
+
 TAutoConsoleVariable<int32> GVulkanVariableRateShadingFormatCVar(
 	TEXT("r.Vulkan.VRSFormat"),
 	0,
@@ -344,7 +353,7 @@ public:
 		AddToPNext(PhysicalDeviceProperties2, PhysicalDeviceDriverProperties);
 	}
 
-	virtual void PostPhysicalDeviceProperties() override final
+	virtual void PostPhysicalDeviceProperties(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
 		const VkPhysicalDeviceDriverPropertiesKHR& PhysicalDeviceDriverProperties = GetDeviceExtensionProperties().PhysicalDeviceDriverProperties;
 		UE_LOG(LogVulkanRHI, Display, TEXT("Vulkan Physical Device Driver Properties:"));
@@ -672,7 +681,7 @@ public:
 		}
 	}
 
-	virtual void PostPhysicalDeviceProperties() override final
+	virtual void PostPhysicalDeviceProperties(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
 		VkPhysicalDeviceFragmentShadingRateFeaturesKHR& FragmentShadingRateFeatures = GetDeviceExtensionProperties().FragmentShadingRateFeatures;
 		if (FragmentShadingRateFeatures.attachmentFragmentShadingRate == VK_TRUE)
@@ -751,7 +760,7 @@ public:
 		AddToPNext(PhysicalDeviceFeatures2, FragmentDensityMapFeatures);
 	}
 
-	virtual void PostPhysicalDeviceProperties() override final
+	virtual void PostPhysicalDeviceProperties(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
 		// Use the Fragment Density Map extension if the Fragment Shading Rate extension is not available or if both are available but 
 		// Fragment Density Map is the preferred user choice.
@@ -862,7 +871,7 @@ public:
 		GRHIGlobals.SupportsBarycentricsSemantic = bRequirementsPassed;
 	}
 
-	virtual void PostPhysicalDeviceProperties() override final
+	virtual void PostPhysicalDeviceProperties(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
 	{
 		VkPhysicalDeviceFragmentShaderBarycentricPropertiesKHR& FragmentShaderBarycentricProps = GetDeviceExtensionProperties().FragmentShaderBarycentricProps;
 		//UE_LOG(LogVulkanRHI, Verbose, TEXT("triStripVertexOrderIndependentOfProvokingVertex is %s"), FragmentShaderBarycentricProps.triStripVertexOrderIndependentOfProvokingVertex ? TEXT("true") : TEXT("false"));
@@ -2155,7 +2164,59 @@ public:
 };
 
 
+// ***** VK_EXT_host_image_copy
+class FVulkanEXTHostImageCopyExtension : public FVulkanDeviceExtension
+{
+public:
 
+	FVulkanEXTHostImageCopyExtension(FVulkanDevice* InDevice)
+		: FVulkanDeviceExtension(InDevice, VK_EXT_HOST_IMAGE_COPY_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED, VK_API_VERSION_1_4)
+	{
+		bEnabledInCode = bEnabledInCode && (GVulkanAllowHostImageCopyCVar.GetValueOnAnyThread() != 0);
+	}
+
+	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) override final
+	{
+		ZeroVulkanStruct(HostImageCopyFeatures, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_IMAGE_COPY_FEATURES);
+		AddToPNext(PhysicalDeviceFeatures2, HostImageCopyFeatures);
+	}
+
+	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		bRequirementsPassed = (HostImageCopyFeatures.hostImageCopy == VK_TRUE);
+	}
+
+	virtual void PrePhysicalDeviceProperties(VkPhysicalDeviceProperties2KHR& PhysicalDeviceProperties2) override final
+	{
+		if (bRequirementsPassed)
+		{
+			ZeroVulkanStruct(HostImageCopyProperties, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_IMAGE_COPY_PROPERTIES);
+			AddToPNext(PhysicalDeviceProperties2, HostImageCopyProperties);
+		}
+	}
+
+	virtual void PostPhysicalDeviceProperties(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		bRequirementsPassed = bRequirementsPassed && (HostImageCopyProperties.identicalMemoryTypeRequirements == VK_TRUE);
+		ExtensionFlags.HasEXTHostImageCopy = bRequirementsPassed;
+		if (bRequirementsPassed)
+		{
+			UE_LOG(LogVulkanRHI, Display, TEXT("Host Image Copy Enabled (SrcCount=%d, DstCount=%d)"), 
+				HostImageCopyProperties.copySrcLayoutCount, HostImageCopyProperties.copyDstLayoutCount);
+		}
+	}
+
+	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
+	{
+		if (bRequirementsPassed)
+		{
+			AddToPNext(DeviceCreateInfo, HostImageCopyFeatures);
+		}
+	}
+
+	VkPhysicalDeviceHostImageCopyFeatures HostImageCopyFeatures;
+	VkPhysicalDeviceHostImageCopyProperties HostImageCopyProperties;
+};
 
 
 template <typename ExtensionType>
@@ -2259,6 +2320,7 @@ FVulkanDeviceExtensionArray FVulkanDeviceExtension::GetUESupportedDeviceExtensio
 	ADD_CUSTOM_EXTENSION(FVulkanEXTExtendedDynamicState3Extension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTVertexInputDynamicStateExtension);
 	ADD_CUSTOM_EXTENSION(FVulkanEXTShaderObjectExtension);
+	ADD_CUSTOM_EXTENSION(FVulkanEXTHostImageCopyExtension);
 
 	// Needed for Raytracing
 	ADD_CUSTOM_EXTENSION(FVulkanKHRBufferDeviceAddressExtension);

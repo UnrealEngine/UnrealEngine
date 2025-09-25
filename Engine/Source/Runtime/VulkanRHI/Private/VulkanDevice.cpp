@@ -1344,7 +1344,7 @@ void FVulkanDevice::InitGPU()
 		{
 			if (UEExtension->InUse())
 			{
-				UEExtension->PostPhysicalDeviceProperties();
+				UEExtension->PostPhysicalDeviceProperties(OptionalDeviceExtensions);
 			}
 		}
 	}

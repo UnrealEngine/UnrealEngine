@@ -4995,6 +4995,26 @@ void FWrapLayer::CmdSetAlphaToOneEnableEXT(VkResult Result, VkCommandBuffer Comm
 	}
 }
 
+void FWrapLayer::CopyMemoryToImageEXT(VkResult Result, VkDevice Device, const VkCopyMemoryToImageInfo* CopyMemoryToImageInfo)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("CopyMemoryToImageEXT()")));
+#endif
+	}
+}
+
+void FWrapLayer::TransitionImageLayoutEXT(VkResult Result, VkDevice Device, uint32_t TransitionCount, const VkHostImageLayoutTransitionInfo* Transitions)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("TransitionImageLayoutEXT()")));
+#endif
+	}
+}
+
 
 
 #if VULKAN_ENABLE_IMAGE_TRACKING_LAYER
