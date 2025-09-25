@@ -96,14 +96,20 @@ namespace Metasound::Frontend
 			FName ParamName;
 			Audio::FParameterPath::SplitName(VertexName, InterfaceNamespace, ParamName);
 
-			FMetasoundFrontendInterface FoundInterface;
-			if (!InterfaceNamespace.IsNone() && ISearchEngine::Get().FindInterfaceWithHighestVersion(InterfaceNamespace, FoundInterface))
+			if (!InterfaceNamespace.IsNone())
 			{
-				if (OutInterface)
+				FMetasoundFrontendVersion InterfaceVersion;
+				if (ISearchEngine::Get().FindHighestInterfaceVersion(InterfaceNamespace, InterfaceVersion))
 				{
-					*OutInterface = MoveTemp(FoundInterface);
+					if (OutInterface)
+					{
+						FMetasoundFrontendInterface FoundInterface;
+						const bool bInterfaceFound = IInterfaceRegistry::Get().FindInterface(InterfaceVersion, FoundInterface);
+						checkf(bInterfaceFound, TEXT("MetaSound Interface found via search engine must exist in registry"))
+						*OutInterface = MoveTemp(FoundInterface);
+					}
+					return true;
 				}
-				return true;
 			}
 
 			if (OutInterface)
@@ -702,7 +708,7 @@ namespace Metasound::Frontend
 		Algo::Transform(InInterfaceVersionsToRemove, InterfacesToRemove, [](const FMetasoundFrontendVersion& Version)
 		{
 			FMetasoundFrontendInterface Interface;
-			const bool bFromInterfaceFound = IInterfaceRegistry::Get().FindInterface(GetInterfaceRegistryKey(Version), Interface);
+			const bool bFromInterfaceFound = IInterfaceRegistry::Get().FindInterface(Version, Interface);
 			if (!ensureAlways(bFromInterfaceFound))
 			{
 				UE_LOG(LogMetaSound, Error, TEXT("Failed to find interface '%s' to remove"), *Version.ToString());
@@ -713,7 +719,7 @@ namespace Metasound::Frontend
 		Algo::Transform(InInterfaceVersionsToAdd, InterfacesToAdd, [](const FMetasoundFrontendVersion& Version)
 		{
 			FMetasoundFrontendInterface Interface;
-			const bool bToInterfaceFound = IInterfaceRegistry::Get().FindInterface(GetInterfaceRegistryKey(Version), Interface);
+			const bool bToInterfaceFound = IInterfaceRegistry::Get().FindInterface(Version, Interface);
 			if (!ensureAlways(bToInterfaceFound))
 			{
 				UE_LOG(LogMetaSound, Error, TEXT("Failed to find interface '%s' to add"), *Version.ToString());
@@ -1050,10 +1056,11 @@ bool FMetaSoundFrontendDocumentBuilder::AddEdgesFromMatchingInterfaceNodeOutputs
 	TSet<FNamedEdge> EdgesToMake;
 	for (const FMetasoundFrontendVersion& Version : CommonInterfaces)
 	{
-		const FInterfaceRegistryKey InterfaceKey = GetInterfaceRegistryKey(Version);
-		if (const IInterfaceRegistryEntry* RegistryEntry = IInterfaceRegistry::Get().FindInterfaceRegistryEntry(InterfaceKey))
+		FMetasoundFrontendInterface Interface;
+		const bool bFound = IInterfaceRegistry::Get().FindInterface(Version, Interface);
+		if (bFound)
 		{
-			Algo::Transform(RegistryEntry->GetInterface().Outputs, EdgesToMake, [this, &NodeCache, &InterfaceCache, &PageID, InNodeID](const FMetasoundFrontendClassOutput& Output)
+			Algo::Transform(Interface.Outputs, EdgesToMake, [this, &NodeCache, &InterfaceCache, &PageID, InNodeID](const FMetasoundFrontendClassOutput& Output)
 			{
 				const FMetasoundFrontendGraph& Graph = GetDocumentChecked().RootGraph.FindConstGraphChecked(PageID);
 				const FMetasoundFrontendVertex* NodeVertex = NodeCache.FindOutputVertex(InNodeID, Output.Name);
@@ -1097,10 +1104,11 @@ bool FMetaSoundFrontendDocumentBuilder::AddEdgesFromMatchingInterfaceNodeInputsT
 	const FMetasoundFrontendGraph& Graph = GetDocumentChecked().RootGraph.FindConstGraphChecked(PageID);
 	for (const FMetasoundFrontendVersion& Version : CommonInterfaces)
 	{
-		const FInterfaceRegistryKey InterfaceKey = GetInterfaceRegistryKey(Version);
-		if (const IInterfaceRegistryEntry* RegistryEntry = IInterfaceRegistry::Get().FindInterfaceRegistryEntry(InterfaceKey))
+		FMetasoundFrontendInterface Interface;
+		const bool bFound = IInterfaceRegistry::Get().FindInterface(Version, Interface);
+		if (bFound)
 		{
-			Algo::Transform(RegistryEntry->GetInterface().Inputs, EdgesToMake, [this, &Graph, &NodeCache, &InterfaceCache, InNodeID](const FMetasoundFrontendClassInput& Input)
+			Algo::Transform(Interface.Inputs, EdgesToMake, [this, &Graph, &NodeCache, &InterfaceCache, InNodeID](const FMetasoundFrontendClassInput& Input)
 			{
 				const FMetasoundFrontendVertex* NodeVertex = NodeCache.FindInputVertex(InNodeID, Input.Name);
 				check(NodeVertex);
@@ -1720,14 +1728,18 @@ bool FMetaSoundFrontendDocumentBuilder::AddInterface(FName InterfaceName, bool b
 {
 	using namespace Metasound::Frontend;
 
-	FMetasoundFrontendInterface Interface;
-	if (ISearchEngine::Get().FindInterfaceWithHighestVersion(InterfaceName, Interface))
+	FMetasoundFrontendVersion InterfaceVersion;
+	if (ISearchEngine::Get().FindHighestInterfaceVersion(InterfaceName, InterfaceVersion))
 	{
-		if (GetDocumentChecked().Interfaces.Contains(Interface.Metadata.Version))
+		if (GetDocumentChecked().Interfaces.Contains(InterfaceVersion))
 		{
 			UE_LOG(LogMetaSound, VeryVerbose, TEXT("MetaSound interface '%s' already found on document. MetaSoundBuilder skipping add request."), *InterfaceName.ToString());
 			return true;
 		}
+
+		FMetasoundFrontendInterface Interface;
+		const bool bFoundInterface = IInterfaceRegistry::Get().FindInterface(InterfaceVersion, Interface);
+		check(bFoundInterface);
 
 		// Get all versions of the interface, excluding the latest
 		TArray<FMetasoundFrontendVersion> PreviousVersions = ISearchEngine::Get().FindAllRegisteredInterfacesWithName(Interface.Metadata.Version.Name);
@@ -1739,30 +1751,24 @@ bool FMetaSoundFrontendDocumentBuilder::AddInterface(FName InterfaceName, bool b
 		for (const FMetasoundFrontendVersion& PreviousVersion : PreviousVersions)
 		{
 			FMetasoundFrontendInterface PreviousVersionInterface;
-			if (IInterfaceRegistry::Get().FindInterface(GetInterfaceRegistryKey(PreviousVersion), PreviousVersionInterface))
+			if (IInterfaceRegistry::Get().FindInterface(PreviousVersion, PreviousVersionInterface))
 			{
 				PreviousVersionInterfaces.Add(MoveTemp(PreviousVersionInterface));
 			}
 		}
 
-		const FInterfaceRegistryKey Key = GetInterfaceRegistryKey(Interface.Metadata.Version);
-		if (const IInterfaceRegistryEntry* Entry = IInterfaceRegistry::Get().FindInterfaceRegistryEntry(Key))
+		const FTopLevelAssetPath BuilderClassPath = GetBuilderClassPath();
+		auto FindClassOptionsPredicate = [&BuilderClassPath](const FMetasoundFrontendInterfaceUClassOptions& Options) { return Options.ClassPath == BuilderClassPath; };
+		const FMetasoundFrontendInterfaceUClassOptions* ClassOptions = Interface.Metadata.UClassOptions.FindByPredicate(FindClassOptionsPredicate);
+		if (ClassOptions && bAddUserModifiableInterfaceOnly && !ClassOptions->bIsModifiable)
 		{
-			const FTopLevelAssetPath BuilderClassPath = GetBuilderClassPath();
-			auto FindClassOptionsPredicate = [&BuilderClassPath](const FMetasoundFrontendInterfaceUClassOptions& Options) { return Options.ClassPath == BuilderClassPath; };
-			const FMetasoundFrontendInterfaceUClassOptions* ClassOptions = Entry->GetInterface().Metadata.UClassOptions.FindByPredicate(FindClassOptionsPredicate);
-			if (ClassOptions && bAddUserModifiableInterfaceOnly && !ClassOptions->bIsModifiable)
-			{
-				UE_LOG(LogMetaSound, Error, TEXT("DocumentBuilder failed to add MetaSound Interface '%s' to document: is not set to be user modifiable for given UClass '%s'"), *InterfaceName.ToString(), *BuilderClassPath.ToString());
-				return false;
-			}
-
-			// Remove old versions and add new interfaces simultaneously to support node reconnection
-			TArray<FMetasoundFrontendInterface> InterfacesToAdd;
-			InterfacesToAdd.Add(Entry->GetInterface());
-			FModifyInterfaceOptions Options(MoveTemp(PreviousVersionInterfaces), MoveTemp(InterfacesToAdd));
-			return ModifyInterfaces(MoveTemp(Options));
+			UE_LOG(LogMetaSound, Error, TEXT("DocumentBuilder failed to add MetaSound Interface '%s' to document: is not set to be user modifiable for given UClass '%s'"), *InterfaceName.ToString(), *BuilderClassPath.ToString());
+			return false;
 		}
+
+		// Remove old versions and add new interfaces simultaneously to support node reconnection
+		FModifyInterfaceOptions Options(MoveTemp(PreviousVersionInterfaces), { MoveTemp(Interface) });
+		return ModifyInterfaces(MoveTemp(Options));
 	}
 
 	return false;
@@ -2069,17 +2075,17 @@ void FMetaSoundFrontendDocumentBuilder::CacheRegistryMetadata() const
 	const TSet<FMetasoundFrontendVersion>& InterfaceVersions = Document.Interfaces;
 	for (const FMetasoundFrontendVersion& Version : InterfaceVersions)
 	{
-		const FInterfaceRegistryKey InterfaceKey = GetInterfaceRegistryKey(Version);
-		const IInterfaceRegistryEntry* Entry = IInterfaceRegistry::Get().FindInterfaceRegistryEntry(InterfaceKey);
+		FMetasoundFrontendInterface Interface;
+		const bool bFound = IInterfaceRegistry::Get().FindInterface(Version, Interface);
 
-		UE_CLOG(nullptr == Entry, LogMetaSound, Error,
+		UE_CLOG(!bFound, LogMetaSound, Error,
 			TEXT("Failed to find interface (%s) when caching registry data for %s. "
 			"MetaSound inputs and outputs for asset may not function correctly."),
 			*Version.ToString(), *GetDebugName());
 
-		if (Entry)
+		if (bFound)
 		{
-			for (const FMetasoundFrontendClassInput& InterfaceInput : Entry->GetInterface().Inputs)
+			for (const FMetasoundFrontendClassInput& InterfaceInput : Interface.Inputs)
 			{
 				const FNameDataTypePair NameDataTypePair = FNameDataTypePair(InterfaceInput.Name, InterfaceInput.TypeName);
 				if (FMetasoundFrontendClassInput* Input = Inputs.FindRef(NameDataTypePair))
@@ -2089,7 +2095,7 @@ void FMetaSoundFrontendDocumentBuilder::CacheRegistryMetadata() const
 				}
 			}
 
-			for (const FMetasoundFrontendClassOutput& InterfaceOutput : Entry->GetInterface().Outputs)
+			for (const FMetasoundFrontendClassOutput& InterfaceOutput : Interface.Outputs)
 			{
 				const FNameDataTypePair NameDataTypePair = FNameDataTypePair(InterfaceOutput.Name, InterfaceOutput.TypeName);
 				if (FMetasoundFrontendClassOutput* Output = Outputs.FindRef(NameDataTypePair))
@@ -2828,30 +2834,12 @@ TConstStructView<FMetasoundFrontendClassInterface> FMetaSoundFrontendDocumentBui
 
 bool FMetaSoundFrontendDocumentBuilder::FindDeclaredInterfaces(TArray<const Metasound::Frontend::IInterfaceRegistryEntry*>& OutInterfaces) const
 {
-	return FindDeclaredInterfaces(GetConstDocumentChecked(), OutInterfaces);
+	return false;
 }
 
 bool FMetaSoundFrontendDocumentBuilder::FindDeclaredInterfaces(const FMetasoundFrontendDocument& InDocument, TArray<const Metasound::Frontend::IInterfaceRegistryEntry*>& OutInterfaces)
 {
-	using namespace Metasound;
-	using namespace Metasound::Frontend;
-
-	bool bInterfacesFound = true;
-
-	Algo::Transform(InDocument.Interfaces, OutInterfaces, [&bInterfacesFound](const FMetasoundFrontendVersion& Version)
-	{
-		const FInterfaceRegistryKey InterfaceKey = GetInterfaceRegistryKey(Version);
-		const IInterfaceRegistryEntry* RegistryEntry = IInterfaceRegistry::Get().FindInterfaceRegistryEntry(InterfaceKey);
-		if (!RegistryEntry)
-		{
-			bInterfacesFound = false;
-			UE_LOG(LogMetaSound, Warning, TEXT("No registered interface matching interface version on document [InterfaceVersion:%s]"), *Version.ToString());
-		}
-
-		return RegistryEntry;
-	});
-
-	return bInterfacesFound;
+	return false;
 }
 
 const FMetasoundFrontendClass* FMetaSoundFrontendDocumentBuilder::FindDependency(const FGuid& InClassID) const
@@ -3001,12 +2989,16 @@ bool FMetaSoundFrontendDocumentBuilder::FindInterfaceInputNodes(FName InterfaceN
 	OutInputs.Reset();
 
 	const FGuid& PageID = InPageID ? *InPageID : BuildPageID;
-	FMetasoundFrontendInterface Interface;
+	FMetasoundFrontendVersion InterfaceVersion;
 	const TSet<FMetasoundFrontendVersion>& Interfaces = GetConstDocumentChecked().Interfaces;
-	if (ISearchEngine::Get().FindInterfaceWithHighestVersion(InterfaceName, Interface))
+	if (ISearchEngine::Get().FindHighestInterfaceVersion(InterfaceName, InterfaceVersion))
 	{
-		if (Interfaces.Contains(Interface.Metadata.Version))
+		if (Interfaces.Contains(InterfaceVersion))
 		{
+			FMetasoundFrontendInterface Interface;
+			const bool bFoundInterface = IInterfaceRegistry::Get().FindInterface(InterfaceVersion, Interface);
+			check(bFoundInterface);
+
 			const IDocumentGraphNodeCache& NodeCache = DocumentCache->GetNodeCache(PageID);
 			const IDocumentGraphInterfaceCache& InterfaceCache = DocumentCache->GetInterfaceCache();
 
@@ -3045,36 +3037,40 @@ bool FMetaSoundFrontendDocumentBuilder::FindInterfaceOutputNodes(FName Interface
 
 	const FGuid& PageID = InPageID ? *InPageID : BuildPageID;
 
-	FMetasoundFrontendInterface Interface;
 	const TSet<FMetasoundFrontendVersion>& Interfaces = GetConstDocumentChecked().Interfaces;
-	if (ISearchEngine::Get().FindInterfaceWithHighestVersion(InterfaceName, Interface))
+	FMetasoundFrontendVersion InterfaceVersion;
+	if (ISearchEngine::Get().FindHighestInterfaceVersion(InterfaceName, InterfaceVersion))
 	{
-		if (Interfaces.Contains(Interface.Metadata.Version))
+		if (Interfaces.Contains(InterfaceVersion))
 		{
-			const IDocumentGraphNodeCache& NodeCache = DocumentCache->GetNodeCache(PageID);
-			const IDocumentGraphInterfaceCache& InterfaceCache = DocumentCache->GetInterfaceCache();
-
-			TArray<const FMetasoundFrontendNode*> InterfaceOutputs;
-			for (const FMetasoundFrontendClassOutput& Output : Interface.Outputs)
+			FMetasoundFrontendInterface Interface;
+			if (IInterfaceRegistry::Get().FindInterface(InterfaceVersion, Interface))
 			{
-				const FMetasoundFrontendClassOutput* ClassOutput = InterfaceCache.FindOutput(Output.Name);
-				if (!ClassOutput)
+				const IDocumentGraphNodeCache& NodeCache = DocumentCache->GetNodeCache(PageID);
+				const IDocumentGraphInterfaceCache& InterfaceCache = DocumentCache->GetInterfaceCache();
+
+				TArray<const FMetasoundFrontendNode*> InterfaceOutputs;
+				for (const FMetasoundFrontendClassOutput& Output : Interface.Outputs)
 				{
-					return false;
+					const FMetasoundFrontendClassOutput* ClassOutput = InterfaceCache.FindOutput(Output.Name);
+					if (!ClassOutput)
+					{
+						return false;
+					}
+
+					if (const FMetasoundFrontendNode* Node = NodeCache.FindNode(ClassOutput->NodeID))
+					{
+						InterfaceOutputs.Add(Node);
+					}
+					else
+					{
+						return false;
+					}
 				}
 
-				if (const FMetasoundFrontendNode* Node = NodeCache.FindNode(ClassOutput->NodeID))
-				{
-					InterfaceOutputs.Add(Node);
-				}
-				else
-				{
-					return false;
-				}
+				OutOutputs = MoveTemp(InterfaceOutputs);
+				return true;
 			}
-
-			OutOutputs = MoveTemp(InterfaceOutputs);
-			return true;
 		}
 	}
 
@@ -4428,10 +4424,10 @@ bool FMetaSoundFrontendDocumentBuilder::IsInterfaceDeclared(FName InInterfaceNam
 {
 	using namespace Metasound::Frontend;
 
-	FMetasoundFrontendInterface Interface;
-	if (ISearchEngine::Get().FindInterfaceWithHighestVersion(InInterfaceName, Interface))
+	FMetasoundFrontendVersion InterfaceVersion;
+	if (ISearchEngine::Get().FindHighestInterfaceVersion(InInterfaceName, InterfaceVersion))
 	{
-		return IsInterfaceDeclared(Interface.Metadata.Version);
+		return IsInterfaceDeclared(InterfaceVersion);
 	}
 
 	return false;
@@ -5374,30 +5370,29 @@ bool FMetaSoundFrontendDocumentBuilder::RemoveInterface(FName InterfaceName)
 {
 	using namespace Metasound::Frontend;
 
-	FMetasoundFrontendInterface Interface;
-	if (ISearchEngine::Get().FindInterfaceWithHighestVersion(InterfaceName, Interface))
+	FMetasoundFrontendVersion InterfaceVersion;
+	if (ISearchEngine::Get().FindHighestInterfaceVersion(InterfaceName, InterfaceVersion))
 	{
-		if (!GetDocumentChecked().Interfaces.Contains(Interface.Metadata.Version))
+		if (!GetDocumentChecked().Interfaces.Contains(InterfaceVersion))
 		{
 			UE_LOG(LogMetaSound, VeryVerbose, TEXT("MetaSound interface '%s' not found on document. MetaSoundBuilder skipping remove request."), *InterfaceName.ToString());
 			return true;
 		}
 
-		const FInterfaceRegistryKey Key = GetInterfaceRegistryKey(Interface.Metadata.Version);
-		if (const IInterfaceRegistryEntry* Entry = IInterfaceRegistry::Get().FindInterfaceRegistryEntry(Key))
+		FMetasoundFrontendInterface Interface;
+		const bool bFoundInterface = IInterfaceRegistry::Get().FindInterface(InterfaceVersion, Interface);
+		if (bFoundInterface)
 		{
 			const FTopLevelAssetPath BuilderClassPath = GetBuilderClassPath();
 			auto FindClassOptionsPredicate = [&BuilderClassPath](const FMetasoundFrontendInterfaceUClassOptions& Options) { return Options.ClassPath == BuilderClassPath; };
-			const FMetasoundFrontendInterfaceUClassOptions* ClassOptions = Entry->GetInterface().Metadata.UClassOptions.FindByPredicate(FindClassOptionsPredicate);
+			const FMetasoundFrontendInterfaceUClassOptions* ClassOptions = Interface.Metadata.UClassOptions.FindByPredicate(FindClassOptionsPredicate);
 			if (ClassOptions && !ClassOptions->bIsModifiable)
 			{
 				UE_LOG(LogMetaSound, Error, TEXT("DocumentBuilder failed to remove MetaSound Interface '%s' to document: is not set to be modifiable for given UClass '%s'"), *InterfaceName.ToString(), *BuilderClassPath.ToString());
 				return false;
 			}
 
-			TArray<FMetasoundFrontendInterface> InterfacesToRemove;
-			InterfacesToRemove.Add(Entry->GetInterface());
-			FModifyInterfaceOptions Options(MoveTemp(InterfacesToRemove), { });
+			FModifyInterfaceOptions Options({ MoveTemp(Interface) }, { });
 			return ModifyInterfaces(MoveTemp(Options));
 		}
 	}

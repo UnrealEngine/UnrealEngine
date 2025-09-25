@@ -344,7 +344,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					for (int32 i = 0; i < NumPreexistingInterfaceVersions; i++)
 					{
 						FMetasoundFrontendInterface Interface;
-						if (InterfaceRegistry.FindInterface(GetInterfaceRegistryKey(PreexistingInterfaceVersions[i]), Interface))
+						if (InterfaceRegistry.FindInterface(PreexistingInterfaceVersions[i], Interface))
 						{
 							CandidateInterfaces.Add(Interface);
 						}
@@ -533,11 +533,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				for (const FMetasoundFrontendVersion& Version : InterfaceVersions)
 				{
-					FInterfaceRegistryKey RegistryKey = GetInterfaceRegistryKey(Version);
-					const IInterfaceRegistryEntry* Entry = IInterfaceRegistry::Get().FindInterfaceRegistryEntry(RegistryKey);
-					if (ensure(Entry))
+					FMetasoundFrontendInterface Interface;
+					const bool bFound = IInterfaceRegistry::Get().FindInterface(Version, Interface);
+					if (ensure(bFound))
 					{
-						const FMetasoundFrontendInterface& Interface = Entry->GetInterface();
 						Algo::Transform(Interface.Inputs, InterfaceInputs, [](const FMetasoundFrontendClassInput& Input)
 						{
 							return FNameDataTypePair(Input.Name, Input.TypeName);

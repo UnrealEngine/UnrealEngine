@@ -182,9 +182,9 @@ namespace Metasound
 
 						// Don't enable trigger simulation widget if its a trigger provided by an interface
 						// that does not support transmission.
-						const FInterfaceRegistryKey Key = GetInterfaceRegistryKey(Vertex->GetInterfaceVersion());
-						const IInterfaceRegistryEntry* Entry = IInterfaceRegistry::Get().FindInterfaceRegistryEntry(Key);
-						if (Entry && Entry->GetRouterName() != Audio::IParameterTransmitter::RouterName)
+						FName RouterName;
+						if (IInterfaceRegistry::Get().FindInterfaceRouter(Vertex->GetInterfaceVersion(), RouterName)
+							&& RouterName != Audio::IParameterTransmitter::RouterName)
 						{
 							return EVisibility::Hidden;
 						}

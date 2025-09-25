@@ -1560,18 +1560,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						const FMetasoundFrontendVertex& Output = Node->Interface.Outputs.Last();
 						for (const FMetasoundFrontendVersion& InterfaceVersion : OwningDocument->GetInterfaceVersions())
 						{
-							FInterfaceRegistryKey InterfaceKey = GetInterfaceRegistryKey(InterfaceVersion);
-							if (const IInterfaceRegistryEntry* Entry = IInterfaceRegistry::Get().FindInterfaceRegistryEntry(InterfaceKey))
+							if (IInterfaceRegistry::Get().ContainsOutput(InterfaceVersion, Output))
 							{
-								auto IsOutput = [&Output](const FMetasoundFrontendClassOutput& InterfaceOutput)
-								{
-									return FMetasoundFrontendVertex::IsFunctionalEquivalent(Output, InterfaceOutput);
-								};
-
-								if (Entry->GetInterface().Outputs.ContainsByPredicate(IsOutput))
-								{
-									return InterfaceVersion;
-								}
+								return InterfaceVersion;
 							}
 						}
 					}
@@ -1739,19 +1730,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						for (const FMetasoundFrontendVersion& InterfaceVersion : InterfaceVersions)
 						{
 							// If the node is on the root graph, test if it is in the interfaces required inputs.
-							FMetasoundFrontendInterface Interface;
-							FInterfaceRegistryKey InterfaceKey = GetInterfaceRegistryKey(InterfaceVersion);
-							if (const IInterfaceRegistryEntry* Entry = IInterfaceRegistry::Get().FindInterfaceRegistryEntry(InterfaceKey))
+							if (IInterfaceRegistry::Get().ContainsInput(InterfaceVersion, Input))
 							{
-								auto IsInput = [&Input](const FMetasoundFrontendClassInput& InterfaceInput)
-								{
-									return FMetasoundFrontendVertex::IsFunctionalEquivalent(Input, InterfaceInput);
-								};
-
-								if (Entry->GetInterface().Inputs.ContainsByPredicate(IsInput))
-								{
-									return InterfaceVersion;
-								}
+								return InterfaceVersion;
 							}
 						}
 					}

@@ -7,6 +7,7 @@
 #include "MetasoundFrontendInterfaceRegistryPrivate.h"
 #include "MetasoundFrontendRegistryTransaction.h"
 #include "MetasoundTrace.h"
+#include "Misc/ScopeLock.h"
 
 
 #ifndef UE_METASOUND_ENABLE_INTERFACE_VALIDATION
@@ -27,74 +28,134 @@ namespace Metasound::Frontend
 		FInterfaceRegistryTransaction::FTimeType TransactionTime = FPlatformTime::Cycles64();
 		if (InEntry.IsValid())
 		{
-			const FInterfaceRegistryKey Key = GetInterfaceRegistryKey(InEntry->GetInterface());
-			if (IsValidInterfaceRegistryKey(Key))
+			const FMetasoundFrontendVersion& Version = InEntry->GetInterface().Metadata.Version;
+			if (ContainsInterface(Version))
 			{
-				if (const IInterfaceRegistryEntry* Entry = FindInterfaceRegistryEntry(Key))
-				{
-					UE_LOG(LogMetaSound, Warning, TEXT("Registration of interface overwriting previously registered interface [RegistryKey: %s]"), *Key);
+				UE_LOG(LogMetaSound, Warning, TEXT("Registration of interface overwriting previously registered interface [%s]"), *Version.ToString());
 						
-					FInterfaceRegistryTransaction Transaction{FInterfaceRegistryTransaction::ETransactionType::InterfaceUnregistration, Key, Entry->GetInterface().Metadata.Version, TransactionTime};
-					TransactionBuffer->AddTransaction(MoveTemp(Transaction));
-				}
+				FInterfaceRegistryTransaction Transaction { FInterfaceRegistryTransaction::ETransactionType::InterfaceUnregistration, Version, TransactionTime };
+				TransactionBuffer->AddTransaction(MoveTemp(Transaction));
+			}
 
 #if UE_METASOUND_ENABLE_INTERFACE_VALIDATION
-				// Don't run vertex name validation warning for deprecated registry entries. Some of these may be
-				// versioning schema that have a subsequent version or versions fixing the very problem this log is reporting.
-				if (!InEntry->IsDeprecated())
+			// Don't run vertex name validation warning for deprecated registry entries. Some of these may be
+			// versioning schema that have a subsequent version or versions fixing the very problem this log is reporting.
+			if (!InEntry->IsDeprecated())
+			{
+				const FName InterfaceNamespace = InEntry->GetInterface().Version.Name;
+				auto LogIfMismatch = [this, &InterfaceNamespace](FName VertexName)
 				{
-					const FName InterfaceNamespace = InEntry->GetInterface().Version.Name;
-					auto LogIfMismatch = [this, &InterfaceNamespace](FName VertexName)
+					FName VertexNamespace;
+					if (!IsInterfaceVertexNameValid(InterfaceNamespace, VertexName, &VertexNamespace))
 					{
-						FName VertexNamespace;
-						if (!IsInterfaceVertexNameValid(InterfaceNamespace, VertexName, &VertexNamespace))
-						{
-							UE_LOG(LogMetaSound, Warning, TEXT("Interface '%s' contains vertex '%s' with mismatched namespace '%s': "
-								"All interface-defined vertices' must start with matching interface namespace (See AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE/AUDIO_PARAMETER_INTERFACE_NAMESPACE macro to ensure convention is followed). "
-								"Failing to fix relationship via interface versioning will fail validation/cook in future builds."), *InterfaceNamespace.ToString(), *VertexName.ToString(), *VertexNamespace.ToString());
-						}
-					};
-
-					for (const FMetasoundFrontendClassVertex& Vertex : InEntry->GetInterface().Inputs)
-					{
-						LogIfMismatch(Vertex.Name);
+						UE_LOG(LogMetaSound, Warning, TEXT("Interface '%s' contains vertex '%s' with mismatched namespace '%s': "
+							"All interface-defined vertices' must start with matching interface namespace (See AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE/AUDIO_PARAMETER_INTERFACE_NAMESPACE macro to ensure convention is followed). "
+							"Failing to fix relationship via interface versioning will fail validation/cook in future builds."), *InterfaceNamespace.ToString(), *VertexName.ToString(), *VertexNamespace.ToString());
 					}
+				};
 
-					for (const FMetasoundFrontendClassVertex& Vertex : InEntry->GetInterface().Outputs)
-					{
-						LogIfMismatch(Vertex.Name);
-					}
+				for (const FMetasoundFrontendClassVertex& Vertex : InEntry->GetInterface().Inputs)
+				{
+					LogIfMismatch(Vertex.Name);
 				}
+
+				for (const FMetasoundFrontendClassVertex& Vertex : InEntry->GetInterface().Outputs)
+				{
+					LogIfMismatch(Vertex.Name);
+				}
+			}
 #endif // UE_METASOUND_ENABLE_INTERFACE_VALIDATION
 
-				FInterfaceRegistryTransaction Transaction{FInterfaceRegistryTransaction::ETransactionType::InterfaceRegistration, Key, InEntry->GetInterface().Metadata.Version, TransactionTime};
-				TransactionBuffer->AddTransaction(MoveTemp(Transaction));
-				Entries.Add(Key, MoveTemp(InEntry));
-				return true;
+			FInterfaceRegistryTransaction Transaction{FInterfaceRegistryTransaction::ETransactionType::InterfaceRegistration, Version, TransactionTime};
+			TransactionBuffer->AddTransaction(MoveTemp(Transaction));
+
+			{
+				UE::TScopeLock Lock(EntriesCriticalSection);
+				Entries.Add(Version, MoveTemp(InEntry));
+			}
+			return true;
+		}
+
+		return false;
+	}
+
+	bool FInterfaceRegistry::ContainsInput(const FMetasoundFrontendVersion& InVersion, const FMetasoundFrontendVertex& InInput) const
+	{
+		auto IsVertex = [&InInput](const FMetasoundFrontendVertex& InterfaceInput)
+		{
+			return FMetasoundFrontendVertex::IsFunctionalEquivalent(InInput, InterfaceInput);
+		};
+
+		{
+			UE::TScopeLock Lock(EntriesCriticalSection);
+			if (const TUniquePtr<IInterfaceRegistryEntry>* Entry = Entries.Find(InVersion))
+			{
+				check(Entry);
+				return (*Entry)->GetInterface().Inputs.ContainsByPredicate(IsVertex);
 			}
 		}
 
 		return false;
 	}
 
-	const IInterfaceRegistryEntry* FInterfaceRegistry::FindInterfaceRegistryEntry(const FInterfaceRegistryKey& InKey) const
+	bool FInterfaceRegistry::ContainsInterface(const FMetasoundFrontendVersion& InVersion) const
 	{
-		if (const TUniquePtr<IInterfaceRegistryEntry>* Entry = Entries.Find(InKey))
-		{
-			return Entry->Get();
-		}
-		return nullptr;
+		UE::TScopeLock Lock(EntriesCriticalSection);
+		return Entries.Contains(InVersion);
 	}
 
-	bool FInterfaceRegistry::FindInterface(const FInterfaceRegistryKey& InKey, FMetasoundFrontendInterface& OutInterface) const
+	bool FInterfaceRegistry::ContainsOutput(const FMetasoundFrontendVersion& InVersion, const FMetasoundFrontendVertex& InOutput) const
 	{
-		if (const IInterfaceRegistryEntry* Entry = FindInterfaceRegistryEntry(InKey))
+		auto IsVertex = [&InOutput](const FMetasoundFrontendVertex& InterfaceInput)
 		{
-			OutInterface = Entry->GetInterface();
+			return FMetasoundFrontendVertex::IsFunctionalEquivalent(InOutput, InterfaceInput);
+		};
+
+		{
+			UE::TScopeLock Lock(EntriesCriticalSection);
+			if (const TUniquePtr<IInterfaceRegistryEntry>* Entry = Entries.Find(InVersion))
+			{
+				check(Entry);
+				return (*Entry)->GetInterface().Inputs.ContainsByPredicate(IsVertex);
+			}
+		}
+
+		return false;
+	}
+
+	bool FInterfaceRegistry::FindInterface(const FMetasoundFrontendVersion& InVersion, FMetasoundFrontendInterface& OutInterface) const
+	{
+		UE::TScopeLock Lock(EntriesCriticalSection);
+		if (const TUniquePtr<IInterfaceRegistryEntry>* Entry = Entries.Find(InVersion))
+		{
+			OutInterface = Entry->Get()->GetInterface();
 			return true;
 		}
 
 		return false;
+	}
+
+	bool FInterfaceRegistry::FindInterfaceRouter(const FMetasoundFrontendVersion& InVersion, FName& OutRouter) const
+	{
+		UE::TScopeLock Lock(EntriesCriticalSection);
+		if (const TUniquePtr<IInterfaceRegistryEntry>* Entry = Entries.Find(InVersion))
+		{
+			OutRouter = Entry->Get()->GetRouterName();
+			return true;
+		}
+
+		return false;
+	}
+
+	TSharedPtr<IBuilderVersionTransform> FInterfaceRegistry::FindInterfaceUpdateTransform(const FMetasoundFrontendVersion& InVersion) const
+	{
+		UE::TScopeLock Lock(EntriesCriticalSection);
+		if (const TUniquePtr<IInterfaceRegistryEntry>* Entry = Entries.Find(InVersion))
+		{
+			return Entry->Get()->GetUpdateTransform();
+		}
+
+		return { };
 	}
 
 	TUniquePtr<FInterfaceTransactionStream> FInterfaceRegistry::CreateTransactionStream()
@@ -115,14 +176,22 @@ namespace Metasound::Frontend
 
 	FInterfaceRegistryKey GetInterfaceRegistryKey(const FMetasoundFrontendInterface& InInterface)
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return GetInterfaceRegistryKey(InInterface.Metadata.Version);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-	FInterfaceRegistryTransaction::FInterfaceRegistryTransaction(ETransactionType InType, const FInterfaceRegistryKey& InKey, const FMetasoundFrontendVersion& InInterfaceVersion, FInterfaceRegistryTransaction::FTimeType InTimestamp)
+	FInterfaceRegistryTransaction::FInterfaceRegistryTransaction(ETransactionType InType, const FInterfaceRegistryKey&, const FMetasoundFrontendVersion& InInterfaceVersion, FInterfaceRegistryTransaction::FTimeType InTimestamp)
 	: Type(InType)
-	, Key(InKey)
 	, InterfaceVersion(InInterfaceVersion)
 	, Timestamp(InTimestamp)
+	{
+	}
+
+	FInterfaceRegistryTransaction::FInterfaceRegistryTransaction(ETransactionType InType, const FMetasoundFrontendVersion& InInterfaceVersion, FInterfaceRegistryTransaction::FTimeType InTimestamp)
+		: Type(InType)
+		, InterfaceVersion(InInterfaceVersion)
+		, Timestamp(InTimestamp)
 	{
 	}
 
@@ -138,7 +207,8 @@ namespace Metasound::Frontend
 
 	const FInterfaceRegistryKey& FInterfaceRegistryTransaction::GetInterfaceRegistryKey() const
 	{
-		return Key;
+		static const FInterfaceRegistryKey InvalidKey;
+		return InvalidKey;
 	}
 
 	FInterfaceRegistryTransaction::FTimeType FInterfaceRegistryTransaction::GetTimestamp() const

@@ -1830,22 +1830,23 @@ Metasound::TSortedVertexNameMap<UMetaSoundSource::FRuntimeInput> UMetaSoundSourc
 
 	auto GetInputName = [](const FMetasoundFrontendClassInput& InInput) { return InInput.Name; };
 
-	const IDataTypeRegistry& Registry = IDataTypeRegistry::Get();
-	const FMetasoundFrontendDocument& Doc = GetConstDocument();
+	const IDataTypeRegistry& DataTypeRegistry = IDataTypeRegistry::Get();
+	const IInterfaceRegistry& InterfaceRegistry = IInterfaceRegistry::Get();
 
-	TArray<const IInterfaceRegistryEntry*> Interfaces;
-	FMetaSoundFrontendDocumentBuilder::FindDeclaredInterfaces(Doc, Interfaces);
+	const FMetasoundFrontendDocument& Doc = GetConstDocument();
 
 	// Inputs which are controlled by an interface are private unless
 	// their router name is `Audio::IParameterTransmitter::RouterName`
 	TSet<FVertexName> PrivateInputs;
-	for (const IInterfaceRegistryEntry* InterfaceEntry : Interfaces)
+	for (const FMetasoundFrontendVersion& InterfaceVersion : Doc.Interfaces)
 	{
-		if (InterfaceEntry)
+		FName RouterName;
+		if (IInterfaceRegistry::Get().FindInterfaceRouter(InterfaceVersion, RouterName))
 		{
-			if (InterfaceEntry->GetRouterName() != Audio::IParameterTransmitter::RouterName)
+			if (RouterName != Audio::IParameterTransmitter::RouterName)
 			{
-				const FMetasoundFrontendInterface& Interface = InterfaceEntry->GetInterface();
+				FMetasoundFrontendInterface Interface;
+				InterfaceRegistry.FindInterface(InterfaceVersion, Interface);
 				Algo::Transform(Interface.Inputs, PrivateInputs, GetInputName);
 			}
 		}
@@ -1857,14 +1858,14 @@ Metasound::TSortedVertexNameMap<UMetaSoundSource::FRuntimeInput> UMetaSoundSourc
 	{
 		if (!PrivateInputs.Contains(Input.Name))
 		{
-			PublicInputs.Add(Input.Name, CreateRuntimeInput(Registry, Input, bCreateUObjectProxies, InPageOrder));
+			PublicInputs.Add(Input.Name, CreateRuntimeInput(DataTypeRegistry, Input, bCreateUObjectProxies, InPageOrder));
 		}
 	}
 
-	// Add the parameter pack input that ALL Metasounds have
+	// Add the parameter pack input that ALL MetaSounds have
 	FMetasoundFrontendClassInput ParameterPackInput = UMetasoundParameterPack::GetClassInput();
 	const FMetasoundFrontendLiteral& DefaultLiteral = ParameterPackInput.FindConstDefaultChecked(Frontend::DefaultPageID);
-	FAudioParameter ParameterPackDefaultParameter = SourcePrivate::MakeAudioParameter(Registry, ParameterPackInput.Name, ParameterPackInput.TypeName, DefaultLiteral, bCreateUObjectProxies) ;
+	FAudioParameter ParameterPackDefaultParameter = SourcePrivate::MakeAudioParameter(DataTypeRegistry, ParameterPackInput.Name, ParameterPackInput.TypeName, DefaultLiteral, bCreateUObjectProxies) ;
 	PublicInputs.Add(ParameterPackInput.Name, FRuntimeInput{ParameterPackInput.Name, ParameterPackInput.TypeName, ParameterPackInput.AccessType, ParameterPackDefaultParameter, true /* bIsTransmittable */});
 	
 	return PublicInputs;

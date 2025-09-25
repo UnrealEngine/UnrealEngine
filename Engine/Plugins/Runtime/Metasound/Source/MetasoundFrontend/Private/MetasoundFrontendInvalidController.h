@@ -252,7 +252,10 @@ namespace Metasound
 			virtual const FText& GetDescription() const override { return Invalid::GetInvalidText(); }
 #endif // WITH_EDITOR
 
+			UE_DEPRECATED(5.8, "Controllers are being actively deprecated, and this call was not thread safe in certain contexts")
 			virtual const FMetasoundFrontendVersion& GetInterfaceVersion() const { return FMetasoundFrontendVersion::GetInvalid(); }
+
+			UE_DEPRECATED(5.8, "Controllers are being actively deprecated, and this call was not thread safe in certain contexts")
 			virtual bool IsInterfaceMember() const override { return false; }
 
 #if WITH_EDITORONLY_DATA

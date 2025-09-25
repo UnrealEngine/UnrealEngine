@@ -817,22 +817,32 @@ namespace Metasound::Editor
 
 				if (Builder.IsValid() && InSelectInfo != ESelectInfo::OnNavigation)
 				{
-					FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
-					UObject& MetaSound = DocBuilder.CastDocumentObjectChecked<UObject>();
-					FMetasoundFrontendInterface InterfaceToAdd;
-					const FName InterfaceName { *NameToAdd.Get() };
-					if (ensure(ISearchEngine::Get().FindInterfaceWithHighestVersion(InterfaceName, InterfaceToAdd)))
+					FMetasoundFrontendVersion InterfaceVersion;
+					if (ensure(ISearchEngine::Get().FindHighestInterfaceVersion(FName{ *NameToAdd.Get() }, InterfaceVersion)))
 					{
-						const FScopedTransaction Transaction(FText::Format(LOCTEXT("AddInterfaceTransactionFormat", "Add MetaSound Interface '{0}'"), FText::FromString(InterfaceToAdd.Metadata.Version.ToString())));
-						MetaSound.Modify();
-						FModifyInterfaceOptions Options({ }, { InterfaceToAdd });
-						Options.bSetDefaultNodeLocations = false; // Don't automatically add nodes to ed graph
-						DocBuilder.ModifyInterfaces(MoveTemp(Options));
-					}
+						FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
+						UObject& MetaSound = DocBuilder.CastDocumentObjectChecked<UObject>();
 
-					UpdateInterfaceNames();
-					InterfaceComboBox->RefreshOptions();
-					FGraphBuilder::RegisterGraphWithFrontend(MetaSound);
+						FMetasoundFrontendInterface InterfaceToAdd;
+						if (ensure(IInterfaceRegistry::Get().FindInterface(InterfaceVersion, InterfaceToAdd)))
+						{
+							const FScopedTransaction Transaction(FText::Format(
+								LOCTEXT("AddInterfaceTransactionFormat", "Add MetaSound Interface '{0}'"),
+								FText::FromString(InterfaceToAdd.Metadata.Version.ToString())));
+
+							MetaSound.Modify();
+							FModifyInterfaceOptions Options({ }, { InterfaceToAdd });
+							Options.bSetDefaultNodeLocations = false; // Don't automatically add nodes to ed graph
+							DocBuilder.ModifyInterfaces(MoveTemp(Options));
+						}
+
+						UpdateInterfaceNames();
+						InterfaceComboBox->RefreshOptions();
+
+						FMetaSoundAssetRegistrationOptions Options = FGraphBuilder::GetDefaultRegistrationOptions();
+						Options.bIgnoreIfLiveAuditioning = true;
+						FGraphBuilder::RegisterGraphWithFrontend(MetaSound, MoveTemp(Options));
+					}
 				}
 			})
 			.Content()
@@ -872,13 +882,20 @@ namespace Metasound::Editor
 						return;
 					}
 
+					FMetasoundFrontendVersion OutVersion;
 					TArray<FMetasoundFrontendInterface> InheritedInterfaces;
-					Algo::Transform(ImplementedInterfaceNames, InheritedInterfaces, [](const FName& Name)
-					{
-						FMetasoundFrontendInterface Interface;
-						ISearchEngine::Get().FindInterfaceWithHighestVersion(Name, Interface);
-						return Interface;
-					});
+					Algo::TransformIf(ImplementedInterfaceNames, InheritedInterfaces,
+						[&](const FName& Name)
+						{
+							return ISearchEngine::Get().FindHighestInterfaceVersion(Name, OutVersion);
+						},
+						[&](const FName& Name)
+						{
+							FMetasoundFrontendInterface Interface;
+							const bool bFoundInterface = IInterfaceRegistry::Get().FindInterface(OutVersion, Interface);
+							checkf(bFoundInterface, TEXT("Interface not found in registry, indicating SearchEngine has entry and unregistration was not evaluated."));
+							return Interface;
+						});
 
 					UObject& MetaSound = DocBuilder.CastDocumentObjectChecked<UObject>();
 					{
@@ -909,13 +926,13 @@ namespace Metasound::Editor
 		{
 			using namespace Frontend;
 
-			FMetasoundFrontendInterface InterfaceEntry;
-			if (!ensure(ISearchEngine::Get().FindInterfaceWithHighestVersion(InInterfaceName, InterfaceEntry)))
+			FMetasoundFrontendVersion InterfaceVersion;
+			if (!ensure(ISearchEngine::Get().FindHighestInterfaceVersion(InInterfaceName, InterfaceVersion)))
 			{
 				return SNullWidget::NullWidget;
 			}
 
-			TSharedRef<SWidget> RemoveButtonWidget = PropertyCustomizationHelpers::MakeDeleteButton(FSimpleDelegate::CreateLambda([this, InInterfaceName, InterfaceEntry]()
+			TSharedRef<SWidget> RemoveButtonWidget = PropertyCustomizationHelpers::MakeDeleteButton(FSimpleDelegate::CreateLambda([this, InInterfaceName, InterfaceVersion]()
 			{
 				using namespace Frontend;
 
@@ -932,11 +949,15 @@ namespace Metasound::Editor
 
 				UObject& MetaSound = DocBuilder.CastDocumentObjectChecked<UObject>();
 				{
-					const FScopedTransaction Transaction(FText::Format(LOCTEXT("RemoveInterfaceTransactionFormat", "Remove MetaSound Interface '{0}'"), FText::FromString(InterfaceEntry.Metadata.Version.ToString())));
-					MetaSound.Modify();
-					FModifyInterfaceOptions Options({ InterfaceEntry }, {});
-					Options.bSetDefaultNodeLocations = false; // Don't automatically add nodes to ed graph
-					DocBuilder.ModifyInterfaces(MoveTemp(Options));
+					FMetasoundFrontendInterface InterfaceToAdd;
+					if (ensure(IInterfaceRegistry::Get().FindInterface(InterfaceVersion, InterfaceToAdd)))
+					{
+						const FScopedTransaction Transaction(FText::Format(LOCTEXT("RemoveInterfaceTransactionFormat", "Remove MetaSound Interface '{0}'"), FText::FromString(InterfaceVersion.ToString())));
+						MetaSound.Modify();
+						FModifyInterfaceOptions Options({ MoveTemp(InterfaceToAdd) }, { });
+						Options.bSetDefaultNodeLocations = false; // Don't automatically add nodes to ed graph
+						DocBuilder.ModifyInterfaces(MoveTemp(Options));
+					}
 				}
 
 				UpdateInterfaceNames();
@@ -953,7 +974,7 @@ namespace Metasound::Editor
 				.AutoWidth()
 				[
 					SNew(STextBlock)
-					.Text(FText::FromName(InterfaceEntry.Metadata.Version.Name))
+					.Text(FText::FromName(InterfaceVersion.Name))
 				]
 			+ SHorizontalBox::Slot()
 				.Padding(2.0f)
@@ -992,11 +1013,11 @@ namespace Metasound::Editor
 			{
 				using namespace Frontend;
 
-				const FInterfaceRegistryKey Key = GetInterfaceRegistryKey(Version);
-				if (const IInterfaceRegistryEntry* Entry = IInterfaceRegistry::Get().FindInterfaceRegistryEntry(Key))
+				FMetasoundFrontendInterface Interface;
+				if (IInterfaceRegistry::Get().FindInterface(Version, Interface))
 				{
 					auto FindClassOptionsPredicate = [&ClassName](const FMetasoundFrontendInterfaceUClassOptions& Options) { return Options.ClassPath == ClassName; };
-					if (const FMetasoundFrontendInterfaceUClassOptions* Options = Entry->GetInterface().Metadata.UClassOptions.FindByPredicate(FindClassOptionsPredicate))
+					if (const FMetasoundFrontendInterfaceUClassOptions* Options = Interface.Metadata.UClassOptions.FindByPredicate(FindClassOptionsPredicate))
 					{
 						return Options->bIsModifiable;
 					}
@@ -1011,14 +1032,14 @@ namespace Metasound::Editor
 			const TSet<FMetasoundFrontendVersion>& InheritedInterfaces = Builder->GetBuilder().GetConstDocumentChecked().Interfaces;
 			Algo::TransformIf(InheritedInterfaces, ImplementedInterfaceNames, CanAddOrRemoveInterface, GetVersionName);
 
-			TArray<FMetasoundFrontendInterface> Interfaces = Frontend::ISearchEngine::Get().FindAllInterfaces();
-			for (const FMetasoundFrontendInterface& Interface : Interfaces)
+			TArray<FMetasoundFrontendVersion> InterfaceVersions = Frontend::ISearchEngine::Get().FindAllInterfaceVersions();
+			for (const FMetasoundFrontendVersion& Version : InterfaceVersions)
 			{
-				if (!ImplementedInterfaceNames.Contains(Interface.Metadata.Version.Name))
+				if (!ImplementedInterfaceNames.Contains(Version.Name))
 				{
-					if (CanAddOrRemoveInterface(Interface.Metadata.Version))
+					if (CanAddOrRemoveInterface(Version))
 					{
-						FString Name = Interface.Metadata.Version.Name.ToString();
+						FString Name = Version.Name.ToString();
 						AddableInterfaceNames.Add(MakeShared<FString>(MoveTemp(Name)));
 					}
 				}

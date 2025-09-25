@@ -50,6 +50,9 @@ namespace Metasound::Frontend
 			/** Finds all registered interfaces with the given name. */
 			virtual TArray<FMetasoundFrontendVersion> FindAllRegisteredInterfacesWithName(FName InInterfaceName) = 0;
 
+			/** Finds the registered interface version with the highest version of the given name. Returns true if found, false if not. */
+			virtual bool FindHighestInterfaceVersion(FName InInterfaceName, FMetasoundFrontendVersion& OutVersion) = 0;
+
 			/** Finds the registered interface with the highest version of the given name. Returns true if found, false if not. */
 			virtual bool FindInterfaceWithHighestVersion(FName InInterfaceName, FMetasoundFrontendInterface& OutInterface) = 0;
 
@@ -83,8 +86,11 @@ namespace Metasound::Frontend
 			/** (To be deprecated) Find the highest version of a class with the given ClassName. Returns false if not found, true if found. */
 			virtual bool FindClassWithHighestVersion(const FMetasoundFrontendClassName& InName, FMetasoundFrontendClass& OutClass);
 
-			/** Returns array with all registered interfaces. Optionally, include interface versions that are not the highest version. */
-			virtual TArray<FMetasoundFrontendInterface> FindAllInterfaces(bool bInIncludeAllVersions = false) = 0;
+			/** Returns array with all registered interface versions. Optionally, include interface versions that are not the highest version. */
+			virtual TArray<FMetasoundFrontendVersion> FindAllInterfaceVersions(bool bInIncludeAllVersions = false) = 0;
+
+			UE_DEPRECATED(5.8, "Use FindAllInterfaceVersions instead, and refine results further if required using IInterfaceRegistry")
+			virtual TArray<FMetasoundFrontendInterface> FindAllInterfaces(bool bInIncludeAllVersions = false) { return { }; }
 #endif // WITH_EDITORONLY_DATA
 
 		protected:

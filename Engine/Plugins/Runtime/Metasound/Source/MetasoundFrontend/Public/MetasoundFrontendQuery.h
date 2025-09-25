@@ -250,8 +250,7 @@ namespace Metasound
 		Frontend::FAssetManagerTransaction,
 		Frontend::FInterfaceRegistryTransaction,
 		Frontend::FMetaSoundClassInfo,
-		Frontend::FNodeClassRegistryTransaction,
-		FMetasoundFrontendInterface
+		Frontend::FNodeClassRegistryTransaction
 	>;
 
 	/** FFrontendQueryEntry represents one value in the query. It contains an ID,

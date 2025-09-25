@@ -253,9 +253,9 @@ namespace Metasound::Frontend
 		return false;
 	}
 
-	TArray<FMetasoundFrontendInterface> FSearchEngineEditorOnly::FindAllInterfaces(bool bInIncludeAllVersions)
+	TArray<FMetasoundFrontendVersion> FSearchEngineEditorOnly::FindAllInterfaceVersions(bool bInIncludeAllVersions)
 	{
-		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FSearchEngineEditorOnly::FindAllInterfaces);
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FSearchEngineEditorOnly::FindAllInterfaceVersions);
 
 		const FFrontendQueryKey NullKey;
 		if (bInIncludeAllVersions)

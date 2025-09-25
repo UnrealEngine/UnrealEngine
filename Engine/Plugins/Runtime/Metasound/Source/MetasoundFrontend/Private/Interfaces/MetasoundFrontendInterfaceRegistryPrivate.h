@@ -5,6 +5,7 @@
 #include "MetasoundFrontendController.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendRegistryTransaction.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "UObject/NoExportTypes.h"
 #include "UObject/TopLevelAssetPath.h"
 
@@ -22,9 +23,14 @@ namespace Metasound::Frontend
 
 		virtual ~FInterfaceRegistry() = default;
 
+		virtual bool ContainsInput(const FMetasoundFrontendVersion& InVersion, const FMetasoundFrontendVertex& InInput) const override;
+		virtual bool ContainsInterface(const FMetasoundFrontendVersion& InVersion) const override;
+		virtual bool ContainsOutput(const FMetasoundFrontendVersion& InVersion, const FMetasoundFrontendVertex& InOutput) const override;
+
+		virtual bool FindInterface(const FMetasoundFrontendVersion& InVersion, FMetasoundFrontendInterface& OutInterface) const override;
+		virtual bool FindInterfaceRouter(const FMetasoundFrontendVersion& InVersion, FName& OutRouter) const override;
+		virtual TSharedPtr<IBuilderVersionTransform> FindInterfaceUpdateTransform(const FMetasoundFrontendVersion& InVersion) const override;
 		virtual bool RegisterInterface(TUniquePtr<IInterfaceRegistryEntry>&& InEntry) override;
-		virtual const IInterfaceRegistryEntry* FindInterfaceRegistryEntry(const FInterfaceRegistryKey& InKey) const override;
-		virtual bool FindInterface(const FInterfaceRegistryKey& InKey, FMetasoundFrontendInterface& OutInterface) const override;
 
 		TUniquePtr<FInterfaceTransactionStream> CreateTransactionStream();
 
@@ -33,7 +39,8 @@ namespace Metasound::Frontend
 
 		using FInterfaceTransactionBuffer = TTransactionBuffer<FInterfaceRegistryTransaction>;
 
-		TMap<FInterfaceRegistryKey, TUniquePtr<IInterfaceRegistryEntry>> Entries;
+		mutable FTransactionallySafeCriticalSection EntriesCriticalSection;
+		TMap<FMetasoundFrontendVersion, TUniquePtr<IInterfaceRegistryEntry>> Entries;
 
 		TSharedRef<FInterfaceTransactionBuffer> TransactionBuffer;
 	};

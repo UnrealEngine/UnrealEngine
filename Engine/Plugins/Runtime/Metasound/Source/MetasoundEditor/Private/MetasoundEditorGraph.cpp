@@ -474,14 +474,19 @@ bool UMetasoundEditorGraphVertex::NameContainsInterfaceNamespace(FMetasoundFront
 	FName ParamName;
 	Audio::FParameterPath::SplitName(MemberName, InterfaceNamespace, ParamName);
 
-	FMetasoundFrontendInterface FoundInterface;
-	if (!InterfaceNamespace.IsNone() && ISearchEngine::Get().FindInterfaceWithHighestVersion(InterfaceNamespace, FoundInterface))
+	if (!InterfaceNamespace.IsNone())
 	{
-		if (OutInterface)
+		FMetasoundFrontendVersion InterfaceVersion;
+		const bool bFoundVersion = ISearchEngine::Get().FindHighestInterfaceVersion(InterfaceNamespace, InterfaceVersion);
+		if (bFoundVersion)
 		{
-			*OutInterface = MoveTemp(FoundInterface);
+			if (OutInterface)
+			{
+				const bool bIsValid = IInterfaceRegistry::Get().FindInterface(InterfaceVersion, *OutInterface);
+				checkf(bIsValid, TEXT("Version found in search engine must be registered with interface registry"));
+			}
+			return true;
 		}
-		return true;
 	}
 
 	if (OutInterface)

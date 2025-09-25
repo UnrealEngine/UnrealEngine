@@ -130,7 +130,7 @@ namespace Metasound
 				FTopLevelAssetPath AssetPath;
 			};
 
-			void GetUpdatePathForDocument(const FMetasoundFrontendVersion& InCurrentVersion, const FMetasoundFrontendVersion& InTargetVersion, TArray<const IInterfaceRegistryEntry*>& OutUpgradePath)
+			void GetUpdatePathForDocument(const FMetasoundFrontendVersion& InCurrentVersion, const FMetasoundFrontendVersion& InTargetVersion, TArray<TSharedPtr<IBuilderVersionTransform>>& OutUpgradePath)
 			{
 				if (InCurrentVersion.Name == InTargetVersion.Name)
 				{
@@ -153,24 +153,21 @@ namespace Metasound
 					// Get registry entries from registry keys.
 					auto GetRegistryEntry = [](const FMetasoundFrontendVersion& InVersion)
 					{
-						FInterfaceRegistryKey Key = GetInterfaceRegistryKey(InVersion);
-						return IInterfaceRegistry::Get().FindInterfaceRegistryEntry(Key);
+						return IInterfaceRegistry::Get().FindInterfaceUpdateTransform(InVersion);
 					};
 					Algo::Transform(RegisteredVersions, OutUpgradePath, GetRegistryEntry);
 				}
 			}
 
-			bool UpdateDocumentInterface(const TArray<const IInterfaceRegistryEntry*>& InUpgradePath, const FMetasoundFrontendVersion& InterfaceVersion, FMetaSoundFrontendDocumentBuilder& Builder)
+			bool UpdateDocumentInterface(const TArray<TSharedPtr<IBuilderVersionTransform>>& InUpgradePath, const FMetasoundFrontendVersion& InterfaceVersion, FMetaSoundFrontendDocumentBuilder& Builder)
 			{
 				const FMetasoundFrontendVersionNumber* LastVersionUpdated = nullptr;
-				for (const IInterfaceRegistryEntry* Entry : InUpgradePath)
+				for (const TSharedPtr<IBuilderVersionTransform>& Transform : InUpgradePath)
 				{
-					if (ensure(nullptr != Entry))
+					check(Transform.IsValid());
+					if (Transform->Transform(Builder))
 					{
-						if (Entry->UpdateRootGraphInterface(Builder))
-						{
-							LastVersionUpdated = &Entry->GetInterface().Metadata.Version.Number;
-						}
+						LastVersionUpdated = &Transform->GetVersion().Number;
 					}
 				}
 
@@ -901,13 +898,13 @@ bool FMetasoundAssetBase::TryUpdateInterfaceFromVersion(const FMetasoundFrontend
 	using namespace Metasound::Frontend;
 	using namespace AssetBasePrivate;
 
-	FMetasoundFrontendInterface TargetInterface = GetInterfaceToVersion(Version);
-	if (TargetInterface.Metadata.Version.IsValid())
+	const FMetasoundFrontendVersion TargetInterfaceVersion = GetTargetInterfaceVersion(Version);
+	if (TargetInterfaceVersion.IsValid())
 	{
-		TArray<const IInterfaceRegistryEntry*> UpgradePath;
-		GetUpdatePathForDocument(Version, TargetInterface.Metadata.Version, UpgradePath);
+		TArray<TSharedPtr<IBuilderVersionTransform>> UpgradePath;
+		GetUpdatePathForDocument(Version, TargetInterfaceVersion, UpgradePath);
 		const bool bUpdated = UpdateDocumentInterface(UpgradePath, Version, Builder);
-		ensureMsgf(bUpdated, TEXT("Target interface '%s' was out-of-date but interface failed to be updated"), *TargetInterface.Metadata.Version.ToString());
+		ensureMsgf(bUpdated, TEXT("Target interface '%s' was out-of-date but interface failed to be updated"), *TargetInterfaceVersion.ToString());
 		return bUpdated;
 	}
 
@@ -928,13 +925,13 @@ bool FMetasoundAssetBase::VersionDependencies(FMetaSoundFrontendDocumentBuilder&
 	return bDocumentModified;
 }
 
-FMetasoundFrontendInterface FMetasoundAssetBase::GetInterfaceToVersion(const FMetasoundFrontendVersion& InterfaceVersion) const
+FMetasoundFrontendVersion FMetasoundAssetBase::GetTargetInterfaceVersion(const FMetasoundFrontendVersion& InterfaceVersion) const
 {
 	using namespace Metasound::Frontend;
 
 	// Find registered target interface.
-	FMetasoundFrontendInterface TargetInterface;
-	bool bFoundTargetInterface = ISearchEngine::Get().FindInterfaceWithHighestVersion(InterfaceVersion.Name, TargetInterface);
+	FMetasoundFrontendVersion TargetInterfaceVersion;
+	bool bFoundTargetInterface = ISearchEngine::Get().FindHighestInterfaceVersion(InterfaceVersion.Name, TargetInterfaceVersion);
 	if (!bFoundTargetInterface)
 	{
 		UE_LOG(LogMetaSound, Warning,
@@ -945,12 +942,12 @@ FMetasoundFrontendInterface FMetasoundAssetBase::GetInterfaceToVersion(const FMe
 		return { };
 	}
 
-	if (TargetInterface.Metadata.Version == InterfaceVersion)
+	if (TargetInterfaceVersion == InterfaceVersion)
 	{
 		return { };
 	}
 
-	return TargetInterface;
+	return TargetInterfaceVersion;
 }
 
 #if WITH_EDITORONLY_DATA

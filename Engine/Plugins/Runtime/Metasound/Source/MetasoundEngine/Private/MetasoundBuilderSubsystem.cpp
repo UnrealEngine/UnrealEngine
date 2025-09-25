@@ -1424,8 +1424,8 @@ bool UMetaSoundBuilderSubsystem::IsInterfaceRegistered(FName InInterfaceName) co
 {
 	using namespace Metasound::Frontend;
 
-	FMetasoundFrontendInterface Interface;
-	return ISearchEngine::Get().FindInterfaceWithHighestVersion(InInterfaceName, Interface);
+	FMetasoundFrontendVersion InterfaceVersion;
+	return ISearchEngine::Get().FindHighestInterfaceVersion(InInterfaceName, InterfaceVersion);
 }
 
 void UMetaSoundBuilderSubsystem::RegisterBuilder(FName BuilderName, UMetaSoundBuilderBase* Builder)

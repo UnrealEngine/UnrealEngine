@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewModels/MetaSoundViewModelConversionFunctions.h"
 
@@ -46,8 +46,8 @@ bool UMetaSoundViewModelConversionFunctions::IsInterfaceMember(const FName& Memb
 	FName ParamName;
 	Audio::FParameterPath::SplitName(MemberName, InterfaceNamespace, ParamName);
 
-	FMetasoundFrontendInterface FoundInterface;
-	const bool bIsValidNamespace = Metasound::Frontend::ISearchEngine::Get().FindInterfaceWithHighestVersion(InterfaceNamespace, FoundInterface);
+	FMetasoundFrontendVersion FoundInterface;
+	const bool bIsValidNamespace = Metasound::Frontend::ISearchEngine::Get().FindHighestInterfaceVersion(InterfaceNamespace, FoundInterface);
 	const bool bResult = !InterfaceNamespace.IsNone() && bIsValidNamespace;
 
 	return bInvert ? !bResult : bResult;

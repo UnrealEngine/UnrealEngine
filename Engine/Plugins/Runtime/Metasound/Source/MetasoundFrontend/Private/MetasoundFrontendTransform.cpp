@@ -92,7 +92,7 @@ namespace Metasound
 			Algo::Transform(InInterfaceVersionsToRemove, InterfacesToRemove, [](const FMetasoundFrontendVersion& Version)
 			{
 				FMetasoundFrontendInterface Interface;
-				const bool bFromInterfaceFound = IInterfaceRegistry::Get().FindInterface(GetInterfaceRegistryKey(Version), Interface);
+				const bool bFromInterfaceFound = IInterfaceRegistry::Get().FindInterface(Version, Interface);
 				if (!ensureAlways(bFromInterfaceFound))
 				{
 					METASOUND_VERSIONING_LOG(Error, TEXT("Failed to find interface '%s' to remove"), *Version.ToString());
@@ -103,7 +103,7 @@ namespace Metasound
 			Algo::Transform(InInterfaceVersionsToAdd, InterfacesToAdd, [](const FMetasoundFrontendVersion& Version)
 			{
 				FMetasoundFrontendInterface Interface;
-				const bool bToInterfaceFound = IInterfaceRegistry::Get().FindInterface(GetInterfaceRegistryKey(Version), Interface);
+				const bool bToInterfaceFound = IInterfaceRegistry::Get().FindInterface(Version, Interface);
 				if (!ensureAlways(bToInterfaceFound))
 				{
 					METASOUND_VERSIONING_LOG(Error, TEXT("Failed to find interface '%s' to add"), *Version.ToString());

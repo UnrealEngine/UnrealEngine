@@ -454,10 +454,7 @@ namespace Metasound
 			virtual FOutputHandle GetOutputWithVertexName(const FVertexName& InName) = 0;
 			virtual FConstOutputHandle GetConstOutputWithVertexName(const FVertexName& InName) const = 0;
 
-			/** Returns true if node is required to satisfy a document interface. */
 			virtual bool IsInterfaceMember() const = 0;
-
-			/** Returns interface version if node is a required member of a given interface, otherwise returns invalid version. */
 			virtual const FMetasoundFrontendVersion& GetInterfaceVersion() const = 0;
 
 			/**
@@ -1072,6 +1069,7 @@ namespace Metasound
 			virtual FGraphHandle AddDuplicateSubgraph(const IGraphController& InGraph) = 0;
 
 			virtual const TSet<FMetasoundFrontendVersion>& GetInterfaceVersions() const = 0;
+
 			virtual void AddInterfaceVersion(const FMetasoundFrontendVersion& InVersion) = 0;
 			virtual void RemoveInterfaceVersion(const FMetasoundFrontendVersion& InVersion) = 0;
 			virtual void ClearInterfaceVersions() = 0;

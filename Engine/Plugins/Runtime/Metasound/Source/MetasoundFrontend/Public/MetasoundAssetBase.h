@@ -236,8 +236,8 @@ private:
 	UE_API bool VersionDependencies(FMetaSoundFrontendDocumentBuilder& Builder, bool bInLogWarningsOnDroppedConnection);
 
 	// Returns new interface to be versioned to from the given version. If no interface versioning is
-	// required, returns invalid interface (interface with no name and invalid version number).
-	UE_API FMetasoundFrontendInterface GetInterfaceToVersion(const FMetasoundFrontendVersion& InterfaceVersion) const;
+	// required, returns invalid interface version (no name and invalid version number).
+	FMetasoundFrontendVersion GetTargetInterfaceVersion(const FMetasoundFrontendVersion& InterfaceVersion) const;
 
 #if WITH_EDITORONLY_DATA
 	bool bVersionedOnLoad = false;

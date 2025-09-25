@@ -26,7 +26,8 @@ namespace Metasound::Frontend
 
 		virtual bool UnregisterAllInterfaceBindings(const FMetasoundFrontendVersion& InInputInterfaceVersion) override;
 
-		// MultiMap of interface bindings keyed by the shared input interface registry key for an array of connection-priority sorted bindings
-		TMultiMap<FInterfaceRegistryKey, TUniquePtr<FInterfaceBindingRegistryEntry>> Entries;
+	private:
+		// MultiMap of interface bindings keyed by the shared input interface version for an array of connection-priority sorted bindings
+		TMultiMap<FMetasoundFrontendVersion, TUniquePtr<FInterfaceBindingRegistryEntry>> Entries;
 	};
 } // namespace Metasound::Frontend

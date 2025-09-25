@@ -8,6 +8,7 @@
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundVertex.h"
 #include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 
 #define UE_API METASOUNDFRONTEND_API
 
@@ -24,12 +25,29 @@ namespace Metasound::Frontend
 		using FGetNodeDisplayNameProjection = TFunction<FText(const FNodeHandle&)>;
 		using FGetNodeDisplayNameProjectionRef = TFunctionRef<FText(const FNodeHandle&)>;
 
-		METASOUNDFRONTEND_API bool GetVersioningLoggingEnabled();
-		METASOUNDFRONTEND_API void SetVersioningLoggingEnabled(bool bIsEnabled);
-		METASOUNDFRONTEND_API void RegisterNodeDisplayNameProjection(FGetNodeDisplayNameProjection&& InNameProjection);
-		METASOUNDFRONTEND_API FGetNodeDisplayNameProjectionRef GetNodeDisplayNameProjection();
+		UE_API bool GetVersioningLoggingEnabled();
+		UE_API void SetVersioningLoggingEnabled(bool bIsEnabled);
+		UE_API void RegisterNodeDisplayNameProjection(FGetNodeDisplayNameProjection&& InNameProjection);
+		UE_API FGetNodeDisplayNameProjectionRef GetNodeDisplayNameProjection();
 #endif // WITH_EDITOR
 	}
+
+	class IBuilderTransform
+	{
+	public:
+		virtual ~IBuilderTransform() = default;
+
+		virtual bool Transform(FMetaSoundFrontendDocumentBuilder& InOutBuilder) const = 0;
+	};
+
+	class IBuilderVersionTransform : public IBuilderTransform
+	{
+	public:
+		virtual ~IBuilderVersionTransform() = default;
+
+		// Returns version update transform applies
+		virtual const FMetasoundFrontendVersion& GetVersion() const = 0;
+	};
 
 	/** Interface for transforms applied to documents. */
 	class IDocumentTransform
@@ -49,23 +67,20 @@ namespace Metasound::Frontend
 		UE_API virtual bool Transform(FMetasoundFrontendDocument& InOutDocument) const;
 	};
 
-	/** Interface for transforms applied to a graph. */
-	class IGraphTransform
+	class UE_DEPRECATED(5.8, "Use IBuilderTransform or similar instead") IGraphTransform
 	{
 	public:
 		virtual ~IGraphTransform() = default;
 
-		/** Return true if the graph was modified, false otherwise. */
 		virtual bool Transform(FMetasoundFrontendGraph& InOutGraph) const = 0;
 	};
 
 	/** Interface for transforming a node. */
-	class INodeTransform
+	class UE_DEPRECATED(5.8, "Use IBuilderTransform or similar instead") INodeTransform
 	{
 	public:
 		virtual ~INodeTransform() = default;
 
-		/** Return true if the node was modified, false otherwise. */
 		UE_API virtual bool Transform(const FGuid& InNodeID, FMetaSoundFrontendDocumentBuilder& OutBuilder) const;
 	};
 

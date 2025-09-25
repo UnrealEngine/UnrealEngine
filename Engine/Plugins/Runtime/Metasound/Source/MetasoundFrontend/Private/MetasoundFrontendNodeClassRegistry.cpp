@@ -794,9 +794,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*InRegistryKey.ToString(TEXT("FNodeClassRegistry::UnregisterGraph")));
 #endif // (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT)
 
-		check(IsInGameThread());
-		check(InDocumentInterface);
-
 		// Do not attempt to unregister a MetaSound with an invalid registry key
 		if (!InRegistryKey.IsValid())
 		{
