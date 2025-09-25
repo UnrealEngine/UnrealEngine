@@ -482,7 +482,6 @@ namespace Chaos
 				{
 					GeoclObj->FieldParameterUpdateCallback(MSolver);
 				}
-				MSolver->GetGeometryCollectionPhysicsProxiesField_Internal().Reset();
 
 				MSolver->GetEvolution()->GetBroadPhase().GetIgnoreCollisionManager().ProcessPendingQueues(*MSolver);
 			}
@@ -544,6 +543,7 @@ namespace Chaos
 					{
 						GeoCollectionObj->FieldForcesUpdateCallback(MSolver);
 					}
+					// we only want to process once per step because we don't want to apply the same forces multiple time during this solver tick
 					MSolver->GetGeometryCollectionPhysicsProxiesField_Internal().Reset();
 
 					if(FRewindData* RewindData = MSolver->GetRewindData())
