@@ -62,6 +62,8 @@ struct FBuildTransferState : public TSharedFromThis<FBuildTransferState, ESPMode
 	FString Bucket;
 	FString Destination;
 	FString ProjectFilePath;
+	FString IncludeFilter;
+	FString ExcludeFilter;
 	FName TargetPlatformName = NAME_None;
 
 	std::atomic<bool> bCancelRequested = false;
@@ -423,7 +425,14 @@ FBuildServiceInstance::ListBuilds(FStringView Namespace, FStringView Bucket, FCb
 }
 
 FBuildServiceInstance::FBuildTransfer
-FBuildServiceInstance::StartBuildTransfer(const FCbObjectId& BuildId, FStringView Name, FStringView DestinationFolder, FStringView Namespace, FStringView Bucket)
+FBuildServiceInstance::StartBuildTransfer(
+	const FCbObjectId& BuildId,
+	FStringView Name,
+	FStringView DestinationFolder,
+	FStringView Namespace,
+	FStringView Bucket,
+	FStringView IncludeFilter,
+	FStringView ExcludeFilter)
 {
 	TSharedPtr<Private::FBuildTransferState> NewState = MakeShared<Private::FBuildTransferState>();
 	NewState->Type = FBuildTransfer::EType::Files;
@@ -432,6 +441,8 @@ FBuildServiceInstance::StartBuildTransfer(const FCbObjectId& BuildId, FStringVie
 	NewState->Namespace = Namespace;
 	NewState->Bucket = Bucket;
 	NewState->Destination = DestinationFolder;
+	NewState->IncludeFilter = IncludeFilter;
+	NewState->ExcludeFilter = ExcludeFilter;
 	BuildTransferThreadStates.Enqueue(NewState.ToSharedRef());
 	KickBuildTransferThread();
 
@@ -441,7 +452,15 @@ FBuildServiceInstance::StartBuildTransfer(const FCbObjectId& BuildId, FStringVie
 }
 
 FBuildServiceInstance::FBuildTransfer
-FBuildServiceInstance::StartOplogBuildTransfer(const FCbObjectId& BuildId, FStringView Name, FStringView DestinationProjectId, FStringView DestinationOplogId, FStringView ProjectFilePath, FStringView Namespace, FStringView Bucket, FName TargetPlatformName)
+FBuildServiceInstance::StartOplogBuildTransfer(
+	const FCbObjectId& BuildId,
+	FStringView Name,
+	FStringView DestinationProjectId,
+	FStringView DestinationOplogId,
+	FStringView ProjectFilePath,
+	FStringView Namespace,
+	FStringView Bucket,
+	FName TargetPlatformName)
 {
 	TSharedPtr<Private::FBuildTransferState> NewState = MakeShared<Private::FBuildTransferState>();
 	NewState->Type = FBuildTransfer::EType::Oplog;
@@ -473,6 +492,8 @@ FBuildServiceInstance::RepeatBuildTransfer(FBuildTransfer BuildTransfer)
 		NewState->Namespace = BuildTransfer.State->Namespace;
 		NewState->Bucket = BuildTransfer.State->Bucket;
 		NewState->Destination = BuildTransfer.State->Destination;
+		NewState->IncludeFilter = BuildTransfer.State->IncludeFilter;
+		NewState->ExcludeFilter = BuildTransfer.State->ExcludeFilter;
 		NewState->ProjectFilePath = BuildTransfer.State->ProjectFilePath;
 		NewState->TargetPlatformName = BuildTransfer.State->TargetPlatformName;
 	}
@@ -942,9 +963,12 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 		{
 		case FBuildTransfer::EType::Files:
 			DestinationDirectory = FPaths::ConvertRelativePathToFull(State->Destination);
-			CommandLineArgs = FString::Printf(TEXT("builds download --log-progress --host %s --local-path \"%s\" --namespace %s --bucket %s --build-id %s --oidctoken-exe-path \"%s\""),
+			CommandLineArgs = FString::Printf(TEXT("builds download --log-progress --host %s --local-path \"%s\" --namespace %s --bucket %s --build-id %s%s%s --oidctoken-exe-path \"%s\""),
 				*WriteToString<64>(EffectiveDomain), *DestinationDirectory, *State->Namespace, *State->Bucket,
-				*WriteToString<64>(State->BuildId), *OidcTokenExecutableFilename);
+				*WriteToString<64>(State->BuildId),
+				State->IncludeFilter.IsEmpty() ? TEXT("") : *WriteToString<64>(TEXT(" --wildcard \""), State->IncludeFilter, TEXT("\"")),
+				State->ExcludeFilter.IsEmpty() ? TEXT("") : *WriteToString<64>(TEXT(" --exclude-wildcard \""), State->ExcludeFilter, TEXT("\"")),
+				*OidcTokenExecutableFilename);
 			break;
 		case FBuildTransfer::EType::Oplog:
 			{
@@ -1009,8 +1033,6 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 					*DestinationProjectId, *DestinationOplogId, *WriteToString<64>(EffectiveDomain),
 					*State->Namespace, *State->Bucket,
 					*WriteToString<64>(State->BuildId), *GetAccessToken());
-
-
 			}
 			break;
 		}

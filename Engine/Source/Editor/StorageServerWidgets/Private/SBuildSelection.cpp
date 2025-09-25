@@ -3,6 +3,8 @@
 #include "SBuildSelection.h"
 
 #include "DesktopPlatformModule.h"
+#include "Dialog/DialogCommands.h"
+#include "Dialog/SCustomDialog.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformFileManager.h"
@@ -16,6 +18,7 @@
 #include "Misc/Paths.h"
 #include "Misc/UProjectInfo.h"
 #include "Modules/BuildVersion.h"
+#include "SBuildTransferFilters.h"
 #include "SMultiSelectComboBox.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Images/SImage.h"
@@ -107,6 +110,12 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 	for (int32 BuildTypeIndex = 0; BuildTypeIndex < (int32)EBuildType::Count; ++BuildTypeIndex)
 	{
 		ReadSetting(LexToString((EBuildType)BuildTypeIndex), TEXT("UserSelectedDestination"), UserSelectedDestinations[BuildTypeIndex]);
+	}
+
+	for (int32 BuildTypeIndex = 0; BuildTypeIndex < (int32)EBuildType::Count; ++BuildTypeIndex)
+	{
+		ReadSetting(LexToString((EBuildType)BuildTypeIndex), TEXT("UserSelectedIncludeFilter"), UserSelectedTransferFilters[BuildTypeIndex].IncludeFilter);
+		ReadSetting(LexToString((EBuildType)BuildTypeIndex), TEXT("UserSelectedExcludeFilter"), UserSelectedTransferFilters[BuildTypeIndex].ExcludeFilter);
 	}
 
 	for (const TPair<FString, FString>& EngineInstallation : EngineInstallations)
@@ -1134,6 +1143,17 @@ void SBuildSelection::SetUserSelectedDestination(const FStringView InDestination
 	WriteSetting(LexToString(BuildType), TEXT("UserSelectedDestination"), InDestination);
 }
 
+void SBuildSelection::SetUserSelectedTransferFilter(const FStringView InIncludeFilter, const FStringView InExcludeFilter)
+{
+	EBuildType BuildType = GetSelectedBuildType();
+	int BuildTypeIndex = (int)BuildType;
+	UserSelectedTransferFilters[BuildTypeIndex].IncludeFilter = InIncludeFilter;
+	UserSelectedTransferFilters[BuildTypeIndex].ExcludeFilter = InExcludeFilter;
+
+	WriteSetting(LexToString(BuildType), TEXT("UserSelectedIncludeFilter"), InIncludeFilter);
+	WriteSetting(LexToString(BuildType), TEXT("UserSelectedExcludeFilter"), InExcludeFilter);
+}
+
 FString SBuildSelection::GetUserSelectedDestination() const
 {
 	EBuildType BuildType = GetSelectedBuildType();
@@ -1362,7 +1382,81 @@ FReply SBuildSelection::ExploreDestination_OnClicked()
 	return FReply::Handled();
 }
 
-void SBuildSelection::OnOpenDestinationDirectoryClicked()
+void SBuildSelection::DownloadSelectedArtifactsInSelectedBuildGroup()
+{
+	using namespace UE::Zen::Build;
+
+	if (TSharedPtr<FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
+	{
+		TArray<FBuildSelectionBuildGroupPtr> SelectedItems = BuildGroupListView->GetSelectedItems();
+		if (SelectedItems.Num() == 0)
+		{
+			return;
+		}
+
+		for (const FString& ArtifactForSelectedGroup : SelectedGroupSelectedArtifacts)
+		{
+			if (FBuildServiceInstance::FBuildRecord* BuildRecord = SelectedItems[0]->NamedArtifacts.Find(ArtifactForSelectedGroup))
+			{
+				FString DestinationPlatformName = ArtifactForSelectedGroup;
+				if (FCbFieldView CookPlatformField = BuildRecord->Metadata["cookPlatform"]; CookPlatformField.HasValue() && !CookPlatformField.HasError())
+				{
+					DestinationPlatformName = *WriteToString<64>(CookPlatformField.AsString());
+				}
+
+				FName TargetPlatformName = NAME_None;
+				if (FCbFieldView PlatformField = BuildRecord->Metadata["platform"]; PlatformField.HasValue() && !PlatformField.HasError())
+				{
+					TargetPlatformName = FName(PlatformField.AsString());
+				}
+
+				EBuildType BuildType = GetSelectedBuildType();
+				int BuildTypeIndex = (int)BuildType;
+				const bool bAppendBuildNameToDestination = bAppendBuildNameToDestinations[BuildTypeIndex];
+
+				FString TransferName = FString::Printf(TEXT("%s-%s"), *SelectedItems[0]->DisplayName, *DestinationPlatformName);
+
+				if (BuildType == EBuildType::Oplog)
+				{
+					FString ProjectFilePath = FUProjectDictionary::GetDefault().GetProjectPathForGame(**SelectedProject);
+					FString DestinationProjectId = GetEffectiveDestination();
+					FString DestinationOplogId = DestinationPlatformName;
+					if (bAppendBuildNameToDestination)
+					{
+						DestinationOplogId = FString::Printf(TEXT("%s.%s"), *DestinationOplogId, *SanitizeForZenId(SelectedItems[0]->DisplayName));
+					}
+					FBuildServiceInstance::FBuildTransfer BuildTransfer =
+						ServiceInstance->StartOplogBuildTransfer(BuildRecord->BuildId, TransferName, DestinationProjectId, DestinationOplogId, ProjectFilePath, SelectedItems[0]->Namespace, BuildRecord->BucketId, TargetPlatformName);
+					OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, SelectedItems[0]->DisplayName, ArtifactForSelectedGroup);
+				}
+				else
+				{
+					FString DestinationFolder;
+					if (bAppendBuildNameToDestination)
+					{
+						DestinationFolder = FPaths::Combine(GetEffectiveDestination(), SanitizeForPath(SelectedItems[0]->DisplayName), DestinationPlatformName);
+					}
+					else
+					{
+						DestinationFolder = FPaths::Combine(GetEffectiveDestination(), DestinationPlatformName);
+					}
+					FBuildServiceInstance::FBuildTransfer BuildTransfer =
+						ServiceInstance->StartBuildTransfer(
+							BuildRecord->BuildId,
+							TransferName,
+							DestinationFolder,
+							SelectedItems[0]->Namespace,
+							BuildRecord->BucketId,
+							UserSelectedTransferFilters[BuildTypeIndex].IncludeFilter,
+							UserSelectedTransferFilters[BuildTypeIndex].ExcludeFilter);
+					OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, SelectedItems[0]->DisplayName, ArtifactForSelectedGroup);
+				}
+			}
+		}
+	}
+}
+
+void SBuildSelection::OnChooseDestinationDirectoryClicked()
 {
 	if (IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get())
 	{
@@ -1377,6 +1471,37 @@ void SBuildSelection::OnOpenDestinationDirectoryClicked()
 		{
 			SetUserSelectedDestination(NewDestination);
 		}
+	}
+}
+
+void SBuildSelection::OnChooseTransferFilterClicked()
+{
+	if (!FDialogCommands::IsRegistered())
+	{
+		FDialogCommands::Register();
+	}
+
+	EBuildType BuildType = GetSelectedBuildType();
+	int BuildTypeIndex = (int)BuildType;
+
+	TSharedRef<SBuildTransferFilters> TransferFilters = SNew(SBuildTransferFilters)
+		.IncludeFilter(MakeShared<FString>(UserSelectedTransferFilters[BuildTypeIndex].IncludeFilter))
+		.ExcludeFilter(MakeShared<FString>(UserSelectedTransferFilters[BuildTypeIndex].ExcludeFilter));
+
+	TSharedRef<SCustomDialog> TransferFilterDialog = SNew(SCustomDialog)
+		.Title(FText(LOCTEXT("BuildTransferFiltersHeader", "Build Transfer Filter")))
+		.Content()
+		[
+			TransferFilters
+		]
+		.Buttons({
+			SCustomDialog::FButton(LOCTEXT("OK", "OK")),
+			SCustomDialog::FButton(LOCTEXT("Cancel", "Cancel"))
+	});
+
+	if (TransferFilterDialog->ShowModal() == 0)
+	{
+		SetUserSelectedTransferFilter(TransferFilters->GetIncludeFilter(), TransferFilters->GetExcludeFilter());
 	}
 }
 
@@ -1401,37 +1526,91 @@ TSharedRef<SWidget> SBuildSelection::GetBuildDestinationPanel()
 		.FillWidth(1.0f)
 		.VAlign(VAlign_Center)
 		[
-			SNew(SEditableTextBox)
-			.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
-			.MinDesiredWidth(200.0f)
-			.HintText_Lambda([this]()
-			{
-				return FText::FromString(GetDefaultDestination());
-			})
-			.Text_Lambda([this]()
-			{
-				return FText::FromString(GetUserSelectedDestination());
-			})
-			.OnTextCommitted_Lambda([this](const FText& Text, const ETextCommit::Type CommitType)
-			{
-				SetUserSelectedDestination(Text.ToString());
-			})
+			SNew(SVerticalBox)
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.VAlign(VAlign_Top)
+			[
+				SNew(SEditableTextBox)
+				.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
+				.MinDesiredWidth(200.0f)
+				.HintText_Lambda([this]()
+				{
+					return FText::FromString(GetDefaultDestination());
+				})
+				.Text_Lambda([this]()
+				{
+					return FText::FromString(GetUserSelectedDestination());
+				})
+				.OnTextCommitted_Lambda([this](const FText& Text, const ETextCommit::Type CommitType)
+				{
+					SetUserSelectedDestination(Text.ToString());
+				})
+			]
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.VAlign(VAlign_Top)
+			[
+				SNew(SEditableTextBox)
+				.OverflowPolicy(ETextOverflowPolicy::MiddleEllipsis)
+				.MinDesiredWidth(200.0f)
+				.IsReadOnly(true)
+				.Text_Lambda([this]()
+				{
+					EBuildType BuildType = GetSelectedBuildType();
+					int BuildTypeIndex = (int)BuildType;
+					if (!UserSelectedTransferFilters[BuildTypeIndex].ExcludeFilter.IsEmpty())
+					{
+						return FText::Format(LOCTEXT("BuildTransferFilter_IncludeAndExcludeFormat", "Incl: {0}, Excl: {1}"),
+							FText::FromString(UserSelectedTransferFilters[BuildTypeIndex].IncludeFilter),
+							FText::FromString(UserSelectedTransferFilters[BuildTypeIndex].ExcludeFilter));
+					}
+					return FText::FromString(UserSelectedTransferFilters[BuildTypeIndex].IncludeFilter);
+				})
+			]
 		]
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
 		.HAlign(HAlign_Right)
 		[
-			SNew(SButton)
-			.OnClicked_Lambda([this]()
-			{
-				OnOpenDestinationDirectoryClicked();
-				return FReply::Handled();
-			})
-			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+			SNew(SVerticalBox)
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.VAlign(VAlign_Top)
 			[
-				SNew(SImage)
-				.Image(FAppStyle::Get().GetBrush("Zen.BrowseContent"))
-				.ColorAndOpacity(FSlateColor::UseForeground())
+				SNew(SButton)
+				.OnClicked_Lambda([this]()
+				{
+					OnChooseDestinationDirectoryClicked();
+					return FReply::Handled();
+				})
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Zen.BrowseContent"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			]
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.VAlign(VAlign_Top)
+			[
+				SNew(SButton)
+				.OnClicked_Lambda([this]()
+				{
+					OnChooseTransferFilterClicked();
+					return FReply::Handled();
+				})
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("Zen.Filter"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
 			]
 		]
 	]
@@ -2039,69 +2218,7 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 				})
 				.OnClicked_Lambda([this]()
 				{
-					using namespace UE::Zen::Build;
-
-					if (TSharedPtr<FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get())
-					{
-						TArray<FBuildSelectionBuildGroupPtr> SelectedItems = BuildGroupListView->GetSelectedItems();
-						if (SelectedItems.Num() == 0)
-						{
-							return FReply::Handled();
-						}
-
-						for (const FString& ArtifactForSelectedGroup : SelectedGroupSelectedArtifacts)
-						{
-							if (FBuildServiceInstance::FBuildRecord* BuildRecord = SelectedItems[0]->NamedArtifacts.Find(ArtifactForSelectedGroup))
-							{
-								FString DestinationPlatformName = ArtifactForSelectedGroup;
-								if (FCbFieldView CookPlatformField = BuildRecord->Metadata["cookPlatform"]; CookPlatformField.HasValue() && !CookPlatformField.HasError())
-								{
-									DestinationPlatformName = *WriteToString<64>(CookPlatformField.AsString());
-								}
-
-								FName TargetPlatformName = NAME_None;
-								if (FCbFieldView PlatformField = BuildRecord->Metadata["platform"]; PlatformField.HasValue() && !PlatformField.HasError())
-								{
-									TargetPlatformName = FName(PlatformField.AsString());
-								}
-
-								EBuildType BuildType = GetSelectedBuildType();
-								int BuildTypeIndex = (int)BuildType;
-								const bool bAppendBuildNameToDestination = bAppendBuildNameToDestinations[BuildTypeIndex];
-
-								FString TransferName = FString::Printf(TEXT("%s-%s"), *SelectedItems[0]->DisplayName, *DestinationPlatformName);
-
-								if (BuildType == EBuildType::Oplog)
-								{
-									FString ProjectFilePath = FUProjectDictionary::GetDefault().GetProjectPathForGame(**SelectedProject);
-									FString DestinationProjectId = GetEffectiveDestination();
-									FString DestinationOplogId = DestinationPlatformName;
-									if (bAppendBuildNameToDestination)
-									{
-										DestinationOplogId = FString::Printf(TEXT("%s.%s"), *DestinationOplogId, *SanitizeForZenId(SelectedItems[0]->DisplayName));
-									}
-									FBuildServiceInstance::FBuildTransfer BuildTransfer =
-										ServiceInstance->StartOplogBuildTransfer(BuildRecord->BuildId, TransferName, DestinationProjectId, DestinationOplogId, ProjectFilePath, SelectedItems[0]->Namespace, BuildRecord->BucketId, TargetPlatformName);
-									OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, SelectedItems[0]->DisplayName, ArtifactForSelectedGroup);
-								}
-								else
-								{
-									FString DestinationFolder;
-									if (bAppendBuildNameToDestination)
-									{
-										DestinationFolder = FPaths::Combine(GetEffectiveDestination(), SanitizeForPath(SelectedItems[0]->DisplayName), DestinationPlatformName);
-									}
-									else
-									{
-										DestinationFolder = FPaths::Combine(GetEffectiveDestination(), DestinationPlatformName);
-									}
-									FBuildServiceInstance::FBuildTransfer BuildTransfer =
-										ServiceInstance->StartBuildTransfer(BuildRecord->BuildId, TransferName, DestinationFolder, SelectedItems[0]->Namespace, BuildRecord->BucketId);
-									OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, SelectedItems[0]->DisplayName, ArtifactForSelectedGroup);
-								}
-							}
-						}
-					}
+					DownloadSelectedArtifactsInSelectedBuildGroup();
 					return FReply::Handled();
 				})
 			]

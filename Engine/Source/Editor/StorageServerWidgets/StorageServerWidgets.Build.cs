@@ -18,6 +18,7 @@ public class StorageServerWidgets : ModuleRules
 				"Projects",	
 				"Slate",
 				"SlateCore",
+				"ToolWidgets",
 				"Zen"
 			});
 

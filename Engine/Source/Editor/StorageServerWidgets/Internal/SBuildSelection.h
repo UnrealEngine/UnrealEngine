@@ -90,7 +90,8 @@ private:
 	bool BuildGroupIsSelectableOrNavigable(TSharedPtr<FBuildGroup> InItem) const;
 	TSharedRef<ITableRow> GenerateBuildGroupRow(TSharedPtr<FBuildGroup> InItem, const TSharedRef<STableViewBase>& InOwningTable);
 	TSharedPtr<SWidget> OnGetBuildGroupContextMenuContent() const;
-	void OnOpenDestinationDirectoryClicked();
+	void OnChooseDestinationDirectoryClicked();
+	void OnChooseTransferFilterClicked();
 	TSharedRef<SWidget> GetBuildDestinationPanel();
 	TSharedRef<SWidget> GetGridPanel();
 	void BuildGroupSelectionChanged(TSharedPtr<FBuildGroup> Item, ESelectInfo::Type SelectInfo);
@@ -104,6 +105,8 @@ private:
 	FString GetUserSelectedDestination() const;
 	FString GetDefaultDestination() const;
 	FString GetEffectiveDestination() const;
+
+	void SetUserSelectedTransferFilter(const FStringView InIncludeFilter, const FStringView InExcludeFilter);
 
 	void SetSelectedStream(const TSharedPtr<FString> InSelectedStream);
 	void SetSelectedProject(const TSharedPtr<FString> InSelectedProject);
@@ -124,6 +127,8 @@ private:
 	static const TCHAR* LexToString(EBuildType BuildType);
 
 	FReply ExploreDestination_OnClicked();
+
+	void DownloadSelectedArtifactsInSelectedBuildGroup();
 
 	static const FString EmptyString;
 
@@ -157,8 +162,15 @@ private:
 
 	TSet<FString> ArtifactNameSet;
 
+	struct FTransferFilter
+	{
+		FString IncludeFilter;
+		FString ExcludeFilter;
+	};
+
 	TArray<FString> ActivePlatformFilters;
 	FString UserSelectedDestinations[(int)EBuildType::Count];
+	FTransferFilter UserSelectedTransferFilters[(int)EBuildType::Count];
 	bool bAppendBuildNameToDestinations[(int)EBuildType::Count];
 
 	TSharedPtr<FString> SelectedStream;
