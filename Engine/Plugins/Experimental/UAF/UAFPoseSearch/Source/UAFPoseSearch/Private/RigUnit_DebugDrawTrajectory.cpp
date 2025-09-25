@@ -15,12 +15,16 @@ FRigUnit_DebugDrawTrajectory_Execute()
 
 	using namespace UE::UAF;
 
-	const FAnimNextModuleContextData& ModuleContextData = ExecuteContext.GetContextData<FAnimNextModuleContextData>();
-	FAnimNextModuleInstance& ModuleInstance = ModuleContextData.GetModuleInstance();
+	const FUAFAssetContextData& ContextData = ExecuteContext.GetContextData<FUAFAssetContextData>();
+	FAnimNextModuleInstance* ModuleInstance = ContextData.GetInstance().GetRootInstance();
+	if (ModuleInstance == nullptr)
+	{
+		return;
+	}
 
 	// TODO: this is not thread safe at the moment. Once we get the 'weak semantics' CL checked in, we can move commonly-used debug info
 	// into a module component that can be used to access GT data where needed. 
-	UAnimNextComponent* Component = Cast<UAnimNextComponent>(ModuleInstance.GetObject());
+	UAnimNextComponent* Component = Cast<UAnimNextComponent>(ModuleInstance->GetObject());
 
 	UTransformTrajectoryBlueprintLibrary::DebugDrawTrajectory(Trajectory, Component, LogPoseSearch, ELogVerbosity::Display, DebugThickness, DebugOffset);
 #endif

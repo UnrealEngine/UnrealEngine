@@ -45,7 +45,7 @@ FRigUnit_EvaluateChooser_AnimNext_Execute()
 {
 	Result = nullptr;
 
-	const FUAFAssetInstance& Instance = ExecuteContext.GetContextData<FAnimNextModuleContextData>().GetInstance();
+	const FUAFAssetInstance& Instance = ExecuteContext.GetContextData<FUAFAssetContextData>().GetInstance();
 	RunChooserHelper({ ContextObject }, FStructView::Make(const_cast<FUAFAssetInstance&>(Instance)), Chooser, Result);
 }
 

@@ -210,7 +210,7 @@ struct FUAFAssetInstance
 	}
 
 	// Get the root module instance that owns us. Can be nullptr in some cases, such as automated tests.
-	FAnimNextModuleInstance* GetRootInstance();
+	UE_API FAnimNextModuleInstance* GetRootInstance();
 
 	uint64 GetUniqueId() const
 	{
@@ -226,7 +226,7 @@ struct FUAFAssetInstance
 	UE_API bool LayoutMatches(const FInstancedPropertyBag& InPropertyBag) const;
 #endif
 
-	// Get the struct type of this instance
+	// Get the struct type of this instance 
 	const UScriptStruct* GetScriptStruct() const
 	{
 		return ScriptStruct;
