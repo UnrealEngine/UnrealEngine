@@ -75,13 +75,13 @@ void SampleLight(
 		Print(DebugContext, bWasVisibleInLastFrame ? 1u : 0u, Select(bWasVisibleInLastFrame, FontWhite, FontGrey));
 	}
 
-	if (!bWasVisibleInLastFrame)
-	{
-		SampleWeight *= bHasValidHistory ? LightHiddenPDFWeight : LightHiddenPDFWeightForHistoryMiss;
-	}
-
 	if (SampleWeight > VolumeMinSampleWeight)
 	{
+		if (!bWasVisibleInLastFrame)
+		{
+			SampleWeight *= bHasValidHistory ? LightHiddenPDFWeight : LightHiddenPDFWeightForHistoryMiss;
+		}
+
 		AddLightSample(LightSampler, SampleWeight, ForwardLightIndex, bWasVisibleInLastFrame, LightData.bRadialLight);
 	}
 }

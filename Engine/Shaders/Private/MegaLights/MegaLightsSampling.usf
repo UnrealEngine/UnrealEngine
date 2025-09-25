@@ -238,13 +238,13 @@ void SampleLight(
 		}
 	}
 
-	if (!bWasVisibleInLastFrame)
-	{
-		LightTargetPDF.Weight *= bHasValidHistory ? LightHiddenPDFWeight : LightHiddenPDFWeightForHistoryMiss;
-	}
-
 	if (LightTargetPDF.Weight > MinSampleWeight)
 	{
+		if (!bWasVisibleInLastFrame)
+		{
+			LightTargetPDF.Weight *= bHasValidHistory ? LightHiddenPDFWeight : LightHiddenPDFWeightForHistoryMiss;
+		}
+
 		AddLightSample(LightSampler, LightTargetPDF.Weight, ForwardLightIndex, bWasVisibleInLastFrame, LightData.bRadialLight);
 	}
 }
