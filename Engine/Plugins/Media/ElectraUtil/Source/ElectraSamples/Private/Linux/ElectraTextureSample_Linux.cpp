@@ -6,7 +6,9 @@
 
 FElectraTextureSample::~FElectraTextureSample()
 {
+#if !UE_SERVER
 	ShutdownPoolable();
+#endif
 }
 
 uint32 FElectraTextureSample::GetStride() const

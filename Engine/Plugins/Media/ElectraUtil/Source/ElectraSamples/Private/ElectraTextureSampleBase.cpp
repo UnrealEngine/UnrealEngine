@@ -463,6 +463,9 @@ float IElectraTextureSampleBase::GetSampleDataScale(bool b10Bit) const
 
 #else
 
+IElectraTextureSampleBase::~IElectraTextureSampleBase()
+{ }
+
 void IElectraTextureSampleBase::InitializeCommon(const Electra::FParamDict& InParams)
 { }
 
