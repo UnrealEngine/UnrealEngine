@@ -1047,10 +1047,8 @@ FDataflowOutput& FDataflowNode::RegisterOutputArrayConnectionInternal(const UE::
 
 void FDataflowNode::UnregisterInputConnection(const UE::Dataflow::FConnectionKey& Key)
 {
-	if (ExpandedInputs.Remove(Key))
+	if (ExpandedInputs.RemoveStable(Key))
 	{
-		// make sure we compact so that the next added element will be in proper order 
-		ExpandedInputs.CompactStable();
 		// Invalidate graph as this input might have had connections
 		Invalidate();
 	}
@@ -1058,10 +1056,8 @@ void FDataflowNode::UnregisterInputConnection(const UE::Dataflow::FConnectionKey
 
 void FDataflowNode::UnregisterOutputConnection(const UE::Dataflow::FConnectionKey& Key)
 {
-	if (ExpandedOutputs.Remove(Key))
+	if (ExpandedOutputs.RemoveStable(Key))
 	{
-		// make sure we compact so that the next added element will be in proper order 
-		ExpandedOutputs.CompactStable();
 		// Invalidate graph as this output might have had connections
 		Invalidate();
 	}

@@ -1948,7 +1948,7 @@ namespace UE
 			FragmentedMemoryCost = 0;
 
 			//Remove holes in the TMap
-			AttributeAllocationTable.CompactStable();
+			AttributeAllocationTable.Compact();
 
 			//Update our allocation table with the defragged offsets / sizes
 			for (const FLinearAllocation& Alloc : LinearAllocations)
