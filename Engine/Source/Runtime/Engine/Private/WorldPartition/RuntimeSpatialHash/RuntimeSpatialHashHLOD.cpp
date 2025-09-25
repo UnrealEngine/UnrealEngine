@@ -214,7 +214,6 @@ static TArray<FGuid> GenerateHLODActorsForGrid(UWorldPartition* WorldPartition, 
 				CreationParams.TargetWorld = WorldPartition->GetWorld();
 				CreationParams.CellGuid = CellGuid;
 				CreationParams.CellName = CellName;
-				CreationParams.CellBounds = CellBounds;
 				CreationParams.GetRuntimeGrid = [HLODLevel](const UHLODLayer* HLODLayer) 
 				{ 
 					PRAGMA_DISABLE_DEPRECATION_WARNINGS

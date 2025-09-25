@@ -33,7 +33,6 @@ struct FHLODCreationParams
 
 	FGuid CellGuid;
 	FString CellName;
-	FBox CellBounds;
 	TUniqueFunction<FName(const UHLODLayer*)> GetRuntimeGrid;
 	uint32 HLODLevel;
 	FGuid ContentBundleGuid;
@@ -51,6 +50,9 @@ struct FHLODCreationParams
 	}
 
 	double MinVisibleDistance;
+	
+	UE_DEPRECATED(5.7, "CellBounds member is not used anymore.")
+	FBox CellBounds;
 };
 
 /**
