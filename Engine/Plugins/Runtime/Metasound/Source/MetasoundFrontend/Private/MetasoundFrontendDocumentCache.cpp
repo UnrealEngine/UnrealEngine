@@ -605,7 +605,7 @@ namespace Metasound::Frontend
 
 		// Factory style constructor as restrictions on construction of shared pointers disallows passing of this document cache's pointer to sub-caches
 		TSharedRef<FDocumentGraphNodeCache> Cache = MakeShared<FDocumentGraphNodeCache>(ParentCache, InPageID);
-		Cache->Init(OutDelegates.FindGraphDelegatesChecked(InPageID).NodeDelegates);
+		Cache->Init(OutDelegates.FindNodeDelegatesChecked(InPageID));
 		return Cache;
 	}
 
@@ -1031,7 +1031,7 @@ namespace Metasound::Frontend
 
 		// Factory style constructor as restrictions on construction of shared pointers disallows passing of this document cache's pointer to sub-caches
 		TSharedRef<FDocumentGraphEdgeCache> Cache = MakeShared<FDocumentGraphEdgeCache>(ParentCache, InPageID);
-		Cache->Init(OutDelegates.FindGraphDelegatesChecked(InPageID).EdgeDelegates);
+		Cache->Init(OutDelegates.FindEdgeDelegatesChecked(InPageID));
 		return Cache;
 	}
 

@@ -543,6 +543,9 @@ public:
 
 	UE_API Metasound::Frontend::FDocumentModifyDelegates& GetBuilderDelegates();
 
+	UE_DEPRECATED(5.4, "Moved to Initialize and should only be called by internal implementation (i.e. IDocumentBuilderRegistry'")
+	UE_API virtual void InitFrontendBuilder();
+
 	// Initializes and ensures all nodes have a position (required prior to exporting to an asset if expected to be viewed in the editor).
 	UE_API virtual void InitNodeLocations();
 
@@ -571,7 +574,6 @@ public:
 
 	// Resets FrontendBuilder instance, creating a transient MetaSound document that is managed by this UObject Builder.
 	UE_API void Initialize();
-
 	// Initializes builder given an existing document interface 
 	UE_API void Initialize(TScriptInterface<IMetaSoundDocumentInterface>& DocInterface);
 

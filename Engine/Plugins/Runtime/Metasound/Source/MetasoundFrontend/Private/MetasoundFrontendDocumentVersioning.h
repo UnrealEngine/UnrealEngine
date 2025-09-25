@@ -19,15 +19,6 @@ namespace Metasound::Frontend
 		return FMetasoundFrontendVersionNumber { 1, 16 };
 	}
 
-	// Version where page data was migrated from a singleton graph to
-	// multiple paged graphs.  Some legacy behavior requires access to
-	// this version to initialize a builder prior to versioning document
-	// data.
-	static FMetasoundFrontendVersionNumber GetPageMigrationVersion()
-	{
-		return FMetasoundFrontendVersionNumber { 1, 13 };
-	}
-
 	bool ChangeIDComparisonEnabledInAutoUpdate();
 
 	// Versions Frontend Document. Passed as AssetBase for backward compat to

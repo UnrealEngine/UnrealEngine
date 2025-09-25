@@ -1004,6 +1004,16 @@ UObject* UMetaSoundBuilderBase::GetReferencedPresetAsset() const
 	return nullptr;
 }
 
+void UMetaSoundBuilderBase::InitFrontendBuilder()
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UMetaSoundBuilderDocument& DocObject = UMetaSoundBuilderDocument::Create(GetBaseMetaSoundUClass());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	Builder = FMetaSoundFrontendDocumentBuilder(&DocObject);
+	Builder.InitDocument();
+}
+
 void UMetaSoundBuilderBase::Initialize()
 {
 	using namespace Metasound::Frontend;
