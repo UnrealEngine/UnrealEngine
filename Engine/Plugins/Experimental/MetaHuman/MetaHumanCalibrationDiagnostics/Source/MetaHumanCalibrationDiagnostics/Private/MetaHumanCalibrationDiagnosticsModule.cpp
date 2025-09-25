@@ -41,7 +41,7 @@ public:
 			{
 				const TAttribute<FText> Label = LOCTEXT("CalibrationDiagnostics", "Calibration Diagnostics");
 				const TAttribute<FText> ToolTip = LOCTEXT("CalibrationDiagnostics_Tooltip", "Calibration diagnostics for the stereo footage");
-				const FSlateIcon Icon = FSlateIcon(TEXT("MetaHumanIdentityStyle"), TEXT("ClassIcon.FootageCaptureData"), TEXT("ClassIcon.FootageCaptureData"));
+				const FSlateIcon Icon(FMetaHumanCalibrationStyle::Get().GetStyleSetName(), "MetaHumanCalibration.Diagnostics.Icon");
 				
 				FToolUIAction UIAction;
 				UIAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda([this](const FToolMenuContext& InContext)

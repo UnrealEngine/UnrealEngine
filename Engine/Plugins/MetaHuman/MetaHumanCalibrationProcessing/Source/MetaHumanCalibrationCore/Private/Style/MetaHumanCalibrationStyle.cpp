@@ -28,6 +28,13 @@ FMetaHumanCalibrationStyle::FMetaHumanCalibrationStyle()
 	);
 
 	const FVector2D Icon20x20(20.0f, 20.0f);
+	const FVector2D Icon16x16(16.0f, 16.0f);
+
+	Set("MetaHumanCalibration.Generator.Icon", new IMAGE_BRUSH_SVG("Icons/CalibrationGenerator_16", Icon16x16));
+	Set("MetaHumanCalibration.Generator.Run", new IMAGE_BRUSH_SVG("Icons/RunCalibration_20", Icon20x20));
+	Set("MetaHumanCalibration.Generator.AutoFrameSelection", new IMAGE_BRUSH_SVG("Icons/RunAutoFrame_20", Icon20x20));
+	Set("MetaHumanCalibration.Generator.Config", new IMAGE_BRUSH_SVG("Icons/Config_20", Icon20x20));
+	Set("MetaHumanCalibration.Diagnostics.Icon", new IMAGE_BRUSH_SVG("Icons/DetectFeatures_16", Icon16x16));
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }

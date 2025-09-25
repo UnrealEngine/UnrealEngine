@@ -187,9 +187,26 @@ void SCalibrationDiagnosticsImageViewer::Construct(const FArguments& InArgs)
 			.Padding(0.0f, 0.0f, 2.0f, 0.0f)
 			[
 				SNew(SButton)
-				.Text(this, &SCalibrationDiagnosticsImageViewer::HandleDetectButtonText)
 				.OnClicked(this, &SCalibrationDiagnosticsImageViewer::OnDetectButtonClicked)
 				.IsEnabled(this, &SCalibrationDiagnosticsImageViewer::IsDetectButtonEnabled)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SImage)
+						.Image(FMetaHumanCalibrationStyle::Get().GetBrush("MetaHumanCalibration.Diagnostics.Icon"))
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+					[
+						SNew(STextBlock)
+						.Text(this, &SCalibrationDiagnosticsImageViewer::HandleDetectButtonText)
+					]
+				]
 			]
 		];
 
