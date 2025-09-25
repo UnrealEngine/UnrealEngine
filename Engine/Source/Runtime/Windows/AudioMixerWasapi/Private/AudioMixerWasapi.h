@@ -146,6 +146,14 @@ namespace Audio
 		
 		/** Performs a device swap with the given context. Static method enforces no other state sharing occurs. */
 		static TUniquePtr<FDeviceSwapResult> PerformDeviceSwap(TUniquePtr<FWasapiDeviceSwapContext>&& InDeviceContext);
+
+#if PLATFORM_WINDOWS
+		/** Register with the Windows MM Notification Client for updates */
+		static void RegisterForSessionEvents(const FString& InDeviceId);
+		static void UnregisterForSessionEvents();
+#endif //PLATFORM_WINDOWS
+
+
 	};
 
  }
