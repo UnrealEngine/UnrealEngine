@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosClothAsset/SimAccessoryMeshNode.h"
-#include "ChaosClothAsset/ClothGeometryTools.h"
+#include "ChaosClothAsset/ClothEngineTools.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "Dataflow/DataflowInputOutput.h"
 #if WITH_EDITOR
@@ -86,10 +86,15 @@ void FChaosClothAssetSimAccessoryMeshNode::Evaluate(UE::Dataflow::FContext& Cont
 
 			if (AccessoryClothFacade.IsValid())
 			{
-				const int32 AccessoryMeshIndex = FClothGeometryTools::CopySimMeshToSimAccessoryMesh(FName(OutAccessoryMeshName), ClothFacade, AccessoryClothFacade, bUseSimImportVertexID);
+				FText WarningText;
+				const int32 AccessoryMeshIndex = FClothEngineTools::CopySimMeshToSimAccessoryMesh(FName(OutAccessoryMeshName), ClothFacade, AccessoryClothFacade, bUseSimImportVertexID, &WarningText);
 				if (ClothFacade.GetSimAccessoryMeshName().IsValidIndex(AccessoryMeshIndex))
 				{
 					OutAccessoryMeshName = ClothFacade.GetSimAccessoryMeshName()[AccessoryMeshIndex].ToString();
+				}
+				else
+				{
+					Context.Warning(WarningText.ToString());
 				}
 			}
 		}

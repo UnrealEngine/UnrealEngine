@@ -5,6 +5,7 @@
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "ChaosClothAsset/CollectionClothSelectionFacade.h"
 #include "ChaosClothAsset/ClothDataflowTools.h"
+#include "ChaosClothAsset/ClothEngineTools.h"
 #include "Chaos/CollectionPropertyFacade.h"
 #include "Dataflow/DataflowInputOutput.h"
 #include "Engine/SkeletalMesh.h"
@@ -418,125 +419,6 @@ namespace UE::Chaos::ClothAsset::Private
 			}
 		}
 	}
-
-	static void RemapBoneIndices(TArrayView<TArray<int32>> BoneIndices, const TArray<int32>& Remap)
-	{
-		for (TArray<int32>& Array : BoneIndices)
-		{
-			for (int32& Index : Array)
-			{
-				if (Index == INDEX_NONE)
-				{
-					continue;
-				}
-				if (ensure(Remap.IsValidIndex(Index)))
-				{
-					Index = Remap[Index];
-				}
-			}
-		}
-
-	}
-
-	static void RemapBones(FCollectionClothFacade& Cloth, const TArray<int32>& Remap, int32 SimVertex3DOffset, int32 RenderVertexOffset)
-	{
-		RemapBoneIndices(Cloth.GetSimBoneIndices().RightChop(SimVertex3DOffset), Remap);
-		RemapBoneIndices(Cloth.GetRenderBoneIndices().RightChop(RenderVertexOffset), Remap);
-	}
-
-	static bool AreSkeletalMeshesCompatible(const FDataflowNode& DataflowNode, FCollectionClothFacade& Cloth1, const FCollectionClothConstFacade& Cloth2, TArray<int32>& OtherBoneRemap)
-	{
-		OtherBoneRemap.Reset();
-
-		/** Disallow merging cloth facades with incompatible ref skeletons. */
-		const FSoftObjectPath& SkeletalMeshPathName1 = Cloth1.GetSkeletalMeshSoftObjectPathName();
-		const FSoftObjectPath& SkeletalMeshPathName2 = Cloth2.GetSkeletalMeshSoftObjectPathName();
-		if (SkeletalMeshPathName1.IsNull() || SkeletalMeshPathName2.IsNull() || SkeletalMeshPathName1 == SkeletalMeshPathName2)
-		{
-			return true;
-		}
-
-		static const FText ErrorHeadline = LOCTEXT("IncompatibleSkeletalMeshesHeadline", "Incompatible Skeletal Meshes.");
-		const USkeletalMesh* const SkeletalMesh1 = Cast<USkeletalMesh>(SkeletalMeshPathName1.TryLoad());
-		const USkeletalMesh* const SkeletalMesh2 = Cast<USkeletalMesh>(SkeletalMeshPathName2.TryLoad());
-		if (!SkeletalMesh1 || !SkeletalMesh2)
-		{
-			const FText Details = FText::Format(
-				LOCTEXT(
-					"IncompatibleSkeletalMeshesLoadFailureDetails",
-					"Cloth collections failed to merge due to failing to load SkeletalMesh \"{0}\" to check compatibility."),
-				!SkeletalMesh1 ? FText::FromString(SkeletalMeshPathName1.ToString()) : FText::FromString(SkeletalMeshPathName2.ToString()));
-
-			FClothDataflowTools::LogAndToastWarning(DataflowNode, ErrorHeadline, Details);
-			return false;
-		}
-
-		const FReferenceSkeleton& RefSkeleton1 = SkeletalMesh1->GetRefSkeleton();
-		const FReferenceSkeleton& RefSkeleton2 = SkeletalMesh2->GetRefSkeleton();
-
-		const FReferenceSkeleton& MergedRefSkeleton = RefSkeleton1.GetNum() >= RefSkeleton2.GetNum() ? RefSkeleton1 : RefSkeleton2;
-		const FReferenceSkeleton& RemapRefSkeleton = RefSkeleton1.GetNum() >= RefSkeleton2.GetNum() ? RefSkeleton2 : RefSkeleton1;
-		const FSoftObjectPath& MergedSkeletalMeshPath = RefSkeleton1.GetNum() >= RefSkeleton2.GetNum() ? SkeletalMeshPathName1 : SkeletalMeshPathName2;
-
-		const TArray<FMeshBoneInfo>& RemapBoneInfo = RemapRefSkeleton.GetRefBoneInfo();
-		const TArray<FTransform>& MergedBonePose = MergedRefSkeleton.GetRefBonePose();
-		const TArray<FTransform>& RemapBonePose = RemapRefSkeleton.GetRefBonePose();
-		TArray<int32> RemapIndices;
-		RemapIndices.SetNumUninitialized(RemapRefSkeleton.GetNum());
-		bool bAnyRemap = false;
-		for (int32 BoneIndex = 0; BoneIndex < RemapRefSkeleton.GetNum(); ++BoneIndex)
-		{
-			const int32 MergedBoneIndex = MergedRefSkeleton.FindBoneIndex(RemapBoneInfo[BoneIndex].Name);
-			if(MergedBoneIndex == INDEX_NONE)
-			{
-				const FText Details = FText::Format(
-					LOCTEXT(
-						"IncompatibleSkeletalMeshesRefBoneInfoDetails",
-						"Cloth collections failed to merge due to incompatible Skeletal Meshes, \"{0}\" and \"{1}\". Could not find bone \"{2}\" in \"{3}\"."),
-					FText::FromString(SkeletalMeshPathName1.ToString()),
-					FText::FromString(SkeletalMeshPathName2.ToString()),
-					FText::FromName(RemapBoneInfo[BoneIndex].Name),
-					FText::FromString(MergedSkeletalMeshPath.ToString()));
-
-				FClothDataflowTools::LogAndToastWarning(DataflowNode, ErrorHeadline, Details);
-				return false;
-			}
-			if (!RemapBonePose[BoneIndex].Equals(MergedBonePose[MergedBoneIndex]))
-			{
-				const FText Details = FText::Format(
-					LOCTEXT(
-						"IncompatibleSkeletalMeshesRefBonePoseDetails",
-						"Cloth collections failed to merge due to incompatible Skeletal Meshes, \"{0}\" and \"{1}\". RefBonePoses are mismatched for bone \"{2}\"."),
-					FText::FromString(SkeletalMeshPathName1.ToString()),
-					FText::FromString(SkeletalMeshPathName2.ToString()),
-					FText::FromName(RemapBoneInfo[BoneIndex].Name));
-
-				FClothDataflowTools::LogAndToastWarning(DataflowNode, ErrorHeadline, Details);
-				return false;
-			}
-			RemapIndices[BoneIndex] = MergedBoneIndex;
-			if (BoneIndex != MergedBoneIndex)
-			{
-				bAnyRemap = true;
-			}
-		}
-
-		if (bAnyRemap)
-		{
-			if (&RemapRefSkeleton == &RefSkeleton1)
-			{
-				// Remap here since Cloth1 is writable.
-				RemapBones(Cloth1, RemapIndices, 0, 0);
-			}
-			else
-			{
-				OtherBoneRemap = MoveTemp(RemapIndices);
-			}
-		}
-		Cloth1.SetSkeletalMeshSoftObjectPathName(MergedSkeletalMeshPath);
-
-		return true;
-	}
 }
 
 FChaosClothAssetMergeClothCollectionsNode_v2::FChaosClothAssetMergeClothCollectionsNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
@@ -659,10 +541,17 @@ void FChaosClothAssetMergeClothCollectionsNode_v2::Evaluate(UE::Dataflow::FConte
 			bool bAppendedCloth = false;
 			if (OtherClothFacade.IsValid())
 			{
-
-				TArray<int32> OtherBoneRemap;
-				if (Private::AreSkeletalMeshesCompatible(*this, ClothFacade, OtherClothFacade, OtherBoneRemap))
+				FSoftObjectPath RemapSkeletalMeshPath;
+				TArray<int32> ThisBoneRemap, OtherBoneRemap;
+				FText IncompatibleErrorDetails;
+				if(FClothEngineTools::CalculateRemappedBoneIndicesIfCompatible(ClothFacade, OtherClothFacade, RemapSkeletalMeshPath, ThisBoneRemap, OtherBoneRemap, &IncompatibleErrorDetails))
 				{
+					if (!ThisBoneRemap.IsEmpty())
+					{
+						ClothFacade.SetSkeletalMeshSoftObjectPathName(RemapSkeletalMeshPath);
+						FClothEngineTools::RemapBoneIndices(ClothFacade, ThisBoneRemap);
+					}
+
 					if (!GroupNameOffsets.Find(ClothCollectionGroup::SimVertices3D))
 					{
 						GroupNameOffsets.Add(ClothCollectionGroup::SimVertices3D) = ClothCollection->NumElements(ClothCollectionGroup::SimVertices3D);
@@ -678,8 +567,13 @@ void FChaosClothAssetMergeClothCollectionsNode_v2::Evaluate(UE::Dataflow::FConte
 
 					if (!OtherBoneRemap.IsEmpty())
 					{
-						Private::RemapBones(ClothFacade, OtherBoneRemap, GroupNameOffsets[ClothCollectionGroup::SimVertices3D], GroupNameOffsets[ClothCollectionGroup::RenderVertices]);
+						FClothEngineTools::RemapBoneIndices(ClothFacade, OtherBoneRemap, GroupNameOffsets[ClothCollectionGroup::SimVertices3D], GroupNameOffsets[ClothCollectionGroup::RenderVertices]);
 					}
+				}
+				else
+				{
+					static const FText ErrorHeadline = LOCTEXT("IncompatibleSkeletalMeshesHeadline", "Incompatible Skeletal Meshes.");
+					FClothDataflowTools::LogAndToastWarning(*this, ErrorHeadline, IncompatibleErrorDetails);
 				}
 			}
 
@@ -997,9 +891,17 @@ void FChaosClothAssetMergeClothCollectionsNode::Evaluate(UE::Dataflow::FContext&
 			if (OtherClothFacade.IsValid())
 			{
 
-				TArray<int32> OtherBoneRemap;
-				if (Private::AreSkeletalMeshesCompatible(*this, ClothFacade, OtherClothFacade, OtherBoneRemap))
+				FSoftObjectPath RemapSkeletalMeshPath;
+				TArray<int32> ThisBoneRemap, OtherBoneRemap;
+				FText IncompatibleErrorDetails;
+				if (FClothEngineTools::CalculateRemappedBoneIndicesIfCompatible(ClothFacade, OtherClothFacade, RemapSkeletalMeshPath, ThisBoneRemap, OtherBoneRemap, &IncompatibleErrorDetails))
 				{
+					if (!ThisBoneRemap.IsEmpty())
+					{
+						ClothFacade.SetSkeletalMeshSoftObjectPathName(RemapSkeletalMeshPath);
+						FClothEngineTools::RemapBoneIndices(ClothFacade, ThisBoneRemap);
+					}
+
 					if (!GroupNameOffsets.Find(ClothCollectionGroup::SimVertices3D))
 					{
 						GroupNameOffsets.Add(ClothCollectionGroup::SimVertices3D) = ClothCollection->NumElements(ClothCollectionGroup::SimVertices3D);
@@ -1015,8 +917,13 @@ void FChaosClothAssetMergeClothCollectionsNode::Evaluate(UE::Dataflow::FContext&
 
 					if (!OtherBoneRemap.IsEmpty())
 					{
-						Private::RemapBones(ClothFacade, OtherBoneRemap, GroupNameOffsets[ClothCollectionGroup::SimVertices3D], GroupNameOffsets[ClothCollectionGroup::RenderVertices]);
+						FClothEngineTools::RemapBoneIndices(ClothFacade, OtherBoneRemap, GroupNameOffsets[ClothCollectionGroup::SimVertices3D], GroupNameOffsets[ClothCollectionGroup::RenderVertices]);
 					}
+				}
+				else
+				{
+					static const FText ErrorHeadline = LOCTEXT("IncompatibleSkeletalMeshesHeadline", "Incompatible Skeletal Meshes.");
+					FClothDataflowTools::LogAndToastWarning(*this, ErrorHeadline, IncompatibleErrorDetails);
 				}
 			}
 
