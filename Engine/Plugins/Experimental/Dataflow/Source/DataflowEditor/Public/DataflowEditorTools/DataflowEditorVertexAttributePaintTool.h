@@ -295,6 +295,10 @@ public:
 
 	void UpdateNode(TObjectPtr<UDataflowContextObject> InDataflowEditorContextObject, IToolsContextTransactionsAPI* TransactionAPI);
 
+	bool HaveDynamicMeshToWeightConversion() const { return bHaveDynamicMeshToWeightConversion; }
+	const TArray<int32>& GetDynamicMeshToWeight() const { return  DynamicMeshToWeight; }
+	const TArray<TArray<int32>>& GetWeightToDynamicMesh() const { return WeightToDynamicMesh; }
+
 private:
 	// DynamicMesh might be unwelded mesh, but weights are on the welded mesh.
 	bool bHaveDynamicMeshToWeightConversion = false;

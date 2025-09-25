@@ -1082,6 +1082,25 @@ void UDataflowEditorVertexAttributePaintTool::UpdateROI(const FSculptBrushStamp&
 		}
 	}
 
+	if (VertexData.HaveDynamicMeshToWeightConversion())
+	{
+		// Find triangles whose vertices map to the same welded vertex as any vertex in VertexSetBuffer and add them to TriangleROI
+		for (const int VertexID : VertexSetBuffer)
+		{
+			for (const int OtherVertexID : VertexData.GetWeightToDynamicMesh()[VertexData.GetDynamicMeshToWeight()[VertexID]])
+			{
+				if (OtherVertexID != VertexID)
+				{
+					Mesh->EnumerateVertexTriangles(OtherVertexID, [this](int32 AdjacentTri)
+						{
+							TriangleROI.Add(AdjacentTri);
+						});
+				}
+			}
+		}
+
+	}
+
 	// Construct ROI vertex set
 	VertexSetBuffer.Reset();
 	for (int32 tid : TriangleROI)
