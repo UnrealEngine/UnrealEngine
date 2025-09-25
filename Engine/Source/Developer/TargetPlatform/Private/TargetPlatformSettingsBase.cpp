@@ -62,7 +62,22 @@ bool FTargetPlatformSettingsBase::UsesRayTracing() const
 
 ERayTracingRuntimeMode FTargetPlatformSettingsBase::GetRayTracingMode() const
 {
-	return UsesRayTracing() ? ERayTracingRuntimeMode::Full : ERayTracingRuntimeMode::Disabled;
+	return ERayTracingRuntimeMode::Disabled;
+}
+
+ERayTracingRuntimeMode FTargetPlatformSettingsBase::ParseRuntimeRayTracingMode(const TCHAR* SectionName) const
+{
+	FString ModeString;
+	GetConfigSystem()->GetString(SectionName, TEXT("RayTracingMode"), ModeString, GEngineIni);
+	if (ModeString.Equals(TEXT("Inline"), ESearchCase::IgnoreCase))
+	{
+		return ERayTracingRuntimeMode::Inline;
+	}
+	else if (ModeString.Equals(TEXT("Full"), ESearchCase::IgnoreCase))
+	{
+		return ERayTracingRuntimeMode::Full;
+	}
+	return ERayTracingRuntimeMode::Disabled;
 }
 
 uint32 FTargetPlatformSettingsBase::GetSupportedHardwareMask() const

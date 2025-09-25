@@ -33,6 +33,27 @@ namespace UnrealBuildTool
 			}
 		}
 	}
+	
+	/// <summary>
+	/// Available runtime ray tracing modes on Linux platform
+	/// </summary>
+	public enum LinuxRayTracingRuntimeMode
+	{
+		/// <summary>
+		/// Raytracing is disabled
+		/// </summary>
+		Disabled,
+
+		/// <summary>
+		/// Only inline raytracing is enabled
+		/// </summary>
+		Inline,
+
+		/// <summary>
+		/// Full raytracing with RTPSOs and hit shaders are available
+		/// </summary>
+		Full,
+	}
 
 	/// <summary>
 	/// Linux-specific target settings
@@ -108,12 +129,12 @@ namespace UnrealBuildTool
 		[CommandLine("-NoStripSymbols")]
 		[XmlConfigFile(Category = "BuildConfiguration", Name = "bDisableStripSymbols")]
 		public bool bDisableStripSymbols = false;
-
+		
 		/// <summary>
 		/// Enables runtime ray tracing support.
 		/// </summary>
-		[ConfigFile(ConfigHierarchyType.Engine, "/Script/LinuxTargetPlatform.LinuxTargetSettings")]
-		public bool bEnableRayTracing = false;
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/LinuxTargetPlatform.LinuxTargetSettings", "RayTracingMode")]
+		public LinuxRayTracingRuntimeMode RayTracingMode = LinuxRayTracingRuntimeMode.Disabled;
 	}
 
 	/// <summary>
@@ -153,8 +174,8 @@ namespace UnrealBuildTool
 		public bool bTuneDebugInfoForLLDB => Inner.bTuneDebugInfoForLLDB;
 
 		public bool bDisableDumpSyms => Inner.bDisableDumpSyms;
-
-		public bool bEnableRayTracing => Inner.bEnableRayTracing;
+		
+		public LinuxRayTracingRuntimeMode RayTracingMode => Inner.RayTracingMode;
 
 		public bool bDisableStripSymbols => Inner.bDisableStripSymbols;
 #pragma warning restore CS1591
@@ -576,8 +597,8 @@ namespace UnrealBuildTool
 			}
 
 			CompileEnvironment.Definitions.Add("INT64_T_TYPES_NOT_LONG_LONG=1");
-
-			if (Target.LinuxPlatform.bEnableRayTracing && Target.Type != TargetType.Server)
+			
+			if (Target.LinuxPlatform.RayTracingMode != LinuxRayTracingRuntimeMode.Disabled && Target.Type != TargetType.Server)
 			{
 				CompileEnvironment.Definitions.Add("RHI_RAYTRACING=1");
 			}

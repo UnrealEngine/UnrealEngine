@@ -68,6 +68,9 @@ public:
 	}
 
 protected:
+
+	TARGETPLATFORM_API ERayTracingRuntimeMode ParseRuntimeRayTracingMode(const TCHAR* SectionName) const;
+
 	FTargetPlatformSettingsBase() {};
 };
 

@@ -161,6 +161,27 @@ namespace UnrealBuildTool
 	}
 
 	/// <summary>
+	/// Available runtime ray tracing modes on Windows platform
+	/// </summary>
+	public enum WindowsRayTracingRuntimeMode
+	{
+		/// <summary>
+		/// Raytracing is disabled
+		/// </summary>
+		Disabled,
+
+		/// <summary>
+		/// Only inline raytracing is enabled
+		/// </summary>
+		Inline,
+
+		/// <summary>
+		/// Full raytracing with RTPSOs and hit shaders are available
+		/// </summary>
+		Full,
+	}
+
+	/// <summary>
 	/// Enum describing the release channel of a compiler
 	/// </summary>
 	internal enum WindowsCompilerChannel
@@ -473,12 +494,12 @@ namespace UnrealBuildTool
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "bUseCPPWinRT")]
 		public bool bUseCPPWinRT = false;
-
+		
 		/// <summary>
 		/// Enables runtime ray tracing support.
 		/// </summary>
-		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "bEnableRayTracing")]
-		public bool bEnableRayTracing = false;
+		[ConfigFile(ConfigHierarchyType.Engine, "/Script/WindowsTargetPlatform.WindowsTargetSettings", "RayTracingMode")]
+		public WindowsRayTracingRuntimeMode RayTracingMode = WindowsRayTracingRuntimeMode.Disabled;
 
 		/// <summary>
 		/// The name of the company (author, provider) that created the project.
@@ -983,7 +1004,7 @@ namespace UnrealBuildTool
 
 		public bool bAllowRadLinker => Inner.bAllowRadLinker;
 
-		public bool bEnableRayTracing => Inner.bEnableRayTracing;
+		public WindowsRayTracingRuntimeMode RayTracingMode => Inner.RayTracingMode;
 
 		public string? CompanyName => Inner.CompanyName;
 
@@ -1925,7 +1946,7 @@ namespace UnrealBuildTool
 				CompileEnvironment.Definitions.Add(String.Format("OVERRIDE_PLATFORM_HEADER_NAME={0}", OverridePlatformHeaderName));
 			}
 
-			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) && Target.WindowsPlatform.bEnableRayTracing && Target.Type != TargetType.Server)
+			if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows) && Target.WindowsPlatform.RayTracingMode != WindowsRayTracingRuntimeMode.Disabled && Target.Type != TargetType.Server)
 			{
 				CompileEnvironment.Definitions.Add("RHI_RAYTRACING=1");
 			}

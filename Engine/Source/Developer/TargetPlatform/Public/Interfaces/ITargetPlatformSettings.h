@@ -10,7 +10,7 @@ enum class EOfflineBVHMode
 	MinimizeMemory,
 };
 
-enum class ERayTracingRuntimeMode
+enum class ERayTracingRuntimeMode : uint8
 {
 	Disabled,
 	Inline,
