@@ -374,6 +374,8 @@ public:
 	virtual void ShowFloatingCloseButton(bool bShow, bool bDraggable) = 0;
 
 	virtual void CheckTickActivity() {};
+	
+	virtual void SetParentDockTab(TSharedPtr<class SDockTab> DockTab) {};
 
 public:
 

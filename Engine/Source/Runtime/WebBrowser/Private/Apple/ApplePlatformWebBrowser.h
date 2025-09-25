@@ -181,6 +181,7 @@ public:
 	virtual void SetIsDisabled(bool bValue) override;
 	virtual TSharedPtr<SWindow> GetParentWindow() const override;
 	virtual void SetParentWindow(TSharedPtr<SWindow> Window) override;
+	virtual void SetParentDockTab(TSharedPtr<SDockTab> DockTab) override;
 	virtual void ShowFloatingCloseButton(bool bShow, bool bDraggable) override;
 
 	// TODO: None of these events are actually called
@@ -349,6 +350,10 @@ public:
 		Title = InTitle;
 		OnTitleChanged().Broadcast(Title);
 	}
+	
+	void OnActiveTabChanged(TSharedPtr<SDockTab> ActiveTab, TSharedPtr<SDockTab> PreviouslyActiveTab);
+	
+	TWeakPtr<SDockTab> GetParentDockTab();
 
 private:
 
@@ -452,6 +457,8 @@ private:
 	FOnUnhandledKeyChar UnhandledKeyCharDelegate;
 
 	TSharedPtr<SWindow> ParentWindow;
+	TWeakPtr<SDockTab> ParentDockTab;
+	FDelegateHandle ParentDockTabDelegate;
 
 	FIntPoint WindowSize;
 
