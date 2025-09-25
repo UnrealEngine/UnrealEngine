@@ -43,6 +43,8 @@ namespace AudioWidgets
 		void CreateLKFSAnalyzer();
 		void ReleaseLKFSAnalyzer();
 
+		void InitLoudnessMeterWidgetView(const FAudioAnalyzerRackUnitConstructParams& Params);
+
 		void OnLoudnessOutput(ULKFSAnalyzer* InLKFSAnalyzer, const FLKFSResults& InLoudnessResults);
 
 		FTimespan GetAnalysisTime() const;

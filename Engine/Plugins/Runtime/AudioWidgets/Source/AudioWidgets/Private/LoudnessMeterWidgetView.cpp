@@ -6,8 +6,10 @@
 #include "AudioMeterWidgetStyle.h"
 #include "Brushes/SlateColorBrush.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "SAudioMeterWidget.h"
 #include "Styling/StyleColors.h"
+#include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Layout/SSpacer.h"
@@ -179,6 +181,48 @@ namespace AudioWidgets
 
 		static FSlateColorBrush BackgroundBrush(FStyleColors::Recessed);
 
+		constexpr bool bForceSmallIcons = true;
+		const TSharedRef<FUICommandList> CommandList = MakeShared<FUICommandList>();
+		FSlimHorizontalToolBarBuilder ToolBarBuilder(CommandList, FMultiBoxCustomization::None, nullptr, bForceSmallIcons);
+
+		const auto MakeOptionsMenu = [CommandList, TimerPanelParams = this->TimerPanelParams]() -> TSharedRef<SWidget>
+			{
+				constexpr bool bShouldCloseWindowAfterMenuSelection = true;
+				FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, CommandList);
+
+				{
+					MenuBuilder.BeginSection(NAME_None, LOCTEXT("LayoutOptions", "Layout Options"));
+
+					if (TimerPanelParams.OnVisibilityToggleRequested.IsBound())
+					{
+						MenuBuilder.AddMenuEntry(
+							LOCTEXT("LayoutOptions_Time_Label", "Time"),
+							LOCTEXT("LayoutOptions_Time_ToolTip", "Display analysis timer"),
+							FSlateIcon(),
+							FUIAction(
+								TimerPanelParams.OnVisibilityToggleRequested,
+								FCanExecuteAction(),
+								FIsActionChecked::CreateLambda([bIsVisible = TimerPanelParams.bIsVisible]() { return bIsVisible.Get(); })
+							),
+							NAME_None,
+							EUserInterfaceActionType::ToggleButton);
+					}
+
+					MenuBuilder.EndSection();
+				}
+
+				return MenuBuilder.MakeWidget();
+			};
+
+		ToolBarBuilder.AddComboButton(
+			FUIAction(),
+			FOnGetContent::CreateLambda(MakeOptionsMenu),
+			LOCTEXT("OptionsButtonDisplayName", "Options"),
+			FText(),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.GameSettings"));
+
+		const auto GetTimerPanelVisibility = [bIsVisible = TimerPanelParams.bIsVisible]() { return (bIsVisible.Get()) ? EVisibility::Visible : EVisibility::Collapsed; };
+
 		constexpr float MeterWidth = 79.0f;
 		constexpr float MeterMinHeight = 160.0f;
 
@@ -205,11 +249,27 @@ namespace AudioWidgets
 			[
 				SNew(SVerticalBox)
 					+ SVerticalBox::Slot()
+					.AutoHeight()
+					[
+						SNew(SOverlay)
+							+ SOverlay::Slot()
+							[
+								SNew(SColorBlock)
+									.Color(FStyleColors::Panel.GetSpecifiedColor())
+							]
+							+ SOverlay::Slot()
+							.HAlign(EHorizontalAlignment::HAlign_Right)
+							[
+								ToolBarBuilder.MakeWidget()
+							]
+					]
+					+ SVerticalBox::Slot()
 					.HAlign(EHorizontalAlignment::HAlign_Center)
 					.AutoHeight()
 					[
 						SNew(SBox)
 							.Padding(0.0f, 10.0f)
+							.Visibility_Lambda(GetTimerPanelVisibility)
 							[
 								SNew(SHorizontalBox)
 									+ SHorizontalBox::Slot()
@@ -243,6 +303,7 @@ namespace AudioWidgets
 					.Padding(8.0f, 2.0f)
 					[
 						SNew(SSeparator)
+							.Visibility_Lambda(GetTimerPanelVisibility)
 							.SeparatorImage(FAppStyle::Get().GetBrush("WhiteBrush"))
 							.Orientation(Orient_Horizontal)
 							.Thickness(1.0f)

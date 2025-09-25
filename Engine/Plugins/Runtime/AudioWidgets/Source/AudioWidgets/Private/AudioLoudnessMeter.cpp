@@ -2,12 +2,45 @@
 
 #include "AudioLoudnessMeter.h"
 
+#include "LoudnessMeterRackUnitSettings.h"
 #include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "FAudioLoudnessMeter"
 
 namespace AudioWidgets
 {
+	/**
+	 * Light wrapper for accessing settings for analyzer rack units. Can be passed by value.
+	 */
+	template<class SettingsT>
+	class TRackUnitSettingsHelper
+	{
+	public:
+		TRackUnitSettingsHelper(const FProperty& InSettingsProperty)
+			: SettingsProperty(InSettingsProperty)
+		{
+		}
+
+		SettingsT& GetRackUnitSettings() const
+		{
+			UObject* EditorSettingsObject = GetEditorSettingsObject();
+			return *(SettingsProperty.ContainerPtrToValuePtr<SettingsT>(EditorSettingsObject));
+		}
+
+		void SaveConfig() const
+		{
+			GetEditorSettingsObject()->SaveConfig();
+		}
+
+	private:
+		UObject* GetEditorSettingsObject() const
+		{
+			return SettingsProperty.GetOwnerClass()->GetDefaultObject();
+		}
+
+		const FProperty& SettingsProperty;
+	};
+
 	const FAudioAnalyzerRackUnitTypeInfo FAudioLoudnessMeter::RackUnitTypeInfo
 	{
 		.TypeName = TEXT("FAudioLoudnessMeter"),
@@ -71,13 +104,7 @@ namespace AudioWidgets
 		};
 
 		TSharedRef<FAudioLoudnessMeter> AudioLoudnessMeter = MakeShared<FAudioLoudnessMeter>(AnalyzerParams);
-
-		// Initializing these callbacks outside of the FAudioLoudnessMeter constructor allows us to use the CreateSP(...) smart pointer variants for attributes/delegates:
-		AudioLoudnessMeter->LoudnessMeterWidgetView.InitTimerPanel(
-			{
-				.AnalysisTime = TAttribute<FTimespan>::CreateSP(&AudioLoudnessMeter.Get(), &FAudioLoudnessMeter::GetAnalysisTime),
-				.OnResetButtonClicked = FOnClicked::CreateSP(AudioLoudnessMeter, &FAudioLoudnessMeter::HandleResetButtonClicked)
-			});
+		AudioLoudnessMeter->InitLoudnessMeterWidgetView(Params);
 
 		return AudioLoudnessMeter;
 	}
@@ -137,6 +164,37 @@ namespace AudioWidgets
 
 		LatestOverallLKFSResultsDelegateHandle.Reset();
 		LKFSAnalyzer.Reset();
+	}
+
+	void FAudioLoudnessMeter::InitLoudnessMeterWidgetView(const FAudioAnalyzerRackUnitConstructParams& Params)
+	{
+		// Initializing these callbacks outside of the FAudioLoudnessMeter constructor allows us to use the CreateSP(...) smart pointer variants for attributes/delegates:
+
+		FLoudnessMeterWidgetView::FTimerPanelParams TimerPanelParams
+		{
+			.AnalysisTime = TAttribute<FTimespan>::CreateSP(this, &FAudioLoudnessMeter::GetAnalysisTime),
+			.OnResetButtonClicked = FOnClicked::CreateSP(this, &FAudioLoudnessMeter::HandleResetButtonClicked),
+			.bIsVisible = true
+		};
+
+		if (Params.EditorSettingsClass != nullptr)
+		{
+			// If we have been given a valid editor settings class, bind analyzer options to the settings:
+			if (const FProperty* LoudnessMeterSettingsProperty = Params.EditorSettingsClass->FindPropertyByName("LoudnessMeterSettings"))
+			{
+				const TRackUnitSettingsHelper<FLoudnessMeterRackUnitSettings> SettingsHelper(*LoudnessMeterSettingsProperty);
+
+				TimerPanelParams.bIsVisible.BindLambda([=]() { return SettingsHelper.GetRackUnitSettings().bDisplayAnalysisTimer; });
+				TimerPanelParams.OnVisibilityToggleRequested.BindLambda([=]()
+					{
+						FLoudnessMeterRackUnitSettings& LoudnessMeterSettings = SettingsHelper.GetRackUnitSettings();
+						LoudnessMeterSettings.bDisplayAnalysisTimer = !LoudnessMeterSettings.bDisplayAnalysisTimer;
+						SettingsHelper.SaveConfig();
+					});
+			}
+		}
+
+		LoudnessMeterWidgetView.InitTimerPanel(TimerPanelParams);
 	}
 
 	void FAudioLoudnessMeter::OnLoudnessOutput(ULKFSAnalyzer* InLKFSAnalyzer, const FLKFSResults& InLoudnessResults)
