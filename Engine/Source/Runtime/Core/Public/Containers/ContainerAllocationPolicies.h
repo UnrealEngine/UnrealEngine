@@ -102,7 +102,7 @@ struct FArraySlackTrackingHeader
 };
 #endif  // UE_ENABLE_ARRAY_SLACK_TRACKING
 
-// This option disables array slack for initial allocations, e.g where TArray::SetNum 
+// This option disables array slack for initial allocations, e.g where TArray::SetNum
 // is called. This tends to save a lot of memory with almost no measured performance cost.
 // NOTE: This can cause latent memory corruption issues to become more prominent
 #ifndef CONTAINER_INITIAL_ALLOC_ZERO_SLACK
@@ -201,7 +201,7 @@ UE_FORCEINLINE_HINT SizeType DefaultCalculateSlackGrow(SizeType NewMax, SizeType
 		Grow = SIZE_T(NewMax) + UE_CONTAINER_SLACK_GROWTH_FACTOR_NUMERATOR * SIZE_T(NewMax) / UE_CONTAINER_SLACK_GROWTH_FACTOR_DENOMINATOR + ConstantGrow;
 	}
 #endif
-	
+
 	if (bAllowQuantize)
 	{
 		Retval = (SizeType)(FMemory::QuantizeSize(Grow * BytesPerElement, Alignment) / BytesPerElement);
@@ -808,15 +808,15 @@ public:
 		/** A pointer to the container's elements. */
 		FScriptContainerElement* Data;
 	};
-	
+
 	template<typename ElementType>
 	class ForElementType : public ForAnyElementType
 	{
 	public:
 		/** Default constructor. */
 		ForElementType() = default;
-		explicit consteval ForElementType(EConstEval) 
-			: ForAnyElementType(ConstEval) 
+		explicit consteval ForElementType(EConstEval)
+			: ForAnyElementType(ConstEval)
 		{
 		}
 
@@ -829,6 +829,14 @@ public:
 
 template <int IndexSize> class TSizedDefaultAllocator : public TSizedHeapAllocator<IndexSize> { public: typedef TSizedHeapAllocator<IndexSize> Typedef; };
 using FDefaultAllocator = TSizedDefaultAllocator<32>;
+
+/** TSizedNonshrinkingAllocator behaves like TSizedDefaultAllocator, but prevents arrays from automatically shrinking unless EAllowShrinking::Yes is used. */
+template <int IndexSize> class TSizedNonshrinkingAllocator : public TSizedHeapAllocator<IndexSize>
+{
+public:
+	typedef TSizedHeapAllocator<IndexSize> Typedef;
+	enum { ShrinkByDefault = false };
+};
 
 // Define the ResizeAllocation functions with the regular allocator as exported to avoid bloat
 #if !IS_MERGEDMODULES && !defined(UE_HEADER_UNITS)
@@ -860,6 +868,27 @@ struct TCanMoveBetweenAllocators<TSizedHeapAllocator<FromIndexSize>, TSizedHeapA
  * Any allocation needed beyond that causes all data to be moved into an indirect allocation.
  * It always uses DEFAULT_ALIGNMENT.
  */
+namespace UE::Core::Private
+{
+	// This concept allows us to support allocators which don't specify `enum { ShrinkByDefault = ...; }`.
+	template <typename AllocatorType>
+	concept CHasShrinkByDefault = requires { AllocatorType::ShrinkByDefault; };
+
+	// Returns the value of AllocatorType::ShrinkByDefault if the enum exists, or bFallback if the enum is absent.
+	template <bool bFallback, typename AllocatorType>
+	consteval bool ShrinkByDefaultOr()
+	{
+		if constexpr (UE::Core::Private::CHasShrinkByDefault<AllocatorType>)
+		{
+			return AllocatorType::ShrinkByDefault;
+		}
+		else
+		{
+			return bFallback;
+		}
+	}
+}
+
 template <uint32 NumInlineElements, int IndexSize, typename SecondaryAllocator = FDefaultAllocator>
 class TSizedInlineAllocator
 {
@@ -870,6 +899,7 @@ public:
 
 	enum { NeedsElementType = true };
 	enum { RequireRangeCheck = true };
+	enum { ShrinkByDefault = UE::Core::Private::ShrinkByDefaultOr<true, SecondaryAllocator>() };
 
 	template<typename ElementType>
 	class ForElementType
@@ -1242,6 +1272,7 @@ public:
 
 	enum { NeedsElementType = true };
 	enum { RequireRangeCheck = true };
+	enum { ShrinkByDefault = false };
 
 	template<typename ElementType>
 	class ForElementType
@@ -1452,7 +1483,7 @@ struct TFixedCompactSetAllocator
 {
 	template<int32 ElementSize>
 	using ElementAllocator = TFixedAllocator<UE::Core::Private::CompactSetAllocatorHelpers::CalculateRequiredBytes<NumInlineElements, ElementSize>()>;
-	
+
 	/** CompactSets use raw uint8, so we need extra alignment information for inline allocators */
 	template <typename ElementType>
 	struct AllocatorAlignment

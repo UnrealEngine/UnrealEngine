@@ -8,9 +8,11 @@
 
 /// @cond DOXYGEN_WARNINGS
 template<int IndexSize> class TSizedDefaultAllocator;
-template<typename ElementType,bool bInAllowDuplicateKeys = false> struct DefaultKeyFuncs;
+template<int IndexSize> class TSizedNonshrinkingAllocator;
+template<typename ElementType, bool bInAllowDuplicateKeys = false> struct DefaultKeyFuncs;
 
 using FDefaultAllocator = TSizedDefaultAllocator<32>;
+using FNonshrinkingAllocator = TSizedNonshrinkingAllocator<32>;
 using FDefaultAllocator64 = TSizedDefaultAllocator<64>;
 class FDefaultSetAllocator;
 class FDefaultCompactSetAllocator;
@@ -23,7 +25,7 @@ class FUtf8String;
 // FWideString is an alias for FString.
 //
 // This is so ANSICHAR/UTF8CHAR/WIDECHAR can be matched with FAnsiString/FUtf8String/FWideString when overloaded or specialized.
-// 
+//
 // FWideString should be the 'real' string class and FString should be the alias, but can't be for legacy reasons.
 // Forward declarations of FString expect it to be a class and changing it would affect ABIs and bloat PDBs.
 using FWideString = FString;
