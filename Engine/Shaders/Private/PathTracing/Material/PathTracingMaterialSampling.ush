@@ -309,6 +309,8 @@ float GetAverageRoughness(FPathTracingPayload Payload)
 			AvgRoughness = lerp(1.0, AvgRoughness, DiffuseFraction);
 			break;
 		}
+		case SHADINGMODELID_MEDIUM:
+			return 1;
 		// SUBSTRATE_TODO: do we need special cases for the other slab types?
 	}
 	return AvgRoughness;
@@ -328,6 +330,8 @@ float GetAverageRoughness(FPathTracingPayload Payload)
 		case SHADINGMODELID_THIN_TRANSLUCENT:
 		case SHADINGMODELID_SOLID_GLASS:
 			return Roughness; // both cases are purely specular, no diffuse
+		case SHADINGMODELID_MEDIUM:
+			return 1;
 	}
 	float AvgRoughness = lerp(1.0 /* diffuse lobe */, Roughness, Payload.Metallic);
 	return AvgRoughness;

@@ -75,8 +75,9 @@ struct FPathTracingPackedPathState
 	float3    RayDirection;
 	float3    PathThroughput;
 	uint2     PackedRoughnessSigma;
+	uint2     PackedScatterPhase;
 };
-HLSL_STATIC_ASSERT(sizeof(FPathTracingPackedPathState) == 80, "Packed Path State size should be minimized");
+HLSL_STATIC_ASSERT(sizeof(FPathTracingPackedPathState) == 88, "Packed Path State size should be minimized");
 
 struct FRayTracingDecal
 {

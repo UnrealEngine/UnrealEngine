@@ -75,6 +75,8 @@ float AdjustMaterialRoughness(float Roughness, float PathRoughness)
 	return max(Roughness, PathRoughness);
 }
 
+#define PATH_TRACER_USE_SUBSTRATE_GLASS_LOBE    (MATERIALBLENDING_TRANSLUCENT && (SUBSTRATE_BLENDING_TRANSLUCENT_GREYTRANSMITTANCE || SUBSTRATE_BLENDING_TRANSLUCENT_COLOREDTRANSMITTANCE))
+
 #if REFRACTION_USE_INDEX_OF_REFRACTION || REFRACTION_USE_INDEX_OF_REFRACTION_FROM_F0
 
 #define PATH_TRACER_REFRACTION_ENABLED 1
@@ -438,7 +440,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 						float LegacyOpacity = 1;
 						if (BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_SIMPLEVOLUME && !BSDF.bIsBottom)
 						{
-							// TODO: This should really be represented by a different BSDF, but for now we are approximating it with a diffuse lobe
+							// SUBSTRATE_TODO: This should really be represented by a different BSDF, but for now we are approximating it with a diffuse lobe
 							DiffuseColor = GetSimpleVolumeDiffuseColor(DiffuseColor, SLAB_SSSMFP(BSDF));
 						}
 						else if (BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_DIFFUSION_PROFILE)
@@ -502,17 +504,22 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 
 						float Ior = 1; // for refracted lobe only
 						float3 Transmittance = 0;
-						float SlabMix = 1; // percentage mix against glass lobe
-						#if MATERIALBLENDING_TRANSLUCENT && (SUBSTRATE_BLENDING_TRANSLUCENT_GREYTRANSMITTANCE || SUBSTRATE_BLENDING_TRANSLUCENT_COLOREDTRANSMITTANCE)
+						float RefractMix = 0; // percentage mix of the glass lobe
+					#if PATH_TRACER_USE_SUBSTRATE_GLASS_LOBE
 						if (BSDF.bIsBottom)
 						{
-							#if PATH_TRACER_REFRACTION_ENABLED
+						#if PATH_TRACER_REFRACTION_ENABLED
 							Ior = GetRefractionIor(PixelMaterialInputs, F0);
-							#endif
-							Transmittance = MeanFreePathToTransmittance(MeanFreePath * CENTIMETER_TO_METER, SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM * CENTIMETER_TO_METER);
-							SlabMix = LobeSelectionProb(DiffuseColor, Transmittance);
-						}
 						#endif
+							Transmittance = MeanFreePathToTransmittance(MeanFreePath * CENTIMETER_TO_METER, SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM * CENTIMETER_TO_METER);
+						#if MATERIAL_ISTHINSURFACE
+							RefractMix = saturate(Luminance(Transmittance));
+						#else
+							// blend towards Opaque SSS in the range of [0cm, 8cm]
+							RefractMix = saturate(max3(MeanFreePath.x, MeanFreePath.y, MeanFreePath.z));
+						#endif
+						}
+					#endif // PATH_TRACER_USE_SUBSTRATE_GLASS_LOBE
 
 						// SUBSTRATE_TODO: Need to account for glass case here for lobe selection ....
 						const float3 FuzzAlbedo = FuzzAmount * FuzzE * FuzzColor;
@@ -523,7 +530,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 						// NOTE: Technically, some of the albedo calculation are not needed if we aren't picking between slabs
 						// We rely on the compiler to get rid of dead code here to avoid diverging the logic too far between single and multi-lobe cases
 						float ContribSlab = LobeColorToWeight(SlabAlbedo);
-						if (SlabSampler.Accept(SlabMix * ContribSlab))
+						if (SlabSampler.Accept((1 - RefractMix) * ContribSlab))
 						{
 							// We've selected this particular slab - now write it into the payload
 							// NOTE: This could happen more than once, so be careful to write to all fields, even the unused ones!
@@ -585,7 +592,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 							}
 							else
 							{
-							#if (MATERIAL_ISTHINSURFACE || MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT)
+							#if MATERIAL_ISTHINSURFACE
 								// material is thin, make sure we don't use random walk
 								// SUBSTRATE_TODO: derive the proper BSDF for the internal scattering layer inside the slab
 							#else
@@ -615,9 +622,10 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 							}
 							#endif
 						}
+					#if PATH_TRACER_USE_SUBSTRATE_GLASS_LOBE
 						// now test for the presence of a refracted lobe
 						float ContribRefr = LobeColorToWeight(RefrAlbedo);
-						if (SlabSampler.Accept((1 - SlabMix) * ContribRefr))
+						if (SlabSampler.Accept(RefractMix * ContribRefr))
 						{
 							// We've selected this particular slab - now write it into the payload
 							// NOTE: This could happen more than once, so be careful to write to all fields, even the unused ones!
@@ -630,13 +638,22 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 							Payload.WeightV               = BSDF.LuminanceWeightV;
 							Payload.TransmittanceN        = BSDF.TransmittanceAboveAlongN;
 							Payload.CoverageAboveAlongN   = BSDF.CoverageAboveAlongN;
-							#if MATERIAL_ISTHINSURFACE || MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT // SUBSTRATE_TODO: Should THIN_TRANSLUCENT imply ISTHIN_SURFACE?
+							#if MATERIAL_ISTHINSURFACE
 							Payload.ShadingModelID = SHADINGMODELID_THIN_TRANSLUCENT;
 							#else
 							Payload.ShadingModelID = SHADINGMODELID_SOLID_GLASS;
+							// Albedo inversion for ambient medium
+							// NOTE: we could technically also include IOR and Phase function - but this basic inversion does most of the work
+							float3 Color = DiffuseColor;
+							// Van de hulst mapping (with improved constants by d'Eon, see formula 48.20)
+							const float b1 = 1.0 / 0.100392;
+							const float b2 = 1.21573;
+							const float3 t1 = (0.5 * b1 + 0.5) + Color * (0.5 * b2 * b1);
+							const float3 t2 = b1 - Color * b1;
+							const float3 s = t1 - sqrt(t1 * t1 - t2);
+							DiffuseColor = 1.0 - s * s;
 							#endif
-							Payload.Ior                   = 0.0;
-							Payload.DiffuseColor          = 0.0;
+							Payload.DiffuseColor          = DiffuseColor; // SUBSTRATE_TODO: Add albedo inversion for solid case?
 							Payload.SpecularColor         = F0;
 							Payload.SpecularEdgeColor     = F90;
 							Payload.RoughnessData         = RoughnessData;
@@ -646,16 +663,14 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 							Payload.FuzzColor     = FuzzColor;
 							Payload.FuzzRoughness = FuzzRoughness;
 							Payload.MeanFreePath  = MeanFreePath;
-							Payload.PhaseG        = 0;
-							Payload.Ior = Ior;
+							Payload.PhaseG        = PhaseG;
+							Payload.Ior           = Ior;
 							// SUBSTRATE_TODO: should these be supported in the Glass case?
 							Payload.SpecularProfileId = 0;
 							Payload.GlintValue = 1.f;
 
-
-							#if (MATERIAL_ISTHINSURFACE || MATERIAL_SHADINGMODEL_THIN_TRANSLUCENT) && MATERIALBLENDING_TRANSLUCENT && (SUBSTRATE_BLENDING_TRANSLUCENT_GREYTRANSMITTANCE || SUBSTRATE_BLENDING_TRANSLUCENT_COLOREDTRANSMITTANCE)
 							// Material is configured as a thin surface, and refraction is disabled
-							if (!(Payload.Ior > 0.0))
+							#if MATERIAL_ISTHINSURFACE && PATH_TRACER_REFRACTION_ENABLED == 0
 							{
 								// SUBSTRATE_TODO: Do we really want to keep this? Should maybe always use refraction path?
 								float3 Transmission = Payload.GetTransmittanceColor();
@@ -665,6 +680,7 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 							}
 							#endif
 						}
+					#endif // PATH_TRACER_USE_SUBSTRATE_GLASS_LOBE
 					}
 					break;
 				}
@@ -1050,12 +1066,12 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 
 		Payload.ShadingModelID = SHADINGMODELID_SOLID_GLASS; // replace shading model to avoid extra cases in raygen
 	#if USE_LEGACY_CODEPATH_FOR_SUBSTRATE
-		Payload.DiffuseColor = 0; // not used
 		Payload.MeanFreePath = rcp(max(1e-5, WaterExtinction));
 	#else
-		Payload.BaseColor = WaterAlbedo; // TODO: unused at the moment
 		Payload.SetExtinction(WaterExtinction);
 	#endif
+	    Payload.SetGlassAlbedo(WaterAlbedo);
+		Payload.SetGlassPhase(PhaseG);
 		Payload.Ior = DielectricF0ToIor(DielectricSpecularToF0(Specular));
 		// we are using actual refraction, so don't apply any transparency
 		Payload.TransparencyColor = 0.0;
@@ -1253,6 +1269,8 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 			#else
 				Payload.SetExtinction(Extinction);
 			#endif
+
+				Payload.SetGlassAlbedo(0.0);
 			}
 			Payload.BSDFOpacity = 1.0; // cancels out with the probability of selecting the lobe
 		}
@@ -1455,12 +1473,13 @@ RAY_TRACING_ENTRY_ANY_HIT(PathTracingMaterialAHS,
 		float NoV = 0.0f;
 		float3 LocalSigmaT = 0.0f;
 		float Ior = 1.0;
-		float RefrProb  = 0.0;
+		float RefractMix  = 0.0;
 		Substrate_for_unroll(int BSDFIdx = 0, BSDFIdx < SubstratePixelHeader.SubstrateTree.BSDFCount, ++BSDFIdx)
 		{
 #define BSDF SubstratePixelHeader.SubstrateTree.BSDFs[BSDFIdx]
 			if (BSDF.bIsBottom)
 			{
+				// SUBSTRATE_TODO: Improve this to correctly deal with multiple bottom slabs (in the case of non-parameter blended horizontal blends)
 				float3 N = SubstratePixelHeader.SharedLocalBases.Normals[BSDF_GETSHAREDLOCALBASISID(BSDF)];
 				NoV = dot(N, V_World);
 				switch (BSDF_GETTYPE(BSDF))
@@ -1477,21 +1496,35 @@ RAY_TRACING_ENTRY_ANY_HIT(PathTracingMaterialAHS,
 							RoughnessData.y = Haziness.Roughness;
 							RoughnessData.z = Haziness.Weight;
 						}
-
-						if (BSDF_GETSSSTYPE(BSDF) == SSS_TYPE_DIFFUSION)
+					#if PATH_TRACER_USE_SUBSTRATE_GLASS_LOBE
+						switch (BSDF_GETSSSTYPE(BSDF))
 						{
-							// only non-SSS slabs 
-							LocalSigmaT = rcp(max(SLAB_SSSMFP(BSDF), 0.0001));
-					#if MATERIALBLENDING_TRANSLUCENT && (SUBSTRATE_BLENDING_TRANSLUCENT_GREYTRANSMITTANCE || SUBSTRATE_BLENDING_TRANSLUCENT_COLOREDTRANSMITTANCE)
-						#if PATH_TRACER_REFRACTION_ENABLED
-							Ior = GetRefractionIor(PixelMaterialInputs, F0);
-						#endif
-							float SlabMix = LobeSelectionProb(SLAB_DIFFUSEALBEDO(BSDF), exp(-SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM * LocalSigmaT));
-							RefrProb = 1 - SlabMix;
-
-					#endif
+							case SSS_TYPE_DIFFUSION:
+							case SSS_TYPE_SIMPLEVOLUME:
+							{
+								// only non-SSS slabs 
+								float3 MeanFreePath = SLAB_SSSMFP(BSDF);
+								LocalSigmaT = rcp(max(MeanFreePath, 0.0001));
+							#if PATH_TRACER_REFRACTION_ENABLED
+								Ior = GetRefractionIor(PixelMaterialInputs, F0);
+							#endif
+							#if MATERIAL_ISTHINSURFACE
+								float3 Transmittance = MeanFreePathToTransmittance(MeanFreePath * CENTIMETER_TO_METER, SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM * CENTIMETER_TO_METER);
+								RefractMix = saturate(Luminance(Transmittance));
+							#else
+								// blend towards Opaque SSS in the range of [0cm, 1cm]
+								RefractMix = saturate(max3(MeanFreePath.x, MeanFreePath.y, MeanFreePath.z));
+							#endif
+								break;
+							}
+							default:
+							{
+								// All other SSS types (including none) do not product any transmission and should be treated as opaque
+								break;
+							}
 						}
 						break;
+					#endif // PATH_TRACER_USE_SUBSTRATE_GLASS_LOBE
 					}
 					case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:
 					{
@@ -1502,6 +1535,7 @@ RAY_TRACING_ENTRY_ANY_HIT(PathTracingMaterialAHS,
 #endif
 						float F0 = DielectricSpecularToF0(SLW_SPECULAR(BSDF));
 						Ior = DielectricF0ToIor(F0);
+						RefractMix = 1;
 						break;
 					}
 				}
@@ -1515,13 +1549,13 @@ RAY_TRACING_ENTRY_ANY_HIT(PathTracingMaterialAHS,
 
 		// SUBSTRATE_TODO: Revisit this -- TotalTransmittancePreCoverage should probably account for this in the thin case
 		float3 Transmission = exp(-LocalSigmaT * SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM);
-		float3 Tr = RefrProb * ComputeThinSlabWeights(Transmission, NoV, Ior, F0).Transmitted;
+		float3 Tr = RefractMix * ComputeThinSlabWeights(Transmission, NoV, Ior, F0).Transmitted;
 #else
 		HLSL_STATIC_ASSERT(PATH_TRACER_REFRACTION_ENABLED == 1, "Expect refraction to be true here");
 		// Solid Glass Fake Caustics
-		float Tr = RefrProb * FakeCaustics(F0, Ior, NoV);
+		float Tr = RefractMix * FakeCaustics(F0, Ior, NoV);
 		// Account for transmission 
-		PackedPayload.SetTau(PackedPayload.GetTau() + TotalCoverage * RefrProb * ComputeOpticalDepthForHit(LocalSigmaT, bIsFrontFace));
+		PackedPayload.SetTau(PackedPayload.GetTau() + TotalCoverage * RefractMix * ComputeOpticalDepthForHit(LocalSigmaT, bIsFrontFace));
 #endif
 
 		// If material is doing refraction, apply an extra factor to account for ApproximateCaustics

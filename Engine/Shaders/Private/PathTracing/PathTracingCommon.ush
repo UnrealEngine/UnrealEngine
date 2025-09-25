@@ -819,6 +819,11 @@ struct FPathTracingPayload : FMinimalPayload
 
 	// SHADINGMODELID_SOLID_GLASS
 	float3 GetExtinction() { return rcp(max(MeanFreePath, 1e-5)); }
+	float3 GetGlassAlbedo() { return DiffuseColor; }
+	void SetGlassAlbedo(float3 A) { DiffuseColor = A; }
+	float GetGlassPhase() { return PhaseG; }
+	void SetGlassPhase(float G) { PhaseG = G; }
+
 
 	// SHADINGMODELID_THIN_TRANSLUCENT
 	float3 GetTransmittanceColor() { return exp(-GetExtinction() * SUBSTRATE_SIMPLEVOLUME_THICKNESS_CM); }
@@ -888,6 +893,11 @@ struct FPathTracingPayload : FMinimalPayload
 	// SHADINGMODELID_SOLID_GLASS
 	float3 GetExtinction() { return CustomData0.xyz; }
 	void SetExtinction(float3 SigmaT) { CustomData0.xyz = SigmaT; }
+	float3 GetGlassAlbedo() { return BaseColor; }
+	void SetGlassAlbedo(float3 A) { BaseColor = A; }
+	float GetGlassPhase() { return CustomData0.w; }
+	void SetGlassPhase(float G) { CustomData0.w = G; }
+
 
 	// SHADINGMODELID_NUM (Lambert diffuse) and SHADINGMODELID_MEDIUM
 	float3 GetBaseColor() { return BaseColor; }
