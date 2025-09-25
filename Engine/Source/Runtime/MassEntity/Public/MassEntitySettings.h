@@ -55,6 +55,9 @@ protected:
 	MASSENTITY_API void BuildPhases();
 	MASSENTITY_API void BuildProcessorList();
 
+private:
+	void OnModulePackagesUnloaded(TConstArrayView<UPackage*> Packages);
+
 public:
 	UPROPERTY(EditDefaultsOnly, Category = Mass, config, AdvancedDisplay)
 	uint32 ChunkMemorySize = 128 * 1024;
