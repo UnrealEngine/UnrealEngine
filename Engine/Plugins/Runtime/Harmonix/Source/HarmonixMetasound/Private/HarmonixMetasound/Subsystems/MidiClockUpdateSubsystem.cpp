@@ -154,10 +154,14 @@ UMidiClockUpdateSubsystem::FClockHistoryPtr UMidiClockUpdateSubsystem::GetOrCrea
 void UMidiClockUpdateSubsystem::TrackMusicClockComponentImpl(UMusicClockComponent* Clock)
 {
 	TrackedMusicClockComponents.AddUnique(Clock);
+
+	OnTrackMusicClockComponentDelegate.Broadcast(Clock);
 }
 
 void UMidiClockUpdateSubsystem::StopTrackingMusicClockComponentImpl(UMusicClockComponent* Clock)
 {
+	OnStopTrackingMusicClockComponentDelegate.Broadcast(Clock);
+
 	TrackedMusicClockComponents.Remove(Clock);
 }
 
@@ -203,6 +207,8 @@ void UMidiClockUpdateSubsystem::UpdateUMusicClockComponents()
 			ClockIterator.RemoveCurrentSwap();
 		}
 	}
+
+	OnMusicClockComponentsUpdatedDelegate.Broadcast(TrackedMusicClockComponents);
 
 	for (auto It = ClockHistories.CreateIterator(); It; ++It)
 	{

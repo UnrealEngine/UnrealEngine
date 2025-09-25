@@ -70,6 +70,31 @@ public:
 	using FClockHistoryPtr = TSharedPtr<HarmonixMetasound::Analysis::FMidiClockSongPositionHistory>;
 	static UE_API FClockHistoryPtr GetOrCreateClockHistory(const Metasound::Frontend::FAnalyzerAddress& ForAddress);
 
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnMusicClockComponentsUpdated, const TArray<TWeakObjectPtr<UMusicClockComponent>>&);
+	FOnMusicClockComponentsUpdated& OnMusicClockComponentsUpdated()
+	{
+		check(IsInGameThread());
+		return OnMusicClockComponentsUpdatedDelegate;
+	}
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnTrackMusicClockComponentChange, UMusicClockComponent*);
+	FOnTrackMusicClockComponentChange& OnTrackMusicClockComponent()
+	{
+		check(IsInGameThread());
+		return OnTrackMusicClockComponentDelegate;
+	}
+
+	FOnTrackMusicClockComponentChange& OnStopTrackingMusicClockComponent()
+	{
+		check(IsInGameThread());
+		return OnStopTrackingMusicClockComponentDelegate;
+	}
+	
+	const TArray<TWeakObjectPtr<UMusicClockComponent>>& GetTrackedMusicClockComponents() const
+	{
+		return TrackedMusicClockComponents;
+	}
+
 private:
 
 	mutable FCriticalSection TrackedMidiClocksMutex;
@@ -89,6 +114,10 @@ private:
 	static UE_API TMap<uint32, TWeakPtr<HarmonixMetasound::Analysis::FMidiClockSongPositionHistory>> ClockHistories;
 
 	static UE_API uint32 MakeMidiSongPosAnalyzerAddressHash(const Metasound::Frontend::FAnalyzerAddress& ForAddress);
+
+	FOnTrackMusicClockComponentChange OnTrackMusicClockComponentDelegate;
+	FOnTrackMusicClockComponentChange OnStopTrackingMusicClockComponentDelegate;
+	FOnMusicClockComponentsUpdated OnMusicClockComponentsUpdatedDelegate;
 
 public:
 	// Declare a "tick" method that can be used during automated testing so that
