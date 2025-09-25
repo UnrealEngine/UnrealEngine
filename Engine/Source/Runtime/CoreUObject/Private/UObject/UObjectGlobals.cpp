@@ -4326,8 +4326,10 @@ void FObjectInitializer::PostConstructInit()
 		{
 			if (AutoRTFM::IsTransactional())
 			{
+#if UE_AUTORTFM_ENABLED // #if purely to silence unreachable code warning.
 				AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] { UE::FInitializedPropertyValueState(Obj).ActivateTracking(); });
 				check(Status == AutoRTFM::EContextStatus::OnTrack);
+#endif
 			}
 			else
 			{

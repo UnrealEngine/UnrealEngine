@@ -269,7 +269,7 @@ void InitAsyncThread()
 		}
 	}
 
-#if UE_AUTORTFM
+#if UE_AUTORTFM_ENABLED
 	// If we are using AutoRTFM we need to layer a transactionally safe package loader over
 	// whatever loader was to be used.
 	GPackageLoader.Reset(MakeTransactionallySafeAsyncPackageLoader(GPackageLoader.Release()));

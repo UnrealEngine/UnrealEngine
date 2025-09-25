@@ -10,6 +10,8 @@
 #include "Misc/ScopeLock.h"
 #include "HAL/IConsoleManager.h"
 
+#if UE_AUTORTFM_ENABLED
+
 bool CVar_TransactionallySafeAsyncLoadingLegacyTrashedPackages = false;
 static FAutoConsoleVariableRef CVarTransactionallySafeAsyncLoadingLegacyTrashedPackages(TEXT("TransactionallySafeAsyncLoading.LegacyTrashedPackages"), CVar_TransactionallySafeAsyncLoadingLegacyTrashedPackages, TEXT("Use the legacy trashed packages handling (EG. ignore them!)."), ECVF_Default);
 
@@ -676,7 +678,14 @@ private:
 
 const char* const FTransactionallySafeAsyncPackageLoader::UnreachableMessage = "Cannot call function within a transaction!";
 
+#endif // UE_AUTORTFM_ENABLED
+
 IAsyncPackageLoader* MakeTransactionallySafeAsyncPackageLoader(IAsyncPackageLoader* const InWrappedPackageLoader)
 {
+#if UE_AUTORTFM_ENABLED
 	return new FTransactionallySafeAsyncPackageLoader(InWrappedPackageLoader);
+#else
+	checkf(UE_AUTORTFM_ENABLED, TEXT("MakeTransactionallySafeAsyncPackageLoader() called without AutoRTFM instrumentation enabled for CoreUObject"));
+	return InWrappedPackageLoader;
+#endif
 }

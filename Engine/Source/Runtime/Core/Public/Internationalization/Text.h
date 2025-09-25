@@ -397,9 +397,11 @@ public:
 	CORE_API FText(FText&& Other);
 	CORE_API FText& operator=(FText&& Other);
 
+#if UE_AUTORTFM
 	// Safely copies an FText from the open to a closed transaction.
 	// See AutoRTFM::Open().
 	static CORE_API void AutoRTFMAssignFromOpenToClosed(FText& Closed, const FText& Open);
+#endif // UE_AUTORTFM
 
 	/**
 	 * Generate an FText that represents the passed number in the current culture

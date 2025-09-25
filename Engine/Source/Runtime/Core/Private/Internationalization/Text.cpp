@@ -296,6 +296,7 @@ FText& FText::operator=(FText&& Other)
 	return *this;
 }
 
+#if UE_AUTORTFM
 void FText::AutoRTFMAssignFromOpenToClosed(FText& Closed, const FText& Open)
 {
 	// Copy (instead of move) in a closed transaction to ensure the ref-counts
@@ -306,6 +307,7 @@ void FText::AutoRTFMAssignFromOpenToClosed(FText& Closed, const FText& Open)
 	});
 	ensure(AutoRTFM::EContextStatus::OnTrack == Status);
 }
+#endif // UE_AUTORTFM
 
 const ITextData& FText::GetTextData() const
 {
