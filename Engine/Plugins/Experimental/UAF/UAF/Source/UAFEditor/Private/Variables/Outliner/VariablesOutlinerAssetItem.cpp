@@ -630,14 +630,8 @@ bool FVariablesOutlinerAssetItem::ValidateName(const FText& InNewName, FText& Ou
 		return false;
 	}
 
-	FString NewName = InNewName.ToString();
-	if (NewName.Len() >= NAME_SIZE)
-	{
-		OutErrorMessage = LOCTEXT("Error_AssetNameTooLarge", "This asset name is too long. Please choose a shorter name.");
-		return false;
-	}
-
-	if (Asset->GetFName() != FName(*NewName)) // Deliberately ignore case here to allow case-only renames of existing assets
+	const FString NewName = InNewName.ToString();
+	if (NewName.Len() >= NAME_SIZE || Asset->GetFName() != FName(*NewName)) // Deliberately ignore case here to allow case-only renames of existing assets
 	{
 		const FString PackageName = Asset->GetPackage()->GetPathName() / NewName;
 		const FString ObjectPath = FString::Printf(TEXT("%s.%s"), *PackageName, *NewName);

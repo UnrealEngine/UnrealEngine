@@ -2889,14 +2889,17 @@ bool UContentBrowserAssetDataSource::CanRenameItem(const FContentBrowserItemData
 		if (TSharedPtr<const FContentBrowserAssetFolderItemDataPayload> FolderPayload = GetAssetFolderItemPayload(InItem))
 		{
 			FString NewInternalPathString = FPaths::GetPath(FolderPayload->GetInternalPath().ToString()) / *InNewName;
-			FName NewInternalPath(NewInternalPathString);
-
-			const EContentBrowserFolderAttributes FolderAttributes = GetAssetFolderAttributes(NewInternalPath);
-			if (!EnumHasAnyFlags(FolderAttributes, EContentBrowserFolderAttributes::AlwaysVisible | EContentBrowserFolderAttributes::HasAssets | EContentBrowserFolderAttributes::HasRedirectors) &&
-				HideFolderIfEmpty(*HideFolderIfEmptyFilter, NewInternalPath, NewInternalPathString))
+			if (NewInternalPathString.Len() < NAME_SIZE) // If the path is too long, CanRenameItem will fail anyways, let it produce the error message.
 			{
-				// We are renaming to an existing hidden folder name, disable the unique name check since it will fail.
-				bCheckUniqueName = false;
+				FName NewInternalPath(NewInternalPathString);
+
+				const EContentBrowserFolderAttributes FolderAttributes = GetAssetFolderAttributes(NewInternalPath);
+				if (!EnumHasAnyFlags(FolderAttributes, EContentBrowserFolderAttributes::AlwaysVisible | EContentBrowserFolderAttributes::HasAssets | EContentBrowserFolderAttributes::HasRedirectors) &&
+					HideFolderIfEmpty(*HideFolderIfEmptyFilter, NewInternalPath, NewInternalPathString))
+				{
+					// We are renaming to an existing hidden folder name, disable the unique name check since it will fail.
+					bCheckUniqueName = false;
+				}
 			}
 		}
 	}
