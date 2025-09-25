@@ -10,6 +10,7 @@
 #include "IO/PackageId.h"
 #include "IO/IoStoreOnDemandInternals.h"
 #include "IO/IoAllocators.h"
+#include "IO/IoContainers.h"
 #include "IO/HttpIoDispatcher.h"
 #include "Misc/TVariant.h"
 #include "OnDemandIoStore.h"
@@ -60,12 +61,15 @@ void ResolveChunksToInstall(
 ////////////////////////////////////////////////////////////////////////////////
 class FOnDemandContentInstaller
 {
-	struct FChunkHttpRequestHandle
+	struct FRequest;
+
+	struct FChunkHttpRequestHandle : public TIntrusiveListElement<FChunkHttpRequestHandle>
 	{
-		void*			Handle = nullptr;
-		FIoHttpRequest	IoHandle;
-		int32			ContainerIndex = INDEX_NONE;
-		int32			EntryIndex = INDEX_NONE;
+		FChunkHttpRequestHandle*	Next = nullptr;
+		FRequest*					OwnerRequest = nullptr;
+
+		int32						ContainerIndex = INDEX_NONE;
+		int32						EntryIndex = INDEX_NONE;
 	};
 
 	struct FRequest
@@ -89,7 +93,7 @@ class FOnDemandContentInstaller
 			FOnDemandInstallProgress					Progress;
 			uint64										DownloadedChunkCount = 0;
 			uint64										LastProgressCycles = 0;
-			std::atomic_bool							bHttpRequestsIssued{false};
+			std::atomic_bool							bHttpRequestsIssued{false}; // TODO: does this need to be atomic? All access is from the installer pipe
 			std::atomic_bool							bNotifyingProgressOnGameThread{false};
 		};
 
@@ -185,6 +189,12 @@ class FOnDemandContentInstaller
 		FRequestVariant				Variant;
 	};
 
+	struct FChunkDownloadRequest
+	{
+		TVariant<void*, FIoHttpRequest> HttpHandle;
+		TIntrusiveList<FChunkHttpRequestHandle> ChunkRequestHttpHandles;
+	};
+
 	static bool RequestSortPredicate(const FRequest& LHS, const FRequest& RHS)
 	{
 		if (LHS.Variant.GetIndex() == RHS.Variant.GetIndex())
@@ -219,6 +229,7 @@ public:
 	void							ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const;
 
 private:
+	bool							CanExecuteRequest(FRequest& Request) const;
 	void							TryExecuteNextRequest();
 	void							ExecuteRequest(FRequest& Request);
 	void							PinCachedChunks(FRequest::FInstall& InstallRequest, TFunctionRef<void(int32, int32, bool)> OnChunkFound) const;
@@ -228,12 +239,8 @@ private:
 	void							ExecuteDefragRequest(FRequest& Request);
 	void							ExecuteVerifyRequest(FRequest& Request);
 	void							ExectuteFlushLastAccessRequest(FRequest& Request);
-	void							ProcessDownloadedChunk(
-										FRequest& Request,
-										FChunkHttpRequestHandle& HttpRequest,
-										uint32 HttpStatusCode,
-										FString&& ErrorReason,
-										FIoBuffer&& Chunk);
+	void							ProcessDownloadedChunk(const FIoHash& ChunkHash, uint32 HttpStatusCode, FIoBuffer&& Chunk);
+	void							OnProcessDownloadedChunkNotifyRequest(FChunkHttpRequestHandle& HttpRequest, const FResult& ChunkDownloadResult);
 	void							NotifyInstallProgress(FRequest& Request);
 	void							DestroyRequest(FRequest& Request);
 	void							CompleteInstallRequest(FRequest& Request);
@@ -248,10 +255,10 @@ private:
 	UE::Tasks::FPipe				InstallerPipe;
 
 	FMutex							Mutex;
-	FMutex							HttpMutex;
 	FRequestAllocator				RequestAllocator;
 	TArray<FRequest*>				RequestQueue;
-	FRequest*						CurrentRequest = nullptr;
+	TArray<FRequest*>				RunningRequests;
+	TMap<FIoHash, FChunkDownloadRequest> PendingChunkDownloads;
 	std::atomic_bool				bShuttingDown{false};
 };
 
