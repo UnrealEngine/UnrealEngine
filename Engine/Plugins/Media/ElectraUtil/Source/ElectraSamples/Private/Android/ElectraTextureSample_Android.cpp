@@ -84,25 +84,25 @@ namespace UE::Jni
 	struct FElectraTextureSample: Java::Lang::FObject
 	{
 		static constexpr FAnsiStringView ClassName = "com/epicgames/unreal/ElectraTextureSample";
- 
+
 		inline static TConstructor<FElectraTextureSample> New;
-		
+
 		static void JNICALL nativeSignalSurfaceReadEvent(JNIEnv* env, jobject thiz, jlong InParentHandle);
- 
+
 		static constexpr FMember Members[]
 		{
 			UE_JNI_MEMBER(New)
 		};
-		
+
 		static constexpr FNativeMethod NativeMethods[]
 		{
 			UE_JNI_NATIVE_METHOD(nativeSignalSurfaceReadEvent)
 		};
 	};
- 
+
 	template struct TInitialize<FElectraTextureSample>;
 }
- 
+
 // ---------------------------------------------------------------------------------------------------------------------
 
 class FElectraTextureSampleSupport : public UE::Jni::TClassObject<UE::Jni::FElectraTextureSample>
@@ -757,6 +757,10 @@ bool FElectraTextureSample::IsReadyForReuse()
 
 void FElectraTextureSample::ShutdownPoolable()
 {
+	if (bWasShutDown)
+	{
+		return;
+	}
 //Q: this will trigger us to reuse the RHI/GL texture over and over -> sounds good. But is it 100%?
 //   - IF(!) the GL texture refs the EGL image internally we might keep the resources of that until a new one is assigned. Longer than needed! (although we free things up at the Java level (CleanupImageResources))
 // 	 - MIGHT that starve the decoder for buffers (we only have a max. number of "Images", too)
@@ -832,6 +836,8 @@ void FElectraTextureSample::CleanupImageResources()
 
 FElectraTextureSample::~FElectraTextureSample()
 {
+	ShutdownPoolable();
+
 	if (Buffer)
 	{
 		FMemory::Free(Buffer);

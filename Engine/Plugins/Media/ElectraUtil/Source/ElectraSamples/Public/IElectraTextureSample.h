@@ -23,6 +23,8 @@ class IElectraTextureSampleBase
 	, public IMediaPoolable
 {
 public:
+	UE_API virtual ~IElectraTextureSampleBase();
+
 	UE_API void InitializeCommon(const Electra::FParamDict& InParams);
 	UE_API virtual bool FinishInitialization();
 
@@ -113,6 +115,7 @@ protected:
 
 	/** Optional delegate to call during ShutdownPoolable(). */
 	FReleaseDelegate ReleaseDelegate;
+	bool bWasShutDown = false;
 };
 
 #undef UE_API

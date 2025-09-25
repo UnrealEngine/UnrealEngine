@@ -101,7 +101,7 @@ void FElectraMediaTexConvApple::ConvertTexture(FTextureRHIRef& InDstTexture, CVI
 
 			// Metal can upload directly from an IOSurface to a 2D texture
 			IMetalDynamicRHI* MetalDynamicRHI = GetIMetalDynamicRHI();
-				
+
 			TRefCountPtr<FRHITexture> YTex = MetalDynamicRHI->RHICreateTexture2DFromCVMetalTexture(bIs8Bit ? PF_G8 : PF_G16, ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource, FClearValueBinding::White, YTextureRef);
 			TRefCountPtr<FRHITexture> UVTex = MetalDynamicRHI->RHICreateTexture2DFromCVMetalTexture(bIs8Bit ? PF_R8G8 : PF_G16R16, ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource, FClearValueBinding::White, UVTextureRef);
 
@@ -140,13 +140,13 @@ void FElectraMediaTexConvApple::ConvertTexture(FTextureRHIRef& InDstTexture, CVI
 						SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
 
 						FShaderResourceViewRHIRef Y_SRV = RHICmdList.CreateShaderResourceView(
-							YTex, 
+							YTex,
 							FRHIViewDesc::CreateTextureSRV()
 								.SetDimensionFromTexture(YTex)
 								.SetMipRange(0, 1)
 								.SetFormat(PF_G8));
 						FShaderResourceViewRHIRef UV_SRV = RHICmdList.CreateShaderResourceView(
-							UVTex, 
+							UVTex,
 							FRHIViewDesc::CreateTextureSRV()
 								.SetDimensionFromTexture(UVTex)
 								.SetMipRange(0, 1)
@@ -167,18 +167,18 @@ void FElectraMediaTexConvApple::ConvertTexture(FTextureRHIRef& InDstTexture, CVI
 						SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
 
 						FShaderResourceViewRHIRef Y_SRV = RHICmdList.CreateShaderResourceView(
-							YTex, 
+							YTex,
 							FRHIViewDesc::CreateTextureSRV()
 								.SetDimensionFromTexture(YTex)
 								.SetMipRange(0, 1)
 								.SetFormat(PF_G16));
 						FShaderResourceViewRHIRef UV_SRV = RHICmdList.CreateShaderResourceView(
-							UVTex, 
+							UVTex,
 							FRHIViewDesc::CreateTextureSRV()
 								.SetDimensionFromTexture(UVTex)
 								.SetMipRange(0, 1)
 								.SetFormat(PF_G16R16));
-						
+
 						// Update shader uniform parameters.
 						SetShaderParametersLegacyPS(RHICmdList, PixelShader, FIntPoint(YWidth, YHeight), Y_SRV, UV_SRV, FIntPoint(YWidth, YHeight), YUVMtx, ColorSpaceMtx, EncodingType);
 					}
@@ -217,7 +217,7 @@ void FElectraMediaTexConvApple::ConvertTexture(FTextureRHIRef& InDstTexture, CVI
 				check(TextureRef);
 
 				IMetalDynamicRHI* MetalDynamicRHI = GetIMetalDynamicRHI();
-							
+
 				InDstTexture = MetalDynamicRHI->RHICreateTexture2DFromCVMetalTexture(PF_R16G16B16A16_UNORM, ETextureCreateFlags::NoTiling | ETextureCreateFlags::ShaderResource, FClearValueBinding::White, TextureRef);
 				CFRelease(TextureRef);
 			}
@@ -260,6 +260,7 @@ FElectraTextureSample::FElectraTextureSample(const TWeakPtr<FElectraMediaTexConv
 
 FElectraTextureSample::~FElectraTextureSample()
 {
+	ShutdownPoolable();
 }
 
 
@@ -270,6 +271,10 @@ FRHITexture* FElectraTextureSample::GetTexture() const
 
 void FElectraTextureSample::ShutdownPoolable()
 {
+	if (bWasShutDown)
+	{
+		return;
+	}
 	Buffer.Reset();
 	if (ImageBufferRef)
 	{
@@ -286,7 +291,7 @@ bool FElectraTextureSample::FinishInitialization()
         OSType PixelFormat = CVPixelBufferGetPixelFormatType(ImageBufferRef);
 		switch(PixelFormat)
 		{
-			case kCVPixelFormatType_4444AYpCbCr16: 
+			case kCVPixelFormatType_4444AYpCbCr16:
 			{
 				SampleFormat = EMediaTextureSampleFormat::Y416;
 				break;
@@ -346,7 +351,7 @@ bool FElectraTextureSample::FinishInitialization()
 				SampleFormat = EMediaTextureSampleFormat::BC4;
 				break;
 			}
-			case EPixelFormat::PF_NV12:  
+			case EPixelFormat::PF_NV12:
 			{
 				SampleFormat = EMediaTextureSampleFormat::CharNV12;
 				break;
