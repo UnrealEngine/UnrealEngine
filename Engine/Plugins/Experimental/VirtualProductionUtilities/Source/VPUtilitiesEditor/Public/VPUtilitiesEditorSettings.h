@@ -7,6 +7,8 @@
 
 #include "EditorUtilityWidget.h"
 #include "EditorUtilityObject.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 
 #include "VPUtilitiesEditorSettings.generated.h"
 
@@ -95,4 +97,45 @@ public:
 	UE_DEPRECATED(5.5,"Code will be removed from UE5.7")
 	UPROPERTY(config, meta = (AllowedClasses = "/Script/Engine.StaticMesh"))
 	FSoftObjectPath VPSplinePreviewMeshPath;
+};
+
+/** Per-User editor settings for Virtual Production utilities. */
+UCLASS(MinimalAPI, config = EditorPerProjectUserSettings)
+class UVPUtilitiesEditorUserSettings : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	virtual void PostInitProperties() override
+	{
+		Super::PostInitProperties();
+
+		FString OverrideAddress;
+		uint16 OverridePort;
+
+		if (FParse::Value(FCommandLine::Get(), TEXT("-VPOSCServerAddress="), OverrideAddress))
+		{
+			OverrideOSCServerAddress = MoveTemp(OverrideAddress);
+		}
+		
+		if (FParse::Value(FCommandLine::Get(), TEXT("-VPOSCServerPort="), OverridePort))
+		{
+			OverrideOSCServerPort = OverridePort;
+		}
+	}
+
+	/** 
+	 * If provided, this address will override the OSC server address provided in the project settings. 
+	 * Can also be specified on the command line through -VPOSCServerAddress=<Address>
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "OSC", DisplayName = "OSC Server Address")
+	FString OverrideOSCServerAddress;
+
+	/**
+	 * If provided, this port will override the OSC server port provided in the project settings.
+	 * Can also be specified on the command line through -VPOSCServerPort=<Port>
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "OSC", DisplayName = "OSC Server Port")
+	uint16 OverrideOSCServerPort;
+
 };
