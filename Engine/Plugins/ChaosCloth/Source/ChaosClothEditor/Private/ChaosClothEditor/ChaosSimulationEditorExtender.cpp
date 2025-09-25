@@ -145,7 +145,7 @@ void FSimulationEditorExtender::ExtendViewportShowMenu(FMenuBuilder& MenuBuilder
 	MenuBuilder.EndSection();
 }
 
-void FSimulationEditorExtender::DebugDrawSimulation(const IClothingSimulation* Simulation, USkeletalMeshComponent* OwnerComponent, FPrimitiveDrawInterface* PDI)
+void FSimulationEditorExtender::DebugDrawSimulation(const IClothingSimulationInterface* Simulation, USkeletalMeshComponent* OwnerComponent, FPrimitiveDrawInterface* PDI)
 {
 	if (!ensure(Simulation) || (OwnerComponent && OwnerComponent->bDisableClothSimulation))  // Can't debug draw when the simulation is disabled
 	{
@@ -165,7 +165,7 @@ void FSimulationEditorExtender::DebugDrawSimulation(const IClothingSimulation* S
 	}
 }
 
-void FSimulationEditorExtender::DebugDrawSimulationTexts(const IClothingSimulation* Simulation, USkeletalMeshComponent* OwnerComponent, FCanvas* Canvas, const FSceneView* SceneView)
+void FSimulationEditorExtender::DebugDrawSimulationTexts(const IClothingSimulationInterface* Simulation, USkeletalMeshComponent* OwnerComponent, FCanvas* Canvas, const FSceneView* SceneView)
 {
 	if (!ensure(Simulation) || (OwnerComponent && OwnerComponent->bDisableClothSimulation))  // Can't debug draw when the simulation is disabled
 	{
@@ -195,9 +195,11 @@ FText FSimulationEditorExtender::GetSectionHeadingText() const
 	return FText(LOCTEXT("VisualizationSection", "Skeletal Mesh Clothing Visualization"));
 }
 
-const FClothVisualizationNoGC* FSimulationEditorExtender::GetClothVisualization(const IClothingSimulation* Simulation) const
+const FClothVisualizationNoGC* FSimulationEditorExtender::GetClothVisualization(const IClothingSimulationInterface* Simulation) const
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.7, "Use IClothingSimulationInterface instead.")
 	return Simulation ? static_cast<const FClothingSimulation*>(Simulation)->GetClothVisualization() : nullptr;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool FSimulationEditorExtender::ShouldDisableSimulation() const

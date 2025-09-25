@@ -7,16 +7,27 @@
 
 namespace Chaos
 {
-	class FClothingSimulation;
+	class UE_DEPRECATED(5.7, "Use IClothingSimulationInterface instead.") FClothingSimulation;  // TODO: 5.9 switch to IClothingSimulationInterface
 	class FClothingSimulationCloth;
 	class FClothingSimulationConfig;
 }
 class FClothingSimulationContextCommon;
 
-// Command signature for handling synced command buffer
-DECLARE_DELEGATE_TwoParams(FChaosClothingInteractorConfigCommand, Chaos::FClothingSimulationConfig*, int32)
-DECLARE_DELEGATE_OneParam(FChaosClothingInteractorCommand, Chaos::FClothingSimulationCloth*)
-DECLARE_DELEGATE_TwoParams(FChaosClothingSimulationInteractorCommand, Chaos::FClothingSimulation*, FClothingSimulationContextCommon*)
+namespace Chaos::Internal
+{
+	// Command signature for handling synced command buffer
+	DECLARE_DELEGATE_TwoParams(FClothingInteractorConfigCommand, Chaos::FClothingSimulationConfig*, int32)
+	DECLARE_DELEGATE_OneParam(FClothingInteractorCommand, Chaos::FClothingSimulationCloth*)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.7, "Use IClothingSimulationInterface instead.")
+	DECLARE_DELEGATE_TwoParams(FClothingSimulationInteractorCommand, Chaos::FClothingSimulation*, const FClothingSimulationContextCommon*)
+PRAGMA_ENABLE_DEPRECATION_WARNINGS 
+}
+
+using FChaosClothingInteractorConfigCommand UE_DEPRECATED(5.7, "For internal use only. Use Chaos::Internal version instead.") = TDelegate<void(Chaos::FClothingSimulationConfig*, int32)>;
+using FChaosClothingInteractorCommand UE_DEPRECATED(5.7, "For internal use only. Use Chaos::Internal version instead.") = TDelegate<void(Chaos::FClothingSimulationCloth*)>;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.7, "Use IClothingSimulationInterface instead.")
+using FChaosClothingSimulationInteractorCommand UE_DEPRECATED(5.7, "For internal use only. Use Chaos::Internal version instead.") = TDelegate<void(Chaos::FClothingSimulation*, FClothingSimulationContextCommon*)>;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 UCLASS(BlueprintType, MinimalAPI)
 class UChaosClothingInteractor : public UClothingInteractor
@@ -24,7 +35,7 @@ class UChaosClothingInteractor : public UClothingInteractor
 	GENERATED_BODY()
 
 public:
-	CHAOSCLOTH_API virtual void Sync(IClothingSimulation* Simulation);
+	CHAOSCLOTH_API virtual void Sync(IClothingSimulationInterface* Simulation);
 
 	UFUNCTION(BlueprintCallable, Category = ClothingSimulation, Meta = (Keywords = "Chaos Edge Bending Area Stiffness"))
 	CHAOSCLOTH_API void SetMaterialLinear(float EdgeStiffness = 1.f, float BendingStiffness = 1.f, float AreaStiffness = 1.f);
@@ -83,8 +94,8 @@ public:
 
 private:
 	// Cloth command queue processed when we hit a sync
-	TArray<FChaosClothingInteractorCommand> Commands;
-	TArray<FChaosClothingInteractorConfigCommand> ConfigCommands;
+	TArray<Chaos::Internal::FClothingInteractorCommand> Commands;
+	TArray<Chaos::Internal::FClothingInteractorConfigCommand> ConfigCommands;
 };
 
 UCLASS(BlueprintType, MinimalAPI)
@@ -93,7 +104,7 @@ class UChaosClothingSimulationInteractor : public UClothingSimulationInteractor
 	GENERATED_BODY()
 public:
 	// UClothingSimulationInteractor interface
-	CHAOSCLOTH_API virtual void Sync(IClothingSimulation* InSimulation, IClothingSimulationContext* InContext) override;
+	CHAOSCLOTH_API virtual void Sync(IClothingSimulationInterface* InSimulation, const IClothingSimulationContext* InContext) override;
 
 	CHAOSCLOTH_API virtual void PhysicsAssetUpdated() override;
 	CHAOSCLOTH_API virtual void ClothConfigUpdated() override;
@@ -109,6 +120,6 @@ protected:
 
 private:
 	// Simulation command queue processed when we hit a sync
-	TArray<FChaosClothingSimulationInteractorCommand> Commands;
-	TArray<FChaosClothingInteractorConfigCommand> ConfigCommands;
+	TArray<Chaos::Internal::FClothingSimulationInteractorCommand> Commands;
+	TArray<Chaos::Internal::FClothingInteractorConfigCommand> ConfigCommands;
 };

@@ -17,7 +17,6 @@
 #define UE_API CLOTHINGSYSTEMRUNTIMEINTERFACE_API
 
 class FName;
-class IClothingSimulation;
 class UClass;
 class UClothConfigBase;
 class UClothingAssetBase;
@@ -56,34 +55,64 @@ public:
 	// If multiple simulation support the specified asset type then this returns the first one registered through IClothingSimulationFactoryClassProvider.
 	static UE_API UClothingSimulationFactory* GetClothingSimulationFactory(const UClothingAssetBase* InAsset);
 
-	// Create a simulation object for a skeletal mesh to use (see IClothingSimulation)
+	// Create a simulation object for a skeletal mesh to use (see IClothingSimulationInterface)
+	virtual IClothingSimulationInterface* CreateSimulation() const  // TODO 5.9: Made this method into a PURE_VIRTUAL
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return const_cast<UClothingSimulationFactory*>(this)->CreateSimulation();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.7, "Use IClothingSimulationInterface instead.")
 	virtual IClothingSimulation* CreateSimulation()
-	PURE_VIRTUAL(UClothingSimulationFactory::CreateSimulation, return nullptr;);
+	{
+		return nullptr;
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Destroy a simulation object, guaranteed to be a pointer returned from CreateSimulation for this factory
-	virtual void DestroySimulation(IClothingSimulation* InSimulation)
-	PURE_VIRTUAL(UClothingSimulationFactory::DestroySimulation, );
+	virtual void DestroySimulation(IClothingSimulationInterface* InSimulation) const  // TODO 5.9: Make this method into a PURE_VIRTUAL
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (ensureMsgf(InSimulation && InSimulation->DynamicCastToIClothingSimulation(), TEXT("DestroySimulation(IClothingSimulationInterface*) must be implemented from 5.7, as the function will become pure virtual.")))
+		{
+			const_cast<UClothingSimulationFactory*>(this)->DestroySimulation(InSimulation->DynamicCastToIClothingSimulation());
+		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.7, "Use IClothingSimulationInterface instead.")
+	virtual void DestroySimulation(IClothingSimulation* InSimulation) {}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// Given an asset, decide whether this factory can create a simulation to use the data inside
 	// (return false if data is invalid or missing in the case of custom data)
-	virtual bool SupportsAsset(const UClothingAssetBase* InAsset) const
-	PURE_VIRTUAL(UClothingSimulationFactory::SupportsAsset, return false;);
+	virtual bool SupportsAsset(const UClothingAssetBase* InAsset) const  // TODO 5.9: Make this method into a PURE_VIRTUAL
+	{
+		return const_cast<UClothingSimulationFactory*>(this)->SupportsAsset(InAsset);
+	}
 
 	UE_DEPRECATED(5.7, "Use const version instead.")
 	virtual bool SupportsAsset(UClothingAssetBase* InAsset)
 	{
-		return static_cast<const UClothingSimulationFactory*>(this)->SupportsAsset(InAsset);
+		return false;
 	}
 
 	// Whether or not we provide an interactor object to manipulate the simulation at runtime.
 	// If true is returned then CreateInteractor *must* create a valid object to handle this
-	virtual bool SupportsRuntimeInteraction() const
-	PURE_VIRTUAL(UClothingSimulationFactory::SupportsRuntimeInteraction, return false;);
+	virtual bool SupportsRuntimeInteraction() const  // TODO 5.9: Make this method into a PURE_VIRTUAL
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return const_cast<UClothingSimulationFactory*>(this)->SupportsRuntimeInteraction();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 	UE_DEPRECATED(5.7, "Use const version instead.")
 	virtual bool SupportsRuntimeInteraction()
 	{
-		return static_cast<const UClothingSimulationFactory*>(this)->SupportsRuntimeInteraction();
+		return false;
 	}
 
 	// Creates the runtime interactor object for a clothing simulation. This object will

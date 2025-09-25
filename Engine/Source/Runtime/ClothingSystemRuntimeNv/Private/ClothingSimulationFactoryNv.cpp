@@ -7,12 +7,12 @@
 // Legacy support allowing the loading of older classes that may still reference old NvCloth simulation
 // classes. These are no longer expected to work but should still load so the references can be safely changed.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-IClothingSimulation* UClothingSimulationFactoryNv::CreateSimulation()
+IClothingSimulationInterface* UClothingSimulationFactoryNv::CreateSimulation() const
 {
 	return nullptr;
 }
 
-void UClothingSimulationFactoryNv::DestroySimulation(IClothingSimulation* InSimulation)
+void UClothingSimulationFactoryNv::DestroySimulation(IClothingSimulationInterface* InSimulation) const
 {
 }
 
@@ -23,7 +23,7 @@ bool UClothingSimulationFactoryNv::SupportsAsset(const UClothingAssetBase* InAss
 
 bool UClothingSimulationFactoryNv::SupportsRuntimeInteraction() const
 {
-	return true;
+	return false;
 }
 
 UClothingSimulationInteractor* UClothingSimulationFactoryNv::CreateInteractor()

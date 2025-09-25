@@ -9,13 +9,14 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosClothingSimulationFactory)
 
-IClothingSimulation* UChaosClothingSimulationFactory::CreateSimulation()
+IClothingSimulationInterface* UChaosClothingSimulationFactory::CreateSimulation() const
 {
-	IClothingSimulation* Simulation = new Chaos::FClothingSimulation();
-	return Simulation;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.7, "Use IClothingSimulationInterface instead.")
+	return new Chaos::FClothingSimulation();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
-void UChaosClothingSimulationFactory::DestroySimulation(IClothingSimulation* InSimulation)
+void UChaosClothingSimulationFactory::DestroySimulation(IClothingSimulationInterface* InSimulation) const
 {
 	delete InSimulation;
 }

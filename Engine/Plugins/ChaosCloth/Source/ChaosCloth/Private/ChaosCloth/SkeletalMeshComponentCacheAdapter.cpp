@@ -91,7 +91,9 @@ namespace Chaos
 						// TODO: Manage multiple solvers and solver types as to process all instances
 						if (ClothingSimulationInstance.GetClothingSimulationFactory()->GetClass() == UChaosClothingSimulationFactory::StaticClass())
 						{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.7, "Use IClothingSimulationInterface instead.")
 							return StaticCast<FClothingSimulation*>(ClothingSimulationInstance.GetClothingSimulation())->Solver.Get();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						}
 					}
 				}
