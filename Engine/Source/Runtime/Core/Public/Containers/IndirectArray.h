@@ -76,7 +76,7 @@ public:
 	}
 
 	/**
-	 * Returns true if the array is empty and contains no elements. 
+	 * Returns true if the array is empty and contains no elements.
 	 *
 	 * @returns True if the array is empty.
 	 * @see Num
@@ -116,7 +116,7 @@ public:
 		return (const T**)Array.GetData();
 	}
 
-	/** 
+	/**
 	 * Helper function returning the size of the inner type.
 	 *
 	 * @returns Size in bytes of array type.
@@ -251,7 +251,7 @@ public:
 	 * @param AllowShrinking (Optional) Tells if this call can shrink array if
 	 *                        suitable after remove. Default is yes.
 	 */
-	void RemoveAt(int32 Index, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
+	void RemoveAt(int32 Index, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<Allocator>())
 	{
 		check(Index >= 0);
 		check(Index < Array.Num());
@@ -269,7 +269,7 @@ public:
 	 * @param AllowShrinking (Optional) Tells if this call can shrink array if
 	 *                        suitable after remove. Default is yes.
 	 */
-	void RemoveAt(int32 Index, int32 Count, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
+	void RemoveAt(int32 Index, int32 Count, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<Allocator>())
 	{
 		check(Index >= 0);
 		check(Index <= Array.Num());
@@ -299,7 +299,7 @@ public:
 	 * @param AllowShrinking (Optional) Tells if this call can shrink array if
 	 *                        suitable after remove. Default is yes.
 	 */
-	void RemoveAtSwap(int32 Index, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
+	void RemoveAtSwap(int32 Index, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<Allocator>())
 	{
 		check(Index >= 0);
 		check(Index < Array.Num());
@@ -320,7 +320,7 @@ public:
 	 * @param AllowShrinking (Optional) Tells if this call can shrink array if
 	 *                        suitable after remove. Default is yes.
 	 */
-	void RemoveAtSwap(int32 Index, int32 Count, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
+	void RemoveAtSwap(int32 Index, int32 Count, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<Allocator>())
 	{
 		check(Index >= 0);
 		check(Index <= Array.Num());
@@ -410,8 +410,8 @@ public:
 		return Array.IsValidIndex(Index);
 	}
 
-	/** 
-	 * Helper function to return the amount of memory allocated by this container 
+	/**
+	 * Helper function to return the amount of memory allocated by this container
 	 *
 	 * @returns Number of bytes allocated by this container.
 	 */
