@@ -6,7 +6,7 @@
 
 namespace FBlackboard
 {
-	const FName KeySelf = TEXT("SelfActor");
+	extern AIMODULE_API const FName KeySelf;
 
 #ifdef AI_BLACKBOARD_KEY_SIZE_8
 	// this is the legacy BB key size. Add AI_BLACKBOARD_KEY_SIZE_8 to your *.target.cs to enable it.
