@@ -209,6 +209,10 @@ void UPCGSubsystem::Deinitialize()
 
 	ActorAndComponentMapping->Deinitialize();
 
+#if WITH_EDITOR
+	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
+#endif
+
 	Super::Deinitialize();
 }
 
@@ -238,6 +242,10 @@ void UPCGSubsystem::PostInitialize()
 	// Initialize runtime generation scheduler
 	check(!RuntimeGenScheduler);
 	RuntimeGenScheduler = new FPCGRuntimeGenScheduler(GetWorld(), ActorAndComponentMapping.Get());
+
+#if WITH_EDITOR
+	FCoreUObjectDelegates::OnObjectsReplaced.AddUObject(this, &UPCGSubsystem::OnObjectsReplaced);
+#endif
 }
 
 UPCGSubsystem* UPCGSubsystem::GetInstance(UWorld* World)
@@ -1895,6 +1903,14 @@ void UPCGSubsystem::UpdateMappingPCGComponentPartitionActor(UPCGComponent* InCom
 void UPCGSubsystem::SetChainedDispatchToLocalComponents(bool bInChainedDispatch)
 {
 	ActorAndComponentMapping->SetChainedDispatchToLocalComponents(bInChainedDispatch);
+}
+
+void UPCGSubsystem::OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNewInstances)
+{
+	if (RuntimeGenScheduler)
+	{
+		RuntimeGenScheduler->OnObjectsReplaced(InOldToNewInstances);
+	}
 }
 
 void UPCGSubsystem::OnPCGGraphCancelled(UPCGComponent* InComponent)

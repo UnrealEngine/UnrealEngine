@@ -82,6 +82,10 @@ public:
 	/** Destroy all runtime gen partition actors (both generated and pooled). Executed in next tick. */
 	void FlushAllGeneratedActors() { bActorFlushRequested = true; }
 
+#if WITH_EDITOR
+	void OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNewInstances);
+#endif
+
 protected:
 	// Grid size, grid coords, original component, local componnent
 	struct FGridGenerationKey
