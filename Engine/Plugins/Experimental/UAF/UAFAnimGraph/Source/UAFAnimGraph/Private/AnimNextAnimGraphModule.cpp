@@ -23,7 +23,10 @@
 #include "Traits/NotifyDispatcherTraitData.h"
 #include "Traits/SequencePlayer.h"
 #include "Factory/AnimNextFactoryParams.h"
+#include "Factory/SystemFactory.h"
+#include "Factory/UAFSystemFactoryParams.h"
 #include "Injection/InjectionSiteTrait.h"
+#include "Native/UAFSimplePrePhysicsGraphComponent.h"
 #include "Traits/BlendSmoother.h"
 #include "Traits/BlendStackTrait.h"
 
@@ -76,7 +79,58 @@ void FAnimNextAnimGraphModule::StartupModule()
 	FNodeTemplateRegistry::Init();
 	FAnimGraphFactory::Init();
 
-	// Register asset class -> graph factory mappings
+	RegisterGraphFactories();
+	RegisterSystemFactories();
+
+#if WITH_ANIMNEXT_CONSOLE_COMMANDS
+	if (!IsRunningCommandlet())
+	{
+		ConsoleCommands.Add(IConsoleManager::Get().RegisterConsoleCommand(
+			TEXT("UAF.ListNodeTemplates"),
+			TEXT("Dumps statistics about node templates to the log."),
+			FConsoleCommandWithArgsDelegate::CreateRaw(this, &FAnimNextAnimGraphModule::ListNodeTemplates),
+			ECVF_Default
+		));
+		ConsoleCommands.Add(IConsoleManager::Get().RegisterConsoleCommand(
+			TEXT("UAF.Systems"),
+			TEXT("Dumps statistics about systems to the log."),
+			FConsoleCommandWithArgsDelegate::CreateRaw(this, &FAnimNextAnimGraphModule::ListAnimationGraphs),
+			ECVF_Default
+		));
+	}
+#endif
+}
+
+void FAnimNextAnimGraphModule::ShutdownModule()
+{
+#if WITH_ANIMNEXT_CONSOLE_COMMANDS
+	for (IConsoleObject* Cmd : ConsoleCommands)
+	{
+		IConsoleManager::Get().UnregisterConsoleObject(Cmd);
+	}
+	ConsoleCommands.Empty();
+#endif
+
+	FAnimGraphFactory::Destroy();
+	FNodeTemplateRegistry::Destroy();
+	FTraitInterfaceRegistry::Destroy();
+	FTraitRegistry::Destroy();
+
+	LoadedGraphs.Reset();
+}
+
+void FAnimNextAnimGraphModule::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Collector.AddReferencedObjects(LoadedGraphs);
+}
+
+FString FAnimNextAnimGraphModule::GetReferencerName() const
+{
+	return TEXT("AnimNextAnimGraphModule");
+}
+
+void FAnimNextAnimGraphModule::RegisterGraphFactories()
+{
 	{
 		// Register default graph host
 		FAnimNextFactoryParams Params;
@@ -138,52 +192,83 @@ void FAnimNextAnimGraphModule::StartupModule()
 				}));
 			});
 	}
+}
 
-#if WITH_ANIMNEXT_CONSOLE_COMMANDS
-	if (!IsRunningCommandlet())
+void FAnimNextAnimGraphModule::RegisterSystemFactories()
+{
 	{
-		ConsoleCommands.Add(IConsoleManager::Get().RegisterConsoleCommand(
-			TEXT("UAF.ListNodeTemplates"),
-			TEXT("Dumps statistics about node templates to the log."),
-			FConsoleCommandWithArgsDelegate::CreateRaw(this, &FAnimNextAnimGraphModule::ListNodeTemplates),
-			ECVF_Default
-		));
-		ConsoleCommands.Add(IConsoleManager::Get().RegisterConsoleCommand(
-			TEXT("UAF.Systems"),
-			TEXT("Dumps statistics about systems to the log."),
-			FConsoleCommandWithArgsDelegate::CreateRaw(this, &FAnimNextAnimGraphModule::ListAnimationGraphs),
-			ECVF_Default
-		));
-	}
-#endif
-}
+		// Register default graph host
+		FUAFSystemFactoryParams Params;
+		Params.AddComponent<FUAFSimplePrePhysicsGraphComponent>();
+		Params.AddPublicVariablesStruct<FInjectionSiteTraitData>();
 
-void FAnimNextAnimGraphModule::ShutdownModule()
-{
-#if WITH_ANIMNEXT_CONSOLE_COMMANDS
-	for (IConsoleObject* Cmd : ConsoleCommands)
+		FSystemFactory::RegisterDefaultParamsForClass(
+			UAnimNextAnimationGraph::StaticClass(),
+			MoveTemp(Params),
+			[](const FSystemFactoryParamsInitializerContext& InContext)
+			{
+				ensure(InContext.AccessVariablesStruct<FInjectionSiteTraitData>([&InContext](FInjectionSiteTraitData& InStruct)
+				{
+					InStruct.Graph.Asset = CastChecked<UAnimNextAnimationGraph>(InContext.GetObject());
+				}));
+			});
+	}
+
 	{
-		IConsoleManager::Get().UnregisterConsoleObject(Cmd);
+		// Register UAnimSequence 'player'
+		FUAFSystemFactoryParams Params;
+		Params.AddComponent<FUAFSimplePrePhysicsGraphComponent>();
+		Params.AddPublicVariablesStruct<FInjectionSiteTraitData>();
+		Params.AddPublicVariablesStruct<FSequencePlayerData>();
+
+		FSystemFactory::RegisterDefaultParamsForClass(
+			UAnimSequence::StaticClass(),
+			MoveTemp(Params),
+			[](const FSystemFactoryParamsInitializerContext& InContext)
+			{
+				ensure(InContext.AccessVariablesStruct<FInjectionSiteTraitData>([&InContext](FInjectionSiteTraitData& InStruct)
+				{
+					InStruct.Graph.Asset = CastChecked<UAnimSequence>(InContext.GetObject());
+				}));
+
+				ensure(InContext.AccessVariablesStruct<FSequencePlayerData>([&InContext](FSequencePlayerData& InStruct)
+				{
+					InStruct.AnimSequence = CastChecked<UAnimSequence>(InContext.GetObject());
+					if (InStruct.AnimSequence)
+					{
+						InStruct.bLoop = InStruct.AnimSequence->bLoop;
+					}
+				}));
+			});
 	}
-	ConsoleCommands.Empty();
-#endif
 
-	FAnimGraphFactory::Destroy();
-	FNodeTemplateRegistry::Destroy();
-	FTraitInterfaceRegistry::Destroy();
-	FTraitRegistry::Destroy();
+	{
+		// Register UBlendSpace 'player'
+		FUAFSystemFactoryParams Params;
+		Params.AddComponent<FUAFSimplePrePhysicsGraphComponent>();
+		Params.AddPublicVariablesStruct<FInjectionSiteTraitData>();
+		Params.AddPublicVariablesStruct<FBlendSpacePlayerData>();
 
-	LoadedGraphs.Reset();
-}
+		FSystemFactory::RegisterDefaultParamsForClass(
+			UBlendSpace::StaticClass(),
+			MoveTemp(Params),
+			[](const FSystemFactoryParamsInitializerContext& InContext)
+			{
+				ensure(InContext.AccessVariablesStruct<FInjectionSiteTraitData>([&InContext](FInjectionSiteTraitData& InStruct)
+				{
+					InStruct.Graph.Asset = CastChecked<UBlendSpace>(InContext.GetObject());
+				}));
 
-void FAnimNextAnimGraphModule::AddReferencedObjects(FReferenceCollector& Collector)
-{
-	Collector.AddReferencedObjects(LoadedGraphs);
-}
-
-FString FAnimNextAnimGraphModule::GetReferencerName() const
-{
-	return TEXT("AnimNextAnimGraphModule");
+				ensure(InContext.AccessVariablesStruct<FBlendSpacePlayerData>([&InContext](FBlendSpacePlayerData& InStruct)
+				{
+					InStruct.BlendSpace = CastChecked<UBlendSpace>(InContext.GetObject());
+					if (InStruct.BlendSpace)
+					{
+						InStruct.bLoop = InStruct.BlendSpace->bLoop;
+					}
+				}));
+			});
+	}
 }
 
 #if WITH_ANIMNEXT_CONSOLE_COMMANDS

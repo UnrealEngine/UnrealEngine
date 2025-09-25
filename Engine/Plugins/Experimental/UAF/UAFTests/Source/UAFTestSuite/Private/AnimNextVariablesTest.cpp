@@ -21,6 +21,7 @@
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Variables/AnimNextUniversalObjectLocatorBindingData.h"
 #include "Module/AnimNextModuleInstance.h"
+#include "Script/UAFRigVMComponent.h"
 
 // AnimNext Parameters Tests
 
@@ -438,17 +439,15 @@ bool FVariables_UOLBindings::RunTest(const FString& InParameters)
 		Messages.Add(Message);
 	});
 	Asset->GetRigVMExtendedExecuteContext().SetRuntimeSettings(RuntimeSettings);
-	
-	FAnimNextExecuteContext& AnimNextContext = Asset->GetRigVMExtendedExecuteContext().GetPublicDataSafe<FAnimNextExecuteContext>();
-	FAnimNextModuleInstance Instance(Asset, NewObject<UAnimNextComponent>(), nullptr, EAnimNextModuleInitMethod::None);
-	FAnimNextModuleContextData ContextData(&Instance);
-	FScopedExecuteContextData ContextDataScope(AnimNextContext, ContextData);
+
+	FAnimNextModuleInstance Instance(Asset, NewObject<UAnimNextComponent>(), EAnimNextModuleInitMethod::None);
+	FUAFRigVMComponent& RigVMComponent = Instance.GetComponent<FUAFRigVMComponent>();
 
 	// Execute bindings to fetch data
-	Asset->GetVM()->ExecuteVM(Asset->GetRigVMExtendedExecuteContext(), FRigUnit_AnimNextExecuteBindings_GT::EventName);
+	RigVMComponent.CallEventByName(FAnimNextModuleContextData(Instance, FRigUnit_AnimNextExecuteBindings_GT::EventName, 0.0f));
 
 	// Run PrePhysics event to print messages
-	Asset->GetVM()->ExecuteVM(Asset->GetRigVMExtendedExecuteContext(), FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName);
+	RigVMComponent.CallEventByName(FAnimNextModuleContextData(Instance, FRigUnit_AnimNextPrePhysicsEvent::DefaultEventName, 0.0f));
 
 	UE_RETURN_ON_ERROR(Messages.Num() == 3, TEXT("unexpected number of messages"));
 	UE_RETURN_ON_ERROR(Messages[0] == TEXT("Result = 23"), TEXT("unexpected result message"));
@@ -515,8 +514,7 @@ bool FVariables_Shared::RunTest(const FString& InParameters)
 	UAnimNextSharedVariablesEntry* Entry = EditorData->AddSharedVariablesStruct(FAnimNextParamTypeTestStruct::StaticStruct());
 	UE_RETURN_ON_ERROR(Entry != nullptr, "FVariables_Shared -> Could not add shared variables struct.");
 
-	FAnimNextModuleInstance Instance(Asset, NewObject<UAnimNextComponent>(), nullptr, EAnimNextModuleInitMethod::None);
-	Instance.Initialize();
+	FAnimNextModuleInstance Instance(Asset, EAnimNextModuleInitMethod::None);
 
 	Private::FTestReadWrite::Test<bool>(*this, Instance, TEXT("bBool"), true);
 	Private::FTestReadWrite::Test<bool>(*this, Instance, TEXT("bBitfield0"), true);

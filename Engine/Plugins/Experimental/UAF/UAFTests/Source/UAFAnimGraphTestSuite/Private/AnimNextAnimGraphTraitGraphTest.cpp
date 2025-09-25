@@ -25,7 +25,7 @@
 #include "RigVMFunctions/Math/RigVMFunction_MathFloat.h"
 #include "AnimNextTraitStackUnitNode.h"
 #include "AnimGraphUncookedOnlyUtils.h"
-#include "UAFRigVMComponent.h"
+#include "Script/UAFRigVMComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextAnimGraphTraitGraphTest)
 

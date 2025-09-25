@@ -28,6 +28,33 @@ private:
 	static inline uint32 SerialNumber = 0;
 
 public:
+	// Retrieve the next handle that the pool will allocate when calling Emplace
+	// Handle is potentially invalid once Emplace/Release is called
+	TPoolHandle<ElementType> NextHandle() const
+	{
+		uint32 NextSerialNumber = SerialNumber;
+		NextSerialNumber++;
+		if(NextSerialNumber == 0)
+		{
+			// Serial number wrapped, we cant have any allocated entries or we could have duplicate handles
+			check(Entries.Num() == 0);
+			// Skip zero serial number as this is taken to mean 'invalid'
+			NextSerialNumber++;
+		}
+
+		TPoolHandle<ElementType> Handle;
+		Handle.SerialNumber = NextSerialNumber;
+		if(HeadFreeIndex != MAX_uint32)
+		{
+			Handle.Index = HeadFreeIndex;
+		}
+		else
+		{
+			Handle.Index = Entries.Num();
+		}
+		return Handle;
+	}
+
 	template<typename... ArgsType>
 	TPoolHandle<ElementType> Emplace(ArgsType&&... InArgs)
 	{

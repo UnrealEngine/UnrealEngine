@@ -5,19 +5,17 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextModuleContextData)
 
-FAnimNextModuleContextData::FAnimNextModuleContextData(FAnimNextModuleInstance* InModuleInstance)
-	: ModuleInstance(InModuleInstance)
-	, Instance(InModuleInstance)
-{
-}
-
-FAnimNextModuleContextData::FAnimNextModuleContextData(FAnimNextModuleInstance* InModuleInstance, const FUAFAssetInstance* InInstance)
-	: ModuleInstance(InModuleInstance)
-	, Instance(InInstance)
+FAnimNextModuleContextData::FAnimNextModuleContextData(FAnimNextModuleInstance& InInstance, FName InEventName, float InDeltaTime)
+	: FUAFAssetContextData(InInstance, InEventName, InDeltaTime)
 {
 }
 
 UObject* FAnimNextModuleContextData::GetObject() const
 {
-	return ModuleInstance ? ModuleInstance->GetObject() : nullptr;
+	return GetInstance().As<FAnimNextModuleInstance>().GetObject();
+}
+
+FAnimNextModuleInstance& FAnimNextModuleContextData::GetModuleInstance() const
+{
+	return GetInstance().As<FAnimNextModuleInstance>();
 }

@@ -10,7 +10,6 @@
 #include "Module/ModuleTickFunction.h"
 #include "TraitCore/TraitEvent.h"
 #include "TraitCore/TraitEventList.h"
-#include "Module/ModuleHandle.h"
 #include "Module/UAFModuleInstanceComponent.h"
 #include "StructUtils/InstancedStruct.h"
 #include "Module/AnimNextModuleInitMethod.h"
@@ -25,6 +24,7 @@ struct FRigUnit_AnimNextInitializeEvent;
 struct FRigUnit_CopyModuleProxyVariables;
 struct FAnimNextNotifyDispatcherComponent;
 struct FAnimNextGraphInstance;
+struct FUAFSystemFactoryParams;
 
 namespace UE::UAF
 {
@@ -54,10 +54,24 @@ struct FAnimNextModuleInstance : public FUAFAssetInstance
 	GENERATED_BODY()
 
 	FAnimNextModuleInstance();
+
+	// Standalone constructor
 	UAF_API FAnimNextModuleInstance(
-		UAnimNextModule* InModule,
+		const UObject* InAsset,
+		EAnimNextModuleInitMethod InInitMethod);
+
+	// Standalone constructor, UObject host
+	UAF_API FAnimNextModuleInstance(
+		const UObject* InAsset,
+		UObject* InObject,
+		EAnimNextModuleInitMethod InInitMethod);
+
+	// Pooled constructor
+	UAF_API FAnimNextModuleInstance(
+		const UObject* InAsset,
 		UObject* InObject,
 		UE::UAF::TPool<FAnimNextModuleInstance>* InPool,
+		UE::UAF::FModuleHandle InHandle,
 		EAnimNextModuleInitMethod InInitMethod);
 	UAF_API ~FAnimNextModuleInstance();
 
@@ -99,8 +113,11 @@ struct FAnimNextModuleInstance : public FUAFAssetInstance
 	// Find the first 'user' tick function
 	UAF_API UE::UAF::FModuleEventTickFunction* FindFirstUserTickFunction();
 
-	// Run the specified RigVM event
-	UAF_API void RunRigVMEvent(FName InEventName, float InDeltaTime);
+	// Run the specified script event using a module context
+	UAF_API void RunScriptEvent(const UE::UAF::FScriptEvent& InEvent, float InDeltaTime);
+
+	// Run the specified script event using a module context, using name lookup alone (slower)
+	UAF_API void RunScriptEventByName(FName InEventName, float InDeltaTime);
 
 	// Get the world type that this module was instantiated within
 	EWorldType::Type GetWorldType() const { return WorldType; }
@@ -125,7 +142,7 @@ struct FAnimNextModuleInstance : public FUAFAssetInstance
 
 private:
 	// Setup the entry
-	UAF_API void Initialize();
+	UAF_API void Initialize(const FUAFSystemFactoryParams& InFactoryParams);
 
 	// Clear data that binds the schedule to a runtime (e.g. tick functions) and any instance data
 	void ResetBindingsAndInstanceData();
@@ -272,6 +289,7 @@ struct TStructOpsTypeTraits<FAnimNextModuleInstance> : public TStructOpsTypeTrai
 		WithCopy = false
 	};
 };
+
 
 #if ANIMNEXT_TRACE_ENABLED
 #define TRACE_ANIMNEXT_MODULE(ModuleInstance) ModuleInstance.Trace();

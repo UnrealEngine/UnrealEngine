@@ -110,7 +110,7 @@ protected:
 #endif
 
 	// Register a handle to the subsystem
-	UE_API void RegisterHandle(UE::UAF::FModuleHandle& InOutHandle, UAnimNextModule* InModule, UObject* InObject, EAnimNextModuleInitMethod InitMethod);
+	UE_API void RegisterHandle(UE::UAF::FModuleHandle& InOutHandle, const UObject* InAsset, UObject* InObject, EAnimNextModuleInitMethod InitMethod);
 
 	// Unregister a handle from the subsystem
 	UE_API void UnregisterHandle(UE::UAF::FModuleHandle& InOutHandle);

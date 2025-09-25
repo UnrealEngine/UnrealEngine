@@ -1,0 +1,101 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "UAFSystemBuilder.h"
+#include "InstanceTask.h"
+#include "InstanceTaskContext.h"
+#include "UAFAssetInstanceComponent.h"
+#include "UAFSimpleSystemBuilder.h"
+#include "UAFSystemFactoryParams.generated.h"
+
+#define UE_API UAF_API
+
+namespace UE::UAF
+{
+	struct FSystemFactory;
+}
+
+// Set of parameters that describe a way of generating & initializing a UAF system
+USTRUCT(BlueprintType)
+struct FUAFSystemFactoryParams
+{
+	GENERATED_BODY()
+
+	FUAFSystemFactoryParams() = default;
+
+	// Whether these params are valid for application
+	bool IsValid() const
+	{
+		return Builder.IsValid();
+	}
+
+	// Add a public variables struct to these params. This will act as part of the public API of the system.
+	// If a struct already exists of this type then its values be overriden by virtue of the initializer running later
+	// Returns self for chaining.
+	template<typename StructType>
+	FUAFSystemFactoryParams& AddPublicVariablesStruct()
+	{
+		FInstancedStruct InstancedStruct(TBaseStructure<StructType>::Get());
+		Builder.AddVariablesInstancedStruct(MoveTemp(InstancedStruct));
+		return *this;
+	}
+
+	// Add a public variables struct to these params. This will act as part of the public API of the system.
+	// If a struct already exists of this type then its values be overriden by virtue of the initializer running later
+	// Returns self for chaining.
+	template<typename StructType>
+	FUAFSystemFactoryParams& AddPublicVariablesStruct(const StructType& InStruct)
+	{
+		Builder.AddVariablesStructView(InStruct);
+		return *this;
+	}
+
+	template<typename ComponentType>
+	FUAFSystemFactoryParams& AddComponent()
+	{
+		static_assert(std::is_base_of_v<FUAFAssetInstanceComponent,  ComponentType>, "Components must derive from FUAFAssetInstanceComponent");
+		TInstancedStruct<FUAFAssetInstanceComponent> InstancedStruct(TBaseStructure<ComponentType>::Get());
+		Builder.AddComponentInstancedStruct(MoveTemp(InstancedStruct));
+		return *this;
+	}
+
+	template<typename ComponentType>
+	FUAFSystemFactoryParams& AddComponent(const ComponentType& InStruct)
+	{
+		static_assert(std::is_base_of_v<FUAFAssetInstanceComponent,  ComponentType>, "Components must derive from FUAFAssetInstanceComponent");
+		Builder.AddComponentStructView(InStruct);
+		return *this;
+	}
+
+	// Get the builder that these params hold
+	const UE::UAF::ISystemBuilder& GetBuilder() const
+	{
+		return Builder;
+	}
+
+	// Add an initialize task used to set up an instance when these params are applied
+	FUAFSystemFactoryParams& AddInitializeTask(UE::UAF::FInstanceTask&& InTask)
+	{
+		InitializeTasks.Add(MoveTemp(InTask));
+		return *this;
+	}
+
+	// Apply these params to the supplied instance.
+	UE_API void InitializeInstance(FUAFAssetInstance& InInstance) const;
+
+	// Clear these parameters back to empty
+	UE_API void Reset();
+
+private:
+	friend UE::UAF::FSystemFactory;
+
+	// Method used to create a system
+	UPROPERTY(EditAnywhere, Category = Parameters)
+	FUAFSimpleSystemBuilder Builder;
+
+	// Tasks to run on the factory-generated system instance via InitializeInstance, used for initial setup of variables etc.
+	TArray<UE::UAF::FInstanceTask> InitializeTasks;
+};
+
+#undef UE_API

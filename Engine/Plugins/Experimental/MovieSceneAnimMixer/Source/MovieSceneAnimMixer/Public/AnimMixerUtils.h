@@ -2,6 +2,7 @@
 
 #pragma once
 #include "Component/AnimNextComponent.h"
+#include "Module/AnimNextModule.h"
 
 struct FAnimMixerUtils
 {
@@ -26,7 +27,7 @@ struct FAnimMixerUtils
 	{
 		if (InComponent)
 		{
-			InComponent->SetModule(InModule);
+			InComponent->SetAsset(InModule);
 		}
 	}
 
@@ -37,7 +38,7 @@ struct FAnimMixerUtils
 
 	static TObjectPtr<UAnimNextModule> GetUAFModule(UAnimNextComponent* InComponent)
 	{
-		return InComponent ? InComponent->Module : nullptr;
+		return InComponent ? Cast<UAnimNextModule>(InComponent->Asset) : nullptr;
 	}
 	
 };

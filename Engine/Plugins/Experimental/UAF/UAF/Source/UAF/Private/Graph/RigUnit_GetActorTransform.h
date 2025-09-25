@@ -15,13 +15,15 @@ USTRUCT()
 struct FAnimNextActorTransformComponent : public FUAFModuleInstanceComponent
 {
 	GENERATED_BODY()
+	DECLARE_UAF_ASSET_INSTANCE_COMPONENT()
 
-	FAnimNextActorTransformComponent();
-	
 	// Get the transform of the actor we are bound to
 	const FTransform& GetActorTransform() const { return ActorTransform; }
 
 private:
+	// FUAFAssetInstanceComponent interface
+	virtual void OnBindToInstance() override;
+
 	// Cached actor transform
 	FTransform ActorTransform = FTransform::Identity;
 };

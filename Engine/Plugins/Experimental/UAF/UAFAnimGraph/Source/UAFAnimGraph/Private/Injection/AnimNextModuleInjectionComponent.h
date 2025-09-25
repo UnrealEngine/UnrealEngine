@@ -8,6 +8,8 @@
 #include "UObject/GCObject.h"
 #include "AnimNextModuleInjectionComponent.generated.h"
 
+#define UE_API UAFANIMGRAPH_API
+
 namespace UE::UAF
 {
 	struct FInjection_InjectEvent;
@@ -20,8 +22,7 @@ USTRUCT()
 struct FAnimNextModuleInjectionComponent : public FUAFModuleInstanceComponent
 {
 	GENERATED_BODY()
-
-	FAnimNextModuleInjectionComponent();
+	DECLARE_UAF_ASSET_INSTANCE_COMPONENT()
 
 	// Get the cached injection info for our module 
 	const UE::UAF::FInjectionInfo& GetInjectionInfo() const { return InjectionInfo; }
@@ -40,6 +41,9 @@ private:
 	uint32 IncrementSerialNumber();
 
 private:
+	// FUAFAssetInstanceComponent interface
+	virtual void OnBindToInstance() override;
+
 	// Info for injection
 	UE::UAF::FInjectionInfo InjectionInfo;
 
@@ -72,3 +76,5 @@ struct TStructOpsTypeTraits<FAnimNextModuleInjectionComponent> : public TStructO
 		WithAddStructReferencedObjects = true,
 	};
 };
+
+#undef UE_API

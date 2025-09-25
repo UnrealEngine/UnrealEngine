@@ -65,8 +65,14 @@ TSharedPtr<FAnimNextGraphInstance> UAnimNextAnimationGraph::AllocateInstance(con
 	// If we have a parent graph, use its root since we share the same root, otherwise if we have no parent, we are the root
 	InstanceImpl->RootGraphInstance = InParams.ParentGraphInstance != nullptr ? InParams.ParentGraphInstance->GetRootGraphInstance() : InstanceImpl.Get();
 
+	// Copy any built-in components from the asset
+	InstanceImpl->CopyDefaultComponents();
+
 	// Set up variable's data
 	InstanceImpl->InitializeVariables(InParams.Overrides);
+
+	// Bind components now variables are set up
+	InstanceImpl->BindDefaultComponents();
 
 	{
 		UE::UAF::FExecutionContext Context(*InstanceImpl.Get());

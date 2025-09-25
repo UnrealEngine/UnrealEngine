@@ -25,6 +25,12 @@ class FAnimNextAnimGraphModule : public IModuleInterface, public FGCObject
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override;
 
+	// Register asset class -> graph factory mappings
+	void RegisterGraphFactories();
+
+	// Register asset class -> system factory mappings
+	void RegisterSystemFactories();
+
 	friend UAnimNextAnimGraphSettings;
 	
 	// References to loaded default graphs to prevent GC.

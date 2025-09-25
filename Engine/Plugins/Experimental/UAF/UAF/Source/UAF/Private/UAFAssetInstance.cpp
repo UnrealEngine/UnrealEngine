@@ -8,6 +8,8 @@
 #include "Variables/VariableOverrides.h"
 #include "Variables/VariableOverridesCollection.h"
 #include "UAFAssetInstanceComponent.h"
+#include "Script/UAFScriptComponent.h"
+#include "Module/AnimNextModuleInstance.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(UAFAssetInstance)
 
@@ -23,15 +25,33 @@ void FUAFAssetInstance::MigrateVariables()
 }
 #endif
 
+void FUAFAssetInstance::CopyDefaultComponents()
+{
+	Components = GetAsset<UAnimNextRigVMAsset>()->Components;
+}
+
+void FUAFAssetInstance::BindDefaultComponents()
+{
+	Components = GetAsset<UAnimNextRigVMAsset>()->Components;
+	for (TInstancedStruct<FUAFAssetInstanceComponent>& InstancedStruct : Components)
+	{
+		FUAFAssetInstanceComponent& Component = InstancedStruct.GetMutable<FUAFAssetInstanceComponent>();
+		Component.Instance = this;
+		Component.OnBindToInstance();
+	}
+}
 
 void FUAFAssetInstance::ReleaseComponents()
 {
-	ComponentMap.Empty();
-	CachedRigVMComponent = nullptr;
+	Components.Empty();
 }
 
-FUAFAssetInstance::FUAFAssetInstance()
+
+
+FUAFAssetInstance::FUAFAssetInstance(UScriptStruct* InScriptStruct)
+	: ScriptStruct(InScriptStruct)
 {
+	check(ScriptStruct != nullptr);
 #if ANIMNEXT_TRACE_ENABLED
 	UniqueId = FObjectTrace::AllocateInstanceId();
 #endif
@@ -87,11 +107,26 @@ FUAFAssetInstanceComponent* FUAFAssetInstance::TryGetComponent(const UScriptStru
 {
 	checkf(InStruct->IsChildOf<FUAFAssetInstanceComponent>(), TEXT("ComponentType type must derive from FUAFAssetInstanceComponent"));
 
-	const int32 ComponentStructHash = GetTypeHash(InStruct);
-
-	if (TInstancedStruct<FUAFAssetInstanceComponent>* InstanceComponent = ComponentMap.FindByHash(ComponentStructHash, InStruct))
+	for (TInstancedStruct<FUAFAssetInstanceComponent>& Component : Components)
 	{
-		return InstanceComponent->GetMutablePtr<FUAFAssetInstanceComponent>();
+		if(Component.GetScriptStruct()->IsChildOf(InStruct))
+		{
+			return Component.GetMutablePtr<FUAFAssetInstanceComponent>();
+		}
 	}
+
+	return nullptr;
+}
+
+FAnimNextModuleInstance* FUAFAssetInstance::GetRootInstance()
+{
+	for (FUAFAssetInstance* CurrentHost = this; CurrentHost != nullptr; CurrentHost = CurrentHost->HostInstance)
+	{
+		if (CurrentHost->HostInstance == nullptr)
+		{
+			return CurrentHost->AsPtr<FAnimNextModuleInstance>();
+		}
+	}
+
 	return nullptr;
 }

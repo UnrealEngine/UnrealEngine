@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RigUnit_AnimNextWriteSkeletalMeshComponentPose.h"
+#include "Graph/RigUnit_AnimNextWriteSkeletalMeshComponentPose.h"
 
 #include "AnimationRuntime.h"
 #include "Animation/NamedValueArray.h"

@@ -47,6 +47,9 @@ class UAnimNextComponent : public UActorComponent
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
+	// UObject interface
+	virtual void Serialize(FArchive& Ar) override;
+
 public:
 	// Sets a module variable's value.
 	// @param    Name     The name of the variable to set
@@ -193,10 +196,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "UAF", meta=(DisplayName = "Get Module Handle"))
 	UAF_API FAnimNextModuleHandle BlueprintGetModuleHandle() const;
 
-	UAF_API TObjectPtr<UAnimNextModule> GetModule() const;
+	UAF_API TObjectPtr<UObject> GetAsset() const;
 
 private:
-	UAF_API void SetModule(TObjectPtr<UAnimNextModule> InModule);
+	UAF_API void SetAsset(TObjectPtr<UObject> InAsset);
 
 	UAF_API void RegisterWithSubsystem();
 	UAF_API void UnregisterWithSubsystem();
@@ -222,9 +225,14 @@ private:
 	friend class UE::UAF::Editor::FSystemViewportController;
 	friend class UE::UAF::Editor::FAnimGraphViewportController;
 
-	// The UAF system that this component will run
-	UPROPERTY(EditAnywhere, Category="System", DisplayName="System")
-	TObjectPtr<UAnimNextModule> Module = nullptr;
+	// The asset that this component will run
+	UPROPERTY(EditAnywhere, Category="Asset", DisplayName="Asset", meta=(GetAllowedClasses="/Script/UAF.AnimNextConfig:GetAllowedAssetClasses"))
+	TObjectPtr<UObject> Asset = nullptr;
+
+#if WITH_EDITORONLY_DATA
+	UPROPERTY()
+	TObjectPtr<UAnimNextModule> Module_DEPRECATED = nullptr;
+#endif
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimNextComponentWorldSubsystem> Subsystem = nullptr;

@@ -5,7 +5,7 @@
 #include "AnimNextStateTreeContext.h"
 #include "AnimNextStateTreeSchema.h"
 #include "StateTreeExecutionContext.h"
-#include "UAFRigVMComponent.h"
+#include "Script/UAFRigVMComponent.h"
 #include "Graph/AnimNextGraphInstance.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "TraitCore/NodeInstance.h"

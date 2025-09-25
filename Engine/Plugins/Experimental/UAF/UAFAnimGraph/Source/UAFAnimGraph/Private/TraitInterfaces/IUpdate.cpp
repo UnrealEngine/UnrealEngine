@@ -551,7 +551,7 @@ namespace UE::UAF
 				// unless a property opts to always update regardless.
 				const bool bIsFrozen = Entry->TraitState.IsBlendingOut();
 				const bool bJustBecameRelevant = Entry->TraitState.IsNewlyRelevant();
-				Entry->TraitStack.SnapshotLatentProperties(bIsFrozen, bJustBecameRelevant);
+				Entry->TraitStack.SnapshotLatentProperties(DeltaTime, bIsFrozen, bJustBecameRelevant);
 
 				const bool bImplementsIUpdate = Entry->TraitStack.GetInterface(Entry->UpdateTrait);
 

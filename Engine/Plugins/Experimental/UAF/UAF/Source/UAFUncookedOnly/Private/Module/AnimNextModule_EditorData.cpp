@@ -35,7 +35,6 @@ void UAnimNextModule_EditorData::OnPreCompileAsset(FRigVMCompileSettings& InSett
 
 	UAnimNextModule* Module = FUtils::GetAsset<UAnimNextModule>(this);
 
-	Module->RequiredComponents.Empty();
 	Module->Dependencies.Empty();
 }
 
@@ -51,42 +50,6 @@ void UAnimNextModule_EditorData::OnPreCompileProcessGraphs(const FRigVMCompileSe
 	using namespace UE::UAF::UncookedOnly;
 
 	UAnimNextModule* Module = FUtils::GetAsset<UAnimNextModule>(this);
-
-	// Gather any required components from node metadata
-	for(URigVMGraph* Graph : OutCompileContext.GetMutableAllGraphs())
-	{
-		for(URigVMNode* Node : Graph->GetNodes())
-		{
-			URigVMTemplateNode* TemplateNode = Cast<URigVMTemplateNode>(Node);
-			if(TemplateNode == nullptr)
-			{
-				continue;
-			}
-
-			UScriptStruct* Struct = TemplateNode->GetScriptStruct();
-			if(Struct == nullptr)
-			{
-				continue;
-			}
-
-			static FName Metadata_RequiredComponents("RequiredComponents");
-			FString ComponentsString = Struct->GetMetaData(Metadata_RequiredComponents);
-			if(ComponentsString.Len() == 0)
-			{
-				continue;
-			}
-
-			UE::String::ParseTokens(ComponentsString, TEXT(','), [Module](FStringView InToken)
-			{
-				FString StructName(InToken);
-				UScriptStruct* ComponentStruct = FindFirstObject<UScriptStruct>(*StructName);
-				if(ComponentStruct)
-				{
-					Module->RequiredComponents.Add(ComponentStruct);
-				}
-			});
-		}
-	}
 
 	// Copy dependencies
 	Module->Dependencies = Dependencies;

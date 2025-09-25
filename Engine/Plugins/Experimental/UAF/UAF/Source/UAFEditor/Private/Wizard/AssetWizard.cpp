@@ -213,7 +213,7 @@ namespace UE::UAF::Editor
 
 				if (UAFComp && ModuleAssetPair && SkelMeshComp && SkelMeshComp->GetSkeletalMeshAsset())
 				{
-					UAFComp->SetModule(CastChecked<UAnimNextModule>(ModuleAssetPair->UserAsset.Get()));
+					UAFComp->SetAsset(CastChecked<UAnimNextModule>(ModuleAssetPair->UserAsset.Get()));
 				}
 			}
 

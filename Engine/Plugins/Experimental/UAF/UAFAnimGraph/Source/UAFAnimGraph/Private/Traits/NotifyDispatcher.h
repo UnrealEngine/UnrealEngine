@@ -25,8 +25,7 @@ USTRUCT()
 struct FAnimNextNotifyDispatcherComponent : public FUAFModuleInstanceComponent
 {
 	GENERATED_BODY()
-
-	FAnimNextNotifyDispatcherComponent();
+	DECLARE_UAF_ASSET_INSTANCE_COMPONENT()
 
 	// FUAFModuleInstanceComponent interface
 	virtual void OnTraitEvent(FAnimNextTraitEvent& Event) override;
@@ -34,6 +33,9 @@ struct FAnimNextNotifyDispatcherComponent : public FUAFModuleInstanceComponent
 
 	// Triggers a single anim notify in the dispatcher
 	void TriggerSingleAnimNotify(float InDeltaTime, UE::UAF::FNotifyQueueDispatchEvent* InDispatcher, const FAnimNotifyEventReference& EventReference);
+
+	// FUAFAssetInstanceComponent interface
+	virtual void OnBindToInstance() override;
 
 	// Notify queue to dispatch
 	UPROPERTY()

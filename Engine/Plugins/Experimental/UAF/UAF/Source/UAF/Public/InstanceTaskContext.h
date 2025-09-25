@@ -10,6 +10,7 @@ class UAnimNextSharedVariables;
 struct FUAFAssetInstance;
 struct FAnimNextVariableReference;
 struct FAnimNextFactoryParams;
+struct FUAFSystemFactoryParams;
 class UInjectionCallbackProxy;
 
 namespace UE::UAF
@@ -66,6 +67,7 @@ public:
 protected:
 	friend FInjectionSiteTrait;
 	friend ::FAnimNextFactoryParams;
+	friend ::FUAFSystemFactoryParams;
 	friend ::UInjectionCallbackProxy;
 
 	UAF_API FInstanceTaskContext(FUAFAssetInstance& InInstance);

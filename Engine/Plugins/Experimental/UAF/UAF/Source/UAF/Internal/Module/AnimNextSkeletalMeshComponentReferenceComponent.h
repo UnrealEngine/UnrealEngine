@@ -15,7 +15,12 @@ struct FAnimNextSkeletalMeshComponentReferenceComponent : public FAnimNextActorC
 	GENERATED_BODY()
 
 	UE_API FAnimNextSkeletalMeshComponentReferenceComponent();
+	
 	UE_API USkeletalMeshComponent* GetComponent() const;
+
+private:
+	// FUAFAssetInstanceComponent interface
+	virtual void OnBindToInstance() override;
 };
 
 #undef UE_API

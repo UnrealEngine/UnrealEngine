@@ -9,6 +9,10 @@
 FAnimNextSkeletalMeshComponentReferenceComponent::FAnimNextSkeletalMeshComponentReferenceComponent()
 {
 	ComponentType = USkeletalMeshComponent::StaticClass();
+}
+
+void FAnimNextSkeletalMeshComponentReferenceComponent::OnBindToInstance()
+{
 	OnInitializeHelper(StaticStruct());
 }
 

@@ -21,10 +21,13 @@ struct FUAFInstanceVariableData;
 struct FUAFInstanceVariableDataProxy;
 struct FAnimNextRigVMFunctionData;
 struct FUAFRigVMComponent;
+struct FUAFAssetInstanceComponent;
+struct FUAFRigVMSystemScriptEventsComponent;
 
 namespace UE::UAF
 {
 	struct FAnimGraphBuilderContext;
+	struct FSystemBuilderContext;
 	struct FFunctionHandle;
 	struct FModuleEventTickFunction;
 	struct FVariableOverrides;
@@ -58,12 +61,15 @@ protected:
 	friend class UAnimNextRigVMAssetEditorData;
 	friend UAnimNextAnimGraphSettings;
 	friend FUAFRigVMComponent;
+	friend FUAFRigVMSystemScriptEventsComponent;
 	friend struct UE::UAF::FModuleEventTickFunction;
 	friend struct UE::UAF::UncookedOnly::FUtils;
 	friend FUAFInstanceVariableData;
 	friend UE::UAF::FInjectionInfo;
 	friend UE::UAF::FAnimGraphBuilderContext;
+	friend UE::UAF::FSystemBuilderContext;
 	friend UE::UAF::UncookedOnly::FScopedCompileJob;
+	friend FUAFAssetInstance;
 
 	UE_API UAnimNextRigVMAsset(const FObjectInitializer& ObjectInitializer);
 
@@ -141,12 +147,16 @@ protected:
 	UPROPERTY()
 	FAnimNextVariableReference DefaultInjectionSite;
 
+	// Default components that are required for instances of this asset
+	UPROPERTY()
+	TArray<TInstancedStruct<FUAFAssetInstanceComponent>> Components;
+
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(VisibleAnywhere, Instanced, Category = "Editor Data", meta = (ShowInnerProperties))
 	TObjectPtr<UObject> EditorData;
 
 	UPROPERTY(transient)
-	EAnimNextRigVMAssetState CompilationState;
+	EAnimNextRigVMAssetState CompilationState = EAnimNextRigVMAssetState::CompiledWithSuccess;
 #endif
 };
 

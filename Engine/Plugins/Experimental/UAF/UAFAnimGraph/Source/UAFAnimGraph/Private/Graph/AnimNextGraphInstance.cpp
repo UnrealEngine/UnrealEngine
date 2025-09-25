@@ -4,7 +4,7 @@
 
 #include "AnimNextAnimGraphStats.h"
 #include "ObjectTrace.h"
-#include "UAFRigVMComponent.h"
+#include "Script/UAFRigVMComponent.h"
 #include "Graph/AnimNextAnimationGraph.h"
 #include "Graph/AnimNextGraphContextData.h"
 #include "Graph/AnimNextGraphLatentPropertiesContextData.h"
@@ -21,6 +21,7 @@
 DEFINE_STAT(STAT_AnimNext_Graph_RigVM);
 
 FAnimNextGraphInstance::FAnimNextGraphInstance()
+	: FUAFAssetInstance(StaticStruct())
 {
 }
 
@@ -128,7 +129,7 @@ void FAnimNextGraphInstance::MarkAsUpdated()
 	bHasUpdatedOnce = true;
 }
 
-void FAnimNextGraphInstance::ExecuteLatentPins(const TConstArrayView<UE::UAF::FLatentPropertyHandle>& LatentHandles, void* DestinationBasePtr, bool bIsFrozen, bool bJustBecameRelevant)
+void FAnimNextGraphInstance::ExecuteLatentPins(const TConstArrayView<UE::UAF::FLatentPropertyHandle>& LatentHandles, void* DestinationBasePtr, float DeltaTime, bool bIsFrozen, bool bJustBecameRelevant)
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Graph_RigVM);
 
@@ -137,21 +138,11 @@ void FAnimNextGraphInstance::ExecuteLatentPins(const TConstArrayView<UE::UAF::FL
 		return;
 	}
 
-	if (URigVM* VM = GetAnimationGraph()->RigVM)
+	FUAFRigVMComponent* RigVMComponent = TryGetComponent<FUAFRigVMComponent>();
+	if (ensure(RigVMComponent))
 	{
-		FUAFRigVMComponent& RigVMComponent = GetComponent<FUAFRigVMComponent>();
-		FRigVMExtendedExecuteContext& ExtendedExecuteContext = RigVMComponent.GetExtendedExecuteContext();
-		FAnimNextExecuteContext& AnimNextContext = ExtendedExecuteContext.GetPublicDataSafe<FAnimNextExecuteContext>();
-		if (ModuleInstance)
-		{
-			AnimNextContext.SetOwningObject(ModuleInstance->GetObject());
-		}
-
-		// Insert our context data for the scope of execution
-		FAnimNextGraphLatentPropertiesContextData ContextData(ModuleInstance, this, LatentHandles, DestinationBasePtr, bIsFrozen, bJustBecameRelevant);
-		UE::UAF::FScopedExecuteContextData ContextDataScope(AnimNextContext, ContextData);
-
-		VM->ExecuteVM(ExtendedExecuteContext, FRigUnit_AnimNextShimRoot::EventName);
+		FAnimNextGraphLatentPropertiesContextData ContextData( *this, LatentHandles, DestinationBasePtr, DeltaTime, bIsFrozen, bJustBecameRelevant);
+		RigVMComponent->StaticCallEvent(*RigVMComponent, ContextData);
 	}
 }
 

@@ -41,6 +41,8 @@
 #include "Misc/UObjectToken.h"
 #include "UObject/SavePackage.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "Script/UAFRigVMComponent.h"
+#include "String/ParseTokens.h"
 
 #if WITH_EDITOR
 #include "FileHelpers.h"
@@ -1043,6 +1045,7 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 	Settings.ASTSettings.ReportDelegate.BindUObject(this, &UAnimNextRigVMAssetEditorData::HandleReportFromCompiler);
 
 	Asset->VMRuntimeSettings = VMRuntimeSettings;
+	Asset->Components.Empty();
 
 	OnPreCompileAsset(Settings);
 
@@ -1060,6 +1063,8 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 		TGuardValue<bool> ReentrantGuardOthers(RigVMClient.bSuspendModelNotificationsForOthers, true);
 
 		FUtils::RecreateVM(Asset);
+
+		GatherDefaultComponents(Asset);
 
 		{
 			FAnimNextGetFunctionHeaderCompileContext GetFunctionHeaderCompileContext(CompileContext);
@@ -1154,6 +1159,77 @@ void UAnimNextRigVMAssetEditorData::RecompileVM()
 			AssetRegistry->AssetUpdateTags(Asset, EAssetRegistryTagsCaller::Fast);
 		}
 	}
+}
+
+void UAnimNextRigVMAssetEditorData::GatherDefaultComponents(UAnimNextRigVMAsset* InAsset)
+{
+	TArray<TInstancedStruct<FUAFAssetInstanceComponent>> DefaultComponents;
+
+	// Ensure we add our script component
+	DefaultComponents.Add(TInstancedStruct<FUAFRigVMComponent>::Make());
+
+	// Gather any required components from node metadata
+	FRigVMClient* VMClient = GetRigVMClient();
+	for(const URigVMGraph* Graph : VMClient->GetAllModels(false, false))
+	{
+		for(URigVMNode* Node : Graph->GetNodes())
+		{
+			URigVMTemplateNode* TemplateNode = Cast<URigVMTemplateNode>(Node);
+			if(TemplateNode == nullptr)
+			{
+				continue;
+			}
+
+			UScriptStruct* Struct = TemplateNode->GetScriptStruct();
+			if(Struct == nullptr)
+			{
+				continue;
+			}
+
+			static FName Metadata_RequiredComponents("RequiredComponents");
+			FString ComponentsString = Struct->GetMetaData(Metadata_RequiredComponents);
+			if(ComponentsString.Len() == 0)
+			{
+				continue;
+			}
+
+			UE::String::ParseTokens(ComponentsString, TEXT(','), [this, &DefaultComponents](FStringView InToken)
+			{
+				FString StructName(InToken);
+				UScriptStruct* ComponentStruct = FindFirstObject<UScriptStruct>(*StructName);
+				if(ComponentStruct && !DefaultComponents.ContainsByPredicate([ComponentStruct](const TInstancedStruct<FUAFAssetInstanceComponent>& InComponent){ return InComponent.GetScriptStruct() == ComponentStruct; }))
+				{
+					TInstancedStruct<FUAFAssetInstanceComponent> NewComponent;
+					NewComponent.InitializeAsScriptStruct(ComponentStruct);
+					DefaultComponents.Add(MoveTemp(NewComponent));
+				}
+			});
+		}
+	}
+
+	// Filter components we no longer need
+	Components.RemoveAll([&DefaultComponents](const TInstancedStruct<FUAFAssetInstanceComponent>& InComponent)
+	{
+		return !DefaultComponents.ContainsByPredicate([&InComponent](const TInstancedStruct<FUAFAssetInstanceComponent>& InDefaultComponent)
+			{
+				return InDefaultComponent.GetScriptStruct() == InComponent.GetScriptStruct();
+			});
+	});
+
+	// Add any new components
+	for (TInstancedStruct<FUAFAssetInstanceComponent>& DefaultComponent : DefaultComponents)
+	{
+		if(!Components.ContainsByPredicate([&DefaultComponent](const TInstancedStruct<FUAFAssetInstanceComponent>& InComponent)
+			{
+				return DefaultComponent.GetScriptStruct() == InComponent.GetScriptStruct();
+			}))
+		{
+			Components.Add(MoveTemp(DefaultComponent));
+		}
+	}
+
+	// Copy to the asset
+	InAsset->Components = Components;
 }
 
 void UAnimNextRigVMAssetEditorData::RemoveProgrammaticGraphs(TArrayView<URigVMGraph*> InGraphs)

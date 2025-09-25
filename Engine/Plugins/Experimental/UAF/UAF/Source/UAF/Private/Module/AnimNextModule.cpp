@@ -52,5 +52,14 @@ void UAnimNextModule::PostLoad()
 	{
 		DefaultState_DEPRECATED.State = PropertyBag_DEPRECATED;
 	}
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::UAFProceduralSystems)
+	{
+		for (TObjectPtr<UScriptStruct> RequiredComponent : RequiredComponents_DEPRECATED)
+		{
+			TInstancedStruct<FUAFAssetInstanceComponent> Component;
+			Component.InitializeAsScriptStruct(RequiredComponent);
+			Components.Add(MoveTemp(Component));
+		}
+	}
 #endif
 }

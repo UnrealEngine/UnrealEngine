@@ -135,16 +135,11 @@ namespace UE::UAF
 	}
 }
 
-FAnimNextNotifyDispatcherComponent::FAnimNextNotifyDispatcherComponent()
+void FAnimNextNotifyDispatcherComponent::OnBindToInstance()
 {
 	// Default to the current host's skeletal mesh component, if any
-	FAnimNextModuleInstance* ModuleInstance = GetModuleInstancePtr();
-	if (ModuleInstance == nullptr)
-	{
-		return;
-	}
-
-	const FAnimNextSkeletalMeshComponentReferenceComponent& ComponentReference = ModuleInstance->GetComponent<FAnimNextSkeletalMeshComponentReferenceComponent>();
+	FAnimNextModuleInstance& ModuleInstance = GetModuleInstance();
+	const FAnimNextSkeletalMeshComponentReferenceComponent& ComponentReference = ModuleInstance.GetComponent<FAnimNextSkeletalMeshComponentReferenceComponent>();
 	SkeletalMeshComponent = ComponentReference.GetComponent();
 	NotifyQueue.PredictedLODLevel = SkeletalMeshComponent ? SkeletalMeshComponent->GetPredictedLODLevel() : 0;
 }
@@ -297,7 +292,7 @@ void FAnimNextNotifyDispatcherComponent::TriggerSingleAnimNotify(float InDeltaTi
 {
 	// This is for non 'state' anim notifies.
 	const FAnimNotifyEvent* AnimNotifyEvent = EventReference.GetNotify();
-	if (AnimNotifyEvent && (AnimNotifyEvent->NotifyStateClass == NULL))
+	if (AnimNotifyEvent && (AnimNotifyEvent->NotifyStateClass == nullptr))
 	{
 		FAnimNextModuleInstance& ModuleInstance = GetModuleInstance();
 		if (InDispatcher != nullptr && AnimNotifyEvent->Notify != nullptr)
@@ -313,7 +308,7 @@ void FAnimNextNotifyDispatcherComponent::TriggerSingleAnimNotify(float InDeltaTi
 		else if (AnimNotifyEvent->NotifyName != NAME_None)
 		{
 			// Named notifies can be handled by a custom module event on our worker thread, no need to queue
-			ModuleInstance.RunRigVMEvent(AnimNotifyEvent->NotifyName, InDeltaTime);
+			ModuleInstance.RunScriptEventByName(AnimNotifyEvent->NotifyName, InDeltaTime);
 		}
 	}
 }

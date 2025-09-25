@@ -18,8 +18,7 @@ USTRUCT()
 struct FGCGraphInstanceComponent : public FUAFGraphInstanceComponent
 {
 	GENERATED_BODY()
-
-	FGCGraphInstanceComponent() = default;
+	DECLARE_UAF_ASSET_INSTANCE_COMPONENT()
 
 	// Registers the provided trait with the GC system
 	// Once registered, IGarbageCollection::AddReferencedObjects will be called on it during GC

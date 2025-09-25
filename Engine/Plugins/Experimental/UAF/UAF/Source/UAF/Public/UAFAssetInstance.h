@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "UAFAssetInstanceComponent.h"
+#include "Script/UAFScriptComponent.h"
 #include "Param/ParamType.h"
 #include "StructUtils/PropertyBag.h"
 #include "RewindDebugger/AnimNextTrace.h"
@@ -15,7 +16,9 @@
 class UAnimNextSharedVariables;
 struct FAnimNextModuleInjectionComponent;
 struct FUAFAssetInstanceComponent;
-struct FUAFRigVMComponent;
+struct FUAFScriptComponent;
+struct FAnimNextModuleInstance;
+struct FAnimNextModuleContextData;
 
 namespace UE::UAF
 {
@@ -32,7 +35,9 @@ struct FUAFAssetInstance
 {
 	GENERATED_BODY()
 
-	UE_API FUAFAssetInstance();
+	FUAFAssetInstance() = default;
+
+	UE_API explicit FUAFAssetInstance(UScriptStruct* InScriptStruct);
 
 	// Get the asset that this instance represents
 	template<typename AssetType>
@@ -137,78 +142,48 @@ struct FUAFAssetInstance
 		return Variables.GetAllVariablesOfType(FAnimNextParamType::GetType<ValueType>(), OutVariables);
 	}
 
-	// Returns a typed instance component, creating it lazily the first time it is queried
+	// Returns a typed instance component, creating it lazily the first time it is queried.
+	// When querying for structs of a base type, existing derived types will be returned, rather than a new base struct created.
 	template<typename ComponentType>
 	ComponentType& GetComponent()
 	{
 		static_assert(std::is_base_of<FUAFAssetInstanceComponent, ComponentType>::value, "ComponentType type must derive from FUAFAssetInstanceComponent");
 
-		if constexpr (std::is_same_v<ComponentType, FUAFRigVMComponent>)
+		if (FUAFAssetInstanceComponent* ExistingComponent = TryGetComponent(ComponentType::StaticStruct()))
 		{
-			if (CachedRigVMComponent != nullptr)
-			{
-				return *CachedRigVMComponent;
-			}
+			return static_cast<ComponentType&>(*ExistingComponent);
 		}
 
-		const UScriptStruct* ComponentStruct = TBaseStructure<ComponentType>::Get();
-		const int32 ComponentStructHash = GetTypeHash(ComponentStruct);
-
-		if (TInstancedStruct<FUAFAssetInstanceComponent>* InstanceComponent = ComponentMap.FindByHash(ComponentStructHash, ComponentStruct))
-		{
-			return InstanceComponent->GetMutable<ComponentType>();
-		}
-
-		FUAFAssetInstanceComponent::FScopedConstructorHelper ConstructorHelper(*this);
-
-		TInstancedStruct<ComponentType> NewInstancedStruct(ComponentStruct);
-		TInstancedStruct<FUAFAssetInstanceComponent>& InstancedStruct = ComponentMap.AddByHash(ComponentStructHash, ComponentStruct, MoveTemp(NewInstancedStruct));
-
-		if constexpr (std::is_same_v<ComponentType, FUAFRigVMComponent>)
-		{
-			CachedRigVMComponent = &InstancedStruct.GetMutable<ComponentType>();
-			return *CachedRigVMComponent;
-		}
-		else
-		{
-			return InstancedStruct.GetMutable<ComponentType>();
-		}
+		TInstancedStruct<ComponentType> NewInstancedStruct = TInstancedStruct<ComponentType>::Make();
+		TInstancedStruct<FUAFAssetInstanceComponent>& InstancedStruct = Components.Add_GetRef(MoveTemp(NewInstancedStruct));
+		ComponentType& NewComponent = InstancedStruct.GetMutable<ComponentType>();
+		FUAFAssetInstanceComponent& BaseComponent = static_cast<FUAFAssetInstanceComponent&>(NewComponent);
+		BaseComponent.Instance = this;
+		BaseComponent.OnBindToInstance();
+		return NewComponent;
 	}
 
-	// Returns a typed instance component pointer if found or nullptr otherwise
+	// Returns a typed instance component pointer if found or nullptr otherwise.
+	// When querying for structs of a base type, existing derived types will be returned.
 	template<typename ComponentType>
 	ComponentType* TryGetComponent()
 	{
 		static_assert(std::is_base_of<FUAFAssetInstanceComponent, ComponentType>::value, "ComponentType type must derive from FUAFAssetInstanceComponent");
-		
-		const UScriptStruct* ComponentStruct = TBaseStructure<ComponentType>::Get();
-		const int32 ComponentStructHash = GetTypeHash(ComponentStruct);
-
-		if (TInstancedStruct<FUAFAssetInstanceComponent>* InstanceComponent = ComponentMap.FindByHash(ComponentStructHash, ComponentStruct))
-		{
-			return InstanceComponent->GetMutablePtr<ComponentType>();
-		}
-		return nullptr;
+		return static_cast<ComponentType*>(TryGetComponent(ComponentType::StaticStruct()));
 	}
 
-	// Returns a typed instance component pointer if found or nullptr otherwise
-	UE_API FUAFAssetInstanceComponent* TryGetComponent(const UScriptStruct* InStruct);
-
-	// Returns a typed instance component pointer if found or nullptr otherwise
+	// Returns a typed instance component pointer if found or nullptr otherwise (const).
+	// When querying for structs of a base type, existing derived types will be returned.
 	template<typename ComponentType>
 	const ComponentType* TryGetComponent() const
 	{
 		static_assert(std::is_base_of<FUAFAssetInstanceComponent, ComponentType>::value, "ComponentType type must derive from FUAFAssetInstanceComponent");
-		
-		const UScriptStruct* ComponentStruct = TBaseStructure<ComponentType>::Get();
-		const int32 ComponentStructHash = GetTypeHash(ComponentStruct);
-
-		if (const TInstancedStruct<FUAFAssetInstanceComponent>* InstanceComponent = ComponentMap.FindByHash(ComponentStructHash, ComponentStruct))
-		{
-			return InstanceComponent->GetPtr<ComponentType>();
-		}
-		return nullptr;
+		return static_cast<const ComponentType*>(TryGetComponent(ComponentType::StaticStruct()));
 	}
+
+	// Returns a typed instance component pointer if found or nullptr otherwise.
+	// When querying for structs of a base type, existing derived types will be returned.
+	UE_API FUAFAssetInstanceComponent* TryGetComponent(const UScriptStruct* InStruct);
 
 	// Iterates all components, calling the supplied predicate. If the predicate returns false, iteration stops.
 	template<typename ComponentType>
@@ -216,9 +191,9 @@ struct FUAFAssetInstance
 	{
 		static_assert(std::is_base_of<FUAFAssetInstanceComponent, ComponentType>::value, "ComponentType type must derive from FUAFAssetInstanceComponent");
 
-		for (TPair<TObjectPtr<const UScriptStruct>, TInstancedStruct<FUAFAssetInstanceComponent>>& Pair : ComponentMap)
+		for (TInstancedStruct<FUAFAssetInstanceComponent>& Pair : Components)
 		{
-			if (ComponentType* ComponentPtr = Pair.Value.GetMutablePtr<ComponentType>())
+			if (ComponentType* ComponentPtr = Pair.GetMutablePtr<ComponentType>())
 			{
 				if (!InFunction(*ComponentPtr))
 				{
@@ -234,6 +209,9 @@ struct FUAFAssetInstance
 		return HostInstance;
 	}
 
+	// Get the root module instance that owns us. Can be nullptr in some cases, such as automated tests.
+	FAnimNextModuleInstance* GetRootInstance();
+
 	uint64 GetUniqueId() const
 	{
 #if ANIMNEXT_TRACE_ENABLED
@@ -248,6 +226,54 @@ struct FUAFAssetInstance
 	UE_API bool LayoutMatches(const FInstancedPropertyBag& InPropertyBag) const;
 #endif
 
+	// Get the struct type of this instance
+	const UScriptStruct* GetScriptStruct() const
+	{
+		return ScriptStruct;
+	}
+
+	// Returns this instance as the specified derived type, if our struct type is a child type
+	template<typename DerivedType>
+	DerivedType* AsPtr()
+	{
+		static_assert(std::is_base_of_v<FUAFAssetInstance, DerivedType>, "Type must derive from FUAFInstance");
+		if(ScriptStruct && ScriptStruct->IsChildOf(DerivedType::StaticStruct()))
+		{
+			return static_cast<DerivedType*>(this);
+		}
+		return nullptr;
+	}
+
+	// Returns this instance as the specified derived type, if our struct type is a child type
+	template<typename DerivedType>
+	const DerivedType* AsPtr() const
+	{
+		static_assert(std::is_base_of_v<FUAFAssetInstance, DerivedType>, "Type must derive from FUAFInstance");
+		if(ScriptStruct && ScriptStruct->IsChildOf(DerivedType::StaticStruct()))
+		{
+			return static_cast<const DerivedType*>(this);
+		}
+		return nullptr;
+	}
+
+	// Returns this instance as the specified derived type. Asserts if our type is not a child type.
+	template<typename DerivedType>
+	DerivedType& As()
+	{
+		static_assert(std::is_base_of_v<FUAFAssetInstance, DerivedType>, "Type must derive from FUAFInstance");
+		check(ScriptStruct && ScriptStruct->IsChildOf(DerivedType::StaticStruct()));
+		return static_cast<DerivedType&>(*this);
+	}
+
+	// Returns this instance as the specified derived type. Asserts if our type is not a child type.
+	template<typename DerivedType>
+	const DerivedType& As() const
+	{
+		static_assert(std::is_base_of_v<FUAFAssetInstance, DerivedType>, "Type must derive from FUAFInstance");
+		check(ScriptStruct && ScriptStruct->IsChildOf(DerivedType::StaticStruct()));
+		return static_cast<const DerivedType&>(*this);
+	}
+
 protected:
 	// Used during initialization. Creates variables or references those of the outer host and applies any overrides
 	UE_API void InitializeVariables(const TSharedPtr<const UE::UAF::FVariableOverridesCollection>& InOverrides = nullptr);
@@ -256,6 +282,12 @@ protected:
 	// Used during compilation, migrate all variables to new bags according to new defaults. Reapplies any cached overrides.
 	UE_API void MigrateVariables();
 #endif
+
+	// Used on instance initialization to copy default components from the asset
+	UE_API void CopyDefaultComponents();
+
+	// Binds all components during initialization (once instance has been set up, variables created etc.)
+	UE_API void BindDefaultComponents();
 
 	// Releases any components this instance hosts
 	UE_API void ReleaseComponents();
@@ -267,9 +299,9 @@ protected:
 	}
 
 protected:
-	// Map of components
+	// Array of components
 	UPROPERTY(Transient)
-	TMap<TObjectPtr<const UScriptStruct>, TInstancedStruct<FUAFAssetInstanceComponent>> ComponentMap;
+	TArray<TInstancedStruct<FUAFAssetInstanceComponent>> Components;
 
 	// Container for all variables and overrides
 	UPROPERTY(Transient)
@@ -279,14 +311,16 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<const UObject> Asset;
 
+	// The struct type of this instance
+	UPROPERTY(Transient)
+	TObjectPtr<const UScriptStruct> ScriptStruct;
+
 	// The instance (graph, module etc.) that owns/hosts us
 	FUAFAssetInstance* HostInstance = nullptr;
 
-	// Cached RigVM component, used to avoid map lookup each time we execute 
-	FUAFRigVMComponent* CachedRigVMComponent = nullptr;
-
 	friend UE::UAF::FInjectionInfo;
 	friend FAnimNextModuleInjectionComponent;
+	friend FAnimNextModuleContextData;
 	friend FUAFInstanceVariableData;
 	friend UE::UAF::FAnimNextTrace;
 	friend UE::UAF::FInstanceTaskContext;

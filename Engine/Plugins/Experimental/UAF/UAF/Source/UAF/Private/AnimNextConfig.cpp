@@ -2,6 +2,8 @@
 
 #include "AnimNextConfig.h"
 
+#include "Factory/SystemFactory.h"
+#include "Module/AnimNextModule.h"
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextConfig)
@@ -14,3 +16,11 @@ void UAnimNextConfig::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 }
 
 #endif
+
+TArray<UClass*> UAnimNextConfig::GetAllowedAssetClasses()
+{
+	TArray<UClass*> Array;
+	Array.Add(UAnimNextModule::StaticClass());
+	Array.Append(UE::UAF::FSystemFactory::GetRegisteredClasses());
+	return Array;
+}

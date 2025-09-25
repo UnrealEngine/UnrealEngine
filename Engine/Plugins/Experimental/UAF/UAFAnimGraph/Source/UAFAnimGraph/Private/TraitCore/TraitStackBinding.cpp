@@ -352,7 +352,7 @@ namespace UE::UAF
 		return false;
 	}
 
-	void FTraitStackBinding::SnapshotLatentProperties(bool bIsFrozen, bool bJustBecameRelevant)
+	void FTraitStackBinding::SnapshotLatentProperties(float DeltaTime, bool bIsFrozen, bool bJustBecameRelevant)
 	{
 		if (!IsValid())
 		{
@@ -383,7 +383,7 @@ namespace UE::UAF
 		}
 		else
 		{
-			GraphInstance.ExecuteLatentPins(TConstArrayView<FLatentPropertyHandle>(LatentHandles, NumLatentHandles), NodeInstance, bIsFrozen, bJustBecameRelevant);
+			GraphInstance.ExecuteLatentPins(TConstArrayView<FLatentPropertyHandle>(LatentHandles, NumLatentHandles), NodeInstance, DeltaTime, bIsFrozen, bJustBecameRelevant);
 		}
 	}
 }

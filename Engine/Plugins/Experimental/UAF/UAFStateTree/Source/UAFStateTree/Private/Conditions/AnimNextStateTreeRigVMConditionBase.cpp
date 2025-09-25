@@ -9,6 +9,7 @@
 #include "StructUtils/PropertyBag.h"
 #include "TraitCore/ExecutionContext.h"
 #include "AnimNextStateTreeContext.h"
+#include "Script/UAFRigVMComponent.h"
 
 #if WITH_EDITOR
 #include "AnimNextStateTreeEditorOnlyTypes.h"
@@ -21,7 +22,6 @@
 
 #define LOCTEXT_NAMESPACE "AnimNextStateTreeRigVMConditionBase"
 
-#include "UAFRigVMComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextStateTreeRigVMConditionBase)
 
@@ -62,7 +62,7 @@ bool FAnimNextStateTreeRigVMConditionBase::TestCondition(FStateTreeExecutionCont
 			FRigVMExtendedExecuteContext& ExtendedExecuteContext = RigVMComponent.GetExtendedExecuteContext();
 			FAnimNextExecuteContext& AnimNextContext = ExtendedExecuteContext.GetPublicDataSafe<FAnimNextExecuteContext>();
 
-			FAnimNextGraphContextData ContextData(GraphInstance.GetModuleInstance(), &GraphInstance);
+			FAnimNextGraphContextData ContextData(GraphInstance, InternalEventName, AnimNextContext.GetDeltaTime<float>());
 			UE::UAF::FScopedExecuteContextData ContextDataScope(AnimNextContext, ContextData);
 
 			RigVMInstance->CallFunctionHandle(InstanceData->FunctionHandle, ExtendedExecuteContext, InstanceData->Parameters);

@@ -72,15 +72,14 @@ protected:
 	friend struct UE::UAF::FParametersProxy;
 	friend FAnimNextModuleInstance;
 
-	// All components that are required on startup for this module
-	UPROPERTY()
-	TArray<TObjectPtr<UScriptStruct>> RequiredComponents;
-
 	// All dependencies that should be set up when the module initializes
 	UPROPERTY()
 	TArray<TInstancedStruct<FRigVMTrait_ModuleEventDependency>> Dependencies;
 
 #if WITH_EDITORONLY_DATA
+	UPROPERTY()
+	TArray<TObjectPtr<UScriptStruct>> RequiredComponents_DEPRECATED;
+
 	UPROPERTY()
 	FAnimNextGraphState DefaultState_DEPRECATED;
 	

@@ -15,7 +15,6 @@
 #include "TraitCore/TraitEventList.h"
 #include "Injection/AnimNextModuleInjectionComponent.h"
 #include "TraceAnimNextGraphInstances.h"
-#include "UAFRigVMComponent.h"
 #include "Factory/AnimGraphFactory.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_AnimNextRunAnimationGraph_v2)
@@ -95,14 +94,6 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 	if (!WorkData.InjectedGraphReference.IsNone())
 	{
 		HostInstance.SetVariable(WorkData.InjectedGraphReference, Graph);
-	}
-
-	if (HostInstance.GetAnimationGraph()->GetRigVM())
-	{
-		// Propagate delta time
-		FUAFRigVMComponent& RigVMComponent = HostInstance.GetComponent<FUAFRigVMComponent>();
-		FAnimNextExecuteContext& AnimNextExecuteContext = RigVMComponent.GetExtendedExecuteContext().GetPublicDataSafe<FAnimNextExecuteContext>();
-		AnimNextExecuteContext.SetDeltaTime(ExecuteContext.GetDeltaTime());
 	}
 
 	// Every graph in a schedule will see the same input events (if they were queued before the schedule started)

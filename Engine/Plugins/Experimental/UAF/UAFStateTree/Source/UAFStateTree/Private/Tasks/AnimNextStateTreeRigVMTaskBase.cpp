@@ -9,6 +9,8 @@
 #include "StructUtils/PropertyBag.h"
 #include "TraitCore/ExecutionContext.h"
 #include "AnimNextStateTreeContext.h"
+#include "AnimNextRigVMAsset.h"
+#include "Script/UAFRigVMComponent.h"
 
 #if WITH_EDITOR
 #include "AnimNextStateTreeEditorOnlyTypes.h"
@@ -20,9 +22,6 @@
 #endif // WITH_EDITOR
 
 #define LOCTEXT_NAMESPACE "AnimNextStateTreeRigVMTaskBase"
-
-#include "AnimNextRigVMAsset.h"
-#include "UAFRigVMComponent.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextStateTreeRigVMTaskBase)
 
@@ -64,7 +63,7 @@ EStateTreeRunStatus FAnimNextStateTreeRigVMTaskBase::EnterState(FStateTreeExecut
 			FRigVMExtendedExecuteContext& ExtendedExecuteContext = RigVMComponent.GetExtendedExecuteContext();
 			FAnimNextExecuteContext& AnimNextContext = ExtendedExecuteContext.GetPublicDataSafe<FAnimNextExecuteContext>();
 
-			FAnimNextGraphContextData ContextData(GraphInstance.GetModuleInstance(), &GraphInstance);
+			FAnimNextGraphContextData ContextData(GraphInstance, InternalEventName, AnimNextContext.GetDeltaTime<float>());
 			UE::UAF::FScopedExecuteContextData ContextDataScope(AnimNextContext, ContextData);
 
 			// @TODO: Add option to execute per tick?

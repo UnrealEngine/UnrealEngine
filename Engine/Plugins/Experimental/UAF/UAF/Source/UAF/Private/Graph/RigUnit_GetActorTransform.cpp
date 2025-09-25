@@ -7,7 +7,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_GetActorTransform)
 
-FAnimNextActorTransformComponent::FAnimNextActorTransformComponent()
+void FAnimNextActorTransformComponent::OnBindToInstance()
 {
 	FAnimNextModuleInstance& ModuleInstance = GetModuleInstance();
 	UAnimNextComponent* AnimNextComponent = Cast<UAnimNextComponent>(ModuleInstance.GetObject());

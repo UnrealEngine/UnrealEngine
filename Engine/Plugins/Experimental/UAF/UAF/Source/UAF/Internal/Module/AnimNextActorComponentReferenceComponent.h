@@ -16,8 +16,7 @@ USTRUCT()
 struct FAnimNextActorComponentReferenceComponent : public FUAFModuleInstanceComponent
 {
 	GENERATED_BODY()
-
-	FAnimNextActorComponentReferenceComponent() = default;
+	DECLARE_UAF_ASSET_INSTANCE_COMPONENT()
 
 protected:
 	// Helper function used by derived classes to initialize the component

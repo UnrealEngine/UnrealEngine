@@ -425,6 +425,9 @@ protected:
 	// Access all the UEdGraphs in this asset
 	UE_API TArray<UEdGraph*> GetAllEdGraphs() const;
 
+	// Called during compilation to gather instance components from nodes etc.
+	void GatherDefaultComponents(UAnimNextRigVMAsset* InAsset);
+
 	// Iterate over all entries of the specified type
 	// If predicate returns false, iteration is stopped
 	template<typename EntryType, typename PredicateType>
@@ -665,6 +668,10 @@ protected:
 
 	UPROPERTY()
 	TArray<FEditedDocumentInfo> LastEditedDocuments;
+
+	// Components that will be allocated for instances of this asset
+	UPROPERTY(VisibleAnywhere, Category=Components)
+	TArray<TInstancedStruct<FUAFAssetInstanceComponent>> Components;
 
 	UPROPERTY(transient, DuplicateTransient)
 	int32 VMRecompilationBracket = 0;

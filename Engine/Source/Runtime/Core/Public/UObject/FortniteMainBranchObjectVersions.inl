@@ -691,5 +691,8 @@ FORTNITE_MAIN_VERSION(LandscapeAdvancedWeightBlending, 225)
 // Add support for FastGeo transformer setting assets
 FORTNITE_MAIN_VERSION(FastGeoTransformerSettingAssets, 226)
 
+// UAF can now generate procedural systems for assets
+FORTNITE_MAIN_VERSION(UAFProceduralSystems, 227)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

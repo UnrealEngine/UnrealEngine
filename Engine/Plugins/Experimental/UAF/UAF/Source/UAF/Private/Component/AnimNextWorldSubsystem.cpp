@@ -157,7 +157,7 @@ void UAnimNextWorldSubsystem::FlushPendingActions()
 	}
 }
 
-void UAnimNextWorldSubsystem::RegisterHandle(UE::UAF::FModuleHandle& InOutHandle, UAnimNextModule* InModule, UObject* InObject, EAnimNextModuleInitMethod InitMethod)
+void UAnimNextWorldSubsystem::RegisterHandle(UE::UAF::FModuleHandle& InOutHandle, const UObject* InAsset, UObject* InObject, EAnimNextModuleInitMethod InitMethod)
 {
 	using namespace UE::UAF;
 	check(IsInGameThread());
@@ -165,14 +165,8 @@ void UAnimNextWorldSubsystem::RegisterHandle(UE::UAF::FModuleHandle& InOutHandle
 		FWriteScopeLock InstancesLockScope(InstancesLock);
 		UE_MT_SCOPED_WRITE_ACCESS(InstancesAccessDetector);
 
-		InOutHandle = Instances.Emplace(InModule, InObject, &Instances, InitMethod);
-	}
-
-	{
-		UE_MT_SCOPED_READ_ACCESS(InstancesAccessDetector);
-		FAnimNextModuleInstance& Instance = Instances.Get(InOutHandle);
-		Instance.Handle = InOutHandle;
-		Instance.Initialize();
+		InOutHandle = Instances.NextHandle();
+		Instances.Emplace(InAsset, InObject, &Instances, InOutHandle, InitMethod);
 	}
 }
 

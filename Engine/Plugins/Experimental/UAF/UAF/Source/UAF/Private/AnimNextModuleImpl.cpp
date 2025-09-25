@@ -27,6 +27,7 @@
 #include "Variables/AnimNextSoftFunctionPtr.h"
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "HierarchyTable.h"
+#include "Factory/SystemFactory.h"
 #include "Features/IModularFeatures.h"
 #include "RewindDebuggerRuntimeInterface/IRewindDebuggerRuntimeExtension.h"
 #include "RewindDebugger/RewindDebuggerAnimNextRuntime.h"
@@ -80,6 +81,8 @@ namespace UE::UAF
 
 		FRigVMRuntimeDataRegistry::Init();
 
+		FSystemFactory::Init();
+
 #if ANIMNEXT_TRACE_ENABLED
 		IModularFeatures::Get().RegisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, &GRewindDebuggerAnimNextRuntime);
 #endif
@@ -125,6 +128,7 @@ namespace UE::UAF
 		
 		FRigVMRuntimeDataRegistry::Destroy();
 		FDataRegistry::Destroy();
+		FSystemFactory::Destroy();
 	}
 }
 

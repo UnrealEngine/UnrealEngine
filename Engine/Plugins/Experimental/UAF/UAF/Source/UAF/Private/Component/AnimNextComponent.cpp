@@ -6,7 +6,9 @@
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "Engine/World.h"
 #include "Module/ModuleTaskContext.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "Variables/AnimNextVariableReference.h"
+#include "Module/AnimNextModule.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextComponent)
 
@@ -18,7 +20,7 @@ void UAnimNextComponent::OnRegister()
 
 	Subsystem = GetWorld()->GetSubsystem<UAnimNextComponentWorldSubsystem>();
 
-	if (Subsystem && Module)
+	if (Subsystem && Asset)
 	{
 		check(!ModuleHandle.IsValid());
 
@@ -59,6 +61,20 @@ void UAnimNextComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 
 	SetEnabled(false);
+}
+
+void UAnimNextComponent::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
+	Super::Serialize(Ar);
+
+#if WITH_EDITORONLY_DATA
+	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::UAFProceduralSystems)
+	{
+		Asset = Module_DEPRECATED;
+	}
+#endif
 }
 
 void UAnimNextComponent::BlueprintSetVariable(FName Name, int32 Value)
@@ -465,14 +481,14 @@ FAnimNextModuleHandle UAnimNextComponent::BlueprintGetModuleHandle() const
 	return FAnimNextModuleHandle(ModuleHandle);
 }
 
-void UAnimNextComponent::SetModule(TObjectPtr<UAnimNextModule> InModule)
+void UAnimNextComponent::SetAsset(TObjectPtr<UObject> InAsset)
 {
-	Module = InModule;
+	Asset = InAsset;
 }
 
 void UAnimNextComponent::RegisterWithSubsystem()
 {
-	if (Subsystem && Module)
+	if (Subsystem && Asset)
 	{
 		Subsystem->Register(this);
 	}
@@ -491,7 +507,7 @@ bool UAnimNextComponent::IsModuleValid()
 	return ModuleHandle.IsValid();
 }
 
-TObjectPtr<UAnimNextModule> UAnimNextComponent::GetModule() const
+TObjectPtr<UObject> UAnimNextComponent::GetAsset() const
 {
-	return Module;
+	return Asset;
 }

@@ -34,12 +34,12 @@ namespace UE::UAF
 
 void FModuleEventTickFunction::Initialize(float InDeltaTime)
 {
-	ModuleInstance->RunRigVMEvent(FRigUnit_AnimNextInitializeEvent::EventName, InDeltaTime);
+	ModuleInstance->RunScriptEvent(InitializeEvent, InDeltaTime);
 }
 
 void FModuleEventTickFunction::ExecuteBindings_WT(float InDeltaTime)
 {
-	ModuleInstance->RunRigVMEvent(FRigUnit_AnimNextExecuteBindings_WT::EventName, InDeltaTime);
+	ModuleInstance->RunScriptEvent(ExecuteBindings_WTEvent, InDeltaTime);
 }
 
 void FModuleEventTickFunction::EndTick(float DeltaTime)
@@ -56,14 +56,14 @@ void FModuleEventTickFunction::EndTick(float DeltaTime)
 	FTraitEventList MainThreadActionEventList;
 	if (!ModuleInstance->OutputEventList.IsEmpty())
 	{
-		for (FAnimNextTraitEventPtr& Event : ModuleInstance->OutputEventList)
+		for (FAnimNextTraitEventPtr& OutputEvent : ModuleInstance->OutputEventList)
 		{
-			if (!Event->IsValid())
+			if (!OutputEvent->IsValid())
 			{
 				continue;
 			}
 
-			if (FAnimNextModule_ActionEvent* ActionEvent = Event->AsType<FAnimNextModule_ActionEvent>())
+			if (FAnimNextModule_ActionEvent* ActionEvent = OutputEvent->AsType<FAnimNextModule_ActionEvent>())
 			{
 				if (ActionEvent->IsThreadSafe())
 				{
@@ -73,7 +73,7 @@ void FModuleEventTickFunction::EndTick(float DeltaTime)
 				else
 				{
 					// Defer this action and execute it on the main thread
-					MainThreadActionEventList.Push(Event);
+					MainThreadActionEventList.Push(OutputEvent);
 				}
 			}
 		}
@@ -201,11 +201,8 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 		ModuleInstance->bTracedThisFrame = false;
 #endif
 
-		if (bRunBindingsEvent)
-		{
-			// Execute any WT bindings
-			ExecuteBindings_WT(InDeltaTime);
-		}
+		// Execute any WT bindings, if the event is valid
+		ExecuteBindings_WT(InDeltaTime);
 
 		// Run the pending initialize if required
 		if (ModuleInstance->InitState == FAnimNextModuleInstance::EInitState::PendingInitializeEvent)
@@ -219,7 +216,7 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 
 	OnPreModuleEvent.Broadcast(FModuleTaskContext(*ModuleInstance));
 
-	ModuleInstance->RunRigVMEvent(EventName, InDeltaTime);
+	ModuleInstance->RunScriptEvent(Event, InDeltaTime);
 
 	ModuleInstance->RaiseTraitEvents(ModuleInstance->OutputEventList);
 
@@ -301,7 +298,7 @@ FString FModuleEventTickFunction::DiagnosticMessage()
 {
 	TStringBuilder<256> Builder;
 	Builder.Append(TEXT("UAF: "));
-	EventName.AppendString(Builder);
+	Event.GetEventName().AppendString(Builder);
 	return Builder.ToString();
 }
 

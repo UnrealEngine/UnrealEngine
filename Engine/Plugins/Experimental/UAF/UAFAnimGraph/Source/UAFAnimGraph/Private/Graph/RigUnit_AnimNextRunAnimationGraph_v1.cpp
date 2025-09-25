@@ -3,7 +3,6 @@
 #include "Graph/RigUnit_AnimNextRunAnimationGraph_v1.h"
 
 #include "AnimNextAnimGraphStats.h"
-#include "UAFRigVMComponent.h"
 #include "TraitInterfaces/IEvaluate.h"
 #include "TraitInterfaces/IUpdate.h"
 #include "Graph/AnimNextModuleAnimGraphComponent.h"
@@ -57,14 +56,6 @@ FRigUnit_AnimNextRunAnimationGraph_v1_Execute()
 
 	// Take a strong reference to the host instance, we are going to run it
 	TSharedRef<FAnimNextGraphInstance> InstanceRef = WorkData.WeakInstance.Pin().ToSharedRef();
-
-	if (InstanceRef->GetAnimationGraph()->GetRigVM())
-	{
-		// Propagate delta time
-		FUAFRigVMComponent& RigVMComponent = InstanceRef->GetComponent<FUAFRigVMComponent>();
-		FAnimNextExecuteContext& AnimNextExecuteContext = RigVMComponent.GetExtendedExecuteContext().GetPublicDataSafe<FAnimNextExecuteContext>();
-		AnimNextExecuteContext.SetDeltaTime(ExecuteContext.GetDeltaTime());
-	}
 
 	const UE::UAF::FReferencePose& RefPose = ReferencePose.ReferencePose.GetRef<UE::UAF::FReferencePose>();
 

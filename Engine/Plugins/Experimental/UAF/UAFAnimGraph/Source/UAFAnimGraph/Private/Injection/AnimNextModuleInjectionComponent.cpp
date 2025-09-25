@@ -11,7 +11,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextModuleInjectionComponent)
 
-FAnimNextModuleInjectionComponent::FAnimNextModuleInjectionComponent()
+void FAnimNextModuleInjectionComponent::OnBindToInstance()
 {
 	FAnimNextModuleInstance& ModuleInstance = GetModuleInstance();
 	InjectionInfo = UE::UAF::FInjectionInfo(ModuleInstance);

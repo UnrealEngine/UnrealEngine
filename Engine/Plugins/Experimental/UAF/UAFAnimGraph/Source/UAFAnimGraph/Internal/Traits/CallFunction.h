@@ -21,8 +21,8 @@ enum class EAnimNextCallFunctionCallSite : uint8
 	PostUpdate,
 };
 
-/** A trait that calls a function at the specified update point */
-USTRUCT(meta = (DisplayName = "Call Function", AllowDuplicates = "true"))
+/** A trait that calls a RigVM function at the specified update point */
+USTRUCT(meta = (DisplayName = "Call RigVM Function", AllowDuplicates = "true"))
 struct FAnimNextCallFunctionSharedData : public FAnimNextTraitSharedData
 {
 	GENERATED_BODY()
@@ -57,7 +57,7 @@ namespace UE::UAF
 /**
  * FCallFunctionTrait
  *
- * A trait that calls a function at the specified update point
+ * A trait that calls a RigVM function at the specified update point
  */
 struct FCallFunctionTrait : FAdditiveTrait, IUpdate
 {

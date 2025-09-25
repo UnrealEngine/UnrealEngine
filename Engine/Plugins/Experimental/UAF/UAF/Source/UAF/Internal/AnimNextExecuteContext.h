@@ -35,18 +35,18 @@ struct FAnimNextExecuteContext : public FRigVMExecuteContext
 	template<typename ContextType>
 	const ContextType& GetContextData() const
 	{
-		return ContextData.Get<const ContextType>();
+		return ContextData.Get<ContextType>();
 	}
 
 protected:
 	// Setup the context data to the specified type
-	void SetContextData(TStructView<FAnimNextModuleContextData> InContextData)
+	void SetContextData(TConstStructView<FUAFScriptContextData> InContextData)
 	{
 		ContextData = InContextData;
 	}
 
 	// Context data for this execution
-	TStructView<FAnimNextModuleContextData> ContextData;
+	TConstStructView<FUAFScriptContextData> ContextData;
 
 	friend struct UE::UAF::FScopedExecuteContextData;
 };
@@ -59,7 +59,7 @@ struct FScopedExecuteContextData
 {
 	FScopedExecuteContextData() = delete;
 
-	explicit FScopedExecuteContextData(FAnimNextExecuteContext& InContext, TStructView<FAnimNextModuleContextData> InContextData)
+	explicit FScopedExecuteContextData(FAnimNextExecuteContext& InContext, TConstStructView<FUAFScriptContextData> InContextData)
 		: Context(InContext)
 	{
 		Context.SetContextData(InContextData);
@@ -67,7 +67,7 @@ struct FScopedExecuteContextData
 
 	~FScopedExecuteContextData()
 	{
-		Context.SetContextData(TStructView<FAnimNextModuleContextData>());
+		Context.SetContextData(TStructView<FUAFScriptContextData>());
 	}
 
 	FAnimNextExecuteContext& Context;

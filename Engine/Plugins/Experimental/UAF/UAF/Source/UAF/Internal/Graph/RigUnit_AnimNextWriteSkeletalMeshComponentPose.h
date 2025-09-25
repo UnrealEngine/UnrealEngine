@@ -8,6 +8,8 @@
 
 #include "RigUnit_AnimNextWriteSkeletalMeshComponentPose.generated.h"
 
+#define UE_API UAF_API
+
 /** Writes a pose to a skeletal mesh component */
 USTRUCT(meta=(DisplayName="Write Pose", Category="Animation Graph", NodeColor="0, 1, 1", Keywords="Output,Pose,Port", RequiredComponents="AnimNextSkeletalMeshComponentReferenceComponent"))
 struct FRigUnit_AnimNextWriteSkeletalMeshComponentPose : public FRigUnit_AnimNextBase
@@ -15,7 +17,7 @@ struct FRigUnit_AnimNextWriteSkeletalMeshComponentPose : public FRigUnit_AnimNex
 	GENERATED_BODY()
 
 	RIGVM_METHOD()
-	void Execute();
+	UE_API void Execute();
 
 	virtual FString GetUnitSubTitle() const { return TEXT("Skeletal Mesh Component"); };
 
@@ -31,3 +33,5 @@ struct FRigUnit_AnimNextWriteSkeletalMeshComponentPose : public FRigUnit_AnimNex
 	UPROPERTY(EditAnywhere, DisplayName = "Execute", Category = "BeginExecution", meta = (Input, Output))
 	FAnimNextExecuteContext ExecuteContext;
 };
+
+#undef UE_API

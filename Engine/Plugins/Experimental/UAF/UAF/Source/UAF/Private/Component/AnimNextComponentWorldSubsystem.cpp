@@ -16,7 +16,7 @@ void UAnimNextComponentWorldSubsystem::Register(UAnimNextComponent* InComponent)
 	using namespace UE::UAF;
 	check(IsInGameThread());
 	check(InComponent);
-	RegisterHandle(InComponent->ModuleHandle, InComponent->Module, InComponent, InComponent->InitMethod);
+	RegisterHandle(InComponent->ModuleHandle, InComponent->Asset, InComponent, InComponent->InitMethod);
 }
 
 void UAnimNextComponentWorldSubsystem::Unregister(UAnimNextComponent* InComponent)
