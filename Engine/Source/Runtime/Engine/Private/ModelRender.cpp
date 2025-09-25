@@ -695,7 +695,6 @@ private:
 				Material = UMaterial::GetDefaultMaterial(MD_Surface);
 			}
 
-			if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform) || IsStaticLightingAllowed())
 			{
 				TUniformBufferRef<FLocalVertexFactoryUniformShaderParameters>* UniformBufferPtr = &VertexFactoryUniformBuffer;
 

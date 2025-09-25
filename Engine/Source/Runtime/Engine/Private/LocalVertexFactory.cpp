@@ -149,8 +149,6 @@ void FLocalVertexFactoryShaderParametersBase::GetElementShaderBindingsBase(
 	) const
 {
 	const auto* LocalVertexFactory = static_cast<const FLocalVertexFactory*>(VertexFactory);
-	
-	if (LocalVertexFactory->SupportsManualVertexFetch(FeatureLevel) || IsStaticLightingAllowed())
 	{
 		if (!VertexFactoryUniformBuffer)
 		{
@@ -213,11 +211,7 @@ void FLocalVertexFactoryShaderParameters::GetElementShaderBindings(
 		GPUSkinPassthroughVF->GetOverrideVertexStreams(VertexStreams);
 
 		// Bind the vertex factory uniform buffer.
-		if (LocalVertexFactory->SupportsManualVertexFetch(FeatureLevel) || IsStaticLightingAllowed())
-		{
-			ShaderBindings.Add(Shader->GetUniformBufferParameter<FLocalVertexFactoryUniformShaderParameters>(), LocalVertexFactory->GetUniformBuffer());
-		}
-
+		ShaderBindings.Add(Shader->GetUniformBufferParameter<FLocalVertexFactoryUniformShaderParameters>(), LocalVertexFactory->GetUniformBuffer());
 		ShaderBindings.Add(Shader->GetUniformBufferParameter<FGPUSkinPassThroughFactoryLooseParameters>(), GPUSkinPassthroughVF->LooseParametersUniformBuffer);
 	}
 	else
@@ -458,8 +452,6 @@ void FLocalVertexFactory::InitRHI(FRHICommandListBase& RHICmdList)
 
 	const int32 DefaultBaseVertexIndex = 0;
 	const int32 DefaultPreSkinBaseVertexIndex = 0;
-
-	if (RHISupportsManualVertexFetch(GMaxRHIShaderPlatform) || IsStaticLightingAllowed()) // for LODLightmapDataIndex
 	{
 		SCOPED_LOADTIMER(FLocalVertexFactory_InitRHI_CreateLocalVFUniformBuffer);
 		UniformBuffer = CreateLocalVFUniformBuffer(this, Data.LODLightmapDataIndex, nullptr, DefaultBaseVertexIndex, DefaultPreSkinBaseVertexIndex);
