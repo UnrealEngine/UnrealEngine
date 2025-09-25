@@ -249,6 +249,12 @@ FDataflowEditorToolkit::FDataflowEditorToolkit(UAssetEditor* InOwningAssetEditor
 	// When saving, only prompt to checkout and save assets that are actually modified
 	bCheckDirtyOnAssetSave = true;
 
+	bAllowEvaluationInPIE = false;
+	if (const UDataflowEvaluationSettings* EvaluationSettings = DataflowEditor->FindEditorSettings<UDataflowEvaluationSettings>())
+	{
+		bAllowEvaluationInPIE = EvaluationSettings->bAllowEvaluationInPIE;
+	}
+
 	check(DataflowEditor);
 
 	ConstructionDefaultLayout = FTabManager::NewLayout(FName("DataflowConstructionLayout12"))
@@ -2123,7 +2129,8 @@ void FDataflowEditorToolkit::EvaluateNode(const FDataflowNode* Node, const FData
 	if (bDataflowEnableGraphEval)
 	{
 		const bool bIsInPIEOrSimulate = GEditor->PlayWorld || GEditor->bIsSimulatingInEditor;
-		if (!bIsInPIEOrSimulate)  // TODO: make this test optional for some toolkit
+		const bool bCanEvaluate = bAllowEvaluationInPIE || !bIsInPIEOrSimulate;
+		if (bCanEvaluate)
 		{
 			if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
 			{
