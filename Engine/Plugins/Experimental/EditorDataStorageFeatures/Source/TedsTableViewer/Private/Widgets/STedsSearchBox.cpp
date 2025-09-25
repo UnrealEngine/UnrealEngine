@@ -33,9 +33,9 @@ namespace UE::Editor::DataStorage
 			return;
 		}
 
-		if(InArgs._OutSearchNode)
+		if(InArgs._OutSearchNode && InArgs._InSearchableRowNode)
 		{
-			SearchNode = MakeShared<QueryStack::FRowFilterNode>(Storage, InArgs._InSearchableRowNode,
+			OutSearchNode = MakeShared<QueryStack::FRowFilterNode>(Storage, InArgs._InSearchableRowNode,
 				[this](TQueryContext<SingleRowInfo> Context, const FTypedElementLabelColumn& LabelColumn)
 				{
 					if(SearchText.IsEmpty())
@@ -57,7 +57,7 @@ namespace UE::Editor::DataStorage
 					return true;
 				});
 				
-			*InArgs._OutSearchNode = SearchNode;
+			*InArgs._OutSearchNode = OutSearchNode;
 		}
 		
 		ChildSlot
@@ -70,7 +70,11 @@ namespace UE::Editor::DataStorage
 	void STedsSearchBox::OnTextChanged(const FText& InSearchText)
 	{
 		SearchText = InSearchText;
-		SearchNode->ForceRefresh();
+		if(OutSearchNode)
+		{
+			OutSearchNode->ForceRefresh();
+		}
+		
 	}
 	
 } // namespace UE::Editor::DataStorage

@@ -157,8 +157,9 @@ namespace UE::Editor::DataStorage
 			}
 			const TSharedPtr<IQueryNode> CombinedQueryNode = MakeShared<FQueryMergeNode>(*Storage, QueryNodes);
 			CombinedRowCollectorNode = MakeShared<FRowQueryResultsNode>(*Storage, CombinedQueryNode, FRowQueryResultsNode::ESyncFlags::RefreshOnUpdate);
-			const TArray<TSharedPtr<IRowNode>> FilterNodesArray({CombinedRowCollectorNode, InFilterableRowNode});
-			CombinedQueryFilterRowNode = MakeShared<FRowMergeNode>(FilterNodesArray, FRowMergeNode::EMergeApproach::Repeating);
+			const TSharedPtr<QueryStack::IRowNode> TemporaryFilterNodesArray[2] = {CombinedRowCollectorNode, InFilterableRowNode};
+			
+			CombinedQueryFilterRowNode = MakeShared<FRowMergeNode>(TemporaryFilterNodesArray, FRowMergeNode::EMergeApproach::Repeating);
 		}
 		else
 		{
@@ -183,11 +184,11 @@ namespace UE::Editor::DataStorage
 			{
 				ClassFilterNodes.Add(MakeShared<FRowFilterNode>(Storage, InFilterableRowNode, ClassFilter.Value));
 			}
-		
-			const TArray<TSharedPtr<IRowNode>> ClassBaseFilterNodes(ClassFilterNodes);
-			CombinedClassFilterRowNode = MakeShared<FRowMergeNode>(ClassBaseFilterNodes, FRowMergeNode::EMergeApproach::Unique);
+
+			CombinedClassFilterRowNode = MakeShared<FRowMergeNode>(ClassFilterNodes, FRowMergeNode::EMergeApproach::Unique);
+			const TSharedPtr<QueryStack::IRowNode> TemporaryCombinedClassFilterNodes[2] = {CombinedClassFilterRowNode, InFilterableRowNode};
 			
-			*OutFilteredNode = MakeShared<FRowMergeNode>(MakeConstArrayView({CompositeFilterNode, CombinedClassFilterRowNode}), FRowMergeNode::EMergeApproach::Repeating);
+			*OutFilteredNode = MakeShared<FRowMergeNode>(TemporaryCombinedClassFilterNodes, FRowMergeNode::EMergeApproach::Repeating);
 		}
 		else
 		{
