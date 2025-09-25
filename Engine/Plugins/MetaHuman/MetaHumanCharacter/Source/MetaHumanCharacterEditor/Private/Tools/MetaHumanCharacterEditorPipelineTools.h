@@ -5,6 +5,7 @@
 #include "BaseTools/SingleTargetWithSelectionTool.h"
 #include "InteractiveTool.h"
 #include "InteractiveToolBuilder.h"
+#include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterPipeline.h"
 #include "MetaHumanTypes.h"
 #include "Misc/Optional.h"
@@ -56,17 +57,20 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~End UObject Interface
 
+	void CopyFrom(const FMetaHumanCharacterAssemblySettings& InAssemblySettings);
+	void CopyTo(FMetaHumanCharacterAssemblySettings& OutAssemblySettings);
+
 public:
 
 	/** Selected type of pipeline to run the assembly */
 	UPROPERTY(EditAnywhere, Category = "Assembly Selection", meta = (DisplayName = "Assembly"))
 	EMetaHumanDefaultPipelineType PipelineType = EMetaHumanDefaultPipelineType::Cinematic;
 
-	static inline const FName AnimationSystemNameAnimBP = TEXT("AnimBP");
+	FName DefaultAnimationSystemNameAnimBP = TEXT("AnimBP");
 
 	/** Target animation system to be used by the assembled MetaHuman. */
 	UPROPERTY(EditAnywhere, Category = "Animation", meta = (DisplayName = "Animation System", GetOptions = GetAnimationSystemOptions, EditCondition = InitializeAnimationSystemNameVisibility, EditConditionHides))
-	FName AnimationSystemName = AnimationSystemNameAnimBP;
+	FName AnimationSystemName = DefaultAnimationSystemNameAnimBP;
 
 	/** Get the list of available animation systems, including ones registered by external plugins. */
 	UFUNCTION()
@@ -146,6 +150,8 @@ public:
 	virtual bool HasCancel() const override { return false; }
 	virtual bool HasAccept() const override { return false; }
 	virtual bool CanAccept() const override { return false; }
+
+	virtual void OnPropertyModified(UObject* InPropertySet, FProperty* InProperty) override;
 	//~End UInteractiveTool interface
 
 	UMetaHumanCharacterEditorPipelineToolProperties* GetPipelineProperty() const { return PropertyObject; }
@@ -155,6 +161,11 @@ public:
 
 protected:
 
+	friend class FPipelineToolCommandChange;
+
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterEditorPipelineToolProperties> PropertyObject;
+
+	/** Keep track of previously set assembly settings */
+	FMetaHumanCharacterAssemblySettings PreviousAssemblySettings;
 };

@@ -2,26 +2,17 @@
 
 #pragma once
 
-#include "Containers/UnrealString.h"
-#include "Misc/NotNull.h"
-#include "UObject/SoftObjectPtr.h"
-#include "Containers/Set.h"
 #include "Containers/Map.h"
-#include "Templates/Function.h"
-#include "MetaHumanTypesEditor.h"
+#include "Containers/Set.h"
+#include "Containers/UnrealString.h"
 #include "Features/IModularFeatures.h"
+#include "MetaHumanCharacterAssemblySettings.h"
+#include "MetaHumanTypesEditor.h"
+#include "Misc/NotNull.h"
+#include "Templates/Function.h"
+#include "UObject/SoftObjectPtr.h"
 
 #include "MetaHumanCharacterBuild.generated.h"
-
-// Default pipelines for selection in the tool, should be in sync with the pipelines in UMetaHumanCharacterPaletteProjectSettings
-UENUM()
-enum class EMetaHumanDefaultPipelineType : uint8
-{
-	Cinematic UMETA(DisplayName = "UE Cine (Complete)"),
-	Optimized UMETA(DisplayName = "UE Optimized"),
-	UEFN UMETA(DisplayName = "UEFN Export"),
-	DCC UMETA(DisplayName = "DCC Export")
-};
 
 /**
  * Parameters to configure MetaHuman Character build.

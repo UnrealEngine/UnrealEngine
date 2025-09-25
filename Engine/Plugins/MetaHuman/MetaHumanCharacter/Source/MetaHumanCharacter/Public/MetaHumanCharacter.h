@@ -8,11 +8,12 @@
 #include "ImageCore.h"
 #include "Misc/ObjectThumbnail.h"
 
-#include "MetaHumanCharacterPipeline.h"
-#include "MetaHumanCharacterMakeup.h"
+#include "MetaHumanCharacterAssemblySettings.h"
 #include "MetaHumanCharacterEyes.h"
-#include "MetaHumanCharacterSkin.h"
+#include "MetaHumanCharacterMakeup.h"
 #include "MetaHumanCharacterMaterialSet.h"
+#include "MetaHumanCharacterPipeline.h"
+#include "MetaHumanCharacterSkin.h"
 #include "MetaHumanCharacterTeeth.h"
 #include "MetaHumanCharacterViewport.h"
 
@@ -434,6 +435,9 @@ public:
 	 */
 	UPROPERTY(VisibleAnywhere, DisplayName = "Pipelines Per Class", Category = "Pipeline")
 	TMap<TSubclassOf<UMetaHumanCollectionPipeline>, TObjectPtr<UMetaHumanCollectionPipeline>> PipelinesPerClass;
+
+	UPROPERTY(VisibleAnywhere, Category = "Pipeline")
+	FMetaHumanCharacterAssemblySettings AssemblySettings;
 #endif
 
 #if WITH_EDITOR
