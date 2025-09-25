@@ -2017,7 +2017,7 @@ void FTraceAuxiliary::Initialize(const TCHAR* CommandLine)
 	// so that it is always sent (all channels are enabled prior to initialization).
 	const TCHAR* BranchName = BuildSettings::GetBranchName();
 	const TCHAR* BuildVersion = BuildSettings::GetBuildVersion();
-	constexpr uint32 PlatformLen = UE_ARRAY_COUNT(PREPROCESSOR_TO_STRING(UBT_COMPILED_PLATFORM)) - 1;
+	constexpr uint32 PlatformLen = UE_ARRAY_COUNT(UE_STRINGIZE(UBT_COMPILED_PLATFORM)) - 1;
 	const uint32 AppNameLen = FCString::Strlen(AppName);
 	const uint32 ProjectNameLen = FCString::Strlen(ProjectName);
 	const uint32 CommandLineLen = FCString::Strlen(CommandLine);
@@ -2043,7 +2043,7 @@ void FTraceAuxiliary::Initialize(const TCHAR* CommandLine)
 	}
 
 	UE_TRACE_LOG(Diagnostics, Session2, UE::Trace::TraceLogChannel, DataSize)
-		<< Session2.Platform(PREPROCESSOR_TO_STRING(UBT_COMPILED_PLATFORM), PlatformLen)
+		<< Session2.Platform(UE_STRINGIZE(UBT_COMPILED_PLATFORM), PlatformLen)
 		<< Session2.AppName(AppName, AppNameLen)
 		<< Session2.ProjectName(ProjectName, ProjectNameLen)
 		<< Session2.Branch(BranchName, BranchNameLen)

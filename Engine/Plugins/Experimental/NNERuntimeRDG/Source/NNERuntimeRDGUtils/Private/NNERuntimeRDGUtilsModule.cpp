@@ -13,7 +13,7 @@ public:
 	virtual void StartupModule() override
 	{
 		const FString PluginDir = IPluginManager::Get().FindPlugin("NNERuntimeRDG")->GetBaseDir();
-		const FString OrtSharedLibPath = FPaths::Combine(PluginDir, TEXT(PREPROCESSOR_TO_STRING(ONNXRUNTIME_SHAREDLIB_PATH)));
+		const FString OrtSharedLibPath = FPaths::Combine(PluginDir, TEXT(UE_STRINGIZE(ONNXRUNTIME_SHAREDLIB_PATH)));
 
 		OrtDllHandle = FPlatformProcess::GetDllHandle(*OrtSharedLibPath);
 		if (!OrtDllHandle)

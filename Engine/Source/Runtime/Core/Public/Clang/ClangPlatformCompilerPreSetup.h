@@ -310,12 +310,12 @@
 
 #ifndef EMIT_CUSTOM_WARNING_AT_LINE
 	#define EMIT_CUSTOM_WARNING_AT_LINE(Line, Warning) \
-		_Pragma(PREPROCESSOR_TO_STRING(message(Warning)))
+		_Pragma(UE_STRINGIZE(message(Warning)))
 #endif // EMIT_CUSTOM_WARNING_AT_LINE
 
 #ifndef EMIT_CUSTOM_ERROR_AT_LINE
 	#define EMIT_CUSTOM_ERROR_AT_LINE(Line, Error) \
-		_Pragma(PREPROCESSOR_TO_STRING(message(Error)))
+		_Pragma(UE_STRINGIZE(message(Error)))
 #endif // EMIT_CUSTOM_ERROR_AT_LINE
 
 #ifndef UE_COMPILER_THIRD_PARTY_INCLUDES_START

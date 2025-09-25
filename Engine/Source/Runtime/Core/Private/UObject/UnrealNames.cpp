@@ -121,7 +121,7 @@ const TCHAR* LexToString(EName Ename)
 {
 	switch (Ename)
 	{
-#define REGISTER_NAME(num,name) case EName::name: return TEXT(PREPROCESSOR_TO_STRING(name));
+#define REGISTER_NAME(num,name) case EName::name: return TEXT(UE_STRINGIZE(name));
 #include "UObject/UnrealNames.inl"
 #undef REGISTER_NAME
 		default:

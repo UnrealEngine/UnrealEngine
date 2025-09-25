@@ -211,7 +211,7 @@ int32 FEngineShowFlags::FindIndexByName(const TCHAR* Name, const TCHAR* CommaSep
 		// search through all defined show flags.
 		FString Search = Name;
 
-		#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,...) if(Search == PREPROCESSOR_TO_STRING(a)) { return (int32)SF_##a; }
+		#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,...) if(Search == UE_STRINGIZE(a)) { return (int32)SF_##a; }
 
 		#include "ShowFlagsValues.inl" // IWYU pragma: keep
 
@@ -259,7 +259,7 @@ FString FEngineShowFlags::FindNameByIndex(uint32 InIndex)
 {
 	FString Name;
 
-	#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,...) case SF_##a: Name = PREPROCESSOR_TO_STRING(a); break;
+	#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,...) case SF_##a: Name = UE_STRINGIZE(a); break;
 
 	switch (InIndex)
 	{
@@ -275,7 +275,7 @@ END_FUNCTION_BUILD_OPTIMIZATION
 
 void FEngineShowFlags::AddNameByIndex(uint32 InIndex, FString& Out)
 {
-	#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,...) case SF_##a: Out += PREPROCESSOR_TO_STRING(a); break;
+	#define SHOWFLAG_ALWAYS_ACCESSIBLE(a,...) case SF_##a: Out += UE_STRINGIZE(a); break;
 	switch (InIndex)
 	{
 		#include "ShowFlagsValues.inl" // IWYU pragma: keep

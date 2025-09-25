@@ -516,15 +516,15 @@ ENGINE_API void ResetReplicatedLifetimeProperty(
 
 // This macro is for RPC parameter validation.
 // It handles the details of what should happen if a validation expression fails
-#define RPC_VALIDATE( expression )						\
-	if ( !( expression ) )								\
-	{													\
-		UE_LOG( LogNet, Warning,						\
-		TEXT("RPC_VALIDATE Failed: ")					\
-		TEXT( PREPROCESSOR_TO_STRING( expression ) )	\
-		TEXT(" File: ")									\
-		TEXT( PREPROCESSOR_TO_STRING( __FILE__ ) )		\
-		TEXT(" Line: ")									\
-		TEXT( PREPROCESSOR_TO_STRING( __LINE__ ) ) );	\
-		return false;									\
+#define RPC_VALIDATE( expression )			\
+	if ( !( expression ) )					\
+	{										\
+		UE_LOG( LogNet, Warning,			\
+		TEXT("RPC_VALIDATE Failed: ")		\
+		TEXT( UE_STRINGIZE( expression ) )	\
+		TEXT(" File: ")						\
+		TEXT( UE_STRINGIZE( __FILE__ ) )	\
+		TEXT(" Line: ")						\
+		TEXT( UE_STRINGIZE( __LINE__ ) ) );	\
+		return false;						\
 	}

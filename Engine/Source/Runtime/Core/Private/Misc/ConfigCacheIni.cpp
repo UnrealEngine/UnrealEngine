@@ -6537,7 +6537,7 @@ const FString& FConfigCacheIni::GetCustomConfigString()
 #endif
 
 #ifdef UE_USE_COMMAND_LINE_PARAM_FOR_CUSTOM_CONFIG
-		FString CustomName = PREPROCESSOR_TO_STRING(UE_USE_COMMAND_LINE_PARAM_FOR_CUSTOM_CONFIG);
+		FString CustomName = UE_STRINGIZE(UE_USE_COMMAND_LINE_PARAM_FOR_CUSTOM_CONFIG);
 		if (!bCustomConfigOverrideApplied && FParse::Param(FCommandLine::Get(), *CustomName))
 		{
 			bCustomConfigOverrideApplied = true;

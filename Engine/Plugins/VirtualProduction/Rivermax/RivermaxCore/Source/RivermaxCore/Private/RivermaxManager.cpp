@@ -118,7 +118,7 @@ namespace UE::RivermaxCore::Private
 	{
 #if defined(RIVERMAX_LIBRARY_PLATFORM_PATH) && defined(RIVERMAX_LIBRARY_NAME)
 
-		FString LibraryPath = TEXT(PREPROCESSOR_TO_STRING(RIVERMAX_LIBRARY_PLATFORM_PATH));
+		FString LibraryPath = TEXT(UE_STRINGIZE(RIVERMAX_LIBRARY_PLATFORM_PATH));
 
 		// Look for environment variable defining where the library version we are looking for is located
 
@@ -151,7 +151,7 @@ namespace UE::RivermaxCore::Private
 		if (FPaths::DirectoryExists(LibraryPath))
 		{
 			FPlatformProcess::PushDllDirectory(*LibraryPath);
-			const FString LibraryName = TEXT(PREPROCESSOR_TO_STRING(RIVERMAX_LIBRARY_NAME));
+			const FString LibraryName = TEXT(UE_STRINGIZE(RIVERMAX_LIBRARY_NAME));
 			LibraryHandle = FPlatformProcess::GetDllHandle(*LibraryName);
 			FPlatformProcess::PopDllDirectory(*LibraryPath);
 		}

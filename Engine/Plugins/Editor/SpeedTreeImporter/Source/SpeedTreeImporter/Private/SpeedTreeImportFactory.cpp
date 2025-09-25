@@ -1998,7 +1998,7 @@ UObject* USpeedTreeImportFactory::FactoryCreateBinary7(UClass* InClass, UObject*
 	if ( !bOutOperationCanceled )
 	{
 #ifdef SPEEDTREE_KEY
-		SpeedTree::CCore::Authorize(PREPROCESSOR_TO_STRING(SPEEDTREE_KEY));
+		SpeedTree::CCore::Authorize(UE_STRINGIZE(SPEEDTREE_KEY));
 #endif
 		
 		SpeedTree::CCore SpeedTree;

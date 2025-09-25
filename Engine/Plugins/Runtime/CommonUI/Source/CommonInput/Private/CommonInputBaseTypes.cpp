@@ -524,7 +524,7 @@ const TArray<FName>& FCommonInputPlatformBaseData::GetRegisteredPlatforms()
 FName FCommonInputBase::GetCurrentPlatformName()
 {
 #if defined(UE_COMMONINPUT_PLATFORM_TYPE)
-	return FName(PREPROCESSOR_TO_STRING(UE_COMMONINPUT_PLATFORM_TYPE));
+	return FName(UE_STRINGIZE(UE_COMMONINPUT_PLATFORM_TYPE));
 #else
 	return FCommonInputDefaults::PlatformPC;
 #endif

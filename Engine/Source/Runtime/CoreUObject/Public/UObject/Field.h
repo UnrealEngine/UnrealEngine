@@ -240,7 +240,7 @@ struct FRegisterFieldClass
 #define UE_DEFINE_FIELD_CLASS_STATIC_CONSTINIT(TClass)                                               \
 	constinit TNoDestroy<FFieldClass> TClass::ConstInitClass{ NoDestroyConstEval,                    \
 		                                                      ConstEval,                             \
-		                                                      TEXT(PREPROCESSOR_TO_STRING(TClass)),  \
+		                                                      TEXT(UE_STRINGIZE(TClass)),            \
 		                                                      TClass::StaticClassCastFlagsPrivate(), \
 		                                                      TClass::StaticClassCastFlags(),        \
 		                                                      &TClass::Super::ConstInitClass,        \
@@ -312,19 +312,19 @@ public: \
 #endif
 
 #if UE_WITH_CONSTINIT_UOBJECT
-#define IMPLEMENT_FIELD(TClass)                                                                        \
-	FField* TClass::Construct(const FFieldVariant& InOwner, const FName& InName, EObjectFlags InFlags) \
-	{                                                                                                  \
-		IMPLEMENT_FIELD_CONSTRUCT_IMPLEMENTATION(TClass)                                               \
-	}                                                                                                  \
-	UE_DEFINE_FIELD_CLASS_STATIC_CONSTINIT(TClass) 													   \
-	static FRegisterFieldClass Register_FieldClass_##TClass( 										   \
-		&TClass::ConstInitClass, TEXT(UE_STRINGIZE(TClass))); 				   						   \
-	FFieldClass* TClass::StaticClass()                                                                 \
-	{                                                                                                  \
-		checkf(ConstInitClass->IsFullyConstructed(), 				                				   \
+#define IMPLEMENT_FIELD(TClass)                                                                           \
+	FField* TClass::Construct(const FFieldVariant& InOwner, const FName& InName, EObjectFlags InFlags)    \
+	{                                                                                                     \
+		IMPLEMENT_FIELD_CONSTRUCT_IMPLEMENTATION(TClass)                                                  \
+	}                                                                                                     \
+	UE_DEFINE_FIELD_CLASS_STATIC_CONSTINIT(TClass)                                                        \
+	static FRegisterFieldClass Register_FieldClass_##TClass(                                              \
+		&TClass::ConstInitClass, TEXT(UE_STRINGIZE(TClass)));                                             \
+	FFieldClass* TClass::StaticClass()                                                                    \
+	{                                                                                                     \
+		checkf(ConstInitClass->IsFullyConstructed(),                                                      \
 			UE_STRINGIZE(TClass) TEXT(": FieldClass not fully constructed before ::StaticClass called")); \
-		return &ConstInitClass;                                                                        \
+		return &ConstInitClass;                                                                           \
 	}
 #else // UE_WITH_CONSTINIT_UOBJECT
 #define IMPLEMENT_FIELD(TClass) \
@@ -334,7 +334,7 @@ FField* TClass::Construct(const FFieldVariant& InOwner, const FName& InName, EOb
 } \
 FFieldClass* TClass::StaticClass() \
 { \
-	static FFieldClass StaticFieldClass(TEXT(PREPROCESSOR_TO_STRING(TClass)), TClass::StaticClassCastFlagsPrivate(), TClass::StaticClassCastFlags(), TClass::Super::StaticClass(), &TClass::Construct); \
+	static FFieldClass StaticFieldClass(TEXT(UE_STRINGIZE(TClass)), TClass::StaticClassCastFlagsPrivate(), TClass::StaticClassCastFlags(), TClass::Super::StaticClass(), &TClass::Construct); \
 	return &StaticFieldClass; \
 } 
 #endif // UE_WITH_CONSTINIT_UOBJECT

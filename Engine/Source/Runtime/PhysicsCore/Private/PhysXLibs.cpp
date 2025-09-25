@@ -66,26 +66,26 @@ namespace PhysDLLHelper
 #endif
 
 #ifdef UE_PHYSX_SUFFIX
-	FString PhysXSuffix(TEXT(PREPROCESSOR_TO_STRING(UE_PHYSX_SUFFIX)) + ArchName + TEXT(".dll"));
+	FString PhysXSuffix(TEXT(UE_STRINGIZE(UE_PHYSX_SUFFIX)) + ArchName + TEXT(".dll"));
 #else
 	FString PhysXSuffix(ArchName + TEXT(".dll"));
 #endif
 
 #ifdef UE_APEX_SUFFIX
-	FString APEXSuffix(TEXT(PREPROCESSOR_TO_STRING(UE_APEX_SUFFIX)) + ArchName + TEXT(".dll"));
+	FString APEXSuffix(TEXT(UE_STRINGIZE(UE_APEX_SUFFIX)) + ArchName + TEXT(".dll"));
 #else
 	FString APEXSuffix(ArchName + TEXT(".dll"));
 #endif
 #elif PLATFORM_MAC
 	FString PhysXBinariesRoot = TEXT("Binaries/ThirdParty/PhysX3/Mac/");
 #ifdef UE_PHYSX_SUFFIX
-	FString PhysXSuffix = FString(TEXT(PREPROCESSOR_TO_STRING(UE_PHYSX_SUFFIX))) + TEXT(".dylib");
+	FString PhysXSuffix = FString(TEXT(UE_STRINGIZE(UE_PHYSX_SUFFIX))) + TEXT(".dylib");
 #else
 	FString PhysXSuffix(TEXT(".dylib"));
 #endif
 
 #ifdef UE_APEX_SUFFIX
-	FString APEXSuffix = FString(TEXT(PREPROCESSOR_TO_STRING(UE_APEX_SUFFIX))) + TEXT(".dylib");
+	FString APEXSuffix = FString(TEXT(UE_STRINGIZE(UE_APEX_SUFFIX))) + TEXT(".dylib");
 #else
 	FString APEXSuffix(TEXT(".dylib"));
 #endif

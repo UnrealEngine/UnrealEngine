@@ -160,7 +160,7 @@ MOVIESCENE_API FFrameNumber UpgradeLegacyMovieSceneTime(UObject* ErrorContext, F
 #endif
 
 #ifdef UE_MOVIESCENE_TODOS
-	#define UE_MOVIESCENE_TODO(MSG) UE_MOVIESCENE_TODO_IMPL(message("" __FILE__ "(" PREPROCESSOR_TO_STRING(__LINE__) "): warning TODO: " # MSG))
+	#define UE_MOVIESCENE_TODO(MSG) UE_MOVIESCENE_TODO_IMPL(message("" __FILE__ "(" UE_STRINGIZE(__LINE__) "): warning TODO: " # MSG))
 #else
 	#define UE_MOVIESCENE_TODO(MSG)
 #endif

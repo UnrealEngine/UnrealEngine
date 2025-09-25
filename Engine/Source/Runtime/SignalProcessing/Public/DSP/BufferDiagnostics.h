@@ -129,7 +129,7 @@ namespace Audio
 
 #if WITH_AUDIO_BUFFERDIAGNOSTICS
 #define AUDIO_CHECK_BUFFER(BUFFER)\
-	static FCheckedBufferState UE_JOIN(BufferCheck, __LINE__)(__LINE__,TEXT(__FILE__),TEXT(PREPROCESSOR_TO_STRING(BUFFER)));\
+	static FCheckedBufferState UE_JOIN(BufferCheck, __LINE__)(__LINE__,TEXT(__FILE__),TEXT(UE_STRINGIZE(BUFFER)));\
 	if (!UE_JOIN(BufferCheck, __LINE__).DoCheck(BUFFER) )\
 	{\
 		UE_JOIN(BufferCheck, __LINE__).FailedBufferCheckImpl(TEXT(""));\

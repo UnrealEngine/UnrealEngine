@@ -1516,17 +1516,17 @@ const TCHAR* FGenericPlatformMisc::GeneratedConfigDir()
 
 const TCHAR* FGenericPlatformMisc::GetUBTPlatform()
 {
-	return TEXT(PREPROCESSOR_TO_STRING(UBT_COMPILED_PLATFORM));
+	return TEXT(UE_STRINGIZE(UBT_COMPILED_PLATFORM));
 }
 
 const TCHAR* FGenericPlatformMisc::GetUBTTarget()
 {
-	return TEXT(PREPROCESSOR_TO_STRING(UBT_COMPILED_TARGET));
+	return TEXT(UE_STRINGIZE(UBT_COMPILED_TARGET));
 }
 
 const TCHAR* FGenericPlatformMisc::GetUBTArchitecture()
 {
-	return TEXT(PREPROCESSOR_TO_STRING(UBT_COMPILED_ARCHITECTURE));
+	return TEXT(UE_STRINGIZE(UBT_COMPILED_ARCHITECTURE));
 }
 
 
@@ -1544,7 +1544,7 @@ using FUBTTargetNameArrayType = TCHAR[128];
 			{
 				/** The name of the UBT target that the current executable was built from. Defaults to the UE default target for this type to make content only projects work,
 					but will be overridden by the primary game module if it exists */
-				FCString::Strcpy(UBTTargetName, TEXT("Unreal" PREPROCESSOR_TO_STRING(UBT_COMPILED_TARGET)));
+				FCString::Strcpy(UBTTargetName, TEXT("Unreal" UE_STRINGIZE(UBT_COMPILED_TARGET)));
 			}
 
 			TCHAR UBTTargetName[128];
@@ -1559,7 +1559,7 @@ using FUBTTargetNameArrayType = TCHAR[128];
 	{
 		/** The name of the UBT target that the current executable was built from. Defaults to the UE default target for this type to make content only projects work,
 			but will be overridden by the primary game module if it exists */
-		static FUBTTargetNameArrayType GUBTTargetName = TEXT("Unreal" PREPROCESSOR_TO_STRING(UBT_COMPILED_TARGET));
+		static FUBTTargetNameArrayType GUBTTargetName = TEXT("Unreal" UE_STRINGIZE(UBT_COMPILED_TARGET));
 
 		return GUBTTargetName;
 	}

@@ -18,12 +18,12 @@ public:
 
     static FDatasmithWireTranslatorModule& Get()
     {
-        return FModuleManager::LoadModuleChecked< FDatasmithWireTranslatorModule >(PREPROCESSOR_TO_STRING(UE_DATASMITHWIRETRANSLATOR_MODULE_NAME));
+        return FModuleManager::LoadModuleChecked< FDatasmithWireTranslatorModule >(UE_STRINGIZE(UE_DATASMITHWIRETRANSLATOR_MODULE_NAME));
 	}
 
     static bool IsAvailable()
     {
-        return FModuleManager::Get().IsModuleLoaded(PREPROCESSOR_TO_STRING(UE_DATASMITHWIRETRANSLATOR_MODULE_NAME));
+        return FModuleManager::Get().IsModuleLoaded(UE_STRINGIZE(UE_DATASMITHWIRETRANSLATOR_MODULE_NAME));
     }
 
 	virtual void StartupModule() override;

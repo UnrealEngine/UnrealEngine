@@ -887,7 +887,7 @@ FStorageServerPlatformFile::FStorageServerPlatformFile()
 	if (UE::IsUsingZenPakFileStreaming())
 	{
 		ServerEngineDirView = FStringView(TEXT("Engine/"));
-		ServerProjectDirView = FStringView(TEXT(PREPROCESSOR_TO_STRING(UE_PROJECT_NAME)) TEXT("/"));
+		ServerProjectDirView = FStringView(TEXT(UE_STRINGIZE(UE_PROJECT_NAME)) TEXT("/"));
 	}
 }
 

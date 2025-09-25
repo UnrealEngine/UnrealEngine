@@ -6,15 +6,13 @@
 #include "HAL/PreprocessorHelpers.h"
 
 // When passed to pragma message will result in clickable warning in VS
-#define WARNING_LOCATION(Line) __FILE__ "(" PREPROCESSOR_TO_STRING(Line) ")"
+#define WARNING_LOCATION(Line) __FILE__ "(" UE_STRINGIZE(Line) ")"
 
 // This file is included in some resource files, which issue a warning:
 //
 // warning RC4011: identifier truncated to 'PLATFORM_CAN_SUPPORT_EDITORONLY'
 //
-// due to limitations of resource compiler. The only thing needed from this file
-// for resource compilation is PREPROCESSOR_TO_STRING macro at the end, so we take
-// rest of code out for resource compilation.
+// due to limitations of resource compiler.
 #ifndef RC_INVOKED
 
 #define PLAYWORLD_PACKAGE_PREFIX TEXT("UEDPIE")
@@ -166,8 +164,8 @@ enum EPerElement {PerElement};
 
 // Push and pop macro definitions
 #ifdef __clang__
-	#define UE_PUSH_MACRO(name) _Pragma(PREPROCESSOR_TO_STRING(push_macro(name)))
-	#define UE_POP_MACRO(name) _Pragma(PREPROCESSOR_TO_STRING(pop_macro(name)))
+	#define UE_PUSH_MACRO(name) _Pragma(UE_STRINGIZE(push_macro(name)))
+	#define UE_POP_MACRO(name) _Pragma(UE_STRINGIZE(pop_macro(name)))
 #else
 	#define UE_PUSH_MACRO(name) __pragma(push_macro(name))
 	#define UE_POP_MACRO(name) __pragma(pop_macro(name))
@@ -390,12 +388,12 @@ enum EPerElement {PerElement};
 	#define UE_DEPRECATED_HEADER(Version, Message)
 #elif defined(_MSC_VER)
     #if UE_WARNINGS_AS_ERRORS
-    	#define UE_DEPRECATED_HEADER(Version, Message) __pragma(message(__FILE__ "(" PREPROCESSOR_TO_STRING(__LINE__) "): error C4996: " Message " Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile."))
+    	#define UE_DEPRECATED_HEADER(Version, Message) __pragma(message(__FILE__ "(" UE_STRINGIZE(__LINE__) "): error C4996: " Message " Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile."))
     #else
-    	#define UE_DEPRECATED_HEADER(Version, Message) __pragma(message(__FILE__ "(" PREPROCESSOR_TO_STRING(__LINE__) "): warning C4996: " Message " Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile."))
+    	#define UE_DEPRECATED_HEADER(Version, Message) __pragma(message(__FILE__ "(" UE_STRINGIZE(__LINE__) "): warning C4996: " Message " Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile."))
     #endif
 #else
-	#define UE_DEPRECATED_HEADER(Version, Message) _Pragma(PREPROCESSOR_TO_STRING(message(Message " Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile.")))
+	#define UE_DEPRECATED_HEADER(Version, Message) _Pragma(UE_STRINGIZE(message(Message " Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile.")))
 #endif
 
 

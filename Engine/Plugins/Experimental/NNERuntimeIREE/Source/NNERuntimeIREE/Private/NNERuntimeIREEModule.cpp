@@ -80,7 +80,7 @@ void FNNERuntimeIREEModule::StartupModule()
 
 #if WITH_EDITOR
 	const FString PluginDir = IPluginManager::Get().FindPlugin("NNERuntimeIREE")->GetBaseDir();
-	const FString MlirToolsSharedLibPath = FPaths::Combine(PluginDir, TEXT(PREPROCESSOR_TO_STRING(NNEMLIRTOOLS_SHAREDLIB_PATH)));
+	const FString MlirToolsSharedLibPath = FPaths::Combine(PluginDir, TEXT(UE_STRINGIZE(NNEMLIRTOOLS_SHAREDLIB_PATH)));
 
 	DllHandle = DllHelper::GetDllHandle(MlirToolsSharedLibPath);
 	if (!DllHandle)

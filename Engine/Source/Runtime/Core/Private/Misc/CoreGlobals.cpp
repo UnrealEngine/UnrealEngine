@@ -281,7 +281,7 @@ UE::CoreUObject::Private::FObjectHandlePackageDebugData*& CORE_API GObjectHandle
 /** Game name, used for base game directory and ini among other things										*/
 #if (!IS_MONOLITHIC && !IS_PROGRAM)
 // In modular game builds, the game name will be set when the application launches
-TCHAR					GInternalProjectName[64]					= TEXT(PREPROCESSOR_TO_STRING(UE_PROJECT_NAME));
+TCHAR					GInternalProjectName[64]					= TEXT(UE_STRINGIZE(UE_PROJECT_NAME));
 #elif !IS_MONOLITHIC && IS_PROGRAM
 // In non-monolithic programs builds, the game name will be set by the module, but not just yet, so we need to NOT initialize it!
 TCHAR					GInternalProjectName[64];

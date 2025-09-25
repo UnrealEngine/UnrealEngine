@@ -1777,7 +1777,7 @@ void UE_STRING_CLASS::AppendfImpl(UE_STRING_CLASS& AppendToMe, const ElementType
 	}
 }
 
-static_assert(PLATFORM_LITTLE_ENDIAN, PREPROCESSOR_TO_STRING(UE_STRING_CLASS) " serialization needs updating to support big-endian platforms!");
+static_assert(PLATFORM_LITTLE_ENDIAN, UE_STRINGIZE(UE_STRING_CLASS) " serialization needs updating to support big-endian platforms!");
 
 FArchive& operator<<(FArchive& Ar, UE_STRING_CLASS& Str)
 {

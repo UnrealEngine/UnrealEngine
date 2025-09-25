@@ -20,7 +20,7 @@
 #if UE_WITH_EOS_SDK_APIVERSION_WARNINGS
 #define UE_EOS_CHECK_API_MISMATCH(Actual, Expected) \
 	struct UE_JOIN(FEosApiMismatchMsg_, __LINE__) { \
-		[[deprecated(#Actual " updated from " #Expected " to " PREPROCESSOR_TO_STRING(Actual) ", behaviour/params may have changed")]] \
+		[[deprecated(#Actual " updated from " #Expected " to " UE_STRINGIZE(Actual) ", behaviour/params may have changed")]] \
 		static constexpr int condition(TStaticDeprecateExpression<true>) { return 1; } \
 		static constexpr int condition(TStaticDeprecateExpression<false>) { return 1; } \
 	}; \

@@ -66,7 +66,7 @@ void FNNERuntimeORTModule::StartupModule()
 	using namespace UE::NNERuntimeORT::Private;
 
 	const FString PluginDir = IPluginManager::Get().FindPlugin("NNERuntimeORT")->GetBaseDir();
-	const FString OrtSharedLibPath = FPaths::Combine(PluginDir, TEXT(PREPROCESSOR_TO_STRING(ONNXRUNTIME_SHAREDLIB_PATH)));
+	const FString OrtSharedLibPath = FPaths::Combine(PluginDir, TEXT(UE_STRINGIZE(ONNXRUNTIME_SHAREDLIB_PATH)));
 
 	if (!DllHelper::GetDllHandle(OrtSharedLibPath, DllHandles))
 	{
@@ -80,7 +80,7 @@ void FNNERuntimeORTModule::StartupModule()
 
 #if PLATFORM_WINDOWS
 	const FString ModuleDir = FPlatformProcess::GetModulesDirectory();
-	const FString DirectMLSharedLibPath = FPaths::Combine(ModuleDir, TEXT(PREPROCESSOR_TO_STRING(DIRECTML_PATH)), TEXT("DirectML.dll"));
+	const FString DirectMLSharedLibPath = FPaths::Combine(ModuleDir, TEXT(UE_STRINGIZE(DIRECTML_PATH)), TEXT("DirectML.dll"));
 
 	bDirectMLDllLoaded = DllHelper::GetDllHandle(DirectMLSharedLibPath, DllHandles);
 	if (!bDirectMLDllLoaded)

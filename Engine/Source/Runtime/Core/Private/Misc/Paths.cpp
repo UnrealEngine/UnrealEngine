@@ -447,7 +447,7 @@ FString FPaths::ProjectUserDir()
 	{
 		// if defined, this will override both saveddirsuffix and enginesaveddirsuffix
 #ifdef UE_SAVED_DIR_OVERRIDE
-		return FPaths::Combine(FPlatformProcess::UserSettingsDir(), TEXT(PREPROCESSOR_TO_STRING(UE_SAVED_DIR_OVERRIDE))) + TEXT("/");
+		return FPaths::Combine(FPlatformProcess::UserSettingsDir(), TEXT(UE_STRINGIZE(UE_SAVED_DIR_OVERRIDE))) + TEXT("/");
 #else
 		return FPaths::Combine(FPlatformProcess::UserSettingsDir(), FApp::GetProjectName()) + TEXT("/");
 #endif
