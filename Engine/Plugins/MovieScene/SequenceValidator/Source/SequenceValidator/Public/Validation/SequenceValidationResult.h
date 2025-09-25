@@ -20,7 +20,7 @@ namespace UE::Sequencer
 
 struct FTargetKeys
 {
-	FMovieSceneChannel* Channel;
+	FMovieSceneChannel* Channel = nullptr;
 	TArray<FKeyHandle> KeyHandles;
 };
 
