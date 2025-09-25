@@ -1384,7 +1384,7 @@ void CSemanticProgram::PopulateCoreAPI()
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
     {
-        // tuple(ref(false, []u), comparable) -> ref(false, u)
+        // tuple(ref(false, []u), int) -> ref(false, u)
         _ArrayRefCallOp1 = VerseModuleBuiltInPart.CreateFunction(_IntrinsicSymbols._OpNameCall);
         TSRef<CTypeVariable> ElementPositiveType = _ArrayRefCallOp1->CreateTypeVariable(
             _Symbols->AddChecked("u"),
