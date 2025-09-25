@@ -68,7 +68,10 @@ bool UPCGInteractiveToolSettings::Initialize(UInteractiveTool* InTool)
 	TArray<AActor*> SelectedActors = State.SelectedActors;
 
 	// In order to constrain component selection and actor creation, we need to make sure to setup the default settings first.
-	TryLoadDefaults();
+	if (!TryLoadDefaults())
+	{
+		return false;
+	}
 
 	// If we have selected one actor, that's the actor we want to edit
 	// This actor might:
@@ -76,7 +79,7 @@ bool UPCGInteractiveToolSettings::Initialize(UInteractiveTool* InTool)
 	// - Have a PCG Component but no valid working data
 	// - Have a PCG Component with valid working data we want to edit
 	if(SelectedActors.Num() == 1)
-	{		
+	{
 		EditActor = SelectedActors[0];
 	}
 	// If we have no selected actor, we spawn a working actor that needs to fulfill the same actor requirements. This actor is fully instantiated when Applied.
@@ -105,7 +108,14 @@ bool UPCGInteractiveToolSettings::Initialize(UInteractiveTool* InTool)
 	// If we don't have a valid graph already, we try to assign the default graph to the newly created pcg component.
 	if (PCGComponent->GetGraph() == nullptr)
 	{
+		if (!ensureMsgf(ToolGraph, TEXT("The PCG component has no graph and no default graph for this tool was found in the editor preferences. Shutting down the tool.")))
+		{
+			return false;
+		}
+
 		PCGComponent->SetGraph(ToolGraph);
+		// Mark as we should try to generate - note that it will fail until the actor has bounds.
+		bTryToGenerate = true;
 	}
 
 	// Finally, update the tool using the component graph (either the newly set one or a previously existing one).
@@ -115,10 +125,10 @@ bool UPCGInteractiveToolSettings::Initialize(UInteractiveTool* InTool)
 	// Keyboard setup for switching between data instance identifiers
 	UKeyInputBehavior* KeyInputBehavior = NewObject<UKeyInputBehavior>();
 	KeyInputBehavior->Initialize(this,
-		{
-			EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five,
-			EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine, EKeys::Zero
-		});
+	{
+		EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five,
+		EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine, EKeys::Zero
+	});
 	KeyInputBehavior->bRequireAllKeys = false;
 	InTool->AddInputBehavior(KeyInputBehavior);
 
@@ -298,7 +308,7 @@ UPCGComponent* UPCGInteractiveToolSettings::FindOrGeneratePCGComponent(AActor& O
 {
 	using namespace UE::PCG::EditorMode;
 	
-	UPCGComponent* PCGComponent = PCGComponent::Find(&OwningActor);
+	UPCGComponent* PCGComponent = PCGComponent::Find(&OwningActor, GetToolTag());
 
 	if(PCGComponent == nullptr)
 	{
@@ -336,13 +346,19 @@ void UPCGInteractiveToolSettings::DeleteGeneratedResources() const
 	}
 }
 
-void UPCGInteractiveToolSettings::TryLoadDefaults()
+bool UPCGInteractiveToolSettings::TryLoadDefaults()
 {
 	check(!HasAnyFlags(RF_ClassDefaultObject));
 	if (UPCGGraphInterface* DefaultGraphInterface = CastChecked<UPCGGraphInterface>(GetDefaultGraph().TryLoad(), ECastCheckedType::NullAllowed))
 	{
 		SetToolGraph(DefaultGraphInterface);
 		SetActorClassToSpawn(DefaultGraphInterface->ToolData.InitialActorClassToSpawn);
+
+		return true;
+	}
+	else
+	{
+		return false;
 	}
 }
 
@@ -369,17 +385,17 @@ void UPCGInteractiveToolSettings::OnRefresh()
 {
 	if(HasAnyFlags(RF_MirroredGarbage) == false)
 	{
-		if(bAutoGenerate)
-		{
-			UPCGComponent* PCGComponent = GetWorkingPCGComponent();
-			if(PCGComponent && !PCGComponent->IsCleaningUp() && !PCGComponent->IsGenerating())
-			{
-				PCGComponent->GenerateLocal(true);
-			}
-		}
-
 		// We commit the property changed events now to let the graph regenerate, if the object is tracked
 		CommitPropertyChangedEvents();
+
+		if (bTryToGenerate)
+		{
+			if (UPCGComponent* PCGComponent = GetWorkingPCGComponent())
+			{
+				PCGComponent->GenerateLocal(/*bForce=*/true);
+				bTryToGenerate = !PCGComponent->IsGenerating();
+			}
+		}
 		
 		// Reset the refresh timer
 		GraphRefreshTimer = GetDefault<UPCGEditorModeSettings>()->GraphRefreshRate;
@@ -516,9 +532,9 @@ void UPCGInteractiveToolSettings::OnRefreshInternal()
 FSoftObjectPath UPCGInteractiveToolSettings::GetDefaultGraph() const
 {
 	const FPCGPerInteractiveToolSettingSettings* Settings = GetDefault<UPCGEditorModeSettings>()->InteractiveToolSettings.FindByPredicate([this](const FPCGPerInteractiveToolSettingSettings& SettingsCandidate)
-		{
-			return SettingsCandidate.SettingsClass == this->GetClass();
-		});
+	{
+		return SettingsCandidate.SettingsClass == this->GetClass();
+	});
 
 	if(Settings != nullptr)
 	{
@@ -554,7 +570,7 @@ UPCGComponent* UPCGInteractiveToolSettings::GetWorkingPCGComponent() const
 {
 	if(WorkingComponentCache.IsValid() == false)
 	{
-		WorkingComponentCache = UE::PCG::EditorMode::PCGComponent::Find(EditActor.Get());
+		WorkingComponentCache = UE::PCG::EditorMode::PCGComponent::Find(EditActor.Get(), GetToolTag());
 	}
 	
 	return WorkingComponentCache.Get();

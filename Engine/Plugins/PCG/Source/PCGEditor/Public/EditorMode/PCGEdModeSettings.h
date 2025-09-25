@@ -47,7 +47,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Component", meta = (
 		ForceUnits = "Seconds",
 		ConsoleVariable = "pcg.editormode.GraphRefreshRate"))
-	float GraphRefreshRate = 1.5f;
+	float GraphRefreshRate = 0.5f;
 
 	/** Hide the tool buttons from the UI when a tool is actively being used. */
 	UPROPERTY(EditAnywhere, Config, Category = "Tools", meta = (

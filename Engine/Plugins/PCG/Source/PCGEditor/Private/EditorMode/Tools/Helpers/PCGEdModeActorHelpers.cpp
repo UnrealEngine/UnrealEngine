@@ -3,6 +3,7 @@
 #include "EditorMode/Tools/Helpers/PCGEdModeActorHelpers.h"
 
 #include "PCGComponent.h"
+#include "PCGGraph.h"
 #include "ActorFactories/ActorFactoryEmptyActor.h"
 #include "Helpers/PCGActorHelpers.h"
 
@@ -46,15 +47,40 @@ namespace UE::PCG::EditorMode
 
 	namespace PCGComponent
 	{
-		UPCGComponent* Find(const AActor* Owner)
+		UPCGComponent* Find(const AActor* Owner, const FName ToolTag)
 		{
 			if (!Owner)
 			{
 				return nullptr;
 			}
 
-			UPCGComponent* PCGComponent = Owner->GetComponentByClass<UPCGComponent>();
-			return PCGComponent;
+			TArray<UPCGComponent*, TInlineAllocator<8>> Components;
+			Owner->GetComponents<UPCGComponent>(Components);
+
+			// Priority order:
+			// 1. A tool-marked pcg component with a graph that has the same tool tags
+			// 2. A pcg component with a graph that has the same tool tags
+			UPCGComponent* TentativeComponent = nullptr;
+
+			for (UPCGComponent* Component : Components)
+			{
+				if (Component)
+				{
+					const bool bComponentHasToolTag = Component->ComponentHasTag(Tags::ToolGeneratedTag);
+					const bool bComponentHasCompatibleGraph = Component->GetGraph() && Component->GetGraph()->ToolData.CompatibleToolTags.Contains(ToolTag);
+
+					if (bComponentHasToolTag && bComponentHasCompatibleGraph)
+					{
+						return Component;
+					}
+					else if (bComponentHasCompatibleGraph && !TentativeComponent)
+					{
+						TentativeComponent = Component;
+					}
+				}
+			}
+
+			return TentativeComponent;
 		}
 
 		UPCGComponent* Create(AActor* Owner, const FName ComponentName)
