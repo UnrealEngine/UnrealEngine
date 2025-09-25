@@ -431,6 +431,7 @@ void ScreenProbeTemporalReprojectionCS(
 
 	const float3 TranslatedWorldPosition = mul(float4(GetScreenPositionForProjectionType(ScreenPosition, SceneDepth), SceneDepth, 1), View.ScreenToTranslatedWorld).xyz;
 	const float RandomScalar = BlueNoiseScalar(ScreenCoord.SvPositionFlatten.xy, ScreenProbeGatherStateFrameIndex);
+	bool bValidReconstruction = true;
 
 	#if	INTEGRATE_DOWNSAMPLE_FACTOR == 2 || SHORT_RANGE_AO_DOWNSAMPLE_FACTOR == 2
 	{
@@ -487,20 +488,22 @@ void ScreenProbeTemporalReprojectionCS(
 			UpsampleWeights *= NormalWeights;
 		}
 
-		const uint2 StochasticBilinearOffset = GetStochasticBilinearOffset(RandomScalar, UpsampleWeights);
+		bValidReconstruction = dot(UpsampleWeights, 1.0f) >= 0.01f;
+		const int2 StochasticBilinearOffset = GetStochasticBilinearOffset(RandomScalar, UpsampleWeights);
 
 		#if INTEGRATE_DOWNSAMPLE_FACTOR != 1
 		{
-			IntegrateCoord.xy = (int2(ScreenCoord.SvPositionFlatten.xy) - 1) / INTEGRATE_DOWNSAMPLE_FACTOR + StochasticBilinearOffset;
-			IntegrateCoord.xy = min(IntegrateCoord.xy, IntegrateViewMin + IntegrateViewSize - 1);
+			int2 SampleCoord = (int2(ScreenCoord.SvPositionFlatten.xy) - 1) / INTEGRATE_DOWNSAMPLE_FACTOR + StochasticBilinearOffset;
+			IntegrateCoord.xy = clamp(SampleCoord, int2(IntegrateViewMin), int2(IntegrateViewMin) + int2(IntegrateViewSize) - 1);
 		}
 		#endif
 
 		#if SHORT_RANGE_AO_DOWNSAMPLE_FACTOR != 1
 		{
-			ShortRangeAOCoord.xy = (int2(ScreenCoord.SvPositionFlatten.xy) - 1) / SHORT_RANGE_AO_DOWNSAMPLE_FACTOR + StochasticBilinearOffset;
-			ShortRangeAOCoord.xy = min(ShortRangeAOCoord.xy, ShortRangeAOViewMin + ShortRangeAOViewSize - 1);
+			int2 SampleCoord = (int2(ScreenCoord.SvPositionFlatten.xy) - 1) / SHORT_RANGE_AO_DOWNSAMPLE_FACTOR + StochasticBilinearOffset;
+			ShortRangeAOCoord.xy = clamp(SampleCoord, int2(ShortRangeAOViewMin), int2(ShortRangeAOViewMin) + int2(ShortRangeAOViewSize) - 1);
 			ShortRangeAOSharedCoord = (SHARED_TILE_BORDER * SHORT_RANGE_AO_DOWNSAMPLE_FACTOR + int2(GroupThreadId.xy) - 1) / SHORT_RANGE_AO_DOWNSAMPLE_FACTOR + StochasticBilinearOffset;
+			ShortRangeAOSharedCoord += ShortRangeAOCoord.xy - SampleCoord;
 		}
 		#endif
 	}
@@ -599,7 +602,7 @@ void ScreenProbeTemporalReprojectionCS(
 	#endif
 	float4 NewDiffuseLighting = float4(DiffuseIndirect[IntegrateCoord].xyz, LightIsMoving[IntegrateCoord].x);
 	float3 NewRoughSpecularLighting = RoughSpecularIndirect[IntegrateCoord].xyz;
-	bool bLightingIsValid = NewDiffuseLighting.w > 0.0f;
+	bool bLightingIsValid = NewDiffuseLighting.w > 0.0f && bValidReconstruction;
 	float LightingIsMoving = abs(NewDiffuseLighting.w);
 
 	float4 FinalWeights = GetBilinearCustomWeights(BilinearFilterAtHistoryScreenUV, VisibilityWeights);
