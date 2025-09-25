@@ -89,6 +89,19 @@ namespace UE::Audio::Insights
 			OutDataRange.Push({ Msg.Timestamp, DataPoint });
 		}
 
+#if !WITH_EDITOR
+		template<typename T>
+		void CacheStandaloneParameterEntry(const T& Msg, TraceServices::TPagedArray<T>& OutCachedMessages)
+		{
+			// When loading in trace files, we very occasionally can get parameter messages out of order
+			// In these situations we drop the one message that was sent out of sync
+			if (OutCachedMessages.Num() == 0 || Msg.Timestamp >= OutCachedMessages.Last().Timestamp)
+			{
+				OutCachedMessages.EmplaceBack(Msg);
+			}
+		}
+#endif // !WITH_EDITOR
+
 		//////////////////////////////////////////////////////////////////////////////////////////////////////////////
 		// Finds an Active Sound entry inside a Category entry
 		void FindActiveSoundEntryInCategory(const TSharedPtr<FSoundDashboardEntry>* CategoryEntry, const uint32 ActiveSoundPlayOrder, TSharedPtr<FSoundDashboardEntry>& OutActiveSoundEntry)
@@ -415,6 +428,8 @@ namespace UE::Audio::Insights
 
 	bool FSoundTraceProvider::ProcessMessages()
 	{
+		using namespace FSoundTraceProviderPrivate;
+
 		// Helper lambdas
 		TSharedPtr<FSoundDashboardEntry> ActiveSoundEntryReturn = nullptr;
 		auto GetActiveSoundEntryFromActiveStartMessage = [this, &ActiveSoundEntryReturn](const FSoundStartMessage& Msg) -> TSharedPtr<FSoundDashboardEntry>*
@@ -586,7 +601,7 @@ namespace UE::Audio::Insights
 #if !WITH_EDITOR
 			if (SessionCachedMessages.IsValid())
 			{
-				SessionCachedMessages->PriorityCachedMessages.EmplaceBack(Msg);
+				CacheStandaloneParameterEntry(Msg, SessionCachedMessages->PriorityCachedMessages);
 			}
 #endif // !WITH_EDITOR
 
@@ -606,7 +621,7 @@ namespace UE::Audio::Insights
 #if !WITH_EDITOR
 			if (SessionCachedMessages.IsValid())
 			{
-				SessionCachedMessages->DistanceCachedMessages.EmplaceBack(Msg);
+				CacheStandaloneParameterEntry(Msg, SessionCachedMessages->DistanceCachedMessages);
 			}
 #endif // !WITH_EDITOR
 
@@ -626,7 +641,7 @@ namespace UE::Audio::Insights
 #if !WITH_EDITOR
 			if (SessionCachedMessages.IsValid())
 			{
-				SessionCachedMessages->DistanceAttenuationCachedMessages.EmplaceBack(Msg);
+				CacheStandaloneParameterEntry(Msg, SessionCachedMessages->DistanceAttenuationCachedMessages);
 			}
 #endif // !WITH_EDITOR
 
@@ -646,7 +661,7 @@ namespace UE::Audio::Insights
 #if !WITH_EDITOR
 			if (SessionCachedMessages.IsValid())
 			{
-				SessionCachedMessages->LPFFreqCachedMessages.EmplaceBack(Msg);
+				CacheStandaloneParameterEntry(Msg, SessionCachedMessages->LPFFreqCachedMessages);
 			}
 #endif // !WITH_EDITOR
 
@@ -666,7 +681,7 @@ namespace UE::Audio::Insights
 #if !WITH_EDITOR
 			if (SessionCachedMessages.IsValid())
 			{
-				SessionCachedMessages->HPFFreqCachedMessages.EmplaceBack(Msg);
+				CacheStandaloneParameterEntry(Msg, SessionCachedMessages->HPFFreqCachedMessages);
 			}
 #endif // !WITH_EDITOR
 
@@ -686,7 +701,7 @@ namespace UE::Audio::Insights
 #if !WITH_EDITOR
 			if (SessionCachedMessages.IsValid())
 			{
-				SessionCachedMessages->AmplitudeCachedMessages.EmplaceBack(Msg);
+				CacheStandaloneParameterEntry(Msg, SessionCachedMessages->AmplitudeCachedMessages);
 			}
 #endif // !WITH_EDITOR
 
@@ -706,7 +721,7 @@ namespace UE::Audio::Insights
 #if !WITH_EDITOR
 			if (SessionCachedMessages.IsValid())
 			{
-				SessionCachedMessages->VolumeCachedMessages.EmplaceBack(Msg);
+				CacheStandaloneParameterEntry(Msg, SessionCachedMessages->VolumeCachedMessages);
 			}
 #endif // !WITH_EDITOR
 
@@ -726,7 +741,7 @@ namespace UE::Audio::Insights
 #if !WITH_EDITOR
 			if (SessionCachedMessages.IsValid())
 			{
-				SessionCachedMessages->PitchCachedMessages.EmplaceBack(Msg);
+				CacheStandaloneParameterEntry(Msg, SessionCachedMessages->PitchCachedMessages);
 			}
 #endif // !WITH_EDITOR
 
@@ -746,7 +761,7 @@ namespace UE::Audio::Insights
 #if !WITH_EDITOR
 			if (SessionCachedMessages.IsValid())
 			{
-				SessionCachedMessages->RelativeRenderCostCachedMessages.EmplaceBack(Msg);
+				CacheStandaloneParameterEntry(Msg, SessionCachedMessages->RelativeRenderCostCachedMessages);
 			}
 #endif // !WITH_EDITOR
 
