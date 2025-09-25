@@ -1,45 +1,54 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
+
 #include "Helpers/PVExportHelper.h"
-#include "PVExportParams.h"
+
 #include "DynamicMeshEditor.h"
+#if WITH_EDITOR
 #include "DynamicWindImportData.h"
+#endif
 #include "DynamicWindSkeletalData.h"
-#include "ProceduralVegetation.h"
-#include "ProceduralVegetationLink.h"
-#include "ProceduralVegetationEditorModule.h"
 #include "MeshDescriptionToDynamicMesh.h"
-#include "PlanarCut.h"
 #include "PackageTools.h"
+#include "PlanarCut.h"
+#include "ProceduralVegetation.h"
+#include "ProceduralVegetationEditorModule.h"
+#include "ProceduralVegetationLink.h"
+#include "PVExportParams.h"
+#include "PVWindSettings.h"
 #include "RenderUtils.h"
-#include "StaticMeshAttributes.h"
+#include "SkinnedAssetCompiler.h"
+#include "StaticMeshCompiler.h"
+#include "UDynamicMesh.h"
+
 #include "Animation/Skeleton.h"
+
+#include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
-#include "Components/InstancedStaticMeshComponent.h"
+
 #include "ConversionUtils/SceneComponentToDynamicMesh.h"
+
 #include "DynamicMesh/DynamicBoneAttribute.h"
 #include "DynamicMesh/DynamicVertexSkinWeightsAttribute.h"
 
-#include "UDynamicMesh.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVPointFacade.h"
+
 #include "GeometryCollection/GeometryCollection.h"
-#include "GeometryCollection/ManagedArrayCollection.h"
+#include "GeometryCollection/Facades/CollectionConstraintOverrideFacade.h"
+
 #include "GeometryScript/GeometryScriptTypes.h"
 #include "GeometryScript/MeshAssetFunctions.h"
 #include "GeometryScript/MeshBoneWeightFunctions.h"
+
 #include "Helpers/PVUtilities.h"
-#include "Materials/MaterialInterface.h"
+
 #include "Misc/Paths.h"
+
 #include "UObject/Package.h"
-#include "PVWindSettings.h"
-#include "SkinnedAssetCompiler.h"
-#include "StaticMeshCompiler.h"
-#include "GeometryCollection/Facades/CollectionConstraintOverrideFacade.h"
-#include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 
 #define LOCTEXT_NAMESPACE "PVExportHelper"
 
@@ -99,11 +108,11 @@ namespace PV::Export::Internal
 
 		float TotalWeightSum = 0;
 		float ThisStageWeightSum = 0;
-		for (int32 i = 0; i < (int32)EExportMeshStage::MAX; ++i)
+		for (int32 i = 0; i < static_cast<int32>(EExportMeshStage::MAX); ++i)
 		{
-			const float StatusWeight = CalculateMeshExportStageWeight(EExportMeshStage(i), bIsBuildingNaniteAssemblies, bIsExportingSkeletalMesh);
+			const float StatusWeight = CalculateMeshExportStageWeight(static_cast<EExportMeshStage>(i), bIsBuildingNaniteAssemblies, bIsExportingSkeletalMesh);
 			TotalWeightSum += StatusWeight;
-			if (i < int32(InStage))
+			if (i < static_cast<int32>(InStage))
 			{
 				ThisStageWeightSum += StatusWeight;
 			}
@@ -194,46 +203,32 @@ namespace PV::Export::Internal
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::CollectionToDynamicMesh);
 		
-		if (Collection.NumElements(FGeometryCollection::TransformGroup) == 0)
-		{
-			return nullptr;
-		}
-
-		const TUniquePtr<FGeometryCollection> GeomCollection = TUniquePtr<FGeometryCollection>(Collection.NewCopy<FGeometryCollection>());
-		if (!GeomCollection.IsValid())
-		{
-			return nullptr;
-		}
-
 		TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>();
 
-		const TManagedArray<FTransform3f>& BoneTransforms = Collection.GetAttribute<FTransform3f>(
-			"Transform", FGeometryCollection::TransformGroup);
-
-		TArray<int32> TransformIndices;
-		TransformIndices.AddUninitialized(BoneTransforms.Num());
-
-		int32 Idx = 0;
-		for (int32& TransformIdx : TransformIndices)
+		if (Collection.NumElements(FGeometryCollection::TransformGroup) > 0)
 		{
-			TransformIdx = Idx++;
-		}
+			if (const TUniquePtr<FGeometryCollection> GeomCollection = TUniquePtr<FGeometryCollection>(Collection.NewCopy<FGeometryCollection>()))
+			{
+				const TManagedArray<FTransform3f>& BoneTransforms = Collection.GetAttribute<FTransform3f>(
+					"Transform", FGeometryCollection::TransformGroup);
 
-		FMeshDescription MeshDescription;
-		FStaticMeshAttributes Attributes(MeshDescription);
-		Attributes.Register();
+				TArray<int32> TransformIndices;
+				TransformIndices.AddUninitialized(BoneTransforms.Num());
 
-		FTransform TransformOut;
+				int32 Idx = 0;
+				for (int32& TransformIdx : TransformIndices)
+				{
+					TransformIdx = Idx++;
+				}
 
-		constexpr bool bCenterPivot = false;
-		ConvertToMeshDescription(MeshDescription, TransformOut, bCenterPivot, *GeomCollection, BoneTransforms, TransformIndices);
+				constexpr bool bCenterPivot = false;
+				FTransform TransformOut;
+				
+				FDynamicMesh3 CombinedMesh;
+				ConvertGeometryCollectionToDynamicMesh(CombinedMesh, TransformOut, bCenterPivot, *GeomCollection, true, BoneTransforms.GetConstArray(), true, TransformIndices);
 
-		NewMesh->Reset();
-
-		UE::Geometry::FDynamicMesh3& DynMesh = NewMesh->GetMeshRef();
-		{
-			FMeshDescriptionToDynamicMesh ConverterToDynamicMesh;
-			ConverterToDynamicMesh.Convert(&MeshDescription, DynMesh);
+				NewMesh->SetMesh(CombinedMesh);
+			}
 		}
 
 		return NewMesh;
@@ -369,7 +364,7 @@ namespace PV::Export::Internal
 				}
 			}
 
-			if (!OnProgressUpdated((FoliageNameIndex / (float)NumFoliageNames) * 0.5f))
+			if (!OnProgressUpdated((FoliageNameIndex / static_cast<float>(NumFoliageNames)) * 0.5f))
 			{
 				return false;
 			}
@@ -384,11 +379,11 @@ namespace PV::Export::Internal
 			{
 				continue;
 			}
+			
+			const TObjectPtr<UStaticMesh> StaticMesh = FoliageStaticMeshes.FindRef(FoliageName, nullptr);
+			const TObjectPtr<USkeletalMesh> SkeletalMesh = FoliageSkeletalMeshes.FindRef(FoliageName, nullptr);
 
-			const TObjectPtr<UStaticMesh>* StaticMesh = FoliageStaticMeshes.Find(FoliageName);
-			const TObjectPtr<USkeletalMesh>* SkeletalMesh = FoliageSkeletalMeshes.Find(FoliageName);
-
-			check((StaticMesh && *StaticMesh) || (SkeletalMesh && *SkeletalMesh));
+			check(StaticMesh || SkeletalMesh);
 
 			if (SkeletalMesh != nullptr)
 			{
@@ -433,13 +428,13 @@ namespace PV::Export::Internal
 						const int32 MaterialID = MaterialIDs->GetValue(OldTid);
 						if (StaticMesh)
 						{
-							UMaterialInterface* Material = (*StaticMesh)->GetMaterial(MaterialID);
+							UMaterialInterface* Material = StaticMesh->GetMaterial(MaterialID);
 							const int32 NewMaterialID = Materials.Find(Material);
 							MaterialIDs->SetValue(NewTid, NewMaterialID);
 						}
 						else if (SkeletalMesh)
 						{
-							UMaterialInterface* Material = (*SkeletalMesh)->GetMaterials()[MaterialID].MaterialInterface;
+							UMaterialInterface* Material = SkeletalMesh->GetMaterials()[MaterialID].MaterialInterface;
 							const int32 NewMaterialID = Materials.Find(Material);
 							MaterialIDs->SetValue(NewTid, NewMaterialID);
 						}
@@ -448,15 +443,15 @@ namespace PV::Export::Internal
 
 				if (StaticMesh)
 				{
-					OnMeshInstanceCombined((*StaticMesh)->GetFullName(), Id, VertexStart, Mesh.VertexCount());
+					OnMeshInstanceCombined(StaticMesh->GetFullName(), Id, VertexStart, Mesh.VertexCount());
 				}
 				else if (SkeletalMesh != nullptr)
 				{
-					OnMeshInstanceCombined((*SkeletalMesh)->GetFullName(), Id, VertexStart, Mesh.VertexCount());
+					OnMeshInstanceCombined(SkeletalMesh->GetFullName(), Id, VertexStart, Mesh.VertexCount());
 				}
 			});
 
-			if (!OnProgressUpdated(0.5f + (Id / (float)NumInstances) * 0.5f))
+			if (!OnProgressUpdated(0.5f + (Id / static_cast<float>(NumInstances)) * 0.5f))
 			{
 				return false;
 			}
@@ -583,7 +578,7 @@ namespace PV::Export::Internal
 			}
 
 			EGeometryScriptOutcomePins Output;
-			FGeometryScriptCopyMeshToAssetOptions Options = GetCopyMeshToAssetOptions(PartMaterials, PartStaticMesh->GetNaniteSettings(), ENaniteShapePreservation::Voxelize);
+			FGeometryScriptCopyMeshToAssetOptions Options = GetCopyMeshToAssetOptions(PartMaterials, PartStaticMesh->GetNaniteSettings(), NaniteVoxelsSupported() ? ENaniteShapePreservation::Voxelize : ENaniteShapePreservation::PreserveArea);
 
 			TObjectPtr<UDynamicMesh> DynamicMesh = NewObject<UDynamicMesh>();
 			DynamicMesh->SetMesh(MoveTemp(PartDynamicMesh));
@@ -798,7 +793,7 @@ namespace PV::Export::Internal
 		
 		//Convert the dynamic mesh to static mesh
 		EGeometryScriptOutcomePins Output;
-		FGeometryScriptCopyMeshToAssetOptions Options = GetCopyMeshToAssetOptions(Materials, SkeletalMesh->GetNaniteSettings(), ENaniteShapePreservation::Voxelize);
+		FGeometryScriptCopyMeshToAssetOptions Options = GetCopyMeshToAssetOptions(Materials, SkeletalMesh->GetNaniteSettings(), NaniteVoxelsSupported() ? ENaniteShapePreservation::Voxelize : ENaniteShapePreservation::PreserveArea);
 		Options.BoneHierarchyMismatchHandling = EGeometryScriptBoneHierarchyMismatchHandling::CreateNewReferenceSkeleton;
 		
 		UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToSkeletalMesh(
@@ -1402,11 +1397,13 @@ namespace PV::Export
 				return false;
 			}
 
-			const TObjectPtr<UStaticMesh> ExistingMeshAsset = Internal::GetAssetOfType<UStaticMesh>(MeshPackageName);
+			if (TObjectPtr<UStaticMesh> ExistingMeshAsset = Internal::GetAssetOfType<UStaticMesh>(MeshPackageName))
+			{
+				ExistingMeshAsset->SetExternalPackage(nullptr);
+				ExistingMeshAsset->MarkAsGarbage();
+			}
 
-			const TObjectPtr<UStaticMesh> ExportMesh = ExistingMeshAsset != nullptr
-				? ExistingMeshAsset.Get()
-				: NewObject<UStaticMesh>(Internal::CreateAssetPackage(MeshPackageName), *MeshName, RF_Standalone | RF_Public);
+			const TObjectPtr<UStaticMesh> ExportMesh = NewObject<UStaticMesh>(Internal::CreateAssetPackage(MeshPackageName), *MeshName, RF_Standalone | RF_Public);
 
 			ModifiedPackages.Add(ExportMesh->GetOutermost());
 
@@ -1439,15 +1436,20 @@ namespace PV::Export
 				return false;
 			}
 
-			const TObjectPtr<USkeletalMesh> ExistingMeshAsset = Internal::GetAssetOfType<USkeletalMesh>(MeshPackageName);
-			const TObjectPtr<USkeleton> ExistingSkeletonAsset = Internal::GetAssetOfType<USkeleton>(SkeletonPackageName);
+			if (TObjectPtr<USkeletalMesh> ExistingMeshAsset = Internal::GetAssetOfType<USkeletalMesh>(MeshPackageName))
+			{
+				ExistingMeshAsset->SetExternalPackage(nullptr);
+				ExistingMeshAsset->MarkAsGarbage();
+			}
+			
+			if (TObjectPtr<USkeleton> ExistingSkeletonAsset = Internal::GetAssetOfType<USkeleton>(SkeletonPackageName))
+			{
+				ExistingSkeletonAsset->SetExternalPackage(nullptr);
+				ExistingSkeletonAsset->MarkAsGarbage();
+			}
 
-			const TObjectPtr<USkeletalMesh> ExportMesh = ExistingMeshAsset != nullptr 
-				? ExistingMeshAsset.Get() 
-				: NewObject<USkeletalMesh>(Internal::CreateAssetPackage(MeshPackageName), *MeshName, RF_Standalone | RF_Public);
-			const TObjectPtr<USkeleton> ExportSkeleton = ExistingSkeletonAsset != nullptr 
-				? ExistingSkeletonAsset.Get() 
-				: NewObject<USkeleton>(Internal::CreateAssetPackage(SkeletonPackageName), *SkeletonName, RF_Standalone | RF_Public);
+			const TObjectPtr<USkeletalMesh> ExportMesh = NewObject<USkeletalMesh>(Internal::CreateAssetPackage(MeshPackageName), *MeshName, RF_Standalone | RF_Public);
+			const TObjectPtr<USkeleton> ExportSkeleton = NewObject<USkeleton>(Internal::CreateAssetPackage(SkeletonPackageName), *SkeletonName, RF_Standalone | RF_Public);
 			
 			ExportMesh->SetSkeleton(ExportSkeleton);
 

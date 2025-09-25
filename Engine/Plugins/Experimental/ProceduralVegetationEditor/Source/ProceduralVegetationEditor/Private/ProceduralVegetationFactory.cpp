@@ -22,7 +22,7 @@ UObject* UProceduralVegetationFactory::FactoryCreateNew(UClass* InClass, UObject
 	UProceduralVegetation* NewProceduralVegetation;
 	if (SampleProceduralVegetation)
 	{
-		NewProceduralVegetation = NewObject<UProceduralVegetation>(InParent, InClass, SampleProceduralVegetation->GetFName(), InFlags, SampleProceduralVegetation);
+		NewProceduralVegetation = NewObject<UProceduralVegetation>(InParent, InClass, InName, InFlags, SampleProceduralVegetation);
 
 		TObjectPtr<UProceduralVegetationGraph> SampleGraph = SampleProceduralVegetation->GetGraph();
 		NewProceduralVegetation->CreateGraph(SampleGraph);

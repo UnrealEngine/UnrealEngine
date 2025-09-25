@@ -97,6 +97,11 @@ void UPVLineBatchComponent::Draw(const FSceneView* View, FPrimitiveDrawInterface
 	}
 }
 
+void UPVLineBatchComponent::Flush()
+{
+	Lines.Empty();
+}
+
 FPrimitiveSceneProxy* UPVLineBatchComponent::CreateSceneProxy()
 {
 	FPVLineSceneProxy* Proxy = new FPVLineSceneProxy(this);

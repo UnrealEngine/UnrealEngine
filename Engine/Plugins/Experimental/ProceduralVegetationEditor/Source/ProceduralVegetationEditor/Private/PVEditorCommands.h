@@ -13,7 +13,10 @@ public:
 	virtual void RegisterCommands() override;
 	// ~End TCommands<> interface
 
+	//Editor Commands
 	TSharedPtr<FUICommandInfo> Export;
-	
+
+	//Viewport Commands
 	TSharedPtr<FUICommandInfo> ShowMannequin;
+	TSharedPtr<FUICommandInfo> ShowScaleVisualization;
 };

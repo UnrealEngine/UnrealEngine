@@ -57,6 +57,8 @@ public:
 
 	void Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI) const;
 
+	void Flush();
+	
 	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
 	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 

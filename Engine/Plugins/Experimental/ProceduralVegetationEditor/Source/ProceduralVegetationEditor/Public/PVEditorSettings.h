@@ -25,4 +25,10 @@ public:
 
 	UPROPERTY(EditAnywhere, config, Category = Debug)
 	bool bShowMannequin = false;
+
+	UPROPERTY(EditAnywhere, config, Category = Debug)
+	float MannequinOffset = 0.0f;
+
+	UPROPERTY(EditAnywhere, config, Category = Debug)
+	bool bShowScaleVisualization = false;
 };
