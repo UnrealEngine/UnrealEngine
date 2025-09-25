@@ -9,9 +9,14 @@ Texture2D SceneColor;
 Texture2D SceneDepth;
 Texture2D<uint2> SceneStencil;
 
-RWTexture2D<float4> RWColor;
-RWTexture2D<float> RWDepth;
-RWTexture2D<uint> RWStencil;
+RWTexture2D<float4> RWColorIn;
+RWTexture2D<float4> RWColorOut;
+RWTexture2D<float> RWDepthIn;
+RWTexture2D<float> RWDepthOut;
+RWTexture2D<uint> RWStencilIn;
+RWTexture2D<uint> RWStencilOut;
+RWTexture2D<uint> RWBlurStencilIn;
+RWTexture2D<uint> RWBlurStencilOut;
 
 float4x4 NormalCorrectionMatrix;
 
@@ -24,10 +29,28 @@ float2 SampleDirection;
 float2 SampleOffsetScale;
 float InvSigma;
 
-/** Adjusts the specified pixel position so as not to be outside of the viewport bounds */
-uint2 AdjustPixelPos(uint2 PixelPos)
+/** Determines if the contents of the geometry stencil buffer should be copied to the blur stencil buffer during the dilation pass */
+uint bCopyToBlurStencil;
+
+/** Returns true if the current pixel is beyond the circular azimuthal bounds and should be clipped */
+bool ClipToAzimuthalBounds(uint2 PixelPos)
 {
-	return uint2(clamp(PixelPos.x, 0.0, Input_Extent.x), clamp(PixelPos.y, 0.0, Input_Extent.y));
+	const float2 UV = (PixelPos - float2(0.5, 0.5)) * View.ViewSizeAndInvSize.zw;
+	const float Radius = length(UV - float2(0.5, 0.5));
+
+	return Radius >= 0.5;
+}
+
+/** Applies an offset to the specified pixel position, ensuring that the resulting offset position is within the azimuthal bounds */
+uint2 AdjustPixelPos(uint2 PixelPos, int2 PixelOffset)
+{
+	uint2 OffsetPos = PixelPos + PixelOffset;
+
+	// If the sample position would be outside the circular bounds of the azimuthal projection,
+	// return the original pixel position instead
+	uint2 SamplePos = select(ClipToAzimuthalBounds(OffsetPos), PixelPos, OffsetPos);
+	
+	return uint2(clamp(SamplePos.x, 0.0, Input_Extent.x - 1), clamp(SamplePos.y, 0.0, Input_Extent.y - 1));
 }
 
 /** Converts a vector in normal space to color space */
@@ -86,9 +109,18 @@ void CreateRWTexturesCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 	float3 Normal = lerp(-RadialVector, NormalFromColorSpace(Color.rgb), (float)Stencil);
 	float3 LocalNormal = TransformToRadialBasis(Normal, RadialVector);
 	
-	RWColor[PixelPos] = float4(NormalToColorSpace(LocalNormal), 1.0);
-	RWDepth[PixelPos] = Depth;
-	RWStencil[PixelPos] = Stencil;
+	// Sphere-ize the empty space depth buffer. Due to using a perspective projection matrix, a uniform depth value does
+	// not create a sphere around the stage, which can cause artifacts during blurring around stage geometry edges. To
+	// compute the correct depth, compute an azimuthal projection for a maximum radius point (pulled from the projection's
+	// far plane value), and extract its depth value
+	float MaxRho = View.NearPlane * (1.0 - 1.0 / View.ViewToClip[2][2]);
+	float4 ClipSpacePos = mul(float4(UnitViewPos * MaxRho, 1.0), View.ViewToClip);
+	float MaxDepth = ClipSpacePos.z / ClipSpacePos.w;
+
+	RWColorOut[PixelPos] = float4(NormalToColorSpace(LocalNormal), 1.0);
+	RWDepthOut[PixelPos] = lerp(MaxDepth, Depth, (float)Stencil);
+	RWStencilOut[PixelPos] = Stencil;
+	RWBlurStencilOut[PixelPos] = Stencil;
 }
 
 /** A compute pass that dilates the depth buffer of overlapping geometry, allowing nearer geometry depth to dilate into further geometry depth */
@@ -99,11 +131,18 @@ void DepthDilationCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 	
 	const int kRadius = (FILTER_KERNEL_SIZE - 1) / 2;
 
-	float InitialDepth = RWDepth[PixelPos];
-	uint InitialStencil = RWStencil[PixelPos];
+	float InitialDepth = RWDepthIn[PixelPos];
+	uint InitialStencil = RWStencilIn[PixelPos];
 
 	float FinalDepth = 0.0;
 	float W = 0.0;
+	
+	RWDepthOut[PixelPos] = RWDepthIn[PixelPos];
+
+	if (ClipToAzimuthalBounds(PixelPos))
+	{
+		return;
+	}
 	
 	// Only dilate onto geometry; if the current pixel's stencil is zero, the dilation can be skipped
 	if (InitialStencil > 0)
@@ -112,10 +151,10 @@ void DepthDilationCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 		for (int kIndex = 0; kIndex < FILTER_KERNEL_SIZE; ++kIndex)
 		{
 			int2 PixelOffset = int2(kIndex - kRadius, kIndex - kRadius) * SampleOffsetScale * SampleDirection;
-			uint2 SamplePos = AdjustPixelPos(PixelPos + PixelOffset);
+			uint2 SamplePos = AdjustPixelPos(PixelPos, PixelOffset);
 			
-			float Depth = RWDepth[SamplePos];
-			uint Stencil = RWStencil[SamplePos];
+			float Depth = RWDepthIn[SamplePos];
+			uint Stencil = RWStencilIn[SamplePos];
 			
 			// Use a spatial factor here to ensure the depth closest to the edge of the geometry is dilated outwards
 			float SpatialFactor = GET_SCALAR_ARRAY_ELEMENT(InteriorSpatialKernel, kIndex);
@@ -129,7 +168,7 @@ void DepthDilationCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 		
 		if (W > 0.0)
 		{
-			RWDepth[PixelPos] = FinalDepth / W;
+			RWDepthOut[PixelPos] = FinalDepth / W;
 		}
 	}
 }
@@ -142,15 +181,23 @@ void DilationCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 	
 	const int kRadius = (FILTER_KERNEL_SIZE - 1) / 2;
 	
-	float4 InitialColor = RWColor[PixelPos];
-	float InitialDepth = RWDepth[PixelPos];
-	uint InitialStencil = RWStencil[PixelPos];
+	uint InitialStencil = RWStencilIn[PixelPos];
 	
 	float3 FinalColor = float3(0.0, 0.0, 0.0);
 	float FinalDepth = 0.0;
 	uint FinalStencil = 0;
 	
 	float W = 0.0;
+
+	RWColorOut[PixelPos] = RWColorIn[PixelPos];
+	RWDepthOut[PixelPos] = RWDepthIn[PixelPos];
+	RWStencilOut[PixelPos] = RWStencilIn[PixelPos];
+	RWBlurStencilOut[PixelPos] = RWBlurStencilIn[PixelPos];
+
+	if (ClipToAzimuthalBounds(PixelPos))
+	{
+		return;
+	}
 	
 	// Only dilate into empty space; if the current pixel's stencil is non-zero, the dilation can be skipped
 	if (InitialStencil < 1)
@@ -159,11 +206,11 @@ void DilationCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 		for (int kIndex = 0; kIndex < FILTER_KERNEL_SIZE; ++kIndex)
 		{
 			int2 PixelOffset = int2(kIndex - kRadius, kIndex - kRadius) * SampleOffsetScale * SampleDirection;
-			uint2 SamplePos = AdjustPixelPos(PixelPos + PixelOffset);
+			uint2 SamplePos = AdjustPixelPos(PixelPos, PixelOffset);
 		
-			float3 Color = RWColor[SamplePos].rgb;
-			float Depth = RWDepth[SamplePos];
-			uint Stencil = RWStencil[SamplePos];
+			float3 Color = RWColorIn[SamplePos].rgb;
+			float Depth = RWDepthIn[SamplePos];
+			uint Stencil = RWStencilIn[SamplePos];
 			
 			// Use a spatial factor here to ensure the depth closest to the edge of the geometry is dilated outwards
 			float SpatialFactor = GET_SCALAR_ARRAY_ELEMENT(SpatialKernel, kIndex);
@@ -180,11 +227,16 @@ void DilationCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 	
 		if (W > 0.0)
 		{
-			RWColor[PixelPos] = float4(FinalColor / W, 1.0);
-			RWDepth[PixelPos] = FinalDepth / W;
+			RWColorOut[PixelPos] = float4(FinalColor / W, 1.0);
+			RWDepthOut[PixelPos] = FinalDepth / W;
 		}
 
-		RWStencil[PixelPos] = FinalStencil;
+		RWStencilOut[PixelPos] = clamp(FinalStencil, 0, 1);
+
+		if (bCopyToBlurStencil)
+		{
+			RWBlurStencilOut[PixelPos] = clamp(FinalStencil, 0, 1);
+		}
 	}
 }
 
@@ -196,22 +248,28 @@ void BlurCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 	
 	const int kRadius = (FILTER_KERNEL_SIZE - 1) / 2;
 	
-	float3 InitialNormal = NormalFromColorSpace(RWColor[PixelPos].rgb);
-	float InitialDepth = RWDepth[PixelPos];
-	uint Stencil = SceneStencil.Load(int3(PixelPos, 0)) STENCIL_COMPONENT_SWIZZLE;
+	uint Stencil = RWBlurStencilIn[PixelPos];
 	
 	float3 FinalNormal = float3(0.0, 0.0, 0.0);
 	float FinalDepth = 0.0;
 	float W = 0.0;
+
+	// Don't blur any pixels that are beyond the bounds of the azimuthal projection (which are a circle inscribed within the view texture)
+	if (ClipToAzimuthalBounds(PixelPos))
+	{
+		RWColorOut[PixelPos] = RWColorIn[PixelPos];
+		RWDepthOut[PixelPos] = RWDepthIn[PixelPos];
+		return;
+	}
 	
 	UNROLL
 	for (int kIndex = 0; kIndex < FILTER_KERNEL_SIZE; ++kIndex)
 	{
 		int2 PixelOffset = int2(kIndex - kRadius, kIndex - kRadius) * SampleOffsetScale * SampleDirection;
-		uint2 SamplePos = AdjustPixelPos(PixelPos + PixelOffset);
+		uint2 SamplePos = AdjustPixelPos(PixelPos, PixelOffset);
 		
-		float3 Normal = NormalFromColorSpace(RWColor[SamplePos].rgb);
-		float Depth = RWDepth[SamplePos];
+		float3 Normal = NormalFromColorSpace(RWColorIn[SamplePos].rgb);
+		float Depth = RWDepthIn[SamplePos];
 
 		// Get the correct spatial kernel depending on if we are blurring a screen or empty space
 		float Factor = lerp(GET_SCALAR_ARRAY_ELEMENT(SpatialKernel, kIndex), GET_SCALAR_ARRAY_ELEMENT(InteriorSpatialKernel, kIndex), Stencil);
@@ -224,8 +282,8 @@ void BlurCS(uint2 DispatchThreadId : SV_DispatchThreadID)
 	FinalNormal /= W;
 	FinalDepth /= W;
 	
-	RWColor[PixelPos] = float4(NormalToColorSpace(FinalNormal), 1.0);
-	RWDepth[PixelPos] = FinalDepth;
+	RWColorOut[PixelPos] = float4(NormalToColorSpace(FinalNormal), 1.0);
+	RWDepthOut[PixelPos] = FinalDepth;
 }
 
 /** A pixel shader that renders the results of any compute shader passes to an output render target, packing the normal and depth values into the correct RGBA channels */
@@ -234,8 +292,8 @@ void OutputNormalMapPS(noperspective float4 UVAndScreenPos : TEXCOORD0, float4 S
 	const float2 UV = UVAndScreenPos.xy;
 	const uint2 PixelPos = int2(UV * Input_Extent);
 	
-	float3 NormalColor = RWColor[PixelPos].rgb;
-	float Depth = RWDepth[PixelPos];
+	float3 NormalColor = RWColorIn[PixelPos].rgb;
+	float Depth = RWDepthIn[PixelPos];
 	
 	// Normal vector is placed into the RGB channel, while depth is placed into the A channel
 	OutColor = float4(NormalColor, Depth);

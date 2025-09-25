@@ -52,7 +52,8 @@ bool UDisplayClusterStageGeometryComponent::GetStageDistanceAndNormal(const FVec
 {
 	if (bGeometryMapLoaded)
 	{
-		const bool bIsQueryingNorthernHemisphere = InDirection.Z > 0 ? true : false;
+		// Bias ever so slightly to the north to ensure all equator vertices are queried from the same map
+		const bool bIsQueryingNorthernHemisphere = InDirection.Z > -0.001;
 		FDisplayClusterStageGeometryMap& GeometryMap = bIsQueryingNorthernHemisphere ? NorthGeometryMap : SouthGeometryMap;
 
 		auto GetPixel = [&GeometryMap](uint32 InX, uint32 InY)
