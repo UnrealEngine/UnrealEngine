@@ -14,29 +14,63 @@
 #include "IMediaPlayer.h"
 #include "IMediaOptions.h"
 #include "IMediaEventSink.h"
+#include "IMediaTracks.h"
+
+#include "ParseTakeUtils.h"
 
 #define LOCTEXT_NAMESPACE "CaptureExtractTimecode"
 
 DEFINE_LOG_CATEGORY_STATIC(LogCaptureExtractTimecode, Log, All);
 
-FCaptureExtractVideoTimecode::FCaptureExtractVideoTimecode(const FString& InFilePath)
-	: FilePath(InFilePath)
-{
-	// Replace any backslashes to avoid escape code issues while logging the file path
-	FilePath = FilePath.Replace(TEXT("\\"), TEXT("/"));
-}
-
-UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractVideoTimecode::Extract()
+FCaptureExtractVideoInfo::FResult FCaptureExtractVideoInfo::Create(const FString& InFilePath)
 {
 	using namespace UE::CaptureManager;
 
-	check(!FilePath.IsEmpty())
+	FCaptureExtractVideoInfo VideoInfoExtractor;
 
-	FTimecodeAndRateResult Result = MakeError(ECaptureExtractTimecodeError::UnhandledMedia);
+	FExtractResult Result = VideoInfoExtractor.ExtractInfo(InFilePath);
+	if (Result.HasError())
+	{
+		return MakeError(Result.StealError());
+	}
 
-	Result = ExtractTimecodeUsingElectraPlayer();
+	return MakeValue(MoveTemp(VideoInfoExtractor));
+}
 
-	if (!Result.IsValid())
+FFrameRate FCaptureExtractVideoInfo::GetFrameRate() const
+{
+	return FrameRate;
+}
+
+FTimecode FCaptureExtractVideoInfo::GetTimecode() const
+{
+	return TimecodeInfo.Timecode;
+}
+
+FFrameRate FCaptureExtractVideoInfo::GetTimecodeRate() const
+{
+	return TimecodeInfo.TimecodeRate;
+}
+
+FCaptureExtractVideoInfo::FCaptureExtractVideoInfo()
+	: FrameRate(1, 1)
+{
+}
+
+FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfo(const FString& InFilePath)
+{
+	using namespace UE::CaptureManager;
+
+	// Replace any backslashes to avoid escape code issues while logging the file path
+	const FString FilePath = InFilePath.Replace(TEXT("\\"), TEXT("/"));
+	if (FilePath.IsEmpty())
+	{
+		return MakeError(ECaptureExtractInfoError::InternalError);
+	}
+
+	FCaptureExtractVideoInfo::FExtractResult Result = ExtractInfoUsingElectraPlayer(InFilePath);;
+
+	if (Result.HasError())
 	{
 		const UCaptureManagerSettings* Settings = GetDefault<UCaptureManagerSettings>();
 
@@ -46,14 +80,14 @@ UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractVideoTimecode::Extract
 			if (EncoderPath.EndsWith(TEXT("ffmpeg.exe")))
 			{
 				EncoderPath.ReplaceInline(TEXT("ffmpeg.exe"), TEXT("ffprobe.exe"));
-				Result = ExtractTimecodeUsingFFProbe(EncoderPath);
+				Result = ExtractInfoUsingFFProbe(InFilePath, EncoderPath);
 			}
 		}
 	}
 
 	if (Result.HasValue())
 	{
-		UE_LOG(LogCaptureExtractTimecode, Display, TEXT("Extracted timecode '%s' from video file: %s"), *Result.GetValue().Timecode.ToString(), *FilePath);
+		UE_LOG(LogCaptureExtractTimecode, Display, TEXT("Extracted timecode '%s' from video file: %s"), *TimecodeInfo.Timecode.ToString(), *FilePath);
 	}
 	else
 	{
@@ -63,12 +97,12 @@ UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractVideoTimecode::Extract
 	return Result;
 }
 
-UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractVideoTimecode::ExtractTimecodeUsingElectraPlayer()
+FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUsingElectraPlayer(const FString& InFilePath)
 {
 	using namespace UE::CaptureManager;
 
-	using FEventSinkResult = TValueOrError<void, ECaptureExtractTimecodeError>;
-	TPromise<FEventSinkResult> EventSinkPromise;
+	using FEventSinkResult = FExtractResult;
+	TPromise<FExtractResult> EventSinkPromise;
 
 	class FMediaEventSink : public IMediaEventSink
 	{
@@ -93,7 +127,7 @@ UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractVideoTimecode::Extract
 			}
 			else if (Event == EMediaEvent::MediaOpenFailed)
 			{
-				Promise.SetValue(MakeError(ECaptureExtractTimecodeError::UnableToOpenMedia));
+				Promise.SetValue(MakeError(ECaptureExtractInfoError::UnableToOpenMedia));
 			}
 		}
 
@@ -115,15 +149,15 @@ UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractVideoTimecode::Extract
 	if (!MediaPlayer)
 	{
 		// Broken promises are considered errors
-		UE::CaptureManager::FTimecodeAndRateResult Result = MakeError(ECaptureExtractTimecodeError::InternalError);
-		EventSinkPromise.SetValue(MakeError(Result.GetError()));
-		return Result;
+		FExtractResult Error = MakeError(ECaptureExtractInfoError::InternalError);
+		EventSinkPromise.SetValue(Error);
+		return Error;
 	}
 
 	UDesiredPlayerMediaSource* MediaSource = NewObject<UDesiredPlayerMediaSource>();
-	MediaSource->SetFilePath(FilePath);
+	MediaSource->SetFilePath(InFilePath);
 
-	FString FileUrl = TEXT("file://") + FilePath;
+	FString FileUrl = TEXT("file://") + InFilePath;
 
 	FMediaPlayerOptions PlayerOptions;
 	PlayerOptions.SetAllAsOptional();
@@ -137,7 +171,9 @@ UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractVideoTimecode::Extract
 	FDateTime EventWaitStart = FDateTime::Now();
 
 	TFuture<FEventSinkResult> EventSinkFuture = EventSinkPromise.GetFuture();
-	
+
+	bool bIsTimeout = true;
+
 	while ((FDateTime::Now() - EventWaitStart).GetSeconds() < TimeoutPeriod)
 	{
 		MediaPlayer->TickInput(0, 0);
@@ -147,8 +183,10 @@ UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractVideoTimecode::Extract
 			FEventSinkResult Result = EventSinkFuture.Get();
 			if (Result.HasError())
 			{
-				return MakeError(Result.StealError());
+				return Result;
 			}
+
+			bIsTimeout = false;
 
 			const FVariant Timecode = MediaPlayer->GetMediaInfo(UMediaPlayer::MediaInfoNameStartTimecodeValue.Resolve());
 			if (!Timecode.IsEmpty())
@@ -162,6 +200,21 @@ UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractVideoTimecode::Extract
 				}
 			}
 
+			int32 Track = MediaPlayer->GetTracks().GetSelectedTrack(EMediaTrackType::Video);
+			int32 Format = MediaPlayer->GetTracks().GetTrackFormat(EMediaTrackType::Video, Track);
+
+			if (Track != INDEX_NONE && Format != INDEX_NONE)
+			{
+				FMediaVideoTrackFormat FormatInfo;
+				MediaPlayer->GetTracks().GetVideoTrackFormat(Track, Format, FormatInfo);
+
+				FrameRate = ConvertFrameRate(FormatInfo.FrameRate);
+			}
+			else
+			{
+				UE_LOG(LogCaptureExtractTimecode, Warning, TEXT("Failed to obtain the frame rate"));
+			}
+
 			break;
 		}
 	}
@@ -170,46 +223,199 @@ UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractVideoTimecode::Extract
 	MediaEventSink.Release();
 	MediaPlayer->Close();
 
-	if (TimecodeString.IsEmpty())
+	if (bIsTimeout)
 	{
-		UE::CaptureManager::FTimecodeAndRateResult Result = MakeError(ECaptureExtractTimecodeError::TimecodeNotFound);
+		FExtractResult Error = MakeError(ECaptureExtractInfoError::InternalError);
 
 		if (!EventSinkFuture.IsReady())
 		{
 			// Broken promises are considered errors
-			EventSinkPromise.SetValue(MakeError(Result.GetError()));
+			EventSinkPromise.SetValue(Error);
 		}
 
-		return Result;
-	}
-	
-	const TOptional<FTimecode> Timecode = FTimecode::ParseTimecode(*TimecodeString);
-	if (!Timecode.IsSet())
-	{
-		return MakeError(ECaptureExtractTimecodeError::UnableToParseTimecode);
+		return Error;
 	}
 
-	TOptional<FFrameRate> MaybeTimecodeRate;
+	if (!TimecodeString.IsEmpty())
+	{
+		const TOptional<FTimecode> Timecode = FTimecode::ParseTimecode(*TimecodeString);
+		if (!Timecode.IsSet())
+		{
+			UE_LOG(LogCaptureExtractTimecode, Warning, TEXT("Failed to parse the timecode"));
+		}
+		else
+		{
+			TimecodeInfo.Timecode = Timecode.GetValue();
+		}
+	}
+	else
+	{
+		UE_LOG(LogCaptureExtractTimecode, Warning, TEXT("Timecode has not been found"));
+	}
 
 	if (!TimecodeRateString.IsEmpty())
 	{
-		TValueOrError<FFrameRate, UE::CaptureManager::ECaptureExtractTimecodeError> Result = ParseTimecodeRate(TimecodeRateString);
+		TValueOrError<FFrameRate, UE::CaptureManager::ECaptureExtractInfoError> Result = ParseTimecodeRate(TimecodeRateString);
 		if (Result.IsValid())
 		{
-			MaybeTimecodeRate = Result.GetValue();
+			TimecodeInfo.TimecodeRate = Result.GetValue();
+		}
+	}
+	else
+	{
+		UE_LOG(LogCaptureExtractTimecode, Warning, TEXT("Timecode rate has not been found. Using video Frame rate as timecode rate"));
+		TimecodeInfo.TimecodeRate = FrameRate;
+	}
+
+	return MakeValue();
+}
+
+FCaptureExtractVideoInfo::FExtractResult FCaptureExtractVideoInfo::ExtractInfoUsingFFProbe(const FString& InFilePath, const FString& InFFProbePath)
+{
+	using namespace UE::CaptureManager;
+
+	FString CommandArgs = TEXT("-v error -select_streams v:0 -show_entries stream_tags=timecode:stream=r_frame_rate -of default=noprint_wrappers=1:nokey=1 ") + InFilePath;
+
+	void* ReadPipe = nullptr;
+	void* WritePipe = nullptr;
+	verify(FPlatformProcess::CreatePipe(ReadPipe, WritePipe, false));
+
+	constexpr bool bLaunchDetached = false;
+	constexpr bool bLaunchHidden = true;
+	constexpr bool bLaunchReallyHidden = true;
+	FProcHandle ProcHandle =
+		FPlatformProcess::CreateProc(*InFFProbePath, *CommandArgs, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, nullptr, 0, nullptr, WritePipe, nullptr);
+
+	ON_SCOPE_EXIT
+	{
+		FPlatformProcess::TerminateProc(ProcHandle);
+		FPlatformProcess::CloseProc(ProcHandle);
+		FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
+	};
+
+	if (!ProcHandle.IsValid())
+	{
+		UE_LOG(LogCaptureExtractTimecode, Display, TEXT("Extract timecode: Failed to start the process %s %s"), *InFFProbePath, *CommandArgs);
+		return MakeError(ECaptureExtractInfoError::InternalError);
+	}
+
+	const FDateTime WaitStart = FDateTime::Now();
+
+	TArray<uint8> FullCommandOutput;
+	while (FPlatformProcess::IsProcRunning(ProcHandle))
+	{
+		TArray<uint8> CommandOutput;
+		{
+			bool Read = FPlatformProcess::ReadPipeToArray(ReadPipe, CommandOutput);
+			if (!Read)
+			{
+				CommandOutput.Empty();
+			}
+		}
+
+		if ((FDateTime::Now() - WaitStart).GetSeconds() > TimeoutPeriod)
+		{
+			// Timed out
+			break;
+		}
+
+		if (CommandOutput.IsEmpty())
+		{
+			FPlatformProcess::Sleep(0.1f);
+			continue;
+		}
+
+		FullCommandOutput.Append(MoveTemp(CommandOutput));
+
+	}
+
+	int32 ReturnCode = 0;
+	FPlatformProcess::GetProcReturnCode(ProcHandle, &ReturnCode);
+
+	TArray<uint8> CommandOutput;
+	{
+		bool Read = FPlatformProcess::ReadPipeToArray(ReadPipe, CommandOutput);
+		if (!Read)
+		{
+			CommandOutput.Empty();
+		}
+	}
+	FullCommandOutput.Append(CommandOutput);
+
+	if (ReturnCode != 0)
+	{
+		if (!FullCommandOutput.IsEmpty())
+		{
+			UE_LOG(LogCaptureExtractTimecode, Display, TEXT("Failed to run the command: %s %s"), *InFFProbePath, *CommandArgs);
+
+			FString CommandOutputStr = FString::ConstructFromPtrSize(reinterpret_cast<const UTF8CHAR*>(FullCommandOutput.GetData()), FullCommandOutput.Num());
+			UE_LOG(LogCaptureExtractTimecode, Display,
+				   TEXT("Output from the command:\n>>>>>>\n%s<<<<<<"), *CommandOutputStr);
+		}
+
+		return MakeError(ECaptureExtractInfoError::InternalError);
+	}
+	bool bFoundTimecode = false;
+	bool bFoundFrameRate = false;
+
+	FString CommandOutputStr = FString::ConstructFromPtrSize(reinterpret_cast<const UTF8CHAR*>(FullCommandOutput.GetData()), FullCommandOutput.Num());
+
+	// Split the timecode and frame rate lines from the output
+	TArray<FString> OutputLinesStr;
+	CommandOutputStr.ParseIntoArrayLines(OutputLinesStr);
+
+	for (const FString& Line : OutputLinesStr)
+	{
+		if (!bFoundFrameRate)
+		{
+			TArray<FString> FrameRatePartsStr;
+			Line.ParseIntoArray(FrameRatePartsStr, TEXT("/"));
+			if (FrameRatePartsStr.Num() == 2)
+			{
+				int32 Numerator = FCString::Atoi(*FrameRatePartsStr[0]);
+				int32 Denominator = FCString::Atoi(*FrameRatePartsStr[1]);
+
+				FrameRate = FFrameRate(Numerator, Denominator);
+				bFoundFrameRate = true;
+				continue;
+			}
+		}
+
+		if (!bFoundTimecode)
+		{
+			TArray<FString> TimecodePartsStr;
+			Line.ParseIntoArray(TimecodePartsStr, TEXT(":")); // We don't support DF timecode
+			if (TimecodePartsStr.Num() == 4)
+			{
+				int32 Hours = FCString::Atoi(*TimecodePartsStr[0]);
+				int32 Minutes = FCString::Atoi(*TimecodePartsStr[1]);
+				int32 Seconds = FCString::Atoi(*TimecodePartsStr[2]);
+				int32 Frames = FCString::Atoi(*TimecodePartsStr[3]);
+
+				constexpr bool bIsDropFrame = false;
+				TimecodeInfo.Timecode = FTimecode(Hours, Minutes, Seconds, Frames, bIsDropFrame);
+				bFoundTimecode = true;
+				continue;
+			}
 		}
 	}
 
-	return MakeValue(Timecode.GetValue(), MoveTemp(MaybeTimecodeRate));
+	if (bFoundFrameRate)
+	{
+		UE_LOG(LogCaptureExtractTimecode, Warning, TEXT("Timecode rate has not been found. Using video frame rate as timecode rate"));
+		TimecodeInfo.TimecodeRate = FrameRate;
+	}
+
+	return MakeValue();
 }
 
-TValueOrError<FFrameRate, UE::CaptureManager::ECaptureExtractTimecodeError> FCaptureExtractVideoTimecode::ParseTimecodeRate(FString TimecodeRateString)
+TValueOrError<FFrameRate, UE::CaptureManager::ECaptureExtractInfoError> FCaptureExtractVideoInfo::ParseTimecodeRate(FString TimecodeRateString)
 {
 	using namespace UE::CaptureManager;
 
 	if (TimecodeRateString.IsEmpty())
 	{
-		return MakeError(ECaptureExtractTimecodeError::TimecodeRateNotFound);
+		return MakeError(ECaptureExtractInfoError::TimecodeRateNotFound);
 	}
 	else
 	{
@@ -257,165 +463,11 @@ TValueOrError<FFrameRate, UE::CaptureManager::ECaptureExtractTimecodeError> FCap
 	}
 }
 
-UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractVideoTimecode::ExtractTimecodeUsingFFProbe(const FString& InFFProbePath)
-{
-	using namespace UE::CaptureManager;
-
-	FTimecodeAndRateResult Result = MakeError(ECaptureExtractTimecodeError::UnhandledMedia);
-
-	FString CommandArgs = TEXT("-v error -select_streams v:0 -show_entries stream_tags=timecode:stream=r_frame_rate -of default=noprint_wrappers=1:nokey=1 ") + FilePath;
-
-	void* ReadPipe = nullptr;
-	void* WritePipe = nullptr;
-	verify(FPlatformProcess::CreatePipe(ReadPipe, WritePipe, false));
-
-	constexpr bool bLaunchDetached = false;
-	constexpr bool bLaunchHidden = true;
-	constexpr bool bLaunchReallyHidden = true;
-	FProcHandle ProcHandle =
-		FPlatformProcess::CreateProc(*InFFProbePath, *CommandArgs, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, nullptr, 0, nullptr, WritePipe, nullptr);
-
-	ON_SCOPE_EXIT
-	{
-		FPlatformProcess::TerminateProc(ProcHandle);
-		FPlatformProcess::CloseProc(ProcHandle);
-		FPlatformProcess::ClosePipe(ReadPipe, WritePipe);
-	};
-
-	if (!ProcHandle.IsValid())
-	{
-		UE_LOG(LogCaptureExtractTimecode, Display, TEXT("Extract timecode: Failed to start the process %s %s"), *InFFProbePath, *CommandArgs);
-		return MakeError(ECaptureExtractTimecodeError::InternalError);
-	}
-
-	const FDateTime WaitStart = FDateTime::Now();
-
-	TArray<uint8> FullCommandOutput;
-	while (FPlatformProcess::IsProcRunning(ProcHandle))
-	{
-		TArray<uint8> CommandOutput;
-		{
-			bool Read = FPlatformProcess::ReadPipeToArray(ReadPipe, CommandOutput);
-			if (!Read)
-			{
-				CommandOutput.Empty();
-			}
-		}
-
-		if ((FDateTime::Now() - WaitStart).GetSeconds() > TimeoutPeriod)
-		{
-			// Timed out
-			break;
-		}
-
-		if (CommandOutput.IsEmpty())
-		{
-			FPlatformProcess::Sleep(0.1f);
-			continue;
-		}
-
-		FullCommandOutput.Append(MoveTemp(CommandOutput));
-
-	}
-
-	int32 ReturnCode = 0;
-	FPlatformProcess::GetProcReturnCode(ProcHandle, &ReturnCode);
-
-
-	TArray<uint8> CommandOutput;
-	{
-		bool Read = FPlatformProcess::ReadPipeToArray(ReadPipe, CommandOutput);
-		if (!Read)
-		{
-			CommandOutput.Empty();
-		}
-	}
-	FullCommandOutput.Append(CommandOutput);
-
-	if (ReturnCode == 0)
-	{
-		FTimecode Timecode;
-		bool bFoundTimecode = false;
-		FFrameRate FrameRate;
-		bool bFoundFrameRate = false;
-
-		FString CommandOutputStr = FString::ConstructFromPtrSize(reinterpret_cast<const UTF8CHAR*>(FullCommandOutput.GetData()), FullCommandOutput.Num());
-
-		// Split the timecode and frame rate lines from the output
-		TArray<FString> OutputLinesStr;
-		CommandOutputStr.ParseIntoArrayLines(OutputLinesStr);
-
-		for (const FString& Line : OutputLinesStr)
-		{
-			if (!bFoundFrameRate)
-			{
-				TArray<FString> FrameRatePartsStr;
-				Line.ParseIntoArray(FrameRatePartsStr, TEXT("/"));
-				if (FrameRatePartsStr.Num() == 2)
-				{
-					int32 Numerator = FCString::Atoi(*FrameRatePartsStr[0]);
-					int32 Denominator = FCString::Atoi(*FrameRatePartsStr[1]);
-
-					FrameRate = FFrameRate(Numerator, Denominator);
-					bFoundFrameRate = true;
-					continue;
-				}
-			}
-
-			if (!bFoundTimecode)
-			{
-				TArray<FString> TimecodePartsStr;
-				Line.ParseIntoArray(TimecodePartsStr, TEXT(":")); // We don't support DF timecode
-				if (TimecodePartsStr.Num() == 4)
-				{
-					int32 Hours = FCString::Atoi(*TimecodePartsStr[0]);
-					int32 Minutes = FCString::Atoi(*TimecodePartsStr[1]);
-					int32 Seconds = FCString::Atoi(*TimecodePartsStr[2]);
-					int32 Frames = FCString::Atoi(*TimecodePartsStr[3]);
-
-					constexpr bool bIsDropFrame = false;
-					Timecode = FTimecode(Hours, Minutes, Seconds, Frames, bIsDropFrame);
-
-					bFoundTimecode = true;
-					continue;
-				}
-			}
-		}
-
-		if (!bFoundTimecode)
-		{
-			return MakeError(ECaptureExtractTimecodeError::UnableToParseTimecode);
-		}
-
-		if (!bFoundFrameRate)
-		{
-			return MakeError(ECaptureExtractTimecodeError::UnableToParseTimecodeRate);
-		}
-
-		Result = MakeValue(FTimecodeAndRate{ Timecode , FrameRate });
-	}
-	else
-	{
-		if (!FullCommandOutput.IsEmpty())
-		{
-			UE_LOG(LogCaptureExtractTimecode, Display, TEXT("Failed to run the command: %s %s"), *InFFProbePath, *CommandArgs);
-
-			FString CommandOutputStr = FString::ConstructFromPtrSize(reinterpret_cast<const UTF8CHAR*>(FullCommandOutput.GetData()), FullCommandOutput.Num());
-			UE_LOG(LogCaptureExtractTimecode, Display,
-				TEXT("Output from the command:\n>>>>>>\n%s<<<<<<"), *CommandOutputStr);
-		}
-
-		return MakeError(ECaptureExtractTimecodeError::InternalError);
-	}
-
-	return Result;
-}
-
 FCaptureExtractAudioTimecode::FCaptureExtractAudioTimecode(const FString& InFilePath)
 	: FilePath(InFilePath)
 {}
 
-UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractAudioTimecode::Extract()
+FCaptureExtractAudioTimecode::FTimecodeInfoResult FCaptureExtractAudioTimecode::Extract()
 {
 	return ExtractTimecodeFromBroadcastWaveFormat(FFrameRate());
 }
@@ -446,13 +498,13 @@ static FFrameRate EstimateSmpteTimecodeRate(const FFrameRate InMediaFrameRate)
 	return InMediaFrameRate;
 }
 
-UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractAudioTimecode::Extract(FFrameRate InFrameRate)
+FCaptureExtractAudioTimecode::FTimecodeInfoResult FCaptureExtractAudioTimecode::Extract(FFrameRate InFrameRate)
 {
 	using namespace UE::CaptureManager;
 
-	check(!FilePath.IsEmpty())
+	check(!FilePath.IsEmpty());
 
-	FTimecodeAndRateResult Result = MakeError(ECaptureExtractTimecodeError::UnhandledMedia);
+	FTimecodeInfoResult Result = MakeError(ECaptureExtractInfoError::UnhandledMedia);
 
 	FString FileExtension = FPaths::GetExtension(FilePath);
 	if (FileExtension == "wav")
@@ -474,7 +526,7 @@ UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractAudioTimecode::Extract
 	return Result;
 }
 
-UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractAudioTimecode::ExtractTimecodeFromBroadcastWaveFormat(FFrameRate InTimecodeRate)
+FCaptureExtractAudioTimecode::FTimecodeInfoResult FCaptureExtractAudioTimecode::ExtractTimecodeFromBroadcastWaveFormat(FFrameRate InTimecodeRate)
 {
 	using namespace UE::CaptureManager;
 
@@ -523,13 +575,18 @@ UE::CaptureManager::FTimecodeAndRateResult FCaptureExtractAudioTimecode::Extract
 				}
 
 				FTimecode AudioTimecode = FTimecode(NumSecondsSinceMidnight, TimecodeRate, TimecodeInfo.bTimecodeIsDropFrame, /* InbRollover = */ true);
-				FTimecodeAndRate TimecodeAndRate{ AudioTimecode, TimecodeRate };
-				return MakeValue(TimecodeAndRate);
+				FTimecodeInfo TimecodeAndRate
+				{ 
+					.Timecode = MoveTemp(AudioTimecode), 
+					.TimecodeRate = MoveTemp(TimecodeRate)
+				};
+
+				return MakeValue(MoveTemp(TimecodeAndRate));
 			}
 		}
 	}
 
-	return MakeError(ECaptureExtractTimecodeError::TimecodeNotFound);
+	return MakeError(ECaptureExtractInfoError::TimecodeNotFound);
 }
 
 #undef LOCTEXT_NAMESPACE

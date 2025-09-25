@@ -20,6 +20,7 @@ public class IngestLiveLinkDevice : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"CaptureProtocolStack",
+			"CaptureDataUtils",
 			"CaptureDataConverter",
 			"CaptureManagerUnrealEndpoint",
 			"Engine",

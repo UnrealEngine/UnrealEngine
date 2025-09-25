@@ -538,12 +538,16 @@ TOptional<FTakeMetadata> UStereoVideoIngestDevice::CreateTakeMetadata(const FTak
 				Video.Path = TakeComponent.Path;
 				
 				FString MediaFilePath = FPaths::ConvertRelativePathToFull(InTakeWithComponents.TakePath, Video.Path);
-				TSharedPtr<FCaptureExtractVideoTimecode> Extractor = MakeShareable(new FCaptureExtractVideoTimecode(MediaFilePath));
-				FTimecodeAndRateResult TimecodeAndRateResult = Extractor->Extract();
-				if (TimecodeAndRateResult.IsValid())
+
+				FCaptureExtractVideoInfo::FResult ExtractorOpt = FCaptureExtractVideoInfo::Create(MediaFilePath);
+				if (ExtractorOpt.IsValid())
 				{
-					FTimecodeAndRate TimecodeAndRate = TimecodeAndRateResult.GetValue();
-					Video.TimecodeStart = TimecodeAndRate.Timecode.ToString();
+					FCaptureExtractVideoInfo Extractor = ExtractorOpt.StealValue();
+					Video.TimecodeStart = Extractor.GetTimecode().ToString();
+					if (FMath::IsNearlyZero(Video.FrameRate))
+					{
+						Video.FrameRate = static_cast<float>(Extractor.GetFrameRate().AsDecimal());
+					}
 				}
 			}
 			else
@@ -610,16 +614,13 @@ TOptional<FTakeMetadata> UStereoVideoIngestDevice::CreateTakeMetadata(const FTak
 			TSharedPtr<FCaptureExtractAudioTimecode> Extractor = MakeShareable(new FCaptureExtractAudioTimecode(MediaFilePath));
 
 			// The video frame rate will be used to calculate the timecode rate if the timecode rate cannot be extracted from the audio file
-			FTimecodeAndRateResult TimecodeAndRateResult = Extractor->Extract(VideoFrameRate);
-			if (TimecodeAndRateResult.IsValid())
+			FCaptureExtractAudioTimecode::FTimecodeInfoResult TimecodeInfoResult = Extractor->Extract(VideoFrameRate);
+			if (TimecodeInfoResult.IsValid())
 			{
-				FTimecodeAndRate TimecodeAndRate = TimecodeAndRateResult.GetValue();
-				Audio.TimecodeStart = TimecodeAndRate.Timecode.ToString();
-			
-				if (TimecodeAndRate.MaybeTimecodeRate.IsSet())
-				{
-					Audio.TimecodeRate = static_cast<float>(TimecodeAndRate.MaybeTimecodeRate.GetValue().AsDecimal());
-				}
+				FTimecodeInfo TimecodeInfo = TimecodeInfoResult.GetValue();
+
+				Audio.TimecodeStart = TimecodeInfo.Timecode.ToString();
+				Audio.TimecodeRate = static_cast<float>(TimecodeInfo.TimecodeRate.AsDecimal());
 			}
 
 			TakeMetadata.Audio.Add(MoveTemp(Audio));
