@@ -42,17 +42,16 @@ struct FKeyPosition;
 enum class ECurveEditorAxisOrientation : uint8;
 enum class ECurvePointType : uint8;
 
-namespace UE::CurveEditor 
-{ 
-	class ICurveEditorCurveCachePool;
-	struct FCurveDrawParamsHandle;
-}
+namespace UE::CurveEditor { class ICurveEditorCurveCachePool; }
+namespace UE::CurveEditor { struct FCurveDrawParamsHandle; }
+namespace UE::CurveEditor { class FScopedCurveChange; }
 
 /**
  * Class that models an underlying curve data structure through a generic abstraction that the curve editor understands.
  */
 class FCurveModel
 {
+	friend UE::CurveEditor::FScopedCurveChange; // For EnterChangeScope & ExitChangeScope.
 public:
 
 	FCurveModel()
@@ -62,7 +61,9 @@ public:
 	{}
 
 	virtual ~FCurveModel()
-	{}
+	{
+		ensureMsgf(!IsInChangeScope(), TEXT("Change scope was not closed"));
+	}
 
 	/**
 	 * Access the raw pointer of the curve data
@@ -689,6 +690,24 @@ protected:
 	/** Invokes by SetColor */
 	FSimpleMulticastDelegate PostColorChangedDelegate;
 
+	/** @return Whether this curve model is currently in a change scope. */
+	bool IsInChangeScope() const { return ChangeScopeCounter > 0; }
+
+	/**
+	 * Starts a scope of related changes.
+	 *
+	 * The curve model will receive a matching OnCloseRootChangeScope call when the scope ends.
+	 * The curve model implementation should use this to defer any post-change type of delegates until OnCloseRootChangeScope is invoked.
+	 *
+	 * The primary use case is recording changes using FScopedCurveChange. Do not call Modify() on the FCurveObject::GetOwningObject().
+	 * In the future, this may be extended so the curve model can append internal FChange commands as well, which are to be ordered correctly with
+	 * the changes made to the curve model. An example may be that SetKeyPositions should cause a call to UMovieSceneSection::ExpandToFrame.
+	 * @see FScopedCurveChange "Interaction with Modify()-based undo" section
+	 */
+	virtual void OnOpenRootChangeScope() {}
+	/** Closes the scope of related changes. The curve model can now call any callbacks it had deferred during the change scope. */
+	virtual void OnCloseRootChangeScope() {}
+	
 private:
 
 	/**
@@ -697,6 +716,32 @@ private:
 	 * The ID can only be set once during the lifetime of the FCurveModel to inconsistencies, e.g. TMap<FCurveModelId, TUniquePtr<FCurveModel>>.
 	 */
 	TOptional<FCurveModelID> CurveId;
+
+	/**
+	 * When positive, we're in a change scope. Otherwise, in no change scope.
+	 *
+	 * It is valid to mutate the curve model outside a change scope. The changes are just not considered to be related.
+	 */
+	int32 ChangeScopeCounter = 0;
+
+	/**
+	 * Starts a scope of related changes.
+	 * This is used by the new undo system to avoid Modify call on the FCurveModel::GetOwningObject().
+	 *
+	 * Every call must be matched by CloseChangeScope.
+	 * It's ok to call this multiple times after the scope has been started already.
+	 * @see OnOpenRootChangeScope, which is called when the scope is initially started.
+	 */
+	void OpenChangeScope();
+	/**
+	 * Closes a scope of related changes.
+	 * This is used by the new undo system.
+	 *
+	 * Every call matches a previous call to OpenChangeScope.
+	 * It's ok to call this multiple times after the scope has been started already.
+	 * @see OnCloseRootChangeScope, which is called when the scope outermost scope is closed.
+	 */
+	void CloseChangeScope();
 };
 
 #undef UE_API

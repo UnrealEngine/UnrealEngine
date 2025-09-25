@@ -106,3 +106,26 @@ TOptional<FKeyHandle> FCurveModel::AddKey(const FKeyPosition& NewKeyPosition, co
 	AddKeys(TArrayView<const FKeyPosition>(&NewKeyPosition, 1), TArrayView<const FKeyAttributes>(&InAttributes, 1), &Handles);
 	return Handle;
 }
+
+void FCurveModel::OpenChangeScope()
+{
+	++ChangeScopeCounter;
+	if (ChangeScopeCounter == 1)
+	{
+		OnOpenRootChangeScope();
+	}
+}
+
+void FCurveModel::CloseChangeScope()
+{
+	if (!ensure(ChangeScopeCounter > 0))
+	{
+		return;
+	}
+
+	--ChangeScopeCounter;
+	if (ChangeScopeCounter == 0)
+	{
+		OnCloseRootChangeScope();
+	}
+}

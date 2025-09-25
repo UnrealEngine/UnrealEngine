@@ -104,6 +104,16 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::Modify()
 	LastSignature.Invalidate();
 }
 
+template <class ChannelType, class ChannelValue, class KeyType>
+void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::OnCloseRootChangeScope()
+{
+	// The events are no longer deferred... invoke the delegates we deferred.
+	if (UMovieSceneSection* Section = WeakSection.Get())
+	{
+		InvokePostChannelChangedEvents(Section);
+	}
+}
+
 
 template <class ChannelType, class ChannelValue, class KeyType>
 void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::DrawCurve(const FCurveEditor& CurveEditor, const FCurveEditorScreenSpace& ScreenSpace, TArray<TTuple<double, double>>& OutInterpolatingPoints) const
@@ -319,12 +329,14 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::SetKeyPositions(TAr
 
 			if (!Section->GetRange().Contains(MinTime))
 			{
+				// TODO UE-305992 & UE-331831: This may cause Modify() to be called while FScopedCurveChange is active. That may cause ordering issues with undo / redo.
 				Section->ExpandToFrame(MinTime);
 				KeyOffset += MetaData->GetOffsetTime(Section) - Offset;
 			}
 
 			if (Min != Max && !Section->GetRange().Contains(MaxTime))
 			{
+				// TODO UE-305992 & UE-331831: This may cause Modify() to be called while FScopedCurveChange is active. That may cause ordering issues with undo / redo.
 				Section->ExpandToFrame(MaxTime);
 			}
 		}
@@ -363,7 +375,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::SetKeyPositions(TAr
 			}
 		}
 		
-		OnPostChannelChanged(Channel, Section);
+		PostProcessChanges(Channel, Section);
 	}
 }
 
@@ -538,13 +550,14 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::AddKeys(TArrayView<
 		if (InKeyPositions.Num() > 0)
 		{
 			FFrameNumber Offset = MetaData->GetOffsetTime(Section);
+			// TODO UE-305992 & UE-331831: This may cause Modify() to be called while FScopedCurveChange is active. That may cause ordering issues with undo / redo.
 			Section->ExpandToFrame(MinFrame + Offset);
 		}
 
 		// We reuse SetKeyAttributes here as there is complex logic determining which parts of the attributes are valid to set.
 		// For now we need to duplicate the new key handle array due to API mismatch. This will auto calculate tangents if needed.
 		SetKeyAttributes(NewKeyHandles, InKeyAttributes);
-		OnPostChannelChanged(Channel, Section);
+		PostProcessChanges(Channel, Section);
 	}
 }
 
@@ -574,7 +587,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::RemoveKeys(TArrayVi
 			Channel->SetDefault(ValueAsCurveValue);
 		}
 
-		OnPostChannelChanged(Channel, Section);
+		PostProcessChanges(Channel, Section);
 	}
 }
 
@@ -607,7 +620,7 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::ReplaceKeyHandles(
 			}
 
 			ChannelData.ReplaceKeyHandle(KeyIndex, InNewHandles[Index]);
-			OnPostChannelChanged(Channel, Section);
+			PostProcessChanges(Channel, Section);
 		}
 	}
 }
@@ -670,12 +683,27 @@ void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::GetCurveColorObject
 }
 
 template <class ChannelType, class ChannelValue, class KeyType>
-void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::OnPostChannelChanged(TNotNull<ChannelType*> Channel, TNotNull<UMovieSceneSection*> Section)
+void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::PostProcessChanges(TNotNull<ChannelType*> Channel, TNotNull<UMovieSceneSection*> Section)
 {
 	LastSignature.Invalidate();
 	
 	// Allow channel to make any follow up changes to the keys before executing any other delegates
 	Channel->PostEditChange();
+
+	InvokePostChannelChangedEvents(Section);
+}
+
+template <class ChannelType, class ChannelValue, class KeyType>
+void FChannelCurveModel<ChannelType, ChannelValue, KeyType>::InvokePostChannelChangedEvents(TNotNull<UMovieSceneSection*> Section)
+{
+	// FScopeCurveChange starts a change scope and closes it again after it has appended its change commands.
+	// We need to avoid Modify() calls made to the section because it causes subtle ordering issues (@see FScopeCurveChange).
+	// OnChannelChanged may cause Modify() calls.
+	const bool bIsDeferringCallbacks = IsInChangeScope();
+	if (bIsDeferringCallbacks)
+	{
+		return;
+	}
 	
 	if (WeakSequencer.IsValid())
 	{

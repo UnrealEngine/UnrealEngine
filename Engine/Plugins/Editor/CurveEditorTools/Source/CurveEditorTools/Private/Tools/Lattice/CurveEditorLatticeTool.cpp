@@ -183,6 +183,9 @@ FReply FCurveEditorLatticeTool::OnMouseButtonUp(
 {
 	if (DelayedDragData.IsSet())
 	{
+		// Resetting DelayedDragData may cause FScopedCurveChange to invoke the curves' modified events... which would cause us to recompute our lattice grid.
+		const TGuardValue Guard(LatticeDeformerState->bIsModifyingCurves, true);
+		
 		FReply Reply = FReply::Handled();
 		if (DelayedDragData->DelayedDrag.IsDragging() && ensure(DelayedDragData->ActiveOperation))
 		{
@@ -190,6 +193,7 @@ FReply FCurveEditorLatticeTool::OnMouseButtonUp(
 			// Only return handled if we actually started a drag
 			Reply.ReleaseMouseCapture();
 		}
+		
 		DelayedDragData.Reset();
 		return Reply;
 	}
