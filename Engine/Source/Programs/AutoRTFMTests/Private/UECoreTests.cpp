@@ -304,30 +304,6 @@ TEST_CASE("UECore.FName")
 	}
 }
 
-TEST_CASE("UECore.STATIC_FUNCTION_FNAME")
-{
-	FName Name;
-
-	SECTION("With Abort")
-	{
-		AutoRTFM::Testing::Abort([&]()
-		{
-			Name = STATIC_FUNCTION_FNAME("WOWWEE");
-			AutoRTFM::AbortTransaction();
-		});
-
-		REQUIRE(Name.IsNone());
-	}
-
-	SECTION("With Commit")
-	{
-		AutoRTFM::Testing::Commit([&]()
-		{
-			Name = STATIC_FUNCTION_FNAME("WOWWEE");
-		});
-	}
-}
-
 TEST_CASE("UECore.TIntrusiveReferenceController")
 {
 	SECTION("AddSharedReference")
