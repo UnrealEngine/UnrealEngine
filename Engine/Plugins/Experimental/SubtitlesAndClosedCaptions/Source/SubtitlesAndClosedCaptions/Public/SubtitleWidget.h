@@ -6,8 +6,6 @@
 
 #include "SubtitleWidget.generated.h"
 
-#define UE_API SUBTITLESANDCLOSEDCAPTIONS_API
-
 class UBorder;
 class UTextBlock;
 
@@ -17,7 +15,7 @@ class USubtitleWidget : public UUserWidget
 	GENERATED_BODY()
 
 protected:
-	UE_API virtual void NativeConstruct() override;
+	virtual void NativeConstruct() override;
 
 	// Subtitle Text Blocks
 	UPROPERTY(BlueprintReadOnly, Category = "Subtitles", meta = (BindWidgetOptional))
@@ -42,5 +40,3 @@ public:
 	void StartDisplayingSubtitle(const FSubtitleAssetData& Subtitle);
 	void StopDisplayingSubtitle(const ESubtitleType SubtitleType);
 };
-
-#undef UE_API
