@@ -24,7 +24,10 @@ namespace Chaos
 
 	typedef FClothingSimulationContextCommon FClothingSimulationContext;
 
-	class FClothingSimulation : public FClothingSimulationCommon
+	class UE_DEPRECATED(5.7, "Use IClothingSimulationInterface instead.") FClothingSimulation  // TODO: 5.9 switch to IClothingSimulationInterface
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		: public FClothingSimulationCommon
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 	public:
 		FClothingSimulation();
@@ -33,7 +36,7 @@ namespace Chaos
 		friend FSkeletalMeshCacheAdapter;
 
 	protected:
-		// IClothingSimulation interface
+		//~ Begin IClothingSimulationInterface Interface
 		virtual void Initialize() override;
 		virtual void Shutdown() override;
 
@@ -46,8 +49,8 @@ namespace Chaos
 
 		virtual void FillContextAndPrepareTick(const USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext, bool bIsInitialization, bool bForceTeleportResetOnly) override;
 		virtual bool ShouldSimulateLOD(int32 OwnerLODIndex) const override;
-		virtual void Simulate(const IClothingSimulationContext* InContext) override;
-		virtual void ForceClothNextUpdateTeleportAndReset() override;
+		virtual void Simulate_AnyThread(const IClothingSimulationContext* InContext) override;
+		virtual void ForceClothNextUpdateTeleportAndReset_AnyThread() override;
 		virtual void HardResetSimulation(const IClothingSimulationContext* InContext) override
 		{
 			RefreshClothConfig(InContext);
@@ -60,7 +63,7 @@ namespace Chaos
 		virtual void AddExternalCollisions(const FClothCollisionData& InData) override;
 		virtual void ClearExternalCollisions() override;
 		virtual void GetCollisions(FClothCollisionData& OutCollisions, bool bIncludeExternal = true) const override;
-		// End of IClothingSimulation interface
+		//~ End IClothingSimulationInterface Interface
 
 	public:
 		void SetGravityOverride(const FVector& InGravityOverride);
@@ -73,10 +76,7 @@ namespace Chaos
 		// bFullClothRefresh set to false during changes created using the viewport manipulators.
 		void RefreshPhysicsAsset();
 
-		// IClothingSimulation interface
-		virtual void SetNumIterations(int32 NumIterations) override;
-		virtual void SetMaxNumIterations(int32 MaxNumIterations) override;
-		virtual void SetNumSubsteps(int32 NumSubsteps) override;
+		//~ Begin IClothingSimulationInterface Interface
 		virtual int32 GetNumCloths() const override { return NumCloths; }
 		virtual int32 GetNumKinematicParticles() const override { return NumKinematicParticles; }
 		virtual int32 GetNumDynamicParticles() const override { return NumDynamicParticles; }
@@ -84,8 +84,7 @@ namespace Chaos
 		virtual int32 GetNumSubsteps() const override { return NumSubsteps; }
 		virtual float GetSimulationTime() const override { return SimulationTime; }
 		virtual bool IsTeleported() const override { return bIsTeleported; }
-		virtual void UpdateWorldForces(const USkeletalMeshComponent* OwnerComponent) override;
-		// End of IClothingSimulation interface
+		//~ End IClothingSimulationInterface Interface
 
 		FClothingSimulationCloth* GetCloth(int32 ClothId);
 

@@ -9,7 +9,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ClothingSimulationInstance)
 
 FClothingSimulationInstance::FClothingSimulationInstance(USkeletalMeshComponent* SkeletalMeshComponent, const FFactoryAssetGroup& FactoryAssetGroup)
-	: ClothingSimulation(FactoryAssetGroup.ClothingSimulationFactory->CreateSimulation())
+	: ClothingSimulation(static_cast<const UClothingSimulationFactory*>(FactoryAssetGroup.ClothingSimulationFactory)->CreateSimulation())  // UE_DEPRECATED(5.7, "Use IClothingSimulationInterface instead.")
 	, ClothingSimulationContext(ClothingSimulation ? ClothingSimulation->CreateContext() : nullptr)
 	, ClothingSimulationInteractor(static_cast<const UClothingSimulationFactory*>(FactoryAssetGroup.ClothingSimulationFactory)->SupportsRuntimeInteraction() ? FactoryAssetGroup.ClothingSimulationFactory->CreateInteractor() : nullptr)
 	, ClothingSimulationFactory(FactoryAssetGroup.ClothingSimulationFactory)

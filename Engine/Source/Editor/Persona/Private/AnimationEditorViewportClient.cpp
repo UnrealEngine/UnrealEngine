@@ -1393,7 +1393,7 @@ FText FAnimationViewportClient::GetDisplayInfo(bool bDisplayAllInfo) const
 	{
 		const FClothingSimulationInstance& ClothingSimulationInstance = ClothingSimulationInstances[Index];
 
-		if (const IClothingSimulation* const ClothingSimulation = ClothingSimulationInstance.GetClothingSimulation())
+		if (const IClothingSimulationInterface* const ClothingSimulation = ClothingSimulationInstance.GetClothingSimulation())
 		{
 			// Cloth stats
 			if (const int32 NumActiveCloths = ClothingSimulation->GetNumCloths())

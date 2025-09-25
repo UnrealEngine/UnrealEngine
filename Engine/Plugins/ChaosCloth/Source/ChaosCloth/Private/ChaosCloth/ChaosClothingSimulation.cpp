@@ -329,10 +329,13 @@ void FClothingSimulation::DestroyActors()
 	Initialize();
 }
 
+// Have to also use the pragma here due to some compiler weirdness
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.7, "Use IClothingSimulationInterface instead.")
 IClothingSimulationContext* FClothingSimulation::CreateContext()
 {
 	return new FClothingSimulationContext();
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FClothingSimulation::CreateActor(USkeletalMeshComponent* InOwnerComponent, const UClothingAssetBase* InAsset, int32 InSimDataIndex)
 {
@@ -454,21 +457,6 @@ void FClothingSimulation::EndCreateActor()
 	}
 }
 
-void FClothingSimulation::UpdateWorldForces(const USkeletalMeshComponent* OwnerComponent)
-{
-	if (OwnerComponent)
-	{
-		UWorld* OwnerWorld = OwnerComponent->GetWorld();
-		if (OwnerWorld && OwnerWorld->PhysicsField && Solver)
-		{
-			const FBox BoundingBox = OwnerComponent->CalcBounds(OwnerComponent->GetComponentTransform()).GetBox();
-
-			OwnerWorld->PhysicsField->FillTransientCommands(false, BoundingBox, Solver->GetTime(), Solver->GetPerSolverField().GetTransientCommands());
-			OwnerWorld->PhysicsField->FillPersistentCommands(false, BoundingBox, Solver->GetTime(), Solver->GetPerSolverField().GetPersistentCommands());
-		}
-	}
-}
-
 void FClothingSimulation::ResetStats()
 {
 	check(Solver);
@@ -511,21 +499,6 @@ void FClothingSimulation::UpdateSimulationFromSharedSimConfig()
 	}
 }
 
-void FClothingSimulation::SetNumIterations(int32 InNumIterations)
-{
-	Solver->GetConfig()->GetProperties(Solver->GetSolverLOD()).SetValue(FClothingSimulationSolver::NumIterationsName, InNumIterations);
-}
-
-void FClothingSimulation::SetMaxNumIterations(int32 MaxNumIterations)
-{
-	Solver->GetConfig()->GetProperties(Solver->GetSolverLOD()).SetValue(FClothingSimulationSolver::MaxNumIterationsName, MaxNumIterations);
-}
-
-void FClothingSimulation::SetNumSubsteps(int32 InNumSubsteps)
-{
-	Solver->GetConfig()->GetProperties(Solver->GetSolverLOD()).SetValue(FClothingSimulationSolver::NumSubstepsName, InNumSubsteps);
-}
-
 void FClothingSimulation::FillContextAndPrepareTick(const USkeletalMeshComponent* InComponent, float InDeltaTime, IClothingSimulationContext* InOutContext, bool bIsInitialization, bool bForceTeleportResetOnly)
 {
 	if (bForceTeleportResetOnly)
@@ -534,7 +507,23 @@ void FClothingSimulation::FillContextAndPrepareTick(const USkeletalMeshComponent
 		return;
 	}
 
+	// Update world forces
+	if (InComponent)
+	{
+		UWorld* OwnerWorld = InComponent->GetWorld();
+		if (OwnerWorld && OwnerWorld->PhysicsField && Solver)
+		{
+			const FBox BoundingBox = InComponent->CalcBounds(InComponent->GetComponentTransform()).GetBox();
+
+			OwnerWorld->PhysicsField->FillTransientCommands(false, BoundingBox, Solver->GetTime(), Solver->GetPerSolverField().GetTransientCommands());
+			OwnerWorld->PhysicsField->FillPersistentCommands(false, BoundingBox, Solver->GetTime(), Solver->GetPerSolverField().GetPersistentCommands());
+		}
+	}
+
+	// Fill context
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.7, "Use IClothingSimulationInterface instead.")
 	FClothingSimulationCommon::FillContextAndPrepareTick(InComponent, InDeltaTime, InOutContext, bIsInitialization, bForceTeleportResetOnly);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool FClothingSimulation::ShouldSimulateLOD(int32 OwnerLODIndex) const
@@ -558,7 +547,7 @@ bool FClothingSimulation::ShouldSimulateLOD(int32 OwnerLODIndex) const
 	return false;
 }
 
-void FClothingSimulation::ForceClothNextUpdateTeleportAndReset()
+void FClothingSimulation::ForceClothNextUpdateTeleportAndReset_AnyThread()
 {
 	for (const TUniquePtr<FClothingSimulationCloth>& Cloth : Cloths)
 	{
@@ -566,7 +555,7 @@ void FClothingSimulation::ForceClothNextUpdateTeleportAndReset()
 	}
 }
 
-void FClothingSimulation::Simulate(const IClothingSimulationContext* InContext)
+void FClothingSimulation::Simulate_AnyThread(const IClothingSimulationContext* InContext)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FClothingSimulation_Simulate);
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -928,7 +917,9 @@ void FClothingSimulation::DisableGravityOverride()
 	bUseGravityOverride = false;
 }
 
-FClothingSimulationCloth* Chaos::FClothingSimulation::GetCloth(int32 ClothId)
+// Have to also use the pragma here due to some compiler weirdness
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.7, "Use IClothingSimulationInterface instead.")
+FClothingSimulationCloth* FClothingSimulation::GetCloth(int32 ClothId)
 {
 	TUniquePtr<FClothingSimulationCloth>* const Cloth = Cloths.FindByPredicate(
 		[ClothId](TUniquePtr<FClothingSimulationCloth>& InCloth)
@@ -950,5 +941,6 @@ const FClothingSimulationContext* FClothingSimulation::GetClothingSimulationCont
 	}
 	return nullptr;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 }  // End namespace Chaos

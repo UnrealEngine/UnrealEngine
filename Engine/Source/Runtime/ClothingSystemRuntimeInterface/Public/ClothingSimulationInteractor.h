@@ -10,11 +10,13 @@
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/UObjectGlobals.h"
+#include "ClothingSimulationInterface.h"
 
 #include "ClothingSimulationInteractor.generated.h"
 
+#define UE_API CLOTHINGSYSTEMRUNTIMEINTERFACE_API
+
 class FName;
-class IClothingSimulation;
 class IClothingSimulationContext;
 class UClothingAssetBase;
 struct FFrame;
@@ -32,7 +34,20 @@ class UClothingInteractor : public UObject
 protected:
 	friend class UClothingSimulationInteractor;
 
+	virtual void Sync(IClothingSimulationInterface* Simulation)
+	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (Simulation && Simulation->DynamicCastToIClothingSimulation())
+		{
+			Sync(Simulation->DynamicCastToIClothingSimulation());
+		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.7, "Use IClothingSimulationInterface instead.")
 	virtual void Sync(IClothingSimulation* Simulation) {}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 protected:
 	int32 ClothingId = -1;  // Clothing Asset slot as passed to the CreateActor function
@@ -52,21 +67,25 @@ class UClothingSimulationInteractor : public UObject
 
 public:
 	/** Create a cloth specific interactor. Override either this method or the simpler CreateClothingInteractor method. */
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API virtual void CreateClothingInteractor(const UClothingAssetBase* ClothingAsset, int32 ClothingId);
+	UE_API virtual void CreateClothingInteractor(const UClothingAssetBase* ClothingAsset, int32 ClothingId);
 
 	/** Destroy all interactors. */
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API void DestroyClothingInteractors();
+	UE_API void DestroyClothingInteractors();
 
 	// Basic interface that clothing simulations are required to support
 
 	/**
-	 * Sync the interactor to the provided context for the clothing simulation to use
-	 * on its next update. This will be called at a time that is guaranteed to
-	 * never overlap with the running simulation. The simulation will have to be
-	 * written in a way to pick up these changes on the next update.
+	 * Sync the interactor with the clothing simulation to use any changes made on the next simulate.
+	 * This will be called at a time that is guaranteed to never overlap with the running simulation.
+	 * The simulation will have to be written in a way to pick up these changes on the next update.
 	 * Any inherited class must call this function to also Sync the ClothingInteractors.
 	 */
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API virtual void Sync(IClothingSimulation* Simulation, IClothingSimulationContext* Context);
+	UE_API virtual void Sync(IClothingSimulationInterface* Simulation, const IClothingSimulationContext* Context);
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.7, "Use IClothingSimulationInterface instead.")
+	UE_API virtual void Sync(IClothingSimulation* Simulation, IClothingSimulationContext* Context);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Called to update collision status without restarting the simulation. */
 	UFUNCTION(BlueprintCallable, Category=ClothingSimulation)
@@ -142,7 +161,7 @@ public:
 
 	/**Return a cloth interactor for this simulation. */
 	UFUNCTION(BlueprintCallable, Category = ClothingSimulation)
-	CLOTHINGSYSTEMRUNTIMEINTERFACE_API UClothingInteractor* GetClothingInteractor(const FName ClothingAssetName) const;
+	UE_API UClothingInteractor* GetClothingInteractor(const FName ClothingAssetName) const;
 
 	UE_DEPRECATED(5.7, "Use FName version instead.")
 	UClothingInteractor* GetClothingInteractor(const FString& ClothingAssetName) const
@@ -170,3 +189,5 @@ private:
 	int32 LastNumSubsteps = 0;
 	float LastSimulationTime = 0.f;
 };
+
+#undef UE_API

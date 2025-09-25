@@ -6,18 +6,24 @@
 // IClotingSimulationContext
 //==============================================================================
 
-IClothingSimulationContext::IClothingSimulationContext()
-{}
+IClothingSimulationContext::IClothingSimulationContext() = default;
+IClothingSimulationContext::~IClothingSimulationContext() = default;
 
-IClothingSimulationContext::~IClothingSimulationContext()
-{}
+//==============================================================================
+// IClothingSimulationInterface
+//==============================================================================
+
+IClothingSimulationInterface::IClothingSimulationInterface() = default;
+IClothingSimulationInterface::~IClothingSimulationInterface() = default;
 
 //==============================================================================
 // IClothingSimulation
 //==============================================================================
 
 IClothingSimulation::IClothingSimulation()
-{}
-
-IClothingSimulation::~IClothingSimulation()
-{}
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	bIsLegacyInterface = true;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+IClothingSimulation::~IClothingSimulation() = default;

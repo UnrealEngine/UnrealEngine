@@ -29,7 +29,7 @@ namespace UE::Chaos::ClothAsset
 		return FText(LOCTEXT("ClothAssetVisualizationSection", "Cloth Asset Visualization"));
 	}
 
-	const ::Chaos::FClothVisualizationNoGC* FSKMSimulationEditorExtender::GetClothVisualization(const IClothingSimulation* Simulation) const
+	const ::Chaos::FClothVisualizationNoGC* FSKMSimulationEditorExtender::GetClothVisualization(const IClothingSimulationInterface* Simulation) const
 	{
 		return Simulation ? static_cast<const FSKMClothingSimulation*>(Simulation)->GetClothVisualization() : nullptr;
 	}
