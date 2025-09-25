@@ -551,6 +551,9 @@ public:
 
 	/** Called when a payload is dragged over an item */
 	UE_API FReply OnDragOverItem(const FDragDropEvent& Event, const ISceneOutlinerTreeItem& Item) const;
+	
+	/** Called when a drag-over/enter/leave warrants updating the DragDrop decorator */ 
+	UE_API bool UpdateOperationDecorator(const FDragDropEvent& Event, const FSceneOutlinerDragValidationInfo* ValidationInfo) const;	
 
 	/** Used to test if Outliner related selection changes have already been handled */
 	bool GetIsReentrant() const { return bIsReentrant; }

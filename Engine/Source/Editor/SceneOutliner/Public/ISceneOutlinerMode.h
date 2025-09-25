@@ -63,6 +63,9 @@ public:
 
 	/** Called when a payload is dragged over an item */
 	virtual FReply OnDragOverItem(const FDragDropEvent& Event, const ISceneOutlinerTreeItem& Item) const { return FReply::Handled(); }
+	
+	/** Called when a drag-over/enter/leave warrants updating the DragDrop decorator, (ValidationInfo == nullptr, indicates resetting the decorator) */ 
+	virtual bool UpdateOperationDecorator(const FDragDropEvent& Event, const FSceneOutlinerDragValidationInfo* ValidationInfo) const { return false; }
 public:
 	/* Events */
 

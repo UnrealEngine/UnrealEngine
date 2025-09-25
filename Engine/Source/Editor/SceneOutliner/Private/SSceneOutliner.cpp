@@ -2554,6 +2554,11 @@ FReply SSceneOutliner::OnDragOverItem(const FDragDropEvent& Event, const ISceneO
 	return Mode->OnDragOverItem(Event, Item); 
 }
 
+bool SSceneOutliner::UpdateOperationDecorator(const FDragDropEvent& Event, const FSceneOutlinerDragValidationInfo* ValidationInfo) const
+{
+	return Mode->UpdateOperationDecorator(Event, ValidationInfo); 
+}
+
 void SSceneOutliner::PinItems(const TArray<FSceneOutlinerTreeItemPtr>& InItems)
 {
 	Mode->PinItems(InItems);

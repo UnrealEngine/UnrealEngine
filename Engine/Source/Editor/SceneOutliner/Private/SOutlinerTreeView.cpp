@@ -15,8 +15,16 @@
 
 #define LOCTEXT_NAMESPACE "SSceneOutliner"
 
-static void UpdateOperationDecorator(const FDragDropEvent& Event, const FSceneOutlinerDragValidationInfo& ValidationInfo)
+static void UpdateOperationDecorator(TWeakPtr<SSceneOutliner> WeakSceneOutlinerPtr, const FDragDropEvent& Event, const FSceneOutlinerDragValidationInfo& ValidationInfo)
 {
+	if (TSharedPtr<SSceneOutliner> SharedSceneOutliner = WeakSceneOutlinerPtr.Pin())
+	{
+		if (SharedSceneOutliner->UpdateOperationDecorator(Event, &ValidationInfo))
+		{
+			return;
+		}
+	}
+
 	const FSlateBrush* Icon = ValidationInfo.IsValid() ? FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.OK")) : FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
 
 	FDragDropOperation* Operation = Event.GetOperation().Get();
@@ -27,8 +35,16 @@ static void UpdateOperationDecorator(const FDragDropEvent& Event, const FSceneOu
 	}
 }
 
-static void ResetOperationDecorator(const FDragDropEvent& Event)
+static void ResetOperationDecorator(TWeakPtr<SSceneOutliner> WeakSceneOutlinerPtr, const FDragDropEvent& Event)
 {
+	if (TSharedPtr<SSceneOutliner> SharedSceneOutliner = WeakSceneOutlinerPtr.Pin())
+	{
+		if (SharedSceneOutliner->UpdateOperationDecorator(Event, nullptr))
+		{
+			return;
+		}
+	}
+
 	FDragDropOperation* Operation = Event.GetOperation().Get();
 	if (Operation)
 	{
@@ -132,7 +148,7 @@ FReply SSceneOutlinerTreeView::OnDragOver(const FGeometry& MyGeometry, const FDr
 	auto Reply = HandleDropFromWeak(SceneOutlinerWeak, DragDropEvent, ValidationInfo);
 	if (Reply.IsEventHandled())
 	{
-		UpdateOperationDecorator(DragDropEvent, ValidationInfo);
+		UpdateOperationDecorator(SceneOutlinerWeak, DragDropEvent, ValidationInfo);
 	}
 
 	return Reply;
@@ -147,7 +163,7 @@ void SSceneOutlinerTreeView::OnDragLeave(const FDragDropEvent& DragDropEvent)
 
 	if( SceneOutlinerWeak.Pin()->GetSharedData().bShowParentTree )
 	{
-		ResetOperationDecorator(DragDropEvent);
+		ResetOperationDecorator(SceneOutlinerWeak, DragDropEvent);
 	}
 }
 
@@ -197,17 +213,14 @@ void SSceneOutlinerTreeRow::OnDragEnter( const FGeometry& MyGeometry, const FDra
 		FReply Reply = HandleDrop(SceneOutlinerPtr, DragDropEvent, *ItemPtr, ValidationInfo, false);
 		if (Reply.IsEventHandled())
 		{
-			UpdateOperationDecorator(DragDropEvent, ValidationInfo);
+			UpdateOperationDecorator(SceneOutlinerPtr, DragDropEvent, ValidationInfo);
 		}
 	}
 }
 
 void SSceneOutlinerTreeRow::OnDragLeave( const FDragDropEvent& DragDropEvent )
 {
-	auto ItemPtr = Item.Pin();
-	auto SceneOutlinerPtr = SceneOutlinerWeak.Pin();
-
-	ResetOperationDecorator(DragDropEvent);
+	ResetOperationDecorator(SceneOutlinerWeak, DragDropEvent);
 }
 
 FReply SSceneOutlinerTreeRow::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
@@ -553,14 +566,14 @@ void SSceneOutlinerPinnedTreeRow::OnDragEnter(const FGeometry& MyGeometry, const
 		FReply Reply = HandleDrop(SceneOutlinerPtr, DragDropEvent, *ItemPtr, ValidationInfo, false);
 		if (Reply.IsEventHandled())
 		{
-			UpdateOperationDecorator(DragDropEvent, ValidationInfo);
+			UpdateOperationDecorator(SceneOutlinerPtr, DragDropEvent, ValidationInfo);
 		}
 	}
 }
 
 void SSceneOutlinerPinnedTreeRow::OnDragLeave(const FDragDropEvent& DragDropEvent)
 {
-	ResetOperationDecorator(DragDropEvent);
+	ResetOperationDecorator(SceneOutlinerWeak, DragDropEvent);
 }
 
 FReply SSceneOutlinerPinnedTreeRow::OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent)
