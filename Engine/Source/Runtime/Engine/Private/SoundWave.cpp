@@ -2711,7 +2711,7 @@ TArray<FSoundWaveCuePoint> USoundWave::GetCuePointsScaledForSampleRate(const flo
 		CuePointsScaled = CuePoints;
 		break;
 	case ESoundWaveCuePointOrigin::MarkerTransformation:
-		CuePointsScaled = GetWaveformTransformationInfo().AllCuePoints;
+		CuePointsScaled = GetWaveformTransformationInfo().AllCuePointsRelativeToStartTime;
 		break;
 	default:
 		CuePointsScaled = CuePoints;
@@ -5127,7 +5127,7 @@ void USoundWave::SerializeCuePoints(FArchive& Ar, const bool bIsLoadingFromCooke
 			PlatformCuePoints = CuePoints;
 			break;
 		case ESoundWaveCuePointOrigin::MarkerTransformation:
-			PlatformCuePoints = GetWaveformTransformationInfo().AllCuePoints;
+			PlatformCuePoints = GetWaveformTransformationInfo().AllCuePointsRelativeToStartTime;
 			break;
 		default:
 			PlatformCuePoints = CuePoints;
