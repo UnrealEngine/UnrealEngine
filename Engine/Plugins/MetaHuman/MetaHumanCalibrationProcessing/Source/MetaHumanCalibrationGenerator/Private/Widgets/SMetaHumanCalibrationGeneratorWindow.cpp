@@ -287,7 +287,8 @@ void SMetaHumanCalibrationGeneratorWindow::RegisterToolbar(UToolMenu* InToolbarM
 				));
 			}),
 			LOCTEXT("CalibrationGenerator_ConfigLabel", "Config"),
-			LOCTEXT("CalibrationGenerator_ConfigTooltip", "Opens config commands")
+			LOCTEXT("CalibrationGenerator_ConfigTooltip", "Opens config commands"),
+			FSlateIcon(FMetaHumanCalibrationStyle::Get().GetStyleSetName(), "MetaHumanCalibration.Generator.Config")
 		));
 
 		ConfigSection.AddSeparator(NAME_None);
@@ -295,19 +296,18 @@ void SMetaHumanCalibrationGeneratorWindow::RegisterToolbar(UToolMenu* InToolbarM
 
 	FToolMenuSection& ProcessSection = InToolbarMenu->AddSection(TEXT("Process"));
 	{
-		// TODO: Icon
 		ProcessSection.AddEntry(FToolMenuEntry::InitToolBarButton(
 			Commands.RunAutoFrameSelection,
 			Commands.RunAutoFrameSelection->GetLabel(),
-			Commands.RunAutoFrameSelection->GetDescription()
-			//FSlateIcon(Style->GetStyleSetName(), "MetaHumanCalibrationGeneratorWindow.StartAutoFrameSelection")
+			Commands.RunAutoFrameSelection->GetDescription(),
+			FSlateIcon(FMetaHumanCalibrationStyle::Get().GetStyleSetName(), "MetaHumanCalibration.Generator.AutoFrameSelection")
 		));
 
 		ProcessSection.AddEntry(FToolMenuEntry::InitToolBarButton(
 			Commands.RunCalibration,
 			Commands.RunCalibration->GetLabel(),
-			Commands.RunCalibration->GetDescription()
-			// FSlateIcon(Style->GetStyleSetName(), "MetaHumanCalibrationGeneratorWindow.StartProcess")
+			Commands.RunCalibration->GetDescription(),
+			FSlateIcon(FMetaHumanCalibrationStyle::Get().GetStyleSetName(), "MetaHumanCalibration.Generator.Run")
 		));
 
 		ProcessSection.AddSeparator(NAME_None);
