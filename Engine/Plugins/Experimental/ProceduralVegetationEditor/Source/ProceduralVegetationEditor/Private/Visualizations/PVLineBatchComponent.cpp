@@ -100,6 +100,7 @@ void UPVLineBatchComponent::Draw(const FSceneView* View, FPrimitiveDrawInterface
 void UPVLineBatchComponent::Flush()
 {
 	Lines.Empty();
+	BBox = FBox(ForceInit);
 }
 
 FPrimitiveSceneProxy* UPVLineBatchComponent::CreateSceneProxy()
