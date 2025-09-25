@@ -255,6 +255,8 @@ void IElectraTextureSampleBase::InitializeCommon(const Electra::FParamDict& InPa
 	CropBottom = (int32)InParams.GetValue(IDecoderOutputOptionNames::CropBottom).SafeGetInt64(0);
 	ImageDim.X = ImageOutputDim.X + (CropLeft + CropRight);
 	ImageDim.Y = ImageOutputDim.Y + (CropTop + CropBottom);
+	// Newly initialized now.
+	bWasShutDown = false;
 }
 
 bool IElectraTextureSampleBase::FinishInitialization()
@@ -270,6 +272,11 @@ IElectraTextureSampleBase::FReleaseDelegate& IElectraTextureSampleBase::GetRelea
 
 // -------------------------------------------------------------------------------------------------------------------------------------------------------
 
+IElectraTextureSampleBase::~IElectraTextureSampleBase()
+{
+	ShutdownPoolable();
+}
+
 bool IElectraTextureSampleBase::IsCacheable() const
 {
 	return true;
@@ -281,9 +288,13 @@ void IElectraTextureSampleBase::InitializePoolable()
 
 void IElectraTextureSampleBase::ShutdownPoolable()
 {
-	ReleaseDelegate.ExecuteIfBound(this);
-	// Clean out what is needed for this element to be reused.
-	ReleaseDelegate.Unbind();
+	if (!bWasShutDown)
+	{
+		ReleaseDelegate.ExecuteIfBound(this);
+		// Clean out what is needed for this element to be reused.
+		ReleaseDelegate.Unbind();
+		bWasShutDown = true;
+	}
 }
 
 bool IElectraTextureSampleBase::IsReadyForReuse()

@@ -6,6 +6,7 @@
 
 FElectraTextureSample::~FElectraTextureSample()
 {
+	ShutdownPoolable();
 }
 
 uint32 FElectraTextureSample::GetStride() const
@@ -36,6 +37,10 @@ IMediaTextureSampleConverter* FElectraTextureSample::GetMediaTextureSampleConver
 #if !UE_SERVER
 void FElectraTextureSample::ShutdownPoolable()
 {
+	if (bWasShutDown)
+	{
+		return;
+	}
 	Buffer.Reset();
 	IElectraTextureSampleBase::ShutdownPoolable();
 }

@@ -45,6 +45,7 @@ DECLARE_GPU_STAT_NAMED(MediaWinDecoder_Convert, TEXT("MediaWinDecoder_Convert"))
 
 FElectraTextureSample::~FElectraTextureSample()
 {
+	ShutdownPoolable();
 	// Release DX11 resources asynchronously. There is some internal synchronization going on that takes a while
 	// to finish that would block the game thread.
 	if (GIsRunning && (TextureDX11.IsValid() || D3D11Device.IsValid()))
@@ -295,6 +296,10 @@ bool FElectraTextureSample::FinishInitialization()
 #if !UE_SERVER
 void FElectraTextureSample::ShutdownPoolable()
 {
+	if (bWasShutDown)
+	{
+		return;
+	}
 	// If we use DX12 with texture data, we use the RHI texture only to refer to the actual "native" D3D resource we created -> get rid of this "alias" as soon as we retire to the pool
 	if (TextureDX12 && RHIGetInterfaceType() == ERHIInterfaceType::D3D12)
 	{
