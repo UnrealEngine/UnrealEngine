@@ -42,6 +42,17 @@ public:
 		return MakeShareable(new FMediaPlateCustomization());
 	}
 
+	/**
+	* Determines if the event state switch is allowed for the given media player.
+	* Those are the UI only conditions to mirror the backend's conditions.
+	*/
+	static bool IsMediaPlateEventAllowedForPlayer(EMediaPlateEventState InState, UMediaPlayer* InMediaPlayer);
+
+	/**
+	* Changes the state of selected media plates and broadcasts the event to the remote endpoints.
+	*/
+	static void HandleMediaPlateEvent(TConstArrayView<TWeakObjectPtr<UMediaPlateComponent>> InMediaPlates, EMediaPlateEventState InState);
+
 private:
 	static void CustomizeCategories(IDetailLayoutBuilder& InDetailBuilder);
 
@@ -186,13 +197,7 @@ private:
 	bool IsButtonEventAllowedForAnyPlate(EMediaPlateEventState InState) const;
 
 	/**
-	 * Determines if the event state switch is allowed for the given media player.
-	 * Those are the UI only conditions to mirror the backend's conditions.
-	 */
-	bool IsButtonEventAllowedForPlayer(EMediaPlateEventState InState, UMediaPlayer* InMediaPlayer) const;
-
-	/**
-	* Changes the state of selected media plates and broadcasts the even to the remote endpoints.
+	* Changes the state of selected media plates and broadcasts the event to the remote endpoints.
 	*/
 	void OnButtonEvent(EMediaPlateEventState InState);
 
