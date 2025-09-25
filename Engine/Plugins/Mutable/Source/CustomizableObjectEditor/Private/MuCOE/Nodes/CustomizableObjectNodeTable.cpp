@@ -331,6 +331,11 @@ void UCustomizableObjectNodeTable::BackwardsCompatibleFixup(int32 CustomizableOb
 			CompilationFilterOptions.Add({ CompilationFilterColumn_DEPRECATED, CompilationFilters_DEPRECATED, FilterOperationType_DEPRECATED });
 		}
 	}
+
+	if (CustomizableObjectCustomVersion == FCustomizableObjectCustomVersion::SetDisplayNamePropertyAsPinNameOfTableNodes2)
+	{
+		BackwardsCompatibleFixup(FCustomizableObjectCustomVersion::SetDisplayNamePropertyAsPinNameOfTableNodes);
+	}
 }
 
 
