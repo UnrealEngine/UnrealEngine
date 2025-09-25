@@ -2090,34 +2090,28 @@ namespace Substrate
 		return IsSubstrateEnabled() && CVarSubstrateStochasticLighting.GetValueOnAnyThread() > 0 && !IsSubstrateBlendableGBufferEnabled(InPlatform);
 	}
 
-	static uint32 InternalGetBytePerPixel(uint32 InBytePerPixel)
-	{
-		auto RoundUpValueToUInt = [](uint32 Value)
-		{
-			const uint32 Divisor = sizeof(uint32);
-			return  FMath::DivideAndRoundUp<uint32>(Value, Divisor) * Divisor;
-		};
-
-		// We enforce at least 20 bytes per pixel because this is the minimal Substrate GBuffer footprint of the simplest material.
-		const uint32 MinSubstrateBytePerPixel = 20u;
-		const uint32 MaxSubstrateBytePerPixel = /*IsMobilePlatform(GMaxRHI InPlatform) ? 24u : */256u; // SUBSTRATE_TODO
-		// Align byte per pixel count to 4 because the read/write unit is uint32
-		check(MinSubstrateBytePerPixel == RoundUpValueToUInt(MinSubstrateBytePerPixel));
-		check(MaxSubstrateBytePerPixel == RoundUpValueToUInt(MaxSubstrateBytePerPixel));
-		InBytePerPixel = RoundUpValueToUInt(InBytePerPixel);
-		return FMath::Clamp(InBytePerPixel, MinSubstrateBytePerPixel, MaxSubstrateBytePerPixel);
-	}
-
-	uint32 GetBytePerPixel()
-	{
-		return InternalGetBytePerPixel(CVarSubstrateBytesPerPixel.GetValueOnAnyThread());
-	}
-
 	uint32 GetBytePerPixel(EShaderPlatform InPlatform)
 	{
 		// Variant for shader compilation per platform
 		static FShaderPlatformCachedIniValue<int32> CVarByteBudget(TEXT("r.Substrate.BytesPerPixel"));
-		return InternalGetBytePerPixel(CVarByteBudget.Get(InPlatform));
+		uint32 CvarBytePerPixel = CVarByteBudget.Get(InPlatform);
+
+		auto RoundUpValueToUInt = [](uint32 Value)
+			{
+				const uint32 Divisor = sizeof(uint32);
+				return  FMath::DivideAndRoundUp<uint32>(Value, Divisor) * Divisor;
+			};
+
+		const bool bBlendableGBufferFormat = IsSubstrateBlendableGBufferEnabled(InPlatform);
+
+		// We enforce at least 20 bytes per pixel because this is the minimal Substrate GBuffer footprint of the simplest material.
+		const uint32 MinSubstrateBytePerPixel = 20u;
+		const uint32 MaxSubstrateBytePerPixel = bBlendableGBufferFormat ? 20u : 256u;
+		// Align byte per pixel count to 4 because the read/write unit is uint32
+		check(MinSubstrateBytePerPixel == RoundUpValueToUInt(MinSubstrateBytePerPixel));
+		check(MaxSubstrateBytePerPixel == RoundUpValueToUInt(MaxSubstrateBytePerPixel));
+		CvarBytePerPixel = RoundUpValueToUInt(CvarBytePerPixel);
+		return FMath::Clamp(CvarBytePerPixel, MinSubstrateBytePerPixel, MaxSubstrateBytePerPixel);
 	}
 
 	uint32 GetClosurePerPixel(EShaderPlatform InPlatform)
@@ -2207,7 +2201,9 @@ namespace Substrate
 		}
 		else
 		{
-			PayloadSizeBytes += Substrate::GetBytePerPixel();
+			// Not supported for now. Ray tracing payload size is not scalable this way.
+			// See GetRaytracingMaterialPayloadSizeFullySimplified()
+			check(false);
 		}
 
 		return PayloadSizeBytes;
