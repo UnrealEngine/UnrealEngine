@@ -57,6 +57,11 @@ UE::MovieScene::Interpolation::FInterpolationExtents ComputePiecewiseExtents(con
 	using namespace UE::MovieScene;
 	using namespace UE::MovieScene::Interpolation;
 
+	if (!ensure(StartTime <= EndTime))
+	{
+		return FInterpolationExtents{ 0, 0, 0, 0 };
+	}
+	
 	check(StartTime <= EndTime);
 
 	const int32 NumPieces = PiecewiseData.NumPieces();
