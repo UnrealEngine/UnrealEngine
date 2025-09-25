@@ -302,7 +302,7 @@ void FCompositeCoreSceneViewExtension::BeginRenderViewFamily(FSceneViewFamily& I
 
 		if (CompositeCorePrimitiveIds.IsEmpty())
 		{
-			return;
+			continue;
 		}
 
 		UE::CompositeCore::FBuiltInRenderPassOptions RenderPassOptions = BuiltInRenderPassOptions.IsSet() ? *BuiltInRenderPassOptions : UE::CompositeCore::FBuiltInRenderPassOptions{};
