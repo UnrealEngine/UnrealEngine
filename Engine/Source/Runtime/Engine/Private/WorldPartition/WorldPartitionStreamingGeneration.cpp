@@ -761,6 +761,22 @@ class FWorldPartitionStreamingGenerator
 		}
 	}
 
+	FName GetResolvedRuntimeGridForHLODLayer(FName RuntimeGrid, const FSoftObjectPath& HLODLayerPath) const
+	{
+		if (WorldPartitionContext)
+		{
+			if (const UWorldPartitionRuntimeHashSet* HashSet = Cast<UWorldPartitionRuntimeHashSet>(WorldPartitionContext->RuntimeHash))
+			{
+				if (const URuntimePartition* RuntimePartition = HashSet->ResolveRuntimePartitionForHLODLayer(RuntimeGrid, HLODLayerPath))
+				{
+					FName GridName = RuntimeGrid.IsNone() ? DefaultGrid : RuntimeGrid;
+					return FName(GridName.ToString() + TEXT(":") + RuntimePartition->Name.ToString());
+				}
+			}
+		}
+		return NAME_None;
+	}
+
 	void ResolveRuntimeDataLayers(FStreamingGenerationActorDescView& ActorDescView, const TArray<const FWorldDataLayersActorDesc*>& InDataLayerResolvers)
 	{
 		// Resolve DataLayerInstanceNames of ActorDescView only when necessary (i.e. when container is a template)
@@ -912,7 +928,23 @@ class FWorldPartitionStreamingGenerator
 
 				// Spawn placeholder actor and initialize properties based on Custom HLOD actor
 				AWorldPartitionCustomHLODPlaceholder* CustomHLODPlaceholderActor = WorldPartitionContext->GetWorld()->SpawnActor<AWorldPartitionCustomHLODPlaceholder>(SpawnParameters);
+				check(CustomHLODPlaceholderActor);
 				CustomHLODPlaceholderActor->InitFrom(*Iterator);
+
+				if (UHLODLayer* HLODLayer = Cast<UHLODLayer>(Iterator->GetHLODLayer().TryLoad()))
+				{
+					if (HLODLayer->GetLayerType() == EHLODLayerType::CustomHLODActor)
+					{
+						if (UHLODLayer* LinkedHLODLayer = HLODLayer->GetLinkedLayer())
+						{
+							FName ResolvedRuntimeGrid = GetResolvedRuntimeGridForHLODLayer(CustomHLODPlaceholderActor->GetRuntimeGrid(), LinkedHLODLayer);
+							if (!ResolvedRuntimeGrid.IsNone())
+							{
+								CustomHLODPlaceholderActor->SetRuntimeGrid(ResolvedRuntimeGrid);
+							}
+						}
+					}
+				}
 				
 				// Register placeholder actor desc view
 				TUniquePtr<FStreamingGenerationTempActorDescInstance>& CustomHLODPlaceholderRef = OutCustomHLODActorPlaceholderInstances.Add_GetRef(MakeUnique<FStreamingGenerationTempActorDescInstance>(Iterator->GetContainerInstance(), CustomHLODPlaceholderActor));
@@ -1076,16 +1108,10 @@ class FWorldPartitionStreamingGenerator
 				{
 					if (HLODLayer->GetLayerType() == EHLODLayerType::CustomHLODActor)
 					{
-						if (WorldPartitionContext)
+						FName ResolvedRuntimeGrid = GetResolvedRuntimeGridForHLODLayer(ResultPerInstanceData.RuntimeGrid, InActorDescView.GetHLODLayer());
+						if (!ResolvedRuntimeGrid.IsNone())
 						{
-							if (const UWorldPartitionRuntimeHashSet* HashSet = Cast<UWorldPartitionRuntimeHashSet>(WorldPartitionContext->RuntimeHash))
-							{
-								if (const URuntimePartition* RuntimePartition = HashSet->ResolveRuntimePartitionForHLODLayer(ResultPerInstanceData.RuntimeGrid, InActorDescView.GetHLODLayer()))
-								{
-									FName GridName = ResultPerInstanceData.RuntimeGrid.IsNone() ? DefaultGrid : ResultPerInstanceData.RuntimeGrid;
-									ResultPerInstanceData.RuntimeGrid = FName(GridName.ToString() + TEXT(":") + RuntimePartition->Name.ToString());
-								}
-							}
+							ResultPerInstanceData.RuntimeGrid = ResolvedRuntimeGrid;
 						}
 					}
 				}
