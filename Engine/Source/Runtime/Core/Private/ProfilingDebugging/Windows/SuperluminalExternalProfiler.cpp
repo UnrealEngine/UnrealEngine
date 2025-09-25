@@ -11,8 +11,8 @@
 #include "Features/IModularFeatures.h"
 #include "Templates/UniquePtr.h"
 
-void SuperLuminalStartScopedEventWide(const wchar_t* Text, uint32_t Color);
-void SuperLuminalStartScopedEvent(const char* Text, uint32_t Color);
+void SuperLuminalStartScopedEventWide(const wchar_t* inId, const wchar_t* inData, uint32_t inColor);
+void SuperLuminalStartScopedEvent(const char* inId, const char* inData, uint32_t inColor);
 void SuperLuminalEndScopedEvent();
 
 // Use a custom color pack function here because our colors are full intensity
@@ -56,13 +56,13 @@ public:
 	/** Starts a scoped event specific to the profiler. */
 	virtual void StartScopedEvent(const struct FColor& Color, const TCHAR* Text) override
 	{
-		SuperLuminalStartScopedEventWide(Text, UPerformanceAPI_Pack(Color.R, Color.G, Color.B));
+		SuperLuminalStartScopedEventWide(Text, nullptr, UPerformanceAPI_Pack(Color.R, Color.G, Color.B));
 	}
 
 	/** Starts a scoped event specific to the profiler. */
 	virtual void StartScopedEvent(const struct FColor& Color, const ANSICHAR* Text) override
 	{
-		SuperLuminalStartScopedEvent(Text, UPerformanceAPI_Pack(Color.R, Color.G, Color.B));
+		SuperLuminalStartScopedEvent(Text, nullptr, UPerformanceAPI_Pack(Color.R, Color.G, Color.B));
 	}
 
 	/** Ends a scoped event specific to the profiler. */
