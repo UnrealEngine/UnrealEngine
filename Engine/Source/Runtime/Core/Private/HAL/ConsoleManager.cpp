@@ -591,6 +591,12 @@ bool IConsoleManager::VisitPlatformCVarsForEmulation(FName PlatformName, const F
 		{ TEXT("Startup"), ECVF_SetByConsoleVariablesIni },
 		{ TEXT("ConsoleVariables"), ECVF_SetBySystemSettingsIni },
 
+		// Preview active GameFeaturePlugins - 
+		// NOTE: THIS ONLY WORKS FOR ENGINE.INI GFP CONFIG FILES!
+		//       because the code below only looks in the Engine branch, the GFPs don't run their Dynamic Modification code on other platforms configs
+		{ TEXT("PluginCVars_LowPriority"), ECVF_SetByPluginLowPriority },
+		{ TEXT("PluginCVars_HighPriority"), ECVF_SetByPluginHighPriority },
+
 	};
 
 	TMap<FString, int32> CVarSetByMap;
