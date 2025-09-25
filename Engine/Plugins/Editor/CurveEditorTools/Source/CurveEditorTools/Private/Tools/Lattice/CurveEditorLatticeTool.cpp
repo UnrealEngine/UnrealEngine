@@ -243,6 +243,11 @@ void FCurveEditorLatticeTool::OnToolActivated()
 	{
 		Transactor->OnTransactionStateChanged().AddRaw(this, &FCurveEditorLatticeTool::OnTransactionStateChanged);
 	}
+
+	if (const TSharedPtr<FCurveEditor> CurveEditorPin = WeakCurveEditor.Pin())
+	{
+		CurveEditorPin->Selection.OnSelectionChanged().AddRaw(this, &FCurveEditorLatticeTool::OnSelectionChanged);
+	}
 }
 
 void FCurveEditorLatticeTool::OnToolDeactivated()
@@ -311,12 +316,6 @@ TArray<FVector2D> FCurveEditorLatticeTool::FLatticeDeformerState::TransformContr
 
 void FCurveEditorLatticeTool::UpdateDeformerBounds(const TSharedRef<FCurveEditor>& InCurveEditor)
 {
-	if (SelectionSerialNumber != InCurveEditor->Selection.GetSerialNumber())
-	{
-		CancelDrag();
-		LatticeDeformerState.Reset();
-	}
-
 	if (LatticeDeformerState.IsSet())
 	{
 		return;
@@ -327,7 +326,6 @@ void FCurveEditorLatticeTool::UpdateDeformerBounds(const TSharedRef<FCurveEditor
 	const FLatticeBounds Bounds = ComputeBounds(*InCurveEditor);
 	if (Bounds.bIsVisible && !IsLatticeTooSmall(Bounds.MinValues, Bounds.MaxValues) && InCurveEditor->Selection.Count() > 1)
 	{
-		SelectionSerialNumber = InCurveEditor->Selection.GetSerialNumber();
 		LatticeDeformerState.Emplace(Bounds, InCurveEditor);
 		LatticeDeformerState->CurveChangeListener.OnCurveModified().AddRaw(this, &FCurveEditorLatticeTool::OnCurvesModified);
 		LatticeDeformerState->PanelRebuildListener.OnCurveViewRebuilt().AddRaw(this, &FCurveEditorLatticeTool::OnCurvePanelRebuilt);
@@ -341,6 +339,31 @@ void FCurveEditorLatticeTool::OnCurvesModified()
 	if (!LatticeDeformerState->bIsModifyingCurves)
 	{
 		LatticeDeformerState->bHasRequestedRefresh = true;
+	}
+}
+
+void FCurveEditorLatticeTool::OnSelectionChanged()
+{
+	const TSharedPtr<FCurveEditor> CurveEditorPin = WeakCurveEditor.Pin();
+	if (!CurveEditorPin)
+	{
+		return;
+	}
+
+	// A change in selection can be caused by the lattice tool: if the user stacked some keys, the stacked keys are removed. That causes a selection change.
+	// In that case, retain the shape of the lattice. Just save the current shape into the undo buffer so it can be restored.
+	if (LatticeDeformerState && LatticeDeformerState->bIsModifyingCurves)
+	{
+		SaveUndoState(*CurveEditorPin);
+	}
+	else if (GIsTransacting && LatticeDeformerState)
+	{
+		LatticeDeformerState->bHasRequestedRefresh = true;
+	}
+	else
+	{
+		CancelDrag();
+		RecomputeLatticeGrid(CurveEditorPin.ToSharedRef());
 	}
 }
 
@@ -864,6 +887,11 @@ void FCurveEditorLatticeTool::UnregisterDelegates() const
 	{
 		Transactor->OnTransactionStateChanged().RemoveAll(this);
 	}
+
+	if (const TSharedPtr<FCurveEditor> CurveEditorPin = WeakCurveEditor.Pin())
+	{
+		CurveEditorPin->Selection.OnSelectionChanged().RemoveAll(this);
+	}
 }
 
 void FCurveEditorLatticeTool::SaveUndoState(const FCurveEditor& InCurveEditor)
@@ -888,9 +916,7 @@ bool FCurveEditorLatticeTool::ApplyUndoState(FCurveEditor& InCurveEditor)
 	const bool bWereViewModesCompatible = ApplySnapshot(
 		UndoObject->Snapshot, InCurveEditor,
 		LatticeDeformerState->ControlPointToCurveSpace,
-		LatticeDeformerState->GlobalDeformer, LatticeDeformerState->PerCurveData,
-		// We need to overwrite our serial number, or else in the next frame UpdateDeformerBounds will think the selection has changed and reinit.
-		SelectionSerialNumber
+		LatticeDeformerState->GlobalDeformer, LatticeDeformerState->PerCurveData
 		);
 
 	// The snapshot could e.g. have been taken in Absolute view mode, but we might currently be in Normalized view.

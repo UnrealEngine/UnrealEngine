@@ -53,7 +53,7 @@ FArchive& operator<<(FArchive& InArchive, FLatticeSnapshot& InSnapshot)
 bool ApplySnapshot(
 	const FLatticeSnapshot& InSnapshot, const FCurveEditor& InCurveEditor,
 	FTransform2d& OutControlPointToCurveSpace, FGlobalLatticeDeformer2D& OutGlobalDeformer,
-	TMap<FCurveModelID, FPerCurveLatticeData>& OutPerCurveData, uint32& OutSerialNumber
+	TMap<FCurveModelID, FPerCurveLatticeData>& OutPerCurveData
 )
 {
 	if (!InSnapshot.CanApplySnapshot(InCurveEditor)
@@ -104,8 +104,6 @@ bool ApplySnapshot(
     	
     	OutPerCurveData.Add(Pair.Key, MoveTemp(Data));
     }
-
-	OutSerialNumber = InSnapshot.SelectionSerialNumber;
 	
 	return true;
 }
