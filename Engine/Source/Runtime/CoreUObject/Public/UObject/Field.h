@@ -260,7 +260,7 @@ private: \
 	TClass& operator=(const TClass&) = delete;   \
 	UE_DEFINE_GET_FIELD_CLASS_PRIVATE \
 public: \
-	using Super = PREPROCESSOR_REMOVE_OPTIONAL_PARENS(TSuperClass);\
+	using Super = UE_REMOVE_OPTIONAL_PARENS(TSuperClass);\
 	using ThisClass = TClass;\
 	TClass(EInternal InInernal, FFieldClass* InClass) \
 		: Super(EC_InternalUseOnlyConstructor, InClass) \

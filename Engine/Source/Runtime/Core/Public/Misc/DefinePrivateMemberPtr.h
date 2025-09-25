@@ -56,5 +56,5 @@ namespace UE::Core::Private
 // (Stuff.*GPrivateStuffLogVal)(); // Logs: "Val: 7"
 //
 #define UE_DEFINE_PRIVATE_MEMBER_PTR(Type, Name, Class, Member) \
-    TIdentity_T<PREPROCESSOR_REMOVE_OPTIONAL_PARENS(Type)> PREPROCESSOR_REMOVE_OPTIONAL_PARENS(Class)::* Name; \
-    template struct UE::Core::Private::TPrivateAccess<&Name, &PREPROCESSOR_REMOVE_OPTIONAL_PARENS(Class)::Member>
+    TIdentity_T<UE_REMOVE_OPTIONAL_PARENS(Type)> UE_REMOVE_OPTIONAL_PARENS(Class)::* Name; \
+    template struct UE::Core::Private::TPrivateAccess<&Name, &UE_REMOVE_OPTIONAL_PARENS(Class)::Member>
