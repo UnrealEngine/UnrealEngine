@@ -6,6 +6,9 @@
 #include "Misc/NotifyHook.h"
 #include "TickableEditorObject.h"
 #include "Dataflow/DataflowContent.h"
+#include "Dataflow/DataflowEditor.h"
+
+#include "DataflowEditorToolkit.generated.h"
 
 #define UE_API DATAFLOWEDITOR_API
 
@@ -44,6 +47,17 @@ namespace UE::Dataflow
 	class FDataflowNodeDetailExtensionHandler;
 }
 namespace EMessageSeverity { enum Type : int; }
+
+
+UCLASS(MinimalAPI)
+class UDataflowEvaluationSettings : public UDataflowEditorSettings
+{
+public:
+	GENERATED_BODY()
+
+	UPROPERTY()
+	bool bAllowEvaluationInPIE = false;
+};
 
 class FDataflowEditorToolkit final : public FBaseCharacterFXEditorToolkit, public FTickableEditorObject, public FNotifyHook, public FGCObject
 {
@@ -361,6 +375,9 @@ private:
 
 	/** Cached value of the p.Dataflow.EnableGraphEval cvar, to avoid calling FindConsoleVariable too often */
 	bool bDataflowEnableGraphEval;
+
+	/** Cached value from the editor evaluation settings */
+	bool bAllowEvaluationInPIE = false;
 
 	EDataflowEditorEvaluationMode EvaluationMode;
 

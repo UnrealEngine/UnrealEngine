@@ -18,6 +18,7 @@
 #include "Dataflow/DataflowEditor.h"
 #include "Dataflow/DataflowSNode.h"
 #include "Dataflow/DataflowSimulationScene.h"
+#include "Dataflow/DataflowEditorToolkit.h"
 #include "Toolkits/SimpleAssetEditor.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_ClothAsset)
@@ -208,6 +209,12 @@ EAssetCommandResult UAssetDefinition_ClothAsset::OpenAssets(const FAssetOpenArgs
 					SimulationSettings->bIsAsyncCachingSupported = false;
 					SimulationSettings->bIsAsyncCachingEnabledByDefault = false;
 					AssetEditor->AddEditorSettings(SimulationSettings);
+				}
+
+				if (UDataflowEvaluationSettings* EvaluationSettings = NewObject<UDataflowEvaluationSettings>())
+				{
+					EvaluationSettings->bAllowEvaluationInPIE = true;
+					AssetEditor->AddEditorSettings(EvaluationSettings);
 				}
 
 				const TSubclassOf<AActor> ActorClass = StaticLoadClass(AActor::StaticClass(), nullptr,
