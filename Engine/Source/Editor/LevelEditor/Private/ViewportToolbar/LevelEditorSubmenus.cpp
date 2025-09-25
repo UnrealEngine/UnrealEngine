@@ -6,6 +6,7 @@
 #include "Bookmarks/BookmarkUI.h"
 #include "Bookmarks/IBookmarkTypeTools.h"
 #include "Camera/CameraActor.h"
+#include "EditorInteractiveGizmoManager.h"
 #include "EditorViewportCommands.h"
 #include "Engine/SceneCapture.h"
 #include "Engine/GameViewportClient.h"
@@ -37,6 +38,7 @@
 #include "Widgets/SToolTip.h"
 #include "WorldPartition/IWorldPartitionEditorModule.h"
 #include "VirtualShadowMapVisualizationData.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 
 #define LOCTEXT_NAMESPACE "LevelEditorViewportToolbar"
 
@@ -3107,6 +3109,87 @@ void ExtendTransformSubmenu(FName InTransformSubmenuName)
 		SelectionSection.AddMenuEntry(FLevelEditorCommands::Get().TransparentBoxSelect);
 		SelectionSection.AddMenuEntry(FLevelEditorCommands::Get().ShowSelectionSubcomponents);
 		SelectionSection.AddMenuEntry(FLevelEditorCommands::Get().EnableViewportHoverFeedback);
+
+		// Marquee selection options
+		{
+			FToolMenuEntry& MarqueeMode = SelectionSection.AddSubMenu(
+				"StrictBoxSelect", // Overwrite the other setting
+				LOCTEXT("MarqueeSelectionLabel", "Marquee Selection"),
+				LOCTEXT("MarqueeSelectionTooltip", "Define how objects are selected by marquee selection"),
+				FNewToolMenuDelegate::CreateLambda(
+					[](UToolMenu* Menu)
+					{
+						FProperty* Property = ULevelEditorViewportSettings::StaticClass()->FindPropertyByName(
+							GET_MEMBER_NAME_CHECKED(ULevelEditorViewportSettings, MarqueeSelectionMode)
+						);
+						if (!Property || !Property->IsA<FEnumProperty>())
+						{
+							return;
+						}
+
+						FEnumProperty* EnumProperty = StaticCast<FEnumProperty*>(Property);
+						UEnum* Enum = EnumProperty->GetEnum();
+						if (!Enum)
+						{
+							return;
+						}
+
+						TWeakObjectPtr<UEnum> WeakEnum = Enum;
+
+						FToolMenuSection& Section = Menu->AddSection("Mode", LOCTEXT("MarqueeModeSection", "Mode"));
+
+						const int32 MaxIndex = Enum->NumEnums() - (Enum->ContainsExistingMax() ? 1 : 0);
+						for (int32 Index = 0; Index < MaxIndex; Index++)
+						{
+							Section.AddMenuEntry(
+								NAME_None,
+								Enum->GetDisplayNameTextByIndex(Index),
+								Enum->GetToolTipTextByIndex(Index),
+								FSlateIcon(),
+								FUIAction(
+									FExecuteAction::CreateLambda(
+										[WeakEnum, Index]
+										{
+											if (UEnum* Enum = WeakEnum.Get())
+											{
+												ULevelEditorViewportSettings* Settings =
+													GetMutableDefault<ULevelEditorViewportSettings>();
+												Settings->MarqueeSelectionMode =
+													static_cast<EMarqueeSelectionMode>(Enum->GetValueByIndex(Index));
+												Settings->SaveConfig();
+											}
+										}
+									),
+									FCanExecuteAction(),
+									FIsActionChecked::CreateLambda(
+										[WeakEnum, Index]
+										{
+											if (UEnum* Enum = WeakEnum.Get())
+											{
+												const ULevelEditorViewportSettings* Settings =
+													GetDefault<ULevelEditorViewportSettings>();
+												return Settings->MarqueeSelectionMode
+													== static_cast<EMarqueeSelectionMode>(Enum->GetValueByIndex(Index));
+											}
+											return false;
+										}
+									)
+								),
+								EUserInterfaceActionType::RadioButton
+							);
+						}
+					}
+				)
+
+			);
+			MarqueeMode.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.StrictBoxSelect");
+			MarqueeMode.InsertPosition = FToolMenuInsert("TransparentBoxSelect", EToolMenuInsertType::Before);
+			MarqueeMode.Visibility = TAttribute<bool>::CreateLambda([]()
+			{
+				// ITF Drag Tools are automatically enabled by new TRS Gizmos
+				return UEditorInteractiveGizmoManager::UsesNewTRSGizmos() && GLevelEditorModeTools().GetInteractiveToolsContext()->UsesDragTools();
+			});
+		}
 	}
 }
 
