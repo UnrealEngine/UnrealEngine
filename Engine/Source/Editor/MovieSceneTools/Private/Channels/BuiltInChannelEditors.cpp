@@ -1093,6 +1093,9 @@ void PostConstructKeyInstance(const TMovieSceneChannelHandle<FMovieSceneDoubleCh
 	const UMovieSceneKeyStructType* GeneratedStructType = CastChecked<const UMovieSceneKeyStructType>(Struct->GetStruct());
 	void* StructMemory = Struct->GetStructMemory();
 	FStructProperty* ValueProperty = CastFieldChecked<FStructProperty>(GeneratedStructType->DestValueProperty.Get());
+	FStructProperty* TimeProperty = CastFieldChecked<FStructProperty>(GeneratedStructType->DestTimeProperty.Get());
+
+	const FFrameNumber* TimeAddress = TimeProperty->ContainerPtrToValuePtr<FFrameNumber>(StructMemory);
 
 	FMovieSceneDoubleChannel* Channel = ChannelHandle.Get();
 	if (Channel)
@@ -1113,7 +1116,7 @@ void PostConstructKeyInstance(const TMovieSceneChannelHandle<FMovieSceneDoubleCh
 	}
 
 	// It is safe to capture the property and address in this lambda because the lambda is owned by the struct itself, so cannot be invoked if the struct has been destroyed
-	auto CopyInstanceToKeyLambda = [ChannelHandle, InHandle, StructMemory, ValueProperty, bInvertValue](const FPropertyChangedEvent&)
+	auto CopyInstanceToKeyLambda = [ChannelHandle, InHandle, StructMemory, ValueProperty, bInvertValue, TimeAddress](const FPropertyChangedEvent&)
 	{
 		if (FMovieSceneDoubleChannel* DestinationChannel = ChannelHandle.Get())
 		{
@@ -1122,6 +1125,9 @@ void PostConstructKeyInstance(const TMovieSceneChannelHandle<FMovieSceneDoubleCh
 			{
 				double Value = *ValueProperty->ContainerPtrToValuePtr<double>(StructMemory);
 				DestinationChannel->GetData().GetValues()[KeyIndex].Value = bInvertValue ? -Value : Value;
+
+				// Set the new key time
+				DestinationChannel->SetKeyTime(InHandle, *TimeAddress);
 			}
 		}
 	};
