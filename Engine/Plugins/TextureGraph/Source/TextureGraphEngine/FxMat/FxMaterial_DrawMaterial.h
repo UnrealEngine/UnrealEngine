@@ -104,7 +104,7 @@ public:
 	{
 	}
 
-	FSceneView* CreateSceneView(UTextureRenderTarget2D* RenderTarget, const FIntPoint& TargetSizeXY);
+	FSceneView* CreateSceneView(FSceneViewFamilyContext& ViewFamily, UTextureRenderTarget2D* RenderTarget, const FIntPoint& TargetSizeXY);
 
 	bool HasVirtualTextureFeedback(FMaterial const& RenderMaterial, EShaderPlatform ShaderPlatform) const;
 	int32 GetVirtualTextureWarmupFrames() const;
@@ -207,7 +207,11 @@ public:
 				VirtualTextureFeedbackBegin(GraphBuilder, Target->GetSizeXY(), FeatureLevel);
 			}
 
-			FSceneView* SceneView = CreateSceneView(RenderTarget, Target->GetSizeXY());
+			FSceneViewFamilyContext SceneViewFamilyContext(
+				FSceneViewFamily::ConstructionValues(RenderTarget->GetRenderTargetResource(), nullptr, ESFIM_Game)
+				.SetTime(FGameTime())
+				.SetRealtimeUpdate(true));
+			FSceneView* SceneView = CreateSceneView(SceneViewFamilyContext, RenderTarget, Target->GetSizeXY());
 
 			auto* PassParameters = GraphBuilder.AllocParameters<FParameters>();
 			PassParameters->VS = VSHParams;
