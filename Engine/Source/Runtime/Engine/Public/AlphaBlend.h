@@ -30,7 +30,7 @@ enum class EAlphaBlendOption : uint8
 
 namespace UE::Anim
 {
-static constexpr EAlphaBlendOption DefaultBlendOption = EAlphaBlendOption::HermiteCubic;
+	inline constexpr EAlphaBlendOption DefaultBlendOption = EAlphaBlendOption::HermiteCubic;
 }
 
 /**
