@@ -28,9 +28,11 @@ enum class EIoHttpFlags
 {
 	/** No additional flags. */
 	None			= 0,
-	/** Whether to read from the HTTP cache. */ 
+	/** Whether to read from the HTTP cache. */
 	ReadCache		= (1 << 0),
-	/** Default flags . */
+	/** Whether to include response headers. */
+	ResponseHeaders	= (1 << 1),
+	/** Default flags. */
 	Default			= ReadCache
 };
 ENUM_CLASS_FLAGS(EIoHttpFlags);
@@ -170,11 +172,15 @@ public:
 
 	UE_API static FIoHttpHeaders	Create(FAnsiString&& HeaderName, FAnsiString&& HeaderValue);
 	UE_API static FIoHttpHeaders	Create(FAnsiStringView HeaderName, FAnsiStringView HeaderValue);
+	UE_API static FIoHttpHeaders	Create(TArray<FAnsiString>&& Headers);
 	
 	FIoHttpHeaders&					operator=(const FIoHttpHeaders& Other)	{ Headers = Other.Headers; return *this; }
 	FIoHttpHeaders&					operator=(FIoHttpHeaders&& Other)		{ Headers = MoveTemp(Other.Headers); return *this; }
 
 private:
+									FIoHttpHeaders(TArray<FAnsiString>&& InHeaders)
+										: Headers(MoveTemp(InHeaders))
+									{ }
 	//TODO: Make this better
 	TArray<FAnsiString> Headers;
 };
@@ -242,11 +248,13 @@ class FIoHttpResponse
 {
 public:
 							FIoHttpResponse() = default;
-	inline					FIoHttpResponse(const FIoBuffer& InBody, const FIoHash& InCacheKey, EIoErrorCode InErrorCode, uint32 InStatusCode, EIoHttpResponseFlags InFlags);
+	inline					FIoHttpResponse(const FIoHash& InCacheKey, const FIoBuffer& InBody, EIoErrorCode InErrorCode, uint32 InStatusCode, EIoHttpResponseFlags InFlags);
+	inline					FIoHttpResponse(const FIoHash& InCacheKey, FIoHttpHeaders&& InHeaders, const FIoBuffer& InBody, EIoErrorCode InErrorCode, uint32 InStatusCode, EIoHttpResponseFlags InFlags);
 							FIoHttpResponse(EIoErrorCode InErrorCode, uint32 InStatusCode)
 								: ErrorCode(InErrorCode)
 								, StatusCode(InStatusCode) { }
 
+	const FIoHttpHeaders&	GetHeaders()	const { return Headers; }
 	const FIoBuffer&		GetBody()		const { return Body; }
 	const FIoHash&			GetCacheKey()	const { return CacheKey; }
 	EIoErrorCode			GetErrorCode()	const { return ErrorCode; }
@@ -257,16 +265,27 @@ public:
 	bool					IsCached()		const { return EnumHasAnyFlags(Flags, EIoHttpResponseFlags::Cached); } 
 
 private:
-	FIoBuffer				Body;
 	FIoHash					CacheKey;
+	FIoHttpHeaders			Headers;
+	FIoBuffer				Body;
 	EIoErrorCode			ErrorCode;
 	uint32					StatusCode = 0;
 	EIoHttpResponseFlags	Flags = EIoHttpResponseFlags::None;
 };
 
-FIoHttpResponse::FIoHttpResponse(const FIoBuffer& InBody, const FIoHash& InCacheKey, EIoErrorCode InErrorCode, uint32 InStatusCode, EIoHttpResponseFlags InFlags)
-	: Body(InBody)
-	, CacheKey(InCacheKey)
+FIoHttpResponse::FIoHttpResponse(const FIoHash& InCacheKey, const FIoBuffer& InBody, EIoErrorCode InErrorCode, uint32 InStatusCode, EIoHttpResponseFlags InFlags)
+	: CacheKey(InCacheKey)
+	, Body(InBody)
+	, ErrorCode(InErrorCode)
+	, StatusCode(InStatusCode)
+	, Flags(InFlags)
+{
+}
+
+FIoHttpResponse::FIoHttpResponse(const FIoHash& InCacheKey, FIoHttpHeaders&& InHeaders, const FIoBuffer& InBody, EIoErrorCode InErrorCode, uint32 InStatusCode, EIoHttpResponseFlags InFlags)
+	: CacheKey(InCacheKey)
+	, Headers(MoveTemp(InHeaders))
+	, Body(InBody)
 	, ErrorCode(InErrorCode)
 	, StatusCode(InStatusCode)
 	, Flags(InFlags)

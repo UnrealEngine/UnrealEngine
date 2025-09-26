@@ -254,22 +254,29 @@ FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::Get(const FOnD
 
 FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, const FIoOffsetAndLength& ChunkRange, FOnHttpResponse&& OnResponse)
 {
-	return Get(HostGroup, RelativeUrl, ChunkRange, TArray<FAnsiString>(), MoveTemp(OnResponse));
+	return Get(HostGroup, RelativeUrl, ChunkRange, TArray<FAnsiString>(), EMultiEndpointRequestFlags::None, MoveTemp(OnResponse));
 }
 
-FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, const FIoOffsetAndLength& ChunkRange, TArray<FAnsiString>&& Headers, FOnHttpResponse&& OnResponse)
+FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::Get(
+	const FOnDemandHostGroup& HostGroup,
+	FAnsiStringView RelativeUrl,
+	const FIoOffsetAndLength& ChunkRange,
+	TArray<FAnsiString>&& Headers,
+	EMultiEndpointRequestFlags Flags,
+	FOnHttpResponse&& OnResponse)
 {
 	FConnection& Connection = GetConnection(HostGroup);
 
 	FHttpTicketId TicketId = IssueRequest(FRequest
 	{
 		.OnResponse		= MoveTemp(OnResponse),
-		.Headers		= MoveTemp(Headers),
+		.RequestHeaders	= MoveTemp(Headers),
 		.RelativeUrl	= FAnsiString(RelativeUrl),
 		.Range			= ChunkRange,
 		.Connection		= Connection,
 		.StartTime		= FPlatformTime::Cycles64(),
-		.Host			= Connection.CurrentHost
+		.Host			= Connection.CurrentHost,
+		.Flags			= Flags
 	});
 
 	return TicketId;
@@ -373,12 +380,12 @@ FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::IssueRequest(F
 	HttpRequest.Header("pragma", "akamai-x-cache-on");
 #endif
 
-	check(Request.Headers.IsEmpty() || ((Request.Headers.Num() % 2) == 0));
-	if (!Request.Headers.IsEmpty())
+	check(Request.RequestHeaders.IsEmpty() || ((Request.RequestHeaders.Num() % 2) == 0));
+	if (!Request.RequestHeaders.IsEmpty())
 	{
-		for (int32 Idx = 0; Idx < Request.Headers.Num(); Idx += 2)
+		for (int32 Idx = 0; Idx < Request.RequestHeaders.Num(); Idx += 2)
 		{
-			HttpRequest.Header(Request.Headers[Idx], Request.Headers[Idx + 1]);
+			HttpRequest.Header(Request.RequestHeaders[Idx], Request.RequestHeaders[Idx + 1]);
 		}
 	}
 
@@ -406,6 +413,18 @@ FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::IssueRequest(F
 
 				Request.StatusCode = HttpResponse.GetStatusCode();
 				Request.bIsChunkedTransfer = HttpResponse.GetContentLength() == -1;
+
+				if (EnumHasAnyFlags(Request.Flags, EMultiEndpointRequestFlags::ResponseHeaders))
+				{
+					Request.ResponseHeaders.Empty(16);
+					HttpResponse.ReadHeaders([&Request] (FAnsiStringView Key, FAnsiStringView Value)
+					{
+						//TODO: Can we get all headers in one buffer?
+						Request.ResponseHeaders.Add(FAnsiString(Key));
+						Request.ResponseHeaders.Add(FAnsiString(Value));
+						return true;
+					});
+				}
 
 				if (IsHttpStatusOk(Request.StatusCode))
 				{
@@ -454,6 +473,7 @@ FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::IssueRequest(F
 				{
 					FMultiEndpointHttpClientResponse Response
 					{
+						.Headers				= MoveTemp(Request.ResponseHeaders),
 						.DurationMilliseconds	= uint64(FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - Request.StartTime)),
 						.StatusCode				= Request.StatusCode,
 						.RetryCount				= Request.RetryCount,
