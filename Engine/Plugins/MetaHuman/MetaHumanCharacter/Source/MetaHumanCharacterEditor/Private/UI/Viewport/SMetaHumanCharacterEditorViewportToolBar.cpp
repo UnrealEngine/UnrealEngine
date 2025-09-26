@@ -94,48 +94,6 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
-		.Padding(5.0f, 5.0f)
-		.AutoHeight()
-		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot()
-			.Padding(5.0f, 5.0f, 5.0f, 5.0f)
-			.AutoWidth()
-			[
-				SNew(SCheckBox)
-				.IsChecked_Lambda([WeakMetaHumanCharacterEditorViewport]()
-				{
-					bool Value = false;
-					if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
-					{
-						UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
-						return MetaHumanCharacter->ViewportSettings.bUseCustomEnvironment ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-					}
-					// Maybe add UE_LOG here?
-					return ECheckBoxState::Unchecked;
-				})
-				.OnCheckStateChanged_Lambda([WeakMetaHumanCharacterEditorViewport](ECheckBoxState NewState)
-				{
-					if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
-					{
-						UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
-						check(MetaHumanCharacter);
-						MetaHumanCharacter->ViewportSettings.bUseCustomEnvironment = NewState == ECheckBoxState::Checked ? true : false;
-						UMetaHumanCharacterEditorSubsystem::Get()->NotifyLightingEnvironmentChanged(MetaHumanCharacter);
-						MetaHumanCharacterEditorViewport->CustomEnvironmentSelectionBox->SetIsOpen(false);
-						MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
-					}
-				})
-			]
-			+ SHorizontalBox::Slot()
-			.Padding(0.f, 5.f)
-			.AutoWidth()
-			[
-				SNew(STextBlock)
-				.Text(LOCTEXT("UseCustomEnvironmentLabel", "Use Custom Environment"))
-			]
-		]
-		+ SVerticalBox::Slot()
 		.AutoHeight()
 		.Padding(5.0f, 5.0f, 5.f, 5.0f)
 		[
@@ -341,49 +299,6 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 									MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
 								}
 							})
-						]
-					]
-				]
-			]
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			.Padding(5.0f, 5.0f, 5.f, 5.0f)
-			[
-				SNew(SBox)
-				.WidthOverride(310.f)
-				.Visibility_Lambda([WeakMetaHumanCharacterEditorViewport]()
-				{
-					if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
-					{
-						UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
-						return MetaHumanCharacter->ViewportSettings.bUseCustomEnvironment ? EVisibility::Visible : EVisibility::Collapsed;
-					}
-					// Maybe add UE_LOG here?
-					return EVisibility::Visible;
-				})
-				[
-					SNew(SVerticalBox)
-					+SVerticalBox::Slot()
-					.Padding(0.0f, 5.0f)
-					.AutoHeight()
-					[
-						SAssignNew(MetaHumanCharacterEditorViewport->CustomEnvironmentSelectionBox, SComboButton)
-						.ButtonContent()
-						[
-							SNew(STextBlock)
-							.Text_Lambda([WeakMetaHumanCharacterEditorViewport]() -> FText
-							{
-									if (TSharedPtr<SMetaHumanCharacterEditorViewport> MetaHumanCharacterEditorViewport = WeakMetaHumanCharacterEditorViewport.Pin())
-									{
-										UMetaHumanCharacter* MetaHumanCharacter = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get();
-										return MetaHumanCharacter->ViewportSettings.CustomEnvironment.IsValid()? FText::FromName(MetaHumanCharacter->ViewportSettings.CustomEnvironment.GetAssetFName()) : LOCTEXT("CustomEnvironmentSelection", "Select Custom Environment");
-									}
-									return LOCTEXT("CustomEnvironmentSelection", "Select Custom Environment");
-							})
-						]
-						.MenuContent()
-						[
-							CreateCustomEnvironmentSelector(WeakMetaHumanCharacterEditorViewport)
 						]
 					]
 				]
@@ -832,6 +747,7 @@ void PopulateDebugSubmenu(UToolMenu* InMenu)
 					MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->ShowBodyBonesOnCharacter(NewState == ECheckBoxState::Checked ? true : false);
 				}
 			})
+			
 			.Content()
 			[
 				SNew(SHorizontalBox)
@@ -1189,7 +1105,6 @@ FToolMenuEntry CreateDebugSubmenu()
 			}
 		)
 	);
-
 }
 
 void PopulatePreviewMaterialMenu(UToolMenu* InMenu)
