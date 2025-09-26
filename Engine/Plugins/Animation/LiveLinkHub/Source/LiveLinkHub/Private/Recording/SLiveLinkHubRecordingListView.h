@@ -369,6 +369,22 @@ private:
 		}
 		MenuBuilder.EndSection();
 
+		MenuBuilder.BeginSection(TEXT("RecordingList"), LOCTEXT("RecordingListSectionLabel", "Recording List"));
+		{
+			MenuBuilder.AddMenuEntry(
+			LOCTEXT("RefreshRecordings", "Refresh Recordings"),
+			LOCTEXT("RefreshRecordingsTooltip", "Rescan the directory list."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Refresh"),
+			FUIAction(
+				FExecuteAction::CreateLambda([] ()
+				{
+					const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+					AssetRegistryModule.Get().ScanPathsSynchronous({ TEXT("/Game") }, true);
+				}))
+			);
+		}
+		MenuBuilder.EndSection();
+
 		return MenuBuilder.MakeWidget();
 	}
 	
