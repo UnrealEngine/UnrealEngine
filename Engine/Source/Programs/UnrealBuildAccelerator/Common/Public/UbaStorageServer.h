@@ -44,6 +44,7 @@ namespace uba
 		virtual bool HasProxy(u32 clientId) override;
 
 		void OnDisconnected(u32 clientId);
+		void UpdateWaitEntries(const CasKey& casKey, bool success);
 		bool HandleMessage(const ConnectionInfo& connectionInfo, const WorkContext& workContext, u8 messageType, BinaryReader& reader, BinaryWriter& writer);
 		bool WaitForWritten(CasEntry& casEntry, ScopedWriteLock& entryLock, const ConnectionInfo& connectionInfo, const tchar* hint);
 		bool VerifyExists(bool& outExists, CasEntry& casEntry, ScopedWriteLock& entryLock, const CasKey& casKey);
@@ -67,7 +68,7 @@ namespace uba
 		{
 			WaitEntry() : done(true) {}
 			Event done;
-			bool Success = false;
+			bool success = false;
 			u32 refCount = 0;
 		};
 		UnorderedMap<CasKey, WaitEntry> m_waitEntries;
