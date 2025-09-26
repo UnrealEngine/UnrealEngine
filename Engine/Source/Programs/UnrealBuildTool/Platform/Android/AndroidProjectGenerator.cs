@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -197,8 +198,12 @@ namespace UnrealBuildTool
 				StringBuilder Out = new StringBuilder();
 				Out.AppendLine("  <PropertyGroup " + InConditionString + ">");
 
-				string LldbFormatterImport = $"command script import \"" + Path.Combine(Unreal.EngineDirectory.FullName, "Extras", "LLDBDataFormatters", "UEDataFormatters_2ByteChars.py") + "\"";
-				Out.AppendLine($"    <AndroidLldbStartupCommands>{LldbFormatterImport};$(AndroidLldbStartupCommands)</AndroidLldbStartupCommands>");
+				Dictionary<DirectoryReference, DirectoryReference> SourceFileMap = ProjectFileGenerator.GenerateSourceMap(InTargetRules.ProjectFile);
+				Out.Append("    <AndroidLldbStartupCommands>");
+				Out.Append($"command script import \"{Path.Combine(Unreal.EngineDirectory.FullName, "Extras", "LLDBDataFormatters", "UEDataFormatters_2ByteChars.py")}\";");
+				Out.AppendJoin(';', SourceFileMap.Select(from_to => $"setting append target.source-map {from_to.Key} {from_to.Value}"));
+				Out.Append(SourceFileMap.Any() ? ";" : "");
+				Out.AppendLine($"$(AndroidLldbStartupCommands)</AndroidLldbStartupCommands>");
 				VCUserFileSettings.PatchProperty("AndroidLldbStartupCommands");
 
 				if (NMakeOutputPath != null)
