@@ -348,6 +348,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 				FCharacterPipelineData& PipelineData = CharacterPipelineData.Add(ItemKey);
 				PipelineData.FaceMesh = GeneratedAssets.FaceMesh;
 				PipelineData.BodyMesh = GeneratedAssets.BodyMesh;
+				PipelineData.MergedHeadAndBody = GeneratedAssets.MergedHeadAndBodyMesh;
 
 				{
 					PipelineData.GeneratedAssets = GeneratedAssets;
