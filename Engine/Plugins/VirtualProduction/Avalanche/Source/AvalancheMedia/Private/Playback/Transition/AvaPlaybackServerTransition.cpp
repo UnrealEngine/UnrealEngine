@@ -417,9 +417,7 @@ void UAvaPlaybackServerTransition::Stop()
 		// playable transition event path already.
 		if (!bIsFinishedSent)
 		{
-			constexpr EAvaPlayableTransitionEventFlags FinishedFlag = EAvaPlayableTransitionEventFlags::Finished;
-			PlaybackServer->SendPlayableTransitionEvent(TransitionId, FGuid(), FinishedFlag, ChannelName, ClientName);
-			bIsFinishedSent = true;
+			SendFinishTransitionEvent(*PlaybackServer, EAvaPlayableTransitionEventFlags::Finished);
 		}
 	}
 }
@@ -504,7 +502,12 @@ void UAvaPlaybackServerTransition::OnTransitionEvent(UAvaPlayable* InPlayable, U
 		// Relay the transition event back to the client
 		if (PlaybackServer)
 		{
-			PlaybackServer->SendPlayableTransitionEvent(TransitionId, InPlayable->GetInstanceId(), InTransitionFlags, ChannelName, ClientName);
+			// Keeping a record of the instance event. It will be packed in the final "finish" message to guarantee the order of events.			
+			FAvaPlaybackTransitionEventEntry& EventEntry = InstanceEventEntries.Emplace_GetRef(InPlayable->GetInstanceId(), InTransitionFlags);
+
+			// We also send it immediately in its own message in case the transition is long.
+			// The client will process only once, which ever comes first between those to transmission paths.
+			PlaybackServer->SendPlayableTransitionEvent(TransitionId, EventEntry, ChannelName, ClientName);
 		}
 		
 		if (EnumHasAnyFlags(InTransitionFlags, EAvaPlayableTransitionEventFlags::StopPlayable))
@@ -547,12 +550,20 @@ void UAvaPlaybackServerTransition::OnTransitionEvent(UAvaPlayable* InPlayable, U
 	{
 		if (PlaybackServer)
 		{
-			PlaybackServer->SendPlayableTransitionEvent(TransitionId, FGuid(), InTransitionFlags, ChannelName, ClientName);
-			bIsFinishedSent = true;
+			SendFinishTransitionEvent(*PlaybackServer, InTransitionFlags);
 		}
-
 		Stop();
 	}
+}
+
+void UAvaPlaybackServerTransition::SendFinishTransitionEvent(FAvaPlaybackServer& InPlaybackServer, EAvaPlayableTransitionEventFlags InTransitionFlags)
+{
+	// Transition Finish event must be last, i.e. after all playable instance events.
+	InstanceEventEntries.Add({FGuid(), InTransitionFlags});
+	
+	// This will resend all the playable instance events to ensure they are processed prior to the "finish" event.
+	InPlaybackServer.SendPlayableTransitionEventMulti(TransitionId, MoveTemp(InstanceEventEntries), ChannelName, ClientName);
+	bIsFinishedSent = true;
 }
 
 void UAvaPlaybackServerTransition::OnPlayableCreated(UAvaPlaybackGraph* InPlayback, UAvaPlayable* InPlayable)

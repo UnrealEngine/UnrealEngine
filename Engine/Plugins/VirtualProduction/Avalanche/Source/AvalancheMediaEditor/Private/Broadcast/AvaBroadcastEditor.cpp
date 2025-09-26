@@ -359,7 +359,9 @@ void FAvaBroadcastEditor::FillPlayToolBar(FToolBarBuilder& ToolBarBuilder)
 		// to reset all the servers.
 		ToolBarBuilder.AddToolBarButton(FUIAction(FExecuteAction::CreateLambda([]
 				{
-					IAvaPlaybackClient& PlaybackClient = IAvaMediaModule::Get().GetPlaybackClient(); 
+					IAvaPlaybackClient& PlaybackClient = IAvaMediaModule::Get().GetPlaybackClient();
+					// Stop all transitions.
+					PlaybackClient.RequestPlayableTransitionStop(FGuid(), NAME_None);
 					// Stop and unload all playbacks.
 					PlaybackClient.RequestPlayback(FGuid(), FSoftObjectPath(), FString(), EAvaPlaybackAction::Unload);
 					// Stop all broadcast channels.

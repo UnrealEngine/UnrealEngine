@@ -77,6 +77,7 @@ protected:
 	void HandlePlaybackStatusesMessage(const FAvaPlaybackStatuses& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext);
 	void HandlePlaybackSequenceEventMessage(const FAvaPlaybackSequenceEvent& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext);
 	void HandlePlaybackTransitionEventMessage(const FAvaPlaybackTransitionEvent& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext);
+	void HandlePlaybackTransitionEventMultiMessage(const FAvaPlaybackTransitionEventMulti& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext);
 
 private:
 	class FServerInfo;
@@ -228,6 +229,11 @@ private:
 			return InInstanceId.IsValid() ? InstanceByIds.Find(InInstanceId) : nullptr;
 		}
 
+		void RemoveInstanceInfo(const FGuid& InInstanceId)
+		{
+			InstanceByIds.Remove(InInstanceId);
+		}
+
 		FPlaybackInstanceInfo* GetOrAddInstanceInfo(const FGuid& InInstanceId)
 		{
 			FPlaybackInstanceInfo* Instance = InstanceByIds.Find(InInstanceId);
@@ -279,6 +285,14 @@ private:
 				return (*AssetInfo).Get();
 			}
 			return AssetInfoByPaths.Add(InAssetPath, MakeUnique<FPlaybackAssetInfo>()).Get();
+		}
+
+		void RemoveInstanceInfo(const FGuid& InInstanceId, const FSoftObjectPath& InAssetPath)
+		{
+			if (FPlaybackAssetInfo* AssetInfo = GetAssetInfo(InAssetPath))
+			{
+				AssetInfo->RemoveInstanceInfo(InInstanceId);
+			}
 		}
 		
 		TOptional<EAvaPlaybackStatus> GetInstanceStatus(const FGuid& InInstanceId, const FSoftObjectPath& InAssetPath) const
@@ -359,11 +373,26 @@ private:
 			return ChannelInfo ? (*ChannelInfo).Get() : nullptr;
 		}
 		
+		FPlaybackChannelInfo* GetPlaybackChannelInfo(const FString& InChannelName)
+		{
+			const TUniquePtr<FPlaybackChannelInfo>* ChannelInfo = PlaybackChannelInfosByName.Find(InChannelName);
+			return ChannelInfo ? (*ChannelInfo).Get() : nullptr;
+		}
+
+		
 		TOptional<EAvaPlaybackStatus> GetInstanceStatus(
 			const FString& InChannelName, const FGuid& InInstanceId, const FSoftObjectPath& InAssetPath) const
 		{
 			const FPlaybackChannelInfo* ChannelInfo = GetPlaybackChannelInfo(InChannelName);
 			return ChannelInfo ? ChannelInfo->GetInstanceStatus(InInstanceId, InAssetPath) : TOptional<EAvaPlaybackStatus>();
+		}
+
+		void RemoveInstanceInfo(const FString& InChannelName, const FGuid& InInstanceId, const FSoftObjectPath& InAssetPath)
+		{
+			if (FPlaybackChannelInfo* ChannelInfo = GetPlaybackChannelInfo(InChannelName))
+			{
+				ChannelInfo->RemoveInstanceInfo(InInstanceId, InAssetPath);
+			}
 		}
 		
 		void SetInstanceStatus(

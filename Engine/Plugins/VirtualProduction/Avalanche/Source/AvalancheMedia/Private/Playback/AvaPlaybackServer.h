@@ -102,7 +102,11 @@ public:
 	bool RemovePlaybackInstanceTransition(const FGuid& InTransitionId);
 	
 	void SendPlayableTransitionEvent(
-		const FGuid& InTransitionId, const FGuid& InInstanceId, EAvaPlayableTransitionEventFlags InFlags,
+		const FGuid& InTransitionId, const FAvaPlaybackTransitionEventEntry& InEntry,
+		const FName& InChannelName, const FString& InClientName);
+	
+	void SendPlayableTransitionEventMulti(
+		const FGuid& InTransitionId, TArray<FAvaPlaybackTransitionEventEntry>&& InEntries,
 		const FName& InChannelName, const FString& InClientName);
 	
 public:
