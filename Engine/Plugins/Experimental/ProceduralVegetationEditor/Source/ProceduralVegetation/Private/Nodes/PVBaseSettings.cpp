@@ -6,6 +6,23 @@
 #include "DataTypes/PVData.h"
 #include "PCGData.h"
 
+UPVBaseSettings::UPVBaseSettings()
+{
+	if (PCGHelpers::IsNewObjectAndNotDefault(this))
+	{
+		
+	}
+}
+
+#if WITH_EDITOR
+void UPVBaseSettings::SetCurrentRenderType(TArray<EPVRenderType> InRenderTypes)
+{
+	CurrentRenderType = InRenderTypes;
+
+	PostEditChange();
+}
+#endif
+
 TArray<FPCGPinProperties> UPVBaseSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> Properties;
@@ -58,7 +75,6 @@ void FPVBaseElement::PostExecuteInternal(FPCGContext* InContext) const
 		{
 			if (const UPVData* ProceduralVegetationData = Cast<UPVData>(OutputData.Data))
 			{
-				ProceduralVegetationData->SetRenderType(Settings->GetRenderType());
 				ProceduralVegetationData->SetDebugSettings(Settings->GetDebugVisualizationSettings());
 			}
 		}

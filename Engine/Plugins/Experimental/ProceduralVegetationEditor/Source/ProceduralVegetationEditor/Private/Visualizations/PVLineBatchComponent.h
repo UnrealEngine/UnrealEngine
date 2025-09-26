@@ -34,6 +34,15 @@ private:
 	const TObjectPtr<const UPVLineBatchComponent> LineComponent;
 };
 
+UENUM()
+enum class EPointDrawSettings : uint8
+{
+	None,
+	Start,
+	End,
+	Both
+};
+
 USTRUCT()
 struct FPVLineInfo
 {
@@ -42,6 +51,8 @@ struct FPVLineInfo
 	FVector StartPos;
 	FVector EndPos;
 	FLinearColor Color;
+	ESceneDepthPriorityGroup DepthPriorityGroup = SDPG_World;
+	EPointDrawSettings PointDrawSettings = EPointDrawSettings::None;
 };
 
 UCLASS(Blueprintable, BlueprintType, meta=(BlueprintSpawnableComponent), MinimalAPI)
@@ -53,7 +64,9 @@ public:
 	UPVLineBatchComponent();
 
 	void InitBounds();
-	void AddLine(const FVector& InStartPos, const FVector& InEndPos, const FLinearColor& InColor = FLinearColor::White);
+	void AddLine(const FVector& InStartPos, const FVector& InEndPos, const FLinearColor& InColor = FLinearColor::White,
+				const ESceneDepthPriorityGroup InDepthPriorityGroup = ESceneDepthPriorityGroup::SDPG_World,
+				const EPointDrawSettings InPointDrawSettings = EPointDrawSettings::None);
 
 	void Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI) const;
 
@@ -65,4 +78,7 @@ public:
 protected:
 	FBox BBox;
 	TArray<FPVLineInfo> Lines;
+
+private:
+	const float PointSize = 7.5f;
 };

@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "PCGContext.h"
 #include "Data/PCGSpatialData.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PVUtilities.h"
@@ -116,8 +117,6 @@ public:
 	FManagedArrayCollection& GetCollection() { return Collection; }
 	
 #if WITH_EDITOR
-	const TArray<EPVRenderType>& GetRenderType() const { return RenderType; }
-	void SetRenderType(TArray<EPVRenderType> InRenderType) const { RenderType = InRenderType; }
 	void SetDebugSettings(const FPVDebugSettings& InSettings) const { DebugSettings = InSettings; }
 	const FPVDebugSettings& GetDebugSettings() const { return DebugSettings; }
 #endif
@@ -127,7 +126,6 @@ protected:
 	FManagedArrayCollection Collection;
 
 #if WITH_EDITOR
-	mutable TArray<EPVRenderType> RenderType;
 	mutable FPVDebugSettings DebugSettings;
 #endif
 	

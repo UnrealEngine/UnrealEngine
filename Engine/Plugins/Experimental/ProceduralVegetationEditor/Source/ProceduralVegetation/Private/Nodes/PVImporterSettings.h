@@ -21,7 +21,7 @@ public:
 	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PVImporterSettings", "NodeTooltip", "Create Procedural Vegetation Skeleton"); }
 	virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(FColor::Black); }
 
-	virtual TArray<EPVRenderType> GetRenderType() const override { return TArray{ EPVRenderType::Skeleton }; }
+	virtual TArray<EPVRenderType> GetDefaultRenderType() const override { return TArray{ EPVRenderType::Skeleton }; }
 #endif
 
 protected:

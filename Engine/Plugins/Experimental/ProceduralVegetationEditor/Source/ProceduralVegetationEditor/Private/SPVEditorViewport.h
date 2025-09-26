@@ -8,10 +8,24 @@
 
 #include "SPVEditorViewport.generated.h"
 
-struct FToolMenuEntry;
+UENUM()
+enum class EPVVisualizationMode : uint8
+{
+	Default			UMETA(DisplayName = "Default"),
+	PointData		UMETA(DisplayName = "Point data"),
+	Mesh			UMETA(DisplayName = "Mesh"),
+	FoliageGrid		UMETA(DisplayName = "Foliage grid"),
+	Bones			UMETA(DisplayName = "Bones"),
+	PointDataMesh	UMETA(DisplayName = "Point data + Mesh"),
+	FoliageMesh		UMETA(DisplayName = "Foliage + Mesh"),
+	BonesMesh		UMETA(DisplayName = "Bones + Mesh"),
+};
 
+class UPVBaseSettings;
 class UPVEditorSettings;
 class UPVScaleVisualizationComponent;
+struct FToolMenuEntry;
+enum class EPVRenderType : uint8;
 
 UCLASS(MinimalAPI)
 class UPVMannequinWidgetContext : public UObject
@@ -25,11 +39,17 @@ public:
 class SPVEditorViewport : public SPCGEditorViewport
 {
 public:
+	virtual ~SPVEditorViewport() override;
 	FToolMenuEntry CreateSettingsToolbarMenu();
+	FToolMenuEntry CreateVisualizationModeToolbarMenu();
+
+	void OnNodeSelectionChanged(UPVBaseSettings* InSettings);
 
 protected:
+	//~ Begin SEditorViewport Interface
 	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
 	virtual void BindCommands() override;
+	//~ End SEditorViewport Interface
 
 private:
 	void InitVisualizationScene();
@@ -49,6 +69,14 @@ private:
 	void SetMannequinOffset(float NewValue, bool bSaveConfig = false) const;
 
 	static UPVMannequinWidgetContext* CreateMannequinWidgetContext(TSharedPtr<SWidget> InOffsetWidget);
+
+	TArray<EPVRenderType> SupportedRenderTypes;
+	EPVVisualizationMode CurrentVisualizationMode = EPVVisualizationMode::Default;
+	TObjectPtr<UPVBaseSettings> CurrentNodeSettings = nullptr;
+
+	void OnVisualizationModeChanged(EPVVisualizationMode InMode);
+
+	bool bFocusOnNextUpdate = false;
 
 protected:
 	virtual void OnSetupScene() override;

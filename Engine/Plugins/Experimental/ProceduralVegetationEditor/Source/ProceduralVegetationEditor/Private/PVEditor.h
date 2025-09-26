@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGEditor.h"
+#include "SPVEditorViewport.h"
 
 class SCollectionSpreadSheetWidget;
 struct FManagedArrayCollection;
@@ -49,6 +50,8 @@ protected:
 private:
 	TObjectPtr<UProceduralVegetation> ProceduralVegetationBeingEdited = nullptr;
 
+	TArray<TSharedRef<SPVEditorViewport>> ViewportWidgets;
+	
 	FDateTime SessionStartTime;
 
 	bool bFocusViewportOnSelection = true;

@@ -95,7 +95,7 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 
 		FBoxSphereBounds Bounds(ForceInit);
 
-		for (const EPVRenderType& RenderType : WeakData->GetRenderType())
+		for (const EPVRenderType& RenderType : WeakSettings->GetCurrentRenderTypes())
 		{
 			if (RenderMap.Contains(RenderType))
 			{

@@ -14,11 +14,16 @@ class UPVBaseSettings : public UPCGSettings
 
 public:
 	bool bAutoFocusViewport = false;
+
+	UPVBaseSettings();
 	
 #if WITH_EDITOR
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spatial; }
-	virtual TArray<EPVRenderType> GetRenderType() const { return TArray<EPVRenderType>(); }
-
+	virtual TArray<EPVRenderType> GetDefaultRenderType() const { return TArray<EPVRenderType>(); }
+	virtual TArray<EPVRenderType> GetSupportedRenderTypes() const { return GetDefaultRenderType(); }
+	virtual TArray<EPVRenderType> GetCurrentRenderTypes() const { return CurrentRenderType; }
+	virtual void SetCurrentRenderType(TArray<EPVRenderType> InRenderTypes);
+	
 	FPVDebugSettings GetDebugVisualizationSettings() const { return DebugVisualizationSettings; }
 #endif
 
@@ -35,6 +40,9 @@ private:
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(EditAnywhere, Category = DebugSettings, meta=(EditCondition = "bDebug", EditConditionHides))
 	FPVDebugSettings DebugVisualizationSettings;
+
+	UPROPERTY()
+	TArray<EPVRenderType> CurrentRenderType = GetDefaultRenderType();
 #endif
 };
 

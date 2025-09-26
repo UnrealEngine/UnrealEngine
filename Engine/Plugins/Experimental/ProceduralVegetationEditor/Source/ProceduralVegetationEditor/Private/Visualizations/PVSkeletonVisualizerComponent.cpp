@@ -56,7 +56,7 @@ void UPVSkeletonVisualizerComponent::SetCollection(const FManagedArrayCollection
 		{
 			FVector CurrentPosition = FVector(PointsPositions[BranchPoints[BranchPointIndex]]);
 
-			AddLine(PreviousPosition, CurrentPosition);
+			AddLine(PreviousPosition, CurrentPosition, FLinearColor::White, ESceneDepthPriorityGroup::SDPG_MAX, EPointDrawSettings::Start);
 
 			PreviousPosition = CurrentPosition;
 		}
