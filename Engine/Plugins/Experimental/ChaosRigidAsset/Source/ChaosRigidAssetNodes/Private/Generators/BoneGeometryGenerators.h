@@ -44,20 +44,6 @@ enum class EVertexSelectMode
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /**
- * How to align a body during generation
- * Bone will align along the bone direction and wrap the shape around the verts
- * Verts will align along the major axis of the selected verts
- */
-UENUM()
-enum class EBodyAlignment
-{
-	Bone,
-	Verts
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-/**
  * Generic configuration for all generator types
  */
 USTRUCT()
@@ -105,12 +91,6 @@ public:
 		return {};
 	}
 
-#if WITH_EDITOR
-	virtual bool CanDebugDraw() const;
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const;
-	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDataflowNode::FDebugDrawParameters& DebugDrawParameters, FRigidAssetBoneSelection Bones) const;
-#endif
-
 protected:
 
 	// Base settings for all generation types
@@ -151,24 +131,10 @@ public:
 
 	TArray<UE::Chaos::RigidAsset::FSimpleGeometry> Build(FRigidAssetBoneSelection Bones) final override;
 
-#if WITH_EDITOR
-	virtual bool CanDebugDraw() const override;
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDataflowNode::FDebugDrawParameters& DebugDrawParameters, FRigidAssetBoneSelection Bones) const override;
-#endif
-
 private:
 
 	UPROPERTY(EditAnywhere, Category = Settings)
 	bool bUseGeometry = true;
-
-#if WITH_EDITORONLY_DATA
-	UPROPERTY(EditAnywhere, Category=Debug)
-	bool bDrawVerts = true;
-
-	UPROPERTY(EditAnywhere, Category=Debug)
-	FName DrawVertsForBoneName = NAME_None;
-#endif
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -186,24 +152,7 @@ public:
 
 	TArray<UE::Chaos::RigidAsset::FSimpleGeometry> Build(FRigidAssetBoneSelection Bones) final override;
 
-#if WITH_EDITOR
-	virtual bool CanDebugDraw() const override;
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDataflowNode::FDebugDrawParameters& DebugDrawParameters, FRigidAssetBoneSelection Bones) const override;
-#endif
-
 private:
-
-	UPROPERTY(EditAnywhere, Category=Geometry)
-	EBodyAlignment Alignment = EBodyAlignment::Bone;
-
-#if WITH_EDITORONLY_DATA
-	UPROPERTY(EditAnywhere, Category=Debug)
-	bool bDrawVerts = true;
-
-	UPROPERTY(EditAnywhere, Category=Debug)
-	FName DrawVertsForBoneName = NAME_None;
-#endif
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -632,25 +632,24 @@ namespace GeometryCollection::Facades
 		return RetCount;
 	}
 
-	void FRenderingFacade::AddCapsule(const float Length, const float Radius, FLinearColor Color, int32 Sides)
+	void FRenderingFacade::AddCapsule(const float Length, const float Radius)
 	{
 		UE::Geometry::FCapsuleGenerator Generator;
-		Generator.Radius = FMath::Max(UE_SMALL_NUMBER, Radius);
-		Generator.SegmentLength = FMath::Max(UE_SMALL_NUMBER, Length);
-		Generator.NumCircleSteps = FMath::Max(3, Sides);
+		Generator.Radius = Radius;
+		Generator.SegmentLength = Length;
 		Generator.Generate();
 
 		TArray<FVector3f> NarrowVerts;
-		TArray<FLinearColor> Colors;
 		TArray<FIntVector> Triangles;
+		TArray<FLinearColor> Colours;
 		NarrowVerts.Reserve(Generator.Vertices.Num());
-		Colors.Reserve(Generator.Vertices.Num());
+		NarrowVerts.Reserve(Generator.Vertices.Num());
 		Triangles.Reserve(Generator.Triangles.Num());
 
 		for(const FVector3d& WideVertex : Generator.Vertices)
 		{
 			NarrowVerts.Add((FVector3f)WideVertex);
-			Colors.Add(Color);
+			Colours.Add(FLinearColor::White);
 		}
 
 		for(const UE::Geometry::FIndex3i& TriIndices : Generator.Triangles)
@@ -658,7 +657,7 @@ namespace GeometryCollection::Facades
 			Triangles.Add({TriIndices.A, TriIndices.B, TriIndices.C});
 		}
 
-		AddSurface(MoveTemp(NarrowVerts), MoveTemp(Triangles), MoveTemp(Generator.Normals), MoveTemp(Colors));
+		AddSurface(MoveTemp(NarrowVerts), MoveTemp(Triangles), MoveTemp(Generator.Normals), MoveTemp(Colours));
 	}
 
 	void FRenderingFacade::AddFaces(const TArray<FVector3f>& InVertices, TArray<FIntVector>& InIndices, TArray<FLinearColor>& InColors)
