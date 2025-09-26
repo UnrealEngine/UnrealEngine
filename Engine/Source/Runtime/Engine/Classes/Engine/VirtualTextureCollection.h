@@ -112,7 +112,7 @@ private:
 	bool bAllowFormatConversion = false;
 };
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, Experimental)
 class UVirtualTextureCollection : public UTextureCollection
 {
 	GENERATED_BODY()
