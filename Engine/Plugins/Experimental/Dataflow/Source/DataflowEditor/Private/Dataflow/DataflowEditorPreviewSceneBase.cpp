@@ -127,7 +127,7 @@ FBox FDataflowPreviewSceneBase::GetBoundingBox() const
 		USelection* const SelectedComponents = DataflowModeManager->GetSelectedComponents();
 
 		TArray<TWeakObjectPtr<UObject>> SelectedObjects;
-		const int32 NumSelected = SelectedComponents->GetSelectedObjects(SelectedObjects);
+		const int32 NumSelected = SelectedComponents ? SelectedComponents->GetSelectedObjects(SelectedObjects): 0;
 		
 		if(NumSelected > 0)
 		{
