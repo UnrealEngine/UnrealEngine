@@ -14,11 +14,18 @@ install_path = "../../../Binaries/ThirdParty/GPUReshape/Win64"
 
 # All branches to pull and build
 branches = [
-    ("feature/raytracing",      "Raytracing",     source_path),
-    ("feature/debug",           "Debug",          None),
-    ("feature/device-commands", "DeviceCommands", None)
+    ("feature/raytracing", "Raytracing", source_path)
+    
+    # To add more branches, use:
+    # ("feature/<name>", "<Name>", None)
 ]
 
+# All files and folders to be excluded
+source_ignores = [
+    ".git",
+    "ThirdParty",
+    "Documentation"
+]
 
 class JobContext:
     lock = threading.Lock()
@@ -88,7 +95,8 @@ def sync_and_build(branch):
     # Copy clean source tree if requested
     if copy_source_path is not None:
         shutil.copytree(build_dir, copy_source_path, dirs_exist_ok=True)
-        shutil.rmtree(os.path.join(copy_source_path, ".git"), ignore_errors=False, onerror=clean_on_error)
+        for path in source_ignores:
+            shutil.rmtree(os.path.join(copy_source_path, path), ignore_errors=False, onerror=clean_on_error)
 
     # Generate the projects
     call(ctx, "Generating solution", [
