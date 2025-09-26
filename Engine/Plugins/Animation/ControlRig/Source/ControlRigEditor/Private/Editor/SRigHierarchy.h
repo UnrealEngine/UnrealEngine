@@ -32,7 +32,7 @@ struct FRigHierarchyImportSettings
 	: Mesh(nullptr)
 	{}
 
-	UPROPERTY(EditAnywhere, Category = "Hierachy Import")
+	UPROPERTY(EditAnywhere, Category = "Hierarchy Import")
 	TObjectPtr<USkeletalMesh> Mesh;
 };
 
@@ -198,10 +198,23 @@ private:
 	void UpdateMesh(USkeletalMesh* InMesh, const bool bImport) const;
 
 	void HandleResetTransform(bool bSelectionOnly);
-	void HandleResetInitialTransform();
-	void HandleSetInitialTransformFromCurrentTransform();
-	void HandleSetInitialTransformFromClosestBone();
-	void HandleSetShapeTransformFromCurrent();
+
+	/* Sets the transform of the control as offset, zeroes the initial and current transform */
+	void HandleZeroControls();
+	bool CanHandleZeroControls() const;
+
+	/* Sets the offset to the transform of the closest bone, zeroes the initial and current transform */
+	void HandleZeroControlsFromClosestBone();
+	bool CanHandleZeroControlsFromClosestBone() const;
+
+	/* Sets the current shape relative to the control's offset, zeroes the control's initial and current transform */
+	void HandleZeroControlShape();
+	bool CanHandleZeroControlShape() const;
+
+	/* Set the current transform of selected bone, null or connector as its initial and current transform */
+	void HandleSetInitialTransformsAsCurrent();
+	bool CanHandleSetInitialTransformsAsCurrent() const;
+
 	void HandleFrameSelection();
 	void HandleControlBoneOrSpaceTransform();
 	void HandleUnparent();

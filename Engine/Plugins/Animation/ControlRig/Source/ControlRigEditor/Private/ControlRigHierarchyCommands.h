@@ -72,14 +72,17 @@ public:
 	/* Reset space */
 	TSharedPtr<FUICommandInfo> ResetNull;
 
-	/* Set initial transform from current */
-	TSharedPtr<FUICommandInfo> SetInitialTransformFromCurrentTransform;
+	/* Sets the transform of the control as offset, zeroes the initial and current transform */
+	TSharedPtr<FUICommandInfo> ZeroControls;
 
-	/* set initial transform from closest bone */
-	TSharedPtr<FUICommandInfo> SetInitialTransformFromClosestBone;
+	/* Sets the offset to the transform of the closest bone, zeroes the initial and current transform */
+	TSharedPtr<FUICommandInfo> ZeroControlsFromClosestBone;
 
-	/* set shape transform from the control's current local transform and reset the control's transform */
-	TSharedPtr<FUICommandInfo> SetShapeTransformFromCurrent;
+	/* Sets the current shape relative to the control's offset, zeroes the control's initial and current transform */
+	TSharedPtr<FUICommandInfo> ZeroControlShape;
+
+	/* Set the current transform of selected bone, null or connector as its initial and current transform */
+	TSharedPtr<FUICommandInfo> SetInitialTransformFromCurrent;
 
 	/* frames the selection in the tree */
 	TSharedPtr<FUICommandInfo> FrameSelection;
