@@ -26,6 +26,18 @@ namespace FGameplayDebuggerUtils
 	}
 }
 
+namespace FGameplayDebuggerCanvasStrings
+{
+	FString ColorNameInput = TEXT("white");
+	FString ColorNameEnabled = TEXT("green");
+	FString ColorNameDisabled = TEXT("grey");
+	FString ColorNameEnabledActiveRow = TEXT("green");
+	FString ColorNameDisabledActiveRow = TEXT("black");
+
+	FString Separator = TEXT("{white} | ");
+	FString SeparatorSpace = TEXT("  ");
+}
+
 //////////////////////////////////////////////////////////////////////////
 // FGameplayDebuggerShape
 

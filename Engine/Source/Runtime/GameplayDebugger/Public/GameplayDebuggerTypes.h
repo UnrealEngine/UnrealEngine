@@ -149,14 +149,14 @@ public:
 
 namespace FGameplayDebuggerCanvasStrings
 {
-	static FString ColorNameInput = TEXT("white");
-	static FString ColorNameEnabled = TEXT("green");
-	static FString ColorNameDisabled = TEXT("grey");
-	static FString ColorNameEnabledActiveRow = TEXT("green");
-	static FString ColorNameDisabledActiveRow = TEXT("black");
+	extern GAMEPLAYDEBUGGER_API FString ColorNameInput;
+	extern GAMEPLAYDEBUGGER_API FString ColorNameEnabled;
+	extern GAMEPLAYDEBUGGER_API FString ColorNameDisabled;
+	extern GAMEPLAYDEBUGGER_API FString ColorNameEnabledActiveRow;
+	extern GAMEPLAYDEBUGGER_API FString ColorNameDisabledActiveRow;
 
-	static FString Separator = TEXT("{white} | ");
-	static FString SeparatorSpace = TEXT("  ");
+	extern GAMEPLAYDEBUGGER_API FString Separator;
+	extern GAMEPLAYDEBUGGER_API FString SeparatorSpace;
 }
 
 UENUM()
