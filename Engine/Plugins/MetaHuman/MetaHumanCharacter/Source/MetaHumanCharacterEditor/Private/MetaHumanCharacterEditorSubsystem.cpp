@@ -246,6 +246,9 @@ namespace UE::MetaHuman
 			// Update tasks in the task graph as MH service request uses AsyncTask to defer callbacks onto the game thread
 			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
 
+			// Update tickers and delegates
+			FTSTicker::GetCoreTicker().Tick(DeltaTime);
+
 			// Waits a little bit to give time for background tasks to finish
 			FPlatformProcess::Sleep(DeltaTime);
 		}
