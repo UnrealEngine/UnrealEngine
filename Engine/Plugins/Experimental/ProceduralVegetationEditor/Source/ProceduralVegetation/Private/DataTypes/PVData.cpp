@@ -32,7 +32,6 @@ void UPVData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 		Ar << ClassName;
 		Ar << Collection;
 #if WITH_EDITOR
-		Ar << RenderType;
 		Ar << DebugSettings;
 #endif
 	}
@@ -70,7 +69,6 @@ UPCGSpatialData* UPVData::CopyInternal(FPCGContext* Context) const
 	NewProceduralVegetationData->Initialize(MoveTemp(NewCollection), /*bCanTakeOwnership=*/false);
 
 #if WITH_EDITOR
-	NewProceduralVegetationData->RenderType = RenderType;
 	NewProceduralVegetationData->DebugSettings = DebugSettings;
 #endif
 	

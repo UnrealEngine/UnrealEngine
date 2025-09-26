@@ -73,9 +73,9 @@ void UPVLineBatchComponent::InitBounds()
 	BBox = FBox(ForceInit);
 }
 
-void UPVLineBatchComponent::AddLine(const FVector& InStartPos, const FVector& InEndPos, const FLinearColor& InColor)
+void UPVLineBatchComponent::AddLine(const FVector& InStartPos, const FVector& InEndPos, const FLinearColor& InColor,const ESceneDepthPriorityGroup InDepthPriorityGroup, const EPointDrawSettings InPointDrawSettings)
 {
-	Lines.Emplace(InStartPos, InEndPos, InColor);
+	Lines.Emplace(InStartPos, InEndPos, InColor, InDepthPriorityGroup, InPointDrawSettings);
 
 	BBox += InStartPos;
 	BBox += InEndPos;
@@ -89,11 +89,21 @@ void UPVLineBatchComponent::Draw(const FSceneView* View, FPrimitiveDrawInterface
 			Line.StartPos,
 			Line.EndPos,
 			Line.Color,
-			0,
+			Line.DepthPriorityGroup,
 			3.0f,
 			0,
 			true
 		);
+
+		if (Line.PointDrawSettings == EPointDrawSettings::Start || Line.PointDrawSettings == EPointDrawSettings::Both)
+		{
+			PDI->DrawPoint(Line.StartPos, FLinearColor::White, PointSize, SDPG_Foreground);
+		}
+
+		if (Line.PointDrawSettings == EPointDrawSettings::End || Line.PointDrawSettings == EPointDrawSettings::Both)
+		{
+			PDI->DrawPoint(Line.EndPos, FLinearColor::White, PointSize, SDPG_Foreground);
+		}
 	}
 }
 

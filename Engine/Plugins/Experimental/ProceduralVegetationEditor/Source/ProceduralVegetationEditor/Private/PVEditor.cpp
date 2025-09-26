@@ -305,6 +305,11 @@ void FPVEditor::OnSelectedNodesChanged(const TSet<UObject*>& InNewSelection)
 			{
 				Settings->bAutoFocusViewport = bFocusViewportOnSelection;
 				bFocusViewportOnSelection = false;
+
+				if (ViewportWidgets.Num() > 0)
+				{
+					ViewportWidgets[0]->OnNodeSelectionChanged(Settings);
+				}
 			}
 			
 			SetNodeInspected(Node, true);
@@ -545,7 +550,14 @@ FReply FPVEditor::ExportInternal()
 
 TSharedRef<SPCGEditorViewport> FPVEditor::CreateViewportWidget()
 {
-	return SNew(SPVEditorViewport);
+	TSharedPtr<SPVEditorViewport> ViewportWidget;
+	
+	SAssignNew(ViewportWidget, SPVEditorViewport);
+
+	ViewportWidgets.Add(ViewportWidget.ToSharedRef());
+
+	return ViewportWidget.ToSharedRef();
+	
 }
 
 bool FPVEditor::GetCollectionFromNode(const UPCGNode* InNode, FName& OutPinName, FManagedArrayCollection& OutCollection) const

@@ -14,45 +14,21 @@
 #include "Components/TextRenderComponent.h"
 
 #include "Visualizations/PVScaleVisualizationComponent.h"
+#include "DataTypes/PVData.h"
+#include "Nodes/PVBaseSettings.h"
 
 #include "Widgets/Input/SNumericEntryBox.h"
 
 #define LOCTEXT_NAMESPACE "PVEditorViewportToolbarSections"
 
-FToolMenuEntry SPVEditorViewport::CreateSettingsToolbarMenu()
+SPVEditorViewport::~SPVEditorViewport()
 {
-	return FToolMenuEntry::InitDynamicEntry(TEXT("PVE Settings"), FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
-		{
-			FToolMenuEntry& Entry = Section.AddSubMenu(
-				/*Name=*/TEXT("PVESettingsSubmenu"),
-				FText::GetEmpty(),
-				FText::GetEmpty(),
-				FNewToolMenuDelegate::CreateLambda([](UToolMenu* Submenu)
-					{
-						const UPVMannequinWidgetContext* Context = Submenu->FindContext<UPVMannequinWidgetContext>();
-						
-						// Add preference toggles to this section.
-						FToolMenuSection& MannequinSection = Submenu->FindOrAddSection(TEXT("PVE_MannequinSettings"),
-							LOCTEXT("PVE_MannequinSettingsSectionLabel", "Mannequin Settings"));
-						MannequinSection.AddMenuEntry(FPVEditorCommands::Get().ShowMannequin);
-						MannequinSection.AddEntry(
-							FToolMenuEntry::InitWidget(
-								"PVE_MannequinOffset",
-								Context->MannequinOffsetWidget.ToSharedRef(),
-								LOCTEXT("PVE_MannequinOffsetLabel", "Mannequin Offset"),
-								false,
-								true,
-								false,
-								LOCTEXT("PVE_MannequinOffsetTooltip", "Manually Offset the Mannequin")
-							)
-						);
-						FToolMenuSection& ScaleVisSection = Submenu->FindOrAddSection(TEXT("PVE_ScaleVisSettings"),
-							LOCTEXT("PVE_ScaleVisSettingsSectionLabel", "Scale Vis. Settings"));
-						ScaleVisSection.AddMenuEntry(FPVEditorCommands::Get().ShowScaleVisualization);
-					}),
-				/*bInOpenSubMenuOnClick=*/false,
-				FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.GameSettings"));
-		}));
+	const FName ToolbarName = "PVE.ViewportToolbar";
+
+	if (UToolMenus::Get()->IsMenuRegistered(ToolbarName))
+	{
+		UToolMenus::Get()->RemoveMenu(ToolbarName);
+	}
 }
 
 TSharedPtr<SWidget> SPVEditorViewport::BuildViewportToolbar()
@@ -78,6 +54,7 @@ TSharedPtr<SWidget> SPVEditorViewport::BuildViewportToolbar()
 			UE::AdvancedPreviewScene::Menus::FSettingsOptions().ShowToggleGrid(false)
 		);
 
+		RightSection.AddEntry(CreateVisualizationModeToolbarMenu());
 		RightSection.AddEntry(CreateSettingsToolbarMenu());
 	}
 
@@ -274,6 +251,13 @@ void SPVEditorViewport::OnSetupScene()
 	
 	SetMannequinState(IsShowMannequinChecked());
 	SetScaleVisState(IsShowScaleVisChecked());
+
+	if (bFocusOnNextUpdate)
+	{
+		OnFocusViewportToSelection();
+
+		bFocusOnNextUpdate = false;
+	}
 }
 
 void SPVEditorViewport::OnResetScene()
@@ -282,4 +266,218 @@ void SPVEditorViewport::OnResetScene()
 
 	ResetVisualizationScene();
 }
+
+FToolMenuEntry SPVEditorViewport::CreateSettingsToolbarMenu()
+{
+	return FToolMenuEntry::InitDynamicEntry(TEXT("PVE Settings"), FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
+		{
+			FToolMenuEntry& Entry = Section.AddSubMenu(
+				/*Name=*/TEXT("PVESettingsSubmenu"),
+				FText::GetEmpty(),
+				FText::GetEmpty(),
+				FNewToolMenuDelegate::CreateLambda([](UToolMenu* Submenu)
+					{
+						const UPVMannequinWidgetContext* Context = Submenu->FindContext<UPVMannequinWidgetContext>();
+						
+						// Add preference toggles to this section.
+						FToolMenuSection& MannequinSection = Submenu->FindOrAddSection(TEXT("PVE_MannequinSettings"),
+							LOCTEXT("PVE_MannequinSettingsSectionLabel", "Mannequin Settings"));
+						MannequinSection.AddMenuEntry(FPVEditorCommands::Get().ShowMannequin);
+						MannequinSection.AddEntry(
+							FToolMenuEntry::InitWidget(
+								"PVE_MannequinOffset",
+								Context->MannequinOffsetWidget.ToSharedRef(),
+								LOCTEXT("PVE_MannequinOffsetLabel", "Mannequin Offset"),
+								false,
+								true,
+								false,
+								LOCTEXT("PVE_MannequinOffsetTooltip", "Manually Offset the Mannequin")
+							)
+						);
+						FToolMenuSection& ScaleVisSection = Submenu->FindOrAddSection(TEXT("PVE_ScaleVisSettings"),
+							LOCTEXT("PVE_ScaleVisSettingsSectionLabel", "Scale Vis. Settings"));
+						ScaleVisSection.AddMenuEntry(FPVEditorCommands::Get().ShowScaleVisualization);
+					}),
+				/*bInOpenSubMenuOnClick=*/false,
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.GameSettings"));
+		}));
+}
+
+EPVVisualizationMode PVRenderModesToVisualizationMode(const TArray<EPVRenderType>& InRenderType)
+{
+	if (InRenderType.Contains(EPVRenderType::Foliage) && InRenderType.Contains(EPVRenderType::Mesh))
+	{
+		return EPVVisualizationMode::FoliageMesh;
+	}
+	else if (InRenderType.Contains(EPVRenderType::FoliageGrid))
+	{
+		return EPVVisualizationMode::FoliageGrid;
+	}
+	else if (InRenderType.Contains(EPVRenderType::Mesh))
+	{
+		return EPVVisualizationMode::Mesh;
+	}
+	else if (InRenderType.Contains(EPVRenderType::Bones))
+	{
+		return EPVVisualizationMode::Bones;
+	}
+	else if (InRenderType.Contains(EPVRenderType::Skeleton))
+	{
+		return EPVVisualizationMode::PointData;
+	}
+
+	return EPVVisualizationMode::PointData;
+}
+
+TArray<EPVRenderType> VisualizationModeToRenderModes(EPVVisualizationMode InMode, TArray<EPVRenderType> DefautlSettings = TArray<EPVRenderType>{})
+{
+	switch (InMode)
+	{
+	case EPVVisualizationMode::Default:
+		return DefautlSettings;
+		
+	case EPVVisualizationMode::FoliageMesh:
+		return {EPVRenderType::Mesh, EPVRenderType::Foliage};			
+
+	case EPVVisualizationMode::FoliageGrid:
+		return {EPVRenderType::FoliageGrid};
+
+	case EPVVisualizationMode::Bones:
+		return {EPVRenderType::Bones};
+	
+	case EPVVisualizationMode::Mesh:
+		return {EPVRenderType::Mesh};
+
+	case EPVVisualizationMode::PointData:
+		return {EPVRenderType::Skeleton};
+
+	case EPVVisualizationMode::BonesMesh:
+		return {EPVRenderType::Bones, EPVRenderType::Mesh};
+
+	case EPVVisualizationMode::PointDataMesh:
+		return {EPVRenderType::Skeleton, EPVRenderType::Mesh};
+
+	default:
+		return TArray<EPVRenderType>{};
+		
+	}
+}
+
+FToolMenuEntry SPVEditorViewport::CreateVisualizationModeToolbarMenu()
+{
+	return FToolMenuEntry::InitDynamicEntry
+	(
+	    "VisualizationMode",
+	    FNewToolMenuSectionDelegate::CreateSPLambda(this,[this](FToolMenuSection& InnerSection) -> void
+	       {
+	       	TAttribute<FText> LabelAttribute = UE::UnrealEd::GetViewModesSubmenuLabel(nullptr);
+
+	       	LabelAttribute = TAttribute<FText>::CreateSPLambda(this,
+					[this]()
+					{
+						UEnum* EnumPtr = StaticEnum<EPVVisualizationMode>();
+							return EnumPtr->GetDisplayNameTextByIndex((int)CurrentVisualizationMode);
+					}
+				);
+	       		
+	          FToolMenuEntry& Entry = InnerSection.AddSubMenu(
+	             "VisualizationModes",
+	             LabelAttribute,
+	             FText::GetEmpty(),
+	             FNewToolMenuDelegate::CreateSPLambda
+	             (this, [this](UToolMenu* Submenu) -> void
+	                   {
+	                      FToolMenuSection& RenderModeSelectionSection = Submenu->FindOrAddSection(
+	                         "VisualizationModeSection",
+	                         LOCTEXT("FoliageVisualizationModeSelectionSectionLabel", "Visualization modes")
+	                      );
+
+	                      UEnum* EnumPtr = StaticEnum<EPVVisualizationMode>();
+	                      
+	                      if (EnumPtr)
+	                      {
+	                         for (int32 i = 0; i < EnumPtr->NumEnums() - 1; i++) // last entry is _MAX or hidden
+	                         {
+	                            FText ModeName = EnumPtr->GetDisplayNameTextByIndex(i);
+	                            EPVVisualizationMode Mode = static_cast<EPVVisualizationMode>(EnumPtr->GetValueByIndex(i));
+	                         	
+	                         	RenderModeSelectionSection.AddMenuEntry
+	                         	(
+								NAME_None,
+								ModeName,
+								FText(),
+								FSlateIcon(),
+								FUIAction(
+								   FExecuteAction::CreateSPLambda(this,
+									  [this, Mode]()
+									  {
+									  		OnVisualizationModeChanged(Mode);
+									  }
+								   ),
+								   FCanExecuteAction::CreateSPLambda(this,[this, Mode]()
+									   {
+								   		if (Mode != EPVVisualizationMode::Default)
+								   		{
+								   			auto RenderTypes = VisualizationModeToRenderModes(Mode);
+
+											   for (int i = 0; i < RenderTypes.Num(); i++)
+											   {
+												   if (!SupportedRenderTypes.Contains(RenderTypes[i]))
+												   {
+													   return false;
+												   }
+											   }
+								   		}
+								   		
+								   		return true;
+								   		
+									   }),
+								   FIsActionChecked::CreateSPLambda(this,
+									  [this, Mode]()
+									  {
+									  		return CurrentVisualizationMode == Mode;
+									  }
+								   )
+								),EUserInterfaceActionType::RadioButton
+								);
+	                         }
+	                      }
+						}
+	             ),
+	             false,
+	             FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.Visualizers")
+	          );
+	          Entry.ToolBarData.ResizeParams.ClippingPriority = 1100;
+	       }
+	    )
+	 );
+}
+
+void SPVEditorViewport::OnVisualizationModeChanged(EPVVisualizationMode InMode)
+{
+	CurrentVisualizationMode = InMode;
+
+	if (CurrentNodeSettings)
+	{
+		const TArray<EPVRenderType> RenderTypes = VisualizationModeToRenderModes(CurrentVisualizationMode, CurrentNodeSettings->GetDefaultRenderType());
+												
+		CurrentNodeSettings->SetCurrentRenderType(RenderTypes);
+
+		Invalidate();
+
+		bFocusOnNextUpdate = true;
+	}
+}
+
+void SPVEditorViewport::OnNodeSelectionChanged(UPVBaseSettings* InSettings)
+{
+	SupportedRenderTypes = InSettings->GetSupportedRenderTypes();
+	CurrentVisualizationMode = EPVVisualizationMode::Default;
+	CurrentNodeSettings = InSettings;
+	
+	CurrentNodeSettings->SetCurrentRenderType(InSettings->GetDefaultRenderType());
+
+	bFocusOnNextUpdate = true;
+}
+
 #undef LOCTEXT_NAMESPACE
