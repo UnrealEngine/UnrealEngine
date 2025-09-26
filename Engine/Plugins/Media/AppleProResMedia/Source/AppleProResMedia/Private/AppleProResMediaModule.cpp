@@ -31,45 +31,33 @@
 
 DEFINE_LOG_CATEGORY(LogAppleProResMedia);
 
-class FAppleProResMediaModule : public IAppleProResMediaModule
+class FAppleProResMediaModule : public IModuleInterface
 {
-	virtual bool LoadProResToolbox() override
+	virtual void StartupModule() override
 	{
 #if PLATFORM_WINDOWS
-		if (ProResToolboxLibHandle)
-		{
-			return true;
-		}
-	
-		const FString ProResDllName = TEXT("ProResToolbox.dll");
+		check(LibHandle == nullptr);
+
+		const FString ProResDll = TEXT("ProResToolbox.dll");
 
 		// determine directory paths
 		FString ProResDllPath = FPaths::Combine(IPluginManager::Get().FindPlugin(TEXT("AppleProResMedia"))->GetBaseDir(), TEXT("/Binaries/ThirdParty/Win64"));
 		FPlatformProcess::PushDllDirectory(*ProResDllPath);
-		
-		ProResDllPath = FPaths::Combine(ProResDllPath, ProResDllName);
+		ProResDllPath = FPaths::Combine(ProResDllPath, ProResDll);
 
 		if (!FPaths::FileExists(ProResDllPath))
 		{
-			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to find the binary folder for \"%s\". Plug-in will not be fully functional."), *ProResDllName);
-			return false;
+			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to find the binary folder for the ProRes dll. Plug-in will not be functional."));
+			return;
 		}
 
-		ProResToolboxLibHandle = FPlatformProcess::GetDllHandle(*ProResDllPath);
-		
-		if (ProResToolboxLibHandle == nullptr)
+		LibHandle = FPlatformProcess::GetDllHandle(*ProResDllPath);
+
+		if (LibHandle == nullptr)
 		{
-			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to load required library %s. Plug-in will not be fully functional."), *ProResDllPath);
-			return false;
+			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to load required library %s. Plug-in will not be functional."), *ProResDllPath);
+			return;
 		}
-#endif
-		return true;
-	}
-	
-	virtual void StartupModule() override
-	{
-#if PLATFORM_WINDOWS
-		check(ProResToolboxLibHandle == nullptr);
 
 		if (IWmfMediaModule* Module = IWmfMediaModule::Get())
 		{
@@ -110,10 +98,10 @@ class FAppleProResMediaModule : public IAppleProResMediaModule
 		}
 #endif //WITH_EDITOR
 
-		if (ProResToolboxLibHandle != nullptr)
+		if (LibHandle != nullptr)
 		{
-			FPlatformProcess::FreeDllHandle(ProResToolboxLibHandle);
-			ProResToolboxLibHandle = nullptr;
+			FPlatformProcess::FreeDllHandle(LibHandle);
+			LibHandle = nullptr;
 		}
 	}
 
@@ -125,10 +113,10 @@ class FAppleProResMediaModule : public IAppleProResMediaModule
 
 private:
 
-	static void* ProResToolboxLibHandle;
+	static void* LibHandle;
 };
 
-void* FAppleProResMediaModule::ProResToolboxLibHandle = nullptr;
+void* FAppleProResMediaModule::LibHandle = nullptr;
 
 
 

@@ -1,9 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AppleProResEncoder/AppleProResEncoder.h"
-#include "AppleProResMediaModule.h"
 #include "HAL/FileManager.h"
-#include "Modules/ModuleManager.h"
+#include "AppleProResMediaModule.h"
 #include "ProResToolboxExtension.h"
 
 namespace AppleProRes
@@ -277,16 +276,6 @@ FAppleProResEncoder::~FAppleProResEncoder()
 
 bool FAppleProResEncoder::Initialize()
 {
-	// Manually loading the toolbox library, on demand only.
-	if (IAppleProResMediaModule* AppleProResMediaModule = FModuleManager::GetModulePtr<IAppleProResMediaModule>("AppleProResMedia"))
-	{
-		if (!AppleProResMediaModule->LoadProResToolbox())
-		{
-			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to initialize ProRes Encoder."));
-			return false;	
-		}
-	}
-	
 	// Attempt to create the Encoder
 	Encoder = PROpenEncoder(FMath::Max(Options.MaxNumberOfEncodingThreads, 0), /*ThreadStartupCallback*/ nullptr);
 	if (!Encoder)
