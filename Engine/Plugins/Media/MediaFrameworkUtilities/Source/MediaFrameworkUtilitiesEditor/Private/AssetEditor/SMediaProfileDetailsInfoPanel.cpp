@@ -12,7 +12,6 @@
 #include "MediaAssets/ProxyMediaOutput.h"
 #include "MediaAssets/ProxyMediaSource.h"
 #include "Profile/MediaProfile.h"
-#include "Profile/MediaProfilePlaybackManager.h"
 #include "Styling/SlateIconFinder.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Images/SImage.h"
@@ -488,23 +487,23 @@ FText SMediaObjectInfoPanel::GetCaptureObjectValueText() const
 FText SMediaObjectInfoPanel::GetCaptureStatusText() const
 {
 	UMediaOutput* MediaOutput = ObjectAsMediaOutput();
-	if (!MediaOutput || !MediaProfile.IsValid())
+	if (!MediaOutput || !MediaProfileEditor.IsValid())
 	{
 		return LOCTEXT("UnknownCaptureStatusText", "Unknown");
 	}
 
-	return MediaProfile.Pin()->GetPlaybackManager()->IsOutputCapturing(MediaOutput) ? LOCTEXT("CapturingStatusText", "Capturing") : LOCTEXT("NotCapturingStatusText", "Not Capturing");
+	return MediaProfileEditor.Pin()->IsMediaOutputCapturing(MediaOutput) ? LOCTEXT("CapturingStatusText", "Capturing") : LOCTEXT("NotCapturingStatusText", "Not Capturing");
 }
 
 FSlateColor SMediaObjectInfoPanel::GetCaptureStatusColor() const
 {
 	UMediaOutput* MediaOutput = ObjectAsMediaOutput();
-	if (!MediaOutput || !MediaProfile.IsValid())
+	if (!MediaOutput || !MediaProfileEditor.IsValid())
 	{
 		return FSlateColor::UseForeground();
 	}
 
-	return MediaProfile.Pin()->GetPlaybackManager()->IsOutputCapturing(MediaOutput) ? FSlateColor(FLinearColor(0.0, 1.0, 0.0)) : FSlateColor::UseForeground();
+	return MediaProfileEditor.Pin()->IsMediaOutputCapturing(MediaOutput) ? FSlateColor(FLinearColor(0.0, 1.0, 0.0)) : FSlateColor::UseForeground();
 }
 
 FText SMediaObjectInfoPanel::GetCaptureColorConversionText() const

@@ -292,7 +292,6 @@ bool UMediaProfile::RemoveMediaOutput(int32 Index)
 		return false;
 	}
 
-	PlaybackManager->ChangeMediaOutputIndex(Index, INDEX_NONE);
 	MediaOutputs.RemoveAt(Index, EAllowShrinking::No);
 
 #if WITH_EDITOR
@@ -312,7 +311,6 @@ bool UMediaProfile::MoveMediaOutput(int32 CurrentIndex, int32 DestIndex)
 		return false;
 	}
 
-	PlaybackManager->ChangeMediaOutputIndex(CurrentIndex, DestIndex);
 	TObjectPtr<UMediaOutput> MediaOutput = MediaOutputs[CurrentIndex];
 	MediaOutputs.RemoveAt(CurrentIndex, EAllowShrinking::No);
 	MediaOutputs.Insert(MediaOutput, DestIndex);
