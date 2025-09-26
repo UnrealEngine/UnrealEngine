@@ -389,10 +389,9 @@ public:
 		SLATE_ATTRIBUTE(FOptionalSize, AspectRatio)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, UMediaProfile* InMediaProfile, const FMediaFrameworkCaptureCurrentViewportOutputInfo& OutputInfo)
+	void Construct(const FArguments& InArgs, const TWeakPtr<FMediaProfileEditor>& InMediaProfileEditor)
 	{
-		MediaProfile = InMediaProfile;
-		MediaOutputIndex = MediaProfile->FindMediaOutputIndex(OutputInfo.MediaOutput);
+		MediaProfileEditor = InMediaProfileEditor;
 		AspectRatio = InArgs._AspectRatio;
 		
 		SMediaCaptureImageBase::FArguments BaseArgs;
@@ -412,9 +411,9 @@ protected:
 private:
 	TWeakPtr<FSceneViewport> GetActiveEditorViewport() const
 	{
-		if (TStrongObjectPtr<UMediaProfile> PinnedMediaProfile = MediaProfile.Pin())
+		if (TSharedPtr<FMediaProfileEditor> PinnedMediaProfileEditor = MediaProfileEditor.Pin())
 		{
-			return PinnedMediaProfile->GetPlaybackManager()->GetActiveViewportFromIndex(MediaOutputIndex);
+			return PinnedMediaProfileEditor->GetActiveEditorViewport();
 		}
 
 		return nullptr;
@@ -430,9 +429,9 @@ private:
 			return AspectRatio.Get(FOptionalSize());
 		}
 
-		if (TStrongObjectPtr<UMediaProfile> PinnedMediaProfile = MediaProfile.Pin())
+		if (TSharedPtr<FMediaProfileEditor> PinnedMediaProfileEditor = MediaProfileEditor.Pin())
 		{
-			if (TSharedPtr<FSceneViewport> Viewport = PinnedMediaProfile->GetPlaybackManager()->GetActiveViewportFromIndex(MediaOutputIndex))
+			if (TSharedPtr<FSceneViewport> Viewport = PinnedMediaProfileEditor->GetActiveEditorViewport())
 			{
 				return Viewport->GetDesiredAspectRatio();
 			}
@@ -442,14 +441,14 @@ private:
 	}
 	
 private:
-	/** The media profile whose media output is being displayed */
-	TWeakObjectPtr<UMediaProfile> MediaProfile;
+	/** The media profile editor that manages the media output being displayed */
+	TWeakPtr<FMediaProfileEditor> MediaProfileEditor;
 
-	/** The index of the media output being displayed */
-	int32 MediaOutputIndex = INDEX_NONE;
-	
 	/** Desired aspect ratio of the media output being captured */
 	TAttribute<FOptionalSize> AspectRatio;
+	
+	/** Command list that manages the show flags for the viewport capture */
+	TSharedPtr<FUICommandList> ShowFlagsCommandList;
 };
 
 /** Widget to display a viewport media capture output */
@@ -463,21 +462,13 @@ public:
 
 	virtual ~SMediaCaptureViewportImage() override
 	{
-		if (TStrongObjectPtr<UMediaProfile> PinnedMediaProfile = MediaProfile.Pin())
-		{
-			PinnedMediaProfile->GetPlaybackManager()->ReleaseManagedViewportFromIndex(MediaOutputIndex, this);
-		}
-		
 		FEditorDelegates::PrePIEEnded.RemoveAll(this);
 		FEditorDelegates::PostPIEStarted.RemoveAll(this);
 	}
 	
-	void Construct(const FArguments& InArgs, UMediaProfile* InMediaProfile, const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& OutputInfo)
+	void Construct(const FArguments& InArgs, const TSharedPtr<FMediaProfileEditor::FViewportCapture> InViewportCapture, const TArray<TLazyObjectPtr<AActor>>& InLockedActors)
 	{
-		MediaProfile = InMediaProfile;
-		MediaOutputIndex = MediaProfile->FindMediaOutputIndex(OutputInfo.MediaOutput);
-
-		ViewportClient = StaticCastSharedPtr<FLevelEditorViewportClient>(InMediaProfile->GetPlaybackManager()->GetOrCreateManagedViewportFromIndex(MediaOutputIndex, OutputInfo.ViewMode, this));
+		ViewportCapture = InViewportCapture;
 
 		FEditorDelegates::PostPIEStarted.AddSP(this, &SMediaCaptureViewportImage::OnPostPIEStarted);
 		FEditorDelegates::PrePIEEnded.AddSP(this, &SMediaCaptureViewportImage::OnPrePIEEnded);
@@ -488,19 +479,16 @@ public:
 		
 		SMediaCaptureImageBase::Construct(BaseArgs);
 
-		Refresh(OutputInfo.LockedActors);
+		Refresh(InLockedActors);
 	}
 
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override
 	{
-		if (PendingViewportSizeChange.IsSet())
+		if (PendingViewportSizeChange.IsSet() && ViewportCapture.IsValid())
 		{
-			if (FSceneViewport* SceneViewport = GetSceneViewport())
-			{
-				const FIntPoint Size = PendingViewportSizeChange.GetValue();
-				SceneViewport->SetFixedViewportSize(Size.X, Size.Y);
-				PendingViewportSizeChange.Reset();
-			}
+			const FIntPoint Size = PendingViewportSizeChange.GetValue();
+			ViewportCapture->Viewport->SetFixedViewportSize(Size.X, Size.Y);
+			PendingViewportSizeChange.Reset();
 		}
 	}
 	
@@ -533,7 +521,7 @@ public:
 	{
 		CurrentLockedActor = InLockedActorIndex;
 
-		if (!ViewportClient.IsValid())
+		if (!ViewportCapture.IsValid() || !ViewportCapture->ViewportClient.IsValid())
 		{
 			return;
 		}
@@ -555,7 +543,7 @@ public:
 			}
 		}
 
-		ViewportClient->SetActorLock(ActorToLockTo);
+		ViewportCapture->ViewportClient->SetActorLock(ActorToLockTo);
 	}
 
 	/** Queues up a desired viewport size that will be set on the next tick */
@@ -564,18 +552,12 @@ public:
 		PendingViewportSizeChange = InDesiredViewportSize;
 	}
 
-	/** Gets the viewport client being displayed by this widget */
-	TSharedPtr<FLevelEditorViewportClient> GetViewportClient() const { return ViewportClient; }
-	
 protected:
 	virtual TSharedRef<SWidget> GetContentWidget() override
 	{
-		if (FSceneViewport* SceneViewport = GetSceneViewport())
+		if (ViewportCapture.IsValid() && ViewportCapture->ViewportWidget.IsValid())
 		{
-			if (TSharedPtr<SViewport> ViewportWidget = SceneViewport->GetViewportWidget().Pin())
-			{
-				return ViewportWidget.ToSharedRef();
-			}
+			return ViewportCapture->ViewportWidget.ToSharedRef();
 		}
 		
 		return SNew(SBorder)
@@ -589,22 +571,6 @@ protected:
 	}
 	
 private:
-	FSceneViewport* GetSceneViewport()
-	{
-		if (!ViewportClient.IsValid())
-		{
-			return nullptr;
-		}
-
-		FViewport* Viewport = ViewportClient->Viewport;
-		if (Viewport && Viewport->GetViewportType() == TEXT("SceneViewport"))
-		{
-			return static_cast<FSceneViewport*>(Viewport);
-		}
-		
-		return nullptr;
-	}
-	
 	/** Raised when Play-in-Editor is started */
 	void OnPostPIEStarted(bool bIsSimulating)
 	{
@@ -618,14 +584,11 @@ private:
 	}
 	
 private:
-	/** The media profile whose media output is being displayed */
-	TWeakObjectPtr<UMediaProfile> MediaProfile;
+	/** The viewport capture that contains the viewport client and viewport widgets to display */
+	TSharedPtr<FMediaProfileEditor::FViewportCapture> ViewportCapture;
 
-	/** The index of the media output being displayed */
-	int32 MediaOutputIndex = INDEX_NONE;
-
-	/** The viewport client being used by the media output for capture */
-	TSharedPtr<FLevelEditorViewportClient> ViewportClient;
+	/** Command list that manages the show flags for the viewport capture */
+	TSharedPtr<FUICommandList> ShowFlagsCommandList;
 
 	/** List of actors that can function as cameras for the viewport capture */
 	TArray<TWeakObjectPtr<AActor>> LockedActors;
@@ -746,13 +709,6 @@ void SMediaProfileMediaOutputDisplay::ConfigureMediaImage()
 		ShowFlagsCommandList->UnmapAction(FlagCommand.ShowMenuItem);
 	}
 	bDisplayShowFlags = false;
-
-	UMediaProfile* MediaProfile = GetMediaProfile();
-	if (!MediaProfile)
-	{
-		MediaImageContainer->SetContent(SNullWidget::NullWidget);
-		return;
-	}
 	
 	UMediaOutput* MediaOutput = GetMediaItem();
 	if (!MediaOutput)
@@ -773,7 +729,7 @@ void SMediaProfileMediaOutputDisplay::ConfigureMediaImage()
 		if (CaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput)
 		{
 			MediaImageContainer->SetContent(
-				SAssignNew(ImageWidget, SMediaCaptureEditorViewportImage, MediaProfile, CaptureSettings->CurrentViewportMediaOutput)
+				SAssignNew(ImageWidget, SMediaCaptureEditorViewportImage, MediaProfileEditor)
 				.MediaCaptureState(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputCaptureState)
 				.AspectRatio(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputDesiredAspectRatio)
 			);
@@ -788,25 +744,29 @@ void SMediaProfileMediaOutputDisplay::ConfigureMediaImage()
 		
 		if (ViewportOutputInfoIndex != INDEX_NONE)
 		{
-			TSharedPtr<SMediaCaptureViewportImage> ViewportImage;
-			MediaImageContainer->SetContent(
-				SAssignNew(ViewportImage, SMediaCaptureViewportImage, MediaProfile, CaptureSettings->ViewportCaptures[ViewportOutputInfoIndex])
-				.MediaCaptureState(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputCaptureState)
-				.AspectRatio(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputDesiredAspectRatio)
-			);
-
-			FIntPoint TargetSize = MediaOutput->GetRequestedSize();
-			if (TargetSize == UMediaOutput::RequestCaptureSourceSize)
+			TSharedPtr<FMediaProfileEditor::FViewportCapture> ViewportCapture = MediaProfileEditor.IsValid() ? MediaProfileEditor.Pin()->FindOrCreateViewportCapture(GetMediaItem()) : nullptr;
+			if (ViewportCapture.IsValid())
 			{
-				TargetSize = GetMutableDefault<UMediaFrameworkMediaCaptureSettings>()->DefaultViewportCaptureSize;
+				TSharedPtr<SMediaCaptureViewportImage> ViewportImage;
+				MediaImageContainer->SetContent(
+					SAssignNew(ViewportImage, SMediaCaptureViewportImage, ViewportCapture, CaptureSettings->ViewportCaptures[ViewportOutputInfoIndex].LockedActors)
+					.MediaCaptureState(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputCaptureState)
+					.AspectRatio(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputDesiredAspectRatio)
+				);
+
+				FIntPoint TargetSize = MediaOutput->GetRequestedSize();
+				if (TargetSize == UMediaOutput::RequestCaptureSourceSize)
+				{
+					TargetSize = GetMutableDefault<UMediaFrameworkMediaCaptureSettings>()->DefaultViewportCaptureSize;
+				}
+				
+				ViewportImage->QueueViewportSizeChange(TargetSize);
+				ImageWidget = ViewportImage;
+				
+				FShowFlagMenuCommands::Get().BindCommands(*ShowFlagsCommandList.Get(), ViewportCapture->ViewportClient);
+				bDisplayShowFlags = true;
+				return;
 			}
-			
-			ViewportImage->QueueViewportSizeChange(TargetSize);
-			ImageWidget = ViewportImage;
-			
-			FShowFlagMenuCommands::Get().BindCommands(*ShowFlagsCommandList.Get(), ViewportImage->GetViewportClient());
-			bDisplayShowFlags = true;
-			return;
 		}
 
 		RenderTargetOutputInfoIndex = CaptureSettings->RenderTargetCaptures.IndexOfByPredicate(
@@ -961,16 +921,13 @@ void SMediaProfileMediaOutputDisplay::OnObjectPropertyChanged(UObject* InObject,
 
 TOptional<EMediaCaptureState> SMediaProfileMediaOutputDisplay::GetMediaOutputCaptureState() const
 {
-	UMediaProfile* MediaProfile = GetMediaProfile();
-	if (!MediaProfile)
+	TSharedPtr<FMediaProfileEditor> PinnedMediaProfileEditor = MediaProfileEditor.Pin();
+	if (!PinnedMediaProfileEditor.IsValid())
 	{
 		return TOptional<EMediaCaptureState>();
 	}
 
-	bool bHasError = false;
-	TOptional<EMediaCaptureState> CaptureState = MediaProfile->GetPlaybackManager()->GetOutputCaptureStateFromIndex(MediaItemIndex, bHasError);
-
-	return bHasError ? EMediaCaptureState::Error : CaptureState;
+	return PinnedMediaProfileEditor->GetMediaOutputCaptureState(GetMediaItem());
 }
 
 FOptionalSize SMediaProfileMediaOutputDisplay::GetMediaOutputDesiredAspectRatio() const

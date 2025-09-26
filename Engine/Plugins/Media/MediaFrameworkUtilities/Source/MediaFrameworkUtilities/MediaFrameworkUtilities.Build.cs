@@ -33,7 +33,6 @@ namespace UnrealBuildTool.Rules
 					new string[]
 					{
 						"EditorFramework",
-						"LevelEditor",
                         "MediaPlayerEditor",
                         "Slate",
 						"SlateCore",
