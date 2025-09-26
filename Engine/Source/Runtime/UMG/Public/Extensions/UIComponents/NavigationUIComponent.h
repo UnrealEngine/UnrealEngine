@@ -40,11 +40,13 @@ public:
 	UPROPERTY()
 	FName OnNavigationExited;
 
-	/* Delegates are the concrete functions from the provided user provided function names */
-	UPROPERTY(BlueprintReadOnly, Category = Navigation)
-	FOnNavigationTransition OnNavigationEnteredDelegate; 
+private:
 
-	UPROPERTY(BlueprintReadOnly, Category = Navigation)
+	/* Delegates are the concrete functions from the provided user provided function names */
+	UPROPERTY(BlueprintAssignable, Category = "Navigation", meta = (AllowPrivateAccess = true, DisplayName = "On Navigation Entered"))
+	FOnNavigationTransition OnNavigationEnteredDelegate;
+
+	UPROPERTY(BlueprintAssignable, Category = "Navigation", meta = (AllowPrivateAccess = true, DisplayName = "On Navigation Exited"))
 	FOnNavigationTransition OnNavigationExitedDelegate;
 
 	TSharedPtr<FNavigationTransitionMetadata> NavigationTransitionMetadata;
