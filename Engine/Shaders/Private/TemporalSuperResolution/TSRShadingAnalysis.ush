@@ -23,7 +23,7 @@ static const tsr_half FilteringWeight = rcp(tsr_half(1.0 + 4 * 0.5 + 4 * 0.25));
 
 
 //------------------------------------------------------- PARAMETERS
-
+float ExposureOffsetFactor;
 float FlickeringFramePeriod;
 uint bPassthroughAlpha;
 
@@ -232,8 +232,8 @@ void ComputeMoireError(
 			
 		tsr_tensor_halfC OriginalInput = ComposeTranslucency(OriginalOpaqueInput, OriginalTranslucencyInput);
 
-		OriginalInput       = LinearToSMCS(OriginalInput);
-		OriginalOpaqueInput = LinearToSMCS(OriginalOpaqueInput);
+		OriginalInput       = LinearToSMCS(OriginalInput * tsr_half(ExposureOffsetFactor));
+		OriginalOpaqueInput = LinearToSMCS(OriginalOpaqueInput * tsr_half(ExposureOffsetFactor));
 
 		tsr_tensor_half SceneColorLuma;
 		tsr_tensor_half TranslucencyChange;

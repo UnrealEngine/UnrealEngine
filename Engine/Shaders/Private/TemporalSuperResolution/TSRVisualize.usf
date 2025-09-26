@@ -43,6 +43,7 @@ uint bReprojectionField;
 float MaxHistorySampleCount;
 float OutputToHistoryResolutionFractionSquare;
 float FlickeringFramePeriod;
+float ExposureOffsetFactor;
 
 Texture2D<float2>    PrevDistortingDisplacementTexture;
 Texture2D<float2>    ResurrectedDistortingDisplacementTexture;
@@ -349,8 +350,8 @@ tsr_half3 DisplayAntiFlickering(FContext Ctx)
 		
 		tsr_half3 OriginalInput = OriginalOpaqueInput * OriginalTranslucencyInput.a + OriginalTranslucencyInput.rgb;
 		
-		OriginalInput = LinearToSMCS(OriginalInput);
-		OriginalOpaqueInput = LinearToSMCS(OriginalOpaqueInput);
+		OriginalInput = LinearToSMCS(OriginalInput * tsr_half(ExposureOffsetFactor));
+		OriginalOpaqueInput = LinearToSMCS(OriginalOpaqueInput * tsr_half(ExposureOffsetFactor));
 
 		tsr_half SceneColorLuma = dot(OriginalOpaqueInput.rgb, kMoireSMCSWeights);
 		tsr_half TranslucencyChange = dot(abs(OriginalOpaqueInput.rgb - OriginalInput.rgb), kMoireSMCSWeights);
