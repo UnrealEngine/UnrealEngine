@@ -26,16 +26,10 @@ bool UCompositeLayerBase::CanEditChange(const FProperty* InProperty) const
 	if (bIsEditable && InProperty)
 	{
 		const FName PropertyName = InProperty->GetFName();
-
-		// Always return true for enabled toggle
-		if (PropertyName != GET_MEMBER_NAME_CHECKED(ThisClass, bIsEnabled))
-		{
-			bIsEditable = bIsEnabled;
-		}
 		
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Operation))
 		{
-			bIsEditable = bIsEnabled && !bIsSolo;
+			bIsEditable = !bIsSolo;
 		}
 	}
 
