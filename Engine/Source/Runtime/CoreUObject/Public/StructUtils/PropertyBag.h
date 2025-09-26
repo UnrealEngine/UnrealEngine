@@ -446,6 +446,14 @@ struct FInstancedPropertyBag
 
 	/**
 	 * Copies matching property values from another bag of potentially mismatching layout.
+	 * The properties are matched between the bags based on the property ID.
+	 * @param NewDescs Reference to the bag to copy the values from
+	 * @param OverriddenPropertyIDs Only the matching properties, whose ID is found in this array are copied (if it is empty, nothing is copied)
+	 */
+	UE_API void CopyMatchingValuesByIDWithOverrides(const FInstancedPropertyBag& NewDescs, TConstArrayView<FGuid> OverriddenPropertyIDs);
+
+	/**
+	 * Copies matching property values from another bag of potentially mismatching layout.
 	 * The properties are matched between the bags based on the property name.
 	 * @param Other Reference to the bag to copy the values from
 	 */
