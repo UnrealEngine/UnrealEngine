@@ -41,6 +41,7 @@ namespace UnrealBuildTool
 
 		public WarningLevel ShadowVariableWarningLevel => _inner.ShadowVariableWarningLevel;
 		public WarningLevel UndefinedIdentifierWarningLevel => _inner.UndefinedIdentifierWarningLevel;
+		public WarningLevel UnreachableCodeWarningLevel => _inner.UnreachableCodeWarningLevel;
 		public WarningLevel UnsafeTypeCastWarningLevel => _inner.UnsafeTypeCastWarningLevel;
 		public WarningLevel SwitchUnhandledEnumeratorWarningLevel => _inner.SwitchUnhandledEnumeratorWarningLevel;
 		public WarningLevel ShortenSizeTToIntWarningLevel => _inner.ShortenSizeTToIntWarningLevel;
