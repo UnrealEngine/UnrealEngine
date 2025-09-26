@@ -30,6 +30,7 @@
 #include "Providers/NavigationToolProvider.h"
 #include "ScopedTransaction.h"
 #include "Sections/MovieSceneSubSection.h"
+#include "Utils/NavigationToolMiscUtils.h"
 #include "Widgets/Views/STableRow.h"
 
 #define LOCTEXT_NAMESPACE "NavigationTool"
@@ -1071,6 +1072,8 @@ void FNavigationTool::ShowHideToolTab(const bool bInVisible)
 	if (bInVisible)
 	{
 		BindEvents();
+
+		RecordUsageAnalytics(TEXT("ToolOpened"), TEXT("true"));
 	}
 	else
 	{

@@ -23,6 +23,13 @@ namespace UE::SequenceNavigator
 class INavigationTool;
 
 /**
+ * Records usage analytics for the Sequence Navigator tool.
+ * @param InParamName Parameter name string
+ * @param InParamValue Parameter value string
+ */
+void RecordUsageAnalytics(const FString& InParamName, const FString& InParamValue);
+
+/**
  * Find the source control state for a given package.
  * @param InPackage The package for which the source control state is being queried.
  * @return The source control state if available, otherwise nullptr.
