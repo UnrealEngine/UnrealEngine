@@ -2260,9 +2260,7 @@ void UInterchangeTextureFactory::SetupObject_GameThread(const FSetupObjectParams
 				PreviousNode = InterchangeAssetImportData->GetStoredFactoryNode(InterchangeAssetImportData->NodeUniqueID);
 			}
 
-			UInterchangeFactoryBaseNode* CurrentNode = NewObject<UInterchangeFactoryBaseNode>(GetTransientPackage(), GetSupportedFactoryNodeClass(TextureFactoryNode));
-			UInterchangeBaseNode::CopyStorage(TextureFactoryNode, CurrentNode);
-			CurrentNode->FillAllCustomAttributeFromObject(Texture);
+			UInterchangeFactoryBaseNode* CurrentNode = UInterchangeFactoryBaseNode::DuplicateWithObject(TextureFactoryNode, Texture);
 			//Apply reimport strategy
 			UE::Interchange::FFactoryCommon::ApplyReimportStrategyToAsset(Texture, PreviousNode, CurrentNode, TextureFactoryNode);
 			

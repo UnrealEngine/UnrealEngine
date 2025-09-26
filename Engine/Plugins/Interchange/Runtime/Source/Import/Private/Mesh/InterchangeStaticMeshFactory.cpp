@@ -796,9 +796,8 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeStaticMeshFactory::EndIm
 		{
 			PreviousNode = InterchangeAssetImportData->GetStoredFactoryNode(InterchangeAssetImportData->NodeUniqueID);
 		}
-		UInterchangeFactoryBaseNode* CurrentNode = NewObject<UInterchangeStaticMeshFactoryNode>(GetTransientPackage());
-		UInterchangeBaseNode::CopyStorage(StaticMeshFactoryNode, CurrentNode);
-		CurrentNode->FillAllCustomAttributeFromObject(StaticMesh);
+
+		UInterchangeFactoryBaseNode* CurrentNode = UInterchangeFactoryBaseNode::DuplicateWithObject(StaticMeshFactoryNode, StaticMesh);
 		UE::Interchange::FFactoryCommon::ApplyReimportStrategyToAsset(StaticMesh, PreviousNode, CurrentNode, StaticMeshFactoryNode);
 
 		//Reorder the Hires mesh description in the same order has the lod 0 mesh description

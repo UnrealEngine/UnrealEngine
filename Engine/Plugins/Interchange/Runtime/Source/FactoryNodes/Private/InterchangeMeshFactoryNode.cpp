@@ -536,6 +536,11 @@ void UInterchangeMeshFactoryNode::CopyWithObject(const UInterchangeFactoryBaseNo
 
 	if (const UInterchangeMeshFactoryNode* MeshFactoryNode = Cast<UInterchangeMeshFactoryNode>(SourceNode))
 	{
+#if WITH_ENGINE
+		// Make sure the class is properly set when we compile with engine, this will set the bIsNodeClassInitialized to true.
+		SetNodeClassFromClassAttribute();
+#endif
+
 		UClass* Class = GetObjectClass();
 		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(MeshFactoryNode, UInterchangeMeshFactoryNode, RecomputeNormals, bool, Class)
 		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(MeshFactoryNode, UInterchangeMeshFactoryNode, RecomputeTangents, bool, Class)

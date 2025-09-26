@@ -104,6 +104,30 @@ UClass* UInterchangeStaticMeshFactoryNode::GetObjectClass() const
 #endif
 }
 
+void UInterchangeStaticMeshFactoryNode::CopyWithObject(const UInterchangeFactoryBaseNode* SourceNode, UObject* Object)
+{
+	Super::CopyWithObject(SourceNode, Object);
+
+	if (const UInterchangeStaticMeshFactoryNode* StaticMeshFactoryNode = Cast<UInterchangeStaticMeshFactoryNode>(SourceNode))
+	{
+		UClass* Class = GetObjectClass();
+#if WITH_EDITORONLY_DATA
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, BuildNanite, bool, Class)
+#endif
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, BuildReversedIndexBuffer, bool, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, GenerateLightmapUVs, bool, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, GenerateDistanceFieldAsIfTwoSided, bool, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, SupportFaceRemap, bool, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, MinLightmapResolution, int32, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, SrcLightmapIndex, int32, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, DstLightmapIndex, int32, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, BuildScale3D, FVector, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, DistanceFieldResolutionScale, float, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, DistanceFieldReplacementMesh, FSoftObjectPath, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(StaticMeshFactoryNode, UInterchangeStaticMeshFactoryNode, MaxLumenMeshCards, int32, Class)
+	}
+}
+
 #if WITH_EDITOR
 
 FString UInterchangeStaticMeshFactoryNode::GetKeyDisplayName(const UE::Interchange::FAttributeKey& NodeAttributeKey) const
