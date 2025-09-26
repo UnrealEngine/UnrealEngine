@@ -10,3 +10,12 @@
 #endif
 
 DECLARE_LOG_CATEGORY_EXTERN(LogAppleProResMedia, Log, All);
+
+namespace UE::AppleProResMedia
+{
+	/**
+	 * ProResToolbox is delay loaded but needs to be manually loaded because of search path limitations.
+	 * @return true if the library was loaded, false otherwise.
+	 */
+	bool LoadProResToolbox();
+}

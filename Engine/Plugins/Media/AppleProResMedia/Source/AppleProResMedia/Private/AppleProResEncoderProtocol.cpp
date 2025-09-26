@@ -3,13 +3,9 @@
 #include "AppleProResEncoderProtocol.h"
 
 #include "AppleProResMediaModule.h"
-
 #include "Engine/RendererSettings.h"
-
 #include "HAL/FileManager.h"
-
 #include "MediaShaders.h"
-
 #include "MovieSceneCaptureProtocolBase.h"
 
 UAppleProResEncoderProtocol::UAppleProResEncoderProtocol(const FObjectInitializer& InObjInit)
@@ -94,6 +90,13 @@ bool UAppleProResEncoderProtocol::CreateProResFile(const FString& InFilename)
 
 	if (CaptureHost == nullptr)
 	{
+		return false;
+	}
+
+	// Manually loading the toolbox library, on demand only.
+	if (!UE::AppleProResMedia::LoadProResToolbox())
+	{
+		UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to initialize ProRes Encoder."));
 		return false;
 	}
 
