@@ -883,15 +883,17 @@ FText SMemAllocTableTreeView::GetSymbolResolutionStatus() const
 		{
 			TraceServices::IModuleProvider::FStats Stats;
 			ModuleProvider->GetStats(&Stats);
-			//check(Stats.SymbolsDiscovered >= Stats.SymbolsResolved + Stats.SymbolsFailed);
-			const int32 SymbolsPending = Stats.SymbolsDiscovered - Stats.SymbolsResolved - Stats.SymbolsFailed;
-			if (SymbolsPending > 0)
+
+			const int32 SymbolsPending = Stats.SymbolsDiscovered - (Stats.SymbolsCached + Stats.SymbolsResolved + Stats.SymbolsFailed);
+			if (SymbolsPending != 0)
 			{
-				return FText::Format(LOCTEXT("SymbolsResolved1", "Resolving {0} / {1} symbols ({2} resolved, {3} failed)"), SymbolsPending, Stats.SymbolsDiscovered, Stats.SymbolsResolved, Stats.SymbolsFailed);
+				return FText::Format(LOCTEXT("SymbolsResolved1", "Resolving {0} / {1} symbols ({2} cached + {3} resolved + {4} failed)"),
+					SymbolsPending, Stats.SymbolsDiscovered, Stats.SymbolsCached, Stats.SymbolsResolved, Stats.SymbolsFailed);
 			}
 			else
 			{
-				return FText::Format(LOCTEXT("SymbolsResolved2", "{0} symbols ({1} resolved, {2} failed)"), Stats.SymbolsDiscovered, Stats.SymbolsResolved, Stats.SymbolsFailed);
+				return FText::Format(LOCTEXT("SymbolsResolved2", "{0} symbols ({1} cached + {2} resolved + {3} failed)"),
+					Stats.SymbolsDiscovered, Stats.SymbolsCached, Stats.SymbolsResolved, Stats.SymbolsFailed);
 			}
 		}
 	}

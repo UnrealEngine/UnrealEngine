@@ -160,10 +160,13 @@ void FPsymResolver::GetStats(IModuleProvider::FStats* OutStats) const
 	FMemory::Memzero(*OutStats);
 	for(const FModuleEntry& Entry : LoadedModules)
 	{
-		OutStats->SymbolsDiscovered += Entry.Module->Stats.Discovered.load();
-		OutStats->SymbolsResolved += Entry.Module->Stats.Resolved.load();
-		OutStats->SymbolsFailed += Entry.Module->Stats.Failed.load();
+		const FModule::SymbolStats& ModuleStats = Entry.Module->Stats;
+		OutStats->SymbolsDiscovered += ModuleStats.Discovered.load();
+		OutStats->SymbolsCached += ModuleStats.Cached.load();
+		OutStats->SymbolsResolved += ModuleStats.Resolved.load();
+		OutStats->SymbolsFailed += ModuleStats.Failed.load();
 	}
+	OutStats->SymbolsFailed += NoModuleSymbols;
 	OutStats->ModulesDiscovered = ModulesDiscovered.load();
 	OutStats->ModulesFailed = ModulesFailed.load();
 	OutStats->ModulesLoaded = ModulesLoaded.load();
@@ -471,13 +474,14 @@ void FPsymResolver::ResolveSymbol(uint64 Address, FResolvedSymbol& Target)
 	const ESymbolQueryResult PreviousResult = Target.Result.load();
 	if (PreviousResult == ESymbolQueryResult::OK)
 	{
+		++AlreadyResolvedSymbols;
 		return;
 	}
 
 	const FModuleEntry* Entry = GetModuleForAddress(Address);
 	if (!Entry)
 	{
-		UE_LOG(LogPsymResolver, Warning, TEXT("No module mapped to address 0x%016llx."), Address);
+		UE_LOG(LogPsymResolver, Warning, TEXT("No module mapped to address 0x%llX."), Address);
 		UpdateResolvedSymbol(Target,
 			ESymbolQueryResult::NotLoaded,
 			GUnknownModuleTextPsym,
@@ -485,6 +489,7 @@ void FPsymResolver::ResolveSymbol(uint64 Address, FResolvedSymbol& Target)
 			GUnknownModuleTextPsym,
 			0);
 		SymbolFilter.Update(Target);
+		++NoModuleSymbols;
 		return;
 	}
 

@@ -158,11 +158,13 @@ void FDbgHelpResolver::GetStats(IModuleProvider::FStats* OutStats) const
 	FMemory::Memzero(*OutStats);
 	for (uint32 ModuleIndex = 0; ModuleIndex < Modules.Num(); ++ModuleIndex)
 	{
-		FModule::SymbolStats& ModuleStats = Modules[ModuleIndex].Module->Stats;
+		const FModule::SymbolStats& ModuleStats = Modules[ModuleIndex].Module->Stats;
 		OutStats->SymbolsDiscovered += ModuleStats.Discovered.load();
+		OutStats->SymbolsCached += ModuleStats.Cached.load();
 		OutStats->SymbolsResolved += ModuleStats.Resolved.load();
 		OutStats->SymbolsFailed += ModuleStats.Failed.load();
 	}
+	OutStats->SymbolsFailed += NoModuleSymbols;
 	OutStats->ModulesDiscovered = ModulesDiscovered.load();
 	OutStats->ModulesFailed = ModulesFailed.load();
 	OutStats->ModulesLoaded = ModulesLoaded.load();
@@ -330,13 +332,14 @@ void FDbgHelpResolver::ResolveSymbol(uint64 Address, FResolvedSymbol& Target)
 {
 	if (Target.Result.load() == ESymbolQueryResult::OK)
 	{
+		++AlreadyResolvedSymbols;
 		return;
 	}
 
 	FModuleEntry* Entry = GetModuleForAddress(Address);
 	if (!Entry)
 	{
-		UE_LOG(LogDbgHelp, Warning, TEXT("No module mapped to address 0x%016llx."), Address);
+		UE_LOG(LogDbgHelp, Warning, TEXT("No module mapped to address 0x%llX."), Address);
 		UpdateResolvedSymbol(Target,
 			ESymbolQueryResult::NotFound,
 			GUnknownModuleTextDbgHelp,
@@ -344,6 +347,7 @@ void FDbgHelpResolver::ResolveSymbol(uint64 Address, FResolvedSymbol& Target)
 			GUnknownModuleTextDbgHelp,
 			0);
 		SymbolFilter.Update(Target);
+		++NoModuleSymbols;
 		return;
 	}
 	FModule* Module = Entry->Module;
