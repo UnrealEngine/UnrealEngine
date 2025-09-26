@@ -179,7 +179,7 @@ public class FakeAmazonEc2
 
 			if (capacity <= 0)
 			{
-				throw new AmazonEC2Exception("Insufficient capacity.");
+				throw new AmazonEC2Exception("Insufficient capacity.") { ErrorCode = "InsufficientInstanceCapacity" };
 			}
 
 			OnStartInstances(request, cancellationToken);

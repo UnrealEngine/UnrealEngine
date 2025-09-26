@@ -46,17 +46,6 @@ public class AwsFleetManagerException : Exception
 }
 
 /// <summary>
-/// Exception when AWS API returns insufficient capacity
-/// </summary>
-public class AwsInsufficientCapacityException : AwsFleetManagerException
-{
-	/// <inheritdoc />
-	public AwsInsufficientCapacityException(string message) : base(message)
-	{
-	}
-}
-
-/// <summary>
 /// Generic HTTP response error from AWS API
 /// </summary>
 public class AwsBadHttpResponseException : AwsFleetManagerException
@@ -274,7 +263,7 @@ public sealed class AwsRecyclingFleetManager : IFleetManager
 				_ec2StartInstanceCounter.Add(1, new[] { instanceTypeTag, azTag, statusTag });
 				break;
 			}
-			catch (AwsInsufficientCapacityException)
+			catch (AmazonEC2Exception e) when (e.ErrorCode == "InsufficientInstanceCapacity")
 			{
 				KeyValuePair<string, object?> statusTag = KeyValuePair.Create("status", (object?)"errorCapacity");
 				_ec2StartInstanceCounter.Add(1, new[] { instanceTypeTag, azTag, statusTag });
@@ -315,7 +304,6 @@ public sealed class AwsRecyclingFleetManager : IFleetManager
 		startRequest.InstanceIds.AddRange(instanceIds);
 
 		StartInstancesResponse startResponse;
-		try
 		{
 			using TelemetrySpan ec2Span = _tracer.StartActiveSpan("StartInstancesEc2");
 			span.SetAttribute("req.instanceIds", String.Join(',', startRequest.InstanceIds));
@@ -323,16 +311,7 @@ public sealed class AwsRecyclingFleetManager : IFleetManager
 			span.SetAttribute("res.statusCode", (int)startResponse.HttpStatusCode);
 			span.SetAttribute("res.numInstances", startResponse.StartingInstances.Count);
 		}
-		catch (AmazonEC2Exception e)
-		{
-			if (e.Message.Contains("insufficient capacity", StringComparison.OrdinalIgnoreCase))
-			{
-				throw new AwsInsufficientCapacityException($"Not enough capacity in AZ when using instance type {instanceType}");
-			}
-
-			throw;
-		}
-
+		
 		if (!IsResponseSuccessful(startResponse))
 		{
 			throw new AwsBadHttpResponseException(startResponse.HttpStatusCode);
