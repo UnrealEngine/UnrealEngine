@@ -217,6 +217,7 @@ private:
 
 
 	static TArray<TSharedPtr<FTemplateCategory>> GetAllTemplateCategories();
+	static TSharedRef<FSlateBrush> SetupThumbnailBrush(TSharedRef<FSlateBrush> ThumbnailBrush);
 
 private:
 	TArray<TSharedPtr<FTemplateCategory>> TemplateCategories;
