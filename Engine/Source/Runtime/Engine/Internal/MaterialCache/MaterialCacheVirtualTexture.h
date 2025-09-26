@@ -14,7 +14,7 @@ class FVirtualTexture2DResource;
 class FSceneInterface;
 struct FMaterialCacheVirtualBaton;
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, Experimental)
 class UMaterialCacheVirtualTexture : public UTexture
 {
 	GENERATED_UCLASS_BODY()

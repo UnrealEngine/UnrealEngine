@@ -8,7 +8,7 @@
 
 #define UE_API ENGINE_API
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, Experimental)
 class UMaterialCacheVirtualTextureTag : public UObject
 {
 	GENERATED_UCLASS_BODY()
