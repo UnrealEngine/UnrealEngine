@@ -1337,7 +1337,7 @@ void SCompositePassTree::OnPassAdded(const UClass* InPassClass)
 	FScopedTransaction AddPassTransaction(LOCTEXT("AddPassTransaction", "Add Pass"));
 	AnchorItem->Plate->Modify();
 	
-	UCompositePassBase* NewPass = NewObject<UCompositePassBase>(AnchorItem->Plate.Get(), InPassClass);
+	UCompositePassBase* NewPass = NewObject<UCompositePassBase>(AnchorItem->Plate.Get(), InPassClass, NAME_None, RF_Transactional);
 	TArray<TObjectPtr<UCompositePassBase>>& PassList = GetPassList(AnchorItem->Plate, AnchorItem->PassType);
 
 	FProperty* PassListProperty = GetPassListProperty(AnchorItem->PassType);
