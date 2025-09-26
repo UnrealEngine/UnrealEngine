@@ -49,6 +49,13 @@ const FLazyName MetaDataStructIDName("StructIDForPropertyBinding");
 const FLazyName MetaDataNoBindingName("NoBinding");
 const FLazyName MetaDataNoPromoteToParameter("NoPromoteToParameter");
 
+/**
+ * Useful if you'd like to cut off some properties from the final path. For example, if your bindable struct descriptors
+ * point to structs, and you have these structs wrapped into object nodes on your graph, then you'd annotate the
+ * struct property inside the UObject node with both StructIDForPropertyBinding and BindingRoot.
+ */
+const FLazyName MetaDataBindingRoot("BindingRoot");
+
 PROPERTYBINDINGUTILSEDITOR_API extern FText GetPropertyTypeText(const FProperty* Property);
 
 /**

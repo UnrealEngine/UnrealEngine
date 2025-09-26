@@ -150,6 +150,17 @@ TSharedPtr<const IPropertyHandle> MakeStructPropertyPathFromPropertyHandle(
 	FGuid StructID;
 	TArray<FPropertyBindingPathSegment> PathSegments;
 
+	auto ExtractStructIdFromPropertyHandle = [&StructID](const TSharedPtr<const IPropertyHandle>& ParentHandle)
+	{
+		if (const FString* IDString = ParentHandle->GetInstanceMetaData(MetaDataStructIDName))
+		{
+			LexFromString(StructID, **IDString);
+			return true;
+		}
+
+		return false;
+	};
+
 	TSharedPtr<const IPropertyHandle> BindablePropertyHandle;
 	TSharedPtr<const IPropertyHandle> CurrentPropertyHandle = InPropertyHandle;
 	while (CurrentPropertyHandle.IsValid())
@@ -223,15 +234,29 @@ TSharedPtr<const IPropertyHandle> MakeStructPropertyPathFromPropertyHandle(
 			}
 
 			// Bindable property must have node ID
-			if (const FString* IDString = CurrentPropertyHandle->GetInstanceMetaData(MetaDataStructIDName))
+			if (ExtractStructIdFromPropertyHandle(CurrentPropertyHandle))
 			{
-				LexFromString(StructID, **IDString);
 				BindablePropertyHandle = CurrentPropertyHandle;
 				break;
 			}
 		}
+
+		TSharedPtr<IPropertyHandle> ParentHandle = CurrentPropertyHandle->GetParentHandle();
+		if (ParentHandle)
+		{
+			// Let's check if a property is acting as the root of the property path
+			if (ParentHandle->HasMetaData(MetaDataBindingRoot))
+			{
+				if (ExtractStructIdFromPropertyHandle(ParentHandle))
+				{
+					BindablePropertyHandle = CurrentPropertyHandle;
+				}
+
+				break;
+			}
+		}
 		
-		CurrentPropertyHandle = CurrentPropertyHandle->GetParentHandle();
+		CurrentPropertyHandle = MoveTemp(ParentHandle);
 	}
 
 	if (!StructID.IsValid() && InFallbackStructID.IsValid())
