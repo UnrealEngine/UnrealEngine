@@ -6,15 +6,17 @@
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "LandscapeProxy.h"
-#include "Editor/LandscapeEditor/Private/LandscapeEdMode.h"
 #include "LandscapeFileFormatInterface.h"
 #include "LandscapeBlueprintBrushBase.h"
 #include "LandscapeImportHelper.h"
 
 #include "LandscapeEditorObject.generated.h"
 
+class ALandscapeGizmoActiveActor;
+class FEdModeLandscape;
 class ULandscapeMaterialInstanceConstant;
 class UTexture2D;
+enum class ELandscapeGizmoSnapType;
 
 UENUM()
 enum class ELandscapeToolFlattenMode : int8
@@ -859,11 +861,7 @@ public:
 
 private:
 
-	bool IsWeightmapTarget() const
-	{
-		check(ParentMode);
-		return !(ParentMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Heightmap || ParentMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Visibility);
-	}
+	bool IsWeightmapTarget() const;
 
 	static bool LoadAlphaTextureSourceData(UTexture2D* InTexture, TArray<uint8>& OutSourceData, int32& OutSourceDataSizeX, int32& OutSourceDataSizeY, ELandscapeTextureColorChannel& InOutTextureChannel);
 };
