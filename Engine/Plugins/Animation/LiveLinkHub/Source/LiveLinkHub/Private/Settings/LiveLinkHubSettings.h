@@ -70,6 +70,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "LiveLinkHub")
 	bool bConfirmClose = true;
 
+	/** Whether to enable Live Link Hub's crash recovery system. */
+	UPROPERTY(config, EditAnywhere, Category = "LiveLinkHub")
+	bool bEnableCrashRecovery = true;
+
 	/** Whether to show the app's frame rate in the top right corner. */
 	UPROPERTY(config, EditAnywhere, Category = "LiveLinkHub")
 	bool bShowFrameRate = false;

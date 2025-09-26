@@ -217,7 +217,10 @@ void FLiveLinkHub::InitializePostEngineInit()
 
 	GIsRunning = true;
 
-	CrashRecoveryHandler = MakePimpl<FLiveLinkHubCrashRecovery>();
+	if (GetDefault<ULiveLinkHubSettings>()->bEnableCrashRecovery)
+	{
+		CrashRecoveryHandler = MakePimpl<FLiveLinkHubCrashRecovery>();
+	}
 
 	FString SessionPath;
 	if (FParse::Value(FCommandLine::Get(), TEXT("SessionPath="), SessionPath) && SessionPath.Len())
