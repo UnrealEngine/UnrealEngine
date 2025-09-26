@@ -3,12 +3,16 @@
 #include "EditorMode/Tools/Helpers/PCGEdModeSceneQueryHelpers.h"
 
 #include "CollisionQueryParams.h"
+#include "Landscape.h"
 #include "BaseGizmos/GizmoMath.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/HitResult.h"
 #include "Engine/World.h"
+#include "Helpers/PCGHelpers.h"
 
-namespace PCG::EditorMode::Scene
+namespace UE::PCG::EditorMode::Scene
 {
 	bool IsHitTargetVisible(const FHitResult& HitResult)
 	{
@@ -31,7 +35,7 @@ namespace PCG::EditorMode::Scene
 		return true;
 	}
 
-	TOptional<FHitResult> TraceToNearestObject(const FInputDeviceRay& Ray, const FViewRayParams& Params)
+	TOptional<FHitResult> TraceToNearestObject(const FRay& WorldRay, const FViewRayParams& Params)
 	{
 		if (!Params.World)
 		{
@@ -44,8 +48,8 @@ namespace PCG::EditorMode::Scene
 		QueryParams.bTraceComplex = true;
 
 		TArray<FHitResult> OutHits;
-		const FVector& Origin = Ray.WorldRay.Origin;
-		const FVector End = Origin + Ray.WorldRay.Direction * Params.Distance;
+		const FVector& Origin = WorldRay.Origin;
+		const FVector End = Origin + WorldRay.Direction * Params.Distance;
 		if (!Params.World->LineTraceMultiByObjectType(OutHits, Origin, End, ObjectQueryParams, QueryParams))
 		{
 			return {};
@@ -59,6 +63,15 @@ namespace PCG::EditorMode::Scene
 				continue;
 			}
 
+			if (Params.FilterRuleCollection != nullptr)
+			{
+				TOptional<bool> Result = Params.FilterRuleCollection->IsRaycastHitValid(Hit);
+				if (Result.IsSet() == false || Result.GetValue() == false)
+				{
+					continue;
+				}
+			}
+			
 			// Check for a visible result
 			bool bHitIsValid = IsHitTargetVisible(Hit);
 			// If invisible, check if it's explicitly allowed.
@@ -74,12 +87,34 @@ namespace PCG::EditorMode::Scene
 
 		return {};
 	}
-
-	TOptional<FViewHitResult> ViewportRay(const FInputDeviceRay& Ray, const FViewRayParams& Params)
+	
+	TOptional<FHitResult> TraceToNearestObject(const FInputDeviceRay& Ray, const FViewRayParams& Params)
 	{
-		if (TOptional<FHitResult> Result = TraceToNearestObject(Ray, Params))
+		return TraceToNearestObject(Ray.WorldRay, Params);
+	}
+
+	TOptional<FViewHitResult> ViewportRay(const FRay& WorldRay, const FViewRayParams& Params)
+	{
+		if (TOptional<FHitResult> Result = TraceToNearestObject(WorldRay, Params))
 		{
 			return FViewHitResult(Result->ImpactPoint, Result->ImpactNormal, Result->Distance);
+		}
+		else
+		{
+			return {};
+		}
+	}
+	
+	TOptional<FViewHitResult> ViewportRay(const FInputDeviceRay& Ray, const FViewRayParams& Params)
+	{
+		return ViewportRay(Ray.WorldRay, Params);
+	}
+
+	TOptional<FHitResult> ViewportRay_HitResult(const FRay& WorldRay, const FViewRayParams& Params)
+	{
+		if (TOptional<FHitResult> Result = TraceToNearestObject(WorldRay, Params))
+		{
+			return Result;
 		}
 		else
 		{
@@ -116,4 +151,137 @@ namespace PCG::EditorMode::Scene
 		const FVector PlaneNormal = -CameraState.Forward();
 		return ViewportRayAgainstPlane(Ray, Params, FPlane(PlaneOrigin, PlaneNormal));
 	}
-} // namespace PCG::EditorMode::Scene
+}
+
+FPCGRaycastFilterRule::FPCGRaycastFilterRule()
+{
+}
+
+FPCGRaycastFilterRule::~FPCGRaycastFilterRule()
+{
+}
+
+TOptional<bool> FPCGRaycastFilterRule_Landscape::IsRaycastHitValid(const FHitResult& HitResult) const
+{
+	if (HitResult.bBlockingHit)
+	{
+		if (ALandscape* LandscapeActor = Cast<ALandscape>(HitResult.GetActor()))
+		{
+			return true;
+		}
+	}
+
+	return {};
+}
+
+TOptional<bool> FPCGRaycastFilterRule_Meshes::IsRaycastHitValid(const FHitResult& HitResult) const
+{
+	if (HitResult.bBlockingHit)
+	{
+		UActorComponent* HitComponent = HitResult.GetComponent();
+		if (HitComponent && (HitComponent->IsA<UStaticMeshComponent>() || HitComponent->IsA<USkeletalMeshComponent>()))
+		{
+			return true;
+		}
+	}
+
+	return {};
+}
+
+TOptional<bool> FPCGRaycastFilterRule_IgnorePCGGeneratedComponents::IsRaycastHitValid(const FHitResult& HitResult) const
+{
+	if (HitResult.bBlockingHit)
+	{
+		UActorComponent* HitComponent = HitResult.GetComponent();
+		if (HitComponent && HitComponent->ComponentHasTag(PCGHelpers::DefaultPCGTag))
+		{
+			return false;
+		}
+	}
+
+	return {};
+}
+
+TOptional<bool> FPCGRaycastFilterRule_ConstrainToActor::IsRaycastHitValid(const FHitResult& HitResult) const
+{
+	if (SelectedActor == nullptr)
+	{
+		return {};
+	}
+	
+	AActor* HitActor = HitResult.GetActor();
+	if (HitActor && HitActor == SelectedActor)
+	{
+		return true;
+	}
+
+	return false;
+}
+
+TOptional<bool> FPCGRaycastFilterRule_AllowedClasses::IsRaycastHitValid(const FHitResult& HitResult) const
+{
+	if (AllowedClasses.Num() == 0)
+	{
+		return {};
+	}
+
+	AActor* HitActor = HitResult.GetActor();
+	if (UClass* HitActorClass = HitActor ? HitActor->GetClass() : nullptr)
+	{
+		if (AllowedClasses.Contains(HitActorClass))
+		{
+			return true;
+		}
+		else
+		{
+			for (UClass* Class : AllowedClasses)
+			{
+				if (HitActorClass->IsChildOf(Class))
+				{
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
+}
+
+TOptional<bool> FPCGRaycastFilterRuleCollection::IsRaycastHitValid(const FHitResult& RaycastHit) const
+{
+	TOptional<bool> Result;
+
+	for (const TInstancedStruct<FPCGRaycastFilterRule>& Rule : RaycastRules)
+	{
+		const FPCGRaycastFilterRule* RulePtr = Rule.GetPtr<FPCGRaycastFilterRule>();
+		if (RulePtr && RulePtr->bEnabled)
+		{
+			TOptional<bool> RuleResult = RulePtr->IsRaycastHitValid(RaycastHit);
+
+			// If there haven't been concrete results yet, we use the current rule's result 
+			if (Result.IsSet() == false)
+			{
+				Result = RuleResult;
+			}
+			// If there have been concrete results, we have to make sure all subsequent rules return true
+			else
+			{
+				if (Result.GetValue() == true)
+				{
+					if (RuleResult.IsSet())
+					{
+						Result = Result.GetValue() && RuleResult.GetValue();
+					}
+				}
+			}
+
+			// Early out if any rule has returned false
+			if (Result.IsSet() && Result.GetValue() == false)
+			{
+				return false;
+			}
+		}
+	}
+
+	return Result;
+}

@@ -71,7 +71,8 @@ namespace UnrealBuildTool.Rules
 					"UnrealEd",
 					"WidgetRegistration", 
 					"ModelingComponents",
-					"ModelingComponentsEditorOnly"
+					"ModelingComponentsEditorOnly",
+					"Landscape"
 				});
 			
 			// @todo_pcg

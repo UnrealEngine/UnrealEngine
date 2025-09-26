@@ -6,6 +6,7 @@
 #include "BaseBehaviors/KeyAsModifierInputBehavior.h"
 #include "EditorMode/Tools/PCGInteractiveToolBuilder.h"
 #include "EditorMode/Tools/PCGInteractiveToolSettings.h"
+#include "ToolTargets/PrimitiveComponentToolTarget.h"
 #include "PCGPaintTool.generated.h"
 
 UCLASS()
@@ -24,6 +25,9 @@ public:
 	/** If false, will erase points on all paint data instances. */
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Paint")
 	bool bErasePointsOfSelectedDataInstance = true;
+
+	UPROPERTY(EditAnywhere, Category= "Raycast")
+	FPCGRaycastFilterRuleCollection RaycastRuleCollection;
 };
 
 UCLASS(Transient)
@@ -41,6 +45,8 @@ public:
 	virtual void OnTick(float DeltaTime) override;
 	// ~End UPCGInteractiveToolSettings interface
 
+	virtual bool HitTest(const FRay& Ray, FHitResult& OutHit) override;
+	
 protected:
 	virtual void OnClickPress(const FInputDeviceRay& PressPos) override;
 	virtual void OnUpdateDrag(const FRay& Ray) override;
@@ -51,9 +57,11 @@ protected:
 	
 	/** This will be used as the brush base, if not specifying a radius directly */
 	virtual double EstimateMaximumTargetDimension() override;
+	
 private:
 	void AddSinglePointFromBrush();
 	void TryDeletePointsFromBrush();
+	
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UPCGInteractiveToolSettings_PaintTool> ToolSettings;
@@ -63,6 +71,8 @@ private:
 
 	UPROPERTY(Transient)
 	bool bShiftPressedLastTick = false;
+
+	UE::PCG::EditorMode::Scene::FViewRayParams CachedRayParams{};
 };
 
 UCLASS(Transient)
