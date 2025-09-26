@@ -75,7 +75,7 @@ public:
 	FVTUploadTileBufferExt GetBufferFromHandleExt(uint32 InHandle) const;
 	
 	/** Get allocated memory in bytes. */
-	uint32 TotalAllocatedBytes() const { return NumAllocatedBytes; }
+	uint64 TotalAllocatedBytes() const { return NumAllocatedBytes; }
 
 private:
 	/** Mutex for Allocate/Free. */
