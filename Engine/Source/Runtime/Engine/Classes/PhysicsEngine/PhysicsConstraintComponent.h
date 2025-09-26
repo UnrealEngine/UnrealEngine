@@ -8,10 +8,6 @@
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "PhysicsConstraintComponent.generated.h"
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-#include "UObject/UObjectMigrationContext.h"
-#endif
-
 class AActor;
 class UPrimitiveComponent;
 struct FBodyInstance;
@@ -441,7 +437,7 @@ private:
 
 	void MigratePhysicsState(FArchive& Ar);
 	
-	ENGINE_API bool CanSendMigratedPhysicsState(const FUObjectMigrationContext* MigrationContext, EObjectMigrationSendType ObjMigrationSendType) const;
+	ENGINE_API bool CanSendMigratedPhysicsState(const struct FUObjectMigrationContext* MigrationContext, EObjectMigrationSendType ObjMigrationSendType) const;
 
 	void CheckAndUnbindPhysicsStateDelegates();
 #endif

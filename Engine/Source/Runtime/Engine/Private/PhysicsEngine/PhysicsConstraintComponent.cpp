@@ -16,6 +16,7 @@
 #include "UObject/SoftObjectPath.h"
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/UObjectMigrationContext.h"
 #include "PhysicsInterfaceDeclaresCore.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "Chaos/Serialization/SerializedMultiPhysicsState.h"
