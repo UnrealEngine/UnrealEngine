@@ -3,13 +3,28 @@
 #pragma once
 
 #include "UObject/Object.h"
+#include "Engine/EngineBaseTypes.h"
+#include "Engine/TimerHandle.h"
 
 #include "MediaProfilePlaybackManager.generated.h"
 
+enum class EMediaCaptureState : uint8;
+struct FMediaCaptureOptions;
+class FSceneViewport;
+class FViewportClient;
+class UMediaOutput;
+class UMediaCapture;
 class UMediaSource;
 class UMediaTexture;
 class UMediaPlayer;
 class UMediaProfile;
+class UTextureRenderTarget2D;
+
+namespace MediaProfilePlaybackManager
+{
+	class FManagedViewport;
+	class FActiveViewport;
+}
 
 /** Manages playback of media items within a media profile */
 UCLASS()
@@ -17,8 +32,12 @@ class MEDIAFRAMEWORKUTILITIES_API UMediaProfilePlaybackManager : public UObject
 {
 	GENERATED_BODY()
 
+	/** Alias for callback used to restart capture of media outputs */
+	using FRecaptureFunc = TFunction<void(UMediaProfilePlaybackManager*)>;
+	
 public:
 	UMediaProfilePlaybackManager(const FObjectInitializer& ObjectInitializer);
+	virtual ~UMediaProfilePlaybackManager() override;
 	
 public:
 	/**
@@ -112,6 +131,154 @@ public:
 	 * @param InArgs Arguments that control what happens when the media source is closed
 	 */
 	void CloseSourcesForConsumer(const FCloseSourceArgs& InArgs);
+
+	/**
+	 * Finds an existing or creates a new viewport to use for capture for a specified media output
+	 * @param InMediaOutputIndex The index of the media output in the media profile
+	 * @param InViewMode The view mode to create the viewport with
+	 * @param Consumer Optional pointer to a consumer of the viewport, which ensures the viewport is not destroyed when the capture is closed
+	 * @return The viewport client of the viewport of one was found or created; otherwise, null
+	 */
+	TSharedPtr<FViewportClient> GetOrCreateManagedViewportFromIndex(int32 InMediaOutputIndex, EViewModeIndex InViewMode, void* Consumer = nullptr);
+	
+	/**
+	 * Finds an existing or creates a new viewport to use for capture for a specified media output
+	 * @param InMediaOutput The media output in the media profile
+	 * @param InViewMode The view mode to create the viewport with
+	 * @param Consumer Optional pointer to a consumer of the viewport, which ensures the viewport is not destroyed when the capture is closed
+	 * @return The viewport client of the viewport of one was found or created; otherwise, null
+	 */
+	TSharedPtr<FViewportClient> GetOrCreateManagedViewport(UMediaOutput* InMediaOutput, EViewModeIndex InViewMode, void* Consumer = nullptr);
+
+	/**
+	 * Releases a use of the managed viewport for the specified media output,which may destroy the managed viewport if it is not actively being used
+	 * @param InMediaOutputIndex The index of the media output in the media profile
+	 * @param Consumer The pointer of the consumer that is releasing its reference of the managed viewport
+	 */
+	void ReleaseManagedViewportFromIndex(int32 InMediaOutputIndex, void* Consumer);
+
+	/**
+	 * Releases a use of the managed viewport for the specified media output,which may destroy the managed viewport if it is not actively being used
+	 * @param InMediaOutput The media output in the media profile
+	 * @param Consumer The pointer of the consumer that is releasing its reference of the managed viewport
+	 */
+	void ReleaseManagedViewport(UMediaOutput* InMediaOutput, void* Consumer);
+
+	/**
+	 * Starts a capture of a managed viewport for a specified media output
+	 * @param InMediaOutputIndex The index of the media output in the media profile
+	 * @param InCaptureOptions The capture options to capture with
+	 * @param bAutoRestartCapture Indicates that this capture will automatically restart if any modifications to the media output are detected
+	 * @return The media capture object, if the capture was started successfully; otherwise, null
+	 */
+	UMediaCapture* OpenManagedViewportOutputFromIndex(int32 InMediaOutputIndex, const FMediaCaptureOptions& InCaptureOptions, bool bAutoRestartCapture = false);
+	
+	/**
+	 * Starts a capture of a managed viewport for a specified media output
+	 * @param InMediaOutput The media output in the media profile
+	 * @param InCaptureOptions The capture options to capture with
+	 * @param bAutoRestartCapture Indicates that this capture will automatically restart if any modifications to the media output are detected
+	 * @return The media capture object, if the capture was started successfully; otherwise, null
+	 */
+	UMediaCapture* OpenManagedViewportOutput(UMediaOutput* InMediaOutput, const FMediaCaptureOptions& InCaptureOptions, bool bAutoRestartCapture = false);
+
+	/**
+	 * Gets an existing viewport in the engine that is or can be captured for the specified media output
+	 * @param InMediaOutputIndex The index of the media output in the media profile
+	 * @return A reference to the existing viewport, if one was found; otherwise, null
+	 */
+	TSharedPtr<FSceneViewport> GetActiveViewportFromIndex(int32 InMediaOutputIndex) const;
+	
+	/**
+	 * Gets an existing viewport in the engine that is or can be captured for the specified media output
+	 * @param InMediaOutput The media output in the media profile
+	 * @return A reference to the existing viewport, if one was found; otherwise, null
+	 */
+	TSharedPtr<FSceneViewport> GetActiveViewport(UMediaOutput* InMediaOutput) const;
+
+	/**
+	 * Starts a capture of an existing engine viewport for a specified media output
+	 * @param InMediaOutputIndex The index of the media output in the media profile
+	 * @param InCaptureOptions The capture options to capture with
+	 * @param bAutoRestartCapture Indicates that this capture will automatically restart if any modifications to the media output are detected
+	 * @return The media capture object, if the capture was started successfully; otherwise, null
+	 */
+	UMediaCapture* OpenActiveViewportOutputFromIndex(int32 InMediaOutputIndex, const FMediaCaptureOptions& InCaptureOptions, bool bAutoRestartCapture = false);
+
+	/**
+	 * Starts a capture of an existing engine viewport for a specified media output
+	 * @param InMediaOutput The media output in the media profile
+	 * @param InCaptureOptions The capture options to capture with
+	 * @param bAutoRestartCapture Indicates that this capture will automatically restart if any modifications to the media output are detected
+	 * @return The media capture object, if the capture was started successfully; otherwise, null
+	 */
+	UMediaCapture* OpenActiveViewportOutput(UMediaOutput* InMediaOutput, const FMediaCaptureOptions& InCaptureOptions, bool bAutoRestartCapture = false);
+
+	/**
+	 * Starts a capture of a render target for a specified media output
+	 * @param InMediaOutputIndex The index of the media output in the media profile
+	 * @param InRenderTarget The render target to capture
+	 * @param InCaptureOptions The capture options to capture with
+	 * @param bAutoRestartCapture Indicates that this capture will automatically restart if any modifications to the media output are detected
+	 * @return The media capture object, if the capture was started successfully; otherwise, null
+	 */
+	UMediaCapture* OpenRenderTargetOutputFromIndex(int32 InMediaOutputIndex, UTextureRenderTarget2D* InRenderTarget, const FMediaCaptureOptions& InCaptureOptions, bool bAutoRestartCapture = false);
+	
+	/**
+	 * Starts a capture of a render target for a specified media output
+	 * @param InMediaOutput The media output in the media profile
+	 * @param InRenderTarget The render target to capture
+	 * @param InCaptureOptions The capture options to capture with
+	 * @param bAutoRestartCapture Indicates that this capture will automatically restart if any modifications to the media output are detected
+	 * @return The media capture object, if the capture was started successfully; otherwise, null
+	 */
+	UMediaCapture* OpenRenderTargetOutput(UMediaOutput* InMediaOutput, UTextureRenderTarget2D* InRenderTarget, const FMediaCaptureOptions& InCaptureOptions, bool bAutoRestartCapture = false);
+	
+	/**
+	 * Gets whether there is an active capture for the specified media output index
+	 * @param InMediaOutputIndex The index of the media output within the media profile to check
+	 * @return true if the media output is actively being captured; otherwise false
+	 */
+	bool IsOutputCapturingFromIndex(int32 InMediaOutputIndex) const;
+	
+	/**
+	 * Gets whether there is an active capture for the specified media output
+	 * @param InMediaOutput The media output within the media profile to check
+	 * @return true if the media output is actively being captured; otherwise false
+	 */
+	bool IsOutputCapturing(UMediaOutput* InMediaOutput) const;
+
+	/**
+	 * Gets the capture state of the specified media output, or null of there is no active capture of the media output
+	 * @param InMediaOutputIndex The index of the media output within the media profile to check
+	 * @param bOutHasError Indicates that the capture state experienced an error at some point and is stopped
+	 * @return The capture state of the media output, or a null TOptional if there is no active capture of the media output
+	 */
+	TOptional<EMediaCaptureState> GetOutputCaptureStateFromIndex(int32 InMediaOutputIndex, bool& bOutHasError) const;
+
+	/**
+	 * Gets the capture state of the specified media output, or null of there is no active capture of the media output
+	 * @param InMediaOutput The media output within the media profile to check
+	 * @param bOutHasError Indicates that the capture state experienced an error at some point and is stopped
+	 * @return The capture state of the media output, or a null TOptional if there is no active capture of the media output
+	 */
+	TOptional<EMediaCaptureState> GetOutputCaptureState(UMediaOutput* InMediaOutput, bool& bOutHasError) const;
+	
+	/**
+	 * Closes the capture of the specified media output
+	 * @param InMediaOutputIndex The index of the media output in the media profile to close
+	 * @param bDestroyCaptureObjects Indicates that the media capture and all related objects should be destroyed.
+	 *								 Set to false if the capture is immediately going to be restarted.
+	 */
+	void CloseOutputFromIndex(int32 InMediaOutputIndex, bool bDestroyCaptureObjects = true);
+
+	/**
+	 * Closes the capture of the specified media output
+	 * @param InMediaOutput The media output in the media profile to close
+	 * @param bDestroyCaptureObjects Indicates that the media capture and all related objects should be destroyed.
+	 *								 Set to false if the capture is immediately going to be restarted.
+	 */
+	void CloseOutput(UMediaOutput* InMediaOutput, bool bDestroyCaptureObjects = true);
 	
 private:
 	/**
@@ -139,6 +306,39 @@ private:
 
 	/** Gets the number of consumers that have registered as using the specified media player */
 	int32 GetMediaSourceConsumerCount(UMediaPlayer* InMediaPlayer) const;
+
+	/** Attempts to find an existing valid capture or creates a new capture for the specified media output index */
+	UMediaCapture* FindOrCreateMediaCaptureForIndex(int32 InMediaOutputIndex);
+
+	/**
+	 * Processes a change to a media output's slot index, moving any existing media captures around
+	 * @param InOriginalMediaOutputIndex The original index of the media output, or INDEX_NONE if we are processing an insert
+	 * @param InNewMediaOutputIndex The new index of the media output, or INDEX_NONE if we are processing a delete
+	 */
+	void ChangeMediaOutputIndex(int32 InOriginalMediaOutputIndex, int32 InNewMediaOutputIndex);
+
+	/** Raised when the capture state of the specified media capture has changed. Used to keep track of which captures may have errored */
+	void OnCaptureStateChanged(UMediaCapture* InMediaCapture);
+
+	/** Raised when a change to the specified media output has been detected and the capture shout be auto-restarted */
+	void QueueRestartCapture(UMediaOutput* InMediaOutput, FRecaptureFunc InRestartCaptureFunc);
+
+	/** Called on the next available tick, restarts any captures that have been queued to auto-restart */
+	void RestartCaptures();
+
+	/** Cleans up all open sources and outputs, and deletes any managed state */
+	void Cleanup();
+	
+#if WITH_EDITOR
+	/** Raised when a PIE session has started */
+	void OnPostPIEStarted(bool bIsSimulating);
+
+	/** Raised when a PIE session is ending */
+	void OnPrePIEEnded(bool bIsSimulating);
+
+	/** Raised when the level editor's list of viewports has changed */
+	void OnLevelViewportClientListChanged();
+#endif
 	
 private:
 	/** A map of media players, where the hash key is the index of the media source the player is playing */
@@ -149,8 +349,27 @@ private:
 	UPROPERTY(Transient)
 	TArray<TSoftObjectPtr<UMediaTexture>> MediaSourceTextures;
 
+	/** A map of media captures, where the hash key is the index of the media output being captured */
+	UPROPERTY(Transient)
+	TMap<int32, TObjectPtr<UMediaCapture>> MediaOutputCaptures;
+	
 	/** Keeps track of registered consumers that are actively using an open media source */
 	TMap<TObjectPtr<UMediaPlayer>, TSet<void*>> SourceConsumers;
+	
+	/** A list of viewports being managed by the playback manager,  */
+	TArray<TSharedPtr<MediaProfilePlaybackManager::FManagedViewport>> ManagedOutputViewports;
+
+	/** A list of active viewports that are being captured from */
+	TArray<TSharedPtr<MediaProfilePlaybackManager::FActiveViewport>> ActiveOutputViewports;
+
+	/** Keeps track of which captures have reported an error with the capture */
+	TSet<TObjectPtr<UMediaCapture>> CapturesWithError;
+	
+	/** A list of callbacks to use to auto-restart any stopped captures on the next tick */
+	TArray<FRecaptureFunc> RestartCaptureFuncs;
+
+	/** Timer handle for auto-restarting output captures */
+	FTimerHandle RestartCapturesTimerHandle;
 	
 	friend class UMediaProfile;
 };
