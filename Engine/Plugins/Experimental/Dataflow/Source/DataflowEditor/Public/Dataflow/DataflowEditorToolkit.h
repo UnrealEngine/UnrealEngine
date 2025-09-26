@@ -344,7 +344,6 @@ private:
 	FDelegateHandle OnContextHasErrorDelegateHandle;
 
 	// The currently selected set of dataflow nodes. 
-	UPROPERTY()
 	TSet<TObjectPtr<UDataflowEdNode>> SelectedDataflowNodes;
 
 	/** Pointer to the construction viewport scene. Note this is an alias of ObjectScene in FBaseCharacterFXEditorToolkit but with the specific type */
