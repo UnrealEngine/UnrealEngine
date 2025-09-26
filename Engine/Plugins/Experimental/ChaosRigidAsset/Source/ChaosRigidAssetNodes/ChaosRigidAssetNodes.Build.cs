@@ -24,8 +24,10 @@ public class ChaosRigidAssetNodes : ModuleRules
 			new string[]
 			{
 				"CoreUObject",
+				"PhysicsUtilities"
 			}
 		);
+
 
 		SetupModulePhysicsSupport(Target);
 

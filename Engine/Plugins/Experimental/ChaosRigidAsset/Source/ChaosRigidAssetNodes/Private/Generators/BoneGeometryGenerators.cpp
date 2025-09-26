@@ -1,17 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Generators/BoneGeometryGenerators.h"
+#include "Dataflow/DataflowDebugDrawInterface.h"
 #include "Dataflow/DataflowNode.h"
 #include "Dataflow/DataflowNodeFactory.h"
-#include "Rendering/SkeletalMeshModel.h"
 #include "Engine/SkeletalMesh.h"
-#include "ReferenceSkeleton.h"
-#include "Rendering/SkeletalMeshRenderData.h"
-#include "Rendering/SkeletalMeshLODRenderData.h"
-#include "Rendering/SkinWeightVertexBuffer.h"
-#include "Rendering/PositionVertexBuffer.h"
-#include "Rendering/StaticMeshVertexBuffer.h"
+#include "Generators/BoneGeometryGenerators.h"
 #include "Math/Box.h"
+#include "PhysicsAssetUtils.h"
+#include "PhysicsEngine/ConvexElem.h"
+#include "ReferenceSkeleton.h"
+#include "Rendering/PositionVertexBuffer.h"
+#include "Rendering/SkeletalMeshLODRenderData.h"
+#include "Rendering/SkeletalMeshModel.h"
+#include "Rendering/SkeletalMeshRenderData.h"
+#include "Rendering/SkinWeightVertexBuffer.h"
+#include "Rendering/StaticMeshVertexBuffer.h"
 
 namespace UE::Dataflow
 {
@@ -96,6 +99,24 @@ void FMakeConvexBoneGeometryGenerator::Register()
 
 	Generator = NewObject<UBoneGeometryGenerator_Convex>(GetOwner());
 }
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+#if WITH_EDITOR
+bool UBoneGeometryGenerator::CanDebugDraw() const
+{
+	return false;
+}
+
+bool UBoneGeometryGenerator::CanDebugDrawViewMode(const FName& ViewModeName) const
+{
+	return false;
+}
+
+void UBoneGeometryGenerator::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDataflowNode::FDebugDrawParameters& DebugDrawParameters, FRigidAssetBoneSelection Bones) const
+{
+}
+#endif
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -213,7 +234,39 @@ FBoneVertData GetBoneVertexData(FName BoneName, USkeletalMesh* Mesh, int32 Lod, 
 
 TArray<UE::Chaos::RigidAsset::FSimpleGeometry> UBoneGeometryGenerator_Box::Build(FRigidAssetBoneSelection Bones)
 {
-	return {};
+	if(!Bones.Mesh || !Bones.Skeleton)
+	{
+		return {};
+	}
+
+	TArray<UE::Chaos::RigidAsset::FSimpleGeometry> Result;
+
+	for(const FRigidAssetBoneInfo& Bone : Bones.SelectedBones)
+	{
+		FBoneVertData BoneVerts = GetBoneVertexData(Bone.Name, Bones.Mesh, BaseSettings.SourceLod, BaseSettings.VertexMode);
+
+		if(BoneVerts.Positions.Num() == 0)
+		{
+			// No influences, make a small sphere and warn
+			// #TODO pass context through for dataflow warnings
+			Result.AddDefaulted();
+			Result.Last().GeometryElement = MakeShared<FKSphereElem>(5.0f);
+			continue;
+		}
+
+		FBox3f VertBox(BoneVerts.Positions);
+
+		TSharedPtr<FKBoxElem> NewBox = MakeShared<FKBoxElem>();
+		NewBox->X = VertBox.GetExtent().X * 2.0f;
+		NewBox->Y = VertBox.GetExtent().Y * 2.0f;
+		NewBox->Z = VertBox.GetExtent().Z * 2.0f;
+		NewBox->Center = static_cast<FVector>(VertBox.GetCenter());
+
+		Result.AddDefaulted();
+		Result.Last().GeometryElement = NewBox;
+	}
+
+	return Result;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -242,23 +295,270 @@ TArray<UE::Chaos::RigidAsset::FSimpleGeometry> UBoneGeometryGenerator_Sphere::Bu
 
 		FBox3f VertBox(BoneVerts.Positions);
 
+		TSharedPtr<FKSphereElem> NewSphere = MakeShared<FKSphereElem>();
+		NewSphere->Radius = VertBox.GetExtent().Length();
+		NewSphere->Center = static_cast<FVector>(VertBox.GetCenter());
+
 		Result.AddDefaulted();
-		Result.Last().GeometryElement = MakeShared<FKSphereElem>(VertBox.GetExtent().Length());
+		Result.Last().GeometryElement = NewSphere;
 	}
 
 	return Result;
 }
 
+#if WITH_EDITOR
+bool UBoneGeometryGenerator_Sphere::CanDebugDraw() const
+{
+	return true;
+}
+
+bool UBoneGeometryGenerator_Sphere::CanDebugDrawViewMode(const FName& ViewModeName) const
+{
+	return true;
+}
+
+void UBoneGeometryGenerator_Sphere::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDataflowNode::FDebugDrawParameters& DebugDrawParameters, FRigidAssetBoneSelection Bones) const
+{
+	if(!Bones.Mesh || !Bones.Skeleton || !bDrawVerts)
+	{
+		return;
+	}
+
+	TArray<FTransform> BoneTransforms;
+	const FReferenceSkeleton& RefSkel = Bones.Mesh->GetRefSkeleton();
+	RefSkel.GetBoneAbsoluteTransforms(BoneTransforms);
+
+	int32 BoneColorSeed = 0;
+	for(const FRigidAssetBoneInfo& Bone : Bones.SelectedBones)
+	{
+		if(DrawVertsForBoneName != NAME_None && Bone.Name == DrawVertsForBoneName)
+		{
+			continue;
+		}
+
+		FBoneVertData BoneVerts = GetBoneVertexData(Bone.Name, Bones.Mesh, BaseSettings.SourceLod, BaseSettings.VertexMode);
+
+		DataflowRenderingInterface.SetColor(FLinearColor::MakeRandomSeededColor(BoneColorSeed++));
+		for(const FVector3f& Pos : BoneVerts.Positions)
+		{
+			DataflowRenderingInterface.DrawPoint(BoneTransforms[Bone.Index].TransformPosition(static_cast<FVector>(Pos)));
+		}
+	}
+}
+#endif
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 TArray<UE::Chaos::RigidAsset::FSimpleGeometry> UBoneGeometryGenerator_Capsule::Build(FRigidAssetBoneSelection Bones)
 {
-	return {};
+	if(!Bones.Mesh || !Bones.Skeleton)
+	{
+		return {};
+	}
+
+	TArray<UE::Chaos::RigidAsset::FSimpleGeometry> Result;
+
+	for(const FRigidAssetBoneInfo& Bone : Bones.SelectedBones)
+	{
+		FBoneVertData BoneVerts = GetBoneVertexData(Bone.Name, Bones.Mesh, BaseSettings.SourceLod, BaseSettings.VertexMode);
+
+		if(BoneVerts.Positions.Num() == 0)
+		{
+			// No influences, make a small sphere and warn
+			// #TODO pass context through for dataflow warnings
+			Result.AddDefaulted();
+			Result.Last().GeometryElement = MakeShared<FKSphereElem>(5.0f);
+			continue;
+		}
+
+		// Y and Z are flipped in the default case deliberately to line up a capsule
+		// correctly with the bone extent, otherwise it appears on its side
+		FVector3f XAxis(1, 0, 0);
+		FVector3f YAxis(0, 0, 1);
+		FVector3f ZAxis(0, 1, 0);
+
+		if(Alignment == EBodyAlignment::Verts)
+		{
+			FMatrix CovarianceMat = FPhysicsAssetUtils::ComputeViewCovarianceMatrix(MakeConstArrayView(BoneVerts.Positions));
+			ZAxis = static_cast<FVector3f>(FPhysicsAssetUtils::ComputeEigenVector(CovarianceMat));
+			ZAxis.FindBestAxisVectors(XAxis, YAxis);
+		}
+
+		auto AveragePosition = [](TArrayView<const FVector3f> Verts)
+			{
+				FVector3f Avg(0);
+
+				if(Verts.Num() == 0)
+				{
+					return Avg;
+				}
+
+				for(const FVector3f Vert : Verts)
+				{
+					Avg += Vert;
+				}
+
+				return Avg / static_cast<float>(Verts.Num());
+			};
+
+		auto AxisInterval = [](TArrayView<const FVector3f> Verts, FVector3f Axis)
+			{
+				float Min = std::numeric_limits<float>::max();
+				float Max = std::numeric_limits<float>::lowest();
+
+				for(const FVector3f Vert : Verts)
+				{
+					const float Projected = FVector3f::DotProduct(Vert, Axis);
+					if(Projected < Min)
+					{
+						Min = Projected;
+					}
+
+					if(Projected > Max)
+					{
+						Max = Projected;
+					}
+				}
+
+				return Max - Min;
+			};
+
+		TArrayView<const FVector3f> PositionView = MakeConstArrayView(BoneVerts.Positions);
+		FVector3f Extent;
+		Extent.X = AxisInterval(PositionView, XAxis);
+		Extent.Y = AxisInterval(PositionView, YAxis);
+		Extent.Z = AxisInterval(PositionView, ZAxis);
+
+		// Work out length and radius, length is the longest extent, radius is half the diagonal of the other two.
+		float Length, Radius;
+		if(Extent.X > Extent.Y && Extent.X > Extent.Z)
+		{
+			Length = Extent.X;
+			Radius = FMath::Sqrt(Extent.Y * Extent.Y + Extent.Z * Extent.Z);
+		}
+		else if(Extent.Y > Extent.Z)
+		{
+			Length = Extent.Y;
+			Radius = FMath::Sqrt(Extent.X * Extent.X + Extent.Z * Extent.Z);
+		}
+		else
+		{
+			Length = Extent.Z;
+			Radius = FMath::Sqrt(Extent.X * Extent.X + Extent.Y * Extent.Y);
+		}
+
+		FMatrix ElemMatrix(static_cast<FVector>(XAxis),
+			static_cast<FVector>(YAxis),
+			static_cast<FVector>(ZAxis),
+			FVector::ZeroVector);
+
+		TSharedPtr<FKSphylElem> NewCapsule = MakeShared<FKSphylElem>();
+		NewCapsule->Center = static_cast<FVector>(AveragePosition(BoneVerts.Positions));
+		NewCapsule->Length = Length;
+		NewCapsule->Radius = Radius * 0.5f;
+		NewCapsule->Rotation = ElemMatrix.Rotator();
+
+		Result.AddDefaulted();
+		Result.Last().GeometryElement = NewCapsule;
+	}
+
+	return Result;
 }
+
+#if WITH_EDITOR
+bool UBoneGeometryGenerator_Capsule::CanDebugDraw() const
+{
+	return true;
+}
+
+bool UBoneGeometryGenerator_Capsule::CanDebugDrawViewMode(const FName& ViewModeName) const
+{
+	return true;
+}
+
+void UBoneGeometryGenerator_Capsule::DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDataflowNode::FDebugDrawParameters& DebugDrawParameters, FRigidAssetBoneSelection Bones) const
+{
+	if(!Bones.Mesh || !Bones.Skeleton || !bDrawVerts)
+	{
+		return;
+	}
+
+	TArray<FTransform> BoneTransforms;
+	const FReferenceSkeleton& RefSkel = Bones.Mesh->GetRefSkeleton();
+	RefSkel.GetBoneAbsoluteTransforms(BoneTransforms);
+
+	int32 BoneColorSeed = 0;
+	for(const FRigidAssetBoneInfo& Bone : Bones.SelectedBones)
+	{
+		if(DrawVertsForBoneName != NAME_None && Bone.Name == DrawVertsForBoneName)
+		{
+			continue;
+		}
+
+		FBoneVertData BoneVerts = GetBoneVertexData(Bone.Name, Bones.Mesh, BaseSettings.SourceLod, BaseSettings.VertexMode);
+
+		DataflowRenderingInterface.SetColor(FLinearColor::MakeRandomSeededColor(BoneColorSeed++));
+		for(const FVector3f& Pos : BoneVerts.Positions)
+		{
+			DataflowRenderingInterface.DrawPoint(BoneTransforms[Bone.Index].TransformPosition(static_cast<FVector>(Pos)));
+		}
+	}
+}
+#endif
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 TArray<UE::Chaos::RigidAsset::FSimpleGeometry> UBoneGeometryGenerator_Convex::Build(FRigidAssetBoneSelection Bones)
 {
-	return {};
+	if(!Bones.Mesh || !Bones.Skeleton)
+	{
+		return {};
+	}
+
+	TArray<UE::Chaos::RigidAsset::FSimpleGeometry> Result;
+
+	for(const FRigidAssetBoneInfo& Bone : Bones.SelectedBones)
+	{
+		FBoneVertData BoneVerts = GetBoneVertexData(Bone.Name, Bones.Mesh, BaseSettings.SourceLod, BaseSettings.VertexMode);
+
+		if(BoneVerts.Positions.Num() == 0)
+		{
+			// No influences, make a small sphere and warn
+			// #TODO pass context through for dataflow warnings
+			Result.AddDefaulted();
+			Result.Last().GeometryElement = MakeShared<FKSphereElem>(5.0f);
+			continue;
+		}
+
+		FBox3f VertBox(BoneVerts.Positions);
+
+		TSharedPtr<FKConvexElem> NewConvex = MakeShared<FKConvexElem>();
+		TArray<Chaos::FConvexBuilder::FVec3Type> InPositions;
+		TArray<Chaos::FConvexBuilder::FPlaneType> Planes;
+		TArray<TArray<int32>> Indices;
+		TArray<Chaos::FConvexBuilder::FVec3Type> ConvexVerts;
+		Chaos::FConvexBuilder::FAABB3Type Aabb;
+
+		InPositions.Reserve(BoneVerts.Positions.Num());
+		for(const FVector3f& Vert : BoneVerts.Positions)
+		{
+			InPositions.Add(Vert);
+		}
+
+		Chaos::FConvexBuilder::Build(InPositions, Planes, Indices, ConvexVerts, Aabb);
+
+		NewConvex->VertexData.Reset(ConvexVerts.Num());
+
+		for(const Chaos::FConvexBuilder::FVec3Type& ConvexVert : ConvexVerts)
+		{
+			NewConvex->VertexData.Add(static_cast<FVector>(ConvexVert));
+		}
+
+		NewConvex->UpdateElemBox();
+
+		Result.AddDefaulted();
+		Result.Last().GeometryElement = NewConvex;
+	}
+
+	return Result;
 }
