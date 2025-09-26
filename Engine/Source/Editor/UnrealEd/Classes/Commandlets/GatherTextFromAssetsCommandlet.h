@@ -81,7 +81,11 @@ class UGatherTextFromAssetsCommandlet : public UGatherTextCommandletBase
 	GENERATED_UCLASS_BODY()
 
 	void StartWorkers(const int32 MinPackagesToUseWorkers);
+	void AssignPackagesToWorkers(TConstArrayView<FGuid> IdleWorkerIds); // Note: You must hold PackagesPendingGatherMutex when calling this function
+	void IngestPackageResultFromWorker(const FGatherTextFromAssetsWorkerMessage_PackageResult& PackageResult, const bool bSendWorkIfIdle = false);
+
 	void ProcessGatherableTextDataArray(const TArray<FGatherableTextData>& GatherableTextDataArray);
+	
 	void CalculateDependenciesForPackagesPendingGather();
 
 public:
@@ -177,11 +181,20 @@ private:
 	TArray<FString> ManifestDependenciesList;
 
 	TArray<FPackagePendingGather> PackagesPendingGather;
+	mutable UE::FMutex PackagesPendingGatherMutex;
 
 	TSet<FName> PackagesWithDuplicateLocalizationIds;
 
 	/** Record of which packages were sent to workers, so that we can re-add them to the main PackagesPendingGather queue if the worker crashes */
 	TMap<FName, FPackagePendingGather> PackagesDistributedToWorkers;
+	mutable UE::FMutex PackagesDistributedToWorkersMutex;
+
+	mutable UE::FMutex GatherManifestHelperMutex;
+
+	/** Stats for the uncached package loading */
+	int32 TotalNumUncachedPackages = 0;
+	std::atomic<int32> NumUncachedPackagesProcessedLocally = 0;
+	std::atomic<int32> NumUncachedPackagesProcessedRemotely = 0;
 
 	/** Number of worker processes to use */
 	int32 NumWorkers = 0;
@@ -347,6 +360,12 @@ public:
 	bool StopWorkers();
 
 	/**
+	 * Does this director have workers?
+	 * @note They may be in any state and not ready to accept work (see GetAvailableWorkerIds).
+	 */
+	bool HasWorkers() const;
+
+	/**
 	 * Tick workers, to detect which have crashed or hung.
 	 */
 	void TickWorkers();
@@ -377,6 +396,25 @@ public:
 	 * @return True if the assignment was possible (the worker exists), false otherwise.
 	 */
 	bool AssignPackageToWorker(const FGuid& WorkerId, const FGatherTextFromAssetsWorkerMessage_PackageRequest& PackageRequest);
+
+	/**
+	 * Set whether or not worker processes are allowed to read the asset registry cache.
+	 */
+	void SetWorkersCanReadAssetRegistryCache(const bool bValue)
+	{
+		bWorkersCanReadAssetRegistryCache = bValue;
+	}
+
+	/**
+	 * Set the handler used to automatically ingest package results as they arrive (from any thread), rather than add them to PackageResults for deferred processing via IngestPackageResult.
+	 * @note The handler may return false if it cannot handle a given result, at which point it will still be added to PackageResults.
+	 */
+	void SetIngestPackageResultHandler(TFunction<bool(const FGatherTextFromAssetsWorkerMessage_PackageResult&)>&& Handler);
+
+	/**
+	 * Clear any currently set handler (@see SetIngestPackageResultHandler).
+	 */
+	void ClearIngestPackageResultHandler();
 
 	/**
 	 * Ingest the next package result received from any worker, if any.
@@ -428,9 +466,15 @@ private:
 	/** The queue of results received from any worker */
 	TMpscQueue<FGatherTextFromAssetsWorkerMessage_PackageResult> PackageResults;
 
+	/** Optional handler that will attempt to process results immediately, rather than add them to PackageResults */
+	TFunction<bool(const FGatherTextFromAssetsWorkerMessage_PackageResult&)> PackageResultHandler;
+
 	/** The queue of packages that failed to be processed due to their worker crashing */
 	TArray<FName> PackagesFromCrashedWorkers;
 
 	/** Holds the messaging endpoint we are sending from */
 	TSharedPtr<FMessageEndpoint> MessageEndpoint;
+
+	/** Are workers allowed to read the asset registry cache? */
+	bool bWorkersCanReadAssetRegistryCache = false;
 };
