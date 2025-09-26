@@ -251,6 +251,7 @@ struct FTSRPassConfig
 	float ShadingRejectionFlickeringFrameRateCap = 60;
 	float ShadingRejectionFlickeringPeriod = 2.0f;
 	float ShadingRejectionFlickeringMaxParallaxVelocity = 10.0f;
+	float ShadingRejectionExposureOffsetFactor = 0.0f;
 
 	bool  ThinGeometryDetectionEnable = false;
 	float ThinGeometryErrorMultiplier = 200.0f;

@@ -11,7 +11,7 @@
 
 
 //------------------------------------------------------- PARAMETERS
-
+float ExposureOffsetFactor;
 Texture2D<tsr_half3> SceneColorTexture;
 RWTexture2DArray<tsr_half> FlickeringLumaOutput;
 
@@ -55,7 +55,7 @@ void MainCS(
 				const uint2 PixelOffset = uint2(x, y) * TILE_SIZE;
 				uint2 InputPixelPos = OutputPixelOrigin + PixelOffset;
 			
-				tsr_half3 LinearColor = ColorArray[x + y * TILE_ROWS];
+				tsr_half3 LinearColor = ColorArray[x + y * TILE_ROWS] * tsr_half(ExposureOffsetFactor);
 				tsr_half3 SMColor = LinearToSMCS(LinearColor);
 				tsr_half SMLuma = dot(SMColor, kMoireSMCSWeights);
 				tsr_half GLuma = SMCSToGCS(SMLuma.rrr).r;
