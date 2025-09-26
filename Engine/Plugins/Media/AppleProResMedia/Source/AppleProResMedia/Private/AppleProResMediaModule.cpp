@@ -33,32 +33,49 @@ DEFINE_LOG_CATEGORY(LogAppleProResMedia);
 
 class FAppleProResMediaModule : public IModuleInterface
 {
+public:
+	bool LoadProResToolbox()
+	{
+#if PLATFORM_WINDOWS
+		if (ProResToolboxLibHandle)
+		{
+			return true;
+		}
+	
+		const FString ProResDllName = TEXT("ProResToolbox.dll");
+
+		// determine directory paths
+
+		TSharedPtr<IPlugin> ThisPlugin = IPluginManager::Get().FindPlugin(TEXT("AppleProResMedia"));
+		if (!ThisPlugin)
+		{
+			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to find the plugin folder for \"%s\". Plug-in will not be fully functional."), *ProResDllName);
+			return false;
+		}
+
+		const FString ProResDllPath = FPaths::Combine(ThisPlugin->GetBaseDir(), TEXT("Binaries"), TEXT("ThirdParty"), TEXT("Win64"));
+		const FString ProResDllFullPath = FPaths::Combine(ProResDllPath, ProResDllName);
+		
+		if (!FPaths::FileExists(ProResDllFullPath))
+		{
+			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to find required library \"%s\". Plug-in will not be fully functional."), *ProResDllFullPath);
+			return false;
+		}
+
+		ProResToolboxLibHandle = FPlatformProcess::GetDllHandle(*ProResDllFullPath);
+		
+		if (ProResToolboxLibHandle == nullptr)
+		{
+			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to load required library \"%s\". Plug-in will not be fully functional."), *ProResDllFullPath);
+			return false;
+		}
+#endif
+		return true;
+	}
+	
 	virtual void StartupModule() override
 	{
 #if PLATFORM_WINDOWS
-		check(LibHandle == nullptr);
-
-		const FString ProResDll = TEXT("ProResToolbox.dll");
-
-		// determine directory paths
-		FString ProResDllPath = FPaths::Combine(IPluginManager::Get().FindPlugin(TEXT("AppleProResMedia"))->GetBaseDir(), TEXT("/Binaries/ThirdParty/Win64"));
-		FPlatformProcess::PushDllDirectory(*ProResDllPath);
-		ProResDllPath = FPaths::Combine(ProResDllPath, ProResDll);
-
-		if (!FPaths::FileExists(ProResDllPath))
-		{
-			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to find the binary folder for the ProRes dll. Plug-in will not be functional."));
-			return;
-		}
-
-		LibHandle = FPlatformProcess::GetDllHandle(*ProResDllPath);
-
-		if (LibHandle == nullptr)
-		{
-			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to load required library %s. Plug-in will not be functional."), *ProResDllPath);
-			return;
-		}
-
 		if (IWmfMediaModule* Module = IWmfMediaModule::Get())
 		{
 			if (Module->IsInitialized())
@@ -98,10 +115,10 @@ class FAppleProResMediaModule : public IModuleInterface
 		}
 #endif //WITH_EDITOR
 
-		if (LibHandle != nullptr)
+		if (ProResToolboxLibHandle != nullptr)
 		{
-			FPlatformProcess::FreeDllHandle(LibHandle);
-			LibHandle = nullptr;
+			FPlatformProcess::FreeDllHandle(ProResToolboxLibHandle);
+			ProResToolboxLibHandle = nullptr;
 		}
 	}
 
@@ -113,12 +130,23 @@ class FAppleProResMediaModule : public IModuleInterface
 
 private:
 
-	static void* LibHandle;
+	static void* ProResToolboxLibHandle;
 };
 
-void* FAppleProResMediaModule::LibHandle = nullptr;
+void* FAppleProResMediaModule::ProResToolboxLibHandle = nullptr;
 
-
+bool UE::AppleProResMedia::LoadProResToolbox()
+{
+#if PLATFORM_WINDOWS
+	if (FAppleProResMediaModule* AppleProResMediaModule = FModuleManager::GetModulePtr<FAppleProResMediaModule>("AppleProResMedia"))
+	{
+		return AppleProResMediaModule->LoadProResToolbox();
+	}
+	return false;
+#else
+	return true;	// There is nothing to do for other platforms
+#endif
+}
 
 IMPLEMENT_MODULE(FAppleProResMediaModule, AppleProResMedia)
 

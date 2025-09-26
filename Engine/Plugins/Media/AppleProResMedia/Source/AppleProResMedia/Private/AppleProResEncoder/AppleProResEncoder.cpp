@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AppleProResEncoder/AppleProResEncoder.h"
-#include "HAL/FileManager.h"
 #include "AppleProResMediaModule.h"
+#include "HAL/FileManager.h"
 #include "ProResToolboxExtension.h"
 
 namespace AppleProRes
@@ -276,6 +276,13 @@ FAppleProResEncoder::~FAppleProResEncoder()
 
 bool FAppleProResEncoder::Initialize()
 {
+	// Manually loading the toolbox library, on demand only.
+	if (!UE::AppleProResMedia::LoadProResToolbox())
+	{
+		UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to initialize ProRes Encoder."));
+		return false;
+	}
+	
 	// Attempt to create the Encoder
 	Encoder = PROpenEncoder(FMath::Max(Options.MaxNumberOfEncodingThreads, 0), /*ThreadStartupCallback*/ nullptr);
 	if (!Encoder)
@@ -601,7 +608,7 @@ bool FAppleProResEncoder::WriteFrame(const FImagePixelData* InPixelData)
 {
 	check(InPixelData);
 
-	if (!ensureMsgf(bInitialized || bFinalized, TEXT("WriteFrame should not be called if not initialized or after finalize! Initialized: %d Finalized: %d"), bInitialized, bFinalized))
+	if (!ensureMsgf(bInitialized && !bFinalized, TEXT("WriteFrame should not be called if not initialized or after finalize! Initialized: %d Finalized: %d"), bInitialized, bFinalized))
 	{
 		return false;
 	}
@@ -734,7 +741,7 @@ bool FAppleProResEncoder::WriteAudioSample(const TArrayView<int16>& InAudioSampl
 		return true;
 	}
 
-	if (!ensureMsgf(bInitialized || bFinalized, TEXT("WriteFrame should not be called if not initialized or after finalize! Initialized: %d Finalized: %d"), bInitialized, bFinalized))
+	if (!ensureMsgf(bInitialized && !bFinalized, TEXT("WriteAudioSample should not be called if not initialized or after finalize! Initialized: %d Finalized: %d"), bInitialized, bFinalized))
 	{
 		return false;
 	}
