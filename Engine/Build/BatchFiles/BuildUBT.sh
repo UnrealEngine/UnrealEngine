@@ -68,12 +68,6 @@ if [ $PERFORM_REBUILD -eq 1 ]; then
   fi
 
   echo "Publishing UnrealBuildTool..."
-  if [ -d ../Binaries/DotNET/UnrealBuildTool ]; then
-    rm -rf ../Binaries/DotNET/UnrealBuildTool >/dev/null
-  fi
-  if [ ! -d ../Binaries/DotNET/UnrealBuildTool ]; then
-    mkdir -p ../Binaries/DotNET/UnrealBuildTool >/dev/null
-  fi
   "$SCRIPT_DIR/DotnetRetry.sh" publish Programs/UnrealBuildTool/UnrealBuildTool.csproj -c Development --output ../Binaries/DotNET/UnrealBuildTool --no-build -v "$MSBuild_Verbosity"
   if [ $? -ne 0 ]; then
     echo "UnrealBuildTool publish failed"

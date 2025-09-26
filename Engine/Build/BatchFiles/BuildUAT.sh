@@ -67,12 +67,6 @@ if [ $PERFORM_REBUILD -eq 1 ]; then
   fi
 
   echo "Publishing AutomationTool..."
-  if [ -d ../Binaries/DotNET/AutomationTool ]; then
-    rm -rf ../Binaries/DotNET/AutomationTool >/dev/null
-  fi
-  if [ ! -d ../Binaries/DotNET/AutomationTool ]; then
-    mkdir -p ../Binaries/DotNET/AutomationTool >/dev/null
-  fi
   "$SCRIPT_DIR/DotnetRetry.sh" publish Programs/AutomationTool/AutomationTool.csproj -c Development --output ../Binaries/DotNET/AutomationTool --no-build -v "$MSBuild_Verbosity"
   if [ $? -ne 0 ]; then
     echo "AutomationTool publish failed"
