@@ -85,7 +85,7 @@ extern UNREALED_API UEditorEngine* GEditor;
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
 static const TCHAR* AutoriggingTransactionContext = TEXT("AutoriggingTransaction");
-
+static constexpr bool bOutfitResizingRequiresNormals = false;
 
 namespace UE::MetaHuman
 {
@@ -1364,6 +1364,15 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 	UObject* InOuterForGeneratedAssets,
 	FMetaHumanCharacterGeneratedAssets& OutGeneratedAssets)
 {
+	return TryGenerateCharacterAssets(InCharacter, InOuterForGeneratedAssets, FMetaHumanCharacterGeneratedAssetOptions(), OutGeneratedAssets);
+}
+
+bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
+	TNotNull<const UMetaHumanCharacter*> InCharacter,
+	UObject* InOuterForGeneratedAssets,
+	const FMetaHumanCharacterGeneratedAssetOptions& InOptions,
+	FMetaHumanCharacterGeneratedAssets& OutGeneratedAssets)
+{
 	if (!InOuterForGeneratedAssets)
 	{
 		InOuterForGeneratedAssets = GetTransientPackage();
@@ -1398,19 +1407,6 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 
 	OutGeneratedAssets.PhysicsAsset = CreatePhysicsAssetForCharacter(InCharacter, InOuterForGeneratedAssets, CharacterData->BodyState);
 	OutGeneratedAssets.Metadata.Emplace(OutGeneratedAssets.PhysicsAsset, TEXT("Body"), FString::Format(TEXT("PHYS_{0}"), { InCharacter->GetName() }));
-
-	// Generate measurements using the model
-	{
-		// Cast to shared ref, as these should always be valid
-		TSharedRef<IDNAReader> FaceDNA = UE::MetaHuman::GetDNAReader(CharacterData->FaceMesh).ToSharedRef();
-		TSharedRef<IDNAReader> BodyDNA = UE::MetaHuman::GetDNAReader(CharacterData->BodyMesh).ToSharedRef();
-
-		CharacterData->BodyState->GetMeasurementsForFaceAndBody(
-			FaceDNA,
-			BodyDNA,
-			OutGeneratedAssets.BodyMeasurements
-		);
-	}
 
 	// Face and body textures and materials
 	{
@@ -1532,6 +1528,21 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 		}
 	}
 
+	if (InOptions.bGenerateMergedHeadAndBodyMesh)
+	{
+		OutGeneratedAssets.MergedHeadAndBodyMesh = FMetaHumanCharacterEditorBuild::MergeHeadAndBody_CreateTransient(
+			CharacterData->FaceMesh,
+			CharacterData->BodyMesh,
+			InOuterForGeneratedAssets,
+			ELodUpdateOption::All
+		);
+
+		if (OutGeneratedAssets.MergedHeadAndBodyMesh)
+		{
+			OutGeneratedAssets.Metadata.Emplace(OutGeneratedAssets.MergedHeadAndBodyMesh, TEXT("Body"), TEXT("SKM_MergedHeadAndBody"));
+		}
+	}
+
 	// Clear the transient flag from all generated objects, and move them into the designated outer, 
 	// so that they can be saved.
 	for (FMetaHumanGeneratedAssetMetadata& Metadata : OutGeneratedAssets.Metadata)
@@ -1553,6 +1564,36 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 	OutGeneratedAssets.PhysicsAsset->SetPreviewMesh(OutGeneratedAssets.BodyMesh);
 	OutGeneratedAssets.BodyMesh->SetPhysicsAsset(OutGeneratedAssets.PhysicsAsset);
 
+	if (InOptions.bGenerateBodyMeasurements)
+	{
+		// Generate measurements using the model
+		{
+			// Cast to shared ref, as these should always be valid
+			TSharedRef<IDNAReader> FaceDNAReader = UE::MetaHuman::GetDNAReader(CharacterData->FaceMesh).ToSharedRef();
+			TSharedRef<IDNAReader> BodyDNAReader = UE::MetaHuman::GetDNAReader(CharacterData->BodyMesh).ToSharedRef();
+
+			CharacterData->BodyState->GetMeasurementsForFaceAndBody(
+				FaceDNAReader,
+				BodyDNAReader,
+				OutGeneratedAssets.BodyMeasurements
+			);
+		}
+
+		// If we're also producing a merged mesh, attach the measurements to the mesh
+		if (OutGeneratedAssets.MergedHeadAndBodyMesh)
+		{
+			UChaosOutfitAssetBodyUserData* BodyUserData = OutGeneratedAssets.MergedHeadAndBodyMesh->GetAssetUserData<UChaosOutfitAssetBodyUserData>();
+
+			if (!BodyUserData)
+			{
+				BodyUserData = NewObject<UChaosOutfitAssetBodyUserData>(OutGeneratedAssets.MergedHeadAndBodyMesh);
+				OutGeneratedAssets.MergedHeadAndBodyMesh->AddAssetUserData(BodyUserData);
+			}
+
+			BodyUserData->Measurements = OutGeneratedAssets.BodyMeasurements;
+		}
+	}
+
 	return true;
 }
 
@@ -1560,6 +1601,16 @@ bool UMetaHumanCharacterEditorSubsystem::TryGetCharacterPreviewAssets(
 	TNotNull<const UMetaHumanCharacter*> InCharacter,
 	FMetaHumanCharacterPreviewAssets& OutPreviewAssets)
 {
+	return TryGetCharacterPreviewAssets(InCharacter, FMetaHumanCharacterPreviewAssetOptions(), OutPreviewAssets);
+}
+
+bool UMetaHumanCharacterEditorSubsystem::TryGetCharacterPreviewAssets(
+	TNotNull<const UMetaHumanCharacter*> InCharacter,
+	const FMetaHumanCharacterPreviewAssetOptions& InOptions,
+	FMetaHumanCharacterPreviewAssets& OutPreviewAssets)
+{
+	OutPreviewAssets = FMetaHumanCharacterPreviewAssets();
+
 	TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InCharacter);
 	if (!CharacterDataPtr)
 	{
@@ -1571,22 +1622,62 @@ bool UMetaHumanCharacterEditorSubsystem::TryGetCharacterPreviewAssets(
 	OutPreviewAssets.FaceMesh = CharacterData->FaceMesh;
 	OutPreviewAssets.BodyMesh = CharacterData->BodyMesh;
 
-	// Generate measurements using the model
+	if (InOptions.bGenerateMergedHeadAndBodyMesh)
 	{
-		const double Start = FPlatformTime::Seconds();
+		if (InCharacter->HasFaceDNA())
+		{
+			OutPreviewAssets.MergedHeadAndBodyMesh = FMetaHumanCharacterEditorBuild::MergeHeadAndBody_CreateTransient(
+					CharacterData->FaceMesh,
+					CharacterData->BodyMesh,
+					GetTransientPackage(),
+					ELodUpdateOption::All
+				);
+		}
+		else
+		{
+			if (!CharacterData->PreviewMergedHeadAndBody)
+			{
+				CharacterData->PreviewMergedHeadAndBody = FMetaHumanCharacterEditorBuild::MergeHeadAndBody_CreateTransient(
+					CharacterData->FaceMesh,
+					CharacterData->BodyMesh,
+					GetTransientPackage(),
+					ELodUpdateOption::LOD0Only,
+					&CharacterData->PreviewMergedMeshMapping
+				);
+			}
 
-		// Cast to shared ref, as these should always be valid
-		TSharedRef<IDNAReader> FaceDNA = UE::MetaHuman::GetDNAReader(CharacterData->FaceMesh).ToSharedRef();
-		TSharedRef<IDNAReader> BodyDNA = UE::MetaHuman::GetDNAReader(CharacterData->BodyMesh).ToSharedRef();
+			OutPreviewAssets.MergedHeadAndBodyMesh = CharacterData->PreviewMergedHeadAndBody;
+		}
+	}
 
-		CharacterData->BodyState->GetMeasurementsForFaceAndBody(
-			FaceDNA,
-			BodyDNA,
-			OutPreviewAssets.BodyMeasurements
-		);
+	if (InOptions.bGenerateBodyMeasurements)
+	{
+		// Generate measurements using the model
+		{
+			// Cast to shared ref, as these should always be valid
+			TSharedRef<IDNAReader> FaceDNAReader = UE::MetaHuman::GetDNAReader(CharacterData->FaceMesh).ToSharedRef();
+			TSharedRef<IDNAReader> BodyDNAReader = UE::MetaHuman::GetDNAReader(CharacterData->BodyMesh).ToSharedRef();
 
-		const double End = FPlatformTime::Seconds();
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Log, "Time to read character preview assets = {Time}", End - Start);
+			CharacterData->BodyState->GetMeasurementsForFaceAndBody(
+				FaceDNAReader,
+				BodyDNAReader,
+				OutPreviewAssets.BodyMeasurements
+			);
+		}
+
+		// If we're also producing a merged mesh, attach the measurements to the mesh
+		if (OutPreviewAssets.MergedHeadAndBodyMesh)
+		{
+			UChaosOutfitAssetBodyUserData* BodyUserData = OutPreviewAssets.MergedHeadAndBodyMesh->GetAssetUserData<UChaosOutfitAssetBodyUserData>();
+
+			if (!BodyUserData)
+			{
+				BodyUserData = NewObject<UChaosOutfitAssetBodyUserData>(OutPreviewAssets.MergedHeadAndBodyMesh);
+				OutPreviewAssets.MergedHeadAndBodyMesh->AddAssetUserData(BodyUserData);
+			}
+
+			BodyUserData->Measurements = OutPreviewAssets.BodyMeasurements;
+		}
 	}
 
 	return true;
@@ -3910,7 +4001,10 @@ void UMetaHumanCharacterEditorSubsystem::UpdateFaceMeshInternal(
 		*InCharacterData->FaceState,
 		*InCharacterData->FaceDnaToSkelMeshMap,
 		InUpdateOption,
-		EVertexPositionsAndNormals::Both);
+		EVertexPositionsAndNormals::Both,
+		InCharacterData->PreviewMergedHeadAndBody,
+		&InCharacterData->PreviewMergedMeshMapping,
+		bOutfitResizingRequiresNormals);
 
 	const bool bRebuildTangents = true;
 	USkelMeshDNAUtils::RebuildRenderData_VertexPosition(InCharacterData->FaceMesh, bRebuildTangents);
@@ -4130,13 +4224,7 @@ void UMetaHumanCharacterEditorSubsystem::CommitBodyState(TNotNull<UMetaHumanChar
 	// so that the outfit is refitted to the new body shape
 	if (UMetaHumanCharacterEditorSubsystem::IsCharacterOutfitSelected(InCharacter))
 	{
-		FScopedSlowTask RefitClothingSlowTask{ 2.0f, LOCTEXT("RefitClothingSlowTask", "Fitting outfit to body mesh") };
-
-		// Outfit refit requires a full body skel mesh update
-		ApplyBodyState(InCharacter, InState, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
-
-		RefitClothingSlowTask.EnterProgressFrame();
-
+		ApplyBodyState(InCharacter, InState, InUpdateMode);
 		RunCharacterEditorPipelineForPreview(InCharacter);
 	}
 	else
@@ -4662,7 +4750,10 @@ void UMetaHumanCharacterEditorSubsystem::UpdateBodyMeshInternal(
 		*InCharacterData->BodyState,
 		*InCharacterData->BodyDnaToSkelMeshMap,
 		InUpdateOption,
-		EVertexPositionsAndNormals::Both);
+		EVertexPositionsAndNormals::Both,
+		InCharacterData->PreviewMergedHeadAndBody,
+		&InCharacterData->PreviewMergedMeshMapping,
+		bOutfitResizingRequiresNormals);
 
 	const bool bRebuildTangents = true;
 	USkelMeshDNAUtils::RebuildRenderData_VertexPosition(InCharacterData->BodyMesh, bRebuildTangents);

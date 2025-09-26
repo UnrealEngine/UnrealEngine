@@ -22,8 +22,6 @@ struct FCharacterPipelineData
 	UPROPERTY()
 	TObjectPtr<USkeletalMesh> BodyMesh;
 
-	TMap<FString, float> BodyMeasurements;
-
 	UPROPERTY()
 	FMetaHumanCharacterGeneratedAssets GeneratedAssets;
 	bool bIsGeneratedAssetsValid = false;
@@ -52,7 +50,7 @@ struct FCharacterPipelineData
 	UPROPERTY()
 	TObjectPtr<USkeletalMesh> MergedHeadAndBody;
 
-	bool bSkipTransferSkinWeights = false;
+	bool bTransferSkinWeights = true;
 	bool bStripSimMesh = false;
 };
 
