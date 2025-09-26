@@ -21,8 +21,8 @@ static TAutoConsoleVariable<int32> CVarHeterogeneousVolumes(
 
 static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesShadows(
 	TEXT("r.HeterogeneousVolumes.Shadows"),
-	0,
-	TEXT("Enables heterogeneous volume-casting shadows (default = 0)"),
+	1,
+	TEXT("Enables heterogeneous volume-casting shadows (default = 1)"),
 	ECVF_RenderThreadSafe
 );
 
