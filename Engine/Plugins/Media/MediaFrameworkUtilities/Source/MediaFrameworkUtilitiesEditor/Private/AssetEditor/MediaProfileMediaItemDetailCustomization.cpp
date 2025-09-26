@@ -7,6 +7,7 @@
 #include "IStructureDataProvider.h"
 #include "MediaFrameworkWorldSettingsAssetUserData.h"
 #include "Algo/Count.h"
+#include "Profile/MediaProfilePlaybackManager.h"
 #include "UI/MediaFrameworkUtilitiesEditorStyle.h"
 
 #define LOCTEXT_NAMESPACE "FMediaProfileMediaItemDetailCustomization"
@@ -639,7 +640,7 @@ void FMediaProfileMediaOutputDetailCustomization::SetMediaObject(UMediaOutput* I
 		Index = Cast<UDummyMediaOutput>(InOriginalMediaObject)->MediaProfileIndex;
 	}
 
-	PinnedMediaProfileEditor->StopCapturingMediaOutput(InOriginalMediaObject);
+	PinnedMediaProfile->GetPlaybackManager()->CloseOutputFromIndex(Index);
 	
 	UMediaFrameworkWorldSettingsAssetUserData* CaptureSettings = FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings();
 	if (!CaptureSettings)
@@ -715,6 +716,12 @@ void FMediaProfileMediaOutputDetailCustomization::OnCaptureMethodChanged()
 		return;
 	}
 
+	TStrongObjectPtr<UMediaProfile> PinnedMediaProfile = MediaProfile.Pin();
+	if (!PinnedMediaProfile.IsValid())
+	{
+		return;
+	}
+	
 	TArray<TWeakObjectPtr<UObject>> Objects;
 	CachedDetailBuilder.Pin()->GetObjectsBeingCustomized(Objects);
 
@@ -737,7 +744,7 @@ void FMediaProfileMediaOutputDetailCustomization::OnCaptureMethodChanged()
 		}
 
 		UMediaOutput* MediaOutput = Cast<UMediaOutput>(PinnedObject.Get());
-		PinnedMediaProfileEditor->StopCapturingMediaOutput(MediaOutput);
+		PinnedMediaProfile->GetPlaybackManager()->CloseOutput(MediaOutput);
 		PinnedMediaProfileEditor->GetOnCaptureMethodChanged().Broadcast(MediaOutput);
 	}
 	
