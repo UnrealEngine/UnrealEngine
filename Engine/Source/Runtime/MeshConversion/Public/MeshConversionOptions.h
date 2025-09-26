@@ -33,6 +33,9 @@ public:
 	/** Should the mesh be put back in the original non-manifold state, if the information is present */
 	bool bConvertBackToNonManifold = false;
 
+	/** Should normal seams be tagged as hard edges in the mesh description */
+	bool bSetHardEdgesFromNormalSeams = true;
+
 	//
 	// utility functions for common configuration cases
 	//
