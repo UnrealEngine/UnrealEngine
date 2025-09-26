@@ -3,8 +3,8 @@
 #pragma once
 
 #include "Playable/AvaPlayable.h"
+#include "Playback/AvaPlaybackMessages.h"
 #include "Playback/Transition/AvaPlaybackTransition.h"
-#include "UObject/Object.h"
 #include "AvaPlaybackServerTransition.generated.h"
 
 class FAvaPlaybackInstance;
@@ -86,6 +86,8 @@ protected:
 	bool AddPlaybackInstance(const TSharedPtr<FAvaPlaybackInstance>& InPlaybackInstance, TArray<TWeakPtr<FAvaPlaybackInstance>>& OutPlaybackInstancesWeak);	
 	void UpdateChannelName(const FAvaPlaybackInstance* InPlaybackInstance);
 
+	void SendFinishTransitionEvent(FAvaPlaybackServer& InPlaybackServer, EAvaPlayableTransitionEventFlags InTransitionFlags);
+
 protected:
 	TWeakPtr<FAvaPlaybackServer> PlaybackServerWeak;
 	
@@ -109,9 +111,12 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UAvaPlayableTransition> PlayableTransition;
 
+	/** Keep track of all instance event entries so we can all send them in a single message to ensure order. */
+	TArray<FAvaPlaybackTransitionEventEntry> InstanceEventEntries;
+
 	/** Re-entry guard for stop() function. */
 	bool bIsStopping = false;
 
-	/** Indicate if the "finish" event has been sent. There is 2 possible paths to send the finish event but we only want to send once. */
+	/** Indicate if the "finish" event has been sent. There is 2 possible paths to send the finish event, but we only want to send once. */
 	bool bIsFinishedSent = false;
 };

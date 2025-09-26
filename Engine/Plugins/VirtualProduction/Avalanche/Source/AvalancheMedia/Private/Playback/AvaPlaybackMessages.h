@@ -512,6 +512,37 @@ struct FAvaPlaybackTransitionStopRequest : public FAvaPlaybackClientMessageBase
 	bool bUnloadDiscardedInstances = false;
 };
 
+/**
+ * Defines a single transition event entry.
+ * This is the payload for the transition events messages.
+ */
+USTRUCT()
+struct FAvaPlaybackTransitionEventEntry
+{
+	GENERATED_BODY()
+	
+	UPROPERTY()
+	FGuid InstanceId;
+
+	UPROPERTY()
+	uint8 EventFlags = static_cast<uint8>(EAvaPlayableTransitionEventFlags::None);
+
+	FAvaPlaybackTransitionEventEntry() = default;
+	
+	FAvaPlaybackTransitionEventEntry(const FGuid& InInstanceId, EAvaPlayableTransitionEventFlags InFlags)
+		: InstanceId(InInstanceId)
+		, EventFlags(static_cast<uint8>(InFlags))
+	{
+	}
+
+	// Because the enum is used as flags, we need to convert to uint8 manually. (Can't use TEnumAsByte for this apparently.)
+	EAvaPlayableTransitionEventFlags GetEventFlags() const { return static_cast<EAvaPlayableTransitionEventFlags>(EventFlags);}
+	void SetEventFlags(EAvaPlayableTransitionEventFlags InFlags) { EventFlags = static_cast<uint8>(InFlags);}
+};
+
+/**
+ * Single entry transition event message.
+ */
 USTRUCT()
 struct FAvaPlaybackTransitionEvent : public FAvaPlaybackServerMessageBase
 {
@@ -522,19 +553,34 @@ struct FAvaPlaybackTransitionEvent : public FAvaPlaybackServerMessageBase
 
 	UPROPERTY()
 	FGuid TransitionId;
-	
-	UPROPERTY()
-	FGuid InstanceId;
 
 	UPROPERTY()
-	uint8 EventFlags = static_cast<uint8>(EAvaPlayableTransitionEventFlags::None);
+	FAvaPlaybackTransitionEventEntry Entry;
 
 	UPROPERTY()
 	int32 FrameNumber = 0;
+};
 
-	// Because the enum is used as flags, we need to convert to uint8 manually. (Can't use TEnumAsByte for this apparently.)
-	EAvaPlayableTransitionEventFlags GetEventFlags() const { return static_cast<EAvaPlayableTransitionEventFlags>(EventFlags);}
-	void SetEventFlags(EAvaPlayableTransitionEventFlags InFlags) { EventFlags = static_cast<uint8>(InFlags);}
+/**
+ * Multi-entries transition event message.
+ * We use this to group the events in a one message to ensure correct order on reception.
+ */
+USTRUCT()
+struct FAvaPlaybackTransitionEventMulti : public FAvaPlaybackServerMessageBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FString ChannelName;
+
+	UPROPERTY()
+	FGuid TransitionId;
+	
+	UPROPERTY()
+	TArray<FAvaPlaybackTransitionEventEntry> Entries;
+
+	UPROPERTY()
+	int32 FrameNumber = 0;
 };
 
 class UMediaOutput;

@@ -448,16 +448,31 @@ bool FAvaPlaybackServer::RemovePlaybackInstanceTransition(const FGuid& InTransit
 }
 
 void FAvaPlaybackServer::SendPlayableTransitionEvent(
-	const FGuid& InTransitionId, const FGuid& InInstanceId, EAvaPlayableTransitionEventFlags InFlags,
+	const FGuid& InTransitionId, const FAvaPlaybackTransitionEventEntry& InEntry,
 	const FName& InChannelName, const FString& InClientName)
 {
 	FAvaPlaybackTransitionEvent* Message = FMessageEndpoint::MakeMessage<FAvaPlaybackTransitionEvent>();
 	Message->ChannelName = InChannelName.ToString();
 	Message->TransitionId = InTransitionId;
-	Message->InstanceId = InInstanceId;
+	Message->Entry = InEntry;
 	Message->FrameNumber = GFrameNumber;
-	Message->SetEventFlags(InFlags);
-	SendResponse(Message, GetClientAddressSafe(InClientName));
+
+	// Transition events are sent reliably to avoid transitions getting stuck.
+	SendResponse(Message, GetClientAddressSafe(InClientName), EMessageFlags::Reliable);
+}
+
+void FAvaPlaybackServer::SendPlayableTransitionEventMulti(
+	const FGuid& InTransitionId, TArray<FAvaPlaybackTransitionEventEntry>&& InEntries,
+	const FName& InChannelName, const FString& InClientName)
+{
+	FAvaPlaybackTransitionEventMulti* Message = FMessageEndpoint::MakeMessage<FAvaPlaybackTransitionEventMulti>();
+	Message->ChannelName = InChannelName.ToString();
+	Message->TransitionId = InTransitionId;
+	Message->Entries = MoveTemp(InEntries);
+	Message->FrameNumber = GFrameNumber;
+
+	// Transition events are sent reliably to avoid transitions getting stuck.
+	SendResponse(Message, GetClientAddressSafe(InClientName), EMessageFlags::Reliable);
 }
 
 void FAvaPlaybackServer::HandlePlaybackPing(const FAvaPlaybackPing& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext)
@@ -700,6 +715,8 @@ void FAvaPlaybackServer::HandlePlayableTransitionStartRequest(const FAvaPlayback
 		}
 		else
 		{
+			// TODO: have a time out on this.
+			// Avoid having a transition be stuck because it is waiting on an instance that will never come.
 			Transition->AddPendingPlayingInstanceId(PlayingInstanceId);	// Will be resolved later.
 
 			UE_LOG(LogAvaPlaybackServer, Warning,
@@ -736,6 +753,15 @@ void FAvaPlaybackServer::HandlePlayableTransitionStopRequest(const FAvaPlaybackT
 		UE_LOG(LogAvaPlaybackServer, Error, 
 			TEXT("Stopping Transition \"%s\" failed because transition collection is not available."), *InMessage.TransitionId.ToString());
 		// todo: should reply with an error message to client. (need a request id)
+		return;
+	}
+
+	static FString None = TEXT("None");
+
+	// Stop all transitions.
+	if (!InMessage.TransitionId.IsValid() && InMessage.ChannelName.Equals(None))
+	{
+		PlaybackInstanceTransitions->Transitions.GetKeys(PlaybackInstanceTransitions->MarkedForStopAndDiscard);
 		return;
 	}
 	

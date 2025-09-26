@@ -134,7 +134,8 @@ void FAvaPlaybackClient::Init()
 		.Handling<FAvaPlaybackStatus>(this, &FAvaPlaybackClient::HandlePlaybackStatusMessage)
 		.Handling<FAvaPlaybackStatuses>(this, &FAvaPlaybackClient::HandlePlaybackStatusesMessage)
 		.Handling<FAvaPlaybackSequenceEvent>(this, &FAvaPlaybackClient::HandlePlaybackSequenceEventMessage)
-		.Handling<FAvaPlaybackTransitionEvent>(this, &FAvaPlaybackClient::HandlePlaybackTransitionEventMessage);
+		.Handling<FAvaPlaybackTransitionEvent>(this, &FAvaPlaybackClient::HandlePlaybackTransitionEventMessage)
+		.Handling<FAvaPlaybackTransitionEventMulti>(this, &FAvaPlaybackClient::HandlePlaybackTransitionEventMultiMessage);
 	
 	if (MessageEndpoint.IsValid())
 	{
@@ -1167,16 +1168,25 @@ void FAvaPlaybackClient::HandlePlaybackStatus(FServerInfo& InServerInfo,
 	{
 		PrevPlaybackStatus = EAvaPlaybackStatus::Unknown;
 	}
-	
-	InServerInfo.SetInstanceStatus(InChannelName, InInstanceId, InAssetPath, InStatus);
-	
-	if (bInValidUserData)
-	{
-		InServerInfo.SetInstanceUserData(InChannelName, InInstanceId, InAssetPath, InUserData);
 
-		UE_LOG(LogAvaPlaybackClient, Verbose,
-		   TEXT("%s Received Remote Playback \"%s\" (id:%s) from \"%s\" (%s) User Data: %s."),
-		   *GetBriefFrameInfo(), *InAssetPath.GetAssetName(), *InInstanceId.ToString(), *InServerInfo.ServerName, *InChannelName, *InUserData);
+	if (InStatus == EAvaPlaybackStatus::Available && InInstanceId.IsValid())
+	{
+		// We need to clear the playback status cache when an actual instance returns to "available".
+		// This prevents the cache from accumulating an ever-growing list of stale instance statuses.
+		InServerInfo.RemoveInstanceInfo(InChannelName, InInstanceId, InAssetPath);
+	}
+	else
+	{
+		InServerInfo.SetInstanceStatus(InChannelName, InInstanceId, InAssetPath, InStatus);
+	
+		if (bInValidUserData)
+		{
+			InServerInfo.SetInstanceUserData(InChannelName, InInstanceId, InAssetPath, InUserData);
+
+			UE_LOG(LogAvaPlaybackClient, Verbose,
+			   TEXT("%s Received Remote Playback \"%s\" (id:%s) from \"%s\" (%s) User Data: %s."),
+			   *GetBriefFrameInfo(), *InAssetPath.GetAssetName(), *InInstanceId.ToString(), *InServerInfo.ServerName, *InChannelName, *InUserData);
+		}
 	}
 
 	// Clear the pending request (if any).
@@ -1248,13 +1258,31 @@ void FAvaPlaybackClient::HandlePlaybackTransitionEventMessage(const FAvaPlayback
 	const FPlaybackTransitionEventArgs Args =
 	{
 		InMessage.TransitionId,
-		InMessage.InstanceId,
+		InMessage.Entry.InstanceId,
 		InMessage.ChannelName,
 		InMessage.ServerName,
-		InMessage.GetEventFlags(),
+		InMessage.Entry.GetEventFlags(),
 		InMessage.FrameNumber
 	};
 	GetOnPlaybackTransitionEvent().Broadcast(*this, Args);
+}
+
+void FAvaPlaybackClient::HandlePlaybackTransitionEventMultiMessage(const FAvaPlaybackTransitionEventMulti& InMessage, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& InContext)
+{
+	using namespace UE::AvaPlaybackClient::Delegates;
+	for (const FAvaPlaybackTransitionEventEntry& Entry : InMessage.Entries)
+	{
+		const FPlaybackTransitionEventArgs Args =
+		{
+			InMessage.TransitionId,
+			Entry.InstanceId,
+			InMessage.ChannelName,
+			InMessage.ServerName,
+			Entry.GetEventFlags(),
+			InMessage.FrameNumber
+		};
+		GetOnPlaybackTransitionEvent().Broadcast(*this, Args);
+	}
 }
 
 void FAvaPlaybackClient::RegisterCommands()

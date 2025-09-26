@@ -58,6 +58,29 @@ protected:
 	bool IsPlayableMarkedForStopOnAllServers(const FGuid& InInstanceId) const;
 	
 	FString GetInstanceName() const;
+
+	/** Mark the given events as broadcast for the given instance. */
+	void MarkEventsBroadcast(const FGuid& InInstanceId, EAvaPlayableTransitionEventFlags InFlags)
+	{
+		if (EAvaPlayableTransitionEventFlags* Flags = InstanceBroadcastEvent.Find(InInstanceId))
+		{
+			*Flags |= InFlags;
+		}
+		else
+		{
+			InstanceBroadcastEvent.Add(InInstanceId, InFlags);
+		}
+	}
+
+	/** Returns true if the given events where marked as broadcast for the given instance. */
+	bool HasEventBeenBroadcast(const FGuid& InInstanceId, EAvaPlayableTransitionEventFlags InFlags) const
+	{
+		if (const EAvaPlayableTransitionEventFlags* Flags = InstanceBroadcastEvent.Find(InInstanceId))
+		{
+			return EnumHasAllFlags(*Flags, InFlags);
+		}
+		return false;
+	}
 	
 protected:
 	FName ChannelName;
@@ -75,4 +98,7 @@ protected:
 	};
 	
 	TMap<FString, FRemoteStatusInfo> RemoteStatusPerServer;
+
+	// Keep track of the events that where locally broadcast to avoid sending them more than once.
+	TMap<FGuid, EAvaPlayableTransitionEventFlags> InstanceBroadcastEvent;
 };

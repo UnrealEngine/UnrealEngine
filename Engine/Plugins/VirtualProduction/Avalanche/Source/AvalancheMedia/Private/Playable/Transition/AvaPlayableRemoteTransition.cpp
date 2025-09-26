@@ -181,13 +181,26 @@ void UAvaPlayableRemoteTransition::HandlePlaybackTransitionEvent(IAvaPlaybackCli
 			// We only propagate the stop event if all forked channels have stopped.
 			if (bIsStopPlayableEvent)
 			{
+				UE_LOG(LogAvaPlayable, Verbose,
+					TEXT("%s Remote Playable Transition \"%s\": Marking playable instance Id \"%s\" for stop on server \"%s\"."),
+					*GetBriefFrameInfo(), *GetInstanceName(), *InArgs.InstanceId.ToString(), *InArgs.ServerName);
+
 				MarkPlayableForStop(InArgs.ServerName, InArgs.InstanceId);
 			}
 
 			// Relay locally through playable event.
 			if (!bIsStopPlayableEvent || IsPlayableMarkedForStopOnAllServers(InArgs.InstanceId))
 			{
-				UAvaPlayable::OnTransitionEvent().Broadcast(Playable, this, InArgs.EventFlags);
+				// Prevent locally broadcasting the instance event more than once.
+				if (!HasEventBeenBroadcast(InArgs.InstanceId, InArgs.EventFlags))
+				{
+					UE_LOG(LogAvaPlayable, Verbose,
+						TEXT("%s Remote Playable Transition \"%s\": Playable instance Id \"%s\" was marked for stop on all servers. Broadcasting locally."),
+						*GetBriefFrameInfo(), *GetInstanceName(), *InArgs.InstanceId.ToString());
+
+					UAvaPlayable::OnTransitionEvent().Broadcast(Playable, this, InArgs.EventFlags);
+					MarkEventsBroadcast(InArgs.InstanceId, InArgs.EventFlags);
+				}
 			}
 		}
 		else
@@ -203,6 +216,10 @@ void UAvaPlayableRemoteTransition::HandlePlaybackTransitionEvent(IAvaPlaybackCli
 		// Only propagate "finish" event when all remote transitions are finished.
 		if ((bIsTransitionFinishedEvent && IsTransitionFinishedOnAllServers()) || bIsTransitionStartingEvent)
 		{
+			UE_LOG(LogAvaPlayable, Verbose,
+				TEXT("%s Remote Playable Transition \"%s\": Finish event received from on all servers. Broadcasting locally."),
+				*GetBriefFrameInfo(), *GetInstanceName());
+
 			UAvaPlayable::OnTransitionEvent().Broadcast(nullptr, this, InArgs.EventFlags);
 		}
 	}

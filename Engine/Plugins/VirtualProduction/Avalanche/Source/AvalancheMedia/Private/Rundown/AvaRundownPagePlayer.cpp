@@ -403,12 +403,17 @@ void UAvaRundownPagePlayer::HandleOnPlayableSequenceEvent(UAvaPlayable* InPlayab
 		using namespace UE::AvaPlayback::Utils;
 		if (InEventType == EAvaPlayableSequenceEventType::Started)
 		{
-			UE_LOG(LogAvaRundown, Verbose, TEXT("%s Rundown Page %d: Sequence Started \"%s\"."), *GetBriefFrameInfo(), PageId, *InSequenceLabel.ToString());
+			UE_LOG(LogAvaRundown, Verbose,
+				TEXT("%s Rundown Page %d (playable %s): Sequence Started \"%s\"."),
+				*GetBriefFrameInfo(), PageId, *InPlayable->GetInstanceId().ToString(), *InSequenceLabel.ToString());
 		}
 
 		if (InEventType == EAvaPlayableSequenceEventType::Finished)
 		{
-			UE_LOG(LogAvaRundown, Verbose, TEXT("%s Rundown Page %d: Sequence Finished \"%s\"."), *GetBriefFrameInfo(), PageId, *InSequenceLabel.ToString());
+			UE_LOG(LogAvaRundown, Verbose,
+				TEXT("%s Rundown Page %d (playable %s): Sequence Finished \"%s\"."),
+				*GetBriefFrameInfo(), PageId, *InPlayable->GetInstanceId().ToString(), *InSequenceLabel.ToString());
+
 			RundownWeak->NotifyPageSequenceFinished(PageId);
 		}
 	}
