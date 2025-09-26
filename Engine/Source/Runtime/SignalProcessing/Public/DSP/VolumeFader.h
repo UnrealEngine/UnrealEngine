@@ -128,7 +128,7 @@ namespace Audio
 
 	private:
 		/** Converts value to final resulting volume */
-		static float AlphaToVolume(float InAlpha, EFaderCurve InCurve);
+		static float AlphaToVolume(float InAlpha, EFaderCurve InCurve, float InStartingValue, float InTarget);
 
 		/** Current value used to linear interpolate over update delta
 		  * (Normalized value for non-log, -80dB to 0dB for log)
@@ -151,5 +151,8 @@ namespace Audio
 
 		/** Audio fader curve to use */
 		EFaderCurve FadeCurve;
+
+		/** Initial value from the start of the fade */
+		float StartingValue;
 	};
 } // namespace Audio
