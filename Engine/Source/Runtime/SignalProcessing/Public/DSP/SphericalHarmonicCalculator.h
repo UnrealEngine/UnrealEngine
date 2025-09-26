@@ -36,7 +36,6 @@ public:
 	static void AdjustUESphericalCoordinatesForAmbisonics(UE::Math::TVector2<T>& InOutVector)
 	{
 		InOutVector.X = -(InOutVector.X - HALF_PI);
-		//InOutVector.Y *= -1.0f;
 		Swap(InOutVector.X,InOutVector.Y);
 	}
 	
