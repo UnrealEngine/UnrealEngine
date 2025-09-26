@@ -375,30 +375,53 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 			},
 		0);
 	
-	CacheDynamicMeshSkeletonStatusWatcher.Initialize(
+	SkeletonTreeHostStateWatcher.Initialize(
 		[this]()
 			{
-				if (GetCurrentEditingCache())
-				{
-					return GetCurrentEditingCache()->IsDynamicMeshSkeletonEnabled();
-				}
-				return false;
+				FSkeletonTreeHostState State;
+				State.bEnableDynamicMeshSkeleton = GetCurrentEditingCache() ? GetCurrentEditingCache()->IsDynamicMeshSkeletonEnabled() : false;
+				State.bIsUsingToolSkeletonWidget = bIsUsingToolSkeletonWidget;
+				State.bActiveToolModifiesSkeleton = bActiveToolModifiesSkeleton;
+				return State;
 			},
-		[this](bool bEnableDynamicMeshSkeleton)
+		[this](const FSkeletonTreeHostState& State)
 			{
 				if (TypedToolkit.IsValid())
 				{
-					if (bEnableDynamicMeshSkeleton)
+					if (State.bActiveToolModifiesSkeleton)
 					{
-						TypedToolkit.Pin()->ShowDynamicMeshSkeletonTree();
+						TypedToolkit.Pin()->DisableEditingCacheSkeletonCommands();
 					}
 					else
 					{
-						TypedToolkit.Pin()->ShowSkeletalMeshSkeletonTree();
+						if (State.bEnableDynamicMeshSkeleton)
+						{
+							TypedToolkit.Pin()->EnableDynamicMeshSkeletonCommands();
+						}
+						else
+						{
+							TypedToolkit.Pin()->EnableSkeletalMeshSkeletonCommands();
+						}	
+					}
+					
+					if (State.bIsUsingToolSkeletonWidget)
+					{
+						TypedToolkit.Pin()->ShowToolSkeletonTree();
+					}
+					else
+					{
+						if (State.bEnableDynamicMeshSkeleton)
+						{
+							TypedToolkit.Pin()->ShowDynamicMeshSkeletonTree();
+						}
+						else
+						{
+							TypedToolkit.Pin()->ShowSkeletalMeshSkeletonTree();
+						}
 					}
 				}
 			},
-		false);
+		FSkeletonTreeHostState());
 	
 	CacheSkeletonChangeCountWatcher.Initialize(
 		[this]()
@@ -445,6 +468,8 @@ TSharedPtr<FTabManager> USkeletalMeshModelingToolsEditorMode::GetAssociatedTabMa
 
 void USkeletalMeshModelingToolsEditorMode::BindToolSkeletonTree(ISkeletalMeshEditingInterface* InEditingInterface)
 {
+	bIsUsingToolSkeletonWidget = true;
+	bActiveToolModifiesSkeleton = InEditingInterface->CanModifySkeleton();
 	if (InEditingInterface->CanModifySkeleton())
 	{
 		// If the tool owns/modifies a skeleton, it should directly interface with the tool skeleton tree, so unbind notifier for the editing cache skeleton
@@ -468,6 +493,9 @@ void USkeletalMeshModelingToolsEditorMode::UnbindToolSkeletonTree()
 		GetCurrentEditingCache()->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::HierarchyChanged);
 		GetCurrentEditingCache()->GetNotifier()->HandleNotification(GetSelectedBones(), ESkeletalMeshNotifyType::BonesSelected);
 	}
+
+	bIsUsingToolSkeletonWidget = false;
+	bActiveToolModifiesSkeleton = false;
 }
 
 const TArray<FTransform>& USkeletalMeshModelingToolsEditorMode::GetComponentSpaceBoneTransforms() const
@@ -703,7 +731,7 @@ void USkeletalMeshModelingToolsEditorMode::Tick(FEditorViewportClient* ViewportC
 	}
 
 	CacheChangeCountWatcher.CheckAndUpdate();
-	CacheDynamicMeshSkeletonStatusWatcher.CheckAndUpdate();
+	SkeletonTreeHostStateWatcher.CheckAndUpdate();
 	CacheSkeletonChangeCountWatcher.CheckAndUpdate();
 }
 
@@ -1100,7 +1128,7 @@ void USkeletalMeshModelingToolsEditorMode::SetEditorBinding(const TWeakPtr<ISkel
 	SkeletalMesh = InSkeletalMeshEditor.Pin()->GetPersonaToolkit()->GetMesh();
 	SkeletalMesh->GetOnMeshChanged().AddUObject(this, &USkeletalMeshModelingToolsEditorMode::HandleSkeletalMeshChanged);
 	SkeletonReader = NewObject<USkeletonModifier>();
-	SkeletonReader->SetSkeletalMesh(SkeletalMesh.Get());
+	SkeletonReader->SetReferenceSkeleton(SkeletalMesh->GetRefSkeleton());
 	SkeletonReader->SetReadOnly(true);
 	
 	if (USkeletalMeshEditorContextObject* ContextObject = UE::SkeletalMeshEditorUtils::GetEditorContextObject(GetInteractiveToolsContext()))

@@ -35,6 +35,7 @@ class FEditorViewportClient;
 class UVolumetricBrushStampIndicator;
 class USkeletonModifier;
 class SButton;
+class FSkeletalMeshNotifierBindScope;
 
 namespace UE::Geometry 
 {
@@ -920,7 +921,6 @@ protected:
 	UE_API void IsolateSelectedBones();
 	UE_API void ToggleBypassLocks();
 	UE_API void ToggleLockBone(BoneIndex InBoneIndex, bool bLock);
-	UE_API void InitializeSkeletonReader();
 
 	TMap<BoneIndex, TSharedPtr<SButton>> LockButtons;
 	TSet<BoneIndex> LockedBoneIndices;

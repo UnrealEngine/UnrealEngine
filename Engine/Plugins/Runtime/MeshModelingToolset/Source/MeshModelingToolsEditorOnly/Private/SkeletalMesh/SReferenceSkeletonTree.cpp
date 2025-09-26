@@ -298,7 +298,10 @@ SReferenceSkeletonTree::SReferenceSkeletonTree()
 
 SReferenceSkeletonTree::~SReferenceSkeletonTree()
 {
-	// GEditor->UnregisterForUndo(this);
+	if (GEditor != nullptr)
+	{
+		GEditor->UnregisterForUndo(this);
+	}
 }
 
 void SReferenceSkeletonTree::Construct(const FArguments& InArgs)

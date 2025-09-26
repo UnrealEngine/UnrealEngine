@@ -40,10 +40,15 @@ public:
 	void ResetDynamicMeshBoneTransforms(bool bSelectedOnly);
 	void ShowDynamicMeshSkeletonTree();
 	void ShowSkeletalMeshSkeletonTree();
+	void ShowToolSkeletonTree();
+	
+	void EnableDynamicMeshSkeletonCommands();
+	void EnableSkeletalMeshSkeletonCommands();
+	// When tool has its own skeleton, the editing cache skeleton is hidden and shouldn't receive commands like reset bone transforms
+	void DisableEditingCacheSkeletonCommands();
 
 	bool BindToolSkeletonTree(ISkeletalMeshEditingInterface* InTool);
 	void UnbindToolSkeletonTree();
-
 	
 	void RefreshMorphTargetManager();
 private:
@@ -103,8 +108,7 @@ private:
 	TSharedPtr<SBorder> DynamicMeshSkeletonWidget;
 	TSharedPtr<SReferenceSkeletonTree> DynamicMeshSkeletonTree;
 
-	bool bWasUsingDynamicMeshSkeletonBeforeToolActivation = false;
-	TSharedPtr<SBorder> ToolSkeletonHost;
+	TSharedPtr<SBorder> ToolSkeletonTreeHost;
 	
 
 	TSharedPtr<SWidget> DefaultMorphTargetWidget; 

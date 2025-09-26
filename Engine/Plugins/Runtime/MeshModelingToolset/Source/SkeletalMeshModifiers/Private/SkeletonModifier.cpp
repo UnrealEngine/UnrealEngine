@@ -416,18 +416,8 @@ bool USkeletonModifier::SetSkeletalMesh(USkeletalMesh* InSkeletalMesh)
 	}
 
 	// store reference skeleton to edit
-	ReferenceSkeleton = MakeUnique<FReferenceSkeleton>();
-	*ReferenceSkeleton = SkeletalMesh->GetRefSkeleton();
-
-	TransformComposer.Reset(new FTransformComposer(*ReferenceSkeleton));
-
-	// store initial bones indices to track for changes
-	const int32 NumBones = ReferenceSkeleton->GetRawBoneNum();
-	BoneIndexTracker.Reserve(NumBones);
-	for (int32 Index = 0; Index < NumBones; Index++)
-	{
-		BoneIndexTracker.Add(Index);
-	}
+	SetReferenceSkeleton(SkeletalMesh->GetRefSkeleton());
+	
 	return true;
 	
 #else
@@ -438,6 +428,11 @@ bool USkeletonModifier::SetSkeletalMesh(USkeletalMesh* InSkeletalMesh)
 
 bool USkeletonModifier::SetDynamicMesh(UDynamicMesh* InDynamicMesh)
 {
+	WeakDynamicMesh = nullptr;
+	ReferenceSkeleton.Reset();
+	TransformComposer.Reset();
+	BoneIndexTracker.Reset();
+	
 #if WITH_EDITORONLY_DATA
 	
 	if (!InDynamicMesh)
@@ -446,18 +441,12 @@ bool USkeletonModifier::SetDynamicMesh(UDynamicMesh* InDynamicMesh)
 	}
 	
 	WeakDynamicMesh = InDynamicMesh;
-
-	ReferenceSkeleton.Reset();
-	TransformComposer.Reset();
-	BoneIndexTracker.Reset();
-
-	// store reference skeleton to edit
-	ReferenceSkeleton = MakeUnique<FReferenceSkeleton>();
+	FReferenceSkeleton MeshSkeleton;
 	{
 		const FDynamicMesh3& Mesh = InDynamicMesh->GetMeshRef();
 		
 		const int32 NumBones = Mesh.Attributes()->GetNumBones();
-		FReferenceSkeletonModifier RefSkeletonModifier(*ReferenceSkeleton, nullptr);
+		FReferenceSkeletonModifier RefSkeletonModifier(MeshSkeleton, nullptr);
 
 		using namespace UE::Geometry;
 		const FDynamicMeshBoneNameAttribute* BoneNameAttrib = Mesh.Attributes()->GetBoneNames();
@@ -473,9 +462,29 @@ bool USkeletonModifier::SetDynamicMesh(UDynamicMesh* InDynamicMesh)
 			FTransform Transform = BonePoses->GetValue(BoneIndex);
 			RefSkeletonModifier.Add(BoneInfo, Transform);
 		}	
-	}
+	}	
+		
+	SetReferenceSkeleton(MeshSkeleton);
 	
 
+	return true;
+	
+#else
+	ensureMsgf(false, TEXT("Skeleton Modifier is an editor only feature."));
+	return false;
+#endif
+
+}
+
+bool USkeletonModifier::SetReferenceSkeleton(const FReferenceSkeleton& InReferenceSkeleton)
+{
+	ReferenceSkeleton.Reset();
+	TransformComposer.Reset();
+	BoneIndexTracker.Reset();
+
+	// store reference skeleton to read from
+	ReferenceSkeleton = MakeUnique<FReferenceSkeleton>();
+	*ReferenceSkeleton = InReferenceSkeleton;
 	TransformComposer.Reset(new FTransformComposer(*ReferenceSkeleton));
 
 	// store initial bones indices to track for changes
@@ -485,13 +494,8 @@ bool USkeletonModifier::SetDynamicMesh(UDynamicMesh* InDynamicMesh)
 	{
 		BoneIndexTracker.Add(Index);
 	}
-	return true;
-	
-#else
-	ensureMsgf(false, TEXT("Skeleton Modifier is an editor only feature."));
-	return false;
-#endif
 
+	return true;
 }
 
 void USkeletonModifier::SetReadOnly(bool bInReadOnly)

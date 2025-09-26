@@ -142,6 +142,8 @@ public:
 
 
 	UE_API bool SetDynamicMesh(UDynamicMesh* InDynamicMesh);
+
+	UE_API bool SetReferenceSkeleton(const FReferenceSkeleton& InReferenceSkeleton);
 	
 	UE_API void SetReadOnly(bool bInReadOnly);
 	UE_API bool IsReadOnly() const;

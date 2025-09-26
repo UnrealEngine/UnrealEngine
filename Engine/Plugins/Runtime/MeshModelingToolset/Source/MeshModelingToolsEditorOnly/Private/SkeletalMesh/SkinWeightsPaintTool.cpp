@@ -1946,7 +1946,9 @@ void USkinWeightsPaintTool::Setup()
 	auto OnSelectionChangedLambda = [this](){OnSelectionChanged.Broadcast();};
 	MeshSelector->InitialSetup(TargetWorld.Get(), this, OnSelectionChangedLambda);
 
-	InitializeSkeletonReader();
+	SkeletonReader = NewObject<USkeletonModifier>();
+	SkeletonReader->SetReferenceSkeleton(RefSkeleton);
+	SkeletonReader->SetReadOnly(true);
 	
 	// run all initialization for mesh/weights
 	UpdateCurrentlyEditedMesh(EditedMesh);
@@ -4319,22 +4321,6 @@ void USkinWeightsPaintTool::ToggleLockBone(BoneIndex InBoneIndex, bool bLock)
 	{
 		LockedBoneIndices.Remove(InBoneIndex);
 	}	
-}
-
-void USkinWeightsPaintTool::InitializeSkeletonReader()
-{
-	if (ISkeletalMeshBackedTarget* SkeletalMeshBackedTarget = Cast<ISkeletalMeshBackedTarget>(Target))
-	{
-		SkeletonReader = NewObject<USkeletonModifier>();
-		SkeletonReader->SetSkeletalMesh(SkeletalMeshBackedTarget->GetSkeletalMesh());
-		SkeletonReader->SetReadOnly(true);
-	}
-	else if (IPersistentDynamicMeshSource* DynamicMeshSource = Cast<IPersistentDynamicMeshSource>(Target))
-	{
-		SkeletonReader = NewObject<USkeletonModifier>();
-		SkeletonReader->SetDynamicMesh(DynamicMeshSource->GetDynamicMeshContainer());
-		SkeletonReader->SetReadOnly(true);
-	}
 }
 
 bool USkinWeightsPaintTool::ShouldProceedWithAllBonesUnlocked()

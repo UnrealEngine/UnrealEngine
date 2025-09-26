@@ -212,8 +212,21 @@ private:
 	TObjectPtr<USkeletonModifier> SkeletonReader = nullptr;
 
 	TValueWatcher<int32> CacheChangeCountWatcher;
-	TValueWatcher<bool> CacheDynamicMeshSkeletonStatusWatcher;
+	
+	struct FSkeletonTreeHostState
+	{
+		bool bEnableDynamicMeshSkeleton = false;
+		bool bIsUsingToolSkeletonWidget = false;
+		bool bActiveToolModifiesSkeleton = false;
+		friend bool operator==(const FSkeletonTreeHostState&, const FSkeletonTreeHostState&) = default;
+	};
+	
+	// Decides which skeleton tree widget to show to the user
+	TValueWatcher<FSkeletonTreeHostState> SkeletonTreeHostStateWatcher;
 	TValueWatcher<int32> CacheSkeletonChangeCountWatcher;
+
+	bool bIsUsingToolSkeletonWidget = false;
+	bool bActiveToolModifiesSkeleton = false;
 	
 	TWeakPtr<FSkeletalMeshModelingToolsEditorModeToolkit> TypedToolkit = nullptr;
 	
