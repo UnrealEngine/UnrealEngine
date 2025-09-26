@@ -128,19 +128,6 @@ struct FCoreTexts
 	}
 };
 
-#if !defined(DISABLE_LEGACY_CORE_TEXTS) || DISABLE_LEGACY_CORE_TEXTS == 0
-UE_DEPRECATED(4.23, "GTrue has been deprecated in favor of FCoreTexts::Get().True.")
-extern CORE_API const FText GTrue;
-UE_DEPRECATED(4.23, "GFalse has been deprecated in favor of FCoreTexts::Get().False.")
-extern CORE_API const FText GFalse;
-UE_DEPRECATED(4.23, "GYes has been deprecated in favor of FCoreTexts::Get().Yes.")
-extern CORE_API const FText GYes;
-UE_DEPRECATED(4.23, "GNo has been deprecated in favor of FCoreTexts::Get().No.")
-extern CORE_API const FText GNo;
-UE_DEPRECATED(4.23, "GNone has been deprecated in favor of FCoreTexts::Get().None.")
-extern CORE_API const FText GNone;
-#endif
-
 /** If true, this executable is able to run all games (which are loaded as DLL's). */
 extern CORE_API bool GIsGameAgnosticExe;
 

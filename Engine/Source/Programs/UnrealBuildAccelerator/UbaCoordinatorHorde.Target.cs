@@ -61,7 +61,6 @@ public class UbaCoordinatorHordeTarget : TargetRules
 		}
 
 		GlobalDefinitions.Add("UE_EXTERNAL_PROFILING_ENABLED=0");
-		GlobalDefinitions.Add("DISABLE_LEGACY_CORE_TEXTS=1");
 		GlobalDefinitions.Add("STATS=0");
 		GlobalDefinitions.Add("ENABLE_STATNAMEDEVENTS=0");
 		GlobalDefinitions.Add("ALLOW_HITCH_DETECTION=0");

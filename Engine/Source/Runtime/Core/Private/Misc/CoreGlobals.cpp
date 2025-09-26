@@ -109,16 +109,6 @@ void FCoreTexts::TearDown()
 	TLazySingleton<FCoreTextsSingleton>::TearDown();
 }
 
-#if !defined(DISABLE_LEGACY_CORE_TEXTS) || DISABLE_LEGACY_CORE_TEXTS == 0
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-CORE_API const FText GYes	= LOCTEXT("Yes",	"Yes");
-CORE_API const FText GNo	= LOCTEXT("No",		"No");
-CORE_API const FText GTrue	= LOCTEXT("True",	"True");
-CORE_API const FText GFalse	= LOCTEXT("False",	"False");
-CORE_API const FText GNone	= LOCTEXT("None",	"None");
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-#endif
-
 /** If true, this executable is able to run all games (which are loaded as DLL's) **/
 #if UE_GAME || UE_SERVER
 	// In monolithic builds, implemented by the IMPLEMENT_GAME_MODULE macro or by UnrealGame module.
