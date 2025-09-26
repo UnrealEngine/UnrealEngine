@@ -71,5 +71,7 @@ class UNavAreaMeta_SwitchByAgent : public UNavAreaMeta
 #if WITH_EDITOR
 	/** setup AgentXArea properties */
 	NAVIGATIONSYSTEM_API virtual void UpdateAgentConfig();
+
+	static bool bUpdateAgentConfigCallbackRegistered;
 #endif
 };

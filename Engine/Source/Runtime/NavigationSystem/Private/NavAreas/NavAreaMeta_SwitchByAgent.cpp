@@ -7,6 +7,10 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NavAreaMeta_SwitchByAgent)
 
+#if WITH_EDITOR
+bool UNavAreaMeta_SwitchByAgent::bUpdateAgentConfigCallbackRegistered = false;
+#endif //#if WITH_EDITOR
+
 UNavAreaMeta_SwitchByAgent::UNavAreaMeta_SwitchByAgent(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
 	Agent0Area = UNavArea_Default::StaticClass();
@@ -25,6 +29,14 @@ UNavAreaMeta_SwitchByAgent::UNavAreaMeta_SwitchByAgent(const FObjectInitializer&
 	Agent13Area = UNavArea_Default::StaticClass();
 	Agent14Area = UNavArea_Default::StaticClass();
 	Agent15Area = UNavArea_Default::StaticClass();
+
+#if WITH_EDITOR
+	if (HasAnyFlags(RF_ClassDefaultObject) && !bUpdateAgentConfigCallbackRegistered)
+	{
+		FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddLambda([]() { GetMutableDefault<UNavAreaMeta_SwitchByAgent>()->UpdateAgentConfig(); });
+		bUpdateAgentConfigCallbackRegistered = true;
+	}
+#endif //#if WITH_EDITOR
 }
 
 TSubclassOf<UNavAreaBase> UNavAreaMeta_SwitchByAgent::PickAreaClassForAgent(const AActor& Actor, const FNavAgentProperties& NavAgent) const
@@ -60,7 +72,7 @@ TSubclassOf<UNavAreaBase> UNavAreaMeta_SwitchByAgent::PickAreaClassForAgent(cons
 #if WITH_EDITOR
 void UNavAreaMeta_SwitchByAgent::UpdateAgentConfig()
 {
-	const UNavigationSystemV1* DefNavSys = (UNavigationSystemV1*)(UNavigationSystemV1::StaticClass()->GetDefaultObject());
+	const UNavigationSystemV1* DefNavSys = GetDefault<UNavigationSystemV1>();
 	check(DefNavSys);
 
 	const int32 MaxAllowedAgents = 16;
