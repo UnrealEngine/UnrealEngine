@@ -591,12 +591,19 @@ bool UActorPartitionSubsystem::MoveActorToDataLayers(APartitionActor* InActor, c
 	InActor->Rename(*NewActorName, nullptr, REN_NonTransactional | REN_DontCreateRedirectors | REN_DoNotDirty);
 	APartitionActor::SetLabelForActor(InActor, ActorPartitionId, InActor->GetGridSize(), CellCoord.X, CellCoord.Y, CellCoord.Z);
 
-	// Move to new Data Layers (except for the External Data Layer)
+	// Move to new Data Layers:
+	// First, remove all non-EDL layers
 	const bool bIncludeExternalDataLayerAsset = false;
 	for (const UDataLayerAsset* DataLayerAsset : InActor->GetDataLayerAssets(bIncludeExternalDataLayerAsset))
 	{
 		FAssignActorDataLayer::RemoveDataLayerAsset(InActor, DataLayerAsset);
 	}
+	// Second, move to new External Data Layer if any or different. Subsequent valid data layers should be in that EDL, and the EDL must be added first for package paths to allow adding the DLs.
+	if (OldExternalDataLayerAsset != NewExternalDataLayerAsset)
+	{
+		verify(FExternalDataLayerHelper::MoveActorsToExternalDataLayer({ InActor }, Params));
+	}
+	// Finally, apply the rest of the layers
 	for (const UDataLayerInstance* DataLayerInstance : InDataLayerInstances)
 	{
 		if (const UDataLayerAsset* DataLayerAsset = !DataLayerInstance->IsA<UExternalDataLayerInstance>() ? DataLayerInstance->GetAsset() : nullptr)
@@ -604,11 +611,7 @@ bool UActorPartitionSubsystem::MoveActorToDataLayers(APartitionActor* InActor, c
 			FAssignActorDataLayer::AddDataLayerAsset(InActor, DataLayerAsset);
 		}
 	}
-	// Move to new External Data Layer
-	if (OldExternalDataLayerAsset != NewExternalDataLayerAsset)
-	{
-		verify(FExternalDataLayerHelper::MoveActorsToExternalDataLayer({ InActor }, Params));
-	}
+
 	return true;
 }
 

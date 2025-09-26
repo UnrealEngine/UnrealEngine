@@ -2151,19 +2151,25 @@ bool UDataLayerEditorSubsystem::MoveActorToDataLayers(AActor* InActor, const TAr
 			}
 		}
 
-		// Move to new Data Layers (except for the External Data Layer)
-		RemoveActorFromAllDataLayers(InActor);
+		// Move to new Data Layers:
+		// First, remove all non-EDL layers
+		const bool bIncludeExternalDataLayerAsset = false;
+		for (const UDataLayerAsset* DataLayerAsset : InActor->GetDataLayerAssets(bIncludeExternalDataLayerAsset))
+		{
+			FAssignActorDataLayer::RemoveDataLayerAsset(InActor, DataLayerAsset);
+		}
+		// Second, move to new External Data Layer if any or different. Subsequent valid data layers should be in that EDL, and the EDL must be added first for package paths to allow adding the DLs.
+		if (OldExternalDataLayerAsset != NewExternalDataLayerAsset)
+		{
+			verify(FExternalDataLayerHelper::MoveActorsToExternalDataLayer({ InActor }, Params));
+		}
+		// Finally, apply the rest of the layers
 		for (UDataLayerInstance* DataLayerInstance : InDataLayerInstances)
 		{
 			if (!DataLayerInstance->IsA<UExternalDataLayerInstance>())
 			{
 				AddActorToDataLayer(InActor, DataLayerInstance);
 			}
-		}
-		// Move to new External Data Layer
-		if (OldExternalDataLayerAsset != NewExternalDataLayerAsset)
-		{
-			verify(FExternalDataLayerHelper::MoveActorsToExternalDataLayer({ InActor }, Params));
 		}
 	}
 	return true;

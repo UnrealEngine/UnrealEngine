@@ -4824,6 +4824,7 @@ private:
 
 	friend class UEngine;
 	friend class FContentBundleEditor;
+	friend class UDataLayerEditorSubsystem;
 	friend class UDataLayerInstanceWithAsset;
 	friend class UDataLayerInstancePrivate;
 	friend class UExternalDataLayerInstance;
