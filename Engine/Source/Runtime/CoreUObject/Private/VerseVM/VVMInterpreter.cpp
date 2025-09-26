@@ -917,7 +917,10 @@ class AUTORTFM_DISABLE FInterpreter
 			{
 				return Result;
 			}
-			ExitTrail(ParentFailure->Trail, bParentTrailEntered);
+			if (Result != FOpResult::Fail)
+			{
+				ExitTrail(ParentFailure->Trail, bParentTrailEntered);
+			}
 
 			// TODO: We need to think through exactly what control flow inside
 			// of the then/else of a failure context means. For example, then/else
