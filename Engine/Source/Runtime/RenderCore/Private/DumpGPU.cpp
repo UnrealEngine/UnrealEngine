@@ -1940,14 +1940,17 @@ public:
 		}
 #endif // RDG_EVENTS
 
-		bool bPathPassAllowed = false;
-
-		for (const FString& PassPathFilter : PassPathFilters)
+		if (!PassPathFilters.IsEmpty())
 		{
-			FWildcardString WildcardPassPathFilter(PassPathFilter);
-			bPathPassAllowed |= WildcardPassPathFilter.IsMatch(*PassPath);
+			bool bPathPassAllowed = false;
+
+			for (const FString& PassPathFilter : PassPathFilters)
+			{
+				FWildcardString WildcardPassPathFilter(PassPathFilter);
+				bPathPassAllowed |= WildcardPassPathFilter.IsMatch(*PassPath);
+			}
+			bDumpPass &= bPathPassAllowed;
 		}
-		bDumpPass &= bPathPassAllowed;
 
 		return bDumpPass;
 	}
