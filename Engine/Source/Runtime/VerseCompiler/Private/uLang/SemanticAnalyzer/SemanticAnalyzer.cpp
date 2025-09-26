@@ -11428,7 +11428,10 @@ private:
                 // Track uses of experimental definitions in user packages.
                 if (_Context._Package->_VerseScope == Cases<EVerseScope::PublicUser, EVerseScope::InternalUser>)
                 {
-                    _Diagnostics->AppendUseOfExperimentalDefinition();
+                    _Diagnostics->AppendUseOfExperimentalDefinition(CUTF8String(
+                        "%s/%s",
+                        Definition._EnclosingScope.GetScopePath('/', CScope::EPathMode::PrefixSeparator).AsCString(),
+                        Definition.AsNameCString()));
                 }
             }
         });

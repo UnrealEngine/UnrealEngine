@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "uLang/Common/Algo/Cases.h"
 #include "uLang/Common/Containers/SharedPointerArray.h"
 #include "uLang/Common/Misc/Event.h"
 #include "uLang/Diagnostics/Glitch.h"
@@ -11,11 +12,11 @@ namespace uLang
 {
 enum class EBuildEvent
 {
-    UseOfExperimentalDefinition,
     PersistentWeakMapDefinition,
     FunctionDefinition,
     ClassDefinition,
     TopLevelDefinition,
+    UseOfExperimentalDefinition,
     MissingProduct
 };
 
@@ -23,15 +24,15 @@ enum class EBuildEvent
 // that aren't just a simple "number of events".
 struct SBuildEventInfo
 {
-    SBuildEventInfo(EBuildEvent Type, uint32_t Count)
+    SBuildEventInfo(EBuildEvent Type, uint32_t Int32)
         : Type{Type}
-        , Count{Count}
+        , Int32{Int32}
     {
     }
 
-    SBuildEventInfo(EBuildEvent Type, CUTF8String MissingProduct)
+    SBuildEventInfo(EBuildEvent Type, CUTF8String String)
         : Type{Type}
-        , MissingProduct{Move(MissingProduct)}
+        , String{Move(String)}
     {
     }
 
@@ -47,32 +48,32 @@ struct SBuildEventInfo
 
     ~SBuildEventInfo()
     {
-        if (Type == EBuildEvent::MissingProduct)
+        if (Type == Cases<EBuildEvent::UseOfExperimentalDefinition, EBuildEvent::MissingProduct>)
         {
-            MissingProduct.~CUTF8String();
+            String.~CUTF8String();
         }
         else
         {
-            Count.~uint32_t();
+            Int32.~uint32_t();
         }
     }
 
     EBuildEvent Type;
     union
     {
-        uint32_t Count;
-        CUTF8String MissingProduct;
+        uint32_t Int32;
+        CUTF8String String;
     };
 };
 
 /// Various statistics for a given build that can be used in analytics.
 struct SBuildStatistics
 {
-    uint32_t NumUsesOfExperimentalDefinitions = 0;
     uint32_t NumPersistentWeakMaps = 0;
     uint32_t NumFunctions = 0;
     uint32_t NumClasses = 0;
     uint32_t NumTopLevelDefinitions = 0;
+    TArray<CUTF8String> UsesOfExperimentalDefinitions;
     TArray<CUTF8String> MissingProducts;
 };
 
@@ -95,7 +96,7 @@ public:
     ULANG_FORCEINLINE const TSRefArray<SGlitch>&      GetGlitches() const { return _Glitches; }
     ULANG_FORCEINLINE bool                            IsGlitchWithId(uintptr_t VstIdentifier) const { return _Glitches.ContainsByPredicate([VstIdentifier](const SGlitch* Glitch) -> bool { return Glitch->_Locus._VstIdentifier == VstIdentifier; }); }
 
-    ULANG_FORCEINLINE bool HasUseOfExperimentalDefinition() const { return _Statistics.NumUsesOfExperimentalDefinitions > 0; }
+    ULANG_FORCEINLINE bool HasUseOfExperimentalDefinition() const { return !_Statistics.UsesOfExperimentalDefinitions.IsEmpty(); }
     ULANG_FORCEINLINE const SBuildStatistics& GetStatistics() const
     {
         return _Statistics;
@@ -136,12 +137,6 @@ public:
         _Glitches.Append(Glitches);
     }
 
-    void AppendMissingProduct(uLang::CUTF8String MissingProduct)
-    {
-        _Statistics.MissingProducts.Emplace(MissingProduct);
-        _OnBuildStatisticEvent.Broadcast({EBuildEvent::MissingProduct, Move(MissingProduct)});
-    }
-
     ULANG_FORCEINLINE void Append(CDiagnostics&& Other)
     {
         for (const TSRef<SGlitch>& NewGlitch : Other._Glitches)
@@ -162,11 +157,11 @@ public:
 
         _Statistics.NumTopLevelDefinitions += Other._Statistics.NumTopLevelDefinitions;
 
-        for (uint32_t I = Other._Statistics.NumUsesOfExperimentalDefinitions; I != 0; --I)
+        for (CUTF8String UseOfExperimentalDefinition : Other._Statistics.UsesOfExperimentalDefinitions)
         {
-            _OnBuildStatisticEvent.Broadcast({EBuildEvent::UseOfExperimentalDefinition, 1});
+            _OnBuildStatisticEvent.Broadcast({EBuildEvent::UseOfExperimentalDefinition, Move(UseOfExperimentalDefinition)});
         }
-        _Statistics.NumUsesOfExperimentalDefinitions += Other._Statistics.NumUsesOfExperimentalDefinitions;
+        _Statistics.UsesOfExperimentalDefinitions.Append(Other._Statistics.UsesOfExperimentalDefinitions);
 
         for (const CUTF8String& MissingProduct : Other._Statistics.MissingProducts)
         {
@@ -199,10 +194,16 @@ public:
         _OnBuildStatisticEvent.Broadcast({EBuildEvent::TopLevelDefinition, 1});
     }
 
-    ULANG_FORCEINLINE void AppendUseOfExperimentalDefinition()
+    ULANG_FORCEINLINE void AppendUseOfExperimentalDefinition(CUTF8String UseOfExperimentalDefinition)
     {
-        _Statistics.NumUsesOfExperimentalDefinitions += 1;
-        _OnBuildStatisticEvent.Broadcast({EBuildEvent::UseOfExperimentalDefinition, 1});
+        _Statistics.UsesOfExperimentalDefinitions.Emplace(UseOfExperimentalDefinition);
+        _OnBuildStatisticEvent.Broadcast({EBuildEvent::UseOfExperimentalDefinition, Move(UseOfExperimentalDefinition)});
+    }
+
+    void AppendMissingProduct(CUTF8String MissingProduct)
+    {
+        _Statistics.MissingProducts.Emplace(MissingProduct);
+        _OnBuildStatisticEvent.Broadcast({EBuildEvent::MissingProduct, Move(MissingProduct)});
     }
 
     using COnGlitchEvent = TEvent<const TSRef<SGlitch>&>;
