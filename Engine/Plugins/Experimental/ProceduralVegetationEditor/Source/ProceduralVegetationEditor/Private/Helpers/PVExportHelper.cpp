@@ -422,7 +422,7 @@ namespace PV::Export::Internal
 						continue;
 					}
 					
-					for (int32 Tid = 0; Tid < Result.OutDynamicMesh.GetTrianglesBuffer().Num(); Tid++)
+					for (int32 Tid : Result.OutDynamicMesh.TriangleIndicesItr())
 					{
 						const int32 MaterialID = MaterialIDs->GetValue(Tid);
 						if (MaterialID == INDEX_NONE)
