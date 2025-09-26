@@ -43,7 +43,7 @@ private:
 	/** Mutex protecting CheckedOutFiles and DeferredCheckedOutFiles when ParallelTasksCount > 0 */
 	mutable UE::FMutex FilesMutex;
 	/** >0 if this we're being used from a parallel tasks block, and need to defer check-out requests */
-	std::atomic<uint8> ParallelTasksCount = 0;
+	std::atomic<uint16> ParallelTasksCount = 0;
 };
 
 class FLocFileSCCNotifies : public ILocFileNotifies
