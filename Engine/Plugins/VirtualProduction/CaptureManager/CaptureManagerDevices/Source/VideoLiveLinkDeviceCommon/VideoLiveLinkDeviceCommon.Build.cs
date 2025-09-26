@@ -12,20 +12,20 @@ public class VideoLiveLinkDeviceCommon : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{
+			"CaptureManagerTakeMetadata",
 			"ImageCore",
-			"Core"
+			"Core",
 		});
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"CaptureManagerMediaRW",
+			"CaptureManagerSettings",
 			"Engine",
 			"Slate",
 			"SlateCore",
 			"CoreUObject",
 			"UnrealEd"
 		});
-
-		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}
 }
