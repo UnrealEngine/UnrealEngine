@@ -246,7 +246,7 @@ FTextureRHIRef FDisplayClusterGuiLayerController::CreateTextureFrom_RenderThread
 		.SetInitialState(ERHIAccess::SRVMask);
 
 	// Create texture
-	return RHICreateTexture(Desc);
+	return RHICmdList.CreateTexture(Desc);
 }
 
 FRDGTextureRef FDisplayClusterGuiLayerController::CreateTextureFrom_RenderThread(

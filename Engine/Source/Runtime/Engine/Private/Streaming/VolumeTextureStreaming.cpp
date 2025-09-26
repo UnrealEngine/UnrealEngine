@@ -74,6 +74,8 @@ bool FVolumeTextureMipAllocator_Reallocate::AllocateMips(const FTextureUpdateCon
 
 bool FVolumeTextureMipAllocator_Reallocate::UploadMips(const FTextureUpdateContext& Context, const FTextureUpdateSyncOptions& SyncOptions)
 {
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
 	EPixelFormat PixelFormat = Context.Resource->GetPixelFormat();
 
 	// Create new Texture.
@@ -93,24 +95,15 @@ bool FVolumeTextureMipAllocator_Reallocate::UploadMips(const FTextureUpdateConte
 
 		Desc.DetermineInititialState();
 
-		IntermediateTextureRHI = RHICreateTexture(Desc);
+		IntermediateTextureRHI = RHICmdList.CreateTexture(Desc);
 	}
 
 	// Copy shared mips.
 	{
-		bool bCopySharedMipsDone = false;
-		ENQUEUE_RENDER_COMMAND(FCopySharedMipsForTexture3D)(
-			[&](FRHICommandListImmediate& RHICmdList)
-		{
-			FRHITexture* SrcTexture = Context.Resource->GetTexture3DRHI();
-			FRHITexture* DstTexture = IntermediateTextureRHI.GetReference();
+		FRHITexture* SrcTexture = Context.Resource->GetTexture3DRHI();
+		FRHITexture* DstTexture = IntermediateTextureRHI.GetReference();
 
-			UE::RHI::CopySharedMips_AssumeSRVMaskState(RHICmdList, SrcTexture, DstTexture);
-
-			bCopySharedMipsDone = true;
-		});
-		// Expected to execute immediately since ran on the renderthread.
-		check(bCopySharedMipsDone);
+		UE::RHI::CopySharedMips_AssumeSRVMaskState(RHICmdList, SrcTexture, DstTexture);
 	}
 
 	// Update the streamed in mips if they were not initialized from the bulk data.
@@ -130,7 +123,7 @@ bool FVolumeTextureMipAllocator_Reallocate::UploadMips(const FTextureUpdateConte
 				FUpdateTextureRegion3D UpdateRegion(0, 0, 0, 0, 0, 0, Mip.SizeX, Mip.SizeY, Mip.SizeZ);
 				const uint32 NumBlockX = (uint32)FMath::DivideAndRoundUp<int32>(Mip.SizeX, BlockSizeX);
 				const uint32 NumBlockY = (uint32)FMath::DivideAndRoundUp<int32>(Mip.SizeY, BlockSizeY);
-				RHIUpdateTexture3D(IntermediateTextureRHI, MipIdx - PendingFirstLODIdx, UpdateRegion, NumBlockX * BlockBytes, NumBlockX * NumBlockY * BlockBytes, MipData);
+				RHICmdList.UpdateTexture3D(IntermediateTextureRHI, MipIdx - PendingFirstLODIdx, UpdateRegion, NumBlockX * BlockBytes, NumBlockX * NumBlockY * BlockBytes, MipData);
 			}
 		}
 	}

@@ -1449,6 +1449,8 @@ XrResult FOpenXREmulationLayer::XrLayerCreateSwapchain(XrSession session, const 
 		return XR_ERROR_RUNTIME_FAILURE;
 	}
 
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
 	TUniquePtr<FOpenXREmulatedSwapchain> NewSwapchain = MakeUnique<FOpenXREmulatedSwapchain>();
 
 	static uint32 SwapchainCounter = 0;
@@ -1468,7 +1470,7 @@ XrResult FOpenXREmulationLayer::XrLayerCreateSwapchain(XrSession session, const 
 	for (uint32 SwapchainImageIndex = 0; SwapchainImageIndex < kEmulatedSwapchainLength; SwapchainImageIndex++)
 	{
 		// TODO: handle alloc failure?!
-		FTextureRHIRef NewImage = RHICreateTexture(SwapchainImageDesc);
+		FTextureRHIRef NewImage = RHICmdList.CreateTexture(SwapchainImageDesc);
 		NewSwapchain->TextureList[SwapchainImageIndex] = NewImage;
 	}
 

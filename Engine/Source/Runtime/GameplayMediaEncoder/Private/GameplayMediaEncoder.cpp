@@ -677,7 +677,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (RHIType == ERHIInterfaceType::D3D11)
 		{
-			FTextureRHIRef Texture = RHICreateTexture(Desc);
+			FTextureRHIRef Texture = FRHICommandListImmediate::Get().CreateTexture(Desc);
 
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			InputFrame->SetTexture((ID3D11Texture2D*)Texture->GetNativeResource(), [&, InputFrame](ID3D11Texture2D* NativeTexture) { BackBuffers.Remove(InputFrame); });
@@ -686,7 +686,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		else if (RHIType == ERHIInterfaceType::D3D12)
 		{
-			FTextureRHIRef Texture = RHICreateTexture(Desc);
+			FTextureRHIRef Texture = FRHICommandListImmediate::Get().CreateTexture(Desc);
 
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			InputFrame->SetTexture((ID3D12Resource*)Texture->GetNativeResource(), [&, InputFrame](ID3D12Resource* NativeTexture) { BackBuffers.Remove(InputFrame); });

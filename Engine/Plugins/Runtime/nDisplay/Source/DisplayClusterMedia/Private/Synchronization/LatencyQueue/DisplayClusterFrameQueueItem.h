@@ -56,7 +56,7 @@ public:
 
 private:
 	// Auxiliary function that creates a new texture based on the reference (same format, size)
-	FTextureRHIRef CreateTexture(FRHITexture* ReferenceTexture);
+	FTextureRHIRef CreateTexture(FRHICommandListBase& RHICmdList, FRHITexture* ReferenceTexture);
 
 private:
 	// Available views (viewports)

@@ -24,18 +24,20 @@ void FSlatePostProcessResource::Update(const FIntPoint& NewSize, EPixelFormat Re
 {
 	if(NewSize.X > RenderTargetSize.X || NewSize.Y > RenderTargetSize.Y || RenderTargetSize == FIntPoint::ZeroValue || RenderTargets.Num() == 0 || PixelFormat != RequestedPixelFormat)
 	{
+		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
 		if(!IsInitialized())
 		{
-			InitResource(FRHICommandListImmediate::Get());
+			InitResource(RHICmdList);
 		}
 
 		FIntPoint NewMaxSize(FMath::Max(NewSize.X, RenderTargetSize.X), FMath::Max(NewSize.Y, RenderTargetSize.Y));
-		ResizeTargets(NewMaxSize, RequestedPixelFormat);
+		ResizeTargets(RHICmdList, NewMaxSize, RequestedPixelFormat);
 	}
 	FrameUsed = GFrameCounter;
 }
 
-void FSlatePostProcessResource::ResizeTargets(const FIntPoint& NewSize, EPixelFormat RequestedPixelFormat)
+void FSlatePostProcessResource::ResizeTargets(FRHICommandListBase& RHICmdList, const FIntPoint& NewSize, EPixelFormat RequestedPixelFormat)
 {
 	check(IsInRenderingThread());
 
@@ -54,7 +56,7 @@ void FSlatePostProcessResource::ResizeTargets(const FIntPoint& NewSize, EPixelFo
 				.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource)
 				.SetInitialState(ERHIAccess::SRVMask);
 
-			FTextureRHIRef RenderTargetTextureRHI = RHICreateTexture(Desc);
+			FTextureRHIRef RenderTargetTextureRHI = RHICmdList.CreateTexture(Desc);
 
 			RenderTargets.Add(RenderTargetTextureRHI);
 		}
