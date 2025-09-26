@@ -18,7 +18,7 @@
 
 namespace PCGDrawSplineTool
 {
-	using namespace PCG::EditorMode;
+	using namespace UE::PCG::EditorMode;
 
 	// Helper classes for making undo/redo transactions
 	namespace CommandChange
@@ -288,10 +288,18 @@ void UPCGDrawSplineToolBase::Setup()
 	ClickOrDragBehavior->Initialize(this, this);
 	AddInputBehavior(ClickOrDragBehavior);
 
+	TInstancedStruct<FPCGRaycastFilterRule_Landscape> LandscapeRule = TInstancedStruct<FPCGRaycastFilterRule_Landscape>::Make();
+	TInstancedStruct<FPCGRaycastFilterRule_Meshes> MeshesRule = TInstancedStruct<FPCGRaycastFilterRule_Meshes>::Make();
+	TInstancedStruct<FPCGRaycastFilterRule_IgnorePCGGeneratedComponents> IgnorePCGGeneratedComponentsRule = TInstancedStruct<FPCGRaycastFilterRule_IgnorePCGGeneratedComponents>::Make();
+	ToolSettings->RaycastRuleCollection.RaycastRules.Add(LandscapeRule);
+	ToolSettings->RaycastRuleCollection.RaycastRules.Add(MeshesRule);
+	ToolSettings->RaycastRuleCollection.RaycastRules.Add(IgnorePCGGeneratedComponentsRule);
+	
 	// @todo_pcg: Make adjustments to this and check when properties change.
 	CachedRayParams =
 	{
-		.World = GetWorld()
+		.World = GetWorld(),
+		.FilterRuleCollection = &ToolSettings->RaycastRuleCollection
 	};
 }
 
@@ -389,8 +397,9 @@ FVector UPCGDrawSplineToolBase::GetNewPointNormal(const FVector& HitNormal) cons
 
 FInputRayHit UPCGDrawSplineToolBase::IsHitByClick(const FInputDeviceRay& ClickPosition)
 {
-	using namespace PCG::EditorMode;
-	if (TOptional<Scene::FViewHitResult> Result = ViewportRay(ClickPosition, CachedRayParams))
+	using namespace UE::PCG::EditorMode::Scene;
+	
+	if (TOptional<FViewHitResult> Result = ViewportRay(ClickPosition, CachedRayParams))
 	{
 		return Result->ToInputRayHit();
 	}
@@ -402,9 +411,9 @@ void UPCGDrawSplineToolBase::OnClicked(const FInputDeviceRay& ClickPosition)
 {
 	using namespace PCGDrawSplineTool;
 
-	if (TOptional<Scene::FViewHitResult> Result = ViewportRay(ClickPosition, CachedRayParams))
+	if (TOptional<Scene::FViewHitResult> Result = Scene::ViewportRay(ClickPosition, CachedRayParams))
 	{
-	UPCGInteractiveToolSettings_SplineBase* ToolSettings = GetSplineSettings();
+		UPCGInteractiveToolSettings_SplineBase* ToolSettings = GetSplineSettings();
 		
 		USplineComponent* WorkingSpline = ToolSettings->GetWorkingSplineComponent(ToolSettings->DataInstance);
 		switch (ToolSettings->DrawMode)
@@ -448,7 +457,7 @@ void UPCGDrawSplineToolBase::OnClicked(const FInputDeviceRay& ClickPosition)
 
 FInputRayHit UPCGDrawSplineToolBase::CanBeginClickDragSequence(const FInputDeviceRay& DragPosition)
 {
-	using namespace PCG::EditorMode::Scene;
+	using namespace UE::PCG::EditorMode::Scene;
 	if (TOptional<FViewHitResult> Result = ViewportRay(DragPosition, CachedRayParams))
 	{
 		return Result->ToInputRayHit();
@@ -459,7 +468,7 @@ FInputRayHit UPCGDrawSplineToolBase::CanBeginClickDragSequence(const FInputDevic
 
 void UPCGDrawSplineToolBase::OnClickPress(const FInputDeviceRay& ClickPosition)
 {
-	using namespace PCG::EditorMode::Scene;
+	using namespace UE::PCG::EditorMode::Scene;
 	if (TOptional<FViewHitResult> Result = ViewportRay(ClickPosition, CachedRayParams))
 	{
 		UPCGInteractiveToolSettings_SplineBase* ToolSettings = GetSplineSettings();
@@ -476,7 +485,7 @@ void UPCGDrawSplineToolBase::OnClickPress(const FInputDeviceRay& ClickPosition)
 
 void UPCGDrawSplineToolBase::OnClickDrag(const FInputDeviceRay& DragPosition)
 {
-	using namespace PCG::EditorMode::Scene;
+	using namespace UE::PCG::EditorMode::Scene;
 
 	UPCGInteractiveToolSettings_SplineBase* ToolSettings = GetSplineSettings();
 	

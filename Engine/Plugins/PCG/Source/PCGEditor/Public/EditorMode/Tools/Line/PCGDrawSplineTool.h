@@ -51,6 +51,9 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "PCG", meta = (TransientToolProperty))
 	FName SplineName;
+
+	UPROPERTY(EditAnywhere, Category= "Raycast")
+	FPCGRaycastFilterRuleCollection RaycastRuleCollection;
 };
 
 UCLASS(BlueprintType)
@@ -108,7 +111,7 @@ public:
 	virtual void OnClickRelease(const FInputDeviceRay& ReleasePosition) override;
 	virtual void OnTerminateDragSequence() override;
 	// ~End IClickDragBehaviorTarget interface
-
+	
 	UPCGInteractiveToolSettings_SplineBase* GetSplineSettings() const;
 private:
 	void AddSplinePoint(const FVector& HitLocation, const FVector& HitNormal) const;
@@ -117,7 +120,7 @@ private:
 	UPROPERTY(Instanced)
 	TObjectPtr<USingleClickOrDragInputBehavior> ClickOrDragBehavior = nullptr;
 	
-	PCG::EditorMode::Scene::FViewRayParams CachedRayParams{};
+	UE::PCG::EditorMode::Scene::FViewRayParams CachedRayParams{};
 	bool bDrawTangentForPreviousPoint = false;
 	bool bFreeDrawPlacedPreviewPoint = false;
 	int32 FreeDrawStrokeStartIndex = 0;

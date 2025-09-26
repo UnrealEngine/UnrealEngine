@@ -65,7 +65,7 @@ public:
 protected:
 	void ApplyTool() const;
 private:
-	PCG::EditorMode::Scene::FViewRayParams CachedRayParams;
+	UE::PCG::EditorMode::Scene::FViewRayParams CachedRayParams;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UPCGInteractiveToolSettings_CreateVolume> ToolSettings;

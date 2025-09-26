@@ -79,7 +79,7 @@ void UPCGCreateVolumeTool::Render(IToolsContextRenderAPI* RenderAPI)
 
 FInputRayHit UPCGCreateVolumeTool::IsHitByClick(const FInputDeviceRay& ClickPosition)
 {
-	using namespace PCG::EditorMode::Scene;
+	using namespace UE::PCG::EditorMode::Scene;
 	if (TOptional<FViewHitResult> Result = ViewportRay(ClickPosition, CachedRayParams))
 	{
 		return Result->ToInputRayHit();

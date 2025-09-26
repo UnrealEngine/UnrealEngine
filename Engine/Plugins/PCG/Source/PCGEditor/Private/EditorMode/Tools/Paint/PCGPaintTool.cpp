@@ -6,6 +6,7 @@
 
 #include "InteractiveGizmoManager.h"
 #include "InteractiveToolManager.h"
+#include "LandscapeComponent.h"
 #include "ToolTargetManager.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "ToolTargets/PrimitiveComponentToolTarget.h"
@@ -53,6 +54,19 @@ void UPCGPaintTool::Setup()
 	{
 		ToolSettings->GeneratedResources.SpawnedActor->SetActorLocation(TargetActor->GetActorLocation());
 	}
+
+	TInstancedStruct<FPCGRaycastFilterRule_Landscape> LandscapeRule = TInstancedStruct<FPCGRaycastFilterRule_Landscape>::Make();
+	TInstancedStruct<FPCGRaycastFilterRule_Meshes> MeshesRule = TInstancedStruct<FPCGRaycastFilterRule_Meshes>::Make();
+	TInstancedStruct<FPCGRaycastFilterRule_IgnorePCGGeneratedComponents> IgnorePCGGeneratedComponentsRule = TInstancedStruct<FPCGRaycastFilterRule_IgnorePCGGeneratedComponents>::Make();
+	ToolSettings->RaycastRuleCollection.RaycastRules.Add(LandscapeRule);
+	ToolSettings->RaycastRuleCollection.RaycastRules.Add(MeshesRule);
+	ToolSettings->RaycastRuleCollection.RaycastRules.Add(IgnorePCGGeneratedComponentsRule);
+	
+	CachedRayParams =
+	{
+		.World = GetWorld(),
+		.FilterRuleCollection = &ToolSettings->RaycastRuleCollection
+	};
 	
 	Super::Setup();	
 }
@@ -121,6 +135,18 @@ void UPCGPaintTool::OnTick(float DeltaTime)
 	}
 
 	bShiftPressedLastTick = bShiftPressedThisTick;
+}
+
+bool UPCGPaintTool::HitTest(const FRay& Ray, FHitResult& OutHit)
+{
+	using namespace UE::PCG::EditorMode::Scene;
+	if (TOptional<FHitResult> Result = TraceToNearestObject(Ray, CachedRayParams))
+	{
+		OutHit = Result.GetValue();
+		return Result->bBlockingHit;
+	}
+
+	return false;
 }
 
 void UPCGPaintTool::OnClickPress(const FInputDeviceRay& PressPos)
