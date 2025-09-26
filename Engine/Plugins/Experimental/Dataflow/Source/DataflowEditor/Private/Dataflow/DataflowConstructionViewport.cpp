@@ -104,9 +104,11 @@ void SDataflowConstructionViewport::BuildViewMenu(FToolMenuSection& MenuSection)
 					{
 						if (UDataflowEditorMode* EditorMode = Viewport->GetEdMode())
 						{
+							const bool bIsAnyNodeSelected = EditorMode->IsAnyNodeSelected();
+
 							for (const TPair<FName, TSharedPtr<FUICommandInfo>>& NameAndCommand : FDataflowEditorCommandsImpl::Get().SetConstructionViewModeCommands)
 							{
-								if (EditorMode->CanChangeConstructionViewModeTo(NameAndCommand.Key))
+								if (!bIsAnyNodeSelected || EditorMode->CanChangeConstructionViewModeTo(NameAndCommand.Key))
 								{
 									SimulationSection.AddMenuEntry(NameAndCommand.Value);
 								}
@@ -224,7 +226,8 @@ void SDataflowConstructionViewport::BindCommands()
 			{ 
 				if (const UDataflowEditorMode* const EdMode = GetEdMode())
 				{
-					return EdMode->CanChangeConstructionViewModeTo(ViewModeName);
+					const bool bIsAnyNodeSelected = EdMode->IsAnyNodeSelected();
+					return !bIsAnyNodeSelected || EdMode->CanChangeConstructionViewModeTo(ViewModeName);
 				}
 				return false; 
 			}),

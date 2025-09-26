@@ -98,6 +98,8 @@ public:
 	 */
 	UE_API const FName* FindRecentlyUsedViewMode(const TArray<FName>& AvailableViewModes) const;
 
+	UE_API bool IsAnyNodeSelected() const;
+
 private:
 	friend class FDataflowEditorToolkit;
 	friend class FDataflowEditorModeToolkit;
