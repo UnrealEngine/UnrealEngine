@@ -256,6 +256,8 @@ void FPropertyBindingBindingCollection::Reset()
 
 bool FPropertyBindingBindingCollection::ResolvePaths()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPropertyBindingBindingCollection::ResolvePaths)
+
 	PropertyIndirections.Reset();
 	PropertyCopies.SetNum(GetNumBindings());
 
@@ -384,7 +386,7 @@ bool FPropertyBindingBindingCollection::ResolvePath(const FPropertyBindingDataVi
 	}
 
 	FString Error;
-	TArray<FPropertyBindingPathIndirection> PathIndirections;
+	TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>> PathIndirections;
 	if (!Path.ResolveIndirectionsWithValue(DataView, PathIndirections, &Error))
 	{
 		PROPERTY_BINDINGS_LOG(GetLogOwner(), Error, TEXT("%hs: %s"), __FUNCTION__, *Error);
@@ -1092,6 +1094,8 @@ bool FPropertyBindingBindingCollection::PerformCopy(const FPropertyBindingCopyIn
 
 bool FPropertyBindingBindingCollection::CopyProperty(const FPropertyBindingCopyInfo& Copy, FPropertyBindingDataView SourceStructView, FPropertyBindingDataView TargetStructView) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPropertyBindingBindingCollection::CopyProperty)
+
 	// This is made ensure so that the programmers have the chance to catch it (it's usually programming error not to call ResolvePaths(), and it wont spam log for others.
 	if (!ensureMsgf(bBindingsResolved, TEXT("Bindings must be resolved successfully before copying. See ResolvePaths()")))
 	{

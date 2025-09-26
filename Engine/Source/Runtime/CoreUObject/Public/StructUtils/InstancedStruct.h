@@ -287,6 +287,7 @@ struct TStructOpsTypeTraits<FInstancedStruct> : public TStructOpsTypeTraitsBase2
 		WithFindInnerPropertyInstance = true,
 		WithClearOnFinishDestroy = true,
 		WithVisitor = true,
+		WithZeroConstructor = true,
 	};
 };
 

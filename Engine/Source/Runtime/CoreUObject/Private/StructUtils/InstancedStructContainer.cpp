@@ -89,6 +89,7 @@ FInstancedStructContainer& FInstancedStructContainer::operator=(TConstArrayView<
 void FInstancedStructContainer::Append(const FInstancedStructContainer& Other)
 {
 	TArray<FConstStructView> Views;
+	Views.Reserve(Other.Num());
 	for (int32 Index = 0; Index < Other.Num(); Index++)
 	{
 		Views.Add(Other[Index]);
@@ -115,6 +116,7 @@ void FInstancedStructContainer::Append(TConstArrayView<FConstStructView> NewItem
 void FInstancedStructContainer::InsertAt(const int32 InsertAtIndex, const FInstancedStructContainer& Other)
 {
 	TArray<FConstStructView> Views;
+	Views.Reserve(Other.Num());
 	for (int32 Index = 0; Index < Other.Num(); Index++)
 	{
 		Views.Add(Other[Index]);

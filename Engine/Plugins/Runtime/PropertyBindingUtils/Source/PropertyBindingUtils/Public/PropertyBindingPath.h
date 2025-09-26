@@ -302,6 +302,7 @@ struct FPropertyBindingPath
 	 * @return true of path could be resolved against the base value, and instance types were updated.
 	 */
 	PROPERTYBINDINGUTILS_API bool ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false) const;
+	PROPERTYBINDINGUTILS_API bool ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false) const;
 
 	/**
 	 * Updates property segments from base struct type. The path is expected to be relative to the BaseStruct.
@@ -412,6 +413,9 @@ private:
 	/** Path segments pointing to a specific property on the path. */
 	UPROPERTY(VisibleAnywhere, Category = "Bindings")
 	TArray<FPropertyBindingPathSegment> Segments;
+
+	template<typename Allocator>
+	bool ResolveIndirectionsWithValue(const FPropertyBindingDataView BaseValueView, TArray<FPropertyBindingPathIndirection, Allocator>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false) const;
 };
 
 
