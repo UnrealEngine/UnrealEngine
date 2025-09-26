@@ -64,9 +64,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material Instance")
 	UE_API bool GetStaticSwitchParameterValue(const FString& ParameterName, bool& AttributeValue) const;
 
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
+	UE_API bool GetCustomBlendMode(int& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Material")
+	UE_API bool SetCustomBlendMode(int AttributeValue);
+
 private:
 
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(Parent);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(BlendMode);
 
 };
 
