@@ -42,7 +42,7 @@ private:
 	FRHIResourceCollectionRef ResourceCollectionRHI;
 };
 
-UCLASS(MinimalAPI)
+UCLASS(MinimalAPI, Experimental)
 class UTextureCollection : public UDataAsset
 {
 	GENERATED_BODY()
