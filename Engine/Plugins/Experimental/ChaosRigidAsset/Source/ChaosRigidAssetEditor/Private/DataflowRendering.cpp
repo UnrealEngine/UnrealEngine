@@ -43,7 +43,7 @@ namespace UE::Chaos::RigidAsset
 				const FKBoxElem* AsBox = static_cast<const FKBoxElem*>(Elem);
 				const FVector3f Extent = FVector3f{ AsBox->X, AsBox->Y, AsBox->Z } *0.5f;
 
-				RenderingFacade.SetGroupTransform(GeometryGroup, BaseTm * Elem->GetTransform());
+				RenderingFacade.SetGroupTransform(GeometryGroup, Elem->GetTransform() * BaseTm);
 				RenderingFacade.AddBox({ -Extent, Extent });
 
 				break;
@@ -52,8 +52,9 @@ namespace UE::Chaos::RigidAsset
 			{
 				const FKSphereElem* AsSphere = static_cast<const FKSphereElem*>(Elem);
 
-				RenderingFacade.SetGroupTransform(GeometryGroup, BaseTm * Elem->GetTransform());
-				RenderingFacade.AddSphere((FVector3f)AsSphere->Center, AsSphere->Radius, InColor);
+				// Transform placed in the group - always draw at (0,0,0)
+				RenderingFacade.SetGroupTransform(GeometryGroup, Elem->GetTransform() * BaseTm);
+				RenderingFacade.AddSphere({0.0f, 0.0f, 0.0f}, AsSphere->Radius, InColor);
 
 				break;
 			}
@@ -65,8 +66,52 @@ namespace UE::Chaos::RigidAsset
 				// the segment, we need to transform first to the centre of the capsule, then apply the elem transform
 				const FTransform CapsuleCollisionAdjust(FQuat::Identity, FVector(0.0f, 0.0f, -AsSphyl->Length / 2));
 
-				RenderingFacade.SetGroupTransform(GeometryGroup, BaseTm * CapsuleCollisionAdjust * Elem->GetTransform());
+				RenderingFacade.SetGroupTransform(GeometryGroup, CapsuleCollisionAdjust * Elem->GetTransform() * BaseTm);
 				RenderingFacade.AddCapsule(AsSphyl->Length, AsSphyl->Radius);
+
+				break;
+			}
+			case EAggCollisionShape::Convex:
+			{
+				const FKConvexElem* AsConvex = static_cast<const FKConvexElem*>(Elem);
+
+				const int32 NumIndices = AsConvex->IndexData.Num();
+				if(NumIndices == 0 || NumIndices % 3 != 0)
+				{
+					// Empty or invalid convex index data.
+					break;
+				}
+
+				RenderingFacade.SetGroupTransform(GeometryGroup, Elem->GetTransform() * BaseTm);
+
+				const int32 NumFaces = NumIndices / 3;
+				TArray<FVector3f> Positions;
+				Positions.Reserve(AsConvex->VertexData.Num());
+				for(const FVector& Position : AsConvex->VertexData)
+				{
+					Positions.Add(static_cast<FVector3f>(Position));
+				}
+
+				TArray<FIntVector> Indices;
+				Indices.Reserve(NumFaces);
+
+				for(int32 FaceIndex = 0; FaceIndex < AsConvex->IndexData.Num(); FaceIndex += 3)
+				{
+					Indices.Add({
+						AsConvex->IndexData[FaceIndex + 0],
+						AsConvex->IndexData[FaceIndex + 2],
+						AsConvex->IndexData[FaceIndex + 1]
+					});
+				}
+
+				TArray<FLinearColor> Colors;
+				Colors.SetNum(AsConvex->VertexData.Num());
+				for(FLinearColor& Color : Colors)
+				{
+					Color = FLinearColor::White;
+				}
+
+				RenderingFacade.AddFaces(Positions, Indices, Colors);
 
 				break;
 			}
