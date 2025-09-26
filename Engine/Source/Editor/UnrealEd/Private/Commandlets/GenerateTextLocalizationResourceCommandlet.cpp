@@ -2,6 +2,7 @@
 
 #include "Commandlets/GenerateTextLocalizationResourceCommandlet.h"
 
+#include "Async/ParallelFor.h"
 #include "Commandlets/Commandlet.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
@@ -186,16 +187,30 @@ int32 UGenerateTextLocalizationResourceCommandlet::Main(const FString& Params)
 			return FTextLocalizationResourceGenerator::GenerateLocMeta(LocTextHelper, ResourceName, LocMeta) && LocMeta.SaveToFile(InSaveFileName);
 		});
 
-		if (!bLocMetaFileSaved)
+		if (bLocMetaFileSaved)
+		{
+			UE_LOG(LogGenerateTextLocalizationResourceCommandlet, Log, TEXT("Generated file %s"), *TextLocalizationMetaDataResourcePath);
+		}
+		else
 		{
 			UE_LOG(LogGenerateTextLocalizationResourceCommandlet, Error, TEXT("Could not write file %s"), *TextLocalizationMetaDataResourcePath);
 			return -1;
 		}
 	}
 
-	// Generate the LocRes file for each culture
-	for (const FString& CultureName : CulturesToGenerate)
+	TSharedPtr<ILocFileNotifies> LocFileNotifies = LocTextHelper.GetLocFileNotifies();
+
+	if (LocFileNotifies)
 	{
+		LocFileNotifies->BeginParallelTasks();
+	}
+
+	// Generate the LocRes file for each culture
+	std::atomic<bool> bSuccess = true;
+	ParallelFor(TEXT("GenerateTextLocalizationResourceCommandlet"), CulturesToGenerate.Num(), 1, [&](int32 Index)
+	{
+		const FString& CultureName = CulturesToGenerate[Index];
+
 		auto GenerateSingleLocRes = [this, &DestinationPath, &CultureName, &ResourceName](const FTextLocalizationResource& InLocRes, const FName InPlatformName) -> bool
 		{
 			FString TextLocalizationResourcePath;
@@ -213,7 +228,11 @@ int32 UGenerateTextLocalizationResourceCommandlet::Main(const FString& Params)
 				return InLocRes.SaveToFile(InSaveFileName);
 			});
 
-			if (!bLocResFileSaved)
+			if (bLocResFileSaved)
+			{
+				UE_LOG(LogGenerateTextLocalizationResourceCommandlet, Log, TEXT("Generated file %s"), *TextLocalizationResourcePath);
+			}
+			else
 			{
 				UE_LOG(LogGenerateTextLocalizationResourceCommandlet, Error, TEXT("Could not write file %s"), *TextLocalizationResourcePath);
 				return false;
@@ -228,18 +247,31 @@ int32 UGenerateTextLocalizationResourceCommandlet::Main(const FString& Params)
 		if (!FTextLocalizationResourceGenerator::GenerateLocRes(LocTextHelper, CultureName, GenerateFlags, LocResId, PlatformAgnosticLocRes, PerPlatformLocRes))
 		{
 			UE_LOG(LogGenerateTextLocalizationResourceCommandlet, Error, TEXT("Failed to generate LocRes %s"), *LocResId.ToString());
-			return false;
+			bSuccess = false;
+			return;
 		}
 	
-		bool bSuccess = GenerateSingleLocRes(PlatformAgnosticLocRes, FName());
+		if (!GenerateSingleLocRes(PlatformAgnosticLocRes, FName()))
+		{
+			bSuccess = false;
+		}
 		for (const auto& PerPlatformLocResPair : PerPlatformLocRes)
 		{
-			bSuccess &= GenerateSingleLocRes(*PerPlatformLocResPair.Value, PerPlatformLocResPair.Key);
+			if (!GenerateSingleLocRes(*PerPlatformLocResPair.Value, PerPlatformLocResPair.Key))
+			{
+				bSuccess = false;
+			}
 		}
-		if (!bSuccess)
-		{
-			return -1;
-		}
+	});
+
+	if (LocFileNotifies)
+	{
+		LocFileNotifies->EndParallelTasks();
+	}
+
+	if (!bSuccess)
+	{
+		return -1;
 	}
 
 	return 0;

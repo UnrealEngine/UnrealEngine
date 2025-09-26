@@ -6,11 +6,16 @@
 #include "HAL/PlatformFileManager.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/Paths.h"
 #include "SourceControlHelpers.h"
 #include "SourceControlOperations.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogLocalizationSourceControl, Log, All);
+namespace LocalizationSourceControlUtil
+{
+	static constexpr int32 LocalizationLogIdentifier = 304;
+}
 
 #define LOCTEXT_NAMESPACE "LocalizationSourceControl"
 
@@ -35,18 +40,17 @@ FLocalizationSCC::~FLocalizationSCC()
 
 void FLocalizationSCC::BeginParallelTasks()
 {
-	checkf(IsInGameThread(), TEXT("FLocalizationSCC::BeginParallelTasks must be called on the game-thread"));
-	checkf(!bRunningParallelTasks, TEXT("FLocalizationSCC::BeginParallelTasks was called while parallel tasks are already running"));
-
-	bRunningParallelTasks = true;
+	++ParallelTasksCount;
 }
 
 bool FLocalizationSCC::EndParallelTasks(FText& OutError)
 {
-	checkf(IsInGameThread(), TEXT("FLocalizationSCC::EndParallelTasks must be called on the game-thread"));
-	checkf(bRunningParallelTasks, TEXT("FLocalizationSCC::EndParallelTasks was called while no parallel tasks are running"));
+	if (--ParallelTasksCount > 0)
+	{
+		return true;
+	}
 
-	bRunningParallelTasks = false;
+	checkf(IsInGameThread(), TEXT("FLocalizationSCC::EndParallelTasks must be called on the game-thread when closing the final block"));
 
 	if (DeferredCheckedOutFiles.IsEmpty())
 	{
@@ -126,7 +130,7 @@ bool FLocalizationSCC::CheckOutFile(const FString& InFile, FText& OutError)
 
 	FString AbsoluteFilename = FPaths::ConvertRelativePathToFull(InFile);
 
-	if (bRunningParallelTasks)
+	if (ParallelTasksCount > 0)
 	{
 		UE::TScopeLock _(FilesMutex);
 
@@ -188,7 +192,7 @@ bool FLocalizationSCC::CheckOutFile(const FString& InFile, FText& OutError)
 bool FLocalizationSCC::CheckinFiles(const FText& InChangeDescription, FText& OutError)
 {
 	checkf(IsInGameThread(), TEXT("FLocalizationSCC::CheckinFiles must be called on the game-thread"));
-	checkf(!bRunningParallelTasks, TEXT("FLocalizationSCC::CheckinFiles was called while parallel tasks are running"));
+	checkf(ParallelTasksCount == 0, TEXT("FLocalizationSCC::CheckinFiles was called while parallel tasks are running"));
 
 	if (CheckedOutFiles.IsEmpty())
 	{
@@ -245,7 +249,7 @@ bool FLocalizationSCC::CheckinFiles(const FText& InChangeDescription, FText& Out
 bool FLocalizationSCC::CleanUp(FText& OutError)
 {
 	checkf(IsInGameThread(), TEXT("FLocalizationSCC::CleanUp must be called on the game-thread"));
-	checkf(!bRunningParallelTasks, TEXT("FLocalizationSCC::CleanUp was called while parallel tasks are running"));
+	checkf(ParallelTasksCount == 0, TEXT("FLocalizationSCC::CleanUp was called while parallel tasks are running"));
 
 	if (CheckedOutFiles.IsEmpty())
 	{
@@ -297,7 +301,7 @@ bool FLocalizationSCC::CleanUp(FText& OutError)
 bool FLocalizationSCC::IsReady(FText& OutError) const
 {
 	checkf(IsInGameThread(), TEXT("FLocalizationSCC::IsReady must be called on the game-thread"));
-	checkf(!bRunningParallelTasks, TEXT("FLocalizationSCC::IsReady was called while parallel tasks are running"));
+	checkf(ParallelTasksCount == 0, TEXT("FLocalizationSCC::IsReady was called while parallel tasks are running"));
 
 	if (!ISourceControlModule::Get().IsEnabled())
 	{
@@ -317,7 +321,7 @@ bool FLocalizationSCC::IsReady(FText& OutError) const
 bool FLocalizationSCC::RevertFile(const FString& InFile, FText& OutError)
 {
 	checkf(IsInGameThread(), TEXT("FLocalizationSCC::RevertFile must be called on the game-thread"));
-	checkf(!bRunningParallelTasks, TEXT("FLocalizationSCC::RevertFile was called while parallel tasks are running"));
+	checkf(ParallelTasksCount == 0, TEXT("FLocalizationSCC::RevertFile was called while parallel tasks are running"));
 
 	if (InFile.IsEmpty() || InFile.StartsWith(TEXT("\\\\")))
 	{
@@ -343,28 +347,59 @@ bool FLocalizationSCC::RevertFile(const FString& InFile, FText& OutError)
 	return true;
 }
 
+void FLocFileSCCNotifies::BeginParallelTasks()
+{
+	if (SourceControlInfo)
+	{
+		SourceControlInfo->BeginParallelTasks();
+	}
+}
+
+void FLocFileSCCNotifies::EndParallelTasks()
+{
+	if (SourceControlInfo)
+	{
+		FText ErrorMsg;
+		if (!SourceControlInfo->EndParallelTasks(ErrorMsg))
+		{
+			UE_LOGFMT(LogLocalizationSourceControl, Error, "{error}",
+				("error", ErrorMsg.ToString()),
+				("id", LocalizationSourceControlUtil::LocalizationLogIdentifier)
+			);
+		}
+	}
+}
+
 void FLocFileSCCNotifies::PreFileWrite(const FString& InFilename)
 {
-	if (SourceControlInfo.IsValid() && FPaths::FileExists(InFilename))
+	if (SourceControlInfo && FPaths::FileExists(InFilename))
 	{
 		// File already exists, so check it out before writing to it
 		FText ErrorMsg;
 		if (!SourceControlInfo->CheckOutFile(InFilename, ErrorMsg))
 		{
-			UE_LOG(LogLocalizationSourceControl, Error, TEXT("Failed to check out file '%s'. %s"), *InFilename, *ErrorMsg.ToString());
+			UE_LOGFMT(LogLocalizationSourceControl, Error, "Failed to check out file '{filename}'. {error}",
+				("filename", InFilename),
+				("error", ErrorMsg.ToString()),
+				("id", LocalizationSourceControlUtil::LocalizationLogIdentifier)
+			);
 		}
 	}
 }
 
 void FLocFileSCCNotifies::PostFileWrite(const FString& InFilename)
 {
-	if (SourceControlInfo.IsValid())
+	if (SourceControlInfo)
 	{
 		// If the file didn't exist before then this will add it, otherwise it will do nothing
 		FText ErrorMsg;
 		if (!SourceControlInfo->CheckOutFile(InFilename, ErrorMsg))
 		{
-			UE_LOG(LogLocalizationSourceControl, Error, TEXT("Failed to check out file '%s'. %s"), *InFilename, *ErrorMsg.ToString());
+			UE_LOGFMT(LogLocalizationSourceControl, Error, "Failed to check out file '{filename}'. {error}",
+				("filename", InFilename),
+				("error", ErrorMsg.ToString()),
+				("id", LocalizationSourceControlUtil::LocalizationLogIdentifier)
+			);
 		}
 	}
 }

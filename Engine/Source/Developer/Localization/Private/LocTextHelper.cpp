@@ -860,8 +860,7 @@ void FLocTextHelper::TrimArchive(const FString& InCulture)
 		return true; // continue enumeration
 	}, true);
 
-	Archives.Remove(InCulture);
-	Archives.Add(InCulture, TrimmedArchive);
+	Archives[InCulture] = TrimmedArchive;
 }
 
 bool FLocTextHelper::LoadAll(const ELocTextHelperLoadFlags InLoadFlags, FText* OutError)

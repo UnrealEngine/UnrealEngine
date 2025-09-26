@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PortableObjectPipeline.h"
+
+#include "Async/ParallelFor.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Internationalization/InternationalizationMetadata.h"
@@ -470,7 +472,8 @@ bool PortableObjectPipeline::ImportAll(FLocTextHelper& InLocTextHelper, const FS
 {
 	// We may only have a single culture if using this setting
 	const bool bSingleCultureMode = !bUseCultureDirectory;
-	if (bSingleCultureMode && (InLocTextHelper.GetAllCultures(bSingleCultureMode).Num() != 1 || InLocTextHelper.ShouldSplitPlatformData()))
+	const TArray<FString> Cultures = InLocTextHelper.GetAllCultures(bSingleCultureMode);
+	if (bSingleCultureMode && (Cultures.Num() != 1 || InLocTextHelper.ShouldSplitPlatformData()))
 	{
 		UE_LOG(LogPortableObjectPipeline, Error, TEXT("bUseCultureDirectory may only be used with a single culture when not splitting platform data."));
 		return false;
@@ -482,10 +485,19 @@ bool PortableObjectPipeline::ImportAll(FLocTextHelper& InLocTextHelper, const FS
 	TMap<FName, TSharedRef<FInternationalizationManifest>> PerPlatformManifests;
 	BuildCollapsedManifest(InLocTextHelper, InTextCollapseMode, CollapsedData, PlatformAgnosticManifest, PerPlatformManifests);
 
-	// Process the desired cultures
-	bool bSuccess = true;
-	for (const FString& CultureName : InLocTextHelper.GetAllCultures(bSingleCultureMode))
+	TSharedPtr<ILocFileNotifies> LocFileNotifies = InLocTextHelper.GetLocFileNotifies();
+
+	if (LocFileNotifies)
 	{
+		LocFileNotifies->BeginParallelTasks();
+	}
+
+	// Process the desired cultures
+	std::atomic<bool> bSuccess = true;
+	ParallelFor(TEXT("PortableObjectPipeline::ImportAll"), Cultures.Num(), 1, [&](int32 Index)
+	{
+		const FString& CultureName = Cultures[Index];
+
 		auto ImportSinglePortableObject = [&](const FName InPlatformName) -> bool
 		{
 			// Which path should we use for the PO?
@@ -510,11 +522,22 @@ bool PortableObjectPipeline::ImportAll(FLocTextHelper& InLocTextHelper, const FS
 			return ImportPortableObject(InLocTextHelper, CultureName, POFilePath, InTextCollapseMode, InPOFormat, CollapsedData);
 		};
 
-		bSuccess &= ImportSinglePortableObject(FName());
+		if (!ImportSinglePortableObject(FName()))
+		{
+			bSuccess = false;
+		}
 		for (const auto& PerPlatformManifestPair : PerPlatformManifests)
 		{
-			bSuccess &= ImportSinglePortableObject(PerPlatformManifestPair.Key);
+			if (!ImportSinglePortableObject(PerPlatformManifestPair.Key))
+			{
+				bSuccess = false;
+			}
 		}
+	});
+
+	if (LocFileNotifies)
+	{
+		LocFileNotifies->EndParallelTasks();
 	}
 
 	return bSuccess;
@@ -542,7 +565,8 @@ bool PortableObjectPipeline::ExportAll(FLocTextHelper& InLocTextHelper, const FS
 {
 	// We may only have a single culture if using this setting
 	const bool bSingleCultureMode = !bUseCultureDirectory;
-	if (bSingleCultureMode && (InLocTextHelper.GetAllCultures(bSingleCultureMode).Num() != 1 || InLocTextHelper.ShouldSplitPlatformData()))
+	const TArray<FString> Cultures = InLocTextHelper.GetAllCultures(bSingleCultureMode);
+	if (bSingleCultureMode && (Cultures.Num() != 1 || InLocTextHelper.ShouldSplitPlatformData()))
 	{
 		UE_LOG(LogPortableObjectPipeline, Error, TEXT("bUseCultureDirectory may only be used with a single culture when not splitting platform data."));
 		return false;
@@ -561,10 +585,19 @@ bool PortableObjectPipeline::ExportAll(FLocTextHelper& InLocTextHelper, const FS
 	TMap<FName, TSharedRef<FInternationalizationManifest>> PerPlatformManifests;
 	BuildCollapsedManifest(InLocTextHelper, InTextCollapseMode, CollapsedData, PlatformAgnosticManifest, PerPlatformManifests);
 
-	// Process the desired cultures
-	bool bSuccess = true;
-	for (const FString& CultureName : InLocTextHelper.GetAllCultures(bSingleCultureMode))
+	TSharedPtr<ILocFileNotifies> LocFileNotifies = InLocTextHelper.GetLocFileNotifies();
+
+	if (LocFileNotifies)
 	{
+		LocFileNotifies->BeginParallelTasks();
+	}
+
+	// Process the desired cultures
+	std::atomic<bool> bSuccess = true;
+	ParallelFor(TEXT("PortableObjectPipeline::ExportAll"), Cultures.Num(), 1, [&](int32 Index)
+	{
+		const FString& CultureName = Cultures[Index];
+
 		auto ExportSinglePortableObject = [&](const TSharedRef<FInternationalizationManifest>& InCollapsedManifest, const FName InPlatformName) -> bool
 		{
 			// Which path should we use for the PO?
@@ -589,11 +622,22 @@ bool PortableObjectPipeline::ExportAll(FLocTextHelper& InLocTextHelper, const FS
 			return ExportPortableObject(InLocTextHelper, CultureName, POFilePath, InTextCollapseMode, InPOFormat, InCollapsedManifest, CollapsedData, bShouldPersistComments);
 		};
 
-		bSuccess &= ExportSinglePortableObject(PlatformAgnosticManifest.ToSharedRef(), FName());
+		if (!ExportSinglePortableObject(PlatformAgnosticManifest.ToSharedRef(), FName()))
+		{
+			bSuccess = false;
+		}
 		for (const auto& PerPlatformManifestPair : PerPlatformManifests)
 		{
-			bSuccess &= ExportSinglePortableObject(PerPlatformManifestPair.Value, PerPlatformManifestPair.Key);
+			if (!ExportSinglePortableObject(PerPlatformManifestPair.Value, PerPlatformManifestPair.Key))
+			{
+				bSuccess = false;
+			}
 		}
+	});
+
+	if (LocFileNotifies)
+	{
+		LocFileNotifies->EndParallelTasks();
 	}
 
 	return bSuccess;

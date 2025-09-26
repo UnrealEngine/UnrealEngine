@@ -68,7 +68,13 @@ class ILocFileNotifies
 {
 public:
 	/** Virtual destructor */
-	virtual ~ILocFileNotifies() {}
+	virtual ~ILocFileNotifies() = default;
+
+	/** Start a block of parallel tasks */
+	virtual void BeginParallelTasks() = 0;
+
+	/** Stop a block of parallel tasks */
+	virtual void EndParallelTasks() = 0;
 
 	/** Called prior to reading the given file on disk */
 	virtual void PreFileRead(const FString& InFilename) = 0;
