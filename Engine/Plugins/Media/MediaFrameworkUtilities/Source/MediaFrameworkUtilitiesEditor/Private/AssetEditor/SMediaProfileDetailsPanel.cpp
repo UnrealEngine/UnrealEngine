@@ -16,6 +16,7 @@
 #include "CaptureTab/SMediaFrameworkCapture.h"
 #include "Modules/ModuleManager.h"
 #include "Profile/MediaProfile.h"
+#include "Profile/MediaProfilePlaybackManager.h"
 #include "UI/MediaFrameworkUtilitiesEditorStyle.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
@@ -233,12 +234,6 @@ void SMediaProfileDetailsPanel::RefreshDetailsView()
 
 void SMediaProfileDetailsPanel::OnCaptureButtonPressed()
 {
-	TSharedPtr<FMediaProfileEditor> PinnedEditor = OwningEditor.Pin();
-	if (!PinnedEditor.IsValid())
-	{
-		return;
-	}
-	
 	TStrongObjectPtr<UMediaProfile> PinnedMediaProfile = MediaProfile.Pin();
 	if (!PinnedMediaProfile.IsValid())
 	{
@@ -250,7 +245,7 @@ void SMediaProfileDetailsPanel::OnCaptureButtonPressed()
 	{
 		if (UMediaOutput* MediaOutput = PinnedMediaProfile->GetMediaOutput(OutputIndex))
 		{
-			if (PinnedEditor->IsMediaOutputCapturing(MediaOutput))
+			if (PinnedMediaProfile->GetPlaybackManager()->IsOutputCapturing(MediaOutput))
 			{
 				bIsCapturing = true;
 				break;
@@ -264,17 +259,55 @@ void SMediaProfileDetailsPanel::OnCaptureButtonPressed()
 		{
 			if (UMediaOutput* MediaOutput = PinnedMediaProfile->GetMediaOutput(OutputIndex))
 			{
-				PinnedEditor->StopCapturingMediaOutput(MediaOutput);
+				PinnedMediaProfile->GetPlaybackManager()->CloseOutput(MediaOutput);
 			}
 		}
 	}
 	else
 	{
+		UMediaFrameworkWorldSettingsAssetUserData* MediaCaptureSettings = FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings();
+		if (!IsValid(MediaCaptureSettings))
+		{
+			return;
+		}
+		
 		for (int32 OutputIndex : SelectedMediaOutputs)
 		{
 			if (UMediaOutput* MediaOutput = PinnedMediaProfile->GetMediaOutput(OutputIndex))
 			{
-				PinnedEditor->StartCapturingMediaOutput(MediaOutput);
+				if (MediaCaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput)
+				{
+					PinnedMediaProfile->GetPlaybackManager()->OpenActiveViewportOutput(MediaOutput, MediaCaptureSettings->CurrentViewportMediaOutput.CaptureOptions);
+					continue;
+				}
+
+				FMediaFrameworkCaptureCameraViewportCameraOutputInfo* ViewportCapture =
+					MediaCaptureSettings->ViewportCaptures.FindByPredicate([MediaOutput](const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& InViewportCapture)
+					{
+						return InViewportCapture.MediaOutput == MediaOutput;
+					});
+				
+				if (ViewportCapture)
+				{
+					// Make sure there is a managed viewport before starting the capture
+					TSharedPtr<FViewportClient> ViewportClient = PinnedMediaProfile->GetPlaybackManager()->GetOrCreateManagedViewport(MediaOutput, ViewportCapture->ViewMode);
+					if (ViewportClient.IsValid())
+					{
+						PinnedMediaProfile->GetPlaybackManager()->OpenManagedViewportOutput(MediaOutput, ViewportCapture->CaptureOptions);
+					}
+					continue;
+				}
+
+				FMediaFrameworkCaptureRenderTargetCameraOutputInfo* RenderTargetCapture =
+					MediaCaptureSettings->RenderTargetCaptures.FindByPredicate([MediaOutput](const FMediaFrameworkCaptureRenderTargetCameraOutputInfo& InRenderTargetCapture)
+					{
+						return InRenderTargetCapture.MediaOutput == MediaOutput;
+					});
+
+				if (RenderTargetCapture)
+				{
+					PinnedMediaProfile->GetPlaybackManager()->OpenRenderTargetOutput(MediaOutput, RenderTargetCapture->RenderTarget, RenderTargetCapture->CaptureOptions);
+				}
 			}
 		}
 	}
@@ -282,12 +315,6 @@ void SMediaProfileDetailsPanel::OnCaptureButtonPressed()
 
 const FSlateBrush* SMediaProfileDetailsPanel::GetCaptureButtonImage() const
 {
-	TSharedPtr<FMediaProfileEditor> PinnedEditor = OwningEditor.Pin();
-	if (!PinnedEditor.IsValid())
-	{
-		return nullptr;
-	}
-
 	TStrongObjectPtr<UMediaProfile> PinnedMediaProfile = MediaProfile.Pin();
 	if (!PinnedMediaProfile.IsValid())
 	{
@@ -299,7 +326,7 @@ const FSlateBrush* SMediaProfileDetailsPanel::GetCaptureButtonImage() const
 	{
 		if (UMediaOutput* MediaOutput = PinnedMediaProfile->GetMediaOutput(OutputIndex))
 		{
-			if (PinnedEditor->IsMediaOutputCapturing(MediaOutput))
+			if (PinnedMediaProfile->GetPlaybackManager()->IsOutputCapturing(MediaOutput))
 			{
 				bIsCapturing = true;
 				break;
@@ -312,12 +339,6 @@ const FSlateBrush* SMediaProfileDetailsPanel::GetCaptureButtonImage() const
 
 FText SMediaProfileDetailsPanel::GetCaptureButtonText() const
 {
-	TSharedPtr<FMediaProfileEditor> PinnedEditor = OwningEditor.Pin();
-	if (!PinnedEditor.IsValid())
-	{
-		return FText::GetEmpty();
-	}
-
 	TStrongObjectPtr<UMediaProfile> PinnedMediaProfile = MediaProfile.Pin();
 	if (!PinnedMediaProfile.IsValid())
 	{
@@ -329,7 +350,7 @@ FText SMediaProfileDetailsPanel::GetCaptureButtonText() const
 	{
 		if (UMediaOutput* MediaOutput = PinnedMediaProfile->GetMediaOutput(OutputIndex))
 		{
-			if (PinnedEditor->IsMediaOutputCapturing(MediaOutput))
+			if (PinnedMediaProfile->GetPlaybackManager()->IsOutputCapturing(MediaOutput))
 			{
 				bIsCapturing = true;
 				break;
@@ -387,7 +408,7 @@ bool SMediaProfileDetailsPanel::IsCaptureButtonEnabled() const
 	{
 		if (UMediaOutput* MediaOutput = PinnedMediaProfile->GetMediaOutput(OutputIndex))
 		{
-			if (PinnedEditor->IsMediaOutputCapturing(MediaOutput))
+			if (PinnedMediaProfile->GetPlaybackManager()->IsOutputCapturing(MediaOutput))
 			{
 				bIsCapturing = true;
 			}
