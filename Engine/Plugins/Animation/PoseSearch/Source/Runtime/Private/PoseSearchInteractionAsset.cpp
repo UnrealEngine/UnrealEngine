@@ -6,6 +6,10 @@
 #include "PoseSearch/PoseSearchAssetSampler.h"
 #include "PoseSearch/PoseSearchMirrorDataCache.h"
 
+#if ENABLE_ANIM_DEBUG && WITH_EDITOR
+#include "DrawDebugHelpers.h"
+#endif // ENABLE_ANIM_DEBUG && WITH_EDITOR
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchInteractionAsset)
 
 bool UPoseSearchInteractionAsset::IsLooping() const
@@ -249,7 +253,8 @@ USkeletalMesh* UPoseSearchInteractionAsset::GetPreviewMesh(const UE::PoseSearch:
 
 #endif // WITH_EDITOR
 
-void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, const TConstArrayView<const FTransform> ActorRootBoneTransforms, TArrayView<FTransform> FullAlignedActorRootBoneTransforms, const TConstArrayView<const UMirrorDataTable*> MirrorDataTables, const TConstArrayView<bool> RelevantRoleIndexes) const
+void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, const TConstArrayView<const FTransform> ActorRootBoneTransforms, TArrayView<FTransform> FullAlignedActorRootBoneTransforms,
+	const TConstArrayView<const UMirrorDataTable*> MirrorDataTables, const TConstArrayView<bool> RelevantRoleIndexes, const TConstArrayView<TObjectPtr<const UObject>> DebugAnimContexts) const
 {
 	using namespace UE::PoseSearch;
 
@@ -285,8 +290,7 @@ void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, const TCon
 	}
 	else
 	{
-		// we have at least one relevant item!
-
+		// we have at least two relevant items!
 		TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> AssetRootBoneTransforms;
 		AssetRootBoneTransforms.SetNum(ItemsNum);
 
@@ -467,46 +471,136 @@ void UPoseSearchInteractionAsset::CalculateWarpTransforms(float Time, const TCon
 				}
 			}
 		}
-
-		const FQuat AssetReferenceOrientation = FindReferenceOrientation(AssetRootBoneTransforms, SortedByWarpingWeightRotationItemIndex, NormalizedWarpingWeightRotation);
-		const FQuat ActorsReferenceOrientation = FindReferenceOrientation(ActorRootBoneTransforms, SortedByWarpingWeightRotationItemIndex, NormalizedWarpingWeightRotation);
-
-		FQuat WeightedActorsReferenceOrientation = ActorsReferenceOrientation;
-		if (WarpingWeightRotationSum > UE_KINDA_SMALL_NUMBER)
-		{
-			// ItemIndex are in order of WarpingWeightRotation. the last one is the one with the highest most WarpingWeightRotation, the most "important"
-			for (int32 ItemIndex : SortedByWarpingWeightRotationItemIndex)
-			{
-				const FPoseSearchInteractionAssetItem& Item = Items[ItemIndex];
-				if (NormalizedWarpingWeightRotation[ItemIndex] > NormalizedHomogeneousWeight)
-				{
-					// NormalizedHomogeneousWeight is one only if ItemsNum is one, 
-					// BUT NormalizedWarpingWeightRotation[ItemIndex] > NormalizedHomogeneousWeight should always be false
-					check(!FMath::IsNearlyEqual(NormalizedHomogeneousWeight, 1.f));
-
-					// how much this item wants to reorient the ReferenceOrientation from the homogeneous "fair" value
-					const float SlerpParam = (NormalizedWarpingWeightRotation[ItemIndex] - NormalizedHomogeneousWeight) / (1.f - NormalizedHomogeneousWeight);
-
-					// calculating the reference orientation relative to the character
-					// AssetReferenceOrientation in actor world orientation
-					const FQuat ActorAssetReferenceOrientation = ActorRootBoneTransforms[ItemIndex].GetRotation() * (AssetRootBoneTransforms[ItemIndex].GetRotation().Inverse() * AssetReferenceOrientation);
-
-					WeightedActorsReferenceOrientation = FQuat::Slerp(WeightedActorsReferenceOrientation, ActorAssetReferenceOrientation, SlerpParam);
-				}
-			}
-		}
-
 		const FVector AssetReferencePosition = FindReferencePosition(AssetRootBoneTransforms, NormalizedWarpingWeightTranslation);
 		const FVector ActorsReferencePosition = FindReferencePosition(ActorRootBoneTransforms, NormalizedWarpingWeightTranslation);
 
-		// aligning all the actors to ActorsReferencePosition, WeightedActorsReferenceOrientation
-		const FTransform AssetReferenceTransform(AssetReferenceOrientation, AssetReferencePosition);
-		const FTransform ActorsReferenceTransform(WeightedActorsReferenceOrientation, ActorsReferencePosition);
-		const FTransform AssetReferenceInverseTransform = AssetReferenceTransform.Inverse();
-
-		for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
+#if ENABLE_ANIM_DEBUG && WITH_EDITOR
+		const UWorld* DebugWorld = nullptr;
+		for (const TObjectPtr<const UObject>& DebugAnimContextPtr : DebugAnimContexts)
 		{
-			FullAlignedActorRootBoneTransforms[ItemIndex] = (AssetRootBoneTransforms[ItemIndex] * AssetReferenceInverseTransform) * ActorsReferenceTransform;
+			if (const UObject* Outer = DebugAnimContextPtr->GetOuter())
+			{
+				DebugWorld = Outer->GetWorld();
+				if (DebugWorld)
+				{
+					break;
+				}
+			}
 		}
+#endif // ENABLE_ANIM_DEBUG && WITH_EDITOR
+
+		if (MinimalTranslationWeight > 0.f)
+		{
+			// finding FullAlignedActorRootBoneTransforms with the minimal possible translations
+			for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
+			{
+				const FVector ActorRootBonePosition = ActorRootBoneTransforms[ItemIndex].GetLocation();
+				const FVector AssetRootBonePosition = AssetRootBoneTransforms[ItemIndex].GetLocation();
+				
+				const FVector AssetReferencePositionLocal = AssetRootBoneTransforms[ItemIndex].InverseTransformPosition(AssetReferencePosition);
+				const FVector ActorsReferencePositionFromAsset = ActorRootBoneTransforms[ItemIndex].TransformPosition(AssetReferencePositionLocal);
+
+				const FVector ActorsReferenceDisplacementFromAsset = ActorsReferencePositionFromAsset - ActorRootBonePosition;
+				const FVector ActorsReferenceDisplacement = ActorsReferencePosition - ActorRootBonePosition;
+
+				const float ActorsReferenceDisplacementFromAssetLength = ActorsReferenceDisplacementFromAsset.Length();
+				const float ActorsReferenceDisplacementLength = ActorsReferenceDisplacement.Length();
+
+				if (ActorsReferenceDisplacementFromAssetLength > UE_SMALL_NUMBER && ActorsReferenceDisplacementLength > UE_SMALL_NUMBER)
+				{
+					const FVector ActorsReferenceDisplacementWithReducedBanking(ActorsReferenceDisplacement.X, ActorsReferenceDisplacement.Y, 
+						FMath::Lerp(ActorsReferenceDisplacementFromAsset.Z, ActorsReferenceDisplacement.Z, WarpingBankingWeight));
+					const FQuat DeltaRotation = FQuat::FindBetweenVectors(ActorsReferenceDisplacementFromAsset, ActorsReferenceDisplacementWithReducedBanking);
+
+					FullAlignedActorRootBoneTransforms[ItemIndex].SetLocation(ActorsReferencePosition - ActorsReferenceDisplacement * (ActorsReferenceDisplacementFromAssetLength / ActorsReferenceDisplacementLength));
+					FullAlignedActorRootBoneTransforms[ItemIndex].SetRotation(ActorRootBoneTransforms[ItemIndex].GetRotation() * DeltaRotation);
+					FullAlignedActorRootBoneTransforms[ItemIndex].SetScale3D(ActorRootBoneTransforms[ItemIndex].GetScale3D());
+
+#if ENABLE_ANIM_DEBUG && WITH_EDITOR
+					DrawDebugLine(DebugWorld, ActorsReferencePosition, ActorRootBonePosition, FColorList::Blue, false, 0.f, SDPG_Foreground, 0.f);
+					DrawDebugLine(DebugWorld, ActorsReferencePositionFromAsset, ActorRootBonePosition, FColorList::Red, false, 0.f, SDPG_Foreground, 0.f);
+					const FVector ReconstructedForDebug = DeltaRotation.RotateVector(ActorsReferenceDisplacementFromAsset) + ActorRootBonePosition;
+					DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, ReconstructedForDebug), 5.f, 16, FColorList::Red, false, 0.f, SDPG_Foreground, 0.f, false);
+
+					// asset actor drawing 
+					DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, AssetRootBonePosition), 5.f, 16, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f, false);
+					DrawDebugLine(DebugWorld, AssetRootBonePosition, AssetRootBonePosition + AssetRootBoneTransforms[ItemIndex].GetRotation().RotateVector(FVector::XAxisVector) * 10, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f);
+
+					DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, ActorRootBonePosition), 5.f, 16, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f, false);
+					DrawDebugLine(DebugWorld, ActorRootBonePosition, ActorRootBonePosition + ActorRootBoneTransforms[ItemIndex].GetRotation().RotateVector(FVector::XAxisVector) * 10, FColorList::Green, false, 0.f, SDPG_Foreground, 0.f);
+#endif // ENABLE_ANIM_DEBUG && WITH_EDITOR
+				}
+				else
+				{
+					UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchInteractionAsset::CalculateWarpTransforms actors are too close to each other to be able to calculate warp transforms: distance in the world %f, distance in the asset %f ['%s' at time %f]"), ActorsReferenceDisplacementLength, ActorsReferenceDisplacementFromAssetLength, *GetName(), Time);
+					FullAlignedActorRootBoneTransforms[ItemIndex] = ActorRootBoneTransforms[ItemIndex];
+				}
+			}
+
+#if ENABLE_ANIM_DEBUG && WITH_EDITOR
+			DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, AssetReferencePosition), 5.f, 16, FColorList::Blue, false, 0.f, SDPG_Foreground, 0.f, false);
+			DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, ActorsReferencePosition), 5.f, 16, FColorList::Blue, false, 0.f, SDPG_Foreground, 0.f, false);
+#endif // ENABLE_ANIM_DEBUG && WITH_EDITOR
+		}
+		
+		if (MinimalTranslationWeight < 1.f)
+		{
+			const FQuat AssetReferenceOrientation = FindReferenceOrientation(AssetRootBoneTransforms, SortedByWarpingWeightRotationItemIndex, NormalizedWarpingWeightRotation);
+			const FQuat ActorsReferenceOrientation = FindReferenceOrientation(ActorRootBoneTransforms, SortedByWarpingWeightRotationItemIndex, NormalizedWarpingWeightRotation);
+
+			FQuat WeightedActorsReferenceOrientation = ActorsReferenceOrientation;
+			if (WarpingWeightRotationSum > UE_KINDA_SMALL_NUMBER)
+			{
+				// ItemIndex are in order of WarpingWeightRotation. the last one is the one with the highest most WarpingWeightRotation, the most "important"
+				for (int32 ItemIndex : SortedByWarpingWeightRotationItemIndex)
+				{
+					const FPoseSearchInteractionAssetItem& Item = Items[ItemIndex];
+					if (NormalizedWarpingWeightRotation[ItemIndex] > NormalizedHomogeneousWeight)
+					{
+						// NormalizedHomogeneousWeight is one only if ItemsNum is one, 
+						// BUT NormalizedWarpingWeightRotation[ItemIndex] > NormalizedHomogeneousWeight should always be false
+						check(!FMath::IsNearlyEqual(NormalizedHomogeneousWeight, 1.f));
+
+						// how much this item wants to reorient the ReferenceOrientation from the homogeneous "fair" value
+						const float SlerpParam = (NormalizedWarpingWeightRotation[ItemIndex] - NormalizedHomogeneousWeight) / (1.f - NormalizedHomogeneousWeight);
+
+						// calculating the reference orientation relative to the character
+						// AssetReferenceOrientation in actor world orientation
+						const FQuat ActorAssetReferenceOrientation = ActorRootBoneTransforms[ItemIndex].GetRotation() * (AssetRootBoneTransforms[ItemIndex].GetRotation().Inverse() * AssetReferenceOrientation);
+
+						WeightedActorsReferenceOrientation = FQuat::Slerp(WeightedActorsReferenceOrientation, ActorAssetReferenceOrientation, SlerpParam);
+					}
+				}
+			}
+
+			// aligning all the actors to ActorsReferencePosition, WeightedActorsReferenceOrientation
+			const FTransform AssetReferenceTransform(AssetReferenceOrientation, AssetReferencePosition);
+			const FTransform ActorsReferenceTransform(WeightedActorsReferenceOrientation, ActorsReferencePosition);
+			const FTransform AssetReferenceInverseTransform = AssetReferenceTransform.Inverse();
+
+			// blend FullAlignedActorRootBoneTransforms with what has been calcualted by finding FullAlignedActorRootBoneTransforms with the minimal possible translations
+			for (int32 ItemIndex = 0; ItemIndex < ItemsNum; ++ItemIndex)
+			{
+				const FTransform WantedFullAlignedActorRootBoneTransforms = (AssetRootBoneTransforms[ItemIndex] * AssetReferenceInverseTransform) * ActorsReferenceTransform;
+				if (MinimalTranslationWeight > 0.f)
+				{
+					FullAlignedActorRootBoneTransforms[ItemIndex].SetLocation(FMath::Lerp<FVector>(WantedFullAlignedActorRootBoneTransforms.GetLocation(), FullAlignedActorRootBoneTransforms[ItemIndex].GetLocation(), MinimalTranslationWeight));
+					FullAlignedActorRootBoneTransforms[ItemIndex].SetRotation(FQuat::Slerp(WantedFullAlignedActorRootBoneTransforms.GetRotation(), FullAlignedActorRootBoneTransforms[ItemIndex].GetRotation(), MinimalTranslationWeight));
+					FullAlignedActorRootBoneTransforms[ItemIndex].SetScale3D(FMath::Lerp<FVector>(WantedFullAlignedActorRootBoneTransforms.GetScale3D(), FullAlignedActorRootBoneTransforms[ItemIndex].GetScale3D(), MinimalTranslationWeight));
+				}
+				else
+				{
+					FullAlignedActorRootBoneTransforms[ItemIndex] = WantedFullAlignedActorRootBoneTransforms;
+				}
+			}
+
+#if ENABLE_ANIM_DEBUG && WITH_EDITOR
+			DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, AssetReferencePosition), 5.f, 16, FColorList::Blue, false, 0.f, SDPG_Foreground, 0.f, false);
+			DrawDebugCircle(DebugWorld, FMatrix(FVector::ZAxisVector, FVector::XAxisVector, FVector::YAxisVector, ActorsReferencePosition), 5.f, 16, FColorList::Blue, false, 0.f, SDPG_Foreground, 0.f, false);
+
+			DrawDebugLine(DebugWorld, AssetReferencePosition, AssetReferencePosition + ActorsReferenceOrientation.RotateVector(FVector::XAxisVector) * 10.f, FColorList::Blue, false, 0.f, SDPG_Foreground, 0.f);
+			DrawDebugLine(DebugWorld, ActorsReferencePosition, ActorsReferencePosition + ActorsReferenceOrientation.RotateVector(FVector::XAxisVector) * 10.f, FColorList::Blue, false, 0.f, SDPG_Foreground, 0.f);
+#endif // ENABLE_ANIM_DEBUG && WITH_EDITOR
+		}						
 	}
 }

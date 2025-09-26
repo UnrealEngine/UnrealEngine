@@ -279,8 +279,9 @@ void FInteractionAssetViewModel::Tick(float DeltaSeconds)
 
 	PlayTime += DeltaSeconds * DeltaTimeMultiplier;
 
+	const int32 NumRoles = InteractionAsset->GetNumRoles();
 	FRoleToIndex InteractionAssetRoleToIndex;
-	for (int32 RoleIndex = 0; RoleIndex < InteractionAsset->GetNumRoles(); ++RoleIndex)
+	for (int32 RoleIndex = 0; RoleIndex < NumRoles; ++RoleIndex)
 	{
 		InteractionAssetRoleToIndex.Add(InteractionAsset->GetRole(RoleIndex)) = RoleIndex;
 	}
@@ -303,7 +304,7 @@ void FInteractionAssetViewModel::Tick(float DeltaSeconds)
 
 	if (PreviewActors.Num() != InteractionAssetRoleToIndex.Num())
 	{
-		for (int32 RoleIndex = 0; RoleIndex < InteractionAsset->GetNumRoles(); ++RoleIndex)
+		for (int32 RoleIndex = 0; RoleIndex < NumRoles; ++RoleIndex)
 		{
 			if (!PreviewActorsRoleToIndex.Find(InteractionAsset->GetRole(RoleIndex)))
 			{
@@ -330,11 +331,13 @@ void FInteractionAssetViewModel::Tick(float DeltaSeconds)
 
 	// testing CalculateWarpTransforms
 #if WITH_EDITORONLY_DATA
-	if (InteractionAsset->bEnableDebugWarp && PreviewActors.Num() == InteractionAsset->GetNumRoles())
+	if (InteractionAsset->bEnableDebugWarp && PreviewActors.Num() == NumRoles)
 	{
 		TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> ActorTransforms;
-		ActorTransforms.SetNum(InteractionAsset->GetNumRoles());
-		for (int32 InteractionAssetRoleIndex = 0; InteractionAssetRoleIndex < InteractionAsset->GetNumRoles(); ++InteractionAssetRoleIndex)
+		TArray<TObjectPtr<const UObject>, TInlineAllocator<PreallocatedRolesNum>> DebugAnimContexts;
+		ActorTransforms.SetNum(NumRoles);
+		DebugAnimContexts.SetNum(NumRoles);
+		for (int32 InteractionAssetRoleIndex = 0; InteractionAssetRoleIndex < NumRoles; ++InteractionAssetRoleIndex)
 		{
 			const FRole& InteractionAssetRole = InteractionAsset->GetRole(InteractionAssetRoleIndex);
 			const int32 PreviewActorIndex = PreviewActorRoleToIndex[InteractionAssetRole];
@@ -343,13 +346,16 @@ void FInteractionAssetViewModel::Tick(float DeltaSeconds)
 			check(PreviewActor.GetRole() == InteractionAssetRole);
 
 			ActorTransforms[InteractionAssetRoleIndex] = PreviewActor.GetDebugActorTransformFromSampler();
+			DebugAnimContexts[InteractionAssetRoleIndex] = PreviewActor.GetAnimPreviewInstance();
 		}
 
 		TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> FullAlignedActorTransforms;
-		FullAlignedActorTransforms.SetNum(InteractionAsset->GetNumRoles());
-		InteractionAsset->CalculateWarpTransforms(PlayTime, ActorTransforms, FullAlignedActorTransforms);
+		FullAlignedActorTransforms.SetNum(NumRoles);
+		const TConstArrayView<const UMirrorDataTable*> MirrorDataTables;
+		const TConstArrayView<bool> RelevantRoleIndexes;
+		InteractionAsset->CalculateWarpTransforms(PlayTime, ActorTransforms, FullAlignedActorTransforms, MirrorDataTables, RelevantRoleIndexes, DebugAnimContexts);
 
-		for (int32 InteractionAssetRoleIndex = 0; InteractionAssetRoleIndex < InteractionAsset->GetNumRoles(); ++InteractionAssetRoleIndex)
+		for (int32 InteractionAssetRoleIndex = 0; InteractionAssetRoleIndex < NumRoles; ++InteractionAssetRoleIndex)
 		{
 			const FRole& InteractionAssetRole = InteractionAsset->GetRole(InteractionAssetRoleIndex);
 			const int32 PreviewActorIndex = PreviewActorRoleToIndex[InteractionAssetRole];
