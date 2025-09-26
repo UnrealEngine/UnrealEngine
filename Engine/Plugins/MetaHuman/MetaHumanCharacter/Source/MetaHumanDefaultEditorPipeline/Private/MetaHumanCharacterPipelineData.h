@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MetaHumanCharacterGeneratedAssets.h"
+#include "MetaHumanGeometryRemovalTypes.h"
 #include "MetaHumanPaletteItemKey.h"
 
 #include "MetaHumanCharacterPipelineData.generated.h"
@@ -36,9 +37,9 @@ struct FCharacterPipelineData
 	TObjectPtr<UTexture2D> FollicleMap;
 
 	UPROPERTY()
-	TArray<TObjectPtr<UTexture2D>> HeadHiddenFaceMaps;
+	TArray<UE::MetaHuman::GeometryRemoval::FHiddenFaceMapTexture> HeadHiddenFaceMaps;
 	UPROPERTY()
-	TArray<TObjectPtr<UTexture2D>> BodyHiddenFaceMaps;
+	TArray<UE::MetaHuman::GeometryRemoval::FHiddenFaceMapTexture> BodyHiddenFaceMaps;
 	
 	// Each time a material parameter (or set of material parameters) is changed on a face mesh LOD,
 	// the entry of the index of that LOD should be incremented in this array.

@@ -26,10 +26,10 @@
 #include "MetaHumanIdentityPose.h"
 #include "MetaHumanInvisibleDrivingActor.h"
 #include "MetaHumanCharacterEditorWardrobeSettings.h"
-#include "MetaHumanCharacterGeometryRemoval.h"
 #include "MetaHumanCharacterPalette.h"
 #include "MetaHumanCollectionPipeline.h"
 #include "MetaHumanDefaultPipelineBase.h"
+#include "MetaHumanGeometryRemoval.h"
 #include "MetaHumanCommonDataUtils.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"
 #include "DCC/MetaHumanCharacterDCCExport.h"
@@ -5073,22 +5073,24 @@ void UMetaHumanCharacterEditorSubsystem::SetClothingVisibilityState(TNotNull<UMe
 
 void UMetaHumanCharacterEditorSubsystem::OnCharacterInstanceUpdated(TNotNull<const UMetaHumanCharacter*> InCharacter)
 {
+	using namespace UE::MetaHuman::GeometryRemoval;
+
 	check(CharacterDataMap.Contains(InCharacter));
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
 	const FMetaHumanDefaultAssemblyOutput* AssemblyStruct = InCharacter->GetInternalCollection()->GetDefaultInstance()->GetAssemblyOutput().GetPtr<FMetaHumanDefaultAssemblyOutput>();
 
-	TArray<TNotNull<UTexture2D*>> HeadHiddenFaceMaps;
-	TArray<TNotNull<UTexture2D*>> BodyHiddenFaceMaps;
+	TArray<FHiddenFaceMapTexture> HeadHiddenFaceMaps;
+	TArray<FHiddenFaceMapTexture> BodyHiddenFaceMaps;
 	{
 		for (const FMetaHumanOutfitPipelineAssemblyOutput& ClothOutput : AssemblyStruct->ClothData)
 		{
-			if (ClothOutput.HeadHiddenFaceMap)
+			if (ClothOutput.HeadHiddenFaceMap.Texture)
 			{
 				HeadHiddenFaceMaps.Add(ClothOutput.HeadHiddenFaceMap);
 			}
 
-			if (ClothOutput.BodyHiddenFaceMap)
+			if (ClothOutput.BodyHiddenFaceMap.Texture)
 			{
 				BodyHiddenFaceMaps.Add(ClothOutput.BodyHiddenFaceMap);
 			}
@@ -5096,24 +5098,25 @@ void UMetaHumanCharacterEditorSubsystem::OnCharacterInstanceUpdated(TNotNull<con
 
 		for (const FMetaHumanSkeletalMeshPipelineAssemblyOutput& SkelMeshOutput : AssemblyStruct->SkeletalMeshData)
 		{
-			if (SkelMeshOutput.HeadHiddenFaceMap)
+			if (SkelMeshOutput.HeadHiddenFaceMap.Texture)
 			{
 				HeadHiddenFaceMaps.Add(SkelMeshOutput.HeadHiddenFaceMap);
 			}
 
-			if (SkelMeshOutput.BodyHiddenFaceMap)
+			if (SkelMeshOutput.BodyHiddenFaceMap.Texture)
 			{
 				BodyHiddenFaceMaps.Add(SkelMeshOutput.BodyHiddenFaceMap);
 			}
 		}
 	}
 
-	auto BuildHiddenFaceMask = [InCharacter, OuterForTempTexture = this](const TArray<TNotNull<UTexture2D*>>& SourceHiddenFaceMaps, TObjectPtr<UTexture2D>& InOutTempCombinedHiddenFaceMap) -> TObjectPtr<UTexture2D>
+	auto BuildHiddenFaceMask = [InCharacter, OuterForTempTexture = this]
+		(const TArray<FHiddenFaceMapTexture>& SourceHiddenFaceMaps, TObjectPtr<UTexture2D>& InOutTempCombinedHiddenFaceMap) -> FHiddenFaceMapTexture
 	{
 		if (SourceHiddenFaceMaps.Num() == 0)
 		{
 			// No hidden face map
-			return nullptr;
+			return FHiddenFaceMapTexture();
 		}
 
 		if (SourceHiddenFaceMaps.Num() == 1)
@@ -5128,15 +5131,28 @@ void UMetaHumanCharacterEditorSubsystem::OnCharacterInstanceUpdated(TNotNull<con
 			InOutTempCombinedHiddenFaceMap = NewObject<UTexture2D>(OuterForTempTexture, NAME_None, RF_Transient);
 		}
 
+		TArray<FHiddenFaceMapImage> Images;
 		FText FailureReason;
-		if (UE::MetaHuman::GeometryRemoval::TryCombineHiddenFaceMapsToTexture(SourceHiddenFaceMaps, InOutTempCombinedHiddenFaceMap, FailureReason))
+		if (!TryConvertHiddenFaceMapTexturesToImages(SourceHiddenFaceMaps, Images, FailureReason))
 		{
-			return InOutTempCombinedHiddenFaceMap;
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to convert hidden face maps to images for {Character}: {Reason}", InCharacter->GetName(), FailureReason.ToString());
+			return FHiddenFaceMapTexture();
+		}
+
+		FHiddenFaceMapImage CombinedImage;
+		if (TryCombineHiddenFaceMaps(Images, CombinedImage, FailureReason))
+		{
+			UpdateHiddenFaceMapTextureFromImage(CombinedImage.Image, InOutTempCombinedHiddenFaceMap);
+
+			FHiddenFaceMapTexture Result;
+			Result.Texture = InOutTempCombinedHiddenFaceMap;
+			Result.Settings = CombinedImage.Settings;
+			return Result;
 		}
 		else
 		{
 			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Failed to combine hidden face maps for {Character}: {Reason}", InCharacter->GetName(), FailureReason.ToString());
-			return nullptr;
+			return FHiddenFaceMapTexture();
 		}
 	};
 	CharacterData->HeadHiddenFaceMap = BuildHiddenFaceMask(HeadHiddenFaceMaps, CharacterData->TempCombinedHeadHiddenFaceMap);
@@ -5147,17 +5163,33 @@ void UMetaHumanCharacterEditorSubsystem::OnCharacterInstanceUpdated(TNotNull<con
 
 void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterialHiddenFacesMask(TNotNull<const UMetaHumanCharacter*> InCharacter) const
 {
-	// TODO: Head mask is not yet supported for preview, because the face material doesn't have any spare texture samplers
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
-	const TObjectPtr<UTexture2D>& BodyHiddenFaceMap = CharacterDataMap[InCharacter]->BodyHiddenFaceMap;
-	bool bApplyHiddenFaces = UE::MetaHuman::CVarMHCharacterPreviewHiddenFaces.GetValueOnAnyThread();
-	if (bApplyHiddenFaces && (BodyHiddenFaceMap != nullptr) && CharacterDataMap[InCharacter]->bClothingVisible)
+	const bool bApplyHiddenFaces = UE::MetaHuman::CVarMHCharacterPreviewHiddenFaces.GetValueOnAnyThread() && CharacterData->bClothingVisible;
+
+	const UE::MetaHuman::GeometryRemoval::FHiddenFaceMapTexture& HeadHiddenFaceMap = CharacterData->HeadHiddenFaceMap;
+
+	CharacterData->HeadMaterials.ForEachSkinMaterial<UMaterialInstanceDynamic>(
+		[bApplyHiddenFaces, &HeadHiddenFaceMap](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
+		{
+			if (bApplyHiddenFaces && HeadHiddenFaceMap.Texture)
+			{
+				FMetaHumanCharacterBodyTextureUtils::SetMaterialHiddenFacesTexture(Material, HeadHiddenFaceMap);
+			}
+			else
+			{
+				FMetaHumanCharacterBodyTextureUtils::SetMaterialHiddenFacesTextureNoOp(Material);
+			}
+		});
+
+	const UE::MetaHuman::GeometryRemoval::FHiddenFaceMapTexture& BodyHiddenFaceMap = CharacterData->BodyHiddenFaceMap;
+	if (bApplyHiddenFaces && BodyHiddenFaceMap.Texture)
 	{
-		FMetaHumanCharacterBodyTextureUtils::SetMaterialHiddenFacesTexture(CharacterDataMap[InCharacter]->BodyMaterial, BodyHiddenFaceMap);
+		FMetaHumanCharacterBodyTextureUtils::SetMaterialHiddenFacesTexture(CharacterData->BodyMaterial, BodyHiddenFaceMap);
 	}
 	else
 	{
-		FMetaHumanCharacterBodyTextureUtils::SetMaterialHiddenFacesTextureNoOp(CharacterDataMap[InCharacter]->BodyMaterial);
+		FMetaHumanCharacterBodyTextureUtils::SetMaterialHiddenFacesTextureNoOp(CharacterData->BodyMaterial);
 	}
 }
 

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MetaHumanCharacterGeometryRemoval.h"
+#include "MetaHumanGeometryRemoval.h"
 
 #include "MetaHumanCharacterEditorLog.h"
 
@@ -14,12 +14,12 @@
 #include "Rendering/SkeletalMeshModel.h"
 #include "SkeletalMeshTypes.h"
 
-#define LOCTEXT_NAMESPACE "MetaHumanCharacterGeometryRemoval"
+#define LOCTEXT_NAMESPACE "MetaHumanGeometryRemoval"
 
 namespace UE::MetaHuman::GeometryRemoval
 {
 
-bool TryCombineHiddenFaceMapsToImage(TConstArrayView<TNotNull<UTexture2D*>> SourceMaps, FImage& OutDestinationMap, FText& OutFailureReason)
+bool TryCombineHiddenFaceMaps(TConstArrayView<FHiddenFaceMapImage> SourceMaps, FHiddenFaceMapImage& OutDestinationMap, FText& OutFailureReason)
 {
 	if (SourceMaps.Num() == 0)
 	{
@@ -27,77 +27,83 @@ bool TryCombineHiddenFaceMapsToImage(TConstArrayView<TNotNull<UTexture2D*>> Sour
 		return false;
 	}
 
+	// For simplicity, MaxCullValue and MinKeepValue are left on their defaults, rather than trying
+	// to minimise scaling artifacts.
+	OutDestinationMap.Settings.MaxShrinkDistance = 0.0f;
+	OutDestinationMap.DebugName = TEXT("Combined map");
+
 	int64 MaxWidth = 0;
 	int64 MaxHeight = 0;
-	for (TNotNull<const UTexture2D*> SourceMap : SourceMaps)
+	for (const FHiddenFaceMapImage& SourceMap : SourceMaps)
 	{
-		if (!SourceMap->Source.IsValid())
+		if (SourceMap.Image.GetNumPixels() == 0)
 		{
-			OutFailureReason = FText::Format(LOCTEXT("NoSourceData", "Source map {0} has no source data and can't be used"), FText::FromString(SourceMap->GetPathName()));
+			OutFailureReason = FText::Format(LOCTEXT("NoSourceData", "Source map {0} has no source data and can't be used"), FText::FromString(SourceMap.DebugName));
 			return false;
 		}
 
-		MaxWidth = FMath::Max(MaxWidth, SourceMap->Source.GetSizeX());
-		MaxHeight = FMath::Max(MaxHeight, SourceMap->Source.GetSizeY());
-
-		if (SourceMap->Source.GetSizeX() <= 0 || SourceMap->Source.GetSizeY() <= 0)
+		if (SourceMap.Settings.MaxCullValue < 0.0f
+			|| SourceMap.Settings.MaxCullValue > SourceMap.Settings.MinKeepValue
+			|| SourceMap.Settings.MinKeepValue > 1.0f)
 		{
-			OutFailureReason = FText::Format(LOCTEXT("InvalidDimensions", "Source map {0} has invalid dimensions"), FText::FromString(SourceMap->GetPathName()));
+			OutFailureReason = FText::Format(LOCTEXT("NoSourceData", "Source map {0} has invalid values for MinKeepValue ({1}) and MaxCullValue ({2}) and can't be used"), 
+				FText::FromString(SourceMap.DebugName), SourceMap.Settings.MinKeepValue, SourceMap.Settings.MaxCullValue);
+
 			return false;
 		}
+
+		MaxWidth = FMath::Max(MaxWidth, SourceMap.Image.GetWidth());
+		MaxHeight = FMath::Max(MaxHeight, SourceMap.Image.GetHeight());
+		OutDestinationMap.Settings.MaxShrinkDistance = FMath::Max(OutDestinationMap.Settings.MaxShrinkDistance, SourceMap.Settings.MaxShrinkDistance);
 	}
 
 	// The checks above guarantee this
 	check(MaxWidth > 0 && MaxHeight > 0);
 
-	OutDestinationMap = FImage(MaxWidth, MaxHeight, ERawImageFormat::G8, EGammaSpace::Linear);
+	OutDestinationMap.Image = FImage(MaxWidth, MaxHeight, ERawImageFormat::G8, EGammaSpace::Linear);
 
 	// G8 should have 1 byte per pixel
-	check(OutDestinationMap.GetBytesPerPixel() == 1);
+	check(OutDestinationMap.Image.GetBytesPerPixel() == 1);
 
-	TArrayView64<uint8> DestinationPixels = OutDestinationMap.AsG8();
+	TArrayView64<uint8> DestinationPixels = OutDestinationMap.Image.AsG8();
 
 	// Stores information about the source map needed in the loop below, and handles locking it for reading.
 	struct FSourceHiddenFaceMapData
 	{
-		FSourceHiddenFaceMapData(TNotNull<UTexture2D*> SourceMap)
-			: ResX(SourceMap->Source.GetSizeX())
-			, ResY(SourceMap->Source.GetSizeY())
+		FSourceHiddenFaceMapData(const FHiddenFaceMapImage& InSourceMap)
+			: ResX(InSourceMap.Image.GetWidth())
+			, ResY(InSourceMap.Image.GetHeight())
 			, ResXAsDouble(static_cast<double>(ResX))
 			, ResYAsDouble(static_cast<double>(ResY))
-			, ReadLock(FTextureSource::ELockState::ReadOnly, &SourceMap->Source, 0)
+			, SourceMap(InSourceMap)
 		{
-			bValid = true;
-
-			const FTextureSource& InitialSource = SourceMap->Source;
-			FormatDataSize = InitialSource.GetBytesPerPixel();
-			check(FormatDataSize > 0);
-								
-			ETextureSourceFormat SourceFormat = InitialSource.GetFormat();
-			if (SourceFormat <= TSF_Invalid || SourceFormat >= TSF_MAX)
-			{
-				InvalidReason = FText::Format(LOCTEXT("InvalidFormat", "Source map {0} has an invalid format"), FText::FromString(SourceMap->GetPathName()));
-				bValid = false;
-				return;
-			}
-
-			RawFormat = FImageCoreUtils::ConvertToRawImageFormat(SourceFormat);
-			bSRGB = SourceMap->SRGB;
 		}
 
-		float GetPixelValue(int64 PosX, int64 PosY) const
+		void EvaluatePixel(int64 PosX, int64 PosY, bool& bOutKeepGeometry, float& OutShrinkDistance) const
 		{
 			check(PosX >= 0 && PosX < ResX);
 			check(PosY >= 0 && PosY < ResY);
 
-			const int64 RefPos = PosX + (PosY * ResX);
-			const void* PixelPtr = (uint8*)ReadLock.GetRawData() + RefPos * FormatDataSize;
-								
-			const FLinearColor Color = ERawImageFormat::GetOnePixelLinear(PixelPtr, RawFormat, bSRGB);
+			const FLinearColor Color = SourceMap.Image.GetOnePixelLinear(PosX, PosY);
 
 			// For backwards compatibility with the previous implementation, all 3 channels have to 
 			// be under the threshold in order to cull the geometry.
-			return FMath::Max3(Color.R, Color.G, Color.B);
+			const float SelectedValue = FMath::Max3(Color.R, Color.G, Color.B);
+
+			bOutKeepGeometry = SelectedValue >= SourceMap.Settings.MaxCullValue;
+
+			OutShrinkDistance = 0.0f;
+			if (SourceMap.Settings.MaxShrinkDistance > 0.0f
+				&& bOutKeepGeometry
+				&& SelectedValue < SourceMap.Settings.MinKeepValue)
+			{
+				const float ShrinkFactor = 1.0f - (SelectedValue - SourceMap.Settings.MaxCullValue) / (SourceMap.Settings.MinKeepValue - SourceMap.Settings.MaxCullValue);
+				
+				// This should be guaranteed by the logic above
+				check(ShrinkFactor >= 0.0f && ShrinkFactor <= 1.0f);
+
+				OutShrinkDistance = ShrinkFactor * SourceMap.Settings.MaxShrinkDistance;
+			}
 		}
 
 		const int64 ResX;
@@ -106,27 +112,14 @@ bool TryCombineHiddenFaceMapsToImage(TConstArrayView<TNotNull<UTexture2D*>> Sour
 		const double ResXAsDouble;
 		const double ResYAsDouble;
 
-		bool bValid = false;
-		FText InvalidReason;
-
 	private:
-		FTextureSource::FMipLock ReadLock;
-
-		int32 FormatDataSize = 0;
-		ERawImageFormat::Type RawFormat = ERawImageFormat::Invalid;
-		bool bSRGB = false;
+		const FHiddenFaceMapImage& SourceMap;
 	};
 
 	TArray<FSourceHiddenFaceMapData> SourceMapData;
-
-	for (TNotNull<UTexture2D*> SourceMap : SourceMaps)
+	for (const FHiddenFaceMapImage& SourceMap : SourceMaps)
 	{
-		FSourceHiddenFaceMapData& NewData = SourceMapData.Emplace_GetRef(SourceMap);
-		if (!NewData.bValid)
-		{
-			OutFailureReason = NewData.InvalidReason;
-			return false;
-		}
+		SourceMapData.Emplace(SourceMap);
 	}
 
 	// For every pixel in the destination map, read from the source maps to determine the result
@@ -148,8 +141,34 @@ bool TryCombineHiddenFaceMapsToImage(TConstArrayView<TNotNull<UTexture2D*>> Sour
 				check(SourcePosX >= 0 && SourcePosX < SourceMap.ResX);
 				check(SourcePosY >= 0 && SourcePosY < SourceMap.ResY);
 
-				// If any of the source maps wants to hide this pixel, it will be hidden
-				AccumulatedPixelValue = FMath::Min(AccumulatedPixelValue, SourceMap.GetPixelValue(SourcePosX, SourcePosY));
+				bool bKeepGeometry = false;
+				float ShrinkDistance = 0.0f;
+				SourceMap.EvaluatePixel(SourcePosX, SourcePosY, bKeepGeometry, ShrinkDistance);
+
+				float NewPixelValue;
+				if (bKeepGeometry)
+				{
+					if (ShrinkDistance == 0.0f)
+					{
+						// Geometry should be unmodified
+						NewPixelValue = 1.0f;
+					}
+					else
+					{
+						const float ShrinkFactor = ShrinkDistance / OutDestinationMap.Settings.MaxShrinkDistance;
+						NewPixelValue = FMath::Lerp(OutDestinationMap.Settings.MinKeepValue, OutDestinationMap.Settings.MaxCullValue, ShrinkFactor);
+					}
+				}
+				else
+				{
+					// Cull geometry
+					NewPixelValue = 0.0f;
+				}
+
+				// If any of the source maps wants to hide this pixel, it will be hidden.
+				//
+				// If any of them want to shrink it, it will be shrunk by the highest amount requested.
+				AccumulatedPixelValue = FMath::Min(AccumulatedPixelValue, NewPixelValue);
 			}
 
 			// No need to multiply by format data size here, as it's guaranteed to be 1
@@ -161,23 +180,43 @@ bool TryCombineHiddenFaceMapsToImage(TConstArrayView<TNotNull<UTexture2D*>> Sour
 	return true;
 }
 
-bool TryCombineHiddenFaceMapsToTexture(TConstArrayView<TNotNull<UTexture2D*>> SourceMaps, TNotNull<UTexture2D*> DestinationMap, FText& OutFailureReason)
+bool TryConvertHiddenFaceMapTexturesToImages(TConstArrayView<FHiddenFaceMapTexture> SourceMaps, TArray<FHiddenFaceMapImage>& OutImages, FText& OutFailureReason)
 {
-	DestinationMap->PreEditChange(nullptr);
-	ON_SCOPE_EXIT
-	{
-		DestinationMap->PostEditChange();
-	};
+	OutImages.Reset(SourceMaps.Num());
 
-	FImage DestinationImage;
-	if (!TryCombineHiddenFaceMapsToImage(SourceMaps, DestinationImage, OutFailureReason))
+	for (const FHiddenFaceMapTexture& SourceMap : SourceMaps)
 	{
-		return false;
+		if (!SourceMap.Texture)
+		{
+			continue;
+		}
+		
+		FHiddenFaceMapImage& Image = OutImages.AddDefaulted_GetRef();
+
+		if (!SourceMap.Texture->Source.GetMipImage(Image.Image, 0)
+			|| Image.Image.GetNumPixels() == 0)
+		{
+			OutFailureReason = FText::Format(LOCTEXT("FailedToGetMipData", "Failed to get mip data from hidden face map {0}"), FText::FromString(SourceMap.Texture->GetPathName()));
+
+			return false;
+		}
+
+		Image.DebugName = SourceMap.Texture->GetPathName();
+		Image.Settings = SourceMap.Settings;
 	}
 
-	DestinationMap->Source.Init(DestinationImage);
-	DestinationMap->SRGB = false;
 	return true;
+}
+
+void UpdateHiddenFaceMapTextureFromImage(const FImage& Image, TNotNull<UTexture2D*> Texture)
+{
+	Texture->PreEditChange(nullptr);
+
+	Texture->Source.Init(Image);
+	// Hidden face maps are linear
+	Texture->SRGB = false;
+
+	Texture->PostEditChange();
 }
 
 // The following code has been adapted from FLODUtilities::StripLODGeometry
@@ -286,17 +325,19 @@ namespace TriangleStripHelper
 bool RemoveAndShrinkGeometry(
 	TNotNull<USkeletalMesh*> SkeletalMesh, 
 	const int32 LODIndex,
-	const FImage& HiddenFaceMap,
-	TConstArrayView<FName> MaterialSlotsToProcess,
-	const float MaxCullValue,
-	const float MinKeepValue,
-	const float MaxShrinkDistance)
+	const FHiddenFaceMapImage& HiddenFaceMap,
+	TConstArrayView<FName> MaterialSlotsToProcess)
 {
 	if (LODIndex < 0 || LODIndex >= SkeletalMesh->GetLODNum() || !SkeletalMesh->GetImportedModel() || !SkeletalMesh->GetImportedModel()->LODModels.IsValidIndex(LODIndex))
 	{
 		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Cannot strip triangle for skeletal mesh {Mesh} LOD {LOD}", SkeletalMesh->GetPathName(), LODIndex);
 		return false;
 	}
+
+	// Aliases to reduce code verbosity
+	const float MaxCullValue = HiddenFaceMap.Settings.MaxCullValue;
+	const float MinKeepValue = HiddenFaceMap.Settings.MinKeepValue;
+	const float MaxShrinkDistance = HiddenFaceMap.Settings.MaxShrinkDistance;
 
 	if (MaxCullValue < 0.0f
 		|| MaxCullValue > MinKeepValue
@@ -320,15 +361,15 @@ bool RemoveAndShrinkGeometry(
 	}
 
 	// Check that the image is valid
-	const int32 ResX = HiddenFaceMap.SizeX;
-	const int32 ResY = HiddenFaceMap.SizeY;
-	if (HiddenFaceMap.GetNumPixels() == 0)
+	const float ResX = static_cast<float>(HiddenFaceMap.Image.SizeX);
+	const float ResY = static_cast<float>(HiddenFaceMap.Image.SizeY);
+	if (HiddenFaceMap.Image.GetNumPixels() == 0)
 	{
 		UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "Cannot strip triangle for skeletal mesh {Mesh} LOD {LOD}, because the image size is 0.", SkeletalMesh->GetPathName(), LODIndex);
 		return false;
 	}
 
-	const ERawImageFormat::Type RawFormat = HiddenFaceMap.Format;
+	const ERawImageFormat::Type RawFormat = HiddenFaceMap.Image.Format;
 	if (RawFormat >= ERawImageFormat::MAX)
 	{
 		UE_LOGFMT(LogMetaHumanCharacterEditor, Warning, "Cannot strip triangle for skeletal mesh {Mesh} LOD {LOD}, because the image format is invalid.", SkeletalMesh->GetPathName(), LODIndex);
@@ -362,17 +403,27 @@ bool RemoveAndShrinkGeometry(
 		
 		auto GetPixelValue = [&HiddenFaceMap](int32 PosX, int32 PosY) -> float
 		{
-			const FLinearColor Color = HiddenFaceMap.GetOnePixelLinear(PosX, PosY);
+			const FLinearColor Color = HiddenFaceMap.Image.GetOnePixelLinear(PosX, PosY);
 
 			// Note that the alpha value is not used
-			return FMath::Max3(Color.R, Color.G, Color.B);
+			return Color.R;
 		};
 
-		auto ShouldStripTriangle = [&](const FVector2D& UvA, const FVector2D& UvB, const FVector2D& UvC) -> bool
+		auto ShouldStripTriangle = [&](const FVector2f& UvA, const FVector2f& UvB, const FVector2f& UvC) -> bool
 		{
-			const FIntVector2 PixelUvA(FMath::Clamp(FMath::FloorToInt32(UvA.X * ResX), 0, ResX - 1), FMath::Clamp(FMath::FloorToInt32(UvA.Y * ResY), 0, ResY - 1));
-			const FIntVector2 PixelUvB(FMath::Clamp(FMath::FloorToInt32(UvB.X * ResX), 0, ResX - 1), FMath::Clamp(FMath::FloorToInt32(UvB.Y * ResY), 0, ResY - 1));
-			const FIntVector2 PixelUvC(FMath::Clamp(FMath::FloorToInt32(UvC.X * ResX), 0, ResX - 1), FMath::Clamp(FMath::FloorToInt32(UvC.Y * ResY), 0, ResY - 1));
+			// Note that the vertex UVs are wrapped to the 0-1 range here.
+			//
+			// Triangles that cross an integer boundary will be handled incorrectly, e.g. if two
+			// neighboring verts have U values 0.9 and 1.1, they will be wrapped to 0.9 and 0.1, so
+			// the region of the hidden face map covered by that triangle will be calculated 
+			// incorrectly.
+			//
+			// This is a known issue that doesn't affect MetaHuman faces or bodies, which don't 
+			// contain any triangles that cross integer UV boundaries. It could be addressed in 
+			// future, but it's not a priority for now.
+			const FIntVector2 PixelUvA(FMath::FloorToInt32(FMath::Wrap(UvA.X * ResX, 0.0f, ResX - 1.0f)), FMath::FloorToInt32(FMath::Wrap(UvA.Y * ResY, 0.0f, ResY - 1.0f)));
+			const FIntVector2 PixelUvB(FMath::FloorToInt32(FMath::Wrap(UvB.X * ResX, 0.0f, ResX - 1.0f)), FMath::FloorToInt32(FMath::Wrap(UvB.Y * ResY, 0.0f, ResY - 1.0f)));
+			const FIntVector2 PixelUvC(FMath::FloorToInt32(FMath::Wrap(UvC.X * ResX, 0.0f, ResX - 1.0f)), FMath::FloorToInt32(FMath::Wrap(UvC.Y * ResY, 0.0f, ResY - 1.0f)));
 
 			const int32 MinU = FMath::Min3<int32>(PixelUvA.X, PixelUvB.X, PixelUvC.X);
 			const int32 MinV = FMath::Min3<int32>(PixelUvA.Y, PixelUvB.Y, PixelUvC.Y);
@@ -476,9 +527,9 @@ bool RemoveAndShrinkGeometry(
 
 			FSkelMeshSection& Section = LODModel.Sections[SectionIndex];
 			//Get the UV triangle, add the small number that will act like threshold when converting the UV into pixel coordinate.
-			FVector2D UvA = FVector2D(Section.SoftVertices[SectionVertexIndexA].UVs[0]) + KINDA_SMALL_NUMBER;
-			FVector2D UvB = FVector2D(Section.SoftVertices[SectionVertexIndexB].UVs[0]) + KINDA_SMALL_NUMBER;
-			FVector2D UvC = FVector2D(Section.SoftVertices[SectionVertexIndexC].UVs[0]) + KINDA_SMALL_NUMBER;
+			const FVector2f UvA = Section.SoftVertices[SectionVertexIndexA].UVs[0] + UE_KINDA_SMALL_NUMBER;
+			const FVector2f UvB = Section.SoftVertices[SectionVertexIndexB].UVs[0] + UE_KINDA_SMALL_NUMBER;
+			const FVector2f UvC = Section.SoftVertices[SectionVertexIndexC].UVs[0] + UE_KINDA_SMALL_NUMBER;
 
 			if (ShouldStripTriangle(UvA, UvB, UvC))
 			{
@@ -539,8 +590,8 @@ bool RemoveAndShrinkGeometry(
 				const FSoftSkinVertex& Vertex = LODModel.Sections[SectionIndex].SoftVertices[SectionVertexIndex];
 
 				// Get the UV triangle, add the small number that will act like threshold when converting the UV into pixel coordinate.
-				const FVector2D UV = FVector2D(Vertex.UVs[0]) + KINDA_SMALL_NUMBER;
-				const FIntVector2 PixelUV(FMath::Clamp(FMath::FloorToInt32(UV.X * ResX), 0, ResX - 1), FMath::Clamp(FMath::FloorToInt32(UV.Y * ResY), 0, ResY - 1));
+				const FVector2f UV = Vertex.UVs[0] + KINDA_SMALL_NUMBER;
+				const FIntVector2 PixelUV(FMath::FloorToInt32(FMath::Wrap(UV.X * ResX, 0.0f, ResX - 1.0f)), FMath::FloorToInt32(FMath::Wrap(UV.Y * ResY, 0.0f, ResY - 1.0f)));
 
 				const float PixelValue = GetPixelValue(PixelUV.X, PixelUV.Y);
 				

@@ -107,6 +107,7 @@ void UMetaHumanOutfitPipeline::AssembleItem(
 	FMetaHumanOutfitPipelineAssemblyOutput& OutfitAssemblyOutput = AssemblyOutput.PipelineAssemblyOutput.InitializeAs<FMetaHumanOutfitPipelineAssemblyOutput>();
 	OutfitAssemblyOutput.Outfit = SelectedCharacterOutfit->Outfit;
 	OutfitAssemblyOutput.OutfitMesh = SelectedCharacterOutfit->OutfitMesh;
+	OutfitAssemblyOutput.HeadHiddenFaceMap = SelectedCharacterOutfit->HeadHiddenFaceMap;
 	OutfitAssemblyOutput.BodyHiddenFaceMap = SelectedCharacterOutfit->BodyHiddenFaceMap;
 
 	FMetaHumanInstanceParameterOutput InstanceParameterOutput;
