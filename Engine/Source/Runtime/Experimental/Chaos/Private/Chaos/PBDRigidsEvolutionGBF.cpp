@@ -1748,7 +1748,7 @@ void FPBDRigidsEvolutionGBF::SetParticleTransformSwept(FGeometryParticleHandle* 
 {
 	// If the rotation has changed, we need to adjust the initial sweep position to account for the fact that the
 	// particle will have moved in a straight line through its center of mass. This is important when we have shapes
-	// that are not centerd on their center of mass (either it's multi-shape body, or the user modified the CoM).
+	// that are not centered on their center of mass (either it's multi-shape body, or the user modified the CoM).
 	const FVec3 CoMOffset = FConstGenericParticleHandle(InParticle)->CenterOfMass();
 	const FVec3 EndCoM = InPos + InRot * CoMOffset;
 	const FVec3 StartCoM = InParticle->GetX() + InParticle->GetR() * CoMOffset;
@@ -1773,8 +1773,9 @@ void FPBDRigidsEvolutionGBF::SetParticleTransformSwept(FGeometryParticleHandle* 
 	}
 }
 
-void FPBDRigidsEvolutionGBF::SetParticleKinematicTarget(FGeometryParticleHandle* ParticleHandle, const FKinematicTarget& NewKinematicTarget)
+bool FPBDRigidsEvolutionGBF::SetParticleKinematicTarget(FGeometryParticleHandle* ParticleHandle, const FKinematicTarget& NewKinematicTarget)
 {
+	bool bIsAddedToParticles = false;
 	FGenericParticleHandle Particle = ParticleHandle;
 
 	// NOTE: If called on a dynamic body we just move the body
@@ -1788,6 +1789,7 @@ void FPBDRigidsEvolutionGBF::SetParticleKinematicTarget(FGeometryParticleHandle*
 		{
 			// move particle from "non-moving" kinematics to "moving" kinematics
 			Particles.MarkMovingKinematic(Kinematic);
+			bIsAddedToParticles = true;
 		}
 		Kinematic->SetKinematicTarget(NewKinematicTarget);
 	}
@@ -1796,8 +1798,10 @@ void FPBDRigidsEvolutionGBF::SetParticleKinematicTarget(FGeometryParticleHandle*
 		if (NewKinematicTarget.GetMode() == EKinematicTargetMode::Position)
 		{
 			SetParticleTransform(ParticleHandle, NewKinematicTarget.GetPosition(), NewKinematicTarget.GetRotation(), false);
+			bIsAddedToParticles = true;
 		}
 	}
+	return bIsAddedToParticles;
 }
 
 void FPBDRigidsEvolutionGBF::OnParticleMoved(FGeometryParticleHandle* InParticle, const FVec3& PrevX, const FRotation3& PrevR, const bool bIsTeleport, const bool bWakeUp)
