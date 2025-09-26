@@ -18,12 +18,12 @@ FPixelCaptureCapturerRHINoCopy::FPixelCaptureCapturerRHINoCopy(FPixelCaptureCapt
 {
 }
 
-IPixelCaptureOutputFrame* FPixelCaptureCapturerRHINoCopy::CreateOutputBuffer(int32 InputWidth, int32 InputHeight)
+IPixelCaptureOutputFrame* FPixelCaptureCapturerRHINoCopy::CreateOutputBuffer(FRHICommandListBase& RHICmdList, int32 InputWidth, int32 InputHeight)
 {
 	return new FPixelCaptureOutputFrameRHI(nullptr);
 }
 
-void FPixelCaptureCapturerRHINoCopy::BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
+void FPixelCaptureCapturerRHINoCopy::BeginProcess(FRHICommandList& RHICmdList, const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
 {
 	checkf(InputFrame.GetType() == StaticCast<int32>(PixelCaptureBufferFormat::FORMAT_RHI), TEXT("Incorrect source frame coming into frame capture process."));
 

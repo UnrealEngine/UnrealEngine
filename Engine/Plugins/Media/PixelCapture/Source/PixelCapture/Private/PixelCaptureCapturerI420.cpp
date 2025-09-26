@@ -15,17 +15,17 @@ FPixelCaptureCapturerI420::FPixelCaptureCapturerI420(FPixelCaptureCapturerConfig
 {
 }
 
-void FPixelCaptureCapturerI420::Initialize(int32 InputWidth, int32 InputHeight)
+void FPixelCaptureCapturerI420::Initialize(FRHICommandListBase& RHICmdList, int32 InputWidth, int32 InputHeight)
 {
-	FPixelCaptureCapturer::Initialize(InputWidth, InputHeight);
+	FPixelCaptureCapturer::Initialize(RHICmdList, InputWidth, InputHeight);
 }
 
-IPixelCaptureOutputFrame* FPixelCaptureCapturerI420::CreateOutputBuffer(int32 InputWidth, int32 InputHeight)
+IPixelCaptureOutputFrame* FPixelCaptureCapturerI420::CreateOutputBuffer(FRHICommandListBase& RHICmdList, int32 InputWidth, int32 InputHeight)
 {
 	return new FPixelCaptureOutputFrameI420(MakeShared<FPixelCaptureBufferI420>(InputWidth, InputHeight));
 }
 
-void FPixelCaptureCapturerI420::BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
+void FPixelCaptureCapturerI420::BeginProcess(FRHICommandList& RHICmdList, const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
 {
 	SetIsBusy(true);
 

@@ -5,6 +5,7 @@
 #include "FrameBufferMultiFormat.h"
 #include "PixelCaptureBufferFormat.h"
 #include "PixelStreamingTrace.h"
+#include "RHICommandList.h"
 
 uint32 FPixelStreamingVideoInput::NextStreamId = 1;
 
@@ -36,7 +37,7 @@ void FPixelStreamingVideoInput::OnFrame(const IPixelCaptureInputFrame& InputFram
 	LastFrameWidth = InputFrame.GetWidth();
 	LastFrameHeight = InputFrame.GetHeight();
 
-	FrameCapturer->Capture(InputFrame);
+	FrameCapturer->Capture(FRHICommandListImmediate::Get(), InputFrame);
 }
 
 rtc::scoped_refptr<webrtc::VideoFrameBuffer> FPixelStreamingVideoInput::GetFrameBuffer()

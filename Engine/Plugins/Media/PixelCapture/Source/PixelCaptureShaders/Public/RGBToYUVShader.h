@@ -24,7 +24,7 @@ struct FRGBToYUVShaderParameters
 class FRGBToYUVShader
 {
 public:
-	static UE_API void Dispatch(FRHICommandListImmediate& RHICmdList, const FRGBToYUVShaderParameters& InParameters);
+	static UE_API void Dispatch(FRHIComputeCommandList& RHICmdList, const FRGBToYUVShaderParameters& InParameters);
 };
 
 #undef UE_API

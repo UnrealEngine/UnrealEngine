@@ -62,7 +62,7 @@ public:
 	/**
 	 * Begins the capture process of a given frame.
 	 */
-	UE_API void Capture(const IPixelCaptureInputFrame& SourceFrame);
+	UE_API void Capture(FRHICommandList& RHICmdList, const IPixelCaptureInputFrame& SourceFrame);
 
 	/**
 	 * Sets up a capture pipeline for the given destination format. No effect if the

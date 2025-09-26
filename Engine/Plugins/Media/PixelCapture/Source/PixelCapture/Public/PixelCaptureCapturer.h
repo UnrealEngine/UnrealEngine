@@ -6,6 +6,9 @@
 #include "IPixelCaptureOutputFrame.h"
 #include "HAL/ThreadSafeCounter64.h"
 
+class FRHICommandList;
+class FRHICommandListBase;
+
 #define UE_API PIXELCAPTURE_API
 
 namespace UE::PixelCapture
@@ -47,7 +50,7 @@ public:
 	 * Called when an input frame needs capturing.
 	 * @param InputFrame The input frame to be captured.
 	 */
-	UE_API void Capture(const IPixelCaptureInputFrame& InputFrame);
+	UE_API void Capture(FRHICommandList& RHICmdList, const IPixelCaptureInputFrame& InputFrame);
 
 	/**
 	 * Returns true if Initialize() has been called.
@@ -99,7 +102,7 @@ protected:
 	 * @param InputWidth The pixel count of the input frame width
 	 * @param InputHeight The pixel count of the input frame height
 	 */
-	UE_API virtual void Initialize(int32 InputWidth, int32 InputHeight);
+	UE_API virtual void Initialize(FRHICommandListBase& RHICmdList, int32 InputWidth, int32 InputHeight);
 
 	/**
 	 * Implement this to create a buffer for the output.
@@ -107,7 +110,7 @@ protected:
 	 * @param InputHeight The pixel height of the input frame.
 	 * @return An empty output structure that the process can store the output of its process on.
 	 */
-	virtual IPixelCaptureOutputFrame* CreateOutputBuffer(int32 InputWidth, int32 InputHeight) = 0;
+	virtual IPixelCaptureOutputFrame* CreateOutputBuffer(FRHICommandListBase& RHICmdList, int32 InputWidth, int32 InputHeight) = 0;
 
 	/**
 	 * Implement this with your specific process to capture the incoming frame.
@@ -116,7 +119,7 @@ protected:
 	 */
 	UE_DEPRECATED(5.6, "BeginProcess(const IPixelCaptureInputFrame& InputFrame, IPixelCaptureOutputFrame* OutputBuffer) has been deprecated. Please use BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) to ensure memory safety.")
 	void		 BeginProcess(const IPixelCaptureInputFrame& InputFrame, IPixelCaptureOutputFrame* OutputBuffer) {};
-	virtual void BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) = 0;
+	virtual void BeginProcess(FRHICommandList& RHICmdList, const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) = 0;
 
 	/**
 	 * Metadata info (optional). Marks the start of some CPU work. Multiple work sections are valid.

@@ -25,10 +25,10 @@ public:
 	UE_API virtual ~FPixelCaptureCapturerRHIToI420CPU();
 
 protected:
-	virtual FString					  GetCapturerName() const override { return "RHIToI420CPU"; }
-	UE_API virtual void					  Initialize(int32 InputWidth, int32 InputHeight) override;
-	UE_API virtual IPixelCaptureOutputFrame* CreateOutputBuffer(int32 InputWidth, int32 InputHeight) override;
-	UE_API virtual void					  BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override;
+	virtual FString                          GetCapturerName() const override { return "RHIToI420CPU"; }
+	UE_API virtual void                      Initialize(FRHICommandListBase& RHICmdList, int32 InputWidth, int32 InputHeight) override;
+	UE_API virtual IPixelCaptureOutputFrame* CreateOutputBuffer(FRHICommandListBase& RHICmdList, int32 InputWidth, int32 InputHeight) override;
+	UE_API virtual void                      BeginProcess(FRHICommandList& RHICmdList, const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override;
 
 private:
 	FTextureRHIRef StagingTexture;

@@ -18,10 +18,10 @@ public:
 	virtual ~FPixelCaptureCapturerI420() = default;
 
 protected:
-	virtual FString					  GetCapturerName() const override { return "I420 Copy"; }
-	UE_API virtual void					  Initialize(int32 InputWidth, int32 InputHeight) override;
-	UE_API virtual IPixelCaptureOutputFrame* CreateOutputBuffer(int32 InputWidth, int32 InputHeight) override;
-	UE_API virtual void					  BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override;
+	virtual FString                          GetCapturerName() const override { return "I420 Copy"; }
+	UE_API virtual void                      Initialize(FRHICommandListBase& RHICmdList, int32 InputWidth, int32 InputHeight) override;
+	UE_API virtual IPixelCaptureOutputFrame* CreateOutputBuffer(FRHICommandListBase& RHICmdList, int32 InputWidth, int32 InputHeight) override;
+	UE_API virtual void                      BeginProcess(FRHICommandList& RHICmdList, const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override;
 
 private:
 	UE_API FPixelCaptureCapturerI420(FPixelCaptureCapturerConfig& Config);

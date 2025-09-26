@@ -36,10 +36,8 @@ FPixelCaptureCapturerRHIToI420Compute ::~FPixelCaptureCapturerRHIToI420Compute()
 	CleanUp();
 }
 
-void FPixelCaptureCapturerRHIToI420Compute::Initialize(int32 InputWidth, int32 InputHeight)
+void FPixelCaptureCapturerRHIToI420Compute::Initialize(FRHICommandListBase& RHICmdList, int32 InputWidth, int32 InputHeight)
 {
-	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-
 	PlaneYDimensions = { Config.OutputResolution.X, Config.OutputResolution.Y };
 	PlaneUVDimensions = { (Config.OutputResolution.X + 1) / 2, (Config.OutputResolution.Y + 1) / 2 }; // UV is halved and rounded up
 
@@ -57,9 +55,9 @@ void FPixelCaptureCapturerRHIToI420Compute::Initialize(int32 InputWidth, int32 I
 			.SetInitialState(ERHIAccess::UAVCompute)
 			.DetermineInititialState();
 
-	TextureY = RHICreateTexture(TextureDescY);
-	TextureU = RHICreateTexture(TextureDescUV);
-	TextureV = RHICreateTexture(TextureDescUV);
+	TextureY = RHICmdList.CreateTexture(TextureDescY);
+	TextureU = RHICmdList.CreateTexture(TextureDescUV);
+	TextureV = RHICmdList.CreateTexture(TextureDescUV);
 
 	FRHITextureCreateDesc StagingDescY =
 		FRHITextureCreateDesc::Create2D(TEXT("YUV Output CPU Texture"), PlaneYDimensions.X, PlaneYDimensions.Y, EPixelFormat::PF_R8)
@@ -75,31 +73,31 @@ void FPixelCaptureCapturerRHIToI420Compute::Initialize(int32 InputWidth, int32 I
 			.SetInitialState(ERHIAccess::Unknown)
 			.DetermineInititialState();
 
-	StagingTextureY = RHICreateTexture(StagingDescY);
-	StagingTextureU = RHICreateTexture(StagingDescUV);
-	StagingTextureV = RHICreateTexture(StagingDescUV);
+	StagingTextureY = RHICmdList.CreateTexture(StagingDescY);
+	StagingTextureU = RHICmdList.CreateTexture(StagingDescUV);
+	StagingTextureV = RHICmdList.CreateTexture(StagingDescUV);
 
 	TextureYUAV = RHICmdList.CreateUnorderedAccessView(TextureY, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(TextureY));
 	TextureUUAV = RHICmdList.CreateUnorderedAccessView(TextureU, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(TextureU));
 	TextureVUAV = RHICmdList.CreateUnorderedAccessView(TextureV, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(TextureV));
 
 	int32 OutWidth, OutHeight;
-	RHICmdList.MapStagingSurface(StagingTextureY, nullptr, MappedY, OutWidth, OutHeight);
+	RHICmdList.GetAsImmediate().MapStagingSurface(StagingTextureY, nullptr, MappedY, OutWidth, OutHeight);
 	YStride = OutWidth;
-	RHICmdList.MapStagingSurface(StagingTextureU, nullptr, MappedU, OutWidth, OutHeight);
+	RHICmdList.GetAsImmediate().MapStagingSurface(StagingTextureU, nullptr, MappedU, OutWidth, OutHeight);
 	UStride = OutWidth;
-	RHICmdList.MapStagingSurface(StagingTextureV, nullptr, MappedV, OutWidth, OutHeight);
+	RHICmdList.GetAsImmediate().MapStagingSurface(StagingTextureV, nullptr, MappedV, OutWidth, OutHeight);
 	VStride = OutWidth;
 
-	FPixelCaptureCapturer::Initialize(InputWidth, InputHeight);
+	FPixelCaptureCapturer::Initialize(RHICmdList, InputWidth, InputHeight);
 }
 
-IPixelCaptureOutputFrame* FPixelCaptureCapturerRHIToI420Compute::CreateOutputBuffer(int32 InputWidth, int32 InputHeight)
+IPixelCaptureOutputFrame* FPixelCaptureCapturerRHIToI420Compute::CreateOutputBuffer(FRHICommandListBase& RHICmdList, int32 InputWidth, int32 InputHeight)
 {
 	return new FPixelCaptureOutputFrameI420(MakeShared<FPixelCaptureBufferI420>(Config.OutputResolution.X, Config.OutputResolution.Y));
 }
 
-void FPixelCaptureCapturerRHIToI420Compute::BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
+void FPixelCaptureCapturerRHIToI420Compute::BeginProcess(FRHICommandList& RHICmdList, const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
 {
 	SetIsBusy(true);
 
@@ -110,9 +108,7 @@ void FPixelCaptureCapturerRHIToI420Compute::BeginProcess(const IPixelCaptureInpu
 	const FPixelCaptureInputFrameRHI& RHISourceFrame = StaticCast<const FPixelCaptureInputFrameRHI&>(InputFrame);
 	FTextureRHIRef					  SourceTexture = RHISourceFrame.FrameTexture;
 
-	FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-
-	RHICmdList.EnqueueLambda([this, OutputBuffer](FRHICommandListImmediate&) { UE::PixelCapture::MarkGPUWorkStart(OutputBuffer); });
+	RHICmdList.EnqueueLambda([this, OutputBuffer](FRHICommandList&) { UE::PixelCapture::MarkGPUWorkStart(OutputBuffer); });
 
 	FRGBToYUVShaderParameters ShaderParameters;
 	ShaderParameters.SourceTexture = SourceTexture;
@@ -132,7 +128,7 @@ void FPixelCaptureCapturerRHIToI420Compute::BeginProcess(const IPixelCaptureInpu
 	// by adding this shared ref to the rhi lambda we can ensure that 'this' will not be destroyed
 	// until after the rhi thread is done with it, so all the commands will still have valid references.
 	TSharedRef<FPixelCaptureCapturerRHIToI420Compute> ThisRHIRef = StaticCastSharedRef<FPixelCaptureCapturerRHIToI420Compute>(AsShared());
-	RHICmdList.EnqueueLambda([ThisRHIRef, OutputBuffer](FRHICommandListImmediate&) { ThisRHIRef->OnRHIStageComplete(OutputBuffer); });
+	RHICmdList.EnqueueLambda([ThisRHIRef, OutputBuffer](FRHICommandList&) { ThisRHIRef->OnRHIStageComplete(OutputBuffer); });
 }
 
 void FPixelCaptureCapturerRHIToI420Compute::OnRHIStageComplete(TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)

@@ -3,6 +3,7 @@
 #include "PixelCaptureCapturer.h"
 #include "OutputFrameBuffer.h"
 #include "PixelCapturePrivate.h"
+#include "RHICommandList.h"
 
 namespace UE::PixelCapture
 {
@@ -92,7 +93,7 @@ TSharedPtr<IPixelCaptureOutputFrame> FPixelCaptureCapturer::ReadOutput()
 	return nullptr;
 }
 
-void FPixelCaptureCapturer::Capture(const IPixelCaptureInputFrame& InputFrame)
+void FPixelCaptureCapturer::Capture(FRHICommandList& RHICmdList, const IPixelCaptureInputFrame& InputFrame)
 {
 	if (IsBusy())
 	{
@@ -101,7 +102,7 @@ void FPixelCaptureCapturer::Capture(const IPixelCaptureInputFrame& InputFrame)
 
 	if (!IsInitialized())
 	{
-		Initialize(InputFrame.GetWidth(), InputFrame.GetHeight());
+		Initialize(RHICmdList, InputFrame.GetWidth(), InputFrame.GetHeight());
 	}
 
 	checkf(InputFrame.GetWidth() == ExpectedInputWidth && InputFrame.GetHeight() == ExpectedInputHeight, TEXT("Capturer input resolution changes are not supported"));
@@ -115,13 +116,13 @@ void FPixelCaptureCapturer::Capture(const IPixelCaptureInputFrame& InputFrame)
 
 	InitMetadata(InputFrame.Metadata.Copy(), OutputBuffer);
 
-	BeginProcess(InputFrame, OutputBuffer);
+	BeginProcess(RHICmdList, InputFrame, OutputBuffer);
 }
 
-void FPixelCaptureCapturer::Initialize(int32 InputWidth, int32 InputHeight)
+void FPixelCaptureCapturer::Initialize(FRHICommandListBase& RHICmdList, int32 InputWidth, int32 InputHeight)
 {
 	Buffer = MakeUnique<UE::PixelCapture::FOutputFrameBuffer>();
-	Buffer->Reset(3, 32, [this, InputWidth, InputHeight]() { return TSharedPtr<IPixelCaptureOutputFrame>(CreateOutputBuffer(InputWidth, InputHeight)); });
+	Buffer->Reset(3, 32, [this, &RHICmdList, InputWidth, InputHeight]() { return TSharedPtr<IPixelCaptureOutputFrame>(CreateOutputBuffer(RHICmdList, InputWidth, InputHeight)); });
 	ExpectedInputWidth = InputWidth;
 	ExpectedInputHeight = InputHeight;
 	bHasOutput = false;

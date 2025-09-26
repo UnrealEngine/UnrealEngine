@@ -14,6 +14,7 @@
 #include "PixelStreaming2PluginSettings.h"
 #include "Logging.h"
 #include "PixelStreaming2Trace.h"
+#include "RHICommandList.h"
 #include "UtilsVideo.h"
 
 namespace UE::PixelStreaming2
@@ -104,7 +105,7 @@ namespace UE::PixelStreaming2
 		LastFrameType = InputFrame.GetType();
 		bReady = true;
 
-		FrameCapturer->Capture(InputFrame);
+		FrameCapturer->Capture(FRHICommandListImmediate::Get(), InputFrame);
 	}
 
 	TSharedPtr<IPixelCaptureOutputFrame> FVideoCapturer::WaitForFormat(int32 Format, TOptional<FIntPoint> Resolution, uint32 MaxWaitTime)

@@ -41,7 +41,7 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FExtractI420CS, "/Plugin/PixelCapture/Private/RGBToYUV.usf", "ExtractI420", SF_Compute);
 
-void FRGBToYUVShader::Dispatch(FRHICommandListImmediate& RHICmdList, const FRGBToYUVShaderParameters& InParameters)
+void FRGBToYUVShader::Dispatch(FRHIComputeCommandList& RHICmdList, const FRGBToYUVShaderParameters& InParameters)
 {
 	FExtractI420CS::FParameters PassParametersY;
 	PassParametersY.SourceTexture = InParameters.SourceTexture;

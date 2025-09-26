@@ -32,17 +32,17 @@ FPixelCaptureCapturerNV12ToRHI::~FPixelCaptureCapturerNV12ToRHI()
 	}
 }
 
-void FPixelCaptureCapturerNV12ToRHI::Initialize(int32 InputWidth, int32 InputHeight)
+void FPixelCaptureCapturerNV12ToRHI::Initialize(FRHICommandListBase& RHICmdList, int32 InputWidth, int32 InputHeight)
 {
 	Config.OutputResolution = { InputWidth, InputHeight };
 
 	const uint32_t Size = (3 * Config.OutputResolution.X * Config.OutputResolution.Y) >> 1;
 	R8Buffer = new uint8_t[Size];
 
-	FPixelCaptureCapturer::Initialize(InputWidth, InputHeight);
+	FPixelCaptureCapturer::Initialize(RHICmdList, InputWidth, InputHeight);
 }
 
-IPixelCaptureOutputFrame* FPixelCaptureCapturerNV12ToRHI::CreateOutputBuffer(int32 InputWidth, int32 InputHeight)
+IPixelCaptureOutputFrame* FPixelCaptureCapturerNV12ToRHI::CreateOutputBuffer(FRHICommandListBase& RHICmdList, int32 InputWidth, int32 InputHeight)
 {
 	FRHITextureCreateDesc TextureDesc =
 		FRHITextureCreateDesc::Create2D(TEXT("FPixelCaptureCapturerNV12ToRHI Texture"), InputWidth, 3 * InputHeight / 2, EPixelFormat::PF_R8)
@@ -65,10 +65,10 @@ IPixelCaptureOutputFrame* FPixelCaptureCapturerNV12ToRHI::CreateOutputBuffer(int
 		TextureDesc.AddFlags(ETextureCreateFlags::Shared);
 	}
 
-	return new FPixelCaptureOutputFrameRHI(RHICreateTexture(TextureDesc), { InputWidth, InputHeight, EPixelFormat::PF_NV12 });
+	return new FPixelCaptureOutputFrameRHI(RHICmdList.CreateTexture(TextureDesc), { InputWidth, InputHeight, EPixelFormat::PF_NV12 });
 }
 
-void FPixelCaptureCapturerNV12ToRHI::BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
+void FPixelCaptureCapturerNV12ToRHI::BeginProcess(FRHICommandList& RHICmdList, const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
 {
 	SetIsBusy(true);
 

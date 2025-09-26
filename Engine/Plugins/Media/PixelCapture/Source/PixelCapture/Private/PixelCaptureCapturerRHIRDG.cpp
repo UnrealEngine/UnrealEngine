@@ -18,7 +18,7 @@ FPixelCaptureCapturerRHIRDG::FPixelCaptureCapturerRHIRDG(FPixelCaptureCapturerCo
 {
 }
 
-IPixelCaptureOutputFrame* FPixelCaptureCapturerRHIRDG::CreateOutputBuffer(int32 InputWidth, int32 InputHeight)
+IPixelCaptureOutputFrame* FPixelCaptureCapturerRHIRDG::CreateOutputBuffer(FRHICommandListBase& RHICmdList, int32 InputWidth, int32 InputHeight)
 {
 	FRHITextureCreateDesc TextureDesc = FRHITextureCreateDesc::Create2D(TEXT("FPixelCaptureCapturerRHIRDG Texture"), Config.OutputResolution.X, Config.OutputResolution.Y, EPixelFormat::PF_B8G8R8A8);
 
@@ -51,10 +51,10 @@ IPixelCaptureOutputFrame* FPixelCaptureCapturerRHIRDG::CreateOutputBuffer(int32 
 		TextureDesc.AddFlags(ETextureCreateFlags::Shared);
 	}
 
-	return new FPixelCaptureOutputFrameRHI(RHICreateTexture(TextureDesc));
+	return new FPixelCaptureOutputFrameRHI(RHICmdList.CreateTexture(TextureDesc));
 }
 
-void FPixelCaptureCapturerRHIRDG::BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
+void FPixelCaptureCapturerRHIRDG::BeginProcess(FRHICommandList& RHICmdList, const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
 {
 	SetIsBusy(true);
 
@@ -63,12 +63,10 @@ void FPixelCaptureCapturerRHIRDG::BeginProcess(const IPixelCaptureInputFrame& In
 	UE::PixelCapture::MarkCPUWorkStart(OutputBuffer);
 	UE::PixelCapture::MarkCPUWorkEnd(OutputBuffer);
 
-	FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-
 	UE::PixelCapture::MarkGPUWorkStart(OutputBuffer);
 	const FPixelCaptureInputFrameRHI&		RHISourceFrame = StaticCast<const FPixelCaptureInputFrameRHI&>(InputFrame);
 	TSharedPtr<FPixelCaptureOutputFrameRHI> OutputH264Buffer = StaticCastSharedPtr<FPixelCaptureOutputFrameRHI>(OutputBuffer);
-	CopyTextureRDG(RHICmdList, RHISourceFrame.FrameTexture, OutputH264Buffer->GetFrameTexture());
+	CopyTextureRDG(RHICmdList.GetAsImmediate(), RHISourceFrame.FrameTexture, OutputH264Buffer->GetFrameTexture());
 
 	UE::PixelCapture::MarkGPUWorkEnd(OutputBuffer);
 	OnRHIStageComplete(OutputBuffer);

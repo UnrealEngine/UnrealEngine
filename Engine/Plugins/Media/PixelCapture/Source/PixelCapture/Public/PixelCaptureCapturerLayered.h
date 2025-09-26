@@ -35,7 +35,7 @@ public:
 	/**
 	 * Begins the capture process of a given frame.
 	 */
-	void Capture(const IPixelCaptureInputFrame& SourceFrame);
+	void Capture(FRHICommandList& RHICmdList, const IPixelCaptureInputFrame& SourceFrame);
 
 	/**
 	 * Try to read the result of the capture process. May return null if no output
