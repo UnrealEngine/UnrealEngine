@@ -835,6 +835,8 @@ void FNiagaraWorldManager::OnPostWorldCleanup(bool bSessionEnded, bool bCleanupR
 	{
 		ComponentPool->Cleanup(World);
 	}
+
+	DataChannelManager->Cleanup();
 }
 
 void FNiagaraWorldManager::PreGarbageCollect()
