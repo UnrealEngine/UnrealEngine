@@ -12,22 +12,22 @@
 class UPCGComputeKernel;
 class UPCGDataBinding;
 
-UCLASS(Abstract, ClassGroup = (Procedural))
+UCLASS(MinimalAPI, Abstract, ClassGroup = (Procedural))
 class UPCGComputeDataInterface : public UComputeDataInterface
 {
 	GENERATED_BODY()
 
 public:
 	/** Register a downstream pin (and optionally compute graph element pin alias). */
-	virtual void AddDownstreamInputPin(FName InInputPinLabel, const FName* InOptionalInputPinLabelAlias = nullptr);
+	PCG_API virtual void AddDownstreamInputPin(FName InInputPinLabel, const FName* InOptionalInputPinLabelAlias = nullptr);
 
 	/** Set the output pin label and label alias that this data interface is associated with. */
-	virtual void SetOutputPin(FName InOutputPinLabel, const FName* InOptionalOutputPinLabelAlias = nullptr);
+	PCG_API virtual void SetOutputPin(FName InOutputPinLabel, const FName* InOptionalOutputPinLabelAlias = nullptr);
 
 	void SetProducerSettings(const UPCGSettings* InProducerSettings);
 	const UPCGSettings* GetProducerSettings() const;
 
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	PCG_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 	/** Set whether data originates from the CPU and should be uploaded to the GPU. */
 	void SetProducedByCPU(bool bInProducedByCPU) { bProducedByCPU = bInProducedByCPU; }
@@ -60,23 +60,23 @@ protected:
 	mutable TObjectPtr<const UPCGSettings> ResolvedProducerSettings = nullptr;
 };
 
-UCLASS(Abstract, ClassGroup (Procedural))
+UCLASS(MinimalAPI, Abstract, ClassGroup (Procedural))
 class UPCGComputeDataProvider : public UComputeDataProvider
 {
 	GENERATED_BODY()
 
 public:
-	virtual void Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask) override;
-	virtual void Reset() override;
+	PCG_API virtual void Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask) override;
+	PCG_API virtual void Reset() override;
 
 	/** Called before PrepareForExecute to allow data providers to do any readbacks and finalize data descriptions. */
-	virtual bool PerformPreExecuteReadbacks_GameThread(UPCGDataBinding* InBinding) { return true; }
+	PCG_API virtual bool PerformPreExecuteReadbacks_GameThread(UPCGDataBinding* InBinding) { return true; }
 
 	/* Called prior to GetRenderProxy and execution. Any processing of data descriptions should be done here (after PerformPreExecuteReadbacks has been called). */
-	virtual bool PrepareForExecute_GameThread(UPCGDataBinding* InBinding) { return true; }
+	PCG_API virtual bool PrepareForExecute_GameThread(UPCGDataBinding* InBinding) { return true; }
 
 	/** Return true when all done. */
-	virtual bool PostExecute(UPCGDataBinding* InBinding) { return true; }
+	PCG_API virtual bool PostExecute(UPCGDataBinding* InBinding) { return true; }
 
 	/** Release any handles to transient resources like GPU buffers. */
 	virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr) {}
@@ -84,7 +84,7 @@ public:
 	const UPCGSettings* GetProducerSettings() const;
 	void SetProducerSettings(const UPCGSettings* InSettings);
 
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	PCG_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 protected:
 #if WITH_EDITOR
@@ -114,7 +114,7 @@ private:
 };
 
 /** Interface for data that can be exported/downloaded from the GPU to the CPU. */
-UCLASS(Abstract, ClassGroup = (Procedural))
+UCLASS(MinimalAPI, Abstract, ClassGroup = (Procedural))
 class UPCGExportableDataInterface : public UPCGComputeDataInterface
 {
 	GENERATED_BODY()
@@ -129,7 +129,7 @@ protected:
 	bool bRequiresExport = false;
 };
 
-UCLASS(Abstract, ClassGroup (Procedural))
+UCLASS(MinimalAPI, Abstract, ClassGroup (Procedural))
 class UPCGExportableDataProvider : public UPCGComputeDataProvider
 {
 	GENERATED_BODY()
@@ -163,7 +163,7 @@ protected:
 };
 
 /** Interface for marshalling settings/params to the GPU. */
-UCLASS(Abstract, ClassGroup = (Procedural))
+UCLASS(MinimalAPI, Abstract, ClassGroup = (Procedural))
 class UPCGKernelParamsDataInterface : public UPCGComputeDataInterface
 {
 	GENERATED_BODY()
@@ -175,7 +175,7 @@ public:
 	//~ End UComputeDataInterface Interface
 };
 
-UCLASS(Abstract, ClassGroup (Procedural))
+UCLASS(MinimalAPI, Abstract, ClassGroup (Procedural))
 class UPCGKernelParamsDataProvider : public UPCGComputeDataProvider
 {
 	GENERATED_BODY()

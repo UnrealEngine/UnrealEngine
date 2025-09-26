@@ -68,7 +68,7 @@ struct FPCGDataToDebug
 	TSet<FString> AdditionalTags;
 };
 
-UCLASS(Transient, Category = PCG)
+UCLASS(MinimalAPI, Transient, Category = PCG)
 class UPCGDataBinding : public UObject
 {
 	GENERATED_BODY()
@@ -96,11 +96,11 @@ public:
 	bool IsDataDescriptionCachePrimed() const { return bIsDataDescriptionCachePrimed; }
 
 	/** Computes a description of data for a single pin in the compute graph and caches it. */
-	TSharedPtr<const FPCGDataCollectionDesc> ComputeKernelPinDataDesc(const FPCGKernelPin& InKernelPin);
+	PCG_API TSharedPtr<const FPCGDataCollectionDesc> ComputeKernelPinDataDesc(const FPCGKernelPin& InKernelPin);
 	TSharedPtr<const FPCGDataCollectionDesc> ComputeKernelBindingDataDesc(int32 InGraphBindingIndex);
 
 	/** Get description of data produced by a pin. */
-	TSharedPtr<const FPCGDataCollectionDesc> GetCachedKernelPinDataDesc(const UPCGComputeKernel* InKernel, FName InPinLabel, bool bIsInput) const;
+	PCG_API TSharedPtr<const FPCGDataCollectionDesc> GetCachedKernelPinDataDesc(const UPCGComputeKernel* InKernel, FName InPinLabel, bool bIsInput) const;
 	TSharedPtr<const FPCGDataCollectionDesc> GetCachedKernelPinDataDesc(int32 InGraphBindingIndex) const;
 
 	void ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias);
