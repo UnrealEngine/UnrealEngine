@@ -728,7 +728,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::FitToTarget(const TArray<FVector3f
 	}
 	const Eigen::Map<const Eigen::Matrix<float, 3, -1>> JointsEigen((const float*)JointTranslationsDNASpace.GetData(), 3, JointTranslationsDNASpace.Num());
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
-	NewBodyState->SetApplyFloorOffset(InConformBodyParams.bRepose);
+	NewBodyState->SetApplyFloorOffset(InConformBodyParams.bSetToMetaHumanAPose);
 	if (InConformBodyParams.bGenerateDeformationSystem )
 	{
 		if (!Impl->MHCBodyAPI->FitToTarget(*NewBodyState, options, VerticesEigen))
@@ -753,7 +753,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::FitToTarget(const TArray<FVector3f
 			return translations;
 	};
 	Eigen::Matrix<float, 3, -1> bindPose = extractTranslations(NewBodyState->GetBindPose());
-	if (!InConformBodyParams.bRepose && InConformBodyParams.bImportMesh)
+	if (!InConformBodyParams.bSetToMetaHumanAPose && InConformBodyParams.bImportMesh)
 	{
 		Impl->MHCBodyAPI->SetNeutralMesh(*NewBodyState, VerticesEigen);
 	}
@@ -777,7 +777,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::FitToTarget(const TArray<FVector3f
 		}
 		Impl->MHCBodyAPI->SetNeutralJointsTranslations(*NewBodyState, bindPose);
 	}
-	if (InConformBodyParams.bFixCoreJoints)
+	if (InConformBodyParams.bEstimateJointsFromMesh)
 	{
 		Impl->MHCBodyAPI->FixJoints(*NewBodyState);
 	}

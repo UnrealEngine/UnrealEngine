@@ -34,6 +34,13 @@ void FMetaHumanCharacterImportBodyTemplatePropertiesCustomization::CustomizeDeta
 	{
 		return;
 	}
+
+	TSharedPtr<IPropertyHandle> MatchVerticesByUVsHandle = InDetailBuilder.GetProperty("bMatchVerticesByUVs");
+	if (!MatchVerticesByUVsHandle || !MatchVerticesByUVsHandle->IsValidHandle())
+	{
+		return;
+	}
+	
 	TSharedPtr<IPropertyHandle> MeshHandle = InDetailBuilder.GetProperty("Mesh");
 	TSharedPtr<IPropertyHandle> ConformBodyParamsHandle = InDetailBuilder.GetProperty("ConformBodyParams");	
 	TSharedPtr<IPropertyHandle> ImportMeshHandle = ConformBodyParamsHandle->GetChildHandle("bImportMesh");
@@ -60,7 +67,19 @@ void FMetaHumanCharacterImportBodyTemplatePropertiesCustomization::CustomizeDeta
 		return;
 	}
 
-	TAttribute<bool> IsSkelMeshFun = TAttribute<bool>::CreateLambda([MeshProperty, MeshHandle]
+	TSharedPtr<IPropertyHandle> SetToMetaHumanAPoseHandle = ConformBodyParamsHandle->GetChildHandle("bSetToMetaHumanAPose");
+	if (!SetToMetaHumanAPoseHandle || !SetToMetaHumanAPoseHandle->IsValidHandle())
+	{
+		return;
+	}
+
+	TSharedPtr<IPropertyHandle> EstimateJointsFromMeshHandle = ConformBodyParamsHandle->GetChildHandle("bEstimateJointsFromMesh");
+	if (!EstimateJointsFromMeshHandle || !EstimateJointsFromMeshHandle->IsValidHandle())
+	{
+		return;
+	}
+
+	TAttribute<bool> IsSkelMeshFunc = TAttribute<bool>::CreateLambda([MeshProperty, MeshHandle]
 	{
 		if (CastField<FSoftObjectProperty>(MeshProperty)) // check it is a soft object property first
 			{
@@ -93,34 +112,30 @@ void FMetaHumanCharacterImportBodyTemplatePropertiesCustomization::CustomizeDeta
 
 	IDetailCategoryBuilder& ImportTemplateCategory = InDetailBuilder.EditCategory("Import Template Options");
 	ImportTemplateCategory.SetSortOrder(20);
-	MeshHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([IsSkelMeshFun, ImportCoreSkeletonJointsHandle, ImportHelperJointsHandle]
-		{
-			bool IsSkelMesh = IsSkelMeshFun.Get(false);
-			if (!IsSkelMesh)
-			{
-				ImportCoreSkeletonJointsHandle->SetValue(false);
-				ImportCoreSkeletonJointsHandle->SetValue(false);
-			}
-		}));
-	ImportMeshHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([ImportMeshHandle, GenerateDeformationSystemHandle]
+	ImportTemplateCategory.AddProperty(ImportMeshHandle);
+	ImportTemplateCategory.AddProperty(MatchVerticesByUVsHandle).IsEnabled(TAttribute<bool>::CreateLambda([ImportMeshHandle]
 	{
 		bool bImportMesh = false;
-		if (ImportMeshHandle->GetValue(bImportMesh) == FPropertyAccess::Success)
-		{
-			GenerateDeformationSystemHandle->SetValue(bImportMesh);
-		}			
+		ImportMeshHandle->GetValue(bImportMesh);
+		return bImportMesh;
 	}));
 	
-	ImportTemplateCategory.AddProperty(ImportMeshHandle);
-	ImportTemplateCategory.AddProperty(GenerateDeformationSystemHandle)
-		.IsEnabled(TAttribute<bool>::CreateLambda([ImportMeshHandle]
-			{
-				bool bImportMesh = false;
-				ImportMeshHandle->GetValue(bImportMesh);
-				return bImportMesh;
-			}));
-	ImportTemplateCategory.AddProperty(ImportCoreSkeletonJointsHandle).IsEnabled(IsSkelMeshFun);
-	ImportTemplateCategory.AddProperty(ImportHelperJointsHandle).IsEnabled(IsSkelMeshFun);
+	ImportTemplateCategory.AddProperty(GenerateDeformationSystemHandle);
+	ImportTemplateCategory.AddProperty(ImportCoreSkeletonJointsHandle).IsEnabled(IsSkelMeshFunc);
+	ImportTemplateCategory.AddProperty(ImportHelperJointsHandle).IsEnabled(IsSkelMeshFunc);
+	ImportTemplateCategory.AddProperty(SetToMetaHumanAPoseHandle);
+	// Disable Estimate Joints from Mesh if Set to MetaHuman A Pose option is enabled and true
+	ImportTemplateCategory.AddProperty(EstimateJointsFromMeshHandle).IsEnabled(TAttribute<bool>::CreateLambda([SetToMetaHumanAPoseHandle]
+	{
+		if (SetToMetaHumanAPoseHandle->IsEditable())
+		{
+			bool bSetAPoseEnabled = false;
+			SetToMetaHumanAPoseHandle->GetValue(bSetAPoseEnabled);
+			return !bSetAPoseEnabled;
+		}
+
+		return true;
+	}));
 }
 
 #undef LOCTEXT_NAMESPACE

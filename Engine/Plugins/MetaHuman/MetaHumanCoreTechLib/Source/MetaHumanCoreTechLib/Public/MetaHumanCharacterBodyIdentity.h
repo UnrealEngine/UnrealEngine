@@ -33,24 +33,29 @@ struct FConformBodyParams
 {
 	GENERATED_BODY()
 
+	/** Import mesh vertices from template mesh */
 	UPROPERTY(EditAnywhere, Category = "Options")
 	bool bImportMesh = true;
 
-	/** Generate helper joints, skin weights and RBFs */
-	UPROPERTY(EditAnywhere, Category = "Conforming Options")
+	/** Generate helper joints, skin weights and RBFs. Must be importing mesh. */
+	UPROPERTY(EditAnywhere, Category = "Conforming Options", meta = (EditCondition = "bImportMesh"))
 	bool bGenerateDeformationSystem = true;
 
+	/** Import core skeleton joints from template mesh */
 	UPROPERTY(EditAnywhere, Category = "Conforming Options")
 	bool bImportCoreSkeletonJoints = false;
 
+	/** Import helper joints skeleton joints from template mesh */
 	UPROPERTY(EditAnywhere, Category = "Conforming Options")
 	bool bImportHelperJoints = false;
 
-	UPROPERTY(EditAnywhere, Category = "Advanced Options")
-	bool bRepose = true;
+	/** Repose rig to the MetaHuman A Pose after generating deformation system */
+	UPROPERTY(EditAnywhere, Category = "Conforming Options", AdvancedDisplay, DisplayName = "Set to MetaHuman A Pose", meta = (EditCondition = "bImportMesh && bGenerateDeformationSystem"))
+	bool bSetToMetaHumanAPose = true;
 
-	UPROPERTY(EditAnywhere, Category = "Advanced Options")
-	bool bFixCoreJoints = false;
+	/** Estimate joints volumetrically from mesh vertices */
+	UPROPERTY(EditAnywhere, Category = "Conforming Options", AdvancedDisplay, meta = (EditCondition = "bImportMesh && !bImportCoreSkeletonJoints && !bImportHelperJoints"))
+	bool bEstimateJointsFromMesh = false;
 	
 	bool bEnforceAnatomicalPose = false;
 

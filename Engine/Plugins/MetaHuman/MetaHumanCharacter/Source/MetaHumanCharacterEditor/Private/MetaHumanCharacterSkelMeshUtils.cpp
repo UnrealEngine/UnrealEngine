@@ -1227,7 +1227,95 @@ TArray<FVector3f> FMetaHumanCharacterSkelMeshUtils::GetComponentSpaceJointTransl
 	return ComponentSpaceTranslations;
 }
 
-bool FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingStaticMeshVertices(TNotNull<UStaticMesh*> InTemplateStaticMesh, int32 InLodIndex, const TSharedPtr<IDNAReader>& InArchetypeDNAReader, int32 InDNAMeshIndex, TArray<FVector3f>& OutVertices)
+bool FMetaHumanCharacterSkelMeshUtils::GetStaticMeshVertices(const TNotNull<UStaticMesh*> InTemplateStaticMesh, int32 InLodIndex, TArray<FVector3f>& OutVertices)
+{
+	OutVertices.Empty();
+	
+	FMeshDescription* MeshDescription = InTemplateStaticMesh->GetMeshDescription(InLodIndex);
+	if (!MeshDescription)
+	{
+		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Template mesh does not contain mesh description for Lod %d"), InLodIndex);
+		return false;
+	}
+	
+	FStaticMeshAttributes Attributes(*MeshDescription);
+	TVertexAttributesRef<FVector3f> TemplateMeshVertexPositions = Attributes.GetVertexPositions();
+	
+	OutVertices.Reset(TemplateMeshVertexPositions.GetNumElements());
+
+	for (int32 Index = 0; Index < TemplateMeshVertexPositions.GetNumElements(); ++Index)
+	{
+		const FVector3f OriginalVertex = TemplateMeshVertexPositions.Get(Index);
+		OutVertices.Add(OriginalVertex);
+	}
+
+	return true;
+}
+
+bool FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshVertices(
+	const TNotNull<USkeletalMesh*> InTemplateSkeletalMesh,
+	int32 InLodIndex,
+	const TNotNull<FDNAToSkelMeshMap*> InDNAToSkelMeshMap,
+	int32 InDNAMeshIndex,
+	TArray<FVector3f>& OutVertices)
+{
+	OutVertices.Empty();
+	OutVertices.AddUninitialized(InDNAToSkelMeshMap->ImportDNAVtxToUEVtxIndex[InLodIndex][InDNAMeshIndex].Num());
+	const FSkeletalMeshLODModel& LODModel = InTemplateSkeletalMesh->GetImportedModel()->LODModels[InLodIndex];
+
+	TArray<bool> VerticesSet;
+	VerticesSet.Init(false, OutVertices.Num());
+
+	int32 TotalNumSoftVertices = 0;
+	for (const FSkelMeshSection& Section : LODModel.Sections)
+	{
+		TotalNumSoftVertices += Section.GetNumVertices();
+	}
+
+	for (const FSkelMeshSection& Section : LODModel.Sections)
+	{
+		const int32& DNAMeshIndex = InDNAToSkelMeshMap->ImportVtxToDNAMeshIndex[InLodIndex][Section.GetVertexBufferIndex()];
+		if (DNAMeshIndex == InDNAMeshIndex)
+		{
+			const int32 NumSoftVertices = Section.GetNumVertices();
+			int32 VertexBufferIndex = Section.GetVertexBufferIndex();
+
+			for (int32 VertexIndex = 0; VertexIndex < NumSoftVertices; VertexIndex++)
+			{
+				const int32& DNAVertexIndex = InDNAToSkelMeshMap->ImportVtxToDNAVtxIndex[InLodIndex][VertexBufferIndex++];
+
+				if (DNAVertexIndex >= 0 && DNAVertexIndex < OutVertices.Num())
+				{
+					const FSoftSkinVertex& Vertex = Section.SoftVertices[VertexIndex];
+					OutVertices[DNAVertexIndex] = FVector3f{ Vertex.Position.X, Vertex.Position.Y, Vertex.Position.Z };
+					VerticesSet[DNAVertexIndex] = true;
+				}
+				else
+				{
+					return false;
+				}
+			}
+		}
+	}
+
+	// Check all vertices have been set
+	for (int32 V = 0; V < VerticesSet.Num(); ++V)
+	{
+		if (!VerticesSet[V])
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingStaticMeshVertices(
+	const TNotNull<UStaticMesh*> InTemplateStaticMesh,
+	int32 InLodIndex,
+	const TSharedPtr<IDNAReader>& InArchetypeDNAReader,
+	int32 InDNAMeshIndex,
+	TArray<FVector3f>& OutVertices)
 {
 	OutVertices.Empty();
 
@@ -1246,7 +1334,13 @@ bool FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingStaticMeshVertices(TNot
 	return UE::MetaHuman::GetUVCorrespondingVertices(TemplateUVs, TemplateVertexPositions, DuplicateUVInfos, InArchetypeDNAReader, InDNAMeshIndex, OutVertices);
 }
 
-bool FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingSkeletalMeshVertices(TNotNull<USkeletalMesh*> InTemplateSkelMesh, int32 InLodIndex, const TSharedPtr<IDNAReader>& InArchetypeDNAReader, int32 InDNAMeshIndex, TArray<FVector3f>& OutVertices)
+bool FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingSkeletalMeshVertices(
+	const TNotNull<USkeletalMesh*> InTemplateSkelMesh,
+	int32 InLodIndex,
+	const TNotNull<FDNAToSkelMeshMap*> InDNAToSkelMeshMap,
+	const TSharedPtr<IDNAReader>& InArchetypeDNAReader,
+	int32 InDNAMeshIndex,
+	TArray<FVector3f>& OutVertices)
 {
 	OutVertices.Empty();
 
@@ -1259,8 +1353,7 @@ bool FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingSkeletalMeshVertices(TN
 
 	// Get UVs and positions from template mesh
 	const FSkeletalMeshLODModel& LODModel = ImportedModel->LODModels[InLodIndex];
-	FDNAToSkelMeshMap* DNAToSkelMeshMap = USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(InArchetypeDNAReader.Get(), InTemplateSkelMesh);
-
+	
 	FMeshDescription MeshDescription;
 	LODModel.GetMeshDescription(InTemplateSkelMesh, InLodIndex, MeshDescription);
 
@@ -1288,7 +1381,7 @@ bool FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingSkeletalMeshVertices(TN
 
 		for (const FSkelMeshSection& Section : LODModel.Sections)
 		{
-			const int32 DNAMeshIndex = DNAToSkelMeshMap->ImportVtxToDNAMeshIndex[InLodIndex][Section.GetVertexBufferIndex()];
+			const int32 DNAMeshIndex = InDNAToSkelMeshMap->ImportVtxToDNAMeshIndex[InLodIndex][Section.GetVertexBufferIndex()];
 			if (DNAMeshIndex == InDNAMeshIndex)
 			{
 				const uint32 NumSoftVertices = Section.GetNumVertices();
