@@ -4,49 +4,15 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Guid.h"
 #include "Misc/Paths.h"
-#include "HAL/FileManager.h"
 
 #include "AIAssistantConfig.h"
+#include "Tests/AIAssistantTemporaryDirectory.h"
 #include "Tests/AIAssistantTestFlags.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-// Create a temporary directory for the lifetime of this class.
-class FTemporaryDirectory
-{
-public:
-	
-	// Create a temporary directory.
-	FTemporaryDirectory() :
-		// NOTE: This uses a similar path to ContentCommandlets as there doesn't seem to be functionality
-		// to get the platform's temporary directory.
-		Directory(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Temp"), FGuid::NewGuid().ToString())),
-		FileManager(IFileManager::Get())
-	{
-		verify(FileManager.MakeDirectory(*Directory, true));
-	}
-
-	// Disable copy.
-	FTemporaryDirectory(const FTemporaryDirectory&) = delete;
-	FTemporaryDirectory& operator=(const FTemporaryDirectory&) = delete;
-
-	// Delete a temporary directory.
-	~FTemporaryDirectory()
-	{
-		// ProjectSavedDir()/Temp will still remain, but may be empty.
-		FileManager.DeleteDirectory(*Directory, /* Exists */ 0, /* Tree */ 1);
-	}
-
-	// Get the temporary directory name.
-	const FString& operator*() const { return Directory; }
-
-private:
-	
-	FString Directory;
-	IFileManager& FileManager;
-};
+using namespace UE::AIAssistant;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantConfigTestHasDefaultSearchDirectories,
