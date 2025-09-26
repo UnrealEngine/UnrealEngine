@@ -607,6 +607,7 @@ public:
 		SplineSelection->ClearSelection();
 
 		SplinesComponent->MarkRenderStateDirty();
+		SplinesComponent->CheckSplinesValid();
 	}
 
 	bool UpdateSplitSegment(ULandscapeSplineControlPoint* ControlPoint, const FVector& LocalLocation)
@@ -677,6 +678,7 @@ public:
 
 		ULandscapeSplinesComponent* SplinesComponent = ControlPoint->GetOuterULandscapeSplinesComponent();
 		SplinesComponent->MarkRenderStateDirty();
+		SplinesComponent->CheckSplinesValid();
 
 		return true;
 	}
@@ -794,6 +796,7 @@ public:
 			{
 				SplineComponent->MarkRenderStateDirty();
 			}
+			SplineComponent->CheckSplinesValid();
 		}
 
 		GUnrealEd->RedrawLevelEditingViewports();
@@ -1206,19 +1209,22 @@ public:
 									return true;
 								}
 
-								FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_MergeSpline", "Merge Spline"));
-								
-								ULandscapeInfo* SourceLandscapeInfo = SourceSplineActor->GetLandscapeInfo();
-								check(SourceLandscapeInfo);
-
-								SourceLandscapeInfo->MoveSpline(ClickedControlPoint, SourceSplineActor);
-								AddSegment(SourceControlPoint, ClickedControlPoint, true, true);
-
-								// Moving the spline should leave us with an empty actor that we can delete
-								if(ClickedComponent->GetControlPoints().Num() == 0)
 								{
-									ClickedSplineActor->GetWorld()->EditorDestroyActor(ClickedSplineActor, true);
+									FScopedTransaction Transaction(LOCTEXT("LandscapeSpline_MergeSpline", "Merge Spline"));
+
+									ULandscapeInfo* SourceLandscapeInfo = SourceSplineActor->GetLandscapeInfo();
+									check(SourceLandscapeInfo);
+
+									SourceLandscapeInfo->MoveSpline(ClickedControlPoint, SourceSplineActor);
+									AddSegment(SourceControlPoint, ClickedControlPoint, true, true);
+
+									// Moving the spline should leave us with an empty actor that we can delete
+									if (ClickedComponent->GetControlPoints().Num() == 0)
+									{
+										ClickedSplineActor->GetWorld()->EditorDestroyActor(ClickedSplineActor, true);
+									}
 								}
+								SourceComponent->CheckSplinesValid();
 								
 								return true;
 							}
@@ -2143,6 +2149,8 @@ public:
 				}
 			}
 		}
+
+		SplineComponent->CheckSplinesValid();
 	}
 
 protected:
