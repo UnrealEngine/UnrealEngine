@@ -86,8 +86,13 @@ void UNavigationUIComponent::OnConstruct()
 
 	// Bind user provided functions to component delegates
 
-	OnNavigationEnteredDelegate.BindUFunction(OwningUserWidget, OnNavigationEntered);
-	OnNavigationExitedDelegate.BindUFunction(OwningUserWidget, OnNavigationExited);
+	FScriptDelegate EnteredDelegate;
+	EnteredDelegate.BindUFunction(OwningUserWidget, OnNavigationEntered);
+	OnNavigationEnteredDelegate.AddUnique(EnteredDelegate);
+
+	FScriptDelegate ExitedDelegate;
+	ExitedDelegate.BindUFunction(OwningUserWidget, OnNavigationExited);
+	OnNavigationExitedDelegate.AddUnique(ExitedDelegate);
 
 	TSharedPtr<SWidget> Content = OwningUserWidget->GetCachedWidget();
 	if (!Content.IsValid())
@@ -130,12 +135,12 @@ void UNavigationUIComponent::HandleNavigationTransition(const FNavigationTransit
 	{
 		case ENavigationTransitionDirection::Incoming:
 		{
-			OnNavigationEnteredDelegate.ExecuteIfBound(NavigationTransition.Type, OldUMGWidget, NewUMGWidget);
+			OnNavigationEnteredDelegate.Broadcast(NavigationTransition.Type, OldUMGWidget, NewUMGWidget);
 			break;
 		}
 		case ENavigationTransitionDirection::Outgoing:
 		{
-			OnNavigationExitedDelegate.ExecuteIfBound(NavigationTransition.Type, OldUMGWidget, NewUMGWidget);
+			OnNavigationExitedDelegate.Broadcast(NavigationTransition.Type, OldUMGWidget, NewUMGWidget);
 			break;
 		}
 	}
