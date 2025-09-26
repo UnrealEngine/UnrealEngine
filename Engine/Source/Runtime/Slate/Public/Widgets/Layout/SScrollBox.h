@@ -71,6 +71,12 @@ enum class EScrollWhenFocusChanges : uint8
 	AnimatedScroll,
 };
 
+template <>
+struct TWidgetTypeTraits<class SScrollBox>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /** SScrollBox can scroll through an arbitrary number of widgets. */
 class SScrollBox : public SCompoundWidget
 {
@@ -166,6 +172,7 @@ public:
 		, _NavigationDestination(EDescendantScrollDestination::IntoView)
 		, _NavigationScrollPadding(0.0f)
 		, _ScrollWhenFocusChanges(EScrollWhenFocusChanges::NoScroll)
+		, _ScrollBarRightClickDragAllowed(false)
 		, _OnUserScrolled()
 	    , _OnScrollBarVisibilityChanged()
 		, _OnFocusReceived()
@@ -226,6 +233,8 @@ public:
 		SLATE_ARGUMENT(float, NavigationScrollPadding);
 
 		SLATE_ARGUMENT(EScrollWhenFocusChanges, ScrollWhenFocusChanges);
+
+		SLATE_ARGUMENT(bool, ScrollBarRightClickDragAllowed);
 
 		/** Called when the button is clicked */
 		SLATE_EVENT(FOnUserScrolled, OnUserScrolled)
@@ -476,6 +485,11 @@ protected:
 	/** The scrollbar which controls scrolling for the scrollbox. */
 	TSharedPtr<SScrollBar> ScrollBar;
 
+	/** The Top or Left Image of the shadow hint depending on orientation. */
+	TSharedPtr<SImage> TopLeftShadowHint;
+	/** The Bottom or Right Image of the shadow hint depending on orientation. */
+	TSharedPtr<SImage> BottomRightShadowHint;
+
 	/** The amount we have scrolled this tick cycle */
 	float TickScrollDelta;
 
@@ -598,8 +612,16 @@ protected:
 	bool bAllowContentToShrink = false;
 };
 
+
+template <>
+struct TWidgetTypeTraits<class SScrollPanel>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SScrollPanel : public SPanel
 {
+	SLATE_DECLARE_WIDGET(SScrollPanel, SPanel)
 public:
 
 	SLATE_BEGIN_ARGS(SScrollPanel)
@@ -631,6 +653,7 @@ public:
 	void SetOrientation(EOrientation InOrientation)
 	{
 		Orientation = InOrientation;
+		Invalidate(EInvalidateWidgetReason::Layout);
 	}
 
 	virtual void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const override;

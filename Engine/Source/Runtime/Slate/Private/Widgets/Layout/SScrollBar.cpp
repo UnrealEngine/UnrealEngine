@@ -8,24 +8,34 @@
 #include "Widgets/Layout/SBox.h"
 #include "Framework/Application/SlateApplication.h"
 
+SLATE_IMPLEMENT_WIDGET(SScrollBar)
+void SScrollBar::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
+{
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, UserVisibilityAttribute, EInvalidateWidgetReason::Visibility)
+		.AffectVisibility();
+}
+
 void SScrollBar::Construct(const FArguments& InArgs)
 {
+	SetCanTick(false);
+	
 	OnUserScrolled = InArgs._OnUserScrolled;
 	OnScrollBarVisibilityChanged = InArgs._OnScrollBarVisibilityChanged;
 	Orientation = InArgs._Orientation;
 	DragFocusCause = InArgs._DragFocusCause;
-	UserVisibility = InArgs._Visibility;
+	SetUserVisibility(InArgs._Visibility);
 
 	check(InArgs._Style);
-	SetStyle(InArgs._Style);
 
-	const TAttribute<FVector2D> Thickness = InArgs._Thickness.IsSet() ? InArgs._Thickness : FVector2D(InArgs._Style->Thickness, InArgs._Style->Thickness);
+	bIsThicknessAttrSet = InArgs._Thickness.IsSet();
+	const TAttribute<FVector2D> Thickness = InArgs._Thickness.IsSet() ? InArgs._Thickness : FVector2D(InArgs._Style->Thickness);
 
 	EHorizontalAlignment HorizontalAlignment = Orientation == Orient_Vertical ? HAlign_Center : HAlign_Fill;
 	EVerticalAlignment VerticalAlignment = Orientation == Orient_Vertical ? VAlign_Fill : VAlign_Center;
 
 	bHideWhenNotInUse = InArgs._HideWhenNotInUse;
 	bPreventThrottling = InArgs._PreventThrottling;
+	ScrollbarDisabledVisibility = InArgs._ScrollbarDisabledVisibility;
 	bIsScrolling = false;
 	LastInteractionTime = 0;
 
@@ -38,8 +48,7 @@ void SScrollBar::Construct(const FArguments& InArgs)
 			+ SVerticalBox::Slot()
 			.FillHeight(1)
 			[
-				SNew(SBorder)
-				.BorderImage(BackgroundBrush)
+				SAssignNew(BackgroundBorder, SBorder)
 				.HAlign(HorizontalAlignment)
 				.VAlign(VerticalAlignment)
 				.Padding(0.f)
@@ -53,7 +62,7 @@ void SScrollBar::Construct(const FArguments& InArgs)
 						.VAlign(VerticalAlignment)
 						[
 							SAssignNew(TopImage, SImage)
-							.Image(TopBrush)
+							.ColorAndOpacity(TAttribute<FSlateColor>(SharedThis(this), &SScrollBar::GetTrackOpacity))
 						]
 					]
 					.ThumbSlot()
@@ -61,6 +70,15 @@ void SScrollBar::Construct(const FArguments& InArgs)
 						SAssignNew(DragThumb, SBorder)
 						.HAlign(HAlign_Center)
 						.VAlign(VAlign_Center)
+						.BorderImage(TAttribute<const FSlateBrush*>(SharedThis(this), &SScrollBar::GetDragThumbImage))
+						.BorderBackgroundColor_Lambda([WeakThis = AsWeak()]()
+						{
+							if (const TSharedPtr<SWidget> This = WeakThis.Pin())
+							{
+								return FSlateColor(StaticCastSharedPtr<SScrollBar>(This)->GetThumbOpacity());
+							}
+							return FSlateColor();
+						})
 						.Padding(0.f)
 						[
 							SAssignNew(ThicknessSpacer, SSpacer)
@@ -74,7 +92,7 @@ void SScrollBar::Construct(const FArguments& InArgs)
 						.VAlign(VerticalAlignment)
 						[
 							SAssignNew(BottomImage, SImage)
-							.Image(BottomBrush)
+							.ColorAndOpacity(TAttribute<FSlateColor>(SharedThis(this), &SScrollBar::GetTrackOpacity))
 						]
 					]
 				]
@@ -82,7 +100,10 @@ void SScrollBar::Construct(const FArguments& InArgs)
 		]
 	);
 
+	SetStyle(InArgs._Style);
+
 	SetEnabled(TAttribute<bool>( Track.ToSharedRef(), &SScrollBarTrack::IsNeeded ));
+	SetVisibility(TAttribute<EVisibility>(SharedThis(this), &SScrollBar::ShouldBeVisible));
 	SetScrollBarAlwaysVisible(InArgs._AlwaysShowScrollbar);
 	bAlwaysShowScrollbarTrack = InArgs._AlwaysShowScrollbarTrack;
 }
@@ -104,7 +125,6 @@ void SScrollBar::SetState( float InOffsetFraction, float InThumbSizeFraction, bo
 		// Note that the maximum offset depends on how many items fit per screen
 		// It is 1.0f-InThumbSizeFraction.
 		Track->SetSizes(InOffsetFraction, InThumbSizeFraction);
-		GetVisibilityAttribute().UpdateValue();
 
 		LastInteractionTime = FSlateApplication::Get().GetCurrentTime();
 		if (bCallOnUserScrolled)
@@ -112,17 +132,6 @@ void SScrollBar::SetState( float InOffsetFraction, float InThumbSizeFraction, bo
 			OnUserScrolled.ExecuteIfBound(InOffsetFraction);
 		}
 	}
-}
-
-void SScrollBar::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
-{
-	SBorder::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
-
-	DragThumb->SetBorderImage(GetDragThumbImage());
-	DragThumb->SetColorAndOpacity(GetThumbOpacity());
-
-	TopImage->SetColorAndOpacity(GetTrackOpacity());
-	BottomImage->SetColorAndOpacity(GetTrackOpacity());
 }
 
 FReply SScrollBar::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
@@ -248,6 +257,7 @@ float SScrollBar::ThumbSizeFraction() const
 SScrollBar::SScrollBar()
 	: bDraggingThumb(false)
 	, DragGrabOffset( 0.0f )
+	, UserVisibilityAttribute(*this)
 {
 }
 
@@ -327,13 +337,13 @@ EVisibility SScrollBar::ShouldBeVisible() const
 	const EVisibility CurrentVisibility = GetVisibility();
     EVisibility NewVisibility = ScrollbarDisabledVisibility;
     
-	if ( this->HasMouseCapture() )
+	if ( bAlwaysShowScrollbar || this->HasMouseCapture() )
 	{
 		NewVisibility = EVisibility::Visible;
 	}
 	else if( Track->IsNeeded() )
 	{
-		NewVisibility = UserVisibility.Get();
+		NewVisibility = UserVisibilityAttribute.Get();
 	}
 
 	if (NewVisibility != CurrentVisibility)
@@ -356,7 +366,7 @@ EOrientation SScrollBar::GetOrientation() const
 
 void SScrollBar::SetStyle(const FScrollBarStyle* InStyle)
 {
-	const FScrollBarStyle* Style = InStyle;
+	Style = InStyle;
 
 	if (Style == nullptr)
 	{
@@ -382,6 +392,14 @@ void SScrollBar::SetStyle(const FScrollBarStyle* InStyle)
 		TopBrush = &Style->HorizontalTopSlotImage;
 		BottomBrush = &Style->HorizontalBottomSlotImage;
 	}
+	BackgroundBorder->SetBorderImage(BackgroundBrush);
+	TopImage->SetImage(TopBrush);
+	BottomImage->SetImage(BottomBrush);
+
+	if (!bIsThicknessAttrSet)
+	{
+		ThicknessSpacer->SetSize(FVector2D(Style->Thickness));
+	}
 
 	InvalidateStyle();
 }
@@ -391,6 +409,11 @@ void SScrollBar::InvalidateStyle()
 	Invalidate(EInvalidateWidgetReason::Layout);
 }
 
+void SScrollBar::SetUserVisibility(TAttribute<EVisibility> InUserVisibility)
+{
+	UserVisibilityAttribute.Assign(*this, MoveTemp(InUserVisibility));
+}
+
 void SScrollBar::SetDragFocusCause(EFocusCause InDragFocusCause)
 {
 	DragFocusCause = InDragFocusCause;
@@ -398,32 +421,31 @@ void SScrollBar::SetDragFocusCause(EFocusCause InDragFocusCause)
 
 void SScrollBar::SetThickness(TAttribute<FVector2D> InThickness)
 {
-	ThicknessSpacer->SetSize(InThickness);
+	if (InThickness.IsSet())
+	{
+		bIsThicknessAttrSet = true;
+		ThicknessSpacer->SetSize( MoveTemp(InThickness) );
+	}
+	else
+	{
+		bIsThicknessAttrSet = false;
+		ThicknessSpacer->SetSize(FVector2D(Style->Thickness));
+	}
 }
 
 void SScrollBar::SetScrollBarAlwaysVisible(bool InAlwaysVisible)
 {
 	bAlwaysShowScrollbar = InAlwaysVisible;
 
-	if ( InAlwaysVisible )
-	{
-		SetVisibility(EVisibility::Visible);
-	}
-	else
-	{
-		SetVisibility(TAttribute<EVisibility>(SharedThis(this), &SScrollBar::ShouldBeVisible));
-	}
-
 	Track->SetIsAlwaysVisible(InAlwaysVisible);
 }
 
 void SScrollBar::SetScrollBarTrackAlwaysVisible(bool InAlwaysVisible)
 {
-	// Doesn't need to be invalidated here, tick updates these values.
 	bAlwaysShowScrollbarTrack = InAlwaysVisible;
 }
 
-SLATE_API void SScrollBar::SetScrollbarDisabledVisibility(EVisibility InVisibility)
+void SScrollBar::SetScrollbarDisabledVisibility(EVisibility InVisibility)
 {
 	ScrollbarDisabledVisibility = InVisibility;
 }

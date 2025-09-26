@@ -13,11 +13,18 @@
 
 class IScrollableWidget;
 
+template <>
+struct TWidgetTypeTraits<class SScrollBorder>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Shows a border above and below a scrollable area.
  */
 class SScrollBorder : public SCompoundWidget
 {
+	SLATE_DECLARE_WIDGET_API(SScrollBorder, SCompoundWidget, SLATE_API)
 public:
 	SLATE_BEGIN_ARGS(SScrollBorder)
 		: _Style( &FCoreStyle::Get().GetWidgetStyle<FScrollBorderStyle>("ScrollBorder") )
@@ -34,6 +41,7 @@ public:
 		SLATE_DEFAULT_SLOT( FArguments, Content )
 	SLATE_END_ARGS()
 
+	SLATE_API SScrollBorder();
 	SLATE_API virtual ~SScrollBorder();
 
 	/**
@@ -42,6 +50,11 @@ public:
 	SLATE_API void Construct(const FArguments& InArgs, TSharedRef<IScrollableWidget> InScrollableWidget);
 	
 protected:
+	SLATE_API void SetBorderFadeDistance(TAttribute<FVector2D> InBorderFadeDistance);
+	TSlateAttributeRef<FVector2D> GetBorderFadeDistanceAttribute() const
+	{
+		return TSlateAttributeRef<FVector2D>{SharedThis(this), BorderFadeDistanceAttribute};
+	}
 
 	/** Gets the top border opacity. */
 	SLATE_API FSlateColor GetTopBorderOpacity() const;
@@ -49,9 +62,16 @@ protected:
 	/** Gets the bottom border opacity. */
 	SLATE_API FSlateColor GetBottomBorderOpacity() const;
 
+#if WITH_EDITORONLY_DATA
 	/** The border fade distance in normalized coordinates. */
-	TAttribute<FVector2D> BorderFadeDistance;
+	UE_DEPRECATED(5.7, "Use SetBorderFadeDistance / GetBorderFadeDistanceAttribute")
+	TSlateDeprecatedTAttribute<FVector2D> BorderFadeDistance;
+#endif
 
 	/** The widget that to watch for when the scrolling changes to show the border. */
 	TAttribute< TWeakPtr< IScrollableWidget > > ScrollableWidget;
+
+private:
+	/** The border fade distance in normalized coordinates. */
+	TSlateAttribute<FVector2D> BorderFadeDistanceAttribute;
 };

@@ -5,28 +5,63 @@
 #include "Rendering/DrawElements.h"
 #include "Framework/Application/SlateApplication.h"
 
+
+SLATE_IMPLEMENT_WIDGET(SSplitter)
+void SSplitter::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
+{
+	FSlateWidgetSlotAttributeInitializer Initializer = SLATE_ADD_PANELCHILDREN_DEFINITION(AttributeInitializer, Children);
+	FSlot::RegisterAttributes(Initializer);
+}
+
+SSplitter::FSlot::FSlot()
+ : TWidgetSlotWithAttributeSupport<FSlot>()
+ , SizingRule(*this, FractionOfParent)
+ , SizeValue(*this, 1.f)
+ , MinSizeValue(*this, 0.f)
+{
+}
+
 void SSplitter::FSlot::Construct(const FChildren& SlotOwner, FSlotArguments&& InArgs)
 {
-	TSlotBase<FSlot>::Construct(SlotOwner, MoveTemp(InArgs));
-	if (InArgs._Value.IsSet())
-	{
-		SizeValue = MoveTemp(InArgs._Value);
-	}
+	TWidgetSlotWithAttributeSupport<FSlot>::Construct(SlotOwner, MoveTemp(InArgs));
+
+	SetSizingRule( MoveTemp(InArgs._SizeRule) );
+	SetSizeValue( MoveTemp(InArgs._Value) );
+	SetMinSize( MoveTemp(InArgs._MinSize) );
+
 	if (InArgs._Resizable.IsSet())
 	{
 		bIsResizable = InArgs._Resizable.GetValue();
 	}
-	
-	MinSizeValue = InArgs._MinSize;
 
 	if (InArgs._OnSlotResized.IsBound())
 	{
 		OnSlotResized_Handler = MoveTemp(InArgs._OnSlotResized);
 	}
-	if (InArgs._SizeRule.IsSet())
-	{
-		SizingRule = MoveTemp(InArgs._SizeRule);
-	}
+}
+
+void SSplitter::FSlot::RegisterAttributes(FSlateWidgetSlotAttributeInitializer& AttributeInitializer)
+{
+	TWidgetSlotWithAttributeSupport<FSlot>::RegisterAttributes(AttributeInitializer);
+
+	SLATE_ADD_SLOT_ATTRIBUTE_DEFINITION(FSlot, AttributeInitializer, SizingRule, EInvalidateWidgetReason::Layout);
+	SLATE_ADD_SLOT_ATTRIBUTE_DEFINITION(FSlot, AttributeInitializer, SizeValue, EInvalidateWidgetReason::Layout);
+	SLATE_ADD_SLOT_ATTRIBUTE_DEFINITION(FSlot, AttributeInitializer, MinSizeValue, EInvalidateWidgetReason::Layout);
+}
+
+void SSplitter::FSlot::SetSizeValue( TAttribute<float> InValue )
+{
+	SizeValue.Assign(*this, MoveTemp(InValue));
+}
+
+void SSplitter::FSlot::SetSizingRule( TAttribute<ESizeRule> InSizeRule ) 
+{
+	SizingRule.Assign(*this, MoveTemp(InSizeRule));
+}
+
+void SSplitter::FSlot::SetMinSize(TAttribute<float> InMinSize)
+{
+	MinSizeValue.Assign(*this, MoveTemp(InMinSize));
 }
 
 bool SSplitter::FSlot::CanBeResized() const
@@ -574,7 +609,11 @@ FCursorReply SSplitter::OnCursorQuery( const FGeometry& MyGeometry, const FPoint
 */
 void SSplitter::SetOrientation( EOrientation NewOrientation )
 {
-	Orientation = NewOrientation;
+	if (Orientation != NewOrientation)
+	{
+		Orientation = NewOrientation;
+		Invalidate(EInvalidateWidgetReason::Layout);
+	}
 }
 
 /**

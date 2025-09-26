@@ -25,8 +25,15 @@ DECLARE_DELEGATE_OneParam(FOnScrollBarVisibilityChanged, EVisibility);	/** chang
 
 class SScrollBarTrack;
 
+template <>
+struct TWidgetTypeTraits<class SScrollBar>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 class SScrollBar : public SBorder
 {
+	SLATE_DECLARE_WIDGET_API(SScrollBar, SBorder, SLATE_API)
 public:
 
 	inline static const float DefaultUniformPadding = 2.0f;
@@ -36,6 +43,7 @@ public:
 		, _OnUserScrolled()
 		, _AlwaysShowScrollbar(false)
 		, _AlwaysShowScrollbarTrack(true)
+		, _ScrollbarDisabledVisibility(EVisibility::Collapsed)
 #if PLATFORM_UI_HAS_MOBILE_SCROLLBARS
 		, _HideWhenNotInUse(true)
 #else
@@ -54,6 +62,7 @@ public:
 		SLATE_EVENT( FOnScrollBarVisibilityChanged, OnScrollBarVisibilityChanged )
 		SLATE_ARGUMENT( bool, AlwaysShowScrollbar )
 		SLATE_ARGUMENT( bool, AlwaysShowScrollbarTrack )
+		SLATE_ARGUMENT( EVisibility, ScrollbarDisabledVisibility )
 		SLATE_ARGUMENT( bool, HideWhenNotInUse )
 		SLATE_ARGUMENT( bool, PreventThrottling )
 		SLATE_ARGUMENT( EOrientation, Orientation )
@@ -97,7 +106,6 @@ public:
 	SLATE_API virtual void SetState( float InOffsetFraction, float InThumbSizeFraction, bool bCallOnUserScrolled = false);
 
 	// SWidget
-	SLATE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	SLATE_API virtual FReply OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
 	SLATE_API virtual FReply OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
 	SLATE_API virtual FReply OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
@@ -133,7 +141,7 @@ public:
 	SLATE_API void InvalidateStyle();
 
 	/** Set UserVisibility attribute */
-	void SetUserVisibility(TAttribute<EVisibility> InUserVisibility) { UserVisibility = InUserVisibility; }
+	SLATE_API void SetUserVisibility(TAttribute<EVisibility> InUserVisibility);
 
 	/** Set DragFocusCause attribute */
 	SLATE_API void SetDragFocusCause(EFocusCause InDragFocusCause);
@@ -144,7 +152,11 @@ public:
 	/** Set ScrollBarAlwaysVisible attribute */
 	SLATE_API void SetScrollBarAlwaysVisible(bool InAlwaysVisible);
 
-	/** Set ScrollBarTrackAlwaysVisible attribute */
+	/**
+	 * Set ScrollBarTrackAlwaysVisible attribute.
+	 * Even if true, tracks will only be visible if the brush from the style has an ImageSize.
+	 * See FScrollBarStyle::VerticalBottomSlotImage and equivalents
+	 */
 	SLATE_API void SetScrollBarTrackAlwaysVisible(bool InAlwaysVisible);
 
 	/** Set the visibility of the ScrollBar when it is not needed. The default value is EVisibility::Collapsed. */
@@ -176,9 +188,19 @@ protected:
 	/** @return the name of an image for the scrollbar thumb based on whether the user is dragging or hovering it. */
 	SLATE_API const FSlateBrush* GetDragThumbImage() const;
 
-	/** The scrollbar's visibility as specified by the user. Will be compounded with internal visibility rules. */
-	TAttribute<EVisibility> UserVisibility;
+	TSlateAttributeRef<EVisibility> GetUserVisibilityAttribute() const
+	{
+		return TSlateAttributeRef<EVisibility>{SharedThis(this), UserVisibilityAttribute};
+	}
 
+#if WITH_EDITORONLY_DATA
+	/** The scrollbar's visibility as specified by the user. Will be compounded with internal visibility rules. */
+	UE_DEPRECATED(5.7, "Use SetUserVisibility / GetUserVisibilityAttribute")
+	TSlateDeprecatedTAttribute<EVisibility> UserVisibility;
+#endif
+
+	const FScrollBarStyle* Style = nullptr;
+	TSharedPtr<SBorder> BackgroundBorder;
 	TSharedPtr<SImage> TopImage;
 	TSharedPtr<SImage> BottomImage;
 	TSharedPtr<SBorder> DragThumb;
@@ -214,4 +236,10 @@ protected:
 	const FSlateBrush* TopBrush;
 	/** Bottom brush */
 	const FSlateBrush* BottomBrush;
+
+private:
+	bool bIsThicknessAttrSet = false;
+
+	/** The scrollbar's visibility as specified by the user. Will be compounded with internal visibility rules. */
+	TSlateAttribute<EVisibility> UserVisibilityAttribute;
 };

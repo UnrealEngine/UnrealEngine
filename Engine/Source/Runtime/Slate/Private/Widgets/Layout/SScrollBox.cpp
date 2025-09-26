@@ -28,6 +28,13 @@ SScrollBox::FSlot::FSlotArguments SScrollBox::Slot()
 	return FSlot::FSlotArguments(MakeUnique<FSlot>());
 }
 
+SLATE_IMPLEMENT_WIDGET(SScrollPanel)
+void SScrollPanel::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
+{
+	FSlateWidgetSlotAttributeInitializer Initializer = SLATE_ADD_PANELCHILDREN_DEFINITION(AttributeInitializer, Children);
+	SScrollBox::FSlot::RegisterAttributes(Initializer);
+}
+
 void SScrollPanel::Construct(const FArguments& InArgs, TArray<SScrollBox::FSlot::FSlotArguments> InSlots)
 {
 	PhysicalOffset = 0;
@@ -112,7 +119,7 @@ void SScrollBox::Construct( const FArguments& InArgs )
 	Orientation = InArgs._Orientation;
 	bScrollToEnd = false;
 	bIsScrollingActiveTimerRegistered = false;
-	bAllowsRightClickDragScrolling = false;
+	bAllowsRightClickDragScrolling = InArgs._ScrollBarRightClickDragAllowed;
 	ConsumeMouseWheel = InArgs._ConsumeMouseWheel;
 	TickScrollDelta = 0;
 	AllowOverscroll = InArgs._AllowOverscroll;
@@ -210,7 +217,7 @@ void SScrollBox::ConstructVerticalLayout()
 			.VAlign(VAlign_Top)
 			[
 				// Shadow: Hint to scroll up
-				SNew(SImage)
+				SAssignNew(TopLeftShadowHint, SImage)
 				.Visibility(EVisibility::HitTestInvisible)
 				.ColorAndOpacity(this, &SScrollBox::GetStartShadowOpacity)
 				.Image(&Style->TopShadowBrush)
@@ -221,7 +228,7 @@ void SScrollBox::ConstructVerticalLayout()
 			.VAlign(VAlign_Bottom)
 			[
 				// Shadow: a hint to scroll down
-				SNew(SImage)
+				SAssignNew(BottomRightShadowHint, SImage)
 				.Visibility(EVisibility::HitTestInvisible)
 				.ColorAndOpacity(this, &SScrollBox::GetEndShadowOpacity)
 				.Image(&Style->BottomShadowBrush)
@@ -266,7 +273,7 @@ void SScrollBox::ConstructHorizontalLayout()
 			.VAlign(VAlign_Fill)
 			[
 				// Shadow: Hint to left
-				SNew(SImage)
+				SAssignNew(TopLeftShadowHint, SImage)
 				.Visibility(EVisibility::HitTestInvisible)
 				.ColorAndOpacity(this, &SScrollBox::GetStartShadowOpacity)
 				.Image(&Style->LeftShadowBrush)
@@ -277,7 +284,7 @@ void SScrollBox::ConstructHorizontalLayout()
 			.VAlign(VAlign_Fill)
 			[
 				// Shadow: a hint to scroll right
-				SNew(SImage)
+				SAssignNew(BottomRightShadowHint, SImage)
 				.Visibility(EVisibility::HitTestInvisible)
 				.ColorAndOpacity(this, &SScrollBox::GetEndShadowOpacity)
 				.Image(&Style->RightShadowBrush)
@@ -550,9 +557,12 @@ bool SScrollBox::InternalScrollDescendantIntoView(const FGeometry& MyGeometry, c
 
 void SScrollBox::SetStyle(const FScrollBoxStyle* InStyle)
 {
+	check(InStyle);
 	if (Style != InStyle)
 	{
 		Style = InStyle;
+		TopLeftShadowHint->SetImage(Orientation == Orient_Vertical ? &Style->TopShadowBrush : &Style->LeftShadowBrush);
+		BottomRightShadowHint->SetImage(Orientation == Orient_Vertical ? &Style->BottomShadowBrush : &Style->RightShadowBrush);
 		InvalidateStyle();
 	}
 }
@@ -771,6 +781,10 @@ void SScrollBox::Tick( const FGeometry& AllottedGeometry, const double InCurrent
 	if (bWasScrolling && !bIsScrolling)
 	{
 		Invalidate(EInvalidateWidget::Layout);
+	}
+	if (bWasScrolling != bIsScrolling)
+	{
+		Invalidate(EInvalidateWidget::Volatility);
 	}
 	
 	ScrollBar->SetState(CurrentViewOffset, ViewFraction);
