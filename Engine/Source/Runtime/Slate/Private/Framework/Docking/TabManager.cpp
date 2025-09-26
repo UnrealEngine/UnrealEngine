@@ -315,14 +315,8 @@ TSharedRef<FTabManager::FLayoutNode> FTabManager::FLayout::NewFromString_Helper(
 				TabAsJson->TryGetBoolField(TEXT("SidebarPinned"), bPinnedInSidebar);
 			}
 
-			bool bLockedInPlace = true;
-			TOptional<bool> bLockedInPlaceOptional = TOptional<bool>();
-			if (TabAsJson->TryGetBoolField(TEXT("LockedInPlace"), bLockedInPlace))
-			{
-				bLockedInPlaceOptional = bLockedInPlace;
-			}
-
-			NewStack->AddTab(TabId, TabStateFromString( TabAsJson->GetStringField(TEXT("TabState"))), SidebarLocationFromString(SidebarLocation), SidebarSizeCoefficient, bPinnedInSidebar, bLockedInPlaceOptional);
+			// For now always have the tab unlocked until the feature is made public, not assigning a value to it will by default keep them unlocked but also allow us internally to have the LevelEditor and HomeScreen tab decide their own state
+			NewStack->AddTab(TabId, TabStateFromString( TabAsJson->GetStringField(TEXT("TabState"))), SidebarLocationFromString(SidebarLocation), SidebarSizeCoefficient, bPinnedInSidebar);
 		}
 		return NewStack;
 	}
@@ -493,12 +487,6 @@ TSharedRef<FJsonObject> FTabManager::FLayout::PersistToString_Helper(const TShar
 					TabAsJson->SetStringField(TEXT("SidebarLocation"), StringFromSidebarLocation(Tab.SidebarLocation));
 					TabAsJson->SetNumberField(TEXT("SidebarCoeff"), Tab.SidebarSizeCoefficient);
 					TabAsJson->SetBoolField(TEXT("SidebarPinned"), Tab.bPinnedInSidebar);
-				}
-
-				// Save it only if set
-				if (Tab.bIsLockedInPlace.IsSet())
-				{
-					TabAsJson->SetBoolField("LockedInPlace", Tab.bIsLockedInPlace.GetValue());
 				}
 
 				TabsAsJson.Add( MakeShareable( new FJsonValueObject(TabAsJson) ) );

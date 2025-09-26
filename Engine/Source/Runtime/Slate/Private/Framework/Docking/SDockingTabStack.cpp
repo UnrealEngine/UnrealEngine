@@ -701,16 +701,6 @@ TSharedRef<SWidget> SDockingTabStack::MakeContextMenu()
 					)
 				);
 			}
-
-			MenuBuilder.AddMenuEntry(
-				TAttribute<FText>::CreateSP(this, &SDockingTabStack::GetLockTabText),
-				TAttribute<FText>::CreateSP(this, &SDockingTabStack::GetLockTabToolTip),
-				FSlateIcon(),
-				FUIAction(
-					FExecuteAction::CreateSP(this, &SDockingTabStack::ToggleForegroundTabLocked),
-					FCanExecuteAction::CreateSP(this, &SDockingTabStack::CanChangeTabLock)
-				)
-			);
 		}
 		MenuBuilder.EndSection();
 
@@ -1059,26 +1049,6 @@ EVisibility SDockingTabStack::GetUnhideButtonVisibility() const
 		: EVisibility::Collapsed;
 }
 
-FText SDockingTabStack::GetLockTabText() const
-{
-	if (TSharedPtr<SDockTab> ForegroundTabPtr = TabWell->GetForegroundTab())
-	{
-		return IsTabLocked(ForegroundTabPtr.ToSharedRef()) ? LOCTEXT("UnlockTabText", "Unlock Tab") : LOCTEXT("LockTabText", "Lock Tab");
-	}
-
-	return FText::GetEmpty();
-}
-
-FText SDockingTabStack::GetLockTabToolTip() const
-{
-	if (TSharedPtr<SDockTab> ForegroundTabPtr = TabWell->GetForegroundTab())
-	{
-		return IsTabLocked(ForegroundTabPtr.ToSharedRef()) ? LOCTEXT("UnlockTabToolTip", "Unlocks the tab from the current location") : LOCTEXT("LockTabToolTip", "Locks the tab to the current location and prevents moving/closing");
-	}
-
-	return FText::GetEmpty();
-}
-
 void SDockingTabStack::ToggleTabWellVisibility()
 {
 	ShowHideTabWell.Reverse();
@@ -1089,15 +1059,6 @@ void SDockingTabStack::MoveForegroundTabToSidebar()
 	if (TSharedPtr<SDockTab> ForegroundTabPtr = TabWell->GetForegroundTab())
 	{
 		MoveTabToSidebar(ForegroundTabPtr.ToSharedRef());
-	}
-}
-
-void SDockingTabStack::ToggleForegroundTabLocked()
-{
-	if (const TSharedPtr<SDockTab> ForegroundTabPtr = TabWell->GetForegroundTab())
-	{
-		const TSharedRef<SDockTab> ForegroundTabRef = ForegroundTabPtr.ToSharedRef();
-		SetTabLocked(ForegroundTabRef, !IsTabLocked(ForegroundTabRef));
 	}
 }
 
@@ -1251,17 +1212,6 @@ bool SDockingTabStack::IsTabAllowedInSidebar(TSharedPtr<SDockTab> Tab) const
 		{
 			return !Tab->IsTabLocked() && Tab->GetVisualTabRole() != ETabRole::MajorTab && TabManager->IsTabAllowedInSidebar(Tab->GetLayoutIdentifier());
 		}
-	}
-	return false;
-}
-
-bool SDockingTabStack::CanChangeTabLock() const
-{
-	if (const TSharedPtr<SDockTab>& ForegroundTabPtr = TabWell->GetForegroundTab())
-	{
-		const FTabId& ForegroundTabId = ForegroundTabPtr->GetLayoutIdentifier();
-		// Currently only the HomeScreen and the LevelEditor tab cannot change their Locked state.
-		return ForegroundTabId.TabType != FName(TEXT("HomeScreen")) && ForegroundTabId.TabType != FName(TEXT("LevelEditor"));
 	}
 	return false;
 }

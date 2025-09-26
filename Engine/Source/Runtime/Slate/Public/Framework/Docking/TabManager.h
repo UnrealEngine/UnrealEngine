@@ -235,11 +235,18 @@ struct FTabSpawnerEntry : public FWorkspaceItem
 		, SpawnedTabPtr()
 		, ReadOnlyBehavior(ETabReadOnlyBehavior::Disabled)
 	{
-		// Special treatment for the HomeScreen tab to not have its name displayed, this is currently intended to not be a public feature
+		// Special treatment for the HomeScreen tab to not have its name displayed and to be locked, this is currently intended to not be a public feature
 		if (InTabType == FName(TEXT("HomeScreen")))
 		{
 			bHiddenTabName = true;
+			bIsLocked = true;
 		}
+		
+		// Special treatment for the LevelEditor tab to be locked, this is currently intended to not be a public feature
+        if (InTabType == FName(TEXT("LevelEditor")))
+        {
+        	bIsLocked = true;
+        }
 	}
 
 	FTabSpawnerEntry& SetReadOnlyBehavior( const ETabReadOnlyBehavior& InReadOnlyBehavior)
@@ -305,15 +312,6 @@ struct FTabSpawnerEntry : public FWorkspaceItem
 	FTabSpawnerEntry& SetCanSidebarTab(bool bInCanSidebarTab)
 	{
 		bCanSidebarTab = bInCanSidebarTab;
-		return *this;
-	}
-
-	/** Sets the tab lock state default value, where a locked tab cannot be undocked or closed.\n
-	 *	This property is also saved and loaded, if saved the loaded value will be the one used.
-	 */
-	FTabSpawnerEntry& SetIsTabLocked(bool bInIsLocked)
-	{
-		bIsLocked = bInIsLocked;
 		return *this;
 	}
 
@@ -468,13 +466,13 @@ class FTabManager : public TSharedFromThis<FTabManager>
 				check(InTabState != ETabState::SidebarTab);
 			}
 
-			FTab(const FTabId& InTabId, ETabState::Type InTabState, ESidebarLocation InSidebarLocation, float InSidebarSizeCoefficient, bool bInPinnedInSidebar, TOptional<bool> bInLockedInPlace)
+			FTab(const FTabId& InTabId, ETabState::Type InTabState, ESidebarLocation InSidebarLocation, float InSidebarSizeCoefficient, bool bInPinnedInSidebar)
 				: TabId(InTabId)
 				, TabState(InTabState)
 				, SidebarLocation(InSidebarLocation)
 				, SidebarSizeCoefficient(InSidebarSizeCoefficient)
 				, bPinnedInSidebar(bInPinnedInSidebar)
-				, bIsLockedInPlace(bInLockedInPlace)
+				, bIsLockedInPlace(TOptional<bool>())
 			{
 				check(InTabState != ETabState::SidebarTab || InSidebarLocation != ESidebarLocation::None);
 			}
@@ -515,18 +513,18 @@ class FTabManager : public TSharedFromThis<FTabManager>
 					return SharedThis(this);
 				}
 
-				TSharedRef<FStack> AddTab(const FName TabType, ETabState::Type InTabState, ESidebarLocation InSidebarLocation, float SidebarSizeCoefficient, bool bPinnedInSidebar=false, TOptional<bool> bLockedInPlace = TOptional<bool>())
+				TSharedRef<FStack> AddTab(const FName TabType, ETabState::Type InTabState, ESidebarLocation InSidebarLocation, float SidebarSizeCoefficient, bool bPinnedInSidebar=false)
 				{
 					check(InTabState != ETabState::SidebarTab || InSidebarLocation != ESidebarLocation::None);
-					Tabs.Add(FTab(FTabId(TabType), InTabState, InSidebarLocation, SidebarSizeCoefficient, bPinnedInSidebar, bLockedInPlace));
+					Tabs.Add(FTab(FTabId(TabType), InTabState, InSidebarLocation, SidebarSizeCoefficient, bPinnedInSidebar));
 					return SharedThis(this);
 				}
 
-				TSharedRef<FStack> AddTab(const FTabId TabId, ETabState::Type InTabState, ESidebarLocation InSidebarLocation, float SidebarSizeCoefficient, bool bPinnedInSidebar=false, TOptional<bool> bLockedInPlace = TOptional<bool>())
+				TSharedRef<FStack> AddTab(const FTabId TabId, ETabState::Type InTabState, ESidebarLocation InSidebarLocation, float SidebarSizeCoefficient, bool bPinnedInSidebar=false)
 				{
 					check(InTabState != ETabState::SidebarTab || InSidebarLocation != ESidebarLocation::None);
 
-					Tabs.Add(FTab(TabId, InTabState, InSidebarLocation, SidebarSizeCoefficient, bPinnedInSidebar, bLockedInPlace));
+					Tabs.Add(FTab(TabId, InTabState, InSidebarLocation, SidebarSizeCoefficient, bPinnedInSidebar));
 
 					return SharedThis(this);
 				}
