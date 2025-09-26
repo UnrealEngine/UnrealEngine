@@ -417,7 +417,7 @@ void FMegaLightsViewContext::GenerateSamples(
 	if (MegaLights::UseVolume() && bVolumeEnabled)
 	{
 		VolumeLightSamples = GraphBuilder.CreateTexture(
-			FRDGTextureDesc::Create3D(VolumeSampleBufferSize, PF_R32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+			FRDGTextureDesc::Create3D(VolumeSampleBufferSize, PF_R32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling),
 			TEXT("MegaLights.Volume.LightSamples"));
 
 		// Generate new candidate light samples for the volume
@@ -463,7 +463,7 @@ void FMegaLightsViewContext::GenerateSamples(
 		for (uint32 CascadeIndex = 0; CascadeIndex < TVC_MAX; ++CascadeIndex)
 		{
 			TranslucencyVolumeLightSamples[CascadeIndex] = GraphBuilder.CreateTexture(
-				FRDGTextureDesc::Create3D(TranslucencyVolumeSampleBufferSize, PF_R32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+				FRDGTextureDesc::Create3D(TranslucencyVolumeSampleBufferSize, PF_R32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling),
 				TEXT("MegaLights.TranslucencyVolume.LightSamples"));
 
 			// Generate new candidate light samples for the Translucency Volume
