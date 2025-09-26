@@ -510,6 +510,12 @@ void FStarshipEditorStyle::FStyle::SetupGeneralStyles()
 
 	Set("UnrealDefaultThumbnail", new IMAGE_BRUSH("Starship/Common/Unreal_DefaultThumbnail", FVector2f(256.f, 256.f)));
 
+	FSlateImageBrush* RoundedDefaultThumbnail = new IMAGE_BRUSH("Starship/Common/Unreal_DefaultThumbnail", FVector2f(256.f, 256.f));
+	RoundedDefaultThumbnail->OutlineSettings.CornerRadii = FVector4(4, 4, 0, 0);
+	RoundedDefaultThumbnail->OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+	RoundedDefaultThumbnail->DrawAs = ESlateBrushDrawType::RoundedBox;
+	Set("UnrealDefaultThumbnailRounded", RoundedDefaultThumbnail);
+
 	Set( "WarningStripe", new IMAGE_BRUSH( "Common/WarningStripe", FVector2f(20.f,6.f), FLinearColor::White, ESlateBrushTileType::Horizontal ) );
 	
 	Set("RoundedWarning", new FSlateRoundedBoxBrush(FStyleColors::Transparent, 4.0f, FStyleColors::Warning, 1.0f));

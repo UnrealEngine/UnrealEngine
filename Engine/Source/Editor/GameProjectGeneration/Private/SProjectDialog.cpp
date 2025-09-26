@@ -340,7 +340,7 @@ private:
 		{
 			return ItemPtr->Thumbnail.Get();
 		}
-		return FAppStyle::GetBrush("UnrealDefaultThumbnail");
+		return FAppStyle::GetBrush("UnrealDefaultThumbnailRounded");
 	}
 	
 };
@@ -478,6 +478,15 @@ private:
 private:
 	TAttribute<FText> WarningText;
 };
+
+TSharedRef<FSlateBrush> SProjectDialog::SetupThumbnailBrush(TSharedRef<FSlateBrush> ThumbnailBrush)
+{
+	ThumbnailBrush->OutlineSettings.CornerRadii = FVector4(4, 4, 0, 0);
+	ThumbnailBrush->OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+	ThumbnailBrush->DrawAs = ESlateBrushDrawType::RoundedBox;
+
+	return ThumbnailBrush;
+}
 
 void SProjectDialog::Construct(const FArguments& InArgs, EProjectDialogModeMode Mode)
 {
@@ -695,7 +704,7 @@ TSharedRef<SWidget> SProjectDialog::MakeTemplateProjectView()
 			]
 			// Selected template details
 			+ SHorizontalBox::Slot()
-			.Padding(8.0f, 0.0f)
+			.Padding(8.0f, 0.0f, 0.0f, 0.0f)
 			.AutoWidth()
 			[
 				SNew(SScrollBox)
@@ -717,7 +726,7 @@ TSharedRef<SWidget> SProjectDialog::MakeTemplateProjectView()
 						.Padding(FMargin(0.0f, 0.0f, 0.0f, 15.f))
 						[
 							SNew(SImage)
-							.DesiredSizeOverride(FVector2D(358, 160))
+							.DesiredSizeOverride(FVector2D(400, 200))
 							.Image(this, &SProjectDialog::GetSelectedTemplatePreviewImage)
 						]
 						// Template Name
@@ -1225,11 +1234,7 @@ TSharedRef<SWidget> SProjectDialog::MakeRecentProjectsTile()
 
 	static const FName BrushName =  *(FAppStyle::Get().GetContentRootDir() / TEXT("/Starship/Projects/") / TEXT("RecentProjects_2x.png"));
 
-	RecentProjectsBrush = MakeShared<FSlateDynamicImageBrush>(BrushName, FVector2D(300, 100));
-	RecentProjectsBrush->OutlineSettings.CornerRadii = FVector4(4, 4, 4, 4);
-	RecentProjectsBrush->OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
-	RecentProjectsBrush->DrawAs = ESlateBrushDrawType::RoundedBox;
-
+	RecentProjectsBrush = SetupThumbnailBrush(MakeShared<FSlateDynamicImageBrush>(BrushName, FVector2D(300, 100)));
 	RecentProjectsCategory->Icon = RecentProjectsBrush;
 
 	return
@@ -1639,7 +1644,7 @@ TMap<FName, TArray<TSharedPtr<FTemplateItem>> > SProjectDialog::FindTemplateProj
 		if (FPlatformFileManager::Get().GetPlatformFile().FileExists(*ThumbnailPNGFile))
 		{
 			const FName BrushName = FName(*ThumbnailPNGFile);
-			Template->Thumbnail = MakeShareable(new FSlateDynamicImageBrush(BrushName, FVector2D(128, 128)));
+			Template->Thumbnail = SetupThumbnailBrush(MakeShared<FSlateDynamicImageBrush>(BrushName, FVector2D(128, 128)));
 		}
 
 		TSharedPtr<FSlateDynamicImageBrush> PreviewBrush;
@@ -1692,7 +1697,7 @@ TMap<FName, TArray<TSharedPtr<FTemplateItem>> > SProjectDialog::FindTemplateProj
 		BlankTemplate->Description = LOCTEXT("BlankProjectDescription", "A clean empty project with no code and default settings.");
 		BlankTemplate->Key = TEXT("Blank");
 		BlankTemplate->SortKey = TEXT("_1");
-		BlankTemplate->Thumbnail = MakeShareable(new FSlateBrush(*FAppStyle::GetBrush("GameProjectDialog.BlankProjectThumbnail")));
+		BlankTemplate->Thumbnail = SetupThumbnailBrush(MakeShared<FSlateBrush>(*FAppStyle::GetBrush("GameProjectDialog.BlankProjectThumbnail")));
 		BlankTemplate->PreviewImage = MakeShareable(new FSlateBrush(*FAppStyle::GetBrush("GameProjectDialog.BlankProjectPreview")));
 		BlankTemplate->BlueprintProjectFile = TEXT("");
 		BlankTemplate->CodeProjectFile = TEXT("");
@@ -2025,10 +2030,7 @@ TArray<TSharedPtr<FTemplateCategory>> SProjectDialog::GetAllTemplateCategories()
 
 		if (!CustomTemplateBrush)
 		{
-			CustomTemplateBrush = MakeShared<FSlateDynamicImageBrush>(BrushName, FVector2D(300, 100));
-			CustomTemplateBrush->OutlineSettings.CornerRadii = FVector4(4, 4, 4, 4);
-			CustomTemplateBrush->OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
-			CustomTemplateBrush->DrawAs = ESlateBrushDrawType::RoundedBox;
+			CustomTemplateBrush = SetupThumbnailBrush(MakeShared<FSlateDynamicImageBrush>(BrushName, FVector2D(300, 100)));
 		}
 
 		TSharedPtr<FTemplateCategory> DefaultCategory = MakeShared<FTemplateCategory>();
