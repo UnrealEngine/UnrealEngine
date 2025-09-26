@@ -1803,7 +1803,7 @@ void FAnimNode_RigidBody::UpdateWorldObjects(const FTransform& SpaceTransform)
 				if (WorldObject.bNew)
 				{
 					WorldObject.bNew = false;
-					ActorHandle->GetParticle()->InitTransform(CompSpaceTransform.GetTranslation(), CompSpaceTransform.GetRotation());
+					ActorHandle->InitWorldTransform(CompSpaceTransform);
 				}
 			}
 		}
