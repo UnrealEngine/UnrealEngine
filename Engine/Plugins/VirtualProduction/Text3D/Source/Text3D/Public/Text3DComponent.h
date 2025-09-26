@@ -424,7 +424,6 @@ protected:
 	TEXT3D_API virtual void Serialize(FArchive& InArchive) override;
 	TEXT3D_API virtual void PostLoad() override;
 	TEXT3D_API virtual void PostEditImport() override;
-	TEXT3D_API virtual void PostDuplicate(bool bInDuplicateForPIE) override;
 #if WITH_EDITOR
 	TEXT3D_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	TEXT3D_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
@@ -561,10 +560,6 @@ private:
 	void UpdateStatistics();
 
 	void OnComponentTransformed(USceneComponent*, EUpdateTransformFlags, ETeleportType);
-
-#if WITH_EDITOR
-	void PostEditChangeOwner();
-#endif
 
 	bool bZeroScaled = false;
 
