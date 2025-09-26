@@ -145,6 +145,9 @@ private:
 	/** Open an existing config. */
 	void OpenConfig();
 
+	/** If a config can be created or loaded. */
+	bool CanCreateOrOpenConfig() const;
+
 	/** Open the folder containing logs for the app. */
 	void OpenLogsFolder();
 

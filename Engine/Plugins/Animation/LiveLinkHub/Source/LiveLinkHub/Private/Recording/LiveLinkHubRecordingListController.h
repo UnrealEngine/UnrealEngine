@@ -53,6 +53,11 @@ public:
 		{
 			DirectoryWatcher->Get()->UnregisterDirectoryChangedCallback_Handle(ContentDirectory, DirectoryChangedHandle);
 		}
+
+		if (GEditor && GEditor->IsTimerManagerValid())
+		{
+			GEditor->GetTimerManager()->ClearTimer(DirectoryScanTimerHandle);
+		}
 	}
 
 	/** Create the list's widget. */
@@ -96,12 +101,30 @@ private:
 	/** Reacts to changes in the content directory to rescan it to update the recording list. */
 	void OnContentDirectoryChanged(const TArray<struct FFileChangeData>& FileChangeData)
 	{
-		TArray<FString> FilePaths;
-		FilePaths.Reserve(FileChangeData.Num());
+		auto ScanChanges = [this, FileChangeData]()
+		{
+			if (IsEngineExitRequested() || !FLiveLinkHub::Get().IsValid())
+			{
+				return;
+			}
+				
+			TArray<FString> FilePaths;
+			FilePaths.Reserve(FileChangeData.Num());
 
-		Algo::Transform(FileChangeData, FilePaths, [](const FFileChangeData& Data) { return Data.Filename; });
-		IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName).Get();
-		AssetRegistry.ScanPathsSynchronous({ FilePaths }, /*bForceRescan=*/ true);
+			Algo::Transform(FileChangeData, FilePaths, [](const FFileChangeData& Data) { return Data.Filename; });
+			IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName).Get();
+			AssetRegistry.ScanPathsSynchronous({ FilePaths }, /*bForceRescan=*/ true);
+		};
+		
+		if (GEditor && GEditor->IsTimerManagerValid())
+		{
+			GEditor->GetTimerManager()->ClearTimer(DirectoryScanTimerHandle);
+			GEditor->GetTimerManager()->SetTimer(DirectoryScanTimerHandle, ScanChanges, 1.f, false);
+		}
+		else
+		{
+			ScanChanges();
+		}
 	}
 
 private:
@@ -111,6 +134,9 @@ private:
 	FDelegateHandle DirectoryChangedHandle;
 	/** Path to the content directory. Used to react to changes to that directory, such as new files being added. */
 	FString ContentDirectory;
+
+	/** Timer handle used for scanning directory changes. */
+	FTimerHandle DirectoryScanTimerHandle;
 };
 
 #undef LOCTEXT_NAMESPACE /* LiveLinkHub.RecordingList */

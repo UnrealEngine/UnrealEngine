@@ -442,13 +442,24 @@ void FLiveLinkHubApplication::RegisterFileMenu(UToolMenu* Menu)
 					auto CreateMenuEntry = [](const FLiveLinkHubSessionFile& SessionFile)
 					{
 						TSharedPtr<ILiveLinkHubSessionManager> SessionManager = FLiveLinkHub::Get()->GetSessionManager();
-
+							
+						FToolUIAction ToolUIAction(
+						FToolMenuExecuteAction::CreateLambda([SessionFile](const FToolMenuContext&)
+						{
+							FLiveLinkHub::Get()->GetSessionManager()->RestoreSession(SessionFile.FilePath);
+						}));
+						
+						ToolUIAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateLambda([](const FToolMenuContext&)
+						{
+							return !FLiveLinkHub::Get()->GetPlaybackController()->IsInPlayback();
+						});
+							
 						FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
 							*SessionFile.FileName,
 							FText::FromString(SessionFile.FileName),
 							FText::FromString(SessionFile.LastModificationDate.ToString()),
 							FSlateIcon(),
-							FExecuteAction::CreateLambda([SessionFile]() { FLiveLinkHub::Get()->GetSessionManager()->RestoreSession(SessionFile.FilePath); }),
+							ToolUIAction,
 							EUserInterfaceActionType::None
 						);
 

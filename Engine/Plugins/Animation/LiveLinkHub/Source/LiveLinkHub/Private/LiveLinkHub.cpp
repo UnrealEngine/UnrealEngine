@@ -406,8 +406,10 @@ void FLiveLinkHub::MapToolkitCommands()
 	const FLiveLinkHubCommands& Commands = FLiveLinkHubCommands::Get();
 	TSharedPtr<FUICommandList> CommandList = GetToolkitCommands();
 
-	CommandList->MapAction(Commands.NewConfig, FExecuteAction::CreateSP(this, &FLiveLinkHub::NewConfig));
-	CommandList->MapAction(Commands.OpenConfig, FExecuteAction::CreateSP(this, &FLiveLinkHub::OpenConfig));
+	CommandList->MapAction(Commands.NewConfig, FExecuteAction::CreateSP(this, &FLiveLinkHub::NewConfig),
+		FCanExecuteAction::CreateSP(this, &FLiveLinkHub::CanCreateOrOpenConfig));
+	CommandList->MapAction(Commands.OpenConfig, FExecuteAction::CreateSP(this, &FLiveLinkHub::OpenConfig),
+		FCanExecuteAction::CreateSP(this, &FLiveLinkHub::CanCreateOrOpenConfig));
 	CommandList->MapAction(Commands.SaveConfigAs, FExecuteAction::CreateSP(this, &FLiveLinkHub::SaveConfigAs));
 	CommandList->MapAction(Commands.SaveConfig, FExecuteAction::CreateSP(this, &FLiveLinkHub::SaveConfig),
 		FCanExecuteAction::CreateSP(this, &FLiveLinkHub::CanSaveConfig));
@@ -489,6 +491,11 @@ void FLiveLinkHub::SaveConfig()
 void FLiveLinkHub::OpenConfig()
 {
 	SessionManager->RestoreSession();
+}
+
+bool FLiveLinkHub::CanCreateOrOpenConfig() const
+{
+	return !PlaybackController->IsInPlayback();
 }
 
 void FLiveLinkHub::OpenLogsFolder()
