@@ -1136,7 +1136,7 @@ class URendererSettings : public UDeveloperSettings
 		uint32 bMeshStreaming : 1;
 
 	UPROPERTY(config, EditAnywhere, Category = "Heterogeneous Volumes", meta = (
-		ConsoleVariable = "r.HeterogeneousVolumes", DisplayName = "Heterogeneous Volumes (Experimental)",
+		ConsoleVariable = "r.HeterogeneousVolumes", DisplayName = "Heterogeneous Volumes (Beta)",
 		ToolTip = "Enable rendering with the heterogeneous volumes subsystem.",
 		ConfigRestartRequired = false))
 	uint32 bEnableHeterogeneousVolumes : 1;
@@ -1144,7 +1144,7 @@ class URendererSettings : public UDeveloperSettings
 	UPROPERTY(config, EditAnywhere, Category = "Heterogeneous Volumes", meta = (
 		ConsoleVariable = "r.HeterogeneousVolumes.Shadows", DisplayName = "Shadow Casting",
 		ToolTip = "Enable heterogeneous volumes to cast shadows onto the environment.",
-		ConfigRestartRequired = true))
+		ConfigRestartRequired = false))
 		uint32 bShouldHeterogeneousVolumesCastShadows : 1;
 
 	UPROPERTY(config, EditAnywhere, Category = "Heterogeneous Volumes", meta = (
