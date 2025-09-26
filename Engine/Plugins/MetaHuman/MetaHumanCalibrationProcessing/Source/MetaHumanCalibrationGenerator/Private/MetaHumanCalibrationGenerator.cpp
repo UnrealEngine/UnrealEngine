@@ -263,7 +263,11 @@ bool UMetaHumanCalibrationGenerator::Process(UFootageCaptureData* InCaptureData,
 	{
 		SelectedFramePaths = FilterFramePaths(AllCameraPaths, [&](int32 InFrameIndex) -> bool
 		{
-			return (InFrameIndex % InOptions->SampleRate) == 0;
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			bool bShouldIncludeFrame = (InFrameIndex % InOptions->SampleRate_DEPRECATED) == 0;
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+			return bShouldIncludeFrame;
 		});
 	}
 

@@ -33,7 +33,7 @@ public:
 	bool bAutoSaveAssets = true;
 
 	/** Frames selected for the calibration process */
-	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Options", meta = (EditCondition = "!IsSelectedFramesEmpty", EditConditionHides, BlueprintSetter="SetSelectedFrames"))
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Options")
 	TArray<int32> SelectedFrames;
 
 	/** Rate at which the camera calibration process will sample frames.
@@ -42,8 +42,9 @@ public:
 	* 
 	* Note: Low sample rates will take longer for processing to complete.
 	*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Options", meta = (EditCondition = "IsSelectedFramesEmpty", EditConditionHides))
-	int32 SampleRate = 30;
+	UE_DEPRECATED(5.7, "SampleRate is deprecated. Use automatic frame selection to obtain the list of frames.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "SampleRate is deprecated. Use automatic frame selection to obtain the list of frames."))
+	int32 SampleRate_DEPRECATED = 30;
 
 	/** The width of the chessboard used to record the calibration footage. */
 	UE_DEPRECATED(5.7, "Board Pattern Width is deprecated. Use UMetaHumanCalibrationGeneratorConfig object.")
