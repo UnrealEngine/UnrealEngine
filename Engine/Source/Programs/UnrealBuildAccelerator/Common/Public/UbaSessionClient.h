@@ -11,8 +11,7 @@ namespace uba
 
 	struct SessionClientCreateInfo : SessionCreateInfo
 	{
-		SessionClientCreateInfo(Storage& s, NetworkClient& c, LogWriter& writer = g_consoleLogWriter) : SessionCreateInfo(s, writer), client(c) {}
-
+		SessionClientCreateInfo(Storage& s, NetworkClient& c, LogWriter& writer = g_consoleLogWriter);
 		void Apply(const Config& config);
 
 		NetworkClient& client;

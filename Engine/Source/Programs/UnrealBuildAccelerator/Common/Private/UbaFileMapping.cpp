@@ -264,9 +264,9 @@ namespace uba
 		#if UBA_DEBUG_FILE_MAPPING
 		{
 			SCOPED_FUTEX(g_fileMappingsLock, lock);
-			auto findIt = g_fileMappings.find(fileMappingObject.handle);
-			UBA_ASSERTF(findIt != g_fileMappings.end(), TC("Mapping nonexisting handle: %llu"), u64(fileMappingObject.handle));
-			auto insres = g_viewMappings.try_emplace(res, fileMappingObject.handle);
+			auto findIt = g_fileMappings.find(fileMappingObject.mh);
+			UBA_ASSERTF(findIt != g_fileMappings.end(), TC("Mapping nonexisting handle: %llu"), u64(fileMappingObject.mh));
+			auto insres = g_viewMappings.try_emplace(res, fileMappingObject.mh);
 			UBA_ASSERT(insres.second);
 			++findIt->second.viewCount;
 		}
@@ -323,10 +323,10 @@ namespace uba
 
 		#if UBA_DEBUG_FILE_MAPPING
 		SCOPED_FUTEX(g_fileMappingsLock, lock);
-		auto findIt = g_fileMappings.find(h.handle);
-		UBA_ASSERTF(findIt != g_fileMappings.end(), TC("Handle: %llu"), u64(h.handle));
+		auto findIt = g_fileMappings.find(h.mh);
+		UBA_ASSERTF(findIt != g_fileMappings.end(), TC("Handle: %llu"), u64(h.mh));
 		UBA_ASSERTF(!findIt->second.viewCount.load(), TC("Closing file mapping with %llu open views (%s)"), findIt->second.viewCount.load(), findIt->second.hint.c_str());
-		//logger.Info(TC("FILEMAPPING CLOSE: %s %llu (%llu)"), findIt->second.hint.c_str(), u64(h.handle), g_fileMappings.size() - 1);
+		logger.Info(TC("FILEMAPPING CLOSE: %s %llu (%llu)"), findIt->second.hint.c_str(), u64(h.mh), g_fileMappings.size() - 1);
 		g_fileMappings.erase(findIt);
 		#endif
 
@@ -742,7 +742,7 @@ namespace uba
 #endif
 	}
 
-	void FileMappingBuffer::UnmapView(MappedView view, const tchar* hint_, u64 newSize)
+	void FileMappingBuffer::UnmapView(MappedView view, const tchar* hint_, u64 newSize, bool allowDeferredUnmap)
 	{
 		if (!view.handle.IsValid())
 			return;
@@ -783,7 +783,12 @@ namespace uba
 
 				//--file.activeMapCount;
 			};
-		if (m_workManager && newSize == InvalidValue)
+
+		#if UBA_DEBUG_FILE_MAPPING
+		allowDeferredUnmap = false;
+		#endif
+
+		if (allowDeferredUnmap && m_workManager && newSize == InvalidValue)
 			m_workManager->AddWork([=, h = TString(hint_)](const WorkContext&) { unmap(h.c_str()); }, 1, TC("UnmapView"));
 		else
 			unmap(hint_);

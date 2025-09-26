@@ -250,6 +250,11 @@ namespace uba
 				|| (fileName.EndsWith(TCV(".manifest")) && fileName.Contains(systemTemp)) // Used between lld-link.exe and mt.exe (test compiling AutoRTFMEngineTests)
 				;
 		}
+
+		virtual bool CloseFileMappingAfterUse(StringView fileName) const override
+		{
+			return true;
+		}
 	};
 
 	class ApplicationRulesRadLinkExe : public ApplicationRulesVcLink
@@ -394,6 +399,11 @@ namespace uba
 		{
 			return true;
 		}
+
+		virtual bool CloseFileMappingAfterUse(StringView fileName) const override
+		{
+			return true;
+		}
 	};
 
 	class ApplicationRulesLlvmObjCopyExe : public ApplicationRulesClang
@@ -463,6 +473,11 @@ namespace uba
 		{
 			return true;
 		}
+
+		virtual bool CloseFileMappingAfterUse(StringView fileName) const override
+		{
+			return true;
+		}
 	};
 
 	class ApplicationRulesClangPlusPlusExePlatform2 : public ApplicationRulesClangPlusPlusExe
@@ -502,6 +517,11 @@ namespace uba
 		}
 
 		virtual bool CanDependOnCompressedFiles() override
+		{
+			return true;
+		}
+
+		virtual bool CloseFileMappingAfterUse(StringView fileName) const override
 		{
 			return true;
 		}

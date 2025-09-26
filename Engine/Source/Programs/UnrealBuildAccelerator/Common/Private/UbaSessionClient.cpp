@@ -30,14 +30,29 @@ namespace uba
 		}
 	}
 
+	SessionClientCreateInfo::SessionClientCreateInfo(Storage& s, NetworkClient& c, LogWriter& writer) : SessionCreateInfo(s, writer), client(c)
+	{
+		// By default we keep all files in memory
+		keepOutputFileMemoryMapsThreshold = InvalidValue;
+	}
+
 	void SessionClientCreateInfo::Apply(const Config& config)
 	{
 		SessionCreateInfo::Apply(config);
 
 		if (const ConfigTable* table = config.GetTable(TC("Session")))
 		{
+			table->GetValueAsU32(maxProcessCount, TC("MaxProcessCount"));
 			table->GetValueAsBool(useDependencyCrawler, TC("UseDependencyCrawler"));
 			table->GetValueAsU32(pingTimeoutSecondsPrintCallstacks, TC("PingTimeoutSecondsPrintCallstacks"));
+			table->GetValueAsU32(maxIdleSeconds, TC("MaxIdleSeconds"));
+			table->GetValueAsBool(killRandom, TC("KillRandom"));
+			table->GetValueAsBool(useStorage, TC("UseStorage"));
+			u32 temp;
+			if (table->GetValueAsU32(temp, TC("MemWaitLoadPercent")))
+				memWaitLoadPercent = u8(temp);
+			if (table->GetValueAsU32(temp, TC("MemKillLoadPercent")))
+				memKillLoadPercent = u8(temp);
 		}
 	}
 
@@ -609,7 +624,7 @@ namespace uba
 					bool storeUncompressed = memoryMapAlignment == 0;
 					bool allowProxy = rules.AllowStorageProxy(fileName);
 					if (!RetrieveCasFile(newCasKey, fileSize, casKey, fileName.data, storeUncompressed, allowProxy))
-						return m_logger.Error(TC("Error retrieving cas entry %s (%s)"), CasKeyString(casKey).str, fileName.data);
+						return m_logger.Error(TC("Error retrieving cas entry %s (%s) (1)"), CasKeyString(casKey).str, fileName.data);
 
 					if (!m_storage.GetCasFileName(newName, newCasKey))
 						return false;
@@ -640,7 +655,7 @@ namespace uba
 						Storage::RetrieveResult result;
 						bool allowProxy = rules.AllowStorageProxy(fileName);
 						if (!m_storage.RetrieveCasFile(result, casKey, fileName.data, &m_fileMappingBuffer, memoryMapAlignment, allowProxy))
-							return m_logger.Error(TC("Error retrieving cas entry %s (%s)"), CasKeyString(casKey).str, fileName.data);
+							return m_logger.Error(TC("Error retrieving cas entry %s (%s) (2)"), CasKeyString(casKey).str, fileName.data);
 						entry.success = true;
 						entry.contentSize = result.size;
 						entry.mapping = result.view.handle;
@@ -727,7 +742,7 @@ namespace uba
 			if (!pair.second.mappingHandle.IsValid())
 				m_logger.Warning(TC("%s is not using file mapping"), file.name.c_str());
 #endif
-			bool keepMappingInMemory = IsWindows && !IsRarelyReadAfterWritten(process, file.name);
+			bool keepMappingInMemory = IsWindows && !IsRarelyReadAfterWritten(process, file.name) && file.mappingWritten < m_keepOutputFileMemoryMapsThreshold;
 			bool compressed = rules.SendFileCompressedFromClient(file.name);
 			if (!SendFile(file, process.GetId(), keepMappingInMemory, compressed))
 				return false;
