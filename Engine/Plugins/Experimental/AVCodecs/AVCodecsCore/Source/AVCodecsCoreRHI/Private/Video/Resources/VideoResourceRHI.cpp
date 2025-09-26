@@ -208,7 +208,7 @@ TSharedPtr<FVideoResourceRHI> FVideoResourceRHI::Create(TSharedPtr<FAVDevice> co
 		FTextureRHIRef Texture;
 		if (IsInRenderingThread())
 		{
-			Texture = RHICreateTexture(TextureDesc);
+			Texture = FRHICommandListImmediate::Get().CreateTexture(TextureDesc);
 		}
 		else
 		{
