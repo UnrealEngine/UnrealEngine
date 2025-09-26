@@ -1481,7 +1481,8 @@ bool ComposeSeparateTranslucencyInTSR(const FViewInfo& View)
 
 float GetTSRExposureOffsetFactor()
 {
-	float TSRExposureOffsetFactor = FMath::Pow(2.0f, CVarTSRShadingExposureOffset.GetValueOnRenderThread());
+	float TSRExposureOffsetFactor = FMath::Pow(2.0f, 
+		FMath::Clamp(CVarTSRShadingExposureOffset.GetValueOnRenderThread(), -20.0f, 20.0f));
 	return TSRExposureOffsetFactor;
 }
 
