@@ -10,40 +10,23 @@
 #include "Engine/Texture2D.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
-#include "AssetToolsModule.h"
 #include "IAssetTools.h"
 #include "Serialization/ArchiveReplaceObjectRef.h"
-#include "Materials/Material.h"
 #include "Materials/MaterialInstanceConstant.h"
-#include "Materials/MaterialInstanceDynamic.h"
 #include "Factories/MaterialInstanceConstantFactoryNew.h"
 
 #include "TextureResource.h"
 
-UObject* FUnrealBakeHelpers::BakeHelper_DuplicateAsset(UObject* Object, const FString& ObjName, const FString& PkgName,
-											  			TMap<UObject*, UObject*>* ReplacementMap, const bool bGenerateConstantMaterialInstances,
-											  			const EPackageSaveResolutionType SaveResolutionType)
+
+
+UObject* FUnrealBakeHelpers::BakeHelper_DuplicateAsset(UObject* Object, TMap<UObject*, UObject*>* ReplacementMap, const bool bGenerateConstantMaterialInstances,
+											  			FResourceBakingData& InOutPackageData)
 {
-	FString FinalObjectName = ObjName;
-	FString FinalPackageName = PkgName;
+	const FString FinalPackageFullName = InOutPackageData.GetResourceComposedFullPath();
+	const FString FinalPackageShortName = InOutPackageData.GetResourceComposedName();
 	
-	if (SaveResolutionType == EPackageSaveResolutionType::NewFile)
-	{
-		// To prevent our file hash from being modified we will append a "_" so the GetModuleChecked do not mess up our number.
-		// If not done the hash will get re-hashed as a way of making the asset name unique. With the char added we make the method append a value at the end instead
-		FinalObjectName += "_";
-		FinalPackageName += "_";
-		
-		FAssetToolsModule& AssetToolsModule = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools");
-		AssetToolsModule.Get().CreateUniqueAssetName(FinalPackageName, "", FinalPackageName, FinalObjectName);
-
-		// If the last char is our safety char, remove it, otherwise this asset has got a new suffix added to make the name unique
-		FinalPackageName.RemoveFromEnd("_");
-		FinalObjectName.RemoveFromEnd("_");
-	}
-
 	// Create or LOAD the package (if said package exists)
-	UPackage* Package = CreatePackage(*FinalPackageName);
+	UPackage* Package = CreatePackage(*FinalPackageFullName);
 	check(Package);
 	Package->FullyLoad();
 	
@@ -58,7 +41,7 @@ UObject* FUnrealBakeHelpers::BakeHelper_DuplicateAsset(UObject* Object, const FS
 		UMaterialInstanceConstantFactoryNew* MaterialFactory = NewObject<UMaterialInstanceConstantFactoryNew>();
 		MaterialFactory->InitialParent = MatInstance->Parent;
 
-		UMaterialInstanceConstant* MatInstanceConst = CastChecked<UMaterialInstanceConstant>(MaterialFactory->FactoryCreateNew(UMaterialInstanceConstant::StaticClass(), Package, FName(FinalObjectName), RF_NoFlags, nullptr, GWarn));
+		UMaterialInstanceConstant* MatInstanceConst = CastChecked<UMaterialInstanceConstant>(MaterialFactory->FactoryCreateNew(UMaterialInstanceConstant::StaticClass(), Package, FName(FinalPackageShortName), RF_NoFlags, nullptr, GWarn));
 
 		TMap<int32, UTexture*> EmptyTextureReplacementMap;
 		CopyAllMaterialParameters<UMaterialInstanceConstant>(*MatInstanceConst, *MatInstance, EmptyTextureReplacementMap);
@@ -67,7 +50,7 @@ UObject* FUnrealBakeHelpers::BakeHelper_DuplicateAsset(UObject* Object, const FS
 	}
 	else
 	{
-		FObjectDuplicationParameters Params = InitStaticDuplicateObjectParams(Object, Package, *FinalObjectName, RF_AllFlags, nullptr, EDuplicateMode::Normal);
+		FObjectDuplicationParameters Params = InitStaticDuplicateObjectParams(Object, Package, *FinalPackageShortName, RF_AllFlags, nullptr, EDuplicateMode::Normal);
 		DupObject = StaticDuplicateObjectEx(Params);
 	}
 
@@ -122,13 +105,13 @@ namespace
 }
 
 
-UTexture2D* FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(UTexture2D* SourceTexture, const FString& TexObjName, const FString& TexPkgName, const UTexture* OrgTex,
-																TMap<UObject*, UObject*>* ReplacementMap, const EPackageSaveResolutionType SaveResolutionType)
+UTexture2D* FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(UTexture2D* SourceTexture, const UTexture* OrgTex,
+																TMap<UObject*, UObject*>* ReplacementMap, FResourceBakingData& InOutPackageData)
 {
 	const bool bIsMutableTexture = !SourceTexture->Source.IsValid();
 	if (!bIsMutableTexture)
 	{
-		return Cast<UTexture2D>(BakeHelper_DuplicateAsset(SourceTexture, TexObjName, TexPkgName, ReplacementMap,false, SaveResolutionType));
+		return Cast<UTexture2D>(BakeHelper_DuplicateAsset(SourceTexture, ReplacementMap,false, InOutPackageData));
 	}
 
 	int32 SourceTextureSizeX = SourceTexture->GetPlatformData()->SizeX;
@@ -137,33 +120,14 @@ UTexture2D* FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(UTexture2D* Source
 	ETextureSourceFormat PixelFormat = (SourceTexturePixelFormat == PF_BC4 || SourceTexturePixelFormat == PF_G8) ? TSF_G8 : TSF_BGRA8;
 
 	// Begin duplicate texture
-	FString FinalObjectName = TexObjName;
-	FString FinalPackageName = TexPkgName;
+	const FString FinalPackageFullName = InOutPackageData.GetResourceComposedFullPath();
+	const FString FinalPackageShortName = InOutPackageData.GetResourceComposedName();
 
-	if (SaveResolutionType == EPackageSaveResolutionType::NewFile)
-	{
-		// As a safety measure that prevents the update of the hashed integer at the end, add a final char to prevent the the
-		// CreateUniqueAssetName from changing the value for our resource hash.
-		
-		// To prevent our hash from being modified
-		FinalObjectName += "_";
-		FinalPackageName += "_";
-		
-		// This is destroying the hash at the end of the TexObjectName....
-		// note: We are adding a sufix so it gets added to the FinalPkgName to prevent the method from changing the value of the hash
-		FAssetToolsModule& AssetToolsModule = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools");
-		AssetToolsModule.Get().CreateUniqueAssetName(FinalPackageName, TEXT(""), FinalPackageName, FinalObjectName);
-
-		// If the last char is our safety char, remove it, otherwise this asset has got a new sufix added to make the name unique
-		FinalPackageName.RemoveFromEnd("_");
-		FinalObjectName.RemoveFromEnd("_");
-	}
-
-	UPackage* Package = CreatePackage(*FinalPackageName);
+	UPackage* Package = CreatePackage(*FinalPackageFullName);
 	check(Package);
 	Package->FullyLoad();
 
-	UTexture2D* DupTex = NewObject<UTexture2D>(Package, *FinalObjectName, RF_Public | RF_Standalone);
+	UTexture2D* DupTex = NewObject<UTexture2D>(Package, *FinalPackageShortName, RF_Public | RF_Standalone);
 
 	// The garbage collector is called in the middle of the bake process, and this can destroy this temporary object. 
 	// We add them to the garbage root to prevent this. This will avoid them being unloaded while the editor is running, but this

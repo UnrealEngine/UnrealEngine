@@ -27,62 +27,202 @@
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor" 
 
 
+FString FResourceBakingData::GetCachedComposedResourceName() const
+{
+	return CachedComposedResourceName;
+}
+
+FString FResourceBakingData::GetResourceComposedName()
+{
+	ensure(!Prefix.IsEmpty());
+	ensure(!ResourceName.IsEmpty());
+	
+	// Prepare the strings that will form the composed string. Cache their values for external reference
+	PrefixSection = Prefix;																			// Ex : "T_" or "SKM_"
+	ComponentNameSection = ComponentName.IsEmpty() ? ComponentName : ComponentName + TEXT("_");		// Ex : "Head_" or "Body1_"			
+	UserGivenNameSection = UserGivenName.IsEmpty() ? UserGivenName : UserGivenName + TEXT("_");		// Ex : "MyObject_" or ""
+	ResourceNameSection =  ResourceName;															// Ex : "Texture_0000000..."
+	UniqueAssetNameSuffixSection = UniqueAssetNameValueSuffix;										// Ex : "_0"
+	
+	// const FString ObjectBaseName = UserGivenNameSection.IsEmpty() ? ComponentNameSection : UserGivenNameSection + ComponentNameSection;
+	CachedComposedResourceName = PrefixSection + UserGivenNameSection + ComponentNameSection + ResourceNameSection + UniqueAssetNameSuffixSection;
+	
+	return CachedComposedResourceName;
+}
+
+
+FString FResourceBakingData::GetResourceComposedFullPath()
+{
+	return AssetPath + TEXT("/") + GetResourceComposedName();
+}
+
+
+bool FResourceBakingData::Validate() const
+{
+	if (ResourceName.IsEmpty() || Prefix.IsEmpty() || AssetPath.IsEmpty())
+	{
+		return false;
+	}
+	if (GetCachedComposedResourceName().IsEmpty())
+	{
+		return false;
+	}
+	if (SaveResolutionType == EPackageSaveResolutionType::None)
+	{
+		return false;
+	}
+
+	return true;
+}
+
+
+int32 FResourceBakingData::GetObjectWithNameIndex(const FString& InName, const TArray<UObject*>& Objects) const
+{
+	int32 Index = 0;
+	for (UObject* CachedResource : Objects)
+	{
+		if (CachedResource && CachedResource->GetName() == InName)
+		{
+			return Index;
+		}
+		Index++;
+	}
+
+	return INDEX_NONE;
+}
+
+
+void FResourceBakingData::MakeComposedResourceNameUnique(const TArray<UObject*>& InCachedResources)
+{
+	// FString Output;
+	const FString TempComposedResourceName = GetResourceComposedName();
+	
+	// Look for the resource name provided to see if we have already worked with it.
+	int32 FindResult = GetObjectWithNameIndex(TempComposedResourceName, InCachedResources);
+	if (FindResult != INDEX_NONE)
+	{
+		// Add an integer suffix to create the unique name
+		uint32 Count = 0;
+		while (FindResult != INDEX_NONE)
+		{
+			FindResult = GetObjectWithNameIndex(TempComposedResourceName + "_" + FString::FromInt(Count), InCachedResources);
+			Count++;
+		}
+
+		UniqueAssetNameValueSuffix =  "_" + FString::FromInt(--Count);
+	}
+}
+
+
+bool FResourceBakingData::DoesPackageExist(const FString& InPackageFullName, const FString& InAssetName) const
+{
+	// Check if the package already exists
+	UPackage* ExistingPackage = FindPackage(nullptr, *InPackageFullName);
+	if (!ExistingPackage)
+	{
+		const FString PackageFilePath = InPackageFullName + "." + InAssetName;
+		
+		FString PackageFileName;
+		if (FPackageName::DoesPackageExist(PackageFilePath, &PackageFileName))
+		{
+			ExistingPackage = LoadPackage(nullptr, *PackageFileName, LOAD_EditorOnly);
+		}
+	}
+
+	return ExistingPackage != nullptr;
+}
+
+
+void FResourceBakingData::ComputePackageSaveResolutionType()
+{
+	SaveResolutionType = EPackageSaveResolutionType::None;
+	if (DoesPackageExist(GetResourceComposedFullPath(), GetResourceComposedName()))
+	{
+		// File found, instead of creating a new package use this one and update the contents it has
+		SaveResolutionType = EPackageSaveResolutionType::ReusedFile;
+	}
+	else
+	{
+		// The package could not be found. It is safe to create a package at this path and with the given name
+		SaveResolutionType = EPackageSaveResolutionType::NewFile;
+	}
+
+	// Just to be sure this case never happens even with future changes
+	check(SaveResolutionType == EPackageSaveResolutionType::ReusedFile || SaveResolutionType == EPackageSaveResolutionType::NewFile);
+
+	const UEnum* OptimizationLevelEnum = StaticEnum<EPackageSaveResolutionType>();
+	check(OptimizationLevelEnum);
+}
+
+
+FString FResourceBakingData::GetPrefixSection() const
+{
+	const FString ComposedResourceName = GetCachedComposedResourceName();
+	ensure(ComposedResourceName.StartsWith(PrefixSection) && PrefixSection.EndsWith(TEXT("_")));
+	return PrefixSection;
+}
+
+
+FString FResourceBakingData::GetComponentNameSection() const
+{
+	const FString ComposedResourceName = GetCachedComposedResourceName();
+	ensure(ComposedResourceName.Contains(ComponentNameSection));
+	return ComponentNameSection;
+}
+
+
+FString FResourceBakingData::GetUserGivenNameSection() const
+{
+	const FString ComposedResourceName = GetCachedComposedResourceName();
+	ensure(ComposedResourceName.Contains(UserGivenNameSection));
+	return UserGivenNameSection;
+}
+
+
+FString FResourceBakingData::GetResourceNameSection() const
+{
+	const FString ComposedResourceName = GetCachedComposedResourceName();
+	ensure(ComposedResourceName.Contains(ResourceNameSection));
+	return ResourceNameSection;
+}
+
+
+FString FResourceBakingData::GetUniqueAssetNameSuffixSection() const
+{
+	if (!UniqueAssetNameSuffixSection.IsEmpty())
+	{
+		const FString ComposedResourceName = GetCachedComposedResourceName();
+		ensure(ComposedResourceName.EndsWith(UniqueAssetNameSuffixSection));
+	}
+
+	return UniqueAssetNameSuffixSection;
+}
+
+
 /**
  * Removes the "_n" string found at the end of the material and skeletal mesh name.
  * @warning It does not check if that part is there or not.
- * @param MaterialName The name of the material that you want not to be unique.
+ * @param InMaterialName The name of the material that you want not to be unique.
  */
-void MakeAssetNameNotUnique(FString& MaterialName)
+void MakeAssetNameNotUnique(FString& InMaterialName)
 {
 	// This should be a material generated by mutable so try to remove the value that makes it unique
 	int32 UniquenessValueSeparatorIndex = INDEX_NONE;
-	MaterialName.FindLastChar(TEXT('_'),UniquenessValueSeparatorIndex);
+	InMaterialName.FindLastChar(TEXT('_'),UniquenessValueSeparatorIndex);
 	if (UniquenessValueSeparatorIndex != INDEX_NONE)
 	{
-		MaterialName = MaterialName.Left(UniquenessValueSeparatorIndex);
+		InMaterialName = InMaterialName.Left(UniquenessValueSeparatorIndex);
 	}
 						
 	// Ensure that the new name contains numerical values representing the hash (speculative)
 	int32 HashValueSeparatorIndex = INDEX_NONE;
-	MaterialName.FindLastChar(TEXT('_'),HashValueSeparatorIndex);
+	InMaterialName.FindLastChar(TEXT('_'),HashValueSeparatorIndex);
 	if (ensure(HashValueSeparatorIndex != INDEX_NONE))
 	{
-		const FString HashValue = MaterialName.RightChop(HashValueSeparatorIndex+1);
+		const FString HashValue = InMaterialName.RightChop(HashValueSeparatorIndex+1);
 		// If this fails it means that the name of the material did not contain or the hash or the value that makes it unique.
 		check(HashValue.IsNumeric())
 	}
-}
-
-
-/**
- * Remove the prefix from the provided string.
- * @param InOutString The string to update
- * @param ToCheckPrefixes The list of possible prefixes that, if present, will get removed from the target string
- */
-bool RemovePrefix(FString& InOutString, const TArray<FString>& ToCheckPrefixes)
-{
-	for (const FString& PrefixToRemove : ToCheckPrefixes)
-	{
-		if (InOutString.Find(PrefixToRemove, ESearchCase::CaseSensitive) == 0)
-		{
-			InOutString = InOutString.RightChop(PrefixToRemove.Len());
-			return true;
-		}
-	}
-
-	return false;
-}
-
-
-/**
- * Compose the resource name to be used by a resource.
- * @param InPrefix The prefix we want to use for a given resource.
- * @param InObjectName The name of the object this resource is part of.
- * @param InOutResourceName The name of the resource itself. This string will be the target of the concatenations.
- */
-void ComposeResourceName( const FString& InPrefix, const FString& InObjectName, FString& InOutResourceName)
-{
-	InOutResourceName = InPrefix + InObjectName + InOutResourceName;
 }
 
 
@@ -198,84 +338,18 @@ int32 GetObjectWithNameIndex(const FString& InName, const TArray<UObject*>& Obje
 }
 
 
-/**
- * Outputs a string that we know it is unique.
- * @param ResourceName The name of the resource we have provided. This should have the name of the current resource and will have the unique name for the resource once the method exits
- * @param CachedResources Collection with all the already processed resources name's
- */
-void MakeResourceNameUnique(FString& ResourceName, const TArray<UObject*>& CachedResources)
+bool TryRemovePrefix (FString& InOutString, const TArray<FString>& ToCheckPrefixes)
 {
-	// Look for the resource name provided to see if we have already worked with it.
-	int32 FindResult = GetObjectWithNameIndex(ResourceName, CachedResources);
-	if (FindResult != INDEX_NONE)
+	for (const FString& PrefixToRemove : ToCheckPrefixes)
 	{
-		// Add an integer suffix to create the unique name
-		uint32 Count = 0;
-		while (FindResult != INDEX_NONE)
+		if (InOutString.Find(PrefixToRemove, ESearchCase::CaseSensitive) == 0)
 		{
-			FindResult = GetObjectWithNameIndex(ResourceName + "_" + FString::FromInt(Count), CachedResources);
-			Count++;
-		}
-
-		ResourceName += "_" + FString::FromInt(--Count);
-	}
-}
-
-
-/**
- * Get the package at a given path and with a given name
- * @param InPackageSavePath The path were we plan to save the package
- * @param InObjName The name used by the package
- * @return True if the asset is already at path
- */
-UPackage* GetPackage(const FString& InPackageSavePath, const FString& InObjName)
-{
-	// Check if the package already exists
-	const FString PackagePath = InPackageSavePath + "/" + InObjName;
-	UPackage* ExistingPackage = FindPackage(nullptr, *PackagePath);
-	if (!ExistingPackage)
-	{
-		const FString PackageFilePath = PackagePath + "." + InObjName;
-		
-		FString PackageFileName;
-		if (FPackageName::DoesPackageExist(PackageFilePath, &PackageFileName))
-		{
-			ExistingPackage = LoadPackage(nullptr, *PackageFileName, LOAD_EditorOnly);
+			InOutString = InOutString.RightChop(PrefixToRemove.Len());
+			return true;
 		}
 	}
 
-	return ExistingPackage;
-}
-
-
-/**
- * Get the save resolution type for a given package. Will return or New or Reuse type depending if the package already exists on disk or not
- * @param InPackageSavePath The path where to save the package
- * @param InPackageName The name to be given to the package that we want to save or reuse
- * @return 
- */
-EPackageSaveResolutionType GetPackageSaveResolution(const FString& InPackageSavePath, const FString& InPackageName)
-{
-	EPackageSaveResolutionType SaveResolutionType = EPackageSaveResolutionType::None;
-	if (GetPackage(InPackageSavePath, InPackageName))
-	{
-		// File found, instead of creating a new package use this one and update the contents it has
-		SaveResolutionType = EPackageSaveResolutionType::ReusedFile;
-	}
-	else
-	{
-		// The package could not be found. It is safe to create a package at this path and with the given name
-		SaveResolutionType = EPackageSaveResolutionType::NewFile;
-	}
-
-	// Just to be sure this case never happens even with future changes
-	check(SaveResolutionType == EPackageSaveResolutionType::ReusedFile || SaveResolutionType == EPackageSaveResolutionType::NewFile);
-
-	const UEnum* OptimizationLevelEnum = StaticEnum<EPackageSaveResolutionType>();
-	check(OptimizationLevelEnum);
-	UE_LOG(LogMutable, Verbose, TEXT("SaveResolution for the \"%s\" package is \"%s\""), *InPackageSavePath, *OptimizationLevelEnum->GetValueAsName(SaveResolutionType).ToString())
-
-	return SaveResolutionType;
+	return false;
 }
 
 
@@ -399,7 +473,7 @@ bool IsAMutableTexture (const UTexture2D* InTexture)
  * @param NewObjectPair The Pair of data we want to add to the map. Only if the package is not present in the map the action will get performed.
  * @param OutSavedPackages The map you want to add data into.
  */
-void AddUniqueToSavePackage(TPair<UPackage*, EPackageSaveResolutionType> NewObjectPair, TMap<UPackage*,EPackageSaveResolutionType>& OutSavedPackages)
+void AddUniqueToSavePackage(const TPair<UPackage*, const FResourceBakingData>& NewObjectPair, TMap<UPackage*,const FResourceBakingData>& OutSavedPackages)
 {
 	if (!OutSavedPackages.Contains(NewObjectPair.Key))
 	{
@@ -412,12 +486,12 @@ bool BakeCustomizableObjectInstance(
 	UCustomizableObjectInstance& InInstance,
 	const FBakingConfiguration& Configuration,
 	bool bIsUnattendedExecution,
-	TMap<UPackage*,EPackageSaveResolutionType>& OutSavedPackages)
+	TMap<UPackage*,const FResourceBakingData>& OutSavedPackages)
 {
 	OutSavedPackages.Reset();
 
 	// Extract some baking settings from the configuration file provided
-	const FString& FileName = Configuration.OutputFilesBaseName;
+	const FString& UserGivenFilename = Configuration.OutputFilesBaseName;
 	const FString& AssetPath = Configuration.OutputPath;
 	
 	// Resource prefixes to be used. If an invalid prefix has been provided by the configuration object use the UE default one instead
@@ -459,13 +533,13 @@ bool BakeCustomizableObjectInstance(
 		return false;
 	}
 	
-	if (!ValidateProvidedFileName(FileName))
+	if (!ValidateProvidedFileName(UserGivenFilename))
 	{
 		UE_LOG(LogMutable, Error, TEXT("The FileName for the instance baking is not valid."));
 		return false;
 	}
 
-	if (!ValidateProvidedAssetPath(FileName,AssetPath,InstanceCO))
+	if (!ValidateProvidedAssetPath(UserGivenFilename,AssetPath,InstanceCO))
 	{
 		UE_LOG(LogMutable, Error, TEXT("The AssetPath for the instance baking is not valid."));
 		return false;
@@ -524,25 +598,12 @@ bool BakeCustomizableObjectInstance(
 		{
 			continue;
 		}
-
-		// Append the component name to the ObjectFileName
-		FString ObjectBaseName = FileName;
-		if (FileName.IsEmpty())
-		{
-			ObjectBaseName = ComponentName.ToString();
-		}
-		else
-		{
-			ObjectBaseName = FileName + TEXT("_") + ComponentName.ToString();
-		}
-		ObjectBaseName += TEXT("_");
 		
 		TMap<UObject*, UObject*> ReplacementMap;
 
 		if (Configuration.bExportAllResourcesOnBake)
 		{
 			UMaterial* Material;
-			FString PackageName;
 
 			// Each element of the array corresponds to a material of the mesh
 			// The key is the parameter index and the value the texture to be used there
@@ -578,39 +639,34 @@ bool BakeCustomizableObjectInstance(
 							}
 							
 							// Update the name adding to it the name of the component alongside other data
-							FString TextureName = SourceTexture->GetName();
-							RemovePrefix(TextureName, {FBakingConfiguration::BakedResourcePrefix});
-							RemovePrefix(TextureName, {TextureAssetPrefix});
-							ComposeResourceName(TextureAssetPrefix, ObjectBaseName, TextureName);
-
+							FResourceBakingData TextureData {TextureAssetPrefix, UserGivenFilename, SourceTexture->GetName(), FString{}, AssetPath};
+							TryRemovePrefix(TextureData.ResourceName, {FBakingConfiguration::BakedResourcePrefix});
+							TryRemovePrefix(TextureData.ResourceName, {TextureAssetPrefix});
+							
 							// Experimental
-							// If the texture is not from mutable and we know it has already been processed...
-							if (!IsAMutableTexture(SourceTexture) && HandledSourceObjects.Contains(SourceTexture))
+							// If we know the resource has already been processed...
+							if (HandledSourceObjects.Contains(SourceTexture))
 							{
-								// Instead of just creating a new name for the texture to be stored in disk, a better aproach could be using
+								// Instead of just creating a new name for the texture to be stored in disk, a better approach could be using
 								// the already duplicated file and assigning it to the material we are working with.
 								// The issue this has is that the texture may be named as from one component and now will be used for multiple ones
 								for (UObject* DuplicatedObject : DuplicatedObjects)
 								{
 									if (DuplicatedObject &&
 										DuplicatedObject->IsA<UTexture>() &&
-										DuplicatedObject->GetName() == TextureName)
+										DuplicatedObject->GetName() == TextureData.GetResourceComposedName())
 									{
-										// TODO: Allow reusing a texture of one component in another one (DuplicatedObject->GetName() == TextureName)
-										//		to be able to do this I will need to stop using the name of the texture as the name has the component embedded on it
-										//		or, instead, remove the component name from the full name and then check
-											
 										UTexture* DupTexture = Cast<UTexture>(DuplicatedObject);
 										TextureReplacementMaps[MaterialIndex].Add(ParameterInfoIndex, DupTexture);
 
-										UE_LOG(LogMutable, Verbose, TEXT("Matching texture found with name %s in component %s"), *TextureName, *ComponentName.ToString())
+										UE_LOG(LogMutable, Verbose, TEXT("Matching texture found with name %s in component %s"), *TextureData.GetResourceComposedName(), *ComponentName.ToString())
 										break;
 									}
 								}
 							}
 							
 							// Here we will know if the asset already exists (ReusedFile) or if it is new (NewFile)
-							const EPackageSaveResolutionType SaveResolution = GetPackageSaveResolution(AssetPath, TextureName);
+							TextureData.ComputePackageSaveResolutionType();
 							
 							// Duplicating mutable generated textures
 							if (IsAMutableTexture(SourceTexture))
@@ -621,13 +677,12 @@ bool BakeCustomizableObjectInstance(
 									UTexture* OriginalTexture = nullptr;
 									MaterialInstance->Parent->GetTextureParameterValue(FName(*ParameterName.GetPlainNameString()), OriginalTexture);
 
-									PackageName = AssetPath + FString("/") + TextureName;
-									UTexture2D* DuplicatedTexture = FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(SourceTexture, TextureName, PackageName, OriginalTexture, nullptr, SaveResolution);
+									UTexture2D* DuplicatedTexture = FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(SourceTexture, OriginalTexture, nullptr, TextureData);
 									
 									HandledSourceObjects.Add(SourceTexture);
 									DuplicatedObjects.Add(DuplicatedTexture);
 									
-									AddUniqueToSavePackage({DuplicatedTexture->GetPackage(), SaveResolution},OutSavedPackages);
+									AddUniqueToSavePackage({DuplicatedTexture->GetPackage(), TextureData},OutSavedPackages);
 
 									if (OriginalTexture != nullptr)
 									{
@@ -638,14 +693,12 @@ bool BakeCustomizableObjectInstance(
 							else
 							{
 								// Duplicate the non-mutable textures of the Material instance (pass-through textures)
-
-								PackageName = AssetPath + FString("/") + TextureName;
-								UObject* DuplicatedTexture = FUnrealBakeHelpers::BakeHelper_DuplicateAsset(Texture, TextureName, PackageName, nullptr, false, SaveResolution);
+								UObject* DuplicatedTexture = FUnrealBakeHelpers::BakeHelper_DuplicateAsset(Texture, nullptr, false, TextureData);
 
 								HandledSourceObjects.Add(Texture);
 								DuplicatedObjects.Add(DuplicatedTexture);
 								
-								AddUniqueToSavePackage({DuplicatedTexture->GetPackage(), SaveResolution},OutSavedPackages);
+								AddUniqueToSavePackage({DuplicatedTexture->GetPackage(), TextureData},OutSavedPackages);
 
 								UTexture* DupTexture = Cast<UTexture>(DuplicatedTexture);
 								TextureReplacementMaps[MaterialIndex].Add(ParameterInfoIndex, DupTexture);
@@ -677,27 +730,24 @@ bool BakeCustomizableObjectInstance(
 						check(ReplacementMap.Contains(Interface));	
 						continue;
 					}
+
+					FResourceBakingData MaterialData {MaterialInstanceAssetPrefix, UserGivenFilename, Interface->GetName(), ComponentName.ToString(), AssetPath};
+				 	// If this is a material marked with the BAKE prefix then it should include a mark to make it unique. Remove it for the baking
+				 	// operation
+				 	if (TryRemovePrefix(MaterialData.ResourceName,{FBakingConfiguration::BakedResourcePrefix}))
+				 	{
+				 		MakeAssetNameNotUnique(MaterialData.ResourceName);
+				 	}
+					TryRemovePrefix (MaterialData.ResourceName,MaterialResourcePrefixes);
 					
-					FString MaterialName = Interface->GetName();
-					// If this is a material marked with the BAKE prefix then it should include a mark to make it unique. Remove it for the baking
-					// operation
-					if (RemovePrefix(MaterialName, {FBakingConfiguration::BakedResourcePrefix}))
-					{
-						MakeAssetNameNotUnique(MaterialName);
-					}
-					RemovePrefix(MaterialName, MaterialResourcePrefixes);
-					ComposeResourceName(MaterialAssetPrefix, ObjectBaseName, MaterialName);
-					
-					// Give it an unique name or may happen that another material already stored on disk during this bake will get updated
+					// Give it a unique name or may happen that another material already stored on disk during this bake will get updated
 					// with data form this material. We want to avoid that from happening as we do not want to require the name to always be a hash of
 					// the contents (they are not always produced by mutable in this case)
-					MakeResourceNameUnique(MaterialName, DuplicatedObjects);
+					MaterialData.MakeComposedResourceNameUnique(DuplicatedObjects);
+					MaterialData.ComputePackageSaveResolutionType();
 					
-					const EPackageSaveResolutionType SaveResolution = GetPackageSaveResolution(AssetPath, MaterialName);
-
-					PackageName = AssetPath + FString("/") + MaterialName;
-					UObject* DuplicatedObject = FUnrealBakeHelpers::BakeHelper_DuplicateAsset(Material, MaterialName, PackageName, 
-						 nullptr, Configuration.bGenerateConstantMaterialInstancesOnBake, SaveResolution);
+					UObject* DuplicatedObject = FUnrealBakeHelpers::BakeHelper_DuplicateAsset(Material, nullptr,
+						Configuration.bGenerateConstantMaterialInstancesOnBake, MaterialData);
 
 					HandledSourceObjects.Add(Interface);
 					DuplicatedObjects.Add(DuplicatedObject);
@@ -707,7 +757,7 @@ bool BakeCustomizableObjectInstance(
 					// Tell the system that the Interface object will be replaced by the Duplicated one
 					ReplacementMap.Add(Interface, DuplicatedObject);
 					
-					AddUniqueToSavePackage({DuplicatedObject->GetPackage(), SaveResolution},OutSavedPackages);
+					AddUniqueToSavePackage({DuplicatedObject->GetPackage(), MaterialData},OutSavedPackages);
 
 					// Copy the texture parameters from the interface to the material
 					if (UMaterial* DuplicatedMaterial = Cast<UMaterial>(DuplicatedObject))
@@ -737,35 +787,35 @@ bool BakeCustomizableObjectInstance(
 				{
 					continue;
 				}
-
-				FString MaterialName;
+				
+				// Use the name of the interface as it is unique because of the hash it contains
+				FResourceBakingData MaterialData {FString{}, UserGivenFilename, Interface->GetName(), ComponentName.ToString(), AssetPath};
 				{
-					MaterialName = Interface->GetName();		// Use the name of the interface as it is unique because of the hash it contains
-					if (RemovePrefix(MaterialName, {FBakingConfiguration::BakedResourcePrefix}))
+					if (TryRemovePrefix(MaterialData.ResourceName, {FBakingConfiguration::BakedResourcePrefix}))
 					{
-						MakeAssetNameNotUnique(MaterialName);
+						MakeAssetNameNotUnique(MaterialData.ResourceName);
 					}
-					RemovePrefix(MaterialName, MaterialResourcePrefixes);
+					TryRemovePrefix(MaterialData.ResourceName,MaterialResourcePrefixes);
 					
 					if (Configuration.bGenerateConstantMaterialInstancesOnBake && Interface->IsA<UMaterialInstance>())
 					{
 						// Change the prefix to the Material Constant Instance since in this situation the new asset based on the Interface
 						// will be of the Material Constant Instance type
-						ComposeResourceName(MaterialConstantInstanceAssetPrefix, ObjectBaseName, MaterialName);
+						MaterialData.Prefix = MaterialConstantInstanceAssetPrefix;
 					}
 					else
 					{
 						if (Interface->IsA<UMaterial>())
 						{
-							ComposeResourceName(MaterialAssetPrefix, ObjectBaseName, MaterialName);
+							MaterialData.Prefix = MaterialAssetPrefix;
 						}
 						else if (Interface->IsA<UMaterialInstanceConstant>())
 						{
-							ComposeResourceName(MaterialConstantInstanceAssetPrefix, ObjectBaseName, MaterialName);
+							MaterialData.Prefix = MaterialConstantInstanceAssetPrefix;
 						}
 						else if (Interface->IsA<UMaterialInstanceDynamic>())
 						{
-							ComposeResourceName(MaterialDynamicInstanceAssetPrefix, ObjectBaseName, MaterialName);
+							MaterialData.Prefix = MaterialDynamicInstanceAssetPrefix;
 						}
 						else
 						{
@@ -776,17 +826,14 @@ bool BakeCustomizableObjectInstance(
 
 				// One material could be used by multiple material instances so, to be sure, make sure the name is unique so we do not reuse it during the bake
 				// We could be more specific in which cases we do this but I left it this way to keep the complexity as low as possible
-				MakeResourceNameUnique(MaterialName, DuplicatedObjects);
+				MaterialData.MakeComposedResourceNameUnique(DuplicatedObjects);
+				MaterialData.ComputePackageSaveResolutionType();
 				
-				const EPackageSaveResolutionType SaveResolution = GetPackageSaveResolution(AssetPath, MaterialName);
-				
-				FString MatPkgName = AssetPath + FString("/") + MaterialName;
-				UObject* DuplicatedMaterial = FUnrealBakeHelpers::BakeHelper_DuplicateAsset(Interface, MaterialName, 
-					MatPkgName, &ReplacementMap, Configuration.bGenerateConstantMaterialInstancesOnBake, SaveResolution);
+				UObject* DuplicatedMaterial = FUnrealBakeHelpers::BakeHelper_DuplicateAsset(Interface, &ReplacementMap, Configuration.bGenerateConstantMaterialInstancesOnBake, MaterialData);
 				HandledSourceObjects.Add(Interface);
 				DuplicatedObjects.Add(DuplicatedMaterial);
 				
-				AddUniqueToSavePackage({DuplicatedMaterial->GetPackage(), SaveResolution},OutSavedPackages);
+				AddUniqueToSavePackage({DuplicatedMaterial->GetPackage(), MaterialData},OutSavedPackages);
 
 				// Only need to duplicate the generate textures if the original material is a dynamic instance
 				// If the material has Mutable textures, then it will be a dynamic material instance for sure
@@ -830,23 +877,20 @@ bool BakeCustomizableObjectInstance(
 										
 										// The source texture has not yet been processed so duplicate it
 										
-										// Generate a new name for the duplicated texture so it does not collide with the original one
-										FString TextureName = SourceTexture->GetName();
-										RemovePrefix(TextureName, {FBakingConfiguration::BakedResourcePrefix});
-										RemovePrefix(TextureName, {TextureAssetPrefix});
-										ComposeResourceName(TextureAssetPrefix, ObjectBaseName, TextureName);
+										FResourceBakingData TextureData {TextureAssetPrefix, UserGivenFilename, SourceTexture->GetName(), FString{}, AssetPath};
+										TryRemovePrefix(TextureData.ResourceName ,{FBakingConfiguration::BakedResourcePrefix});
+										TryRemovePrefix(TextureData.ResourceName , {TextureAssetPrefix});
 										
 										// Check if the file is already in disk, so we can later decide what we do with that file
-										const EPackageSaveResolutionType TextureSaveResolution = GetPackageSaveResolution(AssetPath, TextureName);
-
-										FString TexPkgName = AssetPath + FString("/") + TextureName;
-										UTexture2D* DuplicatedTexture = FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(SourceTexture, TextureName, TexPkgName, nullptr, nullptr, SaveResolution);
+										TextureData.ComputePackageSaveResolutionType();
+										
+										UTexture2D* DuplicatedTexture = FUnrealBakeHelpers::BakeHelper_CreateAssetTexture(SourceTexture, nullptr, nullptr, TextureData);
 
 										// Cache the file we just have handled and it's duplicate
 										HandledSourceObjects.Add(SourceTexture);
 										DuplicatedObjects.Add(DuplicatedTexture);
 										
-										AddUniqueToSavePackage({DuplicatedTexture->GetPackage(), TextureSaveResolution},OutSavedPackages);
+										AddUniqueToSavePackage({DuplicatedTexture->GetPackage(), TextureData},OutSavedPackages);
 
 										if (InstDynamic)
 										{
@@ -881,56 +925,65 @@ bool BakeCustomizableObjectInstance(
 				}
 			}
 		}
+		
 
-		// TODO: As it happens with the textures we may be able to re-use the other resources generated for one component into the baked data of the other
-		//		for now we will keep them separated for the assets being processed bellow
-		
-		const FString CustomizableObjectName = InInstance.GetCustomizableObject()->GetName() + TEXT("_");
-		
-		// Get the clean name of the Skeletal mesh (without the embedded CO name)
-		FString SkeletalMeshName = Mesh->GetName();
+		FResourceBakingData SkeletalMeshData {SkeletalMeshAssetPrefix, UserGivenFilename, Mesh->GetName(), ComponentName.ToString(), AssetPath};
 		if (Mesh->HasAnyFlags(RF_Transient))
 		{
-			SkeletalMeshName = SkeletalMeshName.Replace(*CustomizableObjectName,TEXT(""));
-			if (RemovePrefix(SkeletalMeshName, {FBakingConfiguration::BakedResourcePrefix}))
+			// Remove the CO name from the name of the resource
+			const FString CustomizableObjectName = InInstance.GetCustomizableObject()->GetName();
+			ensureMsgf(SkeletalMeshData.ResourceName.Contains(CustomizableObjectName), TEXT("It is expected for the mutable generated meshes for baking to contain the name of the CO in their name. Has this changed?"));
+			const FString CustomizableObjectNameSection = CustomizableObjectName + TEXT("_");
+			SkeletalMeshData.ResourceName = SkeletalMeshData.ResourceName.Replace(*CustomizableObjectNameSection,TEXT(""));
+
+			// Remove the Component name from the name of the resource
+			ensureMsgf(SkeletalMeshData.ResourceName.Contains(ComponentName.ToString()), TEXT("It is expected for the mutable generated meshes for baking to contain the name of the component in their name. Has this changed?"));
+			const FString ComponentNameSection = ComponentName.ToString() + TEXT("_");
+			SkeletalMeshData.ResourceName = SkeletalMeshData.ResourceName.Replace( *ComponentNameSection,TEXT(""));
+
+			if (TryRemovePrefix(SkeletalMeshData.ResourceName, {FBakingConfiguration::BakedResourcePrefix}))
 			{
-				MakeAssetNameNotUnique(SkeletalMeshName);
+				MakeAssetNameNotUnique(SkeletalMeshData.ResourceName);
+			}
 		}
-		}
-		RemovePrefix(SkeletalMeshName, {SkeletalMeshAssetPrefix});
-		ComposeResourceName(SkeletalMeshAssetPrefix, ObjectBaseName, SkeletalMeshName);
-		MakeResourceNameUnique(SkeletalMeshName, DuplicatedObjects);
-		
+		TryRemovePrefix(SkeletalMeshData.ResourceName,{SkeletalMeshAssetPrefix});
+		SkeletalMeshData.MakeComposedResourceNameUnique(DuplicatedObjects);			// This ensures we get only one SKM per component
+
 		// Skeletal Mesh's Skeleton
 		if (USkeleton* Skeleton = Mesh->GetSkeleton())
 		{
 			const bool bTransient = Skeleton->GetPackage() == GetTransientPackage();
-
+			
 			// Duplicate only if transient or export all assets.
 			if (bTransient || Configuration.bExportAllResourcesOnBake)
 			{
-				FString SkeletonName = Mesh->GetName();
-				if (Mesh->HasAnyFlags(RF_Transient))
+				// Use the ResourceName already curated for the Skeletal Mesh
+				FResourceBakingData SkeletonData {SkeletonAssetPrefix ,UserGivenFilename, SkeletalMeshData.ResourceName, FString{}, AssetPath};
+
+				// If the skeleton was already duplicated use the already duplicated one
+				if (HandledSourceObjects.Contains(Skeleton))
 				{
-					SkeletonName = SkeletonName.Replace(*CustomizableObjectName,TEXT(""));
-					if (RemovePrefix(SkeletonName, {FBakingConfiguration::BakedResourcePrefix}))
+					for (UObject* DuplicatedObject : DuplicatedObjects)
 					{
-						MakeAssetNameNotUnique(SkeletonName);
+						if (DuplicatedObject &&
+							DuplicatedObject->IsA<USkeleton>() &&
+							DuplicatedObject->GetName() == SkeletonData.GetResourceComposedName())
+						{
+							ReplacementMap.Add(Skeleton, DuplicatedObject);
+
+							UE_LOG(LogMutable, Verbose, TEXT("Matching skeleton found with name %s in component %s"), *SkeletonData.GetResourceComposedName(), *ComponentName.ToString())
+							break;
+						}
 					}
 				}
-				RemovePrefix(SkeletonName, {SkeletalMeshAssetPrefix});
-				ComposeResourceName(SkeletonAssetPrefix, ObjectBaseName, SkeletonName);
-				MakeResourceNameUnique(SkeletonName, DuplicatedObjects);
-				
-				const EPackageSaveResolutionType SkeletonSaveResolution = GetPackageSaveResolution(AssetPath, SkeletonName);
-				FString SkeletonPkgName = AssetPath + FString("/") + SkeletonName;
-				UObject* DuplicatedSkeleton = FUnrealBakeHelpers::BakeHelper_DuplicateAsset(Skeleton, SkeletonName, 
-					SkeletonPkgName, &ReplacementMap, false, SkeletonSaveResolution);
+
+				SkeletonData.ComputePackageSaveResolutionType();
+				UObject* DuplicatedSkeleton = FUnrealBakeHelpers::BakeHelper_DuplicateAsset(Skeleton, &ReplacementMap, false, SkeletonData);
 
 				HandledSourceObjects.Add(Skeleton);
 				DuplicatedObjects.Add(DuplicatedSkeleton);
 
-				AddUniqueToSavePackage({DuplicatedSkeleton->GetPackage(), SkeletonSaveResolution},OutSavedPackages);
+				AddUniqueToSavePackage({DuplicatedSkeleton->GetPackage(), SkeletonData},OutSavedPackages);
 
 				ReplacementMap.Add(Skeleton, DuplicatedSkeleton);
 			}
@@ -945,28 +998,33 @@ bool BakeCustomizableObjectInstance(
 			// Duplicate only if transient or export all assets.
 			if (bTransient || Configuration.bExportAllResourcesOnBake)
 			{
-				FString PhysicsAssetName = Mesh->GetName();
-				if (Mesh->HasAnyFlags(RF_Transient))
+				// Use the ResourceName already curated for the Skeletal Mesh
+				FResourceBakingData PhysicsAssetData {PhysicsAssetPrefix, UserGivenFilename, SkeletalMeshData.ResourceName, FString{}, AssetPath};
+
+				// If the PhysicsAsset was already duplicated use the already duplicated one
+				if (HandledSourceObjects.Contains(PhysicsAsset))
 				{
-					PhysicsAssetName = PhysicsAssetName.Replace(*CustomizableObjectName,TEXT(""));
-					if (RemovePrefix(PhysicsAssetName, {FBakingConfiguration::BakedResourcePrefix}))
+					for (UObject* DuplicatedObject : DuplicatedObjects)
 					{
-						MakeAssetNameNotUnique(PhysicsAssetName);
+						if (DuplicatedObject &&
+							DuplicatedObject->IsA<UPhysicsAsset>() &&
+							DuplicatedObject->GetName() == PhysicsAssetData.GetResourceComposedName())
+						{
+							ReplacementMap.Add(PhysicsAsset, DuplicatedObject);
+
+							UE_LOG(LogMutable, Verbose, TEXT("Matching Physics Asset found with name %s in component %s"), *PhysicsAssetData.GetResourceComposedName(), *ComponentName.ToString())
+							break;
+						}
 					}
 				}
-				RemovePrefix(PhysicsAssetName, {SkeletalMeshAssetPrefix});
-				ComposeResourceName(PhysicsAssetPrefix, ObjectBaseName, PhysicsAssetName);
-				MakeResourceNameUnique(PhysicsAssetName, DuplicatedObjects);
-				
-				const EPackageSaveResolutionType PhysicsAssetSaveResolution = GetPackageSaveResolution(AssetPath, PhysicsAssetName);
-				FString PhysicsAssetPkgName = AssetPath + FString("/") + PhysicsAssetName;
-				UObject* DuplicatedPhysicsAsset = FUnrealBakeHelpers::BakeHelper_DuplicateAsset(PhysicsAsset, PhysicsAssetName, 
-					PhysicsAssetPkgName, &ReplacementMap, false, PhysicsAssetSaveResolution);
+
+				PhysicsAssetData.ComputePackageSaveResolutionType();
+				UObject* DuplicatedPhysicsAsset = FUnrealBakeHelpers::BakeHelper_DuplicateAsset(PhysicsAsset, &ReplacementMap, false, PhysicsAssetData);
 
 				HandledSourceObjects.Add(PhysicsAsset);
 				DuplicatedObjects.Add(DuplicatedPhysicsAsset);
 
-				AddUniqueToSavePackage({DuplicatedPhysicsAsset->GetPackage(), PhysicsAssetSaveResolution},OutSavedPackages);
+				AddUniqueToSavePackage({DuplicatedPhysicsAsset->GetPackage(), PhysicsAssetData},OutSavedPackages);
 
 				ReplacementMap.Add(PhysicsAsset, DuplicatedPhysicsAsset);
 
@@ -974,16 +1032,13 @@ bool BakeCustomizableObjectInstance(
 			}
 		}
 
-
-		// Skeletal Mesh
-		const EPackageSaveResolutionType MeshSaveResolution = GetPackageSaveResolution(AssetPath, SkeletalMeshName);
-		FString PkgName = AssetPath + FString("/") + SkeletalMeshName;
-		UObject* DuplicatedMesh = FUnrealBakeHelpers::BakeHelper_DuplicateAsset(Mesh, SkeletalMeshName, PkgName, 
-			&ReplacementMap, false, MeshSaveResolution);
+		SkeletalMeshData.ComputePackageSaveResolutionType();
+		UObject* DuplicatedMesh = FUnrealBakeHelpers::BakeHelper_DuplicateAsset(Mesh, &ReplacementMap, false, SkeletalMeshData);
+		
 		HandledSourceObjects.Add(Mesh);
 		DuplicatedObjects.Add(DuplicatedMesh);
 		
-		AddUniqueToSavePackage({DuplicatedMesh->GetPackage(), MeshSaveResolution},OutSavedPackages);
+		AddUniqueToSavePackage({DuplicatedMesh->GetPackage(), SkeletalMeshData},OutSavedPackages);
 
 		Mesh->Build();
 
@@ -1071,10 +1126,11 @@ bool BakeCustomizableObjectInstance(
 		// Prepare the list of assets we want to provide to "PromptForCheckoutAndSave" for saving
 		TArray<UPackage*> PackagesToSaveProxy;
 		PackagesToSaveProxy.Reserve(OutSavedPackages.Num());
-		for (TPair<UPackage*, EPackageSaveResolutionType> DataToSave : OutSavedPackages)
+		for (TPair<UPackage*, FResourceBakingData> DataToSave : OutSavedPackages)
 		{
 			// Ensure we have no duplicates here
 			check(!PackagesToSaveProxy.Contains(DataToSave.Key));
+			check(DataToSave.Value.Validate());
 			
 			PackagesToSaveProxy.Push(DataToSave.Key);
 		}
@@ -1099,6 +1155,13 @@ bool BakeCustomizableObjectInstance(
 	
 	// The operation will fail if no packages are there to save
 	return false;
+}
+
+
+bool BakeCustomizableObjectInstance(UCustomizableObjectInstance& InInstance, const FBakingConfiguration& Configuration, bool bIsUnattendedExecution)
+{
+	TMap<UPackage*,const FResourceBakingData> DummyMap = TMap<UPackage*,const FResourceBakingData>{};
+	return BakeCustomizableObjectInstance(InInstance, Configuration, bIsUnattendedExecution, DummyMap);
 }
 
 #undef LOCTEXT_NAMESPACE 

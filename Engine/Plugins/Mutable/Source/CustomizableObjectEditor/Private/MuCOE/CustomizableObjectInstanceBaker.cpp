@@ -34,7 +34,7 @@ void UCustomizableObjectInstanceBaker::BakeInstance(UCustomizableObjectInstance*
 		FinishBakingOperation(false, nullptr);
 		return;
 	}
-	
+
 	if (!InTargetInstance->GetCustomizableObject())
 	{
 		UE_LOG(LogMutable,Error,TEXT("The provided instance does not have a Customizable Object defined."))
@@ -44,7 +44,7 @@ void UCustomizableObjectInstanceBaker::BakeInstance(UCustomizableObjectInstance*
 	
 	// We clone the InTargetInstance to ensure that the baked it is not open in a COI editor.
 	InstanceToBake = InTargetInstance->Clone();
-
+	
 	if (ensure(InstanceToBake))
 	{
 		// Request the async compilation of the CO so we can later perform the update safely
@@ -83,8 +83,8 @@ void UCustomizableObjectInstanceBaker::UpdateInstance()
 	// Once the update finishes successfully the baking operation will engage
 	if (ensure(InstanceToBake))
 	{
-		ScheduleInstanceUpdateForBaking(*InstanceToBake, UpdateDelegate);
-	}
+	ScheduleInstanceUpdateForBaking(*InstanceToBake, UpdateDelegate);
+}
 	else
 	{
 		FinishBakingOperation(false, nullptr);
@@ -117,8 +117,8 @@ void UCustomizableObjectInstanceBaker::Bake() const
 	GIsRunningUnattendedScript = true;
 	
 	// Array with all the packages that did get saved. Packages that failed the saving procedure will not appear in this array.
-	TMap<UPackage*, EPackageSaveResolutionType> SavedPackages;
-	
+	TMap<UPackage*, const FResourceBakingData> SavedPackages;
+
 	bool bBakeWasSuccessful = false;
 	if (ensure(InstanceToBake))
 	{
@@ -138,11 +138,18 @@ void UCustomizableObjectInstanceBaker::Bake() const
 		// Display a list with the paths of the assets saved
 		UE_LOG(LogMutable, Log, TEXT("Saved assets (%d) :"), SavedPackages.Num());
 		SavedPackagesData.Reserve(SavedPackages.Num());
-		for (const TPair<UPackage*, EPackageSaveResolutionType>& SavedPackagePair : SavedPackages)
+		for (const TPair<UPackage*, const FResourceBakingData>& SavedPackagePair : SavedPackages)
 		{
 			FBakedResourceData BakeData;
 			BakeData.AssetPath = SavedPackagePair.Key->GetPathName();
-			BakeData.SaveType = SavedPackagePair.Value;
+			
+			const FResourceBakingData& PackageData = SavedPackagePair.Value;
+			BakeData.SaveType = PackageData.SaveResolutionType;
+			BakeData.Prefix = PackageData.GetPrefixSection();
+			BakeData.UserGivenName = PackageData.GetUserGivenNameSection();
+			BakeData.ComponentName = PackageData.GetComponentNameSection();
+			BakeData.ResourceName = PackageData.GetResourceNameSection();
+			BakeData.UniqueAssetNameSuffix = PackageData.GetUniqueAssetNameSuffixSection();
 
 			// Sanity checks
 			check(BakeData.SaveType != EPackageSaveResolutionType::None);

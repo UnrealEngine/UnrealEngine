@@ -213,7 +213,7 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 				Configuration.bExportAllResourcesOnBake = true;
 				Configuration.bGenerateConstantMaterialInstancesOnBake = true;
 
-				TMap<UPackage*, EPackageSaveResolutionType> SavedPackages;
+				TMap<UPackage*,const FResourceBakingData> SavedPackages;
 				bWasBakingSuccessful = BakeCustomizableObjectInstance(
 					*TargetInstance,
 					Configuration,
@@ -225,12 +225,12 @@ int32 UCOIBakingTestCommandlet::Main(const FString& Params)
 				const UEnum* Enum = StaticEnum<EPackageSaveResolutionType>();
 				check(Enum);
 				
-				for (const TPair<UPackage*, EPackageSaveResolutionType>& SavedPackagePair : SavedPackages)
+				for (const TPair<UPackage*,const FResourceBakingData>& SavedPackagePair : SavedPackages)
 				{
 					const UPackage* SavedPackage = SavedPackagePair.Key;
 					if (ensureMsgf(SavedPackage, TEXT("One entry of the \"SavedPackages\" map is a null pointer. All entries are expected to point to non null objects.")))
 					{
-						const FString SaveTypeString = Enum->GetNameByIndex(static_cast<uint8>(SavedPackagePair.Value)).ToString();
+						const FString SaveTypeString = Enum->GetNameByIndex(static_cast<uint8>(SavedPackagePair.Value.SaveResolutionType)).ToString();
 						UE_LOG(LogMutable, Display, TEXT("Stored package \"%s\" with \"%s\" as save resolution type."), *SavedPackage->GetName(), *SaveTypeString)
 					}
 				}

@@ -1686,13 +1686,11 @@ void FCustomizableObjectEditorViewportClient::OnInstanceForBakingUpdate(const FU
 			Configuration.bGenerateConstantMaterialInstancesOnBake = FolderDlg->GetGenerateConstantMaterialInstances();
 
 			// TODO: UE-266716 Add a way to setup the prefixes from the editor dialog
-		
-			TMap<UPackage*, EPackageSaveResolutionType> SavedPackages;
+			
 			BakeCustomizableObjectInstance(
 				*BakeTempInstance,
 				Configuration,
-				false,
-				SavedPackages);
+				false);
 		}
 	
 		BakeTempInstance = nullptr;

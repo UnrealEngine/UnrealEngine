@@ -70,9 +70,49 @@ struct FBakedResourceData
 
 	/**
 	 * The path used by the saved package.
+	 * EX : "/Game/baking_CO/BakeDir_Char/Part3/T_CharacterBake_Body_EyeBrown_Normal_2"
 	 */
 	UPROPERTY(BlueprintReadOnly, Category = CustomizableObjectInstanceBaker)
 	FString AssetPath;
+
+	/**
+	 * The section of the asset name that represents the asset type based prefix.
+	 * EX : "T_", "M_", "SKEL_", "" ...
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = CustomizableObjectInstanceBaker)
+	FString Prefix;
+
+	/**
+	 * The section of the asset name that represents the name the user has requested for all the baked resources to have.
+	 * EX : "CharacterBake_", "CO_ABC_", "MyTestBake_", "" ...
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = CustomizableObjectInstanceBaker)
+	FString UserGivenName;
+
+	/**
+	 * The section of the asset name that represents the name of the component of the source asset that was baked.
+	 * It can be empty in the case the resource is shared between multiple components.
+	 * EX : "Body_", "A_", "B_", "" ...
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = CustomizableObjectInstanceBaker)
+	FString ComponentName;
+
+	/**
+	 * The section of the asset name that represents the name of the source resource that was baked.
+	 * EX : "EyeBrown_Normal", "BodyTexture_4849745649878/", "AlbedoEyes_4756489*65", "BodyTexture" ...
+	 * @note The substring is composed by the source object name and, in some cases, a suffix that contains the mutable resource generation hash used
+	 * to be able to reuse baked mutable resources between baking runs.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = CustomizableObjectInstanceBaker)
+	FString ResourceName;
+
+	/**
+	 * The section of the asset name that represents the suffix added in some cases to prevent name collisions during the bake.
+	 * This is most likely to be empty.
+	 * EX : "_2", "_1" , "" ...
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = CustomizableObjectInstanceBaker)
+	FString UniqueAssetNameSuffix;
 };
 
 
