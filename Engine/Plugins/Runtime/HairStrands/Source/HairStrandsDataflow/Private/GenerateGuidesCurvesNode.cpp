@@ -10,7 +10,7 @@
 
 namespace UE::Groom::Private
 {
-	FORCEINLINE void GenerateStrandsCurves(const GeometryCollection::Facades::FCollectionCurveGeometryFacade& CurvesFacade, const FDataflowCurveSelection& CurveSelection, const uint32 GuidesCount, TArray<uint32>& SampleIndices)
+	FORCEINLINE void GenerateGeometryCurves(const GeometryCollection::Facades::FCollectionCurveGeometryFacade& CurvesFacade, const FDataflowCurveSelection& CurveSelection, const uint32 GuidesCount, TArray<uint32>& SampleIndices)
 	{
 		TArray<FVector3f> RootPositions;
 		RootPositions.Reserve(CurvesFacade.GetNumCurves());
@@ -33,49 +33,49 @@ namespace UE::Groom::Private
 		SampleIndices = PointsSampler.SampleIndices;
 	}
 
-	FORCEINLINE void GenerateStrandsPoints(const GeometryCollection::Facades::FCollectionCurveGeometryFacade& StrandsFacade, const TArray<uint32>& SampleIndices,
-		const bool bMergeGuides, GeometryCollection::Facades::FCollectionCurveGeometryFacade& GuidesFacade)
+	FORCEINLINE void GenerateGeometryPoints(const GeometryCollection::Facades::FCollectionCurveGeometryFacade& SourceFacade, const TArray<uint32>& SampleIndices,
+		const bool bMergeCurves, GeometryCollection::Facades::FCollectionCurveGeometryFacade& TargetFacade)
 	{
 		TArray<TArray<FVector3f>> GeometryPointPositions;
 		TArray<TArray<int32>> GeometryCurvePoints;
 		TArray<TArray<int32>> GeometrySourceIndices;
 			
-		GeometryPointPositions.SetNum(StrandsFacade.GetNumGeometry());
-		GeometryCurvePoints.SetNum(StrandsFacade.GetNumGeometry());
-		GeometrySourceIndices.SetNum(StrandsFacade.GetNumGeometry());
+		GeometryPointPositions.SetNum(SourceFacade.GetNumGeometry());
+		GeometryCurvePoints.SetNum(SourceFacade.GetNumGeometry());
+		GeometrySourceIndices.SetNum(SourceFacade.GetNumGeometry());
 		
-		if(bMergeGuides && GuidesFacade.GetNumGeometry() == StrandsFacade.GetNumGeometry())
+		if(bMergeCurves && TargetFacade.GetNumGeometry() == SourceFacade.GetNumGeometry())
 		{
 			int32 PointOffset = 0;
 			int32 CurveOffset = 0;
-			for (int32 GeometryIndex = 0; GeometryIndex < GuidesFacade.GetNumGeometry(); ++GeometryIndex)
+			for (int32 GeometryIndex = 0; GeometryIndex < TargetFacade.GetNumGeometry(); ++GeometryIndex)
 			{
-				for (int32 CurveIndex = CurveOffset; CurveIndex < GuidesFacade.GetGeometryCurveOffsets()[GeometryIndex]; ++CurveIndex)
+				for (int32 CurveIndex = CurveOffset; CurveIndex < TargetFacade.GetGeometryCurveOffsets()[GeometryIndex]; ++CurveIndex)
 				{
-					for (int32 PointIndex = PointOffset; PointIndex < GuidesFacade.GetCurvePointOffsets()[CurveIndex]; ++PointIndex)
+					for (int32 PointIndex = PointOffset; PointIndex < TargetFacade.GetCurvePointOffsets()[CurveIndex]; ++PointIndex)
 					{
-						GeometryPointPositions[GeometryIndex].Add(GuidesFacade.GetPointRestPositions()[PointIndex]);
+						GeometryPointPositions[GeometryIndex].Add(TargetFacade.GetPointRestPositions()[PointIndex]);
 					}
-					GeometryCurvePoints[GeometryIndex].Add(GuidesFacade.GetCurvePointOffsets()[CurveIndex]-PointOffset);
-					GeometrySourceIndices[GeometryIndex].Add(GuidesFacade.GetCurveSourceIndices()[CurveIndex]);
-					PointOffset = GuidesFacade.GetCurvePointOffsets()[CurveIndex];
+					GeometryCurvePoints[GeometryIndex].Add(TargetFacade.GetCurvePointOffsets()[CurveIndex]-PointOffset);
+					GeometrySourceIndices[GeometryIndex].Add(TargetFacade.GetCurveSourceIndices()[CurveIndex]);
+					PointOffset = TargetFacade.GetCurvePointOffsets()[CurveIndex];
 				}
-				CurveOffset = GuidesFacade.GetGeometryCurveOffsets()[GeometryIndex];
+				CurveOffset = TargetFacade.GetGeometryCurveOffsets()[GeometryIndex];
 			}
 		}
 			
 		for(const uint32& SampleIndex : SampleIndices)
 		{
-			const int32 PrevPoint = (SampleIndex == 0) ? 0 : StrandsFacade.GetCurvePointOffsets()[SampleIndex-1];
-			const int32 NextPoint = StrandsFacade.GetCurvePointOffsets()[SampleIndex];
+			const int32 PrevPoint = (SampleIndex == 0) ? 0 : SourceFacade.GetCurvePointOffsets()[SampleIndex-1];
+			const int32 NextPoint = SourceFacade.GetCurvePointOffsets()[SampleIndex];
 
-			const int32 GeometryIndex = StrandsFacade.GetCurveGeometryIndices()[SampleIndex];
+			const int32 GeometryIndex = SourceFacade.GetCurveGeometryIndices()[SampleIndex];
 			for(int32 PointIndex = PrevPoint; PointIndex < NextPoint; ++PointIndex)
 			{
-				GeometryPointPositions[GeometryIndex].Add(StrandsFacade.GetPointRestPositions()[PointIndex]);
+				GeometryPointPositions[GeometryIndex].Add(SourceFacade.GetPointRestPositions()[PointIndex]);
 			}
 			GeometryCurvePoints[GeometryIndex].Add(NextPoint-PrevPoint);
-			GeometrySourceIndices[GeometryIndex].Add(SampleIndex);
+			GeometrySourceIndices[GeometryIndex].Add(SourceFacade.GetCurveSourceIndices()[SampleIndex]);
 		}
 
 		TArray<FVector3f> PointRestPositions;
@@ -84,7 +84,7 @@ namespace UE::Groom::Private
 		
 		int32 CurveOffset = 0;
 		int32 PointOffset = 0;
-		for (int32 GeometryIndex = 0; GeometryIndex < StrandsFacade.GetNumGeometry(); ++GeometryIndex)
+		for (int32 GeometryIndex = 0; GeometryIndex < SourceFacade.GetNumGeometry(); ++GeometryIndex)
 		{
 			PointRestPositions.Append(GeometryPointPositions[GeometryIndex]);
 			for (int32 CurveIndex = 0; CurveIndex < GeometryCurvePoints[GeometryIndex].Num(); ++CurveIndex)
@@ -96,11 +96,11 @@ namespace UE::Groom::Private
 			CurveOffset += GeometryCurvePoints[GeometryIndex].Num();
 			GeometryCurveOffsets.Add(CurveOffset);
 				
-			const FString GroupName = StrandsFacade.GetGeometryGroupNames()[GeometryIndex].Replace(TEXT("Strands"), TEXT("Guides"));
+			const FString GroupName = SourceFacade.GetGeometryGroupNames()[GeometryIndex];
 			GeometryGroupNames.Add(GroupName);
 		}
-		GuidesFacade.InitCurvesCollection(PointRestPositions, CurvePointOffsets, 
-		GeometryCurveOffsets, GeometryGroupNames,  StrandsFacade.GetGeometryCurveThickness(), CurveSourceIndices);
+		TargetFacade.InitCurvesCollection(PointRestPositions, CurvePointOffsets, 
+		GeometryCurveOffsets, GeometryGroupNames,  SourceFacade.GetGeometryCurveThickness(), CurveSourceIndices);
 	}
 
 	
@@ -138,10 +138,10 @@ void FGenerateCurveGeometryDataflowNode::Evaluate(UE::Dataflow::FContext& Contex
 		if(SourceFacade.IsValid() && CountValue > 0)
 		{
 			TArray<uint32> SampleIndices;
-			UE::Groom::Private::GenerateStrandsCurves(SourceFacade, DataflowSelection, CountValue, SampleIndices);
+			UE::Groom::Private::GenerateGeometryCurves(SourceFacade, DataflowSelection, CountValue, SampleIndices);
 
 			GeometryCollection::Facades::FCollectionCurveGeometryFacade TargetFacade(TargetCollection);
-			UE::Groom::Private::GenerateStrandsPoints(SourceFacade, SampleIndices, bMergeCurves, TargetFacade);
+			UE::Groom::Private::GenerateGeometryPoints(SourceFacade, SampleIndices, bMergeCurves, TargetFacade);
 		}
 		
 		SetValue(Context, MoveTemp(TargetCollection), &Collection);
