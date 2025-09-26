@@ -755,10 +755,6 @@ extern CORE_API bool (*IsInAsyncLoadingThread)();
 /** @return True only if called from the async loading thread if it's enabled. */
 extern CORE_API bool IsInActualLoadingThread();
 
-/** Thread used for rendering */
-UE_DEPRECATED(4.26, "Please use `GIsThreadedRendering` or `IsInActualRenderingThread()`")
-extern CORE_API FRunnableThread* GRenderingThread;
-
 /** @return True if RHI thread is running */
 extern CORE_API bool IsRHIThreadRunning();
 

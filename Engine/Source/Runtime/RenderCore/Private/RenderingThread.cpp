@@ -559,6 +559,8 @@ static FString BuildRenderingThreadName( uint32 ThreadIndex )
 	return FString::Printf( TEXT( "%s %u" ), *FName( NAME_RenderThread ).GetPlainNameString(), ThreadIndex );
 }
 
+static FRunnableThread* GRenderingThread = nullptr;
+
 static void StartRenderingThread()
 {
 	check(IsInGameThread());
