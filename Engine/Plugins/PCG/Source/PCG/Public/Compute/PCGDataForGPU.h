@@ -223,10 +223,10 @@ struct FPCGDataCollectionDesc
 	FPCGDataCollectionDesc& operator=(FPCGDataCollectionDesc&&) = delete;
 
 	/** Create an FPCGDataCollectionDesc. */
-	static TSharedPtr<FPCGDataCollectionDesc> MakeShared();
+	static PCG_API TSharedPtr<FPCGDataCollectionDesc> MakeShared();
 
 	/** Create an FPCGDataCollectionDesc from another FPCGDataCollectionDesc. */
-	static TSharedPtr<FPCGDataCollectionDesc> MakeSharedFrom(const TSharedPtr<const FPCGDataCollectionDesc> InOtherDataDesc);
+	static PCG_API TSharedPtr<FPCGDataCollectionDesc> MakeSharedFrom(const TSharedPtr<const FPCGDataCollectionDesc> InOtherDataDesc);
 
 	/** Computes the size (in bytes) of the header portion of the packed data collection buffer. */
 	uint32 ComputePackedHeaderSizeBytes() const;
@@ -243,7 +243,7 @@ struct FPCGDataCollectionDesc
 	EPCGUnpackDataCollectionResult UnpackDataCollection(FPCGContext* InContext, const TArray<uint8>& InPackedData, FName InPin, const TArray<FString>& InStringTable, FPCGDataCollection& OutDataCollection) const;
 
 	/** Compute total number of processing elements. */
-	uint32 ComputeTotalElementCount() const;
+	PCG_API uint32 ComputeTotalElementCount() const;
 
 	/** Compute total number of processing elements of the given type. */
 	uint32 ComputeTotalElementCount(FPCGDataTypeIdentifier InDataType) const;

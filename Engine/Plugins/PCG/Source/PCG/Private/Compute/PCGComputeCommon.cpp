@@ -422,3 +422,9 @@ uint32 GetTypeHash(const FPCGPinReference& In)
 {
 	return HashCombine(/*GetTypeHash(In.TaskId),*/ PointerHash(In.Kernel), GetTypeHash(In.Label));
 }
+
+uint32 GetTypeHash(const FPCGKernelPin& In)
+{
+	return HashCombine(GetTypeHash(In.KernelIndex), GetTypeHash(In.PinLabel), GetTypeHash(In.bIsInput));
+}
+

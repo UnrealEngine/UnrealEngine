@@ -19,37 +19,6 @@ class UPCGNode;
 class UPCGPin;
 class UPCGStaticMeshSpawnerKernel;
 
-/** An input or output pin of a kernel. Compute graph does not internally have 'pins' so this is useful for mapping between kernel data and PCG pins. */
-USTRUCT()
-struct FPCGKernelPin
-{
-	GENERATED_BODY()
-
-public:
-	FPCGKernelPin() = default;
-
-	explicit FPCGKernelPin(int32 InKernelIndex, FName InPinLabel, bool bInIsInput)
-		: KernelIndex(InKernelIndex)
-		, PinLabel(InPinLabel)
-		, bIsInput(bInIsInput)
-	{
-	}
-
-	bool operator==(const FPCGKernelPin& Other) const = default;
-
-public:
-	UPROPERTY()
-	int32 KernelIndex = INDEX_NONE;
-
-	UPROPERTY()
-	FName PinLabel = NAME_None;
-
-	UPROPERTY()
-	bool bIsInput = false;
-
-	friend uint32 GetTypeHash(const FPCGKernelPin& In);
-};
-
 UCLASS()
 class UPCGComputeGraph : public UComputeGraph
 {

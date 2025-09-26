@@ -90,7 +90,7 @@ struct FPCGKernelOverridableParam
 	bool bIsPropertyOverriddenByPin = false;
 };
 
-UCLASS(Abstract)
+UCLASS(MinimalAPI, Abstract)
 class UPCGComputeKernel : public UComputeKernel
 {
 	GENERATED_BODY()
@@ -98,7 +98,7 @@ class UPCGComputeKernel : public UComputeKernel
 public:
 #if WITH_EDITOR
 	/** Initialize kernel. Editor only as shader compilation only available in editor. */
-	void Initialize(const FPCGComputeKernelParams& InParams);
+	PCG_API void Initialize(const FPCGComputeKernelParams& InParams);
 #endif
 
 	/** Get/set index of kernel in kernels array on owning compute graph. */
@@ -106,42 +106,42 @@ public:
 	void SetKernelIndex(int32 InKernelIndex) { KernelIndex = InKernelIndex; }
 
 	/** Gets settings for node associated with this kernel, if any. */
-	virtual const UPCGSettings* GetSettings() const;
+	PCG_API virtual const UPCGSettings* GetSettings() const;
 
 	/** Performs settings validation and returns true if this node is suitable for execution. */
-	virtual bool AreKernelSettingsValid(FPCGContext* InContext) const;
+	PCG_API virtual bool AreKernelSettingsValid(FPCGContext* InContext) const;
 
 	/** Performs data validation and returns true if this node is suitable for deployment to the GPU. */
-	virtual bool IsKernelDataValid(FPCGContext* InContext) const;
+	PCG_API virtual bool IsKernelDataValid(FPCGContext* InContext) const;
 
 #if WITH_EDITOR
 	/** Produces the node specific portion of kernel shader source text, including the main entry point. */
-	virtual FString GetCookedSource(FPCGGPUCompilationContext& InOutContext) const;
+	PCG_API virtual FString GetCookedSource(FPCGGPUCompilationContext& InOutContext) const;
 
 	/** Get the virtual file path of the shader source file for this kernel. */
-	virtual const TCHAR* GetSourceFilePath() const { return nullptr; }
+	PCG_API virtual const TCHAR* GetSourceFilePath() const { return nullptr; }
 
 	/** Get the name of the main kernel function in the source. This name is also displayed in GPU profile scopes. */
-	virtual FString GetEntryPoint() const PURE_VIRTUAL(UPCGComputeKernel::GetEntryPoint, return TEXT("Main"););
+	PCG_API virtual FString GetEntryPoint() const PURE_VIRTUAL(UPCGComputeKernel::GetEntryPoint, return TEXT("Main"););
 
 	/**
 	 * Gathers additional compute sources referenced by this kernel.
 	 * This is preferred to directly using includes, since it allows us to detect hash diffs and recompile when additional sources are changed externally.
 	 * Note, you should not create new compute sources here, as their object names are not deterministic and will result in a new hash every time.
 	 */
-	virtual void GatherAdditionalSources(TArray<TObjectPtr<class UComputeSource>>& OutAdditionalSources) const;
+	PCG_API virtual void GatherAdditionalSources(TArray<TObjectPtr<class UComputeSource>>& OutAdditionalSources) const;
 
 	/** Create additional input data interfaces to marshal any required input data. */
-	virtual void CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const {}
+	PCG_API virtual void CreateAdditionalInputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const {}
 
 	/** Create additional output data interfaces to marshal any required output data. */
-	virtual void CreateAdditionalOutputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const {}
+	PCG_API virtual void CreateAdditionalOutputDataInterfaces(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<TObjectPtr<UComputeDataInterface>>& OutDataInterfaces) const {}
 
 	/** Whether compute graphs should be split at this input pin. Useful for overridable parameters. */
-	virtual bool SplitGraphAtInput(FName InPinLabel) const;
+	PCG_API virtual bool SplitGraphAtInput(FName InPinLabel) const;
 
 	/** Whether compute graphs should be split at the output of this node. Useful for reading back runtime statistics or diagnostic info before continuing. */
-	virtual bool SplitGraphAtOutput() const { return false; }
+	PCG_API virtual bool SplitGraphAtOutput() const { return false; }
 
 	/** Mark a pin as being internal to the kernel graph. This means it is not on the CPU/GPU boundary. */
 	void AddInternalPin(FName InPinLabel) { InternalPinLabels.Add(InPinLabel); }
@@ -150,41 +150,41 @@ public:
 	bool IsPinInternal(FName InPinLabel) const { return InternalPinLabels.Contains(InPinLabel); }
 
 	/** Create a data interface for the given output pin. */
-	virtual UPCGComputeDataInterface* CreateOutputPinDataInterface(const PCGComputeHelpers::FCreateDataInterfaceParams& InParams) const;
+	PCG_API virtual UPCGComputeDataInterface* CreateOutputPinDataInterface(const PCGComputeHelpers::FCreateDataInterfaceParams& InParams) const;
 #endif
 
 	/** Compute a description of data that will be output from pin InOutputPinLabel. */
-	virtual TSharedPtr<const FPCGDataCollectionDesc> ComputeOutputBindingDataDesc(FName InOutputPinLabel, UPCGDataBinding* InBinding) const PURE_VIRTUAL(UPCGComputeKernel::ComputeOutputBindingDataDesc, return nullptr;);
+	PCG_API virtual TSharedPtr<const FPCGDataCollectionDesc> ComputeOutputBindingDataDesc(FName InOutputPinLabel, UPCGDataBinding* InBinding) const PURE_VIRTUAL(UPCGComputeKernel::ComputeOutputBindingDataDesc, return nullptr;);
 
 	/** Compute how many threads should be dispatched to execute this node on the GPU. */
-	virtual int ComputeThreadCount(const UPCGDataBinding* Binding) const PURE_VIRTUAL(UPCGComputeKernel::ComputeThreadCount, return 0;);
+	PCG_API virtual int ComputeThreadCount(const UPCGDataBinding* Binding) const PURE_VIRTUAL(UPCGComputeKernel::ComputeThreadCount, return 0;);
 
 	/** Get any data labels that are used statically by this node. */
-	virtual void GetDataLabels(FName InPinLabel, TArray<FString>& OutDataLabels) const {}
+	PCG_API virtual void GetDataLabels(FName InPinLabel, TArray<FString>& OutDataLabels) const {}
 
 	/** Initialize all buffer data to 0. This is not free so should only be used when kernel execution requires 0-initialized data, such as for counters. */
-	virtual bool DoesOutputPinRequireZeroInitialization(FName InOutputPinLabel) const { return false; }
+	PCG_API virtual bool DoesOutputPinRequireZeroInitialization(FName InOutputPinLabel) const { return false; }
 
 	/** Add any strings emitted by this node that are known statically at compile time. */
-	virtual void AddStaticCreatedStrings(TArray<FString>& InOutStringTable) const {}
+	PCG_API virtual void AddStaticCreatedStrings(TArray<FString>& InOutStringTable) const {}
 
 	/** Get all the attributes read or written by this node for which we know the name and type statically. In cases that only the
 	* attribute name used by the node is known (example: user specifies SM Spawner instance data attributes by name only, not type), the attribute
 	* is omitted from this list and must be resolved at execution time in the data provider.
 	*/
-	virtual void GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const {}
+	PCG_API virtual void GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const {}
 
 	/** Get multiplier to be applied to the dispatched thread count. */
-	virtual uint32 GetThreadCountMultiplier() const { return 1u; }
+	PCG_API virtual uint32 GetThreadCountMultiplier() const { return 1u; }
 
 	/** Multiplier to be applied to the element count of each output data. */
-	virtual uint32 GetElementCountMultiplier(FName InOutputPinLabel) const { return 1u; }
+	PCG_API virtual uint32 GetElementCountMultiplier(FName InOutputPinLabel) const { return 1u; }
 
 	/** Helper to compute data descriptions when data is entirely determined by pin properties. */
 	void ComputeDataDescFromPinProperties(const FPCGPinPropertiesGPU& OutputPinProps, const TArrayView<const FPCGPinProperties>& InInputPinProps, UPCGDataBinding* InBinding, TSharedPtr<FPCGDataCollectionDesc> OutPinDesc) const;
 
-	virtual void GetInputPins(TArray<FPCGPinProperties>& OutPins) const {}
-	virtual void GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const {}
+	PCG_API virtual void GetInputPins(TArray<FPCGPinProperties>& OutPins) const {}
+	PCG_API virtual void GetOutputPins(TArray<FPCGPinPropertiesGPU>& OutPins) const {}
 
 	/** Return the concatenation of GetInputPins() and GetOverridableParamPins(). */
 	void GetInputPinsAndOverridablePins(TArray<FPCGPinProperties>& OutPins) const;
@@ -202,15 +202,15 @@ public:
 	virtual bool ShouldRepeatDispatch() const { return !!(PCGKernelFlags & EPCGComputeKernelFlags::RepeatDispatchForProfiling); }
 #endif
 
-	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	PCG_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 protected:
 #if WITH_EDITOR
 	/** Implement to do any additional initialization specific to your kernel. */
-	virtual void InitializeInternal() {}
+	PCG_API virtual void InitializeInternal() {}
 
 	/** Performs validation on compile time information (e.g. Node, Settings, etc.). Caches validation errors/warnings. */
-	virtual bool PerformStaticValidation();
+	PCG_API virtual bool PerformStaticValidation();
 
 	/** Do any validation of the PCG node. Returns true if node is valid and GPU execution can proceed. */
 	bool ValidatePCGNode(TArray<FPCGKernelLogEntry>& OutLogEntries) const;

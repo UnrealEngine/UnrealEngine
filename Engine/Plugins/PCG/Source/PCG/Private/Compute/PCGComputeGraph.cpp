@@ -18,11 +18,6 @@
 
 #define PCG_DATA_DESCRIPTION_LOGGING 0
 
-uint32 GetTypeHash(const FPCGKernelPin& In)
-{
-	return HashCombine(GetTypeHash(In.KernelIndex), GetTypeHash(In.PinLabel), GetTypeHash(In.bIsInput));
-}
-
 static FPCGCompilerDiagnostic ProcessCompilationMessage(const FComputeKernelCompileMessage& InMessage)
 {
 	FPCGCompilerDiagnostic Diagnostic;
