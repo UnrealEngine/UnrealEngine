@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NavigationToolMiscUtils.h"
+#include "EngineAnalytics.h"
 #include "INavigationTool.h"
 #include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
@@ -20,6 +21,15 @@ namespace UE::SequenceNavigator
 {
 
 using namespace Sequencer;
+
+void RecordUsageAnalytics(const FString& InParamName, const FString& InParamValue)
+{
+	if (FEngineAnalytics::IsAvailable())
+	{
+		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.SequenceNavigator")
+			, InParamName, InParamValue);
+	}
+}
 
 FSourceControlStatePtr FindSourceControlState(UPackage* const InPackage)
 {
@@ -114,6 +124,8 @@ void FocusSequence(const INavigationTool& InTool
 			Sequencer->SelectSection(SubSection);
 		}
 	}
+
+	RecordUsageAnalytics(TEXT("FocusItemInSequencer"), TEXT("SubSection"));
 }
 
 void FocusSequence(const INavigationTool& InTool
@@ -141,6 +153,8 @@ void FocusSequence(const INavigationTool& InTool
 			}
 		}
 	}
+
+	RecordUsageAnalytics(TEXT("FocusItemInSequencer"), TEXT("Track"));
 }
 
 void FocusSequence(const INavigationTool& InTool
@@ -164,6 +178,8 @@ void FocusSequence(const INavigationTool& InTool
 			}
 		}
 	}
+
+	RecordUsageAnalytics(TEXT("FocusItemInSequencer"), TEXT("ObjectBinding"));
 }
 
 void SelectSequencerBindingTrack(const ISequencer& InSequencer, const FGuid& InObjectId)
