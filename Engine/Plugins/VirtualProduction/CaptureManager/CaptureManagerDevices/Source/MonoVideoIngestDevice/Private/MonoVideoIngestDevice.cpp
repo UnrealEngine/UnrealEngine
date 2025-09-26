@@ -281,32 +281,18 @@ TOptional<FTakeMetadata> UMonoVideoIngestDevice::ReadTake(const FString& InCurre
 	{
 		TUniquePtr<IVideoReader> VideoReader = VideoReaderResult.StealValue();
 		Video.FrameRate = static_cast<float>(VideoReader->GetFrameRate().AsDecimal());
-		TValueOrError<TUniquePtr<UE::CaptureManager::FMediaTextureSample>, FText> TextureSampleResult = VideoReader->Next();
-		if (TextureSampleResult.HasValue())
-		{
-			FVideoDeviceThumbnailExtractor ThumbnailExtractor;
-			UE::CaptureManager::FMediaTextureSample* Sample = TextureSampleResult.GetValue().Get();
-
-			if (Sample)
-			{
-				TArray<FColor> ThumbnailRawColorData = ThumbnailExtractor.ExtractThumbnail(Sample);
-
-				if (ThumbnailRawColorData.Num() > 0)
-				{
-					FTakeThumbnailData::FRawImage RawImage;
-					RawImage.DecompressedImageData = MoveTemp(ThumbnailRawColorData);
-					RawImage.Width = Sample->Dimensions.X;
-					RawImage.Height = Sample->Dimensions.Y;
-					RawImage.Format = ERawImageFormat::BGRA8;
-
-					TakeMetadata.Thumbnail = MoveTemp(RawImage);
-				}
-			}
-		}
 	}
 	else
 	{
 		UE_LOG(LogVideoLiveLinkDevice, Warning, TEXT("Failed to determine the frame rate for the video file %s. Consider enabling Third Party Encoder in Capture Manager settings."), *InCurrentTakeFile);
+	}
+
+	FVideoDeviceThumbnailExtractor ThumbnailExtractor;
+	TOptional<FTakeThumbnailData::FRawImage> RawImageOpt = ThumbnailExtractor.ExtractThumbnail(InCurrentTakeFile);
+
+	if (RawImageOpt.IsSet())
+	{
+		TakeMetadata.Thumbnail = MoveTemp(RawImageOpt.GetValue());
 	}
 
 	Video.Name = MoveTemp(Name);
