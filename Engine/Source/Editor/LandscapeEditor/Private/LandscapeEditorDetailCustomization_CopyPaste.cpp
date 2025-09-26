@@ -7,7 +7,8 @@
 #include "SlateOptMacros.h"
 #include "Widgets/Input/SButton.h"
 #include "LandscapeEditorObject.h"
-
+#include "LandscapeEdMode.h"
+#include "LandscapeGizmoActiveActor.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "IDetailGroup.h"
@@ -196,16 +197,16 @@ void FLandscapeEditorDetailCustomization_CopyPaste::CustomizeDetails(IDetailLayo
 						{
 							CurrentGuessedDimension = *InItem.Get();
 							
-							TArray<FString> SeperatedValues;
-							CurrentGuessedDimension.ParseIntoArray(SeperatedValues, TEXT(" "));
+							TArray<FString> SeparatedValues;
+							CurrentGuessedDimension.ParseIntoArray(SeparatedValues, TEXT(" "));
 
-							check(SeperatedValues.Num() == 3); // it should contain Number1 x Number2
+							check(SeparatedValues.Num() == 3); // it should contain Number1 x Number2
 
-							int32 FirstNumber = FCString::Atoi(*SeperatedValues[0]);
-							int32 SecondNumber = FCString::Atoi(*SeperatedValues[2]);
+							int32 FirstNumber = FCString::Atoi(*SeparatedValues[0]);
+							int32 SecondNumber = FCString::Atoi(*SeparatedValues[2]);
 
 							FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-							if (LandscapeEdMode != NULL)
+							if (LandscapeEdMode != nullptr)
 							{
 								LandscapeEdMode->UISettings->GizmoImportSize.X = FirstNumber;
 								LandscapeEdMode->UISettings->GizmoImportSize.Y = SecondNumber;
@@ -246,7 +247,7 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 FReply FLandscapeEditorDetailCustomization_CopyPaste::OnCopyToGizmoButtonClicked()
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode != NULL)
+	if (LandscapeEdMode != nullptr)
 	{
 		LandscapeEdMode->CopyDataToGizmo();
 	}
@@ -257,7 +258,7 @@ FReply FLandscapeEditorDetailCustomization_CopyPaste::OnCopyToGizmoButtonClicked
 FReply FLandscapeEditorDetailCustomization_CopyPaste::OnFitGizmoToSelectionButtonClicked()
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode != NULL)
+	if (LandscapeEdMode != nullptr)
 	{
 		ALandscapeGizmoActiveActor* Gizmo = LandscapeEdMode->UISettings->CurrentGizmoActor.Get();
 		if (Gizmo && Gizmo->TargetLandscapeInfo)
@@ -274,7 +275,7 @@ FReply FLandscapeEditorDetailCustomization_CopyPaste::OnFitGizmoToSelectionButto
 FReply FLandscapeEditorDetailCustomization_CopyPaste::OnFitHeightsToGizmoButtonClicked()
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode != NULL)
+	if (LandscapeEdMode != nullptr)
 	{
 		ALandscapeGizmoActiveActor* Gizmo = LandscapeEdMode->UISettings->CurrentGizmoActor.Get();
 		if (Gizmo && Gizmo->TargetLandscapeInfo)
@@ -291,7 +292,7 @@ FReply FLandscapeEditorDetailCustomization_CopyPaste::OnFitHeightsToGizmoButtonC
 FReply FLandscapeEditorDetailCustomization_CopyPaste::OnClearGizmoDataButtonClicked()
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode != NULL)
+	if (LandscapeEdMode != nullptr)
 	{
 		ALandscapeGizmoActiveActor* Gizmo = LandscapeEdMode->UISettings->CurrentGizmoActor.Get();
 		if (Gizmo && Gizmo->TargetLandscapeInfo)
@@ -306,11 +307,11 @@ FReply FLandscapeEditorDetailCustomization_CopyPaste::OnClearGizmoDataButtonClic
 FReply FLandscapeEditorDetailCustomization_CopyPaste::OnGizmoHeightmapFilenameButtonClicked(TSharedRef<IPropertyHandle> HeightmapPropertyHandle)
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode != NULL)
+	if (LandscapeEdMode != nullptr)
 	{
 		// Prompt the user for the Filenames
 		IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
-		if (DesktopPlatform != NULL)
+		if (DesktopPlatform != nullptr)
 		{
 			TArray<FString> OpenFilenames;
 			bool bOpened = DesktopPlatform->OpenFileDialog(
@@ -346,7 +347,7 @@ FReply FLandscapeEditorDetailCustomization_CopyPaste::OnGizmoHeightmapFilenameBu
 bool FLandscapeEditorDetailCustomization_CopyPaste::GetGizmoImportButtonIsEnabled() const
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode != NULL)
+	if (LandscapeEdMode != nullptr)
 	{
 		if (!LandscapeEdMode->UISettings->GizmoHeightmapFilenameString.IsEmpty() && LandscapeEdMode->UISettings->GizmoImportSize != FIntPoint(0, 0))
 		{
@@ -360,7 +361,7 @@ bool FLandscapeEditorDetailCustomization_CopyPaste::GetGizmoImportButtonIsEnable
 bool FLandscapeEditorDetailCustomization_CopyPaste::GetGizmoGuessSizeButtonIsEnabled() const
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode != NULL)
+	if (LandscapeEdMode != nullptr)
 	{
 		if (!LandscapeEdMode->UISettings->GizmoHeightmapFilenameString.IsEmpty())
 		{
@@ -375,7 +376,7 @@ void FLandscapeEditorDetailCustomization_CopyPaste::GenerateGuessDimensionList()
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 
-	if (LandscapeEdMode != NULL)
+	if (LandscapeEdMode != nullptr)
 	{
 		check(!LandscapeEdMode->UISettings->GizmoHeightmapFilenameString.IsEmpty());
 
@@ -460,7 +461,7 @@ void FLandscapeEditorDetailCustomization_CopyPaste::GenerateGuessDimensionList()
 FReply FLandscapeEditorDetailCustomization_CopyPaste::OnGizmoImportButtonClicked()
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode != NULL)
+	if (LandscapeEdMode != nullptr)
 	{
 		ALandscapeGizmoActiveActor* Gizmo = LandscapeEdMode->UISettings->CurrentGizmoActor.Get();
 		if (Gizmo)
@@ -516,7 +517,7 @@ FReply FLandscapeEditorDetailCustomization_CopyPaste::OnGizmoImportButtonClicked
 				}
 			}
 
-			Gizmo->Import(LandscapeEdMode->UISettings->GizmoImportSize.X, LandscapeEdMode->UISettings->GizmoImportSize.Y, (uint16*)Data.GetData(), LayerInfos, LayerDataPtrs.Num() ? LayerDataPtrs.GetData() : NULL);
+			Gizmo->Import(LandscapeEdMode->UISettings->GizmoImportSize.X, LandscapeEdMode->UISettings->GizmoImportSize.Y, (uint16*)Data.GetData(), LayerInfos, LayerDataPtrs.Num() ? LayerDataPtrs.GetData() : nullptr);
 
 			// Make sure gizmo actor is selected
 			GEditor->SelectNone(false, true);
@@ -530,7 +531,7 @@ FReply FLandscapeEditorDetailCustomization_CopyPaste::OnGizmoImportButtonClicked
 FReply FLandscapeEditorDetailCustomization_CopyPaste::OnGizmoExportButtonClicked()
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
-	if (LandscapeEdMode != NULL)
+	if (LandscapeEdMode != nullptr)
 	{
 		ALandscapeGizmoActiveActor* Gizmo = LandscapeEdMode->UISettings->CurrentGizmoActor.Get();
 		if (Gizmo && Gizmo->TargetLandscapeInfo && Gizmo->SelectedData.Num())
@@ -669,7 +670,7 @@ FReply FLandscapeEditorStructCustomization_FGizmoImportLayer::OnGizmoImportLayer
 
 	// Prompt the user for the Filenames
 	IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
-	if (DesktopPlatform != NULL)
+	if (DesktopPlatform != nullptr)
 	{
 		TArray<FString> OpenFilenames;
 		bool bOpened = DesktopPlatform->OpenFileDialog(
