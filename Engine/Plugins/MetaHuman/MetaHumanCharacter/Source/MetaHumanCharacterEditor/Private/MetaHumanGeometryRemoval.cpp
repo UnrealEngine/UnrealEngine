@@ -94,6 +94,7 @@ bool TryCombineHiddenFaceMaps(TConstArrayView<FHiddenFaceMapImage> SourceMaps, F
 
 			OutShrinkDistance = 0.0f;
 			if (SourceMap.Settings.MaxShrinkDistance > 0.0f
+				&& SourceMap.Settings.MinKeepValue > SourceMap.Settings.MaxCullValue
 				&& bOutKeepGeometry
 				&& SelectedValue < SourceMap.Settings.MinKeepValue)
 			{
@@ -191,18 +192,18 @@ bool TryConvertHiddenFaceMapTexturesToImages(TConstArrayView<FHiddenFaceMapTextu
 			continue;
 		}
 		
-		FHiddenFaceMapImage& Image = OutImages.AddDefaulted_GetRef();
+		FHiddenFaceMapImage& DestinationMap = OutImages.AddDefaulted_GetRef();
 
-		if (!SourceMap.Texture->Source.GetMipImage(Image.Image, 0)
-			|| Image.Image.GetNumPixels() == 0)
+		if (!SourceMap.Texture->Source.GetMipImage(DestinationMap.Image, 0)
+			|| DestinationMap.Image.GetNumPixels() == 0)
 		{
 			OutFailureReason = FText::Format(LOCTEXT("FailedToGetMipData", "Failed to get mip data from hidden face map {0}"), FText::FromString(SourceMap.Texture->GetPathName()));
 
 			return false;
 		}
 
-		Image.DebugName = SourceMap.Texture->GetPathName();
-		Image.Settings = SourceMap.Settings;
+		DestinationMap.DebugName = SourceMap.Texture->GetPathName();
+		DestinationMap.Settings = SourceMap.Settings;
 	}
 
 	return true;
