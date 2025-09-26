@@ -29,20 +29,7 @@ void UCompositePassBase::SetEnabled(bool bInEnabled)
 #if WITH_EDITOR
 bool UCompositePassBase::CanEditChange(const FProperty* InProperty) const
 {
-	bool bIsEditable = Super::CanEditChange(InProperty);
-
-	if (bIsEditable && InProperty)
-	{
-		const FName PropertyName = InProperty->GetFName();
-
-		// Always return true for enabled toggle
-		if (PropertyName != GET_MEMBER_NAME_CHECKED(ThisClass, bIsEnabled))
-		{
-			bIsEditable = bIsEnabled;
-		}
-	}
-
-	return bIsEditable;
+	return Super::CanEditChange(InProperty);
 }
 #endif //WITH_EDITOR
 
