@@ -571,7 +571,7 @@ bool FInstancedStruct::FindInnerPropertyInstance(FName PropertyName, const FProp
 	
 	for (const FProperty* Prop : TFieldRange<FProperty>(ScriptStruct))
 	{
-		if( Prop->GetFName() == PropertyName )
+		if( Prop->GetAuthoredName() == PropertyName )
 		{
 			OutProp = Prop;
 			OutData = StructMemory;
