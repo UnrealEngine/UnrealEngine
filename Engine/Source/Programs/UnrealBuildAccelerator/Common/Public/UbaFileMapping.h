@@ -69,7 +69,7 @@ namespace uba
 		MappedView MapView(FileMappingHandle handle, u64 offset, u64 size, const tchar* hint, bool isIndependent = false);
 		MappedView MapViewWrite(FileMappingHandle handle, u64 offset, u64 size, const tchar* hint, bool isIndependent = false);
 		MappedView MapView(const StringView& str, u64 size, const tchar* hint);
-		void UnmapView(MappedView view, const tchar* hint, u64 newSize = InvalidValue);
+		void UnmapView(MappedView view, const tchar* hint, u64 newSize = InvalidValue, bool allowDeferredUnmap = true);
 		
 		void GetSizeAndCount(FileMappingType type, u64& outSize, u32& outCount);
 		FileMappingHandle GetPersistentHandle(u32 index) { return m_storage[MappedView_Persistent].files[index].handle; }

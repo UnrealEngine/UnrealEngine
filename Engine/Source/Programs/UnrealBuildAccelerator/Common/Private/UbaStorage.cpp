@@ -96,6 +96,7 @@ namespace uba
 		table.GetValueAsBool(storeCompressed, TC("StoreCompressed"));
 		table.GetValueAsU32(fileEntryTableWipeThreshold, TC("FileEntryTableWipeThreshold"));
 		table.GetValueAsU32(maxParallelCopyOrLink, TC("MaxParallelCopyOrLink"));
+		table.GetValueAsBool(dropIndependentMappingsOnCopy, TC("DropIndependentMappingsOnCopy"));
 
 		const tchar* compressor;
 		if (table.GetValueAsString(compressor, TC("Compressor")))
@@ -882,6 +883,7 @@ namespace uba
 		m_asyncUnmapViewOfFile = info.asyncUnmapViewOfFile;
 		m_allowDeleteVerified = info.allowDeleteVerified;
 		m_writeToDisk = info.writeToDisk;
+		m_dropIndependentMappingsOnCopy = info.dropIndependentMappingsOnCopy;
 		if (!m_writeToDisk)
 			m_casCapacityBytes = 0;
 
@@ -2094,6 +2096,7 @@ namespace uba
 			}
 			casEntry.verified = true;
 			casEntry.exists = false;
+			casEntry.dropped = false;
 			entryLock.Leave();
 	
 			CasEntryDeleted(casEntry, sizeDeleted);
@@ -2153,8 +2156,8 @@ namespace uba
 		bool testCompressed = !writeCompressed;
 		while (true)
 		{
-			CasEntry* casEntry = nullptr;
-			if (!HasCasFile(actualKey, &casEntry))
+			CasEntry* casEntryPtr = nullptr;
+			if (!HasCasFile(actualKey, &casEntryPtr))
 			{
 				if (!testCompressed)
 					return m_logger.Error(TC("[CopyOrLink] Trying to copy cas %s to %s but can't find neither compressed or uncompressed version"), CasKeyString(actualKey).str, destination);
@@ -2164,9 +2167,10 @@ namespace uba
 				continue;
 			}
 
-			SCOPED_READ_LOCK(casEntry->lock, casEntryLock);
-			UBA_ASSERT(casEntry->verified);
-			UBA_ASSERT(casEntry->exists);
+			CasEntry& casEntry = *casEntryPtr;
+			SCOPED_READ_LOCK(casEntry.lock, casEntryLock);
+			UBA_ASSERT(casEntry.verified);
+			UBA_ASSERT(casEntry.exists);
 
 			if (IsCompressed(actualKey))
 			{
@@ -2181,10 +2185,10 @@ namespace uba
 				StringBuffer<512> casFile;
 				u64 decompressedSize;
 
-				if (casEntry->mappingHandle.IsValid())
+				if (casEntry.mappingHandle.IsValid())
 				{
 					casFile.Append(CasKeyString(actualKey).str);
-					mappedView = m_casDataBuffer.MapView(casEntry->mappingHandle, casEntry->mappingOffset, casEntry->mappingSize, casFile.data, casEntry->mappingIsIndependent);
+					mappedView = m_casDataBuffer.MapView(casEntry.mappingHandle, casEntry.mappingOffset, casEntry.mappingSize, casFile.data, casEntry.mappingIsIndependent);
 					compressedData = mappedView.memory;
 					if (!compressedData)
 						return m_logger.Error(TC("[CopyOrLink] Failed to map view of mapping %s (%s)"), casFile.data, LastErrorToText().data);
@@ -2204,7 +2208,7 @@ namespace uba
 						return m_logger.Error(TC("[CopyOrLink] Failed to read first 8 bytes from compressed file %s (%s)"), casFile.data, LastErrorToText().data);
 				}
 
-				bool writeDirectlyToFile = casEntry->mappingHandle.IsValid() && false; // Experiment to try to fix bottlenecks on cloud
+				bool writeDirectlyToFile = casEntry.mappingHandle.IsValid() && false; // Experiment to try to fix bottlenecks on cloud
 				bool useNoBuffering = writeDirectlyToFile && false; // Experiment to try to fix bottlenecks on cloud
 
 				u32 writeFlags = useNoBuffering ? FILE_FLAG_NO_BUFFERING : 0;
@@ -2314,15 +2318,23 @@ namespace uba
 					fileEntry.size = sizeOnDisk;
 					fileEntry.verified = true;
 				}
+
+				if (m_dropIndependentMappingsOnCopy && casEntry.mappingIsIndependent && casEntry.mappingHandle.IsValid())
+				{
+					mapViewGuard.Execute();
+					casEntryLock.Leave();
+					DropCasFile(casKey, true, destination);
+				}
+
 				return true;
 			}
 
-			if (casEntry->mappingHandle.IsValid())
+			if (casEntry.mappingHandle.IsValid())
 			{
 				SCOPED_FUTEX(fileEntry.lock, entryLock);
 				fileEntry.verified = false;
 
-				MappedView mappedView = m_casDataBuffer.MapView(casEntry->mappingHandle, casEntry->mappingOffset, casEntry->mappingSize, TC(""));
+				MappedView mappedView = m_casDataBuffer.MapView(casEntry.mappingHandle, casEntry.mappingOffset, casEntry.mappingSize, TC(""));
 				auto mapViewGuard = MakeGuard([&](){ m_casDataBuffer.UnmapView(mappedView, destination); });
 
 				FileAccessor destinationFile(m_logger, destination);

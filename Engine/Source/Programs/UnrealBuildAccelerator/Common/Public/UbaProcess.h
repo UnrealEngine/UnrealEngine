@@ -176,8 +176,12 @@ namespace uba
 		ProcessStats m_processStats;
 		KernelStats m_kernelStats;
 
+		struct UsedFileMapping
+		{
+			bool closeAfterWritten;
+		};
 		Futex m_usedFileMappingsLock;
-		UnorderedSet<StringKey> m_usedFileMappings;
+		UnorderedMap<StringKey, UsedFileMapping> m_usedFileMappings;
 
 		Thread m_messageThread;
 

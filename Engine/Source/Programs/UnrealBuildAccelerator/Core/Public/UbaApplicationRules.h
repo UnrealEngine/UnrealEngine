@@ -185,6 +185,14 @@ namespace uba
 			return false;
 		}
 
+		// Return true if process should be allowed to close file mappings of files after used.
+		// For example, when linker is done with obj files they are likely never used again so we can unmap them.
+		// .. but if we have both .lib and .dll creation we might end up unmap just to remap obj files (and if they are compressed that means decompressing twice)
+		virtual bool CloseFileMappingAfterUse(StringView fileName) const
+		{
+			return false;
+		}
+
 		u32 index = ~0u;
 	};
 

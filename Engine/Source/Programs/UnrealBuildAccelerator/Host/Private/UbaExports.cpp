@@ -89,20 +89,23 @@ namespace uba
 
 	Config& GetConfig(const tchar* fileName = nullptr)
 	{
-		static Config config;
-		if (config.IsLoaded())
-			return config;
 		LoggerWithWriter logger(g_nullLogWriter);
-		StringBuffer<> temp;
+
 		if (!fileName || !*fileName)
 		{
+			static Config config;
+			if (config.IsLoaded())
+				return config;
+			StringBuffer<> temp;
 			GetDirectoryOfCurrentModule(logger, temp);
 			temp.EnsureEndsWithSlash().Append(TCV("UbaHost.toml"));
-			fileName = temp.data;
+			config.LoadFromFile(logger, temp.data);
+			return config;
 		}
 
-		config.LoadFromFile(logger, fileName);
-		return config;
+		auto config = new Config();
+		config->LoadFromFile(logger, fileName);
+		return *config;
 	}
 
 	struct ExportsDowngradedLogger : public LoggerWithWriter
@@ -336,6 +339,12 @@ extern "C"
 		return StorageServer_InternalCreate(info);
 	}
 
+	void StorageServer_PreloadCasTable(uba::StorageServer* storageServer)
+	{
+		if (!storageServer->IsCasTableLoaded())
+			storageServer->LoadCasTable();
+	}
+
 	void StorageServer_Destroy(uba::StorageServer* storageServer)
 	{
 		delete storageServer;
@@ -498,9 +507,9 @@ extern "C"
 	{
 		return server->RegisterVirtualFile(filename, sourceFile, sourceOffset, sourceSize);
 	}
-	bool SessionServer_CreateVirtualFile(uba::SessionServer* server, const uba::tchar* filename, const void* memory, uba::u64 memorySize)
+	bool SessionServer_CreateVirtualFile(uba::SessionServer* server, const uba::tchar* filename, const void* memory, uba::u64 memorySize, bool transient)
 	{
-		return server->CreateVirtualFile(filename, memory, memorySize);
+		return server->CreateVirtualFile(filename, memory, memorySize, transient);
 	}
 	bool SessionServer_DeleteVirtualFile(uba::SessionServer* server, const uba::tchar* filename)
 	{
