@@ -37,8 +37,6 @@
 #include "Cloud/MetaHumanTDSUtils.h"
 #include "Cloud/MetaHumanCloudServicesSettings.h"
 
-extern UNREALED_API UEditorEngine* GEditor;
-
 DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanCharacterEditorTests, Log, All)
 
 
@@ -54,7 +52,16 @@ struct FScopedTestWorld
 		WorldContext.SetCurrentWorld(World);
 
 		World->CreatePhysicsScene(nullptr);
-		World->InitializeNewWorld();
+
+		World->InitializeNewWorld(UWorld::InitializationValues()
+			.RequiresHitProxies(false)
+			.ShouldSimulatePhysics(false)
+			.EnableTraceCollision(false)
+			.CreateNavigation(false)
+			.CreateAISystem(false)
+			.AllowAudioPlayback(false)
+			.SetTransactional(false)
+			.CreatePhysicsScene(true));
 
 		FURL URL;
 		World->InitializeActorsForPlay(URL);
@@ -320,6 +327,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterEditorTest, "MetaHumanCreato
 
 bool FMetaHumanCharacterEditorTest::RunTest(const FString& InParams)
 {
+	// Create a transient world where we can spawn an actor
+	FScopedTestWorld TestWorld;
+	UTEST_NOT_NULL_EXPR(TestWorld.World);
+
 	// Get archetypes and validate
 	// Call this first as it forces garbage collection
 	USkeletalMesh* FaceArchetypeMesh = UMetaHumanCharacterEditorSubsystem::GetFaceArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman);
@@ -327,15 +338,14 @@ bool FMetaHumanCharacterEditorTest::RunTest(const FString& InParams)
 	
 	USkeletalMesh* BodyArchetypeMesh = UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman);
 	UTEST_NOT_NULL_EXPR(BodyArchetypeMesh);
-	
+
 	UMetaHumanCharacter* Character = NewObject<UMetaHumanCharacter>(GetTransientPackage());
 	UTEST_FALSE_EXPR(Character->IsCharacterValid());
 	UTEST_TRUE("Initial FaceStateData is empty", Character->GetFaceStateData().GetSize() == 0);
 	UTEST_TRUE("Initial BodyStateData is empty", Character->GetBodyStateData().GetSize() == 0);
 	UTEST_TRUE("MetaHuman Character Synthesized Face Textures are empty for new Character", Character->SynthesizedFaceTextures.IsEmpty());
 
-	UTEST_NOT_NULL_EXPR(GEditor);
-	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	UTEST_NOT_NULL_EXPR(MetaHumanCharacterSubsystem);
 
 	MetaHumanCharacterSubsystem->InitializeMetaHumanCharacter(Character);
@@ -350,10 +360,6 @@ bool FMetaHumanCharacterEditorTest::RunTest(const FString& InParams)
 		// In particular for handling lifetime issues with the titan texture synthesis static array of allocations
 		MetaHumanCharacterSubsystem->RemoveObjectToEdit(Character);
 	};
-
-	// Create a transient world where we can spawn an actor
-	FScopedTestWorld TestWorld;
-	UTEST_NOT_NULL_EXPR(TestWorld.World);
 	
 	// Check the CreateMetaHumanCharacterEditorActor expectations
 	FText FailureReason;
@@ -415,6 +421,10 @@ bool FMetHumanCharacterOpenAndClose::RunTest(const FString& InParams)
 
 	// Autorigging needs to run at least once in an editor session before attempting any texture service requests
 	{
+		// Do TDS authentication, if requested
+		TUniquePtr<UE::MetaHuman::TDSUtils::FScopedExchangeCodeHandler> ScopedExchangeHandler = MakeTDSScopedExchangeCodeHandler();
+		UTEST_TRUE("Exchange code succesfully generated", !ScopedExchangeHandler.IsValid() || ScopedExchangeHandler->HasExchangeCode());
+
 		// AR may throw errors but we are not tracking them as part of this test, only need to kick off the request
 		bSuppressLogErrors = true;
 		Subsystem->RequestAutoRigging(Char1, FMetaHumanCharacterAutoRiggingRequestParams
@@ -905,6 +915,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterAutoRigServiceTest, "MetaHum
 
 bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 {
+	// Create a transient world where we can spawn an actor
+	FScopedTestWorld TestWorld;
+	UTEST_NOT_NULL_EXPR(TestWorld.World);
+
 	// Get archetype and validate
 	// Call this first as it forces garbage collection
 	USkeletalMesh* FaceArchetypeMesh = UMetaHumanCharacterEditorSubsystem::GetFaceArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman);
@@ -924,8 +938,7 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 	UTEST_FALSE_EXPR(Character->IsCharacterValid());
 	UTEST_TRUE("Initial FaceStateData is empty", Character->GetFaceStateData().GetSize() == 0);
 
-	UTEST_NOT_NULL_EXPR(GEditor);
-	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	UTEST_NOT_NULL_EXPR(MetaHumanCharacterSubsystem);
 
 	MetaHumanCharacterSubsystem->InitializeMetaHumanCharacter(Character);
@@ -938,10 +951,6 @@ bool FMetaHumanCharacterAutoRigServiceTest::RunTest(const FString& InParams)
 		// In particular for handling lifetime issues with the titan texture synthesis static array of allocations
 		MetaHumanCharacterSubsystem->RemoveObjectToEdit(Character);
 	};
-	
-	// Create a transient world where we can spawn an actor
-	FScopedTestWorld TestWorld;
-	UTEST_NOT_NULL_EXPR(TestWorld.World);
 
 	// Spawn the editor actor
 	FText FailureReason;
@@ -1044,6 +1053,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMetaHumanCharacterUpdateBodyRigTest, "MetaHuma
 
 bool FMetaHumanCharacterUpdateBodyRigTest::RunTest(const FString& InParams)
 {
+	// Create a transient world where we can spawn an actor
+	FScopedTestWorld TestWorld;
+	UTEST_NOT_NULL_EXPR(TestWorld.World);
+
 	// Check body archetype
 	USkeletalMesh* BodyArchetypeMesh = UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHumanCharacterTemplateType::MetaHuman);
 	UTEST_NOT_NULL_EXPR(BodyArchetypeMesh);
@@ -1083,8 +1096,6 @@ bool FMetaHumanCharacterUpdateBodyRigTest::RunTest(const FString& InParams)
 	UTEST_TRUE_EXPR(MetaHumanCharacterSubsystem->TryGetMetaHumanCharacterEditorActorClass(Character, EditorActorClass, FailureReason));
 	UTEST_NOT_NULL_EXPR(EditorActorClass.Get());
 
-	FScopedTestWorld TestWorld;
-	UTEST_NOT_NULL_EXPR(TestWorld.World);
 	TScriptInterface<IMetaHumanCharacterEditorActorInterface> CharacterActor = MetaHumanCharacterSubsystem->CreateMetaHumanCharacterEditorActor(Character, TestWorld.World);
 	UTEST_NOT_NULL_EXPR(CharacterActor.GetObject());
 	UTEST_NOT_SAME_PTR("MetaHuman Character Actor Body Skeletal Mesh", CharacterActor->GetBodyComponent()->GetSkeletalMeshAsset(), BodyArchetypeMesh);
@@ -1146,8 +1157,7 @@ bool FMetaHumanCharacterDuplicationTest::RunTest(const FString& InParams)
 	UTEST_TRUE("Initial FaceStateData is empty", Character->GetFaceStateData().GetSize() == 0);
 	UTEST_TRUE("Initial BodyStateData is empty", Character->GetBodyStateData().GetSize() == 0);
 
-	UTEST_NOT_NULL_EXPR(GEditor);
-	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	UTEST_NOT_NULL_EXPR(MetaHumanCharacterSubsystem);
 
 	MetaHumanCharacterSubsystem->InitializeMetaHumanCharacter(Character);
@@ -1222,7 +1232,6 @@ bool FMetaHumanInitializeFromPresetTest::RunTest(const FString& InParams)
 	UTEST_FALSE_EXPR(Character->IsCharacterValid());
 	UTEST_TRUE("Initial FaceStateData is empty", Character->GetFaceStateData().GetSize() == 0);
 
-	UTEST_NOT_NULL_EXPR(GEditor);
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	UTEST_NOT_NULL_EXPR(MetaHumanCharacterSubsystem);
 
