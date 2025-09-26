@@ -5285,7 +5285,7 @@ struct TBaseStructure : TBaseStructureBase<T>
 };
 
 template <typename T>
-struct TBaseStructure<const T> : TBaseStructureBase<T>
+struct TBaseStructure<const T> : TBaseStructure<T>
 {
 };
 
