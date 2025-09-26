@@ -2044,7 +2044,14 @@ bool UMaterial::SetMaterialUsage(bool &bNeedsRecompile, EMaterialUsage Usage, UM
 	{
 		// For materials which do not have their bUsedWith____ correctly set the DefaultMaterial<type> should be used in game
 		// Leaving this GIsEditor ensures that in game on PC will not look different than on the Consoles as we will not be compiling shaders on the fly
-		if( GIsEditor && !FApp::IsGame() && bAutomaticallySetUsageInEditor )
+		// 
+		// Using FApp::IsGame is not enough, during UWorld::SendAllEndOfFrameUpdates() it returns false even it PIE is running.
+		// Ideally, FApp::IsGame should be revisited, but to avoid causing regressions, we also check IsPlayingSessionInEditor.
+		bool bIsGame = FApp::IsGame();
+#if WITH_EDITOR
+		bIsGame = bIsGame || (GEditor && GEditor->IsPlayingSessionInEditor());
+#endif
+		if( GIsEditor && !bIsGame && bAutomaticallySetUsageInEditor )
 		{
 			check(IsInGameThread());
 			//Do not warn the user during automation testing
