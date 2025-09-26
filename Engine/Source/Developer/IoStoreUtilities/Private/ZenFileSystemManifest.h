@@ -9,6 +9,7 @@
 #include "CoreTypes.h"
 #include "IO/IoDispatcher.h"
 #include "Misc/Optional.h"
+#include "Serialization/PackageWriter.h"
 
 class ITargetPlatform;
 class FArchive;
@@ -32,7 +33,10 @@ public:
 	 * present in the manifest. Files in the manifest do not contain any payload data, so no update is necessary
 	 * for Entries that already exist. Returns the number of new entries.
 	 */
-	int32 Generate();
+	int32 Generate(const FString& MetadataDirectoryPath,
+		const TOptional<ICookedPackageWriter::FReferencedPluginsInfo>& ReferencedPlugins
+			= TOptional<ICookedPackageWriter::FReferencedPluginsInfo>(),
+		bool bMultiProductBuild = false);
 
 	const FZenFileSystemManifestEntry& CreateManifestEntry(const FString& Filename);
 	

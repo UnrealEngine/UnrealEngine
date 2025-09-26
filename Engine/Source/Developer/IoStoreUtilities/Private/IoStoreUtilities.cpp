@@ -9011,7 +9011,7 @@ int32 GenerateZenFileSystemManifest(ITargetPlatform* TargetPlatform)
 	const FString ResolvedMetadataPath = MetadataPathSandbox.Replace(TEXT("[Platform]"), *PlatformString);
 
 	FZenFileSystemManifest ZenFileSystemManifest(*TargetPlatform, ResolvedRootPath);
-	ZenFileSystemManifest.Generate();
+	ZenFileSystemManifest.Generate(ResolvedMetadataPath);
 	ZenFileSystemManifest.Save(*FPaths::Combine(ResolvedMetadataPath, TEXT("zenfs.manifest")));
 	return 0;
 }

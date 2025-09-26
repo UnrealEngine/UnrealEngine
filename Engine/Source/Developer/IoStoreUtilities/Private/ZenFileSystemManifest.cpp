@@ -84,7 +84,8 @@ public:
 class FManifestGenerator
 {
 public:
-	FManifestGenerator(FZenFileSystemManifest& InManifest);
+	FManifestGenerator(FZenFileSystemManifest& InManifest,
+		const TOptional<ICookedPackageWriter::FReferencedPluginsInfo>& InReferencedPlugins);
 
 	/** FPaths::RootDir, the root of the UnrealEngine tree, parent directory of EngineDir. */
 	const FString& GetUnrealEngineRootDir() const;
@@ -171,6 +172,12 @@ public:
 	/** Return bSSLCertificatesWillStage from network settings for the cook's targetplatform, false by default. */
 	bool IsSSLCertificatesWillStage();
 
+	/** Return true if the manifest should gather files from the Engine. This can be false during DLC cooks. */
+	bool IsIncludeEngine();
+
+	/** Return true if the manifest should gather files from the Project. This can be false during DLC cooks. */
+	bool IsIncludeProject();
+
 private:
 	void PopulatePlatformDirectoryNames();
 
@@ -179,6 +186,7 @@ private:
 
 private:
 	FZenFileSystemManifest& Manifest;
+	const TOptional<ICookedPackageWriter::FReferencedPluginsInfo>& ReferencedPlugins;
 	IPlatformFile& PlatformFile;
 	FString UnrealEngineRootDir;
 	FString EngineDir;
@@ -209,7 +217,8 @@ FZenFileSystemManifest::FZenFileSystemManifest(const ITargetPlatform& InTargetPl
 #endif
 }
 
-int32 FZenFileSystemManifest::Generate()
+int32 FZenFileSystemManifest::Generate(const FString& MetadataDirectoryPath,
+	const TOptional<ICookedPackageWriter::FReferencedPluginsInfo>& ReferencedPlugins, bool bMultiProductBuild)
 {
 	using namespace UE::ZenFileSystemManifest;
 
@@ -218,7 +227,7 @@ int32 FZenFileSystemManifest::Generate()
 	const UProjectPackagingSettings* const PackagingSettings = GetDefault<UProjectPackagingSettings>();
 	const int32 PreviousEntryCount = NumEntries();
 
-	FManifestGenerator Generator(*this);
+	FManifestGenerator Generator(*this, ReferencedPlugins);
 
 	Generator.GetBaseFilter()
 		.ExcludeDirectoryLeafName(TEXT("Binaries"))
@@ -239,12 +248,28 @@ int32 FZenFileSystemManifest::Generate()
 	FFileFilter CookedMetadataFilter = FFileFilter()
 		.ExcludeDirectoryLeafName(TEXT("ShaderLibrarySource"))
 		.ExcludeExtension(TEXT("manifest"));
-	Generator.AddFilesFromDirectory(TEXT("/{project}/Metadata"), Generator.GetCookedMetadataDir(), true,
-		&CookedMetadataFilter);
+	if (!bMultiProductBuild)
+	{
+		Generator.AddFilesFromDirectory(TEXT("/{project}"), Generator.GetCookedProjectDir(), MetadataDirectoryPath,
+			true, &CookedMetadataFilter);
+	}
+	else
+	{
+		// Temporary workaround: Do not collect the Plugin Metadata directory for MultiProductBuild; collect the
+		// project's MetaData directory (which does not exist but we look for it anyway to match legacy beahvior).
+		// We skip collecting the Plugin Metadatadirectory because those files are later moved by the
+		// MultiProductBuild scripts into the project's metadata directory, so collecting them would add references
+		// to files that will eventually not exist.
+		Generator.AddFilesFromDirectory(TEXT("/{project}/Metadata"), Generator.GetCookedMetadataDir(), true,
+			&CookedMetadataFilter);
+	}
 
-	FFileFilter ProjectSourceFilter = FFileFilter()
-		.IncludeExtension(TEXT("uproject"));
-	Generator.AddFilesFromDirectory(TEXT("/{project}"), Generator.GetProjectDir(), false, &ProjectSourceFilter);
+	if (Generator.IsIncludeProject())
+	{
+		FFileFilter ProjectSourceFilter = FFileFilter()
+			.IncludeExtension(TEXT("uproject"));
+		Generator.AddFilesFromDirectory(TEXT("/{project}"), Generator.GetProjectDir(), false, &ProjectSourceFilter);
+	}
 	
 	FFileFilter ConfigFilter = FFileFilter()
 		.IncludeExtension(TEXT("ini"));
@@ -288,30 +313,35 @@ int32 FZenFileSystemManifest::Generate()
 		}
 	}
 
-	FString InternationalizationPresetPath = Generator.GetInternationalizationPresetPath();
-	const TCHAR* ICUDataVersion = TEXT("icudt64l"); // TODO: Could this go into datadriven platform info? But it's basically always this.
-	Generator.AddFilesFromDirectory(
-		FPaths::Combine(TEXT("/{engine}"),
-			TEXT("Content"), TEXT("Internationalization"), ICUDataVersion),
-		FPaths::Combine(Generator.GetEngineDir(),
-			TEXT("Content"), TEXT("Internationalization"), InternationalizationPresetPath, ICUDataVersion),
-		true /* bRecursive */);
-	
+	if (Generator.IsIncludeEngine())
+	{
+		FString InternationalizationPresetPath = Generator.GetInternationalizationPresetPath();
+		const TCHAR* ICUDataVersion = TEXT("icudt64l"); // TODO: Could this go into datadriven platform info? But it's basically always this.
+		Generator.AddFilesFromDirectory(
+			FPaths::Combine(TEXT("/{engine}"),
+				TEXT("Content"), TEXT("Internationalization"), ICUDataVersion),
+			FPaths::Combine(Generator.GetEngineDir(),
+				TEXT("Content"), TEXT("Internationalization"), InternationalizationPresetPath, ICUDataVersion),
+			true /* bRecursive */);
+	}
 	Generator.AddFilesFromExtensionDirectories(TEXT("Content/Localization"), &LocalizationFilter);
 
-	if (Generator.IsSSLCertificatesWillStage())
+	if (Generator.IsIncludeEngine() || Generator.IsIncludeProject())
 	{
-		if (!Generator.TryAddSingleRelpath(TEXT("/{project}"), Generator.GetProjectDir(),
-			FPaths::Combine(TEXT("Content"), TEXT("Certificates"), TEXT("cacert.pem"))))
+		if (Generator.IsSSLCertificatesWillStage())
 		{
-			Generator.TryAddSingleRelpath(TEXT("/{engine}"), Generator.GetEngineDir(),
-				FPaths::Combine(TEXT("Content"), TEXT("Certificates"), TEXT("ThirdParty"), TEXT("cacert.pem")));
-		}
+			if (!Generator.TryAddSingleRelpath(TEXT("/{project}"), Generator.GetProjectDir(),
+				FPaths::Combine(TEXT("Content"), TEXT("Certificates"), TEXT("cacert.pem"))))
+			{
+				Generator.TryAddSingleRelpath(TEXT("/{engine}"), Generator.GetEngineDir(),
+					FPaths::Combine(TEXT("Content"), TEXT("Certificates"), TEXT("ThirdParty"), TEXT("cacert.pem")));
+			}
 
-		FFileFilter CertificateFilter = FFileFilter()
-			.IncludeExtension(TEXT("pem"));
-		Generator.AddFilesFromDirectory(TEXT("/{project}/Certificates"),
-			FPaths::Combine(Generator.GetProjectDir(), TEXT("Certificates")), true, &CertificateFilter);
+			FFileFilter CertificateFilter = FFileFilter()
+				.IncludeExtension(TEXT("pem"));
+			Generator.AddFilesFromDirectory(TEXT("/{project}/Certificates"),
+				FPaths::Combine(Generator.GetProjectDir(), TEXT("Certificates")), true, &CertificateFilter);
+		}
 	}
 
 	FFileFilter ContentFilter = FFileFilter()
@@ -319,42 +349,57 @@ int32 FZenFileSystemManifest::Generate()
 		.ExcludeExtension(TEXT("ubulk"))
 		.ExcludeExtension(TEXT("uexp"))
 		.ExcludeExtension(TEXT("umap"));
-	Generator.AddFilesFromDirectory(TEXT("/{engine}/Content/Slate"),
-		FPaths::Combine(Generator.GetEngineDir(), TEXT("Content"), TEXT("Slate")),
-		true, &ContentFilter);
-	Generator.AddFilesFromDirectory(TEXT("/{project}/Content/Slate"),
-		FPaths::Combine(Generator.GetProjectDir(), TEXT("Content"), TEXT("Slate")),
-		true, &ContentFilter);
-	Generator.AddFilesFromDirectory(TEXT("/{engine}/Content/Movies"),
-		FPaths::Combine(Generator.GetEngineDir(), TEXT("Content"), TEXT("Movies")),
-		true, &ContentFilter);
-	Generator.AddFilesFromDirectory(TEXT("/{project}/Content/Movies"),
-		FPaths::Combine(Generator.GetProjectDir(), TEXT("Content"), TEXT("Movies")),
-		true, &ContentFilter);
+	if (Generator.IsIncludeEngine())
+	{
+		Generator.AddFilesFromDirectory(TEXT("/{engine}/Content/Slate"),
+			FPaths::Combine(Generator.GetEngineDir(), TEXT("Content"), TEXT("Slate")),
+			true, &ContentFilter);
+		Generator.AddFilesFromDirectory(TEXT("/{engine}/Content/Movies"),
+			FPaths::Combine(Generator.GetEngineDir(), TEXT("Content"), TEXT("Movies")),
+			true, &ContentFilter);
+	}
+	if (Generator.IsIncludeProject())
+	{
+		Generator.AddFilesFromDirectory(TEXT("/{project}/Content/Slate"),
+			FPaths::Combine(Generator.GetProjectDir(), TEXT("Content"), TEXT("Slate")),
+			true, &ContentFilter);
+		Generator.AddFilesFromDirectory(TEXT("/{project}/Content/Movies"),
+			FPaths::Combine(Generator.GetProjectDir(), TEXT("Content"), TEXT("Movies")),
+			true, &ContentFilter);
+	}
 	
-	FFileFilter OoodleDictionaryFilter = FFileFilter()
-		.IncludeExtension(TEXT("udic"));
-	Generator.AddFilesFromDirectory(TEXT("/{project}/Content/Oodle"),
-		FPaths::Combine(Generator.GetProjectDir(), TEXT("Content"), TEXT("Oodle")),
-		false, &OoodleDictionaryFilter);
+	if (Generator.IsIncludeProject())
+	{
+		FFileFilter OoodleDictionaryFilter = FFileFilter()
+			.IncludeExtension(TEXT("udic"));
+		Generator.AddFilesFromDirectory(TEXT("/{project}/Content/Oodle"),
+			FPaths::Combine(Generator.GetProjectDir(), TEXT("Content"), TEXT("Oodle")),
+			false, &OoodleDictionaryFilter);
+	}
 
 	FFileFilter ShaderCacheFilter = FFileFilter()
 		.IncludeExtension(TEXT("ushadercache"))
 		.IncludeExtension(TEXT("upipelinecache"));
-	Generator.AddFilesFromDirectory(TEXT("/{project}/Content"),
-		FPaths::Combine(Generator.GetProjectDir(), TEXT("Content")),
-		false, &ShaderCacheFilter);
-	Generator.AddFilesFromDirectory(FPaths::Combine(TEXT("/{project}"), TEXT("Content"), TEXT("PipelineCaches"), TargetPlatform.IniPlatformName()),
-		FPaths::Combine(Generator.GetProjectDir(), TEXT("Content"), TEXT("PipelineCaches"), TargetPlatform.IniPlatformName()),
-		false, &ShaderCacheFilter);
-
-	for (const FDirectoryPath& AdditionalFolderToStage : PackagingSettings->DirectoriesToAlwaysStageAsUFS)
+	if (Generator.IsIncludeProject())
 	{
-		Generator.TryAddFilesFromFlexDirectory(AdditionalFolderToStage.Path, true, &ContentFilter);
+		Generator.AddFilesFromDirectory(TEXT("/{project}/Content"),
+			FPaths::Combine(Generator.GetProjectDir(), TEXT("Content")),
+			false, &ShaderCacheFilter);
+		Generator.AddFilesFromDirectory(FPaths::Combine(TEXT("/{project}"), TEXT("Content"), TEXT("PipelineCaches"), TargetPlatform.IniPlatformName()),
+			FPaths::Combine(Generator.GetProjectDir(), TEXT("Content"), TEXT("PipelineCaches"), TargetPlatform.IniPlatformName()),
+			false, &ShaderCacheFilter);
 	}
-	for (const FDirectoryPath& AdditionalFolderToStage : PackagingSettings->DirectoriesToAlwaysStageAsUFSServer)
+
+	if (Generator.IsIncludeProject())
 	{
-		Generator.TryAddFilesFromFlexDirectory(AdditionalFolderToStage.Path, true, &ContentFilter);
+		for (const FDirectoryPath& AdditionalFolderToStage : PackagingSettings->DirectoriesToAlwaysStageAsUFS)
+		{
+			Generator.TryAddFilesFromFlexDirectory(AdditionalFolderToStage.Path, true, &ContentFilter);
+		}
+		for (const FDirectoryPath& AdditionalFolderToStage : PackagingSettings->DirectoriesToAlwaysStageAsUFSServer)
+		{
+			Generator.TryAddFilesFromFlexDirectory(AdditionalFolderToStage.Path, true, &ContentFilter);
+		}
 	}
 
 	const int32 CurrentEntryCount = NumEntries();
@@ -480,8 +525,10 @@ bool FZenFileSystemManifest::Save(const TCHAR* Filename)
 namespace UE::ZenFileSystemManifest
 {
 
-FManifestGenerator::FManifestGenerator(FZenFileSystemManifest& InManifest)
+FManifestGenerator::FManifestGenerator(FZenFileSystemManifest& InManifest,
+	const TOptional<ICookedPackageWriter::FReferencedPluginsInfo>& InReferencedPlugins)
 	: Manifest(InManifest)
+	, ReferencedPlugins(InReferencedPlugins)
 	, PlatformFile(FPlatformFileManager::Get().GetPlatformFile())
 {
 	UnrealEngineRootDir = FPaths::RootDir();
@@ -629,32 +676,38 @@ bool FManifestGenerator::TryAddFilesFromFlexDirectory(const FString& FullOrProje
 void FManifestGenerator::AddFilesFromExtensionDirectories(const TCHAR* ExtensionSubDir, FFileFilter* AdditionalFilter)
 {
 	TArray<FString> ExtensionDirs;
-	GetExtensionDirs(ExtensionDirs, *EngineDir, ExtensionSubDir, PlatformDirectoryNames);
-	for (const FString& LocalDir : ExtensionDirs)
+	if (IsIncludeEngine())
 	{
-		if (!LocalDir.StartsWith(EngineDir))
+		GetExtensionDirs(ExtensionDirs, *EngineDir, ExtensionSubDir, PlatformDirectoryNames);
+		for (const FString& LocalDir : ExtensionDirs)
 		{
-			UE_LOG(LogZenFileSystemManifest, Warning,
-				TEXT("GetExtensionDirs on root directory '%s' unexpectedly returned folder '%s' that is not a subdirectory of the root directory."),
-				*EngineDir, *LocalDir);
-			continue;
+			if (!LocalDir.StartsWith(EngineDir))
+			{
+				UE_LOG(LogZenFileSystemManifest, Warning,
+					TEXT("GetExtensionDirs on root directory '%s' unexpectedly returned folder '%s' that is not a subdirectory of the root directory."),
+					*EngineDir, *LocalDir);
+				continue;
+			}
+			FString ClientDir = FPaths::Combine(TEXT("/{engine}"), LocalDir.RightChop(EngineDir.Len()));
+			AddFilesFromDirectory(ClientDir, LocalDir, true, AdditionalFilter);
 		}
-		FString ClientDir = FPaths::Combine(TEXT("/{engine}"), LocalDir.RightChop(EngineDir.Len()));
-		AddFilesFromDirectory(ClientDir, LocalDir, true, AdditionalFilter);
 	}
-	ExtensionDirs.Reset();
-	GetExtensionDirs(ExtensionDirs, *ProjectDir, ExtensionSubDir, PlatformDirectoryNames);
-	for (const FString& LocalDir : ExtensionDirs)
+	if (IsIncludeProject())
 	{
-		if (!LocalDir.StartsWith(ProjectDir))
+		ExtensionDirs.Reset();
+		GetExtensionDirs(ExtensionDirs, *ProjectDir, ExtensionSubDir, PlatformDirectoryNames);
+		for (const FString& LocalDir : ExtensionDirs)
 		{
-			UE_LOG(LogZenFileSystemManifest, Warning,
-				TEXT("GetExtensionDirs on root directory '%s' unexpectedly returned folder '%s' that is not a subdirectory of the root directory."),
-				*ProjectDir, *LocalDir);
-			continue;
+			if (!LocalDir.StartsWith(ProjectDir))
+			{
+				UE_LOG(LogZenFileSystemManifest, Warning,
+					TEXT("GetExtensionDirs on root directory '%s' unexpectedly returned folder '%s' that is not a subdirectory of the root directory."),
+					*ProjectDir, *LocalDir);
+				continue;
+			}
+			FString ClientDir = FPaths::Combine(TEXT("/{project}"), LocalDir.RightChop(ProjectDir.Len()));
+			AddFilesFromDirectory(ClientDir, LocalDir, true, AdditionalFilter);
 		}
-		FString ClientDir = FPaths::Combine(TEXT("/{project}"), LocalDir.RightChop(ProjectDir.Len()));
-		AddFilesFromDirectory(ClientDir, LocalDir, true, AdditionalFilter);
 	}
 };
 
@@ -702,19 +755,56 @@ TArray<TSharedRef<IPlugin>> FManifestGenerator::GetApplicablePlugins()
 			const FString& PluginName = Plugin->GetName();
 			if (bSkipDisabledPlugins && !Plugin->IsEnabled())
 			{
-				UE_LOG(LogZenFileSystemManifest, Verbose, TEXT("Plugin '%s' disabled, skipping"), *PluginName);
+				UE_LOG(LogZenFileSystemManifest, Verbose, TEXT("Skipping plugin '%s' because it is disabled."), *PluginName);
 				return true;
 			}
 			const FPluginDescriptor& Descriptor = Plugin->GetDescriptor();
 			if (!Descriptor.SupportsTargetPlatform(UBTPlatformString))
 			{
-				UE_LOG(LogZenFileSystemManifest, Verbose, TEXT("Plugin '%s' not supported on platform '%s', skipping"),
+				UE_LOG(LogZenFileSystemManifest, Verbose, TEXT("Skipping plugin '%s' because it is not supported on platform '%s'."),
 					*PluginName, *Manifest.TargetPlatform.PlatformName());
 				for (const FString& SupportedTargetPlatform : Descriptor.SupportedTargetPlatforms)
 				{
-					UE_LOG(LogZenFileSystemManifest, Verbose, TEXT("       '%s' supports platform '%s'"), *PluginName, *SupportedTargetPlatform);
+					UE_LOG(LogZenFileSystemManifest, Verbose, TEXT("       '%s' supports platform '%s'"),
+						*PluginName, *SupportedTargetPlatform);
 				}
 				return true;
+			}
+
+			if (ReferencedPlugins.IsSet())
+			{
+				// Skip adding files to the manifest that are under plugins that were not cooked in the current BuildLayer.
+
+				if (!Plugin->CanContainContent())
+				{
+					// Code-only plugins would not be found by looking for cooked packages, so do not filter them out based
+					// on their presence in the ReferencedPlugins. Instead, add all code-only plugins from game or engine that
+					// are enabled on the target, but only if we are cooking game or engine.
+					if (Plugin->GetLoadedFrom() == EPluginLoadedFrom::Engine && !ReferencedPlugins->bReferencesEngine)
+					{
+						UE_LOG(LogZenFileSystemManifest, Verbose,
+							TEXT("Skipping plugin '%s' because it is a code-only Engine plugin, and we did not cook /Engine."),
+							*PluginName);
+						return true;
+					}
+					if (Plugin->GetLoadedFrom() == EPluginLoadedFrom::Project && !ReferencedPlugins->bReferencesGame)
+					{
+						UE_LOG(LogZenFileSystemManifest, Verbose,
+							TEXT("Skipping plugin '%s' because it is a code-only Project plugin, and we did not cook /Game."),
+							*PluginName);
+						return true;
+					}
+				}
+				else
+				{
+					if (!ReferencedPlugins->ReferencedPlugins.Contains(Plugin->GetName()))
+					{
+						UE_LOG(LogZenFileSystemManifest, Verbose,
+							TEXT("Skipping plugin '%s' because we did not cook any content from it."),
+							*PluginName);
+						return true;
+					}
+				}
 			}
 
 			return false;
@@ -806,6 +896,25 @@ bool FManifestGenerator::IsSSLCertificatesWillStage()
 		GConfig->GetBool(TEXT("/Script/Engine.NetworkSettings"), TEXT("n.VerifyPeer"), bSSLCertificatesWillStage, GEngineIni);
 	}
 	return bSSLCertificatesWillStage;
+}
+
+bool FManifestGenerator::IsIncludeEngine()
+{
+	if (!ReferencedPlugins.IsSet())
+	{
+		return true;
+	}
+
+	return ReferencedPlugins->bReferencesEngine;
+}
+
+bool FManifestGenerator::IsIncludeProject()
+{
+	if (!ReferencedPlugins.IsSet())
+	{
+		return true;
+	}
+	return ReferencedPlugins->bReferencesGame;
 }
 
 void FManifestGenerator::PopulatePlatformDirectoryNames()
