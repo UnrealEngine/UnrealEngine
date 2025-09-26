@@ -14,7 +14,6 @@
 #include "InterchangeTextureNode.h"
 #include "Misc/Paths.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
-#include "Engine/EngineTypes.h"
 
 #define LOCTEXT_NAMESPACE "InterchangeFbxMaterial"
 
@@ -27,7 +26,6 @@ namespace UE
 			UInterchangeMaterialInstanceNode* FFbxMaterial::CreateMaterialInstanceNode(UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeUID, const FString& NodeName)
 			{
 				UInterchangeMaterialInstanceNode* MaterialInstanceNode = NewObject<UInterchangeMaterialInstanceNode>(&NodeContainer);
-				MaterialInstanceNode->SetCustomParent(TEXT("/InterchangeAssets/Materials/FBXLegacyPhongSurfaceMaterial.FBXLegacyPhongSurfaceMaterial"));
 				NodeContainer.SetupNode(MaterialInstanceNode, NodeUID, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
 
 				return MaterialInstanceNode;
@@ -131,7 +129,7 @@ namespace UE
 					if (DataType == eFbxDouble || DataType == eFbxFloat || DataType == eFbxInt)
 					{
 						const float PropertyValue = Property.Get<float>() * Factor;
-						MaterialInstanceNode->AddScalarParameterValue(InputAttributeKey, bInverse ? 1.f - PropertyValue : PropertyValue);
+						MaterialInstanceNode->AddFloatAttribute(InputAttributeKey, bInverse ? 1.f - PropertyValue : PropertyValue);
 					}
 					else if (DataType == eFbxDouble3 || DataType == eFbxDouble4)
 					{
@@ -241,6 +239,9 @@ namespace UE
 
 				bool bHasInput = false;
 
+				// By default we create a Phong material, depending later of the different input hooked we'll change it
+				FString ParentMaterial{ TEXT("/InterchangeAssets/Materials/PhongSurfaceMaterial.PhongSurfaceMaterial") };
+
 				// Diffuse
 				{
 					const float Factor = GetFactor(FbxSurfaceMaterial::sDiffuseFactor);
@@ -295,25 +296,16 @@ namespace UE
 
 						if (MaterialProperty.GetSrcObjectCount<FbxFileTexture>() > 0)
 						{
+							ParentMaterial = TEXT("/InterchangeAssets/Materials/PhongSurfaceTranslucentMaterial.PhongSurfaceTranslucentMaterial");
 							TVariant<FLinearColor, float> DefaultValue;
 							DefaultValue.Set<float>(0.f); // Opaque
 							FName InputName = Phong::Parameters::Opacity;
-							FString HasOpacity{ TEXT("bHasOpacity") };
-							EBlendMode BlendMode = EBlendMode::BLEND_Translucent;
-
 							// The texture is hooked to the OpacityMask when transparency is with a texture
 							if (MaterialProperty.Get<FbxDouble>() == 0.)
 							{
-								InputName = Phong::Parameters::OpacityMask;
-								BlendMode = EBlendMode::BLEND_Masked;
-								MaterialInstanceNode->AddStaticSwitchParameterValue(TEXT("bHasOpacityMaskMap"), true);
-								HasOpacity += TEXT("Mask");
+								InputName = Phong::Parameters::OpacityMask;								
+								ParentMaterial = TEXT("/InterchangeAssets/Materials/PhongSurfaceMaskMaterial.PhongSurfaceMaskMaterial");
 							}
-
-							HasOpacity += TEXT("Map");
-							MaterialInstanceNode->AddStaticSwitchParameterValue(HasOpacity, true);
-							MaterialInstanceNode->SetCustomBlendMode(BlendMode);
-							
 							bHasInput |= ConvertPropertyToMaterialInstanceNode(NodeContainer, MaterialInstanceNode, MaterialProperty, Factor, InputName, DefaultValue, true);
 						}
 						else
@@ -321,7 +313,7 @@ namespace UE
 							const float OpacityScalar = 1.f - Factor;
 							if (OpacityScalar < 1.f)
 							{
-								MaterialInstanceNode->SetCustomBlendMode(EBlendMode::BLEND_Translucent);
+								ParentMaterial = TEXT("/InterchangeAssets/Materials/PhongSurfaceTranslucentMaterial.PhongSurfaceTranslucentMaterial");
 								MaterialInstanceNode->AddScalarParameterValue(Phong::Parameters::Opacity.ToString(), OpacityScalar);
 							}
 						}
@@ -342,22 +334,19 @@ namespace UE
 
 				//Shininess
 				{
-					FBXSDK_NAMESPACE::FbxProperty ShininessProperty = SurfaceMaterial->FindProperty(FbxSurfaceMaterial::sShininess);
-					if (ShininessProperty.IsValid())
-					{
-						TVariant<FLinearColor, float> DefaultValue;
-						DefaultValue.Set<float>(20.f);
-						if (ShininessProperty.GetSrcObjectCount<FBXSDK_NAMESPACE::FbxTexture>() > 0)
-						{
-							MaterialInstanceNode->AddStaticSwitchParameterValue(TEXT("bHasShininessMap"), true);
-						}
-
-						bIsPhong |= ConnectInput(Phong::Parameters::Shininess, FbxSurfaceMaterial::sShininess, 1.f, DefaultValue, false);
-						bHasInput |= bIsPhong;
-					}
+					const float Factor = GetFactor(FbxSurfaceMaterial::sShininess);
+					TVariant<FLinearColor, float> DefaultValue;
+					DefaultValue.Set<float>(20.f);
+					bIsPhong |= ConnectInput(Phong::Parameters::Shininess, FbxSurfaceMaterial::sShininess, Factor, DefaultValue, false);
+					bHasInput |= bIsPhong;
 				}
 
-				MaterialInstanceNode->AddStaticSwitchParameterValue(TEXT("bIsPhong"), bIsPhong);
+				if (!bIsPhong)
+				{
+					ParentMaterial = TEXT("/InterchangeAssets/Materials/LambertSurfaceMaterial.LambertSurfaceMaterial");
+				}
+
+				MaterialInstanceNode->SetCustomParent(ParentMaterial);
 
 				// If no valid property found, create a material anyway
 				TArray<FString> InputNames;

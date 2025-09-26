@@ -486,16 +486,6 @@ bool UInterchangeMaterialInstanceFactoryNode::SetCustomParent(const FString& Att
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(Parent, FString);
 }
 
-bool UInterchangeMaterialInstanceFactoryNode::GetCustomBlendMode(TEnumAsByte<EBlendMode>& AttributeValue) const
-{
-	IMPLEMENT_NODE_ATTRIBUTE_GETTER(BlendMode, TEnumAsByte<EBlendMode>);
-}
-
-bool UInterchangeMaterialInstanceFactoryNode::SetCustomBlendMode(TEnumAsByte<EBlendMode> AttributeValue, bool bAddApplyDelegate)
-{
-	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(BlendMode, TEnumAsByte<EBlendMode>);
-}
-
 FString UInterchangeMaterialReferenceFactoryNode::GetTypeName() const
 {
 	const FString TypeName = TEXT("MaterialReferenceFactoryNode");

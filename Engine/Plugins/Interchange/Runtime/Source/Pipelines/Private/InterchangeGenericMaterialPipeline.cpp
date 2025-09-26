@@ -1012,11 +1012,6 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 		const UClass* MaterialClass = (EditorUtilities && EditorUtilities->IsRuntimeOrPIE()) ? UMaterialInstanceDynamic::StaticClass() : UMaterialInstanceConstant::StaticClass();
 		MaterialFactoryNode->SetCustomInstanceClassName(MaterialClass->GetPathName());
 
-		if (EBlendMode BlendMode; MaterialNode->GetCustomBlendMode(reinterpret_cast<int&>(BlendMode)))
-		{
-			MaterialFactoryNode->SetCustomBlendMode(BlendMode);
-		}
-
 		UE::Interchange::InterchangeGenericMaterialPipeline::Private::AddSpecularProfileToFactoryNode(MaterialNode, MaterialFactoryNode, BaseNodeContainer);
 
 		TArray<FString> Inputs;

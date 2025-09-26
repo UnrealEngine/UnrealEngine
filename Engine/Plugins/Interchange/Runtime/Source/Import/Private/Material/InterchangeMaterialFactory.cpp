@@ -798,16 +798,6 @@ namespace UE::Interchange::MaterialFactory::Internal
 			}
 		}
 	}
-
-	void OverrideBlendMode(UMaterialInstance& MaterialInstance, const UInterchangeMaterialInstanceFactoryNode& FactoryNode)
-	{
-		if (TEnumAsByte<EBlendMode> BlendMode; FactoryNode.GetCustomBlendMode(BlendMode))
-		{
-			MaterialInstance.BasePropertyOverrides.bOverride_BlendMode = true;
-			MaterialInstance.BasePropertyOverrides.BlendMode = BlendMode;
-			MaterialInstance.BlendMode = BlendMode;
-		}
-	}
 }
 
 namespace UE::Interchange::Materials::HashUtils
@@ -2004,8 +1994,6 @@ void UInterchangeMaterialFactory::SetupMaterialInstance(UMaterialInstance& Mater
 			}
 		}
 	}
-
-	OverrideBlendMode(MaterialInstance, FactoryNode);
 }
 
 void UInterchangeMaterialFactory::SetupReimportedMaterialInstance(UMaterialInstance& MaterialInstance, const UInterchangeBaseNodeContainer& NodeContainer, const UInterchangeMaterialInstanceFactoryNode& FactoryNode, const UInterchangeMaterialInstanceFactoryNode& PreviousFactoryNode)
@@ -2109,8 +2097,6 @@ void UInterchangeMaterialFactory::SetupReimportedMaterialInstance(UMaterialInsta
 			break;
 		}
 	}
-
-	OverrideBlendMode(MaterialInstance, FactoryNode);
 }
 
 UClass* UInterchangeMaterialFunctionFactory::GetFactoryClass() const

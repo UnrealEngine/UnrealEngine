@@ -88,13 +88,3 @@ bool UInterchangeMaterialInstanceNode::GetStaticSwitchParameterValue(const FStri
 {
 	return GetBooleanAttribute(UInterchangeShaderPortsAPI::MakeInputValueKey(ParameterName), AttributeValue);
 }
-
-bool UInterchangeMaterialInstanceNode::GetCustomBlendMode(int& AttributeValue) const
-{
-	IMPLEMENT_NODE_ATTRIBUTE_GETTER(BlendMode, int);
-}
-
-bool UInterchangeMaterialInstanceNode::SetCustomBlendMode(int AttributeValue)
-{
-	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(BlendMode, int);
-}
