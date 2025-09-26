@@ -11,7 +11,7 @@ class UTexture2D;
 namespace UE::MetaHuman::GeometryRemoval
 {
 	/** Settings that specify how the pixel values in a hidden face map should be interpreted. */
-	USTRUCT()
+	USTRUCT(BlueprintType)
 	struct FHiddenFaceMapSettings
 	{
 		GENERATED_BODY()
@@ -51,7 +51,7 @@ namespace UE::MetaHuman::GeometryRemoval
 	};
 
 	/** A hidden face map texture and the settings to use when applying it */
-	USTRUCT()
+	USTRUCT(BlueprintType)
 	struct FHiddenFaceMapTexture
 	{
 		GENERATED_BODY()

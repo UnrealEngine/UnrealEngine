@@ -57,8 +57,8 @@ public:
 	UE::MetaHuman::GeometryRemoval::FHiddenFaceMapTexture HeadHiddenFaceMapTexture;
 
 	/**
-	 * This hidden face map works in the same way as the HeadHiddenFaceMap, except it's applied to
-	 * the body mesh.
+	 * This hidden face map works in the same way as the HeadHiddenFaceMapTexture, except it's
+	 * applied to the body mesh.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Outfit")
 	UE::MetaHuman::GeometryRemoval::FHiddenFaceMapTexture BodyHiddenFaceMapTexture;
