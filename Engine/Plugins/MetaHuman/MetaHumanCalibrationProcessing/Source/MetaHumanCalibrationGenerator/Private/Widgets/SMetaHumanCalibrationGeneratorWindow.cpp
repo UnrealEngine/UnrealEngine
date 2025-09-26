@@ -443,6 +443,28 @@ void SMetaHumanCalibrationGeneratorWindow::SaveConfig()
 
 void SMetaHumanCalibrationGeneratorWindow::RunCalibration()
 {
+	if (State->Options->SelectedFrames.IsEmpty())
+	{
+		FTextBuilder TextBuilder;
+		TextBuilder.AppendLine(LOCTEXT("RunCalibration_NoFramesWarning", "No frames are currently selected for the calibration process."));
+		TextBuilder.AppendLine();
+		TextBuilder.AppendLine(LOCTEXT("RunCalibration_Question", "Do you want to run the Automatic Frame Selection?"));
+
+		EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgCategory::Warning,
+														   EAppMsgType::YesNo,
+														   TextBuilder.ToText(),
+														   LOCTEXT("RunCalibration_WarningTitle", "No frames selected"));
+		if (Result == EAppReturnType::Yes)
+		{
+			RunAutomaticFrameSelection();
+		}
+	}
+
+	if (State->Options->SelectedFrames.IsEmpty())
+	{
+		return;
+	}
+
 	AsyncTask(ENamedThreads::AnyThread,
 			  [this]()
 			  {
