@@ -236,6 +236,40 @@ namespace UE::Chaos::ClothAsset
 						ViewModeName == Dataflow::FDataflowConstruction2DViewMode::Name);
 			}
 
+			virtual bool CanRenderFromState(const UE::Dataflow::FGraphRenderingState& State) const override
+			{
+				if (State.GetRenderOutputs().Num())
+				{
+					const FManagedArrayCollection Default;
+					const FName PrimaryOutput = State.GetRenderOutputs()[0];
+					FManagedArrayCollection Collection = State.GetValue<FManagedArrayCollection>(PrimaryOutput, Default);
+					const TSharedRef<const FManagedArrayCollection> ClothCollection = MakeShared<FManagedArrayCollection>(MoveTemp(Collection));
+					const FCollectionClothConstFacade ClothFacade(ClothCollection);
+					if (ClothFacade.IsValid())
+					{
+						const FName& ViewModeName = State.GetViewMode().GetName();
+						const bool bHasSimData = ClothFacade.HasValidSimulationData();
+						const bool bHasRenderData = ClothFacade.HasValidRenderData();
+
+						if (bHasSimData && (ViewModeName == FCloth2DSimViewMode::Name || ViewModeName == Dataflow::FDataflowConstruction2DViewMode::Name))
+						{
+							return true;
+						}
+						if (bHasSimData && (ViewModeName == FCloth3DSimViewMode::Name || ViewModeName == Dataflow::FDataflowConstruction3DViewMode::Name))
+						{
+							return true;
+						}
+						if (bHasRenderData && (ViewModeName == FClothRenderViewMode::Name || ViewModeName == Dataflow::FDataflowConstruction3DViewMode::Name))
+						{
+							return true;
+						}
+
+						return false;
+					}
+				}
+				return CanRender(State.GetViewMode());
+			}
+
 			virtual void Render(GeometryCollection::Facades::FRenderingFacade& RenderCollection, const UE::Dataflow::FGraphRenderingState& State) override
 			{
 				if (State.GetRenderOutputs().Num())
@@ -259,13 +293,18 @@ namespace UE::Chaos::ClothAsset
 					TArray<TArray<FVector2f>> UVs;
 					TArray<int32> RenderMaterialIDs;
 
-					if (State.GetViewMode().GetName() == FCloth3DSimViewMode::Name || State.GetViewMode().GetName() == Dataflow::FDataflowConstruction3DViewMode::Name)
+
+					const FName& ViewModeName = State.GetViewMode().GetName();
+					const bool bHasSimData = ClothFacade.HasValidSimulationData();
+					const bool bHasRenderData = ClothFacade.HasValidRenderData();
+
+					if (bHasSimData && (ViewModeName == FCloth3DSimViewMode::Name || ViewModeName == Dataflow::FDataflowConstruction3DViewMode::Name))
 					{
 						Vertices = ClothFacade.GetSimPosition3D();
 						Indices = ClothFacade.GetSimIndices3D();
 						Normals = ClothFacade.GetSimNormal();
 					}
-					else if (State.GetViewMode().GetName() == FCloth2DSimViewMode::Name || State.GetViewMode().GetName() == Dataflow::FDataflowConstruction2DViewMode::Name)
+					else if (bHasSimData && (ViewModeName == FCloth2DSimViewMode::Name || ViewModeName == Dataflow::FDataflowConstruction2DViewMode::Name))
 					{
 						//
 						// Flip the Y coordinate to get the desired visualization with our LVT_OrthoXY viewport
@@ -299,7 +338,7 @@ namespace UE::Chaos::ClothAsset
 						}
 						Normals.Init(Normal2D, ClothFacade.GetNumSimVertices2D());
 					}
-					else if (State.GetViewMode().GetName() == FClothRenderViewMode::Name)
+					else if (bHasRenderData && (ViewModeName == FClothRenderViewMode::Name || ViewModeName == Dataflow::FDataflowConstruction3DViewMode::Name))
 					{
 						Vertices = ClothFacade.GetRenderPosition();
 						Indices = ClothFacade.GetRenderIndices();
@@ -325,9 +364,10 @@ namespace UE::Chaos::ClothAsset
 					TArray<FLinearColor> Colors;
 					Colors.Init(FLinearColor::Gray, Vertices.Num());	// TODO: Choose a vertex color
 
-					const int32 GeometryIndex = RenderCollection.StartGeometryGroup(State.GetGuid().ToString());
+					const FString GeometryName = FString::Printf(TEXT("%s_%s"), *State.GetNodeName().ToString(), *PrimaryOutput.ToString());
+					const int32 GeometryIndex = RenderCollection.StartGeometryGroup(GeometryName);
 
-					if (State.GetViewMode().GetName() == FClothRenderViewMode::Name)
+					if (RenderMaterialIDs.Num() > 0)
 					{
 						TArray<FString> MaterialArray;
 						MaterialArray.Reserve(ClothFacade.GetRenderMaterialSoftObjectPathName().Num());
