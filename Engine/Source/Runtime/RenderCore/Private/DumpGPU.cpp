@@ -245,6 +245,7 @@ public:
 	int32 DumpedFrameId = 0;
 	int32 FrameCount = 1;
 	FName UploadResourceCompressionName;
+	TArray<FString> PassPathFilters;
 	FString DumpingDirectoryPath;
 	FString Context;
 	FDateTime Time;
@@ -1916,25 +1917,37 @@ public:
 	bool IsDumpingPass(const FRDGPass* Pass)
 	{
 		FString RootWildcardString = GDumpGPURootCVar.GetValueOnRenderThread();
-		FWildcardString WildcardFilter(RootWildcardString);
+		FWildcardString WildcardRootFilter(RootWildcardString);
 
 		bool bDumpPass = (RootWildcardString == TEXT("*"));
 
 		if (!bDumpPass)
 		{
-			bDumpPass = WildcardFilter.IsMatch(Pass->GetEventName().GetTCHAR());
+			bDumpPass = WildcardRootFilter.IsMatch(Pass->GetEventName().GetTCHAR());
 		}
 
+		FString PassPath = Pass->GetEventName().GetTCHAR();
+
 #if RDG_EVENTS
-		for (FRDGScope const* ParentScope = Pass->GetScope(); !bDumpPass && ParentScope; ParentScope = ParentScope->Parent)
+		for (FRDGScope const* ParentScope = Pass->GetScope(); ParentScope; ParentScope = ParentScope->Parent)
 		{
 			if (FRDGScope_RHI const* RHIScope = ParentScope->Get<FRDGScope_RHI>())
 			{
 				FRHIBreadcrumb::FBuffer Buffer;
-				bDumpPass = WildcardFilter.IsMatch(RHIScope->GetTCHAR(Buffer));
+				bDumpPass |= WildcardRootFilter.IsMatch(RHIScope->GetTCHAR(Buffer));
+				PassPath = RHIScope->GetTCHAR(Buffer) / PassPath;
 			}
 		}
 #endif // RDG_EVENTS
+
+		bool bPathPassAllowed = false;
+
+		for (const FString& PassPathFilter : PassPathFilters)
+		{
+			FWildcardString WildcardPassPathFilter(PassPathFilter);
+			bPathPassAllowed |= WildcardPassPathFilter.IsMatch(*PassPath);
+		}
+		bDumpPass &= bPathPassAllowed;
 
 		return bDumpPass;
 	}
@@ -2041,6 +2054,11 @@ FString FRDGBuilder::BeginResourceDump(const TCHAR* Cmd, const TCHAR* Context)
 	if (Parameters.Contains(TEXT("path")))
 	{
 		NewResourceDumpContext->DumpingDirectoryPath = Parameters[TEXT("path")];
+	}
+
+	if (Parameters.Contains(TEXT("pass_path_filters")))
+	{
+		Parameters[TEXT("pass_path_filters")].ParseIntoArray(NewResourceDumpContext->PassPathFilters, TEXT("|"));
 	}
 
 	NewResourceDumpContext->bStream = GDumpGPUStream.GetValueOnGameThread() != 0;
