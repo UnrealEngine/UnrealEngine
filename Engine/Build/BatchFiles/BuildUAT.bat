@@ -56,6 +56,7 @@ dotnet build Programs\AutomationTool\AutomationTool.csproj -c Development -p Aut
 if errorlevel 1 goto Error_UATCompileFailed
 
 echo Publishing AutomationTool...
+if exist ..\Binaries\DotNET\AutomationTool rmdir /s /q ..\Binaries\DotNET\AutomationTool >nul 2>&1
 if not exist ..\Binaries\DotNET\AutomationTool mkdir ..\Binaries\DotNET\AutomationTool >nul 2>&1
 dotnet publish Programs\AutomationTool\AutomationTool.csproj -c Development -p AutomationToolProjectOnly=true --output ..\Binaries\DotNET\AutomationTool --no-build -v %MSBUILD_LOGLEVEL%
 if errorlevel 1 goto Error_UATCompileFailed
