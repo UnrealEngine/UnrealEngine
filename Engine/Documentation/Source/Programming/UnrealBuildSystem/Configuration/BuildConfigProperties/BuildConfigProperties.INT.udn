@@ -447,6 +447,8 @@ $ OptimizeForSizeAndSpeed : List of modules to optimize for size and speed. This
 
 $ bCompileChaosVisualDebuggerSupport : Whether to compile in Chaos Visual Debugger (CVD) support features to record the state of the physics simulation
 
+$ bCompileAsioSSLSupport : Whether to compile in ssl support in the third party asio module
+
 ### UnrealBuildAccelerator
 
 $ bStoreObjFilesCompressed : Store object (.obj) compressed on disk. Requires uba to do link step where it will decompress obj files again
@@ -548,6 +550,8 @@ $ bDisableHorde : Disable horde all together
 ### TestTargetRules
 
 $ bCompileChaosVisualDebuggerSupport : Whether to compile in Chaos Visual Debugger (CVD) support features to record the state of the physics simulation
+
+$ bCompileAsioSSLSupport : Whether to compile in ssl support in the third party asio module
 
 ### FASTBuild
 
