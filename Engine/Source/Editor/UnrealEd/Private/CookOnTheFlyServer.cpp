@@ -9360,8 +9360,17 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 
 	UE_LOG(LogCookStatus, Display, TEXT("Collecting cook information for all platforms"));
 
+	struct FEndCookPlatformData
+	{
+		TSet<FName> CookedPackageNames;
+	};
+	TArray<FEndCookPlatformData> EndCookPlatformDatas;
+	EndCookPlatformDatas.SetNum(PlatformManager->GetSessionPlatforms().Num());
+
+	int32 PlatformIndex = 0;
 	for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
 	{
+		FEndCookPlatformData& EndCookPlatformData = EndCookPlatformDatas[PlatformIndex++];
 		if (FindOrCreateSaveContext(TargetPlatform).PackageWriterCapabilities.bReadOnly)
 		{
 			continue;
@@ -9374,7 +9383,7 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 
 		FString PlatformNameString = TargetPlatform->PlatformName();
 
-		TSet<FName> CookedPackageNames;
+		TSet<FName>& CookedPackageNames = EndCookPlatformData.CookedPackageNames;
 		TSet<FName> IgnorePackageNames;
 		{
 			UE_SCOPED_HIERARCHICAL_COOKTIMER(CalculateReferencedSet);
@@ -9586,7 +9595,16 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 		GenerateCachedEditorThumbnails();
 	}
 
-	FinalizePackageStore();
+	{
+		UE_SCOPED_HIERARCHICAL_COOKTIMER(FinalizePackageStore);
+		UE_LOG(LogCook, Display, TEXT("Finalize package store(s)..."));
+		PlatformIndex = 0;
+		for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
+		{
+			FEndCookPlatformData& EndCookPlatformData = EndCookPlatformDatas[PlatformIndex++];
+			FinalizePackageStore(TargetPlatform, EndCookPlatformData.CookedPackageNames);
+		}
+	}
 
 	UE_LOG(LogCookStatus, Display, TEXT("FinishedInternal: Done"));
 }
@@ -10413,6 +10431,7 @@ void UCookOnTheFlyServer::BeginCookSandbox(FBeginCookContext& BeginContext)
 			CookInfo.bFullBuild = PlatformContext.bFullBuild;
 			CookInfo.bLegacyIterativeSharedBuild = PlatformContext.bLegacyIterativeSharedBuild;
 			CookInfo.bWorkerOnSharedSandbox = PlatformContext.bWorkerOnSharedSandbox;
+			CookInfo.bMultiProductBuild = bCookingDLCBaseGamePlugin;
 			PackageWriter.Initialize(CookInfo);
 			// Refresh PackageWriterCapabilities because they can change during Initialize
 			SavePackageContext.PackageWriterCapabilities = PackageWriter.GetCookCapabilities();
@@ -10665,21 +10684,80 @@ void UCookOnTheFlyServer::DeleteOutputForPackage(FName PackageName, const ITarge
 	FindOrCreatePackageWriter(TargetPlatform).RemoveCookedPackages(TArrayView<FName>(&PackageName, 1));
 }
 
-void UCookOnTheFlyServer::FinalizePackageStore()
+void UCookOnTheFlyServer::FinalizePackageStore(const ITargetPlatform* TargetPlatform, const TSet<FName>& CookedPackageNames)
 {
-	UE_SCOPED_HIERARCHICAL_COOKTIMER(FinalizePackageStore);
+	using namespace UE::Cook;
 
-	UE_LOG(LogCook, Display, TEXT("Finalize package store(s)..."));
-	for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
+	FPlatformData* PlatformData = PlatformManager->GetPlatformData(TargetPlatform);
+	ICookedPackageWriter::FCookInfo CookInfo;
+	CookInfo.CookMode = IsDirectorCookOnTheFly() ? ICookedPackageWriter::FCookInfo::CookOnTheFlyMode : ICookedPackageWriter::FCookInfo::CookByTheBookMode;
+	CookInfo.bFullBuild = PlatformData->bFullBuild;
+	CookInfo.bLegacyIterativeSharedBuild = PlatformData->bLegacyIterativeSharedBuild;
+	CookInfo.bWorkerOnSharedSandbox = PlatformData->bWorkerOnSharedSandbox;
+	CookInfo.bMultiProductBuild = bCookingDLCBaseGamePlugin;
+
+	if (GetCookingDLC() == ECookingDLC::Yes && !CookInfo.bWorkerOnSharedSandbox)
 	{
-		UE::Cook::FPlatformData* PlatformData = PlatformManager->GetPlatformData(TargetPlatform);
-		ICookedPackageWriter::FCookInfo CookInfo;
-		CookInfo.CookMode = IsDirectorCookOnTheFly() ? ICookedPackageWriter::FCookInfo::CookOnTheFlyMode : ICookedPackageWriter::FCookInfo::CookByTheBookMode;
-		CookInfo.bFullBuild = PlatformData->bFullBuild;
-		CookInfo.bLegacyIterativeSharedBuild = PlatformData->bLegacyIterativeSharedBuild;
-		CookInfo.bWorkerOnSharedSandbox = PlatformData->bWorkerOnSharedSandbox;
+		CalculateReferencedPlugins(TargetPlatform, CookedPackageNames, CookInfo.ReferencedPlugins.Emplace());
+	}
 
-		FindOrCreatePackageWriter(TargetPlatform).EndCook(CookInfo);
+	FindOrCreatePackageWriter(TargetPlatform).EndCook(CookInfo);
+}
+
+void UCookOnTheFlyServer::CalculateReferencedPlugins(const ITargetPlatform* TargetPlatform,
+	const TSet<FName>& CookedPackageNames, ICookedPackageWriter::FReferencedPluginsInfo& OutReferencedPluginsInfo)
+{
+	using namespace UE::Cook;
+
+	OutReferencedPluginsInfo.bReferencesEngine = false;
+	OutReferencedPluginsInfo.bReferencesGame = false;
+	OutReferencedPluginsInfo.ReferencedPlugins.Reset();
+
+	IPluginManager& PluginManager = IPluginManager::Get();
+
+	FString PluginNameStr;
+	PluginNameStr.Reserve(256);
+	for (FName PackageName : CookedPackageNames)
+	{
+		TStringBuilder<FName::StringBufferSize> PackageNameStr(InPlace, PackageName);
+		if (PackageNameStr.Len() == 0 || (*PackageNameStr)[0] != '/')
+		{
+			continue;
+		}
+		FStringView MountName(PackageNameStr);
+		MountName.RightChopInline(1);
+		int32 SecondSlashIndex;
+		if (!MountName.FindChar('/', SecondSlashIndex))
+		{
+			continue;
+		}
+		MountName.LeftInline(SecondSlashIndex);
+
+		if (MountName == TEXT("Engine"))
+		{
+			OutReferencedPluginsInfo.bReferencesEngine = true;
+			continue;
+		}
+		if (MountName == TEXT("Game"))
+		{
+			OutReferencedPluginsInfo.bReferencesGame = true;
+			continue;
+		}
+		TSharedPtr<IPlugin> Plugin = PluginManager.FindPlugin(MountName);
+		if (Plugin)
+		{
+			PluginNameStr.Reset();
+			PluginNameStr.Append(MountName);
+			OutReferencedPluginsInfo.ReferencedPlugins.Add(PluginNameStr);
+		}
+	}
+
+	if (GetCookingDLC() == ECookingDLC::No)
+	{
+		// For basegame cooks, mark that they reference Engine and Game even if they
+		// contain no packages, so that they stage the non-package Engine and Game files.
+		OutReferencedPluginsInfo.bReferencesEngine = true;
+		OutReferencedPluginsInfo.bReferencesGame = true;
 	}
 }
 
@@ -11116,7 +11194,14 @@ void UCookOnTheFlyServer::CookAsCookWorkerFinished()
 	}
 
 	ShutdownShaderLibraryCookerAndCompilers(GetProjectShaderLibraryName());
-	FinalizePackageStore();
+	{
+		UE_SCOPED_HIERARCHICAL_COOKTIMER(FinalizePackageStore);
+		UE_LOG(LogCook, Display, TEXT("Finalize package store(s)..."));
+		for (const ITargetPlatform* TargetPlatform : PlatformManager->GetSessionPlatforms())
+		{
+			FinalizePackageStore(TargetPlatform, TSet<FName>());
+		}
+	}
 
 	if (IsDirectorCookOnTheFly())
 	{
@@ -11727,6 +11812,7 @@ void UCookOnTheFlyServer::BeginCookPackageWriters(FBeginCookContext& BeginContex
 		CookInfo.bFullBuild = Context.bFullBuild;
 		CookInfo.bLegacyIterativeSharedBuild = Context.bLegacyIterativeSharedBuild;
 		CookInfo.bWorkerOnSharedSandbox = Context.bWorkerOnSharedSandbox;
+		CookInfo.bMultiProductBuild = bCookingDLCBaseGamePlugin;
 
 		FindOrCreatePackageWriter(Context.TargetPlatform).BeginCook(CookInfo);
 	}

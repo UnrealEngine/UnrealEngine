@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Async/Future.h"
+#include "Containers/Set.h"
 #include "Containers/StringView.h"
 #include "IO/IoDispatcher.h"
 #include "IO/IoHash.h"
@@ -10,6 +11,7 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/DateTime.h"
 #include "Misc/EnumClassFlags.h"
+#include "Misc/Optional.h"
 #include "Misc/SecureHash.h"
 #include "Serialization/CompactBinary.h"
 #include "Templates/RefCounting.h"
@@ -372,6 +374,13 @@ public:
 		return this;
 	}
 
+	struct FReferencedPluginsInfo
+	{
+		TSet<FString> ReferencedPlugins;
+		bool bReferencesGame = false;
+		bool bReferencesEngine = false;
+	};
+
 	struct FCookInfo
 	{
 		enum ECookMode
@@ -380,12 +389,14 @@ public:
 			CookOnTheFlyMode
 		};
 
+		TOptional<FReferencedPluginsInfo> ReferencedPlugins;
 		ECookMode CookMode = CookByTheBookMode;
 		bool bFullBuild = true;
 		UE_DEPRECATED(5.6, "Use bLegacyIterativeSharedBuild")
 		bool bIterateSharedBuild = false;
 		bool bLegacyIterativeSharedBuild = false;
 		bool bWorkerOnSharedSandbox = false;
+		bool bMultiProductBuild = false;
 	};
 
 	/** Delete outdated cooked data, etc.

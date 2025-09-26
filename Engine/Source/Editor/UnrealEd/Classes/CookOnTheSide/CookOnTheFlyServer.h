@@ -39,7 +39,6 @@ class FReferenceCollector;
 class FSavePackageContext;
 class IAssetRegistry;
 class ICookArtifactReader;
-class ICookedPackageWriter;
 class IPlugin;
 class ITargetPlatform;
 enum class EPackageWriterResult : uint8;
@@ -1217,8 +1216,13 @@ private:
 	void SetNeverCookPackageConfigSettings(FBeginCookContext& BeginContext, UE::Cook::FBeginCookConfigSettings& Settings);
 
 	/** Finalize the package store */
-	void FinalizePackageStore();
-
+	void FinalizePackageStore(const ITargetPlatform* TargetPlatform, const TSet<FName>& CookedPackageNames);
+	/**
+	 * Calculate which Plugins (and also /Game and /Editor) had packages referenced in the current session,
+	 * this is important to know for DLC cooks.
+	 */
+	void CalculateReferencedPlugins(const ITargetPlatform* TargetPlatform,
+		const TSet<FName>& CookedPackageNames, ICookedPackageWriter::FReferencedPluginsInfo& OutReferencedPluginsInfo);
 	/** Empties SavePackageContexts and deletes the contents */
 	void ClearPackageStoreContexts();
 
