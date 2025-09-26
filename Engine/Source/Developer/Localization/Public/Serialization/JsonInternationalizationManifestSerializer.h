@@ -59,6 +59,11 @@ public:
 	 */
 	static UE_API bool SerializeManifestToFile( TSharedRef< const FInternationalizationManifest > Manifest, const FString& InJsonFile );
 
+	/**
+	 * Sort an Internationalization manifest as if it had been serialized and then deserialized from JSON.
+	 */
+	static UE_API void SortManifest(const TSharedRef<FInternationalizationManifest>& Manifest);
+
 private:
 
 	struct FStructuredEntry
@@ -118,6 +123,14 @@ private:
 	 * @param RootElement The root element of the structured data.
 	 */
 	static void SortStructuredData( TSharedPtr< FStructuredEntry > InElement );
+
+	/**
+	 * Populates an Internationalization manifest from data that has been structured based on namespace.
+	 *
+	 * @param InElement The structured data.
+	 * @param Manifest The Internationalization manifest that will store the data.
+	 */
+	static void StructuredDataToManifest(const TSharedPtr<const FStructuredEntry>& InElement, const TSharedRef<FInternationalizationManifest>& Manifest);
 
 	/**
 	 * Populates a JSON object from Internationalization manifest data that has been structured based on namespace.

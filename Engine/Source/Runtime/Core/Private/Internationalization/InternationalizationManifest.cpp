@@ -289,6 +289,12 @@ TSharedPtr<FManifestEntry> FInternationalizationManifest::FindEntryByKey(const F
 	return nullptr;
 }
 
+void FInternationalizationManifest::ClearEntries()
+{
+	EntriesBySourceText.Empty();
+	EntriesByKey.Empty();
+}
+
 const FManifestContext* FManifestEntry::FindContext(const FLocKey& ContextKey, const TSharedPtr<FLocMetadataObject>& KeyMetadata) const
 {
 	for (const FManifestContext& Context : Contexts)

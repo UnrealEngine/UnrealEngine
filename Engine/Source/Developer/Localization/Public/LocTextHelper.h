@@ -397,6 +397,11 @@ public:
 	UE_API void TrimManifest();
 
 	/**
+	 * Sort the currently loaded manifest into a deterministic order (as if it had been serialized and then deserialized from JSON).
+	 */
+	UE_API void SortManifest();
+
+	/**
 	 * Check to see whether we've loaded the native archive.
 	 */
 	UE_API bool HasNativeArchive() const;

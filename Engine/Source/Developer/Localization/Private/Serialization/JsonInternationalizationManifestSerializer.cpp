@@ -115,6 +115,20 @@ bool FJsonInternationalizationManifestSerializer::SerializeManifestToFile( TShar
 }
 
 
+void FJsonInternationalizationManifestSerializer::SortManifest(const TSharedRef<FInternationalizationManifest>& Manifest)
+{
+	TSharedRef<FStructuredEntry> RootElement = MakeShared<FStructuredEntry>(FString());
+
+	// Convert the manifest into the structured data we use for JSON serialization
+	GenerateStructuredData(Manifest, RootElement);
+	SortStructuredData(RootElement);
+
+	// Convert the structured data back into the in-memory manifest
+	Manifest->ClearEntries();
+	StructuredDataToManifest(RootElement, Manifest);
+}
+
+
 bool FJsonInternationalizationManifestSerializer::DeserializeInternal( UE::Json::FConstObject InJsonObj, TSharedRef< FInternationalizationManifest > Manifest, const FName PlatformName )
 {
 	if (TOptional<int32> FormatVersion = UE::Json::GetInt32Field(InJsonObj, *TAG_FORMATVERSION))
@@ -404,6 +418,28 @@ void FJsonInternationalizationManifestSerializer::SortStructuredData( TSharedPtr
 		TSharedPtr< FStructuredEntry > SubElement = Iter->Value;
 
 		SortStructuredData( SubElement );
+	}
+}
+
+
+void FJsonInternationalizationManifestSerializer::StructuredDataToManifest(const TSharedPtr<const FStructuredEntry>& InElement, const TSharedRef<FInternationalizationManifest>& Manifest)
+{
+	if (!InElement)
+	{
+		return;
+	}
+
+	for (const TSharedPtr<FManifestEntry>& Entry : InElement->ManifestEntries)
+	{
+		for (const FManifestContext& Context : Entry->Contexts)
+		{
+			Manifest->AddSource(Entry->Namespace, Entry->Source, Context);
+		}
+	}
+
+	for (const TTuple<FString, TSharedPtr<FStructuredEntry>>& SubElementPair : InElement->SubNamespaces)
+	{
+		StructuredDataToManifest(SubElementPair.Value, Manifest);
 	}
 }
 
