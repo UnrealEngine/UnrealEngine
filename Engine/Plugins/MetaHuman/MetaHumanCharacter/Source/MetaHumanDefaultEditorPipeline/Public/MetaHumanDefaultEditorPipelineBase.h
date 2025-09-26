@@ -496,7 +496,7 @@ private:
 		const FString& BaseOutputFolder,
 		const FMetaHumanMaterialBakingOptions& InMaterialBakingOptions,
 		TArray<FSkeletalMaterial>& InOutSkelMeshMaterials,
-		const TMap<FName, UMaterialInterface*>& RemovedMaterialSlots,
+		const TMap<FName, TObjectPtr<UMaterialInterface>>& RemovedMaterialSlots,
 		const TArray<int32>& MaterialChangesPerLOD,
 		TNotNull<UObject*> GeneratedAssetOuter,
 		FMetaHumanCharacterGeneratedAssets& InOutGeneratedAssets) const;
@@ -543,7 +543,7 @@ private:
 	/**
 	 * Remove LODs if specified by the pipeline
 	 */
-	void RemoveLODsIfNeeded(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets, TMap<FName, UMaterialInterface*>& OutRemovedMaterialSlots) const;
+	void RemoveLODsIfNeeded(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets, TMap<FName, TObjectPtr<UMaterialInterface>>& OutRemovedMaterialSlots) const;
 
 	void ProcessGroomAndClothSlots(
 		TNotNull<const UMetaHumanCollection*> CharacterCollection,

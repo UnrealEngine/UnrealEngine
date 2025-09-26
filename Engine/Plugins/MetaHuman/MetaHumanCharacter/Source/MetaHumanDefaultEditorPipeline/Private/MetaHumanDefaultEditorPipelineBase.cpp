@@ -12,6 +12,7 @@
 #include "MetaHumanCharacterGeometryRemoval.h"
 #include "MetaHumanCharacterInstance.h"
 #include "MetaHumanCharacterPaletteUnpackHelpers.h"
+#include "MetaHumanCharacterPipelineData.h"
 #include "MetaHumanCharacterPipelineSpecification.h"
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCollection.h"
@@ -179,32 +180,6 @@ void FMetaHumanMaterialBakingOptions::RefreshTextureResolutionsOverrides()
 	}
 }
 
-struct FCharacterPipelineData
-{
-	USkeletalMesh* FaceMesh = nullptr;
-	USkeletalMesh* BodyMesh = nullptr;
-	TMap<FString, float> BodyMeasurements;
-
-	TOptional<FMetaHumanCharacterGeneratedAssets> GeneratedAssets;
-
-	TMap<FName, UMaterialInterface*> FaceRemovedMaterialSlots;
-	TArray<UTexture2D*> FaceBakedNormalsTextures;
-	UTexture2D* FollicleMap = nullptr;
-	TArray<TNotNull<UTexture2D*>> HeadHiddenFaceMaps;
-	TArray<TNotNull<UTexture2D*>> BodyHiddenFaceMaps;
-	
-	// Each time a material parameter (or set of material parameters) is changed on a face mesh LOD,
-	// the entry of the index of that LOD should be incremented in this array.
-	//
-	// It will be used to determine which face LODs have unique materials and need to be baked 
-	// separately.
-	TArray<int32> FaceMaterialChangesPerLOD;
-
-	USkeletalMesh* MergedHeadAndBody = nullptr;
-	bool bSkipTransferSkinWeights = false;
-	bool bStripSimMesh = false;
-};
-
 UMetaHumanDefaultEditorPipelineBase::UMetaHumanDefaultEditorPipelineBase()
 {
 	Specification = CreateDefaultSubobject<UMetaHumanCharacterEditorPipelineSpecification>("Specification");
@@ -292,7 +267,9 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 	}
 
 	// TODO: More validations on the skeletons?
-	if (FaceSkeleton.IsNull())
+
+	// Actually try to load the skeletons to make sure they exist
+	if (!FaceSkeleton.LoadSynchronous())
 	{
 		FMessageLog(UE::MetaHuman::MessageLogName).Error()
 			->AddToken(FTextToken::Create(LOCTEXT("InvalidFaceSkeleton", "A valid Face Skeleton is required to run the pipeline")));
@@ -301,7 +278,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 		return;
 	}
 
-	if (BodySkeleton.IsNull())
+	if (!BodySkeleton.LoadSynchronous())
 	{
 		FMessageLog(UE::MetaHuman::MessageLogName).Error()
 			->AddToken(FTextToken::Create(LOCTEXT("InvalidBodySkeleton", "A valid Body Skeleton is required to run the pipeline")));
@@ -310,7 +287,10 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 		return;
 	}
 
-	TMap<FMetaHumanPaletteItemKey, FCharacterPipelineData> CharacterPipelineData;
+	// Create a temporary object to reference this data, so that it's visible to GC and temporary
+	// assets referenced from it won't be deleted.
+	TStrongObjectPtr<UCharacterPipelineDataMap> CharacterPipelineDataMap = TStrongObjectPtr(NewObject<UCharacterPipelineDataMap>(GetTransientPackageAsObject(), NAME_None, RF_Transient));
+	TMap<FMetaHumanPaletteItemKey, FCharacterPipelineData>& CharacterPipelineData = CharacterPipelineDataMap->Map;
 	const bool bCanResizeOutfits = CanResizeOutfits();
 
 	auto GenerateMergedMesh = [bCanResizeOutfits, &CharacterPipelineData, OuterForGeneratedAssets](FCharacterPipelineData& PipelineData)
@@ -389,9 +369,13 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 				PipelineData.FaceMesh = GeneratedAssets.FaceMesh;
 				PipelineData.BodyMesh = GeneratedAssets.BodyMesh;
 				PipelineData.BodyMeasurements = GeneratedAssets.BodyMeasurements;
-				PipelineData.GeneratedAssets = GeneratedAssets;
 				PipelineData.bSkipTransferSkinWeights = false;
 				PipelineData.bStripSimMesh = false;
+
+				{
+					PipelineData.GeneratedAssets = GeneratedAssets;
+					PipelineData.bIsGeneratedAssetsValid = true;
+				}
 
 				check(GeneratedAssets.FaceMesh);
 				check(GeneratedAssets.BodyMesh);
@@ -431,13 +415,13 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 					}
 					else
 					{
-						PipelineData.GeneratedAssets->Metadata.Emplace(PipelineData.FaceBakedNormalsTextures[0], TEXT("Face/Baked"), TEXT("T_BakedNormal_LOD3"));
-						PipelineData.GeneratedAssets->Metadata.Emplace(PipelineData.FaceBakedNormalsTextures[1], TEXT("Face/Baked"), TEXT("T_BakedNormal_LOD4"));
-						PipelineData.GeneratedAssets->Metadata.Emplace(PipelineData.FaceBakedNormalsTextures[2], TEXT("Face/Baked"), TEXT("T_BakedNormal_LOD5"));
+						PipelineData.GeneratedAssets.Metadata.Emplace(PipelineData.FaceBakedNormalsTextures[0], TEXT("Face/Baked"), TEXT("T_BakedNormal_LOD3"));
+						PipelineData.GeneratedAssets.Metadata.Emplace(PipelineData.FaceBakedNormalsTextures[1], TEXT("Face/Baked"), TEXT("T_BakedNormal_LOD4"));
+						PipelineData.GeneratedAssets.Metadata.Emplace(PipelineData.FaceBakedNormalsTextures[2], TEXT("Face/Baked"), TEXT("T_BakedNormal_LOD5"));
 					}
 				}
 
-				RemoveLODsIfNeeded(*PipelineData.GeneratedAssets, PipelineData.FaceRemovedMaterialSlots);
+				RemoveLODsIfNeeded(PipelineData.GeneratedAssets, PipelineData.FaceRemovedMaterialSlots);
 
 				for (int32& ChangeCount : PipelineData.FaceMaterialChangesPerLOD)
 				{
@@ -524,7 +508,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 		if (Item.SlotName == UE::MetaHuman::CharacterPipelineSlots::Character)
 		{
 			FCharacterPipelineData& PipelineData = CharacterPipelineData[ItemKey];
-			if (!PipelineData.GeneratedAssets.IsSet())
+			if (!PipelineData.bIsGeneratedAssetsValid)
 			{
 				FMetaHumanCharacterPartOutput& OutputStruct = BuildOutput.InitializeAs<FMetaHumanCharacterPartOutput>();
 				OutputStruct.GeneratedAssets.FaceMesh = PipelineData.FaceMesh;
@@ -533,7 +517,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 			}
 			else
 			{
-				FMetaHumanCharacterGeneratedAssets& GeneratedAssets = PipelineData.GeneratedAssets.GetValue();
+				FMetaHumanCharacterGeneratedAssets& GeneratedAssets = PipelineData.GeneratedAssets;
 
 				if (GeneratedAssets.FaceMesh
 					&& (PipelineData.FollicleMap || HairProperties.UseFollicleMapMaterialParameterName != NAME_None))
@@ -588,7 +572,7 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 
 				auto TryRemoveHiddenGeometry = [&OnComplete](
 					USkeletalMesh* Mesh,
-					const TArray<TNotNull<UTexture2D*>>& HiddenFaceMaps,
+					const TArray<TObjectPtr<UTexture2D>>& HiddenFaceMaps,
 					TConstArrayView<FName> MaterialSlotsToProcess)
 				{
 					if (!Mesh || HiddenFaceMaps.Num() == 0)
@@ -610,8 +594,12 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(
 					}
 					else
 					{
+						// Temp until my other CL is submitted
+						TArray<TNotNull<UTexture2D*>> TempHiddenFaceMaps;
+						Algo::Transform(HiddenFaceMaps, TempHiddenFaceMaps, [](TObjectPtr<UTexture2D> Map) -> TNotNull<UTexture2D*> { return Map; });
+
 						FText FailureReason;
-						if (!UE::MetaHuman::GeometryRemoval::TryCombineHiddenFaceMapsToImage(HiddenFaceMaps, ImageToUse, FailureReason))
+						if (!UE::MetaHuman::GeometryRemoval::TryCombineHiddenFaceMapsToImage(TempHiddenFaceMaps, ImageToUse, FailureReason))
 						{
 							TArray<FString> HiddenFaceMapNames;
 							Algo::Transform(HiddenFaceMaps, HiddenFaceMapNames, 
@@ -855,7 +843,14 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(
 		if (!BodyMaterialBakingOptions.BakingSettings.IsNull())
 		{
 			TArray<FSkeletalMaterial> BodyMeshMaterials = GeneratedAssets.BodyMesh->GetMaterials();
-			if (!TryBakeMaterials(TextureOutputFolder, BodyMaterialBakingOptions, BodyMeshMaterials, TMap<FName, UMaterialInterface*>(), TArray<int32>(), OuterForGeneratedAssets, GeneratedAssets))
+			if (!TryBakeMaterials(
+				TextureOutputFolder, 
+				BodyMaterialBakingOptions, 
+				BodyMeshMaterials, 
+				TMap<FName, TObjectPtr<UMaterialInterface>>(), 
+				TArray<int32>(), 
+				OuterForGeneratedAssets, 
+				GeneratedAssets))
 			{
 				return false;
 			}
@@ -868,9 +863,9 @@ bool UMetaHumanDefaultEditorPipelineBase::ProcessBakedMaterials(
 	{
 		// Ensure remove materials are not in the generated data
 		// This is safe to do only after baking since potentially all materials will be used during baking
-		for (const TPair<FName, UMaterialInterface*>& Pair : PipelineData.FaceRemovedMaterialSlots)
+		for (const TPair<FName, TObjectPtr<UMaterialInterface>>& Pair : PipelineData.FaceRemovedMaterialSlots)
 		{
-			GeneratedAssets.RemoveAssetMetadata(Pair.Value);
+			GeneratedAssets.RemoveAssetMetadata(Pair.Value.Get());
 		}
 
 		// If there is a follicle map, it's now baked into the face, so we can discard it
@@ -1155,7 +1150,7 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 					{
 						for (TPair<FMetaHumanPaletteItemKey, FCharacterPipelineData>& Pair : CharacterPipelineData)
 						{
-							if (!Pair.Value.GeneratedAssets.IsSet()
+							if (!Pair.Value.bIsGeneratedAssetsValid
 								|| !Pair.Value.FaceMesh)
 							{
 								// Only enabled on non-preview meshes for now
@@ -1525,9 +1520,9 @@ void UMetaHumanDefaultEditorPipelineBase::ProcessGroomAndClothSlots(
 			Pair.Value.FollicleMap = FollicleMap;
 
 			// Add the follicle map to the generated assets metadata so that it gets unpacked with the character's assets
-			if (Pair.Value.GeneratedAssets.IsSet())
+			if (Pair.Value.bIsGeneratedAssetsValid)
 			{
-				Pair.Value.GeneratedAssets.GetValue().Metadata.Emplace(FollicleMap, TEXT("Grooms"), TEXT("T_FollicleMap"));
+				Pair.Value.GeneratedAssets.Metadata.Emplace(FollicleMap, TEXT("Grooms"), TEXT("T_FollicleMap"));
 			}
 		}
 	}
@@ -1988,7 +1983,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 	const FString& BaseOutputFolder,
 	const FMetaHumanMaterialBakingOptions& InMaterialBakingOptions,
 	TArray<FSkeletalMaterial>& InOutSkelMeshMaterials,
-	const TMap<FName, UMaterialInterface*>& RemovedMaterialSlots,
+	const TMap<FName, TObjectPtr<UMaterialInterface>>& RemovedMaterialSlots,
 	const TArray<int32>& MaterialChangesPerLOD,
 	TNotNull<UObject*> GeneratedAssetOuter,
 	FMetaHumanCharacterGeneratedAssets& InOutGeneratedAssets) const
@@ -2221,7 +2216,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 			}
 			else 
 			{
-				UMaterialInterface* const* RemovedMaterialPtr = RemovedMaterialSlots.Find(InputMaterial.SourceMaterialSlotName);
+				const TObjectPtr<UMaterialInterface>* RemovedMaterialPtr = RemovedMaterialSlots.Find(InputMaterial.SourceMaterialSlotName);
 				if (RemovedMaterialPtr
 					&& *RemovedMaterialPtr)
 				{
@@ -2608,7 +2603,7 @@ TNotNull<USkeleton*> UMetaHumanDefaultEditorPipelineBase::GenerateSkeleton(FMeta
 	return InBaseSkeleton;
 }
 
-void UMetaHumanDefaultEditorPipelineBase::RemoveLODsIfNeeded(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets, TMap<FName, UMaterialInterface*>& OutRemovedMaterialSlots) const
+void UMetaHumanDefaultEditorPipelineBase::RemoveLODsIfNeeded(FMetaHumanCharacterGeneratedAssets& InGeneratedAssets, TMap<FName, TObjectPtr<UMaterialInterface>>& OutRemovedMaterialSlots) const
 {
 	for (const FSkeletalMaterial& Material : InGeneratedAssets.FaceMesh->GetMaterials())
 	{
@@ -2727,12 +2722,33 @@ void UMetaHumanDefaultEditorPipelineBase::RemoveLODsIfNeeded(FMetaHumanCharacter
 	{
 		// Remove the animated maps if they are not being used by any of the face materials
 
+		bool bHasLoggedOnce = false;
 		for (EFaceTextureType AnimatedMap : UE::MetaHuman::Private::GetAnimatedMapTypes())
 		{
-			UTexture2D* AnimatedMapToRemove = InGeneratedAssets.SynthesizedFaceTextures[AnimatedMap];
-			InGeneratedAssets.RemoveAssetMetadata(AnimatedMapToRemove);
-			InGeneratedAssets.SynthesizedFaceTextures.Remove(AnimatedMap);
-			AnimatedMapToRemove->MarkAsGarbage();
+			if (const TObjectPtr<UTexture2D>* FoundAnimatedMap = InGeneratedAssets.SynthesizedFaceTextures.Find(AnimatedMap))
+			{
+				UTexture2D* AnimatedMapToRemove = *FoundAnimatedMap;
+				InGeneratedAssets.RemoveAssetMetadata(AnimatedMapToRemove);
+				InGeneratedAssets.SynthesizedFaceTextures.Remove(AnimatedMap);
+				AnimatedMapToRemove->MarkAsGarbage();
+			}
+			else if (!bHasLoggedOnce)
+			{
+				bHasLoggedOnce = true;
+
+				const FString TexturesList = FString::JoinBy(
+					InGeneratedAssets.SynthesizedFaceTextures, 
+					TEXT(", "), 
+					[](const TPair<EFaceTextureType, TObjectPtr<UTexture2D>>& Pair)
+					{
+						return StaticEnum<EFaceTextureType>()->GetNameStringByValue(static_cast<int64>(Pair.Key)) 
+							+ TEXT(" = ")
+							+ GetPathNameSafe(Pair.Value);
+					});
+
+				UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Warning, "Failed to remove animated map {AnimatedMap} from texture array. Remaining textures: {Textures}",
+					StaticEnum<EFaceTextureType>()->GetNameStringByValue(static_cast<int64>(AnimatedMap)), TexturesList);
+			}
 		}
 	}
 
