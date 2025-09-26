@@ -3,7 +3,9 @@
 #include "GroomAssetTerminalNode.h"
 
 #include "AssetCompilingManager.h"
+#include "GetGroomAssetNode.h"
 #include "GroomEdit.h"
+#include "HLSLTypeAliases.h"
 #include "Dataflow/DataflowConnectionTypes.h"
 #include "Dataflow/DataflowObjectInterface.h"
 #include "GeometryCollection/Facades/CollectionCurveFacade.h"
@@ -15,45 +17,162 @@ namespace UE::Groom::Private
 {
 	static const FName AttributeKeyTypeName(TEXT("FCollectionAttributeKey"));
 
-	FORCEINLINE void BuildEditableGuides(const TArray<int32>& ObjectCurveOffsets,
-		const TArray<int32>& CurvePointOffsets, const TArray<FVector3f>& PointRestPositions, const TArray<int32>& CurveStrandIndices, FEditableGroom& EditGroom)
+	static void BuildEditableGuides(const TArray<int32>& ObjectCurveOffsets,
+		const TArray<int32>& CurvePointOffsets, const TArray<FVector3f>& PointRestPositions, const TArray<int32>& CurveStrandIndices,
+		const FEditableGroom& SourceGroom, FEditableGroom& EditGroom)
 	{
-		int32 ObjectIndex = 0, CurveIndex = 0;
-		int32 PrevCurve = 0, PrevPoint = 0;;
-		for (FEditableGroomGroup& Group : EditGroom.Groups)
+		if (SourceGroom.Groups.Num() == EditGroom.Groups.Num())
 		{
-			const int32 NextCurve = ObjectCurveOffsets[ObjectIndex];
-			Group.Guides.SetNum(NextCurve-PrevCurve);
-			
-			// Only rebuild the guides since the strands are the same
-			for (FEditableHairGuide& Guide : Group.Guides)
+			int32 ObjectIndex = 0, CurveIndex = 0;
+			int32 PrevCurve = 0, PrevPoint = 0;;
+			for (FEditableGroomGroup& Group : EditGroom.Groups)
 			{
-				const int32 NextPoint = CurvePointOffsets[CurveIndex];
-				const int32 StrandIndex = CurveStrandIndices[CurveIndex];
-						
-				Guide.ControlPoints.Reset();
-
-				if((NextPoint - PrevPoint - 1) > 0)
-				{ 
-					for (int32 PointIndex = PrevPoint; PointIndex < NextPoint; ++PointIndex)
-					{
-						const float PointLength =
-							Guide.ControlPoints.Add({ PointRestPositions[PointIndex],
-								FMath::Clamp(static_cast<float>(PointIndex - PrevPoint) / (NextPoint - PrevPoint - 1), 0.f, 1.f) });
-					}
-				}
-						
-				if((StrandIndex != INDEX_NONE) && (StrandIndex < Group.Strands.Num()))
-				{
-					Guide.GuideID = CurveIndex;
-					Guide.RootUV = Group.Strands[StrandIndex].RootUV;
-				}
+				const int32 NextCurve = ObjectCurveOffsets[ObjectIndex];
+				Group.Guides.SetNum(NextCurve-PrevCurve);
 				
-				PrevPoint = NextPoint;
-				++CurveIndex;
+				for (FEditableHairGuide& Guide : Group.Guides)
+				{
+					const int32 NextPoint = CurvePointOffsets[CurveIndex];
+					const int32 SourceType = CurveStrandIndices[CurveIndex] & 1;
+					const int32 SourceCurve = CurveStrandIndices[CurveIndex] >> 1;
+						
+					Guide.ControlPoints.Reset();
+
+					if((NextPoint - PrevPoint - 1) > 0)
+					{ 
+						for (int32 PointIndex = PrevPoint; PointIndex < NextPoint; ++PointIndex)
+						{
+							Guide.ControlPoints.Add({ PointRestPositions[PointIndex],
+									FMath::Clamp(static_cast<float>(PointIndex - PrevPoint) / (NextPoint - PrevPoint - 1), 0.f, 1.f) });
+						}
+					}
+
+					const FEditableGroomGroup& SourceGroup = SourceGroom.Groups[ObjectIndex];
+
+					Guide.bHasGuideID = false;
+					Guide.bHasRootUV = false;
+					
+					if (SourceType == static_cast<uint8>(EGroomCollectionType::Guides))
+					{
+						if(SourceGroup.Guides.IsValidIndex(SourceCurve))
+						{
+							Guide.bHasGuideID = SourceGroup.Guides[SourceCurve].bHasGuideID;
+							Guide.GuideID = SourceGroup.Guides[SourceCurve].GuideID;
+
+							Guide.bHasRootUV = SourceGroup.Guides[SourceCurve].bHasRootUV;
+							Guide.RootUV = SourceGroup.Guides[SourceCurve].RootUV;	
+						}
+					}
+				
+					PrevPoint = NextPoint;
+					++CurveIndex;
+				}
+				PrevCurve = NextCurve;
+				++ObjectIndex;
 			}
-			PrevCurve = NextCurve;
-			++ObjectIndex;
+		}
+	}
+
+	static void BuildEditableStrands(const TArray<int32>& ObjectCurveOffsets,
+			const TArray<int32>& CurvePointOffsets, const TArray<FVector3f>& PointRestPositions, const TArray<int32>& CurveStrandIndices,
+			const FEditableGroom& SourceGroom, FEditableGroom& EditGroom)
+	{
+		if (SourceGroom.Groups.Num() == EditGroom.Groups.Num())
+		{
+			int32 ObjectIndex = 0, CurveIndex = 0;
+			int32 PrevCurve = 0, PrevPoint = 0;
+			for (FEditableGroomGroup& Group : EditGroom.Groups)
+			{
+				const int32 NextCurve = ObjectCurveOffsets[ObjectIndex];
+				Group.Strands.SetNum(NextCurve-PrevCurve);
+
+				const FEditableGroomGroup& SourceGroup = SourceGroom.Groups[ObjectIndex];
+				
+				for (FEditableHairStrand& Strand : Group.Strands)
+				{
+					const int32 NextPoint = CurvePointOffsets[CurveIndex];
+					const int32 SourceType = CurveStrandIndices[CurveIndex] & 1;
+					const int32 SourceCurve = CurveStrandIndices[CurveIndex] >> 1;
+						
+					Strand.ControlPoints.Reset();
+
+					if((NextPoint - PrevPoint - 1) > 0)
+					{ 
+						for (int32 PointIndex = PrevPoint; PointIndex < NextPoint; ++PointIndex)
+						{
+							FEditableHairStrandControlPoint ControlPoint;
+							ControlPoint.Position = PointRestPositions[PointIndex];
+							ControlPoint.U = static_cast<float>(PointIndex - PrevPoint) / (NextPoint - PrevPoint - 1);
+
+							ControlPoint.bHasAO = false;
+							ControlPoint.bHasRoughness = false;
+							ControlPoint.bHasColor = false;
+							
+							if (SourceType == static_cast<uint8>(EGroomCollectionType::Strands))
+							{
+								if(SourceGroup.Strands.IsValidIndex(SourceCurve) && SourceGroup.Strands[SourceCurve].ControlPoints.Num() >= 2)
+								{
+									const float SourcePointCoord = (SourceGroup.Strands[SourceCurve].ControlPoints.Num()-1) * ControlPoint.U;
+									const int32 SourcePointIndex = FMath::Floor(SourcePointCoord);
+									const float SourceLerpValue = SourcePointCoord - SourcePointIndex;
+									
+									const uint32 SourcePrevIndex = FMath::Clamp(SourcePointIndex,
+													0, SourceGroup.Strands[SourceCurve].ControlPoints.Num()-2);
+									const uint32 SourceNextIndex = SourcePrevIndex + 1;
+									
+									const FEditableHairStrandControlPoint& SourcePrevPoint =
+										SourceGroup.Strands[SourceCurve].ControlPoints[SourcePrevIndex];
+									const FEditableHairStrandControlPoint& SourceNextPoint =
+										SourceGroup.Strands[SourceCurve].ControlPoints[SourceNextIndex];
+
+									ControlPoint.Radius = SourcePrevPoint.Radius * (1.0-SourceLerpValue) + SourceNextPoint.Radius * SourceLerpValue;
+						
+									ControlPoint.bHasAO = SourcePrevPoint.bHasAO && SourceNextPoint.bHasAO;
+									ControlPoint.bHasRoughness = SourcePrevPoint.bHasRoughness && SourceNextPoint.bHasRoughness;
+									ControlPoint.bHasColor = SourcePrevPoint.bHasColor && SourceNextPoint.bHasColor;
+
+									ControlPoint.AO = SourcePrevPoint.AO * (1.0-SourceLerpValue) + SourceNextPoint.AO * SourceLerpValue;
+									ControlPoint.Roughness = SourcePrevPoint.Roughness * (1.0-SourceLerpValue) + SourceNextPoint.Roughness * SourceLerpValue;
+									ControlPoint.BaseColor = FLinearColor::LerpUsingHSV(SourcePrevPoint.BaseColor, SourceNextPoint.BaseColor, SourceLerpValue);
+								}
+							}
+							Strand.ControlPoints.Add(ControlPoint);
+						}
+					}
+
+					Strand.bHasStrandID = false;
+					Strand.bHasRootUV = false;
+					Strand.bHasClosestGuide = false;
+					Strand.bHasClumpID = false;
+					
+					if (SourceType == static_cast<uint8>(EGroomCollectionType::Strands))
+					{
+						if(SourceGroup.Strands.IsValidIndex(SourceCurve))
+						{
+							Strand.bHasStrandID = SourceGroup.Strands[SourceCurve].bHasStrandID;
+							Strand.StrandID = SourceGroup.Strands[SourceCurve].StrandID;
+
+							Strand.bHasRootUV = SourceGroup.Strands[SourceCurve].bHasRootUV;
+							Strand.RootUV = SourceGroup.Strands[SourceCurve].RootUV;	
+							
+							Strand.bHasClumpID = SourceGroup.Strands[SourceCurve].bHasClumpID;
+                            Strand.ClumpID = SourceGroup.Strands[SourceCurve].ClumpID;
+
+							Strand.bHasClosestGuide = SourceGroup.Strands[SourceCurve].bHasClosestGuide;
+							for (uint32 GuideIndex = 0; GuideIndex < 3; ++GuideIndex)
+							{
+								Strand.GuideIDs[GuideIndex] = SourceGroup.Strands[SourceCurve].GuideIDs[GuideIndex];
+								Strand.GuideWeights[GuideIndex] = SourceGroup.Strands[SourceCurve].GuideWeights[GuideIndex];
+							}
+						}
+					}
+				
+					PrevPoint = NextPoint;
+					++CurveIndex;
+				}
+				PrevCurve = NextCurve;
+				++ObjectIndex;
+			}
 		}
 	}
 
@@ -320,39 +439,47 @@ void FGroomAssetTerminalDataflowNode_v2::SetAssetValue(TObjectPtr<UObject> Asset
 			}
 		
 			TArray<FCollectionAttributeKey> InternalAttributes;
-			InternalAttributes.Append(SkinningAttributes);
-			InternalAttributes.Append(HierarchyAttributes);
+			//InternalAttributes.Append(SkinningAttributes);
+			//InternalAttributes.Append(HierarchyAttributes);
+
+			FEditableGroom EditGroom;
+			ConvertFromGroomAsset(const_cast<UGroomAsset*>(GroomAsset), &EditGroom, false, false, false);
+			FEditableGroom SourceGroom = EditGroom;
 		
 			if(StrandsFacade.IsValid())
 			{
 				UE::Groom::Private::TransferCurvesAttributes(GroomStrands, OutCollection, ExternalAttributes, InternalAttributes, FString("Strands"));
+
+				if(StrandsFacade.GetNumGeometry() == EditGroom.Groups.Num())
+				{
+					// Build the editable strands
+					UE::Groom::Private::BuildEditableStrands(StrandsFacade.GetGeometryCurveOffsets(), StrandsFacade.GetCurvePointOffsets(),
+						StrandsFacade.GetPointRestPositions(), StrandsFacade.GetCurveSourceIndices(), SourceGroom, EditGroom);
+				}
 			}
 			if(GuidesFacade.IsValid())
 			{
 				UE::Groom::Private::TransferCurvesAttributes(GroomGuides, OutCollection, ExternalAttributes, InternalAttributes, FString("Guides"));
-
-				// Build an editable groom asset for the guides
-				FEditableGroom EditGroom;
-				ConvertFromGroomAsset(const_cast<UGroomAsset*>(GroomAsset), &EditGroom, false, false, false);
-
+				
 				if(GuidesFacade.GetNumGeometry() == EditGroom.Groups.Num())
 				{
 					// Build the editable guides
 					UE::Groom::Private::BuildEditableGuides(GuidesFacade.GetGeometryCurveOffsets(), GuidesFacade.GetCurvePointOffsets(),
-						GuidesFacade.GetPointRestPositions(), GuidesFacade.GetCurveSourceIndices(),EditGroom);
-
-					// Ensure compilation dependent assets is done
-					FAssetCompilingManager::Get().FinishCompilationForObjects({ GroomAsset });
-
-					// Convert to groom asset
-					ConvertToGroomAsset(const_cast<UGroomAsset*>(GroomAsset), &EditGroom, EEditableGroomOperations::ControlPoints_Modified);
+						GuidesFacade.GetPointRestPositions(), GuidesFacade.GetCurveSourceIndices(), SourceGroom, EditGroom);
 				}
-				// To prevent future reconstruction in the BuildData we set the type to be imported
-				for(FHairGroupsInterpolation& GroupInterpolation : GroomAsset->GetHairGroupsInterpolation())
-				{
-					GroupInterpolation.InterpolationSettings.GuideType = EGroomGuideType::Imported;
-				}
-			}  
+			}
+
+			// Ensure compilation dependent assets is done
+			FAssetCompilingManager::Get().FinishCompilationForObjects({ GroomAsset });
+
+			// Convert to groom asset
+			ConvertToGroomAsset(const_cast<UGroomAsset*>(GroomAsset), &EditGroom, EEditableGroomOperations::ControlPoints_Modified);
+	
+			// To prevent future reconstruction in the BuildData we set the type to be imported
+			for(FHairGroupsInterpolation& GroupInterpolation : GroomAsset->GetHairGroupsInterpolation())
+			{
+				GroupInterpolation.InterpolationSettings.GuideType = EGroomGuideType::Imported;
+			}
 
 			GroomAsset->GetDataflowSettings().SetRestCollection(OutCollection);
 			GroomAsset->GetDataflowSettings().InitSkeletalMeshes(GuidesFacade.GetNumGeometry());

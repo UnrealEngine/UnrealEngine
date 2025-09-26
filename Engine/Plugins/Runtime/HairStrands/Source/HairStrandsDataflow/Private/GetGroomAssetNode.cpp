@@ -20,12 +20,14 @@ namespace UE::Groom::Private
 		TArray<FString> GeometryGroupNames;
 		TArray<float> GeometryCurveThickness;
 		TArray<int32> CurveSourceIndices;
-
+		
 		uint32 GroupIndex = 0;
 		for(FEditableGroomGroup& GroomGroup : EditGroom.Groups)
 		{
 			if(CurvesType == EGroomCollectionType::Guides)
 			{
+				int32 CurveIndex = 0;
+				int32 SourceType = static_cast<uint8>(EGroomCollectionType::Guides);
 				for (const FEditableHairGuide& EditType : GroomGroup.Guides)
 				{
 					for(auto& GuidePoint : EditType.ControlPoints)
@@ -33,11 +35,14 @@ namespace UE::Groom::Private
 						PointRestPositions.Add(GuidePoint.Position);
 					}
 					CurvePointOffsets.Add(PointRestPositions.Num());
-					CurveSourceIndices.Add(0);
+					CurveSourceIndices.Add((CurveIndex << 1) | SourceType);
+					++CurveIndex;
 				}
 			}
 			else
 			{
+				int32 CurveIndex = 0;
+				int32 SourceType = static_cast<uint8>(EGroomCollectionType::Strands);
 				for (const FEditableHairStrand& EditType : GroomGroup.Strands)
 				{
 					for(auto& GuidePoint : EditType.ControlPoints)
@@ -45,7 +50,8 @@ namespace UE::Groom::Private
 						PointRestPositions.Add(GuidePoint.Position);
 					}
 					CurvePointOffsets.Add(PointRestPositions.Num());
-					CurveSourceIndices.Add(0);
+					CurveSourceIndices.Add((CurveIndex << 1) | SourceType);
+					++CurveIndex;
 				}
 			}
 			GeometryCurveOffsets.Add(CurvePointOffsets.Num());

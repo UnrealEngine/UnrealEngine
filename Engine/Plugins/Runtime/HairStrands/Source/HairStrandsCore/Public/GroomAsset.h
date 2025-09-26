@@ -451,6 +451,14 @@ struct FHairVertexFactoryTypesPerMaterialData
 	FPSOPrecacheVertexFactoryDataList VertexFactoryDataList;
 };
 
+UENUM()
+enum class EHairDescriptionType : uint8
+{
+	Source,
+	Edit,
+	Count
+};
+
 /**
  * Implements an asset that can be used to store hair strands
  */
@@ -868,16 +876,15 @@ private:
 	bool HasValidData_Cards(uint32 GroupIndex) const;
 	bool HasValidData_Meshes(uint32 GroupIndex) const;
 public:
-	enum EHairDescriptionType
-	{
-		Source,
-		Edit,
-		Count
-	};
-
+	
 	/** Commits a HairDescription to buffer for serialization */
 	UE_API void CommitHairDescription(FHairDescription&& HairDescription, EHairDescriptionType Type);
+
+	/** Get the current hair description */
 	UE_API FHairDescription GetHairDescription() const;
+
+	// Loads a specific hair description stored on the asset
+	UE_API FHairDescription LoadHairDescription(const EHairDescriptionType DescriptionType) const;
 
 	/** Get/Build render & guides data based on the hair description and interpolation settings */
 	UE_API bool GetHairStrandsDatas(const int32 GroupIndex, FHairStrandsDatas& OutStrandsData, FHairStrandsDatas& OutGuidesData) const;
@@ -899,17 +906,28 @@ public:
 
 	UE_API const FHairDescriptionGroups& GetHairDescriptionGroups() const;
 private:
+
+	/** Set the hair description type */
+	void SetHairDescriptionType(const EHairDescriptionType DescriptionType) {HairDescriptionType = DescriptionType;};
+
+	/** Get the hair description type */
+	EHairDescriptionType GetHairDescriptionType() const {return HairDescriptionType;}
+
+	/** Get the hair description index */
+	uint8 GetHairDescriptionIndex() const {return FMath::Clamp(static_cast<uint8>(HairDescriptionType),0, 1);}
 	
 	bool IsFullyCached();
-	TUniquePtr<FHairDescriptionBulkData> HairDescriptionBulkData[EHairDescriptionType::Count];
+	TUniquePtr<FHairDescriptionBulkData> HairDescriptionBulkData[static_cast<uint8>(EHairDescriptionType::Count)];
+
+	UPROPERTY()
 	EHairDescriptionType HairDescriptionType = EHairDescriptionType::Source;
 
 	// Transient HairDescription & HairDescriptionGroups, which are built from HairDescriptionBulkData.
 	// All these data (bulk/desc/groups) needs to be in sync. I.e., when the HairDescription is updated, 
 	// HairDescriptionGroups needs to also be updated
 	mutable UE::FRecursiveMutex InternalLock;
-	mutable TUniquePtr<FHairDescription> CachedHairDescription[EHairDescriptionType::Count];
-	mutable TUniquePtr<FHairDescriptionGroups> CachedHairDescriptionGroups[EHairDescriptionType::Count];
+	mutable TUniquePtr<FHairDescription> CachedHairDescription[static_cast<uint8>(EHairDescriptionType::Count)];
+	mutable TUniquePtr<FHairDescriptionGroups> CachedHairDescriptionGroups[static_cast<uint8>(EHairDescriptionType::Count)];
 
 	TArray<FString> StrandsDerivedDataKey;
 	TArray<FString> CardsDerivedDataKey;
