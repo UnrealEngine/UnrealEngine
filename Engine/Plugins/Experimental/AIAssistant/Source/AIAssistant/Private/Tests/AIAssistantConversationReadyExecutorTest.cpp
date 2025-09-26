@@ -57,6 +57,36 @@ bool FAIAssistantConversationReadyExecutorExecuteOnConstructionTest::RunTest(
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantConversationReadyExecutorExecuteAfterResetTest,
+	"AI.Assistant.ConversationReadyExecutor.ExecuteAfterReset",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantConversationReadyExecutorExecuteAfterResetTest::RunTest(
+	const FString& UnusedParameters)
+{
+	FConversationReadyExecutor ConversationReadyExecutor;
+	ConversationReadyExecutor.NotifyAgentEnvironmentConfigured();
+	// Block execution.
+	(void)ConversationReadyExecutor.SetCreatingConversation(true);
+
+	int ExecutedCount = 0;
+	ConversationReadyExecutor.ExecuteWhenReady([&ExecutedCount]() -> void { ++ExecutedCount; });
+	// Should not execute anything.
+	ConversationReadyExecutor.Reset();
+	(void)TestEqual(TEXT("NothingExecuted"), ExecutedCount, 0);
+
+	(void)TestFalse(TEXT("WasReset"), ConversationReadyExecutor.SetCreatingConversation(true));
+	// Notification should execute the enqueued operation on ready notification.
+	ConversationReadyExecutor.NotifyAgentEnvironmentConfigured();
+	(void)TestEqual(TEXT("ExecutedOnce"), ExecutedCount, 1);
+
+	// Should execute anything else now we've notified that the conversation is ready.
+	ConversationReadyExecutor.ExecuteWhenReady([&ExecutedCount]() -> void { ++ExecutedCount; });
+	(void)TestEqual(TEXT("ExecutedTwice"), ExecutedCount, 2);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantConversationReadyExecutorExecuteAfterConversationCreatedTest,
 	"AI.Assistant.ConversationReadyExecutor.ExecuteAfterConversationCreated",
 	AIAssistantTest::Flags);

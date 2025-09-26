@@ -13,9 +13,16 @@ namespace UE::AIAssistant
 		FGetExecuteWhenReadyStateFunc&& GetExecuteWhenReadyStateFunc) :
 			GetExecuteWhenReadyStateDelegate(MoveTemp(GetExecuteWhenReadyStateFunc))
 	{
+		Reset();
 	}
 
-	// Notify the executor that the agent environment has been configured.
+	void FConversationReadyExecutor::Reset()
+	{
+		UE::TUniqueLock Lock(StateMutex);
+		bConfiguredAgentEnvironment = false;
+		bCreatingConversation = false;
+	}
+
 	void FConversationReadyExecutor::NotifyAgentEnvironmentConfigured()
 	{
 		{
