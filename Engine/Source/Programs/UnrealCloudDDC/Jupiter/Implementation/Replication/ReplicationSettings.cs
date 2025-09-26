@@ -74,6 +74,11 @@ namespace Jupiter
 		public int MaxParallelReplications { get; set; } = 64;
 
 		/// <summary>
+		/// Whether to enable multipart transfers, when using blob stores that support it.
+		/// </summary>
+		public bool EnableMultipartReplications { get; set; } = false;
+
+		/// <summary>
 		/// Do not read in old history using a snapshot, instead just start replicating the new incremental state. Means we will only have partial state but we will also get going quicker on relatively useful blobs.
 		/// </summary>
 		public bool SkipSnapshot { get; set; } = false;

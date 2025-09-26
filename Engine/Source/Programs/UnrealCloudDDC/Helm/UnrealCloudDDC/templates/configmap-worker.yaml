@@ -65,7 +65,8 @@ Replication:
 {{ range . }}
   - ReplicatorName: {{ required "ReplicatorName must be specified for a replicator" .ReplicatorName }}
     NamespaceToReplicate: {{ required "Namespace must be specified for a replicator" .Namespace }}
-    MaxParallelReplications: {{ default 128  .MaxParallelReplications }} 
+    MaxParallelReplications: {{ default 128  .MaxParallelReplications }}
+    EnableMultipartReplications: {{ default false  .EnableMultipartReplications }}
     SkipSnapshot: {{ default true  .SkipSnapshot }}
     PageSize: {{ default 1000  .PageSize }}
     Version: {{ default "Refs"  .Version }}
