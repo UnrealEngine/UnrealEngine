@@ -160,6 +160,7 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 		Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
 
+		V_DIE_UNLESS_MSG(Class, "Missing VClass for %s. This class should have been created in-memory from a VClass, not loaded from a cooked package.", *GetFullName());
 		SetShape(Context, Class->CreateShapeForExistingUStruct(Context));
 
 		V_DIE_UNLESS(ConstructedDefaultObject.CanDefQuickly());

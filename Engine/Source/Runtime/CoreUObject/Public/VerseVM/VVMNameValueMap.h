@@ -71,11 +71,11 @@ struct VNameValueMap
 		return RemovedValue;
 	}
 
-	uint32 IndexOf(FUtf8StringView Name) const
+	uint32 IndexOf(FUtf8StringView Name, ESearchCase::Type SearchCase = ESearchCase::CaseSensitive) const
 	{
 		for (uint32 Index = 0, End = Num(); Index < End; ++Index)
 		{
-			if (GetName(Index).AsStringView().Equals(Name))
+			if (GetName(Index).AsStringView().Equals(Name, SearchCase))
 			{
 				return Index;
 			}
@@ -83,9 +83,9 @@ struct VNameValueMap
 		return INDEX_NONE;
 	}
 
-	VValue Lookup(FUtf8StringView Name) const
+	VValue Lookup(FUtf8StringView Name, ESearchCase::Type SearchCase = ESearchCase::CaseSensitive) const
 	{
-		uint32 Index = IndexOf(Name);
+		uint32 Index = IndexOf(Name, SearchCase);
 		return Index != INDEX_NONE ? GetValue(Index) : VValue();
 	}
 
@@ -93,15 +93,16 @@ struct VNameValueMap
 	CellType* LookupCell(FUtf8StringView Name) const
 	{
 		VValue Value = Lookup(Name);
-		if (Value.IsCell())
-		{
-			VCell& Cell = Value.AsCell();
-			if (Cell.IsA<CellType>())
-			{
-				return &Cell.StaticCast<CellType>();
-			}
-		}
-		return nullptr;
+		return Value.DynamicCast<CellType>();
+	}
+
+	template <typename CellType>
+	CellType* LookupCellByFName(FName Name) const
+	{
+		TUtf8StringBuilder<128> NameString;
+		Name.AppendString(NameString);
+		VValue Value = Lookup(NameString, ESearchCase::IgnoreCase);
+		return Value.DynamicCast<CellType>();
 	}
 
 	template <typename TVisitor>
