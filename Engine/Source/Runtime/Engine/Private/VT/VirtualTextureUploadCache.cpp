@@ -611,5 +611,5 @@ uint32 FVirtualTextureUploadCache::IsInMemoryBudget() const
 {
 	return 
 		PendingUpload.Num() + PendingRelease.Num() <= CVarMaxUploadRequests.GetValueOnRenderThread() &&
-		TileAllocator.TotalAllocatedBytes() <= (uint32)CVarVTMaxUploadMemory.GetValueOnRenderThread() * 1024u * 1024u;
+		TileAllocator.TotalAllocatedBytes() <= (uint64)CVarVTMaxUploadMemory.GetValueOnRenderThread() * 1024u * 1024u;
 }
