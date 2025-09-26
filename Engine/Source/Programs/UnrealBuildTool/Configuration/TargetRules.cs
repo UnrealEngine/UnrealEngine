@@ -156,6 +156,7 @@ namespace UnrealBuildTool
 		/// New defaults for 5.7:
 		/// * DanglingWarningLevel = WarningLevel.Warning
 		/// * UndefinedIdentifierWarningLevel = WarningLevel.Error
+		/// * UnreachableCodeWarningLevel = WarningLevel.Error
 		/// </summary>
 		V6,
 
