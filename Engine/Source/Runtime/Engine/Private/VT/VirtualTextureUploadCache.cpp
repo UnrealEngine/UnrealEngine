@@ -65,6 +65,7 @@ uint32 FVTUploadTileAllocator::Allocate(FRHICommandListBase& RHICmdList, EVTUplo
 	if (FormatIndex == FormatDescs.Num())
 	{
 		// Add newly found format.
+		check(FormatDescs.Num() < FHandle::MaxFormats);
 		FormatDescs.Add(Desc);
 		FormatBuffers.AddDefaulted();
 	}
@@ -91,6 +92,7 @@ uint32 FVTUploadTileAllocator::Allocate(FRHICommandListBase& RHICmdList, EVTUplo
 	if (StagingBufferIndex == FormatBuffer.StagingBuffers.Num())
 	{
 		// Current staging buffers are full. Need to allocate a new staging buffer.
+		check(FormatBuffer.StagingBuffers.Num() < FHandle::MaxStagingBuffers);
 		FormatBuffer.StagingBuffers.AddDefaulted();
 	}
 
@@ -176,6 +178,7 @@ void FVTUploadTileAllocator::FStagingBuffer::Init(FRHICommandListBase& RHICmdLis
 
 	const uint32 RequestedBufferSize = CVarVTUploadMemoryPageSize.GetValueOnRenderThread() * 1024 * 1024;
 	NumTiles = FMath::DivideAndRoundUp(RequestedBufferSize, TileSizeAligned);
+	NumTiles = FMath::Min(NumTiles, FVTUploadTileAllocator::FHandle::MaxTiles);
 	const uint32 BufferSize = TileSizeAligned * NumTiles;
 
 	check(TileFreeList.Num() == 0);

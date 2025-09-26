@@ -87,10 +87,14 @@ private:
 		uint32 PackedValue = 0u;
 		struct
 		{
-			uint32 FormatIndex : 8;
-			uint32 StagingBufferIndex : 8;
-			uint32 TileIndex : 16;
+			uint32 FormatIndex : 6;
+			uint32 StagingBufferIndex : 12;
+			uint32 TileIndex : 14;
 		};
+
+		static const uint32 MaxFormats = 1 << 6;
+		static const uint32 MaxStagingBuffers = 1 << 12;
+		static const uint32 MaxTiles = 1 << 14;
 	};
 
 	/**
