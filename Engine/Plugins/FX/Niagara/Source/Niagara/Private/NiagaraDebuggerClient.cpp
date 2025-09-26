@@ -404,6 +404,8 @@ void FNiagaraDebuggerClient::CaptureOutlinerData(FNiagaraOutlinerData& OutlinerD
 		FNiagaraOutlinerSystemData& Instances = WorldData.Systems.FindOrAdd(System ? System->GetPathName() : TEXT("Null System"));
 		if (System)
 		{
+			Instances.AssetPath = FSoftObjectPath(System);
+
 			//Add System specific data.
 #if WITH_PARTICLE_PERF_STATS
 			if (StatsListener)
@@ -462,19 +464,19 @@ void FNiagaraDebuggerClient::CaptureOutlinerData(FNiagaraOutlinerData& OutlinerD
 				for (const FNiagaraEmitterInstanceRef& EmitterInst : Inst->GetEmitters())
 				{
 					FNiagaraOutlinerEmitterInstanceData& EmitterData = InstData.Emitters.AddDefaulted_GetRef();
-					if (const UNiagaraEmitter* Emitter = EmitterInst->GetEmitter())
-					{
-						//TODO: This is a bit wasteful to copy the name into each instance data. Though we can't rely on the debugger side data matchin the actul running data on the device.
-						//We need to build a shared representation of the asset data from the client that we then reference from this per instance data.
-						EmitterData.EmitterName = Emitter->GetUniqueEmitterName();
-						EmitterData.SimTarget = EmitterInst->GetSimTarget();
-						//Move all above to a shared asset representation.
+					const FNiagaraEmitterHandle& EmitterHandle = EmitterInst->GetEmitterHandle();
 
-						EmitterData.ExecState = EmitterInst->GetExecutionState();
-						EmitterData.NumParticles = EmitterInst->GetNumParticles();
+					//TODO: This is a bit wasteful to copy the name into each instance data. Though we can't rely on the debugger side data matchin the actul running data on the device.
+					//We need to build a shared representation of the asset data from the client that we then reference from this per instance data.
+					EmitterData.EmitterName = EmitterHandle.GetUniqueInstanceName();
+					EmitterData.SimTarget = EmitterInst->GetSimTarget();
+					//Move all above to a shared asset representation.
 
-						EmitterData.bRequiresPersistentIDs = EmitterInst->GetParticleData().RequiresPersistentIDs();
-					}
+					EmitterData.ExecState = EmitterInst->GetExecutionState();
+					EmitterData.NumParticles = EmitterInst->GetNumParticles();
+
+					EmitterData.bRequiresPersistentIDs = EmitterInst->GetParticleData().RequiresPersistentIDs();
+					EmitterData.bIsLightweight = EmitterInst->AsStateless() != nullptr;
 				}
 			}
 		}

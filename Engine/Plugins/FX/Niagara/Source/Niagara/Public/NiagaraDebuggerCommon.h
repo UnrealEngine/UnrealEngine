@@ -54,11 +54,10 @@ struct FNiagaraOutlinerEmitterInstanceData
 	int32 NumParticles = 0;
 
 	UPROPERTY(VisibleAnywhere, Category = "Emitter")
-	uint32 bRequiresPersistentIDs : 1;
+	uint32 bRequiresPersistentIDs : 1 = false;
 
-	FNiagaraOutlinerEmitterInstanceData()
-		: bRequiresPersistentIDs(false)
-	{}
+	UPROPERTY(VisibleAnywhere, Category = "Emitter")
+	uint32 bIsLightweight : 1 = false;
 
 	//Mem Usage?
 	//Scalability info?
@@ -154,11 +153,12 @@ struct FNiagaraOutlinerSystemData
 
 	//TODO: Cache off any shared representation of the system and emitters here for the instances to reference. 
 
+	UPROPERTY(VisibleAnywhere, Category = "System")
+	FSoftObjectPath AssetPath;
+
 	/** Map of System Instance data indexed by the UNiagaraSystem name. */
 	UPROPERTY(VisibleAnywhere, Category = "System")
 	TArray<FNiagaraOutlinerSystemInstanceData> SystemInstances;
-
-	
 	
 	UPROPERTY(VisibleAnywhere, Category = "Performance")
 	FNiagaraOutlinerTimingData AveragePerFrameTime;

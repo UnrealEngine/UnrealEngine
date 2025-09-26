@@ -45,7 +45,7 @@ enum class ENiagaraOutlinerTreeItemType
 	Num,
 };
 
-struct FNiagaraOutlinerTreeItem
+struct FNiagaraOutlinerTreeItem : public TSharedFromThis<FNiagaraOutlinerTreeItem>
 {
 	FNiagaraOutlinerTreeItem()
 	{}
