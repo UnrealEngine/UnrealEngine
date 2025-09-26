@@ -25,6 +25,13 @@
 
 #define LOCTEXT_NAMESPACE "CalibrationDiagnosticsImageViewer"
 
+namespace UE::MetaHuman::Private
+{
+
+static constexpr int32 ExpectedNumberOfCameras = 2;
+
+}
+
 void SCalibrationDiagnosticsImageViewer::Construct(const FArguments& InArgs)
 {
 	CaptureData = InArgs._FootageCaptureData;
@@ -36,10 +43,10 @@ void SCalibrationDiagnosticsImageViewer::Construct(const FArguments& InArgs)
 	FeatureDetector = InArgs._FeatureDetector;
 	check(FeatureDetector.Get());
 
-	ImageViewers.Reserve(CaptureData->ImageSequences.Num());
+	ImageViewers.Reserve(UE::MetaHuman::Private::ExpectedNumberOfCameras);
 
 	bool bShouldInitialize = true;
-	if (CaptureData->ImageSequences.IsEmpty() || 
+	if (CaptureData->ImageSequences.Num() < UE::MetaHuman::Private::ExpectedNumberOfCameras ||
 		!IsValid(CaptureData->ImageSequences[0]) ||
 		!IsValid(CaptureData->ImageSequences[1]))
 	{
@@ -48,13 +55,13 @@ void SCalibrationDiagnosticsImageViewer::Construct(const FArguments& InArgs)
 
 	TSharedPtr<SHorizontalBox> ImageViewerBox = SNew(SHorizontalBox);
 
-	Options->AreaOfInterestsForCameras.AddUninitialized(CaptureData->ImageSequences.Num());
+	Options->AreaOfInterestsForCameras.AddUninitialized(UE::MetaHuman::Private::ExpectedNumberOfCameras);
 
 	if (bShouldInitialize)
 	{
 		FMetaHumanCalibrationDiagnosticsCommands::Register();
 
-		for (int32 Index = 0; Index < CaptureData->ImageSequences.Num(); ++Index)
+		for (int32 Index = 0; Index < UE::MetaHuman::Private::ExpectedNumberOfCameras; ++Index)
 		{
 			TArray<FString> ImagePaths = UE::MetaHuman::Image::GetImagePaths(CaptureData->ImageSequences[Index]);
 
@@ -766,7 +773,7 @@ void SCalibrationDiagnosticsImageViewer::RegisterCommandHandlers()
 
 	FMetaHumanCalibrationDiagnosticsCommands& Commands = FMetaHumanCalibrationDiagnosticsCommands::Get();
 
-	for (int32 Index = 0; Index < CaptureData->ImageSequences.Num(); ++Index)
+	for (int32 Index = 0; Index < UE::MetaHuman::Private::ExpectedNumberOfCameras; ++Index)
 	{
 		CameraToolkitCommands[Index]->MapAction(Commands.SelectAreaOfInterest,
 												FExecuteAction::CreateSP(this, &SCalibrationDiagnosticsImageViewer::StartAreaOfInterestSelection, Index));

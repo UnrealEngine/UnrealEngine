@@ -30,6 +30,13 @@
 
 #define LOCTEXT_NAMESPACE "MetaHumanCalibrationImageViewer"
 
+namespace UE::MetaHuman::Private
+{
+
+static constexpr int32 ExpectedNumberOfCameras = 2;
+
+}
+
 void SMetaHumanCalibrationImageViewer::Construct(const FArguments& InArgs, const TSharedPtr<SWindow>& OwningWindow, const TSharedRef<class SDockTab>& OwningTab)
 {
 	using namespace UE::MetaHuman;
@@ -44,9 +51,9 @@ void SMetaHumanCalibrationImageViewer::Construct(const FArguments& InArgs, const
 	CaptureData = InArgs._FootageCaptureData;
 
 	FMetaHumanCalibrationViewCommands::Register();
-	
+
 	TSharedPtr<FMetaHumanCalibrationGeneratorState> SharedState = State.Pin();
-	SharedState->Options->AreaOfInterestsForCameras.AddUninitialized(CaptureData->ImageSequences.Num());
+	SharedState->Options->AreaOfInterestsForCameras.AddUninitialized(Private::ExpectedNumberOfCameras);
 
 	TOptional<FMetaHumanCalibrationFrameResolver> ResolverOpt = FMetaHumanCalibrationFrameResolver::CreateFromCaptureData(CaptureData.Get());
 
@@ -55,7 +62,7 @@ void SMetaHumanCalibrationImageViewer::Construct(const FArguments& InArgs, const
 	{
 		FMetaHumanCalibrationFrameResolver Resolver = MoveTemp(ResolverOpt.GetValue());
 
-		for (int32 Index = 0; Index < CaptureData->ImageSequences.Num(); ++Index)
+		for (int32 Index = 0; Index < Private::ExpectedNumberOfCameras; ++Index)
 		{
 			TArray<FString> CameraImagePaths;
 			Resolver.GetFramePathsForCameraIndex(Index, CameraImagePaths);
@@ -763,7 +770,7 @@ void SMetaHumanCalibrationImageViewer::RegisterCommandHandlers()
 
 	FMetaHumanCalibrationViewCommands& Commands = FMetaHumanCalibrationViewCommands::Get();
 
-	for (int32 Index = 0; Index < CaptureData->ImageSequences.Num(); ++Index)
+	for (int32 Index = 0; Index < UE::MetaHuman::Private::ExpectedNumberOfCameras; ++Index)
 	{
 		CameraToolkitCommands[Index]->MapAction(Commands.SelectAreaOfInterest,
 												FExecuteAction::CreateSP(this, &SMetaHumanCalibrationImageViewer::StartAreaOfInterestSelection, Index));

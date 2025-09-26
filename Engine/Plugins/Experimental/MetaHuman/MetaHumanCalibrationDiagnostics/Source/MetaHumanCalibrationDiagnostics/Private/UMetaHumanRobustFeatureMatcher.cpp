@@ -82,7 +82,9 @@ bool UMetaHumanRobustFeatureMatcher::Init(UFootageCaptureData* InCaptureData, UM
 
 	FIntVector2 ImageDimensions(0);
 
-	for (int32 Index = 0; Index < InCaptureData->ImageSequences.Num(); ++Index)
+	static constexpr int32 ExpectedNumberOfCameras = 2;
+
+	for (int32 Index = 0; Index < ExpectedNumberOfCameras; ++Index)
 	{
 		UImgMediaSource* View = InCaptureData->ImageSequences[Index];
 
