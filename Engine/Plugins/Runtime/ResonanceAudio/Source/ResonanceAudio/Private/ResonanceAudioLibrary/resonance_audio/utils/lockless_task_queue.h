@@ -20,6 +20,7 @@ limitations under the License.
 #if defined(__clang__)
 _Pragma("clang diagnostic push") \
 _Pragma("clang diagnostic ignored \"-Wshadow\"")
+_Pragma("clang diagnostic ignored \"-Wunreachable-code-aggressive\"")
 #elif defined(_MSC_VER)
 #pragma warning(push)
 #pragma warning(disable:6294) /* Ill-defined for-loop:  initial condition does not satisfy test.  Loop body not executed. */
@@ -30,7 +31,7 @@ _Pragma("clang diagnostic ignored \"-Wshadow\"")
 #pragma warning(disable:4459) /* declaration of 'LocalVariable' hides global declaration */ 
 #pragma warning(disable:6244) /* local declaration of <variable> hides previous declaration at <line> of <file> */
 #pragma warning(disable:4702) /* unreachable code */
-#pragma warning(disable:4100) /* unreachable code */
+#pragma warning(disable:4100) /* unreferenced formal parameter */
 #endif
 
 #include <stddef.h>
