@@ -138,7 +138,7 @@ STimingView::STimingView()
 	, EdgeFrameCountY(0)
 	, WhiteBrush(FInsightsStyle::Get().GetBrush("WhiteBrush"))
 	, MainFont(FAppStyle::Get().GetFontStyle("SmallFont"))
-	, QuickFindTabId(TEXT("QuickFind"), TimingViewId++)
+	, QuickFindTabId(TEXT("InsightsQuickFind"), TimingViewId++)
 {
 	DefaultTimeMarker->SetName(TEXT(""));
 	DefaultTimeMarker->SetColor(FLinearColor(0.85f, 0.5f, 0.03f, 0.5f));

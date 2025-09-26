@@ -64,7 +64,7 @@ FFilterStorage::~FFilterStorage()
 
 TSharedPtr<FFilterService> FFilterService::Instance;
 
-FName const FFilterService::FilterConfiguratorTabId(TEXT("FilterConfigurator"));
+FName const FFilterService::FilterConfiguratorTabId(TEXT("InsightsFilterConfigurator"));
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
