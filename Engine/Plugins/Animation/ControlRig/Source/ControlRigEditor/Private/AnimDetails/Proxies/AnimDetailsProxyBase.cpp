@@ -535,7 +535,7 @@ namespace UE::ControlRigEditor
 					TArray<FFrameNumber> KeyTimesInRange;
 					Channel->GetKeys(Range, &KeyTimesInRange, nullptr);
 
-					const bool bKeyedInFrame = KeyTimesInRange.IsEmpty();
+					const bool bKeyedInFrame = !KeyTimesInRange.IsEmpty();
 					if (bKeyedInFrame)
 					{
 						SectionKeyedStatus = EPropertyKeyedStatus::KeyedInFrame;
