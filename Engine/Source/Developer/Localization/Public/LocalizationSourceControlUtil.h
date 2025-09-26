@@ -19,7 +19,7 @@ public:
 	UE_API FLocalizationSCC();
 	UE_API ~FLocalizationSCC();
 
-	/** Start a block of parallel tasks; this will defer check-out requests until EndParallelTasks is called */
+	/** Start a block of parallel tasks (may be nested); this will defer check-out requests until the final EndParallelTasks is called */
 	UE_API void BeginParallelTasks();
 	/** Stop a block of parallel tasks; this will attempt to perform any check-outs deferred during the block */
 	UE_API bool EndParallelTasks(FText& OutError);
@@ -40,10 +40,10 @@ private:
 	TSet<FString> CheckedOutFiles;
 	/** Set of files that will be checked-out from SCC via CheckOutFile, but had to be deferred due to running in parallel mode */
 	TSet<FString> DeferredCheckedOutFiles;
-	/** Mutex protecting CheckedOutFiles and DeferredCheckedOutFiles when bRunningParallelTasks is true */
+	/** Mutex protecting CheckedOutFiles and DeferredCheckedOutFiles when ParallelTasksCount > 0 */
 	mutable UE::FMutex FilesMutex;
-	/** True if this we're being used from a parallel tasks block, and need to defer check-out requests */
-	std::atomic<bool> bRunningParallelTasks = false;
+	/** >0 if this we're being used from a parallel tasks block, and need to defer check-out requests */
+	std::atomic<uint8> ParallelTasksCount = 0;
 };
 
 class FLocFileSCCNotifies : public ILocFileNotifies
@@ -55,9 +55,11 @@ public:
 	}
 
 	/** Virtual destructor */
-	virtual ~FLocFileSCCNotifies() {}
+	virtual ~FLocFileSCCNotifies() = default;
 
 	//~ ILocFileNotifies interface
+	UE_API virtual void BeginParallelTasks() override;
+	UE_API virtual void EndParallelTasks() override;
 	virtual void PreFileRead(const FString& InFilename) override {}
 	virtual void PostFileRead(const FString& InFilename) override {}
 	UE_API virtual void PreFileWrite(const FString& InFilename) override;
