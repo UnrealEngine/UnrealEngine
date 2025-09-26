@@ -48,6 +48,7 @@ public class UAFTests : ModuleRules
 				"UAFAnimGraph",
 				"UAFAnimGraphEditor",
 				"UAFUncookedOnly",
+				"RigVM",
 				"RigVMDeveloper"
 				// ... add private dependencies that you statically link with here ...	
 			}
