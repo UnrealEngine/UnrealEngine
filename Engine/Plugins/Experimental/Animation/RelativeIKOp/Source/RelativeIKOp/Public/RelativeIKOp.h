@@ -232,7 +232,7 @@ private:
 	void UpdateCacheChainInfo(const TArray<FTransform>& TargetPose, FName BoneName);
 	
 	void ComputeFeasibilityRange(FDoubleInterval& OutFeasibleRange, FName BoneName, FVector BoneChainOffset, FVector TargetRelativeToBoneV, FVector TargetRelativeToOpposeBoneV);
-	TConstArrayView<FVector3f> ApplyTemporalSmoothing(float Time) const;
+	TConstArrayView<FVector3f> ApplyTemporalSmoothing(float Time);
 
 	FVector GoalLocBlendCompSpace(const FIKRigGoal* Goal, const FTransform& BoneTfm) const;
 
@@ -281,6 +281,9 @@ private:
 	TObjectPtr<const UPhysicsAsset> TargetPhysicsAsset;
 	
 	TObjectPtr<const UIKRigDefinition> TargetIKRig;
+	
+	// For runtime smoothing
+	TArray<FVector3f> SmoothedPoints;
 
 	// Cache notify-related data for faster weighted goal computations
 	TObjectPtr<const UAnimSequence> CacheSourceAnimSequence;
