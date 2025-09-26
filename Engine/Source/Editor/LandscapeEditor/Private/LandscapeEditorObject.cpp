@@ -8,6 +8,7 @@
 #include "UObject/ConstructorHelpers.h"
 #include "LandscapeEditorModule.h"
 #include "LandscapeEditorPrivate.h"
+#include "LandscapeEdMode.h"
 #include "LandscapeRender.h"
 #include "LandscapeSettings.h"
 #include "LandscapeImportHelper.h"
@@ -520,6 +521,12 @@ void ULandscapeEditorObject::SetGizmoSnapMode(ELandscapeGizmoSnapType InSnapMode
 			CurrentGizmoActor->SetActorRotation(SnappedWidgetRotation);
 		}
 	}
+}
+
+bool ULandscapeEditorObject::IsWeightmapTarget() const
+{
+	check(ParentMode);
+	return !(ParentMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Heightmap || ParentMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Visibility);
 }
 
 bool ULandscapeEditorObject::LoadAlphaTextureSourceData(UTexture2D* InTexture, TArray<uint8>& OutSourceData, int32& OutSourceDataSizeX, int32& OutSourceDataSizeY, ELandscapeTextureColorChannel& InOutTextureChannel)
