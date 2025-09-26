@@ -1050,6 +1050,13 @@ struct FControlRigParameterPreAnimatedTokenProducer : IMovieScenePreAnimatedToke
 					}
 					case ERigControlType::EulerTransform:
 					{
+						FMovieSceneControlRigSpaceBaseKey SpaceValue;
+						//@helge how can we get the correct current space here? this is for restoring it.
+						//for now just using parent space
+						//FRigElementKey DefaultParent = RigHierarchy->GetFirstParent(ControlElement->GetKey());
+						SpaceValue.ControlRigElement = ControlElement->GetKey();
+						SpaceValue.SpaceType = EMovieSceneControlRigSpaceType::Parent;
+						Token.SpaceValues.Add(FControlSpaceAndValue(ControlElement->GetFName(), SpaceValue));
 						FEulerTransform EulerTransform = 
 							ControlRig
 							->GetControlValue(ControlElement, ERigControlValueType::Current).Get<FRigControlValue::FEulerTransform_Float>().ToTransform();

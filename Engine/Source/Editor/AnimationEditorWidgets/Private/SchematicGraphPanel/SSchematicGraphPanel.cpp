@@ -710,7 +710,7 @@ void SSchematicGraphPanel::RemoveNode(const FSchematicGraphNode* InNodeToRemove)
 	const FGuid GuidToRemove = InNodeToRemove->GetGuid();
 	NodeByGuid.Remove(GuidToRemove);
 	
-	for (int32 Iter = 0; Iter != Children.Num(); ++Iter)
+	for (int32 Iter = Children.Num()-1; Iter >= 0; --Iter)
 	{
 		TSharedRef<SSchematicGraphNode> Widget = GetChild(Iter);
 		if (Widget->GetGuid() == GuidToRemove)
