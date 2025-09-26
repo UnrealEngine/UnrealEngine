@@ -1374,7 +1374,20 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 			}
 		}
 	});
-
+	GraphArgs.OnCreateComment = Workspace::FOnCreateComment::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext, const FVector2f& GraphLocation)
+		{
+			if (UAnimNextEdGraph* EdGraph = InContext.Document.GetTypedObject<UAnimNextEdGraph>())
+			{
+				if (URigVMController* Controller = EdGraph->GetController())
+				{
+					Controller->OpenUndoBracket(TEXT("Create Comment"));
+					TArray<UEdGraphPin*> Pins;
+					FAnimNextSchemaAction_AddComment CommentAction;
+					UEdGraphNode* EdNode = CommentAction.PerformAction(EdGraph, Pins, GraphLocation);
+					Controller->CloseUndoBracket();
+				}
+			}
+		});
 
 	Workspace::FObjectDocumentArgs GraphDocumentArgs = WorkspaceEditorModule.CreateGraphDocumentArgs(GraphArgs);
 	Workspace::FOnMakeDocumentWidget WorkspaceMakeDocumentWidgetDelegate = GraphDocumentArgs.OnMakeDocumentWidget;

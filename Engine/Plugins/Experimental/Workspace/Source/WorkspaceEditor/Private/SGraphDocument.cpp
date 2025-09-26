@@ -31,6 +31,7 @@ void SGraphDocument::Construct(const FArguments& InArgs, TSharedRef<FWorkspaceEd
 	OnDuplicateSelectedNodes = InArgs._OnDuplicateSelectedNodes;
 	OnCanOpenInNewTab = InArgs._OnCanOpenInNewTab;
 	OnOpenInNewTab = InArgs._OnOpenInNewTab;
+	OnCreateComment = InArgs._OnCreateComment;
 
 	SGraphEditor::FGraphEditorEvents Events;
 	Events.OnCreateActionMenuAtLocation = SGraphEditor::FOnCreateActionMenuAtLocation::CreateLambda([this, OnCreateActionMenu = InArgs._OnCreateActionMenu](UEdGraph* InGraph, const FVector2f& InNodePosition, const TArray<UEdGraphPin*>& InDraggedPins, bool bInAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed)
@@ -103,6 +104,9 @@ void SGraphDocument::BindCommands()
 	CommandList->MapAction(FGraphEditorCommands::Get().OpenInNewTab,
 		FExecuteAction::CreateSP(this, &SGraphDocument::OpenInNewTab),
 		FCanExecuteAction::CreateSP(this, &SGraphDocument::CanOpenInNewTab));
+
+	CommandList->MapAction(FGraphEditorCommands::Get().CreateComment,
+		FExecuteAction::CreateSP(this, &SGraphDocument::CreateComment));
 
 }
 
@@ -204,6 +208,11 @@ void SGraphDocument::OpenInNewTab()
 {
 	const FGraphPanelSelectionSet SelectedNodes = GraphEditor->GetSelectedNodes();
 	OnOpenInNewTab.ExecuteIfBound(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), Document), SelectedNodes);
+}
+
+void SGraphDocument::CreateComment()
+{
+	OnCreateComment.ExecuteIfBound(FWorkspaceEditorContext(HostingAppPtr.Pin().ToSharedRef(), Document), GraphEditor->GetPasteLocation2f());
 }
 
 bool SGraphDocument::IsEditable(UEdGraph* InGraph) const

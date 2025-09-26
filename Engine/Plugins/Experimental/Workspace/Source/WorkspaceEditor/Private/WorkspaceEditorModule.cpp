@@ -119,7 +119,8 @@ FObjectDocumentArgs FWorkspaceEditorModule::CreateGraphDocumentArgs(const FGraph
 			.OnNavigateHistoryBack_Lambda([WeakWorkspaceEditor](){ if(const TSharedPtr<FWorkspaceEditor> SharedWorkspaceEditor = WeakWorkspaceEditor.Pin()) SharedWorkspaceEditor->NavigateBack(); })
 			.OnNodeDoubleClicked(InArgs.OnNodeDoubleClicked)
 			.OnCanOpenInNewTab(InArgs.OnCanOpenInNewTab)
-			.OnOpenInNewTab(InArgs.OnOpenInNewTab);
+			.OnOpenInNewTab(InArgs.OnOpenInNewTab)
+			.OnCreateComment(InArgs.OnCreateComment);
 
 		// Let listeners know that the document widget has been created 
 		InArgs.OnGraphDocumentCreated.ExecuteIfBound(InContext, Widget);
