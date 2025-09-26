@@ -1397,22 +1397,7 @@ namespace UnrealBuildTool
 						OutFile.AddField("type", "lldb");
 					}
 
-					Dictionary<DirectoryReference, DirectoryReference> SourceFileMap = new();
-					if (Unreal.OriginalCompilationRootDirectory != ProjectRoot)
-					{
-						SourceFileMap.Add(Unreal.OriginalCompilationRootDirectory, ProjectRoot);
-					}
-					CppRootPaths RootPaths = new();
-					RootPaths[CppRootPathFolder.Root] = Unreal.RootDirectory;
-					if (BuildProduct.UProjectFile != null)
-					{
-						RootPaths[CppRootPathFolder.Project] = BuildProduct.UProjectFile.Directory;
-					}
-					foreach ((uint id, DirectoryReference vfs, DirectoryReference local) entry in RootPaths)
-					{
-						SourceFileMap.Add(entry.vfs, entry.local);
-					}
-
+					Dictionary<DirectoryReference, DirectoryReference> SourceFileMap = GenerateSourceMap(BuildProduct.UProjectFile);
 					if (SourceFileMap.Any())
 					{
 						OutFile.BeginObject("sourceFileMap");
