@@ -34,6 +34,8 @@
 
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
+#include "UObject/VerseValueProperty.h"
+#include "VerseVM/VBPVMDynamicProperty.h"
 #include "Serialization/FindObjectReferencers.h"
 #include "Serialization/ArchiveReplaceObjectAndStructPropertyRef.h"
 #include "Serialization/ObjectReader.h"
@@ -303,7 +305,7 @@ struct FReplaceReferenceHelper
 	}
 	
 	// Others may want this simple iteration function, but hiding it here for now:
-	static void ForEachSubObject(const FProperty* TargetProp, const UObject* Outer, const UObject* Root, const void* ContainerAddress, TFunctionRef<void(const UObject*)> ObjRefFunc)
+	static void ForEachSubObject(const FProperty* TargetProp, const UObject* Outer, const void* ContainerAddress, TFunctionRef<void(const UObject*)> ObjRefFunc)
 	{
 		check(ContainerAddress && Outer);
 		if (TargetProp->HasAnyPropertyFlags(CPF_Transient))
@@ -318,7 +320,7 @@ struct FReplaceReferenceHelper
 			{
 				const void* ValueAddress = ArrayHelper.GetRawPtr(ElementIndex);
 
-				ForEachSubObject(ArrayProperty->Inner, Outer, Root, ValueAddress, ObjRefFunc);
+				ForEachSubObject(ArrayProperty->Inner, Outer, ValueAddress, ObjRefFunc);
 			}
 		}
 		else if (const FMapProperty* MapProperty = CastField<const FMapProperty>(TargetProp))
@@ -334,8 +336,8 @@ struct FReplaceReferenceHelper
 					const void* ValueAddress = MapHelper.GetValuePtr(ElementIndex);
 
 					// Note: Keep these as the logical (Nth) index in case the map changes internally after we construct the path or in case we resolve using a different object.
-					ForEachSubObject(MapProperty->KeyProp, Outer, Root, KeyAddress, ObjRefFunc);
-					ForEachSubObject(MapProperty->ValueProp, Outer, Root, ValueAddress, ObjRefFunc);
+					ForEachSubObject(MapProperty->KeyProp, Outer, KeyAddress, ObjRefFunc);
+					ForEachSubObject(MapProperty->ValueProp, Outer, ValueAddress, ObjRefFunc);
 
 					++LogicalIndex;
 				}
@@ -352,7 +354,7 @@ struct FReplaceReferenceHelper
 					const void* ValueAddress = SetHelper.GetElementPtr(ElementIndex);
 
 					// Note: Keep this as the logical (Nth) index in case the set changes internally after we construct the path or in case we resolve using a different object.
-					ForEachSubObject(SetProperty->ElementProp, Outer, Root, ValueAddress, ObjRefFunc);
+					ForEachSubObject(SetProperty->ElementProp, Outer, ValueAddress, ObjRefFunc);
 
 					++LogicalIndex;
 				}
@@ -362,7 +364,7 @@ struct FReplaceReferenceHelper
 		{
 			if (const void* ValueAddress = static_cast<const void*>(OptionalProperty->GetValuePointerForReadOrReplaceIfSet(ContainerAddress)))
 			{
-				ForEachSubObject(OptionalProperty->GetValueProperty(), Outer, Root, ValueAddress, ObjRefFunc);
+				ForEachSubObject(OptionalProperty->GetValueProperty(), Outer, ValueAddress, ObjRefFunc);
 			}
 		}
 		else if (const FStructProperty* StructProperty = CastField<const FStructProperty>(TargetProp))
@@ -373,7 +375,7 @@ struct FReplaceReferenceHelper
 				{
 					const void* ValueAddress = StructProp->ContainerPtrToValuePtr<uint8>(ContainerAddress, ArrayIdx);
 
-					ForEachSubObject(StructProp, Outer, Root, ValueAddress, ObjRefFunc);
+					ForEachSubObject(StructProp, Outer, ValueAddress, ObjRefFunc);
 				}
 			}
 		}
@@ -381,13 +383,24 @@ struct FReplaceReferenceHelper
 		{
 			if (UObject* ObjectValue = ObjectProperty->GetObjectPropertyValue(ContainerAddress))
 			{
-				if (ObjectValue->IsIn(Root))
-				{
-					// don't need to push to PropertyPath, since this property is already at its head
-					ObjRefFunc(ObjectValue);
-				}
+				// don't need to push to PropertyPath, since this property is already at its head
+				ObjRefFunc(ObjectValue);
 			}
 		}
+		else if (const FVerseDynamicProperty* DynamicProperty = CastField<const FVerseDynamicProperty>(TargetProp))
+		{
+			if (const UE::FDynamicallyTypedValue* DynamicValue = DynamicProperty->GetPropertyValuePtr(ContainerAddress))
+			{
+				DynamicValue->ForEachSubobject(ObjRefFunc);
+			}
+		}
+#if WITH_VERSE_VM
+		else if (const FVRestValueProperty* RestValueProperty = CastField<const FVRestValueProperty>(TargetProp))
+		{
+			// TODO: deal with reinstancing in the new VM.
+			ensureMsgf(false && "NotImplemented", TEXT("NotImplemented"));
+		}
+#endif
 	}
 
 	static void GetOwnedSubobjectsRecursive(const UObject* Container, TSet<UObject*>& OutObjects, const UObject* Root = nullptr)
@@ -403,9 +416,9 @@ struct FReplaceReferenceHelper
 			for (int32 ArrayIdx = 0; ArrayIdx < Prop->ArrayDim; ++ArrayIdx)
 			{
 				const uint8* ValuePtr = Prop->ContainerPtrToValuePtr<uint8>(Container, ArrayIdx);
-				ForEachSubObject(Prop, Container, Root, ValuePtr, [&OutObjects, Root](const UObject* Ref)
+				ForEachSubObject(Prop, Container, ValuePtr, [&OutObjects, Root](const UObject* Ref)
 					{
-						if (!OutObjects.Contains(Ref))
+						if (!OutObjects.Contains(Ref) && Ref->IsIn(Root))
 						{
 							OutObjects.Add(const_cast<UObject*>(Ref)); // consumer is not const correct
 							GetOwnedSubobjectsRecursive(Ref, OutObjects, Root);

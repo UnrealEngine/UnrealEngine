@@ -211,4 +211,10 @@ bool FRuntimeTypeDynamic::IsValid(const void* Data) const
 		&& static_cast<UE::Verse::FRuntimeType&>(Value.GetType()).IsValid(Value.GetDataPointer());
 }
 
+void FRuntimeTypeDynamic::ForEachSubobject(const void* Data, TFunctionRef<void(const UObject*)> ObjectFunc) const
+{
+	const FDynamicallyTypedValue& Value = *static_cast<const FDynamicallyTypedValue*>(Data);
+	Value.ForEachSubobject(ObjectFunc);
+}
+
 } // namespace UE::Verse

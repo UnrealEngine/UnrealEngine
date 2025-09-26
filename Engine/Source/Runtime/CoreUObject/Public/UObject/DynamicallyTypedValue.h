@@ -61,13 +61,15 @@ namespace UE
 		uint32 GetMinAlignment() const { return 1u << MinAlignmentLogTwo; }
 		EContainsReferences GetContainsReferences() const { return ContainsReferences; }
 
+		virtual void ForEachSubobject(const void* Data, TFunctionRef<void(const UObject*)> ObjectFunc) const = 0;
+
 	private:
 		const SIZE_T NumBytes;
 		const uint8 MinAlignmentLogTwo;
 		const EContainsReferences ContainsReferences;
 	};
 
-	// An value stored in some uninterpreted memory and a pointer to a type that contains methods to interpret it.
+	// A value stored in some uninterpreted memory and a pointer to a type that contains methods to interpret it.
 	struct FDynamicallyTypedValue
 	{
 		static COREUOBJECT_API FDynamicallyTypedValueType& NullType();
@@ -146,6 +148,12 @@ namespace UE
 		[[nodiscard]] friend uint32 GetTypeHash(const FDynamicallyTypedValue& DynamicallyTypedValue)
 		{
 			return DynamicallyTypedValue.GetType().GetValueHash(DynamicallyTypedValue.GetDataPointer());
+		}
+
+		// Traverses the data based on the type of value that is stored and invokes ObjectFunc for each UObject that is found.
+		void ForEachSubobject(TFunctionRef<void(const UObject*)> ObjectFunc) const
+		{
+			Type->ForEachSubobject(GetDataPointer(), ObjectFunc);
 		}
 
 	private:
