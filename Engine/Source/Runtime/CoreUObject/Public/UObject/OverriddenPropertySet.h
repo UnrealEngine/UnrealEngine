@@ -357,7 +357,7 @@ public:
 		return Operation;
 	}
 
-	void SetOperation(EOverriddenPropertyOperation InOperation, bool* bWasModified = nullptr);
+	void SetOperation(EOverriddenPropertyOperation InOperation);
 
 	TArrayView<FOverriddenPropertyNode> GetSubPropertyNodes()
 	{
@@ -369,16 +369,16 @@ public:
 		return SubPropertyNodes;
 	}
 
-	FOverriddenPropertyNode& FindOrAddNode(const FOverriddenPropertyNodeID& NodeID, bool* bWasModified = nullptr);
+	FOverriddenPropertyNode& FindOrAddNode(const FOverriddenPropertyNodeID& NodeID);
 
-	bool RemoveSubPropertyNode(const FOverriddenPropertyNodeID& NodeID, bool* bWasModified = nullptr);
+	bool RemoveSubPropertyNode(const FOverriddenPropertyNodeID& NodeID);
 
 	bool operator==(const FOverriddenPropertyNode& Other) const
 	{
 		return NodeID == Other.NodeID;
 	}
 
-	void Reset(bool* bWasModified = nullptr);
+	void Reset();
 
 	void HandleObjectsReInstantiated(const TMap<UObject*, UObject*>& Map);
 	void HandleDeadObjectReferences(const TSet<UObject*>& ActiveInstances, const TSet<UObject*>& TemplateInstances);
