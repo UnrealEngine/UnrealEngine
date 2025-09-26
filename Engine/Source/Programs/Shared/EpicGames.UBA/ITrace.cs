@@ -51,12 +51,16 @@ namespace EpicGames.UBA
 		{
 			if (name != null)
 			{
-				return new TraceImpl(name, traceFile, makeGlobal, channel);
+				try
+				{
+					return new TraceImpl(name, traceFile, makeGlobal, channel);
+				}
+				catch
+				{
+				}
 			}
-			else
-			{
-				return new TraceNull();
-			}
+
+			return new TraceNull();
 		}
 
 		/// <summary>
