@@ -243,15 +243,15 @@ bool UGenerateTextLocalizationReportCommandlet::ProcessConflictReport(const FStr
 		// We found a file extension somewhere in the specified name. 
 		if (!FileExtension.IsEmpty())
 		{
-			UE_LOGFMT(LogGenerateTextLocalizationReportCommandlet, Warning, "The conflict report filename {filename} has an unsupported extension. Only .txt and .csv is supported at this time.",
-				("filename", ConflictReportName),
+			UE_LOGFMT(LogGenerateTextLocalizationReportCommandlet, Warning, "The conflict report filename {file} has an unsupported extension. Only .txt and .csv is supported at this time.",
+				("file", ConflictReportName),
 				("id", GenerateTextLocalizationReportCommandlet::LocalizationLogIdentifier)
 			);
 		}
 		else
 		{
-			UE_LOGFMT(LogGenerateTextLocalizationReportCommandlet, Warning, "The conflict report filename {filename} has no extension. Defaulting the report to be generated as a .csv file.",
-				("filename", ConflictReportName),
+			UE_LOGFMT(LogGenerateTextLocalizationReportCommandlet, Warning, "The conflict report filename {file} has no extension. Defaulting the report to be generated as a .csv file.",
+				("file", ConflictReportName),
 				("id", GenerateTextLocalizationReportCommandlet::LocalizationLogIdentifier)
 			);
 		}

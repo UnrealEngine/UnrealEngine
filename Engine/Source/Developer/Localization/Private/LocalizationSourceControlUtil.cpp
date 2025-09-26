@@ -380,8 +380,8 @@ void FLocFileSCCNotifies::PreFileWrite(const FString& InFilename)
 		FText ErrorMsg;
 		if (!SourceControlInfo->CheckOutFile(InFilename, ErrorMsg))
 		{
-			UE_LOGFMT(LogLocalizationSourceControl, Error, "Failed to check out file '{filename}'. {error}",
-				("filename", InFilename),
+			UE_LOGFMT(LogLocalizationSourceControl, Error, "Failed to check out file '{file}'. {error}",
+				("file", InFilename),
 				("error", ErrorMsg.ToString()),
 				("id", LocalizationSourceControlUtil::LocalizationLogIdentifier)
 			);
@@ -397,8 +397,8 @@ void FLocFileSCCNotifies::PostFileWrite(const FString& InFilename)
 		FText ErrorMsg;
 		if (!SourceControlInfo->CheckOutFile(InFilename, ErrorMsg))
 		{
-			UE_LOGFMT(LogLocalizationSourceControl, Error, "Failed to check out file '{filename}'. {error}",
-				("filename", InFilename),
+			UE_LOGFMT(LogLocalizationSourceControl, Error, "Failed to check out file '{file}'. {error}",
+				("file", InFilename),
 				("error", ErrorMsg.ToString()),
 				("id", LocalizationSourceControlUtil::LocalizationLogIdentifier)
 			);
