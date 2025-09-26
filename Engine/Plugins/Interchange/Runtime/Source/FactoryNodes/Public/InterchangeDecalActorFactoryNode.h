@@ -16,6 +16,8 @@ class UInterchangeDecalActorFactoryNode : public UInterchangeActorFactoryNode
 public:
 	UE_API UClass* GetObjectClass()const override;
 
+	UE_API virtual void CopyWithObject(const UInterchangeFactoryBaseNode* SourceNode, UObject* Object) override;
+
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Decal")
 	UE_API bool GetCustomSortOrder(int32& AttributeValue) const;
 	

@@ -251,11 +251,7 @@ void UInterchangeAudioSoundWaveFactory::SetupObject_GameThread(const FSetupObjec
 			PreviousNode = InterchangeAssetImportData->GetStoredFactoryNode(InterchangeAssetImportData->NodeUniqueID);
 		}
 
-		UInterchangeFactoryBaseNode* CurrentNode = NewObject<UInterchangeFactoryBaseNode>(GetTransientPackage(), UInterchangeAudioSoundWaveFactoryNode::StaticClass());
-		ensure(CurrentNode);
-		UInterchangeBaseNode::CopyStorage(SoundWaveFactoryNode, CurrentNode);
-		CurrentNode->FillAllCustomAttributeFromObject(SoundWaveAsset);
-
+		UInterchangeFactoryBaseNode* CurrentNode = UInterchangeFactoryBaseNode::DuplicateWithObject(SoundWaveFactoryNode, SoundWaveAsset);
 		UE::Interchange::FFactoryCommon::ApplyReimportStrategyToAsset(SoundWaveAsset, PreviousNode, CurrentNode, SoundWaveFactoryNode);
 	}
 	else

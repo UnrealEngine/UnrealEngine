@@ -18,6 +18,18 @@ UClass* UInterchangeDecalActorFactoryNode::GetObjectClass() const
 #endif
 }
 
+void UInterchangeDecalActorFactoryNode::CopyWithObject(const UInterchangeFactoryBaseNode* SourceNode, UObject* Object)
+{
+	Super::CopyWithObject(SourceNode, Object);
+
+	if (const UInterchangeDecalActorFactoryNode* SourceFactoryNode = Cast<UInterchangeDecalActorFactoryNode>(SourceNode))
+	{
+		UClass* Class = UDecalComponent::StaticClass();
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(SourceFactoryNode, UInterchangeDecalActorFactoryNode, SortOrder, int32, Class)
+		COPY_NODE_DELEGATES_WITH_CUSTOM_DELEGATE(SourceFactoryNode, UInterchangeDecalActorFactoryNode, DecalSize, FVector, Class)
+	}
+}
+
 bool UInterchangeDecalActorFactoryNode::GetCustomSortOrder(int32& AttributeValue) const
 {
 	IMPLEMENT_NODE_ATTRIBUTE_GETTER(SortOrder, int32);

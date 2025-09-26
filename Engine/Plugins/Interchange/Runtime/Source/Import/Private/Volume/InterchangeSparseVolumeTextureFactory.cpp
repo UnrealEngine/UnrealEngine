@@ -990,9 +990,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSparseVolumeTextureFacto
 				UInterchangeFactoryBaseNode* PreviousNode = AssetImportData->GetStoredFactoryNode(AssetImportData->NodeUniqueID);
 
 				// Create a factory node filled with the property values we can extract from our new imported asset
-				UInterchangeFactoryBaseNode* CurrentNode = NewObject<UInterchangeSparseVolumeTextureFactoryNode>(GetTransientPackage());
-				UInterchangeBaseNode::CopyStorage(FactoryNode, CurrentNode);
-				CurrentNode->FillAllCustomAttributeFromObject(ImportedSparseVolumeTexture);
+				UInterchangeFactoryBaseNode* CurrentNode = UInterchangeFactoryBaseNode::DuplicateWithObject(FactoryNode, ImportedSparseVolumeTexture);
 
 				UE::Interchange::FFactoryCommon::ApplyReimportStrategyToAsset(ImportedSparseVolumeTexture, PreviousNode, CurrentNode, FactoryNode);
 			}

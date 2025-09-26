@@ -531,8 +531,9 @@ inline bool UInterchangeFactoryBaseNode::ApplyAttributeToObject<FString>(const F
 			{
 				*PropertyValueAddress = ValueData;
 			}
+
+			return true;
 		}
-		return true;
 	}
 	return false;
 }
@@ -575,8 +576,9 @@ inline bool UInterchangeFactoryBaseNode::ApplyAttributeToObject<bool>(const FStr
 			{
 				*PropertyValueAddress = bValueData;
 			}
+			
+			return true;
 		}
-		return true;
 	}
 	return false;
 }
