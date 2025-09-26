@@ -94,11 +94,6 @@ public:
 			}
 		}
 	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("Remove")
-	FORCEINLINE void Remove(uint32 Count, bool bAllowShrinking)
-	{
-		Remove(Count, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	void Reserve(int32 Count)
 	{

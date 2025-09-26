@@ -516,11 +516,6 @@ struct FActorRepListRefView
 	{
 		return RepList.RemoveSingleSwap(ElementToRemove, AllowShrink) > 0;
 	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveFast")
-	inline bool RemoveFast(const FActorRepListType& ElementToRemove, bool bAllowShrink)
-	{
-		return RemoveFast(ElementToRemove, bAllowShrink ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	/** Removes the element but keeps the order intact. Generally not recommended for large lists. */
 	bool RemoveSlow(const FActorRepListType& ElementToRemove)

@@ -402,9 +402,9 @@ namespace UE::Core::Private
 		return Result;
 	}
 
-
+	
 	// Called only when we KNOW we are going to do a realloc increasing by 1.
-	// In this case, we know that max == num and can simplify things in a very
+	// In this case, we know that max == num and can simplify things in a very 
 	// hot location in the code.
 	// This returns the old ArrayMax in order to save a register clobber/reload.
 	template <uint32 Flags, typename AllocatorInstanceType>
@@ -414,7 +414,7 @@ namespace UE::Core::Private
 		AllocatorInstanceType&                       AllocatorInstance,
 		TAllocatorSizeType_T<AllocatorInstanceType>& ArrayMax
 	)
-	{
+	{		
 		using SizeType  = TAllocatorSizeType_T<AllocatorInstanceType>;
 		using USizeType = std::make_unsigned_t<SizeType>;
 
@@ -422,7 +422,7 @@ namespace UE::Core::Private
 		const USizeType UNewNum = UOldMax + 1U;
 		const SizeType  OldMax  = (SizeType)UOldMax;
 		const SizeType  NewNum  = (SizeType)UNewNum;
-
+		
 		// This should only happen when we've underflowed or overflowed SizeType
 		if (NewNum < OldMax)
 		{
@@ -460,7 +460,7 @@ namespace UE::Core::Private
 		TAllocatorSizeType_T<AllocatorInstanceType>& ArrayMax
 	)
 	{
-		return ReallocGrow1_DoAlloc_Impl<Flags, AllocatorInstanceType>(ElementSizeAndAlignment & 0xff, ElementSizeAndAlignment >> 8, AllocatorInstance, ArrayMax);
+		return ReallocGrow1_DoAlloc_Impl<Flags, AllocatorInstanceType>(ElementSizeAndAlignment & 0xff, ElementSizeAndAlignment >> 8, AllocatorInstance, ArrayMax);		
 	}
 
 	template <uint32 Flags, typename AllocatorInstanceType>
@@ -471,7 +471,7 @@ namespace UE::Core::Private
 		TAllocatorSizeType_T<AllocatorInstanceType>& ArrayMax
 	)
 	{
-		return ReallocGrow1_DoAlloc_Impl<Flags, AllocatorInstanceType>(ElementSize, ElementAlignment, AllocatorInstance, ArrayMax);
+		return ReallocGrow1_DoAlloc_Impl<Flags, AllocatorInstanceType>(ElementSize, ElementAlignment, AllocatorInstance, ArrayMax);		
 	}
 
 	// This should be used for repeated growing operations when reallocations are to be amortized over multiple inserts.
@@ -657,9 +657,9 @@ namespace UE::Core::Private
 /**
  * Templated dynamic array
  *
- * A dynamically sized array of typed elements.  Makes the assumption that your elements are trivially relocatable;
- * i.e. that they can be transparently moved to new memory without a copy constructor.  The main implication
- * is that pointers to elements in the TArray may be invalidated by adding or removing other elements to the array.
+ * A dynamically sized array of typed elements.  Makes the assumption that your elements are trivially relocatable; 
+ * i.e. that they can be transparently moved to new memory without a copy constructor.  The main implication 
+ * is that pointers to elements in the TArray may be invalidated by adding or removing other elements to the array. 
  * Removal of elements is O(N) and invalidates the indices of subsequent elements.
  *
  * Caution: as noted below some methods are not safe for element types that require constructors.
@@ -1039,7 +1039,7 @@ public:
 		return const_cast<TArray*>(this)->GetData();
 	}
 
-	/**
+	/** 
 	 * Helper function returning the size of the inner type.
 	 *
 	 * @returns Size in bytes of array type.
@@ -1049,7 +1049,7 @@ public:
 		return sizeof(ElementType);
 	}
 
-	/**
+	/** 
 	 * Helper function to return the amount of memory allocated by this
 	 * container.
 	 * Only returns the size of allocations made directly by the container, not the elements themselves.
@@ -1125,7 +1125,7 @@ public:
 	}
 
 	/**
-	 * Returns true if the array is empty and contains no elements.
+	 * Returns true if the array is empty and contains no elements. 
 	 *
 	 * @returns True if the array is empty.
 	 * @see Num
@@ -1208,11 +1208,6 @@ public:
 			);
 		}
 		return Result;
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("Pop")
-	UE_NODEBUG UE_FORCEINLINE_HINT ElementType Pop(bool bAllowShrinking)
-	{
-		return Pop(bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 	/**
@@ -1568,7 +1563,7 @@ public:
 	/**
 	 * Bulk serialize array as a single memory blob when loading. Uses regular serialization code for saving
 	 * and doesn't serialize at all otherwise (e.g. transient, garbage collection, ...).
-	 *
+	 * 
 	 * Requirements:
 	 *   - T's << operator needs to serialize ALL member variables in the SAME order they are layed out in memory.
 	 *   - T's << operator can NOT perform any fixup operations. This limitation can be lifted by manually copying
@@ -1595,11 +1590,11 @@ public:
 		// Serialize element size to detect mismatch across platforms.
 		int32 SerializedElementSize = ElementSize;
 		Ar << SerializedElementSize;
-
+	
 		if (bForcePerElementSerialization
 			|| (Ar.IsSaving()			// if we are saving, we always do the ordinary serialize as a way to make sure it matches up with bulk serialization
 			&& !Ar.IsCooking()			// but cooking and transacting is performance critical, so we skip that
-			&& !Ar.IsTransacting())
+			&& !Ar.IsTransacting())		
 			|| Ar.IsByteSwapping()		// if we are byteswapping, we need to do that per-element
 			)
 		{
@@ -1667,7 +1662,7 @@ public:
 		// here until we get in to the NOINLINE functions that actually handle the growth.
 
 		// Modulo some register allocation and pointer offsets, inlined sites on x64 for the "Tiny" path should look roughly like:
-		//
+		// 
 		// mov eax, dword ptr [array + 8h] // load arraynum
 		// cmp eax, dword ptr [array + 0Ch] // load arraymax
 		// jne [to ArrayNum++]
@@ -1683,14 +1678,14 @@ public:
 		if (ArrayNum == ArrayMax)
 		{
 			// Both branches here write the return in to ArrayNum. This is because the function call clobbers the registers
-			// and if we assign as part of the return into something we need, the compiler doesn't have to reload the data
+			// and if we assign as part of the return into something we need, the compiler doesn't have to reload the data 
 			// into the clobbered register.
 
 			// When we can pack size and alignment into a single 16 bit load, we save a parameter setup instruction
 			// for the function call. The 16 bit part is load-bearing for arm codegen.
 			// PVS believes this is overwrought because technically sizeof() <= 255 implies alignof <= 255. I think this is far more
 			// clear and costs nothing.
-			if constexpr (sizeof(ElementType) <= 255 && alignof(ElementType) <= 255) // -V590
+			if constexpr (sizeof(ElementType) <= 255 && alignof(ElementType) <= 255) // -V590 
 			{
 				// Note that the realloc functions are templated ONLY on allocator instance so they are not duplicated
 				// in the code for every type!
@@ -1705,7 +1700,7 @@ public:
 
 		SizeType OldArrayNum = ArrayNum;
 		ArrayNum++;
-		return OldArrayNum;
+		return OldArrayNum;	
 	}
 	UE_FORCEINLINE_HINT SizeType AddUninitialized(SizeType Count)
 	{
@@ -1726,7 +1721,7 @@ private:
 		// Begin sensitive code! See comments in AddUninitialized() before touching!
 		if (ArrayNum == ArrayMax)
 		{
-			if constexpr (sizeof(ElementType) <= 255 && alignof(ElementType) <= 255) // -V590
+			if constexpr (sizeof(ElementType) <= 255 && alignof(ElementType) <= 255) // -V590 
 			{
 				ArrayNum = UE::Core::Private::ReallocGrow1_DoAlloc_Tiny<UE::Core::Private::GetAllocatorFlags<AllocatorType>()>(sizeof(ElementType) | (alignof(ElementType) << 8), AllocatorInstance, ArrayMax);
 			}
@@ -1737,7 +1732,7 @@ private:
 		}
 		// End sensitive code!
 		SizeType OldNum = ArrayNum;
-		ArrayNum++;
+		ArrayNum++;		
 		ElementType* Data = GetData() + Index;
 		RelocateConstructItems<ElementType>((void*)(Data + 1), Data, OldNum - Index);
 	}
@@ -1969,7 +1964,7 @@ public:
 	{
 		CheckAddress(&Item);
 
-		// construct a copy in place at Index (this new operator will insert at
+		// construct a copy in place at Index (this new operator will insert at 
 		// Index, then construct that memory with Item)
 		InsertUninitializedImpl(Index);
 		::new((void*)(GetData() + Index)) ElementType(MoveTempIfPossible(Item));
@@ -1988,7 +1983,7 @@ public:
 	{
 		CheckAddress(&Item);
 
-		// construct a copy in place at Index (this new operator will insert at
+		// construct a copy in place at Index (this new operator will insert at 
 		// Index, then construct that memory with Item)
 		InsertUninitializedImpl(Index);
 		::new((void*)(GetData() + Index)) ElementType(Item);
@@ -2008,7 +2003,7 @@ public:
 	{
 		CheckAddress(&Item);
 
-		// construct a copy in place at Index (this new operator will insert at
+		// construct a copy in place at Index (this new operator will insert at 
 		// Index, then construct that memory with Item)
 		InsertUninitializedImpl(Index);
 		ElementType* Ptr = GetData() + Index;
@@ -2028,7 +2023,7 @@ public:
 	{
 		CheckAddress(&Item);
 
-		// construct a copy in place at Index (this new operator will insert at
+		// construct a copy in place at Index (this new operator will insert at 
 		// Index, then construct that memory with Item)
 		InsertUninitializedImpl(Index);
 		ElementType* Ptr = GetData() + Index;
@@ -2103,10 +2098,8 @@ public:
 	 * @param Count (Optional) Number of elements to remove. Default is 1.
 	 * @param AllowShrinking (Optional) Tells if this call can shrink array if suitable after remove. Default is yes.
 	 */
-	template <UE::CIntegral CountType>
-	UE_FORCEINLINE_HINT void RemoveAt(SizeType Index, CountType Count, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<AllocatorType>())
+	UE_FORCEINLINE_HINT void RemoveAt(SizeType Index, SizeType Count, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<AllocatorType>())
 	{
-		static_assert(!std::is_same_v<CountType, bool>, "TArray::RemoveAt: unexpected bool passed as the Count argument");
 		RangeCheck(Index, Count);
 		if (Count)
 		{
@@ -2122,12 +2115,6 @@ public:
 				);
 			}
 		}
-	}
-	template <typename CountType>
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveAt")
-	UE_FORCEINLINE_HINT void RemoveAt(SizeType Index, CountType Count, bool bAllowShrinking)
-	{
-		RemoveAt(Index, Count, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 private:
@@ -2209,10 +2196,8 @@ public:
 	 * @param AllowShrinking (Optional) Tells if this call can shrink array if
 	 *                        suitable after remove. Default is yes.
 	 */
-	template <UE::CIntegral CountType>
-	UE_FORCEINLINE_HINT void RemoveAtSwap(SizeType Index, CountType Count, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<AllocatorType>())
+	UE_FORCEINLINE_HINT void RemoveAtSwap(SizeType Index, SizeType Count, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<AllocatorType>())
 	{
-		static_assert(!std::is_same_v<CountType, bool>, "TArray::RemoveAtSwap: unexpected bool passed as the Count argument");
 		RangeCheck(Index, Count);
 		if (Count)
 		{
@@ -2228,12 +2213,6 @@ public:
 				);
 			}
 		}
-	}
-	template <typename CountType>
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveAtSwap")
-	UE_NODEBUG UE_FORCEINLINE_HINT void RemoveAtSwap(SizeType Index, CountType Count, bool bAllowShrinking)
-	{
-		RemoveAtSwap(Index, Count, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 	/**
@@ -2321,11 +2300,6 @@ public:
 			RemoveAt(NewNum, Num() - NewNum, AllowShrinking);
 		}
 	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("SetNum")
-	UE_NODEBUG UE_FORCEINLINE_HINT void SetNum(SizeType NewNum, bool bAllowShrinking)
-	{
-		SetNum(NewNum, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	/**
 	 * Resizes array to given number of elements, optionally shrinking it.
@@ -2350,11 +2324,6 @@ public:
 			RemoveAt(NewNum, Num() - NewNum, AllowShrinking);
 		}
 	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("SetNumZeroed")
-	UE_NODEBUG UE_FORCEINLINE_HINT void SetNumZeroed(SizeType NewNum, bool bAllowShrinking)
-	{
-		SetNumZeroed(NewNum, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	/**
 	 * Resizes array to given number of elements. New elements will be uninitialized.
@@ -2377,11 +2346,6 @@ public:
 		{
 			RemoveAt(NewNum, Num() - NewNum, AllowShrinking);
 		}
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("SetNumUninitialized")
-	UE_NODEBUG UE_FORCEINLINE_HINT void SetNumUninitialized(SizeType NewNum, bool bAllowShrinking)
-	{
-		SetNumUninitialized(NewNum, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 	/**
@@ -2582,7 +2546,7 @@ public:
 		// Begin sensitive code! See comments in AddUninitialized() before touching!
 		if (ArrayNum == ArrayMax)
 		{
-			if constexpr (sizeof(ElementType) <= 255 && alignof(ElementType) <= 255) // -V590
+			if constexpr (sizeof(ElementType) <= 255 && alignof(ElementType) <= 255) // -V590 
 			{
 				ArrayNum = UE::Core::Private::ReallocGrow1_DoAlloc_Tiny<UE::Core::Private::GetAllocatorFlags<AllocatorType>()>(sizeof(ElementType) | (alignof(ElementType) << 8), AllocatorInstance, ArrayMax);
 			}
@@ -2593,7 +2557,7 @@ public:
 		}
 		// End sensitive code!
 		SizeType OldArrayNum = ArrayNum;
-		ArrayNum++;
+		ArrayNum++;		
 		void* Ptr = (char*)AllocatorInstance.GetAllocation() + sizeof(ElementType) * OldArrayNum;
 		(void)new (Ptr) ElementType(Forward<ArgsType>(Args)...);
 		return OldArrayNum;
@@ -2633,7 +2597,7 @@ public:
 		// Begin sensitive code! See comments in AddUninitialized() before touching!
 		if (ArrayNum == ArrayMax)
 		{
-			if constexpr (sizeof(ElementType) <= 255 && alignof(ElementType) <= 255) // -V590
+			if constexpr (sizeof(ElementType) <= 255 && alignof(ElementType) <= 255) // -V590 
 			{
 				// Looks weird but saves the register reload
 				ArrayNum = UE::Core::Private::ReallocGrow1_DoAlloc_Tiny<UE::Core::Private::GetAllocatorFlags<AllocatorType>()>(sizeof(ElementType) | (alignof(ElementType) << 8), AllocatorInstance, ArrayMax);
@@ -2829,7 +2793,7 @@ public:
 		return *reinterpret_cast<TArray<typename ElementCompat::ReinterpretType>*>(this);
 	}
 #endif
-
+  
 	/** Immutable implicit conversion operator to constant container of compatible element type. */
 	template <
 		typename AliasElementType = ElementType
@@ -3185,12 +3149,6 @@ public:
 
 		return OriginalNum - ArrayNum;
 	}
-	template <class PREDICATE_CLASS>
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveAllSwap")
-	UE_NODEBUG UE_FORCEINLINE_HINT SizeType RemoveAllSwap(const PREDICATE_CLASS& Predicate, bool bAllowShrinking)
-	{
-		return RemoveAllSwap(Predicate, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	/**
 	 * Removes the first occurrence of the specified item in the array. This version is much more efficient
@@ -3214,11 +3172,6 @@ public:
 
 		// Removed one item
 		return 1;
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveSingleSwap")
-	UE_NODEBUG UE_FORCEINLINE_HINT SizeType RemoveSingleSwap(const ElementType& Item, bool bAllowShrinking)
-	{
-		return RemoveSingleSwap(Item, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 	/**
@@ -3261,11 +3214,6 @@ public:
 		}
 
 		return OriginalNum - ArrayNum;
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveSwap")
-	UE_NODEBUG UE_FORCEINLINE_HINT SizeType RemoveSwap(const ElementType& Item, bool bAllowShrinking)
-	{
-		return RemoveSwap(Item, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 	/**
@@ -3467,7 +3415,7 @@ public:
 #if defined(_MSC_VER) && !defined(__clang__)	// Relies on MSVC-specific lazy template instantiation to support arrays of incomplete types
 private:
 	/**
-	 * Helper function that can be used inside the debuggers watch window to debug TArrays. E.g. "*Class->Defaults.DebugGet(5)".
+	 * Helper function that can be used inside the debuggers watch window to debug TArrays. E.g. "*Class->Defaults.DebugGet(5)". 
 	 *
 	 * @param Index Position to get.
 	 * @returns Reference to the element at given position.
@@ -3620,7 +3568,7 @@ public:
 	* Implicit heaps
 	*/
 public:
-	/**
+	/** 
 	 * Builds an implicit heap from the array.
 	 *
 	 * @param Predicate Predicate class instance.
@@ -3649,7 +3597,7 @@ public:
 		Heapify(TLess<ElementType>());
 	}
 
-	/**
+	/** 
 	 * Adds a new element to the heap.
 	 *
 	 * @param InItem Item to be added.
@@ -3671,7 +3619,7 @@ public:
 		return Result;
 	}
 
-	/**
+	/** 
 	 * Adds a new element to the heap.
 	 *
 	 * @param InItem Item to be added.
@@ -3693,7 +3641,7 @@ public:
 		return Result;
 	}
 
-	/**
+	/** 
 	 * Adds a new element to the heap. Assumes < operator is defined for the
 	 * template type.
 	 *
@@ -3709,7 +3657,7 @@ public:
 		return HeapPush(MoveTempIfPossible(InItem), TLess<ElementType>());
 	}
 
-	/**
+	/** 
 	 * Adds a new element to the heap. Assumes < operator is defined for the
 	 * template type.
 	 *
@@ -3725,7 +3673,7 @@ public:
 		return HeapPush(InItem, TLess<ElementType>());
 	}
 
-	/**
+	/** 
 	 * Removes the top element from the heap.
 	 *
 	 * @param OutItem The removed item.
@@ -3745,14 +3693,8 @@ public:
 		TDereferenceWrapper< ElementType, PREDICATE_CLASS> PredicateWrapper(Predicate);
 		AlgoImpl::HeapSiftDown(GetData(), (SizeType)0, Num(), FIdentityFunctor(), PredicateWrapper);
 	}
-	template <class PREDICATE_CLASS>
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("HeapPop")
-	UE_NODEBUG UE_FORCEINLINE_HINT void HeapPop(ElementType& OutItem, const PREDICATE_CLASS& Predicate, bool bAllowShrinking)
-	{
-		HeapPop(OutItem, Predicate, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
-	/**
+	/** 
 	 * Removes the top element from the heap. Assumes < operator is defined for
 	 * the template type.
 	 *
@@ -3767,11 +3709,6 @@ public:
 	{
 		HeapPop(OutItem, TLess<ElementType>(), AllowShrinking);
 	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("HeapPop")
-	UE_NODEBUG UE_FORCEINLINE_HINT void HeapPop(ElementType& OutItem, bool bAllowShrinking)
-	{
-		HeapPop(OutItem, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	/**
 	 * Verifies the heap.
@@ -3784,7 +3721,7 @@ public:
 		check(Algo::IsHeap(*this, Predicate));
 	}
 
-	/**
+	/** 
 	 * Removes the top element from the heap.
 	 *
 	 * @param Predicate Predicate class instance.
@@ -3801,14 +3738,8 @@ public:
 		TDereferenceWrapper< ElementType, PREDICATE_CLASS> PredicateWrapper(Predicate);
 		AlgoImpl::HeapSiftDown(GetData(), (SizeType)0, Num(), FIdentityFunctor(), PredicateWrapper);
 	}
-	template <class PREDICATE_CLASS>
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("HeapPopDiscard")
-	UE_NODEBUG UE_FORCEINLINE_HINT void HeapPopDiscard(const PREDICATE_CLASS& Predicate, bool bAllowShrinking)
-	{
-		HeapPopDiscard(Predicate, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
-	/**
+	/** 
 	 * Removes the top element from the heap. Assumes < operator is defined for the template type.
 	 *
 	 * @param AllowShrinking (Optional) Tells if this call can shrink the array
@@ -3822,13 +3753,8 @@ public:
 	{
 		HeapPopDiscard(TLess<ElementType>(), AllowShrinking);
 	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("HeapPopDiscard")
-	UE_NODEBUG UE_FORCEINLINE_HINT void HeapPopDiscard(bool bAllowShrinking)
-	{
-		HeapPopDiscard(TLess<ElementType>(), bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
-	/**
+	/** 
 	 * Returns the top element from the heap (does not remove the element).
 	 *
 	 * Const version.
@@ -3840,7 +3766,7 @@ public:
 		return (*this)[0];
 	}
 
-	/**
+	/** 
 	 * Returns the top element from the heap (does not remove the element).
 	 *
 	 * @returns The reference to the top element from the heap.
@@ -3871,12 +3797,6 @@ public:
 		AlgoImpl::HeapSiftDown(GetData(), Index, Num(), FIdentityFunctor(), PredicateWrapper);
 		AlgoImpl::HeapSiftUp(GetData(), (SizeType)0, FPlatformMath::Min(Index, Num() - 1), FIdentityFunctor(), PredicateWrapper);
 	}
-	template <class PREDICATE_CLASS>
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("HeapRemoveAt")
-	UE_NODEBUG void HeapRemoveAt(SizeType Index, const PREDICATE_CLASS& Predicate, bool bAllowShrinking)
-	{
-		HeapRemoveAt(Index, Predicate, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	/**
 	 * Removes an element from the heap. Assumes < operator is defined for the template type.
@@ -3892,11 +3812,6 @@ public:
 	UE_NODEBUG void HeapRemoveAt(SizeType Index, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<AllocatorType>())
 	{
 		HeapRemoveAt(Index, TLess< ElementType >(), AllowShrinking);
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("HeapRemoveAt")
-	UE_NODEBUG UE_FORCEINLINE_HINT void HeapRemoveAt(SizeType Index, bool bAllowShrinking)
-	{
-		HeapRemoveAt(Index, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 	/**

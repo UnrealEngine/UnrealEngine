@@ -79,11 +79,6 @@ public:
 		checkf(Num <= Len(), TEXT("Trying to shrink to %d characters but existing allocation is smaller (%d characters)"), Num, Len());
 		SetLen(Num, AllowShrinking);
 	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("ShrinkToLen")
-	inline void ShrinkToLen(int32 Num, bool bShrink)
-	{
-		ShrinkToLen(Num, bShrink ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	/* String view accessor. Will decompress data if it was previously compressed.
 	 * @return a string view pointing to the source contents, excluding padding.

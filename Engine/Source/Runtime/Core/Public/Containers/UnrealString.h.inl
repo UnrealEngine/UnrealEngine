@@ -494,11 +494,6 @@ public:
 	 * @param AllowShrinking Whether or not to reallocate to shrink the storage after removal.
 	 */
 	CORE_API void RemoveAt(int32 Index, int32 Count, EAllowShrinking AllowShrinking = EAllowShrinking::Default);
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveAt")
-	UE_FORCEINLINE_HINT void RemoveAt(int32 Index, int32 Count, bool bAllowShrinking)
-	{
-		RemoveAt(Index, Count, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	/**
 	 * Removes the text from the start of the string if it exists.
@@ -987,11 +982,6 @@ public:
 		Count = FMath::Clamp(Count, 0, Length);
 		RemoveAt(Count, Length-Count, AllowShrinking);
 	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("LeftInline")
-	UE_FORCEINLINE_HINT void LeftInline(int32 Count, bool bAllowShrinking)
-	{
-		LeftInline(Count, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	/** Returns the left most characters from the string chopping the given number of characters from the end */
 	[[nodiscard]] inline UE_STRING_CLASS LeftChop(int32 Count) const &
@@ -1011,11 +1001,6 @@ public:
 	{
 		const int32 Length = Len();
 		RemoveAt(FMath::Clamp(Length-Count, 0, Length), Count, AllowShrinking);
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("LeftChopInline")
-	UE_FORCEINLINE_HINT void LeftChopInline(int32 Count, bool bAllowShrinking)
-	{
-		LeftChopInline(Count, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 	/** Returns the string to the right of the specified location, counting back from the right (end of the word). */
@@ -1037,11 +1022,6 @@ public:
 		const int32 Length = Len();
 		RemoveAt(0, Length-FMath::Clamp(Count,0,Length), AllowShrinking);
 	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RightInline")
-	UE_FORCEINLINE_HINT void RightInline(int32 Count, bool bAllowShrinking)
-	{
-		RightInline(Count, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	/** Returns the string to the right of the specified location, counting forward from the left (from the beginning of the word). */
 	[[nodiscard]] CORE_API UE_STRING_CLASS RightChop(int32 Count) const &;
@@ -1056,11 +1036,6 @@ public:
 	UE_FORCEINLINE_HINT void RightChopInline(int32 Count, EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		RemoveAt(0, Count, AllowShrinking);
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RightChopInline")
-	UE_FORCEINLINE_HINT void RightChopInline(int32 Count, bool bAllowShrinking)
-	{
-		RightChopInline(Count, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 	/** Returns the substring from Start position for Count characters. */
@@ -1079,11 +1054,6 @@ public:
 			LeftInline(Count + Start, EAllowShrinking::No);
 		}
 		RightChopInline(Start, AllowShrinking);
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("MidInline")
-	UE_FORCEINLINE_HINT void MidInline(int32 Start, int32 Count, bool bAllowShrinking)
-	{
-		MidInline(Start, Count, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 	/**

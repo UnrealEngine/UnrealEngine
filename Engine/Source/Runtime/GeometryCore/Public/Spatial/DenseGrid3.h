@@ -64,11 +64,6 @@ public:
 		Buffer.SetNumUninitialized(DimX * DimY * DimZ, AllowShrinking);
 		Dimensions = FVector3i(DimX, DimY, DimZ);
 	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("Resize")
-	FORCEINLINE void Resize(int DimX, int DimY, int DimZ, bool bAllowShrinking)
-	{
-		Resize(DimX, DimY, DimZ, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	void Assign(ElemType Value)
 	{

@@ -69,11 +69,6 @@ public:
 		DimensionY = (int64)DimY;
 		Buffer.SetNumUninitialized( DimensionX*DimensionY, AllowShrinking);
 	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("Resize")
-	FORCEINLINE void Resize(int32 DimX, int32 DimY, bool bAllowShrinking)
-	{
-		Resize(DimX, DimY, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	void AssignAll(ElemType Value)
 	{

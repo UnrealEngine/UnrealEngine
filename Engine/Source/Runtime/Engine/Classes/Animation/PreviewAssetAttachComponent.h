@@ -141,11 +141,6 @@ public:
 	 */
 	ENGINE_API void RemoveAtSwap( int32 Index, EAllowShrinking AllowShrinking = EAllowShrinking::Default);
 	ENGINE_API void RemoveAtSwap( int32 Index, int32 Count, EAllowShrinking AllowShrinking = EAllowShrinking::Default);
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveAtSwap")
-	inline void RemoveAtSwap(int32 Index, int32 Count, bool bAllowShrinking)
-	{
-		RemoveAtSwap(Index, Count, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	/**
 	 * Helper function to fix up attached objects after property deprecation

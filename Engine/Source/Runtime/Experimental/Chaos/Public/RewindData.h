@@ -1541,11 +1541,6 @@ public:
 			KeyToIdx.Remove(Key);
 		}
 	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("Remove")
-	FORCEINLINE void Remove(const TKey Key, const bool bAllowShrinking)
-	{
-		Remove(Key, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	void Shrink()
 	{
@@ -1626,20 +1621,10 @@ public:
 	{
 		DirtyParticles.Remove(Particle, AllowShrinking);
 	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveObject")
-	FORCEINLINE void RemoveObject(const FGeometryParticleHandle* Particle, const bool bAllowShrinking)
-	{
-		RemoveObject(Particle, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	void RemoveObject(const FPBDJointConstraintHandle* Joint, const EAllowShrinking AllowShrinking = EAllowShrinking::Default)
 	{
 		DirtyJoints.Remove(Joint, AllowShrinking);
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveObject")
-	FORCEINLINE void RemoveObject(const FPBDJointConstraintHandle* Joint, const bool bAllowShrinking)
-	{
-		RemoveObject(Joint, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 	int32 GetEarliestFrame_Internal() const { return CurFrame - FramesSaved; }

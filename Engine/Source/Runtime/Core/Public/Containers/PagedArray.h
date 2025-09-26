@@ -355,11 +355,6 @@ public:
 		}
 		Count = NewNum;
 	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("SetNum")
-	UE_FORCEINLINE_HINT void SetNum(SizeType NewNum, bool bAllowShrinking)
-	{
-		SetNum(NewNum, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	/*
 	 * Fills the memory used by the container elements with the parameter byte value.
@@ -540,11 +535,6 @@ public:
 		}
 		--Count;
 	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("Pop")
-	UE_FORCEINLINE_HINT void Pop(bool bAllowShrinking)
-	{
-		Pop(bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
-	}
 
 	/**
 	 * Removes the element at the parameter index position and swaps the last element if existent to the same position
@@ -573,11 +563,6 @@ public:
 			Pages[LastPageIndex].RemoveAt(LastIndexInPage, EAllowShrinking::No);
 		}
 		--Count;
-	}
-	UE_ALLOWSHRINKING_BOOL_DEPRECATED("RemoveAtSwap")
-	UE_FORCEINLINE_HINT void RemoveAtSwap(SizeType Index, bool bAllowShrinking)
-	{
-		RemoveAtSwap(Index, bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No);
 	}
 
 	/*
