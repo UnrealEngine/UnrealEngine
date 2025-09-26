@@ -102,7 +102,7 @@ public:
 	void FlushPendingRemoveComponents(FRemovedRenderAssetArray& RemovedRenderAssets);
 
 	template<typename CallableT>
-	void ForEachReferencedComponent(CallableT Callable) const
+	void ForEachReferencedComponent(CallableT&& Callable) const
 	{
 		for (const TPair<const UPrimitiveComponent*, int32>& Component : ComponentMap)
 		{
@@ -234,9 +234,21 @@ public:
 		, OnSyncDoneDelegate(InOnSyncDoneDelegate)
 	{}
 
-	void Sync();
+	void Sync()
+	{
+		check(IsInGameThread());
 
-	FRenderAssetInstanceState* SyncAndGetState();
+		Super::Tasks.SyncResults();
+		FRemovedRenderAssetArray RemovedRenderAssets;
+		Super::State->FlushPendingRemoveComponents(RemovedRenderAssets);
+		OnSyncDoneDelegate.Execute(RemovedRenderAssets);
+	}
+
+	FRenderAssetInstanceState* SyncAndGetState()
+	{
+		Sync();
+		return Super::State.GetReference();
+	}
 
 private:
 	FOnSyncDone OnSyncDoneDelegate;

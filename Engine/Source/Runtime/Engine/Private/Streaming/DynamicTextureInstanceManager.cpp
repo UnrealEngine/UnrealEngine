@@ -34,24 +34,6 @@ void FDynamicRenderAssetInstanceManager::FTasks::SyncRefreshFullTask()
 	RefreshFullTask->TrySync();
 }
 
-template <typename TTasks>
-void FRenderAssetDynamicInstanceStateTaskSync<TTasks>::Sync()
-{
-	check(IsInGameThread());
-
-	Super::Tasks.SyncResults();
-	FRemovedRenderAssetArray RemovedRenderAssets;
-	Super::State->FlushPendingRemoveComponents(RemovedRenderAssets);
-	OnSyncDoneDelegate.Execute(RemovedRenderAssets);
-}
-
-template <typename TTasks>
-FRenderAssetInstanceState* FRenderAssetDynamicInstanceStateTaskSync<TTasks>::SyncAndGetState()
-{
-	Sync();
-	return Super::State.GetReference();
-}
-
 FDynamicRenderAssetInstanceManager::FDynamicRenderAssetInstanceManager(FOnSyncDoneDelegate&& InOnSyncDoneDelegate)
 	: StateSync(FRenderAssetDynamicInstanceStateTaskSync<FTasks>::FOnSyncDone::CreateLambda(MoveTemp(InOnSyncDoneDelegate)))
 	, DirtyIndex(0)

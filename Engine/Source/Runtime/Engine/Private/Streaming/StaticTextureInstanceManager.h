@@ -36,9 +36,9 @@ public:
 
 	/** Invoke a callable for each referenced component. */
 	template<typename CallableT>
-	void ForEachReferencedComponent(CallableT Callable)
+	void ForEachReferencedComponent(CallableT&& Callable)
 	{
-		StateSync.GetState()->ForEachReferencedComponent(Callable);
+		StateSync.GetState()->ForEachReferencedComponent(Forward<CallableT>(Callable));
 	}
 
 	/** Return whether this component is be managed by this manager. */

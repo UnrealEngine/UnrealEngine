@@ -30,9 +30,9 @@ public:
 
 	// Iterate all (non removed) components refered by the manager. Debug only.
 	template<typename CallableT>
-	void ForEachReferencedComponent(CallableT Callable)
+	void ForEachReferencedComponent(CallableT&& Callable)
 	{
-		StateSync.SyncAndGetState()->ForEachReferencedComponent(Callable);
+		StateSync.SyncAndGetState()->ForEachReferencedComponent(Forward<CallableT>(Callable));
 	}
 
 	/** Remove all pending components that are marked for delete. This prevents searching in the pending list for each entry. */
