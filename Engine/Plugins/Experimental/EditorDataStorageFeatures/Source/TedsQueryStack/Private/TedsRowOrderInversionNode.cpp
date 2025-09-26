@@ -22,6 +22,11 @@ namespace UE::Editor::DataStorage::QueryStack
 	{
 		bIsEnabled = bInIsEnabled;
 	}
+	
+	bool FRowOrderInversionNode::IsEnabled() const
+    {
+    	return bIsEnabled;
+    }
 
 	INode::RevisionId FRowOrderInversionNode::GetRevision() const
 	{

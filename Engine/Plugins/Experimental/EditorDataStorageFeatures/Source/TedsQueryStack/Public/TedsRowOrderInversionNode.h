@@ -20,6 +20,7 @@ namespace UE::Editor::DataStorage::QueryStack
 
 		/** Clears out the current row list and gets a fresh copy from the parent. */
 		TEDSQUERYSTACK_API void Enable(bool bInIsEnabled);
+		TEDSQUERYSTACK_API bool IsEnabled() const;
 
 		TEDSQUERYSTACK_API virtual RevisionId GetRevision() const override;
 		TEDSQUERYSTACK_API virtual void Update() override;

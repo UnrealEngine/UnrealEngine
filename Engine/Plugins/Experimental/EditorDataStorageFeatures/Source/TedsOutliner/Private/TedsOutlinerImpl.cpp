@@ -868,8 +868,9 @@ void FTedsOutlinerImpl::RecompileQueries()
 	RowHandleSortNode = MakeShared<FRowHandleSortNode>(CopyNode);
 
 	// Nodes to actually sort the rows by the column the user requested
-	RowPrimarySortingNode = MakeShared<FRowSortNode>(*Storage, RowHandleSortNode);
-	RowPrimaryInversionNode = MakeShared<FRowOrderInversionNode>(RowPrimarySortingNode, false);
+	// Persist the sort order if the sorting nodes are being reset
+	RowPrimarySortingNode = MakeShared<FRowSortNode>(*Storage, RowHandleSortNode, RowPrimarySortingNode ? RowPrimarySortingNode->GetColumnSorter() : nullptr);
+	RowPrimaryInversionNode = MakeShared<FRowOrderInversionNode>(RowPrimarySortingNode, RowPrimaryInversionNode ? RowPrimaryInversionNode->IsEnabled() : false);
 
 	// A custom node to store row handle -> sort index mapping.
 	RowSortMapNode = MakeShared<FRowMapNode>(RowPrimaryInversionNode);

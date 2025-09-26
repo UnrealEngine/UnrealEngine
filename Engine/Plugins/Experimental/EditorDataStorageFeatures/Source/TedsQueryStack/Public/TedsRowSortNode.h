@@ -38,6 +38,7 @@ namespace UE::Editor::DataStorage::QueryStack
 		virtual ~FRowSortNode() override = default;
 
 		TEDSQUERYSTACK_API void SetColumnSorter(TSharedPtr<const FColumnSorterInterface> InColumnSorter);
+		TEDSQUERYSTACK_API TSharedPtr<const FColumnSorterInterface> GetColumnSorter() const;
 		TEDSQUERYSTACK_API bool IsSorting() const;
 
 		TEDSQUERYSTACK_API virtual RevisionId GetRevision() const override;
