@@ -331,7 +331,3 @@ struct TStringPointerMapKeyFuncs_DEPRECATED
 		return FCrc::Strihash_DEPRECATED(ToCStr(Key));
 	}
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "Templates/EnableIf.h"
-#endif

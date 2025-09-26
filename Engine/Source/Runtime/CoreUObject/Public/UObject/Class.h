@@ -86,10 +86,6 @@
 #include <type_traits>
 #include <atomic>
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "Templates/IsTriviallyDestructible.h"
-#endif
-
 #include "Class.generated.h"
 
 class FArchive;

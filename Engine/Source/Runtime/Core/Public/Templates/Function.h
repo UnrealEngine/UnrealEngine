@@ -859,13 +859,3 @@ FORCEINLINE bool operator!=(TYPE_OF_NULLPTR, const TFunction<FuncType>& Func)
 	return (bool)Func;
 }
 #endif
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "Templates/AndOrNot.h"
-#include "Templates/Decay.h"
-#include "Templates/IsConstructible.h"
-#include "Templates/IsInvocable.h"
-#include "Templates/IsPointer.h"
-#include "Templates/IsMemberPointer.h"
-#include "Templates/RemoveReference.h"
-#endif

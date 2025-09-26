@@ -4976,7 +4976,3 @@ private:
 	double MaxTotalRunTimeInSeconds = 300.0;
 	
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-# include "TextFilterExpressionEvaluator.h"
-#endif

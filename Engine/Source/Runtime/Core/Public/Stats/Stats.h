@@ -10,22 +10,6 @@
 #include "Stats/LightweightStats.h"
 #include "Stats/StatsSystemTypes.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-// These includes are no longer required for this file.
-#include "Delegates/Delegate.h"
-#include "HAL/PlatformTime.h"
-#include "HAL/ThreadSingleton.h"
-#include "ProfilingDebugging/UMemoryDefines.h"
-#include "AutoRTFM.h"
-#include "Math/Color.h"
-#include "UObject/NameTypes.h"
-
-// Include these directly where needed instead.
-#include "Stats/StatsCommand.h"
-#include "Stats/StatsSystem.h"
-#include "Stats/ThreadIdleStats.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-
 // used by the profiler
 enum EStatType
 {
@@ -727,53 +711,3 @@ struct FStat_##StatName\
 #endif // !STATS
 
 #include "Stats/GlobalStats.inl"
-
-// Deprecated includes from Stats2.h
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-// These should be included directly instead of through this header.
-#include "Stats/HitchTrackingStatScope.h"
-#include "Stats/StatsCommand.h"
-#include "Stats/StatsSystem.h"
-#include "Stats/StatsSystemTypes.h"
-#include "Stats/ThreadIdleStats.h"
-
-// Includes from Stats2.h
-#include "Containers/Array.h"
-#include "Containers/ChunkedArray.h"
-#include "Containers/ContainerAllocationPolicies.h"
-#include "Containers/LockFreeList.h"
-#include "Containers/UnrealString.h"
-#include "CoreGlobals.h"
-#include "CoreTypes.h"
-#include "Delegates/Delegate.h"
-#include "Delegates/DelegateBase.h"
-#include "HAL/CriticalSection.h"
-#include "HAL/LowLevelMemTracker.h"
-#include "HAL/PlatformCrt.h"
-#include "HAL/PlatformMemory.h"
-#include "HAL/PlatformMisc.h"
-#include "HAL/PlatformTLS.h"
-#include "HAL/PlatformTime.h"
-#include "HAL/ThreadSafeCounter.h"
-#include "HAL/ThreadSingleton.h"
-#include "HAL/UnrealMemory.h"
-#include "Math/Color.h"
-#include "Math/NumericLimits.h"
-#include "Misc/AssertionMacros.h"
-#include "Misc/Build.h"
-#include "Misc/CString.h"
-#include "Misc/EnumClassFlags.h"
-#include "ProfilingDebugging/CpuProfilerTrace.h"
-#include "ProfilingDebugging/MiscTrace.h"
-#include "StatsCommon.h"
-#include "StatsTrace.h"
-#include "Templates/Atomic.h"
-#include "Templates/TypeCompatibleBytes.h"
-#include "Templates/UniquePtr.h"
-#include "Templates/UnrealTemplate.h"
-#include "Trace/Detail/Channel.h"
-#include "Trace/Detail/Channel.inl"
-#include "Trace/Trace.h"
-#include "UObject/NameTypes.h"
-#include "UObject/UnrealNames.h"
-#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6

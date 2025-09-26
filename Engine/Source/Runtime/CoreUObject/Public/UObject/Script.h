@@ -8,9 +8,6 @@
 
 #include "Delegates/Delegate.h"
 #include "HAL/ThreadSingleton.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "Internationalization/Text.h"
-#endif
 #include "Stats/Stats.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/CoreMisc.h"

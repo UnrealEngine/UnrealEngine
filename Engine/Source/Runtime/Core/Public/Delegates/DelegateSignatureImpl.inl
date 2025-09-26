@@ -1294,10 +1294,6 @@ public:
 	// NOTE:  Broadcast() method must be defined in derived classes
 };
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "Misc/Crc.h"
-#endif
-
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #include "Templates/IsConst.h"
 #include "Templates/RemoveReference.h"

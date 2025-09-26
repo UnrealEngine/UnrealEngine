@@ -1363,9 +1363,3 @@ template <typename ToType, typename FromType>
 {
 	return StringToArray<ToType>(Str, TCString<FromType>::Strlen(Str) + 1);
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "Templates/AndOrNot.h"
-#include "Templates/EnableIf.h"
-#include "Templates/RemoveReference.h"
-#endif

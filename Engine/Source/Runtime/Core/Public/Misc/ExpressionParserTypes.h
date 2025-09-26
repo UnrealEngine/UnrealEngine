@@ -637,8 +637,4 @@ extern template class TTokenDefinitions<ANSICHAR>;
 extern template class TTokenDefinitions<WIDECHAR>;
 extern template class TTokenDefinitions<UTF8CHAR>;
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Templates/PointerIsConvertibleFromTo.h"
-#endif
-
 #include "Misc/ExpressionParserTypes.inl" // IWYU pragma: export

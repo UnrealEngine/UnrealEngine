@@ -222,7 +222,3 @@ namespace LowLevelTasks
 		StopWorkers();
 	}
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "HAL/CriticalSection.h"
-#endif

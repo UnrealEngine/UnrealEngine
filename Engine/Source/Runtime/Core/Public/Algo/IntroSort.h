@@ -198,7 +198,3 @@ namespace Algo
 #endif
 	}
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Templates/Invoke.h"
-#endif

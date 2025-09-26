@@ -725,8 +725,3 @@ UE_FORCEINLINE_HINT void operator<<(FStructuredArchive::FSlot Slot, TTuple<Types
 {
 	TTuple<Types...>::SerializeStructured(Slot, Tuple);
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "Templates/Decay.h"
-#include "Templates/IsConstructible.h"
-#endif

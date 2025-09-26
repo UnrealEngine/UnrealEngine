@@ -5,10 +5,6 @@
 #include "Misc/Build.h"
 #include "Stats/StatsCommon.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "ProfilingDebugging/UMemoryDefines.h"
-#endif
-
 #ifndef USE_LIGHTWEIGHT_STATS_FOR_HITCH_DETECTION
 #define USE_LIGHTWEIGHT_STATS_FOR_HITCH_DETECTION 1
 #endif

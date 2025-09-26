@@ -259,8 +259,3 @@ inline ObjectType* GetRawPointerOrNull(const TOptional<TNonNullPtr<ObjectType>>&
 {
 	return Optional.IsSet() ? Optional->Get() : nullptr;
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "Templates/EnableIf.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
-#endif

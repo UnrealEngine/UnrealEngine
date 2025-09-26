@@ -220,7 +220,3 @@ inline void DispatchAppendHash(BuilderType& Builder, const ArgType& Arg)
 {
 	AppendHash(Builder, Arg);
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Templates/IsEnum.h"
-#endif

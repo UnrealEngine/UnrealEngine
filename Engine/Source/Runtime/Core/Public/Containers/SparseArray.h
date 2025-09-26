@@ -1768,8 +1768,3 @@ void operator<<(FStructuredArchive::FSlot Slot, TSparseArray<ElementType, Alloca
 		}
 	}
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "Templates/IsTriviallyCopyConstructible.h"
-#include "Templates/IsTriviallyDestructible.h"
-#endif

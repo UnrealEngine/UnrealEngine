@@ -479,9 +479,3 @@ FArchive& operator<<( FArchive& Ar, TWeakObjectPtr<T, TWeakObjectPtrBase>& WeakO
 	WeakObjectPtr.Serialize(Ar);
 	return Ar;
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_4
-#include "Templates/AndOrNot.h"
-#include "Templates/IsPointer.h"
-#include "Templates/PointerIsConvertibleFromTo.h"
-#endif

@@ -332,7 +332,3 @@ CORE_API TValueOrError<FFrameRate, FExpressionError> ParseFrameRate(const TCHAR*
  * Common Lex::TryParseString overload for FFrameRate
  */
 CORE_API bool TryParseString(FFrameRate& OutFrameRate, const TCHAR* InString);
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-# include "ExpressionParserTypes.h"
-#endif
