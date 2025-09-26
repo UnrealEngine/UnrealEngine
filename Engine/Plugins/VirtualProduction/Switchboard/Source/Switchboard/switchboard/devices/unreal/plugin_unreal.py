@@ -2489,9 +2489,8 @@ class DeviceUnreal(Device):
         )
         command_line_args += ini_engine
 
-        if self.is_recording_device:
-            command_line_args += f' -VPOSCServerAddress={self.address}'
-            command_line_args += f' -VPOSCServerPort={self.device_osc_port}'
+        command_line_args += f' -VPOSCServerAddress={self.address}'
+        command_line_args += f' -VPOSCServerPort={self.device_osc_port}'
 
         # Logging
         logging_args = DeviceUnreal.csettings['logging'].get_command_line_arg(
