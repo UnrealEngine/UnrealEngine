@@ -50,6 +50,11 @@ namespace EpicGames.UBA
 		public abstract void RegisterDisallowedPath(string path);
 
 		/// <summary>
+		/// Preload cas table (otherwise it will be loaded on demand which might stall)
+		/// </summary>
+		public abstract void PreloadCasTable();
+
+		/// <summary>
 		/// Create a IStorageServer object
 		/// </summary>
 		/// <param name="server">The server</param>

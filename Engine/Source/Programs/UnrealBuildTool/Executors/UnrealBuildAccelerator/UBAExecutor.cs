@@ -284,6 +284,17 @@ namespace UnrealBuildTool
 				_session.AddInfo(_sessionHyperlink);
 			}
 
+			Task? preloadTask = null;
+
+			if (!UBAConfig.bDisableRemote)
+			{
+				preloadTask = Task.Run(() =>
+				{
+					using TraceTaskScope s = new(_trace, "LoadCasTable", "");
+					_storageServer.PreloadCasTable();
+				});
+			}
+
 			List<Task> coordinatorInitTasks = new();
 			if (!UBAConfig.bDisableRemote)
 			{
@@ -339,8 +350,12 @@ namespace UnrealBuildTool
 				_trace.UpdateStatus(1, 6, _cacheClients.Any() ? "Ready" : "Failed to connect", LogEntryType.Info);
 			}
 
+			preloadTask?.Wait();
+
 			if (!UBAConfig.bDisableRemote)
 			{
+				_server.SetClientsConfig(FileReference.Combine(UbaBinariesDir, "UbaAgent.toml").FullName);
+
 				_server.StartServer(UBAConfig.Host, UBAConfig.Port, Crypto);
 			}
 			else
@@ -528,9 +543,9 @@ namespace UnrealBuildTool
 		[SupportedOSPlatform("windows")]
 		static void LaunchVisualizer()
 		{
-			FileReference visaulizerPath = FileReference.Combine(Unreal.EngineDirectory, "Binaries", "Win64", "UnrealBuildAccelerator", RuntimeInformation.ProcessArchitecture.ToString(), "UbaVisualizer.exe");
-			FileReference tempPath = FileReference.Combine(new DirectoryReference(System.IO.Path.GetTempPath()), visaulizerPath.GetFileName());
-			if (!FileReference.Exists(visaulizerPath))
+			FileReference visualizerPath = FileReference.Combine(UbaBinariesDir, "UbaVisualizer.exe");
+			FileReference tempPath = FileReference.Combine(new DirectoryReference(System.IO.Path.GetTempPath()), visualizerPath.GetFileName());
+			if (!FileReference.Exists(visualizerPath))
 			{
 				return;
 			}
@@ -538,7 +553,7 @@ namespace UnrealBuildTool
 			try
 			{
 				// Check if a listening visualizer is already running
-				foreach (System.Diagnostics.Process process in System.Diagnostics.Process.GetProcessesByName(visaulizerPath.GetFileNameWithoutAnyExtensions()))
+				foreach (System.Diagnostics.Process process in System.Diagnostics.Process.GetProcessesByName(visualizerPath.GetFileNameWithoutAnyExtensions()))
 				{
 					using ManagementObjectSearcher searcher = new($"SELECT CommandLine FROM Win32_Process WHERE ProcessId = {process.Id}");
 					using ManagementObjectCollection objects = searcher.Get();
@@ -548,9 +563,9 @@ namespace UnrealBuildTool
 						return;
 					}
 				}
-				if (!FileReference.Exists(tempPath) || tempPath.ToFileInfo().LastWriteTime < visaulizerPath.ToFileInfo().LastWriteTime)
+				if (!FileReference.Exists(tempPath) || tempPath.ToFileInfo().LastWriteTime < visualizerPath.ToFileInfo().LastWriteTime)
 				{
-					FileReference.Copy(visaulizerPath, tempPath, true);
+					FileReference.Copy(visualizerPath, tempPath, true);
 				}
 				if (FileReference.Exists(tempPath))
 				{

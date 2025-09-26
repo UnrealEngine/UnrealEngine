@@ -28,6 +28,9 @@ namespace EpicGames.UBA.Impl
 		static extern byte NetworkServer_AddNamedConnection(nint server, string name);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
+		static extern byte NetworkServer_SetClientsConfig(nint server, nint config);
+
+		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern byte NetworkServer_Stop(nint server);
 
 		const int DEFAULT_PORT = 1345;
@@ -79,6 +82,14 @@ namespace EpicGames.UBA.Impl
 
 		/// <inheritdoc/>
 		public bool AddNamedConnection(string name) => NetworkServer_AddNamedConnection(_handle, name) != 0;
+
+		/// <inheritdoc/>
+		public void SetClientsConfig(string path)
+		{
+			using IConfig config = IConfig.LoadConfig(path);
+			NetworkServer_SetClientsConfig(_handle, config.GetHandle());
+		}
+
 		#endregion
 	}
 }

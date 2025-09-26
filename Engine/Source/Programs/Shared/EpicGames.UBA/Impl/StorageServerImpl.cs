@@ -24,6 +24,9 @@ namespace EpicGames.UBA.Impl
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern void StorageServer_RegisterDisallowedPath(nint server, string path);
+
+		[DllImport("UbaHost", CharSet = CharSet.Auto)]
+		static extern void StorageServer_PreloadCasTable(nint server);
 		#endregion
 
 		public StorageServerImpl(IServer server, ILogger logger, StorageServerCreateInfo info)
@@ -63,6 +66,8 @@ namespace EpicGames.UBA.Impl
 		public void SaveCasTable() => StorageServer_SaveCasTable(_handle);
 
 		public void RegisterDisallowedPath(string path) => StorageServer_RegisterDisallowedPath(_handle, path);
+
+		public void PreloadCasTable() => StorageServer_PreloadCasTable(_handle);
 		#endregion
 	}
 }

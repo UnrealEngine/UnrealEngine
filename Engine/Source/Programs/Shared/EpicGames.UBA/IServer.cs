@@ -40,6 +40,12 @@ namespace EpicGames.UBA
 		public abstract bool AddClient(string ip, int port, string crypto = "");
 
 		/// <summary>
+		/// Set config (.toml) that should be used by all clients.
+		/// </summary>
+		/// <param name="path"></param>
+		public abstract void SetClientsConfig(string path);
+
+		/// <summary>
 		/// Create a IServer object
 		/// </summary>
 		/// <param name="maxWorkers">Maximum number of workers</param>
