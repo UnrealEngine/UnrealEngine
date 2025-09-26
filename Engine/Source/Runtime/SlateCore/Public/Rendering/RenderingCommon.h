@@ -78,11 +78,7 @@ enum class ESlateShader : uint8
 	SdfFont = 8,
 	/** Multi-channel signed distance field font shader */
 	MsdfFont = 9,
-	/** 
-	* Dynamic branching version.
-	* This variant will be the only path, replacing most of the above after performance and correctness testing.
-	* #jira UE-319026
-	*/
+	/** Dynamic branching version of all the shader types above */
 	Dynamic = 10,
 };
 

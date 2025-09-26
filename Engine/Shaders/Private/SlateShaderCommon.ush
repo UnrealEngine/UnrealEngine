@@ -11,7 +11,7 @@
 #define ST_RoundedBox		7
 #define ST_SdfFont			8
 #define ST_MsdfFont			9
-#define ST_Dynamic			10 // This variant will be the only path, replacing most of the above after performance and correctness testing (#jira UE-319026)
+#define ST_Dynamic			10 // Special variant that uses dynamic branches for all of the above shader types
 
 #if USE_MATERIALS
 #include "/Engine/Generated/Material.ush"
