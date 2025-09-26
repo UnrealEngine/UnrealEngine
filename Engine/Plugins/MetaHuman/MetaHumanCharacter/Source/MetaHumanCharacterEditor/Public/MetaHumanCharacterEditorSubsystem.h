@@ -16,6 +16,7 @@
 #include "MetaHumanCharacterIdentity.h"
 #include "MetaHumanCharacterBodyIdentity.h"
 #include "MetaHumanFaceTextureSynthesizer.h"
+#include "MetaHumanGeometryRemovalTypes.h"
 #include "MetaHumanInvisibleDrivingActor.h"
 #include "Subsystem/MetaHumanCharacterBuild.h"
 #include "Subsystem/MetaHumanCharacterService.h"
@@ -240,9 +241,9 @@ struct FMetaHumanCharacterEditorData
 	TObjectPtr<class UMaterialInstanceDynamic> BodyMaterial;
 
 	UPROPERTY()
-	TObjectPtr<UTexture2D> HeadHiddenFaceMap;
+	UE::MetaHuman::GeometryRemoval::FHiddenFaceMapTexture HeadHiddenFaceMap;
 	UPROPERTY()
-	TObjectPtr<UTexture2D> BodyHiddenFaceMap;
+	UE::MetaHuman::GeometryRemoval::FHiddenFaceMapTexture BodyHiddenFaceMap;
 
 	// Temporary textures used to combine multiple hidden face maps into one for the character preview
 	UPROPERTY()

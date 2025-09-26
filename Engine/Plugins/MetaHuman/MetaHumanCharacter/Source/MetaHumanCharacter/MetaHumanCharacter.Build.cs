@@ -8,6 +8,7 @@ public class MetaHumanCharacter : ModuleRules
 	public MetaHumanCharacter(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+		bAllowUETypesInNamespaces = true;
 
 		PublicDependencyModuleNames.AddRange(new string[]
 		{

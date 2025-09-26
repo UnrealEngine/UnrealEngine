@@ -4,6 +4,7 @@
 
 #include "MetaHumanCharacter.h"
 
+namespace UE::MetaHuman::GeometryRemoval { struct FHiddenFaceMapTexture; }
 class FMetaHumanFaceTextureSynthesizer;
 class UMaterialInstanceDynamic;
 
@@ -30,7 +31,7 @@ public:
 											  const struct FMetaHumanCharacterFaceMaterialSet& InFaceMaterialSet,
 											  TNotNull<UMaterialInstanceDynamic*> InBodyMID);
 
-	static void SetMaterialHiddenFacesTexture(TNotNull<UMaterialInstanceDynamic*> InBodyMID, const TObjectPtr<class UTexture2D>& InHiddenFacesTexture);
+	static void SetMaterialHiddenFacesTexture(TNotNull<UMaterialInstanceDynamic*> InBodyMID, const UE::MetaHuman::GeometryRemoval::FHiddenFaceMapTexture& InHiddenFacesTexture);
 
 	static void SetMaterialHiddenFacesTextureNoOp(TNotNull<UMaterialInstanceDynamic*> InBodyMID);
 

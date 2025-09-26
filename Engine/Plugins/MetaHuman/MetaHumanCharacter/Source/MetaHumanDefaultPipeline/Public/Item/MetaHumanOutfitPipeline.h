@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MetaHumanGeometryRemovalTypes.h"
 #include "MetaHumanItemPipeline.h"
 #include "MetaHumanPaletteItemKey.h"
 #include "Item/MetaHumanMaterialPipelineCommon.h"
@@ -28,10 +29,10 @@ public:
 	TObjectPtr<USkeletalMesh> CombinedBodyMesh;
 
 	UPROPERTY()
-	TObjectPtr<UTexture2D> HeadHiddenFaceMap;
+	UE::MetaHuman::GeometryRemoval::FHiddenFaceMapTexture HeadHiddenFaceMap;
 
 	UPROPERTY()
-	TObjectPtr<UTexture2D> BodyHiddenFaceMap;
+	UE::MetaHuman::GeometryRemoval::FHiddenFaceMapTexture BodyHiddenFaceMap;
 
 	// The source sizes of the outfit that were available
 	UPROPERTY()
@@ -84,10 +85,10 @@ public:
 	TMap<FName, TObjectPtr<UMaterialInterface>> OverrideMaterials;
 
 	UPROPERTY()
-	TObjectPtr<UTexture2D> HeadHiddenFaceMap;
+	UE::MetaHuman::GeometryRemoval::FHiddenFaceMapTexture HeadHiddenFaceMap;
 
 	UPROPERTY()
-	TObjectPtr<UTexture2D> BodyHiddenFaceMap;
+	UE::MetaHuman::GeometryRemoval::FHiddenFaceMapTexture BodyHiddenFaceMap;
 };
 
 USTRUCT()

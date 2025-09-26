@@ -49,3 +49,14 @@ TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> UMetaHumanOutfit
 {
 	return Specification;
 }
+
+void UMetaHumanOutfitEditorPipeline::PostLoad()
+{
+	Super::PostLoad();
+
+	if (BodyHiddenFaceMap_DEPRECATED)
+	{
+		BodyHiddenFaceMapTexture.Texture = BodyHiddenFaceMap_DEPRECATED;
+		BodyHiddenFaceMap_DEPRECATED = nullptr;
+	}
+}

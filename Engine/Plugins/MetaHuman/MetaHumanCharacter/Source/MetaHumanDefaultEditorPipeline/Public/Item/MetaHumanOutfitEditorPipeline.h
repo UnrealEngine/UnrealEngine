@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MetaHumanGeometryRemovalTypes.h"
 #include "MetaHumanItemEditorPipeline.h"
 
 #include "MetaHumanOutfitEditorPipeline.generated.h"
@@ -38,6 +39,9 @@ public:
 
 	virtual TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;
 
+	// UObject interface
+	virtual void PostLoad() override;
+
 	/**
 	 * If this clothing covers any part of the head mesh, you may want to provide a hidden face map
 	 * to remove or shrink the head geometry out of the way of the clothing. 
@@ -49,34 +53,23 @@ public:
 	 * should be removed, shrunk or left unmodified. Shrinking is useful for geometry near the 
 	 * edges of the clothing that is partly visible.
 	 * 
-	 * For legacy reasons, all channels in the map are sampled and the greatest value is used.
-	 * 
-	 * The values in the map will be interpreted as follows, where 0 is black and 1 is white:
-	 * 
-	 * - A value of 0.1 or less (i.e. close to black) will cause the geometry to be removed.
-	 * 
-	 * - A value of 0.8 or more (i.e. close to white) will cause the geometry to be left unmodified.
-	 * 
-	 * - Values in between will cause the geometry to be shrunk up to 2.5 units from its original 
-	 *   position. The lower (i.e. darker) the value, the more it will be shrunk.
-	 * 
-	 * Note that this map is currently not applied in preview. You must assemble the MetaHuman to
-	 * see the results.
+	 * Note that for backwards compatibility with the previous geometry removal system, all three
+	 * color channels are sampled and the highest of the three values is used.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Outfit")
-	TObjectPtr<UTexture2D> HeadHiddenFaceMap;
+	UE::MetaHuman::GeometryRemoval::FHiddenFaceMapTexture HeadHiddenFaceMapTexture;
 
 	/**
 	 * This hidden face map works in the same way as the HeadHiddenFaceMap, except it's applied to
 	 * the body mesh.
-	 * 
-	 * This map is applied in preview, but it only removes geometry there, it doesn't shrink the 
-	 * geometry. You must assemble the MetaHuman to see the results of shrinking.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Outfit")
-	TObjectPtr<UTexture2D> BodyHiddenFaceMap;
+	UE::MetaHuman::GeometryRemoval::FHiddenFaceMapTexture BodyHiddenFaceMapTexture;
 
 private:
+	UPROPERTY()
+	TObjectPtr<UTexture2D> BodyHiddenFaceMap_DEPRECATED;
+
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterEditorPipelineSpecification> Specification;
 };
