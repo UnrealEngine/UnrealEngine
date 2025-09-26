@@ -1636,7 +1636,7 @@ bool FStorageServerPlatformFile::IterateDirectory(const TCHAR* Directory, IPlatf
 	return MergedVisitor.PerformMergedIteration(Directory,
 		[this](const TCHAR* Directory, FDirectoryVisitor& Visitor)
 		{
-			return LowerLevel->IterateDirectory(Directory, Visitor);
+			return LowerLevel ? LowerLevel->IterateDirectory(Directory, Visitor) : true;
 		},
 		[this](const TCHAR* Directory, FDirectoryVisitor& Visitor)
 		{
@@ -1659,7 +1659,7 @@ bool FStorageServerPlatformFile::IterateDirectoryRecursively(const TCHAR* Direct
 	return MergedVisitor.PerformMergedIteration(Directory,
 		[this](const TCHAR* Directory, FDirectoryVisitor& Visitor)
 		{
-			return LowerLevel->IterateDirectoryRecursively(Directory, Visitor);
+			return LowerLevel ? LowerLevel->IterateDirectoryRecursively(Directory, Visitor) : true;
 		},
 		[this](const TCHAR* Directory, FDirectoryVisitor& Visitor)
 		{
@@ -1683,7 +1683,7 @@ bool FStorageServerPlatformFile::IterateDirectoryStat(const TCHAR* Directory, FD
 	return MergedVisitor.PerformMergedIteration(Directory,
 		[this](const TCHAR* Directory, FDirectoryStatVisitor& Visitor)
 		{
-			return LowerLevel->IterateDirectoryStat(Directory, Visitor);
+			return LowerLevel ? LowerLevel->IterateDirectoryStat(Directory, Visitor) : true;
 		},
 		[this](const TCHAR* Directory, FDirectoryStatVisitor& Visitor)
 		{
