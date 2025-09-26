@@ -23,6 +23,9 @@ namespace UE::AIAssistant
 
 		virtual ~FConversationReadyExecutor() = default;
 
+		// Reset to the initial state.
+		void Reset();
+
 		// Notify the executor that the agent environment has been configured.
 		void NotifyAgentEnvironmentConfigured();
 
@@ -44,8 +47,8 @@ namespace UE::AIAssistant
 
 	private:
 		mutable UE::FMutex StateMutex;
-		bool bConfiguredAgentEnvironment = false;
-		bool bCreatingConversation = false;
+		bool bConfiguredAgentEnvironment;
+		bool bCreatingConversation;
 		FGetExecuteWhenReadyStateFunc GetExecuteWhenReadyStateDelegate;
 
 	};
