@@ -468,6 +468,15 @@ const DisplayChromacities DisplayChromacityList[] =
 	{ 0.71300f, 0.29300f, 0.16500f, 0.83000f, 0.12800f, 0.04400f, 0.32168f, 0.33767f }, // EDisplayColorGamut::ACEScg_D60
 };
 
+static UE::Color::FColorSpace MakeColorSpaceFromDXGI(const DXGI_OUTPUT_DESC1& OutputDesc)
+{
+	return UE::Color::FColorSpace(
+		FVector2d(OutputDesc.RedPrimary[0], OutputDesc.RedPrimary[1]),
+		FVector2d(OutputDesc.GreenPrimary[0], OutputDesc.GreenPrimary[1]),
+		FVector2d(OutputDesc.BluePrimary[0], OutputDesc.BluePrimary[1]),
+		FVector2d(OutputDesc.WhitePoint[0], OutputDesc.WhitePoint[1]));
+}
+
 bool FD3D11DynamicRHI::SetupDisplayHDRMetaData()
 {
 	check(GetDevice());
@@ -550,11 +559,26 @@ bool FD3D11DynamicRHI::SetupDisplayHDRMetaData()
 					bSupportsHDROutput = true;
 				}
 
-				FDisplayInformation DisplayInformation{};
+				FDisplayInformation& DisplayInformation = DisplayList.Emplace_GetRef();
 				DisplayInformation.bHDRSupported = bDisplaySupportsHDROutput;
 				const RECT& DisplayCoords = OutputDesc.DesktopCoordinates;
 				DisplayInformation.DesktopCoordinates = FIntRect(DisplayCoords.left, DisplayCoords.top, DisplayCoords.right, DisplayCoords.bottom);
-				DisplayList.Add(DisplayInformation);
+				DisplayInformation.MinimumLuminanceInNits = OutputDesc.MinLuminance;
+				DisplayInformation.MaximumLuminanceInNits = OutputDesc.MaxLuminance ?
+					OutputDesc.MaxLuminance :
+					(bDisplaySupportsHDROutput ? 1499.f : 100.f);
+				DisplayInformation.MaximumFullFrameLuminanceInNits = OutputDesc.MaxFullFrameLuminance ?
+					OutputDesc.MaxFullFrameLuminance :
+					(bDisplaySupportsHDROutput ? 799.f : 100.f);
+				const bool bIsGamutValid = OutputDesc.RedPrimary[0] && OutputDesc.RedPrimary[1] &&
+					OutputDesc.GreenPrimary[0] && OutputDesc.GreenPrimary[1] &&
+					OutputDesc.BluePrimary[0] && OutputDesc.BluePrimary[1] &&
+					OutputDesc.WhitePoint[0] && OutputDesc.WhitePoint[1];
+				DisplayInformation.LimitingColorSpace = bIsGamutValid ?
+					MakeColorSpaceFromDXGI(OutputDesc) :
+					(bDisplaySupportsHDROutput ?
+						UE::Color::FColorSpace::GetRec2020() :
+						UE::Color::FColorSpace::GetSRGB());
 			}
 		}
 	}

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ColorManagement/ColorSpace.h"
 
 RENDERCORE_API bool IsHDREnabled();
 RENDERCORE_API bool IsHDRAllowed();
@@ -11,6 +12,18 @@ RENDERCORE_API bool IsDefaultBackBufferLinearSDR();
 
 RENDERCORE_API void HDRGetMetaData(EDisplayOutputFormat& OutDisplayOutputFormat, EDisplayColorGamut& OutDisplayColorGamut, bool& OutbHDRSupported,
 								   const FVector2D& WindowTopLeft, const FVector2D& WindowBottomRight, void* OSWindow);
+
+struct FHDRMetaData
+{
+	EDisplayOutputFormat DisplayOutputFormat;
+	EDisplayColorGamut DisplayColorGamut;
+	float MinimumLuminanceInNits;
+	float MaximumLuminanceInNits;
+	float MaximumFullFrameLuminanceInNits;
+	UE::Color::FColorSpace LimitingColorSpace;
+	bool bHDRSupported;
+};
+RENDERCORE_API void HDRGetMetaDataForWindow(FHDRMetaData& OutHDRMetaData, const FVector2D& WindowTopLeft, const FVector2D& WindowBottomRight, void* OSWindow);
 
 RENDERCORE_API void HDRConfigureCVars(bool bIsHDREnabled, uint32 DisplayNits, bool bFromGameSettings);
 RENDERCORE_API EDisplayOutputFormat HDRGetDefaultDisplayOutputFormat();
@@ -24,13 +37,12 @@ RENDERCORE_API void ConvertPixelDataToSCRGB(TArray<FLinearColor>& InOutRawPixels
 
 struct FDisplayInformation
 {
-	FDisplayInformation()
-		: DesktopCoordinates(0, 0, 0, 0)
-		, bHDRSupported(false)
-	{}
-
-	FIntRect DesktopCoordinates;
-	bool   bHDRSupported;
+	FIntRect DesktopCoordinates = FIntRect(0, 0, 0, 0);
+	bool bHDRSupported = false;
+	float MinimumLuminanceInNits = 0.f;
+	float MaximumLuminanceInNits = 100.f;
+	float MaximumFullFrameLuminanceInNits = 100.f;
+	UE::Color::FColorSpace LimitingColorSpace = UE::Color::FColorSpace::GetSRGB();
 };
 
 using FDisplayInformationArray = TArray<FDisplayInformation>;

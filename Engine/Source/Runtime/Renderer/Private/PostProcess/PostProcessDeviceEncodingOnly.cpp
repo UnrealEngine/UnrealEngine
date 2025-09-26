@@ -40,18 +40,22 @@ FDeviceEncodingOnlyOutputDeviceParameters GetDeviceEncodingOnlyOutputDeviceParam
 	static TConsoleVariableData<float>* CVarOutputGamma = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.TonemapperGamma"));
 
 	EDisplayOutputFormat OutputDeviceValue;
+	bool bIsHDR;
 
 	if (Family.SceneCaptureSource == SCS_FinalColorHDR)
 	{
 		OutputDeviceValue = EDisplayOutputFormat::HDR_LinearNoToneCurve;
+		bIsHDR = true;
 	}
 	else if (Family.SceneCaptureSource == SCS_FinalToneCurveHDR)
 	{
 		OutputDeviceValue = EDisplayOutputFormat::HDR_LinearWithToneCurve;
+		bIsHDR = true;
 	}
 	else
 	{
 		OutputDeviceValue = Family.RenderTarget->GetDisplayOutputFormat();
+		bIsHDR = Family.RenderTarget->GetSceneHDREnabled();
 	}
 
 	float Gamma = CVarOutputGamma->GetValueOnRenderThread();
@@ -66,6 +70,7 @@ FDeviceEncodingOnlyOutputDeviceParameters GetDeviceEncodingOnlyOutputDeviceParam
 	if (Gamma > 0.0f && (OutputDeviceValue == EDisplayOutputFormat::SDR_sRGB || OutputDeviceValue == EDisplayOutputFormat::SDR_Rec709))
 	{
 		OutputDeviceValue = EDisplayOutputFormat::SDR_ExplicitGammaMapping;
+		bIsHDR = false;
 	}
 
 	FVector InvDisplayGammaValue;
@@ -77,26 +82,10 @@ FDeviceEncodingOnlyOutputDeviceParameters GetDeviceEncodingOnlyOutputDeviceParam
 	Parameters.InverseGamma = (FVector3f)InvDisplayGammaValue;
 	Parameters.OutputDevice = static_cast<uint32>(OutputDeviceValue);
 	Parameters.OutputGamut = static_cast<uint32>(Family.RenderTarget->GetDisplayColorGamut());
-	switch (OutputDeviceValue)
-	{
-	case EDisplayOutputFormat::SDR_sRGB:
-	case EDisplayOutputFormat::SDR_Rec709:
-	case EDisplayOutputFormat::SDR_ExplicitGammaMapping:
-		Parameters.OutputMaxLuminance = 100.f;
-		break;
-	case EDisplayOutputFormat::HDR_ACES_1000nit_ST2084:
-	case EDisplayOutputFormat::HDR_ACES_2000nit_ST2084:
-	case EDisplayOutputFormat::HDR_ACES_1000nit_ScRGB:
-	case EDisplayOutputFormat::HDR_ACES_2000nit_ScRGB:
-	case EDisplayOutputFormat::HDR_LinearEXR:
-	case EDisplayOutputFormat::HDR_LinearNoToneCurve:
-	case EDisplayOutputFormat::HDR_LinearWithToneCurve:
-		// TODO: Plumb luminance through FSceneViewFamily or related.
-		Parameters.OutputMaxLuminance = HDRGetDisplayMaximumLuminance();
-		break;
-	default:
-		check(false);
-	}
+	static const IConsoleVariable* const CVarHDROverrideOSMaxLuminance = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HDR.OverrideOSMaxLuminance"));
+	Parameters.OutputMaxLuminance = CVarHDROverrideOSMaxLuminance->GetBool() ?
+		(bIsHDR ? HDRGetDisplayMaximumLuminance() : 100.f) :
+		Family.RenderTarget->GetMaximumLuminanceInNits();
 	return Parameters;
 }
 

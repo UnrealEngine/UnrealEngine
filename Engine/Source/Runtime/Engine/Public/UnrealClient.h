@@ -8,6 +8,7 @@
 
 #include "CoreMinimal.h"
 #include "InputKeyEventArgs.h"
+#include "ColorManagement/ColorSpace.h"
 #include "Engine/EngineBaseTypes.h"
 #include "UObject/GCObject.h"
 #include "RenderResource.h"
@@ -72,6 +73,10 @@ public:
 	virtual EDisplayColorGamut GetDisplayColorGamut() const { return EDisplayColorGamut::sRGB_D65; }
 	virtual EDisplayOutputFormat GetDisplayOutputFormat() const { return EDisplayOutputFormat::SDR_sRGB; }
 	virtual bool GetSceneHDREnabled() const { return false; }
+	virtual float GetMinimumLuminanceInNits() const { return 0.f; }
+	virtual float GetMaximumLuminanceInNits() const { return 100.f; }
+	virtual float GetMaximumFullFrameLuminanceInNits() const { return 100.f; }
+	virtual const UE::Color::FColorSpace& GetLimitingColorSpace() const { return UE::Color::FColorSpace::GetSRGB(); }
 
 	/**
 	* Handles freezing/unfreezing of rendering

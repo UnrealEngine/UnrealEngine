@@ -245,6 +245,10 @@ public:
 	ENGINE_API virtual EDisplayColorGamut GetDisplayColorGamut() const override;
 	ENGINE_API virtual EDisplayOutputFormat GetDisplayOutputFormat() const override;
 	ENGINE_API virtual bool GetSceneHDREnabled() const override;
+	ENGINE_API virtual float GetMinimumLuminanceInNits() const override;
+	ENGINE_API virtual float GetMaximumLuminanceInNits() const override;
+	ENGINE_API virtual float GetMaximumFullFrameLuminanceInNits() const override;
+	ENGINE_API virtual const UE::Color::FColorSpace& GetLimitingColorSpace() const override;
 	ENGINE_API virtual ESlateViewportDynamicRange GetViewportDynamicRange() const override;
 
 	ENGINE_API void SetViewportSize(uint32 NewSizeX,uint32 NewSizeY);
@@ -450,6 +454,10 @@ private:
 
 	EDisplayColorGamut DisplayColorGamut;
 	EDisplayOutputFormat DisplayOutputFormat;
+	float MinimumLuminanceInNits;
+	float MaximumLuminanceInNits;
+	float MaximumFullFrameLuminanceInNits;
+	UE::Color::FColorSpace LimitingColorSpace;
 
 	/** The optional gamma value to use for this viewport */
 	TOptional<float> ViewportGammaOverride;

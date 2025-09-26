@@ -63,6 +63,10 @@ FSceneViewport::FSceneViewport( FViewportClient* InViewportClient, TSharedPtr<SV
 	, NumTouches(0)
 	, DisplayColorGamut(EDisplayColorGamut::sRGB_D65)
 	, DisplayOutputFormat(EDisplayOutputFormat::SDR_sRGB)
+	, MinimumLuminanceInNits(0.f)
+	, MaximumLuminanceInNits(100.f)
+	, MaximumFullFrameLuminanceInNits(100.f)
+	, LimitingColorSpace(UE::Color::EColorSpace::sRGB)
 {
 	bIsSlateViewport = true;
 	ViewportType = NAME_SceneViewport;
@@ -377,19 +381,28 @@ IStereoRenderTargetManager* RetrieveStereoRenderTargetManager(bool bIsStereoRend
 
 }
 
-void ComputeSceneViewportHDRMetaData(EDisplayOutputFormat& OutDisplayOutputFormat, EDisplayColorGamut& OutDisplayColorGamut, bool& OutbHDRSupported, const FVector2D& WindowTopLeft, const FVector2D& WindowBottomRight, void* OSWindow, bool bIsStereoRenderingAllowed)
+static void ComputeSceneViewportHDRMetaData(FHDRMetaData& OutHDRMetaData, const FVector2D& WindowTopLeft, const FVector2D& WindowBottomRight, void* OSWindow, bool bIsStereoRenderingAllowed)
 {
 	// @todo vreditor switch: This code needs to be called when switching between stereo/non when going immersive.  Seems to always work out that way anyway though? (Probably due to resize)
 	IStereoRenderTargetManager* const StereoRenderTargetManager = RetrieveStereoRenderTargetManager(bIsStereoRenderingAllowed);
 	if (StereoRenderTargetManager != nullptr)
 	{
-		if (StereoRenderTargetManager->HDRGetMetaDataForStereo(OutDisplayOutputFormat, OutDisplayColorGamut, OutbHDRSupported))
+		// TODO: Get the real values for stereo.
+		OutHDRMetaData.MinimumLuminanceInNits = 0.f;
+		OutHDRMetaData.MaximumLuminanceInNits = 100.f;
+		OutHDRMetaData.MaximumFullFrameLuminanceInNits = 100.f;
+		OutHDRMetaData.LimitingColorSpace = UE::Color::FColorSpace::GetSRGB();
+		if (StereoRenderTargetManager->HDRGetMetaDataForStereo(OutHDRMetaData.DisplayOutputFormat, OutHDRMetaData.DisplayColorGamut, OutHDRMetaData.bHDRSupported))
 		{
 			return;
 		}
 	}
-	
-	HDRGetMetaData(OutDisplayOutputFormat, OutDisplayColorGamut, OutbHDRSupported, WindowTopLeft, WindowBottomRight, OSWindow);
+
+	HDRGetMetaDataForWindow(
+		OutHDRMetaData,
+		WindowTopLeft,
+		WindowBottomRight,
+		OSWindow);
 }
 
 void FSceneViewport::OnDrawViewport( const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled )
@@ -412,14 +425,21 @@ void FSceneViewport::OnDrawViewport( const FGeometry& AllottedGeometry, const FS
 		bool bHDRStale = (bIsHDREnabled != bHDRViewport);
 		if (PaintWindow)
 		{
-			bool bNewHDREnabled;
-			EDisplayColorGamut NewDisplayColorGamut;
-			EDisplayOutputFormat NewDisplayOutputFormat;
-			ComputeSceneViewportHDRMetaData(NewDisplayOutputFormat, NewDisplayColorGamut, bNewHDREnabled, PaintWindow->GetPositionInScreen(), PaintWindow->GetPositionInScreen() + PaintWindow->GetSizeInScreen(), PaintWindow->GetNativeWindow()->GetOSWindowHandle(), IsStereoRenderingAllowed());
+			FHDRMetaData OutHDRMetaData;
+			ComputeSceneViewportHDRMetaData(
+				OutHDRMetaData,
+				PaintWindow->GetPositionInScreen(),
+				PaintWindow->GetPositionInScreen() + PaintWindow->GetSizeInScreen(),
+				PaintWindow->GetNativeWindow()->GetOSWindowHandle(),
+				IsStereoRenderingAllowed());
 			// if we manage to get data for the window, we can ignore the global toggle IsHDREnabled since HDRGetMetaData will take both the global flag and the monitor properties
-			bHDRStale = DisplayOutputFormat != NewDisplayOutputFormat;
-			bHDRStale |= DisplayColorGamut != NewDisplayColorGamut;
-			bHDRStale |= bHDRViewport != bNewHDREnabled;
+			bHDRStale = DisplayOutputFormat != OutHDRMetaData.DisplayOutputFormat;
+			bHDRStale |= DisplayColorGamut != OutHDRMetaData.DisplayColorGamut;
+			bHDRStale |= MinimumLuminanceInNits != OutHDRMetaData.MinimumLuminanceInNits;
+			bHDRStale |= MaximumLuminanceInNits != OutHDRMetaData.MaximumLuminanceInNits;
+			bHDRStale |= MaximumFullFrameLuminanceInNits != OutHDRMetaData.MaximumFullFrameLuminanceInNits;
+			bHDRStale |= LimitingColorSpace != OutHDRMetaData.LimitingColorSpace;
+			bHDRStale |= bHDRViewport != OutHDRMetaData.bHDRSupported;
 		}
 
 	    if (GetSizeXY() != DrawSize || bHDRStale)
@@ -1313,6 +1333,26 @@ bool FSceneViewport::GetSceneHDREnabled() const
 	return bHDRViewport;
 }
 
+float FSceneViewport::GetMinimumLuminanceInNits() const
+{
+	return MinimumLuminanceInNits;
+}
+
+float FSceneViewport::GetMaximumLuminanceInNits() const
+{
+	return MaximumLuminanceInNits;
+}
+
+float FSceneViewport::GetMaximumFullFrameLuminanceInNits() const
+{
+	return MaximumFullFrameLuminanceInNits;
+}
+
+const UE::Color::FColorSpace& FSceneViewport::GetLimitingColorSpace() const
+{
+	return LimitingColorSpace;
+}
+
 ESlateViewportDynamicRange FSceneViewport::GetViewportDynamicRange() const
 {
 	return bHDRViewport ? ESlateViewportDynamicRange::HDR : ESlateViewportDynamicRange::SDR;
@@ -1771,7 +1811,15 @@ void FSceneViewport::UpdateViewportRHI(bool bDestroyed, uint32 NewSizeX, uint32 
 					WindowBottomRight = Window->GetPositionInScreen() + Window->GetSizeInScreen();
 				}
 			}
-			ComputeSceneViewportHDRMetaData(DisplayOutputFormat, DisplayColorGamut, bHDRViewport, WindowTopLeft, WindowBottomRight, OSWindow, IsStereoRenderingAllowed());
+			FHDRMetaData OutHDRMetaData;
+			ComputeSceneViewportHDRMetaData(OutHDRMetaData, WindowTopLeft, WindowBottomRight, OSWindow, IsStereoRenderingAllowed());
+			DisplayOutputFormat = OutHDRMetaData.DisplayOutputFormat;
+			DisplayColorGamut = OutHDRMetaData.DisplayColorGamut;
+			MinimumLuminanceInNits = OutHDRMetaData.MinimumLuminanceInNits;
+			MaximumLuminanceInNits = OutHDRMetaData.MaximumLuminanceInNits;
+			MaximumFullFrameLuminanceInNits = OutHDRMetaData.MaximumFullFrameLuminanceInNits;
+			LimitingColorSpace = OutHDRMetaData.LimitingColorSpace;
+			bHDRViewport = OutHDRMetaData.bHDRSupported;
 
 			BeginInitResource(this);
 			
@@ -1990,7 +2038,7 @@ void FSceneViewport::OnPlayWorldViewportSwapped( const FSceneViewport& OtherView
 		Invalidate();
 	}
 
-	// Play world viewports should transfer active stats so it doesn't appear like a seperate viewport
+	// Play world viewports should transfer active stats so it doesn't appear like a separate viewport
 	SwapStatCommands(OtherViewport);
 }
 

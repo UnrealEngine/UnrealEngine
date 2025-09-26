@@ -76,6 +76,13 @@ const FColorSpace& FColorSpace::GetSRGB()
 	return ColorSpaceSRGB;
 }
 
+const FColorSpace& FColorSpace::GetRec2020()
+{
+	static const FColorSpace ColorSpaceRec2020 = FColorSpace(EColorSpace::Rec2020);
+
+	return ColorSpaceRec2020;
+}
+
 static bool IsSRGBChromaticities(const TStaticArray<FVector2d, 4>& Chromaticities, double Tolerance = 1.e-7)
 {
 	return	Chromaticities[0].Equals(FVector2d(0.64, 0.33), Tolerance) &&

@@ -118,6 +118,13 @@ public:
 	 */
 	static CORE_API const FColorSpace& GetSRGB();
 
+	/**
+	 * Get a (statically cached) Rec. 2020 color space.
+	 *
+	 * @return FColorSpace Rec. 2020 color space
+	 */
+	static CORE_API const FColorSpace& GetRec2020();
+
 	/** Constructor */
 	FColorSpace() {}
 

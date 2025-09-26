@@ -409,6 +409,16 @@ static TAutoConsoleVariable<int32> CVarHDRDisplayMaxLuminance(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarHDROverrideOSMaxLuminance(
+	TEXT("r.HDR.OverrideOSMaxLuminance"),
+#if PLATFORM_USES_FIXED_HDR_SETTING
+	false,
+#else
+	true,
+#endif
+	TEXT("Whether to override the maximum display luminance provided by the OS."),
+	ECVF_RenderThreadSafe);
+
 static TAutoConsoleVariable<float> CVarHDRAcesColorMultiplier(
 	TEXT("r.HDR.Aces.SceneColorMultiplier"),
 	1.5f,
@@ -494,23 +504,25 @@ RENDERCORE_API EDisplayColorGamut HDRGetDefaultDisplayColorGamut()
 	return static_cast<EDisplayColorGamut>(FMath::Clamp(CVarDisplayColorGamut.GetValueOnAnyThread(), 0, static_cast<int32>(EDisplayColorGamut::MAX) - 1));
 }
 
-struct FHDRMetaData
-{
-	EDisplayOutputFormat DisplayOutputFormat;
-	EDisplayColorGamut DisplayColorGamut;
-	uint32 MaximumLuminanceInNits;
-	bool bHDRSupported;
-};
-
-
 inline FHDRMetaData HDRGetDefaultMetaData()
 {
-	FHDRMetaData HDRMetaData{};
-	HDRMetaData.DisplayOutputFormat = HDRGetDefaultDisplayOutputFormat();
-	HDRMetaData.DisplayColorGamut = HDRGetDefaultDisplayColorGamut();
-	HDRMetaData.bHDRSupported = IsHDREnabled() && GRHISupportsHDROutput;
-	HDRMetaData.MaximumLuminanceInNits = CVarHDRDisplayMaxLuminance.GetValueOnAnyThread();
-	return HDRMetaData;
+	const bool bHDRSupported = IsHDREnabled() && GRHISupportsHDROutput;
+	return
+	{
+		.DisplayOutputFormat = HDRGetDefaultDisplayOutputFormat(),
+		.DisplayColorGamut = HDRGetDefaultDisplayColorGamut(),
+		.MinimumLuminanceInNits = bHDRSupported ?
+			FMath::Pow(10.f, static_cast<float>(CVarHDRDisplayMinLuminanceLog10.GetValueOnAnyThread())) :
+			0.f,
+		.MaximumLuminanceInNits = bHDRSupported ?
+			static_cast<float>(CVarHDRDisplayMaxLuminance.GetValueOnAnyThread()) :
+			100.f,
+		.MaximumFullFrameLuminanceInNits = bHDRSupported ?
+			static_cast<float>(CVarHDRDisplayMaxLuminance.GetValueOnAnyThread()) :
+			100.f,
+		.LimitingColorSpace = bHDRSupported ? UE::Color::FColorSpace::GetRec2020() : UE::Color::FColorSpace::GetSRGB(),
+		.bHDRSupported = bHDRSupported,
+	};
 }
 
 inline int32 WindowDisplayIntersectionArea(FIntRect WindowRect, FIntRect DisplayRect)
@@ -529,14 +541,24 @@ RENDERCORE_API void HDRAddCustomMetaData(void* OSWindow, EDisplayOutputFormat Di
 	{
 		return;
 	}
-	FHDRMetaData HDRMetaData{};
+	FScopeLock Lock(&GWindowsWithDefaultParamsCS);
+	FHDRMetaData& HDRMetaData = GWindowsWithDefaultParams.Emplace(OSWindow);
 	HDRMetaData.DisplayOutputFormat = DisplayOutputFormat;
 	HDRMetaData.DisplayColorGamut = DisplayColorGamut;
+	// TODO: Plumb color space.
+	HDRMetaData.LimitingColorSpace = bHDREnabled ?
+		UE::Color::FColorSpace::GetRec2020() :
+		UE::Color::FColorSpace::GetSRGB();
+	HDRMetaData.MinimumLuminanceInNits = bHDREnabled ?
+		FMath::Pow(10.f, static_cast<float>(CVarHDRDisplayMinLuminanceLog10.GetValueOnAnyThread())) :
+		0.f,
+	HDRMetaData.MaximumLuminanceInNits = bHDREnabled ?
+		CVarHDRDisplayMaxLuminance.GetValueOnAnyThread() :
+		100.f;
+	HDRMetaData.MaximumFullFrameLuminanceInNits = bHDREnabled ?
+		CVarHDRDisplayMaxLuminance.GetValueOnAnyThread() :
+		100.f;
 	HDRMetaData.bHDRSupported = bHDREnabled;
-	HDRMetaData.MaximumLuminanceInNits = CVarHDRDisplayMaxLuminance.GetValueOnAnyThread();
-
-	FScopeLock Lock(&GWindowsWithDefaultParamsCS);
-	GWindowsWithDefaultParams.Add(OSWindow, HDRMetaData);
 }
 
 RENDERCORE_API void HDRRemoveCustomMetaData(void* OSWindow)
@@ -570,21 +592,25 @@ bool HdrHasWindowParamsFromCVars(void* OSWindow, FHDRMetaData& HDRMetaData)
 RENDERCORE_API void HDRGetMetaData(EDisplayOutputFormat& OutDisplayOutputFormat, EDisplayColorGamut& OutDisplayColorGamut, bool& OutbHDRSupported, 
 								   const FVector2D& WindowTopLeft, const FVector2D& WindowBottomRight, void* OSWindow)
 {
-	FHDRMetaData HDRMetaData;
+	FHDRMetaData OutHDRMetaData;
+	HDRGetMetaDataForWindow(OutHDRMetaData, WindowTopLeft, WindowBottomRight, OSWindow);
+	OutDisplayOutputFormat = OutHDRMetaData.DisplayOutputFormat;
+	OutDisplayColorGamut = OutHDRMetaData.DisplayColorGamut;
+	OutbHDRSupported = OutHDRMetaData.bHDRSupported;
+}
 
+RENDERCORE_API void HDRGetMetaDataForWindow(FHDRMetaData& OutHDRMetaData, const FVector2D& WindowTopLeft, const FVector2D& WindowBottomRight, void* OSWindow)
+{
 #if WITH_EDITOR
 	// this has priority over IsHDREnabled because MovieSceneCapture might request custom parameters
-	if (HdrHasWindowParamsFromCVars(OSWindow, HDRMetaData))
+	if (HdrHasWindowParamsFromCVars(OSWindow, OutHDRMetaData))
 	{
 		return;
 	}
 #endif
 	
-	HDRMetaData = HDRGetDefaultMetaData();
+	OutHDRMetaData = HDRGetDefaultMetaData();
 
-	OutDisplayOutputFormat = HDRMetaData.DisplayOutputFormat;
-	OutDisplayColorGamut = HDRMetaData.DisplayColorGamut;
-	OutbHDRSupported = HDRMetaData.bHDRSupported;
 #if PLATFORM_USES_FIXED_HDR_SETTING
 	// IsHDREnabled() is controlled by code, depending on system and display HDR availability
 	if (!IsHDRAllowed())
@@ -617,15 +643,18 @@ RENDERCORE_API void HDRGetMetaData(EDisplayOutputFormat& OutDisplayOutputFormat,
 		}
 	}
 
-	OutbHDRSupported = DisplayList[BestDisplayForWindow].bHDRSupported;
-	OutDisplayOutputFormat = EDisplayOutputFormat::SDR_sRGB;
-	OutDisplayColorGamut = EDisplayColorGamut::sRGB_D65;
+	OutHDRMetaData.bHDRSupported = DisplayList[BestDisplayForWindow].bHDRSupported;
+	OutHDRMetaData.DisplayOutputFormat = EDisplayOutputFormat::SDR_sRGB;
+	OutHDRMetaData.DisplayColorGamut = EDisplayColorGamut::sRGB_D65;
+	OutHDRMetaData.MinimumLuminanceInNits = OutHDRMetaData.bHDRSupported ? DisplayList[BestDisplayForWindow].MinimumLuminanceInNits : 0.f;
+	OutHDRMetaData.MaximumLuminanceInNits = OutHDRMetaData.bHDRSupported ? DisplayList[BestDisplayForWindow].MaximumLuminanceInNits : 100.f;
+	OutHDRMetaData.MaximumFullFrameLuminanceInNits = OutHDRMetaData.bHDRSupported ? DisplayList[BestDisplayForWindow].MaximumFullFrameLuminanceInNits : 100.f;
+	OutHDRMetaData.LimitingColorSpace = OutHDRMetaData.bHDRSupported ? DisplayList[BestDisplayForWindow].LimitingColorSpace : UE::Color::FColorSpace::GetSRGB();
 
-	if (OutbHDRSupported)
+	if (OutHDRMetaData.bHDRSupported)
 	{
-		FPlatformMisc::ChooseHDRDeviceAndColorGamut(GRHIVendorId, CVarHDRDisplayMaxLuminance.GetValueOnAnyThread(), OutDisplayOutputFormat, OutDisplayColorGamut);
+		FPlatformMisc::ChooseHDRDeviceAndColorGamut(GRHIVendorId, CVarHDRDisplayMaxLuminance.GetValueOnAnyThread(), OutHDRMetaData.DisplayOutputFormat, OutHDRMetaData.DisplayColorGamut);
 	}
-
 }
 
 RENDERCORE_API float HDRGetDisplayMaximumLuminance()
