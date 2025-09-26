@@ -32,7 +32,7 @@ namespace AutomationUtils.Matchers
 				// http error codes that we will retry
 				if (httpError is "502" or "504")
 				{
-					return builder.ToMatch(LogEventPriority.High, LogLevel.Warning, KnownLogEvents.ZenCli_Event);
+					return builder.ToMatch(LogEventPriority.High, LogLevel.Information, KnownLogEvents.ZenCli_Event);
 				}
 			}
 
