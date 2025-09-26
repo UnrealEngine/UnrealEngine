@@ -16,9 +16,9 @@ namespace TraceServices
 
 ////////////////////////////////////////////////////////////////////////////////
 /**
-  * Result of a query. Since symbol resolving can be deferred this signals if a
-  * symbol has been resolved, waiting to be resolved or wasn't found at all.
-  */
+ * Result of a query. Since symbol resolving can be deferred this signals if a
+ * symbol has been resolved, waiting to be resolved or wasn't found at all.
+ */
 enum class ESymbolQueryResult : uint8
 {
 	Pending,	// Symbol is pending resolution
@@ -57,10 +57,10 @@ enum class EResolvedSymbolFilterStatus : uint8
 
 ////////////////////////////////////////////////////////////////////////////////
 /**
-  * Represent a resolved symbol. The resolve status and string values may change
-  * over time, but string pointers returned from the methods are guaranteed to live
-  * during the entire analysis session.
-  */
+ * Represent a resolved symbol. The resolve status and string values may change
+ * over time, but string pointers returned from the methods are guaranteed to live
+ * during the entire analysis session.
+ */
 struct FResolvedSymbol
 {
 	const TCHAR* Module;
@@ -93,7 +93,7 @@ public:
 };
 
 ////////////////////////////////////////////////////////////////////////////////
-enum class EModuleStatus
+enum class EModuleStatus : uint8
 {
 	Discovered,			// Symbols are discovered for this module
 	Pending,			// Module is pending load
@@ -135,6 +135,8 @@ struct FModule
 	uint64						Base;
 	// Size in memory
 	uint32						Size;
+	// If the module was unloaded or not
+	std::atomic<bool>			bIsUnloaded;
 	// Status of loading debug information
 	std::atomic<EModuleStatus>	Status;
 	// If status is loaded, contains the path to the debug info. If failure state contains an error message.
@@ -154,6 +156,7 @@ struct FModule
 		, FullName(InFullName)
 		, Base(InBase)
 		, Size(InSize)
+		, bIsUnloaded(false)
 		, Status(InStatus)
 		, StatusMessage(nullptr)
 	{
@@ -172,6 +175,7 @@ public:
 		uint32 ModulesLoaded;
 		uint32 ModulesFailed;
 		uint32 SymbolsDiscovered;
+		uint32 SymbolsCached;
 		uint32 SymbolsResolved;
 		uint32 SymbolsFailed;
 	};

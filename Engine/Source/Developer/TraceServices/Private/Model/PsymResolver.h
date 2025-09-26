@@ -80,6 +80,8 @@ private:
 	std::atomic<uint32> ModulesDiscovered;
 	std::atomic<uint32> ModulesFailed;
 	std::atomic<uint32> ModulesLoaded;
+	std::atomic<uint32> AlreadyResolvedSymbols;
+	std::atomic<uint32> NoModuleSymbols;
 
 	mutable FRWLock CustomSymbolSearchPathsLock;
 	TArray<FString> CustomSymbolSearchPaths; // search paths added by user from UI in the current session

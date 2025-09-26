@@ -84,6 +84,8 @@ private:
 	std::atomic<uint32> ModulesDiscovered;
 	std::atomic<uint32> ModulesFailed;
 	std::atomic<uint32> ModulesLoaded;
+	std::atomic<uint32> AlreadyResolvedSymbols;
+	std::atomic<uint32> NoModuleSymbols;
 
 	IAnalysisSession& Session;
 	IResolvedSymbolFilter& SymbolFilter;
