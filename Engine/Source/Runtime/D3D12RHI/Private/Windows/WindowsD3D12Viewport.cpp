@@ -241,8 +241,12 @@ void FD3D12Viewport::ConditionalResetSwapChain(bool bIgnoreFocus)
 */
 FD3D12Texture* FD3D12Viewport::CreateDummyBackBufferTextures(FD3D12Adapter* InAdapter, EPixelFormat InPixelFormat, uint32 InSizeX, uint32 InSizeY)
 {
+	// active stereoscopy uses RHI resources with 2DArray type
+	bool const bQuadBufferStereo = FD3D12DynamicRHI::GetD3DRHI()->IsQuadBufferStereoEnabled();
 	FRHITextureCreateDesc CreateDesc =
-		FRHITextureCreateDesc::Create2D(TEXT("BackBufferReference"))
+		FRHITextureCreateDesc::Create(TEXT("BackBufferReference"),
+			bQuadBufferStereo ? ETextureDimension::Texture2DArray : ETextureDimension::Texture2D)
+		.SetArraySize(bQuadBufferStereo ? 2 : 1)
 		.SetExtent(FIntPoint(InSizeX, InSizeY))
 		.SetFormat(InPixelFormat)
 		.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::Presentable | ETextureCreateFlags::ResolveTargetable)
