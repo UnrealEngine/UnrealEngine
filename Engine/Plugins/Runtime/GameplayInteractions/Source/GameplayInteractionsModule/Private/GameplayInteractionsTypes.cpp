@@ -9,6 +9,15 @@
 
 DEFINE_LOG_CATEGORY(LogGameplayInteractions);
 
+namespace UE::GameplayInteraction::Names
+{
+	const FName ContextActor = TEXT("Actor");
+	const FName SmartObjectActor = TEXT("SmartObjectActor");
+	const FName SmartObjectClaimedHandle = TEXT("SmartObjectClaimedHandle");
+	const FName SlotEntranceHandle = TEXT("SlotEntranceHandle");
+	const FName AbortContext = TEXT("AbortContext");
+}
+
 namespace UE::GameplayInteraction::Debug
 {
 void VLogPath(const UObject* LogOwner, const FNavigationPath& Path)
