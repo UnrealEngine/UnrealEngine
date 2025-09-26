@@ -31,7 +31,7 @@ namespace UE::Dataflow
 	{
 		if (CallbackMap.Contains(State.GetRenderKey()))
 		{
-			return CallbackMap[State.GetRenderKey()]->CanRender(State.GetViewMode());
+			return CallbackMap[State.GetRenderKey()]->CanRenderFromState(State);
 		}
 
 		return false;

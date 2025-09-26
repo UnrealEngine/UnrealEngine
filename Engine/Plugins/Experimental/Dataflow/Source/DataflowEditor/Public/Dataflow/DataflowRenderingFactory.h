@@ -84,6 +84,7 @@ namespace UE::Dataflow
 			virtual ~ICallbackInterface() = default;
 			virtual FRenderKey GetRenderKey() const = 0;
 			virtual bool CanRender(const UE::Dataflow::IDataflowConstructionViewMode& ViewMode) const = 0;
+			virtual bool CanRenderFromState(const FGraphRenderingState& State) const { return CanRender(State.GetViewMode()); }
 			virtual void Render(GeometryCollection::Facades::FRenderingFacade& RenderingFacade, const FGraphRenderingState& State) = 0;
 		};
 
