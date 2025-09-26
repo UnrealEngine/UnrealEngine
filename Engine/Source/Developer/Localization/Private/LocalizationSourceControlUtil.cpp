@@ -45,7 +45,9 @@ void FLocalizationSCC::BeginParallelTasks()
 
 bool FLocalizationSCC::EndParallelTasks(FText& OutError)
 {
-	if (--ParallelTasksCount > 0)
+	const uint16 PrevParallelTasksCount = ParallelTasksCount--;
+	checkf(PrevParallelTasksCount > 0, TEXT("FLocalizationSCC::EndParallelTasks was called while no parallel tasks are running"));
+	if (PrevParallelTasksCount > 1)
 	{
 		return true;
 	}
