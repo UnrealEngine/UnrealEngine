@@ -901,8 +901,10 @@ bool FMetaHumanTextureSynthesisServiceTests::RunTest(const FString& InParams)
 
 		while (!LocalState->bDone)
 		{
-			FHttpModule::Get().GetHttpManager().Tick(0.1f);
+			const float DeltaTime = 0.1f;
+			FHttpModule::Get().GetHttpManager().Tick(DeltaTime);
 			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+			FTSTicker::GetCoreTicker().Tick(DeltaTime);
 			FPlatformProcess::Sleep(0.05f);
 		}
 	}
