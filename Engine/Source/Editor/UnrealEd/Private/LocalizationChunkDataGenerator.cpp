@@ -186,6 +186,9 @@ void FLocalizationChunkDataGenerator::GenerateChunkDataFiles(const int32 InChunk
 		// This won't add them to the build, and we don't care if this fails as it's only for debugging
 		ChunkLocTextHelper.SaveAll();
 
+		// Sort the manifest to ensure the LocRes output is deterministic, as this was populated via a ParallelFor
+		ChunkLocTextHelper.SortManifest();
+
 		// Produce the LocMeta file for the chunk target
 		{
 			const FString ChunkLocMetaFilename = ChunkTargetContentRoot / FString::Printf(TEXT("%s.locmeta"), *ChunkTargetName);

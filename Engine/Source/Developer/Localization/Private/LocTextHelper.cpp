@@ -677,6 +677,12 @@ void FLocTextHelper::TrimManifest()
 	}
 }
 
+void FLocTextHelper::SortManifest()
+{
+	checkf(Manifest.IsValid(), TEXT("Attempted to enumerate source texts, but no manifest has been loaded!"));
+	FJsonInternationalizationManifestSerializer::SortManifest(Manifest.ToSharedRef());
+}
+
 bool FLocTextHelper::HasNativeArchive() const
 {
 	return HasArchive(NativeCulture);
@@ -1063,6 +1069,8 @@ void FLocTextHelper::EnumerateSourceTexts(const FEnumerateSourceTextsFuncPtr& In
 
 void FLocTextHelper::EnumerateSourceTextsParallel(const FEnumerateSourceTextsFuncPtr& InCallback, const bool InCheckDependencies) const
 {
+	checkf(Manifest.IsValid(), TEXT("Attempted to enumerate source texts, but no manifest has been loaded!"));
+
 	std::atomic<bool> bBreak = false;
 
 	TArray<TPair<FString, TSharedRef<FManifestEntry>>> ManifestEntries = Manifest->GetEntriesBySourceTextAsArray();

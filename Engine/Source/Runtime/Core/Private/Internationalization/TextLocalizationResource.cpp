@@ -480,22 +480,6 @@ bool FTextLocalizationResource::SaveToArchive(FArchive& Archive, const FTextKey&
 		KeysTable.Emplace(EntryPair.Key.GetKey(), &EntryPair.Value);
 	}
 
-	// Sort the namespace keys
-	auto SortTextKeysPredicate = [](const FTextKey& A, const FTextKey& B) -> bool
-		{
-			TStringBuilder<256> AString, BString;
-			A.ToString(AString);
-			B.ToString(BString);
-			
-			return AString.ToView() < BString.ToView();
-		};
-
-	for (auto& NamespacePair : Namespaces)
-	{
-		NamespacePair.Value.KeySort(SortTextKeysPredicate);
-	}
-	Namespaces.KeySort(SortTextKeysPredicate);
-
 	// Write entries count
 	uint32 EntriesCount = Entries.Num();
 	Archive << EntriesCount;
