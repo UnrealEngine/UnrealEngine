@@ -179,6 +179,28 @@ void UMovieSceneTrackInstanceInstantiator::OnTagGarbage()
 	}
 }
 
+void UMovieSceneTrackInstanceInstantiator::OnCleanTaggedGarbage()
+{
+	using namespace UE::MovieScene;
+
+	// Garbage has been tagged with NeedsUnlink, so visit those and remove any track instances that are
+	// associated with them. Note that this is different garbage compared to what we tagged in OnTagGarbage.
+	// Here, we remove things that were tagged as garbage by *other* systems, such as GC'ed bound objects.
+	auto DoCleanTaggedGarbage = [this](FMovieSceneEntityID EntityID, FTrackInstanceInputComponent InputComponent)
+	{
+		this->InvalidatedOutputs.PadToNum(InputComponent.OutputIndex + 1, false);
+		this->InvalidatedOutputs[InputComponent.OutputIndex] = true;
+	};
+
+	FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
+
+	FEntityTaskBuilder()
+	.ReadEntityIDs()
+	.Read(FBuiltInComponentTypes::Get()->TrackInstanceInput)
+	.FilterAny({ BuiltInComponents->Tags.NeedsUnlink })
+	.Iterate_PerEntity(&Linker->EntityManager, DoCleanTaggedGarbage);
+}
+
 void UMovieSceneTrackInstanceInstantiator::OnRun(FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents)
 {
 	using namespace UE::MovieScene;

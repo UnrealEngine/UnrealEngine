@@ -63,6 +63,7 @@ private:
 	MOVIESCENE_API virtual void OnRun(FSystemTaskPrerequisites& InPrerequisites, FSystemSubsequentTasks& Subsequents) override final;
 
 	MOVIESCENE_API virtual void OnTagGarbage() override;
+	MOVIESCENE_API virtual void OnCleanTaggedGarbage() override;
 
 	MOVIESCENE_API virtual void Serialize(FArchive& Ar) override;
 
