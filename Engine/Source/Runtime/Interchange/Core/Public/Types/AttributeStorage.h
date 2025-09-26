@@ -972,7 +972,18 @@ namespace UE
         			return Ar;
         		}
 			};
-		
+
+			/**
+			 * Compare two allocation infos. Returns true if they are equal
+			 *
+			 * @param BaseKey - The reference key.
+			 * @param BaseInfo - The reference allocation info.
+			 * @param VersionStorage - The storage with the changes.
+			 * @param VersionInfo - The allocation info to compare BaseInfo with.
+			 *
+			 */
+			INTERCHANGECORE_API bool AreAllocationInfosEqual(const FAttributeKey& BaseKey, const FAttributeAllocationInfo& BaseInfo, const FAttributeStorage& VersionStorage, const FAttributeAllocationInfo& VersionInfo) const;
+
 			/**
 			 * Set an attribute value into the storage. Return success if the attribute was properly set.
 			 *
