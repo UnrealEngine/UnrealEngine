@@ -20,8 +20,6 @@ enum class EBuildEvent
     MissingProduct
 };
 
-// In the future, for other types of events (e.g. memory calculation) this can be expanded to accommodate other types of statistics
-// that aren't just a simple "number of events".
 struct SBuildEventInfo
 {
     SBuildEventInfo(EBuildEvent Type, uint32_t Int32)
@@ -209,7 +207,6 @@ public:
     using COnGlitchEvent = TEvent<const TSRef<SGlitch>&>;
     COnGlitchEvent::Registrar& OnGlitchEvent() { return _OnGlitchEvent; }
 
-    /// The type of event, followed by the count of that type of event.
     using COnBuildStatisticEvent = TEvent<const SBuildEventInfo&>;
     COnBuildStatisticEvent::Registrar& OnBuildStatisticEvent() { return _OnBuildStatisticEvent; }
 
