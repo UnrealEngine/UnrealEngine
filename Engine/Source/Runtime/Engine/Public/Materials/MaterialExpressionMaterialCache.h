@@ -29,7 +29,7 @@ struct FMaterialExpressionMaterialCacheAttribute
 	FExpressionInput Input;
 };
 
-UCLASS(collapsecategories, hidecategories = Object, meta = (DisplayName = "MaterialCache"))
+UCLASS(collapsecategories, hidecategories = Object, meta = (Private, DisplayName = "MaterialCache"))
 class UMaterialExpressionMaterialCache : public UMaterialExpressionCustomOutput
 {
 	GENERATED_BODY()
