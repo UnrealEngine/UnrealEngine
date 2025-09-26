@@ -360,6 +360,10 @@ struct FImportFromTemplateParams
 {
 	GENERATED_BODY()
 
+	// Get corresponding vertices from template mesh by matching the template mesh's UVs to MH standard
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import Template Options")
+	bool bMatchVerticesByUVs = false;
+
 	// Set to true to use the eye meshes to fit when importing a SkelMesh; if false, they are not used
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import Template Options")
 	bool bUseEyeMeshes = true;
@@ -375,7 +379,6 @@ struct FImportFromTemplateParams
 	// Set to true to adapt the neck when importing a SkelMesh or Static Mesh asset; if false,
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import Template Options")
 	bool bAdaptNeck = true;
-
 };
 
 
@@ -1420,17 +1423,18 @@ public:
 	 * 	 
 	 * @param InMetaHumanCharacter The character to import the body template mesh to
 	 * @param InTemplateMesh The mesh (either StaticMesh or SkelMesh) which must match the topology of a MetaHuman body or combined head and body mesh
-	 * @param InHeadTemplateMesh Optional head mesh which must match the topology of MetaHuman head, this head will be merged with body mesh without any adjustments  
+	 * @param InHeadTemplateMesh Optional head mesh which must match the topology of MetaHuman head, this head will be merged with body mesh without any adjustments
+	 * @param bInMatchVerticesByUVs Get corresponding vertices from template mesh by matching the template mesh's UVs to MH standard
 	 * @param InConformBodyParams Options used during the conform process
 	 * @return code indicating success or failure
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Conforming")
-	EImportErrorCode ConformBodyFromTemplate(UMetaHumanCharacter* InMetaHumanCharacter, UObject* InTemplateMesh, UObject* InHeadTemplateMesh, const FConformBodyParams& InConformBodyParams);
+	EImportErrorCode ConformBodyFromTemplate(UMetaHumanCharacter* InMetaHumanCharacter, UObject* InTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, const FConformBodyParams& InConformBodyParams);
 
 	/**
 	 * Get the data for performing import from body template mesh
 	 */
-	EImportErrorCode GetDataForBodyConforming(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, TArray<FVector3f>& OutVertices);
+	EImportErrorCode GetDataForBodyConforming(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector3f>& OutVertices);
 
 #if WITH_EDITORONLY_DATA
 	/**

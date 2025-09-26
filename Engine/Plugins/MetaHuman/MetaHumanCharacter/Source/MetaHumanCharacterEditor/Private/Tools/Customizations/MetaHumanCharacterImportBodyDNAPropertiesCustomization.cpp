@@ -58,6 +58,18 @@ void FMetaHumanCharacterImportBodyDNAPropertiesCustomization::CustomizeDetails(I
 		return;
 	}
 
+	TSharedPtr<IPropertyHandle> SetToMetaHumanAPoseHandle = ConformBodyParamsHandle->GetChildHandle("bSetToMetaHumanAPose");
+	if (!SetToMetaHumanAPoseHandle || !SetToMetaHumanAPoseHandle->IsValidHandle())
+	{
+		return;
+	}
+
+	TSharedPtr<IPropertyHandle> EstimateJointsFromMeshHandle = ConformBodyParamsHandle->GetChildHandle("bEstimateJointsFromMesh");
+	if (!EstimateJointsFromMeshHandle || !EstimateJointsFromMeshHandle->IsValidHandle())
+	{
+		return;
+	}
+
 	ImportWholeRigHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([&InDetailBuilder]
 	{
 		InDetailBuilder.ForceRefreshDetails();
@@ -75,29 +87,24 @@ void FMetaHumanCharacterImportBodyDNAPropertiesCustomization::CustomizeDetails(I
 
 	IDetailCategoryBuilder& ImportDNACategory = InDetailBuilder.EditCategory("Import DNA Options");
 	ImportDNACategory.SetSortOrder(20);
-	ImportMeshHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([ImportMeshHandle, GenerateDeformationSystemHandle]
-	{
-		bool bImportMesh = false;
-		if (ImportMeshHandle->GetValue(bImportMesh) == FPropertyAccess::Success)
-		{
-			GenerateDeformationSystemHandle->SetValue(bImportMesh);
-		}			
-	}));
 	
-	ImportDNACategory.AddProperty(ImportMeshHandle)
-		.Visibility(ShowFittingAttribute);
-	ImportDNACategory.AddProperty(GenerateDeformationSystemHandle)
-		.Visibility(ShowFittingAttribute)
-		.IsEnabled(TAttribute<bool>::CreateLambda([ImportMeshHandle]
-			{
-				bool bImportMesh = false;
-				ImportMeshHandle->GetValue(bImportMesh);
-				return bImportMesh;
-			}));
-	ImportDNACategory.AddProperty(ImportCoreSkeletonJointsHandle)
-		.Visibility(ShowFittingAttribute);
-	ImportDNACategory.AddProperty(ImportHelperJointsHandle)
-		.Visibility(ShowFittingAttribute);
+	ImportDNACategory.AddProperty(ImportMeshHandle).Visibility(ShowFittingAttribute);
+	ImportDNACategory.AddProperty(GenerateDeformationSystemHandle).Visibility(ShowFittingAttribute);
+	ImportDNACategory.AddProperty(ImportCoreSkeletonJointsHandle).Visibility(ShowFittingAttribute);
+	ImportDNACategory.AddProperty(ImportHelperJointsHandle).Visibility(ShowFittingAttribute);
+	ImportDNACategory.AddProperty(SetToMetaHumanAPoseHandle).Visibility(ShowFittingAttribute);
+	// Disable Estimate Joints from Mesh if Set to MetaHuman A Pose option is enabled and true
+	ImportDNACategory.AddProperty(EstimateJointsFromMeshHandle).Visibility(ShowFittingAttribute).IsEnabled(TAttribute<bool>::CreateLambda([SetToMetaHumanAPoseHandle]
+	{
+		if (SetToMetaHumanAPoseHandle->IsEditable())
+		{
+			bool bSetAPoseEnabled = false;
+			SetToMetaHumanAPoseHandle->GetValue(bSetAPoseEnabled);
+			return !bSetAPoseEnabled;
+		}
+
+		return true;
+	}));
 }
 
 #undef LOCTEXT_NAMESPACE

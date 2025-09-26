@@ -119,13 +119,24 @@ struct FMetaHumanCharacterSkelMeshUtils
 
 	static TArray<FVector3f> GetComponentSpaceJointTranslations(TNotNull<USkeletalMesh*> InSkelMesh);
 
+	/** Get vertices from template static mesh in vertex order of the mesh description */
+	static bool GetStaticMeshVertices(const TNotNull<UStaticMesh*> InTemplateStaticMesh, int32 InLodIndex, TArray<FVector3f>& OutVertices);
+
+	/** Get vertices from template skeletal mesh, using DNAToSkelMeshMap to map vertex order from source model */
+	static bool GetSkeletalMeshVertices(
+		const TNotNull<USkeletalMesh*> InTemplateSkeletalMesh,
+		int32 InLodIndex,
+		const TNotNull<FDNAToSkelMeshMap*> InDNAToSkelMeshMap,
+		int32 InDNAMeshIndex,
+		TArray<FVector3f>& OutVertices);
+
 	/**
 	 * Gets corresponding vertices from template static mesh in the vertex order of the DNA archetype.
 	 * Finds corresponding vertices by matching UVs.
 	 * UV map of template mesh and DNA archetype should match and should have non-overlapping UVs with each part of the mesh its unique UV space.
 	 */
 	static bool GetUVCorrespondingStaticMeshVertices(
-		TNotNull<UStaticMesh*> InTemplateStaticMesh,
+		const TNotNull<UStaticMesh*> InTemplateStaticMesh,
 		int32 InLodIndex,
 		const TSharedPtr<IDNAReader>& InArchetypeDNAReader,
 		int32 InDNAMeshIndex,
@@ -137,8 +148,9 @@ struct FMetaHumanCharacterSkelMeshUtils
 	* UV map of template mesh and DNA archetype should match and should have non-overlapping UVs with each part of the mesh its unique UV space.
 	*/
 	static bool GetUVCorrespondingSkeletalMeshVertices(
-		TNotNull<USkeletalMesh*> InTemplateSkelMesh,
+		const TNotNull<USkeletalMesh*> InTemplateSkelMesh,
 		int32 InLodIndex,
+		const TNotNull<FDNAToSkelMeshMap*> InDNAToSkelMeshMap,
 		const TSharedPtr<IDNAReader>& InArchetypeDNAReader,
 		int32 InDNAMeshIndex,
 		TArray<FVector3f>& OutVertices);

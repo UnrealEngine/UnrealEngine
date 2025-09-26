@@ -65,6 +65,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Asset", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh"))
 	TSoftObjectPtr<UObject> HeadMesh;
 
+	// Get corresponding vertices from template mesh by matching the template mesh's UVs to MH standard
+	UPROPERTY(EditAnywhere, Category = "Conform Body Params")
+	bool bMatchVerticesByUVs;
+
 	UPROPERTY(EditAnywhere, Category = "Conform Body Params", meta = (ShowOnlyInnerProperties))
 	FConformBodyParams ConformBodyParams;
 

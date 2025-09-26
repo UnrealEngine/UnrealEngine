@@ -269,7 +269,7 @@ void UMetaHumanCharacterImportBodyTemplateProperties::Import()
 
 	ImportTemplateTask.EnterProgressFrame(1.5f);
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
-	EImportErrorCode ErrorCode = Subsystem->ConformBodyFromTemplate(Character, ImportedMetaHumanTemplate, ImportedHeadMesh, ConformBodyParams);
+	EImportErrorCode ErrorCode = Subsystem->ConformBodyFromTemplate(Character, ImportedMetaHumanTemplate, ImportedHeadMesh, bMatchVerticesByUVs, ConformBodyParams);
 	
 	if (ErrorCode == EImportErrorCode::Success)
 	{
