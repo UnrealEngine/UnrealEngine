@@ -496,9 +496,9 @@ public:
 	}
 #endif
 
-	const FString& GetAnimInstanceName() const 
+	FString GetAnimInstanceName() const
 	{ 
-		return AnimInstanceName;
+		return AnimInstanceObject->GetFullName();
 	}
 
 	// Get the root motion mode assigned to this anim instance proxy
@@ -1053,9 +1053,6 @@ private:
 	/** Actor name for debug logging purposes */
 	FString ActorName;
 #endif
-
-	/** Anim instance name for debug purposes */
-	FString AnimInstanceName;
 
 	/** Anim graph */
 	FAnimNode_Base* RootNode;

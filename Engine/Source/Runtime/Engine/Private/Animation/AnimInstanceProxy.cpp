@@ -247,8 +247,6 @@ void FAnimInstanceProxy::Initialize(UAnimInstance* InAnimInstance)
 	ActorName = GetNameSafe(InAnimInstance->GetOwningActor());
 #endif
 
-	AnimInstanceName = *InAnimInstance->GetFullName();
-
 	UpdateCounter.Reset();
 	ReinitializeSlotNodes();
 
