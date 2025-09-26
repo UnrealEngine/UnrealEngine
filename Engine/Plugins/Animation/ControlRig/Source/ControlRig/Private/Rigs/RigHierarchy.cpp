@@ -3807,6 +3807,9 @@ bool URigHierarchy::SetParentWeightArray(FRigBaseElement* InChild,  const TArray
 				MultiParentElement->GetDirtyState().MarkDirty(LocalType);
 			}
 
+			// Propagate before switching parent to make sure all children have a clean state
+			PropagateDirtyFlags(MultiParentElement, bInitial, bAffectChildren, true, false);
+
 			// first set all the zero weights
 			for(int32 WeightIndex=0; WeightIndex < InWeights.Num(); WeightIndex++)
 			{

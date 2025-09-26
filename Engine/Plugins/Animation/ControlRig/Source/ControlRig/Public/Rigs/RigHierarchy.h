@@ -977,15 +977,19 @@ public:
 
 			Traverse([&ElementVisited, &Results](FRigBaseElement* InElement, bool& bContinue)
 			{
-				bContinue = !ElementVisited[InElement->GetIndex()];
-
-				if(bContinue)
+				bContinue = false;
+				if (ElementVisited.IsValidIndex(InElement->GetIndex()))
 				{
-					if(T* CastElement = Cast<T>(InElement))
-					{
-						Results.Add(CastElement);
-					}
-					ElementVisited[InElement->GetIndex()] = true;
+					bContinue = !ElementVisited[InElement->GetIndex()];
+
+				   if(bContinue)
+				   {
+					   if(T* CastElement = Cast<T>(InElement))
+					   {
+						   Results.Add(CastElement);
+					   }
+					   ElementVisited[InElement->GetIndex()] = true;
+				   }
 				}
 			});
 		}
