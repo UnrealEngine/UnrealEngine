@@ -14,9 +14,6 @@ public class IoStoreHttpClient : ModuleRules
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error; 
 
-		if (Target.Platform.IsInGroup(UnrealPlatformGroup.Windows))
-		{
-			PrivateDependencyModuleNames.Add("nghttp2");
-		}
+		PrivateDependencyModuleNames.Add("nghttp2");
 	}
 }
