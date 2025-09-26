@@ -158,14 +158,12 @@ namespace UE::Editor::DataStorage
 	void FTedsTableViewerModel::SetQueryStack(const TSharedPtr<QueryStack::IRowNode>& InRowQueryStack)
 	{
 		checkf(InRowQueryStack, TEXT("The TEDS Table Viewer requires a valid query stack to provide it with rows to process."));
-		RowSecondarySortingNode = MakeShared<QueryStack::FRowSortNode>(*Storage, InRowQueryStack);
-		RowSecondaryInversionNode = MakeShared<QueryStack::FRowOrderInversionNode>(RowSecondarySortingNode, false);
-		RowPrimarySortingNode = MakeShared<QueryStack::FRowSortNode>(*Storage, RowSecondaryInversionNode);
-		RowPrimaryInversionNode = MakeShared<QueryStack::FRowOrderInversionNode>(RowPrimarySortingNode, false);
+		// If the sorting nodes have been made and are just being reset to a new query stack, persist the sorting state
+		RowSecondarySortingNode = MakeShared<QueryStack::FRowSortNode>(*Storage, InRowQueryStack, RowSecondarySortingNode ? RowSecondarySortingNode->GetColumnSorter() : nullptr);
+		RowSecondaryInversionNode = MakeShared<QueryStack::FRowOrderInversionNode>(RowSecondarySortingNode, RowSecondaryInversionNode ? RowSecondaryInversionNode->IsEnabled() : false);
+		RowPrimarySortingNode = MakeShared<QueryStack::FRowSortNode>(*Storage, RowSecondaryInversionNode, RowPrimarySortingNode ? RowPrimarySortingNode->GetColumnSorter() : nullptr);
+		RowPrimaryInversionNode = MakeShared<QueryStack::FRowOrderInversionNode>(RowPrimarySortingNode, RowPrimaryInversionNode ? RowPrimaryInversionNode->IsEnabled() : false);
 		RowQueryStack = RowPrimaryInversionNode;
-
-		PrimarySortColumnName = NAME_None;
-		SecondarySortColumnName = NAME_None;
 		
 		Refresh();
 	}

@@ -51,6 +51,11 @@ namespace UE::Editor::DataStorage::QueryStack
 		// Restart sort on next update.
 		LastUpdatedRevision = TNumericLimits<RevisionId>::Max();
 	}
+	
+	TSharedPtr<const FColumnSorterInterface> FRowSortNode::GetColumnSorter() const
+    {
+    	return ColumnSorter;
+    }
 
 	bool FRowSortNode::IsSorting() const
 	{
