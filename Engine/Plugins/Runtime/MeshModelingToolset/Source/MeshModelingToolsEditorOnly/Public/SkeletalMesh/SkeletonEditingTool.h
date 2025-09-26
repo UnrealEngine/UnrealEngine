@@ -14,6 +14,7 @@
 #include "Mechanics/RectangleMarqueeMechanic.h"
 #include "Misc/EnumClassFlags.h"
 #include "Selection/MeshTopologySelectionMechanic.h"
+#include "Framework/Commands/Commands.h"
 
 #include "SkeletonEditingTool.generated.h"
 
@@ -58,6 +59,28 @@ private:
 };
 	
 }
+
+class FSkeletonEditingToolCommands : public TCommands<FSkeletonEditingToolCommands>
+{
+public:
+	FSkeletonEditingToolCommands();
+
+	virtual void RegisterCommands() override;
+
+	// Skeleton Editing commands
+	TSharedPtr<FUICommandInfo> NewBone;
+	TSharedPtr<FUICommandInfo> RemoveBone;
+	TSharedPtr<FUICommandInfo> UnParentBone;
+	TSharedPtr<FUICommandInfo> RenameBone;
+	TSharedPtr<FUICommandInfo> SearchAndReplace;
+	TSharedPtr<FUICommandInfo> AddPrefix;
+	TSharedPtr<FUICommandInfo> AddSuffix;
+
+	// Copy & Paste commands
+	TSharedPtr<FUICommandInfo> CopyBones;
+	TSharedPtr<FUICommandInfo> PasteBones;
+	TSharedPtr<FUICommandInfo> DuplicateBones;
+};	
 
 /**
  * USkeletonEditingToolBuilder
@@ -155,7 +178,9 @@ public:
 	UE_API virtual void OnUpdateModifierState(int ModifierID, bool bIsOn) override;
 
 	// ISkeletalMeshEditingInterface overrides
-	UE_API virtual TWeakObjectPtr<USkeletonModifier> GetModifier() const override;
+	UE_API virtual bool CanModifySkeleton() const override;
+	UE_API virtual TSharedPtr<SWidget> GetCustomSkeletonTreeWidget(TSharedPtr<ISkeletalMeshEditorBinding> EditorBinding) override;
+	
 
 	UE_API EEditingOperation GetOperation() const;
 	UE_API void SetOperation(const EEditingOperation InOperation, const bool bUpdateGizmo = true);
@@ -296,6 +321,8 @@ private:
 	bool bDeferUntilFocused = false;
 
 	TWeakObjectPtr<USkeletalMesh> WeakMesh = nullptr;
+
+	TUniquePtr<FSkeletalMeshNotifierBindScope> SkeletonTreeNotifierBindScope;
 };
 
 ENUM_CLASS_FLAGS(USkeletonEditingTool::EBoneSelectionMode);

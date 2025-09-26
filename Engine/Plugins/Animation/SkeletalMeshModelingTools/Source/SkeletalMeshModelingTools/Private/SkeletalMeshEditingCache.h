@@ -44,10 +44,12 @@ class USkeletalMeshEditingCache: public UObject
 public:
 	DECLARE_DELEGATE_OneParam(FToggleSkeletalMeshBoneManipulation, bool);
 	DECLARE_DELEGATE_RetVal(bool, FIsSkeletalMeshBoneManipulationEnabled);
+	DECLARE_DELEGATE_RetVal(TSharedPtr<ISkeletalMeshNotifier>, FOnGetSkeletalMeshSkeletonNotifier);
 	struct FDelegates
 	{
 		FToggleSkeletalMeshBoneManipulation ToggleSkeletalMeshBoneManipulationDelegate;
 		FIsSkeletalMeshBoneManipulationEnabled IsSkeletalMeshBoneManipulationEnabledDelegate;
+		FOnGetSkeletalMeshSkeletonNotifier OnGetSkeletalMeshSkeletonNotifierDelegate;
 	};
 
 	void Spawn(UWorld* World, USkeletalMeshComponent* SkeletalMeshComponent, EMeshLODIdentifier LOD, const FDelegates& InDelegates);
@@ -175,6 +177,7 @@ protected:
 	void DeformPreviewMesh(const TArray<FTransform>& ComponentSpaceTransforms, const TMap<FName, float>& MorphTargetWeights);
 	
 	TSharedPtr<FSkeletalMeshEditingCacheNotifier> Notifier;
+	TUniquePtr<FSkeletalMeshNotifierBindScope> SkeletalMeshSkeletonNotifierBindScope;
 	
 	TArray<FName> SelectedBoneNames;
 	TArray<int32> SelectedBoneIndices;

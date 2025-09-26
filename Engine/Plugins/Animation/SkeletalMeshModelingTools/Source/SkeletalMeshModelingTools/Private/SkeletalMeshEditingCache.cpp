@@ -6,6 +6,7 @@
 #include "CanvasTypes.h"
 #include "PreviewMesh.h"
 #include "SkeletalDebugRendering.h"
+#include "SkeletalMeshEditorUtils.h"
 #include "Components/SKMBackedDynaMeshComponent.h"
 #include "Preferences/PersonaOptions.h"
 #include "SkeletalMesh/RefSkeletonPoser.h"
@@ -104,6 +105,14 @@ void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InS
 	bCacheBoneManipulation = true;
 
 	SetSkeletalMeshSkeletonDrawMode(CacheSkeletonDrawMode);
+
+	if (Delegates.OnGetSkeletalMeshSkeletonNotifierDelegate.IsBound())
+	{
+		TSharedPtr<ISkeletalMeshNotifier> SkeletalMeshSkeletonNotifier = Delegates.OnGetSkeletalMeshSkeletonNotifierDelegate.Execute();
+					
+		SkeletalMeshSkeletonNotifierBindScope.Reset(
+			new FSkeletalMeshNotifierBindScope(GetNotifier(), SkeletalMeshSkeletonNotifier));
+	}
 	
 	ChangeCountWatcher.Initialize(
 		[this]()
@@ -135,6 +144,24 @@ void USkeletalMeshEditingCache::Spawn(UWorld* World, USkeletalMeshComponent* InS
 				bEnableDynamicMeshSkeleton = SkeletonChangeCount > 0;
 				RefSkeletonPoser->SetRefSkeleton(GetEditingMeshComponent()->GetRefSkeleton());
 				UpdateSelectedBoneIndices();
+				if (bEnableDynamicMeshSkeleton)
+				{
+					SkeletalMeshSkeletonNotifierBindScope.Reset();
+				}
+				else
+				{
+					if (Delegates.OnGetSkeletalMeshSkeletonNotifierDelegate.IsBound())
+					{
+						using namespace UE::SkeletalMeshEditorUtils;
+						TSharedPtr<ISkeletalMeshNotifier> SkeletalMeshSkeletonNotifier = Delegates.OnGetSkeletalMeshSkeletonNotifierDelegate.Execute();
+					
+						SkeletalMeshSkeletonNotifierBindScope.Reset(
+							new FSkeletalMeshNotifierBindScope(GetNotifier(), SkeletalMeshSkeletonNotifier));
+
+						SkeletalMeshSkeletonNotifier->HandleNotification({}, ESkeletalMeshNotifyType::HierarchyChanged);
+						SkeletalMeshSkeletonNotifier->HandleNotification(GetSelectedBones(), ESkeletalMeshNotifyType::BonesSelected);
+					}	
+				}
 			},
 		GetEditingMeshComponent()->GetSkeletonChangeTracker().GetChangeCount());
 
@@ -225,6 +252,7 @@ EMeshLODIdentifier USkeletalMeshEditingCache::GetLOD() const
 
 void USkeletalMeshEditingCache::Destroy()
 {
+	SkeletalMeshSkeletonNotifierBindScope.Reset();
 	HostActor->Destroy();
 	PreviewMesh->Disconnect();
 	

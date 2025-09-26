@@ -494,6 +494,16 @@ bool USkeletonModifier::SetDynamicMesh(UDynamicMesh* InDynamicMesh)
 
 }
 
+void USkeletonModifier::SetReadOnly(bool bInReadOnly)
+{
+	bReadOnly = bInReadOnly;
+}
+
+bool USkeletonModifier::IsReadOnly() const
+{
+	return bReadOnly;
+}
+
 bool USkeletonModifier::CommitSkeletonToDynamicMesh()
 {
 	if (!WeakDynamicMesh.IsValid())

@@ -11,6 +11,9 @@
 #include "Widgets/Views/STreeView.h"
 #include "Misc/Change.h"
 #include "ReferenceSkeleton.h"
+#include "SkeletalMesh/SkeletalMeshEditingInterface.h"
+
+#define UE_API MESHMODELINGTOOLSEDITORONLY_API
 
 class FTextFilterExpressionEvaluator;
 class FUICommandList;
@@ -88,6 +91,16 @@ struct FRefSkeletonTreeDelegates
 	FOnRefSkeletonTreeAcceptDrop	OnAcceptDrop;
 	FOnBoneRenamed					OnBoneRenamed;
 	FOnTextCommitted				OnBoneNameCommitted;
+
+	// Tools can use these to extend the skeleton tree with extra commands or widgets
+	DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<SWidget>, FOnGetRowWidget, FName)
+	FOnGetRowWidget	OnGetRowWidget;
+	
+	DECLARE_DELEGATE_OneParam(FOnExtendCommandList, TSharedPtr<FUICommandList>)
+	FOnExtendCommandList OnExtendCommandList;
+	
+	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnExtendContextMenu, FMenuBuilder&)
+	FOnExtendContextMenu OnExtendContextMenu;
 };
 
 class SBoneItem : public SCompoundWidget
@@ -151,7 +164,7 @@ public:
 	SLATE_END_ARGS()
 
 	// Slate construction function
-	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTable);
+	UE_API void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTable);
 
 	// SMultiColumnTableRow interface
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName) override;
@@ -189,22 +202,22 @@ public:
 		SLATE_ARGUMENT(bool, bIsReadOnly)
 	SLATE_END_ARGS()
 
-	SReferenceSkeletonTree();
-    virtual ~SReferenceSkeletonTree() override;
+	UE_API SReferenceSkeletonTree();
+    UE_API virtual ~SReferenceSkeletonTree() override;
 
 	// Slate construction function
-	void Construct(const FArguments& InArgs);
+	UE_API void Construct(const FArguments& InArgs);
 
 	virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override;
 	
 	// Selection
-	void GetSelectedBoneNames(TArray<FName>& OutSelectedBoneNames) const;
+	UE_API void GetSelectedBoneNames(TArray<FName>& OutSelectedBoneNames) const;
 	TArray<TSharedPtr<FBoneElement>> GetSelectedItems() const;
 	bool HasSelectedItems() const;
 	void SelectItemFromNames(const TArray<FName>& InBoneNames, bool bFrameSelection = false);
 
-	TSharedPtr<ISkeletalMeshNotifier> GetNotifier();
+	UE_API TSharedPtr<ISkeletalMeshNotifier> GetNotifier();
 
 private:
 	// SWidget interface
@@ -283,8 +296,10 @@ private:
 
 
 	bool bIsReadOnly = false;
-	
+
+	FRefSkeletonTreeDelegates Delegates;
 
 	friend class FReferenceSkeletonWidgetNotifier;
 };
 
+#undef UE_API

@@ -143,6 +143,9 @@ public:
 
 	UE_API bool SetDynamicMesh(UDynamicMesh* InDynamicMesh);
 	
+	UE_API void SetReadOnly(bool bInReadOnly);
+	UE_API bool IsReadOnly() const;
+	
 	/**
 	 * Applies the skeleton modifications to the dynamic mesh.
 	 * @return true if commit succeeded.
@@ -306,7 +309,7 @@ private:
 	TUniquePtr<FReferenceSkeleton> ReferenceSkeleton;
 	TUniquePtr<FTransformComposer> TransformComposer;
 	TArray<int32> BoneIndexTracker;
-	bool bRestricted = false;
+	bool bReadOnly = false;
 
 public:
 	

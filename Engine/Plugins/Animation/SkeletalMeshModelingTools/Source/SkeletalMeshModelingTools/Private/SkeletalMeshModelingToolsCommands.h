@@ -26,20 +26,6 @@ public:
 	// Editing tools commands
 	TSharedPtr<FUICommandInfo> ToggleEditingToolsMode;
 
-	// Skeleton Editing commands
-	TSharedPtr<FUICommandInfo> NewBone;
-	TSharedPtr<FUICommandInfo> RemoveBone;
-	TSharedPtr<FUICommandInfo> UnParentBone;
-	TSharedPtr<FUICommandInfo> RenameBone;
-	TSharedPtr<FUICommandInfo> SearchAndReplace;
-	TSharedPtr<FUICommandInfo> AddPrefix;
-	TSharedPtr<FUICommandInfo> AddSuffix;
-
-	// Copy & Paste commands
-	TSharedPtr<FUICommandInfo> CopyBones;
-	TSharedPtr<FUICommandInfo> PasteBones;
-	TSharedPtr<FUICommandInfo> DuplicateBones;
-
 	// Morph Target Editing commands
 	TSharedPtr<FUICommandInfo> NewMorphTarget;
 };

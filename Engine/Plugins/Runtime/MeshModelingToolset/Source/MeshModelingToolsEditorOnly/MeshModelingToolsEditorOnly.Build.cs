@@ -45,7 +45,9 @@ public class MeshModelingToolsEditorOnly : ModuleRules
 				"SceneOutliner",
 				"Slate",
 				"Json",
-				"ApplicationCore"
+				"ApplicationCore",
+				"SlateCore",
+				"ToolWidgets"
 				// ... add private dependencies that you statically link with here ...	
 			}
 		);

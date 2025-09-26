@@ -15,11 +15,6 @@
 
 class FSkeletalMeshModelingToolsEditorModeToolkit;
 
-namespace UE::SkeletalMeshEditorUtils
-{
-	struct FSkeletalMeshNotifierBindScope;
-}
-
 class USkeletalMeshEditingCache;
 //class FStylusStateTracker;
 class UEdModeInteractiveToolsContext;
@@ -147,6 +142,7 @@ public:
 	const TArray<FTransform>& GetComponentSpaceBoneTransforms() const;
 	void ToggleBoneManipulation(bool bEnable);
 	USkeletonModifier* GetSkeletonReader();
+	void SetSelectedBones(const TArray<FName>& InSelectedBones);
 	TArray<FName> GetSelectedBones() const;
 	
 	FName GetEditingMorphTarget();
@@ -165,6 +161,10 @@ public:
 	void HandleSetMorphTargetAutoFill(FName MorphTarget, bool bAutoFill, float PreviousOverrideWeight);
 
 	TSharedPtr<FTabManager> GetAssociatedTabManager();
+
+	void BindToolSkeletonTree(ISkeletalMeshEditingInterface* InEditingInterface);
+	void UnbindToolSkeletonTree();
+	
 	FSimpleMulticastDelegate& OnInitialized() { return OnInitializedDelegate; }
 
 
@@ -182,15 +182,17 @@ private:
 	TWeakPtr<ISkeletalMeshEditorBinding> EditorBinding;
 	TWeakObjectPtr<USkeletalMesh> SkeletalMesh;
 
-	TUniquePtr<UE::SkeletalMeshEditorUtils::FSkeletalMeshNotifierBindScope> EditorBindScope;
-	
 	UPROPERTY()
 	TObjectPtr<USkeletalMeshEditingCache> CurrentEditingCache = nullptr;
 
 	void RecreateEditingCache(EMeshLODIdentifier InLOD);
 
-	TUniquePtr<UE::SkeletalMeshEditorUtils::FSkeletalMeshNotifierBindScope> EditingCacheNotifierBindScope;
+	TUniquePtr<FSkeletalMeshNotifierBindScope> EditingCacheNotifierBindScope;
 
+	// Represents the collection of bones currently selected in the viewport for whichever skeleton that is currently active
+	// Helps maintain consistent bone selection state as different skeleton tree widget activates
+	TArray<FName> SelectedBones;
+	
 	FName EditingMorphTarget = NAME_None;
 	
 	// Stylus support is currently disabled; this is left in for reference if/when it is brought back

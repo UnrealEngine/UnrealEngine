@@ -22,6 +22,7 @@ class IGizmoStateTarget;
 class USkeletonModifier;
 struct FInputDeviceRay;
 class UToolTarget;
+class SWidget;
 
 /**
  * USkeletalMeshEditingInterface
@@ -45,7 +46,9 @@ public:
 	UE_API TSharedPtr<ISkeletalMeshNotifier> GetNotifier();
 	UE_API bool NeedsNotification() const;
 
-	UE_API virtual TWeakObjectPtr<USkeletonModifier> GetModifier() const;
+	UE_API virtual bool CanModifySkeleton() const;
+	UE_API virtual TSharedPtr<SWidget> GetCustomSkeletonTreeWidget(TSharedPtr<ISkeletalMeshEditorBinding> EditorBinding);
+	
 
 protected:
 	virtual void HandleSkeletalMeshModified(const TArray<FName>& BoneNames, const ESkeletalMeshNotifyType InNotifyType) = 0;
@@ -53,7 +56,7 @@ protected:
 private:
 	TSharedPtr<FSkeletalMeshToolNotifier> Notifier;
 	
-	friend FSkeletalMeshToolNotifier;
+	friend class FSkeletalMeshToolNotifier;
 };
 
 /**

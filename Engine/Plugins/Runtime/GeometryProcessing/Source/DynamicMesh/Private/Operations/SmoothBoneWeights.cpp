@@ -198,6 +198,119 @@ bool TSmoothBoneWeights<BoneIndexType, BoneWeightType>::SmoothWeightsAtVertex(co
 	return true;
 }
 
+template <typename BoneIndexType, typename BoneWeightType>
+bool TSmoothBoneWeights<BoneIndexType, BoneWeightType>::SmoothWeightsAtVertex(
+	const int32 VertexID,
+	const BoneWeightType VertexFalloff,
+	const TSet<BoneIndexType>& LockedBones,
+	TMap<BoneIndexType, BoneWeightType>& OutFinalWeights)
+{
+	using namespace SmoothBoneWeightsLocals;
+	
+	// const UE::Geometry::FNonManifoldMappingSupport NonManifoldMappingSupport(*SourceMesh);
+
+	// for each vertex in the stamp...
+	constexpr int32 AvgNumNeighbors = 8;
+	using VertexNeighborWeights = TArray<BoneWeightType, TInlineAllocator<AvgNumNeighbors>>;
+	TArray<int32> AllNeighborVertices;
+	TMap<BoneIndexType, VertexNeighborWeights> WeightsOnAllNeighbors;
+	// const int32 SrcVertexID = NonManifoldMappingSupport.GetOriginalNonManifoldVertexID(VertexID);
+
+	TMap<BoneIndexType, BoneWeightType> LockedWeights;
+	BoneWeightType TotalLockedWeight = 0;
+	for (int32 Index = 0; Index < DataSource->GetBoneNum(VertexID); ++Index)
+	{
+		BoneIndexType BoneIndex = DataSource->GetBoneIndex(VertexID, Index);
+		if (LockedBones.Contains(BoneIndex))
+		{
+			const BoneWeightType Weight = DataSource->GetBoneWeight(VertexID, Index);
+			LockedWeights.Add(BoneIndex, Weight);
+			TotalLockedWeight += Weight;
+		}
+	}
+	
+	// get list of all neighboring vertices, AND this vertex
+	AllNeighborVertices.Add(VertexID);
+	for (const int32 NeighborVertexID : SourceMesh->VtxVerticesItr(VertexID))
+	{
+		AllNeighborVertices.Add(NeighborVertexID);
+	}
+
+	// get all weights above a given threshold across ALL neighbors (including self)
+	for (const int32 NeighborVertexID : AllNeighborVertices)
+	{
+		for (int32 Index = 0; Index < DataSource->GetBoneNum(NeighborVertexID); ++Index)
+		{
+			BoneIndexType BoneIndex = DataSource->GetBoneIndex(NeighborVertexID, Index);
+			if (!LockedBones.Contains(BoneIndex))
+			{
+				const BoneWeightType Weight = DataSource->GetBoneWeight(NeighborVertexID, Index);
+				if (Weight > MinimumWeightThreshold)
+				{
+					VertexNeighborWeights& BoneWeights = WeightsOnAllNeighbors.FindOrAdd(BoneIndex);
+					BoneWeights.Add(Weight);
+				}
+			}
+			
+		}
+	}
+
+	// calculate single average weight of each bone on all the neighbors, excluding locked ones
+	OutFinalWeights.Reset();
+	for (const TTuple<BoneIndexType, VertexNeighborWeights>& NeighborWeights : WeightsOnAllNeighbors)
+	{
+		BoneIndexType BoneIndex = NeighborWeights.Key;
+		if (!LockedBones.Contains(BoneIndex))
+		{
+			BoneWeightType TotalWeightOnThisBone = (BoneWeightType) 0.f;
+			for (const BoneWeightType& Value : NeighborWeights.Value)
+			{
+				TotalWeightOnThisBone += Value;
+			}
+			OutFinalWeights.Add(BoneIndex, TotalWeightOnThisBone / (BoneWeightType)NeighborWeights.Value.Num());
+		}
+	}
+
+	// normalize the weights
+	NormalizeWeights(OutFinalWeights);
+	
+	
+	for (TTuple<BoneIndexType, BoneWeightType>& FinalWeight : OutFinalWeights)
+	{
+		BoneWeightType AvailableWeight = 1 - TotalLockedWeight;
+		
+		FinalWeight.Value = FinalWeight.Value * AvailableWeight;
+	}
+	
+	// lerp weights from previous values, to fully relaxed values by brush strength scaled by falloff
+	for (TTuple<BoneIndexType, BoneWeightType>& FinalWeight : OutFinalWeights)
+	{
+		const BoneIndexType BoneIndex = FinalWeight.Key;
+		BoneWeightType NewWeight = FinalWeight.Value;
+		BoneWeightType OldWeight = DataSource->GetWeightOfBoneOnVertex(VertexID, BoneIndex);
+		FinalWeight.Value = FMath::Lerp<BoneWeightType>(OldWeight, NewWeight, VertexFalloff);
+	}
+
+	// normalize again
+	NormalizeWeights(OutFinalWeights);
+
+	for (TTuple<BoneIndexType, BoneWeightType>& FinalWeight : OutFinalWeights)
+	{
+		BoneWeightType AvailableWeight = 1 - TotalLockedWeight;
+		
+		FinalWeight.Value = FinalWeight.Value * AvailableWeight;
+	}
+	
+	OutFinalWeights.Append(LockedWeights);
+
+	if (Cancelled()) 
+	{
+		return false;
+	}
+		
+	return true;	
+}
+
 
 //
 // FSmoothDynamicMeshVertexSkinWeights

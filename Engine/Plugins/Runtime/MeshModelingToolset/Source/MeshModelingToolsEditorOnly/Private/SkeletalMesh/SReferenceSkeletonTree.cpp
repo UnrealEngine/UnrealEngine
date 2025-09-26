@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SReferenceSkeletonTree.h"
+#include "SkeletalMesh/SReferenceSkeletonTree.h"
 
 #include "SkeletonModifier.h"
-#include "SkeletalMeshModelingToolsCommands.h"
+#include "SkeletalMesh/SkeletonEditingTool.h"
 #include "SkeletonClipboard.h"
 
 #include "SPositiveActionButton.h"
@@ -230,24 +230,36 @@ void SReferenceSkeletonRow::Construct(const FArguments& InArgs, const TSharedRef
 
 TSharedRef<SWidget> SReferenceSkeletonRow::GenerateWidgetForColumn(const FName& ColumnName)
 {
-	return SNew(SHorizontalBox)
-	+ SHorizontalBox::Slot()
-	.AutoWidth()
-	[
-		SNew( SExpanderArrow, SharedThis(this) )
-			.ShouldDrawWires(true)
-	]
+	TSharedRef<SHorizontalBox> Widget =
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		[
+			SNew( SExpanderArrow, SharedThis(this) )
+				.ShouldDrawWires(true)
+		]
 
-	+ SHorizontalBox::Slot()
-	.AutoWidth()
-	[
-		SNew(SBoneItem)
-			.WeakModifier(WeakModifier)
-			.TreeElement(WeakTreeElement)
-			.Delegates(Delegates)
-			.IsSelected(this, &SReferenceSkeletonRow::IsSelected)
-			.IsReadOnly(bIsReadOnly)
-	];
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		[
+			SNew(SBoneItem)
+				.WeakModifier(WeakModifier)
+				.TreeElement(WeakTreeElement)
+				.Delegates(Delegates)
+				.IsSelected(this, &SReferenceSkeletonRow::IsSelected)
+				.IsReadOnly(bIsReadOnly)
+		];
+
+	if (Delegates.OnGetRowWidget.IsBound())
+	{
+		Widget->InsertSlot(0)
+		.AutoWidth()
+		[
+			Delegates.OnGetRowWidget.Execute(WeakTreeElement.Pin()->BoneName)	
+		];
+	}
+
+	return Widget;
 }
 
 TSharedRef<FBoneItemDragDropOp> FBoneItemDragDropOp::New(TArrayView<const TSharedPtr<FBoneElement>> InElements)
@@ -292,17 +304,21 @@ SReferenceSkeletonTree::~SReferenceSkeletonTree()
 void SReferenceSkeletonTree::Construct(const FArguments& InArgs)
 {
 	Modifier = InArgs._Modifier;
-	bIsReadOnly = InArgs._bIsReadOnly;
-	TextFilter = MakeShareable(new FTextFilterExpressionEvaluator(ETextFilterExpressionEvaluatorMode::BasicString));
+	bIsReadOnly = Modifier->IsReadOnly();
+
+	Delegates = InArgs._Delegates;
+	Delegates.OnCanAcceptDrop = !Delegates.OnCanAcceptDrop.IsBound() ? FOnRefSkeletonTreeCanAcceptDrop::CreateSP(this, &SReferenceSkeletonTree::OnCanAcceptDrop) : Delegates.OnCanAcceptDrop;
+	Delegates.OnAcceptDrop = !Delegates.OnAcceptDrop.IsBound() ? FOnRefSkeletonTreeAcceptDrop::CreateSP(this, &SReferenceSkeletonTree::OnAcceptDrop) : Delegates.OnAcceptDrop;
+	Delegates.OnDragDetected = !Delegates.OnDragDetected.IsBound() ? FOnDragDetected::CreateSP(this, &SReferenceSkeletonTree::OnDragDetected) : Delegates.OnDragDetected;
+	Delegates.OnBoneRenamed = !Delegates.OnBoneRenamed.IsBound() ? FOnBoneRenamed::CreateSP(this, &SReferenceSkeletonTree::OnBoneRenamed) : Delegates.OnBoneRenamed;
+	Delegates.OnBoneNameCommitted =!Delegates.OnBoneNameCommitted.IsBound() ? FOnTextCommitted::CreateSP(this, &SReferenceSkeletonTree::OnNewBoneNameCommitted) : Delegates.OnBoneNameCommitted;
+	
 	CommandList = MakeShared<FUICommandList>();
 	BindCommands();
-	
-	FRefSkeletonTreeDelegates Delegates;
-	Delegates.OnCanAcceptDrop = FOnRefSkeletonTreeCanAcceptDrop::CreateSP(this, &SReferenceSkeletonTree::OnCanAcceptDrop);
-	Delegates.OnAcceptDrop = FOnRefSkeletonTreeAcceptDrop::CreateSP(this, &SReferenceSkeletonTree::OnAcceptDrop);
-	Delegates.OnDragDetected = FOnDragDetected::CreateSP(this, &SReferenceSkeletonTree::OnDragDetected);
-	Delegates.OnBoneRenamed = FOnBoneRenamed::CreateSP(this, &SReferenceSkeletonTree::OnBoneRenamed);
-	Delegates.OnBoneNameCommitted = FOnTextCommitted::CreateSP(this, &SReferenceSkeletonTree::OnNewBoneNameCommitted);
+
+
+	TextFilter = MakeShareable(new FTextFilterExpressionEvaluator(ETextFilterExpressionEvaluatorMode::BasicString));
+
 	
 	ChildSlot
 	[
@@ -346,7 +362,7 @@ void SReferenceSkeletonTree::Construct(const FArguments& InArgs)
 					SAssignNew(TreeView, SRefSkeletonTreeView)
 					.TreeItemsSource(&RootElements)
 					.SelectionMode(ESelectionMode::Multi)
-					.OnGenerateRow_Lambda( [this, Delegates](
+					.OnGenerateRow_Lambda( [this](
 						TSharedPtr<FBoneElement> InItem,
 						const TSharedRef<STableViewBase>& OwnerTable) -> TSharedRef<ITableRow>
 					{
@@ -434,47 +450,56 @@ bool SReferenceSkeletonTree::HasSelectedItems() const
 
 void SReferenceSkeletonTree::BindCommands()
 {
-	const FSkeletalMeshModelingToolsCommands& Commands = FSkeletalMeshModelingToolsCommands::Get();
+	if (!bIsReadOnly)
+	{
+		const FSkeletonEditingToolCommands& Commands = FSkeletonEditingToolCommands::Get();
  
-	CommandList->MapAction(Commands.NewBone,
-        FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandleNewBone),
-        FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanAddNewBone));
-	
-	CommandList->MapAction(Commands.RemoveBone,
-        FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandleDeleteBone),
-        FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanDeleteBone));
- 
-	CommandList->MapAction(Commands.RenameBone,
-		FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandleRenameBone, ReferenceSkeletonTreeLocals::EBoneRenameType::Rename),
-		FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanRenameBone));
+		CommandList->MapAction(Commands.NewBone,
+			FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandleNewBone),
+			FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanAddNewBone));
+		
+		CommandList->MapAction(Commands.RemoveBone,
+			FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandleDeleteBone),
+			FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanDeleteBone));
+	 
+		CommandList->MapAction(Commands.RenameBone,
+			FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandleRenameBone, ReferenceSkeletonTreeLocals::EBoneRenameType::Rename),
+			FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanRenameBone));
 
-	CommandList->MapAction(Commands.SearchAndReplace,
-		FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandleRenameBone, ReferenceSkeletonTreeLocals::EBoneRenameType::SearchAndReplace),
-		FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanRenameBone));
+		CommandList->MapAction(Commands.SearchAndReplace,
+			FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandleRenameBone, ReferenceSkeletonTreeLocals::EBoneRenameType::SearchAndReplace),
+			FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanRenameBone));
 
-	CommandList->MapAction(Commands.AddPrefix,
-		FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandleRenameBone, ReferenceSkeletonTreeLocals::EBoneRenameType::AddPrefix),
-		FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanRenameBone));
+		CommandList->MapAction(Commands.AddPrefix,
+			FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandleRenameBone, ReferenceSkeletonTreeLocals::EBoneRenameType::AddPrefix),
+			FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanRenameBone));
 
-	CommandList->MapAction(Commands.AddSuffix,
-		FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandleRenameBone, ReferenceSkeletonTreeLocals::EBoneRenameType::AddSuffix),
-		FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanRenameBone));
-	
-	CommandList->MapAction(Commands.UnParentBone,
-		FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandleUnParentBone),
-		FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanUnParentBone));
+		CommandList->MapAction(Commands.AddSuffix,
+			FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandleRenameBone, ReferenceSkeletonTreeLocals::EBoneRenameType::AddSuffix),
+			FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanRenameBone));
+		
+		CommandList->MapAction(Commands.UnParentBone,
+			FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandleUnParentBone),
+			FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanUnParentBone));
 
-	CommandList->MapAction(Commands.CopyBones,
-		FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandleCopyBones),
-		FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanCopyBones));
-	
-	CommandList->MapAction(Commands.PasteBones,
-		FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandlePasteBones),
-		FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanPasteBones));
-	
-	CommandList->MapAction(Commands.DuplicateBones,
-		FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandleDuplicateBones),
-		FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanDuplicateBones));
+		CommandList->MapAction(Commands.CopyBones,
+			FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandleCopyBones),
+			FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanCopyBones));
+		
+		CommandList->MapAction(Commands.PasteBones,
+			FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandlePasteBones),
+			FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanPasteBones));
+		
+		CommandList->MapAction(Commands.DuplicateBones,
+			FExecuteAction::CreateSP(this, &SReferenceSkeletonTree::HandleDuplicateBones),
+			FCanExecuteAction::CreateSP(this, &SReferenceSkeletonTree::CanDuplicateBones));	
+	}
+
+
+	if (Delegates.OnExtendCommandList.IsBound())
+	{
+		Delegates.OnExtendCommandList.Execute(CommandList);
+	}
 }
 
 void SReferenceSkeletonTree::HandleNewBone()
@@ -1069,7 +1094,7 @@ void SReferenceSkeletonTree::OnSelectionChanged(TSharedPtr<FBoneElement> InItem,
 
 TSharedRef<SWidget> SReferenceSkeletonTree::CreateAddNewMenu()
 {
-	const FSkeletalMeshModelingToolsCommands& Commands = FSkeletalMeshModelingToolsCommands::Get();
+	const FSkeletonEditingToolCommands& Commands = FSkeletonEditingToolCommands::Get();
 
 	static constexpr bool bCloseAfterSelection = true;
 	FMenuBuilder MenuBuilder(bCloseAfterSelection, CommandList);
@@ -1088,60 +1113,75 @@ EVisibility SReferenceSkeletonTree::GetAddNewButtonVisibility() const
 
 TSharedPtr<SWidget> SReferenceSkeletonTree::CreateContextMenu()
 {
-	if (bIsReadOnly)
-	{
-		return nullptr;
-	}
-	
 	static constexpr bool bCloseAfterSelection = true;
 	FMenuBuilder MenuBuilder(bCloseAfterSelection, CommandList);
 
-	const FSkeletalMeshModelingToolsCommands& Commands = FSkeletalMeshModelingToolsCommands::Get();
 	
 	const TArray<TSharedPtr<FBoneElement>> SelectedItems = GetSelectedItems();
-	if (SelectedItems.IsEmpty())
-	{
-		MenuBuilder.BeginSection("NewBone", LOCTEXT("AddNewBoneOperations", "Bones"));
 	
-		MenuBuilder.AddMenuEntry(Commands.NewBone);
-
-		MenuBuilder.EndSection();
-
-		MenuBuilder.BeginSection("CopyPasteBones", LOCTEXT("CopyPasteBonesOperations", "Copy & Paste"));
-
-		MenuBuilder.AddMenuEntry(Commands.PasteBones);
-
-		MenuBuilder.EndSection();
-	}
-	else
+	bool bHasValidMenuOptions = false;
+	if (!bIsReadOnly)
 	{
-		MenuBuilder.BeginSection("EditBones", LOCTEXT("EditBonesOperations", "Bones"));
+		const FSkeletonEditingToolCommands& Commands = FSkeletonEditingToolCommands::Get();
+		bHasValidMenuOptions = true;
+		if (SelectedItems.IsEmpty())
 		{
+			
+			MenuBuilder.BeginSection("NewBone", LOCTEXT("AddNewBoneOperations", "Bones"));
+	
 			MenuBuilder.AddMenuEntry(Commands.NewBone);
-			MenuBuilder.AddMenuEntry(Commands.RemoveBone);
-			MenuBuilder.AddMenuEntry(Commands.UnParentBone);
-		}
-		MenuBuilder.EndSection();
-		
-		MenuBuilder.BeginSection("RenameBones", LOCTEXT("RenameBonesOperations", "Rename"));
-		{
-			MenuBuilder.AddMenuEntry(Commands.RenameBone);
-			MenuBuilder.AddMenuEntry(Commands.SearchAndReplace);
-			MenuBuilder.AddMenuEntry(Commands.AddPrefix);
-			MenuBuilder.AddMenuEntry(Commands.AddSuffix);
-		}
-		MenuBuilder.EndSection();
 
-		MenuBuilder.BeginSection("CopyPasteBones", LOCTEXT("CopyPasteBonesOperations", "Copy & Paste"));
-		{
-			MenuBuilder.AddMenuEntry(Commands.CopyBones);
+			MenuBuilder.EndSection();
+
+			MenuBuilder.BeginSection("CopyPasteBones", LOCTEXT("CopyPasteBonesOperations", "Copy & Paste"));
+
 			MenuBuilder.AddMenuEntry(Commands.PasteBones);
-			MenuBuilder.AddMenuEntry(Commands.DuplicateBones);
+
+			MenuBuilder.EndSection();
 		}
-		MenuBuilder.EndSection();
+		else
+		{
+			MenuBuilder.BeginSection("EditBones", LOCTEXT("EditBonesOperations", "Bones"));
+			{
+				MenuBuilder.AddMenuEntry(Commands.NewBone);
+				MenuBuilder.AddMenuEntry(Commands.RemoveBone);
+				MenuBuilder.AddMenuEntry(Commands.UnParentBone);
+			}
+			MenuBuilder.EndSection();
+		
+			MenuBuilder.BeginSection("RenameBones", LOCTEXT("RenameBonesOperations", "Rename"));
+			{
+				MenuBuilder.AddMenuEntry(Commands.RenameBone);
+				MenuBuilder.AddMenuEntry(Commands.SearchAndReplace);
+				MenuBuilder.AddMenuEntry(Commands.AddPrefix);
+				MenuBuilder.AddMenuEntry(Commands.AddSuffix);
+			}
+			MenuBuilder.EndSection();
+
+			MenuBuilder.BeginSection("CopyPasteBones", LOCTEXT("CopyPasteBonesOperations", "Copy & Paste"));
+			{
+				MenuBuilder.AddMenuEntry(Commands.CopyBones);
+				MenuBuilder.AddMenuEntry(Commands.PasteBones);
+				MenuBuilder.AddMenuEntry(Commands.DuplicateBones);
+			}
+			MenuBuilder.EndSection();
+		}	
+	}
+
+	if (Delegates.OnExtendContextMenu.IsBound())
+	{
+		if (Delegates.OnExtendContextMenu.Execute( MenuBuilder))
+		{
+			bHasValidMenuOptions = true;
+		}
 	}
 	
-	return MenuBuilder.MakeWidget();
+	if (bHasValidMenuOptions)
+	{
+		return MenuBuilder.MakeWidget();
+	}
+	
+	return nullptr;
 }
 
 void SReferenceSkeletonTree::OnItemDoubleClicked(TSharedPtr<FBoneElement> InItem)

@@ -1580,7 +1580,14 @@ TSharedRef<SWidget> SVertexWeightItem::GenerateWidgetForColumn(const FName& Colu
 	if (ColumnName == ColumnName_Bone)
 	{
 		const FName BoneName = ParentTable->Tool.IsValid() ? ParentTable->Tool->GetBoneNameFromIndex(Element->BoneIndex) : NAME_None;
-		return SNew(STextBlock).Text(FText::FromName(BoneName));
+		return SNew(STextBlock)
+			.Text_Lambda([Tool = ParentTable->Tool, BoneName, BoneIndex = Element->BoneIndex]()
+				{
+					bool bLocked = Tool.IsValid() ? Tool->GetFinalLockedBoneIndices().Contains(BoneIndex) : false;
+					return FText::Format(LOCTEXT("VertexWeightBoneNameFormat", "{0}{1}"),
+						FText::FromName(BoneName),
+						bLocked ? LOCTEXT("VertexWeightBoneNameLockedText", " (Locked)") : FText());
+				});
 	}
 
 	if (ColumnName == ColumnName_Weight)

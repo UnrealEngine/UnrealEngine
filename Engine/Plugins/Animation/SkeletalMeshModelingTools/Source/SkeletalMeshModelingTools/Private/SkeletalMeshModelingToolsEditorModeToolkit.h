@@ -41,6 +41,10 @@ public:
 	void ShowDynamicMeshSkeletonTree();
 	void ShowSkeletalMeshSkeletonTree();
 
+	bool BindToolSkeletonTree(ISkeletalMeshEditingInterface* InTool);
+	void UnbindToolSkeletonTree();
+
+	
 	void RefreshMorphTargetManager();
 private:
 	void PostNotification(const FText& Message);
@@ -96,14 +100,18 @@ private:
 	TSharedPtr<STextComboBox> ApplyModeComboBox;
 	
 	TSharedPtr<SWidget> DefaultSkeletonWidget;
-	TSharedPtr<SBorder> RefSkeletonWidget;
-	TSharedPtr<SReferenceSkeletonTree> RefSkeletonTree;
+	TSharedPtr<SBorder> DynamicMeshSkeletonWidget;
+	TSharedPtr<SReferenceSkeletonTree> DynamicMeshSkeletonTree;
+
+	bool bWasUsingDynamicMeshSkeletonBeforeToolActivation = false;
+	TSharedPtr<SBorder> ToolSkeletonHost;
+	
 
 	TSharedPtr<SWidget> DefaultMorphTargetWidget; 
 	TSharedPtr<SBorder> MorphTargetManagerWidget; 
 	TSharedPtr<SMorphTargetManager> MorphTargetManager; 
 
-	TUniquePtr<UE::SkeletalMeshEditorUtils::FSkeletalMeshNotifierBindScope> SkeletonNotifierBindScope;
+	TUniquePtr<FSkeletalMeshNotifierBindScope> DynamicMeshSkeletonTreeNotifierBindScope;
 
 	TWeakObjectPtr<USkeletalMeshModelingToolsEditorMode> EditorMode;
 

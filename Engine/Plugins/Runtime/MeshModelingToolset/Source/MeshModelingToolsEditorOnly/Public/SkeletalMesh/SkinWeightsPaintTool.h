@@ -18,6 +18,8 @@
 #include "Selections/GeometrySelection.h"
 #include "TargetInterfaces/MeshTargetInterfaceTypes.h"
 #include "ToolMeshSelector.h"
+#include "Framework/Commands/Commands.h"
+
 
 #include "SkinWeightsPaintTool.generated.h"
 
@@ -31,6 +33,8 @@ class UPolygonSelectionMechanic;
 class UPersonaEditorModeManagerContext;
 class FEditorViewportClient;
 class UVolumetricBrushStampIndicator;
+class USkeletonModifier;
+class SButton;
 
 namespace UE::Geometry 
 {
@@ -207,7 +211,7 @@ namespace SkinPaintTool
 	{
 		// copy the initial weight values from the skeletal mesh
 		void InitializeSkinWeights(
-			USkinWeightsPaintTool* Tool,
+			USkinWeightsPaintTool* InTool,
 			const FDynamicMesh3& Mesh);
 
 		// applies an edit to a single vertex weight on a single bone, then normalizes the remaining weights while
@@ -281,6 +285,8 @@ namespace SkinPaintTool
 
 		// which skin profile is currently edited
 		FName Profile = FSkeletalMeshAttributesShared::DefaultSkinWeightProfileName;
+
+		TWeakObjectPtr<USkinWeightsPaintTool> Tool;
 	};
 
 	struct FSkinMirrorData
@@ -314,6 +320,25 @@ namespace SkinPaintTool
 
 	
 }
+
+class FSkinWeightsPaintToolCommands : public TCommands<FSkinWeightsPaintToolCommands>
+{
+public:
+	FSkinWeightsPaintToolCommands();
+
+	virtual void RegisterCommands() override;
+	
+	TSharedPtr<FUICommandInfo> IsolateSelectedBones;
+	
+	TSharedPtr<FUICommandInfo> LockSelectedBones;
+	TSharedPtr<FUICommandInfo> UnlockSelectedBones;
+
+	TSharedPtr<FUICommandInfo> LockAllBones;
+	TSharedPtr<FUICommandInfo> UnlockAllBones;
+
+	TSharedPtr<FUICommandInfo> BypassLocks;
+};	
+
 
 UCLASS(MinimalAPI)
 class USkinWeightsPaintToolBuilder : public UMeshSurfacePointMeshEditingToolBuilder
@@ -665,16 +690,25 @@ public:
 
 	// HELPER functions for modifying weights
 	//
-	// given a map of BoneIndex > Weight values for a single vertex, modify the map by removing the smallest weights to fit in Max Influences
-	static UE_API void TruncateWeightMap(TMap<BoneIndex, float>& InOutWeights);
-	// given a map of BoneIndex > Weight values for a single vertex, modify the weights to sum to 1
-	static UE_API void NormalizeWeightMap(TMap<BoneIndex, float>& InOutWeights);
-	// sum all the weights on all bones for a given list of vertices (results we not be normalized!)
+	// given a map of BoneIndex > Weight values for a single vertex, modify the map by removing the smallest weights to fit in Max Influences - NumLockedBones
+	static UE_API void TruncateWeightMap(TMap<BoneIndex, float>& InOutWeights, int32 NumLockedBones = 0);
+	// given a map of BoneIndex > Weight values for a single vertex, modify the weights to sum to ExpectedSum
+	static UE_API void NormalizeWeightMap(TMap<BoneIndex, float>& InOutWeights, float ExpectedSum = 1.0f);
+	// sum all the weights on all bones for a given list of vertices (results are not normalized!)
 	static UE_API void AccumulateWeights(
 		const TArray<SkinPaintTool::VertexWeights>& AllWeights,
 		const TArray<VertexIndex>& VerticesToAccumulate,
-		TMap<BoneIndex, float>& OutWeights);
+		const TSet<BoneIndex>& ExcludedBones,
+		TMap<BoneIndex, float>& OutAccumulatedWeights);
 
+	// query information about how weights are locked on a specific vertex
+	static UE_API void GetLockedWeight(
+		const TArray<SkinPaintTool::VertexWeights>& AllWeights,
+		VertexIndex InVertexID,
+		const TSet<BoneIndex>& LockedBones,
+		float& OutTotalLockedWeight,
+		int32& OutNumLockedBones);
+	
 	// copy paste
 	UE_API void CopyWeights();
 	UE_API void PasteWeights();
@@ -742,6 +776,18 @@ public:
 	// get access to the mesh being edited
 	UE_API FDynamicMesh3& GetMesh() {return EditedMesh;};
 
+	// get the set of bones whose weights are actually locked, taking into account bBypassAllLocks
+	UE_API const TSet<int32>& GetFinalLockedBoneIndices();
+
+	// get the set of bones whose weights are locked by user, does not consider bBypassAllLocks
+	UE_API const TSet<int32>& GetRawLockedBoneIndices();
+
+	// whether weight edits should respect locks or not
+	UE_API bool IsBypassingAllLocks() const;;
+	
+	// Certain operations do not support bone locking yet, show a dialog to check if user still want to proceed
+	UE_API bool ShouldProceedWithAllBonesUnlocked();
+	
 	// HOW TO EDIT WEIGHTS WITH UNDO/REDO:
 	//
 	// "Interactive" Edits:
@@ -853,6 +899,7 @@ protected:
 	// which bone are we currently painting?
 	UE_API void UpdateCurrentBone(const FName &BoneName);
 	UE_API BoneIndex GetBoneIndexFromName(const FName BoneName) const;
+	UE_API bool HasSelectedBone() const;
 	FName CurrentBone = NAME_None;
 	TOptional<FName> PendingCurrentBone;
 	TArray<FName> SelectedBoneNames;
@@ -860,7 +907,27 @@ protected:
 
 	// ISkeletalMeshEditingInterface
 	UE_API virtual void HandleSkeletalMeshModified(const TArray<FName>& InBoneNames, const ESkeletalMeshNotifyType InNotifyType) override;
+	UE_API virtual TSharedPtr<SWidget> GetCustomSkeletonTreeWidget(TSharedPtr<ISkeletalMeshEditorBinding> EditorBinding) override;
+	
+	// used to spawn a tool skeleton tree widget
+	UPROPERTY()
+	TObjectPtr<USkeletonModifier> SkeletonReader = nullptr;
 
+	// skin weight locking
+	UE_API virtual TSharedRef<SWidget> OnGetLockWidget(FName BoneName);
+	UE_API void ToggleLockAllBones(bool bLock);
+	UE_API void ToggleLockSelectedBones(bool bLock);
+	UE_API void IsolateSelectedBones();
+	UE_API void ToggleBypassLocks();
+	UE_API void ToggleLockBone(BoneIndex InBoneIndex, bool bLock);
+	UE_API void InitializeSkeletonReader();
+
+	TMap<BoneIndex, TSharedPtr<SButton>> LockButtons;
+	TSet<BoneIndex> LockedBoneIndices;
+	TSet<BoneIndex> UnlockedBoneIndices;
+	bool bBypassLocks = false;
+
+	
 	// the selection system for the main mesh
 	UPROPERTY()
 	TObjectPtr<UToolMeshSelector> MeshSelector;
@@ -891,6 +958,8 @@ protected:
 
 	TArray<FTransform> DefaultComponentSpaceBoneTransforms;
 
+	TUniquePtr<FSkeletalMeshNotifierBindScope> SkeletonTreeNotifierBindScope;
+	
 	friend SkinPaintTool::FSkinToolDeformer;
 };
 

@@ -22,6 +22,7 @@
 #include "Selection/PolygonSelectionMechanic.h"
 
 #include "SkeletalMesh/SkeletonTransformProxy.h"
+#include "SkeletalMesh/SReferenceSkeletonTree.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "TargetInterfaces/SkeletonProvider.h"
 #include "TargetInterfaces/SkeletonCommitter.h"
@@ -65,6 +66,35 @@ void FRefSkeletonChange::Revert(UObject* Object)
 }
 
 }
+
+
+FSkeletonEditingToolCommands::FSkeletonEditingToolCommands()
+	: TCommands<FSkeletonEditingToolCommands>
+	(
+		TEXT("SkeletonEditingTool"),
+		NSLOCTEXT("Contexts", "SkeletonEditingToolCommands", "Skeleton Editing Tool Commands"),
+		NAME_None,
+		FAppStyle::GetAppStyleSetName()
+	)
+{
+}
+
+void FSkeletonEditingToolCommands::RegisterCommands()
+{
+	UI_COMMAND(NewBone, "New Bone", "Add new Bone.", EUserInterfaceActionType::Button, FInputChord(EKeys::N, EModifierKey::Control));
+	UI_COMMAND(RemoveBone, "Remove Bone", "Remove selected bone(s).", EUserInterfaceActionType::Button, FInputChord(EKeys::Delete), FInputChord(EKeys::BackSpace));
+	UI_COMMAND(UnParentBone, "Unparent Bone", "Unparent selected bone(s).", EUserInterfaceActionType::Button, FInputChord(EKeys::P, EModifierKey::Shift));
+
+	UI_COMMAND(RenameBone, "Rename Bone", "Rename the selected bone.", EUserInterfaceActionType::Button, FInputChord(EKeys::F2));
+	UI_COMMAND(SearchAndReplace, "Search and Replace", "Search and Replace the selected bone(s) name(s).", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(AddPrefix, "Add Prefix", "Add a prefix to the selected bone(s) name(s).", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(AddSuffix, "Add Suffix", "Add a suffix to the selected bone(s) name(s).", EUserInterfaceActionType::Button, FInputChord());
+	
+	UI_COMMAND(CopyBones, "Copy Bone(s)", "Copy selected bone(s).", EUserInterfaceActionType::Button, FInputChord(EKeys::C, EModifierKey::Control));
+	UI_COMMAND(PasteBones, "Paste Bone(s)", "Paste selected bone(s).", EUserInterfaceActionType::Button, FInputChord(EKeys::V, EModifierKey::Control));
+	UI_COMMAND(DuplicateBones, "Duplicate Bone(s)", "Duplicate selected bone(s).", EUserInterfaceActionType::Button, FInputChord(EKeys::D, EModifierKey::Control));
+}
+
 
 /**
  * USkeletonEditingToolBuilder
@@ -408,6 +438,8 @@ void USkeletonEditingTool::UpdateGizmo() const
 
 void USkeletonEditingTool::Shutdown(EToolShutdownType ShutdownType)
 {
+	SkeletonTreeNotifierBindScope.Reset();
+	
 	if (ShutdownType == EToolShutdownType::Accept)
 	{
 		GetToolManager()->BeginUndoTransaction(LOCTEXT("SkeletonEditingTool", "Commit Skeleton Editing"));
@@ -1433,6 +1465,28 @@ void USkeletonEditingTool::OnUpdateModifierState(int InModifierID, bool bIsOn)
 	}
 }
 
+bool USkeletonEditingTool::CanModifySkeleton() const
+{
+	return true;
+}
+
+TSharedPtr<SWidget> USkeletonEditingTool::GetCustomSkeletonTreeWidget(TSharedPtr<ISkeletalMeshEditorBinding> EditorBinding)
+{
+	TSharedPtr<SReferenceSkeletonTree> ToolSkeletonTree =
+		SNew(SReferenceSkeletonTree)
+		.Modifier(Modifier);
+
+	SkeletonTreeNotifierBindScope.Reset(
+		new FSkeletalMeshNotifierBindScope(
+			EditorBinding->GetNotifier(),
+			ToolSkeletonTree->GetNotifier()));	
+		
+	TArray<FName> SelectedBones = EditorBinding->GetSelectedBones();
+	ToolSkeletonTree->GetNotifier()->HandleNotification(SelectedBones, ESkeletalMeshNotifyType::BonesSelected);		
+	
+	return ToolSkeletonTree;
+}
+
 EEditingOperation USkeletonEditingTool::GetOperation() const
 {
 	return Operation;	
@@ -1677,11 +1731,6 @@ FInputRayHit USkeletonEditingTool::CanBeginClickDragSequence(const FInputDeviceR
 	}
 	
 	return InvalidRayHit;
-}
-
-TWeakObjectPtr<USkeletonModifier> USkeletonEditingTool::GetModifier() const
-{
-	return Modifier;
 }
 
 void USkeletonEditingTool::HandleSkeletalMeshModified(const TArray<FName>& InBoneNames, const ESkeletalMeshNotifyType InNotifyType)

@@ -131,7 +131,21 @@ public:
 	virtual bool SmoothWeightsAtVertex(const int32 VertexID,
 									   const BoneWeightType VertexFalloff, 
 									   TMap<BoneIndexType, BoneWeightType>& OutFinalWeights);
-
+	
+	/**
+	 * Compute smoothed weights at a vertex and return the result.
+	 * 
+	 * @param VertexID		  The vertex whose weights we are smoothing.
+	 * @param VertexFalloff   The lerp value between the old and the new weight.
+	 * @param LockedBones	  The bones to exclude from the smooth op
+	 * @param OutFinalWeights The smoothed weights.
+	 * 
+	 * @return true if the algorithm succeeds, false if it failed or was canceled by the user.
+	 */
+	virtual bool SmoothWeightsAtVertex(const int32 VertexID,
+									   const BoneWeightType VertexFalloff,
+									   const TSet<BoneIndexType>& LockedBones,
+									   TMap<BoneIndexType, BoneWeightType>& OutFinalWeights);
 protected:
 	
     /** @return if true, abort the computation. */

@@ -205,6 +205,13 @@ void FSkeletalMeshModelingToolsEditorModeNotifier::HandleNotification(const TArr
 		return;
 	}
 
+	switch (InNotifyType)
+	{
+	case ESkeletalMeshNotifyType::BonesSelected:
+		EditorMode->SetSelectedBones(BoneNames);
+		break;
+	}
+	
 	Notify(BoneNames, InNotifyType);
 }
 
@@ -436,6 +443,33 @@ TSharedPtr<FTabManager> USkeletalMeshModelingToolsEditorMode::GetAssociatedTabMa
 	return nullptr;
 }
 
+void USkeletalMeshModelingToolsEditorMode::BindToolSkeletonTree(ISkeletalMeshEditingInterface* InEditingInterface)
+{
+	if (InEditingInterface->CanModifySkeleton())
+	{
+		// If the tool owns/modifies a skeleton, it should directly interface with the tool skeleton tree, so unbind notifier for the editing cache skeleton
+		EditingCacheNotifierBindScope.Reset();
+		GetCurrentEditingCache()->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::BonesSelected);
+	}
+	
+	TypedToolkit.Pin()->BindToolSkeletonTree(InEditingInterface);
+}
+
+void USkeletalMeshModelingToolsEditorMode::UnbindToolSkeletonTree()
+{
+	TypedToolkit.Pin()->UnbindToolSkeletonTree();
+	if (!EditingCacheNotifierBindScope.IsValid())
+	{
+		EditingCacheNotifierBindScope.Reset(
+			new FSkeletalMeshNotifierBindScope(
+				GetModeBinding()->GetNotifier(),
+				GetCurrentEditingCache()->GetNotifier()));
+
+		GetCurrentEditingCache()->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::HierarchyChanged);
+		GetCurrentEditingCache()->GetNotifier()->HandleNotification(GetSelectedBones(), ESkeletalMeshNotifyType::BonesSelected);
+	}
+}
+
 const TArray<FTransform>& USkeletalMeshModelingToolsEditorMode::GetComponentSpaceBoneTransforms() const
 {
 	return GetCurrentEditingCache()->GetComponentSpaceBoneTransforms();
@@ -451,9 +485,14 @@ USkeletonModifier* USkeletalMeshModelingToolsEditorMode::GetSkeletonReader()
 	return SkeletonReader;
 }
 
+void USkeletalMeshModelingToolsEditorMode::SetSelectedBones(const TArray<FName>& InSelectedBones)
+{
+	SelectedBones = InSelectedBones;
+}
+
 TArray<FName> USkeletalMeshModelingToolsEditorMode::GetSelectedBones() const 
 {
-	return GetCurrentEditingCache()->GetSelectedBones();
+	return SelectedBones;
 }
 
 
@@ -1062,6 +1101,7 @@ void USkeletalMeshModelingToolsEditorMode::SetEditorBinding(const TWeakPtr<ISkel
 	SkeletalMesh->GetOnMeshChanged().AddUObject(this, &USkeletalMeshModelingToolsEditorMode::HandleSkeletalMeshChanged);
 	SkeletonReader = NewObject<USkeletonModifier>();
 	SkeletonReader->SetSkeletalMesh(SkeletalMesh.Get());
+	SkeletonReader->SetReadOnly(true);
 	
 	if (USkeletalMeshEditorContextObject* ContextObject = UE::SkeletalMeshEditorUtils::GetEditorContextObject(GetInteractiveToolsContext()))
 	{
@@ -1166,11 +1206,19 @@ void USkeletalMeshModelingToolsEditorMode::RecreateEditingCache(EMeshLODIdentifi
 	USkeletalMeshEditingCache::FDelegates Delegates;
 	Delegates.ToggleSkeletalMeshBoneManipulationDelegate.BindUObject(this, &USkeletalMeshModelingToolsEditorMode::ToggleSkeletalMeshBoneManipulation);
 	Delegates.IsSkeletalMeshBoneManipulationEnabledDelegate.BindUObject(this, &USkeletalMeshModelingToolsEditorMode::IsSkeletalMeshBoneManipulationEnabled);
+	Delegates.OnGetSkeletalMeshSkeletonNotifierDelegate.BindLambda([this]()
+		{
+			// Skeletal Mesh Skeleton bone selection state is governed by the skeleton tree in the base editor
+			return GetEditorBinding()->GetNotifier();
+		});
 	CurrentEditingCache->Spawn(PreviewWorld, GetSkelMeshComponent(), InLOD, Delegates);
 
 
 	using namespace UE::SkeletalMeshEditorUtils;
 	EditingCacheNotifierBindScope.Reset(new FSkeletalMeshNotifierBindScope(GetModeBinding()->GetNotifier(), CurrentEditingCache->GetNotifier()));
+
+	CurrentEditingCache->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::HierarchyChanged);
+	CurrentEditingCache->GetNotifier()->HandleNotification(GetSelectedBones(), ESkeletalMeshNotifyType::BonesSelected);
 }
 
 USkeletalMeshEditingCache* USkeletalMeshModelingToolsEditorMode::GetCurrentEditingCache() const

@@ -28,18 +28,6 @@ namespace SkeletalMeshEditorUtils
 
 	UE_API USkeletalMeshEditorContextObject* GetEditorContextObject(UInteractiveToolsContext* InToolsContext);
 
-
-	struct FSkeletalMeshNotifierBindScope 
-	{
-		FSkeletalMeshNotifierBindScope(TWeakPtr<ISkeletalMeshNotifier> InNotifierA,  TWeakPtr<ISkeletalMeshNotifier> InNotifierB);
-		~FSkeletalMeshNotifierBindScope();
-		
-		TWeakPtr<ISkeletalMeshNotifier> NotifierA;
-		TWeakPtr<ISkeletalMeshNotifier> NotifierB;
-
-		FDelegateHandle	DelegateToRemoveFromNotifierA;	
-		FDelegateHandle	DelegateToRemoveFromNotifierB;	
-	};
 }
 	
 }
@@ -77,17 +65,13 @@ public:
 private:
 	TWeakObjectPtr<USkeletalMeshModelingToolsEditorMode> EditorMode = nullptr;
 
-	UPROPERTY()
-	ESkeletonDrawMode SkeletonDrawMode = ESkeletonDrawMode::Default;
-
 	UE_API TSharedPtr<ISkeletalMeshEditorBinding> GetBinding() const;
 
 	struct FBindData
 	{
-		TUniquePtr<UE::SkeletalMeshEditorUtils::FSkeletalMeshNotifierBindScope> BindScope;
+		TUniquePtr<FSkeletalMeshNotifierBindScope> BindScope;
 	};
 	TMap< ISkeletalMeshEditingInterface*, FBindData > EditorBindings;
-	TMap< ISkeletalMeshEditingInterface*, FBindData > TreeBindings;
 
 	static UE_API FBindData BindInterfaceTo(
 		ISkeletalMeshEditingInterface* InInterface,
@@ -99,14 +83,6 @@ private:
 	UE_API void BindEditor(ISkeletalMeshEditingInterface* InEditingInterface);
 	UE_API void UnbindEditor(ISkeletalMeshEditingInterface* InEditingInterface);
 
-	UE_API void BindRefSkeletonTree(ISkeletalMeshEditingInterface* InEditingInterface);
-	UE_API void UnbindRefSkeletonTree(ISkeletalMeshEditingInterface* InEditingInterface);
-
-	static UE_API const FName& GetSkeletonTreeTabId();
-
-	TSharedPtr<SWidget> RefSkeletonWidget;
-	TSharedPtr<SReferenceSkeletonTree> RefSkeletonTree;
-	TSharedPtr<SWidget> DefaultSkeletonWidget;
 	
 	bool bRegistered = false;
 };

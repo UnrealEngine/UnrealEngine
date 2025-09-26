@@ -7,6 +7,8 @@
 
 #include "DetailsCustomizations/UVUnwrapToolCustomizations.h"
 #include "Properties/RecomputeUVsProperties.h"
+#include "SkeletalMesh/SkeletonEditingTool.h"
+#include "SkeletalMesh/SkinWeightsPaintTool.h"
 
 #define LOCTEXT_NAMESPACE "FMeshModelingToolsEditorOnlyModule"
 
@@ -17,7 +19,9 @@ void FMeshModelingToolsEditorOnlyModule::StartupModule()
 	// This code will execute after your module is loaded into memory; the exact timing is specified in the .uplugin file per-module
 
 	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FMeshModelingToolsEditorOnlyModule::OnPostEngineInit);
-
+	
+	FSkeletonEditingToolCommands::Register();
+	FSkinWeightsPaintToolCommands::Register();
 }
 
 void FMeshModelingToolsEditorOnlyModule::ShutdownModule()

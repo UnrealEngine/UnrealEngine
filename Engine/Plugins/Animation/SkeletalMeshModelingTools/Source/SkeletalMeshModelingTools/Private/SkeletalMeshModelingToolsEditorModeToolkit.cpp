@@ -30,7 +30,7 @@
 #include "BaseTools/MeshSurfacePointTool.h"
 #include "SPrimaryButton.h"
 #include "SkeletonModifier.h"
-#include "SReferenceSkeletonTree.h"
+#include "SkeletalMesh/SReferenceSkeletonTree.h"
 #include "Components/SKMBackedDynaMeshComponent.h"
 #include "Editor/EditorWidgets/Public/SEnumCombo.h"
 #include "Toolkits/AssetEditorModeUILayer.h"
@@ -217,7 +217,7 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::InvokeUI()
 void FSkeletalMeshModelingToolsEditorModeToolkit::ShutdownUI()
 {
 	//Skeleton
-	SkeletonNotifierBindScope.Reset();
+	DynamicMeshSkeletonTreeNotifierBindScope.Reset();
 	
 	if (ModeUILayer.IsValid())
 	{
@@ -245,7 +245,7 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::ShutdownUI()
 TArray<FName> FSkeletalMeshModelingToolsEditorModeToolkit::GetSelectedBonesForDynamicMeshSkeleton()
 {
 	TArray<FName> SelectedBones;
-	RefSkeletonTree->GetSelectedBoneNames(SelectedBones);
+	DynamicMeshSkeletonTree->GetSelectedBoneNames(SelectedBones);
 	return SelectedBones;
 }
 
@@ -541,14 +541,31 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::OnEditorModeInitialized()
 	int32 EnumIndex = ApplyModeEnums.IndexOfByKey(EditorMode->GetApplyMode());
 	ApplyModeComboBox->SetSelectedItem(ApplyModeStrings[EnumIndex]);
 
-	SAssignNew(RefSkeletonWidget, SBorder)
+	// Create a Skeleton Tree for dynamic mesh skeleton
+	SAssignNew(DynamicMeshSkeletonWidget, SBorder)
 	.Padding(4.f)
 	.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 	[
-		SAssignNew(RefSkeletonTree, SReferenceSkeletonTree)
+		SAssignNew(DynamicMeshSkeletonTree, SReferenceSkeletonTree)
 			.Modifier(EditorMode->GetSkeletonReader())
-			.bIsReadOnly(true)
 	];
+
+	// Save the default Skeleton Tree
+	if (ensure(ModeUILayer.IsValid()))
+	{
+		TSharedPtr<FAssetEditorModeUILayer> ModeUILayerPtr = ModeUILayer.Pin();
+		TSharedPtr<FTabManager> TabManager = ModeUILayerPtr->GetTabManager();
+
+
+		const FName& SkeletonTreeId = FPersonaTabs::SkeletonTreeViewID;
+		TSharedPtr<SDockTab> SkeletonTab = TabManager->FindExistingLiveTab(SkeletonTreeId);
+		if (!SkeletonTab.IsValid())
+		{
+			SkeletonTab = TabManager->TryInvokeTab(SkeletonTreeId);
+		}
+		DefaultSkeletonWidget = SkeletonTab->GetContent();
+	}
+	
 
 	SMorphTargetManager::FMorphTargetManagerDelegates Delegates;
 
@@ -572,14 +589,6 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::OnEditorModeInitialized()
 			.Delegates(Delegates);
 	MorphTargetManagerWidget->SetContent(MorphTargetManager.ToSharedRef());
 
-	// Make sure viewport selection is routed to the default skeleton tree by default
-	SkeletonNotifierBindScope.Reset(
-		new UE::SkeletalMeshEditorUtils::FSkeletalMeshNotifierBindScope(
-			EditorMode->GetModeBinding()->GetNotifier(),
-			EditorMode->GetEditorBinding()->GetNotifier()));
-
-
-	
 }
 
 void FSkeletalMeshModelingToolsEditorModeToolkit::ShowDynamicMeshSkeletonTree()
@@ -589,49 +598,36 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::ShowDynamicMeshSkeletonTree()
 		TSharedPtr<FAssetEditorModeUILayer> ModeUILayerPtr = ModeUILayer.Pin();
 		TSharedPtr<FTabManager> TabManager = ModeUILayerPtr->GetTabManager();
 
-		// Skeleton Tree
+		const FName& SkeletonTreeId = FPersonaTabs::SkeletonTreeViewID;
+		TSharedPtr<SDockTab> SkeletonTab = TabManager->FindExistingLiveTab(SkeletonTreeId);
+		if (!SkeletonTab.IsValid())
 		{
-			const FName& SkeletonTreeId = FPersonaTabs::SkeletonTreeViewID;
-			TSharedPtr<SDockTab> SkeletonTab = TabManager->FindExistingLiveTab(SkeletonTreeId);
-			if (!SkeletonTab.IsValid())
-			{
-				SkeletonTab = TabManager->TryInvokeTab(SkeletonTreeId);
-			}
-		
-			if (SkeletonTab->GetContent() != RefSkeletonWidget)
-			{
-				DefaultSkeletonWidget = SkeletonTab->GetContent();
-			
-				// switch between SSkeletonTree and SReferenceSkeletonTree
-				SkeletonTab->SetContent(RefSkeletonWidget.ToSharedRef());
-
-				
-				// Make sure viewport selection is routed to the ref skeleton tree
-				SkeletonNotifierBindScope.Reset(
-					new UE::SkeletalMeshEditorUtils::FSkeletalMeshNotifierBindScope(
-						EditorMode->GetModeBinding()->GetNotifier(),
-						RefSkeletonTree->GetNotifier()));
-				
-				TArray<FName> SelectedBones = EditorMode->GetSelectedBones();
-				
-				EditorMode->GetEditorBinding()->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::BonesSelected);
-				RefSkeletonTree->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::HierarchyChanged);
-				RefSkeletonTree->GetNotifier()->HandleNotification(SelectedBones, ESkeletalMeshNotifyType::BonesSelected);
-
-
-				const TSharedRef<FUICommandList>& CommandList = EditorMode->GetEditor()->GetToolkitCommands();
-				DefaultResetBoneTransformsAction = *(CommandList->GetActionForCommand(EditorMode->GetEditor()->GetResetBoneTransformsCommand()));
-				DefaultResetAllBoneTransformsAction = *(CommandList->GetActionForCommand(EditorMode->GetEditor()->GetResetAllBonesTransformsCommand()));
-
-				// Reset transforms
-				static constexpr bool bSelectedOnly = true;
-				CommandList->MapAction(EditorMode->GetEditor()->GetResetBoneTransformsCommand(),
-					FExecuteAction::CreateSP(this, &FSkeletalMeshModelingToolsEditorModeToolkit::ResetDynamicMeshBoneTransforms ,bSelectedOnly));
-	
-				CommandList->MapAction(EditorMode->GetEditor()->GetResetAllBonesTransformsCommand(),
-					FExecuteAction::CreateSP(this, &FSkeletalMeshModelingToolsEditorModeToolkit::ResetDynamicMeshBoneTransforms ,!bSelectedOnly));
-			}
+			SkeletonTab = TabManager->TryInvokeTab(SkeletonTreeId);
 		}
+
+		SkeletonTab->SetContent(DynamicMeshSkeletonWidget.ToSharedRef());
+
+		// Make sure viewport selection is routed to the dynamic mesh skeleton tree
+		DynamicMeshSkeletonTreeNotifierBindScope.Reset(
+			new FSkeletalMeshNotifierBindScope(
+				EditorMode->GetModeBinding()->GetNotifier(),
+				DynamicMeshSkeletonTree->GetNotifier()));
+
+		TArray<FName> SelectedBones = EditorMode->GetSelectedBones();
+		DynamicMeshSkeletonTree->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::HierarchyChanged);
+		DynamicMeshSkeletonTree->GetNotifier()->HandleNotification(SelectedBones, ESkeletalMeshNotifyType::BonesSelected);
+
+		const TSharedRef<FUICommandList>& CommandList = EditorMode->GetEditor()->GetToolkitCommands();
+		DefaultResetBoneTransformsAction = *(CommandList->GetActionForCommand(EditorMode->GetEditor()->GetResetBoneTransformsCommand()));
+		DefaultResetAllBoneTransformsAction = *(CommandList->GetActionForCommand(EditorMode->GetEditor()->GetResetAllBonesTransformsCommand()));
+
+		// Reset transforms
+		static constexpr bool bSelectedOnly = true;
+		CommandList->MapAction(EditorMode->GetEditor()->GetResetBoneTransformsCommand(),
+			FExecuteAction::CreateSP(this, &FSkeletalMeshModelingToolsEditorModeToolkit::ResetDynamicMeshBoneTransforms, bSelectedOnly));
+
+		CommandList->MapAction(EditorMode->GetEditor()->GetResetAllBonesTransformsCommand(),
+			FExecuteAction::CreateSP(this, &FSkeletalMeshModelingToolsEditorModeToolkit::ResetDynamicMeshBoneTransforms, !bSelectedOnly));
 	}
 }
 
@@ -642,43 +638,76 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::ShowSkeletalMeshSkeletonTree()
 		TSharedPtr<FAssetEditorModeUILayer> ModeUILayerPtr = ModeUILayer.Pin();
 		TSharedPtr<FTabManager> TabManager = ModeUILayerPtr->GetTabManager();
 
-		// Skeleton Tree
+		const FName& SkeletonTreeViewID = FPersonaTabs::SkeletonTreeViewID;
+		TSharedPtr<SDockTab> SkeletonTab = TabManager->FindExistingLiveTab(SkeletonTreeViewID);
+		if (!SkeletonTab.IsValid())
 		{
-			const FName& SkeletonTreeViewID = FPersonaTabs::SkeletonTreeViewID;
-			TSharedPtr<SDockTab> SkeletonTab = TabManager->FindExistingLiveTab(SkeletonTreeViewID);
-			if (!SkeletonTab.IsValid())
-			{
-				SkeletonTab = TabManager->TryInvokeTab(SkeletonTreeViewID);
-			}
-
-			// switch back to default widget if it was replaced before
-			if (DefaultSkeletonWidget)
-			{
-				SkeletonTab->SetContent(DefaultSkeletonWidget.ToSharedRef());
-			}
+			SkeletonTab = TabManager->TryInvokeTab(SkeletonTreeViewID);
 		}
 
-		// Make sure viewport selection is routed to the default skeleton tree
-		SkeletonNotifierBindScope.Reset(
-			new UE::SkeletalMeshEditorUtils::FSkeletalMeshNotifierBindScope(
-				EditorMode->GetModeBinding()->GetNotifier(),
-				EditorMode->GetEditorBinding()->GetNotifier()));
+		SkeletonTab->SetContent(DefaultSkeletonWidget.ToSharedRef());
 
-		TArray<FName> SelectedBones = EditorMode->GetSelectedBones();
-		RefSkeletonTree->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::BonesSelected);
-		EditorMode->GetEditorBinding()->GetNotifier()->HandleNotification({}, ESkeletalMeshNotifyType::HierarchyChanged);
-		EditorMode->GetEditorBinding()->GetNotifier()->HandleNotification(SelectedBones, ESkeletalMeshNotifyType::BonesSelected);
+		DynamicMeshSkeletonTreeNotifierBindScope.Reset();
 
-		// Rebind commands it was replaced before
-		if (DefaultSkeletonWidget)
-		{
-			const TSharedRef<FUICommandList>& CommandList = EditorMode->GetEditor()->GetToolkitCommands();
+		// Rebind commands if it was replaced before
+		const TSharedRef<FUICommandList>& CommandList = EditorMode->GetEditor()->GetToolkitCommands();
 
-			// Reset transforms
-			CommandList->MapAction(EditorMode->GetEditor()->GetResetBoneTransformsCommand(), DefaultResetBoneTransformsAction);
-			CommandList->MapAction(EditorMode->GetEditor()->GetResetAllBonesTransformsCommand(), DefaultResetAllBoneTransformsAction);
-		}
+		// Reset transforms
+		CommandList->MapAction(EditorMode->GetEditor()->GetResetBoneTransformsCommand(), DefaultResetBoneTransformsAction);
+		CommandList->MapAction(EditorMode->GetEditor()->GetResetAllBonesTransformsCommand(), DefaultResetAllBoneTransformsAction);
 	}	
+}
+
+bool FSkeletalMeshModelingToolsEditorModeToolkit::BindToolSkeletonTree(ISkeletalMeshEditingInterface* InEditingInterface)
+{
+	bWasUsingDynamicMeshSkeletonBeforeToolActivation = EditorMode->GetCurrentEditingCache()->IsDynamicMeshSkeletonEnabled();
+
+	TSharedPtr<SWidget> ToolSkeletonTree = InEditingInterface->GetCustomSkeletonTreeWidget(EditorMode->GetModeBinding());
+
+	if (!ToolSkeletonTree.IsValid())
+	{
+		return false;
+	}
+	
+	if (!ModeUILayer.IsValid())
+	{
+		return false;
+	}
+	
+	TSharedPtr<FAssetEditorModeUILayer> ModeUILayerPtr = ModeUILayer.Pin();
+	TSharedPtr<FTabManager> TabManager = ModeUILayerPtr->GetTabManager();
+	
+	const FName& SkeletonTreeId = FPersonaTabs::SkeletonTreeViewID;
+	TSharedPtr<SDockTab> SkeletonTab = TabManager->FindExistingLiveTab(SkeletonTreeId);
+	if (!SkeletonTab.IsValid())
+	{
+		SkeletonTab = TabManager->TryInvokeTab(SkeletonTreeId);
+	}
+
+	SAssignNew(ToolSkeletonHost, SBorder)
+		.Padding(4.f)
+		.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
+	[
+		ToolSkeletonTree.ToSharedRef()	
+	];
+
+	SkeletonTab->SetContent(ToolSkeletonHost.ToSharedRef());
+
+	return true;
+}
+
+void FSkeletalMeshModelingToolsEditorModeToolkit::UnbindToolSkeletonTree()
+{
+	if (bWasUsingDynamicMeshSkeletonBeforeToolActivation)
+	{
+		ShowDynamicMeshSkeletonTree();
+	}
+	else
+	{
+		ShowSkeletalMeshSkeletonTree();
+	}
+
+	ToolSkeletonHost.Reset();
 }
 
 void FSkeletalMeshModelingToolsEditorModeToolkit::RefreshMorphTargetManager()

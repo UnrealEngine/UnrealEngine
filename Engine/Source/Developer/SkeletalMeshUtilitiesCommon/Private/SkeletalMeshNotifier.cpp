@@ -21,3 +21,41 @@ void ISkeletalMeshNotifier::Notify(const TArray<FName>& BoneNames, const ESkelet
 	}
 }
 
+FSkeletalMeshNotifierBindScope::FSkeletalMeshNotifierBindScope(
+	TWeakPtr<ISkeletalMeshNotifier> InNotifierA,
+	TWeakPtr<ISkeletalMeshNotifier> InNotifierB
+	) : NotifierA(InNotifierA)
+	, NotifierB(InNotifierB)
+{
+
+	DelegateToRemoveFromNotifierA = InNotifierA.Pin()->Delegate().AddLambda(
+	[InNotifierB](const TArray<FName>& BoneNames, const ESkeletalMeshNotifyType InNotifyType)
+	{
+		if (InNotifierB.IsValid())
+		{
+			InNotifierB.Pin()->HandleNotification(BoneNames, InNotifyType);
+		}
+	});
+	
+	DelegateToRemoveFromNotifierB = InNotifierB.Pin()->Delegate().AddLambda(
+	[InNotifierA](const TArray<FName>& BoneNames, const ESkeletalMeshNotifyType InNotifyType)
+	{
+		if (InNotifierA.IsValid())
+		{
+			InNotifierA.Pin()->HandleNotification(BoneNames, InNotifyType);
+		}
+	});
+}
+
+FSkeletalMeshNotifierBindScope::~FSkeletalMeshNotifierBindScope()
+{
+	if (DelegateToRemoveFromNotifierA.IsValid() && NotifierA.IsValid())
+	{
+		check(NotifierA.Pin()->Delegate().Remove(DelegateToRemoveFromNotifierA));
+	}
+
+	if (DelegateToRemoveFromNotifierB.IsValid() && NotifierB.IsValid())
+	{
+		check(NotifierB.Pin()->Delegate().Remove(DelegateToRemoveFromNotifierB));
+	}
+}
