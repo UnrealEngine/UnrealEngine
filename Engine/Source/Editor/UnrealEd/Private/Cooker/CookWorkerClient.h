@@ -112,10 +112,13 @@ private:
 	/** Wait for the Config Message, switch state when it succeeds or fails. */
 	void PollReceiveConfigMessage();
 	void LogConnected();
-	/** Helper for Tick, pump send messages to the Server. */
-	void PumpSendMessages();
-	/** Helper for Tick, send a message for any pending package results that we have. */
-	void SendPendingResults();
+	/**
+	 * Helper for Tick. Gather messages from pending package results, queued messages, and any other sources, and add
+	 * them to the SendBuffer.
+	 */
+	void SendPendingMessages();
+	/** Helper for Tick, pump the messages that have been added to the buffer to send to the Server. */
+	void PumpSendBuffer();
 	/** Helper for Tick, pump receive messages from the Server. */
 	void PumpReceiveMessages();
 	/** Helper for PumpReceiveMessages: dispatch the messages received from the socket. */
@@ -124,6 +127,12 @@ private:
 	void PumpDisconnect(FTickStackData& StackData);
 	/** Send the message immediately to the Socket. If cannot complete immediately, it will be finished during Tick. */
 	void SendMessage(const IMPCollectorMessage& Message);
+	void SendMessage(UE::CompactBinaryTCP::FMarshalledMessage&& Message);
+	/**
+	 * Queue a message for sending during the next SendPendingMessages. @see QueuedMessages for how it is ordered
+	 * with other messages.
+	 */
+	void QueueMessage(UE::CompactBinaryTCP::FMarshalledMessage&& Message);
 	/** Send this into the given state. Update any state-dependent variables. */
 	void SendToState(EConnectStatus TargetStatus);
 	void LogInvalidMessage(const TCHAR* MessageTypeName);
@@ -186,6 +195,13 @@ private:
 	FCriticalSection PendingResultsLock;
 	TArray<TUniquePtr<FPackageRemoteResult>> PendingResults;
 	TMap<FPackageRemoteResult*, FPendingResultNeedingAsyncWork> PendingResultsNeedingAsyncWork;
+	/**
+	 * QueuedMessages are added to the SendBuffer during Tick, after PendingResults, GeneratorEvents, and
+	 * FileTransfers. QueuedMessages are sent in the order in which they are queued, but they are unordered
+	 * with respect to PendingResults/GeneratorEvents/FileTransfers. A QueuedMessage can be sent after a
+	 * PendingResult/GeneratorEvent/FileTransfer even if it was queued before it.
+	 */
+	TArray<UE::CompactBinaryTCP::FMarshalledMessage> QueuedMessages;
 
 	// Variables Read/Write only within FileTransferLock
 	FCriticalSection FileTransferLock;
