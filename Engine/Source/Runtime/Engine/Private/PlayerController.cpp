@@ -539,16 +539,13 @@ FString APlayerController::ConsoleCommand(const FString& Cmd, bool bWriteToLog)
 	{
 		FString Result;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-		if (!AutoRTFM::IsClosed())
+		if (!AutoRTFM::IsTransactional())
 		{
-			UE_AUTORTFM_OPEN
+			static FName TransactionalWorkName(TEXT("APlayerController::ConsoleComand"));
+			UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [this, &Result, Cmd, bWriteToLog]()
 			{
-				static FName TransactionalWorkName(TEXT("APlyerController::ConsoleComand"));
-				UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [this, &Result, Cmd, bWriteToLog]()
-				{
-					Result = Player->ConsoleCommand(Cmd, bWriteToLog); 
-				});
-			};
+				Result = Player->ConsoleCommand(Cmd, bWriteToLog); 
+			});
 		}
 		else
 #endif

@@ -29,7 +29,6 @@ UPlayer::UPlayer(const FObjectInitializer& ObjectInitializer)
 {
 }
 
-UE_AUTORTFM_ALWAYS_OPEN
 FString UPlayer::ConsoleCommand(const FString& Cmd, bool bWriteToLog)
 {
 	UNetConnection* NetConn = Cast<UNetConnection>(this);
