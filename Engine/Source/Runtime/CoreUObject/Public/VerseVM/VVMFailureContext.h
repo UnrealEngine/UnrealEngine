@@ -83,7 +83,6 @@ struct VFailureContext : VCell
 		// tree, and needed to maintain that children needed to be aborted before parents, we could
 		// just do a post order traversal to achieve that.)
 		uint32 NumStartedTransactions = 0;
-
 		ForEach([&](VFailureContext& FailureContext) {
 			if (FailureContext.Transaction.bHasStarted)
 			{
@@ -93,7 +92,6 @@ struct VFailureContext : VCell
 			{
 				FailureContext.Transaction.Abort(Context);
 			}
-			FailureContext.Trail.Backtrack(Context);
 			FailureContext.bFailed = true;
 		});
 
@@ -101,8 +99,7 @@ struct VFailureContext : VCell
 		{
 			Context.CurrentTransaction()->Abort(Context);
 		}
-
-		Context.SetCurrentTrail(Trail.GetParent());
+		Trail.Abort(Context);
 	}
 
 	VFailureContext(FAllocationContext Context, VTask* Task, VFailureContext* Parent, VFrame& Frame, VValue IncomingEffectToken, FOp* FailurePC)
