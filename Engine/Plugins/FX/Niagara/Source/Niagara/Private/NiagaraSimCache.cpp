@@ -357,7 +357,15 @@ bool UNiagaraSimCache::BeginWrite(FNiagaraSimCacheCreateParameters InCreateParam
 	DataInterfaceStorage.Empty();
 
 	// Create our debug data (if required)
-	DebugData = CreateParameters.bIncludeDebugData ? NewObject<UNiagaraSimCacheDebugData>(this) : nullptr;
+	if (CreateParameters.bIncludeDebugData)
+	{
+		DebugData = NewObject<UNiagaraSimCacheDebugData>(this);
+		DebugData->SystemStateData = Helper.NiagaraSystem->GetSystemStateData();
+	}
+	else
+	{
+		DebugData = nullptr;
+	}
 
 	// Not explicit capture mode?  Empty the list as internally we reuse this list when in rendering only mode
 	if (CreateParameters.AttributeCaptureMode == ENiagaraSimCacheAttributeCaptureMode::ExplicitAttributes)
