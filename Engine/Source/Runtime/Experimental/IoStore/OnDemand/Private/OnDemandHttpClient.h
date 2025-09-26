@@ -11,6 +11,7 @@
 #include "IO/IoOffsetLength.h"
 #include "IO/IoStatus.h"
 #include "IO/OnDemandHostGroup.h"
+#include "Misc/EnumClassFlags.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 
@@ -72,6 +73,13 @@ struct FMultiEndpointHttpClientConfig
 	ELogVerbosity::Type			LogVerbosity = ELogVerbosity::Log;
 };
 
+enum class EMultiEndpointRequestFlags : uint8
+{
+	None,
+	ResponseHeaders
+};
+ENUM_CLASS_FLAGS(EMultiEndpointRequestFlags);
+
 struct FMultiEndpointHttpClientResponse
 {
 	bool IsOk() const
@@ -85,6 +93,7 @@ struct FMultiEndpointHttpClientResponse
 	}
 
 	FIoBuffer					Body;
+	TArray<FAnsiString>			Headers;
 	FString						Reason;
 	HTTP::FTicketPerf::FSample	Sample;
 	uint64						DurationMilliseconds = 0;
@@ -122,7 +131,7 @@ public:
 
 	FHttpTicketId Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, FOnHttpResponse&& OnResponse);
 	FHttpTicketId Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, const FIoOffsetAndLength& ChunkRange, FOnHttpResponse&& OnResponse);
-	FHttpTicketId Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, const FIoOffsetAndLength& ChunkRange, TArray<FAnsiString>&& Headers, FOnHttpResponse&& OnResponse);
+	FHttpTicketId Get(const FOnDemandHostGroup& HostGroup, FAnsiStringView RelativeUrl, const FIoOffsetAndLength& ChunkRange, TArray<FAnsiString>&& Headers, EMultiEndpointRequestFlags Flags, FOnHttpResponse&& OnResponse);
 
 	/**
 	 * Process the underlying http client.
@@ -155,27 +164,29 @@ private:
 
 	struct FRequest
 	{
-		FOnHttpResponse		OnResponse;
-		TArray<FAnsiString>	Headers;
-		FAnsiString			RelativeUrl;
-		FIoOffsetAndLength	Range;
-		FHttpTicketId		TicketId = 0;
-		FConnection&		Connection;
+		FOnHttpResponse				OnResponse;
+		TArray<FAnsiString>			RequestHeaders;
+		TArray<FAnsiString>			ResponseHeaders;
+		FAnsiString					RelativeUrl;
+		FIoOffsetAndLength			Range;
+		FHttpTicketId				TicketId = 0;
+		FConnection&				Connection;
 		/** Stored the response body */
-		FIoBuffer			Body;
+		FIoBuffer					Body;
 		/**
 		 * Stores each chunk being sent if the response uses chunked transfer, the chunks will be combined
 		 * together so that the final result will be in Body once all chunks are processed.
 		 */
-		FIoBuffer			Chunk;
+		FIoBuffer					Chunk;
 		/** Stores the response message if the StatusCode indicates a problem */
-		FString				ResponseMessage;
-		uint64				StartTime = 0;
-		uint32				RetryCount = 0;
-		uint32				StatusCode = 0;
-		int32				Host = INDEX_NONE;
-		bool				bIsChunkedTransfer = false;
-		int8				CDNCacheStatus = -1;
+		FString						ResponseMessage;
+		uint64						StartTime = 0;
+		uint32						RetryCount = 0;
+		uint32						StatusCode = 0;
+		int32						Host = INDEX_NONE;
+		EMultiEndpointRequestFlags	Flags = EMultiEndpointRequestFlags::None;
+		bool						bIsChunkedTransfer = false;
+		int8						CDNCacheStatus = -1;
 
 #if DO_CHECK
 		/** Used to make sure that the sink is only called with a completed state one per request attempt */

@@ -47,6 +47,12 @@ FIoHttpHeaders FIoHttpHeaders::Create(FAnsiStringView HeaderName, FAnsiStringVie
 	return Headers;
 }
 
+FIoHttpHeaders FIoHttpHeaders::Create(TArray<FAnsiString>&& Headers)
+{
+	check(Headers.IsEmpty() || ((Headers.Num() % 2) == 0));
+	return FIoHttpHeaders(MoveTemp(Headers));
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 FIoRelativeUrl FIoRelativeUrl::From(FAnsiStringView Url)
 {
