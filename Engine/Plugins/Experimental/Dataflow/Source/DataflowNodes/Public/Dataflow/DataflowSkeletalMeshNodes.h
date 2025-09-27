@@ -27,7 +27,7 @@ struct FDataflowDebugDrawSkeletonObject : public FDataflowDebugDrawBaseObject
 	FDataflowDebugDrawSkeletonObject(IDataflowDebugDrawInterface::FDataflowElementsType& InDataflowElements, const FReferenceSkeleton& InReferenceSkeleton, const bool bBonesVisible = true) :
 		FDataflowDebugDrawBaseObject(InDataflowElements), ReferenceSkeleton(InReferenceSkeleton), bBonesVisible(bBonesVisible)
 	{}
-	
+
 	/** Populate dataflow elements */
 	UE_API virtual void PopulateDataflowElements() override;
 
@@ -37,13 +37,19 @@ struct FDataflowDebugDrawSkeletonObject : public FDataflowDebugDrawBaseObject
 	/** Compute the dataflow elements bounding box */
 	UE_API virtual FBox ComputeBoundingBox() const override;
 
+	/** override the bone transforms */
+	UE_API void OverrideBoneTransforms(const TArray<FTransform>& InBoneTransforms);
+
 	/** Delegate to broadcast bones selection changes */
 	FDataflowBoneSelectionChangedNotifyDelegate OnBoneSelectionChanged;
 
 private :
+	FCriticalSection TransformOverridesLockGuard;
+	TArray<FTransform> TransformOverrides;
+
 	/** Skeletal mesh to use to populate/draw scene elements */
 	const FReferenceSkeleton& ReferenceSkeleton;
-	
+		
 	/** Previous element selection */
 	TArray<bool> PreviousSelection;
 
