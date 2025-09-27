@@ -84,6 +84,9 @@ namespace GeometryCollection::Facades
 		/** Add a surface with UV layers, Material IDs and material paths to the rendering view.*/
 		CHAOS_API void AddSurface(TArray<FVector3f>&& InVertices, TArray<FIntVector>&& InIndices, TArray<FVector3f>&& InNormals, TArray<FLinearColor>&& InColors, TArray<TArray<FVector2f>>&& InUVs, TArray<int32>&& InMaterialIDs, TArray<FString>&& MaterialPaths);
 
+		/** Add surface bone weights and indices to the rendering view - AddSurface must have been called before .*/
+		CHAOS_API void AddSurfaceBoneWeightsAndIndices(TArray<TArray<float>>&& InBoneWeights, TArray<TArray<int32>>&& InBoneIndices);
+
 		/**Add a tetrahedron to the rendering view.*/
 		CHAOS_API void AddTetrahedron(const TArray<FVector3f>& InVertices, const FIntVector4& InIndices);
 
@@ -137,6 +140,10 @@ namespace GeometryCollection::Facades
 		/** GetVertexUVAttribute */
 		const TManagedArray<TArray<FVector2f>>& GetVertexUV() const { return VertexUVAttribute.Get(); }
 		TManagedArray<TArray<FVector2f>>& ModifyVertexUV() { check(!IsConst()); return VertexUVAttribute.Modify(); }
+
+		// optional per vertex bone attributes
+		const TManagedArray<TArray<float>>* FindBoneWeights() const { return BoneWeightsAttribute.Find(); }
+		const TManagedArray<TArray<int32>>* FindBoneIndices() const { return BoneIndicesAttribute.Find(); }
 
 		//
 		// Geometry Group Attributes
@@ -225,6 +232,9 @@ namespace GeometryCollection::Facades
 		TManagedArrayAccessor<int32> MaterialStartAttribute;
 		TManagedArrayAccessor<int32> MaterialCountAttribute;
 		TManagedArrayAccessor<int32> GeometrySelectionAttribute;
+
+		TManagedArrayAccessor<TArray<float>> BoneWeightsAttribute;
+		TManagedArrayAccessor<TArray<int32>> BoneIndicesAttribute;
 	};
 
 }

@@ -5,6 +5,7 @@
 =============================================================================*/
 
 #include "GeometryCollection/Facades/CollectionRenderingFacade.h"
+#include "GeometryCollection/Facades/CollectionVertexBoneWeightsFacade.h"
 #include "GeometryCollection/GeometryCollection.h"
 #include "Generators/CapsuleGenerator.h"
 
@@ -35,7 +36,8 @@ namespace GeometryCollection::Facades
 		, MaterialStartAttribute(InCollection, "MaterialsStart", FGeometryCollection::GeometryGroup, FGeometryCollection::MaterialGroup)
 		, MaterialCountAttribute(InCollection, "MaterialsCount", FGeometryCollection::GeometryGroup)
 		, GeometrySelectionAttribute(InCollection, "SelectionState", FGeometryCollection::GeometryGroup)
-
+		, BoneWeightsAttribute(InCollection, FVertexBoneWeightsFacade::BoneWeightsAttributeName, FGeometryCollection::VerticesGroup)
+		, BoneIndicesAttribute(InCollection, FVertexBoneWeightsFacade::BoneIndicesAttributeName, FGeometryCollection::VerticesGroup)
 	{}
 
 	FRenderingFacade::FRenderingFacade(const FManagedArrayCollection& InCollection)
@@ -62,6 +64,8 @@ namespace GeometryCollection::Facades
 		, MaterialStartAttribute(InCollection, "MaterialsStart", FGeometryCollection::GeometryGroup, FGeometryCollection::MaterialGroup)
 		, MaterialCountAttribute(InCollection, "MaterialsCount", FGeometryCollection::GeometryGroup)
 		, GeometrySelectionAttribute(InCollection, "SelectionState", FGeometryCollection::GeometryGroup)
+		, BoneWeightsAttribute(InCollection, FVertexBoneWeightsFacade::BoneWeightsAttributeName, FGeometryCollection::VerticesGroup)
+		, BoneIndicesAttribute(InCollection, FVertexBoneWeightsFacade::BoneIndicesAttributeName, FGeometryCollection::VerticesGroup)
 	{}
 
 	//
@@ -450,6 +454,35 @@ namespace GeometryCollection::Facades
 		{
 			AddTetrahedron(InVertices, InIndices[Idx]);
 		}
+	}
+
+	void FRenderingFacade::AddSurfaceBoneWeightsAndIndices(TArray<TArray<float>>&& InBoneWeights, TArray<TArray<int32>>&& InBoneIndices)
+	{
+		check(!IsConst());
+		if (IsValid())
+		{
+			const int32 GeomIndex = (GeometryNameAttribute.Num() - 1);
+			check(GeomIndex >= 0);
+
+			const int32 VertexStart = VertexStartAttribute[GeomIndex];
+
+			if (InBoneWeights.Num() == InBoneIndices.Num())
+			{
+				const int32 NumVertices = InBoneIndices.Num();
+
+				BoneWeightsAttribute.Add();
+				BoneIndicesAttribute.Add();
+				TManagedArray<TArray<float>>& BoneWeights = BoneWeightsAttribute.Modify();
+				TManagedArray<TArray<int32>>& BoneIndices = BoneIndicesAttribute.Modify();
+				for (int32 VtxIndex = 0; VtxIndex < NumVertices; ++VtxIndex)
+				{
+					const int32 CollectionCVtxIndex = VertexStart + VtxIndex;
+					BoneWeights[CollectionCVtxIndex] = MoveTemp(InBoneWeights[VtxIndex]);
+					BoneIndices[CollectionCVtxIndex] = MoveTemp(InBoneIndices[VtxIndex]);
+				}
+			}
+		}
+		
 	}
 
 	void FRenderingFacade::AddSurface(TArray<FVector3f>&& InVertices, TArray<FIntVector>&& InIndices, TArray<FVector3f>&& InNormals, TArray<FLinearColor>&& InColors)

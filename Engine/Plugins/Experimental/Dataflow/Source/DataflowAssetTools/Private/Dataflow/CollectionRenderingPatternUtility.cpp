@@ -47,6 +47,8 @@ namespace UE::Dataflow
 				const TManagedArray<TArray<FVector2f>>& UVs = Facade.GetVertexUV();
 				const TManagedArray<int32>& FacadeMaterialID = Facade.GetMaterialID();
 
+				const int32 MeshStartVtxID = DynamicMesh.VertexCount();
+
 				int32 LastVertexIndex = StartVertices + NumVertices;
 				for (int32 VertexIndex = StartVertices; VertexIndex < LastVertexIndex; ++VertexIndex)
 				{
@@ -145,6 +147,32 @@ namespace UE::Dataflow
 					}
 				}
 
+				const TManagedArray<TArray<float>>* BoneWeights = Facade.FindBoneWeights();
+				const TManagedArray<TArray<int32>>* BoneIndices = Facade.FindBoneIndices();
+				if (BoneWeights && BoneIndices)
+				{
+					const FName DefaultProfileName("Default");
+					FDynamicMeshVertexSkinWeightsAttribute* Attribute = DynamicMesh.Attributes()->GetSkinWeightsAttribute(DefaultProfileName);
+					if (Attribute == nullptr)
+					{
+						Attribute = new FDynamicMeshVertexSkinWeightsAttribute(&DynamicMesh);
+						DynamicMesh.Attributes()->AttachSkinWeightsAttribute(DefaultProfileName, Attribute);
+					}
+					for (int32 VertexIndex = StartVertices; VertexIndex < LastVertexIndex; ++VertexIndex)
+					{
+						const TArray<float>& VtxBoneWeights = (*BoneWeights)[VertexIndex];
+						const TArray<int32>& VtxBoneIndices = (*BoneIndices)[VertexIndex];
+
+						UE::AnimationCore::FBoneWeights Weights;
+						const int32 NumWeights = FMath::Min(VtxBoneWeights.Num(), VtxBoneIndices.Num());
+						for (int32 WeightIndex = 0; WeightIndex < NumWeights; ++WeightIndex)
+						{
+							Weights.SetBoneWeight(VtxBoneIndices[WeightIndex], VtxBoneWeights[WeightIndex]);
+						}
+						const int32 VtxID = MeshStartVtxID + (VertexIndex - StartVertices);
+						Attribute->SetValue(VtxID, Weights);
+					}
+				}
 			}
 		}
 

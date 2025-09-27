@@ -17,6 +17,7 @@
 #include "Materials/MaterialInterface.h"
 #include "GeometryCollection/Facades/CollectionUVFacade.h"
 #include "GeometryCollection/Facades/CollectionMeshFacade.h"
+#include "GeometryCollection/Facades/CollectionVertexBoneWeightsFacade.h"
 #include "UDynamicMesh.h"
 
 namespace UE::Dataflow
@@ -450,6 +451,26 @@ namespace UE::Dataflow
 				}
 			}
 
+			TArray<TArray<float>> RenderBoneWeights;
+			TArray<TArray<int32>> RenderBoneIndices;
+
+			using FVertexBoneWeightsFacade = GeometryCollection::Facades::FVertexBoneWeightsFacade;
+
+			const TManagedArray<TArray<float>>* BoneWeights = Collection.FindAttributeTyped<TArray<float>>(FVertexBoneWeightsFacade::BoneWeightsAttributeName, FGeometryCollection::VerticesGroup);
+			const TManagedArray<TArray<int32>>* BoneIndices = Collection.FindAttributeTyped<TArray<int32>>(FVertexBoneWeightsFacade::BoneIndicesAttributeName, FGeometryCollection::VerticesGroup);
+			if (BoneWeights && BoneIndices)
+			{
+				RenderBoneWeights.SetNum(Vertices.Num());
+				RenderBoneIndices.SetNum(Vertices.Num());
+
+				int32 LastVertIndex = VertexStart[Gdx] + VertexCount[Gdx];
+				for (int32 VertexIdx = VertexStart[Gdx], SrcVertexIdx = 0; VertexIdx < LastVertIndex; ++VertexIdx, ++SrcVertexIdx)
+				{
+					RenderBoneWeights[SrcVertexIdx] = (*BoneWeights)[VertexIdx];
+					RenderBoneIndices[SrcVertexIdx] = (*BoneIndices)[VertexIdx];
+				}
+			}
+
 			// Set the data on the RenderCollection
 			if (Vertices.Num() && Tris.Num())
 			{
@@ -460,6 +481,10 @@ namespace UE::Dataflow
 				}
 				int32 GeometryIndex = RenderCollection.StartGeometryGroup(GeometryName);
 				RenderCollection.AddSurface(MoveTemp(Vertices), MoveTemp(Tris), MoveTemp(VertexNormals), MoveTemp(VertexColors));
+				if (BoneWeights && BoneIndices)
+				{
+					RenderCollection.AddSurfaceBoneWeightsAndIndices(MoveTemp(RenderBoneWeights), MoveTemp(RenderBoneIndices));
+				}
 				RenderCollection.EndGeometryGroup(GeometryIndex);
 			}
 		}
