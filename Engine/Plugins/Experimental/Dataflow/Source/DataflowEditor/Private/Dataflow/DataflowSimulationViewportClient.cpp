@@ -19,11 +19,13 @@
 #include "Selection.h"
 #include "SGraphPanel.h"
 #include "SNodePanel.h"
+#include "Widgets/Docking/SDockTab.h"
 
 FDataflowSimulationViewportClient::FDataflowSimulationViewportClient(FEditorModeTools* InModeTools,
                                                              TWeakPtr<FDataflowSimulationScene> InDataflowSimulationScene,  const bool bCouldTickScene,
                                                              const TWeakPtr<SEditorViewport> InEditorViewportWidget)
 	: FDataflowEditorViewportClientBase(InModeTools, InDataflowSimulationScene, bCouldTickScene, InEditorViewportWidget)
+	, DataflowSimulationScenePtr(InDataflowSimulationScene)
 {
 	// We want our near clip plane to be quite close so that we can zoom in further.
 	OverrideNearClipPlane(KINDA_SMALL_NUMBER);
@@ -61,12 +63,50 @@ void FDataflowSimulationViewportClient::SetToolCommandList(TWeakPtr<FUICommandLi
 	ToolCommandList = InToolCommandList;
 }
 
+bool FDataflowSimulationViewportClient::IsDataflowEditorTabActive() const
+{
+	if (TSharedPtr<FDataflowEditorToolkit> DataflowEditorToolkit = DataflowEditorToolkitPtr.Pin())
+	{
+		if (TSharedPtr<FTabManager> TabManager = DataflowEditorToolkit->GetTabManager())
+		{
+			if (TSharedPtr<SDockTab> DataflowEditorTab = FGlobalTabmanager::Get()->GetMajorTabForTabManager(TabManager.ToSharedRef()))
+			{
+				bool bIsTabInSamePanelAsActiveOne = false;
+				if (TSharedPtr<class SDockTab> ActiveTab = FGlobalTabmanager::Get()->GetActiveTab())
+				{
+					TSharedPtr<FTabManager> ActiveTabManager = ActiveTab->GetTabManagerPtr();
+					bIsTabInSamePanelAsActiveOne = (ActiveTabManager == TabManager);
+				}
+				const bool bIsTabInForecround = DataflowEditorTab->IsForeground();
+				return (bIsTabInSamePanelAsActiveOne && bIsTabInForecround);
+			}
+		}
+	}
+	return false;
+}
+
 void FDataflowSimulationViewportClient::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (const TSharedPtr<FDataflowPreviewSceneBase> DataflowPreviewScenePtr = DataflowPreviewScene.Pin())
+	if (const TSharedPtr<FDataflowSimulationScene> DataflowSimulationScene = DataflowSimulationScenePtr.Pin())
 	{
-		DataflowPreviewScenePtr->TickDataflowScene(DeltaSeconds);
+		bool bPauseInPIE = true;
+		bool bPauseWhenNotFocused = true;
+		if (UDataflowSimulationSceneDescription* SceneDescription = DataflowSimulationScene->GetPreviewSceneDescription())
+		{
+			bPauseInPIE = SceneDescription->bPauseSimulationViewportWhenPlayingInEditor;
+			bPauseWhenNotFocused = SceneDescription->bPauseSimulationViewportWhenNotFocused;
+		}
+
+		const bool bIsTabActive = IsDataflowEditorTabActive();
+		const bool bIsInPIEOrSIE = GEditor->PlayWorld != NULL || GEditor->bIsSimulatingInEditor;
+		const bool bShouldPause = (bPauseInPIE && bIsInPIEOrSIE) || (bPauseWhenNotFocused && !bIsTabActive);
+		if (bShouldPause)
+		{
+			return;
+		}
+
+		DataflowSimulationScene->TickDataflowScene(DeltaSeconds);
 	}
 }
 

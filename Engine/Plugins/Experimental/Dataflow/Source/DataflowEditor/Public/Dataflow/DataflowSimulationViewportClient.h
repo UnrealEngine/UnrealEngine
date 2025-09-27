@@ -40,6 +40,7 @@ public:
 	FOnSelectionChangedMulticast OnSelectionChangedMulticast;
 
 private:
+	bool IsDataflowEditorTabActive() const;
 
 	// FDataflowEditorViewportClientBase
 	UE_API virtual void OnViewportClicked(HHitProxy* HitProxy) override;
@@ -52,6 +53,9 @@ private:
 
 	/** Toolkit used to create the viewport client */
 	TWeakPtr<FDataflowEditorToolkit> DataflowEditorToolkitPtr = nullptr;
+
+	/** strongly typed simulation scene */
+	TWeakPtr<FDataflowSimulationScene> DataflowSimulationScenePtr;
 
 	// @todo(brice) : Is this needed?
 	TWeakPtr<FUICommandList> ToolCommandList;
