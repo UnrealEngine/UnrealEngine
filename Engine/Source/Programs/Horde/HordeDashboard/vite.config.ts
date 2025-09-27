@@ -35,6 +35,9 @@ export default defineConfig({
       },
     }
   },
+  resolve: {
+    preserveSymlinks: true
+  },
   preview: {
     proxy: {
       '/api': {

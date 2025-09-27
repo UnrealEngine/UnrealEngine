@@ -25,6 +25,8 @@
       "hordePlugins/*": ["./plugins/*"]
     },
 
+    "preserveSymlinks": true,
+
     /* Linting */
     "strict": false,
     "noFallthroughCasesInSwitch": true,
