@@ -438,6 +438,11 @@ void SChaosVDRecordedLogBrowser::HandleItemSelected(const TSharedPtr<FChaosVDLog
 
 void SChaosVDRecordedLogBrowser::HandleItemFocused(const TSharedPtr<FChaosVDLogViewListItem>& InLogViewListItem)
 {
+	if (!InLogViewListItem)
+	{
+		return;
+	}
+
 	TSharedPtr<FChaosVDCachedLogItemEntry> LogEntryPtr = InLogViewListItem->ItemWeakPtr.Pin();
 
 	if (!LogEntryPtr)
