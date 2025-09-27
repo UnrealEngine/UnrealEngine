@@ -167,6 +167,8 @@ public:
 									FIoHttpHeaders(FIoHttpHeaders&&) = default;
 	UE_API FIoHttpHeaders&			Add(FAnsiString&& HeaderName, FAnsiString&& HeaderValue);
 	UE_API FIoHttpHeaders&			Add(FAnsiStringView HeaderName, FAnsiStringView HeaderValue);
+	UE_API FAnsiStringView			Get(FAnsiStringView Key) const;
+	UE_API FAnsiStringView			Get(const FAnsiString& Key) const;
 	UE_API TArray<FAnsiString>		ToArray() &&;
 	TConstArrayView<FAnsiString>	ToArrayView() const { return Headers; }
 
