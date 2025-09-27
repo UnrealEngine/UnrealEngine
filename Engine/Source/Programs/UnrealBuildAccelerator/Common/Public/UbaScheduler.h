@@ -37,10 +37,11 @@ namespace uba
 		bool forceNative = false; // Force all processes to run native (not detoured)
 		bool writeToCache = false; // Set to true in combination with setting cacheClient to populate cache
 		bool useThreadToExitRemoteProcess = false; // Set this to true to move exit process call from job to thread. 
-		bool trackMemory = false;
+		bool memWatchdog = false; // Will watch memory and throttle/kill processes if needed
 		u8 memTracingLevel = 0;
 		u8 memStartWaitPercent = 85; // When memory usage goes above this percent, no new processes will be spawned until back below
 		u8 memStartKillPercent = 95; // When memory usage goes above this percent, newest processes will be killed to bring it back below
+		u32 memPagefileActivityThreshold = 0; // When page file activity goes over this number between each watchdog update we start killing processes. 0=disabled
 		ConfigTable* processConfigs = nullptr;
 	};
 
@@ -211,7 +212,7 @@ namespace uba
 
 		CriticalSection m_wasReturnedLock;
 
-		bool m_memTrack = false;
+		bool m_memWatchdog = false;
 		Event m_memThreadEvent;
 		Thread m_memThread;
 		bool m_memDelaySpawning = false;
@@ -220,6 +221,7 @@ namespace uba
 		u8 m_memStartWaitPercent = 0;
 		u8 m_memStartKillPercent = 0;
 		u8 m_memTracingLevel = 0;
+		u32 m_memPagefileActivityThreshold = 0;
 
 		struct MemGroupStats;
 		struct MemGroupEntry;
