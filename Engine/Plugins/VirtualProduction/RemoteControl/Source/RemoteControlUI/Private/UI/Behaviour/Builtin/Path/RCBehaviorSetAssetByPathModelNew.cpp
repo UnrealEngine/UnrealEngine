@@ -32,8 +32,8 @@ namespace UE::RemoteControl::UI::Private
 {
 	namespace SetAssetByPathBehaviorModelNew
 	{
-		constexpr const TCHAR* ErrorImage = TEXT("SourceControl.StatusIcon.Error");
 		constexpr const TCHAR* ValidImage = TEXT("SourceControl.StatusIcon.On");
+		constexpr const TCHAR* WarningImage = TEXT("SourceControl.StatusIcon.Error");
 	}
 }
 
@@ -195,7 +195,7 @@ void FRCSetAssetByPathBehaviorModelNew::RefreshPreview() const
 				.Text(LOCTEXT("InvalidPath", "Invalid Path!"))
 			];
 
-		ValidationImage->SetImage(FAppStyle::Get().GetBrush(UE::RemoteControl::UI::Private::SetAssetByPathBehaviorModelNew::ErrorImage));
+		ValidationImage->SetImage(FAppStyle::Get().GetBrush(UE::RemoteControl::UI::Private::SetAssetByPathBehaviorModelNew::WarningImage));
 		ValidationImage->SetToolTipText(LOCTEXT("InvalidImageTooltip", "Path does not point to a valid asset!"));
 
 		return;
@@ -306,7 +306,7 @@ void FRCSetAssetByPathBehaviorModelNew::RefreshPreview() const
 	ValidationImage->SetImage(FAppStyle::Get().GetBrush(
 		bIsValidPath
 			? UE::RemoteControl::UI::Private::SetAssetByPathBehaviorModelNew::ValidImage
-			: UE::RemoteControl::UI::Private::SetAssetByPathBehaviorModelNew::ErrorImage
+			: UE::RemoteControl::UI::Private::SetAssetByPathBehaviorModelNew::WarningImage
 	));
 
 	FText Tooltip = bIsValidPath
@@ -661,6 +661,12 @@ void FRCSetAssetByPathBehaviorModelNew::RefreshValidity_Internal(TConstArrayView
 		if (!bValid)
 		{
 			ElementItems[Index]->Validity = ERCPathBehaviorElementValidty::Invalid;
+
+			if (Index < LastElement)
+			{
+				ElementItems[Index + 1]->Validity = ERCPathBehaviorElementValidty::Unknown;
+			}
+
 			continue;
 		}
 
@@ -717,6 +723,12 @@ void FRCSetAssetByPathBehaviorModelNew::RefreshValidity_External(TConstArrayView
 		if (!bValid)
 		{
 			ElementItems[Index]->Validity = ERCPathBehaviorElementValidty::Invalid;
+
+			if (Index < LastElement)
+			{
+				ElementItems[Index + 1]->Validity = ERCPathBehaviorElementValidty::Unknown;
+			}
+
 			continue;
 		}
 
