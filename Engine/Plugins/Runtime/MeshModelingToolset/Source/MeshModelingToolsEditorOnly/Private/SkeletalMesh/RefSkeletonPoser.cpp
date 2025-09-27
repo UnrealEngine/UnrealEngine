@@ -57,6 +57,11 @@ void URefSkeletonPoser::SetRefSkeleton(const FReferenceSkeleton& InRefSkeleton)
 	AdditiveTransforms.Reset();
 }
 
+const FReferenceSkeleton& URefSkeletonPoser::GetRefSkeleton() const
+{
+	return RefSkeleton;
+}
+
 void URefSkeletonPoser::ModifyBoneAdditiveTransform(int32 BoneIndex, TFunctionRef<void(FTransform&)> InModifyFunc)
 {
 	FTransform& TransformRef = AdditiveTransforms.FindOrAdd(BoneIndex);

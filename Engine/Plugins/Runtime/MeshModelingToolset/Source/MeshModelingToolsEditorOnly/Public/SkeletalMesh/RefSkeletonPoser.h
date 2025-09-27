@@ -18,6 +18,7 @@ class URefSkeletonPoser: public UObject
 
 public:
 	UE_API void SetRefSkeleton(const FReferenceSkeleton& InRefSkeleton);
+	UE_API const FReferenceSkeleton& GetRefSkeleton() const;
 
 	UE_API void ModifyBoneAdditiveTransform(int32 BoneIndex, TFunctionRef<void(FTransform&)> InModifyFunc);
 	UE_API void ClearBoneAdditiveTransform(int32 BoneIndex);
