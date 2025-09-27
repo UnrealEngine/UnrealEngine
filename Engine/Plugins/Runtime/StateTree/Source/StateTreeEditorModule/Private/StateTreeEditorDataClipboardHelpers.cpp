@@ -48,6 +48,7 @@ bool ImportTextAsClipboardEditorData(const UScriptStruct* InTargetType, TNotNull
 	OutClipboardEditorData.Reset();
 
 	FString PastedText;
+
 	FPlatformApplicationMisc::ClipboardPaste(PastedText);
 
 	if (PastedText.IsEmpty())
@@ -55,9 +56,9 @@ bool ImportTextAsClipboardEditorData(const UScriptStruct* InTargetType, TNotNull
 		return false;
 	}
 
-	const UScriptStruct* ClipboardEditorDataScriptStruct = TBaseStructure<FClipboardEditorData>::Get();
+	const UScriptStruct* ScriptStruct = TBaseStructure<FClipboardEditorData>::Get();
 	FDefaultValueImportErrorContext ErrorPipe;
-	ClipboardEditorDataScriptStruct->ImportText(*PastedText, &OutClipboardEditorData, nullptr, PPF_None, &ErrorPipe, ClipboardEditorDataScriptStruct->GetName());
+	ScriptStruct->ImportText(*PastedText, &OutClipboardEditorData, nullptr, PPF_None, &ErrorPipe, ScriptStruct->GetName());
 
 	if (bProcessBuffer)
 	{
@@ -75,6 +76,14 @@ void RemoveInvalidBindings(TNotNull<UStateTreeEditorData*> InEditorData)
 		InEditorData->GetAllStructValues(AllStructValues);
 		Bindings->RemoveInvalidBindings(AllStructValues);
 	}
+}
+
+void AddErrorNotification(const FText& InText, float InExpiredDuration)
+{
+	FNotificationInfo NotificationInfo(FText::GetEmpty());
+	NotificationInfo.Text = InText;
+	NotificationInfo.ExpireDuration = InExpiredDuration;
+	FSlateNotificationManager::Get().AddNotification(NotificationInfo);
 }
 
 struct FScopedEditorDataFixer
@@ -212,6 +221,28 @@ void FClipboardEditorData::Append(TNotNull<const UStateTreeEditorData*> InStateT
 	}
 }
 
+void FClipboardEditorData::Append(TNotNull<const UStateTreeEditorData*> InStateTree, TConstArrayView<const FPropertyBindingBinding*> InBindingPtrs)
+{
+	bBufferProcessed = false;
+	for (const FPropertyBindingBinding* BindingPtr : InBindingPtrs)
+	{
+		if (BindingsBuffer.ContainsByPredicate([BindingPtr](const FStateTreePropertyPathBinding& InBinding)
+			{
+				return BindingPtr && BindingPtr->GetSourcePath() == InBinding.GetSourcePath() && BindingPtr->GetTargetPath() == InBinding.GetTargetPath();
+			}))
+		{
+			continue;
+		}
+
+		BindingsBuffer.Add(*static_cast<const FStateTreePropertyPathBinding*>(BindingPtr));
+		const FConstStructView FunctionNodeView = BindingPtr->GetPropertyFunctionNode();
+		if (const FStateTreeEditorNode* FunctionNode = FunctionNodeView.GetPtr<const FStateTreeEditorNode>())
+		{
+			CollectBindingsForEditorNodes(InStateTree, { FunctionNode, 1 });
+		}
+	}
+}
+
 void FClipboardEditorData::Reset()
 {
 	EditorNodesBuffer.Reset();
@@ -250,15 +281,7 @@ void FClipboardEditorData::ProcessBuffer(const UScriptStruct* InTargetType, TNot
 	check(!InTargetType || InTargetType->IsChildOf(TBaseStructure<FStateTreeNodeBase>::Get()) || InTargetType->IsChildOf(TBaseStructure<FStateTreeTransition>::Get()));
 	check(InTargetOwner->IsA<UStateTreeState>() || InTargetOwner->IsA<UStateTreeEditorData>());
 
-	auto AddErrorNotification = [](const FText& InText)
-		{
-			FNotificationInfo NotificationInfo(FText::GetEmpty());
-			NotificationInfo.Text = InText;
-			NotificationInfo.ExpireDuration = 5.0f;
-			FSlateNotificationManager::Get().AddNotification(NotificationInfo);
-		};
-
-	auto ValidateEditorNodes = [&InEditorData, &AddErrorNotification](TConstArrayView<FStateTreeEditorNode> InEditorNodes, const UScriptStruct* InRequiredType)
+	auto ValidateEditorNodes = [&InEditorData](TConstArrayView<FStateTreeEditorNode> InEditorNodes, const UScriptStruct* InRequiredType)
 		{
 			for (const FStateTreeEditorNode& EditorNode : InEditorNodes)
 			{
@@ -308,7 +331,7 @@ void FClipboardEditorData::ProcessBuffer(const UScriptStruct* InTargetType, TNot
 			return true;
 		};
 
-	auto ValidateTransitions = [Self = this, &AddErrorNotification, &ValidateEditorNodes](TConstArrayView<FStateTreeTransition> InTransitions, const UScriptStruct* InRequiredType)
+	auto ValidateTransitions = [Self = this, &ValidateEditorNodes](TConstArrayView<FStateTreeTransition> InTransitions, const UScriptStruct* InRequiredType)
 		{
 			if (Self->TransitionsBuffer.Num() && InRequiredType && InRequiredType != TBaseStructure<FStateTreeTransition>::Get())
 			{

@@ -131,9 +131,9 @@ void FPropertyBindingBindingCollection::CopyBindingsImplementation(const FGuid I
 	}
 }
 
-bool FPropertyBindingBindingCollection::HasBinding(const FPropertyBindingPath& InTargetPath, ESearchMode RemoveMode) const
+bool FPropertyBindingBindingCollection::HasBinding(const FPropertyBindingPath& InTargetPath, ESearchMode InSearchMode) const
 {
-	if (RemoveMode == ESearchMode::Exact)
+	if (InSearchMode == ESearchMode::Exact)
 	{
 		return HasBindingInternal([&InTargetPath](const FPropertyBindingBinding& Binding)
 			{
@@ -149,9 +149,9 @@ bool FPropertyBindingBindingCollection::HasBinding(const FPropertyBindingPath& I
 	}
 }
 
-const FPropertyBindingBinding* FPropertyBindingBindingCollection::FindBinding(const FPropertyBindingPath& InTargetPath, ESearchMode RemoveMode) const
+const FPropertyBindingBinding* FPropertyBindingBindingCollection::FindBinding(const FPropertyBindingPath& InTargetPath, ESearchMode InSearchMode) const
 {
-	if (RemoveMode == ESearchMode::Exact)
+	if (InSearchMode == ESearchMode::Exact)
 	{
 		return FindBindingInternal([&InTargetPath](const FPropertyBindingBinding& Binding)
 			{

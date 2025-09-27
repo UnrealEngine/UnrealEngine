@@ -21,9 +21,11 @@ namespace UE::StateTreeEditor
 void ExportTextAsClipboardEditorData(const FClipboardEditorData& InClipboardEditorData);
 
 bool ImportTextAsClipboardEditorData(const UScriptStruct* InTargetType, TNotNull<UStateTreeEditorData*> InTargetTree, TNotNull<UObject*> InOwner,
-                                     FClipboardEditorData& OutClipboardEditorData, bool bValidateBuffer = true);
+                                     FClipboardEditorData& OutClipboardEditorData, bool bProcessBuffer = true);
 
 void RemoveInvalidBindings(TNotNull<UStateTreeEditorData*> InEditorData);
+
+void AddErrorNotification(const FText& InText, float InExpiredDuration = 5.f);
 
 USTRUCT()
 struct FClipboardEditorData
@@ -39,10 +41,16 @@ struct FClipboardEditorData
 
 	void Append(TNotNull<const UStateTreeEditorData*> InStateTree, TConstArrayView<FStateTreeEditorNode> InEditorNodes);
 	void Append(TNotNull<const UStateTreeEditorData*> InStateTree, TConstArrayView<FStateTreeTransition> InTransitions);
+	void Append(TNotNull<const UStateTreeEditorData*> InStateTree, TConstArrayView<const FPropertyBindingBinding*> InBindingPtrs);
 
 	void Reset();
 
 	TArrayView<FStateTreeEditorNode> GetEditorNodesInBuffer()
+	{
+		return EditorNodesBuffer;
+	}
+
+	TConstArrayView<FStateTreeEditorNode> GetEditorNodesInBuffer() const
 	{
 		return EditorNodesBuffer;
 	}
@@ -52,7 +60,17 @@ struct FClipboardEditorData
 		return TransitionsBuffer;
 	}
 
+	TConstArrayView<FStateTreeTransition> GetTransitionsInBuffer() const
+	{
+		return TransitionsBuffer;
+	}
+
 	TArrayView<FStateTreePropertyPathBinding> GetBindingsInBuffer()
+	{
+		return BindingsBuffer;
+	}
+
+	TConstArrayView<FStateTreePropertyPathBinding> GetBindingsInBuffer() const
 	{
 		return BindingsBuffer;
 	}

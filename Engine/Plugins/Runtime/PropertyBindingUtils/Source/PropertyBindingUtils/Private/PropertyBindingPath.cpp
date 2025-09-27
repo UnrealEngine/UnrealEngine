@@ -365,7 +365,7 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 			Indirection.PropertyGuid = PropertyGuid;
 #endif
 			
-			ArrayIndex = 0;
+			ArrayIndex = INDEX_NONE;
 			Offset = 0;
 			Property = ArrayProperty->Inner;
 
@@ -406,8 +406,8 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 					OutIndirections.Reset();
 					return false;
 				}
-				ArrayIndex = FMath::Max(0, Segment->GetArrayIndex());
-				Offset = Property->GetOffset_ForInternal() + Property->GetElementSize() * ArrayIndex;
+				Offset = Property->GetOffset_ForInternal() + Property->GetElementSize() * FMath::Max(0, Segment->GetArrayIndex());
+				ArrayIndex = Segment->GetArrayIndex();
 			}
 		}
 
