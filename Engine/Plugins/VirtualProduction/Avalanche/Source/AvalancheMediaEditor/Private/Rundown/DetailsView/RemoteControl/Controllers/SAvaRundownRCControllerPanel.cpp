@@ -21,6 +21,7 @@
 #define LOCTEXT_NAMESPACE "SAvaRundownRCControllerPanel"
 
 const FName SAvaRundownRCControllerPanel::ControllerColumnName = "ControllerColumn";
+const FName SAvaRundownRCControllerPanel::DescriptionColumnName = "DescriptionColumn";
 const FName SAvaRundownRCControllerPanel::ValueColumnName = "ValueColumn";
 
 FAvaRundownRCControllerHeaderRowExtensionDelegate SAvaRundownRCControllerPanel::HeaderRowExtensionDelegate;
@@ -56,10 +57,13 @@ void SAvaRundownRCControllerPanel::Construct(const FArguments& InArgs, const TSh
 				.CanSelectGeneratedColumn(true)
 				+ SHeaderRow::Column(ControllerColumnName)
 				.DefaultLabel(LOCTEXT("Controller", "Controller"))
+				.FillWidth(0.1f)
+				+ SHeaderRow::Column(DescriptionColumnName)
+				.DefaultLabel(LOCTEXT("Description", "Description"))
 				.FillWidth(0.2f)
 				+ SHeaderRow::Column(ValueColumnName)
 				.DefaultLabel(LOCTEXT("Value", "Value"))
-				.FillWidth(0.8f)
+				.FillWidth(0.7f)
 			)
 		]
 	];

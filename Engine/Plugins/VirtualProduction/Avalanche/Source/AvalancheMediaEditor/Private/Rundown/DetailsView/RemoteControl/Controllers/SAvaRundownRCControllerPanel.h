@@ -36,6 +36,7 @@ class SAvaRundownRCControllerPanel : public SCompoundWidget
 {
 public:
 	static const FName ControllerColumnName;
+	static const FName DescriptionColumnName;
 	static const FName ValueColumnName;
 
 	static FAvaRundownRCControllerHeaderRowExtensionDelegate& GetHeaderRowExtensionDelegate() { return HeaderRowExtensionDelegate; }

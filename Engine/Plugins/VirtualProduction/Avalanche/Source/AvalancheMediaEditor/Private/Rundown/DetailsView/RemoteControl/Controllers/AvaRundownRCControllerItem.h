@@ -21,6 +21,7 @@ public:
 	TSharedRef<ITableRow> CreateWidget(TSharedRef<SAvaRundownRCControllerPanel> InControllerPanel, const TSharedRef<STableViewBase>& InOwnerTable) const;
 
 	FText GetDisplayName() const { return DisplayNameText; }
+	FText GetDescriptionText() const { return DescriptionText; }
 	FText GetToolTipText() const { return ToolTipText; }
 	const FNodeWidgets& GetNodeWidgets() const { return NodeWidgets; }
 	
@@ -35,6 +36,7 @@ private:
 	int32 DisplayIndex = 0;
 	FName AssetName;
 	FText DisplayNameText;
+	FText DescriptionText;
 	FText ToolTipText;
 	FNodeWidgets NodeWidgets;
 
