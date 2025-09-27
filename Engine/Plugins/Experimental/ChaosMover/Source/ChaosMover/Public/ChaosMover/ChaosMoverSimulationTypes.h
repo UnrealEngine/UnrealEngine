@@ -324,7 +324,7 @@ struct FChaosScheduledInstantMovementEffect
 	GENERATED_BODY()
 
 	UPROPERTY(VisibleAnywhere, Category = "Mover")
-	int32 IssuanceServerFrame;
+	int32 IssuanceServerFrame = INDEX_NONE;
 
 	// Whether this effect should rollback or not
 	// We do not net serialize this value since any effect received from the network should always be rolled back
@@ -344,10 +344,10 @@ struct FChaosNetInstantMovementEffect
 	GENERATED_BODY()
 
 	UPROPERTY(VisibleAnywhere, Category = "Mover")
-	int32 IssuanceServerFrame;
+	int32 IssuanceServerFrame = INDEX_NONE;
 
 	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
-	int32 ExecutionServerFrame;
+	int32 ExecutionServerFrame = INDEX_NONE;
 
 	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
 	uint8 UniqueID = 0xFF;
