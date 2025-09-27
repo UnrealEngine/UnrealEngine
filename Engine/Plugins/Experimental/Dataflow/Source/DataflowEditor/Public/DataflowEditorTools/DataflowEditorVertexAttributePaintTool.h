@@ -91,7 +91,7 @@ struct FDataflowEditorVertexAttributePaintToolBrushProperties
 	GENERATED_BODY()
 
 	UPROPERTY()
-	EDataflowEditorToolEditOperation BrushMode = EDataflowEditorToolEditOperation::Add;
+	EDataflowEditorToolEditOperation BrushMode = EDataflowEditorToolEditOperation::Replace;
 
 	/** Adaptive size of brush - Relative to the model size */
 	UPROPERTY()
@@ -217,7 +217,7 @@ public:
 	UPROPERTY()
 	EDataflowEditorToolEditMode EditingMode = EDataflowEditorToolEditMode::Brush;
 	
-	UPROPERTY()
+	UPROPERTY(config)
 	FDataflowEditorVertexAttributePaintToolBrushProperties BrushProperties;
 
 	UPROPERTY()
