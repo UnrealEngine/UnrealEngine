@@ -25,9 +25,6 @@ FEaseCurveStyle::FEaseCurveStyle()
 	static const FVector2D Icon16x16(16.0f, 16.0f);
 	static const FVector2D Icon20x20(20.0f, 20.0f);
 
-	//Set("Icon.ToolBar", new IMAGE_BRUSH("Icons/EaseCurveTool_20", Icon20x20));
-	//Set("Icon.Tab", new IMAGE_BRUSH("Icons/EaseCurveTool_20", Icon16x16));
-
 	Set("Icon.ToolBar", new IMAGE_BRUSH_SVG("Icons/EaseCurveTool_16", Icon20x20));
 	Set("Icon.Tab", new IMAGE_BRUSH_SVG("Icons/EaseCurveTool_16", Icon16x16));
 

@@ -22,7 +22,7 @@ namespace UE::EaseCurveTool
 class FEaseCurveTool;
 
 /**
- * Singleton class for extending and managing Ease Curve Tool instances.
+ * Singleton class for extending and managing tool instances.
  */
 class FEaseCurveToolExtender : IModularFeature
 {
@@ -36,17 +36,17 @@ public:
 
 	/**
 	 * Retrieves the unique name for the provided Sequencer instance.
-	 * The Ease Curve Tool instance name is based on its associated sequencer settings
+	 * The tool instance name is based on its associated sequencer settings
 	 * object name. This provides a unique instance name for each Sequencer type.
 	 * @param InSequencer The Sequencer instance for which the name is being retrieved.
-	 * @return The name of the Ease Curve Tool instance if available; otherwise, NAME_None.
+	 * @return The name of the tool instance if available; otherwise, NAME_None.
 	 */
 	UE_API static FName GetToolInstanceId(const ISequencer& InSequencer);
 	UE_API static FName GetToolInstanceId(const FEaseCurveTool& InTool);
 
 	UE_API static TSharedPtr<FEaseCurveTool> GetToolInstance(const FName InToolId);
 
-	/** Find the Navigation Tool instance associated with the given Sequencer instance */
+	/** Find the tool instance associated with the given Sequencer instance */
 	UE_API static TSharedPtr<FEaseCurveTool> FindToolInstance(const TSharedRef<ISequencer>& InSequencer);
 
 	UE_API static TSharedPtr<FEaseCurveTool> FindToolInstanceByCurveEditor(const TSharedRef<FCurveEditor>& InCurveEditor);
@@ -84,7 +84,7 @@ private:
 
 	FDelegateHandle SequencerCreatedHandle;
 
-	/** Registered Sequencer types to Ease Curve Tool instances */
+	/** Registered Sequencer types to the tool instances */
 	TMap<FName, FEaseCurveToolInstance> ToolInstances;
 };
 
