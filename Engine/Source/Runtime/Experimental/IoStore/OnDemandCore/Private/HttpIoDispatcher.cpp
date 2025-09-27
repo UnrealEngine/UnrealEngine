@@ -28,6 +28,26 @@ FIoHttpHeaders& FIoHttpHeaders::Add(FAnsiStringView HeaderName, FAnsiStringView 
 	return *this;
 }
 
+FAnsiStringView FIoHttpHeaders::Get(FAnsiStringView Key) const
+{
+	for (int32 Idx = 0, Count = Headers.Num(); Idx < Count; Idx += 2)
+	{
+		FAnsiStringView Header = Headers[Idx];
+		if (Header.Equals(Key, ESearchCase::IgnoreCase))
+		{
+			return Headers[Idx + 1];
+		}
+	}
+
+	return FAnsiStringView();
+}
+
+FAnsiStringView FIoHttpHeaders::Get(const FAnsiString& Key) const
+{
+	FAnsiStringView KeyView = Key;
+	return Get(KeyView);
+}
+
 TArray<FAnsiString> FIoHttpHeaders::ToArray() &&
 {
 	return MoveTemp(Headers);
