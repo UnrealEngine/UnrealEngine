@@ -36,6 +36,20 @@ TSharedRef<SWidget> SAvaRundownRCControllerItemRow::GenerateWidgetForColumn(cons
 					]
 				];
 		}
+		else if (InColumnName == SAvaRundownRCControllerPanel::DescriptionColumnName)
+		{
+			return SNew(SScissorRectBox)
+				[
+					SNew(SBox)
+					.VAlign(EVerticalAlignment::VAlign_Center)
+					.Padding(3.f, 2.f, 3.f, 2.f)
+					[
+						SNew(STextBlock)
+						.Text(ItemPtr->GetDescriptionText())
+						.ToolTipText(ItemPtr->GetToolTipText())
+					]
+				];
+		}
 		else if (InColumnName == SAvaRundownRCControllerPanel::ValueColumnName)
 		{
 			if (ItemPtr->GetNodeWidgets().ValueWidget.IsValid())

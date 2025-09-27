@@ -55,6 +55,7 @@ FAvaRundownRCControllerItem::FAvaRundownRCControllerItem(int32 InInstanceIndex, 
 			: InController->DisplayName;
 		
 		DisplayNameText = FText::FromName(DisplayName);
+		DescriptionText = InController->Description;
 
 		{
 			// Build formatted tool tip lines with information from the controller.
