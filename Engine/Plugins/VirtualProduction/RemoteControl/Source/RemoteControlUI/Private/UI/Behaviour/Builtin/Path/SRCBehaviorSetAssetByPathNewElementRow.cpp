@@ -14,8 +14,10 @@ namespace UE::RemoteControl::UI::Private
 {
 	namespace BehaviorSetAssetByPathNewElementRow
 	{
-		constexpr const TCHAR* ErrorImage = TEXT("SourceControl.StatusIcon.Error");
 		constexpr const TCHAR* ValidImage = TEXT("SourceControl.StatusIcon.On");
+		constexpr const TCHAR* WarningImage = TEXT("SourceControl.StatusIcon.Error");
+		constexpr const TCHAR* ErrorImage = TEXT("Icons.Error.Solid");
+		constexpr const TCHAR* NoImage = TEXT("Sequencer.Empty");
 	}
 }
 
@@ -174,9 +176,22 @@ const FSlateBrush* SRCBehaviorSetAssetByPathNewElementRow::GetValidityImage() co
 {
 	using namespace UE::RemoteControl::UI::Private::BehaviorSetAssetByPathNewElementRow;
 
-	if (ElementItem.IsValid() && ElementItem->Validity == ERCPathBehaviorElementValidty::Valid)
+	if (ElementItem.IsValid())
 	{
-		return FAppStyle::Get().GetBrush(ValidImage);
+		switch (ElementItem->Validity)
+		{
+			case ERCPathBehaviorElementValidty::Valid:
+				return FAppStyle::Get().GetBrush(ValidImage);
+
+			case ERCPathBehaviorElementValidty::Invalid:
+				return FAppStyle::Get().GetBrush(WarningImage);
+
+			case ERCPathBehaviorElementValidty::Unknown:
+				return FAppStyle::Get().GetBrush(NoImage);
+
+			case ERCPathBehaviorElementValidty::Unchecked:
+				return FAppStyle::Get().GetBrush(WarningImage);
+		}
 	}
 
 	return FAppStyle::Get().GetBrush(ErrorImage);
@@ -192,10 +207,10 @@ FText SRCBehaviorSetAssetByPathNewElementRow::GetValidityToolTip() const
 	switch (ElementItem->Validity)
 	{
 		case ERCPathBehaviorElementValidty::Valid:
-			return LOCTEXT("ValidPathElement", "Valid path element.");
+			return LOCTEXT("ValidPathElement", "Points to a valid folder/asset.");
 
 		case ERCPathBehaviorElementValidty::Invalid:
-			return LOCTEXT("InvalidPathElement", "Invalid path element!");
+			return LOCTEXT("InvalidPathElement", "Does not point to a valid folder/asset!");
 
 		default:
 			return LOCTEXT("UnknownPathElement", "Unable to determine status.");

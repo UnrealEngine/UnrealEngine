@@ -17,6 +17,7 @@ enum ERCPathBehaviorElementValidty
 {
 	Valid,
 	Invalid,
+	Unknown,
 	Unchecked
 };
 
