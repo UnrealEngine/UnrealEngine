@@ -140,7 +140,11 @@ TSharedPtr<SWidget> SDataflowConstructionViewport::BuildViewportToolbar()
 		{
 			RightSection.Alignment = EToolMenuSectionAlign::Last;
 
-			RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu(UE::UnrealEd::FViewportCameraMenuOptions().ShowCameraMovement()));
+			RightSection.AddEntry(UE::UnrealEd::CreateCameraSubmenu(
+				UE::UnrealEd::FViewportCameraMenuOptions()
+				.ShowCameraMovement()
+				.ShowLensControls()
+			));
 			RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
 			RightSection.AddEntry(UE::UnrealEd::CreateDefaultShowSubmenu());
 			RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
