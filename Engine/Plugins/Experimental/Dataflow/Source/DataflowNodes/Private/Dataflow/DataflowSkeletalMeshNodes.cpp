@@ -38,6 +38,12 @@ namespace UE::Dataflow
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 ///
 
+void FDataflowDebugDrawSkeletonObject::OverrideBoneTransforms(const TArray<FTransform>& InBoneTransforms)
+{
+	FScopeLock Lock(&TransformOverridesLockGuard);
+	TransformOverrides = InBoneTransforms;
+}
+
 void FDataflowDebugDrawSkeletonObject::PopulateDataflowElements()
 {
 	ElementsOffset = DataflowElements.Num();
@@ -87,7 +93,7 @@ FBox FDataflowDebugDrawSkeletonObject::ComputeBoundingBox() const
 
 void FDataflowDebugDrawSkeletonObject::DrawDataflowElements(FPrimitiveDrawInterface* PDI) 
 {
-	const uint32 NumBones = ReferenceSkeleton.GetNum();
+	const int32 NumBones = ReferenceSkeleton.GetNum();
 
 	TArray<FBoneIndexType> RequiredBones;
 	TArray<TRefCountPtr<HHitProxy>> HitProxies;
@@ -97,6 +103,20 @@ void FDataflowDebugDrawSkeletonObject::DrawDataflowElements(FPrimitiveDrawInterf
 	TArray<FName> BoneNames;
 	
 	ReferenceSkeleton.GetBoneAbsoluteTransforms(WorldTransforms);
+
+	// apply the transform overrides
+	{
+		FScopeLock Lock(&TransformOverridesLockGuard);
+		check(NumBones == WorldTransforms.Num());
+		for (int32 BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
+		{
+			if (TransformOverrides.IsValidIndex(BoneIndex))
+			{
+				WorldTransforms[BoneIndex] = TransformOverrides[BoneIndex];
+			}
+		}
+	}
+
 	RequiredBones.Reserve(NumBones);
 
 	bool bSelectionChanged = false;
