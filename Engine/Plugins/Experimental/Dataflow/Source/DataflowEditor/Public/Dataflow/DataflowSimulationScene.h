@@ -60,6 +60,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Scene")
 	FTransform BlueprintTransform = FTransform::Identity;
 
+	UPROPERTY(EditAnywhere, Category = "Viewport")
+	bool bPauseSimulationViewportWhenPlayingInEditor = true;
+
+	UPROPERTY(EditAnywhere, Category = "Viewport")
+	bool bPauseSimulationViewportWhenNotFocused = true;
+
 	/** Caching asset to be used to record the simulation  */
 	UPROPERTY(EditAnywhere, Category="Caching", DisplayName="Cache Collection")
 	TObjectPtr<UChaosCacheCollection> CacheAsset = nullptr;
