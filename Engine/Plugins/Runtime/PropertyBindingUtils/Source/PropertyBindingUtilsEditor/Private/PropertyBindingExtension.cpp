@@ -466,6 +466,23 @@ bool FCachedBindingData::HasBinding(const FPropertyBindingBindingCollection::ESe
 	return EditorBindings->HasBinding(TargetPath, SearchMode);
 }
 
+const FPropertyBindingBinding* FCachedBindingData::FindBinding(FPropertyBindingBindingCollection::ESearchMode SearchMode) const
+{
+	IPropertyBindingBindingCollectionOwner* BindingOwner = WeakBindingsOwner.Get();
+	if (BindingOwner == nullptr)
+	{
+		return nullptr;
+	}
+
+	const FPropertyBindingBindingCollection* EditorBindings = BindingOwner->GetEditorPropertyBindings();
+	if (EditorBindings == nullptr)
+	{
+		return nullptr;
+	}
+
+	return EditorBindings->FindBinding(TargetPath, SearchMode);
+}
+
 void FCachedBindingData::RemoveBinding(const FPropertyBindingBindingCollection::ESearchMode RemoveMode)
 {
 	IPropertyBindingBindingCollectionOwner* BindingOwner = WeakBindingsOwner.Get();
@@ -1444,29 +1461,9 @@ void FPropertyBindingExtension::ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, c
 		);
 	}
 
-	// ResetToDefault
-	{
-		InWidgetRow.CustomResetToDefault = FResetToDefaultOverride::Create(
-			MakeAttributeLambda([CachedBindingData, InPropertyHandle]()
-			{
-				return InPropertyHandle->CanResetToDefault() || CachedBindingData->HasBinding(FPropertyBindingBindingCollection::ESearchMode::Includes);
-			}),
-			FSimpleDelegate::CreateLambda([CachedBindingData, &InDetailBuilder, InPropertyHandle]()
-				{
-					if (CachedBindingData->HasBinding(FPropertyBindingBindingCollection::ESearchMode::Includes))
-					{
-						CachedBindingData->RemoveBinding(FPropertyBindingBindingCollection::ESearchMode::Includes);
-						InDetailBuilder.GetPropertyUtilities()->RequestForceRefresh();
-					}
-					if (InPropertyHandle->CanResetToDefault())
-					{
-						InPropertyHandle->ResetToDefault();
-					}
-				}),
-			false);
-	}
+	CustomizeDetailWidgetRow(InWidgetRow, InDetailBuilder, BindingsOwner, InPropertyHandle, TargetPath, CachedBindingData);
 
-	CustomizeWidgetArgs(Args, BindingsOwner, TargetPath, CachedBindingData);
+	CustomizePropertyBindingWidgetArgs(Args, BindingsOwner, TargetPath, CachedBindingData);
 
 	InWidgetRow.ExtensionContent()
 	[
@@ -1488,6 +1485,38 @@ void FPropertyBindingExtension::UpdateContextStruct(TConstStructView<FPropertyBi
 	, TMap<FString, FText>& InOutSectionNames) const
 {
 	// nothing to do
+}
+
+void FPropertyBindingExtension::CustomizeDetailWidgetRow(FDetailWidgetRow& InWidgetRow, const IDetailLayoutBuilder& InDetailBuilder, IPropertyBindingBindingCollectionOwner* InBindingsOwner, TSharedPtr<IPropertyHandle> InPropertyHandle, const FPropertyBindingPath& InTargetPath, TSharedPtr<UE::PropertyBinding::FCachedBindingData> InCachedBindingData) const
+{
+	// ResetToDefault
+	{
+		InWidgetRow.CustomResetToDefault = FResetToDefaultOverride::Create(
+			MakeAttributeLambda([InCachedBindingData, InPropertyHandle]()
+				{
+					return InPropertyHandle->CanResetToDefault() || InCachedBindingData->HasBinding(FPropertyBindingBindingCollection::ESearchMode::Includes);
+				}),
+			FSimpleDelegate::CreateLambda([InCachedBindingData, &InDetailBuilder, InPropertyHandle]()
+				{
+					if (InCachedBindingData->HasBinding(FPropertyBindingBindingCollection::ESearchMode::Includes))
+					{
+						InCachedBindingData->RemoveBinding(FPropertyBindingBindingCollection::ESearchMode::Includes);
+						InDetailBuilder.GetPropertyUtilities()->RequestForceRefresh();
+					}
+					if (InPropertyHandle->CanResetToDefault())
+					{
+						InPropertyHandle->ResetToDefault();
+					}
+				}),
+			false);
+	}
+}
+
+void FPropertyBindingExtension::CustomizePropertyBindingWidgetArgs(FPropertyBindingWidgetArgs& Args,
+	IPropertyBindingBindingCollectionOwner* InBindingsOwner, const FPropertyBindingPath& InTargetPath,
+	TSharedPtr<UE::PropertyBinding::FCachedBindingData> InCachedBindingData)
+{
+	
 }
 
 bool FPropertyBindingExtension::CanBindToProperty(const FPropertyBindingPath& InTargetPath, const IPropertyHandle& InPropertyHandle) const
@@ -1560,6 +1589,11 @@ bool FPropertyBindingExtension::CanPromoteToParameter(const TSharedPtr<IProperty
 	}
 
 	return true;
+}
+
+bool FPropertyBindingExtension::CanBindToArrayElements() const
+{
+	return false;
 }
 
 TSharedRef<SWidget> FPropertyBindingExtension::MakeContextStructWidget(const FPropertyBindingBindableStructDescriptor& InContextStruct)

@@ -47,7 +47,7 @@ struct FPropertyBindingBindableStructDescriptor
 	UPROPERTY()
 	TObjectPtr<const UStruct> Struct = nullptr;
 
-	/** Name of the struct (used for debugging, logging, cosmetic). */
+	/** Display name of the struct (used for debugging, logging, cosmetic), different from Struct->GetName(). */
 	UPROPERTY()
 	FName Name;
 
