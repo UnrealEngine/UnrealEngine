@@ -47,9 +47,10 @@ void UK2Node_WriteDataChannel::ExpandNode(FKismetCompilerContext& CompilerContex
 {
 	Super::ExpandNode(CompilerContext, SourceGraph);
 	
-	if (!HasValidDataChannel() && !SupportsDynamicDataChannel())
+	check(!SupportsDynamicDataChannel());
+	if (!HasValidDataChannel())
 	{
-		return;
+		return;//Compile error generated in base.
 	}
 
 	// create function call node to init the writer object 

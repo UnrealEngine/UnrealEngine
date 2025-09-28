@@ -50,7 +50,7 @@ protected:
 #endif
 
 	/**	Some nodes require and explicit NDC reference to generate derived pins. We ban pin connections for these nodes but allow them by default. */
-	[[nodiscard]] virtual bool SupportsDynamicDataChannel()const { return true; }
+	[[nodiscard]] virtual bool SupportsDynamicDataChannel()const { return false; }
 
 	virtual void AddNDCDerivedPins();
 	virtual void RemoveNDCDerivedPins();
