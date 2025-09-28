@@ -48,6 +48,43 @@ struct FFlipEdgeInfo
 	FIndex2i SharedEdge;   //< local edge index [0..2] of the new shared edge, with respect to triangle indices above
 };
 
+enum class EAdaptiveTessellationRefinementMethod
+{
+	// builtin Nanite refinement strategy, with optimized/sampled split location
+	HierarchicalSplit,
+	
+	// custom callback for refinement and refinement location
+	Custom
+};
+
+struct FAdaptiveTessellatorOptions
+{
+	// target error to achieve (with respect to error defined by displacement policy)
+	double TargetError; 
+
+	// one-dimensional rate (edge-length) at which features are sampled. triangles with edge-length smaller than
+	// this value will not be refined
+	double SampleRate; 
+
+	// controls cosine-check to permit Delaunay edge-flips 
+	double CosineThreshold { 0.99 };
+
+	// vertices with same positions are considered to be identical and stay at the same position after displacement
+	bool bCrackFree { true };
+
+	// apply displacement to the tessellated mesh
+	bool bFinalDisplace { true };
+
+	// upper bound on the number of triangles of the tessellated mesh. Note that reaching this limit, the algorithm
+	// will not guarantee an optimal use of the triangle budget. It is purely for safe-guard purposes.
+	//
+	uint32 MaxTriangles { 10'000'000u };
+
+	EAdaptiveTessellationRefinementMethod RefinementMethod { EAdaptiveTessellationRefinementMethod::HierarchicalSplit };
+
+	bool bSingleThreaded { false };
+};
+
 // Configured by MeshT and DisplacementPolicyT, which provide mesh topology functionality and
 // evaluation/bounds of the displacement function.
 // 
@@ -85,11 +122,11 @@ private:
 		y.f = Position.Y;
 		z.f = Position.Z;
 
-		return Murmur64({
+		return static_cast<uint32>(Murmur64({
 			Position.X == 0.0 ? 0u : x.i,
 			Position.Y == 0.0 ? 0u : y.i,
 			Position.Z == 0.0 ? 0u : z.i
-			});
+			}));
 	}
 
 
@@ -152,44 +189,14 @@ private:
 
   public:
 
-	enum class ERefinementMethod
-	{
-		HierarchicalSplit,
-		
-		Custom
-	};
-
 	using RealType = typename MeshT::RealType; // the field related to the vector-space
 	using VecType  = typename MeshT::VecType;  // for positions and normals
-
-	struct FOptions
-	{
-		// target error to achieve (with respect to error defined by displacement policy)
-		RealType TargetError; 
-
-		// one-dimensional rate (edge-length) at which features are sampled. triangles with edg	e-length smaller than
-		// this value will not be refined
-		RealType SampleRate; 
-
-		// vertices with same positions are considered to be identical and stay at the same position after displacement
-		bool bCrackFree { true };
-
-		// apply displacement to the tessellated mesh
-		bool bFinalDisplace { true };
-
-		// upper bound on the number of triangles of the tessellated mesh
-		uint32 MaxTriangles { 10'000'000u };
-
-		ERefinementMethod RefinementMethod { ERefinementMethod::HierarchicalSplit };
-
-		bool bSingleThreaded { false };
-	};
 
     // Initialize and run adaptive tessellation
 	TAdaptiveTessellator(
 		MeshT& InMesh,                                //< mesh interface
 		DisplacementPolicyT& InDisplacementPolicy,    //< displacement and error interface
-		const FOptions& InOptions)                   
+		const FAdaptiveTessellatorOptions& InOptions)                   
 		: Mesh(InMesh)
 		, DisplacementPolicy(InDisplacementPolicy)
 		, Options(InOptions)
@@ -371,7 +378,7 @@ private:
 		const VecType TriNormal = Mesh.GetTriangleNormal( TriIndex );
 		const VecType AdjNormal = Mesh.GetTriangleNormal( AdjTriIndex );
 
-		return ( TriNormal | AdjNormal ) > RealType(0.999);
+		return ( TriNormal | AdjNormal ) > RealType(Options.CosineThreshold);
 	}
 
 	void FindSplitBVH( uint32 TriIndex );
@@ -412,9 +419,9 @@ private:
 
 	void TryDelaunayFlip( int32 TriIndex, int TriEdgeIndex );
 
-	MeshT&               Mesh;
-	DisplacementPolicyT& DisplacementPolicy;
-	const FOptions&      Options;
+	MeshT&                             Mesh;
+	DisplacementPolicyT&               DisplacementPolicy;
+	const FAdaptiveTessellatorOptions& Options;
 
 	TArray<VecType>      Displacements;
 	TArray<FTriSplit>	 TriSplitRecords;
@@ -445,10 +452,10 @@ inline void TAdaptiveTessellator<MeshT, DisplacementPolicyT>::FindSplitBVH( uint
 		return;
 	}
 
-	const float TriArea = 0.5f * ( Edge01 ^ Edge20 ).Size();
+	const RealType TriArea = RealType(0.5) * ( Edge01 ^ Edge20 ).Size();
 
 	// area of equilateral triangle with edgelength = SampleRate. We want to have 1 sample per triangle of this size
-	const float SampleArea = EquilateralArea( Options.SampleRate );
+	const RealType SampleArea = static_cast<RealType>(EquilateralArea( Options.SampleRate ));
 	
 	const FIndex3i Triangle = Mesh.GetTriangle(TriIndex);
 
@@ -570,8 +577,8 @@ inline void TAdaptiveTessellator<MeshT, DisplacementPolicyT>::FindSplitBVH( uint
 				{
 					RealType ChildArea = SubtriangleArea<RealType>( Barycentrics[0], Barycentrics[1], Barycentrics[2], TriArea );
 					
-					const bool bSmallEnough = ChildArea < SampleArea * 16.0f;
-					NumSamples = FMath::Min( NumSamples, FMath::CeilToInt( ChildArea / SampleArea ) );
+					const bool bSmallEnough = ChildArea < SampleArea * RealType(16.);
+					NumSamples = FMath::Min( NumSamples, static_cast<int32>(FMath::CeilToInt( ChildArea / SampleArea )) );
 
 					bStopTraversal = bSmallEnough;
 				}
@@ -793,7 +800,7 @@ inline void TAdaptiveTessellator<MeshT, DisplacementPolicyT>::CheckSplitAndEnque
 {
 	TriSplitRecords[ TriIndex ].RequestIndex = -1;
 
-	if ( Options.RefinementMethod == ERefinementMethod::HierarchicalSplit )
+	if ( Options.RefinementMethod == EAdaptiveTessellationRefinementMethod::HierarchicalSplit )
 	{
 		FindSplitBVH( TriIndex );
 	}

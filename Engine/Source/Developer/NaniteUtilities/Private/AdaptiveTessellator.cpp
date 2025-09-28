@@ -1063,7 +1063,7 @@ void TessellateAdaptive(
 	
 	using TessellatorT = UE::Geometry::TAdaptiveTessellator<FMinimalMesh, Detail::FFunctorAdaptorDisplacementPolicy>;
 
-	typename TessellatorT::FOptions Options;
+	UE::Geometry::FAdaptiveTessellatorOptions Options;
 	Options.TargetError = TargetError * TargetError; // minimizing squared error, see original FAdaptiveTessellator ctor
 	Options.SampleRate = SampleRate;
 	Options.bCrackFree = bCrackFree;

@@ -1,46 +1,85 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "DisplacementMap.h"
+#include "Image/DisplacementMap.h"
 
 #include "ImageCore.h"
 #include "ImageCoreUtils.h"
+#include "MathUtil.h"
 
 #include "Containers/Array.h"
 #include "Containers/ContainerAllocationPolicies.h"
 #include "Serialization/Archive.h"
 
-namespace Nanite
+namespace UE
 {
-
-FDisplacementMap::FDisplacementMap()
-	: SourceFormat( TSF_G8 )
-	, BytesPerPixel(1)
-	, SizeX(1)
-	, SizeY(1)
+namespace Geometry
+{
+	
+FDisplacementMap::FDisplacementMap( 
+		TArray64<uint8>&& InSourceStorage, 
+		ETextureSourceFormat InSourceFormat,
+		const int32 InSizeX,
+		const int32 InSizeY,
+		float InMagnitude, 
+		float InCenter, 
+		TextureAddress InAddressX, 
+		TextureAddress InAddressY )
+	: SourceFormat(InSourceFormat)
+	, SizeX(InSizeX)
+	, SizeY(InSizeY)
 	, NumLevels(1)
-	, Magnitude( 0.0f )
-	, Center( 0.0f )
-	, AddressX( TA_Wrap )
-	, AddressY( TA_Wrap )
-{
-	SourceData.Add(0);
-}
-
-FDisplacementMap::FDisplacementMap( FImage&& TextureSourceImage, float InMagnitude, float InCenter, TextureAddress InAddressX, TextureAddress InAddressY )
-	: NumLevels(1)
 	, Magnitude( InMagnitude )
 	, Center( InCenter )
 	, AddressX( InAddressX )
 	, AddressY( InAddressY )
+	, Storage(MoveTemp(InSourceStorage))
+	, SourceData(Storage)
 {
-	SourceData = MoveTemp(TextureSourceImage.RawData);
+	Init();
+}
+
+FDisplacementMap::FDisplacementMap( 
+		TArrayView64<const uint8> InSourceData, 
+		ETextureSourceFormat InSourceFormat,
+		const int32 InSizeX,
+		const int32 InSizeY,
+		float InMagnitude, 
+		float InCenter, 
+		TextureAddress InAddressX, 
+		TextureAddress InAddressY )
+	: SourceFormat(InSourceFormat)
+	, SizeX(InSizeX)
+	, SizeY(InSizeY)
+	, NumLevels(1)
+	, Magnitude( InMagnitude )
+	, Center( InCenter )
+	, AddressX( InAddressX )
+	, AddressY( InAddressY )
+	, SourceData( InSourceData )
+{
+	Init();
+}
+
+void FDisplacementMap::Init()
+{
 	check(!SourceData.IsEmpty());
+	
+	switch (SourceFormat)
+    {
+    case TSF_BGRA8:    BytesPerPixel =  4; break;
+    case TSF_RGBA16:   BytesPerPixel =  8; break;
+	case TSF_R16F:     BytesPerPixel =  2; break;
+	case TSF_G8:       BytesPerPixel =  1; break;
+	case TSF_G16:      BytesPerPixel =  2; break;
+    case TSF_RGBA16F:  BytesPerPixel =  8; break;
+    case TSF_RGBA32F:  BytesPerPixel = 16; break;
+	case TSF_R32F:     BytesPerPixel =  4; break;
 
-	SourceFormat = FImageCoreUtils::ConvertToTextureSourceFormat(TextureSourceImage.Format);
-	BytesPerPixel = ERawImageFormat::GetBytesPerPixel(TextureSourceImage.Format);
+	default:
+		ensureMsgf(false, TEXT("Unknown supported texture format."));
+    }
 
-	SizeX = TextureSourceImage.GetWidth();
-	SizeY = TextureSourceImage.GetHeight();
+	check(SourceData.Num() == SizeX * SizeY * BytesPerPixel);
 
 	uint32 PrevSizeX = SizeX;
 	uint32 PrevSizeY = SizeY;
@@ -111,16 +150,16 @@ FDisplacementMap::FDisplacementMap( FImage&& TextureSourceImage, float InMagnitu
 float FDisplacementMap::Sample( FVector2f UV ) const
 {
 	// Half texel
-	UV.X = UV.X * SizeX - 0.5f;
-	UV.Y = UV.Y * SizeY - 0.5f;
+	UV.X = UV.X * static_cast<float>(SizeX) - 0.5f;
+	UV.Y = UV.Y * static_cast<float>(SizeY) - 0.5f;
 
 	int32 x0 = FMath::FloorToInt32( UV.X );
 	int32 y0 = FMath::FloorToInt32( UV.Y );
 	int32 x1 = x0 + 1;
 	int32 y1 = y0 + 1;
 
-	float wx1 = UV.X - x0;
-	float wy1 = UV.Y - y0;
+	float wx1 = UV.X - static_cast<float>(x0);
+	float wy1 = UV.Y - static_cast<float>(y0);
 	float wx0 = 1.0f - wx1;
 	float wy0 = 1.0f - wy1;
 
@@ -135,8 +174,8 @@ float FDisplacementMap::Sample( FVector2f UV ) const
 FVector2f FDisplacementMap::Sample( FVector2f MinUV, FVector2f MaxUV ) const
 {
 	// Half texel
-	MinUV = MinUV * FVector2f( SizeX, SizeY ) - FVector2f( 0.5f );
-	MaxUV = MaxUV * FVector2f( SizeX, SizeY ) - FVector2f( 0.5f );
+	MinUV = MinUV * FVector2f( (float)SizeX, (float)SizeY ) - FVector2f( 0.5f );
+	MaxUV = MaxUV * FVector2f( (float)SizeX, (float)SizeY ) - FVector2f( 0.5f );
 
 	int32 x0 = FMath::FloorToInt32( MinUV.X );
 	int32 y0 = FMath::FloorToInt32( MinUV.Y );
@@ -178,7 +217,7 @@ FVector2f FDisplacementMap::Sample( FVector2f MinUV, FVector2f MaxUV ) const
 
 // Returns min/max over rectangular region footprint
 FVector2f FDisplacementMap::SampleHierarchical(FVector2f MinUV, FVector2f MaxUV, const uint32 MaxRefinements) const
-{
+{	
 	if (MaxRefinements == 0) 
 	{
 		// equivalent
@@ -186,8 +225,8 @@ FVector2f FDisplacementMap::SampleHierarchical(FVector2f MinUV, FVector2f MaxUV,
 	}
 
 	// Half texel
-	MinUV = MinUV * FVector2f(SizeX, SizeY) - FVector2f(0.5f);
-	MaxUV = MaxUV * FVector2f(SizeX, SizeY) - FVector2f(0.5f);
+	MinUV = MinUV * FVector2f((float)SizeX, (float)SizeY) - FVector2f(0.5f);
+	MaxUV = MaxUV * FVector2f((float)SizeX, (float)SizeY) - FVector2f(0.5f);
 
 	int32 X0 = FMath::FloorToInt32(MinUV.X);
 	int32 Y0 = FMath::FloorToInt32(MinUV.Y);
@@ -293,9 +332,9 @@ float FDisplacementMap::SampleEWA(FVector2f UV, FVector2f Axis0, FVector2f Axis1
 	// major/minor
 	float Len1 = Axis1.Length();
 
-	float LODLevelf  = FMath::Max(0.f, NumLevels - 1.f + FMath::Log2(Len1));
+	float LODLevelf  = FMath::Max(0.f, static_cast<float>(NumLevels) - 1.f + FMath::Log2(Len1));
 	uint32 LODLeveli = FMath::FloorToInt(LODLevelf);
-	float d = LODLevelf - LODLeveli;
+	float d = LODLevelf - static_cast<float>(LODLeveli);
 
 	return ((1.f - d) * EWA(LODLeveli    , UV, Axis0, Axis1)
 				 + d  * EWA(LODLeveli + 1, UV, Axis0, Axis1) - Center) * Magnitude;
@@ -314,7 +353,7 @@ float FDisplacementMap::EWA(uint32 Level, FVector2f UV, FVector2f Axis0, FVector
 	const uint32 MipSizeX = ((SizeX - 1) >> Level) + 1;
 	const uint32 MipSizeY = ((SizeY - 1) >> Level) + 1;
 
-	FVector2f MipScale(MipSizeX, MipSizeY);
+	FVector2f MipScale((float)MipSizeX, (float)MipSizeY);
 
 	UV.X = UV.X * (float)MipScale.X - 0.5f;
 	UV.Y = UV.Y * (float)MipScale.Y - 0.5f;
@@ -364,20 +403,20 @@ float FDisplacementMap::EWA(uint32 Level, FVector2f UV, FVector2f Axis0, FVector
 		return 0.35875f + 0.48829f * FMath::Cos(UE_PI * X) + 0.14128f * FMath::Cos(2.f * UE_PI * X) + 0.01168f * FMath::Cos(3.f * UE_PI * X);
 	};
 
-	for (int Vi = V0; Vi <= V1; ++Vi)
+	for (int32 Vi = V0; Vi <= V1; ++Vi)
 	{
-		const float Vf = Vi - UV.Y;
-		for (int Ui = U0; Ui <= U1; ++Ui)
+		const float Vf = static_cast<float>(Vi) - UV.Y;
+		for (int32 Ui = U0; Ui <= U1; ++Ui)
 		{
-			const float Uf = Ui - UV.X;
+			const float Uf = static_cast<float>(Ui) - UV.X;
 			const float RSqr = A * Uf * Uf + B * Uf * Vf + C * Vf * Vf;
 
 			if (RSqr < 1.f)
 			{
 				const float Weight = ClippedGaussian(RSqr);
 
-				const int32 X = FMath::Clamp(Ui, 0, MipSizeX - 1);
-				const int32 Y = FMath::Clamp(Vi, 0, MipSizeY - 1);
+				const int32 X = TMathUtil<int32>::Clamp(Ui, 0, MipSizeX - 1);
+				const int32 Y = TMathUtil<int32>::Clamp(Vi, 0, MipSizeY - 1);
 				if (Level == 0)
 				{
 					Sum += Weight * Load(X, Y);
@@ -517,7 +556,21 @@ void FDisplacementMap::Serialize(FArchive& Ar)
 		AddressY = static_cast<TextureAddress>(AddressYRaw);
 	}
 
-	Ar << SourceData;
+	const int32 StorageInBytes = BytesPerPixel * SizeX * SizeY;
+    if (Ar.IsSaving())
+	{
+		if (!SourceData.IsEmpty())
+		{
+			Ar.Serialize(const_cast<uint8*>(SourceData.GetData()), StorageInBytes);
+		}
+	}
+	else // loading
+	{
+		Storage.SetNumUninitialized(StorageInBytes);
+		Ar.Serialize(Storage.GetData(), StorageInBytes);
+		SourceData = TArrayView64<uint8>(Storage.GetData(), StorageInBytes);
+	}
+
 	for (int Level = 0; Level < MAX_NUM_MIP_LEVELS; ++Level)
 	{
 		Ar << MipData[Level];
@@ -528,4 +581,6 @@ void FDisplacementMap::Serialize(FArchive& Ar)
 	}
 }
 
-} // namespace Nanite
+
+} // namespace Geometry
+} // namespace UE
