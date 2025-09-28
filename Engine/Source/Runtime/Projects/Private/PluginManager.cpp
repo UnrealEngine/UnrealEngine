@@ -3289,14 +3289,14 @@ void FPluginManager::MountNewlyCreatedPlugin(const FString& PluginName)
 	}
 }
 
-bool FPluginManager::MountExplicitlyLoadedPlugin(const FString& PluginName)
+bool FPluginManager::MountExplicitlyLoadedPlugin(const FString& PluginName, ELoadingPhase::Type MaxLoadingPhase)
 {
 	bool bSuccess = false;
 
 	TSharedPtr<FPlugin> Plugin = FindPluginInstance(PluginName);
 	if (Plugin.IsValid() && Plugin->Descriptor.bExplicitlyLoaded)
 	{
-		MountPluginFromExternalSource(Plugin.ToSharedRef());
+		MountPluginFromExternalSource(Plugin.ToSharedRef(), MaxLoadingPhase);
 		bSuccess = true;
 	}
 
@@ -3510,7 +3510,7 @@ bool FPluginManager::TryMountExplicitlyLoadedPluginVersion(TSharedRef<FPlugin>* 
 	return bSuccess;
 }
 
-void FPluginManager::MountPluginFromExternalSource(const TSharedRef<FPlugin>& Plugin)
+void FPluginManager::MountPluginFromExternalSource(const TSharedRef<FPlugin>& Plugin, ELoadingPhase::Type MaxLoadingPhase)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MountPluginFromExternalSource);
 	if (GWarn)
@@ -3562,7 +3562,7 @@ void FPluginManager::MountPluginFromExternalSource(const TSharedRef<FPlugin>& Pl
 		FModuleManager::Get().AddBinariesDirectory(*PluginBinariesPath, Plugin->GetLoadedFrom() == EPluginLoadedFrom::Project);
 
 		// Load all the plugin modules
-		for (ELoadingPhase::Type LoadingPhase = (ELoadingPhase::Type)0; LoadingPhase < ELoadingPhase::Max; LoadingPhase = (ELoadingPhase::Type)(LoadingPhase + 1))
+		for (ELoadingPhase::Type LoadingPhase = (ELoadingPhase::Type)0; LoadingPhase < MaxLoadingPhase; LoadingPhase = (ELoadingPhase::Type)(LoadingPhase + 1))
 		{
 			if (LoadingPhase != ELoadingPhase::None)
 			{
