@@ -6398,6 +6398,7 @@ namespace AutomationScripts
 				try
 				{
 					SC.CustomStageCopyHandler = CustomStageCopyHandler.Create(CustomStageCopyHandlerName);
+					SC.CustomStageCopyHandler.Init(ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(Params.RawProjectPath), SC.StageTargetPlatform.IniPlatformType));
 				}
 				catch
 				{
