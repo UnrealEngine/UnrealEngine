@@ -76,6 +76,8 @@ struct FBlendStackAnimPlayer
 	bool IsActive() const { return bIsActive; };
 
 	UE_API FAnimNode_AssetPlayerBase* GetAssetPlayerNode();
+	
+	float GetSecondsFromEnd() const;
 
 #if ENABLE_ANIM_DEBUG || ENABLE_VISUAL_LOG 
 	UE_API FColor GetDebugColor() const;
