@@ -202,6 +202,9 @@ private:
 	/** True if we should start the worker processes immediately, rather than wait until we know we have packages to load */
 	bool bStartWorkersImmediately = false;
 
+	/** True if we should start the worker processes always, even if we don't meet the MinPackagesToUseWorkers threshold */
+	bool bStartWorkersAlways = false;
+
 	/** Run a GC if the free system memory is less than this value (or zero to disable) */
 	uint64 MinFreeMemoryBytes;
 
