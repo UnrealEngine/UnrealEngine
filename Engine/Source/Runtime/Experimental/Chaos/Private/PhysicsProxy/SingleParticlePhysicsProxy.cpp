@@ -125,10 +125,9 @@ void PushToPhysicsStateImp(const Chaos::FDirtyPropertiesManager& Manager, Chaos:
 			}
 			
 			auto NewKinematicTargetGT = bHasKinematicData ? ParticleData.FindKinematicTarget(Manager, DataIdx) : nullptr;
-			bool bSkipDirtyParticle = false;
 			if (NewKinematicTargetGT)
 			{
-				bSkipDirtyParticle = Evolution.SetParticleKinematicTarget(KinematicHandle, *NewKinematicTargetGT);
+				Evolution.SetParticleKinematicTarget(KinematicHandle, *NewKinematicTargetGT);
 			}
 
 			if(NewXR || NewNonFrequentData || NewVelocities || NewKinematicTargetGT)
@@ -139,13 +138,7 @@ void PushToPhysicsStateImp(const Chaos::FDirtyPropertiesManager& Manager, Chaos:
 				const FRigidTransform3 WorldTransform = !bHasKinematicTarget ? FRigidTransform3(Handle->GetX(), Handle->GetR()) : NewKinematicTargetGT->GetTransform();
 				Handle->UpdateWorldSpaceState(WorldTransform, FVec3(0));
 
-				// Kinematic target added the particle in the active list or in the moving kinematic list and so it will be updated
-				// No need to added into the dirty list 
-				if (!bSkipDirtyParticle)
-				{
-					Evolution.DirtyParticle(*Handle);
-				}
-				
+				Evolution.DirtyParticle(*Handle);
 			}
 
 			if(bHasDynamicData)
