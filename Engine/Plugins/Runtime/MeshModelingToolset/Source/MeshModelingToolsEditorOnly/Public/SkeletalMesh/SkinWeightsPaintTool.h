@@ -223,7 +223,7 @@ namespace SkinPaintTool
 			float NewWeightValue,
 			FMultiBoneWeightEdits& WeightEdits);
 
-		void ApplyCurrentWeightsToMesh(FDynamicMesh3& Mesh);
+		void ApplyCurrentWeightsToMesh(FDynamicMesh3& Mesh, TFunction<int32(int32)> WeightsIndexToMeshIndex = {});
 		
 		static float GetWeightOfBoneOnVertex(
 			const int32 BoneIndex,
