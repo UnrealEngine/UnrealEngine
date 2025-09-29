@@ -58,9 +58,7 @@ public:
 
 	UE_API virtual bool ShouldVirtualAcceptSimulateMouseButton(const FKeyEvent& InKeyEvent, EInputEvent InputEvent) const;
 
-	UE_API void OnVirtualAcceptHoldCanceled();	
-	
-	UE_API TWeakPtr<SWidget> GetLastCursorTarget() const { return LastCursorTarget; }
+	UE_API void OnVirtualAcceptHoldCanceled();
 
 protected:
 	UE_API FCommonAnalogCursor(const UCommonUIActionRouterBase& InActionRouter);
