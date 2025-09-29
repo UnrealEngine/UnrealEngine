@@ -47,10 +47,10 @@ UMediaPlayer* FMovieSceneMediaPlayerStore::TryAcquireMediaPlayer(const FObjectKe
 	return nullptr;
 }
 
-void FMovieSceneMediaPlayerStore::SetMediaPlayerPriority(const UMediaPlayer* InMediaPlayer, int32 InPriority)
+void FMovieSceneMediaPlayerStore::SetMediaPlayerPriority(const UMediaPlayer* InMediaPlayer, const FMovieSceneMediaPlayerPriority& InPriority)
 {
 	// Prune stale keys to avoid unbounded growth.
-	for (TMap<FObjectKey, int32>::TIterator It(MediaPlayerPriorities); It; ++It)
+	for (TMap<FObjectKey, FMovieSceneMediaPlayerPriority>::TIterator It(MediaPlayerPriorities); It; ++It)
 	{
 		if (!It->Key.ResolveObjectPtr())
 		{
@@ -61,16 +61,16 @@ void FMovieSceneMediaPlayerStore::SetMediaPlayerPriority(const UMediaPlayer* InM
 	MediaPlayerPriorities.Add(InMediaPlayer, InPriority);
 }
 
-TOptional<int32> FMovieSceneMediaPlayerStore::GetMediaPlayerPriority(const UMediaPlayer* InMediaPlayer) const
+TOptional<FMovieSceneMediaPlayerPriority> FMovieSceneMediaPlayerStore::GetMediaPlayerPriority(const UMediaPlayer* InMediaPlayer) const
 {
 	if (InMediaPlayer)
 	{
-		if (const int32* Priority = MediaPlayerPriorities.Find(InMediaPlayer))
+		if (const FMovieSceneMediaPlayerPriority* Priority = MediaPlayerPriorities.Find(InMediaPlayer))
 		{
 			return *Priority;
 		}
 	}
-	return TOptional<int32>();
+	return TOptional<FMovieSceneMediaPlayerPriority>();
 }
 
 void FMovieSceneMediaPlayerStore::CloseMediaPlayer(UMediaPlayer* InMediaPlayer, bool bInCleanUpBeforeDestroy)
@@ -96,6 +96,9 @@ void FMovieSceneMediaPlayerStore::CloseRemainingPlayers()
 	for (const TPair<FObjectKey, UMediaPlayer*>& MediaPlayerEntry : MediaPlayers)
 	{
 		CloseMediaPlayer(MediaPlayerEntry.Value);
+		
+		// Clean up associated auxiliary entry for this player.
+		MediaPlayerPriorities.Remove(MediaPlayerEntry.Value);
 	}
 	MediaPlayers.Reset();
 }

@@ -809,6 +809,18 @@ void FMovieSceneMediaSectionTemplate::Initialize(const FMovieSceneEvaluationOper
 		FMovieSceneMediaPlaybackParams PlaybackParams = UE::MediaSectionBaseMediaUtils::MakePlaybackParams(Context, Params, MediaSection);
 
 		SectionData->Setup(MediaPlayerStore, MediaSection, Params.MediaPlayer, MediaPlayerProxy, ProxyLayerIndex, ProxyTextureIndex, PlaybackParams);
+
+		// Assign the media player priority to resolve overlapping access to a common media texture.
+		if (MediaPlayerStore && SectionData->GetMediaPlayer())
+		{
+			FMovieSceneMediaPlayerPriority PlayerPriority;
+			// The proxy layer index is the "row index" of the media section, which can be used to determine priority.
+			PlayerPriority.Priority = ProxyLayerIndex;
+			// For the "top-left" priority evaluation, we need the section start (leftmost boundary).
+			PlayerPriority.SectionStartFrame = Params.SectionStartFrame;
+			
+			MediaPlayerStore->SetMediaPlayerPriority(SectionData->GetMediaPlayer(), PlayerPriority);
+		}
 	}
 
 	if (!ensure(SectionData != nullptr))
@@ -876,13 +888,12 @@ void FMovieSceneMediaSectionTemplate::Initialize(const FMovieSceneEvaluationOper
 
 			if (const TSharedPtr<FMovieSceneMediaPlayerStore> MediaPlayerStore = FMovieSceneMediaPlayerStoreContainer::GetOrAdd(PersistentData).GetMediaPlayerStore())
 			{
-				// All players managed by a media data section will have an associated priority (derived from the media section's row index)
-				// that we can use to resolve which player should be used for that media texture. We compare the current player, i.e.
-				// the one currently assigned to the texture, with the new one from this section.
-				// Currently, since the priority is the row index, we want the lowest row index (i.e. top most in the sequencer)
-				// to be used. This corresponds to the "lower" priority value winning.
-				TOptional<int32> CurrentPriority = MediaPlayerStore->GetMediaPlayerPriority(Params.MediaTexture->GetMediaPlayer());
-				TOptional<int32> NewPriority = MediaPlayerStore->GetMediaPlayerPriority(MediaPlayer);
+				// Resolving concurrent media texture access using the associated media player priorities.
+				// We compare the current player, i.e. the one currently assigned to the media texture, with the new one from this section.
+				TOptional<FMovieSceneMediaPlayerPriority> CurrentPriority = MediaPlayerStore->GetMediaPlayerPriority(Params.MediaTexture->GetMediaPlayer());
+				TOptional<FMovieSceneMediaPlayerPriority> NewPriority = MediaPlayerStore->GetMediaPlayerPriority(MediaPlayer);
+
+				// Current rule is that the top-left most player gets the texture.
 				if (CurrentPriority.IsSet() && NewPriority.IsSet() && NewPriority.GetValue() > CurrentPriority.GetValue())
 				{
 					bCanUsePlayer = false;
