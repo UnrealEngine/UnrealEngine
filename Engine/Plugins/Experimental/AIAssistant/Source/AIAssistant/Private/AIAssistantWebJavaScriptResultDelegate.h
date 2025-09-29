@@ -80,6 +80,9 @@ public:
 	// ResultHandler and "{1}" which should be truthy if the result is an error, falsey otherwise.
 	FString FormatJavaScriptHandler(const FString& HandlerId) const;
 
+	// Get the name of the delegate.
+	const FString& GetName() const;
+
 protected:
 	// Handle the result of an execution.
 	// HandlerId is the unique ID of the execution, ResultJson is the result of the execution or
@@ -106,6 +109,9 @@ private:
 	void TryCompletePendingPromise(FResultHandlerContext&& ResultContext);
 
 private:
+	// Name of the delegate that is lazily initialized to avoid exposing this as a UObject
+	// property.
+	mutable FString Name;
 	UE::FMutex ResultHandlersByIdLock;  // Guards ResultHandlersById
 	TMap<FString, TSharedPtr<FResultHandler>> ResultHandlersById;
 	TOptional<UE::AIAssistant::FScopedWebJavaScriptDelegateBinder>
@@ -118,8 +124,8 @@ private:
 	static FString CreateHandlerId();
 
 public:
-	// Name of this object when registered with the JavaScript binder.
-	static const FString Name;
+	// Base name of this object when registered with the JavaScript binder.
+	static const FString BaseName;
 	// JSON result when a promise / future is canceled.
 	static const FString CanceledError;
 };

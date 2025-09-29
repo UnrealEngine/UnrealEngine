@@ -8,7 +8,7 @@
 // Name of this object when registered with the JavaScript binder.
 // NOTE: This is lower case as FCEFJSScripting::GetBindingName() will silently change the name
 // to lower case if FCEFJSScripting::bJSBindingToLoweringEnabled is true (the default).
-const FString UAIAssistantWebJavaScriptResultDelegate::Name(TEXT("aiassistantresultdelegate"));
+const FString UAIAssistantWebJavaScriptResultDelegate::BaseName(TEXT("aiassistantresultdelegate"));
 // Result set when a promise is canceled.
 const FString UAIAssistantWebJavaScriptResultDelegate::CanceledError(
 	TEXT(R"json("canceled")json"));
@@ -17,7 +17,7 @@ void UAIAssistantWebJavaScriptResultDelegate::Bind(
 	UE::AIAssistant::IWebJavaScriptDelegateBinder& WebJavaScriptDelegateBinder)
 {
 	ScopedWebJavaScriptDelegateBinder.Emplace(
-		WebJavaScriptDelegateBinder, Name, this, true /* bIsPermanent */);
+		WebJavaScriptDelegateBinder, GetName(), this, true /* bIsPermanent */);
 }
 
 void UAIAssistantWebJavaScriptResultDelegate::Unbind()
@@ -28,7 +28,7 @@ void UAIAssistantWebJavaScriptResultDelegate::Unbind()
 
 FString UAIAssistantWebJavaScriptResultDelegate::CreateHandlerId()
 {
-	return FGuid::NewGuid().ToString();
+	return FGuid::NewGuid().ToString(EGuidFormats::DigitsLower);
 }
 
 void UAIAssistantWebJavaScriptResultDelegate::RegisterResultHandlerWithId(
@@ -83,10 +83,21 @@ FString UAIAssistantWebJavaScriptResultDelegate::FormatJavaScriptHandler(const F
 {
 	return FString::Printf(
 		TEXT(R"js(window.ue.%s.%s("%s", JSON.stringify({0}), {1});)js"),
-		*Name,
+		*GetName(),
 		*GET_FUNCTION_NAME_CHECKED(
 			UAIAssistantWebJavaScriptResultDelegate, HandleResult).ToString().ToLower(),
 		*HandlerId);
+}
+
+const FString& UAIAssistantWebJavaScriptResultDelegate::GetName() const
+{
+	if (Name.IsEmpty())
+	{
+		Name = FString::Printf(
+			TEXT("%s_%s"), *BaseName,
+			*FGuid::NewGuid().ToString(EGuidFormats::DigitsLower));
+	}
+	return Name;
 }
 
 void UAIAssistantWebJavaScriptResultDelegate::BeginDestroy()

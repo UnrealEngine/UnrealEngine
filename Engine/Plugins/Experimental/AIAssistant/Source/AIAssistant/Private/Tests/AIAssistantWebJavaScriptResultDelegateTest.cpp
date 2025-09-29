@@ -18,6 +18,33 @@
 using namespace UE::AIAssistant;
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebJavaScriptResultDelegateTestGetName,
+	"AI.Assistant.WebJavaScriptResultDelegate.GetName",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebJavaScriptResultDelegateTestGetName::RunTest(
+	const FString& UnusedParameters)
+{
+	TStrongObjectPtr<UAIAssistantWebJavaScriptResultDelegate> ResultDelegate(
+		NewObject<UAIAssistantWebJavaScriptResultDelegate>());
+	FString Name = ResultDelegate->GetName();
+	(void)TestEqual(
+		TEXT("NameStartsWithBaseName"),
+		Name.Left(UAIAssistantWebJavaScriptResultDelegate::BaseName.Len()),
+		UAIAssistantWebJavaScriptResultDelegate::BaseName);
+	(void)TestNotEqual(
+		TEXT("NameHasUniqueTail"),
+		Name.Right(
+			Name.Len() -
+			Name.Left(UAIAssistantWebJavaScriptResultDelegate::BaseName.Len()).Len()),
+		TEXT(""));
+
+	const FString& AnotherName = ResultDelegate->GetName();
+	(void)TestEqual(TEXT("NameDoesNotChange"), Name, AnotherName);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebJavaScriptResultDelegateTestBindUnbind,
 	"AI.Assistant.WebJavaScriptResultDelegate.BindUnbind",
 	AIAssistantTest::Flags);
@@ -174,10 +201,12 @@ bool FAIAssistantWebJavaScriptResultDelegateTestFormatJavaScriptHandler::RunTest
 	FString HandlerId = TEXT("fake_handler_id");
 	(void)TestEqual(
 		TEXT("JavaScript"),
-		TEXT(
-			R"js(window.ue.aiassistantresultdelegate.handleresult)js"
-			R"js(("fake_handler_id", JSON.stringify({0}), {1});)js"),
-		ResultDelegate->FormatJavaScriptHandler(HandlerId));
+		ResultDelegate->FormatJavaScriptHandler(HandlerId),
+		FString::Printf(
+			TEXT(
+				R"js(window.ue.%s.handleresult)js"
+				R"js(("fake_handler_id", JSON.stringify({0}), {1});)js"),
+			*ResultDelegate->GetName()));
 	return true;
 }
 
