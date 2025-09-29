@@ -17,7 +17,7 @@ struct VRestValue
 	VRestValue(const VRestValue&) = default;
 	VRestValue& operator=(const VRestValue&) = default;
 
-	explicit VRestValue(uint16 SplitDepth)
+	explicit constexpr VRestValue(uint16 SplitDepth)
 	{
 		Reset(SplitDepth);
 	}
@@ -27,7 +27,7 @@ struct VRestValue
 	{
 	}
 
-	void Reset(uint16 SplitDepth)
+	constexpr void Reset(uint16 SplitDepth)
 	{
 		SetNonCellNorPlaceholder(VValue::Root(SplitDepth));
 	}
@@ -52,7 +52,7 @@ struct VRestValue
 
 	void SetTrailed(FAllocationContext, VValue);
 
-	void SetNonCellNorPlaceholder(VValue NewValue)
+	constexpr void SetNonCellNorPlaceholder(VValue NewValue)
 	{
 		Value.SetNonCellNorPlaceholder(NewValue);
 	}

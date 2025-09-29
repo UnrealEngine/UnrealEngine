@@ -154,7 +154,7 @@ struct TWriteBarrier
 	void SetTrailed(FAllocationContext, TValue);
 
 	template <typename TResult = void>
-	std::enable_if_t<bIsVValue, TResult> SetNonCellNorPlaceholder(VValue NewValue)
+	constexpr std::enable_if_t<bIsVValue, TResult> SetNonCellNorPlaceholder(VValue NewValue)
 	{
 		checkSlow(!NewValue.IsCell());
 		checkSlow(!NewValue.IsPlaceholder());
