@@ -47,6 +47,9 @@ void UCineAssemblySchema::PostDuplicate(bool bDuplicateForPIE)
 	if (!bDuplicateForPIE)
 	{
 		SchemaGuid = FGuid::NewGuid();
+
+		// Change the name property to match the actual name of the duplicated asset
+		SchemaName = this->GetName();
 	}
 }
 
