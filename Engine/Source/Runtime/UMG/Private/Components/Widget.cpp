@@ -1054,6 +1054,12 @@ TSharedRef<SWidget> UWidget::TakeWidget_Private(ConstructMethodType ConstructMet
 						// If the Widget is the same of null, we do nothing 
 						if (SafeComponentWidget != PublicWidget)
 						{
+#if WITH_EDITOR
+							if (IsDesignTime())
+							{
+								SafeComponentWidget->SetVisibility(EVisibility::Visible);
+							}
+#endif						
 							ComponentWrapperWidget = SafeComponentWidget;
 							PublicWidget = SafeComponentWidget;
 						}
