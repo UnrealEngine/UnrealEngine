@@ -98,6 +98,12 @@ bool FInstancedStructFilter::IsStructAllowed(const FStructViewerInitializationOp
 		return bAllowUserDefinedStructs;
 	}
 
+	static const FName NAME_HiddenMetaTag = "Hidden";
+	if (InStruct->HasMetaData(NAME_HiddenMetaTag))
+	{
+		return false;
+	}
+
 	if (InStruct == BaseStruct)
 	{
 		return bAllowBaseStruct;
@@ -105,12 +111,6 @@ bool FInstancedStructFilter::IsStructAllowed(const FStructViewerInitializationOp
 
 	// If we have a base struct, make sure the candidate struct is a child
 	if (BaseStruct.IsValid() && !InStruct->IsChildOf(BaseStruct.Get()))
-	{
-		return false;
-	}
-
-	static const FName NAME_HiddenMetaTag = "Hidden";
-	if (InStruct->HasMetaData(NAME_HiddenMetaTag))
 	{
 		return false;
 	}
