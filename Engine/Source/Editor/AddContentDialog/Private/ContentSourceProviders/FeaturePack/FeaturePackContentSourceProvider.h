@@ -59,5 +59,8 @@ private:
 	/** An array of the available Enterprise content sources. */
 	TArray<TSharedRef<IContentSource>> EnterpiseContentSources;
 
+	/* Are the cached content sources up to date*/
+	mutable bool bAreContentSourcesUpToDate = false;
+
 	FDelegateHandle DirectoryChangedDelegateHandle;
 };
