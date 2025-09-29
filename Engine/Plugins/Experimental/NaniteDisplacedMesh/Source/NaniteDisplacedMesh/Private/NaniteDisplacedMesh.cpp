@@ -886,7 +886,7 @@ FIoHash UNaniteDisplacedMesh::CreateDerivedDataKeyHash(const ITargetPlatform* Ta
 
 	FMemoryHasherBlake3 Writer;
 
-	FGuid DisplacedMeshVersionGuid(0x9725551B, 0xF79443C1, 0x84F3ED2D, 0xD65499BA);
+	FGuid DisplacedMeshVersionGuid(0x30E6E166, 0xB41F49F7, 0xBD245D08, 0x62B124DB);
 	Writer << DisplacedMeshVersionGuid;
 
 	FGuid NaniteVersionGuid = FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().NANITE_DERIVEDDATA_VER);
