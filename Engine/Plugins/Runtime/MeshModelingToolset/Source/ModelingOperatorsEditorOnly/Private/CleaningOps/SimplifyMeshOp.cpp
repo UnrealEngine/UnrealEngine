@@ -36,11 +36,14 @@ void ComputeSimplify(FDynamicMesh3* TargetMesh, const bool bReproject,
 					 EEdgeRefineFlags MaterialBoundaryConstraint,
 					 bool bPreserveSharpEdges, bool bAllowSeamCollapse, bool bPreventNormalFlips, bool bPreventTinyTriangles,
 					 const ESimplifyTargetType TargetMode,
-					 const float TargetPercentage, const int TargetCount, const float TargetEdgeLength,
+					 const float TargetPercentage, const int TargetCount, const float TargetEdgeLength, const float TargetQuadricError,
 					 const float AngleThreshold,
 	                 typename SimplificationType::ESimplificationCollapseModes CollapseMode,
 					 bool bUseQuadricMemory,
-					 float GeometricTolerance )
+					 float GeometricTolerance,
+	TFunction<double(const FDynamicMesh3&, int VertexA, int VertexB)> CustomGeometricErrorScaleF,
+	TFunction<double(const FDynamicMesh3&, int VertexA, int VertexB)> CustomQuadricErrorScaleF,
+	TFunction<double(const FDynamicMesh3&, int VertexA, int VertexB)> CustomEdgeLengthScaleF)
 {
 	SimplificationType Reducer(TargetMesh);
 
@@ -52,6 +55,10 @@ void ComputeSimplify(FDynamicMesh3* TargetMesh, const bool bReproject,
 
 	Reducer.bAllowSeamCollapse = bAllowSeamCollapse;
 	Reducer.bRetainQuadricMemory = bUseQuadricMemory;
+
+	Reducer.CustomGeometricErrorScaleF = CustomGeometricErrorScaleF;
+	Reducer.CustomQuadricErrorScaleF = CustomQuadricErrorScaleF;
+	Reducer.CustomEdgeLengthScaleF = CustomEdgeLengthScaleF;
 
 	if (bAllowSeamCollapse)
 	{
@@ -126,6 +133,10 @@ void ComputeSimplify(FDynamicMesh3* TargetMesh, const bool bReproject,
 	else if (TargetMode == ESimplifyTargetType::MinimalPlanar)
 	{
 		Reducer.SimplifyToMinimalPlanar(AngleThreshold);
+	}
+	else if (TargetMode == ESimplifyTargetType::QuadricError)
+	{
+		Reducer.SimplifyToMaxError(TargetQuadricError);
 	}
 }
 
@@ -237,9 +248,12 @@ void FSimplifyMeshOp::CalculateResult(FProgressCancel* Progress)
 											GroupBoundaryConstraint,
 											MaterialBoundaryConstraint,
 											bPreserveSharpEdges, bAllowSeamCollapse, bPreventNormalFlips, bPreventTinyTriangles,
-											TargetMode, TargetPercentage, TargetCount, TargetEdgeLength, MinimalPlanarAngleThresh,
+											TargetMode, TargetPercentage, TargetCount, TargetEdgeLength, TargetQuadricError, MinimalPlanarAngleThresh,
 											FQEMSimplification::ESimplificationCollapseModes::MinimalQuadricPositionError, bUseQuadricMemory, 
-											UseGeometricTolerance);
+											UseGeometricTolerance,
+											CustomGeometricErrorScaleF,
+											CustomQuadricErrorScaleF,
+											CustomEdgeLengthScaleF);
 	}
 	else if (SimplifierType == ESimplifyType::Attribute)
 	{
@@ -254,9 +268,12 @@ void FSimplifyMeshOp::CalculateResult(FProgressCancel* Progress)
 													GroupBoundaryConstraint,
 													MaterialBoundaryConstraint,
 													bPreserveSharpEdges, bAllowSeamCollapse, bPreventNormalFlips, bPreventTinyTriangles,
-													TargetMode, TargetPercentage, TargetCount, TargetEdgeLength, MinimalPlanarAngleThresh,
+													TargetMode, TargetPercentage, TargetCount, TargetEdgeLength, TargetQuadricError, MinimalPlanarAngleThresh,
 													FAttrMeshSimplification::ESimplificationCollapseModes::MinimalQuadricPositionError, bUseQuadricMemory,
-													UseGeometricTolerance);
+													UseGeometricTolerance,
+													CustomGeometricErrorScaleF,
+													CustomQuadricErrorScaleF,
+													CustomEdgeLengthScaleF);
 	}
 	else if (SimplifierType == ESimplifyType::MinimalPlanar)
 	{
@@ -271,9 +288,12 @@ void FSimplifyMeshOp::CalculateResult(FProgressCancel* Progress)
 			GroupBoundaryConstraint,
 			MaterialBoundaryConstraint,
 			bPreserveSharpEdges, bAllowSeamCollapse, bPreventNormalFlips, bPreventTinyTriangles,
-			ESimplifyTargetType::MinimalPlanar, TargetPercentage, TargetCount, TargetEdgeLength, MinimalPlanarAngleThresh,
+			ESimplifyTargetType::MinimalPlanar, TargetPercentage, TargetCount, TargetEdgeLength, TargetQuadricError, MinimalPlanarAngleThresh,
 			FQEMSimplification::ESimplificationCollapseModes::MinimalQuadricPositionError, bUseQuadricMemory,
-			UseGeometricTolerance);
+			UseGeometricTolerance,
+			CustomGeometricErrorScaleF,
+			CustomQuadricErrorScaleF,
+			CustomEdgeLengthScaleF);
 	}
 	else if (SimplifierType == ESimplifyType::MinimalExistingVertex)
 	{
@@ -284,9 +304,12 @@ void FSimplifyMeshOp::CalculateResult(FProgressCancel* Progress)
 			GroupBoundaryConstraint,
 			MaterialBoundaryConstraint,
 			bPreserveSharpEdges, bAllowSeamCollapse, bPreventNormalFlips, bPreventTinyTriangles,
-			TargetMode, TargetPercentage, TargetCount, TargetEdgeLength, MinimalPlanarAngleThresh, 
+			TargetMode, TargetPercentage, TargetCount, TargetEdgeLength, TargetQuadricError, MinimalPlanarAngleThresh,
 			FQEMSimplification::ESimplificationCollapseModes::MinimalExistingVertexError, bUseQuadricMemory,
-			UseGeometricTolerance);
+			UseGeometricTolerance,
+			CustomGeometricErrorScaleF,
+			CustomQuadricErrorScaleF,
+			CustomEdgeLengthScaleF);
 	}
 	else if (SimplifierType == ESimplifyType::MinimalPolygroup)
 	{
@@ -306,6 +329,7 @@ void FSimplifyMeshOp::CalculateResult(FProgressCancel* Progress)
 		MeshClusterSimplify::FSimplifyOptions SimplifyOptions;
 		SimplifyOptions.TargetEdgeLength = TargetEdgeLength;
 		SimplifyOptions.FixBoundaryAngleTolerance = BoundaryEdgeAngleTolerance;
+		SimplifyOptions.OptionalTargetEdgeLengthScale = ClusterTargetEdgeLengthScaleF;
 
 		auto RefineFlagsToConstraintLevel = [](EEdgeRefineFlags Flags)
 		{

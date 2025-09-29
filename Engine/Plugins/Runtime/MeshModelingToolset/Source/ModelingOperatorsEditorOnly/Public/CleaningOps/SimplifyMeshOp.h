@@ -31,6 +31,9 @@ enum class ESimplifyTargetType : uint8
 	/** Target edge length */
 	EdgeLength = 3 UMETA(DisplayName = "Edge Length"),
 
+	/** Quadric error threshold */
+	QuadricError = 5 UMETA(DisplayName = "Quadric Error"),
+
 	/** Apply all allowable edge collapses that do not change the shape */
 	MinimalPlanar = 4 UMETA(Hidden)
 };
@@ -79,6 +82,7 @@ public:
 	ESimplifyType SimplifierType;
 	int TargetPercentage, TargetCount;
 	float TargetEdgeLength;
+	float TargetQuadricError;
 	bool bDiscardAttributes, bReproject, bPreventNormalFlips, bPreserveSharpEdges, bAllowSeamCollapse, bPreventTinyTriangles;
 	// When true, result will have attributes object regardless of whether attributes 
 	// were discarded or present initially.
@@ -95,6 +99,14 @@ public:
 
 	bool bGeometricDeviationConstraint = false;
 	float GeometricTolerance = 0.0f;
+
+	// QEM simplifier custom scales to apply to *measured* errors and edge lengths. Note this is in effect the inverse of scaling the tolerances / target lengths.
+	TFunction<double(const FDynamicMesh3&, int VertexA, int VertexB)> CustomGeometricErrorScaleF;
+	TFunction<double(const FDynamicMesh3&, int VertexA, int VertexB)> CustomQuadricErrorScaleF;
+	TFunction<double(const FDynamicMesh3&, int VertexA, int VertexB)> CustomEdgeLengthScaleF;
+
+	// Cluster simplifier custom scales apply to the *target* edge lengths, and so is conceptually the inverse of the above scales.
+	TFunction<double(int32)> ClusterTargetEdgeLengthScaleF = nullptr;
 
 	// stored for the UEStandard path
 	TSharedPtr<FMeshDescription, ESPMode::ThreadSafe> OriginalMeshDescription;
