@@ -33,10 +33,8 @@ namespace UE::Editor::DataStorage::QueryStack
 		return Revision;
 	}
 
-	void FRowOrderInversionNode::Update()
+	void FRowOrderInversionNode::Update(FTimespan AllottedTime)
 	{
-		Parent->Update();
-
 		RevisionId LocalParentRevision = Parent->GetRevision();
 		if (bIsEnabled)
 		{
@@ -57,6 +55,11 @@ namespace UE::Editor::DataStorage::QueryStack
 				bRequiresSync = true;
 			}
 		}
+	}
+
+	void FRowOrderInversionNode::VisitParents(ParentListCallback Callback)
+	{
+		Callback(Parent);
 	}
 
 	FRowHandleArrayView FRowOrderInversionNode::GetRows() const

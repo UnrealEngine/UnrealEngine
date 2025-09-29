@@ -17,15 +17,18 @@ namespace UE::Editor::DataStorage::QueryStack
 		return ParentRevision;
 	}
 
-	void FRowHandleSortNode::Update()
+	void FRowHandleSortNode::Update(FTimespan AllottedTime)
 	{
-		Parent->Update();
-
 		if (Parent->GetRevision() != ParentRevision)
 		{
 			Parent->GetMutableRows().Sort();
 			ParentRevision = Parent->GetRevision();
 		}
+	}
+
+	void FRowHandleSortNode::VisitParents(ParentListCallback Callback)
+	{
+		Callback(Parent);
 	}
 
 	FRowHandleArrayView FRowHandleSortNode::GetRows() const

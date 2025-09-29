@@ -24,9 +24,8 @@ namespace UE::Editor::DataStorage
 		return Revision;
 	}
 
-	void FHierarchyRowNode::Update()
+	void FHierarchyRowNode::Update(FTimespan AllottedTime)
 	{
-		TopLevelRows->Update();
 		switch (SyncFlags)
 		{
 			case ESyncFlags::ParentRevisionDifferent:
@@ -67,6 +66,11 @@ namespace UE::Editor::DataStorage
 				// Do nothing
 			}
 		}
+	}
+
+	void FHierarchyRowNode::VisitParents(ParentListCallback Callback)
+	{
+		Callback(TopLevelRows);
 	}
 
 	FRowHandleArrayView FHierarchyRowNode::GetRows() const

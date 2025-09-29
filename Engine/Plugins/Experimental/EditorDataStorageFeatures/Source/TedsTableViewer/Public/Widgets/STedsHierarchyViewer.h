@@ -7,6 +7,7 @@
 #include "TedsRowFilterNode.h"
 #include "TedsTableViewerModel.h"
 #include "TedsQueryStackInterfaces.h"
+#include "TedsQueryStackExecutor.h"
 #include "Templates/Function.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "Widgets/SCompoundWidget.h"
@@ -163,6 +164,9 @@ namespace UE::Editor::DataStorage
 
 		// A specialized query stack node to only contain the top level rows present in the actual query stack we are using.
 		TSharedPtr<QueryStack::IRowNode> TopLevelRowsNode;
+
+		// The executor used to update the hierarchy stack.
+		QueryStack::FExplicitUpdateExecutor QueryStackExecutor;
 		
 		// The cached list of top level rows
 		TArray<TableViewerItemPtr> TopLevelRows;

@@ -6,6 +6,7 @@
 #include "Delegates/Delegate.h"
 #include "DataStorage/Handles.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "TedsQueryStackExecutor.h"
 #include "TedsQueryStackInterfaces.h"
 #include "Templates/SharedPointer.h"
 #include "TypedElementUITypes.h"
@@ -108,6 +109,9 @@ namespace UE::Editor::DataStorage
 
 		// The row query stack used to supply the rows to display
 		TSharedPtr<QueryStack::IRowNode> RowQueryStack;
+
+		// The executor used to update the RowQueryStack.
+		QueryStack::FExplicitUpdateExecutor QueryStackExecutor;
 
 		// Row node used to sort the rows in the query stack.
 		TSharedPtr<QueryStack::FRowSortNode> RowPrimarySortingNode;

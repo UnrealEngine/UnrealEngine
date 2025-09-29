@@ -78,29 +78,21 @@ namespace UE::Editor::DataStorage::QueryStack
 		return Revision;
 	}
 
-	void FRowMonitorNode::Update()
+	void FRowMonitorNode::Update(FTimespan AllottedTime)
 	{
-		if (QueryNode)
+		if (QueryNode && QueryNode->GetRevision() != QueryRevision)
 		{
-			QueryNode->Update();
-			if (QueryNode->GetRevision() != QueryRevision)
-			{
-				UpdateColumnsFromQuery();
-				UpdateMonitoredColumns();
-				Revision++;
-			}
+			UpdateColumnsFromQuery();
+			UpdateMonitoredColumns();
+			Revision++;
 		}
 		
 		bool MergeChanges = true;
-		if (ParentNode)
+		if (ParentNode && ParentNode->GetRevision() != ParentRevision)
 		{
-			ParentNode->Update();
-			if (ParentNode->GetRevision() != ParentRevision)
-			{
-				ParentRevision = ParentNode->GetRevision();
-				Revision++;
-				MergeChanges = false;
-			}
+			ParentRevision = ParentNode->GetRevision();
+			Revision++;
+			MergeChanges = false;
 		}
 		
 		if (MergeChanges && (!AddedRows.IsEmpty() || !RemovedRows.IsEmpty()))
@@ -113,9 +105,12 @@ namespace UE::Editor::DataStorage::QueryStack
 
 			ResolveRemovedRows();
 
-			FRowHandleArray& TargetRows = ParentNode->GetMutableRows();
-			TargetRows.SortedMerge(AddedRows);
-			TargetRows.Remove(RemovedRows.GetRows());
+			if (ParentNode)
+			{
+				FRowHandleArray& TargetRows = ParentNode->GetMutableRows();
+				TargetRows.SortedMerge(AddedRows);
+				TargetRows.Remove(RemovedRows.GetRows());
+			}
 
 			if (!AddedRows.IsEmpty())
 			{
@@ -131,6 +126,18 @@ namespace UE::Editor::DataStorage::QueryStack
 			RemovedRows.Empty();
 			
 			Revision++;
+		}
+	}
+
+	void FRowMonitorNode::VisitParents(ParentListCallback Callback)
+	{
+		if (QueryNode)
+		{
+			Callback(QueryNode);
+		}
+		if (ParentNode)
+		{
+			Callback(ParentNode);
 		}
 	}
 
@@ -223,6 +230,10 @@ namespace UE::Editor::DataStorage::QueryStack
 				QueryRevision = 0;
 			}
 		}
+		else
+		{
+			QueryRevision = QueryNode->GetRevision();
+		}
 	}
 
 	void FRowMonitorNode::UpdateMonitoredColumns()
@@ -307,36 +318,39 @@ namespace UE::Editor::DataStorage::QueryStack
 
 	void FRowMonitorNode::ResolveRemovedRows()
 	{
-		// OnRemove observers are fired when any column from our conditions are removed from the row, however this doesn't necessarily mean
-		// that the row should be removed as it could still be matching the query. For instance, if the Conditions are (ColumnA || ColumnB), the row
-		// contains both columns and only ColumnB is removed the row still matches the original query and shouldn't be removed from the parent node.
-		const FQueryDescription& Query = Storage.GetQueryDescription(QueryNode->GetQuery());
-
-		// RemovedRows is guaranteed to be sorted when this function is called, but we'll add a sanity check to sort it anyways in case that changes
-		if (!RemovedRows.IsSorted())
+		if (QueryNode)
 		{
-			RemovedRows.Sort();
-		}
+			// OnRemove observers are fired when any column from our conditions are removed from the row, however this doesn't necessarily mean
+			// that the row should be removed as it could still be matching the query. For instance, if the Conditions are (ColumnA || ColumnB), the row
+			// contains both columns and only ColumnB is removed the row still matches the original query and shouldn't be removed from the parent node.
+			const FQueryDescription& Query = Storage.GetQueryDescription(QueryNode->GetQuery());
 
-		// We don't currently have a way to detect if a row matches a query using the old syntax, so this logic only applies to the FConditions
-		// based syntax. Which means that you could get an incorrect output if you use this node with a complex .Where() syntax.
-		if (const Queries::FConditions* Conditions = Query.Conditions.GetPtrOrNull())
-		{
-			FRowHandleArray RowsToNotRemove;
-			RowsToNotRemove.Reserve(RemovedRows.Num());
-			
-			for (RowHandle Row : RemovedRows.GetRows())
+			// RemovedRows is guaranteed to be sorted when this function is called, but we'll add a sanity check to sort it anyways in case that changes
+			if (!RemovedRows.IsSorted())
 			{
-				// If the row still matches the conditions, don't remove it.
-				if (Storage.MatchesColumns(Row, *Conditions))
-				{
-					// Since RemovedRows is sorted, iterating through it and adding rows keep that property
-					static constexpr FRowHandleArrayView::EFlags Flags(FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique );
-					RowsToNotRemove.Add(Row, Flags);
-				}
+				RemovedRows.Sort();
 			}
-			
-			RemovedRows.Remove(RowsToNotRemove.GetRows());
+
+			// We don't currently have a way to detect if a row matches a query using the old syntax, so this logic only applies to the FConditions
+			// based syntax. Which means that you could get an incorrect output if you use this node with a complex .Where() syntax.
+			if (const Queries::FConditions* Conditions = Query.Conditions.GetPtrOrNull())
+			{
+				FRowHandleArray RowsToNotRemove;
+				RowsToNotRemove.Reserve(RemovedRows.Num());
+
+				for (RowHandle Row : RemovedRows.GetRows())
+				{
+					// If the row still matches the conditions, don't remove it.
+					if (Storage.MatchesColumns(Row, *Conditions))
+					{
+						// Since RemovedRows is sorted, iterating through it and adding rows keep that property
+						static constexpr FRowHandleArrayView::EFlags Flags(FRowHandleArrayView::EFlags::IsSorted | FRowHandleArrayView::EFlags::IsUnique);
+						RowsToNotRemove.Add(Row, Flags);
+					}
+				}
+
+				RemovedRows.Remove(RowsToNotRemove.GetRows());
+			}
 		}
 	}
 } // namespace UE::Editor::DataStorage::QueryStack

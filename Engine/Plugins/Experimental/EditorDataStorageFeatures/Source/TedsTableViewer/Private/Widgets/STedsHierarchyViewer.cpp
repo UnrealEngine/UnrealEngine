@@ -54,6 +54,9 @@ namespace UE::Editor::DataStorage
 		
 		TopLevelRowsNode = MakeShared<QueryStack::FTopLevelRowsNode>(Model->GetDataStorageInterface(), HierarchyInterface, Model->GetRowNode());
 		
+		static int InstanceCounter = 0;
+		QueryStackExecutor = QueryStack::FExplicitUpdateExecutor(FName("HierarchyViewer", InstanceCounter++), TopLevelRowsNode);
+		
 		HeaderRowWidget = SNew( SHeaderRow )
 							.CanSelectGeneratedColumn(true);
 		
@@ -90,10 +93,9 @@ namespace UE::Editor::DataStorage
 	{
 		TopLevelRows.Empty();
 
-		// The current logic relies on the query stack to invalidate and cause a model refresh when the hierarchy changes since we don't have a
-		// generic way of detecting hierarchy changes. If the model isn't refreshed on hierarchy change the top level rows will still use the old
-		// hierarchy
-		TopLevelRowsNode->Update();
+		// Includes a generic way of detecting hierarchy changes. If the model isn't refreshed on hierarchy change the top level rows will still use the old
+		// hierarchy, so the explicit update is needed.
+		QueryStackExecutor.Update();
 		
 		FRowHandleArrayView Rows(TopLevelRowsNode->GetRows());
 

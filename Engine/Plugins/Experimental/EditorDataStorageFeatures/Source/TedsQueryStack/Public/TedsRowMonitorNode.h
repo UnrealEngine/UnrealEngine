@@ -40,7 +40,7 @@ namespace UE::Editor::DataStorage::QueryStack
 		TEDSQUERYSTACK_API virtual ~FRowMonitorNode() override;
 
 		TEDSQUERYSTACK_API virtual RevisionId GetRevision() const override;
-		TEDSQUERYSTACK_API virtual void Update() override;
+		TEDSQUERYSTACK_API virtual void VisitParents(ParentListCallback Callback) override;
 		TEDSQUERYSTACK_API virtual FRowHandleArrayView GetRows() const override;
 		TEDSQUERYSTACK_API virtual FRowHandleArray& GetMutableRows() override;
 
@@ -53,6 +53,10 @@ namespace UE::Editor::DataStorage::QueryStack
 
 		// Event that is called during Update() to allow systems to respond to monitored rows being removed
 		TEDSQUERYSTACK_API FOnRowsChanged& OnMonitoredRowsRemoved();
+	
+	protected:
+		TEDSQUERYSTACK_API virtual void Update(FTimespan AllottedTime) override;
+	
 	private:
 		void UpdateColumnsFromQuery();
 		void UpdateMonitoredColumns();

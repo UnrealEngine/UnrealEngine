@@ -31,12 +31,11 @@ namespace UE::Editor::DataStorage::QueryStack
 		return Revision;
 	}
 
-	void FQueryMergeNode::Update()
+	void FQueryMergeNode::Update(FTimespan AllottedTime)
 	{
 		bool bRebuild = false;
 		for (FParentInfo& ParentInfo : Parents)
 		{
-			ParentInfo.Parent->Update();
 			RevisionId ParentRevision = ParentInfo.Parent->GetRevision();
 			if (ParentInfo.Revision != ParentRevision)
 			{
@@ -49,6 +48,14 @@ namespace UE::Editor::DataStorage::QueryStack
 		{
 			Rebuild();
 			Revision++;
+		}
+	}
+
+	void FQueryMergeNode::VisitParents(ParentListCallback Callback)
+	{
+		for (const FParentInfo& ParentInfo : Parents)
+		{
+			Callback(ParentInfo.Parent);
 		}
 	}
 

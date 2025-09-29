@@ -176,7 +176,7 @@ namespace UE::Editor::DataStorage::Picker
 					MakeShared<FHierarchyRowNode>(*Storage, ClassHierarchyHandle, BaseClassRowNode, FHierarchyRowNode::ESyncFlags::IncrementWhenDifferent);
 
 				// Do an initial update to populate the node
-				HierarchyNode->Update();
+				QueryStack::FExplicitUpdateExecutor("STypeListContextView Query Stack one-shot", HierarchyNode).Update();
 
 				// If we had a valid query and a valid base class we will take the intersection of the two lists as our final
 				if (bHasValidQuery)

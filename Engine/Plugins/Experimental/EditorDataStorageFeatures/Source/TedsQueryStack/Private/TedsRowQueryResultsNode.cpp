@@ -52,16 +52,19 @@ namespace UE::Editor::DataStorage::QueryStack
 		}
 	}
 
-	void FRowQueryResultsNode::Update()
+	void FRowQueryResultsNode::Update(FTimespan AllottedTime)
 	{
-		QueryNode->Update();
-
 		if (EnumHasAllFlags(SyncFlags, ESyncFlags::RefreshOnUpdate) ||
 			(EnumHasAllFlags(SyncFlags, ESyncFlags::RefreshOnQueryChange) && QueryRevision != QueryNode->GetRevision()))
 		{
 			Refresh();
 			QueryRevision = QueryNode->GetRevision();
 		}
+	}
+
+	void FRowQueryResultsNode::VisitParents(ParentListCallback Callback)
+	{
+		Callback(QueryNode);
 	}
 
 	FRowHandleArrayView FRowQueryResultsNode::GetRows() const

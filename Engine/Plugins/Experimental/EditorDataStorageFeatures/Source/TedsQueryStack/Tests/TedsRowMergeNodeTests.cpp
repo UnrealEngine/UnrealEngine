@@ -2,8 +2,10 @@
 
 #if WITH_TESTS
 
+#include "DataStorage/Features.h"
 #include "TedsRowMergeNode.h"
 #include "TedsRowViewNode.h"
+#include "TedsQueryStackExecutor.h"
 #include "Tests/TestHarnessAdapter.h"
 
 TEST_CASE_NAMED(TEDS_QueryStack_RowMergeNode_Tests, "Editor::DataStorage::QueryStack::FRowMergeNode", "[ApplicationContextMask][EngineFilter]")
@@ -13,11 +15,13 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowMergeNode_Tests, "Editor::DataStorage::QueryS
 
 	SECTION("No parents")
 	{
-		FRowMergeNode Node({}, FRowMergeNode::EMergeApproach::Append);
-		CHECK_EQUALS(TEXT("Revision"), Node.GetRevision(), 0);
-		CHECK_MESSAGE(TEXT("Default for rows is not empty."), Node.GetRows().IsEmpty());
+		TSharedPtr<FRowMergeNode> Node = MakeShared<FRowMergeNode>(TConstArrayView<TSharedPtr<IRowNode>>(), FRowMergeNode::EMergeApproach::Append);
+		CHECK_EQUALS(TEXT("Revision"), Node->GetRevision(), 0);
+		CHECK_MESSAGE(TEXT("Default for rows is not empty."), Node->GetRows().IsEmpty());
 		
-		Node.Update();
+		ICoreProvider& DataStorage = *GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+		FExplicitUpdateExecutor Executor("NoParentsTestExecutor", Node);
+		Executor.Update();
 	}
 
 	SECTION("Append two nodes")

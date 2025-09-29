@@ -24,10 +24,13 @@ namespace UE::Editor::DataStorage::QueryStack
 		TEDSQUERYSTACK_API void Reset();
 
 		TEDSQUERYSTACK_API virtual RevisionId GetRevision() const override;
-		TEDSQUERYSTACK_API virtual void Update() override;
+		TEDSQUERYSTACK_API virtual void VisitParents(ParentListCallback Callback) override;
 		TEDSQUERYSTACK_API virtual FRowHandleArrayView GetRows() const override;
 		TEDSQUERYSTACK_API virtual FRowHandleArray& GetMutableRows() override;
 
+	protected:
+		TEDSQUERYSTACK_API virtual void Update(FTimespan AllottedTime) override;
+	
 	private:
 		FRowHandleArray Rows;
 		TSharedPtr<IRowNode> Parent;

@@ -10,6 +10,7 @@
 #include "Sorting/SortTasks.h"
 #include "TedsRowArrayNode.h"
 #include "TedsRowSortNode.h"
+#include "TedsQueryStackExecutor.h"
 #include "Tests/TestHarnessAdapter.h"
 #include "Templates/SharedPointer.h"
 
@@ -131,16 +132,19 @@ namespace UE::Editor::DataStorage::Testing
 		CHECK_MESSAGE(TEXT("Not all tasks completed in time"), !Tasks.HasRemainingTasks());
 	}
 
-	void UpdateNode(const TSharedPtr<UE::Editor::DataStorage::QueryStack::FRowSortNode>& Node)
+	void UpdateNode(
+		UE::Editor::DataStorage::ICoreProvider& DataStorage, const TSharedPtr<UE::Editor::DataStorage::QueryStack::FRowSortNode>& Node)
 	{
+		using namespace UE::Editor::DataStorage::QueryStack;
+		FExplicitCooperativeExecutor Executor("RowSortNodeTestExecutor", Node);
+		
 		uint64 StartTime = FPlatformTime::Cycles64();
 		do
 		{
-			Node->Update();
+			Executor.Update(FTimespan::FromMilliseconds(10));
 		} while (FTimespan(FPlatformTime::Cycles64() - StartTime) < FTimespan::FromSeconds(5) && Node->IsSorting());
 		CHECK_MESSAGE(TEXT("Sorting didn't complete in time"), !Node->IsSorting());
 	}
-
 
 	bool CompareRows(TConstArrayView<RowHandle> Source, TConstArrayView<RowHandle> Compare)
 	{
@@ -538,7 +542,7 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortNode_Integration_Tests, "Editor:
 			TSharedPtr<FRowArrayNode> ArrayNode = MakeShared<FRowArrayNode>(Array);
 			TSharedPtr<FRowSortNode> SortNode = MakeShared<FRowSortNode>(*Storage, ArrayNode, StringSorter);
 
-			UpdateNode(SortNode);
+			UpdateNode(*Storage, SortNode);
 			
 			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."),
 				CompareRows(SortNode->GetRows(), {0, 1, 3, 4, 6, 8, 9, 11, 14, 16, 17, 13, 7, 12, 15, 10, 5, 2}));
@@ -574,7 +578,7 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortNode_Integration_Tests, "Editor:
 			TSharedPtr<FRowArrayNode> ArrayNode = MakeShared<FRowArrayNode>(Array);
 			TSharedPtr<FRowSortNode> SortNode = MakeShared<FRowSortNode>(*Storage, ArrayNode, NameSorter);
 
-			UpdateNode(SortNode);
+			UpdateNode(*Storage, SortNode);
 			
 			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."),
 				CompareRows(SortNode->GetRows(), { 0, 1, 3, 4, 6, 8, 9, 11, 14, 16, 17, 13, 7, 12, 15, 10, 5, 2 }));
@@ -611,7 +615,7 @@ TEST_CASE_NAMED(TEDS_QueryStack_RowSortNode_SortNode_Integration_Tests, "Editor:
 			TSharedPtr<FRowArrayNode> ArrayNode = MakeShared<FRowArrayNode>(Array);
 			TSharedPtr<FRowSortNode> SortNode = MakeShared<FRowSortNode>(*Storage, ArrayNode, NameSorter);
 
-			UpdateNode(SortNode);
+			UpdateNode(*Storage, SortNode);
 
 			CHECK_MESSAGE(TEXT("Sorted array didn't match expectation."),
 				CompareRows(SortNode->GetRows(), { 13, 7, 12, 15, 0, 1, 3, 4, 6, 8, 9, 11, 14, 16, 17, 10, 5, 2 }));

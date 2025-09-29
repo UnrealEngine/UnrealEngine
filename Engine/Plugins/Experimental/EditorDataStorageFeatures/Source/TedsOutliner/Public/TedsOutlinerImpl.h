@@ -27,6 +27,7 @@ namespace UE::Editor::DataStorage
 		class FRowMergeNode;
 		class FRowFilterNode;
 		class IRowNode;
+		class FExplicitUpdateExecutor;
 	}
 
 	class IUiProvider;
@@ -319,6 +320,9 @@ protected:
 
 	// A map of the row handle -> index in the sort node for lookup
 	TSharedPtr<FRowMapNode> RowSortMapNode;
+
+	// The executor used to update the query stack stack.
+	TUniquePtr<DataStorage::QueryStack::FExplicitUpdateExecutor> QueryStackExecutor;
 
 	// Query to get all child rows
 	DataStorage::QueryHandle ChildRowHandleQuery = DataStorage::InvalidQueryHandle;

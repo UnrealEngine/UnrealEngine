@@ -28,6 +28,9 @@ namespace UE::Editor::DataStorage
 		
 		SetQueryStack(InRowQueryStack);
 
+		static int InstanceCounter = 0;
+		QueryStackExecutor = QueryStack::FExplicitUpdateExecutor(FName("TableViewerModel", InstanceCounter++), RowQueryStack);
+
 		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FTedsTableViewerModel::Tick), 0);
 
 		GenerateColumns();
@@ -85,7 +88,7 @@ namespace UE::Editor::DataStorage
 
 	bool FTedsTableViewerModel::Tick(float DeltaTime)
 	{
-		RowQueryStack->Update();
+		QueryStackExecutor.Update();
 
 		// If the revision ID has changed, refresh to update our rows
 		if(RowQueryStack->GetRevision() != CachedRowQueryStackRevision)

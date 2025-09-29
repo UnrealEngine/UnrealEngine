@@ -26,9 +26,10 @@ namespace UE::Editor::DataStorage::QueryStack
 		virtual FRowHandleArrayView GetRows() const override;
 		virtual FRowHandleArray& GetMutableRows() override;
 		virtual RevisionId GetRevision() const override;
-		virtual void Update() override;
-
+		virtual void VisitParents(ParentListCallback Callback) override;
+		
 	protected:
+		virtual void Update(FTimespan AllottedTime) override;
 		void UpdateRows();
 	protected:
 		RevisionId Revision = 0;

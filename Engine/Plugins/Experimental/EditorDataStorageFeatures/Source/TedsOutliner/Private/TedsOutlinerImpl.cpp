@@ -5,6 +5,7 @@
 #include "SSceneOutliner.h"
 #include "TedsOutlinerColumn.h"
 #include "TedsTableViewerUtils.h"
+#include "TedsQueryStackExecutor.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
@@ -789,7 +790,7 @@ void FTedsOutlinerImpl::RefreshQueries() const
 {
 	InitialRowCollectorNode->Refresh();
 	CombinedRowCollectorNode->Refresh();
-	FinalCombinedRowNode->Update();
+	QueryStackExecutor->Update();
 }
 
 void FTedsOutlinerImpl::RecompileQueries()
@@ -874,6 +875,8 @@ void FTedsOutlinerImpl::RecompileQueries()
 
 	// A custom node to store row handle -> sort index mapping.
 	RowSortMapNode = MakeShared<FRowMapNode>(RowPrimaryInversionNode);
+	static int InstanceCounter = 0;
+	QueryStackExecutor = MakeUnique<QueryStack::FExplicitUpdateExecutor>(FName("TedsOutliner", InstanceCounter++), RowSortMapNode);
 
 	// Our final query to collect rows to populate the Outliner - currently the same as the initial query the user provided
 	FQueryDescription FinalQueryDescription(InitialQueryDescription);
@@ -1141,8 +1144,8 @@ void FTedsOutlinerImpl::Tick()
 		bSelectionDirty = false;
 	}
 
-	// The Sort node is the childmost node in all cases, so updating it causes all the nodes in the stack to update
-	RowSortMapNode->Update();
+	// The Sort node is the child most node in all cases, so updating it causes all the nodes in the stack to update
+	QueryStackExecutor->Update();
 }
 
 bool FTedsOutlinerImpl::IsSorting() const
