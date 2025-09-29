@@ -267,7 +267,7 @@ void StochasticLighting::FContext::Run(const FViewInfo& View, EReflectionsMethod
 		if (!View.bCameraCut && !View.bPrevTransformsReset)
 		{
 			HistoryScreenPositionScaleBias = StochasticLightingViewState.HistoryScreenPositionScaleBias;
-			HistoryUVMinMax = StochasticLightingViewState.HistoryGatherUVMinMax;
+			HistoryUVMinMax = StochasticLightingViewState.HistoryUVMinMax;
 			HistoryGatherUVMinMax = StochasticLightingViewState.HistoryGatherUVMinMax;
 			HistoryBufferSizeAndInvSize = StochasticLightingViewState.HistoryBufferSizeAndInvSize;
 
