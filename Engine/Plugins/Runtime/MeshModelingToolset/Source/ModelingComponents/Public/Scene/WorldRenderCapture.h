@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "UObject/GCObject.h"
 #include "SceneTypes.h"		// FPrimitiveComponentId
 #include "Image/SpatialPhotoSet.h"
 
@@ -9,6 +10,7 @@
 
 class UTextureRenderTarget2D;
 class AActor;
+class UPrimitiveComponent;
 
 namespace UE
 {
@@ -213,7 +215,7 @@ FViewMatrices GetRenderCaptureViewMatrices(const FFrame3d& ViewFrame, double Hor
  * specific viewpoint. Various types of rendering are supported, as defined by ERenderCaptureType.
  * Currently rendering an entire World, ie without an explicit list of Actors or Components, is not supported.
  */
-class FWorldRenderCapture
+class FWorldRenderCapture : public FGCObject
 {
 public:
 
@@ -297,6 +299,11 @@ UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 */
 	UE_API void SetEnableWriteDebugImage(bool bEnable, int32 ImageCounter = -1, FString FolderName = FString());
 
+	// ~Begin FGCObject Interface
+	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	virtual FString GetReferencerName() const override;
+	// ~End FGCObject Interface
+
 protected:
 	UWorld* World = nullptr;
 
@@ -306,9 +313,9 @@ protected:
 	FImageDimensions Dimensions = FImageDimensions(128, 128);
 
 	// Temporary textures used as render targets. We explicitly prevent this from being GC'd internally
-	UTextureRenderTarget2D* LinearRenderTexture = nullptr;
-	UTextureRenderTarget2D* GammaRenderTexture = nullptr;
-	UTextureRenderTarget2D* DepthRenderTexture = nullptr;
+	TObjectPtr<UTextureRenderTarget2D> LinearRenderTexture = nullptr;
+	TObjectPtr<UTextureRenderTarget2D> GammaRenderTexture = nullptr;
+	TObjectPtr<UTextureRenderTarget2D> DepthRenderTexture = nullptr;
 
 	FImageDimensions RenderTextureDimensions;
 	UE_API UTextureRenderTarget2D* GetRenderTexture(bool bLinear);
@@ -364,6 +371,9 @@ protected:
 	int32 DebugImageCounter = -1;
 	FString DebugImageFolderName = TEXT("WorldRenderCapture");
 	UE_API void WriteDebugImage(const FImageAdapter& ResultImageOut, const FString& ImageTypeName);
+
+	TArray<TObjectPtr<UPrimitiveComponent>> ComponentsRestoreMaxDrawDistance;
+	void RestoreComponentsMaxDrawDistance();
 };
 
 
