@@ -76,6 +76,11 @@ bool IsTexturedLightTileType(uint TileType)
 #define FontBackground float4(0, 0, 0, 0.25f)
 
 #include "../Lumen/LumenPosition.ush"
+#include "../StochasticLighting/StochasticLightingUpsample.ush"
+
+#if !PLATFORM_SUPPORTS_REAL_TYPES
+	#define half3x2 float3x2
+#endif
 
 #define DEBUG_MODE_VISUALIZE_TRACING	1
 #define DEBUG_MODE_VISUALIZE_SAMPLING	2
@@ -119,7 +124,7 @@ uint2 DownsampleFactor;
 // Utility to avoid int mult/div operations
 uint2 GetDownsampleFactor()
 {
-	return select(DownsampleFactor == 1, 1, 2);
+	return select(DownsampleFactor == 1, uint2(1, 1), uint2(2, 2));
 }
 
 FShaderPrintContext InitDebugContext(uint2 ScreenCoord, bool bDownsampled, float2 StartPos)
@@ -275,19 +280,11 @@ uint2 GetSampleScreenCoordJitter(uint2 DownsampledScreenCoord)
 	{
 		if (DownsampleFactor.y != 1)
 		{
-			uint2 CellIndex = DownsampledScreenCoord % 2;
-			uint LinearIndex = CellIndex.x + CellIndex.y * 2;
-			LinearIndex = (LinearIndex + MegaLightsStateFrameIndex) % 4;
-
-			// 4-rooks sampling pattern
-			Jitter.x = LinearIndex & 0x02 ? 1 : 0;
-			Jitter.y = LinearIndex & 0x01 ? 0 : 1;
+			Jitter = GetDownsampleJitter2x2(DownsampledScreenCoord);
 		}
 		else
 		{
-			// Checkberboarding
-			Jitter.x = (DownsampledScreenCoord.y + MegaLightsStateFrameIndex) % 2;
-			Jitter.y = 0.0f;
+			Jitter = GetDownsampleJitter2x1(DownsampledScreenCoord);
 		}
 	}
 

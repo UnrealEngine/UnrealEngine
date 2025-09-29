@@ -1,34 +1,34 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 // Float R11G11B10 max
-#define INVALID_LIGHTING float3(65024.0f, 65024.0f, 64512.0f)
+#define INVALID_LIGHTING half3(65024.0, 65024.0, 64512.0)
 
-bool IsLightingValid(float3 V)
+bool IsLightingValid(half3 V)
 {
 	return !all(V == INVALID_LIGHTING);
 }
 
-float3 LumenRGBToYCoCg(float3 RGB)
+half3 LumenRGBToYCoCg(half3 RGB)
 {
-	float Y  = dot(RGB, float3( 1, 2,  1));
-	float Co = dot(RGB, float3( 2, 0, -2));
-	float Cg = dot(RGB, float3(-1, 2, -1));
+	half Y  = dot(RGB, half3( 0.25, 0.5, 0.25));
+	half Co = dot(RGB, half3( 0.5, 0, -0.5));
+	half Cg = dot(RGB, half3(-0.25, 0.5, -0.25));
 	
-	float3 YCoCg = float3(Y, Co, Cg);
+	half3 YCoCg = half3(Y, Co, Cg);
 	return YCoCg;
 }
 
-float3 LumenYCoCgToRGB(float3 YCoCg)
+half3 LumenYCoCgToRGB(half3 YCoCg)
 {
-	float Y  = YCoCg.x * 0.25f;
-	float Co = YCoCg.y * 0.25f;
-	float Cg = YCoCg.z * 0.25f;
+	half Y  = YCoCg.x;
+	half Co = YCoCg.y;
+	half Cg = YCoCg.z;
 
-	float R = Y + Co - Cg;
-	float G = Y + Cg;
-	float B = Y - Co - Cg;
+	half R = Y + Co - Cg;
+	half G = Y + Cg;
+	half B = Y - Co - Cg;
 
-	float3 RGB = float3(R, G, B);
+	half3 RGB = half3(R, G, B);
 	return RGB;
 }
 
@@ -83,15 +83,15 @@ float3 DenoiserSpaceToRGB(float3 V)
 	return V;
 }
 
-float PackNumFramesAccumulated(float X)
+half PackNumFramesAccumulated(half X)
 {
 	// Assume UInt8 quantization
-	return X / 32.0f + 0.5f / 255.0f;
+	return X / 32.0 + 0.5 / 255.0;
 }
 
-float UnpackNumFramesAccumulated(float X)
+half UnpackNumFramesAccumulated(half X)
 {
-	return X * 32.0f;
+	return X * 32.0;
 }
 
 uint GetMaxFramesAccumulated(uint MaxFrames, float Roughness)

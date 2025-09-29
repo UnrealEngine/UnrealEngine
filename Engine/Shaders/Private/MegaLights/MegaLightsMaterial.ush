@@ -130,10 +130,7 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 			Out.GBuffer      	= GBuffer;
 			Out.bAllowSpatialFilter = true; // false ?
 			{
-				const float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Out.Depth);
-				const float3 V = -GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition);
-				float3 FakeNormal = normalize(V - Out.WorldNormal * dot(V, Out.WorldNormal));
-				Out.WorldNormalForPositionBias = FakeNormal;
+				Out.WorldNormalForPositionBias = ComputeHairNormalForPositionBias(ScreenUV, Out.Depth, Out.WorldNormal);
 			}
 
 			Out.MacroGroupId  = Sample.MacroGroupId;
@@ -288,10 +285,7 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 
 	if (GBuffer.ShadingModelID == SHADINGMODELID_HAIR)
 	{
-		const float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Out.Depth);
-		const float3 V = -GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition);
-		float3 FakeNormal = normalize(V - Out.WorldNormal * dot(V, Out.WorldNormal));
-		Out.WorldNormalForPositionBias = FakeNormal;
+		Out.WorldNormalForPositionBias = ComputeHairNormalForPositionBias(ScreenUV, Out.Depth, Out.WorldNormal);
 	}
 
 	return Out;

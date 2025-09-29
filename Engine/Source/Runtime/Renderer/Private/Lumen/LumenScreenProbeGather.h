@@ -41,6 +41,9 @@ namespace LumenScreenProbeGather
 		SHADER_PARAMETER(uint32, DefaultDiffuseIntegrationMethod)
 		SHADER_PARAMETER(float, MaxRoughnessToEvaluateRoughSpecular)
 		SHADER_PARAMETER(float, MaxRoughnessToEvaluateRoughSpecularForFoliage)
+		SHADER_PARAMETER(float, LumenHistoryDistanceThreshold)
+		SHADER_PARAMETER(float, LumenHistoryDistanceThresholdForFoliage)
+		SHADER_PARAMETER(float, LumenHistoryNormalCosThreshold)
 	END_SHADER_PARAMETER_STRUCT()
 
 	extern int32 GetTracingOctahedronResolution(const FViewInfo& View);

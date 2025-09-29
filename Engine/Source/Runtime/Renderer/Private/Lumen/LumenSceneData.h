@@ -963,11 +963,17 @@ struct FLumenSceneFrameTemporaries
 	FLumenSharedRT ReservoirTraceHitDistance;
 	FLumenSharedRT ReservoirTraceHitNormal;
 	FLumenSharedRT ReservoirWeights;
-	FLumenSharedRT DownsampledSceneDepth;
-	FLumenSharedRT DownsampledWorldNormal;
+	FLumenSharedRT DownsampledSceneDepth2x1;
+	FLumenSharedRT DownsampledWorldNormal2x1;
+	FLumenSharedRT DownsampledSceneDepth2x2;
+	FLumenSharedRT DownsampledWorldNormal2x2;
 
 	FLumenSharedRT LumenTileBitmask;
 	FLumenSharedRT MegaLightsTileBitmask;
+
+	FLumenSharedRT EncodedReprojectionVector;
+	FLumenSharedRT LumenPackedPixelData;
+	FLumenSharedRT MegaLightsPackedPixelData;
 
 	// Optional debug data enabled with stats visualization
 	// Contains cursor point cards information

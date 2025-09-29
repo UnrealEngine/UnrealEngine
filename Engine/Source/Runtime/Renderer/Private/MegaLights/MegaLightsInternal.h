@@ -30,6 +30,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FMegaLightsParameters, )
 	SHADER_PARAMETER(FVector2f, DownsampledBufferInvSize)	
 	SHADER_PARAMETER(FIntPoint, DownsampleFactor)
 	SHADER_PARAMETER(uint32, MegaLightsStateFrameIndex)
+	SHADER_PARAMETER(uint32, StochasticLightingStateFrameIndex)
 	SHADER_PARAMETER(float, MinSampleWeight)
 	SHADER_PARAMETER(float, MaxShadingWeight)
 	SHADER_PARAMETER(int32, TileDataStride)
@@ -212,6 +213,8 @@ public:
 	{
 	}
 
+	FRDGTextureRef TileClassificationMark(uint32 ShadingPassIndex);
+
 	void Setup(
 		FRDGTextureRef LightingChannelsTexture,
 		const FLumenSceneFrameTemporaries& LumenFrameTemporaries,
@@ -353,6 +356,9 @@ private:
 	FRDGTextureRef NumFramesAccumulatedHistory = nullptr;
 	FRDGBufferRef VisibleLightHashHistory = nullptr;
 	FRDGBufferRef VisibleLightMaskHashHistory = nullptr;
+
+	FRDGTextureRef EncodedReprojectionVector = nullptr;
+	FRDGTextureRef PackedPixelData = nullptr;
 
 	FIntVector HistoryVolumeVisibleLightHashViewSizeInTiles = FIntVector::ZeroValue;
 	FRDGBufferRef VolumeVisibleLightHashHistory = nullptr;

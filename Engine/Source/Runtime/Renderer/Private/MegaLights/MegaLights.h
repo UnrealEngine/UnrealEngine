@@ -19,6 +19,11 @@ namespace ECastRayTracedShadow
 	enum Type : int;
 };
 
+namespace StochasticLighting
+{
+	enum class EMaterialSource;
+}
+
 class FMegaLightsVolume
 {
 public:
@@ -73,4 +78,6 @@ namespace MegaLights
 	END_SHADER_PARAMETER_STRUCT()
 
 	void SetupTileClassifyParameters(const FViewInfo& View, MegaLights::FTileClassifyParameters& OutParameters);
+
+	FIntPoint GetDownsampleFactorXY(StochasticLighting::EMaterialSource MaterialSource, EShaderPlatform ShaderPlatform);
 };

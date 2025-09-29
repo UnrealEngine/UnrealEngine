@@ -73,6 +73,7 @@ class FShadeLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, TileData)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, LightSamples)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, HairTransmittanceMaskTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, PackedPixelDataTexture)
 		SHADER_PARAMETER(uint32, UseShadingConfidence)
 		SHADER_PARAMETER(uint32, ShadingSampleIndex)
 		SHADER_PARAMETER(uint32, bSubPixelShading)
@@ -99,6 +100,12 @@ class FShadeLightSamplesCS : public FGlobalShader
 		if (PermutationVector.Get<FDownsampleFactorY>() == 2)
 		{
 			PermutationVector.Set<FDownsampleFactorX>(2);
+		}
+
+		if (PermutationVector.Get<FReferenceMode>())
+		{
+			PermutationVector.Set<FDownsampleFactorX>(1);
+			PermutationVector.Set<FDownsampleFactorY>(1);
 		}
 
 		return PermutationVector;
@@ -270,8 +277,25 @@ class FVolumeShadeLightSamplesCS : public FGlobalShader
 	class FReferenceMode : SHADER_PERMUTATION_BOOL("REFERENCE_MODE");
 	using FPermutationDomain = TShaderPermutationDomain<FTranslucencyLightingVolume, FResampleVolume, FDownsampleFactor, FNumSamplesPerVoxel1d, FLightSoftFading, FUseLightFunctionAtlas, FDebugMode, FReferenceMode>;
 
+	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
+	{
+		if (PermutationVector.Get<FReferenceMode>())
+		{
+			PermutationVector.Set<FDownsampleFactor>(1);
+		}
+
+		return PermutationVector;
+	}
+
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		const FPermutationDomain PermutationVector(Parameters.PermutationId);
+
+		if (RemapPermutation(PermutationVector) != PermutationVector)
+		{
+			return false;
+		}
+
 		return MegaLights::ShouldCompileShaders(Parameters.Platform);
 	}
 
@@ -692,6 +716,7 @@ void FMegaLightsViewContext::Resolve(
 				PassParameters->LightSamples = LightSamples;
 				PassParameters->UseShadingConfidence = CVarMegaLightsShadingConfidence.GetValueOnRenderThread();
 				PassParameters->HairTransmittanceMaskTexture = HairTransmittanceMaskTexture;
+				PassParameters->PackedPixelDataTexture = PackedPixelData;
 				PassParameters->ShadingSampleIndex = SampleIt;
 				PassParameters->bSubPixelShading = bSubPixelShading ? 1u : 0u;
 				PassParameters->ShadingPassIndex = ShadingPassIndex;

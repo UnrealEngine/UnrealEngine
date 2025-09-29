@@ -608,6 +608,11 @@ namespace MegaLights
 			StateFrameIndex = CVarMegaLightsFixedStateFrameIndex.GetValueOnRenderThread();
 		}
 
+		if (StochasticLighting::IsStateFrameIndexOverridden())
+		{
+			StateFrameIndex = StochasticLighting::GetStateFrameIndex(ViewState);
+		}
+
 		if (CVarMegaLightsReferenceOffsetToStateFrameIndex.GetValueOnRenderThread() > 0)
 		{
 			StateFrameIndex += CVarMegaLightsReferenceOffsetToStateFrameIndex.GetValueOnRenderThread();
@@ -619,7 +624,7 @@ namespace MegaLights
 		return StateFrameIndex;
 	}
 
-	FIntPoint GetDownsampleFactorXY(EMegaLightsInput InputType)
+	FIntPoint GetDownsampleFactorXY(EMegaLightsInput InputType, EShaderPlatform ShaderPlatform)
 	{
 		uint32 DownsampleMode = 0;
 
@@ -643,7 +648,30 @@ namespace MegaLights
 			case 1: DownsampleFactorXY = FIntPoint(2, 1); break;
 			case 2: DownsampleFactorXY = FIntPoint(2, 2); break;
 		}
+
+		const bool bReferenceMode = GetReferenceShadingPassCount(ShaderPlatform) > 1u;
+		if (bReferenceMode)
+		{
+			DownsampleFactorXY = FIntPoint(1, 1);
+		}
+
 		return DownsampleFactorXY;
+	}
+
+	FIntPoint GetDownsampleFactorXY(StochasticLighting::EMaterialSource MaterialSource, EShaderPlatform ShaderPlatform)
+	{
+		if (MaterialSource == StochasticLighting::EMaterialSource::GBuffer)
+		{
+			return GetDownsampleFactorXY(EMegaLightsInput::GBuffer, ShaderPlatform);
+		}
+		else if (MaterialSource == StochasticLighting::EMaterialSource::HairStrands)
+		{
+			return GetDownsampleFactorXY(EMegaLightsInput::HairStrands, ShaderPlatform);
+		}
+		else
+		{
+			return GetDownsampleFactorXY(EMegaLightsInput::Count, ShaderPlatform);
+		}
 	}
 
 	FIntPoint GetNumSamplesPerPixel2d(int32 NumSamplesPerPixel1d)
@@ -841,10 +869,18 @@ namespace MegaLights
 
 namespace MegaLightsVolume
 {
-	uint32 GetDownsampleFactor()
+	uint32 GetDownsampleFactor(EShaderPlatform ShaderPlatform)
 	{
-		uint32 DownsampleMode = FMath::Clamp(CVarMegaLightsVolumeDownsampleMode.GetValueOnAnyThread(), 0, 2);
-		return DownsampleMode == 2 ? 2 : 1;
+		const uint32 DownsampleMode = FMath::Clamp(CVarMegaLightsVolumeDownsampleMode.GetValueOnAnyThread(), 0, 2);
+		uint32 DownsampleFactor = DownsampleMode == 2 ? 2 : 1;
+
+		const bool bReferenceMode = MegaLights::GetReferenceShadingPassCount(ShaderPlatform) > 1u;
+		if (bReferenceMode)
+		{
+			DownsampleFactor = 1;
+		}
+
+		return DownsampleFactor;
 	}
 
 	FIntVector GetNumSamplesPerVoxel3d()
@@ -865,9 +901,17 @@ namespace MegaLightsVolume
 
 namespace MegaLightsTranslucencyVolume
 {
-	uint32 GetDownsampleFactor()
+	uint32 GetDownsampleFactor(EShaderPlatform ShaderPlatform)
 	{
-		return FMath::Clamp(CVarMegaLightsTranslucencyVolumeDownsampleFactor.GetValueOnAnyThread(), 1, 2);
+		uint32 DownsampleFactor = FMath::Clamp(CVarMegaLightsTranslucencyVolumeDownsampleFactor.GetValueOnAnyThread(), 1, 2);
+		
+		const bool bReferenceMode = MegaLights::GetReferenceShadingPassCount(ShaderPlatform) > 1u;
+		if (bReferenceMode)
+		{
+			DownsampleFactor = 1;
+		}
+
+		return DownsampleFactor;
 	}
 
 	FIntVector GetNumSamplesPerVoxel3d()
@@ -1097,6 +1141,86 @@ void SetupMegaLightsVolumeData(const FViewInfo& View, bool bShouldRenderVolumetr
 	Parameters.MaxDistance = MaxDistance;
 }
 
+FRDGTextureRef FMegaLightsViewContext::TileClassificationMark(uint32 ShadingPassIndex)
+{
+	const FIntPoint BufferSizeInTiles = FMath::DivideAndRoundUp<FIntPoint>(SceneTextures.Config.Extent, MegaLights::TileSize);
+
+	FLumenFrontLayerTranslucencyGBufferParameters FrontLayerTranslucencyGBuffer;
+	FrontLayerTranslucencyGBuffer.FrontLayerTranslucencyNormal = nullptr;
+	FrontLayerTranslucencyGBuffer.FrontLayerTranslucencySceneDepth = nullptr;
+
+	StochasticLighting::EMaterialSource MaterialSource;
+	switch (InputType)
+	{
+	case EMegaLightsInput::HairStrands:
+		MaterialSource = StochasticLighting::EMaterialSource::HairStrands;
+		break;
+	default:
+		checkNoEntry();
+	case EMegaLightsInput::GBuffer:
+		MaterialSource = StochasticLighting::EMaterialSource::GBuffer;
+		break;
+	}
+
+	FRDGTextureRef MegaLightsTileBitmask = GraphBuilder.CreateTexture(
+		FRDGTextureDesc::Create2D(BufferSizeInTiles, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+		TEXT("MegaLights.TileBitmask"));
+
+	FRDGTextureUAVRef DepthHistoryUAV;
+	FRDGTextureUAVRef NormalHistoryUAV;
+	int32 StateFrameIndexOverride;
+	if (ShadingPassIndex == 0)
+	{
+		DepthHistoryUAV = GraphBuilder.CreateUAV(SceneDepth);
+		NormalHistoryUAV = GraphBuilder.CreateUAV(SceneWorldNormal);
+		StateFrameIndexOverride = -1;
+	}
+	else
+	{
+		DepthHistoryUAV = nullptr;
+		NormalHistoryUAV = nullptr;
+		StateFrameIndexOverride = FirstPassStateFrameIndex + ShadingPassIndex;
+	}
+
+	FRDGTextureUAVRef DownsampledSceneDepth2x1UAV = nullptr;
+	FRDGTextureUAVRef DownsampledWorldNormal2x1UAV = nullptr;
+	FRDGTextureUAVRef DownsampledSceneDepth2x2UAV = nullptr;
+	FRDGTextureUAVRef DownsampledWorldNormal2x2UAV = nullptr;
+	if (DownsampleFactor == FIntPoint(2, 1))
+	{
+		DownsampledSceneDepth2x1UAV = GraphBuilder.CreateUAV(DownsampledSceneDepth);
+		DownsampledWorldNormal2x1UAV = GraphBuilder.CreateUAV(DownsampledSceneWorldNormal);
+	}
+	else if (DownsampleFactor == FIntPoint(2, 2))
+	{
+		DownsampledSceneDepth2x2UAV = GraphBuilder.CreateUAV(DownsampledSceneDepth);
+		DownsampledWorldNormal2x2UAV = GraphBuilder.CreateUAV(DownsampledSceneWorldNormal);
+	}
+
+	StochasticLighting::FRunConfig RunConfig;
+	RunConfig.StateFrameIndexOverride = StateFrameIndexOverride;
+	RunConfig.bCopyDepthAndNormal = DepthHistoryUAV != nullptr;
+	RunConfig.bDownsampleDepthAndNormal2x1 = DownsampledSceneDepth2x1UAV != nullptr;
+	RunConfig.bDownsampleDepthAndNormal2x2 = DownsampledSceneDepth2x2UAV != nullptr;
+	RunConfig.bTileClassifyMegaLights = true;
+	RunConfig.bReprojectMegaLights = true;
+
+	StochasticLighting::FContext StochasticLightingContext(GraphBuilder, SceneTextures, FrontLayerTranslucencyGBuffer, MaterialSource);
+	StochasticLightingContext.DepthHistoryUAV = DepthHistoryUAV;
+	StochasticLightingContext.NormalHistoryUAV = NormalHistoryUAV;
+	StochasticLightingContext.DownsampledSceneDepth2x1UAV = DownsampledSceneDepth2x1UAV;
+	StochasticLightingContext.DownsampledWorldNormal2x1UAV = DownsampledWorldNormal2x1UAV;
+	StochasticLightingContext.DownsampledSceneDepth2x2UAV = DownsampledSceneDepth2x2UAV;
+	StochasticLightingContext.DownsampledWorldNormal2x2UAV = DownsampledWorldNormal2x2UAV;
+	StochasticLightingContext.MegaLightsTileBitmaskUAV = GraphBuilder.CreateUAV(MegaLightsTileBitmask);
+	StochasticLightingContext.EncodedReprojectionVectorUAV = GraphBuilder.CreateUAV(EncodedReprojectionVector);
+	StochasticLightingContext.MegaLightsPackedPixelDataUAV = GraphBuilder.CreateUAV(PackedPixelData);
+
+	StochasticLightingContext.Run(View, EReflectionsMethod::Disabled, RunConfig);
+
+	return MegaLightsTileBitmask;
+}
+
 void FMegaLightsViewContext::Setup(
 	FRDGTextureRef LightingChannelsTexture,
 	const FLumenSceneFrameTemporaries& LumenFrameTemporaries,
@@ -1137,7 +1261,7 @@ void FMegaLightsViewContext::Setup(
 	NumSamplesPerVoxel3d = MegaLightsVolume::GetNumSamplesPerVoxel3d();
 	NumSamplesPerTranslucencyVoxel3d = MegaLightsTranslucencyVolume::GetNumSamplesPerVoxel3d();
 
-	DownsampleFactor = MegaLights::GetDownsampleFactorXY(InputType);
+	DownsampleFactor = MegaLights::GetDownsampleFactorXY(InputType, View.GetShaderPlatform());
 		const FIntPoint DownsampledViewSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), DownsampleFactor);
 		const FIntPoint SampleViewSize = DownsampledViewSize * NumSamplesPerPixel2d;
 		const FIntPoint DownsampledBufferSize = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, DownsampleFactor);
@@ -1187,7 +1311,7 @@ void FMegaLightsViewContext::Setup(
 		VolumeParameters.MaxDistance = VolumetricFogParamaters.MaxDistance;
 	}
 
-	VolumeDownsampleFactor = MegaLightsVolume::GetDownsampleFactor();
+	VolumeDownsampleFactor = MegaLightsVolume::GetDownsampleFactor(View.GetShaderPlatform());
 	VolumeViewSize = VolumeParameters.ViewGridSizeInt;
 	VolumeBufferSize = VolumeParameters.ResourceGridSizeInt;
 		const FIntVector VolumeDownsampledBufferSize = FIntVector::DivideAndRoundUp(VolumeParameters.ResourceGridSizeInt, VolumeDownsampleFactor);
@@ -1207,7 +1331,7 @@ void FMegaLightsViewContext::Setup(
 			FMath::DivideAndRoundUp(VolumeViewSize.Z, VolumeVisibleLightHashTileSize.Z));
 	VolumeVisibleLightHashBufferSize = VolumeVisibleLightHashSizeInTiles.X * VolumeVisibleLightHashSizeInTiles.Y * VolumeVisibleLightHashSizeInTiles.Z * MegaLights::VisibleLightHashSize;
 
-	TranslucencyVolumeDownsampleFactor = bUnifiedVolume ? VolumeDownsampleFactor : MegaLightsTranslucencyVolume::GetDownsampleFactor();
+	TranslucencyVolumeDownsampleFactor = bUnifiedVolume ? VolumeDownsampleFactor : MegaLightsTranslucencyVolume::GetDownsampleFactor(View.GetShaderPlatform());
 	TranslucencyVolumeBufferSize = FIntVector(GetTranslucencyLightingVolumeDim());
 	TranslucencyVolumeDownsampledBufferSize = bUnifiedVolume ? VolumeDownsampledBufferSize : FIntVector::DivideAndRoundUp(TranslucencyVolumeBufferSize, TranslucencyVolumeDownsampleFactor);
 		const FIntVector TranslucencyVolumeDownsampledViewSize = bUnifiedVolume ? VolumeDownsampledViewSize : TranslucencyVolumeDownsampledBufferSize;
@@ -1351,6 +1475,7 @@ void FMegaLightsViewContext::Setup(
 		MegaLightsParameters.NumSamplesPerPixelDivideShift.X = FMath::FloorLog2(NumSamplesPerPixel2d.X);
 		MegaLightsParameters.NumSamplesPerPixelDivideShift.Y = FMath::FloorLog2(NumSamplesPerPixel2d.Y);
 		MegaLightsParameters.MegaLightsStateFrameIndex = MegaLights::GetStateFrameIndex(View.ViewState, View.GetShaderPlatform());
+		MegaLightsParameters.StochasticLightingStateFrameIndex = StochasticLighting::GetStateFrameIndex(View.ViewState);
 		MegaLightsParameters.DownsampledSceneDepth = DownsampledSceneDepth;
 		MegaLightsParameters.DownsampledSceneWorldNormal = DownsampledSceneWorldNormal;
 		MegaLightsParameters.DownsampledBufferInvSize = FVector2f(1.0f) / DownsampledBufferSize;
@@ -1488,39 +1613,46 @@ void FMegaLightsViewContext::Setup(
 
 	// Run tile classification to generate tiles for the subsequent passes
 	{
-		// Opaque was already tile classified
-		FRDGTextureRef MegaLightsTileBitmask = LumenFrameTemporaries.MegaLightsTileBitmask.GetRenderTarget();
+		FRDGTextureRef MegaLightsTileBitmask = nullptr;
 
 		if (InputType == EMegaLightsInput::HairStrands)
 		{
-			const FIntPoint BufferSizeInTiles = FMath::DivideAndRoundUp<FIntPoint>(SceneTextures.Config.Extent, MegaLights::TileSize);
-
-			MegaLightsTileBitmask = GraphBuilder.CreateTexture(
-				FRDGTextureDesc::Create2D(BufferSizeInTiles, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
-				TEXT("MegaLights.TileBitmask"));
-
-			FLumenFrontLayerTranslucencyGBufferParameters FrontLayerTranslucencyGBuffer;
-			FrontLayerTranslucencyGBuffer.FrontLayerTranslucencyNormal = nullptr;
-			FrontLayerTranslucencyGBuffer.FrontLayerTranslucencySceneDepth = nullptr;
-
 			// Create SceneDepth/SceneWorldNormal for populating history data
-			SceneDepth = GraphBuilder.CreateTexture(DownsampledSceneDepth->Desc, TEXT("MegaLights.SceneDepth(HairStrands)"));
-			SceneWorldNormal = GraphBuilder.CreateTexture(DownsampledSceneWorldNormal->Desc, TEXT("MegaLights.SceneNormal(HairStrands)"));
+			FRDGTextureDesc HairDepthDesc = DownsampledSceneDepth->Desc;
+			FRDGTextureDesc HairNormalDesc = DownsampledSceneWorldNormal->Desc;
+			HairDepthDesc.Extent = SceneTextures.Config.Extent;
+			HairNormalDesc.Extent = SceneTextures.Config.Extent;
+			SceneDepth = GraphBuilder.CreateTexture(HairDepthDesc, TEXT("MegaLights.SceneDepth(HairStrands)"));
+			SceneWorldNormal = GraphBuilder.CreateTexture(HairNormalDesc, TEXT("MegaLights.SceneNormal(HairStrands)"));
 
-			StochasticLighting::TileClassificationMark(
-				GraphBuilder,
-				View,
-				SceneTextures,
-				FrontLayerTranslucencyGBuffer,
-				StochasticLighting::EMaterialSource::HairStrands,
-				EReflectionsMethod::Disabled,
-				GraphBuilder.CreateUAV(SceneDepth),
-				GraphBuilder.CreateUAV(SceneWorldNormal),
-				/*DownsampledSceneDepth*/ nullptr,
-				/*DownsampledWorldNormal*/ nullptr,
-				/*LumenTileBitmask*/ nullptr,
-				GraphBuilder.CreateUAV(MegaLightsTileBitmask),
-				/*ComputePassFlags*/ ERDGPassFlags::Compute);
+			EncodedReprojectionVector = GraphBuilder.CreateTexture(
+				FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, PF_R32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+				TEXT("MegaLights.EncodedReprojectionVector(HairStrands)"));
+			PackedPixelData = GraphBuilder.CreateTexture(
+				FRDGTextureDesc::Create2D(View.GetSceneTexturesConfig().Extent, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV),
+				TEXT("MegaLights.PackedPixelData(HairStrands)"));
+
+			// MegaLights downsamples depth/normal in GenerateLightSamplesCS as it is faster but the mark shader still needs something to write to
+			FRDGTextureRef PrevDownsampledSceneDepth = DownsampledSceneDepth;
+			FRDGTextureRef PrevDownsampledWorldNormal = DownsampledSceneWorldNormal;
+			FRDGTextureDesc DummyDownsampledDepthDesc = DownsampledSceneDepth->Desc;
+			FRDGTextureDesc DummyDownsampledNormalDesc = DownsampledSceneWorldNormal->Desc;
+			DummyDownsampledDepthDesc.Extent = FIntPoint(1, 1);
+			DummyDownsampledNormalDesc.Extent = FIntPoint(1, 1);
+			DownsampledSceneDepth = GraphBuilder.CreateTexture(DummyDownsampledDepthDesc, TEXT("MegaLights.DummyDownsampledSceneDepth"));
+			DownsampledSceneWorldNormal = GraphBuilder.CreateTexture(DummyDownsampledNormalDesc, TEXT("MegaLights.DummyDownsampledWorldNormal"));
+
+			MegaLightsTileBitmask = TileClassificationMark(0 /*ShadingPassIndex*/);
+
+			DownsampledSceneDepth = PrevDownsampledSceneDepth;
+			DownsampledSceneWorldNormal = PrevDownsampledWorldNormal;
+		}
+		else
+		{
+			// Opaque was already tile classified
+			MegaLightsTileBitmask = LumenFrameTemporaries.MegaLightsTileBitmask.GetRenderTarget();
+			EncodedReprojectionVector = LumenFrameTemporaries.EncodedReprojectionVector.GetRenderTarget();
+			PackedPixelData = LumenFrameTemporaries.MegaLightsPackedPixelData.GetRenderTarget();
 		}
 
 		{
@@ -1785,6 +1917,8 @@ static void RenderMegaLightsViewContext(
 		// We've already generated sample 0 separately, but following passes need new samples
 		if (ShadingPassIndex > 0)
 		{
+			ViewContext.TileClassificationMark(ShadingPassIndex);
+
 			ViewContext.GenerateSamples(LightingChannelsTexture, ShadingPassIndex);
 		}
 						

@@ -17,6 +17,7 @@
 #include "LumenReflections.h"
 #include "LumenShortRangeAO.h"
 #include "ShaderPrintParameters.h"
+#include "../StochasticLighting/StochasticLighting.h"
 
 extern FLumenGatherCvarState GLumenGatherCvars;
 
@@ -392,6 +393,11 @@ namespace LumenScreenProbeGather
 			StateFrameIndex = CVarLumenScreenProbeFixedStateFrameIndex.GetValueOnRenderThread();
 		}
 
+		if (StochasticLighting::IsStateFrameIndexOverridden())
+		{
+			StateFrameIndex = StochasticLighting::GetStateFrameIndex(ViewState);
+		}
+
 		return StateFrameIndex;
 	}
 
@@ -560,6 +566,9 @@ void LumenScreenProbeGather::SetupTileClassifyParameters(const FViewInfo& View, 
 	OutParameters.DefaultDiffuseIntegrationMethod = (uint32)GetDiffuseIntegralMethod();
 	OutParameters.MaxRoughnessToEvaluateRoughSpecular = GVarLumenScreenProbeMaxRoughnessToEvaluateRoughSpecular.GetValueOnRenderThread();
 	OutParameters.MaxRoughnessToEvaluateRoughSpecularForFoliage = GVarLumenScreenProbeMaxRoughnessToEvaluateRoughSpecularForFoliage.GetValueOnRenderThread();
+	OutParameters.LumenHistoryDistanceThreshold = CVarLumenScreenProbeHistoryDistanceThreshold.GetValueOnRenderThread();
+	OutParameters.LumenHistoryDistanceThresholdForFoliage = CVarLumenScreenProbeHistoryDistanceThresholdForFoliage.GetValueOnRenderThread();
+	OutParameters.LumenHistoryNormalCosThreshold = FMath::Cos(GLumenScreenProbeTemporalHistoryNormalThreshold * (float)PI / 180.0f);
 }
 
 bool LumenScreenProbeGather::UseRejectBasedOnNormal()
@@ -1211,22 +1220,17 @@ class FScreenProbeTemporalReprojectionCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, ShortRangeAOHistory)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, ShortRangeGIHistory)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, HistoryFastUpdateMode_NumFramesAccumulated)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DiffuseIndirectDepthHistory)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DiffuseIndirectNormalHistory)
-		SHADER_PARAMETER(float, HistoryDistanceThreshold)
-		SHADER_PARAMETER(float, HistoryDistanceThresholdForFoliage)
-		SHADER_PARAMETER(float,PrevSceneColorPreExposureCorrection)
-		SHADER_PARAMETER(float,InvFractionOfLightingMovingForFastUpdateMode)
-		SHADER_PARAMETER(float,MaxFastUpdateModeAmount)
-		SHADER_PARAMETER(float,MaxFramesAccumulated)
-		SHADER_PARAMETER(float,HistoryNormalCosThreshold)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, EncodedReprojectionVectorTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray<uint>, PackedPixelDataTexture)
+		SHADER_PARAMETER(float, PrevSceneColorPreExposureCorrection)
+		SHADER_PARAMETER(float, InvFractionOfLightingMovingForFastUpdateMode)
+		SHADER_PARAMETER(float, MaxFastUpdateModeAmount)
+		SHADER_PARAMETER(float, MaxFramesAccumulated)
 		SHADER_PARAMETER(FIntPoint, ShortRangeAOViewMin)
 		SHADER_PARAMETER(FIntPoint, ShortRangeAOViewSize)
 		SHADER_PARAMETER(float, ShortRangeAOTemporalNeighborhoodClampScale)
 		SHADER_PARAMETER(FVector4f,HistoryScreenPositionScaleBias)
-		SHADER_PARAMETER(FVector4f,HistoryUVToScreenPositionScaleBias)
 		SHADER_PARAMETER(FVector4f,HistoryUVMinMax)
-		SHADER_PARAMETER(FIntVector4,HistoryViewportMinMax)
 		SHADER_PARAMETER(FVector4f, HistoryBufferSizeAndInvSize)
 		SHADER_PARAMETER(FVector3f, TargetFormatQuantizationError)
 		SHADER_PARAMETER(uint32, bIsSubstrateTileHistoryValid)
@@ -1240,7 +1244,6 @@ class FScreenProbeTemporalReprojectionCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FValidHistory : SHADER_PERMUTATION_BOOL("VALID_HISTORY");
-	class FHistoryRejectBasedOnNormal : SHADER_PERMUTATION_BOOL("HISTORY_REJECT_BASED_ON_NORMAL");
 	class FFastUpdateModeNeighborhoodClamp : SHADER_PERMUTATION_BOOL("FAST_UPDATE_MODE_NEIGHBORHOOD_CLAMP");
 	class FOverflowTile : SHADER_PERMUTATION_BOOL("PERMUTATION_OVERFLOW_TILE");
 	class FSupportBackfaceDiffuse : SHADER_PERMUTATION_BOOL("SUPPORT_BACKFACE_DIFFUSE");
@@ -1248,7 +1251,7 @@ class FScreenProbeTemporalReprojectionCS : public FGlobalShader
 	class FShortRangeAOMode : SHADER_PERMUTATION_RANGE_INT("SHORT_RANGE_AO_MODE", 0, 3);
 	class FShortRangeAODownsampleFactor : SHADER_PERMUTATION_RANGE_INT("SHORT_RANGE_AO_DOWNSAMPLE_FACTOR", 1, 2);
 	class FShortRangeGI : SHADER_PERMUTATION_BOOL("SHORT_RANGE_GI");
-	using FPermutationDomain = TShaderPermutationDomain<FValidHistory, FFastUpdateModeNeighborhoodClamp, FHistoryRejectBasedOnNormal, FOverflowTile, FSupportBackfaceDiffuse, FIntegrateDownsampleFactor, FShortRangeAOMode, FShortRangeAODownsampleFactor, FShortRangeGI>;
+	using FPermutationDomain = TShaderPermutationDomain<FValidHistory, FFastUpdateModeNeighborhoodClamp, FOverflowTile, FSupportBackfaceDiffuse, FIntegrateDownsampleFactor, FShortRangeAOMode, FShortRangeAODownsampleFactor, FShortRangeGI>;
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector, EShaderPlatform ShaderPlatform)
 	{
@@ -1294,6 +1297,11 @@ class FScreenProbeTemporalReprojectionCS : public FGlobalShader
 	{
 		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZE"), GetGroupSize());
+
+		if (FDataDrivenShaderPlatformInfo::GetSupportsRealTypes(Parameters.Platform) == ERHIFeatureSupport::RuntimeGuaranteed)
+		{
+			OutEnvironment.CompilerFlags.Add(CFLAG_AllowRealTypes);
+		}
 	}
 };
 
@@ -1824,7 +1832,8 @@ void UpdateHistoryScreenProbeGather(
 		}
 	}
 
-	const bool bRejectBasedOnNormal = LumenScreenProbeGather::UseRejectBasedOnNormal() && OldNormalHistory;
+	FRDGTextureRef EncodedReprojectionVector = FrameTemporaries.EncodedReprojectionVector.GetRenderTarget();
+	FRDGTextureRef PackedPixelData = FrameTemporaries.LumenPackedPixelData.GetRenderTarget();
 	
 	// If the scene render targets reallocate, toss the history so we don't read uninitialized data
 	const FIntPoint EffectiveResolution = Substrate::GetSubstrateTextureResolution(View, SceneTextures.Config.Extent);
@@ -1875,7 +1884,6 @@ void UpdateHistoryScreenProbeGather(
 		PermutationVector.Set< FScreenProbeTemporalReprojectionCS::FValidHistory >(OldDiffuseIndirectHistory != nullptr && OldDepthHistory != nullptr);
 		PermutationVector.Set< FScreenProbeTemporalReprojectionCS::FOverflowTile>(bOverflow);
 		PermutationVector.Set< FScreenProbeTemporalReprojectionCS::FFastUpdateModeNeighborhoodClamp>(GLumenScreenProbeTemporalFastUpdateModeUseNeighborhoodClamp != 0);
-		PermutationVector.Set< FScreenProbeTemporalReprojectionCS::FHistoryRejectBasedOnNormal>(bRejectBasedOnNormal);
 		PermutationVector.Set< FScreenProbeTemporalReprojectionCS::FSupportBackfaceDiffuse >(bSupportBackfaceDiffuse);
 		PermutationVector.Set< FScreenProbeTemporalReprojectionCS::FIntegrateDownsampleFactor >(LumenScreenProbeGather::GetIntegrateDownsampleFactor(View));
 		PermutationVector.Set< FScreenProbeTemporalReprojectionCS::FShortRangeAOMode >(bSupportShortRangeAO ? (bSupportShortRangeAOBentNormalInTemporal ? 2 : 1) : 0);
@@ -1905,13 +1913,11 @@ void UpdateHistoryScreenProbeGather(
 		PassParameters->HistoryFastUpdateMode_NumFramesAccumulated = OldFastUpdateMode_NumFramesAccumulatedHistory;
 		PassParameters->ShortRangeAOTexture = ScreenSpaceBentNormalParameters.ShortRangeAOTexture;
 		PassParameters->ShortRangeGI = ScreenSpaceBentNormalParameters.ShortRangeGITexture;
-		PassParameters->DiffuseIndirectDepthHistory = OldDepthHistory;
-		PassParameters->DiffuseIndirectNormalHistory = OldNormalHistory;
 		PassParameters->ShortRangeAOHistory = OldShortRangeAOHistory;
 		PassParameters->ShortRangeGIHistory = OldShortRangeGIHistory;
+		PassParameters->EncodedReprojectionVectorTexture = EncodedReprojectionVector;
+		PassParameters->PackedPixelDataTexture = PackedPixelData;
 
-		PassParameters->HistoryDistanceThreshold = CVarLumenScreenProbeHistoryDistanceThreshold.GetValueOnRenderThread();
-		PassParameters->HistoryDistanceThresholdForFoliage = CVarLumenScreenProbeHistoryDistanceThresholdForFoliage.GetValueOnRenderThread();
 		PassParameters->PrevSceneColorPreExposureCorrection = View.PreExposure / View.PrevViewInfo.SceneColorPreExposure;
 		PassParameters->InvFractionOfLightingMovingForFastUpdateMode = 1.0f / FMath::Max(GLumenScreenProbeFractionOfLightingMovingForFastUpdateMode, .001f);
 		PassParameters->MaxFastUpdateModeAmount = GLumenScreenProbeTemporalMaxFastUpdateModeAmount;
@@ -1924,12 +1930,10 @@ void UpdateHistoryScreenProbeGather(
 		const float MaxFramesAccumulatedScale = 1.0f / FMath::Sqrt(FMath::Clamp(View.FinalPostProcessSettings.LumenFinalGatherLightingUpdateSpeed, .5f, 8.0f));
 		const float EditingScale = View.Family->bCurrentlyBeingEdited ? .5f : 1.0f;
 		PassParameters->MaxFramesAccumulated = FMath::RoundToInt(GLumenScreenProbeTemporalMaxFramesAccumulated * MaxFramesAccumulatedScale * EditingScale);
-		PassParameters->HistoryNormalCosThreshold = FMath::Cos(GLumenScreenProbeTemporalHistoryNormalThreshold * (float)PI / 180.0f);
 		PassParameters->HistoryScreenPositionScaleBias = DiffuseIndirectHistoryScreenPositionScaleBias;
 
 		const FVector2f HistoryUVToScreenPositionScale(1.0f / PassParameters->HistoryScreenPositionScaleBias.X, 1.0f / PassParameters->HistoryScreenPositionScaleBias.Y);
 		const FVector2f HistoryUVToScreenPositionBias = -FVector2f(PassParameters->HistoryScreenPositionScaleBias.W, PassParameters->HistoryScreenPositionScaleBias.Z) * HistoryUVToScreenPositionScale;
-		PassParameters->HistoryUVToScreenPositionScaleBias = FVector4f(HistoryUVToScreenPositionScale, HistoryUVToScreenPositionBias);
 
 		// Pull in the max UV to exclude the region which will read outside the viewport due to bilinear filtering
 		PassParameters->HistoryUVMinMax = FVector4f(
@@ -1937,12 +1941,6 @@ void UpdateHistoryScreenProbeGather(
 			(DiffuseIndirectHistoryViewRect.Min.Y + 0.5f) * HistoryBufferSizeAndInvSize.W,
 			(DiffuseIndirectHistoryViewRect.Max.X - 1.0f) * HistoryBufferSizeAndInvSize.Z,
 			(DiffuseIndirectHistoryViewRect.Max.Y - 1.0f) * HistoryBufferSizeAndInvSize.W);
-
-		PassParameters->HistoryViewportMinMax = FIntVector4(
-			DiffuseIndirectHistoryViewRect.Min.X,
-			DiffuseIndirectHistoryViewRect.Min.Y,
-			DiffuseIndirectHistoryViewRect.Max.X,
-			DiffuseIndirectHistoryViewRect.Max.Y);
 
 		PassParameters->HistoryBufferSizeAndInvSize = HistoryBufferSizeAndInvSize;
 		PassParameters->DiffuseIndirect = DiffuseIndirect;
@@ -2258,6 +2256,11 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 	if (ScreenProbeParameters.FixedJitterIndex < 0)
 	{
 		ScreenProbeParameters.FixedJitterIndex = CVarLumenScreenProbeFixedStateFrameIndex.GetValueOnRenderThread();
+
+		if (StochasticLighting::IsStateFrameIndexOverridden())
+		{
+			ScreenProbeParameters.FixedJitterIndex = StochasticLighting::GetStateFrameIndex(View.ViewState);
+		}
 	}
 
 	{
@@ -2651,8 +2654,8 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 		const int32 IntegrateDownsampleFactor = LumenScreenProbeGather::GetIntegrateDownsampleFactor(View);
 		const int32 ShortRangeAODownsampleFactor = LumenShortRangeAO::GetDownsampleFactor();
 
-		IntegrateParameters.DownsampledSceneDepth = FrameTemporaries.DownsampledSceneDepth.GetRenderTarget();
-		IntegrateParameters.DownsampledSceneWorldNormal = FrameTemporaries.DownsampledWorldNormal.GetRenderTarget();
+		IntegrateParameters.DownsampledSceneDepth = FrameTemporaries.DownsampledSceneDepth2x2.GetRenderTarget();
+		IntegrateParameters.DownsampledSceneWorldNormal = FrameTemporaries.DownsampledWorldNormal2x2.GetRenderTarget();
 		IntegrateParameters.IntegrateViewMin = FIntPoint::DivideAndRoundUp(View.ViewRect.Min, IntegrateDownsampleFactor);
 		IntegrateParameters.IntegrateViewSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), IntegrateDownsampleFactor);
 		IntegrateParameters.DownsampledBufferInvSize = FVector2f(1.0f) / FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, FMath::Max(IntegrateDownsampleFactor, ShortRangeAODownsampleFactor));

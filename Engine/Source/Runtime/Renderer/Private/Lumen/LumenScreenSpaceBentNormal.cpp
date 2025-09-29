@@ -399,8 +399,8 @@ FLumenScreenSpaceBentNormalParameters ComputeScreenSpaceShortRangeAO(
 			FScreenSpaceShortRangeAOCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FScreenSpaceShortRangeAOCS::FParameters>();
 			PassParameters->RWShortRangeAO = GraphBuilder.CreateUAV(ShortRangeAO);
 			PassParameters->RWShortRangeGI = GraphBuilder.CreateUAV(ShortRangeGI);
-			PassParameters->DownsampledSceneDepth = FrameTemporaries.DownsampledSceneDepth.GetRenderTarget();
-			PassParameters->DownsampledWorldNormal = FrameTemporaries.DownsampledWorldNormal.GetRenderTarget();
+			PassParameters->DownsampledSceneDepth = FrameTemporaries.DownsampledSceneDepth2x2.GetRenderTarget();
+			PassParameters->DownsampledWorldNormal = FrameTemporaries.DownsampledWorldNormal2x2.GetRenderTarget();
 			PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
 			PassParameters->HZBScreenTraceParameters = SetupHZBScreenTraceParameters(GraphBuilder, View, SceneTextures);
 			PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
