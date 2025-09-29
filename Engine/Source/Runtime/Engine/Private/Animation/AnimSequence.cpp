@@ -5476,7 +5476,7 @@ void UAnimSequence::FinishAsyncTasks()
 
 			UE_COMPRESSED_DATA_WRITE_SCOPE(this);
 			FCompressedAnimSequence* TaskData = It->Value->GetTargetCompressedData();
-			const bool bCompressedRunningPlatform = It->Key == CurrentPlatformHash;
+			const bool bCompressedRunningPlatform = It->Key == CurrentPlatformHash && It->Value->GetTargetPlatform() == RunningPlatform;
 			auto ResetData = [this, TaskData, It]()
 			{
 				if(TaskData != nullptr)

@@ -84,6 +84,7 @@ namespace UE::Anim
 		void Reschedule(FQueuedThreadPool* InThreadPool, EQueuedWorkPriority InPriority) const;
 		bool WasCancelled() const { return CompressibleAnimPtr->IsCancelled() || Owner.IsCanceled(); }
 		FCompressedAnimSequence* GetTargetCompressedData() const { return CompressedData; }
+		const ITargetPlatform* GetTargetPlatform() const { return TargetPlatform; }
 	private:
 		void BeginCache(const FIoHash& KeyHash);
 		void EndCache(DerivedData::FCacheGetValueResponse&& Response);
