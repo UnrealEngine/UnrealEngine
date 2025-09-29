@@ -31,9 +31,6 @@ void FMetaHumanMaterialBakingOptionsDetailCustomziation::CustomizeHeader(TShared
 
 void FMetaHumanMaterialBakingOptionsDetailCustomziation::CustomizeChildren(TSharedRef<IPropertyHandle> InPropertyHandle, IDetailChildrenBuilder& InChildBuilder, IPropertyTypeCustomizationUtils& InCustomizationUtils)
 {
-	void* StructData = nullptr;
-	check(InPropertyHandle->GetValueData(StructData) == FPropertyAccess::Success);
-
 	TSharedRef<IPropertyHandle> BakingSettingsProperty = InPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetaHumanMaterialBakingOptions, BakingSettings)).ToSharedRef();
 	TSharedRef<IPropertyHandle> TextureResolutionsOverridesProperty = InPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetaHumanMaterialBakingOptions, TextureResolutionsOverrides)).ToSharedRef();
 
@@ -64,32 +61,38 @@ void FMetaHumanMaterialBakingOptionsDetailCustomziation::CustomizeChildren(TShar
 								.OnClicked_Lambda([InPropertyHandle]
 												  {
 													  void* StructData = nullptr;
-													  check(InPropertyHandle->GetValueData(StructData) == FPropertyAccess::Success);
-
-													  FMetaHumanMaterialBakingOptions* BakingOptions = (FMetaHumanMaterialBakingOptions*) StructData;
-
-													  TArray<UObject*> Objects;
-													  InPropertyHandle->GetOuterObjects(Objects);
-
-													  const FScopedTransaction Transation(LOCTEXT("RefreshListTransaction", "Refresh Texture Resolution Overrides"));
-
-													  if (!Objects.IsEmpty())
+													  if (InPropertyHandle->GetValueData(StructData) == FPropertyAccess::Success)
 													  {
-														  // Allows undoing the changes to the list of resolution overrides
-														  Objects[0]->Modify();
-													  }
+														  FMetaHumanMaterialBakingOptions* BakingOptions = (FMetaHumanMaterialBakingOptions*) StructData;
 
-													  BakingOptions->RefreshTextureResolutionsOverrides();
+														  TArray<UObject*> Objects;
+														  InPropertyHandle->GetOuterObjects(Objects);
+
+														  const FScopedTransaction Transation(LOCTEXT("RefreshListTransaction", "Refresh Texture Resolution Overrides"));
+
+														  if (!Objects.IsEmpty())
+														  {
+															  // Allows undoing the changes to the list of resolution overrides
+															  Objects[0]->Modify();
+														  }
+
+														  BakingOptions->RefreshTextureResolutionsOverrides();
+													  }
+													  
 													  return FReply::Handled();
 												  })
 								.IsEnabled_Lambda([InPropertyHandle]
 												  {
+													  bool bIsEnabled = false;
+
 													  void* StructData = nullptr;
-													  check(InPropertyHandle->GetValueData(StructData) == FPropertyAccess::Success);
+													  if (InPropertyHandle->GetValueData(StructData) == FPropertyAccess::Success)
+													  {
+														  FMetaHumanMaterialBakingOptions* BakingOptions = (FMetaHumanMaterialBakingOptions*) StructData;
+														  bIsEnabled = !BakingOptions->BakingSettings.IsNull();
+													  }
 
-													  FMetaHumanMaterialBakingOptions* BakingOptions = (FMetaHumanMaterialBakingOptions*) StructData;
-
-													  return !BakingOptions->BakingSettings.IsNull();
+													  return bIsEnabled;
 												  })
 						];
 				}
