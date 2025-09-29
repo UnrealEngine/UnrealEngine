@@ -896,7 +896,8 @@ namespace {
 } //end anonymous namespace
 
 FImgMediaMipMapInfo::FImgMediaMipMapInfo()
-	: bIsCacheValid(false)
+	: FTickableGameObject(ETickableTickType::Never)
+	, bIsCacheValid(false)
 	, OnEndFrameHandle()
 {
 }
@@ -931,6 +932,12 @@ void FImgMediaMipMapInfo::AddObject(AActor* InActor, TWeakPtr<FMediaTextureTrack
 			}
 
 			UE_LOG(LogImgMedia, Verbose, TEXT("Added tracked %s for %s"), *MeshComponent->GetName(), *InActor->GetName());
+		}
+
+		if (!bTickEnabled)
+		{
+			SetTickableTickType(ETickableTickType::Conditional);
+			bTickEnabled = true;
 		}
 
 		SubscribeEndFrame();
@@ -1171,6 +1178,11 @@ void FImgMediaMipMapInfo::Tick(float DeltaTime)
 			GEngine->AddOnScreenDebugMessage(-1, 0.0f, FColor::Yellow, *FString::Printf(TEXT("%s Num Tile(s): %d"), *SequenceInfo.Name.ToString(), NumVisibleTiles));
 		}
 	}
+}
+
+ETickableTickType FImgMediaMipMapInfo::GetTickableTickType() const
+{
+	return bTickEnabled ? ETickableTickType::Conditional : ETickableTickType::Never;
 }
 
 void FImgMediaMipMapInfo::SubscribeEndFrame()
