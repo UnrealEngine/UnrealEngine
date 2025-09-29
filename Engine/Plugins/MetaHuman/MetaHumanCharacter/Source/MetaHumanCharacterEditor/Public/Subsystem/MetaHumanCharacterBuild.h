@@ -94,7 +94,7 @@ struct METAHUMANCHARACTEREDITOR_API FMetaHumanCharacterEditorBuildParameters
 	TObjectPtr<class UMetaHumanCollectionPipeline> PipelineOverride;
 };
 
-class IMetaHumanCharacterBuildExtender : public IModularFeature
+class METAHUMANCHARACTEREDITOR_API IMetaHumanCharacterBuildExtender : public IModularFeature
 {
 public:
 	virtual ~IMetaHumanCharacterBuildExtender() = default;
@@ -108,6 +108,9 @@ public:
 
 	/** Get the additional animation system names the extender will add. */
 	virtual TArray<FName> GetAnimationSystemOptions() const { return {}; }
+
+	/** Inform the extender about the Common folder path. */
+	virtual void SetCommonPath(const FString& InCommonFolderPath) {}
 
 	// Manually copied, additional assets for cases where dependencies are created after duplication in the assembly process or there is no dependency from the actor blueprint at all.
 	virtual TArray<UObject*> GetRootObjects(const FMetaHumanCharacterEditorBuildParameters& BuildParameters) const { return {}; }

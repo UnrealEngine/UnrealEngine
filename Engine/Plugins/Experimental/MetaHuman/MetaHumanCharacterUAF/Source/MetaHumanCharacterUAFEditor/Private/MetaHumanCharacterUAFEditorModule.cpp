@@ -78,6 +78,12 @@ public:
 		return Result;
 	}
 
+	void SetCommonPath(const FString& InCommonFolderPath) override
+	{
+		CommonFolderPath = InCommonFolderPath;
+	}
+	FString CommonFolderPath;
+
 	//~End IMetaHumanCharacterBuildExtender interface
 
 	static bool AssignPostProcessAnimation(USkeletalMesh* SkeletalMesh, FStringView ObjectPath)
@@ -108,9 +114,9 @@ public:
 		return false;
 	}
 	
-	static FString GetProjectCommonPath(const FString& ObjectPath)
+	FString GetCommonPathFor(const FString& ObjectPath) const
 	{
-		return FString::Printf(TEXT("/Game/MetaHumans/Common/%s"), *ObjectPath);
+		return FPaths::Combine(CommonFolderPath, ObjectPath);
 	}
 
 	//~Begin IMetaHumanCharacterPipelineExtender interface
@@ -159,7 +165,7 @@ public:
 		{
 			if (UActorComponent* ActorComponent = const_cast<UActorComponent*>(Handle.GetData()->GetObjectForBlueprint<UActorComponent>(InBlueprint)))
 			{
-				if (UAnimNextComponent* UAFComponent = Cast<UAnimNextComponent>(ActorComponent))
+				if (Cast<UAnimNextComponent>(ActorComponent))
 				{
 					return true;
 				}
@@ -203,7 +209,7 @@ public:
 					// Assign the post-process anim graphs for the face & body skeletal meshes.
 					if (ComponentName == TEXT("Face"))
 					{
-						if (!AssignPostProcessAnimation(SkeletalMesh, GetProjectCommonPath("Animation/UAF/MetaHuman_Face_AnimGraph.MetaHuman_Face_AnimGraph")))
+						if (!AssignPostProcessAnimation(SkeletalMesh, GetCommonPathFor("Animation/UAF/MetaHuman_Face_AnimGraph.MetaHuman_Face_AnimGraph")))
 						{
 							UE_LOGFMT(LogMetaHumanCharacterUAF, Error, "Assigning UAF post-process anim graph for '{ComponentName}' failed.", ComponentName);
 						}
@@ -211,7 +217,7 @@ public:
 					}
 					else if (ComponentName == TEXT("Body"))
 					{
-						if (!AssignPostProcessAnimation(SkeletalMesh, GetProjectCommonPath("Animation/UAF/MetaHuman_Body_AnimGraph.MetaHuman_Body_AnimGraph")))
+						if (!AssignPostProcessAnimation(SkeletalMesh, GetCommonPathFor("Animation/UAF/MetaHuman_Body_AnimGraph.MetaHuman_Body_AnimGraph")))
 						{
 							UE_LOGFMT(LogMetaHumanCharacterUAF, Error, "Assigning UAF post-process anim graph for '{ComponentName}' failed.", ComponentName);
 						}
@@ -240,7 +246,7 @@ public:
 
 		// Relink the object paths of the variables in the set variable nodes.
 		const FString OldPath = TEXT("/" UE_PLUGIN_NAME "/Animation/UAF/");
-		const FString NewPath = GetProjectCommonPath("Animation/UAF/");
+		const FString NewPath = GetCommonPathFor("Animation/UAF/");
 		for (UEdGraph* Graph : InBlueprint->UbergraphPages)
 		{
 			for (UEdGraphNode* Node : Graph->Nodes)
