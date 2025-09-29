@@ -1389,13 +1389,13 @@ namespace UE::Audio::Insights
 				}
 			}
 		}
-
-#if WITH_EDITOR
-		CollectParamsForTimestamp(CacheManager, TimeMarker);
-#else
+		
 		// Regenerate the active sounds play order array
 		ActiveSoundToEntryKeysMap.GetKeys(ActiveSoundPlayOrderArray);
 
+#if WITH_EDITOR
+		CollectParamsForTimestamp(CacheManager, ActiveSoundPlayOrderArray, TimeMarker);
+#else
 		CollectParamsForTimestampStandalone(ActiveSoundPlayOrderArray, TimeMarker);
 #endif //!WITH_EDITOR
 
@@ -1409,16 +1409,33 @@ namespace UE::Audio::Insights
 	}
 
 #if WITH_EDITOR
-	void FSoundTraceProvider::CollectParamsForTimestamp(const FAudioInsightsCacheManager& CacheManager, const double TimeMarker)
+	void FSoundTraceProvider::CollectParamsForTimestamp(const FAudioInsightsCacheManager& CacheManager, const TArray<uint32>& ActiveSoundPlayOrderArray, const double TimeMarker)
 	{
-		using namespace FSoundTraceProviderPrivate;
+		TMap<uint32, TSharedPtr<FSoundDashboardEntry>> FoundEntries;
+		FoundEntries.Reserve(ActiveSoundPlayOrderArray.Num());
 
-		for (const auto& [AudioDeviceID, DeviceData] : DeviceDataMap)
+		auto GetEntry = [this, &FoundEntries](const uint32 InActiveSoundPlayOrderID)
 		{
-			for (const auto& [EntryType, SoundDashboardEntry] : DeviceData)
+			if (FoundEntries.Contains(InActiveSoundPlayOrderID))
 			{
-				ResetDataBuffersRecursive(SoundDashboardEntry);
+				return;
 			}
+
+			TSharedPtr<FSoundDashboardEntry> ActiveSoundEntry = nullptr;
+			GetActiveSoundEntryFromIDs(InActiveSoundPlayOrderID, ActiveSoundEntry);
+
+			if (ActiveSoundEntry.IsValid())
+			{
+				constexpr uint32 DataPointsCapacity = 2048u;
+				ActiveSoundEntry->ResetDataBuffers(DataPointsCapacity);
+
+				FoundEntries.Add(InActiveSoundPlayOrderID, ActiveSoundEntry);
+			}
+		};
+
+		for (const uint32 PlayOrder : ActiveSoundPlayOrderArray)
+		{
+			GetEntry(PlayOrder);
 		}
 
 		enum class ESoundParamMessageType : uint8
@@ -1449,203 +1466,149 @@ namespace UE::Audio::Insights
 
 		// Using ParallelFor to speed-up the cached messages retrieval, using a traditional for loop is unacceptably slower, specially in large traces.
 		ParallelFor(NumMessageTypesToProcess,
-		[&CacheManager, TimeMarker, StartTime, EndTime, this](const int32 Index)
+		[&FoundEntries, &CacheManager, TimeMarker, StartTime, EndTime, this](const int32 Index)
 		{
 			switch (static_cast<ESoundParamMessageType>(Index))
 			{
 			case ESoundParamMessageType::Priority:
-				CacheManager.IterateOverRange<FSoundPriorityMessage>(SoundMessageNames::PriorityParam, StartTime, EndTime, [this, TimeMarker](const FSoundPriorityMessage& Message)
+				CacheManager.IterateOverRange<FSoundPriorityMessage>(SoundMessageNames::PriorityParam, StartTime, EndTime, [&FoundEntries, TimeMarker](const FSoundPriorityMessage& Message)
 				{
-					TSharedPtr<FSoundDashboardEntry> ActiveSoundEntry;
-					GetActiveSoundEntryFromIDs(Message.ActiveSoundPlayOrder, ActiveSoundEntry);
-					
-					if (ActiveSoundEntry.IsValid())
+					if (TSharedPtr<FSoundDashboardEntry>* SoundEntry = FoundEntries.Find(Message.ActiveSoundPlayOrder))
 					{
-						if (FSoundDashboardEntry* SoundEntry = FindSoundEntryForActiveSound(Message.PlayOrder, &ActiveSoundEntry))
-						{
-							SoundEntry->PriorityDataRange.Push({ Message.Timestamp, Message.Priority });
-							SoundEntry->Timestamp = Message.Timestamp;
+						(*SoundEntry)->PriorityDataRange.Push({ Message.Timestamp, Message.Priority });
+						(*SoundEntry)->Timestamp = Message.Timestamp;
 
-							if (Message.Timestamp <= TimeMarker)
-							{
-								SoundEntry->PriorityDataPoint = Message.Priority;
-							}
+						if (Message.Timestamp <= TimeMarker)
+						{
+							(*SoundEntry)->PriorityDataPoint = Message.Priority;
 						}
 					}
 				});
 				break;
 
 			case ESoundParamMessageType::Distance:
-				CacheManager.IterateOverRange<FSoundDistanceMessage>(SoundMessageNames::DistanceParam, StartTime, EndTime, [this, TimeMarker](const FSoundDistanceMessage& Message)
+				CacheManager.IterateOverRange<FSoundDistanceMessage>(SoundMessageNames::DistanceParam, StartTime, EndTime, [&FoundEntries, TimeMarker](const FSoundDistanceMessage& Message)
 				{
-					TSharedPtr<FSoundDashboardEntry> ActiveSoundEntry;
-					GetActiveSoundEntryFromIDs(Message.ActiveSoundPlayOrder, ActiveSoundEntry);
-
-					if (ActiveSoundEntry.IsValid())
+					if (TSharedPtr<FSoundDashboardEntry>* SoundEntry = FoundEntries.Find(Message.ActiveSoundPlayOrder))
 					{
-						if (FSoundDashboardEntry* SoundEntry = FindSoundEntryForActiveSound(Message.PlayOrder, &ActiveSoundEntry))
-						{
-							SoundEntry->DistanceDataRange.Push({ Message.Timestamp, Message.Distance });
-							SoundEntry->Timestamp = Message.Timestamp;
+						(*SoundEntry)->DistanceDataRange.Push({ Message.Timestamp, Message.Distance });
+						(*SoundEntry)->Timestamp = Message.Timestamp;
 
-							if (Message.Timestamp <= TimeMarker)
-							{
-								SoundEntry->DistanceDataPoint = Message.Distance;
-							}
+						if (Message.Timestamp <= TimeMarker)
+						{
+							(*SoundEntry)->DistanceDataPoint = Message.Distance;
 						}
 					}
 				});
 				break;
 
 			case ESoundParamMessageType::DistanceAttenuation:
-				CacheManager.IterateOverRange<FSoundDistanceAttenuationMessage>(SoundMessageNames::DistanceAttenuationParam, StartTime, EndTime, [this, TimeMarker](const FSoundDistanceAttenuationMessage& Message)
+				CacheManager.IterateOverRange<FSoundDistanceAttenuationMessage>(SoundMessageNames::DistanceAttenuationParam, StartTime, EndTime, [&FoundEntries, TimeMarker](const FSoundDistanceAttenuationMessage& Message)
 				{
-					TSharedPtr<FSoundDashboardEntry> ActiveSoundEntry;
-					GetActiveSoundEntryFromIDs(Message.ActiveSoundPlayOrder, ActiveSoundEntry);
-
-					if (ActiveSoundEntry.IsValid())
+					if (TSharedPtr<FSoundDashboardEntry>* SoundEntry = FoundEntries.Find(Message.ActiveSoundPlayOrder))
 					{
-						if (FSoundDashboardEntry* SoundEntry = FindSoundEntryForActiveSound(Message.PlayOrder, &ActiveSoundEntry))
-						{
-							SoundEntry->DistanceAttenuationDataRange.Push({ Message.Timestamp, Message.DistanceAttenuation });
-							SoundEntry->Timestamp = Message.Timestamp;
+						(*SoundEntry)->DistanceAttenuationDataRange.Push({ Message.Timestamp, Message.DistanceAttenuation });
+						(*SoundEntry)->Timestamp = Message.Timestamp;
 
-							if (Message.Timestamp <= TimeMarker)
-							{
-								SoundEntry->DistanceAttenuationDataPoint = Message.DistanceAttenuation;
-							}
+						if (Message.Timestamp <= TimeMarker)
+						{
+							(*SoundEntry)->DistanceAttenuationDataPoint = Message.DistanceAttenuation;
 						}
 					}
 				});
 				break;
 
 			case ESoundParamMessageType::LPFFreq:
-				CacheManager.IterateOverRange<FSoundLPFFreqMessage>(SoundMessageNames::LPFFreqParam, StartTime, EndTime, [this, TimeMarker](const FSoundLPFFreqMessage& Message)
+				CacheManager.IterateOverRange<FSoundLPFFreqMessage>(SoundMessageNames::LPFFreqParam, StartTime, EndTime, [&FoundEntries, TimeMarker](const FSoundLPFFreqMessage& Message)
 				{
-					TSharedPtr<FSoundDashboardEntry> ActiveSoundEntry;
-					GetActiveSoundEntryFromIDs(Message.ActiveSoundPlayOrder, ActiveSoundEntry);
-
-					if (ActiveSoundEntry.IsValid())
+					if (TSharedPtr<FSoundDashboardEntry>* SoundEntry = FoundEntries.Find(Message.ActiveSoundPlayOrder))
 					{
-						if (FSoundDashboardEntry* SoundEntry = FindSoundEntryForActiveSound(Message.PlayOrder, &ActiveSoundEntry))
-						{
-							SoundEntry->LPFFreqDataRange.Push({ Message.Timestamp, Message.LPFFrequency });
-							SoundEntry->Timestamp = Message.Timestamp;
+						(*SoundEntry)->LPFFreqDataRange.Push({ Message.Timestamp, Message.LPFFrequency });
+						(*SoundEntry)->Timestamp = Message.Timestamp;
 
-							if (Message.Timestamp <= TimeMarker)
-							{
-								SoundEntry->LPFFreqDataPoint = Message.LPFFrequency;
-							}
+						if (Message.Timestamp <= TimeMarker)
+						{
+							(*SoundEntry)->LPFFreqDataPoint = Message.LPFFrequency;
 						}
 					}
 				});
 				break;
 
 			case ESoundParamMessageType::HPFFreq:
-				CacheManager.IterateOverRange<FSoundHPFFreqMessage>(SoundMessageNames::HPFFreqParam, StartTime, EndTime, [this, TimeMarker](const FSoundHPFFreqMessage& Message)
+				CacheManager.IterateOverRange<FSoundHPFFreqMessage>(SoundMessageNames::HPFFreqParam, StartTime, EndTime, [&FoundEntries, TimeMarker](const FSoundHPFFreqMessage& Message)
 				{
-					TSharedPtr<FSoundDashboardEntry> ActiveSoundEntry;
-					GetActiveSoundEntryFromIDs(Message.ActiveSoundPlayOrder, ActiveSoundEntry);
-
-					if (ActiveSoundEntry.IsValid())
+					if (TSharedPtr<FSoundDashboardEntry>* SoundEntry = FoundEntries.Find(Message.ActiveSoundPlayOrder))
 					{
-						if (FSoundDashboardEntry* SoundEntry = FindSoundEntryForActiveSound(Message.PlayOrder, &ActiveSoundEntry))
-						{
-							SoundEntry->HPFFreqDataRange.Push({ Message.Timestamp, Message.HPFFrequency });
-							SoundEntry->Timestamp = Message.Timestamp;
+						(*SoundEntry)->HPFFreqDataRange.Push({ Message.Timestamp, Message.HPFFrequency });
+						(*SoundEntry)->Timestamp = Message.Timestamp;
 
-							if (Message.Timestamp <= TimeMarker)
-							{
-								SoundEntry->HPFFreqDataPoint = Message.HPFFrequency;
-							}
+						if (Message.Timestamp <= TimeMarker)
+						{
+							(*SoundEntry)->HPFFreqDataPoint = Message.HPFFrequency;
 						}
 					}
 				});
 				break;
 
 			case ESoundParamMessageType::Envelope:
-				CacheManager.IterateOverRange<FSoundEnvelopeMessage>(SoundMessageNames::EnvelopeParam, StartTime, EndTime, [this, TimeMarker](const FSoundEnvelopeMessage& Message)
+				CacheManager.IterateOverRange<FSoundEnvelopeMessage>(SoundMessageNames::EnvelopeParam, StartTime, EndTime, [&FoundEntries, TimeMarker](const FSoundEnvelopeMessage& Message)
 				{
-					TSharedPtr<FSoundDashboardEntry> ActiveSoundEntry;
-					GetActiveSoundEntryFromIDs(Message.ActiveSoundPlayOrder, ActiveSoundEntry);
-
-					if (ActiveSoundEntry.IsValid())
+					if (TSharedPtr<FSoundDashboardEntry>* SoundEntry = FoundEntries.Find(Message.ActiveSoundPlayOrder))
 					{
-						if (FSoundDashboardEntry* SoundEntry = FindSoundEntryForActiveSound(Message.PlayOrder, &ActiveSoundEntry))
-						{
-							SoundEntry->AmplitudeDataRange.Push({ Message.Timestamp, Message.Envelope });
-							SoundEntry->Timestamp = Message.Timestamp;
+						(*SoundEntry)->AmplitudeDataRange.Push({ Message.Timestamp, Message.Envelope });
+						(*SoundEntry)->Timestamp = Message.Timestamp;
 
-							if (Message.Timestamp <= TimeMarker)
-							{
-								SoundEntry->AmplitudeDataPoint = Message.Envelope;
-							}
+						if (Message.Timestamp <= TimeMarker)
+						{
+							(*SoundEntry)->AmplitudeDataPoint = Message.Envelope;
 						}
 					}
 				});
 				break;
 
 			case ESoundParamMessageType::Volume:
-				CacheManager.IterateOverRange<FSoundVolumeMessage>(SoundMessageNames::VolumeParam, StartTime, EndTime, [this, TimeMarker](const FSoundVolumeMessage& Message)
+				CacheManager.IterateOverRange<FSoundVolumeMessage>(SoundMessageNames::VolumeParam, StartTime, EndTime, [&FoundEntries, TimeMarker](const FSoundVolumeMessage& Message)
 				{
-					TSharedPtr<FSoundDashboardEntry> ActiveSoundEntry;
-					GetActiveSoundEntryFromIDs(Message.ActiveSoundPlayOrder, ActiveSoundEntry);
-
-					if (ActiveSoundEntry.IsValid())
+					if (TSharedPtr<FSoundDashboardEntry>* SoundEntry = FoundEntries.Find(Message.ActiveSoundPlayOrder))
 					{
-						if (FSoundDashboardEntry* SoundEntry = FindSoundEntryForActiveSound(Message.PlayOrder, &ActiveSoundEntry))
-						{
-							SoundEntry->VolumeDataRange.Push({ Message.Timestamp, Message.Volume });
-							SoundEntry->Timestamp = Message.Timestamp;
+						(*SoundEntry)->VolumeDataRange.Push({ Message.Timestamp, Message.Volume });
+						(*SoundEntry)->Timestamp = Message.Timestamp;
 
-							if (Message.Timestamp <= TimeMarker)
-							{
-								SoundEntry->VolumeDataPoint = Message.Volume;
-							}
+						if (Message.Timestamp <= TimeMarker)
+						{
+							(*SoundEntry)->VolumeDataPoint = Message.Volume;
 						}
 					}
 				});
 				break;
 
 			case ESoundParamMessageType::Pitch:
-				CacheManager.IterateOverRange<FSoundPitchMessage>(SoundMessageNames::PitchParam, StartTime, EndTime, [this, TimeMarker](const FSoundPitchMessage& Message)
+				CacheManager.IterateOverRange<FSoundPitchMessage>(SoundMessageNames::PitchParam, StartTime, EndTime, [&FoundEntries, TimeMarker](const FSoundPitchMessage& Message)
 				{
-					TSharedPtr<FSoundDashboardEntry> ActiveSoundEntry;
-					GetActiveSoundEntryFromIDs(Message.ActiveSoundPlayOrder, ActiveSoundEntry);
-
-					if (ActiveSoundEntry.IsValid())
+					if (TSharedPtr<FSoundDashboardEntry>* SoundEntry = FoundEntries.Find(Message.ActiveSoundPlayOrder))
 					{
-						if (FSoundDashboardEntry* SoundEntry = FindSoundEntryForActiveSound(Message.PlayOrder, &ActiveSoundEntry))
-						{
-							SoundEntry->PitchDataRange.Push({ Message.Timestamp, Message.Pitch });
-							SoundEntry->Timestamp = Message.Timestamp;
+						(*SoundEntry)->PitchDataRange.Push({ Message.Timestamp, Message.Pitch });
+						(*SoundEntry)->Timestamp = Message.Timestamp;
 
-							if (Message.Timestamp <= TimeMarker)
-							{
-								SoundEntry->PitchDataPoint = Message.Pitch;
-							}
+						if (Message.Timestamp <= TimeMarker)
+						{
+							(*SoundEntry)->PitchDataPoint = Message.Pitch;
 						}
 					}
 				});
 				break;
 
 			case ESoundParamMessageType::RelativeRenderCost:
-				CacheManager.IterateOverRange<FSoundRelativeRenderCostMessage>(SoundMessageNames::RelativeRenderCostParam, StartTime, EndTime, [this, TimeMarker](const FSoundRelativeRenderCostMessage& Message)
+				CacheManager.IterateOverRange<FSoundRelativeRenderCostMessage>(SoundMessageNames::RelativeRenderCostParam, StartTime, EndTime, [&FoundEntries, TimeMarker](const FSoundRelativeRenderCostMessage& Message)
 				{
-					TSharedPtr<FSoundDashboardEntry> ActiveSoundEntry;
-					GetActiveSoundEntryFromIDs(Message.ActiveSoundPlayOrder, ActiveSoundEntry);
-
-					if (ActiveSoundEntry.IsValid())
+					if (TSharedPtr<FSoundDashboardEntry>* SoundEntry = FoundEntries.Find(Message.ActiveSoundPlayOrder))
 					{
-						if (FSoundDashboardEntry* SoundEntry = FindSoundEntryForActiveSound(Message.PlayOrder, &ActiveSoundEntry))
-						{
-							SoundEntry->RelativeRenderCostDataRange.Push({ Message.Timestamp, Message.RelativeRenderCost });
-							SoundEntry->Timestamp = Message.Timestamp;
+						(*SoundEntry)->RelativeRenderCostDataRange.Push({ Message.Timestamp, Message.RelativeRenderCost });
+						(*SoundEntry)->Timestamp = Message.Timestamp;
 
-							if (Message.Timestamp <= TimeMarker)
-							{
-								SoundEntry->RelativeRenderCostDataPoint = Message.RelativeRenderCost;
-							}
+						if (Message.Timestamp <= TimeMarker)
+						{
+							(*SoundEntry)->RelativeRenderCostDataPoint = Message.RelativeRenderCost;
 						}
 					}
 				});
@@ -1655,8 +1618,6 @@ namespace UE::Audio::Insights
 				break;
 			}
 		});
-
-		UpdateAggregateActiveSoundData();
 
 		OnProcessPlotData.Broadcast();
 	}
@@ -1849,26 +1810,6 @@ namespace UE::Audio::Insights
 		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Child : SoundEntry.Children)
 		{
 			CacheIsPlottingFlagRecursive(Child);
-		}
-	}
-
-	void FSoundTraceProvider::ResetDataBuffersRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry)
-	{
-		using namespace FSoundTraceProviderPrivate;
-
-		if (!Entry.IsValid())
-		{
-			return;
-		}
-
-		FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
-
-		constexpr uint32 DataPointsCapacity = 2048u;
-		SoundEntry.ResetDataBuffers(DataPointsCapacity);
-
-		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Child : SoundEntry.Children)
-		{
-			ResetDataBuffersRecursive(Child);
 		}
 	}
 
