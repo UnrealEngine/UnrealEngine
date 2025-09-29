@@ -966,6 +966,31 @@ namespace UE::InterchangeUsdTranslator::Private
 		return true;
 	}
 
+	bool ReadRawTransforms(
+		const UE::FUsdStage& UsdStage,
+		const TArray<double>& UsdTimeSamples,
+		const TFunction<FTransform(double)>& ReaderFunc,
+		Interchange::FAnimationPayloadData& OutPayloadData
+	)
+	{
+		OutPayloadData.Transforms.Reserve(UsdTimeSamples.Num());
+
+		double LastTimeSample = TNumericLimits<double>::Lowest();
+		for (const double UsdTimeSample : UsdTimeSamples)
+		{
+			// We never want to evaluate the same time twice
+			if (FMath::IsNearlyEqual(UsdTimeSample, LastTimeSample))
+			{
+				continue;
+			}
+			LastTimeSample = UsdTimeSample;
+
+			OutPayloadData.Transforms.Emplace(ReaderFunc(UsdTimeSample));
+		}
+
+		return true;
+	}
+
 	void AddTextureNode(
 		const UE::FUsdPrim& Prim,
 		const FString& NodeUid,
@@ -6013,6 +6038,51 @@ namespace UE::InterchangeUsdTranslator::Private
 		return false;
 	}
 
+	bool GetTransformAnimationPayloadData(
+		const UInterchangeUSDTranslatorImpl& Impl,
+		const FString& PayloadKey,
+		Interchange::FAnimationPayloadData& OutPayloadData
+	)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(GetTransformAnimationPayloadData)
+
+		FString PrimPath;
+		FString UEPropertyNameStr;
+		bool bSplit = PayloadKey.Split(TEXT("\\"), &PrimPath, &UEPropertyNameStr, ESearchCase::CaseSensitive, ESearchDir::FromEnd);
+		if (!bSplit)
+		{
+			return false;
+		}
+
+		UE::FUsdPrim Prim = Impl.UsdStage.GetPrimAtPath(UE::FSdfPath{*PrimPath});
+		FName UEPropertyName = *UEPropertyNameStr;
+		if (!Prim || UEPropertyName == NAME_None)
+		{
+			return false;
+		}
+
+		TArray<double> TimeSampleUnion;
+
+		TArray<UE::FUsdAttribute> Attrs = UsdUtils::GetAttributesForProperty(Prim, UEPropertyName);
+		bool bSuccess = UE::FUsdAttribute::GetUnionedTimeSamples(Attrs, TimeSampleUnion);
+		if (!bSuccess)
+		{
+			return false;
+		}
+
+		// Use the first timecode as an offset when indexing
+		OutPayloadData.RangeStartTime = TimeSampleUnion[0];
+
+		const bool bIgnorePrimLocalTransform = false;
+		UsdToUnreal::FPropertyTrackReader Reader = UsdToUnreal::CreatePropertyTrackReader(Prim, UEPropertyName, bIgnorePrimLocalTransform);
+		if (Reader.TransformReader)
+		{
+			return ReadRawTransforms(Impl.UsdStage, TimeSampleUnion, Reader.TransformReader, OutPayloadData);
+		}
+
+		return false;
+	}
+
 	bool GetJointAnimationCurvePayloadData(
 		const UInterchangeUSDTranslatorImpl& Impl,
 		const TArray<const UE::Interchange::FAnimationPayloadQuery*>& Queries,
@@ -6948,6 +7018,8 @@ TArray<UE::Interchange::FAnimationPayloadData> UInterchangeUSDTranslator::GetAni
 	TArray<TArray<UE::Interchange::FAnimationPayloadData>> BakeAnimationPayloads;
 	TArray<int32> CurveQueryIndexes;
 	TArray<TArray<UE::Interchange::FAnimationPayloadData>> CurveAnimationPayloads;
+	TArray<int32> TransformQueryIndexes;
+	TArray<TArray<UE::Interchange::FAnimationPayloadData>> TransformAnimationPayloads;
 
 	// Get all curves with a parallel for
 	int32 PayloadCount = PayloadQueries.Num();
@@ -6958,6 +7030,10 @@ TArray<UE::Interchange::FAnimationPayloadData> UInterchangeUSDTranslator::GetAni
 		if (QueryType == EInterchangeAnimationPayLoadType::BAKED)
 		{
 			BakeQueryIndexes.Add(PayloadIndex);
+		}
+		else if (QueryType == EInterchangeAnimationPayLoadType::GEOMETRY_CACHE_TRANSFORM)
+		{
+			TransformQueryIndexes.Add(PayloadIndex);
 		}
 		else
 		{
@@ -7085,6 +7161,27 @@ TArray<UE::Interchange::FAnimationPayloadData> UInterchangeUSDTranslator::GetAni
 
 		// Append the curves results
 		for (TArray<UE::Interchange::FAnimationPayloadData>& AnimationPayload : CurveAnimationPayloads)
+		{
+			AnimationPayloads.Append(AnimationPayload);
+		}
+	}
+
+	// Import raw transforms payloads
+	if (int32 TransformPayloadCount = TransformQueryIndexes.Num(); TransformPayloadCount > 0)
+	{
+		TransformAnimationPayloads.Reserve(TransformPayloadCount);
+		for (int32 QueryIndex : TransformQueryIndexes)
+		{
+			const UE::Interchange::FAnimationPayloadQuery& PayloadQuery = PayloadQueries[QueryIndex];
+			FAnimationPayloadData AnimationPayLoadData{PayloadQuery.SceneNodeUniqueID, PayloadQuery.PayloadKey};
+			if (GetTransformAnimationPayloadData(*Impl, PayloadQuery.PayloadKey.UniqueId, AnimationPayLoadData))
+			{
+				TransformAnimationPayloads.Emplace(TArray<UE::Interchange::FAnimationPayloadData>{AnimationPayLoadData});
+			}
+		}
+
+		// Append the transforms results
+		for (TArray<UE::Interchange::FAnimationPayloadData>& AnimationPayload : TransformAnimationPayloads)
 		{
 			AnimationPayloads.Append(AnimationPayload);
 		}

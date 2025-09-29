@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "InterchangeCommonAnimationPayload.h"
 #include "InterchangeFactoryBase.h"
 #include "Templates/PimplPtr.h"
 
@@ -22,6 +23,7 @@ public:
 
 	UE_API virtual UClass* GetFactoryClass() const override;
 	virtual EInterchangeFactoryAssetType GetFactoryAssetType() override { return EInterchangeFactoryAssetType::Meshes; }
+	UE_API virtual void CreatePayloadTasks(const FImportAssetObjectParams& Arguments, bool bAsync, TArray<TSharedPtr<UE::Interchange::FInterchangeTaskBase>>& PayloadTasks) override;
 	UE_API virtual FImportAssetResult BeginImportAsset_GameThread(const FImportAssetObjectParams& Arguments) override;
 	UE_API virtual FImportAssetResult ImportAsset_Async(const FImportAssetObjectParams& Arguments) override;
 	UE_API virtual FImportAssetResult EndImportAsset_GameThread(const FImportAssetObjectParams& Arguments) override;
@@ -38,6 +40,9 @@ public:
 private:
 	TArray<TObjectPtr<UGeometryCacheTrack>> Tracks;
 	TPimplPtr<class FGeometryCacheComponentResetAsset> ResetAssetOnReimport;
+
+	// Animation queries results
+	TMap<FString, UE::Interchange::FAnimationPayloadData> TransformAnimationPayloadResults;
 };
 
 #undef UE_API

@@ -7,8 +7,18 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InterchangeGeometryCacheFactoryNode)
 
+namespace UE::Interchange
+{
+	const FAttributeKey& FGeometryCacheNodeStaticData::GetSceneNodeAnimationPayloadKeyUidMapKey()
+	{
+		static FAttributeKey AttributeKey(TEXT("__SceneNodeAnimationPayloadKeyUidMap__"));
+		return AttributeKey;
+	}
+}
+
 UInterchangeGeometryCacheFactoryNode::UInterchangeGeometryCacheFactoryNode()
 {
+	SceneNodeAnimationPayloadKeyUidMap.Initialize(Attributes.ToSharedRef(), UE::Interchange::FGeometryCacheNodeStaticData::GetSceneNodeAnimationPayloadKeyUidMapKey().ToString());
 	AssetClass = nullptr;
 }
 
@@ -145,4 +155,14 @@ bool UInterchangeGeometryCacheFactoryNode::GetCustomOptimizeIndexBuffers(bool& A
 bool UInterchangeGeometryCacheFactoryNode::SetCustomOptimizeIndexBuffers(const bool& AttributeValue)
 {
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(OptimizeIndexBuffers, bool);
+}
+
+void UInterchangeGeometryCacheFactoryNode::GetSceneNodeAnimationPayloadKeys(TMap<FString, FString>& OutSceneNodeAnimationPayloadKeyUids) const
+{
+	OutSceneNodeAnimationPayloadKeyUids = SceneNodeAnimationPayloadKeyUidMap.ToMap();
+}
+
+bool UInterchangeGeometryCacheFactoryNode::SetAnimationPayloadKeyForSceneNodeUid(const FString& SceneNodeUid, const FString& InUniqueId)
+{
+	return SceneNodeAnimationPayloadKeyUidMap.SetKeyValue(SceneNodeUid, InUniqueId);
 }
