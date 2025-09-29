@@ -96,6 +96,11 @@ FLinearColor FCustomTypeFilterData::GetColor() const
 
 FText FCustomTypeFilterData::GetName() const
 {
+	if (!FilterDisplayName.IsEmpty())
+	{
+		return FilterDisplayName;
+	}
+
 	if (TSharedPtr<IAssetTypeActions> AssetTypeActionsPin = AssetTypeActions.Pin())
 	{
 		return AssetTypeActionsPin->GetName();

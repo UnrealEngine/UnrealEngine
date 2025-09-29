@@ -19,20 +19,22 @@ class FCustomTypeFilterData
 {
 public:
 	
-	FCustomTypeFilterData(EEntityTypeCategories::Type InEntityTypeCategory, FFieldClass* InEntityType, const FName& InCustomTypeName = NAME_None)
+	FCustomTypeFilterData(EEntityTypeCategories::Type InEntityTypeCategory, FFieldClass* InEntityType, FText InFilterDisplayName, const FName& InCustomTypeName = NAME_None)
 		: Class(nullptr)
 		, EntityType(InEntityType)
 		, EntityTypeCategory(InEntityTypeCategory)
+		, FilterDisplayName(InFilterDisplayName)
 		, Color(FLinearColor::White)
 		, CustomTypeName(InCustomTypeName)
 		, AssetTypeActions(nullptr)
 	{
 	};
 	
-	FCustomTypeFilterData(EEntityTypeCategories::Type InEntityTypeCategory, FFieldClass* InEntityType, TSharedPtr<FFilterCategory> InCategory, const FName& InCustomTypeName = NAME_None)
+	FCustomTypeFilterData(EEntityTypeCategories::Type InEntityTypeCategory, FFieldClass* InEntityType, FText InEntityTypeDisplayName, TSharedPtr<FFilterCategory> InCategory, const FName& InCustomTypeName = NAME_None)
 		: Class(nullptr)
 		, EntityType(InEntityType)
 		, EntityTypeCategory(InEntityTypeCategory)
+		, FilterDisplayName(InEntityTypeDisplayName)
 		, Color(FLinearColor::White)
 		, CustomTypeName(InCustomTypeName)
 		, AssetTypeActions(nullptr)
@@ -117,6 +119,9 @@ private:
 
 	/** The Entity Type the filter is associated with. */
 	EEntityTypeCategories::Type EntityTypeCategory;
+
+	/** The entity type display name */
+	FText FilterDisplayName;
 
 	/** The Categories the filter will show up under */
 	TArray<TSharedPtr<FFilterCategory>> Categories;
