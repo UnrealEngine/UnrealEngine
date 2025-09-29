@@ -597,7 +597,7 @@ void UAvaMaterialParameterModifier::ScanActorMaterials()
 			if (bMaterialAdded)
 			{
 				// Save original values
-                ParameterMap.PushParametersTo(MID);
+                ParameterMap.PullParametersFrom(MID);
 				OnActorMaterialAdded(MID);
 			}
 
