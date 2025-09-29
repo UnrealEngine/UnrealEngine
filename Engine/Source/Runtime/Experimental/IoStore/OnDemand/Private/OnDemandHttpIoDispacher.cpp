@@ -33,8 +33,8 @@
 #define UE_ALLOW_CACHE_POISONING !UE_BUILD_SHIPPING
 
 // TODO - Maybe do LexToString/LexFromString (dupe code in UnrealEngine.cpp ThreadPriorityToString)
-
 extern const TCHAR* LexToString(EThreadPriority Priority);
+
 namespace UE::IoStore
 {
 ////////////////////////////////////////////////////////////////////////////////
@@ -44,6 +44,7 @@ extern FOnRecreateHttpClient OnRecreateHttpClient;
 
 extern int32 GIasHttpTimeOutMs;
 extern int32 GOnDemandBackendThreadPriorityIndex; 
+extern bool GIaxHttpEnableInflightCancellation;
 extern float GIaxInvalidUrlChance;
 #if UE_ALLOW_CACHE_POISONING
 extern bool GIasPoisonCache;
@@ -68,6 +69,33 @@ static FAutoConsoleVariableRef CVar_HttpCacheEnabled(
 
 namespace HttpIoDispatcher
 {
+////////////////////////////////////////////////////////////////////////////////
+
+/**
+ * Tracks the lifespan of a http request for as long as we want to keep it active. When the token is
+ * destroyed we will try to cancel the request if it is still in progress.
+ */
+class FCancelationToken
+{
+public:
+	FCancelationToken(FMultiEndpointHttpClient& InClient, FMultiEndpointHttpClient::FHttpTicketId InTicketId)
+		: Client(InClient)
+		, TicketId(InTicketId)
+	{
+
+	}
+
+	~FCancelationToken()
+	{
+		// Note that if the request has already completed then this will do nothing.
+		Client.CancelRequest(TicketId);
+	}
+
+private:
+	FMultiEndpointHttpClient& Client;
+	FMultiEndpointHttpClient::FHttpTicketId TicketId;
+};
+
 ////////////////////////////////////////////////////////////////////////////////
 static FIoHash GetCacheKey(const FIoHash& ChunkHash, const FIoHttpRange& Range)
 {
@@ -154,6 +182,8 @@ struct FHttpRequest final
 	std::atomic<int32>			RefCount{0};
 	std::atomic<EIoErrorCode>	CompletionStatus{EIoErrorCode::Unknown};
 	uint32						SeqNo = ++NextSeqNo;
+
+	TSharedPtr<FCancelationToken> CancelationToken;
 };
 using FHttpRequestList = TIntrusiveList<FHttpRequest>;
 
@@ -678,7 +708,8 @@ private:
 	FHttpQueue								HttpQueue;
 	FHostGroupRegistered					HostGroupRegisterd;
 	FEventRef								WakeUp;
-	FMutex									Mutex;
+	/** Keeps assignment of the CancelationToken safe between ::CancelRequest and ::ProcessHttpRequests */
+	FMutex									CancelationMutex;
 #if UE_ALLOW_HTTP_PAUSE
 	FConsoleCommandPtr						PauseCommand;
 	FConsoleCommandPtr						UnpauseCommand;
@@ -985,6 +1016,12 @@ void FHttpDispatcher::CancelRequest(FIoHttpRequestHandle Handle)
 			CompleteRequest(*Request, Request->Buffer, FIoHttpRange(), 0, false);
 		}, UE::Tasks::ETaskPriority::BackgroundLow);
 	}
+
+	if (GIaxHttpEnableInflightCancellation)
+	{
+		TUniqueLock _(CancelationMutex);
+		Request->CancelationToken.Reset();
+	}
 }
 
 void FHttpDispatcher::UpdateRequestPriority(FIoHttpRequestHandle Handle, int32 NewPriority)
@@ -1264,7 +1301,7 @@ bool FHttpDispatcher::ProcessHttpRequests()
 				: EMultiEndpointRequestFlags::None;
 
 			// Note that the requests issued here must be completed before this method can return so the capturing of locals is safe.
-			HttpClient->Get(HostGroup.GetUnderlyingHostGroup(), Url, TotalRange.ToOffsetAndLength(), MoveTemp(Headers), Flags,
+			FMultiEndpointHttpClient::FHttpTicketId TicketId =  HttpClient->Get(HostGroup.GetUnderlyingHostGroup(), Url, TotalRange.ToOffsetAndLength(), MoveTemp(Headers), Flags,
 				[this, HttpRequest, TotalRange, &NumConcurrentRequests, HostGroup = MoveTemp(HostGroup)]
 				(FMultiEndpointHttpClientResponse&& HttpResponse) mutable
 				{
@@ -1278,6 +1315,22 @@ bool FHttpDispatcher::ProcessHttpRequests()
 							CompleteHttpRequest(*HttpRequest, MoveTemp(HttpResponse), HostGroup, TotalRange);
 						}, UE::Tasks::ETaskPriority::BackgroundLow);
 				});
+
+			{
+				TUniqueLock _(CancelationMutex);
+			
+				TSharedPtr<FCancelationToken> Token = MakeShared<FCancelationToken>(*HttpClient.Get(), TicketId);
+				FHttpRequest* RequestList = HttpRequest;
+				while (RequestList)
+				{
+					if (!RequestList->Flags.HasAny(EHttpRequestFlags::CancelRequested))
+					{
+						RequestList->CancelationToken = Token;
+					}
+
+					RequestList = RequestList->Next;
+				}
+			}
 
 			if (NumConcurrentRequests >= MaxConcurrentRequests)
 			{
@@ -1338,6 +1391,10 @@ void FHttpDispatcher::CompleteHttpRequest(FHttpRequest& Request, FMultiEndpointH
 		FOnDemandIoBackendStats::Get()->OnHttpCdnCacheReply(Request.GetHttpRequestType(), HttpResponse.CDNCacheStatus);
 		FOnDemandIoBackendStats::Get()->OnHttpGet(Request.GetHttpRequestType(), HttpResponse.Body.DataSize(), HttpResponse.Sample.GetTotalMs());
 	}
+	else if (HttpResponse.IsCanceled())
+	{
+		FOnDemandIoBackendStats::Get()->OnHttpCancel(Request.GetHttpRequestType());
+	}
 	else
 	{
 		FOnDemandIoBackendStats::Get()->OnHttpError(Request.GetHttpRequestType());
@@ -1351,7 +1408,7 @@ void FHttpDispatcher::CompleteHttpRequest(FHttpRequest& Request, FMultiEndpointH
 	CompleteRequest(Request, MoveTemp(HttpResponse.Headers), HttpResponse.Body, TotalRange, HttpResponse.StatusCode, false);
 }
 
-void FHttpDispatcher::CompleteRequest(FHttpRequest& Request, TArray<FAnsiString>&& Headers, FIoBuffer& Body, const FIoHttpRange& TotalRange, uint32 StatusCode, bool bCached)
+void FHttpDispatcher::CompleteRequest(FHttpRequest& Request, TArray<FAnsiString>&& Headers, FIoBuffer& Body, const FIoHttpRange& TotalRange, const uint32 StatusCode, bool bCached)
 {
 #if UE_ALLOW_CACHE_POISONING
 	if (GIasPoisonCache && bCached)
@@ -1370,19 +1427,21 @@ void FHttpDispatcher::CompleteRequest(FHttpRequest& Request, TArray<FAnsiString>
 		NextRequest					= ToComplete->Next;
 		ToComplete->Next			= nullptr;
 
+		uint32 RequestStatusCode = StatusCode; // The status code may be modified per request, so take a copy.
+
 		ensure(!ToComplete->Flags.HasAny(EHttpRequestFlags::Completing | EHttpRequestFlags::Completed));
 		ToComplete->Flags.Add(EHttpRequestFlags::Completing);
 		ToComplete->Flags.Remove(EHttpRequestFlags::CacheInflight | EHttpRequestFlags::HttpInflight);
 
 		const FIoHttpRange& Range		= ToComplete->Options.GetRange();
-		EIoErrorCode CompletionStatus	= StatusCode > 199 && StatusCode < 300 ? EIoErrorCode::Ok : EIoErrorCode::ReadError;
+		EIoErrorCode CompletionStatus	= IsHttpStatusOk(StatusCode) ? EIoErrorCode::Ok : EIoErrorCode::ReadError;
 		FIoBuffer PartialBody			= Body;
 
 		if (ToComplete->Flags.HasAny(EHttpRequestFlags::CancelRequested))
 		{
 			CompletionStatus	= EIoErrorCode::Cancelled;
 			PartialBody			= FIoBuffer();
-			StatusCode			= 409; // Conflict
+			RequestStatusCode = 0; // Mark as a none http response related error
 		}
 
 		// If the request is NOT cached and specified a range we retrieve the partial body
@@ -1404,7 +1463,7 @@ void FHttpDispatcher::CompleteRequest(FHttpRequest& Request, TArray<FAnsiString>
 
 		const EIoHttpResponseFlags Flags	= bCached ? EIoHttpResponseFlags::Cached : EIoHttpResponseFlags::None;
 		FIoHttpRequestCompleted OnCompleted = MoveTemp(ToComplete->OnCompleted);
-		OnCompleted(FIoHttpResponse(ToComplete->CacheKey, FIoHttpHeaders::Create(MoveTemp(Headers)), PartialBody, CompletionStatus, StatusCode, Flags));
+		OnCompleted(FIoHttpResponse(ToComplete->CacheKey, FIoHttpHeaders::Create(MoveTemp(Headers)), PartialBody, CompletionStatus, RequestStatusCode, Flags));
 
 		ToComplete->Flags.Add(EHttpRequestFlags::Completed);
 		ToComplete->CompletionStatus.store(CompletionStatus, std::memory_order_seq_cst);
