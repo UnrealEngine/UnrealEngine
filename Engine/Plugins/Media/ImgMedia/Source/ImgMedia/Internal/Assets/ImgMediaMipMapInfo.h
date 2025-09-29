@@ -24,9 +24,9 @@ struct FSequenceInfo
 	/** Name of this sequence. */
 	FName Name;
 	/** Pixel dimensions of this sequence. */
-	FIntPoint Dim;
+	FIntPoint Dim = FIntPoint::ZeroValue;
 	/** Number of mip levels. */
-	int32 NumMipLevels;
+	int32 NumMipLevels = 0;
 	/** Tiling description. */
 	FMediaTextureTilingDescription TilingDescription;
 	/** 
@@ -303,6 +303,7 @@ public:
 	virtual void Tick(float DeltaTime) override;
 	virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(FImgMediaMipMapInfo, STATGROUP_Tickables); }
 	virtual bool IsTickableInEditor() const override { return true; }
+	virtual ETickableTickType GetTickableTickType() const override;
 
 protected:
 
@@ -338,4 +339,7 @@ protected:
 
 	/** OnEndFrame core delegate handle. */
 	FDelegateHandle OnEndFrameHandle;
+
+	/** Keep track of the ticking type, if enabled, it should be ETickableTickType::Conditional. */
+	bool bTickEnabled = false;
 };
