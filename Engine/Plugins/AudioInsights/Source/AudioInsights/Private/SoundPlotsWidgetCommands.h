@@ -15,9 +15,9 @@ namespace UE::Audio::Insights
 
 		virtual void RegisterCommands() override;
 
-		TSharedPtr<const FUICommandInfo> GetResetInspectTimestampCommand() const { return ResetInspectTimestamp; }
+		TSharedPtr<const FUICommandInfo> GetResetInspectTimestampCommand() const { return ResetInspectTimestampPlots; }
 
 	private:
-		TSharedPtr<FUICommandInfo> ResetInspectTimestamp;
+		TSharedPtr<FUICommandInfo> ResetInspectTimestampPlots;
 	};
 } // namespace UE::Audio::Insights

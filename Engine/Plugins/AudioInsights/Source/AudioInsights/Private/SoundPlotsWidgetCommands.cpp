@@ -16,7 +16,7 @@ namespace UE::Audio::Insights
 
 	void FSoundPlotsWidgetCommands::RegisterCommands()
 	{
-		UI_COMMAND(ResetInspectTimestamp, "Reset Inspect Timestamp Plots", "Resumes gathering the latest audio data and auto-scrolling in the Plots tab if previously paused.", EUserInterfaceActionType::Button, FInputChord(EKeys::Escape));
+		UI_COMMAND(ResetInspectTimestampPlots, "Reset Inspect Timestamp Plots", "Resumes gathering the latest audio data and auto-scrolling in the Plots tab if previously paused.", EUserInterfaceActionType::Button, FInputChord(EKeys::Escape));
 	}
 
 } // namespace UE::Audio::Insights
