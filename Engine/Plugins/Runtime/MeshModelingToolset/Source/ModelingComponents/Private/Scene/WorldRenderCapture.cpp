@@ -497,8 +497,7 @@ void SetCommonShowFlags(FEngineShowFlags& ShowFlags, bool bAntiAliasing)
 	ShowFlags.DisableAdvancedFeatures();
 
 	// Disable some more features. These are sorted alphabetically.
-	ShowFlags.LOD = 0;
-	ShowFlags.MotionBlur = 0;
+	ShowFlags.SetMotionBlur(false);
 	ShowFlags.SetAtmosphere(false);
 	ShowFlags.SetBloom(false);
 	ShowFlags.SetCapsuleShadows(false);
