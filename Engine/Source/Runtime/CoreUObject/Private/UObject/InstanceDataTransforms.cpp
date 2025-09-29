@@ -14,6 +14,7 @@
 #include "UObject/StrProperty.h"
 #include "UObject/TextProperty.h"
 #include "UObject/PropertyBagRepository.h"
+#include "UObject/PropertyHelper.h"
 #include "UObject/Package.h"
 #include "Dom/JsonValue.h"
 #include "Dom/JsonObject.h"
@@ -43,7 +44,7 @@ namespace UE::Private
 	};
 
 	typedef TSharedPtr<FJsonObject> FInstanceDataTransformParams;
-	typedef TFunction<EInstanceDataTransformResult(TObjectPtr<UObject>& IDO, TObjectPtr<UObject>& Owner, const FInstanceDataTransformParams&)> FInstanceDataTransformFunction;
+	typedef TFunction<EInstanceDataTransformResult(TObjectPtr<UObject>& IDO, TObjectPtr<UObject>& Owner, const FPropertyPathName& BasePath, const FInstanceDataTransformParams&)> FInstanceDataTransformFunction;
 
 	struct FInstanceDataTransform
 	{
@@ -85,7 +86,7 @@ namespace UE::Private
 						// check if the config file has been updated since the last time we read it
 						if (*LastReadTime < FileModificationTime)
 						{
-							ClassPathToIDTs.Empty(); // kill all cache
+							StructPathToIDTs.Empty(); // kill all cache
 							ReadConfigFile(ConfigFilepath);
 						}
 					}
@@ -95,12 +96,13 @@ namespace UE::Private
 					}
 				}
 			}
-			return ClassPathToIDTs.Find(ClassPath);
+			
+			return StructPathToIDTs.Find(ClassPath);
 		}
 
-		const TArray<TSharedPtr<FInstanceDataTransform>>* FindTransforms(const TNotNull<UClass*> Class)
+		const TArray<TSharedPtr<FInstanceDataTransform>>* FindTransforms(const TNotNull<UStruct*> Struct)
 		{
-			return FindTransforms(Class->GetClassPathName());
+			return FindTransforms(Struct->GetStructPathName());
 		}
 	private:
 
@@ -114,9 +116,9 @@ namespace UE::Private
 				if (FJsonSerializer::Deserialize(JsonReader, ConfigJson))
 				{
 					FString PackagePathString;
-					if (!ConfigJson->TryGetStringField(TEXT("ClassPackage"), PackagePathString))
+					if (!ConfigJson->TryGetStringField(TEXT("Package"), PackagePathString))
 					{
-						UE_LOG(LogInstanceDataTransforms, Warning, TEXT("'ClassPackage' feild was missing from '%s'"), *ConfigFilepath);
+						UE_LOG(LogInstanceDataTransforms, Warning, TEXT("'Package' feild was missing from '%s'"), *ConfigFilepath);
 						return;
 					}
 
@@ -143,14 +145,22 @@ namespace UE::Private
 							continue;
 						}
 
-						FString ClassNameString;
-						if (!(*TransformInfo)->TryGetStringField(TEXT("Class"), ClassNameString))
+						FTopLevelAssetPath StructPath;
+						if (FString ClassNameString; (*TransformInfo)->TryGetStringField(TEXT("Class"), ClassNameString))
 						{
-							UE_LOG(LogInstanceDataTransforms, Warning, TEXT("an element of the 'ClassTransforms' array in '%s' was missing a 'Class' field"), *ConfigFilepath);
+							FName ClassName = FName(ClassNameString);
+							StructPath = FTopLevelAssetPath(PackagePath.GetPackageFName(), ClassName);
+						}
+						else if (FString StructNameString; (*TransformInfo)->TryGetStringField(TEXT("Struct"), StructNameString))
+						{
+							FName StructName = FName(StructNameString);
+							StructPath = FTopLevelAssetPath(PackagePath.GetPackageFName(), StructName);
+						}
+						else
+						{
+							UE_LOG(LogInstanceDataTransforms, Warning, TEXT("an element of the 'ClassTransforms' array in '%s' was missing a 'Class' or 'Struct' field"), *ConfigFilepath);
 							continue;
 						}
-						FName ClassName = FName(ClassNameString);
-						FTopLevelAssetPath ClassPath(PackagePath.GetPackageFName(), ClassName);
 
 						FString OpCode;
 						if (!(*TransformInfo)->TryGetStringField(TEXT("OpCode"), OpCode))
@@ -169,7 +179,7 @@ namespace UE::Private
 						{
 							Params = *ParamsPtr;
 						}
-						TArray<TSharedPtr<FInstanceDataTransform>>& ClassTransforms = ClassPathToIDTs.FindOrAdd(ClassPath);
+						TArray<TSharedPtr<FInstanceDataTransform>>& ClassTransforms = StructPathToIDTs.FindOrAdd(StructPath);
 						ClassTransforms.Add(MakeShared<FInstanceDataTransform>(Params, *Func));
 					}
 				}
@@ -180,11 +190,11 @@ namespace UE::Private
 		friend struct FRegesterInstanceDataTransformHelper;
 		void RegisterOperation(FStringView Name, FInstanceDataTransformFunction Function)
 		{
-			RegisteredOperations.Add(Name.GetData(), Function);
+			RegisteredOperations.Add(FString(Name), Function);
 		}
 
 		TMap<FString, FDateTime> ConfigFileLastReadTime;
-		TMap<FTopLevelAssetPath, TArray<TSharedPtr<FInstanceDataTransform>>> ClassPathToIDTs;
+		TMap<FTopLevelAssetPath, TArray<TSharedPtr<FInstanceDataTransform>>> StructPathToIDTs;
 		TMap<FString, FInstanceDataTransformFunction> RegisteredOperations;
 	};
 
@@ -344,6 +354,83 @@ namespace UE::Private
 			}
 		}
 	}
+
+	void FlattenPropertyTree(const FPropertyPathNameTree& UnknownPropertyTree, TArray<FPropertyPathName>& OutPaths, FPropertyPathName& Path)
+	{
+		for (FPropertyPathNameTree::FConstIterator Itr = UnknownPropertyTree.CreateConstIterator(); Itr; ++Itr)
+		{
+			Path.Push(FPropertyPathNameSegment{ Itr.GetName(), Itr.GetType() });
+			OutPaths.Push(Path);
+			if (const FPropertyPathNameTree* SubTree = Itr.GetNode().GetSubTree())
+			{
+				FlattenPropertyTree(*SubTree, OutPaths, Path);
+			}
+			Path.Pop();
+		}
+	}
+
+	void PatchStructs(TObjectPtr<UObject>& IDO, TObjectPtr<UObject>& Owner)
+	{
+		// search the unknown property tree for structs. If there are any, look up IDTs associated with that struct type and run them
+		TSharedPtr<FPropertyPathNameTree> UnknownPropertyTree = FUnknownPropertyTree(Owner).FindOrCreate();
+
+		// IDTs can modify the UnknownPropertyTree and iterating while modifying a tree is a no-no so pre-iterate and cache the paths that we want to visit ahead of time
+		TArray<FPropertyPathName> Paths;
+		FPropertyPathName BasePath;
+		FlattenPropertyTree(*UnknownPropertyTree, Paths, BasePath);
+
+		// search the unknown property tree for structs. If there are any, look up IDTs associated with that struct type and run them
+		for (int32 i = 0; i < Paths.Num(); ++i)
+		{
+			FPropertyPathName& Path = Paths[i];
+			FPropertyPathNameSegment LeafSegment = Path.GetSegment(Path.GetSegmentCount() - 1);
+
+			auto PatchStruct = [&Path, &IDO, &Owner](const FPropertyTypeName& StructPath)
+				{
+					if (UStruct* Struct = UE::FindObjectByTypePath<UScriptStruct>(StructPath))
+					{
+
+						if (const TArray<TSharedPtr<Private::FInstanceDataTransform>>* IDTs = Private::FInstanceDataTransformRepository::Get().FindTransforms(Struct))
+						{
+							for (const TSharedPtr<Private::FInstanceDataTransform>& IDT : *IDTs)
+							{
+								Private::EInstanceDataTransformResult Result = IDT->Func(IDO, Owner, Path, IDT->Args);
+								if (Result == Private::EInstanceDataTransformResult::Break)
+								{
+									break;
+								}
+							}
+						}
+					}
+				};
+
+			if (LeafSegment.Type.GetName() == NAME_StructProperty)
+			{
+				PatchStruct(LeafSegment.Type.GetParameter(0));
+			}
+			else if (LeafSegment.Type.GetName() == NAME_ArrayProperty || LeafSegment.Type.GetName() == NAME_SetProperty)
+			{
+				FPropertyTypeName InnerType = LeafSegment.Type.GetParameter(0);
+				if (InnerType.GetName() == NAME_StructProperty)
+				{
+					PatchStruct(InnerType.GetParameter(0));
+				}
+			}
+			else if (LeafSegment.Type.GetName() == NAME_MapProperty)
+			{
+				FPropertyTypeName KeyType = LeafSegment.Type.GetParameter(0);
+				if (KeyType.GetName() == NAME_StructProperty)
+				{
+					PatchStruct(KeyType.GetParameter(0));
+				}
+				FPropertyTypeName ValType = LeafSegment.Type.GetParameter(1);
+				if (ValType.GetName() == NAME_StructProperty)
+				{
+					PatchStruct(ValType.GetParameter(0));
+				}
+			}
+		}
+	}
 }
 
 #if WITH_EDITOR
@@ -356,7 +443,7 @@ namespace UE::Private::IDT
 	 * @param Params - contains a map with the following parameters
 	 *		- ["src"] the source FPropertyPathName as a json object. If this doesn't point to an unknown property, the operation will be skipped
 	 */
-	EInstanceDataTransformResult RemoveProperty(TObjectPtr<UObject>& IDO, TObjectPtr<UObject>& Owner, const FInstanceDataTransformParams& Params)
+	EInstanceDataTransformResult RemoveProperty(TObjectPtr<UObject>& IDO, TObjectPtr<UObject>& Owner, const FPropertyPathName& BasePath, const FInstanceDataTransformParams& Params)
 	{
 		FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
 		TGuardValue<bool> ScopedImpersonateProperties(SerializeContext->bImpersonateProperties, true);
@@ -382,7 +469,7 @@ namespace UE::Private::IDT
 	};
 	REGISTER_IDT_OPERATION(RemoveProperty);
 
-	/**  
+	/**
 	 * Map a source FPropertyPathName into a destination FPropertyPathName relative to an object.
 	 * @param IDO - The instance data object that contains the source unknown property
 	 * @param Owner - the instance associated with the IDO
@@ -390,7 +477,7 @@ namespace UE::Private::IDT
 	 *		- ["src"] the source FPropertyPathName as a json object. If this doesn't point to an unknown property, the operation will be skipped
 	 *		- ["dst"] the destination FPropertyPathName as a json object. If this points to a non-existent property, the path will be added to the new IDO instance as an unknown property
 	 */
-	EInstanceDataTransformResult RedirectProperty(TObjectPtr<UObject>& IDO, TObjectPtr<UObject>& Owner, const FInstanceDataTransformParams& Params)
+	EInstanceDataTransformResult RedirectProperty(TObjectPtr<UObject>& IDO, TObjectPtr<UObject>& Owner, const FPropertyPathName& BasePath, const FInstanceDataTransformParams& Params)
 	{
 		FUObjectSerializeContext* SerializeContext = FUObjectThreadContext::Get().GetSerializeContext();
 		TGuardValue<bool> ScopedImpersonateProperties(SerializeContext->bImpersonateProperties, true);
@@ -398,7 +485,7 @@ namespace UE::Private::IDT
 		TSharedPtr<FPropertyPathNameTree> UnknownPropertyTree = FUnknownPropertyTree(Owner).FindOrCreate();
 		FUnknownEnumNames UnknownEnumNames = FUnknownEnumNames(Owner);
 
-		FPropertyPathName SrcPath;
+		FPropertyPathName SrcPath = BasePath;
 		if (!ensureAlwaysMsgf(Params && FPropertyPathName::FromJsonValue(Params->TryGetField(TEXT("src")), SrcPath),
 			TEXT("Failed to parse src parameter for a RedirectProperty IDT operation")))
 		{
@@ -406,7 +493,7 @@ namespace UE::Private::IDT
 		}
 		InferMissingPathInfo(SrcPath, Owner->GetClass());
 
-		FPropertyPathName DstPath;
+		FPropertyPathName DstPath = BasePath;
 		if (!ensureAlwaysMsgf(Params && FPropertyPathName::FromJsonValue(Params->TryGetField(TEXT("dst")), DstPath),
 			TEXT("Failed to parse dst parameter for a RedirectProperty IDT operation")))
 		{
@@ -417,7 +504,7 @@ namespace UE::Private::IDT
 
 		if (UnknownPropertyTree->Remove(SrcPath))
 		{
-			FPropertyValueInContainer DstInstanceValue = TryResolvePropertyPath(DstPath, Owner);
+			FPropertyPathNameResolver DstInstanceValue(DstPath, Owner);
 			if (!DstInstanceValue)
 			{
 				// DstPath is not in the Instance. This means we'll create a new unknown/loose property at DstPath
@@ -425,22 +512,38 @@ namespace UE::Private::IDT
 			}
 
 			// find value in old location (in the old IDO)
-			FPropertyValueInContainer SrcValue = TryResolvePropertyPath(SrcPath, IDO);
+			FPropertyPathNameResolver SrcValue(SrcPath, IDO);
 			check(SrcValue); // it should be impossible for SrcPath to be in the old unknown property tree and not be in the old IDO
 
 			// create a new IDO with the modified property tree
 			IDO = UE::FPropertyBagRepository::Get().ReinstanceWithCachedUnknownPropertyTree(Owner);
 
 			// find destination location in the new IDO
-			FEditPropertyChain IdoChangeChain;
-			TSharedPtr<FPropertyChangedChainEvent> IdoChangeEvent;
-			FPropertyValueInContainer DstIDOValue = TryResolvePropertyPathForChangeEvent(DstPath, IDO, EPropertyChangeType::ValueSet, IdoChangeEvent, IdoChangeChain);
+			FPropertyPathNameResolver DstIDOValue(DstPath, IDO);
 			check(DstIDOValue); // we should've just added this path to the IDO
 
-			// copy property from SrcValue to DstIDOValue (note that because we're using change events, the value will be changed in the instance as well)
-			IDO->PreEditChange(IdoChangeChain);
-			TryCopyOrConvert(SrcValue, DstIDOValue);
-			IDO->PostEditChangeChainProperty(*IdoChangeEvent);
+			while (SrcValue && DstIDOValue) // because of wildcards in the path, it's possible that there's several values to copy!
+			{
+				TSharedPtr<FPropertyChangedChainEvent> IdoChangeEvent;
+				DstIDOValue.BuildChangeEvent(IdoChangeEvent, EPropertyChangeType::ValueSet);
+
+				// copy property from SrcValue to DstIDOValue (note that because we're using change events, the value will be changed in the instance as well)
+				IDO->PreEditChange(IdoChangeEvent->PropertyChain);
+				TryCopyOrConvert(SrcValue.Value, DstIDOValue.Value);
+				IDO->PostEditChangeChainProperty(*IdoChangeEvent);
+
+				/*
+					because containers may contain more than one instance of a struct being redirected, we redirect them all by using wildcards in the path. 
+					FPropertyPathName wildcards are resolved by treating INDEX_NONE as "all indices of this container". FPropertyPathNameResolver will resove 
+					the 0th index first, then Next() will iterate to the next one
+				*/
+				SrcValue.Next();
+				DstIDOValue.Next();
+			}
+
+			// this should never fail unless a user has used wildcards in the path they manually wrote into the IDT
+			ensureMsgf(!SrcValue && !DstIDOValue, TEXT("An IDT ran that operates on every element of a container but the source and destination had a " 
+				"different number of elements! This may have caused corruption in your data. Save at your own risk."));
 		}
 
 		return EInstanceDataTransformResult::Continue;
@@ -456,17 +559,22 @@ namespace UE
 		check(IDO);
 		check(Owner);
 
+		// find and run class IDTs
 		if (const TArray<TSharedPtr<Private::FInstanceDataTransform>>* IDTs = Private::FInstanceDataTransformRepository::Get().FindTransforms(Owner->GetClass()))
 		{
 			for (const TSharedPtr<Private::FInstanceDataTransform>& IDT : *IDTs)
 			{
-				Private::EInstanceDataTransformResult Result = IDT->Func(IDO, Owner, IDT->Args);
+				FPropertyPathName RootPath; // class IDTs operate at the root of the class
+				Private::EInstanceDataTransformResult Result = IDT->Func(IDO, Owner, RootPath, IDT->Args);
 				if (Result == Private::EInstanceDataTransformResult::Break)
 				{
 					break;
 				}
 			}
 		}
+
+		// find and run struct IDTs
+		Private::PatchStructs(IDO, Owner);
 
 		return true;
 	}

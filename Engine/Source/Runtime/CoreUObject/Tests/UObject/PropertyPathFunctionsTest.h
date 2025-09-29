@@ -72,6 +72,9 @@ public:
 
 	UPROPERTY()
 	TOptional<int32> Int32Optional;
+
+	UPROPERTY()
+	TOptional<FTestPropertyPathFunctionsStructKey> StructOptional;
 };
 
 UCLASS()

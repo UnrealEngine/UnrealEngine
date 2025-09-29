@@ -55,6 +55,7 @@ TEST_CASE_NAMED(FPropertyPathFunctionsTryResolveTest, "CoreUObject::PropertyPath
 	StructRef.Int32Set = {0x106, 0x107, 0x108, 0x109};
 	StructRef.Int32Map = {{0x10a, 0x10b}, {0x10c, 0x10d}, {0x10e, 0x10f}};
 	StructRef.Int32Optional = 0x110;
+	StructRef.StructOptional = FTestPropertyPathFunctionsStructKey{ 0x111 };
 
 	TestObject->StructArray.AddDefaulted(3);
 	TestObject->StructArray.Add(StructRef);
@@ -315,6 +316,167 @@ TEST_CASE_NAMED(FPropertyPathFunctionsTryResolveTest, "CoreUObject::PropertyPath
 
 	// Resolve unset StructOptional -> Int32
 	CHECK_FALSE((Value = TryResolvePropertyPath(MakePath({{TestClass, "StructOptional"}, {TestStruct, "Int32"}}), TestObject)));
+
+
+	// WILDCARDS
+	constexpr int32 StructStaticArraySize = UE_ARRAY_COUNT(UTestPropertyPathFunctionsClass::StructStaticArray);
+	constexpr int32 Int32StaticArraySize = UE_ARRAY_COUNT(FTestPropertyPathFunctionsStruct::Int32StaticArray);
+	
+	// Resolve StructStaticArray[*] -> Int32Array
+	{
+		FPropertyPathName Path = MakePath({ {TestClass, "StructStaticArray", INDEX_NONE}, {TestStruct, "Int32Array"} });
+		FPropertyPathNameResolver Resolver(Path, TestObject);
+		REQUIRE(Resolver);
+		int32 FoundCount = 0;
+		while (Resolver)
+		{
+			CHECK(Resolver.Value.ArrayIndex == 0);
+			CHECK(Resolver.Value.Struct == TestStruct);
+			CHECK(Resolver.Value.Property->GetFName() == "Int32Array");
+			CHECK(Resolver.Value.GetValuePtr<void>() == &TestObject->StructStaticArray[FoundCount].Int32Array);
+			++FoundCount;
+			Resolver.Next();
+		}
+		CHECK(FoundCount == StructStaticArraySize);
+	}
+
+	// Resolve StructStaticArray[*] -> Int32Map[*] -> Key
+	{
+		FPropertyPathName Path = MakePath({ {TestClass, "StructStaticArray", INDEX_NONE}, {TestStruct, "Int32Map", INDEX_NONE}, {nullptr, "Key"} });
+		FPropertyPathNameResolver Resolver(Path, TestObject);
+		REQUIRE(Resolver);
+		int32 FoundCount = 0;
+		TMap<int32, int32>::TConstIterator ExpectedDataIterator = StructRef.Int32Map.CreateConstIterator();
+		while (Resolver)
+		{
+			CHECK(Resolver.Value.ArrayIndex == 0);
+			CHECK(Resolver.Value.Struct == nullptr);
+			CHECK(Resolver.Value.Property->GetFName() == "Int32Map_Key");
+			CHECK(*Resolver.Value.GetValuePtr<int32>() == ExpectedDataIterator->Key);
+			++FoundCount;
+			++ExpectedDataIterator;
+			Resolver.Next();
+		}
+		CHECK(FoundCount == 1 * StructRef.Int32Map.Num()); // only StructStaticArray[3].Int32Map was given elements
+	}
+
+	// Resolve StructStaticArray[*] -> Int32Map[*] -> Value
+	{
+		FPropertyPathName Path = MakePath({ {TestClass, "StructStaticArray", INDEX_NONE}, {TestStruct, "Int32Map", INDEX_NONE}, {nullptr, "Value"} });
+		FPropertyPathNameResolver Resolver(Path, TestObject);
+		REQUIRE(Resolver);
+		int32 FoundCount = 0;
+		TMap<int32, int32>::TConstIterator ExpectedDataIterator = StructRef.Int32Map.CreateConstIterator();
+		while (Resolver)
+		{
+			CHECK(Resolver.Value.ArrayIndex == 0);
+			CHECK(Resolver.Value.Struct == nullptr);
+			CHECK(Resolver.Value.Property->GetFName() == "Int32Map");
+			CHECK(*Resolver.Value.GetValuePtr<int32>() == ExpectedDataIterator->Value);
+			++FoundCount;
+			++ExpectedDataIterator;
+			Resolver.Next();
+		}
+		CHECK(FoundCount == 1 * StructRef.Int32Map.Num()); // only StructStaticArray[3].Int32Map was given elements
+	}
+
+	// Resolve StructStaticArray[*] -> Int32Optional
+	{
+		FPropertyPathName Path = MakePath({ {TestClass, "StructStaticArray", INDEX_NONE}, {TestStruct, "Int32Optional"} });
+		FPropertyPathNameResolver Resolver(Path, TestObject);
+		REQUIRE(Resolver);
+		int32 FoundCount = 0;
+		while (Resolver)
+		{
+			CHECK(Resolver.Value.ArrayIndex == 0);
+			CHECK(Resolver.Value.Struct == TestStruct);
+			CHECK(Resolver.Value.Property->GetFName() == "Int32Optional");
+			CHECK(Resolver.Value.GetValuePtr<TOptional<int32>>() == &TestObject->StructStaticArray[FoundCount].Int32Optional);
+			++FoundCount;
+			Resolver.Next();
+		}
+		CHECK(FoundCount == StructStaticArraySize);
+	}
+
+	// Resolve StructStaticArray[*] -> StructOptional -> Key
+	{
+		FPropertyPathName Path = MakePath({ {TestClass, "StructStaticArray", INDEX_NONE}, {TestStruct, "StructOptional"}, {TestStructKey, "Key"} });
+		FPropertyPathNameResolver Resolver(Path, TestObject);
+		REQUIRE(Resolver);
+		int32 FoundCount = 0;
+		while (Resolver)
+		{
+			CHECK(Resolver.Value.ArrayIndex == 0);
+			CHECK(Resolver.Value.Struct == TestStructKey);
+			CHECK(Resolver.Value.Property->GetFName() == "Key");
+			CHECK(Resolver.Value.GetValuePtr<int32>() == &StructRef.StructOptional->Key);
+			++FoundCount;
+			Resolver.Next();
+		}
+		CHECK(FoundCount == 1); // only StructStaticArray[3].StructOptional was given a value
+	}
+
+	// Resolve StructSet[*] -> Key
+	{
+		FPropertyPathName Path = MakePath({ {TestClass, "StructSet", INDEX_NONE}, {TestStructKey, "Key"} });
+		FPropertyPathNameResolver Resolver(Path, TestObject);
+		REQUIRE(Resolver);
+		int32 FoundCount = 0;
+		TSet<FTestPropertyPathFunctionsStructKey>::TConstIterator ExpectedDataIterator = TestObject->StructSet.CreateConstIterator();
+		while (Resolver)
+		{
+			CHECK(Resolver.Value.ArrayIndex == 0);
+			CHECK(Resolver.Value.Struct == TestStructKey);
+			CHECK(Resolver.Value.Property->GetFName() == "Key");
+			CHECK(Resolver.Value.GetValuePtr<int32>() == &ExpectedDataIterator->Key);
+			CHECK(*Resolver.Value.GetValuePtr<int32>() == ExpectedDataIterator->Key);
+			++FoundCount;
+			++ExpectedDataIterator;
+			Resolver.Next();
+		}
+		CHECK(FoundCount == TestObject->StructSet.Num());
+	}
+
+	// Resolve StructMap[*] -> Key -> Key
+	{
+		FPropertyPathName Path = MakePath({ {TestClass, "StructMap", INDEX_NONE}, {nullptr, "Key"}, {TestStructKey, "Key"} });
+		FPropertyPathNameResolver Resolver(Path, TestObject);
+		REQUIRE(Resolver);
+		int32 FoundCount = 0;
+		TMap<FTestPropertyPathFunctionsStructKey, FTestPropertyPathFunctionsStruct>::TConstIterator ExpectedDataIterator = TestObject->StructMap.CreateConstIterator();
+		while (Resolver)
+		{
+			CHECK(Resolver.Value.ArrayIndex == 0);
+			CHECK(Resolver.Value.Struct == TestStructKey);
+			CHECK(Resolver.Value.Property->GetFName() == "Key");
+			CHECK(Resolver.Value.GetValuePtr<int32>() == &ExpectedDataIterator->Key.Key);
+			CHECK(*Resolver.Value.GetValuePtr<int32>() == ExpectedDataIterator->Key.Key);
+			++FoundCount;
+			++ExpectedDataIterator;
+			Resolver.Next();
+		}
+		CHECK(FoundCount == TestObject->StructMap.Num());
+	}
+
+	// Resolve StructMap[*] -> Value
+	{
+		FPropertyPathName Path = MakePath({ {TestClass, "StructMap", INDEX_NONE}, {nullptr, "Value"} });
+		FPropertyPathNameResolver Resolver(Path, TestObject);
+		REQUIRE(Resolver);
+		int32 FoundCount = 0;
+		TMap<FTestPropertyPathFunctionsStructKey, FTestPropertyPathFunctionsStruct>::TConstIterator ExpectedDataIterator = TestObject->StructMap.CreateConstIterator();
+		while (Resolver)
+		{
+			CHECK(Resolver.Value.ArrayIndex == 0);
+			CHECK(Resolver.Value.Struct == nullptr);
+			CHECK(Resolver.Value.Property->GetFName() == "StructMap");
+			CHECK(Resolver.Value.GetValuePtr<void>() == &ExpectedDataIterator->Value);
+			++FoundCount;
+			++ExpectedDataIterator;
+			Resolver.Next();
+		}
+		CHECK(FoundCount == TestObject->StructMap.Num());
+	}
 }
 
 } // UE
