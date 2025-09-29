@@ -215,7 +215,8 @@ FPCGGraphExecutor::FPCGGraphExecutor()
 }
 
 FPCGGraphExecutor::FPCGGraphExecutor(UWorld* InWorld)
-	: World(InWorld)
+	: GraphCache(InWorld && InWorld->IsGameWorld())
+	, World(InWorld)
 {
 	GameThreadHandler = MakeShared<FGameThreadHandler>(this);
 }

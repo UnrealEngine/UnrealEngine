@@ -65,8 +65,12 @@ private:
 class FPCGGraphCache : public FGCObject, public IPCGGraphCache
 {
 public:
-	FPCGGraphCache();
+	FPCGGraphCache(bool bGameWorld);
 	~FPCGGraphCache();
+
+	bool IsEnabled() const;
+
+	int32 GetMemoryBudgetMB() const;
 
 	/** Returns true if data was found from the cache, in which case the outputs are written in OutOutput. InNode is optional and for logging only. */
 	virtual bool GetFromCache(const FPCGGetFromCacheParams& Params, FPCGDataCollection& OutCollection) const override;
@@ -121,6 +125,8 @@ private:
 
 	/** Total memory usage by all data objects in cache. */
 	uint64 TotalMemoryUsed = 0;
+
+	bool bIsGameWorld = true;
 
 	mutable UE::FSpinLock CacheLock;
 };
