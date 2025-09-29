@@ -36,7 +36,7 @@ bool bUseNewSubtitles = false;
 FAutoConsoleVariableRef CVarUseNewSubtitles(
 	TEXT("au.UseNewSubtitles"),
 	bUseNewSubtitles,
-	TEXT("Defines whether to force DialogueWaves to use the new subtitles plugin.\n")
+	TEXT("Defines whether to force DialogueWaves to use the new subtitles plugin. Currently-playing sounds will not have their queued or displayed subtitles updated.\n")
 	TEXT("0: Use old subtitles\n")
 	TEXT("1: Use new subtitles\n"),
 	ECVF_Default
