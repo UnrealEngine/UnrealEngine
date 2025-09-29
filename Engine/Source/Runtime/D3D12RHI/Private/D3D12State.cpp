@@ -404,10 +404,6 @@ FDepthStencilStateRHIRef FD3D12DynamicRHI::RHICreateDepthStencilState(const FDep
 	{
 		DepthStencilDesc.BackFace = DepthStencilDesc.FrontFace;
 	}
-#if PLATFORM_WINDOWS
-	// Currently, the initializer doesn't include depth bound test info, we have to track it separately.
-	DepthStencilDesc.DepthBoundsTestEnable = false;
-#endif
 
 	const bool bStencilOpIsKeep =
 		Initializer.FrontFaceStencilFailStencilOp == SO_Keep
