@@ -813,9 +813,9 @@ FName UAnimDetailsProxyBase::GetDetailRowID() const
 		{
 			return ControlElement->GetKey().Name;
 		}
-		else if (UMovieSceneTrack* MovieSceneTrack = SequencerItem.GetMovieSceneTrack())
+		else if (const FProperty* Property = SequencerItem.GetProperty())
 		{
-			return *MovieSceneTrack->GetPathName();
+			return *Property->GetPathName();
 		}
 		else
 		{

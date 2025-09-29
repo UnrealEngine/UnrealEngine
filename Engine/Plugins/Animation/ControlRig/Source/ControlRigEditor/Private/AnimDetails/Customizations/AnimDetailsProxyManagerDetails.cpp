@@ -78,6 +78,17 @@ namespace UE::ControlRigEditor
 							}
 						}
 					}
+					else if (const UObject* BoundObject = Proxy->GetSequencerItem().GetBoundObject())
+					{
+						if (const AActor* Actor = Cast<AActor>(BoundObject))
+						{
+							OptionalParentName = Actor->GetFName();
+						}
+						else if (const UActorComponent* Component = Cast<UActorComponent>(BoundObject))
+						{
+							OptionalParentName = Component->GetFName();
+						}
+					}
 
 					FAnimDetailsGroupedAttributeProxies* AttributeGroupPtr = [&AttributeGroups, &OptionalParentName]() -> FAnimDetailsGroupedAttributeProxies*
 						{
@@ -136,9 +147,9 @@ namespace UE::ControlRigEditor
 			}
 
 			// Attribute proxies are displayed individually, but are still multi-edited across multiple control rig
-			if (AttributeGroups.Num() == 1)
+			const bool bOmitAttributeGroupName = !TopLevelDetailRowIDToProxiesMap.IsEmpty() && AttributeGroups.Num() == 1;
+			if (bOmitAttributeGroupName)
 			{
-				// Add without subgroup if theres only one attribute group
 				const FText CategoryName = LOCTEXT("AttributeCategoryName", "Attributes");
 				IDetailCategoryBuilder& CategoryBuilder_Attributes = DetailLayout.EditCategory("Attributes", CategoryName);
 				const FAnimDetailsGroupedAttributeProxies& AttributeGroup = AttributeGroups[0];
