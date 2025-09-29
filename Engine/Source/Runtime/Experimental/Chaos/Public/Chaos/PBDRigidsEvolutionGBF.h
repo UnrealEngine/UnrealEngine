@@ -27,6 +27,8 @@ namespace Chaos
 	class IResimCacheBase;
 	class FEvolutionResimCache;
 
+	CHAOS_API extern int32 AccelerationStructureUseDynamicTree;
+
 	namespace CVars
 	{
 		CHAOS_API extern FRealSingle HackMaxAngularVelocity;

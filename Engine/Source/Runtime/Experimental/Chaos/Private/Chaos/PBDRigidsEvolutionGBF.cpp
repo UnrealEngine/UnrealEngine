@@ -1028,7 +1028,8 @@ void FPBDRigidsEvolutionGBF::Integrate(FReal Dt)
 	{
 		// The async data structure is for the static particle. Here we update the dynamic particles.
 		// We need to update them only if dynamic and static particles are sharing the same spatial structure
-		if (AccelerationStructureSplitStaticAndDynamic != 1)
+		// If the dynamic tree is not used we need to update the static one.
+		if (AccelerationStructureSplitStaticAndDynamic != 1 || AccelerationStructureUseDynamicTree == 0)
 		{
 			for (FPBDRigidParticleHandle* Particle : ParticlesArray)
 			{
@@ -1102,7 +1103,8 @@ void FPBDRigidsEvolutionGBF::ApplyKinematicTargets(const FReal Dt, const FReal S
 	{
 		// The async data structure is for the static particle. Here we update the kinematic particles.
 		// We need to update them only if kinematic and static particles are sharing the same spatial structure
-		if (AccelerationStructureSplitStaticAndDynamic != 1)
+		// If the dynamic tree is not used we need to update the static one.
+		if (AccelerationStructureSplitStaticAndDynamic != 1 || AccelerationStructureUseDynamicTree == 0)
 		{
 			for (FTransientPBDRigidParticleHandle& Particle : Particles.GetActiveMovingKinematicParticlesView())
 			{
