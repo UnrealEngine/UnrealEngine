@@ -248,8 +248,8 @@ public:
 	 * the array.
 	 *
 	 * @param Index Location in array of the element to remove.
-	 * @param AllowShrinking (Optional) Tells if this call can shrink array if
-	 *                        suitable after remove. Default is yes.
+	 * @param AllowShrinking (Optional) By default, arrays with large amounts of slack will automatically shrink.
+	 *                       Use FNonshrinkingAllocator or pass EAllowShrinking::No to prevent this.
 	 */
 	void RemoveAt(int32 Index, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<Allocator>())
 	{
@@ -266,8 +266,8 @@ public:
 	 *
 	 * @param Index Location in array of the first element to remove.
 	 * @param Count Number of elements to remove.
-	 * @param AllowShrinking (Optional) Tells if this call can shrink array if
-	 *                        suitable after remove. Default is yes.
+	 * @param AllowShrinking (Optional) By default, arrays with large amounts of slack will automatically shrink.
+	 *                       Use FNonshrinkingAllocator or pass EAllowShrinking::No to prevent this.
 	 */
 	void RemoveAt(int32 Index, int32 Count, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<Allocator>())
 	{
@@ -296,8 +296,8 @@ public:
 	 * O(ArrayNum)), but does not preserve the order.
 	 *
 	 * @param Index Location in array of the element to remove.
-	 * @param AllowShrinking (Optional) Tells if this call can shrink array if
-	 *                        suitable after remove. Default is yes.
+	 * @param AllowShrinking (Optional) By default, arrays with large amounts of slack will automatically shrink.
+	 *                       Use FNonshrinkingAllocator or pass EAllowShrinking::No to prevent this.
 	 */
 	void RemoveAtSwap(int32 Index, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<Allocator>())
 	{
@@ -317,8 +317,8 @@ public:
 	 *
 	 * @param Index Location in array of the rirst element to remove.
 	 * @param Count Number of elements to remove.
-	 * @param AllowShrinking (Optional) Tells if this call can shrink array if
-	 *                        suitable after remove. Default is yes.
+	 * @param AllowShrinking (Optional) By default, arrays with large amounts of slack will automatically shrink.
+	 *                       Use FNonshrinkingAllocator or pass EAllowShrinking::No to prevent this.
 	 */
 	void RemoveAtSwap(int32 Index, int32 Count, EAllowShrinking AllowShrinking = UE::Core::Private::AllowShrinkingByDefault<Allocator>())
 	{
