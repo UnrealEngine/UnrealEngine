@@ -83,12 +83,7 @@ bool FPVOutputElement::ExecuteInternal(FPCGContext* InContext) const
 				return true;
 			}
 
-			FManagedArrayCollection OutCollection = InputData->GetCollection();
-
-			UPVData* ProceduralVegetationData = FPCGContext::NewObject_AnyThread<UPVData>(InContext);
-			ProceduralVegetationData->Initialize(MoveTemp(OutCollection));
-
-			InContext->OutputData.TaggedData.Emplace(ProceduralVegetationData);
+			InContext->OutputData = InContext->InputData;
 		}
 		else
 		{
