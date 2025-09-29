@@ -1,19 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VisualLogger/VisualLogger.h"
-#include "EngineStats.h"
+#include "AI/NavDataGenerator.h" // IWYU pragma: keep
+#include "AI/NavigationSystemBase.h"
 #include "Containers/StringFwd.h"
+#include "EngineStats.h"
+#include "Framework/Docking/TabManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ScopeRWLock.h"
 #include "Modules/ModuleManager.h"
-#include "AI/NavDataGenerator.h" // IWYU pragma: keep
-#include "AI/NavigationSystemBase.h"
-#include "Framework/Docking/TabManager.h"
+#include "UnrealEngine.h"
 #include "VisualLogger/VisualLoggerBinaryFileDevice.h"
 #include "VisualLogger/VisualLoggerCustomVersion.h"
-#include "VisualLogger/VisualLoggerTraceDevice.h"
 #include "VisualLogger/VisualLoggerDebugSnapshotInterface.h"
-#include "UnrealEngine.h"
+#include "VisualLogger/VisualLoggerSettings.h"
+#include "VisualLogger/VisualLoggerTraceDevice.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -26,6 +27,39 @@
 
 DEFINE_LOG_CATEGORY(LogVisual);
 #if ENABLE_VISUAL_LOG
+
+bool FVisualLogger::bUseVerbosityFilterWhenRecording = false;
+
+namespace UE::VisualLogger
+{
+FAutoConsoleCommandWithOutputDevice CmdActivateVerbosityFilterWhenRecording(
+	TEXT("vislog.ActivateVerbosityFilterWhenRecording"),
+	TEXT("Active log category verbosity will be used to filter out entries to record.\n"),
+	FConsoleCommandWithOutputDeviceDelegate::CreateLambda([](FOutputDevice& OutputDevice)
+		{
+			FVisualLogger::bUseVerbosityFilterWhenRecording = true;
+
+			// Keep setting in sync
+			GetMutableDefault<UVisualLoggerSettings>()->bUseVerbosityFilterWhenRecording = FVisualLogger::bUseVerbosityFilterWhenRecording;
+
+			OutputDevice.Log(ELogVerbosity::Log, TEXT("LogCategory verbosity based filtering is now 'ACTIVE'"));
+		}),
+	ECVF_Default);
+
+FAutoConsoleCommandWithOutputDevice CmdDeactivateVerbosityFilterWhenRecording(
+	TEXT("vislog.DeactivateVerbosityFilterWhenRecording"),
+	TEXT("Log category verbosity is deactivated and everything is recorded.\n"),
+	FConsoleCommandWithOutputDeviceDelegate::CreateLambda([](FOutputDevice& OutputDevice)
+		{
+			FVisualLogger::bUseVerbosityFilterWhenRecording = false;
+
+			// Keep setting in sync
+			GetMutableDefault<UVisualLoggerSettings>()->bUseVerbosityFilterWhenRecording = FVisualLogger::bUseVerbosityFilterWhenRecording;
+
+			OutputDevice.Log(ELogVerbosity::Log, TEXT("LogCategory verbosity based filtering is now 'INACTIVE'"));
+		}),
+	ECVF_Default);
+}
 
 namespace UE::VisLog::Private
 {
@@ -79,26 +113,10 @@ void FVisualLogger::SegmentLogfImpl(const UObject* Object, const FName& Category
 	);
 }
 
-// Deprecated
-void FVisualLogger::ArrowLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Start, const FVector& End, const FColor& Color, const TCHAR* Fmt, ...)
-{
-	COLLAPSED_LOGF(
-		CurrentEntry->AddArrow(Start, End, CategoryName, Verbosity, Color, Buffer, 8);
-	);
-}
-
 void FVisualLogger::ArrowLineLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Start, const FVector& End, const FColor& Color, const uint16 Mag, const TCHAR* Fmt, ...)
 {
 	COLLAPSED_LOGF(
 		CurrentEntry->AddArrow(Start, End, CategoryName, Verbosity, Color, Buffer, Mag);
-	);
-}
-
-// Deprecated
-void FVisualLogger::CircleLogfImpl(const UObject* Object, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FVector& Center, const FVector& UpAxis, const float Radius, const FColor& Color, const uint16 Thickness, const TCHAR* Fmt, ...)
-{
-	COLLAPSED_LOGF(
-		CurrentEntry->AddCircle(Center, UpAxis, Radius, CategoryName, Verbosity, Color, Buffer, Thickness);
 	);
 }
 

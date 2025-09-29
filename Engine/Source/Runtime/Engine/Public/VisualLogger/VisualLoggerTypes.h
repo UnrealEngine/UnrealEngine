@@ -302,16 +302,12 @@ class FVisualLogDevice
 public:
 	struct FVisualLogEntryItem
 	{
-		FVisualLogEntryItem() {}		
+		FVisualLogEntryItem() {}
 		FVisualLogEntryItem(const FName& InOwnerName, const FName& InOwnerDisplayName, const FName& InOwnerClassName, const FVisualLogEntry& InLogEntry) 
 			: OwnerName(InOwnerName)
 			, OwnerDisplayName(InOwnerDisplayName)
 			, OwnerClassName(InOwnerClassName)
-			, Entry(InLogEntry) 
-		{}
-		UE_DEPRECATED(5.6, "Use the other constructor")
-		FVisualLogEntryItem(FName InOwnerName, FName InOwnerClassName, const FVisualLogEntry& LogEntry) 
-			: FVisualLogEntryItem(InOwnerName, InOwnerName, InOwnerClassName, LogEntry) 
+			, Entry(InLogEntry)
 		{}
 
 		FName OwnerName;
@@ -321,15 +317,13 @@ public:
 	};
 
 	virtual ~FVisualLogDevice() { }
-	UE_DEPRECATED(5.6, "Serialize now takes a display name in parameter, please use/implement the new variant")
-	virtual void Serialize(const UObject* LogOwner, FName OwnerName, FName InOwnerClassName, const FVisualLogEntry& LogEntry) { Serialize(LogOwner, OwnerName, OwnerName, InOwnerClassName, LogEntry); }
 	virtual void Serialize(const UObject* LogOwner, const FName& InOwnerName, const FName& InOwnerDisplayName, const FName& InOwnerClassName, const FVisualLogEntry& InLogEntry) = 0;
 	virtual void Cleanup(bool bReleaseMemory = false) { /* Empty */ }
 	virtual void StartRecordingToFile(double TimeStamp) { /* Empty */ }
 	virtual void StopRecordingToFile(double TimeStamp) { /* Empty */ }
 	virtual void DiscardRecordingToFile() { /* Empty */ }
 	virtual void SetFileName(const FString& InFileName) { /* Empty */ }
-	virtual void GetRecordedLogs(TArray<FVisualLogDevice::FVisualLogEntryItem>& OutLogs)  const { /* Empty */ }
+	virtual void GetRecordedLogs(TArray<FVisualLogDevice::FVisualLogEntryItem>& OutLogs) const { /* Empty */ }
 	virtual bool HasFlags(int32 InFlags) const { return false; }
 	FGuid GetSessionGUID() const { return SessionGUID; }
 	uint32 GetShortSessionID() const { return SessionGUID[0]; }
