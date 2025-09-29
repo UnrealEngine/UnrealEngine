@@ -58,6 +58,7 @@ private:
 	FReply OnCompensateAllClicked();
 	void Compensate(TOptional<FFrameNumber> OptionalKeyTime, bool bSetPreviousTick);
 	EVisibility GetAddSpaceButtonVisibility() const;
+	virtual TSharedRef<FControlRigBaseDockableView> AsSharedWidget() override { return SharedThis(this); }
 
 	bool ReadyForBakeOrCompensation() const;
 	//for now picker works off of one ControlRig, this function gets the first control rig with a selection

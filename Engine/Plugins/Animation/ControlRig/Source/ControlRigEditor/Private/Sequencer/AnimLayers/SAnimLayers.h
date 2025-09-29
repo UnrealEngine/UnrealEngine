@@ -30,6 +30,7 @@ class SAnimLayers : public FControlRigBaseDockableView, public SCompoundWidget
 	void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	//FControlRigBaseDockableView overrides
+	virtual TSharedRef<FControlRigBaseDockableView> AsSharedWidget() override { return SharedThis(this); }
 	virtual void SetEditMode(FControlRigEditMode& InEditMode) override;
 	virtual void HandleControlAdded(UControlRig* ControlRig, bool bIsAdded) override;
 

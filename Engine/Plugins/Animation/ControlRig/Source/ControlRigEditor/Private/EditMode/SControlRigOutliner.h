@@ -353,6 +353,7 @@ class SControlRigOutliner : public FControlRigBaseDockableView, public SCompound
 	void Construct(const FArguments& InArgs, FControlRigEditMode& InEditMode);
 
 	//FControlRigBaseDockableView overrides
+	virtual TSharedRef<FControlRigBaseDockableView> AsSharedWidget() override { return SharedThis(this); }
 	virtual void SetEditMode(FControlRigEditMode& InEditMode) override;
 private:
 	virtual void HandleControlAdded(UControlRig* ControlRig, bool bIsAdded) override;
