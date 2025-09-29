@@ -899,12 +899,19 @@ void FStateTreeMinimalExecutionContext::SendEvent(const FGameplayTag Tag, const 
 	}
 }
 
+FStateTreeExecutionExtension* FStateTreeMinimalExecutionContext::GetMutableExecutionExtension() const
+{
+	return Storage.GetMutableExecutionState().ExecutionExtension.GetMutablePtr();
+}
+
 void FStateTreeMinimalExecutionContext::ScheduleNextTick(UE::StateTree::ETickReason Reason)
 {
-	TInstancedStruct<FStateTreeExecutionExtension>& ExecutionExtension = Storage.GetMutableExecutionState().ExecutionExtension;
-	if (bAllowedToScheduleNextTick && RootStateTree.IsScheduledTickAllowed() && ExecutionExtension.IsValid())
+	if (bAllowedToScheduleNextTick && RootStateTree.IsScheduledTickAllowed())
 	{
-		ExecutionExtension.GetMutable().ScheduleNextTick(FStateTreeExecutionExtension::FContextParameters(Owner, RootStateTree, Storage), FStateTreeExecutionExtension::FNextTickArguments(Reason));
+		if (FStateTreeExecutionExtension* ExecExtension = GetMutableExecutionExtension())
+		{
+			ExecExtension->ScheduleNextTick(FStateTreeExecutionExtension::FContextParameters(Owner, RootStateTree, Storage), FStateTreeExecutionExtension::FNextTickArguments(Reason));
+		}
 	}
 }
 
@@ -1863,6 +1870,8 @@ void FStateTreeExecutionContext::TickTriggerTransitionsInternal()
 			UE_STATETREE_DEBUG_SCOPED_PHASE(this, EStateTreeUpdatePhase::ApplyTransitions);
 			UE_STATETREE_DEBUG_TRANSITION_EVENT(this, RequestedTransition->Source, EStateTreeTraceEventType::OnTransition);
 
+			BeginApplyTransition(RequestedTransition->Transition);
+
 			ExitState(RequestedTransition->Selection, RequestedTransition->Transition);
 
 			// Tree succeeded or failed.
@@ -1903,6 +1912,14 @@ void FStateTreeExecutionContext::TickTriggerTransitionsInternal()
 		{
 			break;
 		}
+	}
+}
+
+void FStateTreeExecutionContext::BeginApplyTransition(const FStateTreeTransitionResult& InTransitionResult)
+{
+	if (FStateTreeExecutionExtension* ExecExtension = GetMutableExecutionExtension())
+	{
+		ExecExtension->OnBeginApplyTransition({ Owner, RootStateTree, Storage }, InTransitionResult);
 	}
 }
 
@@ -2667,6 +2684,8 @@ EStateTreeRunStatus FStateTreeExecutionContext::ForceTransition(const FRecordedS
 	TransitionResult.CurrentRunStatus = GetExecState().LastTickStatus;
 	TransitionResult.ChangeType = EStateTreeStateChangeType::Changed;
 	TransitionResult.Priority = RecordedTransition.Priority;
+
+	BeginApplyTransition(TransitionResult);
 
 	ExitState(SelectStateResult, TransitionResult);
 	return EnterState(SelectStateResult, TransitionResult);

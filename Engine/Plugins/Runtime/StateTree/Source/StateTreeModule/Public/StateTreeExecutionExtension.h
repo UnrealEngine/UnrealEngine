@@ -11,6 +11,8 @@ class UStateTree;
 struct FStateTreeInstanceStorage;
 struct FStateTreeTransitionDelayedState;
 struct FStateTreeReferenceOverrides;
+struct FStateTreeTransitionResult;
+
 namespace UE::StateTree
 {
 	enum class ETickReason : uint8;
@@ -22,7 +24,6 @@ struct FStateTreeExecutionExtension
 {
 	GENERATED_BODY()
 
-public:
 	struct FContextParameters
 	{
 		FContextParameters(UObject& Owner, const UStateTree& StateTree, FStateTreeInstanceStorage& InstanceData)
@@ -60,16 +61,22 @@ public:
 	/** Callback when the execution context request the tree to wakeup from a schedule tick sleep. */
 	virtual void ScheduleNextTick(const FContextParameters& Context, const FNextTickArguments& Args)
 	{
+		
 	}
 
 	UE_DEPRECATED(5.7, "Use ScheduleNextTick with the FNextTickArguments parameter.")
-	virtual void ScheduleNextTick(const FContextParameters& Context) final
-	{
-	}
+	virtual void ScheduleNextTick(const FContextParameters& Context) final {}
 
 	/** Callback when the overrides are set to the execution context . */
 	virtual void OnLinkedStateTreeOverridesSet(const FContextParameters& Context, const FStateTreeReferenceOverrides& Overrides)
 	{
+		
+	}
+
+	/** Callback before the execution context applies a transition. */
+	virtual void OnBeginApplyTransition(const FContextParameters& Context, const FStateTreeTransitionResult& TransitionResult)
+	{
+		
 	}
 };
 
