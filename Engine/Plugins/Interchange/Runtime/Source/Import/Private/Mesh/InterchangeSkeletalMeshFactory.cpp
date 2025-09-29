@@ -65,6 +65,32 @@
 
 #endif //WITH_EDITORONLY_DATA
 
+FScopedSkeletalMeshReimportUtility::FScopedSkeletalMeshReimportUtility(USkeletalMesh* InSkeletalMesh)
+	: FSkinnedMeshComponentRecreateRenderStateContext(InSkeletalMesh)
+{
+	InSkeletalMesh->ReleaseResources();
+
+#if WITH_EDITOR
+	// Scope PostEditChange before locking the skeletal mesh's properties
+	ScopedPostEditChange = MakeUnique<FScopedSkeletalMeshPostEditChange>(InSkeletalMesh);
+	// Lock the skeletal mesh's properties to prevent any async access
+	LockPropertiesEvent = InSkeletalMesh->LockPropertiesUntil();
+#endif
+}
+FScopedSkeletalMeshReimportUtility::~FScopedSkeletalMeshReimportUtility()
+{
+#if WITH_EDITOR
+	// Unlock the skeletal mesh's properties first
+	if (ensure(LockPropertiesEvent))
+	{
+		LockPropertiesEvent->Trigger();
+	}
+	LockPropertiesEvent = nullptr;
+	// Now apply PostEditChange to update skeletal mesh's resources
+	ScopedPostEditChange.Reset();
+#endif
+}
+
 #if WITH_EDITOR
 namespace UE
 {
@@ -1149,7 +1175,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::Beg
 	//Lock the skeletalmesh properties if the skeletal mesh already exist (re-import)
 	if (ExistingAsset)
 	{
-		ScopedReimportUtility = MakeUnique<FSkinnedMeshComponentRecreateRenderStateContext>(SkeletalMesh);
+		ScopedReimportUtility = MakeUnique<FScopedSkeletalMeshReimportUtility>(SkeletalMesh);
 	}
 
 	ImportAssetResult.ImportedObject = SkeletalMesh;
@@ -2089,11 +2115,12 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeSkeletalMeshFactory::End
 
 	ImportAssetResult.ImportedObject = SkeletalMesh;
 
+#endif
+
 	if (ScopedReimportUtility.IsValid())
 	{
 		ScopedReimportUtility.Reset();
 	}
-#endif
 
 	return ImportAssetResult;
 }
@@ -2351,6 +2378,9 @@ void UInterchangeSkeletalMeshFactory::SetupObject_GameThread(const FSetupObjectP
 								AttributesDest.UnregisterSkinWeightAttribute(ProfileName);
 							}
 
+							int32 DestinationNumOfBones = AttributesDest.GetNumBones();
+							bool bSkippedBoneWeight = false;
+
 							FSkeletalMeshConstAttributes AttributesExistingSrc(ExistingMeshDescriptionSrc);
 							if (AttributesExistingSrc.GetSkinWeightProfileNames().Contains(ProfileName))
 							{
@@ -2366,10 +2396,26 @@ void UInterchangeSkeletalMeshFactory::SetupObject_GameThread(const FSetupObjectP
 									TArray<UE::AnimationCore::FBoneWeight> BoneWeights;
 									for (const UE::AnimationCore::FBoneWeight BoneWeight : VertexBoneWeightsExistingSrc)
 									{
-										BoneWeights.Add(BoneWeight);
+										if (BoneWeight.GetBoneIndex() < DestinationNumOfBones)
+										{
+											BoneWeights.Add(BoneWeight);
+										}
+										else
+										{
+											bSkippedBoneWeight = true;
+										}
 									}
 									SkinWeightDest.Set(VertexID, BoneWeights);
 								}
+							}
+
+							if (bSkippedBoneWeight)
+							{
+								UInterchangeResultWarning_Generic* Message = AddMessage<UInterchangeResultWarning_Generic>();
+								Message->Text = FText::Format(NSLOCTEXT("InterchangeSkeletalMeshFactory", "SetupObject_GameThread_AlternateProfileReinstateIssue", "At least 1 Bone Weight was skipped in [{0}] Alternate Skin Weight Profile on LOD [{1}] upon re-instate due to Bone Number missmatch.")
+									, FText::FromName(ProfileName)
+									, FText::AsNumber(LodIndex));
+								Message->AssetFriendlyName = SkeletalMesh->GetName();
 							}
 
 							SaveLodIndexes[LodIndex] = true;
