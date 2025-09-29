@@ -2069,8 +2069,7 @@ private:
 
 public:
 	/**
-	 * Removes an element (or elements) at given location, then shrinks
-	 * the array.
+	 * Removes an element at the given location, optionally shrinking the array.
 	 *
 	 * @param Index Location in array of the element to remove.
 	 * @param AllowShrinking (Optional) By default, arrays with large amounts of slack will automatically shrink.
@@ -2161,8 +2160,7 @@ private:
 
 public:
 	/**
-	 * Removes an element (or elements) at given location, then shrinks
-	 * the array.
+	 * Removes an element at the given location, optionally shrinking the array.
 	 *
 	 * This version is much more efficient than RemoveAt (O(Count) instead of
 	 * O(ArrayNum)), but does not preserve the order.
