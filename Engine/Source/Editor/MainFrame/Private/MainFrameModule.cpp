@@ -964,14 +964,12 @@ TSharedRef<SDockTab> FMainFrameModule::SpawnHomeScreenWindow(const FSpawnTabArgs
 		.IconColor(FStyleColors::White.GetSpecifiedColor())
 		.ContentPadding(FMargin(0));
 
-	if (!HomeScreenTabManager.IsValid())
-	{
-		HomeScreenTabManager = FGlobalTabmanager::Get()->NewTabManager(HomeScreenTab);
-		HomeScreenTabManager->SetAllowWindowMenuBar(true);
-		FToolMenuContext EmptyContext;
-		MakeMainMenu(HomeScreenTabManager, "HomeScreen.MainMenu", EmptyContext);
-		HomeScreenTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateLambda([this] (TSharedRef<SDockTab>) { HomeScreenTabManager.Reset(); }));
-	}
+	// Always recreate the TabManager and bind it to the new HomeScreen tab, when loading layout for example the OnTabClosed is not called.
+	HomeScreenTabManager = FGlobalTabmanager::Get()->NewTabManager(HomeScreenTab);
+	HomeScreenTabManager->SetAllowWindowMenuBar(true);
+	FToolMenuContext EmptyContext;
+	MakeMainMenu(HomeScreenTabManager, "HomeScreen.MainMenu", EmptyContext);
+	HomeScreenTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateLambda([this] (TSharedRef<SDockTab>) { HomeScreenTabManager.Reset(); }));
 
 	if (!WebObject.IsValid())
 	{
