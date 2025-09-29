@@ -205,6 +205,7 @@ TEST_CASE("Core::Async::MutexLockRate", "[.][Core][Async][Slow]")
 
 	SECTION("ExternalMutex")
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		UE_LOG(LogCore, Display, TEXT("TExternalMutex(uint8)"));
 		struct FExternalMutexType
 		{
@@ -214,6 +215,7 @@ TEST_CASE("Core::Async::MutexLockRate", "[.][Core][Async][Slow]")
 			void Unlock() { Mutex.Unlock(); }
 		};
 		TestLockRate(*MakeUnique<FExternalMutexType>(), LockTarget, IterationCount);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	SECTION("IntrusiveMutex")

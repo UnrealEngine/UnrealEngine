@@ -20,7 +20,8 @@ namespace UE
  * It is valid to use TExternalMutex exclusively as a temporary, e.g., TExternalMutex(State).Lock();
  */
 template <CIntrusiveMutexParams ParamsType>
-class TExternalMutex final
+class UE_DEPRECATED(5.8, "Use TIntrusiveMutex.")
+TExternalMutex final
 {
 	using StateType = TIntrusiveMutexStateType_T<ParamsType>;
 
@@ -68,6 +69,8 @@ struct FExternalMutexParams
 
 } // Core::Private
 
-using FExternalMutex UE_DEPRECATED(5.7, "Use TExternalMutex or TIntrusiveMutex.") = TExternalMutex<Core::Private::FExternalMutexParams>;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+using FExternalMutex UE_DEPRECATED(5.7, "Use TIntrusiveMutex.") = TExternalMutex<Core::Private::FExternalMutexParams>;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 } // UE

@@ -9,6 +9,8 @@
 #include "HAL/Thread.h"
 #include "TestHarness.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 namespace UE
 {
 
@@ -111,5 +113,7 @@ TEST_CASE("Core::Async::ExternalMutex", "[Core][Async][Slow][LinuxSkip]")
 }
 
 } // UE
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #endif // WITH_LOW_LEVEL_TESTS
