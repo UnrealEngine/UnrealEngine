@@ -144,7 +144,6 @@ private:
 		bool bIncrementallyUnmodifiedRequested = false;
 		bool bTransitiveBuildDependenciesResolvedAsNotModified = false;
 		bool bIncrementallyModifiedInstigated = false;
-		TOptional<bool> bIncrementallyUnmodified;
 	private:
 		std::atomic<EAsyncQueryStatus> AsyncQueryStatus;
 	};
