@@ -46,6 +46,7 @@ namespace
 			const float LUFS = WaveformAudioAnalysis::GetLUFS(AudioBuffer, BufferSampleRate, ImportedNumChannels);
 
 			SoundWave->SetLoudnessValues(LUFS, SamplePeakDB);
+			SoundWave->PostEditChange();
 		}
 	}
 }
