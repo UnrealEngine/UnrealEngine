@@ -15,7 +15,16 @@ UAvaGlobalOpacityModifier::UAvaGlobalOpacityModifier()
 #if WITH_EDITOR
 	bShowMaterialParameters = false;
 #endif
-	MaterialParameters.ScalarParameters.Add(UDynamicMaterialModel::GlobalOpacityParameterName, GlobalOpacity);
+
+	FAvaMaterialParameterMapScalar* ScalarParameter = MaterialParameters.FindScalarParameter(
+		UDynamicMaterialModel::GlobalOpacityParameterName, 
+		/* Create if needed */ true
+	);
+	
+	if (ScalarParameter)
+	{
+		ScalarParameter->Value = GlobalOpacity;
+	}
 }
 
 #if WITH_EDITOR
@@ -49,9 +58,20 @@ void UAvaGlobalOpacityModifier::OnGlobalOpacityChanged()
 {
 	GlobalOpacity = FMath::Clamp<float>(GlobalOpacity, UE_SMALL_NUMBER * 2, 1.f);
 
-	float& GlobalOpacityRef = MaterialParameters.ScalarParameters.FindOrAdd(UDynamicMaterialModel::GlobalOpacityParameterName);
-	GlobalOpacityRef = GlobalOpacity;
-	OnMaterialParametersChanged();
+	FAvaMaterialParameterMapScalar* ScalarParameter = MaterialParameters.FindScalarParameter(
+		UDynamicMaterialModel::GlobalOpacityParameterName,
+		/* Create if needed */ true
+	);
+
+	if (ScalarParameter)
+	{
+		ScalarParameter->Value = GlobalOpacity;
+		OnMaterialParametersChanged();
+	}
+	else
+	{
+		LogModifier(TEXT("Unable to find or add the global opacity material parameter."), /* Force */ false, EActorModifierCoreStatus::Error);
+	}
 }
 
 void UAvaGlobalOpacityModifier::OnActorMaterialAdded(UMaterialInstanceDynamic* InAdded)
