@@ -27,7 +27,11 @@ void USubtitlesAudioSubsystem::NotifyActiveSoundCreated(FActiveSound& ActiveSoun
 		}
 
 		// Also check for DialogueWaves with localized text
-		if (ActiveSound.bHandleSubtitles)
+		// DialogueWaves, even inside SoundCues, should only play subtitles this way if the migration cvar was set.
+		// Since this callback is run when the sound is created in the sound engine, changing the cvar doesn't effect currently-playing sounds.
+		static const IConsoleVariable* CVarUseNewSubtitles = IConsoleManager::Get().FindConsoleVariable(TEXT("au.UseNewSubtitles"));
+
+		if (CVarUseNewSubtitles && CVarUseNewSubtitles->GetBool() && ActiveSound.bHandleSubtitles)
 		{
 			FSubtitleAssetData SubtitleCue;
 
