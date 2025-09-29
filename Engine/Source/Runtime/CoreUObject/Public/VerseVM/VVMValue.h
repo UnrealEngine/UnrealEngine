@@ -48,7 +48,7 @@ enum class ECompares : uint8
 struct VValue
 {
 	// Default constructor: initializes to an uninitialized sentry value.
-	VValue()
+	constexpr VValue()
 		: EncodedBits(UninitializedValue)
 	{
 	}
@@ -95,11 +95,11 @@ struct VValue
 	}
 
 	// Copy constructor/assignment operator
-	VValue(const VValue& Copyee)
+	constexpr VValue(const VValue& Copyee)
 		: EncodedBits(Copyee.EncodedBits)
 	{
 	}
-	VValue& operator=(const VValue& Copyee)
+	constexpr VValue& operator=(const VValue& Copyee)
 	{
 		EncodedBits = Copyee.EncodedBits;
 		return *this;
@@ -119,7 +119,7 @@ struct VValue
 	static VValue Melt(FAllocationContext Context, VValue Value);
 	static FOpResult Freeze(FAllocationContext Context, VValue Value, VTask*, FOp* AwaitPC);
 
-	static VValue Decode(uint64 EncodedBits)
+	static constexpr VValue Decode(uint64 EncodedBits)
 	{
 		VValue Result;
 		Result.EncodedBits = EncodedBits;
@@ -302,7 +302,7 @@ private:
 		} Bits;
 	};
 
-	static VValue Root(uint16 SplitDepth)
+	static constexpr VValue Root(uint16 SplitDepth)
 	{
 		VValue Result = VValue::Decode(RootTag | (static_cast<uint64>(SplitDepth) << 32));
 		return Result;
