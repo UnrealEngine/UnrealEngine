@@ -154,13 +154,14 @@ namespace UE
 
 			if (EditorLogParser == null && !AttachToEditorLog())
 			{
+				Phases.Start("Start Cook Server");
 				return;
 			}
 
 			const int TimeoutDuration = 10; // TODO Reduce the timeout to 5 minutes after finding out the reasons for the long run time.
 			if ((DateTime.Now - StartTime).TotalMinutes > TimeoutDuration)
 			{
-				Log.Error("No logfile activity observed in last {0} minutes. Ending test", TimeoutDuration);
+				ReportError("No logfile activity observed in last {0} minutes. Ending test", TimeoutDuration);
 				MarkTestComplete();
 				SetUnrealTestResult(Gauntlet.TestResult.TimedOut);
 			}
@@ -168,7 +169,7 @@ namespace UE
 			IAppInstance EditorInstance = TestInstance.EditorApp;
 			if (EditorInstance == null)
 			{
-				Log.Error("Editor instance shouldn't be null");
+				ReportError("Editor instance shouldn't be null");
 				MarkTestComplete();
 				SetUnrealTestResult(Gauntlet.TestResult.Failed);
 			}
@@ -179,8 +180,10 @@ namespace UE
 				string CompletionString = GetStartedCookServerString();
 				if (EditorLogParser.GetLogLinesContaining(CompletionString).Any())
 				{
-					Log.Info("Found '{0}'. Cook Server Started", CompletionString);
+					ReportInfo("Found '{0}'. Cook Server Started", CompletionString);
 					ServerStarted = true;
+					Phases.Get("Start Cook Server")?.End();
+					Phases.Start("Start Client");
 				}
 			}
 
@@ -188,12 +191,15 @@ namespace UE
 			{
 				if (!CookHelpers.TryLaunchDeferredRole(UnrealApp.SessionInstance, UnrealTargetRole.Client))
 				{
+					ReportError($"Couldn't launch the deferred role {UnrealTargetRole.Client}");
 					MarkTestComplete();
 					SetUnrealTestResult(TestResult.Failed);
 					return;
 				}
 
 				DeferredClientStarted = true;
+				Phases.Get("Start Client")?.End();
+				Phases.Start("Connect to Client");
 			}
 
 			if (!ClientConnected)
@@ -202,8 +208,10 @@ namespace UE
 
 				if (EditorLogParser.GetLogLinesContaining(ClientConnectedString).Any())
 				{
-					Log.Info("Found '{0}'. Client connected", ClientConnectedString);
+					ReportInfo("Found '{0}'. Client connected", ClientConnectedString);
 					ClientConnected = true;
+					Phases.Get("Connect to Client")?.End();
+					Phases.Start("Change CookOnTheFly Mode");
 				}
 			}
 
@@ -213,8 +221,10 @@ namespace UE
 
 				if (EditorLogParser.GetLogLinesContaining(CookingRequestString).Any())
 				{
-					Log.Info("Found '{0}'. Cooking request exists", CookingRequestString);
+					ReportInfo("Found '{0}'. Cooking request exists", CookingRequestString);
 					CookingRequest = true;
+					Phases.Get("Get Cooking Request")?.End();
+					Phases.Start("Check for active CookOnTheFly Channel");
 				}
 			}
 
@@ -230,8 +240,10 @@ namespace UE
 				DateTime CookedDirectoryLastModifiedTime = File.GetLastWriteTime(SavedCookedPath);
 				if (CookedSettingsFileText.Contains(CookModeString) && (CookedDirectoryLastModifiedTime>StartTime))
 				{
-					Log.Info("Found '{0}'. The cook mode changed for the project", CookModeString);
+					ReportInfo("Found '{0}'. The cook mode changed for the project", CookModeString);
 					CookOnTheFlyModeChange = true;
+					Phases.Get("Change CookOnTheFly Mode")?.End();
+					Phases.Start("Get Cooking Request");
 				}
 			}
 
@@ -245,14 +257,14 @@ namespace UE
 				}
 				else
 				{
-					Log.Error("There should only be one client instance");
+					ReportError("There should only be one client instance");
 					MarkTestComplete();
 					SetUnrealTestResult(Gauntlet.TestResult.Failed);
 				}
 
 				if (ClientInstance == null)
 				{
-					Log.Error("Client instance shouldn't be null");
+					ReportError("Client instance shouldn't be null");
 					MarkTestComplete();
 					SetUnrealTestResult(Gauntlet.TestResult.Failed);
 				}
@@ -265,7 +277,8 @@ namespace UE
 				ClientLogParser.ReadStream();
 				if (ClientCookOnTheFlyCheckers.PerformValidations() && CookingProcessStarted)
 				{
-					Log.Info("Found '{0}', '{1}', '{2}'. The CookOnTheFly log channel is active. The cooking process is taking place.", GetGameStartString(), GetCookingProcessString(), GetReceivedPackagesCookedString());
+					ReportInfo("Found '{0}', '{1}', '{2}'. The CookOnTheFly log channel is active. The cooking process is taking place.", GetGameStartString(), GetCookingProcessString(), GetReceivedPackagesCookedString());
+					Phases.Get("Check for active CookOnTheFly Channel")?.End();
 					MarkTestComplete();
 					SetUnrealTestResult(Gauntlet.TestResult.Passed);
 				}

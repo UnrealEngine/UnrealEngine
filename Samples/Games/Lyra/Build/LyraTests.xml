@@ -78,6 +78,19 @@
 	<Property Name="DefaultTargetTestList" Value="$(DefaultTargetTestList)+UE.TargetAutomation(RunTest=Group:Project)" If="$(RunProjectTests)" />
 	<Property Name="DefaultEditorTestList" Value="$(DefaultEditorTestList)+UE.EditorAutomation(RunTest=Group:Project)" If="$(RunProjectTests)" />
 
+	<Include Script="../../../../Engine/Build/Graph/Tasks/Inc/TestConfigs.xml" />
+	<Expand Name="AllowTestOnPlatforms" TestName="UE.CookOnTheFly(Map=L_Expanse)" Platforms="Win64" />
+	<Expand Name="AllowTestOnPlatforms" TestName="UE.CookByTheBook(Map=L_Expanse)" Platforms="Win64" />
+	<Expand Name="AllowTestOnPlatforms" TestName="UE.FastCookByTheBook(Map=L_Expanse)" Platforms="Win64" />
+	<Expand Name="AllowTestOnPlatforms" TestName="UE.ColdCookByTheBook(Map=L_Expanse)" Platforms="Win64" />
+	<Expand Name="AllowTestOnPlatforms" TestName="UE.CookByTheBookCacheSettings(Map=L_Expanse)" Platforms="Win64" />
+	<Expand Name="AllowTestOnPlatforms" TestName="UE.UnversionedCookByTheBook(Map=L_Expanse)" Platforms="Win64" />
+	<Expand Name="AllowTestOnPlatforms" TestName="UE.IterativeCookByTheBook" Platforms="Win64" />
+	<Expand Name="AllowTestOnPlatforms" TestName="UE.InterruptedCookByTheBook" Platforms="Win64" />
+	<Expand Name="AllowTestOnPlatforms" TestName="UE.CookSinglePackageByTheBook(Map=L_Expanse, WorldPartitionMap)" Platforms="Win64" />
+	<Expand Name="AllowTestOnPlatforms" TestName="UE.CookSinglePackageByTheBook(Map=L_ShooterGym)" Platforms="Win64" />
+	<Expand Name="AllowTestOnPlatforms" TestName="UE.IncrementalCookByTheBook(Map=L_Expanse)" Platforms="Win64" />
+
 	<!-- -noentitlements is needed for macOS Lyra: currently Gauntlet doesn't work with sandboxing on macOS !-->
 	<!-- and this prevents the app from getting the sandbox entitlement added. !-->
 	

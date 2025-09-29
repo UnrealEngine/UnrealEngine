@@ -19,4 +19,22 @@
 		<Property Name="TestConfigList" Value="$(TestConfigList)^$(TestConfigName)|$(TestPlatform)|$(ArtifactPostfix)|$(AdditionalTestArguments)|$(AdditionalAppArguments)|$(AgentType)"/>
 	</Macro>
 
+
+	<!-- Allow to include target test to specific platforms only -->
+
+	<!-- Include this file with: <Include Script="$(RootDir)/Engine/Build/Graph/Tasks/Inc/TestConfigs.xml"/> -->
+	<!-- Then Expand the Macro 'AllowTestOnPlatforms' with corresponding configuration inputs. ie: -->
+	<!-- <Expand Name="AllowTestOnPlatforms"
+			TestName="UE.TargetAutomation(RunTest=Animation)"
+			Platforms="Win64+Linux"
+		/> -->
+
+	<Option Name="TestListToIncludePlatforms" DefaultValue="" Description="Test list to include on target platform; expand macro AllowTestOnPlatforms to populate"/>
+
+	<Macro Name="AllowTestOnPlatforms" Arguments="TestName;Platforms">
+		<ForEach Name="TestPlatform" Values="$(Platforms)" Separator="+">
+			<Property Name="TestListToIncludePlatforms" Value="$(TestListToIncludePlatforms)^$(TestName)|$(TestPlatform)"/>
+		</ForEach>
+	</Macro>
+
 </BuildGraph>

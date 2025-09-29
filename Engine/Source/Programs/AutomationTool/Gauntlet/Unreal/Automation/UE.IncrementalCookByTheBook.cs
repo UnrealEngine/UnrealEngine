@@ -79,6 +79,7 @@ namespace UE
 			{
 				if (!CookHelpers.TryLaunchDeferredRole(UnrealApp.SessionInstance, UnrealTargetRole.Client))
 				{
+					ReportError($"Couldn't launch the deferred role {UnrealTargetRole.Client}");
 					CompleteTest(TestResult.Failed);
 				}
 			}

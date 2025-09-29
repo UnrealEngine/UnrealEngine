@@ -16,7 +16,6 @@ namespace Gauntlet
 
 			if (DeferredRole is null || !TestInstance.LaunchDeferredRole(DeferredRole.Role))
 			{
-				Log.Error($"Couldn't launch the deferred role {RoleType}");
 				return false;
 			}
 
