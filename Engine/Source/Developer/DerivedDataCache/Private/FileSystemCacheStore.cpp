@@ -1833,7 +1833,11 @@ void FFileSystemCacheStore::GetChunks(
 						DeleteCacheContent(Request.Name, Value, ValueReader, ValueAr);
 					}
 				}
-				Status = bExistsOnly || Buffer.GetSize() == RawSize ? EStatus::Ok : EStatus::Error;
+				const bool bRawHashMatches = Request.RawHash.IsZero() || Request.RawHash == Value.GetRawHash();
+				Status = bRawHashMatches && (bExistsOnly || Buffer.GetSize() == RawSize) ? EStatus::Ok : EStatus::Error;
+				UE_CLOGFMT(!bRawHashMatches, LogDerivedDataCache, Verbose,
+					"{Cache}: Cache miss with mismatched value {Id} received hash {ReceivedHash} when expected hash {RawHash} for {Key} from '{Name}'",
+					CachePath, Request.Id, Value.GetRawHash(), Request.RawHash, Request.Key, Request.Name);
 			}
 		}
 		RequestStats.Status = Status;

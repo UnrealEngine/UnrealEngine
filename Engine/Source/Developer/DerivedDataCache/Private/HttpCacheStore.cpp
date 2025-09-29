@@ -30,6 +30,7 @@
 #include "Http/HttpClient.h"
 #include "Http/HttpHostBuilder.h"
 #include "IO/IoHash.h"
+#include "Logging/StructuredLog.h"
 #include "Memory/SharedBuffer.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
@@ -2896,29 +2897,38 @@ void FHttpCacheStore::FinishChunkRequest(
 {
 	if (Status == EStatus::Ok)
 	{
-		const uint64 RawOffset = FMath::Min(Value.GetRawSize(), Request.RawOffset);
-		const uint64 RawSize = FMath::Min(Value.GetRawSize() - RawOffset, Request.RawSize);
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache hit for %s from '%s'"),
-			*NodeName, *WriteToString<96>(Request.Key, '/', Request.Id), *Request.Name);
-		FSharedBuffer Buffer;
-		const bool bExistsOnly = EnumHasAnyFlags(Request.Policy, ECachePolicy::SkipData);
-		if (!bExistsOnly)
+		if (Request.RawHash.IsZero() || Request.RawHash == Value.GetRawHash())
 		{
-			Buffer = ValueReader.Decompress(RawOffset, RawSize);
+			const uint64 RawOffset = FMath::Min(Value.GetRawSize(), Request.RawOffset);
+			const uint64 RawSize = FMath::Min(Value.GetRawSize() - RawOffset, Request.RawSize);
+			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache hit for %s from '%s'"),
+				*NodeName, *WriteToString<96>(Request.Key, '/', Request.Id), *Request.Name);
+			FSharedBuffer Buffer;
+			const bool bExistsOnly = EnumHasAnyFlags(Request.Policy, ECachePolicy::SkipData);
+			if (!bExistsOnly)
+			{
+				Buffer = ValueReader.Decompress(RawOffset, RawSize);
+			}
+			const EStatus ChunkStatus = bExistsOnly || Buffer.GetSize() == RawSize ? EStatus::Ok : EStatus::Error;
+			if (ChunkStatus == EStatus::Ok)
+			{
+				TRACE_COUNTER_INCREMENT(HttpDDC_GetHit);
+			}
+			SharedOnComplete.Get()({Request.Name, Request.Key, Request.Id, Request.RawOffset,
+				RawSize, Value.GetRawHash(), MoveTemp(Buffer), Request.UserData, ChunkStatus});
 		}
-		const EStatus ChunkStatus = bExistsOnly || Buffer.GetSize() == RawSize ? EStatus::Ok : EStatus::Error;
-		if (ChunkStatus == EStatus::Ok)
+		else
 		{
-			TRACE_COUNTER_INCREMENT(HttpDDC_GetHit);
+			UE_LOGFMT(LogDerivedDataCache, Verbose,
+				"{Cache}: Cache miss with mismatched value {Id} received hash {ReceivedHash} when expected hash {RawHash} for {Key} from '{Name}'",
+				NodeName, Request.Id, Value.GetRawHash(), Request.RawHash, Request.Key, Request.Name);
+			SharedOnComplete.Get()(Request.MakeResponse(EStatus::Error));
 		}
-		SharedOnComplete.Get()({ Request.Name, Request.Key, Request.Id, Request.RawOffset,
-			RawSize, Value.GetRawHash(), MoveTemp(Buffer), Request.UserData, ChunkStatus });
 	}
 	else
 	{
 		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache miss for %s from '%s'"),
 			*NodeName, *WriteToString<96>(Request.Key, '/', Request.Id), *Request.Name);
-
 		SharedOnComplete.Get()(Request.MakeResponse(Status));
 	}
 }
@@ -3026,7 +3036,8 @@ void FHttpCacheStore::GetChunkGroupAsync(
 
 					if (!bHasValue || IsValueDataReady(Value, Request.Policy))
 					{
-						FinishChunkRequest(Request, Response.Status, Value, NullReader, SharedOnComplete);
+						const EStatus Status = bHasValue ? Response.Status : EStatus::Error;
+						FinishChunkRequest(Request, Status, Value, NullReader, SharedOnComplete);
 					}
 					else
 					{

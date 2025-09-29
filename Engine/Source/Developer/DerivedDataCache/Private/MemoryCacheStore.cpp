@@ -731,7 +731,8 @@ void FMemoryCacheStore::GetChunks(
 			}
 		}
 
-		if (bProcessHit && Request.RawOffset <= Value.GetRawSize())
+		if (bProcessHit && Request.RawOffset <= Value.GetRawSize() &&
+			(Request.RawHash.IsZero() || Request.RawHash == Value.GetRawHash()))
 		{
 			const uint64 RawSize = FMath::Min(Value.GetRawSize() - Request.RawOffset, Request.RawSize);
 			FSharedBuffer Buffer;
