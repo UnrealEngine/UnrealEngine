@@ -192,9 +192,9 @@ public:
     av::ConstArrayView<float> GetMeshNormals(int lod) const;
     av::ConstArrayView<float> GetBindPose() const;
     av::ConstArrayView<float> GetMeasurements() const;
-    
-    void SetCustomVertexInfluenceWeightsLOD0(const TITAN_NAMESPACE::SparseMatrix<float>& vertexInfluenceWeights); 
 
+    void SetCustomVertexInfluenceWeightsLOD0(const TITAN_NAMESPACE::SparseMatrix<float>& vertexInfluenceWeights); 
+    
     Eigen::Matrix3Xf GetContourVertices(int ConstraintIndex) const;
     Eigen::Matrix3Xf GetContourDebugVertices(int ConstraintIndex) const;
 
@@ -207,9 +207,6 @@ public:
     bool SetApplyFloorOffset(bool floorOffset);
 
     float VertexDeltaScale() const;
-
-    bool ShowLegacy() const;
-    bool SetShowLegacy(bool bInShowLegacy);
 
 private:
     State();

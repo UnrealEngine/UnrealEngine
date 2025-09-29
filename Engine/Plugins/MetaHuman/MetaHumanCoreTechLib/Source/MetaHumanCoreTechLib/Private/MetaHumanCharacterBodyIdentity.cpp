@@ -847,7 +847,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::Deserialize(const FSharedBuffer& I
 	return false;
 }
 
-TSharedRef<IDNAReader> FMetaHumanCharacterBodyIdentity::FState::StateToDna(dna::Reader* InDnaReader) const
+TSharedRef<IDNAReader> FMetaHumanCharacterBodyIdentity::FState::StateToDna(dna::Reader* InDnaReader, bool bIsCombine) const
 {
 	check(Impl->MHCBodyState);
 
@@ -855,7 +855,7 @@ TSharedRef<IDNAReader> FMetaHumanCharacterBodyIdentity::FState::StateToDna(dna::
 	pma::ScopedPtr<dna::BinaryStreamWriter> DnaWriter = pma::makeScoped<dna::BinaryStreamWriter>(OutputStream.get());
 	DnaWriter.get()->setFrom(InDnaReader);
 
-	Impl->MHCBodyAPI->StateToDna(*(Impl->MHCBodyState), DnaWriter.get());
+	Impl->MHCBodyAPI->StateToDna(*(Impl->MHCBodyState), DnaWriter.get(), bIsCombine);
 	DnaWriter->write();
 
 	pma::ScopedPtr<dna::BinaryStreamReader> StateDnaReader = pma::makeScoped<dna::BinaryStreamReader>(OutputStream.get());

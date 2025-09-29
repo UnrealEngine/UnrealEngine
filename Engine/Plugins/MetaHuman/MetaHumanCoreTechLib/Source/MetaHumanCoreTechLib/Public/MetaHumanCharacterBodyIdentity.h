@@ -210,7 +210,7 @@ public:
 	UE_API bool Deserialize(const FSharedBuffer& InArchive);
 
 	/** Create updated dna from state */
-	UE_API TSharedRef<IDNAReader> StateToDna(dna::Reader* InDnaReader) const;
+	UE_API TSharedRef<IDNAReader> StateToDna(dna::Reader* InDnaReader, bool bIsCombined = false) const;
 
 	UE_API TSharedRef<IDNAReader> StateToDna(UDNAAsset* InBodyDna) const;
 
