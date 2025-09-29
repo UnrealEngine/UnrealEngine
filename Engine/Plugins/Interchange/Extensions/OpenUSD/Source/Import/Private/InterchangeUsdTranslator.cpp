@@ -6071,7 +6071,10 @@ namespace UE::InterchangeUsdTranslator::Private
 		}
 
 		// Use the first timecode as an offset when indexing
-		OutPayloadData.RangeStartTime = TimeSampleUnion[0];
+		if (!TimeSampleUnion.IsEmpty())
+		{
+			OutPayloadData.RangeStartTime = TimeSampleUnion[0];
+		}
 
 		const bool bIgnorePrimLocalTransform = false;
 		UsdToUnreal::FPropertyTrackReader Reader = UsdToUnreal::CreatePropertyTrackReader(Prim, UEPropertyName, bIgnorePrimLocalTransform);
