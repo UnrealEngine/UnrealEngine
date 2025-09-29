@@ -1130,11 +1130,7 @@ void FDisplayClusterLightCardEditor::RegisterLayoutExtension(FLayoutExtender& In
 
 TSharedRef<SDockTab> FDisplayClusterLightCardEditor::SpawnViewportTab(const FSpawnTabArgs& SpawnTabArgs)
 {
-	return SNew(SDockTab)
-	.TabRole(ETabRole::DocumentTab)
-	[
-		CreateViewportWidget()
-	];
+	TSharedRef<SWidget> ViewportWidget = CreateViewportWidget();
 
 	if (ViewportView.IsValid())
 	{
@@ -1147,6 +1143,12 @@ TSharedRef<SDockTab> FDisplayClusterLightCardEditor::SpawnViewportTab(const FSpa
 			}
 		}
 	}
+
+	return SNew(SDockTab)
+	.TabRole(ETabRole::DocumentTab)
+	[
+		ViewportWidget
+	];
 }
 
 TSharedRef<SDockTab> FDisplayClusterLightCardEditor::SpawnOutlinerTab(const FSpawnTabArgs& SpawnTabArgs)
