@@ -53,6 +53,9 @@ private:
 	// Returns whether an entry is currently selected.
 	bool IsEntrySelected(FSubjectEntryPtr EntryPtr);
 
+	// Update the list of LiveLink subjects.
+	void UpdateSubjectList();
+
 	// Update the list of selected subjects displayed above the subject picker.
 	void UpdateSelectedSubjects();
 
@@ -64,7 +67,6 @@ private:
 
 	// Sets the SyncSubject property on the virtual subject,
 	void SetSyncSubject(SLiveLinkSubjectRepresentationPicker::FLiveLinkSourceSubjectRole Role);
-
 private:
 	// The tile set being edited
 	TWeakObjectPtr<ULiveLinkVirtualSubject> SubjectPtr;
