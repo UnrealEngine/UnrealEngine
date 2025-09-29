@@ -1216,6 +1216,8 @@ bool UAnimSequencerController::SetCurveKey(const FAnimationCurveIdentifier& Curv
 				// Set the new value
 				RichCurve->SetKeyValue(Handle, Key.Value);
 				Model->GetNotifier().Notify(EAnimDataModelNotifyType::CurveChanged, Payload);
+				
+				return true;
 			}
 		}
 		else
@@ -1231,10 +1233,10 @@ bool UAnimSequencerController::SetCurveKey(const FAnimationCurveIdentifier& Curv
 				RichCurve->AddKey(MovieSceneKeyTiming, Key.Value);
 
 				Model->GetNotifier().Notify(EAnimDataModelNotifyType::CurveChanged, Payload);
+				
+				return true;
 			}
 		}
-
-		return true;
 	}
 	else
 	{
