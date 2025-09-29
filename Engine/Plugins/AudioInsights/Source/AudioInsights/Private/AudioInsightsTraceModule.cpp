@@ -303,7 +303,7 @@ namespace UE::Audio::Insights
 		OnAnalysisStarting.Broadcast(FPlatformTime::Seconds());
 	}
 
-	void FTraceModule::StartTraceAnalysis(const bool bOnlyTraceAudioChannels)
+	void FTraceModule::StartTraceAnalysis(const bool bInOnlyTraceAudioChannels, const ETraceMode InTraceMode)
 	{
 		if (bTraceAnalysisHasStarted)
 		{
@@ -313,11 +313,12 @@ namespace UE::Audio::Insights
 #if WITH_EDITOR
 		CacheCurrentlyEnabledTraceChannels();
 
-		if (bOnlyTraceAudioChannels)
+		if (bInOnlyTraceAudioChannels)
 		{
 			DisableAllTraceChannels();
 		}
 
+		CurrentTraceMode = InTraceMode;
 		bAudioTraceChannelsEnabled = EnableAudioInsightsTraceChannels();
 
 		IUnrealInsightsModule& UnrealInsightsModule = FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
@@ -334,18 +335,26 @@ namespace UE::Audio::Insights
 		}
 		else
 		{
-			// Start analysis with a direct trace
-			const FString DirectTraceHost = "127.0.0.1";
-			const uint32 DirectTracePort  = UnrealInsightsModule.StartAnalysisWithDirectTrace();
-			const FString DirectTraceAddress = FString::Printf(TEXT("%s:%u"), *DirectTraceHost, DirectTracePort);
+			bIsAudioInsightsTrace = true;
 
 			// Clear all buffered data and prevent data from previous recordings from leaking into the new recording
 			FTraceAuxiliary::FOptions Options;
 			Options.bExcludeTail = true;
 
-			bIsAudioInsightsTrace = true;
+			if (CurrentTraceMode == ETraceMode::Recording)
+			{
+				FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, TEXT("localhost"), TEXT(""), &Options);
 
-			FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, *DirectTraceAddress, TEXT(""), &Options);
+				UnrealInsightsModule.StartAnalysisForLastLiveSession();
+			}
+			else if (CurrentTraceMode == ETraceMode::Monitoring)
+			{
+				const uint32 DirectTracePort = UnrealInsightsModule.StartAnalysisWithDirectTrace();
+
+				const FString DirectTraceHost = FString::Printf(TEXT("127.0.0.1:%u"), DirectTracePort);
+
+				FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, *DirectTraceHost, TEXT(""), &Options);
+			}
 		}
 #else
 		bAudioTraceChannelsEnabled = EnableAudioInsightsTraceChannels();
@@ -380,6 +389,7 @@ namespace UE::Audio::Insights
 		}
 
 		bTraceAnalysisHasStarted = false;
+		CurrentTraceMode = ETraceMode::None;
 	}
 #endif // WITH_EDITOR
 
@@ -596,6 +606,11 @@ namespace UE::Audio::Insights
 			UE_LOG(LogAudioInsights, Warning, TEXT("Failed to save Audio Insights snapshot. TraceController is invalid."));
 		}
 #endif // WITH_EDITOR
+	}
+
+	ETraceMode FTraceModule::GetTraceMode() const
+	{
+		return CurrentTraceMode;
 	}
 
 	void FTraceModule::GetLoggers(TArray<const TCHAR *>& OutLoggers)
