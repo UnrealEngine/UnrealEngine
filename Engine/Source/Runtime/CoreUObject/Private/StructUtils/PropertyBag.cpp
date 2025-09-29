@@ -43,6 +43,7 @@ namespace FPropertyBagCustomVersion
 		ContainerTypes = 1,
 		NestedContainerTypes = 2,
 		MetaClass = 3,
+		PropertyFlags = 4,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
@@ -1757,6 +1758,11 @@ FArchive& operator<<(FArchive& Ar, FPropertyBagPropertyDesc& Bag)
 			Ar << TempMetaClass;
 		}
 #endif
+	}
+
+	if (Ar.CustomVer(FPropertyBagCustomVersion::GUID) >= FPropertyBagCustomVersion::PropertyFlags)
+	{
+		Ar << Bag.PropertyFlags;
 	}
 	
 	return Ar;
