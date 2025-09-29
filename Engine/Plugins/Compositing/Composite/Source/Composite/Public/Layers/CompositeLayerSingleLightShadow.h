@@ -37,12 +37,6 @@ public:
 	/** Destructor. */
 	UE_API virtual ~UCompositeLayerSingleLightShadow() = default;
 
-	/** Set the enabled state. */
-	UE_API virtual void SetEnabled(bool bInEnabled) override;
-
-	//~ Begin UObject Interface
-	UE_API virtual void BeginDestroy() override;
-
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif

@@ -79,6 +79,7 @@ namespace UE
 			}
 
 			bIsEmpty &= !MainRenderMode.IsSet();
+			bIsEmpty &= SceneCapturesUpdateQueue.IsEmpty();
 
 			return bIsEmpty;
 		}

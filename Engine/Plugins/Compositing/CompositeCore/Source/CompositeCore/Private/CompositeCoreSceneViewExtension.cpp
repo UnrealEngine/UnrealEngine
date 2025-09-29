@@ -9,6 +9,7 @@
 
 #include "CommonRenderResources.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/SceneCaptureComponent2D.h"
 #include "Containers/Set.h"
 #include "EngineUtils.h"
 #include "Engine/Texture.h"
@@ -29,13 +30,6 @@ static TAutoConsoleVariable<int32> CVarCompositeCoreApplyFXAA(
 	0,
 	TEXT("When enabled, the custom render pass automatically applies FXAA."),
 	ECVF_RenderThreadSafe);
-
-static TAutoConsoleVariable<int32> CVarCompositeCoreRestrictedHoldoutViewMode(
-	TEXT("CompositeCore.RestrictedHoldoutViewMode"),
-	0,
-	TEXT(" 0: no restrictions (default)\n")
-	TEXT(" 1: primitive alpha holdout is restricted to the Lit view mode in deferred rendering.")
-);
 
 /** Parameters used to transition a texture to SRVGraphics. */
 BEGIN_SHADER_PARAMETER_STRUCT(FCompositeRenderTargetTransitionParameters, )
@@ -134,7 +128,9 @@ void FCompositeCoreSceneViewExtension::UnregisterPrimitives_GameThread(const TAr
 void FCompositeCoreSceneViewExtension::SetRenderWork_GameThread(UE::CompositeCore::FRenderWork&& InWork)
 {
 	bHasCustomRenderWork = !InWork.IsEmpty();
-	MainRenderMode = InWork.MainRenderMode;
+	MainRenderMode = MoveTemp(InWork.MainRenderMode);
+	AllowedViewModes = MoveTemp(InWork.AllowedViewModes);
+	SceneCapturesUpdateQueue = MoveTemp(InWork.SceneCapturesUpdateQueue);
 
 	ENQUEUE_RENDER_COMMAND(CopyCompositeCoreRenderWork)(
 		[FrameWork = MoveTemp(InWork), WeakThis = AsWeak()](FRHICommandListImmediate& RHICmdList) mutable
@@ -171,6 +167,8 @@ void FCompositeCoreSceneViewExtension::ResetRenderWork_GameThread()
 {
 	bHasCustomRenderWork = false;
 	MainRenderMode.Reset();
+	AllowedViewModes.Reset();
+	SceneCapturesUpdateQueue.Reset();
 
 	ENQUEUE_RENDER_COMMAND(CopyCompositeCoreRenderWork)(
 		[WeakThis = AsWeak()](FRHICommandListImmediate& RHICmdList)
@@ -240,33 +238,46 @@ void FCompositeCoreSceneViewExtension::SetupViewFamily(FSceneViewFamily& InViewF
 			Iter.RemoveCurrent();
 		}
 	}
-
-	if (MainRenderMode.IsSet())
-	{
-		InViewFamily.SceneCaptureSource = MainRenderMode.GetValue();
-	}
 }
 
 void FCompositeCoreSceneViewExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView)
 {
+	const bool bIsFirstView = (&InView == InViewFamily.Views[0]);
+	if (bIsFirstView)
+	{
+		// The family view mode is only accessible after SetupViewFamily is called currently.
+		if (!AllowedViewModes.IsEmpty() && !AllowedViewModes.Contains(InViewFamily.ViewMode))
+		{
+			// Optionally disable primitive alpha holdout outside of allowed view modes
+			InViewFamily.EngineShowFlags.SetAllowPrimitiveAlphaHoldout(false);
+		}
+		else if(!InView.bIsSceneCapture)
+		{
+			// Manually update scene captures that have been registered but aren't already updating every frame
+			for (TWeakObjectPtr<USceneCaptureComponent2D>& SceneCapture : SceneCapturesUpdateQueue)
+			{
+				if (SceneCapture.IsValid() && !SceneCapture->bCaptureEveryFrame)
+				{
+					SceneCapture->CaptureSceneDeferred();
+				}
+			}
+
+			// Empty update queue
+			SceneCapturesUpdateQueue.Reset();
+		}
+	}
 }
 
 void FCompositeCoreSceneViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
 {
-	// Optionally disable primitive alpha holdout on non-lit view modes (except path tracing)
-	// for easier workflows in editor with multiple viewports.
-	const bool bAllowPrimitiveAlphaHoldout = InViewFamily.EngineShowFlags.AllowPrimitiveAlphaHoldout;
-	const int32 bLitOnlyPrimitiveAlphaHoldout = CVarCompositeCoreRestrictedHoldoutViewMode.GetValueOnGameThread() > 0;
-
-	if (bAllowPrimitiveAlphaHoldout && bLitOnlyPrimitiveAlphaHoldout && InViewFamily.ViewMode != VMI_PathTracing)
-	{
-		InViewFamily.EngineShowFlags.SetAllowPrimitiveAlphaHoldout(InViewFamily.ViewMode == VMI_Lit);
-	}
-
-	// Disable custom render pass for view families without primitive alpha holdout support.
-	if (InViewFamily.EngineShowFlags.AllowPrimitiveAlphaHoldout == 0)
+	if (!IsActiveForViewFamily(InViewFamily))
 	{
 		return;
+	}
+
+	if (MainRenderMode.IsSet())
+	{
+		InViewFamily.SceneCaptureSource = MainRenderMode.GetValue();
 	}
 
 	const TWeakObjectPtr<UWorld> WorldPtr = GetWorld();
@@ -411,10 +422,18 @@ void FCompositeCoreSceneViewExtension::SubscribeToPostProcessingPass(EPostProces
 	}
 }
 
-bool FCompositeCoreSceneViewExtension::IsActiveForView(const FSceneView& InView) const
+bool FCompositeCoreSceneViewExtension::IsActiveForViewFamily(const FSceneViewFamily& InViewFamily) const
 {
 	bool bIsActive = true;
-	bIsActive &= static_cast<bool>(InView.Family->EngineShowFlags.AllowPrimitiveAlphaHoldout);
+	bIsActive &= static_cast<bool>(InViewFamily.EngineShowFlags.AllowPrimitiveAlphaHoldout);
+	bIsActive &= AllowedViewModes.IsEmpty() ? true : AllowedViewModes.Contains(InViewFamily.ViewMode);
+
+	return bIsActive;
+}
+
+bool FCompositeCoreSceneViewExtension::IsActiveForView(const FSceneView& InView) const
+{
+	bool bIsActive = IsActiveForViewFamily(*InView.Family);
 	bIsActive &= CustomRenderTargetPerView_RenderThread.Contains(InView.GetViewKey()) || !ExternalInputs_RenderThread.IsEmpty();
 
 	return bIsActive;

@@ -164,22 +164,6 @@ UCompositeLayerSingleLightShadow::UCompositeLayerSingleLightShadow(const FObject
 	Operation = ECompositeCoreMergeOp::Multiply;
 }
 
-void UCompositeLayerSingleLightShadow::SetEnabled(bool bInEnabled)
-{
-	Super::SetEnabled(bInEnabled);
-
-	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
-	if (IsValid(CompositeActor))
-	{
-		CompositeActor->ActivateSceneCaptures(this, IsEnabled());
-	}
-}
-
-void UCompositeLayerSingleLightShadow::BeginDestroy()
-{
-	Super::BeginDestroy();
-}
-
 #if WITH_EDITOR
 void UCompositeLayerSingleLightShadow::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
@@ -187,15 +171,7 @@ void UCompositeLayerSingleLightShadow::PostEditChangeProperty(FPropertyChangedEv
 
 	const FName PropertyName = PropertyChangedEvent.GetMemberPropertyName();
 
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bIsEnabled))
-	{
-		ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
-		if (IsValid(CompositeActor))
-		{
-			CompositeActor->ActivateSceneCaptures(this, bIsEnabled);
-		}
-	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, ShadowCastingActors))
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, ShadowCastingActors))
 	{
 		SetShadowCastingActors(ShadowCastingActors);
 	}

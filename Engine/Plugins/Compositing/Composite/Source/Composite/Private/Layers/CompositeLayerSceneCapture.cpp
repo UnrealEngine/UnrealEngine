@@ -18,22 +18,7 @@ UCompositeLayerSceneCapture::UCompositeLayerSceneCapture(const FObjectInitialize
 
 UCompositeLayerSceneCapture::~UCompositeLayerSceneCapture() = default;
 
-void UCompositeLayerSceneCapture::SetEnabled(bool bInEnabled)
-{
-	Super::SetEnabled(bInEnabled);
 
-	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
-	if (IsValid(CompositeActor))
-	{
-		CompositeActor->ActivateSceneCaptures(this, IsEnabled());
-	}
-}
-
-void UCompositeLayerSceneCapture::BeginDestroy()
-{
-	Super::BeginDestroy();
-}
-	
 #if WITH_EDITOR
 void UCompositeLayerSceneCapture::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
@@ -41,11 +26,7 @@ void UCompositeLayerSceneCapture::PostEditChangeProperty(FPropertyChangedEvent& 
 
 	const FName PropertyName = PropertyChangedEvent.GetMemberPropertyName();
 	
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bIsEnabled))
-	{
-		SetEnabled(bIsEnabled);
-	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Actors))
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Actors))
 	{
 		SetActors(MoveTemp(Actors));
 	}

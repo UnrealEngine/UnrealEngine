@@ -41,9 +41,6 @@ public:
 	/** Destructor. */
 	UE_API virtual ~UCompositeLayerShadowReflection();
 
-	/** Set the enabled state. */
-	UE_API virtual void SetEnabled(bool bInEnabled) override;
-
 	//~ Begin UObject Interface
 	UE_API virtual void BeginDestroy() override;
 

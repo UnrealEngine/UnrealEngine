@@ -84,6 +84,9 @@ private:
 	/** Getter for the frame render work, either from the actor or default. */
 	const UE::CompositeCore::FRenderWork& GetRenderWork() const;
 
+	/** Active view family check to avoid work in post-processing. */
+	bool IsActiveForViewFamily(const FSceneViewFamily& InViewFamily) const;
+
 	/** Active check to avoid work in post-processing. */
 	bool IsActiveForView(const FSceneView& InView) const;
 
@@ -131,6 +134,12 @@ private:
 
 	/** Optional main render mode override */
 	TOptional<ESceneCaptureSource> MainRenderMode;
+
+	/** View modes for which the compositing is allowed. */
+	TSet<EViewModeIndex> AllowedViewModes;
+
+	/** List of scene captures to render-update this frame. */
+	TArray<TWeakObjectPtr<USceneCaptureComponent2D>, SceneRenderingAllocator> SceneCapturesUpdateQueue;
 
 	/**
 	* Map of cached proxy output textures per view (post-processing only currently).

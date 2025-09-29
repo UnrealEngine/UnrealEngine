@@ -39,6 +39,17 @@ enum class ECompositeMainRenderOutputMode : uint8
 	FinalToneCurveHDR UMETA(DisplayName = "HDR Linear with Tone Curve", ToolTip = "Linear with tone curve output from post-processing's tonemap, equivalent to Final Color (with tone curve) in Linear sRGB gamut."),
 };
 
+/**
+* Constrain composite render to certain view modes for multi-viewport workflows where unlit or wireframe viewports will not conflict with the composite.
+*/
+UENUM(BlueprintType)
+enum class ECompositeAllowedViewport : uint8
+{
+	Default UMETA(ToolTip = "Compositing is allowed on viewports with Lit, Path Tracing or Unknown view modes."),
+	MediaProfileOnly UMETA(ToolTip = "Compositing is only allowed with the Unknown view mode, the default when media profile does its own rendering."),
+	All UMETA(ToolTip = "Compositing is allowed with all view modes."),
+};
+
 /** Actor used to control properties of the composite pipeline. */
 UCLASS(MinimalAPI)
 class ACompositeActor : public AActor
@@ -143,6 +154,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
 	ECompositeMainRenderOutputMode MainRenderOutput;
 
+	/** Constrain composite rendering to specific viewport view modes. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
+	ECompositeAllowedViewport AllowedViewport;
+
 	/** Delegate called when joining multi-user. Can be used to automatically re-active the actor locally. */
 	UPROPERTY(BlueprintAssignable, BlueprintCallable, BlueprintReadWrite, Category = "Composite")
 	FOnCompositeActorJoinMultiUserSession OnJoinMultiUserSession;
@@ -151,9 +166,6 @@ public:
 	/** Convenience function used by layers to request a scene capture component. */
 	template<class RetType>
 	UE_API RetType* FindOrCreateSceneCapture(const UCompositeLayerBase* InLayer, int32 InIndex = 0, FName InBaseName = NAME_None);
-
-	/** Convenience function used by layers to control the capture state of scene captures. */
-	UE_API void ActivateSceneCaptures(const UCompositeLayerBase* InLayer, bool bInCaptureEveryFrame);
 
 	/** Convenience function used by layers to remove and scene capture components. */
 	UE_API void DestroySceneCaptures(const UCompositeLayerBase* InLayer);

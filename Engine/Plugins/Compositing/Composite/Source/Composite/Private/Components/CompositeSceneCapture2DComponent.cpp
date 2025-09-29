@@ -15,6 +15,11 @@ UCompositeSceneCapture2DComponent::UCompositeSceneCapture2DComponent(const FObje
 {
 	PrimitiveRenderMode = ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList;
 
+	// We issue scene capture render updates manually in FCompositeCoreSceneViewExtension
+	bCaptureEveryFrame = false;
+	bAlwaysPersistRenderingState = true;
+	bCaptureOnMovement = false;
+
 	CaptureSource = ESceneCaptureSource::SCS_FinalColorHDR;
 	bUseRayTracingIfEnabled = true;
 	bMainViewFamily = true;
