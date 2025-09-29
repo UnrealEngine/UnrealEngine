@@ -15,6 +15,7 @@
 #include "Dataflow/DataflowCollectionSpreadSheetWidget.h"
 
 #include "DataTypes/PVData.h"
+#include "DataTypes/PVFoliageMeshData.h"
 
 #include "Helpers/PVExportHelper.h"
 #include "Helpers/PVUtilities.h"
@@ -445,6 +446,58 @@ FReply FPVEditor::ExportInternal()
 		return true;
 	};
 
+	const auto FoliageDistributorValidation = [this](const TArray<UPCGNode*>& NodesToExport)->bool
+	{
+		TArray<const UPCGNode*> NodesWithoutFoliage;
+		for (UPCGNode* Node : NodesToExport)
+		{
+			FName PinName = NAME_None;
+			const UPVData* PVData = GetPVDataFromNode(Node, PinName);
+			if (PVData && !Cast<UPVFoliageMeshData>(PVData))
+			{
+				NodesWithoutFoliage.Add(Node);
+			}
+		}
+
+		if (NodesWithoutFoliage.Num() > 0)
+		{
+			FString NodeNames = "";
+			for (int32 i = 0; i < NodesWithoutFoliage.Num(); i++)
+			{
+				const UPCGNode* Node = NodesWithoutFoliage[i];
+				NodeNames += FString::Format(TEXT("\" {0} \""), {Node->GetAuthoredTitleName().ToString()});
+				
+				if (NodesWithoutFoliage.Num() > 1 && i == NodesWithoutFoliage.Num() - 2)
+				{
+					NodeNames += " and ";
+				}
+
+				if (i != NodesWithoutFoliage.Num() - 2)
+				{
+					NodeNames += ", ";
+				}
+			}
+			
+			FString Message = FString::Format(TEXT("{0} does not use input from foliage distributor node, Do you want to export with default foliage distribution."),{NodeNames});
+			const EAppReturnType::Type ret = FMessageDialog::Open(EAppMsgType::YesNoCancel, FText::Format(LOCTEXT("Export_Foliage_Warning", "{0}"), FText::FromString(Message)));
+			if (ret != EAppReturnType::Cancel)
+			{
+				const bool bShouldExportFoliage = ret == EAppReturnType::Yes;
+				for (const UPCGNode* Node : NodesWithoutFoliage)
+				{
+					UPVOutputSettings* OutputSettings = Cast<UPVOutputSettings>(Node->GetSettings());
+					OutputSettings->ExportSettings.bShouldExportFoliage = bShouldExportFoliage;
+				}
+			}
+			else
+			{
+				return false;
+			}
+		}
+
+		return true;
+	};
+
 	const TArray<UPCGNode*> NodesToExport = ProceduralVegetationGraph->GetNodes().FilterByPredicate([](UPCGNode* InNode)->bool {
 			const UPVOutputSettings* OutputSettings = Cast<const UPVOutputSettings>(InNode->GetSettings());
 			return OutputSettings && OutputSettings->ExportSettings.bShouldExport;
@@ -462,6 +515,11 @@ FReply FPVEditor::ExportInternal()
 	
 	TArray<FManagedArrayCollection> CollectionsToExport;
 	if (!GetOutputNodeCollections(CollectionsToExport, NodesToExport, ErrorMessages))
+	{
+		return FReply::Handled();
+	}
+
+	if (!FoliageDistributorValidation(NodesToExport))
 	{
 		return FReply::Handled();
 	}
@@ -560,7 +618,7 @@ TSharedRef<SPCGEditorViewport> FPVEditor::CreateViewportWidget()
 	
 }
 
-bool FPVEditor::GetCollectionFromNode(const UPCGNode* InNode, FName& OutPinName, FManagedArrayCollection& OutCollection) const
+const UPVData* FPVEditor::GetPVDataFromNode(const UPCGNode* InNode, FName& OutPinName) const
 {
 	const UPCGPin* Pin = nullptr;
 		
@@ -593,14 +651,24 @@ bool FPVEditor::GetCollectionFromNode(const UPCGNode* InNode, FName& OutPinName,
 		if(TaggedData != nullptr)
 		{
 			const UPVData* ProceduralVegetationData = Cast<UPVData>(TaggedData->Data);
-		
 			if(ProceduralVegetationData != nullptr && Pin)
 			{
 				OutPinName = Pin->Properties.Label;
-				OutCollection = ProceduralVegetationData->GetCollection();
-				return true;
+				return ProceduralVegetationData;
 			}
 		}
+	}
+
+	return nullptr;
+}
+
+bool FPVEditor::GetCollectionFromNode(const UPCGNode* InNode, FName& OutPinName, FManagedArrayCollection& OutCollection) const
+{
+	const UPVData* PVData = GetPVDataFromNode(InNode, OutPinName);
+	if(PVData != nullptr)
+	{
+		OutCollection = PVData->GetCollection();
+		return true;
 	}
 
 	return false;

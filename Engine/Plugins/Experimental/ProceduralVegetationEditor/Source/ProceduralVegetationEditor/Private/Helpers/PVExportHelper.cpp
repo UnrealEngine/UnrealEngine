@@ -905,6 +905,7 @@ namespace PV::Export::Internal
 		const FManagedArrayCollection& Collection,
 		ENaniteShapePreservation InShapePreservation,
 		bool bBuildNaniteAssemblies,
+		bool bShouldExportFoliage,
 		TArray<UPackage*>& OutModifiedPackages,
 		const FStatusReportCallback& StatusReportCallback
 	)
@@ -945,7 +946,7 @@ namespace PV::Export::Internal
 		}
 		
 		// Combine all the foliage instances into one dynamic mesh if not building nanite assemblies
-		if (!bBuildNaniteAssemblies)
+		if (!bBuildNaniteAssemblies && bShouldExportFoliage)
 		{
 			if (!UpdateStage(EExportMeshStage::CombiningMeshes, 0.f))
 			{
@@ -976,7 +977,7 @@ namespace PV::Export::Internal
 			UGeometryScriptLibrary_StaticMeshFunctions::CopyMeshToStaticMesh(DynamicMesh, ExportMesh, Options, {}, Output);
 		}
 
-		if (bBuildNaniteAssemblies)
+		if (bBuildNaniteAssemblies && bShouldExportFoliage)
 		{
 			if (!UpdateStage(EExportMeshStage::BuildingNaniteAssemblies, 1.f))
 			{
@@ -1028,6 +1029,7 @@ namespace PV::Export::Internal
 		ENaniteShapePreservation InShapePreservation,
 		TObjectPtr<const UPVWindSettings> InWindSettings,
 		bool bBuildNaniteAssemblies,
+		bool bShouldExportFoliage,
 		TArray<UPackage*>& OutModifiedPackages,
 		const FStatusReportCallback& StatusReportCallback
 	)
@@ -1078,7 +1080,10 @@ namespace PV::Export::Internal
 				BoneFacade.CreateBoneData(BoneNodes, 0);
 			}
 
-			AssignBoneIDsToFoliage(BoneNodes, ExportedCollection);
+			if (bShouldExportFoliage)
+			{
+				AssignBoneIDsToFoliage(BoneNodes, ExportedCollection);
+			}
 
 			const int32 BoneCount = BoneNodes.Num();
 			MeshAttributes->EnableBones(BoneCount);
@@ -1119,7 +1124,7 @@ namespace PV::Export::Internal
 			}
 		}
 
-		if (!bBuildNaniteAssemblies)
+		if (!bBuildNaniteAssemblies && bShouldExportFoliage)
 		{
 			if (!UpdateStage(EExportMeshStage::CombiningMeshes, 0.f))
 			{
@@ -1240,7 +1245,7 @@ namespace PV::Export::Internal
 			);
 		}
 
-		if (bBuildNaniteAssemblies)
+		if (bBuildNaniteAssemblies && bShouldExportFoliage)
 		{
 			if (!UpdateStage(EExportMeshStage::BuildingNaniteAssemblies, 1.f))
 			{
@@ -1456,6 +1461,7 @@ namespace PV::Export
 		const FString MeshName = ExportParams.MeshName.ToString();
 		const FString MeshPackageName = ExportParams.GetOutputMeshPackagePath();
 		const bool bCreateNaniteFoliage = ExportParams.bCreateNaniteFoliage && NaniteAssembliesSupported();
+		const bool bShouldExportFoliage = ExportParams.bShouldExportFoliage;
 
 		TArray<UPackage*> ModifiedPackages;
 
@@ -1481,6 +1487,7 @@ namespace PV::Export
 				Collection,
 				ExportParams.NaniteShapePreservation,
 				bCreateNaniteFoliage,
+				bShouldExportFoliage,
 				ModifiedPackages,
 				StatusReportCallback
 			))
@@ -1531,6 +1538,7 @@ namespace PV::Export
 				ExportParams.NaniteShapePreservation,
 				ExportParams.WindSettings,
 				bCreateNaniteFoliage,
+				bShouldExportFoliage,
 				ModifiedPackages,
 				StatusReportCallback
 			))

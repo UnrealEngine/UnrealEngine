@@ -3,6 +3,7 @@
 #pragma once
 
 #include "PCGEditor.h"
+#include "DataTypes/PVData.h"
 #include "SPVEditorViewport.h"
 
 class SCollectionSpreadSheetWidget;
@@ -73,4 +74,6 @@ private:
 
 protected:
 	virtual TSharedRef<SPCGEditorViewport> CreateViewportWidget() override;
+	
+	const UPVData* GetPVDataFromNode(const UPCGNode* InNode, FName& OutPinName) const;
 };
