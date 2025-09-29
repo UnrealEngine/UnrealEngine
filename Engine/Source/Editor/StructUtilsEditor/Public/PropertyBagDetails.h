@@ -74,6 +74,44 @@ namespace UE::StructUtils
 	STRUCTUTILSEDITOR_API FEdGraphPinType GetPropertyDescAsPin(const FPropertyBagPropertyDesc& Desc);
 	/** Creates type selection pill widget. */
 	STRUCTUTILSEDITOR_API TSharedRef<SWidget> CreateTypeSelectionWidget(TSharedPtr<IPropertyHandle> ChildPropertyHandle, const TSharedPtr<IPropertyHandle>& InBagStructProperty, const TSharedPtr<IPropertyUtilities>& InPropUtils, ESelectorType SelectorType, bool bAllowContainers = true);
+
+	/** @return property bag struct common to all edited properties. */
+	STRUCTUTILSEDITOR_API const UPropertyBag* GetCommonBagStruct(TSharedPtr<IPropertyHandle> StructProperty);
+
+	/**
+	 * Allows the mutation of the property descriptors on a Property Bag property via the provided callback.
+	 * Handles the whole transaction internally, including building a new Property Bag Struct (if necessary).
+	 *
+	 * @param SessionName Name of the transaction
+	 * @param StructProperty The Property Bag handle
+	 * @param PropUtils Property Utilities, usually taken from the StructCustomizationUtils in CustomizeHeader
+	 * @param Function The callback that does the mutation
+	 */
+	STRUCTUTILSEDITOR_API void ApplyChangesToPropertyDescs(const FText& SessionName, const TSharedPtr<IPropertyHandle>& StructProperty, const TSharedPtr<IPropertyUtilities>& PropUtils, TFunctionRef<void(TArray<FPropertyBagPropertyDesc>&)> Function);
+
+	/**
+	 * Allows the mutation of a single property descriptor on a Property Bag property via the provided callback.
+	 * Handles the whole transaction internally, including building a new Property Bag Struct (if necessary).
+	 *
+	 * @param SessionName Name of the transaction
+	 * @param PropertyHandle A child handle of the Property Bag to mutate
+	 * @param StructProperty The Property Bag handle
+	 * @param PropUtils Property Utilities, usually taken from the StructCustomizationUtils in CustomizeHeader
+	 * @param Function The callback that does the mutation
+	 */
+	STRUCTUTILSEDITOR_API void ApplyChangesToSinglePropertyDesc(const FText& SessionName, const TSharedPtr<IPropertyHandle> PropertyHandle, const TSharedPtr<IPropertyHandle>& StructProperty, const TSharedPtr<IPropertyUtilities>& PropUtils, TFunctionRef<void(FPropertyBagPropertyDesc&)> Function);
+
+	/**
+	 * Allows the mutation of a single property descriptor on a Property Bag property via the provided callback.
+	 * Handles the whole transaction internally, including building a new Property Bag Struct (if necessary).
+	 *
+	 * @param SessionName Name of the transaction
+	 * @param PropertyDesc The child descriptor to edit
+	 * @param StructProperty The Property Bag handle
+	 * @param PropUtils Property Utilities, usually taken from the StructCustomizationUtils in CustomizeHeader
+	 * @param Function The callback that does the mutation
+	 */
+	STRUCTUTILSEDITOR_API void ApplyChangesToSinglePropertyDesc(const FText& SessionName, const FPropertyBagPropertyDesc& PropertyDesc, const TSharedPtr<IPropertyHandle>& StructProperty, const TSharedPtr<IPropertyUtilities>& PropUtils, TFunctionRef<void(FPropertyBagPropertyDesc&)> Function);
 }
 
 /**
