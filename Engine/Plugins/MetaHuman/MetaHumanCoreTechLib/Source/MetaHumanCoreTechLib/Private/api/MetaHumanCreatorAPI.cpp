@@ -409,7 +409,7 @@ public:
     std::shared_ptr<const DmtModel<float>> dmtModel;
 
     // temp to account for change of neck setup
-    int serializationVersionOnLoad = 1;
+    int serializationVersionOnLoad = 2;
 
     //! global scale
     float combinedScale { 1.0f };
@@ -454,15 +454,8 @@ public:
     //! @return the body model vertices (scaled and transformed to the body position
     Eigen::Matrix<float, 3, -1> GetBodyModelVertices() const;
 
-    enum class VertexDeltaCalculationMethod
-    {
-        None, //!< set vertex deltas to zero
-        Adapt, //!< update vertex deltas, but
-        Exact //!< update vertex deltas to perfectly fit the input
-    };
-
     //! Update the vertex deltas
-    void UpdateVertexDeltas(const std::shared_ptr<PatchBlendModel<float>::State>& state, const std::map<int, Eigen::Matrix3Xf>& canonicalMeshVertices, VertexDeltaCalculationMethod method);
+    void UpdateVertexDeltas(const std::shared_ptr<PatchBlendModel<float>::State>& state, const std::map<int, Eigen::Matrix3Xf>& canonicalMeshVertices, bool AdaptNeck);
 
 public:
     static constexpr int32_t MagicNumber = 0x8c3b5f6e;
@@ -657,14 +650,14 @@ void MetaHumanCreatorAPI::State::Private::UpdateBodyDeltas()
 
 void MetaHumanCreatorAPI::State::Private::UpdateVertexDeltas(const std::shared_ptr<PatchBlendModel<float>::State>& state,
     const std::map<int, Eigen::Matrix3Xf>& canonicalMeshVertices,
-    VertexDeltaCalculationMethod method)
+    bool adaptNeck)
 {
     for (int id = 0; id < mhcApi->m->patchBlendModel->NumPatches(); ++id)
     {
         state->SetPatchVertexDeltas(id, Eigen::Matrix<float, 3, -1>());
     }
 
-    if (method == VertexDeltaCalculationMethod::None)
+    if (!adaptNeck)
     {
         return;
     }
@@ -689,43 +682,6 @@ void MetaHumanCreatorAPI::State::Private::UpdateVertexDeltas(const std::shared_p
         }
         currentPos += size;
     }
-
-    switch (method)
-    {
-    default:
-    case VertexDeltaCalculationMethod::Adapt:
-    {
-        // blend the vertex delta to zero in the neck region
-        const int offset = mhcApi->m->patchBlendModelDataManipulator->NumJoints();
-        auto it = mhcApi->m->masks.find(BodyBlendMaskName);
-        if (it != mhcApi->m->masks.end())
-        {
-            for (int vID = 0; vID < it->second.NumVertices(); ++vID)
-            {
-                vertexDeltas.col(offset + vID) *= 1.0f - it->second.Weights()[vID];
-            }
-        }
-    }
-    break;
-    case VertexDeltaCalculationMethod::Exact:
-    {
-        // make sure vertex delta perfectly fits the input when evaluated
-        if (bodyDeltas)
-        {
-            const int offset = mhcApi->m->patchBlendModelDataManipulator->NumJoints();
-            auto it = mhcApi->m->masks.find(BodyBlendMaskName);
-            if (it != mhcApi->m->masks.end())
-            {
-                for (const auto& [vID, alpha] : it->second.NonzeroVerticesAndWeights())
-                {
-                    vertexDeltas.col(offset + vID) -= alpha * bodyDeltas->col(vID) / combinedScale;
-                }
-            }
-        }
-    }
-    break;
-    }
-
     state->BakeVertexDeltas(vertexDeltas, *mhcApi->m->patchBlendModel);
 }
 
@@ -2530,8 +2486,7 @@ bool MetaHumanCreatorAPI::State::FitToTarget(const std::map<int, Eigen::Ref<cons
         m->UpdateBodyDeltas();
 
         // update vertex deltas
-        Private::VertexDeltaCalculationMethod method = options.adaptNeck ? Private::VertexDeltaCalculationMethod::Adapt : Private::VertexDeltaCalculationMethod::Exact;
-        m->UpdateVertexDeltas(newState, canonicalMeshVertices, method);
+        m->UpdateVertexDeltas(newState, canonicalMeshVertices, options.adaptNeck);
 
         if (m->bodyJointPositions)
         {

@@ -801,7 +801,7 @@ void BodyShapeEditor::EvaluateState(State& State) const
         if (State.m->VertexDeltas.size() > 0)
         {
             m->rigGeometry->EvaluateBodyGeometryWithOffset(0,
-                (State.m->VertexDeltaScale * State.m->VertexDeltas).colwise() + State.m->CustomPose({0,1,2}),
+                State.m->VertexDeltaScale * State.m->VertexDeltas,
                 joints,
                 State.m->RawControls,
                 geometryState);
@@ -811,18 +811,6 @@ void BodyShapeEditor::EvaluateState(State& State) const
             m->rigGeometry->EvaluateBodyGeometry(0, joints, State.m->RawControls, geometryState);
         }
         vertices = geometryState.Vertices().Matrix();
-
-        // update bind matrices using the linear matrix as the pose does not affect the bind pose
-        Eigen::VectorXf rawLocalControls = State.m->RawControls(m->rawLocalIndices);
-        Eigen::VectorXf jointDeltas = m->identityJointEvaluationMatrix * rawLocalControls;
-        for (int ji : m->jointEstimator.CoreJoints())
-        {
-            State.m->JointBindMatrices[ji].translation() = jointDeltas.segment(3 * ji, 3) + m->rigGeometry->GetBindMatrices()[ji].translation() + State.m->CustomPose({0,1,2});
-            if (State.m->JointDeltas.cols() > 0)
-            {
-                State.m->JointBindMatrices[ji].translation() += State.m->VertexDeltaScale * State.m->JointDeltas.col(ji);
-            }
-        }
     }
     else
     {
@@ -841,7 +829,6 @@ void BodyShapeEditor::EvaluateState(State& State) const
             {
                 vertices += m->rigGeometry->GetMesh(0).Vertices();
             }
-            vertices.colwise() += State.m->CustomPose({0,1,2});
         }
         else
         {
@@ -850,19 +837,20 @@ void BodyShapeEditor::EvaluateState(State& State) const
             {
                 vertices += State.m->VertexDeltaScale * State.m->VertexDeltas;
             }
-            vertices.colwise() += State.m->CustomPose({0,1,2});
-        }
-        Eigen::VectorXf jointDeltas = m->identityJointEvaluationMatrix * rawLocalControls;
-        for(int ji : m->jointEstimator.CoreJoints())
-        {
-            State.m->JointBindMatrices[ji].translation() = jointDeltas.segment(3 * ji, 3) + m->rigGeometry->GetBindMatrices()[ji].translation() + State.m->CustomPose({0,1,2});
-            if (State.m->JointDeltas.cols() > 0)
-            {
-                State.m->JointBindMatrices[ji].translation() += State.m->VertexDeltaScale * State.m->JointDeltas.col(ji);
-            }
         }
     }
-
+    Eigen::Vector3f ModelTranslation = State.m->CustomPose({0,1,2});
+    vertices.colwise() += ModelTranslation;
+    Eigen::VectorXf jointDeltas = m->identityJointEvaluationMatrix *  State.m->RawControls(m->rawLocalIndices);
+    
+    for(int ji : m->jointEstimator.CoreJoints())
+    {
+        State.m->JointBindMatrices[ji].translation() = jointDeltas.segment(3 * ji, 3) + m->rigGeometry->GetBindMatrices()[ji].translation() + ModelTranslation;
+        if (State.m->JointDeltas.cols() > 0)
+        {
+            State.m->JointBindMatrices[ji].translation() += State.m->VertexDeltaScale * State.m->JointDeltas.col(ji);
+        }
+    }
     Eigen::Matrix<float, 3, -1> jointBindPose;
     jointBindPose.resize(3, State.m->JointBindMatrices.size());
     for(int ji = 0; ji < jointBindPose.cols(); ji++)
@@ -1170,7 +1158,7 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
         const auto pelvisRotation = startsWith({ "pose_rigid_pelvis.r" }, poseLogic->GuiControlNames());
         constantIndices.insert(constantIndices.begin(), pelvisRotation.begin(), pelvisRotation.end());
     }
-    
+
     if (options.enforceAnatomicalPose)
     {
         Eigen::Matrix<float, 2, -1> ranges = poseLogic->GuiControlRanges();
@@ -1516,7 +1504,7 @@ void BodyShapeEditor::Init(std::shared_ptr<BodyLogic<float>> bodyLogic,
         m->guiToRawMappingMatrix.coeffRef(mapping.outputIndex, mapping.inputIndex) += mapping.slope;
         if (mapping.cut != 0)
         {
-            CARBON_CRITICAL("invalid cut valu {}", mapping.cut);
+            CARBON_CRITICAL("invalid cut value {}", mapping.cut);
         }
     }
     m->guiToRawMappingMatrix.makeCompressed();
@@ -2124,10 +2112,10 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
                 state->m->JointBindMatrices[i].translation() = jointPositions.col(i);
             }
         }
-        if (Version > 2 && Version < 7)
+        if (Version > 2 && Version < 7) //-V547
         {
             Eigen::VectorXf translation;
-            if (Version < 7)
+            if (Version < 7) //-V547
             {
                 DeserializeEigenMatrix(archive, InputStream, translation);
                 if (translation.squaredNorm() > 0.0f)
