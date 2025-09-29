@@ -889,6 +889,12 @@ private:
             GenerateForAttributesGeneric({ }, DataDefinition.SelfVarAccessLevel(), [&DecoratedNode] (const CClass*) { return DecoratedNode.AsRef(); });
             Type = Type->GetNormalType().AsChecked<CPointerType>().PositiveValueType();
         }
+        else if (DataDefinition.IsLive())
+        {
+            DecoratedNode = TSRef<Mutation>::New(NullWhence(), NameNode, Mutation::EKeyword::Live, DataDefinition.IsLive());
+            GenerateForAttributesGeneric({ }, DataDefinition.SelfVarAccessLevel(), [&DecoratedNode](const CClass*) { return DecoratedNode.AsRef(); });
+            Type = Type->GetNormalType().AsChecked<CPointerType>().PositiveValueType();
+        }
         else
         {
             DecoratedNode = NameNode;
@@ -1763,6 +1769,7 @@ private:
         case EAstNodeType::Definition_Import:
         case EAstNodeType::Definition_Where:
         case EAstNodeType::Definition_Var:
+        case EAstNodeType::Definition_Live:
         case EAstNodeType::Definition_ScopedAccessLevel:
         case EAstNodeType::Invoke_MakeNamed:
         case EAstNodeType::Context_Project:

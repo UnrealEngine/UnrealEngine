@@ -160,6 +160,7 @@ class CTypeVariable;
     v(Definition_Import, CExprImport) \
     v(Definition_Where, CExprWhere) \
     v(Definition_Var, CExprVar) \
+    v(Definition_Live, CExprLive) \
     v(Definition_ScopedAccessLevel, CExprScopedAccessLevelDefinition) \
     v(Invoke_MakeNamed, CExprMakeNamed)        /* ?ParamName:=Value pair - or default value placeholder (value not set) */ \
     \
@@ -3398,6 +3399,21 @@ public:
     UE_API virtual bool operator==(const CExpressionBase& Other) const override;
 
     bool _bIsLive;
+};
+
+
+class CExprLive : public CExprUnaryOp
+{
+public:
+    explicit CExprLive(TSPtr<CExpressionBase> Operand, EVstMappingType VstMappingType = EVstMappingType::Ast)
+        : CExprUnaryOp{Move(Operand), VstMappingType}
+    {
+    }
+
+    virtual EAstNodeType GetNodeType() const override { return EAstNodeType::Definition_Live; }
+    virtual bool CanFail(const CAstPackage* Package) const override { return Operand()->CanFail(Package); }
+    virtual CUTF8String GetErrorDesc() const override { return "live"; }
+    UE_API virtual bool operator==(const CExpressionBase& Other) const override;
 };
 
 /**

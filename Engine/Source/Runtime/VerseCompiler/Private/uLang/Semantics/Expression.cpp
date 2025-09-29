@@ -1870,6 +1870,26 @@ bool CExprVar::operator==(const CExpressionBase& Other) const
 
 
 //=======================================================================================
+// CExprLive Methods
+//=======================================================================================
+
+//---------------------------------------------------------------------------------------
+bool CExprLive::operator==(const CExpressionBase& Other) const
+{
+    if (Other.GetNodeType() != EAstNodeType::Definition_Live)
+    {
+        return false;
+    }
+    const CExprLive& OtherVar = static_cast<const CExprLive&>(Other);
+    if (!IsSubExprEqual(Operand(), OtherVar.Operand()))
+    {
+        return false;
+    }
+    return true;
+}
+
+
+//=======================================================================================
 // CAstPackage Methods
 //=======================================================================================
 

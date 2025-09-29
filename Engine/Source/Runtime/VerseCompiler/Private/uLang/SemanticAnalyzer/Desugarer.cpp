@@ -298,6 +298,8 @@ private:
             return AddMapping(MutationVst, TSRef<CExprVar>::New(MutationVst._bLive, DesugarExpressionVst(*MutationVst.Child())));
         case Vst::Mutation::EKeyword::Set:
             return AddMapping(MutationVst, TSRef<CExprSet>::New(MutationVst._bLive, DesugarExpressionVst(*MutationVst.Child())));
+        case Vst::Mutation::EKeyword::Live:
+            return AddMapping(MutationVst, TSRef<CExprLive>::New(DesugarExpressionVst(*MutationVst.Child())));
         default:
             ULANG_UNREACHABLE();
         }

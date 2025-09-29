@@ -497,6 +497,7 @@ void SReachabilityAnalysisVisitor::Visit(CAstNode& AstNode)
     case EAstNodeType::Definition_Import:
     case EAstNodeType::Definition_Where:
     case EAstNodeType::Definition_Var:
+    case EAstNodeType::Definition_Live:
     case EAstNodeType::Definition_ScopedAccessLevel:
     default:
     {
@@ -1034,6 +1035,7 @@ public:
         EDefinitionElementAnalysisResult AnalysisResult = EDefinitionElementAnalysisResult::Failure;
         CExprIdentifierUnresolved* IdentifierAst = nullptr;
         CExprVar* VarAst = nullptr;
+        bool bIsLive = false;
         CExprInvocation* InvocationAst = nullptr;
         CSymbol IdentifierSymbol;
     };
@@ -7443,6 +7445,14 @@ private:
                 "Mutable implicit parameters are unsupported.");
         }
 
+        if (ParamAnalysis.bIsLive)
+        {
+            AppendGlitch(
+                *ParamAnalysis.VarAst,
+                EDiagnostic::ErrSemantic_Unsupported,
+                "Live implicit parameters are unsupported.");
+        }
+
         if (ParamAnalysis.InvocationAst)
         {
             AppendGlitch(
@@ -9975,6 +9985,7 @@ private:
             case EAstNodeType::Definition_Import: goto analysis_error;
             case EAstNodeType::Definition_Where: return AnalyzeWhere(static_cast<CExprWhere&>(*AstNode), ExprCtx);
             case EAstNodeType::Definition_Var: return AnalyzeVar(static_cast<CExprVar&>(*AstNode), ExprCtx);
+            case EAstNodeType::Definition_Live: return AnalyzeLive(static_cast<CExprLive&>(*AstNode), ExprCtx);
             case EAstNodeType::Definition_ScopedAccessLevel: goto analysis_error;
 
             // Containing Context - may contain expressions though they aren't expressions themselves
@@ -10726,6 +10737,16 @@ private:
             EDiagnostic::ErrSemantic_Unimplemented,
             "`var` is only supported on the left-hand side of a definition.");
         return ReplaceMapping(Var, TSRef<CExprError>::New());
+    }
+
+    TSPtr<CExpressionBase> AnalyzeLive(CExprLive& Live, const SExprCtx& ExprCtx)
+    {
+        // `live` is not yet implemented as a general expression.
+        AppendGlitch(
+            Live,
+            EDiagnostic::ErrSemantic_Unimplemented,
+            "`live` is only supported on the left-hand side of a definition.");
+        return ReplaceMapping(Live, TSRef<CExprError>::New());
     }
 
     //-------------------------------------------------------------------------------------------------
@@ -11757,14 +11778,10 @@ private:
             if (DataDefinition->IsVar())
             {
                 TSRef<CExpressionBase> IdentifierData = Result;
-                if (ExprCtx.SetContext == InSetContext && !DataDefinition->IsVarWritableFrom(*_Context._Scope))
-                {
-                    Result = ReplaceMapping(*IdentifierData, TSRef<CExprPointerToReference>::New(Move(Result), /*bWritable*/ false));
-                }
-                else
-                {
-                    Result = ReplaceMapping(*IdentifierData, TSRef<CExprPointerToReference>::New(Move(Result), /*bWritable*/ true));
-                }
+                Result = ReplaceMapping(
+                    *IdentifierData,
+                    TSRef<CExprPointerToReference>::New(Move(Result),
+                    /*bWritable*/ DataDefinition->IsVarWritableFrom(*_Context._Scope)));
 
                 if (ExprCtx.SetContext == NotInSetContext)
                 {
@@ -11802,6 +11819,12 @@ private:
                         EDiagnostic::ErrSemantic_Unimplemented,
                         "Module-scoped `var` may only be partially read or written, e.g. `ModuleVar[Player]` or `set ModuleVar[Player] = ...`.");
                 }
+            }
+            else if (DataDefinition->IsLive())
+            {
+                TSRef<CExpressionBase> IdentifierData = Result;
+                RequireEffects(*IdentifierData, EEffect::reads, ExprCtx.AllowedEffects, "live data read");
+                Result = ReplaceMapping(*IdentifierData, TSRef<CExprPointerToReference>::New(Move(Result), /*bWritable*/ false));
             }
             else
             {
@@ -12251,8 +12274,7 @@ private:
                     const CTypeBase* NegativeArrayType = &_Program->GetOrCreateArrayType(&_Program->_anyType);
                     if (ContextReferenceType)
                     {
-                        const CTypeBase* PositiveArrayType = &_Program->GetOrCreateArrayType(&_Program->_falseType);
-                        NegativeArrayType = &_Program->GetOrCreateReferenceType(PositiveArrayType, NegativeArrayType);
+                        NegativeArrayType = &_Program->GetOrCreateReferenceType(&_Program->_falseType, NegativeArrayType);
                     }
                     AssertConstrain(ContextResultType, NegativeArrayType);
                     // HACK: make the postfix dot operators work for arrays and maps without exposing too much postfix dot operator power to abuse.
@@ -12269,8 +12291,7 @@ private:
                     const CTypeBase* NegativeMapType = &_Program->GetOrCreateMapType(&_Program->_anyType, &_Program->_anyType);
                     if (ContextReferenceType)
                     {
-                        const CTypeBase* PositiveMapType = &_Program->GetOrCreateMapType(&_Program->_falseType, &_Program->_falseType);
-                        NegativeMapType = &_Program->GetOrCreateReferenceType(PositiveMapType, NegativeMapType);
+                        NegativeMapType = &_Program->GetOrCreateReferenceType(&_Program->_falseType, NegativeMapType);
                     }
                     AssertConstrain(ContextResultType, NegativeMapType);
                     // HACK: make the postfix dot operators work for arrays and maps without exposing too much postfix dot operator power to abuse.
@@ -17905,31 +17926,32 @@ private:
         if (ElementAnalysis.VarAst != nullptr)
         {
             DataDefinition->SetIsVar();
-            if (ElementAnalysis.VarAst->_bIsLive)
+        }
+
+        if (ElementAnalysis.bIsLive)
+        {
+            if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
             {
-                if (_BuildParams._TargetVM != SBuildParams::EWhichVM::VerseVM || !_Context._Scope->CanAccessEpicInternal())
-                {
-                    AppendGlitch(
-                        *ElementAnalysis.VarAst,
-                        EDiagnostic::ErrSemantic_UnknownIdentifier,
-                        CUTF8String("Unknown identifier `live`."));
-                }
-                if (_Context._Loop)
-                {
-                    AppendGlitch(
-                        *ElementAnalysis.VarAst,
-                        EDiagnostic::ErrSemantic_Unsupported,
-                        "'live' is not currently supported in loops.");
-                }
-                if (_Context._Scope->GetKind() == CScope::EKind::Class)
-                {
-                    AppendGlitch(
-                        *ElementAnalysis.VarAst,
-                        EDiagnostic::ErrSemantic_Unsupported,
-                        "`var live` is not supported on `class` definitions.");
-                }
-                DataDefinition->SetIsLive(true);
+                AppendGlitch(
+                    DefinitionAst,
+                    EDiagnostic::ErrSemantic_UnknownIdentifier,
+                    CUTF8String("Unknown identifier `live`."));
             }
+            if (_Context._Loop)
+            {
+                AppendGlitch(
+                    DefinitionAst,
+                    EDiagnostic::ErrSemantic_Unsupported,
+                    "'live' is not currently supported in loops.");
+            }
+            if (_Context._Scope->GetKind() == CScope::EKind::Class)
+            {
+                AppendGlitch(
+                    DefinitionAst,
+                    EDiagnostic::ErrSemantic_Unsupported,
+                    "`live` is not supported on `class` definitions.");
+            }
+            DataDefinition->SetIsLive(true);
         }
 
         // Data definitions in interfaces need special care
@@ -17988,6 +18010,11 @@ private:
                 }
             }
         }
+        else if (DataDefinition->IsLive())
+        {
+            SEffectSet RequiredEffects = EEffect::allocates;
+            RequireEffects(*DataDefAst, RequiredEffects, ExprCtx.AllowedEffects, "live data definition");
+        }
 
         DeferredRequireOverrideDoesntChangeAccessLevel(DataDefAst.As<CExpressionBase>(), *DataDefinition);
 
@@ -18021,7 +18048,7 @@ private:
                 const CTypeBase* NegativeDataType = DataTypes._NegativeType;
                 const CTypeBase* PositiveDataType = DataTypes._PositiveType;
                 ValidateNonAttributeType(PositiveDataType, TypeAst->GetMappedVstNode());
-                if (DataDefAst->_DataMember->IsVar())
+                if (DataDefAst->_DataMember->IsVar() || DataDefAst->_DataMember->IsLive())
                 {
                     const CPointerType& NegativePointerType = _Program->GetOrCreatePointerType(PositiveDataType, NegativeDataType);
                     const CPointerType& PositivePointerType = _Program->GetOrCreatePointerType(NegativeDataType, PositiveDataType);
@@ -18030,10 +18057,11 @@ private:
                     DataDefAst->_DataMember->SetType(&PositivePointerType);
                     DataDefAst->SetResultType(PositiveDataType);
                     DataDefAst->Element()->SetResultType(&PositiveReferenceType);
+                    auto VarOrLive = Cases<EAstNodeType::Definition_Var, EAstNodeType::Definition_Live>;
                     ULANG_ASSERTF(
-                        DataDefAst->Element()->GetNodeType() == EAstNodeType::Definition_Var,
-                        "When defining mutable variable data, the left-hand side must be a variable definition node.");
-                    DataDefAst->Element().As<CExprVar>()->Operand()->SetResultType(&PositivePointerType);
+                        DataDefAst->Element()->GetNodeType() == VarOrLive,
+                        "When defining mutable variable or live data, the left-hand side must be a variable or live definition node.");
+                    DataDefAst->Element().As<CExprUnaryOp>()->Operand()->SetResultType(&PositivePointerType);
                 }
                 else
                 {
@@ -18049,7 +18077,7 @@ private:
 
             EnqueueDeferredTask(Deferred_Type, Move(AnalyzeType));
         }
-        else if (ElementAnalysis.VarAst)
+        else if (ElementAnalysis.VarAst || ElementAnalysis.bIsLive)
         {
             AppendGlitch(*DataDefAst, EDiagnostic::ErrSemantic_MutableMissingType);
             DataDefAst->_DataMember->_NegativeType = &_Program->GetOrCreatePointerType(
@@ -18090,7 +18118,7 @@ private:
                 TGuard DataMembersGuard([this] { _Context._DataMembers.Pop(); });
 
                 const CTypeBase* DesiredValueType = DataDefAst->_DataMember->_NegativeType;
-                if (DataDefAst->_DataMember->IsVar())
+                if (DataDefAst->_DataMember->IsVar() || DataDefAst->_DataMember->IsLive())
                 {
                     DesiredValueType = DataDefAst->_DataMember->GetType()->GetNormalType().AsChecked<CPointerType>().NegativeValueType();
                 }
@@ -18185,12 +18213,11 @@ private:
                             AppendGlitch(
                                 *DataDefAst,
                                 EDiagnostic::ErrSemantic_IncompatibleArgument,
-                                CUTF8String("`var live` requires a `comparable` right-hand side.  This right-hand side is of type %s.", *ValueType->AsCode()));
+                                CUTF8String("`live` requires a `comparable` right-hand side.  This right-hand side is of type %s.", *ValueType->AsCode()));
                         }
                     }
 
-                    // If the data member is a unique pointer, wrap the value in a CExprNewPointer.
-                    if (DataDefAst->_DataMember->IsVar())
+                    if (DataDefAst->_DataMember->IsVar() || DataDefAst->_DataMember->IsLive())
                     {
                         DataDefAst->SetValue(TSRef<CExprNewPointer>::New(
                             &DataDefAst->_DataMember->GetType()->GetNormalType().AsChecked<CPointerType>(),
@@ -19018,15 +19045,18 @@ private:
     {
         // Recognize a few different forms of definition element:
         // id
-        // id^
+        // var id
         // id(..)
-        // id^(..)
+        // var id(..)
+        // live id
+        // live id(..)
         // (..).id()  => operator'.id'(..)
 
         EDefinitionElementAnalysisResult Result = EDefinitionElementAnalysisResult::Definition;
 
         CExprIdentifierUnresolved* ResidualIdentifier = nullptr;
         CExprVar* Var = nullptr;
+        bool bIsLive = false;
         CExprInvocation* Invocation = nullptr;
         CSymbol IdentifierSymbol;
         bool bSawSquareBrackets = false;
@@ -19040,7 +19070,14 @@ private:
             if (ResidualElement->GetNodeType() == EAstNodeType::Definition_Var)
             {
                 Var = static_cast<CExprVar*>(ResidualElement);
+                bIsLive = Var->_bIsLive;
                 ResidualElement = Var->Operand().Get();
+            }
+            else if (ResidualElement->GetNodeType() == EAstNodeType::Definition_Live)
+            {
+                CExprLive* Live = static_cast<CExprLive*>(ResidualElement);
+                bIsLive = true;
+                ResidualElement = Live->Operand().Get();
             }
 
             if (ResidualElement->GetNodeType() == EAstNodeType::Invoke_Invocation)
@@ -19127,6 +19164,7 @@ private:
             Result,
             ResidualIdentifier,
             Var,
+            bIsLive,
             Invocation,
             IdentifierSymbol};
     }

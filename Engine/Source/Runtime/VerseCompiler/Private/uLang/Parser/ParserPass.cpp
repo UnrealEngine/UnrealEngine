@@ -1432,6 +1432,9 @@ namespace uLang
                     return Result;
                 }
 
+                case token(u8"live"):
+                    return TSRef<Mutation>::New(Whence, RightExpr, Mutation::EKeyword::Live, bLive);
+
                 default:
                     return NewGlitch(Whence, EDiagnostic::ErrSyntax_Unimplemented, CUTF8String("Prefix `%s` operator is unimplemented.", *SymbolStr));
             }
