@@ -14,7 +14,7 @@ namespace PCGParamDataConstants
 	const FName ElementsDomainName = "Elements";
 }
 
-USTRUCT()
+USTRUCT(meta = (PCG_DataTypeDisplayName="Attribute Set"))
 struct FPCGDataTypeInfoParam : public FPCGDataTypeInfo
 {
 	GENERATED_BODY()
