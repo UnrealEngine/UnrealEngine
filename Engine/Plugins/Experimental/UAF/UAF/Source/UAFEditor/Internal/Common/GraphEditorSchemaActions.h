@@ -136,6 +136,8 @@ struct FAnimNextSchemaAction_Function : public FAnimNextSchemaAction
 
 	FAnimNextSchemaAction_Function(const FRigVMGraphFunctionHeader& InReferencedPublicFunctionHeader, const FText& InNodeCategory, const FText& InMenuDesc, const FText& InToolTip, const FText& InKeywords = FText::GetEmpty());
 	FAnimNextSchemaAction_Function(const URigVMLibraryNode* InFunctionLibraryNode, const FText& InNodeCategory, const FText& InMenuDesc, const FText& InToolTip, const FText& InKeywords = FText::GetEmpty());
+	
+	FAnimNextSchemaAction_Function(const URigVMLibraryNode* InFunctionLibraryNode);
 
 	virtual const FSlateBrush* GetIconBrush() const override;
 	

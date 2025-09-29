@@ -53,16 +53,22 @@ namespace UE::UAF::Editor
 	struct FVariablesOutlinerEntryItem;
 	class FVariablesOutlinerMode;
 	class FVariablesOutlinerHierarchy;
+	class FOutlinerHierarchy;
 	class SVariablesOutlinerValue;
-	class SVariablesOutliner;
+	class SFunctionsView;
+	class SVariablesView;
+	class FFunctionsOutlinerHierarchy;
 	class SAddVariablesDialog;
 	class FVariableProxyCustomization;
 	class FAnimNextAnimGraphEditorModule;
 	class FCallFunctionSharedDataDetails;
 	class FAssetCompilationHandler;
 	class FVariableBindingPropertyCustomization;
+	struct FFunctionsOutlinerEntryItem;
 	struct FVariablesOutlinerCategoryItem;
-	struct FVariablesOutlinerAssetItem;
+	struct FFunctionsOutlinerCategoryItem;
+	class FFunctionsOutlinerMode;
+	class SCommonOutliner;
 }
 
 namespace UE::UAF::Tests
@@ -90,6 +96,7 @@ enum class EAnimNextEditorDataNotifType : uint8
 	VariableCategoryChanged, // A variable entry its category changed (Subject == UAnimNextVariableEntry)
 	CategoryAdded, // A category has been added (Subject == UAnimNextRigVMAssetEditorData)
 	CategoryChanged, // A category has been changed (Subject == UAnimNextRigVMAssetEditorData)
+	CategoryRemoved, // A category has been removed (Subject == UAnimNextRigVMAssetEditorData)
 	VariablesReordered,  // Asset entries have been reordered (Subject == UAnimNextRigVMAssetEditorData)
 };
 
@@ -152,6 +159,10 @@ public:
 	/** Renames a category within an AnimNext asset */
 	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
 	static UAFUNCOOKEDONLY_API bool RenameCategory(UAnimNextRigVMAsset* InAsset, const FString& CategoryName, const FString& NewCategoryName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	
+	/** Removes a category from within an AnimNext asset */
+	UFUNCTION(BlueprintCallable, Category = "UAF|Entries", meta=(ScriptMethod))
+	static UAFUNCOOKEDONLY_API bool RemoveCategory(UAnimNextRigVMAsset* InAsset, const FString& CategoryName, bool bSetupUndoRedo = true, bool bPrintPythonCommand = true);
 };
 
 /* Base class for all AnimNext editor data objects that use RigVM */
@@ -184,6 +195,9 @@ public:
 
 	/** Renames a category using provided new name */
 	UE_API bool RenameCategory(const FString& OldName, const FString& NewName, bool bInSetupUndoRedo = true, bool bPrintPythonCommand = true);
+	
+	/** Removes category with provided name */
+	UE_API bool RemoveCategory(const FString CategoryName, bool bInSetupUndoRedo = true, bool bPrintPythonCommand = true);
 
 	/** Reorders category entry to appear before provided BeforeCategoryName */
 	UE_API void ReorderCategory(const FString& CategoryName, const FString& BeforeCategoryName, bool bInSetupUndoRedo = true, bool bPrintPythonCommand = true);
@@ -229,11 +243,13 @@ protected:
 	friend class UE::UAF::Editor::FAnimNextFunctionItemDetails;
 	friend struct UE::UAF::Editor::FVariablesOutlinerEntryItem;
 	friend struct UE::UAF::Editor::FVariablesOutlinerCategoryItem;
-	friend struct UE::UAF::Editor::FVariablesOutlinerAssetItem;
+	friend struct UE::UAF::Editor::FFunctionsOutlinerCategoryItem;
 	friend class UE::UAF::Editor::FVariablesOutlinerMode;
 	friend class UE::UAF::Editor::FVariablesOutlinerHierarchy;
+	friend class UE::UAF::Editor::FFunctionsOutlinerHierarchy;	
+	friend class UE::UAF::Editor::FOutlinerHierarchy;
 	friend class UE::UAF::Editor::SVariablesOutlinerValue;
-	friend class UE::UAF::Editor::SVariablesOutliner;
+	friend class UE::UAF::Editor::FFunctionsOutlinerMode;	
 	friend class UAnimNextModuleWorkspaceAssetUserData;
 	friend class UE::UAF::Editor::SAddVariablesDialog;
 	friend class UE::UAF::Editor::FVariableProxyCustomization;
@@ -251,6 +267,10 @@ protected:
 	friend struct FAnimNextModuleTests;
 	friend struct FAnimNextAnimationGraphTests;
 	friend FAnimNextRigVMAssetCompileContext;
+	friend UE::UAF::Editor::FFunctionsOutlinerEntryItem;
+	friend UE::UAF::Editor::SFunctionsView;
+	friend UE::UAF::Editor::SCommonOutliner;
+	friend UE::UAF::Editor::SVariablesView;
 
 	// UObject interface
 	UE_API virtual void Serialize(FArchive& Ar) override;

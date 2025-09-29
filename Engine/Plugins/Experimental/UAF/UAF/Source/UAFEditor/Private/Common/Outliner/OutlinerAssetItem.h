@@ -1,8 +1,9 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "ISceneOutlinerTreeItem.h"
+#include "OutlinerEntryItem.h"
 #include "UObject/SoftObjectPtr.h"
 
 class UAnimNextRigVMAsset;
@@ -12,10 +13,10 @@ namespace UE::UAF::Editor
 
 class IWorkspaceOutlinerItemDetails;
 
-struct FVariablesOutlinerAssetItem : ISceneOutlinerTreeItem
+struct FOutlinerAssetItem : FOutlinerItem
 {
 	static const FSceneOutlinerTreeItemType Type;
-	
+
 	struct FItemData
 	{
 		const TSoftObjectPtr<UAnimNextRigVMAsset>& Asset;
@@ -23,8 +24,9 @@ struct FVariablesOutlinerAssetItem : ISceneOutlinerTreeItem
 		const TArrayView<const FSoftObjectPath> ImplementedSharedVariablesPaths;
 	};
 
-	FVariablesOutlinerAssetItem(const FItemData& InItemData);
-	virtual ~FVariablesOutlinerAssetItem() override = default;
+	FOutlinerAssetItem(FSceneOutlinerTreeItemType InType, const FItemData& InItemData);
+	FOutlinerAssetItem(const FItemData& InItemData) : FOutlinerAssetItem(Type, InItemData) {}
+	virtual ~FOutlinerAssetItem() override = default;
 
 	// Begin ISceneOutlinerTreeItem overrides
 	virtual bool IsValid() const override;
@@ -36,10 +38,10 @@ struct FVariablesOutlinerAssetItem : ISceneOutlinerTreeItem
 	// End ISceneOutlinerTreeItem overrides
 
 	// Renames the item to the specified name
-	void Rename(const FText& InNewName) const;
+	virtual void Rename(const FText& InNewName) const override;
 
 	// Validates the new item name
-	bool ValidateName(const FText& InNewName, FText& OutErrorMessage) const;
+	virtual bool ValidateName(const FText& InNewName, FText& OutErrorMessage) const override;
 
 	FReply OnSharedVariableWidgetMouseUp(const FGeometry&, const FPointerEvent& PointerEvent, const FSoftObjectPath ClickedSharedVariablesPath) const;
 	FReply OnRemoveSharedVariable(const FSoftObjectPath ClickedSharedVariablesPath) const;
@@ -47,11 +49,9 @@ struct FVariablesOutlinerAssetItem : ISceneOutlinerTreeItem
 	// Soft ptr to the underlying asset, which may not be loaded yet
 	TSoftObjectPtr<UAnimNextRigVMAsset> SoftAsset;
 
-	int32 SortValue;
-
 	TArray<const FSoftObjectPath> SharedVariableSourcePaths;
 
-	TSharedPtr<class SVariablesOutlinerAssetLabel> AssetLabel;
+	TSharedPtr<class SOutlinerAssetLabel> AssetLabel;
 };
 
 }

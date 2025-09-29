@@ -13,7 +13,6 @@
 #include "ScopedTransaction.h"
 #include "SPinTypeSelector.h"
 #include "UncookedOnlyUtils.h"
-#include "VariablesOutlinerAssetItem.h"
 #include "VariablesOutlinerEntryItem.h"
 #include "Entries/AnimNextSharedVariablesEntry.h"
 #include "Entries/AnimNextRigVMAssetEntry.h"
@@ -25,6 +24,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Variables/Outliner/VariablesOutlinerMode.h"
+#include "Common/Outliner/OutlinerAssetItem.h"
 
 #define LOCTEXT_NAMESPACE "VariablesOutlinerColumns"
 
@@ -123,7 +123,7 @@ SHeaderRow::FColumn::FArguments FVariablesOutlinerTypeColumn::ConstructHeaderRow
 
 const TSharedRef<SWidget> FVariablesOutlinerTypeColumn::ConstructRowWidget(FSceneOutlinerTreeItemRef Item, const STableRow<FSceneOutlinerTreeItemPtr>& Row)
 {
-	const FVariablesOutlinerAssetItem* AssetItem = Item->CastTo<FVariablesOutlinerAssetItem>();
+	const FOutlinerAssetItem* AssetItem = Item->CastTo<FOutlinerAssetItem>();
 	if (AssetItem)
 	{
 		return SNullWidget::NullWidget;
@@ -417,29 +417,7 @@ class SVariablesOutlinerValue : public SCompoundWidget, public FNotifyHook
 	}
 
 	// FNotifyHook interface
-	virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override
-	{
-		TSharedPtr<FVariablesOutlinerEntryItem> TreeItem = WeakTreeItem.Pin();
-		if(!TreeItem.IsValid())
-		{
-			return;
-		}
-
-		UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(TreeItem->WeakEntry.Get());
-		if(VariableEntry == nullptr)
-		{
-			return;
-		}
-
-		UAnimNextRigVMAssetEditorData* EditorData = VariableEntry->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
-		if (EditorData == nullptr)
-		{
-			return;
-		}
-
-		VariableEntry->MarkPackageDirty();
-		VariableEntry->BroadcastModified(EAnimNextEditorDataNotifType::VariableDefaultValueChanged);
-	}
+	virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
 
 	void HandleModified(UAnimNextRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject)
 	{
@@ -471,9 +449,33 @@ class SVariablesOutlinerValue : public SCompoundWidget, public FNotifyHook
 	FInstancedPropertyBag InternalPropertyBag;
 };
 
+void SVariablesOutlinerValue::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged)
+{
+	TSharedPtr<FVariablesOutlinerEntryItem> TreeItem = WeakTreeItem.Pin();
+	if(!TreeItem.IsValid())
+	{
+		return;
+	}
+
+	UAnimNextVariableEntry* VariableEntry = Cast<UAnimNextVariableEntry>(TreeItem->WeakEntry.Get());
+	if(VariableEntry == nullptr)
+	{
+		return;
+	}
+
+	UAnimNextRigVMAssetEditorData* EditorData = VariableEntry->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
+	if (EditorData == nullptr)
+	{
+		return;
+	}
+
+	VariableEntry->MarkPackageDirty();
+	VariableEntry->BroadcastModified(EAnimNextEditorDataNotifType::VariableDefaultValueChanged);
+}
+
 const TSharedRef<SWidget> FVariablesOutlinerValueColumn::ConstructRowWidget(FSceneOutlinerTreeItemRef Item, const STableRow<FSceneOutlinerTreeItemPtr>& Row)
 {
-	const FVariablesOutlinerAssetItem* AssetItem = Item->CastTo<FVariablesOutlinerAssetItem>();
+	const FOutlinerAssetItem* AssetItem = Item->CastTo<FOutlinerAssetItem>();
 	if (AssetItem)
 	{
 		return SNullWidget::NullWidget;
@@ -492,164 +494,6 @@ const TSharedRef<SWidget> FVariablesOutlinerValueColumn::ConstructRowWidget(FSce
 	}
 	
 	return SNew(SVariablesOutlinerValue, *TreeItem, WeakSceneOutliner.Pin().ToSharedRef().Get(), Row);
-}
-
-FLazyName VariablesOutlinerAccessSpecifier("AccessSpecifier");
-
-FName FVariablesOutlinerAccessSpecifierColumn::GetID()
-{
-	return VariablesOutlinerAccessSpecifier;
-}
-
-SHeaderRow::FColumn::FArguments FVariablesOutlinerAccessSpecifierColumn::ConstructHeaderRowColumn()
-{
-	return
-		SHeaderRow::Column(GetColumnID())
-		.FixedWidth(24.0f)
-		.HAlignHeader(HAlign_Center)
-		.VAlignHeader(VAlign_Center)
-		.HAlignCell(HAlign_Fill)
-		.VAlignCell(VAlign_Fill)
-		[
-			SNew(SBox) 
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Center)
-			[
-				SNew(SImage)
-				.ColorAndOpacity(FSlateColor::UseForeground())
-				.Image(FAppStyle::GetBrush("Level.VisibleIcon16x"))
-				.ToolTipText(LOCTEXT("AccessSpecifierAccessLevelTooltip", "Access level of this entry"))
-			]
-		];
-}
-
-class SVariablesOutlinerAccessSpecifier : public SCompoundWidget, public FNotifyHook
-{
-	SLATE_BEGIN_ARGS(SVariablesOutlinerAccessSpecifier) {}
-	SLATE_END_ARGS()
-
-	void Construct(const FArguments& InArgs, FVariablesOutlinerEntryItem& InTreeItem, ISceneOutliner& SceneOutliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow)
-	{
-		WeakTreeItem = StaticCastSharedRef<FVariablesOutlinerEntryItem>(InTreeItem.AsShared());
-
-		ChildSlot
-		[
-			SNew(SBox)
-			.IsEnabled(!InTreeItem.WeakSharedVariablesEntry.IsValid())
-			.WidthOverride(16.0f)
-			.HeightOverride(16.0f)
-			.VAlign(VAlign_Center)
-			.HAlign(HAlign_Center)
-			.IsEnabled(this, &SVariablesOutlinerAccessSpecifier::IsButtonEnabled)
-			[
-				SNew(SButton)
-				.ButtonStyle(FAppStyle::Get(), "HoverHintOnly")
-				.OnClicked(this, &SVariablesOutlinerAccessSpecifier::OnClicked)
-				.Content()
-				[
-					SNew(SImage)
-					.ColorAndOpacity(FSlateColor::UseForeground())
-					.Image(this, &SVariablesOutlinerAccessSpecifier::GetImage)
-					.ToolTipText(this, &SVariablesOutlinerAccessSpecifier::GetTooltipText)
-				]
-			]
-		];
-	}
-
-	FReply OnClicked() const
-	{
-		if (TSharedPtr<FVariablesOutlinerEntryItem> TreeItem = WeakTreeItem.Pin())
-		{
-			if (TSharedPtr<ISceneOutliner> SceneOutliner = TreeItem->WeakSceneOutliner.Pin())
-			{
-				if (const FVariablesOutlinerMode* Mode = static_cast<const FVariablesOutlinerMode*>(SceneOutliner->GetMode()))
-				{
-					Mode->ToggleSelectedVariablesExportAccessSpecifiers(TreeItem);
-				}
-			}
-		}
-
-		return FReply::Unhandled();	// Fall through so we dont deselect our item
-	}
-
-	const FSlateBrush* GetImage() const
-	{
-		TSharedPtr<FVariablesOutlinerEntryItem> TreeItem = WeakTreeItem.Pin();
-		if(!TreeItem.IsValid())
-		{
-			return nullptr;
-		}
-
-		IAnimNextRigVMExportInterface* Export = Cast<IAnimNextRigVMExportInterface>(TreeItem->WeakEntry.Get());
-		if(Export == nullptr)
-		{
-			return nullptr;
-		}
-
-		return Export->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public ?
-			FAppStyle::GetBrush("Level.VisibleIcon16x") :
-			FAppStyle::GetBrush("Level.NotVisibleHighlightIcon16x");
-	}
-
-	bool IsButtonEnabled() const
-	{
-		TSharedPtr<FVariablesOutlinerEntryItem> TreeItem = WeakTreeItem.Pin();
-		if(!TreeItem.IsValid())
-		{
-			return false;
-		}
-
-		if (UAnimNextVariableEntry* Entry = TreeItem->WeakEntry.Get())
-		{
-			if (UAnimNextRigVMAsset* OuterAsset = Entry->GetTypedOuter<UAnimNextRigVMAsset>())
-			{
-				// Disable toggling public/private for pure UAnimNextSharedVariables objects				
-				return ExactCast<UAnimNextSharedVariables>(OuterAsset) == nullptr;	
-			}
-		}
-		
-		return false;		
-	}	
-
-	FText GetTooltipText() const
-	{
-		TSharedPtr<FVariablesOutlinerEntryItem> TreeItem = WeakTreeItem.Pin();
-		if(!TreeItem.IsValid())
-		{
-			return FText::GetEmpty();
-		}
-
-		IAnimNextRigVMExportInterface* Export = Cast<IAnimNextRigVMExportInterface>(TreeItem->WeakEntry.Get());
-		if(Export == nullptr)
-		{
-			return FText::GetEmpty();
-		}
-
-		FText AccessSpecifier = Export->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public ? LOCTEXT("PublicSpecifier", "public") : LOCTEXT("PrivateSpecifier", "private");
-		FText AccessSpecifierDesc = Export->GetExportAccessSpecifier() == EAnimNextExportAccessSpecifier::Public ?
-			LOCTEXT("PublicSpecifierDesc", "This means that the entry is usable from gameplay and from other AnimNext assets") :
-			LOCTEXT("PrivateSpecifierDesc", "This means that the entry is only usable inside this asset");
-		return FText::Format(LOCTEXT("AccessSpecifierEntryTooltip", "This entry is {0}.\n{1}"), AccessSpecifier, AccessSpecifierDesc);
-	}
-
-	TWeakPtr<FVariablesOutlinerEntryItem> WeakTreeItem;
-};
-
-const TSharedRef<SWidget> FVariablesOutlinerAccessSpecifierColumn::ConstructRowWidget(FSceneOutlinerTreeItemRef Item, const STableRow<FSceneOutlinerTreeItemPtr>& Row)
-{
-	FVariablesOutlinerEntryItem* TreeItem = Item->CastTo<FVariablesOutlinerEntryItem>();
-	if (TreeItem == nullptr)
-	{
-		return SNullWidget::NullWidget;
-	}
-
-	IAnimNextRigVMVariableInterface* Variable = Cast<IAnimNextRigVMVariableInterface>(TreeItem->WeakEntry.Get());
-	if(Variable == nullptr)
-	{
-		return SNullWidget::NullWidget;
-	}
-	
-	return SNew(SVariablesOutlinerAccessSpecifier, *TreeItem, WeakSceneOutliner.Pin().ToSharedRef().Get(), Row);
 }
 
 }

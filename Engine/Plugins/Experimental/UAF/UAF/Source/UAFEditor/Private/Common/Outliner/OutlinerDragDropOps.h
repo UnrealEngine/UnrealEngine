@@ -4,17 +4,17 @@
 
 #include "GraphEditorDragDropAction.h"
 #include "ISceneOutlinerTreeItem.h"
-#include "VariablesOutlinerEntryItem.h"
-#include "VariablesOutlinerCategoryItem.h"
 #include "DragAndDrop/DecoratedDragDropOp.h"
 #include "UObject/WeakInterfacePtr.h"
 
-class IAnimNextRigVMVariableInterface;
+struct FAnimNextSchemaAction_Function;
 struct FAnimNextSchemaAction_Variable;
-class UAnimNextRigVMAssetEntry;
 
 namespace UE::UAF::Editor
 {
+struct FOutlinerCategoryItem;
+struct FFunctionsOutlinerEntryItem;
+struct FVariablesOutlinerEntryItem;
 
 class FVariableDragDropOp : public FGraphSchemaActionDragDropAction
 {
@@ -31,14 +31,29 @@ public:
 	TWeakPtr<FVariablesOutlinerEntryItem> WeakItem;
 };
 
+class FFunctionDragDropOp : public FGraphSchemaActionDragDropAction
+{
+public:
+	DRAG_DROP_OPERATOR_TYPE(FFunctionDragDropOp, FGraphSchemaActionDragDropAction)
+
+	static TSharedPtr<FFunctionDragDropOp> New(TSharedPtr<FAnimNextSchemaAction_Function> InAction, TSharedPtr<FFunctionsOutlinerEntryItem> InEntry);
+
+	// FGraphSchemaActionDragDropAction interface
+	virtual void GetDefaultStatusSymbol(const FSlateBrush*& PrimaryBrushOut, FSlateColor& IconColorOut, FSlateBrush const*& SecondaryBrushOut, FSlateColor& SecondaryColorOut) const override;
+
+	TSharedPtr<FAnimNextSchemaAction_Function> GetAction() const;
+
+	TWeakPtr<FFunctionsOutlinerEntryItem> WeakItem;
+};
+
 class FCategoryDragDropOp : public FDecoratedDragDropOp
 {
 public:
 	DRAG_DROP_OPERATOR_TYPE(FCategoryDragDropOp, FDecoratedDragDropOp)
 
-	static TSharedPtr<FCategoryDragDropOp> New(TSharedPtr<FVariablesOutlinerCategoryItem> InEntry);
+	static TSharedPtr<FCategoryDragDropOp> New(TSharedPtr<FOutlinerCategoryItem> InEntry);
 
-	TWeakPtr<FVariablesOutlinerCategoryItem> WeakItem;
+	TWeakPtr<FOutlinerCategoryItem> WeakItem;
 };
 
 }

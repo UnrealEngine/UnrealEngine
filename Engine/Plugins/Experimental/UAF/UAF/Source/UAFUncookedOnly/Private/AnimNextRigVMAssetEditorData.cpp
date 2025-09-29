@@ -1604,7 +1604,6 @@ bool UAnimNextRigVMAssetEditorData::AddCategory(const FString& CategoryName, boo
 		return false;
     }
 
-
 	const int32 CategoryIndex = VariableAndFunctionCategories.IndexOfByKey(CategoryName);
 	if(CategoryIndex != INDEX_NONE)
 	{
@@ -1670,8 +1669,40 @@ bool UAnimNextRigVMAssetEditorData::RenameCategory(const FString& OldName, const
 	return true;
 }
 
-void UAnimNextRigVMAssetEditorData::ReorderCategory(const FString& CategoryName, const FString& BeforeCategoryName, bool bInSetupUndoRedo,
-	bool bPrintPythonCommand)
+bool UAnimNextRigVMAssetEditorData::RemoveCategory(const FString CategoryName, bool bInSetupUndoRedo, bool bPrintPythonCommand)
+{
+	if (CategoryName.IsEmpty())
+	{
+		ReportError(*FString::Printf(TEXT("UAnimNextRigVMAssetEditorData::RemoveCategory: Invalid empty category name provided.")));
+		return false;
+	}
+
+	const int32 CategoryIndex = VariableAndFunctionCategories.IndexOfByKey(CategoryName);
+	if(CategoryIndex == INDEX_NONE)
+	{
+		ReportError(*FString::Printf(TEXT("UAnimNextRigVMAssetEditorData::RemoveCategory: Could not find category with name %s."), *CategoryName));
+		return false;
+	}
+
+	if (bInSetupUndoRedo)
+	{
+		Modify();
+	}
+
+	VariableAndFunctionCategories.Remove(CategoryName);
+	BroadcastModified(EAnimNextEditorDataNotifType::CategoryRemoved, this);
+
+	if (bPrintPythonCommand)
+	{
+		RigVMPythonUtils::Print(GetName(),
+				FString::Printf(TEXT("asset.remove_category('%s')"),
+				 *CategoryName));
+	}
+
+	return true;
+}
+
+void UAnimNextRigVMAssetEditorData::ReorderCategory(const FString& CategoryName, const FString& BeforeCategoryName, bool bInSetupUndoRedo, bool bPrintPythonCommand)
 {
 	const int32 CategoryIndex = VariableAndFunctionCategories.IndexOfByKey(CategoryName);
 	if (CategoryIndex == INDEX_NONE)
@@ -2435,30 +2466,7 @@ UAnimNextSharedVariablesEntry* UAnimNextRigVMAssetEditorData::AddSharedVariables
 	}
 
 	// Check for circularity
-	auto CheckForCircularity = [this](UAnimNextSharedVariables_EditorData* InEditorData, auto& InCheckForCircularity)
-	{
-		if(InEditorData == this)
-		{
-			return true;
-		}
-
-		for(UAnimNextRigVMAssetEntry* Entry : InEditorData->Entries)
-		{
-			if(UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
-			{
-				const UAnimNextSharedVariables* SharedVariables = SharedVariablesEntry->GetAsset();
-				UAnimNextSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextSharedVariables_EditorData>(SharedVariables);
-				if(InCheckForCircularity(EditorData, InCheckForCircularity))
-				{
-					return true;
-				}
-			}
-		}
-
-		return false;
-	};
-
-	if(CheckForCircularity(EditorData, CheckForCircularity))
+	if(!FUtils::CanAddSharedVariablesReference(this, InSharedVariables))
 	{
 		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddSharedVariables: Circular reference detected."));
 		return nullptr;
@@ -2477,23 +2485,20 @@ UAnimNextSharedVariablesEntry* UAnimNextRigVMAssetEditorData::AddSharedVariables
 			}
 			else if(UAnimNextSharedVariablesEntry* SharedVariablesEntry = Cast<UAnimNextSharedVariablesEntry>(Entry))
 			{
-				const UAnimNextSharedVariables* SharedVariables = SharedVariablesEntry->GetAsset();
-				UAnimNextSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextSharedVariables_EditorData>(SharedVariables);
-				if(InCheckForPublicMembers(EditorData, InCheckForPublicMembers))
+				// SharedVariables could be nullptr as the entry is a Struct based source, or the underlying asset (UAnimNextSharedVariablesEntry::ObjectPath) has been deleted
+				if (const UAnimNextSharedVariables* SharedVariables = SharedVariablesEntry->GetAsset())
 				{
-					return true;
+					UAnimNextSharedVariables_EditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData<UAnimNextSharedVariables_EditorData>(SharedVariables);
+					if(InCheckForPublicMembers(EditorData, InCheckForPublicMembers))
+					{
+						return true;
+					}
 				}
 			}
 		}
 
 		return false;
 	};
-
-	if(!CheckForPublicMembers(EditorData, CheckForPublicMembers))
-	{
-		ReportError(TEXT("UAnimNextRigVMAssetEditorData::AddSharedVariables: No public variables found."));
-		return nullptr;
-	}
 
 	// Check for duplicate entry
 	auto DuplicatePredicate = [InSharedVariables](const UAnimNextRigVMAssetEntry* InEntry)
@@ -2622,6 +2627,12 @@ bool UAnimNextRigVMAssetLibrary::AddCategory(UAnimNextRigVMAsset* InAsset, const
 bool UAnimNextRigVMAssetLibrary::RenameCategory(UAnimNextRigVMAsset* InAsset, const FString& CategoryName, const FString& NewCategoryName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
 	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->RenameCategory(CategoryName, NewCategoryName, bSetupUndoRedo, bPrintPythonCommand);
+}
+
+bool UAnimNextRigVMAssetLibrary::RemoveCategory(UAnimNextRigVMAsset* InAsset, const FString& CategoryName, bool bSetupUndoRedo,
+	bool bPrintPythonCommand)
+{
+	return UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset)->RemoveCategory(CategoryName, bSetupUndoRedo, bPrintPythonCommand);
 }
 
 URigVMLibraryNode* UAnimNextRigVMAssetEditorData::AddFunction(FName InFunctionName, bool bInMutable, bool bInSetupUndoRedo, bool bPrintPythonCommand)
@@ -3131,7 +3142,7 @@ FInstancedPropertyBag UAnimNextRigVMAssetEditorData::GenerateCombinedPropertyBag
 					{
 						if (const FPropertyBagPropertyDesc* ExistingDesc = CombinedPropertyBag.FindPropertyDescByName(Desc.Name))
 						{
-							InCompileContext.GetAssetCompileContext().Error(Asset, LOCTEXT("DuplicateVariableEntries", "Variable with overlapping Name {0} found in {1}"), FText::FromName(Desc.Name), FText::FromString(SourceAsset->GetPathName()));
+							InCompileContext.GetAssetCompileContext().Error(Asset, LOCTEXT("DuplicateVariableEntries", "Variable(s) with overlapping Name {0} found in {1}"), FText::FromName(Desc.Name), FText::FromString(SourceAsset->GetPathName()));
 
 							bInvalidProperties = true;
 						}

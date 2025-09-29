@@ -82,7 +82,6 @@ bool FAnimNextFunctionItemDetails::CanDelete(const FWorkspaceOutlinerItemExport&
 
 void FAnimNextFunctionItemDetails::Delete(TConstArrayView<FWorkspaceOutlinerItemExport> Exports) const
 {
-	TMap<UAnimNextRigVMAssetEditorData*, TArray<UAnimNextRigVMAssetEntry*>> EntriesToDelete;
 	for (const FWorkspaceOutlinerItemExport& Export : Exports)
 	{
 		const TInstancedStruct<FWorkspaceOutlinerItemData>& Data = Export.GetData();
@@ -170,10 +169,7 @@ void FAnimNextFunctionItemDetails::Rename(const FWorkspaceOutlinerItemExport& Ex
 
 					FScopedTransaction Transaction(LOCTEXT("RenameFunctionInOutliner", "Rename Function"));
 					FRigVMControllerCompileBracketScope CompileScope(EdGraph->GetController());
-					if (GraphSchema->TryRenameGraph(EdGraph, *InName.ToString()))
-					{
-						return;
-					}
+					GraphSchema->TryRenameGraph(EdGraph, *InName.ToString());
 				}
 			}
 		}
