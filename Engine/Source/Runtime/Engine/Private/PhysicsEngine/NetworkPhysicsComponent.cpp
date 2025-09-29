@@ -64,6 +64,13 @@ namespace PhysicsReplicationCVars
 		static FAutoConsoleVariableRef CVarResimApplySimProxyStateAtRuntime(TEXT("np2.Resim.ApplySimProxyStateAtRuntime"), bApplySimProxyStateAtRuntime, TEXT("When true, call ApplyData on received states for simulated proxies at runtime."));
 		bool bApplySimProxyInputAtRuntime = true;
 		static FAutoConsoleVariableRef CVarResimApplySimProxyInputAtRuntime(TEXT("np2.Resim.ApplySimProxyInputAtRuntime"), bApplySimProxyInputAtRuntime, TEXT("When true, call ApplyData on received inputs for simulated proxies at runtime."));
+		bool bTriggerResimOnInputReceive = false;
+		static FAutoConsoleVariableRef CVarTriggerResimOnInputReceive(TEXT("np2.Resim.TriggerResimOnInputReceive"), bTriggerResimOnInputReceive, TEXT("When true, a resim will be requested to the frame of the latest frame of received inputs this frame"));
+
+		bool bApplyInputDecayOverSetTime = false;
+		static FAutoConsoleVariableRef CVarApplyInputDecayOverSetTime(TEXT("np2.Resim.ApplyInputDecayOverSetTime"), bApplyInputDecayOverSetTime, TEXT("When true, apply the Input Decay Curve over a set amount of time instead of over the start of input prediction and end of resim which is variable each resimulation"));
+		float InputDecaySetTime = 0.15f;
+		static FAutoConsoleVariableRef CVarInputDecaySetTime(TEXT("np2.Resim.InputDecaySetTime"), InputDecaySetTime, TEXT("Applied when np2.Resim.ApplyInputDecayOverSetTime is true, read there for more info. Set time to apply Input Decay Curve over while predicting inputs during resimulation"));
 
 		bool bEnableStatefulDeltaSerialization = true;
 		static FAutoConsoleVariableRef CVarResimEnableStatefulDeltaSerialization(TEXT("np2.Resim.StatefulDeltaSerialization.Enable"), bEnableStatefulDeltaSerialization, TEXT("Enables stateful delta serialization for FNetworkPhysicsData derived inputs and states. During FNetworkPhysicsData::NetSerialize there will be a valid pointer to a previous FNetworkPhysicsData which can be used for delta serialization, FNetworkPhysicsData::DeltaSourceData. NOTE: Switching this during gameplay might cause disconnections."));
@@ -1914,6 +1921,20 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput(const int32 PhysicsStep)
 						}
 					}
 				}
+				
+				// If setting is true, request resimulation for sim-proxies when receiving inputs that are newer than latest already received input
+				if (!bIsServer && ComponentSettings.GetTriggerResimOnInputReceive() && !IsLocallyControlled())
+				{
+					const int32 LatestReceiveFrame = AsyncInput->InputData.Get()->GetLatestFrame() - NetworkPhysicsTickOffset;
+					const int32 NextInputFrame = InputHistory.Get()->GetLatestFrame() + 1;
+					if (LatestReceiveFrame >= NextInputFrame)
+					{
+						const int32 EarliestReceivedFrame = AsyncInput->InputData.Get()->GetEarliestFrame() - NetworkPhysicsTickOffset;
+						const int32 EarliestNewInputFrame = FMath::Max(EarliestReceivedFrame, NextInputFrame);
+						TriggerResimulation(EarliestNewInputFrame);
+					}
+				}
+
 				ReceiveHelper(InputHistory.Get(), AsyncInput->InputData.Get(), /*bImportant*/false, bCompareInput);
 			}
 
@@ -2483,10 +2504,21 @@ const float FAsyncNetworkPhysicsComponent::GetCurrentInputDecay(const FNetworkPh
 	const FRuntimeFloatCurve& InputDecayCurve = ComponentSettings.GetInputDecayCurve();
 
 	const float NumPredictedInputs = RewindData->CurrentFrame() - PhysicsData->LocalFrame; // Number of frames we have used the same PhysicsData for during resim
-	const float MaxPredictedInputs = RewindData->GetLatestFrame() - 1 - PhysicsData->LocalFrame; // Max number of frames PhysicsData registered frame until end of resim
+	float MaxPredictedInputs = 0;
 
+	if (ComponentSettings.GetApplyInputDecayOverSetTime())
+	{
+		// If the decay curve should be applied over a set amount of time, calculate how many frames that time translates to
+		MaxPredictedInputs = ComponentSettings.GetInputDecaySetTime() / BaseSolver->GetAsyncDeltaTime();
+	}
+	else
+	{
+		// Number of frames the input will predict and decay over until resimulation has completed
+		MaxPredictedInputs = RewindData->GetLatestFrame() - 1 - PhysicsData->LocalFrame;
+	}
+	
 	// Linear decay
-	const float PredictionAlpha = MaxPredictedInputs > 0 ? (NumPredictedInputs / MaxPredictedInputs) : 0.0f;
+	const float PredictionAlpha = MaxPredictedInputs > 0 ? FMath::Clamp(NumPredictedInputs / MaxPredictedInputs, 0.0f, 1.0f) : 0.0f;
 
 	// Get decay from curve
 	const float InputDecay = InputDecayCurve.GetRichCurveConst()->Eval(PredictionAlpha);

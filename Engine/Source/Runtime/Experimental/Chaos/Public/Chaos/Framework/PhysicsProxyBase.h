@@ -38,6 +38,11 @@ namespace RenderInterpolationCVars
 	extern bool bRenderInterpDebugDraw;
 	extern bool bRenderInterpDebugDrawGC;
 	extern float RenderInterpDebugDrawZOffset;
+	extern bool bRenderInterpApplyExponentialDecay;
+	extern float RenderInterpExponentialDecayLinearHalfLife;
+	extern float RenderInterpExponentialDecayAngularHalfLife;
+	extern float RenderInterpMinimumLinearThreshold;
+	extern float RenderInterpMinimumAngularThreshold;
 }
 
 enum class EProxyInterpolationType : uint32
@@ -212,6 +217,11 @@ struct FErrorInterpolationSettings
 		, MaximumErrorCorrectionBeforeSnapping(250.0f)
 		, MaximumErrorCorrectionDesyncTimeBeforeSnapping(0.6f)
 		, ErrorDirectionalDecayMultiplier(0.0f)
+		, bApplyExponentialDecay(false)
+		, ExponentialDecayLinearHalfLife(0.06f)
+		, ExponentialDecayAngularHalfLife(0.06f)
+		, MinimumLinearThreshold(0.1f)
+		, MinimumAngularThreshold(0.001f)
 	{}
 	~FErrorInterpolationSettings() { }
 
@@ -227,6 +237,21 @@ struct FErrorInterpolationSettings
 
 	/** Decay error offset in the direction that the physics object is moving, value is multiplier of projected offset direction, 0.25 means a 25 % decay of the magnitude in the direction of physics travel.Deactivate by setting to 0 */
 	float ErrorDirectionalDecayMultiplier;
+
+	/** When enabled a post-resim error will decay exponentially (instead of linearly) based on half-life time set in ExponentialDecayLinearHalfLife and ExponentialDecayAngularHalfLife. */
+	bool bApplyExponentialDecay;
+
+	/** Sets the positional half-life time for when bApplyExponentialDecay is enabled. */
+	float ExponentialDecayLinearHalfLife;
+
+	/** Sets the rotational half-life time for when bApplyExponentialDecay is enabled. */
+	float ExponentialDecayAngularHalfLife;
+
+	/** Squared value, when the remaining render error is below this we clear it, if ApplyExponentialDecay is enabled. */
+	float MinimumLinearThreshold;
+
+	/** When the remaining render error angle is below this we clear it, if ApplyExponentialDecay is enabled. */
+	float MinimumAngularThreshold;
 };
 
 struct FProxyInterpolationBase
@@ -307,106 +332,20 @@ struct FProxyInterpolationError : FProxyInterpolationBase
 	static const EProxyInterpolationType InterpolationType = EProxyInterpolationType::ErrorLinear;
 	virtual const EProxyInterpolationType GetInterpolationType() const override { return FProxyInterpolationError::InterpolationType; }
 
-	virtual const bool IsErrorSmoothing() const override { return LastSimTick < EndDecayTick; }
+	CHAOS_API virtual const bool IsErrorSmoothing() const override;
 
 	virtual const Chaos::FVec3 GetErrorX(const Chaos::FRealSingle Alpha) const override { return FMath::Lerp(ErrorXPrev, ErrorX, Alpha); }
 
 	virtual const FQuat GetErrorR(const Chaos::FRealSingle Alpha) const override { return FQuat::Slerp(ErrorRPrev, ErrorR, Alpha); }
 
-	virtual void AccumlateErrorXR(const Chaos::FVec3 X, const FQuat R, const int32 CurrentSimTick, const int32 ErrorSmoothDuration) override
-	{
-		LastSimTick = CurrentSimTick - 1; // Error is from the previous simulation tick, not the current
-		EndDecayTick = LastSimTick + ErrorSmoothDuration;
-		SimTicks = 0;
+	CHAOS_API virtual void AccumlateErrorXR(const Chaos::FVec3 X, const FQuat R, const int32 CurrentSimTick, const int32 ErrorSmoothDuration) override;
 
-		if (IsErrorSmoothing())
-		{
-			ErrorX += X;
-			ErrorR = R * ErrorR;
-		}
-		else
-		{
-			Reset();
-		}
-	}
+	CHAOS_API virtual const bool UpdateError(const int32 CurrentSimTick, const Chaos::FReal AsyncFixedTimeStep) override;
 
-	virtual const bool UpdateError(const int32 CurrentSimTick, const Chaos::FReal AsyncFixedTimeStep) override
-	{
-		// Cache how many simulation ticks have passed since last call
-		SimTicks = CurrentSimTick - LastSimTick;
-		LastSimTick = CurrentSimTick;
-
-		if (SimTicks > 0)
-		{
-			return DecayError();
-		}
-		return false;
-	}
-
-	virtual const bool DirectionalDecay(Chaos::FVec3 Direction, float ErrorDirectionalDecayMultiplier) override
-	{
-		if (ErrorX.IsNearlyZero())
-		{
-			return false;
-		}
-
-		ErrorDirectionalDecayMultiplier = ErrorInterpolationSettings.Get() ? ErrorInterpolationSettings.Get()->ErrorDirectionalDecayMultiplier : ErrorDirectionalDecayMultiplier;
-		if (ErrorDirectionalDecayMultiplier > 0.0f && IsErrorSmoothing() && SimTicks > 0)
-		{
-			Chaos::FVec3 DirProjection = Direction.ProjectOnTo(ErrorX) * ErrorDirectionalDecayMultiplier;
-			const Chaos::FRealDouble DotProd = Chaos::FVec3::DotProduct(DirProjection, ErrorX);
-			
-			if (DotProd > 0.0f)
-			{
-				if (DirProjection.SizeSquared() < ErrorX.SizeSquared())
-				{
-					ErrorX -= DirProjection;
-				}
-				else
-				{
-					ErrorX = Chaos::FVec3::Zero();
-				}
-				return true;
-			}
-		}
-		return false;
-	}
-
+	CHAOS_API virtual const bool DirectionalDecay(Chaos::FVec3 Direction, float ErrorDirectionalDecayMultiplier) override;
+	
 protected:
-	virtual const bool DecayError()
-	{
-		if (SimTicks <= 0)
-		{
-			return false;
-		}
-
-		if (!IsErrorSmoothing())
-		{
-			Reset();
-			return false;
-		}
-
-		// Linear decay
-		// Example: If we want to decay an error of 100 over 10ticks (i.e. 10% each tick)
-		// First step:  9/10 = 0.9   |  100 * 0.9  = 90 error
-		// Second step: 8/9  = 0.888 |  90 * 0.888 = 80 error
-		// Third step: 7/8  = 0.875 |  80 * 0.875 = 70 error
-		// etc.
-		const int32 ErrorSmoothingCount = EndDecayTick - LastSimTick;
-		int32 Ticks = FMath::Clamp(SimTicks, 0, ErrorSmoothingCount);
-		for (; Ticks > 0; Ticks--)
-		{
-			Chaos::FRealSingle Alpha = Chaos::FRealSingle(ErrorSmoothingCount - 1) / Chaos::FRealSingle(ErrorSmoothingCount);
-			Alpha = FMath::Clamp(Alpha, 0.f, 1.f);
-
-			ErrorXPrev = ErrorX;
-			ErrorX *= Alpha;
-			ErrorRPrev = ErrorR;
-			ErrorR = FQuat::Slerp(FQuat::Identity, ErrorR, Alpha);
-		}
-
-		return true;
-	}
+	CHAOS_API virtual const bool DecayError(const Chaos::FReal AsyncFixedTimeStep);
 
 	virtual void Reset()
 	{
