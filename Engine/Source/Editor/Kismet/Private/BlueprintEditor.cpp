@@ -180,6 +180,7 @@
 #include "SSubobjectEditor.h"
 #include "BlueprintActionDatabase.h"
 #include "BlueprintEditorSCSEditorUICustomization.h"
+#include "EditorModeManager.h"
 #include "Algo/MinElement.h"
 #include "Editor/EditorEngine.h"
 #include "EditorViewportSelectabilityBridge.h"
@@ -2520,6 +2521,15 @@ void FBlueprintEditor::InitBlueprintEditor(
 	if (const TSharedPtr<SSCSEditorViewport> Viewport = GetSubobjectViewport())
 	{
 		ViewportSelectabilityBridge = MakeUnique<FEditorViewportSelectabilityBridge>(Viewport->GetViewportClient());
+
+		if (const TSharedPtr<FEditorViewportClient>& ViewportClient = Viewport->GetViewportClient())
+		{
+			if (FEditorModeTools* const ModeTools = ViewportClient->GetModeTools())
+			{
+			// Opt out of new ITF gizmos and viewport inputs for now
+				ModeTools->SetSupportsViewportITF(false);
+			}
+		}
 	}
 }
 

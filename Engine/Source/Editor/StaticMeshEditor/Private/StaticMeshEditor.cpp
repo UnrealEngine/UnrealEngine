@@ -392,6 +392,12 @@ void FStaticMeshEditor::PostInitAssetEditor()
 	{
 		FStaticMeshEditorViewportClient& ViewportClient = StaticMeshViewport->GetViewportClient();
 		ViewportClient.ReceivedFocus(ViewportClient.Viewport);
+
+		if (FEditorModeTools* const ModeTools = ViewportClient.GetModeTools())
+		{
+			// Opt out of new ITF gizmos and viewport inputs for now
+			ModeTools->SetSupportsViewportITF(false);
+		}
 	}
 
 	// Static mesh editor code generally assumes the SocketManager exists, so make sure it does (in case the tab manager / sockets window hasn't already done so)

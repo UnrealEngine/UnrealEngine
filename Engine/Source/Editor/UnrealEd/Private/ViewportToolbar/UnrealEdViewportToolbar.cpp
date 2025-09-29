@@ -1217,8 +1217,25 @@ FToolMenuEntry CreateTransformsSubmenu()
 							}
 						);
 
-						// Only show if GizmoSettings module is loaded (Experimental GizmoFramework plugin)
-						if (bIsGizmoSettingsModuleLoaded)
+						bool bSupportsNewGizmos = false;
+
+						if (const UUnrealEdViewportToolbarContext* const Context =
+								Submenu->FindContext<UUnrealEdViewportToolbarContext>())
+						{
+							if (TSharedPtr<SEditorViewport> Viewport = Context->Viewport.Pin())
+							{
+								if (TSharedPtr<FEditorViewportClient> ViewportClient = Viewport->GetViewportClient())
+								{
+									if (FEditorModeTools* ModeTools = ViewportClient->GetModeTools())
+									{
+										bSupportsNewGizmos = ModeTools->SupportsViewportITF();
+									}
+								}
+							}
+						}
+
+						// Only show if GizmoSettings module is loaded (Experimental GizmoFramework plugin) and editor supports new gizmos
+						if (bIsGizmoSettingsModuleLoaded && bSupportsNewGizmos)
 						{
 							GizmoSection.AddMenuEntry(
 								"TRSGizmoToggle",

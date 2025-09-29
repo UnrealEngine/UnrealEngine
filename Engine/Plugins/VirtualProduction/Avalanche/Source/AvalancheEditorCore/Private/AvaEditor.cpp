@@ -283,6 +283,9 @@ void FAvaEditor::Activate(TSharedPtr<IToolkitHost> InOverrideToolkitHost)
 	FEditorModeTools& ModeTools = ToolkitHost->GetEditorModeManager();
 	ModeTools.ActivateMode(UAvaEdMode::ModeID);
 
+	// Opt out of ITF gizmos and viewport interactions
+	ModeTools.SetSupportsViewportITF(false);
+
 	RegisterTabSpawners();
 
 	if (UAvaEdMode* const AvaEdMode = Cast<UAvaEdMode>(ModeTools.GetActiveScriptableMode(UAvaEdMode::ModeID)))
@@ -331,6 +334,9 @@ void FAvaEditor::Deactivate()
 	if (FEditorModeTools* const ModeTools = GetEditorModeTools())
 	{
 		ModeTools->DeactivateMode(UAvaEdMode::ModeID);
+
+		// Standard Level Editor default is to support ITF gizmos and interactions
+		ModeTools->SetSupportsViewportITF(true);
 	}
 }
 

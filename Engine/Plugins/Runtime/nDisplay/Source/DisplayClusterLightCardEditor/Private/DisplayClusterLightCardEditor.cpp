@@ -28,6 +28,7 @@
 #include "Components/DisplayClusterLabelComponent.h"
 
 #include "ContentBrowserModule.h"
+#include "EditorModeManager.h"
 #include "FileHelpers.h"
 #include "IContentBrowserSingleton.h"
 #include "LevelEditorActions.h"
@@ -51,6 +52,7 @@
 #include "Misc/ITransaction.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Styling/SlateIconFinder.h"
+#include "Tests/AutomationCommon.h"
 #include "Toolkits/AssetEditorToolkit.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SComboBox.h"
@@ -129,6 +131,8 @@ void FDisplayClusterLightCardEditor::Initialize(TSharedRef<IDisplayClusterOperat
 	RefreshLabels();
 
 	GEditor->RegisterForUndo(this);
+
+	
 }
 
 TArray<AActor*> FDisplayClusterLightCardEditor::FindAllManagedActors() const
@@ -1131,6 +1135,18 @@ TSharedRef<SDockTab> FDisplayClusterLightCardEditor::SpawnViewportTab(const FSpa
 	[
 		CreateViewportWidget()
 	];
+
+	if (ViewportView.IsValid())
+	{
+		if (const TSharedPtr<FEditorViewportClient>& ViewportClient = ViewportView->GetViewportClient())
+		{
+			if (FEditorModeTools* const ModeTools = ViewportClient->GetModeTools())
+			{
+				// Opt out of new ITF gizmos and viewport inputs for now
+				ModeTools->SetSupportsViewportITF(false);
+			}
+		}
+	}
 }
 
 TSharedRef<SDockTab> FDisplayClusterLightCardEditor::SpawnOutlinerTab(const FSpawnTabArgs& SpawnTabArgs)

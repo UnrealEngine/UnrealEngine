@@ -35,6 +35,7 @@
 #include "Components/ActorComponent.h"
 #include "DesktopPlatformModule.h"
 #include "EditorDirectories.h"
+#include "EditorModeManager.h"
 #include "EditorSupportDelegates.h"
 #include "EditorViewportTabContent.h"
 #include "Engine/Selection.h"
@@ -62,6 +63,7 @@
 #include "Subsystems/PanelExtensionSubsystem.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
+#include "Editor/Kismet/Private/SSCSEditorViewport.h"
 #include "Tools/BaseAssetToolkit.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Notifications/SNotificationList.h"
@@ -1390,6 +1392,18 @@ void FDisplayClusterConfiguratorBlueprintEditor::CreateDCSCSEditors()
 			.BlueprintEditor(SharedThis(this))
 			.OwningTab(ViewportTab);
 	}, ViewportTab.ToSharedRef(), LayoutId);
+
+	if (TSharedPtr<SSCSEditorViewport> Viewport = GetSubobjectViewport())
+	{
+		if (const TSharedPtr<FEditorViewportClient>& ViewportClient = Viewport->GetViewportClient())
+		{
+			if (FEditorModeTools* const ModeTools = ViewportClient->GetModeTools())
+			{
+				// Opt out of new ITF gizmos and viewport inputs for now
+				ModeTools->SetSupportsViewportITF(false);
+			}
+		}
+	}
 }
 
 void FDisplayClusterConfiguratorBlueprintEditor::ShutdownDCSCSEditors()

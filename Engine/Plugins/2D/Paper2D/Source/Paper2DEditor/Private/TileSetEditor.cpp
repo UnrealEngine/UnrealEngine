@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TileSetEditor.h"
+
+#include "EditorModeManager.h"
 #include "Framework/Commands/UICommandList.h"
 #include "PaperTileSet.h"
 #include "SSingleObjectDetailsPanel.h"
@@ -185,6 +187,11 @@ void FTileSetEditor::InitTileSetEditor(const EToolkitMode::Type Mode, const TSha
 	InitAssetEditor(Mode, InitToolkitHost, TileSetEditorAppName, StartupLayout, /*bCreateDefaultStandaloneMenu=*/ true, /*bCreateDefaultToolbar=*/ true, InitTileSet);
 	
 	TileEditorViewportClient->ActivateEditMode(TileEditorViewport->GetCommandList());
+	if (FEditorModeTools* const ModeTools = TileEditorViewportClient->GetModeTools())
+	{
+		// Opt out of new ITF gizmos and viewport inputs for now
+		ModeTools->SetSupportsViewportITF(false);
+	}
 
 	// Extend things
 	ExtendMenu();

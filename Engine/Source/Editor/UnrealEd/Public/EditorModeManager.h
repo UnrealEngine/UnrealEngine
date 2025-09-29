@@ -559,6 +559,7 @@ public:
 	/** Begin New TRS Gizmo interface */
 	UNREALED_API bool UsesViewportITF() const;
 	UNREALED_API void SetSupportsViewportITF(bool bIsSupported);
+	UNREALED_API bool SupportsViewportITF() const;
 	UNREALED_API IGizmoStateTarget* GetGizmoStateTarget();
 	UNREALED_API bool BeginTransform(const FGizmoState& InState);
 	UNREALED_API bool EndTransform(const FGizmoState& InState) const;
@@ -667,7 +668,7 @@ private:
 	mutable TWeakObjectPtr<UEditorTransformGizmoContextObject> WeakGizmoContext;
 
 	/** Determines whether this mode tool can ever support TRS gizmos. */
-	bool bViewportITF = false;
+	bool bViewportITF = true;
 
 	/** Flag to track if we started a new TRS gizmo transform.
 	 * NOTE: we have to use it for now as StartTracking / EndTracking iterates thru the modes even if the ITF context captured something.

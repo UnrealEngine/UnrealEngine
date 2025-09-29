@@ -10,6 +10,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "DetailsViewArgs.h"
 #include "EdGraphUtilities.h"
+#include "EditorModeManager.h"
 #include "Engine/StaticMesh.h"
 #include "FileHelpers.h"
 #include "Framework/Commands/GenericCommands.h"
@@ -211,6 +212,15 @@ void FCustomizableObjectEditor::InitCustomizableObjectEditor(const EToolkitMode:
 	Viewport = SNew(SCustomizableObjectEditorViewportTabBody).CustomizableObjectEditor(SharedThis(this));
 	Viewport->SetCustomizableObject(CustomizableObject);
 	ViewportClient = Viewport->GetViewportClient();
+
+	if (ViewportClient)
+	{
+		if (FEditorModeTools* const ModeTools = ViewportClient->GetModeTools())
+		{
+			// Opt out of new ITF gizmos and viewport inputs for now
+			ModeTools->SetSupportsViewportITF(false);
+		}
+	}
 
 	// \TODO: Create only when needed?
 	TextureAnalyzer = SNew(SCustomizableObjecEditorTextureAnalyzer).CustomizableObjectEditor(this).CustomizableObjectInstanceEditor(nullptr);

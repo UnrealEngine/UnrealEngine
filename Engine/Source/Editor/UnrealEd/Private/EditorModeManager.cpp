@@ -2083,6 +2083,11 @@ void FEditorModeTools::SetSupportsViewportITF(bool bIsSupported)
 	bViewportITF = bIsSupported;
 }
 
+bool FEditorModeTools::SupportsViewportITF() const
+{
+	return bViewportITF;
+}
+
 IGizmoStateTarget* FEditorModeTools::GetGizmoStateTarget()
 {
 	if (!WeakGizmoStateTarget.IsValid())
