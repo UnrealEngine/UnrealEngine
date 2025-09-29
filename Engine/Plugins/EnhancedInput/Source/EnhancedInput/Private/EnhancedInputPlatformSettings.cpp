@@ -58,25 +58,6 @@ const UInputMappingContext* UEnhancedInputPlatformData::GetContextRedirect(UInpu
 //////////////////////////////////////////////////////////////////////////
 // UEnhancedInputPlatformSettings
 
-void UEnhancedInputPlatformSettings::PostLoad()
-{
-	Super::PostLoad();
-
-	InputDataClasses.Reset();
-	LoadInputDataClasses();
-}
-
-#if WITH_EDITOR
-void UEnhancedInputPlatformSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-
-	// Reset the cached data classes so that they get re-evaluated the next time we want to load them
-	// This ensures that we always have valid cached values during PIE sessions 
-	InputDataClasses.Reset();
-}
-#endif	// WITH_EDITOR
-
 void UEnhancedInputPlatformSettings::GetAllMappingContextRedirects(OUT TMap<TObjectPtr<const UInputMappingContext>, TObjectPtr<const UInputMappingContext>>& OutRedirects)
 {
 	ForEachInputData([&OutRedirects](const UEnhancedInputPlatformData& Data)
@@ -87,17 +68,19 @@ void UEnhancedInputPlatformSettings::GetAllMappingContextRedirects(OUT TMap<TObj
 
 void UEnhancedInputPlatformSettings::ForEachInputData(TFunctionRef<void(const UEnhancedInputPlatformData&)> Predicate)
 {
-	LoadInputDataClasses();
-	
-	for (TSubclassOf<UEnhancedInputPlatformData> InputDataClass : InputDataClasses)
+	for (TSoftClassPtr<UEnhancedInputPlatformData> InputDataPtr : InputData)
 	{
-		if (const UEnhancedInputPlatformData* Data = InputDataClass.GetDefaultObject())
+		if (TSubclassOf<UEnhancedInputPlatformData> InputDataClass = InputDataPtr.LoadSynchronous())
 		{
-			Predicate(*Data);
+			if (const UEnhancedInputPlatformData* Data = InputDataClass.GetDefaultObject())
+			{
+				Predicate(*Data);
+			}
 		}
 	}
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UEnhancedInputPlatformSettings::LoadInputDataClasses()
 {
 	if (InputData.Num() != InputDataClasses.Num())
@@ -111,5 +94,6 @@ void UEnhancedInputPlatformSettings::LoadInputDataClasses()
 		}
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #undef LOCTEXT_NAMESPACE

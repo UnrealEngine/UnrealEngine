@@ -9,6 +9,7 @@
 #define UE_API ENHANCEDINPUT_API
 
 class UInputMappingContext;
+struct FStreamableHandle;
 
 /**
  * A base class that can be used to store platform specific data for Enhanced Input.
@@ -58,13 +59,6 @@ public:
 		return UPlatformSettingsManager::Get().GetSettingsForPlatform<UEnhancedInputPlatformSettings>();
 	}
 
-	//~ UObject interface
-	UE_API virtual void PostLoad() override;
-#if WITH_EDITOR
-	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
-#endif
-	//~ End UObject interface
-
 	/** Get the current Enhanced Input platform data */
 	const TArray<TSoftClassPtr<UEnhancedInputPlatformData>>& GetInputData() const { return InputData; }
 
@@ -80,6 +74,7 @@ public:
 protected:
 
 	/** Load the input data subclasses and cache them for later use in the InputDataClasses array. */
+	UE_DEPRECATED(5.7, "LoadInputDataClasses is now deprecated")
 	UE_API void LoadInputDataClasses();
 	
 	/** Input data that can be populated with Enhanced Input Platform Data blueprints */
@@ -90,6 +85,7 @@ protected:
 	 * A transient array of the subclasses for the Enhanced Input Platform data. This will prevent us from
 	 * from having to load the class' default object during game time.
 	 */
+	UE_DEPRECATED(5.7, "InputDataClasses is now deprecated")
 	UPROPERTY(Transient)
 	TArray<TSubclassOf<UEnhancedInputPlatformData>> InputDataClasses;
 
