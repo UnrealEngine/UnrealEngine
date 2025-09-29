@@ -545,8 +545,7 @@ namespace UnrealBuildTool
 						using (GlobalSingleInstanceMutex XmlConfigMutex = new GlobalSingleInstanceMutex(XmlConfigMutexName, true))
 						{
 							FileReference? XmlConfigCache = Arguments.GetFileReferenceOrDefault("-XmlConfigCache=", null);
-							FileReference? ProjectFile;
-							Utils.TryParseProjectFileArgument(Arguments, Logger, out ProjectFile, false);
+							Utils.TryParseProjectFileArgument(Arguments, Logger, out FileReference? ProjectFile, false);
 							XmlConfig.ReadConfigFiles(XmlConfigCache, ProjectFile?.Directory, Logger);
 						}
 					}
