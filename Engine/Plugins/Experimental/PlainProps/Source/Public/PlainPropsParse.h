@@ -2,8 +2,8 @@
 
 #pragma once
 
+#include "Containers/StringView.h"
 #include "PlainPropsTypes.h"
-#include "Containers/StringFwd.h"
 
 namespace PlainProps
 {
