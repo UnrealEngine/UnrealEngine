@@ -93,18 +93,7 @@ void FMetaHumanCharacterImportBodyDNAPropertiesCustomization::CustomizeDetails(I
 	ImportDNACategory.AddProperty(ImportCoreSkeletonJointsHandle).Visibility(ShowFittingAttribute);
 	ImportDNACategory.AddProperty(ImportHelperJointsHandle).Visibility(ShowFittingAttribute);
 	ImportDNACategory.AddProperty(SetToMetaHumanAPoseHandle).Visibility(ShowFittingAttribute);
-	// Disable Estimate Joints from Mesh if Set to MetaHuman A Pose option is enabled and true
-	ImportDNACategory.AddProperty(EstimateJointsFromMeshHandle).Visibility(ShowFittingAttribute).IsEnabled(TAttribute<bool>::CreateLambda([SetToMetaHumanAPoseHandle]
-	{
-		if (SetToMetaHumanAPoseHandle->IsEditable())
-		{
-			bool bSetAPoseEnabled = false;
-			SetToMetaHumanAPoseHandle->GetValue(bSetAPoseEnabled);
-			return !bSetAPoseEnabled;
-		}
-
-		return true;
-	}));
+	ImportDNACategory.AddProperty(EstimateJointsFromMeshHandle).Visibility(ShowFittingAttribute);
 }
 
 #undef LOCTEXT_NAMESPACE

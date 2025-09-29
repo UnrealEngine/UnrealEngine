@@ -124,18 +124,7 @@ void FMetaHumanCharacterImportBodyTemplatePropertiesCustomization::CustomizeDeta
 	ImportTemplateCategory.AddProperty(ImportCoreSkeletonJointsHandle).IsEnabled(IsSkelMeshFunc);
 	ImportTemplateCategory.AddProperty(ImportHelperJointsHandle).IsEnabled(IsSkelMeshFunc);
 	ImportTemplateCategory.AddProperty(SetToMetaHumanAPoseHandle);
-	// Disable Estimate Joints from Mesh if Set to MetaHuman A Pose option is enabled and true
-	ImportTemplateCategory.AddProperty(EstimateJointsFromMeshHandle).IsEnabled(TAttribute<bool>::CreateLambda([SetToMetaHumanAPoseHandle]
-	{
-		if (SetToMetaHumanAPoseHandle->IsEditable())
-		{
-			bool bSetAPoseEnabled = false;
-			SetToMetaHumanAPoseHandle->GetValue(bSetAPoseEnabled);
-			return !bSetAPoseEnabled;
-		}
-
-		return true;
-	}));
+	ImportTemplateCategory.AddProperty(EstimateJointsFromMeshHandle);
 }
 
 #undef LOCTEXT_NAMESPACE
