@@ -5,9 +5,6 @@
 #include "AnimNextRigVMAssetEditorData.h"
 #include "ISceneOutlinerMode.h"
 #include "Common/AnimNextAssetFindReplaceVariables.h"
-#include "Common/Outliner/CommonOutlinerMode.h"
-
-#include "VariablesOutlinerMode.generated.h"
 
 class UAnimNextRigVMAssetEditorData;
 class FVariablesOutlinerMode;
@@ -16,122 +13,90 @@ namespace UE::Workspace
 	class IWorkspaceEditor;
 }
 
-USTRUCT()
-struct FVariableClipboardData
+namespace UE::UAF::Editor
 {
-	GENERATED_BODY()
-	
-	UPROPERTY()
-	FSoftObjectPath SoftSourceObjectPath;
-
-	UPROPERTY()
-	EAnimNextExportAccessSpecifier Access = EAnimNextExportAccessSpecifier::Private;
-
-	UPROPERTY()
-	FName ParameterName;
-
-	UPROPERTY()
-	FAnimNextParamType Type;
-
-	UPROPERTY()
-	FAnimNextVariableBinding Binding;
-
-	UPROPERTY()
-	FString Comment;
-
-	UPROPERTY()
-	FString Category;
-
-	UPROPERTY()
-	FString DefaultValue;
-
-	bool operator==(const FVariableClipboardData& Other) const
-	{
-		return ParameterName == Other.ParameterName
-			&& Type == Other.Type
-			&& Binding.BindingData == Other.Binding.BindingData
-			&& Access == Other.Access
-			&& Comment == Other.Comment
-			&& Category == Other.Category
-			&& SoftSourceObjectPath == Other.SoftSourceObjectPath
-			&& DefaultValue == Other.DefaultValue;
-	}
-};
-
-USTRUCT()
-struct FVariablesOutlinerClipboardData
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	TArray<FVariableClipboardData> Variables;
-
-	UPROPERTY()
-	bool bCutOperation = false;
-
-	UPROPERTY()
-	bool bCategorySelectedForOperation = false;
-};
+	class SVariablesOutliner;
+}
 
 namespace UE::UAF::Editor
 {
-class FVariablesOutlinerMode : public FCommonOutlinerMode
+class FVariablesOutlinerMode : public ISceneOutlinerMode
 {
 public:
-	FVariablesOutlinerMode(SCommonOutliner* InOutliner, const TSharedRef<UE::Workspace::IWorkspaceEditor>& InWorkspaceEditor);
-	
-	// Begin FCommonOutlinerMode overrides
-	virtual void HandleItemSelection(const FSceneOutlinerItemSelection& Selection) const override;
-	virtual void RegisterToolMenus() override;
-	virtual void InitToolMenuContext(FToolMenuContext& InOutContext) const override;
-	virtual void ReorderCategoryItem(TSharedPtr<FOutlinerCategoryItem> EntryItem, TSharedPtr<FOutlinerCategoryItem> BeforeItem) const override;
-	virtual void ReorderCategory(const FString& CategoryName, const FString& BeforeCategoryName, UAnimNextRigVMAsset* Asset) const override;
-	virtual void MoveCategoryToAsset(const FString& CategoryPath, UAnimNextRigVMAsset* FromAsset, UAnimNextRigVMAsset* ToAsset) const override;
-	// End FCommonOutlinerMode overrides
+	FVariablesOutlinerMode(SVariablesOutliner* InVariablesOutliner, const TSharedRef<UE::Workspace::IWorkspaceEditor>& InWorkspaceEditor);
 
 	// Begin ISceneOutlinerMode overrides
 	virtual void Rebuild() override;
+	virtual TSharedPtr<SWidget> CreateContextMenu() override;
+	virtual FReply OnKeyDown(const FKeyEvent& InKeyEvent) override;
+	virtual void OnItemClicked(FSceneOutlinerTreeItemPtr Item) override;
+	void HandleItemSelection(const FSceneOutlinerItemSelection& Selection) const;
+	virtual void OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, ESelectInfo::Type SelectionType, const FSceneOutlinerItemSelection& Selection) override;
+	virtual bool CanCustomizeToolbar() const override { return true; }
 	virtual bool CanRenameItem(const ISceneOutlinerTreeItem& Item) const override;
+	virtual ESelectionMode::Type GetSelectionMode() const override { return ESelectionMode::Multi; }
 	virtual void BindCommands(const TSharedRef<FUICommandList>& OutCommandList) override;
-	virtual bool UpdateOperationDecorator(const FDragDropEvent& Event, const FSceneOutlinerDragValidationInfo* ValidationInfo) const override;	
+	virtual int32 GetTypeSortPriority(const ISceneOutlinerTreeItem& Item) const override;
+	virtual TSharedPtr<FDragDropOperation> CreateDragDropOperation(const FPointerEvent& MouseEvent, const TArray<FSceneOutlinerTreeItemPtr>& InTreeItems) const override;
+	virtual bool ParseDragDrop(FSceneOutlinerDragDropPayload& OutPayload, const FDragDropOperation& Operation) const override;
+	virtual FSceneOutlinerDragValidationInfo ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const override;
+	virtual void OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const override;
+	virtual FReply OnDragOverItem(const FDragDropEvent& Event, const ISceneOutlinerTreeItem& Item) const override;
+	virtual bool CanSupportDragAndDrop() const override { return true; }
+	virtual void OnItemDoubleClick(FSceneOutlinerTreeItemPtr Item) override;
+	
+	void SetHighlightedItem(FSceneOutlinerTreeItemID InID) const;
+	void ClearHighlightedItem(FSceneOutlinerTreeItemID InID) const;
+
+	// Sets the export access specifier on ItemToChange and the current selection if ItemToChange is part of it
+	void SetSelectedVariablesExportAccessSpecifiers(FSceneOutlinerTreeItemPtr ItemToChange, EAnimNextExportAccessSpecifier VariableAccessSpecifier) const;
+
+	// Toggles the export access specifier on ItemToChange and sets the current selection to match, if ItemToChange is part of it
+	void ToggleSelectedVariablesExportAccessSpecifiers(FSceneOutlinerTreeItemPtr ItemToChange) const;
+
 	static void PopulateNewVariableToolMenuEntries(UToolMenu* InMenu, bool bAddSeparator);
 protected:
 	virtual TUniquePtr<ISceneOutlinerHierarchy> CreateHierarchy() override;
 	// End ISceneOutlinerMode overrides
 
+	void ResetOutlinerSelection() const;
 
-	// QQ begin/end overrides
-	virtual void Rename() const override;
+	SVariablesOutliner* GetOutliner() const;
+
+	void Rename() const;
 	virtual bool CanRename() const override;
 
-	virtual void Delete() const override;
+	void Delete() const;
 	virtual bool CanDelete() const override;
 
-	virtual void Copy() const override;
+	void Copy() const;
 	virtual bool CanCopy() const override;
 
-	virtual void Cut() const override;
-	virtual bool CanCut() const override;
-
-	virtual void Paste() const override;
+	void Paste() const;
 	virtual bool CanPaste() const override;
 
-	void CheckOverlappingVariableNamesRecursively(const UAnimNextRigVMAssetEditorData* EditorData, const TArray<FName>& BaseVariableNames, TMap<FName, FSoftObjectPath>& OutOverlappingVariableNames) const;
-	virtual void AddCategory(TWeakObjectPtr<UAnimNextRigVMAssetEditorData> InWeakEditorData) const override;
+	void SetVariableExportAccessSpecifiersOnSelection(EAnimNextExportAccessSpecifier VariableAccessSpecifier) const;
+	bool CanModifyVariableExport() const;
 
-	virtual void Duplicate() const override;
-	virtual bool CanDuplicate() const override;
+	void Duplicate() const;
+	bool CanDuplicate() const;
 
-	virtual void FindReferences(ESearchScope InSearchScope) const override;
-	virtual bool CanFindReferences() const override;
-	virtual bool IsFindReferencesVisible(ESearchScope InSearchScope) const override;
+	void FindReferences(ESearchScope InSearchScope) const;
+	bool CanFindReferences() const;
+	bool IsFindReferencesVisible(ESearchScope InSearchScope) const;
 
+	void SaveAsset() const;
+	bool CanSaveAsset() const;
 	bool IsAsset() const;
 
 	void CreateSharedVariablesAssets() const;
 	bool CanCreateSharedVariablesAssets() const;
 private:
 	friend class FVariablesOutlinerHierarchy;
+
+	TWeakPtr<UE::Workspace::IWorkspaceEditor> WeakWorkspaceEditor;
+
+	TSharedPtr<FUICommandList> CommandList;
 };
 
 }

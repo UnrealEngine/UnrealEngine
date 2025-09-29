@@ -19,6 +19,12 @@ public:
 
 	TSharedPtr<FUICommandInfo> AddNewVariable;
 	TSharedPtr<FUICommandInfo> AddNewVariables;
+	TSharedPtr<FUICommandInfo> FindReferences;
+	TSharedPtr<FUICommandInfo> FindReferencesInWorkspace;
+	TSharedPtr<FUICommandInfo> FindReferencesInAsset;
+	TSharedPtr<FUICommandInfo> SaveAsset;	
+	TSharedPtr<FUICommandInfo> SetVariableExportPublic;
+	TSharedPtr<FUICommandInfo> SetVariableExportPrivate;
 	TSharedPtr<FUICommandInfo> CreateSharedVariablesAssets;
 };
 

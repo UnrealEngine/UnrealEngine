@@ -3,7 +3,6 @@
 #pragma once
 
 #include "ISceneOutlinerTreeItem.h"
-#include "Common/Outliner/OutlinerEntryItem.h"
 
 class UAnimNextSharedVariablesEntry;
 
@@ -12,11 +11,11 @@ namespace UE::UAF::Editor
 
 class IWorkspaceOutlinerItemDetails;
 
-struct FVariablesOutlinerStructSharedVariablesItem : FOutlinerItem
+struct FVariablesOutlinerStructSharedVariablesItem : ISceneOutlinerTreeItem
 {
 	static const FSceneOutlinerTreeItemType Type;
 
-	FVariablesOutlinerStructSharedVariablesItem(const TObjectPtr<const UScriptStruct> InStruct);
+	FVariablesOutlinerStructSharedVariablesItem(UAnimNextSharedVariablesEntry* InEntry);
 
 	// Begin ISceneOutlinerTreeItem overrides
 	virtual bool IsValid() const override;
@@ -27,7 +26,8 @@ struct FVariablesOutlinerStructSharedVariablesItem : FOutlinerItem
 	virtual FString GetPackageName() const override;
 	// End ISceneOutlinerTreeItem overrides
 
-	TObjectPtr<const UScriptStruct> Struct;
+	// Weak-ptr to the represented entry
+	TWeakObjectPtr<UAnimNextSharedVariablesEntry> WeakEntry;
 };
 
 }

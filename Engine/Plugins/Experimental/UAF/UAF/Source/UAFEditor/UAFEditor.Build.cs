@@ -61,8 +61,6 @@ namespace UnrealBuildTool.Rules
 					"AdvancedPreviewScene"
 				}
 			);
-			
-			bAllowUETypesInNamespaces = true; 
 		}
 	}
 }

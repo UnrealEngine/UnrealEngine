@@ -23,9 +23,40 @@ namespace UE::Workspace
 
 namespace UE::UAF::Editor
 {
-class SCommonOutliner;
+	class SVariablesOutliner;
+}
+
+namespace UE::UAF::Editor
+{
 
 extern const FLazyName VariablesTabName;
+
+class SVariablesOutliner : public SSceneOutliner
+{
+public:
+	void SetExport(const FWorkspaceOutlinerItemExport& InExport);
+	void OnEditorDataModified(UAnimNextRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject);
+
+	void SetHighlightedItem(FSceneOutlinerTreeItemPtr Item) const;
+	void ClearHighlightedItem(FSceneOutlinerTreeItemPtr Item) const; 
+	
+	bool HasAssets() const;
+protected:
+	
+	void SetAssets(TConstArrayView<TSoftObjectPtr<UAnimNextRigVMAsset>> InAssets);
+	void UpdateAssets();
+
+	void HandleAssetLoaded(const FSoftObjectPath& InSoftObjectPath, UAnimNextRigVMAsset* InAsset);
+	
+	void RegisterAssetDelegates(const UAnimNextRigVMAsset* InAsset);
+	void UnregisterAssetDelegates(const UAnimNextRigVMAsset* InAsset);
+private:
+	friend class FVariablesOutlinerMode;
+	friend class FVariablesOutlinerHierarchy;
+
+	TArray<TSoftObjectPtr<UAnimNextRigVMAsset>> Assets;
+	FWorkspaceOutlinerItemExport Export;
+};
 
 class SVariablesView : public SCompoundWidget
 {
@@ -36,12 +67,11 @@ class SVariablesView : public SCompoundWidget
 
 	void SetExportDirectly(const FWorkspaceOutlinerItemExport& InExport) const;
 private:
-	void HandleFocusedDocumentChanged(const UE::Workspace::FWorkspaceDocument& InDocument) const;	
-	void OnEditorDataModified(UAnimNextRigVMAssetEditorData* InEditorData, EAnimNextEditorDataNotifType InType, UObject* InSubject) const;
+	void HandleFocusedDocumentChanged(const UE::Workspace::FWorkspaceDocument& InDocument) const;
 
 private:
 	friend struct FAnimNextVariablesTabSummoner;
-	TSharedPtr<SCommonOutliner> VariablesOutliner;
+	TSharedPtr<SVariablesOutliner> VariablesOutliner;
 };
 
 struct FAnimNextVariablesTabSummoner : public FWorkflowTabFactory
