@@ -86,6 +86,12 @@ public:
 
 				if( PrimitiveComp )
 				{
+					if (PrimitiveComp->IsCompiling())
+					{
+						++CurComponentIndex;
+						continue;
+					}
+
 					NumMaterials = PrimitiveComp->GetNumMaterials();
 					MaterialSlotNames = PrimitiveComp->GetMaterialSlotNames();
 				}
