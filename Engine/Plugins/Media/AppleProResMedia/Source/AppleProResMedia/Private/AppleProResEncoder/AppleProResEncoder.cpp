@@ -3,6 +3,7 @@
 #include "AppleProResEncoder/AppleProResEncoder.h"
 #include "AppleProResMediaModule.h"
 #include "HAL/FileManager.h"
+#include "Misc/ScopeExit.h"
 #include "ProResToolboxExtension.h"
 
 namespace AppleProRes
@@ -291,6 +292,15 @@ bool FAppleProResEncoder::Initialize()
 		return false;
 	}
 
+	ON_SCOPE_EXIT
+	{
+		// Clear any allocated resources if initialization failed.
+		if (!bInitialized)
+		{
+			ReleaseAndClearResources();
+		}
+	};
+
 	// Delete the file on disk if it already exists as ProRes doesn't handle that for us.
 	if (IFileManager::Get().FileExists(*Options.OutputFilename))
 	{
@@ -542,10 +552,10 @@ bool FAppleProResEncoder::InitializeAudioTrack()
 
 void FAppleProResEncoder::Finalize()
 {
-    if(bFinalized || !bInitialized)
-    {
-        return;
-    }
+	if (bFinalized || !bInitialized)
+	{
+		return;
+	}
 
 	if (FileWriter)
 	{
@@ -589,21 +599,30 @@ void FAppleProResEncoder::Finalize()
 		{
 			UE_LOG(LogAppleProResMedia, Error, TEXT("Failed to Invalidate Writer for file writer at path: \"%s\"."), *Options.OutputFilename);
 		}
-
-		// Close the Encoder
-		PRCloseEncoder(Encoder);
 	}
 
 	// Release resources allocated during initialization
+	ReleaseAndClearResources();
+
+	bFinalized = true;
+}
+
+void FAppleProResEncoder::ReleaseAndClearResources()
+{
 	PRReleaseAndClear(&VideoFormatDescription);
 	PRReleaseAndClear(&AudioFormatDescription);
 	PRReleaseAndClear(&TimecodeFormatDescription);
 	PRReleaseAndClear(&FileWriter);
-    
-    bFinalized = true;
+
+	if (Encoder)
+	{
+		PRCloseEncoder(Encoder);
+		Encoder = nullptr;
+	}
+
+	bInitialized = false;
 }
-    
-    
+
 bool FAppleProResEncoder::WriteFrame(const FImagePixelData* InPixelData)
 {
 	check(InPixelData);
@@ -742,6 +761,16 @@ bool FAppleProResEncoder::WriteAudioSample(const TArrayView<int16>& InAudioSampl
 	}
 
 	if (!ensureMsgf(bInitialized && !bFinalized, TEXT("WriteAudioSample should not be called if not initialized or after finalize! Initialized: %d Finalized: %d"), bInitialized, bFinalized))
+	{
+		return false;
+	}
+
+	if (!ensureMsgf(Options.AudioChannelCount != 0, TEXT("AudioChannelCount can't be zero.")))
+	{
+		return false;
+	}
+
+	if (!ensureMsgf(AudioSamplesPerFrame != 0, TEXT("AudioSamplesPerFrame can't be zero.")))
 	{
 		return false;
 	}
