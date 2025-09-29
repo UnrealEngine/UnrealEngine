@@ -2,6 +2,7 @@
 
 #include "PVPresetLoaderSettings.h"
 #include "PCGContext.h"
+#include "ProceduralVegetationModule.h"
 #include "DataTypes/PVGrowthData.h"
 #include "ProceduralVegetationPreset.h"
 
@@ -21,7 +22,27 @@ FText UPVPresetLoaderSettings::GetNodeTooltipText() const
 		"It contains hormonal information, the main structure of the vegetation, data about the branches, where foliage will / can be attached, references to foliage meshes, materials to be applied"
 	);
 }
+
+void UPVPresetLoaderSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+	
+	if (PropertyChangedEvent.Property
+		&& PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UPVPresetLoaderSettings, Preset))
+	{
+		FillPresetVariationsInfo();
+	}
+}
 #endif
+
+void UPVPresetLoaderSettings::PostLoad()
+{
+	Super::PostLoad();
+	if (PresetVariations.IsEmpty())
+	{
+		FillPresetVariationsInfo();
+	}
+}
 
 TArray<FPCGPinProperties> UPVPresetLoaderSettings::InputPinProperties() const
 {
@@ -51,6 +72,24 @@ FPCGDataTypeIdentifier UPVPresetLoaderSettings::GetOutputPinTypeIdentifier() con
 FPCGElementPtr UPVPresetLoaderSettings::CreateElement() const
 {
 	return MakeShared<FPVPresetLoaderElement>();
+}
+
+void UPVPresetLoaderSettings::FillPresetVariationsInfo()
+{
+	PresetVariations.Empty();
+
+	if (!Preset)
+	{
+		UE_LOG(LogProceduralVegetation, Log, TEXT("Preset is null, no preset info can be filled."));
+		return;
+	}
+
+	if (Preset->PresetVariations.IsEmpty())
+	{
+		Preset->FillVariationInfo();
+	}
+
+	PresetVariations = Preset->PresetVariations;
 }
 
 bool FPVPresetLoaderElement::ExecuteInternal(FPCGContext* InContext) const
