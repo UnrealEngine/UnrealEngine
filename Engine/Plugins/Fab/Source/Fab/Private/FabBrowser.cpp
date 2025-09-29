@@ -368,6 +368,10 @@ TSharedRef<SDockTab> FFabBrowser::OpenTab(const FSpawnTabArgs&)
 		WebBrowserInstance.ToSharedRef()
 	];
 	
+#if PLATFORM_MAC && !WITH_CEF3
+	FSlateApplication::Get().ToggleDisableLastDragOnDragEnter(true);
+#endif
+	
 	WebBrowserWindow->SetParentDockTab(DockTab);
 
 	return DockTab.ToSharedRef();
@@ -405,6 +409,10 @@ void FFabBrowser::OnPluginTabClosed(TSharedRef<SDockTab> InParentTab)
 			WebBrowserInstance.Reset();
 			WebBrowserWindow.Reset();
 			DockTab.Reset();
+			
+#if PLATFORM_MAC && !WITH_CEF3
+			FSlateApplication::Get().ToggleDisableLastDragOnDragEnter(false);
+#endif
 		});
 	});
 }
