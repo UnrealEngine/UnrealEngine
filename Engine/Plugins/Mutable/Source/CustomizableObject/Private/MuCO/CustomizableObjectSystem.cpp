@@ -3200,7 +3200,7 @@ namespace impl
 					MUTABLE_CPUPROFILER_SCOPE(UpdateSkeletalMesh_PostBeginUpdate2);
 					
 #if WITH_EDITORONLY_DATA
-					CustomizableInstancePrivateData->RegenerateImportedModels();
+					CustomizableInstancePrivateData->RegenerateImportedModels(OperationData);
 #endif
 					CustomizableInstancePrivateData->PostEditChangePropertyWithoutEditor();
 				}

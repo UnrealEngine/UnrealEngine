@@ -23,6 +23,8 @@
 #include "MuCO/CustomizableObjectMipDataProvider.h"
 #include "MuT/UnrealPixelFormatOverride.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "MeshDescription.h"
+
 
 #define LOCTEXT_NAMESPACE "CustomizableObjectEditor" 
 
@@ -989,9 +991,11 @@ bool BakeCustomizableObjectInstance(
 
 		if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(DuplicatedMesh))
 		{
+			const int32 NumLODs = Mesh->GetLODNum();
+
 			SkeletalMesh->SetNumSourceModels(0);
-			for (int32 LODIndex = 0; LODIndex < Mesh->GetLODNum(); ++LODIndex)
-        	{
+			for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+			{
         		SkeletalMesh->AddLODInfo(*Mesh->GetLODInfo(LODIndex));
         	}
 		
@@ -1048,6 +1052,21 @@ bool BakeCustomizableObjectInstance(
 			if (SkeletalMesh->GetPhysicsAsset() && bNewPhysicsAssetCreated)
 			{
 				SkeletalMesh->GetPhysicsAsset()->SetPreviewMesh(SkeletalMesh);
+			}
+
+			// Copy MeshDescriptions
+			for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
+			{
+				if (Mesh->HasMeshDescription(LODIndex))
+				{
+					FMeshDescription MeshDescription;
+					Mesh->CloneMeshDescription(LODIndex, MeshDescription);
+					SkeletalMesh->CreateMeshDescription(LODIndex, MoveTemp(MeshDescription));
+					SkeletalMesh->CommitMeshDescription(LODIndex);
+
+					const FSkeletalMeshLODModel& LODModel = SkeletalMesh->GetImportedModel()->LODModels[LODIndex];
+					LODModel.BuildStringID = LODModel.GetLODModelDeriveDataKey();
+				}
 			}
 
 			// Generate render data
