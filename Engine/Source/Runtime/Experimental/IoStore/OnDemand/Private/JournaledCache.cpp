@@ -943,6 +943,8 @@ void FDiskCache::Drop()
 	MappedBytes = 0;
 	DataMap.Reset();
 
+	FOnDemandIoBackendStats::Get()->OnCachePersistedBytes(MappedBytes);
+
 	OpenDataFile();
 }
 
