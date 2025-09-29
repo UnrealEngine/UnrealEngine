@@ -4747,33 +4747,30 @@ void FBodyInstance::BuildBodyFilterData(FBodyCollisionFilterData& OutFilterData,
 		// CCD is determined by root body in case of welding
 		bool bRootCCD = (WeldParent != nullptr) ? WeldParent->bUseCCD : bUseCCD;
 
-		FCollisionFilterData SimFilterData;
-		FCollisionFilterData SimpleQueryData;
-
 		uint32 SourceObjectID = SourceObject.IsValid() ? SourceObject->GetUniqueID() : ActorOwner ? ActorOwner->GetUniqueID() : 0;
 		uint32 CompID = (OwnerComponentInst != nullptr) ? OwnerComponentInst->GetUniqueID() : 0;
-		CreateShapeFilterData(UseChannel, MaskFilter, SourceObjectID, UseResponse, CompID, InstanceBodyIndex, SimpleQueryData, SimFilterData, bRootCCD && !bPhysicsStatic, bUseNotifyRBCollision, bPhysicsStatic, bUseContactModification);
 
-		FCollisionFilterData ComplexQueryData = SimpleQueryData;
-			
-			// Set output sim data
-		OutFilterData.SimFilter = SimFilterData;
+		FPhysicsFilterBuilder Builder;
+		Builder.SetOwnerID(SourceObjectID);
+		Builder.SetComponentID(CompID);
+		Builder.SetCollisionChannelIndex(UseChannel);
+		Builder.SetResponses(UseResponse);
+		Builder.SetMaskFilter(MaskFilter);
+		Builder.SetFlags(Chaos::EFilterFlags::CCD, bRootCCD && !bPhysicsStatic);
+		Builder.SetFlags(Chaos::EFilterFlags::ContactNotify, bUseNotifyRBCollision);
+		Builder.SetFlags(Chaos::EFilterFlags::StaticShape, bPhysicsStatic);
+		Builder.SetFlags(Chaos::EFilterFlags::ModifyContacts, bUseContactModification);
 
-			// Build filterdata variations for complex and simple
-		SimpleQueryData.Word3 |= EPDF_SimpleCollision;
-			if(bUseSimpleAsComplex)
-			{
-			SimpleQueryData.Word3 |= EPDF_ComplexCollision;
-			}
+		// Build shape filter variations for complex and simple
+		Builder.SetFlags(Chaos::EFilterFlags::SimpleCollision, true);
+		Builder.SetFlags(Chaos::EFilterFlags::ComplexCollision, bUseSimpleAsComplex);
+		const Chaos::Filter::FCombinedShapeFilterData SimpleCombinedFilter(Builder.BuildShapeFilterData(), Builder.BuildInstanceData());
+		Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeFilter(SimpleCombinedFilter, OutFilterData.QuerySimpleFilter, OutFilterData.SimFilter);
 
-		ComplexQueryData.Word3 |= EPDF_ComplexCollision;
-			if(bUseComplexAsSimple)
-			{
-			ComplexQueryData.Word3 |= EPDF_SimpleCollision;
-			}
-			
-		OutFilterData.QuerySimpleFilter = SimpleQueryData;
-		OutFilterData.QueryComplexFilter = ComplexQueryData;
+		Builder.SetFlags(Chaos::EFilterFlags::ComplexCollision, true);
+		Builder.SetFlags(Chaos::EFilterFlags::SimpleCollision, bUseComplexAsSimple);
+		const Chaos::Filter::FCombinedShapeFilterData ComplexCombinedFilter(Builder.BuildShapeFilterData(), Builder.BuildInstanceData());
+		Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeFilter(ComplexCombinedFilter, OutFilterData.QueryComplexFilter, OutFilterData.SimFilter);
 	}
 }
 

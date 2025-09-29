@@ -36,6 +36,18 @@ namespace Chaos::Filter
 		Word3 = Word3Cleared | (Flags & FilterFlagsMask);
 	}
 
+	void SetFlags(EFilterFlags& CurrentFlags, const EFilterFlags InFilterFlags, bool bEnabled)
+	{
+		if (bEnabled)
+		{
+			EnumAddFlags(CurrentFlags, InFilterFlags);
+		}
+		else
+		{
+			EnumRemoveFlags(CurrentFlags, InFilterFlags);
+		}
+	}
+
 	bool HasFlag(uint32 Word3, EFilterFlags InFlag)
 	{
 		const uint32 FilterFlags = GetFlags(Word3);
@@ -98,7 +110,7 @@ namespace Chaos::Filter
 	{
 		SetOwnerId(InActorId);
 	}
-	
+
 	uint32 FInstanceData::GetOwnerId() const
 	{
 		return OwnerId;
@@ -174,6 +186,11 @@ namespace Chaos::Filter
 	uint64 FShapeFilterData::GetSimBlockChannels() const
 	{
 		return SimBlockChannels;
+	}
+
+	uint32 FShapeFilterData::GetLegacyWord3() const
+	{
+		return Word3;
 	}
 
 	bool FQueryFilterData::IsValid() const
@@ -323,6 +340,13 @@ namespace Chaos::Filter
 		ShapeFilterData.SetFlags(InFilterFlags);
 		ShapeFilterData.SimWord3 = ShapeFilterData.Word3;
 		return *this;
+	}
+
+	FShapeFilterBuilder& FShapeFilterBuilder::SetFilterFlags(const EFilterFlags InFilterFlags, bool bEnabled)
+	{
+		EFilterFlags NewFlags = ShapeFilterData.GetFlags();
+		SetFlags(NewFlags, InFilterFlags, bEnabled);
+		return SetFilterFlags(NewFlags);
 	}
 
 	FShapeFilterData FShapeFilterBuilder::Build() const
@@ -573,6 +597,19 @@ namespace Chaos::Filter
 		return *this;
 	}
 
+	FQueryObjectFilterBuilder& FQueryObjectFilterBuilder::SetFilterFlags(const EFilterFlags InFilterFlags)
+	{
+		QueryFilterData.SetFlags(InFilterFlags);
+		return *this;
+	}
+
+	FQueryObjectFilterBuilder& FQueryObjectFilterBuilder::SetFilterFlags(const EFilterFlags InFilterFlags, bool bEnabled)
+	{
+		EFilterFlags NewFlags = QueryFilterData.GetFlags();
+		SetFlags(NewFlags, InFilterFlags, bEnabled);
+		return SetFilterFlags(NewFlags);
+	}
+
 	FQueryFilterData FQueryObjectFilterBuilder::Build() const
 	{
 		return QueryFilterData;
@@ -624,6 +661,13 @@ namespace Chaos::Filter
 	{
 		QueryFilterData.SetFlags(InFilterFlags);
 		return *this;
+	}
+
+	FQueryTraceFilterBuilder& FQueryTraceFilterBuilder::SetFilterFlags(const EFilterFlags InFilterFlags, bool bEnabled)
+	{
+		EFilterFlags NewFlags = QueryFilterData.GetFlags();
+		SetFlags(NewFlags, InFilterFlags, bEnabled);
+		return SetFilterFlags(NewFlags);
 	}
 
 	FQueryFilterData FQueryTraceFilterBuilder::Build() const

@@ -53,30 +53,19 @@ namespace
 		FRigidBodyHandle_External& ParticleHandle = ParticleProxy->GetGameThreadAPI();
 		REQUIRE(ParticleProxy);
 
-		// Create collision response container
-		FCollisionResponseContainer CollisionResponse;
-		CollisionResponse.SetAllChannels(ECollisionResponse::ECR_Block);
-
 		// Create collision filter data for the particle
-		FCollisionFilterData QueryFilterData, SimFilterData;
-		CreateShapeFilterData(
-			/* MyChannel */            static_cast<uint8>(ECollisionChannel::ECC_WorldDynamic),
-			/* MaskFilter */           FMaskFilter(0),
-			/* SourceObjectID */       0,
-			/* ResponseToChannels */   CollisionResponse,
-			/* ComponentID */          0,
-			/* BodyIndex */            0,
-			/* OutQueryData */         QueryFilterData,
-			/* OutSimData */           SimFilterData,
-			/* bEnableCCD */           true,
-			/* bEnableContactNotify */ false,
-			/* bStaticShape */         false);
+		Chaos::Filter::FShapeFilterBuilder Builder;
+		Builder.SetCollisionChannelIndex(ECollisionChannel::ECC_WorldDynamic);
+		Builder.SetBlockChannelMask(TNumericLimits<uint64>::Max());
+		Builder.SetFilterFlags(Chaos::EFilterFlags::CCD);
+		const Chaos::Filter::FShapeFilterData ShapeFilterData = Builder.Build();
+		
 
 		// Make the geometry
 		ParticleHandle.SetGeometry(BoxGeom);
 		ParticleHandle.SetShapeSimCollisionEnabled(0, true);
 		ParticleHandle.SetShapeQueryCollisionEnabled(0, false);
-		ParticleHandle.SetShapeSimData(0, SimFilterData);
+		ParticleHandle.SetShapeFilterData(0, ShapeFilterData);
 		ParticleHandle.SetGravityEnabled(bGravityEnabled);
 		ParticleHandle.SetObjectState(EObjectStateType::Dynamic, false, true);
 #if CHAOS_DEBUG_NAME

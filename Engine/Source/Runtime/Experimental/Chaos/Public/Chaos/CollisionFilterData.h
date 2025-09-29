@@ -128,6 +128,8 @@ namespace Chaos::Filter
 		CHAOS_API uint64 GetQueryOverlapChannels() const;
 		CHAOS_API uint64 GetSimBlockChannels() const;
 
+		UE_INTERNAL uint32 GetLegacyWord3() const;
+
 	private:
 		friend class FShapeFilterBuilder;
 		friend FQueryFilterData;
@@ -223,6 +225,7 @@ namespace Chaos::Filter
 		CHAOS_API FShapeFilterBuilder& SetOverlapChannelMask(const uint64 OverlapMask);
 		CHAOS_API FShapeFilterBuilder& SetMaskFilter(const uint8 InMaskFilter);
 		CHAOS_API FShapeFilterBuilder& SetFilterFlags(const EFilterFlags InFilterFlags);
+		CHAOS_API FShapeFilterBuilder& SetFilterFlags(const EFilterFlags InFilterFlags, bool bEnabled);
 
 		CHAOS_API FShapeFilterData Build() const;
 		CHAOS_API static FShapeFilterData BuildBlockAll(const EFilterFlags InFilterFlags = EFilterFlags::None);
@@ -271,6 +274,8 @@ namespace Chaos::Filter
 		CHAOS_API FQueryObjectFilterBuilder& SetObjectTypes(uint64 ObjectTypes);
 		CHAOS_API FQueryObjectFilterBuilder& SetMultiQuery(bool bMultiQuery);
 		CHAOS_API FQueryObjectFilterBuilder& SetMaskFilter(const uint8 InMaskFilter);
+		CHAOS_API FQueryObjectFilterBuilder& SetFilterFlags(const EFilterFlags InFilterFlags);
+		CHAOS_API FQueryObjectFilterBuilder& SetFilterFlags(const EFilterFlags InFilterFlags, bool bEnabled);
 
 		CHAOS_API FQueryFilterData Build() const;
 		CHAOS_API static FQueryFilterData BuildBlockAll();
@@ -291,6 +296,7 @@ namespace Chaos::Filter
 		CHAOS_API FQueryTraceFilterBuilder& SetOverlapChannelMask(const uint64 OverlapChannelMask);
 		CHAOS_API FQueryTraceFilterBuilder& SetMaskFilter(const uint8 InMaskFilter);
 		CHAOS_API FQueryTraceFilterBuilder& SetFilterFlags(const EFilterFlags InFilterFlags);
+		CHAOS_API FQueryTraceFilterBuilder& SetFilterFlags(const EFilterFlags InFilterFlags, bool bEnabled);
 
 		CHAOS_API FQueryFilterData Build() const;
 		CHAOS_API static FQueryFilterData BuildOverlapAll(const EFilterFlags InFilterFlags = EFilterFlags::None);

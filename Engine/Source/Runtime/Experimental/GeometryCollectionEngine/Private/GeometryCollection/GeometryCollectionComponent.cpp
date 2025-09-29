@@ -4817,13 +4817,19 @@ void UGeometryCollectionComponent::LoadCollisionProfiles()
 			const uint32 ActorID = Owner ? Owner->GetUniqueID() : 0;
 			const uint32 CompID = GetUniqueID();
 
-			Cache.QueryFilter = InitialQueryFilter;
-			Cache.SimFilter = InitialSimFilter;
-			CreateShapeFilterData(Template.ObjectType, BodyInstance.GetMaskFilter(), ActorID, Template.ResponseToChannels, CompID, INDEX_NONE, Cache.QueryFilter, Cache.SimFilter, BodyInstance.bUseCCD, bNotifyCollisions || bNotifyGlobalCollisions, false, false);
-
 			// Maintain parity with the rest of the geometry collection filters.
-			Cache.QueryFilter.Word3 |= (EPDF_SimpleCollision | EPDF_ComplexCollision);
-			Cache.SimFilter.Word3 |= (EPDF_SimpleCollision | EPDF_ComplexCollision);
+			FPhysicsFilterBuilder FilterBuilder;
+			FilterBuilder.SetOwnerID(ActorID);
+			FilterBuilder.SetComponentID(CompID);
+			FilterBuilder.SetCollisionChannelIndex(Template.ObjectType);
+			FilterBuilder.SetMaskFilter(BodyInstance.GetMaskFilter());
+			FilterBuilder.SetResponses(Template.ResponseToChannels);
+			FilterBuilder.SetFlags(Chaos::EFilterFlags::SimpleCollision | Chaos::EFilterFlags::ComplexCollision, true);
+			FilterBuilder.SetFlags(Chaos::EFilterFlags::CCD, BodyInstance.bUseCCD);
+			FilterBuilder.SetFlags(Chaos::EFilterFlags::ContactNotify, bNotifyCollisions || bNotifyGlobalCollisions);
+
+			const Chaos::Filter::FCombinedShapeFilterData CombinedFilter(FilterBuilder.BuildShapeFilterData(), FilterBuilder.BuildInstanceData());
+			Chaos::Filter::FShapeFilterBuilder::GetLegacyShapeFilter(CombinedFilter, Cache.QueryFilter, Cache.SimFilter);
 		
 			Cache.bQueryEnabled = CollisionEnabledHasQuery(Template.CollisionEnabled);
 			Cache.bSimEnabled = CollisionEnabledHasPhysics(Template.CollisionEnabled);

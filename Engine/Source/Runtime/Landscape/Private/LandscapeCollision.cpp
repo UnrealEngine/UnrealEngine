@@ -401,16 +401,22 @@ void ULandscapeHeightfieldCollisionComponent::OnCreatePhysicsState()
 				TUniquePtr<Chaos::FPerShapeData> NewShape = Chaos::FShapeInstanceProxy::Make(ShapeArray.Num(), ChaosHeightFieldFromCooked);
 
 				// Setup filtering
-				FCollisionFilterData QueryFilterData, SimFilterData;
-				CreateShapeFilterData(static_cast<uint8>(GetCollisionObjectType()), FMaskFilter(0), GetOwner()->GetUniqueID(), GetCollisionResponseToChannels(),
-					GetUniqueID(), 0, QueryFilterData, SimFilterData, true, false, true);
+				FPhysicsFilterBuilder Builder;
+				Builder.SetOwnerID(GetOwner()->GetUniqueID());
+				Builder.SetComponentID(GetUniqueID());
+				Builder.SetCollisionChannelIndex(GetCollisionObjectType());
+				Builder.SetResponses(GetCollisionResponseToChannels());
+				// If we don't create separate collision for simple, this heightfield is used for both simple and complex.
+				Builder.SetFlags(Chaos::EFilterFlags::SimpleCollision, !bCreateSimpleCollision);
+				Builder.SetFlags(Chaos::EFilterFlags::ComplexCollision, true);
+				Builder.SetFlags(Chaos::EFilterFlags::CCD, true);
+				Builder.SetFlags(Chaos::EFilterFlags::StaticShape, true);
 
-				// Heightfield is used for simple and complex collision
-				QueryFilterData.Word3 |= bCreateSimpleCollision ? EPDF_ComplexCollision : (EPDF_SimpleCollision | EPDF_ComplexCollision);
-				SimFilterData.Word3 |= bCreateSimpleCollision ? EPDF_ComplexCollision : (EPDF_SimpleCollision | EPDF_ComplexCollision);
+				const Chaos::Filter::FShapeFilterData ShapeFilterData = Builder.BuildShapeFilterData();
+				const Chaos::Filter::FInstanceData FilterInstanceData = Builder.BuildInstanceData();
 
-				NewShape->SetQueryData(QueryFilterData);
-				NewShape->SetSimData(SimFilterData);
+				NewShape->SetFilterInstanceData(FilterInstanceData);
+				NewShape->SetShapeFilterData(ShapeFilterData);
 				NewShape->SetMaterials(HeightfieldRef->UsedChaosMaterials);
 
 				Geoms.Emplace(MoveTemp(ChaosHeightFieldFromCooked));
@@ -426,13 +432,12 @@ void ULandscapeHeightfieldCollisionComponent::OnCreatePhysicsState()
 
 					TUniquePtr<Chaos::FPerShapeData> NewSimpleShape = Chaos::FShapeInstanceProxy::Make(ShapeArray.Num(), ChaosSimpleHeightFieldFromCooked);
 
-					FCollisionFilterData QueryFilterDataSimple = QueryFilterData;
-					FCollisionFilterData SimFilterDataSimple = SimFilterData;
-					QueryFilterDataSimple.Word3 = (QueryFilterDataSimple.Word3 & ~EPDF_ComplexCollision) | EPDF_SimpleCollision;
-					SimFilterDataSimple.Word3 = (SimFilterDataSimple.Word3 & ~EPDF_ComplexCollision) | EPDF_SimpleCollision;
+					Builder.SetFlags(Chaos::EFilterFlags::ComplexCollision, false);
+					Builder.SetFlags(Chaos::EFilterFlags::SimpleCollision, true);
+					const Chaos::Filter::FShapeFilterData ShapeFilterDataSimple = Builder.BuildShapeFilterData();
 
-					NewSimpleShape->SetQueryData(QueryFilterDataSimple);
-					NewSimpleShape->SetSimData(SimFilterDataSimple);
+					NewSimpleShape->SetFilterInstanceData(FilterInstanceData);
+					NewSimpleShape->SetShapeFilterData(Builder.BuildShapeFilterData());
 					NewSimpleShape->SetMaterials(HeightfieldRef->UsedChaosMaterials);
 
 					Geoms.Emplace(MoveTemp(ChaosSimpleHeightFieldFromCooked));
@@ -452,13 +457,17 @@ void ULandscapeHeightfieldCollisionComponent::OnCreatePhysicsState()
 					FCollisionResponseContainer CollisionResponse;
 					CollisionResponse.SetAllChannels(ECollisionResponse::ECR_Ignore);
 					CollisionResponse.SetResponse(ECollisionChannel::ECC_Visibility, ECR_Block);
-					FCollisionFilterData QueryFilterDataEd, SimFilterDataEd;
-					CreateShapeFilterData(ECollisionChannel::ECC_Visibility, FMaskFilter(0), GetOwner()->GetUniqueID(), CollisionResponse, GetUniqueID(), 0, QueryFilterDataEd, SimFilterDataEd, true, false, true);
 
-					QueryFilterDataEd.Word3 |= (EPDF_SimpleCollision | EPDF_ComplexCollision);
+					FPhysicsFilterBuilder EdBuilder;
+					EdBuilder.SetCollisionChannelIndex(ECollisionChannel::ECC_Visibility);
+					EdBuilder.SetResponses(CollisionResponse);
+					EdBuilder.SetFlags(Chaos::EFilterFlags::SimpleCollision | Chaos::EFilterFlags::ComplexCollision, true);
+					EdBuilder.SetFlags(Chaos::EFilterFlags::CCD, true);
+					EdBuilder.SetFlags(Chaos::EFilterFlags::StaticShape, true);
+					const Chaos::Filter::FShapeFilterData ShapeFilterDataEd = EdBuilder.BuildShapeFilterData();
 
-					NewEditorShape->SetQueryData(QueryFilterDataEd);
-					NewEditorShape->SetSimData(SimFilterDataEd);
+					NewEditorShape->SetShapeFilterData(ShapeFilterDataEd);
+					NewEditorShape->SetFilterInstanceData(FilterInstanceData);
 					NewEditorShape->SetMaterials(HeightfieldRef->UsedChaosMaterials);
 
 					Geoms.Emplace(MoveTemp(ChaosEditorHeightFieldFromCooked));

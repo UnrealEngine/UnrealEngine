@@ -73,46 +73,26 @@ int32 FSpatialReadinessSimCallback::AddUnreadyVolume_GT(const FBox& Bounds, cons
 		return INDEX_NONE;
 	}
 	FRigidBodyHandle_External& ParticleHandle = ParticleProxy->GetGameThreadAPI();
-
-	// Create collision response container
-	FCollisionResponseContainer CollisionResponse;
-	// We want this to block everything that simulates, even if it isn't in the ECC_PhysicsBody channel.
-	// Since bodies can be in any channel they want, we have to block all channels.
-	CollisionResponse.SetAllChannels(ECollisionResponse::ECR_Block);
-
+	
 	// Create collision filter data for the particle
-	FCollisionFilterData QueryFilterData, SimFilterData;
-	CreateShapeFilterData(
-		/* MyChannel */            static_cast<uint8>(ECollisionChannel::ECC_WorldDynamic),
-		/* MaskFilter */           FMaskFilter(0),
-		/* SourceObjectID */       0,
-		/* ResponseToChannels */   CollisionResponse,
-		/* ComponentID */          0,
-		/* BodyIndex */            0,
-		/* OutQueryData */         QueryFilterData,
-		/* OutSimData */           SimFilterData,
-		/* bEnableCCD */           true,
-		/* bEnableContactNotify */ false,
-		/* bStaticShape */         true);
-
 	// Notes of query filter data:
-	// * We want to block all channels in sim but overlap all channels query.
-	// * By default CreateShapeFilterData uses CollisionResponse for both
-	// * Word1 is blocking data, and Word2 is overlap data.
-	// * So we OR query Word1 into Word2 so that we block overlaps and clear
-	//   Word1 so that we don't block any queries.
-	QueryFilterData.Word2 |= QueryFilterData.Word1;
-	QueryFilterData.Word1 = 0;
-	QueryFilterData.Word3 |= EPDF_SimpleCollision | EPDF_ComplexCollision;
-	SimFilterData.Word3 = QueryFilterData.Word3;
+	// * We want to block all channels in sim but overlap all channels in query.
+	Chaos::Filter::FShapeFilterBuilder FilterBuilder;
+	FilterBuilder.SetCollisionChannelIndex(ECollisionChannel::ECC_WorldDynamic);
+	FilterBuilder.SetOverlapChannelMask(TNumericLimits<uint64>::Max());
+	FilterBuilder.SetBlockChannelMasks(TNumericLimits<uint64>::Max(), 0);
+	FilterBuilder.SetFilterFlags(Chaos::EFilterFlags::SimpleCollision);
+	FilterBuilder.SetFilterFlags(Chaos::EFilterFlags::ComplexCollision);
+	FilterBuilder.SetFilterFlags(Chaos::EFilterFlags::CCD);
+	FilterBuilder.SetFilterFlags(Chaos::EFilterFlags::StaticShape);
+	const Chaos::Filter::FShapeFilterData ShapeFilterData = FilterBuilder.Build();
 
 	// Make the geometry
 	ParticleHandle.SetGeometry(BoxGeom);
 	ParticleHandle.SetShapeSimCollisionEnabled(0, true);
 	ParticleHandle.SetShapeQueryCollisionEnabled(0, true);
-	ParticleHandle.SetShapeSimData(0, SimFilterData);
+	ParticleHandle.SetShapeFilterData(0, ShapeFilterData);
 	ParticleHandle.ShapesArray()[0]->SetIsProbe(true);
-	ParticleHandle.ShapesArray()[0]->SetQueryData(QueryFilterData);
 #if CHAOS_DEBUG_NAME
 	ParticleHandle.SetDebugName(MakeShared<FString>(FString::Printf(TEXT("UnreadyVolume: %s"), *Description)));
 #endif
