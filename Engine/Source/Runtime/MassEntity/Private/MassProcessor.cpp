@@ -605,6 +605,7 @@ void UMassCompositeProcessor::UpdateProcessorsCollection(TArrayView<FMassProcess
 
 	const UWorld* World = GetWorld();
 	const UMassEntitySettings* Settings = GetDefault<UMassEntitySettings>();
+	check(Settings);
 
 	const EProcessorExecutionFlags WorldExecutionFlags = UE::Mass::Utils::DetermineProcessorExecutionFlags(World, InWorldExecutionFlags);
 	const FMassProcessingPhaseConfig& PhaseConfig = Settings->GetProcessingPhaseConfig(ProcessingPhase);

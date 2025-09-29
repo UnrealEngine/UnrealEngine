@@ -90,6 +90,7 @@ UMassEntityEditorSubsystem::~UMassEntityEditorSubsystem()
 void UMassEntityEditorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	UMassEntitySettings* Settings = GetMutableDefault<UMassEntitySettings>();
+	check(Settings);
 	if (Settings->IsInitialized2())
 	{
 		InitializeMassInternals();
@@ -127,6 +128,7 @@ void UMassEntityEditorSubsystem::InitializeMassInternals()
 
 	// set up ProcessingPhasesConfig
 	UMassEntitySettings* Settings = GetMutableDefault<UMassEntitySettings>();
+	check(Settings);
 	TConstArrayView<FMassProcessingPhaseConfig> MainPhasesConfig = Settings->GetProcessingPhasesConfig();
 	for (int PhaseIndex = 0; PhaseIndex < (int)EMassProcessingPhase::MAX; ++PhaseIndex)
 	{
@@ -151,6 +153,7 @@ void UMassEntityEditorSubsystem::StopAndCleanUp()
 	if (OnSettingsInitializedHandle.IsValid())
 	{
 		UMassEntitySettings* Settings = GetMutableDefault<UMassEntitySettings>();
+		check(Settings);
 		Settings->GetOnInitialized().Remove(OnSettingsInitializedHandle);
 	}
 }

@@ -11,7 +11,7 @@
 #include "MassEntitySettings.generated.h"
 
 #define GET_MASS_CONFIG_VALUE(a) \
-	UE_DEPRECATED_MACRO(5.8, "Use GetDefault<UMassEntitySettings>(*) directly.") \
+	UE_DEPRECATED_MACRO(5.8, "Use GetDefault<UMassEntitySettings>() (or GetMutableDefault) directly.") \
 	(GetMutableDefault<UMassEntitySettings>()->a)
 
 /**
@@ -60,8 +60,8 @@ public:
 
 protected:
 #if WITH_EDITOR
-	MASSENTITY_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
-	MASSENTITY_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	MASSENTITY_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	MASSENTITY_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
 
 	MASSENTITY_API virtual void PostInitProperties() override;
