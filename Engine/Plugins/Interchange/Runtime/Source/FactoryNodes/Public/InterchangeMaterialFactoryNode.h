@@ -328,9 +328,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialInstanceFactory")
 	INTERCHANGEFACTORYNODES_API bool SetCustomParent(const FString& AttributeValue);
 
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialInstanceFactory")
+	INTERCHANGEFACTORYNODES_API bool GetCustomBlendMode(TEnumAsByte<EBlendMode>& AttributeValue) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | MaterialInstanceFactory")
+	INTERCHANGEFACTORYNODES_API bool SetCustomBlendMode(TEnumAsByte<EBlendMode> AttributeValue, bool bAddApplyDelegate = true);
+
 private:
-	const UE::Interchange::FAttributeKey Macro_CustomInstanceClassNameKey = UE::Interchange::FAttributeKey(TEXT("InstanceClassName"));
-	const UE::Interchange::FAttributeKey Macro_CustomParentKey = UE::Interchange::FAttributeKey(TEXT("Parent"));
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(InstanceClassName)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(Parent)
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(BlendMode)
 
 };
 
