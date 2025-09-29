@@ -2,6 +2,7 @@
 
 #include "InterchangeGenericMeshPipeline.h"
 
+#include "InterchangeAnimationTrackSetNode.h"
 #include "InterchangeGeometryCacheFactoryNode.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangePipelineMeshesUtilities.h"
@@ -20,9 +21,90 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineGeometryCache()
 		return;
 	}
 
+	struct FPayloadInfo
+	{
+		FString SceneNodeUid;
+		FString PayloadKeyId;
+
+		FPayloadInfo(const FString& InSceneNodeUid, const FString& InPayloadKeyId)
+		: SceneNodeUid(InSceneNodeUid)
+		, PayloadKeyId(InPayloadKeyId)
+		{ }
+
+	};
+
+	TArray<FPayloadInfo> AnimPayloads;
+
+	// Retrieve all raw transform animations
+	TArray<UInterchangeAnimationTrackSetNode*> TrackSetNodes;
+	BaseNodeContainer->IterateNodesOfType<UInterchangeAnimationTrackSetNode>([&](const FString& NodeUid, UInterchangeAnimationTrackSetNode* Node)
+	{
+		TrackSetNodes.Add(Node);
+	});
+
+	for (UInterchangeAnimationTrackSetNode* TrackSetNode : TrackSetNodes)
+	{
+		if (!TrackSetNode)
+		{
+			continue;
+		}
+
+		TArray<FString> AnimationTrackUids;
+		TrackSetNode->GetCustomAnimationTrackUids(AnimationTrackUids);
+
+		for (const FString& AnimationTrackUid : AnimationTrackUids)
+		{
+			const UInterchangeTransformAnimationTrackNode* TransformTrackNode = Cast<UInterchangeTransformAnimationTrackNode>(BaseNodeContainer->GetNode(AnimationTrackUid));
+			if (!TransformTrackNode)
+			{
+				continue;
+			}
+
+			FString ActorNodeUid;
+			if (!TransformTrackNode->GetCustomActorDependencyUid(ActorNodeUid))
+			{
+				continue;
+			}
+
+			const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(ActorNodeUid));
+			if (!SceneNode)
+			{
+				continue;
+			}
+
+			FInterchangeAnimationPayLoadKey AnimationPayloadKey;
+			if (TransformTrackNode->GetCustomAnimationPayloadKey(AnimationPayloadKey))
+			{
+				AnimPayloads.Emplace(FPayloadInfo(SceneNode->GetUniqueID(), AnimationPayloadKey.UniqueId));
+			}
+		}
+	}
+
 	// If there's an animated mesh, combine all meshes into a single Geometry Cache
 	TArray<FString> MeshInstanceUids;
 	PipelineMeshesUtilities->GetAllGeometryCacheInstance(MeshInstanceUids);
+
+	if (MeshInstanceUids.Num() == 0)
+	{
+		return;
+	}
+
+	// With animated transforms, static/skeletal meshes can get baked into a geometry cache
+	if (AnimPayloads.Num() > 0)
+	{
+		// The bAutoDetectMeshType setting converts static meshes with animated transforms into skeletal meshes with AnimSequence
+		// For the purpose of geometry cache, both are considered as just meshes
+		TArray<FString> AnimMeshInstanceUids;
+		if (CommonMeshesProperties->bAutoDetectMeshType && CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_None)
+		{
+			PipelineMeshesUtilities->GetAllSkinnedMeshInstance(AnimMeshInstanceUids);
+		}
+		else
+		{
+			PipelineMeshesUtilities->GetAllStaticMeshInstance(AnimMeshInstanceUids);
+		}
+		MeshInstanceUids.Append(AnimMeshInstanceUids);
+	}
 
 	TSet<FString> VisitedMeshAssetUids;
 
@@ -72,6 +154,11 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineGeometryCache()
 
 	UInterchangeGeometryCacheFactoryNode* GeometryCacheFactoryNode = CreateGeometryCacheFactoryNode(MeshUids);
 	GeometryCacheFactoryNodes.Add(GeometryCacheFactoryNode);
+
+	for (const FPayloadInfo& PayloadInfo : AnimPayloads)
+	{
+		GeometryCacheFactoryNode->SetAnimationPayloadKeyForSceneNodeUid(PayloadInfo.SceneNodeUid, PayloadInfo.PayloadKeyId);
+	}
 }
 
 UInterchangeGeometryCacheFactoryNode* UInterchangeGenericMeshPipeline::CreateGeometryCacheFactoryNode(const TArray<FString>& MeshUids)

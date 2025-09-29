@@ -2,6 +2,7 @@
 
 #include "Mesh/InterchangeGeometryCacheFactory.h"
 
+#include "Animation/InterchangeAnimationPayloadInterface.h"
 #include "Async/ParallelFor.h"
 #include "GeometryCache.h"
 #include "GeometryCacheCodecV1.h"
@@ -81,6 +82,55 @@ UClass* UInterchangeGeometryCacheFactory::GetFactoryClass() const
 	return UGeometryCache::StaticClass();
 }
 
+void UInterchangeGeometryCacheFactory::CreatePayloadTasks(const FImportAssetObjectParams& Arguments, bool bAsync, TArray<TSharedPtr<UE::Interchange::FInterchangeTaskBase>>& PayloadTasks)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeGeometryCacheFactory::CreatePayloadTasks);
+
+	const IInterchangeAnimationPayloadInterface* AnimSequenceTranslatorPayloadInterface = Cast<IInterchangeAnimationPayloadInterface>(Arguments.Translator);
+	if (!AnimSequenceTranslatorPayloadInterface)
+	{
+		return;
+	}
+
+	const UInterchangeGeometryCacheFactoryNode* GeometryCacheFactoryNode = Cast<UInterchangeGeometryCacheFactoryNode>(Arguments.AssetNode);
+	if (!GeometryCacheFactoryNode)
+	{
+		return;
+	}
+
+	TMap<FString, FString> PayloadKeys;
+	GeometryCacheFactoryNode->GetSceneNodeAnimationPayloadKeys(PayloadKeys);
+	TransformAnimationPayloadResults.Reserve(PayloadKeys.Num());
+
+	// Create one payload task per query
+	for (const TPair<FString, FString>& SceneNodeUidAndPayloadKey : PayloadKeys)
+	{
+		const FString& SceneNodeUid = SceneNodeUidAndPayloadKey.Key;
+
+		// Force the payload key type to TRANSFORM since we need transforms, not curves
+		FInterchangeAnimationPayLoadKey PayloadKey(SceneNodeUidAndPayloadKey.Value, EInterchangeAnimationPayLoadType::GEOMETRY_CACHE_TRANSFORM);
+		UE::Interchange::FAnimationPayloadQuery AnimationPayloadQuery(SceneNodeUid, PayloadKey);
+
+		// Allocate the results so we do not need any mutex in the callback
+		TransformAnimationPayloadResults.Add(SceneNodeUid, UE::Interchange::FAnimationPayloadData(SceneNodeUid, PayloadKey));
+
+		TArray<UE::Interchange::FAnimationPayloadQuery> SingleQuery{AnimationPayloadQuery};
+		TSharedPtr<UE::Interchange::FInterchangeTaskLambda, ESPMode::ThreadSafe> GetAnimationPayloadTask = MakeShared<UE::Interchange::FInterchangeTaskLambda, ESPMode::ThreadSafe>(
+			bAsync ? UE::Interchange::EInterchangeTaskThread::AsyncThread : UE::Interchange::EInterchangeTaskThread::GameThread,
+			[SingleQuery, &TransformAnimationPayloadResults = TransformAnimationPayloadResults, AnimSequenceTranslatorPayloadInterface]()
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeGeometryCacheFactory::GetAnimationPayloadSingleQuery);
+
+				TArray<UE::Interchange::FAnimationPayloadData> AnimationPayloads = AnimSequenceTranslatorPayloadInterface->GetAnimationPayloadData(SingleQuery);
+				for (const UE::Interchange::FAnimationPayloadData& PayloadData : AnimationPayloads)
+				{
+					TransformAnimationPayloadResults[PayloadData.SceneNodeUniqueID] = PayloadData;
+				}
+			});
+		PayloadTasks.Add(GetAnimationPayloadTask);
+	}
+}
+
 UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::BeginImportAsset_GameThread(const FImportAssetObjectParams& Arguments)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeGeometryCacheFactory::BeginImportAsset_GameThread);
@@ -155,11 +205,74 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::Be
 		CommonPipelineDataFactoryNode->GetCustomGlobalOffsetTransform(GlobalOffsetTransform);
 	}
 
+	// Helper class to get the transform for a mesh at a given frame number
+	// The animated transforms from the payloads are local so they must be
+	// composed together from leaf to root to get the world transform
+	class FAnimatedTransformStack
+	{
+	public:
+		FAnimatedTransformStack() = default;
+
+		FAnimatedTransformStack(const FTransform& InDefaultTransform)
+		: DefaultTransform(InDefaultTransform)
+		{
+		}
+
+		FTransform GetTransform(int32 FrameNumber) const
+		{
+			if (TransformStack.Num() == 0)
+			{
+				return DefaultTransform;
+			}
+			else
+			{
+				FTransform ComposedTransform;
+				for (int32 Index = 0; Index < TransformStack.Num(); ++Index)
+				{
+					int32 NormalizedFrameIndex = FrameNumber - FrameIndexOffsets[Index];
+					const TArray<FTransform>& CurrentTransforms = *TransformStack[Index];
+					if (CurrentTransforms.IsValidIndex(NormalizedFrameIndex))
+					{
+						ComposedTransform *= CurrentTransforms[NormalizedFrameIndex];
+					}
+					else
+					{
+						ComposedTransform *= NormalizedFrameIndex >= CurrentTransforms.Num() ? CurrentTransforms.Last() : CurrentTransforms[0];
+					}
+				}
+				return ComposedTransform;
+			}
+		}
+
+		// Add static transform
+		void AddTransform(const FTransform& InTransform)
+		{
+			// Create a transform array with a single transform that it owns to free on destruction
+			TUniquePtr<TArray<FTransform>>& Transform = OwnedTransforms.Emplace_GetRef(MakeUnique<TArray<FTransform>>(TArray<FTransform>({InTransform})));
+			TransformStack.Add(Transform.Get());
+			FrameIndexOffsets.Add(0);
+		}
+
+		// Add animated transform
+		void AddTransform(const TArray<FTransform>& InTransforms, int32 IndexOffset)
+		{
+			// Keep a reference to an array of transforms
+			TransformStack.Add(&InTransforms);
+			FrameIndexOffsets.Add(IndexOffset);
+		}
+
+	private:
+		TArray<const TArray<FTransform>*> TransformStack;
+		TArray<int32> FrameIndexOffsets;
+		TArray<TUniquePtr<TArray<FTransform>>> OwnedTransforms;
+		FTransform DefaultTransform;
+	};
+
 	struct FNodeInfo
 	{
 		FString Uid;
-		const UInterchangeGeometryCacheNode* Node = nullptr;
-		FTransform GlobalTransform;
+		const UInterchangeMeshNode* Node = nullptr;
+		FAnimatedTransformStack TransformStack;
 		double FrameRate = 24.0;
 		bool bConstantTopology = true;
 	};
@@ -179,13 +292,22 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::Be
 		FTransform GlobalMeshTransform;
 		const UInterchangeBaseNode* Node = Arguments.NodeContainer->GetNode(MeshUid);
 		const UInterchangeGeometryCacheNode* GeometryCacheNode = Cast<const UInterchangeGeometryCacheNode>(Node);
+		const UInterchangeMeshNode* MeshNode = nullptr;
+		const UInterchangeSceneNode* SceneNode = nullptr;
 		if (GeometryCacheNode == nullptr)
 		{
 			// MeshUid must refer to a scene node
-			const UInterchangeSceneNode* SceneNode = Cast<const UInterchangeSceneNode>(Node);
+			SceneNode = Cast<const UInterchangeSceneNode>(Node);
 			if (!ensure(SceneNode))
 			{
 				UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid mesh reference when importing GeometryCache asset %s."), *AssetName);
+				continue;
+			}
+
+			// Ignore invisible meshes
+			bool bVisible = true;
+			if (SceneNode->GetCustomActorVisibility(bVisible) && !bVisible)
+			{
 				continue;
 			}
 
@@ -204,6 +326,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::Be
 			FString MeshDependencyUid;
 			SceneNode->GetCustomAssetInstanceUid(MeshDependencyUid);
 			GeometryCacheNode = Cast<UInterchangeGeometryCacheNode>(Arguments.NodeContainer->GetNode(MeshDependencyUid));
+			MeshNode = Cast<UInterchangeMeshNode>(Arguments.NodeContainer->GetNode(MeshDependencyUid));
 		}
 		else
 		{
@@ -211,30 +334,56 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::Be
 			GlobalMeshTransform = GlobalOffsetTransform;
 		}
 
-		if (!ensure(GeometryCacheNode))
+		if (!ensure(GeometryCacheNode || MeshNode))
 		{
 			UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid mesh reference when importing GeometryCache asset %s."), *AssetName);
 			continue;
 		}
 
+		// Build the transform stack for the mesh
+		// The global mesh transform will be used as the default if there's no animated transforms
+		FAnimatedTransformStack TransformStack(GlobalMeshTransform);
+		if (TransformAnimationPayloadResults.Num() > 0)
+		{
+			// Add the local transform to the stack from leaf to root
+			const UInterchangeSceneNode* LoopNode = SceneNode;
+			while (LoopNode)
+			{
+				// Use the animated transforms associated with the scene node, otherwise use its local transform
+				UE::Interchange::FAnimationPayloadData* Payload = TransformAnimationPayloadResults.Find(LoopNode->GetUniqueID());
+				if (Payload)
+				{
+					TransformStack.AddTransform(Payload->Transforms, Payload->RangeStartTime);
+				}
+				else if (FTransform LocalTransform; LoopNode->GetCustomLocalTransform(LocalTransform))
+				{
+					TransformStack.AddTransform(LocalTransform);
+				}
+				LoopNode = Cast<UInterchangeSceneNode>(Arguments.NodeContainer->GetNode(LoopNode->GetParentUid()));
+			}
+		}
+
 		// Cache the node info for the validated node
 		FNodeInfo& NodeInfo = ValidatedNodes.Emplace_GetRef();
 		NodeInfo.Uid = MeshUid;
-		NodeInfo.Node = GeometryCacheNode;
-		NodeInfo.GlobalTransform = GlobalMeshTransform;
+		NodeInfo.Node = MeshNode;
+		NodeInfo.TransformStack = MoveTemp(TransformStack);
 
-		GeometryCacheNode->GetCustomHasConstantTopology(NodeInfo.bConstantTopology);
-		bGloballyConstantTopology &= NodeInfo.bConstantTopology;
+		if (GeometryCacheNode)
+		{
+			GeometryCacheNode->GetCustomHasConstantTopology(NodeInfo.bConstantTopology);
+			bGloballyConstantTopology &= NodeInfo.bConstantTopology;
 
-		int32 MeshFrameStart = 0;
-		GeometryCacheNode->GetCustomStartFrame(MeshFrameStart);
-		FrameStart = FMath::Max(FrameStart, MeshFrameStart);
+			int32 MeshFrameStart = 0;
+			GeometryCacheNode->GetCustomStartFrame(MeshFrameStart);
+			FrameStart = FMath::Max(FrameStart, MeshFrameStart);
 
-		int32 MeshFrameEnd = 0;
-		GeometryCacheNode->GetCustomEndFrame(MeshFrameEnd);
-		FrameEnd = FMath::Min(FrameEnd, MeshFrameEnd);
+			int32 MeshFrameEnd = 0;
+			GeometryCacheNode->GetCustomEndFrame(MeshFrameEnd);
+			FrameEnd = FMath::Min(FrameEnd, MeshFrameEnd);
 
-		GeometryCacheNode->GetCustomFrameRate(NodeInfo.FrameRate);
+			GeometryCacheNode->GetCustomFrameRate(NodeInfo.FrameRate);
+		}
 	}
 
 	// Apply the time range overrides if enabled
@@ -358,7 +507,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::Be
 	FScopedSlowTask SlowTask(static_cast<float>(FrameEnd - FrameStart), FText::FromString(Title));
 	SlowTask.MakeDialog(true);
 
-	const int32 MaxWorkerThreads = FTaskGraphInterface::Get().GetNumWorkerThreads();
+	const int32 MaxWorkerThreads = FApp::ShouldUseThreadingForPerformance() ? FTaskGraphInterface::Get().GetNumWorkerThreads() : 1;
 	const int32 NumFrameThreads = FMath::Clamp(MaxWorkerThreads, 1, GGeometryCacheParallelFrameReads);
 
 	// The GeometryCache data is processed in the game thread since the payloads are queried in
@@ -377,9 +526,9 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::Be
 			TArray<FMeshDescription> MeshDescriptions;
 			for (const FNodeInfo& NodeInfo : ValidatedNodes)
 			{
-				const UInterchangeGeometryCacheNode* GeometryCacheNode = NodeInfo.Node;
+				const UInterchangeMeshNode* MeshNode = NodeInfo.Node;
 
-				TOptional<FInterchangeMeshPayLoadKey> OptionalPayLoadKey = GeometryCacheNode->GetPayLoadKey();
+				TOptional<FInterchangeMeshPayLoadKey> OptionalPayLoadKey = MeshNode->GetPayLoadKey();
 				if (!ensure(OptionalPayLoadKey.IsSet()))
 				{
 					MeshDescriptions.Add({});
@@ -388,8 +537,11 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::Be
 				}
 
 				FInterchangeMeshPayLoadKey PayLoadKey(OptionalPayLoadKey->UniqueId, FrameIndex);
-				PayloadAttributes.RegisterAttribute(UE::Interchange::FAttributeKey{ UE::Interchange::MeshPayload::Attributes::MeshGlobalTransform }, NodeInfo.GlobalTransform);
-				TOptional<UE::Interchange::FMeshPayloadData> PayloadData = MeshTranslatorPayloadInterface->GetMeshPayloadData(PayLoadKey, PayloadAttributes);
+
+				// Use a copy of the payload attributes since the transform will vary for each mesh and frame
+				UE::Interchange::FAttributeStorage PayloadAttributesCopy(PayloadAttributes);
+				PayloadAttributesCopy.RegisterAttribute(UE::Interchange::FAttributeKey{ UE::Interchange::MeshPayload::Attributes::MeshGlobalTransform }, NodeInfo.TransformStack.GetTransform(FrameIndex));
+				TOptional<UE::Interchange::FMeshPayloadData> PayloadData = MeshTranslatorPayloadInterface->GetMeshPayloadData(PayLoadKey, PayloadAttributesCopy);
 
 				if (PayloadData.IsSet() && !PayloadData->MeshDescription.IsEmpty())
 				{
