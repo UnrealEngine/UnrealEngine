@@ -147,7 +147,7 @@ public:
 	// Implement FD3D12ShaderResourceRenameListener interface
 	virtual void ResourceRenamed(FD3D12ContextArray const& Contexts, FD3D12BaseShaderResource* InRenamedResource, FD3D12ResourceLocation* InNewResourceLocation) override;
 
-	void AllocateBufferSRVs(uint32 InGPUIndex);
+	bool AllocateBufferSRVs(uint32 InGPUIndex);
 
 	void RegisterAsRenameListener(uint32 InGPUIndex);
 	void UnregisterAsRenameListener(uint32 InGPUIndex);
