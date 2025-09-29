@@ -47,12 +47,17 @@ bool FAIAssistantConversationReadyExecutorExecuteOnConstructionTest::RunTest(
 	const FString& UnusedParameters)
 {
 	FConversationReadyExecutor ConversationReadyExecutor;
+	(void)TestFalse(
+		TEXT("NotConfigured"),
+		ConversationReadyExecutor.IsAgentEnvironmentConfigured());
+
 	bool bExecuted = false;
 	ConversationReadyExecutor.ExecuteWhenReady([&bExecuted]() -> void { bExecuted = true; });
 	(void)TestFalse(TEXT("Not configured on construction"), bExecuted);
 
 	ConversationReadyExecutor.NotifyAgentEnvironmentConfigured();
 	(void)TestTrue(TEXT("Ready when configured"), bExecuted);
+	(void)TestTrue(TEXT("Configured"), ConversationReadyExecutor.IsAgentEnvironmentConfigured());
 	return true;
 }
 
