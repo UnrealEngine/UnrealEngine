@@ -328,8 +328,6 @@ FLandscapeEditLayerReadback::~FLandscapeEditLayerReadback()
 	{
 		GReadbackTaskPool.Free(TaskHandle);
 	}
-
-	ensure(!bLastReadbackWasIntermediate);  // Expecting intermediate render data to always be cleaned up by a regular render.  It shouldn't escape the lifetime of this object.
 }
 
 bool FLandscapeEditLayerReadback::SetHash(uint64 InHash)
@@ -337,16 +335,6 @@ bool FLandscapeEditLayerReadback::SetHash(uint64 InHash)
 	const bool bChanged = InHash != Hash;
 	Hash = InHash;
 	return bChanged;
-}
-
-void FLandscapeEditLayerReadback::SetLastReadbackWasIntermediate(bool bValue)
-{
-	bLastReadbackWasIntermediate = bValue;
-}
-
-bool FLandscapeEditLayerReadback::GetLastReadbackWasIntermediate() const
-{
-	return bLastReadbackWasIntermediate;
 }
 
 void FLandscapeEditLayerReadback::Enqueue(UTexture2D const* InSourceTexture, FReadbackContext&& InReadbackContext)

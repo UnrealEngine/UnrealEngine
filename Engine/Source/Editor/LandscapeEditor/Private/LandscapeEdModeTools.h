@@ -543,8 +543,7 @@ public:
 		return (bIsValid && X1 >= CachedX1 && Y1 >= CachedY1 && X2 <= CachedX2 && Y2 <= CachedY2);
 	}
 	
-	using FPrepareRegionForCachingFunction = TFunction<FIntRect(const FIntRect& NewCacheBounds)>;
-	bool GetDataAndCacheWithVisibilityOverride(int32 X1, int32 Y1, int32 X2, int32 Y2, TArray<AccessorType>& OutData, FPrepareRegionForCachingFunction PrepareRegionForCaching, TBitArray<> LayerVisibility, ALandscape* Landscape)
+	bool GetDataAndCacheWithVisibilityOverride(int32 X1, int32 Y1, int32 X2, int32 Y2, TArray<AccessorType>& OutData, TBitArray<> LayerVisibility, ALandscape* Landscape)
 	{
 		// Drop a visual log to indicate the area requested by this data access :
 		VisualizeLandscapeRegion(X1, Y1, X2, Y2, FColor::Blue, TEXT("CacheDataRequest"));
@@ -556,75 +555,58 @@ public:
 			FIntRect NewCacheBounds(bIsValid ? FMath::Min(X1, CachedX1) : X1, bIsValid ? FMath::Min(Y1, CachedY1) : Y1, bIsValid ? FMath::Max(X2, CachedX2) : X2, bIsValid ? FMath::Max(Y2, CachedY2) : Y2);
 
 			// SelectiveRender only supports heightmaps at the moment.
-			if (Landscape->AllowSelectiveRenderEditLayers() && std::is_same<AccessorType, uint16>::value)
+			const bool bIsHeightmap = std::is_same<AccessorType, uint16>::value;
+			check(bIsHeightmap);
+
+			// For now, do the same bounds expansion as OnCacheUpdating.  Align with component boundaries.
+			// Note: FloorToInt32 is "strictly less", not "towards zero".
+			// Note, because of the +1/-1 expansion at a higher level in the callstack, this will pad out an entire component outside the landscape.
+			// CacheDataDirect is currently ignoring this excessive padding and limiting to only 1 row/column extra.
+			// TODO:  simplify when removing IntermediateRender.
+			FIntRect DesiredCacheBounds;
+			DesiredCacheBounds.Min.X = (FMath::FloorToInt((float)NewCacheBounds.Min.X / LandscapeInfo->ComponentSizeQuads)) * LandscapeInfo->ComponentSizeQuads;
+			DesiredCacheBounds.Min.Y = (FMath::FloorToInt((float)NewCacheBounds.Min.Y / LandscapeInfo->ComponentSizeQuads)) * LandscapeInfo->ComponentSizeQuads;
+			DesiredCacheBounds.Max.X = (FMath::CeilToInt((float)NewCacheBounds.Max.X / LandscapeInfo->ComponentSizeQuads)) * LandscapeInfo->ComponentSizeQuads;
+			DesiredCacheBounds.Max.Y = (FMath::CeilToInt((float)NewCacheBounds.Max.Y / LandscapeInfo->ComponentSizeQuads)) * LandscapeInfo->ComponentSizeQuads;
+
+			FIntRect LandscapeExtent;
+			bool bRet = LandscapeInfo->GetLandscapeExtent(LandscapeExtent);
+			ensure(bRet);
+			if (!bRet)
 			{
-				// For now, do the same bounds expansion as OnCacheUpdating.  Align with component boundaries.
-				// Note: FloorToInt32 is "strictly less", not "towards zero".
-				// Note, because of the +1/-1 expansion at a higher level in the callstack, this will pad out an entire component outside the landscape.
-				// CacheDataDirect is currently ignoring this excessive padding and limiting to only 1 row/column extra.
-				// TODO:  simplify when removing IntermediateRender.
-				FIntRect DesiredCacheBounds;
-				DesiredCacheBounds.Min.X = (FMath::FloorToInt((float)NewCacheBounds.Min.X / LandscapeInfo->ComponentSizeQuads)) * LandscapeInfo->ComponentSizeQuads;
-				DesiredCacheBounds.Min.Y = (FMath::FloorToInt((float)NewCacheBounds.Min.Y / LandscapeInfo->ComponentSizeQuads)) * LandscapeInfo->ComponentSizeQuads;
-				DesiredCacheBounds.Max.X = (FMath::CeilToInt((float)NewCacheBounds.Max.X / LandscapeInfo->ComponentSizeQuads)) * LandscapeInfo->ComponentSizeQuads;
-				DesiredCacheBounds.Max.Y = (FMath::CeilToInt((float)NewCacheBounds.Max.Y / LandscapeInfo->ComponentSizeQuads)) * LandscapeInfo->ComponentSizeQuads;
+				// Failure likely means no proxies loaded
+				return false;
+			}
 
-				FIntRect LandscapeExtent;
-				bool bRet = LandscapeInfo->GetLandscapeExtent(LandscapeExtent);
-				ensure(bRet);
-				if (!bRet)
-				{
-					// Failure likely means no proxies loaded
-					return false;
-				}
+			// FLandscapeToolStrokeSmooth::Apply is extending bounds by 1 in all directions, outside landscape bounds, and asserts if the result bounds don't include that.
+			// landscape with 2017 verts/samples, DesiredCacheBounds is (-1,2017).  For now, don't change the return rect here.
+			FIntRect EvaluateRect = DesiredCacheBounds;
 
-				// FLandscapeToolStrokeSmooth::Apply is extending bounds by 1 in all directions, outside landscape bounds, and asserts if the result bounds don't include that.
-				// landscape with 2017 verts/samples, DesiredCacheBounds is (-1,2017).  For now, don't change the return rect here.
-				FIntRect EvaluateRect = DesiredCacheBounds;
-
-				// Limit to the extent of the loaded landscape.  The calling code will ask for data outside the landscape and the old GetData code would generate it to fill in, but that doesn't
-				// appear to have been useful.
-				EvaluateRect.Clip(LandscapeExtent);  
-				EvaluateRect.Max += FInt32Point(1, 1);  // Convert inclusive range to exclusive (half-open).  [a,b)
+			// Limit to the extent of the loaded landscape.  The calling code will ask for data outside the landscape and the old GetData code would generate it to fill in, but that doesn't
+			// appear to have been useful.
+			EvaluateRect.Clip(LandscapeExtent);  
+			EvaluateRect.Max += FInt32Point(1, 1);  // Convert inclusive range to exclusive (half-open).  [a,b)
 
 #if 0
-				UE_LOG(LogLandscapeTools, Warning, TEXT("PartialRender - New ---- (fr%u)  Base [%d, %d]-[%d, %d]  s[%d, %d],   Padded [%d, %d]-[%d, %d] s[%d, %d],   Evaluate [%d, %d]-[%d, %d] s[%d, %d]"), GFrameNumber,
-					NewCacheBounds.Min.X, NewCacheBounds.Min.Y, NewCacheBounds.Max.X, NewCacheBounds.Max.Y, NewCacheBounds.Size().X, NewCacheBounds.Size().Y,
-					DesiredCacheBounds.Min.X, DesiredCacheBounds.Min.Y, DesiredCacheBounds.Max.X, DesiredCacheBounds.Max.Y, DesiredCacheBounds.Size().X, DesiredCacheBounds.Size().Y,
-					EvaluateRect.Min.X, EvaluateRect.Min.Y, EvaluateRect.Max.X, EvaluateRect.Max.Y, EvaluateRect.Size().X, EvaluateRect.Size().Y);
+			UE_LOG(LogLandscapeTools, Warning, TEXT("PartialRender - New ---- (fr%u)  Base [%d, %d]-[%d, %d]  s[%d, %d],   Padded [%d, %d]-[%d, %d] s[%d, %d],   Evaluate [%d, %d]-[%d, %d] s[%d, %d]"), GFrameNumber,
+				NewCacheBounds.Min.X, NewCacheBounds.Min.Y, NewCacheBounds.Max.X, NewCacheBounds.Max.Y, NewCacheBounds.Size().X, NewCacheBounds.Size().Y,
+				DesiredCacheBounds.Min.X, DesiredCacheBounds.Min.Y, DesiredCacheBounds.Max.X, DesiredCacheBounds.Max.Y, DesiredCacheBounds.Size().X, DesiredCacheBounds.Size().Y,
+				EvaluateRect.Min.X, EvaluateRect.Min.Y, EvaluateRect.Max.X, EvaluateRect.Max.Y, EvaluateRect.Size().X, EvaluateRect.Size().Y);
 #endif
 
-				TArray<AccessorType> Results;
-				Results.AddUninitialized(EvaluateRect.Area());
+			TArray<AccessorType> Results;
+			Results.AddUninitialized(EvaluateRect.Area());
 
-				bRet = AccessorClass::GetSelectiveLayerData(Landscape, EvaluateRect, LayerVisibility, Results);
-				ensure(bRet);  // what to do if this fails?
+			bRet = AccessorClass::GetSelectiveLayerData(Landscape, EvaluateRect, LayerVisibility, Results);
+			ensure(bRet);  // what to do if this fails?
 
-				// Convert to exclusive rects
-				FIntRect DesiredCacheBoundsExcl = DesiredCacheBounds;
-				DesiredCacheBoundsExcl.Max += FInt32Point(1, 1);
-				FIntRect LandscapeExtentExcl = LandscapeExtent;
-				LandscapeExtentExcl.Max += FInt32Point(1, 1);
+			// Convert to exclusive rects
+			FIntRect DesiredCacheBoundsExcl = DesiredCacheBounds;
+			DesiredCacheBoundsExcl.Max += FInt32Point(1, 1);
+			FIntRect LandscapeExtentExcl = LandscapeExtent;
+			LandscapeExtentExcl.Max += FInt32Point(1, 1);
 
-				CacheDataDirect(EvaluateRect, DesiredCacheBoundsExcl, LandscapeExtentExcl, Results);
-			}
-			else
-			{
-				// Legacy intermediate render path.
-				// TODO:  remove with IntermediateRender
-				// 
-				// The caller might request a cache region that is actually larger than the data they want to sample for this particular read (e.g. to avoid re-caching when doing expensive samples like layer-collapsing ones) : 
-				NewCacheBounds = PrepareRegionForCaching(NewCacheBounds);
-				check((NewCacheBounds.Min.X <= X1) && (NewCacheBounds.Min.Y <= Y1) && (NewCacheBounds.Max.X >= X2) && (NewCacheBounds.Max.Y >= Y2));
-
-#if 0
-				//TODO:  remove before check in
-				UE_LOG(LogLandscapeTools, Warning, TEXT("PartialRender - Old ---- (fr%u)  Padded [%d, %d]-[%d, %d] s[%d, %d]"), GFrameNumber,
-					NewCacheBounds.Min.X, NewCacheBounds.Min.Y, NewCacheBounds.Max.X, NewCacheBounds.Max.Y, NewCacheBounds.Size().X, NewCacheBounds.Size().Y);
-#endif
-
-				CacheData(NewCacheBounds.Min.X, NewCacheBounds.Min.Y, NewCacheBounds.Max.X, NewCacheBounds.Max.Y);
-			}
+			CacheDataDirect(EvaluateRect, DesiredCacheBoundsExcl, LandscapeExtentExcl, Results);
 		}
 		ensureMsgf(!bIsValid || HasCachedData(X1, Y1, X2, Y2), TEXT("Data failed to cache (X1:%i, Y1:%i, X2:%i, Y2:%i), (CachedX1:%i, CachedY1:%i, CachedX2:%i, CachedY2:%i)"), X1, Y1, X2, Y2, CachedX1, CachedY1, CachedX2, CachedY2);
 		return GetCachedData(X1, Y1, X2, Y2, OutData);
@@ -830,7 +812,6 @@ public:
 		, EditingLayerIndex(MAX_uint8)
 		, bIsInitialized(false)
 		, bCombinedLayerOperation(false)
-		, bVisibilityChanged(false)
 		, bTargetIsHeightmap(InTarget.TargetType == ELandscapeToolTargetType::Heightmap)
 		, CacheUpToEditingLayer(Cache)
 		, CacheBottomLayers(InTarget)
@@ -884,47 +865,15 @@ public:
 				++I;
 			}
 
-			// TODO:  remove with IntermediateRender
-			auto OnCacheUpdating = [&](const FIntRect& NewCacheBounds) -> FIntRect
-			{
-				// This function is triggered when the cache needs expanding. We'll ask for a larger area so that we don't need to re-cache (a GPU-synchronizing operation) every time
-				//  we need an additional row/column. Aligning the cache region on components borders is appropriate since this is what gets rendered. This avoids
-				//  re-caching when we've already sampled a component: 
-				FIntRect DesiredCacheBounds;
-				DesiredCacheBounds.Min.X = (FMath::FloorToInt((float)NewCacheBounds.Min.X / LandscapeInfo->ComponentSizeQuads)) * LandscapeInfo->ComponentSizeQuads;
-				DesiredCacheBounds.Min.Y = (FMath::FloorToInt((float)NewCacheBounds.Min.Y / LandscapeInfo->ComponentSizeQuads)) * LandscapeInfo->ComponentSizeQuads;
-				DesiredCacheBounds.Max.X = (FMath::CeilToInt((float)NewCacheBounds.Max.X / LandscapeInfo->ComponentSizeQuads)) * LandscapeInfo->ComponentSizeQuads;
-				DesiredCacheBounds.Max.Y = (FMath::CeilToInt((float)NewCacheBounds.Max.Y / LandscapeInfo->ComponentSizeQuads)) * LandscapeInfo->ComponentSizeQuads;
-
-				TSet<ULandscapeComponent*> AffectedComponents;
-				LandscapeInfo->GetComponentsInRegion(DesiredCacheBounds.Min.X, DesiredCacheBounds.Min.Y, DesiredCacheBounds.Max.X, DesiredCacheBounds.Max.Y, AffectedComponents);
-
-				SynchronousUpdateComponentVisibilityForHeight(AffectedComponents, NewLayerVisibility);
-
-				if (bVisibilityChanged)
-				{
-					VisibilityChangedComponents.Append(AffectedComponents);
-				}
-
-				return DesiredCacheBounds;
-			};
-
 			// temporarily switch to working on the final runtime data, so we can gather the combined layer data into the caches
 			FGuid PreviousLayerGUID = EditingLayerGuid.GetValue();
 			SetCacheEditingLayer(FGuid());
 
-			CacheUpToEditingLayer.GetDataAndCacheWithVisibilityOverride(X1, Y1, X2, Y2, Data, OnCacheUpdating, NewLayerVisibility, Landscape);
-			// Release Texture Mips that will be Locked by the next SynchronousUpdateComponentVisibilityForHeight
-			// remove Flush with IntermediateRender?  Don't need to release any mapped textures but if there were also pending writes then this has an effect.
-			CacheUpToEditingLayer.DataAccess.Flush();
+			CacheUpToEditingLayer.GetDataAndCacheWithVisibilityOverride(X1, Y1, X2, Y2, Data, NewLayerVisibility, Landscape);
 
 			// Now turn off visibility on the current layer in order to have the data of all bottom layers except the current one
 			NewLayerVisibility[EditingLayerIndex] = false;
-			CacheBottomLayers.GetDataAndCacheWithVisibilityOverride(X1, Y1, X2, Y2, BottomLayersData, OnCacheUpdating, NewLayerVisibility, Landscape);
-			// Do the same here for consistency
-			// remove with IntermediateRender?  CacheBottomLayers never writes back to the landscape, so this one should be safe to remove.  CacheBottomLayers could be
-			// a smaller, simpler class if its only used for GetSelectiveLayerData.
-			CacheBottomLayers.DataAccess.Flush();
+			CacheBottomLayers.GetDataAndCacheWithVisibilityOverride(X1, Y1, X2, Y2, BottomLayersData, NewLayerVisibility, Landscape);
 			
 			SetCacheEditingLayer(PreviousLayerGUID);
 			check(PreviousLayerGUID == CacheUpToEditingLayer.DataAccess.GetEditLayer());
@@ -961,22 +910,10 @@ public:
  				Landscape->GetEditLayerConst(*EditingLayerGuid) ? *(Landscape->GetEditLayerConst(*EditingLayerGuid)->GetName().ToString()) : TEXT("<unknown>"), *EditingLayerGuid->ToString(),
  				Landscape->GetEditLayerConst(CacheAccessorLayerGuid) ? *(Landscape->GetEditLayerConst(CacheAccessorLayerGuid)->GetName().ToString()) : TEXT("<unknown>"), *CacheAccessorLayerGuid.ToString());
 
-			// Restore layers visibility
-			// remove with IntermediateRender.  nothing will change real layer visibility anymore.
-			SetLayersVisibility(BackupLayerVisibility);
-			// Only store data in cache
 			CacheUpToEditingLayer.SetCachedData(X1, Y1, X2, Y2, Data, PaintingRestriction, false);
 			// Effectively write the contribution
 			CacheUpToEditingLayer.DataAccess.SetData(X1, Y1, X2, Y2, DataContribution.GetData(), PaintingRestriction);
 			CacheUpToEditingLayer.DataAccess.Flush();
-			if (bVisibilityChanged)
-			{
-				const bool bUpdateCollision = true;
-				const bool bIntermediateRender = false;
-				SynchronousUpdateHeightmapForComponents(VisibilityChangedComponents, bUpdateCollision, bIntermediateRender);
-				VisibilityChangedComponents.Empty();
-				bVisibilityChanged = false;
-			}
 		}
 		else
 		{
@@ -986,45 +923,6 @@ public:
 	}
 
 private:
-
-	void SynchronousUpdateHeightmapForComponents(const TSet<ULandscapeComponent*>& InComponents, bool bUpdateCollision, bool bIntermediateRender)
-	{
-		for (ULandscapeComponent* Component : InComponents)
-		{
-			const bool bUpdateAll = false; // default value
-			Component->RequestHeightmapUpdate(bUpdateAll, bUpdateCollision);
-		}
-		Landscape->ForceUpdateLayersContent(bIntermediateRender);
-	};
-
-	void SetLayersVisibility(const TBitArray<>& InLayerVisibility)
-	{
-		check(InLayerVisibility.Num() == Landscape->GetEditLayersConst().Num());
-		for (int i = 0; i < InLayerVisibility.Num(); ++i)
-		{
-			if (ULandscapeEditLayerBase* EditLayer = Landscape->GetEditLayer(i))
-			{
-				if (EditLayer->IsVisible() != InLayerVisibility[i])
-				{
-					// Pass bInModify and bInBroadcastDataChange = false here, because we don't want to call Modify on the landscape, we don't actually want to truly change 
-					//  the layer visibility, only temporarily for the purpose of the intermediate render : 
-					EditLayer->SetVisible(InLayerVisibility[i], /*bInModify = */ false, /*bInBroadcastDataChange = */false);
-					bVisibilityChanged = true;
-				}
-			}
-		}
-	};
-
-	// remove with IntermediateRender
-	void SynchronousUpdateComponentVisibilityForHeight(const TSet<ULandscapeComponent*>& InComponents, const TBitArray<>& InLayerVisibility)
-	{
-		SetLayersVisibility(InLayerVisibility);
-        // No need to update collision here as we are only doing a intermediate render to gather heightdata
-        const bool bUpdateCollision = false;
-		const bool bIntermediateRender = true;
-		SynchronousUpdateHeightmapForComponents(InComponents, bUpdateCollision, bIntermediateRender);
-	};
-
 	ULandscapeInfo* LandscapeInfo;
 	ALandscape* Landscape;
 	TOptional<FGuid> EditingLayerGuid;
@@ -1033,9 +931,7 @@ private:
 	TArray<typename ToolTarget::CacheClass::DataType> BottomLayersData;
 	bool bIsInitialized;
 	bool bCombinedLayerOperation;
-	bool bVisibilityChanged;    // remove with IntermediateRender
 	bool bTargetIsHeightmap;
-	TSet<ULandscapeComponent*> VisibilityChangedComponents;  // remove with IntermediateRender.
 
 	typename ToolTarget::CacheClass& CacheUpToEditingLayer;
 	typename ToolTarget::CacheClass CacheBottomLayers;

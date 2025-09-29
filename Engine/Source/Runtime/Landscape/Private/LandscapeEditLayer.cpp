@@ -152,12 +152,6 @@ FName ULandscapeEditLayerBase::GetName() const
 
 void ULandscapeEditLayerBase::SetVisible(bool bInVisible, bool bInModify)
 {
-	SetVisible(bInVisible, bInModify, /*bInBroadcastDataChange = */true);
-}
-
-// deprecate/remove with IntermediateRender
-void ULandscapeEditLayerBase::SetVisible(bool bInVisible, bool bInModify, bool bInBroadcastDataChange)
-{
 	const bool bHasValueChanged = (bInVisible != bVisible);
 	if (bHasValueChanged)
 	{
@@ -169,10 +163,7 @@ void ULandscapeEditLayerBase::SetVisible(bool bInVisible, bool bInModify, bool b
 		bVisible = bInVisible;
 	}
 
-	if (bInBroadcastDataChange)
-	{
-		BroadcastOnLayerDataChanged(GET_MEMBER_NAME_CHECKED(ULandscapeEditLayerBase, bVisible), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged, /*InChangeType = */EPropertyChangeType::ValueSet);
-	}
+	BroadcastOnLayerDataChanged(GET_MEMBER_NAME_CHECKED(ULandscapeEditLayerBase, bVisible), /*bInUserTriggered = */true, /*bInRequiresLandscapeUpdate =*/ true, bHasValueChanged, /*InChangeType = */EPropertyChangeType::ValueSet);
 }
 
 bool ULandscapeEditLayerBase::IsVisible() const
