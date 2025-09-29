@@ -16,6 +16,13 @@
 
 namespace UE::Audio::Insights
 {
+	enum class ETraceMode : uint8
+	{
+		Monitoring = 0,
+		Recording,
+		None
+	};
+
 	class FRewindDebuggerAudioInsightsRuntime : public IRewindDebuggerRuntimeExtension
 	{
 	public:
@@ -44,7 +51,7 @@ namespace UE::Audio::Insights
 
 		UE_API virtual void AddTraceProvider(TSharedPtr<FTraceProviderBase> TraceProvider) override;
 
-		UE_API virtual void StartTraceAnalysis(const bool bOnlyTraceAudioChannels) override;
+		UE_API virtual void StartTraceAnalysis(const bool bInOnlyTraceAudioChannels, const ETraceMode InTraceMode) override;
 		UE_API virtual bool IsTraceAnalysisActive() const override;
 		UE_API virtual void StopTraceAnalysis() override;
 		UE_API virtual void OnOnlyTraceAudioChannelsStateChanged(const bool bOnlyTraceAudioChannels) override;
@@ -54,6 +61,8 @@ namespace UE::Audio::Insights
 		UE_API virtual void ExecuteConsoleCommand(const FString& InCommandStr) const override;
 
 		UE_API virtual void SaveTraceSnapshot();
+
+		UE_API virtual ETraceMode GetTraceMode() const override;
 
 #if !WITH_EDITOR
 		UE_API virtual void InitializeSessionInfo(const TraceServices::FSessionInfo& SessionInfo) override;
@@ -92,6 +101,8 @@ namespace UE::Audio::Insights
 		TMap<FName, TSharedPtr<FTraceProviderBase>> TraceProviders;
 		TArray<FString> ChannelsToRestore;
 		FRewindDebuggerAudioInsightsRuntime RewindDebugger;
+
+		ETraceMode CurrentTraceMode = ETraceMode::None;
 
 		bool bTraceAnalysisHasStarted = false;
 		bool bAudioTraceChannelsEnabled = false;

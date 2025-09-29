@@ -7,6 +7,7 @@
 namespace UE::Audio::Insights
 {
 	class FTraceProviderBase;
+	enum class ETraceMode : uint8;
 } // namespace UE::Audio::Insights
 
 namespace TraceServices
@@ -19,7 +20,7 @@ class IAudioInsightsTraceModule : public TraceServices::IModule
 public:
 	virtual void AddTraceProvider(TSharedPtr<UE::Audio::Insights::FTraceProviderBase> TraceProvider) = 0;
 
-	virtual void StartTraceAnalysis(const bool bOnlyTraceAudioChannels) = 0;
+	virtual void StartTraceAnalysis(const bool bInOnlyTraceAudioChannels, const UE::Audio::Insights::ETraceMode InTraceMode) = 0;
 	virtual bool IsTraceAnalysisActive() const = 0;
 	virtual void StopTraceAnalysis() = 0;
 	
@@ -30,6 +31,8 @@ public:
 	virtual void ExecuteConsoleCommand(const FString& InCommandStr) const = 0;
 
 	virtual void SaveTraceSnapshot() = 0;
+
+	virtual UE::Audio::Insights::ETraceMode GetTraceMode() const = 0;
 
 #if !WITH_EDITOR
 	virtual void InitializeSessionInfo(const TraceServices::FSessionInfo& SessionInfo) = 0;

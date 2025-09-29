@@ -546,7 +546,7 @@ namespace UE::Audio::Insights
 	FReply FDashboardFactory::ToggleAutoEnableAudioTraces()
 	{
 		IAudioInsightsTraceModule& TraceModule = FAudioInsightsModule::GetChecked().GetTraceModule();
-		TraceModule.StartTraceAnalysis(false);
+		TraceModule.StartTraceAnalysis(false, ETraceMode::Recording);
 
 		return FReply::Handled();
 	}
