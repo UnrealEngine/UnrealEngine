@@ -26,11 +26,13 @@ void FSymbolHelper::GetPathsFromEnvVars(const FLogCategoryAlias& LogCategory, TA
 			FString SymbolPathPart, SymbolPathRemainder(EnvVariable);
 			while (SymbolPathRemainder.Split(TEXT(";"), &SymbolPathPart, &SymbolPathRemainder))
 			{
+				SymbolPathPart.TrimQuotesInline();
 				if (!SymbolPathPart.IsEmpty())
 				{
 					OutList.Emplace(SymbolPathPart);
 				}
 			}
+			SymbolPathRemainder.TrimQuotesInline();
 			if (!SymbolPathRemainder.IsEmpty())
 			{
 				OutList.Emplace(SymbolPathRemainder);
