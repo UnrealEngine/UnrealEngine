@@ -3361,7 +3361,7 @@ void FSlateApplication::ProcessReply( const FWidgetPath& CurrentEventPath, const
 		}
 	}
 
-	if (TheReply.ShouldEndDragDrop())
+	if ((bDisableLastDragOnDragEnter && bStartingDragDrop && SlateUser->IsDragDropping()) || TheReply.ShouldEndDragDrop())
 	{
 		SlateUser->CancelDragDrop();
 	}
@@ -3984,6 +3984,16 @@ bool FSlateApplication::HasTraveledFarEnoughToTriggerDrag(const FPointerEvent& P
 void FSlateApplication::SetDragTriggerDistance( float ScreenPixels )
 {
 	DragTriggerDistance = ScreenPixels;
+}
+
+void FSlateApplication::ToggleDisableLastDragOnDragEnter( bool bInDisableLastDragOnDragEnter )
+{
+	bDisableLastDragOnDragEnter = bInDisableLastDragOnDragEnter;
+}
+
+bool FSlateApplication::IsLastDragOnDragEnterDisabled() const
+{
+	return bDisableLastDragOnDragEnter;
 }
 
 bool FSlateApplication::RegisterInputPreProcessor(TSharedPtr<IInputProcessor> InputProcessor)

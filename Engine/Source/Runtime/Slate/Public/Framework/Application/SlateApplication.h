@@ -1485,6 +1485,9 @@ public:
 
 	/** @return the deadzone size squared for dragging in screen pixels (aka virtual desktop pixels) */
 	SLATE_API float GetDragTriggerDistanceSquared() const;
+	
+	/** @return Whether we disable the last drag on a new drag enter event to prevent double drag conflicts. */
+	SLATE_API bool IsLastDragOnDragEnterDisabled() const;
 
 	/** @return true if the difference between the ScreenSpaceOrigin and the ScreenSpacePosition is larger than the trigger distance for dragging in Slate. */
 	SLATE_API bool HasTraveledFarEnoughToTriggerDrag(const FPointerEvent& PointerEvent, const UE::Slate::FDeprecateVector2DParameter ScreenSpaceOrigin) const;
@@ -1492,6 +1495,9 @@ public:
 
 	/** Set the size of the deadzone for dragging in screen pixels */
 	SLATE_API void SetDragTriggerDistance( float ScreenPixels );
+	
+	/** Toggle disabling last drag on a new drag enter event to prevent double drag conflicts. */
+	SLATE_API void ToggleDisableLastDragOnDragEnter( bool bInDisableLastDragOnDragEnter );
 
 
 	/**
@@ -2169,6 +2175,9 @@ private:
 	
 	/** Are we ticking the SlateApplication. */
 	bool bIsTicking = false;
+	
+	/** Are we disabling the last drag on a new drag enter event to prevent double drag conflicts?  */
+	bool bDisableLastDragOnDragEnter = false;
 
 	/** Platform mouse movement event count. */
 	uint64 PlatformMouseMovementEvents = 0;
