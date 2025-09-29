@@ -86,9 +86,11 @@ void UUIComponentWidgetBlueprintExtension::RenameWidget(const FName& OldVarName,
 
 bool UUIComponentWidgetBlueprintExtension::VerifyContainer(UUserWidget* UserWidget) const
 {
-	const UUIComponentUserWidgetExtension* UserWidgetExtension = UserWidget->GetExtension<UUIComponentUserWidgetExtension>();
+	UUIComponentUserWidgetExtension* UserWidgetExtension = UserWidget->GetExtension<UUIComponentUserWidgetExtension>();
 	if (UserWidgetExtension)
 	{
+		UserWidgetExtension->CleanupComponents();
+		
 		TArray<FUIComponentTarget> Components;
 		ComponentContainer->ForEachComponentTarget([&Components](const FUIComponentTarget& ComponentTarget){
 			Components.Push(ComponentTarget);

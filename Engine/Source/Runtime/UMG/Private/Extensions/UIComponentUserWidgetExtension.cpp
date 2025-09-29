@@ -4,6 +4,7 @@
 
 #include "Blueprint/UserWidget.h"
 #include "CoreMinimal.h"
+#include "Blueprint/WidgetTree.h"
 #include "Components/Widget.h"
 #include "Extensions/UIComponent.h"
 #include "Extensions/UIComponentContainer.h"
@@ -87,6 +88,7 @@ void UUIComponentUserWidgetExtension::InitializeComponents()
 
 void UUIComponentUserWidgetExtension::InitializeInEditor()
 {
+	CleanupComponents();
 	// We simply call the Initialize function as we need the same code to execute in Editor.
 	Initialize();
 }
@@ -130,6 +132,14 @@ void UUIComponentUserWidgetExtension::RemoveComponent(const UClass* ComponentCla
 	}
 }
 
+void UUIComponentUserWidgetExtension::CleanupComponents()
+{
+	const UUserWidget* UserWidget = GetUserWidget();
+	if (UserWidget && UserWidget->WidgetTree && ComponentContainer)
+	{
+		ComponentContainer->CleanupUIComponents(UserWidget->WidgetTree);
+	}
+}
 
 void UUIComponentUserWidgetExtension::MoveComponent(FName OwnerName, const UClass* ComponentClass, const UClass* RelativeToComponentClass, bool bMoveAfter)
 {
