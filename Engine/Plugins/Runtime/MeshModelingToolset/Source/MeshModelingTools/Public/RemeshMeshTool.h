@@ -8,6 +8,7 @@
 #include "MeshOpPreviewHelpers.h"
 #include "CleaningOps/RemeshMeshOp.h"
 #include "Properties/RemeshProperties.h"
+#include "Properties/MeshWeightChannelProperties.h"
 #include "RemeshMeshTool.generated.h"
 
 #define UE_API MESHMODELINGTOOLS_API
@@ -100,33 +101,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = Remeshing, AdvancedDisplay, meta = (EditCondition = "bReprojectConstraints", UIMin = "0", UIMax = "180", ClampMin = "0", ClampMax = "180"))
 	float BoundaryCornerAngleThreshold;
 
-
-	/** Whether to use a vertex weight map layer to control relative mesh density */
-	UPROPERTY(EditAnywhere, Category = WeightMap)
-	bool bUseWeightMap;
-
-	/** Name of the vertex weight map layer that will be used to adjust relative mesh density */
-	UPROPERTY(EditAnywhere, Category = WeightMap, meta = (DisplayName = "Attribute", GetOptions = GetAttributeNames, EditCondition = bUseWeightMap))
-	FString SelectedAttribute;
-
-	UFUNCTION()
-	const TArray<FString>& GetAttributeNames() { return AttributeNames; };
-	TArray<FString> AttributeNames;
-
-	/** Amount to adjust density in regions where the vertex weight map is greater than zero. A positive value here results in a denser mesh, a negative value results in a coarser one */
-	UPROPERTY(EditAnywhere, Category = WeightMap, meta = (EditCondition = bUseWeightMap, UIMin = "-2.0", UIMax = "2.0"))
-	float RelativeDensity = 0.f;
-
-	/**
-	 * Set up the list of available attributes
-	 */
-	void InitializeAttributes(const TArray<FName>& InAttributeNames);
-
-	/**
-	 * If the attribute selection is not valid, use the attribute at index 0 or empty if there are no attributes
-	 */
-	void ValidateSelectedAttribute();
-
 };
 
 
@@ -163,6 +137,9 @@ public:
 
 	UPROPERTY()
 	TObjectPtr<URemeshMeshToolProperties> BasicProperties;
+
+	UPROPERTY()
+	TObjectPtr<UMeshWeightChannelDensityProperties> WeightMapProperties;
 
 	UPROPERTY()
 	TObjectPtr<UMeshStatisticsProperties> MeshStatisticsProperties;

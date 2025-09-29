@@ -32,27 +32,7 @@ using namespace UE::Geometry;
 
 #define LOCTEXT_NAMESPACE "URemeshMeshTool"
 
-/*
- * Tool properties
- */
 
-void URemeshMeshToolProperties::InitializeAttributes(const TArray<FName>& InAttributeNames)
-{
-	AttributeNames.Init(FString(), InAttributeNames.Num());
-	for (int32 AttributeIndex = 0; AttributeIndex < InAttributeNames.Num(); ++AttributeIndex)
-	{
-		AttributeNames[AttributeIndex] = InAttributeNames[AttributeIndex].ToString();
-	}
-}
-
-void URemeshMeshToolProperties::ValidateSelectedAttribute()
-{
-	const int32 FoundIndex = AttributeNames.IndexOfByKey(SelectedAttribute);
-	if (FoundIndex == INDEX_NONE)
-	{
-		SelectedAttribute = (AttributeNames.Num() > 0) ? AttributeNames[0] : TEXT("");
-	}
-}
 
 /*
  * ToolBuilder
@@ -157,28 +137,21 @@ void URemeshMeshTool::Setup()
 	BasicProperties->TargetTriangleCount = FMath::Clamp(OriginalMesh->TriangleCount(), MinInitialTriangles, MaxInitialTriangles);
 	BasicProperties->TargetEdgeLength = FRemeshMeshOp::CalculateTargetEdgeLength(OriginalMesh.Get(), BasicProperties->TargetTriangleCount, InitialMeshArea);
 
-	// Attribute properties
-	BasicProperties->WatchProperty(BasicProperties->SelectedAttribute,
-		[this](const FString& NewName)
-		{
-			BasicProperties->ValidateSelectedAttribute();
-		});
+	WeightMapProperties = NewObject<UMeshWeightChannelDensityProperties>(this);
+	WeightMapProperties->RestoreProperties(this);
+	WeightMapProperties->InitializeAttributes(OriginalMesh.Get());
+	WeightMapProperties->ValidateSelectedAttribute();
 
-	TArray<FName> AttributeNames;
-	if (FDynamicMeshAttributeSet* Attributes = OriginalMesh->Attributes())
-	{
-		const int32 NumLayers = Attributes->NumWeightLayers();
-		AttributeNames.SetNum(NumLayers);
-		for (int32 LayerIdx = 0; LayerIdx < NumLayers; ++LayerIdx)
+	// Attribute properties
+	WeightMapProperties->WatchProperty(WeightMapProperties->SelectedAttribute,
+		[this](const FName& NewName)
 		{
-			AttributeNames[LayerIdx] = Attributes->GetWeightLayer(LayerIdx)->GetName();
-		}
-	}
-	BasicProperties->InitializeAttributes(AttributeNames);
-	BasicProperties->ValidateSelectedAttribute();
+			WeightMapProperties->ValidateSelectedAttribute();
+		});
 
 	// add properties to GUI
 	AddToolPropertySource(BasicProperties);
+	AddToolPropertySource(WeightMapProperties);
 	AddToolPropertySource(MeshStatisticsProperties);
 
 
@@ -215,6 +188,7 @@ void URemeshMeshTool::Setup()
 void URemeshMeshTool::OnShutdown(EToolShutdownType ShutdownType)
 {
 	BasicProperties->SaveProperties(this);
+	WeightMapProperties->SaveProperties(this);
 
 	if (ensure(MeshElementsDisplay->Settings))
 	{
@@ -290,26 +264,13 @@ TUniquePtr<FDynamicMeshOperator> URemeshMeshTool::MakeNewOperator()
 	Op->ProjectionTargetSpatial = nullptr;
 
 
-	if (BasicProperties->bUseWeightMap && OriginalMesh->HasAttributes())
+	if (WeightMapProperties->bUseWeightMap)
 	{
-		int32 WeightMapAttributeLayerIndex = -1;
-		if (const FDynamicMeshAttributeSet* const Attribs = OriginalMesh->Attributes())
-		{
-			for (int32 AttributeIndex = 0; AttributeIndex < Attribs->NumWeightLayers(); ++AttributeIndex)
-			{
-				const FDynamicMeshWeightAttribute* const AttributeLayer = Attribs->GetWeightLayer(AttributeIndex);
-
-				if (AttributeLayer->GetName() == BasicProperties->SelectedAttribute)
-				{
-					WeightMapAttributeLayerIndex = AttributeIndex;
-					break;
-				}
-			}
-		}
+		int32 WeightMapAttributeLayerIndex = WeightMapProperties->GetSelectedWeightAttributeIndex(OriginalMesh.Get());
 
 		if (WeightMapAttributeLayerIndex >= 0)
 		{
-			Op->CustomEdgeLengthScaleF = [WeightMapAttributeLayerIndex, RelativeDensity = BasicProperties->RelativeDensity](const FDynamicMesh3& Mesh, int VertexA, int VertexB) -> double
+			Op->CustomEdgeLengthScaleF = [WeightMapAttributeLayerIndex, RelativeDensity = WeightMapProperties->RelativeDensity](const FDynamicMesh3& Mesh, int VertexA, int VertexB) -> double
 			{
 				if (Mesh.HasAttributes() && Mesh.Attributes()->GetWeightLayer(WeightMapAttributeLayerIndex))
 				{
