@@ -8,6 +8,42 @@
 class UMediaPlayer;
 
 /**
+ * Defines a priority for media players used in media sections.
+ * The priority is derived from the section's information and used for comparing
+ * media players when resolving evaluation conflicts.
+ */
+struct FMovieSceneMediaPlayerPriority
+{
+	/** Primary sort priority (hierarchical) */
+	int32 Priority = 0;
+	/** Secondary sort temporal priority */
+	FFrameNumber SectionStartFrame = FFrameNumber(0);
+
+	bool operator==(const FMovieSceneMediaPlayerPriority& InOther) const
+	{
+		return Priority == InOther.Priority && SectionStartFrame == InOther.SectionStartFrame;
+	}
+
+	bool operator >(const FMovieSceneMediaPlayerPriority& InOther) const
+	{
+		if (Priority != InOther.Priority)
+		{
+			return Priority > InOther.Priority;
+		}
+		return SectionStartFrame > InOther.SectionStartFrame;
+	}
+
+	bool operator <(const FMovieSceneMediaPlayerPriority& InOther) const
+	{
+		if (Priority != InOther.Priority)
+		{
+			return Priority < InOther.Priority;
+		}
+		return SectionStartFrame < InOther.SectionStartFrame;
+	}
+};
+
+/**
  * Keep a temporary store of media players so they can be reused after recompiling a media section.
  * During the track evaluation, the expired templates will be torn down first, then the new templates
  * get initialized.
@@ -48,7 +84,7 @@ public:
 	 * @param InMediaPlayer Media player
 	 * @param InPriority Priority
 	 */
-	void SetMediaPlayerPriority(const UMediaPlayer* InMediaPlayer, int32 InPriority);
+	void SetMediaPlayerPriority(const UMediaPlayer* InMediaPlayer, const FMovieSceneMediaPlayerPriority& InPriority);
 
 	/**
 	 * Retrieve the associated priority for the media player (if it has one).
@@ -57,7 +93,7 @@ public:
 	 * @param InMediaPlayer Media Player 
 	 * @return Associated priority, if found, for this player.
 	 */
-	TOptional<int32> GetMediaPlayerPriority(const UMediaPlayer* InMediaPlayer) const;
+	TOptional<FMovieSceneMediaPlayerPriority> GetMediaPlayerPriority(const UMediaPlayer* InMediaPlayer) const;
 	
 	/**
 	 * @brief Close the given media player and remove from root.
@@ -77,7 +113,7 @@ private:
 	TMap<FObjectKey, UMediaPlayer*> MediaPlayers;
 
 	/** Map of media player priorities used to resolve media texture access. */
-	TMap<FObjectKey, int32> MediaPlayerPriorities;
+	TMap<FObjectKey, FMovieSceneMediaPlayerPriority> MediaPlayerPriorities;
 
 	FDelegateHandle OnEndFrameDelegateHandle;
 };
