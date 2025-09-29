@@ -22,7 +22,7 @@
 enum class ESolveRequestResult;
 enum class EIdentityPoseType : uint8;
 
-UENUM(BlueprintType)
+UENUM()
 enum class EIdentityInvalidationState : uint8
 {
 	Solve, AR, FitTeeth, PrepareForPerformance, Valid, None
@@ -170,7 +170,7 @@ public:
 	UPROPERTY(BlueprintReadWrite, Instanced, Category = "Viewport Settings")
 	TObjectPtr<class UMetaHumanIdentityViewportSettings> ViewportSettings;
 
-	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman|Identity")
+	UPROPERTY()
 	EIdentityInvalidationState InvalidationState = EIdentityInvalidationState::None;
 
 public:
