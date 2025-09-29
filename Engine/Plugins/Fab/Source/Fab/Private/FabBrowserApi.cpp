@@ -323,18 +323,18 @@ FFabApiVersion UFabBrowserApi::GetApiVersion()
 	const uint16 MajorVersion = EngineVersion.GetMajor();
 	const uint16 MinorVersion = EngineVersion.GetMinor();
 
-	ApiVersion.Ue = FString::FromInt(MajorVersion) + "." + FString::FromInt(MinorVersion);
-	ApiVersion.Api = "1.0.0";
+	ApiVersion.ue = FString::FromInt(MajorVersion) + "." + FString::FromInt(MinorVersion);
+	ApiVersion.api = "1.0.0";
 
 	if (const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin("Fab"); Plugin.IsValid())
 	{
 		const FPluginDescriptor& PluginDescriptor = Plugin->GetDescriptor();
 
 		const FString PluginVersion = PluginDescriptor.VersionName;
-		ApiVersion.PluginVersion = PluginVersion;
+		ApiVersion.pluginversion = PluginVersion;
 	}
 
-	ApiVersion.Platform = UGameplayStatics::GetPlatformName();
+	ApiVersion.platform = UGameplayStatics::GetPlatformName();
 
 	return ApiVersion;
 }
