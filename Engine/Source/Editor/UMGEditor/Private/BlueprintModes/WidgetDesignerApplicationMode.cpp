@@ -128,9 +128,14 @@ FWidgetDesignerApplicationMode::FWidgetDesignerApplicationMode(TSharedPtr<FWidge
 			)
 			->Split
 			(
-				FTabManager::NewStack()
+				FTabManager::NewSplitter()
 				->SetSizeCoefficient(0.35f)
-				->AddTab(FDetailsTabSummoner::TabID, ETabState::OpenedTab)
+				->SetOrientation(Orient_Vertical)
+				->Split
+				(
+					FTabManager::NewStack()
+					->AddTab(FDetailsTabSummoner::TabID, ETabState::OpenedTab)
+				)
 			)
 		)
 		->Split
