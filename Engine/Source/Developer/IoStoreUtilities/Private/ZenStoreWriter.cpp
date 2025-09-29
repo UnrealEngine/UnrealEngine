@@ -628,7 +628,7 @@ void FZenStoreWriter::BeginCook(const FCookInfo& Info)
 
 	if (CookMode == ICookedPackageWriter::FCookInfo::CookOnTheFlyMode)
 	{
-		ZenFileSystemManifest->Generate(MetadataDirectoryPath, Info.ReferencedPlugins, Info.bMultiProductBuild);
+		ZenFileSystemManifest->Generate(MetadataDirectoryPath, Info.ReferencedPlugins);
 		TIoStatusOr<uint64> Status = HttpClient->AppendOp(CreateProjectMetaDataOpPackage("CookOnTheFly"));
 		UE_CLOG(!Status.IsOk(), LogZenStoreWriter, Fatal, TEXT("Failed to append OpLog"));
 	}
@@ -662,7 +662,7 @@ void FZenStoreWriter::EndCook(const FCookInfo& Info)
 
 	if (!Info.bWorkerOnSharedSandbox)
 	{
-		ZenFileSystemManifest->Generate(MetadataDirectoryPath, Info.ReferencedPlugins, Info.bMultiProductBuild);
+		ZenFileSystemManifest->Generate(MetadataDirectoryPath, Info.ReferencedPlugins);
 		if (FCbPackage ReferencedSetPackage = CreateReferencedSetOpPackage())
 		{
 			TIoStatusOr<uint64> Status = HttpClient->AppendOp(MoveTemp(ReferencedSetPackage));
