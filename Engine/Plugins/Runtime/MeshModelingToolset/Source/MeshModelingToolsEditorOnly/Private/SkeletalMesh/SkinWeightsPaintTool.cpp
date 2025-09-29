@@ -1434,9 +1434,16 @@ void FSkinToolWeights::CreateWeightEditForVertex(
 		for (int32 i=0; i<ValuesToNormalize.Num(); ++i)
 		{
 			float NormalizedValue = 0.f;
-			if (AvailableTotal > MinimumWeightThreshold && Total > KINDA_SMALL_NUMBER)
+			if (AvailableTotal > MinimumWeightThreshold)
 			{
-				NormalizedValue = (ValuesToNormalize[i] / Total) * AvailableTotal;	
+				if (Total > KINDA_SMALL_NUMBER)
+				{
+					NormalizedValue = (ValuesToNormalize[i] / Total) * AvailableTotal;	
+				}
+				else
+				{
+					NormalizedValue = AvailableTotal / ValuesToNormalize.Num();
+				}
 			}
 			const int32 BoneIndex = RecordedBonesOnVertex[i];
 			const float NewWeight = NormalizedValue;
