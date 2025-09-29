@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorMode/Tools/Paint/PCGPaintTool.h"
+#include "Data/PCGPointArrayData.h"
 #include "EditorMode/PCGEdModeStyle.h"
+#include "EditorMode/Tools/Gizmos/PCGGizmos.h"
 #include "Helpers/PCGHelpers.h"
 
 #include "InteractiveGizmoManager.h"
@@ -12,10 +14,10 @@
 #include "ToolTargets/PrimitiveComponentToolTarget.h"
 #include "BaseBehaviors/TwoAxisPropertyEditBehavior.h"
 #include "PreviewMesh.h"
-#include "BaseGizmos/VolumetricBrushStampIndicator.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MaterialEditingLibrary.h"
-#include "Data/PCGPointArrayData.h"
+#include "BaseBehaviors/MouseWheelBehavior.h"
+#include "Generators/MinimalBoxMeshGenerator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGPaintTool)
 
@@ -30,6 +32,12 @@ namespace PCGPaintTool::Constants
 
 UPCGInteractiveToolSettings_PaintTool::UPCGInteractiveToolSettings_PaintTool()
 {
+	TInstancedStruct<FPCGRaycastFilterRule_Landscape> LandscapeRule = TInstancedStruct<FPCGRaycastFilterRule_Landscape>::Make();
+	TInstancedStruct<FPCGRaycastFilterRule_Meshes> MeshesRule = TInstancedStruct<FPCGRaycastFilterRule_Meshes>::Make();
+	TInstancedStruct<FPCGRaycastFilterRule_IgnorePCGGeneratedComponents> IgnorePCGGeneratedComponentsRule = TInstancedStruct<FPCGRaycastFilterRule_IgnorePCGGeneratedComponents>::Make();
+	RaycastRuleCollection.RaycastRules.Add(LandscapeRule);
+	RaycastRuleCollection.RaycastRules.Add(MeshesRule);
+	RaycastRuleCollection.RaycastRules.Add(IgnorePCGGeneratedComponentsRule);
 } 
 
 FName UPCGInteractiveToolSettings_PaintTool::GetToolTag() const
@@ -46,6 +54,14 @@ void UPCGPaintTool::Setup()
 {
 	PropertyClass = UPCGEdModeBrushBase::StaticClass();
 	
+	ToolSettings->WatchProperty(ToolSettings->BrushMode, [this](EPCGBrushMode InBrushMode)
+	{
+		if (UPCGVolumetricBrushStampIndicator* TypedBrushStampIndicator = Cast<UPCGVolumetricBrushStampIndicator>(BrushStampIndicator))
+		{
+			TypedBrushStampIndicator->SetBrushMode(InBrushMode);
+		}
+	});
+	
 	AddToolPropertySource(ToolSettings);
 
 	AActor* TargetActor = Cast<UPrimitiveComponentToolTarget>(GetTarget())->GetOwnerActor();
@@ -54,19 +70,16 @@ void UPCGPaintTool::Setup()
 	{
 		ToolSettings->GeneratedResources.SpawnedActor->SetActorLocation(TargetActor->GetActorLocation());
 	}
-
-	TInstancedStruct<FPCGRaycastFilterRule_Landscape> LandscapeRule = TInstancedStruct<FPCGRaycastFilterRule_Landscape>::Make();
-	TInstancedStruct<FPCGRaycastFilterRule_Meshes> MeshesRule = TInstancedStruct<FPCGRaycastFilterRule_Meshes>::Make();
-	TInstancedStruct<FPCGRaycastFilterRule_IgnorePCGGeneratedComponents> IgnorePCGGeneratedComponentsRule = TInstancedStruct<FPCGRaycastFilterRule_IgnorePCGGeneratedComponents>::Make();
-	ToolSettings->RaycastRuleCollection.RaycastRules.Add(LandscapeRule);
-	ToolSettings->RaycastRuleCollection.RaycastRules.Add(MeshesRule);
-	ToolSettings->RaycastRuleCollection.RaycastRules.Add(IgnorePCGGeneratedComponentsRule);
 	
 	CachedRayParams =
 	{
 		.World = GetWorld(),
 		.FilterRuleCollection = &ToolSettings->RaycastRuleCollection
 	};
+
+	MouseWheelInputBehavior = NewObject<UMouseWheelInputBehavior>();
+	MouseWheelInputBehavior->Initialize(this);
+	AddInputBehavior(MouseWheelInputBehavior);
 	
 	Super::Setup();	
 }
@@ -116,7 +129,7 @@ void UPCGPaintTool::OnTick(float DeltaTime)
 
 	if(bShiftPressedChanged)
 	{
-		if(UVolumetricBrushStampIndicator* VolumetricStampIndicator = Cast<UVolumetricBrushStampIndicator>(BrushStampIndicator))
+		if(UPCGVolumetricBrushStampIndicator* VolumetricStampIndicator = Cast<UPCGVolumetricBrushStampIndicator>(BrushStampIndicator))
 		{
 			if(UMaterialInstanceDynamic* Instance = Cast<UMaterialInstanceDynamic>(VolumetricStampIndicator->GetPreviewMesh()->GetActiveMaterial()))
 			{
@@ -163,17 +176,39 @@ void UPCGPaintTool::OnUpdateDrag(const FRay& Ray)
 	bPaintOnTick = true;
 }
 
+FInputRayHit UPCGPaintTool::ShouldRespondToMouseWheel(const FInputDeviceRay& CurrentPos)
+{
+	FInputRayHit Result;
+	Result.bHit = true;
+
+	return Result;
+}
+
+void UPCGPaintTool::OnMouseWheelScrollUp(const FInputDeviceRay& CurrentPos)
+{
+	if (UPCGVolumetricBrushStampIndicator* TypedBrushStampIndicator = Cast<UPCGVolumetricBrushStampIndicator>(BrushStampIndicator))
+	{
+		TypedBrushStampIndicator->AddYawRotation(ToolSettings->RotateYawStepSize);
+	}
+}
+
+void UPCGPaintTool::OnMouseWheelScrollDown(const FInputDeviceRay& CurrentPos)
+{
+	if (UPCGVolumetricBrushStampIndicator* TypedBrushStampIndicator = Cast<UPCGVolumetricBrushStampIndicator>(BrushStampIndicator))
+	{
+		TypedBrushStampIndicator->AddYawRotation(-ToolSettings->RotateYawStepSize);
+	}
+}
+
 void UPCGPaintTool::SetupBrushStampIndicator()
 {
 	if (!BrushStampIndicator)
 	{
-		// See USkinWeightsPaintTool::SetupBrushStampIndicator
-		FString VolumetricBrushIndicatorGizmoType = TEXT("VolumetricBrushIndicatorGizmoType");
-		// register and spawn brush indicator gizmo
-		GetToolManager()->GetPairedGizmoManager()->RegisterGizmoType(VolumetricBrushIndicatorGizmoType, NewObject<UVolumetricBrushStampIndicatorBuilder>());
-		BrushStampIndicator = GetToolManager()->GetPairedGizmoManager()->CreateGizmo<UVolumetricBrushStampIndicator>(VolumetricBrushIndicatorGizmoType, FString(), this);
-		if (UVolumetricBrushStampIndicator* VolumetricBrushIndicator = Cast<UVolumetricBrushStampIndicator>(BrushStampIndicator))
+		GetToolManager()->GetPairedGizmoManager()->RegisterGizmoType(UE::PCG::EditorMode::Gizmos::Constants::BrushIdentifier_VolumetricBox, NewObject<UVolumetricBoxBrushStampIndicatorBuilder>());
+		BrushStampIndicator = GetToolManager()->GetPairedGizmoManager()->CreateGizmo<UPCGVolumetricBrushStampIndicator>(UE::PCG::EditorMode::Gizmos::Constants::BrushIdentifier_VolumetricBox, FString(), this);
+		if (UPCGVolumetricBrushStampIndicator* VolumetricBrushIndicator = Cast<UPCGVolumetricBrushStampIndicator>(BrushStampIndicator))
 		{
+			VolumetricBrushIndicator->SetBrushMode(ToolSettings->BrushMode);
 			VolumetricBrushIndicator->MakeBrushIndicatorMesh(this, GetTargetWorld());
 		}
 	}
@@ -212,13 +247,17 @@ void UPCGPaintTool::UpdateBrushStampIndicator()
 void UPCGPaintTool::ShutdownBrushStampIndicator()
 {
 	if (BrushStampIndicator)
-	{
-		FString VolumetricBrushIndicatorGizmoType = TEXT("VolumetricBrushIndicatorGizmoType");
-		
+	{		
 		GetToolManager()->GetPairedGizmoManager()->DestroyGizmo(BrushStampIndicator);
 		BrushStampIndicator = nullptr;
-		GetToolManager()->GetPairedGizmoManager()->DeregisterGizmoType(VolumetricBrushIndicatorGizmoType);
+		GetToolManager()->GetPairedGizmoManager()->DeregisterGizmoType(UE::PCG::EditorMode::Gizmos::Constants::BrushIdentifier_VolumetricBox);
 	}
+}
+
+void UPCGPaintTool::RestartBrushStampIndicator()
+{
+	ShutdownBrushStampIndicator();
+	SetupBrushStampIndicator();
 }
 
 double UPCGPaintTool::EstimateMaximumTargetDimension()
@@ -233,10 +272,16 @@ void UPCGPaintTool::AddSinglePointFromBrush()
 	
 	const int32 PointIndex = PointData->GetNumPoints();
 	PointData->SetNumPoints(PointIndex + 1);
+
+	TOptional<FRotator> BrushRotator;
+	if (UPCGVolumetricBrushStampIndicator* TypedBrushStampIndicator = Cast<UPCGVolumetricBrushStampIndicator>(BrushStampIndicator))
+	{
+		BrushRotator = TypedBrushStampIndicator->GetPreviewMesh()->GetActor()->GetActorRotation();
+	}
 	
 	// Values to assign
 	const float PointSteepness = 1.0f;
-	const FTransform PointTransform = FTransform(LastBrushStamp.WorldPosition);
+	const FTransform PointTransform = FTransform(BrushRotator.Get(FRotator::ZeroRotator), LastBrushStamp.WorldPosition);
 	const FVector& Position = PointTransform.GetLocation();
 	const int32 PointSeed = PCGHelpers::ComputeSeed((int)Position.X, (int)Position.Y, (int)Position.Z);
 	const FBox LocalBounds = FBox(FVector(-CurrentBrushRadius), FVector(CurrentBrushRadius));

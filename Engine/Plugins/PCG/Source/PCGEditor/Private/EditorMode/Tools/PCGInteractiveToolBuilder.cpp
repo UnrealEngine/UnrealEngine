@@ -53,6 +53,7 @@ bool UE::PCG::EditorMode::Tool::BuildTool(UInteractiveTool* InTool)
 	}
 	
 	SettingsProperty->SetObjectPropertyValue(const_cast<void*>(PropertyAddress), Settings);
+	Settings->RestoreProperties(InTool);
 	return true;
 }
 
