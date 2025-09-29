@@ -281,6 +281,7 @@ namespace Jupiter.Implementation
 					using TelemetrySpan scope = _tracer.StartActiveSpan("replicator.replicate_blob")
 						.SetAttribute("operation.name", "replicator.replicate_blob")
 						.SetAttribute("resource.name", $"{ns}.{@event.Blob}")
+						.SetAttribute("namespace", ns.ToString())
 						.SetAttribute("time-bucket", refBucket);
 
 					_logger.LogDebug("{Name} New transaction to replicate found. Blob: {Namespace} {Blob} ({Bucket}) in {TimeBucket} ({TimeDate}).", _name, @event.Namespace, @event.Blob, @event.BucketHint.HasValue ? @event.BucketHint.Value : "Unknown-Bucket", @event.TimeBucket, @event.Timestamp);
@@ -485,7 +486,7 @@ namespace Jupiter.Implementation
 				return true;
 			}
 
-			if (_replicatorSettings.EnableMultipartReplications && _blobService.IsMultipartUploadSupported(ns))
+			if (_replicatorSettings.EnableMultipartReplications)
 			{
 				return await ReplicateMultipartBlobAsync(ns, blob, bucketHint, cancellationToken);
 			}
@@ -497,14 +498,16 @@ namespace Jupiter.Implementation
 		{
 			const int RetryAttempts = 5;
 			Exception? lastException = null;
-			for (int i = 0; i < RetryAttempts; i++)
+			for (int retryAttempts = 0; retryAttempts < RetryAttempts; retryAttempts++)
 			{
 				lastException = null;
 				
 				try
 				{
 					const long InitialRangeFrom = 0;
-					long initialRangeTo = _blobService.GetMultipartLimits(ns)!.IdealChunkSize - 1;
+					// we just assume 32 MB chunks right now, the chunk size doesn't matter much but its ideal if we stick to what the root backing store wants, which is 32 MB for S3, this should likely be configurable
+					ulong chunkSize = 32 * 1024 * 1024 ;
+					long initialRangeTo = (long)chunkSize - 1;
 					
 					using HttpRequestMessage blobRequest = await BuildHttpRequestAsync(HttpMethod.Get, new Uri($"api/v1/blobs/{ns}/{blob}", UriKind.Relative));
 					blobRequest.Headers.Range = new RangeHeaderValue(InitialRangeFrom, initialRangeTo);
@@ -559,19 +562,15 @@ namespace Jupiter.Implementation
 						throw new Exception("Expected length in Content-Range header");
 					}
 					
-					(string? uploadId, string? blobName) = await _blobService.StartMultipartUploadAsync(ns, cancellationToken);
-					
-					if (uploadId == null || blobName == null)
+					ulong blobSize = (ulong)responseRange.Length!;
+					int partsCount = (int)(blobSize / chunkSize) + 1;
+
+					IBufferedPayload[] parts = new IBufferedPayload[partsCount];
+					long[] lengths = new long[partsCount];
+
+					try
 					{
-						throw new NotImplementedException("Failed to initialize multipart upload, no upload id returned");
-					}
-					
-					List<MultipartByteRange> ranges = _blobService.GetMultipartRanges(ns, blobName, uploadId, (ulong)responseRange.Length!, cancellationToken);
-					string firstPartId = ranges.Single(range => range.FirstByte == 0).PartId;
-					List<MultipartByteRange> remainingRanges = ranges.Where(range => range.PartId != firstPartId).ToList();
-					
-					{
-						await using Stream s = await blobResponse.Content.ReadAsStreamAsync(cancellationToken);
+						await using Stream blobStream = await blobResponse.Content.ReadAsStreamAsync(cancellationToken);
 						long? contentLength = blobResponse.Content.Headers.ContentLength;
 
 						if (contentLength == null)
@@ -579,34 +578,60 @@ namespace Jupiter.Implementation
 							throw new Exception("Expected content-length on blob response");
 						}
 
-						using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromStreamAsync(s, contentLength.Value, "blob-replicator", cancellationToken);
-						byte[] payloadData = await s.ReadAllBytesAsync(cancellationToken);
-						await _blobService.PutMultipartUploadAsync(ns, blobName, uploadId, firstPartId, payloadData, cancellationToken);
+						{
+							parts[0] = await _bufferedPayloadFactory.CreateFromStreamAsync(blobStream, contentLength.Value, "blob-replicator", cancellationToken);
+							lengths[0] = contentLength.Value;
+						}
+
+						// multipart object, download it in parts, we already have the first part
+						await Parallel.ForEachAsync(Enumerable.Range(2, partsCount-1), cancellationToken, async (part, token) =>
+						{
+							ulong firstByte = chunkSize * ((ulong)part - 1);
+							ulong lastByte = Math.Min(chunkSize * (ulong)part, (ulong)blobSize -1);
+
+							// part starts with part 1 which we skipped
+							MultipartByteRange range = new MultipartByteRange()
+							{
+								FirstByte = firstByte, LastByte = lastByte, PartId = part.ToString()
+							};
+							IBufferedPayload? partPayload = await ReplicateMultipartBlobRangeHttpAsync(ns, blob, range, token);
+
+							parts[part-1] = partPayload ?? throw new NotImplementedException($"Got null part for blob {blob} and part {part}");
+							lengths[part-1] = partPayload.Length;
+						});
+
+						long totalSize = lengths.Sum();
+						using FilesystemBufferedPayloadWriter writer = _bufferedPayloadFactory.CreateFilesystemBufferedPayloadWriter("blob-replicator-combine");
+
+						{
+							await using Stream writableStream = writer.GetWritableStream();
+							foreach (IBufferedPayload part in parts)
+							{
+								await using Stream partStream = part.GetStream();
+								await partStream.CopyToAsync(writableStream, cancellationToken);
+							}
+						}
+						using IBufferedPayload combinedPayload = writer.Done();
+						if (totalSize != combinedPayload.Length)
+						{
+							throw new Exception($"Multipart replicated blob did not match expected size of {totalSize} was instead {combinedPayload.Length}");
+						}
+						await _blobService.PutObjectAsync(ns, combinedPayload, blob, bucketHint: bucketHint, cancellationToken: cancellationToken);
 					}
-					
-					await Parallel.ForEachAsync(remainingRanges, cancellationToken,
-						async (range, token) => await ReplicateMultipartBlobRangeHttpAsync(ns, blob, blobName, uploadId, range, token));
-					
-					try
+					finally
 					{
-						await _blobService.CompleteMultipartUploadAsync(ns, blobName, uploadId, ranges.Select(range => range.PartId).ToList(), cancellationToken);
-					}
-					catch (MissingMultipartPartsException e)
-					{
-						_logger.LogError(e, "Failed to replicate all parts of multipart replication {Blob} in {Namespace}", blob, ns);
-						return false;
+						for (int i = 0; i < partsCount; i++)
+						{
+							// ReSharper disable once ConditionIsAlwaysTrueOrFalseAccordingToNullableAPIContract
+							// This should never be null but during exceptions we have seen it be null so to avoid throwing more exceptions that hide the original exceptions we just null check here
+							if (parts[i] != null)
+							{
+								parts[i].Dispose();
+							}
+						}
 					}
 
-					try
-					{
-						await _blobService.VerifyMultipartUpload(ns, blob, blobName, isCompressed: false, cancellationToken: cancellationToken);
-					}
-					catch (HashMismatchException e)
-					{
-						_logger.LogError(e, "Hash mismatch for multipart replication {Blob} in {Namespace}", blob, ns);
-						return false;
-					}
-
+					// break retry loop, we were successful
 					break;
 				}
 				catch (AggregateException ae)
@@ -654,7 +679,7 @@ namespace Jupiter.Implementation
 			return true;
 		}
 
-		private async Task ReplicateMultipartBlobRangeHttpAsync(NamespaceId ns, BlobId blob, string blobName, string uploadId, MultipartByteRange range, CancellationToken cancellationToken)
+		private async Task<IBufferedPayload?> ReplicateMultipartBlobRangeHttpAsync(NamespaceId ns, BlobId blob, MultipartByteRange range, CancellationToken cancellationToken)
 		{
 			_logger.LogDebug("Retrieving blob {Blob} chunk range {Start}-{End} in {Namespace}.", blob, range.FirstByte, range.LastByte, ns);
 
@@ -691,9 +716,8 @@ namespace Jupiter.Implementation
 						throw new Exception("Expected content-length on blob response");
 					}
 
-					using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromStreamAsync(s, contentLength.Value, "blob-replicator", cancellationToken);
-					byte[] payloadData = await s.ReadAllBytesAsync(cancellationToken);
-					await _blobService.PutMultipartUploadAsync(ns, blobName, uploadId, range.PartId, payloadData, cancellationToken);
+					IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromStreamAsync(s, contentLength.Value, "blob-replicator-part", cancellationToken);
+					return payload;
 				}
 				catch (AggregateException ae)
 				{
@@ -736,6 +760,8 @@ namespace Jupiter.Implementation
 			{
 				throw lastException;
 			}
+
+			return null;
 		}
 
 		private async Task<bool> ReplicateBlobHttpAsync(NamespaceId ns, BlobId blob, BucketId? bucketHint, CancellationToken cancellationToken)

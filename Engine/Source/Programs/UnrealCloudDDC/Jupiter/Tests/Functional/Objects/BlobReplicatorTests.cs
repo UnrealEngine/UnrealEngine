@@ -255,6 +255,87 @@ namespace Jupiter.FunctionalTests.Replication
 		}
 
 		[TestMethod]
+		public async Task ReplicationMultipartAsync()
+		{
+			ReplicatorSettings replicatorSettings = new()
+			{
+				ConnectionString = "http://localhost",
+				MaxParallelReplications = 16,
+				NamespaceToReplicate = TestNamespace.ToString(),
+				EnableMultipartReplications = true,
+				ReplicatorName = "test-replicator-multipart",
+				Version = ReplicatorVersion.Blobs
+			};
+
+			ClusterSettings clusterSettings = new();
+
+			List<BlobReplicationLogEvent> replicationEvents = new();
+			Dictionary<BlobId, byte[]> blobs = new();
+
+			DateTime initialReplicationBucketTimestamp = DateTime.UtcNow.AddMinutes(-10);
+			string replicationBucket = initialReplicationBucketTimestamp.ToReplicationBucket().ToReplicationBucketIdentifier();
+			string previousReplicationBucket = initialReplicationBucketTimestamp.AddMinutes(-5).ToReplicationBucket().ToReplicationBucketIdentifier();
+			string nextReplicationBucket = initialReplicationBucketTimestamp.AddMinutes(5).ToReplicationBucket().ToReplicationBucketIdentifier();
+			string nextReplicationBucket1 = initialReplicationBucketTimestamp.AddMinutes(10).ToReplicationBucket().ToReplicationBucketIdentifier();
+			const int CountOfTestEvents = 16;
+			
+			const int ChunkSize = 32 * 1024 * 1024; // 32 MB chunks
+			const int BlobSize = 2 * ChunkSize - 100; // we upload 2 chunks minus 100 bytes to make us have a partial final block
+
+			for (int i = 0; i < CountOfTestEvents; i++)
+			{
+				byte[] blobContents = new byte[BlobSize];
+				Array.Fill(blobContents, (byte)('a' + (char)i));
+
+				BlobId blob = BlobId.FromBlob(blobContents);
+				blobs.Add(blob, blobContents);
+				replicationEvents.Add(new BlobReplicationLogEvent(TestNamespace, blob, Guid.NewGuid(), replicationBucket, DateTime.UtcNow, BlobReplicationLogEvent.OpType.Added, TestBucket));
+			}
+
+			await Parallel.ForEachAsync(blobs, async (it, token) =>
+			{
+				// Cleanup persistent objects, if they exist
+				if (await BlobService.ExistsAsync(TestNamespace, it.Key, cancellationToken: token))
+				{
+					await BlobService.DeleteObjectAsync(TestNamespace, it.Key, token);
+				}
+			});
+			
+			// Verify empty state before starting replication
+			BlobId[] initialMissingBlobs = await BlobService.FilterOutKnownBlobsAsync(TestNamespace, blobs.Keys.ToArray());
+			Assert.AreEqual(blobs.Count, initialMissingBlobs.Length);
+
+			Mock<HttpMessageHandler> handler = new Mock<HttpMessageHandler>();
+			handler.SetupRequest($"http://localhost/api/v1/replication-log/blobs/{TestNamespace}/{replicationBucket}").ReturnsResponse(JsonSerializer.Serialize(new BlobReplicationLogEvents(replicationEvents)), "application/json");
+			handler.SetupRequest($"http://localhost/api/v1/replication-log/blobs/{TestNamespace}/{nextReplicationBucket}").ReturnsResponse(JsonSerializer.Serialize(new BlobReplicationLogEvents()), "application/json");
+			handler.SetupRequest($"http://localhost/api/v1/replication-log/blobs/{TestNamespace}/{nextReplicationBucket1}").ReturnsResponse(JsonSerializer.Serialize(new BlobReplicationLogEvents()), "application/json");
+
+			foreach ((BlobId key, byte[] blobContent) in blobs)
+			{
+				void SetupRangeRequest(long firstByte, long lastByte)
+				{
+					handler.SetupRequest($"http://localhost/api/v1/blobs/{TestNamespace}/{key}", message => message.Headers.Range!.Ranges.First().From == firstByte && message.Headers.Range.Ranges.First().To == lastByte - 1).ReturnsResponse(HttpStatusCode.PartialContent, blobContent[(int)firstByte..(int)lastByte], "application/octet-stream", message => message.Content.Headers.Add("Content-Range", $"bytes {firstByte}-{lastByte-1}/{blobContent.LongLength}")).Verifiable();
+				}
+
+				SetupRangeRequest(0, ChunkSize);
+				SetupRangeRequest(ChunkSize, BlobSize);
+			}
+
+			IHttpClientFactory httpClientFactory = handler.CreateClientFactory();
+			using BlobsReplicator replicator = ActivatorUtilities.CreateInstance<BlobsReplicator>(Server!.Services, replicatorSettings, clusterSettings, httpClientFactory);
+			replicator.SetRefState(previousReplicationBucket);
+			bool didRun = await replicator.TriggerNewReplicationsAsync();
+
+			Assert.IsTrue(didRun);
+
+			handler.Verify();
+
+			// Verify that the objects are present
+			BlobId[] missingBlobs = await BlobService.FilterOutKnownBlobsAsync(TestNamespace, blobs.Keys.ToArray());
+			Assert.IsFalse(missingBlobs.Any());
+		}
+
+		[TestMethod]
 		public async Task ReplicationIncrementalStateWithPeerLookupAsync()
 		{
 			ReplicatorSettings replicatorSettings = new()
