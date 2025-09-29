@@ -7,44 +7,12 @@
 #include "Templates/SharedPointer.h"
 
 #include "AIAssistantConsole.h"
-#include "AIAssistantTestFlags.h"
+#include "Tests/AIAssistantTestFlags.h"
+#include "Tests/AIAssistantUefnModeConsoleVar.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
 using namespace UE::AIAssistant;
-
-static IConsoleVariable* FindUefnModeConsoleVariable()
-{
-	return IConsoleManager::Get().FindConsoleVariable(*UefnModeConsoleVariableName);
-}
-
-// Wait long enough for an editor tick to notify of console variable modifications.
-constexpr float ConsoleVariableUpdateDelayInSeconds = 0.2f;
-
-// Saves the UEFN mode console variable on construction and restores it on destruction.
-class ScopedUefnModeConsoleVariableRestorer
-{
-public:
-	ScopedUefnModeConsoleVariableRestorer()
-	{
-		auto* UefnModeConsoleVariable = FindUefnModeConsoleVariable();
-		if (UefnModeConsoleVariable)
-		{
-			bPreviousValue.Emplace(UefnModeConsoleVariable->GetBool());
-		}
-	}
-
-	~ScopedUefnModeConsoleVariableRestorer()
-	{
-		if (bPreviousValue.IsSet())
-		{
-			FindUefnModeConsoleVariable()->Set(bPreviousValue.GetValue());
-		}
-	}
-
-private:
-	TOptional<bool> bPreviousValue;
-};
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantConsoleTestUefnModeVariableExists,
@@ -100,7 +68,7 @@ bool FAIAssistantConsoleTestUefnModeSubscriptionNotifyOnChange::RunTest(
 			bLastValue->Emplace(bValue);
 		});
 
-	bool bNewValue = !UefnModeConsoleVariable->GetBool();
+	bool bNewValue = !IsUefnMode();
 	UefnModeConsoleVariable->Set(bNewValue);
 
 	// Console variables update notifications are batched and sent asynchronously so check for the
@@ -146,7 +114,7 @@ bool FAIAssistantConsoleTestUefnModeSubscriptionNotNotifiedWithNoChange::RunTest
 			(*NumberOfNotifications)++;
 		});
 
-	bool bNewValue = UefnModeConsoleVariable->GetBool();
+	bool bNewValue = IsUefnMode();
 	UefnModeConsoleVariable->Set(bNewValue);
 
 	// Console variables update notifications are batched and sent asynchronously so check for the
@@ -185,7 +153,7 @@ bool FAIAssistantConsoleTestUefnModeSubscriptionNotNotifiedWhenUnsubscribed::Run
 			});
 	}
 
-	bool bNewValue = !UefnModeConsoleVariable->GetBool();
+	bool bNewValue = !IsUefnMode();
 	UefnModeConsoleVariable->Set(bNewValue);
 
 	// Console variables update notifications are batched and sent asynchronously so check for the
