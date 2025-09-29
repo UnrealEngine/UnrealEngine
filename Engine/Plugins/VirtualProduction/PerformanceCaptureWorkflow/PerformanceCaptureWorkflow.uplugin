@@ -28,6 +28,10 @@
 	],
 	"Plugins": [
 		{
+			"Name": "MultiUserClient",
+			"Enabled": true
+		},
+		{
 			"Name": "LiveLink",
 			"Enabled": true
 		},
@@ -73,10 +77,6 @@
 		},
 		{
 			"Name": "IKRig",
-			"Enabled": true
-		},
-		{
-			"Name": "MultiUserClient",
 			"Enabled": true
 		},
 		{
