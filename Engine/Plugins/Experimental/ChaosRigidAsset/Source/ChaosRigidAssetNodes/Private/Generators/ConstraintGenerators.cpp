@@ -54,6 +54,7 @@ TArray<TObjectPtr<UPhysicsConstraintTemplate>> UConstraintGenerator_SwingTwist::
 			Defaults.SetAngularSwing2Limit(EAngularConstraintMotion::ACM_Limited, Swing2Limit);
 			Defaults.SetAngularTwistLimit(EAngularConstraintMotion::ACM_Limited, TwistLimit);
 
+			Defaults.JointName = Bone.Name;
 			Defaults.ConstraintBone1 = Bone.Name;
 			Defaults.ConstraintBone2 = ParentBone->Name;
 
