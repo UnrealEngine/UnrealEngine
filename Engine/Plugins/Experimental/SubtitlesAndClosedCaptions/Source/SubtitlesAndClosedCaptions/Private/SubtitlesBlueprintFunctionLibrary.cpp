@@ -2,7 +2,9 @@
 
 #include "SubtitlesBlueprintFunctionLibrary.h"
 
-#include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
+#include "Engine/Engine.h"
+#include "Subsystems/SubsystemBlueprintLibrary.h"
+#include "SubtitlesSubsystem.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubtitlesBlueprintFunctionLibrary)
 
@@ -42,4 +44,32 @@ void USubtitlesBlueprintFunctionLibrary::StopSubtitle(const FSubtitleAssetData& 
 void USubtitlesBlueprintFunctionLibrary::StopAllSubtitles()
 {
 	FSubtitlesAndClosedCaptionsDelegates::StopAllSubtitles.ExecuteIfBound();
+}
+
+void USubtitlesBlueprintFunctionLibrary::ReplaceSubtitleWidget(const TSubclassOf<USubtitleWidget>& NewWidgetAsset)
+{
+	// ReplaceSubtitleWidget doesn't have a corresponding delegate call (no need to expose it to the engine), so we need to get the subsystem manually as a result.
+	if (GEngine == nullptr)
+	{
+		return;
+	}
+
+	// Get the subtitles subsystem from the visible world.
+	if (const UGameViewportClient* Viewport = GEngine->GameViewport)
+	{
+		const FWorldContext& WorldContext = GEngine->GetWorldContextFromGameViewportChecked(Viewport);
+		UWorld* World = WorldContext.World();
+
+		if (IsValid(World))
+		{
+			// ReplaceWidget is non-const, so no const pointers here.
+			UWorldSubsystem* WorldSubsystem = USubsystemBlueprintLibrary::GetWorldSubsystem(World, USubtitlesSubsystem::StaticClass());
+			USubtitlesSubsystem* SubtitlesSubsystem = Cast<USubtitlesSubsystem>(WorldSubsystem);
+
+			if (IsValid(SubtitlesSubsystem))
+			{
+				SubtitlesSubsystem->ReplaceWidget(NewWidgetAsset);
+			}
+		}
+	}
 }
