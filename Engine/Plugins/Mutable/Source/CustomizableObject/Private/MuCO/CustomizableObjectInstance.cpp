@@ -6040,7 +6040,12 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 				if (FoundSurfaceMetadata)
 				{
 					MaterialSlot.MaterialSlotName = FoundSurfaceMetadata->MaterialSlotName;
+
+#if WITH_EDITOR
+					MaterialSlot.ImportedMaterialSlotName = FoundSurfaceMetadata->MaterialSlotName;
+#endif
 				}
+
 				if (RefSkeletalMeshData)
 				{
 					SetMeshUVChannelDensity(MaterialSlot.UVChannelData, RefSkeletalMeshData->Settings.DefaultUVChannelDensity);
@@ -7225,9 +7230,9 @@ void CalculateBonesToRemove(const FSkeletalMeshLODRenderData& LODResource, const
 	}
 }
 
-void UCustomizableInstancePrivate::RegenerateImportedModels()
+void UCustomizableInstancePrivate::RegenerateImportedModels(const TSharedRef<FUpdateContextPrivate>& OperationData)
 {
-	MUTABLE_CPUPROFILER_SCOPE(RegenerateImportedModels);
+	MUTABLE_CPUPROFILER_SCOPE(RegenerateEditorImportedModels);
 
 	struct FMeshDataConvertJob
 	{
@@ -7596,6 +7601,93 @@ void UCustomizableInstancePrivate::RegenerateImportedModels()
 				}
 			}
 		});
+	}
+
+	TArray<UE::Tasks::FTask> CommitMeshDescriptionTasks;
+
+	for (const TTuple<FName, TObjectPtr<USkeletalMesh>>& Tuple : SkeletalMeshes)
+	{
+		USkeletalMesh* SkeletalMesh = Tuple.Get<1>();
+
+		if (!SkeletalMesh)
+		{
+			continue;
+		}
+
+		const bool bIsTransientMesh = SkeletalMesh->HasAllFlags(EObjectFlags::RF_Transient);
+
+		if (!bIsTransientMesh)
+		{
+			// This must be a pass-through referenced mesh so don't do anything to it
+			continue;
+		}
+
+		FSkeletalMeshRenderData* RenderData = SkeletalMesh->GetResourceForRendering();
+		if (!RenderData || RenderData->IsInitialized())
+		{
+			continue;
+		}
+
+		const int32 LODCount = SkeletalMesh->GetLODNum();
+
+		TArray<UE::Tasks::FTask> MeshDescriptionGenerationTasks;
+		MeshDescriptionGenerationTasks.Reserve(LODCount);
+
+		TStrongObjectPtr<USkeletalMesh> StrongMesh(SkeletalMesh);
+
+		for (int32 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
+		{
+			if (ensure(!SkeletalMesh->HasMeshDescription(LODIndex)))
+			{
+				MeshDescriptionGenerationTasks.Add(UE::Tasks::Launch(TEXT("Generate Mesh Description"),
+					[StrongMesh, LODIndex]()
+					{
+						USkeletalMesh* SkeletalMesh = StrongMesh.Get();
+						const FSkeletalMeshLODModel& LODModel = SkeletalMesh->GetImportedModel()->LODModels[LODIndex];
+
+						FMeshDescription MeshDescription;
+						LODModel.GetMeshDescription(SkeletalMesh, LODIndex, MeshDescription);
+						SkeletalMesh->CreateMeshDescription(LODIndex, MoveTemp(MeshDescription));
+					}));
+			}
+		}
+
+		CommitMeshDescriptionTasks.Add(UE::Tasks::Launch(TEXT("Commit Mesh Descriptions Task"),
+			[StrongMesh]()
+			{
+				USkeletalMesh* SkeletalMesh = StrongMesh.Get();
+
+				for (int32 LODIndex = 0; LODIndex < SkeletalMesh->GetLODNum(); ++LODIndex)
+				{
+					SkeletalMesh->CommitMeshDescription(LODIndex);
+
+					// Ensure normals aren't automatically computed when we rebuild.
+					FSkeletalMeshLODInfo* MeshLODInfo = SkeletalMesh->GetLODInfo(LODIndex);
+					FSkeletalMeshBuildSettings& BuildSettings = MeshLODInfo->BuildSettings;
+					BuildSettings.bRecomputeNormals = false;
+
+					// Reset the reduction settings so that we don't re-reduce the mesh and possibly lose morph targets
+					// in the process.
+					FSkeletalMeshOptimizationSettings& ReductionSettings = MeshLODInfo->ReductionSettings;
+
+					//Remove the reduction settings
+					ReductionSettings.NumOfTrianglesPercentage = 1.0f;
+					ReductionSettings.NumOfVertPercentage = 1.0f;
+					ReductionSettings.MaxNumOfTrianglesPercentage = MAX_uint32;
+					ReductionSettings.MaxNumOfVertsPercentage = MAX_uint32;
+					ReductionSettings.TerminationCriterion = SMTC_NumOfTriangles;
+					MeshLODInfo->bHasBeenSimplified = false;
+
+					const FSkeletalMeshLODModel& LODModel = SkeletalMesh->GetImportedModel()->LODModels[LODIndex];
+					LODModel.BuildStringID = LODModel.GetLODModelDeriveDataKey();
+
+				}
+			}, MeshDescriptionGenerationTasks));
+	}
+
+	if (OperationData->bBake)
+	{
+		UE::Tasks::Wait(CommitMeshDescriptionTasks);
 	}
 }
 

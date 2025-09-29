@@ -312,7 +312,7 @@ public:
 
 	/** */
 #if WITH_EDITORONLY_DATA
-	UE_API void RegenerateImportedModels();
+	UE_API void RegenerateImportedModels(const TSharedRef<FUpdateContextPrivate>& OperationData);
 #endif
 	
 	// 

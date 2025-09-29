@@ -69,7 +69,9 @@ public class CustomizableObjectEditor : ModuleRules
 				"TextureCompressor",
 				"TextureBuildUtilities",
 				"ImageCore",
-				"KismetWidgets"
+				"KismetWidgets",
+
+				"MeshDescription"
 			}
 		);
 
