@@ -347,6 +347,13 @@ namespace Chaos
 		CHAOSCLOTH_API uint32 GetNumParticles() const;
 		CHAOSCLOTH_API int32 GetNumActiveParticles() const;
 		CHAOSCLOTH_API int32 GetGlobalParticleOffset(int32 ParticleRangeId) const;
+
+		const Softs::FSolverVec3& GetAppliedReferenceSpaceVelocity(uint32 GroupId) const { return AppliedReferenceSpaceVelocities[GroupId]; }
+		const Softs::FSolverVec3& GetAppliedReferenceSpaceAngularVelocity(uint32 GroupId) const { return AppliedReferenceSpaceAngularVelocities[GroupId]; }
+#if CHAOS_DEBUG_DRAW
+		const Softs::FSolverVec3& GetOriginalReferenceSpaceVelocity(uint32 GroupId) const { return OriginalReferenceSpaceVelocities[GroupId]; }
+		const Softs::FSolverVec3& GetOriginalReferenceSpaceAngularVelocity(uint32 GroupId) const { return OriginalReferenceSpaceAngularVelocities[GroupId]; }
+#endif
 		// ---- End of the Cloth interface ----
 
 		// ---- Collider interface ----
@@ -483,6 +490,11 @@ namespace Chaos
 		TArrayCollectionArray<Softs::FSolverVec3> ReferenceSpaceLocations;  // Center of rotations for fictitious forces and local velocity damping in local coordinate to the simulation space location
 		TArrayCollectionArray<Softs::FSolverVec3> AppliedReferenceSpaceVelocities; // Used for local velocity damping.
 		TArrayCollectionArray<Softs::FSolverVec3> AppliedReferenceSpaceAngularVelocities; // Used for local velocity damping.
+#if CHAOS_DEBUG_DRAW
+		TArrayCollectionArray<Softs::FSolverVec3> OriginalReferenceSpaceVelocities; // Reference space velocity before any scaling or clamping. Used for debug draw.
+		TArrayCollectionArray<Softs::FSolverVec3> OriginalReferenceSpaceAngularVelocities; // Reference space velocity before any scaling or clamping. Used for debug draw.
+#endif
+
 
 		// Particle attributes
 		TArrayCollectionArray<Softs::FSolverVec3> Normals;

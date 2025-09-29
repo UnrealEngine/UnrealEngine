@@ -123,6 +123,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		void DebugDrawGravity(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawGravity(PDI); }
 		void DebugDrawTeleportReset(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawTeleportReset(PDI); }
 		void DebugDrawExtremlyDeformedEdges(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawExtremlyDeformedEdges(PDI); }
+		void DebugDrawVelocityScale(FPrimitiveDrawInterface* PDI = nullptr) const { Visualization.DrawVelocityScale(PDI); }
 #endif  // #if CHAOS_DEBUG_DRAW
 
 		/** Return the visualization object for this simulation. */

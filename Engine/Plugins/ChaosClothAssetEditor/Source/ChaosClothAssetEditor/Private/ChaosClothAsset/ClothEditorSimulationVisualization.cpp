@@ -347,6 +347,18 @@ const FVisualizationOption FVisualizationOption::OptionData[] =
 		LOCTEXT("ChaosVisName_LocalSpace", "Local Space Reference Bone"), 
 		LOCTEXT("ChaosVisName_LocalSpace_Tooltip", "Draws the local space reference bone")),
 	FVisualizationOption(
+		FClothVisualizationDebugDraw::CreateLambda([](const FClothEditorSimulationVisualization& EditorVisualization, const ::Chaos::FClothVisualizationNoGC& Visualization, FPrimitiveDrawInterface* PDI)
+		{
+			Visualization.DrawVelocityScale(PDI, EditorVisualization.GetVelocityScaleLength());
+		}),
+		LOCTEXT("ChaosVisName_VelocityScale", "Velocity Scale"), 
+		LOCTEXT("ChaosVisName_VelocityScale_Tooltip", "Draws the velocity scale"),
+		/*bDisablesSimulation =*/false, /*bHidesClothSections=*/false, /*bDefaultFlagValue=*/false,
+		FAdditionalMenus::CreateLambda([](FClothEditorSimulationVisualization& EditorVisualization, FMenuBuilder& MenuBuilder)
+		{
+			EditorVisualization.ExtendViewportShowMenuVelocityScaleLength(MenuBuilder);
+		})),
+	FVisualizationOption(
 		FClothVisualizationDebugDraw::CreateLambda([](const FClothEditorSimulationVisualization&, const ::Chaos::FClothVisualizationNoGC& Visualization, FPrimitiveDrawInterface* PDI)
 		{
 			Visualization.DrawGravity(PDI);

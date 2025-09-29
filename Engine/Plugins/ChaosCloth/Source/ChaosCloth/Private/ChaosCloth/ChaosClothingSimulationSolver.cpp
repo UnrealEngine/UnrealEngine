@@ -207,6 +207,10 @@ FClothingSimulationSolver::FClothingSimulationSolver(FClothingSimulationConfig* 
 		Evolution->AddGroupArray(&ReferenceSpaceLocations);
 		Evolution->AddGroupArray(&AppliedReferenceSpaceVelocities);
 		Evolution->AddGroupArray(&AppliedReferenceSpaceAngularVelocities);
+#if CHAOS_DEBUG_DRAW
+		Evolution->AddGroupArray(&OriginalReferenceSpaceVelocities);
+		Evolution->AddGroupArray(&OriginalReferenceSpaceAngularVelocities);
+#endif
 
 		Evolution->AddParticleArray(&Normals);
 		Evolution->AddParticleArray(&OldAnimationPositions);
@@ -300,6 +304,10 @@ FClothingSimulationSolver::FClothingSimulationSolver(FClothingSimulationConfig* 
 		PBDEvolution->AddArray(&ReferenceSpaceLocations);
 		PBDEvolution->AddArray(&AppliedReferenceSpaceVelocities);
 		PBDEvolution->AddArray(&AppliedReferenceSpaceAngularVelocities);
+#if CHAOS_DEBUG_DRAW
+		PBDEvolution->AddArray(&OriginalReferenceSpaceVelocities);
+		PBDEvolution->AddArray(&OriginalReferenceSpaceAngularVelocities);
+#endif
 
 		PBDEvolution->Particles().AddArray(&Normals);
 		PBDEvolution->Particles().AddArray(&OldAnimationPositions);
@@ -1315,6 +1323,10 @@ void FClothingSimulationSolver::SetReferenceVelocityScale(uint32 GroupId,
 	ReferenceSpaceLocations[GroupId] = LocalSpaceScaleInv * (ReferenceSpaceTransform.GetLocation() - LocalSpaceLocation);
 	AppliedReferenceSpaceVelocities[GroupId] = DeltaTime > (Softs::FSolverReal)0.f ? FSolverVec3(LocalSpaceScaleInv * InOutAppliedReferenceVelocity) : Softs::FSolverVec3(0.f);
 	AppliedReferenceSpaceAngularVelocities[GroupId] = DeltaTime > (Softs::FSolverReal)0.f ? FSolverVec3(InOutAppliedReferenceAngularVelocity) : Softs::FSolverVec3(0.f);
+#if CHAOS_DEBUG_DRAW
+	OriginalReferenceSpaceVelocities[GroupId] = DeltaTime > (Softs::FSolverReal)0.f ? FSolverVec3(LocalSpaceScaleInv * WorldDeltaTranslation / DeltaTime) : Softs::FSolverVec3(0.f);
+	OriginalReferenceSpaceAngularVelocities[GroupId] = DeltaTime > (Softs::FSolverReal)0.f ? FSolverVec3(FullDeltaRotation / DeltaTime) : Softs::FSolverVec3(0.f);
+#endif
 }
 
 Softs::FSolverReal FClothingSimulationSolver::SetParticleMassPerArea(Softs::FSolverParticlesRange& Particles, const FTriangleMesh& Mesh)

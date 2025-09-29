@@ -101,6 +101,7 @@ namespace ClothingSimulationCVar
 	TAutoConsoleVariable<bool> DebugDrawClothClothConstraints    (TEXT("p.ChaosCloth.DebugDrawClothClothConstraints"    ), false, TEXT("Whether to debug draw the Chaos Cloth-Cloth constraints"), ECVF_Cheat);
 	TAutoConsoleVariable<bool> DebugDrawTeleportReset(TEXT("p.ChaosCloth.DebugDrawTeleportReset"), false, TEXT("Whether to debug draw the Chaos Cloth teleport/reset status"), ECVF_Cheat);
 	TAutoConsoleVariable<bool> DebugDrawExtremlyDeformedEdges(TEXT("p.ChaosCloth.DebugDrawExtremlyDeformedEdges"), false, TEXT("Whether to debug draw edges that are deformed beyond EdgeDeformationThreshold"), ECVF_Cheat);
+	TAutoConsoleVariable<bool> DebugDrawVelocityScale(TEXT("p.ChaosCloth.DebugDrawVelocityScale"), false, TEXT("Whether to debug draw the Chaos Cloth velocity scale"), ECVF_Cheat);
 }
 #endif  // #if CHAOS_DEBUG_DRAW
 
@@ -669,6 +670,7 @@ void FClothingSimulation::Simulate_AnyThread(const IClothingSimulationContext* I
 	if (ClothingSimulationCVar::DebugDrawSelfIntersection    .GetValueOnAnyThread()) { DebugDrawSelfIntersection    (); }
 	if (ClothingSimulationCVar::DebugDrawTeleportReset       .GetValueOnAnyThread()) { DebugDrawTeleportReset       (); }
 	if (ClothingSimulationCVar::DebugDrawExtremlyDeformedEdges.GetValueOnAnyThread()) { DebugDrawExtremlyDeformedEdges(); }
+	if (ClothingSimulationCVar::DebugDrawVelocityScale.GetValueOnAnyThread()) { DebugDrawVelocityScale(); }
 #endif  // #if CHAOS_DEBUG_DRAW
 }
 

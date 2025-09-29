@@ -50,6 +50,8 @@
 #include "UObject/ICookInfo.h"
 #endif  // #if WITH_EDITOR
 
+
+
 namespace Chaos
 {
 	namespace Private
@@ -2722,6 +2724,76 @@ namespace Chaos
 			DrawCoordinateSystem(PDI, ReferenceSpaceTransform.GetRotation(), ReferenceSpaceTransform.GetLocation(), 10.f * Solver->GetLocalSpaceScale());
 			check(Cloth->GetMesh());
 			DrawText(nullptr, nullptr, ReferenceSpaceTransform.GetLocation() + FVec3(2.), FText::FromName(Cloth->GetMesh()->GetReferenceBoneName()), FLinearColor::White, 2.f);
+		}
+	}
+
+	void FClothVisualizationNoGC::DrawVelocityScale(FPrimitiveDrawInterface* PDI, const FReal LengthScale) const
+	{
+		if (!Solver)
+		{
+			return;
+		}
+		for (const FClothingSimulationCloth* const Cloth : Solver->GetCloths())
+		{
+			const int32 ParticleRangeId = Cloth->GetParticleRangeId(Solver);
+			if (ParticleRangeId == INDEX_NONE)
+			{
+				continue;
+			}
+			const uint32 GroupId = Cloth->GetGroupId();
+
+			const FRigidTransform3& ReferenceSpaceTransform = Cloth->GetReferenceSpaceTransform();
+			const EChaosSoftsSimulationSpace VelocityScaleSpace = (EChaosSoftsSimulationSpace)FClothingSimulationCloth::GetVelocityScaleSpace(Cloth->GetConfig()->GetProperties(Cloth->GetLODIndex(Solver)), (int32)EChaosSoftsSimulationSpace::ReferenceBoneSpace);
+
+			const FVector OriginalVelocity = FVector(Solver->GetOriginalReferenceSpaceVelocity(GroupId));
+			const FVector OriginalAngularVelocity = FVector(Solver->GetOriginalReferenceSpaceAngularVelocity(GroupId));
+			const FVector AppliedVelocity = FVector(Solver->GetAppliedReferenceSpaceVelocity(GroupId));
+			const FVector AppliedAngularVelocity = FVector(Solver->GetAppliedReferenceSpaceAngularVelocity(GroupId));
+
+			const FQuat& VelocityScaleSpaceRot = VelocityScaleSpace == EChaosSoftsSimulationSpace::WorldSpace ? FQuat::Identity : (VelocityScaleSpace == EChaosSoftsSimulationSpace::ComponentSpace ? FQuat(Solver->GetLocalSpaceRotation()) : ReferenceSpaceTransform.GetRotation());
+			
+			const FVector XDir = VelocityScaleSpaceRot.RotateVector(FVector::ForwardVector);
+			const FVector YDir = VelocityScaleSpaceRot.RotateVector(FVector::RightVector);
+			const FVector ZDir = VelocityScaleSpaceRot.RotateVector(FVector::UpVector);
+
+			const FReal XOrig = FVector::DotProduct(OriginalVelocity, XDir);
+			const FReal YOrig = FVector::DotProduct(OriginalVelocity, YDir);
+			const FReal ZOrig = FVector::DotProduct(OriginalVelocity, ZDir);
+
+			const FReal XApplied = FVector::DotProduct(AppliedVelocity, XDir);
+			const FReal YApplied = FVector::DotProduct(AppliedVelocity, YDir);
+			const FReal ZApplied = FVector::DotProduct(AppliedVelocity, ZDir);
+
+			DrawArrow(PDI, ReferenceSpaceTransform.GetLocation(), ReferenceSpaceTransform.GetLocation() + LengthScale * XApplied * XDir, FLinearColor::Red);
+			DrawArrow(PDI, ReferenceSpaceTransform.GetLocation(), ReferenceSpaceTransform.GetLocation() + LengthScale * YApplied * YDir, FLinearColor::Green);
+			DrawArrow(PDI, ReferenceSpaceTransform.GetLocation(), ReferenceSpaceTransform.GetLocation() + LengthScale * ZApplied * ZDir, FLinearColor::Blue);
+
+			// Draw OrigVelocity lighter
+			constexpr float OrigColorScale = 0.5f;
+			if (XOrig > XApplied)
+			{
+				DrawArrow(PDI, ReferenceSpaceTransform.GetLocation() + LengthScale * XApplied * XDir, ReferenceSpaceTransform.GetLocation() + LengthScale * XOrig * XDir, FLinearColor::Red * OrigColorScale);
+			}
+			if (YOrig > YApplied)
+			{
+				DrawArrow(PDI, ReferenceSpaceTransform.GetLocation() + LengthScale * YApplied * YDir, ReferenceSpaceTransform.GetLocation() + LengthScale * YOrig * YDir, FLinearColor::Green * OrigColorScale);
+			}
+			if (ZOrig > ZApplied)
+			{
+				DrawArrow(PDI, ReferenceSpaceTransform.GetLocation() + LengthScale * ZApplied * ZDir, ReferenceSpaceTransform.GetLocation() + LengthScale * ZOrig * ZDir, FLinearColor::Blue * OrigColorScale);
+			}
+
+
+			DrawArrow(PDI, ReferenceSpaceTransform.GetLocation(), ReferenceSpaceTransform.GetLocation() + OriginalAngularVelocity, FLinearColor::Yellow * OrigColorScale);
+			DrawArrow(PDI, ReferenceSpaceTransform.GetLocation(), ReferenceSpaceTransform.GetLocation() + AppliedAngularVelocity, FLinearColor::Yellow);
+
+			// Text
+			const FText Label = FText::Format(FText::FromString("VelocityScale\nX: {0} ({1})\nY: {2} ({3})\nZ: {4} ({5})\nA: {6} ({7})"),
+				FText::AsNumber(XApplied), FText::AsNumber(XOrig),
+				FText::AsNumber(YApplied), FText::AsNumber(YOrig),
+				FText::AsNumber(ZApplied), FText::AsNumber(ZOrig),
+				FText::AsNumber(AppliedAngularVelocity.Length()), FText::AsNumber(OriginalAngularVelocity.Length()));
+			DrawText(nullptr, nullptr, ReferenceSpaceTransform.GetLocation() + FVec3(5.), Label, FLinearColor::White, 1.5f);
 		}
 	}
 
