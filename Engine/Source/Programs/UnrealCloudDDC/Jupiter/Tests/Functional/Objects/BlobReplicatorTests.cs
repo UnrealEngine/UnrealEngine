@@ -602,6 +602,7 @@ namespace Jupiter.FunctionalTests.Replication
 	}
 	
 	[TestClass]
+	[DoNotParallelize]
 	public class RegionalBlobsReplicatorTests : BlobsReplicatorTests
 	{
 		protected override async Task OnSetupAsync()
