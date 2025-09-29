@@ -456,6 +456,8 @@ void FWidgetAnimationState::Play(const FWidgetAnimationStatePlayParams& PlayPara
 		SharedPlaybackState->GetPreAnimatedState().EnableGlobalPreAnimatedStateCapture();
 	}
 
+	bIsBeginningPlay = true;
+
 	const FFrameRate DisplayRate = PlaybackManager.GetDisplayRate();
 
 	PlaybackManager.SetStartOffset(FFrameTime(0));
@@ -578,8 +580,7 @@ void FWidgetAnimationState::Stop()
 
 	PlaybackManager.SetPlaybackStatus(EMovieScenePlayerStatus::Stopped);
 
-	// TODO: we should use PlaybackManager.GetEffectiveStartTime(), but the old behavior always used frame zero.
-	PlaybackManager.SetCurrentTime(0);
+	PlaybackManager.SetCurrentTimeOffset(0);
 
 	bool bFlushPrivateLinker = false;
 
