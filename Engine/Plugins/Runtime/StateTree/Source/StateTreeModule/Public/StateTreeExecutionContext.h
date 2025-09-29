@@ -252,6 +252,12 @@ public:
 	UE_API void SendEvent(const FGameplayTag Tag, const FConstStructView Payload = FConstStructView(), const FName Origin = FName());
 
 protected:
+	/**
+	 * Get ExecutionExtension from InstanceStorage for less indirections
+	 * The user is responsible for validity of the result, re-call the getter when needed
+	 * @return ExecutionExtension from InstanceStorage. could be null if Extension hasn't been set or Instance Storage has been reset.
+	 */
+	UE_API FStateTreeExecutionExtension* GetMutableExecutionExtension() const;
 
 	/** Informs the owner when the instance of the tree must woke up from a scheduled tick sleep. */
 	UE_API void ScheduleNextTick(UE::StateTree::ETickReason Reason = UE::StateTree::ETickReason::None);
@@ -1087,6 +1093,8 @@ protected:
 	/** Handles transition triggering part of the tick. */
 	UE_API void TickTriggerTransitionsInternal();
 
+	/** Gives Execution Extension a chance to react. */
+	UE_API void BeginApplyTransition(const FStateTreeTransitionResult& InTransitionResult);
 protected:
 	using FMemoryRequirement = UE::StateTree::InstanceData::FEvaluationScopeInstanceContainer::FMemoryRequirement;
 
