@@ -92,7 +92,7 @@ bool FPVFoliageElement::ExecuteInternal(FPCGContext* InContext) const
 #endif
 			}
 
-			const int32 IterationLimit = FMath::Min(Settings->FoliageMeshes.Num(), Facade.NumFoliageNames());
+			const int32 IterationLimit = FMath::Max(Settings->FoliageMeshes.Num(), Facade.NumFoliageNames());
 			TArray<FString> FoliageNames;
 			for (int32 i = 0; i < IterationLimit; ++i)
 			{
