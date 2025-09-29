@@ -67,6 +67,9 @@ public:
 	/** Returns resource size of mesh paint textures for the currently selected components. */
 	uint32 GetMeshPaintTextureResourceSizeInBytes() const { return CachedMeshPaintTextureResourceSize; }
 
+	/** Returns true and fills the message if there is the current selection is not in an expectd state for the current painting mode. */
+	bool GetSelectionWarning(FText& OutMessage) const;
+
 protected:
 	/** Binds UI commands to actions for the mesh paint mode */
 	virtual void BindCommands() override;
@@ -84,6 +87,7 @@ protected:
 
 	void UpdateSelectedMeshes();
 	void UpdateOnMaterialChange(bool bInvalidateHitProxies);
+	void UpdateOnPostCompile(const TArray<struct FAssetCompileData>& Data);
 	void OnObjectsReplaced(const TMap<UObject*, UObject*>& InOldToNewInstanceMap);
 	void OnResetViewMode();
 	void OnVertexPaintFinished();

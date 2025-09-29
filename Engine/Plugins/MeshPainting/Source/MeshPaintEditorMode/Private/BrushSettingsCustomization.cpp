@@ -50,6 +50,47 @@ void FMeshPaintModeSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder&
 	IDetailCategoryBuilder& ResourceCategory = DetailLayout.EditCategory(TEXT("ResourceUsage"));
 	ResourceCategory.SetSortOrder(0);
 
+	ResourceCategory.AddCustomRow(LOCTEXT("SelectionStateRow", "Selection State"))
+		.NameContent()
+		[
+			SNew(STextBlock)
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+				.Text(LOCTEXT("SelectedComponentsName", "Selected Components"))
+		]
+		.ValueContent()
+		[
+			SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				[
+					SNew(STextBlock)
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+						.Text_Lambda([]() -> FText
+						{
+							const int32 NumSelectedComponents = UMeshPaintMode::GetMeshPaintMode()->GetSelectedComponents<UMeshComponent>().Num();
+							return FText::Format(LOCTEXT("SelectionCount", "{0}"), FText::AsNumber(NumSelectedComponents));
+						})
+				]
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SImage)
+						.Image(FCoreStyle::Get().GetBrush("Icons.Warning"))
+						.ColorAndOpacity(FLinearColor::Yellow)
+						.Visibility_Lambda([this]()
+						{
+							FText Message;
+							return UMeshPaintMode::GetMeshPaintMode()->GetSelectionWarning(Message) ? EVisibility::Visible : EVisibility::Hidden;
+						})
+						.ToolTipText_Lambda([this]()
+						{
+							FText Message;
+							UMeshPaintMode::GetMeshPaintMode()->GetSelectionWarning(Message);
+							return Message;
+						})
+				]
+		];
+
 	ResourceCategory.AddCustomRow(NSLOCTEXT("VertexPaintSettings", "VertexColorSizeRow", "Vertex Color Size"))
 		.NameContent()
 		[
@@ -532,6 +573,7 @@ void FTextureAssetPaintingSettingsCustomization::CustomizeDetails(IDetailLayoutB
 		[
 			SNew(SImage)
 			.Image(FCoreStyle::Get().GetBrush("Icons.Warning"))
+			.ColorAndOpacity(FLinearColor::Yellow)
 			.Visibility_Lambda([this]()
 			{
 				const int32 UVChannel = UMeshPaintMode::GetTextureAssetToolProperties() ? UMeshPaintMode::GetTextureAssetToolProperties()->UVChannel : 0;
