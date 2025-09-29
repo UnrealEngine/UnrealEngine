@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Modifiers/ActorModifierArrangeBaseModifier.h"
+#include "UObject/NameTypes.h"
 #include "UObject/ObjectPtr.h"
 #include "AvaMaterialParameterModifier.generated.h"
 
@@ -10,27 +11,113 @@ class UMaterialInstanceDynamic;
 class UTexture;
 
 USTRUCT(BlueprintType)
+struct FAvaMaterialParameterMapScalar
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "MaterialParameter")
+	FName Name;
+
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "MaterialParameter")
+	float Value;
+};
+
+USTRUCT(BlueprintType)
+struct FAvaMaterialParameterMapVector
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "MaterialParameter")
+	FName Name;
+	
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "MaterialParameter")
+	FLinearColor Value;
+};
+
+USTRUCT(BlueprintType)
+struct FAvaMaterialParameterMapTexture
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "MaterialParameter")
+	FName Name;
+
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "MaterialParameter")
+	TObjectPtr<UTexture> Value;
+};
+
+USTRUCT(BlueprintType)
 struct FAvaMaterialParameterMap
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="MaterialParameter")
-	TMap<FName, float> ScalarParameters;
+	friend class UAvaMaterialParameterModifier;
 
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="MaterialParameter")
-	TMap<FName, FLinearColor> VectorParameters;
-
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category="MaterialParameter")
-	TMap<FName, TObjectPtr<UTexture>> TextureParameters;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FAvaMaterialParameterMap() = default;
+	FAvaMaterialParameterMap(const FAvaMaterialParameterMap&) = default;
+	FAvaMaterialParameterMap(FAvaMaterialParameterMap&&) = default;
+	FAvaMaterialParameterMap& operator=(const FAvaMaterialParameterMap&) = default;
+	FAvaMaterialParameterMap& operator=(FAvaMaterialParameterMap&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Matches the input parameter key map and removes all unused keys, does not touch current values */
 	void MatchKeys(const FAvaMaterialParameterMap& InParameterMap);
 
-	/** Apply those parameters on this Material Designer Instance */
-	void Set(UMaterialInstanceDynamic* InMaterial);
+	/** Apply our parameters to this Material Designer Instance */
+	void PushParametersTo(UMaterialInstanceDynamic* InMaterial);
 
-	/** Read those parameters from this Material Designer Instance and save them */
-	void Get(UMaterialInstanceDynamic* InMaterial);
+	/** Read parameters from this Material Designer Instance and save them here. */
+	void PullParametersFrom(UMaterialInstanceDynamic* InMaterial);
+
+	/** Returns the scalar parameter struct with the given name. */
+	AVALANCHEMODIFIERS_API const FAvaMaterialParameterMapScalar* FindScalarParameter(FName InParameterName) const;
+
+	/** Returns the scalar parameter struct with the given name, potentially creating it if it doesn't exist. */
+	AVALANCHEMODIFIERS_API FAvaMaterialParameterMapScalar* FindScalarParameter(FName InParameterName, bool bInCreateIfMissing = false);
+
+	/** Returns the vector parameter struct with the given name. */
+	AVALANCHEMODIFIERS_API const FAvaMaterialParameterMapVector* FindVectorParameter(FName InParameterName) const;
+
+	/** Returns the vector parameter struct with the given name, potentially creating it if it doesn't exist. */
+	AVALANCHEMODIFIERS_API FAvaMaterialParameterMapVector* FindVectorParameter(FName InParameterName, bool bInCreateIfMissing = false);
+
+	/** Returns the texture parameter struct with the given name. */
+	AVALANCHEMODIFIERS_API const FAvaMaterialParameterMapTexture* FindTextureParameter(FName InParameterName) const;
+
+	/** Returns the texture parameter struct with the given name, potentially creating it if it doesn't exist. */
+	AVALANCHEMODIFIERS_API FAvaMaterialParameterMapTexture* FindTextureParameter(FName InParameterName, bool bInCreateIfMissing = false);
+
+private:
+#if WITH_EDITOR
+	void UpdateDeprecatedParameterProperties();
+#endif
+
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "MaterialParameter",
+		meta = (DisplayName = "Scalar Parameters", AllowPrivateAccess, TitleProperty = "Name", ShowOnlyInnerProperties))
+	TArray<FAvaMaterialParameterMapScalar> ScalarParameterStructs;
+
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "MaterialParameter",
+		meta = (DisplayName = "Vector Parameters", AllowPrivateAccess, TitleProperty = "Name", ShowOnlyInnerProperties))
+	TArray<FAvaMaterialParameterMapVector> VectorParameterStructs;
+
+	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Category = "MaterialParameter",
+		meta = (DisplayName = "Texture Parameters", AllowPrivateAccess, TitleProperty = "Name", ShowOnlyInnerProperties))
+	TArray<FAvaMaterialParameterMapTexture> TextureParameterStructs;
+
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.7, "ScalarParameters has been deprecated. Please use ScalarParameterStructs")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This property has been refactored to use an array and struct, instead of a map."))
+	TMap<FName, float> ScalarParameters_DEPRECATED;
+
+	UE_DEPRECATED(5.7, "VectorParameters has been deprecated. Please use VectorParameterStructs")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This property has been refactored to use an array and struct, instead of a map."))
+	TMap<FName, FLinearColor> VectorParameters_DEPRECATED;
+
+	UE_DEPRECATED(5.7, "TextureParameters has been deprecated. Please use TextureParameterStructs")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "This property has been refactored to use an array and struct, instead of a map."))
+	TMap<FName, TObjectPtr<UTexture>> TextureParameters_DEPRECATED;
+#endif
 };
 
 /** This modifier sets specified dynamic materials parameters on an actor and its children */
@@ -64,6 +151,7 @@ protected:
 	//~ Begin UObject
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostLoad() override;
 #endif
 	//~ End UObject
 
@@ -126,5 +214,10 @@ protected:
 	/** Used by child classes to override MaterialParameters */
 	UPROPERTY(Transient)
 	bool bShowMaterialParameters = true;
+#endif
+
+private:
+#if WITH_EDITOR
+	void UpdateDeprecatedParameterProperties();
 #endif
 };

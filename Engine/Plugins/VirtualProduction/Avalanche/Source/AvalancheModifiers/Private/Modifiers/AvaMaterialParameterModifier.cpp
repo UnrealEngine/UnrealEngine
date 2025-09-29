@@ -12,102 +12,271 @@
 
 #define LOCTEXT_NAMESPACE "AvaMaterialParameterModifier"
 
+namespace UE::Avalanche::Modifiers::Private
+{
+	template<typename InArrayType>
+	void MatchKeys(const TArray<InArrayType>& InSource, TArray<InArrayType>& InTarget)
+	{
+		// Cache source parameter names
+		TSet<FName> SourceParameterNames;
+		SourceParameterNames.Reserve(InSource.Num());
+
+		for (const InArrayType& Parameter : InSource)
+		{
+			SourceParameterNames.Add(Parameter.Name);
+		}
+
+		using TParameterIterator = TArray<InArrayType>::TIterator;
+
+		// Remove parameters no longer tracked
+		for (TParameterIterator It = InTarget.CreateIterator(); It; ++It)
+		{
+			if (!SourceParameterNames.Contains(It->Name))
+			{
+				It.RemoveCurrent();
+			}
+		}
+
+		// Cache target parameter names
+		TSet<FName> TargetParameterNames;
+		TargetParameterNames.Reserve(InTarget.Num());
+
+		for (const InArrayType& Parameter : InTarget)
+		{
+			TargetParameterNames.Add(Parameter.Name);
+		}
+
+		using TConstParameterIterator = TArray<InArrayType>::TConstIterator;
+
+		// Add newly tracked values
+		for (TConstParameterIterator It = InSource.CreateConstIterator(); It; ++It)
+		{
+			if (!TargetParameterNames.Contains(It->Name))
+			{
+				InTarget.Add(*It);
+			}
+		}
+	}
+}
+
 void FAvaMaterialParameterMap::MatchKeys(const FAvaMaterialParameterMap& InParameterMap)
 {
-	// Remove key not tracked anymore, preserve other values
-	for (TMap<FName, float>::TIterator It = ScalarParameters.CreateIterator(); It; ++It)
-	{
-		if (!InParameterMap.ScalarParameters.Contains(It->Key))
-		{
-			It.RemoveCurrent();
-		}
-	}
-	// add newly tracked key, preserve other values
-	for (const TPair<FName, float>& Pair : InParameterMap.ScalarParameters)
-	{
-		ScalarParameters.FindOrAdd(Pair.Key);
-	}
-
-	// Remove key not tracked anymore, preserve other values
-	for (TMap<FName, FLinearColor>::TIterator It = VectorParameters.CreateIterator(); It; ++It)
-	{
-		if (!InParameterMap.VectorParameters.Contains(It->Key))
-		{
-			It.RemoveCurrent();
-		}
-	}
-	// add newly tracked key, preserve other values
-	for (const TPair<FName, FLinearColor>& Pair : InParameterMap.VectorParameters)
-	{
-		VectorParameters.FindOrAdd(Pair.Key);
-	}
-
-	// Remove key not tracked anymore, preserve other values
-	for (TMap<FName, TObjectPtr<UTexture>>::TIterator It = TextureParameters.CreateIterator(); It; ++It)
-	{
-		if (!InParameterMap.TextureParameters.Contains(It->Key))
-		{
-			It.RemoveCurrent();
-		}
-	}
-	// add newly tracked key, preserve other values
-	for (const TPair<FName, TObjectPtr<UTexture>>& Pair : InParameterMap.TextureParameters)
-	{
-		TextureParameters.FindOrAdd(Pair.Key);
-	}
+	UE::Avalanche::Modifiers::Private::MatchKeys(InParameterMap.ScalarParameterStructs,  ScalarParameterStructs);
+	UE::Avalanche::Modifiers::Private::MatchKeys(InParameterMap.VectorParameterStructs,  VectorParameterStructs);
+	UE::Avalanche::Modifiers::Private::MatchKeys(InParameterMap.TextureParameterStructs, TextureParameterStructs);
 }
 
-void FAvaMaterialParameterMap::Set(UMaterialInstanceDynamic* InMaterial)
+void FAvaMaterialParameterMap::PushParametersTo(UMaterialInstanceDynamic* InMaterial)
 {
 	if (!IsValid(InMaterial))
 	{
 		return;
 	}
 
-	// Apply scalar
-	for (const TPair<FName, float>& Pair : ScalarParameters)
+	// Apply Scalar
+	for (const FAvaMaterialParameterMapScalar& ScalarPair : ScalarParameterStructs)
 	{
-		InMaterial->SetScalarParameterValue(Pair.Key, Pair.Value);
+		InMaterial->SetScalarParameterValue(ScalarPair.Name, ScalarPair.Value);
 	}
 
-	// Apply color
-	for (const TPair<FName, FLinearColor>& Pair : VectorParameters)
+	// Apply Color
+	for (const FAvaMaterialParameterMapVector& VectorPair : VectorParameterStructs)
 	{
-		InMaterial->SetVectorParameterValue(Pair.Key, Pair.Value);
+		InMaterial->SetVectorParameterValue(VectorPair.Name, VectorPair.Value);
 	}
 
-	// Apply TextureParameters
-	for (const TPair<FName, TObjectPtr<UTexture>>& Pair : TextureParameters)
+	// Apply Texture
+	for (const FAvaMaterialParameterMapTexture& TexturePair : TextureParameterStructs)
 	{
-		InMaterial->SetTextureParameterValue(Pair.Key, Pair.Value);
+		InMaterial->SetTextureParameterValue(TexturePair.Name, TexturePair.Value);
 	}
 }
 
-void FAvaMaterialParameterMap::Get(UMaterialInstanceDynamic* InMaterial)
+void FAvaMaterialParameterMap::PullParametersFrom(UMaterialInstanceDynamic* InMaterial)
 {
 	if (!IsValid(InMaterial))
 	{
 		return;
 	}
 
-	// Get scalar
-	for (TPair<FName, float>& Pair : ScalarParameters)
+	// Get Scalar
+	for (FAvaMaterialParameterMapScalar& ScalarPair : ScalarParameterStructs)
 	{
-		Pair.Value = InMaterial->K2_GetScalarParameterValue(Pair.Key);
+		ScalarPair.Value = InMaterial->K2_GetScalarParameterValue(ScalarPair.Name);
 	}
 
 	// Get Color
-	for (TPair<FName, FLinearColor>& Pair : VectorParameters)
+	for (FAvaMaterialParameterMapVector& VectorPair : VectorParameterStructs)
 	{
-		Pair.Value = InMaterial->K2_GetVectorParameterValue(Pair.Key);
+		VectorPair.Value = InMaterial->K2_GetVectorParameterValue(VectorPair.Name);
 	}
 
 	// Get Texture
-	for (TPair<FName, TObjectPtr<UTexture>>& Pair : TextureParameters)
+	for (FAvaMaterialParameterMapTexture& TexturePair : TextureParameterStructs)
 	{
-		Pair.Value = InMaterial->K2_GetTextureParameterValue(Pair.Key);
+		TexturePair.Value = InMaterial->K2_GetTextureParameterValue(TexturePair.Name);
 	}
 }
+
+const FAvaMaterialParameterMapScalar* FAvaMaterialParameterMap::FindScalarParameter(FName InParameterName) const
+{
+	for (const FAvaMaterialParameterMapScalar& Parameter : ScalarParameterStructs)
+	{
+		if (Parameter.Name == InParameterName)
+		{
+			return &Parameter;
+		}
+	}
+
+	return nullptr;
+}
+
+FAvaMaterialParameterMapScalar* FAvaMaterialParameterMap::FindScalarParameter(FName InParameterName, bool bInCreateIfMissing)
+{
+	for (FAvaMaterialParameterMapScalar& Parameter : ScalarParameterStructs)
+	{
+		if (Parameter.Name == InParameterName)
+		{
+			return &Parameter;
+		}
+	}
+
+	if (!bInCreateIfMissing)
+	{
+		return nullptr;
+	}
+
+	ScalarParameterStructs.Emplace(InParameterName, 0.f);
+
+	return &ScalarParameterStructs.Last();
+}
+
+const FAvaMaterialParameterMapVector* FAvaMaterialParameterMap::FindVectorParameter(FName InParameterName) const
+{
+	for (const FAvaMaterialParameterMapVector& Parameter : VectorParameterStructs)
+	{
+		if (Parameter.Name == InParameterName)
+		{
+			return &Parameter;
+		}
+	}
+
+	return nullptr;
+}
+
+FAvaMaterialParameterMapVector* FAvaMaterialParameterMap::FindVectorParameter(FName InParameterName, bool bInCreateIfMissing)
+{
+	for (FAvaMaterialParameterMapVector& Parameter : VectorParameterStructs)
+	{
+		if (Parameter.Name == InParameterName)
+		{
+			return &Parameter;
+		}
+	}
+
+	if (!bInCreateIfMissing)
+	{
+		return nullptr;
+	}
+
+	VectorParameterStructs.Emplace(InParameterName, FLinearColor::Black);
+
+	return &VectorParameterStructs.Last();
+}
+
+const FAvaMaterialParameterMapTexture* FAvaMaterialParameterMap::FindTextureParameter(FName InParameterName) const
+{
+	for (const FAvaMaterialParameterMapTexture& Parameter : TextureParameterStructs)
+	{
+		if (Parameter.Name == InParameterName)
+		{
+			return &Parameter;
+		}
+	}
+
+	return nullptr;
+}
+
+FAvaMaterialParameterMapTexture* FAvaMaterialParameterMap::FindTextureParameter(FName InParameterName, bool bInCreateIfMissing)
+{
+	for (FAvaMaterialParameterMapTexture& Parameter : TextureParameterStructs)
+	{
+		if (Parameter.Name == InParameterName)
+		{
+			return &Parameter;
+		}
+	}
+
+	if (!bInCreateIfMissing)
+	{
+		return nullptr;
+	}
+
+	TextureParameterStructs.Emplace(InParameterName, nullptr);
+
+	return &TextureParameterStructs.Last();
+}
+
+#if WITH_EDITOR
+void FAvaMaterialParameterMap::UpdateDeprecatedParameterProperties()
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
+	for (const TPair<FName, float>& ScalarPair : ScalarParameters_DEPRECATED)
+	{
+		FAvaMaterialParameterMapScalar* ScalarParameter = FindScalarParameter(ScalarPair.Key, /* Create if doesn't exist */ false);
+
+		// Only add old values if new ones don't already exist.
+		if (!ScalarParameter)
+		{
+			ScalarParameter = FindScalarParameter(ScalarPair.Key, /* Create if doesn't exist */ true);
+			
+			if (ScalarParameter)
+			{
+				ScalarParameter->Value = ScalarPair.Value;
+			}
+		}
+	}
+
+	for (const TPair<FName, FLinearColor>& VectorPair : VectorParameters_DEPRECATED)
+	{
+		FAvaMaterialParameterMapVector* VectorParameter = FindVectorParameter(VectorPair.Key, /* Create if doesn't exist */ false);
+
+		// Only add old values if new ones don't already exist.
+		if (!VectorParameter)
+		{
+			VectorParameter = FindVectorParameter(VectorPair.Key, /* Create if doesn't exist */ true);
+
+			if (VectorParameter)
+			{
+				VectorParameter->Value = VectorPair.Value;
+			}
+		}
+	}
+
+	for (const TPair<FName, TObjectPtr<UTexture>>& TexturePair : TextureParameters_DEPRECATED)
+	{
+		FAvaMaterialParameterMapTexture* TextureParameter = FindTextureParameter(TexturePair.Key, /* Create if doesn't exist */ false);
+
+		// Only add old values if new ones don't already exist.
+		if (!TextureParameter)
+		{
+			TextureParameter = FindTextureParameter(TexturePair.Key, /* Create if doesn't exist */ true);
+
+			if (TextureParameter)
+			{
+				TextureParameter->Value = TexturePair.Value;
+			}
+		}
+	}
+
+	ScalarParameters_DEPRECATED.Empty();
+	VectorParameters_DEPRECATED.Empty();
+	TextureParameters_DEPRECATED.Empty();
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+#endif
 
 UAvaMaterialParameterModifier::UAvaMaterialParameterModifier()
 {
@@ -208,7 +377,7 @@ void UAvaMaterialParameterModifier::Apply()
 		if (UMaterialInstanceDynamic* MID = MaterialParameterPair.Key.Get())
 		{
 			// Set State
-			MaterialParameters.Set(MID);
+			MaterialParameters.PushParametersTo(MID);
 		}
 	}
 
@@ -318,6 +487,25 @@ TSet<UMaterialInstanceDynamic*> UAvaMaterialParameterModifier::GetComponentDynam
 	return Materials;
 }
 
+#if WITH_EDITOR
+void UAvaMaterialParameterModifier::PostLoad()
+{
+	Super::PostLoad();
+
+	UpdateDeprecatedParameterProperties();
+}
+
+void UAvaMaterialParameterModifier::UpdateDeprecatedParameterProperties()
+{
+	MaterialParameters.UpdateDeprecatedParameterProperties();
+
+	for (TPair<TWeakObjectPtr<UMaterialInstanceDynamic>, FAvaMaterialParameterMap>& SavedMaterialPair : SavedMaterialParameters)
+	{
+		SavedMaterialPair.Value.UpdateDeprecatedParameterProperties();
+	}
+}
+#endif
+
 void UAvaMaterialParameterModifier::SetMaterialParameters(const FAvaMaterialParameterMap& InParameterMap)
 {
 	MaterialParameters = InParameterMap;
@@ -363,7 +551,7 @@ void UAvaMaterialParameterModifier::SaveMaterialParameters()
 	{
 		if (UMaterialInstanceDynamic* MID = MaterialParameterPair.Key.Get())
 		{
-			MaterialParameterPair.Value.Get(MID);
+			MaterialParameterPair.Value.PullParametersFrom(MID);
 		}
 	}
 }
@@ -375,7 +563,7 @@ void UAvaMaterialParameterModifier::RestoreMaterialParameters()
 	{
 		if (UMaterialInstanceDynamic* MID = MaterialParameterPair.Key.Get())
 		{
-			MaterialParameterPair.Value.Set(MID);
+			MaterialParameterPair.Value.PushParametersTo(MID);
 		}
 	}
 }
@@ -409,7 +597,7 @@ void UAvaMaterialParameterModifier::ScanActorMaterials()
 			if (bMaterialAdded)
 			{
 				// Save original values
-                ParameterMap.Get(MID);
+                ParameterMap.PushParametersTo(MID);
 				OnActorMaterialAdded(MID);
 			}
 
