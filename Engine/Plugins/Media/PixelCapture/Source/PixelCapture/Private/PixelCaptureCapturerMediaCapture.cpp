@@ -260,7 +260,6 @@ FPixelCaptureCapturerMediaCapture::~FPixelCaptureCapturerMediaCapture()
 	// as UE will already have killed all UObjects by this point.
 	if (!IsEngineExitRequested() && MediaCapture)
 	{
-		MediaCapture->StopCapture(false);
 		MediaCapture->RemoveFromRoot();
 	}
 }
