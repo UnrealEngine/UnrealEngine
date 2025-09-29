@@ -7526,7 +7526,7 @@ private:
         if (ParamAnalysis.bIsLive)
         {
             AppendGlitch(
-                *ParamAnalysis.VarAst,
+                ParamAst,
                 EDiagnostic::ErrSemantic_Unsupported,
                 "Live implicit parameters are unsupported.");
         }
