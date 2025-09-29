@@ -179,9 +179,9 @@ public:
 	UE_API void SetSocketName(FName InNewName);
 	UE_API void SetupAttachment(FName SocketName, const FSubobjectDataHandle& AttachParentHandle = FSubobjectDataHandle::InvalidHandle);
 
-	FSubobjectDataHandle GetHandle() const { return Handle; }
-	FSubobjectDataHandle GetParentHandle() const { return ParentObjectHandle; }
-	FSubobjectData* GetParentData() const { return ParentObjectHandle.GetData(); }
+	FSubobjectDataHandle GetHandle() const { return Handle.Pin(); }
+	FSubobjectDataHandle GetParentHandle() const { return ParentObjectHandle.Pin(); }
+	FSubobjectData* GetParentData() const { return ParentObjectHandle.Pin().Get(); }
 	bool HasParent() const { return ParentObjectHandle.IsValid(); }
 	const TArray<FSubobjectDataHandle>& GetChildrenHandles() const { return ChildrenHandles; }
 	
@@ -244,20 +244,18 @@ private:
 	*/
 	UE_API bool RemoveChildHandleOnly(const FSubobjectDataHandle& InHandle);
 
-	void SetParentHandle(const FSubobjectDataHandle& NewParentHandle) { ParentObjectHandle = NewParentHandle; }
-	void ClearParentHandle() { ParentObjectHandle = FSubobjectDataHandle::InvalidHandle; }
+	void SetParentHandle(const FSubobjectDataHandle& NewParentHandle) { ParentObjectHandle = NewParentHandle.GetSharedDataPtr(); }
+	void ClearParentHandle() { ParentObjectHandle.Reset(); }
 	
 	// Weak ptr to the object instance represented by this node (e.g. component template)
 	UPROPERTY()
 	TWeakObjectPtr<UObject> WeakObjectPtr;
 
-	// Handle that will have a globally unique ID when it is constructed (i.e. when this is constructed)
-	UPROPERTY()
-	FSubobjectDataHandle Handle;
+	// Handle to this object
+	TWeakPtr<FSubobjectData> Handle;
 
 	// Handle to this object's parent. If this is invalid, then it is the root subobject.
-	UPROPERTY()
-	FSubobjectDataHandle ParentObjectHandle;
+	TWeakPtr<FSubobjectData> ParentObjectHandle;
 
 	// Set of child subobjects that use this subobject as a parent
 	UPROPERTY()

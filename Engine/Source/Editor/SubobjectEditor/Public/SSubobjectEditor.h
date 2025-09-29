@@ -49,7 +49,9 @@ public:
 	
 	UE_API explicit FSubobjectEditorTreeNode(const FSubobjectDataHandle& DataSource, bool InbIsSeperator = false);
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS // complains about ParentNodePtr otherwise
 	~FSubobjectEditorTreeNode() = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool IsSeperator() const { return bIsSeperator; } 
 
@@ -66,7 +68,7 @@ public:
 	FSubobjectDataHandle GetDataHandle() const { return DataHandle; }
 
 	/** Get the slate parent of this single tree node */
-	FSubobjectEditorTreeNodePtrType GetParent() const { return ParentNodePtr; }
+	FSubobjectEditorTreeNodePtrType GetParent() const { return Parent.Pin(); }
 
 	/** Get the display name of this single tree node */
 	UE_API FString GetDisplayString() const;
@@ -144,8 +146,10 @@ public:
 
 protected: 
 
-	/** Pointer to the parent of this subobject */
+	UE_DEPRECATED(5.7, "Use the Parent weak pointer instead.")
 	FSubobjectEditorTreeNodePtrType ParentNodePtr;
+	
+	TWeakPtr<FSubobjectEditorTreeNode> Parent;
 	
 	// Scope the creation of a node which ends when the initial 'name' is given/accepted by the user, which can be several frames after the node was actually created.
 	TUniquePtr<FScopedTransaction> OngoingCreateTransaction;

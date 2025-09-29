@@ -16,10 +16,8 @@
 struct FSubobjectData;
 
 /**
-* A subobject handle is a globally unique identifier for subobjects
-* Upon construction, the handle will be invalid. It is the responsibility
-* of the owning FSubobjectData to set the DataPtr once the subobject
-* data has validated that it has a good context.
+* A subobject handle is a wrapper around a TSharedPtr<FSubobjectData> intended for use
+* with Blueprints.
 */
 USTRUCT(BlueprintType)
 struct FSubobjectDataHandle
@@ -31,6 +29,9 @@ struct FSubobjectDataHandle
 
 	explicit FSubobjectDataHandle()
 		: DataPtr(nullptr)
+	{}
+	FSubobjectDataHandle(const TSharedPtr<FSubobjectData> Data)
+		: DataPtr(Data)
 	{}
 	
 	~FSubobjectDataHandle()

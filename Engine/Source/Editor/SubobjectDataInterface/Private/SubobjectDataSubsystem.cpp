@@ -2804,7 +2804,7 @@ FScopedTransaction* USubobjectDataSubsystem::BeginTransaction(const TArray<FSubo
 FSubobjectDataHandle USubobjectDataSubsystem::CreateSubobjectData()
 {
 	TSharedPtr<FSubobjectData> SharedPtr = MakeShared<FSubobjectData>();
-	SharedPtr->Handle.DataPtr = SharedPtr;
+	SharedPtr->Handle = SharedPtr;
 	return SharedPtr->GetHandle();
 }
 
@@ -2824,7 +2824,7 @@ FSubobjectDataHandle USubobjectDataSubsystem::CreateSubobjectData(UObject* Conte
 
 	check(SharedPtr.IsValid());
 	
-	SharedPtr->Handle.DataPtr = SharedPtr;
+	SharedPtr->Handle = SharedPtr;
 
 	return SharedPtr->GetHandle();
 }

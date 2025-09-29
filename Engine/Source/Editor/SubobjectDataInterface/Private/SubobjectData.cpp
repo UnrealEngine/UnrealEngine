@@ -31,7 +31,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 FSubobjectData::FSubobjectData()
 	: WeakObjectPtr(nullptr)
-	, ParentObjectHandle(FSubobjectDataHandle::InvalidHandle)
 	, SCSNodePtr(nullptr)
 {
 	// By Default the handle will be invalid, it will only
@@ -40,7 +39,6 @@ FSubobjectData::FSubobjectData()
 
 FSubobjectData::FSubobjectData(UObject* ContextObject, const FSubobjectDataHandle& InParentHandle, const bool bInIsInheritedSCS)
 	: WeakObjectPtr(ContextObject)
-	, ParentObjectHandle(InParentHandle)
 	, SCSNodePtr(nullptr)
 {
 	FSubobjectDataSubsystemContextData_SingleUObjectContextObject SingleUObject(ContextObject);
@@ -89,7 +87,7 @@ void FSubobjectData::Initialize(TInstancedStruct<FSubobjectDataSubsystemContextD
 	}
 
 	ContextData = MoveTemp(InContextData);
-	ParentObjectHandle = ParentHandle;
+	ParentObjectHandle = ParentHandle.GetSharedDataPtr();
 }
 
 bool FSubobjectData::CanEdit() const
@@ -671,7 +669,7 @@ void FSubobjectData::SetupAttachment(FName SocketName, const FSubobjectDataHandl
 
 FSubobjectDataHandle FSubobjectData::GetRootSubobject() const
 {
-	FSubobjectDataHandle Current = ParentObjectHandle;
+	FSubobjectDataHandle Current = ParentObjectHandle.Pin();
 	while(Current.IsValid() && Current.GetSharedDataPtr()->HasParent())
 	{
 		Current = Current.GetSharedDataPtr()->GetParentHandle();
@@ -731,7 +729,7 @@ FSubobjectDataHandle FSubobjectData::FindChildByObject(UObject* ContextObject) c
 bool FSubobjectData::AddChildHandleOnly(const FSubobjectDataHandle& InHandle)
 {
 	// If we already have this child, then don't both with adding it
-	if (HasChild(InHandle) || !InHandle.IsValid() || InHandle == Handle)
+	if (HasChild(InHandle) || !InHandle.IsValid() || InHandle == Handle.Pin())
 	{
 		return false;
 	}
@@ -739,7 +737,7 @@ bool FSubobjectData::AddChildHandleOnly(const FSubobjectDataHandle& InHandle)
 	ChildrenHandles.Add(InHandle);
 	if(FSubobjectData* NewChildData = InHandle.GetData())
 	{
-		NewChildData->SetParentHandle(Handle);		
+		NewChildData->SetParentHandle(Handle.Pin());		
 	}
 
 	return true;
@@ -1198,7 +1196,7 @@ bool FSubobjectData::IsInstancedInheritedComponent() const
 	{
 		return false;
 	}
-	FSubobjectDataHandle CurrentHandle = ParentObjectHandle;
+	FSubobjectDataHandle CurrentHandle = ParentObjectHandle.Pin();
 	FSubobjectData* CurrentData = CurrentHandle.GetData();
 			
 	while(CurrentHandle.IsValid() && CurrentData && !CurrentData->IsActor())
@@ -1214,7 +1212,7 @@ bool FSubobjectData::IsAttachedTo(const FSubobjectDataHandle& InHandle) const
 {
 	REDIRECT_TO_ADAPTER(IsAttachedTo, InHandle)
 
-	FSubobjectDataHandle TestParentHandle = ParentObjectHandle;
+	FSubobjectDataHandle TestParentHandle = ParentObjectHandle.Pin();
 
 	while (TestParentHandle.IsValid())
 	{
