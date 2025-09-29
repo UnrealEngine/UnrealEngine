@@ -3,7 +3,7 @@
 import { action, makeObservable, observable, runInAction } from "mobx";
 import { INCLUDE_PREFLIGHT_PARAM, PROJECTS_URL_PARAM_NAME, STEPS_URL_PARAM_NAME, STREAMS_URL_PARAM_NAME, TEMPLATES_URL_PARAM_NAME, TIME_SPAN_URL_PARAM } from "../buildhealth/BuildHealthDataTypes";
 import { BuildHealthDataHandler } from "./BuildHealthDataHandler";
-import { decodeStepKey, decodeTemplateKey, encodeStepKey, encodeTemplateKey } from "./BuildHealthUtilities";
+import { decodeStepKey, decodeTemplateKey, encodeStepKey, encodeStepNameFromStringsPreserveCase, encodeTemplateKey, encodeTemplateKeyFromStrings } from "./BuildHealthUtilities";
 import { Location } from 'react-router-dom';
 import LZString from "lz-string"
 
@@ -224,6 +224,7 @@ export class BuildHealthOptionsState {
     @observable enabledSteps: Record<string, string> = {};
     @observable jobHistoryTimeSpan: TimeSpan = DEFAULT_JOB_HISTORY_TIME_SPAN;
     @observable includePreflight: boolean = false;
+    @observable linkedSelectionModeEnabled: boolean = false;
 
     // #endregion -- User Selected Options --
 
@@ -242,6 +243,28 @@ export class BuildHealthOptionsState {
 }
 
 /**
+ * An interface that can provide hierarchy checks on stream, template, and step relationships.
+ */
+export interface IHierarchyValidator {
+    /**
+     * Determines whether a stream & template combination is valid (in that it exists).
+     * @param streamId The stream.
+     * @param templateId The template.
+     * @returns True if this stream has a template of the given id, false otherwise.
+     */
+    isValidTemplate(streamId: string, templateId: string): boolean;
+
+/**
+     * Determines whether a stream, template, and step combination is valid (in that it exists).
+     * @param streamId The stream.
+     * @param templateId The template.
+     * @param stepName The step name.
+     * @returns True if this stream has a template of the given id, which has a step of the given name, false otherwise.
+     */
+    isValidStep(streamId: string, templateId: string, stepName: string): boolean;
+}
+
+/**
  * Controller responsible for modifying the underlying BuildHealthOptionsState.
  */
 export class BuildHealthOptionsController {
@@ -249,7 +272,8 @@ export class BuildHealthOptionsController {
 
     readonly state: BuildHealthOptionsState;
     readonly uiState: BuildHealthUIOptionsState;
-
+    readonly handler: BuildHealthDataHandler;
+    private hierarchyValidator?: IHierarchyValidator;
     private lastSynchronize = -1;
 
     // #endregion -- Private Members --
@@ -274,7 +298,63 @@ export class BuildHealthOptionsController {
 
     // #endregion -- Constructor --
 
+    // #region -- Private API --
+
+    private toggleTemplateInternal(id: string, name: string, enabled: boolean) {
+        if (enabled) {
+            this.state.enabledTemplates[id] = name;
+        } else {
+            delete this.state.enabledTemplates[id];
+            let { streamId, templateId } = decodeTemplateKey(id);
+            this.clearSteps({ streamId, templateId });
+        }
+    }
+
+    private toggleLinkedTemplates(sourceId: string, name: string, enabled: boolean) {
+        let { streamId, templateId } = decodeTemplateKey(sourceId);
+        Object.keys(this.state.enabledStreams).forEach(streamKey => {
+            if (streamKey !== streamId) {
+                let linkedTempalteId = encodeTemplateKeyFromStrings(streamKey, templateId);
+                if (this.hierarchyValidator?.isValidTemplate(streamKey, templateId)) { // we need to see if this is a valid pair?
+                    this.toggleTemplateInternal(linkedTempalteId, name, enabled);
+                }
+            }
+        });
+    }
+
+    private toggleStepInternal(id: string, name: string, enabled: boolean) {
+        if (enabled) {
+            this.state.enabledSteps[id] = name;
+        } else {
+            delete this.state.enabledSteps[id];
+        }
+    }
+
+    private toggleLinkedSteps(sourceId: string, name: string, enabled: boolean) {
+        let sourceDecodedStepKey = decodeStepKey(sourceId);
+        Object.keys(this.state.enabledTemplates).forEach(key => {
+            let targetDecodedTempalteKey = decodeTemplateKey(key);
+            // Set this step on every other enabled template, except the narrow case of the stream-template-step - we've just come from there.
+            if (targetDecodedTempalteKey.templateId !== sourceDecodedStepKey.templateId || targetDecodedTempalteKey.streamId !== sourceDecodedStepKey.streamId) {
+                let linkedEncodedStepId = encodeStepNameFromStringsPreserveCase(targetDecodedTempalteKey.streamId, targetDecodedTempalteKey.templateId, sourceDecodedStepKey.stepName);
+                if (this.hierarchyValidator?.isValidStep(targetDecodedTempalteKey.streamId, targetDecodedTempalteKey.templateId, sourceDecodedStepKey.stepName)) { // we need to see if this is a valid pair?
+                    this.toggleStepInternal(linkedEncodedStepId, name, enabled);
+                }
+            }
+        });
+    }
+
+    // #endregion -- Private API --
+
     // #region -- Public API --
+
+    /**
+     * Sets the hierarchy validator for the controller.
+     * @param validator The hierarchy valildator to us.
+     */
+    setHierarchyValidator(validator: IHierarchyValidator) {
+        this.hierarchyValidator = validator;
+    }
 
     /**
      * Toggles the state of the provided project. Will clear all other set projects.
@@ -285,6 +365,18 @@ export class BuildHealthOptionsController {
     @action
     toggleSingleProject(id: string, name: string) {
         this.state.enabledProjects = { [id]: name };
+        this.clearStreams(true);
+        this.setOptionsChanged();
+    }
+
+    /**
+     * Clears all currently selected options.
+     */
+    @action
+    clearAll() {
+        Object.keys(this.state.enabledProjects).forEach(key => {
+            delete this.state.enabledProjects[key];
+        });
         this.clearStreams(true);
         this.setOptionsChanged();
     }
@@ -344,14 +436,41 @@ export class BuildHealthOptionsController {
      */
     @action
     toggleTemplate(id: string, name: string, enabled: boolean) {
-        if (enabled) {
-            this.state.enabledTemplates[id] = name;
-        } else {
-            delete this.state.enabledTemplates[id];
-            let { streamId, templateId } = decodeTemplateKey(id);
-            this.clearSteps({ streamId, templateId });
+        this.toggleTemplateInternal(id, name, enabled);
+        if (this.state.linkedSelectionModeEnabled) {
+            this.toggleLinkedTemplates(id, name, enabled);
         }
         this.setOptionsChanged();
+    }
+
+    /**
+     * Toggles all linkedable templates, for all active streams.
+     * @param enabled True if we want to enable, false otherwise.
+     */
+    @action
+    toggleAllLinkableTemplates(enabled: boolean) {
+        if (this.state.linkedSelectionModeEnabled) {
+            Object.keys(this.state.enabledTemplates).forEach(templateKey => {
+                let templateName = this.state.enabledTemplates[templateKey];
+                this.toggleLinkedTemplates(templateKey, templateName, enabled);
+            });
+            this.setOptionsChanged();
+        }
+    }
+
+    /**
+     * Toggles all linkedable steps, for all active templates.
+     * @param enabled True if we want to enable, false otherwise.
+     */
+    @action
+    toggleAllLinkableSteps(enabled: boolean) {
+        if (this.state.linkedSelectionModeEnabled) {
+            Object.keys(this.state.enabledSteps).forEach(stepKey => {
+                let stepName = this.state.enabledSteps[stepKey];
+                this.toggleLinkedSteps(stepKey, stepName, enabled);
+            });
+            this.setOptionsChanged();
+        }
     }
 
     /**
@@ -362,10 +481,9 @@ export class BuildHealthOptionsController {
      */
     @action
     toggleStep(id: string, name: string, enabled: boolean) {
-        if (enabled) {
-            this.state.enabledSteps[id] = name;
-        } else {
-            delete this.state.enabledSteps[id];
+        this.toggleStepInternal(id, name, enabled);
+        if (this.state.linkedSelectionModeEnabled) {
+            this.toggleLinkedSteps(id, name, enabled);
         }
         this.setOptionsChanged();
     }
@@ -387,6 +505,16 @@ export class BuildHealthOptionsController {
     @action
     setIncludePreflight(includePreflight: boolean) {
         this.state.includePreflight = includePreflight;
+        this.setOptionsChanged();
+    }
+
+    /**
+     * Sets whether to enter into linked selection mode, or not.
+     * @param linkedSelectionModeEnabled True to enter linked selection mode, false otherwise.
+     */
+    @action
+    setLinkedSelectionMode(linkedSelectionModeEnabled: boolean) {
+        this.state.linkedSelectionModeEnabled = linkedSelectionModeEnabled;
         this.setOptionsChanged();
     }
 
@@ -434,7 +562,6 @@ export class BuildHealthOptionsController {
                 this.clearTemplates(cascade, key);
             }
         });
-
     }
 
     /**
@@ -453,7 +580,6 @@ export class BuildHealthOptionsController {
                 }
             }
         });
-
     }
 
     /**
@@ -499,8 +625,6 @@ export class BuildHealthOptionsController {
         const steps = this.state.stepOutcomeEnabledStepKeys.join(",");
         const lastTimeRange = this.state.jobHistoryTimeSpan.key.toString();
         const includePreflight = this.state.includePreflight;
-
-        if (!projects.length) return params;
 
         params.set(PROJECTS_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(projects));
         params.set(STREAMS_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(streams));

@@ -3,9 +3,10 @@
 import backend from "horde/backend";
 import { JobData, JobStreamQuery, ProjectData, StreamData } from "horde/backend/Api";
 import { makeObservable, observable, runInAction } from "mobx";
-import { BuildHealthOptionsController, BuildHealthOptionsState } from "./BuildHealthOptions";
+import { BuildHealthOptionsController, BuildHealthOptionsState, IHierarchyValidator } from "./BuildHealthOptions";
 import { StepRefData, TemplateRefData } from "./BuildHealthDataTypes";
-import { decodeTemplateKey } from "./BuildHealthUtilities";
+import { decodeTemplateKey, encodeTemplateKey, encodeTemplateKeyFromStrings } from "./BuildHealthUtilities";
+import { find } from "@fluentui/react";
 
 // #region -- API Data Types & Utilities --
 
@@ -32,11 +33,11 @@ export function expandRefreshRequest(request: DataHandlerRefreshRequest): DataHa
         expanded.streams = true;
     }
 
-    if (request.streams) {
+    if (expanded.streams) {
         expanded.jobs = true;
     }
 
-    if (request.jobs) {
+    if (expanded.jobs) {
         expanded.steps = true;
     }
 
@@ -49,7 +50,7 @@ export function expandRefreshRequest(request: DataHandlerRefreshRequest): DataHa
  * Data handler for all build health data used for dropdowns.
  * @todo Data sharing & caching would ideally occur between the BuildHealth View & Step Outcome.
  */
-export class BuildHealthDataHandler {
+export class BuildHealthDataHandler implements IHierarchyValidator {
     private readonly STREAMS_FILTER = "id,state,streamId,name,batches";
     private readonly STEP_DATA_SAMPLE_SIZE = 5;
 
@@ -59,6 +60,7 @@ export class BuildHealthDataHandler {
     private buildHealthOptions: BuildHealthOptionsState;
     private buildHealthOptionsController: BuildHealthOptionsController;
     private cachedStreamToTemplatesData: Map<string, TemplateRefData[]> = new Map<string, TemplateRefData[]>();
+    private cachedStreamTempalteIdToSteps: Map<string, StepRefData[]> = new Map<string, StepRefData[]>();
 
     // #endregion -- Private Members --
 
@@ -98,6 +100,15 @@ export class BuildHealthDataHandler {
     // #endregion -- Private API --
 
     // #region -- Public API --
+
+    /**
+     * Resets the handler, retunring it to a project-only data state.
+     */
+    reset() {
+        this.streamsData.length = 0;
+        this.templatesData.length = 0;
+        this.stepData.length = 0;
+    }
 
     /**
      * Requests a hierarchical data refresh. Refreshw ill occur if the options have changed since last refresh.
@@ -177,6 +188,10 @@ export class BuildHealthDataHandler {
             runInAction(() => {
                 this.templatesData = templatesData;
             });
+        } else if (request.jobs) { // We have no enabled streams, so we should have no template data showing.
+            runInAction(() => {
+                this.templatesData = [];
+            });
         }
 
         await this.getStepData(request);
@@ -188,6 +203,7 @@ export class BuildHealthDataHandler {
      */
     async getStepData(request: DataHandlerRefreshRequest) {
         const entries = Object.entries(this.buildHealthOptions.enabledTemplates);
+        this.cachedStreamTempalteIdToSteps.clear();
         if (request.steps && entries.length > 0) {
             const results = await Promise.all(entries.map(async ([key]) => {
                 const templateData = decodeTemplateKey(key);
@@ -214,6 +230,8 @@ export class BuildHealthDataHandler {
                 }
 
                 const distinctSteps = [...stepMap.values()];
+                this.cachedStreamTempalteIdToSteps.set(key, distinctSteps);
+
                 return distinctSteps;
             }));
 
@@ -222,7 +240,45 @@ export class BuildHealthDataHandler {
             runInAction(() => {
                 this.stepData = [...allSteps.values()];
             });
+        } else if (request.steps) {  // We have no enabled templates, so we should have no step data showing.
+            runInAction(() => {
+                this.stepData = [];
+            });
         }
+    }
+
+    /**
+     * @inheritdoc
+     */
+    isValidTemplate(streamId: string, templateId: string): boolean {
+        if (!this.cachedStreamToTemplatesData.has(streamId)) {
+            return false;
+        }
+        if (this.cachedStreamToTemplatesData.get(streamId)?.find(x => x.id === templateId) === undefined) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * @inheritdoc
+     */
+    isValidStep(streamId: string, templateId: string, stepName: string): boolean {
+        if (!this.cachedStreamToTemplatesData.has(streamId)) {
+            return false;
+        }
+        let template = this.cachedStreamToTemplatesData.get(streamId)?.find(x => x.id === templateId)
+
+        if (template === undefined) {
+            return false;
+        }
+        let encodedTemplateKey: string = encodeTemplateKeyFromStrings(streamId, templateId);
+        if (!this.cachedStreamTempalteIdToSteps.get(encodedTemplateKey)?.find(x => x.name == stepName)) {
+            return false;
+        }
+
+        return true;
     }
 
     // #endregion -- Public API --

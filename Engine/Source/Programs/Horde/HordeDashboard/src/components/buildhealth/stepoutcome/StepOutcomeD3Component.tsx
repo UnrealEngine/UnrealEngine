@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { DefaultButton, DirectionalHint, mergeStyleSets, Stack, TooltipHost } from "@fluentui/react";
+import { DefaultButton, DirectionalHint, IconButton, mergeStyleSets, Stack, TooltipHost } from "@fluentui/react";
 import * as d3 from "d3";
 import { getHordeStyling, preloadFonts } from "horde/styles/Styles";
 import { useEffect, useRef } from "react";
@@ -43,7 +43,7 @@ function saveFile(content: string, filename: string) {
     URL.revokeObjectURL(url);
 }
 
-function exportStepOutcomeDataToCSV(stepOutcomeTable: StepOutcomeTable, handler : StepOutcomeDataHandler) {
+function exportStepOutcomeDataToCSV(stepOutcomeTable: StepOutcomeTable, handler: StepOutcomeDataHandler) {
     const defaultName = new Date()
         .toLocaleDateString("en-US", {
             year: "numeric",
@@ -509,7 +509,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                         const corrected = new Date(original.getTime() - 4 * 60 * 60 * 1000);
                         div.text(""),
                             div.style("cursor", "pointer")
-                                .style("background-color", getCellStyle(entry, stepOutcomeTable.viewModelOptions).bgColor)
+                                .style("background-color", getCellStyle(entry).bgColor)
                                 .style("box-shadow", getCellAccents(entry, handler.getJobResponseData(entry.jobId)).boxShadow)
                                 .on("click", () => onCellClick?.(entry))
                                 .on("mouseover", function () {
@@ -757,19 +757,14 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                     content="Export the current step outcome history data to CSV."
                     directionalHint={DirectionalHint.topLeftEdge}
                 >
-                    <DefaultButton
-                        text=">"
+                    <IconButton
+                        iconProps={{ iconName: 'Download' }}
                         styles={{
                             root: {
                                 width: 30,
                                 height: 30,
                                 minWidth: 0,
                                 padding: 0,
-                                lineHeight: "15px",
-                            },
-                            label: {
-                                fontSize: 10,
-                                lineHeight: "15px",
                             },
                         }}
                         onClick={() => exportStepOutcomeDataToCSV(stepOutcomeTable, handler)}

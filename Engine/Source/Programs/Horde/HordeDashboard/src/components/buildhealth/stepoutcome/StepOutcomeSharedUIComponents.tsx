@@ -145,7 +145,7 @@ export function getCellAccents(entry: StepOutcomeTableEntry | null, jobState: Jo
  * @param viewModelOptions The view model options to consider while applying styles.
  * @returns The matching style given the state of the entry. 
  */
-export function getCellStyle(entry: StepOutcomeTableEntry | null, viewModelOptions: StepOutcomeViewOptions): { bgColor: string } {
+export function getCellStyle(entry: StepOutcomeTableEntry | null): { bgColor: string } {
     const colors: Record<string, string> = getColorRecords();
 
     let resultColor: string = 'transparent';

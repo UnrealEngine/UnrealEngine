@@ -12,6 +12,16 @@ export function encodeTemplateKey(template: TemplateRefData): string {
 }
 
 /**
+ * Produces an encoded template key for unique identification.
+ * @param streamId The stream id to use in the key.
+ * @param templateId The template id to use in the key.
+ * @returns 
+ */
+export function encodeTemplateKeyFromStrings(streamId: string, templateId: string): string {
+    return `${streamId}${KEY_SEPARATOR}${templateId}`;
+}
+
+/**
  * Decodes an encoded template key, providing it's constituent parts.
  * @param templateKey The template key to decode.
  * @returns The constituent parts.
@@ -31,6 +41,17 @@ export function decodeTemplateKey(templateKey: string): { streamId: string; temp
  */
 export function encodeStepNameFromStrings(streamId: string, templateId: string, stepName: string) {
     return `${streamId.toLocaleLowerCase()}${KEY_SEPARATOR}${templateId}${KEY_SEPARATOR}${stepName.toLocaleLowerCase()}`;
+}
+
+/**
+ * Produces an encoded step key for unique identification. Preserves case of step name.
+ * @param streamId The streamId to encode.
+ * @param templateId The templateId to encode.
+ * @param stepName The stepName to encode.
+ * @returns The key representing the step.
+ */
+export function encodeStepNameFromStringsPreserveCase(streamId: string, templateId: string, stepName: string) {
+    return `${streamId.toLocaleLowerCase()}${KEY_SEPARATOR}${templateId}${KEY_SEPARATOR}${stepName}`;
 }
 
 /**

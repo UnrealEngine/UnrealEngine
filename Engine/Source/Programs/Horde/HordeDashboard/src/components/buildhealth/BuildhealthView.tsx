@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Checkbox, ComboBox, DirectionalHint, Dropdown, DropdownMenuItemType, IDropdownOption, IDropdownProps, ISelectableOption, Label, SearchBox, Stack, TooltipHost } from "@fluentui/react";
+import { Checkbox, ComboBox, DirectionalHint, Dropdown, DropdownMenuItemType, IconButton, IDropdownOption, IDropdownProps, ISelectableOption, Label, PrimaryButton, SearchBox, Stack, TextField, TooltipHost } from "@fluentui/react";
 import { GetProjectResponse, GetStreamResponse } from "horde/backend/Api";
 import { observer } from "mobx-react-lite";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useWindowSize } from "../../base/utilities/hooks";
 import { getHordeStyling } from "../../styles/Styles";
@@ -15,6 +15,8 @@ import { KEY_SEPARATOR, PARAMETER_KEY_PREFIX, StepRefData, TemplateRefData } fro
 import { BuildHealthOptionsController, BuildHealthOptionsState, BuildHealthUIOptionsState, JobHistoryTimeSpans, loadBuildHealthOptionsFromParams, parseBuildHealthQueryParams, TimeSpan } from "./BuildHealthOptions";
 import { encodeStepKey, encodeTemplateKey } from "./BuildHealthUtilities";
 import { stepOutcomeTableClasses } from "./stepoutcome/StepOutcomeSharedUIComponents";
+import { runInAction } from "mobx";
+import { StepOutcomeLegend } from "./stepoutcome/StepOutcomeLegend";
 
 // #region -- Dropdown Components --
 
@@ -34,7 +36,7 @@ type BuildHealthOptionList = {
 
 // #endregion -- Dropdown Data Types --
 
-// #region -- Base Combobox Components --
+// #region -- Base Dropdown Components --
 
 interface ISearchableDropdownProps extends IDropdownProps {
     onSearchValueChanged?: (searchValue: string) => void;
@@ -87,11 +89,6 @@ const SearchableDropdown: React.FC<ISearchableDropdownProps> = (props) => {
         />
     );
 };
-
-
-// #endregion -- Base Combobox Components --
-
-// #region -- Base Dropdown Components --
 
 /**
  * React Component that is a single select drop down.
@@ -283,7 +280,7 @@ const ProjectDropdownSingle: React.FC<{ handler: BuildHealthDataHandler, buildHe
         return listParam;
     }).sort((a, b) => a.text.localeCompare(b.text));
 
-    let selectedProjectKey = Object.keys(buildHealthOptions.state.enabledProjects)[0] ?? undefined;
+    let selectedProjectKey = Object.keys(buildHealthOptions.state.enabledProjects)[0] ?? null;
 
     // Note: This may look odd, but there is really no reason to force a full hierarchy of project refresh; we just want to pulse streams
     let request: DataHandlerRefreshRequest = expandRefreshRequest({ streams: true });
@@ -355,12 +352,31 @@ const TemplateDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthO
     return templateDropdownParams.items.length > 0 && (
         <Stack id={`job_dropdown`}>
             <Label>Template(s)</Label>
-            <MultiListParameter handler={handler} buildHealthOptions={buildHealthOptions} param={templateDropdownParams} selectedKeys={selectedTemplateKeys} request={request} onChange={(option: IDropdownOption<BuildHealthOptionData>) => {
-                const key = option.key as string;
-                const isSelected = !!option.selected;
+            <Stack horizontal tokens={{ childrenGap: 8 }} verticalAlign="end">
+                <MultiListParameter handler={handler} buildHealthOptions={buildHealthOptions} param={templateDropdownParams} selectedKeys={selectedTemplateKeys} request={request} onChange={(option: IDropdownOption<BuildHealthOptionData>) => {
+                    const key = option.key as string;
+                    const isSelected = !!option.selected;
 
-                buildHealthOptions.toggleTemplate(key, option.text, isSelected);
-            }} />
+                    buildHealthOptions.toggleTemplate(key, option.text, isSelected);
+                }} />
+                {
+                    buildHealthOptions.state.linkedSelectionModeEnabled &&
+                    (
+                        <TooltipHost
+                            content={"Link templates: Apply selected templates across selected streams."}
+                            calloutProps={{ directionalHint: DirectionalHint.rightCenter }}>
+                            <IconButton
+                                iconProps={{ iconName: 'Link' }}
+                                styles={{ root: { width: 15, minWidth: 15, padding: 0 } }} onClick={() => {
+                                    buildHealthOptions.toggleAllLinkableTemplates(true);
+                                    handler.requestHierarchicalRefresh(request);
+                                    buildHealthOptions.synchronizeDerivedKeys();
+                                }
+                                } />
+                        </TooltipHost>
+                    )
+                }
+            </Stack>
         </Stack>
     );
 });
@@ -388,12 +404,31 @@ const StepDropdown: React.FC<{ handler: BuildHealthDataHandler, buildHealthOptio
     return stepDropdownParams.items.length > 0 && (
         <Stack id={`step_dropdown`}>
             <Label>Step(s)</Label>
-            <MultiListParameter handler={handler} buildHealthOptions={buildHealthOptions} param={stepDropdownParams} selectedKeys={selectedStepKeys} request={request} onChange={(option: IDropdownOption<BuildHealthOptionData>) => {
-                const key = option.key as string;
-                const isSelected = !!option.selected;
+            <Stack horizontal tokens={{ childrenGap: 8 }} verticalAlign="end">
+                <MultiListParameter handler={handler} buildHealthOptions={buildHealthOptions} param={stepDropdownParams} selectedKeys={selectedStepKeys} request={request} onChange={(option: IDropdownOption<BuildHealthOptionData>) => {
+                    const key = option.key as string;
+                    const isSelected = !!option.selected;
 
-                buildHealthOptions.toggleStep(key, option.text, isSelected);
-            }} />
+                    buildHealthOptions.toggleStep(key, option.text, isSelected);
+                }} />
+                {
+                    buildHealthOptions.state.linkedSelectionModeEnabled &&
+                    (
+                        <TooltipHost
+                            content={"Link steps: Apply selected steps across selected templates."}
+                            calloutProps={{ directionalHint: DirectionalHint.rightCenter }}>
+                            <IconButton
+                                iconProps={{ iconName: 'Link' }}
+                                styles={{ root: { width: 15, minWidth: 15, padding: 0 } }} onClick={() => {
+                                    buildHealthOptions.toggleAllLinkableSteps(true);
+                                    handler.requestHierarchicalRefresh(request);
+                                    buildHealthOptions.synchronizeDerivedKeys();
+                                }
+                                } />
+                        </TooltipHost>
+                    )
+                }
+            </Stack>
         </Stack>
     );
 });
@@ -439,6 +474,7 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
     const { hordeClasses, modeColors } = getHordeStyling();
     const [timeSpanKey, setTimeSpanKey] = useState(() => buildHealthOptions.state.jobHistoryTimeSpan.key);
     const [includePreflight, setIncludePreflight] = useState(() => buildHealthOptions.state.includePreflight)
+    const [linkedSelectionMode, setLinkedSelectionMode] = useState(() => buildHealthOptions.state.linkedSelectionModeEnabled)
 
     // #region -- Visual Options -- 
 
@@ -458,6 +494,11 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
     const updateIncludePreflight = (isChecked) => {
         setIncludePreflight(isChecked);
         buildHealthOptions.setIncludePreflight(isChecked);
+    }
+
+    const updateLinkedSelectionMode = (isChecked) => {
+        setLinkedSelectionMode(isChecked);
+        buildHealthOptions.setLinkedSelectionMode(isChecked);
     }
 
     const updateIncludeDateAnchors = (isChecked) => {
@@ -495,7 +536,7 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
     let timeComboWidth = 150;
 
     return (
-        <Stack style={{ minWidth: 300, maxWidth: 450, paddingRight: 18 }}>
+        <Stack style={{ minWidth: 375, maxWidth: 500, paddingRight: 18 }}>
             <Stack className={hordeClasses.modal} tokens={{ childrenGap: 12 }}>
                 <Stack
                     styles={{
@@ -509,11 +550,37 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
                     <Stack style={{ paddingTop: 0, paddingBottom: 4 }}>
                         <Label>Step Outcome Filters</Label>
                     </Stack>
-                    <ProjectDropdownSingle handler={handler} buildHealthOptions={buildHealthOptions} />
-                    <StreamDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
-                    <TemplateDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
-                    <StepDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
-                    <Stack>
+                    <Stack styles={{
+                        root: {
+                            border: `1px solid ${modeColors.content}`,
+                            borderRadius: 4,
+                            padding: 8,
+                        },
+                    }}>
+                        <ProjectDropdownSingle handler={handler} buildHealthOptions={buildHealthOptions} />
+                        <StreamDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
+                        <TemplateDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
+                        <StepDropdown handler={handler} buildHealthOptions={buildHealthOptions} />
+                        <TooltipHost content={
+                            <Stack style={{ maxWidth: 300 }}>
+                                <Stack>
+                                    Clears the current Project/Stream/Template/Step selection.
+                                </Stack>
+                            </Stack>
+                        }
+                            calloutProps={{
+                                directionalHint: DirectionalHint.rightCenter
+                            }}
+                        >
+                            <PrimaryButton text="Clear" onClick={() => {
+
+                                runInAction(() => {
+                                    buildHealthController.clearAll();
+                                    handler.reset();
+                                    buildHealthOptions.synchronizeDerivedKeys();
+                                });
+                            }} />
+                        </TooltipHost>
                         <TooltipHost content="Adjust the historical job history time span."
                             calloutProps={{
                                 directionalHint: DirectionalHint.rightCenter
@@ -530,6 +597,8 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
                                 buildHealthOptions.synchronizeDerivedKeys();
                             }}
                         />
+                    </Stack>
+                    <Stack tokens={{ childrenGap: 5 }}>
                         <TooltipHost content={
                             <div style={{ maxWidth: 300 }}>
                                 <div>
@@ -542,9 +611,26 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
                             }}
                         >
                             <Checkbox
-                                label="Include presubmits"
+                                label="Include Presubmits"
                                 checked={includePreflight}
                                 onChange={(_, isChecked) => updateIncludePreflight(!!isChecked)}
+                            />
+                        </TooltipHost>
+                        <TooltipHost content={
+                            <div style={{ maxWidth: 300 }}>
+                                <div>
+                                    Linked editing mode: Links filter selects across streams & templates where applicable.
+                                </div>
+                            </div>
+                        }
+                            calloutProps={{
+                                directionalHint: DirectionalHint.rightCenter
+                            }}
+                        >
+                            <Checkbox
+                                label="Linked Selection Mode"
+                                checked={linkedSelectionMode}
+                                onChange={(_, isChecked) => updateLinkedSelectionMode(!!isChecked)}
                             />
                         </TooltipHost>
                     </Stack>
@@ -594,6 +680,16 @@ const BuildHealthSidebar: React.FC<{ handler: BuildHealthDataHandler, buildHealt
                             onChange={(_, isChecked) => updateWarningsAsSummaryFailure(!!isChecked)}
                         />
                     </TooltipHost>
+                </Stack>
+                <Stack
+                    styles={{
+                        root: {
+                            border: `1px solid ${modeColors.content}`,
+                            borderRadius: 4,
+                            padding: 8,
+                        },
+                    }}>
+                    <StepOutcomeLegend />
                 </Stack>
             </Stack>
         </Stack>
@@ -671,5 +767,6 @@ const buildHealthState = new BuildHealthOptionsState();
 const buildHealthUIState = new BuildHealthUIOptionsState();
 const buildHealthController = new BuildHealthOptionsController(buildHealthState, buildHealthUIState);
 const handler = new BuildHealthDataHandler(buildHealthState, buildHealthController);
+buildHealthController.setHierarchyValidator(handler);
 
 // #endregion -- Script --
