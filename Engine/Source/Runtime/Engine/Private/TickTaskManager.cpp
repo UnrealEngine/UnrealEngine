@@ -627,6 +627,7 @@ public:
 		checkSlow(TickFunction->InternalData->ActualStartTickGroup >=0 && TickFunction->InternalData->ActualStartTickGroup < TG_MAX);
 
 		FTickContext UseContext = TickContext;
+		UseContext.TickGroup = TickFunction->GetActualTickGroup();
 		UseContext.bLogTick = bLogTicks;
 		UseContext.bLogTicksShowPrerequistes = bLogTicksShowPrerequistes;
 
