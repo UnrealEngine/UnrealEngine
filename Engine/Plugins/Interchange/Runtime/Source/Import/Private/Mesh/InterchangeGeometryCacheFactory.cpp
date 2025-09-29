@@ -334,7 +334,7 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGeometryCacheFactory::Be
 			GlobalMeshTransform = GlobalOffsetTransform;
 		}
 
-		if (!ensure(GeometryCacheNode || MeshNode))
+		if (!ensure(MeshNode))
 		{
 			UE_LOG(LogInterchangeImport, Warning, TEXT("Invalid mesh reference when importing GeometryCache asset %s."), *AssetName);
 			continue;
