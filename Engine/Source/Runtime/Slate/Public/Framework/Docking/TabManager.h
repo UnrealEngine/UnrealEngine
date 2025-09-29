@@ -61,7 +61,8 @@ ENUM_CLASS_FLAGS(ETabIdFlags);
 struct FTabId
 {
 	FTabId()
-		: InstanceId(INDEX_NONE)
+		: TabType(NAME_None) 
+		, InstanceId(INDEX_NONE)
 		, Flags(ETabIdFlags::SaveLayout)
 	{ }
 

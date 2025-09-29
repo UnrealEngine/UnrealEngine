@@ -53,8 +53,9 @@ public:
 	 * @param AreaExtensions		A callback to call with the default layout for the desired area
 	 * @param Position				Whether to place the new tab at the start or end of this stack. Above and below are not used for this case.
 	 * @param TabToAdd				The new tab definition
+	 * @param bShouldBeForegrounded	Whether the tab should be foregrounded, first foreground tab found when applying extension will be used. So competing foregrounded tabs are not handled.
 	 */
-	SLATE_API void ExtendStack(FName ExtensionId, ELayoutExtensionPosition Position, FTabManager::FTab TabToAdd);
+	SLATE_API void ExtendStack(FName ExtensionId, ELayoutExtensionPosition Position, FTabManager::FTab TabToAdd, bool bShouldBeForegrounded=false);
 
 
 	/**
@@ -104,6 +105,22 @@ public:
 			}
 		}
 	}
+	
+	FTabId FindFirstForegroundTab(FName ExtensionID) const
+	{
+		TArray<FExtendedTab, TInlineAllocator<2>> Extensions;
+		StackExtensions.MultiFind(ExtensionID, Extensions, true);
+
+		for (FExtendedTab& Extension : Extensions)
+		{
+			if (Extension.bShouldBeForegrounded)
+			{
+				return Extension.TabToAdd.TabId;
+			}
+		}
+		
+		return FTabId();
+	}
 
 	/**
 	 * Recursively extend the specified area
@@ -115,14 +132,16 @@ private:
 	/** Extended tab information */
 	struct FExtendedTab
 	{
-		FExtendedTab(ELayoutExtensionPosition InPosition, const FTabManager::FTab& InTabToAdd)
-			: Position(InPosition), TabToAdd(InTabToAdd)
+		FExtendedTab(ELayoutExtensionPosition InPosition, const FTabManager::FTab& InTabToAdd, bool bInShouldBeForegrounded=false)
+			: Position(InPosition), TabToAdd(InTabToAdd), bShouldBeForegrounded(bInShouldBeForegrounded)
 		{}
 
 		/** The tab position */
 		ELayoutExtensionPosition Position;
 		/** The tab definition */
 		FTabManager::FTab TabToAdd;
+		/** Whether the tab should be foregrounded, competing foregrounded tabs are not handled */ 
+		bool bShouldBeForegrounded;
 	};
 
 	/** Extended area information */

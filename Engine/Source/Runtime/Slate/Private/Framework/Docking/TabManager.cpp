@@ -654,6 +654,13 @@ void FTabManager::FLayout::ProcessExtensions(const FLayoutExtender& Extender)
 				Stack->Tabs.Insert(NewTab, InsertedTabIndex++);
 			}
 		}
+		
+		// Check if any of the extended tabs were marked as needing to be foregrounded
+		const FTabId ForegroundTab = Extender.FindFirstForegroundTab(Stack->GetExtensionId());
+		if (ForegroundTab.TabType != NAME_None)
+		{
+			Stack->SetForegroundTab(ForegroundTab);
+		}
 	}
 }
 

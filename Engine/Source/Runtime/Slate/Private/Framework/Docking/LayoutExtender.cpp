@@ -12,9 +12,9 @@ void FLayoutExtender::ExtendArea(FName ExtensionId, const FAreaExtension& AreaEx
 	AreaExtensions.Add(ExtensionId, FExtendedArea(AreaExtension));
 }
 
-SLATE_API void FLayoutExtender::ExtendStack(FName ExtensionId, ELayoutExtensionPosition Position, FTabManager::FTab TabToAdd)
+SLATE_API void FLayoutExtender::ExtendStack(FName ExtensionId, ELayoutExtensionPosition Position, FTabManager::FTab TabToAdd, bool bShouldBeForegrounded)
 {
-	StackExtensions.Add(ExtensionId, FExtendedTab(Position, TabToAdd));
+	StackExtensions.Add(ExtensionId, FExtendedTab(Position, TabToAdd, bShouldBeForegrounded));
 }
 
 void FLayoutExtender::ExtendAreaRecursive(const TSharedRef<FTabManager::FArea>& Area) const
