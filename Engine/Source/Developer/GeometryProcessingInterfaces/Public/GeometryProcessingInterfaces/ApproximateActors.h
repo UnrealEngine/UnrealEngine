@@ -193,28 +193,35 @@ public:
 		//
 
 		// A new MIC derived from this material will be created and assigned to the generated mesh
-		UMaterialInterface* BakeMaterial = nullptr;		// if null, will use /MeshModelingToolsetExp/Materials/FullMaterialBakePreviewMaterial_PackedMRS instead
+		UMaterialInterface* BakeMaterial = nullptr;		// if null, will use /MeshModelingToolsetExp/Materials/FullMaterialBakeOutputMaterial instead (or the _PackedMRS version if that parameter is enabled)
 		FName BaseColorTexParamName = FName("BaseColor");
+		FName BaseColorSwitchName = FName("EnableBaseColor");
 		bool bBakeBaseColor = true;
 		int32 CustomTextureSizeBaseColor = 1024;
 		FName RoughnessTexParamName = FName("Roughness");
+		FName RoughnessSwitchName = FName("EnableRoughness");
 		bool bBakeRoughness = true;
 		int32 CustomTextureSizeRoughness = 1024;
 		FName MetallicTexParamName = FName("Metallic");
+		FName MetallicSwitchName = FName("EnableMetallic");
 		bool bBakeMetallic = true;
 		int32 CustomTextureSizeMetallic = 1024;
 		FName SpecularTexParamName = FName("Specular");
+		FName SpecularSwitchName = FName("EnableSpecular");
 		bool bBakeSpecular = true;
 		int32 CustomTextureSizeSpecular = 1024;
 		FName EmissiveTexParamName = FName("Emissive");
+		FName EmissiveSwitchName = FName("EnableEmissive");
 		bool bBakeEmissive = true;
 		int32 CustomTextureSizeEmissive = 1024;
 		FName NormalTexParamName = FName("NormalMap");
+		FName NormalSwitchName = FName("EnableNormalMap");
 		bool bBakeNormalMap = true;
 		int32 CustomTextureSizeNormalMap = 1024;
 		
 		bool bUsePackedMRS = true;
 		FName PackedMRSTexParamName = FName("PackedMRS");
+		FName PackedMRSSwitchName = FName("EnablePackedMRS");
 
 		// output texture options
 		ETextureSizePolicy TextureSizePolicy = ETextureSizePolicy::TextureSize;
