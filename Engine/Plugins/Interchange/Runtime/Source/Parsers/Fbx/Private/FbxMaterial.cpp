@@ -23,9 +23,27 @@ namespace UE
 	{
 		namespace Private
 		{
+			// same enum as the one in EngineTypes, but to avoid compiling against Engine (it has some compile failures on Mac)
+			enum EBlendMode : int
+			{
+				BLEND_Masked,
+				BLEND_Opaque,
+				BLEND_Translucent,
+				BLEND_Additive,
+				BLEND_Modulate,
+				BLEND_AlphaComposite,
+				BLEND_AlphaHoldout,
+				BLEND_TranslucentColoredTransmittance, /*Substrate only */
+				BLEND_MAX,
+				// Renamed blend modes. These blend modes are remapped onto legacy ones and kept hidden for not confusing users in legacy mode, while allowing to use the new blend mode names into code.
+				BLEND_TranslucentGreyTransmittance = BLEND_Translucent, /*Substrate only */
+				BLEND_ColoredTransmittanceOnly = BLEND_Modulate, /*Substrate only */
+			};
+
 			UInterchangeMaterialInstanceNode* FFbxMaterial::CreateMaterialInstanceNode(UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeUID, const FString& NodeName)
 			{
 				UInterchangeMaterialInstanceNode* MaterialInstanceNode = NewObject<UInterchangeMaterialInstanceNode>(&NodeContainer);
+				MaterialInstanceNode->SetCustomParent(TEXT("/InterchangeAssets/Materials/FBXLegacyPhongSurfaceMaterial.FBXLegacyPhongSurfaceMaterial"));
 				NodeContainer.SetupNode(MaterialInstanceNode, NodeUID, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
 
 				return MaterialInstanceNode;
@@ -129,7 +147,7 @@ namespace UE
 					if (DataType == eFbxDouble || DataType == eFbxFloat || DataType == eFbxInt)
 					{
 						const float PropertyValue = Property.Get<float>() * Factor;
-						MaterialInstanceNode->AddFloatAttribute(InputAttributeKey, bInverse ? 1.f - PropertyValue : PropertyValue);
+						MaterialInstanceNode->AddScalarParameterValue(InputAttributeKey, bInverse ? 1.f - PropertyValue : PropertyValue);
 					}
 					else if (DataType == eFbxDouble3 || DataType == eFbxDouble4)
 					{
@@ -239,9 +257,6 @@ namespace UE
 
 				bool bHasInput = false;
 
-				// By default we create a Phong material, depending later of the different input hooked we'll change it
-				FString ParentMaterial{ TEXT("/InterchangeAssets/Materials/PhongSurfaceMaterial.PhongSurfaceMaterial") };
-
 				// Diffuse
 				{
 					const float Factor = GetFactor(FbxSurfaceMaterial::sDiffuseFactor);
@@ -296,16 +311,25 @@ namespace UE
 
 						if (MaterialProperty.GetSrcObjectCount<FbxFileTexture>() > 0)
 						{
-							ParentMaterial = TEXT("/InterchangeAssets/Materials/PhongSurfaceTranslucentMaterial.PhongSurfaceTranslucentMaterial");
 							TVariant<FLinearColor, float> DefaultValue;
 							DefaultValue.Set<float>(0.f); // Opaque
 							FName InputName = Phong::Parameters::Opacity;
+							FString HasOpacity{ TEXT("bHasOpacity") };
+							EBlendMode BlendMode = EBlendMode::BLEND_Translucent;							
+
 							// The texture is hooked to the OpacityMask when transparency is with a texture
 							if (MaterialProperty.Get<FbxDouble>() == 0.)
 							{
-								InputName = Phong::Parameters::OpacityMask;								
-								ParentMaterial = TEXT("/InterchangeAssets/Materials/PhongSurfaceMaskMaterial.PhongSurfaceMaskMaterial");
+								InputName = Phong::Parameters::OpacityMask;
+								BlendMode = EBlendMode::BLEND_Masked;
+								MaterialInstanceNode->AddStaticSwitchParameterValue(TEXT("bHasOpacityMaskMap"), true);
+								HasOpacity += TEXT("Mask");
 							}
+
+							HasOpacity += TEXT("Map");
+							MaterialInstanceNode->AddStaticSwitchParameterValue(HasOpacity, true);
+							MaterialInstanceNode->SetCustomBlendMode(BlendMode);
+							
 							bHasInput |= ConvertPropertyToMaterialInstanceNode(NodeContainer, MaterialInstanceNode, MaterialProperty, Factor, InputName, DefaultValue, true);
 						}
 						else
@@ -313,7 +337,7 @@ namespace UE
 							const float OpacityScalar = 1.f - Factor;
 							if (OpacityScalar < 1.f)
 							{
-								ParentMaterial = TEXT("/InterchangeAssets/Materials/PhongSurfaceTranslucentMaterial.PhongSurfaceTranslucentMaterial");
+								MaterialInstanceNode->SetCustomBlendMode(EBlendMode::BLEND_Translucent);
 								MaterialInstanceNode->AddScalarParameterValue(Phong::Parameters::Opacity.ToString(), OpacityScalar);
 							}
 						}
@@ -334,19 +358,22 @@ namespace UE
 
 				//Shininess
 				{
-					const float Factor = GetFactor(FbxSurfaceMaterial::sShininess);
-					TVariant<FLinearColor, float> DefaultValue;
-					DefaultValue.Set<float>(20.f);
-					bIsPhong |= ConnectInput(Phong::Parameters::Shininess, FbxSurfaceMaterial::sShininess, Factor, DefaultValue, false);
-					bHasInput |= bIsPhong;
+					FBXSDK_NAMESPACE::FbxProperty ShininessProperty = SurfaceMaterial->FindProperty(FbxSurfaceMaterial::sShininess);
+					if (ShininessProperty.IsValid())
+					{
+						TVariant<FLinearColor, float> DefaultValue;
+						DefaultValue.Set<float>(20.f);
+						if (ShininessProperty.GetSrcObjectCount<FBXSDK_NAMESPACE::FbxTexture>() > 0)
+						{
+							MaterialInstanceNode->AddStaticSwitchParameterValue(TEXT("bHasShininessMap"), true);
+						}
+
+						bIsPhong |= ConnectInput(Phong::Parameters::Shininess, FbxSurfaceMaterial::sShininess, 1.f, DefaultValue, false);
+						bHasInput |= bIsPhong;
+					}
 				}
 
-				if (!bIsPhong)
-				{
-					ParentMaterial = TEXT("/InterchangeAssets/Materials/LambertSurfaceMaterial.LambertSurfaceMaterial");
-				}
-
-				MaterialInstanceNode->SetCustomParent(ParentMaterial);
+				MaterialInstanceNode->AddStaticSwitchParameterValue(TEXT("bIsPhong"), bIsPhong);
 
 				// If no valid property found, create a material anyway
 				TArray<FString> InputNames;
