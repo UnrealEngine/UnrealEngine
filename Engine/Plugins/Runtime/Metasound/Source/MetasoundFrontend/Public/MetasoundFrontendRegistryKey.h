@@ -129,6 +129,7 @@ namespace Metasound::Frontend
 	{
 		FNodeClassRegistryKey NodeKey;
 		FTopLevelAssetPath AssetPath;
+		uint32 ObjectID = (uint32)INDEX_NONE;
 
 		UE_API FString ToString() const;
 
@@ -139,12 +140,12 @@ namespace Metasound::Frontend
 
 		inline friend bool operator==(const FGraphClassRegistryKey& InLHS, const FGraphClassRegistryKey& InRHS)
 		{
-			return (InLHS.NodeKey == InRHS.NodeKey) && (InLHS.AssetPath == InRHS.AssetPath);
+			return (InLHS.NodeKey == InRHS.NodeKey) && (InLHS.AssetPath == InRHS.AssetPath) && (InLHS.ObjectID == InRHS.ObjectID);
 		}
 
 		friend inline uint32 GetTypeHash(const FGraphClassRegistryKey& InKey)
 		{
-			const int32 Hash = HashCombineFast(GetTypeHash(InKey.NodeKey), GetTypeHash(InKey.AssetPath));
+			const int32 Hash = HashCombineFast(::GetTypeHash(InKey.ObjectID), HashCombineFast(GetTypeHash(InKey.NodeKey), GetTypeHash(InKey.AssetPath)));
 			return Hash;
 		}
 	};

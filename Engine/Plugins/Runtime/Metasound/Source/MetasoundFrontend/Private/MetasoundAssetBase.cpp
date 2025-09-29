@@ -513,7 +513,7 @@ void FMetasoundAssetBase::UpdateAndRegisterForSerialization(const Metasound::Fro
 		TUniquePtr<INodeClassRegistryEntry> RegistryEntry = MakeUnique<AssetBasePrivate::FDocumentNodeRegistryEntryForSerialization>(Document, AssetPath);
 
 		const FNodeClassRegistryKey NodeKey = FNodeClassRegistry::Get().RegisterNode(MoveTemp(RegistryEntry));
-		GraphRegistryKey = FGraphRegistryKey { NodeKey, AssetPath };
+		GraphRegistryKey = FGraphRegistryKey { NodeKey, AssetPath, Owner->GetUniqueID()};
 	}
 
 	if (!GraphRegistryKey.IsValid())

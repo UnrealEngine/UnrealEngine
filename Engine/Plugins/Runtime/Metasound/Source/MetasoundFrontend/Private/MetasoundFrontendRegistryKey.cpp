@@ -273,6 +273,9 @@ namespace Metasound::Frontend
 		Builder.Append(AssetPath.GetPackageName().ToString());
 		Builder.Append(TEXT("/"));
 		Builder.Append(AssetPath.GetAssetName().ToString());
+		Builder.Append(TEXT(", "));
+		Builder.Append(::LexToString(ObjectID));
+
 		return Builder.ToString();
 	}
 
@@ -288,6 +291,6 @@ namespace Metasound::Frontend
 
 	bool FGraphClassRegistryKey::IsValid() const
 	{
-		return NodeKey.IsValid() && AssetPath.IsValid();
+		return NodeKey.IsValid() && AssetPath.IsValid() && (ObjectID != (uint32)INDEX_NONE);
 	}
 } // namespace Metasound::Frontend
