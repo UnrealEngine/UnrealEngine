@@ -23,6 +23,7 @@ struct FPostProcessMaterialInputs;
 class FCompositeCorePassProxy;
 struct IPooledRenderTarget;
 class UTexture;
+class USceneCaptureComponent2D;
 
 enum class EPostProcessMaterialInput : uint32;
 
@@ -216,7 +217,7 @@ namespace UE
 			bool IsEmpty() const;
 
 			/** Array of user-defined external input texture overrides, where indices map to ResourceId. */
-			TArray<FExternalTexture> ExternalInputs;
+			TArray<FExternalTexture, SceneRenderingAllocator> ExternalInputs;
 
 			/** Array of pre-processing passes applied on specific texture resources at the start of rendering. */
 			TSortedMap<ResourceId, TArray<const FCompositeCorePassProxy*>> PreprocessingPasses;
@@ -229,6 +230,12 @@ namespace UE
 
 			/** Optional main render mode override */
 			TOptional<ESceneCaptureSource> MainRenderMode;
+
+			/** View modes for which the compositing is allowed. */
+			TSet<EViewModeIndex> AllowedViewModes;
+
+			/** List of scene captures to render-update this frame. */
+			TArray<TWeakObjectPtr<USceneCaptureComponent2D>, SceneRenderingAllocator> SceneCapturesUpdateQueue;
 		};
 	}
 }

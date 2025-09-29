@@ -52,6 +52,22 @@ namespace UE
 
 		namespace Private
 		{
+			/** Convert the allowed viewport view mode into a set of view mode indices. */
+			inline TSet<EViewModeIndex> GetViewModeIndices(ECompositeAllowedViewport InMode)
+			{
+				switch (InMode)
+				{
+				case ECompositeAllowedViewport::Default:
+					return { VMI_Lit, VMI_PathTracing, VMI_Unknown };
+				case ECompositeAllowedViewport::MediaProfileOnly:
+					return { VMI_Unknown };
+				default:
+					break;
+				}
+
+				return {};
+			}
+
 			/** Return solo layer from list. */
 			TObjectPtr<UCompositeLayerBase> FindSoloLayer(TArrayView<const TObjectPtr<UCompositeLayerBase>> InLayers)
 			{
@@ -120,7 +136,9 @@ namespace UE
 			}
 
 			/* Gather render work (per frame) given the current composite actor properties. */
-			UE::CompositeCore::FRenderWork GatherFrameRenderWork(const ACompositeActor& InCompositeActor)
+			UE::CompositeCore::FRenderWork GatherFrameRenderWork(
+				const ACompositeActor& InCompositeActor,
+				const TMap<TWeakObjectPtr<const UCompositeLayerBase>, FSceneCaptureComponentArray>& InSceneCapturesPerLayer)
 			{
 				if (InCompositeActor.CompositeLayers.IsEmpty())
 				{
@@ -191,6 +209,23 @@ namespace UE
 				default:
 					break;
 				}
+				
+				RenderWork.AllowedViewModes = GetViewModeIndices(InCompositeActor.AllowedViewport);
+
+				// Currently, each layer may use at most 2 scene captures, so we reserve the maximum case.
+				RenderWork.SceneCapturesUpdateQueue.Reserve(InSceneCapturesPerLayer.Num() * 2);
+
+				for (const auto& Pair : InSceneCapturesPerLayer)
+				{
+					const TWeakObjectPtr<const UCompositeLayerBase>& Layer = Pair.Key;
+					if (Layer.IsValid() && Layer->IsEnabled())
+					{
+						for (const TObjectPtr<UCompositeSceneCapture2DComponent>& SceneCapture : Pair.Value.Components)
+						{
+							RenderWork.SceneCapturesUpdateQueue.Add(SceneCapture.Get());
+						}
+					}
+				}
 
 				return RenderWork;
 			}
@@ -210,6 +245,8 @@ ACompositeActor::ACompositeActor(const FObjectInitializer& ObjectInitializer)
 	, bEnableScreenSpaceReflections{true}
 	, bOverridesViewUserFlags{true}
 	, ViewUserFlags{1}
+	, MainRenderOutput{ECompositeMainRenderOutputMode::Default}
+	, AllowedViewport{ECompositeAllowedViewport::Default}
 	, bIsModifyingAProperty{false}
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -334,7 +371,7 @@ void ACompositeActor::Tick(float DeltaTime)
 	UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld());
 	if (IsValid(Subsystem))
 	{
-		Subsystem->SetRenderWork(UE::Composite::Private::GatherFrameRenderWork(*this));
+		Subsystem->SetRenderWork(UE::Composite::Private::GatherFrameRenderWork(*this, SceneCapturesPerLayer));
 
 		UE::CompositeCore::FBuiltInRenderPassOptions Options;
 		if (bOverridesViewUserFlags)
@@ -676,20 +713,6 @@ UCompositeShadowReflectionCatcherComponent* ACompositeActor::FindOrCreateSceneCa
 	return Component;
 }
 
-void ACompositeActor::ActivateSceneCaptures(const UCompositeLayerBase* InLayer, bool bInCaptureEveryFrame)
-{
-	if (FSceneCaptureComponentArray* SceneCapturesPtr = SceneCapturesPerLayer.Find(InLayer))
-	{
-		for (TObjectPtr<UCompositeSceneCapture2DComponent>& SceneCapture : SceneCapturesPtr->Components)
-		{
-			if (IsValid(SceneCapture))
-			{
-				SceneCapture->bCaptureEveryFrame = bInCaptureEveryFrame;
-			}
-		}
-	}
-}
-
 void ACompositeActor::DestroySceneCaptures(const UCompositeLayerBase* InLayer)
 {
 	if (!ensureMsgf(InLayer, TEXT("Expected non-null composite layer.")))
@@ -749,11 +772,6 @@ void ACompositeActor::ApplyAllState()
 	UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld());
 
 	OnEnabledStateChange.ExecuteIfBound(true, Subsystem);
-
-	for (const TObjectPtr<UCompositeLayerBase>& CompositeLayer : CompositeLayers)
-	{
-		ActivateSceneCaptures(CompositeLayer.Get(), true);
-	}
 }
 
 void ACompositeActor::RemoveAllState()
@@ -766,11 +784,6 @@ void ACompositeActor::RemoveAllState()
 	{
 		Subsystem->ResetRenderWork();
 		Subsystem->ResetBuiltInRenderPassOptions();
-	}
-
-	for (const TObjectPtr<UCompositeLayerBase>& CompositeLayer : CompositeLayers)
-	{
-		ActivateSceneCaptures(CompositeLayer.Get(), false);
 	}
 }
 

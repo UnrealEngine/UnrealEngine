@@ -17,17 +17,6 @@ UCompositeLayerShadowReflection::UCompositeLayerShadowReflection(const FObjectIn
 
 UCompositeLayerShadowReflection::~UCompositeLayerShadowReflection() = default;
 
-void UCompositeLayerShadowReflection::SetEnabled(bool bInEnabled)
-{
-	Super::SetEnabled(bInEnabled);
-
-	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
-	if (IsValid(CompositeActor))
-	{
-		CompositeActor->ActivateSceneCaptures(this, IsEnabled());
-	}
-}
-
 void UCompositeLayerShadowReflection::BeginDestroy()
 {
 	Super::BeginDestroy();
@@ -68,11 +57,7 @@ void UCompositeLayerShadowReflection::PostEditChangeProperty(FPropertyChangedEve
 
 	const FName PropertyName = PropertyChangedEvent.GetMemberPropertyName();
 
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bIsEnabled))
-	{
-		SetEnabled(bIsEnabled);
-	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Actors))
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Actors))
 	{
 		SetActors(MoveTemp(Actors));
 	}
