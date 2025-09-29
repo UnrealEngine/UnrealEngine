@@ -6,7 +6,6 @@
 #include "PixelCaptureCapturer.h"
 #include "PixelCaptureCapturerLayered.h"
 #include "PixelCaptureCapturerMultiFormat.h"
-#include "RHICommandList.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -63,12 +62,12 @@ namespace
 
 		virtual FString GetCapturerName() const override { return "Mock Capturer"; }
 
-		virtual IPixelCaptureOutputFrame* CreateOutputBuffer(FRHICommandListBase& RHICmdList, int32 InputWidth, int32 InputHeight) override
+		virtual IPixelCaptureOutputFrame* CreateOutputBuffer(int32 InputWidth, int32 InputHeight) override
 		{
 			return new FMockOutput();
 		}
 
-		virtual void BeginProcess(FRHICommandList& RHICmdList, const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override
+		virtual void BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer) override
 		{
 			SetIsBusy(true);
 
@@ -143,8 +142,6 @@ namespace UE::PixelCapture
 		const int32 InputHeight = 768;
 		const int32 InputMagicData = 0xDEADBEEF;
 
-		FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-
 		// basic capture behaviour
 		{
 			FMockCapturer Capturer(StaticCast<int32>(EMockFormats::Output1), 1.0f, false);
@@ -152,7 +149,7 @@ namespace UE::PixelCapture
 			TestTrue("Capturer starts not busy", Capturer.IsBusy() == false);
 			TestTrue("Capturer starts without output", Capturer.HasOutput() == false);
 			TestTrue("Capturer returns null if no input present", Capturer.ReadOutput() == nullptr);
-			Capturer.Capture(RHICmdList, FMockInput(InputWidth, InputHeight, InputMagicData));
+			Capturer.Capture(FMockInput(InputWidth, InputHeight, InputMagicData));
 			TestTrue("Capturer initialized after frame input", Capturer.IsInitialized() == true);
 			TestTrue("Capturer busy after frame input", Capturer.IsBusy() == true);
 			TestTrue("Capturer has no output before completing", Capturer.HasOutput() == false);
@@ -173,7 +170,7 @@ namespace UE::PixelCapture
 
 			TSharedPtr<FPixelCaptureCapturerLayered> LayeredCapturer = FPixelCaptureCapturerLayered::Create(&CaptureSource, StaticCast<int32>(EMockFormats::Output1), Resolutions);
 			LayeredCapturer->OnComplete.AddLambda([&]() { CaptureSource.FrameCompleteCount++; });
-			LayeredCapturer->Capture(RHICmdList, FMockInput(InputWidth, InputHeight, InputMagicData));
+			LayeredCapturer->Capture(FMockInput(InputWidth, InputHeight, InputMagicData));
 			TestTrue("Frame complete callback called once.", CaptureSource.FrameCompleteCount == 3);
 			for (TMap<FMockCapturer*, int>::ElementType& CaptureComplete : CaptureSource.LayerCompleteCounts)
 			{
@@ -194,7 +191,7 @@ namespace UE::PixelCapture
 
 			TSharedPtr<FPixelCaptureCapturerLayered> LayeredCapturer = FPixelCaptureCapturerLayered::Create(&CaptureSource, StaticCast<int32>(EMockFormats::Output1));
 			LayeredCapturer->OnComplete.AddLambda([&]() { CaptureSource.FrameCompleteCount++; });
-			LayeredCapturer->Capture(RHICmdList, FMockInput(InputWidth, InputHeight, InputMagicData));
+			LayeredCapturer->Capture(FMockInput(InputWidth, InputHeight, InputMagicData));
 			TestTrue("Frame complete callback not called as there's no known output resolutions.", CaptureSource.FrameCompleteCount == 0);
 			for (int i = 0; i < Resolutions.Num(); ++i)
 			{
@@ -203,7 +200,7 @@ namespace UE::PixelCapture
 				TestTrue(FString::Printf(TEXT("Layer %d has no output"), i), !Layer.IsValid());
 			}
 
-			LayeredCapturer->Capture(RHICmdList, FMockInput(InputWidth, InputHeight, InputMagicData));
+			LayeredCapturer->Capture(FMockInput(InputWidth, InputHeight, InputMagicData));
 			TestTrue("Frame complete callback called once per output resolution.", CaptureSource.FrameCompleteCount == 3);
 
 			for (TMap<FMockCapturer*, int>::ElementType& CaptureComplete : CaptureSource.LayerCompleteCounts)
@@ -234,7 +231,7 @@ namespace UE::PixelCapture
 
 			// Test output after implicit format add from WaitForFormat
 			{
-				FormatCapturer->Capture(RHICmdList, FMockInput(InputWidth, InputHeight, InputMagicData));
+				FormatCapturer->Capture(FMockInput(InputWidth, InputHeight, InputMagicData));
 				TestTrue("MultiFormat Capturer reports correct layer count after input.", FormatCapturer->GetNumLayers() == Resolutions.Num());
 				for (int i = 0; i < Resolutions.Num(); ++i)
 				{
@@ -251,7 +248,7 @@ namespace UE::PixelCapture
 		{
 			const int32 TestFormat = StaticCast<int>(EMockFormats::Output2);
 			FormatCapturer->AddOutputFormat(TestFormat);
-			FormatCapturer->Capture(RHICmdList, FMockInput(InputWidth, InputHeight, InputMagicData));
+			FormatCapturer->Capture(FMockInput(InputWidth, InputHeight, InputMagicData));
 			for (int i = 0; i < Resolutions.Num(); ++i)
 			{
 				TSharedPtr<FMockOutput> Layer = StaticCastSharedPtr<FMockOutput>(FormatCapturer->RequestFormat(TestFormat, Resolutions[i]));
@@ -263,7 +260,7 @@ namespace UE::PixelCapture
 		// make sure all formats get new frames
 		{
 			const int32 InputMagicData2 = 0xBAADF00D;
-			FormatCapturer->Capture(RHICmdList, FMockInput(InputWidth, InputHeight, InputMagicData2));
+			FormatCapturer->Capture(FMockInput(InputWidth, InputHeight, InputMagicData2));
 
 			auto CheckFormats = { StaticCast<int>(EMockFormats::Output1), StaticCast<int>(EMockFormats::Output2) };
 			for (auto& TestFormat : CheckFormats)
@@ -288,7 +285,7 @@ namespace UE::PixelCapture
 
 			FormatCapturer->AddOutputFormat(StaticCast<int>(EMockFormats::Output1));
 			FormatCapturer->AddOutputFormat(StaticCast<int>(EMockFormats::Output2));
-			FormatCapturer->Capture(RHICmdList, FMockInput(InputWidth, InputHeight, InputMagicData));
+			FormatCapturer->Capture(FMockInput(InputWidth, InputHeight, InputMagicData));
 
 			TestTrue("MultiFormat Frame complete callback called once.", CaptureSource.FrameCompleteCount == 6);
 			for (TMap<FMockCapturer*, int>::ElementType& CaptureComplete : CaptureSource.LayerCompleteCounts)

@@ -28,7 +28,7 @@ FPixelCaptureCapturerMultiFormat::~FPixelCaptureCapturerMultiFormat()
 	FlushWaitingEvents();
 }
 
-void FPixelCaptureCapturerMultiFormat::Capture(FRHICommandList& RHICmdList, const IPixelCaptureInputFrame& SourceFrame)
+void FPixelCaptureCapturerMultiFormat::Capture(const IPixelCaptureInputFrame& SourceFrame)
 {
 	if (FormatCapturers.Num() > 0)
 	{
@@ -45,9 +45,9 @@ void FPixelCaptureCapturerMultiFormat::Capture(FRHICommandList& RHICmdList, cons
 			AllFormatCapturers.Add(FormatCapturer.Value);
 		}
 		// start all the format captures
-		for (TSharedPtr<FPixelCaptureCapturerLayered>& Capturer : AllFormatCapturers)
+		for (auto& Capturer : AllFormatCapturers)
 		{
-			Capturer->Capture(RHICmdList, SourceFrame);
+			Capturer->Capture(SourceFrame);
 		}
 	}
 	else

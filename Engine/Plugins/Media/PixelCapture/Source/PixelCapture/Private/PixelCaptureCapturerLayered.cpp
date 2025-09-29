@@ -51,7 +51,7 @@ void FPixelCaptureCapturerLayered::OnCaptureComplete()
 	OnComplete.Broadcast();
 }
 
-void FPixelCaptureCapturerLayered::Capture(FRHICommandList& RHICmdList, const IPixelCaptureInputFrame& SourceFrame)
+void FPixelCaptureCapturerLayered::Capture(const IPixelCaptureInputFrame& SourceFrame)
 {
 	// work on a temp list so we dont over lock
 	TArray<TSharedPtr<FPixelCaptureCapturer>> TempLayerCapturers;
@@ -61,8 +61,8 @@ void FPixelCaptureCapturerLayered::Capture(FRHICommandList& RHICmdList, const IP
 	}
 
 	// capture the frame for encoder use
-	for (TSharedPtr<FPixelCaptureCapturer>& LayerCapturer : TempLayerCapturers)
+	for (auto& LayerCapturer : TempLayerCapturers)
 	{
-		LayerCapturer->Capture(RHICmdList, SourceFrame);
+		LayerCapturer->Capture(SourceFrame);
 	}
 }

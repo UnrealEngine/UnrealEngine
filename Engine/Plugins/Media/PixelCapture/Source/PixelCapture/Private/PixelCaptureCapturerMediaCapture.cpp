@@ -316,7 +316,7 @@ FString FPixelCaptureCapturerMediaCapture::GetCapturerName() const
 	return FString::Printf(TEXT("MediaCapture (RHI->%s)"), *FormatString);
 }
 
-IPixelCaptureOutputFrame* FPixelCaptureCapturerMediaCapture::CreateOutputBuffer(FRHICommandListBase& RHICmdList, int32 InputWidth, int32 InputHeight)
+IPixelCaptureOutputFrame* FPixelCaptureCapturerMediaCapture::CreateOutputBuffer(int32 InputWidth, int32 InputHeight)
 {
 	if (Format == PixelCaptureBufferFormat::FORMAT_RHI)
 	{
@@ -333,7 +333,7 @@ IPixelCaptureOutputFrame* FPixelCaptureCapturerMediaCapture::CreateOutputBuffer(
 	}
 }
 
-void FPixelCaptureCapturerMediaCapture::BeginProcess(FRHICommandList& RHICmdList, const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
+void FPixelCaptureCapturerMediaCapture::BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
 {
 	if (!bMediaCaptureInitialized)
 	{
@@ -371,7 +371,7 @@ void FPixelCaptureCapturerMediaCapture::BeginProcess(FRHICommandList& RHICmdList
 	// We need to ensure the output frame is valid before calling TryCaptureImmediate_RenderThread
 	MediaCapture->AddOutputFrame(LastFrameCounterRenderThread, OutputBuffer);
 
-	FRDGBuilder GraphBuilder(RHICmdList.GetAsImmediate());
+	FRDGBuilder GraphBuilder(FRHICommandListImmediate::Get());
 
 	// clang-format off
 	GraphBuilder.AddPass(
