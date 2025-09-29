@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VisualLogger/VisualLoggerSettings.h"
-#include "EngineDefines.h"
 
 #if ENABLE_VISUAL_LOG
 #include "VisualLogger/VisualLogger.h"
