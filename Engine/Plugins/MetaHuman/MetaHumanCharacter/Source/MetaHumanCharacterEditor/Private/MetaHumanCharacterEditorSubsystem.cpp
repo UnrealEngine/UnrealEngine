@@ -3763,7 +3763,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 
 	// Update the Foundation Color based on the skin tone if a preset was selected
 	const int32 FoundationColorIndex = InCharacter->MakeupSettings.Foundation.PresetIndex;
-	if (FoundationColorIndex != INDEX_NONE)
+	if (FoundationColorIndex != INDEX_NONE && FaceTextureSynthesizer.IsValid())
 	{
 		const FVector2f UV{ InSkinSettings.Skin.U, InSkinSettings.Skin.V };
 		const FLinearColor SkinToneColor = GetSkinTone(UV);
