@@ -1500,7 +1500,7 @@ namespace UnrealBuildTool
 				
 				if (Target.WindowsPlatform.bAllowClangLinker)
 				{
-					// Enable codeview ghash for faster lld links on Clang and Intel
+					// Enable codeview ghash for faster lld links with Clang and Intel
 					Arguments.Add("-Xclang -gcodeview-ghash");
 				}
 
@@ -1532,13 +1532,9 @@ namespace UnrealBuildTool
 			Arguments.Add("/TC");
 
 			// Level 0 warnings.  Needed for external C projects that produce warnings at higher warning levels.
-			// Foricbly remove "/W4" in order to avoid excessive warning that we know will happen.
+			// Forcibly remove "/W4" in order to avoid excessive warning that we know will happen.
 			// > Command line warning D9025 : overriding '/W4' with '/W0'
-			if (Arguments.Contains("/W4"))
-			{
-				Arguments.Remove("/W4");
-			}
-
+			Arguments.Remove("/W4");
 			Arguments.Add("/W0");
 
 			// Select C Standard version available
@@ -1663,20 +1659,13 @@ namespace UnrealBuildTool
 			else if (LinkEnvironment.bCreateDebugInfo || Target.WindowsPlatform.bEnableAddressSanitizer)
 			{
 				// Output debug info for the linked executable.
-				// Beginning in Visual Studio 2017 /DEBUG defaults to /DEBUG:FASTLINK for debug builds
-				Arguments.Add("/DEBUG:FULL");
-
-				if (LinkEnvironment.bCreateDebugInfo && LinkEnvironment.bUseFastPDBLinking)
+				if (Target.WindowsPlatform.Compiler.IsClang() && Target.WindowsPlatform.bAllowClangLinker)
 				{
-					// Allow partial PDBs for faster linking on Clang and Intel
-					if (Target.WindowsPlatform.Compiler.IsClang() && Target.WindowsPlatform.bAllowClangLinker)
-					{
-						Arguments[^1] = "/DEBUG:GHASH";
-					}
-					else
-					{
-						Arguments[^1] = "/DEBUG:FASTLINK";
-					}
+					Arguments.Add("/DEBUG:GHASH");
+				}
+				else
+				{
+					Arguments.Add("/DEBUG:FULL");
 				}
 			}
 
