@@ -319,8 +319,6 @@ void USequencerPivotTool::Setup()
 
 	CommandBindings = MakeShareable(new FUICommandList);
 
-	FEditPivotCommands::Register();
-
 	const FEditPivotCommands& Commands = FEditPivotCommands::Get();
 
 	CommandBindings->MapAction(
