@@ -2807,10 +2807,6 @@ namespace UnrealBuildTool
 			CodeGenContext? lastRunContext = null;
 			Dictionary<string, UHTModuleInfo>? lastRunUObjectModules = null;
 
-#if __VPROJECT_AVAILABLE__
-			HashSet<string>? lastRunVNIModules = null;
-#endif
-
 			string GetTargetName(TargetDescriptor desc) => $"{desc.Name}-{desc.Platform}-{desc.Configuration}";
 
 			foreach (CodeGenContext context in contexts)
@@ -2852,6 +2848,8 @@ namespace UnrealBuildTool
 					}
 
 #if __VPROJECT_AVAILABLE__
+					HashSet<string>? lastRunVNIModules = null;
+
 					if (lastRunVNIModules == null)
 					{
 						lastRunVNIModules = new(lastRunContext.Makefile.VNIModules.Select(m => m.ModuleName));

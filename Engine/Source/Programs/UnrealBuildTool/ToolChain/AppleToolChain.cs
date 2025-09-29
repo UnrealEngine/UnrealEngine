@@ -1242,7 +1242,7 @@ namespace UnrealBuildTool
 				}
 
 				// copy the provision into standard location
-				Writer.WriteLine("cp -f {0} ~/Library/MobileDevice/Provisioning\\ Profiles/", Utils.EscapeShellArgument(Target.RemoteImportProvision));
+				Writer.WriteLine("cp -f {0} {1}", Utils.EscapeShellArgument(Target.RemoteImportProvision), Utils.EscapeShellArgument(AppleExports.GetProvisionDirectory().FullName));
 				MobileProvisionContents MobileProvision = MobileProvisionContents.Read(new FileReference(Target.RemoteImportProvision));
 				MobileProvisionUUID = MobileProvision.GetUniqueId();
 
@@ -1266,6 +1266,8 @@ namespace UnrealBuildTool
 				Writer.WriteLine("security list-keychains");
 				Writer.WriteLine("security set-keychain-settings -t 3600 -l  \"{0}\"", TempKeychain);
 				Writer.WriteLine("security -v unlock-keychain -p \"A\" \"{0}\"", TempKeychain);
+				Writer.WriteLine("[ ! -f {0}/AppleWWDRCAG3.cer ] && curl --output {0}/AppleWWDRCAG3.cer https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer", Utils.EscapeShellArgument(Target.ProjectIntermediateDirectory.FullName));
+				Writer.WriteLine("security import {0}/AppleWWDRCAG3.cer -k \"{1}\"", Utils.EscapeShellArgument(Target.ProjectIntermediateDirectory.FullName), TempKeychain);
 				Writer.WriteLine("security import {0} -P {1} -k \"{2}\" -T /usr/bin/codesign -T /usr/bin/security -t agg", Utils.EscapeShellArgument(Target.RemoteImportCertificate), Utils.EscapeShellArgument(Target.RemoteImportCertificatePassword!), TempKeychain);
 				Writer.WriteLine("security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k \"A\" -D '{0}' -t private {1}", SigningCertificate, TempKeychain);
 			}

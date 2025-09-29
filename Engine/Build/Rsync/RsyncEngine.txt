@@ -214,6 +214,7 @@ protect /Source/Programs/Shared/EpicGames.*/***
 + /Source/ThirdParty/**/IOS/**.xcframework/**
 + /Source/ThirdParty/**/TVOS/**.xcframework/**
 - /Source/ThirdParty/**
+- /Source/**/.vs/**
 
 # Source: Include everything else
 + /Source/**/

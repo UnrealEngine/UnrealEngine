@@ -14,22 +14,6 @@ using UnrealBuildBase;
 namespace UnrealBuildTool
 {
 	/// <summary>
-	/// Stores information about how a local directory maps to a remote directory
-	/// </summary>
-	[DebuggerDisplay("{LocalDirectory}")]
-	class RemoteMapping
-	{
-		public DirectoryReference LocalDirectory;
-		public string RemoteDirectory;
-
-		public RemoteMapping(DirectoryReference LocalDirectory, string RemoteDirectory)
-		{
-			this.LocalDirectory = LocalDirectory;
-			this.RemoteDirectory = RemoteDirectory;
-		}
-	}
-
-	/// <summary>
 	/// Handles uploading and building on a remote Mac
 	/// </summary>
 	class RemoteMac
@@ -100,6 +84,29 @@ namespace UnrealBuildTool
 		private string RemoteBaseDir;
 
 		/// <summary>
+		/// Stores information about how a local directory maps to a remote directory
+		/// </summary>
+		[DebuggerDisplay("{LocalDirectory}")]
+		private class RemoteMapping
+		{
+			public DirectoryReference LocalDirectory;
+			public string RemoteDirectory;
+			public List<string> DownloadFilesRsyncArgs;
+
+			public RemoteMapping(DirectoryReference LocalDirectory, string RemoteDirectory, List<string> DownloadFilesRsyncArgs)
+			{
+				this.LocalDirectory = LocalDirectory;
+				this.RemoteDirectory = RemoteDirectory;
+				this.DownloadFilesRsyncArgs = DownloadFilesRsyncArgs;
+			}
+		}
+
+		private RemoteMapping CreateRemoteMapping(DirectoryReference LocalDirectory, List<string> DownloadFilesRsyncArgs)
+		{
+			return new RemoteMapping(LocalDirectory, GetRemotePath(LocalDirectory), DownloadFilesRsyncArgs);
+		}
+
+		/// <summary>
 		/// Mappings from local directories to remote directories
 		/// </summary>
 		private List<RemoteMapping> Mappings;
@@ -113,6 +120,11 @@ namespace UnrealBuildTool
 		/// Arguments that are used by every Rsync call
 		/// </summary>
 		private List<string> BasicRsyncArguments;
+
+		/// <summary>
+		/// Arguments that are used by directory Rsync call without deletions
+		/// </summary>
+		private List<string> NoDeleteRsyncArguments;
 
 		/// <summary>
 		/// Arguments that are used by directory Rsync call
@@ -266,18 +278,21 @@ namespace UnrealBuildTool
 			BasicRsyncArguments.Add(String.Format("--rsh=\"{0} -p {1}\"", RsyncAuthentication, ServerPort));
 			BasicRsyncArguments.Add("--chmod=ugo=rwx");
 
+			// Build a list of arguments for Rsync filters without destination deletions
+			NoDeleteRsyncArguments = new List<string>(BasicRsyncArguments);
+			NoDeleteRsyncArguments.Add("--copy-links");
+			NoDeleteRsyncArguments.Add("--recursive");
+			NoDeleteRsyncArguments.Add("--times"); // Preserve modification times
+			NoDeleteRsyncArguments.Add("--omit-dir-times"); // Ignore modification times for directories
+			NoDeleteRsyncArguments.Add("--prune-empty-dirs"); // Remove empty directories from the file list
+
 			// Build a list of arguments for Rsync filters
-			CommonRsyncArguments = new List<string>(BasicRsyncArguments);
-			CommonRsyncArguments.Add("--copy-links");
-			CommonRsyncArguments.Add("--recursive");
+			CommonRsyncArguments = new List<string>(NoDeleteRsyncArguments);
 			if (!bPrepareForSecondaryMac)
 			{
 				CommonRsyncArguments.Add("--delete"); // Delete anything not in the source directory
 				CommonRsyncArguments.Add("--delete-excluded"); // Delete anything not in the source directory
 			}
-			CommonRsyncArguments.Add("--times"); // Preserve modification times
-			CommonRsyncArguments.Add("--omit-dir-times"); // Ignore modification times for directories
-			CommonRsyncArguments.Add("--prune-empty-dirs"); // Remove empty directories from the file list
 
 			// Get the remote base directory
 			string RemoteServerOverrideBuildPath;
@@ -299,10 +314,10 @@ namespace UnrealBuildTool
 
 			// Build the list of directory mappings between the local and remote machines
 			Mappings = new List<RemoteMapping>();
-			Mappings.Add(new RemoteMapping(Unreal.EngineDirectory, GetRemotePath(Unreal.EngineDirectory)));
+			Mappings.Add(CreateRemoteMapping(Unreal.EngineDirectory, NoDeleteRsyncArguments));
 			if (ProjectFile != null && !ProjectFile.IsUnderDirectory(Unreal.EngineDirectory))
 			{
-				Mappings.Add(new RemoteMapping(ProjectFile.Directory, GetRemotePath(ProjectFile.Directory)));
+				Mappings.Add(CreateRemoteMapping(ProjectFile.Directory, CommonRsyncArguments));
 			}
 			if (AdditionalPaths != null && ProjectFile != null)
 			{
@@ -311,7 +326,7 @@ namespace UnrealBuildTool
 					if (!AdditionalPath.IsUnderDirectory(Unreal.EngineDirectory) &&
 						!AdditionalPath.IsUnderDirectory(ProjectFile.Directory))
 					{
-						Mappings.Add(new RemoteMapping(AdditionalPath, GetRemotePath(AdditionalPath)));
+						Mappings.Add(CreateRemoteMapping(AdditionalPath, CommonRsyncArguments));
 					}
 				}
 			}
@@ -465,7 +480,7 @@ namespace UnrealBuildTool
 			}
 			if (!bLogIsMapped)
 			{
-				Mappings.Add(new RemoteMapping(RemoteLogFile.Directory, GetRemotePath(RemoteLogFile.Directory)));
+				Mappings.Add(CreateRemoteMapping(RemoteLogFile.Directory, CommonRsyncArguments));
 			}
 
 			// Path to the local manifest file. This has to be translated from the remote format after the build is complete.
@@ -1134,7 +1149,7 @@ namespace UnrealBuildTool
 					DirectoryReference.CreateDirectory(DownloadListLocation.Directory);
 					FileReference.WriteAllLines(DownloadListLocation, FileGroups[Idx].Select(x => x.MakeRelativeTo(Mappings[Idx].LocalDirectory).Replace('\\', '/')));
 
-					List<string> Arguments = new List<string>(CommonRsyncArguments);
+					List<string> Arguments = new List<string>(Mappings[Idx].DownloadFilesRsyncArgs);
 					Arguments.Add(String.Format("--files-from=\"{0}\"", GetLocalCygwinPath(DownloadListLocation)));
 					Arguments.Add(String.Format("\"{0}@{1}\":'{2}/'", UserName, ServerName, Mappings[Idx].RemoteDirectory));
 					Arguments.Add(String.Format("\"{0}/\"", GetLocalCygwinPath(Mappings[Idx].LocalDirectory)));
