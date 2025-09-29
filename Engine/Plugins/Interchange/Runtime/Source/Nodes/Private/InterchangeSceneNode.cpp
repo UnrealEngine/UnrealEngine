@@ -566,3 +566,13 @@ bool UInterchangeSceneNode::GetCustomGlobalMatrixForT0Rebinding(FMatrix& Attribu
 {
 	IMPLEMENT_NODE_ATTRIBUTE_GETTER(GlobalMatrixForT0Rebinding, FMatrix);
 }
+
+bool UInterchangeSceneNode::SetCustomIsSceneRoot(const bool& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(IsSceneRoot, bool);
+}
+
+bool UInterchangeSceneNode::GetCustomIsSceneRoot(bool& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(IsSceneRoot, bool);
+}

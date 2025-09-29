@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Nodes/InterchangeBaseNode.h"
+#include "Nodes/InterchangeSourceNode.h"
 #include "InterchangeMeshFactoryNode.h"
 #include "InterchangeMeshLODContainerNode.h"
 #include "InterchangeMeshNode.h"
@@ -916,7 +917,17 @@ void UInterchangePipelineMeshesUtilities::IterateAllMeshInstanceUsingMeshGeometr
 void UInterchangePipelineMeshesUtilities::GetCombinedSkinnedMeshInstances(TMap<FString, TArray<FString>>& OutMeshInstanceUidsPerSkeletonRootUid,
 	bool bUseSingleBoneForConvertedMeshes /*= false*/) const
 {
-	check(BaseNodeContainer);
+	if (!ensure(BaseNodeContainer))
+	{
+		return;
+	}
+
+	bool bAllowSceneRootAsJoint = true;
+	if (const UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::GetUniqueInstance(BaseNodeContainer))
+	{
+		SourceNode->GetCustomAllowSceneRootAsJoint(bAllowSceneRootAsJoint);
+	}
+
 
 	for (const TPair<FString, FInterchangeMeshInstance>& MeshInstanceUidAndMeshInstance : MeshInstancesPerMeshInstanceUid)
 	{
@@ -958,18 +969,28 @@ void UInterchangePipelineMeshesUtilities::GetCombinedSkinnedMeshInstances(TMap<F
 					{
 						FString ParentUid = SceneNode->GetParentUid();
 						FString LastSceneNodeUid = SkeletonRootUid;
-						while (!ParentUid.Equals(UInterchangeBaseNode::InvalidNodeUid()))
+
+						const UInterchangeSceneNode* ParentNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(ParentUid));
+						while (ParentNode)
 						{
-							if (const UInterchangeSceneNode* ParentNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(ParentUid)))
+							bool bIsSceneRoot = false;
+							ParentNode->GetCustomIsSceneRoot(bIsSceneRoot);
+							if (!bAllowSceneRootAsJoint && bIsSceneRoot)
 							{
-								if (ParentNode->IsSpecializedTypeContains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString()))
-								{
-									SkeletonRootUid = ParentUid;
-								}
-								LastSceneNodeUid = ParentUid;
-								ParentUid = ParentNode->GetParentUid();
+								//Do not include scene root node in Skeleton.
+								break;
 							}
+
+							if (ParentNode->IsSpecializedTypeContains(UE::Interchange::FSceneNodeStaticData::GetJointSpecializeTypeString()))
+							{
+								SkeletonRootUid = ParentUid;
+							}
+							LastSceneNodeUid = ParentUid;
+							ParentUid = ParentNode->GetParentUid();
+
+							ParentNode = Cast<UInterchangeSceneNode>(BaseNodeContainer->GetNode(ParentUid));
 						}
+
 						//If we did not find any joint because we have non nested mesh, get the deepest scene node
 						if (!bIsNestedIntoSkeleton && SkeletonRootUid.Equals(MeshInstance.MeshInstanceUid))
 						{

@@ -162,6 +162,9 @@ namespace UE
 				// This fix the issue with blender armature bone skip
 				SourceNode->SetCustomUseLegacySkeletalMeshBakeTransform(true);
 
+				//Fbx legacy does not allow Scene Root Nodes to be part of the skeletons (to be joints).
+				SourceNode->SetCustomAllowSceneRootAsJoint(false);
+
 				// Get the version number of the FBX file format.
 				int32 FileMajor, FileMinor, FileRevision;
 				SDKImporter->GetFileVersion(FileMajor, FileMinor, FileRevision);
