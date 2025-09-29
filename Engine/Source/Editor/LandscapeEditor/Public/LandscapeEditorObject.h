@@ -748,6 +748,9 @@ public:
 	UPROPERTY(Category = "Target Layers", EditAnywhere)
 	ELandscapeLayerDisplayMode TargetDisplayOrder;
 
+	UPROPERTY(Category = "Target Layers", EditAnywhere)
+	bool bTargetDisplayOrdersAscending;
+
 	// Show layers that are not currently being painted anywhere
 	UPROPERTY(Category = "Target Layers", EditAnywhere)
 	bool ShowUnusedLayers;	

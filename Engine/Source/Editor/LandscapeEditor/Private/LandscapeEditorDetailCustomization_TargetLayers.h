@@ -65,7 +65,8 @@ protected:
 class FLandscapeEditorCustomNodeBuilder_TargetLayers : public IDetailCustomNodeBuilder, public TSharedFromThis<FLandscapeEditorCustomNodeBuilder_TargetLayers>
 {
 public:
-	FLandscapeEditorCustomNodeBuilder_TargetLayers(TSharedRef<FAssetThumbnailPool> ThumbnailPool, TSharedRef<IPropertyHandle> InTargetDisplayOrderPropertyHandle, TSharedRef<IPropertyHandle> InTargetShowUnusedLayersPropertyHandle);
+	FLandscapeEditorCustomNodeBuilder_TargetLayers(TSharedRef<FAssetThumbnailPool> ThumbnailPool, 
+		TSharedRef<IPropertyHandle> InTargetDisplayOrderPropertyHandle, TSharedRef<IPropertyHandle> InTargetDisplayOrderIsAscendingPropertyHandle, TSharedRef<IPropertyHandle> InTargetShowUnusedLayersPropertyHandle);
 	~FLandscapeEditorCustomNodeBuilder_TargetLayers();
 
 	virtual void SetOnRebuildChildren( FSimpleDelegate InOnRegenerateChildren ) override;
@@ -81,6 +82,7 @@ public:
 protected:
 	TSharedRef<FAssetThumbnailPool> ThumbnailPool;
 	TSharedRef<IPropertyHandle> TargetDisplayOrderPropertyHandle;
+	TSharedRef<IPropertyHandle> TargetDisplayOrderIsAscendingPropertyHandle;
 	TSharedRef<IPropertyHandle> TargetShowUnusedLayersPropertyHandle;
 	TSharedPtr<SSearchBox> LayersFilterSearchBox;
 	/** Widgets for displaying and editing the target layer name */
@@ -141,7 +143,11 @@ protected:
 	const FSlateBrush* GetTargetLayerDisplayOrderBrush() const;
 	TSharedRef<SWidget> GetTargetLayerDisplayOrderButtonMenuContent();
 	void SetSelectedDisplayOrder(ELandscapeLayerDisplayMode InDisplayOrder);
+	void SetAscendingDisplayOrder(bool bInIsAscending);
 	bool IsSelectedDisplayOrder(ELandscapeLayerDisplayMode InDisplayOrder) const;
+	bool IsAscendingDisplayOrder() const;
+	bool IsDescendingDisplayOrder() const;
+	bool CanChangeDisplayOrderSortType() const;
 
 	TSharedRef<SWidget> GetTargetLayerShowUnusedButtonMenuContent();
 	const FSlateBrush* GetShowUnusedBrush() const;
@@ -154,7 +160,9 @@ protected:
 	int32 GetWeightmapTargetLayerCount() const;
 	bool HasWeightmapTargetLayers() const;
 	EVisibility GetLayersFilterVisibility() const;
+	EVisibility GetLayersDisplayOptionsVisibility() const;
 	FText GetLayersFilterText() const;
+	FText GetNumWeightmapTargetLayersText() const;
 };
 
 class SLandscapeEditorSelectableBorder : public SBorder

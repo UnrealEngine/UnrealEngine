@@ -153,13 +153,14 @@ void FLandscapeEditorCustomNodeBuilder_Layers::GenerateHeaderRowContent(FDetailW
 				.VAlign(VAlign_Center)
 				[
 					SNew(STextBlock)
-						.Text(this, &FLandscapeEditorCustomNodeBuilder_Layers::GetNumLayersText)
+					.MinDesiredWidth(125.0f)
+					.Text(this, &FLandscapeEditorCustomNodeBuilder_Layers::GetNumLayersText)
 				]
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				.HAlign(HAlign_Center)
 				.VAlign(VAlign_Center)
-				.Padding(2.0f, 0.0f)
+				.Padding(4.0f, 1.0f, 0.0f, 1.0f)
 				[
 					AddButton
 				]

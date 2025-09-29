@@ -533,7 +533,7 @@ public:
 	bool CanEditCurrentTarget(FText* Reason = nullptr) const;
 
 	/** Update Display order list */
-	void UpdateTargetLayerDisplayOrder(ELandscapeLayerDisplayMode InTargetDisplayOrder);
+	void UpdateTargetLayerDisplayOrder(ELandscapeLayerDisplayMode InTargetDisplayOrder, bool bInIsAscendingOrder);
 	void MoveTargetLayerDisplayOrder(int32 IndexToMove, int32 IndexToDestination);
 
 	void RequestUpdateLayerUsageInformation();

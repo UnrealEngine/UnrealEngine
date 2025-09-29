@@ -195,6 +195,8 @@ void FLandscapeEditorDetailCustomization_TargetLayers::CustomizeDetails(IDetailL
 	TSharedRef<IPropertyHandle> PropertyHandle_TargetLayerAssetFilePath = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ULandscapeEditorObject, TargetLayerAssetFilePath));
 	TSharedRef<IPropertyHandle> PropertyHandle_TargetDisplayOrder = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ULandscapeEditorObject, TargetDisplayOrder));
 	PropertyHandle_TargetDisplayOrder->MarkHiddenByCustomization();
+	TSharedRef<IPropertyHandle> PropertyHandle_TargetDisplayOrderIsAscendingPropertyHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ULandscapeEditorObject, bTargetDisplayOrdersAscending));
+	PropertyHandle_TargetDisplayOrderIsAscendingPropertyHandle->MarkHiddenByCustomization();
 
 	TSharedRef<IPropertyHandle> PropertyHandle_TargetShowUnusedLayers = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ULandscapeEditorObject, ShowUnusedLayers));
 	PropertyHandle_TargetShowUnusedLayers->MarkHiddenByCustomization();
@@ -226,7 +228,8 @@ void FLandscapeEditorDetailCustomization_TargetLayers::CustomizeDetails(IDetailL
 				.AutoWrapText(true)
 		];
 
-	TargetsCategory.AddCustomBuilder(MakeShareable(new FLandscapeEditorCustomNodeBuilder_TargetLayers(DetailBuilder.GetThumbnailPool().ToSharedRef(), PropertyHandle_TargetDisplayOrder, PropertyHandle_TargetShowUnusedLayers)));
+	TargetsCategory.AddCustomBuilder(MakeShareable(new FLandscapeEditorCustomNodeBuilder_TargetLayers(DetailBuilder.GetThumbnailPool().ToSharedRef(), 
+		PropertyHandle_TargetDisplayOrder, PropertyHandle_TargetDisplayOrderIsAscendingPropertyHandle, PropertyHandle_TargetShowUnusedLayers)));
 
 	TargetsCategory.AddCustomRow(FText())
 		.Visibility(TAttribute<EVisibility>::Create(TAttribute<EVisibility>::FGetter::CreateStatic(&FLandscapeEditorDetailCustomization_TargetLayers::GetPopulateTargetLayersInfoTipVisibility)))
@@ -397,9 +400,11 @@ FEdModeLandscape* FLandscapeEditorCustomNodeBuilder_TargetLayers::GetEditorMode(
 	return (FEdModeLandscape*)GLevelEditorModeTools().GetActiveMode(FBuiltinEditorModes::EM_Landscape);
 }
 
-FLandscapeEditorCustomNodeBuilder_TargetLayers::FLandscapeEditorCustomNodeBuilder_TargetLayers(TSharedRef<FAssetThumbnailPool> InThumbnailPool, TSharedRef<IPropertyHandle> InTargetDisplayOrderPropertyHandle, TSharedRef<IPropertyHandle> InTargetShowUnusedLayersPropertyHandle)
+FLandscapeEditorCustomNodeBuilder_TargetLayers::FLandscapeEditorCustomNodeBuilder_TargetLayers(TSharedRef<FAssetThumbnailPool> InThumbnailPool, 
+	TSharedRef<IPropertyHandle> InTargetDisplayOrderPropertyHandle, TSharedRef<IPropertyHandle> InTargetDisplayOrderIsAscendingPropertyHandle, TSharedRef<IPropertyHandle> InTargetShowUnusedLayersPropertyHandle)
 	: ThumbnailPool(InThumbnailPool)
 	, TargetDisplayOrderPropertyHandle(InTargetDisplayOrderPropertyHandle)
+	, TargetDisplayOrderIsAscendingPropertyHandle(InTargetDisplayOrderIsAscendingPropertyHandle)
 	, TargetShowUnusedLayersPropertyHandle(InTargetShowUnusedLayersPropertyHandle)
 {
 }
@@ -439,79 +444,19 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateHeaderRowContent(FD
 		NodeRow.ValueWidget
 		[
 			SNew(SHorizontalBox)
-			
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
+			+SHorizontalBox::Slot()
+			.FillWidth(1) // Fill the entire width if possible
 			.VAlign(VAlign_Center)
-			.Padding(0.0f, 0.0f, 0.0f, 0.0f)
 			[
-				SNew(SComboButton)
-				.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButtonWithIcon")
-				.ForegroundColor(FSlateColor::UseForeground())
-				.HasDownArrow(true)
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Center)
-				.ToolTipText(LOCTEXT("TargetLayerSortButtonTooltip", "Define how we want to sort the displayed layers"))
-				.OnGetMenuContent(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerDisplayOrderButtonMenuContent)
-				.IsEnabled(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::HasWeightmapTargetLayers)
-				.ButtonContent()
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					[
-						SNew( SOverlay )
-						+SOverlay::Slot()
-						[
-							SNew(SImage)
-							.Image(FAppStyle::GetBrush("LandscapeEditor.Target_DisplayOrder.Default"))
-						]	
-						+SOverlay::Slot()
-						[
-							SNew(SImage)
-							.Image(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerDisplayOrderBrush)
-						]
-					]
-				]
+				SNew(STextBlock)
+				.MinDesiredWidth(125.f)
+				.Text(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::GetNumWeightmapTargetLayersText)
 			]
 
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
-			.Padding(5.0f, 0.0f, 0.0f, 0.0f)
-			[
-				SNew(SComboButton)
-				.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButtonWithIcon")
-				.ForegroundColor(FSlateColor::UseForeground())
-				.HasDownArrow(true)
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Center)
-				.ToolTipText(LOCTEXT("TargetLayerUnusedLayerButtonTooltip", "Define if we want to display unused layers"))
-				.OnGetMenuContent(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerShowUnusedButtonMenuContent)
-				.IsEnabled(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::HasWeightmapTargetLayers)
-				.ButtonContent()
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.VAlign(VAlign_Center)
-					[
-						SNew(SBox)
-						.WidthOverride(16.0f)
-						.HeightOverride(16.0f)
-						[
-							SNew(SImage)
-								.Image(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::GetShowUnusedBrush)
-						]
-					]
-				]
-			]
-
-			+ SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			.Padding(5.0f, 0.0f, 0.0f, 0.0f)
+			.Padding(4.0f, 1.0f, 0.0f, 1.0f)
 			[
 				PropertyCustomizationHelpers::MakeAddButton(FSimpleDelegate::CreateRaw(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::HandleCreateLayer), NSLOCTEXT("Landscape", "CreateLayer", "Create Layer"))
 			]
@@ -519,7 +464,7 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateHeaderRowContent(FD
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
-			.Padding(5.0f, 0.0f, 0.0f, 0.0f)
+			.Padding(4.0f, 1.0f, 0.0f, 1.0f)
 			[
 				SNew(SButton)
 				.ButtonStyle( FAppStyle::Get(), "SimpleButton" )
@@ -535,7 +480,7 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateHeaderRowContent(FD
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
 			.VAlign(VAlign_Center)
-			.Padding(5.0f, 0.0f, 0.0f, 0.0f)
+			.Padding(4.0f, 1.0f, 0.0f, 1.0f)
 			[
 				SNew(SButton)
 				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
@@ -544,11 +489,23 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateHeaderRowContent(FD
 				.IsEnabled(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::HasWeightmapTargetLayers)
 				[
 					SNew(SImage)
-						.Image(FAppStyle::GetBrush("LandscapeEditor.Layer.AutoFill"))
+					.Image(FAppStyle::GetBrush("LandscapeEditor.Layer.AutoFill"))
 				]
 			]
 		];
 	}
+}
+
+FText FLandscapeEditorCustomNodeBuilder_TargetLayers::GetNumWeightmapTargetLayersText() const
+{
+	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+	ALandscape* Landscape = LandscapeEdMode ? LandscapeEdMode->GetLandscape() : nullptr;
+	if (Landscape)
+	{
+		return FText::Format(LOCTEXT("NumTargetLayersText", "{0} Target {0}|plural(one=Layer, other=Layers)"), GetWeightmapTargetLayerCount());
+	}
+
+	return FText();
 }
 
 const TArray<const TSharedRef<FLandscapeTargetListInfo>> FLandscapeEditorCustomNodeBuilder_TargetLayers::GetUnassignedTargetLayersFromMaterial() const
@@ -773,7 +730,7 @@ TSharedRef<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLay
 {
 	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, nullptr, nullptr, /*bCloseSelfOnly=*/ true);
 
-	MenuBuilder.BeginSection("TargetLayerSortType", LOCTEXT("SortTypeHeading", "Sort Type"));
+	MenuBuilder.BeginSection("TargetLayerSortBy", LOCTEXT("SortByHeading", "Sort By"));
 	{
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("TargetLayerDisplayOrderDefault", "Default"),
@@ -822,6 +779,36 @@ TSharedRef<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLay
 				FExecuteAction::CreateSP(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::SetSelectedDisplayOrder, ELandscapeLayerDisplayMode::UserSpecific),
 				FCanExecuteAction(),
 				FIsActionChecked::CreateSP(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::IsSelectedDisplayOrder, ELandscapeLayerDisplayMode::UserSpecific)
+			),
+			NAME_None,
+			EUserInterfaceActionType::RadioButton
+		);
+	}
+	MenuBuilder.EndSection();
+
+	MenuBuilder.BeginSection("TargetLayerSortType", LOCTEXT("SortTypeHeading", "Sort Type"));
+	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("TargetLayerDisplayOrderAscending", "Ascending"),
+			LOCTEXT("TargetLayerDisplayOrderAscendingToolTip", "Sort the items in Ascending order"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::SetAscendingDisplayOrder, true),
+				FCanExecuteAction::CreateSP(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::CanChangeDisplayOrderSortType),
+				FIsActionChecked::CreateSP(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::IsAscendingDisplayOrder)
+			),
+			NAME_None,
+			EUserInterfaceActionType::RadioButton
+		);
+
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("TargetLayerDisplayOrderDescending", "Descending"),
+			LOCTEXT("TargetLayerDisplayOrderDescendingToolTip", "Sort the items in Descending order"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::SetAscendingDisplayOrder, false),
+				FCanExecuteAction::CreateSP(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::CanChangeDisplayOrderSortType),
+				FIsActionChecked::CreateSP(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::IsDescendingDisplayOrder)
 			),
 			NAME_None,
 			EUserInterfaceActionType::RadioButton
@@ -900,6 +887,22 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::SetSelectedDisplayOrder(ELa
 	TargetDisplayOrderPropertyHandle->SetValue((uint8)InDisplayOrder);	
 }
 
+void FLandscapeEditorCustomNodeBuilder_TargetLayers::SetAscendingDisplayOrder(bool bInIsAscending)
+{
+	TargetDisplayOrderIsAscendingPropertyHandle->SetValue(bInIsAscending);
+}
+
+bool FLandscapeEditorCustomNodeBuilder_TargetLayers::CanChangeDisplayOrderSortType() const 
+{
+	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+	if (LandscapeEdMode != nullptr)
+	{
+		return LandscapeEdMode->UISettings->TargetDisplayOrder != ELandscapeLayerDisplayMode::UserSpecific;
+	}
+
+	return false;
+}
+
 bool FLandscapeEditorCustomNodeBuilder_TargetLayers::IsSelectedDisplayOrder(ELandscapeLayerDisplayMode InDisplayOrder) const
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
@@ -911,18 +914,46 @@ bool FLandscapeEditorCustomNodeBuilder_TargetLayers::IsSelectedDisplayOrder(ELan
 	return false;
 }
 
+bool FLandscapeEditorCustomNodeBuilder_TargetLayers::IsAscendingDisplayOrder() const
+{
+	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+	if (LandscapeEdMode != nullptr)
+	{
+		return LandscapeEdMode->UISettings->bTargetDisplayOrdersAscending;
+	}
+
+	return false;
+}
+
+bool FLandscapeEditorCustomNodeBuilder_TargetLayers::IsDescendingDisplayOrder() const
+{
+	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
+	if (LandscapeEdMode != nullptr)
+	{
+		return !LandscapeEdMode->UISettings->bTargetDisplayOrdersAscending;
+	}
+
+	return false;
+}
+
 const FSlateBrush* FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerDisplayOrderBrush() const
 {
 	FEdModeLandscape* LandscapeEdMode = GetEditorMode();
 	if (LandscapeEdMode != nullptr)
 	{
+		auto AppendDisplayOrderSuffix = [bTargetDisplayOrdersAscending = LandscapeEdMode->UISettings->bTargetDisplayOrdersAscending](const TCHAR* InBaseBrushName) -> FName
+			{
+				return FName(FString::Format(TEXT("{0}.{1}"), { InBaseBrushName, bTargetDisplayOrdersAscending ? TEXT("Ascending") : TEXT("Descending")}));
+			};
+
 		switch (LandscapeEdMode->UISettings->TargetDisplayOrder)
 		{
-			case ELandscapeLayerDisplayMode::Alphabetical: return FAppStyle::Get().GetBrush("LandscapeEditor.Target_DisplayOrder.Alphabetical");
+			case ELandscapeLayerDisplayMode::Default: return FAppStyle::Get().GetBrush(AppendDisplayOrderSuffix(TEXT("LandscapeEditor.Target_DisplayOrder.Default")));
+			case ELandscapeLayerDisplayMode::Alphabetical: return FAppStyle::Get().GetBrush(AppendDisplayOrderSuffix(TEXT("LandscapeEditor.Target_DisplayOrder.Alphabetical")));
 			case ELandscapeLayerDisplayMode::UserSpecific: return FAppStyle::Get().GetBrush("LandscapeEditor.Target_DisplayOrder.Custom");
-			case ELandscapeLayerDisplayMode::ByBlendMethod: return FAppStyle::Get().GetBrush("LandscapeEditor.Target_DisplayOrder.ByBlendMethod");
+			case ELandscapeLayerDisplayMode::ByBlendMethod: return FAppStyle::Get().GetBrush(AppendDisplayOrderSuffix(TEXT("LandscapeEditor.Target_DisplayOrder.ByBlendMethod")));
 			default:
-				return nullptr;
+				checkNoEntry();
 		}
 	}
 
@@ -992,6 +1023,21 @@ EVisibility FLandscapeEditorCustomNodeBuilder_TargetLayers::GetLayersFilterVisib
 	return HasWeightmapTargetLayers() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
+EVisibility FLandscapeEditorCustomNodeBuilder_TargetLayers::GetLayersDisplayOptionsVisibility() const
+{
+	if (const FEdModeLandscape* LandscapeEdMode = GetEditorMode(); (LandscapeEdMode != nullptr) && LandscapeEdMode->CurrentToolMode)
+	{
+		// ELandscapeToolTargetType::Invalid means "weightmap with no valid paint layer" so we still want to display that property if it has been marked to be displayed in Weightmap target type, to be consistent 
+		if ((LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Weightmap)
+			|| (LandscapeEdMode->CurrentToolTarget.TargetType == ELandscapeToolTargetType::Invalid))
+		{
+			return EVisibility::Visible;
+		}
+	}
+
+	return EVisibility::Collapsed;
+}
+
 FText FLandscapeEditorCustomNodeBuilder_TargetLayers::GetLayersFilterText() const
 {
 	if (FEdModeLandscape* LandscapeEdMode = GetEditorMode())
@@ -1057,22 +1103,96 @@ void FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateChildContent(IDetai
 					.AutoHeight()
 					.VAlign(VAlign_Top)
 					.HAlign(HAlign_Fill)
-					.Padding(FMargin(2))
+					.Padding(FMargin(0.0f, 2.0f, 0.0f, 2.0f))
 					[
-						SAssignNew(LayersFilterSearchBox, SSearchBox)
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(4.0f, 1.0f, 0.0f, 1.0f)
+						[
+							SNew(SComboButton)
+							.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButtonWithIcon")
+							.ForegroundColor(FSlateColor::UseForeground())
+							.HasDownArrow(true)
+							.VAlign(VAlign_Center)
+							.HAlign(HAlign_Center)
+							.ToolTipText(LOCTEXT("TargetLayerSortButtonTooltip", "Define how we want to sort the displayed layers"))
+							.OnGetMenuContent(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerDisplayOrderButtonMenuContent)
+							.IsEnabled(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::HasWeightmapTargetLayers)
+							.Visibility(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::GetLayersDisplayOptionsVisibility)
+							.ButtonContent()
+							[
+								SNew(SHorizontalBox)
+								+ SHorizontalBox::Slot()
+								.AutoWidth()
+								.VAlign(VAlign_Center)
+								[
+									SNew(SBox)
+									.WidthOverride(16.0f)
+									.HeightOverride(16.0f)
+									[
+										SNew(SImage)
+										.Image(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerDisplayOrderBrush)
+									]
+								]
+							]
+						]
+
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						.Padding(4.0f, 1.0f, 0.0f, 1.0f)
+						[
+							SNew(SComboButton)
+							.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButtonWithIcon")
+							.ForegroundColor(FSlateColor::UseForeground())
+							.HasDownArrow(true)
+							.VAlign(VAlign_Center)
+							.HAlign(HAlign_Center)
+							.ToolTipText(LOCTEXT("TargetLayerUnusedLayerButtonTooltip", "Define if we want to display unused layers"))
+							.OnGetMenuContent(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::GetTargetLayerShowUnusedButtonMenuContent)
+							.IsEnabled(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::HasWeightmapTargetLayers)
+							.Visibility(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::GetLayersDisplayOptionsVisibility)
+							.ButtonContent()
+							[
+								SNew(SHorizontalBox)
+								+ SHorizontalBox::Slot()
+								.AutoWidth()
+								.VAlign(VAlign_Center)
+								[
+									SNew(SBox)
+									.WidthOverride(16.0f)
+									.HeightOverride(16.0f)
+									[
+										SNew(SImage)
+										.Image(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::GetShowUnusedBrush)
+									]
+								]
+							]
+						]
+
+						+ SHorizontalBox::Slot()
+						//.AutoWidth()
+						.VAlign(VAlign_Center)
+						.HAlign(HAlign_Fill)
+						.Padding(5.0f, 0.0f, 0.0f, 0.0f)
+						[
+							SAssignNew(LayersFilterSearchBox, SSearchBox)
 							.InitialText(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::GetLayersFilterText)
 							.SelectAllTextWhenFocused(true)
 							.HintText(LOCTEXT("LayersSearch", "Filter Target Layers"))
 							.OnTextChanged(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::OnFilterTextChanged)
 							.OnTextCommitted(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::OnFilterTextCommitted)
 							.Visibility(this, &FLandscapeEditorCustomNodeBuilder_TargetLayers::GetLayersFilterVisibility)
+						]
 					]
 
 					+ SVerticalBox::Slot()
 					.AutoHeight()
 					.VAlign(VAlign_Top)
 					.HAlign(HAlign_Fill)
-					.Padding(0.0f, 0.0f)
+					.Padding(2)
 					[
 						TargetLayerList.ToSharedRef()
 					]
@@ -1190,14 +1310,14 @@ TSharedPtr<SWidget> FLandscapeEditorCustomNodeBuilder_TargetLayers::GenerateRow(
 					.Padding(FMargin(2))
 					[
 						SNew(SBox)
-							.Visibility_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetDebugModeLayerUsageVisibility, Target)
-							.WidthOverride(48.0f)
-							.HeightOverride(48.0f)
-							[
-								SNew(SImage)
-									.Image(FCoreStyle::Get().GetBrush("WhiteBrush"))
-									.ColorAndOpacity_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetLayerUsageDebugColor, Target)
-							]
+						.Visibility_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetDebugModeLayerUsageVisibility, Target)
+						.WidthOverride(48.0f)
+						.HeightOverride(48.0f)
+						[
+							SNew(SImage)
+							.Image(FCoreStyle::Get().GetBrush("WhiteBrush"))
+							.ColorAndOpacity_Static(&FLandscapeEditorCustomNodeBuilder_TargetLayers::GetLayerUsageDebugColor, Target)
+						]
 					]
 
 					+ SHorizontalBox::Slot()
@@ -2058,9 +2178,9 @@ EVisibility FLandscapeEditorCustomNodeBuilder_TargetLayers::GetLayersSubstractiv
 	if (LandscapeEdMode != nullptr && Target->TargetType == ELandscapeToolTargetType::Weightmap && Target->LayerInfoObj.IsValid())
 	{
 		if (ULandscapeEditLayerBase* EditLayer = LandscapeEdMode->GetEditLayer(LandscapeEdMode->GetSelectedEditLayerIndex()))
-		{
-			return EVisibility::Visible;
-		}
+	    {
+		    return EVisibility::Visible;
+	    }
 	}
 
 	return EVisibility::Collapsed;
