@@ -168,29 +168,8 @@ void FlushRHIThreadToUpdateTextureRenderTargetReference()
 
 FWorldRenderCapture::~FWorldRenderCapture()
 {
-	Shutdown();
+	RestoreComponentsMaxDrawDistance();
 }
-
-void FWorldRenderCapture::Shutdown()
-{
-	if (LinearRenderTexture != nullptr)
-	{
-		LinearRenderTexture->RemoveFromRoot();
-		LinearRenderTexture = nullptr;
-	}
-	if (GammaRenderTexture != nullptr)
-	{
-		GammaRenderTexture->RemoveFromRoot();
-		GammaRenderTexture = nullptr;
-	}
-	if (DepthRenderTexture != nullptr)
-	{
-		DepthRenderTexture->RemoveFromRoot();
-		DepthRenderTexture = nullptr;
-	}
-}
-
-
 
 void FWorldRenderCapture::SetWorld(UWorld* WorldIn)
 {
@@ -207,11 +186,23 @@ void FWorldRenderCapture::SetVisibleComponents(const TArray<UActorComponent*>& C
 	SetVisibleActorsAndComponents({}, Components);
 }
 
+void FWorldRenderCapture::RestoreComponentsMaxDrawDistance()
+{
+	for (UPrimitiveComponent* PrimitiveComponent : ComponentsRestoreMaxDrawDistance)
+	{
+		PrimitiveComponent->SetCachedMaxDrawDistance(PrimitiveComponent->LDMaxDrawDistance);
+	}
+
+	ComponentsRestoreMaxDrawDistance.Reset();
+}
+
 void FWorldRenderCapture::SetVisibleActorsAndComponents(const TArray<AActor*>& Actors, const TArray<UActorComponent*>& Components)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FWorldRenderCapture::SetVisibleActorsAndComponents);
 
 	VisiblePrimitives.Reset();
+
+	RestoreComponentsMaxDrawDistance();
 
 	FBoxSphereBounds::Builder BoundsBuilder;
 
@@ -226,6 +217,12 @@ void FWorldRenderCapture::SetVisibleActorsAndComponents(const TArray<AActor*>& A
 			{				
 				VisiblePrimitives.Add(PrimitiveComponent->GetPrimitiveSceneId());
 
+				if (!PrimitiveComponent->bNeverDistanceCull)
+				{
+					ComponentsRestoreMaxDrawDistance.Add(PrimitiveComponent);
+					PrimitiveComponent->SetCachedMaxDrawDistance(0.0f);
+				}
+				
 				// Append bounds of visible components only
 				BoundsBuilder += PrimitiveComponent->Bounds;
 			}
@@ -295,19 +292,11 @@ UTextureRenderTarget2D* FWorldRenderCapture::GetRenderTexture(bool bLinear)
 {
 	if (RenderTextureDimensions != this->Dimensions)
 	{
-		if (LinearRenderTexture != nullptr)
-		{
-			LinearRenderTexture->RemoveFromRoot();
-			LinearRenderTexture = nullptr;
-		}
-		if (GammaRenderTexture != nullptr)
-		{
-			GammaRenderTexture->RemoveFromRoot();
-			GammaRenderTexture = nullptr;
-		}
+		LinearRenderTexture = nullptr;
+		GammaRenderTexture = nullptr;
 	}
 
-	UTextureRenderTarget2D** WhichTexture = (bLinear) ? &LinearRenderTexture : &GammaRenderTexture;
+	TObjectPtr<UTextureRenderTarget2D>* WhichTexture = (bLinear) ? &LinearRenderTexture : &GammaRenderTexture;
 
 	if ( *WhichTexture != nullptr )
 	{
@@ -325,7 +314,6 @@ UTextureRenderTarget2D* FWorldRenderCapture::GetRenderTexture(bool bLinear)
 	*WhichTexture = NewObject<UTextureRenderTarget2D>();
 	if (ensure(*WhichTexture))
 	{
-		(*WhichTexture)->AddToRoot();		// keep alive for GC
 		(*WhichTexture)->ClearColor = FLinearColor::Transparent;
 		(*WhichTexture)->TargetGamma = (bLinear) ? 1.0f : 2.2f;
 		(*WhichTexture)->InitCustomFormat(Width, Height, PF_FloatRGBA, false);
@@ -342,11 +330,7 @@ UTextureRenderTarget2D* FWorldRenderCapture::GetDepthRenderTexture()
 {
 	if (RenderTextureDimensions != this->Dimensions)
 	{
-		if (DepthRenderTexture != nullptr)
-		{
-			DepthRenderTexture->RemoveFromRoot();
-			DepthRenderTexture = nullptr;
-		}
+		DepthRenderTexture = nullptr;
 	}
 
 	if (DepthRenderTexture != nullptr)
@@ -361,7 +345,6 @@ UTextureRenderTarget2D* FWorldRenderCapture::GetDepthRenderTexture()
 	DepthRenderTexture = NewObject<UTextureRenderTarget2D>();
 	if (ensure(DepthRenderTexture))
 	{
-		DepthRenderTexture->AddToRoot();		// keep alive for GC
 		DepthRenderTexture->RenderTargetFormat = ETextureRenderTargetFormat::RTF_RGBA32f;
 		DepthRenderTexture->ClearColor = FLinearColor::Black;
 		DepthRenderTexture->InitAutoFormat(Width, Height);
@@ -497,7 +480,6 @@ void SetCommonShowFlags(FEngineShowFlags& ShowFlags, bool bAntiAliasing)
 	ShowFlags.DisableAdvancedFeatures();
 
 	// Disable some more features. These are sorted alphabetically.
-	ShowFlags.SetMotionBlur(false);
 	ShowFlags.SetAtmosphere(false);
 	ShowFlags.SetBloom(false);
 	ShowFlags.SetCapsuleShadows(false);
@@ -946,3 +928,15 @@ FViewMatrices UE::Geometry::GetRenderCaptureViewMatrices(const FFrame3d& ViewFra
 	return FViewMatrices(ViewInitOptions);
 }
 
+void FWorldRenderCapture::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Collector.AddReferencedObjects(ComponentsRestoreMaxDrawDistance);
+	Collector.AddReferencedObject(LinearRenderTexture);
+	Collector.AddReferencedObject(GammaRenderTexture);
+	Collector.AddReferencedObject(DepthRenderTexture);
+}
+
+FString FWorldRenderCapture::GetReferencerName() const
+{
+	return TEXT("FWorldRenderCapture");
+}
