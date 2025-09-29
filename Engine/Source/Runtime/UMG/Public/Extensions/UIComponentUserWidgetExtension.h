@@ -44,6 +44,8 @@ public:
 
 	UE_API void RemoveComponent(const UClass* ComponentClass, FName OwnerName);
 	
+	UE_API void CleanupComponents();
+	
 	UE_API void MoveComponent(FName OwnerName, const UClass* ComponentClass, const UClass* RelativeToComponentClass, bool bMoveAfter);
 
 #endif // WITH_EDITOR
