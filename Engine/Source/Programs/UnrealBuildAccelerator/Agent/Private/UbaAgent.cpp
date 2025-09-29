@@ -1259,7 +1259,6 @@ namespace uba
 				};
 
 			StorageClientCreateInfo storageInfo(*client, g_rootDir.data);
-			storageInfo.Apply(config);
 			storageInfo.rootDir = g_rootDir.data;
 			storageInfo.casCapacityBytes = storageCapacity;
 			storageInfo.storeCompressed = storeCompressed;
@@ -1274,6 +1273,7 @@ namespace uba
 			storageInfo.proxyPort = proxyPort;
 			storageInfo.proxyAddress = proxyAddr.c_str();
 			storageInfo.writeToDisk = useStorage;
+			storageInfo.Apply(config);
 
 			storageClient = new StorageClient(storageInfo);
 			auto bscsg = MakeGuard([&]() { delete storageClient; });

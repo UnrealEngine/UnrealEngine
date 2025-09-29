@@ -96,7 +96,6 @@ namespace uba
 		table.GetValueAsBool(storeCompressed, TC("StoreCompressed"));
 		table.GetValueAsU32(fileEntryTableWipeThreshold, TC("FileEntryTableWipeThreshold"));
 		table.GetValueAsU32(maxParallelCopyOrLink, TC("MaxParallelCopyOrLink"));
-		table.GetValueAsBool(dropIndependentMappingsOnCopy, TC("DropIndependentMappingsOnCopy"));
 
 		const tchar* compressor;
 		if (table.GetValueAsString(compressor, TC("Compressor")))
@@ -217,7 +216,7 @@ namespace uba
 				break;
 			}
 
-			if (ce.beingWritten || ce.readCount)
+			if (ce.beingWritten || ce.refCount)
 			{
 				if (ce.beingWritten)
 					m_logger.Info(TC("Want to delete file that is begin written. We should never end up here"));
@@ -547,6 +546,9 @@ namespace uba
 				return m_logger.Error(TC("Host waited more than 12 minutes for file %s (%s) to be written by network (Written %llu/%llu)"), CasKeyString(key).str, fileName);
 			}
 		}
+
+		// File is requested by server itself to provide to someone remote. We have to un-drop the cas in case it was marked as dropped
+		casEntry.dropped = false;
 
 		if (casEntry.verified)
 			if (casEntry.exists)
@@ -883,7 +885,6 @@ namespace uba
 		m_asyncUnmapViewOfFile = info.asyncUnmapViewOfFile;
 		m_allowDeleteVerified = info.allowDeleteVerified;
 		m_writeToDisk = info.writeToDisk;
-		m_dropIndependentMappingsOnCopy = info.dropIndependentMappingsOnCopy;
 		if (!m_writeToDisk)
 			m_casCapacityBytes = 0;
 
@@ -2061,6 +2062,8 @@ namespace uba
 	
 		SCOPED_WRITE_LOCK(casEntry.lock, entryLock);
 
+		UBA_ASSERT(casEntry.refCount == 0);
+
 		if (forceDelete)
 		{
 			u64 sizeDeleted = 0;
@@ -2131,7 +2134,7 @@ namespace uba
 		return out != CasKeyZero;
 	}
 
-	bool StorageImpl::CopyOrLink(const CasKey& casKey, const tchar* destination, u32 fileAttributes, bool writeCompressed, const FormattingFunc& formattingFunc, bool isTemp, bool allowHardLink)
+	bool StorageImpl::CopyOrLink(const CasKey& casKey, const tchar* destination, u32 fileAttributes, bool writeCompressed, u32 clientId, const FormattingFunc& formattingFunc, bool isTemp, bool allowHardLink)
 	{
 		UBA_ASSERT(casKey != CasKeyZero);
 		UBA_ASSERT(fileAttributes);
@@ -2171,6 +2174,22 @@ namespace uba
 			SCOPED_READ_LOCK(casEntry.lock, casEntryLock);
 			UBA_ASSERT(casEntry.verified);
 			UBA_ASSERT(casEntry.exists);
+
+			auto done = [&](FileAccessor& destinationFile, u64 sizeOnDisk)
+				{
+					u64 lastWriteTime = 0;
+					if (!destinationFile.Close(&lastWriteTime))
+						return false;
+					UBA_ASSERT(lastWriteTime);
+					if (lastWriteTime)
+					{
+						fileEntry.casKey = casKey;
+						fileEntry.lastWritten = lastWriteTime;
+						fileEntry.size = sizeOnDisk;
+						fileEntry.verified = true;
+					}
+					return true;
+				};
 
 			if (IsCompressed(actualKey))
 			{
@@ -2307,26 +2326,7 @@ namespace uba
 						return false;
 				}
 
-				u64 lastWriteTime = 0;
-				if (!destinationFile.Close(&lastWriteTime))
-					return false;
-				UBA_ASSERT(lastWriteTime);
-				if (lastWriteTime)
-				{
-					fileEntry.casKey = casKey;
-					fileEntry.lastWritten = lastWriteTime;
-					fileEntry.size = sizeOnDisk;
-					fileEntry.verified = true;
-				}
-
-				if (m_dropIndependentMappingsOnCopy && casEntry.mappingIsIndependent && casEntry.mappingHandle.IsValid())
-				{
-					mapViewGuard.Execute();
-					casEntryLock.Leave();
-					DropCasFile(casKey, true, destination);
-				}
-
-				return true;
+				return done(destinationFile, sizeOnDisk);
 			}
 
 			if (casEntry.mappingHandle.IsValid())
@@ -2334,7 +2334,7 @@ namespace uba
 				SCOPED_FUTEX(fileEntry.lock, entryLock);
 				fileEntry.verified = false;
 
-				MappedView mappedView = m_casDataBuffer.MapView(casEntry.mappingHandle, casEntry.mappingOffset, casEntry.mappingSize, TC(""));
+				MappedView mappedView = m_casDataBuffer.MapView(casEntry.mappingHandle, casEntry.mappingOffset, casEntry.mappingSize, TC(""), casEntry.mappingIsIndependent);
 				auto mapViewGuard = MakeGuard([&](){ m_casDataBuffer.UnmapView(mappedView, destination); });
 
 				FileAccessor destinationFile(m_logger, destination);
@@ -2343,18 +2343,7 @@ namespace uba
 				u8* writePos = destinationFile.GetData();
 				TimerScope cts(stats.memoryCopy);
 				MapMemoryCopy(writePos, mappedView.memory, mappedView.size);
-				u64 lastWriteTime = 0;
-				if (!destinationFile.Close(&lastWriteTime))
-					return false;
-				UBA_ASSERT(lastWriteTime);
-				if (lastWriteTime)
-				{
-					fileEntry.casKey = casKey;
-					fileEntry.lastWritten = lastWriteTime;
-					fileEntry.size = mappedView.size;
-					fileEntry.verified = true;
-				}
-				return true;
+				return done(destinationFile, mappedView.size);
 			}
 
 			StringBuffer<> casFile;

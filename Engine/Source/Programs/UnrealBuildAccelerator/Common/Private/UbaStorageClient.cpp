@@ -102,6 +102,12 @@ namespace uba
 				m_storageServerUid = reader.ReadGuid();
 				m_casCompressor = reader.ReadByte();
 				m_casCompressionLevel = reader.ReadByte();
+				if (reader.GetLeft())
+				{
+					m_resendCas = reader.ReadBool();
+					if (m_resendCas)
+						m_checkExistsOnServer = false;
+				}
 
 			});
 

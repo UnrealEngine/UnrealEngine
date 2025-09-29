@@ -227,4 +227,100 @@ namespace uba
 
 		return true;
 	}
+
+	bool TestRemoteStorageStore2(LoggerWithWriter& logger, const StringBufferBase& testRootDir)
+	{
+		auto& logWriter = logger.m_writer;
+		NetworkBackendTcp serverTcp(logWriter, TC("ServerTcp"));
+		NetworkBackendTcp clientTcp(logWriter, TC("ClientTcp"));
+
+		bool ctorSuccess = true;
+		NetworkServer server(ctorSuccess, logWriter);
+		NetworkClient client(ctorSuccess, logWriter);
+		auto dg = MakeGuard([&]() { client.Disconnect(); });
+
+		StringBuffer<> rootDir;
+		rootDir.Append(testRootDir).Append(TCV("Uba"));
+		if (!DeleteAllFiles(logger, rootDir.data))
+			return false;
+
+		StorageServerCreateInfo storageServerInfo(server, rootDir.data, logger.m_writer);
+		storageServerInfo.casCapacityBytes = 1024ull * 1024 * 1024;
+		storageServerInfo.createIndependentMappings = true;
+		StorageServer storageServer(storageServerInfo);
+
+		auto g = MakeGuard([&]() { server.DisconnectClients(); });
+
+		rootDir.Append(TCV("Client"));
+		if (!DeleteAllFiles(logger, rootDir.data))
+			return false;
+
+		StorageClientCreateInfo storageClientInfo(client, rootDir.data);
+		storageClientInfo.resendCas = true;
+		StorageClient storageClient(storageClientInfo);
+		storageClient.Start();
+
+		if (!storageClient.LoadCasTable(true))
+			return false;
+
+		rootDir.EnsureEndsWithSlash();
+
+		if (!server.StartListen(serverTcp, 1234))
+			return logger.Error(TC("Failed to listen"));
+		Sleep(100);
+		if (!client.Connect(clientTcp, TC("127.0.0.1"), 1234))
+			return logger.Error(TC("Failed to connect"));
+		auto cg = MakeGuard([&]() { client.Disconnect(); });
+
+		StringBuffer<> fileName;
+		{
+			fileName.Append(rootDir).Append(TCV("UbaTestFile"));
+			FileAccessor fileHandle(logger, fileName.data);
+			if (!fileHandle.CreateWrite())
+				return logger.Error(TC("Failed to create file for write"));
+			u8 byte = 'H';
+			if (!fileHandle.Write(&byte, 1))
+				return false;
+			if (!fileHandle.Close())
+				return false;
+		}
+
+		CasKey key;
+		auto store = [&]()
+			{
+				bool storeCompressed = false;
+				if (!storageClient.StoreCasFileClient(key, ToStringKeyLower(fileName), fileName.data, FileMappingHandle{}, 0, 0, TC("UbaTestFile"), false, storeCompressed))
+					return logger.Error(TC("Failed to store file %s"), fileName.data);
+				return true;
+			};
+
+		auto copy = [&]()
+			{
+				fileName.Clear().Append(testRootDir).Append(TCV("Uba")).Append(PathSeparator).Append(TCV("UbaTestFile"));
+				if (!storageServer.CopyOrLink(key, fileName.data, DefaultAttributes(), false, 1, {}, false, true))
+					return logger.Error(TC("Failed to copy cas to file %s"), fileName.data);
+				return true;
+			};
+
+		if (!store())
+			return false;
+		if (!copy())
+			return false;
+		if (!store())
+			return false;
+		if (!copy())
+			return false;
+
+		if (!store())
+			return false;
+		if (!store())
+			return false;
+		if (!copy())
+			return false;
+		if (!copy())
+			return false;
+
+		return true;
+	}
+
 }

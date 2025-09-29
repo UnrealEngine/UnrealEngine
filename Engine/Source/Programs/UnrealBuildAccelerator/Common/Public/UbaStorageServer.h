@@ -17,6 +17,7 @@ namespace uba
 		bool allowHintAsFallback = true; // Will fallback to file system to recalculate cas if cas content does not exist anymore
 		bool writeReceivedCasFilesToDisk = false; // Write received files to disk. This is only useful if we expect same file to be written multiple times (requires deterministic outputs ofc)
 		bool createIndependentMappings = false; // Set to true if we want every store to end up in its own file mapping. This will use more memory but makes it possible to delete files
+		bool dropIndependentMappingsOnCopy = true; // Will drop independent mappings once they have been copyorlink to destination
 		const tchar* zone = TC("");
 	};
 
@@ -35,6 +36,8 @@ namespace uba
 
 		void WaitForActiveWork();
 
+		virtual bool CopyOrLink(const CasKey& casKey, const tchar* destination, u32 fileAttributes, bool writeCompressed = false, u32 clientId = 0, const FormattingFunc& formattingFunc = {}, bool isTemp = false, bool allowHardLink = true) override;
+
 	protected:
 
 		virtual bool GetZone(StringBufferBase& out) override;
@@ -44,6 +47,9 @@ namespace uba
 		virtual bool HasProxy(u32 clientId) override;
 
 		void OnDisconnected(u32 clientId);
+		void ReleaseCasEntry(CasEntry& casEntry);
+		void ReleaseCasEntryNoLock(CasEntry& casEntry);
+		void ReleaseActiveRefCount(const CasKey& casKey, u32 clientId);
 		void UpdateWaitEntries(const CasKey& casKey, bool success);
 		bool HandleMessage(const ConnectionInfo& connectionInfo, const WorkContext& workContext, u8 messageType, BinaryReader& reader, BinaryWriter& writer);
 		bool WaitForWritten(CasEntry& casEntry, ScopedWriteLock& entryLock, const ConnectionInfo& connectionInfo, const tchar* hint);
@@ -108,6 +114,8 @@ namespace uba
 		UnorderedMap<u16, ActiveFetch> m_activeFetches;
 		Atomic<u32> m_activeUnmap;
 
+		ReaderWriterLock m_activeRefCountsLock;
+		UnorderedMap<u32, List<CasEntry*>> m_activeRefCounts;
 
 		Futex m_availableIdsLock;
 		Vector<u16> m_availableIds;
@@ -142,5 +150,6 @@ namespace uba
 		bool m_allowHintAsFallback;
 		bool m_writeReceivedCasFilesToDisk;
 		bool m_createIndependentMappings;
+		bool m_dropIndependentMappingsOnCopy;
 	};
 }
