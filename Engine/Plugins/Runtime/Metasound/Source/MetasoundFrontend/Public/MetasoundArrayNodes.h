@@ -52,32 +52,27 @@ namespace Metasound
 
 	namespace ArrayNodeVertexNames
 	{
-		static const FLazyName InputInitialArrayName = TEXT("Array");
-#if WITH_EDITOR
-		static const FText InputInitialArrayTooltip = LOCTEXT("InitialArrayTooltip", "Initial Array");
-		static const FText InputInitialArrayDisplayName = LOCTEXT("InitialArrayDisplayName", "Init Array"); 
-#else
-		static const FText InputInitialArrayTooltip = FText::GetEmpty();
-		static const FText InputInitialArrayDisplayName = FText::GetEmpty();
-#endif
+		extern METASOUNDFRONTEND_API const FLazyName InputInitialArrayName;
+		extern METASOUNDFRONTEND_API const FText InputInitialArrayTooltip;
+		extern METASOUNDFRONTEND_API const FText InputInitialArrayDisplayName; 
 
-		METASOUND_PARAM(InputArray, "Array", "Input Array.")
-		METASOUND_PARAM(InputLeftArray, "Left Array", "Input Left Array.")
-		METASOUND_PARAM(InputRightArray, "Right Array", "Input Right Array.")
-		METASOUND_PARAM(InputTriggerGet, "Trigger", "Trigger to get value.")
-		METASOUND_PARAM(InputTriggerSet, "Trigger", "Trigger to set value.")
-		METASOUND_PARAM(InputIndex, "Index", "Index in Array.")
-		METASOUND_PARAM(InputStartIndex, "Start Index", "First index to include.")
-		METASOUND_PARAM(InputEndIndex, "End Index", "Last index to include.")
-		METASOUND_PARAM(InputValue, "Value", "Value to set.")
+		DECLARE_METASOUND_PARAM(METASOUNDFRONTEND_API, InputArray)
+		DECLARE_METASOUND_PARAM(METASOUNDFRONTEND_API, InputLeftArray)
+		DECLARE_METASOUND_PARAM(METASOUNDFRONTEND_API, InputRightArray)
+		DECLARE_METASOUND_PARAM(METASOUNDFRONTEND_API, InputTriggerGet)
+		DECLARE_METASOUND_PARAM(METASOUNDFRONTEND_API, InputTriggerSet)
+		DECLARE_METASOUND_PARAM(METASOUNDFRONTEND_API, InputIndex)
+		DECLARE_METASOUND_PARAM(METASOUNDFRONTEND_API, InputStartIndex)
+		DECLARE_METASOUND_PARAM(METASOUNDFRONTEND_API, InputEndIndex)
+		DECLARE_METASOUND_PARAM(METASOUNDFRONTEND_API, InputValue)
 
-		METASOUND_PARAM(OutputNum, "Num", "Number of elements in the array.")
-		METASOUND_PARAM(OutputValue, "Element", "Value of element at array index.")
-		METASOUND_PARAM(OutputArrayConcat, "Array", "Array after concatenation.")
-		METASOUND_PARAM(OutputArraySet, "Array", "Array after setting.")
-		METASOUND_PARAM(OutputArraySubset, "Array", "Subset of input array.")
-		METASOUND_PARAM(OutputLastIndex, "Last Index", "Last index of the array.")
-	};
+		DECLARE_METASOUND_PARAM(METASOUNDFRONTEND_API, OutputNum)
+		DECLARE_METASOUND_PARAM(METASOUNDFRONTEND_API, OutputValue)
+		DECLARE_METASOUND_PARAM(METASOUNDFRONTEND_API, OutputArrayConcat)
+		DECLARE_METASOUND_PARAM(METASOUNDFRONTEND_API, OutputArraySet)
+		DECLARE_METASOUND_PARAM(METASOUNDFRONTEND_API, OutputArraySubset)
+		DECLARE_METASOUND_PARAM(METASOUNDFRONTEND_API, OutputLastIndex)
+	}
 
 
 	/** TArrayNumOperator gets the number of elements in an Array. The operator

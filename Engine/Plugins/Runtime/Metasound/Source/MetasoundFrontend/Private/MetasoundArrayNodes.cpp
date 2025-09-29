@@ -7,6 +7,35 @@
 
 namespace Metasound
 {
+	namespace ArrayNodeVertexNames
+	{
+		const FLazyName InputInitialArrayName = TEXT("Array");
+#if WITH_EDITOR
+		const FText InputInitialArrayTooltip = LOCTEXT("InitialArrayTooltip", "Initial Array");
+		const FText InputInitialArrayDisplayName = LOCTEXT("InitialArrayDisplayName", "Init Array"); 
+#else
+		const FText InputInitialArrayTooltip = FText::GetEmpty();
+		const FText InputInitialArrayDisplayName = FText::GetEmpty();
+#endif
+
+		DEFINE_METASOUND_PARAM(InputArray, "Array", "Input Array.")
+		DEFINE_METASOUND_PARAM(InputLeftArray, "Left Array", "Input Left Array.")
+		DEFINE_METASOUND_PARAM(InputRightArray, "Right Array", "Input Right Array.")
+		DEFINE_METASOUND_PARAM(InputTriggerGet, "Trigger", "Trigger to get value.")
+		DEFINE_METASOUND_PARAM(InputTriggerSet, "Trigger", "Trigger to set value.")
+		DEFINE_METASOUND_PARAM(InputIndex, "Index", "Index in Array.")
+		DEFINE_METASOUND_PARAM(InputStartIndex, "Start Index", "First index to include.")
+		DEFINE_METASOUND_PARAM(InputEndIndex, "End Index", "Last index to include.")
+		DEFINE_METASOUND_PARAM(InputValue, "Value", "Value to set.")
+
+		DEFINE_METASOUND_PARAM(OutputNum, "Num", "Number of elements in the array.")
+		DEFINE_METASOUND_PARAM(OutputValue, "Element", "Value of element at array index.")
+		DEFINE_METASOUND_PARAM(OutputArrayConcat, "Array", "Array after concatenation.")
+		DEFINE_METASOUND_PARAM(OutputArraySet, "Array", "Array after setting.")
+		DEFINE_METASOUND_PARAM(OutputArraySubset, "Array", "Subset of input array.")
+		DEFINE_METASOUND_PARAM(OutputLastIndex, "Last Index", "Last index of the array.")
+	}
+
 	namespace MetasoundArrayNodesPrivate
 	{
 		FNodeClassMetadata CreateArrayNodeClassMetadata(const FName& InDataTypeName, const FName& InOperatorName, const FText& InDisplayName, const FText& InDescription, const FVertexInterface& InDefaultInterface, int32 MajorVersion, int32 MinorVersion, bool bIsDeprecated)

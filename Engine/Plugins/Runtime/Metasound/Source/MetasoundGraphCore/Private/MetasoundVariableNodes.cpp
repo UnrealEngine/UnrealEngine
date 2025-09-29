@@ -5,10 +5,41 @@
 #include "MetasoundNodeInterface.h"
 #include "MetasoundVertex.h"
 
+#define LOCTEXT_NAMESPACE "MetasoundGraphCore"
+
 namespace Metasound
 {
 	namespace VariableNames
 	{
+		DEFINE_METASOUND_PARAM(InputData, "Value", "Value")
+		DEFINE_METASOUND_PARAM(OutputData, "Value", "Value")
+		DEFINE_METASOUND_PARAM(InputVariable, "Variable", "Variable")
+		DEFINE_METASOUND_PARAM(OutputVariable, "Variable", "Variable")
+
+		const FDataVertexMetadata InputDataMetadata
+		{
+			  FText::GetEmpty() // description
+			, METASOUND_GET_PARAM_DISPLAYNAME(InputData) // display name
+		};
+
+		const FDataVertexMetadata OutputDataMetadata
+		{
+			  FText::GetEmpty() // description
+			, METASOUND_GET_PARAM_DISPLAYNAME(OutputData) // display name
+		};
+
+		const FDataVertexMetadata InputVariableMetadata
+		{
+			  FText::GetEmpty() // description
+			, METASOUND_GET_PARAM_DISPLAYNAME(InputVariable) // display name
+		};
+
+		const FDataVertexMetadata OutputVariableMetadata
+		{
+			  FText::GetEmpty() // description
+			, METASOUND_GET_PARAM_DISPLAYNAME(OutputVariable) // display name
+		};
+
 		FNodeClassName GetVariableNodeClassName(const FName& InDataTypeName)
 		{
 			static const FName NodeNamespace = "InitVariable";
@@ -61,3 +92,5 @@ namespace Metasound
 		}
 	}
 }
+
+#undef LOCTEXT_NAMESPACE // MetasoundGraphCore
