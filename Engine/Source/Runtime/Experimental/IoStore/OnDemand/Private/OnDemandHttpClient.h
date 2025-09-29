@@ -197,6 +197,7 @@ private:
 										FMultiEndpointHttpClient(const FMultiEndpointHttpClientConfig& Config);
 
 	FHttpTicketId						IssueRequest(FRequest&& Request);
+	void								CompleteRequest(FRequest&& Request, const UE::IoStore::HTTP::FTicketStatus& TicketStatus);
 	void								RetryRequest(FRequest&& Request);
 
 	void								ProcessRetryAttempts(uint32 TicketCount);
