@@ -53,6 +53,7 @@
 #include "MegaLightsRayTracing.ush"
 #include "MegaLightsSampling.ush"
 #include "../LightFunctionAtlas/LightFunctionAtlasCommon.usf"
+#include "../StochasticLighting/StochasticLightingCommon.ush"
 
 // Allow register spilling on certain platform to avoid shader compilation issue
 #if SUBSTRATE_ENABLED
@@ -126,6 +127,8 @@ RWTexture2D<UNORM float3> RWDownsampledSceneWorldNormal;
 RWTexture2D<uint> RWLightSamples;
 RWTexture2D<uint> RWLightSampleRays;
 
+Texture2D<uint> PackedPixelDataTexture;
+Texture2D<uint> EncodedReprojectionVectorTexture;
 Texture2D MegaLightsDepthHistory;
 float4 HistoryScreenPositionScaleBias;
 float4 HistoryUVMinMax;
@@ -350,36 +353,20 @@ void GenerateLightSamplesCS(
 				#define REPROJECT_HISTORY_FOR_GUIDING 1
 				#if GUIDE_BY_HISTORY && REPROJECT_HISTORY_FOR_GUIDING
 				{
-					bHasValidHistory = false;
+					FMegaLightsPackedPixelData PackedPixelData = (FMegaLightsPackedPixelData)PackedPixelDataTexture[ScreenCoord];
+					uint EncodedReprojectionVector = EncodedReprojectionVectorTexture[ScreenCoord];
+
+					bHasValidHistory = PackedPixelData.AnyHistoryDepthValid();
 
 					float2 ScreenPosition = (ScreenUV - View.ScreenPositionScaleBias.wz) / View.ScreenPositionScaleBias.xy;
-					float3 HistoryScreenPosition = GetHistoryScreenPosition(ScreenPosition, ScreenUV, ConvertToDeviceZ(SceneDepth));
-					float2 HistoryScreenUV = HistoryScreenPosition.xy * HistoryScreenPositionScaleBias.xy + HistoryScreenPositionScaleBias.wz;
-
-					bool bHistoryWasOnScreen = all(HistoryScreenUV >= HistoryUVMinMax.xy) && all(HistoryScreenUV <= HistoryUVMinMax.zw);
+					float2 ScreenVelocity = DecodeReprojectionVector(EncodedReprojectionVector);
+					float2 HistoryScreenPosition = ScreenPosition - ScreenVelocity;
+					float2 HistoryScreenUV = HistoryScreenPosition * HistoryScreenPositionScaleBias.xy + HistoryScreenPositionScaleBias.wz;
 
 					HistoryScreenUV = clamp(HistoryScreenUV, HistoryGatherUVMinMax.xy, HistoryGatherUVMinMax.zw);
+					HistoryScreenUV = INVARIANT(HistoryScreenUV);
 
 					uint2 HistoryScreenCoord = floor(HistoryScreenUV * HistoryBufferSizeAndInvSize.xy - 0.5f);
-					float2 HistoryBilinearWeights = frac(HistoryScreenUV * HistoryBufferSizeAndInvSize.xy - 0.5f);
-					float2 HistoryGatherUV = (HistoryScreenCoord + 1.0f) * HistoryBufferSizeAndInvSize.zw;
-
-					float4 HistorySampleSceneDepth4 = MegaLightsDepthHistory.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy;
-					HistorySampleSceneDepth4.x = ConvertFromDeviceZ(HistorySampleSceneDepth4.x);
-					HistorySampleSceneDepth4.y = ConvertFromDeviceZ(HistorySampleSceneDepth4.y);
-					HistorySampleSceneDepth4.z = ConvertFromDeviceZ(HistorySampleSceneDepth4.z);
-					HistorySampleSceneDepth4.w = ConvertFromDeviceZ(HistorySampleSceneDepth4.w);
-
-					float ReprojectedSceneDepth = ConvertFromDeviceZ(HistoryScreenPosition.z);
-					float DisocclusionDistanceThreshold = 0.1f;
-					const float4 DistanceToHistoryValue = abs(HistorySampleSceneDepth4 - ReprojectedSceneDepth);
-					float4 DepthWeights = select(DistanceToHistoryValue >= ReprojectedSceneDepth * DisocclusionDistanceThreshold, 0.0f, 1.0f);
-
-					if (any(DepthWeights > 0.01f) && bHistoryWasOnScreen)
-					{
-						bHasValidHistory = true;
-					}
-
 					PrevScreenCoord = HistoryScreenCoord;
 				}
 				#endif
@@ -664,6 +651,7 @@ void GenerateLightSamplesCS(
 				for (uint LightSampleIndex = 0; LightSampleIndex < NUM_SAMPLES_PER_PIXEL_1D; ++LightSampleIndex)
 				{
 					RWLightSamples[GetSampleCoord(DownsampledScreenCoord, LightSampleIndex)] = PackLightSample(InitLightSample());
+					RWLightSampleRays[GetSampleCoord(DownsampledScreenCoord, LightSampleIndex)] = PackLightSampleRay(InitLightSampleRay());
 				}
 			}
 

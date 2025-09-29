@@ -14,6 +14,7 @@
 #include "../Common.ush"
 #include "../ShadingModelsSampling.ush"
 #include "../ClearCoatCommon.ush"
+#include "../Lumen/LumenPosition.ush"
 
 #if MATERIAL_SOURCE == MATERIAL_SOURCE_HAIR_STRANDS
 	#include "../HairStrands/HairStrandsVisibilityCommon.ush"
@@ -245,6 +246,7 @@ struct FLumenMaterialData
 
 	float3 DiffuseAlbedo;
 	float3 WorldNormal;
+	float3 WorldNormalForPositionBias;
 	float  Roughness;
 	float  TopLayerRoughness;
 	float  MaterialAO;
@@ -321,6 +323,7 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Stochastic(uint2 InCoord, 
 			Out.DiffuseAlbedo 					= SampledMaterial.DiffuseAlbedo;
 			Out.SceneDepth						= ConvertFromDeviceZ(SceneTexturesStruct.SceneDepthTexture.Load(int3(InCoord, 0)).r);
 			Out.WorldNormal						= SampledMaterial.WorldNormal;
+			Out.WorldNormalForPositionBias		= SampledMaterial.WorldNormal;
 			Out.MaterialAO						= IrradianceAO.MaterialAO;
 			Out.ShadingID						= SHADINGMODELID_SUBSTRATE;
 			Out.DiffuseIndirectSampleOcclusion	= IrradianceAO.DiffuseIndirectSampleOcclusion;
@@ -374,6 +377,7 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InPixelPos)
 
 	const FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(InPixelPos, 0)));
 	Out.WorldNormal						= TopLayerData.WorldNormal;
+	Out.WorldNormalForPositionBias		= TopLayerData.WorldNormal;
 	Out.Roughness						= TopLayerData.Roughness;
 	Out.TopLayerRoughness				= TopLayerData.Roughness;
 
@@ -455,6 +459,7 @@ FLumenMaterialData InternalReadMaterialData_Substrate_Regular(uint2 InCoord, uin
 			Out.SceneDepth						= ConvertFromDeviceZ(SceneTexturesStruct.SceneDepthTexture.Load(int3(InCoord, 0)).r);
 			Out.TangentBasis					= SubstrateGetBSDFSharedBasis(SubstratePixelHeader, BSDF, SubstrateAddressing);
 			Out.WorldNormal						= Out.TangentBasis[2];
+			Out.WorldNormalForPositionBias		= Out.TangentBasis[2];
 			Out.MaterialAO						= IrradianceAO.MaterialAO;
 			Out.bIsValid						= bIsValid;
 			Out.ShadingID						= bIsValid ? SHADINGMODELID_SUBSTRATE : SHADINGMODELID_UNLIT;
@@ -559,8 +564,12 @@ FLumenMaterialData InternalReadMaterialData_HairStrands(uint2 ScreenCoord)
 			Out.bIsHair 			= true;
 			Out.bHasBackfaceDiffuse = false;
 
-			Out.WorldNormal  		= GBuffer.WorldNormal;
 			Out.SceneDepth			= GBuffer.Depth;
+			Out.WorldNormal  		= GBuffer.WorldNormal;
+			{
+				float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
+				Out.WorldNormalForPositionBias = ComputeHairNormalForPositionBias(ScreenUV, Out.SceneDepth, Out.WorldNormal);
+			}
 			Out.Roughness    		= GBuffer.Roughness;
 		}
 	}
@@ -578,6 +587,7 @@ FLumenMaterialData InternalReadMaterialData_FrontLayerTranslucency(uint2 InPixel
 	Out.SceneDepth = ConvertFromDeviceZ(FrontLayerTranslucencySceneDepth[InPixelPos].x);
 	float4 NormalRoughnessEncoded = FrontLayerTranslucencyNormal[InPixelPos];
 	Out.WorldNormal = DecodeNormal(NormalRoughnessEncoded.xyz);
+	Out.WorldNormalForPositionBias = Out.WorldNormal;
 	Out.Roughness = saturate((NormalRoughnessEncoded.w * 65535.0f - 1.0f) / 65534.0f); // We remove the 1/65535 tag from encoded roughness
 	Out.Anisotropy = 0;
 	Out.TopLayerRoughness = Out.Roughness;
@@ -600,12 +610,17 @@ FLumenMaterialData InternalReadMaterialData_FrontLayerTranslucency(uint2 InPixel
 }
 
 // GBuffer material internal read function
-FLumenMaterialData InternalReadMaterialData_GBuffer(const FGBufferData GBufferData)
+FLumenMaterialData InternalReadMaterialData_GBuffer(const FGBufferData GBufferData, float2 ScreenUV)
 {
 	FLumenMaterialData Out = (FLumenMaterialData)0;
 #if SUBSTRATE_GBUFFER_FORMAT==0 && !FRONT_LAYER_TRANSLUCENCY
 	Out.SceneDepth = GBufferData.Depth;
 	Out.WorldNormal = GBufferData.WorldNormal;
+	Out.WorldNormalForPositionBias = GBufferData.WorldNormal;
+	if (GBufferData.ShadingModelID == SHADINGMODELID_HAIR)
+	{
+		Out.WorldNormalForPositionBias = ComputeHairNormalForPositionBias(ScreenUV, Out.SceneDepth, Out.WorldNormal);
+	}
 	Out.DiffuseAlbedo = GBufferData.BaseColor;
 	Out.Roughness = GBufferData.Roughness;
 	Out.Anisotropy = GBufferData.Anisotropy;
@@ -629,8 +644,17 @@ FLumenMaterialData InternalReadMaterialData_GBuffer(const FGBufferData GBufferDa
 #endif
 	return Out;
 }
-FLumenMaterialData InternalReadMaterialData_GBuffer(uint2 InPixelPos) 	{ return InternalReadMaterialData_GBuffer(GetGBufferDataUint(InPixelPos)); }
-FLumenMaterialData InternalReadMaterialData_GBuffer(float2 InUV)		{ return InternalReadMaterialData_GBuffer(GetScreenSpaceData(InUV).GBuffer); }
+
+FLumenMaterialData InternalReadMaterialData_GBuffer(uint2 InPixelPos)
+{
+	float2 ScreenUV = (InPixelPos + 0.5f) * View.BufferSizeAndInvSize.zw;
+	return InternalReadMaterialData_GBuffer(GetGBufferDataUint(InPixelPos), ScreenUV);
+}
+
+FLumenMaterialData InternalReadMaterialData_GBuffer(float2 InUV)
+{
+	return InternalReadMaterialData_GBuffer(GetScreenSpaceData(InUV).GBuffer, InUV);
+}
 
 // Read material data
 FLumenMaterialData ReadMaterialData(uint2 InPixelPos, bool bAllowStochaticMaterial=true)
@@ -651,7 +675,7 @@ FLumenMaterialData ReadMaterialDataFromSceneTextures(uint2 InPixelPos, float2 In
 #if SUBSTRATE_GBUFFER_FORMAT==1
 	return InternalReadMaterialData_Substrate(InPixelPos, false);
 #else
-	return InternalReadMaterialData_GBuffer(GetGBufferDataFromSceneTextures(InBufferUV));
+	return InternalReadMaterialData_GBuffer(GetGBufferDataFromSceneTextures(InBufferUV), InBufferUV);
 #endif
 }
 

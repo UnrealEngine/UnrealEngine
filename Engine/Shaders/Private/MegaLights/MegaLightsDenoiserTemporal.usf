@@ -16,20 +16,32 @@
 #include "../Lumen/LumenReflectionDenoiserCommon.ush"
 #include "../StochasticLighting/StochasticLightingCommon.ush"
 
+#include "/Engine/Public/DualPixelVectorization.ush"
+
 // Improves performance on certain platforms
 #if !DEBUG_MODE && VALID_HISTORY
 	MAX_OCCUPANCY
 #endif
 
-Texture2D ResolvedDiffuseLighting;
-Texture2D ResolvedSpecularLighting;
-Texture2D<UNORM float> ShadingConfidenceTexture;
+#if PLATFORM_SUPPORTS_REAL_TYPES
+#define PACKED_LIGHTING_TYPE half3x2
+#else
+#define PACKED_LIGHTING_TYPE uint3
+#endif
+#define LIGHTING_TYPE half3x2
+#define LIGHTING_EXTRA_EXPOSURE half(16.0)
+
+Texture2D<half3> ResolvedDiffuseLighting;
+Texture2D<half3> ResolvedSpecularLighting;
+Texture2D<half> ShadingConfidenceTexture;
 Texture2D MegaLightsDepthHistory;
 Texture2D<float4> MegaLightsNormalAndShading;
-Texture2D<float3> DiffuseLightingHistoryTexture;
-Texture2D<float3> SpecularLightingHistoryTexture;
-Texture2D<float4> LightingMomentsHistoryTexture;
-Texture2D<UNORM float> NumFramesAccumulatedHistoryTexture;
+Texture2D<half3> DiffuseLightingHistoryTexture;
+Texture2D<half3> SpecularLightingHistoryTexture;
+Texture2D<half4> LightingMomentsHistoryTexture;
+Texture2D<half> NumFramesAccumulatedHistoryTexture;
+Texture2D<uint> EncodedReprojectionVectorTexture;
+Texture2D<uint> PackedPixelDataTexture;
 
 // 2^(-NumMantissaBits)
 float3 TargetFormatQuantizationError;
@@ -51,119 +63,119 @@ RWTexture2D<UNORM float> RWNumFramesAccumulated;
 
 struct FNeighborhood
 {
-	float3 Center;
-	float3 Extent;
+	LIGHTING_TYPE Center;
+	LIGHTING_TYPE Extent;
 };
 
 // Downsampled lighting neighborhood
 #define SHARED_TILE_BORDER 2
-#define SHARED_TILE_SIZE_X (8 / DOWNSAMPLE_FACTOR_X + 2 * SHARED_TILE_BORDER)
-#define SHARED_TILE_SIZE_Y (8 / DOWNSAMPLE_FACTOR_Y + 2 * SHARED_TILE_BORDER)
-groupshared uint3 SharedResolvedLightingYCoCg[SHARED_TILE_SIZE_X][SHARED_TILE_SIZE_Y];
+#define SHARED_TILE_SIZE_X (THREADGROUP_SIZE / DOWNSAMPLE_FACTOR_X + 2 * SHARED_TILE_BORDER)
+#define SHARED_TILE_SIZE_Y (THREADGROUP_SIZE / DOWNSAMPLE_FACTOR_Y + 2 * SHARED_TILE_BORDER)
+groupshared PACKED_LIGHTING_TYPE SharedResolvedLightingYCoCg[SHARED_TILE_SIZE_X][SHARED_TILE_SIZE_Y];
 
-uint3 PackDiffuseAndSpecular(float3 Diffuse, float3 Specular)
+PACKED_LIGHTING_TYPE PackDiffuseAndSpecular(LIGHTING_TYPE Lighting)
 {
-	uint3 V;
-	V.x = (f32tof16(Diffuse.x) << 16) | f32tof16(Diffuse.y);
-	V.y = (f32tof16(Diffuse.z) << 16) | f32tof16(Specular.x);
-	V.z = (f32tof16(Specular.y) << 16) | f32tof16(Specular.z);
-	return V;
+	PACKED_LIGHTING_TYPE Packed;
+
+#if PLATFORM_SUPPORTS_REAL_TYPES
+	Packed = Lighting;
+#else
+	Packed.x = (f32tof16(dpv_hi(Lighting).x) << 16) | f32tof16(dpv_lo(Lighting).x);
+	Packed.y = (f32tof16(dpv_hi(Lighting).y) << 16) | f32tof16(dpv_lo(Lighting).y);
+	Packed.z = (f32tof16(dpv_hi(Lighting).z) << 16) | f32tof16(dpv_lo(Lighting).z);
+#endif
+	return Packed;
 }
 
-half3 UnpackDiffuse(uint3 V)
+LIGHTING_TYPE UnpackDiffuseAndSpecular(PACKED_LIGHTING_TYPE Packed)
 {
-	half3 Diffuse;
-	Diffuse.x = f16tof32(V.x >> 16);
-	Diffuse.y = f16tof32(V.x & 0xFFFF);
-	Diffuse.z = f16tof32(V.y >> 16);
-	return Diffuse;
+	LIGHTING_TYPE Lighting;
+
+#if PLATFORM_SUPPORTS_REAL_TYPES
+	Lighting = Packed;
+#else
+	Lighting[0] = float2(f16tof32(Packed.x & 0xFFFF), f16tof32(Packed.x >> 16));
+	Lighting[1] = float2(f16tof32(Packed.y & 0xFFFF), f16tof32(Packed.y >> 16));
+	Lighting[2] = float2(f16tof32(Packed.z & 0xFFFF), f16tof32(Packed.z >> 16));
+#endif
+	return Lighting;
 }
 
-float3 UnpackSpecular(uint3 V)
+bool2 IsDiffuseAndSpecularValid(LIGHTING_TYPE Lighting)
 {
-	half3 Specular;
-	Specular.x = f16tof32(V.y & 0xFFFF);
-	Specular.y = f16tof32(V.z >> 16);
-	Specular.z = f16tof32(V.z & 0xFFFF);
-	return Specular;
+	half2 LightingRed = half2(dpv_lo(Lighting).x, dpv_hi(Lighting).x);
+
+#if PLATFORM_SUPPORTS_REAL_TYPES
+	uint16_t2 LightingRedU = asuint16(LightingRed);
+	uint16_t2 SignBitMask = 0x8000;
+#else
+	uint2 LightingRedU = asuint(LightingRed);
+	uint2 SignBitMask = 0x80000000;
+#endif
+	return (LightingRedU & SignBitMask) == 0;
 }
 
 // Compute local neighborhood statistics
-void GetNeighborhood(uint2 LocalCoord, float3 DiffuseCenterSample, float3 SpecularCenterSample, inout FNeighborhood DiffuseNeighborhood, inout FNeighborhood SpecularNeighborhood, inout FShaderPrintContext DebugContext)
+void GetNeighborhood(
+	uint2 LocalCoord,
+	LIGHTING_TYPE CenterSample,
+	inout FNeighborhood Neighborhood,
+	inout FShaderPrintContext DebugContext)
 {
-	DiffuseCenterSample = LumenRGBToYCoCg(DiffuseCenterSample);
-	SpecularCenterSample = LumenRGBToYCoCg(SpecularCenterSample);
+	bool2 bValidCenter = IsDiffuseAndSpecularValid(CenterSample);
 
-	half DiffuseWeightSum = 1.0f;
-	half3 DiffuseSampleSum = DiffuseCenterSample;
-	half3 DiffuseSampleSqSum = Pow2(DiffuseCenterSample);
-
-	half SpecularWeightSum = 1.0f;
-	half3 SpecularSampleSum = SpecularCenterSample;
-	half3 SpecularSampleSqSum = Pow2(SpecularCenterSample);
+	half2 WeightSum = select(bValidCenter, half2(1.0, 1.0), half2(0.0, 0.0));
+	LIGHTING_TYPE SampleSum = CenterSample;
+	LIGHTING_TYPE SampleSqSum = CenterSample * CenterSample;
 
 	// Compute based on the downsampled coords in order to skip interpolated/upsampled values, as they don't really add any extra information
 	LocalCoord = LocalCoord / uint2(DOWNSAMPLE_FACTOR_X, DOWNSAMPLE_FACTOR_Y);
 
 	const int KernelSize = 2;
-	for (int NeigborOffsetY = -KernelSize; NeigborOffsetY <= KernelSize; ++NeigborOffsetY)
+	for (int NeighborOffsetY = -KernelSize; NeighborOffsetY <= KernelSize; ++NeighborOffsetY)
 	{
-		for (int NeigborOffsetX = -KernelSize; NeigborOffsetX <= KernelSize; ++NeigborOffsetX)
+		for (int NeighborOffsetX = -KernelSize; NeighborOffsetX <= KernelSize; ++NeighborOffsetX)
 		{
-			const bool bCenter = NeigborOffsetX == 0 && NeigborOffsetY == 0;
-			const bool bCorner = abs(NeigborOffsetX) == KernelSize && abs(NeigborOffsetY) == KernelSize;
+			const bool bCenter = NeighborOffsetX == 0 && NeighborOffsetY == 0;
+			const bool bCorner = abs(NeighborOffsetX) == KernelSize && abs(NeighborOffsetY) == KernelSize;
 
 			// Skip center as it's already accounted for
 			// Also optimize it a bit by skipping corners as it doesn't affect visuals much
 			if (!bCenter && !bCorner)
 			{
-				uint3 PackedLighting = SharedResolvedLightingYCoCg[SHARED_TILE_BORDER + LocalCoord.x + NeigborOffsetX][SHARED_TILE_BORDER + LocalCoord.y + NeigborOffsetY];
-				half3 DiffuseNeigbor = UnpackDiffuse(PackedLighting);
-				half3 SpecularNeigbor = UnpackSpecular(PackedLighting);
-				
-				if (IsLightingValid(DiffuseNeigbor))
-				{
-					DiffuseSampleSum += DiffuseNeigbor;
-					DiffuseSampleSqSum += Pow2(DiffuseNeigbor);
-					DiffuseWeightSum += 1.0f;
-				}
+				uint2 SharedCoord = LocalCoord + SHARED_TILE_BORDER + int2(NeighborOffsetX, NeighborOffsetY);
+				PACKED_LIGHTING_TYPE PackedLighting = SharedResolvedLightingYCoCg[SharedCoord.x][SharedCoord.y];
+				LIGHTING_TYPE NeighborSample = UnpackDiffuseAndSpecular(PackedLighting);
+				bool2 bValidNeighbor = IsDiffuseAndSpecularValid(NeighborSample);
 
-				if (IsLightingValid(SpecularNeigbor))
-				{
-					SpecularSampleSum += SpecularNeigbor;
-					SpecularSampleSqSum += Pow2(SpecularNeigbor);
-					SpecularWeightSum += 1.0f;
-				}
+				SampleSum += NeighborSample;
+				SampleSqSum += NeighborSample * NeighborSample;
+				WeightSum += select(bValidNeighbor, half2(1.0, 1.0), half2(0.0, 0.0));
 			}
 		}
 	}
 
-	float3 M1 = DiffuseSampleSum / DiffuseWeightSum;
-	float3 M2 = DiffuseSampleSqSum / DiffuseWeightSum;
-	float3 Variance = max(M2 - Pow2(M1), 0.0f);
-	float3 StdDev = sqrt(Variance);
+	WeightSum = max(WeightSum, half(1.0));
+	LIGHTING_TYPE M1 = dpv_scale(SampleSum, rcp(WeightSum));
+	LIGHTING_TYPE M2 = dpv_scale(SampleSqSum, rcp(WeightSum));
+	LIGHTING_TYPE Variance = M2 - M1 * M1;
+	Variance = dpv_interleave_registers(max(dpv_lo(Variance), half(0.0)), max(dpv_hi(Variance), half(0.0)));
+	LIGHTING_TYPE StdDev = sqrt(Variance);
 	
-	DiffuseNeighborhood = (FNeighborhood)0;
-	DiffuseNeighborhood.Center = M1;
-	DiffuseNeighborhood.Extent = TemporalNeighborhoodClampScale * StdDev;
-
-	M1 = SpecularSampleSum / SpecularWeightSum;
-	M2 = SpecularSampleSqSum / SpecularWeightSum;
-	Variance = max(M2 - Pow2(M1), 0.0f);
-	StdDev = sqrt(Variance);
-	
-	SpecularNeighborhood = (FNeighborhood)0;
-	SpecularNeighborhood.Center = M1;
-	SpecularNeighborhood.Extent = TemporalNeighborhoodClampScale * StdDev;
+	Neighborhood = (FNeighborhood)0;
+	Neighborhood.Center = M1;
+	Neighborhood.Extent = half(TemporalNeighborhoodClampScale) * StdDev;
 }
 
-float ShadingConfidenceWeight(float ShadingConfidence)
+half ShadingConfidenceWeight(half ShadingConfidence)
 {
 	// #ml_todo: expose as CVars
-	float Edge0 = 0.75f;
-	float Edge1 = 0.25f;
+	half Edge0 = 0.75;
+	half Edge1 = 0.25;
 	return saturate((ShadingConfidence - Edge0) / (Edge1 - Edge0));
 }
+
+#ifdef DenoiserTemporalCS
 
 /**
  * Temporal accumulation of shaded light samples
@@ -183,64 +195,49 @@ void DenoiserTemporalCS(
 	{
 		for (uint SharedCoordX = GroupThreadId.x; SharedCoordX < SHARED_TILE_SIZE_X; SharedCoordX += THREADGROUP_SIZE)
 		{
-			int2 DownsampledResolveCoord = (GroupId.xy * THREADGROUP_SIZE + View.ViewRectMinAndSize.xy) / uint2(DOWNSAMPLE_FACTOR_X, DOWNSAMPLE_FACTOR_Y) + int2(SharedCoordX, SharedCoordY) - SHARED_TILE_BORDER;
-			int2 ResolvedCoord = DownsampledScreenCoordToScreenCoord(DownsampledResolveCoord);
+			uint2 DownsampledResolveCoord = (GroupId.xy * THREADGROUP_SIZE + View.ViewRectMinAndSize.xy) / uint2(DOWNSAMPLE_FACTOR_X, DOWNSAMPLE_FACTOR_Y) + int2(SharedCoordX, SharedCoordY) - SHARED_TILE_BORDER;
+			uint2 ResolvedCoord = DownsampledScreenCoordToScreenCoord(DownsampledResolveCoord);
 			
-			float3 ResolvedDiffuseYCoCg = INVALID_LIGHTING;
-			float3 ResolvedSpecularYCoCg = INVALID_LIGHTING;
+			LIGHTING_TYPE ResolvedYCoCg = -0.0;
 
 			// Skip corners as they will be also skiped in GetNeighborhood()
 			const bool bCorner = (SharedCoordX == 0 || SharedCoordX + 1 == SHARED_TILE_SIZE_X) && (SharedCoordY == 0 || SharedCoordY + 1 == SHARED_TILE_SIZE_Y);
-			if (!bCorner && all(ResolvedCoord.xy >= View.ViewRectMinAndSize.xy) && all(ResolvedCoord.xy < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
+			if (!bCorner && all(ResolvedCoord.xy - View.ViewRectMinAndSize.xy < View.ViewRectMinAndSize.zw))
 			{
-				float3 DiffuseSample = ResolvedDiffuseLighting[ResolvedCoord].xyz;
-				float3 SpecularSample = ResolvedSpecularLighting[ResolvedCoord].xyz;
+				half3 DiffuseSample = ResolvedDiffuseLighting[ResolvedCoord];
+				half3 SpecularSample = ResolvedSpecularLighting[ResolvedCoord];
 
-				if (IsLightingValid(DiffuseSample))
-				{
-					ResolvedDiffuseYCoCg = LumenRGBToYCoCg(DiffuseSample);
-				}
+				DiffuseSample = select(IsLightingValid(DiffuseSample), LumenRGBToYCoCg(DiffuseSample / LIGHTING_EXTRA_EXPOSURE), -0.0);
+				SpecularSample = select(IsLightingValid(SpecularSample), LumenRGBToYCoCg(SpecularSample / LIGHTING_EXTRA_EXPOSURE), -0.0);
 
-				if (IsLightingValid(SpecularSample))
-				{
-					ResolvedSpecularYCoCg = LumenRGBToYCoCg(SpecularSample);
-				}
+				ResolvedYCoCg = dpv_interleave_registers(DiffuseSample, SpecularSample);
 			}
 
-			SharedResolvedLightingYCoCg[SharedCoordX][SharedCoordY] = PackDiffuseAndSpecular(ResolvedDiffuseYCoCg, ResolvedSpecularYCoCg);
+			SharedResolvedLightingYCoCg[SharedCoordX][SharedCoordY] = PackDiffuseAndSpecular(ResolvedYCoCg);
 		}
 	}
 
 	GroupMemoryBarrierWithGroupSync();
 
+	LIGHTING_TYPE ResolvedLighting;
+	FNeighborhood Neighborhood;
 	if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
 	{
-		float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
-		FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord);
-
-		#if INPUT_TYPE == INPUT_TYPE_GBUFFER
-		const float DeviceZ = SceneDepthTexture[ScreenCoord].x;
-		Material.SetDepth(ConvertFromDeviceZ(DeviceZ));
-		#else
-		const float DeviceZ = ConvertToDeviceZ(Material.Depth);
-		#endif
-
-#if DOWNSAMPLE_FACTOR_X == 1 && DOWNSAMPLE_FACTOR_Y == 1
+	#if DOWNSAMPLE_FACTOR_X == 1 && DOWNSAMPLE_FACTOR_Y == 1
 		// We can load directly from LDS when downsampling is disabled
-		uint3 PackedLighting = SharedResolvedLightingYCoCg[GroupThreadId.x + SHARED_TILE_BORDER][GroupThreadId.y + SHARED_TILE_BORDER];
-		float3 DiffuseLighting = UnpackDiffuse(PackedLighting);
-		float3 SpecularLighting = UnpackSpecular(PackedLighting);
-#else
-		float3 DiffuseLighting = LumenRGBToYCoCgSafe(ResolvedDiffuseLighting[ScreenCoord].xyz);
-		float3 SpecularLighting = LumenRGBToYCoCgSafe(ResolvedSpecularLighting[ScreenCoord].xyz);
-#endif
+		PACKED_LIGHTING_TYPE PackedLighting = SharedResolvedLightingYCoCg[GroupThreadId.x + SHARED_TILE_BORDER][GroupThreadId.y + SHARED_TILE_BORDER];
+		ResolvedLighting = UnpackDiffuseAndSpecular(PackedLighting);
+	#else
+		half3 CenterDiffuse = ResolvedDiffuseLighting[ScreenCoord];
+		half3 CenterSpecular = ResolvedSpecularLighting[ScreenCoord];
+			
+		CenterDiffuse = select(IsLightingValid(CenterDiffuse), LumenRGBToYCoCg(CenterDiffuse / LIGHTING_EXTRA_EXPOSURE), -0.0);
+		CenterSpecular = select(IsLightingValid(CenterSpecular), LumenRGBToYCoCg(CenterSpecular / LIGHTING_EXTRA_EXPOSURE), -0.0);
 
-		bool bLightingValid = IsLightingValid(DiffuseLighting);
-		float2 DiffuseMoments = 0.0f;
-		float2 SpecularMoments = 0.0f;
-		float NumFramesAccumulated = bLightingValid ? 1.0f : 0.0f;
+		ResolvedLighting = dpv_interleave_registers(CenterDiffuse, CenterSpecular);
+	#endif
 
-		float ShadingConfidence = ShadingConfidenceTexture[ScreenCoord];
+		GetNeighborhood(GroupThreadId.xy, ResolvedLighting, Neighborhood, DebugContext);
 
 		if (DebugContext.bIsActive)
 		{
@@ -251,189 +248,164 @@ void DenoiserTemporalCS(
 			Print(DebugContext, ScreenCoord.y, FontValue);
 			Newline(DebugContext);
 			Print(DebugContext, TEXT("CenterDiffuse       : "));
-			Print(DebugContext, DiffuseLighting, FontValue);
+			Print(DebugContext, dpv_lo(ResolvedLighting), FontValue);
 			Newline(DebugContext);
 			Print(DebugContext, TEXT("CenterSpecular      : "));
-			Print(DebugContext, SpecularLighting, FontValue);
+			Print(DebugContext, dpv_hi(ResolvedLighting), FontValue);
 		}
+	}
 
-		if (Material.Depth > 0.0f && Material.IsValid())
+	if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
+	{
+		FMegaLightsPackedPixelData PackedPixelData = (FMegaLightsPackedPixelData)PackedPixelDataTexture[ScreenCoord];
+		uint EncodedReprojectionVector = EncodedReprojectionVectorTexture[ScreenCoord];
+		
+		half3 DiffuseLighting = INVALID_LIGHTING;
+		half3 SpecularLighting = INVALID_LIGHTING;
+		half2 DiffuseMoments = 0.0;
+		half2 SpecularMoments = 0.0;
+
+		bool bLightingValid = IsDiffuseAndSpecularValid(ResolvedLighting).x;
+		half NumFramesAccumulated = bLightingValid ? 1.0 : 0.0;
+
+		bool bThisPixelValid = PackedPixelData.IsValid();
+		if (bThisPixelValid)
 		{
-			if (IsLightingValid(DiffuseLighting))
+		#if VALID_HISTORY
+			bool bAnyHistoryValid = PackedPixelData.AnyHistoryValid();
+			if (bAnyHistoryValid)
 			{
-				DiffuseLighting = LumenYCoCgToRGB(DiffuseLighting);
-				DiffuseMoments = float2(Luminance(DiffuseLighting), Pow2(Luminance(DiffuseLighting)));
-			}
-			else
-			{
-				DiffuseLighting = 0;
-				DiffuseMoments = 0;
-			}
-
-			if (IsLightingValid(SpecularLighting))
-			{
-				SpecularLighting = LumenYCoCgToRGB(SpecularLighting);
-				SpecularMoments = float2(Luminance(SpecularLighting), Pow2(Luminance(SpecularLighting)));
-			}
-			else
-			{
-				SpecularLighting = 0;
-				SpecularMoments = 0;
-			}
-
-			#if VALID_HISTORY
-			{
+				float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 				float2 ScreenPosition = (ScreenUV - View.ScreenPositionScaleBias.wz) / View.ScreenPositionScaleBias.xy;
-				float3 HistoryScreenPosition = GetHistoryScreenPosition(ScreenPosition, ScreenUV, DeviceZ);
-				float2 HistoryScreenUV = HistoryScreenPosition.xy * HistoryScreenPositionScaleBias.xy + HistoryScreenPositionScaleBias.wz;
+				float2 ScreenVelocity = DecodeReprojectionVector(EncodedReprojectionVector);
+				float2 HistoryScreenPosition = ScreenPosition - ScreenVelocity;
+				float2 HistoryScreenUV = HistoryScreenPosition * HistoryScreenPositionScaleBias.xy + HistoryScreenPositionScaleBias.wz;
 
-				bool bHistoryWasOnScreen = all(HistoryScreenUV >= HistoryUVMinMax.xy) && all(HistoryScreenUV <= HistoryUVMinMax.zw);
+				// HistoryScreenUV must be inside history view or this pixel will have INVALID_PACKED_PIXEL_DATA
+				bool bHistoryWasOnScreen = true;
 				if (bHistoryWasOnScreen)
 				{
 					HistoryScreenUV = clamp(HistoryScreenUV, HistoryGatherUVMinMax.xy, HistoryGatherUVMinMax.zw);
+					HistoryScreenUV = INVARIANT(HistoryScreenUV);
 
 					uint2 HistoryScreenCoord = floor(HistoryScreenUV * HistoryBufferSizeAndInvSize.xy - 0.5f);
-					float2 HistoryBilinearWeights = frac(HistoryScreenUV * HistoryBufferSizeAndInvSize.xy - 0.5f);
+					half2 HistoryBilinearWeights = half2(frac(HistoryScreenUV * HistoryBufferSizeAndInvSize.xy - 0.5f));
 					float2 HistoryGatherUV = (HistoryScreenCoord + 1.0f) * HistoryBufferSizeAndInvSize.zw;
 
-					float4 HistorySampleSceneDepth4 = MegaLightsDepthHistory.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy;
-					HistorySampleSceneDepth4.x = ConvertFromDeviceZ(HistorySampleSceneDepth4.x);
-					HistorySampleSceneDepth4.y = ConvertFromDeviceZ(HistorySampleSceneDepth4.y);
-					HistorySampleSceneDepth4.z = ConvertFromDeviceZ(HistorySampleSceneDepth4.z);
-					HistorySampleSceneDepth4.w = ConvertFromDeviceZ(HistorySampleSceneDepth4.w);
-
-					// #ml_todo: plane weighting
-					float ReprojectedSceneDepth = ConvertFromDeviceZ(HistoryScreenPosition.z);
-					float DisocclusionDistanceThreshold = 0.1f;
-					const float4 DistanceToHistoryValue = abs(HistorySampleSceneDepth4 - ReprojectedSceneDepth);
-					float4 DepthWeights = select(DistanceToHistoryValue >= ReprojectedSceneDepth * DisocclusionDistanceThreshold, 0.0f, 1.0f);
-
-					float4 HistoryWeights = float4(
+					half4 HistoryWeights = half4(
 						(1 - HistoryBilinearWeights.y) * (1 - HistoryBilinearWeights.x),
 						(1 - HistoryBilinearWeights.y) * HistoryBilinearWeights.x,
 						HistoryBilinearWeights.y * (1 - HistoryBilinearWeights.x),
 						HistoryBilinearWeights.y * HistoryBilinearWeights.x);
 
-					HistoryWeights *= DepthWeights;
-
-					// If shading info history is available, used it to only fetch compatible pixels.
-					// For now only hair pixel are filtered out as their shading model is too different from the others
-					{
-						const float4 PackedW = MegaLightsNormalAndShading.GatherAlpha(GlobalPointClampedSampler, HistoryGatherUV).wzxy;
-
-						const bool4 bIsHair4 = bool4(
-							UnpackNormalAndShadingInfo(float4(0,0,0,PackedW.x)).bIsHair,
-							UnpackNormalAndShadingInfo(float4(0,0,0,PackedW.y)).bIsHair,
-							UnpackNormalAndShadingInfo(float4(0,0,0,PackedW.z)).bIsHair,
-							UnpackNormalAndShadingInfo(float4(0,0,0,PackedW.w)).bIsHair);
-						const float4 ShadingInfoWeights = select(Material.bIsHair.xxxx == bIsHair4, 1.f, 0.f);
-
-						HistoryWeights *= ShadingInfoWeights;
-
-						// History might have invalid lighting pixels. Only use history lighting if it has valid data.
-						float4 FramesAccumulatedHistory4 = NumFramesAccumulatedHistoryTexture.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy;
-						HistoryWeights = select(FramesAccumulatedHistory4 > 0.0f, HistoryWeights, 0.0f);
-					}
+					HistoryWeights *= select(PackedPixelData.GetHistorySampleValidity(), half(1.0), half(0.0));
 
 					if (DebugContext.bIsActive)
 					{
-						Newline(DebugContext);
-						Print(DebugContext, TEXT("DepthWeights        : "));
-						Print(DebugContext, DepthWeights, FontValue);
 						Newline(DebugContext);
 						Print(DebugContext, TEXT("HistoryWeights      : "));
 						Print(DebugContext, HistoryWeights, FontValue);
 					}
 
-					// Use history only if we found at least one valid sample
-					if (any(HistoryWeights > 0.01f))
+					// At least one history neighbor must be valid or this pixel will have INVALID_PACKED_PIXEL_DATA
+					bool bAnyHistoryNeighborValid = true;
+					if (bAnyHistoryNeighborValid)
 					{
-						float3 DiffuseLightingHistory = 0.0f;
+						half3 DiffuseLightingHistory = 0.0;
 						DiffuseLightingHistory.x = dot(DiffuseLightingHistoryTexture.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights);
 						DiffuseLightingHistory.y = dot(DiffuseLightingHistoryTexture.GatherGreen(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights);
 						DiffuseLightingHistory.z = dot(DiffuseLightingHistoryTexture.GatherBlue(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights);
-						DiffuseLightingHistory = DiffuseLightingHistory / dot(HistoryWeights, 1.0f);
+						DiffuseLightingHistory = DiffuseLightingHistory / dot(HistoryWeights, half(1.0));
 
-						float3 SpecularLightingHistory = 0.0f;
+						half3 SpecularLightingHistory = 0.0;
 						SpecularLightingHistory.x = dot(SpecularLightingHistoryTexture.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights);
 						SpecularLightingHistory.y = dot(SpecularLightingHistoryTexture.GatherGreen(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights);
 						SpecularLightingHistory.z = dot(SpecularLightingHistoryTexture.GatherBlue(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights);
-						SpecularLightingHistory = SpecularLightingHistory / dot(HistoryWeights, 1.0f);
+						SpecularLightingHistory = SpecularLightingHistory / dot(HistoryWeights, half(1.0));
 
-						float4 LightingMomentsHistory = 0.0f;
+						half4 LightingMomentsHistory = 0.0;
 						LightingMomentsHistory.x = dot(LightingMomentsHistoryTexture.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights);
 						LightingMomentsHistory.y = dot(LightingMomentsHistoryTexture.GatherGreen(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights);
 						LightingMomentsHistory.z = dot(LightingMomentsHistoryTexture.GatherBlue(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights);
 						LightingMomentsHistory.w = dot(LightingMomentsHistoryTexture.GatherAlpha(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights);
-						LightingMomentsHistory = LightingMomentsHistory / dot(HistoryWeights, 1.0f);
+						LightingMomentsHistory = LightingMomentsHistory / dot(HistoryWeights, half(1.0));
 
 						// Correct history for current frame exposure
-						float3 HistoryDiffuseLighting = DiffuseLightingHistory * PrevSceneColorPreExposureCorrection;
-						float3 HistorySpecularLighting = SpecularLightingHistory * PrevSceneColorPreExposureCorrection;
+						half3 HistoryDiffuseLighting = DiffuseLightingHistory * half(PrevSceneColorPreExposureCorrection);
+						half3 HistorySpecularLighting = SpecularLightingHistory * half(PrevSceneColorPreExposureCorrection);
 
-						float2 HistoryDiffuseMoments = LightingMomentsHistory.xy * float2(PrevSceneColorPreExposureCorrection, Pow2(PrevSceneColorPreExposureCorrection));
-						float2 HistorySpecularMoments = LightingMomentsHistory.zw * float2(PrevSceneColorPreExposureCorrection, Pow2(PrevSceneColorPreExposureCorrection));
+						half PrevSceneColorPreExposureCorrectionSq = half(PrevSceneColorPreExposureCorrection) * half(PrevSceneColorPreExposureCorrection);
+						half2 HistoryDiffuseMoments = LightingMomentsHistory.xy * half2(PrevSceneColorPreExposureCorrection, PrevSceneColorPreExposureCorrectionSq);
+						half2 HistorySpecularMoments = LightingMomentsHistory.zw * half2(PrevSceneColorPreExposureCorrection, PrevSceneColorPreExposureCorrectionSq);
 
-						FNeighborhood DiffuseNeighborhood;
-						FNeighborhood SpecularNeighborhood;
-						GetNeighborhood(GroupThreadId.xy, DiffuseLighting, SpecularLighting, DiffuseNeighborhood, SpecularNeighborhood, DebugContext);
+						HistoryDiffuseMoments.y = min(HistoryDiffuseMoments.y, half(MaxHalfFloat));
+						HistorySpecularMoments.y = min(HistorySpecularMoments.y, half(MaxHalfFloat));
 
 						// Disable neighborhood clamp
-						// Setting bounds to FLOAT_MAX instead of a branch generates code with much higher occupancy on console
+						// Setting bounds to MaxHalfFloat instead of a branch generates code with much higher occupancy on console
 						if (!bLightingValid)
 						{
-							DiffuseNeighborhood.Extent = FLOAT_MAX;
-							SpecularNeighborhood.Extent = FLOAT_MAX;
+							Neighborhood.Extent = half(MaxHalfFloat);
 						}
 
 						// Clamp diffuse history
-						float DiffuseConfidence = 1.0f;
-						float3 ClampedHistoryDiffuseLighting = HistoryDiffuseLighting;
+						half DiffuseConfidence = 1.0;
+						half3 ClampedHistoryDiffuseLighting = HistoryDiffuseLighting;
 						{
-							HistoryDiffuseLighting = LumenRGBToYCoCg(HistoryDiffuseLighting);
-							ClampedHistoryDiffuseLighting = clamp(HistoryDiffuseLighting, DiffuseNeighborhood.Center - DiffuseNeighborhood.Extent, DiffuseNeighborhood.Center + DiffuseNeighborhood.Extent);
+							HistoryDiffuseLighting = LumenRGBToYCoCg(HistoryDiffuseLighting / LIGHTING_EXTRA_EXPOSURE);
+							ClampedHistoryDiffuseLighting = clamp(HistoryDiffuseLighting, dpv_lo(Neighborhood.Center - Neighborhood.Extent), dpv_lo(Neighborhood.Center + Neighborhood.Extent));
 
 							// Speedup accumulation if history is far away from the current neighborhood
-							float NormalizedDistanceToNeighborhood = length(abs(ClampedHistoryDiffuseLighting - HistoryDiffuseLighting) / max(DiffuseNeighborhood.Extent, 0.1f));
-							DiffuseConfidence = saturate(1.0f - NormalizedDistanceToNeighborhood);
+							half NormalizedDistanceToNeighborhood = length(abs(ClampedHistoryDiffuseLighting - HistoryDiffuseLighting) / max(dpv_lo(Neighborhood.Extent), half(0.1) / LIGHTING_EXTRA_EXPOSURE));
+							DiffuseConfidence = saturate(1.0 - NormalizedDistanceToNeighborhood);
 
-							ClampedHistoryDiffuseLighting = LumenYCoCgToRGB(ClampedHistoryDiffuseLighting);
+							ClampedHistoryDiffuseLighting = LumenYCoCgToRGB(ClampedHistoryDiffuseLighting * LIGHTING_EXTRA_EXPOSURE);
 						}
 
-						float SpecularConfidence = 1.0f;
-						float3 ClampedHistorySpecularLighting = HistorySpecularLighting;
+						half SpecularConfidence = 1.0;
+						half3 ClampedHistorySpecularLighting = HistorySpecularLighting;
 						{
-							HistorySpecularLighting = LumenRGBToYCoCg(HistorySpecularLighting);						
-							ClampedHistorySpecularLighting = clamp(HistorySpecularLighting, SpecularNeighborhood.Center - SpecularNeighborhood.Extent, SpecularNeighborhood.Center + SpecularNeighborhood.Extent);
+							HistorySpecularLighting = LumenRGBToYCoCg(HistorySpecularLighting / LIGHTING_EXTRA_EXPOSURE);						
+							ClampedHistorySpecularLighting = clamp(HistorySpecularLighting, dpv_hi(Neighborhood.Center - Neighborhood.Extent), dpv_hi(Neighborhood.Center + Neighborhood.Extent));
 
 							// Speedup accumulation if history is far away from the current neighborhood
-							float NormalizedDistanceToNeighborhood = length(abs(ClampedHistorySpecularLighting - HistorySpecularLighting) / max(SpecularNeighborhood.Extent, 0.1f));
-							SpecularConfidence = saturate(1.0f - NormalizedDistanceToNeighborhood);
+							half NormalizedDistanceToNeighborhood = length(abs(ClampedHistorySpecularLighting - HistorySpecularLighting) / max(dpv_hi(Neighborhood.Extent), half(0.1) / LIGHTING_EXTRA_EXPOSURE));
+							SpecularConfidence = saturate(1.0 - NormalizedDistanceToNeighborhood);
 
-							ClampedHistorySpecularLighting = LumenYCoCgToRGB(ClampedHistorySpecularLighting);
+							ClampedHistorySpecularLighting = LumenYCoCgToRGB(ClampedHistorySpecularLighting * LIGHTING_EXTRA_EXPOSURE);
 						}
 
 						// Reproject and rescale normalized NumFramesAccumulated
-						float NumFramesAccumulatedHistory = 0.0f;
-						NumFramesAccumulatedHistory = UnpackNumFramesAccumulated(dot(NumFramesAccumulatedHistoryTexture.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights) / dot(HistoryWeights, 1.0f));
-						
-						float MaxConfidenceFrames = lerp(MinFramesAccumulatedForHighConfidence, TemporalMaxFramesAccumulated, ShadingConfidenceWeight(ShadingConfidence));
-						float MaxDiffuseFrames = min(lerp(MinFramesAccumulatedForHistoryMiss, TemporalMaxFramesAccumulated, DiffuseConfidence), MaxConfidenceFrames);
-						float MaxSpecularFrames = min(lerp(MinFramesAccumulatedForHistoryMiss, TemporalMaxFramesAccumulated, SpecularConfidence), MaxConfidenceFrames);
+						half NumFramesAccumulatedHistory = 0.0;
+						NumFramesAccumulatedHistory = UnpackNumFramesAccumulated(dot(NumFramesAccumulatedHistoryTexture.GatherRed(GlobalPointClampedSampler, HistoryGatherUV).wzxy, HistoryWeights) / dot(HistoryWeights, half(1.0)));
+
+						half ShadingConfidence = ShadingConfidenceTexture[ScreenCoord];
+						half MaxConfidenceFrames = lerp(half(MinFramesAccumulatedForHighConfidence), half(TemporalMaxFramesAccumulated), ShadingConfidenceWeight(ShadingConfidence));
+						half MaxDiffuseFrames = min(lerp(half(MinFramesAccumulatedForHistoryMiss), half(TemporalMaxFramesAccumulated), DiffuseConfidence), MaxConfidenceFrames);
+						half MaxSpecularFrames = min(lerp(half(MinFramesAccumulatedForHistoryMiss), half(TemporalMaxFramesAccumulated), SpecularConfidence), MaxConfidenceFrames);
 
 						// Advance the frame counter
-						float DiffuseNumFramesAccumulated = min(NumFramesAccumulatedHistory + 1.0f, MaxDiffuseFrames);
-						float SpecularNumFramesAccumulated = min(NumFramesAccumulatedHistory + 1.0f, MaxSpecularFrames);
-						NumFramesAccumulated = lerp(DiffuseNumFramesAccumulated, SpecularNumFramesAccumulated, 0.5f);
+						half DiffuseNumFramesAccumulated = min(NumFramesAccumulatedHistory + 1.0, MaxDiffuseFrames);
+						half SpecularNumFramesAccumulated = min(NumFramesAccumulatedHistory + 1.0, MaxSpecularFrames);
+						NumFramesAccumulated = lerp(DiffuseNumFramesAccumulated, SpecularNumFramesAccumulated, 0.5);
 
 						if (bLightingValid)
 						{
+							DiffuseLighting = LumenYCoCgToRGB(dpv_lo(ResolvedLighting) * LIGHTING_EXTRA_EXPOSURE);
+							SpecularLighting = LumenYCoCgToRGB(dpv_hi(ResolvedLighting) * LIGHTING_EXTRA_EXPOSURE);
+
+							half DiffuseLuminance = dot(DiffuseLighting, half3(LuminanceFactors()));
+							half SpecularLuminance = dot(SpecularLighting, half3(LuminanceFactors()));
+
+							DiffuseMoments = half2(DiffuseLuminance, min(DiffuseLuminance * DiffuseLuminance, half(MaxHalfFloat)));
+							SpecularMoments = half2(SpecularLuminance, min(SpecularLuminance * SpecularLuminance, half(MaxHalfFloat)));
+
 							// Blend history with new samples
-							float DiffuseAlpha = 1.0f / DiffuseNumFramesAccumulated;
+							half DiffuseAlpha = 1.0 / DiffuseNumFramesAccumulated;
 							DiffuseLighting = lerp(ClampedHistoryDiffuseLighting, DiffuseLighting, DiffuseAlpha);
 							DiffuseMoments = lerp(HistoryDiffuseMoments, DiffuseMoments, DiffuseAlpha);
 
-							float SpecularAlpha = 1.0f / SpecularNumFramesAccumulated;
+							half SpecularAlpha = 1.0 / SpecularNumFramesAccumulated;
 							SpecularLighting = lerp(ClampedHistorySpecularLighting, SpecularLighting, SpecularAlpha);
 							SpecularMoments = lerp(HistorySpecularMoments, SpecularMoments, SpecularAlpha);
 						}
@@ -447,13 +419,22 @@ void DenoiserTemporalCS(
 							SpecularMoments = HistorySpecularMoments;
 						}
 
+					#if PLATFORM_SUPPORTS_REAL_TYPES
+						DiffuseLighting = select((asuint16(DiffuseLighting) & 0x7C00) != 0x7C00, DiffuseLighting, 0.0);
+						SpecularLighting = select((asuint16(SpecularLighting) & 0x7C00) != 0x7C00, SpecularLighting, 0.0);
+						DiffuseMoments = select((asuint16(DiffuseMoments) & 0x7C00) != 0x7C00, DiffuseMoments, 0.0);
+						SpecularMoments = select((asuint16(SpecularMoments) & 0x7C00) != 0x7C00, SpecularMoments, 0.0);
+					#else
 						DiffuseLighting = MakeFinite(DiffuseLighting);
 						SpecularLighting = MakeFinite(SpecularLighting);
+						DiffuseMoments = MakeFinite(DiffuseMoments);
+						SpecularMoments = MakeFinite(SpecularMoments);
+					#endif
 
 						if (DebugContext.bIsActive)
 						{
-							float DiffuseVariance = max(DiffuseMoments.y - Pow2(DiffuseMoments.x), 0.0f);
-							float SpecularVariance = max(SpecularMoments.y - Pow2(SpecularMoments.x), 0.0f);
+							half DiffuseVariance = max(DiffuseMoments.y - DiffuseMoments.x * DiffuseMoments.x, 0.0);
+							half SpecularVariance = max(SpecularMoments.y - SpecularMoments.x * SpecularMoments.x, 0.0);
 
 							Newline(DebugContext);
 							Print(DebugContext, TEXT("NumFramesAccumulated: "));
@@ -480,7 +461,35 @@ void DenoiserTemporalCS(
 					}
 				}
 			}
-			#endif
+			else
+		#endif
+			{
+				bool2 bValidCenter = IsDiffuseAndSpecularValid(ResolvedLighting);
+
+				if (bValidCenter.x)
+				{
+					DiffuseLighting = LumenYCoCgToRGB(dpv_lo(ResolvedLighting) * LIGHTING_EXTRA_EXPOSURE);
+					half DiffuseLuminance = dot(DiffuseLighting, half3(LuminanceFactors()));
+					DiffuseMoments = half2(DiffuseLuminance, min(DiffuseLuminance * DiffuseLuminance, half(MaxHalfFloat)));
+				}
+				else
+				{
+					DiffuseLighting = 0.0;
+					DiffuseMoments = 0.0;
+				}
+
+				if (bValidCenter.y)
+				{
+					SpecularLighting = LumenYCoCgToRGB(dpv_hi(ResolvedLighting) * LIGHTING_EXTRA_EXPOSURE);
+					half SpecularLuminance = dot(SpecularLighting, half3(LuminanceFactors()));
+					SpecularMoments = half2(SpecularLuminance, min(SpecularLuminance * SpecularLuminance, half(MaxHalfFloat)));
+				}
+				else
+				{
+					SpecularLighting = 0.0;
+					SpecularMoments = 0.0;
+				}
+			}
 		}
 
 		AddTextBackground(DebugContext, FontBackground);
@@ -494,3 +503,5 @@ void DenoiserTemporalCS(
 		RWNumFramesAccumulated[ScreenCoord] = PackNumFramesAccumulated(NumFramesAccumulated);
 	}
 }
+
+#endif // DenoiserTemporalCS

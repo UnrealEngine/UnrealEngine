@@ -47,7 +47,7 @@
 #include "../BlueNoise.ush"
 #include "MegaLightsShading.ush"
 #include "../Lumen/LumenReflectionDenoiserCommon.ush"
-#include "../StochasticLighting/StochasticLightingUpsample.ush"
+#include "../StochasticLighting/StochasticLightingCommon.ush"
 
 // For now, allow register spilling when Substrate is enabled, until we reduce register usage
 #if SUBSTRATE_ENABLED
@@ -77,6 +77,7 @@ uint TileDataStride;
 
 Texture2D<uint> LightSamples;
 Texture2D<uint> HairTransmittanceMaskTexture;
+Texture2D<uint> PackedPixelDataTexture;
 
 uint bSubPixelShading;
 uint ShadingSampleIndex;
@@ -204,138 +205,28 @@ void ShadeLightSamplesCS(
 				uint2 DownsampledScreenCoord = ScreenCoord;
 
 				#if DOWNSAMPLE_FACTOR_X == 2 && DOWNSAMPLE_FACTOR_Y == 1
-				{			
-					int2 DownsampledScreenCoord00 = ScreenCoord / uint2(DOWNSAMPLE_FACTOR_X, DOWNSAMPLE_FACTOR_Y);
-					float2 DownsampledGatherUV = DownsampledScreenCoord00 * DownsampledBufferInvSize;
-
-					int2 TracedPixelOffset = GetSampleScreenCoordJitter(DownsampledScreenCoord00);
-					bool bCopyPixel = ScreenCoord.x % 2 == TracedPixelOffset.x;
-
+				{
 					int2 SampleOffsets[4];
 					SampleOffsets[0] = int2(0, 0);
 					SampleOffsets[1] = int2(select(ScreenCoord.x % DOWNSAMPLE_FACTOR_X == 0, -1, 1), 0);
 					SampleOffsets[2] = int2(0, -1);
 					SampleOffsets[3] = int2(0, +1);
 
-					DownsampledScreenWeights = select(bCopyPixel, float4(1.0f, 0.0f, 0.0f, 0.0f), float4(0.25f, 0.25f, 0.25f, 0.25f));
+					FMegaLightsPackedPixelData PackedPixelData = (FMegaLightsPackedPixelData)PackedPixelDataTexture[ScreenCoord];
+					int2 StochasticBilinearOffset = PackedPixelData.GetStochasticSampleOffset(SampleOffsets);
+					int2 DownsampledScreenCoord00 = ScreenCoord / uint2(DOWNSAMPLE_FACTOR_X, DOWNSAMPLE_FACTOR_Y);
 
-					float4 DepthWeights = 1.0f;
-					if (!bCopyPixel)
-					{
-						float4 ScenePlane = float4(Material.WorldNormalForPositionBias, dot(TranslatedWorldPosition, Material.WorldNormalForPositionBias));
-
-						float4 CornerDepths = 0.0f;
-						float4 Depth4 = DownsampledSceneDepth.GatherRed(GlobalPointClampedSampler, DownsampledGatherUV);
-						CornerDepths.xyz = Depth4.yxz;
-
-						Depth4 = DownsampledSceneDepth.GatherRed(GlobalPointClampedSampler, DownsampledGatherUV + DownsampledBufferInvSize);
-						CornerDepths.w = Depth4.x;
-						CornerDepths.y = select(SampleOffsets[1].x > 0, Depth4.z, CornerDepths.y);
-
-						float3 Position00 = GetTranslatedWorldPositionFromScreenUV(DownsampledScreenCoordToScreenUV(DownsampledScreenCoord00 + SampleOffsets[0]), CornerDepths.x);
-						float3 Position10 = GetTranslatedWorldPositionFromScreenUV(DownsampledScreenCoordToScreenUV(DownsampledScreenCoord00 + SampleOffsets[1]), CornerDepths.y);
-						float3 Position01 = GetTranslatedWorldPositionFromScreenUV(DownsampledScreenCoordToScreenUV(DownsampledScreenCoord00 + SampleOffsets[2]), CornerDepths.z);
-						float3 Position11 = GetTranslatedWorldPositionFromScreenUV(DownsampledScreenCoordToScreenUV(DownsampledScreenCoord00 + SampleOffsets[3]), CornerDepths.w);
-
-						float4 PlaneDistances;
-						PlaneDistances.x = abs(dot(float4(Position00, -1), ScenePlane));
-						PlaneDistances.y = abs(dot(float4(Position10, -1), ScenePlane));
-						PlaneDistances.z = abs(dot(float4(Position01, -1), ScenePlane));
-						PlaneDistances.w = abs(dot(float4(Position11, -1), ScenePlane));
-
-						float4 RelativeDepthDifference = PlaneDistances / Material.Depth;
-
-						DepthWeights = select(CornerDepths > 0.0f, exp2(-5000.0f * (RelativeDepthDifference * RelativeDepthDifference)), 0.0f);
-					}
-					DownsampledScreenWeights *= DepthWeights;
-
-					float4 NormalWeights = 1.0f;
-					if (!bCopyPixel)
-					{
-						// The downsample normals for hair shading are WorldNormalForPositionBias (i.e., a 'reconstructed normal' from hair tangent and the view vector). 
-						// In order to have valid normal weights, we use the same WorldNormalForPositionBias  normal from the material data
-						const float3 SceneWorldNormal = Material.bIsHair ? Material.WorldNormalForPositionBias : Material.WorldNormal;
-
-						NormalWeights.x = GetNormalWeight(SceneWorldNormal, DownsampledScreenCoord00 + SampleOffsets[0]);
-						NormalWeights.y = GetNormalWeight(SceneWorldNormal, DownsampledScreenCoord00 + SampleOffsets[1]);
-						NormalWeights.z = GetNormalWeight(SceneWorldNormal, DownsampledScreenCoord00 + SampleOffsets[2]);
-						NormalWeights.w = GetNormalWeight(SceneWorldNormal, DownsampledScreenCoord00 + SampleOffsets[3]);
-					}
-					DownsampledScreenWeights *= NormalWeights;
-
-					float RandomScalar = BlueNoiseScalar(ScreenCoord, MegaLightsStateFrameIndex);
-					int2 StochasticBilinearOffset = GetStochasticBilinearOffset(RandomScalar, DownsampledScreenWeights, SampleOffsets);
+					bValidPixel = PackedPixelData.HasValidStochasticSample();
 					DownsampledScreenCoord = clamp(DownsampledScreenCoord00 + StochasticBilinearOffset, int2(DownsampledViewMin), int2(DownsampledViewMin) + int2(DownsampledViewSize) - 1);
-
-					bValidPixel = dot(DownsampledScreenWeights, 1.0f) >= 0.01f;
 				}
 				#elif DOWNSAMPLE_FACTOR_X == 2
 				{
+					FMegaLightsPackedPixelData PackedPixelData = (FMegaLightsPackedPixelData)PackedPixelDataTexture[ScreenCoord];
+					int2 StochasticBilinearOffset = PackedPixelData.GetStochasticSampleOffset();
 					int2 DownsampledScreenCoord00 = floor(ScreenUV * View.BufferSizeAndInvSize.xy / DOWNSAMPLE_FACTOR_X - 0.5f);
-					float2 DownsampledGatherUV = (DownsampledScreenCoord00 + 1.0f) * DownsampledBufferInvSize;
 
-					float4 CornerDepths = DownsampledSceneDepth.GatherRed(GlobalPointClampedSampler, DownsampledGatherUV).wzxy;
-
-					int2 ScreenCoordOffset = ScreenCoord - DownsampledScreenCoord00 * 2;
-					int2 SampleOffset00 = GetSampleScreenCoordJitter(DownsampledScreenCoord00 + uint2(0, 0)) + uint2(0, 0) * 2 - ScreenCoordOffset;
-					int2 SampleOffset10 = GetSampleScreenCoordJitter(DownsampledScreenCoord00 + uint2(1, 0)) + uint2(1, 0) * 2 - ScreenCoordOffset;
-					int2 SampleOffset01 = GetSampleScreenCoordJitter(DownsampledScreenCoord00 + uint2(0, 1)) + uint2(0, 1) * 2 - ScreenCoordOffset;
-					int2 SampleOffset11 = GetSampleScreenCoordJitter(DownsampledScreenCoord00 + uint2(1, 1)) + uint2(1, 1) * 2 - ScreenCoordOffset;
-
-					// Triangle filter weights between pixel and 4 samples
-					float4 InterpolationWeights;
-					InterpolationWeights.x = (2.0f - abs(SampleOffset00.x)) * (2.0f - abs(SampleOffset00.y));
-					InterpolationWeights.y = (2.0f - abs(SampleOffset10.x)) * (2.0f - abs(SampleOffset10.y));
-					InterpolationWeights.z = (2.0f - abs(SampleOffset01.x)) * (2.0f - abs(SampleOffset01.y));
-					InterpolationWeights.w = (2.0f - abs(SampleOffset11.x)) * (2.0f - abs(SampleOffset11.y));
-
-					float4 DepthWeights = 0.0f;	
-					{
-						float4 ScenePlane = float4(Material.WorldNormalForPositionBias, dot(TranslatedWorldPosition, Material.WorldNormalForPositionBias));
-
-						float3 Position00 = GetTranslatedWorldPositionFromScreenUV(DownsampledScreenCoordToScreenUV(DownsampledScreenCoord00 + uint2(0, 0)), CornerDepths.x);
-						float3 Position10 = GetTranslatedWorldPositionFromScreenUV(DownsampledScreenCoordToScreenUV(DownsampledScreenCoord00 + uint2(1, 0)), CornerDepths.y);
-						float3 Position01 = GetTranslatedWorldPositionFromScreenUV(DownsampledScreenCoordToScreenUV(DownsampledScreenCoord00 + uint2(0, 1)), CornerDepths.z);
-						float3 Position11 = GetTranslatedWorldPositionFromScreenUV(DownsampledScreenCoordToScreenUV(DownsampledScreenCoord00 + uint2(1, 1)), CornerDepths.w);
-
-						float4 PlaneDistances;
-						PlaneDistances.x = abs(dot(float4(Position00, -1), ScenePlane));
-						PlaneDistances.y = abs(dot(float4(Position10, -1), ScenePlane));
-						PlaneDistances.z = abs(dot(float4(Position01, -1), ScenePlane));
-						PlaneDistances.w = abs(dot(float4(Position11, -1), ScenePlane));
-
-						float4 RelativeDepthDifference = PlaneDistances / Material.Depth;
-
-						DepthWeights = select(CornerDepths > 0.0f, exp2(-5000.0f * (RelativeDepthDifference * RelativeDepthDifference)), 0.0f);
-					}
-					InterpolationWeights *= DepthWeights;
-
-					float4 NormalWeights = 1.0f;
-					{
-						// The downsample normals for hair shading are WorldNormalForPositionBias (i.e., a 'reconstructed normal' from hair tangent and the view vector). 
-						// In order to have valid normal weights, we use the same WorldNormalForPositionBias  normal from the material data
-						const float3 SceneWorldNormal = Material.bIsHair ? Material.WorldNormalForPositionBias : Material.WorldNormal;
-
-						NormalWeights.x = GetNormalWeight(SceneWorldNormal, DownsampledScreenCoord00 + uint2(0, 0));
-						NormalWeights.y = GetNormalWeight(SceneWorldNormal, DownsampledScreenCoord00 + uint2(1, 0));
-						NormalWeights.z = GetNormalWeight(SceneWorldNormal, DownsampledScreenCoord00 + uint2(0, 1));
-						NormalWeights.w = GetNormalWeight(SceneWorldNormal, DownsampledScreenCoord00 + uint2(1, 1));
-					}
-					InterpolationWeights *= NormalWeights;
-
-					// Skip out of view samples
-					InterpolationWeights.x = IsValidDownsampledCoord(DownsampledScreenCoord00.xy + uint2(0, 0)) ? InterpolationWeights.x : 0.0f;
-					InterpolationWeights.y = IsValidDownsampledCoord(DownsampledScreenCoord00.xy + uint2(1, 0)) ? InterpolationWeights.y : 0.0f;
-					InterpolationWeights.z = IsValidDownsampledCoord(DownsampledScreenCoord00.xy + uint2(0, 1)) ? InterpolationWeights.z : 0.0f;
-					InterpolationWeights.w = IsValidDownsampledCoord(DownsampledScreenCoord00.xy + uint2(1, 1)) ? InterpolationWeights.w : 0.0f;
-
-					DownsampledScreenWeights = InterpolationWeights;
-
-					const float RandomScalar = BlueNoiseScalar(ScreenCoord, MegaLightsStateFrameIndex);
-					const int2 StochasticBilinearOffset = GetStochasticBilinearOffset(RandomScalar, DownsampledScreenWeights);
+					bValidPixel = PackedPixelData.HasValidStochasticSample();
 					DownsampledScreenCoord = clamp(DownsampledScreenCoord00 + StochasticBilinearOffset, int2(DownsampledViewMin), int2(DownsampledViewMin) + int2(DownsampledViewSize) - 1);
-
-					bValidPixel = dot(DownsampledScreenWeights, 1.0f) >= 0.01f;
 				}
 				#endif
 
