@@ -41,7 +41,6 @@ void USubtitlesSubsystem::BindDelegates()
 	}
 }
 
-
 void USubtitlesSubsystem::QueueSubtitle(FQueueSubtitleParameters Params, const ESubtitleTiming Timing)
 {
 	// Don't queue subtitles when the engine doesn't have them enabled or forced off. 
@@ -225,6 +224,20 @@ void USubtitlesSubsystem::StopAllSubtitles()
 	}
 }
 
+void USubtitlesSubsystem::ReplaceWidget(const TSubclassOf<USubtitleWidget>& NewWidgetAsset)
+{
+	if (!ActiveSubtitles.IsEmpty() || !DelayedSubtitles.IsEmpty())
+	{
+		UE_LOG(LogSubtitlesAndClosedCaptions, Error, TEXT("Can't replace the subtitle widget: there are still subtitles queued or displaying. Use StopAllSubtitles() first."));
+		return;
+	}
+
+	if (!TryCreateUMGWidgetFromAsset(NewWidgetAsset))
+	{
+		UE_LOG(LogSubtitlesAndClosedCaptions, Error, TEXT("Can't replace the subtitle widget; was a valid asset provided?"));
+	}
+}
+
 void USubtitlesSubsystem::RemoveActiveSubtitle(const FSubtitleAssetData& Subtitle)
 {
 	bool bSuccessfullyRemoved = false;
@@ -265,17 +278,25 @@ void USubtitlesSubsystem::RemoveActiveSubtitle(const FSubtitleAssetData& Subtitl
 	DelayedSubtitles.SetNum(FirstRemovedIndex);
 }
 
+bool USubtitlesSubsystem::TryCreateUMGWidgetFromAsset(const TSubclassOf<USubtitleWidget>& WidgetToUse)
+{
+	if (IsValid(WidgetToUse))
+	{
+		SubtitleWidget = CreateWidget<USubtitleWidget>(GetWorld(), WidgetToUse);
+		bInitializedWidget = false;	// The new widget will need to be added to the viewport.
+	}
+
+	return IsValid(SubtitleWidget);
+}
+
 bool USubtitlesSubsystem::TryCreateUMGWidget()
 {
 	// Set up the UMG widget
 	const USubtitlesSettings* Settings = GetDefault<USubtitlesSettings>();
 	check(Settings != nullptr);
 	const TSubclassOf<USubtitleWidget>& WidgetToUse = Settings->GetWidget();
-	if (IsValid(WidgetToUse))
-	{
-		SubtitleWidget = CreateWidget<USubtitleWidget>(GetWorld(), WidgetToUse);
-	}
-	else
+	
+	if (!TryCreateUMGWidgetFromAsset(WidgetToUse))
 	{
 		// Fallback to default widget (not set by user):
 		const TSubclassOf<USubtitleWidget>& WidgetToUseDefault = Settings->GetWidgetDefault();
@@ -283,9 +304,13 @@ bool USubtitlesSubsystem::TryCreateUMGWidget()
 		{
 			SubtitleWidget = CreateWidget<USubtitleWidget>(GetWorld(), WidgetToUseDefault);
 		}
+		else
+		{
+			UE_LOG(LogSubtitlesAndClosedCaptions, Error, TEXT("The default Subtitle Widget asset isn't valid. Subtitles won't be displayed."));
+		}
 	}
-	bInitializedWidget = false;
 
+	bInitializedWidget = false;
 	return IsValid(SubtitleWidget);
 }
 

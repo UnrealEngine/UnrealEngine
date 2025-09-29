@@ -8,6 +8,8 @@
 
 #define UE_API SUBTITLESANDCLOSEDCAPTIONS_API
 
+class USubtitleWidget;
+
 UCLASS(MinimalAPI, meta = (ScriptName = "SubtitlesLibrary"))
 class USubtitlesBlueprintFunctionLibrary : public UBlueprintFunctionLibrary
 {
@@ -30,6 +32,9 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = Subtitles)
 	static UE_API void StopAllSubtitles();
+
+	UFUNCTION(BlueprintCallable, Category = Subtitles)
+	static UE_API void ReplaceSubtitleWidget(const TSubclassOf<USubtitleWidget>& NewWidgetAsset);
 };
 
 #undef UE_API
