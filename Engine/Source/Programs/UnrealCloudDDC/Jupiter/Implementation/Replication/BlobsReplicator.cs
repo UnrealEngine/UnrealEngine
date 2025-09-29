@@ -552,7 +552,7 @@ namespace Jupiter.Implementation
 					// Received the first chunk. Use response headers to determine how to parallelize the rest
 					ContentRangeHeaderValue responseRange = blobResponse.Content.Headers.ContentRange!;
 
-					if (responseRange.From != InitialRangeFrom || responseRange.To != initialRangeTo)
+					if (responseRange.From != InitialRangeFrom || responseRange.To > initialRangeTo)
 					{
 						throw new Exception("Response range does not match requested range");
 					}
