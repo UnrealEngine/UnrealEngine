@@ -1,19 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Components.h"
-#include "Image/DisplacementMap.h"
-#include "Tessellation/Affine.h"
+#include "DisplacementMap.h"
+#include "Affine.h"
 #include "LerpVert.h"
 #include "AdaptiveTessellator.h"
 #include "Math/Bounds.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/Texture2D.h"
-#include "ImageCoreUtils.h"
 
 namespace Nanite
 {
-
-using namespace UE::Geometry;
 
 static FVector3f GetDisplacement(
 	const FVector3f& Barycentrics,
@@ -116,8 +113,8 @@ static int32 GetNumSamples(
 			UVs[k] += Vert1.UVs[ UVIndex ] * Barycentrics[k].Y;
 			UVs[k] += Vert2.UVs[ UVIndex ] * Barycentrics[k].Z;
 
-			UVs[k].X *= (float)DisplacementMaps[ MaterialIndex ].GetSizeX();
-			UVs[k].Y *= (float)DisplacementMaps[ MaterialIndex ].GetSizeY();
+			UVs[k].X *= (float)DisplacementMaps[ MaterialIndex ].SizeX;
+			UVs[k].Y *= (float)DisplacementMaps[ MaterialIndex ].SizeY;
 		}
 
 		FVector2f Edge01 = UVs[1] - UVs[0];
@@ -175,11 +172,8 @@ void TessellateAndDisplace(
 				FImage FirstMipImage;
 				if ( DisplacementMap.Texture->Source.GetMipImage( FirstMipImage, 0 ) )
 				{
-					DisplacementMaps.Add( FDisplacementMap(
-						MoveTemp( FirstMipImage.RawData ),
-						FImageCoreUtils::ConvertToTextureSourceFormat(FirstMipImage.Format),
-						FirstMipImage.SizeX,
-						FirstMipImage.SizeY,
+					DisplacementMaps.Add( Nanite::FDisplacementMap(
+						MoveTemp( FirstMipImage ),
 						DisplacementMap.Magnitude,
 						DisplacementMap.Center,
 						DisplacementMap.Texture->AddressX,

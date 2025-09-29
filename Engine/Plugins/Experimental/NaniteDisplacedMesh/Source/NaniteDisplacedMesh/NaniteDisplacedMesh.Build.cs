@@ -18,8 +18,6 @@ namespace UnrealBuildTool.Rules
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
-					"ImageCore",
-					"GeometryCore",
 					"RenderCore",
 					"RHI",
 					"SlateCore",

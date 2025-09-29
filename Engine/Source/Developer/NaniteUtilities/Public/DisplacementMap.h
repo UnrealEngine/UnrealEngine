@@ -6,14 +6,16 @@
 #include "Serialization/Archive.h"
 
 class FArchive;
-
-namespace UE {
-namespace Geometry {
+namespace Nanite
+{
 
 class FDisplacementMap
 {
 private:
-	static constexpr size_t MAX_NUM_MIP_LEVELS = 13; 
+	static constexpr size_t MAX_NUM_MIP_LEVELS = 13;
+
+public:
+	virtual ~FDisplacementMap() {}
 
 	ETextureSourceFormat	SourceFormat;
 
@@ -29,49 +31,23 @@ private:
 	TextureAddress	AddressY;
 
 public:
-	virtual ~FDisplacementMap() {}
 
-	FDisplacementMap() = default;
-	
-	FDisplacementMap(const FDisplacementMap&) = delete;
-	FDisplacementMap(FDisplacementMap&&) = default;
-	
-	FDisplacementMap& operator=(const FDisplacementMap&) = delete;
-	FDisplacementMap& operator=(FDisplacementMap&&) = default;
-	
-	GEOMETRYCORE_API			FDisplacementMap( 
-		TArray64<uint8>&& InSourceData, 
-		ETextureSourceFormat InSourceFormat,
-		const int32 InSizeX,
-		const int32 InSizeY,
-		float InMagnitude, 
-		float InCenter, 
-		TextureAddress InAddressX, 
-		TextureAddress InAddressY);
-
-	GEOMETRYCORE_API			FDisplacementMap( 
-		TArrayView64<const uint8> InSourceDataView,
-		ETextureSourceFormat InSourceFormat,
-		const int32 InSizeX,
-		const int32 InSizeY,
-		float InMagnitude, 
-		float InCenter, 
-		TextureAddress InAddressX, 
-		TextureAddress InAddressY);
+	NANITEUTILITIES_API				FDisplacementMap();
+	NANITEUTILITIES_API				FDisplacementMap( struct FImage&& TextureSourceImage, float InMagnitude, float InCenter, TextureAddress InAddressX, TextureAddress InAddressY );
 	
 	// Bilinear filtered
-	GEOMETRYCORE_API float		Sample( FVector2f UV ) const;
+	NANITEUTILITIES_API float		Sample( FVector2f UV ) const;
 
 	// Bounds over UV-rectangle (approximate, but conservative)
-	GEOMETRYCORE_API FVector2f	Sample( FVector2f MinUV, FVector2f MaxUV ) const;
+	NANITEUTILITIES_API FVector2f	Sample( FVector2f MinUV, FVector2f MaxUV ) const;
 
 	// Bounds over UV-rectangle (hierarchical traversal, increased refinements lead to tighter bounds, 
 	// but significantly more expensive for large numbers of refinements)
-	GEOMETRYCORE_API FVector2f	SampleHierarchical( FVector2f MinUV, FVector2f MaxUV, uint32 MaxRefinements ) const;
+	NANITEUTILITIES_API FVector2f	SampleHierarchical( FVector2f MinUV, FVector2f MaxUV, uint32 MaxRefinements ) const;
 
 	// hierarchical sample warping for perfect importance sampling according to probability density represented by image (not required to be normalized).
 	// [ Clarberg, et al., "Wavelet importance sampling: efficiently evaluating products of complex functions" ]
-	GEOMETRYCORE_API FVector2f   WarpSample(const FVector2f& UV) const;
+	NANITEUTILITIES_API FVector2f   WarpSample(const FVector2f& UV) const;
 
 	/**
 	 * Filtered with elliptic weighted averaging
@@ -79,41 +55,26 @@ public:
 	 * \param Axis0 major axis
 	 * \param Axis1 minor axis
 	 */
-	[[nodiscard]] GEOMETRYCORE_API float		SampleEWA( FVector2f UV, FVector2f Axis0, FVector2f Axis1 ) const;
+	NANITEUTILITIES_API float		SampleEWA( FVector2f UV, FVector2f Axis0, FVector2f Axis1 ) const;
 
-	[[nodiscard]] float		Sample( int32 x, int32 y ) const;
-	[[nodiscard]] FVector2f	Sample( int32 x, int32 y, uint32 Level ) const;
+	float		Sample( int32 x, int32 y ) const;
+	FVector2f	Sample( int32 x, int32 y, uint32 Level ) const;
 
-	[[nodiscard]] float		Load( int32 x, int32 y ) const;
+	float		Load( int32 x, int32 y ) const;
+	FVector2f	Load( int32 x, int32 y, uint32 Level ) const;
 
-	[[nodiscard]] FVector2f	Load( int32 x, int32 y, uint32 Level ) const;
+	float       LoadFiltered( int32 x, int32 y, uint32 Level ) const;
 
-	[[nodiscard]] float     LoadFiltered( int32 x, int32 y, uint32 Level ) const;
-
-	GEOMETRYCORE_API virtual void Serialize(FArchive& Ar);
-
-	[[nodiscard]] int GetSizeX() const
-	{
-		return SizeX;
-	}
-
-	[[nodiscard]] int GetSizeY() const
-	{
-		return SizeY;
-	}
+	NANITEUTILITIES_API virtual void Serialize(FArchive& Ar);
 
 private:
 
-	void Init();
-
 	// per-level EWA
-	[[nodiscard]] float EWA( uint32 Level, FVector2f UV, FVector2f Axis0, FVector2f Axis1 ) const;
+	float       EWA( uint32 Level, FVector2f UV, FVector2f Axis0, FVector2f Axis1 ) const;
 
-	TArray64<uint8>     Storage;    // optional storage for deserialized objects
-	TArrayView64<const uint8> SourceData;
-	
-	TArray<FVector2f> MipData[ MAX_NUM_MIP_LEVELS ];
-	TArray<float>     MipDataFiltered[ MAX_NUM_MIP_LEVELS ];
+	TArray64< uint8 >	SourceData;
+	TArray< FVector2f >	MipData[ MAX_NUM_MIP_LEVELS ];
+	TArray< float >     MipDataFiltered[ MAX_NUM_MIP_LEVELS ];
 
 	void		Address( int32& x, int32& y ) const;
 };
@@ -145,7 +106,7 @@ FORCEINLINE FVector2f FDisplacementMap::Sample( int32 x, int32 y, uint32 Level )
 
 FORCEINLINE float FDisplacementMap::Load( int32 x, int32 y ) const
 {
-	const uint8* PixelPtr = &SourceData[ int32( x + (int32)y * SizeX ) * BytesPerPixel ];
+	const uint8* PixelPtr = &SourceData[ int64( x + (int64)y * SizeX ) * BytesPerPixel ];
 
 	if( SourceFormat == TSF_BGRA8 )
 	{
@@ -208,20 +169,16 @@ FORCEINLINE float FDisplacementMap::LoadFiltered( int32 x, int32 y, uint32 Level
 
 FORCEINLINE void FDisplacementMap::Address( int32& x, int32& y ) const
 {
-	if (AddressX == TA_Clamp)
-	{
-		x = FMath::Clamp(x, 0, SizeX - 1);
-	}
+	if( AddressX == TA_Clamp )
+		x = FMath::Clamp( x, 0, SizeX - 1 );
 	else
 	{
 		x  = x % SizeX;
 		x += x < 0 ? SizeX : 0;
 	}
 
-	if (AddressY == TA_Clamp)
-	{
-		y = FMath::Clamp(y, 0, SizeY - 1);
-	}
+	if( AddressY == TA_Clamp )
+		y = FMath::Clamp( y, 0, SizeY - 1 );
 	else
 	{
 		y  = y % SizeY;
@@ -235,5 +192,4 @@ inline FArchive& operator<<(FArchive& Ar, FDisplacementMap& DisplacementMap)
     return Ar;
 }
 
-} // namespace Geometry
-} // namespace UE
+} // namespace Nanite

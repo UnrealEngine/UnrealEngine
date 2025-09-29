@@ -12,7 +12,6 @@ public class GeometryCore : ModuleRules
 			new string[] {
 				"AnimationCore",			// For the BoneWeights.h include
 				"Engine",					// For GPUSkinPublicDefs.h
-				"ImageCore"
 			}
 		);
 

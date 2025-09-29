@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#pragma once
-
 #include "HAL/Platform.h"
 #include "Misc/AssertionMacros.h"
 #include "Async/ParallelFor.h"
@@ -190,7 +188,7 @@ class FDynamicMesh3Policy
 		// return Mesh.GetTriNormal(TriIndex);
 	}
 
-	UE::Geometry::FEdgeSplitInfo SplitEdge(const int32 TriIndex, const int32 TriEdgeIndex, const double SplitWeight )
+	UE::Geometry::FEdgeSplitInfo SplitEdge(const int32 TriIndex, const int32 TriEdgeIndex, const float SplitWeight )
 	{
 		const int EdgeID = Mesh.GetTriEdge(TriIndex, TriEdgeIndex);
 
@@ -200,7 +198,7 @@ class FDynamicMesh3Policy
 		const int32 vA = Tri[TriEdgeIndex];
 		const int32 vB = Tri[NextEdge(TriEdgeIndex)];
 
-		const double Weight = (vA < vB) ? SplitWeight : (1. - SplitWeight);
+		const float Weight = (vA < vB) ? SplitWeight : (1.f - SplitWeight);
 		
 		FDynamicMesh3::FEdgeSplitInfo EdgeSplitInfo;
 		const UE::Geometry::EMeshResult Result = Mesh.SplitEdge(EdgeID, EdgeSplitInfo, Weight);
