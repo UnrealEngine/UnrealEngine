@@ -268,11 +268,6 @@ namespace UnrealBuildTool
 		public bool bUsePDBFiles;
 
 		/// <summary>
-		/// Whether to use the :FASTLINK option when building with /DEBUG to create local PDBs
-		/// </summary>
-		public bool bUseFastPDBLinking;
-
-		/// <summary>
 		/// Use Position Independent Executable (PIE). Has an overhead cost
 		/// </summary>
 		public bool bUsePIE = false;
@@ -431,7 +426,6 @@ namespace UnrealBuildTool
 			PGOMergedFilenamePrefix = Other.PGOMergedFilenamePrefix;
 			bCreateMapFile = Other.bCreateMapFile;
 			bUsePDBFiles = Other.bUsePDBFiles;
-			bUseFastPDBLinking = Other.bUseFastPDBLinking;
 			bUsePIE = Other.bUsePIE;
 			bIgnoreUnresolvedSymbols = Other.bIgnoreUnresolvedSymbols;
 			bDeterministic = Other.bDeterministic;

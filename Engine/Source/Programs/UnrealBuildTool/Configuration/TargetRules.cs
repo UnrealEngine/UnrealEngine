@@ -2282,10 +2282,10 @@ namespace UnrealBuildTool
 		public bool bBreakBuildOnLicenseViolation { get; set; } = true;
 
 		/// <summary>
-		/// Whether to use the :FASTLINK option when building with /DEBUG to create local PDBs on Windows. Fast, but currently seems to have problems finding symbols in the debugger.
+		/// Whether to use the :FASTLINK option when building with /DEBUG to create local PDBs on Windows. No longer recommended.
 		/// </summary>
-		[CommandLine("-FastPDB")]
 		[XmlConfigFile(Category = "BuildConfiguration")]
+		[Obsolete("Deprecated in UE5.7 - No longer recommended")]
 		public bool? bUseFastPDBLinking { get; set; }
 
 		/// <summary>
