@@ -73,6 +73,7 @@ void FHotspotSelectionManager::ConditionallyClearSelection()
 	{
 		Selection->TrackArea.Empty();
 		Selection->KeySelection.Empty();
+		Selection->MarkedFrames.Empty();
 
 		bAddingToSelection = true;
 	}

@@ -1467,6 +1467,11 @@ void FMoveKeysAndSections::HandleMarkedFrameMovement(TOptional<FFrameNumber> Max
 
 	const FFrameNumber EffectiveDelta = MaxDeltaX.Get(DesiredDeltaX);
 	UMovieScene* FocusedMovieScene = Sequencer.GetFocusedMovieSceneSequence()->GetMovieScene();
+	if (!FocusedMovieScene || FocusedMovieScene->AreMarkedFramesLocked())
+	{
+		return;
+	}
+
 	const TArray<FMovieSceneMarkedFrame>& AllMarkedFrames = FocusedMovieScene->GetMarkedFrames();
 
 	for (TSet<int32>::TConstIterator It = MarkedFrames.CreateConstIterator(); It; ++It)
