@@ -150,7 +150,7 @@ namespace Metasound::Frontend
 			int32 RegistrationTaskID = 0;
 		};
 
-		void BuildAndRegisterGraphFromDocument(const FMetasoundFrontendDocument& InDocument, const FProxyDataCache& InProxyDataCache, const FMetasoundFrontendClassName& InClassName, const FTopLevelAssetPath& AssetPath, TArrayView<const FGuid> InPageOrder);
+		void BuildAndRegisterGraphFromDocument(const FMetasoundFrontendDocument& InDocument, const FProxyDataCache& InProxyDataCache, const FGraphRegistryKey& InGraphRegistryKey, TArrayView<const FGuid> InPageOrder);
 
 		void AddRegistrationTask(const FGraphRegistryKey& InKey, FActiveRegistrationTaskInfo&& TaskInfo);
 		void RemoveRegistrationTask(const FGraphRegistryKey& InKey, int32 InRegistrationTaskID, FNodeClassRegistryTransaction::ETransactionType TransactionType);

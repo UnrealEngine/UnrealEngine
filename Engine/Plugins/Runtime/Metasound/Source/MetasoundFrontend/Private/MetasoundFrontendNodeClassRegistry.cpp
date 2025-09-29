@@ -369,29 +369,29 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	} // namespace NodeClassRegistryKey
 	  
 
-	void FNodeClassRegistry::BuildAndRegisterGraphFromDocument(const FMetasoundFrontendDocument& InDocument, const FProxyDataCache& InProxyDataCache, const FMetasoundFrontendClassName& InClassName, const FTopLevelAssetPath& AssetPath, TArrayView<const FGuid> InPageOrder)
+	void FNodeClassRegistry::BuildAndRegisterGraphFromDocument(const FMetasoundFrontendDocument& InDocument, const FProxyDataCache& InProxyDataCache, const FGraphRegistryKey& InGraphRegistryKey, TArrayView<const FGuid> InPageOrder)
 	{
 		using namespace RegistryPrivate;
 
 		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::FNodeClassRegistry::BuildAndRegisterGraphFromDocument);
-		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Metasound::FNodeClassRegistry::BuildAndRegisterGraphFromDocument asset %s"), *AssetPath.GetAssetName().ToString()));
+		METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE_TEXT(*FString::Printf(TEXT("Metasound::FNodeClassRegistry::BuildAndRegisterGraphFromDocument asset %s"), *InGraphRegistryKey.AssetPath.GetAssetName().ToString()));
 
 		FGuid AssetClassID;
 		if (IMetaSoundAssetManager* AssetManager = IMetaSoundAssetManager::Get())
 		{
-			ensureAlways(AssetManager->TryGetAssetIDFromClassName(InClassName, AssetClassID));
+			ensureAlways(AssetManager->TryGetAssetIDFromClassName(InGraphRegistryKey.NodeKey.ClassName, AssetClassID));
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("No AssetManager registered, registering bespoke AssetClassID '%s' for asset '%s'"), *AssetClassID.ToString(), *AssetPath.ToString());
+			UE_LOG(LogMetaSound, Warning, TEXT("No AssetManager registered, registering bespoke AssetClassID '%s' for asset '%s'"), *AssetClassID.ToString(), *InGraphRegistryKey.AssetPath.ToString());
 			AssetClassID = FGuid::NewGuid();
 		}
 
 		// Use the asset class id for the graph id because it should be locally unique per asset.
-		TUniquePtr<FFrontendGraph> FrontendGraph = Frontend::FGraphBuilder::CreateGraph(InDocument, InProxyDataCache, AssetPath, /*GraphId=*/ AssetClassID, InPageOrder);
+		TUniquePtr<FFrontendGraph> FrontendGraph = Frontend::FGraphBuilder::CreateGraph(InDocument, InProxyDataCache, InGraphRegistryKey.AssetPath, /*GraphId=*/ AssetClassID, InPageOrder);
 		if (!FrontendGraph.IsValid())
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Failed to build MetaSound graph in asset '%s'"), *AssetPath.ToString());
+			UE_LOG(LogMetaSound, Error, TEXT("Failed to build MetaSound graph in asset '%s'"), *InGraphRegistryKey.AssetPath.ToString());
 		}
 
 		TSharedPtr<const FGraph> GraphToRegister(FrontendGraph.Release());
@@ -399,15 +399,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			InDocument.RootGraph,
 			InDocument.Interfaces,
 			GraphToRegister,
-			AssetPath);
+			InGraphRegistryKey.AssetPath);
 
-		const FNodeClassRegistryKey RegistryKey = RegisterNodeInternal(MoveTemp(RegistryEntry));
+		const FNodeClassRegistryKey NodeRegistryKey = RegisterNodeInternal(MoveTemp(RegistryEntry));
+		checkf(NodeRegistryKey == InGraphRegistryKey.NodeKey, TEXT("Mismatched between expected node registry key for registered MetaSound graph. Expected %s but found %s"), *InGraphRegistryKey.NodeKey.ToString(), *NodeRegistryKey.ToString());
 
-		// Key must use the asset path provided to function and *NOT* that of the
-		// document's owning DocumentInterface object, as that may be a built/optimized
-		// transient object with a different, transient asset path.
-		const FGraphRegistryKey GraphKey { RegistryKey, AssetPath };
-		RegisterGraphInternal(GraphKey, GraphToRegister);
+		// Key must use the graph registry key provided to this function and *NOT* one created 
+		// from the document's owning DocumentInterface object, as that may have been 
+		// built/optimized using a transient object with a different, transient asset path 
+		// and different UObject UniqueID.
+		RegisterGraphInternal(InGraphRegistryKey, GraphToRegister);
 	}
 
 	FNodeClassRegistry* FNodeClassRegistry::LazySingleton = nullptr;
@@ -558,14 +559,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		check(InDocumentInterface);
 		check(IsInGameThread());
 
+		uint32 OwningObjUniqueID = (uint32)INDEX_NONE;
+		if (const UObject* OwningObj = InDocumentInterface.GetObject())
+		{
+			OwningObjUniqueID = OwningObj->GetUniqueID();
+		}
 		const FMetasoundFrontendDocument& Document = InDocumentInterface->GetConstDocument();
 		const FTopLevelAssetPath AssetPath = InDocumentInterface->GetAssetPathChecked();
-		const FGraphRegistryKey RegistryKey { FNodeClassRegistryKey(Document.RootGraph), AssetPath };
+		const FGraphRegistryKey RegistryKey { FNodeClassRegistryKey(Document.RootGraph), AssetPath, OwningObjUniqueID };
 
 		if (!RegistryKey.IsValid())
 		{
 			// Do not attempt to build and register a MetaSound with an invalid registry key
-			UE_LOG(LogMetaSound, Warning, TEXT("Registry key is invalid when attempting to register graph for asset %s"), *AssetPath.ToString());
+			UE_LOG(LogMetaSound, Warning, TEXT("Registry key is invalid when attempting to register graph for asset %s, key %s"), *AssetPath.ToString(), *RegistryKey.ToString());
 			return RegistryKey;
 		}
 
@@ -580,8 +586,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// built version as the build process may in fact create a new object with a transient path.
 		const TScriptInterface<IMetaSoundDocumentInterface> RegistryDocInterface = RegistryPrivate::BuildRegistryDocument(InDocumentInterface, bAsync);
 
-		UObject* OwningObject = RegistryDocInterface.GetObject();
-		check(OwningObject);
 
 		// Proxies are created synchronously to avoid creating proxies in async tasks. Proxies
 		// are created from UObjects which need to be protected from GC and non-GT access.
@@ -630,12 +634,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			TArray<FGuid> PageOrder(InPageOrder.GetData(), InPageOrder.Num());
 			Tasks::FTask BuildAndRegisterTask = AsyncRegistrationPipe.Launch(
 				UE_SOURCE_LOCATION,
-				[RegistryKey, AssetPath, RegistryDocInterface, ProxyDataCache = MoveTemp(ProxyDataCache), PageOrder = MoveTemp(PageOrder), RegistrationTaskID]() mutable
+				[RegistryKey, RegistryDocInterface, ProxyDataCache = MoveTemp(ProxyDataCache), PageOrder = MoveTemp(PageOrder), RegistrationTaskID]() mutable
 				{
 					FNodeClassRegistry& Registry = FNodeClassRegistry::Get();
 					// Unregister the graph before re-registering
 					Registry.UnregisterGraphInternal(RegistryKey);
-					Registry.BuildAndRegisterGraphFromDocument(RegistryDocInterface->GetConstDocument(), ProxyDataCache, RegistryKey.NodeKey.ClassName, AssetPath, PageOrder);
+					Registry.BuildAndRegisterGraphFromDocument(RegistryDocInterface->GetConstDocument(), ProxyDataCache, RegistryKey, PageOrder);
 					Registry.RemoveRegistrationTask(RegistryKey, RegistrationTaskID, FNodeClassRegistryTransaction::ETransactionType::NodeRegistration);
 					Registry.RemoveDocumentReference(RegistryDocInterface);
 				}
@@ -655,7 +659,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			UnregisterGraphInternal(RegistryKey);
 
 			// Build and register graph synchronously
-			BuildAndRegisterGraphFromDocument(RegistryDocInterface->GetConstDocument(), ProxyDataCache, RegistryKey.NodeKey.ClassName, AssetPath, InPageOrder);
+			BuildAndRegisterGraphFromDocument(RegistryDocInterface->GetConstDocument(), ProxyDataCache, RegistryKey, InPageOrder);
 		}
 
 		return RegistryKey;
