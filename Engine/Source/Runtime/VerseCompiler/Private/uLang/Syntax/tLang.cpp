@@ -847,9 +847,20 @@ namespace Verse
                 os.Append("var");
                 PrintAuxAfter(Node.GetAux());
                 os.Append(' ');
+                if (Node._bLive)
+                {
+                    os.Append("live ");
+                }
                 break;
             case Vst::Mutation::EKeyword::Set:
                 os.Append("set ");
+                if (Node._bLive)
+                {
+                    os.Append("live ");
+                }
+                break;
+            case Vst::Mutation::EKeyword::Live:
+                os.Append("live ");
                 break;
             default:
                 ULANG_UNREACHABLE();

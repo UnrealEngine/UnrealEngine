@@ -1429,7 +1429,8 @@ namespace Vst
         enum class EKeyword : uint8_t
         {
             Var,
-            Set
+            Set,
+            Live
         };
 
         Mutation(const SLocus& Whence, const TSRef<Node>& Child, EKeyword Keyword, bool bLive)

@@ -381,7 +381,7 @@ constexpr token_info Tokens[]={
 	{u8"if"      , prec::Base  , mode::None   ,prec::Never  ,prec::Never  ,assoc::None      ,mode::None  , AllTokens },
 	{u8"in"      , prec::Def   , mode::With   ,prec::Def    ,prec::Choose ,assoc::None      ,mode::None  , AllTokens },
 	{u8"is"      , prec::Never , mode::None   ,prec::Def    ,prec::Def    ,assoc::None      ,mode::None  , AllTokens },
-	{u8"live"    , prec::Never , mode::None   ,prec::Never  ,prec::Never  ,assoc::None      ,mode::None  , AllTokens },
+	{u8"live"    , prec::Def   , mode::With   ,prec::Never  ,prec::Never  ,assoc::None      ,mode::None  , AllTokens },
 	{u8"mutable" , prec::Never , mode::None   ,prec::Never  ,prec::Never  ,assoc::None      ,mode::None  , AllTokens },
 	{u8"next"    , prec::Base  , mode::None   ,prec::Fun    ,prec::Fun    ,assoc::InfixRight,mode::None  , AllTokens },
 	{u8"not"     , prec::Not   , mode::With   ,prec::Never  ,prec::Never  ,assoc::None      ,mode::None  , AllTokens },
@@ -2173,11 +2173,12 @@ private:
 				GRAMMAR_RUN(Postfix(BaseToken->Symbol,prec::NotEq,PostfixExpr));
 				return nothing{};
 			}
-			case token(u8"var"): case token(u8"set"): case token(u8"ref"): case token(u8"alias"): {
-				// Var := (("var" [Space '<' Space Choose Space '>'] [Space "live"])|("set" [Space "live"])|"ref"|"alias") Key Space Choose
+			case token(u8"var"): case token(u8"set"): case token(u8"ref"): case token(u8"alias"): case token(u8"live"): {
+				// Var := (("var" [Space '<' Space Choose Space '>'] [Space "live"])|("set" [Space "live"])|"ref"|"alias"|"live") Key Space Choose
 				// Def := (Or | (In|Var) Space (('='|':='|'+='|'*='|'/=') Space (BraceInd | Def) | !'=' !':=')) {&In Def | ..}
 				bool bIsVar = Cursor.Token == token(u8"var");
                 bool bIsSet = Cursor.Token == token(u8"set");
+                bool bLive = Cursor.Token == token(u8"live");
 				EatToken();
 				syntaxes_t Attributes;
 #if !TIM /* This syntax will evolve from var<specifier> x:t=v to x:t<specifier>=v. */
@@ -2205,7 +2206,6 @@ private:
 #endif
                 auto ChooseStart = Cursor;
                 GRAMMAR_LET(Middle, Space());
-                bool bLive = false;
 				if (bIsVar || bIsSet)
 				{
                     if (Cursor.Token == token(u8"live"))

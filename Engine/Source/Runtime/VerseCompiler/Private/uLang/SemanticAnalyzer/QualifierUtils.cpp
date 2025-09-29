@@ -516,6 +516,7 @@ static SQualifierResult QualifierOf(const CExpressionBase* Expr, Verse::Vst::Ide
     case EAstNodeType::Definition_Import:
     case EAstNodeType::Definition_Where:
     case EAstNodeType::Definition_Var:
+    case EAstNodeType::Definition_Live:
     case EAstNodeType::Definition_ScopedAccessLevel:
     case EAstNodeType::Invoke_MakeNamed:
     case EAstNodeType::Context_Project:

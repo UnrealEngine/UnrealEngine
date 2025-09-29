@@ -467,6 +467,8 @@ private:
             return GenExprWhere(static_cast<CExprWhere&>(AstNode));
         case EAstNodeType::Definition_Var:         // CExprVar
             return GenVar(static_cast<CExprVar&>(AstNode));
+        case EAstNodeType::Definition_Live:        // CExprLive
+            return GenLive(static_cast<CExprLive&>(AstNode));
         case EAstNodeType::Definition_ScopedAccessLevel:       // CScopedAccessLevelDefinition
             return GenAccessLevelDefinition(static_cast<CExprScopedAccessLevelDefinition&>(AstNode));
 
@@ -2655,6 +2657,11 @@ private:
     TSRef<CExprVar> GenVar(CExprVar& AstNode)
     {
         return NewIrNode<CExprVar>(AstNode._bIsLive, GenNode(*AstNode.Operand()));
+    }
+
+    TSRef<CExprLive> GenLive(CExprLive& AstNode)
+    {
+        return NewIrNode<CExprLive>(GenNode(*AstNode.Operand()));
     }
 
     TSRef<CExpressionBase> GenMakeNamed(CExprMakeNamed& AstNode)
