@@ -109,6 +109,7 @@ private:
 	void TryCompletePendingPromise(FResultHandlerContext&& ResultContext);
 
 private:
+	mutable UE::FMutex NameLock; // Guards Name
 	// Name of the delegate that is lazily initialized to avoid exposing this as a UObject
 	// property.
 	mutable FString Name;

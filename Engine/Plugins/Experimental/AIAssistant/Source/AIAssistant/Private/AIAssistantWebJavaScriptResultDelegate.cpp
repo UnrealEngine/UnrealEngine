@@ -91,6 +91,7 @@ FString UAIAssistantWebJavaScriptResultDelegate::FormatJavaScriptHandler(const F
 
 const FString& UAIAssistantWebJavaScriptResultDelegate::GetName() const
 {
+	UE::TUniqueLock Lock(NameLock);
 	if (Name.IsEmpty())
 	{
 		Name = FString::Printf(
