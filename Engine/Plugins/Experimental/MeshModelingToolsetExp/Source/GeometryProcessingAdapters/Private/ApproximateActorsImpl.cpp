@@ -1279,7 +1279,10 @@ void FApproximateActorsImpl::GenerateApproximationForActorSet(const FInput& Inpu
 
 	// Make material for textures by creating MIC of input material, or fall back to known material
 	UMaterialInterface* UseBaseMaterial = (Options.BakeMaterial != nullptr) ? 
-		Options.BakeMaterial : LoadObject<UMaterial>(nullptr, TEXT("/MeshModelingToolsetExp/Materials/FullMaterialBakePreviewMaterial_PackedMRS"));
+		Options.BakeMaterial : 
+		Options.bUsePackedMRS ?
+			LoadObject<UMaterial>(nullptr, TEXT("/MeshModelingToolsetExp/Materials/FullMaterialBakeOutputMaterial_PackedMRS")) :
+			LoadObject<UMaterial>(nullptr, TEXT("/MeshModelingToolsetExp/Materials/FullMaterialBakeOutputMaterial"));
 	FMaterialAssetOptions MatOptions;
 	MatOptions.NewAssetPath = Options.BasePackagePath + TEXT("_Material");
 	FMaterialAssetResults MatResults;
@@ -1295,42 +1298,54 @@ void FApproximateActorsImpl::GenerateApproximationForActorSet(const FInput& Inpu
 	FString BaseTexturePath = MatOptions.NewAssetPath;
 	auto WriteTextureLambda = [BaseTexturePath, NewMaterial, &ResultsOut](
 		UTexture2D* Texture, 
-		FString TextureTypeSuffix, 
 		FTexture2DBuilder::ETextureType Type,
-		FName MaterialParamName )
+		FName MaterialParamName,
+		FName SwitchName)
 	{
-		if (ensure(Texture != nullptr) == false) return;
-
-		FTexture2DBuilder::CopyPlatformDataToSourceData(Texture, Type);
-
-		if (Type == FTexture2DBuilder::ETextureType::Roughness
-			|| Type == FTexture2DBuilder::ETextureType::Metallic
-			|| Type == FTexture2DBuilder::ETextureType::Specular)
+		if (Texture)
 		{
-			UE::AssetUtils::ConvertToSingleChannel(Texture);
-		}
+			FTexture2DBuilder::CopyPlatformDataToSourceData(Texture, Type);
 
-		// Make sure the texture is a VT if required by the material sampler
-		if (NewMaterial != nullptr)
-		{
-			UTexture* DefaultTexture = nullptr;
-			NewMaterial->GetTextureParameterValue(MaterialParamName, DefaultTexture);
-			if (ensure(DefaultTexture))
+			if (Type == FTexture2DBuilder::ETextureType::Roughness
+				|| Type == FTexture2DBuilder::ETextureType::Metallic
+				|| Type == FTexture2DBuilder::ETextureType::Specular)
 			{
-				Texture->VirtualTextureStreaming = DefaultTexture->VirtualTextureStreaming;
+				UE::AssetUtils::ConvertToSingleChannel(Texture);
+			}
+
+			// Make sure the texture is a VT if required by the material sampler
+			if (NewMaterial != nullptr)
+			{
+				UTexture* DefaultTexture = nullptr;
+				NewMaterial->GetTextureParameterValue(MaterialParamName, DefaultTexture);
+				if (ensure(DefaultTexture))
+				{
+					Texture->VirtualTextureStreaming = DefaultTexture->VirtualTextureStreaming;
+				}
+			}
+
+			FTexture2DAssetOptions TexOptions;
+			TexOptions.NewAssetPath = BaseTexturePath + TEXT("_") + MaterialParamName.ToString();
+			FTexture2DAssetResults Results;
+			ECreateTexture2DResult TexResult = UE::AssetUtils::SaveGeneratedTexture2DAsset(Texture, TexOptions, Results);
+			if (ensure(TexResult == ECreateTexture2DResult::Ok))
+			{
+				ResultsOut.NewTextures.Add(Texture);
+				if (NewMaterial != nullptr)
+				{
+					NewMaterial->SetTextureParameterValueEditorOnly(MaterialParamName, Texture);
+				}
 			}
 		}
 
-		FTexture2DAssetOptions TexOptions;
-		TexOptions.NewAssetPath = BaseTexturePath + TextureTypeSuffix;
-		FTexture2DAssetResults Results;
-		ECreateTexture2DResult TexResult = UE::AssetUtils::SaveGeneratedTexture2DAsset(Texture, TexOptions, Results);
-		if (ensure(TexResult == ECreateTexture2DResult::Ok))
+		if (NewMaterial && SwitchName != NAME_None)
 		{
-			ResultsOut.NewTextures.Add(Texture);
-			if (NewMaterial != nullptr)
+			FGuid SwitchGuid;
+			bool bUnusedValue = false;
+			if (NewMaterial->GetStaticSwitchParameterValue(SwitchName, bUnusedValue, SwitchGuid))
 			{
-				NewMaterial->SetTextureParameterValueEditorOnly(MaterialParamName, Texture);
+				const bool bUseSwitchValue = true;
+				NewMaterial->SetStaticSwitchParameterValueEditorOnly(SwitchName, bUseSwitchValue);
 			}
 		}
 	};
@@ -1338,34 +1353,34 @@ void FApproximateActorsImpl::GenerateApproximationForActorSet(const FInput& Inpu
 	TRACE_BOOKMARK(TEXT("ApproximateActors-Write Textures"));
 
 	// process the generated textures
-	if (Options.bBakeBaseColor && GeneratedTextures.BaseColorMap)
+	if (Options.bBakeBaseColor)
 	{
-		WriteTextureLambda(GeneratedTextures.BaseColorMap, TEXT("_BaseColor"), FTexture2DBuilder::ETextureType::Color, Options.BaseColorTexParamName);
+		WriteTextureLambda(GeneratedTextures.BaseColorMap, FTexture2DBuilder::ETextureType::Color, Options.BaseColorTexParamName, Options.BaseColorSwitchName);
 	}
-	if (Options.bBakeEmissive && GeneratedTextures.EmissiveMap)
+	if (Options.bBakeEmissive)
 	{
-		WriteTextureLambda(GeneratedTextures.EmissiveMap, TEXT("_Emissive"), FTexture2DBuilder::ETextureType::EmissiveHDR, Options.EmissiveTexParamName);
+		WriteTextureLambda(GeneratedTextures.EmissiveMap, FTexture2DBuilder::ETextureType::EmissiveHDR, Options.EmissiveTexParamName, Options.EmissiveSwitchName);
 	}
-	if (Options.bBakeNormalMap && GeneratedTextures.NormalMap)
+	if (Options.bBakeNormalMap)
 	{
-		WriteTextureLambda(GeneratedTextures.NormalMap, TEXT("_Normal"), FTexture2DBuilder::ETextureType::NormalMap, Options.NormalTexParamName);
+		WriteTextureLambda(GeneratedTextures.NormalMap, FTexture2DBuilder::ETextureType::NormalMap, Options.NormalTexParamName, Options.NormalSwitchName);
 	}
 
-	if ((Options.bBakeRoughness || Options.bBakeMetallic || Options.bBakeSpecular) && Options.bUsePackedMRS && GeneratedTextures.PackedMRSMap)
+	if ((Options.bBakeRoughness || Options.bBakeMetallic || Options.bBakeSpecular) && Options.bUsePackedMRS)
 	{
-		WriteTextureLambda(GeneratedTextures.PackedMRSMap, TEXT("_PackedMRS"), FTexture2DBuilder::ETextureType::ColorLinear, Options.PackedMRSTexParamName);
+		WriteTextureLambda(GeneratedTextures.PackedMRSMap, FTexture2DBuilder::ETextureType::ColorLinear, Options.PackedMRSTexParamName, Options.PackedMRSSwitchName);
 	}
-	if (Options.bBakeRoughness && GeneratedTextures.RoughnessMap)
+	if (Options.bBakeRoughness)
 	{
-		WriteTextureLambda(GeneratedTextures.RoughnessMap, TEXT("_Roughness"), FTexture2DBuilder::ETextureType::Roughness, Options.RoughnessTexParamName);
+		WriteTextureLambda(GeneratedTextures.RoughnessMap, FTexture2DBuilder::ETextureType::Roughness, Options.RoughnessTexParamName, Options.RoughnessSwitchName);
 	}
-	if (Options.bBakeMetallic && GeneratedTextures.MetallicMap)
+	if (Options.bBakeMetallic)
 	{
-		WriteTextureLambda(GeneratedTextures.MetallicMap, TEXT("_Metallic"), FTexture2DBuilder::ETextureType::Metallic, Options.MetallicTexParamName);
+		WriteTextureLambda(GeneratedTextures.MetallicMap, FTexture2DBuilder::ETextureType::Metallic, Options.MetallicTexParamName, Options.MetallicSwitchName);
 	}
-	if (Options.bBakeSpecular && GeneratedTextures.SpecularMap)
+	if (Options.bBakeSpecular)
 	{
-		WriteTextureLambda(GeneratedTextures.SpecularMap, TEXT("_Specular"), FTexture2DBuilder::ETextureType::Specular, Options.SpecularTexParamName);
+		WriteTextureLambda(GeneratedTextures.SpecularMap, FTexture2DBuilder::ETextureType::Specular, Options.SpecularTexParamName, Options.SpecularSwitchName);
 	}
 
 
