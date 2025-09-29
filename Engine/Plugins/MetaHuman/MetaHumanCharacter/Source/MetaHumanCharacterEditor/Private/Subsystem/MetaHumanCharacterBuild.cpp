@@ -1296,6 +1296,7 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 									TArray<IMetaHumanCharacterBuildExtender*> Extenders = IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanCharacterBuildExtender>(IMetaHumanCharacterBuildExtender::FeatureName);
 									for (IMetaHumanCharacterBuildExtender* Extender : Extenders)
 									{
+										Extender->SetCommonPath(InParams.CommonFolderPath);
 										RootObjects.Append(Extender->GetRootObjects(InParams));
 									}
 								}
