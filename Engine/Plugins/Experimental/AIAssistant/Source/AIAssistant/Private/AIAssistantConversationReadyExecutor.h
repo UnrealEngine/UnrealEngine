@@ -29,6 +29,9 @@ namespace UE::AIAssistant
 		// Notify the executor that the agent environment has been configured.
 		void NotifyAgentEnvironmentConfigured();
 
+		// Whether the agent environment has been configured.
+		bool IsAgentEnvironmentConfigured() const { return bConfiguredAgentEnvironment; }
+
 		// Set the creating conversation flag returning the previous value.
 		bool SetCreatingConversation(bool bNewCreatingConversation);
 
