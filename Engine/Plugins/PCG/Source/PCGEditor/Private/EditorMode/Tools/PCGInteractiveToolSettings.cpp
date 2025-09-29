@@ -30,6 +30,8 @@ void UE::PCG::EditorMode::Tool::Shutdown(UInteractiveTool* InTool, EToolShutdown
 	{
 		if(UPCGInteractiveToolSettings* PCGSettings = Cast<UPCGInteractiveToolSettings>(ToolPropertyObject))
 		{
+			PCGSettings->SaveProperties(InTool);
+			
 			if(ShutdownType == EToolShutdownType::Cancel)
 			{
 				PCGSettings->Cancel(InTool);

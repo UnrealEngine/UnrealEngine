@@ -202,7 +202,12 @@ namespace PCGDrawSplineTool
 UPCGInteractiveToolSettings_SplineBase::UPCGInteractiveToolSettings_SplineBase()
 	: SplineName(GetDefault<UPCGEditorModeSettings>()->DefaultNewSplineComponentName)
 {
-	
+	TInstancedStruct<FPCGRaycastFilterRule_Landscape> LandscapeRule = TInstancedStruct<FPCGRaycastFilterRule_Landscape>::Make();
+	TInstancedStruct<FPCGRaycastFilterRule_Meshes> MeshesRule = TInstancedStruct<FPCGRaycastFilterRule_Meshes>::Make();
+	TInstancedStruct<FPCGRaycastFilterRule_IgnorePCGGeneratedComponents> IgnorePCGGeneratedComponentsRule = TInstancedStruct<FPCGRaycastFilterRule_IgnorePCGGeneratedComponents>::Make();
+	RaycastRuleCollection.RaycastRules.Add(LandscapeRule);
+	RaycastRuleCollection.RaycastRules.Add(MeshesRule);
+	RaycastRuleCollection.RaycastRules.Add(IgnorePCGGeneratedComponentsRule);
 }
 
 USplineComponent* UPCGInteractiveToolSettings_SplineBase::GetWorkingSplineComponent(FName DataInstanceIdentifier) const
@@ -287,13 +292,6 @@ void UPCGDrawSplineToolBase::Setup()
 	ClickOrDragBehavior = NewObject<USingleClickOrDragInputBehavior>();
 	ClickOrDragBehavior->Initialize(this, this);
 	AddInputBehavior(ClickOrDragBehavior);
-
-	TInstancedStruct<FPCGRaycastFilterRule_Landscape> LandscapeRule = TInstancedStruct<FPCGRaycastFilterRule_Landscape>::Make();
-	TInstancedStruct<FPCGRaycastFilterRule_Meshes> MeshesRule = TInstancedStruct<FPCGRaycastFilterRule_Meshes>::Make();
-	TInstancedStruct<FPCGRaycastFilterRule_IgnorePCGGeneratedComponents> IgnorePCGGeneratedComponentsRule = TInstancedStruct<FPCGRaycastFilterRule_IgnorePCGGeneratedComponents>::Make();
-	ToolSettings->RaycastRuleCollection.RaycastRules.Add(LandscapeRule);
-	ToolSettings->RaycastRuleCollection.RaycastRules.Add(MeshesRule);
-	ToolSettings->RaycastRuleCollection.RaycastRules.Add(IgnorePCGGeneratedComponentsRule);
 	
 	// @todo_pcg: Make adjustments to this and check when properties change.
 	CachedRayParams =
