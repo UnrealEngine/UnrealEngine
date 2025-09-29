@@ -197,7 +197,7 @@ bool FPCGPrimitiveCrossSectionElement::ExecuteInternal(FPCGContext* Context) con
 				// Update previous tier if there is one
 				if (!TierHeights.IsEmpty())
 				{
-					bNeedsNewTier = (TierHeights.Last().Value - AdjustedProjection) >= MergingThreshold;
+					bNeedsNewTier = (AdjustedProjection - TierHeights.Last().Value) >= MergingThreshold;
 					TierHeights.Last().Value = AdjustedProjection;
 				}
 				else
