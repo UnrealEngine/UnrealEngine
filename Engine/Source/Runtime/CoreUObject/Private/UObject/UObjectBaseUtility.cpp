@@ -94,7 +94,6 @@ void UObjectBaseUtility::GetPathName(const UObject* StopOuter, FStringBuilderBas
 FString UObjectBaseUtility::GetFullName(const UObject* StopOuter, EObjectFullNameFlags Flags) const
 {
 	FString Result;
-	Result.Empty(128);
 	GetFullName(StopOuter, Result, Flags);
 	return Result;
 }
