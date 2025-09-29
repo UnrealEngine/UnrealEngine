@@ -90,7 +90,7 @@ void GenerateMutableSourceComponentMesh(FMutableGraphGenerationContext& Generati
 
 			TArray<UEdGraphPin*> ConnectedLODPins = FollowInputPinArray(*LODPin);
 
-			// Process non modifier nodes.
+			// Proccess non modifier nodes.
 			for (UEdGraphPin* const ChildNodePin : ConnectedLODPins)
 			{
 				// Modifiers are shared for all components and are processed per LOD and not component.
