@@ -563,7 +563,7 @@ namespace Jupiter.Implementation
 					}
 					
 					ulong blobSize = (ulong)responseRange.Length!;
-					int partsCount = (int)(blobSize / chunkSize) + 1;
+					int partsCount = (int)(blobSize / chunkSize) + (blobSize % chunkSize > 0 ? 1 : 0);
 
 					IBufferedPayload[] parts = new IBufferedPayload[partsCount];
 					long[] lengths = new long[partsCount];
@@ -587,7 +587,7 @@ namespace Jupiter.Implementation
 						await Parallel.ForEachAsync(Enumerable.Range(2, partsCount-1), cancellationToken, async (part, token) =>
 						{
 							ulong firstByte = chunkSize * ((ulong)part - 1);
-							ulong lastByte = Math.Min(chunkSize * (ulong)part, (ulong)blobSize -1);
+							ulong lastByte = Math.Min(chunkSize * (ulong)part - 1, (ulong)blobSize -1);
 
 							// part starts with part 1 which we skipped
 							MultipartByteRange range = new MultipartByteRange()
