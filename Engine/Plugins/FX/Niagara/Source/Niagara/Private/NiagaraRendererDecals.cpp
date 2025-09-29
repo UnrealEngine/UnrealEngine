@@ -175,7 +175,6 @@ FNiagaraDynamicDataBase* FNiagaraRendererDecals::GenerateDynamicData(const FNiag
 	int NumActiveDecalProxies = 0;
 
 	TArray<FDeferredDecalUpdateParams> DecalUpdates;
-	DecalUpdates.Reserve(DataToRender->GetNumInstances());
 
 	// Get default values which might be none particle parameters
 	const FNiagaraParameterStore& ParameterStore = Emitter->GetRendererBoundVariables();
@@ -191,6 +190,8 @@ FNiagaraDynamicDataBase* FNiagaraRendererDecals::GenerateDynamicData(const FNiag
 	// Particles Source mode?
 	if (RendererProperties->SourceMode == ENiagaraRendererSourceDataMode::Particles)
 	{
+		DecalUpdates.Reserve(DataToRender->GetNumInstances());
+
 		// Create all our data readers
 		const auto PositionReader = RendererProperties->PositionDataSetAccessor.GetReader(DataSet);
 		const auto RotationReader = RendererProperties->DecalOrientationDataSetAccessor.GetReader(DataSet);
