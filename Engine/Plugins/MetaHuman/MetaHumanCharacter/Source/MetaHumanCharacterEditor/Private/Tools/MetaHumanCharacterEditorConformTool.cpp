@@ -14,8 +14,10 @@
 #include "DNAUtils.h"
 #include "Editor/EditorEngine.h"
 #include "Misc/ScopedSlowTask.h"
-#include "DNAUtils.h"
 
+// Currently, MetaHumanIdentity is limited to Windows only,
+// so Conform from Identity is disabled on other platforms.
+#define CONFORM_FROM_IDENTITY_ENABLED PLATFORM_WINDOWS
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorConformTool"
 
@@ -443,10 +445,10 @@ void UMetaHumanCharacterEditorConformTool::Setup()
 
 	ImportDNAProperties = NewObject<UMetaHumanCharacterImportDNAProperties>(this);
 	ImportDNAProperties->RestoreProperties(this);
-
+#if CONFORM_FROM_IDENTITY_ENABLED
 	ImportIdentityProperties = NewObject<UMetaHumanCharacterImportIdentityProperties>(this);
 	ImportIdentityProperties->RestoreProperties(this);
-
+#endif
 	ImportTemplateProperties = NewObject<UMetaHumanCharacterImportTemplateProperties>(this);
 	ImportTemplateProperties->RestoreProperties(this);
 
@@ -454,7 +456,9 @@ void UMetaHumanCharacterEditorConformTool::Setup()
 	SubTools->RegisterSubTools(
 	{
 		{ Commands.BeginConformImportDNATool, ImportDNAProperties },
+#if CONFORM_FROM_IDENTITY_ENABLED
 		{ Commands.BeginConformImportIdentityTool, ImportIdentityProperties },
+#endif
 		{ Commands.BeginConformImportTemplateTool, ImportTemplateProperties },
 	});
 }
@@ -483,7 +487,9 @@ void UMetaHumanCharacterEditorConformTool::Shutdown(EToolShutdownType InShutdown
 	Super::Shutdown(InShutdownType);
 
 	ImportDNAProperties->SaveProperties(this);
+#if CONFORM_FROM_IDENTITY_ENABLED
 	ImportIdentityProperties->SaveProperties(this);
+#endif
 	ImportTemplateProperties->SaveProperties(this);
 }
 
