@@ -82,6 +82,14 @@ public:
 	virtual uint32 BuildHLOD(AWorldPartitionHLOD* InHLODActor) = 0;
 
 	/**
+	 * Compute the HLOD hash for the specified AWorldPartitionHLOD actor.
+	 *
+	 * @param 	InHLODActor		The HLOD actor for which we'll compute the hash
+	 * @return An hash that represent the content used to build this HLOD.
+	 */
+	virtual uint32 ComputeHLODHash(const AWorldPartitionHLOD* InHLODActor) = 0;
+
+	/**
 	 * Retrieve the HLOD Builder class to use for the given HLODLayer.
 	 * 
 	 * @param	InHLODLayer		HLODLayer

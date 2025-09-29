@@ -53,7 +53,7 @@ TAutoConsoleVariable<bool> CVarHLODUseLegacy32BitNameHash(
 	TEXT("Force the use of 32-bit hashing to use when generating HLOD actor names. Switching to 64-bit will result in new names/new actor files."),
 	ECVF_ReadOnly);
 
-static void ComputeHLODHash(FHLODHashBuilder& InHashBuilder, AWorldPartitionHLOD* InHLODActor, const TArray<UActorComponent*>& InSourceComponents)
+static void ComputeHLODHash(FHLODHashBuilder& InHashBuilder, const AWorldPartitionHLOD* InHLODActor, const TArray<UActorComponent*>& InSourceComponents)
 {
 	// Base key, changing this will force a rebuild of all HLODs
 	FString HLODBaseKey = TEXT("0D33837AB1A04CC2AEEB04C5C217DE96");
@@ -728,7 +728,7 @@ static TArray<UActorComponent*> GatherHLODRelevantComponents(const TArray<AActor
 	return HLODRelevantComponents.Array();
 }
 
-ULevelStreaming* LoadSourceActors(AWorldPartitionHLOD* InHLODActor, bool& bOutIsDirty)
+ULevelStreaming* LoadSourceActors(const AWorldPartitionHLOD* InHLODActor, bool& bOutIsDirty)
 {
 	// If we're loading actors for an HLOD > 0
 	// Ensure that async writes for source actors (which are HLODs N-1) are completed.
@@ -797,6 +797,11 @@ uint32 FWorldPartitionHLODUtilities::BuildHLOD(AWorldPartitionHLOD* InHLODActor)
 		FAutoScopedDurationTimer LoadTimeScope;
 
 		LevelStreaming = LoadSourceActors(InHLODActor, bIsDirty);
+		if (!ensure(LevelStreaming))
+		{
+			UE_LOG(LogHLODBuilder, Error, TEXT("FWorldPartitionHLODUtilities::BuildHLOD() - Failed to load source actors"));
+			return 0;
+		}
 
 		LoadTimeMS = FMath::RoundToInt(LoadTimeScope.GetTime() * 1000);
 	}
@@ -814,7 +819,7 @@ uint32 FWorldPartitionHLODUtilities::BuildHLOD(AWorldPartitionHLOD* InHLODActor)
 	}
 
 	FHLODHashBuilder HashBuilder;
-	ComputeHLODHash(HashBuilder, InHLODActor, HLODRelevantComponents);
+	::ComputeHLODHash(HashBuilder, InHLODActor, HLODRelevantComponents);
 
 	uint32 NewHLODHash = HashBuilder.GetCrc();
 	uint32 OldHLODHash = bIsDirty ? 0 : InHLODActor->GetHLODHash();
@@ -1034,6 +1039,33 @@ uint32 FWorldPartitionHLODUtilities::BuildHLOD(AWorldPartitionHLOD* InHLODActor)
 	InHLODActor->SetHLODHash(NewHLODHash, HashBuilder.BuildHashReport());
 
 	return NewHLODHash;
+}
+
+uint32 FWorldPartitionHLODUtilities::ComputeHLODHash(const AWorldPartitionHLOD* InHLODActor)
+{
+	// Load actors relevant to HLODs
+	bool bIsDirty = false;
+	ULevelStreaming* LevelStreaming = LoadSourceActors(InHLODActor, bIsDirty);
+	if (!ensure(LevelStreaming))
+	{
+		UE_LOG(LogHLODBuilder, Error, TEXT("FWorldPartitionHLODUtilities::ComputeHLODHash() - Failed to load source actors"));
+		return 0;
+	}
+
+	ON_SCOPE_EXIT
+	{
+		UnloadSourceActors(LevelStreaming);
+	};
+
+	TArray<UActorComponent*> HLODRelevantComponents;
+	if (LevelStreaming->GetLoadedLevel())
+	{
+		HLODRelevantComponents = GatherHLODRelevantComponents(LevelStreaming->GetLoadedLevel()->Actors);
+	}
+
+	FHLODHashBuilder HashBuilder;
+	::ComputeHLODHash(HashBuilder, InHLODActor, HLODRelevantComponents);
+	return HashBuilder.GetCrc();
 }
 
 void FWorldPartitionHLODUtilities::SetHLODBuildEvaluator(IWorldPartitionHLODUtilities::FHLODBuildEvaluator BuildEvaluatorDelegate)

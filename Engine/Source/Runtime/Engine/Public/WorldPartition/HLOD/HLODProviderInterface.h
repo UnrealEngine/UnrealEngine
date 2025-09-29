@@ -29,7 +29,7 @@ public:
 
 	struct FBuildHLODActorParams
 	{
-		bool bForceRebuild;
+		bool bForceRebuild = false;
 
 		FPackageProcessedDelegate OnPackageProcessed;
 

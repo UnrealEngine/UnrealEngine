@@ -116,6 +116,7 @@ public:
 	void SetMinVisibleDistance(double InMinVisibleDistance) { MinVisibleDistance = InMinVisibleDistance; }
 
 	ENGINE_API void BuildHLOD(bool bForceBuild = false);
+	ENGINE_API uint32 ComputeHLODHash() const;
 	ENGINE_API uint32 GetHLODHash() const;
 	ENGINE_API void SetHLODHash(uint32 InHLODHash, const FString& InHLODBuildReportContent);
 
