@@ -8,6 +8,26 @@
 
 #include "ProceduralVegetationPreset.generated.h"
 
+USTRUCT()
+struct FPVPresetVariationInfo
+{
+	GENERATED_BODY()
+
+	UPROPERTY(VisibleAnywhere, Category = "Variations")
+	FName Name;
+
+	UPROPERTY(VisibleAnywhere, Category = "Variations")
+	TArray<TSoftObjectPtr<UObject>> FoliageMeshes;
+
+	UPROPERTY(VisibleAnywhere, Category = "Variations")
+	TArray<TSoftObjectPtr<UObject>> Materials;
+
+	UPROPERTY(VisibleAnywhere, Category = "Variations")
+	TArray<FString> PlantProfiles;
+
+	void Fill(FName InName,FManagedArrayCollection Collection);
+};
+
 UCLASS(BlueprintType)
 class PROCEDURALVEGETATION_API UProceduralVegetationPreset : public UDataAsset
 {
@@ -15,6 +35,8 @@ class PROCEDURALVEGETATION_API UProceduralVegetationPreset : public UDataAsset
 
 public:
 	UProceduralVegetationPreset();
+
+	virtual void PostLoad() override;
 	
 	UPROPERTY(EditAnywhere, Category="Preset Data", meta = (DevelopmentOnly))
 	FDirectoryPath JsonDirectoryPath;
@@ -37,15 +59,19 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Preset Data", meta = (DevelopmentOnly, EditCondition = "bCreateProfileDataAsset"))
 	FString PlantProfileName;
 	
-	UPROPERTY(EditAnywhere, Category="Preset Data")
+	UPROPERTY()
 	TMap<FString, FManagedArrayCollection> Variants;
+
+	UPROPERTY(VisibleAnywhere, Category = "Preset Data")
+	TArray<FPVPresetVariationInfo> PresetVariations;
 
 public:
 	void LoadFromVariantFiles(const TMap<FString, FString>& InVariantFiles);
 
 	UFUNCTION(CallInEditor, Category="Preset Data", meta = (DevelopmentOnly))
 	void UpdateDataAsset();
-	
+
+	void FillVariationInfo();
 private:
 	void CreateProfileDataAsset();
 	
