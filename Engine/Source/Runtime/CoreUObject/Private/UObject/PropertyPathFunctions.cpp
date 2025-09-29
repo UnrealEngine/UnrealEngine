@@ -155,6 +155,12 @@ FPropertyPathNameResolver& FPropertyPathNameResolver::Resolve()
 		FPropertyPathNameSegment Segment = Path.GetSegment(PathIndex);
 		const FProperty* Property = FindPropertyByNameAndTypeName(NextStruct, Segment.Name, Segment.Type);
 
+		if (!Property)
+		{
+			Value = {};
+			return *this;
+		}
+
 		// Support for wildcard Indices
 		if (PathIndex < SegmentCount - 1) // don't use wildcards for the last element in the path
 		{
@@ -171,12 +177,6 @@ FPropertyPathNameResolver& FPropertyPathNameResolver::Resolve()
 					ActiveContainerIterators.Emplace(PathIndex, Property, NextContainer, NextStruct, Segment.Index);
 				}
 			}
-		}
-
-		if (!Property)
-		{
-			Value = {};
-			return *this;
 		}
 
 		Value.Property = Property;
