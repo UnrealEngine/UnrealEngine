@@ -6,6 +6,7 @@
 #include "Misc/AutomationTest.h"
 #include "Templates/Tuple.h"
 
+#include "AIAssistantFakeWebApi.h"
 #include "AIAssistantFakeWebJavaScriptExecutor.h"
 #include "AIAssistantFakeWebJavaScriptDelegateBinder.h"
 #include "AIAssistantTestFlags.h"
@@ -16,124 +17,20 @@
 
 using namespace UE::AIAssistant;
 
-class FTestWebApi : public FWebApi
-{
-public:
-	struct FExecutedAsyncFunction {
-		FString FunctionName;
-		FString Arguments;
-		FString HandlerId;
-	};
-
-public:
-	using FWebApi::FWebApi;
-	virtual ~FTestWebApi() = default;
-
-	// Ensure a JavaScript function was called with the specified arguments.
-	bool TestExpectAsyncFunctionCall(
-		FAutomationTestBase& TestCase,
-		const TCHAR* FunctionName,
-		const TCHAR* Arguments = TEXT("")) const
-	{
-		if (!TestCase.TestEqual(FunctionName, 1, ExecutedAsyncFunctions.Num()))
-		{
-			return false;
-		}
-
-		const auto& ExecutedAsyncFunction = ExecutedAsyncFunctions[0];
-		bool bCalled;
-		bCalled = TestCase.TestEqual(
-			FString::Printf(TEXT("%s_Called"), FunctionName),
-			ExecutedAsyncFunction.FunctionName, FunctionName);
-		bCalled = TestCase.TestEqual(
-			FString::Printf(TEXT("%s_Args"), FunctionName),
-			ExecutedAsyncFunction.Arguments, Arguments) && bCalled;
-		return bCalled;
-	}
-
-	// If possible, get the value of a result as JSON.  If the value cannot be converted to JSON
-	// return an empty string.
-	template<typename ValueType>
-	FString GetValueOrEmptyString(const TValueOrError<ValueType, FString>& ValueOrError)
-	{
-		return ValueOrError.GetValue().ToJson(false);
-	}
-
-	template<>
-	FString GetValueOrEmptyString<void>(const TValueOrError<void, FString>& UnusedValueOrError)
-	{
-		return FString();
-	}
-
-	// Ensure a JavaScript function was called with the specified arguments and complete it
-	// with ResultJson as a result of error if bResultJsonIsError is true.
-	template<typename ResultFutureType>
-	bool TestExpectAsyncFunctionCallAndComplete(
-		FAutomationTestBase& TestCase,
-		const TCHAR* FunctionName,
-		const TCHAR* Arguments,
-		ResultFutureType& ResultFuture,
-		const TCHAR* ResultJson,
-		bool bResultJsonIsError)
-	{
-		if (!TestExpectAsyncFunctionCall(TestCase, FunctionName, Arguments) || 
-			!TestCase.TestFalse(
-				FString::Printf(TEXT("%s_CompleteBeforeHandler"), FunctionName),
-				ResultFuture.IsReady()))
-		{
-			return false;
-		}
-		
-		FWebJavaScriptResultDelegateAccessor::CallHandleResult(
-			*WebJavaScriptResultDelegate,
-			ExecutedAsyncFunctions[0].HandlerId,
-			ResultJson, bResultJsonIsError);
-
-		if (!TestCase.TestTrue(
-				FString::Printf(TEXT("%s_CompleteAfterHandler"), FunctionName),
-				ResultFuture.IsReady()))
-		{
-			return false;
-		}
-		const auto& Result = ResultFuture.Get();
-		bool bCompletedAsExpected;
-		bCompletedAsExpected = TestCase.TestEqual(
-			FString::Printf(TEXT("%s_ResultHasError"), FunctionName),
-			Result.HasError(), bResultJsonIsError);
-		bCompletedAsExpected = TestCase.TestEqual(
-			FString::Printf(TEXT("%s_HasExpectedResult"), FunctionName),
-			bResultJsonIsError ? Result.GetError() : GetValueOrEmptyString(Result),
-			ResultJson) && bCompletedAsExpected;
-		return bCompletedAsExpected;
-	}
-
-protected:
-	void ExecuteAsyncFunction(
-		const TCHAR* FunctionName, const TCHAR* Arguments, const TCHAR* HandlerId) override
-	{
-		FWebApi::ExecuteAsyncFunction(FunctionName, Arguments, HandlerId);
-		ExecutedAsyncFunctions.Emplace(
-			FExecutedAsyncFunction{ FunctionName, Arguments, HandlerId });
-	}
-
-public:
-	TArray<FExecutedAsyncFunction> ExecutedAsyncFunctions;
-};
-
-struct FFakeWebApi
-{
-	FFakeWebApi() : WebApi(WebJavaScriptExecutor, WebJavaScriptDelegateBinder) {}
-
-	FFakeWebJavaScriptExecutor WebJavaScriptExecutor;
-	FFakeWebJavaScriptDelegateBinder WebJavaScriptDelegateBinder;
-	FTestWebApi WebApi;
-
-	FTestWebApi& operator*() { return WebApi; }
-	FTestWebApi* operator->() { return &WebApi; }
-};
-
 namespace UE::AIAssistant
 {
+	struct FFakeWebApiContainer
+	{
+		FFakeWebApiContainer() : WebApi(WebJavaScriptExecutor, WebJavaScriptDelegateBinder) {}
+
+		FFakeWebJavaScriptExecutor WebJavaScriptExecutor;
+		FFakeWebJavaScriptDelegateBinder WebJavaScriptDelegateBinder;
+		FFakeWebApi WebApi;
+
+		FFakeWebApi& operator*() { return WebApi; }
+		FFakeWebApi* operator->() { return &WebApi; }
+	};
+
 	class FWebApiAccessor
 	{
 	public:
@@ -165,7 +62,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FAIAssistantWebApiTestFormatFunctionCallNoArgs::RunTest(const FString& UnusedParameters)
 {
-	FFakeWebApi WebApi;
+	FFakeWebApiContainer WebApi;
 	return TestEqual(
 		TEXT("FormatFunctionCallNoArgs"),
 		FWebApiAccessor::FormatFunctionCall(*WebApi, TEXT("test"), TEXT("")),
@@ -191,7 +88,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FAIAssistantWebApiTestFormatFunctionCallWithArgs::RunTest(const FString& UnusedParameters)
 {
-	FFakeWebApi WebApi;
+	FFakeWebApiContainer WebApi;
 	return TestEqual(
 		TEXT("FormatFunctionCallWithArgs"),
 		FWebApiAccessor::FormatFunctionCall(*WebApi, TEXT("test"), TEXT("{foo: 'bar'}")),
@@ -218,7 +115,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FAIAssistantWebApiTestFormatResultAndErrorHandlers::RunTest(
 	const FString& UnusedParameters)
 {
-	FFakeWebApi WebApi;
+	FFakeWebApiContainer WebApi;
 	const FString FakeHandlerId = TEXT("foobar");
 	const auto Handlers = FWebApiAccessor::FormatResultAndErrorHandlers(*WebApi, FakeHandlerId);
 	const auto& JavaScriptResultDelegate = FWebApiAccessor::GetJavaScriptResultDelegate(*WebApi);
@@ -245,7 +142,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 bool FAIAssistantWebApiTestFormatFunctionCallWithResultHandler::RunTest(
 	const FString& UnusedParameters)
 {
-	FFakeWebApi WebApi;
+	FFakeWebApiContainer WebApi;
 	const FString FakeHandlerId = TEXT("foobar");
 	const auto Handlers = FWebApiAccessor::FormatResultAndErrorHandlers(*WebApi, FakeHandlerId);
 	return TestEqual(
@@ -278,7 +175,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FAIAssistantWebApiTestCreateConversation::RunTest(const FString& UnusedParameters)
 {
-	FFakeWebApi WebApi;
+	FFakeWebApiContainer WebApi;
 	auto Result = WebApi->CreateConversation();
 	return WebApi->TestExpectAsyncFunctionCallAndComplete(
 		*this, TEXT("createConversation"), TEXT(""), Result, TEXT(""), false);
@@ -291,7 +188,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FAIAssistantWebApiTestAddMessageToConversation::RunTest(const FString& UnusedParameters)
 {
-	FFakeWebApi WebApi;
+	FFakeWebApiContainer WebApi;
 	FAddMessageToConversationOptions Options;
 	Options.ConversationId.Emplace().Id = TEXT("convo");
 	Options.Message.MessageRole = EMessageRole::User;
@@ -301,7 +198,7 @@ bool FAIAssistantWebApiTestAddMessageToConversation::RunTest(const FString& Unus
 	MessageContent.Content.Get<FTextMessageContent>().Text = TEXT("Hello");
 	WebApi->AddMessageToConversation(Options);
 	return WebApi->TestExpectAsyncFunctionCall(
-		*this, TEXT("addMessageToConversation"), *Options.ToJson(false));
+		*this, TEXT("addMessageToConversation"), *Options.ToJson(false)).IsValid();
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -311,7 +208,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FAIAssistantWebApiTestAddAgentEnvironment::RunTest(const FString& UnusedParameters)
 {
-	FFakeWebApi WebApi;
+	FFakeWebApiContainer WebApi;
 	FAgentEnvironment AgentEnvironment;
 	AgentEnvironment.Descriptor.EnvironmentName = TEXT("UE");
 	AgentEnvironment.Descriptor.EnvironmentVersion = TEXT("5.7.0");
@@ -333,7 +230,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FAIAssistantWebApiTestAddAgentEnvironmentFailed::RunTest(const FString& UnusedParameters)
 {
-	FFakeWebApi WebApi;
+	FFakeWebApiContainer WebApi;
 	FAgentEnvironment AgentEnvironment;
 	auto Result = WebApi->AddAgentEnvironment(AgentEnvironment);
 
@@ -349,12 +246,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FAIAssistantWebApiTestSetAgentEnvironment::RunTest(const FString& UnusedParameters)
 {
-	FFakeWebApi WebApi;
+	FFakeWebApiContainer WebApi;
 	FAgentEnvironmentId Id;
 	Id.Id = TEXT("fakeId");
 	WebApi->SetAgentEnvironment(Id);
 	return WebApi->TestExpectAsyncFunctionCall(
-		*this, TEXT("setAgentEnvironment"), *Id.ToJson(false));
+		*this, TEXT("setAgentEnvironment"), *Id.ToJson(false)).IsValid();
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -364,11 +261,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 
 bool FAIAssistantWebApiTestUpdateGlobalLocale::RunTest(const FString& UnusedParameters)
 {
-	FFakeWebApi WebApi;
+	FFakeWebApiContainer WebApi;
 	FString LocaleFromSetting = TEXT("fr");
 	WebApi->UpdateGlobalLocale(LocaleFromSetting);
 	return WebApi->TestExpectAsyncFunctionCall(
-		*this, TEXT("updateGlobalLocale"), *FString::Printf(TEXT("\"%s\""), *LocaleFromSetting));
+		*this, TEXT("updateGlobalLocale"), *FString::Printf(TEXT("\"%s\""),
+		*LocaleFromSetting)).IsValid();
 }
 
 #endif  // WITH_DEV_AUTOMATION_TESTS
