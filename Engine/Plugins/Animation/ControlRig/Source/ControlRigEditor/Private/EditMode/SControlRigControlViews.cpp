@@ -496,7 +496,7 @@ void SControlRigPoseView::Construct(const FArguments& InArgs)
 	{
 		if (FControlRigEditMode* EditMode = OwningWidget.Pin()->GetEditMode())
 		{
-			EditMode->OnControlRigAddedOrRemoved().AddRaw(this, &SControlRigPoseView::HandleControlAdded);
+			EditMode->OnControlRigAddedOrRemoved().AddSP(SharedThis(this), &SControlRigPoseView::HandleControlAdded);
 			TArray<UControlRig*> ControlRigs = GetControlRigs();
 			for (UControlRig* ControlRig : ControlRigs)
 			{

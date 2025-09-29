@@ -21,6 +21,7 @@ public:
 	virtual ~FControlRigBaseDockableView();
 	TArray<UControlRig*> GetControlRigs() const;
 
+	virtual TSharedRef<FControlRigBaseDockableView> AsSharedWidget() = 0;
 	virtual void SetEditMode(FControlRigEditMode& InEditMode);
 	FControlRigEditMode* GetEditMode() const;
 

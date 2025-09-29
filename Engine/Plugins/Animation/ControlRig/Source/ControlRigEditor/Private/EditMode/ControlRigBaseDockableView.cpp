@@ -42,10 +42,11 @@ void FControlRigBaseDockableView::SetEditMode(FControlRigEditMode& InEditMode)
 	if (FControlRigEditMode* EditMode = GetEditMode())
 	{
 		EditMode->OnControlRigAddedOrRemoved().RemoveAll(this);
-		EditMode->OnControlRigAddedOrRemoved().AddRaw(this, &FControlRigBaseDockableView::HandleControlAdded);
-		EditMode->OnControlRigVisibilityChanged().AddRaw(this, &FControlRigBaseDockableView::HandleRigVisibilityChanged);
+		EditMode->OnControlRigAddedOrRemoved().AddSP(AsSharedWidget(), &FControlRigBaseDockableView::HandleControlAdded);
+		EditMode->OnControlRigVisibilityChanged().RemoveAll(this);
+		EditMode->OnControlRigVisibilityChanged().AddSP(AsSharedWidget(), &FControlRigBaseDockableView::HandleRigVisibilityChanged);
 		EditMode->OnControlRigSelected().RemoveAll(this);
-		EditMode->OnControlRigSelected().AddRaw(this, &FControlRigBaseDockableView::HandlElementSelected);
+		EditMode->OnControlRigSelected().AddSP(AsSharedWidget(), &FControlRigBaseDockableView::HandlElementSelected);
 	}
 }
 
