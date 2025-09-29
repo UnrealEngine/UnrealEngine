@@ -61,10 +61,8 @@ void* FMallocStomp2::Malloc(SIZE_T Size, uint32 Alignment)
 
 void* FMallocStomp2::TryMalloc(SIZE_T Size, uint32 Alignment)
 {
-#if PLATFORM_64BITS
 	// 64-bit ABIs on x86_64 expect a 16-byte alignment
 	Alignment = FMath::Max<uint32>(Alignment, 16U);
-#endif
 
 	void* FullAllocationPointer = nullptr;
 
@@ -102,7 +100,7 @@ void* FMallocStomp2::TryMalloc(SIZE_T Size, uint32 Alignment)
 
 	if(bUseUnderrunMode)
 	{
-		const SIZE_T AlignedAllocationData = (Alignment > 0U) ? ((AllocationDataSize + Alignment - 1U) & -static_cast<int32>(Alignment)) : AllocationDataSize;
+		const SIZE_T AlignedAllocationData = ((AllocationDataSize + Alignment - 1U) & -static_cast<int32>(Alignment));
 		ReturnedPointer = reinterpret_cast<void*>(reinterpret_cast<uint8*>(FullAllocationPointer) + PageSize + AlignedAllocationData);
 	}
 	else

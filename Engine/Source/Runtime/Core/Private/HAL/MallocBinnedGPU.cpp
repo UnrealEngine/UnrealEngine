@@ -4,7 +4,7 @@
 
 PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
 
-#if PLATFORM_64BITS && PLATFORM_HAS_FPlatformVirtualMemoryBlock
+#if PLATFORM_HAS_FPlatformVirtualMemoryBlock
 #include "Logging/LogMacros.h"
 #include "Templates/Function.h"
 #include "GenericPlatform/GenericPlatformProcess.h"
@@ -526,7 +526,6 @@ FMallocBinnedGPU::FMallocBinnedGPU()
 	MBG_STAT(ConsolidatedMemory = 0;)
 	MBG_STAT(GPUProxyMemory = 0;)
 
-	check(!PLATFORM_32BITS);
 	ArenaParams.BasePageSize = 4096;
 	ArenaParams.AllocationGranularity = FPlatformMemory::FPlatformVirtualMemoryBlock::GetCommitAlignment();
 

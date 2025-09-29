@@ -26,12 +26,8 @@ thread_local SIZE_T VirtualAddressMax = 0;
 #define MALLOC_STOMP_KEEP_VIRTUAL_MEMORY 0
 #endif
 
-#if PLATFORM_64BITS
 // 64-bit ABIs on x86_64 expect a 16-byte alignment
 #define STOMPALIGNMENT 16U
-#else
-#define STOMPALIGNMENT 0U
-#endif
 
 static void MallocStompOverrunTest()
 {
@@ -93,14 +89,12 @@ void* FMallocStomp::TryMalloc(SIZE_T Size, uint32 Alignment)
 		Size = 1U;
 	}
 
-#if PLATFORM_64BITS
 	// 64-bit ABIs on x86_64 expect a 16-byte alignment
 	Alignment = FMath::Max<uint32>(Alignment, STOMPALIGNMENT);
-#endif
 
 	constexpr static SIZE_T AllocationDataSize = sizeof(FAllocationData);
 
-	const SIZE_T AlignedSize = Alignment ? ((Size + Alignment - 1) & -(int32)Alignment) : Size;
+	const SIZE_T AlignedSize = ((Size + Alignment - 1) & -(int32)Alignment);
 	const SIZE_T AlignmentSize = Alignment > PageSize ? Alignment - PageSize : 0;
 	const SIZE_T AllocFullPageSize = (AlignedSize + AlignmentSize + AllocationDataSize + PageSize - 1) & -(SSIZE_T)PageSize;
 	const SIZE_T TotalAllocationSize = AllocFullPageSize + PageSize;

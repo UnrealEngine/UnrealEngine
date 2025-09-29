@@ -60,10 +60,6 @@ struct FMallocBinned::FPoolInfo
 	FFreeMem*		FirstMem;   // 12/16
 	FPoolInfo*		Next;		// 16/24
 	FPoolInfo**		PrevLink;	// 20/32
-#if PLATFORM_32BITS
-	/** Explicit padding for 32 bit builds */
-	uint8 Padding[12]; // 32
-#endif
 
 	void SetAllocationSizes( uint32 InBytes, UPTRINT InOsBytes, uint32 InTableIndex, uint32 SmallAllocLimt )
 	{
