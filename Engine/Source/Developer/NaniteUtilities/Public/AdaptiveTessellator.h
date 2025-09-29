@@ -47,7 +47,7 @@ using FNumFunc = TFunctionRef< int32(
 	int32				// MaterialIndex
 ) >;
 
-class UE_DEPRECATED(5.9, "Nanite::FAdaptiveTessellator has moved to UE::GeometryCore::FAdaptiveTessellator")
+class UE_DEPRECATED(5.8, "Nanite::FAdaptiveTessellator has moved to UE::GeometryCore::FAdaptiveTessellator")
 FAdaptiveTessellator
 {
 public:
@@ -72,7 +72,7 @@ protected:
 
 	float	TargetError;
 	float	SampleRate;
-	
+
 	TArray< FLerpVert >&	Verts;
 	TArray< uint32 >&		Indexes;
 	TArray< int32 >&		MaterialIndexes;
@@ -86,7 +86,7 @@ protected:
 		int32		RequestIndex = -1;
 	};
 	TArray< FTriangle >		Triangles;
-	
+
 	TArray< uint32 >		FindRequests;
 	TArray< uint32 >		SplitRequests;
 	std::atomic< uint32 >	NumSplits;
@@ -106,7 +106,7 @@ protected:
 
 /**
  * Apply adaptive displacement to the input mesh.
- * 
+ *
  * @param Verts vertices
  * @param Indexes triangles, expressed as vertex indices grouped as triplets
  * @param MaterialIndexes material ids per triangle
@@ -118,7 +118,7 @@ protected:
  * @param GetNumSamples callback to query the number of samples for a subtriangle
  */
 NANITEUTILITIES_API void TessellateAdaptive(
-	TArray< FLerpVert >& Verts, 
+	TArray< FLerpVert >& Verts,
 	TArray< uint32 >& Indexes,
 	TArray< int32 >& MaterialIndexes,
 	float		TargetError,
@@ -129,7 +129,7 @@ NANITEUTILITIES_API void TessellateAdaptive(
 	FNumFunc	GetNumSamples,
 	bool        bApplyDisplacement = true, int32 InMode = -1);
 
-	
+
 } // end namespace AdaptiveTessellation
 
 } // namespace Nanite
