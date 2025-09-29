@@ -613,6 +613,17 @@ void AWorldPartitionHLOD::BuildHLOD(bool bForceBuild)
 	GetHLODBuildEventDelegate().Broadcast({ FWorldPartitionHLODBuildEvent::EEventType::EndBuild, this });
 }
 
+uint32 AWorldPartitionHLOD::ComputeHLODHash() const
+{
+	uint32 ComputedHLODHash = 0;
+	IWorldPartitionHLODUtilitiesModule* WPHLODUtilitiesModule = FModuleManager::Get().LoadModulePtr<IWorldPartitionHLODUtilitiesModule>("WorldPartitionHLODUtilities");
+	if (IWorldPartitionHLODUtilities* WPHLODUtilities = WPHLODUtilitiesModule != nullptr ? WPHLODUtilitiesModule->GetUtilities() : nullptr)
+	{
+		ComputedHLODHash = WPHLODUtilities->ComputeHLODHash(this);
+	}
+	return ComputedHLODHash;
+}
+
 FWorldPartitionHLODBuildEventDelegate& AWorldPartitionHLOD::GetHLODBuildEventDelegate()
 {
 	return HLODBuildEventDelegate;
