@@ -576,12 +576,11 @@ void RemapPreviousTransforms(
 		{
 			const FNDIRigidMeshCollisionData::FComponentBodyCount& PreviousCount = PreviousCounts[PreviousIndex];
 
-			if (PreviousCount.ComponentHash == CurrentCount.ComponentHash)
+			if ((PreviousCount.ComponentHash == CurrentCount.ComponentHash)
+				&& (PreviousCount.BoxCount == CurrentCount.BoxCount)
+				&& (PreviousCount.SphereCount == CurrentCount.SphereCount)
+				&& (PreviousCount.CapsuleCount == CurrentCount.CapsuleCount))
 			{
-				check(PreviousCount.BoxCount == CurrentCount.BoxCount);
-				check(PreviousCount.SphereCount == CurrentCount.SphereCount);
-				check(PreviousCount.CapsuleCount == CurrentCount.CapsuleCount);
-
 				bPreviousValuesCopied = true;
 
 				// For the body in the current tick, we found a match in the previous tick transforms.  Copy the previous tick transforms (stored in CurrentTransform)
