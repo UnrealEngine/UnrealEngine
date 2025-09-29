@@ -222,7 +222,7 @@ public:
 public:
 
 	/** Get the size of the project browser window */
-	static FVector2D GetProjectBrowserWindowSize() { return FVector2D(1190, 822); }
+	static FVector2D GetProjectBrowserWindowSize() { return FVector2D(1206, 822); }
 
 private:
 
