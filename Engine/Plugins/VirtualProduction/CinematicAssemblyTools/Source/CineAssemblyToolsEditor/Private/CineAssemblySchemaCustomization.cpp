@@ -65,7 +65,13 @@ void FCineAssemblySchemaCustomization::CustomizeDetails(IDetailLayoutBuilder& De
 					})
 				.OnTextCommitted_Lambda([this](const FText& InText, ETextCommit::Type InCommitType)
 					{
-						CustomizedSchema->RenameAsset(InText.ToString());
+						if (InCommitType != ETextCommit::Default)
+						{
+							if (!CustomizedSchema->SchemaName.Equals(InText.ToString()))
+							{
+								CustomizedSchema->RenameAsset(InText.ToString());
+							}
+						}
 					})
 				.OnVerifyTextChanged_Raw(this, &FCineAssemblySchemaCustomization::ValidateSchemaName)
 		];
