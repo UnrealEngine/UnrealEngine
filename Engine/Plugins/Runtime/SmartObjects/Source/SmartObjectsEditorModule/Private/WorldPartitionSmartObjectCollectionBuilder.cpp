@@ -77,7 +77,7 @@ bool UWorldPartitionSmartObjectCollectionBuilder::PreRun(UWorld* World, FPackage
 	TArray<USmartObjectComponent*> ExistingSOComponents;
 	FWorldPartitionHelpers::ForEachActorDescInstance(WorldPartition, AActor::StaticClass(), [this, WorldPartition, &ExistingSOComponents](const FWorldPartitionActorDescInstance* ActorDescInstance)
 	{
-		if (ActorDescInstance->GetTags().Contains(UE::SmartObject::WithSmartObjectTag)
+		if (ActorDescInstance->HasProperty(UE::SmartObject::WithSmartObjectTag)
 			&& ActorDescInstance->GetDataLayers().Num() > 0)
 		{
 			FWorldPartitionReference& ActorReference = SmartObjectReferences.Emplace_GetRef(WorldPartition, ActorDescInstance->GetGuid());

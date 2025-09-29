@@ -13,6 +13,7 @@
 namespace EEndPlayReason { enum Type : int; }
 
 class UAbilitySystemComponent;
+class FPropertyPairsMap;
 struct FSmartObjectRuntime;
 struct FSmartObjectComponentInstanceData;
 
@@ -173,6 +174,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return DefinitionRef;
 	}
+
+	UE_API virtual void GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const override;
 #endif // WITH_EDITOR
 
 	/** Returns this component Guid */
@@ -198,7 +201,6 @@ protected:
 	UFUNCTION(BlueprintImplementableEvent, Category = SmartObject, meta=(DisplayName = "OnSmartObjectEventReceived"))
 	UE_API void ReceiveOnEvent(const FSmartObjectEventData& EventData, const AActor* Interactor);
 
-	UE_API virtual void PostInitProperties() override;
 	UE_API virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode) override;
 	UE_API virtual void Serialize(FArchive& Ar) override;
 

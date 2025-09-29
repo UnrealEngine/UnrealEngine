@@ -90,28 +90,6 @@ void USmartObjectComponent::UpdateGUID()
 		})
 }
 
-void USmartObjectComponent::PostInitProperties()
-{
-	Super::PostInitProperties();
-#if WITH_EDITORONLY_DATA
-	if (HasAnyFlags(RF_ClassDefaultObject) == false)
-	{
-		AActor* Actor = GetOwner();
-		if (Actor != nullptr && Actor->HasAnyFlags(RF_ClassDefaultObject) == false)
-		{
-			// tagging owner actors since the tags get included in FWorldPartitionActorDesc 
-			// and that's the only way we can tell a given actor has a SmartObjectComponent 
-			// until it's fully loaded
-			if (Actor->Tags.Contains(UE::SmartObject::WithSmartObjectTag) == false)
-			{
-				Actor->Tags.AddUnique(UE::SmartObject::WithSmartObjectTag);
-				Actor->MarkPackageDirty();
-			}
-		}
-	}
-#endif // WITH_EDITORONLY_DATA
-}
-
 #if WITH_EDITORONLY_DATA
 bool USmartObjectComponent::ApplyDeprecation()
 {
@@ -480,6 +458,13 @@ TStructOnScope<FActorComponentInstanceData> USmartObjectComponent::GetComponentI
 }
 
 #if WITH_EDITOR
+void USmartObjectComponent::GetActorDescProperties(FPropertyPairsMap& PropertyPairsMap) const
+{
+	Super::GetActorDescProperties(PropertyPairsMap);
+
+	PropertyPairsMap.AddProperty(UE::SmartObject::WithSmartObjectTag);
+}
+
 void USmartObjectComponent::PostEditUndo()
 {
 	Super::PostEditUndo();
