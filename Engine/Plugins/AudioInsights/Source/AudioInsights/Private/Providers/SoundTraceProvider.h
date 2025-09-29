@@ -53,13 +53,12 @@ namespace UE::Audio::Insights
 		virtual void OnTimeControlMethodReset() override;
 
 #if WITH_EDITOR
-		void CollectParamsForTimestamp(const FAudioInsightsCacheManager& CacheManager, const double TimeMarker);
+		void CollectParamsForTimestamp(const FAudioInsightsCacheManager& CacheManager, const TArray<uint32>& ActiveSoundPlayOrderArray, const double TimeMarker);
 #else
 		void CollectParamsForTimestampStandalone(const TArray<uint32>& ActiveSoundPlayOrderArray, const double TimeMarker);
 #endif // WITH_EDITOR
 
 		void CacheIsPlottingFlagRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
-		void ResetDataBuffersRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
 
 #if !WITH_EDITOR
 		TUniquePtr<FSoundSessionCachedMessages> SessionCachedMessages;
