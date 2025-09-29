@@ -61,6 +61,9 @@ struct FDynamicMeshDisplacementPolicy
 		const FIndex3i Triangle = Mesh.GetTriangle(TriIndex);
 		const int LocalVtxIdx = IndexUtil::FindTriIndex(VertexIndex, Triangle);
 
+		// vertex is guaranteed to be referenced by triangle
+		check(LocalVtxIdx != -1);
+
 		const FIndex3i UVTri = UVOverlay->GetTriangle(TriIndex);
 		const FVector2f UV = TransformUVs(UVOverlay->GetElement(UVTri[LocalVtxIdx]));
 

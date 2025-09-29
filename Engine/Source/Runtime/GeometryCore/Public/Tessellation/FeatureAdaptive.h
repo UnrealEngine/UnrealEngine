@@ -33,7 +33,7 @@ public:
 
 	[[nodiscard]] FORCEINLINE bool NeedsCheck() const
 	{
-		return (Threshold * FeatureSize < IncircleRadius * UE_PI); // Early-out (also if IncircleRadius is NaN)
+		return (Threshold * FeatureSize < IncircleRadius * UE_PI); // Early-out (also if IncircleRadius is NaN or zero)
 	}
 
 	// check whether the edge should be refined refined
@@ -45,6 +45,7 @@ public:
 		const Math::TVector<T> NT = (TriVertices[(LocalEdge + 1) % 3] - TriVertices[LocalEdge]) ^ (FarVertex - TriVertices[LocalEdge]);
 		const T LSqNT = NT.SquaredLength();
 
+		// this expression evaluates to false for degenerate triangles
 		return ((TriNormal | NT) < FMath::Sqrt(LSqN * LSqNT) * FMath::Cos(Threshold * FeatureSize / IncircleRadius));
 	}
 

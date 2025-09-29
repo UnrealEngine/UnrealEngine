@@ -555,11 +555,12 @@ void ApplyAdaptiveDisplacement(
 			ActiveTriangles[TID] = true;
 		});
 
+		// Keep boundary of active triangle region constrained.
 		FEdgeConstraint NoFlipConstraint(EEdgeRefineFlags::FullyConstrained);
 		for (int EID : Mesh.EdgeIndicesItr())
 		{
 			const FDynamicMesh3::FEdge& Edge = Mesh.GetEdgeRef(EID);
-			if (ActiveTriangles[Edge.Tri[0]] == false || ActiveTriangles[Edge.Tri[1]] == false)
+			if (Edge.Tri[1] != IndexConstants::InvalidID && (ActiveTriangles[Edge.Tri[0]] != ActiveTriangles[Edge.Tri[1]]))
 			{
 				MeshConstraints.SetOrUpdateEdgeConstraint(EID, NoFlipConstraint);
 			}

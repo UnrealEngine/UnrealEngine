@@ -69,11 +69,6 @@ inline UE::Math::TVector2<T> CalculateErrorBounds(
 	const FVector2f MagnitudeBounds, // bounds 
 	const int32 DisplacementBoundsRefinements)
 {
-	if (MagnitudeBounds.X >= MagnitudeBounds.Y) 
-	{
-		return UE::Math::TVector2<T>(T(0.));
-	}
-
 	T MinBarycentric0 = FMath::Min3(Barycentrics[0].X, Barycentrics[1].X, Barycentrics[2].X);
 	T MaxBarycentric0 = FMath::Max3(Barycentrics[0].X, Barycentrics[1].X, Barycentrics[2].X);
 
