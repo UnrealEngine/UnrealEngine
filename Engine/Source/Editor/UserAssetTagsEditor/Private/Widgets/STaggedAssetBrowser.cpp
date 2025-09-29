@@ -1125,13 +1125,19 @@ TArray<UTaggedAssetBrowserConfiguration*> STaggedAssetBrowser::GetExtensionAsset
 
 		for(const FAssetData& ExtensionConfigurationAssetData : ExtensionAssets)
 		{
+			// If the asset isn't visible in the user's context, we skip
+			if(IAssetTools::Get().IsAssetVisible(ExtensionConfigurationAssetData, true) == false)
+			{
+				continue;
+			}
+			
 			UTaggedAssetBrowserConfiguration* ExtensionConfigurationAsset = Cast<UTaggedAssetBrowserConfiguration>(ExtensionConfigurationAssetData.GetAsset());
 
 			// The asset should have correct values but we make sure since we need to load it anyways
 			if(ExtensionConfigurationAsset->bIsExtension == false || ExtensionConfigurationAsset->ProfileName != TaggedBrowserProfileName)
 			{
 				continue;
-			}
+			}			
 
 			Result.Add(ExtensionConfigurationAsset);
 		}
