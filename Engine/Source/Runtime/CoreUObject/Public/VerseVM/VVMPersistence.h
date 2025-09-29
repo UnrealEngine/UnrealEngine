@@ -182,7 +182,7 @@ public:
 	DECLARE_EVENT_OneParam(IVersePersistence, FOnPersistentPairsUpdated, const TArray<FUpdatedPersistentPairSave>&);
 	virtual FOnPersistentPairsUpdated& OnPersistentPairsUpdated() = 0;
 
-	DECLARE_EVENT_OneParam(IVersePersistence, FOnPersistentMapsReleased, FName);
+	DECLARE_EVENT(IVersePersistence, FOnPersistentMapsReleased);
 	virtual FOnPersistentMapsReleased& OnPersistentMapsReleased() = 0;
 
 	/**
