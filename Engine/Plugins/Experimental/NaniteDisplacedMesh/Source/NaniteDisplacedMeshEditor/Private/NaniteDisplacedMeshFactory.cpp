@@ -18,6 +18,7 @@
 #include "IAssetTools.h"
 #include "Misc/PathViews.h"
 #include "UObject/LinkerLoad.h"
+#include "UObject/ICookInfo.h"
 
 #include "Rendering/NaniteResources.h"
 
@@ -152,6 +153,7 @@ UNaniteDisplacedMesh* LinkDisplacedMeshAsset(UNaniteDisplacedMesh* ExistingDispl
 	if (bCanLinkAgainstPresistentAsset)
 	{
 		// The mesh needed might already exist. Using load object because it's faster then using the asset registry which might still be loading
+		FCookLoadScope EditorOnlyScope(ECookLoadType::EditorOnly);
 		if (UNaniteDisplacedMesh* LoadedDisplacedMesh = LoadObject<UNaniteDisplacedMesh>(nullptr, *DisplacedAssetPath, nullptr, LOAD_Quiet))
 		{
 			// Finish loading the object if needed
