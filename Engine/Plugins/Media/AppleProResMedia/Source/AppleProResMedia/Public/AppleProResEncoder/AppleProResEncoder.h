@@ -164,6 +164,7 @@ private:
 	bool InitializeVideoTrack();
 	bool InitializeTimecodeTrack();
 	bool InitializeAudioTrack();
+	void ReleaseAndClearResources();
 
 private:
 	FAppleProResEncoderOptions Options;

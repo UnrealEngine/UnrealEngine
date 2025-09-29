@@ -62,7 +62,9 @@ public:
 			return false;
 		}
 
+		FPlatformProcess::PushDllDirectory(*ProResDllPath);
 		ProResToolboxLibHandle = FPlatformProcess::GetDllHandle(*ProResDllFullPath);
+		FPlatformProcess::PopDllDirectory(*ProResDllPath);
 		
 		if (ProResToolboxLibHandle == nullptr)
 		{

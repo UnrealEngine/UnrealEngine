@@ -104,6 +104,7 @@ private:
 	uint32_t GetFieldCount() const;
 	ProResFormatDescriptionFieldDetail GetFieldDetail() const;
 	bool HasAlpha() const;
+	void ReleaseAndClearResources();
 
 private:
 
