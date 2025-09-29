@@ -665,6 +665,26 @@ protected:
 	 * This should only be called from UPlayerInput::ProcessInputStack
 	 */
 	ENGINE_API virtual void EvaluateInputDelegates(const TArray<UInputComponent*>& InputComponentStack, const float DeltaTime, const bool bGamePaused, const TArray<TPair<FKey, FKeyState*>>& KeysWithEvents);
+
+	/** 
+	* Called just before iteration every input component on the stack to process their bound listener delegates.
+	* This provides an extension point to handle modifying the current input state before determining which input delegates should be fired.
+	*/
+	virtual void PrepareInputDelegatesForEvaluation(const TArray<UInputComponent*>& InputComponentStack, const float DeltaTime, const bool bGamePaused, const TArray<TPair<FKey, FKeyState*>>& KeysWithEvents) {}
+
+	/**
+	 * Evaluates a single input component on the component stack and executes its bound delegates.
+	 * 
+	 * @return True if this input component should BLOCK the rest of the input stack, preventing further components from evaluating their delegates.
+	 */
+	ENGINE_API virtual bool EvaluateInputComponentDelegates(UInputComponent* const IC, const TArray<TPair<FKey, FKeyState*>>& KeysWithEvents, const float DeltaTime, const bool bGamePaused);
+	
+	/** 
+	* Called on any input component which was not evaluated due to the input being blocked by another component earlier in the stack.
+	* These input components will not have had the EvaluateInputComponentDelegates flow executed, because they are blocked.
+	* This is a good spot to reset any delegate values if desired to reflect that they didn't execute for next frame.
+	*/
+	ENGINE_API virtual void EvaluateBlockedInputComponent(UInputComponent* InputComponent);
 	
 public:
 
