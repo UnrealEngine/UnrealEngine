@@ -10,19 +10,18 @@
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntitySettings.generated.h"
 
-
-#define GET_MASS_CONFIG_VALUE(a) (GetMutableDefault<UMassEntitySettings>()->a)
-
-struct FPropertyChangedEvent;
-
+#define GET_MASS_CONFIG_VALUE(a) \
+	UE_DEPRECATED_MACRO(5.8, "Use GetDefault<UMassEntitySettings>(*) directly.") \
+	(GetMutableDefault<UMassEntitySettings>()->a)
 
 /**
- * Implements the settings for MassEntity plugin
+ * Implements the settings for the MassEntity module
  */
 UCLASS(MinimalAPI, config = Mass, defaultconfig, DisplayName = "Mass Entity")
 class UMassEntitySettings : public UMassModuleSettings
 {
 	GENERATED_BODY()
+
 public:
 #if WITH_EDITORONLY_DATA
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSettingsChange, const FPropertyChangedEvent& /*PropertyChangedEvent*/);
@@ -37,13 +36,30 @@ public:
 	MASSENTITY_API TConstArrayView<FMassProcessingPhaseConfig> GetProcessingPhasesConfig();
 	const FMassProcessingPhaseConfig& GetProcessingPhaseConfig(const EMassProcessingPhase ProcessingPhase) const { check(ProcessingPhase != EMassProcessingPhase::MAX); return ProcessingPhasesConfig[int(ProcessingPhase)]; }
 
-	static FOnInitialized& GetOnInitializedEvent() { return GET_MASS_CONFIG_VALUE(OnInitializedEvent); }
+	FOnInitialized& GetOnInitialized() { return OnInitializedEvent; }
+
+	UE_DEPRECATED(5.8, "Use the instance method GetOnInitialized")
+	static FOnInitialized& GetOnInitializedEvent()
+	{
+		UMassEntitySettings* Settings = GetMutableDefault<UMassEntitySettings>();
+		return Settings->OnInitializedEvent;
+	}
+
 #if WITH_EDITOR
 	FOnSettingsChange& GetOnSettingsChange() { return OnSettingsChange; }
 
-	static bool IsInitialized() { return GET_MASS_CONFIG_VALUE(bInitialized); }
+	bool IsInitialized2() const { return bInitialized; }
+
+	UE_DEPRECATED(5.8, "Use the instance method IsInitialized2")
+	static bool IsInitialized()
+	{
+		const UMassEntitySettings* Settings = GetDefault<UMassEntitySettings>();
+		return Settings->bInitialized;
+	}
+#endif // WITH_EDITOR
 
 protected:
+#if WITH_EDITOR
 	MASSENTITY_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	MASSENTITY_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif // WITH_EDITOR
@@ -78,10 +94,11 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = Mass, Transient, Instanced, EditFixedSize)
 	TArray<TObjectPtr<UMassProcessor>> ProcessorCDOs;
 
-#if WITH_EDITORONLY_DATA
 protected:
+#if WITH_EDITORONLY_DATA
 	FOnSettingsChange OnSettingsChange;
 #endif // WITH_EDITORONLY_DATA
+
 	bool bInitialized = false;
 	bool bEngineInitialized = false;
 

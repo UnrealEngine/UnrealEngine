@@ -186,12 +186,12 @@ void UMassSimulationSubsystem::HandleSimulationTickingEnabledCVarChange(IConsole
 
 void UMassSimulationSubsystem::RebuildTickPipeline()
 {
-	TConstArrayView<FMassProcessingPhaseConfig> ProcessingPhasesConfig = GET_MASS_CONFIG_VALUE(GetProcessingPhasesConfig());
+	UMassEntitySettings* Settings = GetMutableDefault<UMassEntitySettings>();
+	TConstArrayView<FMassProcessingPhaseConfig> ProcessingPhasesConfig = Settings->GetProcessingPhasesConfig();
 	FString DependencyGraphFileName;
 
 #if WITH_EDITOR
 	const UWorld* World = GetWorld();
-	const UMassEntitySettings* Settings = GetMutableDefault<UMassEntitySettings>();
 	if (World != nullptr && Settings != nullptr && !Settings->DumpDependencyGraphFileName.IsEmpty())
 	{
 		DependencyGraphFileName = FString::Printf(TEXT("%s_%s"), *Settings->DumpDependencyGraphFileName, *ToString(World->GetNetMode()));

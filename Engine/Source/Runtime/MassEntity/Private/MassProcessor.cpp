@@ -604,8 +604,10 @@ void UMassCompositeProcessor::UpdateProcessorsCollection(TArrayView<FMassProcess
 	ChildPipeline.Reset();
 
 	const UWorld* World = GetWorld();
+	const UMassEntitySettings* Settings = GetDefault<UMassEntitySettings>();
+
 	const EProcessorExecutionFlags WorldExecutionFlags = UE::Mass::Utils::DetermineProcessorExecutionFlags(World, InWorldExecutionFlags);
-	const FMassProcessingPhaseConfig& PhaseConfig = GET_MASS_CONFIG_VALUE(GetProcessingPhaseConfig(ProcessingPhase));
+	const FMassProcessingPhaseConfig& PhaseConfig = Settings->GetProcessingPhaseConfig(ProcessingPhase);
 
 	for (FMassProcessorOrderInfo& ProcessorInfo : InOutOrderedProcessors)
 	{
