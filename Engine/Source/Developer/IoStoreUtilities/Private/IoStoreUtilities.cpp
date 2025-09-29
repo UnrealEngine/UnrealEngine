@@ -6188,7 +6188,7 @@ void FIoStoreChunkDatabase::WriteCSV(const FString& InOutputFileName, const TArr
 			}
 			else
 			{
-				ChangeListArchive->Logf(TEXT("%s,%s,NOCONTAINER,%s,%s,%"),
+				ChangeListArchive->Logf(TEXT("%s,%s,NOCONTAINER,%s,%s,%s"),
 					*MissingContainer->ContainerName, *ChunkName, *LexToString(NoContainerChunk.Id), *LexToString(NoContainerChunk.ChunkHash), *FindPackageForChunk(NoContainerChunk.Id).ToString());
 			}
 		}
