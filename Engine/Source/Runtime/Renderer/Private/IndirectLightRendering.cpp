@@ -1730,6 +1730,8 @@ void FDeferredShadingSceneRenderer::RenderDiffuseIndirectAndAmbientOcclusion(
 	}
 }
 
+void GetSubstrateTiledDepthStencilStateNoDepthTest(ESubstrateTileType InTileType, FGraphicsPipelineStateInitializer& GraphicsPSOInit, uint32& OutStencilRef);
+
 static void AddSkyReflectionPass(
 	FRDGBuilder& GraphBuilder, 
 	FViewInfo& View, 
@@ -1873,7 +1875,8 @@ static void AddSkyReflectionPass(
 	PassParameters->VS.TileIndirectBuffer = nullptr;
 	PassParameters->VS.TileListBuffer = nullptr;
 	const bool bSubstrateEnabled = Substrate::IsSubstrateEnabled();
-	if (bSubstrateEnabled)
+	const bool bSubstrateLightingPassesTiled = Substrate::AreLightingPassesTiled();
+	if (bSubstrateEnabled && bSubstrateLightingPassesTiled)
 	{
 		check(SubstrateTileMaterialType <= ESubstrateTileType::EComplexSpecial);
 		PassParameters->VS = Substrate::SetTileParameters(GraphBuilder, View, SubstrateTileMaterialType, SubstrateTilePrimitiveType);
@@ -1887,7 +1890,7 @@ static void AddSkyReflectionPass(
 		PassParameters,
 		ERDGPassFlags::Raster,
 		[PassParameters, &View, PixelShader, bCheckerboardSubsurfaceRendering, SubstrateTileMaterialType, bUseDepthBounds,
-		SubstrateTilePassVertexShader, bSubstrateEnabled, SubstrateTilePrimitiveType](FRDGAsyncTask, FRHICommandList& InRHICmdList)
+		SubstrateTilePassVertexShader, bSubstrateEnabled, SubstrateTilePrimitiveType, bSubstrateLightingPassesTiled](FRDGAsyncTask, FRHICommandList& InRHICmdList)
 	{
 		InRHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
 
@@ -1931,16 +1934,23 @@ static void AddSkyReflectionPass(
 			InRHICmdList.SetDepthBounds(Values.MinDepth, Values.MaxDepth);
 		}
 
-		if (bSubstrateEnabled)
+
+		uint32 StencilRef = 0u;
+		if (bSubstrateEnabled && !bSubstrateLightingPassesTiled)
+		{
+			GetSubstrateTiledDepthStencilStateNoDepthTest(SubstrateTileMaterialType, GraphicsPSOInit, StencilRef);
+		}
+
+		if (bSubstrateEnabled && bSubstrateLightingPassesTiled)
 		{
 			GraphicsPSOInit.BoundShaderState.VertexShaderRHI = SubstrateTilePassVertexShader.GetVertexShader();
 			GraphicsPSOInit.PrimitiveType = SubstrateTilePrimitiveType;
 		}
 
-		SetGraphicsPipelineState(InRHICmdList, GraphicsPSOInit, 0x0);
+		SetGraphicsPipelineState(InRHICmdList, GraphicsPSOInit, StencilRef);
 		SetShaderParameters(InRHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
 
-		if (bSubstrateEnabled)
+		if (bSubstrateEnabled && bSubstrateLightingPassesTiled)
 		{
 			SetShaderParameters(InRHICmdList, SubstrateTilePassVertexShader, SubstrateTilePassVertexShader.GetVertexShader(), PassParameters->VS);
 			InRHICmdList.DrawPrimitiveIndirect(PassParameters->VS.TileIndirectBuffer->GetIndirectRHICallBuffer(), Substrate::TileTypeDrawIndirectArgOffset(SubstrateTileMaterialType));

@@ -2069,6 +2069,12 @@ static TAutoConsoleVariable<int32> CVarSubstrateStochasticLighting(
 	TEXT("Enable stochastic lighting to get better performance."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarSubstrateTileLightingPasses(
+	TEXT("r.Substrate.TileLightingPasses"),
+	1,
+	TEXT("Enable tiling of full screen directional light or environment lighting passes. Disabling this can help performance on low end platform not supporting Rect primitives."),
+	ECVF_RenderThreadSafe);
+
 namespace Substrate
 {
 	bool IsSubstrateEnabled()
@@ -2332,6 +2338,11 @@ namespace Substrate
 		const bool bSubstrateHiddenMaterialAssetConversion = true;
 
 		return IsSubstrateEnabled() && bSubstrateHiddenMaterialAssetConversion;
+	}
+
+	bool AreLightingPassesTiled()
+	{
+		return CVarSubstrateTileLightingPasses.GetValueOnAnyThread() > 0;
 	}
 }
 
