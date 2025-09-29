@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SequencerAnimToolsModule.h"
+#include "SequencerAnimEditPivotTool.h"
+
 #include "EditorModeManager.h"
 #include "ILevelEditor.h"
 #include "LevelEditor.h"
@@ -26,6 +28,8 @@ void FSequencerAnimToolsModule::StartupModule()
 	{
 		MotionTrailOptions->OnDisplayPropertyChanged.AddRaw(this, &FSequencerAnimToolsModule::OnMotionTralOptionChanged);
 	}
+	FEditPivotCommands::Register();
+
 }
 
 void FSequencerAnimToolsModule::ShutdownModule()
@@ -37,6 +41,8 @@ void FSequencerAnimToolsModule::ShutdownModule()
 		MotionTrailOptions->OnDisplayPropertyChanged.RemoveAll(this);
 	}
 	*/
+	FEditPivotCommands::Unregister();
+
 }
 
 void FSequencerAnimToolsModule::OnMotionTralOptionChanged(FName PropertyName)
