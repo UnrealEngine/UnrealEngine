@@ -427,7 +427,7 @@ void FSkeletalMeshModelingToolsEditorModeToolkit::MakeToolAcceptCancelWidget()
 					{
 						if (EditorMode->GetApplyMode() == USkeletalMeshModelingToolsEditorMode::EApplyMode::ApplyOnToolExit)
 						{
-							return LOCTEXT("OverlayApplyToAsset", "Apply To Asset");
+							return LOCTEXT("OverlayApplyToAsset", "Apply to Asset");
 						}
 						
 						check(EditorMode->GetApplyMode() == USkeletalMeshModelingToolsEditorMode::EApplyMode::ApplyManually)
