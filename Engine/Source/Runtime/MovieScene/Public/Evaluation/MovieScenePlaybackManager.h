@@ -96,6 +96,8 @@ public:
 
 	/** Sets the current playback position, in display rate. */
 	MOVIESCENE_API void SetCurrentTime(const FFrameTime& InFrameTime);
+	/** Sets the current playback position, in display rate, as an offset from the effective start time. */
+	MOVIESCENE_API void SetCurrentTimeOffset(const FFrameTime& InFrameTimeOffset);
 
 	/** Get the effective playback range, in display rate, taking into account start/end offsets. */
 	MOVIESCENE_API TRange<FFrameTime> GetEffectivePlaybackRange() const;

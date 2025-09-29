@@ -370,6 +370,15 @@ void FMovieScenePlaybackManager::SetCurrentTime(const FFrameTime& InFrameTime)
 	PlaybackPosition.Reset(FMath::Clamp(CurrentTick, EffectiveStartTick, LastValidTick));
 }
 
+void FMovieScenePlaybackManager::SetCurrentTimeOffset(const FFrameTime& InFrameTimeOffset)
+{
+	const FFrameRate TickResolution = PlaybackPosition.GetOutputRate();
+	const FFrameNumber CurrentTickOffset = ConvertFrameTime(InFrameTimeOffset, DisplayRate, TickResolution).RoundToFrame();
+	const FFrameNumber EffectiveStartTick = SequenceStartTick + StartOffsetTicks;
+	const FFrameNumber LastValidTick = GetLastValidTick();
+	PlaybackPosition.Reset(FMath::Clamp(EffectiveStartTick + CurrentTickOffset, EffectiveStartTick, LastValidTick));
+}
+
 TRange<FFrameTime> FMovieScenePlaybackManager::GetEffectivePlaybackRange() const
 {
 	const FFrameNumber StartTick = SequenceStartTick + StartOffsetTicks;
