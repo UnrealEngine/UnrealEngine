@@ -30,7 +30,7 @@ ULakeCollisionComponent::ULakeCollisionComponent(const FObjectInitializer& Objec
 {
 	bHiddenInGame = true;
 	bCastDynamicShadow = false;
-	bIgnoreStreamingManagerUpdate = true;
+	SetIgnoreStreamingManagerUpdate(true);
 	bUseEditorCompositing = true;
 }
 

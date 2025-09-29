@@ -68,7 +68,7 @@ UShapeComponent::UShapeComponent(const FObjectInitializer& ObjectInitializer)
 #endif // WITH_EDITOR
 
 	// Ignore streaming updates since GetUsedMaterials() is not implemented.
-	bIgnoreStreamingManagerUpdate = true;
+	SetIgnoreStreamingManagerUpdate(true);
 
 	bUseSystemDefaultObstacleAreaClass = true;
 	AreaClassOverride = nullptr;

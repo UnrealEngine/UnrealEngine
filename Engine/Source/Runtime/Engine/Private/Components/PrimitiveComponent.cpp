@@ -398,11 +398,11 @@ UPrimitiveComponent::UPrimitiveComponent(const FObjectInitializer& ObjectInitial
 	bWantsOnUpdateTransform = true;
 
 	bCachedAllCollideableDescendantsRelative = false;
-	bAttachedToStreamingManagerAsStatic = false;
-	bAttachedToStreamingManagerAsDynamic = false;
-	bHandledByStreamingManagerAsDynamic = false;
-	bIgnoreStreamingManagerUpdate = false;
-	bAttachedToCoarseMeshStreamingManager = false;
+	SetAttachedToStreamingManagerAsStatic(false);
+	SetAttachedToStreamingManagerAsDynamic(false);
+	SetHandledByStreamingManagerAsDynamic(false);
+	SetIgnoreStreamingManagerUpdate(false);
+	SetAttachedToCoarseMeshStreamingManager(false);
 	bBulkReregister = false;
 	LastCheckedAllCollideableDescendantsTime = 0.f;
 
@@ -735,7 +735,7 @@ void UPrimitiveComponent::OnUnregister()
 	Super::OnUnregister();
 
 	// Unregister only has effect on dynamic primitives (as static ones are handled when the level visibility changes).
-	if (bAttachedToStreamingManagerAsDynamic || bAttachedToCoarseMeshStreamingManager)
+	if (IsAttachedToStreamingManagerAsDynamic() || IsAttachedToCoarseMeshStreamingManager())
 	{
 		IStreamingManager::Get().NotifyPrimitiveDetached(this);
 	}
@@ -1010,10 +1010,9 @@ void UPrimitiveComponent::ConditionalNotifyStreamingPrimitiveUpdated_Concurrent(
 	// It is based on a design where each component must either have bHandledByStreamingManagerAsDynamic or bAttachedToStreamingManagerAsStatic set.
 	// If this is not the case, then the component has never been handled before.
 	// The bIgnoreStreamingManagerUpdate flag is used to prevent handling component that are already in the update list or that don't have streaming data.
-	if (!bIgnoreStreamingManagerUpdate && (Mobility != EComponentMobility::Static || bHandledByStreamingManagerAsDynamic || (!bAttachedToStreamingManagerAsStatic && OwnerLevelHasRegisteredStaticComponentsInStreamingManager(GetOwner()))))
+	if (!IsIgnoreStreamingManagerUpdate() && (Mobility != EComponentMobility::Static || IsHandledByStreamingManagerAsDynamic() || (!IsAttachedToStreamingManagerAsStatic() && OwnerLevelHasRegisteredStaticComponentsInStreamingManager(GetOwner()))))
 	{
-		FStreamingManagerCollection* Collection = IStreamingManager::Get_Concurrent();
-		if (Collection)
+		if (FStreamingManagerCollection* Collection = IStreamingManager::Get_Concurrent())
 		{
 			Collection->NotifyPrimitiveUpdated_Concurrent(this);
 		}
@@ -1890,7 +1889,7 @@ void UPrimitiveComponent::PreSave(FObjectPreSaveContext ObjectSaveContext)
 void UPrimitiveComponent::BeginDestroy()
 {
 	// Whether static or dynamic, all references need to be freed
-	if (IsAttachedToStreamingManager() || bAttachedToCoarseMeshStreamingManager)
+	if (IsAttachedToStreamingManager() || IsAttachedToCoarseMeshStreamingManager())
 	{
 		IStreamingManager::Get().NotifyPrimitiveDetached(this);
 	}
@@ -4550,7 +4549,7 @@ void UPrimitiveComponent::UpdateBounds()
 
 	if (IsRegistered() && (GetWorld() != nullptr) && !GetWorld()->IsGameWorld() && (!OriginalBounds.Origin.Equals(Bounds.Origin) || !OriginalBounds.BoxExtent.Equals(Bounds.BoxExtent)) )
 	{
-		if (!bIgnoreStreamingManagerUpdate && !bHandledByStreamingManagerAsDynamic && bAttachedToStreamingManagerAsStatic)
+		if (!IsIgnoreStreamingManagerUpdate() && !IsHandledByStreamingManagerAsDynamic() && IsAttachedToStreamingManagerAsStatic())
 		{
 			FStreamingManagerCollection* Collection = IStreamingManager::Get_Concurrent();
 			if (Collection)

@@ -128,6 +128,11 @@ public:
 	/** Current bounds of the component */
 	FBoxSphereBounds Bounds;
 
+	const FBoxSphereBounds& GetBounds() const
+	{
+		return Bounds;
+	}
+
 private:
 	/** Location of the component relative to its parent */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, ReplicatedUsing=OnRep_Transform, Category = Transform, meta=(AllowPrivateAccess="true", LinearDeltaSensitivity = "1", Delta = "1.0"))

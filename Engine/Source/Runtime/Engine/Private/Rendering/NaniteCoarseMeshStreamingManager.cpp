@@ -209,7 +209,7 @@ namespace Nanite
 				bool bRequestReleased = ComponentsToRelease && ComponentsToRelease->Contains(Component);
 				if (!bRequestReleased)
 				{
-					Component->bAttachedToCoarseMeshStreamingManager = false;
+					Component->SetAttachedToCoarseMeshStreamingManager(false);
 				}
 			}
 		}
@@ -266,7 +266,7 @@ namespace Nanite
 
 		FScopeLock ScopeLock(&UpdateCS);
 						
-		if (bCheckStaticMeshChanged && Primitive->bAttachedToCoarseMeshStreamingManager)
+		if (bCheckStaticMeshChanged && Primitive->IsAttachedToCoarseMeshStreamingManager())
 		{
 			UStreamableRenderAsset** RegisteredAsset = ComponentToRenderAssetLookUpMap.Find(Primitive);
 			check(RegisteredAsset);
@@ -279,7 +279,7 @@ namespace Nanite
 		}
 
 		// Still/already registered, then done
-		if (Primitive->bAttachedToCoarseMeshStreamingManager)
+		if (Primitive->IsAttachedToCoarseMeshStreamingManager())
 		{
 			return;
 		}
@@ -313,7 +313,7 @@ namespace Nanite
 		ComponentToRenderAssetLookUpMap.Add(Primitive, StaticMesh);
 
 		// Mark tracked
-		Primitive->bAttachedToCoarseMeshStreamingManager = true;
+		Primitive->SetAttachedToCoarseMeshStreamingManager(true);
 	}
 
 	void FCoarseMeshStreamingManager::UnregisterComponent(const UPrimitiveComponent* Primitive)
@@ -339,7 +339,7 @@ namespace Nanite
 		FScopeLock ScopeLock(&UpdateCS);
 
 		// Not tracked then early out
-		if (!Primitive->bAttachedToCoarseMeshStreamingManager)
+		if (!Primitive->IsAttachedToCoarseMeshStreamingManager())
 		{
 			return;
 		}
@@ -356,7 +356,7 @@ namespace Nanite
 		verify(ComponentToRenderAssetLookUpMap.Remove(Primitive) == 1);
 
 		// Mark untracked
-		Primitive->bAttachedToCoarseMeshStreamingManager = false;
+		Primitive->SetAttachedToCoarseMeshStreamingManager(false);
 	}
 
 	void FCoarseMeshStreamingManager::RequestUpdateCachedRenderState(const UStreamableRenderAsset* RenderAsset)

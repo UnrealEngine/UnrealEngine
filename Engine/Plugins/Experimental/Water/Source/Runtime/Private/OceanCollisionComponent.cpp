@@ -24,7 +24,7 @@ UOceanCollisionComponent::UOceanCollisionComponent(const FObjectInitializer& Obj
 {
 	bHiddenInGame = true;
 	bCastDynamicShadow = false;
-	bIgnoreStreamingManagerUpdate = true;
+	SetIgnoreStreamingManagerUpdate(true);
 	bUseEditorCompositing = true;
 }
 

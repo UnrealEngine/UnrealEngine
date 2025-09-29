@@ -40,10 +40,10 @@ void FLevelRenderAssetManager::Remove(FRemovedRenderAssetArray* RemovedRenderAss
 			check(PrimitiveComponent->IsValidLowLevelFast());
 
 			// Don't check as there can be duplicates in PendingComponents
-			//check(PrimitiveComponent->bAttachedToStreamingManagerAsStatic);
+			//check(PrimitiveComponent->IsAttachedToStreamingManagerAsStatic());
 
 			// A component can only be referenced in one level, so if it was here, we can clear the flag
-			PrimitiveComponent->bAttachedToStreamingManagerAsStatic = false;
+			PrimitiveComponent->SetAttachedToStreamingManagerAsStatic(false);
 		}
 	};
 
@@ -80,8 +80,8 @@ float FLevelRenderAssetManager::GetWorldTime() const
 void FLevelRenderAssetManager::SetAsStatic(FDynamicRenderAssetInstanceManager& DynamicComponentManager, const UPrimitiveComponent* Primitive, bool bIsConcurrent)
 {
 	check(Primitive);
-	Primitive->bAttachedToStreamingManagerAsStatic = true;
-	if (Primitive->bHandledByStreamingManagerAsDynamic)
+	Primitive->SetAttachedToStreamingManagerAsStatic(true);
+	if (Primitive->IsHandledByStreamingManagerAsDynamic())
 	{
 		if (bIsConcurrent)
 		{
@@ -93,7 +93,7 @@ void FLevelRenderAssetManager::SetAsStatic(FDynamicRenderAssetInstanceManager& D
 		{
 			DynamicComponentManager.Remove(Primitive, nullptr);
 		}
-		Primitive->bHandledByStreamingManagerAsDynamic = false;
+		Primitive->SetHandledByStreamingManagerAsDynamic(false);
 	}
 }
 
@@ -101,8 +101,8 @@ void FLevelRenderAssetManager::SetAsStatic(FDynamicRenderAssetInstanceManager& D
 void FLevelRenderAssetManager::SetAsDynamic(FDynamicRenderAssetInstanceManager& DynamicComponentManager, FStreamingTextureLevelContext& LevelContext, const UPrimitiveComponent* Primitive, bool bIsConcurrent)
 {
 	check(Primitive);
-	Primitive->bAttachedToStreamingManagerAsStatic = false;
-	if (!Primitive->bHandledByStreamingManagerAsDynamic)
+	Primitive->SetAttachedToStreamingManagerAsStatic(false);
+	if (!Primitive->IsHandledByStreamingManagerAsDynamic())
 	{
 		if (bIsConcurrent)
 		{

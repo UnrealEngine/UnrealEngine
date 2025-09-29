@@ -56,7 +56,7 @@ bool FStaticRenderAssetInstanceManager::CanManage(const UPrimitiveComponent* Com
 	// This manager only manages static components from static actors.
 	// Note that once the view has been shared, no other modifications are allowed.
 	// Also, the manager allows to add unregistered components until the first shared view is required.
-	if (!AsyncView && Component && Component->Mobility == EComponentMobility::Static)
+	if (!AsyncView && Component && Component->GetMobility() == EComponentMobility::Static)
 	{
 		// !IsValid(Primitive) || Primitive->HasAnyFlags(RF_BeginDestroyed|RF_FinishDestroyed)
 		const AActor* Owner = Component->GetOwner();

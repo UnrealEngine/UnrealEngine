@@ -298,7 +298,7 @@ void FAsyncAddPrimitiveQueue::FAddPrimitivesTask::Execute(UPrimitiveComponent* C
 		if (Component->IsRenderStateCreated() || !bAppCanEverRender)
 		{
 			// Skip if SceneProxy is already created
-			if (Component->SceneProxy == nullptr)
+			if (Component->GetSceneProxy() == nullptr)
 			{
 				InScene->AddPrimitive(Component);
 			}

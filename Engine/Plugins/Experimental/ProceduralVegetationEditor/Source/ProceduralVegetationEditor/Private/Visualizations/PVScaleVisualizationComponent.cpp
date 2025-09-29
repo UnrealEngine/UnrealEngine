@@ -16,7 +16,7 @@ UPVScaleVisualizationComponent::UPVScaleVisualizationComponent()
 	PrimaryComponentTick.bCanEverTick = true;
 	bUseEditorCompositing = true;
 	SetGenerateOverlapEvents(false);
-	bIgnoreStreamingManagerUpdate = true;
+	SetIgnoreStreamingManagerUpdate(true);
 
 	int32 ComponentIndex = 0;
 	for (TObjectPtr<UTextRenderComponent>& Component : TextRenderComponents)

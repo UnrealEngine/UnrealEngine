@@ -278,6 +278,11 @@ public:
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=LOD)
 	float MinDrawDistance;
 
+	float GetMinDrawDistance() const
+	{
+		return MinDrawDistance;
+	}
+
 	/**  Max draw distance exposed to LDs. The real max draw distance is the min (disregarding 0) of this and volumes affecting this object. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=LOD, meta=(DisplayName="Desired Max Draw Distance") )
 	float LDMaxDrawDistance;
@@ -348,8 +353,23 @@ public:
 	/** Primitive is part of a batch being bulk reregistered. Applies to UStaticMeshComponent, see FStaticMeshComponentBulkReregisterContext for details. */
 	mutable uint8 bBulkReregister : 1;
 
+	void SetAttachedToStreamingManagerAsStatic(bool bValue) const { bAttachedToStreamingManagerAsStatic = bValue; }
+	bool IsAttachedToStreamingManagerAsStatic() const { return bAttachedToStreamingManagerAsStatic; }
+
+	void SetAttachedToStreamingManagerAsDynamic(bool bValue) const { bAttachedToStreamingManagerAsDynamic = bValue; }
+	bool IsAttachedToStreamingManagerAsDynamic() const { return bAttachedToStreamingManagerAsDynamic; }
+
+	void SetHandledByStreamingManagerAsDynamic(bool bValue) const { bHandledByStreamingManagerAsDynamic = bValue; }
+	bool IsHandledByStreamingManagerAsDynamic() const { return bHandledByStreamingManagerAsDynamic; }
+
+	void SetIgnoreStreamingManagerUpdate(bool bValue) const { bIgnoreStreamingManagerUpdate = bValue; }
+	bool IsIgnoreStreamingManagerUpdate() const { return bIgnoreStreamingManagerUpdate; }
+
+	void SetAttachedToCoarseMeshStreamingManager(bool bValue) const { bAttachedToCoarseMeshStreamingManager = bValue; }
+	bool IsAttachedToCoarseMeshStreamingManager() const { return bAttachedToCoarseMeshStreamingManager; }
+
 	/** Whether this primitive is referenced by the streaming manager and should sent callbacks when detached or destroyed */
-	inline bool IsAttachedToStreamingManager() const { return !!(bAttachedToStreamingManagerAsStatic | bAttachedToStreamingManagerAsDynamic); }
+	bool IsAttachedToStreamingManager() const { return IsAttachedToStreamingManagerAsStatic() || IsAttachedToStreamingManagerAsDynamic(); }
 
 	/** 
 	 * Indicates if we'd like to create physics state all the time (for collision and simulation). 
@@ -481,6 +501,11 @@ public:
 	/** If true, forces mips for textures used by this component to be resident when this component's level is loaded. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category=TextureStreaming)
 	uint8 bForceMipStreaming:1;
+
+	bool IsMipStreamingForced() const
+	{
+		return bForceMipStreaming;
+	}
 
 	/** If true a hit-proxy will be generated for each instance of instanced static meshes.
 	 *  This allows for other systems, like selection in viewports, to function at the individual instance.

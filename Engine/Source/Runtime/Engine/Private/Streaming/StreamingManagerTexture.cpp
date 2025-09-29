@@ -1124,7 +1124,7 @@ void FRenderAssetStreamingManager::NotifyActorDestroyed( AActor* Actor )
 		DynamicComponentManager.Remove(Component, &RemovedRenderAssets);
 
 		// Reset this now as we have finished iterating over the levels
-		Component->bAttachedToStreamingManagerAsStatic = false;
+		Component->SetAttachedToStreamingManagerAsStatic(false);
 	}
 
 	SetRenderAssetsRemovedTimestamp(RemovedRenderAssets);
@@ -1142,7 +1142,7 @@ void FRenderAssetStreamingManager::RemoveStaticReferences(const UPrimitiveCompon
 
 	check(Primitive);
 
-	if (Primitive->bAttachedToStreamingManagerAsStatic)
+	if (Primitive->IsAttachedToStreamingManagerAsStatic())
 	{
 		FRemovedRenderAssetArray RemovedRenderAssets;
 		ULevel* Level = Primitive->GetComponentLevel();
@@ -1154,7 +1154,7 @@ void FRenderAssetStreamingManager::RemoveStaticReferences(const UPrimitiveCompon
 				LevelManager->RemoveComponentReferences(Primitive, RemovedRenderAssets);
 			}
 		}
-		Primitive->bAttachedToStreamingManagerAsStatic = false;
+		Primitive->SetAttachedToStreamingManagerAsStatic(false);
 		// Nothing to do with removed textures/meshes as we are about to reinsert
 	}
 }
@@ -1184,7 +1184,7 @@ void FRenderAssetStreamingManager::NotifyPrimitiveDetached( const UPrimitiveComp
 		UE_LOG(LogContentStreaming, Log, TEXT("NotifyPrimitiveDetached(0x%08x \"%s\"), IsRegistered=%d"), SIZE_T(Primitive), *Primitive->GetReadableName(), Primitive->IsRegistered());
 #endif
 
-	if (Primitive->bAttachedToStreamingManagerAsStatic)
+	if (Primitive->IsAttachedToStreamingManagerAsStatic())
 	{
 		// Here we assume that level can not be changed in game, to allow an optimized path.
 		// If there is not level, then we assume it could be in any level.
@@ -1205,7 +1205,7 @@ void FRenderAssetStreamingManager::NotifyPrimitiveDetached( const UPrimitiveComp
 					LevelManager->RemoveComponentReferences(Primitive, RemovedRenderAssets);
 				}
 			}
-			Primitive->bAttachedToStreamingManagerAsStatic = false;
+			Primitive->SetAttachedToStreamingManagerAsStatic(false);
 		}
 	}
 	
@@ -1252,7 +1252,7 @@ void FRenderAssetStreamingManager::NotifyPrimitiveUpdated( const UPrimitiveCompo
 
 	// This can sometime be called from async threads if actor constructor ends up calling SetStaticMesh, for example.
 	// When this happens, the states will be initialized when the components render states will be set.
-	if (IsInGameThread() && bUseDynamicStreaming && Primitive && !Primitive->bIgnoreStreamingManagerUpdate)
+	if (IsInGameThread() && bUseDynamicStreaming && Primitive && !Primitive->IsIgnoreStreamingManagerUpdate())
 	{
 		FScopeLock ScopeLock(&CriticalSection);
 
@@ -1261,18 +1261,18 @@ void FRenderAssetStreamingManager::NotifyPrimitiveUpdated( const UPrimitiveCompo
 		const bool bHasRenderStateUpdateScheduled = !Primitive->IsRegistered() || !Primitive->IsRenderStateCreated() || Primitive->IsRenderStateDirty();
 		bool bUpdatePrimitive = false;
 
-		if (Primitive->bHandledByStreamingManagerAsDynamic)
+		if (Primitive->IsHandledByStreamingManagerAsDynamic())
 		{
 			// If an update is already scheduled and it is already handled as dynamic, nothing to do.
 			bUpdatePrimitive = !bHasRenderStateUpdateScheduled;
 		}
-		else if (Primitive->bAttachedToStreamingManagerAsStatic)
+		else if (Primitive->IsAttachedToStreamingManagerAsStatic())
 		{
 			// Change this primitive from being handled as static to being handled as dynamic.
 			// This is required because the static data can not be updated.
 			RemoveStaticReferences(Primitive);
 
-			Primitive->bHandledByStreamingManagerAsDynamic = true;
+			Primitive->SetHandledByStreamingManagerAsDynamic(true);
 			bUpdatePrimitive = !bHasRenderStateUpdateScheduled;
 		}
 		else

@@ -43,8 +43,10 @@ void FBounds4::UnpackBounds(int32 Index, const UPrimitiveComponent* Component)
 
 	if (PackedRelativeBox[Index])
 	{
+		const FBoxSphereBounds& ComponentBounds = Component->GetBounds();
+
 		FBoxSphereBounds SubBounds;
-		UnpackRelativeBox(Component->Bounds, PackedRelativeBox[Index], SubBounds);
+		UnpackRelativeBox(ComponentBounds, PackedRelativeBox[Index], SubBounds);
 
 		// Update the visibility range once we have the bounds.
 		float MinDistance2 = 0, MinRange2 = 0, MaxRange2 = FLT_MAX;
@@ -53,9 +55,9 @@ void FBounds4::UnpackBounds(int32 Index, const UPrimitiveComponent* Component)
 		OriginX.Component(Index) = SubBounds.Origin.X;
 		OriginY.Component(Index) = SubBounds.Origin.Y;
 		OriginZ.Component(Index) = SubBounds.Origin.Z;
-		RangeOriginX.Component(Index) = Component->Bounds.Origin.X;
-		RangeOriginY.Component(Index) = Component->Bounds.Origin.Y;
-		RangeOriginZ.Component(Index) = Component->Bounds.Origin.Z;
+		RangeOriginX.Component(Index) = ComponentBounds.Origin.X;
+		RangeOriginY.Component(Index) = ComponentBounds.Origin.Y;
+		RangeOriginZ.Component(Index) = ComponentBounds.Origin.Z;
 		ExtentX.Component(Index) = SubBounds.BoxExtent.X;
 		ExtentY.Component(Index) = SubBounds.BoxExtent.Y;
 		ExtentZ.Component(Index) = SubBounds.BoxExtent.Z;
@@ -247,12 +249,12 @@ void FRenderAssetInstanceView::GetDistanceAndRange(const UPrimitiveComponent* Co
 
 	const UPrimitiveComponent* LODParent = Component->GetLODParentPrimitive();
 
-	MinDistanceSq = FMath::Max<float>(0, Component->MinDrawDistance - (RenderAssetInstanceBounds.Origin - Component->Bounds.Origin).Size() - RenderAssetInstanceBounds.SphereRadius);
+	MinDistanceSq = FMath::Max<float>(0, Component->GetMinDrawDistance() - (RenderAssetInstanceBounds.Origin - Component->GetBounds().Origin).Size() - RenderAssetInstanceBounds.SphereRadius);
 	MinDistanceSq *= MinDistanceSq;
-	MinRangeSq = FMath::Max<float>(0, Component->MinDrawDistance);
+	MinRangeSq = FMath::Max<float>(0, Component->GetMinDrawDistance());
 	MinRangeSq *= MinRangeSq;
 	// Max distance when HLOD becomes visible.
-	MaxRangeSq = LODParent ? GetMaxDrawDistSqWithLODParent(Component->Bounds.Origin, LODParent->Bounds.Origin, LODParent->MinDrawDistance, LODParent->Bounds.SphereRadius) : FLT_MAX;
+	MaxRangeSq = LODParent ? GetMaxDrawDistSqWithLODParent(Component->GetBounds().Origin, LODParent->GetBounds().Origin, LODParent->GetMinDrawDistance(), LODParent->GetBounds().SphereRadius) : FLT_MAX;
 }
 
 void FRenderAssetInstanceView::SwapData(FRenderAssetInstanceView* Lfs, FRenderAssetInstanceView* Rhs)

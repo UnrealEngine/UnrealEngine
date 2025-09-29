@@ -62,7 +62,7 @@ UPVLineBatchComponent::UPVLineBatchComponent()
 	PrimaryComponentTick.bCanEverTick = true;
 	bUseEditorCompositing = true;
 	SetGenerateOverlapEvents(false);
-	bIgnoreStreamingManagerUpdate = true;
+	SetIgnoreStreamingManagerUpdate(true);
 	
 	BBox = FBox(ForceInit);
 	Bounds = FBoxSphereBounds(FVector::ZeroVector, FVector::OneVector, 1);
