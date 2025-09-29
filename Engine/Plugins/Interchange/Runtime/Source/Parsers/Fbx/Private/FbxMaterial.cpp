@@ -26,8 +26,8 @@ namespace UE
 			// same enum as the one in EngineTypes, but to avoid compiling against Engine (it has some compile failures on Mac)
 			enum EBlendMode : int
 			{
-				BLEND_Masked,
 				BLEND_Opaque,
+				BLEND_Masked,
 				BLEND_Translucent,
 				BLEND_Additive,
 				BLEND_Modulate,
