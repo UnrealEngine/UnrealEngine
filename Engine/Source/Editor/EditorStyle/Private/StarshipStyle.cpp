@@ -7204,14 +7204,6 @@ void FStarshipEditorStyle::FStyle::SetupLandscapeEditorStyle()
 #if WITH_EDITOR
 	// Landscape Editor
 	{
-		// Modes
-		Set("LandscapeEditor.ManageMode", new IMAGE_BRUSH("Icons/icon_Landscape_Mode_Manage_40x", Icon40x40));
-		Set("LandscapeEditor.SculptMode", new IMAGE_BRUSH("Icons/icon_Landscape_Mode_Sculpt_40x", Icon40x40));
-		Set("LandscapeEditor.PaintMode",  new IMAGE_BRUSH("Icons/icon_Landscape_Mode_Paint_40x",  Icon40x40));
-		Set("LandscapeEditor.ManageMode.Small", new IMAGE_BRUSH("Icons/icon_Landscape_Mode_Manage_20x", Icon20x20));
-		Set("LandscapeEditor.SculptMode.Small", new IMAGE_BRUSH("Icons/icon_Landscape_Mode_Sculpt_20x", Icon20x20));
-		Set("LandscapeEditor.PaintMode.Small",  new IMAGE_BRUSH("Icons/icon_Landscape_Mode_Paint_20x",  Icon20x20));
-
 		{
 			// Tools
 			Set("LandscapeEditor.NewLandscape",					new IMAGE_BRUSH("Icons/Landscape/Landscape_NewLandscape_x40",		Icon20x20));
@@ -7285,7 +7277,6 @@ void FStarshipEditorStyle::FStyle::SetupLandscapeEditorStyle()
 			Set("LandscapeEditor.CircleBrush_Spherical.Small",	new IMAGE_BRUSH("Icons/Landscape/Landscape_FalloffSpherical_x40",  Icon20x20));
 			Set("LandscapeEditor.CircleBrush_Tip",      		new IMAGE_BRUSH("Icons/Landscape/Landscape_FalloffTip_x40",        Icon20x20));
 			Set("LandscapeEditor.CircleBrush_Tip.Small",      	new IMAGE_BRUSH("Icons/Landscape/Landscape_FalloffTip_x40",        Icon20x20));
-
 		}
 
 		Set("LandscapeEditor.Brush.AffectsHeightmap", new IMAGE_BRUSH("Icons/icon_Landscape_Affects_Heightmap_16x", Icon16x16));
@@ -7311,34 +7302,27 @@ void FStarshipEditorStyle::FStyle::SetupLandscapeEditorStyle()
 		Set("LandscapeEditor.TargetList.RowSelected",          new BOX_BRUSH("Common/RoundedSelection_16x", 4.0f / 16.0f, FStyleColors::Select));
 		Set("LandscapeEditor.TargetList.RowSelectedHovered",   new BOX_BRUSH("Common/RoundedSelection_16x", 4.0f / 16.0f, FStyleColors::PrimaryHover));
 
-		Set("LandscapeEditor.Target_Heightmap",  new IMAGE_BRUSH_SVG("Icons/icon_Landscape_Target_Heightmap_64x",  Icon48x48));
-		Set("LandscapeEditor.Target_Weightmap",	 new IMAGE_BRUSH_SVG("Icons/icon_Landscape_Target_Weightmap_64x",  Icon48x48));
-		Set("LandscapeEditor.Target_Visibility", new IMAGE_BRUSH_SVG("Icons/icon_Landscape_Target_Visibility_64x", Icon48x48));
-		Set("LandscapeEditor.Target_Unknown",    new IMAGE_BRUSH_SVG("Icons/icon_Landscape_Target_Unknown_64x",    Icon48x48));
+		Set("LandscapeEditor.Target_Heightmap",  new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Target_Heightmap_64x",  Icon48x48));
+		Set("LandscapeEditor.Target_Weightmap",	 new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Target_Weightmap_64x",  Icon48x48));
+		Set("LandscapeEditor.Target_Visibility", new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Target_Visibility_64x", Icon48x48));
+		Set("LandscapeEditor.Target_Unknown",    new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Target_Unknown_64x",    Icon48x48));
 
 		Set("LandscapeEditor.Target_Create",     new IMAGE_BRUSH("Icons/PlusSymbol_12x", Icon12x12));
 		Set("LandscapeEditor.Target_Delete",     new IMAGE_BRUSH("Icons/Cross_12x", Icon12x12));
 
-		Set("LandscapeEditor.Target_DisplayOrder.Default", new IMAGE_BRUSH("Icons/icon_landscape_sort_base", Icon16x16));
-		Set("LandscapeEditor.Target_DisplayOrder.Alphabetical", new IMAGE_BRUSH("Icons/icon_landscape_sort_alphabetical", Icon16x16));
-		Set("LandscapeEditor.Target_DisplayOrder.Custom", new IMAGE_BRUSH("Icons/icon_landscape_sort_custom", Icon16x16));
-		Set("LandscapeEditor.Target_DisplayOrder.ByBlendMethod", new IMAGE_BRUSH("Icons/icon_landscape_sort_byblendmethod", Icon16x16));
+		Set("LandscapeEditor.Target_DisplayOrder.Default.Ascending", new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Target_DisplayOrder_Default_Ascending_16x", Icon16x16));
+		Set("LandscapeEditor.Target_DisplayOrder.Default.Descending", new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Target_DisplayOrder_Default_Descending_16x", Icon16x16));
+		Set("LandscapeEditor.Target_DisplayOrder.Alphabetical.Ascending", new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Target_DisplayOrder_Alphabetical_Ascending_16x", Icon16x16));
+		Set("LandscapeEditor.Target_DisplayOrder.Alphabetical.Descending", new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Target_DisplayOrder_Alphabetical_Descending_16x", Icon16x16));
+		Set("LandscapeEditor.Target_DisplayOrder.ByBlendMethod.Ascending", new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Target_DisplayOrder_ByBlendMethod_Ascending_16x", Icon16x16));
+		Set("LandscapeEditor.Target_DisplayOrder.ByBlendMethod.Descending", new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Target_DisplayOrder_ByBlendMethod_Descending_16x", Icon16x16));
+		Set("LandscapeEditor.Target_DisplayOrder.Custom", new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Target_DisplayOrder_Custom_16x", Icon16x16));
 
 		Set("LandscapeEditor.TargetList.DropZone.Above", new BOX_BRUSH("Common/VerticalBoxDropZoneIndicator_Above", FMargin(10.0f / 16.0f, 10.0f / 16.0f, 0, 0), SelectionColor_Subdued));
 		Set("LandscapeEditor.TargetList.DropZone.Below", new BOX_BRUSH("Common/VerticalBoxDropZoneIndicator_Below", FMargin(10.0f / 16.0f, 0, 0, 10.0f / 16.0f), SelectionColor_Subdued));
 
-		Set("LandscapeEditor.Layer.Sync", new IMAGE_BRUSH_SVG("Icons/icon_Landscape_Layers_From_Material_16x", Icon16x16));
-		Set("LandscapeEditor.Layer.AutoFill", new IMAGE_BRUSH_SVG("Icons/icon_Landscape_Layers_AutoFill_16x", Icon16x16));
-
-		Set("LandscapeEditor.SpinBox", FSpinBoxStyle(GetWidgetStyle<FSpinBoxStyle>("SpinBox"))
-			.SetTextPadding(FMargin(0.f))
-			.SetBackgroundBrush(FSlateNoResource())
-			.SetHoveredBackgroundBrush(FSlateNoResource())
-			.SetInactiveFillBrush(FSlateNoResource())
-			.SetActiveFillBrush(FSlateNoResource())
-			.SetForegroundColor(FSlateColor::UseForeground())
-			.SetArrowsImage(FSlateNoResource())
-		);
+		Set("LandscapeEditor.Layer.Sync", new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Layers_From_Material_16x", Icon16x16));
+		Set("LandscapeEditor.Layer.AutoFill", new IMAGE_BRUSH_SVG("Icons/Landscape/Landscape_Layers_AutoFill_16x", Icon16x16));
 }
 
 #endif

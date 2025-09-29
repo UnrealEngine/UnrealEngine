@@ -129,6 +129,7 @@ ULandscapeEditorObject::ULandscapeEditorObject(const FObjectInitializer& ObjectI
 
 	, BrushComponentSize(1)
 	, TargetDisplayOrder(ELandscapeLayerDisplayMode::Default)
+	, bTargetDisplayOrdersAscending(true)
 	, ShowUnusedLayers(true)
 {
 	// Structure to hold one-time initialization
@@ -199,8 +200,9 @@ void ULandscapeEditorObject::PostEditChangeProperty(FPropertyChangedEvent& Prope
 		UpdateComponentLayerAllowList();
 	}
 
-	if (PropertyChangedEvent.MemberProperty == nullptr ||
-		PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(ULandscapeEditorObject, TargetDisplayOrder))
+	if (PropertyChangedEvent.MemberProperty == nullptr 
+		|| (PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(ULandscapeEditorObject, TargetDisplayOrder))
+		|| (PropertyChangedEvent.MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(ULandscapeEditorObject, bTargetDisplayOrdersAscending)))
 	{
 		UpdateTargetLayerDisplayOrder();
 	}
@@ -1003,7 +1005,7 @@ void ULandscapeEditorObject::UpdateTargetLayerDisplayOrder()
 {
 	if (ParentMode != nullptr)
 	{
-		ParentMode->UpdateTargetLayerDisplayOrder(TargetDisplayOrder);
+		ParentMode->UpdateTargetLayerDisplayOrder(TargetDisplayOrder, bTargetDisplayOrdersAscending);
 	}
 }
 

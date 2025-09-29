@@ -2668,7 +2668,7 @@ void FEdModeLandscape::UpdateTargetList(bool bRegenerateThumbnails)
 
 			UISettings->TargetDisplayOrder = Landscape->TargetDisplayOrder;
 
-			UpdateTargetLayerDisplayOrder(UISettings->TargetDisplayOrder);
+			UpdateTargetLayerDisplayOrder(UISettings->TargetDisplayOrder, UISettings->bTargetDisplayOrdersAscending);
 		}
 	}
 
@@ -2677,7 +2677,7 @@ void FEdModeLandscape::UpdateTargetList(bool bRegenerateThumbnails)
 	UpdateLayerUsageInformation();
 }
 
-void FEdModeLandscape::UpdateTargetLayerDisplayOrder(ELandscapeLayerDisplayMode InTargetDisplayOrder)
+void FEdModeLandscape::UpdateTargetLayerDisplayOrder(ELandscapeLayerDisplayMode InTargetDisplayOrder, bool bInIsAscendingOrder)
 {
 	if (!CurrentToolTarget.LandscapeInfo.IsValid())
 	{
@@ -2845,6 +2845,11 @@ void FEdModeLandscape::UpdateTargetLayerDisplayOrder(ELandscapeLayerDisplayMode 
 		}
 		break;
 	}	
+
+	if (!bInIsAscendingOrder)
+	{
+		Algo::Reverse(SavedTargetNameList);
+	}
 
 	if (DetailPanelRefreshRequired)
 	{
