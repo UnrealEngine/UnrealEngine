@@ -539,6 +539,11 @@ void FCommonAnalogCursor::OnVirtualAcceptHoldCanceled()
 	}
 }
 
+TWeakPtr<SWidget> FCommonAnalogCursor::GetLastCursorTarget() const 
+{ 
+	return LastCursorTarget; 
+}
+
 //void FCommonAnalogCursor::SetCursorMovementStick(EAnalogStick InCursorMovementStick)
 //{
 //	const EAnalogStick NewStick = InCursorMovementStick == EAnalogStick::Max ? EAnalogStick::Left : InCursorMovementStick;
