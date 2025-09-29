@@ -45,7 +45,7 @@ class ULandscapeTextureHash : public UAssetUserData
 
 	// cache of recently serialized hash values
 	// this ensure that if the texture is brought back to match exactly a recently serialized state, it will have exactly the same hash that it was serialized with.
-	// This helps us come back to the serialized (presumably cache-friendly) state after no-ops like:  modify + undo, hide layer + unhide layer, intermediate render stomps, etc.
+	// This helps us come back to the serialized (presumably cache-friendly) state after no-ops like:  modify + undo, hide layer + unhide layer, etc.
 	TMap<FGuid, FGuid> RecentlySerializedHashes;
 
 public:

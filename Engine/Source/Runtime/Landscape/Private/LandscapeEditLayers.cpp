@@ -1341,12 +1341,6 @@ bool ALandscape::ComputeLandscapeLayerBrushInfo(FTransform& OutLandscapeTransfor
 	return true;
 }
 
-// TODO:  remove with IntermediateRender.
-bool ALandscape::AllowSelectiveRenderEditLayers() const
-{
-	return true;
-}
-
 bool ALandscape::GetIsPendingEditLayerConversion() const
 {
 	return bIsPendingEditLayerConversion;
@@ -5188,7 +5182,6 @@ void ALandscape::UpdateForChangedHeightmaps(const TArrayView<FLandscapeEditLayer
 void ALandscape::ResolveLayersHeightmapTexture(
 	FTextureToComponentHelper const& MapHelper,
 	TSet<UTexture2D*> const& HeightmapsToResolve,
-	bool bIntermediateRender,
 	TArray<FLandscapeEditLayerComponentReadbackResult>& InOutComponentReadbackResults)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(LandscapeLayers_ResolveLayersHeightmapTexture);
@@ -5206,7 +5199,7 @@ void ALandscape::ResolveLayersHeightmapTexture(
 		check(LandscapeProxy);
 		if (FLandscapeEditLayerReadback** CPUReadback = LandscapeProxy->HeightmapsCPUReadback.Find(Heightmap))
 		{
-			const bool bChanged = ResolveLayersTexture(MapHelper, *CPUReadback, Heightmap, bIntermediateRender, InOutComponentReadbackResults, /*bIsWeightmap = */false);
+			const bool bChanged = ResolveLayersTexture(MapHelper, *CPUReadback, Heightmap, InOutComponentReadbackResults, /*bIsWeightmap = */false);
 			if (bChanged)
 			{
 				ChangedComponents.Append(MapHelper.HeightmapToComponents[Heightmap]);
@@ -5563,7 +5556,6 @@ bool ALandscape::ResolveLayersTexture(
 	FTextureToComponentHelper const& MapHelper,
 	FLandscapeEditLayerReadback* InCPUReadback,
 	UTexture2D* InOutputTexture,
-	bool bIntermediateRender,
 	TArray<FLandscapeEditLayerComponentReadbackResult>& InOutComponentReadbackResults,
 	bool bIsWeightmap)
 {
@@ -5623,34 +5615,17 @@ bool ALandscape::ResolveLayersTexture(
 				const FColor* NewMipData = NewMipsData[MipIndex].GetData();
 
 				// Do dirty detection on first mip.
-				// Don't do this for intermediate renders.
-				if (MipIndex == 0 && !bIntermediateRender)
+				if (MipIndex == 0)
 				{
 					NewHash = ULandscapeTextureHash::CalculateTextureHash64(NewMipData, MipTexels, TextureType);
-
-					// If the last readback bypassed the hash test because it was an intermediate render, force a lock and copy to restore the "correct" non-intermediate data.  The regular
-					// conditional notification can proceed as normal, based on the stored hash.
-					bool bForceUpdate = false;
-					if (InCPUReadback->GetLastReadbackWasIntermediate())
-					{
-						bForceUpdate = true;
-						InCPUReadback->SetLastReadbackWasIntermediate(false);
-
-						if (ChangedChannelsMask.IsSet())
-						{
-							// The previous data isn't available to compare against. Assume the worst case: all channels changed.
-							*ChangedChannelsMask = 0xf;
-						}
-					}
-
-					if (NewHash != OldHash || bForceUpdate)
+					if (NewHash != OldHash)
 					{
 						// Defer locking the texture for ReadWrite until after we know that the data is changing at all.  Unlocking after a ReadWrite causes an 
 						// expensive rehashing using the slower hash function used in IoHash.  
 						const FColor* OldMipDataReadOnly = (const FColor*) InOutputTexture->Source.LockMipReadOnly(MipIndex);
 						check(OldMipDataReadOnly);
 
-						if (bForceUpdate || ULandscapeTextureHash::DoesTextureDataChangeExceedThreshold(OldMipDataReadOnly, NewMipData, MipTexels, bIsWeightmap ? ELandscapeTextureType::Weightmap : ELandscapeTextureType::Heightmap, OldHash, NewHash, ChangedChannelsMask))
+						if (ULandscapeTextureHash::DoesTextureDataChangeExceedThreshold(OldMipDataReadOnly, NewMipData, MipTexels, bIsWeightmap ? ELandscapeTextureType::Weightmap : ELandscapeTextureType::Heightmap, OldHash, NewHash, ChangedChannelsMask))
 						{
 							// convert the lock to a read/write lock (first have to release the existing read-only lock, then acquire a new read/write lock)
 							InOutputTexture->Source.UnlockMip(MipIndex);
@@ -5659,7 +5634,7 @@ bool ALandscape::ResolveLayersTexture(
 							check(!bLockedForWrite);
 							bLockedForWrite = true;
 
-							// Note that the hash might not change in the bForceUpdate case.  We skip the dirty notice if it hasn't changed.
+							// We skip the dirty notice if it hasn't changed.
 							bChanged |= InCPUReadback->SetHash(NewHash);
 							if (bChanged)
 							{
@@ -5691,19 +5666,11 @@ bool ALandscape::ResolveLayersTexture(
 						}
 					}
 				}
-				else if (bLockedForWrite || bIntermediateRender)
+				else if (bLockedForWrite)
 				{
 					// If we locked mip 0, lock the rest too, even though FTextureSource isn't tracking mip-level locking.
 					MipDataWriteable = (FColor*) InOutputTexture->Source.LockMip(MipIndex);
 					bLockedForWrite = true;
-
-					if (MipIndex == 0 && bIntermediateRender)
-					{
-						// Remember that we bypassed the hash test because this was an intermediate render.  The stored hash will not reflect the real contents of the
-						// destination texture.  An intermediate render is expected to be followed by a readback of a regular render to fix that data.  The code has been
-						// doing this for sime time.  It should no longer be necessary after deprecating GlobalMerge and switching to BatchMerge.
-						InCPUReadback->SetLastReadbackWasIntermediate(true);
-					}
 				}
 
 				if (bChanged)
@@ -5712,12 +5679,10 @@ bool ALandscape::ResolveLayersTexture(
 					check(bLockedForWrite && MipDataWriteable);
 					if (bIsWeightmap)
 					{
-						// NOTE: comparing the New and Old data can be misleading when bOldDataIsFromIntermediateRender
 						OnDirtyWeightmap(MapHelper, InOutputTexture, (FColor*)MipDataWriteable, NewMipData, MipIndex, ChangedChannelsMask.Get(0));
 					}
 					else
 					{
-						// NOTE: comparing the New and Old data can be misleading when bOldDataIsFromIntermediateRender
 						OnDirtyHeightmap(MapHelper, InOutputTexture, (FColor*)MipDataWriteable, NewMipData, MipIndex);
 					}
 				}
@@ -5740,8 +5705,6 @@ bool ALandscape::ResolveLayersTexture(
 					InOutputTexture->Source.UnlockMip(MipIndex);
 				}
 			}
-
-			check(!bIntermediateRender || !bChanged);	// intermediate renders should not be considered changed (we keep the same old hash)
 
 			// update the hash (New hash if it's considered changed, otherwise continue to use the old hash)
 			// this must happen after UnlockMip, so the SourceID is up to date.
@@ -6855,7 +6818,6 @@ void ALandscape::UpdateLayersMaterialInstances(const TArray<ULandscapeComponent*
 void ALandscape::ResolveLayersWeightmapTexture(
 	FTextureToComponentHelper const& MapHelper,
 	TSet<UTexture2D*> const& WeightmapsToResolve,
-	bool bIntermediateRender,
 	TArray<FLandscapeEditLayerComponentReadbackResult>& InOutComponentReadbackResults)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(LandscapeLayers_ResolveLayersWeightmapTexture);
@@ -6873,7 +6835,7 @@ void ALandscape::ResolveLayersWeightmapTexture(
 		check(LandscapeProxy);
 		if (FLandscapeEditLayerReadback** CPUReadback = LandscapeProxy->WeightmapsCPUReadback.Find(Weightmap))
 		{
-			const bool bChanged = ResolveLayersTexture(MapHelper, *CPUReadback, Weightmap, bIntermediateRender, InOutComponentReadbackResults, /*bIsWeightmap = */true);
+			const bool bChanged = ResolveLayersTexture(MapHelper, *CPUReadback, Weightmap, InOutComponentReadbackResults, /*bIsWeightmap = */true);
 			if (bChanged)
 			{
 				ChangedComponents.Append(MapHelper.WeightmapToComponents[Weightmap]);
@@ -7377,7 +7339,7 @@ bool ALandscape::SelectiveRenderEditLayersWeightmaps(const FLandscapeEditLayerRe
 	}
 }
 
-void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonitorLandscapeEdModeChanges, bool bIntermediateRender, bool bFlushRender)
+void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonitorLandscapeEdModeChanges, bool bFlushRender)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(LandscapeLayers_UpdateLayersContent);
 
@@ -7531,26 +7493,17 @@ void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonit
 	FTextureToComponentHelper MapHelper(*LandscapeInfo);
 
 	// Poll and complete any outstanding resolve work
-	// If bIntermediateRender then we want to flush all work here before we do the intermediate render later on
-	// if bFlushRender then we skip this because we will flush later anyway
 	if (bProcessReadbacks)
 	{
-		// These flags might look like they're being mixed up but they're not!
-		const bool bDoIntermediateRender = false; // bIntermediateRender flag is for the work queued up this frame not the delayed resolves
-		// bIntermediateRender needs to flush before the intermediate render happens.  If flush is requested without intermediate render, this function could
-		// quit early because LayerContentUpdateModes==0, so this is still the place to flush.  Flushing twice would only happen in the rare case when flush
-		// is requested, pre-existing readbacks are pending (bProcessReadbacks), and new work is also being initiated via LayerContentUpdateModes.
-		const bool bDoFlushRender = bIntermediateRender || bFlushRender;
-
 		// Flushing once all readback tasks is much faster than asking each to do it so start by doing just this :
-		if (bDoFlushRender)
+		if (bFlushRender)
 		{
 			FLandscapeEditLayerReadback::FlushAllReadbackTasks();
 		}
 
 		TArray<FLandscapeEditLayerComponentReadbackResult> ComponentReadbackResults;
-		ResolveLayersHeightmapTexture(MapHelper, MapHelper.Heightmaps, bDoIntermediateRender, ComponentReadbackResults);
-		ResolveLayersWeightmapTexture(MapHelper, MapHelper.Weightmaps, bDoIntermediateRender, ComponentReadbackResults);
+		ResolveLayersHeightmapTexture(MapHelper, MapHelper.Heightmaps, ComponentReadbackResults);
+		ResolveLayersWeightmapTexture(MapHelper, MapHelper.Weightmaps, ComponentReadbackResults);
 		LayerContentUpdateModes |= UpdateAfterReadbackResolves(ComponentReadbackResults);
 	}
 
@@ -7595,16 +7548,15 @@ void ALandscape::UpdateLayersContent(bool bInWaitForStreaming, bool bInSkipMonit
 	{
 		// Flushing once all readback tasks is much faster than asking each to do it so start by doing just this :
 		FLandscapeEditLayerReadback::FlushAllReadbackTasks();
-		// When flushing, don't bother resolving textures that weren't requested to be updated in the first place. This reduces the workload when doing a flushing intermediate render for a heightmap
-		//  tool (smooth/flatten/... tool), for example, by not resolving weightmaps then. 
+		// When flushing, don't bother resolving textures that weren't requested to be updated in the first place
 		//  We cannot do this in the non-flush case above, because LayerContentUpdateModes might have changed since the readbacks have been requested so we still need to perform the readbacks on all textures
 		if ((LayerContentUpdateModes & ELandscapeLayerUpdateMode::Update_Heightmap_Types) != 0)
 		{
-			ResolveLayersHeightmapTexture(UpdateLayersContentContext.MapHelper, UpdateLayersContentContext.HeightmapsToResolve, bIntermediateRender, UpdateLayersContentContext.AllLandscapeComponentReadbackResults);
+			ResolveLayersHeightmapTexture(UpdateLayersContentContext.MapHelper, UpdateLayersContentContext.HeightmapsToResolve, UpdateLayersContentContext.AllLandscapeComponentReadbackResults);
 		}
 		if ((LayerContentUpdateModes & ELandscapeLayerUpdateMode::Update_Weightmap_Types) != 0)
 		{
-			ResolveLayersWeightmapTexture(UpdateLayersContentContext.MapHelper, UpdateLayersContentContext.WeightmapsToResolve, bIntermediateRender, UpdateLayersContentContext.AllLandscapeComponentReadbackResults);
+			ResolveLayersWeightmapTexture(UpdateLayersContentContext.MapHelper, UpdateLayersContentContext.WeightmapsToResolve, UpdateLayersContentContext.AllLandscapeComponentReadbackResults);
 		}
 	}
 
@@ -7804,17 +7756,19 @@ void ALandscape::FlushLayerContentThisFrame()
 	if (LastFlushedLayerUpdateFrame != CurrentFrame && CanUpdateLayersContent())
 	{
 		LastFlushedLayerUpdateFrame = CurrentFrame;
-		ForceUpdateLayersContent(/*bIntermediateRender = */ false);
+		ForceUpdateLayersContent();
 	}
 }
 
+void ALandscape::ForceUpdateLayersContent()
+{
+	UpdateLayersContent(/*bWaitForStreaming = */true, /*bInSkipMonitorLandscapeEdModeChanges = */true, /*bFlushRender = */true);
+}
+
+// Deprecated
 void ALandscape::ForceUpdateLayersContent(bool bIntermediateRender)
 {
-	const bool bWaitForStreaming = true;
-	const bool bInSkipMonitorLandscapeEdModeChanges = true;
-	const bool bFlushRender = true;
-
-	UpdateLayersContent(bWaitForStreaming, bInSkipMonitorLandscapeEdModeChanges, bIntermediateRender, bFlushRender);
+	ForceUpdateLayersContent();
 }
 
 void ALandscape::ForceLayersFullUpdate()
@@ -7833,7 +7787,7 @@ void ALandscape::ForceLayersFullUpdate()
 
 	RequestSplineLayerUpdate();
 	RequestLayersContentUpdateForceAll();
-	ForceUpdateLayersContent(/* bIntermediateRender */ false);
+	ForceUpdateLayersContent();
 }
 
 void ALandscape::TickLayers(float DeltaTime)
@@ -7853,7 +7807,7 @@ void ALandscape::TickLayers(float DeltaTime)
 			World->bShouldSimulatePhysics = true;
 		}
 
-		UpdateLayersContent();
+		UpdateLayersContent(/*bInWaitForStreaming = */false, /*bInSkipMonitorLandscapeEdModeChanges = */false, /*bFlushRender = */false);
 	}
 }
 
@@ -8555,13 +8509,6 @@ bool ALandscape::DeleteLayer(int32 InLayerIndex)
 
 void ALandscape::CollapseLayer(int32 InLayerIndex)
 {
-	if (!AllowSelectiveRenderEditLayers())
-	{
-		// TODO:  remove with IntermediateRender.
-		CollapseLayerIntermediateRender(InLayerIndex);
-		return;
-	}
-
 	check(InLayerIndex >= 1);
 
 	FScopedSlowTask SlowTask(static_cast<float>(GetLandscapeInfo()->XYtoComponentMap.Num()), LOCTEXT("Landscape_CollapseLayer_SlowWork", "Collapsing Layer..."));
@@ -8588,8 +8535,7 @@ void ALandscape::CollapseLayer(int32 InLayerIndex)
 	check(LayerSamples > 0);
 
 	// ForceUpdateLayersContent without requesting any updates to flush any pending evaluation.
-	const bool bLocalIntermediateRender = false;
-	ForceUpdateLayersContent(bLocalIntermediateRender);
+	ForceUpdateLayersContent();
 
 	TArray<uint16> HeightData;
 	HeightData.AddZeroed(LayerSamples);
@@ -8654,73 +8600,6 @@ void ALandscape::CollapseLayer(int32 InLayerIndex)
 		ALandscapeBlueprintBrushBase* Brush = LandscapeEditLayers[InLayerIndex].Brushes[i].GetBrush();
 		RemoveBrushFromLayer(InLayerIndex, Brush);
 		AddBrushToLayer(InLayerIndex - 1, Brush);
-	}
-
-	DeleteLayer(InLayerIndex);
-
-	RequestLayersContentUpdateForceAll();
-}
-
-void ALandscape::CollapseLayerIntermediateRender(int32 InLayerIndex)
-{
-	// TODO:  remove with IntermediateRender.
-	FScopedSlowTask SlowTask(static_cast<float>(GetLandscapeInfo()->XYtoComponentMap.Num()), LOCTEXT("Landscape_CollapseLayer_SlowWork", "Collapsing Layer..."));
-	SlowTask.MakeDialog();
-	TArray<bool> BackupVisibility;
-	TArray<bool> BackupBrushVisibility;
-	for (int32 i = 0; i < LandscapeEditLayers.Num(); ++i)
-	{
-		BackupVisibility.Add(LandscapeEditLayers[i].EditLayer->IsVisible());
-		LandscapeEditLayers[i].EditLayer->SetVisible(i == InLayerIndex || i == InLayerIndex - 1, /*bInModify = */ true);
-	}
-
-	for (int32 i = 0; i < LandscapeEditLayers[InLayerIndex].Brushes.Num(); ++i)
-	{
-		BackupBrushVisibility.Add(LandscapeEditLayers[InLayerIndex].Brushes[i].GetBrush()->IsVisible());
-		LandscapeEditLayers[InLayerIndex].Brushes[i].GetBrush()->SetIsVisible(false);
-	}
-
-	// Call Request Update on all components...
-	GetLandscapeInfo()->ForAllLandscapeComponents([](ULandscapeComponent* LandscapeComponent)
-	{
-		LandscapeComponent->RequestWeightmapUpdate(false, false);
-		LandscapeComponent->RequestHeightmapUpdate(false, false);
-	});
-
-	const bool bLocalIntermediateRender = true;
-	ForceUpdateLayersContent(bLocalIntermediateRender);
-
-	// Do copy
-	{
-		FLandscapeEditDataInterface DataInterface(GetLandscapeInfo());
-		DataInterface.SetShouldDirtyPackage(true);
-
-		TSet<UTexture2D*> ProcessedHeightmaps;
-		FScopedSetLandscapeEditingLayer ScopeEditingLayer(this, LandscapeEditLayers[InLayerIndex - 1].EditLayer->GetGuid());
-		GetLandscapeInfo()->ForAllLandscapeComponents([&](ULandscapeComponent* LandscapeComponent)
-		{
-			SlowTask.EnterProgressFrame(1.f);
-			LandscapeComponent->CopyFinalLayerIntoEditingLayer(DataInterface, ProcessedHeightmaps);
-		});
-	}
-
-	TArray<ALandscapeBlueprintBrushBase*> BrushesToMove;
-	for (int32 i = 0; i < LandscapeEditLayers[InLayerIndex].Brushes.Num(); ++i)
-	{
-		ALandscapeBlueprintBrushBase* CurrentBrush = LandscapeEditLayers[InLayerIndex].Brushes[i].GetBrush();
-		CurrentBrush->SetIsVisible(BackupBrushVisibility[i]);
-		BrushesToMove.Add(CurrentBrush);
-	}
-
-	for (ALandscapeBlueprintBrushBase* Brush : BrushesToMove)
-	{
-		RemoveBrushFromLayer(InLayerIndex, Brush);
-		AddBrushToLayer(InLayerIndex - 1, Brush);
-	}
-
-	for (int32 i = 0; i < LandscapeEditLayers.Num(); ++i)
-	{
-		LandscapeEditLayers[i].EditLayer->SetVisible(BackupVisibility[i], /*bInModify = */ true);
 	}
 
 	DeleteLayer(InLayerIndex);
@@ -9691,12 +9570,6 @@ void LandscapeDumpSelectiveLayerRender(const TArray<FString>& Args)
 	if (!bHasRegion)
 	{
 		UE_LOG(LogLandscape, Warning, TEXT("LandscapeDumpSelectiveLayerRender: couldn't determine landscape extent.  Nothing loaded?"));
-		return;
-	}
-
-	if (!Landscape->AllowSelectiveRenderEditLayers())
-	{
-		UE_LOG(LogLandscape, Warning, TEXT("LandscapeDumpSelectiveLayerRender: can't use Partial renders"));
 		return;
 	}
 
