@@ -59,7 +59,7 @@ void FTexture2DStreamIn::DoFreeNewMips(const FContext& Context)
 	}
 }
 
-void FTexture2DStreamIn::DoLockNewMips(const FContext& Context)
+void FTexture2DStreamIn::DoLockNewMips(FRHICommandListImmediate& RHICmdList, const FContext& Context)
 {
 	check(Context.CurrentThread == TT_Render);
 
@@ -72,9 +72,9 @@ void FTexture2DStreamIn::DoLockNewMips(const FContext& Context)
 		{
 			check(MipData[MipIndex].Data == nullptr);
 			uint32 DestPitch = -1;
-			MipData[MipIndex].Data = RHILockTexture2D(IntermediateTextureRHI, MipIndex - MipOffset, RLM_WriteOnly, DestPitch, false, CVarFlushRHIThreadOnSTreamingTextureLocks.GetValueOnAnyThread() > 0);
+			MipData[MipIndex].Data = RHICmdList.LockTexture2D(IntermediateTextureRHI, MipIndex - MipOffset, RLM_WriteOnly, DestPitch, false, CVarFlushRHIThreadOnSTreamingTextureLocks.GetValueOnAnyThread() > 0);
 			MipData[MipIndex].Pitch = DestPitch;
-			// note: should store Size but RHILockTexture2D doesn't tell us size
+			// note: should store Size but LockTexture2D doesn't tell us size
 			//MipData[MipIndex].Size
 
 			UE_LOG(LogTextureUpload,Verbose,TEXT("FTexture2DStreamIn::DoLockNewMips( : Lock Mip %d Pitch=%d"),MipIndex,DestPitch);
@@ -83,7 +83,7 @@ void FTexture2DStreamIn::DoLockNewMips(const FContext& Context)
 }
 
 
-void FTexture2DStreamIn::DoUnlockNewMips(const FContext& Context)
+void FTexture2DStreamIn::DoUnlockNewMips(FRHICommandListImmediate& RHICmdList, const FContext& Context)
 {
 	check(Context.CurrentThread == TT_Render);
 
@@ -96,7 +96,7 @@ void FTexture2DStreamIn::DoUnlockNewMips(const FContext& Context)
 		{
 			if (MipData[MipIndex].Data != nullptr)
 			{
-				RHIUnlockTexture2D(IntermediateTextureRHI, MipIndex - MipOffset, false, CVarFlushRHIThreadOnSTreamingTextureLocks.GetValueOnAnyThread() > 0 );
+				RHICmdList.UnlockTexture2D(IntermediateTextureRHI, MipIndex - MipOffset, false, CVarFlushRHIThreadOnSTreamingTextureLocks.GetValueOnAnyThread() > 0 );
 				MipData[MipIndex].Data = nullptr;
 				MipData[MipIndex].Pitch = -1;
 			}
@@ -104,14 +104,14 @@ void FTexture2DStreamIn::DoUnlockNewMips(const FContext& Context)
 	}
 }
 
-void FTexture2DStreamIn::DoCopySharedMips(const FContext& Context)
+void FTexture2DStreamIn::DoCopySharedMips(FRHICommandListImmediate& RHICmdList, const FContext& Context)
 {
 	check(Context.CurrentThread == TT_Render);
 
 	if (!IsCancelled() && IntermediateTextureRHI && Context.Resource)
 	{
 		UE::RHI::CopySharedMips_AssumeSRVMaskState(
-			FRHICommandListExecutor::GetImmediateCommandList(),
+			RHICmdList,
 			Context.Resource->GetTexture2DRHI(),
 			IntermediateTextureRHI);
 	}

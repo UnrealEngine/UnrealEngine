@@ -28,20 +28,22 @@ void FTexture2DStreamOut_Virtual::Finalize(const FContext& Context)
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTexture2DStreamOut_Virtual::Finalize"), STAT_Texture2DStreamOutVirtual_Finalize, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
 	static TConsoleVariableData<int32>* CVarReducedMode = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.PRT.ReducedMemory"));
 	check(CVarReducedMode);
 
 	if (!CVarReducedMode->GetValueOnRenderThread() || ResourceState.NumRequestedLODs > ResourceState.NumNonStreamingLODs)
 	{
 		IntermediateTextureRHI = Context.Resource->GetTexture2DRHI();
-		RHIVirtualTextureSetFirstMipVisible(IntermediateTextureRHI, PendingFirstLODIdx);
-		RHIVirtualTextureSetFirstMipInMemory(IntermediateTextureRHI, PendingFirstLODIdx);
+		RHICmdList.VirtualTextureSetFirstMipVisible(IntermediateTextureRHI, PendingFirstLODIdx);
+		RHICmdList.VirtualTextureSetFirstMipInMemory(IntermediateTextureRHI, PendingFirstLODIdx);
 	}
 	else
 	{
-		 DoConvertToNonVirtual(Context);
+		 DoConvertToNonVirtual(RHICmdList, Context);
 	}
-	DoFinishUpdate(Context);
+	DoFinishUpdate(RHICmdList, Context);
 }
 
 // ****************************
@@ -53,5 +55,7 @@ void FTexture2DStreamOut_Virtual::Cancel(const FContext& Context)
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTexture2DStreamOut_Virtual::Cancel"), STAT_Texture2DStreamOutVirtual_Cancel, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
-	DoFinishUpdate(Context);
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
+	DoFinishUpdate(RHICmdList, Context);
 }

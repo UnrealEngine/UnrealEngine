@@ -39,12 +39,12 @@ protected:
 	void DoFreeNewMips(const FContext& Context);
 
 	// Lock each streamed mips into MipData.
-	void DoLockNewMips(const FContext& Context);
+	void DoLockNewMips(FRHICommandListImmediate& RHICmdList, const FContext& Context);
 	// Unlock each streamed mips from MipData.
-	void DoUnlockNewMips(const FContext& Context);
+	void DoUnlockNewMips(FRHICommandListImmediate& RHICmdList, const FContext& Context);
 
 	// Copy each shared mip to the intermediate texture.
-	void DoCopySharedMips(const FContext& Context);
+	void DoCopySharedMips(FRHICommandListImmediate& RHICmdList, const FContext& Context);
 
 	// Async create the texture to the requested size.
 	void DoAsyncCreateWithNewMips(const FContext& Context);

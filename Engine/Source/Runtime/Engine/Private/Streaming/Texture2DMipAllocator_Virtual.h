@@ -1,9 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-Texture2DMipAllocator_AsyncReallocate.h: Implementation of FTextureMipAllocator using RHIAsyncReallocateTexture2D
-=============================================================================*/
-
 #pragma once
 
 #include "CoreMinimal.h"
@@ -35,9 +31,9 @@ public:
 protected:
 
 	// Unlock the mips referenced in LockedMipIndices.
-	void UnlockNewMips();
+	void UnlockNewMips(FRHICommandListImmediate& RHICmdList);
 
-	void DoConvertToVirtualWithNewMips(const FTextureUpdateContext& Context);
+	void DoConvertToVirtualWithNewMips(FRHICommandListImmediate& RHICmdList, const FTextureUpdateContext& Context);
 
 	// The list of mips that are currently locked.
 	TArray<int32, TInlineAllocator<MAX_TEXTURE_MIP_COUNT>> LockedMipIndices;

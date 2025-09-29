@@ -81,8 +81,10 @@ void FTexture2DStreamIn_DDC_AsyncCreate::Finalize(const FContext& Context)
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTexture2DStreamIn_DDC_AsyncCreate::Finalize"), STAT_Texture2DStreamInDDCAsyncCreate_Finalize, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
-	DoCopySharedMips(Context);
-	DoFinishUpdate(Context);
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
+	DoCopySharedMips(RHICmdList, Context);
+	DoFinishUpdate(RHICmdList, Context);
 }
 
 // ****************************
@@ -95,8 +97,10 @@ void FTexture2DStreamIn_DDC_AsyncCreate::Cancel(const FContext& Context)
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTexture2DStreamIn_DDC_AsyncCreate::Cancel"), STAT_Texture2DStreamInDDCAsyncCreate_Cancel, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
 	DoFreeNewMips(Context);
-	DoFinishUpdate(Context);
+	DoFinishUpdate(RHICmdList, Context);
 }
 
 #endif // WITH_EDITORONLY_DATA

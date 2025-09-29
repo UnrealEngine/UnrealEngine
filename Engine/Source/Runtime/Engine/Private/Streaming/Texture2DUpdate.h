@@ -64,13 +64,13 @@ protected:
 	// ****************************
 
 	/** Async Reallocate the texture to the requested size. */
-	void DoAsyncReallocate(const FContext& Context);
+	void DoAsyncReallocate(FRHICommandListImmediate& RHICmdList, const FContext& Context);
 	/** Transform the texture into a virtual texture. The virtual texture. */
-	void DoConvertToVirtualWithNewMips(const FContext& Context);
+	void DoConvertToVirtualWithNewMips(FRHICommandListImmediate& RHICmdList, const FContext& Context);
 	/** Transform the texture into a non virtual texture. The new texture will have the size of the requested mips to avoid later reallocs. */
-	bool DoConvertToNonVirtual(const FContext& Context);
+	bool DoConvertToNonVirtual(FRHICommandListImmediate& RHICmdList, const FContext& Context);
 	/** Apply the new texture (if not cancelled) and finish the update process. When cancelled, the intermediate texture simply gets discarded. */
-	void DoFinishUpdate(const FContext& Context);
+	void DoFinishUpdate(FRHICommandListImmediate& RHICmdList, const FContext& Context);
 
 	/** The intermediate texture created in the update process. In the virtual path, this can exceptionally end update being the same as the original texture. */
 	FTextureRHIRef IntermediateTextureRHI;

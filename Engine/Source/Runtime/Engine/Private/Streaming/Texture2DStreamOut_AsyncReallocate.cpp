@@ -27,7 +27,9 @@ void FTexture2DStreamOut_AsyncReallocate::AsyncReallocate(const FContext& Contex
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTexture2DStreamOut_AsyncReallocate::AsyncReallocate"), STAT_Texture2DStreamOutAsyncReallocate_AsyncReallocate, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
-	DoAsyncReallocate(Context);
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
+	DoAsyncReallocate(RHICmdList, Context);
 	
 	PushTask(Context, TT_Render, SRA_UPDATE_CALLBACK(Finalize), TT_Render, SRA_UPDATE_CALLBACK(Cancel));
 }
@@ -37,7 +39,9 @@ void FTexture2DStreamOut_AsyncReallocate::Finalize(const FContext& Context)
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTexture2DStreamOut_AsyncReallocate::Finalize"), STAT_Texture2DStreamOutAsyncReallocate_Finalize, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
-	DoFinishUpdate(Context);
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
+	DoFinishUpdate(RHICmdList, Context);
 }
 
 // ****************************
@@ -50,5 +54,7 @@ void FTexture2DStreamOut_AsyncReallocate::Cancel(const FContext& Context)
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTexture2DStreamOut_AsyncReallocate::Cancel"), STAT_Texture2DStreamOutAsyncReallocate_Cancel, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
-	DoFinishUpdate(Context);
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
+	DoFinishUpdate(RHICmdList, Context);
 }

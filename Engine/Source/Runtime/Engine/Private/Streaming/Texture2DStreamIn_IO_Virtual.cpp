@@ -19,8 +19,10 @@ void FTexture2DStreamIn_IO_Virtual::LockMips(const FContext& Context)
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTexture2DStreamIn_IO_Virtual::LockMips"), STAT_Texture2DStreamInIOVirtual_LockMips, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
-	DoConvertToVirtualWithNewMips(Context);
-	DoLockNewMips(Context);
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
+	DoConvertToVirtualWithNewMips(RHICmdList, Context);
+	DoLockNewMips(RHICmdList, Context);
 
 	PushTask(Context, TT_Async, SRA_UPDATE_CALLBACK(LoadMips), TT_Render, SRA_UPDATE_CALLBACK(Cancel));
 }
@@ -51,12 +53,14 @@ void FTexture2DStreamIn_IO_Virtual::Finalize(const FContext& Context)
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTexture2DStreamIn_IO_Virtual::Finalize"), STAT_Texture2DStreamInIOVirtual_Finalize, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
-	DoUnlockNewMips(Context);
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
+	DoUnlockNewMips(RHICmdList, Context);
 	if (IntermediateTextureRHI)
 	{
-		RHIVirtualTextureSetFirstMipVisible(IntermediateTextureRHI, PendingFirstLODIdx);
+		RHICmdList.VirtualTextureSetFirstMipVisible(IntermediateTextureRHI, PendingFirstLODIdx);
 	}
-	DoFinishUpdate(Context);
+	DoFinishUpdate(RHICmdList, Context);
 }
 
 // ****************************
@@ -78,11 +82,13 @@ void FTexture2DStreamIn_IO_Virtual::Cancel(const FContext& Context)
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTexture2DStreamIn_IO_Virtual::Cancel"), STAT_Texture2DStreamInIOVirtual_Cancel, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
-	DoUnlockNewMips(Context);
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
+	DoUnlockNewMips(RHICmdList, Context);
 	if (IntermediateTextureRHI)
 	{
-		RHIVirtualTextureSetFirstMipInMemory(IntermediateTextureRHI, CurrentFirstLODIdx);
+		RHICmdList.VirtualTextureSetFirstMipInMemory(IntermediateTextureRHI, CurrentFirstLODIdx);
 	}
-	DoFinishUpdate(Context);
+	DoFinishUpdate(RHICmdList, Context);
 	ReportIOError(Context);
 }

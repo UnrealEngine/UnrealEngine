@@ -173,8 +173,10 @@ void FTexture2DStreamIn_DerivedData_AsyncCreate::Finalize(const FContext& Contex
 		STAT_Texture2DStreamIn_DerivedData_AsyncCreate_Finalize, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
-	DoCopySharedMips(Context);
-	DoFinishUpdate(Context);
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
+	DoCopySharedMips(RHICmdList, Context);
+	DoFinishUpdate(RHICmdList, Context);
 }
 
 void FTexture2DStreamIn_DerivedData_AsyncCreate::Cancel(const FContext& Context)
@@ -183,11 +185,13 @@ void FTexture2DStreamIn_DerivedData_AsyncCreate::Cancel(const FContext& Context)
 		STAT_Texture2DStreamIn_DerivedData_AsyncCreate_Cancel, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
 	DoCancelIoRequests();
 	DoEndIoRequests(Context);
 
 	DoFreeNewMips(Context);
-	DoFinishUpdate(Context);
+	DoFinishUpdate(RHICmdList, Context);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -205,7 +209,9 @@ void FTexture2DStreamIn_DerivedData_AsyncReallocate::AsyncReallocate(const FCont
 		STAT_Texture2DStreamIn_DerivedData_AsyncReallocate_AsyncReallocate, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
-	DoAsyncReallocate(Context);
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
+	DoAsyncReallocate(RHICmdList, Context);
 
 	PushTask(Context, TT_Render, SRA_UPDATE_CALLBACK(LockMips), TT_Render, SRA_UPDATE_CALLBACK(Cancel));
 }
@@ -216,7 +222,9 @@ void FTexture2DStreamIn_DerivedData_AsyncReallocate::LockMips(const FContext& Co
 		STAT_Texture2DStreamIn_DerivedData_AsyncReallocate_LockMips, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
-	DoLockNewMips(Context);
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
+	DoLockNewMips(RHICmdList, Context);
 
 	PushTask(Context, TT_Async, SRA_UPDATE_CALLBACK(LoadMips), TT_Render, SRA_UPDATE_CALLBACK(Cancel));
 }
@@ -239,8 +247,10 @@ void FTexture2DStreamIn_DerivedData_AsyncReallocate::Finalize(const FContext& Co
 		STAT_Texture2DStreamIn_DerivedData_AsyncReallocate_Finalize, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
-	DoUnlockNewMips(Context);
-	DoFinishUpdate(Context);
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
+	DoUnlockNewMips(RHICmdList, Context);
+	DoFinishUpdate(RHICmdList, Context);
 }
 
 void FTexture2DStreamIn_DerivedData_AsyncReallocate::Cancel(const FContext& Context)
@@ -249,11 +259,13 @@ void FTexture2DStreamIn_DerivedData_AsyncReallocate::Cancel(const FContext& Cont
 		STAT_Texture2DStreamIn_DerivedData_AsyncReallocate_Cancel, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
 	DoCancelIoRequests();
 	DoEndIoRequests(Context);
 
-	DoUnlockNewMips(Context);
-	DoFinishUpdate(Context);
+	DoUnlockNewMips(RHICmdList, Context);
+	DoFinishUpdate(RHICmdList, Context);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -269,8 +281,10 @@ void FTexture2DStreamIn_DerivedData_Virtual::LockMips(const FContext& Context)
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTexture2DStreamIn_DerivedData_Virtual::LockMips"), STAT_Texture2DStreamIn_DerivedData_Virtual_LockMips, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
-	DoConvertToVirtualWithNewMips(Context);
-	DoLockNewMips(Context);
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
+	DoConvertToVirtualWithNewMips(RHICmdList, Context);
+	DoLockNewMips(RHICmdList, Context);
 
 	PushTask(Context, TT_Async, SRA_UPDATE_CALLBACK(LoadMips), TT_Render, SRA_UPDATE_CALLBACK(Cancel));
 }
@@ -301,12 +315,14 @@ void FTexture2DStreamIn_DerivedData_Virtual::Finalize(const FContext& Context)
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTexture2DStreamIn_DerivedData_Virtual::Finalize"), STAT_Texture2DStreamIn_DerivedData_Virtual_Finalize, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
-	DoUnlockNewMips(Context);
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
+	DoUnlockNewMips(RHICmdList, Context);
 	if (IntermediateTextureRHI)
 	{
-		RHIVirtualTextureSetFirstMipVisible(IntermediateTextureRHI, PendingFirstLODIdx);
+		RHICmdList.VirtualTextureSetFirstMipVisible(IntermediateTextureRHI, PendingFirstLODIdx);
 	}
-	DoFinishUpdate(Context);
+	DoFinishUpdate(RHICmdList, Context);
 }
 
 void FTexture2DStreamIn_DerivedData_Virtual::Cancel(const FContext& Context)
@@ -314,15 +330,17 @@ void FTexture2DStreamIn_DerivedData_Virtual::Cancel(const FContext& Context)
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FTexture2DStreamIn_DerivedData_Virtual::Cancel"), STAT_Texture2DStreamIn_DerivedData_Virtual_Cancel, STATGROUP_StreamingDetails);
 	check(Context.CurrentThread == TT_Render);
 
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
 	DoCancelIoRequests();
 	DoEndIoRequests(Context);
 
-	DoUnlockNewMips(Context);
+	DoUnlockNewMips(RHICmdList, Context);
 	if (IntermediateTextureRHI)
 	{
-		RHIVirtualTextureSetFirstMipInMemory(IntermediateTextureRHI, CurrentFirstLODIdx);
+		RHICmdList.VirtualTextureSetFirstMipInMemory(IntermediateTextureRHI, CurrentFirstLODIdx);
 	}
-	DoFinishUpdate(Context);
+	DoFinishUpdate(RHICmdList, Context);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
