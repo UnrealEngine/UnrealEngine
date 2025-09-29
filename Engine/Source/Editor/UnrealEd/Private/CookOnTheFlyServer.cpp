@@ -10431,7 +10431,6 @@ void UCookOnTheFlyServer::BeginCookSandbox(FBeginCookContext& BeginContext)
 			CookInfo.bFullBuild = PlatformContext.bFullBuild;
 			CookInfo.bLegacyIterativeSharedBuild = PlatformContext.bLegacyIterativeSharedBuild;
 			CookInfo.bWorkerOnSharedSandbox = PlatformContext.bWorkerOnSharedSandbox;
-			CookInfo.bMultiProductBuild = bCookingDLCBaseGamePlugin;
 			PackageWriter.Initialize(CookInfo);
 			// Refresh PackageWriterCapabilities because they can change during Initialize
 			SavePackageContext.PackageWriterCapabilities = PackageWriter.GetCookCapabilities();
@@ -10694,7 +10693,6 @@ void UCookOnTheFlyServer::FinalizePackageStore(const ITargetPlatform* TargetPlat
 	CookInfo.bFullBuild = PlatformData->bFullBuild;
 	CookInfo.bLegacyIterativeSharedBuild = PlatformData->bLegacyIterativeSharedBuild;
 	CookInfo.bWorkerOnSharedSandbox = PlatformData->bWorkerOnSharedSandbox;
-	CookInfo.bMultiProductBuild = bCookingDLCBaseGamePlugin;
 
 	if (GetCookingDLC() == ECookingDLC::Yes && !CookInfo.bWorkerOnSharedSandbox)
 	{
@@ -11812,7 +11810,6 @@ void UCookOnTheFlyServer::BeginCookPackageWriters(FBeginCookContext& BeginContex
 		CookInfo.bFullBuild = Context.bFullBuild;
 		CookInfo.bLegacyIterativeSharedBuild = Context.bLegacyIterativeSharedBuild;
 		CookInfo.bWorkerOnSharedSandbox = Context.bWorkerOnSharedSandbox;
-		CookInfo.bMultiProductBuild = bCookingDLCBaseGamePlugin;
 
 		FindOrCreatePackageWriter(Context.TargetPlatform).BeginCook(CookInfo);
 	}
