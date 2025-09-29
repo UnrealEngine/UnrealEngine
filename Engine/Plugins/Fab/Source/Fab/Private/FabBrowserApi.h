@@ -13,17 +13,20 @@ struct FFabApiVersion
 {
 	GENERATED_BODY()
 
+	// These three uproperties need to be in this case (NOT PascalCase)
+	// otherwise we will break compatibility with the engine plugin 
+	// Fab's JS on the macOS WebKit WebBrowser plugin backend.
 	UPROPERTY()
-	FString Ue;
+	FString ue;
 
 	UPROPERTY()
-	FString Api;
+	FString api;
 
 	UPROPERTY()
-	FString PluginVersion;
+	FString pluginversion;
 
 	UPROPERTY()
-	FString Platform;
+	FString platform;
 };
 
 USTRUCT()
