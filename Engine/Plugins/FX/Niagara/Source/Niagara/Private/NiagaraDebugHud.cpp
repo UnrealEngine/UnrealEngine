@@ -1433,7 +1433,7 @@ void FNiagaraDebugHud::Draw(FNiagaraWorldManager* WorldManager, UCanvas* Canvas,
 	DeltaSeconds = float(CurrTime - LastDrawTime);
 
 	// We may want to use the HUD to pause / step but not actually display anything on screen
-	if (Settings.bHudRenderingEnabled)
+	if (Settings.bHudRenderingEnabled && Canvas && Canvas->Canvas)
 	{
 		// Draw in world components
 		DrawComponents(WorldManager, Canvas);
@@ -2429,7 +2429,7 @@ void FNiagaraDebugHud::DrawGpuComputeOverriew(class FNiagaraWorldManager* WorldM
 			UNiagaraEmitter* OwnerEmitter = EmitterIt.Key().Get();
 			if (OwnerEmitter == nullptr)
 			{
-				SystemIt.RemoveCurrent();
+				EmitterIt.RemoveCurrent();
 			}
 		}
 
