@@ -34,7 +34,12 @@
 			"Name": "RelativeBodyAnimUtils",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
-		}
+		},
+		{
+			"Name": "PreviewPropOp",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
 	],
 	"Plugins": [
 		{
