@@ -304,6 +304,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component")
 	UE_API void GetComponentUids(TArray<FString>& OutComponentUids) const;
 
+
+	/** Sets IsSceneRootNode, which indicates if the SceneNode is a Scene Root Node. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component")
+	UE_API bool SetCustomIsSceneRoot(const bool& IsSceneRoot);
+
+	/** Gets IsSceneRoot, which indicates if the SceneNode is a Scene Root Node. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Scene | Component")
+	UE_API bool GetCustomIsSceneRoot(bool& IsSceneRoot) const;
+
 private:
 
 	UE_API bool GetGlobalTransformInternal(const UE::Interchange::FAttributeKey LocalTransformKey
@@ -367,6 +376,9 @@ private:
 
 	//Global Transform Matrix specifically used for T0 re-binding.
 	const UE::Interchange::FAttributeKey Macro_CustomGlobalMatrixForT0RebindingKey = UE::Interchange::FAttributeKey(TEXT("GlobalMatrixForT0Rebinding"));
+
+	//For storing flag in case SceneNode is a Scene Root Node.
+	const UE::Interchange::FAttributeKey Macro_CustomIsSceneRootKey = UE::Interchange::FAttributeKey(TEXT("IsSceneRoot"));
 
 	//mutable caches for global transforms
 	mutable TOptional<FTransform> CacheGlobalTransform;

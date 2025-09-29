@@ -234,3 +234,14 @@ bool UInterchangeSourceNode::SetCustomNaniteTriangleThreshold(const int64& Attri
 {
 	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(NaniteTriangleThreshold, int64)
 }
+
+bool UInterchangeSourceNode::GetCustomAllowSceneRootAsJoint(bool& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(AllowSceneRootAsJoint, bool);
+}
+
+bool UInterchangeSourceNode::SetCustomAllowSceneRootAsJoint(const bool& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(AllowSceneRootAsJoint, bool)
+}
+

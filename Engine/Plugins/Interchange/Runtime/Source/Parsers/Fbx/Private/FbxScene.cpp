@@ -149,6 +149,12 @@ namespace UE
 				FString NodeUniqueID = Parser.GetFbxHelper()->GetFbxNodeHierarchyName(Node);
 				const bool bIsRootNode = Node == SDKScene->GetRootNode();
 				UInterchangeSceneNode* UnrealNode = CreateTransformNode(NodeContainer, NodeName, NodeUniqueID, UnrealParentNode ? UnrealParentNode->GetUniqueID() : TEXT(""));
+
+				if (bIsRootNode)
+				{
+					UnrealNode->SetCustomIsSceneRoot(true);
+				}
+
 				if (!ensure(UnrealNode))
 				{
 					return;

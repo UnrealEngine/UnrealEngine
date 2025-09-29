@@ -207,6 +207,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
 	INTERCHANGECORE_API bool SetCustomNaniteTriangleThreshold(const int64& MinNumTriangles);
 
+	/** Gets, if the skeleton processing should accept a SceneRoot as a joint (root node), for when import is forced as Skeletal. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	INTERCHANGECORE_API bool GetCustomAllowSceneRootAsJoint(bool& bAllowSceneRootAsJoint) const;
+
+	/** Sets, if the skeleton processing should accept a SceneRoot as a joint (root node), for when import is forced as Skeletal. */
+	UFUNCTION(BlueprintCallable, Category = "Interchange | Node | Source")
+	INTERCHANGECORE_API bool SetCustomAllowSceneRootAsJoint(const bool& bAllowSceneRootAsJoint);
+
 private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(SourceFrameRateNumerator);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(SourceFrameRateDenominator);
@@ -222,6 +230,7 @@ private:
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(ReimportStrategyFlags);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(SkeletalMeshFrontAxis);
 	IMPLEMENT_NODE_ATTRIBUTE_KEY(NaniteTriangleThreshold);
+	IMPLEMENT_NODE_ATTRIBUTE_KEY(AllowSceneRootAsJoint);
 
 	// Extra InformationTo show in the Config Panel.
 	UE::Interchange::TMapAttributeHelper<FString, FString> ExtraInformation;
