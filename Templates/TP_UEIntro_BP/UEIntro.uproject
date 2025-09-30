@@ -14,16 +14,6 @@
 		{
 			"Name": "Landmass",
 			"Enabled": true
-		},
-		{
-			"Name": "InEditorDocumentation",
-			"Enabled": true,
-			"TargetAllowList": [
-				"Editor"
-			],
-			"PlatformAllowList": [
-				"Win64"
-			]
 		}
 	]
 }
