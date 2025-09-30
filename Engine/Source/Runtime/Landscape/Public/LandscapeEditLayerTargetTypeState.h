@@ -41,7 +41,6 @@ private:
 	FEditLayerTargetTypeState() = default;
 
 public:
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	static const FEditLayerTargetTypeState& GetDummyTargetTypeState();
 
 	/**
@@ -49,7 +48,6 @@ public:
 	 * 
 	 * @param InMergeContext context containing all sorts of information related to this merge operation
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API FEditLayerTargetTypeState(const FMergeContext* InMergeContext);
 
 	/**
@@ -58,7 +56,6 @@ public:
 	 * @param InMergeContext context containing all sorts of information related to this merge operation
 	 * @param InTargetTypeMask target type mask supported by this target type state (no active weightmaps)
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API FEditLayerTargetTypeState(const FMergeContext* InMergeContext, ELandscapeToolTargetTypeFlags InTargetTypeMask);
 
 	/**
@@ -69,7 +66,6 @@ public:
 	 * @param InSupportedWeightmaps names of weightmaps supported by this target type state 
 	 * @param bInChecked, if true, will validate that every weightmap requested is part of the merge context (if false, only the known weightmaps will be marked as supported)
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API FEditLayerTargetTypeState(const FMergeContext* InMergeContext, ELandscapeToolTargetTypeFlags InTargetTypeMask, const TArrayView<const FName>& InSupportedWeightmaps, bool bInChecked);
 
 	/**
@@ -80,7 +76,6 @@ public:
 	 * @param InSupportedWeightmaps bit indices of the weightmaps supported by this target type state (corresponds to the FMergeContext's AllTargetLayerNames)
 	 * Asserts if one of the layer indices isn't valid for the merge context (except when InSupportedWeightmapLayerIndices is == TBitArray<>)
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API FEditLayerTargetTypeState(const FMergeContext* InMergeContext, ELandscapeToolTargetTypeFlags InTargetTypeMask, const TBitArray<>& InSupportedWeightmapLayerIndices);
 	
 	/**
@@ -88,7 +83,6 @@ public:
 	 * @param InTargetType the requested target type (heightmap/weightmap/visibility)
 	 * @param InWeightmapLayerName (optional) is the requested weightmap, only relevant for the ELandscapeToolTargetType::Weightmap case
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API bool IsActive(ELandscapeToolTargetType InTargetType, const FName& InWeightmapLayerName = NAME_None) const;
 
 		/**
@@ -96,7 +90,6 @@ public:
 	 * @param InTargetType the requested target type (heightmap/weightmap/visibility)
 	 * @param InWeightmapLayerName (optional) is the requested weightmap, only relevant for the ELandscapeToolTargetType::Weightmap case. Asserts if the layer name isn't valid for the merge context (except for NAME_None)
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API bool IsActiveChecked(ELandscapeToolTargetType InTargetType, const FName& InWeightmapLayerName = NAME_None) const;
 
 	/**
@@ -104,7 +97,6 @@ public:
 	 * @param InTargetType is the requested target type (heightmap/weightmap/visibility)
 	 * @param int32 (optional) is the requested weightmap index (in FMergeContex), only relevant for the ELandscapeToolTargetType::Weightmap case. Asserts if the layer index isn't valid for the merge context (except for INDEX_NONE)
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API bool IsActive(ELandscapeToolTargetType InTargetType, int32 InWeightmapLayerIndex = INDEX_NONE) const;
 
 	/** Returns the currently active weightmaps : 
@@ -112,7 +104,6 @@ public:
 	 *  - Additionally, if Visibility is amongst the target types, it will also return the visibility weightmap
 	 *  - If neither Weightmap nor Visibility is amongst the target types, it will return an empty array
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API TArray<FName> GetActiveWeightmaps() const;
 
 	/** Returns the currently active weightmaps :
@@ -120,55 +111,42 @@ public:
 	 *  - Additionally, if Visibility is amongst the target types, it will also return the visibility weightmap
 	 *  - If neither Weightmap nor Visibility is amongst the target types, it will return an empty array
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API TBitArray<> GetActiveWeightmapBitIndices() const;
 
 	/** Returns the target type mask (i.e. same as ELandscapeToolTargetType, but as bit flags) */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	ELandscapeToolTargetTypeFlags GetTargetTypeMask() const { return TargetTypeMask; }
 
 	/** Sets the target type mask (i.e. same as ELandscapeToolTargetType, but as bit flags) */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API void SetTargetTypeMask(ELandscapeToolTargetTypeFlags InTargetTypeMask);
 
 	/** Adds the target type in parameter to the mask of active target types */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API void AddTargetType(ELandscapeToolTargetType InTargetType);
 
 	/** Appends the target type mask in parameter to the mask of active target types */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API void AddTargetTypeMask(ELandscapeToolTargetTypeFlags InTargetTypeMask);
 
 	/** Removes a single target type from the mask of active target types */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API void RemoveTargetType(ELandscapeToolTargetType InTargetType);
 
 	/** Removes the target type mask in parameter from the mask of active target types */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API void RemoveTargetTypeMask(ELandscapeToolTargetTypeFlags InTargetTypeMask);
 
 	/** Adds a weightmap to the list of active weightmaps (make sure ELandscapeToolTargetType::Weightmap is amongst the supported target types) */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API void AddWeightmap(const FName& InWeightmapLayerName);
 
 	/** Adds a weightmap to the list of active weightmaps (make sure ELandscapeToolTargetType::Weightmap is amongst the supported target types). Asserts if the layer name isn't known to the merge context.  */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API void AddWeightmapChecked(const FName& InWeightmapLayerName);
 
 	/** Adds a weightmap to the list of active weightmaps (make sure ELandscapeToolTargetType::Weightmap is amongst the supported target types). Asserts if the layer index isn't valid for the merge context */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API void AddWeightmap(int32 InWeightmapLayerIndex);
 
 	/** Removes a weightmap from the list of active weightmaps */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API void RemoveWeightmap(const FName& InWeightmapLayerName);
 
 	/** Removes a weightmap from the list of active weightmaps. Asserts if the layer name isn't known to the merge context. */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API void RemoveWeightmapChecked(const FName& InWeightmapLayerName);
 
 	/** Removes a weightmap from the list of active weightmaps. Asserts if the layer index isn't valid for the merge context. */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API void RemoveWeightmap(int32 InWeightmapLayerIndex);
 
 	/**
