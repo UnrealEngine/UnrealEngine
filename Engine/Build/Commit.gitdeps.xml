@@ -100370,6 +100370,7 @@
     <File Name="Engine/Plugins/Animation/DeformerGraph/Content/DeformerFunctions/DG_Function_ComputeNormalsTangentsAndKeepImportedNormals.uasset" Hash="b164f0d0afb681ec6e6bbb28bb05025a047c8b77" />
     <File Name="Engine/Plugins/Animation/DeformerGraph/Content/DeformerFunctions/DG_Function_ComputeNormalsTangentsAndKeepInputNormals.uasset" Hash="eb791cdab51c9df08b2b29949e1cbd7515c63e84" />
     <File Name="Engine/Plugins/Animation/DeformerGraph/Content/DeformerFunctions/DG_Function_DualQuatSkin.uasset" Hash="a89e1d66f389bf2d0220c8bc39bce7a8b1eb9848" />
+    <File Name="Engine/Plugins/Animation/DeformerGraph/Content/DeformerFunctions/DG_Function_DualQuatSkin_Morph_Cloth.uasset" Hash="445ec68493c2a80311d100c1342fdd5b1fba0542" />
     <File Name="Engine/Plugins/Animation/DeformerGraph/Content/DeformerFunctions/DG_Function_Flare.uasset" Hash="4d9879a3676383199f612bb0d9f6f79295ae7d17" />
     <File Name="Engine/Plugins/Animation/DeformerGraph/Content/DeformerFunctions/DG_Function_LatticeDeform/DG_Function_LatticeDeform.uasset" Hash="e721ed660c341de86e218dcde4cad967c560167a" />
     <File Name="Engine/Plugins/Animation/DeformerGraph/Content/DeformerFunctions/DG_Function_LatticeDeform/S_DG_LatticeData.uasset" Hash="953e4013145f4d4af65d04482a691d9ced41a7ea" />
@@ -100381,6 +100382,7 @@
     <File Name="Engine/Plugins/Animation/DeformerGraph/Content/DeformerFunctions/DG_Function_SquashStretch.uasset" Hash="b92dd6f267cc283365cbbb4787cb5706297fac2a" />
     <File Name="Engine/Plugins/Animation/DeformerGraph/Content/DeformerFunctions/DG_Function_Twist.uasset" Hash="eaaea1d80f0c0f653898e2b49a62d4aca9c64e01" />
     <File Name="Engine/Plugins/Animation/DeformerGraph/Content/DeformerFunctions/DG_Function_TwoLayerLinearBlendSkin.uasset" Hash="aeff5c7168b164f9c62c8fb7e1a262124f8f63c8" />
+    <File Name="Engine/Plugins/Animation/DeformerGraph/Content/Deformers/DG_DualQuatSkin_Morph_Cloth.uasset" Hash="927a11b6bd5c8f4406805a69306e10bdc4d838cc" />
     <File Name="Engine/Plugins/Animation/DeformerGraph/Content/Deformers/DG_LinearBlendSkin.uasset" Hash="cb5941f3fcdc63a4a4d5883ea9c6164305c5d27f" />
     <File Name="Engine/Plugins/Animation/DeformerGraph/Content/Deformers/DG_LinearBlendSkin_Morph.uasset" Hash="53841251b90e1c5d2e9a846bcbff1f2b577042d3" />
     <File Name="Engine/Plugins/Animation/DeformerGraph/Content/Deformers/DG_LinearBlendSkin_Morph_Cloth.uasset" Hash="f87441d1aa68531d514af215dbf553b9e9687191" />
@@ -168048,6 +168050,7 @@
     <Blob Hash="445d001ee4ad8b7baa828d24e58cfbf1f08e2b69" Size="269393" PackHash="8853e33d70f3660168c0760c7ce4183291ec2c7c" PackOffset="246621" />
     <Blob Hash="445dc8f3f1c18e3da2921d800dac1cd619340943" Size="6769020" PackHash="83c26e75614987b0816315db03de7aca670aae61" PackOffset="8" />
     <Blob Hash="445dd2fdbe3a54c752afb52b9f25faabdd23abcf" Size="33001" PackHash="bb0a7f2602112b5c159d7d6badf489483a8dec10" PackOffset="8" />
+    <Blob Hash="445ec68493c2a80311d100c1342fdd5b1fba0542" Size="48693" PackHash="0335983d3d99b39a751838707fa72faad22d8a50" PackOffset="8" />
     <Blob Hash="4460c3e92958f31603e5bb740f019cad25bb68fa" Size="509306" PackHash="3fd2f39078948d420553e61f390fff16518baab5" PackOffset="688128" />
     <Blob Hash="4461268d250db18775612e88ec777d05fa423fd0" Size="6678190" PackHash="0dfb23c0a0d0b259776dc5c1dc8821a2b0005ce8" PackOffset="8" />
     <Blob Hash="44617678c4d2266d8f5184500502b834afb6feb7" Size="4351" PackHash="08e6c0529552fa648b69a7ab40eaa4a806c5b819" PackOffset="88442" />
@@ -192939,6 +192942,7 @@
     <Blob Hash="92794005b10c57f0d045fe05b4919f4ea510db81" Size="19104" PackHash="59298857983f0ea775cd90e1acb5e493afdf40bc" PackOffset="369912" />
     <Blob Hash="9279a82e763a04f471a90624f1e5eae40d55b486" Size="1530" PackHash="7673424f54250655e0e57d9e72bb668a6e715c8f" PackOffset="2095288" />
     <Blob Hash="9279e3064a701ffb40ba422fe9e372f1b21b2fec" Size="4363" PackHash="12de9b5f80b252f1a94457c523985aeb4e15df51" PackOffset="2077320" />
+    <Blob Hash="927a11b6bd5c8f4406805a69306e10bdc4d838cc" Size="42330" PackHash="0335983d3d99b39a751838707fa72faad22d8a50" PackOffset="48701" />
     <Blob Hash="927b6d8f7bd6fd1a65ea24b92f88836604bd151d" Size="322560" PackHash="24527513a4e5caf303678160f329a186eefd9bb7" PackOffset="1612808" />
     <Blob Hash="927c26f64a4c66664ae810845c1a6d4e617d57d1" Size="291" PackHash="d15a801addf58d3cb9aa8be599b23e2329c4c27f" PackOffset="1875518" />
     <Blob Hash="927d143d3c15be2d4986e7c0efaa18375e176e6a" Size="706916" PackHash="64f7ef7ef293e17d532ad0d07ed9877d1e225c12" PackOffset="797762" />
@@ -228416,6 +228420,7 @@
     <Pack Hash="03173c73125b8bdc334e620586f45b6bbf0528d3" Size="1717521" CompressedSize="203647" RemotePath="UnrealEngine-44962102" />
     <Pack Hash="0329ab2e1e51c5dccd94f5c18021dfd73babc37f" Size="469848" CompressedSize="74190" RemotePath="UnrealEngine-36418659" />
     <Pack Hash="032aa4631c9dcb2939862392bd73578552819814" Size="418284" CompressedSize="65187" RemotePath="UnrealEngine-32570131" />
+    <Pack Hash="0335983d3d99b39a751838707fa72faad22d8a50" Size="91031" CompressedSize="12175" RemotePath="UnrealEngine-46380188" />
     <Pack Hash="0338b7be122a7775cf46013c1032a44b331a6c8c" Size="24243" CompressedSize="4998" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="0345dd2e6d066800e9c603d293ed9ef37d34b3c2" Size="1606152" CompressedSize="705759" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="034a0eb9b91fb2ef4c36a115e5c539fa4abc1012" Size="2459183" CompressedSize="300574" RemotePath="UnrealEngine-31090618" />
