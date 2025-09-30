@@ -29,7 +29,7 @@ namespace GLTF
 					Obj.Name = Obj.UniqueId;
 				}
 
-				Obj.Name = UE::Interchange::MakeName(Obj.Name);
+				UE::Interchange::SanitizeName(Obj.Name);
 			}
 		}
 
@@ -175,7 +175,7 @@ namespace GLTF
 					Scene.Name = Scene.UniqueId;
 				}
 
-				Scene.Name = UE::Interchange::MakeName(Scene.Name);
+				UE::Interchange::SanitizeName(Scene.Name);
 			}
 		}
 
@@ -202,7 +202,7 @@ namespace GLTF
 					Node.Name = Node.UniqueId;
 				}
 
-				Node.Name = UE::Interchange::MakeName(Node.Name, bIsJoint);
+				UE::Interchange::SanitizeName(Node.Name, bIsJoint);
 
 				FString LowerCaseName = Node.Name.ToLower();
 				if (Names.Contains(LowerCaseName))
@@ -248,7 +248,7 @@ namespace GLTF
 					Tex.Name = Tex.UniqueId;
 				}
 
-				Tex.Name = UE::Interchange::MakeName(Tex.Name);
+				UE::Interchange::SanitizeName(Tex.Name);
 			}
 		}
 
@@ -272,7 +272,7 @@ namespace GLTF
 					}
 				}
 
-				Camera.Name = UE::Interchange::MakeName(Camera.Name);
+				UE::Interchange::SanitizeName(Camera.Name);
 			}
 		}
 
@@ -296,7 +296,7 @@ namespace GLTF
 					}
 				}
 
-				Light.Name = UE::Interchange::MakeName(Light.Name);
+				UE::Interchange::SanitizeName(Light.Name);
 			}
 		}
 

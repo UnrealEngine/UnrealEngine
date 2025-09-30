@@ -1391,11 +1391,11 @@ namespace UE::Interchange::Private::MeshHelper
 		for (TPair<FString, TArray<FString>>& NamePerUIDs : KeysPerName)
 		{
 			const FString& MorphTargetNameBase = NamePerUIDs.Key;
-			FName MorphTargetName(UE::Interchange::ReplaceNoneWithNull(MorphTargetNameBase));
+			FName MorphTargetName(UE::Interchange::MakeSanitizedName(MorphTargetNameBase));
 
 			for (int32 Suffix = 1; UsedMorphTargetNames.Contains(MorphTargetName); Suffix++)
 			{
-				MorphTargetName = FName(FString::Printf(TEXT("%s_%d"), *MorphTargetNameBase, Suffix));
+				MorphTargetName = FName(MorphTargetName, Suffix);
 			}
 			UsedMorphTargetNames.Add(MorphTargetName);
 
