@@ -36,6 +36,7 @@
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
 class UChaosVDGeneralSettings;
+
 const FName SChaosVDRecordingControls::RecordingControlsToolbarName = FName("ChaosVD.MainToolBar.RecordingControls");
 
 void SChaosVDRecordingControls::Construct(const FArguments& InArgs, const TSharedRef<SChaosVDMainTab>& InMainTabSharedRef)
@@ -57,6 +58,7 @@ void SChaosVDRecordingControls::Construct(const FArguments& InArgs, const TShare
 	{
 		RemoteSessionManager->OnSessionRecordingStarted().AddSP(this, &SChaosVDRecordingControls::HandleRecordingStart);
 		RemoteSessionManager->OnSessionRecordingStopped().AddSP(this, &SChaosVDRecordingControls::HandleRecordingStop);
+		RemoteSessionManager->OnSessionExpired().AddSP(this, &SChaosVDRecordingControls::CancelInFlightConnectionAttempt);
 	}
 }
 
@@ -529,6 +531,12 @@ bool SChaosVDRecordingControls::CanChangeLoadingMode() const
 
 SChaosVDRecordingControls::~SChaosVDRecordingControls()
 {
+	if (TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager())
+	{
+		RemoteSessionManager->OnSessionRecordingStarted().RemoveAll(this);
+		RemoteSessionManager->OnSessionRecordingStopped().RemoveAll(this);
+		RemoteSessionManager->OnSessionExpired().RemoveAll(this);
+	}
 }
 
 const FSlateBrush* SChaosVDRecordingControls::GetRecordOrStopButton(EChaosVDRecordingMode RecordingMode) const
@@ -554,11 +562,11 @@ void SChaosVDRecordingControls::HandleRecordingStop(TWeakPtr<FChaosVDSessionInfo
 
 	FString TraceTarget;
 
-	switch (SessionInfoPtr->LastKnownConnectionDetails.TransportMode)
+	switch (SessionInfoPtr->GetConnectionDetails().TransportMode)
 	{
 		case EChaosVDTransportMode::FileSystem:
 			{
-				TraceTarget = SessionInfoPtr->LastKnownConnectionDetails.TraceTarget;
+				TraceTarget = SessionInfoPtr->GetConnectionDetails().TraceTarget;
 				break;
 			}
 		case EChaosVDTransportMode::TraceServer:
@@ -571,7 +579,7 @@ void SChaosVDRecordingControls::HandleRecordingStop(TWeakPtr<FChaosVDSessionInfo
 		case EChaosVDTransportMode::Relay:
 		case EChaosVDTransportMode::Invalid:
 		default:
-		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Transport mode is not supported | [%s]"), __func__, *UEnum::GetValueAsString(SessionInfoPtr->LastKnownConnectionDetails.TransportMode));
+		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Transport mode is not supported | [%s]"), __func__, *UEnum::GetValueAsString(SessionInfoPtr->GetConnectionDetails().TransportMode));
 			break;
 	}
 
@@ -632,61 +640,200 @@ void SChaosVDRecordingControls::HandleRecordingStart(TWeakPtr<FChaosVDSessionInf
 	RecordingMessageHandle = StatusBarSubsystem->PushStatusBarMessage(StatusBarID, LOCTEXT("RecordingMessage", "Recording..."));
 }
 
-void SChaosVDRecordingControls::ExecuteAsyncConnectionAttemptTaskWithRetry(int32 RemainingRetries, const TFunction<bool()>& InRecordingStartAttemptCallback, const TFunction<void()>& InRecordingFailedCallback)
+void SChaosVDRecordingControls::ExecuteAsyncConnectionAttemptTaskWithRetry(FGuid SessionID, int32 RemainingRetries, const TFunction<bool()>& InRecordingStartAttemptCallback, const TFunction<void()>& InRecordingFailedCallback)
 {
-	TSharedPtr<SNotificationItem> AttemptNotification = PushConnectionAttemptNotification();
-
-	ExecutePostRecordingAsyncTaskWithRetry_Internal(RemainingRetries, InRecordingStartAttemptCallback, AttemptNotification, InRecordingFailedCallback);
+	TSharedPtr<FAsyncConnectionAttemptTask> ConnectionAttemptRequest = MakeShared<FAsyncConnectionAttemptTask>(SessionID, InRecordingStartAttemptCallback, InRecordingFailedCallback, StaticCastWeakPtr<SChaosVDRecordingControls>(AsWeak()));
+	ConnectionAttemptRequest->Start(RemainingRetries, IntervalBetweenAutoplayConnectionAttemptsSeconds);
 }
 
-void SChaosVDRecordingControls::ExecutePostRecordingAsyncTaskWithRetry_Internal(int32 RemainingRetries, TFunction<bool()> RecordingStartAttemptCallback, const TSharedPtr<SNotificationItem>& InProgressNotification, const TFunction<void()> InRecordingFailedCallback)
+void SChaosVDRecordingControls::FAsyncConnectionAttemptTask::HandleSuccess()
 {
+	State = EState::Success;
+
+	if (TSharedPtr<SChaosVDRecordingControls> OwnerPtr = Owner.Pin())
+	{
+		OwnerPtr->HandleConnectionAttemptResult(SessionID, EChaosVDLiveConnectionAttemptResult::Success, ProgressNotification);
+	}
+}
+
+void SChaosVDRecordingControls::FAsyncConnectionAttemptTask::HandleFailure()
+{
+	State = EState::Failed;
+
+	if (RecordingFailedCallback)
+	{
+		RecordingFailedCallback();
+	}
+
+	if (TSharedPtr<SChaosVDRecordingControls> OwnerPtr = Owner.Pin())
+	{
+		OwnerPtr->HandleConnectionAttemptResult(SessionID, EChaosVDLiveConnectionAttemptResult::Failed, ProgressNotification);
+	}
+}
+
+bool SChaosVDRecordingControls::FAsyncConnectionAttemptTask::CanExecute() const
+{
+	// The only two states where Execute() can be run are Not Started and InProgress
+	// In Progress is allowed because we might need to execute again as part of the retry process
+	return State == EState::NotStarted || State == EState::InProgress;
+}
+
+void SChaosVDRecordingControls::CancelInFlightConnectionAttempt(FGuid SessionID)
+{
+	if (TSharedPtr<FAsyncConnectionAttemptTask>* ExistingRequestInFlightPtrPtr = InFlightAsyncConnectionRequests.Find(SessionID))
+	{
+		if (TSharedPtr<FAsyncConnectionAttemptTask> ExistingRequestInFlightPtr = *ExistingRequestInFlightPtrPtr)
+		{
+			ExistingRequestInFlightPtr->Cancel();
+		}
+		else
+		{
+			UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%hs] Attempted to cancel a connection of a Session that is no linger valid | Session ID [%s] ."), __func__, *SessionID.ToString());
+		}
+
+		return;
+	}
+
+	UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%hs] Session ID [%s] not found."), __func__, *SessionID.ToString());
+}
+
+SChaosVDRecordingControls::FAsyncConnectionAttemptTask::~FAsyncConnectionAttemptTask()
+{
+	if (RetryDelegateHandle.IsValid())
+	{
+		FTSTicker::RemoveTicker(RetryDelegateHandle);
+		RetryDelegateHandle = FTSTicker::FDelegateHandle();
+	}
+}
+
+void SChaosVDRecordingControls::FAsyncConnectionAttemptTask::Cancel()
+{
+	State = EState::Canceled;
+
+	if (RecordingFailedCallback)
+	{
+		RecordingFailedCallback();
+	}
+
+	if (TSharedPtr<SChaosVDRecordingControls> OwnerPtr = Owner.Pin())
+	{
+		OwnerPtr->HandleConnectionAttemptResult(SessionID, EChaosVDLiveConnectionAttemptResult::Canceled, ProgressNotification);
+	}
+}
+
+void SChaosVDRecordingControls::FAsyncConnectionAttemptTask::ScheduleRetry()
+{
+	if (!CanExecute())
+	{
+		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] This connection attempt is in an invalid state | Current State Value [%u]"), __func__, State);
+		return;
+	}
+
+	if (RetryDelegateHandle.IsValid())
+	{
+		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%hs] Attempted to schedule a retry when there is one already scheduled"), __func__);
+		return;
+	}
+
+	if (RemainingRetries <= 0)
+	{
+		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%hs] Failed to connect to live session | attempts exhausted..."), __func__);
+		HandleFailure();
+		return;
+	}
+	
+	RemainingRetries--;
+
+	RetryDelegateHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSPLambda(AsShared(), [this](float DeltaTime)
+	{
+		Execute();
+		return false;
+	}), IntervalBetweenAttemptsSeconds);
+}
+
+void SChaosVDRecordingControls::FAsyncConnectionAttemptTask::Start(int32 InMaxRetriesAttempts, float InIntervalBetweenAttemptsSeconds)
+{
+	if (State != EState::NotStarted)
+	{
+		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] This connection attempt is already started or in an invalid state | Current State Value [%u]"), __func__, State);
+		return;
+	}
+
+	TSharedPtr<SChaosVDRecordingControls> OwnerPtr = Owner.Pin();
+	if (!OwnerPtr)
+	{
+		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] This connection attempt is does not have a valid owner | Cannot start attempt... "), __func__);
+		return;
+	}
+
+	if (TSharedPtr<FAsyncConnectionAttemptTask>* ExistingRequestInFlight = OwnerPtr->InFlightAsyncConnectionRequests.Find(SessionID))
+	{
+		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%hs] There is a connection attempt in fight for this session. attempting to cancel it | Session ID [%s]"), __func__, *SessionID.ToString());
+		(*ExistingRequestInFlight)->Cancel();
+	}
+
+	OwnerPtr->InFlightAsyncConnectionRequests.Add(SessionID, AsShared());
+
+	State = EState::InProgress;
+
+	RemainingRetries = InMaxRetriesAttempts;
+	IntervalBetweenAttemptsSeconds = InIntervalBetweenAttemptsSeconds;
+	
+	if (!ProgressNotification)
+	{
+		FNotificationInfo Info(LOCTEXT("ConnectingToSessionMessage", "Connecting Session ..."));
+		Info.bFireAndForget = false;
+		Info.FadeOutDuration = 3.0f;
+		Info.ExpireDuration = 0.0f;
+		Info.ButtonDetails.Add(FNotificationButtonInfo(LOCTEXT("CancelConnectionAttemptButton", "Cancel"), LOCTEXT("CancelConnectionAttemptButtonTip", "Cancels the active connection attempt."),
+		FSimpleDelegate::CreateSP(AsShared(), &FAsyncConnectionAttemptTask::Cancel)));
+
+		ProgressNotification = OwnerPtr->PushConnectionAttemptNotification(Info);
+	}
+	
 	// We need to wait at least one tick before attempting to connect to give it time to the trace to be initialized, write to disk, and for the
 	// session manager to hear back from a remote instance
+	ScheduleRetry();
+}
 
-	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([InProgressNotification, RemainingRetries, WeakThis = AsWeak(), RecordingStartAttemptCallback, InRecordingFailedCallback](float DeltaTime)
+void SChaosVDRecordingControls::FAsyncConnectionAttemptTask::Execute()
+{
+	if (RetryDelegateHandle.IsValid())
 	{
-		if (const TSharedPtr<SChaosVDRecordingControls> RecordingControlsPtr = StaticCastSharedPtr<SChaosVDRecordingControls>(WeakThis.Pin()))
-		{
-			if (!RecordingStartAttemptCallback)
-			{
-				RecordingControlsPtr->HandleConnectionAttemptResult(EChaosVDLiveConnectionAttemptResult::Failed, InProgressNotification);
-				UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Failed to connect to session | Invalid callback provided..."), ANSI_TO_TCHAR(__FUNCTION__));
-				return false;
-			}
+		FTSTicker::RemoveTicker(RetryDelegateHandle);
+		RetryDelegateHandle.Reset();
+	}
 
-			if (const TSharedPtr<SChaosVDMainTab> MainTabSharedPtr = RecordingControlsPtr->MainTabWeakPtr.Pin())
-			{
-				const int32 NewRemainingRetries = RemainingRetries -1;
+	if (!CanExecute())
+	{
+		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] This connection attempt is in an invalid state | Current State Value [%u]"), __func__, State);
+		return;
+	}
 
-				RecordingControlsPtr->UpdateConnectionAttemptNotification(InProgressNotification, NewRemainingRetries);
+	if (!RecordingStartAttemptCallback)
+	{
+		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed to connect to session | Invalid callback provided..."), __func__);
+		HandleFailure();
+		return;
+	}
 
-				// CVD needs the trace session name to be able to load a live session. Although the session exist, the session name might not be written right away
-				// Trace files don't really have metadata, it is all part of the same stream, so we need to wait until it is written which might take a few ticks.
-				// Therefore if it is not ready, try again a few times.
-				if (!RecordingStartAttemptCallback())
-				{
-					if (NewRemainingRetries > 0)
-					{
-						UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%s] Failed to connect to live session | Attempting again in [%f]..."), ANSI_TO_TCHAR(__FUNCTION__), RecordingControlsPtr->IntervalBetweenAutoplayConnectionAttemptsSeconds);
-						RecordingControlsPtr->ExecutePostRecordingAsyncTaskWithRetry_Internal(NewRemainingRetries, RecordingStartAttemptCallback, InProgressNotification, InRecordingFailedCallback);
-					}
-					else
-					{
-						RecordingControlsPtr->HandleConnectionAttemptResult(EChaosVDLiveConnectionAttemptResult::Failed, InProgressNotification);
-						InRecordingFailedCallback();
-						UE_LOG(LogChaosVDEditor, Error, TEXT("[%s] Failed to connect to live session | attempts exhausted..."), ANSI_TO_TCHAR(__FUNCTION__));	
-					}
-				}
-				else
-				{
-					RecordingControlsPtr->HandleConnectionAttemptResult(EChaosVDLiveConnectionAttemptResult::Success, InProgressNotification);
-					InRecordingFailedCallback();
-				}
-			}
-		}
-		return false;
-	}), IntervalBetweenAutoplayConnectionAttemptsSeconds);
+	if (TSharedPtr<SChaosVDRecordingControls> OwnerPtr = Owner.Pin())
+	{
+		 OwnerPtr->UpdateConnectionAttemptNotification(ProgressNotification, RemainingRetries);
+	}
+
+	// CVD needs the trace session name to be able to load a live session. Although the session exist, the session name might not be written right away
+	// Trace files don't really have metadata, it is all part of the same stream, so we need to wait until it is written which might take a few ticks.
+	// Therefore if it is not ready, try again a few times.
+	if (!RecordingStartAttemptCallback())
+	{
+		UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%hs] Failed to connect to live session | Attempting again in [%f]..."), __func__, IntervalBetweenAttemptsSeconds);
+		ScheduleRetry();
+	}
+	else
+	{
+		HandleSuccess();
+	}
 }
 
 SChaosVDRecordingControls::FTraceStoreConnectionSettings SChaosVDRecordingControls::GetTraceStoreConnectionSettings(const TSharedRef<FChaosVDSessionInfo>& InSessionInfoRef)
@@ -700,7 +847,7 @@ SChaosVDRecordingControls::FTraceStoreConnectionSettings SChaosVDRecordingContro
 		return ConnectionSettings;
 	}
 
-	FChaosVDTraceDetails& RecordingSessionDetails = InSessionInfoRef->LastKnownConnectionDetails;
+	const FChaosVDTraceDetails& RecordingSessionDetails = InSessionInfoRef->GetConnectionDetails();
 
 	if (const UE::Trace::FStoreClient::FSessionInfo* TraceSessionInfo = FChaosVDTraceManager::GetTraceSessionInfo(RecordingSessionDetails.TraceTarget, RecordingSessionDetails.TraceGuid))
 	{
@@ -775,6 +922,7 @@ void SChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, ECha
 		}
 
 		SessionInfoRef->ReadyState = EChaosVDRemoteSessionReadyState::Busy;
+		SessionInfoRef->SetLastRequestedRecordingMode(RecordingMode);
 
 		auto RecordingAttemptFailedCallback = [SessionGUID = SessionInfoRef->InstanceId]()
 		{
@@ -848,7 +996,7 @@ void SChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, ECha
 #if WITH_CHAOS_VISUAL_DEBUGGER
 				// Once the start recording command is issued, we can try to connect to the created session (if everything went well).
 				// If it didn't go well, this will take care of update the UI to notify the user
-				ExecuteAsyncConnectionAttemptTaskWithRetry(RemainingRetries, [WeakThis = AsWeak(), SessionInstanceId = SessionInfoRef->InstanceId]()
+				ExecuteAsyncConnectionAttemptTaskWithRetry(SessionInfoRef->InstanceId, RemainingRetries, [WeakThis = AsWeak(), SessionInstanceId = SessionInfoRef->InstanceId]()
 				{
 					TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManagerPtr = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager();
 					TSharedPtr<FChaosVDSessionInfo> SessionInfoPtr = RemoteSessionManagerPtr ? RemoteSessionManagerPtr->GetSessionInfo(SessionInstanceId).Pin() : nullptr;
@@ -857,7 +1005,7 @@ void SChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, ECha
 						return false;
 					}
     
-					FChaosVDTraceDetails& RecordingSessionDetails = SessionInfoPtr->LastKnownConnectionDetails;
+					const FChaosVDTraceDetails& RecordingSessionDetails = SessionInfoPtr->GetConnectionDetails();
 
 					// We didn't receive the connection details yet. Trying again later...
 					if (!RecordingSessionDetails.IsValid())
@@ -902,7 +1050,7 @@ void SChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, ECha
                 
                 // Once the start recording command is issue, we can try to connect to the created session (if everything went well).
                 // If it didn't go well, this will take care of update the UI to notify the user
-                ExecuteAsyncConnectionAttemptTaskWithRetry(RemainingRetries, [WeakThis = AsWeak(), SessionInstanceId = SessionInfoRef->InstanceId]()
+                ExecuteAsyncConnectionAttemptTaskWithRetry(SessionInfoRef->InstanceId, RemainingRetries, [WeakThis = AsWeak(), SessionInstanceId = SessionInfoRef->InstanceId]()
                 {
                 	TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManagerPtr = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager();
                 	TSharedPtr<FChaosVDSessionInfo> SessionInfoPtr = RemoteSessionManagerPtr ? RemoteSessionManagerPtr->GetSessionInfo(SessionInstanceId).Pin() : nullptr;
@@ -946,7 +1094,7 @@ void SChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, ECha
 
 			// Once the start recording command is issued, we need to check if the recording started, which might take a few frames.
 			// This will take care of retrying, waiting and update the UI to notify the user if needed.
-			ExecuteAsyncConnectionAttemptTaskWithRetry(RemainingRetries, [WeakThis = AsWeak()]()
+			ExecuteAsyncConnectionAttemptTaskWithRetry(SessionInfoRef->InstanceId, RemainingRetries, [WeakThis = AsWeak()]()
 			{
 				TSharedPtr<SChaosVDRecordingControls> Controls = StaticCastSharedPtr<SChaosVDRecordingControls>(WeakThis.Pin());
 				return Controls ? Controls->IsRecording() : false;
@@ -956,6 +1104,8 @@ void SChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, ECha
 	}
 	else
 	{
+		CancelInFlightConnectionAttempt(SessionInfoRef->InstanceId);
+		SessionInfoRef->SetLastRequestedRecordingMode(EChaosVDRecordingMode::Invalid);
 		RemoteSessionManager->SendStopRecordingCommand(SessionInfoRef->Address);
 	}
 }
@@ -1023,6 +1173,12 @@ EVisibility SChaosVDRecordingControls::IsRecordingToggleButtonVisible(EChaosVDRe
 	// If we are recording, don't show the stop button for the mode that is disabled
 	if (TSharedPtr<FChaosVDSessionInfo> SessionInfo = GetCurrentSessionInfo())
 	{
+		EChaosVDRecordingMode CurrentRecordingMode = SessionInfo->GetRecordingMode();
+		if (CurrentRecordingMode == EChaosVDRecordingMode::Invalid)
+		{
+			return EVisibility::Visible;
+		}
+
 		return SessionInfo->GetRecordingMode() == RecordingMode ? EVisibility::Visible : EVisibility::Collapsed;
 	}
 
@@ -1131,14 +1287,9 @@ FText SChaosVDRecordingControls::GetRecordingTimeText() const
 	return LOCTEXT("RecordingTimerError","Failed to get time information");
 }
 
-TSharedPtr<SNotificationItem> SChaosVDRecordingControls::PushConnectionAttemptNotification()
+TSharedPtr<SNotificationItem> SChaosVDRecordingControls::PushConnectionAttemptNotification(const FNotificationInfo& InNotificationInfo)
 {
-	FNotificationInfo Info(LOCTEXT("ConnectingToSessionMessage", "Connecting Session ..."));
-	Info.bFireAndForget = false;
-	Info.FadeOutDuration = 3.0f;
-	Info.ExpireDuration = 0.0f;
-
-	TSharedPtr<SNotificationItem> ConnectionAttemptNotification = FSlateNotificationManager::Get().AddNotification(Info);
+	TSharedPtr<SNotificationItem> ConnectionAttemptNotification = FSlateNotificationManager::Get().AddNotification(InNotificationInfo);
 	
 	if (ConnectionAttemptNotification.IsValid())
 	{
@@ -1155,24 +1306,43 @@ void SChaosVDRecordingControls::UpdateConnectionAttemptNotification(const TShare
 	{
 		InNotification->SetSubText(FText::FormatOrdered(LOCTEXT("SessionConnectionAttemptSubText", "Attempts Remaining {0}"), AttemptsRemaining));
 	}
-	
 }
 
-void SChaosVDRecordingControls::HandleConnectionAttemptResult(EChaosVDLiveConnectionAttemptResult Result, const TSharedPtr<SNotificationItem>& InNotification)
+void SChaosVDRecordingControls::HandleConnectionAttemptResult(FGuid SessionGUID, EChaosVDLiveConnectionAttemptResult Result, const TSharedPtr<SNotificationItem>& InNotification)
 {
+	InFlightAsyncConnectionRequests.Remove(SessionGUID);
+
 	if (InNotification)
 	{
-		if (Result == EChaosVDLiveConnectionAttemptResult::Success)
+		switch (Result)
 		{
-			InNotification->SetText(LOCTEXT("SessionConnectionSuccess", "Connected!"));
-			InNotification->SetSubText(FText::GetEmpty());
-			InNotification->SetCompletionState(SNotificationItem::ECompletionState::CS_Success);
-		}
-		else
-		{
-			InNotification->SetText(LOCTEXT("SessionConnectionFailedText", "Failed to connect"));
-			InNotification->SetSubText(LOCTEXT("SessionConnectionFailedSubText", "See the logs for more details..."));
-			InNotification->SetCompletionState(SNotificationItem::ECompletionState::CS_Fail);
+		case EChaosVDLiveConnectionAttemptResult::Success:
+			{
+				InNotification->SetText(LOCTEXT("SessionConnectionSuccess", "Connected!"));
+				InNotification->SetSubText(FText::GetEmpty());
+				InNotification->SetCompletionState(SNotificationItem::ECompletionState::CS_Success);
+				break;
+			}
+		case EChaosVDLiveConnectionAttemptResult::Canceled:
+			{
+				InNotification->SetText(LOCTEXT("SessionConnectionCanceledText", "Connection Attempt Canceled"));
+				InNotification->SetCompletionState(SNotificationItem::ECompletionState::CS_None);
+				break;
+			}
+		case EChaosVDLiveConnectionAttemptResult::Failed:
+			{
+				InNotification->SetText(LOCTEXT("SessionConnectionFailedText", "Failed to connect"));
+				InNotification->SetSubText(LOCTEXT("SessionConnectionFailedSubText", "See the logs for more details..."));
+				InNotification->SetCompletionState(SNotificationItem::ECompletionState::CS_Fail);
+				break;
+			}
+		default:
+			{
+				InNotification->SetText(LOCTEXT("SessionConnectionUnknownText", "Something went wrong..."));
+				InNotification->SetSubText(LOCTEXT("SessionConnectionUnknownTextSubText", "See the logs for more details..."));
+				InNotification->SetCompletionState(SNotificationItem::ECompletionState::CS_Fail);
+				break;
+			}
 		}
 
 		InNotification->ExpireAndFadeout();

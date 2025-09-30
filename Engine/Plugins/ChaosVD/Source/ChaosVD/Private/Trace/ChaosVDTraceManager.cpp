@@ -132,14 +132,6 @@ namespace Chaos::VD
 		DataQueue.Enqueue(MoveTemp(DataBuffer));
 	}
 
-	void FRelayDataStream::EnqueueRelayedData(const FChaosVDRelayTraceDataMessage& InTraceDataMessage)
-	{
-		check(InTraceDataMessage.InstanceId == RemoteSessionID);
-	
-		FChaosVDRelayTraceDataMessage& MutableMessage = const_cast<FChaosVDRelayTraceDataMessage&>(InTraceDataMessage);
-		EnqueueRelayedData(MoveTemp(MutableMessage.DataBuffer));
-	}
-
 	int32 FRelayDataStream::Read(void* Dest, uint32 DestSize)
 	{
 		if (DestSize == 0)
