@@ -326,7 +326,7 @@ void FCustomizableObjectNodeModifierMorphMeshSectionDetails::AddMorphsFromNode( 
 
 bool FCustomizableObjectNodeModifierMorphMeshSectionDetails::IsMorphNameSelectorWidgetEnabled() const
 {
-	// Disabled if there is a string node linked to the "Required Tags" pin.
+	// Disabled if there is a string node linked to the "Target Tags" pin.
 	return !(Node->MorphTargetNamePin() && FollowInputPin(*Node->MorphTargetNamePin()));
 }
 

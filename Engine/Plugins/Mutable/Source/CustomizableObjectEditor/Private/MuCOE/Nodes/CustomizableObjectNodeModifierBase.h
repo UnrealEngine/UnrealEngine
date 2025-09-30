@@ -42,7 +42,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Modifier)
 	TArray<FString> RequiredTags;
 
-	/** Policy to use required tags in case more than one is added. */
+	/** Policy to use when multiple Target Mesh Section tags are set. */
 	UPROPERTY(EditAnywhere, Category = Modifier)
 	EMutableMultipleTagPolicy MultipleTagPolicy = EMutableMultipleTagPolicy::OnlyOneRequired;
 
