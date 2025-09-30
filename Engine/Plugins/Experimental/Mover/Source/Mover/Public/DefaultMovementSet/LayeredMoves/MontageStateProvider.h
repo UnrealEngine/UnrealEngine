@@ -28,6 +28,9 @@ struct FMoverAnimMontageState
 	UPROPERTY(BlueprintReadWrite, Category = Mover)
 	float PlayRate = 1.0f;
 
+	// Current position (during playback only)
+	UPROPERTY(BlueprintReadOnly, Category = Mover)
+	float CurrentPosition = 0.0f;
 
 	void Reset();
 	void NetSerialize(FArchive& Ar);

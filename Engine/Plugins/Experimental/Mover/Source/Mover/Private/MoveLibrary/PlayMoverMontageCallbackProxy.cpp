@@ -60,6 +60,7 @@ bool UPlayMoverMontageCallbackProxy::PlayMoverMontage(
 				AnimRootMotionMove->MontageState.Montage = MontageToPlay;
 				AnimRootMotionMove->MontageState.PlayRate = PlayRate;
 				AnimRootMotionMove->MontageState.StartingMontagePosition = StartingMontagePosition;
+				AnimRootMotionMove->MontageState.CurrentPosition = StartingMontagePosition;
 				
 				float RemainingUnscaledMontageSeconds(0.f);
 
