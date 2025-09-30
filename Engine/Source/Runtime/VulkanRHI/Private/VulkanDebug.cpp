@@ -4995,6 +4995,26 @@ void FWrapLayer::CmdSetAlphaToOneEnableEXT(VkResult Result, VkCommandBuffer Comm
 	}
 }
 
+void FWrapLayer::CmdSetSampleMaskEXT(VkResult Result, VkCommandBuffer CommandBuffer, VkSampleCountFlagBits Samples, const VkSampleMask* SampleMask)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("CmdSetSampleMaskEXT()")));
+#endif
+	}
+}
+
+void FWrapLayer::CmdSetFragmentShadingRateKHR(VkResult Result, VkCommandBuffer CommandBuffer, const VkExtent2D* FragmentSize, const VkFragmentShadingRateCombinerOpKHR combinerOps[2])
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("CmdSetFragmentShadingRateKHR()")));
+#endif
+	}
+}
+
 void FWrapLayer::CopyMemoryToImageEXT(VkResult Result, VkDevice Device, const VkCopyMemoryToImageInfo* CopyMemoryToImageInfo)
 {
 	if (Result == VK_RESULT_MAX_ENUM)
