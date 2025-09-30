@@ -288,6 +288,7 @@ namespace UE::AssetRegistry
 			}
 			else
 			{
+				Required = UE::AssetRegistry::EDependencyProperty::None;
 				EnumRemoveFlags(QueryFlags, EDependencyQuery::Game | EDependencyQuery::NotGame | EDependencyQuery::Build | EDependencyQuery::NotBuild);
 				RequiredUnions.Add(UE::AssetRegistry::EDependencyProperty::Game | UE::AssetRegistry::EDependencyProperty::Build);
 			}
