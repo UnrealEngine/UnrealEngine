@@ -4,9 +4,7 @@
 #include "Helpers/PVExportHelper.h"
 
 #include "DynamicMeshEditor.h"
-#if WITH_EDITOR
 #include "DynamicWindImportData.h"
-#endif
 #include "DynamicWindSkeletalData.h"
 #include "MeshDescriptionToDynamicMesh.h"
 #include "PackageTools.h"
@@ -20,6 +18,7 @@
 #include "SkinnedAssetCompiler.h"
 #include "StaticMeshCompiler.h"
 #include "UDynamicMesh.h"
+#include "ObjectTools.h"
 
 #include "Animation/Skeleton.h"
 
@@ -170,8 +169,34 @@ namespace PV::Export::Internal
 
 	void CleanupPackages(const TArray<UPackage*>& Packages)
 	{
-		FText UnloadError;
-		UPackageTools::UnloadPackages(Packages, UnloadError, true);
+		TArray<UPackage*> PackagesToReload;
+		PackagesToReload.Reserve(Packages.Num());
+
+		TArray<UObject*> ObjectsToDelete;
+		ObjectsToDelete.Reserve(Packages.Num());
+
+		for (UPackage* Package : Packages)
+		{
+			if (Package->HasAnyPackageFlags(PKG_InMemoryOnly))
+			{
+				ObjectsToDelete.Add(Package->FindAssetInPackage());
+			}
+			else
+			{
+				PackagesToReload.Add(Package);
+			}
+		}
+
+		if (PackagesToReload.Num() > 0)
+		{
+			FText UnloadError;
+			UPackageTools::ReloadPackages(PackagesToReload, UnloadError, EReloadPackagesInteractionMode::AssumePositive);
+		}
+		
+		if (ObjectsToDelete.Num() > 0)
+		{
+			ObjectTools::ForceDeleteObjects(ObjectsToDelete, false);
+		}
 	}
 
 	template<typename T>
@@ -1557,8 +1582,7 @@ namespace PV::Export
 
 			if (Package->HasAnyPackageFlags(PKG_NewlyCreated))
 			{
-				const FName AssetName = FPackageName::GetShortFName(Package->GetFName());
-				UObject* Asset = FindObjectFast<UObject>(Package, AssetName);
+				UObject* Asset = Package->FindAssetInPackage();
 				if (Asset)
 				{
 					IAssetRegistry::Get()->AssetCreated(Asset);

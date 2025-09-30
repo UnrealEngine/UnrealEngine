@@ -194,11 +194,10 @@ namespace PV::Utilities
 	bool DoesConflictingPackageExist(const FString& LongPackageName, UClass* AssetClass)
 	{
 		UPackage* Package = FindPackage(nullptr, *LongPackageName);
-		if (Package != nullptr)
+		if (IsValid(Package))
 		{
-			const FName AssetName = FPackageName::GetShortFName(Package->GetFName());
-			const bool bPackageIsOfSameType = StaticFindObjectFast(AssetClass, Package, AssetName) != nullptr;
-			return !bPackageIsOfSameType;
+			UObject* ExistingAsset = Package->FindAssetInPackage();
+			return !ExistingAsset || ExistingAsset->GetClass() != AssetClass;
 		}
 		else
 		{
