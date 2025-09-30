@@ -87,7 +87,7 @@ private:
 	int32 GetMemorySize() const;
 
 #if WITH_EDITOR
-	static FPCGLandscapeCacheEntry* CreateCacheEntry(ULandscapeInfo* LandscapeInfo, ULandscapeComponent* InComponent);
+	static TSharedPtr<FPCGLandscapeCacheEntry> CreateCacheEntry(ULandscapeInfo* LandscapeInfo, ULandscapeComponent* InComponent);
 #endif
 
 	// Serialize called from the landscape cache
@@ -142,10 +142,10 @@ public:
 
 	void Tick(float DeltaSeconds);
 
-	const bool AreCacheEntriesReady(const ULandscapeInfo* InLandscapeInfo, const FIntPoint& InMinComponentKey, const FIntPoint& InMaxComponentKey);
+	bool AreCacheEntriesReady(const ULandscapeInfo* InLandscapeInfo, const FIntPoint& InMinComponentKey, const FIntPoint& InMaxComponentKey);
 
 	/** Gets landscape cache entry for specified component key */
-	const FPCGLandscapeCacheEntry* GetCacheEntry(const ULandscapeInfo* InLandscapeInfo, const FIntPoint& InComponentKey, ALandscapeProxy* InLandscapeProxy = nullptr, bool bInAllowLoadOrCreate = true);
+	TSharedPtr<const FPCGLandscapeCacheEntry> GetCacheEntry(const ULandscapeInfo* InLandscapeInfo, const FIntPoint& InComponentKey, ALandscapeProxy* InLandscapeProxy = nullptr, bool bInAllowLoadOrCreate = true);
 
 	/** Load/Create cache entries between Min/Max component key inclusively */
 	void PrimeCache(const ULandscapeInfo* InLandscapeInfo, const FIntPoint& InMinComponentKey, const FIntPoint& InMaxComponentKey);
@@ -180,11 +180,11 @@ private:
 	void RemoveComponentFromCache(const ALandscapeProxy* LandscapeProxy);
 
 	/** Gets (and creates if needed) the cache entry - available only in Editor */
-	const FPCGLandscapeCacheEntry* GetOrCreateCacheEntryInternal(const ULandscapeInfo* InLandscapeInfo, const FIntPoint& InComponentKey, bool bInAllowLoadOrCreate, bool& bOutValidEntry);
+	TSharedPtr<const FPCGLandscapeCacheEntry> GetOrCreateCacheEntryInternal(const ULandscapeInfo* InLandscapeInfo, const FIntPoint& InComponentKey, bool bInAllowLoadOrCreate, bool& bOutValidEntry);
 #endif
 	/** Gets landscape cache entry, works both in editor (but does not create) but works in game mode too. */
-	const FPCGLandscapeCacheEntry* GetCacheEntryInternal(AActor* InHintActor, const FGuid& InLandscapeGuid, const FIntPoint& InComponentKey, bool bInAllowLoad);
-	const FPCGLandscapeCacheEntry* GetCacheEntryInternal(const ULandscapeInfo* InLandscapeInfo, const FIntPoint& InComponentKey, ALandscapeProxy* InLandscapeProxy, bool bInAllowLoadOrCreate, bool& bOutValidEntry);
+	TSharedPtr<const FPCGLandscapeCacheEntry> GetCacheEntryInternal(AActor* InHintActor, const FGuid& InLandscapeGuid, const FIntPoint& InComponentKey, bool bInAllowLoad);
+	TSharedPtr<const FPCGLandscapeCacheEntry> GetCacheEntryInternal(const ULandscapeInfo* InLandscapeInfo, const FIntPoint& InComponentKey, ALandscapeProxy* InLandscapeProxy, bool bInAllowLoadOrCreate, bool& bOutValidEntry);
 
 	struct CacheMapKey
 	{
@@ -224,7 +224,7 @@ private:
 	void UpdateCacheWorldKeys();
 
 	// Mapping of landscape guid + coordinates to entries. This is manually serialized as needed (depends on the serialize options).
-	TMap<CacheMapKey, FPCGLandscapeCacheEntry*> CachedData;
+	TMap<CacheMapKey, TSharedPtr<FPCGLandscapeCacheEntry>> CachedData;
 
 	//TODO: separate by landscape
 	UPROPERTY(VisibleAnywhere, Category = "Landscape Cache")
