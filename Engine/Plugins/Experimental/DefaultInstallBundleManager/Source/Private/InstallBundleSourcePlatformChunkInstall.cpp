@@ -388,7 +388,7 @@ bool FInstallBundleSourcePlatformChunkInstall::QueryPersistentBundleInfo(FInstal
 		return true;
 	}
 
-	return false;
+	return true;
 }
 
 
