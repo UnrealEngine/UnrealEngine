@@ -86,5 +86,8 @@ namespace UE::MultiUserServer
 		
 		void OnWindowClosed(const TSharedRef<SWindow>& Window);
 		void SaveLayout() const;
+
+		/** Saves the layout of the global tab manager (on shutdown). */
+		void SaveTabManagerLayout();
 	};
 }
