@@ -250,7 +250,6 @@ void AMetaHumanDefaultEditorPipelineActor::OnInstanceUpdated()
 
 	const FMetaHumanDefaultAssemblyOutput& AssemblyOutput = CharacterInstance->GetAssemblyOutput().Get<FMetaHumanDefaultAssemblyOutput>();
 
-	// If cards are forced, temporary disable cards to load strands data when adding groom asset.
 	UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(AssemblyOutput.Hair, HairComponent);
 	UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(AssemblyOutput.Eyebrows, EyebrowsComponent);
 	UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(AssemblyOutput.Beard, BeardComponent);
