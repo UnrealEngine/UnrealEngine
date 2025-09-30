@@ -208,9 +208,8 @@ namespace AIE
 		{
 			return false;
 		}
-		UMovieScene* MovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
 		
-		FSpawnableRestoreState SpawnableRestoreState(MovieScene, Sequencer->GetSharedPlaybackState().ToSharedPtr());
+		FAllSpawnableRestoreState SpawnableRestoreState(Sequencer->GetSharedPlaybackState().ToSharedPtr());
 
 		const FQualifiedFrameTime QFrameTime = Sequencer->GetGlobalTime();
 		FMovieSceneContext Context = FMovieSceneContext(FMovieSceneEvaluationRange(QFrameTime.Time, QFrameTime.Rate), Sequencer->GetPlaybackStatus()).SetHasJumped(true);
@@ -254,13 +253,25 @@ namespace AIE
 		FFrameRate TickResolution = MovieScene->GetTickResolution();
 		FFrameRate DisplayRate = MovieScene->GetDisplayRate();
 
-		FSpawnableRestoreState SpawnableRestoreState(MovieScene, Sequencer->GetSharedPlaybackState().ToSharedPtr());
+		TOptional<TRange<FFrameNumber>> OptionalRange = Sequencer->GetSubSequenceRange();
+		const FFrameNumber StartFrame = OptionalRange.IsSet() ? OptionalRange.GetValue().GetLowerBoundValue() : MovieScene->GetPlaybackRange().GetLowerBoundValue();
+		const FFrameNumber EndFrame = OptionalRange.IsSet() ? OptionalRange.GetValue().GetUpperBoundValue() : MovieScene->GetPlaybackRange().GetUpperBoundValue();
+
+		FAllSpawnableRestoreState SpawnableRestoreState(Sequencer->GetSharedPlaybackState().ToSharedPtr());
 
 		TSet<UControlRig*> ControlsToRevalaute;
 		FControlRigEditMode::FTurnOffPosePoseUpdate  TurnOff; //stop flashing
 		for (int32 Index : Indices)
 		{
-			const FFrameNumber FrameNumber = FrameTimeByIndex.CalculateFrame(Index);
+			FFrameNumber FrameNumber = FrameTimeByIndex.CalculateFrame(Index);
+			if (FrameNumber < StartFrame || FrameNumber > EndFrame)
+			{
+				continue; //if out of range bail
+			}
+			if (FrameNumber == EndFrame && FrameNumber != StartFrame) //if on end boundary subtract one tick to handle subsequence eval issues
+			{
+				--FrameNumber;
+			}
 			FFrameTime GlobalTime = LocalToRootTransform.TryTransformTime(FrameNumber).Get(FrameNumber); //player evals in root time so need to go back to it.
 
 			FMovieSceneContext Context = FMovieSceneContext(FMovieSceneEvaluationRange(GlobalTime, TickResolution), Sequencer->GetPlaybackStatus()).SetHasJumped(true);

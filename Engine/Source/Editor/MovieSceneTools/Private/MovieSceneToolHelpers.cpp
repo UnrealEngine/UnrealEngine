@@ -4535,6 +4535,7 @@ bool MovieSceneToolHelpers::ExportToAnimSequence(UAnimSequence* AnimSequence, UA
 	return AnimSequence->GetDataModel()->HasBeenPopulated();
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // Use FAllSpawnableRestoreState
 
 FSpawnableRestoreState::FSpawnableRestoreState(UMovieScene* MovieScene)
 	: FSpawnableRestoreState(MovieScene, nullptr)
@@ -4547,57 +4548,11 @@ FSpawnableRestoreState::FSpawnableRestoreState(UMovieScene* MovieScene, TSharedP
 	, WeakMovieScene(MovieScene)
 	, SharedPlaybackState(InSharedPlaybackState)
 {
-	auto SaveStateForSpawnable = [this](FGuid BindingGuid, ESpawnOwnership PreviousSpawnOwnership, TFunction<void(ESpawnOwnership)> SpawnOwnershipSetter)
-	{
-		// Spawnable could be in a subscene, so temporarily override it to persist throughout
-		SpawnOwnershipMap.Add(BindingGuid, PreviousSpawnOwnership);
-
-		SpawnOwnershipSetter(ESpawnOwnership::RootSequence);
-
-		UMovieSceneSpawnTrack* SpawnTrack = WeakMovieScene->FindTrack<UMovieSceneSpawnTrack>(BindingGuid);
-
-		if (SpawnTrack && SpawnTrack->GetAllSections().Num() > 0)
-		{
-			// Start a transaction that will be undone later for the modifications to the spawn track
-			if (!bWasChanged)
-			{
-				GEditor->BeginTransaction(NSLOCTEXT("MovieSceneToolHelpers", "SpwanableRestoreState", "SpawnableRestoreState"));
-			}
-
-			bWasChanged = true;
-
-			UMovieSceneSpawnSection* SpawnSection = Cast<UMovieSceneSpawnSection>(SpawnTrack->GetAllSections()[0]);
-			SpawnSection->Modify();
-			SpawnSection->GetChannel().Reset();
-			SpawnSection->GetChannel().SetDefault(true);
-		}
-
-		UMovieSceneBindingLifetimeTrack* BindingLifetimeTrack = WeakMovieScene->FindTrack<UMovieSceneBindingLifetimeTrack>(BindingGuid);
-		if (BindingLifetimeTrack && BindingLifetimeTrack->GetAllSections().Num() > 0)
-		{
-			// Start a transaction that will be undone later for the modifications to the binding lifetime track
-			if (!bWasChanged)
-			{
-				GEditor->BeginTransaction(NSLOCTEXT("MovieSceneToolHelpers", "SpwanableRestoreState", "SpawnableRestoreState"));
-			}
-
-			bWasChanged = true;
-
-			BindingLifetimeTrack->Modify();
-			BindingLifetimeTrack->RemoveAllAnimationData();
-			// Add a single infinite section
-			UMovieSceneSection* NewSection = NewObject<UMovieSceneSection>(BindingLifetimeTrack, UMovieSceneBindingLifetimeSection::StaticClass(), NAME_None, RF_Transactional);
-			check(NewSection);
-			NewSection->SetRange(TRange<FFrameNumber>::All());
-			BindingLifetimeTrack->AddSection(*NewSection);
-		}
-	};
-	
 	for (int32 SpawnableIndex = 0; SpawnableIndex < WeakMovieScene->GetSpawnableCount(); ++SpawnableIndex)
 	{
 		FMovieSceneSpawnable& Spawnable = WeakMovieScene->GetSpawnable(SpawnableIndex);
 
-		SaveStateForSpawnable(Spawnable.GetGuid(), Spawnable.GetSpawnOwnership(), [&Spawnable](ESpawnOwnership SpawnOwnership) { Spawnable.SetSpawnOwnership(SpawnOwnership);});
+		FAllSpawnableRestoreState::SaveStateForSpawnable(bWasChanged, SpawnOwnershipMap, WeakMovieScene, Spawnable.GetGuid(), Spawnable.GetSpawnOwnership(), [&Spawnable](ESpawnOwnership SpawnOwnership) { Spawnable.SetSpawnOwnership(SpawnOwnership);});
 	}
 
 	TSharedPtr<UE::MovieScene::FSharedPlaybackState> SharedPlaybackStateToUse = SharedPlaybackState;
@@ -4617,7 +4572,7 @@ FSpawnableRestoreState::FSpawnableRestoreState(UMovieScene* MovieScene, TSharedP
 				{
 					if (UMovieSceneSpawnableBindingBase* SpawnableBinding = BindingReference.CustomBinding->AsSpawnable(SharedPlaybackStateToUse.ToSharedRef()))
 					{
-						SaveStateForSpawnable(BindingReference.ID, SpawnableBinding->SpawnOwnership, [SpawnableBinding](ESpawnOwnership SpawnOwnership) { SpawnableBinding->SpawnOwnership = SpawnOwnership; });
+						FAllSpawnableRestoreState::SaveStateForSpawnable(bWasChanged, SpawnOwnershipMap, WeakMovieScene, BindingReference.ID, SpawnableBinding->SpawnOwnership, [SpawnableBinding](ESpawnOwnership SpawnOwnership) { SpawnableBinding->SpawnOwnership = SpawnOwnership; });
 					}								
 				}
 			}
@@ -4696,6 +4651,203 @@ FSpawnableRestoreState::~FSpawnableRestoreState()
 	GEditor->bSuspendBroadcastPostUndoRedo = bOrigSuspendBroadcastPostUndoRedo;
 }
 
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void FAllSpawnableRestoreState::SaveStateForSpawnable(bool& bInOutWasChanged, TMap<FGuid, ESpawnOwnership>& InOutSpawnOwnershipMap, TWeakObjectPtr<UMovieScene>& WeakMovieScene, FGuid BindingGuid, ESpawnOwnership PreviousSpawnOwnership, TFunction<void(ESpawnOwnership)> SpawnOwnershipSetter)
+{
+	if (WeakMovieScene.IsValid() == false)
+	{
+		return;
+	}
+	// Spawnable could be in a subscene, so temporarily override it to persist throughout
+	InOutSpawnOwnershipMap.Add(BindingGuid, PreviousSpawnOwnership);
+
+	SpawnOwnershipSetter(ESpawnOwnership::RootSequence);
+
+	UMovieSceneSpawnTrack* SpawnTrack = WeakMovieScene->FindTrack<UMovieSceneSpawnTrack>(BindingGuid);
+
+	if (SpawnTrack && SpawnTrack->GetAllSections().Num() > 0)
+	{
+		// Start a transaction that will be undone later for the modifications to the spawn track
+		if (!bInOutWasChanged)
+		{
+			GEditor->BeginTransaction(NSLOCTEXT("MovieSceneToolHelpers", "SpwanableRestoreState", "SpawnableRestoreState"));
+		}
+
+		bInOutWasChanged = true;
+
+		UMovieSceneSpawnSection* SpawnSection = Cast<UMovieSceneSpawnSection>(SpawnTrack->GetAllSections()[0]);
+		SpawnSection->Modify();
+		SpawnSection->GetChannel().Reset();
+		SpawnSection->GetChannel().SetDefault(true);
+	}
+
+	UMovieSceneBindingLifetimeTrack* BindingLifetimeTrack = WeakMovieScene->FindTrack<UMovieSceneBindingLifetimeTrack>(BindingGuid);
+	if (BindingLifetimeTrack && BindingLifetimeTrack->GetAllSections().Num() > 0)
+	{
+		// Start a transaction that will be undone later for the modifications to the binding lifetime track
+		if (!bInOutWasChanged)
+		{
+			GEditor->BeginTransaction(NSLOCTEXT("MovieSceneToolHelpers", "SpwanableRestoreState", "SpawnableRestoreState"));
+		}
+
+		bInOutWasChanged = true;
+
+		BindingLifetimeTrack->Modify();
+		BindingLifetimeTrack->RemoveAllAnimationData();
+		// Add a single infinite section
+		UMovieSceneSection* NewSection = NewObject<UMovieSceneSection>(BindingLifetimeTrack, UMovieSceneBindingLifetimeSection::StaticClass(), NAME_None, RF_Transactional);
+		check(NewSection);
+		NewSection->SetRange(TRange<FFrameNumber>::All());
+		BindingLifetimeTrack->AddSection(*NewSection);
+	}
+};
+
+FAllSpawnableRestoreState::FAllSpawnableRestoreState(TSharedPtr<UE::MovieScene::FSharedPlaybackState> InSharedPlaybackState)
+	: SharedPlaybackState(InSharedPlaybackState)
+{
+
+	TSharedPtr<UE::MovieScene::FSharedPlaybackState> SharedPlaybackStateToUse = SharedPlaybackState;
+	if (!SharedPlaybackStateToUse)
+	{
+		UE_LOG(LogMovieScene, Warning, TEXT("FAllSpawnableRestoreState requires a valid FSharedPlaybackState"));
+		return;
+	}
+	const FMovieSceneSequenceHierarchy* Hierarchy = SharedPlaybackStateToUse->GetHierarchy();
+	if (!Hierarchy)
+	{
+		UE_LOG(LogMovieScene, Warning, TEXT("FAllSpawnableRestoreState requires a valid FMovieSceneSequenceHierarchy from FSharedPlaybackState"));
+		return;
+	}
+	TArray<FMovieSceneSequenceID> SequenceIDs;
+	Hierarchy->AllSubSequenceIDs(SequenceIDs);
+	TArray<TWeakObjectPtr<UMovieSceneSequence>> Sequences;
+	for (const FMovieSceneSequenceID& SequenceID : SequenceIDs)
+	{
+		if (UMovieSceneSequence* Sequence = SharedPlaybackStateToUse->GetSequence(SequenceID))
+		{
+			if (UMovieScene* MovieScene = Sequence->GetMovieScene())
+			{
+				FPerMovieScene PerMovieScene;
+				PerMovieScene.WeakMovieScene = MovieScene;
+				PerMovieScene.SequenceID = SequenceID;
+				OwnershipMaps.Add(MovieScene, PerMovieScene);
+			}
+		}
+	}
+
+	for (TPair <TWeakObjectPtr<UMovieScene>, FPerMovieScene>& OwnershipMap : OwnershipMaps)
+	{
+		if (OwnershipMap.Key.IsValid() == false)
+		{
+			continue;
+		}
+		for (int32 SpawnableIndex = 0; SpawnableIndex < OwnershipMap.Key->GetSpawnableCount(); ++SpawnableIndex)
+		{
+			FMovieSceneSpawnable& Spawnable = OwnershipMap.Key->GetSpawnable(SpawnableIndex);
+
+			FAllSpawnableRestoreState::SaveStateForSpawnable(bWasChanged, OwnershipMap.Value.SpawnOwnershipMap, OwnershipMap.Key, Spawnable.GetGuid(), Spawnable.GetSpawnOwnership(), [&Spawnable](ESpawnOwnership SpawnOwnership) { Spawnable.SetSpawnOwnership(SpawnOwnership); });
+		}
+
+		ensure(SharedPlaybackStateToUse.IsValid());
+		if (UMovieSceneSequence* Sequence = OwnershipMap.Key->GetTypedOuter<UMovieSceneSequence>())
+		{
+			if (FMovieSceneBindingReferences* BindingReferences = Sequence->GetBindingReferences())
+			{
+				for (FMovieSceneBindingReference& BindingReference : BindingReferences->GetAllReferences())
+				{
+					if (BindingReference.CustomBinding)
+					{
+						if (UMovieSceneSpawnableBindingBase* SpawnableBinding = BindingReference.CustomBinding->AsSpawnable(SharedPlaybackStateToUse.ToSharedRef()))
+						{
+							FAllSpawnableRestoreState::SaveStateForSpawnable(bWasChanged, OwnershipMap.Value.SpawnOwnershipMap, OwnershipMap.Key, BindingReference.ID, SpawnableBinding->SpawnOwnership, [SpawnableBinding](ESpawnOwnership SpawnOwnership) { SpawnableBinding->SpawnOwnership = SpawnOwnership; });
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+FAllSpawnableRestoreState::~FAllSpawnableRestoreState()
+{
+	if (bWasChanged)
+	{
+		GEditor->EndTransaction();
+	}
+
+	if (!bWasChanged || OwnershipMaps.IsEmpty())
+	{
+		return;
+	}
+
+	TSharedPtr<UE::MovieScene::FSharedPlaybackState> SharedPlaybackStateToUse = SharedPlaybackState;
+
+	for (TPair <TWeakObjectPtr<UMovieScene>, FPerMovieScene>& OwnershipMap : OwnershipMaps)
+	{
+		if (OwnershipMap.Key.IsValid() == false)
+		{
+			continue;
+		}
+		// Restore spawnable owners
+		for (int32 SpawnableIndex = 0; SpawnableIndex < OwnershipMap.Key->GetSpawnableCount(); ++SpawnableIndex)
+		{
+			FMovieSceneSpawnable& Spawnable = OwnershipMap.Key->GetSpawnable(SpawnableIndex);
+			if (ESpawnOwnership* SpawnOwnership = OwnershipMap.Value.SpawnOwnershipMap.Find(Spawnable.GetGuid()))
+			{
+				Spawnable.SetSpawnOwnership(*SpawnOwnership);
+			}
+		}
+
+		if (!SharedPlaybackStateToUse)
+		{
+			// Supporting deprecated path where we have no SharedPlaybackState
+			UE::MovieScene::FSharedPlaybackStateCreateParams CreateParams;
+			CreateParams.PlaybackContext = GEditor->GetEditorWorldContext().World();
+			UMovieSceneSequence* ThisSequence = OwnershipMap.Key->GetTypedOuter<UMovieSceneSequence>();
+			SharedPlaybackStateToUse = MakeShared<UE::MovieScene::FSharedPlaybackState>(*ThisSequence, CreateParams);
+
+			FMovieSceneEvaluationState State;
+			SharedPlaybackStateToUse->AddCapabilityRaw(&State);
+			State.AssignSequence(MovieSceneSequenceID::Root, *ThisSequence, SharedPlaybackStateToUse.ToSharedRef());
+		}
+		ensure(SharedPlaybackStateToUse.IsValid());
+
+		if (UMovieSceneSequence* Sequence = OwnershipMap.Key->GetTypedOuter<UMovieSceneSequence>())
+		{
+			if (FMovieSceneBindingReferences* BindingReferences = Sequence->GetBindingReferences())
+			{
+				for (FMovieSceneBindingReference& BindingReference : BindingReferences->GetAllReferences())
+				{
+					if (BindingReference.CustomBinding)
+					{
+						if (UMovieSceneSpawnableBindingBase* SpawnableBinding = BindingReference.CustomBinding->AsSpawnable(SharedPlaybackStateToUse.ToSharedRef()))
+						{
+							if (ESpawnOwnership* SpawnOwnership = OwnershipMap.Value.SpawnOwnershipMap.Find(BindingReference.ID))
+							{
+								SpawnableBinding->SpawnOwnership = *SpawnOwnership;
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// Restore modified spawned sections
+	const bool bOrigSquelchTransactionNotification = GEditor->bSquelchTransactionNotification;
+	GEditor->bSquelchTransactionNotification = true;
+	const bool bOrigIgnoreSelectionChange = GEditor->bIgnoreSelectionChange;
+	GEditor->bIgnoreSelectionChange = true;
+	const bool bOrigSuspendBroadcastPostUndoRedo = GEditor->bSuspendBroadcastPostUndoRedo;
+	GEditor->bSuspendBroadcastPostUndoRedo = true;
+
+	GEditor->UndoTransaction(false);
+
+	GEditor->bSquelchTransactionNotification = bOrigSquelchTransactionNotification;
+	GEditor->bIgnoreSelectionChange = bOrigIgnoreSelectionChange;
+	GEditor->bSuspendBroadcastPostUndoRedo = bOrigSuspendBroadcastPostUndoRedo;
+}
 
 void MovieSceneToolHelpers::GetParents(TArray<const UObject*>& Parents, const UObject* InObject)
 {
