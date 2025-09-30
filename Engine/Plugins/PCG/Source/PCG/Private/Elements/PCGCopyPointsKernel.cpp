@@ -99,8 +99,8 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCopyPointsKernel::ComputeOutputBind
 		}
 	}
 
-	const FPCGKernelPin SourceKernelPin(KernelIndex, PCGCopyPointsConstants::SourcePointsLabel, /*bIsInput=*/true);
-	const FPCGKernelPin TargetKernelPin(KernelIndex, PCGCopyPointsConstants::TargetPointsLabel, /*bIsInput=*/true);
+	const FPCGKernelPin SourceKernelPin(GetKernelIndex(), PCGCopyPointsConstants::SourcePointsLabel, /*bIsInput=*/true);
+	const FPCGKernelPin TargetKernelPin(GetKernelIndex(), PCGCopyPointsConstants::TargetPointsLabel, /*bIsInput=*/true);
 
 	const TSharedPtr<const FPCGDataCollectionDesc> SourcePinDesc = InBinding->ComputeKernelPinDataDesc(SourceKernelPin);
 	const TSharedPtr<const FPCGDataCollectionDesc> TargetPinDesc = InBinding->ComputeKernelPinDataDesc(TargetKernelPin);

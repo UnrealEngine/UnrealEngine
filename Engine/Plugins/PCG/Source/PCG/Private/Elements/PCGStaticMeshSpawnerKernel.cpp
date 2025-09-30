@@ -44,7 +44,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGStaticMeshSpawnerKernel::ComputeOut
 	}
 
 	// Forward data from In to Out.
-	const FPCGKernelPin InputKernelPin(KernelIndex, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
+	const FPCGKernelPin InputKernelPin(GetKernelIndex(), PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
 	const TSharedPtr<const FPCGDataCollectionDesc> InputDesc = InBinding->ComputeKernelPinDataDesc(InputKernelPin);
 
 	TSharedPtr<FPCGDataCollectionDesc> OutDataDesc = FPCGDataCollectionDesc::MakeSharedFrom(InputDesc);
@@ -189,7 +189,7 @@ bool UPCGStaticMeshSpawnerKernel::PerformStaticValidation()
 		if (SelectorWeighted->MeshEntries.IsEmpty())
 		{
 #if PCG_KERNEL_LOGGING_ENABLED
-			StaticLogEntries.Emplace(PCGStaticMeshSpawnerKernel::NoMeshEntriesFormat, EPCGKernelLogVerbosity::Error);
+			AddStaticLogEntry(PCGStaticMeshSpawnerKernel::NoMeshEntriesFormat, EPCGKernelLogVerbosity::Error);
 #endif
 			return false;
 		}
@@ -199,7 +199,7 @@ bool UPCGStaticMeshSpawnerKernel::PerformStaticValidation()
 			if (Entry.Descriptor.StaticMesh.IsNull())
 			{
 #if PCG_KERNEL_LOGGING_ENABLED
-				StaticLogEntries.Emplace(LOCTEXT("UnassignedMesh", "Unassigned mesh."), EPCGKernelLogVerbosity::Error);
+				AddStaticLogEntry(LOCTEXT("UnassignedMesh", "Unassigned mesh."), EPCGKernelLogVerbosity::Error);
 #endif
 				return false;
 			}
@@ -208,7 +208,7 @@ bool UPCGStaticMeshSpawnerKernel::PerformStaticValidation()
 	else if (!SMSettings->MeshSelectorParameters || !SMSettings->MeshSelectorParameters->IsA<UPCGMeshSelectorByAttribute>())
 	{
 #if PCG_KERNEL_LOGGING_ENABLED
-		StaticLogEntries.Emplace(LOCTEXT("InvalidMeshSelector", "Currently GPU Static Mesh Spawner nodes must use PCGMeshSelectorWeighted or UPCGMeshSelectorByAttribute as the mesh selector type."), EPCGKernelLogVerbosity::Error);
+		AddStaticLogEntry(LOCTEXT("InvalidMeshSelector", "Currently GPU Static Mesh Spawner nodes must use PCGMeshSelectorWeighted or UPCGMeshSelectorByAttribute as the mesh selector type."), EPCGKernelLogVerbosity::Error);
 #endif
 		return false;
 	}
@@ -218,7 +218,7 @@ bool UPCGStaticMeshSpawnerKernel::PerformStaticValidation()
 	if (SMSettings->InstanceDataPackerParameters && !SMSettings->InstanceDataPackerParameters->GetAttributeNames(/*OutNames=*/nullptr))
 	{
 #if PCG_KERNEL_LOGGING_ENABLED
-		StaticLogEntries.Emplace(LOCTEXT("InvalidInstancePacker", "Selected instance packer does not support GPU execution."), EPCGKernelLogVerbosity::Error);
+		AddStaticLogEntry(LOCTEXT("InvalidInstancePacker", "Selected instance packer does not support GPU execution."), EPCGKernelLogVerbosity::Error);
 #endif
 		return false;
 	}
