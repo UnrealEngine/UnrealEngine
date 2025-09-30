@@ -1029,9 +1029,13 @@ namespace AutomationScripts
 					foreach (CbField PackageDataField in EntryField["files"].AsArray())
 					{
 						string RelativeFilename = PackageDataField["clientpath"].AsString();
-						if (RelativeFilename.EndsWith(".bin") || RelativeFilename.EndsWith(".ushaderbytecode") ||
-							RelativeFilename.EndsWith(".metallib") || RelativeFilename.EndsWith(".metalmap") ||
-							(RelativeFilename.EndsWith(".txt") && RelativeFilename.Contains("/Metadata/ChunkManifest/"))
+						if (RelativeFilename.EndsWith(".bin")
+							|| RelativeFilename.EndsWith(".ushaderbytecode")
+							|| RelativeFilename.EndsWith(".metallib")
+							|| RelativeFilename.EndsWith(".metalmap")
+							|| (RelativeFilename.EndsWith(".txt") && RelativeFilename.Contains("/Metadata/ChunkManifest/"))
+							|| (RelativeFilename.EndsWith(".locmeta") && RelativeFilename.Contains("{project}/Content/Localization/") && RelativeFilename.Contains("locchunk"))
+							|| (RelativeFilename.EndsWith(".locres") && RelativeFilename.Contains("{project}/Content/Localization/") && RelativeFilename.Contains("locchunk"))
 							)
 						{
 							RelativeFilename = RelativeFilename.Replace("/{engine}/", "Engine/");
