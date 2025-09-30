@@ -493,8 +493,11 @@ namespace AutomatedPerfTest
 				AddLinkToReport(Report, PRSReportName, PRSReportLink);
 			}
 
-			Report.SetMetadata("PerfType", GetSubtestName(Config));
-			Report.SetMetadata("PerfTest", string.IsNullOrEmpty(Config.TestID)? "Default" : Config.TestID);
+			if(Report != null)
+			{
+				Report.SetMetadata("PerfType", GetSubtestName(Config));
+				Report.SetMetadata("PerfTest", string.IsNullOrEmpty(Config.TestID)? "Default" : Config.TestID);
+			}
 
 			return Report;
 		}

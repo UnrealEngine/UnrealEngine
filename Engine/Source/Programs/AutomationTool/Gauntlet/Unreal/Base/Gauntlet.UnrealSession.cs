@@ -1114,39 +1114,6 @@ namespace Gauntlet
 						Log.Warning("Encountered an {Exception} when copying saved artifacts from {SourceDirectory} to {DestinationDirectory}. " +
 							"Artifacts will not be saved locally, but the source artifacts will not be deleted.", Exception, SourceDirectory, DestinationDirectory);
 					}
-
-					// By default we delete the source artifacts, but we keep them if requested
-					if (!bRetainArtifacts)
-					{
-						// Account for any read-only files.
-						void SetAttributesNormal(DirectoryInfo Directory)
-						{
-							foreach (FileInfo File in Directory.GetFiles())
-							{
-								File.Attributes = FileAttributes.Normal;
-							}
-							foreach (DirectoryInfo SubDirectory in Directory.GetDirectories())
-							{
-								SetAttributesNormal(SubDirectory);
-							}
-						};
-						try
-						{
-							SetAttributesNormal(SourceDirectory);
-						}
-						catch
-						{
-							Log.Info("Could not remove the read-only attribute from {SourceDirectory}.", SourceDirectory);
-						}
-						try
-						{
-							SourceDirectory.Delete(true);
-						}
-						catch (Exception Exception)
-						{
-							Log.Info("Encountered an exception when deleting source artifacts at {SourceDirectory}. Artifacts will remain on the device.\n\tError message: {Exception}", SourceDirectory, Exception.Message);
-						}
-					}
 				}
 				else
 				{
@@ -1179,6 +1146,42 @@ namespace Gauntlet
 				string Message = "Encountered an {0} when attempting to write the {1} process log. The log will not be present in the artifacts.\n {2}";
 				Log.Warning(Message, Ex.GetType().Name, RoleName, Ex.Message);
 				ArtifactLogFilePath = string.Empty;
+			}
+
+			// By default we delete the source artifacts, but we keep them if requested
+			// we also want to do this after the AppInstance has the chance to look at
+			// the role's log file to ensure it gets to look at the full log before we 
+			// delete this path.
+			if (SkipArchivingAssets && !bRetainArtifacts && SourceDirectory.Exists)
+			{
+				// Account for any read-only files.
+				void SetAttributesNormal(DirectoryInfo Directory)
+				{
+					foreach (FileInfo File in Directory.GetFiles())
+					{
+						File.Attributes = FileAttributes.Normal;
+					}
+					foreach (DirectoryInfo SubDirectory in Directory.GetDirectories())
+					{
+						SetAttributesNormal(SubDirectory);
+					}
+				};
+				try
+				{
+					SetAttributesNormal(SourceDirectory);
+				}
+				catch
+				{
+					Log.Info("Could not remove the read-only attribute from {SourceDirectory}.", SourceDirectory);
+				}
+				try
+				{
+					SourceDirectory.Delete(true);
+				}
+				catch (Exception Exception)
+				{
+					Log.Info("Encountered an exception when deleting source artifacts at {SourceDirectory}. Artifacts will remain on the device.\n\tError message: {Exception}", SourceDirectory, Exception.Message);
+				}
 			}
 
 			if (!string.IsNullOrEmpty(ArtifactLogFilePath))
