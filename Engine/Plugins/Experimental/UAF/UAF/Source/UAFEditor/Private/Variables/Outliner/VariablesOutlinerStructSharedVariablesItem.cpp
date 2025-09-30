@@ -9,7 +9,7 @@
 #include "SceneOutlinerStandaloneTypes.h"
 #include "AnimNextEditorModule.h"
 #include "AnimNextRigVMAssetEditorData.h"
-#include "VariablesOutlinerDragDrop.h"
+#include "Common/Outliner/OutlinerDragDropOps.h"
 #include "Entries/AnimNextSharedVariablesEntry.h"
 #include "Styling/SlateIconFinder.h"
 #include "Styling/StarshipCoreStyle.h"
@@ -27,7 +27,7 @@
 namespace UE::UAF::Editor
 {
 
-const FSceneOutlinerTreeItemType FVariablesOutlinerStructSharedVariablesItem::Type;
+const FSceneOutlinerTreeItemType FVariablesOutlinerStructSharedVariablesItem::Type(&FOutlinerItem::Type);
 
 class SVariablesOutlinerStructSharedVariablesLabel : FSceneOutlinerCommonLabelData, public SCompoundWidget
 {
@@ -40,9 +40,9 @@ class SVariablesOutlinerStructSharedVariablesLabel : FSceneOutlinerCommonLabelDa
 		TreeItem = StaticCastSharedRef<FVariablesOutlinerStructSharedVariablesItem>(InTreeItem.AsShared());
 
 		FText AssetName;
-		if(const UAnimNextSharedVariablesEntry* AssetEntry = InTreeItem.WeakEntry.Get())
+		if(const UScriptStruct* Struct = InTreeItem.Struct.Get())
 		{
-			AssetName = FText::FromString(AssetEntry->GetObjectPath().ToString());
+			AssetName = FText::FromString(Struct->GetPathName());
 		}
 		else
 		{
@@ -84,58 +84,51 @@ class SVariablesOutlinerStructSharedVariablesLabel : FSceneOutlinerCommonLabelDa
 		return FText();
 	}
 
-	virtual void OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override
-	{
-		TSharedPtr<FVariableDragDropOp> GraphDropOp = DragDropEvent.GetOperationAs<FVariableDragDropOp>();
-		if (GraphDropOp.IsValid())
-		{
-			const FSlateBrush* ErrorSymbol = FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
-			GraphDropOp->SetSimpleFeedbackMessage(ErrorSymbol, FSlateColor(GetForegroundColor()), LOCTEXT("StructSharedVariablesFeedback", "Cannot make changes to Struct SharedVariables"));
-		}
-	}
-
 	virtual FSlateColor GetForegroundColor() const override
 	{
-		const TOptional<FLinearColor> BaseColor = FSceneOutlinerCommonLabelData::GetForegroundColor(*TreeItem.Pin());
+		TOptional<FLinearColor> BaseColor;
+		if (TreeItem.IsValid())
+		{
+			BaseColor = FSceneOutlinerCommonLabelData::GetForegroundColor(*TreeItem.Pin());
+		}
 		return BaseColor.IsSet() ? BaseColor.GetValue() : FSlateColor::UseForeground();
 	}
+
 
 	TWeakPtr<FVariablesOutlinerStructSharedVariablesItem> TreeItem;
 	TSharedPtr<SInlineEditableTextBlock> TextBlock;
 };
 
-FVariablesOutlinerStructSharedVariablesItem::FVariablesOutlinerStructSharedVariablesItem(UAnimNextSharedVariablesEntry* InEntry)
-	: ISceneOutlinerTreeItem(FVariablesOutlinerStructSharedVariablesItem::Type)
-	, WeakEntry(InEntry)
+FVariablesOutlinerStructSharedVariablesItem::FVariablesOutlinerStructSharedVariablesItem(const TObjectPtr<const UScriptStruct> InStruct)
+: FOutlinerItem(FVariablesOutlinerStructSharedVariablesItem::Type, {nullptr, 0})
+	, Struct(InStruct)
 {
 }
 
 bool FVariablesOutlinerStructSharedVariablesItem::IsValid() const
 {
-	return WeakEntry.Get() != nullptr;
+	return Struct != nullptr;
 }
 
 FSceneOutlinerTreeItemID FVariablesOutlinerStructSharedVariablesItem::GetID() const
 {
-	if (const UAnimNextSharedVariablesEntry* SharedVariableEntry = WeakEntry.Get())
+	if (Struct)
 	{
-		check(SharedVariableEntry->GetStruct());
-		const FSoftObjectPath Path = SharedVariableEntry->GetStruct();
+		const FSoftObjectPath Path = Struct;
 		return GetTypeHash(Path);
 	}
 	
-	return GetTypeHash(WeakEntry);
+	return GetTypeHash(Struct);
 }
 
 FString FVariablesOutlinerStructSharedVariablesItem::GetDisplayString() const
 {
-	const UAnimNextRigVMAssetEntry* Entry = WeakEntry.Get();
-	if(Entry == nullptr)
+	if(Struct == nullptr)
 	{
 		return FString();
 	}
 
-	return Entry->GetDisplayName().ToString();
+	return Struct->GetName();
 }
 
 TSharedRef<SWidget> FVariablesOutlinerStructSharedVariablesItem::GenerateLabelWidget(ISceneOutliner& Outliner, const STableRow<FSceneOutlinerTreeItemPtr>& InRow)
@@ -145,13 +138,12 @@ TSharedRef<SWidget> FVariablesOutlinerStructSharedVariablesItem::GenerateLabelWi
 
 FString FVariablesOutlinerStructSharedVariablesItem::GetPackageName() const
 {
-	const UAnimNextRigVMAssetEntry* Entry = WeakEntry.Get();
-	if(Entry == nullptr)
+	if(Struct == nullptr)
 	{
 		return ISceneOutlinerTreeItem::GetPackageName();
 	}
 
-	return Entry->GetPackage()->GetName();
+	return Struct->GetPackage()->GetName();
 }
 
 }

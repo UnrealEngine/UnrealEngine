@@ -33,6 +33,9 @@ namespace UE::UAF::Editor
 	class SVariablesOutlinerEntryLabel;
 	class SVariablesOutlinerAssetLabel;
 	class SVariablesOutlinerCategoryLabel;
+	struct FVariablesOutlinerCategoryItem;
+	struct FVariablesOutlinerEntryItem;
+	class FVariablesOutlinerMode;
 }
 
 namespace UE::UAF::Tests
@@ -79,6 +82,10 @@ class UAnimNextVariableEntry : public UAnimNextRigVMAssetEntry, public IAnimNext
 	friend class UE::UAF::Editor::SVariablesOutlinerAssetLabel;
 	friend class UE::UAF::Editor::SVariablesOutlinerCategoryLabel;
 	friend class UAnimNextAssetFindReplaceVariables;
+	friend struct UE::UAF::Editor::FVariablesOutlinerCategoryItem;
+	friend struct UE::UAF::Editor::FVariablesOutlinerEntryItem;
+	friend class UE::UAF::Editor::FVariablesOutlinerMode;
+
 
 	UAnimNextVariableEntry();
 

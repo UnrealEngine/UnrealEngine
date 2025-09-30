@@ -329,6 +329,29 @@ public:
 			}
 		}
 	}
+			
+	// Returns relative export to the provided InAssetPath
+	//  - "SoftObjectPath" - "Foo" - "SoftObjectPathTwo" - "Bar" will return "SoftObjectPath" - "Foo" when passed "SoftObjectPathTwo" or an empty export when passed "SoftObjectPath"
+	FWorkspaceOutlinerItemExport GetRelativeAssetExport(const FSoftObjectPath& InAssetPath) const
+	{
+		FWorkspaceOutlinerItemExport Export;
+		
+		if(Path.PathSegments.Num() > 0)
+		{
+			const int32 NumSegments = Path.PathSegments.Num();
+			for (int32 SegmentIndex = 0; SegmentIndex < NumSegments; SegmentIndex++)
+			{
+				FSoftObjectPath ObjectPath = Path.PathSegments[SegmentIndex].ToString();
+				if (ObjectPath.IsValid() && ObjectPath == InAssetPath && SegmentIndex != 0)
+				{
+					Export.Path.PathSegments.Append(&Path.PathSegments[0], SegmentIndex);
+					break;
+				}
+			}
+		}
+		
+		return Export;
+	}
 
 	FString GetFullPath() const
 	{

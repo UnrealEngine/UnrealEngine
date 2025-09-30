@@ -422,6 +422,17 @@ FAnimNextSchemaAction_Function::FAnimNextSchemaAction_Function(const URigVMLibra
 	bIsLocalFunction = true;
 }
 
+FAnimNextSchemaAction_Function::FAnimNextSchemaAction_Function(const URigVMLibraryNode* InFunctionLibraryNode)
+	: FAnimNextSchemaAction(InFunctionLibraryNode ? FText::FromString(InFunctionLibraryNode->GetNodeCategory()) : FText::GetEmpty(), InFunctionLibraryNode ? FText::FromString(InFunctionLibraryNode->GetNodeDescription()) : FText::GetEmpty(), InFunctionLibraryNode ? InFunctionLibraryNode->GetToolTipText() : FText::GetEmpty(), InFunctionLibraryNode ? FText::FromString(InFunctionLibraryNode->GetNodeKeywords()) : FText::GetEmpty())
+{
+	if (InFunctionLibraryNode)
+	{
+		ReferencedPublicFunctionHeader = InFunctionLibraryNode->GetFunctionHeader();
+	}
+	NodeClass = UAnimNextEdGraphNode::StaticClass();
+	bIsLocalFunction = true;
+}
+
 const FSlateBrush* FAnimNextSchemaAction_Function::GetIconBrush() const
 {
 	return FAppStyle::GetBrush("GraphEditor.Function_16x");
