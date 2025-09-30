@@ -332,8 +332,16 @@ void UPCGInteractiveToolSettings::DeleteGeneratedResources() const
 	
 	if(GeneratedResources.GeneratedPCGComponent.IsValid())
 	{
-		GeneratedResources.GeneratedPCGComponent->Cleanup(true);
-		GeneratedResources.GeneratedPCGComponent->DestroyComponent();
+		// We schedule a cleanup and deletion
+		FPCGTaskId CleanupTaskId = GeneratedResources.GeneratedPCGComponent->GetSubsystem()->ScheduleCleanup(GeneratedResources.GeneratedPCGComponent.Get(), true, {});
+		GeneratedResources.GeneratedPCGComponent->GetSubsystem()->ScheduleGeneric([PCGComponent = GeneratedResources.GeneratedPCGComponent]() -> bool
+		{
+			PCGComponent->DestroyComponent();
+			return true;
+		},
+		GeneratedResources.GeneratedPCGComponent.Get(),
+		{CleanupTaskId});
+		
 		GeneratedResources.GeneratedPCGComponent.Reset();
 	}
 
