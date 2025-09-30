@@ -42,16 +42,43 @@ FUfbxParser::~FUfbxParser()
 	Reset();
 }
 
+FString FUfbxParser::GetElementNameRaw(const ufbx_element& Element) const
+{
+	return Convert::ToUnrealString(Element.name);
+}
+
+FString FUfbxParser::GetElementNameDeduplicated(const ufbx_element& Element, bool bIsJoint) const
+{
+	if (FString* Found = ElementToName.Find(&Element))
+	{
+		return *Found;
+	}
+
+	const FString BaseName = GetElementName(Element, bIsJoint);
+	FString Name = BaseName;
+	for (int32 Count = 0;;++Count)
+	{
+		if (!NameToElement.Contains(Name))
+		{
+			break;
+		}
+		Name = BaseName + TEXT("_ncl_") + FString::FromInt(Count+1);
+	}
+	NameToElement.Add(Name, &Element);
+	ElementToName.Add(&Element, Name);
+	return Name;
+}
+
 // inspired by UE::Interchange::Private::FFbxHelper::GetFbxObjectName
 FString FUfbxParser::GetElementName(const ufbx_element& Element, bool bIsJoint) const
 {
-	FString ElementName = Convert::ToUnrealString(Element.name);
+	FString ElementName = FUfbxParser::GetElementNameRaw(Element);
 	UE::Interchange::SanitizeName(ElementName, bIsJoint);
 	return ElementName;
 }
 
 // #ufbx_todo: see FFbxHelper::GetMeshName
-FString FUfbxParser::GetMeshName(const ufbx_element& Mesh) const
+FString FUfbxParser::GetMeshLabel(const ufbx_element& Mesh) const
 {
 	return UTF8_TO_TCHAR(Mesh.name.data);
 }
@@ -61,7 +88,7 @@ FString FUfbxParser::GetNodeUid(const ufbx_node& Node) const
 	// #ufbx_todo: check that element_id is enough
 	// reference FBX parser's uses UE::Interchange::Private::FFbxHelper::GetFbxNodeHierarchyName to create NodeUid
 
-	FString NodeUid = GetElementName(Node.element) + TEXT("_") + FString::FromInt(Node.element_id);
+	FString NodeUid = GetElementNameDeduplicated(Node.element);
 	
 	if (Node.parent)
 	{
@@ -77,20 +104,26 @@ FString FUfbxParser::GetNodeUid(const ufbx_node& Node) const
 	return NodeUid;
 }
 
-FName FUfbxParser::GetMaterialName(const ufbx_material& Material) const
+FString FUfbxParser::GetBoneNodeUid(const ufbx_node& Node) const
 {
-	// #ufbx_todo: ensure uniqueness when GetElementName returns same value for different materials
+	// #ufbx_todo: need make sure not dup
+	return GetElementNameDeduplicated(Node.element, true);
+}
+
+FName FUfbxParser::GetMaterialLabel(const ufbx_material& Material) const
+{
 	return *GetElementName(Material.element);
 }
 
-FString FUfbxParser::GetMaterialUid(const FString& MaterialName) const
+FString FUfbxParser::GetMaterialUid(const ufbx_material& Material) const
 {
-	return TEXT("\\Material\\") + MaterialName;
+	// Since materials names are not unique use its ufbx type_id and keep original name in the Uid for simpler debugging
+	return  FString::Printf(TEXT("\\Material\\%d_%s"), Material.element.typed_id, *GetElementNameRaw(Material.element));
 }
 
 FString FUfbxParser::GetMeshUid(const ufbx_element& Mesh) const
 {
-	return FString::FromInt(Mesh.element_id);
+	return GetElementNameDeduplicated(Mesh);
 }
 
 void FUfbxParser::ConvertProperty(const ufbx_prop& Prop, UInterchangeBaseNode* SceneNode)
@@ -183,6 +216,9 @@ void FUfbxParser::SetResultContainer(UInterchangeResultsContainer* Result)
 
 void FUfbxParser::Reset()
 {
+	NameToElement.Reset();
+	ElementToName.Reset();
+
 	ElementIdToSceneNode.Reset();
 
 	PayloadContexts.Reset();

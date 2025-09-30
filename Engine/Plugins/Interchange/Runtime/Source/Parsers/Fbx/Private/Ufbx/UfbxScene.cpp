@@ -21,7 +21,7 @@ namespace UE::Interchange::Private
 			return TrackNodeUid;
 		}
 
-		UInterchangeSceneNode* CreateTransformNode(FUfbxParser& Parser, UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeName, const FString& NodeUID, const FTransform& LocalTransform, const FString& ParentNodeUID)
+		UInterchangeSceneNode* CreateTransformNode(FUfbxParser& Parser, UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeDisplayLabel, const FString& NodeUID, const FTransform& LocalTransform, const FString& ParentNodeUID)
 		{
 			UInterchangeSceneNode* TransformNode = NewObject<UInterchangeSceneNode>(&NodeContainer, NAME_None);
 			if (!ensure(TransformNode))
@@ -30,7 +30,7 @@ namespace UE::Interchange::Private
 				Message->Text = LOCTEXT("TransformNodeAllocationError", "Unable to allocate a node when importing FBX.");
 				return nullptr;
 			}
-			NodeContainer.SetupNode(TransformNode, NodeUID, NodeName, EInterchangeNodeContainerType::TranslatedScene, ParentNodeUID);
+			NodeContainer.SetupNode(TransformNode, NodeUID, NodeDisplayLabel, EInterchangeNodeContainerType::TranslatedScene, ParentNodeUID);
 			constexpr bool bResetCache = false;
 			TransformNode->SetCustomLocalTransform(&NodeContainer, LocalTransform, bResetCache);
 
@@ -42,7 +42,7 @@ namespace UE::Interchange::Private
 		{
 			Convert::FNodeNameAndUid NodeNameAndUid(Parser, ParentSceneNode, Node);
 			UInterchangeSceneNode* SceneNode = CreateTransformNode(Parser,
-				NodeContainer, NodeNameAndUid.Name, NodeNameAndUid.UniqueID, Convert::ConvertTransform(Node.local_transform), ParentSceneNode ? ParentSceneNode->GetUniqueID() : TEXT(""));
+				NodeContainer, NodeNameAndUid.Label, NodeNameAndUid.UniqueID, Convert::ConvertTransform(Node.local_transform), ParentSceneNode ? ParentSceneNode->GetUniqueID() : TEXT(""));
 
 			Parser.ElementIdToSceneNode.Add(Node.element_id, SceneNode);
 
@@ -91,9 +91,6 @@ namespace UE::Interchange::Private
 
 		UInterchangeSceneNode* SceneNode = *SceneNodeFound;
 
-		// #ufbx_todo: Node->geometry_transform
-		// #ufbx_todo: possible to set SetCustomGeometricTransform, SetCustomPivotNodeTransform?
-
 		FTransform GeometryTransform = Convert::ConvertTransform(InNode.geometry_transform);
 		if (!GeometryTransform.Equals(FTransform::Identity))
 		{
@@ -135,7 +132,7 @@ namespace UE::Interchange::Private
 			// To recognize Node as a Joint, see e.g. UInterchangePipelineMeshesUtilities::CreateInterchangePipelineMeshesUtilities
 			UnrealNode->AddSpecializedType(FSceneNodeStaticData::GetJointSpecializeTypeString());
 
-			FString JointNodeName = Parser.GetElementName(InNode.element, true);
+			FString JointNodeName = Parser.GetBoneNodeUid(InNode);
 			UnrealNode->SetDisplayLabel(JointNodeName);
 
 			if (InNode.bind_pose)

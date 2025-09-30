@@ -9,13 +9,14 @@
 namespace UE::Interchange::Private
 {
 
-Convert::FMeshNameAndUid::FMeshNameAndUid(FUfbxParser& Parser, const ufbx_element& Mesh): Name(Parser.GetMeshName(Mesh))
-                                                                                             , UniqueID(Parser.GetMeshUid(Mesh))
+Convert::FMeshNameAndUid::FMeshNameAndUid(FUfbxParser& Parser, const ufbx_element& Mesh)
+	: Label(Parser.GetMeshLabel(Mesh))
+	, UniqueID(Parser.GetMeshUid(Mesh))
 {
 }
 
 Convert::FNodeNameAndUid::FNodeNameAndUid(FUfbxParser& Parser, UInterchangeSceneNode* ParentSceneNode, const ufbx_node& Node)
-	: Name(ParentSceneNode ?  Parser.GetElementName(Node.element) : TEXT("RootNode"))
+	: Label(ParentSceneNode ?  Parser.GetElementName(Node.element) : TEXT("RootNode"))
 	, UniqueID(Parser.GetNodeUid(Node))
 {
 }

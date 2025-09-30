@@ -135,12 +135,40 @@ namespace UE::Interchange::Private
 			Item->SourceAssetName = SourceFilename;
 		}
 
+		/**
+		 * Get sanitized element name, not unique
+		 * @param Element 
+		 * @param bIsJoint 
+		 * @return 
+		 */
 		FString GetElementName(const ufbx_element& Element, bool bIsJoint = false) const;
-		FString GetMeshName(const ufbx_element& Mesh) const;
+		FString GetElementNameRaw(const ufbx_element& Element) const;
+		/**
+		 * Returns name build for element making sure it's unique for each element
+		 * - name based on sanitized name of the element so it can be used in any place when sanitized string is needed
+		 * @param Element *
+		 * @return 
+		 */
+		FString GetElementNameDeduplicated(const ufbx_element& Element, bool bIsJoint = false) const;
+
 		FString GetNodeUid(const ufbx_node& Node) const;
+		FString GetBoneNodeUid(const ufbx_node& Node) const;
+
 		FString GetMeshUid(const ufbx_element& Node) const;
-		FName GetMaterialName(const ufbx_material& Material) const;
-		FString GetMaterialUid(const FString& Name) const;
+		FString GetMeshLabel(const ufbx_element& Mesh) const;
+
+		FString GetMaterialUid(const ufbx_material& Material) const;
+		FName GetMaterialLabel(const ufbx_material& Material) const;
+
+		FName GetMaterialSlotName(const ufbx_material* Material) const
+		{
+			if (!Material)
+			{
+				return NAME_None;
+			}
+
+			return {Material ? FName(*GetElementNameDeduplicated(Material->element)) : NAME_None};
+		}
 
 		static void ConvertProperty(const ufbx_prop& Prop, UInterchangeBaseNode* SceneNode);
 
@@ -234,6 +262,10 @@ namespace UE::Interchange::Private
 
 		TMap<uint32_t, UInterchangeSceneNode*> ElementIdToSceneNode;
 		FPayloadContexts PayloadContexts;
+
+		// Keeps track of unique names generated for elements
+		mutable TMap<FString, const ufbx_element*> NameToElement;
+		mutable TMap<const ufbx_element*, FString> ElementToName;
 
 	};
 }

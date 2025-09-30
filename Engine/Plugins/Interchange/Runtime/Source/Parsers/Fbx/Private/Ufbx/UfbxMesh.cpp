@@ -190,7 +190,7 @@ namespace UE::Interchange::Private
 				continue;
 			}
 
-			UInterchangeMeshNode* MeshNode = CreateMeshNode(NodeContainer, MeshNameAndUid.Name, MeshNameAndUid.UniqueID);
+			UInterchangeMeshNode* MeshNode = CreateMeshNode(NodeContainer, MeshNameAndUid.Label, MeshNameAndUid.UniqueID);
 
 			if (Mesh->skin_deformers.count > 0)
 			{
@@ -244,11 +244,15 @@ namespace UE::Interchange::Private
 			MeshNode->SetCustomUVCount(MeshUVCount);
 
 			// As long as there are materials then ufbx_mesh::material_parts indexing corresponds to ufbx_mesh::materials
-			for (ufbx_material* Material: Mesh->materials)
+			for (int32 MaterialIndex = 0; MaterialIndex < Mesh->materials.count; ++MaterialIndex)
 			{
-				const FString MaterialName = Parser.GetMaterialName(*Material).ToString();
-				const FString MaterialUid = Parser.GetMaterialUid(MaterialName);
-				MeshNode->SetSlotMaterialDependencyUid(MaterialName, MaterialUid);
+				const ufbx_mesh_part& MeshPart = Mesh->material_parts[MaterialIndex];
+				// Skipping creating slot for empty material_parts as well as skipping creation of a polygon group below
+				if (MeshPart.num_faces > 0)
+				{
+					ufbx_material* Material =  Mesh->materials[MaterialIndex];
+					MeshNode->SetSlotMaterialDependencyUid(Parser.GetMaterialSlotName(Material).ToString(), Parser.GetMaterialUid(*Material));
+				}
 			}
 
 			for (ufbx_node* Instance : Mesh->instances)
@@ -321,7 +325,7 @@ namespace UE::Interchange::Private
 					}
 					if (!ExistingMorphTargetNode)
 					{
-						UInterchangeMeshNode* MorphTargetNode = CreateMeshNode(NodeContainer, MorphTargetNameId.Name, MorphTargetNameId.UniqueID);
+						UInterchangeMeshNode* MorphTargetNode = CreateMeshNode(NodeContainer, MorphTargetNameId.Label, MorphTargetNameId.UniqueID);
 						const bool bIsMorphTarget = true;
 						MorphTargetNode->SetMorphTarget(bIsMorphTarget);
 						MorphTargetNode->SetMorphTargetName(ShapeName);
@@ -432,6 +436,7 @@ namespace UE::Interchange::Private
 		constexpr bool bKeepExistingAttribute = true;
 		Attributes.Register(bKeepExistingAttribute);
 
+		// #ufbx_todo Revisit how FMeshDescription is filled up
 #ifdef WITH_MESH_DESCRIPTION_BUILDER
 		FMeshDescriptionBuilder Builder;
 		Builder.SetMeshDescription(&MeshDescription);
@@ -463,16 +468,20 @@ namespace UE::Interchange::Private
 		if (bMakeMeshGroupsPerMaterial)
 		{
 
-			for (int MaterialIndex = 0; MaterialIndex < Mesh.material_parts.count; ++MaterialIndex)
+			for (int32 MaterialIndex = 0; MaterialIndex < Mesh.material_parts.count; ++MaterialIndex)
 			{
-				ufbx_material* Material = MeshUtils::GetMeshMaterial(Mesh, MaterialIndex);
-				FPolygonGroupID GroupID = Builder.AppendPolygonGroup(Material ? Parser.GetMaterialName(*Material) : NAME_None);
-				ufbx_mesh_part& MeshPart = Mesh.material_parts[MaterialIndex];
-
-				const int32 FaceCount = MeshPart.num_faces;
-				for (int32 FaceIndex = 0; FaceIndex < FaceCount; ++FaceIndex)
+				// #ufbx_todo: maybe should specify slot name as just part's index? Why use materials name? Expect that tests verify this.
+				const ufbx_mesh_part& MeshPart = Mesh.material_parts[MaterialIndex];
+				if (MeshPart.num_faces > 0)
 				{
-					FaceCollector.AddFace(GroupID, Mesh.faces[MeshPart.face_indices.data[FaceIndex]]);
+					const ufbx_material* Material = MeshUtils::GetMeshMaterial(Mesh, MaterialIndex);
+					const FPolygonGroupID GroupID = Builder.AppendPolygonGroup(Parser.GetMaterialSlotName(Material));
+
+					const int32 FaceCount = MeshPart.num_faces;
+					for (int32 FaceIndex = 0; FaceIndex < FaceCount; ++FaceIndex)
+					{
+						FaceCollector.AddFace(GroupID, Mesh.faces[MeshPart.face_indices.data[FaceIndex]]);
+					}
 				}
 			}
 		}
@@ -488,7 +497,28 @@ namespace UE::Interchange::Private
 
 		if (FaceCollector.NumDegenerateTriangles)
 		{
-			Parser.AddMessage<UInterchangeResultMeshWarning_Generic>()->Text = FText::Format(LOCTEXT("PrimitiveFoundDegenerateTriangles", "Mesh '{0}' has {1} degenerate triangles"), FText::FromString(Parser.GetMeshName(Mesh.element)), FaceCollector.NumDegenerateTriangles);;
+			Parser.AddMessage<UInterchangeResultMeshWarning_Generic>()->Text = FText::Format(LOCTEXT("PrimitiveFoundDegenerateTriangles", "Mesh '{0}' has {1} degenerate triangles"), FText::FromString(Parser.GetMeshLabel(Mesh.element)), FaceCollector.NumDegenerateTriangles);;
+		}
+
+		// Provide edge smoothing
+		TEdgeAttributesRef<bool> EdgeHardnesses = Attributes.GetEdgeHardnesses();
+		for (int EdgeIndex = 0; EdgeIndex < Mesh.edges.count; ++EdgeIndex)
+		{
+			const ufbx_edge& Edge = Mesh.edges[EdgeIndex];
+
+			const FVertexID EdgeVertexA = FaceCollector.VertexMapping[Mesh.vertex_indices[Edge.a]];
+			const FVertexID EdgeVertexB = FaceCollector.VertexMapping[Mesh.vertex_indices[Edge.b]];
+
+			FEdgeID EdgeID = MeshDescription.GetVertexPairEdge(EdgeVertexA, EdgeVertexB);
+			// shouldn't edge already be here?
+			if (EdgeID == INDEX_NONE)
+			{
+				EdgeID = MeshDescription.CreateEdge(EdgeVertexA, EdgeVertexB);
+			}
+			if (EdgeIndex < Mesh.edge_smoothing.count)
+			{
+				EdgeHardnesses[EdgeID] = !Mesh.edge_smoothing[EdgeIndex];
+			}
 		}
 
 		HandleMesh(FaceCollector);
@@ -552,10 +582,10 @@ namespace UE::Interchange::Private
 				double Weight = SkinWeight.weight;
 
 				int32 BoneIndex = -1;
-				if (!SortedJoints.Find(BoneNode, BoneIndex))
+				if (BoneNode && !SortedJoints.Find(BoneNode, BoneIndex))
 				{
 					BoneIndex = SortedJoints.Add(BoneNode);
-					FString JointNodeUniqueID = Parser.GetElementName(BoneNode->element, true);
+					FString JointNodeUniqueID = Parser.GetBoneNodeUid(*BoneNode);
 					OutJointUniqueNames.Add(JointNodeUniqueID);
 				}
 
