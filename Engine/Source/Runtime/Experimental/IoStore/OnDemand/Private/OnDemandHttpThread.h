@@ -4,6 +4,7 @@
 
 #include "Async/Mutex.h"
 #include "Containers/StringFwd.h"
+#include "CVarUtilities.h"
 #include "Delegates/Delegate.h"
 #include "HAL/Event.h"
 #include "HAL/PlatformAffinity.h"
@@ -18,20 +19,6 @@
 #define UE_ALLOW_HTTP_PAUSE (1 && !NO_CVARS && !UE_BUILD_SHIPPING)
 
 class FRunnableThread;
-
-#if UE_ALLOW_HTTP_PAUSE
-
-struct IConsoleCommand;
-
-struct FConsoleCommandUnregister
-{
-	void operator()(IConsoleCommand* ConsoleCommandPtr) const;
-};
-
-/** Experimental wrapper around a registered IConsoleCommand */
-using FConsoleCommandPtr = TUniquePtr<IConsoleCommand, FConsoleCommandUnregister>;
-
-#endif // UE_ALLOW_HTTP_PAUSE
 
 namespace UE::IoStore
 {
