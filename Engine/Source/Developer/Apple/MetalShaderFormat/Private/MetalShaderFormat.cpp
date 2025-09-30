@@ -247,10 +247,8 @@ public:
 			// Enqueue the library compilation as a task so we can go wide
 			FGraphEventRef CompletionFence = FFunctionGraphTask::CreateAndDispatchWhenReady([ShaderFormatName, ArchivePath, LibraryPath, PartialShaders, DebugOutputDir, &CompiledLibraries, Platform]()
 				{
-					static const auto CVarSymbols = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shaders.Symbols"));
-					static const auto CVarExtraData = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shaders.ExtraData"));
-				
-					bool bStripLibrary = FDataDrivenShaderPlatformInfo::GetIsMobile(Platform) && CVarSymbols->GetInt() == 0 && CVarExtraData->GetInt() == 0;
+					static const auto CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Shaders.Symbols"));
+					bool bStripLibrary = FDataDrivenShaderPlatformInfo::GetIsMobile(Platform) && CVar->GetInt() == 0;
 				
 					if (FinalizeLibrary_Metal(ShaderFormatName, ArchivePath, LibraryPath, PartialShaders, DebugOutputDir, bStripLibrary))
 					{

@@ -387,18 +387,4 @@ void FApplePlatformMisc::EndNamedEvent()
 #endif // FRAMEPRO_ENABLED
 }
 
-void FApplePlatformMisc::SetEnvironmentVar(const TCHAR* InVariableName, const TCHAR* Value)
-{
-	FString VariableName = InVariableName;
-	VariableName.ReplaceInline(TEXT("-"), TEXT("_"));
-	if (Value == NULL || Value[0] == TEXT('\0'))
-	{
-		unsetenv(TCHAR_TO_ANSI(*VariableName));
-	}
-	else
-	{
-		setenv(TCHAR_TO_ANSI(*VariableName), TCHAR_TO_ANSI(Value), 1);
-	}
-}
-
 #endif // APPLE_PROFILING_ENABLED

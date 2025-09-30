@@ -17,6 +17,7 @@ struct CORE_API FMacPlatformMisc : public FApplePlatformMisc
 	static void PlatformPreInit();
 	static void PlatformInit();
 	static void PlatformTearDown();
+	static void SetEnvironmentVar(const TCHAR* VariableName, const TCHAR* Value);
 
 	UE_FORCEINLINE_HINT static constexpr int32 GetMaxPathLength()
 	{
