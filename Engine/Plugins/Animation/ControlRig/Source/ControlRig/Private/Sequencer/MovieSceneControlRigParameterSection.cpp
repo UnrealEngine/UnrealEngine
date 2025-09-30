@@ -3147,25 +3147,28 @@ void UMovieSceneControlRigParameterSection::RecreateWithThisControlRig(UControlR
 		}
 	}
 	
-	
-	//HELGE MAKE SURE THIS WORKS FOR THE MODULAR STUFF
 	// rename all existing parameters based on short name vs long name.
 	// this also recovers from controls being stored with an original long path
 	// which may now be outdated. UControlRig::FindControl has backwards compat for that.
 	if(InControlRig->IsModularRig())
 	{
-		ForEachParameter([this, InControlRig](FBaseParameterNameAndValue* InOutParameter)
+		URigHierarchy* RigHierarchy = InControlRig->GetHierarchy();
+		if (RigHierarchy)
 		{
-			if(const FRigControlElement* Control = InControlRig->FindControl(InOutParameter->ParameterName))
+			const FRigHierarchyNameSpaceWarningBracket SuspendNameSpaceWarnings(RigHierarchy); 
+			
+			ForEachParameter([this, InControlRig](FBaseParameterNameAndValue* InOutParameter)
 			{
-				const FName& ControlName = Control->GetFName();
-				if(ControlName != InOutParameter->ParameterName)
+				if(const FRigControlElement* Control = InControlRig->FindControl(InOutParameter->ParameterName))
 				{
-					InOutParameter->ParameterName = ControlName;
+					const FName& ControlName = Control->GetFName();
+					if(ControlName != InOutParameter->ParameterName)
+					{
+						InOutParameter->ParameterName = ControlName;
+					}
 				}
-			}
-		});
-
+			});
+		}
 	}
 
 	//also need update Modular Rig FNames on the transformable handles on the constraint channels for those that are constraints. Update both child and parent

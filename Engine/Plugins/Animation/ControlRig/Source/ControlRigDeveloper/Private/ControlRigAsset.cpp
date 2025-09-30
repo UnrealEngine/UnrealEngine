@@ -2350,7 +2350,11 @@ void IControlRigAssetInterface::UpdateElementKeyRedirector(UControlRig* InContro
 {
 	InControlRig->HierarchySettings = GetHierarchySettings();
 	InControlRig->RigModuleSettings = GetRigModuleSettings();
-	InControlRig->ElementKeyRedirector = FRigElementKeyRedirector(GetArrayConnectionMap(), InControlRig->GetHierarchy());
+	if (URigHierarchy* RigHierarchy = InControlRig->GetHierarchy())
+	{
+		const FRigHierarchyNameSpaceWarningBracket SuspendNameSpaceWarnings(RigHierarchy); 
+		InControlRig->ElementKeyRedirector = FRigElementKeyRedirector(GetArrayConnectionMap(), RigHierarchy);
+	}
 }
 
 void IControlRigAssetInterface::PropagatePoseFromInstanceToBP(UControlRig* InControlRig) const

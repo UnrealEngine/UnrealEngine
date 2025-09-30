@@ -126,6 +126,7 @@ URigHierarchy::URigHierarchy()
 , LastInteractedKey()
 , bSuspendNotifications(false)
 , bSuspendMetadataNotifications(false)
+, bSuspendNameSpaceKeyWarnings(false)
 , HierarchyController(nullptr)
 , bIsControllerAvailable(true)
 , ResetPoseHash(INDEX_NONE)
@@ -1816,7 +1817,7 @@ int32 URigHierarchy::GetIndex(const FRigElementKey& InKey, bool bFollowRedirecto
 	if(PatchedKey != InKey)
 	{
 #if WITH_EDITOR
-		if(!IsLoading())
+		if(!IsLoading() && !bSuspendNameSpaceKeyWarnings)
 		{
 			const int32 NumReceivedNameSpaceBasedKeys = ReceivedNameSpaceBasedKeys.Num(); 
 			if(ReceivedNameSpaceBasedKeys.AddUnique(InKey) == NumReceivedNameSpaceBasedKeys)
