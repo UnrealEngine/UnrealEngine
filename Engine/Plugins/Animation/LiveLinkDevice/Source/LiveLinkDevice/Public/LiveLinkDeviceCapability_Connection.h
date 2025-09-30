@@ -68,11 +68,13 @@ class LIVELINKDEVICE_API UConnectionDelegate : public UObject
 
 public:
 
+	/** Dynamic delegate to be used in Blueprints. Avoid using it outside of the Game Thread. */
 	UPROPERTY(EditAnywhere, Category = "Live Link Device|Connection")
 	FDeviceConnectionStatusChangedDynamic ConnectionChangedDynamic;
 
 	FDeviceConnectionStatusChanged ConnectionChanged;
 };
+
 
 /**
  * Status and operations relevant to devices with the concept of being (dis)connected.
