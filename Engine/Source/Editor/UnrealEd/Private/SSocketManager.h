@@ -117,6 +117,24 @@ private:
 	/** Called when a socket property has changed. */
 	void OnSocketPropertyChanged( const UStaticMeshSocket* Socket, const FProperty* ChangedProperty );
 
+	/**
+	* Filters the SListView when the user changes the search text box (NameFilterBox)
+	*
+	* @param SearchText - The text the user has typed
+	*
+	*/
+	void OnFilterTextChanged(const FText& SearchText);
+
+	/**
+	* Filters the SListView when the user hits enter or clears the search box
+	* Simply calls OnFilterTextChanged
+	*
+	* @param SearchText - The text the user has typed
+	* @param CommitInfo - Not used
+	*
+	*/
+	void OnFilterTextCommitted(const FText& SearchText, ETextCommit::Type CommitInfo);
+
 	/** Called when socket selection changes */
 	FSimpleDelegate OnSocketSelectionChanged;
 
@@ -131,6 +149,15 @@ private:
 
 	/** Listview for displaying the sockets. */
 	TSharedPtr< SListView<TSharedPtr< SocketListItem > > > SocketListView;
+
+	/** Box to filter to a specific static mesh name */
+	TSharedPtr< class SSearchBox > NameFilterBox;
+
+	/** Current text typed into NameFilterBox */
+	FText FilterText;
+
+	/** Text typed into NameFilterBox at the time of the last socket list refresh */
+	FText FilterTextAtLastListRefresh;
 
 	/** Helper variable for rotating in world space. */
 	FVector WorldSpaceRotation;
