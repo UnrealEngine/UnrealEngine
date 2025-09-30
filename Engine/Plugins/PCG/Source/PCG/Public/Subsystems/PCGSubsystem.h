@@ -29,6 +29,7 @@ class UPCGLandscapeCache;
 
 enum class EPCGComponentDirtyFlag : uint8;
 enum class ETickableTickType : uint8;
+namespace ERHIFeatureLevel { enum Type : int; }
 
 class IPCGGraphCache;
 class FPCGGraphCompiler;
@@ -355,6 +356,10 @@ public:
 	FPCGOnPCGComponentGenerationDone OnPCGComponentGenerationDone;
 
 	UE_API void CreateMissingPartitionActors();
+
+	void OnPreviewPlatformChanged();
+	void OnPreviewFeatureLevelChanged(ERHIFeatureLevel::Type);
+
 private:
 	UE_API void OnPCGGraphCancelled(UPCGComponent* InComponent);
 	UE_API void OnPCGGraphStartGenerating(UPCGComponent* InComponent);

@@ -86,7 +86,7 @@ public:
 	/** Returns the interface to the cache, required for element per-data caching */
 	PCG_API IPCGGraphCache* GetCache();
 
-	/** Flushes the graph cache completely, use only for debugging */
+	/** Flushes the graph cache and graph compiler cache, and in editor trigger a GC. */
 	PCG_API void FlushCache();
 
 	/** True if graph cache debugging is enabled. */

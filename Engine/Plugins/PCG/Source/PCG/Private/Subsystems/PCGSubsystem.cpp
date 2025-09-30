@@ -211,6 +211,12 @@ void UPCGSubsystem::Deinitialize()
 
 #if WITH_EDITOR
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
+
+	if (GEditor)
+	{
+		GEditor->OnPreviewPlatformChanged().RemoveAll(this);
+		GEditor->OnPreviewFeatureLevelChanged().RemoveAll(this);
+	}
 #endif
 
 	Super::Deinitialize();
@@ -245,6 +251,12 @@ void UPCGSubsystem::PostInitialize()
 
 #if WITH_EDITOR
 	FCoreUObjectDelegates::OnObjectsReplaced.AddUObject(this, &UPCGSubsystem::OnObjectsReplaced);
+
+	if (GEditor)
+	{
+		GEditor->OnPreviewPlatformChanged().AddUObject(this, &UPCGSubsystem::OnPreviewPlatformChanged);
+		GEditor->OnPreviewFeatureLevelChanged().AddUObject(this, &UPCGSubsystem::OnPreviewFeatureLevelChanged);
+	}
 #endif
 }
 
@@ -1883,6 +1895,20 @@ void UPCGSubsystem::CreateMissingPartitionActors()
 			}
 		});
 	}
+}
+
+void UPCGSubsystem::OnPreviewPlatformChanged()
+{
+	FlushCache();
+
+	RefreshAllRuntimeGenComponents(EPCGChangeType::GenerationGrid);
+}
+
+void UPCGSubsystem::OnPreviewFeatureLevelChanged(ERHIFeatureLevel::Type)
+{
+	FlushCache();
+
+	RefreshAllRuntimeGenComponents(EPCGChangeType::GenerationGrid);
 }
 
 void UPCGSubsystem::CreatePartitionActorsWithinBounds(UPCGComponent* InComponent, const FBox& InBounds, const PCGHiGenGrid::FSizeArray& InGridSizes)
