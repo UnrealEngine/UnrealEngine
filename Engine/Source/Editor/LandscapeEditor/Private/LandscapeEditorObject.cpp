@@ -827,18 +827,6 @@ ELandscapeImportResult ULandscapeEditorObject::CreateNewLayersInfo(TArray<FLands
 		OutNewLayerInfos.Add(MoveTemp(ImportLayer));
 	}
 
-	// Fill the first weight-blended layer to 100%
-	// TODO [jonathan.bard] : remove all this once we get rid of non-edit layers, weight balancing at the data level is not reliable and weight blending with edit layers active 
-	//  is providing the same service in a non-destructive way
-	if (FLandscapeImportLayerInfo* FirstBlendedLayer = OutNewLayerInfos.FindByPredicate([](const FLandscapeImportLayerInfo& ImportLayer) { return ImportLayer.LayerInfo && (ImportLayer.LayerInfo->GetBlendMethod() == ELandscapeTargetLayerBlendMethod::FinalWeightBlending); }))
-	{
-		const int32 DataSize = SizeX * SizeY;
-		FirstBlendedLayer->LayerData.AddUninitialized(DataSize);
-
-		uint8* ByteData = FirstBlendedLayer->LayerData.GetData();
-		FMemory::Memset(ByteData, 255, DataSize);
-	}
-
 	return ELandscapeImportResult::Success;
 }
 

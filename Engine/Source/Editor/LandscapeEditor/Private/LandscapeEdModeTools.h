@@ -767,35 +767,35 @@ struct FLandscapeHeightCache : public TLandscapeEditCache<FHeightmapAccessorTool
 	}
 };
 
-template<bool bInUseInterp, bool bInUseTotalNormalize>
-struct FAlphamapAccessorTool : public FAlphamapAccessor<bInUseInterp, bInUseTotalNormalize>
+template<bool bInUseInterp>
+struct TAlphamapAccessorTool : public TAlphamapAccessor<bInUseInterp>
 {
-	FAlphamapAccessorTool(ULandscapeInfo* InLandscapeInfo, ULandscapeLayerInfoObject* InLayerInfo)
-	:	FAlphamapAccessor<bInUseInterp, bInUseTotalNormalize>(InLandscapeInfo, InLayerInfo)
+	TAlphamapAccessorTool(ULandscapeInfo* InLandscapeInfo, ULandscapeLayerInfoObject* InLayerInfo)
+		: TAlphamapAccessor<bInUseInterp>(InLandscapeInfo, InLayerInfo)
 	{}
 
-	FAlphamapAccessorTool(const FLandscapeToolTarget& InTarget)
-	:	FAlphamapAccessor<bInUseInterp, bInUseTotalNormalize>(InTarget.LandscapeInfo.Get(), InTarget.LayerInfo.Get())
+	TAlphamapAccessorTool(const FLandscapeToolTarget& InTarget)
+		: TAlphamapAccessor<bInUseInterp>(InTarget.LandscapeInfo.Get(), InTarget.LayerInfo.Get())
 	{
 	}
 };
 
-struct FLandscapeAlphaCache : public TLandscapeEditCache<FAlphamapAccessorTool<true, false>, uint8>
+struct FLandscapeAlphaCache : public TLandscapeEditCache<TAlphamapAccessorTool</*bInUseInterp = */true>, uint8>
 {
 	static uint8 ClampValue(int32 Value) { return static_cast<uint8>(FMath::Clamp(Value, 0, 255)); }
 
 	FLandscapeAlphaCache(const FLandscapeToolTarget& InTarget)
-		: TLandscapeEditCache<FAlphamapAccessorTool<true, false>, uint8>(InTarget)
+		: TLandscapeEditCache<TAlphamapAccessorTool</*bInUseInterp = */true>, uint8>(InTarget)
 	{
 	}
 };
 
-struct FLandscapeVisCache : public TLandscapeEditCache<FAlphamapAccessorTool<false, false>, uint8>
+struct FLandscapeVisCache : public TLandscapeEditCache<TAlphamapAccessorTool</*bInUseInterp = */false>, uint8>
 {
 	static uint8 ClampValue(int32 Value) { return static_cast<uint8>(FMath::Clamp(Value, 0, 255)); }
 
 	FLandscapeVisCache(const FLandscapeToolTarget& InTarget)
-		: TLandscapeEditCache<FAlphamapAccessorTool<false, false>, uint8>(InTarget)
+		: TLandscapeEditCache<TAlphamapAccessorTool</*bInUseInterp = */false>, uint8>(InTarget)
 	{
 	}
 };
@@ -982,7 +982,7 @@ struct FFullWeightmapAccessor
 		TSet<ULandscapeComponent*> Components;
 		if (LandscapeEdit.GetComponentsInRegion(X1, Y1, X2, Y2, &Components))
 		{
-			LandscapeEdit.SetAlphaData(DirtyLayerInfos, X1, Y1, X2, Y2, Data, 0, PaintingRestriction);
+			LandscapeEdit.SetAlphaData(DirtyLayerInfos, X1, Y1, X2, Y2, Data, /*Stride = */0, PaintingRestriction);
 		}
 		DirtyLayerInfos.Empty();
 	}
