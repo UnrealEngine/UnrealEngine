@@ -66,6 +66,15 @@ void UCompositeLayerShadowReflection::PostEditChangeProperty(FPropertyChangedEve
 		ConfigurePrimitivesForHiddenShadowReflectionCatching();
 	}
 }
+
+void UCompositeLayerShadowReflection::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	SetActors(MoveTemp(Actors));
+
+	ConfigurePrimitivesForHiddenShadowReflectionCatching();
+}
 #endif
 
 bool UCompositeLayerShadowReflection::GetProxy(FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
