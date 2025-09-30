@@ -980,7 +980,7 @@ namespace UnrealBuildTool
 					if (!_cancellationToken.IsCancellationRequested)
 					{
 						hordeSession.UpdateHordeStatus(" - " + ex.Message);
-						_logger.Log(logLevel, KnownLogEvents.Systemic_Horde_Compute, ex, "Unable to get worker: {Ex}", ex.ToString());
+						_logger.Log(logLevel, KnownLogEvents.Systemic_Horde_Compute, ex, "Unable to get worker: {Ex}", ex.Message);
 					}
 				}
 
