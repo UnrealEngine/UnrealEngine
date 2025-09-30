@@ -50,6 +50,7 @@ void UDataflowBoneManipulator::Shutdown(UInteractiveToolManager* ToolManager)
 {
 	if (TransformProxy)
 	{
+		TransformProxy->OnBeginTransformEdit.RemoveAll(this);
 		TransformProxy->OnTransformChanged.RemoveAll(this);
 		TransformProxy->OnEndTransformEdit.RemoveAll(this);
 	}
