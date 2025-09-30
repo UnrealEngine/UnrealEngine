@@ -232,7 +232,7 @@ namespace UE::Mutable::Private
 		
 		if (ExternalResourceProvider)
 		{
-			if (Id.ReferenceResourceId < 0)
+			if (Id.ReferenceResourceId == PASSTHROUGH_ID_INVALID)
 			{
 				// It's a parameter image
 				return ExternalResourceProvider->GetImageAsync(Id.ImageParameter, MipmapsToSkip, ResultCallback);
@@ -259,7 +259,7 @@ namespace UE::Mutable::Private
 
 		if (ExternalResourceProvider)
 		{
-			if (Id.ReferenceResourceId < 0)
+			if (Id.ReferenceResourceId == PASSTHROUGH_ID_INVALID)
 			{
 				// It's a parameter mesh
 				return ExternalResourceProvider->GetMeshAsync(Id.MeshParameter, LODIndex, SectionIndex, ResultCallback);
@@ -1186,11 +1186,15 @@ namespace UE::Mutable::Private
 
 		case EOpType::MI_CONSTANT:
 		{
-			OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
-			TSharedPtr<const FMaterial> SourceConst = Program.ConstantMaterials[Args.value];
-			check(SourceConst);
+			OP::MaterialConstantArgs Args = Program.GetOpArgs<OP::MaterialConstantArgs>(Item.At);
 
-			StoreMaterial(Item, SourceConst);
+        	TSharedPtr<const FMaterial> SourceConst = Program.ConstantMaterials[Args.Value];
+       		check(SourceConst);
+        		
+			TSharedPtr<FMaterial> Source = UE::Mutable::Private::CloneOrTakeOver<FMaterial>(SourceConst);
+        	Source->PassthroughObject = FindPassthrough<UMaterialInterface>(Args.ID);
+        		
+			StoreMaterial(Item, Source);
 			break;
 		}
 
@@ -1235,7 +1239,8 @@ namespace UE::Mutable::Private
 				}
 				else
 				{
-					Result = FMesh::CreateAsReference(Args.ID, false);
+					TPassthroughObjectPtr<USkeletalMesh> ExternalObject = FindPassthrough<USkeletalMesh>(Args.ID);
+					Result = FMesh::CreateAsReference(ExternalObject, false);
 				}
 				StoreMesh(Item, Result);
 				break;
@@ -4660,7 +4665,8 @@ namespace UE::Mutable::Private
 				}
 				else
 				{
-					Result = FImage::CreateAsReference(Args.ID, Args.ImageDesc, false);
+					TPassthroughObjectPtr<UTexture> ExternalObject = FindPassthrough<UTexture>(Args.ID);
+					Result = FImage::CreateAsReference(ExternalObject, Args.ImageDesc, false);
 				}
 				StoreImage(Item, Result);
 				break;
@@ -5675,7 +5681,7 @@ namespace UE::Mutable::Private
 
             case 1:
             {
-                bool a = Args.A ? LoadBool( FCacheAddress(Args.A,Item) ) : true;
+                bool a = LoadBool(FCacheAddress(Args.A, Item));
                 if (!a)
                 {
                     StoreBool( Item, false );
@@ -5691,7 +5697,7 @@ namespace UE::Mutable::Private
             case 2:
             {
                 // We arrived here because a is true
-                bool b = Args.B ? LoadBool( FCacheAddress(Args.B,Item) ) : true;
+                bool b = LoadBool(FCacheAddress(Args.B, Item));
                 StoreBool( Item, b );
                 break;
             }
@@ -6435,10 +6441,12 @@ namespace UE::Mutable::Private
 			OP::MaterialParameterArgs Args = Program.GetOpArgs<OP::MaterialParameterArgs >(Item.At);
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.Variable);
 
-			TSharedPtr<FMaterial> Material = MakeShared<FMaterial>();
-			Material->Material = TStrongObjectPtr(InParams->GetMaterialValue(Args.Variable, Index.Get()));
+			UMaterialInterface* MaterialInterface = InParams->GetMaterialValue(Args.Variable, Index.Get());
 
-			if (Material->Material)
+			TSharedPtr<FMaterial> Material = MakeShared<FMaterial>();
+			Material->PassthroughObject = TPassthroughObjectPtr(MaterialInterface);
+ 
+			if (MaterialInterface)
 			{
 				// Images
 				const TArray<uint32>& ImageParameterNames = Program.ConstantUInt32Lists[Args.ImageParameterNames];
@@ -6449,7 +6457,7 @@ namespace UE::Mutable::Private
 					const FString& ParameterName = Program.ConstantStrings[ImageParameterNames[ParameterIndex]];
 
 					UTexture* Texture;
-					bool bParameterFound = Material->Material->GetTextureParameterValue(FName(ParameterName), Texture);
+					bool bParameterFound = MaterialInterface->GetTextureParameterValue(FName(ParameterName), Texture);
 
 					if (bParameterFound)
 					{
@@ -6468,7 +6476,7 @@ namespace UE::Mutable::Private
 					const FString& ParameterName = Program.ConstantStrings[ScalarParameterNames[ParameterIndex]];
 
 					float ScalarValue;
-					bool bParameterFound = Material->Material->GetScalarParameterValue(FName(ParameterName), ScalarValue);
+					bool bParameterFound = MaterialInterface->GetScalarParameterValue(FName(ParameterName), ScalarValue);
 					
 					if (bParameterFound)
 					{
@@ -6484,7 +6492,7 @@ namespace UE::Mutable::Private
 					const FString& ParameterName = Program.ConstantStrings[ColorParameterNames[ParameterIndex]];
 
 					FLinearColor VectorValue;
-					bool bParameterFound = Material->Material->GetVectorParameterValue(FName(ParameterName), VectorValue);
+					bool bParameterFound = MaterialInterface->GetVectorParameterValue(FName(ParameterName), VectorValue);
 					
 					if (bParameterFound)
 					{
@@ -8100,8 +8108,7 @@ namespace UE::Mutable::Private
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.MaterialParameter);
 
 			// Get material parameter from the array of parameters
-			TSharedPtr<FMaterial> Material = MakeShared<FMaterial>();
-			Material->Material = TStrongObjectPtr(pParams->GetMaterialValue(Args.MaterialParameter, Index.Get()));
+			UMaterialInterface* MaterialInterface = pParams->GetMaterialValue(Args.MaterialParameter, Index.Get());
 
 			// Get the texture parameter name
 			check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
@@ -8110,9 +8117,9 @@ namespace UE::Mutable::Private
 			UTexture* Image = nullptr;
 
 			// Get the parameter texture from the UMaterial
-			if (Material->Material)
+			if (MaterialInterface)
 			{
-				Material->Material->GetTextureParameterValue(FName(ParameterName), Image);
+				MaterialInterface->GetTextureParameterValue(FName(ParameterName), Image);
 			}
 
 			FExtendedImageDesc& Result = ImageDescResults.FindOrAdd(Item.At);

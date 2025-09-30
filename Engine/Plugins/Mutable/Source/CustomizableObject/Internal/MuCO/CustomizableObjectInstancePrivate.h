@@ -369,12 +369,6 @@ public:
 	// To be indexed with object component index
 	UPROPERTY(Transient)
 	TArray<FCustomizableInstanceComponentData> ComponentsData;
-
-	UPROPERTY(Transient)
-	TArray< TObjectPtr<UMaterialInterface> > ReferencedMaterials;
-
-	// Converts a ReferencedMaterials index from the CustomizableObject to an index in the ReferencedMaterials in the Instance
-	TMap<int32, uint32> ObjectToInstanceIndexMap;
 	
 	UPROPERTY(Transient)
 	TArray< TObjectPtr<UPhysicsAsset> > ClothingPhysicsAssets;
@@ -391,10 +385,6 @@ public:
 
 	UPROPERTY(Transient)
 	TArray<FExtensionInstanceData> ExtensionInstanceData;
-	
-	// The pass-through assets that will be loaded during an update
-	TArray<TSoftObjectPtr<const UTexture>> PassThroughTexturesToLoad;
-	TArray<TSoftObjectPtr<const UStreamableRenderAsset>> PassThroughMeshesToLoad;
 
 private:
 	ECOInstanceFlags InstanceFlagsPrivate = ECOInstanceFlags::ECONone;

@@ -1707,35 +1707,45 @@ TSharedPtr<UE::Mutable::Private::FImage> GenerateImageConstant(UTexture* Texture
 	// For now it is not a problem because passthrough textures shouldn't mix with any other operations.
 	UE::Mutable::Private::FImageDesc ImageDesc = GenerateImageDescriptor(Texture);
 
-	FMutableGraphGenerationContext::FGeneratedReferencedTexture InvalidEntry;
-	InvalidEntry.ID = TNumericLimits<uint32>::Max();
+	UE::Mutable::Private::PASSTHROUGH_ID Id;
 
-	FMutableGraphGenerationContext::FGeneratedReferencedTexture* Entry;
-	int32 Num = 0;
-	
 	if (bIsReference)
 	{
-		Entry = &GenerationContext.PassthroughTextureMap.FindOrAdd(Texture, InvalidEntry);
-		Num = GenerationContext.PassthroughTextureMap.Num();
+		Id = GenerationContext.AddPassthroughObject(*Texture);
 	}
 	else if (bIsCompileTime)
 	{
-        Entry = &GenerationContext.CompileTimeTextureMap.FindOrAdd(CastChecked<UTexture2D>(Texture), InvalidEntry);
-		Num = GenerationContext.CompileTimeTextureMap.Num();
+		FMutableGraphGenerationContext::FGeneratedReferencedTexture InvalidEntry;
+		InvalidEntry.ID = UE::Mutable::Private::PASSTHROUGH_ID_INVALID;
+
+        FMutableGraphGenerationContext::FGeneratedReferencedTexture* Entry = &GenerationContext.CompileTimeTextureMap.FindOrAdd(CastChecked<UTexture2D>(Texture), InvalidEntry);
+		int32 Num = GenerationContext.CompileTimeTextureMap.Num();
+
+		if (Entry->ID == UE::Mutable::Private::PASSTHROUGH_ID_INVALID)
+		{
+			Entry->ID = Num - 1;
+		}
+
+		Id = Entry->ID;
 	}
 	else
 	{
-		Entry = &GenerationContext.RuntimeReferencedTextureMap.FindOrAdd(CastChecked<UTexture2D>(Texture), InvalidEntry);
-		Num = GenerationContext.RuntimeReferencedTextureMap.Num();
-	}
+		FMutableGraphGenerationContext::FGeneratedReferencedTexture InvalidEntry;
+		InvalidEntry.ID = UE::Mutable::Private::PASSTHROUGH_ID_INVALID;
 
-	if (Entry->ID == TNumericLimits<uint32>::Max())
-	{
-		Entry->ID = Num - 1;
+		FMutableGraphGenerationContext::FGeneratedReferencedTexture* Entry = &GenerationContext.RuntimeReferencedTextureMap.FindOrAdd(CastChecked<UTexture2D>(Texture), InvalidEntry);
+		int32 Num = GenerationContext.RuntimeReferencedTextureMap.Num();
+
+		if (Entry->ID == UE::Mutable::Private::PASSTHROUGH_ID_INVALID)
+		{
+			Entry->ID = Num - 1;
+		}
+
+		Id = Entry->ID;
 	}
 	
 	// Compile-time references that are left should be resolved immediately (should only happen in editor).
-	TSharedPtr<UE::Mutable::Private::FImage> Result = UE::Mutable::Private::FImage::CreateAsReference(Entry->ID, ImageDesc, bForceLoad);
+	TSharedPtr<UE::Mutable::Private::FImage> Result = UE::Mutable::Private::FImage::CreateAsReference(UE::Mutable::Private::TPassthroughObjectPtr<UTexture>(Id), ImageDesc, bForceLoad); // TODO GMT If bIsCompileTime it should not create a TPassthroughObjectPtr since it is not a Passthrough
 	return Result;
 }
 
@@ -1768,35 +1778,34 @@ TSharedPtr<UE::Mutable::Private::FMesh> GenerateMeshConstant(
 		}
 	}
 
-
-	FMutableGraphGenerationContext::FGeneratedReferencedMesh InvalidEntry;
-	InvalidEntry.ID = TNumericLimits<uint32>::Max();
-
-	FMutableGraphGenerationContext::FGeneratedReferencedMesh* Entry = nullptr;
-	int32 Num = 0;
+	UE::Mutable::Private::PASSTHROUGH_ID Id;
 
 	if (Source.bIsPassthrough)
 	{
-		Entry = &GenerationContext.PassthroughMeshMap.FindOrAdd(Source.Mesh, InvalidEntry);
-		Num = GenerationContext.PassthroughMeshMap.Num();
+		Id = GenerationContext.AddPassthroughObject(*Source.Mesh);
 	}
 	else if (bIsCompileTime)
 	{
-		Entry = &GenerationContext.CompileTimeMeshMap.FindOrAdd(Source, InvalidEntry);
-		Num = GenerationContext.CompileTimeMeshMap.Num();
+		FMutableGraphGenerationContext::FGeneratedReferencedMesh InvalidEntry;
+		InvalidEntry.ID = UE::Mutable::Private::PASSTHROUGH_ID_INVALID;
+
+		FMutableGraphGenerationContext::FGeneratedReferencedMesh* Entry = &GenerationContext.CompileTimeMeshMap.FindOrAdd(Source, InvalidEntry);
+		int32 Num = GenerationContext.CompileTimeMeshMap.Num();
+
+		if (Entry->ID == UE::Mutable::Private::PASSTHROUGH_ID_INVALID)
+		{
+			Entry->ID = Num - 1;
+		}
+
+		Id = Entry->ID;
 	}
 	else
 	{
-		Entry = &GenerationContext.RuntimeReferencedMeshMap.FindOrAdd(Source, InvalidEntry);
-		Num = GenerationContext.RuntimeReferencedMeshMap.Num();
+		Id = UE::Mutable::Private::PASSTHROUGH_ID_INVALID;
+		unimplemented();
 	}
 
-	if (Entry->ID == TNumericLimits<uint32>::Max())
-	{
-		Entry->ID = Num - 1;
-	}
-
-	TSharedPtr<UE::Mutable::Private::FMesh> Result = UE::Mutable::Private::FMesh::CreateAsReference(Entry->ID, bForceLoad);
+	TSharedPtr<UE::Mutable::Private::FMesh> Result = UE::Mutable::Private::FMesh::CreateAsReference(UE::Mutable::Private::TPassthroughObjectPtr<USkeletalMesh>(Id), bForceLoad); // TODO GMT If bIsCompileTime it should not create a TPassthroughObjectPtr since it is not a Passthrough
 	return Result;
 }
 
@@ -1919,4 +1928,27 @@ FSharedSurfaceKey::FSharedSurfaceKey(const UCustomizableObjectNodeMaterialBase* 
 uint32 GetTypeHash(const FSharedSurfaceKey& Key)
 {
 	return HashCombine(GetTypeHash(Key.MaterialGuid), GetTypeHash(Key.MacroContextGuid));
+}
+
+
+UE::Mutable::Private::PASSTHROUGH_ID FMutableGraphGenerationContext::AddPassthroughObject(UObject& Object)
+{
+	TSoftObjectPtr<UObject> SoftObjectPtr(&Object);
+		
+	UE::Mutable::Private::PASSTHROUGH_ID Id = UE::Mutable::Private::GetPassthroughId(SoftObjectPtr);
+	while (TSoftObjectPtr<UObject>* PassthroughObject = PassthroughObjects.Find(Id))
+	{
+		if (*PassthroughObject == &Object)
+		{
+			return Id;
+		}
+		else
+		{
+			++Id;
+		}
+	}
+	
+	PassthroughObjects.Add(Id, SoftObjectPtr);
+
+	return Id;
 }

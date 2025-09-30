@@ -1237,29 +1237,14 @@ public:
 	/** Skeletons used by the compiled UE::Mutable::Private::FModel. */
 	UPROPERTY()
 	TArray<TSoftObjectPtr<USkeleton>> Skeletons;
-
-	/** Materials used by the compiled UE::Mutable::Private::FModel */
+	
 	UPROPERTY()
-	TArray<TSoftObjectPtr<UMaterialInterface>> Materials;
-
-	/** PassThrough textures used by the UE::Mutable::Private::FModel. */
-	UPROPERTY()
-	TArray<TSoftObjectPtr<UTexture>> PassThroughTextures;
-
-	/** PassThrough meshes used by the UE::Mutable::Private::FModel. */
-	UPROPERTY()
-	TArray<TSoftObjectPtr<UStreamableRenderAsset>> PassThroughMeshes;
-
+	TMap<uint32, TSoftObjectPtr<UObject>> PassthroughObjects;
+	
 #if WITH_EDITORONLY_DATA
 	/** Runtime referenced textures used by the UE::Mutable::Private::FModel. */
 	UPROPERTY()
 	TArray<TSoftObjectPtr<UTexture2D>> RuntimeReferencedTextures;
-	
-	/** Runtime referenced meshes used by the UE::Mutable::Private::FModel.
-	* TODO: Move to FMutableSourceMeshData when runtime is really implemented.
-	*/
-	UPROPERTY()
-	TArray<TSoftObjectPtr<const UStreamableRenderAsset>> RuntimeReferencedMeshes;
 #endif
 	
 	/** Physics assets gathered from the SkeletalMeshes, to be used in mesh generation in-game */
@@ -1736,6 +1721,8 @@ enum class ECustomizableObjectVersions : int32
 	CompilationEarlyOutOnRepeatedParameters,
 
 	FixSkinWeightProfilesConversion,
+
+	MaterialIDMovedToArgs,
 
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion

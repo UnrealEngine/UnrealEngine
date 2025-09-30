@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "PassthroughObject.h"
 #include "MuR/ImageTypes.h"
 #include "MuR/Types.h"
 #include "MuR/SerialisationPrivate.h"
@@ -447,6 +448,13 @@ namespace UE::Mutable::Private
             int32 Skeleton;
         };
 
+    	struct MaterialConstantArgs
+    	{
+    		ADDRESS Value;
+    		PASSTHROUGH_ID ID;
+    	};
+
+    	
 		struct ParameterArgs
 		{
 			ADDRESS variable;
@@ -478,7 +486,7 @@ namespace UE::Mutable::Private
 		struct ResourceReferenceArgs
 		{
 			FImageDesc ImageDesc;
-			int32 ID;
+			PASSTHROUGH_ID ID;
 			int8 ForceLoad;
 		};
 

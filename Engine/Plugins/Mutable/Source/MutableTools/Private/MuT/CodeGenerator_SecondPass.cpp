@@ -398,9 +398,9 @@ namespace UE::Mutable::Private
 				Surface.NegativeTags,
 				Empty, Empty, Empty, Empty);
 
-			Ptr<ASTOpBoolAnd> ConditionOp = new ASTOpBoolAnd();
-			ConditionOp->A = Surface.ObjectCondition;
-			ConditionOp->B = c;
+				Ptr<ASTOpBoolAnd> ConditionOp = new ASTOpBoolAnd();
+				ConditionOp->A = Surface.ObjectCondition ? Surface.ObjectCondition : new ASTOpConstantBool(true);
+				ConditionOp->B = c ? c : new ASTOpConstantBool(true);
 
 			Surface.FinalCondition = ConditionOp;
 			

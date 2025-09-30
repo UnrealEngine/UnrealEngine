@@ -197,7 +197,9 @@ namespace UE::Mutable::Private
 
 
     //---------------------------------------------------------------------------------------------
-    FInstance::FID FSystem::NewInstance( const TSharedPtr<const FModel>& InModel, const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider)
+    FInstance::FID FSystem::NewInstance( const TSharedPtr<const FModel>& InModel,
+    	const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider,
+    	const TSharedPtr<FPassthroughObjectLoader>& PassthroughObjectLoader)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 		MUTABLE_CPUPROFILER_SCOPE(NewInstance);
@@ -209,6 +211,7 @@ namespace UE::Mutable::Private
 		InstanceData.State = -1;
 		InstanceData.Cache = MakeShared<FProgramCache>();
     	InstanceData.ExternalResourceProvider = ExternalResourceProvider;
+    	InstanceData.PassthroughObjectLoader = PassthroughObjectLoader;
 		m_pD->WorkingMemoryManager.LiveInstances.Add(InstanceData);
 
 		TRACE_COUNTER_SET(MutableRuntime_LiveInstances, m_pD->WorkingMemoryManager.LiveInstances.Num());
@@ -217,12 +220,15 @@ namespace UE::Mutable::Private
 	}
 
 
-    void FSystem::ReuseInstance(FInstance::FID InstanceId, const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider)
+    void FSystem::ReuseInstance(FInstance::FID InstanceId,
+    	const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider,
+    	const TSharedPtr<FPassthroughObjectLoader>& PassthroughObjectLoader)
     {
     	FLiveInstance* LiveInstance = m_pD->FindLiveInstance(InstanceId);
     	check(LiveInstance);
 
     	LiveInstance->ExternalResourceProvider = ExternalResourceProvider;
+    	LiveInstance->PassthroughObjectLoader = PassthroughObjectLoader;
     }
 
 
@@ -232,7 +238,7 @@ namespace UE::Mutable::Private
                                      const TSharedPtr<FMeshIdRegistry>& InMeshIdRegistry,
 									 const TSharedPtr<FImageIdRegistry>& InImageIdRegistry,
 									 const TSharedPtr<FMaterialIdRegistry>& InMaterialIdRegistry,
-                                     int32 InStateIndex,
+									 int32 InStateIndex,
                                      uint32 InLodMask)
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
@@ -252,10 +258,12 @@ namespace UE::Mutable::Private
 		}
 
     	m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
+    	m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
 
 		m_pD->WorkingMemoryManager.CurrentMeshIdRegistry = InMeshIdRegistry;
     	m_pD->WorkingMemoryManager.CurrentImageIdRegistry = InImageIdRegistry;
     	m_pD->WorkingMemoryManager.CurrentMaterialIdRegistry = InMaterialIdRegistry;
+    	
     	
 		OP::ADDRESS RootAt = LiveInstance->Model->GetPrivate()->Program.States[InStateIndex].Root;
 
@@ -267,6 +275,13 @@ namespace UE::Mutable::Private
 			// In case of failure return an empty instance, to prevent following code to have to check it every time
 			Result = MakeShared<FInstance>();
 		}
+
+    	m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
+    	m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
+
+    	m_pD->WorkingMemoryManager.CurrentMeshIdRegistry = nullptr;
+    	m_pD->WorkingMemoryManager.CurrentImageIdRegistry = nullptr;
+    	m_pD->WorkingMemoryManager.CurrentMaterialIdRegistry = nullptr;
     	
 		return Result;
 	}
@@ -298,6 +313,7 @@ namespace UE::Mutable::Private
 		}
 
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
+    	m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
 
     	m_pD->WorkingMemoryManager.CurrentMeshIdRegistry = InMeshIdRegistry;
     	m_pD->WorkingMemoryManager.CurrentImageIdRegistry = InImageIdRegistry;
@@ -361,7 +377,12 @@ namespace UE::Mutable::Private
 		m_pD->WorkingMemoryManager.EndRunnerThread();
 
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
+    	m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
 
+    	m_pD->WorkingMemoryManager.CurrentMeshIdRegistry = nullptr;
+    	m_pD->WorkingMemoryManager.CurrentImageIdRegistry = nullptr;
+    	m_pD->WorkingMemoryManager.CurrentMaterialIdRegistry = nullptr;
+    	
 		return Result;
 	}
 
@@ -388,6 +409,7 @@ namespace UE::Mutable::Private
 		FLiveInstance* LiveInstance = m_pD->FindLiveInstance(instanceID);
 		check(LiveInstance);
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
+		m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
 
 		OP::ADDRESS RootAddress = ImageId.GetKey()->Address;
 		pResult = m_pD->BuildImage(LiveInstance->ExternalResourceProvider, LiveInstance->Model, LiveInstance->OldParameters.Get(), RootAddress, MipsToSkip, InImageLOD);
@@ -399,7 +421,8 @@ namespace UE::Mutable::Private
 		}
 
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
-
+    	m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
+    	
 		return pResult;
 	}
 
@@ -417,6 +440,7 @@ namespace UE::Mutable::Private
 		FLiveInstance* LiveInstance = m_pD->FindLiveInstance(instanceID);
 		check(LiveInstance);
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
+		m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
 
 		OP::ADDRESS RootAddress = ImageId.GetKey()->Address;
 		
@@ -427,7 +451,8 @@ namespace UE::Mutable::Private
 		{
 			m_pD->WorkingMemoryManager.EndRunnerThread();
 			m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
-
+			m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
+			
 			return UE::Tasks::MakeCompletedTask<TSharedPtr<const FImage>>(BlackImage());
 		}
 		
@@ -464,6 +489,7 @@ namespace UE::Mutable::Private
 
 					SystemPrivate->WorkingMemoryManager.EndRunnerThread();
 					SystemPrivate->WorkingMemoryManager.CurrentInstanceCache = nullptr;
+					SystemPrivate->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
 					
 					return Result;
 				},
@@ -497,6 +523,7 @@ namespace UE::Mutable::Private
 		FLiveInstance* LiveInstance = m_pD->FindLiveInstance(instanceID);
 		check(LiveInstance);
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
+		m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
 
 		OP::ADDRESS RootAddress = ImageId.GetKey()->Address;
 
@@ -540,6 +567,7 @@ namespace UE::Mutable::Private
 		}
 
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
+		m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
 
 		return Result;
 	}
@@ -559,6 +587,7 @@ namespace UE::Mutable::Private
 		FLiveInstance* LiveInstance = m_pD->FindLiveInstance(instanceID);
 		check(LiveInstance);
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
+		m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
 
 		OP::ADDRESS RootAddress = ImageId.GetKey()->Address;
 
@@ -578,6 +607,7 @@ namespace UE::Mutable::Private
 		{
 			m_pD->WorkingMemoryManager.EndRunnerThread();
 			m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
+			m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
 
 			return UE::Tasks::MakeCompletedTask<FExtendedImageDesc>(); 
 		}
@@ -607,6 +637,7 @@ namespace UE::Mutable::Private
 
 					SystemPrivate->WorkingMemoryManager.EndRunnerThread();
 					SystemPrivate->WorkingMemoryManager.CurrentInstanceCache = nullptr;
+					SystemPrivate->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
 
 					return Result;
 				},
@@ -632,6 +663,7 @@ namespace UE::Mutable::Private
 		FLiveInstance* LiveInstance = m_pD->FindLiveInstance(instanceID);
 		check(LiveInstance);
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
+		m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
 
 		OP::ADDRESS RootAddress = MeshId.GetKey()->Address;
 		Result = m_pD->BuildMesh(
@@ -648,6 +680,8 @@ namespace UE::Mutable::Private
 		}
 
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
+		m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
+		
 		return Result;
 	}
 	
@@ -666,6 +700,7 @@ namespace UE::Mutable::Private
 		FLiveInstance* LiveInstance = m_pD->FindLiveInstance(instanceID);
 		check(LiveInstance);
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
+		m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
 		m_pD->WorkingMemoryManager.BeginRunnerThread();
 		
 		OP::ADDRESS RootAddress = MeshId.GetKey()->Address;
@@ -675,6 +710,7 @@ namespace UE::Mutable::Private
 		{
 			m_pD->WorkingMemoryManager.EndRunnerThread();
 			m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
+			m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
 
 			return UE::Tasks::MakeCompletedTask<TSharedPtr<const FMesh>>(new FMesh());
 		}
@@ -709,6 +745,7 @@ namespace UE::Mutable::Private
 					
 					SystemPrivate->WorkingMemoryManager.EndRunnerThread();
 					SystemPrivate->WorkingMemoryManager.CurrentInstanceCache = nullptr;
+					SystemPrivate->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
 					
 					return Result;
 				},
@@ -732,6 +769,7 @@ namespace UE::Mutable::Private
 		FLiveInstance* LiveInstance = m_pD->FindLiveInstance(InstanceID);
 		check(LiveInstance);
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
+		m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
 		m_pD->WorkingMemoryManager.BeginRunnerThread();
 		
 		OP::ADDRESS RootAddress = MaterialId.GetKey()->Address;
@@ -741,6 +779,7 @@ namespace UE::Mutable::Private
 		{
 			m_pD->WorkingMemoryManager.EndRunnerThread();
 			m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
+			m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
 
 			return UE::Tasks::MakeCompletedTask<TSharedPtr<const FMaterial>>(new FMaterial());
 		}
@@ -774,6 +813,7 @@ namespace UE::Mutable::Private
 					
 					SystemPrivate->WorkingMemoryManager.EndRunnerThread();
 					SystemPrivate->WorkingMemoryManager.CurrentInstanceCache = nullptr;
+					SystemPrivate->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
 					
 					return Result;
 				},
@@ -797,6 +837,7 @@ namespace UE::Mutable::Private
 			LiveInstance->Cache->CheckHitCountsCleared();
 
 			m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
+			m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
 
 			// We don't want to clear the cache layer 1 because it contains data that can be useful for a 
 			// future update (same states, just runtime parameters changed).
@@ -807,6 +848,7 @@ namespace UE::Mutable::Private
 			m_pD->WorkingMemoryManager.ClearCacheLayer0();
 
 			m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
+			m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
 		}
 
 		// Reduce the cache until it fits the limit.
@@ -941,10 +983,12 @@ namespace UE::Mutable::Private
 		FLiveInstance* LiveInstance = m_pD->FindLiveInstance(InstanceID);
 		check(LiveInstance);
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = LiveInstance->Cache;
+		m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = LiveInstance->PassthroughObjectLoader;
 		
 		RelevantParameterVisitor visitor( m_pD, LiveInstance->Model, FParameters, Flags );
 
 		m_pD->WorkingMemoryManager.CurrentInstanceCache = nullptr;
+		m_pD->WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
     }
 
 
@@ -1019,6 +1063,8 @@ namespace UE::Mutable::Private
 		WorkingMemoryManager.CurrentInstanceCache = MakeShared<FProgramCache>();
 		WorkingMemoryManager.CurrentInstanceCache->Init(InModel->GetPrivate()->Program.OpAddress.Num());
 
+    	WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
+    	
     	WorkingMemoryManager.CurrentMeshIdRegistry = InMeshIdRegistry;
     	WorkingMemoryManager.CurrentImageIdRegistry = InImageIdRegistry;
     	WorkingMemoryManager.CurrentMaterialIdRegistry = InMaterialIdRegistry;
@@ -1034,6 +1080,10 @@ namespace UE::Mutable::Private
 	void FSystem::Private::EndBuild()
 	{
 		WorkingMemoryManager.CurrentInstanceCache = nullptr;
+		WorkingMemoryManager.CurrentPassthroughObjectLoader = nullptr;
+    	WorkingMemoryManager.CurrentMeshIdRegistry = nullptr;
+    	WorkingMemoryManager.CurrentImageIdRegistry = nullptr;
+    	WorkingMemoryManager.CurrentMaterialIdRegistry = nullptr;
 	}
 
 

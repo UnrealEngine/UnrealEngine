@@ -95,7 +95,7 @@ namespace UE::Mutable::Private
 	{
 		// Constant Material Resource
 		TSharedPtr<FMaterial> MaterialResource = MakeShared<FMaterial>();
-		MaterialResource->ReferenceID = Node->MaterialId;
+		MaterialResource->PassthroughObject = TPassthroughObjectPtr<UMaterialInterface>(Node->MaterialId);
 		MaterialResource->ColorParameters = Node->ColorValues;
 		MaterialResource->ScalarParameters = Node->ScalarValues;
 
@@ -252,7 +252,7 @@ namespace UE::Mutable::Private
 					// TODO(Max): UE-314401
 					// Constant Material Resource
 					TSharedPtr<FMaterial> MaterialResource = MakeShared<FMaterial>();
-					MaterialResource->ReferenceID = MaterialId;
+					MaterialResource->PassthroughObject = TPassthroughObjectPtr<UMaterialInterface>(MaterialId);
 
 					// Constant Material Operation
 					Ptr<ASTOpConstantResource> ConstantMaterial = new ASTOpConstantResource();
@@ -348,7 +348,7 @@ namespace UE::Mutable::Private
 
 		// Make a checkered debug image
 		TSharedPtr<FMaterial> GenerateMaterial = MakeShared<FMaterial>();
-		GenerateMaterial->ReferenceID = INDEX_NONE;
+		GenerateMaterial->PassthroughObject = {};
 
 		// Store the constant material
 		ConstantMaterial->SetValue(GenerateMaterial, CompilerOptions->OptimisationOptions.DiskCacheContext);

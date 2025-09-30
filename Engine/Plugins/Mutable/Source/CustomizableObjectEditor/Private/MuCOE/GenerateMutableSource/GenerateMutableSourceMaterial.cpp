@@ -84,8 +84,8 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 			{
 				MaterialNode = new UE::Mutable::Private::NodeMaterialConstant();
 
-				GenerationContext.CurrentReferencedMaterialIndex = GenerationContext.ReferencedMaterials.AddUnique(Material);
-				MaterialNode->MaterialId = GenerationContext.CurrentReferencedMaterialIndex;
+				GenerationContext.CurrentReferencedMaterial = TStrongObjectPtr(Material);
+				MaterialNode->MaterialId = GenerationContext.AddPassthroughObject(*Material);;
 
 				GenerationContext.MaterialConstantNodesCache.Add(TypedNodeMaterialConstant, MaterialNode);
 			}
@@ -367,7 +367,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 	{
 		//This node will add a default value in case of error
 		UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialConstant> ConstantValue = new UE::Mutable::Private::NodeMaterialConstant();
-		ConstantValue->MaterialId = GenerationContext.CurrentReferencedMaterialIndex;
+		ConstantValue->MaterialId = GenerationContext.AddPassthroughObject(*GenerationContext.CurrentReferencedMaterial.Get());
 
 		Result = ConstantValue;
 
@@ -397,8 +397,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterial> GenerateMutableSou
 			{
 				if (UMaterialInstance* TableMaterial = TypedNodeTable->GetColumnDefaultAssetByType<UMaterialInstance>(Pin))
 				{
-					check(GenerationContext.ReferencedMaterials.IsValidIndex(GenerationContext.CurrentReferencedMaterialIndex));
-					UMaterialInterface* BaseMaterial = GenerationContext.ReferencedMaterials[GenerationContext.CurrentReferencedMaterialIndex];
+					UMaterialInterface* BaseMaterial = GenerationContext.CurrentReferencedMaterial.Get();
 
 					const bool bTableMaterialCheckDisabled = GenerationContext.CompilationContext->Object->GetPrivate()->IsTableMaterialsParentCheckDisabled();
 					const bool bMaterialParentMismatch = !bTableMaterialCheckDisabled && BaseMaterial

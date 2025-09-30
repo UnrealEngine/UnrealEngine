@@ -147,7 +147,7 @@ namespace  UE::Mutable::Private
 		struct FExternalResourceId
 		{
 			/** If it is an image or mesh reference. */
-			int32 ReferenceResourceId = -1;
+			PASSTHROUGH_ID ReferenceResourceId = PASSTHROUGH_ID_INVALID;
 
 			/** If it is an image or mesh parameter.*/
 			UTexture* ImageParameter = nullptr; 
@@ -636,6 +636,22 @@ namespace  UE::Mutable::Private
 		{
 			System->WorkingMemoryManager.Release(Resource);
 		}
+
+    	template<typename T>
+		TPassthroughObjectPtr<T> FindPassthrough(PASSTHROUGH_ID Id)
+		{
+			if (System->WorkingMemoryManager.CurrentPassthroughObjectLoader)
+			{
+				TPassthroughObjectPtr<T> PassthroughObject = System->WorkingMemoryManager.CurrentPassthroughObjectLoader->Find<T>(Id);
+				check(PassthroughObject); // Object not discovered in the CodeRunnerBegin.
+				
+				return PassthroughObject;
+			}
+			else
+			{
+				return TPassthroughObjectPtr<T>(Id);
+			}
+		}
     	
 		/** This flag is turned on when a streaming error or similar happens. Results are not usable.
 		* This should only happen in-editor.
@@ -730,7 +746,6 @@ namespace  UE::Mutable::Private
 
 		/** */
 		void LaunchIssuedTask(const TSharedPtr<FIssuedTask>& TaskToIssue, bool& bOutFailed);
-
     };
 
 

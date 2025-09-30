@@ -6,6 +6,7 @@
 #include "MuR/TVariant.h"
 #include "Math/MathFwd.h"
 
+#include "MuR/TVariant.h"
 #include "MuR/Parameters.h"
 #include "MuR/SerialisationPrivate.h"
 #include "MuR/Operations.h"

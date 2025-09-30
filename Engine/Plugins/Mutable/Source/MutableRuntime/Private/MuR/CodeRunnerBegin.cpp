@@ -88,9 +88,9 @@ namespace UE::Mutable::Private
 	}
 	
 
-	FProgramCache& CodeRunnerBegin::GetMemory() const
+	FWorkingMemoryManager& CodeRunnerBegin::GetMemory() const
 	{
-		return *System.GetPrivate()->WorkingMemoryManager.CurrentInstanceCache;
+		return System.GetPrivate()->WorkingMemoryManager;
 	}
 
 
@@ -730,7 +730,7 @@ namespace UE::Mutable::Private
 							TSharedPtr<FInstance> Instance;
 							if (InInstance)
 							{
-								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(InInstance);
+								Instance = UE::Mutable::Private::CloneOrTakeOver<FInstance>(InInstance); // TODO GMT It will always clone due to a second reference being in the ResultsInstance
 							}
 							else
 							{
@@ -1271,7 +1271,7 @@ namespace UE::Mutable::Private
 					Op.At = Item.At;
 					Op.ExecutionIndex = Item.ExecutionIndex;
         		
-					TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Op, *Params, *Model.Get(), GetMemory(), Args.variable);
+					TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Op, *Params, *Model.Get(), *GetMemory().CurrentInstanceCache, Args.variable);
 					const bool Value = Params->GetBoolValue(Args.variable, Index.Get());
 					
 					StoreBool(Item, Value);
@@ -1423,7 +1423,7 @@ namespace UE::Mutable::Private
 					Op.At = Item.At;
 					Op.ExecutionIndex = Item.ExecutionIndex;
 					
-					TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Op, *Params, *Model.Get(), GetMemory(), Args.variable);
+					TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Op, *Params, *Model.Get(), *GetMemory().CurrentInstanceCache, Args.variable);
 					const float Result = Params->GetFloatValue( Args.variable, Index.Get());
 
 					StoreFloat(Item, Result);
@@ -1550,7 +1550,7 @@ namespace UE::Mutable::Private
 					Op.At = Item.At;
 					Op.ExecutionIndex = Item.ExecutionIndex;
 				
-					TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Op, *Params, *Model.Get(), GetMemory(), Args.variable);
+					TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Op, *Params, *Model.Get(), *GetMemory().CurrentInstanceCache, Args.variable);
 
 					FString Result;
 					Params->GetStringValue(Args.variable, Result, Index.Get());
@@ -1621,7 +1621,7 @@ namespace UE::Mutable::Private
 			case EOpType::ME_CONSTANT:
 				{
 					OP::MeshConstantArgs Args = Program.GetOpArgs<OP::MeshConstantArgs>(Item.At);
-					ME_SKELETON_ID.Push(Args.Skeleton);
+					GetMemory().CurrentPassthroughObjectLoader->Add<USkeletalMesh>(Args.Skeleton);
 
 					StoreNone(Item);
 					break;
@@ -1630,7 +1630,7 @@ namespace UE::Mutable::Private
 			case EOpType::ME_REFERENCE:
 				{
 					OP::ResourceReferenceArgs Args = Program.GetOpArgs<OP::ResourceReferenceArgs>(Item.At);
-					ME_REFERENCE_ID.Push(Args.ID);
+					GetMemory().CurrentPassthroughObjectLoader->Add<USkeletalMesh>(Args.ID);
 
 					StoreNone(Item);
 					break;
@@ -1945,7 +1945,10 @@ namespace UE::Mutable::Private
 					{
 						if (Program.ConstantUInt32Lists.IsValidIndex(OpArgs.SkeletonIds.ListAddress))
 						{
-							ME_SKELETON_ID.Append(Program.ConstantUInt32Lists[OpArgs.SkeletonIds.ListAddress]);
+							for (const uint32 SkeletonId : Program.ConstantUInt32Lists[OpArgs.SkeletonIds.ListAddress])
+							{
+								GetMemory().CurrentPassthroughObjectLoader->Add<USkeleton>(SkeletonId);
+							}
 						}
 						else
 						{
@@ -1954,7 +1957,7 @@ namespace UE::Mutable::Private
 					}
 					else
 					{
-						ME_SKELETON_ID.Push(OpArgs.SkeletonIds.SkeletonId);
+						GetMemory().CurrentPassthroughObjectLoader->Add<USkeleton>(OpArgs.SkeletonIds.SkeletonId);
 					}
 
 					StoreNone(Item);
@@ -2002,7 +2005,7 @@ namespace UE::Mutable::Private
 			case EOpType::IM_REFERENCE:
 				{
 					OP::ResourceReferenceArgs Args = Program.GetOpArgs<OP::ResourceReferenceArgs>(Item.At);
-					IM_REFERENCE_ID.Push(Args.ID);
+					GetMemory().CurrentPassthroughObjectLoader->Add<UTexture>(Args.ID);
 
 					StoreNone(Item);
 					break;
@@ -2062,11 +2065,11 @@ namespace UE::Mutable::Private
 
 							for (int32 IterationIndex = 0; IterationIndex < NumIterations; ++IterationIndex)
 							{
-								ExecutionIndex Index = GetMemory().GetRangeIndex(Item.ExecutionIndex);
+								ExecutionIndex Index = GetMemory().CurrentInstanceCache->GetRangeIndex(Item.ExecutionIndex);
 								Index.SetFromModelRangeIndex(Args.rangeId, IterationIndex);
 
 								FScheduledOpInline ItemCopy = Item;
-								ItemCopy.ExecutionIndex = GetMemory().GetRangeIndexIndex(Index);
+								ItemCopy.ExecutionIndex = GetMemory().CurrentInstanceCache->GetRangeIndexIndex(Index);
 
 								PushOp(FScheduledOpInline(Args.mask, Item));
 								PushOp(FScheduledOpInline(Args.blended, Item));
@@ -2347,9 +2350,8 @@ namespace UE::Mutable::Private
 
 			case EOpType::MI_CONSTANT:
 				{
-					OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(Item.At);
-					TSharedPtr<const FMaterial> SourceConst = Program.ConstantMaterials[Args.value];
-					MI_REFERENCE_ID.Add(SourceConst->ReferenceID);
+					OP::MaterialConstantArgs Args = Program.GetOpArgs<OP::MaterialConstantArgs>(Item.At);
+					GetMemory().CurrentPassthroughObjectLoader->Add<UMaterialInterface>(Args.ID);
 
 					StoreNone(Item);
 					break;

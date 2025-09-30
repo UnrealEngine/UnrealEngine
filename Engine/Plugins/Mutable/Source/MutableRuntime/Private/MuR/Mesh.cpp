@@ -43,12 +43,11 @@ TSharedPtr<FMesh> FMesh::StaticUnserialise(FInputArchive& Arch)
 }
 
 
-TSharedPtr<FMesh> FMesh::CreateAsReference(uint32 ID,  bool bForceLoad)
+TSharedPtr<FMesh> FMesh::CreateAsReference(const TPassthroughObjectPtr<USkeletalMesh>& PasstroughObjectPtr,  bool bForceLoad)
 {
 	TSharedPtr<FMesh> Result = MakeShared<FMesh>();
-	Result->ReferenceID = ID;
+	Result->PassthroughObject = PasstroughObjectPtr;
 
-	EnumAddFlags(Result->Flags, EMeshFlags::IsResourceReference);
 	if (bForceLoad)
 	{
 		EnumAddFlags(Result->Flags, EMeshFlags::IsResourceForceLoad);
@@ -60,7 +59,7 @@ TSharedPtr<FMesh> FMesh::CreateAsReference(uint32 ID,  bool bForceLoad)
 
 bool FMesh::IsReference() const
 {
-	return EnumHasAnyFlags(Flags, EMeshFlags::IsResourceReference);
+	return PassthroughObject.IsValid();
 }
 
 
@@ -68,14 +67,7 @@ bool FMesh::IsForceLoad() const
 {
 	return EnumHasAnyFlags(Flags, EMeshFlags::IsResourceForceLoad);
 }
-
-
-uint32 FMesh::GetReferencedMesh() const
-{
-	ensure(IsReference());
-	return ReferenceID;
-}
-
+	
 
 void FMesh::SetReferencedMorph(const FString& MorphName)
 {
@@ -115,7 +107,7 @@ void FMesh::CopyFrom(const FMesh& From, EMeshCopyFlags InFlags)
 
     InternalId = From.InternalId;
 	Flags = From.Flags;
-	ReferenceID = From.ReferenceID;
+	PassthroughObject = From.PassthroughObject;
 
 	MeshIDPrefix = From.MeshIDPrefix;
 	SkeletalMeshes = From.SkeletalMeshes;
@@ -920,6 +912,8 @@ void FMesh::FBonePose::Unserialise(FInputArchive& Arch)
 
 void FMesh::Serialise(FOutputArchive& Arch) const
 {
+	check(!IsReference());
+	
 	Arch << IndexBuffers;
 	Arch << VertexBuffers;
 	Arch << AdditionalBuffers;
@@ -942,12 +936,6 @@ void FMesh::Serialise(FOutputArchive& Arch) const
 	Arch << AdditionalPhysicsBodies;
 
 	Arch << MeshIDPrefix;
-
-	if ( IsReference() )
-	{
-		Arch << ReferenceID;
-		Arch << ReferencedMorph;
-	}
 }
 
 
@@ -978,12 +966,6 @@ void FMesh::Unserialise(FInputArchive& Arch)
 	Arch >> AdditionalPhysicsBodies;
 
 	Arch >> MeshIDPrefix;
-
-	if (IsReference())
-	{
-		Arch >> ReferenceID;
-		Arch >> ReferencedMorph;
-	}
 }
 
 
@@ -997,7 +979,7 @@ bool FMesh::IsSimilar(const FMesh& Other) const
 	}
 
 	bool bEqual = IndexBuffers == Other.IndexBuffers;
-	bEqual = bEqual && (ReferenceID == Other.ReferenceID);
+	bEqual = bEqual && (PassthroughObject == Other.PassthroughObject);
 
 	if (bEqual && Skeleton != Other.Skeleton)
 	{

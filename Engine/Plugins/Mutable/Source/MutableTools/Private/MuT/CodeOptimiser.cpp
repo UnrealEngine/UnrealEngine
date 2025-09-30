@@ -735,7 +735,7 @@ namespace UE::Mutable::Private
 						||
 						SubgraphType == EOpType::IM_CONSTANT)
 					{
-						uint32 ImageID = 0;
+						PASSTHROUGH_ID ImageID = PASSTHROUGH_ID_INVALID;
 						if (SubgraphType == EOpType::IM_REFERENCE)
 						{
 							bIsReference = true;
@@ -749,7 +749,7 @@ namespace UE::Mutable::Private
 							bIsReference = Value->IsReference();
 							if (bIsReference)
 							{
-								ImageID = Value->GetReferencedTexture();
+								ImageID = Value->PassthroughObject.GetId();
 							}
 						}
 
@@ -792,7 +792,7 @@ namespace UE::Mutable::Private
 						||
 						SubgraphType == EOpType::ME_CONSTANT)
 					{
-						uint32 MeshID = 0;
+						PASSTHROUGH_ID MeshID = PASSTHROUGH_ID_INVALID;
 						FString MeshMorph;
 						if (SubgraphType == EOpType::ME_REFERENCE)
 						{
@@ -807,7 +807,7 @@ namespace UE::Mutable::Private
 							bIsReference = Value->IsReference();
 							if (bIsReference)
 							{
-								MeshID = Value->GetReferencedMesh();
+								MeshID = Value->PassthroughObject.GetId();
 								MeshMorph = Value->GetReferencedMorph();
 							}
 						}

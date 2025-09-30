@@ -1234,6 +1234,7 @@ namespace UE::Mutable::Private
 		TSharedPtr<FProgramCache> Cache;
 
 		TSharedPtr<FExternalResourceProvider> ExternalResourceProvider;
+		TSharedPtr<FPassthroughObjectLoader> PassthroughObjectLoader;
 		
 		~FLiveInstance()
 		{
@@ -1302,6 +1303,9 @@ namespace UE::Mutable::Private
 		TSharedPtr<FImageIdRegistry> CurrentImageIdRegistry;
 
     	TSharedPtr<FMaterialIdRegistry> CurrentMaterialIdRegistry;
+
+    	/** Only valid in initial generation. We can not load UObjects while streaming. */
+    	TSharedPtr<FPassthroughObjectLoader> CurrentPassthroughObjectLoader;
     	
 		/** Resources that have been used in the past, but haven't been deallocated because they still fitted the memory budget and they could be reused. */
 		TMemoryTrackedArray<TSharedPtr<FImage>> PooledImages;

@@ -16,6 +16,7 @@
 #include "MuR/RefCounted.h"
 #include "MuR/Serialisation.h"
 #include "MuR/Skeleton.h"
+#include "MuR/PassthroughObject.h"
 #include "Templates/Tuple.h"
 
 #include "UObject/StrongObjectPtr.h"
@@ -214,9 +215,6 @@ namespace UE::Mutable::Private
 		/** The mesh is formatted to be used for wrapping projection */
 		ProjectWrappingFormat = 1 << 1,
 
-		/** The mesh is a reference to an external resource mesh. */
-		IsResourceReference = 1 << 2,
-
 		/** The mesh is a reference to an external resource mesh and must be loaded when first referenced. */
 		IsResourceForceLoad = 1 << 3,
 
@@ -241,7 +239,7 @@ namespace UE::Mutable::Private
         //-----------------------------------------------------------------------------------------
 				
 		/** Create a new empty mesh that repreents an external resource mesh. */
-		static UE_API TSharedPtr<FMesh> CreateAsReference(uint32 ID, bool bForceLoad);
+		static UE_API TSharedPtr<FMesh> CreateAsReference(const TPassthroughObjectPtr<USkeletalMesh>& PasstroughObjectPtr, bool bForceLoad);
 
         /** Deep clone this mesh. */
         UE_API TSharedPtr<FMesh> Clone() const;
@@ -268,10 +266,7 @@ namespace UE::Mutable::Private
 
 		/** If true, this is a reference that must be resolved at compile time. */
 		UE_API bool IsForceLoad() const;
-
-		/** Return the id of the engine referenced mesh. Only valid if IsReference. */
-		UE_API uint32 GetReferencedMesh() const;
-
+    	
 		/** Mesh references can actually reference a morphed mesh. In that case you can set and get the morph with these functions. */
 		UE_API void SetReferencedMorph(const FString& MorphName);
 		UE_API const FString& GetReferencedMorph() const;
@@ -445,8 +440,8 @@ namespace UE::Mutable::Private
 		/** Skeletal Meshes involved in the generation of the mesh. Meshes from Mesh Parameters.*/
 		TArray<TStrongObjectPtr<USkeletalMesh>> SkeletalMeshes;
 
-		/** Only valid if the right flags are set, this identifies a referenced mesh. */
-		uint32 ReferenceID = 0;
+		/** Passthrough Id or TStrongObjectPtr. */
+		TPassthroughObjectPtr<USkeletalMesh> PassthroughObject;
 
 		/** If the mesh is a reference the referenced morph name is stored here. Otherwise it is an empty string. */
 		FString ReferencedMorph;
@@ -531,7 +526,7 @@ namespace UE::Mutable::Private
 		{
 			bool bEqual = true;
 
-			if (bEqual) bEqual = (ReferenceID == Other.ReferenceID);
+			if (bEqual) bEqual = (PassthroughObject == Other.PassthroughObject);
 			if (bEqual) bEqual = (MeshIDPrefix == Other.MeshIDPrefix);
 			if (bEqual) bEqual = (IndexBuffers == Other.IndexBuffers);
 			if (bEqual) bEqual = (VertexBuffers == Other.VertexBuffers);

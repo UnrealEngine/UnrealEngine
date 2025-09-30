@@ -139,7 +139,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> GenerateMutableSour
 
 		SurfNode->SurfaceGuid = SurfaceGuid;
 
-		GenerationContext.CurrentReferencedMaterialIndex = GenerationContext.ReferencedMaterials.AddUnique(Material);
+		GenerationContext.CurrentReferencedMaterial = TStrongObjectPtr(Material);
 
 		// Find reference mesh used to generate the surface metadata for this fragment.
 		FMutableSourceMeshData MeshData;
@@ -240,7 +240,7 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeSurface> GenerateMutableSour
 		if (!SurfNode->Material)
 		{
 			UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeMaterialConstant> MaterialNode = new UE::Mutable::Private::NodeMaterialConstant();
-			MaterialNode->MaterialId = GenerationContext.CurrentReferencedMaterialIndex;
+			MaterialNode->MaterialId = GenerationContext.AddPassthroughObject(*GenerationContext.CurrentReferencedMaterial.Get());
 			SurfNode->Material = MaterialNode;
 		}
 

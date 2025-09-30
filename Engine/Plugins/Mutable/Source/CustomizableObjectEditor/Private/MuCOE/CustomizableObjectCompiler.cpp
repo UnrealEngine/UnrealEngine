@@ -953,37 +953,14 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		ModelResources->CodeVersion = GetECustomizableObjectVersionEnumHash();
 
 		ModelResources->ReferenceSkeletalMeshesData = MoveTemp(GenerationContext.ReferenceSkeletalMeshesData);
-
-		ModelResources->Materials.Reserve(GenerationContext.ReferencedMaterials.Num());
-		for (const UMaterialInterface* Material : GenerationContext.ReferencedMaterials)
-		{
-			ModelResources->Materials.Emplace(const_cast<UMaterialInterface*>(Material));
-		}
-
-		for (const TPair<TSoftObjectPtr<UStreamableRenderAsset>, FMutableGraphGenerationContext::FGeneratedReferencedMesh>& Pair : GenerationContext.PassthroughMeshMap)
-		{
-			check(Pair.Value.ID == ModelResources->PassThroughMeshes.Num());
-			ModelResources->PassThroughMeshes.Add(Pair.Key);
-		}
-
-		for (const TPair<FMutableSourceMeshData, FMutableGraphGenerationContext::FGeneratedReferencedMesh>& Pair : GenerationContext.RuntimeReferencedMeshMap)
-		{
-			check(Pair.Value.ID == ModelResources->RuntimeReferencedMeshes.Num());
-			ModelResources->RuntimeReferencedMeshes.Add(Pair.Key.Mesh);
-		}
-
-		for (const TPair<TSoftObjectPtr<UTexture>, FMutableGraphGenerationContext::FGeneratedReferencedTexture>& Pair : GenerationContext.PassthroughTextureMap)
-		{
-			check(Pair.Value.ID == ModelResources->PassThroughTextures.Num());
-			ModelResources->PassThroughTextures.Add(Pair.Key);
-		}
-
+		
 		for (const TPair<TSoftObjectPtr<UTexture2D>, FMutableGraphGenerationContext::FGeneratedReferencedTexture>& Pair : GenerationContext.RuntimeReferencedTextureMap)
 		{
 			check(Pair.Value.ID == ModelResources->RuntimeReferencedTextures.Num());
 			ModelResources->RuntimeReferencedTextures.Add(Pair.Key);
 		}
 
+		ModelResources->PassthroughObjects = MoveTemp(GenerationContext.PassthroughObjects);
 		ModelResources->TextureParameterDefaultValues = MoveTemp(GenerationContext.TextureParameterDefaultValues);
 		ModelResources->SkeletalMeshParameterDefaultValues = MoveTemp(GenerationContext.SkeletalMeshParameterDefaultValues);
 		ModelResources->MaterialParameterDefaultValues = MoveTemp(GenerationContext.MaterialParameterDefaultValues);
@@ -1655,14 +1632,6 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::Node> FCustomizableObjectCompile
 
 		FMutableSourceTextureData Tex(*UE::Mutable::Private::LoadObject(Pair.Key));
 		OutCompilerReferencedTextures.Add(Tex);
-	}
-
-	// Pass out the referenced meshes
-	OutRuntimeReferencedMeshes.Empty();
-	for (const TPair<FMutableSourceMeshData, FMutableGraphGenerationContext::FGeneratedReferencedMesh>& Pair : GenerationContext.RuntimeReferencedMeshMap)
-	{
-		check(Pair.Value.ID == OutRuntimeReferencedMeshes.Num());
-		OutRuntimeReferencedMeshes.Add(Pair.Key.Mesh);
 	}
 
 	OutCompilerReferencedMeshes.Empty();

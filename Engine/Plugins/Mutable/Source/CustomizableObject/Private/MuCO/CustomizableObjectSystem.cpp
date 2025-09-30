@@ -2349,20 +2349,7 @@ namespace impl
 
 		Image.Image = GetImageTask.GetResult();
 		check(Image.Image->IsReference());
-
-		const uint32 ReferenceID = Image.Image->GetReferencedTexture();
-
-		if (ModelResources.PassThroughTextures.IsValidIndex(ReferenceID))
-		{
-			const TSoftObjectPtr<const UTexture> Ref = ModelResources.PassThroughTextures[ReferenceID];
-			Instance->GetPrivate()->PassThroughTexturesToLoad.Add(Ref);
-		}
-		else
-		{
-			// internal error.
-			UE_LOG(LogMutable, Error, TEXT("Referenced image [%d] was not stored in the resource array."), ReferenceID);
-		}
-			
+		
 		Task_Mutable_GetMeshes_GetImage_Loop(OperationData, StartTime, GetImagesData, ++GetImageIndex);
 	}
 
@@ -2615,28 +2602,7 @@ namespace impl
 		FInstanceUpdateData::FLOD& LOD = OperationData->InstanceUpdateData.LODs[LODIndex];
 
 		LOD.Mesh = GetMeshTask.GetResult();
-
-		if (LOD.Mesh &&
-			LOD.Mesh->IsReference())
-		{
-			const UCustomizableObjectInstance* Instance = OperationData->Instance.Get();
-			const UCustomizableObject* CustomizableObject = Instance->GetCustomizableObject();
-			const UModelResources& ModelResources = *CustomizableObject->GetPrivate()->GetModelResources();
-
-			uint32 ReferenceID = LOD.Mesh->GetReferencedMesh();
-
-			if (ModelResources.PassThroughMeshes.IsValidIndex(ReferenceID))
-			{
-				TSoftObjectPtr<const UStreamableRenderAsset> Ref = ModelResources.PassThroughMeshes[ReferenceID];
-				Instance->GetPrivate()->PassThroughMeshesToLoad.Add(Ref);
-			}
-			else
-			{
-				// internal error.
-				UE_LOG(LogMutable, Error, TEXT("Referenced mesh [%d] was not stored in the resource array."), ReferenceID);
-			}
-		}
-			
+		
 		Task_Mutable_GetMeshes_GetMesh_Loop(OperationData, StartTime, GetMeshesData, ++GetMeshIndex);
 	}
 	
@@ -2687,10 +2653,7 @@ namespace impl
 			check(UCustomizableObjectSystem::GetInstance()->GetPrivate() != nullptr);
 
 			UCustomizableInstancePrivate* CustomizableObjectInstancePrivateData = OperationData->Instance->GetPrivate();
-
-			CustomizableObjectInstancePrivateData->PassThroughTexturesToLoad.Empty();
-			CustomizableObjectInstancePrivateData->PassThroughMeshesToLoad.Empty();
-
+			
 			if (OperationData->PixelFormatOverride)
 			{
 				OperationData->MutableSystem->SetImagePixelConversionOverride( OperationData->PixelFormatOverride );
@@ -3672,7 +3635,7 @@ namespace impl
 
 			Operation->SetFirstRequestedLOD(RequestedLODs);
 		}
-
+		
 		// CreateMutableInstance
 		{
 			if (FLogBenchmarkUtil::IsBenchmarkingReportingEnabled())
@@ -3696,19 +3659,20 @@ namespace impl
 			Operation->BoneNames = BoneNames;
 			
 			Operation->ExternalResourceProvider = MakeShared<FUnrealMutableResourceProvider>(BoneNames);
-			
+			Operation->PassthroughObjectLoader = MakeShared<UE::Mutable::Private::FPassthroughObjectLoader>();
+
 			if (Operation->bLiveUpdateMode)
 			{
 				if (Operation->InstanceID == 0)
 				{
 					// It's the first update since the instance was put in LiveUpdate Mode, this ID will be reused from now on
-					Operation->InstanceID = MutableSystem->NewInstance(Operation->Model, Operation->ExternalResourceProvider);
+					Operation->InstanceID = MutableSystem->NewInstance(Operation->Model, Operation->ExternalResourceProvider, Operation->PassthroughObjectLoader);
 					UE_LOG(LogMutable, Verbose, TEXT("Creating Mutable instance with id [%d] for reuse "), Operation->InstanceID);
 				}
 				else
 				{
 					// The instance was already in LiveUpdate Mode, the ID is reused
-					MutableSystem->ReuseInstance(Operation->InstanceID, Operation->ExternalResourceProvider);
+					MutableSystem->ReuseInstance(Operation->InstanceID, Operation->ExternalResourceProvider, Operation->PassthroughObjectLoader);
 					UE_LOG(LogMutable, Verbose, TEXT("Reusing Mutable instance with id [%d] "), Operation->InstanceID);
 				}
 			}
@@ -3716,10 +3680,10 @@ namespace impl
 			{
 				// In non-LiveUpdate mode, we are forcing the recreation of mutable-side instances with every update.
 				check(Operation->InstanceID == 0);
-				Operation->InstanceID = MutableSystem->NewInstance(Operation->Model, Operation->ExternalResourceProvider);
+				Operation->InstanceID = MutableSystem->NewInstance(Operation->Model, Operation->ExternalResourceProvider, Operation->PassthroughObjectLoader);
 				UE_LOG(LogMutable, Verbose, TEXT("Creating Mutable instance with id [%d] "), Operation->InstanceID);
 			}
-
+			
 			Operation->MutableInstance = MutableSystem->BeginUpdate_GameThread(Operation->InstanceID,
 				Operation->Parameters,
 				Operation->MeshIdRegistry,

@@ -131,9 +131,13 @@ namespace UE::Mutable::Private
         //! A call to NewInstance must be paired to a call to ReleasesInstance when the instance is
         //! no longer needed.
         //! \return An identifier that is always bigger than 0.
-        UE_API FInstance::FID NewInstance(const TSharedPtr<const FModel>& Model, const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider);
+        UE_API FInstance::FID NewInstance(const TSharedPtr<const FModel>& Model,
+        	const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider,
+        	const TSharedPtr<FPassthroughObjectLoader>& PassthroughObjectLoader);
 
-		UE_API void ReuseInstance(FInstance::FID InstanceId, const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider);
+		UE_API void ReuseInstance(FInstance::FID InstanceId,
+			const TSharedPtr<FExternalResourceProvider>& ExternalResourceProvider,
+			const TSharedPtr<FPassthroughObjectLoader>& PassthroughObjectLoader);
 		
         //! \brief Update an instance with a new parameter set and/or state.
         //!

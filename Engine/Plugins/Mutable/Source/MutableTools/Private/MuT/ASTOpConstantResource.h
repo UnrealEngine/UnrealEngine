@@ -38,6 +38,8 @@ namespace UE::Mutable::Private
 		/** Source data descriptor. */
 		FSourceDataDescriptor SourceDataDescriptor;
 
+		PASSTHROUGH_ID PassthroughId = PASSTHROUGH_ID_INVALID;
+		
 		/** Image Parameters are evaluated at runtime. */
 		TMap<FName, ASTChild> ImageOperations;
 

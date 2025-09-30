@@ -293,8 +293,13 @@ void SMutableCodeViewer::Construct(const FArguments& InArgs, UCustomizableObject
 
 	MutableModel = InMutableModel;
 	ExternalResourceProvider = InArgs._ExternalResourceProvider;
-	PreviewParameters = Instance->GetPrivate()->GetDescriptor().GetParameters();
 
+	PreviewParameters = Instance->GetPrivate()->GetDescriptor().GetParameters();
+	if (!PreviewParameters)
+	{
+		PreviewParameters = UE::Mutable::Private::FModel::NewParameters(MutableModel);
+	}
+	
 	RootNodes.Empty();
 	RootNodeAddresses.Empty();
 	ItemCache.Empty();
@@ -657,6 +662,11 @@ void SMutableCodeViewer::Construct(const FArguments& InArgs, UCustomizableObject
 FReply SMutableCodeViewer::UpdateParameters()
 {
 	PreviewParameters = Instance->GetPrivate()->GetDescriptor().GetParameters();
+	if (!PreviewParameters)
+	{
+		PreviewParameters = UE::Mutable::Private::FModel::NewParameters(MutableModel);
+	}
+
 	bIsPreviewPendingUpdate = true;
 
 	return FReply::Handled();
@@ -2824,7 +2834,6 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 		}
 	}
 	
-	
 	if (!bIsPreviewPendingUpdate)
 	{
 		return;
@@ -2837,9 +2846,9 @@ void SMutableCodeViewer::Tick(const FGeometry& AllottedGeometry, const double In
 
 	UE::Mutable::Private::FSettings Settings;
 	const TSharedPtr<UE::Mutable::Private::FSystem> System = MakeShared<UE::Mutable::Private::FSystem>(Settings);
-	
-	System->GetPrivate()->BeginBuild(MutableModel, Object->GetPrivate()->MeshIdRegistry, Object->GetPrivate()->ImageIdRegistry, Object->GetPrivate()->MaterialIdRegistry);
 
+	System->GetPrivate()->BeginBuild(MutableModel, Object->GetPrivate()->MeshIdRegistry, Object->GetPrivate()->ImageIdRegistry, Object->GetPrivate()->MaterialIdRegistry);
+	
 	switch (OperationDataType)
 	{
 	case UE::Mutable::Private::EDataType::Layout:

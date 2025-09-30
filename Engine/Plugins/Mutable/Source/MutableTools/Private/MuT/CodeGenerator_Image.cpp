@@ -240,7 +240,7 @@ namespace UE::Mutable::Private
 		{
 			Ptr<ASTOpReferenceResource> ReferenceOp = new ASTOpReferenceResource();
 			ReferenceOp->Type = EOpType::IM_REFERENCE;
-			ReferenceOp->ID = pImage->GetReferencedTexture();
+			ReferenceOp->ID = pImage->PassthroughObject.GetId();
 			ReferenceOp->bForceLoad = pImage->IsForceLoad();
 			ReferenceOp->SourceDataDescriptor = InNode->SourceDataDescriptor;
 

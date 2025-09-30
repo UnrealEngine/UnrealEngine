@@ -10,6 +10,8 @@ class UModelResources;
 class FBoneNames
 {
 public:
+	CUSTOMIZABLEOBJECT_API FBoneNames();
+
 	CUSTOMIZABLEOBJECT_API FBoneNames(const UModelResources& ModelResources);
 
 	UE::Mutable::Private::FBoneName* Find(const FName& BoneName);

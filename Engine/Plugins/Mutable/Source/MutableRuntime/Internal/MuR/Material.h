@@ -10,6 +10,7 @@
 
 #include "UObject/StrongObjectPtr.h"
 #include "Materials/MaterialInterface.h"
+#include "MuR/PassthroughObject.h"
 
 #define UE_API MUTABLERUNTIME_API
 
@@ -40,17 +41,11 @@ namespace UE::Mutable::Private
 		// Own interface
 		//-----------------------------------------------------------------------------------------
 		UE_API bool operator==(const FMaterial& Other) const;
-
-
 		UE_API void Serialise(FOutputArchive&) const;
 		UE_API void Unserialise(FInputArchive&);
 
-
-	public:
-
-		TStrongObjectPtr<UMaterialInterface> Material;
-
-		int32 ReferenceID = INDEX_NONE;
+		/** Passthrough Id or TStrongObjectPtr. */
+		TPassthroughObjectPtr<UMaterialInterface> PassthroughObject;
 
 		TMap<FName, TVariant<OP::ADDRESS, TSharedPtr<const FImage>>> ImageParameters;
 		TMap<FName, FVector4f> ColorParameters;

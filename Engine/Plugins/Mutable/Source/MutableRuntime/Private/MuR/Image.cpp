@@ -43,14 +43,13 @@ namespace UE::Mutable::Private
 	}
 
 
-	TSharedPtr<FImage> FImage::CreateAsReference(uint32 ID, const FImageDesc& Desc, bool bForceLoad)
+	TSharedPtr<FImage> FImage::CreateAsReference(const TPassthroughObjectPtr<UTexture>& ExternalObject, const FImageDesc& Desc, bool bForceLoad)
 	{
 		TSharedPtr<FImage> Result = MakeShared<FImage>();
-		Result->ReferenceID = ID;
+		Result->PassthroughObject = ExternalObject;
 	
 		Result->DataStorage.InitVoid(Desc);
 
-		Result->Flags = EImageFlags::IF_IS_REFERENCE;
 		if (bForceLoad)
 		{
 			Result->Flags = Result->Flags | EImageFlags::IF_IS_FORCELOAD;
@@ -214,21 +213,14 @@ namespace UE::Mutable::Private
 
 	bool FImage::IsReference() const
 	{
-		return Flags & EImageFlags::IF_IS_REFERENCE;
+		return PassthroughObject.IsValid();
 	}
 
 	bool FImage::IsForceLoad() const
 	{
 		return Flags & EImageFlags::IF_IS_FORCELOAD;
 	}
-
-	//---------------------------------------------------------------------------------------------
-	uint32 FImage::GetReferencedTexture() const
-	{
-		ensure(IsReference());
-		return ReferenceID;
-	}
-
+	
 	int32 FImage::CalculateDataSize(int32 SizeX, int32 SizeY, int32 LODCount, EImageFormat Format)
 	{
 		int32 Result = 0;

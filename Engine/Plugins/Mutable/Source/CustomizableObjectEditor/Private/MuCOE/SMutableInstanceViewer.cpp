@@ -280,6 +280,21 @@ void SMutableInstanceViewer::Construct(const FArguments& InArgs, const TSharedPt
 }
 
 
+FString ToString(const UE::Mutable::Private::TPassthroughObjectPtr<UObject>& PassthroughObject)
+{
+	if (PassthroughObject.IsResolved())
+	{
+		FSoftObjectPath SoftObjectPath(PassthroughObject.Get());
+		return SoftObjectPath.ToString();
+	}
+	else
+	{
+		return FString::FromInt(PassthroughObject.GetId());
+	}
+}
+
+
+
 void SMutableInstanceViewer::SetInstance(const TSharedPtr<const UE::Mutable::Private::FInstance>& InInstance, const TSharedPtr<const UE::Mutable::Private::FModel>& Model, const TSharedPtr<const UE::Mutable::Private::FParameters>& Parameters, const UE::Mutable::Private::FSystem& System)
 {
 	if (InInstance != MutableInstance)
@@ -325,8 +340,7 @@ void SMutableInstanceViewer::SetInstance(const TSharedPtr<const UE::Mutable::Pri
 
 						if (MutableMesh && MutableMesh->IsReference())
 						{
-							NewLOD->MeshId = FText::Format(
-								LOCTEXT("MeshReference", "Id [{0}]  Ref [{1}] "), FText::FromString(MeshId.ToString()), MutableMesh->GetReferencedMesh());
+							NewLOD->MeshId = FText::Format(LOCTEXT("MeshReference", "Id [{0}]  PassthroughObject [{1}] "), FText::FromString(MeshId.ToString()), FText::FromString(::ToString(MutableMesh->PassthroughObject)));
 						}
 					}
 

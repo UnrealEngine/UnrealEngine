@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "MuR/PassthroughObject.h"
 #include "MuR/ImageTypes.h"
 
 #include "MuR/MutableMath.h"
@@ -45,7 +46,7 @@ namespace UE::Mutable::Private
 		UE_API FImage(uint32 SizeX, uint32 SizeY, uint32 Lods, EImageFormat Format, EInitializationType InitType);
 
 		/** Create a new empty image that repreents an external resource image. */
-		static UE_API TSharedPtr<FImage> CreateAsReference(uint32 ID, const FImageDesc& Desc, bool bForceLoad);
+		static UE_API TSharedPtr<FImage> CreateAsReference(const TPassthroughObjectPtr<UTexture>& ExternalObject, const FImageDesc& Desc, bool bForceLoad);
 
 		//! Serialisation
 		static UE_API void Serialise( const FImage*, FOutputArchive& );
@@ -69,10 +70,7 @@ namespace UE::Mutable::Private
 
 		/** If true, this is a reference that must be resolved at compile time. */
 		UE_API bool IsForceLoad() const;
-
-		/** Return the id of the engine referenced texture. Only valid if IsReference. */
-		UE_API uint32 GetReferencedTexture() const;
-
+    	
 		//! Return the width of the image.
         UE_API uint16 GetSizeX() const;
 
@@ -113,10 +111,7 @@ namespace UE::Mutable::Private
 
 			// If this is set, the image has an updated relevancy map. This flag is not persisent.
 			IF_HAS_RELEVANCY_MAP = 1 << 3,
-
-			/** If this is set, this is a reference to an external image, and the ReferenceID is valid. */
-			IF_IS_REFERENCE = 1 << 4,
-
+			
 			/** For reference images, this indicates that they should be loaded into full images as soon as they are generated. */
 			IF_IS_FORCELOAD = 1 << 5
 		} EImageFlags;
@@ -128,10 +123,9 @@ namespace UE::Mutable::Private
 		uint16 RelevancyMinY = 0;
 		uint16 RelevancyMaxY = 0;
 
-		TStrongObjectPtr<UTexture> Texture;
+		/** Passthrough Id or TStrongObjectPtr. */
+    	TPassthroughObjectPtr<UTexture> PassthroughObject;
 
-		/** Only valid if the right flags are set, this identifies a referenced image. */
-		uint32 ReferenceID = 0;
     	
 		/** Pixel data for all lods. */
 		FImageDataStorage DataStorage;
@@ -151,7 +145,7 @@ namespace UE::Mutable::Private
 			Result->RelevancyMinY = RelevancyMinY;
 			Result->RelevancyMaxY = RelevancyMaxY;
 			Result->DataStorage = DataStorage;
-			Result->ReferenceID = ReferenceID;
+			Result->PassthroughObject = PassthroughObject;
 
 			return Result;
 		}
@@ -171,7 +165,7 @@ namespace UE::Mutable::Private
 			RelevancyMinY = Other->RelevancyMinY;
 			RelevancyMaxY = Other->RelevancyMaxY;
 			DataStorage = Other->DataStorage;
-			ReferenceID = Other->ReferenceID;
+			PassthroughObject = Other->PassthroughObject;
 		}
 
 		void CopyMove(FImage* Other)
@@ -187,7 +181,7 @@ namespace UE::Mutable::Private
 			Flags = Other->Flags;
 			RelevancyMinY = Other->RelevancyMinY;
 			RelevancyMaxY = Other->RelevancyMaxY;
-			ReferenceID = Other->ReferenceID;
+			PassthroughObject = Other->PassthroughObject;
 
 			DataStorage = MoveTemp(Other->DataStorage);
 		}
@@ -203,8 +197,8 @@ namespace UE::Mutable::Private
 		inline bool operator==(const FImage& Other) const
 		{
 			return 
-				(DataStorage == Other.DataStorage) &&
-				(ReferenceID == Other.ReferenceID);
+				DataStorage == Other.DataStorage &&
+				PassthroughObject == Other.PassthroughObject;
 		}
 
 		//-----------------------------------------------------------------------------------------

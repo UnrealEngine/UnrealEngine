@@ -30,7 +30,7 @@ namespace UE::Mutable::Private
 		bool bForceLoad = false;
 
 		/** Externally provided ID to identify the resource. */
-		uint32 ID = 0;
+		PASSTHROUGH_ID ID = PASSTHROUGH_ID_INVALID;
 
 		/** */
 		FImageDesc ImageDesc;

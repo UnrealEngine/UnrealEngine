@@ -32,7 +32,6 @@ namespace UE::Mutable::Private
 
 	void FMaterial::Serialise(FOutputArchive& Arch) const
 	{
-		Arch << ReferenceID;
 		Arch << ImageParameters;
 		Arch << ColorParameters;
 		Arch << ScalarParameters;
@@ -41,7 +40,6 @@ namespace UE::Mutable::Private
 
 	void FMaterial::Unserialise(FInputArchive& Arch)
 	{
-		Arch >>ReferenceID;
 		Arch >> ImageParameters;
 		Arch >> ColorParameters;
 		Arch >> ScalarParameters;
@@ -52,8 +50,7 @@ namespace UE::Mutable::Private
 	{
 		TSharedPtr<FMaterial> Result = MakeShared<FMaterial>();
 
-		Result->Material = Material;
-		Result->ReferenceID = ReferenceID;
+		Result->PassthroughObject = PassthroughObject;
 		Result->ImageParameters = ImageParameters;
 		Result->ColorParameters = ColorParameters;
 		Result->ScalarParameters = ScalarParameters;
@@ -64,7 +61,9 @@ namespace UE::Mutable::Private
 
 	bool FMaterial::operator==(const FMaterial& Other) const
 	{
-		return ReferenceID == Other.ReferenceID && Material == Other.Material	&&
-			ImageParameters == Other.ImageParameters &&	ColorParameters == Other.ColorParameters && ScalarParameters == Other.ScalarParameters;
+		return PassthroughObject == Other.PassthroughObject &&
+			ImageParameters == Other.ImageParameters &&
+			ColorParameters == Other.ColorParameters &&
+			ScalarParameters == Other.ScalarParameters;
 	};
 }

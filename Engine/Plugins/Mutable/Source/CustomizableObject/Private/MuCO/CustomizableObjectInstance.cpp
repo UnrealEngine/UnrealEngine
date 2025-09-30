@@ -2332,26 +2332,11 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		// If it is a referenced resource, only the first LOD is relevant.
 		if (ComponentMesh->IsReference())
         {
-        	int32 ReferenceID = ComponentMesh->GetReferencedMesh();
-        	TSoftObjectPtr<UStreamableRenderAsset> Ref = ModelResources.PassThroughMeshes[ReferenceID];
-
-        	if (!Ref.IsValid())
-        	{
-        		// This shouldn't happen here synchronosuly. It should have been requested as an async load.
-        		UE_LOG(LogMutable, Error, TEXT("Referenced mesh [%s] was not pre-loaded. It will be sync-loaded probably causing a hitch. CO [%s]"), *Ref.ToString(), *GetNameSafe(CustomizableObject));
-        	}
-
-			UStreamableRenderAsset* Asset = UE::Mutable::Private::LoadObject(Ref);
-			USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Asset);
-			if (SkeletalMesh)
+	        if (USkeletalMesh* SkeletalMesh = ComponentMesh->PassthroughObject.Get())
 			{
 				SkeletalMeshes.Add(ComponentName, SkeletalMesh);
 			}
-			else
-			{
-				// Pass-through static meshes not implemented yet.
-				UE_LOG(LogMutable, Error, TEXT("Referenced static meshes [%s] are not supported yet. CO [%s]"), *Ref.ToString(), *GetNameSafe(CustomizableObject));
-			}
+			
         	continue;
         }
 
@@ -4958,10 +4943,7 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 	TArray<FSoftObjectPath> AssetsToStream;
 
 	TArray<FInstanceUpdateData::FComponent>& Components = Context->InstanceUpdateData.Components;
-
-	InstancePrivate->ObjectToInstanceIndexMap.Empty();
-	InstancePrivate->ReferencedMaterials.Empty();
-
+	
 	const int32 NumClothingAssets = ModelResources.ClothingAssetsData.Num();
 	InstancePrivate->ClothingPhysicsAssets.Reset(NumClothingAssets);
 	InstancePrivate->ClothingPhysicsAssets.SetNum(NumClothingAssets);
@@ -4969,67 +4951,6 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 	InstancePrivate->GatheredAnimBPs.Empty();
 	InstancePrivate->AnimBPGameplayTags.Reset();
 	InstancePrivate->AnimBpPhysicsAssets.Reset();
-	
-	for (const FInstanceUpdateData::FSurface& Surface : Context->InstanceUpdateData.Surfaces)
-	{
-		if (!Surface.Material)
-		{
-			continue;
-		}
-
-		if (Surface.Material->ReferenceID == INDEX_NONE)
-		{
-			continue;
-		}
-		
-		const int32 MaterialIndex = Surface.Material->ReferenceID;
-		if (InstancePrivate->ObjectToInstanceIndexMap.Contains(MaterialIndex))
-		{
-			continue;
-		}
-
-		TSoftObjectPtr<UMaterialInterface> AssetPtr = ModelResources.Materials.IsValidIndex(MaterialIndex) ? ModelResources.Materials[MaterialIndex] : nullptr;
-		UMaterialInterface* LoadedMaterial = AssetPtr.Get();
-
-		const int32 ReferencedMaterialsIndex = InstancePrivate->ReferencedMaterials.Add(LoadedMaterial);
-		InstancePrivate->ObjectToInstanceIndexMap.Add(MaterialIndex, ReferencedMaterialsIndex);
-
-		if (!LoadedMaterial && !AssetPtr.IsNull())
-		{
-			AssetsToStream.Add(AssetPtr.ToSoftObjectPath());
-		}
-	}
-
-	for (const FInstanceUpdateData::FComponent& Component : Context->InstanceUpdateData.Components)
-	{
-		if (!Component.OverlayMaterial)
-		{
-			continue;
-		}
-
-		if (Component.OverlayMaterial->ReferenceID == INDEX_NONE)
-		{
-			continue;
-		}
-		
-		const int32 MaterialIndex = Component.OverlayMaterial->ReferenceID;
-		if (InstancePrivate->ObjectToInstanceIndexMap.Contains(Component.OverlayMaterial->ReferenceID))
-		{
-			continue;
-		}
-
-		TSoftObjectPtr<UMaterialInterface> AssetPtr = ModelResources.Materials.IsValidIndex(MaterialIndex) ? ModelResources.Materials[Component.OverlayMaterial->ReferenceID] : nullptr;
-		UMaterialInterface* LoadedMaterial = AssetPtr.Get();
-
-		const int32 ReferencedMaterialsIndex = InstancePrivate->ReferencedMaterials.Add(LoadedMaterial);
-		InstancePrivate->ObjectToInstanceIndexMap.Add(MaterialIndex, ReferencedMaterialsIndex);
-
-		if (!LoadedMaterial && !AssetPtr.IsNull())
-		{
-			AssetsToStream.Add(AssetPtr.ToSoftObjectPath());
-		}
-	}
-
 
 	// Load Skeletons required by the SubMeshes of the newly generated Mesh, will be merged later
 	for (int32 InstanceComponentIndex = 0; InstanceComponentIndex < Context->NumInstanceComponents; ++InstanceComponentIndex)
@@ -5389,16 +5310,8 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 		}
 	}
 
-	for (TSoftObjectPtr<const UTexture>& TextureRef : InstancePrivate->PassThroughTexturesToLoad)
-	{
-		AssetsToStream.Add(TextureRef.ToSoftObjectPath());
-	}
-
-	for (TSoftObjectPtr<const UStreamableRenderAsset>& MeshRef : InstancePrivate->PassThroughMeshesToLoad)
-	{
-		AssetsToStream.Add(MeshRef.ToSoftObjectPath());
-	}
-
+	Context->PassthroughObjectLoader->Load(ModelResources.PassthroughObjects, AssetsToStream);
+	
 	// Copy FExtensionData Object node input from the Instance to the InstanceUpdateData
 	for (int32 ExtensionDataIndex = 0; ExtensionDataIndex < Context->MutableInstance->GetExtensionDataCount(); ExtensionDataIndex++)
 	{
@@ -5548,6 +5461,8 @@ void AdditionalAssetsAsyncLoaded(const TSharedRef<FUpdateContextPrivate> Context
 
 	UModelResources& ModelResources = *CustomizableObjectPrivate->GetModelResources();
 
+	Context->PassthroughObjectLoader->Resolve(ModelResources.PassthroughObjects);
+	
 	for (int32 ResourceIndex : Context->StreamedResourceIndex)
 	{
 		ModelResources.StreamedResourceData[ResourceIndex].Hold();
@@ -5556,33 +5471,6 @@ void AdditionalAssetsAsyncLoaded(const TSharedRef<FUpdateContextPrivate> Context
 	for (int32 ResourceIndex : Context->ExtensionStreamedResourceIndex)
 	{
 		ModelResources.StreamedExtensionData[ResourceIndex].Hold();
-	}
-	
-	// Loaded Materials
-	check(InstancePrivate->ObjectToInstanceIndexMap.Num() == InstancePrivate->ReferencedMaterials.Num());
-
-	for (TPair<uint32, uint32> Pair : InstancePrivate->ObjectToInstanceIndexMap)
-	{
-		const TSoftObjectPtr<UMaterialInterface>& AssetPtr = ModelResources.Materials.IsValidIndex(Pair.Key) ? ModelResources.Materials[Pair.Key] : nullptr;
-		InstancePrivate->ReferencedMaterials[Pair.Value] = AssetPtr.Get();
-
-#if WITH_EDITOR
-		if (!InstancePrivate->ReferencedMaterials[Pair.Value])
-		{
-			if (!AssetPtr.IsNull())
-			{
-				FString ErrorMsg = FString::Printf(TEXT("Mutable couldn't load the material [%s] and won't be rendered. If it has been deleted or renamed, please recompile all the mutable objects that use it."), *AssetPtr.GetAssetName());
-				UE_LOG(LogMutable, Error, TEXT("%s"), *ErrorMsg);
-
-				FMessageLog MessageLog("Mutable");
-				MessageLog.Notify(FText::FromString(ErrorMsg), EMessageSeverity::Error, true);
-			}
-			else
-			{
-				ensure(false); // Couldn't load the material, and we don't know which material
-			}
-		}
-#endif
 	}
 
 	for (FCustomizableInstanceComponentData& ComponentData : InstancePrivate->ComponentsData)
@@ -5692,26 +5580,6 @@ void AdditionalAssetsAsyncLoaded(const TSharedRef<FUpdateContextPrivate> Context
 		}
 		ComponentData.PhysicsAssets.AdditionalPhysicsAssetsToLoad.Empty();
 	}
-
-	Context->LoadedPassThroughTexturesPendingSetMaterial.Empty(InstancePrivate->PassThroughTexturesToLoad.Num());
-
-	for (TSoftObjectPtr<const UTexture>& TextureRef : InstancePrivate->PassThroughTexturesToLoad)
-	{
-		ensure(TextureRef.IsValid());
-		Context->LoadedPassThroughTexturesPendingSetMaterial.Add(TStrongObjectPtr(TextureRef.Get()));
-	}
-
-	InstancePrivate->PassThroughTexturesToLoad.Empty();
-
-	Context->LoadedPassThroughMeshesPendingSetMaterial.Empty(InstancePrivate->PassThroughMeshesToLoad.Num());
-
-	for (TSoftObjectPtr<const UStreamableRenderAsset>& MeshRef : InstancePrivate->PassThroughMeshesToLoad)
-	{
-		ensure(MeshRef.IsValid());
-		Context->LoadedPassThroughMeshesPendingSetMaterial.Add(TStrongObjectPtr(MeshRef.Get()));
-	}
-
-	InstancePrivate->PassThroughMeshesToLoad.Empty();
 	
 #if WITH_EDITOR
 	// TODO: Remove with UE-217665 when the underlying bug in the ColorPicker is solved
@@ -5894,22 +5762,8 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 
 			if (Component.OverlayMaterial)
 			{
-				if (Component.OverlayMaterial->ReferenceID != INDEX_NONE)
-				{
-					if (const uint32* ReferencedMaterialIndex = ObjectToInstanceIndexMap.Find(Component.OverlayMaterial->ReferenceID))
-					{
-						if (ReferencedMaterials.IsValidIndex(*ReferencedMaterialIndex))
-						{
-							ComponentData->OverlayMaterial = ReferencedMaterials[*ReferencedMaterialIndex];
-							OverlayMaterial = ComponentData->OverlayMaterial;
-						}
-					}
-				}
-				else
-				{
-					ComponentData->OverlayMaterial = Component.OverlayMaterial->Material.Get();
-					OverlayMaterial = ComponentData->OverlayMaterial;
-				}
+				ComponentData->OverlayMaterial = Component.OverlayMaterial->PassthroughObject.Get();
+				OverlayMaterial = ComponentData->OverlayMaterial;
 			}
 		}
 
@@ -5976,17 +5830,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 					continue;
 				}
 
-				UMaterialInterface* MaterialTemplate = nullptr;
-
-				if (Surface.Material->ReferenceID == INDEX_NONE)
-				{
-					MaterialTemplate = Surface.Material->Material.Get();
-				}
-				else if (const uint32* ReferencedMaterialIndex = ObjectToInstanceIndexMap.Find(Surface.Material->ReferenceID))
-				{
-					MaterialTemplate = ReferencedMaterials[*ReferencedMaterialIndex];
-				}
-				
+				UMaterialInterface* MaterialTemplate = Surface.Material->PassthroughObject.Get();
 				if (!MaterialTemplate)
 				{
 					// Missing MaterialTemplate. Use DefaultMaterial instead. 
@@ -6178,29 +6022,10 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 						{
 							check(MutableImage->IsReference());
 
-							uint32 ReferenceID = MutableImage->GetReferencedTexture();
-							if (ModelResources.PassThroughTextures.IsValidIndex(ReferenceID))
-							{
-								TSoftObjectPtr<UTexture> Ref = ModelResources.PassThroughTextures[ReferenceID];
-
-								// The texture should have been loaded by now by LoadAdditionalAssetsAsync()
-								PassThroughTexture = Ref.Get();
-
-								if (!PassThroughTexture)
-								{
-									// The texture should be loaded, something went wrong, possibly a bug in LoadAdditionalAssetsAsync()
-									UE_LOG(LogMutable, Error,
-										TEXT("Pass-through texture with name %s hasn't been loaded yet in BuildMaterials(). Forcing sync load."),
-										*Ref.ToSoftObjectPath().ToString());
-									ensure(false);
-									PassThroughTexture = UE::Mutable::Private::LoadObject(Ref);
-								}
-							}
-
+							PassThroughTexture = MutableImage->PassthroughObject.Get();
+							
 							if (!PassThroughTexture)
 							{
-								// Internal error.
-								UE_LOG(LogMutable, Error, TEXT("Missing referenced image [%d]."), ReferenceID);
 								continue;
 							}
 						}

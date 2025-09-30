@@ -2616,18 +2616,17 @@ namespace UE::Mutable::Private
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(Item, Args.MaterialParameter);
 
 			// Get material parameter from the array of parameters
-			TSharedPtr<FMaterial> Material = MakeShared<FMaterial>();
-			Material->Material = TStrongObjectPtr(Params->GetMaterialValue(Args.MaterialParameter, Index.Get()));
+			UMaterialInterface* Material = Params->GetMaterialValue(Args.MaterialParameter, Index.Get());
 
 			// Get the texture parameter name
 			check(Args.ParameterName < (uint32)Program.ConstantStrings.Num());
 			const FString& ParameterName = Program.ConstantStrings[Args.ParameterName];
 
 			// Get the parameter texture from the UMaterial
-			if (Material->Material)
+			if (Material)
 			{
 				UTexture* Texture;
-				bool bParameterFound = Material->Material->GetTextureParameterValue(FName(ParameterName), Texture);
+				bool bParameterFound = Material->GetTextureParameterValue(FName(ParameterName), Texture);
 
 				if (bParameterFound && Texture)
 				{

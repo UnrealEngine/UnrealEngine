@@ -5,6 +5,11 @@
 #include "MuCO/CustomizableObjectPrivate.h"
 
 
+FBoneNames::FBoneNames()
+{
+}
+
+
 FBoneNames::FBoneNames(const UModelResources& ModelResources)
 {
 	BoneNamesMap.Reserve(ModelResources.BoneNamesMap.Num());

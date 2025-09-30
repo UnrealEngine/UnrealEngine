@@ -102,7 +102,7 @@ namespace UE::Mutable::Private
 
 		TSharedPtr<const FInstance> RunCode(const FScheduledOpInline& Root);
 
-		FProgramCache& GetMemory() const;
+		FWorkingMemoryManager& GetMemory() const;
 		
 		FScheduledOpInline PopOp();
 		
@@ -154,11 +154,5 @@ namespace UE::Mutable::Private
 		TMap<FCacheAddressInline, TSharedPtr<const FInstance>> ResultsInstance;
 		TMap<FCacheAddressInline, TSharedPtr<const String>> ResultsString;
 		TMap<FCacheAddressInline, TSharedPtr<const FExtensionData>> ResultsExtensionData;
-		
-		TArray<int32> MI_REFERENCE_ID;
-		TArray<int32> IM_REFERENCE_ID;
-		TArray<int32> ME_REFERENCE_ID;
-    	
-		TArray<int32> ME_SKELETON_ID;
 	};
 }

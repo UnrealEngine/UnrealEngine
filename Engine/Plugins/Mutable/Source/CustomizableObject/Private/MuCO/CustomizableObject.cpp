@@ -3378,9 +3378,7 @@ void UCustomizableObjectPrivate::LogMemory()
 			{
 				Arch << ModelResources->ReferenceSkeletalMeshesData;
 				Arch << ModelResources->Skeletons;
-				Arch << ModelResources->Materials;
-				Arch << ModelResources->PassThroughTextures;
-				Arch << ModelResources->PassThroughMeshes;
+				Arch << ModelResources->PassthroughObjects;
 				Arch << ModelResources->PhysicsAssets;
 				Arch << ModelResources->AnimBPs;
 				Arch << ModelResources->AnimBpOverridePhysiscAssetsInfo;

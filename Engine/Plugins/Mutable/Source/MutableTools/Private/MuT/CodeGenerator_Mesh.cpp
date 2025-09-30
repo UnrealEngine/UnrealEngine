@@ -755,7 +755,7 @@ namespace UE::Mutable::Private
 		{
 			Ptr<ASTOpReferenceResource> ReferenceOp = new ASTOpReferenceResource();
 			ReferenceOp->Type = EOpType::ME_REFERENCE;
-			ReferenceOp->ID = Mesh->GetReferencedMesh();
+			ReferenceOp->ID = Mesh->PassthroughObject.GetId();
 			ReferenceOp->bForceLoad = false;
 
 			FMeshGenerationResult Result;
@@ -796,7 +796,7 @@ namespace UE::Mutable::Private
 		// Compile-time reference? Add task to resolve as requisite.
 		if (Mesh->IsReference() && Mesh->IsForceLoad())
 		{
-			uint32 MeshID = Mesh->GetReferencedMesh();
+			PASSTHROUGH_ID MeshID = Mesh->PassthroughObject.GetId();
 
 			bool bRunImmediatlyIfPossible = IsInGameThread();
 			FString Morph = Mesh->GetReferencedMorph();
@@ -1389,7 +1389,7 @@ namespace UE::Mutable::Private
 		{
 			if (Mesh->IsReference() && Mesh->IsForceLoad())
 			{
-				uint32 MeshID = Mesh->GetReferencedMesh();
+				PASSTHROUGH_ID MeshID = Mesh->PassthroughObject.GetId();
 
 				bool bRunImmediatlyIfPossible = IsInGameThread();
 				FString Morph = Mesh->GetReferencedMorph();

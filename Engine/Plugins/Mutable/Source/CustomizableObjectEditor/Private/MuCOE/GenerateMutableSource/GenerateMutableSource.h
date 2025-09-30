@@ -674,14 +674,14 @@ struct FMutableGraphGenerationContext
 	/** Data stored per-generated passthrough texture. */
 	struct FGeneratedReferencedTexture
 	{
-		uint32 ID;
+		UE::Mutable::Private::PASSTHROUGH_ID ID;
 		//UE::Mutable::Private::FImageDesc ImageDesc;
 	};
 
 	/** Data stored per-generated passthrough mesh. */
 	struct FGeneratedReferencedMesh
 	{
-		uint32 ID;
+		UE::Mutable::Private::PASSTHROUGH_ID ID;
 	};
 
 	struct FParamInfo
@@ -691,22 +691,10 @@ struct FMutableGraphGenerationContext
 
 		FParamInfo(const FString& InParamName, bool bInIsToggle) : ParamName(InParamName), bIsToggle(bInIsToggle) {}
 	};
-
-	// Cache of runtime pass-through meshes and their IDs used in the core to identify them.
-	// These meshes will remain as external references even in optimized models.
-	TMap<TSoftObjectPtr<UStreamableRenderAsset>, FGeneratedReferencedMesh> PassthroughMeshMap;
-
-	// Cache of runtime meshes and their IDs used in the core to identify them.
-	// These meshes will remain as external references even in optimized models.
-	TMap<FMutableSourceMeshData, FGeneratedReferencedMesh> RuntimeReferencedMeshMap;
-
+	
 	// Cache of runtime pass-through meshes and their IDs used in the core to identify them
 	// These meshes will become mutable meshes in the compiled model.
 	TMap<FMutableSourceMeshData, FGeneratedReferencedMesh> CompileTimeMeshMap;
-
-	// Cache of runtime pass-through images and their IDs used in the core to identify them.
-	// These textures will remain as external references even in optimized models.
-	TMap<TSoftObjectPtr<UTexture>, FGeneratedReferencedTexture> PassthroughTextureMap;
 
 	// Cache of runtime images and their IDs used in the core to identify them.
 	// These textures will remain as external references even in optimized models.
@@ -716,6 +704,8 @@ struct FMutableGraphGenerationContext
 	// These textures will become mutable images in the compiled model.
 	TMap<TSoftObjectPtr<UTexture2D>, FGeneratedReferencedTexture> CompileTimeTextureMap;
 
+	TMap<UE::Mutable::Private::PASSTHROUGH_ID, TSoftObjectPtr<UObject>> PassthroughObjects;
+	
 	// Mutable meshes already build for source UStaticMesh or USkeletalMesh.
 	struct FGeneratedMeshData
 	{
@@ -800,6 +790,8 @@ struct FMutableGraphGenerationContext
 	/** Get the reference skeletal mesh associated to the current mesh component being generated */
 	FMutableComponentInfo* GetCurrentComponentInfo();
 
+	UE::Mutable::Private::PASSTHROUGH_ID AddPassthroughObject(UObject& Object);
+	
 	UObject* LoadObject(const FSoftObjectPtr& SoftObject);
 	
 	template<typename T>
@@ -819,7 +811,6 @@ struct FMutableGraphGenerationContext
 	
 	TArray<FMutableRefSkeletalMeshData> ReferenceSkeletalMeshesData;
 	
-	TArray<UMaterialInterface*> ReferencedMaterials;
 	TArray<FName> ReferencedMaterialSlotNames;
 	TMap<FGeneratedImagePropertiesKey, FGeneratedImageProperties> ImageProperties;
 	TArray<const UCustomizableObjectNode*> NoNameNodeObjectArray;
@@ -911,7 +902,7 @@ struct FMutableGraphGenerationContext
 	TObjectPtr<UObject> RootVersionBridge;
 
 	/** Index of the Referenced Material being generated */
-	int32 CurrentReferencedMaterialIndex = -1;
+	TStrongObjectPtr<UMaterialInterface> CurrentReferencedMaterial;
 	
 	// This should be automatized (create a struct that each time that a Macro is stacked, it adds 1 to the count.
 	// it also substracts 1 each time we remove a Macro from the stack)

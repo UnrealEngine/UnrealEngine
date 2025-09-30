@@ -614,68 +614,92 @@ namespace UE::Mutable::Private
 
 		if (!linkedAddress && !bLinkedAndNull)
 		{
-			if (Type == EOpType::ME_CONSTANT)
+			switch (Type)
 			{
-				OP::MeshConstantArgs Args;
-				FMemory::Memzero(Args);
-
-				TSharedPtr<FMesh> MeshValue = StaticCastSharedPtr<const FMesh>(GetValue())->Clone();
-				check(MeshValue);
-
-				Args.Skeleton = -1;
-				if (TSharedPtr<const FSkeleton> MeshSkeleton = MeshValue->GetSkeleton())
+			case EOpType::ME_CONSTANT:
 				{
-					Args.Skeleton = Program.AddConstant(MeshSkeleton);
-					MeshValue->SetSkeleton(nullptr);
+					OP::MeshConstantArgs Args;
+					FMemory::Memzero(Args);
+
+					TSharedPtr<FMesh> MeshValue = StaticCastSharedPtr<const FMesh>(GetValue())->Clone();
+					check(MeshValue);
+
+					Args.Skeleton = -1;
+					if (TSharedPtr<const FSkeleton> MeshSkeleton = MeshValue->GetSkeleton())
+					{
+						Args.Skeleton = Program.AddConstant(MeshSkeleton);
+						MeshValue->SetSkeleton(nullptr);
+					}
+
+					check(!MeshValue->PassthroughObject);
+					
+					Args.Value = AddConstantMesh(Program, MeshValue, *Options);
+					int32 DataDescIndex = Options->AdditionalData.SourceMeshPerConstant.Add(SourceDataDescriptor);
+					check(DataDescIndex == Args.Value);
+
+					linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
+					Program.OpAddress.Add((uint32)Program.ByteCode.Num());
+					AppendCode(Program.ByteCode, Type);
+					AppendCode(Program.ByteCode, Args);
+
+					break;
 				}
 
-				Args.Value = AddConstantMesh(Program, MeshValue, *Options);
-				int32 DataDescIndex = Options->AdditionalData.SourceMeshPerConstant.Add(SourceDataDescriptor);
-				check(DataDescIndex == Args.Value);
-
-				linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
-				Program.OpAddress.Add((uint32)Program.ByteCode.Num());
-				AppendCode(Program.ByteCode, Type);
-				AppendCode(Program.ByteCode, Args);
-			}
-			else
-			{
-				OP::ResourceConstantArgs Args;
-				FMemory::Memzero(Args);
-
-				bool bValidData = true;
-
-				switch (Type)
+			case EOpType::IM_CONSTANT:
 				{
-				case EOpType::IM_CONSTANT:
-				{
+					OP::ResourceConstantArgs Args;
+					FMemory::Memzero(Args);
+					
 					TSharedPtr<const FImage> pTyped = StaticCastSharedPtr<const FImage>(GetValue());
 					check(pTyped);
 
 					if (pTyped->GetSizeX() * pTyped->GetSizeY() == 0)
 					{
 						// It's an empty or degenerated image, return a null operation.
-						bValidData = false;
+						// Null op
+						linkedAddress = 0;
+						bLinkedAndNull = true;
 					}
 					else
 					{
-						Args.value = AddConstantImage( Program, pTyped, *Options);
+						check(!pTyped->PassthroughObject);
 
+						Args.value = AddConstantImage( Program, pTyped, *Options);
+						
 						int32 DataDescIndex = Options->AdditionalData.SourceImagePerConstant.Add(SourceDataDescriptor);
 						check(DataDescIndex == Args.value);
+						
+						linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
+						Program.OpAddress.Add((uint32)Program.ByteCode.Num());
+						AppendCode(Program.ByteCode, Type);
+						AppendCode(Program.ByteCode, Args);
 					}
 
 					break;
 				}
-				case EOpType::LA_CONSTANT:
+				
+			case EOpType::LA_CONSTANT:
 				{
+					OP::ResourceConstantArgs Args;
+					FMemory::Memzero(Args);
+					
 					TSharedPtr<const FLayout> pTyped = StaticCastSharedPtr<const FLayout>(GetValue());
 					check(pTyped);
 					Args.value = Program.AddConstant(pTyped);
+
+					linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
+					Program.OpAddress.Add((uint32)Program.ByteCode.Num());
+					AppendCode(Program.ByteCode, Type);
+					AppendCode(Program.ByteCode, Args);
+					
 					break;
 				}
-				case EOpType::MI_CONSTANT:
+
+			case EOpType::MI_CONSTANT:
 				{
+					OP::MaterialConstantArgs Args;
+					FMemory::Memzero(Args);
+
 					TSharedPtr<FMaterial> MaterialValue = StaticCastSharedPtr<const FMaterial>(GetValue())->Clone();
 					check(MaterialValue);
 
@@ -688,29 +712,22 @@ namespace UE::Mutable::Private
 						MaterialValue->ImageParameters.Add(FName(ImageOperation.Key), NewImage);
 					}
 
-					Args.value = Program.AddConstant(MaterialValue);
+					Args.ID = MaterialValue->PassthroughObject.GetId();
+					MaterialValue->PassthroughObject = {}; // Not serialized but compared. Set to invalid to avoid duplicating it.
 					
-					break;
-				}
-				default:
-					check(false);
-				}
-
-				if (bValidData)
-				{
+					Args.Value = Program.AddConstant(MaterialValue);
+					
 					linkedAddress = (OP::ADDRESS)Program.OpAddress.Num();
 					Program.OpAddress.Add((uint32)Program.ByteCode.Num());
 					AppendCode(Program.ByteCode, Type);
 					AppendCode(Program.ByteCode, Args);
+					
+					break;
 				}
-				else
-				{
-					// Null op
-					linkedAddress = 0;
-					bLinkedAndNull = true;
-				}
+			default:
+				unimplemented();
 			}
-
+			
 			// Clear stored value to reduce memory usage.
 			LoadedValue = nullptr;
 			Proxy = nullptr;
