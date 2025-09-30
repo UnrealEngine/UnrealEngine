@@ -1324,7 +1324,9 @@ void FIOSPlatformMisc::ShareURL(const FString& URL, const FText& Description, in
 {
 	NSString* SharedString = [NSString stringWithFString:Description.ToString()];
 	NSURL* SharedURL = [NSURL URLWithString:[NSString stringWithFString:URL]];
-	CGRect PopoverLocation = CGRectMake(LocationHintX, LocationHintY, 1, 1);
+    
+    float ScaleFactor = (float)[IOSAppDelegate GetDelegate].IOSView.contentScaleFactor;
+    __block CGRect PopoverLocation = CGRectMake(LocationHintX/ScaleFactor, LocationHintY/ScaleFactor, 10, 10);
 
 	dispatch_async(dispatch_get_main_queue(),^ {
 		NSArray* ObjectsToShare = @[SharedString, SharedURL];
