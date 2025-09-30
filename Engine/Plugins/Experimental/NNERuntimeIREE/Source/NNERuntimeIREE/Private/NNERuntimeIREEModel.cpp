@@ -1479,30 +1479,39 @@ namespace UE::NNERuntimeIREE
 
 					if (iree_status_is_ok(Status))
 					{
-						for (int i = 0; i < InOutputBindings.Num(); i++)
+						for (int32 i = 0; i < InOutputBindings.Num(); i++)
 						{
-							iree_hal_buffer_view_t* IREEBufferView = NULL;
-
-							if (iree_status_is_ok(Status))
-							{
-								Status = iree_runtime_call_outputs_pop_front_buffer_view(&Call, &IREEBufferView);
-							}
-							
+							iree_hal_buffer_view_t* IREEBufferView = nullptr;
+							Status = iree_runtime_call_outputs_pop_front_buffer_view(&Call, &IREEBufferView);
 							if (!iree_status_is_ok(Status))
 							{
 								break;
 							}
 
+							if (!InOutputBindings[i].Buffer)
+							{
+								iree_hal_buffer_view_release(IREEBufferView);
+								continue;
+							}
+
 							iree_hal_buffer_t* IREEBuffer = iree_hal_buffer_view_buffer(IREEBufferView);
-							iree_device_size_t Offset = iree_hal_buffer_byte_offset(IREEBuffer);
-							iree_device_size_t Length = iree_hal_buffer_byte_length(IREEBuffer);
+							if (!IREEBuffer)
+							{
+								Status = iree_make_status(IREE_STATUS_UNKNOWN, "Failed to get the result buffer");
+								iree_hal_buffer_view_release(IREEBufferView);
+								break;
+							}
 
-							iree_hal_buffer_t* IREEAllocatingBuffer = iree_hal_buffer_allocated_buffer(IREEBuffer); //??
+							const uint64 Length = (uint64)iree_hal_buffer_view_byte_length(IREEBufferView);
+							const uint64 Offset = (uint64)iree_hal_buffer_byte_offset(IREEBuffer);
 
-							FRDGBufferRef RDGBuffer = IREE::HAL::RDG::BufferRDGBuffer(IREEAllocatingBuffer, &GraphBuilder);
+							FRDGBufferRef RDGBuffer = IREE::HAL::RDG::BufferRDGBuffer(IREEBuffer, &GraphBuilder);
+							check(Length <= RDGBuffer->Desc.GetSize() - Offset);
 
-							check(InOutputBindings[i].Buffer);
-							AddCopyBufferPass(GraphBuilder, InOutputBindings[i].Buffer, 0, RDGBuffer, Offset, Length);
+							if (Length <= (uint64)InOutputBindings[i].Buffer->Desc.GetSize())
+							{
+								AddCopyBufferPass(GraphBuilder, InOutputBindings[i].Buffer, 0, RDGBuffer, Offset, Length);
+							}
 
 							iree_hal_buffer_view_release(IREEBufferView);
 						}

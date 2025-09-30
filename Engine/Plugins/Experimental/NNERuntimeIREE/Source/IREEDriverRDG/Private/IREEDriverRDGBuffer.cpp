@@ -77,25 +77,37 @@ public:
 		return Cast(BaseBuffer)->RDGBuffer != FRDGBufferRef{};
 	}
 
-	static const TRefCountPtr<FRDGPooledBuffer>& GetPooledBuffer(iree_hal_buffer_t* BaseBuffer)
+	static FRDGPooledBuffer* GetPooledBuffer(iree_hal_buffer_t* BaseBuffer)
 	{
-		return Cast(BaseBuffer)->PooledBuffer;
+		if (!BaseBuffer)
+		{
+			return nullptr;
+		}
+
+		iree_hal_buffer_t* AllocatedBuffer = iree_hal_buffer_allocated_buffer(BaseBuffer);
+
+		return Cast(AllocatedBuffer)->PooledBuffer.GetReference();
 	}
 
 	static FRDGBufferRef GetRDGBuffer(iree_hal_buffer_t* BaseBuffer, FRDGBuilder* GraphBuilder)
 	{
 		check(GraphBuilder);
 
-		FBuffer* Buffer = Cast(BaseBuffer);
+		if (!BaseBuffer)
+		{
+			return FRDGBufferRef{};
+		}
 
+		iree_hal_buffer_t* AllocatedBuffer = iree_hal_buffer_allocated_buffer(BaseBuffer);
+
+		FBuffer* Buffer = Cast(AllocatedBuffer);
 		if (Buffer->RDGBuffer)
 		{
 			check(Buffer->GraphBuilder == GraphBuilder);
 			return Buffer->RDGBuffer;
 		}
-		{
-			return GraphBuilder->RegisterExternalBuffer(Buffer->PooledBuffer);
-		}
+		
+		return GraphBuilder->RegisterExternalBuffer(Buffer->PooledBuffer);
 	}
 
 private:
@@ -221,7 +233,7 @@ bool BufferIsTransient(iree_hal_buffer_t* Buffer)
 	return Private::FBuffer::IsTransient(Buffer);
 }
 
-const TRefCountPtr<FRDGPooledBuffer>& BufferPooledBufferHandle(iree_hal_buffer_t* Buffer)
+FRDGPooledBuffer* BufferPooledBufferHandle(iree_hal_buffer_t* Buffer)
 {
 	return Private::FBuffer::GetPooledBuffer(Buffer);
 }
