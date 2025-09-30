@@ -56,7 +56,7 @@ namespace UE::RemoteObject::Handle
 
 		bool IsValid() const
 		{
-			return PhysicsServerId.IsValid() && PhysicsLocalIslandId != INDEX_NONE;
+			return PhysicsServerId.IsValid() && PhysicsLocalIslandId != 0;
 		}
 
 		bool operator<(const FPhysicsIslandId& Other) const
@@ -233,6 +233,8 @@ namespace UE::RemoteObject::Handle
 	* Get PhysicsIslandId of the input object
 	*/
 	COREUOBJECT_API FPhysicsIslandId GetPhysicsIslandId(const UObject* Object);
+
+	COREUOBJECT_API FPhysicsIslandId GetPhysicsIslandId(const FRemoteObjectId ObjectId);
 
 	COREUOBJECT_API void ChangePhysicsIslandId(const UObject* Object, FPhysicsIslandId NewPhysicsIslandId);
 

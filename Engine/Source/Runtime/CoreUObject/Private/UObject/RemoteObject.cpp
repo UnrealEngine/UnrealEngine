@@ -650,20 +650,30 @@ void ChangeOwnerServerId(const UObject* Object, FRemoteServerId NewOwnerServerId
 #endif
 }
 
-FPhysicsIslandId GetPhysicsIslandId(const UObject* Object)
+FPhysicsIslandId GetPhysicsIslandId(const FRemoteObjectId ObjectId)
 {
 	using namespace UE::CoreUObject::Private;
 	using namespace UE::RemoteObject::Private;
-
 	FPhysicsIslandId Result;
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	UE::RemoteObject::Handle::FRemoteObjectStub* RemoteStub = FindRemoteObjectStub(FObjectHandleUtils::GetRemoteId(Object));
+	UE::RemoteObject::Handle::FRemoteObjectStub* RemoteStub = FindRemoteObjectStub(ObjectId);
 	if (RemoteStub)
 	{
 		Result = RemoteStub->PhysicsIslandId;
 	}
 #endif
 	return Result;
+}
+
+
+FPhysicsIslandId GetPhysicsIslandId(const UObject* Object)
+{
+	using namespace UE::CoreUObject::Private;
+	using namespace UE::RemoteObject::Private;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	return GetPhysicsIslandId(FObjectHandleUtils::GetRemoteId(Object));
+#endif
+	return FPhysicsIslandId();
 }
 
 void ChangePhysicsIslandId(const UObject* Object, FPhysicsIslandId NewPhysicsIslandId)

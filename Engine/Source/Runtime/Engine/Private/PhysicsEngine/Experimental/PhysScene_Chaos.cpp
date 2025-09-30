@@ -863,6 +863,31 @@ Chaos::FSerializedDataBufferPtr FPhysScene_Chaos::PopPendingSerializedStateForOb
 	return MoveTemp(FoundStateRef);
 }
 
+bool FPhysScene_Chaos::IsComponentMigrated(UPrimitiveComponent* PrimComp) const
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	return MigratedPrimitiveComponentOwnerIds.Contains(TObjectPtr<AActor>(PrimComp->GetOwner()).GetRemoteId());
+#else
+	return false;
+#endif
+}
+
+void FPhysScene_Chaos::ResetComponentOwnerMigratedSet()
+{
+	MigratedPrimitiveComponentOwnerIds.Reset();
+}
+
+void FPhysScene_Chaos::AddToComponentOwnerMigratedSet(const FRemoteObjectId CompOwnerId)
+{
+	MigratedPrimitiveComponentOwnerIds.Add(CompOwnerId);
+}
+
+void FPhysScene_Chaos::RemoveFromComponentOwnerMigratedSet(const FRemoteObjectId CompOwnerId)
+{
+	MigratedPrimitiveComponentOwnerIds.Remove(CompOwnerId);
+}
+
+
 IPhysicsReplication* FPhysScene_Chaos::GetPhysicsReplication()
 {
 	return PhysicsReplication.Get();

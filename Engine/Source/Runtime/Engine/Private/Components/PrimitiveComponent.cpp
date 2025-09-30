@@ -1384,6 +1384,14 @@ void UPrimitiveComponent::MigratePhysicsState(FArchive& Ar)
 			Chaos::FSerializedDataBuffer EmptyPhysicsState;
 			Ar << EmptyPhysicsState;
 		}
+
+		if (ObjMigrationSendType == EObjectMigrationSendType::ReassignOwnership)
+		{
+			if (FPhysScene* PhysicsScene = FPhysicsInterface::GetCurrentSceneForComponent(this))
+			{
+				PhysicsScene->RemoveFromComponentOwnerMigratedSet(TObjectPtr<AActor>(GetOwner()).GetRemoteId());
+			}
+		}
 	}
 }
 
@@ -1448,6 +1456,14 @@ void UPrimitiveComponent::PostMigrate(const struct FUObjectMigrationContext& Mig
 				{
 					UE_LOG(LogPrimitiveComponent, Error, TEXT("[%hs] Received a loaned object that destroyed our physics state, but we still have pending data to process. This should not happen..."), __func__);
 				}
+			}
+		}
+
+		if (RecvType == EObjectMigrationRecvType::AssignedOwnership)
+		{
+			if (FPhysScene* PhysicsScene = FPhysicsInterface::GetCurrentSceneForComponent(this))
+			{
+				PhysicsScene->AddToComponentOwnerMigratedSet(TObjectPtr<AActor>(GetOwner()).GetRemoteId());
 			}
 		}
 

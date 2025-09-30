@@ -5,6 +5,7 @@
 #include "UObject/ObjectMacros.h"
 #include "Engine/EngineTypes.h"
 #include "Components/SceneComponent.h"
+#include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "PhysicsConstraintComponent.generated.h"
 
@@ -93,10 +94,18 @@ public:
 	ENGINE_API virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) override;
 	ENGINE_API void ApplyMigratedPhysicsState(Chaos::FSerializedDataBufferPtr MigratedStateData = nullptr);
 	ENGINE_API bool HasValidPhysicsState() const;
+	ENGINE_API void GetConstrainedBodyIds(TPair<FRemoteServerId, FRemoteServerId>& OwnerServerIds, TPair<FRemoteObjectId, FRemoteObjectId>& ObjectIds) const;
+	ENGINE_API bool AreConstrainedComponentsInSameActor() const;
+	ENGINE_API void AddReInitDelegatesToComponents();
+	ENGINE_API void InitComponentConstraintWithoutUpdatingFrames();
+	ENGINE_API void CheckAndUpdateConstraintPT();
+	ENGINE_API bool GetIsBrokenLocal() const { return bIsBrokenLocal; };
 #endif
 
 	UFUNCTION()
 	ENGINE_API void ReInitConstraintAndApplyPhysicsState(UPrimitiveComponent* ChangedComponent, EComponentPhysicsStateChange StateChange);
+
+	ENGINE_API void ReInitConstraintAndApplyPhysicsState(FPhysScene* PhysScene, float DeltaTime);
 
 	//~ Begin SceneComponent Interface
 #if WITH_EDITOR
@@ -439,7 +448,11 @@ private:
 	
 	ENGINE_API bool CanSendMigratedPhysicsState(const struct FUObjectMigrationContext* MigrationContext, EObjectMigrationSendType ObjMigrationSendType) const;
 
-	void CheckAndUnbindPhysicsStateDelegates();
+	void CheckAndUnbindPhysicsStateDelegates(bool bCheckIfBound = true);
+
+	void UnBindPreTickDelegate();
+
+	FDelegateHandle PreTickDelegateHandle;
 #endif
 };
 

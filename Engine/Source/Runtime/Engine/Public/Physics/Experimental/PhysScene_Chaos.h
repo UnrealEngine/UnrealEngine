@@ -172,6 +172,11 @@ public:
 	void PushPendingSerializedStateForObject(UObject* InComponent, Chaos::FSerializedDataBufferPtr&& InState);
 	Chaos::FSerializedDataBufferPtr PopPendingSerializedStateForObject(UObject* InComponent);
 
+	bool IsComponentMigrated(UPrimitiveComponent* PrimComp) const;
+	void ResetComponentOwnerMigratedSet();
+	void AddToComponentOwnerMigratedSet(const FRemoteObjectId CompOwnerId);
+	void RemoveFromComponentOwnerMigratedSet(const FRemoteObjectId CompOwnerId);
+
 	ENGINE_API IPhysicsReplication* GetPhysicsReplication();
 
 	ENGINE_API IPhysicsReplication* CreatePhysicsReplication();
@@ -357,6 +362,8 @@ public:
 private:
 	
 	TMap<UObject*, Chaos::FSerializedDataBufferPtr> PendingMigratedPhysicsStateByComponent;
+
+	TSet<FRemoteObjectId> MigratedPrimitiveComponentOwnerIds;
 
 	TUniquePtr<FPhysicsReplicationCache> PhysicsReplicationCache;
 
