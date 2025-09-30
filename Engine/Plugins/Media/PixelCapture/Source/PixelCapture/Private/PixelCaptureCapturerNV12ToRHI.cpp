@@ -65,7 +65,8 @@ IPixelCaptureOutputFrame* FPixelCaptureCapturerNV12ToRHI::CreateOutputBuffer(int
 		TextureDesc.AddFlags(ETextureCreateFlags::Shared);
 	}
 
-	return new FPixelCaptureOutputFrameRHI(RHICreateTexture(TextureDesc), { InputWidth, InputHeight, EPixelFormat::PF_NV12 });
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+	return new FPixelCaptureOutputFrameRHI(RHICmdList.CreateTexture(TextureDesc), { InputWidth, InputHeight, EPixelFormat::PF_NV12 });
 }
 
 void FPixelCaptureCapturerNV12ToRHI::BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)
@@ -91,7 +92,7 @@ void FPixelCaptureCapturerNV12ToRHI::BeginProcess(const IPixelCaptureInputFrame&
 
 				// update our staging texture
 				FUpdateTextureRegion2D Region(0, 0, 0, 0, Self->Config.OutputResolution.X, Self->Config.OutputResolution.Y * 1.5);
-				GDynamicRHI->RHIUpdateTexture2D(RHICmdList, OutputTexture->GetFrameTexture(), 0, Region, Self->Config.OutputResolution.X, NV12Buffer->GetData());
+				RHICmdList.UpdateTexture2D(OutputTexture->GetFrameTexture(), 0, Region, Self->Config.OutputResolution.X, NV12Buffer->GetData());
 
 				UE::PixelCapture::MarkGPUWorkEnd(OutputTexture);
 

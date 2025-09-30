@@ -57,9 +57,9 @@ void FPixelCaptureCapturerRHIToI420Compute::Initialize(int32 InputWidth, int32 I
 			.SetInitialState(ERHIAccess::UAVCompute)
 			.DetermineInititialState();
 
-	TextureY = RHICreateTexture(TextureDescY);
-	TextureU = RHICreateTexture(TextureDescUV);
-	TextureV = RHICreateTexture(TextureDescUV);
+	TextureY = RHICmdList.CreateTexture(TextureDescY);
+	TextureU = RHICmdList.CreateTexture(TextureDescUV);
+	TextureV = RHICmdList.CreateTexture(TextureDescUV);
 
 	FRHITextureCreateDesc StagingDescY =
 		FRHITextureCreateDesc::Create2D(TEXT("YUV Output CPU Texture"), PlaneYDimensions.X, PlaneYDimensions.Y, EPixelFormat::PF_R8)
@@ -75,9 +75,9 @@ void FPixelCaptureCapturerRHIToI420Compute::Initialize(int32 InputWidth, int32 I
 			.SetInitialState(ERHIAccess::Unknown)
 			.DetermineInititialState();
 
-	StagingTextureY = RHICreateTexture(StagingDescY);
-	StagingTextureU = RHICreateTexture(StagingDescUV);
-	StagingTextureV = RHICreateTexture(StagingDescUV);
+	StagingTextureY = RHICmdList.CreateTexture(StagingDescY);
+	StagingTextureU = RHICmdList.CreateTexture(StagingDescUV);
+	StagingTextureV = RHICmdList.CreateTexture(StagingDescUV);
 
 	TextureYUAV = RHICmdList.CreateUnorderedAccessView(TextureY, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(TextureY));
 	TextureUUAV = RHICmdList.CreateUnorderedAccessView(TextureU, FRHIViewDesc::CreateTextureUAV().SetDimensionFromTexture(TextureU));

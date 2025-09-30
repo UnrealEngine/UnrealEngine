@@ -66,7 +66,8 @@ IPixelCaptureOutputFrame* FPixelCaptureCapturerI420ToRHI::CreateOutputBuffer(int
 		TextureDesc.AddFlags(ETextureCreateFlags::Shared);
 	}
 
-	return new FPixelCaptureOutputFrameRHI(RHICreateTexture(TextureDesc));
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+	return new FPixelCaptureOutputFrameRHI(RHICmdList.CreateTexture(TextureDesc));
 }
 
 void FPixelCaptureCapturerI420ToRHI::BeginProcess(const IPixelCaptureInputFrame& InputFrame, TSharedPtr<IPixelCaptureOutputFrame> OutputBuffer)

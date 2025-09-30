@@ -50,7 +50,8 @@ void FPixelCaptureCapturerRHIToI420CPU::Initialize(int32 InputWidth, int32 Input
 		TextureDesc.AddFlags(ETextureCreateFlags::Shared);
 	}
 
-	StagingTexture = RHICreateTexture(TextureDesc);
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+	StagingTexture = RHICmdList.CreateTexture(TextureDesc);
 
 	TextureReader = MakeShared<FRHIGPUTextureReadback>(TEXT("FPixelCaptureCapturerRHIToI420CPUReadback"));
 
@@ -135,6 +136,8 @@ void FPixelCaptureCapturerRHIToI420CPU::OnRHIStageComplete(TSharedPtr<IPixelCapt
 
 void FPixelCaptureCapturerRHIToI420CPU::Initialize(int32 InputWidth, int32 InputHeight)
 {
+	FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
+
 	FRHITextureCreateDesc StagingTextureDesc =
 		FRHITextureCreateDesc::Create2D(TEXT("FPixelCaptureCapturerRHIToI420CPU StagingTexture"), Config.OutputResolution.X, Config.OutputResolution.Y, EPixelFormat::PF_B8G8R8A8)
 			.SetClearValue(FClearValueBinding::None)
@@ -151,7 +154,7 @@ void FPixelCaptureCapturerRHIToI420CPU::Initialize(int32 InputWidth, int32 Input
 		StagingTextureDesc.AddFlags(ETextureCreateFlags::Shared);
 	}
 
-	StagingTexture = RHICreateTexture(StagingTextureDesc);
+	StagingTexture = RHICmdList.CreateTexture(StagingTextureDesc);
 
 	FRHITextureCreateDesc ReadbackTextureDesc = FRHITextureCreateDesc::Create2D(TEXT("FPixelCaptureCapturerRHIToI420CPU ReadbackTexture"), Config.OutputResolution.X, Config.OutputResolution.Y, EPixelFormat::PF_B8G8R8A8)
 													.SetClearValue(FClearValueBinding::None)
@@ -159,7 +162,7 @@ void FPixelCaptureCapturerRHIToI420CPU::Initialize(int32 InputWidth, int32 Input
 													.SetInitialState(ERHIAccess::CopyDest)
 													.DetermineInititialState();
 
-	ReadbackTexture = RHICreateTexture(ReadbackTextureDesc);
+	ReadbackTexture = RHICmdList.CreateTexture(ReadbackTextureDesc);
 
 	FPixelCaptureCapturer::Initialize(InputWidth, InputHeight);
 }
