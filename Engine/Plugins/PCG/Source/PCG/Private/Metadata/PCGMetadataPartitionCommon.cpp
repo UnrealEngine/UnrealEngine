@@ -531,7 +531,7 @@ namespace PCGMetadataPartitionCommon
 			else
 			{
 				UPCGParamData* NewData = FPCGContext::NewObject_AnyThread<UPCGParamData>(InOptionalContext);
-				NewData->Metadata->AddAttributes(OriginalMetadata);
+				PCGMetadataHelpers::InitializeMetadataWithDataDomainCopyAndElementsNoCopy(InData, NewData);
 				NewMetadata = NewData->Metadata;
 				PartitionedData.Add(NewData);
 			}
@@ -603,7 +603,7 @@ namespace PCGMetadataPartitionCommon
 				else
 				{
 					UPCGParamData* NewData = FPCGContext::NewObject_AnyThread<UPCGParamData>(InOptionalContext);
-					NewData->Metadata->AddAttributes(OriginalMetadata);
+					PCGMetadataHelpers::InitializeMetadataWithDataDomainCopyAndElementsNoCopy(InData, NewData);
 					OutputData = NewData;
 					OutMetadata = NewData->Metadata;
 				}
