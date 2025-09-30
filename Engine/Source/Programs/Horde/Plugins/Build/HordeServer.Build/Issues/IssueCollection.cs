@@ -115,6 +115,16 @@ namespace HordeServer.Issues
 			[BsonIgnoreIfDefault, BsonDefaultValue(false)]
 			public bool FixSystemic { get; set; }
 
+			[BsonIgnore]
+			public CommitId? RootCommitId 
+			{
+				get => (RootCommitName != null) ? new CommitId(RootCommitName) : null;
+				set => RootCommitName = value?.Name;
+			}
+
+			[BsonElement("RootCommit"), BsonIgnoreIfNull]
+			public string? RootCommitName { get; set; }
+
 			public List<IssueStreamDocument> Streams { get; set; } = new List<IssueStreamDocument>();
 
 			[BsonElement("Suspects"), BsonIgnoreIfNull]
@@ -909,6 +919,17 @@ namespace HordeServer.Issues
 					issueLogger.LogInformation("Issue was marked as not fixed as a systemic issue");
 				}
 			}
+			if (newIssue.RootCommitId != oldIssue.RootCommitId)
+			{
+				if (newIssue.RootCommitId == null)
+				{
+					issueLogger.LogInformation("Root commit for issue was cleared");
+				}
+				else
+				{
+					issueLogger.LogInformation("{Commit} marked as root commit for Issue", newIssue.RootCommitId);
+				}
+			}
 			if (newIssue.ResolvedById != oldIssue.ResolvedById)
 			{
 				if (newIssue.ResolvedById == null)
@@ -1326,6 +1347,17 @@ namespace HordeServer.Issues
 				else
 				{
 					updates.Add(Builders<IssueDocument>.Update.Unset(x => x.FixCommitName).Unset(x => x.FixChange).Unset(x => x.FixSystemic));
+				}
+			}
+			if (options.RootCommitId != null)
+			{
+				if (String.IsNullOrEmpty(options.RootCommitId.Name))
+				{
+					updates.Add(Builders<IssueDocument>.Update.Unset(x => x.RootCommitName));
+				}
+				else
+				{
+					updates.Add(Builders<IssueDocument>.Update.Set(x => x.RootCommitName, options.RootCommitId.Name));
 				}
 			}
 			if (options.ResolvedById != null)

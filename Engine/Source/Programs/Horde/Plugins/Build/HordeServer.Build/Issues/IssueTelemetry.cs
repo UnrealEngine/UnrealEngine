@@ -14,7 +14,7 @@ namespace HordeServer.Issues
 	/// Record used for Issue telemetry. Models a <see cref="IIssue"/>.
 	/// </summary>
 	/// <remarks>Modifications to this record's structure should be versioned appropriately through <see cref="SchemaVersion"/> via <see cref="CurrentSchemaVersion"/>, and call sites should continue to publish in a backwards compatible manner.</remarks>
-	public record IssueTelemetry(string EventName, int SchemaVersion, int Id, DateTime? AcknowledgedAt, DateTime CreatedAt, UserId? OwnerId, string? ExternalIssueKey, CommitId? FixChange, bool FixedSystemic, DateTime LastSeenAt, DateTime? NominatedAt, UserId? NominatedById, DateTime? ResolvedAt, UserId? ResolvedById, IssueSeverity Severity, string Summary, DateTime? VerifiedAt)
+	public record IssueTelemetry(string EventName, int SchemaVersion, int Id, DateTime? AcknowledgedAt, DateTime CreatedAt, UserId? OwnerId, string? ExternalIssueKey, CommitId? FixChange, bool FixedSystemic, CommitId? RootChange, DateTime LastSeenAt, DateTime? NominatedAt, UserId? NominatedById, DateTime? ResolvedAt, UserId? ResolvedById, IssueSeverity Severity, string Summary, DateTime? VerifiedAt)
 	{
 		/// <summary>
 		/// Default event name for the IssueTelemetry.
@@ -40,6 +40,7 @@ namespace HordeServer.Issues
 					issue.ExternalIssueKey,
 					issue.FixCommitId,
 					issue.FixSystemic,
+					issue.RootCommitId,
 					issue.LastSeenAt,
 					issue.NominatedAt,
 					issue.NominatedById,

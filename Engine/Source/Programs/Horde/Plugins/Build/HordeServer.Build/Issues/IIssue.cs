@@ -109,6 +109,11 @@ namespace HordeServer.Issues
 		public CommitId? FixCommitId { get; }
 
 		/// <summary>
+		/// Root commit for this issue
+		/// </summary>
+		public CommitId? RootCommitId { get; }
+
+		/// <summary>
 		/// Whether the issue is marked fixed as systemic
 		/// </summary>
 		public bool FixSystemic { get; }

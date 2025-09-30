@@ -399,6 +399,16 @@ namespace EpicGames.Horde.Issues
 		bool? _fixSystemic;
 
 		/// <summary>
+		/// Commit that introduced this issue
+		/// </summary>
+		public CommitId? RootCommitId
+		{
+			get => _rootCommitId;
+			set => _rootCommitId = value;
+		}
+		CommitId? _rootCommitId;
+
+		/// <summary>
 		/// Time at which the issue was resolved
 		/// </summary>
 		public DateTime? ResolvedAt { get; set; }
@@ -626,6 +636,16 @@ namespace EpicGames.Horde.Issues
 		bool? _fixSystemic;
 
 		/// <summary>
+		/// Changelist that introduced this issue
+		/// </summary>
+		public CommitId? RootCommitId
+		{
+			get => _rootCommitId;
+			set => _rootCommitId = value;
+		}
+		CommitId? _rootCommitId;
+
+		/// <summary>
 		/// Time at which the issue was resolved
 		/// </summary>
 		public DateTime? ResolvedAt { get; set; }
@@ -732,7 +752,7 @@ namespace EpicGames.Horde.Issues
 		/// </summary>
 		public CommitId? FixCommitId
 		{
-			get => _fixCommitId ?? ((_fixChange < 0)? null : (_fixChange == 0)? CommitId.Empty : CommitId.FromPerforceChange(_fixChange));
+			get => _fixCommitId ?? ((_fixChange < 0) ? null : (_fixChange == 0) ? CommitId.Empty : CommitId.FromPerforceChange(_fixChange));
 			set => _fixCommitId = value;
 		}
 		CommitId? _fixCommitId;
@@ -746,6 +766,16 @@ namespace EpicGames.Horde.Issues
 			set => _fixSystemic = value;
 		}
 		bool? _fixSystemic;
+
+		/// <summary>
+		/// The change at which the issue is claimed to have been introduced.
+		/// </summary>
+		public CommitId? RootCommitId
+		{
+			get => _rootCommitId == null ? null : String.IsNullOrWhiteSpace(_rootCommitId.Name) ? CommitId.Empty : _rootCommitId;
+			set => _rootCommitId = value;
+		}
+		CommitId? _rootCommitId;
 
 		/// <summary>
 		/// Whether the issue should be marked as resolved
