@@ -238,7 +238,7 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 
 		int32 RewindFrame = INDEX_NONE;
 		DataType& ReceiveData = NetNewData.GetAndLoadEarliestData();
-		
+
 		for (int32 Itr = 0; Itr < NetNewData.GetHistorySize(); Itr++)
 		{
 			DataType* NextReceiveData = NetNewData.GetAndLoadNextIncrementalData();
@@ -284,7 +284,7 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 				break;
 			}
 		}
-		
+
 		return RewindFrame;
 	}
 
@@ -319,7 +319,7 @@ struct TNetRewindHistory : public Chaos::TDataRewindHistory<DataType>
 				}
 
 				// Mark the already cached data as received so that we don't perform this merge again when receiving redundant inputs / states
-				Data.bReceivedData = true; 
+				Data.bReceivedData = true;
 				return false;
 			}
 			else
@@ -806,7 +806,12 @@ struct FNetworkPhysicsPayload
 	UE_DEPRECATED(5.7, "Temporary virtual function for backwards compatibility with FNetworkPhysicsData. Use the InterpolateData function that passes the LerpAlpha instead")
 	virtual void DoInterpolateData(const FNetworkPhysicsPayload& MinData, const FNetworkPhysicsPayload& MaxData)
 	{
-		const float LerpAlpha = static_cast<float>(LocalFrame - MinData.LocalFrame) / static_cast<float>(MaxData.LocalFrame - MinData.LocalFrame);
+		float LerpAlpha = 0.5f;
+		if (MaxData.LocalFrame != MinData.LocalFrame)
+		{
+			LerpAlpha = static_cast<float>(LocalFrame - MinData.LocalFrame) / static_cast<float>(MaxData.LocalFrame - MinData.LocalFrame);
+			LerpAlpha = FMath::Clamp(LerpAlpha, 0.0f, 1.0f);
+		}
 		InterpolateData(MinData, MaxData, LerpAlpha);
 	}
 };
@@ -1121,16 +1126,19 @@ struct FNetworkPhysicsDataHelper
 
 	/** Copy data from the networked data collection to the rewind history */
 	virtual void CopyData(const FNetworkPhysicsDataCollection& From, Chaos::FBaseRewindHistory* To) = 0;
-	
+
 	/** Copy data from the rewind history to the networked data collection */
 	virtual void CopyData(const Chaos::FBaseRewindHistory* From, FNetworkPhysicsDataCollection& To) = 0;
-	
+
 	/** Copy data from the rewind history to the networked data collection and only copy data that is newer than the already existing data in the data collection */
 	virtual void CopyIncrementalData(const Chaos::FBaseRewindHistory* From, FNetworkPhysicsDataCollection& To) = 0;
-	
+
 	/** Copy data from the rewind history to the networked data collection and only copy data that has been altered since it was created (i.e. the client created an input that the server later altered) */
 	virtual bool CopyAlteredData(const Chaos::FBaseRewindHistory* From, FNetworkPhysicsDataCollection& To) = 0;
-	
+
+	/** Copy data from the networked data collection to the rewind history and store the data ordered instead of circular and grow the history to fit all unique data */
+	virtual void CopyDataGrowingOrdered(const FNetworkPhysicsDataCollection& From, Chaos::FBaseRewindHistory* To) = 0;
+
 	/** Call the ValidateData callback on the external implementation interface for data in the provided rewind history */
 	virtual void ValidateData(Chaos::FBaseRewindHistory* History, INetworkPhysicsInputState_External& Interface) = 0;
 
@@ -1235,6 +1243,17 @@ struct TNetworkPhysicsDataHelper : FNetworkPhysicsDataHelper
 		}
 
 		return bHasCopiedData;
+	}
+
+	/** Copy data from the networked data collection to the rewind history and store the data ordered instead of circular and grow the history to fit all unique data */
+	void CopyDataGrowingOrdered(const FNetworkPhysicsDataCollection& From, Chaos::FBaseRewindHistory* To) override
+	{
+		Chaos::TDataRewindHistory<DataType>* NetHistory = static_cast<Chaos::TDataRewindHistory<DataType>*>(To);
+
+		for (const TInstancedStruct<FNetworkPhysicsPayload>& DataInstance : From.DataArray)
+		{
+			NetHistory->RecordDataGrowingOrdered(&DataInstance.Get<DataType>());
+		}
 	}
 
 	/** Call the ValidateData callback on the external implementation interface for data in the provided rewind history */
@@ -1818,10 +1837,12 @@ struct FAsyncNetworkPhysicsComponentInput : public Chaos::FSimCallbackInput
 
 		if (InputData)
 		{
+			InputData->ResizeDataHistory(0, EAllowShrinking::No);
 			InputData->ResetFast();
 		}
 		if (StateData)
 		{
+			StateData->ResizeDataHistory(0, EAllowShrinking::No);
 			StateData->ResetFast();
 		}
 

@@ -1143,9 +1143,7 @@ void UNetworkPhysicsComponent::OnRep_SetReplicatedStates()
 			AsyncInput->StateData = StateHelper->CreateUniqueRewindHistory(ReplicatedStates.History->GetHistorySize());
 		}
 
-		AsyncInput->StateData->ResetFast();
-		AsyncInput->StateData->ResizeDataHistory(ReplicatedStates.History->GetHistorySize(), EAllowShrinking::No);
-		ReplicatedStates.History->CopyAllData(*AsyncInput->StateData.Get(), /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ true);
+		ReplicatedStates.History->CopyAllDataGrowingOrdered(*AsyncInput->StateData.Get());
 	}
 }
 
@@ -1172,9 +1170,7 @@ void UNetworkPhysicsComponent::OnRep_SetReplicatedInputs()
 			AsyncInput->InputData = InputHelper->CreateUniqueRewindHistory(ReplicatedInputs.History->GetHistorySize());
 		}
 
-		AsyncInput->InputData->ResetFast();
-		AsyncInput->InputData->ResizeDataHistory(ReplicatedInputs.History->GetHistorySize(), EAllowShrinking::No);
-		ReplicatedInputs.History->CopyAllData(*AsyncInput->InputData.Get(), /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ true);
+		ReplicatedInputs.History->CopyAllDataGrowingOrdered(*AsyncInput->InputData.Get());
 	}
 }
 
@@ -1201,9 +1197,7 @@ void UNetworkPhysicsComponent::OnRep_SetReplicatedRemoteInputs()
 			AsyncInput->InputData = InputHelper->CreateUniqueRewindHistory(ReplicatedRemoteInputs.History->GetHistorySize());
 		}
 
-		AsyncInput->InputData->ResetFast();
-		AsyncInput->InputData->ResizeDataHistory(ReplicatedRemoteInputs.History->GetHistorySize(), EAllowShrinking::No);
-		ReplicatedRemoteInputs.History->CopyAllData(*AsyncInput->InputData.Get(), /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ true);
+		ReplicatedRemoteInputs.History->CopyAllDataGrowingOrdered(*AsyncInput->InputData.Get());
 	}
 }
 
@@ -1234,9 +1228,7 @@ void UNetworkPhysicsComponent::ServerReceiveInputData_Implementation(const FNetw
 			ClientInputs.History->ValidateDataInHistory(ActorComponent.Get());
 		}
 
-		AsyncInput->InputData->ResizeDataHistory(ClientInputs.History->GetHistorySize(), EAllowShrinking::No);
-		AsyncInput->InputData->SetRecordDataIncremental(true); // Only record data that is newer than already cached data
-		ClientInputs.History->CopyAllData(*AsyncInput->InputData.Get(), /*bIncludeUnimportant*/ true, /*bIncludeImportant*/ true);
+		ClientInputs.History->CopyAllDataGrowingOrdered(*AsyncInput->InputData.Get());
 
 		// Send received inputs to remote clients
 		ReplicatedRemoteInputs.History->SetRecordDataIncremental(true); // Only record data that is newer than already cached data
@@ -1359,10 +1351,7 @@ void UNetworkPhysicsComponent::ServerReceiveInputCollection_Implementation(const
 			AsyncInput->InputData = InputHelper->CreateUniqueRewindHistory(ClientInputCollection.DataArray.Num());
 		}
 
-		AsyncInput->InputData->ResizeDataHistory(ClientInputCollection.DataArray.Num(), EAllowShrinking::No);
-		AsyncInput->InputData->SetRecordDataIncremental(true); // Only record data that is newer than already cached data
-
-		InputHelper->CopyData(ClientInputCollection, AsyncInput->InputData.Get());
+		InputHelper->CopyDataGrowingOrdered(ClientInputCollection, AsyncInput->InputData.Get());
 
 		// Validate Inputs
 		if (ImplementationInterface_External)
@@ -1396,10 +1385,7 @@ void UNetworkPhysicsComponent::OnRep_SetReplicatedInputCollection()
 			AsyncInput->InputData = InputHelper->CreateUniqueRewindHistory(ReplicatedInputCollection.DataArray.Num());
 		}
 
-		AsyncInput->InputData->ResetFast();
-		AsyncInput->InputData->ResizeDataHistory(ReplicatedInputCollection.DataArray.Num(), EAllowShrinking::No);
-
-		InputHelper->CopyData(ReplicatedInputCollection, AsyncInput->InputData.Get());
+		InputHelper->CopyDataGrowingOrdered(ReplicatedInputCollection, AsyncInput->InputData.Get());
 	}
 }
 
@@ -1422,10 +1408,7 @@ void UNetworkPhysicsComponent::OnRep_SetReplicatedRemoteInputCollection()
 			AsyncInput->InputData = InputHelper->CreateUniqueRewindHistory(ReplicatedRemoteInputCollection.DataArray.Num());
 		}
 
-		AsyncInput->InputData->ResetFast();
-		AsyncInput->InputData->ResizeDataHistory(ReplicatedRemoteInputCollection.DataArray.Num(), EAllowShrinking::No);
-
-		InputHelper->CopyData(ReplicatedRemoteInputCollection, AsyncInput->InputData.Get());
+		InputHelper->CopyDataGrowingOrdered(ReplicatedRemoteInputCollection, AsyncInput->InputData.Get());
 	}
 }
 
@@ -1448,10 +1431,7 @@ void UNetworkPhysicsComponent::OnRep_SetReplicatedStateCollection()
 			AsyncInput->StateData = StateHelper->CreateUniqueRewindHistory(ReplicatedStateCollection.DataArray.Num());
 		}
 
-		AsyncInput->StateData->ResetFast();
-		AsyncInput->StateData->ResizeDataHistory(ReplicatedStateCollection.DataArray.Num(), EAllowShrinking::No);
-
-		StateHelper->CopyData(ReplicatedStateCollection, AsyncInput->StateData.Get());
+		StateHelper->CopyDataGrowingOrdered(ReplicatedStateCollection, AsyncInput->StateData.Get());
 	}
 }
 
@@ -1834,7 +1814,7 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput(const int32 PhysicsStep)
 			{
 				bCompareStateToTriggerRewind = *AsyncInput->bCompareStateToTriggerRewind;
 			}
-			if (AsyncInput->bCompareStateToTriggerRewind.IsSet())
+			if (AsyncInput->bCompareStateToTriggerRewindIncludeSimProxies.IsSet())
 			{
 				bCompareStateToTriggerRewindIncludeSimProxies = *AsyncInput->bCompareStateToTriggerRewindIncludeSimProxies;
 			}
@@ -2306,11 +2286,14 @@ void FAsyncNetworkPhysicsComponent::OnPostProcessInputs_Internal(const int32 Phy
 #endif
 	}
 
-	// Marshal inputs and states from PT to GT for networking
-	FAsyncNetworkPhysicsComponentOutput& AsyncOutput = GetAsyncOutput_Internal();
-	SendInputData_Internal(AsyncOutput, PhysicsStep);
-	SendStateData_Internal(AsyncOutput, PhysicsStep);
-	FinalizeOutputData_Internal();
+	if (bIsSolverResim == false)
+	{
+		// Marshal inputs and states from PT to GT for networking
+		FAsyncNetworkPhysicsComponentOutput& AsyncOutput = GetAsyncOutput_Internal();
+		SendInputData_Internal(AsyncOutput, PhysicsStep);
+		SendStateData_Internal(AsyncOutput, PhysicsStep);
+		FinalizeOutputData_Internal();
+	}
 }
 
 void FAsyncNetworkPhysicsComponent::SendInputData_Internal(FAsyncNetworkPhysicsComponentOutput& AsyncOutput, const int32 PhysicsStep)
