@@ -5260,7 +5260,17 @@ USpecularProfile* UMaterialInstance::GetSpecularProfile_Internal(uint32 Index) c
 
 USpecularProfile* UMaterialInstance::GetSpecularProfileOverride_Internal() const
 {
-	return bOverrideSpecularProfile ? SpecularProfileOverride : nullptr;
+	// Recursively look for override among the ancestors
+	USpecularProfile* Out = nullptr;
+	if (bOverrideSpecularProfile && SpecularProfileOverride)
+	{
+		Out = SpecularProfileOverride;
+	}
+	else if (Parent)
+	{
+		Out = Parent->GetSpecularProfileOverride_Internal();
+	}
+	return Out;
 }
 
 bool UMaterialInstance::CastsRayTracedShadows() const
