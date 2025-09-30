@@ -13,6 +13,7 @@
 
 #define LOCTEXT_NAMESPACE "UE::UAF::Sets::SSetsSkeletonTree"
 
+// TODO: Move to UE::UAF::Editor
 namespace UE::UAF::Sets
 {
 	void SSetsSkeletonTree::Construct(const FArguments& InArgs)
@@ -166,7 +167,7 @@ namespace UE::UAF::Sets
 
 					TOptional<EItemDropZone> ReturnedDropZone;
 
-					const TSharedPtr<FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetDragDropOp>();
+					const TSharedPtr<Editor::FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<Editor::FSetDragDropOp>();
 					if (DragDropOp.IsValid())
 					{
 						ReturnedDropZone = EItemDropZone::OntoItem;
@@ -176,7 +177,7 @@ namespace UE::UAF::Sets
 				})
 			.OnAcceptDrop_Lambda([this](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TSharedPtr<FTreeItem> TargetTreeItem) -> FReply
 				{
-					const TSharedPtr<FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetDragDropOp>();
+					const TSharedPtr<Editor::FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<Editor::FSetDragDropOp>();
 					if (DragDropOp.IsValid())
 					{
 						TSharedPtr<FTreeItem> TargetSetTreeItem = StaticCastSharedPtr<FTreeItem>(TargetTreeItem);
@@ -184,8 +185,11 @@ namespace UE::UAF::Sets
 						const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
 						SetBinding->Modify();
 
-						const bool bSuccess = SetBinding->AddBoneToSet(TargetSetTreeItem->BoneName, DragDropOp->Item->Set.SetName);
+						// TODO: Use all dragged sets
+						check(!DragDropOp->GetDraggedSets().IsEmpty());
+						const bool bSuccess = SetBinding->AddBoneToSet(TargetSetTreeItem->BoneName, DragDropOp->GetDraggedSets()[0].SetName);
 						check(bSuccess);
+						
 						RepopulateTreeData();
 
 						return FReply::Handled();

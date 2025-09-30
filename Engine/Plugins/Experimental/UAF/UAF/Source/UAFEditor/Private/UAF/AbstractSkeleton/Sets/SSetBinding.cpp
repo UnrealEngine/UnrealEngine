@@ -6,7 +6,7 @@
 #include "Framework/Commands/UICommandList.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ScopedTransaction.h"
-#include "SetDragDrop.h"
+#include "UAF/AbstractSkeleton/Sets/SetDragDrop.h"
 #include "SkeletonTreeDragDrop.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetCollection.h"
@@ -14,6 +14,7 @@
 
 #define LOCTEXT_NAMESPACE "UE::UAF::Sets::SSetBinding"
 
+// TODO: Move to UE::UAF::Editor
 namespace UE::UAF::Sets
 {
 void SSetBinding::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSkeletonSetBinding> InSetBinding)
@@ -255,7 +256,7 @@ void SSetBinding::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstractSk
 				{
 					if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
 					{
-						const TSharedRef<FSetDragDropOp> DragDropOp = FSetDragDropOp::New(this);
+						const TSharedRef<Editor::FSetDragDropOp> DragDropOp = Editor::FSetDragDropOp::New({ Set });
 						return FReply::Handled().BeginDragDrop(DragDropOp);
 					}
 

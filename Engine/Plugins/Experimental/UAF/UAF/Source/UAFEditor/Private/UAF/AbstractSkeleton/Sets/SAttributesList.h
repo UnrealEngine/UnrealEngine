@@ -11,6 +11,7 @@
 
 class UAbstractSkeletonSetBinding;
 
+// TODO: Move to UE::UAF::Editor
 namespace UE::UAF::Sets
 {
 

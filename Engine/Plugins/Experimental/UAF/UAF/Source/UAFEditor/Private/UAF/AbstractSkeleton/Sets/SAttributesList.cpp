@@ -9,13 +9,14 @@
 #include "PersonaModule.h"
 #include "SPositiveActionButton.h"
 #include "ScopedTransaction.h"
-#include "SetDragDrop.h"
+#include "UAF/AbstractSkeleton/Sets/SetDragDrop.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "ToolMenus.h"
 #include "Widgets/Input/SSearchBox.h"
 
 #define LOCTEXT_NAMESPACE "UE::UAF::Sets::SAttributesList"
 
+// TODO: Move to UE::UAF::Editor
 using namespace UE::UAF::Sets;
 
 FName SAttributesList::FColumns::SetId = FName("Set");
@@ -214,7 +215,7 @@ TSharedRef<ITableRow> SAttributesList::ListView_OnGenerateRow(FListItemPtr Item,
 			{
 				TOptional<EItemDropZone> ReturnedDropZone;
 
-				const TSharedPtr<FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetDragDropOp>();
+				const TSharedPtr<Editor::FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<Editor::FSetDragDropOp>();
 				if (DragDropOp.IsValid())
 				{
 					ReturnedDropZone = EItemDropZone::OntoItem;
@@ -224,14 +225,18 @@ TSharedRef<ITableRow> SAttributesList::ListView_OnGenerateRow(FListItemPtr Item,
 			})
 		.OnAcceptDrop_Lambda([this](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, FListItemPtr TargetTreeItem) -> FReply
 			{
-				const TSharedPtr<FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<FSetDragDropOp>();
+				const TSharedPtr<Editor::FSetDragDropOp> DragDropOp = DragDropEvent.GetOperationAs<Editor::FSetDragDropOp>();
 
 				if (DragDropOp.IsValid())
 				{
 					const FScopedTransaction Transaction(LOCTEXT("AddAttributeToSet", "Add Attribute to Set"));
 					SetBinding->Modify();
 
-					SetBinding->AddAttributeToSet(TargetTreeItem->Attribute, DragDropOp->Item->Set.SetName);
+					// TODO: Handle all dragged sets
+					if (!DragDropOp->GetDraggedSets().IsEmpty())
+					{
+						SetBinding->AddAttributeToSet(TargetTreeItem->Attribute, DragDropOp->GetDraggedSets()[0].SetName);
+					}
 					
 					RepopulateListData();
 
