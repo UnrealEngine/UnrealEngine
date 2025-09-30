@@ -548,6 +548,12 @@ TAutoConsoleVariable<bool> CVarCsvAlwaysShowFrameCount(
 	false,
 	TEXT("If enabled, we show the frame count in non-shipping builds, even if screen messages are disabled")
 );
+
+TAutoConsoleVariable<bool> CVarAllowExtraDevMemoryMessageDisplayed(
+	TEXT("Debug.AllowExtraDevMemoryMessageDisplayed"),
+	true,
+	TEXT("If true, we allow the extra memory detection message to be shown in non-shipping builds")
+);
 #endif
 
 
@@ -13403,7 +13409,7 @@ void DrawStatsHUD( UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanvas*
 		}
 #endif // STATS
 
-		if (FPlatformMemory::IsExtraDevelopmentMemoryAvailable())
+		if (CVarAllowExtraDevMemoryMessageDisplayed.GetValueOnGameThread() && FPlatformMemory::IsExtraDevelopmentMemoryAvailable())
 		{
 			SmallTextItem.SetColor(FLinearColor(1.0f, 1.0f, 1.0f, 1.0f));
 			SmallTextItem.Text = LOCTEXT("LLMWARNING", "WARNING: Running with Debug Memory Enabled!");
