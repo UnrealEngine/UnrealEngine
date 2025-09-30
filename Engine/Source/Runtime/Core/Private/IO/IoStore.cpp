@@ -914,6 +914,11 @@ public:
 		return BlockIndex >= FirstBlockIndex && BlockIndex <= LastBlockIndex;
 	}
 
+	uint64 GetPartitionSize() const
+	{
+		return TocReader.GetTocResource().Header.PartitionSize;
+	}
+
 	uint32 GetCompressionBlockSize() const
 	{
 		return TocReader.GetTocResource().Header.CompressionBlockSize;
@@ -1080,6 +1085,11 @@ UE::Tasks::TTask<TIoStatusOr<FIoBuffer>> FIoStoreReader::ReadAsync(const FIoChun
 const FIoDirectoryIndexReader& FIoStoreReader::GetDirectoryIndexReader() const
 {
 	return Impl->GetDirectoryIndexReader();
+}
+
+uint64 FIoStoreReader::GetPartitionSize() const
+{
+	return Impl->GetPartitionSize();
 }
 
 uint32 FIoStoreReader::GetCompressionBlockSize() const
