@@ -142,7 +142,7 @@ bool FPCGByDefaultTypeTest::RunTest(const FString& Parameters)
 
 bool FPCGCompatibilityTest::RunTest(const FString& Parameters)
 {
-	TTuple<EPCGDataType, EPCGDataType, EPCGDataTypeCompatibilityResult> TestValues[] =
+	TTuple<FPCGDataTypeIdentifier, FPCGDataTypeIdentifier, EPCGDataTypeCompatibilityResult> TestValues[] =
 	{
 		{EPCGDataType::Any, EPCGDataType::None, EPCGDataTypeCompatibilityResult::UnknownType},
 		{EPCGDataType::None, EPCGDataType::None, EPCGDataTypeCompatibilityResult::UnknownType},
@@ -181,6 +181,12 @@ bool FPCGCompatibilityTest::RunTest(const FString& Parameters)
 		{EPCGDataType::Landscape, EPCGDataType::Texture, EPCGDataTypeCompatibilityResult::NotCompatible},
 		{EPCGDataType::Landscape, EPCGDataType::Surface, EPCGDataTypeCompatibilityResult::Compatible},
 		{EPCGDataType::Surface, EPCGDataType::Landscape, EPCGDataTypeCompatibilityResult::RequireFilter},
+
+		// Explicit construction of overlapping types
+		{EPCGDataType::Surface, FPCGDataTypeIdentifier::Construct(EPCGDataType::Surface, EPCGDataType::Landscape), EPCGDataTypeCompatibilityResult::Compatible},
+		{EPCGDataType::Landscape, FPCGDataTypeIdentifier::Construct(EPCGDataType::Surface, EPCGDataType::Landscape), EPCGDataTypeCompatibilityResult::Compatible},
+		{EPCGDataType::Surface, FPCGDataTypeIdentifier::Construct(EPCGDataType::Landscape, EPCGDataType::Surface), EPCGDataTypeCompatibilityResult::Compatible},
+		{EPCGDataType::Landscape, FPCGDataTypeIdentifier::Construct(EPCGDataType::Landscape, EPCGDataType::Surface), EPCGDataTypeCompatibilityResult::Compatible},
 		
 		{EPCGDataType::RenderTarget, EPCGDataType::Texture, EPCGDataTypeCompatibilityResult::NotCompatible},
 		{EPCGDataType::BaseTexture, EPCGDataType::Texture, EPCGDataTypeCompatibilityResult::RequireFilter},
@@ -198,7 +204,7 @@ bool FPCGCompatibilityTest::RunTest(const FString& Parameters)
 		{EPCGDataType::Point, EPCGDataType::PointOrParam, EPCGDataTypeCompatibilityResult::Compatible},
 		{EPCGDataType::Param, EPCGDataType::Param, EPCGDataTypeCompatibilityResult::Compatible},
 
-		
+
 		{EPCGDataType::Spline | EPCGDataType::Point, EPCGDataType::Spline, EPCGDataTypeCompatibilityResult::RequireFilter},
 		{EPCGDataType::Spline | EPCGDataType::Point, EPCGDataType::Point, EPCGDataTypeCompatibilityResult::RequireFilter},
 		{EPCGDataType::Spline | EPCGDataType::Point, EPCGDataType::Param, EPCGDataTypeCompatibilityResult::NotCompatible},
@@ -212,22 +218,17 @@ bool FPCGCompatibilityTest::RunTest(const FString& Parameters)
 
 	const FPCGDataTypeRegistry& Registry = FPCGModule::GetConstDataTypeRegistry();
 
-	const UEnum* Enum = StaticEnum<EPCGDataType>();
-	check(Enum);
-
 	for (const auto& [TypeA, TypeB, ExpectedCompatibility] : TestValues)
 	{
-		const FName TypeAName = Enum->GetNameByValue(static_cast<int64>(TypeA));
-		const FName TypeBName = Enum->GetNameByValue(static_cast<int64>(TypeB));
+		const FString TypeAName = TypeA.ToString();
+		const FString TypeBName = TypeB.ToString();
 
-		const FPCGDataTypeIdentifier TypeAIdentifier{TypeA};
-		const FPCGDataTypeIdentifier TypeBIdentifier{TypeB};
 		
 		UTEST_EQUAL(
 			FString::Printf(TEXT("Compatiblity between %s and %s is expected."),
-				*TypeAName.ToString(),
-				*TypeBName.ToString()),
-			static_cast<int64>(Registry.IsCompatible(TypeAIdentifier, TypeBIdentifier)),
+				*TypeAName,
+				*TypeBName),
+			static_cast<int64>(Registry.IsCompatible(TypeA, TypeB)),
 			static_cast<int64>(ExpectedCompatibility)
 		);
 	}
@@ -450,32 +451,40 @@ bool FPCGCompositionTest::RunTest(const FString& Parameters)
 bool FPCGUnicityTest::RunTest(const FString& Parameters)
 {
 	const FPCGDataTypeIdentifier SameTypeWithClassTpl = FPCGDataTypeIdentifier::Construct<UPCGData, UPCGData>();
-	UTEST_EQUAL("Construct with same class in template gives just 1 ID", SameTypeWithClassTpl.GetIds().Num(), 1);
+	UTEST_EQUAL("Construct with same class in template gives just 1 ID", SameTypeWithClassTpl.GetIds().Num(), 1)
+
+	const FPCGDataTypeIdentifier ChildTypesWithClassTpl = FPCGDataTypeIdentifier::Construct<UPCGData, UPCGSpatialData, UPCGPointData>();
+	UTEST_EQUAL("Construct with child classes in template gives just 1 ID", SameTypeWithClassTpl.GetIds().Num(), 1)
+	UTEST_EQUAL("Construct with child classes in template gives the wider one", SameTypeWithClassTpl.GetId(), FPCGDataTypeInfo::AsId());
 
 	const FPCGDataTypeIdentifier SameTypeWithClass = FPCGDataTypeIdentifier::Construct(UPCGPointData::StaticClass(), UPCGPointData::StaticClass());
-	UTEST_EQUAL("Construct with same class gives just 1 ID", SameTypeWithClass.GetIds().Num(), 1);
+	UTEST_EQUAL("Construct with same class gives just 1 ID", SameTypeWithClass.GetIds().Num(), 1)
 
-	const FPCGDataTypeIdentifier SameTypeWithBaseIds = FPCGDataTypeIdentifier::Construct(FPCGDataTypeBaseId::Construct<FPCGDataTypeInfoLandscape>(), FPCGDataTypeBaseId::Construct<FPCGDataTypeInfoLandscape>());
-	UTEST_EQUAL("Construct with same base ids gives just 1 ID", SameTypeWithBaseIds.GetIds().Num(), 1);
+	const FPCGDataTypeIdentifier SameTypeWithBaseIds = FPCGDataTypeIdentifier::Construct(FPCGDataTypeInfoLandscape::AsId(), FPCGDataTypeInfoLandscape::AsId());
+	UTEST_EQUAL("Construct with same base ids gives just 1 ID", SameTypeWithBaseIds.GetIds().Num(), 1)
+	
+	const FPCGDataTypeIdentifier ChildTypeWithBaseIds = FPCGDataTypeIdentifier::Construct(FPCGDataTypeInfoLandscape::AsId(), FPCGDataTypeInfoSurface::AsId(), FPCGDataTypeInfoLandscape::AsId());
+	UTEST_EQUAL("Construct with child base ids gives just 1 ID", ChildTypeWithBaseIds.GetIds().Num(), 1)
+	UTEST_EQUAL("Construct with child base ids gives the wider one", ChildTypeWithBaseIds.GetId(), FPCGDataTypeInfoSurface::AsId())
 
 	const FPCGDataTypeIdentifier SameTypeWithIds = FPCGDataTypeIdentifier::Construct(SameTypeWithClassTpl, SameTypeWithClassTpl, SameTypeWithClassTpl);
-	UTEST_EQUAL("Construct with same ids gives just 1 ID", SameTypeWithIds.GetIds().Num(), 1);
+	UTEST_EQUAL("Construct with same ids gives just 1 ID", SameTypeWithIds.GetIds().Num(), 1)
 
 	const FPCGDataTypeIdentifier SameTypeWithDefaultTypeOr = SameTypeWithClass | EPCGDataType::Point;
-	UTEST_EQUAL("Bitwise Or with same default type gives just 1 ID", SameTypeWithDefaultTypeOr.GetIds().Num(), 1);
+	UTEST_EQUAL("Bitwise Or with same default type gives just 1 ID", SameTypeWithDefaultTypeOr.GetIds().Num(), 1)
 
 	const FPCGDataTypeIdentifier SameTypeWithOr = SameTypeWithClass | SameTypeWithClass;
-	UTEST_EQUAL("Bitwise Or with same ids gives just 1 ID", SameTypeWithOr.GetIds().Num(), 1);
+	UTEST_EQUAL("Bitwise Or with same ids gives just 1 ID", SameTypeWithOr.GetIds().Num(), 1)
 
 	FPCGDataTypeIdentifier SameTypeOr = SameTypeWithClass;
 	SameTypeOr |= SameTypeWithClass;
-	UTEST_EQUAL("Bitwise Or with self gives just 1 ID", SameTypeOr.GetIds().Num(), 1);
+	UTEST_EQUAL("Bitwise Or with self gives just 1 ID", SameTypeOr.GetIds().Num(), 1)
 
 	SameTypeOr |= EPCGDataType::Point;
-	UTEST_EQUAL("Bitwise Or on self with default type gives just 1 ID", SameTypeOr.GetIds().Num(), 1);
+	UTEST_EQUAL("Bitwise Or on self with default type gives just 1 ID", SameTypeOr.GetIds().Num(), 1)
 
 	const FPCGDataTypeIdentifier SameTypeCompose = SameTypeWithClass.Compose({SameTypeWithClass, SameTypeWithClass});
-	UTEST_EQUAL("Compose with same type gives just 1 ID", SameTypeCompose.GetIds().Num(), 1);
+	UTEST_EQUAL("Compose with same type gives just 1 ID", SameTypeCompose.GetIds().Num(), 1)
 
 	return true;
 }

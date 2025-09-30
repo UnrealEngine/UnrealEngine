@@ -203,6 +203,9 @@ private:
 	PCG_API void ComposeFromLegacyType(EPCGDataType LegacyType);
 	PCG_API void ComposeFromPCGDataSubclass(TSubclassOf<UPCGData> Subclass);
 	PCG_API void ComposeFromBaseId(const FPCGDataTypeBaseId& BaseId);
+	PCG_API void ComposeFromBaseId(FPCGDataTypeBaseId&& BaseId);
+	
+	bool PrepareForCompose(const FPCGDataTypeBaseId& BaseId);
 
 private:
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "PCG", meta = (AllowPrivateAccess))

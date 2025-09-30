@@ -51,7 +51,7 @@ void FPCGDataTypeIdentifier::ComposeFromLegacyType(EPCGDataType LegacyType)
 	FPCGDataTypeBaseId BaseId = FPCGDataTypeBaseId::MakeFromLegacyType(LegacyType);
 	if (BaseId.IsValid())
 	{
-		Ids.Emplace(BaseId);
+		ComposeFromBaseId(BaseId);
 		return;
 	}
 
@@ -63,7 +63,7 @@ void FPCGDataTypeIdentifier::ComposeFromLegacyType(EPCGDataType LegacyType)
 			BaseId = FPCGDataTypeBaseId::MakeFromLegacyType(Type);
 			if (BaseId.IsValid())
 			{
-				Ids.Add(BaseId);
+				ComposeFromBaseId(BaseId);
 				LegacyType &= ~Type;
 			}
 		}
@@ -79,18 +79,61 @@ void FPCGDataTypeIdentifier::ComposeFromPCGDataSubclass(TSubclassOf<UPCGData> Su
 {
 	if (Subclass)
 	{
-		if (FPCGDataTypeBaseId BaseId = Subclass->GetDefaultObject<UPCGData>()->GetDataTypeId(); BaseId.IsValid())
+		ComposeFromBaseId(Subclass->GetDefaultObject<UPCGData>()->GetDataTypeId());
+	}
+}
+
+bool FPCGDataTypeIdentifier::PrepareForCompose(const FPCGDataTypeBaseId& BaseId)
+{
+	if (!BaseId.IsValid())
+	{
+		return false;
+	}
+
+	// By definition, adding Any will remove everything
+	if (BaseId == FPCGDataTypeInfo::AsId())
+	{
+		Ids.Empty(1);
+		return true;
+	}
+
+	// Make sure to never add Ids that are already covered by a wider type (or the same one), and replace any type that is the child of the added type.
+	// Order is not important, so we remove at swap.
+	// By construction, we can never have a type that would be a child and a parent of a type in Ids (either it is a child or a parent)
+	// i.e. if we have the hierarchy A -> B -> C, an identifier C | A is not constructible, so we could never try to add B to it.
+	for (int32 i = Ids.Num() - 1; i >= 0; --i)
+	{
+		const FPCGDataTypeBaseId& ThisId = Ids[i];
+
+		// This also catch BaseId == ThisId, which mean we do not remove it if it is the same (but won't add it either).
+		if (BaseId.IsChildOf(ThisId))
 		{
-			Ids.AddUnique(BaseId);
+			return false;
+		}
+		else if (ThisId.IsChildOf(BaseId))
+		{
+			Ids.RemoveAtSwap(i);
 		}
 	}
+
+	return true;
 }
 
 void FPCGDataTypeIdentifier::ComposeFromBaseId(const FPCGDataTypeBaseId& BaseId)
 {
-	if (BaseId.IsValid())
+	if (PrepareForCompose(BaseId))
 	{
-		Ids.AddUnique(BaseId);
+		// No need for add unique, as the unicity was checked in PrepareForCompose
+		Ids.Add(BaseId);
+	}
+}
+
+void FPCGDataTypeIdentifier::ComposeFromBaseId(FPCGDataTypeBaseId&& BaseId)
+{
+	if (PrepareForCompose(BaseId))
+	{
+		// No need for add unique, as the unicity was checked in PrepareForCompose
+		Ids.Add(MoveTemp(BaseId));
 	}
 }
 
@@ -117,10 +160,7 @@ FPCGDataTypeIdentifier FPCGDataTypeIdentifier::Construct(TConstArrayView<FPCGDat
 	{
 		for (const FPCGDataTypeBaseId& BaseId : Id.GetIds())
 		{
-			if (BaseId.IsValid())
-			{
-				Result.Ids.AddUnique(BaseId);
-			}
+			Result.ComposeFromBaseId(BaseId);
 		}
 	}
 
@@ -167,10 +207,7 @@ FPCGDataTypeIdentifier& FPCGDataTypeIdentifier::operator|=(const FPCGDataTypeIde
 	{
 		for (const FPCGDataTypeBaseId& Id : Other.GetIds())
 		{
-			if (Id.IsValid())
-			{
-				Ids.AddUnique(Id);
-			}
+			ComposeFromBaseId(Id);
 		}
 	}
 
@@ -186,13 +223,9 @@ FPCGDataTypeIdentifier& FPCGDataTypeIdentifier::operator|=(FPCGDataTypeIdentifie
 	}
 	else
 	{
-		for (const FPCGDataTypeBaseId& Id : Other.GetIds())
+		for (FPCGDataTypeBaseId& Id : Other.Ids)
 		{
-			if (Id.IsValid())
-			{
-				// Safe to const_cast
-				Ids.AddUnique(MoveTemp(const_cast<FPCGDataTypeBaseId&>(Id)));
-			}
+			ComposeFromBaseId(MoveTemp(Id));
 		}
 	}
 	
