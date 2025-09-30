@@ -3,6 +3,7 @@
 #include "CommonTabListWidgetBase.h"
 
 #include "CommonAnimatedSwitcher.h"
+#include "CommonUIPrivate.h"
 #include "Groups/CommonButtonGroupBase.h"
 #include "Input/CommonUIInputTypes.h"
 #include "CommonUITypes.h"
@@ -47,20 +48,22 @@ bool UCommonTabListWidgetBase::RegisterTab(FName TabNameID, TSubclassOf<UCommonB
 	if (RegisteredTabsByID.Contains(TabNameID))
 	{
 		bAreParametersValid = false;
-		ensureMsgf(bAreParametersValid, TEXT("RegisteredTabsByID already contains a tab called [%s]"), *TabNameID.ToString());
+		UE_LOG(LogCommonUI, Warning, TEXT("RegisteredTabsByID already contains a tab called [%s]"), *TabNameID.ToString());
 	}
 
 	// Early out on invalid tab button type.
-	if (!ensure(ButtonWidgetType))
+	if (ButtonWidgetType == nullptr)
 	{
 		bAreParametersValid = false;
+		UE_LOG(LogCommonUI, Warning, TEXT("RegisteredTabsByID missing ButtonWidgetType [%s]"), *TabNameID.ToString());
 	}
 	
 	// NOTE: Adding the button to the group may change it's selection, which raises an event we listen to,
 	// which can only properly be handled if we already know that this button is associated with a registered tab.
-	if (!ensure(TabButtonGroup))
+	if (TabButtonGroup == nullptr)
 	{
 		bAreParametersValid = false;
+		UE_LOG(LogCommonUI, Warning, TEXT("RegisteredTabsByID missing TabButtonGroup [%s]"), *TabNameID.ToString());
 	}
 
 	if (!bAreParametersValid)
