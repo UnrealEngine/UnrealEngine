@@ -949,12 +949,7 @@ void UPCGSubsystem::CancelGenerationInternal(IPCGGraphExecutionSource* Source, b
 
 void UPCGSubsystem::RefreshRuntimeGenComponent(UPCGComponent* RuntimeComponent, EPCGChangeType ChangeType)
 {
-	if (!ensure(RuntimeComponent && RuntimeComponent->IsManagedByRuntimeGenSystem()))
-	{
-		return;
-	}
-
-	if (ensure(RuntimeGenScheduler))
+	if (RuntimeComponent && RuntimeComponent->IsManagedByRuntimeGenSystem() && RuntimeGenScheduler)
 	{
 		// Only need to remove PAs if the grid sizes have changed.
 		const bool bRemovePartitionActors = !!(ChangeType & EPCGChangeType::GenerationGrid);
