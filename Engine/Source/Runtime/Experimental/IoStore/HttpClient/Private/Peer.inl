@@ -541,6 +541,7 @@ public:
 	FHttpPeer&		operator = (FHttpPeer&& Rhs);
 	FHttpPeer&		operator = (const FHttpPeer& Rhs) = delete;
 					FHttpPeer(FParams&& Params);
+	uint32			GetVersion() const;
 	FOutcome		Handshake();
 	FTransactRef	Transact();
 	FOutcome		GetPendingTransactId();
@@ -581,6 +582,12 @@ FHttpPeer& FHttpPeer::operator = (FHttpPeer&& Rhs)
 	FTlsPeer::operator = (MoveTemp(Rhs));
 
 	return *this;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+uint32 FHttpPeer::GetVersion() const
+{
+	return Proto;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
