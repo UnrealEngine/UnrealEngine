@@ -89,7 +89,7 @@ public:
 
 	ENGINE_API virtual void SubObjectCreatedFromReplication(UE::Net::FNetRefHandle RootObject, UE::Net::FNetRefHandle SubObjectCreated) override;
 
-	ENGINE_API virtual void DestroyReplicatedObject(const FDestroyedContext& Context) override;
+	ENGINE_API virtual void DetachedFromReplication(const FDestroyedContext& Context) override;
 
 	ENGINE_API virtual TOptional<FWorldInfoData> GetWorldInfo(const FWorldInfoContext& Context) const override;
 

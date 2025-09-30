@@ -258,11 +258,17 @@ void UNetSubObjectFactory::SubObjectCreatedFromReplication(UE::Net::FNetRefHandl
 	ensureMsgf(false, TEXT("NetSubObjectFactory::SubObjectCreatedFromReplication should never be called since subobjects cannot have their own subobject list. RootObject: %s, SubObjectCreated: %s"), *Bridge->PrintObjectFromNetRefHandle(RootObject), *Bridge->PrintObjectFromNetRefHandle(SubObjectCreated));
 }
 
-void UNetSubObjectFactory::DestroyReplicatedObject(const FDestroyedContext& Context)
+void UNetSubObjectFactory::DetachedFromReplication(const FDestroyedContext& Context)
 {
 	// If the SubObject is being torn off it is up to owning actor to clean it up properly
 	if (Context.DestroyReason == EReplicationBridgeDestroyInstanceReason::TearOff)
 	{
+		return;
+	}
+
+	if (Context.DestroyReason == EReplicationBridgeDestroyInstanceReason::DoNotDestroy)
+	{
+		// Nothing to do if the subobject shouldn't be destroyed
 		return;
 	}
 
@@ -271,6 +277,8 @@ void UNetSubObjectFactory::DestroyReplicatedObject(const FDestroyedContext& Cont
 		return;
 	}
 
+	// Find the subobject owner and trigger the callback. 
+    // TODO: This should be moved to NetFactorFactory::SubObjectDetachedFromReplication
 	if (AActor* ActorOwner = Cast<AActor>(Context.RootObject))
 	{
 		if (ensureMsgf(IsValid(ActorOwner) && !ActorOwner->IsUnreachable(), TEXT("UEngineReplicationBridge::DestroyInstanceFromRemote Destroyed subobject: %s has an invalid owner: %s"), *GetNameSafe(Context.DestroyedInstance), *GetPathNameSafe(Context.RootObject)))
