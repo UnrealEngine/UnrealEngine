@@ -7,7 +7,7 @@ float UE::Text3D::Layout::FGlyphLine::GetWidthAdvance(const int32 InIndex, const
 	check(InIndex >= 0 && InIndex < Glyphs.Num());
 
 	const FGlyphEntry& Glyph = Glyphs[InIndex];
-	float Advance = Glyph.Entry.XOffset + Glyph.Entry.XAdvance;
+	float Advance = (Glyph.Entry.XAdvance != 0) ? Glyph.Entry.XOffset + Glyph.Entry.XAdvance : Glyph.Entry.XAdvance;
 
 	const bool bFirstCharacter = InIndex == 0;
 	const bool bLastCharacter = InIndex == Glyphs.Num() - 1;
@@ -16,7 +16,7 @@ float UE::Text3D::Layout::FGlyphLine::GetWidthAdvance(const int32 InIndex, const
 	if (!bSkipCharacter)
 	{
 		// @note: as per FSlateElementBatcher::BuildShapedTextSequence, per Glyph Kerning isn't used
-		Advance += InKerning;
+		Advance += (Glyph.Entry.XAdvance != 0) ? InKerning : 0.f;
 
 		if (!Glyph.Entry.bIsVisible)
 		{

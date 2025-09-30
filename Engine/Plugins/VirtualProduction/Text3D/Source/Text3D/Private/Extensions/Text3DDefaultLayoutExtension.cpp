@@ -343,6 +343,13 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 					Shift.Y += Tracking + GlyphText->Kernings[CharacterIndex];
 				}
 
+				// Handle special characters with no advance but offset
+				if (GlyphEntry->Entry.XAdvance == 0)
+				{
+					Shift.Y += GlyphEntry->Entry.XOffset;
+					Shift.Z -= GlyphEntry->Entry.YOffset;
+				}
+
 				FTransform Transform(Location + Shift);
 				const FVector2D FaceSize = CachedMesh->FontFaceGlyphSize;
 
