@@ -269,6 +269,13 @@ double UPCGPaintTool::EstimateMaximumTargetDimension()
 void UPCGPaintTool::AddSinglePointFromBrush()
 {
 	UPCGPointArrayData* PointData = ToolSettings->GetTypedWorkingData<FPCGInteractiveToolWorkingData_PointArrayData>(ToolSettings->DataInstance)->GetPointArrayData();
+
+	// If the current layer doesn't exist anymore (from the graph), it's possible the working data has been changed/removed.
+	// @todo_pcg: Preferably this should get caught when the graph changes.
+	if (!PointData)
+	{
+		return;
+	}
 	
 	const int32 PointIndex = PointData->GetNumPoints();
 	PointData->SetNumPoints(PointIndex + 1);

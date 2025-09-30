@@ -121,7 +121,8 @@ void FPCGInteractiveToolWorkingData_PointArrayData::OnToolCancel(const FPCGInter
 {
 	if(OnToolStartPointArray != nullptr)
 	{
-		UEngine::CopyPropertiesForUnrelatedObjects(OnToolStartPointArray, GeneratedPointData);
+		// We'd expect no relationship between the generated point data on tool cancel, but we'll make sure this is correct here.
+		GeneratedPointData = Cast<UPCGPointArrayData>(StaticDuplicateObject(OnToolStartPointArray, Context.OwningPCGComponent.Get()));
 	}
 	
 	FPCGInteractiveToolWorkingData::OnToolCancel(Context);
