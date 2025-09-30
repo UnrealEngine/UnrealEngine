@@ -39,6 +39,11 @@ void STimingProfilerToolbar::Construct(const FArguments& InArgs, const FInsights
 	{
 		static void FillViewToolbar(FToolBarBuilder& ToolbarBuilder, const FArguments &InArgs, const FInsightsMajorTabConfig& Config)
 		{
+			if (InArgs._ToolbarExtender.IsValid())
+			{
+				InArgs._ToolbarExtender->Apply("BeforeMainToolbar", EExtensionHook::First, ToolbarBuilder);
+			}
+
 			ToolbarBuilder.BeginSection("View");
 			{
 				if (Config.ShouldRegisterMinorTab(FTimingProfilerTabs::FramesTrackID))
