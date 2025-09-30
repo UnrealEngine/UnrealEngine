@@ -73,8 +73,11 @@ struct FBaseRewindHistory
 	/** Record data into the history buffer at a given time */
 	FORCEINLINE virtual bool RecordData(const int32 RecordFrame, const void* HistoryData) { return true; }
 
+	/** Record data in order and allow growing the history */
+	FORCEINLINE virtual bool RecordDataGrowingOrdered(const void* HistoryData) { return true; }
+
 	/** Set if this history should only allow overriding of data if it has a higher value than current recorded data */
-	FORCEINLINE virtual void SetRecordDataIncremental(const bool bInIncremental) { }
+	FORCEINLINE virtual void SetRecordDataIncremental(const bool bInIncremental) {}
 
 	/** Copy all data from local history into into @param OutHistory
 	* @param bIncludeUnimportant = If to copy unimportant data entries
@@ -92,6 +95,9 @@ struct FBaseRewindHistory
 	* @param bIncludeUnimportant = If to copy unimportant data entries
 	* @param bIncludeImportant = If to copy important data entries */
 	virtual bool CopyData(Chaos::FBaseRewindHistory& OutHistory, const uint32 StartFrame, const uint32 EndFrame, bool bIncludeUnimportant = true, bool bIncludeImportant = false) { return false; }
+
+	/** Copy all data and record it ordered and growing */
+	virtual bool CopyAllDataGrowingOrdered(Chaos::FBaseRewindHistory& OutHistory) { return false; }
 
 	/** Create a polymorphic copy of only a range of frames, applying the frame offset to the copies
 	* @param StartFrame = Included
@@ -338,9 +344,56 @@ public :
 		return true;
 	}
 
+	FORCEINLINE virtual bool RecordDataGrowingOrdered(const void* HistoryData) override
+	{
+		const DataType* HistoryDataCast = static_cast<const DataType*>(HistoryData);
+
+		int32 InsertAtIdx = 0;
+		int32 StoredFrame = 0;
+
+		if (NumFrames > 0)
+		{
+			for (int32 Idx = CurrentIndex; Idx >= 0; Idx--)
+			{
+				StoredFrame = DataHistory[Idx].LocalFrame;
+				if (StoredFrame == HistoryDataCast->LocalFrame)
+				{
+					// Data for frame already stored
+					return false;
+				}
+				else if (StoredFrame < HistoryDataCast->LocalFrame)
+				{
+					// Found index where earlier data is stored, insert newer data on the next index
+					InsertAtIdx = Idx + 1;
+					break;
+				}
+			}
+		}
+
+		DataHistory.Insert(*HistoryDataCast, InsertAtIdx);
+
+		NumFrames++;
+		CurrentIndex = NumFrames - 1;
+		LatestFrame = FMath::Max(LatestFrame, HistoryDataCast->LocalFrame);
+
+		return true;
+	}
+
 	FORCEINLINE virtual void SetRecordDataIncremental(const bool bInIncremental) override
 	{
 		bIncremental = bInIncremental;
+	}
+
+	virtual bool CopyAllDataGrowingOrdered(Chaos::FBaseRewindHistory& OutHistory) override
+	{
+		TDataRewindHistory& OutDataHistory = static_cast<TDataRewindHistory&>(OutHistory);
+		bool bHasCopiedData = false;
+
+		for (int32 CopyIndex = 0; CopyIndex < NumFrames; ++CopyIndex)
+		{
+			bHasCopiedData |= OutDataHistory.RecordDataGrowingOrdered(&DataHistory[CopyIndex]);
+		}
+		return bHasCopiedData;
 	}
 
 	/** Current data that is being loaded/recorded*/
@@ -369,13 +422,16 @@ public :
 	/** Returns the next incremental data entry after the CurrentIndex (and loads it as the current data of the history), if there isn't a data entry with a higher LocalFrame value, nullptr is returned */
 	DataType* GetAndLoadNextIncrementalData()
 	{
-		const int32 NextIndex = (CurrentIndex + 1) % NumFrames;
-		if (DataHistory[NextIndex].LocalFrame > CurrentFrame)
+		if (NumFrames > 0)
 		{
-			CurrentIndex = NextIndex;
-			CurrentFrame = DataHistory[NextIndex].LocalFrame;
+			const int32 NextIndex = GetFrameIndex(CurrentIndex + 1);
+			if (DataHistory[NextIndex].LocalFrame > CurrentFrame)
+			{
+				CurrentIndex = NextIndex;
+				CurrentFrame = DataHistory[NextIndex].LocalFrame;
 
-			return &DataHistory[NextIndex];
+				return &DataHistory[NextIndex];
+			}
 		}
 
 		return nullptr;
@@ -435,7 +491,7 @@ public :
 	/** Resize the history */
 	FORCEINLINE void ResizeDataHistory(const int32 FrameCount, const EAllowShrinking AllowShrinking = EAllowShrinking::Default) override
 	{
-		if (FrameCount > 0 && NumFrames != FrameCount)
+		if (NumFrames != FrameCount)
 		{
 			NumFrames = FrameCount;
 			DataHistory.SetNum(NumFrames, AllowShrinking);
@@ -443,9 +499,21 @@ public :
 		}
 	}
 
+	/** Return circular index for given frame value */
 	FORCEINLINE const uint32 GetFrameIndex(const int32 Frame) const
 	{
-		return NumFrames == 0 ? 0 : FMath::Abs(Frame % NumFrames);
+		if (NumFrames <= 0)
+		{
+			return 0u;
+		}
+
+		int32 Idx = Frame % NumFrames;
+		if (Idx < 0)
+		{
+			Idx = Idx + NumFrames;
+		}
+
+		return static_cast<uint32>(Idx);
 	}
 
 	FORCEINLINE virtual void ResetFast()
