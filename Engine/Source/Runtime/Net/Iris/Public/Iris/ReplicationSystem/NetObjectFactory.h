@@ -140,11 +140,18 @@ public:
 	virtual void PostInit(const FPostInitContext& Context) {}
 
 	/**
-	 * Destroy a replicated object when it is detached from the remote authority.
-	 * A factory is not obligated to destroy the object for exemple if a TearOff is requested or the object is static and should only be hidden.
+	 * Callback triggered when a replicated object is no longer relevant on the client.
+	 * This is where a factory would destroy dynamic objects, reset stable objects or put objects back in a pool.
+	 * Note that this callback is called on remotes (clients) only.
 	 * @param Context Gives access to the instance that should be destroyed along with details on what type of destruction is requested.
+	 */
+	virtual void DetachedFromReplication(const FDestroyedContext& Context) PURE_VIRTUAL(UNetObjectFactory::DetachedFromReplication, );
+
+	/**
+	 * Replaced by DetachedFromReplication since it didn't receive callbacks for objects with EReplicationBridgeDestroyInstanceReason::DoNotDestroy reasons.
 	*/
-	virtual void DestroyReplicatedObject(const FDestroyedContext& Context) PURE_VIRTUAL(UNetObjectFactory::DestroyReplicatedObject, );
+	UE_DEPRECATED(5.7, "Replaced by DetachedFromReplication")
+	virtual void DestroyReplicatedObject(const FDestroyedContext& Context) {}
 
 	/** 
 	 * Optional callback triggered when a root object managed by this factory gets assigned a dynamic subobject. 

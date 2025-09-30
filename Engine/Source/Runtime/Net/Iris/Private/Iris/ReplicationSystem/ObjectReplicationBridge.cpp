@@ -1168,36 +1168,44 @@ void UObjectReplicationBridge::DetachInstanceFromRemote(FNetRefHandle Handle, ER
 
 	UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("DetachInstanceFromRemote %s DestroyReason: %s DestroyFlags: %u"), *PrintObjectFromNetRefHandle(Handle), ToCStr(LexToString(DestroyReason)), unsigned(DestroyFlags));
 
-	// Tell factory about the imminent destruction
-	if (DestroyReason != EReplicationBridgeDestroyInstanceReason::DoNotDestroy)
+	UNetObjectFactory::FDestroyedContext DestroyContext
 	{
-		UNetObjectFactory::FDestroyedContext DestroyContext
-		{
-			.DestroyedInstance = GetObjectFromReferenceHandle(Handle),
-			.DestroyReason = DestroyReason,
-			.DestroyFlags = DestroyFlags,
-        };
+		.DestroyedInstance = GetObjectFromReferenceHandle(Handle),
+		.DestroyReason = DestroyReason,
+		.DestroyFlags = DestroyFlags,
+	};
 
-		if (DestroyContext.DestroyedInstance)
+	if (DestroyContext.DestroyedInstance)
+	{
+		// Check if it's a subobject and we need to tell it's RootObject
 		{
-			const FInternalNetRefIndex DestroyedObjectIndex = NetRefHandleManager->GetInternalIndex(Handle);
-			const FNetRefHandleManager::FReplicatedObjectData& DestroyedObjectData = NetRefHandleManager->GetReplicatedObjectData(DestroyedObjectIndex);
+			const FNetRefHandleManager::FReplicatedObjectData& DestroyedObjectData = NetRefHandleManager->GetReplicatedObjectData(NetRefHandleManager->GetInternalIndex(Handle));
 
-			// If this is a subobject, tell it's RootObject about the imminent destruction
-			if (DestroyedObjectData.SubObjectRootIndex != FNetRefHandleManager::InvalidInternalIndex)
+			const FInternalNetRefIndex RootObjectIndex = DestroyedObjectData.SubObjectRootIndex;
+
+			if (RootObjectIndex != FNetRefHandleManager::InvalidInternalIndex)
 			{
-				DestroyContext.RootObject = NetRefHandleManager->GetReplicatedObjectInstance(DestroyedObjectData.SubObjectRootIndex);
+				DestroyContext.RootObject = NetRefHandleManager->GetReplicatedObjectInstance(RootObjectIndex);
 
-				UNetObjectFactory* RootObjectFactory = GetNetFactory(NetRefHandleManager->GetReplicatedObjectData(DestroyedObjectData.SubObjectRootIndex).NetFactoryId);
+				UNetObjectFactory* RootObjectFactory = GetNetFactory(NetRefHandleManager->GetReplicatedObjectData(RootObjectIndex).NetFactoryId);
 				RootObjectFactory->SubObjectDetachedFromReplication(DestroyContext);
-			}			
+			}
+		}
 
-			// Now ask the object's factory to handle the destruction
-			if (ensureMsgf(NetFactoryId != InvalidNetObjectFactoryId, TEXT("Received invalid netfactory for %s: %s"), *Handle.ToString(), *GetPathNameSafe(DestroyContext.DestroyedInstance)))
+		// Now ask the object's factory to handle the destruction
+		if (ensureMsgf(NetFactoryId != InvalidNetObjectFactoryId, TEXT("Received invalid netfactory for %s: %s"), *Handle.ToString(), *GetPathNameSafe(DestroyContext.DestroyedInstance)))
+		{
+			UNetObjectFactory* Factory = GetNetFactory(NetFactoryId);
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			// Call the deprecated function
+			if (DestroyReason != EReplicationBridgeDestroyInstanceReason::DoNotDestroy)
 			{
-				UNetObjectFactory* Factory = GetNetFactory(NetFactoryId);
 				Factory->DestroyReplicatedObject(DestroyContext);
 			}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+			Factory->DetachedFromReplication(DestroyContext);
 		}
 	}
 	
