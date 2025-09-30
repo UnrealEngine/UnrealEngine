@@ -22,10 +22,12 @@ UAndroidJavaSurfaceViewDevices::UAndroidJavaSurfaceViewDevices(const FObjectInit
 
 static UAndroidDeviceProfileMatchingRules* GetAndroidDeviceProfileMatchingRules()
 {
+#if !UE_WITH_CONSTINIT_UOBJECT
 	// We need to initialize the class early as device profiles need to be evaluated before ProcessNewlyLoadedUObjects can be called.
 	extern UClass* Z_Construct_UClass_UAndroidDeviceProfileMatchingRules();
 	CreatePackage(UAndroidDeviceProfileMatchingRules::StaticPackage());
 	Z_Construct_UClass_UAndroidDeviceProfileMatchingRules();
+#endif // !UE_WITH_CONSTINIT_UOBJECT
 
 	// Get the default object which will has the values from DeviceProfiles.ini
 	UAndroidDeviceProfileMatchingRules* Rules = Cast<UAndroidDeviceProfileMatchingRules>(UAndroidDeviceProfileMatchingRules::StaticClass()->GetDefaultObject());
