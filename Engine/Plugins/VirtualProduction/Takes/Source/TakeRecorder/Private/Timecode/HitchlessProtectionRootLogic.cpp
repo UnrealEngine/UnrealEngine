@@ -2,6 +2,7 @@
 
 #include "HitchlessProtectionRootLogic.h"
 
+#include "HitchProtectionModel.h"
 #include "PropertyEditorModule.h"
 #include "Recorder/TakeRecorderHitchProtectionParameters.h"
 #include "Recorder/TakeRecorderSubsystem.h"
@@ -47,7 +48,7 @@ void FHitchlessProtectionRootLogic::SetupTakeRecorderDelegates()
 void FHitchlessProtectionRootLogic::OnInitializeRecording(UTakeRecorder* TakeRecorder)
 {
 	const FTakeRecorderHitchProtectionParameters& Settings = GetMutableDefault<UTakeRecorderProjectSettings>()->HitchProtectionSettings;
-	if (!Settings.bEnableHitchProtection)
+	if (!Settings.bEnableHitchProtection || !HitchProtectionModel::CanInitializeHitchProtection())
 	{
 		return;
 	}
