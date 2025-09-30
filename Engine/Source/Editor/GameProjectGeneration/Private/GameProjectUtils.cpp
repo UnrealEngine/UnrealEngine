@@ -203,6 +203,12 @@ namespace
 			TEXT("r.Substrate"),
 			TEXT("True"),
 			false /* ShouldReplaceExistingValue */);
+
+		ConfigValues.Emplace(TEXT("DefaultEngine.ini"),
+			TEXT("/Script/Engine.RendererSettings"),
+			TEXT("r.Substrate.ProjectGBufferFormat"),
+			TEXT("0"),
+			false /* ShouldReplaceExistingValue */);
 	}
 
 	/** Get the configuration values for enabling WorldPartition by default. */
