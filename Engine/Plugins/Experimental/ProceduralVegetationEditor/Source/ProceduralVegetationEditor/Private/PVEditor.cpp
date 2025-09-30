@@ -11,6 +11,7 @@
 #include "SPVEditorViewport.h"
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
+#include "PackagesDialog.h"
 
 #include "Dataflow/DataflowCollectionSpreadSheetWidget.h"
 
@@ -387,7 +388,7 @@ FReply FPVEditor::ExportInternal()
 		return !bHasInvalidPath;
 	};
 
-	const static auto ShouldOverwriteAssets = [](const TArray<UPCGNode*>& NodesToExport)->bool 
+	const static auto ShouldOverwriteUnsavedChanges = [](const TArray<UPCGNode*>& NodesToExport)->bool 
 	{
 		TArray<FString> ExportPaths;
 		ExportPaths.Reserve(NodesToExport.Num() * 2);
@@ -403,24 +404,47 @@ FReply FPVEditor::ExportInternal()
 			}
 		}
 
-		int32 NumExistingPackages = 0;
+		TArray<UPackage*> ExistingPackages;
+		ExistingPackages.Reserve(ExportPaths.Num());
 		for (const FString& AssetPath : ExportPaths)
 		{
-			NumExistingPackages += FPackageName::DoesPackageExist(AssetPath);
+			UPackage* ExistingPackage = LoadPackage(nullptr, *AssetPath, LOAD_None);
+			if (ExistingPackage)
+			{
+				ExistingPackages.Add(ExistingPackage);
+			}
 		}
 
-		if (NumExistingPackages == 0)
+		if (ExistingPackages.Num() == 0)
 		{
 			return true;
 		}
 
-		if (FMessageDialog::Open(EAppMsgType::YesNo,
-			FText::Format(LOCTEXT("PVE_OverwritePackagesWarning", "WARNING: {0} assets will be overwritten on export.\nDo you want to continue?"),
-				NumExistingPackages)) == EAppReturnType::No)
+		FPackagesDialogModule& PackagesDialogModule = FModuleManager::LoadModuleChecked<FPackagesDialogModule>(TEXT("PackagesDialog"));
+		PackagesDialogModule.CreatePackagesDialog(
+			LOCTEXT("PackagesDialog_OverwriteFiles_Title", "WARNING: Assets will be overwritten"), 
+			LOCTEXT("PackagesDialog_OverwriteFiles_Message", "The following assets will be overwritten. Would you like to continue?."),
+			/*InReadOnly=*/true
+		);
+		PackagesDialogModule.AddButton(
+			DRT_Save, 
+			LOCTEXT("PackagesDialog_OverwriteFiles_ContinueButton", "Continue"), 
+			LOCTEXT("PackagesDialog_OverwriteFiles_ButtonTip", "Continues the export, overwrites any existing assets")
+		);
+		PackagesDialogModule.AddButton(
+			DRT_Cancel, 
+			LOCTEXT("PackagesDialog_OverwriteFiles_CancelButton", "Cancel"), 
+			LOCTEXT("CancelDeleteButtonTip", "Cancel export")
+		);
+
+		for (UPackage* Package : ExistingPackages)
 		{
-			return false;
+			PackagesDialogModule.AddPackageItem(Package, ECheckBoxState::Checked);
 		}
-		return true;
+
+		const EDialogReturnType UserResponse = PackagesDialogModule.ShowPackagesDialog();
+
+		return UserResponse == DRT_Save;
 	};
 
 	const auto GetOutputNodeCollections = [this](TArray<FManagedArrayCollection>& OutCollections, const TArray<UPCGNode*>& NodesToExport, FScopedErrorMessages& ErrorMessages)->bool
@@ -508,7 +532,7 @@ FReply FPVEditor::ExportInternal()
 		return FReply::Handled();
 	}
 
-	if (!ShouldOverwriteAssets(NodesToExport))
+	if (!ShouldOverwriteUnsavedChanges(NodesToExport))
 	{
 		return FReply::Handled();
 	}
@@ -545,18 +569,21 @@ FReply FPVEditor::ExportInternal()
 		ProgressSlowTask.EnterProgressFrame(1.f, FText::Format(LOCTEXT("ExportingAsset", "Exporting \"{0}\"{1}"), FText::FromName(OutputSettings->ExportSettings.MeshName), AssetCountText));
 
 		FScopedSlowTask ExportCollectionSlowTask(1.f, LOCTEXT("GeneratingMesh", "Generating Mesh ..."));
-		float PrevFrameWork = 0.f;
 		float PrevProgress = 0.f;
 		const auto OnStatusUpdated = [&](const FText& Stage, float Progress)->bool
 		{
+			// TODO: Make each stage have its own loading bar with the top-level loading bar being for the whole export
+
 			const float WorkThisFrame = Progress - PrevProgress;
 			PrevProgress = Progress;
 
-			ExportCollectionSlowTask.EnterProgressFrame(PrevFrameWork, Stage);
+			ExportCollectionSlowTask.FrameMessage = Stage;
 
-			// Since our frames are so slow it does not make sense for the progress bar to progress as we start the frame, but rather as the frame finishes,
-			// hence why we repport the previours frame's work.
-			PrevFrameWork = WorkThisFrame;
+			ExportCollectionSlowTask.CompletedWork += ExportCollectionSlowTask.CurrentFrameScope;
+
+			const float WorkRemaining = ExportCollectionSlowTask.TotalAmountOfWork - ExportCollectionSlowTask.CompletedWork;
+			ExportCollectionSlowTask.CurrentFrameScope = FMath::Min(WorkRemaining, WorkThisFrame);
+			ExportCollectionSlowTask.ForceRefresh();
 
 			return !ProgressSlowTask.ShouldCancel();
 		};
@@ -576,7 +603,7 @@ FReply FPVEditor::ExportInternal()
 				for (int32 j = i; j < NodesToExport.Num(); j++)
 				{
 					MeshNames += CastChecked<const UPVOutputSettings>(NodesToExport[j]->GetSettings())->ExportSettings.MeshName.ToString();
-					if (j != NodesToExport.Num())
+					if (j != (NodesToExport.Num() - 1))
 					{
 						MeshNames += ", ";
 					}
@@ -599,8 +626,6 @@ FReply FPVEditor::ExportInternal()
 			
 			break;
 		}
-
-		ExportCollectionSlowTask.EnterProgressFrame(PrevFrameWork); // Let the slow task know all work has been completed.
 	}
 	
 	return FReply::Handled();
