@@ -696,18 +696,33 @@ void FGenericCrashContext::InitializeFromConfig()
 	PurgeOldCrashConfig();
 
 	const bool bForceGetSection = false;
-	const FConfigSection* CRCConfigSection = GConfig->GetSection(ConfigSectionName, bForceGetSection, GEngineIni);
+	FConfigFile CrashConfigFile;
 
-	if (CRCConfigSection != nullptr)
+	if (const FConfigSection* CRCConfigSection = GConfig->GetSection(ConfigSectionName, bForceGetSection, GEngineIni))
 	{
 		// Create a config file and save to a temp location. This file will be copied to
 		// the crash folder for all crash reports create by this session.
-		FConfigFile CrashConfigFile;
 
 		FConfigSection CRCConfigSectionCopy(*CRCConfigSection);
 		CrashConfigFile.Add(ConfigSectionName, CRCConfigSectionCopy);
 
 		CrashConfigFile.Dirty = true;
+	}
+
+#if WITH_EDITOR
+	if (const FConfigSection* CRCEConfigSection = GConfig->GetSection(ConfigSectionName, bForceGetSection, GEditorIni))
+	{
+		for (FConfigSection::TConstIterator ConfigValueIt(*CRCEConfigSection); ConfigValueIt; ++ConfigValueIt)
+		{
+			CrashConfigFile.SetInSection(ConfigSectionName, ConfigValueIt.Key(), ConfigValueIt.Value().GetValue());
+		}
+
+		CrashConfigFile.Dirty = true;
+	}
+#endif
+
+	if (CrashConfigFile.Dirty)
+	{
 		CrashConfigFile.Write(FString(GetCrashConfigFilePath()));
 	}
 

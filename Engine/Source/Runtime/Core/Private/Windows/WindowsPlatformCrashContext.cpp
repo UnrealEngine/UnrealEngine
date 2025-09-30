@@ -360,19 +360,42 @@ void FWindowsPlatformCrashContext::CopyPlatformSpecificFiles(const TCHAR* Output
 {
 	FGenericCrashContext::CopyPlatformSpecificFiles(OutputDirectory, Context);
 
+	auto GetRecordCrashDump = [this](const TCHAR* Key)
+		{
+			bool bRecordCrashDump = true;
+
+			static const TCHAR* SectionName = TEXT("CrashReportClient");
+
+			const TCHAR* CrashConfigFilePath = GetCrashConfigFilePath();
+			if (IFileManager::Get().FileExists(CrashConfigFilePath))
+			{
+				FConfigFile CrashConfigFile;
+				CrashConfigFile.Read(CrashConfigFilePath);
+				if (CrashConfigFile.GetBool(SectionName, Key, bRecordCrashDump))
+				{
+					return bRecordCrashDump;
+				}
+			}
+
+#if UE_EDITOR
+			if (GConfig->GetBool(SectionName, Key, bRecordCrashDump, GEditorIni))
+			{
+				return bRecordCrashDump;
+			}
+#endif
+
+			GConfig->GetBool(SectionName, Key, bRecordCrashDump, GEngineIni);
+			return bRecordCrashDump;
+		};
+
 	bool bRecordCrashDump = true;
 	switch (Type)
 	{
 		case ECrashContextType::Stall:
-			GConfig->GetBool(TEXT("CrashReportClient"), TEXT("Stall.RecordDump"), bRecordCrashDump, GEngineIni);
+			bRecordCrashDump = GetRecordCrashDump(TEXT("Stall.RecordDump"));
 			break;
 		case ECrashContextType::Ensure:
-#if UE_EDITOR
-			if (!GConfig->GetBool(TEXT("CrashReportClient"), TEXT("Ensure.RecordDump"), bRecordCrashDump, GEditorIni))
-#endif
-			{
-				GConfig->GetBool(TEXT("CrashReportClient"), TEXT("Ensure.RecordDump"), bRecordCrashDump, GEngineIni);
-			}
+			bRecordCrashDump = GetRecordCrashDump(TEXT("Ensure.RecordDump"));
 			break;
 		case ECrashContextType::AbnormalShutdown:
 		case ECrashContextType::Assert:
