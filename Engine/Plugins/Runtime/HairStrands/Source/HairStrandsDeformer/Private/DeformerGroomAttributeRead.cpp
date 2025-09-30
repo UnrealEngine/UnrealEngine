@@ -292,13 +292,16 @@ FOptimusGroomAttributeReadProviderProxy::FOptimusGroomAttributeReadProviderProxy
 		UOptimusGroomExecDataInterface::GetExecutionDomainName(GroomAttributeGroup), InvocationElements, false);
 
 	// Compute the number of elements for the base indices
-	NumElements.Reset();
+	NumElements.SetNumZeroed(InvocationElements.Num());
+	int32 AssetIndex = 0;
 	for (TPair<UGroomAsset*, UE::Groom::Private::FGroupElements>& Elements : InvocationElements)
 	{
+		NumElements[AssetIndex].Reset();
 		for (int32 GroupIndex = 0, NumGroups = Elements.Value.GroupOffsets.Num()-1; GroupIndex < NumGroups; ++GroupIndex)
 		{
-			NumElements.Add(Elements.Value.GroupOffsets[GroupIndex+1]-Elements.Value.GroupOffsets[GroupIndex]);
+			NumElements[AssetIndex].Add(Elements.Value.GroupOffsets[GroupIndex+1]-Elements.Value.GroupOffsets[GroupIndex]);
 		}
+		++AssetIndex;
 	}
 }
 
@@ -681,17 +684,19 @@ void FOptimusGroomAttributeReadProviderProxy::GatherDispatchData(FDispatchData c
 
 	int32 InvocationIndex = 0;
 	int32 BaseValueIndex = 0;
-	for (const TPair<UGroomAsset*,UE::Groom::Private::FGroupElements>& AssetPair : GroupElements)
+	for (int32 AssetIndex = 0, NumAssets = GroupElements.Num(); AssetIndex < NumAssets; ++AssetIndex)
 	{
-		int32 InstanceIndex = 0;
-		for(int32 GroupIndex : AssetPair.Value.GroupIndices)
+		const UE::Groom::Private::FGroupElements& AssetElements = GroupElements[AssetIndex].Value;
+		for (int32 InstanceIndex = 0, NumInstances = GroupElements[AssetIndex].Value.GroupIndices.Num(); InstanceIndex < NumInstances; ++InstanceIndex)
 		{
+			const int32 GroupIndex = GroupElements[AssetIndex].Value.GroupIndices[InstanceIndex];
+			
 			FParameters& Parameters = ParameterArray[InvocationIndex];
-			if (const FHairGroupInstance* GroupInstance = AssetPair.Value.GroupInstances[InstanceIndex])
+			if (const FHairGroupInstance* GroupInstance = AssetElements.GroupInstances[InstanceIndex])
 			{
-				const int32 ElementCount = (NumElements.IsValidIndex(InvocationIndex) ? NumElements[InvocationIndex] : 0);
+				const int32 ElementCount = NumElements[AssetIndex][GroupIndex];
 
-				Parameters.NumValues = AssetPair.Value.GroupOffsets[InstanceIndex+1] - AssetPair.Value.GroupOffsets[InstanceIndex];
+				Parameters.NumValues = AssetElements.GroupOffsets[GroupIndex+1] - AssetElements.GroupOffsets[GroupIndex];
 				Parameters.BaseValueIndex = BaseValueIndex;
 				Parameters.ValueTypedData = AttributeValuesResources[InvocationIndex];
 
@@ -709,7 +714,6 @@ void FOptimusGroomAttributeReadProviderProxy::GatherDispatchData(FDispatchData c
 				Parameters.bHasIndexMapping = 0;
 				Parameters.IndexMappingBuffer = FallbackStructuredSRV;
 			}
-			++InstanceIndex;
 			++InvocationIndex;
 		}
 	}

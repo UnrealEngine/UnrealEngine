@@ -31,7 +31,7 @@ namespace UE::Groom
 			{
 				if (const TSharedPtr<FDataflowSimulationScene>& SimulationScene = Toolkit->GetSimulationScene())
 				{
-					if (GetGroomComponent(SimulationScene.Get()))
+					if (const UGroomComponent* GroomComponent = GetGroomComponent(SimulationScene.Get()))
 					{
 						constexpr uint8 NumFlags = static_cast<uint8>(EGroomViewMode::Count);
 						auto AddSimulationVisualisation = [this, &ViewportClient , &MenuBuilder, NumFlags](const TAttribute<FText>& FlagLabel, const EGroomViewMode ViewMode)
@@ -71,10 +71,26 @@ namespace UE::Groom
 								MenuBuilder.AddMenuEntry(FlagLabel, FText(), FSlateIcon(), Action, NAME_None, EUserInterfaceActionType::ToggleButton);
 							};
 
+						bool bEnableGuidesVisualisation = false;
+						if(TObjectPtr<UGroomAsset> GroomAsset = GroomComponent->GroomAsset)
+						{ 
+							for (int32 GroupIndex = 0; GroupIndex < GroomAsset->GetNumHairGroups(); ++GroupIndex)
+							{
+								if (GroomAsset->IsSimulationEnable(GroupIndex, INDEX_NONE) || GroomAsset->IsDeformationEnable(GroupIndex))
+								{
+									bEnableGuidesVisualisation = true;
+									break;
+								}
+							}
+						}
+
 						MenuBuilder.BeginSection(TEXT("GroomSimulation_Visualizations"), LOCTEXT("GroomSimulationVisualization", "Groom Simulation Visualization"));
 
-						AddSimulationVisualisation(LOCTEXT("SimulatedGuides", "Simulated guides"), EGroomViewMode::SimHairStrands);
-						AddSimulationVisualisation(LOCTEXT("RenderedStrands", "Rendered strands"), EGroomViewMode::RenderHairStrands);
+						if(bEnableGuidesVisualisation)
+						{ 
+							AddSimulationVisualisation(LOCTEXT("DeformedGuides", "Deformed guides"), EGroomViewMode::SimHairStrands);
+							AddSimulationVisualisation(LOCTEXT("GuidesInfluence", "Guides influence"), EGroomViewMode::RenderHairStrands);
+						}
 						AddSimulationVisualisation(LOCTEXT("StrandsGroups", "Strands groups"), EGroomViewMode::Group);
 						AddSimulationVisualisation(LOCTEXT("StrandsClumps", "Strands clumps"), EGroomViewMode::ClumpID);
 						AddSimulationVisualisation(LOCTEXT("StrandsClusters", "Strands clusters"), EGroomViewMode::Cluster);

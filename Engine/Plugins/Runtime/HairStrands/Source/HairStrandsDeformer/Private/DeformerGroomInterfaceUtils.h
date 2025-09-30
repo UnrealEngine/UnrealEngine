@@ -6,6 +6,8 @@
 #include "RenderGraphBuilder.h"
 #include "SkeletalMeshDeformerHelpers.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "SkeletalRenderPublic.h"
 #include "SkinnedMeshSceneProxyDesc.h"
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -165,7 +167,7 @@ namespace UE::Groom::Private
 	}
 
 	template<typename DataType>
-	FORCEINLINE bool HaveValidInstanceResources(const DataType& InstanceData)
+	static bool HaveValidInstanceResources(const DataType& InstanceData)
 	{
 		if(InstanceData.RestResource && InstanceData.DeformedResource)
 		{
@@ -178,7 +180,7 @@ namespace UE::Groom::Private
 		return false;
 	}
 
-	FORCEINLINE bool HaveGuidesInstanceResources(const TArray<const FHairGroupInstance*>& GroupInstances)
+	static bool HaveGuidesInstanceResources(const TArray<const FHairGroupInstance*>& GroupInstances)
 	{
 		for(const FHairGroupInstance* GroupInstance : GroupInstances)
 		{
@@ -203,12 +205,12 @@ namespace UE::Groom::Private
 	}
 
 	template<typename DataType>
-	FORCEINLINE bool HaveValidSkinnedResources(const DataType& SkinnedData, const int32 LODIndex)
+	static bool HaveValidSkinnedResources(const DataType& SkinnedData, const int32 LODIndex)
 	{
 		if(SkinnedData.HasValidRootData() && (SkinnedData.RestRootResource->GetRootCount() > 0) &&
 		  (SkinnedData.RestRootResource->LODs.Num() == SkinnedData.DeformedRootResource->LODs.Num()))
 		{
-			if(LODIndex < SkinnedData.RestRootResource->LODs.Num())
+			if(SkinnedData.RestRootResource->LODs.IsValidIndex(LODIndex))
 			{
 				FHairStrandsLODRestRootResource* RestLODDatas = SkinnedData.RestRootResource->LODs[LODIndex];
 				FHairStrandsLODDeformedRootResource* DeformedLODDatas = SkinnedData.DeformedRootResource->LODs[LODIndex];
@@ -219,7 +221,7 @@ namespace UE::Groom::Private
 		return false;
 	}
 
-	FORCEINLINE bool HaveGuidesSkinnedResources(const TArray<const FHairGroupInstance*>& GroupInstances)
+	static bool HaveGuidesSkinnedResources(const TArray<const FHairGroupInstance*>& GroupInstances)
 	{
 		for(const FHairGroupInstance* GroupInstance : GroupInstances)
 		{
@@ -295,39 +297,36 @@ namespace UE::Groom::Private
 						}
 					}
 				}
-				
-				if (const FHairGroupInstance* Instance = GroomComponent->GetGroupInstance(GroupIndex))
+				if (const TObjectPtr<UGroomAsset> GroomAsset = GroomComponent->GroomAsset)
 				{
-					if(Instance->Strands.IsValid())
+					if (GroomAsset->GetHairGroupsPlatformData().IsValidIndex(GroupIndex))
 					{
+						const FHairGroupPlatformData& GroupData = GroomAsset->GetHairGroupsPlatformData()[GroupIndex];
 						if(DomainName == UOptimusGroomAssetComponentSource::FStrandsExecutionDomains::Curves)
 						{
-							NumElements += bSourceElements ? Instance->Strands.GetData().GetNumSourceCurves() : Instance->Strands.GetData().GetNumCurves();
+							NumElements += bSourceElements ? GroupData.Strands.BulkData.GetNumSourceCurves() : GroupData.Strands.BulkData.GetNumCurves();
 						}
 						else if (DomainName == UOptimusGroomAssetComponentSource::FStrandsExecutionDomains::Edges)
 						{
-							NumElements +=  bSourceElements ? Instance->Strands.GetData().GetNumSourcePoints() - Instance->Strands.GetData().GetNumSourceCurves() :
-									Instance->Strands.GetData().GetNumPoints() - Instance->Strands.GetData().GetNumCurves();
+							NumElements += bSourceElements ? GroupData.Strands.BulkData.GetNumSourcePoints() - GroupData.Strands.BulkData.GetNumSourceCurves() :
+									GroupData.Strands.BulkData.GetNumPoints() - GroupData.Strands.BulkData.GetNumCurves();
 						}
 						else if (DomainName == UOptimusGroomAssetComponentSource::FStrandsExecutionDomains::Points)
 						{
-							NumElements += bSourceElements ? Instance->Strands.GetData().GetNumSourcePoints() : Instance->Strands.GetData().GetNumPoints();
+							NumElements += bSourceElements ? GroupData.Strands.BulkData.GetNumSourcePoints() : GroupData.Strands.BulkData.GetNumPoints();
 						}
-					}
-					if(Instance->Guides.IsValid())
-					{
-						if(DomainName == UOptimusGroomAssetComponentSource::FGuidesExecutionDomains::Curves)
+						else if(DomainName == UOptimusGroomAssetComponentSource::FGuidesExecutionDomains::Curves)
 						{
-							NumElements += bSourceElements ? Instance->Guides.GetData().GetNumSourceCurves() : Instance->Guides.GetData().GetNumCurves();
+							NumElements += bSourceElements ? GroupData.Guides.BulkData.GetNumSourceCurves() : GroupData.Guides.BulkData.GetNumCurves();
 						}
 						else if (DomainName == UOptimusGroomAssetComponentSource::FGuidesExecutionDomains::Edges)
 						{
-							NumElements += bSourceElements ? Instance->Guides.GetData().GetNumSourcePoints() - Instance->Guides.GetData().GetNumSourceCurves() :
-								Instance->Guides.GetData().GetNumPoints() - Instance->Guides.GetData().GetNumCurves();
+							NumElements += bSourceElements ? GroupData.Guides.BulkData.GetNumSourcePoints() - GroupData.Guides.BulkData.GetNumSourceCurves() :
+								GroupData.Guides.BulkData.GetNumPoints() - GroupData.Guides.BulkData.GetNumCurves();
 						}
 						else if (DomainName == UOptimusGroomAssetComponentSource::FGuidesExecutionDomains::Points)
 						{
-							NumElements += bSourceElements ? Instance->Guides.GetData().GetNumSourcePoints() : Instance->Guides.GetData().GetNumPoints();
+							NumElements += bSourceElements ? GroupData.Guides.BulkData.GetNumSourcePoints() : GroupData.Guides.BulkData.GetNumPoints();
 						}
 					}
 				}
@@ -354,6 +353,149 @@ namespace UE::Groom::Private
 					{
 						InvocationCounts.Add(GroupOffsets[GroupIndex+1]-GroupOffsets[GroupIndex]);
 						TotalCount += InvocationCounts.Last();
+					}
+				}
+			}
+		}
+		return TotalCount;
+	}
+
+	static int32 FillCollisionOverlappingComponents(const TSet<TObjectPtr<UGroomComponent>>& GroomComponents,
+		const TMap<TObjectPtr<UMeshComponent>, int32>& CollisionComponents, TArray<TPair<TObjectPtr<UMeshComponent>, int32>>& OverlappingComponents)
+	{
+		OverlappingComponents.Reset();
+		for(const TPair<TObjectPtr<UMeshComponent>, int32>& CollisionComponent : CollisionComponents)
+		{
+			if(CollisionComponent.Key)
+			{
+				const FBoxSphereBounds CollisionBounds = CollisionComponent.Key->GetLocalBounds().TransformBy(CollisionComponent.Key->GetComponentTransform());
+				for(const UGroomComponent* GroomComponent : GroomComponents)
+				{
+					if(GroomComponent)
+					{
+						const uint32 NumGroups = GroomComponent->GetGroupCount();
+						for (uint32 GroupIndex = 0; GroupIndex < NumGroups; ++GroupIndex)
+						{
+							if (const FHairGroupInstance* GroupInstance = GroomComponent->GetGroupInstance(GroupIndex))
+							{
+								if(FBoxSphereBounds::BoxesIntersect(GroupInstance->GetBounds(), CollisionBounds))
+								{
+									OverlappingComponents.Add(CollisionComponent);
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		return OverlappingComponents.Num();
+	}
+
+	static int32 GetCollisionNumInvocations(const TArray<TPair<TObjectPtr<UMeshComponent>, int32>>& CollisionComponents)
+	{
+		int32 NumInvocations = 0;
+		
+		for(const TPair<TObjectPtr<UMeshComponent>, int32>& CollisionComponent : CollisionComponents)
+		{
+			if(CollisionComponent.Key)
+			{
+				if(const USkinnedMeshComponent* SkinnedMeshComponent = Cast<const USkinnedMeshComponent>(CollisionComponent.Key))
+				{
+					if(SkinnedMeshComponent->MeshObject)
+					{	
+						const FSkeletalMeshRenderData& MeshRenderData = SkinnedMeshComponent->MeshObject->GetSkeletalMeshRenderData();
+						{
+							const int32 ValidLod = SkinnedMeshComponent->GetPredictedLODLevel();
+							if(MeshRenderData.LODRenderData.IsValidIndex(ValidLod))
+							{
+								NumInvocations += MeshRenderData.LODRenderData[ValidLod].RenderSections.Num();
+							}
+						}
+					}
+				}
+				else if(const UStaticMeshComponent* StaticMeshComponent = Cast<const UStaticMeshComponent>(CollisionComponent.Key))
+				{
+					if(StaticMeshComponent->GetStaticMesh())
+					{
+						if(const FStaticMeshRenderData* MeshRenderData = StaticMeshComponent->GetStaticMesh()->GetRenderData())
+						{
+							const int32 ValidLod = MeshRenderData->GetCurrentFirstLODIdx(0); 
+							if(MeshRenderData->LODResources.IsValidIndex(ValidLod))
+							{
+								NumInvocations += MeshRenderData->LODResources[ValidLod].Sections.Num();
+							}
+						}
+					}
+				}
+			}
+		}
+		return NumInvocations;		
+	}
+	
+	static int32 GetCollisionInvocationElementCounts(const TArray<TPair<TObjectPtr<UMeshComponent>, int32>>& CollisionComponents, const FName DomainName, TArray<int32>& InvocationCounts)
+	{
+		InvocationCounts.Reset();
+		int32 TotalCount = 0;
+		for(const TPair<TObjectPtr<UMeshComponent>, int32>& CollisionComponent : CollisionComponents)
+		{
+			if(CollisionComponent.Key)
+			{
+				if(const USkinnedMeshComponent* SkinnedMeshComponent = Cast<const USkinnedMeshComponent>(CollisionComponent.Key))
+				{
+					if(SkinnedMeshComponent->MeshObject)
+					{
+						const FSkeletalMeshRenderData& MeshRenderData = SkinnedMeshComponent->MeshObject->GetSkeletalMeshRenderData();
+						{
+							const int32 ValidLod = SkinnedMeshComponent->GetPredictedLODLevel();
+							if(MeshRenderData.LODRenderData.IsValidIndex(ValidLod))
+							{
+								const FSkeletalMeshLODRenderData& LodRenderData = MeshRenderData.LODRenderData[ValidLod];
+								
+								const int32 NumSections = LodRenderData.RenderSections.Num();
+								for(int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
+								{
+									if(DomainName == UOptimusGroomCollisionComponentSource::FCollisionExecutionDomains::Vertices)
+									{
+										InvocationCounts.Add(LodRenderData.RenderSections[SectionIndex].NumVertices);
+										TotalCount += InvocationCounts.Last();
+									}
+									else if(DomainName == UOptimusGroomCollisionComponentSource::FCollisionExecutionDomains::Triangles)
+									{
+										InvocationCounts.Add(LodRenderData.RenderSections[SectionIndex].NumTriangles);
+										TotalCount += InvocationCounts.Last();
+									}
+								}
+							}
+						}
+					}
+				}
+				else if(const UStaticMeshComponent* StaticMeshComponent = Cast<const UStaticMeshComponent>(CollisionComponent.Key))
+				{
+					if(StaticMeshComponent->GetStaticMesh())
+					{
+						if(const FStaticMeshRenderData* MeshRenderData = StaticMeshComponent->GetStaticMesh()->GetRenderData())
+						{
+							const int32 ValidLod = MeshRenderData->GetCurrentFirstLODIdx(0);
+							if(MeshRenderData->LODResources.IsValidIndex(ValidLod))
+							{
+								const FStaticMeshLODResources& LodRenderData = MeshRenderData->LODResources[ValidLod];
+
+								const int32 NumSections = LodRenderData.Sections.Num();
+								for(int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
+								{
+									if(DomainName == UOptimusGroomCollisionComponentSource::FCollisionExecutionDomains::Vertices)
+									{
+										InvocationCounts.Add(LodRenderData.Sections[SectionIndex].MaxVertexIndex - LodRenderData.Sections[SectionIndex].MinVertexIndex);
+										TotalCount += InvocationCounts.Last();
+									}
+									else if(DomainName == UOptimusGroomCollisionComponentSource::FCollisionExecutionDomains::Triangles)
+									{
+										InvocationCounts.Add(LodRenderData.Sections[SectionIndex].NumTriangles);
+										TotalCount += InvocationCounts.Last();
+									}
+								}
+							}
+						}
 					}
 				}
 			}

@@ -174,5 +174,79 @@ bool UOptimusGroomSolverComponentSource::GetComponentElementCountsForExecutionDo
 	return false;
 }
 
+FName UOptimusGroomCollisionComponentSource::FCollisionExecutionDomains::Vertices("CollisionVertices");
+FName UOptimusGroomCollisionComponentSource::FCollisionExecutionDomains::Triangles("CollisionTriangles");
+
+FText UOptimusGroomCollisionComponentSource::GetDisplayName() const
+{
+	return LOCTEXT("GroomCollisionComponent", "Groom Collision Component");
+}
+
+TSubclassOf<UActorComponent> UOptimusGroomCollisionComponentSource::GetComponentClass() const
+{
+	return UGroomSolverComponent::StaticClass();
+}
+
+bool UOptimusGroomCollisionComponentSource::IsUsableAsPrimarySource() const
+{
+	return GetComponentClass()->IsChildOf<UGroomSolverComponent>();
+}
+
+TArray<FName> UOptimusGroomCollisionComponentSource::GetExecutionDomains() const
+{
+	return {FCollisionExecutionDomains::Vertices, FCollisionExecutionDomains::Triangles};
+}
+
+int32 UOptimusGroomCollisionComponentSource::GetLodIndex(const UActorComponent* InComponent) const
+{
+	int32 LODIndex = 0;
+	if(const UGroomSolverComponent* GroomSolver = Cast<UGroomSolverComponent>(InComponent))
+	{
+		int32 LODCount = 1;
+		for(const TPair<TObjectPtr<UMeshComponent>, int32>& CollisionComponent : GroomSolver->GetCollisionComponents())
+		{
+			if (USkinnedMeshComponent* SkinnedMeshComponent = Cast<USkinnedMeshComponent>(CollisionComponent.Key))
+			{
+				LODIndex += SkinnedMeshComponent->GetPredictedLODLevel() * LODCount;
+				LODCount *= SkinnedMeshComponent->GetNumLODs();
+			}
+		}
+	}
+	
+	return LODIndex;
+}
+
+uint32 UOptimusGroomCollisionComponentSource::GetDefaultNumInvocations(const UActorComponent* ActorComponent, int32 LodIndex) const
+{
+	if(const UGroomSolverComponent* GroomSolver = Cast<UGroomSolverComponent>(ActorComponent))
+	{
+		TArray<TPair<TObjectPtr<UMeshComponent>, int32>> CollisionComponents;
+		for(const TPair<TObjectPtr<UMeshComponent>, int32>& CollisionComponent : GroomSolver->GetCollisionComponents())
+		{
+			CollisionComponents.Add(CollisionComponent);
+		}
+		return UE::Groom::Private::GetCollisionNumInvocations(CollisionComponents);
+	}
+	
+	return 0;
+}
+
+bool UOptimusGroomCollisionComponentSource::GetComponentElementCountsForExecutionDomain(
+	FName DomainName,const UActorComponent* ActorComponent, int32 LodIndex, TArray<int32>& InvocationElementCounts) const
+{
+	if(const UGroomSolverComponent* GroomSolver = Cast<UGroomSolverComponent>(ActorComponent))
+	{
+		TArray<TPair<TObjectPtr<UMeshComponent>, int32>> CollisionComponents;
+		for(const TPair<TObjectPtr<UMeshComponent>, int32>& CollisionComponent : GroomSolver->GetCollisionComponents())
+		{
+			CollisionComponents.Add(CollisionComponent);
+		}
+		InvocationElementCounts.Reset();
+		const uint32 TotalCount = UE::Groom::Private::GetCollisionInvocationElementCounts(CollisionComponents, DomainName, InvocationElementCounts);
+		return true;
+	}
+	return false;
+}
+
 
 #undef LOCTEXT_NAMESPACE
