@@ -224,6 +224,12 @@ public:
 	/** Get the size of the project browser window */
 	static FVector2D GetProjectBrowserWindowSize() { return FVector2D(1206, 822); }
 
+	// Spawns the home screen tab
+	static TSharedRef<SDockTab> SpawnHomeScreenWindow(const FSpawnTabArgs& InArgs);
+
+	// Create the home screen widget
+	static TSharedRef<SWidget> CreateHomeScreenWidget();
+
 private:
 
 	// Handles the level editor module starting to recompile.
@@ -246,9 +252,6 @@ private:
 
 	// Handles launching code accessor
 	void HandleCodeAccessorLaunching( );
-
-	// Spawns the home screen tab
-	TSharedRef<SDockTab> SpawnHomeScreenWindow(const FSpawnTabArgs& InArgs);
 
 	// Reset delegate
 	void ClearDelayedShowMainFrameDelegate()
@@ -335,7 +338,7 @@ private:
 	// Web browser widget instance
 	static TSharedPtr<SWebBrowser> WebBrowser;
 
-	/** Holds the tab manager that manages the HomeScreen tab. */
-    TSharedPtr<FTabManager> HomeScreenTabManager;
+	// Holds the tab manager that manages the HomeScreen tab.
+    static TSharedPtr<FTabManager> HomeScreenTabManager;
 
 };
