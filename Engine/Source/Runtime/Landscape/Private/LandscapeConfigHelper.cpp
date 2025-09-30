@@ -390,7 +390,7 @@ void FLandscapeConfigHelper::CopyRegionToComponent(ULandscapeInfo* InLandscapeIn
 		{
 			CopyData(Layer.LayerData, NewWeightData, InRegion, NewRegion, bInResample);
 			FLandscapeEditDataInterface LandscapeEdit(NewLandscapeInfo);
-			LandscapeEdit.SetAlphaData(Layer.LayerInfo, NewRegion.Min.X, NewRegion.Min.Y, NewRegion.Max.X, NewRegion.Max.Y, NewWeightData.GetData(), 0);
+			LandscapeEdit.SetAlphaData(Layer.LayerInfo, NewRegion.Min.X, NewRegion.Min.Y, NewRegion.Max.X, NewRegion.Max.Y, NewWeightData.GetData(), /*Stride = */0);
 		}
 	}
 }
