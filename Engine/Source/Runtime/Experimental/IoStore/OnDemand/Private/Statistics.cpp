@@ -344,7 +344,7 @@ private:
 
 #define UE_IAX_COUNTER(Name, Type) Type G##Name[(uint8)EHttpRequestType::NUM_SOURCES] = {{TEXT(UE_STRINGIZE(Ias/Name)), TraceCounterDisplayHint_None}, {TEXT(UE_STRINGIZE(Iad/Name)), TraceCounterDisplayHint_None}};
 #define UE_IAX_MEMORY_COUNTER(Name, Type) Type G##Name[(uint8)EHttpRequestType::NUM_SOURCES] = {{TEXT(UE_STRINGIZE(Ias/Name)), TraceCounterDisplayHint_None}, {TEXT(UE_STRINGIZE(Iad/Name)), TraceCounterDisplayHint_Memory}};
-
+	
 // iorequest stats
 FCounterInt				GIoRequestCount(TEXT("Ias/IoRequestCount"), TraceCounterDisplayHint_None);
 FCounterAtomicInt		GIoRequestReadCount(TEXT("Ias/IoRequestReadCount"), TraceCounterDisplayHint_None);
@@ -588,15 +588,6 @@ FOnDemandIoBackendStats::FOnDemandIoBackendStats(FBackendStatus& InStatus)
 
 			PrintOnScreenStatistics(OutMessages);
 		});
-
-	ResetStatisticsCommand = FConsoleCommandPtr(IConsoleManager::Get().RegisterConsoleCommand(
-		TEXT("iax.ResetOnScreenStatistics"),
-		TEXT(""),
-		FConsoleCommandDelegate::CreateLambda([this]() -> void
-			{
-				ResetOnScreenStatistics();
-			}),
-		ECVF_Default));
 #endif // UE_ENABLE_ONSCREEN_STATISTICS
 }
 
@@ -722,37 +713,6 @@ void FOnDemandIoBackendStats::PrintPeriodicLogging()
 	}
 }
 
-void FOnDemandIoBackendStats::ResetOnScreenStatistics()
-{
-#if UE_ENABLE_ONSCREEN_STATISTICS
-
-#define UE_IAX_RESET_COUNTER(Counter) {for(auto& Value:Counter){Value.Set(0);}}	
-#define UE_IAX_RESET_VALUE(Counter) {for(auto& Value:Counter){Value = 0;}}
-
-	UE_IAX_RESET_COUNTER(GHttpDownloadedBytes);
-	UE_IAX_RESET_COUNTER(GHttpGetCount);
-	UE_IAX_RESET_VALUE(GHttpDurationMsAvg);
-	UE_IAX_RESET_COUNTER(GHttpRetryCount);
-
-	GHttpCdnCacheHit = 0;
-	GHttpCdnCacheMiss = 0;
-	GHttpCdnCacheUnknown = 0;
-
-	GCacheRejectBytes.Set(0);
-	GCacheReadBytes.Set(0);
-	GCacheGetCount.Set(0);
-
-	GCacheDecodeErrorCount.Set(0);
-
-	UE_IAX_RESET_COUNTER(GHttpDecodeErrorCount);
-	UE_IAX_RESET_COUNTER(GHttpErrorCount);
-
-	bValuesValidForAnalytics = false;
-
-#undef UE_IAX_RESET_COUNTER
-
-#endif // UE_ENABLE_ONSCREEN_STATISTICS
-}
 
 void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityMessageMap& OutMessages)
 {
@@ -926,7 +886,7 @@ void FOnDemandIoBackendStats::ReportGeneralAnalytics(TArray<FAnalyticsEventAttri
 
 void FOnDemandIoBackendStats::ReportEndPointAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const
 {
-	if (GIasReportHttpAnalyticsEnabled && bValuesValidForAnalytics)
+	if (GIasReportHttpAnalyticsEnabled)
 	{
 		auto ReportHttpStats = [&OutAnalyticsArray](const TCHAR* Prefix, EHttpRequestType Type)
 		{
