@@ -1978,12 +1978,6 @@ static TAutoConsoleVariable<int32> CVarSubstrateProjectClosuresPerPixelOverride(
 	TEXT("Select how the maximum number of closures evaluated per pixel is defined for each platforms.\n - Use Platform Closure Count: Use the mininum between the platform's closure count and the project's closure count.\n - Force Closure Count : Force the project's closure count on platforms supporting Adaptive GBuffer."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe | ECVF_Preview);
 
-static TAutoConsoleVariable<int32> CVarSubstrateBackCompatibility(
-	TEXT("r.SubstrateBackCompatibility"),
-	0,
-	TEXT("Disables Substrate multiple scattering and replaces Chan diffuse by Lambert."),
-	ECVF_ReadOnly | ECVF_RenderThreadSafe);
-
 static TAutoConsoleVariable<int32> CVarSubstrateOpaqueMaterialRoughRefraction(
 	TEXT("r.Substrate.OpaqueMaterialRoughRefraction"),
 	0, // Substrate 60fps by default
@@ -2213,11 +2207,6 @@ namespace Substrate
 		}
 
 		return PayloadSizeBytes;
-	}
-
-	bool IsBackCompatibilityEnabled()
-	{
-		return CVarSubstrateBackCompatibility.GetValueOnAnyThread() > 0 ? 1 : 0;
 	}
 	
 	bool IsRoughDiffuseEnabled()
