@@ -492,7 +492,7 @@ $ bCheckLicenseViolations (Boolean): Tells the UBT to check if module currently 
 
 $ bBreakBuildOnLicenseViolation (Boolean): Tells the UBT to break build if module currently being built is violating EULA.
 
-$ bUseFastPDBLinking (Nullable&lt;Boolean&gt;): Whether to use the :FASTLINK option when building with /DEBUG to create local PDBs on Windows. Fast, but currently seems to have problems finding symbols in the debugger.
+$ bUseFastPDBLinking (Nullable&lt;Boolean&gt;): Whether to use the :FASTLINK option when building with /DEBUG to create local PDBs on Windows. No longer recommended.
 
 $ bCreateMapFile (Boolean): Outputs a map file as part of the build.
 
