@@ -266,7 +266,7 @@ void FEngineAnalytics::AppendMachineStats(TArray<FAnalyticsEventAttribute>& Even
 	EventAttributes.Emplace(TEXT("OSMajor"), OSMajor);
 	EventAttributes.Emplace(TEXT("OSMinor"), OSMinor);
 	EventAttributes.Emplace(TEXT("OSVersion"), FPlatformMisc::GetOSVersion());
-	EventAttributes.Emplace(TEXT("Is64BitOS"), FPlatformMisc::Is64bitOperatingSystem());
+	EventAttributes.Emplace(TEXT("Is64BitOS"), true);
 	EventAttributes.Emplace(TEXT("GPUVendorID"), GRHIVendorId);
 	EventAttributes.Emplace(TEXT("GPUDeviceID"), GRHIDeviceId);
 	EventAttributes.Emplace(TEXT("GPUMemory"), static_cast<uint64>(TextureMemStats.DedicatedVideoMemory));

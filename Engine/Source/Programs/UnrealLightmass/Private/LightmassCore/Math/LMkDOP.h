@@ -537,11 +537,7 @@ struct FMultiBox
 	}
 };
 
-#if PLATFORM_64BITS
-	#define kDOPArray TArray
-#else
-	#define kDOPArray TChunkedArray
-#endif
+#define kDOPArray TArray
 
 namespace BoxTriangleIntersectionInternal
 {

@@ -31,19 +31,11 @@ FString FSteamSharedModule::GetSteamModulePath() const
 	const FString STEAM_SDK_ROOT_PATH(TEXT("Binaries/ThirdParty/Steamworks"));
 #if PLATFORM_WINDOWS
 
-	#if PLATFORM_64BITS
-		return FPaths::EngineDir() / STEAM_SDK_ROOT_PATH / STEAM_SDK_VER_PATH / TEXT("Win64/");
-	#else
-		return FPaths::EngineDir() / STEAM_SDK_ROOT_PATH / STEAM_SDK_VER_PATH / TEXT("Win32/");
-	#endif	//PLATFORM_64BITS
+	return FPaths::EngineDir() / STEAM_SDK_ROOT_PATH / STEAM_SDK_VER_PATH / TEXT("Win64/");
 
 #elif PLATFORM_LINUX
 
-	#if PLATFORM_64BITS
-		return FPaths::EngineDir() / STEAM_SDK_ROOT_PATH / STEAM_SDK_VER_PATH / TEXT("x86_64-unknown-linux-gnu/");
-	#else
-		return FPaths::EngineDir() / STEAM_SDK_ROOT_PATH / STEAM_SDK_VER_PATH / TEXT("i686-unknown-linux-gnu/");
-	#endif	//PLATFORM_64BITS
+	return FPaths::EngineDir() / STEAM_SDK_ROOT_PATH / STEAM_SDK_VER_PATH / TEXT("x86_64-unknown-linux-gnu/");
 	
 #elif PLATFORM_MAC
 	return FPaths::EngineDir() / STEAM_SDK_ROOT_PATH / STEAM_SDK_VER_PATH / TEXT("Mac/");
@@ -245,20 +237,14 @@ void FSteamSharedModule::LoadSteamModules()
 
 #if PLATFORM_WINDOWS
 
-#if PLATFORM_64BITS
-	FString Suffix("64");
-#else
-	FString Suffix;
-#endif // PLATFORM_64BITS
-
 	FString RootSteamPath = GetSteamModulePath();
 	FPlatformProcess::PushDllDirectory(*RootSteamPath);
-	SteamDLLHandle = FPlatformProcess::GetDllHandle(*(RootSteamPath + "steam_api" + Suffix + ".dll"));
+	SteamDLLHandle = FPlatformProcess::GetDllHandle(*(RootSteamPath + "steam_api64.dll"));
 	if (IsRunningDedicatedServer() && FCommandLine::IsInitialized() && FParse::Param(FCommandLine::Get(), TEXT("force_steamclient_link")))
 	{
-		FString SteamClientDLL("steamclient" + Suffix + ".dll"),
-			SteamTierDLL("tier0_s" + Suffix + ".dll"),
-			SteamVSTDDLL("vstdlib_s" + Suffix + ".dll");
+		FString SteamClientDLL("steamclient64.dll"),
+			SteamTierDLL("tier0_s64.dll"),
+			SteamVSTDDLL("vstdlib_s64.dll");
 
 		UE_LOG(LogSteamShared, Log, TEXT("Attempting to force linking the steam client dlls."));
 		bForceLoadSteamClientDll = true;

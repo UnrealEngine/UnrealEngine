@@ -45,21 +45,6 @@ public:
 
 	enum { NoTag = 0 };
 
-#if PLATFORM_32BITS
-private:
-	void*	Ptr = 0;
-	uint16	ArenaTag = 0;
-
-public:
-	UE_FORCEINLINE_HINT const uint16	GetArenaIndex() const									{ return ArenaTag; }
-	UE_FORCEINLINE_HINT void*			GetPointer()											{ return Ptr; }
-	UE_FORCEINLINE_HINT const void*		GetPointer() const										{ return Ptr; }
-	UE_FORCEINLINE_HINT void			SetPointerAndArena(void* InPtr, uint16 InArenaTag)	{ Ptr = InPtr; ArenaTag = InArenaTag; }
-
-	inline FArenaPointer(void* InPtr, uint16 InArenaTag) : Ptr(InPtr), ArenaTag(InArenaTag) {}
-
-#else
-
 private:
 	static constexpr int	ArenaShift	= 48;
 	static constexpr uint64 ArenaMask	= 0xffff000000000000;
@@ -74,7 +59,6 @@ public:
 	UE_FORCEINLINE_HINT void			SetPointerAndArena(void* InPtr, uint16 InArenaTag) { TaggedPointer = reinterpret_cast<void*>(UPTRINT(InPtr) | (UPTRINT(InArenaTag) << ArenaShift)); }
 
 	inline FArenaPointer(void* Ptr, uint16 ArenaIndex) : TaggedPointer(reinterpret_cast<void*>(UPTRINT(Ptr) | (UPTRINT(ArenaIndex) << ArenaShift))) {};
-#endif
 
 	inline operator bool() const	{ return !!GetPointer(); }
 

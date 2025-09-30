@@ -36,21 +36,12 @@ static TAutoConsoleVariable<float> CVarApplePlatformThreadCallStackMaxWait(
 // Internal helper functions not exposed to public
 int32 GetModuleImageSize( const struct mach_header* Header )
 {
-#if PLATFORM_64BITS
 	struct load_command *CurrentCommand = (struct load_command *)( (char *)Header + sizeof(struct mach_header_64) );
 	int32 ModuleSize = 0;
 	
 	// Check header
 	if( Header->magic != MH_MAGIC_64 )
 		return 0;
-#else
-	struct load_command *CurrentCommand = (struct load_command *)( (char *)Header + sizeof(struct mach_header) );
-	int32 ModuleSize = 0;
-	
-	// Check header
-	if( Header->magic != MH_MAGIC )
-		return 0;
-#endif
 	
 	for( int32 i = 0; i < Header->ncmds; i++ )
 	{
@@ -73,21 +64,12 @@ int32 GetModuleImageSize( const struct mach_header* Header )
 
 int32 GetModuleTimeStamp( const struct mach_header* Header )
 {
-#if PLATFORM_64BITS
 	struct load_command *CurrentCommand = (struct load_command *)( (char *)Header + sizeof(struct mach_header_64) );
 	int32 ModuleSize = 0;
 	
 	// Check header
 	if( Header->magic != MH_MAGIC_64 )
 		return 0;
-#else
-	struct load_command *CurrentCommand = (struct load_command *)( (char *)Header + sizeof(struct mach_header) );
-	int32 ModuleSize = 0;
-	
-	// Check header
-	if( Header->magic != MH_MAGIC )
-		return 0;
-#endif
 	
 	for( int32 i = 0; i < Header->ncmds; i++ )
 	{

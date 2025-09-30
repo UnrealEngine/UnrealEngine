@@ -201,22 +201,7 @@ class FAssetTagValueRef
 		{}
 	};
 
-#if PLATFORM_32BITS
-	class FStringPointer
-	{
-		uint64 Ptr;
-
-	public:
-		FStringPointer() = default;
-		explicit FStringPointer(const FString* InPtr) : Ptr(reinterpret_cast<uint64>(InPtr)) {}
-		FStringPointer& operator=(const FString* InPtr) { Ptr = reinterpret_cast<uint64>(InPtr); return *this; }
-
-		const FString* operator->() const { return reinterpret_cast<const FString*>(Ptr); }
-		operator const FString*() const { return reinterpret_cast<const FString*>(Ptr); }
-	};
-#else
 	using FStringPointer = const FString*;
-#endif
 
 	union
 	{

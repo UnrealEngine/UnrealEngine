@@ -36,11 +36,7 @@ static_assert(sizeof(UChar) == 2, "UChar (from ICU) is assumed to always be 2-by
 static_assert(PLATFORM_LITTLE_ENDIAN, "ICU data is only built for little endian platforms. You'll need to rebuild the data for your platform and update this code!");
 
 #if WITH_ICU_V64 && PLATFORM_WINDOWS
-	#if PLATFORM_32BITS
-		static_assert(sizeof(icu::Calendar) == 608, "icu::Calendar should be 608-bytes! Ensure relevant includes are wrapped in PRAGMA_PUSH_PLATFORM_DEFAULT_PACKING and PRAGMA_POP_PLATFORM_DEFAULT_PACKING.");
-	#else
-		static_assert(sizeof(icu::Calendar) == 616, "icu::Calendar should be 616-bytes! Ensure relevant includes are wrapped in PRAGMA_PUSH_PLATFORM_DEFAULT_PACKING and PRAGMA_POP_PLATFORM_DEFAULT_PACKING.");
-	#endif
+	static_assert(sizeof(icu::Calendar) == 616, "icu::Calendar should be 616-bytes! Ensure relevant includes are wrapped in PRAGMA_PUSH_PLATFORM_DEFAULT_PACKING and PRAGMA_POP_PLATFORM_DEFAULT_PACKING.");
 #endif
 
 namespace
@@ -233,11 +229,7 @@ void FICUInternationalization::LoadDLLs()
 	FString ICUBinariesRoot = FPaths::EngineDir() / TEXT("Binaries") / TEXT("ThirdParty") / TEXT("ICU") / TEXT("icu4c-53_1");
 
 #if PLATFORM_WINDOWS
-#if PLATFORM_64BITS
 	const FString PlatformFolderName = "Win64";
-#elif PLATFORM_32BITS
-	const FString PlatformFolderName = "Win32";
-#endif //PLATFORM_*BITS
 
 #if _MSC_VER >= 1900
 	const FString VSVersionFolderName = "VS2015";

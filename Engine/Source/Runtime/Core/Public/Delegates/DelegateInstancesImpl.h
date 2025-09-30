@@ -243,11 +243,7 @@ public:
 
 	uint64 GetBoundProgramCounterForTimerManager() const final
 	{
-#if PLATFORM_64BITS
 		return *((uint64*)&MethodPtr);
-#else
-		return *((uint32*)&MethodPtr);
-#endif
 	}
 
 	// Deprecated
@@ -468,11 +464,7 @@ public:
 
 	uint64 GetBoundProgramCounterForTimerManager() const final
 	{
-#if PLATFORM_64BITS
 		return *((uint64*)&MethodPtr);
-#else
-		return *((uint32*)&MethodPtr);
-#endif
 	}
 
 	// Deprecated
@@ -587,11 +579,7 @@ public:
 
 	uint64 GetBoundProgramCounterForTimerManager() const final
 	{
-#if PLATFORM_64BITS
 		return *((uint64*)&MethodPtr);
-#else
-		return *((uint32*)&MethodPtr);
-#endif
 	}
 
 	// Deprecated
@@ -720,11 +708,7 @@ public:
 
 	uint64 GetBoundProgramCounterForTimerManager() const final
 	{
-#if PLATFORM_64BITS
 		return *((uint64*)&StaticFuncPtr);
-#else
-		return *((uint32*)&StaticFuncPtr);
-#endif
 	}
 
 	// Deprecated

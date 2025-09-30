@@ -121,14 +121,7 @@ int32 GetOSVersionsHelper( TCHAR* OutOSVersionLabel, int32 OSVersionLabelLength,
 
 	// Get system info
 	SYSTEM_INFO SystemInfo;
-	if( FPlatformMisc::Is64bitOperatingSystem() )
-	{
-		GetNativeSystemInfo( &SystemInfo );
-	}
-	else
-	{
-		GetSystemInfo( &SystemInfo );
-	}
+	GetNativeSystemInfo( &SystemInfo );
 
 	OSVERSIONINFOEX OsVersionInfo = {0};
 	OsVersionInfo.dwOSVersionInfoSize = sizeof( OSVERSIONINFOEX );
@@ -385,17 +378,7 @@ namespace
 
 		// Get system info
 		SYSTEM_INFO SystemInfo;
-		const TCHAR* Architecture;
-		if (FPlatformMisc::Is64bitOperatingSystem())
-		{
-			Architecture = TEXT("64bit");
-			GetNativeSystemInfo(&SystemInfo);
-		}
-		else
-		{
-			Architecture = TEXT("32bit");
-			GetSystemInfo(&SystemInfo);
-		}
+		GetNativeSystemInfo(&SystemInfo);
 
 		OSVERSIONINFOEX OsVersionInfo = { 0 };
 		OsVersionInfo.dwOSVersionInfoSize = sizeof(OSVERSIONINFOEX);
@@ -414,7 +397,7 @@ namespace
 	#pragma warning(pop)
 	#endif
 		{
-			FCString::Snprintf(OutString, Length, TEXT("%d.%d.%d.%d.%d.%s"), OsVersionInfo.dwMajorVersion, OsVersionInfo.dwMinorVersion, OsVersionInfo.dwBuildNumber, OsVersionInfo.wProductType, OsVersionInfo.wSuiteMask, Architecture);
+			FCString::Snprintf(OutString, Length, TEXT("%d.%d.%d.%d.%d.64bit"), OsVersionInfo.dwMajorVersion, OsVersionInfo.dwMinorVersion, OsVersionInfo.dwBuildNumber, OsVersionInfo.wProductType, OsVersionInfo.wSuiteMask);
 			return true;
 		}
 		return false;
@@ -947,7 +930,7 @@ void FWindowsPlatformMisc::PlatformInit()
 {
 	FGenericPlatformMisc::LogNameEventStatsInit();
 
-#if defined(_MSC_VER) && _MSC_VER == 1800 && PLATFORM_64BITS
+#if defined(_MSC_VER) && _MSC_VER == 1800
 	// Work around bug in the VS 2013 math libraries in 64bit on certain windows versions. http://connect.microsoft.com/VisualStudio/feedback/details/811093 has details, remove this when runtime libraries are fixed
 	_set_FMA3_enable(0);
 #endif
@@ -1064,15 +1047,9 @@ void FWindowsPlatformMisc::SetGracefulTerminationHandler()
 	auto* SetCtrlCProc = (uint8*)SetConsoleCtrlHandler;
 	if (SetCtrlCProc[0] == 0xff && SetCtrlCProc[1] == 0x25)
 	{
-#if PLATFORM_64BITS
 		// Follow a possible "jmp [eip] + disp32" instruction to get to the actual
 		// implementation of the SetConsoleCtrlHandler function.
 		SetCtrlCProc = *(uint8**)(SetCtrlCProc + 6 + *(uint32*)(SetCtrlCProc + 2));
-#else
-		// Follow "jmp [disp32]"
-		uintptr_t Disp32 = *(uintptr_t*)(SetCtrlCProc + 2);
-		SetCtrlCProc = *(uint8**)(Disp32);
-#endif
 	}
 
 	// Patch the start of the SetConsoleCtrlHandler function.
@@ -2319,33 +2296,6 @@ bool FWindowsPlatformMisc::CommandLineCommands()
 	return HandleFirstInstall() && HandleGameExplorerIntegration() && HandleFirewallIntegration();
 }
 
-/**
- * Detects whether we're running in a 64-bit operating system.
- *
- * @return	true if we're running in a 64-bit operating system
- */
-bool FWindowsPlatformMisc::Is64bitOperatingSystem()
-{
-#if PLATFORM_64BITS
-	return true;
-#else
-	#pragma warning( push )
-	#pragma warning( disable: 4191 )	// unsafe conversion from 'type of expression' to 'type required'
-	typedef BOOL (WINAPI *LPFN_ISWOW64PROCESS)(HANDLE, PBOOL);
-	LPFN_ISWOW64PROCESS fnIsWow64Process = (LPFN_ISWOW64PROCESS) GetProcAddress( GetModuleHandle(TEXT("kernel32")), "IsWow64Process" );
-	BOOL bIsWoW64Process = 0;
-	if ( fnIsWow64Process != NULL )
-	{
-		if ( fnIsWow64Process(GetCurrentProcess(), &bIsWoW64Process) == 0 )
-		{
-			bIsWoW64Process = 0;
-		}
-	}
-	#pragma warning( pop )
-	return bIsWoW64Process == 1;
-#endif
-}
-
 bool FWindowsPlatformMisc::VerifyWindowsVersion(uint32 MajorVersion, uint32 MinorVersion, uint32 BuildNumber)
 {
 	OSVERSIONINFOEX Version;
@@ -3003,7 +2953,7 @@ private:
 	static bool CheckForCPUIDInstruction()
 	{
 		// all x86 64-bit CPUs support CPUID, no check required
-#if PLATFORM_HAS_CPUID && PLATFORM_64BITS
+#if PLATFORM_HAS_CPUID
 		return true;
 #else
 	#if PLATFORM_SEH_EXCEPTIONS_DISABLED

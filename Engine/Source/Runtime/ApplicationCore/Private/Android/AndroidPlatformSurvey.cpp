@@ -9,11 +9,7 @@
 
 bool FAndroidPlatformSurvey::GetSurveyResults(FHardwareSurveyResults& OutResults, bool bWait)
 {
-#if PLATFORM_64BITS
 	OutResults.OSBits = 64;
-#else
-	OutResults.OSBits = 32;
-#endif
 
 	FCString::Strcpy(OutResults.Platform, *(FAndroidMisc::GetDeviceMake() + TEXT("-") + FAndroidMisc::GetDeviceModel()));
 	FCString::Strcpy(OutResults.OSVersion, *FAndroidMisc::GetAndroidVersion());

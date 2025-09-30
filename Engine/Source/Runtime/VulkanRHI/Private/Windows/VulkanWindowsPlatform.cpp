@@ -50,12 +50,7 @@ bool FVulkanWindowsPlatform::LoadVulkanLibrary()
 	FString VarToUse = (bHasVulkanSDK) ? TEXT("VK_ADD_LAYER_PATH") : TEXT("VK_LAYER_PATH");
 	FString PreviousEnvVar = FPlatformMisc::GetEnvironmentVariable(*VarToUse);
 	FString UELayerPath = FPaths::EngineDir();
-	UELayerPath.Append(TEXT("Binaries/ThirdParty/Vulkan/"));
-#if PLATFORM_64BITS
-		UELayerPath.Append(TEXT("Win64"));
-#else
-		UELayerPath.Append(TEXT("Win32"));
-#endif
+	UELayerPath.Append(TEXT("Binaries/ThirdParty/Vulkan/Win64"));
 	
 	if(!PreviousEnvVar.IsEmpty())
 	{

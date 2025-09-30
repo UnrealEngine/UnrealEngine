@@ -2216,7 +2216,7 @@ void FRDGResourceDumpContext::Start()
 		JsonObject->SetStringField(TEXT("BuildVersion"), BuildVersion ? BuildVersion : TEXT(""));
 		JsonObject->SetStringField(TEXT("BuildTarget"), BuildTarget);
 		JsonObject->SetStringField(TEXT("BuildConfiguration"), BuildConfiguration);
-		JsonObject->SetNumberField(TEXT("Build64Bits"), (PLATFORM_64BITS ? 1 : 0));
+		JsonObject->SetNumberField(TEXT("Build64Bits"), 1);
 		JsonObject->SetStringField(TEXT("Platform"), FPlatformProperties::IniPlatformName());
 		JsonObject->SetStringField(TEXT("OS"), OSLabel);
 		JsonObject->SetStringField(TEXT("DeviceName"), FPlatformProcess::ComputerName());

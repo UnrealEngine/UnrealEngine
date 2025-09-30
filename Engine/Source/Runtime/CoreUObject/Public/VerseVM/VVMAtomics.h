@@ -72,11 +72,8 @@ inline void X86Ortop()
 {
 #if PLATFORM_WINDOWS
 	FGenericPlatformMisc::MemoryBarrier();
-#elif PLATFORM_64BITS
-	asm volatile("lock; orl $0, (%%rsp)" ::
-					 : "memory");
 #else
-	asm volatile("lock; orl $0, (%%esp)" ::
+	asm volatile("lock; orl $0, (%%rsp)" ::
 					 : "memory");
 #endif
 }

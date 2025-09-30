@@ -82,7 +82,6 @@ void FPlatformTypeLayoutParameters::InitializeForCurrent()
 {
 	Flags = Flag_Initialized;
 	if (WITH_EDITORONLY_DATA) Flags |= Flag_WithEditorOnly;
-	if (PLATFORM_32BITS) Flags |= Flag_Is32Bit;
 
 	check(GetRawPointerSize() == sizeof(void*));
 

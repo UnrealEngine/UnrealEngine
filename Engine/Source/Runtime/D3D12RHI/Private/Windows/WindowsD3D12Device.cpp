@@ -1799,11 +1799,6 @@ void FD3D12DynamicRHI::Init()
 
 	VERIFYD3D12RESULT(DxgiAdapter3->SetVideoMemoryReservation(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, FMath::Min((int64)LocalVideoMemoryInfo.AvailableForReservation, FD3D12GlobalStats::GTotalGraphicsMemory)));
 
-#if (UE_BUILD_SHIPPING && WITH_EDITOR) && PLATFORM_WINDOWS && !PLATFORM_64BITS
-	// Disable PIX for windows in the shipping editor builds
-	D3DPERF_SetOptions(1);
-#endif
-
 	// Multi-threaded resource creation is always supported in DX12, but allow users to disable it.
 	GRHISupportsAsyncTextureCreation = D3D12RHI_ShouldAllowAsyncResourceCreation();
 	if (GRHISupportsAsyncTextureCreation)

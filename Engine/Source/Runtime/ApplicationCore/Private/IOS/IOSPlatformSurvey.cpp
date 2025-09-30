@@ -12,11 +12,7 @@ bool FIOSPlatformSurvey::GetSurveyResults(FHardwareSurveyResults& OutResults, bo
 {
 	FCString::Strcpy(OutResults.Platform, FPlatformMisc::GetDefaultDeviceProfileName());
 	FCString::Strcpy(OutResults.OSVersion, *FString([[UIDevice currentDevice] systemVersion]));
-#if PLATFORM_64BITS
 	OutResults.OSBits = 64;
-#else
-	OutResults.OSBits = 32;
-#endif
 	FCString::Strcpy(OutResults.OSLanguage, *FString([[NSLocale preferredLanguages] objectAtIndex:0]));
 	FCString::Strcpy(OutResults.RenderingAPI, TEXT("Metal"));
 	OutResults.CPUCount = FPlatformMisc::NumberOfCores();

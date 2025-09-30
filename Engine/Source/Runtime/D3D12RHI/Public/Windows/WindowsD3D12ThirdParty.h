@@ -6,11 +6,7 @@
 
 #include "Microsoft/AllowMicrosoftPlatformTypes.h"
 
-#if PLATFORM_64BITS
-	#pragma pack(push,16)
-#else
-	#pragma pack(push,8)
-#endif
+#pragma pack(push,16)
 #define INITGUID
 THIRD_PARTY_INCLUDES_START
 	#include <d3d12.h>

@@ -2083,7 +2083,6 @@ bool FAutomationTestBase::TestEqual(const TCHAR* What, const int64 Actual, const
 	return true;
 }
 
-#if PLATFORM_64BITS
 bool FAutomationTestBase::TestEqual(const TCHAR* What, const SIZE_T Actual, const SIZE_T Expected)
 {
 	if (Actual != Expected)
@@ -2093,7 +2092,6 @@ bool FAutomationTestBase::TestEqual(const TCHAR* What, const SIZE_T Actual, cons
 	}
 	return true;
 }
-#endif
 
 bool FAutomationTestBase::TestEqual(const TCHAR* What, const float Actual, const float Expected, float Tolerance)
 {
@@ -2500,7 +2498,6 @@ bool FAutomationTestBase::TestGreaterEqual(const TCHAR* What, const int64 Actual
 	return false;
 }
 
-#if PLATFORM_64BITS
 bool FAutomationTestBase::TestLessThan(const TCHAR* What, const SIZE_T Actual, const SIZE_T Expected)
 {
 	if (Actual < Expected)
@@ -2540,7 +2537,6 @@ bool FAutomationTestBase::TestGreaterEqual(const TCHAR* What, const SIZE_T Actua
 	AddError(FString::Printf(TEXT("Expected '%s' to be greater than or equal to %" PRIuPTR ", but it was %" PRIuPTR "."), What, Expected, Actual), 1);
 	return false;
 }
-#endif // PLATFORM_64BITS
 
 bool FAutomationTestBase::TestLessThan(const TCHAR* What, const float Actual, const float Expected, float Tolerance)
 {

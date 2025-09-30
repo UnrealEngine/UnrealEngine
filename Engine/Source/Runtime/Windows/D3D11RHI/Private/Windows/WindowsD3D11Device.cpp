@@ -1581,11 +1581,6 @@ void FD3D11DynamicRHI::InitD3DDevice()
 
 		StateCache.Init(Direct3DDeviceIMContext);
 
-#if (UE_BUILD_SHIPPING && WITH_EDITOR) && !PLATFORM_64BITS
-		// Disable PIX for windows in the shipping editor builds
-		D3DPERF_SetOptions(1);
-#endif
-
 		// Check for async texture creation support.
 		D3D11_FEATURE_DATA_THREADING ThreadingSupport = {0};
 		VERIFYD3D11RESULT_EX(Direct3DDevice->CheckFeatureSupport(D3D11_FEATURE_THREADING, &ThreadingSupport, sizeof(ThreadingSupport)), Direct3DDevice);

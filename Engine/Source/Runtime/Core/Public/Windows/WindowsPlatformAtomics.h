@@ -48,19 +48,7 @@ struct FWindowsPlatformAtomics
 
 	static FORCEINLINE int64 InterlockedIncrement( volatile int64* Value )
 	{
-		#if PLATFORM_64BITS
-			return (int64)::_InterlockedIncrement64((long long*)Value);
-		#else
-			// No explicit instruction for 64-bit atomic increment on 32-bit processors; has to be implemented in terms of CMPXCHG8B
-			for (;;)
-			{
-				int64 OldValue = *Value;
-				if (_InterlockedCompareExchange64(Value, OldValue + 1, OldValue) == OldValue)
-				{
-					return OldValue + 1;
-				}
-			}
-		#endif
+		return (int64)::_InterlockedIncrement64((long long*)Value);
 	}
 
 	static FORCEINLINE int8 InterlockedDecrement( volatile int8* Value )
@@ -80,19 +68,7 @@ struct FWindowsPlatformAtomics
 
 	static FORCEINLINE int64 InterlockedDecrement( volatile int64* Value )
 	{
-		#if PLATFORM_64BITS
-			return (int64)::_InterlockedDecrement64((long long*)Value);
-		#else
-			// No explicit instruction for 64-bit atomic decrement on 32-bit processors; has to be implemented in terms of CMPXCHG8B
-			for (;;)
-			{
-				int64 OldValue = *Value;
-				if (_InterlockedCompareExchange64(Value, OldValue - 1, OldValue) == OldValue)
-				{
-					return OldValue - 1;
-				}
-			}
-		#endif
+		return (int64)::_InterlockedDecrement64((long long*)Value);
 	}
 
 	static FORCEINLINE int8 InterlockedAdd( volatile int8* Value, int8 Amount )
@@ -112,19 +88,7 @@ struct FWindowsPlatformAtomics
 
 	static FORCEINLINE int64 InterlockedAdd( volatile int64* Value, int64 Amount )
 	{
-		#if PLATFORM_64BITS
-			return (int64)::_InterlockedExchangeAdd64((int64*)Value, (int64)Amount);
-		#else
-			// No explicit instruction for 64-bit atomic add on 32-bit processors; has to be implemented in terms of CMPXCHG8B
-			for (;;)
-			{
-				int64 OldValue = *Value;
-				if (_InterlockedCompareExchange64(Value, OldValue + Amount, OldValue) == OldValue)
-				{
-					return OldValue;
-				}
-			}
-		#endif
+		return (int64)::_InterlockedExchangeAdd64((int64*)Value, (int64)Amount);
 	}
 
 	static FORCEINLINE int8 InterlockedExchange( volatile int8* Value, int8 Exchange )
@@ -144,19 +108,7 @@ struct FWindowsPlatformAtomics
 
 	static FORCEINLINE int64 InterlockedExchange( volatile int64* Value, int64 Exchange )
 	{
-		#if PLATFORM_64BITS
-			return (int64)::_InterlockedExchange64((long long*)Value, (long long)Exchange);
-		#else
-			// No explicit instruction for 64-bit atomic exchange on 32-bit processors; has to be implemented in terms of CMPXCHG8B
-			for (;;)
-			{
-				int64 OldValue = *Value;
-				if (_InterlockedCompareExchange64(Value, Exchange, OldValue) == OldValue)
-				{
-					return OldValue;
-				}
-			}
-		#endif
+		return (int64)::_InterlockedExchange64((long long*)Value, (long long)Exchange);
 	}
 
 	static FORCEINLINE void* InterlockedExchangePtr( void*volatile* Dest, void* Exchange )
@@ -215,19 +167,7 @@ struct FWindowsPlatformAtomics
 
 	static FORCEINLINE int64 InterlockedAnd(volatile int64* Value, const int64 AndValue)
 	{
-		#if PLATFORM_64BITS
-			return (int64)::_InterlockedAnd64((volatile long long*)Value, (long long)AndValue);
-		#else
-			// No explicit instruction for 64-bit atomic and on 32-bit processors; has to be implemented in terms of CMPXCHG8B
-			for (;;)
-			{
-				const int64 OldValue = *Value;
-				if (_InterlockedCompareExchange64(Value, OldValue & AndValue, OldValue) == OldValue)
-				{
-					return OldValue;
-				}
-			}
-		#endif
+		return (int64)::_InterlockedAnd64((volatile long long*)Value, (long long)AndValue);
 	}
 
 	static FORCEINLINE int8 InterlockedOr(volatile int8* Value, const int8 OrValue)
@@ -247,19 +187,7 @@ struct FWindowsPlatformAtomics
 
 	static FORCEINLINE int64 InterlockedOr(volatile int64* Value, const int64 OrValue)
 	{
-		#if PLATFORM_64BITS
-			return (int64)::_InterlockedOr64((volatile long long*)Value, (long long)OrValue);
-		#else
-			// No explicit instruction for 64-bit atomic or on 32-bit processors; has to be implemented in terms of CMPXCHG8B
-			for (;;)
-			{
-				const int64 OldValue = *Value;
-				if (_InterlockedCompareExchange64(Value, OldValue | OrValue, OldValue) == OldValue)
-				{
-					return OldValue;
-				}
-			}
-		#endif
+		return (int64)::_InterlockedOr64((volatile long long*)Value, (long long)OrValue);
 	}
 
 	static FORCEINLINE int8 InterlockedXor(volatile int8* Value, const int8 XorValue)
@@ -279,19 +207,7 @@ struct FWindowsPlatformAtomics
 
 	static FORCEINLINE int64 InterlockedXor(volatile int64* Value, const int64 XorValue)
 	{
-		#if PLATFORM_64BITS
-			return (int64)::_InterlockedXor64((volatile long long*)Value, (long long)XorValue);
-		#else
-			// No explicit instruction for 64-bit atomic xor on 32-bit processors; has to be implemented in terms of CMPXCHG8B
-			for (;;)
-			{
-				const int64 OldValue = *Value;
-				if (_InterlockedCompareExchange64(Value, OldValue ^ XorValue, OldValue) == OldValue)
-				{
-					return OldValue;
-				}
-			}
-		#endif
+		return (int64)::_InterlockedXor64((volatile long long*)Value, (long long)XorValue);
 	}
 
 	static FORCEINLINE int8 AtomicRead(volatile const int8* Src)
@@ -331,11 +247,7 @@ struct FWindowsPlatformAtomics
 
 	static FORCEINLINE int64 AtomicRead_Relaxed(volatile const int64* Src)
 	{
-		#if PLATFORM_64BITS
-			return ((std::atomic<int64>*)(Src))->load(std::memory_order_relaxed);
-		#else
-			return InterlockedCompareExchange((volatile int64*)Src, 0, 0);
-		#endif
+		return ((std::atomic<int64>*)(Src))->load(std::memory_order_relaxed);
 	}
 
 	static FORCEINLINE void AtomicStore(volatile int8* Src, int8 Val)
@@ -375,11 +287,7 @@ struct FWindowsPlatformAtomics
 
 	static FORCEINLINE void AtomicStore_Relaxed(volatile int64* Src, int64 Val)
 	{
-		#if PLATFORM_64BITS
-			((std::atomic<int64>*)(Src))->store(Val, std::memory_order_relaxed);
-		#else
-			InterlockedExchange(Src, Val);
-		#endif
+		((std::atomic<int64>*)(Src))->store(Val, std::memory_order_relaxed);
 	}
 
 	/**

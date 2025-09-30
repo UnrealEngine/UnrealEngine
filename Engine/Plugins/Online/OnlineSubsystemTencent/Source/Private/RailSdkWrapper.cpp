@@ -15,11 +15,7 @@
 #include "Misc/Paths.h"
 #include "OnlineSubsystem.h"
 
-#if PLATFORM_64BITS
 #define RAIL_SDK_MODULE_NAME	TEXT("rail_api64.dll")
-#else
-#define RAIL_SDK_MODULE_NAME	TEXT("rail_api.dll")
-#endif
 
 RailSdkWrapper::RailSdkWrapper()
 	: bIsInitialized(false)

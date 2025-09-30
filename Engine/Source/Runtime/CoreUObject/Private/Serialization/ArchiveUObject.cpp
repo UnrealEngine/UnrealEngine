@@ -78,11 +78,7 @@ FArchive& FArchiveUObject::SerializeObjectPtr(FArchive& Ar, FObjectPtr& Value)
 	// that the UObject* serialization codepath is going to overwrite it.  If for any reason it is not overwritten, the FObjectPtr
 	// will remain its initial value.  Note that the dummy value is chosen to represent an unaligned value that can't be a valid
 	// address for an object.
-	#if PLATFORM_64BITS
 	UObject* const DummyValue = (UObject* const)0xFFFF'FEFB'F123'4567;
-	#elif PLATFORM_32BITS
-	UObject* const DummyValue = (UObject* const)0xF123'4567;
-	#endif
 	UObject* Object = DummyValue;
 	if (!Ar.IsLoading())
 	{

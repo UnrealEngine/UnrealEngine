@@ -137,7 +137,7 @@ bool FMacPlatformSurvey::GetSurveyResults( FHardwareSurveyResults& OutResults, b
 	FMacPlatformMisc::GetOSVersions(OSXVersion, OSXBuild);
 	WriteFStringToResults(OutResults.OSVersion, FString(TEXT("Mac OS X ")) + OSXVersion);
 	WriteFStringToResults(OutResults.OSSubVersion, OSXBuild);
-	OutResults.OSBits = FPlatformMisc::Is64bitOperatingSystem() ? 64 : 32;
+	OutResults.OSBits = 64;
 
 	// OS language
 	NSArray* Languages = [[NSUserDefaults standardUserDefaults] objectForKey: @"AppleLanguages"];

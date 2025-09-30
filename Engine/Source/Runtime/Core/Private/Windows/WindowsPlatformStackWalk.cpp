@@ -215,7 +215,6 @@ static int32 CaptureStackTraceExternalProcess(uint64* BackTrace, uint32 MaxDepth
 		StackFrame64.AddrPC.Mode         = AddrModeFlat;
 		StackFrame64.AddrStack.Mode      = AddrModeFlat;
 		StackFrame64.AddrFrame.Mode      = AddrModeFlat;
-#if PLATFORM_64BITS
 #if PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
 		StackFrame64.AddrPC.Offset       = ContextCopy.Pc;
 		StackFrame64.AddrStack.Offset    = ContextCopy.Sp;
@@ -227,11 +226,6 @@ static int32 CaptureStackTraceExternalProcess(uint64* BackTrace, uint32 MaxDepth
 		StackFrame64.AddrFrame.Offset    = ContextCopy.Rbp;
 		MachineType                      = IMAGE_FILE_MACHINE_AMD64;
 #endif
-#else	//PLATFORM_64BITS
-		StackFrame64.AddrPC.Offset       = ContextCopy.Eip;
-		StackFrame64.AddrStack.Offset    = ContextCopy.Esp;
-		StackFrame64.AddrFrame.Offset    = ContextCopy.Ebp;
-#endif	//PLATFORM_64BITS
 
 		// Walk the stack one frame at a time.
 		while( bStackWalkSucceeded && (CurrentDepth < MaxDepth) )
@@ -417,8 +411,6 @@ UE_AUTORTFM_ALWAYS_OPEN uint32 FWindowsPlatformStackWalk::CaptureStackBackTrace(
 
 		FMicrosoftPlatformStackWalk::CaptureStackTraceInternal(BackTrace, MaxDepth, &HelperContext, GetCurrentThread(), &Depth);
 #else
-		static_assert(PLATFORM_64BITS, "Non-64 bit windows not supported");
-
 		// Raise an exception so CaptureStackBackTraceHelper has access to context record.
 		__try
 		{
@@ -690,11 +682,7 @@ UE_AUTORTFM_ALWAYS_OPEN void LoadSymbolsForModule(HMODULE ModuleHandle, const FS
 	MODULEINFO ModuleInfo = { 0 };
 	WCHAR ModuleName[FProgramCounterSymbolInfo::MAX_NAME_LENGTH] = { 0 };
 	WCHAR ImageName[FProgramCounterSymbolInfo::MAX_NAME_LENGTH] = { 0 };
-#if PLATFORM_64BITS
 	static_assert(sizeof(MODULEINFO) == 24, "Broken alignment for 64bit Windows include.");
-#else
-	static_assert(sizeof(MODULEINFO) == 12, "Broken alignment for 32bit Windows include.");
-#endif
 	FGetModuleInformation(ProcessHandle, ModuleHandle, &ModuleInfo, sizeof(ModuleInfo));
 	FGetModuleFileNameEx(ProcessHandle, ModuleHandle, ImageName, FProgramCounterSymbolInfo::MAX_NAME_LENGTH);
 	FGetModuleBaseName(ProcessHandle, ModuleHandle, ModuleName, FProgramCounterSymbolInfo::MAX_NAME_LENGTH);
@@ -841,11 +829,7 @@ UE_AUTORTFM_ALWAYS_OPEN int32 FWindowsPlatformStackWalk::GetProcessModuleSignatu
 		MODULEINFO ModuleInfo = {0};
 		WCHAR ModuleName[MAX_PATH] = {0};
 		WCHAR ImageName[MAX_PATH] = {0};
-#if PLATFORM_64BITS
 		static_assert(sizeof( MODULEINFO ) == 24, "Broken alignment for 64bit Windows include.");
-#else
-		static_assert(sizeof( MODULEINFO ) == 12, "Broken alignment for 32bit Windows include.");
-#endif
 		FGetModuleInformation( ProcessHandle, ModuleHandlePointer[ModuleIndex], &ModuleInfo, sizeof( ModuleInfo ) );
 		FGetModuleFileNameEx( ProcessHandle, ModuleHandlePointer[ModuleIndex], ImageName, MAX_PATH );
 		FGetModuleBaseName( ProcessHandle, ModuleHandlePointer[ModuleIndex], ModuleName, MAX_PATH );

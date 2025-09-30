@@ -120,11 +120,7 @@ namespace OpenGLConsoleVariables
 
 };
 
-#if PLATFORM_64BITS
 #define INDEX_TO_VOID(Index) (void*)((uint64)(Index))
-#else
-#define INDEX_TO_VOID(Index) (void*)((uint32)(Index))
-#endif
 
 enum EClearType
 {

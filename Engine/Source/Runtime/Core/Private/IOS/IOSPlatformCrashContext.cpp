@@ -267,10 +267,9 @@ void FIOSCrashContext::AddPlatformSpecificProperties() const
 	{
 		FString MajorVersion;
 		FString MinorVersion;
-		const FString Architecture = FPlatformMisc::Is64bitOperatingSystem() ? TEXT("64b") : TEXT("32b");
 		
 		FPlatformMisc::GetOSVersions(MajorVersion, MinorVersion);
-		FString AdditionalSystemSymbolsVersion = FString::Printf(TEXT("[%s %s %s]" ), *MajorVersion, *MinorVersion, *Architecture);
+		FString AdditionalSystemSymbolsVersion = FString::Printf(TEXT("[%s %s 64b]" ), *MajorVersion, *MinorVersion);
 		
 		AddCrashProperty(TEXT("AdditionalSystemSymbolsVersion"), AdditionalSystemSymbolsVersion);
 	}

@@ -110,12 +110,6 @@ void FWindowsPlatformMemory::Init()
 
 	FGenericPlatformMemory::Init();
 
-#if PLATFORM_32BITS
-	const int64 GB(1024*1024*1024);
-	SET_MEMORY_STAT(MCR_Physical, 2*GB); //2Gb of physical memory on win32
-	SET_MEMORY_STAT(MCR_PhysicalLLM, 5*GB);	// no upper limit on Windows. Choose 5GB because it's roughly the same as current consoles.
-#endif
-
 	if (IsRunningAsJob())
 	{
 		UE_LOG(LogMemory, Log, TEXT("Process is running as part of a Windows Job with separate resource limits"));
@@ -152,7 +146,6 @@ FMalloc* FWindowsPlatformMemory::BaseAllocator()
 	{
 		AllocatorToUse = EMemoryAllocatorToUse::Ansi;
 	}
-#if PLATFORM_64BITS
 	// Mimalloc is now the default allocator for editor and programs because it has shown
 	// both great performance and as much as half the memory usage of TBB after
 	// heavy editor workloads. See CL 15887498 description for benchmarks.
@@ -160,17 +153,14 @@ FMalloc* FWindowsPlatformMemory::BaseAllocator()
 	{
 		AllocatorToUse = EMemoryAllocatorToUse::Mimalloc;
 	}
-#endif
 	else if ((WITH_EDITORONLY_DATA || IS_PROGRAM) && TBBMALLOC_ENABLED) //-V517
 	{
 		AllocatorToUse = EMemoryAllocatorToUse::TBB;
 	}
-#if PLATFORM_64BITS
 	else if (USE_MALLOC_BINNED3)
 	{
 		AllocatorToUse = EMemoryAllocatorToUse::Binned3;
 	}
-#endif
 	else if (USE_MALLOC_BINNED2)
 	{
 		AllocatorToUse = EMemoryAllocatorToUse::Binned2;
@@ -205,12 +195,10 @@ FMalloc* FWindowsPlatformMemory::BaseAllocator()
 		AllocatorToUse = EMemoryAllocatorToUse::Mimalloc;
 	}
 #endif
-#if PLATFORM_64BITS
 	else if (FCString::Stristr(CommandLine, TEXT("-binnedmalloc3")))
 	{
 		AllocatorToUse = EMemoryAllocatorToUse::Binned3;
 	}
-#endif
 	else if (FCString::Stristr(CommandLine, TEXT("-binnedmalloc2")))
 	{
 		AllocatorToUse = EMemoryAllocatorToUse::Binned2;
@@ -268,11 +256,9 @@ FMalloc* FWindowsPlatformMemory::BaseAllocator()
 	case EMemoryAllocatorToUse::Binned2:
 		Instance = new FMallocBinned2();
 		break;
-#if PLATFORM_64BITS
 	case EMemoryAllocatorToUse::Binned3:
 		Instance = new FMallocBinned3();
 		break;
-#endif
 	default:	// intentional fall-through
 	case EMemoryAllocatorToUse::Binned:
 		Instance = new FMallocBinned((uint32)(GetConstants().BinnedPageSize&MAX_uint32), (uint64)MAX_uint32 + 1);
@@ -668,18 +654,8 @@ FPlatformMemory::FSharedMemoryRegion* FWindowsPlatformMemory::MapNamedSharedMemo
 			CreateMappingAccess = PAGE_READWRITE;
 		}
 
-		DWORD MaxSizeHigh = 
-#if PLATFORM_64BITS
-			(Size >> 32);
-#else
-			0;
-#endif // PLATFORM_64BITS
-
-		DWORD MaxSizeLow = Size
-#if PLATFORM_64BITS
-			& 0xFFFFFFFF
-#endif // PLATFORM_64BITS
-			;
+		DWORD MaxSizeHigh = (Size >> 32);
+		DWORD MaxSizeLow = Size & 0xFFFFFFFF;
 
 		Mapping = CreateFileMapping(INVALID_HANDLE_VALUE, (SECURITY_ATTRIBUTES*)pSecurityAttributes, CreateMappingAccess, MaxSizeHigh, MaxSizeLow, *Name);
 

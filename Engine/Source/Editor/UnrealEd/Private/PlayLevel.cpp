@@ -3211,17 +3211,11 @@ UGameInstance* UEditorEngine::CreateInnerProcessPIEGameInstance(FRequestPlaySess
 
 FText GeneratePIEViewportWindowTitle(const EPlayNetMode InNetMode, const FRequestPlaySessionParams& InSessionParams, const int32 ClientIndex, const float FixedTick, const bool bVRPreview)
 {
-#if PLATFORM_64BITS
-	const FString PlatformBitsString(TEXT("64"));
-#else
-	const FString PlatformBitsString(TEXT("32"));
-#endif
-
 	const FText WindowTitleOverride = GetDefault<UGeneralProjectSettings>()->ProjectDisplayedTitle;
 
 	FFormatNamedArguments Args;
 	Args.Add(TEXT("GameName"), FText::FromString(FString(WindowTitleOverride.IsEmpty() ? FApp::GetProjectName() : WindowTitleOverride.ToString())));
-	Args.Add(TEXT("PlatformBits"), FText::FromString(PlatformBitsString));
+	Args.Add(TEXT("PlatformBits"), FText::FromString(TEXT("64")));
 	Args.Add(TEXT("RHIName"), GEditor ? GEditor->GetActiveShaderPlatformFriendlyName(): FDataDrivenShaderPlatformInfo::GetFriendlyName(GMaxRHIShaderPlatform));
 	
 	if (InNetMode == PIE_Client)

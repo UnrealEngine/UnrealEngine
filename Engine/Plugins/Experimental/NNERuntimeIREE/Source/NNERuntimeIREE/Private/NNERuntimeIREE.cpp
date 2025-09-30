@@ -41,11 +41,7 @@ namespace UE::NNERuntimeIREE::Private
 	{
 		if (PlatformName.Equals("Windows"))
 		{
-			if (PLATFORM_64BITS)
-			{
-				return TEXT("Win64");
-			}
-			return TEXT("Win32");
+			return TEXT("Win64");
 		}
 		else
 		{

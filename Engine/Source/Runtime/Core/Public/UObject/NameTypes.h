@@ -814,7 +814,7 @@ public:
 	/** True for FName(), FName(NAME_None) and FName("None") */
 	[[nodiscard]] FORCEINLINE bool IsNone() const
 	{
-#if PLATFORM_64BITS && !WITH_CASE_PRESERVING_NAME
+#if !WITH_CASE_PRESERVING_NAME
 		return ToUnstableInt() == 0;
 #else
 		return ComparisonIndex.IsNone() && GetNumber() == NAME_NO_NUMBER_INTERNAL;

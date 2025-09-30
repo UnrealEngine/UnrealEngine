@@ -61,14 +61,8 @@ FNVDEC::FNVDEC()
 			LOAD_FROM_DLL(cuvidGetDecodeStatus);
 			LOAD_FROM_DLL(cuvidReconfigureDecoder);
 			LOAD_FROM_DLL(cuvidDestroyDecoder);
-
-#if PLATFORM_64BITS
 			LOAD_FROM_DLL64(cuvidMapVideoFrame);
 			LOAD_FROM_DLL64(cuvidUnmapVideoFrame);
-#else
-			LOAD_FROM_DLL(cuvidMapVideoFrame);
-			LOAD_FROM_DLL(cuvidUnmapVideoFrame);
-#endif
 		}
 		else
 		{

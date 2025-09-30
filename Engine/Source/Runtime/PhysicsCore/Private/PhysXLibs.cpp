@@ -37,7 +37,6 @@ namespace PhysDLLHelper
 #error "Unrecognized Visual Studio version."
 #endif
 
-#if PLATFORM_64BITS
 	FString RootPhysXPath(PhysXBinariesRoot + TEXT("Win64/") + VSDirectory);
 	FString RootAPEXPath(APEXBinariesRoot + TEXT("Win64/") + VSDirectory);
 	FString RootSharedPath(SharedBinariesRoot + TEXT("Win64/") + VSDirectory);
@@ -48,21 +47,6 @@ namespace PhysDLLHelper
 #elif PLATFORM_CPU_ARM_FAMILY
 	FString ArchName(TEXT("_arm64"));
 	FString ArchBits(TEXT("arm64"));
-#endif
-
-#else
-	FString RootPhysXPath(PhysXBinariesRoot + TEXT("Win32/") + VSDirectory);
-	FString RootAPEXPath(APEXBinariesRoot + TEXT("Win32/") + VSDirectory);
-	FString RootSharedPath(SharedBinariesRoot + TEXT("Win32/") + VSDirectory);
-
-#if PLATFORM_CPU_X86_FAMILY
-	FString ArchName(TEXT("_x86"));
-	FString ArchBits(TEXT("32"));
-#elif PLATFORM_CPU_ARM_FAMILY
-	FString ArchName(TEXT("_arm"));
-	FString ArchBits(TEXT("arm"));
-#endif
-
 #endif
 
 #ifdef UE_PHYSX_SUFFIX

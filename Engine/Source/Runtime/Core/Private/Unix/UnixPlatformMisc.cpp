@@ -1678,14 +1678,10 @@ bool FUnixPlatformMisc::IsRunningOnBattery()
 
 // Check known platforms if SYS_getrandom isn't defined
 #if !defined(SYS_getrandom)
-	#if PLATFORM_CPU_X86_FAMILY && PLATFORM_64BITS
+	#if PLATFORM_CPU_X86_FAMILY
 		#define SYS_getrandom 318
-	#elif PLATFORM_CPU_X86_FAMILY && !PLATFORM_64BITS
-		#define SYS_getrandom 355
-	#elif PLATFORM_CPU_ARM_FAMILY && PLATFORM_64BITS
+	#elif PLATFORM_CPU_ARM_FAMILY
 		#define SYS_getrandom 278
-	#elif PLATFORM_CPU_ARM_FAMILY && !PLATFORM_64BITS
-		#define SYS_getrandom 384
 	#endif
 #endif // !defined(SYS_getrandom)
 
@@ -1860,11 +1856,6 @@ int32 FUnixPlatformMisc::NumberOfWorkerThreadsToSpawn()
 
 namespace
 {
-
-// only set for x64 and arm64. If we compile for something later we'll need to avoid this code or
-// write syscall look up tables for the new arch. normally we always define things, but a compiler error
-// here would be ideal to catch issues.
-#if PLATFORM_64BITS
 	#if PLATFORM_CPU_X86_FAMILY
 		#define ARCHITECTURE_NUMBER AUDIT_ARCH_X86_64
 	#elif PLATFORM_CPU_ARM_FAMILY
@@ -1882,7 +1873,6 @@ namespace
 	#else
 		#error Unknown Architecture
 	#endif // PLATFORM_CPU_ARM_FAMILY
-#endif // PLATFORM_64BITS
 
 	class SyscallFilter
 	{

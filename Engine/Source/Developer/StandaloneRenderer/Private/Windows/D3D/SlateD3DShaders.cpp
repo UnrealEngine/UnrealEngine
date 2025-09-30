@@ -24,9 +24,7 @@ static HMODULE GetCompilerModule()
 {
 	// Override default compiler path to newer dll
 	FString CompilerPath = FPaths::EngineDir();
-#if !PLATFORM_64BITS
-	CompilerPath.Append(TEXT("Binaries/ThirdParty/Windows/DirectX/x86/d3dcompiler_47.dll"));
-#elif PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
+#if PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
 	CompilerPath.Append(TEXT("Binaries/ThirdParty/Windows/DirectX/arm64/d3dcompiler_47.dll"));
 #else
 	CompilerPath.Append(TEXT("Binaries/ThirdParty/Windows/DirectX/x64/d3dcompiler_47.dll"));

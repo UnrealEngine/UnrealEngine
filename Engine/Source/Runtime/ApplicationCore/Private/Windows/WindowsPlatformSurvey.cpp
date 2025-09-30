@@ -72,14 +72,7 @@ bool FWindowsPlatformSurvey::GetSurveyResults( FHardwareSurveyResults& OutResult
 
 	// Get system info
 	SYSTEM_INFO SystemInfo;
-	if (FPlatformMisc::Is64bitOperatingSystem())
-	{
-		GetNativeSystemInfo(&SystemInfo);
-	}
-	else
-	{
-		GetSystemInfo(&SystemInfo);
-	}
+	GetNativeSystemInfo(&SystemInfo);
 
 	// Get CPU count from SystemInfo
 	OutResults.CPUCount = SystemInfo.dwNumberOfProcessors;
@@ -173,7 +166,7 @@ bool FWindowsPlatformSurvey::GetSurveyResults( FHardwareSurveyResults& OutResult
 
 	// OS info
 	GetOSVersionLabels(SystemInfo, OutResults);
-	OutResults.OSBits = FPlatformMisc::Is64bitOperatingSystem() ? 64 : 32;
+	OutResults.OSBits = 64;
 
 	// OS language
 	LCID DefaultLocale = GetSystemDefaultLCID();

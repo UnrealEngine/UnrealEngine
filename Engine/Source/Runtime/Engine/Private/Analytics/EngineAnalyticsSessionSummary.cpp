@@ -162,7 +162,7 @@ FEngineAnalyticsSessionSummary::FEngineAnalyticsSessionSummary(TSharedPtr<IAnaly
 	Store->Set(TEXT("OSMajor"), OSMajor);
 	Store->Set(TEXT("OSMinor"), OSMinor);
 	Store->Set(TEXT("OSVersion"), FPlatformMisc::GetOSVersion());
-	Store->Set(TEXT("Is64BitOS"), FPlatformMisc::Is64bitOperatingSystem());
+	Store->Set(TEXT("Is64BitOS"), true);
 	Store->Set(TEXT("TotalPhysicalRAM"), FPlatformMemory::GetStats().TotalPhysical);
 	Store->Set(TEXT("CPUPhysicalCores"), FPlatformMisc::NumberOfCores());
 	Store->Set(TEXT("CPULogicalCores"), FPlatformMisc::NumberOfCoresIncludingHyperthreads());

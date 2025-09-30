@@ -214,7 +214,6 @@ namespace LowLevelTasks
 				, Priority((uintptr_t)ETaskPriority::Count)
 				, Flags((uintptr_t)ETaskFlags::DefaultFlags)
 			{
-				static_assert(!PLATFORM_32BITS, "32bit Platforms are not supported");
 				static_assert(uintptr_t(ETaskPriority::Count) <= (1ull << 3), "Not enough bits to store ETaskPriority");
 				static_assert(uintptr_t(ETaskState::Count) <= (1ull << 6), "Not enough bits to store ETaskState");
 				static_assert(uintptr_t(ETaskFlags::AllowEverything) < (1ull << 2), "Not enough bits to store ETaskFlags");

@@ -74,11 +74,7 @@ static XAUDIO2_PROCESSOR GetXAudio2ProcessorsToUse()
 #if USE_REDIST_LIB 
 const FString& GetDllName(FName Current = NAME_None) 
 {
-#if PLATFORM_64BITS
 	static const FString XAudio2_9Redist = FPaths::EngineDir() / TEXT("Binaries/ThirdParty/Windows/XAudio2_9/x64/xaudio2_9redist.dll");
-#else
-	static const FString XAudio2_9Redist = FPaths::EngineDir() / TEXT("Binaries/ThirdParty/Windows/XAudio2_9/x86/xaudio2_9redist.dll");
-#endif
 	return XAudio2_9Redist;
 }
 #endif //#if USE_REDIST_LIB 

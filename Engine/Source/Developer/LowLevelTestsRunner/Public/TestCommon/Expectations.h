@@ -91,7 +91,6 @@ namespace
 		return true;
 	}
 
-#if PLATFORM_64BITS
 	bool TestEqual(const TCHAR* What, const SIZE_T Actual, const SIZE_T Expected)
 	{
 		if (Actual != Expected)
@@ -101,7 +100,6 @@ namespace
 		}
 		return true;
 	}
-#endif
 
 	bool TestEqual(const TCHAR* What, const float Actual, const float Expected, float Tolerance = UE_KINDA_SMALL_NUMBER)
 	{

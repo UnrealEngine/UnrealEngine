@@ -1728,11 +1728,7 @@ const TCHAR* FWindowsPlatformProcess::GetModuleExtension()
 
 const TCHAR* FWindowsPlatformProcess::GetBinariesSubdirectory()
 {
-	if (PLATFORM_64BITS)
-	{
-		return TEXT("Win64");
-	}
-	return TEXT("Win32");
+	return TEXT("Win64");
 }
 
 const FString FWindowsPlatformProcess::GetModulesDirectory()

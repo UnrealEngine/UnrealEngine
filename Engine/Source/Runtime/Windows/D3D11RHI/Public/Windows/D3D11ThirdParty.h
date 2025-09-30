@@ -5,11 +5,7 @@
 #include "HAL/Platform.h"
 #include "Microsoft/AllowMicrosoftPlatformTypes.h"
 
-#if PLATFORM_64BITS
-	#pragma pack(push,16)
-#else
-	#pragma pack(push,8)
-#endif
+#pragma pack(push,16)
 
 THIRD_PARTY_INCLUDES_START
 	#include <d3d11_4.h>

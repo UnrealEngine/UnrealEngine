@@ -411,11 +411,7 @@ void FApp::PrintStartupLogMessages()
 	UE_LOG(LogInit, Log, TEXT("OS: %s (%s), CPU: %s, GPU: %s"), *OSLabel, *OSVersion, *FPlatformMisc::GetCPUBrand(), *FPlatformMisc::GetPrimaryGPUBrand());
 	UE_LOG(LogInit, Log, TEXT("CPU Model ID: %x, microcode revision: %x"), FPlatformMisc::GetCPUModelID(), FPlatformMisc::GetCPUMicrocodeRevision());
 
-#if PLATFORM_64BITS
 	UE_LOG(LogInit, Log, TEXT("Compiled (64-bit): %s %s"), BuildSettings::GetBuildDate(), BuildSettings::GetBuildTime());
-#else
-	UE_LOG(LogInit, Log, TEXT("Compiled (32-bit): %s %s"), BuildSettings::GetBuildDate(), BuildSettings::GetBuildTime());
-#endif
 
 #if PLATFORM_CPU_ARM_FAMILY
 	UE_LOG(LogInit, Log, TEXT("Architecture: arm64"));

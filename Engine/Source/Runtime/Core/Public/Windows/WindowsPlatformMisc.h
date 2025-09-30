@@ -155,7 +155,6 @@ struct FWindowsPlatformMisc
 	static CORE_API void CreateGuid(struct FGuid& Result);
 	static CORE_API EAppReturnType::Type MessageBoxExt( EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption );
 	static CORE_API bool CommandLineCommands();
-	static CORE_API bool Is64bitOperatingSystem();
 	static CORE_API bool IsValidAbsolutePathFormat(const FString& Path);
 	static CORE_API int32 NumberOfCores();
 	static CORE_API const FProcessorGroupDesc& GetProcessorGroupDesc();

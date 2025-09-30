@@ -402,9 +402,7 @@ uint32 FMicrosoftSpatialSound::Run()
 #if PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC
 	#define TARGET_ARCH TEXT("arm64")
 #else
-	#if PLATFORM_64BITS
-		#define TARGET_ARCH TEXT("x64")
-	#endif
+	#define TARGET_ARCH TEXT("x64")
 #endif
 
 void FMicrosoftSpatialSoundModule::StartupModule()

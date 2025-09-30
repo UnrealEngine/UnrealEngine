@@ -20,7 +20,6 @@ int UnixPlatformLookupSyscallNumberFromName(const FString& SyscallName)
 	// Use just a linear look-up as our N is small
 	static FSyscallEntry SyscallNameToNumber[] = {
 		// These syscall numbers are from the kernel
-#if PLATFORM_64BITS
 #if PLATFORM_CPU_X86_FAMILY
 		{TEXT("read"),		0},
 		{TEXT("write"),		1},
@@ -663,7 +662,6 @@ int UnixPlatformLookupSyscallNumberFromName(const FString& SyscallName)
 #else
 	#error Unkown Architecture
 #endif
-#endif // PLATFORM_64BITS
 	};
 
 	for (int Index = 0; Index < UE_ARRAY_COUNT(SyscallNameToNumber); Index++)

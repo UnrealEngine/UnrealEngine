@@ -435,14 +435,10 @@ bool FOpenXRHMDModule::InitRenderBridge()
 PFN_xrGetInstanceProcAddr FOpenXRHMDModule::GetDefaultLoader()
 {
 #if PLATFORM_WINDOWS
-#if PLATFORM_64BITS
 #if PLATFORM_CPU_ARM_FAMILY
 	FString BinariesPath = FPaths::EngineDir() / FString(TEXT("Binaries/ThirdParty/OpenXR/WinArm64"));
 #else
 	FString BinariesPath = FPaths::EngineDir() / FString(TEXT("Binaries/ThirdParty/OpenXR/win64"));
-#endif
-#else
-	FString BinariesPath = FPaths::EngineDir() / FString(TEXT("Binaries/ThirdParty/OpenXR/win32"));
 #endif
 
 	FString LoaderName = "openxr_loader.dll";

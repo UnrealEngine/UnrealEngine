@@ -50,64 +50,9 @@ IMPLEMENT_ALIGNED_TYPE(8);
 IMPLEMENT_ALIGNED_TYPE(16);
 #undef IMPLEMENT_ALIGNED_TYPE
 
-
-#if PLATFORM_64BITS
-
 /** Fixed 8bytes sized and aligned pointer for shader parameters. */
 template<typename PtrType>
 using TAlignedShaderParameterPtr = typename TAlignedTypedef<PtrType, SHADER_PARAMETER_POINTER_ALIGNMENT>::Type;
-
-static_assert(sizeof(void*) == 8, "Wrong PLATFORM_64BITS settings.");
-
-#else //!PLATFORM_64BITS
-
-/** Fixed 8bytes sized pointer for shader parameters. */
-template<typename PtrType>
-class alignas(SHADER_PARAMETER_POINTER_ALIGNMENT) TAlignedShaderParameterPtr
-{
-public:
-	TAlignedShaderParameterPtr()
-	{ }
-
-	TAlignedShaderParameterPtr(const PtrType& Other)
-		: Ref(Other)
-	{ }
-
-	TAlignedShaderParameterPtr(const TAlignedShaderParameterPtr<PtrType>& Other)
-		: Ref(Other.Ref)
-	{ }
-
-	inline void operator=(const PtrType& Other)
-	{
-		Ref = Other;
-	}
-
-	inline operator PtrType&()
-	{
-		return Ref;
-	}
-
-	inline operator const PtrType&() const
-	{
-		return Ref;
-	}
-
-	inline const PtrType& operator->() const
-	{
-		return Ref;
-	}
-
-private:
-	PtrType Ref;
-	#if !PLATFORM_64BITS
-		uint32 _Padding;
-		static_assert(sizeof(void*) == 4, "Wrong PLATFORM_64BITS settings.");
-	#endif
-
-	static_assert(sizeof(PtrType) == sizeof(void*), "T should be a pointer.");
-};
-
-#endif // !PLATFORM_64BITS
 
 /** Retrieve the metadata of a UB type */
 template<class UniformBufferStructType, typename = void>
@@ -510,11 +455,6 @@ class alignas(SHADER_PARAMETER_POINTER_ALIGNMENT) TRDGResourceAccessArray
 	using Super = TArray<ResourceAccessType, FRDGArrayAllocator>;
 public:
 	using Super::Super;
-
-private:
-#if !PLATFORM_64BITS
-	uint32 _Padding;
-#endif
 };
 
 using FRDGBufferAccessArray = TRDGResourceAccessArray<FRDGBufferAccess>;

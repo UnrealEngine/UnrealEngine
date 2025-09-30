@@ -46,11 +46,7 @@ inline uint32 FMediaInterlockedCompareExchange(uint32 volatile& variable, uint32
 
 inline void* FMediaInterlockedCompareExchangePointer(void* volatile& variable, void* pExchangeValue, void* pCompareValue)
 {
-#if PLATFORM_64BITS
 	return (void*)FPlatformAtomics::InterlockedCompareExchange((volatile int64*)&variable, (int64)pExchangeValue, (int64)pCompareValue);
-#else
-	return (void*)FPlatformAtomics::InterlockedCompareExchange((volatile int32*)&variable, (int32)pExchangeValue, (int32)pCompareValue);
-#endif
 }
 
 inline uint64 FMediaInterlockedRead64(uint64 volatile& variable)

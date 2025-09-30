@@ -1086,7 +1086,6 @@ bool FAutomationTestInequalityInt64::RunTest(const FString& Parameters)
 	return true;
 }
 
-#if PLATFORM_64BITS
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAutomationTestInequalitySizeT, "TestFramework.Validation.TestInequalitySizeT", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter);
 bool FAutomationTestInequalitySizeT::RunTest(const FString& Parameters)
 {
@@ -1114,7 +1113,6 @@ bool FAutomationTestInequalitySizeT::RunTest(const FString& Parameters)
 
 	return true;
 }
-#endif // PLATFORM_64BITS
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAutomationTestInequalityFloat, "TestFramework.Validation.TestInequalityFloat", EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter);
 bool FAutomationTestInequalityFloat::RunTest(const FString& Parameters)

@@ -26,11 +26,7 @@ namespace UE::RazerChroma
 
 	static const FString& GetRazerChromaDLLName()
 	{
-	#if PLATFORM_64BITS
 		static const FString RazerChromaEditorLibDLLName = TEXT("CChromaEditorLibrary64.dll");
-	#elif PLATFORM_32BITS
-		static const FString RazerChromaEditorLibDLLName = TEXT("CChromaEditorLibrary.dll");
-	#endif
 	
 		return RazerChromaEditorLibDLLName;
 	}
@@ -42,13 +38,7 @@ namespace UE::RazerChroma
 #if RAZER_CHROMA_SUPPORT
 
 		const FString PluginDirectory = IPluginManager::Get().FindPlugin(TEXT("RazerChromaDevices"))->GetBaseDir();
-
-#if PLATFORM_64BITS
 		const FString DllDirectory = FPaths::Combine(PluginDirectory, TEXT("Binaries/ThirdParty/Win64"));
-#elif PLATFORM_32BITS
-		const FString DllDirectory = FPaths::Combine(PluginDirectory, TEXT("Binaries/ThirdParty/Win32"));
-#endif		
-
 		const FString DllPath = FPaths::Combine(DllDirectory, GetRazerChromaDLLName());
 
 		if (FPaths::FileExists(DllPath))

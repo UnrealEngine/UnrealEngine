@@ -17,11 +17,6 @@ struct FPtrInfo
 	/** Address of the allocation. */
 	uint8* Ptr;
 
-#if PLATFORM_32BITS
-	/** Explicit padding for 32 bit builds */
-	uint8 Padding[4];
-#endif
-
 	FPtrInfo():
 		Size(0),
 		Ptr(0)

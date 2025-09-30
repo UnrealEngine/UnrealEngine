@@ -2003,9 +2003,7 @@ public:
 
 	CORE_API bool TestEqual(const TCHAR* What, const int32 Actual, const int32 Expected);
 	CORE_API bool TestEqual(const TCHAR* What, const int64 Actual, const int64 Expected);
-#if PLATFORM_64BITS
 	CORE_API bool TestEqual(const TCHAR* What, const SIZE_T Actual, const SIZE_T Expected);
-#endif
 	CORE_API bool TestEqual(const TCHAR* What, const float Actual, const float Expected, float Tolerance = UE_KINDA_SMALL_NUMBER);
 	CORE_API bool TestEqual(const TCHAR* What, const double Actual, const double Expected, double Tolerance = UE_KINDA_SMALL_NUMBER);
 	CORE_API bool TestEqual(const TCHAR* What, const FVector Actual, const FVector Expected, float Tolerance = UE_KINDA_SMALL_NUMBER);
@@ -2247,12 +2245,10 @@ public:
 	CORE_API bool TestLessEqual(const TCHAR* What, const int64 Actual, const int64 Expected);
 	CORE_API bool TestGreaterEqual(const TCHAR* What, const int32 Actual, const int32 Expected);
 	CORE_API bool TestGreaterEqual(const TCHAR* What, const int64 Actual, const int64 Expected);
-#if PLATFORM_64BITS
 	CORE_API bool TestLessThan(const TCHAR* What, const SIZE_T Actual, const SIZE_T Expected);
 	CORE_API bool TestGreaterThan(const TCHAR* What, const SIZE_T Actual, const SIZE_T Expected);
 	CORE_API bool TestLessEqual(const TCHAR* What, const SIZE_T Actual, const SIZE_T Expected);
 	CORE_API bool TestGreaterEqual(const TCHAR* What, const SIZE_T Actual, const SIZE_T Expected);
-#endif
 	CORE_API bool TestLessThan(const TCHAR* What, const float Actual, const float Expected, float Tolerance = UE_KINDA_SMALL_NUMBER);
 	CORE_API bool TestLessThan(const TCHAR* What, const double Actual, const double Expected, double Tolerance = UE_KINDA_SMALL_NUMBER);
 	CORE_API bool TestGreaterThan(const TCHAR* What, const float Actual, const float Expected, float Tolerance = UE_KINDA_SMALL_NUMBER);

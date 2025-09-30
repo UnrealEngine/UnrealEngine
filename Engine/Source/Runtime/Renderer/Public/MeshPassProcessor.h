@@ -1305,13 +1305,9 @@ public:
 
 			static inline uint32 PointerHash(const void* Key)
 			{
-#if PLATFORM_64BITS
 				// Ignoring the lower 4 bits since they are likely zero anyway.
 				// Higher bits are more significant in 64 bit builds.
 				return static_cast<uint32>(reinterpret_cast<UPTRINT>(Key) >> 4);
-#else
-				return reinterpret_cast<UPTRINT>(Key);
-#endif
 			};
 
 			static inline uint32 HashCombine(uint32 A, uint32 B)

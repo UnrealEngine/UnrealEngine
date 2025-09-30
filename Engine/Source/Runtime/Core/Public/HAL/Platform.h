@@ -159,9 +159,6 @@
 #ifndef PLATFORM_DESKTOP
 	#error "PLATFORM_DESKTOP must be defined"
 #endif
-#ifndef PLATFORM_64BITS
-	#error "PLATFORM_64BITS must be defined"
-#endif
 
 // Base defines, these have defaults
 #ifndef PLATFORM_LITTLE_ENDIAN
@@ -678,11 +675,16 @@
 #define MOBILE (#)
 #define PLATFORM_CONSOLE (#)
 
-// These is computed, not predefined
-#define PLATFORM_32BITS					(!PLATFORM_64BITS)
-#if !PLATFORM_64BITS
-	#error "UE only supports 64-bit platforms"
+#ifdef PLATFORM_32BITS
+	#undef PLATFORM_32BITS
+//	#error PLATFORM_32BITS should not be defined.
 #endif
+#ifdef PLATFORM_64BITS
+	#undef PLATFORM_64BITS
+//	#error PLATFORM_64BITS should not be defined.
+#endif
+#define PLATFORM_32BITS /*UE_DEPRECATED_MACRO(5.8, "PLATFORM_32BITS is deprecated as UE only supports 64-bit.")*/ 0
+#define PLATFORM_64BITS /*UE_DEPRECATED_MACRO(5.8, "PLATFORM_64BITS is deprecated as UE only supports 64-bit.")*/ 1
 
 // not supported by the platform system yet or maybe ever
 #define PLATFORM_VTABLE_AT_END_OF_CLASS 0
@@ -1178,10 +1180,7 @@ namespace TypeTests
 	static_assert(!PLATFORM_WCHAR_IS_4_BYTES || sizeof(wchar_t) == 4, "wchar_t size must be 4 bytes.");
 	static_assert(PLATFORM_WCHAR_IS_4_BYTES || sizeof(wchar_t) == 2, "wchar_t size must be 2 bytes.");
 
-	static_assert(PLATFORM_32BITS || PLATFORM_64BITS, "Type tests pointer size failed.");
-	static_assert(PLATFORM_32BITS != PLATFORM_64BITS, "Type tests pointer exclusive failed.");
-	static_assert(!PLATFORM_64BITS || sizeof(void*) == 8, "Pointer size is 64bit, but pointers are short.");
-	static_assert(PLATFORM_64BITS || sizeof(void*) == 4, "Pointer size is 32bit, but pointers are long.");
+	static_assert(sizeof(void*) == 8, "Pointer size must be 64-bit.");
 
 	static_assert(char(-1) < char(0), "Unsigned char type test failed.");
 

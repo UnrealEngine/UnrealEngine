@@ -9,8 +9,6 @@
 
 #include "Clang/ClangPlatform.h"
 
-// Base defines, must define these for the platform, there are no defaults
-#define PLATFORM_64BITS									1
 // Technically the underlying platform has 128bit atomics, but clang might not issue optimal code
 #define PLATFORM_HAS_128BIT_ATOMICS						0
 

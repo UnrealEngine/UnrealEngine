@@ -2665,7 +2665,6 @@ bool FCEFWebBrowserWindow::CanSupportAcceleratedPaint()
 #if PLATFORM_LINUX
 	return false;
 #elif PLATFORM_WINDOWS
-#if PLATFORM_64BITS
 	return false;
 	/*
 	static bool Windows10OrAbove = FWindowsPlatformMisc::VerifyWindowsVersion(10, 0); //Win10
@@ -2680,10 +2679,6 @@ bool FCEFWebBrowserWindow::CanSupportAcceleratedPaint()
 		return false;
 	}
 	return true;*/
-
-#else
-	return false; // 32-bit windows doesn't have the accelerated rendering patches applied, it can be done if needed
-#endif
 #elif PLATFORM_MAC
 	return false; // Needs RHI support for the CreateSharedHandleTexture call
 #else

@@ -63,7 +63,7 @@
 #endif //@EPIC: end
 
 		// x64 or x32
-		#define FRAMEPRO_X64 PLATFORM_64BITS
+		#define FRAMEPRO_X64 1
 
 		#define FRAMEPRO_MAX_PATH 260
 

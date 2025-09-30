@@ -555,28 +555,14 @@ bool FUnixPlatformStackWalk::ProgramCounterToHumanReadableString( int32 CurrentC
 		ANSICHAR TempArray[MAX_SPRINTF];
 		if (CurrentCallDepth < 0)
 		{
-			if (PLATFORM_64BITS)
-			{
-				FCStringAnsi::Sprintf(TempArray, "0x%016llx ", ProgramCounter);
-			}
-			else
-			{
-				FCStringAnsi::Sprintf(TempArray, "0x%08x ", (uint32) ProgramCounter);
-			}
+			FCStringAnsi::Sprintf(TempArray, "0x%016llx ", ProgramCounter);
 			FCStringAnsi::StrncatTruncateDest(HumanReadableString, HumanReadableStringSize, TempArray);
 
 			// won't be able to display names here
 		}
 		else
 		{
-			if (PLATFORM_64BITS)
-			{
-				FCStringAnsi::Sprintf(TempArray, "0x%016llx ", ProgramCounter);
-			}
-			else
-			{
-				FCStringAnsi::Sprintf(TempArray, "0x%08x ", (uint32) ProgramCounter);
-			}
+			FCStringAnsi::Sprintf(TempArray, "0x%016llx ", ProgramCounter);
 			FCStringAnsi::StrncatTruncateDest(HumanReadableString, HumanReadableStringSize, TempArray);
 
 			// Get filename, source file and line number

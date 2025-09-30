@@ -997,15 +997,9 @@ FAndroidMisc::FCPUState& FAndroidMisc::GetCPUState(){
 		}
 
 		while (fgets(Buffer, 100, FileHandle)) {
-#if PLATFORM_64BITS
 			sscanf(Buffer, "%5s %8lu %8lu %8lu %8lu %8lu %8lu %8lu", CurrentCPUState.Name,
 				&UserTime, &NiceTime, &SystemTime, &IdleTime, &IOWaitTime, &IRQTime,
 				&SoftIRQTime);
-#else
-			sscanf(Buffer, "%5s %8llu %8llu %8llu %8llu %8llu %8llu %8llu", CurrentCPUState.Name,
-				&UserTime, &NiceTime, &SystemTime, &IdleTime, &IOWaitTime, &IRQTime,
-				&SoftIRQTime);
-#endif
 
 			if (0 == strncmp(CurrentCPUState.Name, "cpu", 3)) {
 				Index = CurrentCPUState.Name[3] - '0';
@@ -1076,14 +1070,10 @@ static int SysGetRandomSupported = -1;
 
 // Check known platforms if SYS_getrandom isn't defined
 #if !defined(SYS_getrandom)
-	#if PLATFORM_CPU_X86_FAMILY && PLATFORM_64BITS
+	#if PLATFORM_CPU_X86_FAMILY
 		#define SYS_getrandom 318
-	#elif PLATFORM_CPU_X86_FAMILY && !PLATFORM_64BITS
-		#define SYS_getrandom 355
-	#elif PLATFORM_CPU_ARM_FAMILY && PLATFORM_64BITS
+	#elif PLATFORM_CPU_ARM_FAMILY
 		#define SYS_getrandom 278
-	#elif PLATFORM_CPU_ARM_FAMILY && !PLATFORM_64BITS
-		#define SYS_getrandom 384
 	#endif
 #endif // !defined(SYS_getrandom)
 

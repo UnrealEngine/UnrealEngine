@@ -801,12 +801,8 @@ void LoadVorbisLibraries()
 #  else
 #    error "Unsupported Visual Studio version."
 #  endif
-		FString PlatformString = TEXT("Win32");
-		FString DLLNameStub = TEXT(".dll");
-#if PLATFORM_64BITS
-		PlatformString = TEXT("Win64");
-		DLLNameStub = TEXT("_64.dll");
-#endif
+		FString PlatformString = TEXT("Win64");
+		FString DLLNameStub = TEXT("_64.dll");
 
 		// vorbis winarm64 libs are static for now, so no need to load anything
 #if PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC

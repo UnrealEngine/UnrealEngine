@@ -13,7 +13,6 @@ typedef FGenericWidePlatformString FPlatformString;
 
 // Format specifiers to be able to print values of these types correctly, for example when using UE_LOG.
 // SIZE_T format specifier
-#if PLATFORM_64BITS
 #define SIZE_T_FMT "llu"
 // SIZE_T format specifier for lowercase hexadecimal output
 #define SIZE_T_x_FMT "llx"
@@ -26,20 +25,6 @@ typedef FGenericWidePlatformString FPlatformString;
 #define SSIZE_T_x_FMT "llx"
 // SSIZE_T format specifier for uppercase hexadecimal output
 #define SSIZE_T_X_FMT "llX"
-#else
-#define SIZE_T_FMT "u"
-// SIZE_T format specifier for lowercase hexadecimal output
-#define SIZE_T_x_FMT "x"
-// SIZE_T format specifier for uppercase hexadecimal output
-#define SIZE_T_X_FMT "X"
-
-// SSIZE_T format specifier
-#define SSIZE_T_FMT "d"
-// SSIZE_T format specifier for lowercase hexadecimal output
-#define SSIZE_T_x_FMT "x"
-// SSIZE_T format specifier for uppercase hexadecimal output
-#define SSIZE_T_X_FMT "X"
-#endif
 
 // PTRINT format specifier for decimal output
 #define PTRINT_FMT SSIZE_T_FMT

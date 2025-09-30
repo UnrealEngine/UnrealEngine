@@ -2991,7 +2991,7 @@ bool FLightmassProcessor::BeginRun()
 	bool bUse64bitProcess = false;
 	bool bAllow64bitProcess = true;
 	VERIFYLIGHTMASSINI(GConfig->GetBool(TEXT("DevOptions.StaticLighting"), TEXT("bAllow64bitProcess"), bAllow64bitProcess, GLightmassIni));
-	if ( bAllow64bitProcess && FPlatformMisc::Is64bitOperatingSystem() )
+	if ( bAllow64bitProcess )
 	{
 		bUse64bitProcess = true;
 	}

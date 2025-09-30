@@ -48,11 +48,7 @@ namespace ResonanceAudio
 		};
 
 #if PLATFORM_WINDOWS
-	#if PLATFORM_64BITS
 		return LoadLibrary(TEXT("win_x64/vraudio.dll"));
-	#else
-		return LoadLibrary(TEXT("win_x86/vraudio.dll"));
-	#endif	// PLATFORM_64BITS
 #elif PLATFORM_MAC
 		return LoadLibrary(TEXT("darwin/libvraudio.dylib"));
 #elif PLATFORM_ANDROID || PLATFORM_IOS

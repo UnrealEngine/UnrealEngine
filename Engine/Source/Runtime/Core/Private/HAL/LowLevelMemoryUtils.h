@@ -18,7 +18,7 @@
 
 #define LLM_PAGE_SIZE (16*1024)
 
-#if WITH_EDITOR && PLATFORM_64BITS
+#if WITH_EDITOR
 // When cooking, the number of simultaneous allocations can reach the danger zone of tens of millions, and our margin*capacity calculation ~ 100*capacity will rise over MAX_uint32
 typedef uint64 LLMNumAllocsType;
 #else

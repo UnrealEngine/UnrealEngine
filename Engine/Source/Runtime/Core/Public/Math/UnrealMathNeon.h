@@ -13,7 +13,7 @@ PRAGMA_DISABLE_SHADOW_VARIABLE_WARNINGS
 struct VectorRegisterConstInit {};
 
 // Include the intrinsic functions header
-#if (PLATFORM_WINDOWS && PLATFORM_64BITS && !PLATFORM_COMPILER_CLANG)
+#if (PLATFORM_WINDOWS && !PLATFORM_COMPILER_CLANG)
 #include <arm64_neon.h>
 #else
 #include <arm_neon.h>

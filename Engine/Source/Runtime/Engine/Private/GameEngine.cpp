@@ -510,12 +510,8 @@ TSharedRef<SWindow> UGameEngine::CreateGameWindow()
 	WindowDebugInfoComponent = WindowDebugInfoOverride.IsEmpty() ? NSLOCTEXT("UnrealEd", "GameWindowTitleDebugInfo", "({PlatformArchitecture}-bit {BuildConfiguration} {RHIName})") : WindowDebugInfoOverride;
 #endif
 
-#if PLATFORM_64BITS
 	//These are invariant strings so they don't need to be localized
 	const FText PlatformBits = FText::FromString( TEXT( "64" ) );
-#else	//PLATFORM_64BITS
-	const FText PlatformBits = FText::FromString( TEXT( "32" ) );
-#endif	//PLATFORM_64BITS
 
 	// Note: If these parameters are updated or renamed, please update the tooltip on the ProjectDisplayedTitle and ProjectDebugTitleInfo properties
 	FFormatNamedArguments Args;

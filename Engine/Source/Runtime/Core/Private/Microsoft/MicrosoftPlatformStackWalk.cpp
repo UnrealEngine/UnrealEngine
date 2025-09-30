@@ -14,11 +14,7 @@ bool FMicrosoftPlatformStackWalk::ExtractInfoFromModule(void* ProcessHandle, voi
 	MODULEINFO ModuleInfo = { 0 };
 	WCHAR ModuleName[MAX_PATH] = { 0 };
 	WCHAR ImageName[MAX_PATH] = { 0 };
-#if PLATFORM_64BITS
 	static_assert(sizeof(MODULEINFO) == 24, "Broken alignment for 64bit Windows include.");
-#else
-	static_assert(sizeof(MODULEINFO) == 12, "Broken alignment for 32bit Windows include.");
-#endif
 	GetModuleInformation(ProcessHandle, (HMODULE)Module, &ModuleInfo, sizeof(ModuleInfo));
 	GetModuleFileNameEx(ProcessHandle, (HMODULE)Module, ImageName, MAX_PATH);
 	GetModuleBaseName(ProcessHandle, (HMODULE)Module, ModuleName, MAX_PATH);

@@ -364,11 +364,7 @@ struct FFourBox
 	}
 };
 
-#if PLATFORM_64BITS
-	#define kDOPArray TArray
-#else
-	#define kDOPArray TChunkedArray
-#endif
+#define kDOPArray TArray
 
 /**
  * A node in the kDOP tree. The node contains the kDOP volume that encompasses
