@@ -27,7 +27,7 @@
 
 namespace UE::Chaos::ClothAsset::Private
 {
-static bool bUseClothPanelEditorByDefault = true;
+static bool bUseClothPanelEditorByDefault = false;
 static FAutoConsoleVariableRef CVarUseClothPanelEditorByDefault(TEXT("p.ChaosCloth.UseClothPanelEditorByDefault"), bUseClothPanelEditorByDefault, TEXT("Enable the use of the Cloth Panel Editor instead of the unified Dataflow one for editing cloth assets"));
 }
 
