@@ -2976,9 +2976,16 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 				Substrate::AddSubstrateDBufferBasePass(GraphBuilder, Views, SceneTextures, DBufferTextures, InitViewTaskDatas.Decals, InstanceCullingManager, Scene->SubstrateSceneData);
 			}
 
-			Substrate::AddSubstrateMaterialClassificationPass(GraphBuilder, SceneTextures, DBufferTextures, Views);
-			Substrate::AddSubstrateDBufferPass(GraphBuilder, SceneTextures, DBufferTextures, Views);
-			Substrate::AddSubstrateSampleMaterialPass(GraphBuilder, Scene, SceneTextures, Views);
+			// Substrate classifation is done either in a standalone pass (here) or done within the StochasticLightingTileClassificationMark pass
+			const bool bNeedsClassificationPass = !(RequiresStochasticLightingPass() && Substrate::UsesStochasticLightingClassification(ShaderPlatform));
+			if (bNeedsClassificationPass)
+			{
+				Substrate::AddSubstrateMaterialClassificationPass(GraphBuilder, SceneTextures, DBufferTextures, Views);
+			}
+			{
+				Substrate::AddSubstrateDBufferPass(GraphBuilder, SceneTextures, DBufferTextures, Views);
+				Substrate::AddSubstrateSampleMaterialPass(GraphBuilder, Scene, SceneTextures, Views);
+			}
 		}
 
 		FAsyncLumenIndirectLightingOutputs AsyncLumenIndirectLightingOutputs;

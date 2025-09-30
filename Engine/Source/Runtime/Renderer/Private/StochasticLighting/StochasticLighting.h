@@ -44,6 +44,7 @@ namespace StochasticLighting
 		bool bDownsampleDepthAndNormal2x2 = false;
 		bool bTileClassifyLumen = false;
 		bool bTileClassifyMegaLights = false;
+		bool bTileClassifySubstrate = false;
 		bool bReprojectLumen = false;
 		bool bReprojectMegaLights = false;
 	};
