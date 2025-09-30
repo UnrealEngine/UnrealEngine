@@ -2349,16 +2349,6 @@ void FAssetRegistryImpl::SearchAllAssets(Impl::FEventContext& EventContext,
 #endif
 		UpdateMaxSecondsPerFrame(); // MaxSecondsPerFrame only depends on initial search
 	}
-	else if (!IsGathering())
-	{
-		TRACE_BEGIN_REGION(TEXT("Asset Registry - Additional Mount Search")); // Matching TRACE_END_REGION in OnAdditionalMountSearchCompleted
-		AdditionalMountSearchStartTime = FPlatformTime::Seconds();
-		bAdditionalMountSearchInProgress.store(true, std::memory_order_relaxed);
-		GlobalGatherer->SetIsAdditionalMountSearchInProgress(true);
-#if WITH_EDITOR
-		bGatherNeedsApplyObjectRedirects = true;
-#endif
-	}
 
 	FAssetDataGatherer& Gatherer = *GlobalGatherer;
 	if (!Gatherer.IsAsyncEnabled())
