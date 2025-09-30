@@ -336,6 +336,24 @@ struct FValidatorRunExecutableDefinition : public FValidatorDefinition
 	/// 
 	UPROPERTY()
 	FString EnableOutputErrorsAnchor;
+	
+	///
+	///	if present, when parsing process output, from this message on, turn off warnings as errors
+	/// 
+	UPROPERTY()
+	FString DisableWarningsAsErrorsAnchor;
+
+	///
+	///	if Present, when parsing process output, from this message on, turn on warnings as errors
+	/// 
+	UPROPERTY()
+	FString EnableWarningsAsErrorsAnchor;
+
+	///
+	/// Whether to include or not the output warnings in the error summary window
+	/// 
+	UPROPERTY()
+	bool bIncludeWarningsInErrorSummary = false;
 
 	///
 	///	Regex for identifying errors from the output of a process

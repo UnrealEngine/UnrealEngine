@@ -253,6 +253,11 @@ FString FEditorCommandletValidator::GetEnableDisablePluginArguments(const TArray
 
 	if (PluginsToEnable.Len() > 0)
 	{
+		if (CommandlineExtraArgs.Len() != 0)
+		{
+			CommandlineExtraArgs.Append(FString::Printf(TEXT(" "), PluginsToDisable.ToString()));
+		}
+
 		CommandlineExtraArgs.Append(FString::Printf(TEXT("-EnablePlugins=%s"), PluginsToEnable.ToString()));
 	}
 

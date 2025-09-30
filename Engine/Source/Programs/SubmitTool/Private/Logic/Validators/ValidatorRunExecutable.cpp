@@ -202,6 +202,7 @@ bool FValidatorRunExecutable::QueueProcess(const FString& InId, const FString& L
 	
 	FProcessTrackingData ProcessData;
 	ProcessData.bIgnoringOutputError = !GetTypedDefinition<FValidatorRunExecutableDefinition>()->EnableOutputErrorsAnchor.IsEmpty();
+	ProcessData.bIgnoringWarningsAsErrors = !GetTypedDefinition<FValidatorRunExecutableDefinition>()->EnableWarningsAsErrorsAnchor.IsEmpty();
 	ProcessesData.FindOrAdd(InId) = ProcessData;
 
 	FOnOutputLine LineHandler = FOnOutputLine::CreateLambda([this, InId](const FString& InOutput, const EProcessOutputType& InType)
@@ -219,21 +220,29 @@ bool FValidatorRunExecutable::QueueProcess(const FString& InId, const FString& L
 
 void FValidatorRunExecutable::OnProcessOutputLine(const FString& ProcessId, const FString& Line, const EProcessOutputType& OutputType)
 {
-	if(OutputType == EProcessOutputType::ProcessError || IsLineAnError(Line, ProcessesData[ProcessId].bIgnoringOutputError))
+	const FString& FormattedMessage = FString::Printf(TEXT("[%s (%s)]: %s"), *GetValidatorName(), *ProcessId, *Line);
+	if(OutputType == EProcessOutputType::ProcessError || IsLineAnError(Line, ProcessesData[ProcessId].bIgnoringOutputError, ProcessesData[ProcessId].bIgnoringWarningsAsErrors))
 	{
-		const FString& FormattedMessage = FString::Printf(TEXT("[%s (%s)]: %s"), *GetValidatorName(), *ProcessId, *Line);
 		LogFailure(FormattedMessage);
 		ProcessesData[ProcessId].ErrorList.Add(FormattedMessage);
 	}
 	else
 	{
-		UE_LOG(LogValidators, Log, TEXT("[%s (%s)]: %s"), *GetValidatorName(), *ProcessId, *Line);
+		if (GetTypedDefinition<FValidatorRunExecutableDefinition>()->bIncludeWarningsInErrorSummary)
+		{
+			FScopeLock Lock(&ErrorLogsMutex);
+			ProcessesData[ProcessId].ErrorList.Add(FormattedMessage);
+			ErrorListCache.Add(FormattedMessage);
+		}
+		
+		UE_LOG(LogValidators, Log, TEXT("%s"), *FormattedMessage);
 	}
 }
 
-bool FValidatorRunExecutable::IsLineAnError(const FString& InLine, bool& InOutbIgnoringOutputErrors)
+bool FValidatorRunExecutable::IsLineAnError(const FString& InLine, bool& InOutbIgnoringOutputErrors, bool& InOutbIgnoringWarningsAsErrors)
 {
 	const FValidatorRunExecutableDefinition* TypedDefinition = GetTypedDefinition<FValidatorRunExecutableDefinition>();
+
 
 	if(!TypedDefinition->EnableOutputErrorsAnchor.IsEmpty() && InLine.Find(TypedDefinition->EnableOutputErrorsAnchor, ESearchCase::IgnoreCase) != INDEX_NONE)
 	{
@@ -244,6 +253,18 @@ bool FValidatorRunExecutable::IsLineAnError(const FString& InLine, bool& InOutbI
 	if(!TypedDefinition->DisableOutputErrorsAnchor.IsEmpty() && InLine.Find(TypedDefinition->DisableOutputErrorsAnchor, ESearchCase::IgnoreCase) != INDEX_NONE)
 	{
 		InOutbIgnoringOutputErrors = true;
+		return false;
+	}
+
+	if (!TypedDefinition->EnableWarningsAsErrorsAnchor.IsEmpty() && InLine.Find(TypedDefinition->EnableWarningsAsErrorsAnchor, ESearchCase::IgnoreCase) != INDEX_NONE)
+	{
+		InOutbIgnoringWarningsAsErrors = false;
+		return false;
+	}
+
+	if (!TypedDefinition->DisableWarningsAsErrorsAnchor.IsEmpty() && InLine.Find(TypedDefinition->DisableWarningsAsErrorsAnchor, ESearchCase::IgnoreCase) != INDEX_NONE)
+	{
+		InOutbIgnoringWarningsAsErrors = true;
 		return false;
 	}
 
@@ -269,7 +290,6 @@ bool FValidatorRunExecutable::IsLineAnError(const FString& InLine, bool& InOutbI
 	}
 
 	{
-
 		FRegexMatcher Regex = FRegexMatcher(*TypedDefinition->BuiltRegexError, InLine);
 		if(Regex.FindNext())
 		{
@@ -277,10 +297,10 @@ bool FValidatorRunExecutable::IsLineAnError(const FString& InLine, bool& InOutbI
 		}
 	}
 
-	if(Definition->bTreatWarningsAsErrors)
+	if(Definition->bTreatWarningsAsErrors && !InOutbIgnoringWarningsAsErrors)
 	{
 		FRegexMatcher Regex = FRegexMatcher(*TypedDefinition->BuiltRegexWarning, InLine);
-		if(Regex.FindNext())
+		if (Regex.FindNext())
 		{
 			return true;
 		}

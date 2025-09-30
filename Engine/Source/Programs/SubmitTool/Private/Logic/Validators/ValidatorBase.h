@@ -123,7 +123,7 @@ public:
 		return RunTime;
 	}
 
-	const EValidationStates& GetState()
+	const EValidationStates& GetState() const
 	{
 		return State;
 	}
@@ -253,7 +253,7 @@ protected:
 			UE_LOG(LogValidatorsResult, Warning, TEXT("%s"), *FormattedMsg);
 		}
 
-		FScopeLock Lock(&Mutex);
+		FScopeLock Lock(&ErrorLogsMutex);
 		ErrorListCache.Add(FormattedMsg);
 	}
 
@@ -261,12 +261,12 @@ protected:
 	{
 		State = EValidationStates::Skipped; OnValidationFinished.Broadcast(*this);
 	}
-private:
+
 	EValidationStates State = EValidationStates::Not_Run;
 
 
 	mutable TMap<uint32, bool> FileHashes;
-	mutable FCriticalSection Mutex;
+	mutable FCriticalSection ErrorLogsMutex;
 };
 
 template<DerivedFromDefinition T>
