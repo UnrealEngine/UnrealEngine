@@ -7208,6 +7208,7 @@ double GPrepareForLoadTime = 0;
 double GPerformLoadTime = 0;
 double GConfigShrinkTime = 0;
 
+#if !UE_BUILD_SHIPPING
 class FIniExec : public FSelfRegisteringExec
 {
 	virtual bool Exec_Dev(class UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar) override
@@ -7794,6 +7795,6 @@ class FIniExec : public FSelfRegisteringExec
 	}
 	
 } GConfigExec;
-
+#endif // !UE_BUILD_SHIPPING
 
 #undef LOCTEXT_NAMESPACE

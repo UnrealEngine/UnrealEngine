@@ -171,6 +171,9 @@ void UGameFeatureData::InitializeBasePluginIniFile(const FString& PluginInstalle
 
 			return;
 		}
+
+		// remove the branch so we don't dirty it up with empty branches
+		GConfig->Remove(PluginConfigFilename);
 	}
 
 	if (bUseNewDynamicLayers)
@@ -256,7 +259,7 @@ void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const FString& Plugi
 		UE::DynamicConfig::PerformDynamicConfig(PluginName, [PluginName](FConfigModificationTracker* ChangeTracker)
 			{
 				{
-					// Hotfixes still use [ConsoleVariables], not Plugin_CVarsLow/HighPriority - since these are set at Hotfix priority, 
+					// Hotfixes still use [ConsoleVariables], not PluginCVars_Low/HighPriority - since these are set at Hotfix priority, 
 					// we use the HF style naming
 					ChangeTracker->CVars.Add(TEXT("ConsoleVariables")).CVarPriority = (int)ECVF_SetByHotfix;
 
@@ -682,7 +685,7 @@ void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const TArrayView<FSt
 		UE::DynamicConfig::PerformDynamicConfig("InitializeHierarchicalPluginIniFiles", [&PluginNames](FConfigModificationTracker* ChangeTracker)
 			{
 				{
-					// Hotfixes still use [ConsoleVariables], not Plugin_CVarsLow/HighPriority - since these are set at Hotfix priority, 
+					// Hotfixes still use [ConsoleVariables], not PluginCVars_Low/HighPriority - since these are set at Hotfix priority, 
 					// we use the HF style naming
 					ChangeTracker->CVars.Add(TEXT("ConsoleVariables")).CVarPriority = (int)ECVF_SetByHotfix;
 

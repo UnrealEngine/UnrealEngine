@@ -509,6 +509,15 @@ bool FConfigContext::PrepareForLoad(bool& bPerformLoad)
 			check(!DestIniFilename.IsEmpty());
 			
 			Branch = &ConfigSystem->AddNewBranch(DestIniFilename);
+
+			// we allow plugin branches to get wiped if they had no static layers - non-plugins we keep just in case
+			// a plugin wants to modify it (a plugin modifying a plugin would require that the modified plugin has
+			// actual config data in it)
+			if (bIsForPlugin)
+			{
+				static bool bRemoveEmptyPluginBranches = !FParse::Param(FCommandLine::Get(), TEXT("NoIniPluginBranchClean"));
+				bCanRemoveBranchIfEmpty = bRemoveEmptyPluginBranches;
+			}
 		}
 	}
 	Branch->bIsHierarchical = bIsHierarchicalConfig;
@@ -589,6 +598,12 @@ bool FConfigContext::PerformLoad()
 	// @todo This bNeedsWrite afaict is always true even if it loaded a completely valid generated/final .ini, and the write below will
 	// just write out the exact same thing it read in!
 	bool bGeneratedFile = GenerateDestIniFile();
+
+	// if we wiped a branch that had no static files, we cannot continue
+	if (bCanRemoveBranchIfEmpty && !bGeneratedFile)
+	{
+		return false;
+	}
 
 	// we are done here!
 	if (bIsFixingUpAfterBinaryConfig)
@@ -1007,7 +1022,8 @@ void FConfigContext::AddStaticLayersToHierarchy(TArray<FString>* GatheredLayerFi
 bool FConfigContext::LoadIniFileHierarchy()
 {
 	static bool bDumpIniLoadInfo = FParse::Param(FCommandLine::Get(), TEXT("dumpiniloads"));
-	
+	static bool bRemoveMissingLayersFromHierarchy = !FParse::Param(FCommandLine::Get(), TEXT("NoIniHierarchyClean"));
+
 	// LogVariables(*BaseIniName, Platform);
 
 #if ALLOW_INI_OVERRIDE_FROM_COMMANDLINE
@@ -1021,9 +1037,8 @@ bool FConfigContext::LoadIniFileHierarchy()
 	}
 #endif
 
-
-
 	bool bReadAnyFile = false;
+	TSet<int32> KeysToRemove;
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(LoadIniFileHierarchy);
 	// Traverse ini list back to front, merging along the way.
@@ -1042,6 +1057,10 @@ bool FConfigContext::LoadIniFileHierarchy()
 		// skip non-existant files
 		if (!bAssumeExists && IsUsingLocalIniFile(*IniFileName, nullptr) && !DoesConfigFileExistWrapper(*IniFileName, IniCacheSet, bUseStagedGlobalCache ? ConfigSystem->StagedGlobalConfigCache : nullptr, bUseStagedPluginCache ? StagedPluginConfigCache : nullptr))
 		{
+			if (bRemoveMissingLayersFromHierarchy)
+			{
+				KeysToRemove.Add(HierarchyIt.Key);
+			}
 			continue;
 		}
 		
@@ -1087,6 +1106,11 @@ bool FConfigContext::LoadIniFileHierarchy()
 		}
 	}
 
+	for (int32 Key : KeysToRemove)
+	{
+		Branch->Hierarchy.Remove(Key);
+	}
+
 	// if we had been reading into the Static cache, not InMemory, then start the InMemory from this point
 	if (Branch->ReplayMethod != EBranchReplayMethod::NoReplay)
 	{
@@ -1128,7 +1152,15 @@ bool FConfigContext::GenerateDestIniFile()
 		Branch->FinalCombinedLayers.Empty();
 
 		// read the static files into the branch
-		LoadIniFileHierarchy();
+		if (!LoadIniFileHierarchy())
+		{
+			if (bCanRemoveBranchIfEmpty)
+			{
+				ConfigSystem->Remove(DestIniFilename);
+				Branch = TemporaryBranch = nullptr;
+				return false;
+			}
+		}
 	}
 	
 #if !IS_PROGRAM
