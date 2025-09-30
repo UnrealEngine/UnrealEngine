@@ -57,7 +57,7 @@ void FCustomizableObjectNodeModifierBaseDetails::CustomizeDetails( IDetailLayout
 	TagsPolicyPropertyHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UCustomizableObjectNodeModifierBase, MultipleTagPolicy), UCustomizableObjectNodeModifierBase::StaticClass());
 	TagsPolicyPropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FCustomizableObjectNodeModifierBaseDetails::OnRequiredTagsPropertyChanged));
 
-	ModifierCategory.AddCustomRow(FText::FromString(TEXT("Required Tags")))
+	ModifierCategory.AddCustomRow(FText::FromString(TEXT("Target Tags")))
 		.PropertyHandleList({ RequiredTagsPropertyHandle })
 		.NameContent()
 			.VAlign(VAlign_Fill)
@@ -68,7 +68,7 @@ void FCustomizableObjectNodeModifierBaseDetails::CustomizeDetails( IDetailLayout
 				.Padding(FMargin(0,4.0f,0,4.0f))
 				[
 					SNew(STextBlock)
-						.Text(LOCTEXT("ModifierDetails_RequiredTags", "Required Tags"))
+						.Text(LOCTEXT("ModifierDetails_RequiredTags", "Target Tags"))
 						.Font(IDetailLayoutBuilder::GetDetailFont())
 						.IsEnabled(this, &FCustomizableObjectNodeModifierBaseDetails::IsTagsPropertyWidgetEnabled)
 						.ToolTipText(this, &FCustomizableObjectNodeModifierBaseDetails::TagsPropertyWidgetTooltip)
@@ -100,7 +100,7 @@ bool FCustomizableObjectNodeModifierBaseDetails::IsTagsPropertyWidgetEnabled() c
 {
 	const UEdGraphPin* ReqTagsPin = Node->RequiredTagsPin();
 
-	// Disabled if there is a string node linked to the "Required Tags" pin.
+	// Disabled if there is a string node linked to the "Target Tags" pin.
 	return !(ReqTagsPin && FollowInputPinArray(*ReqTagsPin).Num());
 }
 
@@ -111,11 +111,11 @@ FText FCustomizableObjectNodeModifierBaseDetails::TagsPropertyWidgetTooltip() co
 
 	if (ReqTagsPin && FollowInputPinArray(*ReqTagsPin).Num())
 	{
-		return LOCTEXT("RequiredTagsWidgetTooltip_Ignored", "Disabled. When there are string nodes linked to the Required Tags pin, the tag list is ignored.");
+		return LOCTEXT("RequiredTagsWidgetTooltip_Ignored", "Disabled. When there are string nodes linked to the Target Tags pin, the tag list is ignored.");
 	}
 	else
 	{
-		return LOCTEXT("RequiredTagsWidgetTooltip", "List of Tags that this node will Required.");
+		return LOCTEXT("RequiredTagsWidgetTooltip", "Collection of tags to be used to decide which Mesh Sections will get the action of this Modifier.");
 	}
 }
 

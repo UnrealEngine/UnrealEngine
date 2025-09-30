@@ -20,7 +20,10 @@
 UENUM()
 enum class EMutableMultipleTagPolicy : uint8
 {
+	/** All the Mesh Sections that do have at least one of the Target tags will be modified. */
 	OnlyOneRequired,
+
+	/** Only the Mesh Sections that do have all the Target tags will be modified. */
 	AllRequired
 };
 
