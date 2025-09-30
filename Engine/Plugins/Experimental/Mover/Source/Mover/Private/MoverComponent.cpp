@@ -2261,7 +2261,7 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 		FutureTimeStep.BaseSimTimeMs = CachedLastSimTickTimeStep.BaseSimTimeMs;
 		FutureTimeStep.ServerFrame = 0;
 
-		if (const UBaseMovementMode* CurrentMovementMode = ModeFSM->GetCurrentMode())
+		if (const UBaseMovementMode* CurrentMovementMode = GetMovementMode())
 		{
 			if (FMoverDefaultSyncState* StepSyncState = StepState.SyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>())
 			{
