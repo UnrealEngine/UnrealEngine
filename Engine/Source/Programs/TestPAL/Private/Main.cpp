@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "TestPALLog.h"
 #include "Parent.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/Guid.h"
 #include "Stats/StatsMisc.h"
 #include "HAL/RunnableThread.h"
@@ -343,6 +344,8 @@ int32 CrashTest(const TCHAR* CommandLine)
 
 	GEngineLoop.PreInit(CommandLine);
 	UE_LOG(LogTestPAL, Display, TEXT("Running crash test (this should not exit)."));
+
+	UE_LOG_CONTEXT("FunctionName", "CrashTest");
 
 	if (FParse::Param(CommandLine, TEXT("logfatal")))
 	{

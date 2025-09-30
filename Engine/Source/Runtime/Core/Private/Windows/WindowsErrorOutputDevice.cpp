@@ -12,6 +12,7 @@
 #include "Misc/Parse.h"
 #include "Misc/CommandLine.h"
 #include "Internationalization/Internationalization.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/OutputDeviceHelper.h"
 #include "Misc/CoreDelegates.h"
@@ -38,7 +39,7 @@ void FWindowsErrorOutputDevice::Serialize( const TCHAR* Msg, ELogVerbosity::Type
 
 		// There is a bit of ambiguity around which SEH __except is to call HandleError or LogFormattedMessageWithCallstack
 		// We print it here so that the message, at very least, is always included with the logs
-		UE_LOG(LogWindows, Error, TEXT("appError called: %s"), Msg);
+		UE_LOGFMT(LogWindows, Error, "appError called: {Msg}", Msg);
 
 		// Windows error.
 		const int32 LastError = ::GetLastError();
