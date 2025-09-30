@@ -1,21 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-	
 
 #pragma once
 
-
+#include "Async/RecursiveMutex.h"
+#include "Containers/UnrealString.h"
 #include "Misc/Optional.h"
+#include "Templates/Function.h"
+#include "Templates/SharedPointer.h"
 #include "SWebBrowser.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 
-#include "AIAssistantConfig.h"
-#include "AIAssistantConsole.h"
-#include "AIAssistantConversationReadyExecutor.h"
-#include "AIAssistantExecuteWhenReady.h"
+#include "AIAssistantWebApplication.h"
+#include "AIAssistantWebBrowserConfig.h"
+#include "AIAssistantWebConnectionWidget.h"
 #include "AIAssistantWebJavaScriptDelegateBinder.h"
 #include "AIAssistantWebJavaScriptExecutor.h"
-#include "AIAssistantWebApi.h"
-#include "AIAssistantWebConnectionWidget.h"
-
 
 //
 // SAIAssistantWebBrowser
@@ -41,19 +40,13 @@ public:
 
 	void Construct(const FArguments& InArgs);
 
-	
-	/**
-	 * Called when widget becomes closed.
-	 */
-	void OnClosed();
-	
+	virtual ~SAIAssistantWebBrowser();
 	
 	/** Loads a URL.
 	 * @param Url Url to load.
-	 * @param bOpenInExternalBrowser to open the URL in an external web browser.
+	 * @param Mode Where to open the URL.
 	 */
-	bool LoadUrl(const FString& Url, const bool bOpenInExternalBrowser = false) const;
-	
+	void LoadUrl(const FString& Url, UE::AIAssistant::EOpenBrowserMode Mode) const;
 	
 	/**
 	 * JavaScript string to immediately execute in the web browser.
@@ -64,6 +57,7 @@ public:
 	// See IWebBrowserWindow::BindUObject() / IWebBrowserWindow::UnbindUObject().
 	virtual void BindUObject(const FString& Name, UObject* Object, bool bIsPermanent = true) override;
 	virtual void UnbindUObject(const FString& Name, UObject* Object, bool bIsPermanent = true) override;
+
 	// Treat all keys as handled by this widget when it has focus. This prevents hotkeys from firing when users chat with the assistant.
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual FReply OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
@@ -83,69 +77,32 @@ public:
 private:
 	// Initialize this object to its initial state.
 	// This is used on construction and when reloading the page after the system has gone offline.
-	void Initialize();
+	void InitializeWebApplication();
 
-	// FExecuteWhenReady interface
-	UE::AIAssistant::FExecuteWhenReady::EExecuteWhenReadyState GetExecuteWhenReadyState() const;
+	// Initialize the web application if it's not already initialized.
+	void EnsureWebApplication();
 
-	// Load state of the AI Assistant URL.
-	enum class EAIAssistantUrlLoadState : uint8
-	{
-		NotLoaded = 0,
-		LoadError,
-		LoadComplete,
-	};
+	// Get a reference to the current web application, if it's valid.
+	// If the reference is not valid assert / check on if bCheckUsingWebApplicationIsCalled
+	// is true.
+	void WithWebApplication(
+		TFunction<void(TSharedRef<UE::AIAssistant::FWebApplication>)>&& UsingWebApplication,
+		bool bCheckUsingWebApplicationIsCalled = true) const;
 
-	// Current load state of AI Assistant URL.
-	EAIAssistantUrlLoadState AIAssistantUrlLoadState = EAIAssistantUrlLoadState::NotLoaded;
-	
-	// Determine whether a URL can be loaded.
-	bool CanLoadUrl(const FString& Url) const;
-
-	// Load or reload the assistant configuration.
-	void LoadConfig();
-
-	// Initialize conversation ready executor.
-	void InitializeConversationReadyExecutor();
-
-	// Whether the AI assistant URL is currently being visited.
-	bool IsVisitingAIAssistantUrl() const;
-
-	// Get the current low level web API.
-	UE::AIAssistant::FWebApi& GetWebApi();
-
-	// Set / update the agent environment.
-	void UpdateAgentEnvironment(bool bUseUefnMode);
-
-	// Update the AI Assistant URL load state.
-	void UpdateAIAssistantUrlLoadState(const EAIAssistantUrlLoadState InAIAssistantUrlLoadState);
-	
-	// Handle language / culture changed notification.
-	void OnCultureChanged();
+	// Get the current connection state.
+	SAIAssistantWebConnectionWidget::EConnectionState GetConnectionState() const;
 	
 	// Widgets.
 	TSharedPtr<SWebBrowser> WebBrowserWidget;
 	TSharedPtr<SAIAssistantWebConnectionWidget> WebConnectionWidget;
+	// Switches between web browser and connection widgets.
+	TSharedPtr<SWidgetSwitcher> WebBrowserOrWebConnectionSwitcherWidget;
 	
 	// Configuration.
-	FAIAssistantConfig Config;
-	TArray<FRegexPattern> AllowedUrlRegexPatterns;
+	TSharedPtr<UE::AIAssistant::FWebBrowserConfig> Config;
 
-	// The following should be initialized in Initialize() to handle reinitialization if the
-	// widget needs to be reloaded.
-
-	// Previously opened URL.
-	FString LastOpenedUrl;
-	// Whether navigation changed.
-	bool bOpenedUrlChanged = false;
-	// Previously loaded URL that was not a redirect.
-	FString LastOpenedNonRedirectUrl;
-	// Interface for the assistant web application.
-	TOptional<UE::AIAssistant::FWebApi> WebApi;
-	// Whether the agent environment has been configured since loading the page.
-	TOptional<bool> bAgentEnvironmentIsUefn;
-	// Subscription to a cvar that controls the mode of the assistant.
-	TOptional<UE::AIAssistant::FUefnModeSubscription> UefnModeSubscription;
-	// Handles deferring adding messages until a conversation is ready.
-	TOptional<UE::AIAssistant::FConversationReadyExecutor> ConversationReadyExecutor;
+	// Guards MaybeWebApplication.
+	mutable UE::FRecursiveMutex WebApplicationMutex;
+	// Web application used by the widget.
+	TSharedPtr<UE::AIAssistant::FWebApplication> MaybeWebApplication;
 };

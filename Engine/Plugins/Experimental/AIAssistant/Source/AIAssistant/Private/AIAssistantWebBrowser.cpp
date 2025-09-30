@@ -1,19 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-	
 
 #include "AIAssistantWebBrowser.h"
 
+#include "Async/UniqueLock.h"
 #include "Editor.h"
 #include "WebBrowserModule.h"
-#include "Internationalization/Culture.h"
-#include "Internationalization/Regex.h"
 #include "IWebBrowserWindow.h"
 #include "Misc/AssertionMacros.h"
-#include "Misc/EngineVersion.h"
-#include "Misc/FileHelper.h"
-#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Framework/Application/SlateApplication.h"
 
+#include "AIAssistantConfig.h"
 #include "AIAssistantLog.h"
 
 using namespace UE::AIAssistant;
@@ -22,59 +18,38 @@ using namespace UE::AIAssistant;
 #define LOCTEXT_NAMESPACE "SAIAssistantWebBrowser"
 
 
-//
-// Macros.
-//
-
-
-// SWebBrowser::InitialURL() does not seem to load our initial URL. Loading after the SWebBrowser is created works instead. TODO - Investigate.
+// SWebBrowser::InitialURL() does not seem to load our initial URL. Loading after the SWebBrowser 
+// is created works instead. TODO - Investigate.
 #define UE_AIA_SET_INITIAL_URL_VIA_WEB_BROWSER_SLATE_ARG 0
-
-
-//
-// SAIAssistantWebBrowser
-//
 
 
 void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 {
-	// Load config.
-
-	LoadConfig();
+	Config = MakeShared<FWebBrowserConfig>(FWebBrowserConfig::Load());
 	
-	
-	// Web connection widget.
-	
+	// Web connection widget.	
 	SAssignNew(WebConnectionWidget, SAIAssistantWebConnectionWidget)
-		.WhenDisconnectedMessage(LOCTEXT("SAIAssistantWebBrowser_NotConnected", "AI Assistant is Not Connected"))
+		.WhenDisconnectedMessage(
+			LOCTEXT("SAIAssistantWebBrowser_NotConnected", "AI Assistant is Not Connected"))
 		.OnRequestConnectionState([this]() -> SAIAssistantWebConnectionWidget::EConnectionState
 			{
-				if (AIAssistantUrlLoadState == EAIAssistantUrlLoadState::LoadComplete)
-				{
-					return SAIAssistantWebConnectionWidget::EConnectionState::Connected;
-				}
-				else if (AIAssistantUrlLoadState == EAIAssistantUrlLoadState::LoadError)
-				{
-					return SAIAssistantWebConnectionWidget::EConnectionState::Disconnected;
-				}
-
-				return SAIAssistantWebConnectionWidget::EConnectionState::Reconnecting;
+				return GetConnectionState();
 			})
 		.OnReconnect_Lambda([this]() -> void
 			{
 				if (WebBrowserWidget.IsValid())
 				{
-					// Must reload to (1) clear any error page, (2) make sure the correct page is actually loaded.
-					Initialize();
-					WebBrowserWidget->LoadURL(Config.MainUrl);
+					// Must reload to (1) clear any error page, (2) make sure the correct page is
+					// actually loaded.
+					InitializeWebApplication();
+					LoadUrl(Config->MainUrl, EOpenBrowserMode::Embedded);
 				}
 			});
 
 
 	// We need to do this mainly to initialize CEF (Chromium Embedded Framework.)
-	// NOTE - We have not enabled the WebBrowserWidget for this plugin. If we had, then this would not be necessary, and this would have been taken
-	// care of for us.
-
+	// NOTE - We have not enabled the WebBrowserWidget for this plugin. If we had, then this would
+	// not be necessary, and this would have been taken care of for us.
 	TSharedPtr<IWebBrowserWindow> WebBrowserWindow;
 	if (IWebBrowserSingleton* WebBrowserSingleton = IWebBrowserModule::Get().GetSingleton();
 		WebBrowserSingleton)
@@ -86,12 +61,16 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 	}
 	else
 	{
-		UE_LOG(LogAIAssistant, Error, TEXT("Could not access Web Browser Singleton from Web Browser Module, so could not create Web Browser Window."));
+		UE_LOG(
+			LogAIAssistant, Error, 
+			TEXT(
+				"Could not access Web Browser Singleton from Web Browser Module, so could not create Web "
+				"Browser Window."));
+		return;
 	}
 
 	
 	// Web Browser.
-
 	SAssignNew(WebBrowserWidget, SWebBrowser, /*passed to SWebBrowser ctr..*/ WebBrowserWindow)
 #if UE_AIA_SET_INITIAL_URL_VIA_WEB_BROWSER_SLATE_ARG
 		.InitialURL(Config.MainUrl) 
@@ -101,58 +80,55 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 		.Visibility(EVisibility::Visible)
 		.OnBeforeNavigation_Lambda([this](const FString& Url, const FWebNavigationRequest& Request) -> bool
 		{
-			bOpenedUrlChanged = (Url != LastOpenedUrl);
-			LastOpenedUrl = Url;
-			
 			// 'Navigation' means an attempt to redirect the current browser window.
-			bool bOpenInThisBrowser = CanLoadUrl(Url);
-				
-			// If this is a redirect and the last non-redirect page loaded is in the allow-list, allow the
-			// page to load.
-			if (!bOpenInThisBrowser && Request.bIsRedirect)
-			{
-				bOpenInThisBrowser = CanLoadUrl(LastOpenedNonRedirectUrl);
-			}
-				
-			if (bOpenInThisBrowser)
-			{
-				if (!Request.bIsRedirect)
+			bool bBlockNavigation = true;
+			EnsureWebApplication();
+			WithWebApplication(
+				[this, &Url, &Request, &bBlockNavigation](
+					TSharedRef<FWebApplication> WebApplication) -> void
 				{
-					LastOpenedNonRedirectUrl = Url;
-				}
-				
-				return false; // ..means don't block navigation in THIS browser
-			}
-			else
-			{
-				(void) LoadUrl(Url, true); // ..open link externally instead
-
-				return true; // ..means block navigation in THIS browser
-			}
+					EOpenBrowserMode OpenBrowserMode =
+						WebApplication->OnBeforeNavigation(Url, Request);
+					switch (OpenBrowserMode)
+					{
+					case EOpenBrowserMode::Embedded:
+						bBlockNavigation = false;
+						break;
+					case EOpenBrowserMode::System:
+						LoadUrl(Url, OpenBrowserMode);
+						bBlockNavigation = true;
+						break;
+					}
+				});
+			return bBlockNavigation;
 		})
 		.OnBeforePopup_Lambda([this](/*no const&*/FString Url, /*no const&*/FString Frame) -> bool
 		{
 			// 'Popup' means an attempt to open a new browser window.
-
-			(void) LoadUrl(Url, true); // ..open link externally instead
-
+			LoadUrl(Url, EOpenBrowserMode::System);
 			return true; // ..means block navigation in THIS browser
 		})
-		.OnConsoleMessage_Lambda([](const FString& Message, const FString& Source, int32 Line, EWebBrowserConsoleLogSeverity WebBrowserConsoleLogSeverity) -> void
+		.OnConsoleMessage_Lambda([](
+			const FString& Message, const FString& Source, int32 Line,
+			EWebBrowserConsoleLogSeverity WebBrowserConsoleLogSeverity) -> void
 		{
 			// Receives messages from JavaScript.
-								
-			if (WebBrowserConsoleLogSeverity == EWebBrowserConsoleLogSeverity::Error || WebBrowserConsoleLogSeverity == EWebBrowserConsoleLogSeverity::Fatal)
+			switch (WebBrowserConsoleLogSeverity)
 			{
-				UE_LOG(LogAIAssistant, Error, TEXT("JavaScript Error - '%s' @ %s:%d"), *Message, *Source, Line);
-			}
-			else if (WebBrowserConsoleLogSeverity == EWebBrowserConsoleLogSeverity::Warning)
-			{
-				UE_LOG(LogAIAssistant, Warning, TEXT("JavaScript Warning - '%s' @ %s:%d"), *Message, *Source, Line);
-			}
-			else
-			{
-				UE_LOG(LogAIAssistant, Display, TEXT("JavaScript - '%s' @ %s:%d"), *Message, *Source, Line);
+			case EWebBrowserConsoleLogSeverity::Error:
+				// fall through.
+			case EWebBrowserConsoleLogSeverity::Fatal:
+				UE_LOG(LogAIAssistant, Display, TEXT("JavaScript Error: '%s' @ %s:%d"),
+					*Message, *Source, Line);
+				break;
+			case EWebBrowserConsoleLogSeverity::Warning:
+				UE_LOG(LogAIAssistant, Display, TEXT("JavaScript Warning: '%s' @ %s:%d"),
+					*Message, *Source, Line);
+				break;
+			default:
+				UE_LOG(LogAIAssistant, Display, TEXT("JavaScript: '%s' @ %s:%d"),
+					*Message, *Source, Line);
+				break;
 			}
 		})
 		.OnLoadError_Lambda([this]() -> void
@@ -161,187 +137,127 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs)
 			{
 				WebConnectionWidget->Disconnect();
 			}
-
-			UpdateAIAssistantUrlLoadState(EAIAssistantUrlLoadState::LoadError);
+			EnsureWebApplication();
+			WithWebApplication(
+				[this](TSharedRef<FWebApplication> WebApplication) -> void
+				{
+					WebApplication->OnPageLoadError();
+				});
 		})
 		.OnLoadCompleted_Lambda([this]() -> void
 		{
-			// If UEFN mode changes aren't being monitored, subscribe to updates.
-			if (!UefnModeSubscription.IsSet())
-			{
-				UefnModeSubscription.Emplace(
-					[this](bool bIsUefnMode) -> void
-					{
-						UpdateAgentEnvironment(bIsUefnMode);
-					});
-			}
-				
-			// If the URL changed, try updating the agent environment mode.
-			if (bOpenedUrlChanged)
-			{
-				UpdateAgentEnvironment(
-					bAgentEnvironmentIsUefn.IsSet() ? bAgentEnvironmentIsUefn.GetValue() : false);
-			}
+			WithWebApplication(
+				[this](TSharedRef<FWebApplication> WebApplication) -> void
+				{
+					WebApplication->OnPageLoadComplete();
+				});
 
-			// Set keyboard focus. This makes sure that a blinking cursor will appear in text boxes that are clicked on. Without this, this isn't
-			// always the case.
+			// Set keyboard focus. This makes sure that a blinking cursor will appear in text
+			// boxes that are clicked on. Without this, this isn't always the case.
 			// IMPORTANT - Check validity, because we can rarely end up here during Editor shutdown.
 			if (WebBrowserWidget.IsValid() && FSlateApplication::IsInitialized())
 			{
-				FSlateApplication::Get().SetKeyboardFocus(WebBrowserWidget, EFocusCause::SetDirectly);
+				FSlateApplication::Get().SetKeyboardFocus(
+					WebBrowserWidget, EFocusCause::SetDirectly);
 			}
 		});
 	
-	
 	// Widget switcher widget.
-	
-	const TSharedPtr<SWidgetSwitcher> WebBrowserOrWebConnectionWidgetSwitcherWidget = SNew(SWidgetSwitcher)
-		.WidgetIndex_Lambda([this]() -> int32
+	TSharedRef<SWidget> WebBrowserSharedRef = WebBrowserWidget.ToSharedRef();
+	TSharedRef<SWidget> WebConnectionSharedRef = WebConnectionWidget.ToSharedRef();
+	SAssignNew(WebBrowserOrWebConnectionSwitcherWidget, SWidgetSwitcher)
+		.WidgetIndex_Lambda([this, WebBrowserSharedRef, WebConnectionSharedRef]() -> int32
 			{
-				return (WebConnectionWidget.IsValid() ? (WebConnectionWidget->GetConnectionState() == SAIAssistantWebConnectionWidget::EConnectionState::Connected ? 0 : 1) : 0);
+				auto SelectedWidget = 
+					WebConnectionWidget->GetConnectionState() ==
+						SAIAssistantWebConnectionWidget::EConnectionState::Connected
+					? WebBrowserSharedRef : WebConnectionSharedRef;
+				return WebBrowserOrWebConnectionSwitcherWidget->GetWidgetIndex(SelectedWidget);
 			})
 		+SWidgetSwitcher::Slot()
 			[
-				WebBrowserWidget.ToSharedRef()
+				WebBrowserSharedRef
 			]
 		+SWidgetSwitcher::Slot()
 			[
-				WebConnectionWidget.ToSharedRef()	
+				WebConnectionSharedRef
 			];
 	
-	
 	// Widget tree.
-	
 	ChildSlot
 		[
-			WebBrowserOrWebConnectionWidgetSwitcherWidget.ToSharedRef()
+			WebBrowserOrWebConnectionSwitcherWidget.ToSharedRef()
 		];
 	
-	Initialize();
-	
-	FInternationalization::Get().OnCultureChanged().AddSP(SharedThis(this), &SAIAssistantWebBrowser::OnCultureChanged);	
-	
 #if !UE_AIA_SET_INITIAL_URL_VIA_WEB_BROWSER_SLATE_ARG
-
-	// Load main URL.
-	
-	(void) LoadUrl(Config.MainUrl);
-	
+	InitializeWebApplication();
+	LoadUrl(Config->MainUrl, EOpenBrowserMode::Embedded);
 #endif
 }
 
-
-void SAIAssistantWebBrowser::Initialize()
+SAIAssistantWebBrowser::~SAIAssistantWebBrowser()
 {
-	LastOpenedUrl.Empty();
-	bOpenedUrlChanged = false;
-	LastOpenedNonRedirectUrl.Empty();
-	bAgentEnvironmentIsUefn.Reset();
-	UefnModeSubscription.Reset();
-	ConversationReadyExecutor.Reset();
-	
-	if (!WebApi.IsSet())
-	{
-		WebApi.Emplace(*this, *this);
-	}
-	InitializeConversationReadyExecutor();
-}
+	InitializeWebApplication();
 
-
-void SAIAssistantWebBrowser::OnClosed()
-{
-	Initialize();
-
-	
-	AIAssistantUrlLoadState = EAIAssistantUrlLoadState::NotLoaded;
-	
 	if (WebConnectionWidget.IsValid())
 	{
 		WebConnectionWidget->StopReconnecting(); // ..in case we were trying to reconnect
 	}
 }
 
-
-void SAIAssistantWebBrowser::UpdateAIAssistantUrlLoadState(const EAIAssistantUrlLoadState InAIAssistantUrlLoadState)
+void SAIAssistantWebBrowser::InitializeWebApplication()
 {
-	AIAssistantUrlLoadState = InAIAssistantUrlLoadState;
-	if (AIAssistantUrlLoadState == EAIAssistantUrlLoadState::LoadError || AIAssistantUrlLoadState == EAIAssistantUrlLoadState::NotLoaded)
-	{
-		Initialize();
-		return;
-	}
-
-	check(ConversationReadyExecutor.IsSet());
-	ConversationReadyExecutor->UpdateExecuteWhenReady();
+	UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
+	MaybeWebApplication = MakeShared<FWebApplication>(
+		Config.ToSharedRef(),
+		FWebApplication::CreateWebApiFactory(*this, *this));
 }
 
-
-void SAIAssistantWebBrowser::InitializeConversationReadyExecutor()
+void SAIAssistantWebBrowser::EnsureWebApplication()
 {
-	ConversationReadyExecutor.Emplace(
-		[this]() -> UE::AIAssistant::FExecuteWhenReady::EExecuteWhenReadyState
-		{
-			return GetExecuteWhenReadyState();
-		});
+	UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
+	if (!MaybeWebApplication) InitializeWebApplication();
 }
 
-void SAIAssistantWebBrowser::UpdateAgentEnvironment(bool bUseUefnMode)
+void SAIAssistantWebBrowser::WithWebApplication(
+	TFunction<void(TSharedRef<FWebApplication>)>&& UsingWebApplication,
+	bool bCheckUsingWebApplicationIsCalled) const
 {
-	bool bUefnModeChanged =
-		bAgentEnvironmentIsUefn.IsSet() && bAgentEnvironmentIsUefn.GetValue() != bUseUefnMode;
-	if (IsVisitingAIAssistantUrl() && (bUefnModeChanged || !bAgentEnvironmentIsUefn.IsSet()))
+	UE::TUniqueLock WebApplicationLock(WebApplicationMutex);
+	if (MaybeWebApplication.IsValid())
 	{
-		bAgentEnvironmentIsUefn.Emplace(bUseUefnMode);
-
-		// Configure the agent's environment.
-		FAgentEnvironment AgentEnvironment;
-		AgentEnvironment.Descriptor.EnvironmentName = bUseUefnMode ? TEXT("UEFN") : TEXT("UE");
-		AgentEnvironment.Descriptor.EnvironmentVersion = FEngineVersion::Current().ToString();
-		GetWebApi().AddAgentEnvironment(AgentEnvironment).Then(
-			[this, bUseUefnMode](const auto& ResultFuture) mutable -> void
-			{
-				const auto& Result = ResultFuture.Get();
-				if (Result.HasError())
-				{
-					UE_LOG(LogAIAssistant, Error, TEXT("UpdateAgentEnvironment() - '%s'"), *Result.GetError());
-					UpdateAIAssistantUrlLoadState(EAIAssistantUrlLoadState::LoadError);
-				}
-				else
-				{
-					GetWebApi().SetAgentEnvironment(Result.GetValue().Id);
-
-					check(ConversationReadyExecutor.IsSet());
-					ConversationReadyExecutor->NotifyAgentEnvironmentConfigured();
-					UpdateAIAssistantUrlLoadState(EAIAssistantUrlLoadState::LoadComplete);
-				}
-			});
-		SAIAssistantWebBrowser::OnCultureChanged();
-	}
-}
-
-
-bool SAIAssistantWebBrowser::LoadUrl(const FString& Url, const bool bOpenInExternalBrowser) const
-{
-	if (bOpenInExternalBrowser)
-	{
-		FString ErrorString;
-		FPlatformProcess::LaunchURL(*Url, TEXT(""), &ErrorString);
-		if (!ErrorString.IsEmpty())
-		{
-			UE_LOG(LogAIAssistant, Error, TEXT("%hs() - Could not open URL '%s' - '%s'."), __func__, *Url, *ErrorString);
-
-			return false;
-		}
+		UsingWebApplication(MaybeWebApplication.ToSharedRef());
 	}
 	else
 	{
-		WebBrowserWidget->LoadURL(Url);
+		check(!bCheckUsingWebApplicationIsCalled);
 	}
-	
-
-	return true;
 }
 
+void SAIAssistantWebBrowser::LoadUrl(const FString& Url, EOpenBrowserMode Mode) const
+{
+	switch (Mode)
+	{
+		case EOpenBrowserMode::System:
+		{
+			FString ErrorString;
+			FPlatformProcess::LaunchURL(*Url, TEXT(""), &ErrorString);
+			if (!ErrorString.IsEmpty())
+			{
+				UE_LOG(
+					LogAIAssistant, Error, 
+					TEXT("%hs() - Could not open URL '%s' - '%s'."), __func__, *Url, *ErrorString);
+			}
+			break;
+		}
+		case EOpenBrowserMode::Embedded:
+		{
+			check(WebBrowserWidget);
+			WebBrowserWidget->LoadURL(Url);
+			break;
+		}
+	}
+}
 
 void SAIAssistantWebBrowser::ExecuteJavaScript(const FString& JavaScript)
 {
@@ -349,13 +265,11 @@ void SAIAssistantWebBrowser::ExecuteJavaScript(const FString& JavaScript)
 	WebBrowserWidget->ExecuteJavascript(JavaScript);
 }
 
-
 void SAIAssistantWebBrowser::BindUObject(const FString& Name, UObject* Object, bool bIsPermanent)
 {
 	check(WebBrowserWidget);
 	WebBrowserWidget->BindUObject(Name, Object, bIsPermanent);
 }
-
 
 void SAIAssistantWebBrowser::UnbindUObject(const FString& Name, UObject* Object, bool bIsPermanent)
 {
@@ -363,137 +277,61 @@ void SAIAssistantWebBrowser::UnbindUObject(const FString& Name, UObject* Object,
 	WebBrowserWidget->UnbindUObject(Name, Object, bIsPermanent);
 }
 
-
 FReply SAIAssistantWebBrowser::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	return FReply::Handled();
 }
-
 
 FReply SAIAssistantWebBrowser::OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	return FReply::Handled();
 }
 
-
-bool SAIAssistantWebBrowser::CanLoadUrl(const FString& Url) const
-{
-	for (const FRegexPattern& Pattern : AllowedUrlRegexPatterns)
-	{
-		if (FRegexMatcher(Pattern, Url).FindNext()) return true;
-	}
-	return false;
-}
-
-
-void SAIAssistantWebBrowser::LoadConfig()
-{
-	Config = FAIAssistantConfig::Load();
-	
-	// Cache regex patterns to avoid reallocation / compilation.
-	AllowedUrlRegexPatterns = Config.GetAllowedUrlRegexPatterns();
-}
-
-
 void SAIAssistantWebBrowser::CreateConversation()
 {
-	if (AIAssistantUrlLoadState != EAIAssistantUrlLoadState::LoadComplete)
-	{
-		return;
-	}
-	
-	check(ConversationReadyExecutor.IsSet());
-	if (!ConversationReadyExecutor->SetCreatingConversation(true))
-	{
-		GetWebApi().CreateConversation().Then(
-			[this](const TFuture<TValueOrError<void, FString>>& UnusedResult) -> void
-			{
-				check(ConversationReadyExecutor.IsSet());
-				ConversationReadyExecutor->SetCreatingConversation(false);
-			});
-	}
+	WithWebApplication(
+		[](TSharedRef<FWebApplication> WebApplication) -> void
+		{
+			WebApplication->CreateConversation();
+		});
 }
-
 
 void SAIAssistantWebBrowser::AddUserMessageToConversation(
 	const FString& VisiblePrompt, const FString& HiddenContext)
 {
-	if (AIAssistantUrlLoadState != EAIAssistantUrlLoadState::LoadComplete)
-	{
-		return;
-	}
-	
-	FAddMessageToConversationOptions Options;
-	auto& Message = Options.Message;
-	Message.MessageRole = EMessageRole::User;
-	auto& MessageContent = Message.MessageContent;
-	for (const auto& PromptAndVisible : {
-			TPair<const FString&, bool>(VisiblePrompt, true),
-			TPair<const FString&, bool>(HiddenContext, false),
-		})
-	{
-		const auto& Prompt = PromptAndVisible.Key;
-		bool bVisible = PromptAndVisible.Value;
-		if (Prompt.IsEmpty()) continue;
-
-		auto& MessageContentItem = MessageContent.Emplace_GetRef();
-		MessageContentItem.bVisibleToUser = bVisible;
-		MessageContentItem.ContentType = EMessageContentType::Text;
-		MessageContentItem.Content.Emplace<FTextMessageContent>();
-		MessageContentItem.Content.Get<FTextMessageContent>().Text = Prompt;
-	}
-
-	check(ConversationReadyExecutor.IsSet());
-	ConversationReadyExecutor->ExecuteWhenReady(
-		[this, Options = MoveTemp(Options)]() -> void
+	WithWebApplication(
+		[&VisiblePrompt, &HiddenContext](TSharedRef<FWebApplication> WebApplication) -> void
 		{
-			GetWebApi().AddMessageToConversation(Options);
+			WebApplication->AddUserMessageToConversation(
+				FWebApplication::CreateUserMessage(VisiblePrompt, HiddenContext));
 		});
 }
 
-FWebApi& SAIAssistantWebBrowser::GetWebApi()
+SAIAssistantWebConnectionWidget::EConnectionState SAIAssistantWebBrowser::GetConnectionState() const
 {
-	return *WebApi;
-}
-
-bool SAIAssistantWebBrowser::IsVisitingAIAssistantUrl() const
-{
-	return (Config.MainUrl.IsEmpty() ? false : LastOpenedUrl.StartsWith(Config.MainUrl));
-}
-
-
-UE::AIAssistant::FExecuteWhenReady::EExecuteWhenReadyState SAIAssistantWebBrowser::GetExecuteWhenReadyState() const
-{
-	if (AIAssistantUrlLoadState == EAIAssistantUrlLoadState::LoadComplete)
-	{
-		// We assume that the deferred functions only apply while having a valid AI Assistant web state. Executing them otherwise might result in
-		// undefined behavior.
-		
-		if (IsVisitingAIAssistantUrl() && AIAssistantUrlLoadState == EAIAssistantUrlLoadState::LoadComplete)
+	SAIAssistantWebConnectionWidget::EConnectionState ConnectionState =
+		SAIAssistantWebConnectionWidget::EConnectionState::Reconnecting;
+	WithWebApplication(
+		[&ConnectionState](TSharedRef<FWebApplication> WebApplication) -> void
 		{
-			return FExecuteWhenReady::EExecuteWhenReadyState::Execute;
-		}
-		else
-		{
-			// Keeps the deferred functions, if any, for whenever we do arrive at a valid AI Assistant web state.
-			// (If this becomes a problem, reject instead.)
-			
-			return FExecuteWhenReady::EExecuteWhenReadyState::Wait;
-		}
-	}
-	else if (AIAssistantUrlLoadState == EAIAssistantUrlLoadState::LoadError)
-	{
-		return FExecuteWhenReady::EExecuteWhenReadyState::Reject;
-	}
-
-	return FExecuteWhenReady::EExecuteWhenReadyState::Wait;
+			switch (WebApplication->GetLoadState())
+			{
+			case FWebApplication::ELoadState::NotLoaded:
+				ConnectionState =
+					SAIAssistantWebConnectionWidget::EConnectionState::Reconnecting;
+				break;
+			case FWebApplication::ELoadState::Error:
+				ConnectionState =
+					SAIAssistantWebConnectionWidget::EConnectionState::Disconnected;
+				break;
+			case FWebApplication::ELoadState::Complete:
+				ConnectionState =
+					SAIAssistantWebConnectionWidget::EConnectionState::Connected;
+				break;
+			}
+		},
+		false);
+	return ConnectionState;
 }
-
-void SAIAssistantWebBrowser::OnCultureChanged()
-{
-	FString LanguageCode = FInternationalization::Get().GetCurrentLanguage()->GetName();
-	WebApi->UpdateGlobalLocale(LanguageCode);
-}
-
 
 #undef LOCTEXT_NAMESPACE

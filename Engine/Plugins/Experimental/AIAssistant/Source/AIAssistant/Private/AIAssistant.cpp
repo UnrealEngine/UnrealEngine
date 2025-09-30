@@ -305,9 +305,10 @@ TSharedRef<SDockTab> FAIAssistantModule::OnSpawnPluginTab(const FSpawnTabArgs& S
 
 	TSharedRef<SDockTab> DockTabWidget = SNew(SDockTab)
 		.TabRole(ETabRole::NomadTab)
-		.OnTabClosed_Lambda([this](TSharedRef<SDockTab>) -> void
+		.OnTabClosed_Lambda(
+			[this](TSharedRef<SDockTab>) -> void
 			{
-				AIAssistantWebBrowserWidget->OnClosed();
+				AIAssistantWebBrowserWidget.Reset();
 			})
 		[
 			AIAssistantWebBrowserWidget.ToSharedRef()
