@@ -186,7 +186,21 @@ UConnectionDelegate* ILiveLinkDeviceCapability_Connection::GetConnectionDelegate
 void ILiveLinkDeviceCapability_Connection::SetConnectionStatus(ELiveLinkDeviceConnectionStatus InStatus)
 {
 	ConnectionDelegate->ConnectionChanged.Broadcast(InStatus);
-	ConnectionDelegate->ConnectionChangedDynamic.Broadcast(InStatus);
+
+	if (IsInGameThread())
+	{
+		ConnectionDelegate->ConnectionChangedDynamic.Broadcast(InStatus);
+	}
+	else
+	{
+		ExecuteOnGameThread(TEXT("InvokeConnectionDelegate"), [Delegate = TWeakObjectPtr<UConnectionDelegate>(ConnectionDelegate.Get()), Status = InStatus]()
+		{
+			if (TStrongObjectPtr<UConnectionDelegate> StrongDelegate = Delegate.Pin())
+			{
+				StrongDelegate->ConnectionChangedDynamic.Broadcast(Status);
+			}
+		});
+	}
 }
 
 
