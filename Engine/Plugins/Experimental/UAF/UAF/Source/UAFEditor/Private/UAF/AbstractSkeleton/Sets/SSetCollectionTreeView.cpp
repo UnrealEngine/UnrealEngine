@@ -38,6 +38,9 @@ namespace UE::UAF::Editor
 		STreeView<FSetCollectionTreeItemPtr>::Construct(SuperArgs);
 		
 		BindCommands();
+
+		// Build the tree items on construction
+		bNeedsRebuilding = true;
 	}
 
 	SSetCollectionTreeView::~SSetCollectionTreeView()
