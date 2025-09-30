@@ -186,10 +186,17 @@ struct FGPUDriverInfo
 	void SetAMD() { VendorId = 0x1002; }
 	void SetIntel() { VendorId = 0x8086; }
 	void SetNVIDIA() { VendorId = 0x10DE; }
+	void SetQualcomm() { VendorId = 0x4D4F4351; }
 
 	bool IsAMD() const { return VendorId == 0x1002; }
 	bool IsIntel() const { return VendorId == 0x8086; }
 	bool IsNVIDIA() const { return VendorId == 0x10DE; }
+	bool IsQualcomm() const
+	{
+		// On Windows, the DXGI vendor ID is reported as 0x4D4F4351.
+		// On other platforms, it's 0x5143.
+		return VendorId == 0x5143 || VendorId == 0x4D4F4351;
+	}
 
 	bool IsSameDriverVersionGeneration(const FDriverVersion& UnifiedDriverVersion) const
 	{
@@ -553,6 +560,10 @@ private:
 		else if (DriverInfo.IsIntel())
 		{
 			Section = TEXT("GPU_Intel");
+		}
+		else if (DriverInfo.IsQualcomm())
+		{
+			Section = TEXT("GPU_Qualcomm");
 		}
 		if (!Section)
 		{
