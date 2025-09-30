@@ -26,6 +26,20 @@
 
 namespace UE::MetaHuman::Private
 {
+// Gets the combined bounding box for all groups of hair strands in the Groom asset
+FBox GetStrandsCombinedBoundingBox(const TNotNull<const UGroomAsset*> GroomAsset)
+{
+	FHairStrandsDatas StrandsData;
+	FHairStrandsDatas UnusedGuidesData;
+	FBox StrandsBounds;
+	for (int32 StrandsGroupIndex = 0; StrandsGroupIndex < GroomAsset->GetNumHairGroups(); StrandsGroupIndex++)
+	{
+		GroomAsset->GetHairStrandsDatas(StrandsGroupIndex, StrandsData, UnusedGuidesData);
+		StrandsBounds += FBox(StrandsData.BoundingBox);
+	}
+	return StrandsBounds;
+}
+
 bool VerifyMeshUVs(const UStaticMesh* Mesh)
 {
 	// Check we have at least one lod and one UV channel as part of the data
@@ -448,8 +462,6 @@ void VerifyCardsInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsCardsS
 	Args.Add(TEXT("LodIndex"), CardsDescription.LODIndex);
 	Args.Add(TEXT("GroupIndex"), CardsDescription.GroupIndex);
 
-	const FHairGroupPlatformData& PlatformData = GroomAsset->GetHairGroupsPlatformData()[CardsDescription.GroupIndex];
-
 	const UStaticMesh* Mesh = CardsDescription.GetMesh();
 	// Cards do not have any mesh data associated
 	if (!IsValid(Mesh))
@@ -458,9 +470,9 @@ void VerifyCardsInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsCardsS
 	}
 	Args.Add(TEXT("CardsMesh"), FText::FromName(Mesh->GetFName()));
 
-	// 3013 card mesh not alligned with strand data - get extents and check overlap is 70% of the smallest volume
-	const FBox& StrandsBounds = PlatformData.Strands.GetBounds();
-	const FBox& CardsBounds = PlatformData.Cards.GetBounds();
+	// 3013 card mesh not aligned with strand data - get extents and check overlap is 70% of the smallest volume
+	const FBox StrandsBounds = GetStrandsCombinedBoundingBox(GroomAsset);
+	const FBox CardsBounds = Mesh->GetBoundingBox();
 	const double MeshesVolume = CardsBounds.GetVolume();
 	const double StrandsVolume = StrandsBounds.GetVolume();
 	const double OverlapVolume = StrandsBounds.Overlap(CardsBounds).GetVolume();
@@ -482,12 +494,10 @@ void VerifyCardsInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsCardsS
 	}
 }
 
-
 void VerifyMeshesInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsMeshesSourceDescription& MeshesDescription, FFormatNamedArguments Args, UMetaHumanAssetReport* Report)
 {
 	Args.Add(TEXT("LodIndex"), MeshesDescription.LODIndex);
 	Args.Add(TEXT("GroupIndex"), MeshesDescription.GroupIndex);
-	const FHairGroupPlatformData& PlatformData = GroomAsset->GetHairGroupsPlatformData()[MeshesDescription.GroupIndex];
 
 	// Helmet does not have any mesh data associated
 	if (!MeshesDescription.ImportedMesh)
@@ -499,8 +509,8 @@ void VerifyMeshesInfoValid(const UGroomAsset* GroomAsset, const FHairGroupsMeshe
 	Args.Add(TEXT("MeshName"), FText::FromName(HairMesh.GetFName()));
 
 	// 3016 helmet mesh not aligned with strand data - get extents and check overlap is 70% of the smallest volume
-	const FBox& StrandsBounds = PlatformData.Strands.GetBounds();
-	const FBox& MeshesBounds = PlatformData.Meshes.GetBounds();
+	const FBox StrandsBounds = GetStrandsCombinedBoundingBox(GroomAsset);
+	const FBox MeshesBounds = HairMesh->GetBoundingBox();
 	const double MeshesVolume = MeshesBounds.GetVolume();
 	const double StrandsVolume = StrandsBounds.GetVolume();
 	const double OverlapVolume = StrandsBounds.Overlap(MeshesBounds).GetVolume();
