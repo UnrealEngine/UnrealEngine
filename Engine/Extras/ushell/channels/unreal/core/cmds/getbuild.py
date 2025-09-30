@@ -33,6 +33,7 @@ If you find multiple builds that match you will be given the option to pick one,
     host                = unrealcmd.Opt("", "The host name of the server to connect to, defaults to your cloud storage server in engine ini")
     clean               = unrealcmd.Opt(False, "Ignore any previously downloaded data and fetch it all again")
     verbose             = unrealcmd.Opt(False, "Enable verbose logging output")
+    preflight           = unrealcmd.Opt(False, "If set, shows preflights")
     wildcard            = unrealcmd.Opt("", "Windows style wildcard (using * and ?) to match file paths to include")
 
     dest                = unrealcmd.Opt("", "The directory to download the build to. Local contents will be overwritten. Defaults to `<projectdir>/Saved/<StagedBuilds/PackagedBuilds>/<platform>`")
@@ -177,7 +178,7 @@ If you find multiple builds that match you will be given the option to pick one,
             return build_id_arg
         return None
 
-    def build_query(self, search_request, build_type, branch, platforms):
+    def build_query(self, search_request, build_type, branch, platforms, preflight):
         search_changelist = None
         if search_request.isnumeric():
             search_changelist = search_request
@@ -205,6 +206,9 @@ If you find multiple builds that match you will be given the option to pick one,
 
         if branch:
             query["branch"] = {"$eq": str(branch.lower())}
+
+        if not preflight:
+            query["ispreflight"] = {"$eq": "false"}
 
         if platforms:
             platform_filters = []
@@ -252,7 +256,8 @@ If you find multiple builds that match you will be given the option to pick one,
             "name" : r["metadata"]["name"],
             "platforms": {r["metadata"].get("cookPlatform", r["metadata"]["platform"]): (r["buildId"], r["bucketId"])}, # use cook platform over platform if present as that field follows UE conventions for how the platform is called
             "buildgroup" : r["metadata"].get("buildgroup", ""),
-            "commit": r["metadata"].get("commit", "")
+            "commit": r["metadata"].get("commit", ""),
+            "hordetemplate" : r["metadata"].get("hordetemplateid", "")
         } for r in results]
 
     def _show_select_build_prompt(self, branch_cl, builds):
@@ -280,6 +285,10 @@ If you find multiple builds that match you will be given the option to pick one,
         columns = {x:abbreviate(x) for x in active_platforms}
 
         def list_available(closest_cl, available_builds):
+            max_template_name_len = 0
+            for build in available_builds:
+                max_template_name_len = max(max_template_name_len, len(build["hordetemplate"]))
+
             for build in available_builds:
                 cl = build["commit"]
                 # group on build group first if present
@@ -291,6 +300,7 @@ If you find multiple builds that match you will be given the option to pick one,
                 for column_platform,short_name in columns.items():
                     middle += " "
                     middle += short_name if column_platform in platforms else (" " * len(short_name))
+                middle += f" {build["hordetemplate"]:<{max_template_name_len}}" if build["hordetemplate"] else (" " * (max_template_name_len + 1))
                 if cl != None:
                     if not p4_change_found:
                         closest_cl = branch_cl
@@ -375,7 +385,7 @@ If you find multiple builds that match you will be given the option to pick one,
         builds_to_download = []
         found_builds = {}
 
-        query = self.build_query(self.args.match, build_type, branch, platforms_to_download)
+        query = self.build_query(self.args.match, build_type, branch, platforms_to_download, self.args.preflight)
         bucket_regex = f"{project}.{build_type}.*".lower()
         request = {
             "bucketRegex": bucket_regex,

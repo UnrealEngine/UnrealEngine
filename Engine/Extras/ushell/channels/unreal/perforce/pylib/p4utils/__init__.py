@@ -174,7 +174,11 @@ class TempBranchSpec(object):
         P4.branch(i=True).run(input_data=spec, on_error=False)
 
     def __del__(self):
-        P4.branch(self._name, d=True).run()
+        sp.run(
+            ("p4", "branch", "-d", self._name),
+            stdout=sp.DEVNULL,
+            stderr=sp.DEVNULL
+        )
 
     def __str__(self):
         return self._name
