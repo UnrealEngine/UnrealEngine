@@ -365,7 +365,7 @@ public:
 	TObjectPtr<UPCGSchedulingPolicyBase> SchedulingPolicy;
 
 	/** This stores working data of a tool; runtime property as the PCG Component will rely on the tool's working data to generate properly. */
-	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "Tool Data")
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Tool Data")
 	FPCGInteractiveToolWorkingDataContainer ToolDataContainer;
 	
 #if WITH_EDITORONLY_DATA

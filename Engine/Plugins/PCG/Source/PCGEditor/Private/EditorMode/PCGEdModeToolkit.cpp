@@ -93,6 +93,9 @@ FText FPCGEditorModeToolkit::GetActiveToolMessage() const
 
 void FPCGEditorModeToolkit::OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool)
 {
+	ClearToolNotification();
+	ClearToolWarning();
+	
 	UpdateActiveTool();
 
 	if (IsHosted())
