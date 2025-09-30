@@ -40,7 +40,7 @@ void UPCGCullPointsOutsideActorBoundsKernel::CreateAdditionalInputDataInterfaces
 	Super::CreateAdditionalInputDataInterfaces(InOutContext, InObjectOuter, OutDataInterfaces);
 
 	TObjectPtr<UPCGCullPointsOutsideActorBoundsDataInterface> NodeDI = InOutContext.NewObject_AnyThread<UPCGCullPointsOutsideActorBoundsDataInterface>(InObjectOuter);
-	NodeDI->ProducerKernel = this;
+	NodeDI->SetProducerKernel(this);
 
 	OutDataInterfaces.Add(NodeDI);
 }

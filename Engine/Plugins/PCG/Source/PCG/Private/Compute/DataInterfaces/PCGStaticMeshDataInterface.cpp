@@ -159,10 +159,10 @@ bool UPCGStaticMeshDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* I
 	if (!LoadHandle.IsValid())
 	{
 		// Take any input pin label alias to obtain the data from the input data collection.
-		check(!DownstreamInputPinLabels.IsEmpty());
+		check(!GetDownstreamInputPinLabelAliases().IsEmpty());
 
 		const UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
-		const TArray<FPCGTaggedData> TaggedDatas = Binding->InputDataCollection.GetInputsByPin(DownstreamInputPinLabels[0]);
+		const TArray<FPCGTaggedData> TaggedDatas = Binding->InputDataCollection.GetInputsByPin(GetDownstreamInputPinLabelAliases()[0]);
 
 		if (!TaggedDatas.IsEmpty())
 		{
@@ -190,19 +190,6 @@ bool UPCGStaticMeshDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* I
 	return false;
 }
 
-void UPCGStaticMeshDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGStaticMeshDataProvider::Initialize);
-
-	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
-
-	const UPCGStaticMeshDataInterface* DataInterface = CastChecked<UPCGStaticMeshDataInterface>(InDataInterface);
-
-	// Take any input pin label alias to obtain the data from the input data collection.
-	check(!DataInterface->DownstreamInputPinLabelAliases.IsEmpty());
-	DownstreamInputPinLabels = DataInterface->DownstreamInputPinLabelAliases;
-}
-
 FComputeDataProviderRenderProxy* UPCGStaticMeshDataProvider::GetRenderProxy()
 {
 	return new FPCGStaticMeshDataProviderProxy(LoadedStaticMesh.Get());
@@ -211,7 +198,6 @@ FComputeDataProviderRenderProxy* UPCGStaticMeshDataProvider::GetRenderProxy()
 void UPCGStaticMeshDataProvider::Reset()
 {
 	LoadedStaticMesh = nullptr;
-	DownstreamInputPinLabels.Empty();
 	LoadHandle.Reset();
 
 	Super::Reset();

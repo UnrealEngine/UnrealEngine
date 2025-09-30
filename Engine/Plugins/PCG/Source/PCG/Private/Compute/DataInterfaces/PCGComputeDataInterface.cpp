@@ -70,19 +70,19 @@ void UPCGComputeDataProvider::Initialize(const UComputeDataInterface* InDataInte
 	const UPCGComputeDataInterface* DataInterface = CastChecked<UPCGComputeDataInterface>(InDataInterface);
 	ResolvedProducerSettings = DataInterface->GetProducerSettings();
 	ProducerSettings = ResolvedProducerSettings;
-	bProducedByCPU = DataInterface->bProducedByCPU;
-	GraphBindingIndex = DataInterface->GraphBindingIndex;
-	ProducerKernel = DataInterface->ProducerKernel;
-	DownstreamInputPinLabelAliases = DataInterface->DownstreamInputPinLabelAliases;
+	bProducedByCPU = DataInterface->IsProducedByCPU();
+	GraphBindingIndex = DataInterface->GetGraphBindingIndex();
+	ProducerKernel = DataInterface->GetProducerKernel();
+	DownstreamInputPinLabelAliases = DataInterface->GetDownstreamInputPinLabelAliases();
 
 	// Set data that is only relevant for data produced on GPU, mainly to help prevent misuse.
 	if (!bProducedByCPU)
 	{
 		// The original label is needed to store inspection data.
-		OutputPinLabel = DataInterface->OutputPinLabel;
+		OutputPinLabel = DataInterface->GetOutputPinLabel();
 
 		// Use the aliased label for CPU data output as this is the output from the compute graph.
-		OutputPinLabelAlias = DataInterface->OutputPinLabelAlias;
+		OutputPinLabelAlias = DataInterface->GetOutputPinLabelAlias();
 	}
 }
 
@@ -169,12 +169,12 @@ void UPCGExportableDataProvider::Initialize(const UComputeDataInterface* InDataI
 	ExportMode = DataInterface->GetRequiresExport() ? EPCGExportMode::ComputeGraphOutput : EPCGExportMode::NoExport;
 
 	// Debug/inspection functionality for GPU-produced data.
-	if (!bProducedByCPU)
+	if (!IsProducedByCPU())
 	{
 #if WITH_EDITOR
 		// Some exportable data providers don't support inspect/debug because their producer settings are not available (e.g. GridLinkage).
 		const UPCGSettings* LocalProducerSettings = GetProducerSettings();
-		const bool bCanInspectOrDebug = LocalProducerSettings && (!ProducerKernel || !ProducerKernel->IsPinInternal(OutputPinLabel) || PCGComputeDataInterfaceHelpers::CVarEnableInternalKernelPinInspection.GetValueOnAnyThread());
+		const bool bCanInspectOrDebug = LocalProducerSettings && (!GetProducerKernel() || !GetProducerKernel()->IsPinInternal(GetOutputPinLabel()) || PCGComputeDataInterfaceHelpers::CVarEnableInternalKernelPinInspection.GetValueOnAnyThread());
 
 		if (bCanInspectOrDebug)
 		{
@@ -201,7 +201,7 @@ void UPCGExportableDataProvider::Reset()
 	ExportMode = EPCGExportMode::NoExport;
 	OnDataExported = {};
 	Binding.Reset();
-	PinDesc = nullptr;
+	PinDataDescription = nullptr;
 }
 
 bool UPCGExportableDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InBinding)
@@ -213,9 +213,9 @@ bool UPCGExportableDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* I
 		return false;
 	}
 
-	if (!PinDesc)
+	if (!PinDataDescription)
 	{
-		PinDesc = InBinding->GetCachedKernelPinDataDesc(GraphBindingIndex);
+		PinDataDescription = InBinding->GetCachedKernelPinDataDesc(GetGraphBindingIndex());
 	}
 
 	return true;
@@ -223,9 +223,9 @@ bool UPCGExportableDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* I
 
 void UPCGKernelParamsDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
 {
-	if (ProducerKernel)
+	if (GetProducerKernel())
 	{
-		for (const FPCGKernelOverridableParam& OverridableParam : ProducerKernel->GetCachedOverridableParams())
+		for (const FPCGKernelOverridableParam& OverridableParam : GetProducerKernel()->GetCachedOverridableParams())
 		{
 			// @todo_pcg: Broaden type support
 			OutFunctions.AddDefaulted_GetRef()
@@ -237,9 +237,9 @@ void UPCGKernelParamsDataInterface::GetSupportedInputs(TArray<FShaderFunctionDef
 
 void UPCGKernelParamsDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const
 {
-	if (ProducerKernel)
+	if (GetProducerKernel())
 	{
-		for (const FPCGKernelOverridableParam& OverridableParam : ProducerKernel->GetCachedOverridableParams())
+		for (const FPCGKernelOverridableParam& OverridableParam : GetProducerKernel()->GetCachedOverridableParams())
 		{
 			// @todo_pcg: Broaden type support.
 			OutHLSL += FString::Format(TEXT(

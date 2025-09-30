@@ -56,7 +56,7 @@ void UPCGDataNumDataProvider::Initialize(const UComputeDataInterface* InDataInte
 
 	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
 
-	const UPCGDataNumSettings* Settings = CastChecked<UPCGDataNumSettings>(ProducerKernel->GetSettings());
+	const UPCGDataNumSettings* Settings = CastChecked<UPCGDataNumSettings>(GetProducerKernel()->GetSettings());
 	OutputAttributeName = Settings->OutputAttributeName;
 }
 

@@ -123,7 +123,7 @@ bool UPCGCopyPointsDataProvider::PerformPreExecuteReadbacks_GameThread(UPCGDataB
 		return false;
 	}
 
-	KernelParams = InBinding->GetCachedKernelParams(ProducerKernel);
+	KernelParams = InBinding->GetCachedKernelParams(GetProducerKernel());
 
 	if (!ensure(KernelParams))
 	{
@@ -138,7 +138,7 @@ bool UPCGCopyPointsDataProvider::PerformPreExecuteReadbacks_GameThread(UPCGDataB
 		return true;
 	}
 
-	const int32 AnalysisDataIndex = ProducerKernel ? InBinding->GetFirstInputDataIndex(ProducerKernel, PCGCopyPointsConstants::SelectedFlagsPinLabel) : INDEX_NONE;
+	const int32 AnalysisDataIndex = GetProducerKernel() ? InBinding->GetFirstInputDataIndex(GetProducerKernel(), PCGCopyPointsConstants::SelectedFlagsPinLabel) : INDEX_NONE;
 	if (AnalysisDataIndex == INDEX_NONE)
 	{
 		// Analysis data was not produced, nothing to read back.
@@ -168,14 +168,14 @@ bool UPCGCopyPointsDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* I
 
 	if (bMatchBasedOnAttribute)
 	{
-		const int32 AnalysisDataIndex = InBinding->GetFirstInputDataIndex(ProducerKernel, PCGCopyPointsConstants::SelectedFlagsPinLabel);
+		const int32 AnalysisDataIndex = InBinding->GetFirstInputDataIndex(GetProducerKernel(), PCGCopyPointsConstants::SelectedFlagsPinLabel);
 		if (AnalysisDataIndex == INDEX_NONE)
 		{
 			return true;
 		}
 
-		const TSharedPtr<const FPCGDataCollectionDesc> SourcePinDesc = InBinding->GetCachedKernelPinDataDesc(ProducerKernel, PCGCopyPointsConstants::SourcePointsLabel, /*bIsInput=*/true);
-		const TSharedPtr<const FPCGDataCollectionDesc> TargetPinDesc = InBinding->GetCachedKernelPinDataDesc(ProducerKernel, PCGCopyPointsConstants::TargetPointsLabel, /*bIsInput=*/true);
+		const TSharedPtr<const FPCGDataCollectionDesc> SourcePinDesc = InBinding->GetCachedKernelPinDataDesc(GetProducerKernel(), PCGCopyPointsConstants::SourcePointsLabel, /*bIsInput=*/true);
+		const TSharedPtr<const FPCGDataCollectionDesc> TargetPinDesc = InBinding->GetCachedKernelPinDataDesc(GetProducerKernel(), PCGCopyPointsConstants::TargetPointsLabel, /*bIsInput=*/true);
 
 		if (!ensure(SourcePinDesc) || !ensure(TargetPinDesc))
 		{

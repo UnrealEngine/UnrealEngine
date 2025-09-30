@@ -117,7 +117,7 @@ bool UPCGRawBufferDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* In
 		return false;
 	}
 
-	if (const TSharedPtr<const FPCGDataCollectionDesc> ProducerPinDesc = InBinding->GetCachedKernelPinDataDesc(GraphBindingIndex); ensure(ProducerPinDesc))
+	if (const TSharedPtr<const FPCGDataCollectionDesc> ProducerPinDesc = InBinding->GetCachedKernelPinDataDesc(GetGraphBindingIndex()); ensure(ProducerPinDesc))
 	{
 		const uint64 PackedSizeBytes = ProducerPinDesc->ComputePackedSizeBytes();
 
@@ -127,11 +127,11 @@ bool UPCGRawBufferDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* In
 		}
 	}
 
-	if (bProducedByCPU)
+	if (IsProducedByCPU())
 	{
-		check(!DownstreamInputPinLabelAliases.IsEmpty());
+		check(!GetDownstreamInputPinLabelAliases().IsEmpty());
 
-		const TArray<FPCGTaggedData> TaggedDatas = InBinding->InputDataCollection.GetInputsByPin(DownstreamInputPinLabelAliases[0]);
+		const TArray<FPCGTaggedData> TaggedDatas = InBinding->InputDataCollection.GetInputsByPin(GetDownstreamInputPinLabelAliases()[0]);
 
 		if (!TaggedDatas.IsEmpty())
 		{
@@ -157,15 +157,15 @@ FComputeDataProviderRenderProxy* UPCGRawBufferDataProvider::GetRenderProxy()
 		.SizeBytes = SizeBytes,
 		.bZeroInitialize = bZeroInitialize,
 		.DataToUpload = DataToUpload,
-		.ExportMode = ExportMode,
-		.OutputPinLabel = OutputPinLabel,
-		.OutputPinLabelAlias = OutputPinLabelAlias,
+		.ExportMode = GetExportMode(),
+		.OutputPinLabel = GetOutputPinLabel(),
+		.OutputPinLabelAlias = GetOutputPinLabelAlias(),
 		.DataProviderWeakPtr = ThisWeak,
 	};
 
 	ensure(ReadbackState);
 
-	Params.AsyncReadbackCallback_RenderThread = [ReadbackState=ReadbackState, DataProviderWeakPtr=ThisWeak, GenerationCount=GenerationCounter.load(), ExportMode=ExportMode, OutputPinLabel=OutputPinLabel, OutputPinLabelAlias=OutputPinLabelAlias, BindingWeakPtr=Binding](const void* InData, int InNumBytes)
+	Params.AsyncReadbackCallback_RenderThread = [ReadbackState=ReadbackState, DataProviderWeakPtr=ThisWeak, GenerationCount=GetGenerationCounter(), ExportMode=GetExportMode(), OutputPinLabel = GetOutputPinLabel(), OutputPinLabelAlias = GetOutputPinLabelAlias(), BindingWeakPtr = TWeakObjectPtr<UPCGDataBinding>(GetDataBinding())](const void* InData, int InNumBytes)
 	{
 		if (!InData || !ReadbackState)
 		{
@@ -189,7 +189,7 @@ FComputeDataProviderRenderProxy* UPCGRawBufferDataProvider::GetRenderProxy()
 				return;
 			}
 
-			if (DataProvider->GenerationCounter != GenerationCount)
+			if (DataProvider->GetGenerationCounter() != GenerationCount)
 			{
 				// Data provider was returned to the pool, possibly due to cancellation. Nothing to do here.
 				return;

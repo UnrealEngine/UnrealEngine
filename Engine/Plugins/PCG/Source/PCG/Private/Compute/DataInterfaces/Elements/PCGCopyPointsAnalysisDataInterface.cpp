@@ -72,7 +72,7 @@ bool UPCGCopyPointsAnalysisDataProvider::PrepareForExecute_GameThread(UPCGDataBi
 		return false;
 	}
 
-	const FPCGKernelParams* KernelParams = InBinding->GetCachedKernelParams(ProducerKernel);
+	const FPCGKernelParams* KernelParams = InBinding->GetCachedKernelParams(GetProducerKernel());
 
 	if (!ensure(KernelParams))
 	{

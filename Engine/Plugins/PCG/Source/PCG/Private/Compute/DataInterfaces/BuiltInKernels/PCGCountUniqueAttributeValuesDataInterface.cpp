@@ -97,7 +97,6 @@ void UPCGCountUniqueAttributeValuesDataProvider::Initialize(const UComputeDataIn
 	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
 
 	const UPCGCountUniqueAttributeValuesDataInterface* DataInterface = CastChecked<UPCGCountUniqueAttributeValuesDataInterface>(InDataInterface);
-	Kernel = DataInterface->ProducerKernel;
 
 	AttributeToCountName = DataInterface->GetAttributeToCountName();
 	bEmitPerDataCounts = DataInterface->GetEmitPerDataCounts();
@@ -122,7 +121,7 @@ bool UPCGCountUniqueAttributeValuesDataProvider::PrepareForExecute_GameThread(UP
 		check(OutputCountAttributeId != -1);
 	}
 
-	const TSharedPtr<const FPCGDataCollectionDesc> InputDataDesc = InBinding->GetCachedKernelPinDataDesc(Kernel, PCGPinConstants::DefaultInputLabel, /*bIsInput*/true);
+	const TSharedPtr<const FPCGDataCollectionDesc> InputDataDesc = InBinding->GetCachedKernelPinDataDesc(GetProducerKernel(), PCGPinConstants::DefaultInputLabel, /*bIsInput*/true);
 
 	if (!ensure(InputDataDesc))
 	{
@@ -179,7 +178,6 @@ FComputeDataProviderRenderProxy* UPCGCountUniqueAttributeValuesDataProvider::Get
 
 void UPCGCountUniqueAttributeValuesDataProvider::Reset()
 {
-	Kernel = nullptr;
 	AttributeToCountName = NAME_None;
 	AttributeToCountId = INDEX_NONE;
 	OutputValueAttributeId = INDEX_NONE;

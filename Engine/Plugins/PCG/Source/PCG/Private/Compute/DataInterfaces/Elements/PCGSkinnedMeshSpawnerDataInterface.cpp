@@ -211,7 +211,7 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(U
 		return false;
 	}
 
-	const UPCGSkinnedMeshSpawnerSettings* Settings = CastChecked<UPCGSkinnedMeshSpawnerSettings>(ProducerKernel->GetSettings());
+	const UPCGSkinnedMeshSpawnerSettings* Settings = CastChecked<UPCGSkinnedMeshSpawnerSettings>(GetProducerKernel()->GetSettings());
 
 	// Obtain index of analysis data that we need to read back.
 	if (AnalysisDataIndex == INDEX_NONE)
@@ -222,7 +222,7 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(U
 			return true;
 		}
 
-		AnalysisDataIndex = ProducerKernel ? InBinding->GetFirstInputDataIndex(ProducerKernel, PCGSkinnedMeshSpawnerConstants::InstanceCountsPinLabel) : INDEX_NONE;
+		AnalysisDataIndex = GetProducerKernel() ? InBinding->GetFirstInputDataIndex(GetProducerKernel(), PCGSkinnedMeshSpawnerConstants::InstanceCountsPinLabel) : INDEX_NONE;
 
 		if (AnalysisDataIndex == INDEX_NONE)
 		{
@@ -278,7 +278,7 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBi
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGSkinnedMeshSpawnerDataProvider::PrepareForExecute_GameThread);
 	check(InBinding);
-	const UPCGSkinnedMeshSpawnerSettings* Settings = CastChecked<UPCGSkinnedMeshSpawnerSettings>(ProducerKernel->GetSettings());
+	const UPCGSkinnedMeshSpawnerSettings* Settings = CastChecked<UPCGSkinnedMeshSpawnerSettings>(GetProducerKernel()->GetSettings());
 
 	if (!Super::PrepareForExecute_GameThread(InBinding))
 	{
@@ -287,7 +287,7 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBi
 
 	if (!bRegisteredPrimitives)
 	{
-		InBinding->MeshSpawnersToPrimitives.Add(ProducerKernel, {});
+		InBinding->MeshSpawnersToPrimitives.Add(GetProducerKernel(), {});
 		bRegisteredPrimitives = true;
 	}
 
@@ -295,25 +295,25 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBi
 	FPCGContext* Context = ContextHandle ? ContextHandle->GetContext() : nullptr;
 	if (!ensure(Context))
 	{
-		InBinding->CompletedMeshSpawners.Add(ProducerKernel);
+		InBinding->CompletedMeshSpawners.Add(GetProducerKernel());
 		return true;
 	}
 
 	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
 	if (!ensure(SourceComponent))
 	{
-		InBinding->CompletedMeshSpawners.Add(ProducerKernel);
+		InBinding->CompletedMeshSpawners.Add(GetProducerKernel());
 		return true;
 	}
 
 	if (SelectorAttributeId == INDEX_NONE && ensure(Settings->MeshSelectorParameters))
 	{
 		const FName SelectorName = Settings->MeshSelectorParameters->MeshAttribute.GetName();
-		const TSharedPtr<const FPCGDataCollectionDesc> InputDataDesc = InBinding->GetCachedKernelPinDataDesc(ProducerKernel, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
+		const TSharedPtr<const FPCGDataCollectionDesc> InputDataDesc = InBinding->GetCachedKernelPinDataDesc(GetProducerKernel(), PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
 
 		if (!ensure(InputDataDesc))
 		{
-			InBinding->CompletedMeshSpawners.Add(ProducerKernel);
+			InBinding->CompletedMeshSpawners.Add(GetProducerKernel());
 			return true;
 		}
 
@@ -353,7 +353,7 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBi
 					FText::FromName(SelectorName)));
 			}
 
-			InBinding->CompletedMeshSpawners.Add(ProducerKernel);
+			InBinding->CompletedMeshSpawners.Add(GetProducerKernel());
 			return true;
 		}
 
@@ -416,12 +416,12 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBi
 		else
 		{
 			// No component set up means we have no more work to do.
-			InBinding->CompletedMeshSpawners.Add(ProducerKernel);
+			InBinding->CompletedMeshSpawners.Add(GetProducerKernel());
 			return true;
 		}
 	}
 
-	InBinding->CompletedMeshSpawners.Add(ProducerKernel);
+	InBinding->CompletedMeshSpawners.Add(GetProducerKernel());
 	return true;
 }
 
@@ -455,7 +455,7 @@ void UPCGSkinnedMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext*
 {
 	PrimitiveDescriptors.Empty();
 
-	const UPCGSkinnedMeshSpawnerSettings* Settings = CastChecked<UPCGSkinnedMeshSpawnerSettings>(ProducerKernel->GetSettings());
+	const UPCGSkinnedMeshSpawnerSettings* Settings = CastChecked<UPCGSkinnedMeshSpawnerSettings>(GetProducerKernel()->GetSettings());
 
 	AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : InContext->GetTargetActor(nullptr);
 	if (!ensure(Settings->MeshSelectorParameters) || !ensure(TargetActor))
@@ -463,7 +463,7 @@ void UPCGSkinnedMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext*
 		return;
 	}
 
-	const TSharedPtr<const FPCGDataCollectionDesc> InputDataDesc = InBinding->GetCachedKernelPinDataDesc(ProducerKernel, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
+	const TSharedPtr<const FPCGDataCollectionDesc> InputDataDesc = InBinding->GetCachedKernelPinDataDesc(GetProducerKernel(), PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
 
 	if (!ensure(InputDataDesc))
 	{
@@ -618,7 +618,7 @@ void UPCGSkinnedMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext*
 		PrimitiveSelectionCDF.SetNumZeroed(PrimitiveDescriptors.Num());
 	}
 
-	FPCGSpawnerPrimitives& Primitives = InBinding->MeshSpawnersToPrimitives.FindOrAdd(ProducerKernel);
+	FPCGSpawnerPrimitives& Primitives = InBinding->MeshSpawnersToPrimitives.FindOrAdd(GetProducerKernel());
 	Primitives.NumCustomFloats = CustomFloatCount;
 	Primitives.AttributeIdOffsetStrides = AttributeIdOffsetStrides;
 	Primitives.SelectorAttributeId = SelectorAttributeId;
@@ -637,7 +637,7 @@ bool UPCGSkinnedMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext,
 		return true;
 	}
 
-	const UPCGSkinnedMeshSpawnerSettings* Settings = CastChecked<UPCGSkinnedMeshSpawnerSettings>(ProducerKernel->GetSettings());
+	const UPCGSkinnedMeshSpawnerSettings* Settings = CastChecked<UPCGSkinnedMeshSpawnerSettings>(GetProducerKernel()->GetSettings());
 
 	AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : InContext->GetTargetActor(nullptr);
 	if (!ensure(TargetActor))
@@ -645,7 +645,7 @@ bool UPCGSkinnedMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext,
 		return true;
 	}
 
-	FPCGSpawnerPrimitives* Primitives = InBinding->MeshSpawnersToPrimitives.Find(ProducerKernel);
+	FPCGSpawnerPrimitives* Primitives = InBinding->MeshSpawnersToPrimitives.Find(GetProducerKernel());
 	if (!Primitives)
 	{
 		return true;

@@ -148,13 +148,13 @@ bool UPCGInstanceDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InB
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGInstanceDataProvider::PrepareForExecute_GameThread);
 	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
 
-	if (!Binding->CompletedMeshSpawners.Contains(ProducerKernel))
+	if (!Binding->CompletedMeshSpawners.Contains(GetProducerKernel()))
 	{
 		// The static mesh data interface(s) set this up, so wait until it is ready.
 		return false;
 	}
 
-	FPCGSpawnerPrimitives* FoundPrimitives = Binding->MeshSpawnersToPrimitives.Find(ProducerKernel);
+	FPCGSpawnerPrimitives* FoundPrimitives = Binding->MeshSpawnersToPrimitives.Find(GetProducerKernel());
 	if (!FoundPrimitives)
 	{
 		return true;
@@ -243,7 +243,7 @@ FPCGInstanceDataProviderProxy::FPCGInstanceDataProviderProxy(const FParams& InPa
 
 	if (ensure(DataProvider.IsValid()))
 	{
-		DataProviderGeneration = DataProvider->GenerationCounter;
+		DataProviderGeneration = DataProvider->GetGenerationCounter();
 
 		if (NumInstancesAllPrimitives == 0)
 		{
@@ -347,7 +347,7 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 	FTSTicker::GetCoreTicker().AddTicker(TEXT("ApplyPrimitiveSceneUpdates"), /*InDelay=*/0.0f, [DataProviderWeak=DataProvider, DataProviderGeneration=DataProviderGeneration, InstanceDataExported, InstanceCustomFloatDataExported, WriteCountersExported, ContextHandle=ContextHandle](float)
 	{
 		UPCGInstanceDataProvider* DataProviderInner = DataProviderWeak.Get();
-		if (!DataProviderInner || DataProviderInner->GenerationCounter != DataProviderGeneration)
+		if (!DataProviderInner || DataProviderInner->GetGenerationCounter() != DataProviderGeneration)
 		{
 			UE_LOG(LogPCG, Verbose, TEXT("Data provider object lost, GPU instancing will fail."));
 			return false;

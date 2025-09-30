@@ -61,9 +61,6 @@ public:
 	//~ End UComputeDataProvider Interface
 
 public:
-	UPROPERTY()
-	TObjectPtr<const UPCGComputeKernel> Kernel;
-
 	FName AttributeToCountName;
 
 	int32 AttributeToCountId = INDEX_NONE;

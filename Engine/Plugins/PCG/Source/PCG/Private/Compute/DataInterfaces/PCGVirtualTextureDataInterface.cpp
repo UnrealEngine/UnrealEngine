@@ -133,14 +133,14 @@ void UPCGVirtualTextureDataProvider::Initialize(const UComputeDataInterface* InD
 	const UPCGComponent* SourceComponent = Cast<UPCGComponent>(Binding->GetExecutionSource());
 
 	// Take any input pin label alias to obtain the data from the input data collection.
-	check(!DataInterface->DownstreamInputPinLabelAliases.IsEmpty());
-	const TArray<FPCGTaggedData> InputTaggedData = Binding->InputDataCollection.GetInputsByPin(DataInterface->DownstreamInputPinLabelAliases[0]);
+	check(!GetDownstreamInputPinLabelAliases().IsEmpty());
+	const TArray<FPCGTaggedData> InputTaggedData = Binding->InputDataCollection.GetInputsByPin(GetDownstreamInputPinLabelAliases()[0]);
 
 	// Sampling of virtual textures is not supported outside of runtime generation at this time, because the RuntimeGenScheduler is responsible for priming the virtual textures.
 	if (!SourceComponent || !SourceComponent->IsManagedByRuntimeGenSystem())
 	{
 		UE_LOG(LogPCG, Error, TEXT("Virtual texture data interface on pin '%s' failed to initialize. Virtual texture sampling is only supported for runtime generation."),
-			*DataInterface->DownstreamInputPinLabelAliases[0].ToString());
+			*GetDownstreamInputPinLabelAliases()[0].ToString());
 		return;
 	}
 
@@ -151,7 +151,7 @@ void UPCGVirtualTextureDataProvider::Initialize(const UComputeDataInterface* InD
 		if (!ensure(VirtualTextureData))
 		{
 			UE_LOG(LogPCG, Error, TEXT("Virtual texture data interface on pin '%s' receieved unsupported data type: '%s'"),
-				*DataInterface->DownstreamInputPinLabelAliases[0].ToString(),
+				*GetDownstreamInputPinLabelAliases()[0].ToString(),
 				TaggedData.Data ? *TaggedData.Data->GetName() : TEXT("NULL"));
 			continue;
 		}
@@ -163,7 +163,7 @@ void UPCGVirtualTextureDataProvider::Initialize(const UComputeDataInterface* InD
 		else
 		{
 			UE_LOG(LogPCG, Warning, TEXT("Texture data interface on pin '%s' received too many textures to bind. Only the first %d textures will be bound."),
-				*DataInterface->DownstreamInputPinLabelAliases[0].ToString(),
+				*GetDownstreamInputPinLabelAliases()[0].ToString(),
 				PCGVirtualTextureDIConstants::MAX_NUM_BINDINGS);
 			break;
 		}

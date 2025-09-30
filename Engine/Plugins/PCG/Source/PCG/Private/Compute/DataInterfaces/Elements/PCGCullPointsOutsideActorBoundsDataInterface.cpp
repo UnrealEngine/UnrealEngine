@@ -56,7 +56,7 @@ UComputeDataProvider* UPCGCullPointsOutsideActorBoundsDataInterface::CreateDataP
 
 FComputeDataProviderRenderProxy* UPCGCullPointsOutsideActorBoundsDataProvider::GetRenderProxy()
 {
-	const UPCGCullPointsOutsideActorBoundsSettings* Settings = CastChecked<UPCGCullPointsOutsideActorBoundsSettings>(ProducerKernel->GetSettings());
+	const UPCGCullPointsOutsideActorBoundsSettings* Settings = CastChecked<UPCGCullPointsOutsideActorBoundsSettings>(GetProducerKernel()->GetSettings());
 
 	FPCGCullPointsOutsideActorBoundsDataProviderProxy::FCullPointsOutsideActorBoundsData_RenderThread ProxyData;
 	ProxyData.BoundsExpansion = Settings->BoundsExpansion;

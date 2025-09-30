@@ -143,7 +143,7 @@ UComputeDataProvider* UPCGTransformPointsDataInterface::CreateDataProvider() con
 
 FComputeDataProviderRenderProxy* UPCGTransformPointsDataProvider::GetRenderProxy()
 {
-	const UPCGTransformPointsSettings* Settings = CastChecked<UPCGTransformPointsSettings>(ProducerKernel->GetSettings());
+	const UPCGTransformPointsSettings* Settings = CastChecked<UPCGTransformPointsSettings>(GetProducerKernel()->GetSettings());
 
 	FPCGTransformPointsDataProviderProxy::FData ProxyData;
 
@@ -185,11 +185,11 @@ bool UPCGTransformPointsDataProvider::PrepareForExecute_GameThread(UPCGDataBindi
 		return true;
 	}
 
-	const UPCGTransformPointsSettings* Settings = CastChecked<UPCGTransformPointsSettings>(ProducerKernel->GetSettings());
+	const UPCGTransformPointsSettings* Settings = CastChecked<UPCGTransformPointsSettings>(GetProducerKernel()->GetSettings());
 
 	if (Settings->bApplyToAttribute && AttributeId == INDEX_NONE)
 	{
-		const TSharedPtr<const FPCGDataCollectionDesc> InputDataDesc = InBinding->GetCachedKernelPinDataDesc(ProducerKernel, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
+		const TSharedPtr<const FPCGDataCollectionDesc> InputDataDesc = InBinding->GetCachedKernelPinDataDesc(GetProducerKernel(), PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
 
 		if (!ensure(InputDataDesc))
 		{
