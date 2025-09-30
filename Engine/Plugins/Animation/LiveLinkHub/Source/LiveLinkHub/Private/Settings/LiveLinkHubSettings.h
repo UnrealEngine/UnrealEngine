@@ -211,15 +211,8 @@ class ULiveLinkHubUserSettings : public UObject
 	GENERATED_BODY()
 
 public:
-
-	virtual void PostInitProperties() override
-	{
-		Super::PostInitProperties();
-
-		// Cache the filter data on load.
-		UE::TWriteScopeLock Lock{ FiltersLock };
-		CurrentFilterPreset_ThreadSafe = CurrentPreset;
-	}
+	//~ UObject Interface
+	virtual void PostInitProperties() override;
 
 	/** Number of recent configs to keep track. */
 	UPROPERTY(config, EditAnywhere, Category = "LiveLinkHub")
@@ -282,51 +275,14 @@ public:
 		PostUpdateClientFilters();
 	}
 
+	/** Save the current preset to the settings ini. */
+	void SaveCurrentPreset();
+
+	/** Save the current filters configuration as a new preset in the settings ini. */
+	void SavePresetAs(const FString& PresetName);
+
 	/** Creates a preset of filters from the list of clients that are currently in the session. */
-	void SaveClientsToPreset(const FString& InPresetName)
-	{
-		TArray<TPair<FString, FString>> IPAndProject;
-		if (ILiveLinkHubClientsModel* ClientsModel = ILiveLinkHubClientsModel::Get())
-		{
-			for (const FLiveLinkHubClientId& ClientId : ClientsModel->GetSessionClients())
-			{
-				if (TOptional<FLiveLinkHubUEClientInfo> Info = ClientsModel->GetClientInfo(ClientId))
-				{
-					if (!Info->IPAddress.IsEmpty())
-					{
-						IPAndProject.Emplace(Info->IPAddress, Info->ProjectName);
-					}
-				}
-			}
-		}
-
-		FLiveLinkHubClientFilterPreset Preset;
-		Preset.PresetName = InPresetName;
-		Preset.Filters.Reserve(IPAndProject.Num());
-		Preset.AutoConnectClients = CurrentPreset.AutoConnectClients;
-
-		Algo::Transform(IPAndProject, Preset.Filters, [](const TPair<FString, FString>& IpAndProject)
-		{
-			return FLiveLinkHubClientTextFilter{ IpAndProject.Value, IpAndProject.Key, ELiveLinkHubClientFilterType::IP, ELiveLinkHubClientFilterBehavior::Include };
-		});
-
-		int32 Index = FilterPresets.IndexOfByPredicate([&InPresetName](const FLiveLinkHubClientFilterPreset& Preset) { return InPresetName == Preset.PresetName; });
-		if (Index != INDEX_NONE)
-		{
-			FilterPresets[Index] = Preset;
-		}
-		else
-		{
-			FilterPresets.Add(Preset);
-		}
-
-		CurrentPreset = Preset;
-
-		SaveConfig();
-
-		UE::TWriteScopeLock Lock{ FiltersLock };
-		CurrentFilterPreset_ThreadSafe = CurrentPreset;
-	}
+	void SaveClientsToPreset(const FString& InPresetName);
 
 	/** Get all filter presets. */
 	const TArray<FLiveLinkHubClientFilterPreset>& GetFilterPresets() const
@@ -335,33 +291,10 @@ public:
 	}
 
 	/** Applies a filter preset. */
-	void LoadFilterPreset(const FString& PresetName)
-	{
-		if (FLiveLinkHubClientFilterPreset* Preset = Algo::FindBy(FilterPresets, PresetName, &FLiveLinkHubClientFilterPreset::PresetName))
-		{
-			{
-				UE::TWriteScopeLock Lock{ FiltersLock };
-				CurrentPreset = *Preset;
-			}
-
-			PostUpdateClientFilters();
-		}
-		else
-		{
-			UE_LOG(LogLiveLinkHub, Warning, TEXT("Could not find preset %s."), *PresetName);
-		}
-	}
+	void LoadFilterPreset(const FString& PresetName);
 
 	/** Deletes a filter preset. */
-	void DeleteFilterPreset(const FString& PresetName)
-	{
-		FilterPresets.RemoveAll([&PresetName](const FLiveLinkHubClientFilterPreset& InPreset) { return PresetName == InPreset.PresetName; });
-		if (PresetName == CurrentPreset.PresetName)
-		{
-			CurrentPreset = FLiveLinkHubClientFilterPreset{};
-		}
-		SaveConfig();
-	}
+	void DeleteFilterPreset(const FString& PresetName);
 
 	/** Get a copy of the client filters data in a thread-safe way. */
 	FLiveLinkHubClientFilterPreset GetClientFiltersData_AnyThread()

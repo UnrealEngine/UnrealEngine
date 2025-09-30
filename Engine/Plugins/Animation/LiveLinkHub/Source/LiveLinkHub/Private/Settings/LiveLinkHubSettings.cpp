@@ -60,6 +60,15 @@ TObjectPtr<ULiveLinkHubNamingTokens> ULiveLinkHubSettings::GetNamingTokens() con
 	return NamingTokens;
 }
 
+void ULiveLinkHubUserSettings::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	// Cache the filter data on load.
+	UE::TWriteScopeLock Lock{ FiltersLock };
+	CurrentFilterPreset_ThreadSafe = CurrentPreset;
+}
+
 void ULiveLinkHubUserSettings::CacheRecentConfig(const FString& SavePath)
 {
 	LastConfigDirectory = FPaths::GetPath(SavePath);
@@ -90,4 +99,106 @@ TArray<FLiveLinkHubSessionFile> ULiveLinkHubUserSettings::GetRecentConfigFiles()
 	Algo::Reverse(Files);
 
 	return Files;
+}
+
+void ULiveLinkHubUserSettings::SaveCurrentPreset()
+{
+	for (FLiveLinkHubClientFilterPreset& Preset : FilterPresets)
+	{
+		if (Preset.PresetName == CurrentPreset.PresetName)
+		{
+			Preset = CurrentPreset;
+			break;
+		}
+	}
+
+	SaveConfig();
+}
+
+void ULiveLinkHubUserSettings::SavePresetAs(const FString& PresetName)
+{
+	FilterPresets.Add_GetRef(CurrentPreset).PresetName = PresetName;
+	CurrentPreset.PresetName = PresetName;
+
+	{
+		UE::TWriteScopeLock Lock{ FiltersLock };
+		CurrentFilterPreset_ThreadSafe = CurrentPreset;
+	}
+
+	SaveConfig();
+}
+
+void ULiveLinkHubUserSettings::SaveClientsToPreset(const FString& InPresetName)
+{
+	TArray<TPair<FString, FString>> IPAndProject;
+	if (ILiveLinkHubClientsModel* ClientsModel = ILiveLinkHubClientsModel::Get())
+	{
+		for (const FLiveLinkHubClientId& ClientId : ClientsModel->GetSessionClients())
+		{
+			if (TOptional<FLiveLinkHubUEClientInfo> Info = ClientsModel->GetClientInfo(ClientId))
+			{
+				if (!Info->IPAddress.IsEmpty())
+				{
+					IPAndProject.Emplace(Info->IPAddress, Info->ProjectName);
+				}
+			}
+		}
+	}
+
+	FLiveLinkHubClientFilterPreset Preset;
+	Preset.PresetName = InPresetName;
+	Preset.Filters.Reserve(IPAndProject.Num());
+	Preset.AutoConnectClients = CurrentPreset.AutoConnectClients;
+
+	Algo::Transform(IPAndProject, Preset.Filters, [](const TPair<FString, FString>& IpAndProject)
+		{
+			return FLiveLinkHubClientTextFilter{ IpAndProject.Value, IpAndProject.Key, ELiveLinkHubClientFilterType::IP, ELiveLinkHubClientFilterBehavior::Include };
+		});
+
+	int32 Index = FilterPresets.IndexOfByPredicate([&InPresetName](const FLiveLinkHubClientFilterPreset& Preset) { return InPresetName == Preset.PresetName; });
+	if (Index != INDEX_NONE)
+	{
+		FilterPresets[Index] = Preset;
+	}
+	else
+	{
+		FilterPresets.Add(Preset);
+	}
+
+	CurrentPreset = Preset;
+
+	SaveConfig();
+
+	UE::TWriteScopeLock Lock{ FiltersLock };
+	CurrentFilterPreset_ThreadSafe = CurrentPreset;
+}
+
+void ULiveLinkHubUserSettings::LoadFilterPreset(const FString& PresetName)
+{
+	if (FLiveLinkHubClientFilterPreset* Preset = Algo::FindBy(FilterPresets, PresetName, &FLiveLinkHubClientFilterPreset::PresetName))
+	{
+		{
+			UE::TWriteScopeLock Lock{ FiltersLock };
+			CurrentPreset = *Preset;
+		}
+
+		PostUpdateClientFilters();
+	}
+	else
+	{
+		UE_LOG(LogLiveLinkHub, Warning, TEXT("Could not find preset %s."), *PresetName);
+	}
+}
+
+void ULiveLinkHubUserSettings::DeleteFilterPreset(const FString& PresetName)
+{
+	FilterPresets.RemoveAll([&PresetName](const FLiveLinkHubClientFilterPreset& InPreset) { return PresetName == InPreset.PresetName; });
+	if (PresetName == CurrentPreset.PresetName)
+	{
+		CurrentPreset = FLiveLinkHubClientFilterPreset{};
+
+		UE::TWriteScopeLock Lock{ FiltersLock };
+		CurrentFilterPreset_ThreadSafe = CurrentPreset;
+	}
+	SaveConfig();
 }
