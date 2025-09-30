@@ -109,7 +109,7 @@ protected:
 
 		return Result;
 	}
-	
+
 	/**
 	 * Allocates space for an element in the array.  The element is not initialized, and you must use the corresponding placement new operator
 	 * to construct the element in the allocated memory.
@@ -186,7 +186,7 @@ protected:
 		Result.Pointer = &DataPtr[Result.Index].ElementData;
 		return Result;
 	}
-	
+
 	/** Removes Count elements from the array, starting from Index, without destructing them. */
 	void RemoveAtUninitialized(int32 Index,int32 Count = 1)
 	{
@@ -461,7 +461,7 @@ protected:
 	{
 		return Data.Num();
 	}
-	
+
 	[[nodiscard]] bool IsEmpty() const
 	{
 		return Data.Num() == NumFreeIndices;
@@ -513,8 +513,8 @@ template <typename AllocatorType, typename InDerivedType = void>
 class TScriptSparseArray;
 
 /**
- * A dynamically sized array where element indices aren't necessarily contiguous.  Memory is allocated for all 
- * elements in the array's index range, so it doesn't save memory; but it does allow O(1) element removal that 
+ * A dynamically sized array where element indices aren't necessarily contiguous.  Memory is allocated for all
+ * elements in the array's index range, so it doesn't save memory; but it does allow O(1) element removal that
  * doesn't invalidate the indices of subsequent elements.  It uses TArray to store the elements, and a TBitArray
  * to store whether each element index is allocated (for fast iteration over allocated elements).
  *
@@ -762,7 +762,7 @@ public:
 	}
 
 	using SuperType::SortFreeList;
-	
+
 	/**
 	 * Finds an item by predicate.
 	 *
@@ -800,8 +800,8 @@ public:
 		return AllocationFlags.Find(true);
 	}
 
-	/** 
-	 * Helper function to return the amount of memory allocated by this container 
+	/**
+	 * Helper function to return the amount of memory allocated by this container
 	 * Only returns the size of allocations made directly by the container, not the elements themselves.
 	 * @return number of bytes allocated by this container
 	 */
@@ -1086,7 +1086,7 @@ private:
 		}
 
 		/** inverse of the "bool" operator */
-		[[nodiscard]] UE_FORCEINLINE_HINT bool operator !() const 
+		[[nodiscard]] UE_FORCEINLINE_HINT bool operator !() const
 		{
 			return !(bool)*this;
 		}
@@ -1241,14 +1241,14 @@ public:
 		{
 			return BitArrayIt.GetIndex();
 		}
-		
+
 		/** conversion to "bool" returning true if the iterator is valid. */
 		[[nodiscard]] UE_FORCEINLINE_HINT explicit operator bool() const
-		{ 
-			return !!BitArrayIt; 
+		{
+			return !!BitArrayIt;
 		}
 		/** inverse of the "bool" operator */
-		[[nodiscard]] UE_FORCEINLINE_HINT bool operator !() const 
+		[[nodiscard]] UE_FORCEINLINE_HINT bool operator !() const
 		{
 			return !(bool)*this;
 		}
@@ -1755,6 +1755,11 @@ void operator<<(FStructuredArchive::FSlot Slot, TSparseArray<ElementType, Alloca
 
 		for (int32 Index = 0; Index < NumElements; ++Index)
 		{
+			if (Slot.GetUnderlyingArchive().IsCriticalError())
+			{
+				return;
+			}
+
 			FStructuredArchive::FSlot ElementSlot = Array.EnterElement();
 			ElementSlot << *::new(InArray.AddUninitialized())ElementType;
 		}

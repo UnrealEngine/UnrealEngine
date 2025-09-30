@@ -48,6 +48,11 @@ void operator<<(FStructuredArchive::FSlot Slot, FImportTypeHierarchy& I)
 	FStructuredArchive::FStream SuperTypeStream = Record.EnterStream(TEXT("SuperTypes"));
 	for (int32 i = 0; i < SuperTypeCount; ++i)
 	{
+		if (BaseArchive.IsCriticalError())
+		{
+			return;
+		}
+
 		FStructuredArchiveRecord NameRecord = SuperTypeStream.EnterElement().EnterRecord();
 
 		NameRecord << SA_VALUE(TEXT("SuperType"), I.SuperTypes[i]);
