@@ -85,6 +85,11 @@ public:
 		return SerializedShaders.GetShaderHashes()[GetShaderIndex(ShaderMapIndex, ShaderIndex)];
 	};
 
+	virtual FSHAHash GetShaderMapHash(int32 ShaderMapIndex) const override
+	{
+		return SerializedShaders.GetShaderMapHashes()[ShaderMapIndex];
+	};
+
 	virtual bool PreloadShader(int32 ShaderIndex, FGraphEventArray& OutCompletionEvents) override { return false; }
 	virtual bool PreloadShaderMap(int32 ShaderMapIndex, FGraphEventArray& OutCompletionEvents) override { return false; }
 

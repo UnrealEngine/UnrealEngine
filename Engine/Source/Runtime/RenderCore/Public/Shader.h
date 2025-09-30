@@ -413,6 +413,12 @@ public:
 	/** Return shader hash for a particular shader without creating it. */
 	virtual FSHAHash GetShaderHash(int32 ShaderIndex) = 0;
 
+	virtual FSHAHash GetShaderMapHash() const
+	{
+		/* return invalid index when not using shader library */
+		return FSHAHash();
+	}
+
 	RENDERCORE_API void BeginCreateAllShaders();
 
 #if RHI_RAYTRACING

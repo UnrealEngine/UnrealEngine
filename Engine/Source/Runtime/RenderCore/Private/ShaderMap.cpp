@@ -52,13 +52,19 @@ FAutoConsoleCommandWithArgsAndOutputDevice GListShaderCmd(
 				UE_LOG(LogShaders, Warning, TEXT("Enable r.TrackShaderMaps in ini config to enable the functionality"));
 				return;
 			}
-			Out.Logf(TEXT("FriendlyName,OwnerName,VertexFactoryName,ShaderTypeName,ShaderPermutation,UncompressedSizeKb,Hash,UsedForRenderingRHIPtr"));
+			Out.Logf(TEXT("FriendlyName,OwnerName,ShaderMapHash,VertexFactoryName,ShaderTypeName,ShaderPermutation,UncompressedSizeKb,Hash,UsedForRenderingRHIPtr"));
 			FScopeLock SMAccess(&GAllShaderMapsGuard);
 			for (FShaderMapBase* ShaderMap : GAllShaderMaps)
 			{
+				TCHAR ShaderMapHash[FSHAHash::GetStringLen()+1] = {0};
+				if (ShaderMap->GetResource())
+				{
+					ShaderMap->GetResource()->GetShaderMapHash().ToString(ShaderMapHash, true);
+				}
+
 				FShaderListReport Report;
 				Report.BindLambda(
-					[&Out](
+					[&Out, &ShaderMapHash](
 						const TCHAR* FriendlyName,
 						const TCHAR* OwnerName,
 						const TCHAR* VertexFactory,
@@ -68,7 +74,7 @@ FAutoConsoleCommandWithArgsAndOutputDevice GListShaderCmd(
 						const TCHAR* Hash,
 						void* Ptr)
 					{
-						Out.Logf(TEXT("%s,%s,%s,%s,%d,%.2f,%s,%p"), FriendlyName, OwnerName, VertexFactory, ShaderType, Permutation, Bytes / 1024.f, Hash, Ptr);
+						Out.Logf(TEXT("%s,%s,%s,%s,%s,%d,%.2f,%s,%p"), FriendlyName, OwnerName, ShaderMapHash, VertexFactory, ShaderType, Permutation, Bytes / 1024.f, Hash, Ptr);
 					}
 				);
 				ShaderMap->DumpShaderList(Report);
@@ -648,6 +654,21 @@ void FShaderMapContent::RemoveShaderPipelineType(const FShaderPipelineType* Shad
 }
 
 #if !UE_BUILD_SHIPPING
+
+static void RetrieveShaderInfo(uint32& OutShaderCodeSizeBytes, FRHIShader*& OutRHIShader, FString& OutHash, FShaderMapResource* Resource, FShader* Shader)
+{
+	if (Resource)
+	{
+		if (Resource->HasShader(Shader->GetResourceIndex()))
+		{
+			OutRHIShader = Resource->GetShader(Shader->GetResourceIndex());
+		}
+		const uint32 Index = Shader->GetResourceIndex();
+		OutShaderCodeSizeBytes = Resource->GetShaderSizeBytes(Index);
+		OutHash = Resource->GetShaderHash(Index).ToString();
+	}
+}
+
 void FShaderMapContent::DumpShaderList(const FShaderMapBase& InShaderMap, FShaderListReport& Out) const
 {
 	FString FriendlyName;
@@ -664,16 +685,7 @@ void FShaderMapContent::DumpShaderList(const FShaderMapBase& InShaderMap, FShade
 		uint32 ShaderCodeSizeBytes = 0;
 		FRHIShader* RHIShader = nullptr;
 		FString Hash;
-		if (Resource)
-		{
-			if (Resource->HasShader(Shader->GetResourceIndex()))
-			{
-				RHIShader = Resource->GetShader(Shader->GetResourceIndex());
-			}
-			const uint32 Index = Shader->GetResourceIndex();
-			ShaderCodeSizeBytes = Resource->GetShaderSizeBytes(Index);
-			Hash = Resource->GetShaderHash(Index).ToString();
-		}
+		RetrieveShaderInfo(ShaderCodeSizeBytes, RHIShader, Hash, Resource, Shader);
 
 		Out.ExecuteIfBound(
 			*FriendlyName, 
@@ -686,6 +698,33 @@ void FShaderMapContent::DumpShaderList(const FShaderMapBase& InShaderMap, FShade
 			RHIShader
 		);
 	}	
+
+	for (const FShaderPipeline* ShaderPipeline : ShaderPipelines)
+	{
+		for (uint32 Frequency = 0u; Frequency < SF_NumGraphicsFrequencies; ++Frequency)
+		{
+			FShader* Shader = ShaderPipeline->Shaders[Frequency].Get();
+			if (Shader)
+			{
+				uint32 ShaderCodeSizeBytes = 0;
+				FRHIShader* RHIShader = nullptr;
+				FString Hash;
+
+				RetrieveShaderInfo(ShaderCodeSizeBytes, RHIShader, Hash, Resource, Shader);
+
+				Out.ExecuteIfBound(
+					*FriendlyName, 
+					*OwnerName,
+					Shader->GetVertexFactoryType(InShaderMap.GetPointerTable()) ? Shader->GetVertexFactoryType(InShaderMap.GetPointerTable())->GetName() : TEXT(""),
+					Shader->GetType(InShaderMap.GetPointerTable()) ? Shader->GetType(InShaderMap.GetPointerTable())->GetName() : TEXT(""),
+					ShaderPipeline->PermutationIds[Frequency],
+					ShaderCodeSizeBytes,
+					*Hash,
+					RHIShader
+				);
+			}
+		}
+	}
 }
 #endif // !UE_BUILD_SHIPPING
 
