@@ -23,7 +23,7 @@ void UDataLinkHttpSource::OnBuildPins(FDataLinkPinBuilder& Inputs, FDataLinkPinB
 		.SetStruct<FDataLinkHttpSettings>();
 
 	Outputs.Add(UE::DataLink::OutputDefault)
-		.SetDisplayName(LOCTEXT("OutputDisplay", "Response"))
+		.SetDisplayName(LOCTEXT("OutputDisplay", "Response String"))
 		.SetStruct<FDataLinkString>();
 }
 
