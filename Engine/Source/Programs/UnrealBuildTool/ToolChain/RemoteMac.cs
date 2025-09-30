@@ -91,19 +91,17 @@ namespace UnrealBuildTool
 		{
 			public DirectoryReference LocalDirectory;
 			public string RemoteDirectory;
-			public List<string> DownloadFilesRsyncArgs;
 
-			public RemoteMapping(DirectoryReference LocalDirectory, string RemoteDirectory, List<string> DownloadFilesRsyncArgs)
+			public RemoteMapping(DirectoryReference LocalDirectory, string RemoteDirectory)
 			{
 				this.LocalDirectory = LocalDirectory;
 				this.RemoteDirectory = RemoteDirectory;
-				this.DownloadFilesRsyncArgs = DownloadFilesRsyncArgs;
 			}
 		}
 
-		private RemoteMapping CreateRemoteMapping(DirectoryReference LocalDirectory, List<string> DownloadFilesRsyncArgs)
+		private RemoteMapping CreateRemoteMapping(DirectoryReference LocalDirectory)
 		{
-			return new RemoteMapping(LocalDirectory, GetRemotePath(LocalDirectory), DownloadFilesRsyncArgs);
+			return new RemoteMapping(LocalDirectory, GetRemotePath(LocalDirectory));
 		}
 
 		/// <summary>
@@ -314,10 +312,10 @@ namespace UnrealBuildTool
 
 			// Build the list of directory mappings between the local and remote machines
 			Mappings = new List<RemoteMapping>();
-			Mappings.Add(CreateRemoteMapping(Unreal.EngineDirectory, NoDeleteRsyncArguments));
+			Mappings.Add(CreateRemoteMapping(Unreal.EngineDirectory));
 			if (ProjectFile != null && !ProjectFile.IsUnderDirectory(Unreal.EngineDirectory))
 			{
-				Mappings.Add(CreateRemoteMapping(ProjectFile.Directory, CommonRsyncArguments));
+				Mappings.Add(CreateRemoteMapping(ProjectFile.Directory));
 			}
 			if (AdditionalPaths != null && ProjectFile != null)
 			{
@@ -326,7 +324,7 @@ namespace UnrealBuildTool
 					if (!AdditionalPath.IsUnderDirectory(Unreal.EngineDirectory) &&
 						!AdditionalPath.IsUnderDirectory(ProjectFile.Directory))
 					{
-						Mappings.Add(CreateRemoteMapping(AdditionalPath, CommonRsyncArguments));
+						Mappings.Add(CreateRemoteMapping(AdditionalPath));
 					}
 				}
 			}
@@ -480,7 +478,7 @@ namespace UnrealBuildTool
 			}
 			if (!bLogIsMapped)
 			{
-				Mappings.Add(CreateRemoteMapping(RemoteLogFile.Directory, CommonRsyncArguments));
+				Mappings.Add(CreateRemoteMapping(RemoteLogFile.Directory));
 			}
 
 			// Path to the local manifest file. This has to be translated from the remote format after the build is complete.
@@ -1149,7 +1147,7 @@ namespace UnrealBuildTool
 					DirectoryReference.CreateDirectory(DownloadListLocation.Directory);
 					FileReference.WriteAllLines(DownloadListLocation, FileGroups[Idx].Select(x => x.MakeRelativeTo(Mappings[Idx].LocalDirectory).Replace('\\', '/')));
 
-					List<string> Arguments = new List<string>(Mappings[Idx].DownloadFilesRsyncArgs);
+					List<string> Arguments = new List<string>(NoDeleteRsyncArguments);
 					Arguments.Add(String.Format("--files-from=\"{0}\"", GetLocalCygwinPath(DownloadListLocation)));
 					Arguments.Add(String.Format("\"{0}@{1}\":'{2}/'", UserName, ServerName, Mappings[Idx].RemoteDirectory));
 					Arguments.Add(String.Format("\"{0}/\"", GetLocalCygwinPath(Mappings[Idx].LocalDirectory)));
