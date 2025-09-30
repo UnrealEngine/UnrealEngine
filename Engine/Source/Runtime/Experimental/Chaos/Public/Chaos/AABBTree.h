@@ -3841,6 +3841,10 @@ private:
 				const TLeafType& Leaf = Leaves[LeafIndex];
 				Leaf.DebugDrawLeaf(*InInterface, FLinearColor::MakeRandomColor(), 10.f);
 			}
+			if (DirtyElementTree)
+			{
+				DirtyElementTree->DebugDraw(InInterface);
+			}
 		}
 	}
 #endif

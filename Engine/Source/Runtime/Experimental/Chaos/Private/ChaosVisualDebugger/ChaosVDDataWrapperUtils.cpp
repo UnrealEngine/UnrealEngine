@@ -711,11 +711,27 @@ void FChaosVDDataWrapperUtils::BuildDataWrapperFromAABBStructure(const Chaos::IS
 		{
 			BuildDataWrapperFromAABBStructure(*AABBTree, AABBTreDataWrapper);
 			OutAABBTrees.Emplace(AABBTreDataWrapper);
+
+			if (AABBTree->DirtyElementTree)
+			{
+				FChaosVDAABBTreeDataWrapper DirtyTreeWrapper;
+				DirtyTreeWrapper.SolverId = OwnerSolverID;
+				BuildDataWrapperFromAABBStructure(*AABBTree->DirtyElementTree, DirtyTreeWrapper);
+				OutAABBTrees.Emplace(DirtyTreeWrapper);
+			}
 		}
 		else if (const TAABBTree<FAccelerationStructureHandle, TBoundingVolume<FAccelerationStructureHandle>>* AABBTreeBV = AccelerationStructure->template As<TAABBTree<FAccelerationStructureHandle, TBoundingVolume<FAccelerationStructureHandle>>>())
 		{
 			BuildDataWrapperFromAABBStructure(*AABBTreeBV, AABBTreDataWrapper);
 			OutAABBTrees.Emplace(AABBTreDataWrapper);
+
+			if (AABBTreeBV->DirtyElementTree)
+			{
+				FChaosVDAABBTreeDataWrapper DirtyTreeWrapper;
+				DirtyTreeWrapper.SolverId = OwnerSolverID;
+				BuildDataWrapperFromAABBStructure(*AABBTreeBV->DirtyElementTree, DirtyTreeWrapper);
+				OutAABBTrees.Emplace(DirtyTreeWrapper);
+			}
 		}
 	}
 }
