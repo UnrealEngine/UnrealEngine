@@ -1,14 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GroomSolverComponent.h"
-
-#include <ThirdParty/Catch2/v3.4.0/extras/catch_amalgamated.hpp>
-#include <ThirdParty/ShaderConductor/ShaderConductor/External/DirectXShaderCompiler/include/dxc/DXIL/DxilConstants.h>
-
 #include "GroomComponent.h"
 #include "Animation/MeshDeformer.h"
 #include "Animation/MeshDeformerInstance.h"
-#include "VerseVM/VVMInstantiationContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(GroomSolverComponent)
 

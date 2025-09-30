@@ -18,18 +18,6 @@ USTRUCT()
 struct FGroomSolverSettings
 {
 	GENERATED_BODY()
-	
-	/** Number of temporal sub-steps */
-	//UPROPERTY(EditAnywhere, Category = "Timing")
-	//int32 NumSubSteps = 2;
-
-	/** Number of iterations for the constraint solver */
-	//UPROPERTY(EditAnywhere, Category = "Timing")
-	//int32 NumSolverIterations = 5;
-
-	/** Frame rate for the simulation to run */
-	//UPROPERTY(EditAnywhere, Category = "Timing")
-	//float SimulationFrameRate = 30;
 
 	/** Maximum LOD distance (if distance between the component and the views is higher that this threshold, no simulation)*/
 	UPROPERTY(EditAnywhere, Category = "LODs", meta = (ClampMin = "0", UIMin = "0"))
