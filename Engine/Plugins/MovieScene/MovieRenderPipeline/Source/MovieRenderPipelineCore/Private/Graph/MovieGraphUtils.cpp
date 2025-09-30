@@ -182,10 +182,16 @@ namespace UE::MovieGraph
 				FinalPath = FPaths::ConvertRelativePathToFull(FinalPath);
 			}
 
-			// If the end user opts to delete existing path and one with the same name exists, delete it
-			if (bOverwriteExistingOutput && !UE::MoviePipeline::CanWriteToFile(*FinalPath, false)) // false otherwise it will always return true
+			if (bOverwriteExistingOutput)
 			{
-				FPlatformFileManager::Get().GetPlatformFile().DeleteDirectoryRecursively(*FinalPath);
+				if (FPlatformFileManager::Get().GetPlatformFile().DirectoryExists(*FinalPath))
+				{
+					FPlatformFileManager::Get().GetPlatformFile().DeleteDirectoryRecursively(*FinalPath);
+				} 
+				else if (!UE::MoviePipeline::CanWriteToFile(*FinalPath, false)) // false otherwise it will always return true
+				{
+					FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*FinalPath);
+				}
 			}
 
 			return FinalPath;

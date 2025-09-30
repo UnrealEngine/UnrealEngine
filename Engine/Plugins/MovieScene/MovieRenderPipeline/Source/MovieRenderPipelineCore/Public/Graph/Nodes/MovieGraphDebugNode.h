@@ -68,13 +68,12 @@ public:
 	
 	/** 
 	* If true, automatically capture an Unreal Insights trace file for the duration of the render.
-	* Resulting capture will be in the global Output Directory for the job.
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Unreal Insights", meta = (EditCondition = "bOverride_bCaptureUnrealInsightsTrace"))
 	bool bCaptureUnrealInsightsTrace;
 
 	/** 
-	* If true, automatically capture an Unreal Insights trace file for the duration of the render.
+	* If bCaptureUnrealInsightsTrace is true, name of the UnrealInsights trace.
 	* Resulting capture will be in the global Output Directory for the job.
 	*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Unreal Insights", meta = (EditCondition = "bOverride_UnrealInsightsTraceFileNameFormat"))

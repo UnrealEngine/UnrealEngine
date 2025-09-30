@@ -793,7 +793,7 @@ void UMovieGraphPipeline::StartUnrealInsightsCapture(UMovieGraphEvaluatedConfig*
 	const UMovieGraphDebugSettingNode* DebugSetting =
 		EvaluatedConfig->GetSettingForBranch<UMovieGraphDebugSettingNode>(UMovieGraphSettingNode::GlobalsPinName, bIncludeCDOs, bExactMatch);
 
-	if (!ensureAlwaysMsgf(DebugSetting, TEXT("Failed to find UMovieGraphFileOutputNode. Aborting.")))
+	if (!ensureAlwaysMsgf(DebugSetting, TEXT("Failed to find UMovieGraphDebugSettingNode. Aborting.")))
 	{
 		return;
 	}

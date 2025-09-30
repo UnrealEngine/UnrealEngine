@@ -341,14 +341,13 @@ void UMovieGraphDefaultRenderer::Render(const FMovieGraphTimeStepData& InTimeSte
 	{
 	
 		const UMovieGraphDebugSettingNode* DebugSettings = InTimeStepData.EvaluatedConfig->GetSettingForBranch<UMovieGraphDebugSettingNode>(UMovieGraphNode::GlobalsPinName);
+		check(DebugSettings);
 		const bool bIsRendering = GetOwningGraph()->GetActiveShotList()[GetOwningGraph()->GetCurrentShotIndex()]->ShotInfo.State == EMovieRenderShotState::Rendering;
-
-		const bool bWantsRenderDocDebugCapture = DebugSettings && DebugSettings->bCaptureFramesWithRenderDoc;
-		const bool bWantsDumpGpuDebugCapture = DebugSettings && DebugSettings->bCaptureFramesWithDumpGpu;
-
+		const bool bWantsRenderDocDebugCapture = DebugSettings->bCaptureFramesWithRenderDoc;
+		const bool bWantsDumpGpuDebugCapture = DebugSettings->bCaptureFramesWithDumpGpu;
 		const bool bIsRenderDocCorrectFrame = InTimeStepData.RootFrameNumber == DebugSettings->RenderDocCaptureFrame;
-		const bool bIsDumpGPUCorrectFrame = ((DebugSettings->DumpGpuCaptureFrameStart < 0 || InTimeStepData.RootFrameNumber >= DebugSettings->DumpGpuCaptureFrameStart) &&
-									         (DebugSettings->DumpGpuCaptureFrameStop  < 0 || InTimeStepData.RootFrameNumber <  DebugSettings->DumpGpuCaptureFrameStop));
+		const bool bIsDumpGPUCorrectFrame = (DebugSettings->DumpGpuCaptureFrameStart < 0 || InTimeStepData.RootFrameNumber >= DebugSettings->DumpGpuCaptureFrameStart) &&
+											(DebugSettings->DumpGpuCaptureFrameStop  < 0 || InTimeStepData.RootFrameNumber <  DebugSettings->DumpGpuCaptureFrameStop);
 
 		if (bIsRendering && bWantsRenderDocDebugCapture && bIsRenderDocCorrectFrame)
 		{
