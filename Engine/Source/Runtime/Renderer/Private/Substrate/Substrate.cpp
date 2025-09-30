@@ -83,6 +83,12 @@ static TAutoConsoleVariable<int32> CVarSubstrateClearMaterialBuffer(
 	TEXT("Clear Substrate material buffer before writing to it for debugging purpose"),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarSubstrateUseStochasticLightingClassification(
+	TEXT("r.Substrate.UseStochasticLightingClassification"),
+	1,
+	TEXT("Run Substrate tile classification within the Stochastic lighting classification. Only available when using Substrate Blendable GBuffer."),
+	ECVF_RenderThreadSafe);
+
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FSubstrateGlobalUniformParameters, "Substrate");
 
 void FSubstrateViewData::Reset()
@@ -234,6 +240,11 @@ bool SupportsCMask(const FStaticShaderPlatform InPlatform)
 bool IsClassificationAsync()
 {
 	return CVarSubstrateAsyncClassification.GetValueOnRenderThread() > 0;
+}
+
+bool UsesStochasticLightingClassification(EShaderPlatform InPlatform)
+{
+	return Substrate::IsSubstrateEnabled() && Substrate::IsSubstrateBlendableGBufferEnabled(InPlatform) && CVarSubstrateUseStochasticLightingClassification.GetValueOnRenderThread();
 }
 
 static EPixelFormat GetClassificationTileFormat(const FIntPoint& InResolution, uint32 InTileEncoding)
@@ -1605,6 +1616,29 @@ void SetBasePassRenderTargetOutputFormat(const EShaderPlatform Platform, const F
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void AddSubstrateMaterialClassificationIndirectArgsPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, ERDGPassFlags ComputePassFlags)
+{
+	const EShaderPlatform Platform = View.GetShaderPlatform();
+	check(UsesSubstrateMaterialBuffer(Platform));
+
+	const FSubstrateViewData* SubstrateViewData = &View.SubstrateViewData;
+
+	TShaderMapRef<FSubstrateMaterialTilePrepareArgsPassCS> ComputeShader(View.ShaderMap);
+	FSubstrateMaterialTilePrepareArgsPassCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSubstrateMaterialTilePrepareArgsPassCS::FParameters>();
+	PassParameters->TileDrawIndirectDataBuffer = GraphBuilder.CreateSRV(SubstrateViewData->ClassificationTileDrawIndirectBuffer, PF_R32_UINT);
+	PassParameters->TileDispatchIndirectDataBuffer = SubstrateViewData->ClassificationTileDispatchIndirectBufferUAV;
+
+	FComputeShaderUtils::AddPass(
+		GraphBuilder,
+		RDG_EVENT_NAME("Substrate::MaterialTilePrepareArgs"),
+		ComputePassFlags,
+		ComputeShader,
+		PassParameters,
+		FIntVector(1,1,1));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void AddSubstrateMaterialClassificationPass(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, const FDBufferTextures& DBufferTextures, const TArray<FViewInfo>& Views)
 {
 	RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, IsSubstrateEnabled() && Views.Num() > 0, "Substrate::MaterialClassification");
@@ -1686,20 +1720,7 @@ void AddSubstrateMaterialClassificationPass(FRDGBuilder& GraphBuilder, const FMi
 		}
 
 		// Tile indirect dispatch args conversion
-		{
-			TShaderMapRef<FSubstrateMaterialTilePrepareArgsPassCS> ComputeShader(View.ShaderMap);
-			FSubstrateMaterialTilePrepareArgsPassCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSubstrateMaterialTilePrepareArgsPassCS::FParameters>();
-			PassParameters->TileDrawIndirectDataBuffer = GraphBuilder.CreateSRV(SubstrateViewData->ClassificationTileDrawIndirectBuffer, PF_R32_UINT);
-			PassParameters->TileDispatchIndirectDataBuffer = SubstrateViewData->ClassificationTileDispatchIndirectBufferUAV;
-
-			FComputeShaderUtils::AddPass(
-				GraphBuilder,
-				RDG_EVENT_NAME("Substrate::MaterialTilePrepareArgs"),
-				PassFlags,
-				ComputeShader,
-				PassParameters,
-				FIntVector(1,1,1));
-		}
+		AddSubstrateMaterialClassificationIndirectArgsPass(GraphBuilder, View, PassFlags);
 
 		// Compute closure tile index and material read offset
 		if (SubstrateSceneData->ClosureOffsetTexture)

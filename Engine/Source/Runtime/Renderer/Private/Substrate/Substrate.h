@@ -220,6 +220,7 @@ UE_DEPRECATED(5.7, "Please, use the GetSubstrateUsesTileType() function instead"
 bool GetSubstrateUsesComplexSpecialPath(const FViewInfo& View);
 bool GetSubstrateUsesAnisotropy(const FViewInfo& View);
 bool UsesSubstrateMaterialBuffer(EShaderPlatform In);
+bool UsesStochasticLightingClassification(EShaderPlatform InPlatform);
 bool GetSubstrateUsesTileType(const FViewInfo& View, ESubstrateTileType TileType);
 
 void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer& SceneRenderer);
@@ -240,6 +241,7 @@ void AddSubstrateDBufferPass(FRDGBuilder& GraphBuilder, const FSceneTextures& Sc
 
 void AddSubstrateStencilPass(FRDGBuilder& GraphBuilder, const TArray<FViewInfo>& Views, const FMinimalSceneTextures& SceneTextures);
 void AddSubstrateSampleMaterialPass(FRDGBuilder& GraphBuilder, const FScene* Scene, const FMinimalSceneTextures& SceneTextures, const TArray<FViewInfo>& Views);
+void AddSubstrateMaterialClassificationIndirectArgsPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, ERDGPassFlags ComputePassFlags);
 
 void AddSubstrateOpaqueRoughRefractionPasses(
 	FRDGBuilder& GraphBuilder,

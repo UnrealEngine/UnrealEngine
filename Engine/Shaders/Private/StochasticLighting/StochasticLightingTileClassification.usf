@@ -2,6 +2,8 @@
 
 #define USE_HAIR_COMPLEX_TRANSMITTANCE 1
 #define SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE 1
+// For now only Substrate Format=0 uses this path, which does not support Special complex classification
+#define SUBSTRATE_COMPLEXSPECIALPATH 0
 
 #include "../Common.ush"
 #include "../LightGridCommon.ush"
@@ -47,12 +49,25 @@ uint2 DownsampledViewSize2x2;
 uint LumenStochasticSampleMode;
 uint MegaLightsStochasticSampleMode;
 
-#if TILE_CLASSIFY_LUMEN || TILE_CLASSIFY_MEGALIGHTS
+#if TILE_CLASSIFY_LUMEN || TILE_CLASSIFY_MEGALIGHTS || TILE_CLASSIFY_SUBSTRATE
 #if PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
 	groupshared uint SharedTileBitmask;
 #else
-	 groupshared uint SharedTileBitmask[THREADGROUP_SIZE * THREADGROUP_SIZE];
+	groupshared uint SharedTileBitmask[THREADGROUP_SIZE * THREADGROUP_SIZE];
 #endif
+
+	#define TILE_BITMASK_INDEX_LUMEN 0
+	#define TILE_BITMASK_INDEX_MEGALIGHTS 1
+	#define TILE_BITMASK_INDEX_SUBSTRATE 2
+	#define TILE_BITMASK_BIT_COUNT 10
+	#define TILE_BITMASK_BIT_MASK  0x3FF
+	#if PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
+	#define WriteSharedTileBitmask(LinearThreadIndex, InBitmask, InBitmaskIndex) 				{ GroupTileBitmask |= (TILE_BITMASK_BIT_MASK & InBitmask) << (InBitmaskIndex*TILE_BITMASK_BIT_COUNT); }
+	#define ReadSharedTileBitmask(LinearThreadIndex, InBitmaskIndex) 			 				BitFieldExtractU32(GroupTileBitmask, TILE_BITMASK_BIT_COUNT, InBitmaskIndex * TILE_BITMASK_BIT_COUNT)
+	#else
+	void WriteSharedTileBitmask(uint LinearThreadIndex, uint InBitmask, uint InBitmaskIndex) 	{ SharedTileBitmask[LinearThreadIndex] |= (TILE_BITMASK_BIT_MASK & InBitmask) << (InBitmaskIndex*TILE_BITMASK_BIT_COUNT); }
+	uint ReadSharedTileBitmask(uint LinearThreadIndex, uint InBitmaskIndex) 					{ return BitFieldExtractU32(SharedTileBitmask[LinearThreadIndex], TILE_BITMASK_BIT_COUNT, InBitmaskIndex*TILE_BITMASK_BIT_COUNT); }
+	#endif
 #endif
 
 RWTexture2D<float> RWDownsampledSceneDepth2x1;
@@ -364,6 +379,18 @@ float4 ComputeUpsampleWeights(uint2 GroupThreadId, uint2 ScreenCoord, float2 Scr
 	return UpsampleWeights;
 }
 
+#if TILE_CLASSIFY_SUBSTRATE
+	RWBuffer<uint> TileDrawIndirectDataBufferUAV;
+	RWBuffer<uint> TileListBufferUAV;
+	uint bRectPrimitive;
+	uint TileEncoding;
+	uint4 TileListBufferOffsets[SUBSTRATE_TILE_TYPE_COUNT];
+	uint GetTileListBufferOffsets(uint Type)
+	{
+		return TileListBufferOffsets[Type].x;
+	}
+#endif
+
 /**
  * Load GBuffer data once and transform it for subsequent lighting passes
  * This includes full res depth and normal copy for opaque before it gets overwritten by water or other translucency writing depth
@@ -376,7 +403,7 @@ void StochasticLightingTileClassificationMarkCS(
 {
 	uint LinearThreadIndex = GroupThreadId.x + THREADGROUP_SIZE * GroupThreadId.y;
 
-#if TILE_CLASSIFY_LUMEN || TILE_CLASSIFY_MEGALIGHTS
+#if TILE_CLASSIFY_LUMEN || TILE_CLASSIFY_MEGALIGHTS || TILE_CLASSIFY_SUBSTRATE
 #if PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
 	uint GroupTileBitmask = 0;
 #else
@@ -449,11 +476,7 @@ void StochasticLightingTileClassificationMarkCS(
 		}
 
 		// Pack into shared tile bitmask for 8x8 reduction
-	#if PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
-		GroupTileBitmask = TileBitmask & 0xFFFF;
-	#else
-		SharedTileBitmask[LinearThreadIndex] = TileBitmask & 0xFFFF;
-	#endif
+		WriteSharedTileBitmask(LinearThreadIndex, TileBitmask, TILE_BITMASK_INDEX_LUMEN);
 	}
 #endif
 
@@ -494,15 +517,49 @@ void StochasticLightingTileClassificationMarkCS(
 		}
 
 		// Pack into shared tile bitmask for 8x8 reduction
-	#if PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
-		GroupTileBitmask |= (TileBitmask & 0xFFFF) << 16;
-	#else
-		SharedTileBitmask[LinearThreadIndex] |= (TileBitmask & 0xFFFF) << 16;
-	#endif
+		WriteSharedTileBitmask(LinearThreadIndex, TileBitmask, TILE_BITMASK_INDEX_MEGALIGHTS);
 	}
 #endif
 
-#if TILE_CLASSIFY_LUMEN || TILE_CLASSIFY_MEGALIGHTS
+#if TILE_CLASSIFY_SUBSTRATE
+
+	// Init primitive index
+	if (DispatchThreadId.x < SUBSTRATE_TILE_TYPE_COUNT && DispatchThreadId.y == 0)
+	{
+		const uint TileType = DispatchThreadId.x;
+		const uint IndexCountPerInstance = bRectPrimitive > 0 ? 4 : 6;
+		TileDrawIndirectDataBufferUAV[GetSubstrateTileTypeDrawIndirectArgOffset_DWord(TileType) + 0] = IndexCountPerInstance;
+	}
+
+	if (Material.bIsValid)
+	{
+		uint TileBitmask = 0;
+		#if SUBSTRATE_COMPLEXSPECIALPATH
+		if (Material.bIsComplexSpecial)
+		{
+			TileBitmask |= SUBSTRATE_TILE_BITMASK_COMPLEXSPECIAL;
+		}
+		else
+		#endif
+		if (Material.bIsComplex)
+		{
+			TileBitmask |= SUBSTRATE_TILE_BITMASK_COMPLEX;
+		}
+		else if (Material.bIsSingle)
+		{
+			TileBitmask |= SUBSTRATE_TILE_BITMASK_SINGLE;
+		}
+		else if (Material.bIsSimple)
+		{
+			TileBitmask |= SUBSTRATE_TILE_BITMASK_SIMPLE;
+		}
+
+		// Pack into shared tile bitmask for 8x8 reduction
+		WriteSharedTileBitmask(LinearThreadIndex, TileBitmask, TILE_BITMASK_INDEX_SUBSTRATE);
+	}
+#endif
+
+#if TILE_CLASSIFY_LUMEN || TILE_CLASSIFY_MEGALIGHTS || TILE_CLASSIFY_SUBSTRATE
 #if PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
 	GroupTileBitmask = WaveActiveBitOr(GroupTileBitmask);
 
@@ -525,21 +582,7 @@ void StochasticLightingTileClassificationMarkCS(
 		
 		GroupTileBitmask = SharedTileBitmask;
 	}	
-
-	if (LinearThreadIndex == 0)
-	{
-	#if TILE_CLASSIFY_LUMEN
-		RWLumenTileBitmask[int3(Coord.SvPosition / TILE_SIZE, Coord.ClosureIndex)] = GroupTileBitmask & 0xFFFF;
-	#endif
-
-	#if TILE_CLASSIFY_MEGALIGHTS
-		if (Coord.ClosureIndex == 0)
-		{
-			RWMegaLightsTileBitmask[Coord.SvPosition / TILE_SIZE] = (GroupTileBitmask >> 16) & 0xFFFF;
-		}
-	#endif
-	}
-#else
+#else // PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
 	GroupMemoryBarrierWithGroupSync();
 
 	// GroupShared reduction
@@ -581,20 +624,63 @@ void StochasticLightingTileClassificationMarkCS(
 	if (LinearThreadIndex < 1)
 	{
 		SharedTileBitmask[LinearThreadIndex] = SharedTileBitmask[LinearThreadIndex] | SharedTileBitmask[LinearThreadIndex + 1];
+	}
+#endif // PLATFORM_SUPPORTS_SM6_0_WAVE_OPERATIONS
 
-	#if TILE_CLASSIFY_LUMEN
-		RWLumenTileBitmask[int3(Coord.SvPosition / TILE_SIZE, Coord.ClosureIndex)] = SharedTileBitmask[0] & 0xFFFF;
-	#endif
+	if (LinearThreadIndex == 0)
+	{
+		#if TILE_CLASSIFY_LUMEN
+		{
+			RWLumenTileBitmask[int3(Coord.SvPosition / TILE_SIZE, Coord.ClosureIndex)] = ReadSharedTileBitmask(0, TILE_BITMASK_INDEX_LUMEN);
+		}
+		#endif
 
-	#if TILE_CLASSIFY_MEGALIGHTS
+		#if TILE_CLASSIFY_MEGALIGHTS
 		if (Coord.ClosureIndex == 0)
 		{
-			RWMegaLightsTileBitmask[Coord.SvPosition / TILE_SIZE] = (SharedTileBitmask[0] >> 16) & 0xFFFF;
+			RWMegaLightsTileBitmask[Coord.SvPosition / TILE_SIZE] = ReadSharedTileBitmask(0, TILE_BITMASK_INDEX_MEGALIGHTS);
 		}
-	#endif
+		#endif
+
+		#if TILE_CLASSIFY_SUBSTRATE
+		{
+			const uint TileBitmask = ReadSharedTileBitmask(0, TILE_BITMASK_INDEX_SUBSTRATE);
+			if (TileBitmask != 0)
+			{
+				const uint EncodedTile = SubstratePackTile(Coord.SvPosition / TILE_SIZE, TileEncoding);
+
+				#if SUBSTRATE_COMPLEXSPECIALPATH
+				if (TileBitmask & SUBSTRATE_TILE_BITMASK_COMPLEXSPECIAL)
+				{
+					uint WriteToIndex;
+					InterlockedAdd(TileDrawIndirectDataBufferUAV[GetSubstrateTileTypeDrawIndirectArgOffset_DWord(SUBSTRATE_TILE_TYPE_COMPLEX_SPECIAL) + 1], 1, WriteToIndex);
+					TileListBufferUAV[GetTileListBufferOffsets(SUBSTRATE_TILE_TYPE_COMPLEX_SPECIAL) + WriteToIndex] = EncodedTile;
+				}
+				else 
+				#endif
+				if (TileBitmask & SUBSTRATE_TILE_BITMASK_COMPLEX)
+				{
+					uint WriteToIndex;
+					InterlockedAdd(TileDrawIndirectDataBufferUAV[GetSubstrateTileTypeDrawIndirectArgOffset_DWord(SUBSTRATE_TILE_TYPE_COMPLEX) + 1], 1, WriteToIndex);
+					TileListBufferUAV[GetTileListBufferOffsets(SUBSTRATE_TILE_TYPE_COMPLEX) + WriteToIndex] = EncodedTile;
+				}
+				else if (TileBitmask & SUBSTRATE_TILE_BITMASK_SINGLE)
+				{
+					uint WriteToIndex;
+					InterlockedAdd(TileDrawIndirectDataBufferUAV[GetSubstrateTileTypeDrawIndirectArgOffset_DWord(SUBSTRATE_TILE_TYPE_SINGLE) + 1], 1, WriteToIndex);
+					TileListBufferUAV[GetTileListBufferOffsets(SUBSTRATE_TILE_TYPE_SINGLE) + WriteToIndex] = EncodedTile;
+				}
+				else // (TileBitmask & SUBSTRATE_TILE_BITMASK_SIMPLE)
+				{
+					uint WriteToIndex;
+					InterlockedAdd(TileDrawIndirectDataBufferUAV[GetSubstrateTileTypeDrawIndirectArgOffset_DWord(SUBSTRATE_TILE_TYPE_SIMPLE) + 1], 1, WriteToIndex);
+					TileListBufferUAV[GetTileListBufferOffsets(SUBSTRATE_TILE_TYPE_SIMPLE) + WriteToIndex] = EncodedTile;
+				}
+			}
+		}
+		#endif
 	}
-#endif
-#endif
+#endif // TILE_CLASSIFY_LUMEN || TILE_CLASSIFY_MEGALIGHTS || TILE_CLASSIFY_SUBSTRATE
 
 #if REPROJECT_LUMEN || REPROJECT_MEGALIGHTS
 	if (bIsValid)
