@@ -43,7 +43,7 @@ namespace UE::PCG::EditorMode::Scene
 		}
 
 		// @todo_pcg: make this configurable
-		const FCollisionObjectQueryParams ObjectQueryParams(ECC_WorldStatic);
+		const FCollisionObjectQueryParams ObjectQueryParams(ECC_TO_BITFIELD(ECC_WorldStatic) | ECC_TO_BITFIELD(ECC_WorldDynamic));
 		FCollisionQueryParams QueryParams = FCollisionQueryParams::DefaultQueryParam;
 		QueryParams.bTraceComplex = true;
 
@@ -165,7 +165,7 @@ TOptional<bool> FPCGRaycastFilterRule_Landscape::IsRaycastHitValid(const FHitRes
 {
 	if (HitResult.bBlockingHit)
 	{
-		if (ALandscape* LandscapeActor = Cast<ALandscape>(HitResult.GetActor()))
+		if (ALandscapeProxy* LandscapeProxyActor = Cast<ALandscapeProxy>(HitResult.GetActor()))
 		{
 			return true;
 		}
