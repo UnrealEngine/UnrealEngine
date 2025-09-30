@@ -396,6 +396,7 @@ public:
 		bool bIterateSharedBuild = false;
 		bool bLegacyIterativeSharedBuild = false;
 		bool bWorkerOnSharedSandbox = false;
+		bool bMultiProductBuild = false;
 	};
 
 	/** Delete outdated cooked data, etc.

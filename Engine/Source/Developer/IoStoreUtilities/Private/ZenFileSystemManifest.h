@@ -35,7 +35,8 @@ public:
 	 */
 	int32 Generate(const FString& MetadataDirectoryPath,
 		const TOptional<ICookedPackageWriter::FReferencedPluginsInfo>& ReferencedPlugins
-			= TOptional<ICookedPackageWriter::FReferencedPluginsInfo>());
+			= TOptional<ICookedPackageWriter::FReferencedPluginsInfo>(),
+		bool bMultiProductBuild = false);
 
 	const FZenFileSystemManifestEntry& CreateManifestEntry(const FString& Filename);
 	
