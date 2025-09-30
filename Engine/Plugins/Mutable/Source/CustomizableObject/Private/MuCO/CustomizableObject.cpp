@@ -2660,7 +2660,7 @@ namespace UE::Mutable::Private
 						[Category](const FFileCategoryOverride& C) { return C.Id == Category.Id; });
 
 					// Can't override if there's no override data or if the override doesn't have the minimum required number of files.
-					const bool bIsValidOverride = CategoryOverride && (Category.DataSize == 0 || CategoryOverride->NumFiles >= 0);
+					const bool bIsValidOverride = CategoryOverride && (Category.DataSize == 0 || CategoryOverride->NumFiles > 0);
 					bCanOverride = bCanOverride && bIsValidOverride;
 
 					if (!CategoryOverride)
