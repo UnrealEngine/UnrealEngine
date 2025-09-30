@@ -103761,6 +103761,9 @@
     <File Name="Engine/Plugins/Experimental/ImpostorBaker/Content/TestContent/MatineeCam/S_MatineeCam_ImpostorBaker.uasset" Hash="3fdf15506f8a1ad0a03b4acebb55c72efa882987" />
     <File Name="Engine/Plugins/Experimental/ImpostorBaker/Content/TestContent/RTs/RT_Test_01.uasset" Hash="7fb3a9908e7aa375b6d792e4f5952cd882a75c90" />
     <File Name="Engine/Plugins/Experimental/ImpostorBaker/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
+    <File Name="Engine/Plugins/Experimental/InEditorDocumentation/Resources/EditorTutorial_64x.png" Hash="c0956682f8d2f14d1989ee2105fb8f7345b6f913" />
+    <File Name="Engine/Plugins/Experimental/InEditorDocumentation/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
+    <File Name="Engine/Plugins/Experimental/InEditorDocumentation/Resources/Search_40x.png" Hash="e307d9064a47f64347b67bfc521f7354fdf29bf5" />
     <File Name="Engine/Plugins/Experimental/InlineMaterialInstance/Resources/Icon128.png" Hash="bfc42c401f50a2253984385037815ec8489fea40" />
     <File Name="Engine/Plugins/Experimental/Landmass/Content/DistanceFields/Blueprints/JumpFlood_Component2D.uasset" Hash="aab12703aa9e2f732fa5cf550fb9286b72d5d631" />
     <File Name="Engine/Plugins/Experimental/Landmass/Content/DistanceFields/Materials/BlurEdges.uasset" Hash="5857e9a6b33f14e2f0a9a3be26be01207a4f0e86" />
