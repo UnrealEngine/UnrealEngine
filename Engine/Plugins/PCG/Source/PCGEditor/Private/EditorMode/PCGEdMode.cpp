@@ -5,7 +5,7 @@
 #include "EditorMode/PCGEdModeCommands.h"
 #include "EditorMode/PCGEdModeToolkit.h"
 #include "EditorMode/Tools/Line/PCGDrawSplineTool.h"
-#include "EditorMode/Tools/Volume/PCGCreateVolumeTool.h"
+#include "EditorMode/Tools/Volume/PCGVolumeTool.h"
 
 #include "ContextObjectStore.h"
 #include "EngineAnalytics.h"
@@ -197,7 +197,7 @@ void UPCGEditorMode::Enter()
 
 	for(TSharedPtr<FUICommandInfo> ToolCommandInfo : FPCGEditorModeToolCommands::Get().GetVolumeContextToolCommands())
 	{
-		UPCGCreateVolumeToolBuilder* VolumeToolBuilder = NewObject<UPCGCreateVolumeToolBuilder>();
+		UPCGVolumeToolBuilder* VolumeToolBuilder = NewObject<UPCGVolumeToolBuilder>();
 		VolumeToolBuilder->SetToolGraph(CastChecked<UPCGGraph>(FSoftObjectPath(ToolCommandInfo->GetCommandName().ToString()).TryLoad()));
 		RegisterTool(ToolCommandInfo, ToolCommandInfo->GetCommandName().ToString(), VolumeToolBuilder);
 	}
@@ -215,9 +215,8 @@ void UPCGEditorMode::Enter()
 	UPCGPaintToolBuilder* PaintToolBuilder = NewObject<UPCGPaintToolBuilder>();
 	RegisterTool(ToolManagerCommands.EnablePaintTool, TEXT("Paint"), PaintToolBuilder);
 
-	// @TODO_PCG Reenable Volume Tool when it makes sense
-	// UPCGCreateVolumeToolBuilder* CreateVolumeToolBuilder = NewObject<UPCGCreateVolumeToolBuilder>();
-	// RegisterTool(ToolManagerCommands.EnableCreateVolumeTool, TEXT("CreateVolume"), CreateVolumeToolBuilder);
+	UPCGVolumeToolBuilder* VolumeToolBuilder = NewObject<UPCGVolumeToolBuilder>();
+	RegisterTool(ToolManagerCommands.EnableVolumeTool, TEXT("Volume"), VolumeToolBuilder);
 
 	ToolManager->SelectActiveToolType(EToolSide::Left, "DrawSpline");
 #endif
