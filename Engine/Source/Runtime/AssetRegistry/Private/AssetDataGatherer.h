@@ -498,6 +498,8 @@ private:
 	 * Pointer is constant during threading. Object pointed to internally provides threadsafety.
 	 */
 	TUniquePtr<UE::AssetDataGather::Private::FAssetDataDiscovery> Discovery;
+	/** Start time a delayed request to save the async cache was made. */
+	std::atomic<double> DelayedSaveAsyncCacheStartTime;
 	/** True when TickInternal requests periodic or final save of the async cache. */
 	std::atomic<bool> bSaveAsyncCacheTriggered;
 	/** True if the current process allows reading of AssetDataGatherer cache files. */

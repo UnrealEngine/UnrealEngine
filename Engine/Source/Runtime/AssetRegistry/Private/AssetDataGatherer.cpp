@@ -3792,6 +3792,7 @@ FAssetDataGatherer::FAssetDataGatherer(UAssetRegistryImpl& InRegistryImpl)
 	, IsStopped(0)
 	, IsGatheringPaused(0)
 	, IsProcessingPaused(0)
+	, DelayedSaveAsyncCacheStartTime(0.0)
 	, bSaveAsyncCacheTriggered(false)
 	, CurrentSearchTime(0.)
 	, LastCacheWriteTime(0.0)
@@ -3915,8 +3916,14 @@ void FAssetDataGatherer::OnAdditionalMountSearchCompleted()
 	{
 		Discovery->OnAdditionalMountSearchCompleted();
 	}
-
-	RequestAsyncCacheSave();
+	// If we haven't done so already, request a delayed save of the cache.
+	// Since additional mounts may be added in quick succession we want to save the cache but only
+	// after a brief period of time (i.e. FGatherSettings::MinSecondsToElapseBeforeCacheWrite) 
+	// to avoid saving the entire cache multiples times in a row.
+	if (DelayedSaveAsyncCacheStartTime.load(std::memory_order_relaxed) == 0.0)
+	{
+		DelayedSaveAsyncCacheStartTime.store(FPlatformTime::Seconds(), std::memory_order_relaxed);
+	}
 	bIsAdditionalMountSearchInProgress.store(false, std::memory_order_relaxed);
 	FileReadScheduler->FreeReadTaskLoaders();
 }
@@ -5106,13 +5113,22 @@ void FAssetDataGatherer::ConsumeCacheFiles(TArray<UE::AssetDataGather::Private::
 
 void FAssetDataGatherer::TryReserveSaveCache(bool& bOutShouldSave, TArray<TPair<FName,FDiskCachedAssetData*>>& AssetsToSave)
 {
+	using namespace UE::AssetDataGather::Private;
+
 	bOutShouldSave = false;
 	if (IsStopped)
 	{
 		return;
 	}
-	if (!bSaveAsyncCacheTriggered || bIsSavingAsyncCache)
+	double LocalDelayedSaveAsyncCacheStartTime = DelayedSaveAsyncCacheStartTime.load(std::memory_order_relaxed);
+	if ((!bSaveAsyncCacheTriggered && LocalDelayedSaveAsyncCacheStartTime == 0.0) || bIsSavingAsyncCache)
 	{
+		// No save requests have been issued or we are already saving
+		return;
+	}
+	if (FPlatformTime::Seconds() - LocalDelayedSaveAsyncCacheStartTime < FGatherSettings::MinSecondsToElapseBeforeCacheWrite)
+	{
+		// A delayed save request was made but we haven't waited long enough to start the save yet
 		return;
 	}
 	CHECK_IS_LOCKED_CURRENT_THREAD(TickLock);
@@ -5129,6 +5145,7 @@ void FAssetDataGatherer::TryReserveSaveCache(bool& bOutShouldSave, TArray<TPair<
 		LastCacheSaveNumUncachedAssetFiles = LocalNumUncachedAssetFiles;
 	}
 	bSaveAsyncCacheTriggered = false;
+	DelayedSaveAsyncCacheStartTime.store(0.0, std::memory_order_relaxed);
 }
 
 void FAssetDataGatherer::GetAssetsToSave(TArrayView<const FString> SaveCacheLongPackageNameDirs, TArray<TPair<FName,FDiskCachedAssetData*>>& OutAssetsToSave)
