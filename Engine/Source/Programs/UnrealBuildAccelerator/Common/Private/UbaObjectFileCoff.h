@@ -20,7 +20,6 @@ namespace uba
 
 		bool ParseExports();
 		template<typename SymbolType> void ParseAllSymbols();
-		template<typename SymbolType> void WriteImports(Logger& logger, u8* newData, Info& newInfo, const Vector<u32>& symbolsToAdd);
 
 		struct Info
 		{
