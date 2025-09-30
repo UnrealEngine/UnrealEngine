@@ -40,23 +40,6 @@ TAutoConsoleVariable<bool> CVarPanelDrawerToggle(
 	TEXT("Enables or disables the panel drawer. When the drawer is off invocations will just create a normal tab.")
 );
 
-namespace UE::Editor::HomeScreen
-{
-	static bool IsHomeScreenEnabled()
-	{
-		static bool bIsHomeScreenEnabled = false;
-		UE_CALL_ONCE([&]()
-		{
-			if (const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("HomeScreen.EnableHomeScreen")))
-			{
-				ensureAlwaysMsgf(!EnumHasAnyFlags(CVar->GetFlags(), ECVF_Default), TEXT("The CVar should have already been set from commandline."));
-				bIsHomeScreenEnabled = CVar->GetBool();
-			}
-		});
-		return bIsHomeScreenEnabled;
-	}
-}
-
 #define LOCTEXT_NAMESPACE "TabManager"
 
 static const FString UE_TABMANAGER_OPENED_TAB_STRING = TEXT("OpenedTab");
@@ -1068,8 +1051,7 @@ TSharedPtr<SWidget> FTabManager::RestoreFrom(const TSharedRef<FLayout>& Layout, 
 		const bool bIsPrimaryArea = ThisArea->WindowPlacement == FArea::Placement_NoWindow;
 
 		// Force the HomeScreen to be always added when restoring layouts in the primary area if enabled or just force the LevelEditor to be the first tab
-		// For now only fix the layout if the CVar is enabled
-		if (bIsPrimaryArea && UE::Editor::HomeScreen::IsHomeScreenEnabled())
+		if (bIsPrimaryArea)
 		{
 			FixLayoutLoadingPrimaryArea(ThisArea);
 		}
@@ -3016,7 +2998,6 @@ void FTabManager::FixLayoutLoadingPrimaryArea(const TSharedRef<FArea>& InPrimary
 			}
 
 			// Remove all HomeScreen tab from the current stack and insert a new one in the correct position.
-			// While the change was hidden and tested there may have been cases where the HomeScreen was already saved in the PrimaryArea and we don't want 2 entries.
 			StackNode->Tabs.RemoveAll([HomeScreenTabId] (const FTab& InTab)
 				{
 					return InTab.TabId.TabType == HomeScreenTabId;

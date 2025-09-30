@@ -80,21 +80,6 @@ namespace UE::Editor::HomeScreen
 		{
 			SetEnableHomeScreenFromCmdLine();
 		});
-
-	static bool IsHomeScreenEnabled()
-	{
-		static bool bIsHomeScreenEnabled = false;
-		UE_CALL_ONCE([&]()
-		{
-			if (const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("HomeScreen.EnableHomeScreen")))
-			{
-				ensureAlwaysMsgf(!EnumHasAnyFlags(CVar->GetFlags(), ECVF_Default), TEXT("The CVar should have already been set from commandline."));
-				bIsHomeScreenEnabled = CVar->GetBool();
-			}
-		});
-
-		return bIsHomeScreenEnabled;
-	}
 }
 
 static FAutoConsoleCommand ResizeMainFrameCommand(

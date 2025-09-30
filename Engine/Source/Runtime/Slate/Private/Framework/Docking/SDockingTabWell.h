@@ -24,7 +24,6 @@ struct FDockingConstants
 	static const FVector2D SLATE_API GetMaxTabSizeFor( ETabRole TabRole );
 };
 
-
 /**
  * TabWell is a panel that shows dockable tabs.
  * Tabs can be re-arranged and dragged out of the TabStack.
@@ -130,7 +129,7 @@ private:
 	 * The user is dropping a tab on this TabWell, and the TabWell's geometry is currently MyGeometry.
 	 * @return the index of the slot into which the tab shoudl go.
 	 */
-	int32 ComputeChildDropIndex(const FGeometry& MyGeometry, const TSharedRef<SDockTab>& TabBeingDragged);
+	int32 ComputeChildDropIndex(const FGeometry& MyGeometry, const TSharedRef<SDockTab>& TabBeingDragged) const;
 
 private:
 

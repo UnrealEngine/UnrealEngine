@@ -124,8 +124,17 @@ void SDockingTabWell::OnArrangeChildren( const FGeometry& AllottedGeometry, FArr
 			return ChildSize;
 		};
 
+	int32 ExpectedTabDropIndex = INDEX_NONE;
+	if (TabBeingDragged.IsValid())
+	{
+		// Get the expected DropIndex of the tab being dragged
+		ExpectedTabDropIndex = ComputeChildDropIndex(AllottedGeometry, TabBeingDragged.ToSharedRef());
+	}
+
 	// Arrange all the tabs left to right.
 	float XOffset = 0;
+
+	int32 TabDropIndexVisualGap = INDEX_NONE;
 
 	for( int32 TabIndex=0; TabIndex < NumChildren; ++TabIndex )
 	{
@@ -143,9 +152,16 @@ void SDockingTabWell::OnArrangeChildren( const FGeometry& AllottedGeometry, FArr
 		}
 
 		// Is this spot reserved from the tab that is being dragged?
-		if ( TabBeingDragged.IsValid() && XOffset <= DraggedChildCenter && DraggedChildCenter < (XOffset + ChildWidthWithOverlap) )
+		if (TabBeingDragged.IsValid() && XOffset <= DraggedChildCenter && DraggedChildCenter < (XOffset + ChildWidthWithOverlap))
 		{
-			// if so, leave some room to signify that this is where the dragged tab would end up
+			// If the expected tab index is greater than the current tab index it means that we are not allowed to place it in this current TabIndex, so visually don't add the gap, but force it at the same Expected Index
+			// Otherwise add it at the same TabIndex
+			TabDropIndexVisualGap = ExpectedTabDropIndex > TabIndex ? ExpectedTabDropIndex : TabIndex;
+		}
+
+		// If the gap is expected at this TabIndex add the offset here
+		if (TabDropIndexVisualGap == TabIndex)
+		{
 			XOffset += ChildWidthWithOverlap;
 		}
 
@@ -333,7 +349,7 @@ float SDockingTabWell::ComputeDraggedTabOffset( const FGeometry& MyGeometry, con
 }
 
 
-int32 SDockingTabWell::ComputeChildDropIndex(const FGeometry& MyGeometry, const TSharedRef<SDockTab>& TabBeingDragged)
+int32 SDockingTabWell::ComputeChildDropIndex(const FGeometry& MyGeometry, const TSharedRef<SDockTab>& TabBeingDragged) const
 {
 	const float ChildWidth = ComputeChildSize(MyGeometry).X;
 	const float ChildWidthWithOverlap = ChildWidth - TabBeingDragged->GetOverlapWidth();
@@ -362,7 +378,25 @@ int32 SDockingTabWell::ComputeChildDropIndex(const FGeometry& MyGeometry, const 
 			}
 		}
 	}
-	const int32 DropLocationIndex = FMath::Clamp(static_cast<int32>(DraggedChildCenter / ChildWidthWithOverlap), 0, Tabs.Num());
+
+	// If this is the LevelEditor Area other Tabs are not allowed to be placed in the first and/or second position as those position are fixed for the HomeScreen (if enabled) and the LevelEditor
+	TArray<TSharedRef<SDockTab>> TabsArray = Tabs.AsArrayCopy();
+	TSharedRef<SDockTab>* LevelEditorTab = TabsArray.FindByPredicate([](TSharedRef<SDockTab> InDockTab)
+		{
+			return InDockTab->GetLayoutIdentifier().TabType == FName(TEXT("LevelEditor"));
+		});
+
+	// if we found the LevelEditor tab than this is the LevelEditor PrimaryArea
+	const bool bIsLevelEditorPrimaryArea = LevelEditorTab != nullptr;
+	const bool bIsHomeScreenEnabled = UE::Editor::HomeScreen::IsHomeScreenEnabled();
+
+	int32 MinClamp = 0;
+	if (bIsLevelEditorPrimaryArea)
+	{
+		MinClamp = bIsHomeScreenEnabled ? /** First 2 are locked from the HomeScreen and the LevelEditor */ 2 : /** First is locked from the LevelEditor */ 1;
+	}
+
+	const int32 DropLocationIndex = FMath::Clamp(static_cast<int32>(DraggedChildCenter / ChildWidthWithOverlap), MinClamp, Tabs.Num());
 	return DropLocationIndex;
 }
 
