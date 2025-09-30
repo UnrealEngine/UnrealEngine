@@ -3,7 +3,7 @@
 #pragma once
 
 #include "PlainPropsTypes.h"
-#include "PlainPropsBind.h"
+#include "PlainPropsBindCtti.h"
 #include "PlainPropsBuild.h"
 #include "PlainPropsDiff.h"
 #include "PlainPropsLoadMember.h"

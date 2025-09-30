@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "PlainPropsBind.h"
+#include "PlainPropsBindCtti.h"
 #include "PlainPropsDeclare.h"
 #include "PlainPropsIndex.h"
 #include "PlainPropsTypes.h"

@@ -10,7 +10,7 @@
 #include "Math/Transform.h"
 #include "Misc/Optional.h"
 #include "Misc/TVariant.h"
-#include "PlainPropsBind.h"
+#include "PlainPropsBindCtti.h"
 #include "PlainPropsIndex.h"
 #include "PlainPropsLoadMember.h"
 #include "PlainPropsSaveMember.h"

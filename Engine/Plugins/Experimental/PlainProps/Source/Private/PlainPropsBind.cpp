@@ -8,6 +8,7 @@
 #include "PlainPropsInternalBuild.h"
 #include "PlainPropsInternalFormat.h"
 #include "PlainPropsInternalRead.h"
+#include "PlainPropsSpecify.h"
 #include "Templates/RefCounting.h"
 
 namespace PlainProps
