@@ -69,7 +69,7 @@ if [ $PERFORM_REBUILD -eq 1 ]; then
 
   echo "Publishing UnrealBuildTool..."
   if [ -d ../Binaries/DotNET/UnrealBuildTool ]; then
-    rm -rf ../Binaries/DotNET/UnrealBuildTool >/dev/null
+    rm -f ../Binaries/DotNET/UnrealBuildTool/* > /dev/null 2>&1
   fi
   if [ ! -d ../Binaries/DotNET/UnrealBuildTool ]; then
     mkdir -p ../Binaries/DotNET/UnrealBuildTool >/dev/null

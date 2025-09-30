@@ -68,8 +68,7 @@ if [ $PERFORM_REBUILD -eq 1 ]; then
 
   echo "Publishing AutomationTool..."
   if [ -d ../Binaries/DotNET/AutomationTool ]; then
-    rm -f ../Binaries/DotNET/AutomationTool/* >/dev/null
-    rm -rf ../Binaries/DotNET/AutomationTool/runtimes >/dev/null
+    rm -f ../Binaries/DotNET/AutomationTool/* > /dev/null 2>&1
   fi
   if [ ! -d ../Binaries/DotNET/AutomationTool ]; then
     mkdir -p ../Binaries/DotNET/AutomationTool >/dev/null
