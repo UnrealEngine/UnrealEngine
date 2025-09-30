@@ -4964,6 +4964,11 @@ private:
 	bool bSuspendMetadataNotifications = false;
 
 	/**
+	 * If set to true all name space key related warnings will be suspended
+	 */
+	bool bSuspendNameSpaceKeyWarnings;
+
+	/**
 	 * The event fired during undo / redo
 	 */
 	FRigHierarchyUndoRedoTransformEvent UndoRedoEvent;
@@ -5520,6 +5525,7 @@ private:
 	friend class FControlRigHierarchyRelinkElementStorage;
 	friend class FRigHierarchyPoseAdapter;
 	friend class UControlRigGraph;
+	friend struct FRigHierarchyNameSpaceWarningBracket;
 };
 
 struct FRigHierarchyInteractionBracket
@@ -5806,4 +5812,12 @@ public:
 
 protected:
 	TArray<FName>& Names;
+};
+
+struct FRigHierarchyNameSpaceWarningBracket : TGuardValue<bool>
+{
+	FRigHierarchyNameSpaceWarningBracket(URigHierarchy* InHierarchy)
+		: TGuardValue<bool>(InHierarchy->bSuspendNameSpaceKeyWarnings, true)
+	{
+	}
 };
