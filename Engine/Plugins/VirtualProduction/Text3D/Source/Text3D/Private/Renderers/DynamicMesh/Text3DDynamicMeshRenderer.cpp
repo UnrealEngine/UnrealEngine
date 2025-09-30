@@ -52,9 +52,10 @@ void UText3DDynamicMeshRenderer::FScopedMeshEditor::ProcessMesh(const TFunctionR
 
 void UText3DDynamicMeshRenderer::OnCreate()
 {
+	UText3DComponent* TextComponent = GetText3DComponent();
+
 	if (!DynamicMeshComponent)
 	{
-		UText3DComponent* TextComponent = GetText3DComponent();
 		DynamicMeshComponent = NewObject<UDynamicMeshComponent>(this, TEXT("Text3DDynamicMesh"));
 		DynamicMeshComponent->SetupAttachment(TextComponent);
 
@@ -64,6 +65,14 @@ void UText3DDynamicMeshRenderer::OnCreate()
 		DynamicMeshComponent->SetCollisionProfileName(UCollisionProfile::BlockAllDynamic_ProfileName);
 
 		ClearMesh();
+	}
+	else
+	{
+		FDetachmentTransformRules DetachRule = FDetachmentTransformRules::KeepRelativeTransform;
+		DetachRule.bCallModify = false;
+		DynamicMeshComponent->DetachFromComponent(DetachRule);
+		const FAttachmentTransformRules AttachRule = FAttachmentTransformRules::KeepRelativeTransform;
+		DynamicMeshComponent->AttachToComponent(TextComponent, AttachRule);
 	}
 }
 
@@ -190,6 +199,20 @@ void UText3DDynamicMeshRenderer::OnDestroy()
 		DynamicMeshComponent->DetachFromComponent(FDetachmentTransformRules::KeepRelativeTransform);
 		DynamicMeshComponent->DestroyComponent();
 		DynamicMeshComponent = nullptr;
+	}
+
+	if (const UText3DComponent* TextComponent = GetText3DComponent())
+	{
+		TArray<USceneComponent*> ChildrenComponents;
+		TextComponent->GetChildrenComponents(/** IncludeChidren */true, ChildrenComponents);
+
+		for (USceneComponent* ChildComponent : ChildrenComponents)
+		{
+			if (ChildComponent->GetName() == TEXT("Text3DDynamicMesh"))
+			{
+				ChildComponent->DestroyComponent();
+			}
+		}
 	}
 }
 

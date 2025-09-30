@@ -23,11 +23,20 @@
 
 void UText3DStaticMeshesRenderer::OnCreate()
 {
+	UText3DComponent* TextComponent = GetText3DComponent();
+
 	if (!TextRoot)
 	{
-		UText3DComponent* TextComponent = GetText3DComponent();
 		TextRoot = NewObject<USceneComponent>(this, TEXT("TextRoot"));
 		TextRoot->SetupAttachment(TextComponent);
+	}
+	else
+	{
+		FDetachmentTransformRules DetachRule = FDetachmentTransformRules::KeepRelativeTransform;
+		DetachRule.bCallModify = false;
+		TextRoot->DetachFromComponent(DetachRule);
+		const FAttachmentTransformRules AttachRule = FAttachmentTransformRules::KeepRelativeTransform;
+		TextRoot->AttachToComponent(TextComponent, AttachRule);
 	}
 
 	AllocateComponents(0);
@@ -174,6 +183,21 @@ void UText3DStaticMeshesRenderer::OnDestroy()
 	{
 		TextRoot->DestroyComponent();
 		TextRoot = nullptr;
+	}
+
+	if (const UText3DComponent* TextComponent = GetText3DComponent())
+	{
+		TArray<USceneComponent*> ChildrenComponents;
+		TextComponent->GetChildrenComponents(/** IncludeChidren */true, ChildrenComponents);
+
+		for (USceneComponent* ChildComponent : ChildrenComponents)
+		{
+			if (ChildComponent->GetName() == TEXT("TextRoot")
+				|| ChildComponent->GetName().StartsWith(TEXT("CharacterMesh")))
+			{
+				ChildComponent->DestroyComponent();
+			}
+		}
 	}
 }
 

@@ -250,3 +250,9 @@ FBox UText3DRendererBase::GetBounds() const
 
 	return CachedBounds.GetValue();
 }
+
+void UText3DRendererBase::BeginDestroy()
+{
+	Super::BeginDestroy();
+	Destroy();
+}

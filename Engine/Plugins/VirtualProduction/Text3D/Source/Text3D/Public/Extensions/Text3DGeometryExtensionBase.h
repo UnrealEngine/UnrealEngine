@@ -24,7 +24,8 @@ public:
 	{}
 
 	// Deprecated do not use anymore, use character getter directly
-	virtual const FText3DCachedMesh* FindOrLoadGlyphMesh(UText3DCharacterBase* InCharacter) const
+	UE_DEPRECATED(5.7, "Deprecated do not use anymore, use character getter directly")
+	virtual const FText3DCachedMesh* FindOrLoadGlyphMesh(UText3DCharacterBase* InCharacter) const final
 	{
 		return nullptr;
 	}
