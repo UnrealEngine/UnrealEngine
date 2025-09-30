@@ -101,4 +101,6 @@ struct CORE_API FApplePlatformMisc : public FGenericPlatformMisc
 	//////// Platform specific
 	static void* CreateAutoreleasePool();
 	static void ReleaseAutoreleasePool(void *Pool);
+	
+	static CORE_API void SetEnvironmentVar(const TCHAR* InVariableName, const TCHAR* Value);
 };
