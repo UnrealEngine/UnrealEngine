@@ -27,6 +27,7 @@ public:
 	virtual void GetAllShaderIndices(int32 ShaderMapIndex, TArray<int32>& ShaderIndices) {}
 	virtual uint32 GetSizeBytes() const = 0;
 	virtual FSHAHash GetShaderHash(int32 ShaderMapIndex, int32 ShaderIndex) = 0;
+	virtual FSHAHash GetShaderMapHash(int32 ShaderMapIndex) const = 0;
 	virtual int32 FindShaderMapIndex(const FSHAHash& Hash) = 0;
 	virtual int32 FindShaderIndex(const FSHAHash& Hash) = 0;
 	virtual uint32 GetShaderSizeBytes(int32 ShaderIndex) const { return 0; }

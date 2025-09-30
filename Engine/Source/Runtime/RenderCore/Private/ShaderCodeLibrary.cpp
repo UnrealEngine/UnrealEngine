@@ -327,6 +327,8 @@ public:
 	virtual int32 GetLibraryId() const override;
 	virtual int32 GetLibraryShaderIndex(int32 ShaderIndex) const override;
 	virtual uint32 GetShaderSizeBytes(int32 ShaderIndex) const override;
+	/** Return shader hash for a particular shader without creating it. */
+	virtual FSHAHash GetShaderMapHash() const override;
 
 	class FShaderLibraryInstance* LibraryInstance;
 	int32 ShaderMapIndex;
@@ -1414,6 +1416,11 @@ uint32 FShaderMapResource_SharedCode::GetShaderSizeBytes(int32 ShaderIndex) cons
 {
 	const int32 LibraryShaderIndex = LibraryInstance->Library->GetShaderIndex(ShaderMapIndex, ShaderIndex);
 	return LibraryInstance->Library->GetShaderSizeBytes(LibraryShaderIndex);
+}
+
+FSHAHash FShaderMapResource_SharedCode::GetShaderMapHash() const
+{
+	return LibraryInstance->Library->GetShaderMapHash(ShaderMapIndex);
 }
 
 void FShaderMapResource_SharedCode::ReleasePreloadedShaderCode(int32 ShaderIndex)
