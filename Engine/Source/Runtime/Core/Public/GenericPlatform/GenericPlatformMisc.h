@@ -1114,7 +1114,7 @@ public:
 	 *
 	 * @return	true if we're running in a 64-bit operating system
 	 */
-	//UE_DEPRECATED(5.8, "FPlatformMisc::Is64bitOperatingSystem is deprecated as UE only supports 64-bit.")
+	UE_DEPRECATED(5.8, "FPlatformMisc::Is64bitOperatingSystem is deprecated as UE only supports 64-bit.")
 	FORCEINLINE static bool Is64bitOperatingSystem()
 	{
 		return true;
