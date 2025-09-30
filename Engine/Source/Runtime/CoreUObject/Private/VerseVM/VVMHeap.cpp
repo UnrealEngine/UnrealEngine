@@ -920,7 +920,7 @@ void FHeap::MarkForExternalControlWithoutThreading(FIOContext Context)
 bool FHeap::IsGCStartPendingExternalSignal()
 {
 	V_DIE_UNLESS(bIsExternallyControlled);
-	return RequestedCycleVersion > CompletedCycleVersion;
+	return !bIsGCMarkingExternallySignaled && RequestedCycleVersion > CompletedCycleVersion;
 }
 
 void FHeap::ExternallySynchronouslyStartGC(FIOContext Context)
