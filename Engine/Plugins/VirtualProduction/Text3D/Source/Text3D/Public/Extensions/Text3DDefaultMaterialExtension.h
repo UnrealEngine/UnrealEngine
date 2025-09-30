@@ -354,4 +354,7 @@ protected:
 	/** Cached group dynamic materials created during session based on their options */
 	UPROPERTY(Transient, DuplicateTransient)
 	TMap<FText3DMaterialGroupKey, TObjectPtr<UMaterialInstanceDynamic>> GroupDynamicMaterials;
+
+	/** Used to pass bounds to material */
+	FBox LocalTextBounds = FBox(ForceInitToZero);
 };
