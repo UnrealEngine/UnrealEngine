@@ -171,11 +171,17 @@ bool FPCGDeleteAttributesElement::ExecuteInternal(FPCGContext* Context) const
 
 		const FPCGAttributePropertySelector DomainSelector = FPCGAttributePropertySelector::CreateAttributeSelector(NAME_None, Settings->MetadataDomain);
 		const FPCGMetadataDomainID SelectedDomainID = InputData->GetMetadataDomainIDFromSelector(DomainSelector);
+		if (!SelectedDomainID.IsValid())
+		{
+			PCGLog::Metadata::LogInvalidMetadataDomain(DomainSelector, Context);
+			continue;
+		}
+
 		const FPCGMetadataDomain* InputMetadataDomain = InputMetadata->GetConstMetadataDomain(SelectedDomainID);
 
 		if (!InputMetadataDomain)
 		{
-			PCGLog::Metadata::LogInvalidMetadataDomain(DomainSelector, Context);
+			// Domain is supported but not allocated, nothing to do.
 			continue;
 		}
 
