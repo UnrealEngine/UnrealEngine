@@ -99,10 +99,11 @@ namespace Audio
 				// HardwareDeviceInfo is somewhat of a misnomer, HardwareDeviceInfo.NumChannels is the number of channels
 				// that the AudioMixer is requesting. AudioFormat is fetched from the hardware and represents the 
 				// actual number of output channels on the hardware device.
+				// Another misnomer, "DownmixBuffer" will also upmix if requested.
 				const int32 InputNumChannels = RenderStreamParams.HardwareDeviceInfo.NumChannels;
 				const int32 OutputNumChannels = AudioFormat.GetNumChannels();
-				
-				if (OutputNumChannels < InputNumChannels)
+
+				if (OutputNumChannels != InputNumChannels)
 				{
 					DownmixBuffer(InputNumChannels, OutputNumChannels, reinterpret_cast<const float*>(InBuffer), DownmixScratchBuffer.GetData(), InNumFrames, MixdownGainsMap.GetData());
 					FMemory::Memcpy(RenderBufferPtr, DownmixScratchBuffer.GetData(), NumBytes);
