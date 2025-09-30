@@ -82,7 +82,7 @@ FLeafMemberBinding FMemberVisitor::GrabLeaf()
 FStructMemberBinding FMemberVisitor::GrabStruct()
 {
 	checkf(!PeekType().AsStruct().IsDynamic, TEXT("Bound structs can't be dynamic"));
-	return { PeekType().AsStruct(), GrabInnerSchema().AsStructBindId(), GrabMemberOffset() };
+	return { PeekType().AsStruct(), GrabInnerId().AsStructBindId(), GrabMemberOffset() };
 }
 
 static bool HasSchema(FMemberBindType Type)
@@ -104,10 +104,10 @@ FRangeMemberBinding FMemberVisitor::GrabRange()
 	const FRangeBinding* RangeBindings = Schema.GetRangeBindings() + InnerRangeIdx;
 	check(MaxSize == RangeBindings[0].GetSizeType());
 	FMemberBindTypeRange InnerTypes = GrabInnerTypes();
-	FOptionalInnerId InnermostSchema = HasSchema(InnerTypes.Last()) ? ToOptional(GrabInnerSchema()) : NoId; 
+	FOptionalInnerId InnermostId = HasSchema(InnerTypes.Last()) ? ToOptional(GrabInnerId()) : NoId; 
 	uint64 Offset = GrabMemberOffset();
 		
-	return { &InnerTypes[0], RangeBindings, static_cast<uint16>(InnerTypes.Num()), InnermostSchema, Offset};
+	return { &InnerTypes[0], RangeBindings, static_cast<uint16>(InnerTypes.Num()), InnermostId, Offset};
 }
 
 void FMemberVisitor::SkipMember()
@@ -135,7 +135,7 @@ FBindId FMemberVisitor::GrabSuper()
 	return Schema.GetInnerIds()[0].AsStructBindId();
 }
 
-FInnerId FMemberVisitor::GrabInnerSchema()
+FInnerId FMemberVisitor::GrabInnerId()
 {
 	check(InnerIdIdx < Schema.NumInnerIds);
 	return Schema.GetInnerIds()[InnerIdIdx++];
@@ -163,7 +163,7 @@ FRangeMemberBinding GetInnerRange(FRangeMemberBinding In)
 {
 	check(In.NumRanges > 1);
 	check(In.InnerTypes[0].IsRange());
-	return { In.InnerTypes + 1, In.RangeBindings + 1, static_cast<uint16>(In.NumRanges - 1), In.InnermostSchema };
+	return { In.InnerTypes + 1, In.RangeBindings + 1, static_cast<uint16>(In.NumRanges - 1), In.InnermostId };
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -402,7 +402,7 @@ inline FType IndexInnermost(FIdIndexerBase& Ids, FMemberBindType Type, FOptional
 
 FBothType FMemberBinding::IndexParameterName(FIdIndexerBase& Ids) const
 {
-	FType BindType = IndexInnermost(Ids, InnermostType, InnermostSchema);
+	FType BindType = IndexInnermost(Ids, InnermostType, InnermostId);
 	FType DeclType = BindType;
 	for (FRangeBinding Range : ReverseIterate(RangeBindings))
 	{
@@ -418,12 +418,12 @@ FBothType FMemberBinding::IndexParameterName(FIdIndexerBase& Ids) const
 FSchemaBindings::FSchemaBindings(FDebugIds In) : Debug(In) {}
 FSchemaBindings::~FSchemaBindings() {}
 
-static uint16 CountInnerSchemas(TConstArrayView<FMemberBinding> Members)
+static uint16 CountInnerIds(TConstArrayView<FMemberBinding> Members)
 {
 	uint32 Out = 0;
 	for (const FMemberBinding& Member : Members)
 	{
-		Out += !!Member.InnermostSchema;
+		Out += !!Member.InnermostId;
 	}
 	return IntCastChecked<uint16>(Out);
 }
@@ -442,20 +442,20 @@ struct FMemberBinder : FMemberBinderBase
 {
 	FMemberBinder(FSchemaBinding& InSchema)
 	: FMemberBinderBase(InSchema)
-	, InnerSchemaIt(const_cast<FInnerId*>(InSchema.GetInnerIds()))
+	, InnerIdIt(const_cast<FInnerId*>(InSchema.GetInnerIds()))
 	{}
 	
 	~FMemberBinder()
 	{
-		check(Align(InnerSchemaIt, alignof(FRangeBinding)) == (const void*)Schema.GetRangeBindings() || Schema.NumInnerRanges == 0);
+		check(Align(InnerIdIt, alignof(FRangeBinding)) == (const void*)Schema.GetRangeBindings() || Schema.NumInnerRanges == 0);
 	}
 
-	void AddInnerSchema(FInnerId InnermostSchema)
+	void AddInnerId(FInnerId InnermostId)
 	{
-		*InnerSchemaIt++ = InnermostSchema;
+		*InnerIdIt++ = InnermostId;
 	}
 
-	FInnerId* InnerSchemaIt;
+	FInnerId* InnerIdIt;
 };
 
 static void IncRef(FStructDeclarationPtr& Ptr)
@@ -519,7 +519,7 @@ static void DeclareOrValidate(FStructDeclarationPtr& Out, FStructSpec Info, TCon
 FSchemaBinding* FSchemaBindings::Bind(FBindId Id, TConstArrayView<FMemberBinding> Members, FDeclId DeclId) 
 {
 	// Make header, allocate and copy header
-	FSchemaBinding Header = { DeclId, IntCastChecked<uint16>(Members.Num()), CountInnerSchemas(Members), CountRanges(Members) };
+	FSchemaBinding Header = { DeclId, IntCastChecked<uint16>(Members.Num()), CountInnerIds(Members), CountRanges(Members) };
 	FSchemaBinding* Out = new (FMemory::MallocZeroed(Header.CalculateSize())) FSchemaBinding {Header};
 
 	// Write footer
@@ -536,9 +536,9 @@ FSchemaBinding* FSchemaBindings::Bind(FBindId Id, TConstArrayView<FMemberBinding
 			Footer.AddRange(Ranges, Member.InnermostType, IntCastChecked<uint32>(Member.Offset));
 		}
 
-		if (Member.InnermostSchema)
+		if (Member.InnermostId)
 		{
-			Footer.AddInnerSchema(Member.InnermostSchema.Get());
+			Footer.AddInnerId(Member.InnermostId.Get());
 		}
 	}
 

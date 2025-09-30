@@ -882,13 +882,13 @@ inline uint32 HashRangeBindings(TConstArrayView<FRangeBinding> In)
 
 inline uint32 HashSkipOffset(FMemberBinding In)
 {
-	uint32 Out = HashCombineFast(GetTypeHash(In.InnermostSchema), GetTypeHash(In.InnermostType));
+	uint32 Out = HashCombineFast(GetTypeHash(In.InnermostId), GetTypeHash(In.InnermostType));
 	return In.RangeBindings.IsEmpty() ? Out : HashCombineFast(Out, HashRangeBindings(In.RangeBindings));
 }
 
 inline bool EqSkipOffset(FMemberBinding A, FMemberBinding B)
 {
-	return A.InnermostType == B.InnermostType && A.InnermostSchema == B.InnermostSchema && Algo::Compare(A.RangeBindings, B.RangeBindings);
+	return A.InnermostType == B.InnermostType && A.InnermostId == B.InnermostId && Algo::Compare(A.RangeBindings, B.RangeBindings);
 }
 
 // Helper to cache various property bindings instead of a TMap KeyFunc
@@ -1508,7 +1508,7 @@ struct TLeafRangeSerializer
 
 	explicit TLeafRangeSerializer(FMemberBinding In)
 	: InnerType(ToLeafType(In.InnermostType.AsLeaf()))
-	, EnumId(In.InnermostSchema)
+	, EnumId(In.InnermostId)
 	{
 		check(In.RangeBindings.IsEmpty());
 		check(InnerType.AsLeaf().Width == WidthOf(Size));
@@ -1554,7 +1554,7 @@ struct FStructRangeSerializer
 
 	explicit FStructRangeSerializer(FMemberBinding Item)
 	: InnerType(Item.InnermostType.AsStruct())
-	, SaveId(Item.InnermostSchema.Get().AsStruct())
+	, SaveId(Item.InnermostId.Get().AsStruct())
 	{
 		check(Item.RangeBindings.IsEmpty());
 	}
@@ -1592,7 +1592,7 @@ struct FNestedRangeSerializer
 	TArray<FRangeBinding, TInlineAllocator<2>>		InnerBindings;
 
 	explicit FNestedRangeSerializer(FMemberBinding Item)
-	: InnermostSaveId(Item.InnermostSchema)
+	: InnermostSaveId(Item.InnermostId)
 	, NumInners(IntCastChecked<uint16>(1 + Item.RangeBindings.Num()))
 	, InnerBindings(Item.RangeBindings)
 	{
@@ -2630,7 +2630,7 @@ class FMapBindings
 			FType DeclType = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Map, DeclParams)) };
 			BothPair = { GUE.Names.IndexBindId(BindType), GUE.Names.IndexDeclId(DeclType) };
 
-			FBindId PairId = Members.Pair.InnermostSchema.Get().AsStructBindId();
+			FBindId PairId = Members.Pair.InnermostId.Get().AsStructBindId();
 			if (BothKey.IsLowered())
 			{
 				FBindId KeyId = GUE.Names.IndexBindId(BothKey.BindType);
@@ -2649,7 +2649,7 @@ class FMapBindings
 			checkf(!Members.Key.IndexParameterName(GUE.Names).IsLowered(), TEXT("Only range-bound keys or values should be type-erased / lowered"));
 			checkf(!Members.Value.IndexParameterName(GUE.Names).IsLowered(), TEXT("Only range-bound keys or values should be type-erased / lowered"));
 
-			FParametricTypeId PairTypename = GUE.Names.Resolve(Members.Pair.InnermostSchema.Get().AsStruct()).Name.AsParametric();
+			FParametricTypeId PairTypename = GUE.Names.Resolve(Members.Pair.InnermostId.Get().AsStruct()).Name.AsParametric();
 			TConstArrayView<FType> Params = GUE.Names.Resolve(PairTypename).GetParameters();
 			FType Type = { GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.Map, Params)) };
 			FDualStructId Dual{GUE.Names.IndexStruct(Type)};
@@ -2727,12 +2727,12 @@ static FMapBindings GMaps;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-// @pre Binding.InnermostSchema isn't lowered
+// @pre Binding.InnermostId isn't lowered
 static FMemberSpec ToSpec(FMemberBinding Binding)
 {
 	FMemberSpec Out = Binding.InnermostType.IsLeaf() 
-		? FMemberSpec(ToLeafType(Binding.InnermostType.AsLeaf()), ToOptionalEnum(Binding.InnermostSchema))
-		: FMemberSpec(Binding.InnermostSchema.Get().AsStructDeclId());
+		? FMemberSpec(ToLeafType(Binding.InnermostType.AsLeaf()), ToOptionalEnum(Binding.InnermostId))
+		: FMemberSpec(Binding.InnermostId.Get().AsStructDeclId());
 
 	for (FRangeBinding RangeBinding : Binding.RangeBindings)
 	{
@@ -2787,7 +2787,7 @@ public:
 	inline FMemberBinding Bind(FMemberBinding Key, FMemberBinding Value)
 	{
 		FMemberBinding Out(0);
-		Out.InnermostSchema = FInnerId(BindImpl(FPair{Key, Value}));
+		Out.InnermostId = FInnerId(BindImpl(FPair{Key, Value}));
 		Out.InnermostType = DefaultStructBindType;
 		return Out;
 	}
@@ -3140,7 +3140,7 @@ private:
 
 		FMemberBinding Out(Property->GetOffset_ForInternal());
 		Out.InnermostType = Inner.InnermostType;
-		Out.InnermostSchema = Inner.InnermostSchema;
+		Out.InnermostId = Inner.InnermostId;
 		Out.RangeBindings = AllocateRangeBindings(RangeBinding, Inner.RangeBindings);
 		return Out;
 	}
@@ -3148,7 +3148,7 @@ private:
 	inline FMemberBinding BindAsStruct(FProperty* Property, FBindId Id)
 	{
 		FMemberBinding Out(Property->GetOffset_ForInternal());
-		Out.InnermostSchema = FInnerId(Id);
+		Out.InnermostId = FInnerId(Id);
 		Out.InnermostType = DefaultStructBindType;
 		return Out;
 	}
@@ -3178,7 +3178,7 @@ private:
 	inline FMemberBinding BindEnum(FEnumProperty* Property)
 	{
 		FMemberBinding Out(Property->GetOffset_ForInternal());
-		Out.InnermostSchema = FInnerId(GUE.Names.IndexEnum(IndexType(Property->GetEnum())));
+		Out.InnermostId = FInnerId(GUE.Names.IndexEnum(IndexType(Property->GetEnum())));
 		FUnpackedLeafType Leaf = {ELeafType::Enum, WidthOf(Property->GetElementSize())};
 		Out.InnermostType = FMemberBindType(Leaf);
 		return Out;
@@ -3201,7 +3201,7 @@ private:
 		bool bIntS = HasAny<CASTCLASS_FInt8Property | CASTCLASS_FInt16Property | CASTCLASS_FIntProperty | CASTCLASS_FInt64Property>(Flags);
 		if (HasAny<CASTCLASS_FByteProperty>(Flags))
 		{
-			FLeafBindType Leaf = BindByte(static_cast<FByteProperty*>(Property), /* out enum */ Out.InnermostSchema);
+			FLeafBindType Leaf = BindByte(static_cast<FByteProperty*>(Property), /* out enum */ Out.InnermostId);
 			Out.InnermostType = FMemberBindType(Leaf);
 		}
 		else
@@ -3223,7 +3223,7 @@ private:
 		FMemberBinding Key = BindSingleProperty(Property->KeyProp);
 		FMemberBinding Value = BindSingleProperty(Property->ValueProp);
 		FMemberBinding Pair = GPairs.Bind(Key, Value);
-		FBindId PairId = Pair.InnermostSchema.Get().AsStructBindId();
+		FBindId PairId = Pair.InnermostId.Get().AsStructBindId();
 
 		bool bFreezable = EnumHasAnyFlags(Property->MapFlags, EMapPropertyFlags::UsesMemoryImageAllocator);
 		return bFreezable	? BindAsRange(Property, GMaps.BindFreezable(Property, PairId, {Key, Value, Pair}), Pair)
@@ -3378,7 +3378,7 @@ private:
 			GUE.Schemas.BindStruct(StaticArrayId, ElemBindings, Spec);
 			
 			Out.InnermostType = DefaultStructBindType;
-			Out.InnermostSchema = FInnerId(StaticArrayId);
+			Out.InnermostId = FInnerId(StaticArrayId);
 			Out.RangeBindings = {};
 		}
 	
@@ -3394,7 +3394,7 @@ void FPropertyBinder::BindSuper(FDeclId SuperId)
 
 	FMemberBinding Member;
 	Member.InnermostType = SuperStructBindType;
-	Member.InnermostSchema = FInnerId(SuperId);
+	Member.InnermostId = FInnerId(SuperId);
 	Members.Emplace(Member);
 }
 

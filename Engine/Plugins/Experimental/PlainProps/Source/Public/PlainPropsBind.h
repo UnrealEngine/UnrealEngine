@@ -212,7 +212,7 @@ struct FRangeMemberBinding
 	const FMemberBindType*	InnerTypes;
 	const FRangeBinding*	RangeBindings;
 	uint16					NumRanges; // At least 1, >1 for nested ranges
-	FOptionalInnerId		InnermostSchema;
+	FOptionalInnerId		InnermostId;
 	SIZE_T					Offset;
 };
 
@@ -616,10 +616,10 @@ struct FMemberBinding
 
 	uint64							Offset;
 	FMemberBindType					InnermostType;		// Always Leaf or Struct
-	FOptionalInnerId				InnermostSchema;	// Enum or struct schema
+	FOptionalInnerId				InnermostId;		// Enum or struct bind id
 	TConstArrayView<FRangeBinding>	RangeBindings;		// Non-empty -> Range
 
-	// @pre InnermostSchema isn't type-erased / lowered
+	// @pre InnermostId isn't type-erased / lowered
 	PLAINPROPS_API FBothType		IndexParameterName(FIdIndexerBase& Ids) const;
 };
 
@@ -1126,7 +1126,7 @@ template<LeafType Type, class Runtime>
 FMemberBinding BindMember(uint64 Offset, FMemberSpec& OutSpec)
 {
 	FMemberBinding Out(Offset);
-	Out.InnermostType = BindInnermostType<Type, typename Runtime::Ids>(Out.InnermostSchema, OutSpec);
+	Out.InnermostType = BindInnermostType<Type, typename Runtime::Ids>(Out.InnermostId, OutSpec);
 	return Out;
 }
 
@@ -1140,7 +1140,7 @@ FMemberBinding BindMember(uint64 Offset, FMemberSpec& OutSpec)
 	if constexpr (!std::is_void_v<CustomBinding>)
 	{
 		FBothStructId Both = BindCustomStructOnce<Type, CustomBinding, Runtime>();
-		Out.InnermostType = BindInnerStruct(Out.InnermostSchema, OutSpec, Both);
+		Out.InnermostType = BindInnerStruct(Out.InnermostId, OutSpec, Both);
 	}
 	else
 	{
@@ -1151,7 +1151,7 @@ FMemberBinding BindMember(uint64 Offset, FMemberSpec& OutSpec)
 			using InnermostType = typename TInnermostType<RangeBinding, NumRangeBindings>::Type;
 
 			Out.RangeBindings = GetRangeBindings<RangeBinding, Ids, NumRangeBindings>();
-			Out.InnermostType = BindInnermostType<InnermostType, Ids>(Out.InnermostSchema, OutSpec);
+			Out.InnermostType = BindInnermostType<InnermostType, Ids>(Out.InnermostId, OutSpec);
 			
 			for (FRangeBinding Range : ReverseIterate(Out.RangeBindings))
 			{
@@ -1161,7 +1161,7 @@ FMemberBinding BindMember(uint64 Offset, FMemberSpec& OutSpec)
 		else
 		{
 			FBothStructId Both = GetStructBothId<typename Runtime::Ids, Type>();
-			Out.InnermostType = BindInnerStruct(Out.InnermostSchema, OutSpec, Both);
+			Out.InnermostType = BindInnerStruct(Out.InnermostId, OutSpec, Both);
 		}
 	}
 	

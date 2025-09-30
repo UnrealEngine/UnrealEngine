@@ -37,10 +37,10 @@ protected: // for unit tests
 
 	uint64						GrabMemberOffset();
 	FMemberBindTypeRange		GrabInnerTypes();
-	FInnerId					GrabInnerSchema();
+	FInnerId					GrabInnerId();
 	FBindId						GrabStructSchema(FStructType Type);
 	FOptionalInnerId			GrabRangeSchema(FMemberType InnermostType);
-	FEnumId						GrabEnumSchema()		{ return GrabInnerSchema().AsEnum(); }
+	FEnumId						GrabEnumSchema()		{ return GrabInnerId().AsEnum(); }
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

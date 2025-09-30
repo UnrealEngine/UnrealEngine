@@ -271,68 +271,68 @@ struct FMemberLoadBinder : FMemberBinderBase
 {
 	FMemberLoadBinder(FSchemaBinding& In)
 	: FMemberBinderBase(In)
-	, InnerSchemaIt(const_cast<FStructSchemaId*>(FSchemaLoadPlan(In).GetInnerSchemas().GetData()))
+	, InnerIdIt(const_cast<FStructSchemaId*>(FSchemaLoadPlan(In).GetInnerSchemas().GetData()))
 	{}
 	
 	~FMemberLoadBinder()
 	{
-		check(Align(InnerSchemaIt, alignof(FRangeBinding)) == (const void*)Schema.GetRangeBindings() || Schema.NumInnerRanges == 0);
+		check(Align(InnerIdIt, alignof(FRangeBinding)) == (const void*)Schema.GetRangeBindings() || Schema.NumInnerRanges == 0);
 	}
 
-	void AddInnerSchema(FStructSchemaId InnermostSchema)
+	void AddInnerId(FStructSchemaId InnermostId)
 	{
-		*InnerSchemaIt++ = InnermostSchema;
+		*InnerIdIt++ = InnermostId;
 	}
 
-	FStructSchemaId* InnerSchemaIt;
+	FStructSchemaId* InnerIdIt;
 };
 
 
-static void CopyMemberBinding(FLeafMemberBinding Binding, /* in-out */ const FSchemaId*& InnerSchemaIt, FMemberLoadBinder& Out)
+static void CopyMemberBinding(FLeafMemberBinding Binding, /* in-out */ const FSchemaId*& InnerIdIt, FMemberLoadBinder& Out)
 {
-	InnerSchemaIt += (Binding.Leaf.Type == ELeafBindType::Enum); // Skip enum schema
+	InnerIdIt += (Binding.Leaf.Type == ELeafBindType::Enum); // Skip enum schema
 	Out.AddMember(Binding.Leaf.Pack(), static_cast<uint32>(Binding.Offset));
 }
 
 // TODO: Make all below free functions FLoadPlanner member functions and make LoadIds a member variable
 
 template<class LoadIdBinder>
-void CopyMemberBinding(FStructMemberBinding Binding, /* in-out */ const FSchemaId*& InnerSchemaIt, LoadIdBinder& LoadIds, FMemberLoadBinder& Out)
+void CopyMemberBinding(FStructMemberBinding Binding, /* in-out */ const FSchemaId*& InnerIdIt, LoadIdBinder& LoadIds, FMemberLoadBinder& Out)
 {
 	check(!Binding.Type.IsSuper);
 	check(!Binding.Type.IsDynamic); // TODO: Build out dynamic struct support
-	FStructSchemaId LoadId = LoadIds.BindLoadId(static_cast<FStructSchemaId>(*InnerSchemaIt), Binding.Id);
+	FStructSchemaId LoadId = LoadIds.BindLoadId(static_cast<FStructSchemaId>(*InnerIdIt), Binding.Id);
 	Out.AddMember(FMemberBindType(Binding.Type), static_cast<uint32>(Binding.Offset));
-	Out.AddInnerSchema(LoadId);
-	++InnerSchemaIt;
+	Out.AddInnerId(LoadId);
+	++InnerIdIt;
 }
 
 template<class LoadIdBinder>
-void CopyMemberBinding(FRangeMemberBinding Binding, /* in-out */ const FSchemaId*& InnerSchemaIt, LoadIdBinder& LoadIds, FMemberLoadBinder& Out)
+void CopyMemberBinding(FRangeMemberBinding Binding, /* in-out */ const FSchemaId*& InnerIdIt, LoadIdBinder& LoadIds, FMemberLoadBinder& Out)
 {
 	FMemberBindType InnermostType = Binding.InnerTypes[Binding.NumRanges - 1];
 	Out.AddRange(MakeArrayView(Binding.RangeBindings, Binding.NumRanges), InnermostType, static_cast<uint32>(Binding.Offset));
 	if (InnermostType.IsStruct())
 	{
-		FStructSchemaId ReadId = static_cast<FStructSchemaId>(*InnerSchemaIt);
-		FStructSchemaId LoadId = LoadIds.BindLoadId(ReadId, Binding.InnermostSchema.Get().AsStructBindId());
-		Out.AddInnerSchema(LoadId);
-		++InnerSchemaIt;
+		FStructSchemaId ReadId = static_cast<FStructSchemaId>(*InnerIdIt);
+		FStructSchemaId LoadId = LoadIds.BindLoadId(ReadId, Binding.InnermostId.Get().AsStructBindId());
+		Out.AddInnerId(LoadId);
+		++InnerIdIt;
 	}
 	else
 	{
-		InnerSchemaIt += (InnermostType.AsLeaf().Bind.Type == ELeafBindType::Enum); // Skip enum schema
+		InnerIdIt += (InnermostType.AsLeaf().Bind.Type == ELeafBindType::Enum); // Skip enum schema
 	}
 }
 
 template<class LoadIdBinder>
-void CopyMemberBinding(/* in-out */ FMemberVisitor& BindIt, /* in-out */ const FSchemaId*& InnerSchemaIt, LoadIdBinder& LoadIds, FMemberLoadBinder& Out)
+void CopyMemberBinding(/* in-out */ FMemberVisitor& BindIt, /* in-out */ const FSchemaId*& InnerIdIt, LoadIdBinder& LoadIds, FMemberLoadBinder& Out)
 {
 	switch (BindIt.PeekKind())
 	{
-		case EMemberKind::Leaf:		CopyMemberBinding(BindIt.GrabLeaf(), InnerSchemaIt, Out);				break;
-		case EMemberKind::Range:	CopyMemberBinding(BindIt.GrabRange(), InnerSchemaIt, LoadIds, Out);		break;
-		case EMemberKind::Struct:	CopyMemberBinding(BindIt.GrabStruct(), InnerSchemaIt, LoadIds, Out);	break;
+		case EMemberKind::Leaf:		CopyMemberBinding(BindIt.GrabLeaf(), InnerIdIt, Out);				break;
+		case EMemberKind::Range:	CopyMemberBinding(BindIt.GrabRange(), InnerIdIt, LoadIds, Out);		break;
+		case EMemberKind::Struct:	CopyMemberBinding(BindIt.GrabStruct(), InnerIdIt, LoadIds, Out);	break;
 		default:					check(false);															break;
 	}
 }
@@ -356,7 +356,7 @@ static void CreateSubsetBindingWithoutEnumIds(const FStructSchema& From, const F
 	// Copy subset of member bindings...
 	FMemberVisitor ToIt(To);
 	FMemberLoadBinder Footer(*Schema);
-	const FSchemaId* InnerSchemaIt = From.GetInnerSchemas() + bSkipSuperSchema;
+	const FSchemaId* InnerIdIt = From.GetInnerSchemas() + bSkipSuperSchema;
 
 	// ...first the unnamed super member...
 	if (From.Inheritance != ESuper::No)
@@ -370,7 +370,7 @@ static void CreateSubsetBindingWithoutEnumIds(const FStructSchema& From, const F
 		
 			if (!FromType.IsDynamic)
 			{
-				FStructSchemaId ReadId = static_cast<FStructSchemaId>(*InnerSchemaIt);
+				FStructSchemaId ReadId = static_cast<FStructSchemaId>(*InnerIdIt);
 				FStructSchemaId LoadId;
 				if (From.Inheritance == ESuper::Reused)
 				{
@@ -383,8 +383,8 @@ static void CreateSubsetBindingWithoutEnumIds(const FStructSchema& From, const F
 					// i.e. when reading a base of the declared super, needs UsedBindId.
 					LoadId = ReadId;
 				}
-				Footer.AddInnerSchema(LoadId);
-				++InnerSchemaIt;
+				Footer.AddInnerId(LoadId);
+				++InnerIdIt;
 			}
 		}
 	}
@@ -399,9 +399,9 @@ static void CreateSubsetBindingWithoutEnumIds(const FStructSchema& From, const F
 			check(ToNameIt != ToNames.end());
 		}
 		
-		CopyMemberBinding(/* in-out */ ToIt, /* in-out */ InnerSchemaIt, /* in-out */ LoadIds,  /* out */ Footer);	
+		CopyMemberBinding(/* in-out */ ToIt, /* in-out */ InnerIdIt, /* in-out */ LoadIds,  /* out */ Footer);	
 	}
-	check(InnerSchemaIt == From.GetInnerSchemas() + From.NumInnerSchemas);
+	check(InnerIdIt == From.GetInnerSchemas() + From.NumInnerSchemas);
 }
 
 // @pre No enum members
@@ -701,12 +701,12 @@ private:
 				FMemberType Type = NamedTypes[NameIdx];
 				FMemberType InnermostType = Type.IsRange() ? GrabInnerRangeTypes(RangeTypes, /* in-out */ RangeTypeIdx).Last() : Type;
 				++NameIdx;
-				InnerSchemaIt += IsStructOrEnum(InnermostType);
+				InnerIdIt += IsStructOrEnum(InnermostType);
 				
 				if (Name == InName)
 				{
 					check(InnermostType.IsStruct());
-					return static_cast<FStructSchemaId>(InnerSchemaIt[-1]);
+					return static_cast<FStructSchemaId>(InnerIdIt[-1]);
 				}
 			}
 		}
@@ -718,13 +718,13 @@ private:
 		
 		int32								NameIdx = 0;
 		int32								RangeTypeIdx = 0;
-		const FSchemaId*					InnerSchemaIt;
+		const FSchemaId*					InnerIdIt;
 
 		FInnerStructSchemaIterator(const FStructSchema& Schema, bool bSkipSuper)
 		: NamedTypes(FStructSchema::GetMemberTypes(Schema.Footer) + bSkipSuper)
 		, Names(Schema.GetMemberNames())
 		, RangeTypes(Schema.GetRangeTypes())
-		, InnerSchemaIt(Schema.GetInnerSchemas() + /* super schema */ (bSkipSuper && !Schema.GetMemberTypes()[0].AsStruct().IsDynamic))
+		, InnerIdIt(Schema.GetInnerSchemas() + /* super schema */ (bSkipSuper && !Schema.GetMemberTypes()[0].AsStruct().IsDynamic))
 		{}
 	};
 
@@ -1345,18 +1345,18 @@ void FSchemaLoadHandle::GetInnerLoadIds(TArrayView<FOptionalSchemaId> Out) const
 	}
 	else
 	{
-		const FSchemaId* InnerSchemaIt = ReadSchema.GetInnerSchemas();
+		const FSchemaId* InnerIdIt = ReadSchema.GetInnerSchemas();
 		for (FMemberType Member : MemberTypes)
 		{
 			FMemberType Innermost = Member.IsRange() ? GrabInnerRangeTypes(RangeTypes, /* in-out */ RangeTypeIdx).Last() : Member;
 			if (Innermost.IsStruct())
 			{
-				*OutIt++ = *InnerSchemaIt++;
+				*OutIt++ = *InnerIdIt++;
 			}
 			else
 			{
 				*OutIt++ = NoId;
-				InnerSchemaIt += Innermost.AsLeaf().Type == ELeafType::Enum;
+				InnerIdIt += Innermost.AsLeaf().Type == ELeafType::Enum;
 			}
 		}
 	}

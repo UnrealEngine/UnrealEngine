@@ -47,7 +47,7 @@ bool DiffMember(FRangeMemberBinding Member, const void* OwnerA, const void* Owne
 		const IItemRangeBinding& ItemBinding = Binding.AsItemBinding();
 		if (InnerKind == EMemberKind::Struct)
 		{
-			bDiff = DiffItemRange(A, B, ItemBinding, Ctx, Member.InnermostSchema.Get().AsStructBindId());
+			bDiff = DiffItemRange(A, B, ItemBinding, Ctx, Member.InnermostId.Get().AsStructBindId());
 		}
 		else if (InnerKind == EMemberKind::Leaf)
 		{
