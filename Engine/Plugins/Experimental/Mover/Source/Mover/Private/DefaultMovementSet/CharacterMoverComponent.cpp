@@ -16,6 +16,14 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterMoverComponent)
 
+#if !UE_BUILD_SHIPPING
+FAutoConsoleVariable CVarLogSimProxyMontageReplication(
+	TEXT("mover.debug.LogSimProxyMontageReplication"),
+	false,
+	TEXT("Whether to log detailed information about montage replication on a sim proxy using the Character-focused MoverComponent. 0: Disable, 1: Enable"),
+	ECVF_Cheat);
+#endif	// !UE_BUILD_SHIPPING
+
 UCharacterMoverComponent::UCharacterMoverComponent()
 {
 	// Default movement modes
@@ -267,6 +275,11 @@ void UCharacterMoverComponent::UpdateSyncedMontageState(const FMoverTimeStep& Ti
 
 			if (bShouldStopSyncedMontage)
 			{
+				#if !UE_BUILD_SHIPPING
+				UE_CLOG(CVarLogSimProxyMontageReplication->GetBool(), LogMover, Log, TEXT("Mover SP montage repl (SimF %i SimT: %.3f): STOP %s"),
+					TimeStep.ServerFrame, TimeStep.BaseSimTimeMs, *SyncedMontageState.Montage->GetName());
+				#endif // !UE_BUILD_SHIPPING
+
 				if (MeshAnimInstance)
 				{
 					MeshAnimInstance->Montage_Stop(SyncedMontageState.Montage->GetDefaultBlendOutTime(), SyncedMontageState.Montage);
@@ -277,8 +290,13 @@ void UCharacterMoverComponent::UpdateSyncedMontageState(const FMoverTimeStep& Ti
 
 			if (bShouldStartNewMontage && NewMontageState.Montage && MeshAnimInstance)
 			{
-				const float StartPosition = NewMontageState.StartingMontagePosition + (FMath::Max(0.0f, (TimeStep.BaseSimTimeMs - MontageStateProvider->StartSimTimeMs) * 0.001f) * NewMontageState.PlayRate);
+				const float StartPosition = NewMontageState.CurrentPosition;
 				const float PlaySeconds = MeshAnimInstance->Montage_Play(NewMontageState.Montage, NewMontageState.PlayRate, EMontagePlayReturnType::MontageLength, StartPosition);
+
+				#if !UE_BUILD_SHIPPING
+				UE_CLOG(CVarLogSimProxyMontageReplication->GetBool(), LogMover, Log, TEXT("Mover SP montage repl (SimF %i SimT: %.3f): PLAY %s (StartPos: %.3f  Rate: %.3f  PlaySecs: %.3f)"),
+					TimeStep.ServerFrame, TimeStep.BaseSimTimeMs, *NewMontageState.Montage->GetName(), StartPosition, NewMontageState.PlayRate, PlaySeconds);
+				#endif // !UE_BUILD_SHIPPING
 
 				if (PlaySeconds > 0.0f)
 				{
