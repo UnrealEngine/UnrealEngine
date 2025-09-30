@@ -51,31 +51,17 @@ namespace AudioWidgets
 
 	FAudioLoudnessMeter::FAudioLoudnessMeter(const FAudioLoudnessMeterParams& Params)
 	{
-		LoudnessMeterWidgetView.AddNumericValue(
-			{
-				.Name = GET_MEMBER_NAME_CHECKED(FLKFSResults, GatedLoudness),
-				.DisplayName = LOCTEXT("IntegratedLoudnessDisplayName", "Integrated"),
-				.Value = TAttribute<TOptional<float>>::CreateLambda([this]() { return (LatestLoudnessResults.IsSet()) ? TOptional<float>(LatestLoudnessResults->GatedLoudness) : NullOpt; })
-			});
-
-		LoudnessMeterWidgetView.AddMeterValue(
-			{
-				.Name = GET_MEMBER_NAME_CHECKED(FLKFSResults, ShortTermLoudness),
-				.DisplayName = LOCTEXT("ShortTermLoudnessDisplayName", "Short Term"),
-				.Value = TAttribute<TOptional<float>>::CreateLambda([this]() { return (LatestLoudnessResults.IsSet()) ? TOptional<float>(LatestLoudnessResults->ShortTermLoudness) : NullOpt; })
-			});
-		LoudnessMeterWidgetView.AddMeterValue(
-			{
-				.Name = GET_MEMBER_NAME_CHECKED(FLKFSResults, Loudness),
-				.DisplayName = LOCTEXT("MomentaryLoudnessDisplayName", "Momentary"),
-				.Value = TAttribute<TOptional<float>>::CreateLambda([this]() { return (LatestLoudnessResults.IsSet()) ? TOptional<float>(LatestLoudnessResults->Loudness) : NullOpt; })
-			});
-
 		Init(Params.NumChannels, Params.AudioDeviceId, Params.ExternalAudioBus);
 	}
 
 	FAudioLoudnessMeter::~FAudioLoudnessMeter()
 	{
+		if (WidgetRefreshTicker.IsValid())
+		{
+			FTSTicker::RemoveTicker(WidgetRefreshTicker);
+			WidgetRefreshTicker.Reset();
+		}
+
 		Teardown();
 	}
 
@@ -177,6 +163,31 @@ namespace AudioWidgets
 			.bIsVisible = true
 		};
 
+		FLoudnessMeterWidgetView::FLoudnessMetric LoudnessMetrics[] =
+		{
+			{
+				.Name = GET_MEMBER_NAME_CHECKED(FLoudnessMeterRackUnitSettings, IntegratedLoudness),
+				.DisplayName = LOCTEXT("IntegratedLoudnessDisplayName", "Integrated"),
+				.Value = TAttribute<TOptional<float>>::CreateSPLambda(this, [this]() { return (LatestLoudnessResults.IsSet()) ? TOptional<float>(LatestLoudnessResults->GatedLoudness) : NullOpt; }),
+				.bShowValue = true,
+				.bShowMeter = false,
+			},
+			{
+				.Name = GET_MEMBER_NAME_CHECKED(FLoudnessMeterRackUnitSettings, ShortTermLoudness),
+				.DisplayName = LOCTEXT("ShortTermLoudnessDisplayName", "Short Term"),
+				.Value = TAttribute<TOptional<float>>::CreateSPLambda(this, [this]() { return (LatestLoudnessResults.IsSet()) ? TOptional<float>(LatestLoudnessResults->ShortTermLoudness) : NullOpt; }),
+				.bShowValue = false,
+				.bShowMeter = true,
+			},
+			{
+				.Name = GET_MEMBER_NAME_CHECKED(FLoudnessMeterRackUnitSettings, MomentaryLoudness),
+				.DisplayName = LOCTEXT("MomentaryLoudnessDisplayName", "Momentary"),
+				.Value = TAttribute<TOptional<float>>::CreateSPLambda(this, [this]() { return (LatestLoudnessResults.IsSet()) ? TOptional<float>(LatestLoudnessResults->Loudness) : NullOpt; }),
+				.bShowValue = false,
+				.bShowMeter = true,
+			}
+		};
+
 		if (Params.EditorSettingsClass != nullptr)
 		{
 			// If we have been given a valid editor settings class, bind analyzer options to the settings:
@@ -191,10 +202,53 @@ namespace AudioWidgets
 						LoudnessMeterSettings.bDisplayAnalysisTimer = !LoudnessMeterSettings.bDisplayAnalysisTimer;
 						SettingsHelper.SaveConfig();
 					});
+
+				for (FLoudnessMeterWidgetView::FLoudnessMetric& LoudnessMetric : LoudnessMetrics)
+				{
+					if (const FProperty* DisplayOptionsProperty = FLoudnessMeterRackUnitSettings::StaticStruct()->FindPropertyByName(LoudnessMetric.Name))
+					{
+						LoudnessMetric.bShowValue.BindLambda([=]()
+							{
+								const FLoudnessMetricDisplayOptions* DisplayOptions = DisplayOptionsProperty->ContainerPtrToValuePtr<FLoudnessMetricDisplayOptions>(&SettingsHelper.GetRackUnitSettings());
+								return DisplayOptions->bShowValue;
+							});
+
+						LoudnessMetric.bShowMeter.BindLambda([=]()
+							{
+								const FLoudnessMetricDisplayOptions* DisplayOptions = DisplayOptionsProperty->ContainerPtrToValuePtr<FLoudnessMetricDisplayOptions>(&SettingsHelper.GetRackUnitSettings());
+								return DisplayOptions->bShowMeter;
+							});
+
+						LoudnessMetric.OnShowValueToggleRequested.BindLambda([=]()
+							{
+								FLoudnessMetricDisplayOptions* DisplayOptions = DisplayOptionsProperty->ContainerPtrToValuePtr<FLoudnessMetricDisplayOptions>(&SettingsHelper.GetRackUnitSettings());
+								DisplayOptions->bShowValue = !DisplayOptions->bShowValue;
+								SettingsHelper.SaveConfig();
+							});
+
+						LoudnessMetric.OnShowMeterToggleRequested.BindLambda([=]()
+							{
+								FLoudnessMetricDisplayOptions* DisplayOptions = DisplayOptionsProperty->ContainerPtrToValuePtr<FLoudnessMetricDisplayOptions>(&SettingsHelper.GetRackUnitSettings());
+								DisplayOptions->bShowMeter = !DisplayOptions->bShowMeter;
+								SettingsHelper.SaveConfig();
+							});
+					}
+				}
+
+				// We just poll for visible loudness metrics:
+				WidgetRefreshTicker = FTSTicker::GetCoreTicker().AddTicker(TEXT("FAudioLoudnessMeter::WidgetRefreshTicker"), 0.0f, [this](float DeltaTime)
+					{
+						LoudnessMeterWidgetView.RefreshVisibleLoudnessMetrics();
+						return true;
+					});
 			}
 		}
 
 		LoudnessMeterWidgetView.InitTimerPanel(TimerPanelParams);
+		for (const FLoudnessMeterWidgetView::FLoudnessMetric& LoudnessMetric : LoudnessMetrics)
+		{
+			LoudnessMeterWidgetView.AddLoudnessMetric(LoudnessMetric);
+		}
 	}
 
 	void FAudioLoudnessMeter::OnLoudnessOutput(ULKFSAnalyzer* InLKFSAnalyzer, const FLKFSResults& InLoudnessResults)

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "AudioAnalyzerRack.h"
+#include "Containers/Ticker.h"
 #include "LKFS.h"
 #include "LoudnessMeterWidgetView.h"
 
@@ -66,6 +67,8 @@ namespace AudioWidgets
 		TOptional<FLKFSResults> LatestLoudnessResults;
 
 		Audio::FDeviceId AudioDeviceId = INDEX_NONE;
+
+		FTSTicker::FDelegateHandle WidgetRefreshTicker;
 
 		/** The audio bus used for analysis. */
 		TStrongObjectPtr<UAudioBus> AudioBus;

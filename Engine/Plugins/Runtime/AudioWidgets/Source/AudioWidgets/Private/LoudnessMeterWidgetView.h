@@ -20,6 +20,10 @@ namespace AudioWidgets
 			FName Name;
 			FText DisplayName;
 			TAttribute<TOptional<float>> Value;
+			TAttribute<bool> bShowValue = false;
+			TAttribute<bool> bShowMeter = false;
+			FSimpleDelegate OnShowValueToggleRequested;
+			FSimpleDelegate OnShowMeterToggleRequested;
 		};
 
 		struct FTimerPanelParams
@@ -37,16 +41,14 @@ namespace AudioWidgets
 
 		TSharedRef<SWidget> MakeWidget() const;
 
-		void AddNumericValue(const FLoudnessMetric& LoudnessMetric);
-		void RemoveNumericValue(FName LoudnessMetricName);
-
-		void AddMeterValue(const FLoudnessMetric& LoudnessMetric);
-		void RemoveMeterValue(FName LoudnessMetricName);
+		void AddLoudnessMetric(const FLoudnessMetric& LoudnessMetric);
+		void RefreshVisibleLoudnessMetrics();
 
 	private:
 		using FLoudnessMetricRef = TSharedRef<const FLoudnessMetric>;
 		using FLoudnessMetricRefArray = UE::Slate::Containers::TObservableArray<FLoudnessMetricRef>;
 
+		TSharedRef<FLoudnessMetricRefArray> LoudnessMetrics;
 		TSharedRef<FLoudnessMetricRefArray> NumericValues;
 		TSharedRef<FLoudnessMetricRefArray> MeterValues;
 		FTimerPanelParams TimerPanelParams;
