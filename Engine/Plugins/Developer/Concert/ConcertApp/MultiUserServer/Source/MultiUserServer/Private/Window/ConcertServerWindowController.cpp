@@ -17,7 +17,7 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/ConfigCacheIni.h"
-
+#include "Misc/CoreDelegates.h"
 
 #define LOCTEXT_NAMESPACE "UnrealMultiUserUI.FConcertServerWindowController"
 
@@ -32,11 +32,13 @@ namespace UE::MultiUserServer
 	{
 		ConcertComponents.Add(SessionBrowserController);
 		ConcertComponents.Add(ClientsController);
+
+		FCoreDelegates::OnPreExit.AddRaw(this, &FConcertServerWindowController::SaveTabManagerLayout);
 	}
 
 	FConcertServerWindowController::~FConcertServerWindowController()
 	{
-		FGlobalTabmanager::Get()->SaveAllVisualState();
+		FCoreDelegates::OnPreExit.RemoveAll(this);
 		UnregisterFromSessionDestructionEvents();
 	}
 
@@ -181,6 +183,11 @@ namespace UE::MultiUserServer
 			FLayoutSaveRestore::SaveToConfig(MultiUserServerLayoutIni, PersistentLayout.ToSharedRef());
 		    GConfig->Flush(false, MultiUserServerLayoutIni);
 		}
+	}
+
+	void FConcertServerWindowController::SaveTabManagerLayout()
+	{
+		FGlobalTabmanager::Get()->SaveAllVisualState();
 	}
 }
 
