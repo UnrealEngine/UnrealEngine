@@ -1657,6 +1657,18 @@ void FRigVMClient::HandleGraphModifiedEvent(ERigVMGraphNotifType InNotifType, UR
 			}
 			break;	
 		}
+		case ERigVMGraphNotifType::LocalVariableAdded:
+		case ERigVMGraphNotifType::LocalVariableRemoved:
+		case ERigVMGraphNotifType::LocalVariableDefaultValueChanged:
+		case ERigVMGraphNotifType::LocalVariableRenamed:
+		case ERigVMGraphNotifType::LocalVariableTypeChanged:
+		{
+			if(URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(InSubject))
+			{
+				DirtyGraphFunctionCompilationData(LibraryNode);
+			}
+			break;
+		}
 		case ERigVMGraphNotifType::VariableAdded: // A variable has been added (Subject == URigVMVariableNode)
 		case ERigVMGraphNotifType::VariableRemoved: // A variable has been removed (Subject == URigVMVariableNode)
 		case ERigVMGraphNotifType::VariableRenamed: // A variable has been renamed (Subject == URigVMVariableNode)

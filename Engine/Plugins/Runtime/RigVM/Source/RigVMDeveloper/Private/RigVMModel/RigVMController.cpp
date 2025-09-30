@@ -15752,6 +15752,11 @@ FRigVMGraphVariableDescription URigVMController::AddLocalVariable(const FName& I
 	if (!bSuspendNotifications)
 	{
 		(void)Graph->MarkPackageDirty();
+
+		if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Graph->GetOuter()))
+		{
+			Notify(ERigVMGraphNotifType::LocalVariableAdded, LibraryNode);
+		}
 	}
 
 	if (bPrintPythonCommand)
@@ -15907,6 +15912,10 @@ bool URigVMController::RemoveLocalVariable(const FName& InVariableName, bool bSe
 		if (!bSuspendNotifications)
 		{
 			(void)Graph->MarkPackageDirty();
+			if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Graph->GetOuter()))
+			{
+				Notify(ERigVMGraphNotifType::LocalVariableRemoved, LibraryNode);
+			}
 		}
 
 		if (bSetupUndoRedo)
@@ -16005,12 +16014,16 @@ bool URigVMController::RenameLocalVariable(const FName& InVariableName, const FN
 		}
 	}
 
-	for (URigVMNode* RenamedNode : RenamedNodes)
+	if (!bSuspendNotifications)
 	{
-		Notify(ERigVMGraphNotifType::VariableRenamed, RenamedNode);
-		if (!bSuspendNotifications)
+		(void)Graph->MarkPackageDirty();
+		if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Graph->GetOuter()))
 		{
-			(void)Graph->MarkPackageDirty();
+			Notify(ERigVMGraphNotifType::LocalVariableDefaultValueChanged, LibraryNode);
+		}
+		for (URigVMNode* RenamedNode : RenamedNodes)
+		{
+			Notify(ERigVMGraphNotifType::VariableRenamed, RenamedNode);
 		}
 	}
 
@@ -16063,6 +16076,10 @@ bool URigVMController::SetLocalVariableType(const FName& InVariableName, const F
 	if (!bSuspendNotifications)
 	{
 		(void)Graph->MarkPackageDirty();
+		if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Graph->GetOuter()))
+		{
+			Notify(ERigVMGraphNotifType::LocalVariableTypeChanged, LibraryNode);
+		}
 	}
 
 	FRigVMControllerCompileBracketScope CompileScope(this);
@@ -16206,6 +16223,11 @@ bool URigVMController::SetLocalVariableDefaultValue(const FName& InVariableName,
 	if (!bSuspendNotifications)
 	{
 		(void)Graph->MarkPackageDirty();
+
+		if (URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(Graph->GetOuter()))
+		{
+			Notify(ERigVMGraphNotifType::LocalVariableDefaultValueChanged, LibraryNode);
+		}
 	}
 
 	if (bPrintPythonCommand)
