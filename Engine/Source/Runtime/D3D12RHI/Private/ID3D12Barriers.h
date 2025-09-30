@@ -33,6 +33,12 @@ inline FAutoConsoleVariableRef CVarD3D12AllowDiscardResources(
 	TEXT("Whether to call DiscardResources after transient aliasing acquire. This is not needed on some platforms if newly acquired resources are cleared before use."),
 	ECVF_RenderThreadSafe);
 
+inline int32 GD3D12DisableDiscardOfDepthResources = 0;
+inline FAutoConsoleVariableRef CVarDisableDiscardOfDepthResources(
+	TEXT("d3d12.DisableDiscardOfDepthResources"),
+	GD3D12DisableDiscardOfDepthResources,
+	TEXT("Whether to skip discarding depth resources after transient aliasing acquire. This is not needed on some platforms if the whole (sub)resource is written before it's read."));
+
 inline int32 GD3D12BatchResourceBarriers = 1;
 inline FAutoConsoleVariableRef CVarD3D12BatchResourceBarriers(
 	TEXT("d3d12.BatchResourceBarriers"),

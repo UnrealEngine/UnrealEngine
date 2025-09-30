@@ -2020,8 +2020,6 @@ void FD3D12EnhancedBarriersBatcher::AddTextureBarrier(
 		LayoutBefore,
 		LayoutAfter))
 	{
-		bDiscard = bDiscard && GD3D12AllowDiscardResources;
-
 		const D3D12_TEXTURE_BARRIER_FLAGS Flags = 
 			bDiscard ?
 				D3D12_TEXTURE_BARRIER_FLAG_DISCARD :
@@ -3151,7 +3149,9 @@ bool FD3D12EnhancedBarriersForContext::AddBarriersForTransitionData(
 
 				const bool bDiscard =
 					LayoutBefore == D3D12_BARRIER_LAYOUT_UNDEFINED
-					&& LayoutAfter != D3D12_BARRIER_LAYOUT_UNDEFINED;
+					&& LayoutAfter != D3D12_BARRIER_LAYOUT_UNDEFINED
+					&& !(GD3D12DisableDiscardOfDepthResources && Resource->IsDepthStencilResource())
+					&& GD3D12AllowDiscardResources;
 
 				Batcher->AddTextureBarrier(
 					Context,
