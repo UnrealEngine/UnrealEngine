@@ -32,7 +32,6 @@ class UPCGEditorModeSettings : public UDeveloperSettings
 public:
 	UPCGEditorModeSettings(const FObjectInitializer& ObjectInitializer)
 		: UDeveloperSettings(ObjectInitializer)
-		, bEnableEditorMode(false) // @todo_pcg: Added to the constructor to avoid false as default. Remove when permanently enabling toolkit.
 	{}
 
 	virtual FName GetContainerName() const override { return FName("Editor"); }
