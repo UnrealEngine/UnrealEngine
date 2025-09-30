@@ -313,7 +313,6 @@ public:
 	 *  The new Read RT will be transitioned to state ERHIAccess::SRVMask
 	 *  The new ReadPrevious RT will stay in state ERHIAccess::SRVMask
 	 * 
-	 * @param InDesiredWriteAccess RHI state of the write RT after the operation (if InDesiredWriteAccess != ERHIAccess::None)
 	 * @param RDGBuilderRecorder recorder to append operations to a single FRDGBuilder, if the the recorder in "recording" mode. In "immediate" mode, a render command will be enqueued immediately
 	 */
 	LANDSCAPE_API void CycleBlendRenderTargets(UE::Landscape::FRDGBuilderRecorder& RDGBuilderRecorder);
