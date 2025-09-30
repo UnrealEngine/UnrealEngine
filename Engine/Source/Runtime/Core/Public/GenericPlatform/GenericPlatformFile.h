@@ -1082,4 +1082,4 @@ inline FFileJournalData::FFileJournalData()
 }
 
 ENUM_CLASS_FLAGS(IPlatformFile::EOpenReadFlags);
-
+ENUM_CLASS_FLAGS(IPlatformFile::EOpenWriteFlags);
