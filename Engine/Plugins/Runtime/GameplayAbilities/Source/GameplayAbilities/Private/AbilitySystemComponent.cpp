@@ -2,7 +2,6 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemLog.h"
-#include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "Engine/Canvas.h"
 #include "DisplayDebugHelpers.h"
@@ -19,6 +18,7 @@
 #include "TimerManager.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "HAL/IConsoleManager.h"
+#include "Iris/IrisConfig.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AbilitySystemComponent)
 
@@ -45,6 +45,8 @@ static FAutoConsoleVariableRef CVarReplicateGameplayAbilitiesToOwnerOnly(TEXT("A
 
 static bool bForceReplicationAlsoUpdatesReplicatedProxyInterface = true;
 static FAutoConsoleVariableRef CVarForceReplicationAlsoUpdatesReplicatedProxyInterface(TEXT("AbilitySystem.Fix.ForceReplicationAlsoUpdatesReplicatedProxyInterface"), bForceReplicationAlsoUpdatesReplicatedProxyInterface, TEXT("Default: True.  When true, Calling ForceReplication() on the AbilitySystemComponent will also call ForceReplication() on the ReplicationProxy to ensure prompt replication of Cues and Tags"));
+
+extern TAutoConsoleVariable<bool> CVarReplicateTagCountContainerWithIris;
 
 UAbilitySystemComponent::UAbilitySystemComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -639,7 +641,7 @@ FOnGivenActiveGameplayEffectRemoved& UAbilitySystemComponent::OnAnyGameplayEffec
 
 void UAbilitySystemComponent::UpdateTagMapSingle_Internal(const FGameplayTag& Tag, const int32 CountDelta, EGameplayTagReplicationState TagRepState)
 {
-	if (UE::Net::ShouldUseIrisReplication())
+	if (UE::Net::ShouldUseIrisReplication() && !CVarReplicateTagCountContainerWithIris.GetValueOnAnyThread())
 	{
 		// Iris replication doesn't work the same so we're falling back to using the Minimal and replicated loose tags until it's fixed.
 		ENetMode NetMode = GetWorld()->GetNetMode();
@@ -675,7 +677,7 @@ void UAbilitySystemComponent::UpdateTagMapSingle_Internal(const FGameplayTag& Ta
 		if (GameplayTagCountContainer.UpdateTagCount(Tag, CountDelta, TagRepState))
 		{
 			OnTagUpdated(Tag, false);
-			if (UE::Net::ShouldUseIrisReplication())
+			if (UE::Net::ShouldUseIrisReplication() && !CVarReplicateTagCountContainerWithIris.GetValueOnAnyThread())
 			{
 				// Iris replication doesn't work the same so we're falling back to using the Minimal and replicated loose tags until it's fixed.
 				ENetMode NetMode = GetWorld()->GetNetMode();
@@ -696,11 +698,16 @@ void UAbilitySystemComponent::UpdateTagMapSingle_Internal(const FGameplayTag& Ta
 			}
 		}
 	}
+	
+	if (UE::Net::ShouldUseIrisReplication() && CVarReplicateTagCountContainerWithIris.GetValueOnAnyThread())
+	{
+		MARK_PROPERTY_DIRTY_FROM_NAME(ThisClass, GameplayTagCountContainer, this);
+	}
 }
 
 void UAbilitySystemComponent::UpdateTagMap_Internal(const FGameplayTagContainer& Container, const int32 CountDelta, EGameplayTagReplicationState TagRepState)
 {
-	if (UE::Net::ShouldUseIrisReplication())
+	if (UE::Net::ShouldUseIrisReplication() && !CVarReplicateTagCountContainerWithIris.GetValueOnAnyThread())
 	{
 		// Iris replication doesn't work the same so we're falling back to using the Minimal and replicated loose tags until it's fixed.
 		ENetMode NetMode = GetWorld()->GetNetMode();
@@ -750,7 +757,7 @@ void UAbilitySystemComponent::UpdateTagMap_Internal(const FGameplayTagContainer&
 			if (GameplayTagCountContainer.UpdateTagCount_DeferredParentRemoval(Tag, CountDelta, DeferredTagChangeDelegates))
 			{
 				RemovedTags.Add(Tag);
-				if (UE::Net::ShouldUseIrisReplication())
+				if (UE::Net::ShouldUseIrisReplication() && !CVarReplicateTagCountContainerWithIris.GetValueOnAnyThread())
 				{
 					// Iris replication doesn't work the same so we're falling back to using the Minimal and replicated loose tags until it's fixed.
 					ENetMode NetMode = GetWorld()->GetNetMode();
@@ -788,6 +795,11 @@ void UAbilitySystemComponent::UpdateTagMap_Internal(const FGameplayTagContainer&
 		{
 			OnTagUpdated(Tag, false);
 		}
+	}
+	
+	if (UE::Net::ShouldUseIrisReplication() && CVarReplicateTagCountContainerWithIris.GetValueOnAnyThread())
+	{
+		MARK_PROPERTY_DIRTY_FROM_NAME(ThisClass, GameplayTagCountContainer, this);
 	}
 }
 
@@ -1171,6 +1183,17 @@ void UAbilitySystemComponent::RemoveActiveGameplayEffect_NoReturn(FActiveGamepla
 }
 
 void UAbilitySystemComponent::RemoveActiveGameplayEffect_AllowClientRemoval(FActiveGameplayEffectHandle Handle, int32 StacksToRemove)
+{
+	ActiveGameplayEffects.RemoveActiveGameplayEffect(Handle, StacksToRemove);
+}
+
+void UAbilitySystemComponent::OnRejectedActiveGameplayEffect(FActiveGameplayEffectHandle Handle, int32 StacksToRemove)
+{
+	constexpr bool bPredictionRejected = true;
+	ActiveGameplayEffects.RemoveActiveGameplayEffect(Handle, StacksToRemove, bPredictionRejected);
+}
+
+void UAbilitySystemComponent::OnCaughtUpActiveGameplayEffect(FActiveGameplayEffectHandle Handle, int32 StacksToRemove)
 {
 	ActiveGameplayEffects.RemoveActiveGameplayEffect(Handle, StacksToRemove);
 }

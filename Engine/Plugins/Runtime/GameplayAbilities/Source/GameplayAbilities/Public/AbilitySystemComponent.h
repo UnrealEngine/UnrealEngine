@@ -21,8 +21,6 @@
 #include "Abilities/GameplayAbilityTargetTypes.h"
 #include "Abilities/GameplayAbility.h"
 #include "AbilitySystemReplicationProxyInterface.h"
-#include "Iris/IrisConfig.h"
-#include "Net/Core/PushModel/PushModel.h"
 #include "AbilitySystemComponent.generated.h"
 
 #define UE_API GAMEPLAYABILITIES_API
@@ -1849,6 +1847,10 @@ protected:
 
 	/** A version of RemoveActiveGameplayEffect that allows us to remove it even when we don't have authority */
 	UE_API void RemoveActiveGameplayEffect_AllowClientRemoval(FActiveGameplayEffectHandle Handle, int32 StacksToRemove = -1);
+
+	UE_API void OnCaughtUpActiveGameplayEffect(FActiveGameplayEffectHandle Handle, int32 StacksToRemove = -1);
+
+	UE_API void OnRejectedActiveGameplayEffect(FActiveGameplayEffectHandle Handle, int32 StacksToRemove = -1);
 
 	UE_API void OnPredictiveGameplayEffectStackCaughtUp(FActiveGameplayEffectHandle Handle);
 
