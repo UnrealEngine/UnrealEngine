@@ -4,6 +4,7 @@
 #include "Containers/StringConv.h"
 #include "Logging/LogMacros.h"
 #include "CoreGlobals.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/Parse.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
@@ -34,12 +35,12 @@ void FUnixErrorOutputDevice::Serialize(const TCHAR* Msg, ELogVerbosity::Type Ver
 		if (WITH_EDITOR && FApp::IsUnattended() == false)
 		{
 			// @TODO Not implemented
-			UE_LOG(LogCore, Error, TEXT("appError called: %s"), Msg );
+			UE_LOGFMT(LogCore, Error, "appError called: {Msg}", Msg );
 		}
 		// log the warnings to the log
 		else
 		{
-			UE_LOG(LogCore, Error, TEXT("appError called: %s"), Msg );
+			UE_LOGFMT(LogCore, Error, "appError called: {Msg}", Msg );
 		}
 
 		// CheckVerifyFailedImpl writes GErrorHist including a callstack and then calls GError->Logf with only the
