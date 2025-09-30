@@ -159,13 +159,15 @@ namespace AudioWidgets
 	} // namespace LoudnessMeterWidgetView_Private
 
 	FLoudnessMeterWidgetView::FLoudnessMeterWidgetView()
-		: NumericValues(MakeShared<FLoudnessMetricRefArray>())
+		: LoudnessMetrics(MakeShared<FLoudnessMetricRefArray>())
+		, NumericValues(MakeShared<FLoudnessMetricRefArray>())
 		, MeterValues(MakeShared<FLoudnessMetricRefArray>())
 	{
 	}
 
 	FLoudnessMeterWidgetView::~FLoudnessMeterWidgetView()
 	{
+		LoudnessMetrics->Reset();
 		NumericValues->Reset();
 		MeterValues->Reset();
 	}
@@ -185,7 +187,7 @@ namespace AudioWidgets
 		const TSharedRef<FUICommandList> CommandList = MakeShared<FUICommandList>();
 		FSlimHorizontalToolBarBuilder ToolBarBuilder(CommandList, FMultiBoxCustomization::None, nullptr, bForceSmallIcons);
 
-		const auto MakeOptionsMenu = [CommandList, TimerPanelParams = this->TimerPanelParams]() -> TSharedRef<SWidget>
+		const auto MakeOptionsMenu = [CommandList, TimerPanelParams = this->TimerPanelParams, LoudnessMetrics = this->LoudnessMetrics]() -> TSharedRef<SWidget>
 			{
 				constexpr bool bShouldCloseWindowAfterMenuSelection = true;
 				FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, CommandList);
@@ -208,6 +210,41 @@ namespace AudioWidgets
 							EUserInterfaceActionType::ToggleButton);
 					}
 
+					for (const FLoudnessMetricRef& LoudnessMetricRef : LoudnessMetrics.Get())
+					{
+						MenuBuilder.AddSubMenu(
+							LoudnessMetricRef->DisplayName,
+							FText(),
+							FNewMenuDelegate::CreateSPLambda(LoudnessMetricRef, [&LoudnessMetric = LoudnessMetricRef.Get()](FMenuBuilder& SubMenu)
+								{
+									SubMenu.BeginSection(NAME_None, LoudnessMetric.DisplayName);
+
+									SubMenu.AddMenuEntry(
+										LOCTEXT("LayoutOptions_LoudnessMetric_ShowValue", "Show Value"),
+										FText(),
+										FSlateIcon(),
+										FUIAction(
+											LoudnessMetric.OnShowValueToggleRequested,
+											FCanExecuteAction::CreateLambda([bCanExecute = LoudnessMetric.OnShowValueToggleRequested.IsBound()]() { return bCanExecute; }),
+											FIsActionChecked::CreateLambda([bShowValue = LoudnessMetric.bShowValue]() { return bShowValue.Get(); })),
+										NAME_None,
+										EUserInterfaceActionType::ToggleButton);
+
+									SubMenu.AddMenuEntry(
+										LOCTEXT("LayoutOptions_LoudnessMetric_ShowMeter", "Show Meter"),
+										FText(),
+										FSlateIcon(),
+										FUIAction(
+											LoudnessMetric.OnShowMeterToggleRequested,
+											FCanExecuteAction::CreateLambda([bCanExecute = LoudnessMetric.OnShowMeterToggleRequested.IsBound()]() { return bCanExecute; }),
+											FIsActionChecked::CreateLambda([bShowMeter = LoudnessMetric.bShowMeter]() { return bShowMeter.Get(); })),
+										NAME_None,
+										EUserInterfaceActionType::ToggleButton);
+
+									SubMenu.EndSection();
+								}));
+					}
+
 					MenuBuilder.EndSection();
 				}
 
@@ -222,6 +259,10 @@ namespace AudioWidgets
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.GameSettings"));
 
 		const auto GetTimerPanelVisibility = [bIsVisible = TimerPanelParams.bIsVisible]() { return (bIsVisible.Get()) ? EVisibility::Visible : EVisibility::Collapsed; };
+		const TAttribute<EVisibility> GetNumericValuesPanelVisibility = TAttribute<EVisibility>::CreateSPLambda(NumericValues, [&InNumericValues = NumericValues.Get()]()
+			{
+				return (!InNumericValues.IsEmpty()) ? EVisibility::Visible : EVisibility::Collapsed;
+			});
 
 		constexpr float MeterWidth = 79.0f;
 		constexpr float MeterMinHeight = 160.0f;
@@ -313,6 +354,7 @@ namespace AudioWidgets
 					.AutoHeight()
 					[
 						SNew(SLoudnessMetricTileView)
+							.Visibility(GetNumericValuesPanelVisibility)
 							.OnGenerateTile_Static(&LoudnessMeterWidgetView_Private::MakeNumericValueTileWidget)
 							.ListItemsSource(NumericValues)
 							.ItemHeight(60.0f)
@@ -324,6 +366,7 @@ namespace AudioWidgets
 					.Padding(8.0f, 2.0f)
 					[
 						SNew(SSeparator)
+							.Visibility(GetNumericValuesPanelVisibility)
 							.SeparatorImage(FAppStyle::Get().GetBrush("WhiteBrush"))
 							.Orientation(Orient_Horizontal)
 							.Thickness(1.0f)
@@ -337,31 +380,53 @@ namespace AudioWidgets
 			];
 	}
 
-	void FLoudnessMeterWidgetView::AddNumericValue(const FLoudnessMetric& LoudnessMetric)
+	void FLoudnessMeterWidgetView::AddLoudnessMetric(const FLoudnessMetric& LoudnessMetric)
 	{
-		NumericValues->Add(MakeShared<FLoudnessMetric>(LoudnessMetric));
-	}
+		FLoudnessMetricRef LoudnessMetricRef = MakeShared<FLoudnessMetric>(LoudnessMetric);
+		LoudnessMetrics->Add(LoudnessMetricRef);
 
-	void FLoudnessMeterWidgetView::RemoveNumericValue(FName LoudnessMetricName)
-	{
-		const auto IsMatchingItem = [&](const FLoudnessMetricRef& LoudnessMetric) { return LoudnessMetric->Name == LoudnessMetricName; };
-		while (const FLoudnessMetricRef* MatchingItem = NumericValues->FindByPredicate(IsMatchingItem))
+		if (LoudnessMetric.bShowValue.Get())
 		{
-			NumericValues->RemoveSingle(*MatchingItem);
+			NumericValues->Add(LoudnessMetricRef);
+		}
+
+		if (LoudnessMetric.bShowMeter.Get())
+		{
+			MeterValues->Add(LoudnessMetricRef);
 		}
 	}
 
-	void FLoudnessMeterWidgetView::AddMeterValue(const FLoudnessMetric& LoudnessMetric)
+	void FLoudnessMeterWidgetView::RefreshVisibleLoudnessMetrics()
 	{
-		MeterValues->Add(MakeShared<FLoudnessMetric>(LoudnessMetric));
-	}
-
-	void FLoudnessMeterWidgetView::RemoveMeterValue(FName LoudnessMetricName)
-	{
-		const auto IsMatchingItem = [&](const FLoudnessMetricRef& LoudnessMetric) { return LoudnessMetric->Name == LoudnessMetricName; };
-		while (const FLoudnessMetricRef* MatchingItem = MeterValues->FindByPredicate(IsMatchingItem))
+		for (const FLoudnessMetricRef& LoudnessMetricRef : LoudnessMetrics.Get())
 		{
-			MeterValues->RemoveSingle(*MatchingItem);
+			const bool bShouldShowValue = LoudnessMetricRef->bShowValue.Get();
+			const bool bIsShowingValue = NumericValues->Contains(LoudnessMetricRef);
+			if (bIsShowingValue != bShouldShowValue)
+			{
+				if (bShouldShowValue)
+				{
+					NumericValues->Add(LoudnessMetricRef);
+				}
+				else
+				{
+					NumericValues->RemoveSingle(LoudnessMetricRef);
+				}
+			}
+
+			const bool bShouldShowMeter = LoudnessMetricRef->bShowMeter.Get();
+			const bool bIsShowingMeter = MeterValues->Contains(LoudnessMetricRef);
+			if (bIsShowingMeter != bShouldShowMeter)
+			{
+				if (bShouldShowMeter)
+				{
+					MeterValues->Add(LoudnessMetricRef);
+				}
+				else
+				{
+					MeterValues->RemoveSingle(LoudnessMetricRef);
+				}
+			}
 		}
 	}
 } // namespace AudioWidgets
