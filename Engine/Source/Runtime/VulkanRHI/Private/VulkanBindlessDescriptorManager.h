@@ -34,6 +34,12 @@ public:
 		return BindlessPipelineLayout;
 	}
 
+	// Returns descriptor set layouts for a single stage
+	TConstArrayView<VkDescriptorSetLayout> GetDescriptorSetLayouts() const
+	{
+		return BindlessDescriptorSetLayouts;
+	}
+
 	void BindDescriptorBuffers(VkCommandBuffer CommandBuffer, VkPipelineStageFlags SupportedStages);
 
 	FRHIDescriptorHandle AllocateDescriptor(VkDescriptorType DescriptorType);
@@ -97,6 +103,7 @@ private:
 	uint32_t BufferIndices[VulkanBindless::MaxNumSets];
 
 	VkPipelineLayout BindlessPipelineLayout = VK_NULL_HANDLE;
+	TStaticArray<VkDescriptorSetLayout, VulkanBindless::MaxNumSets> BindlessDescriptorSetLayouts;
 
 	BindlessSetState& GetBindlessState(ERHIDescriptorType DescriptorType);
 	BindlessSetState& GetBindlessState(VkDescriptorType DescriptorType);

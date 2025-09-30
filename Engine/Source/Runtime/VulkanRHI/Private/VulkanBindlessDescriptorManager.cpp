@@ -623,18 +623,18 @@ void FVulkanBindlessDescriptorManager::Init()
 
 	// Now create the single pipeline layout used by everything
 	{
-		VkDescriptorSetLayout DescriptorSetLayouts[VulkanBindless::MaxNumSets];
 		for (int32 LayoutIndex = 0; LayoutIndex < VulkanBindless::NumBindlessSets; ++LayoutIndex)
 		{
 			const BindlessSetState& State = BindlessSetStates[LayoutIndex];
-			DescriptorSetLayouts[LayoutIndex] = State.DescriptorSetLayout;
+			BindlessDescriptorSetLayouts[LayoutIndex] = State.DescriptorSetLayout;
 		}
-		DescriptorSetLayouts[VulkanBindless::BindlessSingleUseUniformBufferSet] = SingleUseUBDescriptorSetLayout;
+		BindlessDescriptorSetLayouts[VulkanBindless::BindlessSingleUseUniformBufferSet] = SingleUseUBDescriptorSetLayout;
+		check(VulkanBindless::BindlessSingleUseUniformBufferSet < BindlessDescriptorSetLayouts.Num());
 
 		VkPipelineLayoutCreateInfo PipelineLayoutCreateInfo;
 		ZeroVulkanStruct(PipelineLayoutCreateInfo, VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO);
-		PipelineLayoutCreateInfo.setLayoutCount = VulkanBindless::MaxNumSets;
-		PipelineLayoutCreateInfo.pSetLayouts = DescriptorSetLayouts;
+		PipelineLayoutCreateInfo.setLayoutCount = BindlessDescriptorSetLayouts.Num();
+		PipelineLayoutCreateInfo.pSetLayouts = BindlessDescriptorSetLayouts.GetData();
 
 		// Set the static uniform buffers with push constants (only enabled for ray tracing in DDPI, only used for RGS)
 		VkPushConstantRange PushConstants;
