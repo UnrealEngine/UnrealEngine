@@ -3,12 +3,14 @@
 #pragma once
 
 #include "Internationalization/Text.h"
+#include "Widgets/SNullWidget.h"
 
 template <typename FuncType> class TFunctionRef;
 struct FAssetData;
 struct FARFilter;
 class FString;
 class UObject;
+class SWidget;
 
 namespace PCGEditorUtils
 {
@@ -37,4 +39,6 @@ namespace PCGEditorUtils
 
 	/** Open an asset or jumps to an actor/component and select it. Will load it, and won't load a new level*/
 	void OpenAssetOrMoveToActorOrComponent(const FSoftObjectPath& InPath);
-}
+
+	void OpenConfirmationDialog(FText& InMessage, TFunctionRef<void()> OnOk, TFunctionRef<void()> OnCancel = [] {}, TSharedPtr<SWidget> InAdditionalContent = SNullWidget::NullWidget);
+} // namespace PCGEditorUtils
