@@ -2478,12 +2478,6 @@ void ShaderMapAppendKey(EShaderPlatform Platform, FShaderKeyGenerator& KeyGen)
 			KeyGen.Append(TEXT("HIDDENCONV"));
 		}
 
-		if (Substrate::IsBackCompatibilityEnabled())
-		{
-			KeyGen.AppendSeparator();
-			KeyGen.Append(TEXT("BACKCOMPAT"));
-		}
-
 		if (Substrate::IsOpaqueRoughRefractionEnabled(Platform))
 		{
 			KeyGen.AppendSeparator();
