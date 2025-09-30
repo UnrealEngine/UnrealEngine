@@ -30,7 +30,8 @@ public:
 
 	TSharedPtr<FUICommandInfo> OpenClothEditor;
 
-	TSharedPtr<FUICommandInfo> OpenClothAssetInLegacyClothPanelEditor;
+	TSharedPtr<FUICommandInfo> OpenClothAssetInClothPanelEditor;
+	TSharedPtr<FUICommandInfo> OpenClothAssetInDataflowEditor;
 
 	const static FString BeginRemeshToolIdentifier;
 	TSharedPtr<FUICommandInfo> BeginRemeshTool;

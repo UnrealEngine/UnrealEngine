@@ -17,6 +17,10 @@ public:
 	UE_DEPRECATED(5.5, "Dataflow assets are now created through the physics menu.")
 	static UObject* NewOrOpenDataflowAsset(const UChaosClothAsset* ClothAsset);
 
+	static bool LaunchClothPanelAssetEditor(UChaosClothAsset* ClothAsset);
+	static bool LaunchClothDataflowAssetEditor(UChaosClothAsset* ClothAsset);
+	static bool UseClothPanelEditorByDefault();
+	
 private:
 
 	virtual FText GetAssetDisplayName() const override;

@@ -40,7 +40,8 @@ void FChaosClothAssetEditorCommands::RegisterCommands()
 
 	UI_COMMAND(OpenClothEditor, "Cloth Editor", "Open the Cloth Editor window", EUserInterfaceActionType::Button, FInputChord());
 
-	UI_COMMAND(OpenClothAssetInLegacyClothPanelEditor, "Open in legacy Cloth Panel Editor", "Open the Cloth Asset in the legacy Cloth Panel Editor instead of the unified Dataflow one", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(OpenClothAssetInClothPanelEditor, "Open in Cloth Panel Editor", "Open the Cloth Asset in the Cloth Panel Editor instead of the unified Dataflow one", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(OpenClothAssetInDataflowEditor, "Open in Dataflow Editor", "Open the Cloth Asset in the Unified Dataflow Editor instead of the Cloth Panel one", EUserInterfaceActionType::Button, FInputChord());
 
 	UI_COMMAND(BeginRemeshTool, "Remesh", "Remesh the selected mesh", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(BeginAttributeEditorTool, "AttrEd", "Edit/configure mesh attributes", EUserInterfaceActionType::Button, FInputChord());
