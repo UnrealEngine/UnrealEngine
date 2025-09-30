@@ -36,12 +36,6 @@ static FDistributionEndpoints::EResult ParseResponse(FIoBuffer, TArray<FString>&
 
 FDistributionEndpoints::EResult FDistributionEndpoints::ResolveEndpoints(const FString& DistributionUrl, TArray<FString>& OutServiceUrls)
 {
-	FEventRef Event;
-	return ResolveEndpoints(DistributionUrl, OutServiceUrls, *Event.Get());
-}
-
-FDistributionEndpoints::EResult FDistributionEndpoints::ResolveEndpoints(const FString& DistributionUrl, TArray<FString>& OutServiceUrls, FEvent& Event)
-{
 	using namespace HTTP;
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FDistributionEndpoints::ResolveEndpoints);
@@ -53,7 +47,6 @@ FDistributionEndpoints::EResult FDistributionEndpoints::ResolveEndpoints(const F
 	auto OnRequestStatus = [
 		&bHasResponse,
 		&OutServiceUrls,
-		&Event,
 		&Result,
 		bIsChunkedTransfer = false,
 		Dest=FIoBuffer(),
@@ -82,7 +75,6 @@ FDistributionEndpoints::EResult FDistributionEndpoints::ResolveEndpoints(const F
 
 			bHasResponse = true;
 			Result = ParseResponse(Dest, OutServiceUrls);
-			Event.Trigger();
 
 			return;
 		}

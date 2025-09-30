@@ -757,6 +757,8 @@ void FOnDemandIoBackend::Shutdown()
 	UE_LOG(LogIas, Log, TEXT("Shutting down on demand I/O dispatcher backend"));
 
 	bStopRequested.store(true, std::memory_order_relaxed);
+	DistributedEndpointEvent->Trigger();
+
 	HostGroupTask.Wait();
 
 	// The CompleteRequest tasks may still be executing a while after the IoDispatcher has been notified about the completed io requests.
@@ -1235,7 +1237,7 @@ bool FOnDemandIoBackend::ResolveDistributedEndpoint(const FDistributedEndpointUr
 	while (!bStopRequested)
 	{
 		FDistributionEndpoints Resolver;
-		FDistributionEndpoints::EResult Result = Resolver.ResolveEndpoints(DistributedEndpointUrl.EndpointUrl, OutUrls, *DistributedEndpointEvent.Get());
+		FDistributionEndpoints::EResult Result = Resolver.ResolveEndpoints(DistributedEndpointUrl.EndpointUrl, OutUrls);
 		if (Result == FDistributionEndpoints::EResult::Success)
 		{
 			Stats.OnHttpDistributedEndpointResolved();
@@ -1253,8 +1255,10 @@ bool FOnDemandIoBackend::ResolveDistributedEndpoint(const FDistributedEndpointUr
 
 		if (!bStopRequested)
 		{
+			UE_LOG(LogIas, Error, TEXT("ResolveDistributedEndpoint failed, waiting for %d seconds"), GDistributedEndpointRetryWaitTime);
 			const uint32 WaitTime = GDistributedEndpointRetryWaitTime >= 0 ? (static_cast<uint32>(GDistributedEndpointRetryWaitTime) * 1000) : MAX_uint32;
 			DistributedEndpointEvent->Wait(WaitTime);
+			UE_LOG(LogIas, Error, TEXT("ResolveDistributedEndpoint ready to try again"));
 		}
 	}
 
