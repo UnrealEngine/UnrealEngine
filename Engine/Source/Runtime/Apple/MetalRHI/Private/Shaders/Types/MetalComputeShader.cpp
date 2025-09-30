@@ -13,6 +13,9 @@
 
 #pragma mark - Metal RHI Compute Shader Class
 
+extern int32 GMetalShaderValidationType;
+extern FString GMetalShaderValidationShaderName;
+
 FMetalComputeShader::FMetalComputeShader(FMetalDevice& Device, TArrayView<const uint8> InCode, MTLLibraryPtr InLibrary)
 	: TMetalBaseShader<FRHIComputeShader, SF_Compute>(Device)
 	, NumThreadsX(0)
@@ -54,7 +57,38 @@ FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline()
 		NS::Error* Error;
 		MTL::ComputePipelineDescriptor* Descriptor = MTL::ComputePipelineDescriptor::alloc()->init();
         check(Descriptor);
-        
+		
+#if !UE_BUILD_SHIPPING
+		if(Device.IsShaderValidationEnabled())
+		{
+			bool bEnableValidation = false;
+			
+			// Handle Validation
+			switch((EMetalShaderValidationType)GMetalShaderValidationType)
+			{
+				case EMetalShaderValidationType::All:
+				case EMetalShaderValidationType::ComputeOnly:
+					bEnableValidation = true;
+					break;
+				case EMetalShaderValidationType::ShaderName:
+				{
+					if(NSStringToFString(Func->name()).Contains(GMetalShaderValidationShaderName)) 
+					{
+						bEnableValidation = true;
+					}
+				}
+				case EMetalShaderValidationType::RenderPipelineOnly:
+				default:
+					break;
+			}
+			
+			if(bEnableValidation)
+			{
+				Descriptor->setShaderValidation(MTL::ShaderValidationEnabled);
+			}
+		}
+#endif 
+		
 		Descriptor->setLabel(Func->name());
 		Descriptor->setComputeFunction(Func.get());
         

@@ -45,7 +45,11 @@ FMetalCommandQueue::FMetalCommandQueue(FMetalDevice& MetalDevice, uint32 const M
 #endif
     GConfig->GetInt(Settings, TEXT("MetalLanguageVersion"), MetalShaderVersion, GEngineIni);
 	
-	ValidateVersion(MetalShaderVersion);
+	MTL::LanguageVersion ShaderVersion = ValidateVersion(MetalShaderVersion);
+	if(Device.IsShaderValidationEnabled() && ShaderVersion < MTL::LanguageVersion3_0)
+	{
+		UE_LOG(LogMetal, Warning, TEXT("Shader validation is enabled, but ShaderVersion is less than 3.0, change MetalLanguageVersion to 3.0+ for Line/Trace info"));
+	}
 
 	if(MaxNumCommandBuffers == 0)
 	{

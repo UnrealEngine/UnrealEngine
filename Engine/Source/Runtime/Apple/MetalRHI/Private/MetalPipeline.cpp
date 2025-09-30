@@ -40,6 +40,9 @@ static FAutoConsoleVariableRef CVarMetalBinaryCacheDebugOutput(
     GMetalBinaryCacheDebugOutput,
     TEXT("Enable to output logging information for PSO Binary cache default(0) \n"), ECVF_ReadOnly);
 
+extern int32 GMetalShaderValidationType;
+extern FString GMetalShaderValidationShaderName;
+
 static uint32 BlendBitOffsets[] = { Offset_BlendState0, Offset_BlendState1, Offset_BlendState2, Offset_BlendState3, Offset_BlendState4, Offset_BlendState5, Offset_BlendState6, Offset_BlendState7 };
 static uint32 RTBitOffsets[] = { Offset_RenderTargetFormat0, Offset_RenderTargetFormat1, Offset_RenderTargetFormat2, Offset_RenderTargetFormat3, Offset_RenderTargetFormat4, Offset_RenderTargetFormat5, Offset_RenderTargetFormat6, Offset_RenderTargetFormat7 };
 static_assert(Offset_RasterEnd < 64 && Offset_End < 128, "Offset_RasterEnd must be < 64 && Offset_End < 128");
@@ -624,6 +627,8 @@ static bool ConfigureRenderPipelineDescriptor(FMetalDevice& Device, TDescriptorT
 	constexpr bool bIsRenderPipelineDesc = std::is_same_v<TDescriptorType, MTL::RenderPipelineDescriptor>;
 	
 	FMetalPixelShader* PixelShader = (FMetalPixelShader*)Init.BoundShaderState.PixelShaderRHI;
+	FMetalVertexShader* VertexShader = Init.BoundShaderState.VertexShaderRHI ? (FMetalVertexShader*)Init.BoundShaderState.VertexShaderRHI : nullptr;
+	
 	uint32 const NumActiveTargets = Init.ComputeNumValidRenderTargets();
 	check(NumActiveTargets <= MaxSimultaneousRenderTargets);
 	if (PixelShader)
@@ -631,6 +636,36 @@ static bool ConfigureRenderPipelineDescriptor(FMetalDevice& Device, TDescriptorT
 		const uint32 MaxNumActiveTargets = __builtin_popcount(PixelShader->Bindings.InOutMask.Bitmask & ((1u << CrossCompiler::FShaderBindingInOutMask::MaxIndex) - 1));
 		UE_CLOG((NumActiveTargets < MaxNumActiveTargets), LogMetal, Verbose, TEXT("NumActiveTargets doesn't match pipeline's pixel shader output mask: %u, %hx"), NumActiveTargets, PixelShader->Bindings.InOutMask.Bitmask);
 	}
+	
+#if !UE_BUILD_SHIPPING
+	bool bEnableValidation = false;
+	if(Device.IsShaderValidationEnabled())
+	{
+		switch((EMetalShaderValidationType)GMetalShaderValidationType)
+		{
+			case EMetalShaderValidationType::All:
+			case EMetalShaderValidationType::RenderPipelineOnly:
+				bEnableValidation = true;
+				break;
+			case EMetalShaderValidationType::ShaderName:
+			{
+				if(PixelShader && FString(PixelShader->GetShaderName()).Contains(GMetalShaderValidationShaderName) ||
+				   VertexShader && FString(VertexShader->GetShaderName()).Contains(GMetalShaderValidationShaderName)) 
+				{
+					bEnableValidation = true;
+				}
+			}
+			case EMetalShaderValidationType::ComputeOnly:
+			default:
+				break;
+		}
+		
+		if(bEnableValidation)
+		{
+			RenderPipelineDesc->setShaderValidation(MTL::ShaderValidationEnabled);
+		}
+	}
+#endif
 	
 	FMetalBlendState* BlendState = (FMetalBlendState*)Init.BlendState;
 	
@@ -734,8 +769,6 @@ static bool ConfigureRenderPipelineDescriptor(FMetalDevice& Device, TDescriptorT
 	
 	if constexpr(bIsRenderPipelineDesc)
 	{
-		FMetalVertexShader* VertexShader = (FMetalVertexShader*)Init.BoundShaderState.VertexShaderRHI;
-		
 		MTL::PipelineBufferDescriptorArray* VertexPipelineBuffers = RenderPipelineDesc->vertexBuffers();
 		FMetalShaderBindings& VertexBindings = VertexShader->Bindings;
 		int8 VertexSideTable = VertexShader->SideTableBinding;
