@@ -56,7 +56,6 @@ namespace Chaos::VD
 
 		void EnqueueRelayedData(const TConstArrayView<uint8> InTraceDataBuffer);
 		void EnqueueRelayedData(TArray<uint8>&& InTraceDataBuffer);
-		void EnqueueRelayedData(const FChaosVDRelayTraceDataMessage& InTraceDataMessage);
 
 	private:
 		virtual int32 Read(void* Dest, uint32 DestSize) override;

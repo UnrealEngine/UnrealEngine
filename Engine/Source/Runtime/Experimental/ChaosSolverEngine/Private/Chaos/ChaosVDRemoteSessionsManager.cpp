@@ -32,6 +32,11 @@ const FString FChaosVDRemoteSessionsManager::CustomSessionsTargetName = TEXT("Cu
 
 DEFINE_LOG_CATEGORY(LogChaosVDRemoteSession)
 
+const FChaosVDTraceDetails& FChaosVDSessionInfo::GetConnectionDetails()
+{
+	return LastKnownConnectionDetails;
+}
+
 bool FChaosVDSessionInfo::IsRecording() const
 {
 	return LastKnownRecordingState.bIsRecording;
@@ -39,7 +44,17 @@ bool FChaosVDSessionInfo::IsRecording() const
 
 EChaosVDRecordingMode FChaosVDSessionInfo::GetRecordingMode() const
 {
-	return LastKnownConnectionDetails.Mode;
+	return LastKnownConnectionDetails.IsValid() ? LastKnownConnectionDetails.Mode : LastRequestedRecordingMode;
+}
+
+EChaosVDRecordingMode FChaosVDSessionInfo::GetLastRequestedRecordingMode() const
+{
+	return LastRequestedRecordingMode;
+}
+
+void FChaosVDSessionInfo::SetLastRequestedRecordingMode(EChaosVDRecordingMode NewRecordingMode)
+{
+	LastRequestedRecordingMode = NewRecordingMode;
 }
 
 bool FChaosVDSessionInfo::IsConnected() const
@@ -65,30 +80,22 @@ bool FChaosVDMultiSessionInfo::IsRecording() const
 
 EChaosVDRecordingMode FChaosVDMultiSessionInfo::GetRecordingMode() const
 {
-	EChaosVDRecordingMode FirstInstanceRecordingMode = EChaosVDRecordingMode::Invalid;
-	EnumerateInnerSessions([&FirstInstanceRecordingMode](const TSharedRef<FChaosVDSessionInfo>& InSessionRef)
+	EChaosVDRecordingMode FirstValidInstanceRecordingMode = EChaosVDRecordingMode::Invalid;
+	EnumerateInnerSessions([&FirstValidInstanceRecordingMode](const TSharedRef<FChaosVDSessionInfo>& InSessionRef)
 	{
-		FirstInstanceRecordingMode = InSessionRef->GetRecordingMode();
+		EChaosVDRecordingMode RecordingMode = InSessionRef->GetRecordingMode();
+		if (RecordingMode == EChaosVDRecordingMode::Invalid)
+		{
+			// In multi-session, all recordings will have the same recording mode, but not of them might report connected state at the same time
+			// Therefore we need to continue searching until one of the session has a valid state before giving up.
+			return true;
+		}
+
+		FirstValidInstanceRecordingMode = RecordingMode;
 		return false;
 	});
 
-	return FirstInstanceRecordingMode;
-}
-
-bool FChaosVDMultiSessionInfo::IsConnected() const
-{
-	bool bIsAnyConnected = false;
-	EnumerateInnerSessions([&bIsAnyConnected](const TSharedRef<FChaosVDSessionInfo>& InSessionRef)
-	{
-		if (InSessionRef->IsRecording())
-		{
-			bIsAnyConnected = true;
-			return false;
-		}
-		return true;
-	});
-
-	return bIsAnyConnected;
+	return FirstValidInstanceRecordingMode;
 }
 
 void FChaosVDRemoteSessionsManager::RegisterBuiltInMessageTypes()
@@ -494,6 +501,8 @@ void FChaosVDRemoteSessionsManager::HandleSessionPongMessage(const FChaosVDSessi
 
 		RegisterSessionInMultiSessionWrapper(SessionInfoPtr.ToSharedRef());
 
+		SessionDiscoveredDelegate.Broadcast(SessionInfoPtr->InstanceId);
+
 		// This is the first time we see this session, so we need to request the rest of its state so we can properly populate the UI
 		SendFullSessionStateRequestCommand(SessionInfoPtr->Address);
 	}
@@ -678,9 +687,11 @@ void FChaosVDRemoteSessionsManager::RemoveExpiredSessions(ERemoveSessionOptions 
 
 		// A session goes into busy state if we are attempting to issue a command that might stall the target, currently that only happens on recording start commands of complex maps
 		// In these cases, we need to allow more time between pings. If a recording command failed, it is expected the state to be changed to Ready again
-		const float MaxAllowedTimeBetweenPings = SessionInfoPtr->ReadyState == EChaosVDRemoteSessionReadyState::Busy ? 3.0f : 60.0f;
+		const float MaxAllowedTimeBetweenPings = SessionInfoPtr->ReadyState == EChaosVDRemoteSessionReadyState::Busy || SessionInfoPtr->IsRecording() ? 60.0f : 3.0f;
 		if (EnumHasAnyFlags(Options, ERemoveSessionOptions::ForceRemoveAll) || ElapsedTime > FTimespan::FromSeconds(MaxAllowedTimeBetweenPings))
 		{
+			SessionExpiredDelegate.Broadcast(SessionInfoPtr->InstanceId);
+
 			DeRegisterSessionInMultiSessionWrapper(SessionInfoPtr.ToSharedRef());
 			RemoveIterator.RemoveCurrent();
 			bAnySessionRemoved = true;

@@ -214,12 +214,13 @@ enum class EChaosVDRemoteSessionReadyState : uint8
 	Busy
 };
 
+
 /**
  * Session object that contains all the information needed to communicate with a remote instance, and the state of that instance
  */
 struct FChaosVDSessionInfo
 {
-	explicit FChaosVDSessionInfo() :InstanceId(FGuid()),
+	explicit FChaosVDSessionInfo() : InstanceId(FGuid()),
 									SessionTypeAttributes(EChaosVDRemoteSessionAttributes::CanExpire | EChaosVDRemoteSessionAttributes::SupportsDataChannelChange)
 	{
 	}
@@ -242,13 +243,17 @@ public:
 	EChaosVDRemoteSessionReadyState ReadyState = EChaosVDRemoteSessionReadyState::Ready;
 
 	FChaosVDRecordingStatusMessage LastKnownRecordingState;
-	FChaosVDTraceDetails LastKnownConnectionDetails;
 
 	TMap<FString, FChaosVDDataChannelState> DataChannelsStatesByName;
 
-	virtual bool IsRecording() const;
+	CHAOSSOLVERENGINE_API const FChaosVDTraceDetails& GetConnectionDetails();
+
+	CHAOSSOLVERENGINE_API virtual bool IsRecording() const;
 	
-	virtual EChaosVDRecordingMode GetRecordingMode() const;
+	CHAOSSOLVERENGINE_API virtual EChaosVDRecordingMode GetRecordingMode() const;
+	CHAOSSOLVERENGINE_API virtual EChaosVDRecordingMode GetLastRequestedRecordingMode() const;
+	CHAOSSOLVERENGINE_API virtual void SetLastRequestedRecordingMode(EChaosVDRecordingMode NewRecordingMode);
+
 
 	UE_DEPRECATED(5.7, "This method will no longer be used and there is not a replacement planned.")
 	virtual bool IsConnected() const;
@@ -259,7 +264,11 @@ public:
 	}
 
 protected:
+	EChaosVDRecordingMode LastRequestedRecordingMode = EChaosVDRecordingMode::Invalid;
+	FChaosVDTraceDetails LastKnownConnectionDetails;
 	const EChaosVDRemoteSessionAttributes SessionTypeAttributes;
+
+	friend class FChaosVDRemoteSessionsManager;
 };
 
 /**
@@ -274,9 +283,8 @@ struct FChaosVDMultiSessionInfo : public FChaosVDSessionInfo
 
 	virtual ~FChaosVDMultiSessionInfo() override = default;
 
-	virtual bool IsRecording() const override;
-	virtual EChaosVDRecordingMode GetRecordingMode() const override;
-	virtual bool IsConnected() const override;
+	CHAOSSOLVERENGINE_API virtual bool IsRecording() const override;
+	CHAOSSOLVERENGINE_API virtual EChaosVDRecordingMode GetRecordingMode() const override;
 
 	template<typename TCallback>
 	void EnumerateInnerSessions(const TCallback& Callback) const
@@ -299,6 +307,7 @@ struct FChaosVDMultiSessionInfo : public FChaosVDSessionInfo
 DECLARE_LOG_CATEGORY_EXTERN(LogChaosVDRemoteSession, Log, VeryVerbose);
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDRecordingStateChangeDelegate, TWeakPtr<FChaosVDSessionInfo> Session)
+DECLARE_MULTICAST_DELEGATE_OneParam(FChaosVDSessionDiscoverDelegate, FGuid SessionID)
 
 /** Object that is able to discover, issue and execute commands back and forth between CVD and client/server/editor instances */
 class FChaosVDRemoteSessionsManager
@@ -316,6 +325,16 @@ public:
 	FSimpleMulticastDelegate& OnSessionsUpdated()
 	{
 		return SessionsUpdatedDelegate;
+	}
+
+	FChaosVDSessionDiscoverDelegate& OnSessionDiscovered()
+	{
+		return SessionDiscoveredDelegate;
+	}
+
+	FChaosVDSessionDiscoverDelegate& OnSessionExpired()
+	{
+		return SessionExpiredDelegate;
 	}
 
 	typedef TFunction<void(const UScriptStruct*)> FVisitorFunction;
@@ -547,6 +566,8 @@ private:
 	TMap<FGuid, FChaosVDTraceDetails> PendingRecordingConnectionDetailsMessages;
 
 	FSimpleMulticastDelegate SessionsUpdatedDelegate;
+	FChaosVDSessionDiscoverDelegate SessionDiscoveredDelegate;
+	FChaosVDSessionDiscoverDelegate SessionExpiredDelegate;
 
 	FChaosVDRecordingStateChangeDelegate RecordingStartedDelegate;
 	FChaosVDRecordingStateChangeDelegate RecordingStoppedDelegate;
