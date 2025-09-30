@@ -176,6 +176,11 @@ void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 				VendorString = TEXT("Intel");
 				HyperlinkText = NSLOCTEXT("MessageDialog", "DriverDownloadLinkIntel", "https://downloadcenter.intel.com/product/80939/Graphics");
 			}
+			else if (DriverInfo.IsQualcomm())
+			{
+				VendorString = TEXT("Qualcomm");
+				HyperlinkText = NSLOCTEXT("MessageDialog", "DriverDownloadLinkQualcomm", "https://softwarecenter.qualcomm.com/catalog/item/Windows_Graphics_Driver");
+			}
 
 			FFormatNamedArguments Args;
 			Args.Add(TEXT("AdapterName"), FText::FromString(DriverInfo.DeviceDescription));

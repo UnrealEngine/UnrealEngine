@@ -3660,6 +3660,10 @@ static void GetVideoDriverDetailsFromSetup(const FString& DeviceName, bool bVerb
 		{
 			Out.SetIntel();
 		}
+		else if (Out.ProviderName.Contains(TEXT("Qualcomm")))
+		{
+			Out.SetQualcomm();
+		}
 	}
 
 	Out.UserDriverVersion = Out.InternalDriverVersion;
@@ -3744,6 +3748,10 @@ static void GetVideoDriverDetails(const FString& Key, FGPUDriverInfo& Out)
 		else if (Out.ProviderName.Find(TEXT("Intel")) != INDEX_NONE)	// usually TEXT("Intel Corporation")
 		{
 			Out.SetIntel();
+		}
+		else if (Out.ProviderName.Find(TEXT("Qualcomm")) != INDEX_NONE)
+		{
+			Out.SetQualcomm();
 		}
 	}
 
