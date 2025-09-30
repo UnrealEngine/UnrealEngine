@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "CVarUtilities.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "IO/OnDemandError.h"
 #include "Misc/CoreDelegates.h"
@@ -119,13 +120,18 @@ private:
 	void UpdateCSVValues();
 	void PrintPeriodicLogging();
 
+	void ResetOnScreenStatistics();
 	void PrintOnScreenStatistics(FCoreDelegates::FSeverityMessageMap& OutMessages);
 
 	FDelegateHandle OnApplicationResumeHandle;
 	FDelegateHandle EndFrameDelegateHandle;
 	FDelegateHandle OnScreenDelegateHandle;
 
+	FConsoleCommandPtr ResetStatisticsCommand;
+
 	const FBackendStatus& BackendStatus;
+
+	bool bValuesValidForAnalytics = true;
 #endif //IAS_WITH_STATISTICS
 };
 
