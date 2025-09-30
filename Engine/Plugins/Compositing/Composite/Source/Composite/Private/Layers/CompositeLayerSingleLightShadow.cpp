@@ -173,8 +173,15 @@ void UCompositeLayerSingleLightShadow::PostEditChangeProperty(FPropertyChangedEv
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, ShadowCastingActors))
 	{
-		SetShadowCastingActors(ShadowCastingActors);
+		SetShadowCastingActors(MoveTemp(ShadowCastingActors));
 	}
+}
+
+void UCompositeLayerSingleLightShadow::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	SetShadowCastingActors(MoveTemp(ShadowCastingActors));
 }
 #endif
 

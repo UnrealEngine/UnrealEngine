@@ -34,14 +34,15 @@ void UCompositeLayerSceneCapture::PostEditChangeProperty(FPropertyChangedEvent& 
 	{
 		SetCustomRenderPass(bCustomRenderPass);
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, LayerPasses))
-	{
-		if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd)
-		{
-			// Always add elements at the start of the array (top of the stack)
-			Algo::Rotate(LayerPasses, LayerPasses.Num() - 1);
-		}
-	}
+}
+
+void UCompositeLayerSceneCapture::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	SetActors(MoveTemp(Actors));
+
+	SetCustomRenderPass(bCustomRenderPass);
 }
 #endif
 
