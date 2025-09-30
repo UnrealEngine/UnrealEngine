@@ -837,9 +837,12 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 	{
 		FSimpleDelegate OnBrowseDelegate = InArgs._OnBrowseOverride.IsBound() ? InArgs._OnBrowseOverride : FSimpleDelegate::CreateSP(this, &SPropertyEditorAsset::OnBrowse);
 
-		// Only the default SPropertyEditorAsset::OnBrowse delegate supports alt+click to directly open the asset, so we only modify the icon if there is no browse override
-		TAttribute<const FSlateBrush*> IconDelegate = !InArgs._OnBrowseOverride.IsBound() ?
-			TAttribute<const FSlateBrush*>::CreateSP(this, &SPropertyEditorAsset::GetOnBrowseIcon) : TAttribute<const FSlateBrush*>();
+		// Only the default SPropertyEditorAsset::OnBrowse delegate supports alt+click to directly open the asset by default, so we only modify the icon if there is no browse override
+		TAttribute<const FSlateBrush*> IconDelegate = InArgs._OnBrowseIconOverride.IsSet() ? InArgs._OnBrowseIconOverride
+			: !InArgs._OnBrowseOverride.IsBound() ? TAttribute<const FSlateBrush*>::CreateSP(this, &SPropertyEditorAsset::GetOnBrowseIcon)
+			: TAttribute<const FSlateBrush*>();
+
+		TAttribute<FText> OnBrowseToolTip = InArgs._OnBrowseToolTipOverride.IsSet() ? InArgs._OnBrowseToolTipOverride : TAttribute<FText>(this, &SPropertyEditorAsset::GetOnBrowseToolTip);
 
 		// Browse to is readonly. There are cases the reference is set elsewhere other than from the content picker, and we want to allow browsing to.
 		bool bIsPickerEnabled = IsEnabledAttribute.Get();
@@ -864,7 +867,7 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 		[
 			PropertyCustomizationHelpers::MakeBrowseButton(
 				OnBrowseDelegate,
-				TAttribute<FText>( this, &SPropertyEditorAsset::GetOnBrowseToolTip ),
+				OnBrowseToolTip,
 				IsBrowseEnabledAttribute,
 				bIsActor,
 				IconDelegate
@@ -1726,7 +1729,7 @@ FText SPropertyEditorAsset::GetOnBrowseToolTip() const
 		Args.Add(TEXT("Asset"), FText::AsCultureInvariant(Value.Object->GetName()));
 		if (bIsActor)
 		{
-			return FText::Format(LOCTEXT( "SelectSpecificActorInViewport", "Select '{Asset}' in the viewport {AltOpen}"), Args);
+			return FText::Format(LOCTEXT( "SelectSpecificActorInViewport", "Select '{Asset}' in the viewport"), Args);
 		}
 		else
 		{
@@ -1736,7 +1739,7 @@ FText SPropertyEditorAsset::GetOnBrowseToolTip() const
 	
 	if (bIsActor)
 	{
-		return FText::Format(LOCTEXT("SelectActorInViewport", "Select Actor in the viewport {AltOpen}"), Args);
+		return FText::Format(LOCTEXT("SelectActorInViewport", "Select Actor in the viewport"), Args);
 	}
 	else
 	{
@@ -1747,7 +1750,7 @@ FText SPropertyEditorAsset::GetOnBrowseToolTip() const
 const FSlateBrush* SPropertyEditorAsset::GetOnBrowseIcon() const
 {
 	// If the widget is hovered and alt is held down, show the edit icon
-	if (IsHovered() && FSlateApplication::Get().GetModifierKeys().IsAltDown())
+	if (!bIsActor && IsHovered() && FSlateApplication::Get().GetModifierKeys().IsAltDown())
 	{
 		return FAppStyle::Get().GetBrush("Icons.Edit");
 	}
