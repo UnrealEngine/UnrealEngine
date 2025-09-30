@@ -52,3 +52,4 @@ virtual void GetToolDefaultObjectList(TArray<UInteractiveTool*>& ToolCDOs) overr
 };\
 
 DECLARE_TOOL_ACTION_COMMANDS(FSkeletonEditingToolActionCommands);
+DECLARE_TOOL_ACTION_COMMANDS(FSkinWeightsPaintToolActionCommands);

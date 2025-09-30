@@ -1870,6 +1870,7 @@ FSkinWeightsPaintToolCommands::FSkinWeightsPaintToolCommands()
 void FSkinWeightsPaintToolCommands::RegisterCommands()
 {
 	UI_COMMAND(IsolateSelectedBones, "Isolate Selected (Unlock)", "Isolate selected bones by locking all other bones, Skin weights for locked bones cannot be changed", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(ToggleSelectedBonesLockState, "Toggle Selected Lock State", "Toggle the lock state for selected bones, Skin weights for locked bones cannot be changed", EUserInterfaceActionType::Button, FInputChord(EKeys::L));
 	
 	UI_COMMAND(LockSelectedBones, "Lock Selected", "Lock selected bones, Skin weights for locked bones cannot be changed", EUserInterfaceActionType::Button, FInputChord());	
 	UI_COMMAND(UnlockSelectedBones, "Unlock Selected", "Unlock selected bones, Skin weights for locked bones cannot be changed", EUserInterfaceActionType::Button, FInputChord());
@@ -1877,7 +1878,7 @@ void FSkinWeightsPaintToolCommands::RegisterCommands()
 	UI_COMMAND(LockAllBones, "Lock All", "Lock all bones, Skin weights for locked bones cannot be changed", EUserInterfaceActionType::Button, FInputChord());	
 	UI_COMMAND(UnlockAllBones, "Unlock All", "Unlock all bones, Skin weights for locked bones cannot be changed", EUserInterfaceActionType::Button, FInputChord());
 	
-	UI_COMMAND(BypassLocks, "Bypass Locks", "Disable skin weight locking, existing locks are preserved but disabled", EUserInterfaceActionType::ToggleButton, FInputChord());
+	UI_COMMAND(BypassLocks, "Bypass Locks", "Disable skin weight locking, existing locks are preserved but disabled", EUserInterfaceActionType::ToggleButton, FInputChord(EModifierKey::Alt, EKeys::L));
 	
 }
 
@@ -2751,6 +2752,38 @@ float USkinWeightsPaintTool::CalculateBrushFalloff(float Distance) const
 		w = w * w * w;
 	}
 	return w;
+}
+
+void USkinWeightsPaintTool::RegisterActions(FInteractiveToolActionSet& ActionSet)
+{
+	Super::RegisterActions(ActionSet);
+	
+	
+	int32 ActionId = static_cast<int32>(EStandardToolActions::BaseClientDefinedActionID) + 400;
+	auto GetActionId = [&ActionId]
+		{
+			return ActionId++;
+		};
+
+	ActionSet.RegisterAction(this, GetActionId(), TEXT("Toggle Selected Lock State"),
+		LOCTEXT("ToggleSelectedLockState", "Toggle Selected Lock State"),
+		LOCTEXT("ToggleSelectedLockStateDesc", "Toggle the lock state for selected bone(s)"),
+		EModifierKey::None, EKeys::L,
+		[this]()
+		{
+			ToggleSelectedBonesLockState();
+			GetToolManager()->DisplayMessage(LOCTEXT("ToggleLockMessage", "Toggled the lock state for selected bone(s) "), EToolMessageLevel::UserNotification);
+		});
+
+	ActionSet.RegisterAction(this, GetActionId(), TEXT("Toggle Bypass Locks"),
+		LOCTEXT("ToggleBypassLock", "Toggle Bypass Locks"),
+		LOCTEXT("ToggleBypassLockDesc", "Toggle Bypass Locks"),
+		EModifierKey::Alt, EKeys::L,
+		[this]()
+		{
+			ToggleBypassLocks();
+			GetToolManager()->DisplayMessage(LOCTEXT("ToggleBypassLockMessage", "Toggled Lock Bypass Mode"), EToolMessageLevel::UserNotification);
+		});
 }
 
 void USkinWeightsPaintTool::ApplyStamp(const FBrushStampData& Stamp)
@@ -4166,15 +4199,19 @@ TSharedPtr<SWidget> USkinWeightsPaintTool::GetCustomSkeletonTreeWidget(TSharedPt
 				FExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::IsolateSelectedBones),
 				FCanExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::HasSelectedBone));
 			
-			InOutCommandList->MapAction( Commands.LockSelectedBones,
-				FExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::ToggleLockSelectedBones, true),
-				FCanExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::HasSelectedBone));
-			InOutCommandList->MapAction( Commands.UnlockSelectedBones,
-				FExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::ToggleLockSelectedBones, false),
+			InOutCommandList->MapAction( Commands.ToggleSelectedBonesLockState,
+				FExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::ToggleSelectedBonesLockState),
 				FCanExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::HasSelectedBone));
 			
-			InOutCommandList->MapAction( Commands.LockAllBones, FExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::ToggleLockAllBones, true));
-			InOutCommandList->MapAction( Commands.UnlockAllBones, FExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::ToggleLockAllBones, false));
+			InOutCommandList->MapAction( Commands.LockSelectedBones,
+				FExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::SetLockSelectedBones, true),
+				FCanExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::HasSelectedBone));
+			InOutCommandList->MapAction( Commands.UnlockSelectedBones,
+				FExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::SetLockSelectedBones, false),
+				FCanExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::HasSelectedBone));
+			
+			InOutCommandList->MapAction( Commands.LockAllBones, FExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::SetLockAllBones, true));
+			InOutCommandList->MapAction( Commands.UnlockAllBones, FExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::SetLockAllBones, false));
 			
 			InOutCommandList->MapAction( Commands.BypassLocks,
 				FExecuteAction::CreateUObject(this, &USkinWeightsPaintTool::ToggleBypassLocks),
@@ -4184,9 +4221,13 @@ TSharedPtr<SWidget> USkinWeightsPaintTool::GetCustomSkeletonTreeWidget(TSharedPt
 	Delegates.OnExtendContextMenu.BindLambda([](FMenuBuilder& MenuBuilder)
 		{
 			FSkinWeightsPaintToolCommands Commands = FSkinWeightsPaintToolCommands::Get();
-			MenuBuilder.BeginSection("Isolate", LOCTEXT("IsolateSection", "Isolate"));
+
+			
+			
+			MenuBuilder.BeginSection("Common", LOCTEXT("CommonSection", "Common"));
 			{
 				MenuBuilder.AddMenuEntry(Commands.IsolateSelectedBones);
+				MenuBuilder.AddMenuEntry(Commands.ToggleSelectedBonesLockState);
 			}
 			MenuBuilder.EndSection();
 			
@@ -4273,11 +4314,11 @@ TSharedRef<SWidget> USkinWeightsPaintTool::OnGetLockWidget(FName BoneName)
 		{
 			if (LockedBoneIndices.Contains(BoneIndex))
 			{
-				ToggleLockBone(BoneIndex, false);
+				SetLockBone(BoneIndex, false);
 			}
 			else
 			{
-				ToggleLockBone(BoneIndex, true);
+				SetLockBone(BoneIndex, true);
 			}
 			return FReply::Handled();
 		})
@@ -4301,7 +4342,7 @@ TSharedRef<SWidget> USkinWeightsPaintTool::OnGetLockWidget(FName BoneName)
 	return LockButton.ToSharedRef();
 }
 
-void USkinWeightsPaintTool::ToggleLockAllBones(bool bLock)
+void USkinWeightsPaintTool::SetLockAllBones(bool bLock)
 {
 	ISkeletonProvider* SkeletonProvider = CastChecked<ISkeletonProvider>(Target);
 	const FReferenceSkeleton& RefSkeleton = SkeletonProvider->GetSkeleton();
@@ -4309,22 +4350,37 @@ void USkinWeightsPaintTool::ToggleLockAllBones(bool bLock)
 
 	for (BoneIndex BoneIndex = 0; BoneIndex < NumBones; ++BoneIndex)
 	{
-		ToggleLockBone(BoneIndex, bLock);
+		SetLockBone(BoneIndex, bLock);
 	}
 }
 
-void USkinWeightsPaintTool::ToggleLockSelectedBones(bool bLock)
+void USkinWeightsPaintTool::SetLockSelectedBones(bool bLock)
 {
 	for (int32 BoneIndex : SelectedBoneIndices)
 	{
-		ToggleLockBone(BoneIndex, bLock);
+		SetLockBone(BoneIndex, bLock);
 	}
 }
 
 void USkinWeightsPaintTool::IsolateSelectedBones()
 {
-	ToggleLockAllBones(true);
-	ToggleLockSelectedBones(false);
+	SetLockAllBones(true);
+	SetLockSelectedBones(false);
+}
+
+void USkinWeightsPaintTool::ToggleSelectedBonesLockState()
+{
+	for (int32 BoneIndex : SelectedBoneIndices)
+	{
+		if (GetRawLockedBoneIndices().Contains(BoneIndex))
+		{
+			SetLockBone(BoneIndex,false);
+		}
+		else
+		{
+			SetLockBone(BoneIndex, true);
+		}
+	}
 }
 
 void USkinWeightsPaintTool::ToggleBypassLocks()
@@ -4332,7 +4388,7 @@ void USkinWeightsPaintTool::ToggleBypassLocks()
 	bBypassLocks = !bBypassLocks;
 }
 
-void USkinWeightsPaintTool::ToggleLockBone(BoneIndex InBoneIndex, bool bLock)
+void USkinWeightsPaintTool::SetLockBone(BoneIndex InBoneIndex, bool bLock)
 {
 	if (bLock)
 	{
@@ -4356,7 +4412,7 @@ bool USkinWeightsPaintTool::ShouldProceedWithAllBonesUnlocked()
 
 	if (Response == EAppReturnType::Ok)
 	{
-		ToggleLockAllBones(false);	
+		SetLockAllBones(false);	
 	}
 	
 	return Response == EAppReturnType::Ok;

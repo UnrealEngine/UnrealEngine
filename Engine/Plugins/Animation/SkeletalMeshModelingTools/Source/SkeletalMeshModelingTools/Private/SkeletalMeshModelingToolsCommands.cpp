@@ -3,6 +3,7 @@
 #include "SkeletalMeshModelingToolsCommands.h"
 
 #include "SkeletalMesh/SkeletonEditingTool.h"
+#include "SkeletalMesh/SkinWeightsPaintTool.h"
 
 #define LOCTEXT_NAMESPACE "SkeletalMeshModelingToolsCommands"
 
@@ -35,11 +36,13 @@ void FSkeletalMeshModelingToolsActionCommands::GetToolDefaultObjectList(TArray<U
 void FSkeletalMeshModelingToolsActionCommands::RegisterAllToolActions()
 {
 	FSkeletonEditingToolActionCommands::Register();
+	FSkinWeightsPaintToolActionCommands::Register();
 }
 
 void FSkeletalMeshModelingToolsActionCommands::UnregisterAllToolActions()
 {
 	FSkeletonEditingToolActionCommands::Unregister();
+	FSkinWeightsPaintToolActionCommands::Unregister();
 }
 
 void FSkeletalMeshModelingToolsActionCommands::UpdateToolCommandBinding(UInteractiveTool* Tool, TSharedPtr<FUICommandList> UICommandList, bool bUnbind)
@@ -49,6 +52,11 @@ void FSkeletalMeshModelingToolsActionCommands::UpdateToolCommandBinding(UInterac
 	if (ExactCast<USkeletonEditingTool>(Tool) != nullptr)
 	{
 		UPDATE_BINDING(FSkeletonEditingToolActionCommands);
+	}
+
+	if (ExactCast<USkinWeightsPaintTool>(Tool) != nullptr)
+	{
+		UPDATE_BINDING(FSkinWeightsPaintToolActionCommands);
 	}
 }
 
@@ -61,5 +69,6 @@ ToolCDOs.Add(GetMutableDefault<ToolClassName>()); \
 }
 
 DEFINE_TOOL_ACTION_COMMANDS(FSkeletonEditingToolActionCommands, "SkeletalMeshModelingToolsSkeletonEditing", "Skeletal Mesh Modeling Tools - Skeleton Editing Tool", USkeletonEditingTool);
+DEFINE_TOOL_ACTION_COMMANDS(FSkinWeightsPaintToolActionCommands, "SkeletalMeshModelingToolsSkinWeightsPaintTool", "Skeletal Mesh Modeling Tools - Skin Weights Paint Tool", USkinWeightsPaintTool);
 
 #undef LOCTEXT_NAMESPACE

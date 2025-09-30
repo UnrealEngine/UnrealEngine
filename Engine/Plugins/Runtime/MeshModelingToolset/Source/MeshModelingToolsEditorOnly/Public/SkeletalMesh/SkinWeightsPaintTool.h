@@ -330,6 +330,7 @@ public:
 	virtual void RegisterCommands() override;
 	
 	TSharedPtr<FUICommandInfo> IsolateSelectedBones;
+	TSharedPtr<FUICommandInfo> ToggleSelectedBonesLockState;
 	
 	TSharedPtr<FUICommandInfo> LockSelectedBones;
 	TSharedPtr<FUICommandInfo> UnlockSelectedBones;
@@ -822,6 +823,8 @@ public:
 	FOnWeightsChanged OnWeightsChanged;
 
 protected:
+	// UInteractiveTool overrides
+	UE_API virtual void RegisterActions(FInteractiveToolActionSet& ActionSet) override;
 
 	UE_API virtual void ApplyStamp(const FBrushStampData& Stamp);
 	UE_API void OnShutdown(EToolShutdownType ShutdownType) override;
@@ -916,11 +919,12 @@ protected:
 
 	// skin weight locking
 	UE_API virtual TSharedRef<SWidget> OnGetLockWidget(FName BoneName);
-	UE_API void ToggleLockAllBones(bool bLock);
-	UE_API void ToggleLockSelectedBones(bool bLock);
+	UE_API void SetLockAllBones(bool bLock);
+	UE_API void SetLockSelectedBones(bool bLock);
 	UE_API void IsolateSelectedBones();
+	UE_API void ToggleSelectedBonesLockState();
 	UE_API void ToggleBypassLocks();
-	UE_API void ToggleLockBone(BoneIndex InBoneIndex, bool bLock);
+	UE_API void SetLockBone(BoneIndex InBoneIndex, bool bLock);
 
 	TMap<BoneIndex, TSharedPtr<SButton>> LockButtons;
 	TSet<BoneIndex> LockedBoneIndices;
