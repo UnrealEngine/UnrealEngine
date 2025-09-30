@@ -518,6 +518,12 @@ void FDataflowCreateGeometryForBones::DebugDraw(UE::Dataflow::FContext& Context,
 	const FRigidAssetBoneSelection& InSelection = GetValue(Context, &Selection);
 	TRefCountPtr<IDataflowDebugDrawObject> DrawObject(MakeDebugDrawObject<FDataflowDebugDrawBoneSelectionObject>(DataflowRenderingInterface.ModifyDataflowElements(), InSelection));
 	DataflowRenderingInterface.DrawObject(DrawObject);
+
+	TObjectPtr<UBoneGeometryGenerator> InGenerator = GetValue(Context, &Generator);
+	if(InGenerator && InGenerator->CanDebugDraw())
+	{
+		InGenerator->DebugDraw(Context, DataflowRenderingInterface, DebugDrawParameters, InSelection);
+	}
 }
 #endif
 

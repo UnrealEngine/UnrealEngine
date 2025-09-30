@@ -19,7 +19,6 @@ public class ChaosRigidAssetNodes : ModuleRules
 			}
 		);
 		
-		
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
