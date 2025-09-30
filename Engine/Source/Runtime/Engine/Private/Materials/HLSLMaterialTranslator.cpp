@@ -14017,6 +14017,13 @@ bool FHLSLMaterialTranslator::FSubstrateCompilationContext::SubstrateGenerateDer
 						SubstrateMaterialRequestedSizeByte += UintByteSize;
 						SubstrateMaterialRequestedSizeByte += UintByteSize;
 
+						// When using blendable GBuffer, do not account for features's byte requests. as downcasting is done SubstrateExport(). 
+						// Otherwise this would cause material to not compile as we do not demote feature during simplification.
+						if (Substrate::IsSubstrateBlendableGBufferEnabled(ShaderPlatform))
+						{
+							break;
+						}
+
 						if (It.Has(ESubstrateBsdfFeature::EdgeColor | ESubstrateBsdfFeature::SecondRoughnessOrSimpleClearCoat))
 						{
 							SubstrateMaterialRequestedSizeByte += UintByteSize;
