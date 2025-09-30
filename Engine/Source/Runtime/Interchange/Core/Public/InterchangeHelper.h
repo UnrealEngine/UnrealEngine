@@ -8,10 +8,18 @@
 namespace UE::Interchange
 {
 	/**
-	 * Replaces any unsupported characters with "_" character, and removes namespace indicator ":" character
-	 * #todo_interchange: Replace with SanitizeObjectName from InterchangeManager.cpp
+	 * Sanitize InOutName so it's both filename and FName compatible.
+	 * @param InOutName The name to sanitize in place, will be replaced by "Null" if empty or invalid for FName.
 	 */
-	INTERCHANGECORE_API void SanitizeName(FString& OutName, bool bIsJoint = false);
+	INTERCHANGECORE_API void SanitizeName(FString& InOutName, bool bIsJoint = false);
+
+	/**
+	 * Returns a sanitized copy of InName, that is both filename and FName compatible.
+	 * Returns "Null" if empty or invalid for FName.
+	 */
+	INTERCHANGECORE_API FString MakeSanitizedName(const FString& InName, bool bIsJoint = false);
+
+	UE_DEPRECATED(5.7, "Use MakeSanitizedName instead.")
 	INTERCHANGECORE_API FString MakeName(const FString& InName, bool bIsJoint = false);
 
 	/**
@@ -31,14 +39,6 @@ namespace UE::Interchange
 	 * @return The new generated name if out of budget, or just the string if it's in the budget limitation
 	 */
 	INTERCHANGECORE_API FString GetAssetNameWBudget(const FString& ParentPackage, int32 CharBudget, TCHAR CharReplacement = TEXT('_'));
-
-	/**
-     * Returns "Null" if the input is empty or equals "None" (case-insensitive), otherwise returns the input unchanged.
-	 * This avoids Unreal Engine's special handling of "None" as the sentinel NAME_None, which can cause issues during UObject creation.
-     * @param InName - Name string to check.
-     * @return "Null" if InName is empty or "None", otherwise InName.
-    */
-	INTERCHANGECORE_API FString ReplaceNoneWithNull(const FString& InName);
 
 	class FScopedLambda
 	{

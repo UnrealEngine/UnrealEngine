@@ -345,10 +345,10 @@ FString UInterchangeBaseNode::GetDisplayLabel() const
 
 bool UInterchangeBaseNode::SetDisplayLabel(const FString& InDisplayLabel)
 {
-	//Having None as a display label will most certainly cause issue in the editor when creating any kind of asset.
+	//Having a non-FName-friendly display label (like "None" or "_123") will most certainly cause issues in the editor when creating any kind of asset.
 	//It's preferable to be very defensive and avoid that value completely.
 	//This can still be bypassed by using the Attributes system directly.
-	FString Sanitized = UE::Interchange::ReplaceNoneWithNull(InDisplayLabel);
+	FString Sanitized = UE::Interchange::MakeSanitizedName(InDisplayLabel);
 
 	UE::Interchange::EAttributeStorageResult Result = Attributes->RegisterAttribute(UE::Interchange::FBaseNodeStaticData::DisplayLabelKey(), Sanitized);
 	if (IsAttributeStorageResultSuccess(Result))
