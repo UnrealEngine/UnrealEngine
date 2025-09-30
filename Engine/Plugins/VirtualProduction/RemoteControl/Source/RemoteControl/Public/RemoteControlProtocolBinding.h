@@ -458,7 +458,7 @@ public:
 	virtual bool HasMask(ERCMask InMaskBit) const;
 
 	/** Returns the overriden masks. */
-	ERCMask GetOverridenMask() const { return OverridenMasks; }
+	ERCMask GetOverridenMask() const { return static_cast<ERCMask>(OverridenMasks); }
 
 #if WITH_EDITOR
 	/** Retrieves the name of property corresponding to the given column name. */
@@ -576,7 +576,7 @@ protected:
 
 	/** Holds the overriden masks. */
 	UPROPERTY()
-	ERCMask OverridenMasks = ERCMask::NoMask;
+	uint8 OverridenMasks = static_cast<uint8>(ERCMask::NoMask);
 
 #if WITH_EDITOR
 

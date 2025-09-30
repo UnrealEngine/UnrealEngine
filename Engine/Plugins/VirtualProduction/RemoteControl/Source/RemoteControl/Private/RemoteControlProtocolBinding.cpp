@@ -572,13 +572,13 @@ bool FRemoteControlProtocolEntity::ApplyProtocolValueToProperty(const double InP
 		IRemoteControlModule::Get().ResolveObjectProperty(ObjectRef.Access, Object, ObjectRef.PropertyPathInfo, ObjectRef);
 
 		TSharedPtr<FRCMaskingOperation> MaskingOperation = MakeShared<FRCMaskingOperation>(ObjectRef.PropertyPathInfo, Object);
-		if (OverridenMasks == ERCMask::NoMask)
+		if (OverridenMasks == static_cast<uint8>(ERCMask::NoMask))
 		{
 			MaskingOperation->Masks = RemoteControlProperty->GetActiveMasks();
 		}
 		else
 		{
-			MaskingOperation->Masks = OverridenMasks;
+			MaskingOperation->Masks = static_cast<ERCMask>(OverridenMasks);
 		}
 
 		// Cache the values.
@@ -624,17 +624,17 @@ void FRemoteControlProtocolEntity::ResetDefaultBindingState()
 
 void FRemoteControlProtocolEntity::ClearMask(ERCMask InMaskBit)
 {
-	OverridenMasks &= ~InMaskBit;
+	OverridenMasks &= ~static_cast<uint8>(InMaskBit);
 }
 
 void FRemoteControlProtocolEntity::EnableMask(ERCMask InMaskBit)
 {
-	OverridenMasks |= InMaskBit;
+	OverridenMasks |= static_cast<uint8>(InMaskBit);
 }
 
 bool FRemoteControlProtocolEntity::HasMask(ERCMask InMaskBit) const
 {
-	return (OverridenMasks & InMaskBit) != ERCMask::NoMask;
+	return (OverridenMasks & static_cast<uint8>(InMaskBit)) != static_cast<uint8>(ERCMask::NoMask);
 }
 
 #if WITH_EDITOR
