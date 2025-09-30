@@ -22,7 +22,9 @@ namespace UE::AIAssistant
 		LastOpenedUrl = Url;
 
 		EOpenBrowserMode OpenBrowserMode =
-			Config->OpenBrowserModeFromNavigation(
+			IsCurrentUrlMainUrl()
+			? EOpenBrowserMode::Embedded
+			: Config->OpenBrowserModeFromNavigation(
 				Url, Request.bIsRedirect, LastOpenedNonRedirectUrl);
 
 		// If the page can be opened in the embedded browser keep track of the last non-redirect URL.

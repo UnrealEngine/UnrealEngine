@@ -85,6 +85,25 @@ bool FAIAssistantWebBrowserNavigationPolicyTestUpdateToMainUrl::RunTest(
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FAIAssistantWebBrowserNavigationPolicyTestUpdateToChildOfMainUrl,
+	"AI.Assistant.WebBrowserNavigationPolicy.UpdateToChildOfMainUrl",
+	AIAssistantTest::Flags);
+
+bool FAIAssistantWebBrowserNavigationPolicyTestUpdateToChildOfMainUrl::RunTest(
+	const FString& UnusedParameters)
+{
+	auto Config = CreateWebBrowserConfig();
+	FWebBrowserNavigationPolicy NavigationPolicy(Config);
+	(void)TestEqual(
+		TEXT("UseEmbeddedBrowser"),
+		NavigationPolicy.Update(
+			Config->MainUrl + TEXT("/another/page"), CreateWebNavigationRequest()),
+		EOpenBrowserMode::Embedded);
+	(void)TestTrue(TEXT("CurrentIsMainUrl"), NavigationPolicy.IsCurrentUrlMainUrl());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FAIAssistantWebBrowserNavigationPolicyTestUpdateToEmbeddedRedirect,
 	"AI.Assistant.WebBrowserNavigationPolicy.UpdateToEmbeddedRedirect",
 	AIAssistantTest::Flags);
