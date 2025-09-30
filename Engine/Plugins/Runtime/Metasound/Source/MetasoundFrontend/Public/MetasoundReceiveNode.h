@@ -22,10 +22,13 @@ namespace Metasound
 {
 	namespace ReceiveNodeInfo
 	{
-		METASOUND_PARAM(AddressInput, "Address", "Address")
-		METASOUND_PARAM(DefaultDataInput, "Default", "Default")
-		METASOUND_PARAM(Output, "Out", "Out")
+		DECLARE_METASOUND_PARAM(METASOUNDFRONTEND_API, AddressInput)
+		DECLARE_METASOUND_PARAM(METASOUNDFRONTEND_API, DefaultDataInput)
+		DECLARE_METASOUND_PARAM(METASOUNDFRONTEND_API, Output)
 
+		extern METASOUNDFRONTEND_API const FDataVertexMetadata AddressInputMetadata;
+		extern METASOUNDFRONTEND_API const FDataVertexMetadata DefaultDataInputMetadata;
+		extern METASOUNDFRONTEND_API const FDataVertexMetadata OutputMetadata;
 
 		METASOUNDFRONTEND_API FNodeClassName GetClassNameForDataType(const FName& InDataTypeName);
 		METASOUNDFRONTEND_API int32 GetCurrentMajorVersion();
@@ -43,21 +46,6 @@ namespace Metasound
 			static FVertexInterface DeclareVertexInterface()
 			{
 				using namespace ReceiveNodeInfo;
-				static const FDataVertexMetadata AddressInputMetadata
-				{
-					  FText::GetEmpty() // description
-					, METASOUND_GET_PARAM_DISPLAYNAME(AddressInput) // display name
-				};
-				static const FDataVertexMetadata DefaultDataInputMetadata
-				{
-					  FText::GetEmpty() // description
-					, METASOUND_GET_PARAM_DISPLAYNAME(DefaultDataInput) // display name
-				};
-				static const FDataVertexMetadata OutputMetadata
-				{
-					  FText::GetEmpty() // description
-					, METASOUND_GET_PARAM_DISPLAYNAME(Output) // display name
-				};
 				return FVertexInterface(
 					FInputVertexInterface(
 						TInputDataVertex<FSendAddress>(METASOUND_GET_PARAM_NAME(AddressInput), AddressInputMetadata),

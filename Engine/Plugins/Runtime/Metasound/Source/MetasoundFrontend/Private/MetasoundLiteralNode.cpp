@@ -5,6 +5,11 @@
 #define LOCTEXT_NAMESPACE "MetasoundLiteralNode"
 namespace Metasound
 {
+	namespace LiteralNodeNames
+	{
+		DEFINE_METASOUND_PARAM(OutputValue, "Value", "Value")
+	}
+
 	FVertexInterface FLiteralNode::CreateVertexInterface(const FName& InDataTypeName, EVertexAccessType InAccessType)
 	{
 		using namespace LiteralNodeNames; 

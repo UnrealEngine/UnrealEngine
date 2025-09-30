@@ -19,7 +19,7 @@ namespace Metasound
 {
 	namespace LiteralNodeNames
 	{
-		METASOUND_PARAM(OutputValue, "Value", "Value")
+		DECLARE_METASOUND_PARAM(METASOUNDFRONTEND_API, OutputValue)
 	}
 
 	template<typename DataType>

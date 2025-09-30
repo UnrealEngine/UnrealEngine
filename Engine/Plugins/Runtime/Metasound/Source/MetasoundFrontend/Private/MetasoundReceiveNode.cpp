@@ -2,10 +2,32 @@
 
 #include "MetasoundReceiveNode.h"
 
+#define LOCTEXT_NAMESPACE "MetasoundFrontend"
+
 namespace Metasound
 {
 	namespace ReceiveNodeInfo
 	{
+		DEFINE_METASOUND_PARAM(AddressInput, "Address", "Address")
+		DEFINE_METASOUND_PARAM(DefaultDataInput, "Default", "Default")
+		DEFINE_METASOUND_PARAM(Output, "Out", "Out")
+
+		const FDataVertexMetadata AddressInputMetadata
+		{
+			  FText::GetEmpty() // description
+			, METASOUND_GET_PARAM_DISPLAYNAME(AddressInput) // display name
+		};
+		const FDataVertexMetadata DefaultDataInputMetadata
+		{
+			  FText::GetEmpty() // description
+			, METASOUND_GET_PARAM_DISPLAYNAME(DefaultDataInput) // display name
+		};
+		const FDataVertexMetadata OutputMetadata
+		{
+			  FText::GetEmpty() // description
+			, METASOUND_GET_PARAM_DISPLAYNAME(Output) // display name
+		};
+
 		FNodeClassName GetClassNameForDataType(const FName& InDataTypeName)
 		{
 			return FNodeClassName { "Receive", InDataTypeName, FName() };
@@ -16,3 +38,5 @@ namespace Metasound
 		int32 GetCurrentMinorVersion() { return 0; }
 	}
 }
+
+#undef LOCTEXT_NAMESPACE
