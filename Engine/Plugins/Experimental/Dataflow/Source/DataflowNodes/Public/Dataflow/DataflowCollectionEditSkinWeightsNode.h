@@ -8,7 +8,6 @@
 #include "DataflowSkeletalMeshNodes.h"
 #include "Dataflow/DataflowCollectionAttributeKeyNodes.h"
 #include "Dataflow/DataflowNode.h"
-#include "DynamicMesh/DynamicMesh3.h"
 #include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "GPUSkinPublicDefs.h"
@@ -16,6 +15,8 @@
 #include "DataflowCollectionEditSkinWeightsNode.generated.h"
 
 #define UE_API DATAFLOWNODES_API
+
+class UDynamicMesh;
 
 /** Dataflow skin weights data */
 USTRUCT()
@@ -158,12 +159,14 @@ public:
 	/** Get the weights attribute key to retrieve/set the weight values*/
     UE_API FCollectionAttributeKey GetBoneWeightsKey(UE::Dataflow::FContext& Context) const;
 
+	TRefCountPtr<FDataflowDebugDrawSkeletonObject> GetDebugDrawSkeleton() const { return SkeletonObject; }
+
 	/** Validate the skeletal mesh construction */
 	void ValidateSkeletalMeshes() {bValidSkeletalMeshes = true;}
 
 	/** Return the collection offset given a skeletal mesh*/
 	UE_API int32 GetSkeletalMeshOffset(const TObjectPtr<USkeletalMesh>& SkeletalMesh) const;
-	
+
 	class FEditNodeToolChange;
 	UE_API TUniquePtr<class FToolCommandChange> MakeEditNodeToolChange();
 
@@ -197,7 +200,14 @@ private:
 	bool bValidSkeletalMeshes = false;
 
 	/** Transient dynamic meshes built from dataflow render collection */
-	TArray<UE::Geometry::FDynamicMesh3> DynamicMeshes;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UDynamicMesh>> DynamicMeshes;
+
+	/** 
+	* not ideal but for now this is the only way we can update the displayed skeleton 
+	* todo(dataflow) : find a better way to handle skeleton drawing and manipulation post 5.7
+	*/
+	mutable TRefCountPtr<FDataflowDebugDrawSkeletonObject> SkeletonObject;
 };
 
 #undef UE_API

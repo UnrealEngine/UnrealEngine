@@ -30,7 +30,7 @@
 
 namespace UE::Dataflow::Private
 {
-	bool bEditSkinWeightsNodeGeneratesDynamicMesh = false;
+	bool bEditSkinWeightsNodeGeneratesDynamicMesh = true;
 	FAutoConsoleVariableRef CVarEditSkinWeightsNodeGeneratesDynamicMesh(TEXT("p.Dataflow.EditSkinWeightsNodeGeneratesDynamicMesh"), bEditSkinWeightsNodeGeneratesDynamicMesh, TEXT("When on the edit skin weight node will generate dynamic mesh component instead of the mode expensive skeletal mesh ones"));
 
 
@@ -287,7 +287,8 @@ void FDataflowCollectionEditSkinWeightsNode::AddPrimitiveComponents(UE::Dataflow
 		GeometryCollection::Facades::FRenderingFacade RenderingFacade(*RenderCollection);
 		const int32 NumGeometry = RenderingFacade.IsValid() ? RenderingFacade.NumGeometry() : 0;
 		
-		if (UE::Dataflow::Private::bEditSkinWeightsNodeGeneratesDynamicMesh)
+		const bool bHasSkinWeightsDataInRenderCollection = ((RenderingFacade.FindBoneIndices() != nullptr) && (RenderingFacade.FindBoneWeights() != nullptr));
+		if (UE::Dataflow::Private::bEditSkinWeightsNodeGeneratesDynamicMesh && bHasSkinWeightsDataInRenderCollection)
 		{
 			const bool bNeedsConstruction = (DynamicMeshes.Num() != NumGeometry);
 			if (bNeedsConstruction)
@@ -295,10 +296,18 @@ void FDataflowCollectionEditSkinWeightsNode::AddPrimitiveComponents(UE::Dataflow
 				TObjectPtr<USkeletalMesh> InSkeletalMesh = GetValue(Context, &SkeletalMesh, SkeletalMesh);
 
 				DynamicMeshes.SetNum(NumGeometry);
+				for (int32 MeshIndex = 0; MeshIndex < NumGeometry; ++MeshIndex)
+				{
+					DynamicMeshes[MeshIndex] = NewObject<UDynamicMesh>(RootActor);
+				}
+
 				ParallelFor(DynamicMeshes.Num(),
 					[this, &RenderingFacade, &InSkeletalMesh](int32 GeometryIndex)
 					{
-						FDynamicMesh3& DynamicMesh = DynamicMeshes[GeometryIndex];
+						TObjectPtr<UDynamicMesh> DynamicMeshObject = DynamicMeshes[GeometryIndex];
+						check(DynamicMeshObject && DynamicMeshObject->GetMeshPtr());
+
+						FDynamicMesh3& DynamicMesh = DynamicMeshObject->GetMeshRef();
 						UE::Dataflow::Conversion::RenderingFacadeToDynamicMesh(RenderingFacade, GeometryIndex, DynamicMesh);
 
 						if (InSkeletalMesh)
@@ -330,23 +339,13 @@ void FDataflowCollectionEditSkinWeightsNode::AddPrimitiveComponents(UE::Dataflow
 			}
 			if (!DynamicMeshes.IsEmpty())
 			{
-				// copy the meshes because the dynamic component needs to get the ownership and we don't want to loose the cached ones (DynamicMeshes)
-				TArray<FDynamicMesh3> DynamicMeshesToSet;
-				DynamicMeshesToSet.SetNum(NumGeometry);
-				ParallelFor(DynamicMeshes.Num(),
-					[this, &DynamicMeshesToSet](int32 GeometryIndex)
-					{
-						DynamicMeshesToSet[GeometryIndex] = DynamicMeshes[GeometryIndex];
-					});
-
 				PrimitiveComponents.Reserve(PrimitiveComponents.Num() + NumGeometry);
 				UMaterial* DefaultTwoSidedMaterial = Cast<UMaterial>(StaticLoadObject(UMaterial::StaticClass(), NULL, TEXT("/Engine/EditorMaterials/Dataflow/DataflowTwoSidedVertexMaterial")));
 				for (int32 GeometryIndex = 0; GeometryIndex < NumGeometry; ++GeometryIndex)
 				{
 					const FName DynamicMeshName(FString::Printf(TEXT("[%d]_DynamicMesh_(%s)"), GeometryIndex, *FGuid::NewGuid().ToString()));
 					UDynamicMeshComponent* DynamicMeshComponent = NewObject<UDynamicMeshComponent>(RootActor, DynamicMeshName);
-					FDynamicMesh3 DynamicMeshesToMove = DynamicMeshesToSet[GeometryIndex]; // need to copy to not loose the cached ones
-					DynamicMeshComponent->SetMesh(MoveTemp(DynamicMeshesToMove));
+					DynamicMeshComponent->SetDynamicMesh(DynamicMeshes[GeometryIndex]);
 					DynamicMeshComponent->SetOverrideRenderMaterial(DefaultTwoSidedMaterial);
 					PrimitiveComponents.Add(DynamicMeshComponent);
 				}
@@ -569,6 +568,7 @@ void FDataflowCollectionEditSkinWeightsNode::OnInvalidate()
 {
 	bValidSkeletalMeshes = false;
 	DynamicMeshes.Reset();
+	SkeletonObject = nullptr;
 }
 
 #if WITH_EDITOR
@@ -577,12 +577,14 @@ void FDataflowCollectionEditSkinWeightsNode::DebugDraw(UE::Dataflow::FContext& C
 		IDataflowDebugDrawInterface& DataflowRenderingInterface,
 		const FDebugDrawParameters& DebugDrawParameters) const
 {
+	SkeletonObject = nullptr;
+
 	TObjectPtr<USkeletalMesh> InSkeletalMesh = GetValue(Context, &SkeletalMesh, SkeletalMesh);
 	if(InSkeletalMesh)
 	{
-		TRefCountPtr<FDataflowDebugDrawSkeletonObject> SkeletonObject = MakeDebugDrawObject<FDataflowDebugDrawSkeletonObject>(
+		SkeletonObject = MakeDebugDrawObject<FDataflowDebugDrawSkeletonObject>(
 			DataflowRenderingInterface.ModifyDataflowElements(), InSkeletalMesh->GetRefSkeleton());
-	
+
 		DataflowRenderingInterface.DrawObject(TRefCountPtr<IDataflowDebugDrawObject>(SkeletonObject));
 
 		SkeletonObject->OnBoneSelectionChanged.AddLambda([this](const TArray<FName>& BoneNames)
@@ -617,7 +619,6 @@ int32 FDataflowCollectionEditSkinWeightsNode::GetSkeletalMeshOffset(const TObjec
 #endif
 	return INDEX_NONE;
 }
-
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // 

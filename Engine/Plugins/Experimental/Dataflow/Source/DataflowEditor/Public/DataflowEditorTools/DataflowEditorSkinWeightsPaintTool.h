@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "HAL/Platform.h"
 #include "DataflowEditorTools/DataflowEditorToolBuilder.h"
+#include "DataflowEditorTools/DataflowEditorBoneManipulator.h"
 #include "SkeletalMesh/SkinWeightsPaintTool.h"
 
 #include "DataflowEditorSkinWeightsPaintTool.generated.h"
@@ -14,6 +15,9 @@
 class UDataflowContextObject;
 class UDataflowEditorMode;
 struct FDataflowCollectionEditSkinWeightsNode;
+
+class URefSkeletonPoser;
+struct FReferenceSkeleton;
 
 /**
  * Dataflow skin weights tool builder
@@ -38,7 +42,6 @@ protected:
 	UE_API virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
 };
 
-
 /**
  * Dataflow skin weights painting tool
  */
@@ -58,32 +61,33 @@ private:
 	virtual FEditorViewportClient* GetViewportClient() const override {return nullptr;}
 	UE_API virtual void Setup() override;
 	UE_API virtual void OnShutdown(EToolShutdownType ShutdownType) override;
+	UE_API virtual bool CanAccept() const override { return bWeightsHaveChanged; }
+	UE_API virtual void ToggleBoneManipulation(bool bEnable);
+	UE_API virtual const TArray<FTransform>& GetComponentSpaceBoneTransforms();
 	//~ End USkinWeightsPaintTool interface
 
 	void HandleOnBoneSelectionChanged(const TArray<FName>& BoneNames);
+	void HandleOnUpdateRefSkeletonToDraw(FReferenceSkeleton& InOutRefSkeletonToUpdate);
 
-	/** Extract the skin weights from the node */
-	UE_API bool ExtractSkinWeights(TArray<TArray<int32>>& CurrentIndices, TArray<TArray<float>>& CurrentWeights);
-	
+	/** extract the initial weights and indices values as well as the delta values */
+	bool ExtractSkinWeights(TArray<TArray<int32>>& OutCurrentIndices, TArray<TArray<float>>& OutCurrentWeights, TArray<TArray<int32>>& OutSetupIndices, TArray<TArray<float>>& OutSetupWeights);
+
+	void PoseMesh(URefSkeletonPoser* Poser);
+
 	/** Get the skeletal mesh vertex offset in the node collection */
-	UE_API int32 GetVertexOffset() const;
+	int32 GetVertexOffset() const;
 
-	/** Get the LOD description given a  LOD index */
-	UE_API FMeshDescription* GetCurrentDescription(const int32 LODIndex) const;
-	
 	/** Skin weight node associated with that tool */
 	FDataflowCollectionEditSkinWeightsNode* SkinWeightNode = nullptr;
-
-	/** Setup weights used to store the initial values */
-	TArray<TArray<float>> SetupWeights;
-
-	/** Setup indices used to store the initial values */
-	TArray<TArray<int32>> SetupIndices;
 
 	/** Dataflow context object to be used to retrieve the node context data*/
 	TObjectPtr<UDataflowContextObject> DataflowEditorContextObject;
 
-	FDelegateHandle OnBoneSelectionChangedDelgateHandle;
+	TObjectPtr<UDataflowBoneManipulator> BoneManipulator = nullptr;
+	
+	FDelegateHandle OnBoneSelectionChangedDelegateHandle;
+
+	bool bWeightsHaveChanged = false;
 };
 
 
