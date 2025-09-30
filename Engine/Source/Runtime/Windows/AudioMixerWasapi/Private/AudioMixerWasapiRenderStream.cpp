@@ -224,17 +224,31 @@ namespace Audio
 		// The downmixing code assumes float audio buffers
 		check(InAudioOutputFormat.GetEncoding() == EWasapiAudioEncoding::FLOATING_POINT_32);
 
+		int32 StreamFormatNumChannels = InAudioOutputFormat.GetNumChannels();
+
 		DownmixScratchBuffer.Reset();
-		DownmixScratchBuffer.AddUninitialized(InNumFrames * InAudioOutputFormat.GetNumChannels());
+		DownmixScratchBuffer.AddUninitialized(InNumFrames * StreamFormatNumChannels);
 
 		MixdownGainsMap.Reset();
 
-		const float DownmixGain = 1.0f / InNumInputChannels;
-
-		// Gain values used when downmixing from input channel count to mono
-		for (int32 Index = 0; Index < InNumInputChannels; ++Index)
+		// There is a special case where the audio mixer is initialized to 2 channels but the OS is configured to use 
+		// a headphone spatializer.In this case, the callback requests 8 channels of audio despite originally telling 
+		// us that we're 2 channels. So we need to upmix our audio mixer's render to 8 channels.
+		if (InNumInputChannels == 2 && StreamFormatNumChannels == 8)
 		{
-			MixdownGainsMap.Add(DownmixGain);
+			MixdownGainsMap = { 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 
+								0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+		}
+		else
+		{
+			// otherwise, just make this a true mono signal
+			const float DownmixGain = 1.0f / StreamFormatNumChannels;
+
+			// Gain values used when downmixing from input channel count to mono
+			for (int32 Index = 0; Index < InNumInputChannels * StreamFormatNumChannels; ++Index)
+			{
+				MixdownGainsMap.Add(DownmixGain);
+			}
 		}
 	}
 
