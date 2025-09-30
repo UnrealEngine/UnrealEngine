@@ -171,7 +171,7 @@ void UDataflowEditorSkinWeightsPaintTool::ToggleBoneManipulation(bool bEnable)
 	{
 		BoneManipulator->SetEnabled(bEnable);
 	}
-	Super::ToggleBoneManipulation(true);
+	Super::ToggleBoneManipulation(bEnable);
 }
 
 void UDataflowEditorSkinWeightsPaintTool::HandleOnBoneSelectionChanged(const TArray<FName>& BoneNames)
