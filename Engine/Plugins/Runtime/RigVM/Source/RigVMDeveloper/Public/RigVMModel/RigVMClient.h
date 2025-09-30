@@ -7,6 +7,7 @@
 #include "RigVMFunctionLibrary.h"
 #include "RigVMController.h"
 #include "UObject/WeakInterfacePtr.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "RigVMClient.generated.h"
 
 #define UE_API RIGVMDEVELOPER_API
@@ -236,6 +237,8 @@ public:
 	UE_API void SetFromDeprecatedData(URigVMGraph* InDefaultGraph, URigVMFunctionLibrary* InFunctionLibrary);
 	UE_API void SetExternalModelHost(IRigVMClientExternalModelHost* InExternalModelHost);
 
+	UE_API FRigVMClient& operator =(const FRigVMClient& InOther);
+
 	UE_API void Reset();
 	int32 Num() const { return GetModels().Num(); }
 	UE_DEPRECATED(5.5, "Please use GetDefaultSchema or get a schema per controller/graph.")
@@ -404,9 +407,21 @@ private:
 	FRigVMClientPostGraphModified PostGraphModifiedDelegate;
 #endif // WITH_EDITOR
 
+	mutable FTransactionallySafeCriticalSection OuterClientHostLock;
+	mutable FTransactionallySafeCriticalSection ControllersLock;
+
 	friend class UEngineTestClientHost;
 	friend class URigVMBlueprint;
 	friend class IRigVMAssetInterface;
+};
+
+template<>
+struct TStructOpsTypeTraits<FRigVMClient> : public TStructOpsTypeTraitsBase2<FRigVMClient>
+{
+	enum 
+	{
+		WithCopy = true,
+	};
 };
 
 #undef UE_API
