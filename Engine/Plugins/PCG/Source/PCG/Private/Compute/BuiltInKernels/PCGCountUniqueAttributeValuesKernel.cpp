@@ -225,7 +225,7 @@ void UPCGCountUniqueAttributeValuesKernel::CreateAdditionalInputDataInterfaces(F
 	Super::CreateAdditionalInputDataInterfaces(InOutContext, InObjectOuter, OutDataInterfaces);
 
 	TObjectPtr<UPCGCountUniqueAttributeValuesDataInterface> KernelDI = InOutContext.NewObject_AnyThread<UPCGCountUniqueAttributeValuesDataInterface>(InObjectOuter);
-	KernelDI->ProducerKernel = this;
+	KernelDI->SetProducerKernel(this);
 	KernelDI->SetAttributeToCountName(AttributeName);
 	KernelDI->SetEmitPerDataCounts(bEmitPerDataCounts);
 	KernelDI->SetOutputRawBuffer(bOutputRawBuffer);

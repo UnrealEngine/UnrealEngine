@@ -611,7 +611,7 @@ void UPCGCustomHLSLKernel::CreateAdditionalInputDataInterfaces(FPCGGPUCompilatio
 	Super::CreateAdditionalInputDataInterfaces(InOutContext, InObjectOuter, OutDataInterfaces);
 
 	TObjectPtr<UPCGCustomHLSLDataInterface> NodeDI = InOutContext.NewObject_AnyThread<UPCGCustomHLSLDataInterface>(InObjectOuter);
-	NodeDI->ProducerKernel = this;
+	NodeDI->SetProducerKernel(this);
 
 	OutDataInterfaces.Add(NodeDI);
 }

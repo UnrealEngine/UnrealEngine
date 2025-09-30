@@ -74,7 +74,7 @@ UComputeDataProvider* UPCGNormalToDensityDataInterface::CreateDataProvider() con
 
 FComputeDataProviderRenderProxy* UPCGNormalToDensityProvider::GetRenderProxy()
 {
-	const UPCGNormalToDensitySettings* Settings = CastChecked<UPCGNormalToDensitySettings>(ProducerKernel->GetSettings());
+	const UPCGNormalToDensitySettings* Settings = CastChecked<UPCGNormalToDensitySettings>(GetProducerKernel()->GetSettings());
 
 	FPCGNormalToDensityDataProviderProxy::FNormalToDensityData_RenderThread ProxyData;
 	ProxyData.Normal = Settings->Normal;

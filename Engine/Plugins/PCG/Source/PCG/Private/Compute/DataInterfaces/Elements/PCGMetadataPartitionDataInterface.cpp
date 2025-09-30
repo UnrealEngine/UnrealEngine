@@ -86,16 +86,6 @@ UComputeDataProvider* UPCGMetadataPartitionDataInterface::CreateDataProvider() c
 	return NewObject<UPCGMetaDataPartitionDataProvider>();
 }
 
-void UPCGMetaDataPartitionDataProvider::Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetaDataPartitionDataProvider::Initialize);
-
-	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
-
-	const UPCGMetadataPartitionDataInterface* DataInterface = CastChecked<UPCGMetadataPartitionDataInterface>(InDataInterface);
-	ProducerKernel = DataInterface->ProducerKernel;
-}
-
 bool UPCGMetaDataPartitionDataProvider::PerformPreExecuteReadbacks_GameThread(UPCGDataBinding* InBinding)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetaDataPartitionDataProvider::PerformPreExecuteReadbacks_GameThread);
@@ -108,7 +98,7 @@ bool UPCGMetaDataPartitionDataProvider::PerformPreExecuteReadbacks_GameThread(UP
 
 	if (AnalysisDataIndices.IsEmpty())
 	{
-		AnalysisDataIndices = InBinding->GetPinInputDataIndices(ProducerKernel, PCGMetadataPartitionConstants::ElementCountsPinLabel);
+		AnalysisDataIndices = InBinding->GetPinInputDataIndices(GetProducerKernel(), PCGMetadataPartitionConstants::ElementCountsPinLabel);
 
 		if (AnalysisDataIndices.IsEmpty())
 		{
@@ -136,7 +126,6 @@ bool UPCGMetaDataPartitionDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGMetadataPartitionDataInterface::PrepareForExecute_GameThread);
 	check(InBinding);
-	check(ProducerKernel);
 
 	if (!Super::PrepareForExecute_GameThread(InBinding))
 	{
@@ -149,7 +138,7 @@ bool UPCGMetaDataPartitionDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 		return true;
 	}
 
-	const TSharedPtr<const FPCGDataCollectionDesc> InputDesc = InBinding->GetCachedKernelPinDataDesc(ProducerKernel, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
+	const TSharedPtr<const FPCGDataCollectionDesc> InputDesc = InBinding->GetCachedKernelPinDataDesc(GetProducerKernel(), PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
 	if (!InputDesc)
 	{
 		UE_LOG(LogPCG, Error, TEXT("UPCGMetaDataPartitionDataProvider: Could not retrieve input data description."));
@@ -216,12 +205,12 @@ bool UPCGMetaDataPartitionDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 		}
 	}
 
-	const UPCGMetadataPartitionSettings* Settings = Cast<UPCGMetadataPartitionSettings>(ProducerKernel->GetSettings());
+	const UPCGMetadataPartitionSettings* Settings = Cast<UPCGMetadataPartitionSettings>(GetProducerKernel()->GetSettings());
 	check(Settings);
 
 	if (ensure(Settings->PartitionAttributeSelectors.Num() == 1 && Settings->PartitionAttributeSelectors[0].IsBasicAttribute()))
 	{
-		const TSharedPtr<const FPCGDataCollectionDesc> InputDataDesc = InBinding->GetCachedKernelPinDataDesc(ProducerKernel, PCGPinConstants::DefaultInputLabel, /*bIsInput*/true);
+		const TSharedPtr<const FPCGDataCollectionDesc> InputDataDesc = InBinding->GetCachedKernelPinDataDesc(GetProducerKernel(), PCGPinConstants::DefaultInputLabel, /*bIsInput*/true);
 
 		if (!ensure(InputDataDesc))
 		{

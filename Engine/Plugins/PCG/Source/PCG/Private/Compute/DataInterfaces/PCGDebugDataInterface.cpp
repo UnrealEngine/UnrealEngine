@@ -83,7 +83,7 @@ FComputeDataProviderRenderProxy* UPCGDebugDataProvider::GetRenderProxy()
 {
 	const UPCGSettings* Settings = GetProducerSettings();
 	const FString SettingsName = Settings ? Settings->GetName() : TEXT("MISSINGSETTINGS");
-	const FString KernelName = ProducerKernel ? ProducerKernel->GetName() : TEXT("MISSINGKERNEL");
+	const FString KernelName = GetProducerKernel() ? GetProducerKernel()->GetName() : TEXT("MISSINGKERNEL");
 
 	auto ProcessReadbackData_RenderThread = [SettingsName=SettingsName, KernelName=KernelName](const void* InData, int InNumBytes)
 	{

@@ -544,7 +544,7 @@ void UPCGDataCollectionDataProvider::Initialize(const UComputeDataInterface* InD
 	Super::Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
 
 	// Initialize settings relevant for data produced on GPU.
-	if (!bProducedByCPU)
+	if (!IsProducedByCPU())
 	{
 		const UPCGDataCollectionDataInterface* DataInterface = CastChecked<UPCGDataCollectionDataInterface>(InDataInterface);
 
@@ -564,18 +564,18 @@ bool UPCGDataCollectionDataProvider::PrepareForExecute_GameThread(UPCGDataBindin
 		return false;
 	}
 
-	if (!PinDesc)
+	if (!GetPinDescription())
 	{
 		UE_LOG(LogPCG, Warning, TEXT("UPCGDataCollectionDataProvider: missing kernel pin data description. Kernel='%s', output pin label='%s'"),
-			ProducerKernel ? *ProducerKernel->GetName() : TEXT("MISSING"),
-			*OutputPinLabel.ToString());
+			GetProducerKernel() ? *GetProducerKernel()->GetName() : TEXT("MISSING"),
+			*GetOutputPinLabel().ToString());
 
 		return true;
 	}
 
 	if (!bBufferSizeValidated)
 	{
-		SizeBytes = PinDesc->ComputePackedSizeBytes();
+		SizeBytes = GetPinDescription()->ComputePackedSizeBytes();
 		bIsBufferSizeValid = !PCGComputeHelpers::IsBufferSizeTooLarge(SizeBytes);
 
 		if (!bIsBufferSizeValid)
@@ -586,16 +586,16 @@ bool UPCGDataCollectionDataProvider::PrepareForExecute_GameThread(UPCGDataBindin
 		bBufferSizeValidated = true;
 	}
 
-	if (bProducedByCPU)
+	if (IsProducedByCPU())
 	{
 		if (!DataAdaptor)
 		{
 			// Requires virtual input pin labels to pick the data items from the compute graph element's input data collection.
-			check(!DownstreamInputPinLabelAliases.IsEmpty());
-			DataAdaptor = MakeShared<FPCGDataUploadAdaptor>(InBinding, PinDesc, DownstreamInputPinLabelAliases[0]);
+			check(!GetDownstreamInputPinLabelAliases().IsEmpty());
+			DataAdaptor = MakeShared<FPCGDataUploadAdaptor>(InBinding, GetPinDescription(), GetDownstreamInputPinLabelAliases()[0]);
 		}
 
-		const bool bPreparationDone = !DataAdaptor || DataAdaptor->PrepareData_GameThread(ProducerKernel, GetProducerSettings());
+		const bool bPreparationDone = !DataAdaptor || DataAdaptor->PrepareData_GameThread(GetProducerKernel(), GetProducerSettings());
 
 #if WITH_EDITOR
 		if (bPreparationDone && DataAdaptor && DataAdaptor->IsUploadingFromCPU())
@@ -631,15 +631,15 @@ FComputeDataProviderRenderProxy* UPCGDataCollectionDataProvider::GetRenderProxy(
 	FPCGDataCollectionDataProviderProxy::FSetupParams ProxyParams =
 	{
 		.DataProvider = this,
-		.PinDesc = PinDesc,
+		.PinDesc = GetPinDescription(),
 		.SizeBytes = SizeBytes,
 		.bIsBufferSizeValid = bIsBufferSizeValid,
-		.ExportMode = ExportMode,
+		.ExportMode = GetExportMode(),
 		.bZeroInitialize = bRequiresZeroInitialization,
 		.ElementCountMultiplier = ElementCountMultiplier,
-		.OutputPinLabel = OutputPinLabel,
-		.OutputPinLabelAlias = OutputPinLabelAlias,
-		.bProducedByCPU = bProducedByCPU,
+		.OutputPinLabel = GetOutputPinLabel(),
+		.OutputPinLabelAlias = GetOutputPinLabelAlias(),
+		.bProducedByCPU = IsProducedByCPU(),
 		.DataAdaptor = DataAdaptor,
 	};
 
@@ -670,7 +670,7 @@ FPCGDataCollectionDataProviderProxy::FPCGDataCollectionDataProviderProxy(const F
 	, bProducedByCPU(InParams.bProducedByCPU)
 	, DataAdaptor(InParams.DataAdaptor)
 {
-	OriginatingGenerationCount = DataProviderWeakPtr->GenerationCounter;
+	OriginatingGenerationCount = DataProviderWeakPtr->GetGenerationCounter();
 
 	if (InParams.PinDesc)
 	{
@@ -804,7 +804,7 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 					return;
 				}
 
-				if (DataProvider->GenerationCounter != GenerationCount)
+				if (DataProvider->GetGenerationCounter() != GenerationCount)
 				{
 					return;
 				}

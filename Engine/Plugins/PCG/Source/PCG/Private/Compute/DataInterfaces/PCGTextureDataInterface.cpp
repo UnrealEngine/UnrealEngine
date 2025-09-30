@@ -297,8 +297,8 @@ void UPCGTextureDataProvider::BuildInfosFromDataCollection(UPCGDataBinding* InBi
 	check(InBinding);
 
 	// Take any input pin label alias to obtain the data from the input data collection.
-	check(!DownstreamInputPinLabelAliases.IsEmpty());
-	const TArray<FPCGTaggedData> InputTaggedData = InBinding->InputDataCollection.GetInputsByPin(DownstreamInputPinLabelAliases[0]);
+	check(!GetDownstreamInputPinLabelAliases().IsEmpty());
+	const TArray<FPCGTaggedData> InputTaggedData = InBinding->InputDataCollection.GetInputsByPin(GetDownstreamInputPinLabelAliases()[0]);
 
 	for (int I = 0; I < InputTaggedData.Num(); ++I)
 	{
@@ -323,7 +323,7 @@ void UPCGTextureDataProvider::BuildInfosFromDataCollection(UPCGDataBinding* InBi
 			else
 			{
 				UE_LOG(LogPCG, Warning, TEXT("Texture data interface on pin '%s' received too many textures to bind. Only the first %d textures will be bound."),
-					*DownstreamInputPinLabelAliases[0].ToString(),
+					*GetDownstreamInputPinLabelAliases()[0].ToString(),
 					PCGTextureDataInterfaceConstants::MAX_NUM_SRV_BINDINGS);
 				continue;
 			}
@@ -338,7 +338,6 @@ void UPCGTextureDataProvider::BuildInfosFromDataCollection(UPCGDataBinding* InBi
 void UPCGTextureDataProvider::BuildInfosFromDataDescription(UPCGDataBinding* InBinding)
 {
 	check(InBinding);
-	check(PinDesc);
 
 	TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->ContextHandle.Pin();
 	FPCGContext* Context = ContextHandle ? ContextHandle->GetContext() : nullptr;
@@ -347,6 +346,9 @@ void UPCGTextureDataProvider::BuildInfosFromDataDescription(UPCGDataBinding* InB
 	{
 		return;
 	}
+
+	TSharedPtr<const FPCGDataCollectionDesc> PinDesc = GetPinDescription();
+	check(PinDesc);
 
 	const FBox OriginalLocalBounds = Context->ExecutionSource->GetExecutionState().GetOriginalLocalSpaceBounds();
 	FTransform Transform = Context->ExecutionSource->GetExecutionState().GetOriginalTransform();
@@ -368,7 +370,7 @@ void UPCGTextureDataProvider::BuildInfosFromDataDescription(UPCGDataBinding* InB
 			else
 			{
 				UE_LOG(LogPCG, Warning, TEXT("Texture data interface on pin '%s' received too many texture UAVs to bind. Only the first %d texture UAVs will be bound."),
-					*OutputPinLabel.ToString(),
+					*GetOutputPinLabel().ToString(),
 					PCGTextureDataInterfaceConstants::MAX_NUM_UAV_BINDINGS);
 				continue;
 			}
@@ -388,9 +390,9 @@ FPCGTextureDataProviderProxy::FPCGTextureDataProviderProxy(TWeakObjectPtr<UPCGTe
 	BindingInfos = InDataProvider->GetBindingInfos();
 	TextureInfos = InDataProvider->GetTextureInfos();
 	ExportMode = InDataProvider->GetExportMode();
-	OutputPinLabel = InDataProvider->OutputPinLabel;
-	OutputPinLabelAlias = InDataProvider->OutputPinLabelAlias;
-	OriginatingGenerationCount = InDataProvider->GenerationCounter;
+	OutputPinLabel = InDataProvider->GetOutputPinLabel();
+	OutputPinLabelAlias = InDataProvider->GetOutputPinLabelAlias();
+	OriginatingGenerationCount = InDataProvider->GetGenerationCounter();
 	DataProviderWeakPtr_GT = InDataProvider;
 	PinDesc = InDataProvider->GetPinDescription();
 }
@@ -604,7 +606,7 @@ void FPCGTextureDataProviderProxy::ExportTextureUAVs(const TArray<TRefCountPtr<I
 			return;
 		}
 
-		if (DataProvider->GenerationCounter != GenerationCount)
+		if (DataProvider->GetGenerationCounter() != GenerationCount)
 		{
 			return;
 		}

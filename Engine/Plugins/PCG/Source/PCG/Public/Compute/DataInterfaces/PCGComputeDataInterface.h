@@ -25,19 +25,27 @@ public:
 	PCG_API virtual void SetOutputPin(FName InOutputPinLabel, const FName* InOptionalOutputPinLabelAlias = nullptr);
 
 	void SetProducerSettings(const UPCGSettings* InProducerSettings);
-	const UPCGSettings* GetProducerSettings() const;
+	PCG_API const UPCGSettings* GetProducerSettings() const;
 
-	PCG_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+	void SetProducerKernel(TObjectPtr<const UPCGComputeKernel> InProducerKernel) { ProducerKernel = InProducerKernel; }
+	TObjectPtr<const UPCGComputeKernel> GetProducerKernel() const { return ProducerKernel; }
 
 	/** Set whether data originates from the CPU and should be uploaded to the GPU. */
 	void SetProducedByCPU(bool bInProducedByCPU) { bProducedByCPU = bInProducedByCPU; }
+	bool IsProducedByCPU() const { return bProducedByCPU; }
 
-public:
+	void SetGraphBindingIndex(int32 InGraphBindingIndex) { GraphBindingIndex = InGraphBindingIndex; }
+	int32 GetGraphBindingIndex() const { return GraphBindingIndex; }
+
+	FName GetOutputPinLabel() const { return OutputPinLabel; }
+	FName GetOutputPinLabelAlias() const { return OutputPinLabelAlias; }
+	const TArray<FName>& GetDownstreamInputPinLabelAliases() const { return DownstreamInputPinLabelAliases; }
+
+	PCG_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+
+private:
 	UPROPERTY()
 	int32 GraphBindingIndex = INDEX_NONE;
-
-	UPROPERTY()
-	TObjectPtr<const UPCGComputeKernel> ProducerKernel;
 
 	/** Label of output pin that this data interface is associated with. */
 	UPROPERTY()
@@ -53,7 +61,9 @@ public:
 	UPROPERTY()
 	bool bProducedByCPU = false;
 
-protected:
+	UPROPERTY()
+	TObjectPtr<const UPCGComputeKernel> ProducerKernel;
+
 	UPROPERTY()
 	TSoftObjectPtr<const UPCGSettings> ProducerSettings;
 
@@ -70,47 +80,55 @@ public:
 	PCG_API virtual void Reset() override;
 
 	/** Called before PrepareForExecute to allow data providers to do any readbacks and finalize data descriptions. */
-	PCG_API virtual bool PerformPreExecuteReadbacks_GameThread(UPCGDataBinding* InBinding) { return true; }
+	virtual bool PerformPreExecuteReadbacks_GameThread(UPCGDataBinding* InBinding) { return true; }
 
 	/* Called prior to GetRenderProxy and execution. Any processing of data descriptions should be done here (after PerformPreExecuteReadbacks has been called). */
-	PCG_API virtual bool PrepareForExecute_GameThread(UPCGDataBinding* InBinding) { return true; }
+	virtual bool PrepareForExecute_GameThread(UPCGDataBinding* InBinding) { return true; }
 
 	/** Return true when all done. */
-	PCG_API virtual bool PostExecute(UPCGDataBinding* InBinding) { return true; }
+	virtual bool PostExecute(UPCGDataBinding* InBinding) { return true; }
 
 	/** Release any handles to transient resources like GPU buffers. */
 	virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr) {}
 
-	const UPCGSettings* GetProducerSettings() const;
+	PCG_API const UPCGSettings* GetProducerSettings() const;
 	void SetProducerSettings(const UPCGSettings* InSettings);
+
+	TObjectPtr<const UPCGComputeKernel> GetProducerKernel() const { return ProducerKernel; }
+
+	/** Set whether data originates from the CPU and should be uploaded to the GPU. */
+	bool IsProducedByCPU() const { return bProducedByCPU; }
+	int32 GetGraphBindingIndex() const { return GraphBindingIndex; }
+	FName GetOutputPinLabel() const { return OutputPinLabel; }
+	FName GetOutputPinLabelAlias() const { return OutputPinLabelAlias; }
+	const TArray<FName>& GetDownstreamInputPinLabelAliases() const { return DownstreamInputPinLabelAliases; }
+	int64 GetGenerationCounter() const { return GenerationCounter; }
 
 	PCG_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
 protected:
 #if WITH_EDITOR
-	void NotifyProducerUploadedData(UPCGDataBinding* InBinding);
+	PCG_API void NotifyProducerUploadedData(UPCGDataBinding* InBinding);
 #endif
 
-public:
+private:
 	int32 GraphBindingIndex = INDEX_NONE;
 	FName OutputPinLabel;
 	FName OutputPinLabelAlias;
 	TArray<FName> DownstreamInputPinLabelAliases;
 	bool bProducedByCPU = false;
 
-	/** Bumped each time the data provider is initialized or reset, so that async callbacks can detect if they originated from a previous usage of the data provider and no-op. */
-	std::atomic<uint64> GenerationCounter = 0;
-
-protected:
 	UPROPERTY()
 	TObjectPtr<const UPCGComputeKernel> ProducerKernel;
 
-private:
 	/** Settings of node that produces this data, normally the upstream node. */
 	UPROPERTY()
 	TSoftObjectPtr<const UPCGSettings> ProducerSettings;
 
 	mutable TObjectPtr<const UPCGSettings> ResolvedProducerSettings = nullptr;
+
+	/** Bumped each time the data provider is initialized or reset, so that async callbacks can detect if they originated from a previous usage of the data provider and no-op. */
+	std::atomic<uint64> GenerationCounter = 0;
 };
 
 /** Interface for data that can be exported/downloaded from the GPU to the CPU. */
@@ -123,7 +141,7 @@ public:
 	void SetRequiresExport(bool bInRequiresExport) { bRequiresExport = bInRequiresExport; }
 	bool GetRequiresExport() const { return bRequiresExport; }
 
-protected:
+private:
 	/** Whether this data is passed to downstream tasks outside of this compute graph. */
 	UPROPERTY()
 	bool bRequiresExport = false;
@@ -149,17 +167,17 @@ public:
 
 	EPCGExportMode GetExportMode() const { return ExportMode; }
 	UPCGDataBinding* GetDataBinding() const { return Binding.Get(); }
-	TSharedPtr<const FPCGDataCollectionDesc> GetPinDescription() const { return PinDesc; }
+	TSharedPtr<const FPCGDataCollectionDesc> GetPinDescription() const { return PinDataDescription; }
 
 	DECLARE_EVENT(UPCGExportableDataProvider, FOnDataExported);
 	FOnDataExported& OnDataExported_GameThread() { return OnDataExported; }
 
-protected:
+private:
 	EPCGExportMode ExportMode = EPCGExportMode::NoExport;
 	FOnDataExported OnDataExported;
 
 	TWeakObjectPtr<UPCGDataBinding> Binding;
-	TSharedPtr<const FPCGDataCollectionDesc> PinDesc = nullptr;
+	TSharedPtr<const FPCGDataCollectionDesc> PinDataDescription = nullptr;
 };
 
 /** Interface for marshalling settings/params to the GPU. */

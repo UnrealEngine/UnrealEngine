@@ -267,7 +267,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 
 				TWeakObjectPtr<UPCGExportableDataProvider> DataProviderWeak = DataProvider;
 
-				const uint64 OriginatingGenerationCount = DataProvider->GenerationCounter;
+				const uint64 OriginatingGenerationCount = DataProvider->GetGenerationCounter();
 
 				DataProvider->OnDataExported_GameThread().AddLambda([ContextHandle = Context->GetOrCreateHandle(), DataProviderWeak, GenerationCount = OriginatingGenerationCount]()
 				{
@@ -277,7 +277,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 					FPCGComputeGraphContext* ContextPtr = static_cast<FPCGComputeGraphContext*>(SharedHandle ? SharedHandle->GetContext() : nullptr);
 					UPCGExportableDataProvider* DataProvider = DataProviderWeak.Get();
 
-					if (!DataProvider || !ContextPtr || GenerationCount != DataProvider->GenerationCounter)
+					if (!DataProvider || !ContextPtr || GenerationCount != DataProvider->GetGenerationCounter())
 					{
 						// Safe to just jump out. The GPU buffer is ref counted.
 						return;

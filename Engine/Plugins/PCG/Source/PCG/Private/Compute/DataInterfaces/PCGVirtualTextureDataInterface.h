@@ -51,7 +51,7 @@ private:
 
 /** Compute Framework Data Provider for reading a virtual texture. */
 UCLASS()
-class UPCGVirtualTextureDataProvider : public UComputeDataProvider
+class UPCGVirtualTextureDataProvider : public UPCGComputeDataProvider
 {
 	GENERATED_BODY()
 

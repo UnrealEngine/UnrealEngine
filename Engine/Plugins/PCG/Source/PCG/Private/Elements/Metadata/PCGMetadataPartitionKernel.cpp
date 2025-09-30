@@ -207,7 +207,7 @@ void UPCGMetadataPartitionKernel::CreateAdditionalInputDataInterfaces(FPCGGPUCom
 	Super::CreateAdditionalInputDataInterfaces(InOutContext, InObjectOuter, OutDataInterfaces);
 
 	TObjectPtr<UPCGMetadataPartitionDataInterface> NodeDI = InOutContext.NewObject_AnyThread<UPCGMetadataPartitionDataInterface>(InObjectOuter);
-	NodeDI->ProducerKernel = this;
+	NodeDI->SetProducerKernel(this);
 	OutDataInterfaces.Add(NodeDI);
 }
 #endif

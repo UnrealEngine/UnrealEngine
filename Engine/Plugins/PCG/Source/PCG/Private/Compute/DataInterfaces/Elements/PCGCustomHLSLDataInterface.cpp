@@ -64,7 +64,7 @@ bool UPCGCustomHLSLDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* I
 		return false;
 	}
 
-	KernelParams = InBinding->GetCachedKernelParams(ProducerKernel);
+	KernelParams = InBinding->GetCachedKernelParams(GetProducerKernel());
 
 	return true;
 }

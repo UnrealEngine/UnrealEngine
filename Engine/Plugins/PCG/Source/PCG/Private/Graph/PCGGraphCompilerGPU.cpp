@@ -990,7 +990,7 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 
 		if (DataInterface)
 		{
-			DataInterface->ProducerKernel = ProducerKernel;
+			DataInterface->SetProducerKernel(ProducerKernel);
 			DataInterface->SetProducerSettings(ProducerSettings);
 			DataInterface->SetOutputPin(PinProperties.Label);
 			DataInterface->SetProducedByCPU(Params.bProducedByCPU);
@@ -1429,7 +1429,7 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 			UPCGDebugDataInterface* DebugDI = InOutContext.NewObject_AnyThread<UPCGDebugDataInterface>(InOutComputeGraph);
 			DebugDI->SetDebugBufferSize(Settings->DebugBufferSize);
 			DebugDI->SetProducerSettings(Settings);
-			DebugDI->ProducerKernel = KernelWithBindings.Kernel;
+			DebugDI->SetProducerKernel(KernelWithBindings.Kernel);
 
 			const int32 DebugDIIndex = InOutComputeGraph->DataInterfaces.Num();
 			InOutComputeGraph->DataInterfaces.Add(DebugDI);
@@ -1643,9 +1643,9 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 						}
 
 						UPCGComputeDataInterface* PCGDataInterface = Cast<UPCGComputeDataInterface>(DataInterface);
-						if (PCGDataInterface && PCGDataInterface->GraphBindingIndex == INDEX_NONE)
+						if (PCGDataInterface && PCGDataInterface->GetGraphBindingIndex() == INDEX_NONE)
 						{
-							PCGDataInterface->GraphBindingIndex = GraphBindingIndex;
+							PCGDataInterface->SetGraphBindingIndex(GraphBindingIndex);
 						}
 					}
 				}
