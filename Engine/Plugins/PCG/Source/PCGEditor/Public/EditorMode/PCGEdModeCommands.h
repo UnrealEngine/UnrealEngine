@@ -69,7 +69,7 @@ public:
 	TArray<TSharedPtr<FUICommandInfo>> GetPaintContextToolCommands();
 
 	/*** PCG EDITOR MODE TOOLS - Volume Context **/
-	TSharedPtr<FUICommandInfo> EnableCreateVolumeTool;
+	TSharedPtr<FUICommandInfo> EnableVolumeTool;
 	TArray<TSharedPtr<FUICommandInfo>> GetVolumeContextToolCommands();
 };
 
@@ -91,6 +91,6 @@ virtual void GetToolDefaultObjectList(TArray<UInteractiveTool*>& ToolCDOs) overr
 DECLARE_TOOL_COMMANDS(FPCGDrawSplineCommands);
 DECLARE_TOOL_COMMANDS(FPCGDrawSurfaceCommands);
 DECLARE_TOOL_COMMANDS(FPCGPaintCommands);
-DECLARE_TOOL_COMMANDS(FPCGCreateVolumeCommands);
+DECLARE_TOOL_COMMANDS(FPCGVolumeCommands);
 
 #undef DECLARE_TOOL_COMMANDS

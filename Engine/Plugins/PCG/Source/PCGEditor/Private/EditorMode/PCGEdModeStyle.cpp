@@ -73,7 +73,7 @@ FPCGEditorModeStyle::FPCGEditorModeStyle()
 
 		Set("PCGEditorMode.Tools.Paint", new IMAGE_BRUSH_SVG("Icons/EdMode/Paint", Icon20x20));
 
-		Set("PCGEditorMode.Tools.CreateVolume", new IMAGE_BRUSH_SVG("Icons/EdMode/Volume", Icon20x20));
+		Set("PCGEditorMode.Tools.Volume", new IMAGE_BRUSH_SVG("Icons/EdMode/Volume", Icon20x20));
 	}
 
 	// Backdrops and backgrounds

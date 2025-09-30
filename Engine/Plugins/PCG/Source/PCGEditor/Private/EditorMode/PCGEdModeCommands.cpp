@@ -9,7 +9,7 @@
 #include "EditorMode/Tools/Helpers/PCGEdModeEditorUtilities.h"
 #include "EditorMode/Tools/Line/PCGDrawSplineTool.h"
 #include "EditorMode/Tools/Paint/PCGPaintTool.h"
-#include "EditorMode/Tools/Volume/PCGCreateVolumeTool.h"
+#include "EditorMode/Tools/Volume/PCGVolumeTool.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/OutputDeviceNull.h"
 
@@ -87,19 +87,19 @@ void FPCGEditorModeToolCommands::RegisterCommands()
 	PCG_TOOL_COMMAND_INFO(EnableDrawSplineTool, "DrawSpline", "Draw Spline", "Use the 'Draw Spline' tool to build a spline for PCG.", "PCGEditorMode.Tools.DrawSpline");
 	PCG_TOOL_COMMAND_INFO(EnableDrawSurfaceTool, "DrawSurface", "Draw Surface", "Use the 'Draw Surface' tool to build a spline for PCG.", "PCGEditorMode.Tools.DrawSurface");
 	PCG_TOOL_COMMAND_INFO(EnablePaintTool, "Paint", "Paint", "Use the 'Paint' tool to apply PCG points with a brush.", "PCGEditorMode.Context.Paint");
-	PCG_TOOL_COMMAND_INFO(EnableCreateVolumeTool, "CreateVolume", "Create Volume", "Create a PCG volume in the scene.", "PCGEditorMode.Tools.CreateVolume");
+	PCG_TOOL_COMMAND_INFO(EnableVolumeTool, "Volume", "Volume", "Create or updates a volume in the scene.", "PCGEditorMode.Tools.Volume");
 }
 
 void FPCGEditorModeToolCommands::RegisterAllToolCommands()
 {
 	FPCGDrawSplineCommands::Register();
 	FPCGPaintCommands::Register();
-	FPCGCreateVolumeCommands::Register();
+	FPCGVolumeCommands::Register();
 }
 
 void FPCGEditorModeToolCommands::UnregisterAllToolCommands()
 {
-	FPCGCreateVolumeCommands::Unregister();
+	FPCGVolumeCommands::Unregister();
 	FPCGPaintCommands::Unregister();
 	FPCGDrawSplineCommands::Unregister();
 }
@@ -132,7 +132,7 @@ TArray<TSharedPtr<FUICommandInfo>> FPCGEditorModeToolCommands::GetVolumeContextT
 #if USE_PCG_MODE_GRAPHS_AS_BUTTONS
 	return PCG::EditorMode::Utility::GetOrCreateUICommandsWithToolTag(AsShared(), "VolumeTool");
 #else
-	return {EnableCreateVolumeTool};
+	return {EnableVolumeTool};
 #endif
 }
 
@@ -156,7 +156,7 @@ ToolCDOs.Add(GetMutableDefault<ToolClassName>());\
 PCG_DEFINE_TOOL_COMMANDS(FPCGDrawSplineCommands, "DrawSpline", "Draw Spline", UPCGDrawSplineToolBase);
 PCG_DEFINE_TOOL_COMMANDS(FPCGDrawSurfaceCommands, "DrawSurface", "Draw Surface", UPCGDrawSplineToolBase);
 PCG_DEFINE_TOOL_COMMANDS(FPCGPaintCommands, "Paint", "Paint", UPCGPaintTool);
-PCG_DEFINE_TOOL_COMMANDS(FPCGCreateVolumeCommands, "CreateVolume", "Create Volume", UPCGCreateVolumeTool);
+PCG_DEFINE_TOOL_COMMANDS(FPCGVolumeCommands, "Volume", "Volume", UPCGVolumeTool);
 
 #undef PCG_DEFINE_TOOL_COMMANDS
 
