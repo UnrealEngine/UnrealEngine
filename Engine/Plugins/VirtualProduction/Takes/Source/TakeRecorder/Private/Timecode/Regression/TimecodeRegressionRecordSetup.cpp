@@ -9,6 +9,7 @@
 #include "Recorder/TakeRecorderHitchProtectionParameters.h"
 #include "Recorder/TakeRecorderSubsystem.h"
 #include "TimecodeNotifications.h"
+#include "Timecode/HitchProtectionModel.h"
 #include "UObject/Package.h"
 
 namespace UE::TakeRecorder
@@ -38,6 +39,12 @@ FTimecodeEstimationSetupResult FTimecodeRegressionRecordSetup::SetupEngineEnviro
 	)
 {
 	FTimecodeEstimationSetupResult Result;
+	
+	// You are supposed to check this before calling SetupEngineEnvironmentForRecording.
+	if (!ensure(HitchProtectionModel::CanInitializeHitchProtection()))
+	{
+		return Result;
+	}
 	
 	UTimecodeProvider* CurrentTimecodeProvider = GEngine ? GEngine->GetTimecodeProvider() : nullptr;
 	if (!CurrentTimecodeProvider)

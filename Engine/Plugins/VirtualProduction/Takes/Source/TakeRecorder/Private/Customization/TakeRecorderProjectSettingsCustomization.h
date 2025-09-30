@@ -11,6 +11,7 @@
 #include "Modules/ModuleManager.h"
 #include "TakeRecorderSettings.h"
 #include "TakeRecorderSourceProperty.h"
+#include "Timecode/HitchProtectionModel.h"
 
 class FTakeRecorderProjectSettingsCustomization : public IDetailCustomization
 {
@@ -83,12 +84,69 @@ private:
 		
 		// Structs have a root node, under which their properties are nested. Since we're promoting them up, we need to hide this node.
 		HitchProtectionCategory.AddProperty(HitchProtectionSettings).EditCondition(false, {}).EditConditionHides(true);
+
+		// Enabled property show should first...
+		AddHitchProtectionEnabledProperty(HitchProtectionCategory, HitchProtectionSettings);
 		
-		uint32 NumChildren = 0;
-		HitchProtectionSettings->GetNumChildren(NumChildren);
-		for (uint32 Index = 0; Index < NumChildren; ++Index)
+		// ... then all the others.
+		const auto AddProperty = [&HitchProtectionCategory, &HitchProtectionSettings](FName PropertyName)
 		{
-			HitchProtectionCategory.AddProperty(HitchProtectionSettings->GetChildHandle(Index));
+			HitchProtectionCategory.AddProperty(HitchProtectionSettings->GetChildHandle(PropertyName))
+				.EditCondition(TAttribute<bool>::CreateLambda([]()
+				{
+					return UE::TakeRecorder::HitchProtectionModel::CanInitializeHitchProtection();
+				}),
+				// Hide the property either if !bEnableHitchProtection or when !CanInitializeHitchProtection
+				{}, ECustomEditConditionMode::Merge)
+				.EditConditionHides(true);
+		};
+		AddProperty(GET_MEMBER_NAME_CHECKED(FTakeRecorderHitchProtectionParameters, RegressionBufferSizeInSeconds));
+		AddProperty(GET_MEMBER_NAME_CHECKED(FTakeRecorderHitchProtectionParameters, CustomTimestep));
+		AddProperty(GET_MEMBER_NAME_CHECKED(FTakeRecorderHitchProtectionParameters, MaxCatchupSeconds));
+	}
+
+	void AddHitchProtectionEnabledProperty(IDetailCategoryBuilder& HitchProtectionCategory, const TSharedRef<IPropertyHandle> HitchProtectionSettings)
+	{
+		const TSharedPtr<IPropertyHandle> EnableHitchProtectionProperty = HitchProtectionSettings->GetChildHandle(
+			GET_MEMBER_NAME_CHECKED(FTakeRecorderHitchProtectionParameters, bEnableHitchProtection)
+			);
+		
+		FDetailWidgetRow& EnableRow = HitchProtectionCategory.AddProperty(EnableHitchProtectionProperty)
+			.EditCondition(TAttribute<bool>::CreateLambda([]()
+			{
+				const bool bCanEdit = UE::TakeRecorder::HitchProtectionModel::CanInitializeHitchProtection(); 
+				return bCanEdit;
+			}), {}).CustomWidget();
+
+		const TSharedRef<SWidget> NameWidget = EnableHitchProtectionProperty->CreatePropertyNameWidget();
+		ForEachChild(*NameWidget, [DefaultText = EnableHitchProtectionProperty->GetToolTipText()](SWidget& Widget)
+		{
+			Widget.SetToolTipText(TAttribute<FText>::CreateLambda([DefaultText]
+			{
+				return UE::TakeRecorder::HitchProtectionModel::CanInitializeHitchProtection()
+					? DefaultText
+					: UE::TakeRecorder::HitchProtectionModel::GetHitchProtectionDisabledReasonText();
+			}));
+		});
+		
+		EnableRow.NameContent() [ NameWidget ];
+		EnableRow.ValueContent() [ EnableHitchProtectionProperty->CreatePropertyValueWidget() ];
+	}
+
+	template<typename TCallback>
+	static void ForEachChild(SWidget& Widget, TCallback&& Callback)
+	{
+		Callback(Widget);
+
+		FChildren* Children = Widget.GetChildren();
+		if (!Children)
+		{
+			return;
 		}
+
+		Children->ForEachWidget([&Callback](SWidget& Child)
+		{
+			ForEachChild(Child, Callback);
+		});
 	}
 };
