@@ -1891,13 +1891,17 @@ namespace uba
 		lookupLock.Leave();
 		CasEntryAccessed(casEntry);
 
-		if (out)
-			*out = &casEntry;
-
 		SCOPED_WRITE_LOCK(casEntry.lock, entryLock);
 
 		if (casEntry.verified && casEntry.exists)
+		{
+			if (out)
+			{
+				*out = &casEntry;
+				++casEntry.refCount;
+			}
 			return true;
+		}
 
 		SCOPED_FUTEX(m_deferredCasCreationLookupLock, deferredLock);
 		auto findIt = m_deferredCasCreationLookup.find(casKey);
@@ -1938,6 +1942,13 @@ namespace uba
 		}
 
 		casEntry.exists = true;
+
+		if (out)
+		{
+			*out = &casEntry;
+			++casEntry.refCount;
+		}
+
 		entryLock.Leave();
 
 		if (!hasMapping)
@@ -2174,6 +2185,7 @@ namespace uba
 			SCOPED_READ_LOCK(casEntry.lock, casEntryLock);
 			UBA_ASSERT(casEntry.verified);
 			UBA_ASSERT(casEntry.exists);
+			--casEntry.refCount; // Decrease after HasCasFile increase it
 
 			auto done = [&](FileAccessor& destinationFile, u64 sizeOnDisk)
 				{

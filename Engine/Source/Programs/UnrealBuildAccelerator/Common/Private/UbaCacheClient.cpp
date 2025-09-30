@@ -1314,9 +1314,8 @@ namespace uba
 
 			TimerScope createCasTs(stats.createCas);
 			StorageImpl::CasEntry* casEntry;
-			bool hasCasFile = m_storage.HasCasFile(casKey, &casEntry);
 
-			if (hasCasFile)
+			if (m_storage.HasCasFile(casKey, &casEntry))
 			{
 				createCasTs.Leave();
 
@@ -1338,6 +1337,7 @@ namespace uba
 
 				{
 					SCOPED_READ_LOCK(casEntry->lock, entryLock);
+					--casEntry->refCount; // HasCasFile increase refcount
 					auto mh = casEntry->mappingHandle;
 					if (mh.IsValid()) // If file was created by helper it will be in the transient mapped memory
 					{

@@ -256,7 +256,6 @@ namespace uba
 			return false;
 
 		StorageClientCreateInfo storageClientInfo(client, rootDir.data);
-		storageClientInfo.resendCas = true;
 		StorageClient storageClient(storageClientInfo);
 		storageClient.Start();
 
@@ -288,7 +287,7 @@ namespace uba
 		CasKey key;
 		auto store = [&]()
 			{
-				bool storeCompressed = false;
+				bool storeCompressed = true;
 				if (!storageClient.StoreCasFileClient(key, ToStringKeyLower(fileName), fileName.data, FileMappingHandle{}, 0, 0, TC("UbaTestFile"), false, storeCompressed))
 					return logger.Error(TC("Failed to store file %s"), fileName.data);
 				return true;
@@ -319,6 +318,16 @@ namespace uba
 			return false;
 		if (!copy())
 			return false;
+
+		fileName.Clear().Append(testRootDir).Append(TCV("Uba")).Append(PathSeparator).Append(TCV("UbaTestFile"));
+		if (!storageServer.StoreCasFile(key, fileName.data, {}, true))
+			return false;
+
+		//client.Fetch
+		if (!store())
+			return false;
+		//if (!copy())
+		//	return false;
 
 		return true;
 	}
