@@ -24,7 +24,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGTransformPointsKernel::ComputeOutpu
 		return nullptr;
 	}
 
-	const FPCGKernelPin SourceKernelPin(KernelIndex, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
+	const FPCGKernelPin SourceKernelPin(GetKernelIndex(), PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
 	const TSharedPtr<const FPCGDataCollectionDesc> InDataDesc = InBinding->ComputeKernelPinDataDesc(SourceKernelPin);
 
 	if (!ensure(InDataDesc))

@@ -236,7 +236,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCustomHLSLKernel::ComputeOutputBind
 	{
 		if (const FPCGPinProperties* FirstInputPinProps = GetFirstInputPin())
 		{
-			const FPCGKernelPin FirstKernelPin(KernelIndex, FirstInputPinProps->Label, /*bIsInput=*/true);
+			const FPCGKernelPin FirstKernelPin(GetKernelIndex(), FirstInputPinProps->Label, /*bIsInput=*/true);
 			const TSharedPtr<const FPCGDataCollectionDesc> InputDataDesc = InBinding->ComputeKernelPinDataDesc(FirstKernelPin);
 
 			if (ensure(InputDataDesc))
@@ -319,7 +319,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCustomHLSLKernel::ComputeOutputBind
 		// Collect descriptions of input data items that have string key attributes.
 		for(const FPCGPinProperties& PinProps : CustomHLSLSettings->InputPins)
 		{
-			const FPCGKernelPin InputKernelPin(KernelIndex, PinProps.Label, /*bIsInput=*/true);
+			const FPCGKernelPin InputKernelPin(GetKernelIndex(), PinProps.Label, /*bIsInput=*/true);
 			const TSharedPtr<const FPCGDataCollectionDesc> InputPinDesc = InBinding->ComputeKernelPinDataDesc(InputKernelPin);
 
 			if (!ensure(InputPinDesc))
@@ -1198,31 +1198,31 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 	if (CustomHLSLSettings->OutputPins.IsEmpty())
 	{
 #if PCG_KERNEL_LOGGING_ENABLED
-		StaticLogEntries.Emplace(LOCTEXT("NoOutputs", "Custom HLSL nodes must have at least one output."), EPCGKernelLogVerbosity::Error);
+		AddStaticLogEntry(LOCTEXT("NoOutputs", "Custom HLSL nodes must have at least one output."), EPCGKernelLogVerbosity::Error);
 #endif
 		return false;
 	}
 
-	auto CheckPinLabel = [Settings=CustomHLSLSettings, &StaticLogEntries=StaticLogEntries](FName PinLabel)
+	auto CheckPinLabel = [this, Settings=CustomHLSLSettings](FName PinLabel)
 	{
 		if (PinLabel == NAME_None)
 		{
 #if PCG_KERNEL_LOGGING_ENABLED
-			StaticLogEntries.Emplace(LOCTEXT("InvalidPinLabelNone", "Pin label 'None' is not a valid pin label."), EPCGKernelLogVerbosity::Error);
+			AddStaticLogEntry(LOCTEXT("InvalidPinLabelNone", "Pin label 'None' is not a valid pin label."), EPCGKernelLogVerbosity::Error);
 #endif
 			return false;
 		}
 
 		bool bFoundPinLabel = false;
 
-		auto IsAlreadyFound = [Settings, &StaticLogEntries, PinLabel, &bFoundPinLabel](const FPCGPinProperties PinProps)
+		auto IsAlreadyFound = [this, Settings, PinLabel, &bFoundPinLabel](const FPCGPinProperties PinProps)
 		{
 			if (PinProps.Label == PinLabel)
 			{
 				if (bFoundPinLabel)
 				{
 #if PCG_KERNEL_LOGGING_ENABLED
-					StaticLogEntries.Emplace(FText::Format(LOCTEXT("DuplicatedPinLabels", "Duplicate pin label '{0}', all labels must be unique."), FText::FromName(PinLabel)), EPCGKernelLogVerbosity::Error);
+					AddStaticLogEntry(FText::Format(LOCTEXT("DuplicatedPinLabels", "Duplicate pin label '{0}', all labels must be unique."), FText::FromName(PinLabel)), EPCGKernelLogVerbosity::Error);
 #endif
 					return true;
 				}
@@ -1266,7 +1266,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 			if (Properties.AllowedTypes != EPCGDataType::Point)
 			{
 #if PCG_KERNEL_LOGGING_ENABLED
-				StaticLogEntries.Emplace(FText::Format(
+				AddStaticLogEntry(FText::Format(
 					LOCTEXT("InvalidNonPointPrimaryInput", "'Point Processor' nodes require primary input pin to be of type 'Point', but found '{0}'."),
 					FText::FromString(PCGCustomHLSLKernel::GetDataTypeString(Properties.AllowedTypes))),
 					EPCGKernelLogVerbosity::Error);
@@ -1279,7 +1279,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 			if (!(Properties.AllowedTypes & EPCGDataType::BaseTexture))
 			{
 #if PCG_KERNEL_LOGGING_ENABLED
-				StaticLogEntries.Emplace(FText::Format(
+				AddStaticLogEntry(FText::Format(
 					LOCTEXT("InvalidNonTexturePrimaryInput", "'Texture Processor' nodes require primary input pin to be of type 'Base Texture', but found '{0}'."),
 					FText::FromString(PCGCustomHLSLKernel::GetDataTypeString(Properties.AllowedTypes))),
 					EPCGKernelLogVerbosity::Error);
@@ -1292,7 +1292,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 			if (!(Properties.AllowedTypes & EPCGDataType::Param))
 			{
 #if PCG_KERNEL_LOGGING_ENABLED
-				StaticLogEntries.Emplace(FText::Format(
+				AddStaticLogEntry(FText::Format(
 					LOCTEXT("InvalidNonAttributeSetPrimaryInput", "'Attribute Set Processor' nodes require primary input pin to be of type 'Attribute Set', but found '{0}'."),
 					FText::FromString(PCGCustomHLSLKernel::GetDataTypeString(Properties.AllowedTypes))),
 					EPCGKernelLogVerbosity::Error);
@@ -1304,7 +1304,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 		if (!PCGComputeHelpers::IsTypeAllowedAsInput(Properties.AllowedTypes))
 		{
 #if PCG_KERNEL_LOGGING_ENABLED
-			StaticLogEntries.Emplace(FText::Format(
+			AddStaticLogEntry(FText::Format(
 				LOCTEXT("InvalidInputType", "Unsupported input type '{0}', found on pin '{1}'."),
 				FText::FromString(PCGCustomHLSLKernel::GetDataTypeString(Properties.AllowedTypes)),
 				FText::FromName(Properties.Label)),
@@ -1332,7 +1332,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 			if (Properties.AllowedTypes != EPCGDataType::Point)
 			{
 #if PCG_KERNEL_LOGGING_ENABLED
-				StaticLogEntries.Emplace(FText::Format(
+				AddStaticLogEntry(FText::Format(
 					LOCTEXT("InvalidNonPointPrimaryOutput", "'Point Processor' and 'Point Generator' nodes require primary output pin to be of type 'Point', but found '{0}'."),
 					FText::FromString(PCGCustomHLSLKernel::GetDataTypeString(Properties.AllowedTypes))),
 					EPCGKernelLogVerbosity::Error);
@@ -1345,7 +1345,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 			if (!(Properties.AllowedTypes & EPCGDataType::BaseTexture))
 			{
 #if PCG_KERNEL_LOGGING_ENABLED
-				StaticLogEntries.Emplace(FText::Format(
+				AddStaticLogEntry(FText::Format(
 					LOCTEXT("InvalidNonTexturePrimaryOutput", "'Texture Processor' and 'Texture Generator' nodes require primary output pin to be of type 'Base Texture', but found '{0}'."),
 					FText::FromString(PCGCustomHLSLKernel::GetDataTypeString(Properties.AllowedTypes))),
 					EPCGKernelLogVerbosity::Error);
@@ -1358,7 +1358,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 			if (!(Properties.AllowedTypes & EPCGDataType::Param))
 			{
 #if PCG_KERNEL_LOGGING_ENABLED
-				StaticLogEntries.Emplace(FText::Format(
+				AddStaticLogEntry(FText::Format(
 					LOCTEXT("InvalidNonAttributeSetPrimaryOutput", "'Attribute Set Processor' nodes require primary output pin to be of type 'Attribute Set', but found '{0}'."),
 					FText::FromString(PCGCustomHLSLKernel::GetDataTypeString(Properties.AllowedTypes))),
 					EPCGKernelLogVerbosity::Error);
@@ -1370,7 +1370,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 		if (!PCGComputeHelpers::IsTypeAllowedAsOutput(Properties.AllowedTypes))
 		{
 #if PCG_KERNEL_LOGGING_ENABLED
-			StaticLogEntries.Emplace(FText::Format(
+			AddStaticLogEntry(FText::Format(
 				LOCTEXT("InvalidOutputType", "Unsupported output type '{0}', found on pin '{1}'."),
 				FText::FromString(PCGCustomHLSLKernel::GetDataTypeString(Properties.AllowedTypes)),
 				FText::FromName(Properties.Label)),
@@ -1388,7 +1388,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 				if (Props.PinsToInititalizeFrom.IsEmpty())
 				{
 #if PCG_KERNEL_LOGGING_ENABLED
-					StaticLogEntries.Emplace(FText::Format(
+					AddStaticLogEntry(FText::Format(
 						LOCTEXT("InitFromEmptyPins", "Output pin '{0}' tried to initialize from input pins, but no pins were specified."),
 						FText::FromName(Properties.Label)),
 						EPCGKernelLogVerbosity::Error);
@@ -1408,7 +1408,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 						if (!PCGComputeHelpers::IsTypeAllowedAsOutput(InitPinProps->AllowedTypes))
 						{
 #if PCG_KERNEL_LOGGING_ENABLED
-							StaticLogEntries.Emplace(FText::Format(
+							AddStaticLogEntry(FText::Format(
 								LOCTEXT("InitFromInvalidPinType", "Output pin '{0}' tried to initialize from input pin '{1}', but pin '{1}' has an invalid type."),
 								FText::FromName(Properties.Label),
 								FText::FromName(InitPinName)),
@@ -1420,7 +1420,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 					else
 					{
 #if PCG_KERNEL_LOGGING_ENABLED
-						StaticLogEntries.Emplace(FText::Format(
+						AddStaticLogEntry(FText::Format(
 							LOCTEXT("InitFromNonExistentPin", "Output pin '{0}' tried to initialize from non-existent input pin '{1}'."),
 							FText::FromName(Properties.Label),
 							FText::FromName(InitPinName)),
@@ -1440,7 +1440,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 				if (Props.DataCount < 1)
 				{
 #if PCG_KERNEL_LOGGING_ENABLED
-					StaticLogEntries.Emplace(FText::Format(
+					AddStaticLogEntry(FText::Format(
 						LOCTEXT("InvalidDataCount", "Invalid fixed data count {0} on output pin '{1}'. Must be greater than 0."),
 						FText::AsNumber(Props.DataCount),
 						FText::FromName(Properties.Label)),
@@ -1457,7 +1457,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 				if (Props.ElementCount < 1)
 				{
 #if PCG_KERNEL_LOGGING_ENABLED
-					StaticLogEntries.Emplace(FText::Format(
+					AddStaticLogEntry(FText::Format(
 						LOCTEXT("InvalidElementCount", "Invalid fixed num elements {0} on output pin '{1}'. Must be greater than 0."),
 						FText::AsNumber(Props.ElementCount),
 						FText::FromName(Properties.Label)),
@@ -1469,7 +1469,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 				if (Props.NumElements2D.GetMin() < 1)
 				{
 #if PCG_KERNEL_LOGGING_ENABLED
-					StaticLogEntries.Emplace(FText::Format(
+					AddStaticLogEntry(FText::Format(
 						LOCTEXT("InvalidElementCount2D", "Invalid fixed num elements ({0}, {1}) on output pin '{2}'. Must be greater than 0."),
 						FText::AsNumber(Props.NumElements2D.X),
 						FText::AsNumber(Props.NumElements2D.Y),
@@ -1483,7 +1483,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 			if (Props.ElementCountMultiplier < 1)
 			{
 #if PCG_KERNEL_LOGGING_ENABLED
-				StaticLogEntries.Emplace(FText::Format(
+				AddStaticLogEntry(FText::Format(
 					LOCTEXT("InvalidElementCountMultiplier", "Invalid element count multiplier {0} on output pin '{1}'. Must be greater than 0."),
 					FText::AsNumber(Props.ElementCountMultiplier),
 					FText::FromName(Properties.Label)),
@@ -1501,7 +1501,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 		if (CustomHLSLSettings->ThreadCountInputPinLabels.IsEmpty())
 		{
 #if PCG_KERNEL_LOGGING_ENABLED
-			StaticLogEntries.Emplace(LOCTEXT("MissingThreadCountPins", "Dispatch thread count is based on input pins but no labels have been set in Input Pins array."), EPCGKernelLogVerbosity::Error);
+			AddStaticLogEntry(LOCTEXT("MissingThreadCountPins", "Dispatch thread count is based on input pins but no labels have been set in Input Pins array."), EPCGKernelLogVerbosity::Error);
 #endif
 			return false;
 		}
@@ -1511,7 +1511,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 			if (!CustomHLSLSettings->InputPins.FindByPredicate([Label](const FPCGPinProperties& InProps) { return InProps.Label == Label; }))
 			{
 #if PCG_KERNEL_LOGGING_ENABLED
-				StaticLogEntries.Emplace(FText::Format(LOCTEXT("MissingThreadCountPin", "Invalid pin specified in Input Pins array: '{0}'."), FText::FromName(Label)), EPCGKernelLogVerbosity::Error);
+				AddStaticLogEntry(FText::Format(LOCTEXT("MissingThreadCountPin", "Invalid pin specified in Input Pins array: '{0}'."), FText::FromName(Label)), EPCGKernelLogVerbosity::Error);
 #endif
 				return false;
 			}
@@ -1523,7 +1523,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 		if (CustomHLSLSettings->ThreadCountMultiplier < 1)
 		{
 #if PCG_KERNEL_LOGGING_ENABLED
-			StaticLogEntries.Emplace(FText::Format(LOCTEXT("InvalidThreadCountMultiplier", "Thread Count Multiplier has invalid value ({0}). Must be greater than 0."), CustomHLSLSettings->ThreadCountMultiplier), EPCGKernelLogVerbosity::Error);
+			AddStaticLogEntry(FText::Format(LOCTEXT("InvalidThreadCountMultiplier", "Thread Count Multiplier has invalid value ({0}). Must be greater than 0."), CustomHLSLSettings->ThreadCountMultiplier), EPCGKernelLogVerbosity::Error);
 #endif
 			return false;
 		}
@@ -1537,7 +1537,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 			check(AttributeTypeEnum);
 
 #if PCG_KERNEL_LOGGING_ENABLED
-			StaticLogEntries.Emplace(FText::Format(
+			AddStaticLogEntry(FText::Format(
 				LOCTEXT("InvalidAttributeTypeNone", "Attribute '{0}' has invalid GPU attribute type '{1}', check the 'Attributes to Create' array on your pins."),
 				FText::FromName(AttributeKey.Identifier.Name),
 				FText::FromString(AttributeTypeEnum->GetNameStringByValue(static_cast<int64>(AttributeKey.Type)))),
@@ -1547,7 +1547,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 		}
 	}
 
-	if (!ValidateShaderSource(StaticLogEntries))
+	if (!ValidateShaderSource())
 	{
 		return false;
 	}
@@ -1555,11 +1555,11 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 	return true;
 }
 
-bool UPCGCustomHLSLKernel::ValidateShaderSource(TArray<FPCGKernelLogEntry>& OutLogEntries) const
+bool UPCGCustomHLSLKernel::ValidateShaderSource()
 {
 	const UPCGCustomHLSLSettings* CustomHLSLSettings = CastChecked<UPCGCustomHLSLSettings>(GetSettings());
 
-	if (!CustomHLSLSettings->bMuteUnwrittenPinDataErrors && !AreAllOutputPinsWritten(OutLogEntries))
+	if (!CustomHLSLSettings->bMuteUnwrittenPinDataErrors && !AreAllOutputPinsWritten())
 	{
 		return false;
 	}
@@ -1683,7 +1683,7 @@ FString UPCGCustomHLSLKernel::ProcessAdditionalShaderSources(FPCGGPUCompilationC
 	return OutShaderSource;
 }
 
-bool UPCGCustomHLSLKernel::AreAllOutputPinsWritten(TArray<FPCGKernelLogEntry>& OutLogEntries) const
+bool UPCGCustomHLSLKernel::AreAllOutputPinsWritten()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGCustomHLSLKernel::AreAllOutputPinsWritten);
 
@@ -1720,7 +1720,7 @@ bool UPCGCustomHLSLKernel::AreAllOutputPinsWritten(TArray<FPCGKernelLogEntry>& O
 		if (!bInitializedByAnySource)
 		{
 #if PCG_KERNEL_LOGGING_ENABLED
-			OutLogEntries.Emplace(FText::Format(
+			AddStaticLogEntry(FText::Format(
 				LOCTEXT("PinMayNotBeWritten", "Data on pin '{0}' may be uninitialized. Add code to write to this data, or mute this error in the node settings."),
 				{ FText::FromString(PinStr) }),
 				EPCGKernelLogVerbosity::Error);

@@ -24,7 +24,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCullPointsOutsideActorBoundsKernel:
 		return nullptr;
 	}
 
-	const FPCGKernelPin SourceKernelPin(KernelIndex, PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
+	const FPCGKernelPin SourceKernelPin(GetKernelIndex(), PCGPinConstants::DefaultInputLabel, /*bIsInput=*/true);
 	return InBinding->ComputeKernelPinDataDesc(SourceKernelPin);
 }
 

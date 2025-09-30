@@ -140,8 +140,8 @@ protected:
 	void ParseShaderSource();
 	void CreateParsedSources();
 	void CollectDataLabels(const FPCGCustomHLSLParsedSource& InParsedSource);
-	bool ValidateShaderSource(TArray<FPCGKernelLogEntry>& OutLogEntries) const;
-	bool AreAllOutputPinsWritten(TArray<FPCGKernelLogEntry>& OutLogEntries) const;
+	bool ValidateShaderSource();
+	bool AreAllOutputPinsWritten();
 
 	/** Apply any code gen/transformations/expansions to the shader source. */
 	virtual FString ProcessShaderSource(FPCGGPUCompilationContext& InOutContext, const FPCGCustomHLSLParsedSource& InParsedSource) const;
