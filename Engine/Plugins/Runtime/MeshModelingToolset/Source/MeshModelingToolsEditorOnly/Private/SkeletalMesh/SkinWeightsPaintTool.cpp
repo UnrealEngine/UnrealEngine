@@ -1893,7 +1893,7 @@ void USkinWeightsPaintTool::Setup()
 	RecalculateBrushRadius();
 
 	// default to the root bone as current bone
-	PendingCurrentBone = CurrentBone = RefSkeleton.GetBoneName(0);
+	PendingCurrentBone = CurrentBone = RefSkeleton.IsValidIndex(0)? RefSkeleton.GetBoneName(0) : NAME_None;
 
 	// configure preview mesh
 	PreviewMesh->SetTangentsMode(EDynamicMeshComponentTangentsMode::AutoCalculated);
