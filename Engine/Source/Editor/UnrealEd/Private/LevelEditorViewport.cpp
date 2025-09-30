@@ -2816,13 +2816,16 @@ void FLevelEditorViewportClient::ProcessClick(FSceneView& View, HHitProxy* HitPr
 	}
 
 	const FViewportClick Click(&View,this,Key,Event,HitX,HitY);
-	if (Click.GetKey() == EKeys::MiddleMouseButton && !Click.IsAltDown() && !Click.IsShiftDown() && Click.IsControlDown())
+	if (Click.GetKey() == EKeys::MiddleMouseButton && !Click.IsAltDown() && !Click.IsShiftDown())
 	{
-		if (TSharedPtr<ILevelEditor> ParentLevelEditorPinned = ParentLevelEditor.Pin())
+		if (Click.IsControlDown())
 		{
-			ParentLevelEditorPinned->SummonLevelViewportViewOptionMenu(LVT_Perspective);
+			if (TSharedPtr<ILevelEditor> ParentLevelEditorPinned = ParentLevelEditor.Pin())
+			{
+				ParentLevelEditorPinned->SummonLevelViewportViewOptionMenu(LVT_Perspective);
+			}
 		}
-
+	
 		return;
 	}
 	if (!ModeTools->HandleClick(this, HitProxy,Click))
