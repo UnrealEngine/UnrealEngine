@@ -203,8 +203,8 @@ namespace CreateReleaseNotes
 					
 					if (restrictedFilter.Matches(path))
 					{
-						affectsServer = Path.GetExtension(path) is ".cs" or ".csproj";
-						affectsDashboard = Path.GetExtension(path) is ".ts" or ".tsx";
+						affectsServer |= Path.GetExtension(path) is ".cs" or ".csproj";
+						affectsDashboard |= Path.GetExtension(path) is ".ts" or ".tsx";
 						affectsRestricted = true;
 					}
 					else
