@@ -115,7 +115,7 @@ public:
 		const double InComponentScale,
 		const FIKRetargetDebugDrawState& InEditorState) const override;
 
-	UE_API virtual bool HasDebugDrawing() override { return true; };
+	virtual bool HasDebugDrawing() override { return true; };
 
 private:
 	void DebugDrawPhysBody(FPrimitiveDrawInterface* InPDI, const FTransform& ParentTransform, double Scale, const FKShapeElem* ShapeElem, const FLinearColor& Color) const;

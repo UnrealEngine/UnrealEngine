@@ -14,6 +14,8 @@
 #include "Engine/EngineTypes.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(BodyIntersectIKOp)
+
 #define LOCTEXT_NAMESPACE "BodyIntersectIKOp"
 
 

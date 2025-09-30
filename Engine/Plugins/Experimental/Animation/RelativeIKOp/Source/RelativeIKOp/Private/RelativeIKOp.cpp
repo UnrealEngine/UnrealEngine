@@ -20,6 +20,8 @@
 #include "Engine/EngineTypes.h"
 #endif
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RelativeIKOp)
+
 #define LOCTEXT_NAMESPACE "RelativeIKOp"
 
 const UClass* FIKRetargetRelativeIKOpSettings::GetControllerType() const

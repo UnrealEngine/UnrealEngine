@@ -1,0 +1,330 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "RelativePropsAnimModifier.h"
+
+#include "AnimPose.h"
+#include "MeshDescription.h"
+#include "RelativeBodyAnimModifier.h"
+#include "RelativeBodyAnimNotifies.h"
+#include "RelativeBodyUtils.h"
+#include "SkeletalMeshAttributes.h"
+#include "Animation/AnimSequence.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Misc/ScopedSlowTask.h"
+#include "PhysicsEngine/PhysicsAsset.h"
+#include "PhysicsEngine/SkeletalBodySetup.h"
+#include "Rendering/SkeletalMeshRenderData.h"
+#include "Spatial/PointHashGrid3.h"
+
+#include "StaticMeshAttributes.h"
+#include "MeshQueries.h"
+#include "MeshDescriptionToDynamicMesh.h"
+#include "MeshAdapter.h"
+#include "Spatial/MeshAABBTree3.h"
+#include "Algo/MinElement.h"
+
+#define LOCTEXT_NAMESPACE "RelativePropsAnimModifier"
+
+int32 FindLowestIndex(const TArray<FVector3f>& Points)
+{
+	if (Points.Num() == 0)
+	{
+		return INDEX_NONE;
+	}
+
+	auto It = Algo::MinElement(
+		Points,
+		[](const FVector3f& A, const FVector3f& B)
+		{
+			return A.Z < B.Z;
+		}
+	);
+
+	return It ? UE_PTRDIFF_TO_INT32(It - Points.GetData()) : INDEX_NONE;
+}
+
+int32 FindHighestIndex(const TArray<FVector3f>& Points)
+{
+	if (Points.Num() == 0)
+	{
+		return INDEX_NONE;
+	}
+
+	auto It = Algo::MinElement(
+		Points,
+		[](const FVector3f& A, const FVector3f& B)
+		{
+			return A.Z > B.Z;
+		}
+	);
+
+	return It ? UE_PTRDIFF_TO_INT32(It - Points.GetData()) : INDEX_NONE;
+}
+
+struct FPropsMeshAndTree
+{
+	UE::Geometry::FDynamicMesh3 Mesh;
+	UE::Geometry::TMeshAABBTree3<UE::Geometry::FDynamicMesh3> AABBTree;
+
+	FPropsMeshAndTree()
+		: AABBTree(&Mesh, false) {}  // defer build
+
+	void Init(const FMeshDescription* MeshDesc)
+	{
+		FMeshDescriptionToDynamicMesh Converter;
+		Converter.Convert(MeshDesc, Mesh);
+		AABBTree.Build();
+	}
+};
+
+void URelativePropsAnimModifier::OnApply_Implementation(UAnimSequence* InAnimation)
+{
+	if (NotifyClass)
+	{
+		URelativeBodyAnimModifier::OnApply_Implementation(InAnimation);
+	}
+
+	// TODO: Make log category for relative body utils?
+	if (InAnimation == nullptr)
+	{
+		UE_LOG(LogAnimation, Error, TEXT("Cannot create RelativeBodyAnimNotify. Reason: Invalid Animation"));
+		return;
+	}
+
+	if (!SkeletalMeshAsset)
+	{
+		UE_LOG(LogAnimation, Error, TEXT("Cannot create RelativeBodyAnimNotify. Reason: Invalid SkeletalMeshComponent"));
+		return;
+	}
+
+	if (!SkeletalMeshAsset->CloneMeshDescription(LODIndex, MeshDescription))
+	{
+		UE_LOG(LogAnimation, Error, TEXT("Cannot create RelativeBodyAnimNotify. Reason: Could not clone mesh description"));
+		return;
+	}
+
+	if (!PropsNotifyClass || PropsNotifyClass == URelativeBodyAnimNotifyBase::StaticClass())
+	{
+		UE_LOG(LogAnimation, Error, TEXT("Cannot create RelativePropsAnimNotify. Reason: Must specify valid relative body notify subclass to create"));
+		return;
+	}
+
+	if (!PhysicsAssetOverride)
+	{
+		UE_LOG(LogAnimation, Warning, TEXT("RelativeBodyAnimModifier: No physics asset override specified, using skeletal mesh physics asset!"))
+	}
+
+	//Cache
+	UPhysicsAsset* PhysicsAsset = GetPhysicsAsset();
+	FReferenceSkeleton& RefSkeleton = SkeletalMeshAsset->GetRefSkeleton();
+
+	// TODO: Move cached data out of modifier (or check if it's outdated and only rebuild in that case)
+	CacheBodyDataForSourceMesh(CachedBodySourceData);
+
+	const TArray<int32>& BodyIndicesParentBodyIndices = CachedBodySourceData.BodyIndicesParentBodyIndices;
+	const TArray<bool>& BodyIndicesToIgnore = CachedBodySourceData.BodyIndicesToIgnore;
+	const TArray<bool>& IsDomainBodyIndices = CachedBodySourceData.IsDomainBody;
+	const TArray<int32>& BodyIndicesToBoneIndices = CachedBodySourceData.BodyIndicesToSourceBoneIndices;
+	const TArray<int32>& BoneIndicesToBodyIndices = CachedBodySourceData.SourceBoneIndicesToBodyIndices;
+	const TArray<TArray<int32>>& VertexIndicesInfluencedByBodyIndices = CachedBodySourceData.SourceVertexIndicesInfluencedByBodyIndices;
+
+	const int32 NumBodies = BodyIndicesToBoneIndices.Num();
+	const float HashGridCellSize = std::min(1.5f * ContactThreshold, 50.f); // the length of the cell size in the point hash gri
+
+	// Process animation asset
+	{
+		const FAnimPoseEvaluationOptions AnimPoseEvalOptions{
+			EAnimDataEvalType::Raw,
+			true,
+			false,
+			false,
+			nullptr,
+			true,
+			false
+		};
+
+		const float SequenceLength = InAnimation->GetPlayLength();
+		const float SampleStep = 1.0f / FMath::Max(1.0f, static_cast<float>(SampleRate));
+		const int SampleNum = FMath::TruncToInt(SequenceLength / SampleStep);
+
+		URelativePropsBakeAnimNotify* BakedAnimNotifyInfo = nullptr;
+
+		bool bUseDenseNotifyInfo = PropsNotifyClass->IsChildOf(URelativePropsBakeAnimNotify::StaticClass());
+		TArray<FPropsMeshAndTree> PropsTreeData;
+		PropsTreeData.SetNum(PropsStaticMeshs.Num());
+		if (bUseDenseNotifyInfo)
+		{
+			FName TrackName("RelProps-<" + SkeletalMeshAsset->GetName() + ">");
+			UE_LOG(LogAnimation, Verbose, TEXT("TrackName %d: '%s'."), GeneratedNotifyTracks.Num() - 1, *TrackName.ToString());
+			const bool bDoesTrackNameAlreadyExist = UAnimationBlueprintLibrary::IsValidAnimNotifyTrackName(InAnimation, TrackName);
+			if (!bDoesTrackNameAlreadyExist)
+			{
+				UAnimationBlueprintLibrary::AddAnimationNotifyTrack(InAnimation, TrackName, FLinearColor::MakeRandomColor());
+				GeneratedNotifyTracks.Add(TrackName);
+			}
+
+			BakedAnimNotifyInfo = Cast<URelativePropsBakeAnimNotify>(UAnimationBlueprintLibrary::AddAnimationNotifyEvent(InAnimation, TrackName, 0., PropsNotifyClass));
+			if (!BakedAnimNotifyInfo)
+			{
+				return;
+			}
+
+			for (size_t PropsIdx = 0; PropsIdx < PropsStaticMeshs.Num(); PropsIdx++)
+			{
+				FMeshDescription* PropsMeshDescription = PropsStaticMeshs[PropsIdx]->GetMeshDescription(0); // LOD 0
+				if (PropsMeshDescription)
+				{
+					PropsTreeData[PropsIdx].Init(PropsMeshDescription);
+				}
+
+				for (int32 BodyIndex1 = 0; BodyIndex1 < NumBodies; ++BodyIndex1)
+				{
+					if (BodyIndicesToIgnore[BodyIndex1])
+					{
+						continue;
+					}
+					FName BoneName = RefSkeleton.GetBoneName(BodyIndicesToBoneIndices[BodyIndex1]);
+					BakedAnimNotifyInfo->PropsPairs.Add(PropsAttachBones[PropsIdx]);
+					BakedAnimNotifyInfo->PropsPairs.Add(BoneName);
+				}
+				if (bPropsFloorInfoBaking)
+				{
+					BakedAnimNotifyInfo->PropsPairs.Add(PropsAttachBones[PropsIdx]);
+					BakedAnimNotifyInfo->PropsPairs.Add(FName("Floor"));
+				}
+			}
+			BakedAnimNotifyInfo->PropsPairsLocalReference.SetNumZeroed(BakedAnimNotifyInfo->PropsPairs.Num() * SampleNum);
+			BakedAnimNotifyInfo->PropsPairsSampleTime.SetNumZeroed(SampleNum);
+			BakedAnimNotifyInfo->NumSamples = SampleNum;
+			BakedAnimNotifyInfo->PropsOffsetTransforms = PropsOffsetTransforms;
+		}
+		
+		FScopedSlowTask BakePairVertsTask((float)SampleNum, LOCTEXT("BakeVertsTaskText", "Baking Props Pair Verts..."));
+		BakePairVertsTask.MakeDialog();
+
+		// Get ground levels and max speed values.
+		TArray<FVector3f> VLocations;
+		TArray<TArray<FVector3f>> PropsVLocations;
+		for (int SampleIndex = 0; SampleIndex < SampleNum; ++SampleIndex)
+		{
+			BakePairVertsTask.EnterProgressFrame(1.0f);
+
+			const float SampleTime = FMath::Clamp(static_cast<float>(SampleIndex) * SampleStep, 0.0f, SequenceLength);
+			const float FutureSampleTime = FMath::Clamp((static_cast<float>(SampleIndex) + 1.0f) * SampleStep, 0.0f, SequenceLength);
+
+			FAnimPose AnimPose;
+			FAnimPose FutureAnimPose;
+
+			UAnimPoseExtensions::GetAnimPoseAtTime(InAnimation, SampleTime, AnimPoseEvalOptions, AnimPose);
+			UAnimPoseExtensions::GetAnimPoseAtTime(InAnimation, FutureSampleTime, AnimPoseEvalOptions, FutureAnimPose);
+
+			TArray<FMatrix44f> CacheToLocals;
+			GetRefToAnimPoseMatrices(CacheToLocals, AnimPose);
+			GetSkinnedVertices(VLocations, CacheToLocals);
+			if (BakedAnimNotifyInfo)
+			{
+				GetPropsVertices(PropsVLocations, AnimPose);
+			}
+
+			size_t Count = 0;
+			TArray<FName> ContactedBodyPairs;
+			TArray<FVector3f> ContactPoints;
+			ContactPoints.Empty();
+			if (!BakedAnimNotifyInfo)
+			{
+				continue;
+			}
+			else 
+			{
+				BakedAnimNotifyInfo->PropsPairsSampleTime[SampleIndex] = SampleTime;
+				for (int32 PropsIdx = 0; PropsIdx < PropsStaticMeshs.Num(); PropsIdx++)
+				{
+					FTransform AttachBoneTransform = UAnimPoseExtensions::GetBonePose(AnimPose, PropsAttachBones[PropsIdx], EAnimPoseSpaces::World);
+					FTransform PropsLocalToWorld = PropsOffsetTransforms[PropsIdx]*AttachBoneTransform;
+					const FStaticMeshLODResources& LODResources = PropsStaticMeshs[PropsIdx]->GetRenderData()->LODResources[0];
+					const FPositionVertexBuffer& PositionVertexBuffer = LODResources.VertexBuffers.PositionVertexBuffer;
+					for (int32 BodyIndex = 0; BodyIndex < NumBodies; ++BodyIndex)
+					{
+						if (BodyIndicesToIgnore[BodyIndex])
+						{
+							continue;
+						}
+
+						size_t Offset = SampleIndex * BakedAnimNotifyInfo->PropsPairs.Num() + Count * 2;
+						int32 NumVerts = VertexIndicesInfluencedByBodyIndices[BodyIndex].Num();
+
+						double MinDist = DBL_MAX;
+						FVector3d NearestPoint;
+						int32 NearestQueryVertexIndex = INDEX_NONE;
+						for (int32 QueryVertexIndex = 0; QueryVertexIndex < NumVerts; ++QueryVertexIndex) 
+						{
+							FVector3d VertexPosition(VLocations[VertexIndicesInfluencedByBodyIndices[BodyIndex][QueryVertexIndex]]);
+							VertexPosition = PropsLocalToWorld.InverseTransformPosition(VertexPosition);
+							FVector3d NearestPointTemp = PropsTreeData[PropsIdx].AABBTree.FindNearestPoint(VertexPosition);
+							double DistSqr = FVector3d::DistSquared(VertexPosition, NearestPointTemp);
+							// UE_LOG(LogAnimation, Warning, TEXT("QueryVertexIndex %d: Dist=%f (%f,%f,%f)."), QueryVertexIndex, DistSqr, NearestPointTemp.X, NearestPointTemp.Y, NearestPointTemp.Z);
+							if (DistSqr < MinDist)
+							{
+								NearestQueryVertexIndex = QueryVertexIndex;
+								NearestPoint = NearestPointTemp;
+								MinDist = DistSqr;
+							}
+						}
+						// UE_LOG(LogAnimation, Warning, TEXT("MinDIst %f: (%f,%f,%f)."), MinDist, NearestPoint.X, NearestPoint.Y, NearestPoint.Z);
+						if (NearestQueryVertexIndex != INDEX_NONE)
+						{
+							FName BoneName1 = PropsAttachBones[PropsIdx];
+							FName BoneName2 = RefSkeleton.GetBoneName(BodyIndicesToBoneIndices[BodyIndex]);
+							FVector3f ContactPoint1(PropsLocalToWorld.TransformPosition(NearestPoint));
+							FVector3f ContactPoint2 = VLocations[VertexIndicesInfluencedByBodyIndices[BodyIndex][NearestQueryVertexIndex]];
+
+							FVector3f Loc1(NearestPoint);
+							FVector3f Loc2 = FRelativeBodyAnimUtils::CalcVertLocationInUnitBody(ContactPoint2, BoneName2, RefSkeleton, CacheToLocals, CachedBodySourceData.SourceRetargetGlobalPose, PhysicsAsset);
+
+							BakedAnimNotifyInfo->PropsPairsLocalReference[Offset + 0] = Loc1;
+							BakedAnimNotifyInfo->PropsPairsLocalReference[Offset + 1] = Loc2;
+							//UE_LOG(LogAnimation, Warning, TEXT("NumVertsIDX %d: (%f,%f,%f)."), NearestQueryVertexIndex, Loc1.X, Loc1.Y, Loc1.Z);
+						}
+						Count++;
+					}
+					if (bPropsFloorInfoBaking)
+					{
+						int32 Offset = SampleIndex * BakedAnimNotifyInfo->PropsPairs.Num() + Count * 2;
+						int32 LowestVertexIndex = FindLowestIndex(PropsVLocations[PropsIdx]);
+						int32 HighestVertexIndex=FindHighestIndex(PropsVLocations[PropsIdx]);
+
+						BakedAnimNotifyInfo->PropsPairsLocalReference[Offset + 0] = PositionVertexBuffer.VertexPosition(LowestVertexIndex);
+						BakedAnimNotifyInfo->PropsPairsLocalReference[Offset + 1] = PositionVertexBuffer.VertexPosition(HighestVertexIndex);
+
+						Count++;
+					}
+				}
+			}
+		}
+	}
+}
+
+void URelativePropsAnimModifier::GetPropsVertices(TArray<TArray<FVector3f>>& PropsVLocations, const FAnimPose& AnimPose)
+{
+	PropsVLocations.Empty();
+	for (int32 PropsIdx = 0; PropsIdx < PropsStaticMeshs.Num(); PropsIdx++)
+	{
+		const FTransform AttachBoneTransform = UAnimPoseExtensions::GetBonePose(AnimPose, PropsAttachBones[PropsIdx], EAnimPoseSpaces::World);
+
+		const FStaticMeshLODResources& LODResources = PropsStaticMeshs[PropsIdx]->GetRenderData()->LODResources[0];
+		const FPositionVertexBuffer& PositionVertexBuffer = LODResources.VertexBuffers.PositionVertexBuffer;
+
+		TArray<FVector3f> LocalVertices;
+		int32 NumVerts = PositionVertexBuffer.GetNumVertices();
+		for (int32 i = 0; i < NumVerts; ++i)
+		{
+			FVector LocalPos = PropsOffsetTransforms[PropsIdx].TransformPosition(FVector(PositionVertexBuffer.VertexPosition(i)));
+			LocalVertices.Add(FVector3f(AttachBoneTransform.TransformPosition(LocalPos)));
+		}
+		PropsVLocations.Add(LocalVertices);
+	}
+
+}
+
+#undef LOCTEXT_NAMESPACE

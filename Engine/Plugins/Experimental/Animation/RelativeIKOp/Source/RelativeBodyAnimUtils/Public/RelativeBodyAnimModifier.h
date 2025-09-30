@@ -124,7 +124,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Settings", meta = (TitleProperty = "PhysicalIKRetargeterNotifyClass"))
 	TSubclassOf<URelativeBodyAnimNotifyBase> NotifyClass = nullptr;
 
-private:
+protected:
 	FMeshDescription MeshDescription;
 	FRelativeBodySourceData CachedBodySourceData;
 
