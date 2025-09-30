@@ -129,30 +129,24 @@ namespace UE::Interchange::Private
 		UInterchangeBaseNode& MaterialInstance;
 	};
 
-	UInterchangeMaterialInstanceNode* CreateMaterialInstanceNode(UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeUID, const FString& NodeName)
+	UInterchangeMaterialInstanceNode* CreateMaterialInstanceNode(UInterchangeBaseNodeContainer& NodeContainer, const FString& NodeUID, const FString& NodeLabel)
 	{
 		UInterchangeMaterialInstanceNode* MaterialInstanceNode = NewObject<UInterchangeMaterialInstanceNode>(&NodeContainer);
-		NodeContainer.SetupNode(MaterialInstanceNode, NodeUID, NodeName, EInterchangeNodeContainerType::TranslatedAsset);
+		NodeContainer.SetupNode(MaterialInstanceNode, NodeUID, NodeLabel, EInterchangeNodeContainerType::TranslatedAsset);
 
 		return MaterialInstanceNode;
 	}
 
 	void FUfbxMaterial::AddMaterials(UInterchangeBaseNodeContainer& NodeContainer)
 	{
+		using namespace UE::Interchange::Materials;
+
 		for (ufbx_material* Material : Parser.Scene->materials)
 		{
-			// #ufbx_todo: Uid in FFbxMaterial parser is made from sanitized name
-			// but two different materials  might happen to have same name AFTER sanitation.
-			// SO material name shoul dbe made unique for this case. E.g. by adding number after name string.
-			// This means that we need to memoize mapping of material to this generated name to assign proper names to meshes
-			// FString MaterialName = Parser.GetFbxHelper()->GetFbxObjectName(SurfaceMaterial);
-			// FString NodeUid = TEXT("\\Material\\") + MaterialName;
-			FString MaterialName = Parser.GetMaterialName(*Material).ToString();
+			FString MaterialLabel = Parser.GetMaterialLabel(*Material).ToString();
 			
-			using namespace UE::Interchange::Materials;
-			
-			FString MaterialUid = Parser.GetMaterialUid(MaterialName);
-			UInterchangeMaterialInstanceNode* MaterialInstanceNode = CreateMaterialInstanceNode(NodeContainer, MaterialUid, MaterialName);
+			FString MaterialUid = Parser.GetMaterialUid(*Material);
+			UInterchangeMaterialInstanceNode* MaterialInstanceNode = CreateMaterialInstanceNode(NodeContainer, MaterialUid, MaterialLabel);
 
 			// WithUVTransform
 			bool bHasUVTransform = false;
@@ -161,8 +155,6 @@ namespace UE::Interchange::Private
 
 			FMaterialMapConverter MaterialMapConverter(Parser, NodeContainer, *MaterialInstanceNode);
 			
-			using namespace UE::Interchange::Materials;
-
 			auto SetColorFromMap = [&MaterialInstanceNode](FName InputName, const ufbx_material_map& Map, float Factor)
 			{
 				if (Map.value_components >=3)
@@ -322,6 +314,7 @@ namespace UE::Interchange::Private
 
 			// Opacity
 			// Connect only if transparency is either a texture or different from 0.f
+			// Check fbx.transparency first...
 			if (Material->fbx.transparency_color.has_value || Material->fbx.transparency_factor.has_value)
 			{
 				FName InputName = Phong::Parameters::Opacity;
@@ -354,8 +347,8 @@ namespace UE::Interchange::Private
 				}
 				else
 				{
-					const float OpacityScalar = 1.f - Factor;
-					if (OpacityScalar < 1.f)
+					const float OpacityScalar = 1.f - Factor*Material->fbx.transparency_color.value_real;
+					if (OpacityScalar+UE_KINDA_SMALL_NUMBER < 1.f)
 					{
 						ParentMaterial = TEXT("PhongSurfaceTranslucentMaterial");
 						MaterialInstanceNode->AddScalarParameterValue(Phong::Parameters::Opacity.ToString(), OpacityScalar);

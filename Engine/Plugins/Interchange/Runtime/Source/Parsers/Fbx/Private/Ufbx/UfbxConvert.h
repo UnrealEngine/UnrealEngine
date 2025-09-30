@@ -26,7 +26,7 @@ namespace Convert
 		FMeshNameAndUid(FUfbxParser& Parser, const ufbx_mesh& Mesh) : FMeshNameAndUid(Parser, Mesh.element) {}
 		FMeshNameAndUid(FUfbxParser& Parser, const ufbx_blend_shape& Shape) : FMeshNameAndUid(Parser, Shape.element) {}
 
-		FString Name;
+		FString Label;
 		FString UniqueID;
 	};
 
@@ -36,7 +36,7 @@ namespace Convert
 		//		But the root node doesn't have actual name, in fact. Also it might be better to name this node after the file name?
 		FNodeNameAndUid(FUfbxParser& Parser, UInterchangeSceneNode* ParentSceneNode, const ufbx_node& Node);
 
-		FString Name;
+		FString Label;
 		FString UniqueID;
 	};
 
