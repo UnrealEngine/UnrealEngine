@@ -151,7 +151,7 @@ public:
 	 * Replaced by DetachedFromReplication since it didn't receive callbacks for objects with EReplicationBridgeDestroyInstanceReason::DoNotDestroy reasons.
 	*/
 	UE_DEPRECATED(5.7, "Replaced by DetachedFromReplication")
-	virtual void DestroyReplicatedObject(const FDestroyedContext& Context) {}
+	virtual void DestroyReplicatedObject(const FDestroyedContext& Context) final {}
 
 	/** 
 	 * Optional callback triggered when a root object managed by this factory gets assigned a dynamic subobject. 
