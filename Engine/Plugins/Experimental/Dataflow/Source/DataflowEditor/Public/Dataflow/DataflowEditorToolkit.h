@@ -388,6 +388,8 @@ private:
 	/** Document tracker for dynamic tabs ( like subgraphs ) */
 	TSharedPtr<FDocumentTracker> DocumentManager;
 
+	TWeakPtr<SDockTab> WeakOutputLogDockTab;
+
 	TSet<FGuid> NodesToEvaluateOnTick;
 
 	FDateTime GraphEvaluationBegin;
