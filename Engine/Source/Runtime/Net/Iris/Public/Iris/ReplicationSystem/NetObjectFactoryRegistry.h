@@ -9,7 +9,7 @@
 
 // Define this to increase the maximum amount of NetObjectFactories that can exist
 #ifndef UE_IRIS_MAX_NETOBJECT_FACTORIES
-	#define UE_IRIS_MAX_NETOBJECT_FACTORIES 8
+	#define UE_IRIS_MAX_NETOBJECT_FACTORIES 16
 #endif
 
 namespace UE::Net
