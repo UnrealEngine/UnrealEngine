@@ -92,19 +92,6 @@ void EngineFullCrashHandler(const FGenericCrashContext& GenericContext)
 		}
 		GSavedCommandLine += Argument;
 	}
-	
-#if !UE_BUILD_SHIPPING
-	if (GSavedCommandLine.Contains(TEXT("metalshadervalidation")))
-	{
-		FPlatformMisc::SetEnvironmentVar(TEXT("MTL_SHADER_VALIDATION"), TEXT("1"));
-		FPlatformMisc::SetEnvironmentVar(TEXT("MTL_SHADER_VALIDATION_DEFAULT_STATE"), TEXT("none"));
-	}
-	
-	if (GSavedCommandLine.Contains(TEXT("metalapivalidation")))
-	{
-		FPlatformMisc::SetEnvironmentVar(TEXT("MTL_DEBUG_LAYER"), TEXT("1"));
-	}
-#endif
 
 #if UE_GAME
 	// On Mac we always want games to save files to user dir instead of inside the app bundle

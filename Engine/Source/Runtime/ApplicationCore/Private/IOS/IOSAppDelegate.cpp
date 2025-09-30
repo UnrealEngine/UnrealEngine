@@ -1784,19 +1784,6 @@ FCriticalSection RenderSuspend;
 extern double GCStartTime;
 - (void)applicationDidBecomeActive:(UIApplication *)application
 {
-#if !UE_BUILD_SHIPPING
-	if (FParse::Param(FCommandLine::Get(), TEXT("metalshadervalidation")))
-	{
-		FPlatformMisc::SetEnvironmentVar(TEXT("MTL_SHADER_VALIDATION"), TEXT("1"));
-		FPlatformMisc::SetEnvironmentVar(TEXT("MTL_SHADER_VALIDATION_DEFAULT_STATE"), TEXT("none"));
-	}
-	
-	if (FParse::Param(FCommandLine::Get(), TEXT("metalapivalidation")))
-	{
-		FPlatformMisc::SetEnvironmentVar(TEXT("MTL_DEBUG_LAYER"), TEXT("1"));
-	}
-#endif
-	
 	FIOSCoreDelegates::OnDidBecomeActive.Broadcast();
 	
 	UE::GC::Private::SetSkipDestroy(false);
