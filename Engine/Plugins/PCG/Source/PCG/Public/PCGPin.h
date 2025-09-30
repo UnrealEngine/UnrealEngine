@@ -316,6 +316,12 @@ public:
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	EPCGTypeConversion GetRequiredTypeConversion(const UPCGPin* InOtherPin) const { return EPCGTypeConversion::Failed; };
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+private:
+	friend UPCGNode;
+
+	// Keep track if a pin had their properties changed while loading, so UpdatePins will try to break incompatible edges.
+	bool bPropertiesHaveChangedOnDeprecation = false;
 };
 
 #if WITH_EDITOR
