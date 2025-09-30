@@ -83,6 +83,17 @@ enum EMetalDebugLevel
 	EMetalDebugLevelWaitForComplete,
 };
 
+/**
+ * EMetalShaderValidationType: Type of Metal Shader Validation to perform
+ */
+enum class EMetalShaderValidationType
+{
+	All,
+	ComputeOnly,
+	RenderPipelineOnly,
+	ShaderName,
+};
+
 class FMetalBindlessDescriptorManager;
 
 class FMetalRayTracingCompactionRequestHandler;
@@ -169,6 +180,11 @@ public:
 		return CounterSampler;
 	}
 	
+	bool IsShaderValidationEnabled()
+	{
+		return bShaderValidationEnabled;
+	}
+	
 private:
 	FMetalDevice(MTL::Device* MetalDevice, uint32 DeviceIndex);
 	
@@ -225,6 +241,8 @@ private:
 	int32 RuntimeDebuggingLevel = 0;
 	
 	FMetalCounterSampler* CounterSampler = nullptr;
+	
+	bool bShaderValidationEnabled = false;
 	
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
     /** Bindless Descriptor Heaps manager. */

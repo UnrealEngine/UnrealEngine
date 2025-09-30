@@ -145,6 +145,25 @@ static FAutoConsoleVariableRef CVarMetalForceNoHeap(
 	TEXT("[IOS] When enabled, act as if -nometalheap was on the commandline\n")
 	TEXT("(On by default (1))"));
 
+int32 GMetalShaderValidationType = 0;
+static FAutoConsoleVariableRef CVarMetalShaderValidationAll(
+	TEXT("rhi.Metal.ShaderValidation.Type"),
+	GMetalShaderValidationType,
+	TEXT("Enable to set shader validation on specific types\n")
+	TEXT("0: All shaders (slow, default) \n")
+	TEXT("1: All compute shaders \n")
+	TEXT("2: All render pipeline shaders \n")
+	TEXT("3: Match shader name \n")
+	TEXT("Enable to set shader validation on specific types\n"),
+	ECVF_ReadOnly);
+
+FString GMetalShaderValidationShaderName = "";
+static FAutoConsoleVariableRef CVarMetalShaderValidationShaderName(
+	TEXT("rhi.Metal.ShaderValidation.ShaderName"),
+	GMetalShaderValidationShaderName,
+	TEXT("Enable to set shader validation on compute shaders with a name\n"), ECVF_ReadOnly);
+
+
 #if PLATFORM_MAC
 static NS::Object* GMetalDeviceObserver;
 static MTL::Device* GetMTLDevice(uint32& DeviceIndex)
@@ -329,6 +348,11 @@ FMetalDevice* FMetalDevice::CreateDevice()
 	}
 	
 	FMetalDevice* MetalDevice = new FMetalDevice(Device, DeviceIndex);
+	
+#if !UE_BUILD_SHIPPING
+	bool bShaderValidationEnabled = FParse::Param(FCommandLine::Get(), TEXT("metalshadervalidation"));
+	MetalDevice->bShaderValidationEnabled = bShaderValidationEnabled;
+#endif
 	
 	if (MetalDevice->SupportsFeature(EMetalFeaturesFences))
 	{
