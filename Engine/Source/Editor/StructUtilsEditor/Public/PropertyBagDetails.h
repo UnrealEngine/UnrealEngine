@@ -277,6 +277,18 @@ protected:
 	bool bAllowArrays = true;
 };
 
+UCLASS(MinimalAPI)
+class UPropertyBagDetailsExtension : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UE_API virtual TSharedRef<FPropertyBagInstanceDataDetails> CreateInstanceDataDetails(const FPropertyBagInstanceDataDetails::FConstructParams& Params) const
+	{
+		return MakeShared<FPropertyBagInstanceDataDetails>(Params);
+	}
+};
+
 /**
  * Specific property bag schema to allow customizing the requirements (e.g. supported containers).
  */

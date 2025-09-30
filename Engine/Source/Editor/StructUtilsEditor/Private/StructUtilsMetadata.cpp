@@ -21,6 +21,7 @@ namespace UE::StructUtils::Metadata
 	const FLazyName IsPinTypeAcceptedName = "IsPinTypeAccepted";
 	const FLazyName CanRemovePropertyName = "CanRemoveProperty";
 	const FLazyName ChildRowFeaturesName = "ChildRowFeatures";
+	const FLazyName ExtensionClass = "ExtensionClass";
 
 	const FLazyName BaseStructName = "BaseStruct";
 	const FLazyName BaseStructFunctionName = "BaseStructFunction";

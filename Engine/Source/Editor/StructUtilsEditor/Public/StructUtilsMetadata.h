@@ -36,6 +36,9 @@ namespace UE::StructUtils::Metadata
 	/// [Bag Property Metadata] ChildRowFeatures: A list of UI features available to the PropertyBag properties when displayed in the details view child rows.
 	extern STRUCTUTILSEDITOR_API const FLazyName ChildRowFeaturesName;
 
+	/// [Bag Property Metadata] ExtensionClass: Path of a class inheriting from UPropertyBagDetailsExtension
+	extern STRUCTUTILSEDITOR_API const FLazyName ExtensionClass;
+
 	/// Common property metadata specifiers
 	/// [Property Metadata] EnableCategoriesName: Required to enable the use of categories in general. Per property.
 	extern STRUCTUTILSEDITOR_API const FLazyName EnableCategoriesName;

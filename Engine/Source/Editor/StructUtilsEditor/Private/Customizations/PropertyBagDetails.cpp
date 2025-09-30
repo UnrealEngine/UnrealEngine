@@ -2124,8 +2124,23 @@ void FPropertyBagDetails::CustomizeChildren(TSharedRef<IPropertyHandle> StructPr
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	};
 
+	const UPropertyBagDetailsExtension* Extension = GetDefault<UPropertyBagDetailsExtension>();
+	if (const FString* ExtensionClassName = StructPropertyHandle->GetInstanceMetaData(UE::StructUtils::Metadata::ExtensionClass))
+	{
+		if (UClass* ExtensionClass = FindObject<UClass>(nullptr, *ExtensionClassName))
+		{
+			if (ExtensionClass->IsChildOf(UPropertyBagDetailsExtension::StaticClass()))
+			{
+				if (const UPropertyBagDetailsExtension* CustomExtension = GetDefault<UPropertyBagDetailsExtension>(ExtensionClass))
+				{
+					Extension = CustomExtension;
+				}
+			}
+		}
+	}
+
 	// Show the Value (FInstancedStruct) as child rows.
-	const TSharedRef<FPropertyBagInstanceDataDetails> InstanceDetails = MakeShared<FPropertyBagInstanceDataDetails>(Params);
+	const TSharedRef<FPropertyBagInstanceDataDetails> InstanceDetails = Extension->CreateInstanceDataDetails(Params);
 	StructBuilder.AddCustomBuilder(InstanceDetails);
 }
 
