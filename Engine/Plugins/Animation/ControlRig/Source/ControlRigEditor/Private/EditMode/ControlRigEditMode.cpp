@@ -5298,7 +5298,10 @@ void FControlRigEditMode::SetControlShapeTransform(
 		{
 			KeyframeData.bConstraintSpace = true;
 		}
+	}
 
+	if (bNeedsConstraintPostProcess || ConstraintsCache.HasAnyActiveConstraint(GetHostingSceneComponent(ControlRig), World))
+	{
 		TGuardValue<bool> CompensateGuard(FMovieSceneConstraintChannelHelper::bDoNotCompensate, true);
 		const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
 		Controller.EvaluateAllConstraints();

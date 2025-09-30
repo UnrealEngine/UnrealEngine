@@ -8,8 +8,7 @@
 #include "Containers/Map.h"
 
 #include "Delegates/IDelegateInstance.h"
-
-#include "UObject/WeakObjectPtr.h"
+#include "UObject/ObjectKey.h"
 
 #define UE_API CONSTRAINTS_API
 
@@ -25,7 +24,7 @@ namespace UE::TransformConstraintUtil
 /**
  * FConstraintsInteractionCache is designed to minimize the number of requests made to the ConstraintManager and thus improve performance.
  * it is particularly useful for interface components that need to be updated frequently.
- * note that PerHandleConstraints is reset when the constraint graph is updated, to keep it synchronized.
+ * note that PerHandleConstraints and PerTargetConstraints are reset when the constraint graph is updated, to keep it synchronized.
  */
 	
 struct FConstraintsInteractionCache
@@ -36,17 +35,21 @@ public:
 	UE_API const TArray< TWeakObjectPtr<UTickableConstraint> >& Get(const UObject* InObject, const FName& InAttachmentName);
 	UE_API bool HasAnyActiveConstraint(const UObject* InObject, const FName& InAttachmentName);
 	UE_API TOptional<FTransform> GetParentTransform(const UObject* InObject, const FName& InAttachmentName);
-	
+
 	UE_API const TArray< TWeakObjectPtr<UTickableConstraint> >& Get(const uint32 InHandleHash, UWorld* InWorld);
 	UE_API bool HasAnyActiveConstraint(const uint32 InHandleHash, UWorld* InWorld);
 	UE_API TOptional<FTransform> GetParentTransform(const uint32 InHandleHash, UWorld* InWorld);
 
+	UE_API const TArray< TWeakObjectPtr<UTickableConstraint> >& Get(UObject* InTarget, UWorld* InWorld = nullptr);
+	UE_API bool HasAnyActiveConstraint(UObject* InTarget, UWorld* InWorld = nullptr);
+	
 	UE_API void RegisterNotifications(UWorld* InWorld);
 	UE_API void UnregisterNotifications(UWorld* InWorld);
 
 private:
 	
 	TMap<uint32, TArray< TWeakObjectPtr<UTickableConstraint> >> PerHandleConstraints;
+	TMap<TObjectKey<UObject>, TArray< TWeakObjectPtr<UTickableConstraint> >> PerTargetConstraints;
 	FDelegateHandle ConstraintsNotificationHandle;
 };
 

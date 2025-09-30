@@ -129,10 +129,54 @@ TOptional<FTransform> FConstraintsInteractionCache::GetParentTransform(const uin
 	static const TOptional<FTransform> Invalid;
 	return Invalid;
 }
+
+const TArray< TWeakObjectPtr<UTickableConstraint> >& FConstraintsInteractionCache::Get(UObject* InTarget, UWorld* InWorld)
+{
+	static const TArray< TWeakObjectPtr<UTickableConstraint> > Empty;
+	if (!InTarget)
+	{
+		return Empty;
+	}
+	
+	UWorld* World = InWorld ? InWorld : InTarget->GetWorld();
+	if (!World)
+	{
+		return Empty;
+	}
+
+	if (TArray< TWeakObjectPtr<UTickableConstraint> >* FoundConstraints = PerTargetConstraints.Find(InTarget))
+	{
+		return *FoundConstraints;
+	}
+
+	TArray< TWeakObjectPtr<UTickableConstraint> >& TransformConstraints = PerTargetConstraints.Add(InTarget);
+	
+	static constexpr bool bSorted = true;
+	const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
+	auto SameTargetPredicate = [InTarget](const TWeakObjectPtr<UTickableConstraint>& WeakConstraint)
+	{
+		if (const UTickableTransformConstraint* TransformConstraint = Cast<UTickableTransformConstraint>(WeakConstraint.Get()))
+		{
+			const UObject* Target = IsValid(TransformConstraint->ChildTRSHandle) ? TransformConstraint->ChildTRSHandle->GetTarget().Get() : nullptr;
+			return Target && Target == InTarget;
+		}
+		return false;
+	};
+	TransformConstraints = Controller.GetConstraintsByPredicate(SameTargetPredicate, bSorted);
+
+	return TransformConstraints;
+}
+	
+bool FConstraintsInteractionCache::HasAnyActiveConstraint(UObject* InTarget, UWorld* InWorld)
+{
+	const TArray< TWeakObjectPtr<UTickableConstraint> >& TransformConstraints = Get(InTarget, InWorld);
+	return GetLastActiveConstraintIndex(TransformConstraints) != INDEX_NONE;
+}
 	
 void FConstraintsInteractionCache::Reset()
 {
 	PerHandleConstraints.Reset();
+	PerTargetConstraints.Reset();
 }
 
 void FConstraintsInteractionCache::RegisterNotifications(UWorld* InWorld)
