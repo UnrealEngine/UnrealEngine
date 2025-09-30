@@ -910,7 +910,11 @@ namespace Chaos::Private
 		{
 			if (FPBDIslandParticle* Node = GetGraphNode(Particle))
 			{
-				Node->Flags.bWasUpdated = true;
+				FPBDIsland* Island = Node->Island;
+				if (Island && Island->IsPartialSleepEnabled())
+				{
+					Node->Flags.bWasUpdated = true;
+				}
 			}
 		}
 	}
@@ -921,7 +925,11 @@ namespace Chaos::Private
 		{
 			if (FPBDIslandParticle* Node = GetGraphNode(Particle))
 			{
-				return Node->Flags.bWasTransformSetExplicitly;
+				FPBDIsland* Island = Node->Island;
+				if (Island && Island->IsPartialSleepEnabled())
+				{
+					return Node->Flags.bWasTransformSetExplicitly;
+				}
 			}
 		}
 		return false;
@@ -933,7 +941,11 @@ namespace Chaos::Private
 		{
 			if (FPBDIslandParticle* Node = GetGraphNode(Particle))
 			{
-				Node->Flags.bWasTransformSetExplicitly = true;
+				FPBDIsland* Island = Node->Island;
+				if (Island && Island->IsPartialSleepEnabled())
+				{
+					Node->Flags.bWasTransformSetExplicitly = true;
+				}
 			}
 		}
 	}

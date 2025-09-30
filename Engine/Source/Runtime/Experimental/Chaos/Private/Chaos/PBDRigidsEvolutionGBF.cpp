@@ -1828,7 +1828,9 @@ void FPBDRigidsEvolutionGBF::OnParticleMoved(FGeometryParticleHandle* InParticle
 	// If this is a teleport, we assume other state has been set separately (V, W, etc) if required, which 
 	// would include resetting any sleep-related state. If this is not a teleport, we want to prevent 
 	// sleeping if the user keeps moving the body without changing the velocity.
-	if (!bIsTeleport)
+	// If the particle transform was set explicitly (contains check for partial island sleep), 
+	// we also want to manually set VSmooth to make use of momentum propagation in FPBDIslandManager::UpdateExplicitSleep.
+	if (!bIsTeleport || GetIslandManager().WasParticleTransformSetExplicitly(InParticle))
 	{
 		if (FPBDRigidParticleHandle* Rigid = InParticle->CastToRigidParticle())
 		{
