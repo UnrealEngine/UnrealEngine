@@ -62,14 +62,14 @@ public:
 	}
 
 	/** Get the text value */
-	UFUNCTION(BlueprintPure, Category = "Text3D")
+	UFUNCTION(BlueprintPure, BlueprintGetter, Category = "Text3D")
 	const FText& GetText() const
 	{
 		return Text;
 	}
 
 	/** Set the text value and signal the primitives to be rebuilt */
-	UFUNCTION(BlueprintCallable, Category = "Text3D")
+	UFUNCTION(BlueprintCallable, BlueprintSetter, Category = "Text3D")
 	TEXT3D_API void SetText(const FText& Value);
 
 	/**
@@ -79,24 +79,24 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Text3D")
 	TEXT3D_API const FText& GetFormattedText() const;
 
-	UFUNCTION(BlueprintCallable, Category = "Text3D")
+	UFUNCTION(BlueprintCallable, BlueprintSetter, Category = "Text3D")
 	TEXT3D_API void SetEnforceUpperCase(bool bInEnforceUpperCase);
 
-	UFUNCTION(BlueprintPure, Category = "Text3D")
+	UFUNCTION(BlueprintPure, BlueprintGetter, Category = "Text3D")
 	bool GetEnforceUpperCase() const
 	{
 		return bEnforceUpperCase;
 	}
 
 	/** Get the text font */
-	UFUNCTION(BlueprintPure, Category = "Text3D")
+	UFUNCTION(BlueprintPure, BlueprintGetter, Category = "Text3D")
 	UFont* GetFont() const
 	{
 		return Font;
 	}
 
 	/** Set the text font and signal the primitives to be rebuilt */
-	UFUNCTION(BlueprintCallable, Category = "Text3D")
+	UFUNCTION(BlueprintCallable, BlueprintSetter, Category = "Text3D")
 	TEXT3D_API void SetFont(UFont* InFont);
 
 	/** Set the text font size */
@@ -250,12 +250,14 @@ public:
 	FBox GetBounds() const;
 
 	/** Get the typeface */
+	UFUNCTION(BlueprintPure, BlueprintGetter, Category = "Text3D")
 	FName GetTypeface() const
 	{
 		return Typeface;
 	}
 
 	/** Set the typeface */
+	UFUNCTION(BlueprintCallable, BlueprintSetter, Category = "Text3D")
 	TEXT3D_API void SetTypeface(const FName InTypeface);
 
 	UFUNCTION(BlueprintCallable, Category = "Text3D")
@@ -424,7 +426,9 @@ protected:
 	TEXT3D_API virtual void Serialize(FArchive& InArchive) override;
 	TEXT3D_API virtual void PostLoad() override;
 	TEXT3D_API virtual void PostEditImport() override;
+	TEXT3D_API virtual void PostDuplicate(bool bDuplicateForPIE) override;
 #if WITH_EDITOR
+	TEXT3D_API virtual void PostCDOCompiled(const FPostCDOCompiledContext& InContext) override;
 	TEXT3D_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	TEXT3D_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 #endif
@@ -476,15 +480,15 @@ protected:
 	TSubclassOf<UText3DRendererBase> TextRendererClass;
 
 	/** The text to generate a 3d mesh */
-	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Text", meta = (MultiLine = true, AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, Getter, Setter, BlueprintSetter="SetText", BlueprintGetter="GetText", Category = "Text", meta = (MultiLine = true, AllowPrivateAccess = "true"))
 	FText Text;
 
 	/** Text font defines the style of rendered characters */
-	UPROPERTY(EditAnywhere, Getter, Setter, DisplayName = "Default Font", Category = "Text", meta = (AdvancedFontPicker, AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, Getter, Setter, BlueprintSetter="SetFont", BlueprintGetter="GetFont", DisplayName = "Default Font", Category = "Text", meta = (AdvancedFontPicker, AllowPrivateAccess = "true"))
 	TObjectPtr<UFont> Font;
 
 	/** Text font face, subset within font like bold, italic, regular */
-	UPROPERTY(EditAnywhere, Getter, Setter, DisplayName = "Default Typeface", Category = "Text", meta = (AllowPrivateAccess = "true", GetOptions="GetTypefaceNames"))
+	UPROPERTY(EditAnywhere, Getter, Setter, BlueprintSetter="SetTypeface", BlueprintGetter="GetTypeface", DisplayName = "Default Typeface", Category = "Text", meta = (AllowPrivateAccess = "true", GetOptions="GetTypefaceNames"))
 	FName Typeface;
 
 	/** Text font size defines the size of each rendered character */
@@ -492,7 +496,7 @@ protected:
 	float FontSize = 48.f;
 
 	/** Whether to force upper case for text */
-	UPROPERTY(EditAnywhere, Getter = "GetEnforceUpperCase", Setter = "SetEnforceUpperCase", Category = "Text", meta = (AllowPrivateAccess="true"))
+	UPROPERTY(EditAnywhere, Getter="GetEnforceUpperCase", Setter="SetEnforceUpperCase", BlueprintSetter="SetEnforceUpperCase", BlueprintGetter="GetEnforceUpperCase", Category = "Text", meta = (AllowPrivateAccess="true"))
 	bool bEnforceUpperCase = false;
 
 	UPROPERTY(VisibleInstanceOnly, Instanced, Category="Token", meta=(AllowPrivateAccess="true"))
@@ -560,6 +564,8 @@ private:
 	void UpdateStatistics();
 
 	void OnComponentTransformed(USceneComponent*, EUpdateTransformFlags, ETeleportType);
+
+	bool IsCompiledFromBlueprint() const;
 
 	bool bZeroScaled = false;
 

@@ -93,7 +93,8 @@ void UText3DComponent::PostLoad()
 {
 	Super::PostLoad();
 	RefreshTypeface();
-	RequestUpdate(EText3DRendererFlags::All, /** Immediate */ true);
+	const bool bCompiledFromBlueprint = IsCompiledFromBlueprint();
+	RequestUpdate(EText3DRendererFlags::All, /** Immediate */!bCompiledFromBlueprint);
 }
 
 void UText3DComponent::RequestUpdate(EText3DRendererFlags InFlags, bool bInImmediate)
@@ -250,19 +251,34 @@ void UText3DComponent::OnComponentTransformed(USceneComponent*, EUpdateTransform
 	// Only update when scale was zero and is not anymore
 	if (bZeroScaled && !bIsZeroScaled)
 	{
-		RequestUpdate(EText3DRendererFlags::Layout);
+		RequestUpdate(EText3DRendererFlags::Layout | EText3DRendererFlags::Material);
 		bZeroScaled = false;
 	}
+}
+
+bool UText3DComponent::IsCompiledFromBlueprint() const
+{
+	for (const UObject* Object = this; Object != nullptr && Object->GetOuter(); Object = Object->GetOuter())
+	{
+		if (Object->GetClass()->HasAllClassFlags(CLASS_CompiledFromBlueprint))
+		{
+			return true;
+		}
+
+		if (Object->IsA<AActor>())
+		{
+			break;
+		}
+	}
+
+	return false;
 }
 
 void UText3DComponent::OnRegister()
 {
 	Super::OnRegister();
-
-	if (TextRenderer)
-	{
-		RequestUpdate(UpdateFlags, /** Immediate */true);
-	}
+	const bool bCompiledFromBlueprint = IsCompiledFromBlueprint();
+	RequestUpdate(UpdateFlags, /** Immediate */!bCompiledFromBlueprint);
 }
 
 void UText3DComponent::OnUnregister()
@@ -352,7 +368,24 @@ void UText3DComponent::PostEditImport()
 	RequestUpdate(EText3DRendererFlags::All);
 }
 
+void UText3DComponent::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+	RequestUpdate(EText3DRendererFlags::All);
+}
+
 #if WITH_EDITOR
+void UText3DComponent::PostCDOCompiled(const FPostCDOCompiledContext& InContext)
+{
+	Super::PostCDOCompiled(InContext);
+
+	// Cleanup old components
+	if (TextRenderer)
+	{
+		TextRenderer->Destroy();
+	}
+}
+
 void UText3DComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -1017,6 +1050,11 @@ void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags)
 		return;
 	}
 
+#if !WITH_FREETYPE
+	UE_LOG(LogText3D, Warning, TEXT("FreeType is not available, cannot proceed without it"));
+	return;
+#endif
+
 	if (!TextRenderer || TextRenderer->GetClass() != TextRendererClass)
 	{
 		OnTextRendererClassChanged();
@@ -1114,20 +1152,27 @@ void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags)
 
 void UText3DComponent::OnTextRendererClassChanged()
 {
-	if (IsTemplate(RF_ClassDefaultObject))
+	if (IsTemplate())
 	{
 		return;
 	}
 
-	const UText3DRendererBase* RendererCDO = TextRendererClass.Get() ? TextRendererClass->GetDefaultObject<UText3DRendererBase>() : nullptr;
-
-	if (!RendererCDO)
+	if (!TextRendererClass)
 	{
 		if (TextRenderer)
 		{
 			TextRendererClass = TextRenderer->GetClass();
 		}
+		else
+		{
+			TextRendererClass = UText3DStaticMeshesRenderer::StaticClass();
+		}
+	}
 
+	const UText3DRendererBase* RendererCDO = TextRendererClass->GetDefaultObject<UText3DRendererBase>();
+
+	if (!RendererCDO)
+	{
 		return;
 	}
 
@@ -1160,8 +1205,7 @@ void UText3DComponent::OnTextRendererClassChanged()
 
 	if (!bIsUpdatingText)
 	{
-		constexpr bool bImmediate = true;
-		RequestUpdate(EText3DRendererFlags::All, bImmediate);
+		RequestUpdate(EText3DRendererFlags::All, /** Immediate */true);
 	}
 }
 

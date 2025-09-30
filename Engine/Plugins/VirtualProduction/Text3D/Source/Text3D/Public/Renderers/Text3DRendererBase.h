@@ -43,6 +43,10 @@ public:
 	}
 
 protected:
+	//~ Begin UObject
+	virtual void BeginDestroy() override;
+	//~ End UObject
+
 	/** Create and setup the implementation components, called on load or creation */
 	virtual void OnCreate() PURE_VIRTUAL(UText3DRenderingImplementationBase::OnCreate, );
 

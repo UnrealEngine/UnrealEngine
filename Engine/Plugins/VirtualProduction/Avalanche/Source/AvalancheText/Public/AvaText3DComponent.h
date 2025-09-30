@@ -10,8 +10,7 @@
 UCLASS(MinimalAPI
 	, ClassGroup="Text3D"
 	, PrioritizeCategories="Text Character Layout Geometry Material Rendering Transform"
-	, HideCategories=(Replication,Collision,HLOD,Physics,Networking,Input,Actor,Cooking,LevelInstance,Streaming,DataLayers,WorldPartition)
-	, meta=(BlueprintSpawnableComponent))
+	, HideCategories=(Replication,Collision,HLOD,Physics,Networking,Input,Actor,Cooking,LevelInstance,Streaming,DataLayers,WorldPartition))
 class UAvaText3DComponent : public UText3DComponent
 {
 	friend class FAvaTextVisualizer;
