@@ -47,23 +47,6 @@ namespace PCGStaticMeshSpawnerDataInterface
 		TEXT("pcg.RuntimeGeneration.ISM.ComponentlessPrimitives"),
 		false,
 		TEXT("Uses a component-less path for creating primitives in game worlds (PIE and standalone)."));
-
-	static TFunction<TSharedPtr<IPCGPrimitiveFactoryISMBase>()> FastGeoPrimitiveFactoryGetter;
-
-	namespace Private
-	{
-		void SetupFastGeoPrimitiveFactory(TFunction<TSharedPtr<IPCGPrimitiveFactoryISMBase>()>&& Getter)
-		{
-			ensure(!FastGeoPrimitiveFactoryGetter); // Trivial set and reset patterns expected.
-			FastGeoPrimitiveFactoryGetter = MoveTemp(Getter);
-		}
-
-		void ResetFastGeoPrimitiveFactory()
-		{
-			ensure(FastGeoPrimitiveFactoryGetter); // Trivial set and reset patterns expected.
-			FastGeoPrimitiveFactoryGetter.Reset();
-		}
-	}
 }
 
 void UPCGStaticMeshSpawnerDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
@@ -799,7 +782,7 @@ bool UPCGStaticMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, 
 	{
 		bool bCreateComponentless = false;
 
-		if (PCGStaticMeshSpawnerDataInterface::CVarCreatePrimitivesComponentless.GetValueOnGameThread() && PCGStaticMeshSpawnerDataInterface::FastGeoPrimitiveFactoryGetter)
+		if (PCGStaticMeshSpawnerDataInterface::CVarCreatePrimitivesComponentless.GetValueOnGameThread() && PCGPrimitiveFactoryHelpers::GetFastGeoPrimitiveFactory())
 		{
 			if (UWorld* World = InContext->ExecutionSource.IsValid() ? InContext->ExecutionSource->GetExecutionState().GetWorld() : nullptr)
 			{
@@ -809,7 +792,7 @@ bool UPCGStaticMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext, 
 
 		if (bCreateComponentless)
 		{
-			Factory = PCGStaticMeshSpawnerDataInterface::FastGeoPrimitiveFactoryGetter();
+			Factory = PCGPrimitiveFactoryHelpers::GetFastGeoPrimitiveFactory();
 		}
 		else
 		{

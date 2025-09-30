@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Components/PCGProceduralISMComponentDescriptor.h"
 #include "Compute/PrimitiveFactories/PCGPrimitiveFactoryISMBase.h"
 
 #include "FastGeoWeakElement.h"
@@ -10,7 +11,6 @@
 struct FPCGContext;
 class FPrimitiveSceneProxy;
 class UPrimitiveComponent;
-struct FPCGProceduralISMComponentDescriptor;
 
 class FPCGPrimitiveFactoryFastGeoPISMC : public IPCGPrimitiveFactoryISMBase
 {

@@ -10,24 +10,8 @@
 #include "PCGStaticMeshSpawnerDataInterface.generated.h"
 
 class FPCGStaticMeshSpawnerDataInterfaceParameters;
-class IPCGPrimitiveFactoryISMBase;
-class UPCGStaticMeshSpawnerSettings;
-class UPCGSettings;
-class UPCGStaticMeshSpawnerKernel;
 struct FPCGContext;
 struct FStreamableHandle;
-
-namespace PCGStaticMeshSpawnerDataInterface
-{
-	// todo_pcg: Remove and integrate FastGeo component spawning directly into PCG once FastGeo exits experimental.
-	namespace Private
-	{
-		UE_EXPERIMENTAL(5.7, "This API is internal and not intended to be used.")
-		PCG_API void SetupFastGeoPrimitiveFactory(TFunction<TSharedPtr<IPCGPrimitiveFactoryISMBase>()>&& Getter);
-		UE_EXPERIMENTAL(5.7, "This API is internal and not intended to be used.")
-		PCG_API void ResetFastGeoPrimitiveFactory();
-	}
-}
 
 /** Data Interface to marshal Static Mesh Spawner settings to the GPU. */
 UCLASS(ClassGroup = (Procedural))
