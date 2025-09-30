@@ -331,9 +331,16 @@ EAddComponentResult FRenderAssetInstanceState::AddComponents(const TArray<FRende
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRenderAssetInstanceState::AddComponents);
 	checkf(!bIsDynamicInstanceState, TEXT("Error: trying to add component to dynamic instance manager as static"));
 	const int32 PayloadCount = Payloads.Num();
-	for (int i=0; i<PayloadCount; ++i)
+	int32 TotalBoundsCount = 0;
+	for (int i = 0; i < PayloadCount; ++i)
 	{
-		EAddComponentResult Result = AddComponent(Payloads[i]);
+		TotalBoundsCount += Payloads[i].Bounds.Num();
+	}
+
+	Bounds4.Reserve(Bounds4.Num() + TotalBoundsCount);
+	for (int i = 0; i < PayloadCount; ++i)
+	{
+		EAddComponentResult Result = AddComponentInternal(Payloads[i]);
 		if (Result != EAddComponentResult::Success)
 		{
 			OnAddFailedFunc(Payloads[i], Result);
@@ -343,6 +350,15 @@ EAddComponentResult FRenderAssetInstanceState::AddComponents(const TArray<FRende
 }
 
 EAddComponentResult FRenderAssetInstanceState::AddComponent(const FPreAddComponentPayload& Payload)
+{
+	if (Payload.Result == EAddComponentResult::Success)
+	{
+		Bounds4.Reserve(Bounds4.Num() + Payload.Bounds.Num());
+	}
+	return AddComponentInternal(Payload);
+}
+
+EAddComponentResult FRenderAssetInstanceState::AddComponentInternal(const FPreAddComponentPayload& Payload)
 {
 	checkf(!bIsDynamicInstanceState, TEXT("Error: trying to add component to dynamic instance manager as static"));
 	if (Payload.Result == EAddComponentResult::Success)
@@ -445,6 +461,11 @@ EAddComponentResult FRenderAssetInstanceState::AddComponentInternal(const UPrimi
 
 		int32* ComponentLink = State ? State->ComponentMap.Find(Component) : nullptr;
 
+		if (State)
+		{
+			State->Bounds4.Reserve(State->Bounds4.Num() + RenderAssetInstanceInfos.Num());
+		}
+
 		// Loop for each bound.
 		for (int32 InfoIndex = 0; InfoIndex < RenderAssetInstanceInfos.Num();)
 		{
@@ -492,6 +513,11 @@ EAddComponentResult FRenderAssetInstanceState::AddComponentInternal(const UPrimi
 
 		int32* ComponentLink = State ? State->ComponentMap.Find(Component) : nullptr;
 		float MinDistanceSq = 0, MinRangeSq = 0, MaxRangeSq = FLT_MAX;
+
+		if (State)
+		{
+			State->Bounds4.Reserve(State->Bounds4.Num() + RenderAssetInstanceInfos.Num());
+		}
 
 		// Loop for each bound.
 		for (int32 InfoIndex = 0; InfoIndex < RenderAssetInstanceInfos.Num();)

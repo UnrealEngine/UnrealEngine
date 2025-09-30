@@ -910,14 +910,16 @@ void FRenderAssetStreamingMipCalcTask::UpdateLoadAndCancelationRequests_Async()
 	TArray<FStreamingRenderAsset>& StreamingRenderAssets = StreamingManager.AsyncUnsafeStreamingRenderAssets;
 	const FRenderAssetStreamingSettings& Settings = StreamingManager.Settings;
 
-	LoadRequests.Empty();
 	CancelationRequests.Empty();
 
 	int64 StreamOutMemoryBudget = TempMemoryBudget;
 	int64 StreamInMemoryBudget = TempMemoryBudget;
 
 	TArray<int32> PrioritizedRenderAssets;
-	PrioritizedRenderAssets.Empty(StreamingRenderAssets.Num());
+	if (!IsAborted())
+	{
+		PrioritizedRenderAssets.Empty(StreamingRenderAssets.Num());
+	}
 	for (int32 AssetIndex = 0; AssetIndex < StreamingRenderAssets.Num() && !IsAborted(); ++AssetIndex)
 	{
 		FStreamingRenderAsset& StreamingRenderAsset = StreamingRenderAssets[AssetIndex];
@@ -963,8 +965,17 @@ void FRenderAssetStreamingMipCalcTask::UpdateLoadAndCancelationRequests_Async()
 
 	// If possible, free as much memory with stream out operations, as will be required with new stream in requests.
 	// This prevents becoming overbudget momentarily, when we are already at the budget limit.
-	TArray<int32> StreamOutRequests;
-	TArray<int32> StreamInRequests;
+	bool bHasStreamOutRequest = false;
+	bool bHasStreamInRequest = false;
+
+	if (PrioritizedRenderAssets.Num() && !IsAborted())
+	{
+		LoadRequests.Reset(PrioritizedRenderAssets.Num());
+	}
+	else
+	{
+		LoadRequests.Empty();
+	}
 
 	// Now fill in the LoadRequest and CancelationRequests
 	for (int32 PriorityIndex = 0; PriorityIndex < PrioritizedRenderAssets.Num() && !IsAborted(); ++PriorityIndex)
@@ -977,21 +988,19 @@ void FRenderAssetStreamingMipCalcTask::UpdateLoadAndCancelationRequests_Async()
 		const int64 TempMemoryRequired = StreamingRenderAsset.GetSize(StreamingRenderAsset.WantedMips);
 
 		// Check whether the budget allows the update, with the exception of always allowing a single update of any size (otherwise completion might never happen).
-		if (StreamingRenderAsset.WantedMips < StreamingRenderAsset.ResidentMips && (TempMemoryRequired <= StreamOutMemoryBudget || !StreamOutRequests.Num()))
+		if (StreamingRenderAsset.WantedMips < StreamingRenderAsset.ResidentMips && (TempMemoryRequired <= StreamOutMemoryBudget || !bHasStreamOutRequest))
 		{
-			StreamOutRequests.Add(AssetIndex);
+			bHasStreamOutRequest = true;
+			LoadRequests.Add(AssetIndex);
 			StreamOutMemoryBudget -= TempMemoryRequired;
 		}
-		else if (StreamingRenderAsset.WantedMips > StreamingRenderAsset.ResidentMips && (TempMemoryRequired <= StreamInMemoryBudget || !StreamInRequests.Num()))
+		else if (StreamingRenderAsset.WantedMips > StreamingRenderAsset.ResidentMips && (TempMemoryRequired <= StreamInMemoryBudget || !bHasStreamInRequest))
 		{
-			StreamInRequests.Add(AssetIndex);
+			bHasStreamInRequest = true;
+			LoadRequests.Add(AssetIndex);
 			StreamInMemoryBudget -= TempMemoryRequired;
 		}
 	}
-
-	// Process stream out requests first since they execute faster, freeing the memory for the stream in requests.
-	LoadRequests.Append(StreamOutRequests);
-	LoadRequests.Append(StreamInRequests);
 }
 
 void FRenderAssetStreamingMipCalcTask::UpdatePendingStreamingStatus_Async()
@@ -1047,8 +1056,8 @@ void FRenderAssetStreamingMipCalcTask::DoWork()
 			StreamingRenderAsset.DynamicBoostFactor = 1.f; // Reset after every computation.
 		}
 
-		uint64 LenghtCycles64 = (FPlatformTime::Cycles64() - StartTime);
-		double ElapsedMSTime = FPlatformTime::ToMilliseconds64(LenghtCycles64);
+		uint64 LengthCycles64 = (FPlatformTime::Cycles64() - StartTime);
+		double ElapsedMSTime = FPlatformTime::ToMilliseconds64(LengthCycles64);
 
 		// use of a custom stat to have the elapsed time as a global stat and not a stat split accross multiple threads
 		CSV_CUSTOM_STAT(TextureStreaming, RenderAssetStreamingUpdate, float(ElapsedMSTime), ECsvCustomStatOp::Set);
