@@ -691,6 +691,9 @@ public:
 	/* Sets the clothing visibility state on any character actor and optionally updates the body material with character data hidden face map */
 	void SetClothingVisibilityState(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanClothingVisibilityState InState, bool bUpdateMaterialHiddenFaces);
 
+	/* Gets the clothing visibility state on any character actor */
+	EMetaHumanClothingVisibilityState GetClothingVisibilityState(TNotNull<UMetaHumanCharacter*> InCharacter);
+
 	/**
 	 * Returns true when the input Character has an outfit selected in the collection
 	 */

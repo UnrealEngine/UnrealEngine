@@ -5064,11 +5064,17 @@ void UMetaHumanCharacterEditorSubsystem::SetClothingVisibilityState(TNotNull<UMe
 		});
 
 	CharacterDataMap[InCharacter]->bClothingVisible = (InState == EMetaHumanClothingVisibilityState::Shown);
+	
 
 	if (bUpdateMaterialHiddenFaces)
 	{
 		UpdateCharacterPreviewMaterialHiddenFacesMask(InCharacter);
 	}
+}
+
+EMetaHumanClothingVisibilityState UMetaHumanCharacterEditorSubsystem::GetClothingVisibilityState(TNotNull<UMetaHumanCharacter*> InCharacter)
+{
+	return CharacterDataMap[InCharacter]->bClothingVisible ? EMetaHumanClothingVisibilityState::Shown : EMetaHumanClothingVisibilityState::Hidden;
 }
 
 void UMetaHumanCharacterEditorSubsystem::OnCharacterInstanceUpdated(TNotNull<const UMetaHumanCharacter*> InCharacter)

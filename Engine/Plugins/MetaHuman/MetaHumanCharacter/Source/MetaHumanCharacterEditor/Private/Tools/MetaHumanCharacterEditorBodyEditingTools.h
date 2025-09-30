@@ -46,8 +46,11 @@ protected:
 	/** Storage for the last preview material set */
 	TOptional<EMetaHumanCharacterSkinPreviewMaterial> SavedPreviewMaterial;
 
+	/** Storage for the last preview material set */
+	TOptional<EMetaHumanClothingVisibilityState> SavedClothingVisibilityState;
+
 	/** Helper to update the visibility of the input character if needed */
-	void UpdateClothVisibility(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, EMetaHumanClothingVisibilityState InVisibilityState, bool bUpdateMaterialHiddenFaces = true);
+	void UpdateClothVisibility(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, bool bStartBodyModeling, bool bUpdateMaterialHiddenFaces = true);
 };
 
 UCLASS(Abstract)
