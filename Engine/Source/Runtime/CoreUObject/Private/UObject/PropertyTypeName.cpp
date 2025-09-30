@@ -356,7 +356,7 @@ FArchive& operator<<(FArchive& Ar, FPropertyTypeName& TypeName)
 	{
 		TArray<FPropertyTypeNameNode, TInlineAllocator<16>> Nodes;
 		int32 Remaining = 1;
-		do 
+		do
 		{
 			FPropertyTypeNameNode& Node = Nodes.AddDefaulted_GetRef();
 			Ar << Node;
@@ -403,11 +403,16 @@ void operator<<(FStructuredArchiveSlot Slot, FPropertyTypeName& TypeName)
 			FStructuredArchiveStream Stream = Slot.EnterStream();
 			TArray<FPropertyTypeNameNode, TInlineAllocator<16>> Nodes;
 			int32 Remaining = 1;
-			do 
+			do
 			{
 				FPropertyTypeNameNode& Node = Nodes.AddDefaulted_GetRef();
 				Stream.EnterElement() << Node;
 				Remaining += Node.InnerCount - 1;
+
+				if (Slot.GetUnderlyingArchive().IsCriticalError())
+				{
+					break;
+				}
 			}
 			while (Remaining > 0);
 			TypeName.Index = GPropertyTypeNameTable.FindOrAddByName(Nodes.GetData());
@@ -429,6 +434,11 @@ void operator<<(FStructuredArchiveSlot Slot, FPropertyTypeName& TypeName)
 				FPropertyTypeNameNode NodeCopy = *Node;
 				Stream.EnterElement() << NodeCopy;
 				Remaining += NodeCopy.InnerCount;
+
+				if (Slot.GetUnderlyingArchive().IsCriticalError())
+				{
+					break;
+				}
 			}
 		}
 	}
