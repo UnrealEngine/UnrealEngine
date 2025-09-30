@@ -956,9 +956,6 @@ public:
 	bool				IsValid() const;
 
 private:
-	friend FTransactRef CreateTransactOne(FBuffer&);
-
-						FTransactRef(UPTRINT Ptr);
 	const FTransaction*	Get() const;
 	FTransaction*		Get();
 	UPTRINT				Self = 0;
