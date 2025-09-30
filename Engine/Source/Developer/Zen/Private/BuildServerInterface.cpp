@@ -1041,51 +1041,54 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 		MonitoredUtilityProcess.OnOutput().BindSPLambda(State, [State](FString Output)
 		{
 			FReadScopeLock _(State->Lock);
-			if (Output.StartsWith(TEXT("@progress push")))
-			{
-				Output = Output.RightChop(15);
-				Private::FProgressState NewState;
-				NewState.Label = Output;
-				State->ProgressState.Push(MoveTemp(NewState));
-				return;
-			}
-			else if (Output.StartsWith(TEXT("@progress pop")))
-			{
-				State->ProgressState.Pop();
-				return;
-			}
-			else if (Output.StartsWith(TEXT("@progress")))
-			{
-				if (State->ProgressState.IsEmpty())
-				{
-					Private::FProgressState NewState;
-					State->ProgressState.Push(MoveTemp(NewState));
-				}
-				Private::FProgressState& CurrentState = State->ProgressState.Top();
-				Output = Output.RightChop(10);
-				if (Output.EndsWith(TEXT("%")))
-				{
-					FString PossiblePercentText = Output.LeftChop(1);
-					if (!PossiblePercentText.IsEmpty())
-					{
-						float Percent = FCString::Atof(*PossiblePercentText);
-						if ((Percent != 0.0f) || (PossiblePercentText.Len() == 1 && PossiblePercentText[0] == TCHAR('0')))
-						{
-							CurrentState.Percent = Percent;
-							return; // Do not print the percent progress alone
-						}
-					}
-				}
-				CurrentState.Detail = Output;
-				Output = FString::Printf(TEXT("[%s %d%%] %s"), *CurrentState.Label, (int32)CurrentState.Percent, *Output);
-				// Deliberate fall-through so that the text is printed;
-			}
 			if (State->OutputLogFile)
 			{
-				State->OutputLogFile->Logf(TEXT("%s"), *Output);
+				State->OutputLogFile->Logf(TEXT("%s"), *Output);	// Log should be unaltered output
 				State->OutputLogFile->Flush();
 			}
-			State->RecentOutputLines[State->NextOutputLineIndex++] = MoveTemp(Output);
+			if (!Output.IsEmpty())	// Skip empty lines
+			{
+				if (Output.StartsWith(TEXT("@progress push")))
+				{
+					Output = Output.RightChop(15);
+					Private::FProgressState NewState;
+					NewState.Label = Output;
+					State->ProgressState.Push(MoveTemp(NewState));
+					return;
+				}
+				else if (Output.StartsWith(TEXT("@progress pop")))
+				{
+					State->ProgressState.Pop();
+					return;
+				}
+				else if (Output.StartsWith(TEXT("@progress")))
+				{
+					if (State->ProgressState.IsEmpty())
+					{
+						Private::FProgressState NewState;
+						State->ProgressState.Push(MoveTemp(NewState));
+					}
+					Private::FProgressState& CurrentState = State->ProgressState.Top();
+					Output = Output.RightChop(10);
+					if (Output.EndsWith(TEXT("%")))
+					{
+						FString PossiblePercentText = Output.LeftChop(1);
+						if (!PossiblePercentText.IsEmpty())
+						{
+							float Percent = FCString::Atof(*PossiblePercentText);
+							if ((Percent != 0.0f) || (PossiblePercentText.Len() == 1 && PossiblePercentText[0] == TCHAR('0')))
+							{
+								CurrentState.Percent = Percent;
+								return; // Do not print the percent progress alone
+							}
+						}
+					}
+					CurrentState.Detail = Output;
+					Output = FString::Printf(TEXT("[%s %d%%] %s"), *CurrentState.Label, (int32)CurrentState.Percent, *Output);
+					// Deliberate fall-through so that the text is printed;
+				}
+				State->RecentOutputLines[State->NextOutputLineIndex++] = MoveTemp(Output);
+			}
 		});
 
 		{
