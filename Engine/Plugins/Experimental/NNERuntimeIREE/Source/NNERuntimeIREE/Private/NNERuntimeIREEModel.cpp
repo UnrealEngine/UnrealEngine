@@ -998,16 +998,16 @@ namespace UE::NNERuntimeIREE
 								iree_hal_buffer_t* Buffer = iree_hal_buffer_view_buffer(BufferView);
 								if (!Buffer)
 								{
-									iree_hal_buffer_view_destroy(BufferView);
+									iree_hal_buffer_view_release(BufferView);
 									return iree_make_status(IREE_STATUS_UNKNOWN, "Failed to get the result buffer");
 								}
 
-								IREE_RETURN_AND_EVAL_IF_ERROR(iree_hal_buffer_view_destroy(BufferView),
+								IREE_RETURN_AND_EVAL_IF_ERROR(iree_hal_buffer_view_release(BufferView),
 									Device->CopyFromBuffer(Buffer, InOutputBindings[i].Data, DataSizeInBytes),
 									"Copy to the output buffer failed");
 							}
 						}
-						iree_hal_buffer_view_destroy(BufferView);
+						iree_hal_buffer_view_release(BufferView);
 					}
 					return iree_ok_status();
 				}
