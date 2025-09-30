@@ -161,6 +161,12 @@ public:
 	virtual int32 NumSubtitleSamples() const { return -1; }
 	virtual int32 NumVideoSamples() const { return -1; }
 
+	virtual uint32 GetNumDroppedVideoSamples(bool bInClearToZero) { return 0U; }
+	virtual uint32 GetNumDroppedAudioSamples(bool bInClearToZero) { return 0U; }
+	virtual uint32 GetNumDroppedSubtitleSamples(bool bInClearToZero) { return 0U; }
+	virtual uint32 GetNumDroppedCaptionSamples(bool bInClearToZero) { return 0U; }
+	virtual uint32 GetNumDroppedMetadataSamples(bool bInClearToZero) { return 0U; }
+
 public:
 
 	/** Virtual destructor. */

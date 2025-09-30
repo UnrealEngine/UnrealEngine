@@ -205,6 +205,32 @@ public:
 		return MetadataSampleQueue.Discard(TimeRange, bReverse);
 	}
 
+	virtual uint32 GetNumDroppedVideoSamples(bool bInClearToZero) override 
+	{ 
+		return VideoSampleQueue.GetNumDroppedSamples(bInClearToZero); 
+	}
+	
+	virtual uint32 GetNumDroppedAudioSamples(bool bInClearToZero) override 
+	{ 
+		return AudioSampleQueue.GetNumDroppedSamples(bInClearToZero); 
+	}
+	
+	virtual uint32 GetNumDroppedSubtitleSamples(bool bInClearToZero) override 
+	{ 
+		return SubtitleSampleQueue.GetNumDroppedSamples(bInClearToZero); 
+	}
+	
+	virtual uint32 GetNumDroppedCaptionSamples(bool bInClearToZero) override 
+	{ 
+		return CaptionSampleQueue.GetNumDroppedSamples(bInClearToZero); 
+	}
+	
+	virtual uint32 GetNumDroppedMetadataSamples(bool bInClearToZero) override 
+	{ 
+		return MetadataSampleQueue.GetNumDroppedSamples(bInClearToZero); 
+	}
+
+
 	MEDIAUTILS_API virtual uint32 PurgeOutdatedVideoSamples(const FMediaTimeStamp & ReferenceTime, bool bReversed, FTimespan MaxAge) override;
 	MEDIAUTILS_API virtual uint32 PurgeOutdatedSubtitleSamples(const FMediaTimeStamp & ReferenceTime, bool bReversed, FTimespan MaxAge) override;
 	MEDIAUTILS_API virtual uint32 PurgeOutdatedCaptionSamples(const FMediaTimeStamp& ReferenceTime, bool bReversed, FTimespan MaxAge) override;
