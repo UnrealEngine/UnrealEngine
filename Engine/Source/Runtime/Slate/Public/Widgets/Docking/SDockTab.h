@@ -194,6 +194,9 @@ public:
 	/** Sets the tab's tab well parent, or resets it if nothing is passed in */
 	SLATE_API void SetParent(TSharedPtr<SDockingTabWell> Parent = TSharedPtr<SDockingTabWell>());
 
+	/** Set the tab parent when the tab live outside of a tab well (PanelDrawer for example) */
+	void SetParentDockingArea(TSharedPtr<SDockingArea> Parent);
+
 	/** Gets the tab's tab well parent, or nothing, if it has none */
 	SLATE_API TSharedPtr<SDockingTabWell> GetParent() const;
 
@@ -447,8 +450,11 @@ protected:
 	/** Determines whether the close button for the tab is shown. */
 	bool bCanEverClose;
 
-	/** The tab's parent tab well. Null if it is a floating tab. */
+	/** The tab's parent tab well. Null if it is a floating tab or hosted by a DrawerPanel. */
 	TWeakPtr<SDockingTabWell> ParentPtr;
+
+	/** The tab's parent docking area (Might be null) */
+	TWeakPtr<SDockingArea> ParentDockingAreaPtr;
 
 	/** The label on the tab */
 	TAttribute<FText> TabLabel;

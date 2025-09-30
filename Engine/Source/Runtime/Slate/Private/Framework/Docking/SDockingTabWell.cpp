@@ -430,13 +430,19 @@ FReply SDockingTabWell::StartDraggingTab( TSharedRef<SDockTab> TabToStartDraggin
 		// On Mac we need to activate the app as we may be dragging a window that is set to be invisible if the app is inactive
 		FPlatformApplicationMisc::ActivateApplication();
 #endif
+		TSharedPtr<SDockingArea> DockArea = GetDockArea();
+
+		if (TabToStartDragging->GetTabRole() == ETabRole::MajorTab)
+		{
+			DockArea->DetachPanelDrawerArea();
+		}
 
 		// Start dragging.
 		TSharedRef<FDockingDragOperation> DragDropOperation =
 			FDockingDragOperation::New(
 				TabToStartDragging,
 				InTabGrabOffsetFraction,
-				GetDockArea().ToSharedRef(),
+				DockArea.ToSharedRef(),
 				ParentTabStackPtr.Pin()->GetTabStackGeometry().GetLocalSize()
 			);
 
@@ -487,6 +493,19 @@ void SDockingTabWell::OnDragLeave( const FDragDropEvent& DragDropEvent )
 			// Update the DragAndDrop operation based on this change.
 			const int32 LastForegroundTabIndex = Tabs.Find(TabBeingDragged.ToSharedRef());
 
+			if ( Tabs.Num() > 1 )
+			{
+				// Also stop showing its content; switch to the next tab that was active.
+				if (LastForegroundTabIndex + 1 < Tabs.Num())
+				{
+					BringTabToFront(LastForegroundTabIndex + 1);
+				}
+				else
+				{
+					BringTabToFront(FMath::Max(LastForegroundTabIndex - 1, 0));
+				}
+			}
+
 			// Remove the tab from the well when it is dragged out
 			Tabs.Remove(TabBeingDraggedPtr.ToSharedRef());
 
@@ -498,15 +517,10 @@ void SDockingTabWell::OnDragLeave( const FDragDropEvent& DragDropEvent )
 			this->TabBeingDraggedPtr.Reset();
 
 			// We may have removed the last tab that this DockNode had.
-			if ( Tabs.Num() == 0 )
+			if (Tabs.Num() == 0)
 			{
 				// Let the DockNode know that it is no longer needed.
 				ParentTabStack->OnLastTabRemoved();
-			}
-			else
-			{
-				// Also stop showing its content; switch to the last tab that was active.
-				BringTabToFront(FMath::Max(LastForegroundTabIndex - 1, 0));
 			}
 
 			GetDockArea()->CleanUp( SDockingNode::TabRemoval_DraggedOut );
@@ -645,7 +659,9 @@ void SDockingTabWell::BringTabToFront( int32 TabIndexToActivate )
 	
 	if ( bActiveIndexChanging )
 	{
-		const int32 LastForegroundTabIndex = FMath::Min(ForegroundTabIndex, Tabs.Num()-1);
+		const int32 LastForegroundTabIndex = ForegroundTabIndex >= Tabs.Num() 
+			? INDEX_NONE
+			: ForegroundTabIndex;
 
 		// For positive indexes, don't go out of bounds on the array.
 		ForegroundTabIndex = FMath::Min(TabIndexToActivate, Tabs.Num()-1);
@@ -660,10 +676,20 @@ void SDockingTabWell::BringTabToFront( int32 TabIndexToActivate )
 			const TSharedPtr<SDockTab> NewForegroundTab = (ForegroundTabIndex == INDEX_NONE)
 				? TSharedPtr<SDockTab>()
 				: Tabs[ForegroundTabIndex];
-			
-			MyDockArea->GetTabManager()->GetPrivateApi().OnTabForegrounded(NewForegroundTab, PreviousForegroundTab);
 
-			FGlobalTabmanager::Get()->GetPrivateApi().OnTabForegrounded(NewForegroundTab, PreviousForegroundTab);
+			// Avoid useless broadcast
+			if (PreviousForegroundTab != NewForegroundTab)
+			{
+				TSharedRef<FGlobalTabmanager> GlobalTabManager = FGlobalTabmanager::Get();
+				TSharedPtr<FTabManager> LocalTabManager = MyDockArea->GetTabManager();
+
+				if (GlobalTabManager != LocalTabManager)
+				{
+					LocalTabManager->GetPrivateApi().OnTabForegrounded(NewForegroundTab, PreviousForegroundTab);
+				}
+
+				GlobalTabManager->GetPrivateApi().OnTabForegrounded(NewForegroundTab, PreviousForegroundTab);
+			}
 		}
 	}
 

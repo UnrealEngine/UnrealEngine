@@ -143,7 +143,8 @@ void FAIAssistantModule::OnTogglePluginTabBasedOnCursorLocation()
 
 	if (TabManager)
 	{
-		TabManager->TryToggleTabInPanelDrawer(AIAssistantTabName);
+		// Leave the parent window to null so it will use the primary area
+		TabManager->TryToggleTabInPanelDrawer(AIAssistantTabName, {});
 	}
 	else
 	{
@@ -162,7 +163,8 @@ void FAIAssistantModule::OnOpenPluginTab(const FWidgetPath& InWidgetPath)
 
 	if (TabManager)
 	{
-		TabManager->TryOpenTabInPanelDrawer(AIAssistantTabName);
+		// Leave the parent window to null so it will use the primary area
+		TabManager->TryOpenTabInPanelDrawer(AIAssistantTabName, {});
 	}
 	else
 	{

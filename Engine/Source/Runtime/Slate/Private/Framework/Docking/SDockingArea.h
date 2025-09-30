@@ -11,6 +11,7 @@
 #include "Framework/Docking/TabManager.h"
 #include "Framework/Docking/SDockingNode.h"
 #include "Framework/Docking/SDockingSplitter.h"
+#include "Framework/Docking/SPanelDrawerArea.h"
 
 class STabSidebar;
 
@@ -136,10 +137,63 @@ public:
 	SLATE_API TArray<TSharedRef<SDockTab>> GetAllSidebarTabs() const;
 
 	bool CanHaveSidebar() const { return bCanHaveSidebar; }
+
+	/** If we have a PanelDrawer the tab host the tab in it */
+	bool HostTabIntoPanelDrawer(const TSharedRef<SDockTab>& InTab);
+
+	/** Close the PanelDrawer associated to this area */
+	void ClosePanelDrawer();
+
+	/** Close the PanelDrawer associated to this area but set it up for a tab transfer */
+	TSharedPtr<SDockTab> ClosePanelDrawerForTransfer();
+
+	/** Return true if the area as an open PanelDrawer */
+	bool IsPanelDrawerOpen() const;
+
+	/** Does this area have a DrawerPanel associated with it */
+	bool HasPanelDrawer() const;
+
+	/** Check if the tab is hosted by the PanelDrawer system associated to this area (Include previously hosted tabs ready to reopened) */
+	TSharedPtr<SDockTab> GetPanelDrawerSystemHostedTab(const FTabId& TabId) const;
+
+	/** Get the currently active tab in the PanelDrawer */
+	TSharedPtr<SDockTab> GetPanelDrawerHostedTab() const;
+
+	/** Associate a PanelDrawer to this area */
+	void SetPanelDrawerArea(const TSharedPtr<UE::Slate::Private::SPanelDrawerArea>& InPanelDrawerArea);
+
+	/** Detach the PanelDrawer but doesn't setup or use the restore mechanism */
+	void DetachPanelDrawerArea();
+
+	/** Used to set the state of the PanelDrawer associated to this area */
+	bool RestorePanelDrawerArea();
+
+	/** Get list of tabs this PanelDrawer is keeping alive */
+	TMap<FTabId, TSharedRef<SDockTab>> GetPanelDrawerKeepAliveTabs() const;
+
+	/** Get the PanelDrawer currently associated with this area */
+	TSharedPtr<UE::Slate::Private::SPanelDrawerArea> GetPanelDrawerArea() const;
+
+	/**
+	 * Remove a hidden but keep alive tab by the PanelDrawer.
+	 * This may include the PanelDrawer hidden active tab if the area currently doesn't have an associated PanelDrawer
+	 */
+	bool RemoveHiddenInactivePanelDrawerTab(const TSharedPtr<SDockTab>& TabToRemove);
+
+	/** Remove any data that could cause this Paneldrawer to stay alive. Also transfer some state to the top level area if needed */
+	void CleanPanelDrawer();
+
+	/** Use when restoring a layout do not use outside of that */
+	void SetPanelDrawerHiddenActiveTab(TSharedRef<UE::Slate::Private::FPanelDrawerData>&& InPanelDrawerData);
+
 protected:
 	SLATE_API virtual SDockingNode::ECleanupRetVal CleanUpNodes() override;
 
 private:
+
+	/** Return the top docking area that is owning the window in which this docking area live */
+	TSharedPtr<SDockingArea> GetTopLevelDockingArea() const;
+
 	SLATE_API EVisibility TargetCrossVisibility() const;
 	SLATE_API EVisibility TargetCrossCenterVisibility() const;
 	/** Dock a tab along the outer edge of this DockArea */
@@ -161,6 +215,8 @@ private:
 	 * We also update the sidebar to account for major tabs.  Docking areas for major tabs do not have a sidebar.
 	 */
 	SLATE_API void UpdateWindowChromeAndSidebar();
+
+	bool RestorePanelDrawerArea(const TSharedPtr<UE::Slate::Private::SPanelDrawerArea>& InPanelDrawerAreaOverride);
 private:	
 	/** Left and right sidebar widgets */
 	TSharedPtr<STabSidebar> LeftSidebar;
@@ -193,4 +249,11 @@ private:
 
 	/** True if this area can ever show sidebars (minor tab areas only) */
 	bool bCanHaveSidebar;
+
+	/** Optional Panel drawer for this area */
+	TWeakPtr<UE::Slate::Private::SPanelDrawerArea> PanelDrawerPtr;
+
+	/** Layout data for the PanelDrawer, also include the keep alive tabs */
+	TSharedPtr<UE::Slate::Private::FPanelDrawerData> HiddenPanelDrawerTabToReopenOnRestore;
+	TMap<FTabId, TSharedPtr<UE::Slate::Private::FPanelDrawerData>> InactivePanelDrawerTabs;
 };

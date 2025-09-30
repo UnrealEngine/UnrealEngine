@@ -343,7 +343,13 @@ const FTabId SDockTab::GetLayoutIdentifier() const
 void SDockTab::SetParent(TSharedPtr<SDockingTabWell> Parent)
 {
 	ParentPtr = Parent;
+	ParentDockingAreaPtr = nullptr;
 	OnParentSet();
+}
+
+void SDockTab::SetParentDockingArea(TSharedPtr<SDockingArea> Parent)
+{
+	ParentDockingAreaPtr = Parent;
 }
 
 TSharedPtr<SDockingTabWell> SDockTab::GetParent() const
@@ -372,7 +378,17 @@ void SDockTab::RemoveTabFromParent()
 
 TSharedPtr<SDockingArea> SDockTab::GetDockArea() const
 {
-	return ParentPtr.IsValid() ? ParentPtr.Pin()->GetDockArea() : TSharedPtr<SDockingArea>();
+	if (TSharedPtr<SDockingArea> DockingArea = ParentDockingAreaPtr.Pin())
+	{
+		return DockingArea;
+	}
+
+	if (TSharedPtr<SDockingTabWell> Parent = ParentPtr.Pin())
+	{
+		return Parent->GetDockArea();
+	}
+
+	return {};
 }
 
 TSharedPtr<SWindow> SDockTab::GetParentWindow() const
