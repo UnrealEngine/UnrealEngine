@@ -29,15 +29,6 @@ public:
 	 * @param OutServiceUrls	An array into which the resolved urls will be placed
 	 */
 	FDistributionEndpoints::EResult ResolveEndpoints(const FString& DistributionUrl, TArray<FString>& OutServiceUrls);
-
-	/**
-	 * Queries the distributed endpoint in order to get a list of service urls from which we can download data.
-	 * 
-	 * @param DistributionUrl	The url of the distributed endpoint to resolve
-	 * @param OutServiceUrls	An array into which the resolved urls will be placed
-	 * @param Event				An event which can be triggered to cancel the request
-	 */
-	FDistributionEndpoints::EResult ResolveEndpoints(const FString& DistributionUrl, TArray<FString>& OutServiceUrls, FEvent& Event);
 };
 
 } // namespace UE::IoStore
