@@ -1097,9 +1097,21 @@ void FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(TNotNull<UMetaHuman
 	const FString CharacterName = InParams.NameOverride.IsEmpty() ? InMetaHumanCharacter->GetName() : InParams.NameOverride;
 	const FString CharacterPath = InMetaHumanCharacter->GetPathName();
 
-	FString TargetBuildPath = InParams.AbsoluteBuildPath.IsEmpty()
+	const FString TargetBuildPath = InParams.AbsoluteBuildPath.IsEmpty()
 		? InMetaHumanCharacter->GetInternalCollection()->GetUnpackFolder()
 		: InParams.AbsoluteBuildPath;
+
+	// Check that the target path is a valid place to put a MetaHuman by checking that it begins 
+	// with a valid mount point, such as /Game, /SomePlugin, etc.
+	{
+		const bool bWithoutSlashes = false;
+		const FName TargetMountPoint = FPackageName::GetPackageMountPoint(TargetBuildPath, bWithoutSlashes);
+		if (!FPackageName::MountPointExists(TargetMountPoint.ToString()))
+		{
+			ShowNotification(LOCTEXT("ErrorInvalidRootDirectory", "The Root Directory in the Assembly settings must be set to a valid directory, e.g. /Game/MetaHumans"), SNotificationItem::ECompletionState::CS_Fail);
+			return;
+		}
+	}
 
 	// Path to location the MetaHuman assets will be stored
 	const FString AbsBuildPath = TargetBuildPath / CharacterName;
