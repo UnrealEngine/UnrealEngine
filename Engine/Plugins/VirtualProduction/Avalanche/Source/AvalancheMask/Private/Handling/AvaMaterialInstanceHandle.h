@@ -19,7 +19,9 @@ class FAvaMaterialInstanceHandle
 {
 public:
 	UE_AVA_INHERITS_WITH_SUPER(FAvaMaterialInstanceHandle, IAvaMaterialHandle);
-	
+
+	static bool IsSupported(const FAvaMaskMaterialReference& InInstance, FName InTag = NAME_None);
+
 	explicit FAvaMaterialInstanceHandle(const TWeakObjectPtr<UMaterialInterface>& InWeakParentMaterial);
 	virtual ~FAvaMaterialInstanceHandle() override = default;
 
@@ -34,14 +36,11 @@ public:
 	virtual bool IsValid() const override;
 	// ~End IAvaObjectHandle
 
-	static bool IsSupported(const FAvaMaskMaterialReference& InInstance, FName InTag = NAME_None);
-
 protected:
 	virtual UMaterialInterface* GetParentMaterial() const;
 	virtual UMaterialInstanceDynamic* GetMaterialInstance();
 	virtual UMaterialInstanceDynamic* GetOrCreateMaterialInstance();
-	
-protected:
+
 	TWeakObjectPtr<UMaterialInterface> WeakParentMaterial;
 	TWeakObjectPtr<UMaterialInstanceDynamic> WeakMaterialInstance;
 };

@@ -77,5 +77,6 @@ private:
 	static const TAvaPropertyChangeDispatcher<UAvaMask2DReadModifier> PropertyChangeDispatcher;
 
 	void OnMaterialCompiled(UMaterialInterface* InMaterial);
+	void OnPIEEnded(bool bInIsSimulating);
 #endif
 };

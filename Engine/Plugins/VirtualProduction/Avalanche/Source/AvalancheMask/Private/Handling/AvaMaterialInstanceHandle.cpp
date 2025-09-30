@@ -4,6 +4,7 @@
 
 #include "AvaMaskMaterialReference.h"
 #include "Engine/Texture.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/Package.h"
@@ -51,7 +52,7 @@ void FAvaMaterialInstanceHandle::SetParentMaterial(UMaterialInterface* InMateria
 bool FAvaMaterialInstanceHandle::IsValid() const
 {
 	// @note: MaterialInstance doesn't have to be valid - this handle should deal with MID creation
-	return WeakParentMaterial.IsValid();
+	return WeakParentMaterial.IsValid() || WeakMaterialInstance.IsValid();
 }
 
 bool FAvaMaterialInstanceHandle::IsSupported(const FAvaMaskMaterialReference& InInstance, FName InTag)
@@ -64,6 +65,11 @@ UMaterialInterface* FAvaMaterialInstanceHandle::GetParentMaterial() const
 	if (UMaterialInterface* ParentMaterial = WeakParentMaterial.Get())
 	{
 		return ParentMaterial;
+	}
+
+	if (UMaterialInstanceDynamic* MID = WeakMaterialInstance.Get())
+	{
+		return MID->GetBaseMaterial();
 	}
 
 	return nullptr;

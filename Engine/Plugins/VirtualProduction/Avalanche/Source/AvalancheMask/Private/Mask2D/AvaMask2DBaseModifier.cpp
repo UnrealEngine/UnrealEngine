@@ -358,7 +358,7 @@ void UAvaMask2DBaseModifier::SavePreState()
 			const UActorModifierCoreBase* MaskModifier = UE::ActorModifierCore::Utilities::FindFirstActorModifierByClass(InActor, UAvaMask2DBaseModifier::StaticClass());
 
 			// If first modifier in the hierarchy is not this modifier, then skip actor
-			if (!MaskModifier || MaskModifier == this)
+			if (MaskModifier == this)
 			{
 				SaveActorPreState(InActor, NewActorDatas.Emplace(InActor, ActorData.FindOrAdd(InActor)));
 			}
@@ -399,6 +399,8 @@ void UAvaMask2DBaseModifier::RestorePreState()
 		
 		RemoveFromActor(Actor);
 	}
+
+	ScannedPrimitiveComponents.Empty();
 }
 
 void UAvaMask2DBaseModifier::Apply()
@@ -417,7 +419,7 @@ void UAvaMask2DBaseModifier::SaveActorPreState(AActor* InActor, FAvaMask2DActorD
 			{
 				TSharedPtr<IAvaMaskMaterialCollectionHandle> Handle = GetObjectHandleSubsystem()->MakeHandle<IAvaMaskMaterialCollectionHandle>(InActor, UE::AvaMask::Internal::HandleTag);
 
-				Handle->ForEachMaterialHandle([this, &InActorData](
+				Handle->ForEachMaterialHandle([this, &InActorData, InActor](
 					const FSoftComponentReference& InComponent,
 					const int32 InIdx,
 					const bool bInIsSlotOccupied,
@@ -425,24 +427,25 @@ void UAvaMask2DBaseModifier::SaveActorPreState(AActor* InActor, FAvaMask2DActorD
 					{
 						if (InMaterialHandle.IsValid())
 						{
-							if (const TObjectPtr<UMaterialInterface>* Material = InActorData.OriginalMaterials.Find(FAvaMask2DComponentMaterialPath(InComponent, InIdx)))
+							const FAvaMask2DComponentMaterialPath Component(InComponent, InIdx);
+							if (const TObjectPtr<UMaterialInterface>* MaterialPtr = InActorData.OriginalMaterials.Find(Component))
 							{
-								// Refresh parent material to create MID from
-								InMaterialHandle->SetParentMaterial(Material->Get());
+								if (UMaterialInterface* Material = MaterialPtr->Get())
+								{
+									// Refresh parent material to create MID from
+									InMaterialHandle->SetParentMaterial(Material);
+								}
 							}
+
+							// Save parent material otherwise can't restore original due to material dynamic being transient
+							UMaterialInterface* Material = InMaterialHandle->GetMaterial();
+							Material = Material && Material->IsA<UMaterialInstanceDynamic>() ? Material->GetBaseMaterial() : Material;
+							InActorData.OriginalMaterials.Add(FAvaMask2DComponentMaterialPath(InComponent, InIdx), Material);
 						}
 
 						return true;
 					}
 				);
-
-				Handle->ForEachMaterial([&InActorData](const FSoftComponentReference& InComponent, const int32 InIdx, UMaterialInterface* InMaterial)
-				{
-					// Save parent material if material is transient otherwise can't restore original
-					UMaterialInterface* Material = InMaterial && InMaterial->HasAnyFlags(RF_Transient) ? InMaterial->GetBaseMaterial() : InMaterial;
-					InActorData.OriginalMaterials.Add(FAvaMask2DComponentMaterialPath(InComponent, InIdx), Material);
-					return true;
-				});
 
 				if (!Handle->OnSourceMaterialsChanged().IsBoundToObject(this))
 				{
