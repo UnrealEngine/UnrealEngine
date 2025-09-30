@@ -26,7 +26,7 @@ struct FSidebarTabLists;
 
 namespace UE::Editor::HomeScreen
 {
-	static bool IsHomeScreenEnabled()
+	inline bool IsHomeScreenEnabled()
 	{
 		static bool bIsHomeScreenEnabled = false;
 		UE_CALL_ONCE([&]()
