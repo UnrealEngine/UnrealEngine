@@ -77,12 +77,7 @@ public:
 		UPCGPointData* OutPointData) const;
 
 public:
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = MeshSelector)
-	FPCGAttributePropertyInputSelector BankAttribute;
-
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = MeshSelector)
-	FPCGAttributePropertyInputSelector SequenceIndexAttribute;
-
+	/** Attribute in the input data that contains the path to the skinned mesh to spawn. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = MeshSelector)
 	FPCGAttributePropertyInputSelector MeshAttribute;
 
