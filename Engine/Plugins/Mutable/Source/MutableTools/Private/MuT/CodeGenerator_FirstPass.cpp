@@ -230,42 +230,50 @@ namespace UE::Mutable::Private
 
         case NodeSurfaceVariation::VariationType::Tag:
         {
-            // Any of the tags in the variations would prevent the default surface
+			// Process the default case
+        		
+            // Make the default case nodes not active if any of the variation tags is enabled.
 			TArray<FString> OldNegativeTags = CurrentNegativeTags;
-            for (int32 v=0; v< InNode->Variations.Num(); ++v)
             {
-                CurrentNegativeTags.Add(InNode->Variations[v].Tag);
+				for (int32 VariationIndex=0; VariationIndex< InNode->Variations.Num(); ++VariationIndex)
+				{
+					CurrentNegativeTags.Add(InNode->Variations[VariationIndex].Tag);
             }
 
-            for(const Ptr<NodeSurface>& n: InNode->DefaultSurfaces)
+				for(const Ptr<NodeSurface>& SurfaceNode: InNode->DefaultSurfaces)
             {
-				Generate_Generic(n.get());
+					Generate_Generic(SurfaceNode.get());
 			}
-            for(const Ptr<NodeModifier>& n: InNode->DefaultModifiers)
+				for(const Ptr<NodeModifier>& ModifierNode: InNode->DefaultModifiers)
             {
-				Generate_Modifier(n.get());
+					Generate_Modifier(ModifierNode.get());
             }
 
+				// Restore the NegativeTags to be able to process the non default cases
             CurrentNegativeTags = OldNegativeTags;
+			}
 
-            for (int32 v=0; v< InNode->Variations.Num(); ++v)
+
+        	// Process the variations so each node generated from each of them does have as the activation tag the one defined in the variation.
+            for (int32 VariationIndex=0; VariationIndex< InNode->Variations.Num(); ++VariationIndex)
             {
-                CurrentPositiveTags.Add(InNode->Variations[v].Tag);
-                for (const Ptr<NodeSurface>& s : InNode->Variations[v].Surfaces)
+                CurrentPositiveTags.Add(InNode->Variations[VariationIndex].Tag);
                 {
-					Generate_Generic(s.get());
+                	for (const Ptr<NodeSurface>& SurfaceNode : InNode->Variations[VariationIndex].Surfaces)
+                	{
+                		Generate_Generic(SurfaceNode.get());
                 }
 
-                for (const Ptr<NodeModifier>& s : InNode->Variations[v].Modifiers)
+                	for (const Ptr<NodeModifier>& ModifierNode : InNode->Variations[VariationIndex].Modifiers)
                 {
-					Generate_Modifier(s.get());
+                		Generate_Modifier(ModifierNode.get());
 				}
-
-                CurrentPositiveTags.Pop();
+                }
+                CurrentPositiveTags.Pop();		// Restore the state prior to processing this variation
 
                 // Tags have an order in a variation node: the current tag should prevent any following
                 // variation surface
-                CurrentNegativeTags.Add(InNode->Variations[v].Tag);
+                CurrentNegativeTags.Add(InNode->Variations[VariationIndex].Tag);
             }
 
             CurrentNegativeTags = OldNegativeTags;
@@ -276,7 +284,7 @@ namespace UE::Mutable::Private
 
         case NodeSurfaceVariation::VariationType::State:
         {
-            int32 StateCount = States.Num();
+            const int32 StateCount = States.Num();
 
             // Default
             {
@@ -289,11 +297,11 @@ namespace UE::Mutable::Private
                             ? AllTrue
                             : CurrentStateCondition.Last();
 
-                    for (const NodeSurfaceVariation::FVariation& v: InNode->Variations)
+                    for (const NodeSurfaceVariation::FVariation& Variation: InNode->Variations)
                     {
                         for( int32 StateIndex=0; StateIndex < StateCount; ++StateIndex)
                         {
-                            if (States[StateIndex].Name==v.Tag)
+                            if (States[StateIndex].Name==Variation.Tag)
                             {
                                 // Remove this state from the default options, since it has its own variation
 								DefaultStates[StateIndex] = false;
@@ -304,13 +312,13 @@ namespace UE::Mutable::Private
 
                 CurrentStateCondition.Add(DefaultStates);
 
-                for (const Ptr<NodeSurface>& n : InNode->DefaultSurfaces)
+                for (const Ptr<NodeSurface>& SurfaceNode : InNode->DefaultSurfaces)
                 {
-					Generate_Generic(n.get());
+					Generate_Generic(SurfaceNode.get());
 				}
-                for (const Ptr<NodeModifier>& n : InNode->DefaultModifiers)
+                for (const Ptr<NodeModifier>& ModifierNode : InNode->DefaultModifiers)
                 {
-					Generate_Modifier(n.get());
+					Generate_Modifier(ModifierNode.get());
 				}
 
                 CurrentStateCondition.Pop();
@@ -333,13 +341,13 @@ namespace UE::Mutable::Private
 
                 CurrentStateCondition.Add(variationStates);
 
-                for (const Ptr<NodeSurface>& n : v.Surfaces)
+                for (const Ptr<NodeSurface>& SurfaceNode : v.Surfaces)
                 {
-					Generate_Generic(n.get());
+					Generate_Generic(SurfaceNode.get());
 				}
-                for (const Ptr<NodeModifier>& n : v.Modifiers)
+                for (const Ptr<NodeModifier>& ModifierNode : v.Modifiers)
                 {
-					Generate_Modifier(n.get());
+					Generate_Modifier(ModifierNode.get());
 				}
 
                 CurrentStateCondition.Pop();
