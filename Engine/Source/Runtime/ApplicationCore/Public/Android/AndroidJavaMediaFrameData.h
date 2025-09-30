@@ -42,6 +42,7 @@ public:
 	bool ExtractToTextureOES(FRHICommandListImmediate& RHICmdList, FTextureRHIRef& InDstTexture, IMediaTextureSample* TextureSample);
 
 private:
+	TRefCountPtr<FRHITexture> Texture;
 	TRefCountPtr<FRHIGPUFence> Fence;
 
 	/** The java frame data from the surface provider*/
