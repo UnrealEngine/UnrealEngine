@@ -1032,7 +1032,7 @@ private:
 	void HandleSaveCurrentPreset()
 	{
 		ULiveLinkHubUserSettings* Settings = GetMutableDefault<ULiveLinkHubUserSettings>();
-		Settings->SaveClientsToPreset(Settings->CurrentPreset.PresetName);
+		Settings->SaveCurrentPreset();
 	}
 
 	/** Open a window that hosts the filters menu. */
@@ -1106,7 +1106,7 @@ private:
 		
 		if ((NamePickerResult == 0 || bConfirmedPresetName) && !PresetName.IsEmpty())
 		{
-			GetMutableDefault<ULiveLinkHubUserSettings>()->SaveClientsToPreset(PresetName);
+			GetMutableDefault<ULiveLinkHubUserSettings>()->SavePresetAs(PresetName);
 		}
 	}
 
