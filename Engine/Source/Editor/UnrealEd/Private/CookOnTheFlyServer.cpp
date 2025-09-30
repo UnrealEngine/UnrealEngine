@@ -12511,7 +12511,7 @@ void UCookOnTheFlyServer::RegisterLocalizationChunkDataGenerator()
 
 	// Localization chunking is disabled when cooking DLC as it produces output that can override the base localization data
 	// Localization chunking is disabled when we're not cooking for any languages, as there would be no output generated
-	if (IsCookingDLC() || CookByTheBookOptions->AllCulturesToCook.IsEmpty())
+	if ((GetCookingDLC() == UE::Cook::ECookingDLC::Yes) || CookByTheBookOptions->AllCulturesToCook.IsEmpty())
 	{
 		return;
 	}
