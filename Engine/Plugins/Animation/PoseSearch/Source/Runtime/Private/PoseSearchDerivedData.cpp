@@ -1893,6 +1893,7 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 					{
 						if (const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset = DependentDatabase->GetDatabaseAnimationAsset(AnimationAssetIndex))
 						{
+							const UAnimationAsset* AnimationAsset = Cast<const UAnimationAsset>(DatabaseAsset->GetAnimationAsset());
 							if (DatabaseAsset->GetAnimationAsset() == nullptr)
 							{
 								UE_LOG(LogPoseSearch, Warning, TEXT("OnGetComplete - - No asset has been selected."));
@@ -1900,6 +1901,12 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 							else if (!DatabaseAsset->GetAnimationAsset()->GetPackage() || DatabaseAsset->GetAnimationAsset()->HasAnyFlags(RF_MirroredGarbage))
 							{
 								UE_LOG(LogPoseSearch, Error, TEXT("%s - %s BuildIndex Failed because '%s' referenced asset '%s' is garbage or is not contained in a package"), *LexToString(FullIndexKey.Hash), *MainDatabaseName, *DependentDatabaseName, *DatabaseAsset->GetAnimationAsset()->GetName());
+								ResetSearchIndex();
+								return;
+							}
+							else if (AnimationAsset && AnimationAsset->GetSkeleton() == nullptr)
+							{
+								UE_LOG(LogPoseSearch, Error, TEXT("%s - %s BuildIndex Failed because '%s' referenced asset '%s' which has an invalid (null) Skeleton"), *LexToString(FullIndexKey.Hash), *MainDatabaseName, *DependentDatabaseName, *DatabaseAsset->GetAnimationAsset()->GetName());
 								ResetSearchIndex();
 								return;
 							}
