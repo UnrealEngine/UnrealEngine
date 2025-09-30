@@ -83,7 +83,7 @@ bool FPCGAttributeGetFromIndexElement::ExecuteInternal(FPCGContext* Context) con
 
 		UPCGParamData* SubParam = FPCGContext::NewObject_AnyThread<UPCGParamData>(Context);
 		check(SubParam->Metadata);
-		SubParam->Metadata->AddAttributes(ParamMetadata);
+		PCGMetadataHelpers::InitializeMetadataWithDataDomainCopyAndElementsNoCopy(Param, SubParam);
 
 		const PCGMetadataEntryKey OriginalEntryKey = Index;
 		PCGMetadataEntryKey SingleEntryKey = SubParam->Metadata->AddEntry();

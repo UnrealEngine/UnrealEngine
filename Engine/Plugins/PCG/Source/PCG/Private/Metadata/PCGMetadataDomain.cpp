@@ -408,6 +408,12 @@ void FPCGMetadataDomain::InitializeAsCopy(const FPCGMetadataDomainInitializePara
 	}
 }
 
+bool FPCGMetadataDomain::AddAttributes(const FPCGMetadataDomain* InOther)
+{
+	FPCGMetadataDomainInitializeParams Params{InOther};
+	return AddAttributes(Params);
+}
+
 bool FPCGMetadataDomain::AddAttributes(const FPCGMetadataDomainInitializeParams& InParams)
 {
 	if (!InParams.Parent)

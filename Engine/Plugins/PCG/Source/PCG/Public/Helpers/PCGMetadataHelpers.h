@@ -23,6 +23,11 @@ namespace PCGMetadataHelpers
 	PCG_API const UPCGMetadata* GetParentMetadata(const UPCGMetadata* Metadata);
 	PCG_API const FPCGMetadataDomain* GetParentMetadata(const FPCGMetadataDomain* Metadata);
 
+	/** Useful for data that doesn't support metadata parenting (like ParamData), where we need to copy the data domain,
+	 * but only want to add the attributes for the elements domain, because we will copy the values manually.
+	 */
+	PCG_API void InitializeMetadataWithDataDomainCopyAndElementsNoCopy(const UPCGData* InData, UPCGData* OutData);
+
 	// Utility function to break circular dependency for UPCGMetadata deprecation in PCGMetadataAttributeTpl.
 	PCG_API FPCGMetadataDomain* GetDefaultMetadataDomain(UPCGMetadata* InMetadata);
 

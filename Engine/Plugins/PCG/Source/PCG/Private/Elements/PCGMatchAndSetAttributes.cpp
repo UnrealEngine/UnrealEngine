@@ -1120,7 +1120,7 @@ bool FPCGMatchAndSetAttributesElement::PrepareDataInternal(FPCGContext* InContex
 		else if (const UPCGParamData* InParamData = Cast<const UPCGParamData>(OutState.InData))
 		{
 			UPCGParamData* OutParamData = FPCGContext::NewObject_AnyThread<UPCGParamData>(InContext);
-			OutParamData->Metadata->AddAttributes(InParamData->Metadata);
+			PCGMetadataHelpers::InitializeMetadataWithDataDomainCopyAndElementsNoCopy(InParamData, OutParamData);
 
 			OutState.OutData = OutParamData;
 		}

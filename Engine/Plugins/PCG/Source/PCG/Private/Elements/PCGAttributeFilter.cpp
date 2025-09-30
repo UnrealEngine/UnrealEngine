@@ -487,7 +487,7 @@ bool FPCGAttributeFilterElementBase::DoFiltering(FPCGContext* Context, EPCGAttri
 		UPCGBasePointData* OutFilterPointData = nullptr;
 		TBitArray<TInlineAllocator<2048>> FilterBitArray;
 
-		const UPCGMetadata* OriginalMetadata = nullptr;
+		const UPCGData* OriginalData = nullptr;
 		UPCGMetadata* InFilterMetadata = nullptr;
 		UPCGMetadata* OutFilterMetadata = nullptr;
 
@@ -631,6 +631,8 @@ bool FPCGAttributeFilterElementBase::DoFiltering(FPCGContext* Context, EPCGAttri
 			continue;
 		}
 
+		OperationData.OriginalData = OriginalData;
+
 		if (OperationData.bIsInputPointData)
 		{
 			const UPCGBasePointData* OriginalPointData = CastChecked<UPCGBasePointData>(OriginalData);
@@ -644,8 +646,6 @@ bool FPCGAttributeFilterElementBase::DoFiltering(FPCGContext* Context, EPCGAttri
 		{
 			// Param data
 			const UPCGParamData* OriginalParamData = CastChecked<UPCGParamData>(OriginalData);
-
-			OperationData.OriginalMetadata = OriginalParamData->Metadata;
 
 			// Will be set individually in batches
 			OperationData.FilterBitArray.SetNumUninitialized(OriginalParamData->Metadata ? OriginalParamData->Metadata->GetItemCountForChild() : 0);
@@ -819,17 +819,18 @@ bool FPCGAttributeFilterElementBase::DoFiltering(FPCGContext* Context, EPCGAttri
 			}
 			else
 			{
-				check(OperationData.OriginalMetadata);
+				check(OperationData.OriginalData);
 
 				if (!OperationData.FilterBitArray.IsEmpty())
 				{
-					check(OperationData.FilterBitArray.Num() == OperationData.OriginalMetadata->GetItemCountForChild())
+					const UPCGMetadata* OriginalMetadata = OperationData.OriginalData->ConstMetadata();
+					check(OperationData.FilterBitArray.Num() == OriginalMetadata->GetItemCountForChild())
 
 					TArray<PCGMetadataEntryKey, TInlineAllocator<256>> InEntryKeys;
 					TArray<PCGMetadataEntryKey, TInlineAllocator<256>> OutEntryKeys;
 
 					const int32 NumInFilterMetadata = OperationData.FilterBitArray.CountSetBits();
-					const int32 NumOutFilterMetadata = OperationData.OriginalMetadata->GetItemCountForChild() - NumInFilterMetadata;
+					const int32 NumOutFilterMetadata = OriginalMetadata->GetItemCountForChild() - NumInFilterMetadata;
 
 					InEntryKeys.Reserve(NumInFilterMetadata);
 					OutEntryKeys.Reserve(NumOutFilterMetadata);
@@ -851,8 +852,9 @@ bool FPCGAttributeFilterElementBase::DoFiltering(FPCGContext* Context, EPCGAttri
 					{
 						UPCGParamData* InFilterParamData = FPCGContext::NewObject_AnyThread<UPCGParamData>(Context);
 						UPCGMetadata* InFilterMetadata = InFilterParamData->Metadata;
-						InFilterMetadata->AddAttributesFiltered(OperationData.OriginalMetadata, TSet<FName>(), EPCGMetadataFilterMode::ExcludeAttributes);
-						InFilterMetadata->SetAttributes(InEntryKeys, OperationData.OriginalMetadata, /*InOutOptionalKeys=*/nullptr, Context);
+						PCGMetadataHelpers::InitializeMetadataWithDataDomainCopyAndElementsNoCopy(OperationData.OriginalData, InFilterParamData);
+						InFilterMetadata->AddAttributesFiltered(OriginalMetadata, TSet<FName>(), EPCGMetadataFilterMode::ExcludeAttributes);
+						InFilterMetadata->SetAttributes(InEntryKeys, OriginalMetadata, /*InOutOptionalKeys=*/nullptr, Context);
 						InFilterData = InFilterParamData;
 					}
 
@@ -860,8 +862,9 @@ bool FPCGAttributeFilterElementBase::DoFiltering(FPCGContext* Context, EPCGAttri
 					{
 						UPCGParamData* OutFilterParamData = FPCGContext::NewObject_AnyThread<UPCGParamData>(Context);
 						UPCGMetadata* OutFilterMetadata = OutFilterParamData->Metadata;
-						OutFilterMetadata->AddAttributesFiltered(OperationData.OriginalMetadata, TSet<FName>(), EPCGMetadataFilterMode::ExcludeAttributes);
-						OutFilterMetadata->SetAttributes(OutEntryKeys, OperationData.OriginalMetadata, /*InOutOptionalKeys=*/nullptr, Context);
+						PCGMetadataHelpers::InitializeMetadataWithDataDomainCopyAndElementsNoCopy(OperationData.OriginalData, OutFilterParamData);
+						OutFilterMetadata->AddAttributesFiltered(OriginalMetadata, TSet<FName>(), EPCGMetadataFilterMode::ExcludeAttributes);
+						OutFilterMetadata->SetAttributes(OutEntryKeys, OriginalMetadata, /*InOutOptionalKeys=*/nullptr, Context);
 						OutFilterData = OutFilterParamData;
 					}
 				}

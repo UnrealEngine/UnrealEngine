@@ -47,6 +47,25 @@ namespace PCGMetadataHelpers
 		return Metadata->GetParent();
 	}
 
+	void InitializeMetadataWithDataDomainCopyAndElementsNoCopy(const UPCGData* InData, UPCGData* OutData)
+	{
+		check(InData && OutData && InData->ConstMetadata() && OutData->MutableMetadata())
+
+		// Initialize the data domain by copy
+		const FPCGMetadataDomain* InDataDomain = InData->ConstMetadata()->GetConstMetadataDomain(PCGMetadataDomainID::Data);
+		FPCGMetadataDomain* OutDataDomain = OutData->MutableMetadata()->GetMetadataDomain(PCGMetadataDomainID::Data);
+
+		if (InDataDomain && OutDataDomain)
+		{
+			OutDataDomain->InitializeAsCopy(InDataDomain);
+		}
+
+		// And just add the attributes for the element domain since they will be copied manually.
+		const FPCGMetadataDomain* InElementDomain = InData->ConstMetadata()->GetConstMetadataDomain(PCGMetadataDomainID::Elements);
+		FPCGMetadataDomain* OutElementDomain = OutData->MutableMetadata()->GetMetadataDomain(PCGMetadataDomainID::Elements);
+		OutElementDomain->AddAttributes(InElementDomain);
+	}
+
 	const UPCGMetadata* GetConstMetadata(const UPCGData* InData)
 	{
 		return InData ? InData->ConstMetadata() : nullptr;
