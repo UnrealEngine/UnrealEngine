@@ -42,137 +42,114 @@ public:
 	FMergeContext& operator=(const FMergeContext& Other) = default;
 	FMergeContext& operator=(FMergeContext&& Other) = default;
 
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	inline ALandscape* GetLandscape() const { return Landscape; }
 
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	inline ULandscapeInfo* GetLandscapeInfo() const { return LandscapeInfo; }
 	
 	/**
 	 * @return all target layer names declared in this context, including ones that are potentially invalid (i.e. no layer info associated)
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	inline const TArray<FName>& GetAllTargetLayerNames() const { return AllTargetLayerNames; }
 
 	/**
 	 * @return all target layer names that have a valid layer info object. Will return the height layer in the case of a heightmap merge, even though there's no layer info for those : 
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	TArray<FName> GetValidTargetLayerNames() const;
 
 	/**
 	 * @return all layer info objects declared in this context (can contain null entries for invalid layers or in the case of a heightmap merge)
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	inline const TArray<ULandscapeLayerInfoObject*>& GetAllWeightmapLayerInfos() const { return AllWeightmapLayerInfos; }
 
 	/**
 	 * @return true if this merge context is used for a heightmap merge, false otherwise (visibility / weightmap)
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	inline bool IsHeightmapMerge() const { return bIsHeightmapMerge; }
 
 	/**
 	 * @return true if this merge context is used for a heightmap merge, false otherwise (visibility / weightmap)
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	inline bool ShouldSkipProceduralRenderers() const { return bSkipProceduralRenderers; }
 
 	/**
 	 * @return true if the target layer name is registered to this merge context and has an associated layer info object
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API int32 IsValidTargetLayerName(const FName& InName) const;
 
 	/**
 	 * @return true if the target layer name has an associated layer info object. Asserts if the layer name isn't known to the merge context
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API int32 IsValidTargetLayerNameChecked(const FName& InName) const;
 
 	/**
 	 * @return true if the target layer index is valid in the list of declared target layers on the merge context. 
 	 *  Important note : it doesn't mean that it's associated with a valid layer info object, use IsValidTargetLayerName for this!
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API int32 IsTargetLayerIndexValid(int32 InIndex) const;
 
 	/**
 	 * @return the index of this target layer name in this context, INDEX_NONE if not found
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API int32 GetTargetLayerIndexForName(const FName& InName) const;
 
 	/**
 	 * @return the index of this target layer name in this context. Asserts if the layer name isn't known to the merge context
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API int32 GetTargetLayerIndexForNameChecked(const FName& InName) const;
 
 	/**
 	 * @return the target layer name corresponding to the index in this context, NAME_None if not found
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API FName GetTargetLayerNameForIndex(int32 InIndex) const;
 
 	/**
 	 * @return the target layer name corresponding to the index in this context, NAME_None if not found. Asserts if the layer index isn't known to the merge context
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API FName GetTargetLayerNameForIndexChecked(int32 InIndex) const;
 
 	/**
 	 * @return the index of this landscape layer info in this context, INDEX_NONE if not found
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API int32 GetTargetLayerIndexForLayerInfo(ULandscapeLayerInfoObject* InLayerInfo) const;
 
 	/**
 	 * @return the index of this landscape layer info in this context. Asserts if the layer info isn't known to the merge context
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API int32 GetTargetLayerIndexForLayerInfoChecked(ULandscapeLayerInfoObject* InLayerInfo) const;
 
 	/**
 	 * @return the landscape layer object corresponding to the target layer name in this context, nullptr if not found
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API ULandscapeLayerInfoObject* GetTargetLayerInfoForName(const FName& InName) const;
 
 	/**
 	 * @return the landscape layer object corresponding to the target layer name in this context. Asserts if the layer name isn't known to the merge context
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API ULandscapeLayerInfoObject* GetTargetLayerInfoForNameChecked(const FName& InName) const;
 
 	/**
 	 * @return the landscape layer object corresponding to the index in this context, nullptr if not found. Asserts if the layer index isn't known to the merge context
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API ULandscapeLayerInfoObject* GetTargetLayerInfoForIndex(int32 InIndex) const;
 
 	/**
 	 * @return a TBitArray<> where, for each layer from InTargetLayerNames that is found in this context, the corresponding bit is set
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API TBitArray<> ConvertTargetLayerNamesToBitIndices(TConstArrayView<FName> InTargetLayerNames) const;
 
 	/**
 	 * @return a TBitArray<> where, for each layer from InTargetLayerNames that is found in this context, the corresponding bit is set. Asserts if one of the layer names isn't known to the merge context
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API TBitArray<> ConvertTargetLayerNamesToBitIndicesChecked(TConstArrayView<FName> InTargetLayerNames) const;
 
 	/**
 	 * @return a list of target layer names for each set bit in InTargetLayerBitIndices. Asserts if InTargetLayerBitIndices isn't the same size as AllTargetLayerNames
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API TArray<FName> ConvertTargetLayerBitIndicesToNames(const TBitArray<>& InTargetLayerBitIndices) const;
 
 	/**
 	 * @return a list of landscape layer info objects for each set bit in InTargetLayerBitIndices. Asserts if InTargetLayerBitIndices isn't the same size as AllTargetLayerNames
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API TArray<ULandscapeLayerInfoObject*> ConvertTargetLayerBitIndicesToLayerInfos(const TBitArray<>& InTargetLayerBitIndices) const;
 
 	/**
@@ -183,11 +160,9 @@ public:
 	 *     return continueLoop ? true : false;
 	 * });
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API void ForEachTargetLayer(const TBitArray<>& InTargetLayerBitIndices, TFunctionRef<bool(int32 /*InTargetLayerIndex*/, const FName& /*InTargetLayerName*/, ULandscapeLayerInfoObject* /*InWeightmapLayerInfo*/)> Fn) const;
 
 	/** Same as ForEachTargetLayer but skips over invalid target layers */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API void ForEachValidTargetLayer(TFunctionRef<bool(int32 /*InTargetLayerIndex*/, const FName& /*InTargetLayerName*/, ULandscapeLayerInfoObject* /*InWeightmapLayerInfo*/)> Fn) const;
 
 	/**
@@ -211,17 +186,14 @@ public:
 	/**
 	 * @return a bit mask the size of AllTargetLayerNames, where all bits are set to bBitValue
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API TBitArray<> BuildTargetLayerBitIndices(bool bInBitValue) const;
 
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	const FTargetLayerGroupsPerBlendingMethod& GetTargetLayerGroupsPerBlendingMethod() const { return TargetLayerGroupsPerBlendingMethod; }
 
 	/** 
 	 * Return the target layer groups for the renderers performing the generic blend. This concerns only the blend methods that are applied per renderer
 	 * @param InTargetLayerBitIndices bit mask of the target layers that are concerned by this blend
 	 */
-	LANDSCAPE_EDIT_LAYERS_BATCHED_MERGE_EXPERIMENTAL
 	LANDSCAPE_API TArray<FTargetLayerGroup> BuildGenericBlendTargetLayerGroups(const TBitArray<>& InTargetLayerBitIndices) const;
 
 private:
