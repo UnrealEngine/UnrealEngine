@@ -152,8 +152,8 @@ void CorrectSkinWeights(TArray<TArray<int32>>& BoneIndices, TArray<TArray<float>
 	{
 		if(BoneWeights[VertexIndex].Num() == BoneIndices[VertexIndex].Num())
 		{
-			ValidIndices.Reset(BoneIndices.Num());
-			ValidWeights.Reset(BoneWeights.Num());
+			ValidIndices.Reset(BoneIndices[VertexIndex].Num());
+			ValidWeights.Reset(BoneWeights[VertexIndex].Num());
 			
 			for(int32 WeightIndex = 0, NumWeights = BoneWeights[VertexIndex].Num(); WeightIndex < NumWeights; ++WeightIndex)
 			{

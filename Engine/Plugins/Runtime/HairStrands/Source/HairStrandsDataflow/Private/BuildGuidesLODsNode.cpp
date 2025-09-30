@@ -77,7 +77,7 @@ namespace UE::Groom::Private
 							MinParent = ParentIndex;
 						}
 					}
-					CurveParentIndices[GuideIndex] = MinParent;
+					CurveParentIndices[GuideIndex] = (MinParent != INDEX_NONE) ? GuideIndex-MinParent : INDEX_NONE;
 					CurveLodIndices[GuideIndex] = GuideLod;
 				}
 

@@ -129,22 +129,22 @@ public:
 	const EDataflowEditorEvaluationMode& GetEvaluationMode() const { return EvaluationMode; }
 
 	/** Reset dataflow simulation */
-	void ResetDataflowSimulation() const;
+	UE_API void ResetDataflowSimulation() const;
 	
 	/** Toggle dataflow simulation */
-	void ToggleDataflowSimulation() const;
+	UE_API void ToggleDataflowSimulation() const;
 	
 	/** Start dataflow simulation */
-	void StartDataflowSimulation() const;
+	UE_API void StartDataflowSimulation() const;
 
 	/** Stop dataflow simulation */
-	void StopDataflowSimulation() const;
+	UE_API void StopDataflowSimulation() const;
 	
 	/** Step dataflow simulation */
-	void StepDataflowSimulation() const;
+	UE_API void StepDataflowSimulation() const;
 
 	/** Pause dataflow simulation */
-	void PauseDataflowSimulation() const;
+	UE_API void PauseDataflowSimulation() const;
 
 	/** Check if the simulation can be toggled or not */
 	bool HasSimulationManager() const;

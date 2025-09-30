@@ -78,7 +78,7 @@ struct FTransferGeometrySkinWeightsDataflowNode : public FDataflowNode
 {
 	GENERATED_BODY()
 	
-	DATAFLOW_NODE_DEFINE_INTERNAL(FTransferGeometrySkinWeightsDataflowNode, "TransferGeometrySkinWeights", "Groom", "")
+	DATAFLOW_NODE_DEFINE_INTERNAL(FTransferGeometrySkinWeightsDataflowNode, "TransferLinearSkinWeights", "Groom", "")
 
 public:
 	FTransferGeometrySkinWeightsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());

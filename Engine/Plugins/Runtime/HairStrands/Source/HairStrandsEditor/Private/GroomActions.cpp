@@ -41,6 +41,7 @@
 #include "ToolMenus.h"
 #include "Dataflow/DataflowEditor.h"
 #include "Dataflow/DataflowEditorToolkit.h"
+#include "Dataflow/DataflowSimulationScene.h"
 #include "Dialog/SMessageDialog.h"
 
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
@@ -126,6 +127,27 @@ EAssetCommandResult UAssetDefinition_GroomAsset::OpenAssets(const FAssetOpenArgs
 				
 				GroomAsset->GetDataflowSettings().GetDataflowAsset()->Material = HairMaterial;
 				AssetEditor->Initialize({ GroomAsset}, ActorClass);
+
+				auto ResetDataflowSimulation = [GroomAsset]()
+				{
+					if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
+					{
+						TArray<IAssetEditorInstance*> EditorInstances = AssetEditorSubsystem->FindEditorsForAssetAndSubObjects(GroomAsset);
+						for (IAssetEditorInstance* EditorInstance : EditorInstances)
+						{
+							if (EditorInstance->GetEditorName() == "DataflowEditor")
+							{
+								if (FDataflowEditorToolkit* DataflowEditorToolkit = static_cast<FDataflowEditorToolkit*>(EditorInstance))
+								{
+									DataflowEditorToolkit->ResetDataflowSimulation();
+								}
+							}
+						}
+					}
+				};
+
+				GroomAsset->GetOnGroomAssetResourcesChanged().AddLambda(ResetDataflowSimulation);
+				GroomAsset->GetOnGroomAssetChanged().AddLambda(ResetDataflowSimulation);
 			}
 		}
 	}
