@@ -17,6 +17,10 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Modifiers/ActorModifierCoreStack.h"
 
+#if WITH_EDITOR
+#include "Editor.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "AvaMask2DReadModifier"
 
 #if WITH_EDITOR
@@ -50,6 +54,12 @@ void UAvaMask2DReadModifier::OnMaterialCompiled(UMaterialInterface* InMaterial)
 	{
 		MarkModifierDirty();
 	}
+}
+
+void UAvaMask2DReadModifier::OnPIEEnded(bool bInIsSimulating)
+{
+	// Used to refresh mask canvas
+	MarkModifierDirty();
 }
 #endif
 
@@ -172,6 +182,7 @@ void UAvaMask2DReadModifier::OnModifierEnabled(EActorModifierCoreEnableReason In
 
 #if WITH_EDITOR
 	UMaterial::OnMaterialCompilationFinished().AddUObject(this, &UAvaMask2DReadModifier::OnMaterialCompiled);
+	FEditorDelegates::EndPIE.AddUObject(this, &UAvaMask2DReadModifier::OnPIEEnded);
 #endif
 }
 
@@ -181,6 +192,7 @@ void UAvaMask2DReadModifier::OnModifierDisabled(EActorModifierCoreDisableReason 
 
 #if WITH_EDITOR
 	UMaterial::OnMaterialCompilationFinished().RemoveAll(this);
+	FEditorDelegates::EndPIE.RemoveAll(this);
 #endif
 }
 

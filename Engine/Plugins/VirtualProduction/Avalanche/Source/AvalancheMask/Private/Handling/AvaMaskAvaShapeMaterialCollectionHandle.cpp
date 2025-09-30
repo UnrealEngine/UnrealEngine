@@ -11,9 +11,10 @@
 #include "DynamicMeshes/AvaShapeDynMeshBase.h"
 #include "GameFramework/Actor.h"
 #include "Handling/AvaHandleUtilities.h"
-#include "IAvaMaskMaterialHandle.h"
 #include "Handling/AvaObjectHandleSubsystem.h"
 #include "Materials/MaterialInterface.h"
+#include "IAvaMaskMaterialHandle.h"
+#include "Materials/Material.h"
 
 namespace UE::AvaMask::Private
 {
@@ -86,23 +87,22 @@ TArray<TSharedPtr<IAvaMaskMaterialHandle>> FAvaMaskAvaShapeMaterialCollectionHan
 		RefreshMaterials();
 	}
 	
-	for (TPair<int32, TSharedPtr<IAvaMaskMaterialHandle>>& SlotMaterialHandle : MaterialHandles)
+	for (const TPair<int32, TSharedPtr<IAvaMaskMaterialHandle>>& SlotMaterialHandle : MaterialHandles)
 	{
 		// Account for empty/unoccupied slot
-		if (TSharedPtr<IAvaMaskMaterialHandle>& MaterialHandle = SlotMaterialHandle.Value)
+		TSharedPtr<IAvaMaskMaterialHandle> MaterialHandle = SlotMaterialHandle.Value;
+		if (!UE::Ava::Internal::IsHandleValid(MaterialHandle))
 		{
-			if (!UE::Ava::Internal::IsHandleValid(MaterialHandle))
+			if (RefreshMaterials())
 			{
-				if (RefreshMaterials())
-				{
-					return GetMaterialHandles();
-				}
-
-				return { };
+				MaterialHandles.GenerateValueArray(MtlHandles);
+				break;
 			}
-		
-			MtlHandles.Emplace(MaterialHandle);
+
+			return { };
 		}
+		
+		MtlHandles.Emplace(MaterialHandle);
 	}
 	
 	return MtlHandles;
@@ -395,7 +395,10 @@ bool FAvaMaskAvaShapeMaterialCollectionHandle::RefreshMaterials()
 				}
 				else if (!Material)
 				{
-					MaterialHandles.Emplace(InMeshIdx, nullptr);
+					// Use default material to avoid invalid handle
+					UMaterial* DefaultMaterial = LoadObject<UMaterial>(nullptr, TEXT("/Script/Engine.Material'/Engine/EngineMaterials/WorldGridMaterial.WorldGridMaterial'"));
+					MaterialHandle = MaterialHandles.Emplace(InMeshIdx, HandleSubsystem->MakeHandle<IAvaMaskMaterialHandle>(DefaultMaterial, UE::AvaMask::Internal::HandleTag));
+					OccupiedMaterialSlots[InMeshIdx] = true;
 				}
 				else
 				{
