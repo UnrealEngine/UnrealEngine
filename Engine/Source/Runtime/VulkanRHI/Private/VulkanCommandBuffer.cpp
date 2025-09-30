@@ -232,7 +232,34 @@ void FVulkanCommandBuffer::Begin(FVulkanQueryPool* OptionalQueryPool, VkRenderPa
 	}
 #endif
 
+	SetUnusedDynamicStates();
+
 	bNeedsFullDynamicStateUpdate = true;
+}
+
+void FVulkanCommandBuffer::SetUnusedDynamicStates()
+{
+	// Some unused states have been made dynamic with shader objects, set a default value at the start of each new command buffer
+	// :todo-jn: Look for a way to batch these settings (it was suggested to use a baked secondary command buffer)
+	if (Device.SupportsShaderObjects())
+	{
+		VulkanRHI::vkCmdSetRasterizerDiscardEnableEXT(CommandBufferHandle, false);
+		VulkanRHI::vkCmdSetDepthClampEnableEXT(CommandBufferHandle, false);
+		VulkanRHI::vkCmdSetAlphaToOneEnableEXT(CommandBufferHandle, false);
+		VulkanRHI::vkCmdSetLogicOpEnableEXT(CommandBufferHandle, false);
+		VulkanRHI::vkCmdSetPrimitiveRestartEnableEXT(CommandBufferHandle, false);
+		VulkanRHI::vkCmdSetFrontFaceEXT(CommandBufferHandle, VK_FRONT_FACE_COUNTER_CLOCKWISE);
+		VulkanRHI::vkCmdSetLineWidth(CommandBufferHandle, 1.0f);
+		VulkanRHI::vkCmdSetStencilCompareMask(CommandBufferHandle, VK_STENCIL_FACE_FRONT_AND_BACK, MAX_uint32);
+		VulkanRHI::vkCmdSetStencilWriteMask(CommandBufferHandle, VK_STENCIL_FACE_FRONT_AND_BACK, MAX_uint32);
+
+		const VkSampleMask SampleMask = MAX_uint32;
+		VulkanRHI::vkCmdSetSampleMaskEXT(CommandBufferHandle, VK_SAMPLE_COUNT_1_BIT, &SampleMask);
+
+		// Clear unused stages
+		const VkShaderStageFlagBits ShaderStages[] = { VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT, VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT };
+		VulkanRHI::vkCmdBindShadersEXT(CommandBufferHandle, UE_ARRAY_COUNT(ShaderStages), ShaderStages, nullptr);
+	}
 }
 
 void FVulkanCommandBuffer::Reset()

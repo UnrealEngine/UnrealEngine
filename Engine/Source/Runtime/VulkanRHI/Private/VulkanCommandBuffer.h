@@ -176,6 +176,8 @@ public:
 	FVulkanDevice& Device;
 
 private:
+	void SetUnusedDynamicStates();
+
 	VkCommandBuffer CommandBufferHandle = VK_NULL_HANDLE;
 	double SubmittedTime = 0.0f;
 

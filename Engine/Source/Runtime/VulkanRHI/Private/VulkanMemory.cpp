@@ -4539,7 +4539,6 @@ namespace VulkanRHI
 		FEntry Entry;
 		Entry.StructureType = Type;
 		Entry.FrameNumber = GVulkanRHIDeletionFrameNumber;
-		Entry.DeviceMemoryAllocation = 0;
 		Entry.Handle = Handle;
 		{
 			FScopeLock ScopeLock(&CS);
@@ -4556,6 +4555,18 @@ namespace VulkanRHI
 		}
 	}
 
+	void FDeferredDeletionQueue2::EnqueueFunc(TUniqueFunction<void(FVulkanDevice&)>&& Func)
+	{
+		FEntry Entry;
+		Entry.StructureType = EType::Func;
+		Entry.FrameNumber = GVulkanRHIDeletionFrameNumber;
+		Entry.Func = new TUniqueFunction<void(FVulkanDevice&)>(MoveTemp(Func));
+		{
+			FScopeLock ScopeLock(&CS);
+			Entries.Add(Entry);
+		}
+	}
+
 	void FDeferredDeletionQueue2::EnqueueDeviceAllocation(FDeviceMemoryAllocation* DeviceMemoryAllocation)
 	{
 		check(DeviceMemoryAllocation);
@@ -4563,8 +4574,6 @@ namespace VulkanRHI
 		FEntry Entry;
 		Entry.StructureType = EType::DeviceMemoryAllocation;
 		Entry.FrameNumber = GVulkanRHIDeletionFrameNumber;
-
-		Entry.Handle = 0;
 		Entry.DeviceMemoryAllocation = DeviceMemoryAllocation;
 		{
 			FScopeLock ScopeLock(&CS);
@@ -4583,14 +4592,9 @@ namespace VulkanRHI
 		FEntry Entry;
 		Entry.StructureType = EType::ResourceAllocation;
 		Entry.FrameNumber = GVulkanRHIDeletionFrameNumber;
-
-		Entry.Handle = 0;
 		Entry.Allocation = Allocation;
-		Entry.DeviceMemoryAllocation = 0;
-
 		{
 			FScopeLock ScopeLock(&CS);
-
 			Entries.Add(Entry);
 		}
 		check(!Allocation.HasAllocation());
@@ -4691,6 +4695,12 @@ namespace VulkanRHI
 				check(Device.SupportsBindless());
 				const FRHIDescriptorHandle& DescriptorHandle = reinterpret_cast<const FRHIDescriptorHandle&>(Entry.Handle);
 				Device.GetBindlessDescriptorManager()->FreeDescriptor(DescriptorHandle);
+				break;
+			}
+			case EType::Func:
+			{
+				(*Entry.Func)(Device);
+				delete Entry.Func;
 				break;
 			}
 

@@ -782,6 +782,38 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 		}
 	}
 
+	if (Device.SupportsShaderObjects())
+	{
+		if (GRHISupportsPipelineVariableRateShading && (GRHIVariableRateShadingImageDataType == VRSImage_Palette))
+		{
+			VULKAN_DYNAMIC_STATE_BLOCK_START(ShadingRate, RenderTargets.bHasFragmentDensityAttachment, Combiner);
+			{
+				const bool bNewUsingVariableRateShading = (NewDynamicState.ShadingRate != EVRSShadingRate::VRSSR_1x1) ||
+					(NewDynamicState.RenderTargets.bHasFragmentDensityAttachment && NewDynamicState.Combiner != EVRSRateCombiner::VRSRB_Passthrough);
+
+				if (bNewUsingVariableRateShading)
+				{
+					extern VkFragmentShadingRateCombinerOpKHR GetFragmentCombinerOp(EVRSRateCombiner RateCombiner);
+
+					const VkExtent2D FragmentSize = Device.GetBestMatchedFragmentSize(NewDynamicState.ShadingRate);
+					VkFragmentShadingRateCombinerOpKHR CombinerOps[2] =
+					{
+						GetFragmentCombinerOp(NewDynamicState.Combiner),
+						VK_FRAGMENT_SHADING_RATE_COMBINER_OP_MAX_KHR // @todo: This needs to be specified too.
+					};
+					VulkanRHI::vkCmdSetFragmentShadingRateKHR(CommandBuffer.GetHandle(), &FragmentSize, CombinerOps);
+				}
+				else
+				{
+					const VkExtent2D FragmentSize = { 1, 1 };
+					const VkFragmentShadingRateCombinerOpKHR CombinerOps[] = { VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR , VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR };
+					VulkanRHI::vkCmdSetFragmentShadingRateKHR(CommandBuffer.GetHandle(), &FragmentSize, CombinerOps);
+				}
+			}
+			VULKAN_DYNAMIC_STATE_BLOCK_END();
+		}
+	}
+
 #undef VULKAN_DYNAMIC_STATE_COMPARE
 #undef VULKAN_DYNAMIC_STATE_UPDATE
 #undef VULKAN_DYNAMIC_STATE_BLOCK_START

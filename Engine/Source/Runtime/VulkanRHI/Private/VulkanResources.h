@@ -181,6 +181,7 @@ public:
 		TArray<uint32> UncompressedCode;
 	public:
 		TArrayView<uint32> GetCodeView() {return CodeView;}
+		int32 GetCodeSizeInBytes() {return CodeView.Num() * sizeof(uint32);}
 	};
 
 	inline FSpirvCode GetSpirvCode() const
@@ -216,6 +217,7 @@ protected:
 	bool							bUsesBindless = false;
 
 	VkPipeline						PipelineLibrary = VK_NULL_HANDLE;
+	VkShaderEXT						ShaderObject = VK_NULL_HANDLE;
 
 protected:
 	class FSpirvContainer
@@ -249,6 +251,7 @@ protected:
 	friend class FVulkanComputeShaderState;
 	friend class FVulkanComputePipeline;
 	friend class FVulkanShaderFactory;
+	friend class FVulkanShaderObjectManager;
 };
 
 /** This represents a vertex shader that hasn't been combined with a specific declaration to create a bound shader. */

@@ -226,6 +226,7 @@ namespace VulkanRHI
 			BufferSuballocation,
 			AccelerationStructure,
 			BindlessHandle,
+			Func
 		};
 
 		template <typename T>
@@ -244,6 +245,7 @@ namespace VulkanRHI
 			}
 		}
 
+		void EnqueueFunc(TUniqueFunction<void(class FVulkanDevice&)>&& Func);
 		void EnqueueResourceAllocation(FVulkanAllocation& Allocation);
 		void EnqueueDeviceAllocation(FDeviceMemoryAllocation* DeviceMemoryAllocation);
 
@@ -261,9 +263,10 @@ namespace VulkanRHI
 		{
 			EType StructureType;
 			uint32 FrameNumber;
-			uint64 Handle;
+			uint64 Handle = 0;
 			FVulkanAllocation Allocation;
-			FDeviceMemoryAllocation* DeviceMemoryAllocation;
+			FDeviceMemoryAllocation* DeviceMemoryAllocation = nullptr;
+			TUniqueFunction<void(class FVulkanDevice&)>* Func = nullptr;
 		};
 
 		void ReleaseResourcesImmediately(const TArray<FEntry>& InEntries);
@@ -571,7 +574,22 @@ public:
 			OptionalDeviceExtensions.HasKHRDynamicRendering &&  
 			// in bindless a single pipeline layout is needed
 			SupportsBindless();
+	}
 
+	bool SupportsShaderObjects() const
+	{
+		return OptionalDeviceExtensions.HasEXTShaderObject &&
+			// Extended dynamic states make it possible to create the pipeline library at shader creation,
+			// and they allow for a single library for vertex_input and fragment_output_state
+			OptionalDeviceExtensions.HasEXTExtendedDynamicState1 &&
+			OptionalDeviceExtensions.HasEXTExtendedDynamicState2 &&
+			OptionalDeviceExtensions.HasEXTExtendedDynamicState3 &&
+			// use a single vertex input stage for all pipelines
+			OptionalDeviceExtensions.HasEXTVertexInputDynamicState &&
+			// dynamic rendering removes need for renderpass at pipeline creation
+			OptionalDeviceExtensions.HasKHRDynamicRendering &&  
+			// in bindless a single pipeline layout is needed
+			SupportsBindless();
 	}
 
 	void SetupPresentQueue(VkSurfaceKHR Surface);
