@@ -104,6 +104,10 @@ class UEditorPerProjectUserSettings : public UObject
 	UPROPERTY(config)
 	uint32 bUseCurvesForDistributions:1; //(GDistributionType == 0)
 
+	/** If enabled, failed ensures will be displayed in the message log */
+	UPROPERTY(EditAnywhere, config, Category = Ensures)
+	uint32 bShowEnsuresInMessageLog : 1;
+
 	/** Controls the minimum value at which the property matrix editor will display a loading bar when pasting values */
 	UPROPERTY(config)
 	int32 PropertyMatrix_NumberOfPasteOperationsBeforeWarning;

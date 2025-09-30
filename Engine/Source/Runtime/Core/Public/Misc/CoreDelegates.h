@@ -170,6 +170,9 @@ public:
     static CORE_API TMulticastDelegate<void(FMovieStreamerPtr)> UnRegisterMovieStreamerDelegate;
 
 	// Callback when an ensure has occurred
+	static CORE_API TMulticastDelegate<void(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, const TCHAR* Msg, const TCHAR* CombinedErrorMsg)> OnEnsureFailed;
+
+	// Callback when an ensure error report is being submitted
 	static CORE_API TMulticastDelegate<void()> OnHandleSystemEnsure;
 
 	// Callback when an error (crash) has occurred

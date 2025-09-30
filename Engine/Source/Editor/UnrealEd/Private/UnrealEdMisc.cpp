@@ -105,7 +105,8 @@
 #include "Factories/FbxSkeletalMeshImportData.h"
 #include "Factories/FbxStaticMeshImportData.h"
 #include "OutputLogModule.h"
-
+#include "Editor/EditorPerProjectUserSettings.h"
+#include "Async/TaskGraphInterfaces.h"
 
 #define USE_UNIT_TESTS 0
 
@@ -318,6 +319,7 @@ void FUnrealEdMisc::OnInit()
 	FEditorDelegates::ChangeEditorMode.AddRaw(this, &FUnrealEdMisc::OnEditorChangeMode);
 	FCoreDelegates::PreModal.AddRaw(this, &FUnrealEdMisc::OnEditorPreModal);
 	FCoreDelegates::PostModal.AddRaw(this, &FUnrealEdMisc::OnEditorPostModal);
+	FCoreDelegates::OnEnsureFailed.AddRaw(this, &FUnrealEdMisc::OnEnsureFailed);
 
 	// Register the play world commands
 	FPlayWorldCommands::Register();
@@ -557,6 +559,12 @@ void FUnrealEdMisc::OnInit()
 		InitOptions.bShowPages = true;
 		InitOptions.bShowFilters = true;
 		MessageLogModule.RegisterLogListing("PIE", LOCTEXT("PlayInEditor", "Play In Editor"), InitOptions);
+	}
+
+	{
+		FMessageLogInitializationOptions InitOptions;
+		InitOptions.bShowFilters = true;
+		MessageLogModule.RegisterLogListing("EnsureFailed", LOCTEXT("EnsureFailed", "Ensure Failed"), InitOptions);
 	}
 
 	// install message log delegates
@@ -1126,6 +1134,7 @@ void FUnrealEdMisc::OnExit()
 	FEditorDelegates::ChangeEditorMode.RemoveAll(this);
 	FCoreDelegates::PreModal.RemoveAll(this);
 	FCoreDelegates::PostModal.RemoveAll(this);
+	FCoreDelegates::OnEnsureFailed.RemoveAll(this);
 
 	FComponentAssetBrokerage::PRIVATE_ShutdownBrokerage();
 
@@ -1361,6 +1370,50 @@ void FUnrealEdMisc::OnEditorPostModal()
 	if( FSlateApplication::IsInitialized() )
 	{
 		FSlateApplication::Get().ExternalModalStop();
+	}
+}
+
+void FUnrealEdMisc::OnEnsureFailed(const ANSICHAR* Expr, const ANSICHAR* File, int32 Line, const TCHAR* Msg, const TCHAR* CombinedErrorMsg)
+{
+	if (CombinedErrorMsg == nullptr)
+	{
+		return;
+	}
+
+	const UEditorPerProjectUserSettings* const EditorSettings = GetDefault<UEditorPerProjectUserSettings>();
+	if (EditorSettings == nullptr || !EditorSettings->bShowEnsuresInMessageLog)
+	{
+		return;
+	}
+
+	auto EnsureNotify = [](const TCHAR* ErrorMsg, const TCHAR* NotifyMsg)
+		{
+			FMessageLog EnsureFailedLogger = FMessageLog("EnsureFailed");
+			EnsureFailedLogger.Error(FText::Format(NSLOCTEXT("Core", "EnsureMessage", "{0}"), FTextStringHelper::CreateFromBuffer(ErrorMsg)));
+			EnsureFailedLogger.Notify(FText::Format(NSLOCTEXT("Core", "EnsureFailed", "Ensure condition failed: {0}"), FTextStringHelper::CreateFromBuffer(NotifyMsg)));
+		};
+
+	FString NotifyMsg;
+	if (Msg != nullptr && FCString::Strlen(Msg) > 0)
+	{
+		NotifyMsg = Msg;
+	}
+	else
+	{
+		NotifyMsg = Expr;
+	}
+
+	if (IsInGameThread())
+	{
+		EnsureNotify(CombinedErrorMsg, *NotifyMsg);
+	}
+	else
+	{
+		FString ErrorMsg(CombinedErrorMsg);
+		FSimpleDelegateGraphTask::CreateAndDispatchWhenReady
+		(
+			FSimpleDelegateGraphTask::FDelegate::CreateLambda([EnsureNotify, ErrorMsg, NotifyMsg]() { EnsureNotify(*ErrorMsg, *NotifyMsg); }), TStatId(), nullptr, ENamedThreads::GameThread
+		);
 	}
 }
 

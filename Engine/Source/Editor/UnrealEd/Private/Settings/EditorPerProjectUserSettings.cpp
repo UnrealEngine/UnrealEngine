@@ -44,6 +44,8 @@ UEditorPerProjectUserSettings::UEditorPerProjectUserSettings(const FObjectInitia
 	bPreviewFeatureLevelWasDefault = true;
 	PreviewDeviceProfileName = NAME_None;
 	bShowSelectionSubcomponents = true;
+
+	bShowEnsuresInMessageLog = true;
 }
 
 void UEditorPerProjectUserSettings::PostInitProperties()
