@@ -327,7 +327,6 @@ public:
 	virtual int32 GetLibraryId() const override;
 	virtual int32 GetLibraryShaderIndex(int32 ShaderIndex) const override;
 	virtual uint32 GetShaderSizeBytes(int32 ShaderIndex) const override;
-	/** Return shader hash for a particular shader without creating it. */
 	virtual FSHAHash GetShaderMapHash() const override;
 
 	class FShaderLibraryInstance* LibraryInstance;

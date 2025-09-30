@@ -415,7 +415,7 @@ public:
 
 	virtual FSHAHash GetShaderMapHash() const
 	{
-		/* return invalid index when not using shader library */
+		/* return invalid hash when not using shader library */
 		return FSHAHash();
 	}
 
