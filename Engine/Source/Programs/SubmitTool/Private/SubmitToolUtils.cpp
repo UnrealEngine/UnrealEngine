@@ -123,33 +123,45 @@ bool FSubmitToolUtils::IsFileInHierarchy(const FString& InWildcard, const FStrin
 		CurrentDirectory = FPaths::GetPath(InPath);
 	}
 
-	TSet<FString>& NegativePaths = HierarchyWildcardsCache[InWildcard].FindOrAdd(false);
+	const TSet<FString>& NegativeDirectories = HierarchyWildcardsCache[InWildcard].FindOrAdd(false);
+	TSet<FString> WalkedDirs;
+	bool bFound = false;
 
-	while (!CurrentDirectory.IsEmpty() && IFileManager::Get().DirectoryExists(*CurrentDirectory))
+	while (!CurrentDirectory.IsEmpty())
 	{
-		if (NegativePaths.Contains(CurrentDirectory))
+		// If we have walked this part of the hierarchy before, we can stop going up since we've already done it from here
+		if (NegativeDirectories.Contains(CurrentDirectory))
 		{
-			CurrentDirectory = FPaths::GetPath(CurrentDirectory);
+			break;
 		}
-		else
+
+		WalkedDirs.Add(CurrentDirectory);
+
+		if (IFileManager::Get().DirectoryExists(*CurrentDirectory))
 		{
 			TArray<FString> FilesInFolder;
 			IFileManager::Get().FindFiles(FilesInFolder, *(CurrentDirectory / InWildcard), true, false);
 
-			const bool bContained = FilesInFolder.Num() != 0;
-
-			HierarchyWildcardsCache[InWildcard][bContained].Add(CurrentDirectory);
-
-			if(bContained)
+			bFound = FilesInFolder.Num() != 0;
+			if (bFound)
 			{
-				return true;
+				// Add only the directory with the file to the found cache since we will test the whole tree with IsUnderDirectory
+				HierarchyWildcardsCache[InWildcard].FindOrAdd(true).Add(CurrentDirectory);
+				UE_LOG(LogSubmitToolDebug, Log, TEXT("File '%s' found in directory '%s' for wildcard '%s'. Tested path: '%s'"), *FilesInFolder[0], *CurrentDirectory, *InWildcard, *InPath);
+				break;
 			}
-
-			CurrentDirectory = FPaths::GetPath(CurrentDirectory);
 		}
+
+		CurrentDirectory = FPaths::GetPath(CurrentDirectory);
 	}
 
-	return false;
+	// If we didn't find matches, add the whole walked hierarchy to the not found cache since negative tests are done against the individual leafs
+	if (!bFound)
+	{
+		HierarchyWildcardsCache[InWildcard].FindOrAdd(false).Append(WalkedDirs);
+	}
+
+	return bFound;
 }
 
 #undef LOCTEXT_NAMESPACE

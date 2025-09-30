@@ -22,7 +22,8 @@ public:
 
 protected:
 	void GetEditorsForPaths(const TArray<FSourceControlStateRef>& InFilteredFilesInCL, TMap<FString, FEditorParameters>& OutProjectEditorParameters) const;
-	void SortProjectsByFile(const TArray<FString>& InFiles, TSet<FString>& OutProjects, TSet<FString>& OutSubProjects) const;
+	void SortFilesByProjects(const TArray<FSourceControlStateRef>& InFiles, TMap<FString, TArray<FSourceControlStateRef>>& OutProjects, TMap<FString, TArray<FSourceControlStateRef>>& OutSubProjects) const;
+	FString GetEnableDisablePluginArguments(const TArray<FSourceControlStateRef>& InFilesInCL) const;
 
 	TMap<FString, TUniquePtr<FProcessWrapper>> Processes;
 };
