@@ -373,6 +373,27 @@ static void FindValidRanges(const FPoseSearchDatabaseAnimationAssetBase* Databas
 }
 
 // returns false in case of errors
+static bool IsSchemaCompatible(const FPoseSearchDatabaseAnimationAssetBase* DatabaseAsset, const UPoseSearchSchema* Schema)
+{
+	const int32 DatabaseAssetNumRoles = DatabaseAsset->GetNumRoles();
+	if (DatabaseAssetNumRoles != Schema->GetRoledSkeletons().Num())
+	{
+		return false;
+	}
+
+	for (int32 DatabaseAssetRoleIndex = 0; DatabaseAssetRoleIndex < DatabaseAssetNumRoles; ++DatabaseAssetRoleIndex)
+	{
+		const FRole DatabaseAssetRole = DatabaseAsset->GetRole(DatabaseAssetRoleIndex);
+		if (!Schema->GetRoledSkeleton(DatabaseAssetRole))
+		{
+			return false;
+		}
+	}
+	
+	return true;
+}
+
+// returns false in case of errors
 static bool InitSearchIndexAssets(FSearchIndexBase& SearchIndex, const UPoseSearchDatabase* DatabaseToLookForAssets, const UPoseSearchSchema* Schema, const FFloatInterval& ExcludeFromDatabaseParameters)
 {
 	using namespace UE::PoseSearch;
@@ -1895,11 +1916,10 @@ void FPoseSearchDatabaseAsyncCacheTask::OnGetComplete(UE::DerivedData::FCacheGet
 								ResetSearchIndex();
 								return;
 							}
-							// @todo: Find a way to prevent accessing UObjects while GC since this func is ran async. Commenting out for now to prevent crashes.
-							/*else if (!DatabaseAsset->IsSkeletonCompatible(Database->Schema))
+							else if (!IsSchemaCompatible(DatabaseAsset, Database->Schema))
 							{
-								UE_LOG(LogPoseSearch, Warning, TEXT("OnGetComplete - %s's skeleton is not compatible with the schema's skeleton(s)."), *DatabaseAsset->GetName());
-							}*/
+								UE_LOG(LogPoseSearch, Warning, TEXT("OnGetComplete - %s is not compatible with the schema %s"), *DatabaseAsset->GetName(), *GetNameSafe(Database->Schema));
+							}
 							else if (const UBlendSpace* BlendSpace = Cast<UBlendSpace>(DatabaseAsset->GetAnimationAsset()))
 							{
 								if (!BlendSpace->bShouldMatchSyncPhases)
@@ -2830,6 +2850,19 @@ EAsyncBuildIndexResult FAsyncPoseSearchDatabasesManagement::RequestAsyncBuildInd
 	}
 
 	return RequestAsyncBuildIndexInternal(Database, Flag);
+}
+
+void FAsyncPoseSearchDatabasesManagement::Clear()
+{
+	FScopeLock Lock(&Mutex);
+
+	FAsyncPoseSearchDatabasesManagement& This = FAsyncPoseSearchDatabasesManagement::Get();
+
+	for (TUniquePtr<FPoseSearchDatabaseAsyncCacheTask>& TaskPtr : This.Tasks)
+	{
+		UE_LOG(LogPoseSearch, Log, TEXT("%s - %s Cancelled because of Clear"), *LexToString(TaskPtr->GetDerivedDataKey()), *TaskPtr->GetDatabase()->GetName());
+	}
+	This.Tasks.Reset();
 }
 
 //////////////////////////////////////////////////////////////////////////

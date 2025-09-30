@@ -285,6 +285,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe))
 	static UE_API void GetDatabaseTags(const UPoseSearchDatabase* Database, TArray<FName>& Tags);
+
+	UFUNCTION(BlueprintCallable, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe))
+	static UE_API void ClearPoseSearchDatabasesManagement();
 };
 
 #undef UE_API

@@ -37,6 +37,8 @@ namespace UE::PoseSearch
 	{
 	public:
 		static UE_API EAsyncBuildIndexResult RequestAsyncBuildIndex(const UPoseSearchDatabase* Database, ERequestAsyncBuildFlag Flag);
+		
+		static void Clear();
 
 	private:
 		FAsyncPoseSearchDatabasesManagement();

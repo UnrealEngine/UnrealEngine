@@ -1452,4 +1452,13 @@ const FAnimNode_PoseSearchHistoryCollector_Base* UPoseSearchLibrary::FindPoseHis
 	return nullptr;
 }
 
+void UPoseSearchLibrary::ClearPoseSearchDatabasesManagement()
+{
+#if WITH_EDITOR
+	using namespace UE::PoseSearch;
+
+	FAsyncPoseSearchDatabasesManagement::Clear();
+#endif // WITH_EDITOR
+}
+
 #undef LOCTEXT_NAMESPACE
