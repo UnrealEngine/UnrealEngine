@@ -2163,6 +2163,8 @@ void FStreamableManager::AsyncLoadCallback(FSoftObjectPath TargetName, UPackage*
 
 		if (AsyncLoadError)
 		{
+			UE_LOG(LogStreamableManager, Verbose, TEXT("    Encountered error while async loading %s: %s"), *TargetName.ToString(), *AsyncLoadError->GetErrorMessage(true).ToString());
+
 			for (const TSharedRef<FStreamableHandle>& Handle : Existing->LoadingHandles)
 			{
 				Handle->SetError(*AsyncLoadError);
