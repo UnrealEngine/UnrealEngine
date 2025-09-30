@@ -36,12 +36,12 @@ void USimpleWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& 
 	}
 	else
 	{
-		DesiredVelocity = FVector::ZeroVector;
+		// If no input found, most likely a networked sim proxy
+		// Try to deduce an input from the sync state
+		DesiredVelocity = StartingSyncState->GetIntent_WorldSpace();
 		MoveInputType = EMoveInputType::DirectionalIntent;
-		DesiredFacingDir = FVector::ZeroVector;
+		DesiredFacingDir = StartingSyncState->GetOrientation_WorldSpace().Quaternion().GetForwardVector();
 	}
-	
-	
 	float MaxMoveSpeed = MaxSpeedOverride >= 0.0f ? MaxSpeedOverride : CommonLegacySettings->MaxSpeed;
 
 	// Subtract vertical component but keep same magnitude
