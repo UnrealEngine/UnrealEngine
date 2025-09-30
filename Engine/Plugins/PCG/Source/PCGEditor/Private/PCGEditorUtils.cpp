@@ -500,4 +500,166 @@ void PCGEditorUtils::OpenAssetOrMoveToActorOrComponent(const FSoftObjectPath& In
 	}
 }
 
+class SPCGSimpleConfirmationDialog : public SCompoundWidget
+{
+	SLATE_BEGIN_ARGS(SPCGSimpleConfirmationDialog) {}
+		SLATE_ARGUMENT(TWeakPtr<SWindow>, ParentWindow)
+		SLATE_ARGUMENT(TAttribute<FText>, Message)
+
+		SLATE_DEFAULT_SLOT(FArguments, AdditionalContent)
+
+		SLATE_EVENT(FSimpleDelegate, OnOkEvent)
+		SLATE_EVENT(FSimpleDelegate, OnCancelEvent)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs)
+	{
+		ParentWindow = InArgs._ParentWindow;
+		OnConfirmEvent = InArgs._OnOkEvent;
+		OnCancelEvent = InArgs._OnCancelEvent;
+
+		ChildSlot
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Center)
+			.AutoHeight()
+			.Padding(10, 16, 10, 0)
+			[
+				SNew(STextBlock)
+				.Text(InArgs._Message)
+				.AutoWrapText(true)
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(6)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.Padding(20, 16, 12, 0)
+				.HAlign(HAlign_Fill)
+				.VAlign(VAlign_Center)
+				.FillWidth(1)
+				[
+					SNew(SBox)
+					.MinDesiredWidth(50)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					[
+						SAssignNew(ConfirmButton, SButton)
+						.Text(LOCTEXT("SPCGSimpleConfirmationDialogConfirmButton", "Confirm"))
+						.OnClicked(this, &SPCGSimpleConfirmationDialog::OnConfirm)
+					]
+				]
+				+ SHorizontalBox::Slot()
+				.Padding(12, 16, 20, 0)
+				.HAlign(HAlign_Fill)
+				.VAlign(VAlign_Center)
+				.FillWidth(1)
+				[
+					SNew(SBox)
+					.MinDesiredWidth(50)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					[
+						SAssignNew(CancelButton, SButton)
+						.Text(LOCTEXT("SPCGSimpleConfirmationDialogCancelButton", "Cancel"))
+						.ButtonColorAndOpacity(FSlateColor::UseSubduedForeground())
+						.OnClicked(this, &SPCGSimpleConfirmationDialog::OnCancel)
+					]
+				]
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				InArgs._AdditionalContent.Widget
+			]
+		];
+	}
+
+	bool ShouldProceed() const { return bShouldProceed; }
+
+	virtual bool SupportsKeyboardFocus() const override { return true; }
+
+	virtual FReply OnKeyDown(const FGeometry&, const FKeyEvent& InKeyEvent) override
+	{
+		const FKey Key = InKeyEvent.GetKey();
+
+		if (Key == EKeys::Escape)
+		{
+			return OnCancel();
+		}
+
+		return SCompoundWidget::OnKeyDown(FGeometry(), InKeyEvent);
+	}
+
+	TSharedPtr<SButton> GetConfirmButton() const { return ConfirmButton; }
+	TSharedPtr<SButton> GetCancelButton() const { return CancelButton; }
+
+private:
+	void RequestDestroyWindow() const
+	{
+		if (TSharedPtr<SWindow> Window = ParentWindow.Pin())
+		{
+			Window->RequestDestroyWindow();
+		}
+	}
+
+	FReply OnConfirm()
+	{
+		bShouldProceed = true;
+		OnConfirmEvent.ExecuteIfBound();
+		RequestDestroyWindow();
+		return FReply::Handled();
+	}
+
+	FReply OnCancel()
+	{
+		bShouldProceed = false;
+		OnCancelEvent.ExecuteIfBound();
+		RequestDestroyWindow();
+		return FReply::Handled();
+	}
+
+	bool bShouldProceed = false;
+	TWeakPtr<SWindow> ParentWindow = nullptr;
+	TSharedPtr<SButton> ConfirmButton = nullptr;
+	TSharedPtr<SButton> CancelButton = nullptr;
+
+	FSimpleDelegate OnConfirmEvent;
+	FSimpleDelegate OnCancelEvent;
+};
+
+void PCGEditorUtils::OpenConfirmationDialog(FText& InMessage, TFunctionRef<void()> OnOk, TFunctionRef<void()> OnCancel, TSharedPtr<SWidget> InAdditionalContent)
+{
+	TSharedRef<SWindow> Window = SNew(SWindow)
+		.CreateTitleBar(false)
+		.SizingRule(ESizingRule::Autosized)
+		.AutoCenter(EAutoCenter::PreferredWorkArea)
+		.SupportsMinimize(false)
+		.SupportsMaximize(false)
+		.ActivationPolicy(EWindowActivationPolicy::Always)
+		.FocusWhenFirstShown(true);
+
+	TSharedPtr<SPCGSimpleConfirmationDialog> Dialog;
+	Window->SetContent(
+		SAssignNew(Dialog, SPCGSimpleConfirmationDialog)
+		.ParentWindow(Window)
+		.Message(MoveTemp(InMessage))
+		.AdditionalContent()
+		[
+			InAdditionalContent.ToSharedRef()
+		]
+		.OnOkEvent(FSimpleDelegate::CreateLambda(OnOk))
+		.OnCancelEvent(FSimpleDelegate::CreateLambda(OnCancel)));
+
+	if (Dialog.IsValid() && Dialog->GetConfirmButton().IsValid())
+	{
+		Window->SetWidgetToFocusOnActivate(Dialog->GetConfirmButton());
+	}
+
+	FSlateApplication::Get().AddModalWindow(Window, FSlateApplication::Get().GetActiveTopLevelWindow());
+}
+
 #undef LOCTEXT_NAMESPACE
