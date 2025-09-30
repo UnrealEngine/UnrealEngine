@@ -1223,18 +1223,42 @@ public:
 	static UE_API void ImportAnimSequenceTransformsEnterPressed(const TSharedRef<ISequencer>& Sequencer, const TArray<FAssetData>& Asset, UMovieScene3DTransformTrack* TransformTrack);
 };
 
-// Helper to make spawnables persist throughout the export process and then restore properly afterwards
 struct FSpawnableRestoreState
 {
 	UE_DEPRECATED(5.5, "This constructor is deprecated in favor of passing in shared playback state")
 	UE_API FSpawnableRestoreState(UMovieScene* MovieScene);
 
+	UE_DEPRECATED(5.7, "FSpawnableRestoreState has been deprecated in favor of FAllSpawnableRestoreState that turns off and restores spawnables for the whole sequence")
 	UE_API FSpawnableRestoreState(UMovieScene* MovieScene, TSharedPtr<UE::MovieScene::FSharedPlaybackState> InSharedPlaybackState);
+	UE_DEPRECATED(5.7, "FSpawnableRestoreState has been deprecated in favor of FAllSpawnableRestoreState that turns off and restores spawnables for the whole sequence")
 	UE_API ~FSpawnableRestoreState();
 
 	bool bWasChanged;
 	TMap<FGuid, ESpawnOwnership> SpawnOwnershipMap;
 	TWeakObjectPtr<UMovieScene> WeakMovieScene;
+	TSharedPtr<UE::MovieScene::FSharedPlaybackState> SharedPlaybackState;
+
+};
+
+// Helper to make all spawnables in all nested sub sequences persist throughout the export process and then restore properly afterwards
+// You should use this when you may have multiple nested sequences, in particularly when using sequencer as the player
+struct FAllSpawnableRestoreState
+{
+	UE_API FAllSpawnableRestoreState(TSharedPtr<UE::MovieScene::FSharedPlaybackState> InSharedPlaybackState);
+	UE_API ~FAllSpawnableRestoreState();
+	bool bWasChanged = false;
+
+	//helper function to set up the SpawnOwnershipMap given the binding, will update if the spawn track was updated
+	static void SaveStateForSpawnable(bool& bInOutWasChanged, TMap<FGuid, ESpawnOwnership>& InOutSpawnOwnershipMap, TWeakObjectPtr<UMovieScene>& WeakMovieScene, FGuid BindingGuid, ESpawnOwnership PreviousSpawnOwnership, TFunction<void(ESpawnOwnership)> SpawnOwnershipSetter);
+
+private:
+	struct FPerMovieScene
+	{
+		TMap<FGuid, ESpawnOwnership> SpawnOwnershipMap;
+		TWeakObjectPtr<UMovieScene> WeakMovieScene;
+		FMovieSceneSequenceID SequenceID;
+	};
+	TMap <TWeakObjectPtr<UMovieScene>, FPerMovieScene> OwnershipMaps;
 	TSharedPtr<UE::MovieScene::FSharedPlaybackState> SharedPlaybackState;
 };
 
