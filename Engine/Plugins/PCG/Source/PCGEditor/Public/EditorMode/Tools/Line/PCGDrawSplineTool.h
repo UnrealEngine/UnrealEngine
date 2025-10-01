@@ -69,6 +69,8 @@ protected:
 public:
 	UPROPERTY(EditAnywhere, Category = "Spline")
 	bool bClosedSpline = false;
+
+	static FName StaticGetToolTag();
 };
 
 
@@ -80,6 +82,9 @@ class PCGEDITOR_API UPCGInteractiveToolSettings_SplineSurface : public UPCGInter
 protected:
 	virtual const UScriptStruct* GetWorkingDataType() const override;
 	virtual FName GetToolTag() const override;
+
+public:
+	static FName StaticGetToolTag();
 };
 
 UCLASS(Abstract, Experimental)

@@ -40,9 +40,14 @@ UPCGInteractiveToolSettings_PaintTool::UPCGInteractiveToolSettings_PaintTool()
 	RaycastRuleCollection.RaycastRules.Add(IgnorePCGGeneratedComponentsRule);
 } 
 
-FName UPCGInteractiveToolSettings_PaintTool::GetToolTag() const
+FName UPCGInteractiveToolSettings_PaintTool::StaticGetToolTag()
 {
 	return PCGPaintTool::Constants::ToolTag;
+}
+
+FName UPCGInteractiveToolSettings_PaintTool::GetToolTag() const
+{
+	return StaticGetToolTag();
 }
 
 const UScriptStruct* UPCGInteractiveToolSettings_PaintTool::GetWorkingDataType() const

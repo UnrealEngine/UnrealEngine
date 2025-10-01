@@ -20,6 +20,8 @@ class PCGEDITOR_API UPCGInteractiveToolSettings_Volume : public UPCGInteractiveT
 public:
 	UPCGInteractiveToolSettings_Volume();
 
+	static FName StaticGetToolTag();
+
 	// ~Begin UPCGInteractiveToolSettings interface
 	virtual FName GetToolTag() const override;
 	virtual const UScriptStruct* GetWorkingDataType() const override;
