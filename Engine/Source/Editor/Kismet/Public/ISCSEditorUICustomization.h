@@ -6,6 +6,7 @@
 #include "CoreMinimal.h"
 #include "Templates/SubclassOf.h"
 #include "Containers/ArrayView.h"
+#include "Widgets/SNullWidget.h"
 
 class UActorComponent;
 struct FSubobjectData;
@@ -78,4 +79,10 @@ public:
 	/** Optionally sorts the given SubobjectDataHandles for the tree view as appropriate for this editor.
 	 * @return Whether any sorting was attempted */
 	virtual bool SortSubobjectData(TArray<FSubobjectDataHandle>& SubobjectData) { return false; }
+
+	/** Decides if this UI Customization provides an overlay for the tree view */
+	virtual bool SupportsTreeViewOverlay(TArrayView<UObject*> Context) const { return false; }
+
+	/** Create an overlay for the tree view widget */
+	virtual TSharedRef<class SWidget> ConstructTreeViewOverlay(TWeakPtr<class SSubobjectEditor> Editor) const { return SNullWidget::NullWidget; }
 };

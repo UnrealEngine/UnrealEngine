@@ -30,6 +30,9 @@ public:
 	
 	virtual bool FilterSubobjectData(TArray<FSubobjectDataHandle>& SubobjectData) const override;
 
+	virtual bool SupportsTreeViewOverlay(TArrayView<UObject*> Context) const override;
+	virtual TSharedRef<SWidget> ConstructTreeViewOverlay(TWeakPtr<SSubobjectEditor> Editor) const override;
+
 	void AddCustomization(TSharedPtr<ISCSEditorUICustomization> Customization);
 	void RemoveCustomization(TSharedPtr<ISCSEditorUICustomization> Customization);
 

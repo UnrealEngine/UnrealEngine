@@ -475,7 +475,7 @@ public:
 	UE_API void SelectNodeFromHandle(const FSubobjectDataHandle& InHandle, bool bIsCntrlDown);
 	
 	/** Update the contents of the Subobject Tree based on the current context */
-	UE_API void UpdateTree(bool bRegenerateTreeNodes = true);
+	UE_API virtual void UpdateTree(bool bRegenerateTreeNodes = true);
 
 	/** Dumps out the tree view contents to the log (used to assist with debugging widget hierarchy issues) */
 	UE_API void DumpTree();

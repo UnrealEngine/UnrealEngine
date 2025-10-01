@@ -161,13 +161,41 @@ void SSubobjectInstanceEditor::Construct(const FArguments& InArgs)
 
 	+ SVerticalBox::Slot()
 	[
-		SNew(SBorder)
-		.BorderImage(FAppStyle::Get().GetBrush("SCSEditor.Background"))
-		.Padding(4.f)
-		.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ComponentsPanel")))
-		.Visibility(this, &SSubobjectInstanceEditor::GetComponentsTreeVisibility)
+		SNew(SOverlay)
+		+ SOverlay::Slot()
 		[
-			TreeWidget.ToSharedRef()
+			SNew(SBorder)
+			.BorderImage(FAppStyle::Get().GetBrush("SCSEditor.Background"))
+			.Padding(4.f)
+			.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("ComponentsPanel")))
+			.Visibility(this, &SSubobjectInstanceEditor::GetComponentsTreeVisibility)
+			[
+				TreeWidget.ToSharedRef()
+			]
+		]
+		+ SOverlay::Slot()
+		[
+			SAssignNew(TreeViewOverlay, SBox)
+			.Visibility_Lambda([this]()
+			{
+				const bool bTreeIsVisible = GetComponentsTreeVisibility() == EVisibility::Visible;
+				UObject* ObjectContextPtr = GetObjectContext();
+				const bool bSupportsOverlay = UICustomization->SupportsTreeViewOverlay(MakeArrayView(&ObjectContextPtr, 1));		
+				
+				if (bTreeIsVisible && bSupportsOverlay)
+				{
+					// TODO: Could add more criteria like whether the thing we're dragging can actually be dropped here
+					const bool bIsDragging = FSlateApplication::Get().IsDragDropping();
+					return bIsDragging ? EVisibility::Visible : EVisibility::HitTestInvisible;
+				} 
+
+				return EVisibility::Collapsed;
+			})
+			.Content()
+			[
+				UICustomization->ConstructTreeViewOverlay(SharedThis(this))
+			]
+			
 		]
 	];
 
@@ -199,6 +227,21 @@ void SSubobjectInstanceEditor::Construct(const FArguments& InArgs)
 	UpdateTree();
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
+
+void SSubobjectInstanceEditor::UpdateTree(bool bRegenerateTreeNodes)
+{
+	SSubobjectEditor::UpdateTree(bRegenerateTreeNodes);
+
+	if (TreeViewOverlay.IsValid())
+	{
+		UObject* ObjectContextPtr = GetObjectContext();
+		if (UICustomization->SupportsTreeViewOverlay(MakeArrayView(&ObjectContextPtr, 1)))
+		{
+			TreeViewOverlay->SetContent(UICustomization->ConstructTreeViewOverlay(SharedThis(this)));
+		}
+	}
+}
+
 
 void SSubobjectInstanceEditor::OnDeleteNodes()
 {
