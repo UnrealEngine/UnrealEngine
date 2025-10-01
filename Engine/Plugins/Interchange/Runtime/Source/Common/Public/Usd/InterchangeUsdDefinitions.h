@@ -40,6 +40,16 @@ namespace UE::Interchange::USD
 	const FString UseTextureParameterSuffix = TEXT("Texture");
 	const FString UVIndexParameterSuffix = TEXT("UVIndex");
 
+	// In order to make it easy to find the skeleton root bone scene node UID from a prim path, for the root bone in particular
+	// we always use an UID like <skeleton prim path>/RootBoneUid (e.g. "/MySkelRoot/MySkeleton/Root")
+	//
+	// Note that this is unrelated to the bone's *name*, which is still named after the actual USD bone name
+	const FString RootBoneUidSuffix = TEXT("Root");
+
+	// Prefix we add to the scene nodes UIDs we artificially produce for skeleton joints, to make sure we don't accidentally
+	// produce an UID that is already used by a regular prim in the stage
+	const FString BonePrefix = TEXT("\\Bone\\");
+
 	// Flag indicating whether we should parse a UInterchangeShaderGraphNode on the InterchangeUSDPipeline.
 	// This is now only used for the compatible primvar code
 	const FString ParseMaterialIdentifier = TEXT("USD_MI_ParseMaterial");
@@ -93,5 +103,15 @@ namespace UE::Interchange::USD
 	inline FString MakeNodeUid(const FString& NodeUid)
 	{
 		return NodeUid + TEXT("_") + LexToString(FCrc::StrCrc32(*NodeUid));
+	}
+
+	inline FString MakeBoneNodeUid(const FString& SkeletonPrimPath, const FString& ConcatBonePath)
+	{
+		return MakeNodeUid(BonePrefix + SkeletonPrimPath + TEXT("/") + ConcatBonePath);
+	}
+
+	inline FString MakeRootBoneNodeUid(const FString& SkeletonPrimPath)
+	{
+		return MakeBoneNodeUid(SkeletonPrimPath, RootBoneUidSuffix);
 	}
 }	 // namespace UE::Interchange::USD
