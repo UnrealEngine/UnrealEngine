@@ -302,7 +302,7 @@ class SAssetGroupItemDetails : public SCompoundWidget
 						[
 							SNew(STextBlock)
 							.Font(FMetaHumanStyleSet::Get().GetFontStyle("ItemDetails.DetailsTextFont"))
-							.Text(LOCTEXT("TotalSizeHeading", "Total Size: "))
+							.Text(LOCTEXT("TotalSizeHeading", "Total Size:"))
 						]
 						+ SHorizontalBox::Slot()
 						.FillContentWidth(1)
@@ -321,7 +321,7 @@ class SAssetGroupItemDetails : public SCompoundWidget
 						[
 							SNew(STextBlock)
 							.Font(FMetaHumanStyleSet::Get().GetFontStyle("ItemDetails.DetailsTextFont"))
-							.Text(LOCTEXT("NumAssetsHeading", "Number of referenced assets: "))
+							.Text(LOCTEXT("NumAssetsHeading", "Number of referenced assets:"))
 						]
 						+ SHorizontalBox::Slot()
 						.FillContentWidth(1)

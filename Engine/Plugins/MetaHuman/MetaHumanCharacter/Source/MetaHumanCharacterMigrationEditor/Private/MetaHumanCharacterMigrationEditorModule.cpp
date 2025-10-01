@@ -242,12 +242,12 @@ void FMetaHumanCharacterMigrationEditorModule::MigrateMetaHuman(const UE::MetaHu
 		}
 		else if (bHasWarnings)
 		{
-			MessageLog.Warning(LOCTEXT("MigrationWarnings", "MetaHuman migration completed with warnings: "))
+			MessageLog.Warning(LOCTEXT("MigrationWarnings", "MetaHuman migration completed with warnings:"))
 				->AddToken(FAssetNameToken::Create(CreatedPackageName));
 		}
 		else
 		{
-			MessageLog.Info(LOCTEXT("MigrationSuccesfull", "MetaHuman succesfully migrated: "))
+			MessageLog.Info(LOCTEXT("MigrationSuccesfull", "MetaHuman successfully migrated:"))
 				->AddToken(FAssetNameToken::Create(CreatedPackageName));
 		}
 
