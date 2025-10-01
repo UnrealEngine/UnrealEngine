@@ -298,17 +298,18 @@ class FInstanceUpdateChangeSet
 {
 public:
 	/**
-	 * Cosntruct a full change set, with no delta (which will collect all enabled data).
+	 * Construct a full change set, with no delta (which will collect all enabled data).
 	 */
 	FInstanceUpdateChangeSet(int32 InNumSourceInstances, FInstanceDataFlags InFlags) 
 		: bNeedFullUpdate(true) 
 		, Flags(InFlags)
+		, ForceFullFlags(InFlags)
 		, NumSourceInstances(InNumSourceInstances)
 	{
 	}
 
 	/**
-	 * Cosntruct a delta change set, but which can be forced to full using bInNeedFullUpdate.
+	 * Construct a delta change set, but which can be forced to full using bInNeedFullUpdate.
 	 */
 	FInstanceUpdateChangeSet(bool bInNeedFullUpdate, FInstanceAttributeTracker&& InInstanceAttributeTracker, int32 InNumSourceInstances) 
 		: InstanceAttributeTracker(MoveTemp(InInstanceAttributeTracker))

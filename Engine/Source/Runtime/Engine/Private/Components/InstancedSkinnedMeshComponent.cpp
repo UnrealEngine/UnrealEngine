@@ -271,11 +271,10 @@ void UInstancedSkinnedMeshComponent::SetTransformProvider(UTransformProviderData
 template <typename ArrayType>
 inline void ReorderArray(ArrayType& InOutDataArray, const TArray<int32>& OldIndexArray, int32 ElementStride = 1)
 {
-	// TODO: this fails for FSkinnedMeshInstanceData, it is not really a problem here because the ctor just performs initializaiton and we'll overwrite it anyway 
-	// static_assert(std::is_trivially_constructible_v<decltype(InOutDataArray[0])>, "Must have trivially constructible type to safely call SetNumUninitialized below");
+	check(OldIndexArray.Num() * ElementStride == InOutDataArray.Num());
 	ArrayType TmpDataArray = MoveTemp(InOutDataArray);
 	InOutDataArray.Empty(TmpDataArray.Num());
-	for (int32 NewIndex = 0; NewIndex < TmpDataArray.Num(); ++NewIndex)
+	for (int32 NewIndex = 0; NewIndex < OldIndexArray.Num(); ++NewIndex)
 	{
 		int32 OldIndex = OldIndexArray[NewIndex];
 		for (int32 SubIndex = 0; SubIndex < ElementStride; ++SubIndex)
