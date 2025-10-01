@@ -996,7 +996,7 @@ namespace UnrealBuildTool
 			{
 				if (Architectures.Count > 1)
 				{
-					throw new BuildException($"Asking CppCompileEnvironment for a single Architecture, but it has multiple Architectures ({String.Join(", ", Architectures)}). This indicates logic needs to be updated");
+					throw new Exception($"Asking CppCompileEnvironment for a single Architecture, but it has multiple Architectures ({String.Join(", ", Architectures)}). This indicates logic needs to be updated");
 				}
 				return Architectures[0];
 			}
@@ -2611,7 +2611,7 @@ namespace UnrealBuildTool
 
 			RunCodeGen(BuildConfiguration, [codeGenContext], Logger);
 
-			BuildMakefile2(WorkingSet, Logger, context);
+			BuildMakefile2(WorkingSet, Logger, context, new(false, true));
 
 			codeGenContext.uhtRun?.Wait();
 
@@ -2932,7 +2932,7 @@ namespace UnrealBuildTool
 			return timestampTasks;
 		}
 
-		internal void BuildMakefile2(ISourceFileWorkingSet WorkingSet, ILogger Logger, BuildContext context)
+		internal void BuildMakefile2(ISourceFileWorkingSet WorkingSet, ILogger Logger, BuildContext context, FileHashCache fileHashCache)
 		{
 			SourceFileMetadataCache MetadataCache = context.MetadataCache;
 			TargetDescriptor TargetDescriptor = context.Descriptor;
@@ -2943,7 +2943,7 @@ namespace UnrealBuildTool
 			UEToolChain TargetToolChain = context.TargetToolChain;
 			LinkEnvironment GlobalLinkEnvironment = context.GlobalLinkEnvironment;
 
-			TargetMakefileBuilder MakefileBuilder = new TargetMakefileBuilder(Makefile, Logger);
+			TargetMakefileBuilder MakefileBuilder = new TargetMakefileBuilder(Makefile, fileHashCache, Logger);
 
 			if (Rules.bUseSharedPCHs)
 			{
@@ -4374,9 +4374,13 @@ namespace UnrealBuildTool
 			AddExtraModules(Logger);
 
 			// Create all the modules referenced by the existing binaries
+			UEBuildModule CreateModuleDelegate(string Name, string RefChain) => FindOrCreateModuleByName(Name, RefChain, Logger);
 			foreach (UEBuildBinary Binary in Binaries)
 			{
-				Binary.CreateAllDependentModules((Name, RefChain) => FindOrCreateModuleByName(Name, RefChain, Logger), Logger);
+				foreach (UEBuildModule Module in Binary.Modules)
+				{
+					Module.RecursivelyCreateModules(CreateModuleDelegate, "Target", Logger);
+				}
 			}
 
 			// Cache dependencies since we can do this in parallel for all modules
@@ -6601,135 +6605,146 @@ namespace UnrealBuildTool
 		/// <param name="ModuleName">Name of the module</param>
 		/// <param name="ReferenceChain">Chain of references causing this module to be instantiated, for display in error messages</param>
 		/// <param name="Logger">Logger for output</param>
+		public UEBuildModule CreateModuleByName(string ModuleName, string ReferenceChain, ILogger Logger)
+		{
+			// @todo projectfiles: Cross-platform modules can appear here during project generation, but they may have already
+			//   been filtered out by the project generator.  This causes the projects to not be added to directories properly.
+			ModuleRules RulesObject = CreateModuleRulesAndSetDefaults(ModuleName, ReferenceChain, Logger);
+			DirectoryReference ModuleDirectory = RulesObject.File.Directory;
+
+			// Clear the bUsePrecompiled flag if we're compiling a foreign plugin; since it's treated like an engine module, it will default to true in an installed build.
+			if (RulesObject.Plugin != null && RulesObject.Plugin.File == ForeignPlugin)
+			{
+				RulesObject.bPrecompile = true;
+				RulesObject.bUsePrecompiled = false;
+			}
+
+			// Get the base directory for paths referenced by the module. If the module's under the UProject source directory use that, otherwise leave it relative to the Engine source directory.
+			if (ProjectFile != null)
+			{
+				DirectoryReference ProjectSourceDirectoryName = DirectoryReference.Combine(ProjectFile.Directory, "Source");
+				if (RulesObject.File.IsUnderDirectory(ProjectSourceDirectoryName))
+				{
+					RulesObject.PublicIncludePaths = CombinePathList(ProjectSourceDirectoryName, RulesObject.PublicIncludePaths);
+					RulesObject.InternalIncludePaths = CombinePathList(ProjectSourceDirectoryName, RulesObject.InternalIncludePaths);
+					RulesObject.PrivateIncludePaths = CombinePathList(ProjectSourceDirectoryName, RulesObject.PrivateIncludePaths);
+					RulesObject.PublicSystemLibraryPaths = CombinePathList(ProjectSourceDirectoryName, RulesObject.PublicSystemLibraryPaths);
+				}
+			}
+
+			// Get the generated code directory. Plugins always write to their own intermediate directory so they can be copied between projects, shared engine
+			// intermediates go in the engine intermediate folder, and anything else goes in the project folder.
+			DirectoryReference? GeneratedCodeDirectory = null;
+			if (RulesObject.Type != ModuleRules.ModuleType.External)
+			{
+				// Get the base directory
+				if (bUseSharedBuildEnvironment)
+				{
+					GeneratedCodeDirectory = RulesObject.Context.DefaultOutputBaseDir;
+				}
+				else
+				{
+					GeneratedCodeDirectory = ProjectDirectory;
+				}
+
+				// Get the subfolder containing generated code - we don't need architecture information since these are shared between all arches for a platform, as well as shared between all intermediate environment variants
+				GeneratedCodeDirectory = DirectoryReference.Combine(GeneratedCodeDirectory, PlatformIntermediateFolderNoArch, AppName, "Inc");
+
+				// Append the binaries subfolder, if present. We rely on this to ensure that build products can be filtered correctly.
+				if (RulesObject.BinariesSubFolder != null)
+				{
+					GeneratedCodeDirectory = DirectoryReference.Combine(GeneratedCodeDirectory, RulesObject.BinariesSubFolder);
+				}
+
+				// Finally, append the module name (using the ShortName if it has been set)
+				GeneratedCodeDirectory = DirectoryReference.Combine(GeneratedCodeDirectory, RulesObject.ShortName ?? ModuleName);
+			}
+
+			// For legacy modules, add a bunch of default include paths.
+			if (RulesObject.Type == ModuleRules.ModuleType.CPlusPlus && RulesObject.bAddDefaultIncludePaths && (RulesObject.Plugin != null || (ProjectFile != null && RulesObject.File.IsUnderDirectory(ProjectFile.Directory))))
+			{
+				// Add the module source directory
+				DirectoryReference BaseSourceDirectory;
+				if (RulesObject.Plugin != null)
+				{
+					BaseSourceDirectory = DirectoryReference.Combine(RulesObject.Plugin.Directory, "Source");
+				}
+				else
+				{
+					BaseSourceDirectory = DirectoryReference.Combine(ProjectFile!.Directory, "Source");
+				}
+
+				// If it's a game module (plugin or otherwise), add the root source directory to the include paths.
+				if (RulesObject.File.IsUnderDirectory(BaseSourceDirectory) || (RulesObject.Plugin != null && RulesObject.Plugin.LoadedFrom == PluginLoadedFrom.Project))
+				{
+					if (DirectoryItem.GetItemByDirectoryReference(BaseSourceDirectory).Exists)
+					{
+						RulesObject.PublicIncludePaths.Add(NormalizeIncludePath(BaseSourceDirectory));
+					}
+				}
+
+				// Resolve private include paths against the project source root
+				for (int Idx = 0; Idx < RulesObject.PrivateIncludePaths.Count; Idx++)
+				{
+					string PrivateIncludePath = RulesObject.PrivateIncludePaths[Idx];
+					if (!Path.IsPathRooted(PrivateIncludePath))
+					{
+						PrivateIncludePath = DirectoryReference.Combine(BaseSourceDirectory, PrivateIncludePath).FullName;
+					}
+					RulesObject.PrivateIncludePaths[Idx] = PrivateIncludePath;
+				}
+			}
+
+			// Allow the current target to modify the module rules
+			ModifyModuleRulesForTarget(ModuleName, RulesObject);
+
+			// Allow the current platform to modify the module rules
+			UEBuildPlatform.GetBuildPlatform(Platform).ModifyModuleRulesForActivePlatform(ModuleName, RulesObject, Rules);
+
+			// Allow all build platforms to 'adjust' the module setting.
+			// This will allow undisclosed platforms to make changes without
+			// exposing information about the platform in publicly accessible
+			// locations.
+			UEBuildPlatform.PlatformModifyHostModuleRules(ModuleName, RulesObject, Rules);
+
+			// If there are files to generate for module, then we have to create Gen directory and add it as public include
+			if (RulesObject.FilesToGenerate.Count != 0)
+			{
+				DirectoryReference GenDir = DirectoryReference.Combine(GetModuleIntermediateDirectory(RulesObject, Architectures), "Gen");
+				DirectoryReference.CreateDirectory(GenDir);
+				RulesObject.PublicIncludePaths.Add(NormalizeIncludePath(GenDir));
+			}
+
+			// Now, go ahead and create the module builder instance
+			UEBuildModule Module = InstantiateModule(RulesObject, GeneratedCodeDirectory, Logger);
+
+			// Check if this module conflicts with the ShortName of any other existing modules
+			if (!UsedShortNames.TryAdd(Module.Rules.ShortName ?? Module.Name, Module))
+			{
+				UEBuildModule? ConflictingModule = UsedShortNames[Module.Rules.ShortName ?? Module.Name];
+				Logger.LogError("Conflicting module short names found, unable to create module {Name}", Module.Name);
+				Logger.LogInformation(" * Name={Name} ShortName={ShortName} Path={Path}", ConflictingModule.Name, ConflictingModule.Rules.ShortName ?? ConflictingModule.Name, ConflictingModule.RulesFile);
+				Logger.LogInformation(" * Name={Name} ShortName={ShortName} Path={Path}", Module.Name, Module.Rules.ShortName ?? Module.Name, Module.RulesFile);
+
+				throw new BuildException("Unable to create module {0} (ShortName={1}) as it conflicts with existing module {2} (ShortName={3})",
+					Module.Name, Module.Rules.ShortName ?? Module.Name,
+					ConflictingModule.Name, ConflictingModule.Rules.ShortName ?? ConflictingModule.Name);
+			}
+			return Module;
+		}
+
+		/// <summary>
+		/// Finds a module given its name.  Throws an exception if the module couldn't be found.
+		/// </summary>
+		/// <param name="ModuleName">Name of the module</param>
+		/// <param name="ReferenceChain">Chain of references causing this module to be instantiated, for display in error messages</param>
+		/// <param name="Logger">Logger for output</param>
 		public UEBuildModule FindOrCreateModuleByName(string ModuleName, string ReferenceChain, ILogger Logger)
 		{
 			UEBuildModule? Module;
 			if (!Modules.TryGetValue(ModuleName, out Module))
 			{
-				// @todo projectfiles: Cross-platform modules can appear here during project generation, but they may have already
-				//   been filtered out by the project generator.  This causes the projects to not be added to directories properly.
-				ModuleRules RulesObject = CreateModuleRulesAndSetDefaults(ModuleName, ReferenceChain, Logger);
-				DirectoryReference ModuleDirectory = RulesObject.File.Directory;
-
-				// Clear the bUsePrecompiled flag if we're compiling a foreign plugin; since it's treated like an engine module, it will default to true in an installed build.
-				if (RulesObject.Plugin != null && RulesObject.Plugin.File == ForeignPlugin)
-				{
-					RulesObject.bPrecompile = true;
-					RulesObject.bUsePrecompiled = false;
-				}
-
-				// Get the base directory for paths referenced by the module. If the module's under the UProject source directory use that, otherwise leave it relative to the Engine source directory.
-				if (ProjectFile != null)
-				{
-					DirectoryReference ProjectSourceDirectoryName = DirectoryReference.Combine(ProjectFile.Directory, "Source");
-					if (RulesObject.File.IsUnderDirectory(ProjectSourceDirectoryName))
-					{
-						RulesObject.PublicIncludePaths = CombinePathList(ProjectSourceDirectoryName, RulesObject.PublicIncludePaths);
-						RulesObject.InternalIncludePaths = CombinePathList(ProjectSourceDirectoryName, RulesObject.InternalIncludePaths);
-						RulesObject.PrivateIncludePaths = CombinePathList(ProjectSourceDirectoryName, RulesObject.PrivateIncludePaths);
-						RulesObject.PublicSystemLibraryPaths = CombinePathList(ProjectSourceDirectoryName, RulesObject.PublicSystemLibraryPaths);
-					}
-				}
-
-				// Get the generated code directory. Plugins always write to their own intermediate directory so they can be copied between projects, shared engine
-				// intermediates go in the engine intermediate folder, and anything else goes in the project folder.
-				DirectoryReference? GeneratedCodeDirectory = null;
-				if (RulesObject.Type != ModuleRules.ModuleType.External)
-				{
-					// Get the base directory
-					if (bUseSharedBuildEnvironment)
-					{
-						GeneratedCodeDirectory = RulesObject.Context.DefaultOutputBaseDir;
-					}
-					else
-					{
-						GeneratedCodeDirectory = ProjectDirectory;
-					}
-
-					// Get the subfolder containing generated code - we don't need architecture information since these are shared between all arches for a platform, as well as shared between all intermediate environment variants
-					GeneratedCodeDirectory = DirectoryReference.Combine(GeneratedCodeDirectory, PlatformIntermediateFolderNoArch, AppName, "Inc");
-
-					// Append the binaries subfolder, if present. We rely on this to ensure that build products can be filtered correctly.
-					if (RulesObject.BinariesSubFolder != null)
-					{
-						GeneratedCodeDirectory = DirectoryReference.Combine(GeneratedCodeDirectory, RulesObject.BinariesSubFolder);
-					}
-
-					// Finally, append the module name (using the ShortName if it has been set)
-					GeneratedCodeDirectory = DirectoryReference.Combine(GeneratedCodeDirectory, RulesObject.ShortName ?? ModuleName);
-				}
-
-				// For legacy modules, add a bunch of default include paths.
-				if (RulesObject.Type == ModuleRules.ModuleType.CPlusPlus && RulesObject.bAddDefaultIncludePaths && (RulesObject.Plugin != null || (ProjectFile != null && RulesObject.File.IsUnderDirectory(ProjectFile.Directory))))
-				{
-					// Add the module source directory
-					DirectoryReference BaseSourceDirectory;
-					if (RulesObject.Plugin != null)
-					{
-						BaseSourceDirectory = DirectoryReference.Combine(RulesObject.Plugin.Directory, "Source");
-					}
-					else
-					{
-						BaseSourceDirectory = DirectoryReference.Combine(ProjectFile!.Directory, "Source");
-					}
-
-					// If it's a game module (plugin or otherwise), add the root source directory to the include paths.
-					if (RulesObject.File.IsUnderDirectory(BaseSourceDirectory) || (RulesObject.Plugin != null && RulesObject.Plugin.LoadedFrom == PluginLoadedFrom.Project))
-					{
-						if (DirectoryItem.GetItemByDirectoryReference(BaseSourceDirectory).Exists)
-						{
-							RulesObject.PublicIncludePaths.Add(NormalizeIncludePath(BaseSourceDirectory));
-						}
-					}
-
-					// Resolve private include paths against the project source root
-					for (int Idx = 0; Idx < RulesObject.PrivateIncludePaths.Count; Idx++)
-					{
-						string PrivateIncludePath = RulesObject.PrivateIncludePaths[Idx];
-						if (!Path.IsPathRooted(PrivateIncludePath))
-						{
-							PrivateIncludePath = DirectoryReference.Combine(BaseSourceDirectory, PrivateIncludePath).FullName;
-						}
-						RulesObject.PrivateIncludePaths[Idx] = PrivateIncludePath;
-					}
-				}
-
-				// Allow the current target to modify the module rules
-				ModifyModuleRulesForTarget(ModuleName, RulesObject);
-
-				// Allow the current platform to modify the module rules
-				UEBuildPlatform.GetBuildPlatform(Platform).ModifyModuleRulesForActivePlatform(ModuleName, RulesObject, Rules);
-
-				// Allow all build platforms to 'adjust' the module setting.
-				// This will allow undisclosed platforms to make changes without
-				// exposing information about the platform in publicly accessible
-				// locations.
-				UEBuildPlatform.PlatformModifyHostModuleRules(ModuleName, RulesObject, Rules);
-
-				// If there are files to generate for module, then we have to create Gen directory and add it as public include
-				if (RulesObject.FilesToGenerate.Count != 0)
-				{
-					DirectoryReference GenDir = DirectoryReference.Combine(GetModuleIntermediateDirectory(RulesObject, Architectures), "Gen");
-					DirectoryReference.CreateDirectory(GenDir);
-					RulesObject.PublicIncludePaths.Add(NormalizeIncludePath(GenDir));
-				}
-
-				// Now, go ahead and create the module builder instance
-				Module = InstantiateModule(RulesObject, GeneratedCodeDirectory, Logger);
-
-				// Check if this module conflicts with the ShortName of any other existing modules
-				if (!UsedShortNames.TryAdd(Module.Rules.ShortName ?? Module.Name, Module))
-				{
-					UEBuildModule? ConflictingModule = UsedShortNames[Module.Rules.ShortName ?? Module.Name];
-					Logger.LogError("Conflicting module short names found, unable to create module {Name}", Module.Name);
-					Logger.LogInformation(" * Name={Name} ShortName={ShortName} Path={Path}", ConflictingModule.Name, ConflictingModule.Rules.ShortName ?? ConflictingModule.Name, ConflictingModule.RulesFile);
-					Logger.LogInformation(" * Name={Name} ShortName={ShortName} Path={Path}", Module.Name, Module.Rules.ShortName ?? Module.Name, Module.RulesFile);
-
-					throw new BuildException("Unable to create module {0} (ShortName={1}) as it conflicts with existing module {2} (ShortName={3})",
-						Module.Name, Module.Rules.ShortName ?? Module.Name,
-						ConflictingModule.Name, ConflictingModule.Rules.ShortName ?? ConflictingModule.Name);
-				}
-
+				Module = CreateModuleByName(ModuleName, ReferenceChain, Logger);
 				Modules.Add(Module.Name, Module);
 			}
 

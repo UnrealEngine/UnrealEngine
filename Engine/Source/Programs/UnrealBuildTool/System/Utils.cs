@@ -1452,6 +1452,8 @@ namespace UnrealBuildTool
 		{
 			foreach (FileReference ScriptFile in ScriptFiles)
 			{
+				using var _ = Timeline.ScopeEvent(ScriptFile.GetFileName());
+
 				ProcessStartInfo StartInfo = new ProcessStartInfo();
 				StartInfo.FileName = BuildHostPlatform.Current.Shell.FullName;
 
@@ -1473,6 +1475,8 @@ namespace UnrealBuildTool
 
 			if (ScriptFiles.Length > 0)
 			{
+				using var _ = Timeline.ScopeEvent("ResetCachedInfo");
+
 				// We have to invalidate all cached file info after running the scripts, because we don't know what may have changed.
 				DirectoryItem.ResetAllCachedInfo_SLOW();
 			}

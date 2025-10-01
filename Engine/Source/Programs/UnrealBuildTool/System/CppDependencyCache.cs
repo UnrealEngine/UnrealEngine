@@ -477,6 +477,12 @@ namespace UnrealBuildTool
 				if (projectFile != null)
 				{
 					AddPartition(projectFile.Directory, GetFilterPath(arch, configuration));
+
+					// Only needed for targets that has unique build environment
+					if (configuration == UnrealTargetConfiguration.DebugGame)
+					{
+						AddPartition(projectFile.Directory, GetFilterPath(arch, UnrealTargetConfiguration.Development));
+					}
 				}
 			}
 		}

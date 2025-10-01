@@ -165,6 +165,7 @@ namespace UnrealBuildTool
 			}
 
 			CppDependencyCache cppDependencyCache = new();
+			FileHashCache fileHashCache = new(true, true);
 			List<Task> tasks = [];
 
 			// Parse and build the targets
@@ -256,7 +257,11 @@ namespace UnrealBuildTool
 					// Create the working set provider per group.
 					using (ISourceFileWorkingSet WorkingSet = SourceFileWorkingSet.Create(Unreal.RootDirectory, ProjectDirs, Logger))
 					{
-						List<(TargetDescriptor, TargetMakefile)> Targets = CreateMakefiles(BuildConfiguration, TargetDescriptors, WorkingSet, Logger, true, true, tasks, cppDependencyCache);
+						List<(TargetDescriptor, TargetMakefile)> Targets = CreateMakefiles(BuildConfiguration, TargetDescriptors, WorkingSet, Logger, true, true, tasks, cppDependencyCache, fileHashCache);
+						if (fileHashCache.HasErrors)
+						{
+							throw new BuildException("FileHashCache had errors");
+						}
 						await BuildAsync(Targets, BuildConfiguration, Options, WriteOutdatedActionsFile, cppDependencyCache, Logger, ActionTypeFilter, executor);
 					}
 				}
@@ -271,6 +276,7 @@ namespace UnrealBuildTool
 				// Save all the caches
 				using (Timeline.ScopeEvent("Saving caches"))
 				{
+					fileHashCache.SaveAll();
 					SourceFileMetadataCache.SaveAll();
 					cppDependencyCache.SaveAll();
 				}
@@ -400,7 +406,7 @@ namespace UnrealBuildTool
 			List<Task> tasks = [];
 			try
 			{
-				List<(TargetDescriptor, TargetMakefile)> Targets = CreateMakefiles(BuildConfiguration, TargetDescriptors, WorkingSet, Logger, true, true, tasks, cppDependencyCache);
+				List<(TargetDescriptor, TargetMakefile)> Targets = CreateMakefiles(BuildConfiguration, TargetDescriptors, WorkingSet, Logger, true, true, tasks, cppDependencyCache, new(false, true));
 				await BuildAsync(Targets, BuildConfiguration, Options, WriteOutdatedActionsFile, cppDependencyCache, Logger, ActionTypeFilter, null);
 			}
 			finally
@@ -1069,7 +1075,7 @@ namespace UnrealBuildTool
 			List<Task> tasks = [];
 			try
 			{
-				List<(TargetDescriptor, TargetMakefile Makefile)> Targets = CreateMakefiles(BuildConfiguration, [TargetDescriptor], WorkingSet, Logger, false, false, tasks, null);
+				List<(TargetDescriptor, TargetMakefile Makefile)> Targets = CreateMakefiles(BuildConfiguration, [TargetDescriptor], WorkingSet, Logger, false, false, tasks, null, new(false, true));
 				return Targets[0].Makefile;
 			}
 			finally
@@ -1103,13 +1109,19 @@ namespace UnrealBuildTool
 			return (makefile, true);
 		}
 
-		private static List<(TargetDescriptor, TargetMakefile)> CreateMakefiles(BuildConfiguration buildConfiguration, List<TargetDescriptor> descriptors, ISourceFileWorkingSet workingSet, ILogger logger, bool runInitScripts, bool skipPreBuildTargets, List<Task> outTasks, CppDependencyCache? cppDependencyCache)
+		private static List<(TargetDescriptor, TargetMakefile)> CreateMakefiles(BuildConfiguration buildConfiguration, List<TargetDescriptor> descriptors, ISourceFileWorkingSet workingSet, ILogger logger, bool runInitScripts, bool skipPreBuildTargets, List<Task> outTasks, CppDependencyCache? cppDependencyCache, FileHashCache fileHashCache)
 		{
 			List<(TargetDescriptor descriptor, TargetMakefile makefile)> outTargets = new();
 
 			int helperCount = buildConfiguration.bParallelMakefileGeneration ? -1 : 0;
 
 			Dictionary<FileReference, Task<SourceFileMetadataCache>> sourceFileMetadataCaches = [];
+
+			// Mac toolchain unzips frameworks to a folder outside of Intermediate/Build and also write a .sh file. So we need to mount this directory
+			if (OperatingSystem.IsMacOS())
+			{
+				fileHashCache.Mount(DirectoryReference.Combine(Unreal.WritableEngineDirectory, "Intermediate", "UnzippedFrameworks"), logger);
+			}
 
 			while (descriptors.Count != 0) // descriptors list will be reallocated for PrebuildTargets. hence the while-loop
 			{
@@ -1172,6 +1184,8 @@ namespace UnrealBuildTool
 					{
 						cppDependencyCache.MountAsync(descriptor, buildTarget.AppName, buildTarget.IntermediateEnvironment, logger);
 					}
+
+					fileHashCache.Mount(descriptor, buildTarget.AppName, buildTarget.IntermediateEnvironment, logger);
 
 					// Add target to proper app name group
 					string appName = $"{buildTarget.AppName}_{buildTarget.Platform}";
@@ -1379,7 +1393,7 @@ namespace UnrealBuildTool
 								{
 									UEBuildTarget buildTarget = buildTargets[index];
 
-									buildTarget.BuildMakefile2(workingSet, logger, buildContext);
+									buildTarget.BuildMakefile2(workingSet, logger, buildContext, fileHashCache);
 
 									// Save the makefile for next time
 									FileReference? makefileLocation = makefileLocations[index];

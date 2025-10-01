@@ -69,11 +69,14 @@ namespace UnrealBuildTool
 		private readonly ILogger Logger;
 		public TargetMakefile Makefile { get; }
 
+		public FileHashCache FileHashCache { get; }
+
 		private ConcurrentBag<Task> WriteTasks = new();
 
-		public TargetMakefileBuilder(TargetMakefile InMakefile, ILogger InLogger)
+		public TargetMakefileBuilder(TargetMakefile InMakefile, FileHashCache fileHashCache, ILogger InLogger)
 		{
 			Logger = InLogger;
+			FileHashCache = fileHashCache;
 			Makefile = InMakefile;
 		}
 
@@ -94,16 +97,10 @@ namespace UnrealBuildTool
 				Makefile.InternalDependencies.Add(FileItem);
 			}
 
-			if (AllowAsync)
+			Task? task = FileHashCache.WriteFileIfChanged(FileItem, Contents, Logger, AllowAsync);
+			if (task != null)
 			{
-				WriteTasks.Add(Task.Run(() =>
-				{
-					Utils.WriteFileIfChanged(FileItem.Location, Contents, Logger);
-				}));
-			}
-			else
-			{
-				Utils.WriteFileIfChanged(FileItem.Location, Contents, Logger);
+				WriteTasks.Add(task);
 			}
 		}
 
@@ -115,16 +112,10 @@ namespace UnrealBuildTool
 				Makefile.InternalDependencies.Add(FileItem);
 			}
 
-			if (AllowAsync)
+			Task? task = FileHashCache.WriteFileIfChanged(FileItem, ContentLines, Logger, AllowAsync);
+			if (task != null)
 			{
-				WriteTasks.Add(Task.Run(() =>
-				{
-					Utils.WriteFileIfChanged(FileItem, ContentLines, Logger);
-				}));
-			}
-			else
-			{
-				Utils.WriteFileIfChanged(FileItem.Location, ContentLines, Logger);
+				WriteTasks.Add(task);
 			}
 		}
 
