@@ -1609,8 +1609,8 @@ namespace Audio
 		// Including the submix itself. 
 		// It's okay to use "previous" submix here as it's set above or from a previous setting.
 		TSet<FMixerSubmixWeakPtr> TouchedSubmixes;
+		TouchedSubmixes.Reserve(1 + WaveInstance->AttenuationSubmixSends.Num() + WaveInstance->SoundSubmixSends.Num());
 		TouchedSubmixes.Add(PreviousSubmixResolved);
-	
 
 		// Attenuation Submix Sends. (these come from Attenuation assets).
 		// These are largely identical to SoundSubmix Sends, but don't specify a send stage, so we pass one here.		
