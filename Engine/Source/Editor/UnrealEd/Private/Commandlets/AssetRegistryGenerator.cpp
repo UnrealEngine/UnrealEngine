@@ -1965,7 +1965,7 @@ bool FAssetRegistryGenerator::SaveAssetRegistry(const FString& SandboxPath, bool
 			// No need to call FilterTags; it is called by InitializeFromExisting
 
 			// Create development registry data, used for DLC cooks, incremental cooks, and editor viewing
-			FArrayWriter SerializedAssetRegistry;
+			FBufferArchive64 SerializedAssetRegistry;
 
 			DevelopmentState.Save(SerializedAssetRegistry, DevelopmentSaveOptions);
 
