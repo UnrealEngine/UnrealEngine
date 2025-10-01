@@ -129,13 +129,10 @@ namespace Audio
 		// Only allocate one buffer to render into when doing direct rendering
 		const int32 NumBuffers = bDirectRendering ? 1 : Audio::MAX_BUFFERS_QUEUED;
 
-		const uint32 TotalSamples = (bDirectRendering && SoundGenerator.IsValid()) ? SoundGenerator->GetDesiredNumSamplesToRenderPerCallback() : MONO_PCM_BUFFER_SAMPLES * NumChannels;
+		SourceVoiceBuffers.Reserve(NumBuffers);
 		for (int32 BufferIndex = 0; BufferIndex < NumBuffers; ++BufferIndex)
 		{
 			SourceVoiceBuffers.Add(MakeShared<FAlignedFloatBuffer, ESPMode::ThreadSafe>());
-
-			// Prepare the memory to fit the max number of samples
-			SourceVoiceBuffers[BufferIndex]->Reset(TotalSamples);
 		}
 	}
 
