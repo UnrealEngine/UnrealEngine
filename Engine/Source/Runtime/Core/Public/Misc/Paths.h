@@ -508,6 +508,7 @@ public:
 
 	// Returns the filename (with extension), minus any path information.
 	static CORE_API FString GetCleanFilename(const FString& InPath);
+	static CORE_API FString GetCleanFilenameUtf8(const FUtf8String& InPath);
 
 	// Returns the filename (with extension), minus any path information.
 	static CORE_API FString GetCleanFilename(FString&& InPath);

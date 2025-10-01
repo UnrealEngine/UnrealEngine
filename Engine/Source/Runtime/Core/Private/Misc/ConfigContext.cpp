@@ -1027,10 +1027,10 @@ bool FConfigContext::LoadIniFileHierarchy()
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(LoadIniFileHierarchy);
 	// Traverse ini list back to front, merging along the way.
-	for (const TPair<int32, FString>& HierarchyIt : Branch->Hierarchy)
+	for (const TPair<int32, FUtf8String>& HierarchyIt : Branch->Hierarchy)
 	{
 		const int KeyWithoutFlags = HierarchyIt.Key & ~((1 << NumFlagsBits) - 1);
-		const FString& IniFileName = HierarchyIt.Value;
+		const FString IniFileName = FString(HierarchyIt.Value);
 
 		const bool bDoCombine = (KeyWithoutFlags != 0);
 		const bool bUseStagedGlobalCache = ConfigSystem != nullptr && (HierarchyIt.Key & KeyFlag_UseGlobalCache) != 0;
@@ -1277,7 +1277,7 @@ int32 FConfigFileHierarchy::GenerateDynamicKey()
 int32 FConfigFileHierarchy::AddStaticLayer(const FString& Filename, int32 LayerIndex, int32 ExpansionIndex /*= 0*/, int32 PlatformIndex /*= 0*/, int32 Flags)
 {
 	int32 Key = GetStaticKey(LayerIndex, ExpansionIndex, PlatformIndex, Flags);
-	Emplace(Key, Filename);
+	Emplace(Key, FUtf8String(Filename));
 	return Key;
 }
 

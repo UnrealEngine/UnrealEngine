@@ -101,7 +101,7 @@ void SConfigEditor::CreateDisplayObjectForSelectedTargetPlatform()
 			for (const auto& IniFile : Branch->Hierarchy)
 			{
 				UPropertyConfigFileDisplayRow* ConfigFilePropertyObj = NewObject<UPropertyConfigFileDisplayRow>(GetTransientPackage(), *IniFile.Value);
-				ConfigFilePropertyObj->InitWithConfigAndProperty(IniFile.Value, PropHelper->EditProperty.Get());
+				ConfigFilePropertyObj->InitWithConfigAndProperty(FString(IniFile.Value), PropHelper->EditProperty.Get());
 
 				PropHelper->ConfigFilePropertyObjects.Add(ConfigFilePropertyObj);
 			}

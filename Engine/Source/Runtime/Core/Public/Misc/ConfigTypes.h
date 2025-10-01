@@ -4,12 +4,13 @@
 
 #include "CoreTypes.h"
 #include "Containers/Array.h"
+#include "Containers/Utf8String.h"
 #include "Containers/UnrealString.h"
 #include "Containers/Map.h"
 #include "CoreGlobals.h"
 
 
-class FConfigFileHierarchy : public TMap<int32, FString>
+class FConfigFileHierarchy : public TMap<int32, FUtf8String>
 {
 private:
 	int32 KeyGen = 0;
