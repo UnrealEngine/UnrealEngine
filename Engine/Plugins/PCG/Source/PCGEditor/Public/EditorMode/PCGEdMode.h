@@ -7,6 +7,8 @@
 
 #include "PCGEdMode.generated.h"
 
+class UPCGInteractiveToolSettings;
+
 /** The unique state for the editor to be in, specific to PCG's toolkits. */
 UCLASS(Transient)
 class UPCGEditorMode : public UEdMode
@@ -23,7 +25,6 @@ public:
 	static void UnregisterEditorMode();
 
 	//~Begin UEdMode interface
-	virtual void ActorSelectionChangeNotify() override;
 	virtual bool ProcessEditDelete() override;
 	virtual bool ProcessEditCut() override;
 	virtual bool CanAutoSave() const override;
@@ -37,6 +38,7 @@ public:
 	virtual bool ShouldToolStartBeAllowed(const FString& ToolIdentifier) const override;
 	virtual bool HasCustomViewportFocus() const override;
 	virtual FBox ComputeCustomViewportFocus() const override;
+	virtual bool IsSelectionAllowed(AActor* InActor, bool bInSelection) const override;
 	//~End UEdMode interface
 
 protected:
@@ -61,6 +63,8 @@ private:
 	// 	const TFunction<bool(UInteractiveToolManager*, EToolSide)>& ExecuteAction,
 	// 	const TFunction<bool(UInteractiveToolManager*, EToolSide)>& CanExecuteAction,
 	// 	const TFunction<bool(UInteractiveToolManager*, EToolSide)>& IsActionChecked) const;
+
+	const UPCGInteractiveToolSettings* GetCurrentToolSettings() const;
 
 	bool bIsToolActive = false;
 };

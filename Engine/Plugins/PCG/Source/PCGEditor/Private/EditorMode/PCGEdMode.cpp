@@ -3,8 +3,12 @@
 #include "EditorMode/PCGEdMode.h"
 
 #include "EditorMode/PCGEdModeCommands.h"
+#include "EditorMode/PCGEdModeSettings.h"
+#include "EditorMode/PCGEdModeStyle.h"
 #include "EditorMode/PCGEdModeToolkit.h"
+#include "EditorMode/Tools/PCGInteractiveToolSettings.h"
 #include "EditorMode/Tools/Line/PCGDrawSplineTool.h"
+#include "EditorMode/Tools/Paint/PCGPaintTool.h"
 #include "EditorMode/Tools/Volume/PCGVolumeTool.h"
 
 #include "ContextObjectStore.h"
@@ -28,9 +32,6 @@
 
 #include "ToolContextInterfaces.h"
 #include "ToolTargetManager.h"
-#include "EditorMode/PCGEdModeSettings.h"
-#include "EditorMode/PCGEdModeStyle.h"
-#include "EditorMode/Tools/Paint/PCGPaintTool.h"
 #include "ToolTargets/PrimitiveComponentToolTarget.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
@@ -84,11 +85,6 @@ void UPCGEditorMode::UnregisterEditorMode()
 	FPCGEditorModePaletteCommands::Unregister();
 	FPCGEditorModeCommands::Unregister();
 	FPCGEditorModeStyle::Unregister();
-}
-
-void UPCGEditorMode::ActorSelectionChangeNotify()
-{
-	// @todo_pcg: Validate and accept/deny selection.
 }
 
 bool UPCGEditorMode::ProcessEditDelete()
@@ -280,6 +276,21 @@ FBox UPCGEditorMode::ComputeCustomViewportFocus() const
 	return FBox();
 }
 
+bool UPCGEditorMode::IsSelectionAllowed(AActor* InActor, bool bInSelection) const
+{
+	if (!bIsToolActive)
+	{
+		return true;
+	}
+
+	if (const UPCGInteractiveToolSettings* ToolSettings = GetCurrentToolSettings())
+	{
+		return ToolSettings->IsSelectionAllowed(InActor, bInSelection);
+	}
+
+	return false;
+}
+
 void UPCGEditorMode::CreateToolkit()
 {
 	Toolkit = MakeShared<FPCGEditorModeToolkit>();
@@ -400,6 +411,31 @@ void UPCGEditorMode::ConfigureRealTimeViewportsOverride(const bool bEnable)
 			}
 		}
 	}
+}
+
+const UPCGInteractiveToolSettings* UPCGEditorMode::GetCurrentToolSettings() const
+{
+	UInteractiveToolManager* ToolManager = GetToolManager();
+
+	if (ToolManager && ToolManager->HasAnyActiveTool())
+	{
+		if (UInteractiveTool* Tool = ToolManager->GetActiveTool(EToolSide::Mouse))
+		{
+			TArray<UObject*> AllToolProperties = Tool->GetToolProperties(false);
+
+			UObject** FoundProperties = AllToolProperties.FindByPredicate([](const UObject* Candidate)
+			{
+				return Candidate->IsA<UPCGInteractiveToolSettings>();
+			});
+
+			if (FoundProperties)
+			{
+				return Cast<UPCGInteractiveToolSettings>(*FoundProperties);
+			}
+		}
+	}
+
+	return nullptr;
 }
 
 // @todo_pcg: Activate when custom tools are supported.

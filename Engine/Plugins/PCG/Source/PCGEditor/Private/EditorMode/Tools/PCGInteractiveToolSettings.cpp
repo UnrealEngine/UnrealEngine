@@ -88,7 +88,7 @@ bool UPCGInteractiveToolSettings::Initialize(UInteractiveTool* InTool)
 	else
 	{
 		AActor* SpawnedActor = Actor::SpawnWorking(World, FTransform::Identity, GetWorkingActorClass());
-		// our spawned actor is also the actor we are editing
+		// Our spawned actor is also the actor we are editing
 		EditActor = SpawnedActor;
 
 		GeneratedResources.SpawnedActor = SpawnedActor;
@@ -208,6 +208,11 @@ void UPCGInteractiveToolSettings::Shutdown()
 		
 		Component->Generate(true);
 	}
+}
+
+bool UPCGInteractiveToolSettings::IsSelectionAllowed(AActor* InActor, bool bInSelection) const
+{
+	return InActor == EditActor;
 }
 
 void UPCGInteractiveToolSettings::InitializeWorkingData(FName DataInstanceIdentifier)
