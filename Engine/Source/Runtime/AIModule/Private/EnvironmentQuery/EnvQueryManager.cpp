@@ -899,6 +899,10 @@ TSharedPtr<FEnvQueryInstance> UEnvQueryManager::CreateQueryInstance(const UEnvQu
 						*GetNameSafe(LocalTemplate), *GetNameSafe(TestOb), OptionIndex, *MyOption->Generator->OptionName);
 
 					SortedTests.RemoveAt(TestIndex, EAllowShrinking::No);
+					if (MostExpensiveFilterIndex != INDEX_NONE)
+					{
+						--MostExpensiveFilterIndex;
+					}
 				}
 				else if (bOptionSingleResultSearch
 					&& TestOb->TestPurpose == EEnvTestPurpose::Filter
