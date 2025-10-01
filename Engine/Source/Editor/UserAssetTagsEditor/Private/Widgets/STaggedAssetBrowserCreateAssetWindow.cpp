@@ -1,6 +1,9 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/STaggedAssetBrowserCreateAssetWindow.h"
+
+#include "ContentBrowserModule.h"
+#include "EditorDirectories.h"
 #include "Widgets/Layout/SSpacer.h"
 
 #define LOCTEXT_NAMESPACE "TaggedAssetBrowser"
@@ -85,6 +88,13 @@ void STaggedAssetBrowserCreateAssetWindow::Construct(const FArguments& InArgs, c
 	
 	Args._AssetBrowserWindowArgs._AssetBrowserArgs._AdditionalBottomWidget = CreateAssetControls;
 	Args._AssetBrowserWindowArgs._AssetBrowserArgs._OnAssetsActivated = FOnAssetsActivated::CreateSP(this, &STaggedAssetBrowserCreateAssetWindow::OnAssetsActivatedInternal);
+
+	// If we haven't specified any referencing assets, we assume the context is the last "save asset" editor path, which should be set before this is called
+	if(Args._AssetBrowserWindowArgs._AssetBrowserArgs._AdditionalReferencingAssets.Num() == 0)
+	{
+		Args._AssetBrowserWindowArgs._AssetBrowserArgs._AdditionalReferencingAssets = { FAssetData("TmpAsset", FName(FEditorDirectories::Get().GetLastDirectory(ELastDirectory::NEW_ASSET)), "TmpAsset", UObject::StaticClass()->GetClassPathName()) };  
+	}
+	
 	STaggedAssetBrowserWindow::Construct(Args._AssetBrowserWindowArgs, Configuration);
 }
 

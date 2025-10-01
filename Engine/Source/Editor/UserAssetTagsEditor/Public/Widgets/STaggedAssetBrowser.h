@@ -76,6 +76,10 @@ public:
 		SLATE_ARGUMENT(FInterfaceOverrideProfiles, InterfaceOverrideProfiles)
 		/** An externally owned recent & favorites list. Defaults to the editor's main list, but can be a custom list as well. */
 		SLATE_ATTRIBUTE(const FMainMRUFavoritesList*, RecentAndFavoritesList)
+		/** The property handle for which this browser is summoned. Used for contextual filtering. In wizard windows or similar, will be nullptr. */
+		SLATE_ARGUMENT(TSharedPtr<IPropertyHandle>, PropertyHandle)
+		/** Additional assets used for contextual filtering. In wizard windows or similar, construct FAssetData pointing at the relevant path. */
+		SLATE_ARGUMENT(TArray<FAssetData>, AdditionalReferencingAssets)
 		
 		/** Additional Content Browser filters (in the dropdown) can specified here. */
 		SLATE_EVENT(FOnGetExtraFrontendFilters, OnGetExtraFrontendFilters)
@@ -221,6 +225,8 @@ private:
 	FOnExtendAddFilterMenu OnExtendAddFilterMenuDelegate;
 	FOnShouldFilterAsset OnAdditionalShouldFilterAssetDelegate;
 	ESelectionMode::Type AssetSelectionMode = ESelectionMode::Single;
+	TSharedPtr<IPropertyHandle> PropertyHandle;
+	TArray<FAssetData> AdditionalReferencingAssets;
 
 	TArray<FFilterPath> SourceSearchResults;
 	TOptional<FFilterPath> FocusedSearchResult;
