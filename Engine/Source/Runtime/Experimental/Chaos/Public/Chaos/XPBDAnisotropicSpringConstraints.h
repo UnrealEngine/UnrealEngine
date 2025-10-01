@@ -146,6 +146,12 @@ public:
 	const TArray<int32>& GetConstraintsPerColorStartIndex() const { return ConstraintsPerColorStartIndex; }
 	const TArray<FSolverVec3>& GetWarpWeftBiasBaseMultipliers() const { return WarpWeftBiasBaseMultipliers; }
 
+	void ResetRestLengths(const TConstArrayView<FSolverVec3>& Positions)
+	{
+		CalculateRestLengths(Positions, TArrayView<FSolverReal>(BaseDists));
+		UpdateDists();
+	}
+
 private:
 	template<typename SolverParticlesOrRange>
 	void InitColor(const SolverParticlesOrRange& InParticles);
@@ -307,6 +313,12 @@ public:
 
 	const TArray<int32>& GetConstraintsPerColorStartIndex() const { return ConstraintsPerColorStartIndex; }
 	const TArray<FSolverVec3>& GetWarpWeftBiasBaseMultipliers() const { return WarpWeftBiasBaseMultipliers; }
+
+	void ResetRestLengths(const TConstArrayView<FSolverVec3>& Positions)
+	{
+		CalculateRestLengths(Positions, TArrayView<FSolverReal>(BaseDists));
+		UpdateDists();
+	}
 
 private:
 	template<typename SolverParticlesOrRange>
@@ -498,6 +510,12 @@ public:
 
 	const FXPBDAnisotropicEdgeSpringConstraints& GetEdgeConstraints() const { return EdgeConstraints; }
 	const FXPBDAnisotropicAxialSpringConstraints& GetAxialConstraints() const { return AxialConstraints; }
+
+	void ResetRestLengths(const TConstArrayView<FSolverVec3>& Positions)
+	{
+		EdgeConstraints.ResetRestLengths(Positions);
+		AxialConstraints.ResetRestLengths(Positions);
+	}
 
 private:
 	FXPBDAnisotropicEdgeSpringConstraints EdgeConstraints;

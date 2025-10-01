@@ -81,7 +81,27 @@ public:
 	const TArray<TVec3<int32>>& GetConstraints() const { return Constraints; }
 	const TArray<FSolverReal>& GetBarys() const { return Barys; }
 
+	void ResetRestLengths(const TConstArrayView<FSolverVec3>& Positions)
+	{
+		CalculateRestLengths(Positions, TArrayView<FSolverReal>(Dists));
+	}
+
 protected:
+
+	void CalculateRestLengths(const TConstArrayView<FSolverVec3>& Positions, const TArrayView<FSolverReal>& DistsToCompute) const
+	{
+		check(DistsToCompute.Num() == Constraints.Num());
+		for (int32 Index = 0; Index < Constraints.Num(); ++Index)
+		{
+
+			const FSolverVec3& P1 = Positions[Constraints[Index][0]];
+			const FSolverVec3& P2 = Positions[Constraints[Index][1]];
+			const FSolverVec3& P3 = Positions[Constraints[Index][2]];
+			const FSolverVec3 P = (P2 - P3) * Barys[Index] + P3;
+			DistsToCompute[Index] = (P1 - P).Size();
+		}
+	}
+
 	template<typename VectorType>
 	inline VectorType GetSpringDiff(const VectorType& P1, const VectorType& P2, const VectorType& P3, const FSolverReal Bary) const
 	{

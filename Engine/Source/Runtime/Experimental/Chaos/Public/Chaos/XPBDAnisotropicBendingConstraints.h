@@ -36,16 +36,6 @@ public:
 		const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
 		const FCollectionPropertyConstFacade& PropertyCollection);
 
-	UE_DEPRECATED(5.4, "XPBD Constraints must always trim kinematic constraints")
-	FXPBDAnisotropicBendingConstraints(const FSolverParticlesRange& InParticles,
-		const FTriangleMesh& TriangleMesh,
-		const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions,
-		const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
-		const FCollectionPropertyConstFacade& PropertyCollection,
-		bool bTrimKinematicConstraints)
-		: FXPBDAnisotropicBendingConstraints(InParticles, TriangleMesh, FaceVertexPatternPositions, WeightMaps, PropertyCollection)
-	{}
-
 	CHAOS_API FXPBDAnisotropicBendingConstraints(const FSolverParticles& InParticles,
 		int32 InParticleOffset,
 		int32 InParticleCount,
@@ -53,18 +43,6 @@ public:
 		const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions,
 		const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
 		const FCollectionPropertyConstFacade& PropertyCollection);
-
-	UE_DEPRECATED(5.4, "XPBD Constraints must always trim kinematic constraints")
-	FXPBDAnisotropicBendingConstraints(const FSolverParticles& InParticles,
-		int32 InParticleOffset,
-		int32 InParticleCount,
-		const FTriangleMesh& TriangleMesh,
-		const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions,
-		const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
-		const FCollectionPropertyConstFacade& PropertyCollection,
-		bool bTrimKinematicConstraints)
-		: FXPBDAnisotropicBendingConstraints(InParticles, InParticleOffset, InParticleCount, TriangleMesh, FaceVertexPatternPositions, WeightMaps, PropertyCollection)
-	{}
 
 	CHAOS_API FXPBDAnisotropicBendingConstraints(const FSolverParticles & InParticles,
 		int32 InParticleOffset,
@@ -90,103 +68,6 @@ public:
 		const FSolverVec2& InDampingRatio,
 		const FSolverVec2& RestAngleValue,
 		ERestAngleConstructionType RestAngleConstructionType);
-
-	UE_DEPRECATED(5.5, "Use constructor with BucklingRatioMultipliers")
-	FXPBDAnisotropicBendingConstraints(const FSolverParticles& InParticles,
-		int32 InParticleOffset,
-		int32 InParticleCount,
-		const FTriangleMesh& TriangleMesh,
-		const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions,
-		const TConstArrayView<FRealSingle>& StiffnessWarpMultipliers,
-		const TConstArrayView<FRealSingle>& StiffnessWeftMultipliers,
-		const TConstArrayView<FRealSingle>& StiffnessBiasMultipliers,
-		const TConstArrayView<FRealSingle>& BucklingStiffnessWarpMultipliers,
-		const TConstArrayView<FRealSingle>& BucklingStiffnessWeftMultipliers,
-		const TConstArrayView<FRealSingle>& BucklingStiffnessBiasMultipliers,
-		const TConstArrayView<FRealSingle>& DampingMultipliers,
-		const FSolverVec2& InStiffnessWarp,
-		const FSolverVec2& InStiffnessWeft,
-		const FSolverVec2& InStiffnessBias,
-		const FSolverReal InBucklingRatio,
-		const FSolverVec2& InBucklingStiffnessWarp,
-		const FSolverVec2& InBucklingStiffnessWeft,
-		const FSolverVec2& InBucklingStiffnessBias,
-		const FSolverVec2& InDampingRatio)
-		:FXPBDAnisotropicBendingConstraints(
-			InParticles,
-			InParticleOffset,
-			InParticleCount,
-			TriangleMesh,
-			FaceVertexPatternPositions,
-			StiffnessWarpMultipliers,
-			StiffnessWeftMultipliers,
-			StiffnessBiasMultipliers,
-			TConstArrayView<FRealSingle>(),
-			BucklingStiffnessWarpMultipliers,
-			BucklingStiffnessWeftMultipliers,
-			BucklingStiffnessBiasMultipliers,
-			DampingMultipliers,
-			TConstArrayView<FRealSingle>(),
-			InStiffnessWarp,
-			InStiffnessWeft,
-			InStiffnessBias,
-			FSolverVec2(InBucklingRatio),
-			InBucklingStiffnessWarp,
-			InBucklingStiffnessWeft,
-			InBucklingStiffnessBias,
-			InDampingRatio,
-			FSolverVec2((FSolverReal)0.f),
-			ERestAngleConstructionType::Use3DRestAngles)
-	{}
-
-	UE_DEPRECATED(5.4, "XPBD Constraints must always trim kinematic constraints")
-	FXPBDAnisotropicBendingConstraints(const FSolverParticles& InParticles,
-		int32 InParticleOffset,
-		int32 InParticleCount,
-		const FTriangleMesh& TriangleMesh,
-		const TArray<TVec3<FVec2f>>& FaceVertexPatternPositions,
-		const TConstArrayView<FRealSingle>& StiffnessWarpMultipliers,
-		const TConstArrayView<FRealSingle>& StiffnessWeftMultipliers,
-		const TConstArrayView<FRealSingle>& StiffnessBiasMultipliers,
-		const TConstArrayView<FRealSingle>& BucklingStiffnessWarpMultipliers,
-		const TConstArrayView<FRealSingle>& BucklingStiffnessWeftMultipliers,
-		const TConstArrayView<FRealSingle>& BucklingStiffnessBiasMultipliers,
-		const TConstArrayView<FRealSingle>& DampingMultipliers,
-		const FSolverVec2& InStiffnessWarp,
-		const FSolverVec2& InStiffnessWeft,
-		const FSolverVec2& InStiffnessBias,
-		const FSolverReal InBucklingRatio,
-		const FSolverVec2& InBucklingStiffnessWarp,
-		const FSolverVec2& InBucklingStiffnessWeft,
-		const FSolverVec2& InBucklingStiffnessBias,
-		const FSolverVec2& InDampingRatio,
-		bool bTrimKinematicConstraints)
-		: FXPBDAnisotropicBendingConstraints(
-			InParticles,
-			InParticleOffset,
-			InParticleCount,
-			TriangleMesh,
-			FaceVertexPatternPositions,
-			StiffnessWarpMultipliers,
-			StiffnessWeftMultipliers,
-			StiffnessBiasMultipliers,
-			TConstArrayView<FRealSingle>(),
-			BucklingStiffnessWarpMultipliers,
-			BucklingStiffnessWeftMultipliers,
-			BucklingStiffnessBiasMultipliers,
-			DampingMultipliers,
-			TConstArrayView<FRealSingle>(),
-			InStiffnessWarp,
-			InStiffnessWeft,
-			InStiffnessBias,
-			FSolverVec2(InBucklingRatio),
-			InBucklingStiffnessWarp,
-			InBucklingStiffnessWeft,
-			InBucklingStiffnessBias,
-			InDampingRatio,
-			FSolverVec2((FSolverReal)0.f),
-			ERestAngleConstructionType::Use3DRestAngles)
-	{}
 
 	virtual ~FXPBDAnisotropicBendingConstraints() override {}
 
@@ -227,7 +108,15 @@ public:
 
 	CHAOS_API void AddInternalForceDifferential(const FSolverParticles& InParticles, const TArray<TVector<FSolverReal, 3>>& DeltaParticles, TArray<TVector<FSolverReal, 3>>& ndf);
 
-
+	void ResetRestLengths(const TConstArrayView<FSolverVec3>& Positions,
+		const FCollectionPropertyConstFacade& PropertyCollection,
+		const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps)
+	{
+		CalculateRestAngles(Positions, ParticleOffset, ParticleCount,
+			GetRestAngleMapFromCollection(WeightMaps, PropertyCollection),
+			GetRestAngleValueFromCollection(PropertyCollection),
+			(ERestAngleConstructionType)GetXPBDAnisoRestAngleType(PropertyCollection, (int32)ERestAngleConstructionType::Use3DRestAngles));
+	}
 private:
 	template<typename SolverParticlesOrRange>
 	void InitColor(const SolverParticlesOrRange& InParticles);

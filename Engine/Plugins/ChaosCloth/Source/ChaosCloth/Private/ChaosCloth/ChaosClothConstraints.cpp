@@ -2638,14 +2638,49 @@ void FClothConstraints::ResetRestLengths(
 	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps
 )
 {
+	if (XStretchBiasConstraints)
+	{ 
+		// TODO. There is no way to create these from the cloth UI
+	}
+	if (XEdgeConstraints)
+	{
+		XEdgeConstraints->ResetRestLengths(NewRestLengthPositions);
+	}
 	if (EdgeConstraints)
 	{
 		EdgeConstraints->ResetRestLengths(NewRestLengthPositions);
 	}
-
+	if (XAnisoSpringConstraints)
+	{
+		XAnisoSpringConstraints->ResetRestLengths(NewRestLengthPositions);
+	}
+	if (XBendingConstraints)
+	{
+		XBendingConstraints->ResetRestLengths(NewRestLengthPositions);
+	}
+	if (BendingConstraints)
+	{
+		BendingConstraints->ResetRestLengths(NewRestLengthPositions);
+	}
 	if (BendingElementConstraints)
 	{
 		BendingElementConstraints->ResetRestLengths(NewRestLengthPositions, ConfigProperties, WeightMaps);
+	}
+	if (XBendingElementConstraints)
+	{
+		XBendingElementConstraints->ResetRestLengths(NewRestLengthPositions, ConfigProperties, WeightMaps);
+	}
+	if (XAnisoBendingElementConstraints)
+	{
+		XAnisoBendingElementConstraints->ResetRestLengths(NewRestLengthPositions, ConfigProperties, WeightMaps);
+	}
+	if (XAreaConstraints)
+	{
+		XAreaConstraints->ResetRestLengths(NewRestLengthPositions);
+	}
+	if (AreaConstraints)
+	{
+		AreaConstraints->ResetRestLengths(NewRestLengthPositions);
 	}
 }
 }  // End namespace Chaos
