@@ -9,6 +9,7 @@
 #include "ChaosMover/ChaosMoverSimulation.h"
 #include "MoveLibrary/MovementMixer.h"
 #include "MoveLibrary/MovementUtils.h"
+#include "MoveLibrary/RollbackBlackboard.h"
 #include "MovementModeTransition.h"
 #include "MoverComponent.h"
 #include "MoverDeveloperSettings.h"
@@ -790,6 +791,18 @@ namespace UE::ChaosMover
 						{
 							Modes[PreviousModeName]->Deactivate();
 						}
+
+						// Track last mode change in the blackboard
+						URollbackBlackboard_InternalWrapper* RollbackBlackboard = Simulation->GetRollbackBlackboard_Mutable();
+
+						FMovementModeChangeRecord ModeChangeRecord;
+						ModeChangeRecord.ModeName = CurrentModeName;
+						ModeChangeRecord.PrevModeName = PreviousModeName;
+						ModeChangeRecord.Frame = InternalServerFrame;
+						ModeChangeRecord.SimTimeMs = InternalSimTimeMs;
+
+						RollbackBlackboard->TrySet(CommonBlackboard::LastModeChangeRecord, ModeChangeRecord);
+
 
 						Modes[CurrentModeName]->Activate();
 

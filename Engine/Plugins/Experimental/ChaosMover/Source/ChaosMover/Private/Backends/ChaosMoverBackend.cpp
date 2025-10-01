@@ -68,6 +68,8 @@ void UChaosMoverBackendComponent::InitializeComponent()
 		ImmediateModeTransition = NewObject<UImmediateMovementModeTransition>(&GetMoverComponent(), TEXT("ImmediateModeTransition"), RF_Transient);
 		TransformOnInit = GetMoverComponent().GetUpdatedComponentTransform();
 
+		Simulation->SetRollbackBlackboard(GetMoverComponent().GetRollbackBlackboard_Internal());
+
 		// Create NetworkPhysicsComponent
 		if ((World->GetNetMode() != ENetMode::NM_Standalone) && Chaos::FPhysicsSolverBase::IsNetworkPhysicsPredictionEnabled())
 		{

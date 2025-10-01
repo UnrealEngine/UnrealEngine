@@ -99,13 +99,13 @@ void UMoverComponent::InitializeComponent()
 		RollbackBlackboard_InternalWrapper->Init(*RollbackBlackboard);
 
 		// create any internal entries
-		static URollbackBlackboard::EntrySettings ModeActivationSettings;
-		ModeActivationSettings.SizingPolicy = EBlackboardSizingPolicy::FixedDeclaredSize;
-		ModeActivationSettings.FixedSize = 4;
-		ModeActivationSettings.PersistencePolicy = EBlackboardPersistencePolicy::Forever;
-		ModeActivationSettings.RollbackPolicy = EBlackboardRollbackPolicy::InvalidatedOnRollback;
+		static URollbackBlackboard::EntrySettings ModeChangeRecordSettings;
+		ModeChangeRecordSettings.SizingPolicy = EBlackboardSizingPolicy::FixedDeclaredSize;
+		ModeChangeRecordSettings.FixedSize = 4;
+		ModeChangeRecordSettings.PersistencePolicy = EBlackboardPersistencePolicy::Forever;
+		ModeChangeRecordSettings.RollbackPolicy = EBlackboardRollbackPolicy::InvalidatedOnRollback;
 
-		RollbackBlackboard->CreateEntry<FMovementModeChangeRecord>(CommonBlackboard::LastModeChangeRecord, ModeActivationSettings);
+		RollbackBlackboard->CreateEntry<FMovementModeChangeRecord>(CommonBlackboard::LastModeChangeRecord, ModeChangeRecordSettings);
 
 
 		FindDefaultUpdatedComponent();
@@ -1079,9 +1079,7 @@ void UMoverComponent::OnSimulationRollback(const FMoverSyncState* SyncState, con
 {
 	SimBlackboard->Invalidate(EInvalidationReason::Rollback);
 
-	RollbackBlackboard_InternalWrapper->BeginRollback();
-
-	RollbackBlackboard_InternalWrapper->RollBack(NewBaseTimeStep);
+	RollbackBlackboard_InternalWrapper->BeginRollback(NewBaseTimeStep);
 
 	ModeFSM->OnSimulationRollback(SyncState, AuxState, NewBaseTimeStep);
 

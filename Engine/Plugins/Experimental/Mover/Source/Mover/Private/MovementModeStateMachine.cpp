@@ -697,8 +697,6 @@ void UMovementModeStateMachine::AdvanceToNextMode()
 			Modes[PreviousModeName]->Deactivate();
 		}
 
-		Modes[CurrentModeName]->Activate();
-
 		// signal movement mode change event
 		const UMoverComponent* MoverComp = CastChecked<UMoverComponent>(GetOuter());
 
@@ -706,10 +704,13 @@ void UMovementModeStateMachine::AdvanceToNextMode()
 
 		FMovementModeChangeRecord ModeChangeRecord;
 		ModeChangeRecord.ModeName = CurrentModeName;
+		ModeChangeRecord.PrevModeName = PreviousModeName;
 		ModeChangeRecord.Frame = CurrentBaseTimeStep.ServerFrame;
 		ModeChangeRecord.SimTimeMs = CurrentBaseTimeStep.BaseSimTimeMs;
 
 		RollbackBlackboard->TrySet(CommonBlackboard::LastModeChangeRecord, ModeChangeRecord);
+
+		Modes[CurrentModeName]->Activate();
 
 		MoverComp->OnMovementModeChanged.Broadcast(PreviousModeName, NextModeName);
 	}

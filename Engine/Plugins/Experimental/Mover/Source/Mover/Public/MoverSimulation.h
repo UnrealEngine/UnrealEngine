@@ -10,6 +10,7 @@
 
 class UMoverBlackboard;
 struct FMoverSyncState;
+class URollbackBlackboard_InternalWrapper;
 
 /**
 * WIP Base class for a Mover simulation.
@@ -24,11 +25,20 @@ class UMoverSimulation : public UObject
 public:
 	UE_API UMoverSimulation();
 
+	// Warning: the regular blackboard will be fully replaced by the rollback blackboard in the future
 	UFUNCTION(BlueprintPure, Category = Mover)
 	UE_API const UMoverBlackboard* GetBlackboard() const;
 
+	// Warning: the regular blackboard will be fully replaced by the rollback blackboard in the future
 	UFUNCTION(BlueprintPure, Category = Mover)
 	UE_API UMoverBlackboard* GetBlackboard_Mutable();
+
+	UFUNCTION(BlueprintPure, Category = Mover)
+	UE_API const URollbackBlackboard_InternalWrapper* GetRollbackBlackboard() const;
+
+	UFUNCTION(BlueprintPure, Category = Mover)
+	UE_API URollbackBlackboard_InternalWrapper* GetRollbackBlackboard_Mutable();
+
 
 	/**
 	* Attempt to teleport to TargetTransform. The teleport is not guaranteed to happen. This function is meant to be called by an instant movement effect as part of its effect application.
@@ -41,9 +51,17 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	virtual void AttemptTeleport(const FMoverTimeStep& TimeStep, const FTransform& TargetTransform, bool bUseActorRotation, FMoverSyncState& OutputState) {}
 
+
+	// Used during initialization only
+	UE_API void SetRollbackBlackboard(URollbackBlackboard_InternalWrapper* RollbackSimBlackboard);
+
 protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UMoverBlackboard> Blackboard = nullptr;
+
+	UPROPERTY(Transient)
+	TObjectPtr<URollbackBlackboard_InternalWrapper> RollbackBlackboard = nullptr;
+
 };
 
 #undef UE_API
