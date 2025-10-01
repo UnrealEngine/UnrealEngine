@@ -116,6 +116,8 @@ void FCineAssemblyMetadataCustomization::CustomizeChildren(TSharedRef<IPropertyH
 
 	Schema = Cast<UCineAssemblySchema>(CustomizedObjects[0].Get());
 
+	LeadingZeroTypeInterface = MakeShared<FLeadingZeroNumericTypeInterface>();
+
 	if (!PropertyHandle->IsExpanded())
 	{
 		PropertyHandle->SetExpanded(true);
@@ -209,6 +211,7 @@ void FCineAssemblyMetadataCustomization::CustomizeChildren(TSharedRef<IPropertyH
 			[
 				SNew(SNumericEntryBox<int32>)
 					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					.TypeInterface(LeadingZeroTypeInterface)
 					.Value_Lambda([&MetadataDesc]() -> int32
 						{
 							if (const int32* Value = MetadataDesc.DefaultValue.TryGet<int32>())

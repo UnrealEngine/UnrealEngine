@@ -5,6 +5,7 @@
 #include "IPropertyTypeCustomization.h"
 
 #include "CineAssemblySchema.h"
+#include "LeadingZeroNumericTypeInterface.h"
 
 class SWidget;
 
@@ -40,4 +41,7 @@ private:
 
 	/** The array index of the metadata struct being customized */
 	int32 ArrayIndex;
+
+	/** Type interface for a numeric entry box that supports leading zeroes */
+	TSharedPtr<FLeadingZeroNumericTypeInterface> LeadingZeroTypeInterface;
 };

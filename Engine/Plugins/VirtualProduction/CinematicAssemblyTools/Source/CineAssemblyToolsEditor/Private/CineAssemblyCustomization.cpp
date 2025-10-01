@@ -41,6 +41,8 @@ void FCineAssemblyCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBu
 
 	CustomizedCineAssembly = Cast<UCineAssembly>(CustomizedObjects[0]);
 
+	LeadingZeroTypeInterface = MakeShared<FLeadingZeroNumericTypeInterface>();
+
 	CustomizeDefaultCategory(DetailBuilder);
 	CustomizeMetadataCategory(DetailBuilder);
 	CustomizeSubsequenceCategory(DetailBuilder);
@@ -166,6 +168,7 @@ void FCineAssemblyCustomization::CustomizeMetadataCategory(IDetailLayoutBuilder&
 		{
 			ValueWidget = SNew(SNumericEntryBox<int32>)
 				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+				.TypeInterface(LeadingZeroTypeInterface)
 				.Value_Lambda([this, MetadataDesc]()
 					{
 						int32 Value;
@@ -177,7 +180,10 @@ void FCineAssemblyCustomization::CustomizeMetadataCategory(IDetailLayoutBuilder&
 					})
 				.OnValueChanged_Lambda([this, MetadataDesc](int32 InValue)
 					{
-						CustomizedCineAssembly->SetMetadataAsInteger(MetadataDesc.Key, InValue);
+						// In order to preserve the desired number of leading zeroes, the integer value is converted to a string using the type interface
+						// and then stored in the assembly as string metadata.
+						const FString ValueString = LeadingZeroTypeInterface->ToString(InValue);
+						CustomizedCineAssembly->SetMetadataAsString(MetadataDesc.Key, ValueString);
 					});
 		}
 		else if (MetadataDesc.Type == ECineAssemblyMetadataType::Float)
