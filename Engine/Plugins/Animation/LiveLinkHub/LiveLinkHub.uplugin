@@ -24,6 +24,10 @@
 		{
 			"Name": "NamingTokens",
 			"Enabled": true
+		},
+		{
+			"Name": "UdpMessaging",
+			"Enabled": true
 		}
 	],
 	"Modules": [
