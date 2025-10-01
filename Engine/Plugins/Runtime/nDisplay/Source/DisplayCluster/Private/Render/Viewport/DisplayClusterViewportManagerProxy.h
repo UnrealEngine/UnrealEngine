@@ -169,4 +169,10 @@ private:
 
 	// nDisplay VE object. Used to remove related objects in order.
 	TSharedPtr<class FDisplayClusterViewportManagerViewExtension, ESPMode::ThreadSafe> ViewportManagerViewExtension;
+
+private:
+	// True if the "Backbuffer does not support stereo" error has already been logged.
+	// Used to ensure the error is only written to the log once.
+	mutable uint8 bHasLoggedBackbufferStereoUnsupported : 1 = 0;
+
 };

@@ -27,6 +27,8 @@
 #include "Render/Viewport/Postprocess/DisplayClusterViewportPostProcessManager.h"
 #include "Render/Viewport/Containers/DisplayClusterViewportProxyData.h"
 
+#include "Misc/DisplayClusterLog.h"
+
 #include "Render/Viewport/DisplayClusterViewportStrings.h"
 #include "RHIContext.h"
 
@@ -594,6 +596,12 @@ bool FDisplayClusterViewportManagerProxy::ImplResolveFrameTargetToBackBuffer_Ren
 		const bool bStereoTexture = DestTexture->Desc.Dimension == ETextureDimension::Texture2DArray && DestTexture->Desc.ArraySize > 1;
 		if (!bStereoTexture)
 		{
+			if (!bHasLoggedBackbufferStereoUnsupported)
+			{
+				UE_LOG(LogDisplayClusterRender, Error, TEXT("Backbuffer does not support stereo rendering."));
+				bHasLoggedBackbufferStereoUnsupported = 1;
+			}
+
 			return false;
 		}
 	}
