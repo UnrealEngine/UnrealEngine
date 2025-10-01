@@ -50,7 +50,8 @@ protected:
 
 private:
 	TObjectPtr<UProceduralVegetation> ProceduralVegetationBeingEdited = nullptr;
-
+	UPCGNode* CurrentSelectedNode = nullptr;
+	
 	TArray<TSharedRef<SPVEditorViewport>> ViewportWidgets;
 	
 	FDateTime SessionStartTime;

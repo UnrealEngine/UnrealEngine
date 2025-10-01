@@ -8,6 +8,7 @@
 #include "ProceduralVegetation.h"
 #include "PVEditorCommands.h"
 #include "PVEditorSchema.h"
+#include "PVEditorSettings.h"
 #include "SPVEditorViewport.h"
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
@@ -291,7 +292,7 @@ void FPVEditor::OnSelectedNodesChanged(const TSet<UObject*>& InNewSelection)
 {
 	FPCGEditor::OnSelectedNodesChanged(InNewSelection);
 
-	const UPCGNode* PCGNode = nullptr;
+	UPCGNode* SelectedNode = nullptr;
 	
 	if (!InNewSelection.IsEmpty())
 	{
@@ -299,11 +300,11 @@ void FPVEditor::OnSelectedNodesChanged(const TSet<UObject*>& InNewSelection)
 
 		if (Node && Node->GetPCGNode())
 		{
-			PCGNode = Node->GetPCGNode();
+			SelectedNode = Node->GetPCGNode();
 
-			UpdateCollectionSpreadSheet(PCGNode);
+			UpdateCollectionSpreadSheet(SelectedNode);
 
-			if (UPVBaseSettings* Settings = Cast<UPVBaseSettings>(PCGNode->GetSettings()))
+			if (UPVBaseSettings* Settings = Cast<UPVBaseSettings>(SelectedNode->GetSettings()))
 			{
 				Settings->bAutoFocusViewport = bFocusViewportOnSelection;
 				bFocusViewportOnSelection = false;
@@ -317,6 +318,8 @@ void FPVEditor::OnSelectedNodesChanged(const TSet<UObject*>& InNewSelection)
 			SetNodeInspected(Node, true);
 		}
 	}
+
+	CurrentSelectedNode = SelectedNode;
 }
 
 void FPVEditor::OnExport_Clicked()
@@ -331,7 +334,8 @@ FReply FPVEditor::ExportInternal()
 	TSharedPtr<SPVExportSelectionDialog> ExportSelectionWidget =
 		SNew(SPVExportSelectionDialog)
 		.Title(LOCTEXT("Export Selection", "Choose outputs to export"))
-		.Graph(ProceduralVegetationGraph);
+		.Graph(ProceduralVegetationGraph)
+		.SelectedNode(CurrentSelectedNode);
 
 	if (ExportSelectionWidget->ShowModal() != EAppReturnType::Ok)
 	{
@@ -522,10 +526,27 @@ FReply FPVEditor::ExportInternal()
 		return true;
 	};
 
-	const TArray<UPCGNode*> NodesToExport = ProceduralVegetationGraph->GetNodes().FilterByPredicate([](UPCGNode* InNode)->bool {
+	TArray<UPCGNode*> NodesToExport;
+
+	const UPVEditorSettings* EditorSettings = GetDefault<UPVEditorSettings>();
+
+	if (EditorSettings->bExportType == 0)
+	{
+		if (CurrentSelectedNode != nullptr)
+		{
+			if (const UPVOutputSettings* OutputSettings = Cast<UPVOutputSettings>(CurrentSelectedNode->GetSettings()))
+			{
+				NodesToExport.Add(CurrentSelectedNode);
+			}
+		}
+	}
+	else
+	{
+		NodesToExport = ProceduralVegetationGraph->GetNodes().FilterByPredicate([](UPCGNode* InNode)->bool {
 			const UPVOutputSettings* OutputSettings = Cast<const UPVOutputSettings>(InNode->GetSettings());
 			return OutputSettings && OutputSettings->ExportSettings.bShouldExport;
 		});
+	}
 
 	if (!ValidateExportSettings(NodesToExport, ErrorMessages))
 	{
