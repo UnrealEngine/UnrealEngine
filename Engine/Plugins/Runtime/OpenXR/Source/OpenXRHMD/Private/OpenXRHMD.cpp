@@ -1527,7 +1527,7 @@ void FOpenXRHMD::PostRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FS
 
 				FrameSynthesisLayerInfo.type = XR_TYPE_FRAME_SYNTHESIS_INFO_EXT;
 				FrameSynthesisLayerInfo.next = nullptr;
-				FrameSynthesisLayerInfo.layerFlags = 0;
+				FrameSynthesisLayerInfo.layerFlags = XR_FRAME_SYNTHESIS_INFO_REQUEST_RELAXED_FRAME_INTERVAL_BIT_EXT;
 				FrameSynthesisLayerInfo.motionVectorSubImage = MotionVectorImage;
 				FrameSynthesisLayerInfo.motionVectorScale = { 1.0f, 1.0f, 1.0f, 0.0f };
 				FrameSynthesisLayerInfo.motionVectorOffset = {};
