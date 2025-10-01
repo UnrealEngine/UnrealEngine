@@ -92,7 +92,7 @@ bool URCSetAssetByPathBehaviorNew::CanHaveActionForField(const TSharedPtr<FRemot
 		return false;
 	}
 
-	FProperty* Property = PropertyPath->GetPropertyInfo(0).Property.Get();
+	FProperty* Property = PropertyPath->GetPropertyInfo(PropertyPath->GetNumProperties() - 1).Property.Get();
 
 	if (!Property)
 	{

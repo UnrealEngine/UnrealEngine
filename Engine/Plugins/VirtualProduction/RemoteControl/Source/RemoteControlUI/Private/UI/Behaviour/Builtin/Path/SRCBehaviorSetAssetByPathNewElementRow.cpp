@@ -180,16 +180,20 @@ const FSlateBrush* SRCBehaviorSetAssetByPathNewElementRow::GetValidityImage() co
 	{
 		switch (ElementItem->Validity)
 		{
-			case ERCPathBehaviorElementValidty::Valid:
+			case ERCPathBehaviorElementValidty::ValidPath:
+			case ERCPathBehaviorElementValidty::ValidAsset:
 				return FAppStyle::Get().GetBrush(ValidImage);
 
-			case ERCPathBehaviorElementValidty::Invalid:
-				return FAppStyle::Get().GetBrush(WarningImage);
+			case ERCPathBehaviorElementValidty::InvalidPath:
+			case ERCPathBehaviorElementValidty::InvalidAsset:
+			case ERCPathBehaviorElementValidty::InvalidController:
+				return FAppStyle::Get().GetBrush(ErrorImage);
 
 			case ERCPathBehaviorElementValidty::Unknown:
 				return FAppStyle::Get().GetBrush(NoImage);
 
 			case ERCPathBehaviorElementValidty::Unchecked:
+			case ERCPathBehaviorElementValidty::EmptyControllerValue:
 				return FAppStyle::Get().GetBrush(WarningImage);
 		}
 	}
@@ -206,14 +210,26 @@ FText SRCBehaviorSetAssetByPathNewElementRow::GetValidityToolTip() const
 
 	switch (ElementItem->Validity)
 	{
-		case ERCPathBehaviorElementValidty::Valid:
-			return LOCTEXT("ValidPathElement", "Points to a valid folder/asset.");
+		case ERCPathBehaviorElementValidty::ValidPath:
+			return LOCTEXT("ValidPathElement", "Points to a valid folder.");
 
-		case ERCPathBehaviorElementValidty::Invalid:
-			return LOCTEXT("InvalidPathElement", "Does not point to a valid folder/asset!");
+		case ERCPathBehaviorElementValidty::ValidAsset:
+			return LOCTEXT("ValidAssetElement", "Points to a valid asset.");
+
+		case ERCPathBehaviorElementValidty::InvalidPath:
+			return LOCTEXT("InvalidPathElement", "Does not point to a valid folder!");
+
+		case ERCPathBehaviorElementValidty::InvalidAsset:
+			return LOCTEXT("InvalidAssetElement", "Does not point to a valid asset!");
+
+		case ERCPathBehaviorElementValidty::InvalidController:
+			return LOCTEXT("InvalidControllerElement", "Invalid controller!");
+
+		case ERCPathBehaviorElementValidty::EmptyControllerValue:
+			return LOCTEXT("EmptyControllerValueElement", "Empty controller value!");
 
 		default:
-			return LOCTEXT("UnknownPathElement", "Unable to determine status.");
+			return LOCTEXT("UnknownPathElement", "Unknown.");
 	}
 }
 

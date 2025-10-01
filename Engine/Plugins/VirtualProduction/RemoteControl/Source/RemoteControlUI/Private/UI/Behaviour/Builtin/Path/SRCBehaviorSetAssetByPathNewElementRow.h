@@ -15,8 +15,12 @@ using RCBehaviorSetAssetByPathNewElementListItem = TSharedPtr<FRCPathBehaviorEle
 
 enum ERCPathBehaviorElementValidty
 {
-	Valid,
-	Invalid,
+	ValidPath,
+	ValidAsset,
+	InvalidPath,
+	InvalidAsset,
+	InvalidController,
+	EmptyControllerValue,
 	Unknown,
 	Unchecked
 };
