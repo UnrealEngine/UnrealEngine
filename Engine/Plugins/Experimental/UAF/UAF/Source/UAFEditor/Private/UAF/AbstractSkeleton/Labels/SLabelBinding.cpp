@@ -329,7 +329,6 @@ namespace UE::UAF::Labels
 										.FillColorAndOpacity(NumUnbound == 0 ? FAppStyle::Get().GetSlateColor("Colors.AccentGreen") : FAppStyle::Get().GetSlateColor("Colors.AccentBlue"))
 										.FillImage(FAppStyle::Get().GetBrush("WhiteBrush"))
 										.Percent(static_cast<float>(NumBound) / LabelBindings.Num())
-										.RefreshRate(0)
 								]
 						]
 						+ SHorizontalBox::Slot()

@@ -6,10 +6,40 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SProgressBar)
 
 
+SLATE_IMPLEMENT_WIDGET(SProgressBar)
+void SProgressBar::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
+{
+	struct FInvalidation
+	{
+		static void UpdateMarquee(SWidget& OwningWidget)
+		{
+			static_cast<SProgressBar&>(OwningWidget).bNeedsMarqueeTimerUpdate = true;
+		}
+	};
+	
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, Percent, EInvalidateWidgetReason::Paint)
+		.OnValueChanged(FSlateAttributeDescriptor::FAttributeValueChangedDelegate::CreateStatic(FInvalidation::UpdateMarquee));
+	
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, FillColorAndOpacity, EInvalidateWidgetReason::Paint);
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, BorderPadding, EInvalidateWidgetReason::Layout);
+}
+
+SProgressBar::SProgressBar()
+	: Percent(*this, TOptional<float>())
+	, FillColorAndOpacity(*this, FLinearColor::White)
+	, BorderPadding(*this, FVector2D(0,0))
+{
+}
+
+SProgressBar::~SProgressBar()
+{
+}
+
 void SProgressBar::Construct( const FArguments& InArgs )
 {
 	check(InArgs._Style);
 
+	bNeedsMarqueeTimerUpdate = true;
 	MarqueeOffset = 0.0f;
 
 	Style = InArgs._Style;
@@ -22,12 +52,9 @@ void SProgressBar::Construct( const FArguments& InArgs )
 	FillImage = InArgs._FillImage;
 	MarqueeImage = InArgs._MarqueeImage;
 	
-	FillColorAndOpacity = InArgs._FillColorAndOpacity;
-	BorderPadding = InArgs._BorderPadding;
+	FillColorAndOpacity.Assign(*this, InArgs._FillColorAndOpacity);
+	BorderPadding.Assign(*this, InArgs._BorderPadding);
 
-	CurrentTickRate = 0.0f;
-	MinimumTickRate = InArgs._RefreshRate;
-	
 	SetCanTick(false);
 
 	UpdateMarqueeActiveTimer();
@@ -35,12 +62,7 @@ void SProgressBar::Construct( const FArguments& InArgs )
 
 void SProgressBar::SetPercent(TAttribute< TOptional<float> > InPercent)
 {
-	if ( !Percent.IdenticalTo(InPercent) )
-	{
-		Percent = InPercent;
-		UpdateMarqueeActiveTimer();
-		Invalidate(EInvalidateWidget::LayoutAndVolatility);
-	}
+	Percent.Assign(*this, MoveTemp(InPercent));
 }
 
 void SProgressBar::SetStyle(const FProgressBarStyle* InStyle)
@@ -79,20 +101,12 @@ void SProgressBar::SetBarFillStyle(EProgressBarFillStyle::Type InBarFillStyle)
 
 void SProgressBar::SetFillColorAndOpacity(TAttribute< FSlateColor > InFillColorAndOpacity)
 {
-	if(!FillColorAndOpacity.IdenticalTo(InFillColorAndOpacity))
-	{
-		FillColorAndOpacity = InFillColorAndOpacity;
-		Invalidate(EInvalidateWidget::Paint);
-	}
+	FillColorAndOpacity.Assign(*this, MoveTemp(InFillColorAndOpacity));
 }
 
 void SProgressBar::SetBorderPadding(TAttribute< FVector2D > InBorderPadding)
 {
-	if(!BorderPadding.IdenticalTo(InBorderPadding))
-	{
-		BorderPadding = InBorderPadding;
-		Invalidate(EInvalidateWidget::Layout);
-	}
+	BorderPadding.Assign(*this, MoveTemp(InBorderPadding));
 }
 
 void SProgressBar::SetBackgroundImage(const FSlateBrush* InBackgroundImage)
@@ -160,6 +174,11 @@ bool PushTransformedClip(FSlateWindowElementList& OutDrawElements, const FGeomet
 
 int32 SProgressBar::OnPaint( const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const
 {
+	if (bNeedsMarqueeTimerUpdate)
+	{
+		const_cast<SProgressBar*>(this)->UpdateMarqueeActiveTimer();
+	}
+
 	// Used to track the layer ID we will return.
 	int32 RetLayerId = LayerId;
 
@@ -501,54 +520,27 @@ FVector2D SProgressBar::ComputeDesiredSize( float ) const
 	return FVector2D(GetMarqueeImage()->ImageSize);
 }
 
-bool SProgressBar::ComputeVolatility() const
-{
-	return SLeafWidget::ComputeVolatility() || Percent.IsBound() || FillColorAndOpacity.IsBound() || BorderPadding.IsBound();
-}
-
-void SProgressBar::SetActiveTimerTickRate(float TickRate)
-{
-	if (CurrentTickRate != TickRate || !ActiveTimerHandle.IsValid())
-	{
-		CurrentTickRate = TickRate;
-
-		TSharedPtr<FActiveTimerHandle> SharedActiveTimerHandle = ActiveTimerHandle.Pin();
-		if (SharedActiveTimerHandle.IsValid())
-		{
-			UnRegisterActiveTimer(SharedActiveTimerHandle.ToSharedRef());
-		}
-
-		UpdateMarqueeActiveTimer();
-	}
-}
-
 void SProgressBar::UpdateMarqueeActiveTimer()
 {
-	if (ActiveTimerHandle.IsValid())
+	if (!Percent.Get().IsSet() || Style->EnableFillAnimation)
+	{
+		// If percent is not set or fill animation is enabled then set the timer
+		if (!ActiveTimerHandle.IsValid())
+		{
+			// If we already had a handle, there is no need to register a new one.
+			ActiveTimerHandle = RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &SProgressBar::ActiveTick));
+		}
+	}
+	else if (ActiveTimerHandle.IsValid())
 	{
 		UnRegisterActiveTimer(ActiveTimerHandle.Pin().ToSharedRef());
 	}
-
-	if ((!Percent.IsBound() && !Percent.Get().IsSet()) || Style->EnableFillAnimation)
-	{
-		// If percent is not bound or set then its marquee. Set the timer
-		ActiveTimerHandle = RegisterActiveTimer(CurrentTickRate, FWidgetActiveTimerDelegate::CreateSP(this, &SProgressBar::ActiveTick));
-	}
+	bNeedsMarqueeTimerUpdate = false;
 }
 
 EActiveTimerReturnType SProgressBar::ActiveTick(double InCurrentTime, float InDeltaTime)
 {
 	MarqueeOffset = (float)(InCurrentTime - FMath::FloorToDouble(InCurrentTime));
-	
-	TOptional<float> PercentFraction = Percent.Get();
-	if (PercentFraction.IsSet() && !Style->EnableFillAnimation)
-	{
-		SetActiveTimerTickRate(MinimumTickRate);
-	}
-	else
-	{
-		SetActiveTimerTickRate(0.0f);
-	}
 
 	Invalidate(EInvalidateWidget::Paint);
 
