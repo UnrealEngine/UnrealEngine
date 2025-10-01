@@ -36,6 +36,9 @@ public:
 	virtual void Cancel(UInteractiveTool* OwningTool);
 	virtual void Shutdown();
 
+	// By default, when a tool is active, we can only select the Edit Actor in the Outliner.
+	virtual bool IsSelectionAllowed(AActor* InActor, bool bInSelection) const;
+
 	/** Initializes or finds the working data associated with the data instance identifier.
 	 * If NAME_None, the ToolTag is used as identifier. */
 	void InitializeWorkingData(FName DataInstanceIdentifier = NAME_None);
