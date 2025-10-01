@@ -802,7 +802,7 @@ void FVulkanDiagnosticBuffer::WriteMarkerIn(FVulkanCommandBuffer& CommandBuffer,
 #if NV_AFTERMATH
 	if (Device.GetOptionalExtensions().HasNVDiagnosticCheckpoints)
 	{
-		VulkanDynamicAPI::vkCmdSetCheckpointNV(CommandBufferHandle, Breadcrumb);
+		VulkanDynamicAPI::vkCmdSetCheckpointNV(CommandBufferHandle, Breadcrumb ? Breadcrumb : FRHIBreadcrumbNode::Sentinel);
 	}
 #endif // NV_AFTERMATH
 }
