@@ -2152,6 +2152,12 @@ namespace UnrealBuildTool
 			}
 			Folder.SubFolders.AddRange(SubFoldersToAdd);
 
+			// Sort subfolders to be deterministic
+			Folder.SubFolders.Sort(static (a, b) => a.FolderName.CompareTo(b.FolderName));
+
+			// Sort child projects as well while we're at it... to make .sln deterministic
+			Folder.ChildProjects.Sort(static (a, b) => a.ProjectFilePath.CompareTo(b.ProjectFilePath));
+
 			// After everything has been collapsed, do a bit of data validation
 			Validate(Folder, ParentPrimaryProjectFolderPath);
 		}
@@ -3603,6 +3609,7 @@ namespace UnrealBuildTool
 				lock (GeneratedProjectFiles)
 				{
 					GeneratedProjectFiles.Add(f);
+					AllProjectFilesModified = true;
 				}
 			}
 
@@ -3625,10 +3632,21 @@ namespace UnrealBuildTool
 		{
 			get
 			{
-				List<ProjectFile> CombinedList = new List<ProjectFile>();
-				CombinedList.AddRange(GeneratedProjectFiles);
-				CombinedList.AddRange(OtherProjectFiles);
-				return CombinedList;
+				//lock (GeneratedProjectFiles)
+				{
+					//lock (OtherProjectFiles)
+					{
+						if (AllProjectFilesModified)
+						{
+							AllProjectFilesCached.Clear();
+							AllProjectFilesCached.AddRange(GeneratedProjectFiles);
+							AllProjectFilesCached.AddRange(OtherProjectFiles);
+							AllProjectFilesCached.Sort(static (a, b) => a.ProjectFilePath.CompareTo(b.ProjectFilePath));
+							AllProjectFilesModified = false;
+						}
+						return AllProjectFilesCached;
+					}
+				}
 			}
 		}
 
@@ -3929,6 +3947,7 @@ namespace UnrealBuildTool
 			lock (OtherProjectFiles)
 			{
 				OtherProjectFiles.Add(InProject);
+				AllProjectFilesModified = true;
 			}
 		}
 
@@ -3990,6 +4009,9 @@ namespace UnrealBuildTool
 
 		/// List of top-level folders in the primary project file
 		protected PrimaryProjectFolder RootFolder;
+
+		private bool AllProjectFilesModified = true;
+		private readonly List<ProjectFile> AllProjectFilesCached = [];
 	}
 
 	/// <summary>

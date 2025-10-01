@@ -778,7 +778,6 @@ namespace UnrealBuildTool
 				}
 
 				// Project files
-				//List<MSBuildProjectFile> AllProjectFilesSorted = AllProjectFiles.OrderBy((ProjFile) => ProjFile.ProjectFilePath.GetFileNameWithoutExtension()).Cast<MSBuildProjectFile>().ToList();
 				foreach (MSBuildProjectFile CurProject in AllProjectFiles)
 				{
 					// Visual Studio uses different GUID types depending on the project type
@@ -924,8 +923,7 @@ namespace UnrealBuildTool
 						// filter)'s GUID, and Guid2 is the solution filter directory to parent the child project (or solution
 						// filter) to.  This sets up the hierarchical solution explorer tree for all solution folders and projects.
 
-						System.Action<StringBuilder /* VCSolutionFileContent */, List<PrimaryProjectFolder> /* Folders */ >? FolderProcessorFunction = null;
-						FolderProcessorFunction = (LocalVCSolutionFileContent, LocalPrimaryProjectFolders) =>
+						void FolderProcessorFunction(StringBuilder LocalVCSolutionFileContent, List<PrimaryProjectFolder> LocalPrimaryProjectFolders)
 							{
 								foreach (PrimaryProjectFolder CurFolder in LocalPrimaryProjectFolders)
 								{
@@ -951,7 +949,7 @@ namespace UnrealBuildTool
 									}
 
 									// Recurse into subfolders
-									FolderProcessorFunction!(LocalVCSolutionFileContent, CurFolder.SubFolders);
+									FolderProcessorFunction(LocalVCSolutionFileContent, CurFolder.SubFolders);
 								}
 							};
 						FolderProcessorFunction(VCSolutionFileContent, RootFolder.SubFolders);
@@ -1058,12 +1056,6 @@ namespace UnrealBuildTool
 							{
 								if (!CurProject.IsStubProject)
 								{
-									if (CurProject.ProjectTargets.Count == 0)
-									{
-										throw new BuildException("Expecting project '" + CurProject.ProjectFilePath +
-																 "' to have at least one ProjectTarget associated with it!");
-									}
-
 									// Figure out the set of valid target configuration names
 									foreach (ProjectTarget ProjectTarget in CurProject.ProjectTargets.OfType<ProjectTarget>())
 									{
