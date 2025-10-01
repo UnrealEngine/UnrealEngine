@@ -8,6 +8,7 @@ class FMenuBuilder;
 class UChaosClothComponent;
 class FPrimitiveDrawInterface;
 class FCanvas;
+class FEditorViewportClient;
 class FSceneView;
 class STextComboBox;
 class FDataflowSimulationViewportClient;
@@ -94,7 +95,7 @@ private:
 	};
 
 
-	void ExtendViewportShowMenu(FMenuBuilder& MenuBuilder, const TFunction<UChaosClothComponent*()>& GetClothComponentFunc);
+	void ExtendViewportShowMenu(FMenuBuilder& MenuBuilder, FEditorViewportClient& ViewportClient, const TFunction<UChaosClothComponent*()>& GetClothComponentFunc);
 
 	/** Return whether or not - given the current enabled options - the simulation should be disabled. */
 	bool ShouldDisableSimulation() const;
