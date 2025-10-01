@@ -172,6 +172,9 @@ public:
 	/** Remove any bones that are not used by any skeletal meshes */
 	virtual void RemoveUnusedBones() = 0;
 
+	/** Returns a list of all bones that are not used by any skeletal meshes */
+	virtual void FindUnusedBones(TArray<FName>& OutUnusedBones, bool bSilent = false) = 0;
+
 	/** Create RefLocalPoses from InSkeletalMesh */
 	virtual void UpdateSkeletonReferencePose(class USkeletalMesh* InSkeletalMesh) = 0;
 
