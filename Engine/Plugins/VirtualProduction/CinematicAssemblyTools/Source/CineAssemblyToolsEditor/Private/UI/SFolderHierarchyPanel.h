@@ -31,6 +31,9 @@ struct FTemplateFolderTreeItem
 	/** The path of this template folder */
 	FContentBrowserItemPath Path;
 
+	/** Friendly name that should appear in the tree view. If empty, the path leaf will be displayed */
+	FString FriendlyName;
+
 	/** The parent of this item in the tree */
 	TSharedPtr<FTemplateFolderTreeItem> Parent;
 
@@ -42,6 +45,9 @@ struct FTemplateFolderTreeItem
 
 	/** The text widget that display this item's name and supports renaming */
 	TSharedPtr<SInlineEditableTextBlock> NameWidget;
+
+	/** If true, this item cannot be renamed or deleted */
+	bool bIsReadOnly = false;
 };
 
 /**
@@ -77,6 +83,9 @@ private:
 	/** Handles key presses on the tree view */
 	FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
 
+	/** Handles double clicks on the tree view to rename the item */
+	void OnTreeViewDoubleClick(TSharedPtr<FTemplateFolderTreeItem> TreeItem);
+
 	/** Builds the template folder list items (displayed in the tree view) using the current active production's folder template */
 	void BuildTreeFromProductionTemplate();
 
@@ -105,6 +114,7 @@ private:
 	void DeleteTemplateFolder(TSharedPtr<FTemplateFolderTreeItem> SelectedTreeItem);
 
 	/** Returns the template folder tree item whose path matches the input path */
+	TSharedPtr<FTemplateFolderTreeItem> FindItemAtPath(const FString& Path);
 	TSharedPtr<FTemplateFolderTreeItem> FindItemAtPathRecursive(TSharedPtr<FTemplateFolderTreeItem> TreeItem, const FString& Path);
 
 	/** Walks the template folder tree and creates all folders marked as MissingCreate */
@@ -135,17 +145,17 @@ private:
 	bool DoesPathExist(const FString& Path) const;
 
 private:
-	/* Root path of the template folder tree */
-	static FName RootPath;
-
 	/** The source template folder items for the tree view */
 	TArray<TSharedPtr<FTemplateFolderTreeItem>> FolderItemsSource;
 
 	/** The tree view of template folders for the current active production */
 	TSharedPtr<STreeView<TSharedPtr<FTemplateFolderTreeItem>>> TreeView;
 
-	/** Convenient alias for the root item (first item) in the tree view */
-	TSharedPtr<FTemplateFolderTreeItem> RootItem;
+	/** Convenient alias for the Project Content root item in the tree view */
+	TSharedPtr<FTemplateFolderTreeItem> ContentRootItem;
+
+	/** Convenient alias for the Project Plugin root item in the tree view */
+	TSharedPtr<FTemplateFolderTreeItem> PluginRootItem;
 
 	/** The cached state of the template, used to reset user changes */
 	TArray<FFolderTemplate> CachedInitialState;
