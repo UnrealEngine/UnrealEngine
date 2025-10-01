@@ -238,6 +238,11 @@ struct FPoseSearchBlueprintResult
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Experimental|Interaction", meta = (Experimental))
 	FName Role = UE::PoseSearch::DefaultRole;
 
+	// assigned role index to this character. If this result is from a motion matched interaction, every interacting Actors will be assigned a different Role index.
+	// It can be used to find this actor properies from ActorRootTransforms, ActorRootBoneTransforms, and AnimContexts
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Experimental|Interaction", meta = (Experimental))
+	int32 RoleIndex = INDEX_NONE;
+
 	// cached actors root transforms for all the roles in SelectedAnim (as UMultiAnimAsset). For all the optional missing roles (where the associated AnimContexts[i] is null), the ActorRootTransform will be identity
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category="Experimental|Interaction", meta = (Experimental))
 	TArray<FTransform> ActorRootTransforms;
