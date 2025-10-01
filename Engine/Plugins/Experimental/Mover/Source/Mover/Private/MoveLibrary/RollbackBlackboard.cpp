@@ -95,6 +95,7 @@ void URollbackBlackboard::BeginSimulationFrame(const FMoverTimeStep& PendingTime
 	check(!bIsSimulationInProgress && !bIsRollbackInProgress);
 	InProgressSimFrameThreadId = FPlatformTLS::GetCurrentThreadId();
 	bIsSimulationInProgress = true;
+	bIsResimulating = PendingTimeStep.bIsResimulating;
 
 	InProgressSimTimeStamp.TimeMs = PendingTimeStep.BaseSimTimeMs;
 	InProgressSimTimeStamp.Frame = PendingTimeStep.ServerFrame;
@@ -103,7 +104,7 @@ void URollbackBlackboard::BeginSimulationFrame(const FMoverTimeStep& PendingTime
 void URollbackBlackboard::EndSimulationFrame()
 {
 	check(bIsSimulationInProgress && (InProgressSimFrameThreadId == FPlatformTLS::GetCurrentThreadId()));
-	bIsSimulationInProgress = false;
+	bIsSimulationInProgress = bIsResimulating = false;
 
 	// TODO: need some kind of lock so we wait on any in-progress operations before advancing the CurrentSimTimeStamp
 	CurrentSimTimeStamp = InProgressSimTimeStamp;
@@ -118,17 +119,17 @@ void URollbackBlackboard::EndSimulationFrame()
 }
 
 
-void URollbackBlackboard::BeginRollback()
+void URollbackBlackboard::BeginRollback(const FMoverTimeStep& NewBaseTimeStep)
 {
 	check(!bIsSimulationInProgress && !bIsRollbackInProgress);
 	InRollbackThreadId = FPlatformTLS::GetCurrentThreadId();
 	bIsRollbackInProgress = true;
-}
 
-void URollbackBlackboard::RollBack(const FMoverTimeStep& NewBaseTimeStep)
-{
-	check(!bIsSimulationInProgress && bIsRollbackInProgress);
-	
+	UE_LOG(LogMover, Verbose, TEXT("Blackboard begin rollback. From Sim F %i / T %.3f -> F %i / T %.3f"), 
+		CurrentSimTimeStamp.Frame, CurrentSimTimeStamp.TimeMs, NewBaseTimeStep.ServerFrame, NewBaseTimeStep.BaseSimTimeMs);
+
+	// TODO: Need locking mechanism
+
 	const EntryTimeStamp NewBaseTimeStamp((double)NewBaseTimeStep.BaseSimTimeMs, NewBaseTimeStep.ServerFrame);
 
 	for (const TPair<FName, TUniquePtr<BlackboardEntryBase>>& KVP : EntryMap)

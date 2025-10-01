@@ -23,6 +23,7 @@
 #include "MoveLibrary/FloorQueryUtils.h"
 #include "MoveLibrary/MovementMixer.h"
 #include "MoveLibrary/MoverBlackboard.h"
+#include "MoveLibrary/RollbackBlackboard.h"
 #include "MoveLibrary/WaterMovementUtils.h"
 #include "MovementModeStateMachine.h"
 #include "MoverSimulationTypes.h"
@@ -227,9 +228,13 @@ void UChaosMoverSimulation::SimulationTick(const FMoverTimeStep& TimeStep, const
 
 	if (bInitialized)
 	{
+		RollbackBlackboard->BeginSimulationFrame(TimeStep);
+
 		OnPreSimulationTick(TimeStep, InputData);
 		OnSimulationTick(TimeStep, InputData, OutputData);
 		OnPostSimulationTick(TimeStep, OutputData);
+
+		RollbackBlackboard->EndSimulationFrame();
 	}
 }
 
@@ -383,6 +388,7 @@ void UChaosMoverSimulation::OnSimulationRollback(const FMoverTimeStep& NewTimeSt
 {
 	// Rollback blackboard on the first frame of resimulation
 	Blackboard->Invalidate(EInvalidationReason::Rollback);
+	RollbackBlackboard->BeginRollback(NewTimeStep);
 
 	// Remove any events that have been stored for this simulation tick
 	Events.Empty();
@@ -394,6 +400,8 @@ void UChaosMoverSimulation::OnSimulationRollback(const FMoverTimeStep& NewTimeSt
 	}
 
 	StateMachine.OnSimulationRollback(NewTimeStep, PrevSyncState, CurrentSyncState);
+	
+	RollbackBlackboard->EndRollback();
 }
 
 void UChaosMoverSimulation::OnPreSimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData)

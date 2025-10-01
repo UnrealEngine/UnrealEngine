@@ -387,8 +387,7 @@ private:
 	void BeginSimulationFrame(const FMoverTimeStep& PendingTimeStep);
 	void EndSimulationFrame();
 
-	void BeginRollback();
-	void RollBack(const FMoverTimeStep& NewBaseTimeStep);	// NewBaseTimeStep represents the current time and the PENDING frame that's next to be resimulated
+	void BeginRollback(const FMoverTimeStep& NewBaseTimeStep);	// NewBaseTimeStep represents the current time and the PENDING frame that's next to be resimulated
 	void EndRollback();
 
 
@@ -398,6 +397,7 @@ private:
 
 
 	bool bIsSimulationInProgress = false;
+	bool bIsResimulating = false;
 	uint32 InProgressSimFrameThreadId;
 
 	bool bIsRollbackInProgress = false;
@@ -457,27 +457,22 @@ public:
 	}
 
 
-	void BeginSimulationFrame(const FMoverTimeStep& PendingTimeStep)
+	UE_API void BeginSimulationFrame(const FMoverTimeStep& PendingTimeStep)
 	{
 		Blackboard->BeginSimulationFrame(PendingTimeStep);
 	}
 
-	void EndSimulationFrame()
+	UE_API void EndSimulationFrame()
 	{
 		Blackboard->EndSimulationFrame();
 	}
 
-	void BeginRollback()
+	UE_API void BeginRollback(const FMoverTimeStep& NewBaseTimeStep)
 	{
-		Blackboard->BeginRollback();
+		Blackboard->BeginRollback(NewBaseTimeStep);
 	}
 
-	void RollBack(const FMoverTimeStep& NewBaseTimeStep)
-	{
-		Blackboard->RollBack(NewBaseTimeStep);
-	}
-
-	void EndRollback()
+	UE_API void EndRollback()
 	{
 		Blackboard->EndRollback();
 	}

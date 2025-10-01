@@ -374,6 +374,7 @@ struct FMoverDataPersistence
 struct FMovementModeChangeRecord
 {
 	FName ModeName;
+	FName PrevModeName;
 	uint32 Frame;
 	double SimTimeMs;
 };
