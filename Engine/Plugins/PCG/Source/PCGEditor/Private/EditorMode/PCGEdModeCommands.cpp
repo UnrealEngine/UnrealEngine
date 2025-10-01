@@ -66,7 +66,8 @@ FPCGEditorModeToolCommands::FPCGEditorModeToolCommands()
   * @param CommandInfoSP The shared pointer for the FUICommandInfo
  * @param Name The name of the tool
  * @param Label The user-forward label for the tool
- * @param ToolTip The tooltip for the tool
+ * @param ToolTip The tooltip for the tool: Format can include {ToolTag}.
+ * @param ToolTag The tag for the tool: can be used in the tooltip.
  * @param IconStyleName The style name for the icon to be used for the button
  */
 #define PCG_TOOL_COMMAND_INFO(CommandInfoSP, Name, Label, ToolTip, ToolTag, IconStyleName)\
