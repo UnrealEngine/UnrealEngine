@@ -41,7 +41,7 @@ FPVDataVisualization::FPVDataVisualization()
 
 void FPVDataVisualization::RegisterVisualizations()
 {
-	RenderMap.Add(EPVRenderType::Skeleton, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::SkeletonRenderer));
+	RenderMap.Add(EPVRenderType::PointData, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::SkeletonRenderer));
 	RenderMap.Add(EPVRenderType::Mesh, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::MeshRenderer));
 	RenderMap.Add(EPVRenderType::Foliage, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::FoliageRenderer));
 	RenderMap.Add(EPVRenderType::Bones, FPVRenderCallback::CreateRaw(this, &FPVDataVisualization::BonesRenderer));

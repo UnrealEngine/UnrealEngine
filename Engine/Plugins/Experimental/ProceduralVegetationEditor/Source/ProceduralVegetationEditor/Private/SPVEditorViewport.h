@@ -18,8 +18,7 @@ enum class EPVVisualizationMode : uint8
 	Bones			UMETA(DisplayName = "Bones"),
 	PointDataMesh	UMETA(DisplayName = "Point data + Mesh"),
 	FoliageMesh		UMETA(DisplayName = "Foliage + Mesh"),
-	BonesMesh		UMETA(DisplayName = "Bones + Mesh"),
-	Count			UMETA(Hidden)
+	BonesMesh		UMETA(DisplayName = "Bones + Mesh")
 };
 
 class UPVBaseSettings;
