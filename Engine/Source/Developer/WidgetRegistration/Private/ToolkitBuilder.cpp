@@ -227,8 +227,6 @@ void FToolkitBuilder::UpdateWidget()
 	{
 		UpdateEditablePalette(EditablePalette);		
 	}
-	
-	CategoryToolbarVisibility = LoadCommandNameToToolPaletteMap.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 void FToolkitBuilder::ToggleCommandInPalette(TSharedRef<FEditablePalette> Palette, FString CommandNameString)
@@ -286,6 +284,11 @@ void FToolkitBuilder::InitializeCategoryToolbar(bool bInitLoadToolPaletteMap)
 		}
 	}
 
+}
+
+void FToolkitBuilder::SetCategoryToolbarVisibility(EVisibility Visibility)
+{
+	CategoryToolbarVisibility = Visibility;
 }
 
 void FToolkitBuilder::TogglePalette(TSharedPtr<FToolPalette> Palette)
