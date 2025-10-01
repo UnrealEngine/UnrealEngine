@@ -8077,6 +8077,7 @@ void UMaterial::GetLightingGuidChain(bool bIncludeTextures, TArray<FGuid>& OutGu
 uint32 UMaterial::ComputeAllStateCRC() const
 {
 	uint32 CRC = Super::ComputeAllStateCRC();
+	// TODO:  Find a way to avoid invalidating StateID on changes that can't affect computation, like repositioning nodes in the material graph.
 	CRC = FCrc::TypeCrc32(StateId, CRC);
 	return CRC;
 }
