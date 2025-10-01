@@ -24,6 +24,8 @@ LLM_DEFINE_TAG(AssetCompilation, NAME_None, NAME_None, GET_STATFNAME(STAT_AssetC
 #include "ProfilingDebugging/CountersTrace.h"
 #include "Animation/AnimationSequenceCompiler.h"
 #include "Animation/AnimBankCompiler.h"
+#include "ShaderCompiler.h"
+#include "Misc/ConfigCacheIni.h"
 
 #if WITH_EDITOR
 #include "DerivedDataBuildSchedulerQueue.h"
@@ -72,6 +74,12 @@ TRACE_DECLARE_INT_COUNTER(AsyncCompilationMaxConcurrency, TEXT("AsyncCompilation
 TRACE_DECLARE_INT_COUNTER(AsyncCompilationConcurrency, TEXT("AsyncCompilation/Concurrency"));
 TRACE_DECLARE_MEMORY_COUNTER(AsyncCompilationAvailableMemory, TEXT("AsyncCompilation/AvailableMemory"));
 TRACE_DECLARE_MEMORY_COUNTER(AsyncCompilationTotalEstimatedMemory, TEXT("AsyncCompilation/TotalEstimatedMemory"));
+
+TRACE_DECLARE_MEMORY_COUNTER(AsyncCompilationSCWCurrentLimit, TEXT("AsyncCompilation/SCWCurrentLimit"));
+TRACE_DECLARE_MEMORY_COUNTER(AsyncCompilationSCWBaseLimit, TEXT("AsyncCompilation/SCWBaseLimit"));
+
+TRACE_DECLARE_INT_COUNTER(AsyncDelayedTask, TEXT("AsyncCompilation/DelayedTask"));
+TRACE_DECLARE_INT_COUNTER(AsyncDelayedTaskActive, TEXT("AsyncCompilation/DelayedTaskActive"));
 
 #endif //#if WITH_EDITOR
 
@@ -122,14 +130,19 @@ public:
 	 */
 	FMemoryBoundQueuedThreadPoolWrapper(FQueuedThreadPool* InWrappedQueuedThreadPool, TFunction<int32 ()> InMaxForegroundConcurrency, TFunction<int32()> InMaxBackgroundConcurrency, TFunction<EQueuedWorkPriority(EQueuedWorkPriority)> InPriorityMapper = [](EQueuedWorkPriority InPriority) { return InPriority; })
 		: FQueuedThreadPoolWrapper(InWrappedQueuedThreadPool, -1, InPriorityMapper)
+		, MemoryInfo([this]() { return GetMemoryAvailableForAssetCompilation(); })
 		, MaxForegroundConcurrency(InMaxForegroundConcurrency)
 		, MaxBackgroundConcurrency(InMaxBackgroundConcurrency)
 	{
 	}
 
-	int64 GetHardMemoryLimit() const
+	static int64 GetHardMemoryLimit()
 	{
 		return (int64)CVarAsyncAssetCompilationMaxMemoryUsage.GetValueOnAnyThread() * 1024 * 1024 * 1024;
+	}
+	static bool IsMemoryConstrained()
+	{
+		return GetHardMemoryLimit() != 0;
 	}
 
 	int64 GetDefaultMemoryPerAsset() const
@@ -202,16 +215,159 @@ public:
 		return RequiredMemory;
 	}
 
+	class MemorySharingInfo {
+	private:
+		const TFunction<int64 ()> GetAvailableMemory;
+		mutable FCriticalSection UpdateLock;
+
+		FShaderCompilerMemoryLimits SCWMemoryLimits;
+		FShaderCompileMemoryUsage SCWMemoryUsage;
+
+		int64 AvailableAssetCompilationMemory;
+	public:
+		int64 MemoryToLoan;
+		int64 MemoryLoanThreshold;
+		int64 MemoryToBorrowFromSCW;
+
+		bool IsMemorySharingEnabled;
+
+		MemorySharingInfo(TFunction<int64()> InGetAvailableMemory)
+			: GetAvailableMemory(InGetAvailableMemory)
+		{
+			MemoryToLoan = GConfig->GetIntOrDefault(TEXT("AssetCompilation"), TEXT("MemoryToLoanToSCW"), 2000, GEngineIni);	
+			MemoryLoanThreshold = GConfig->GetIntOrDefault(TEXT("AssetCompilation"), TEXT("MemoryLoanToSCWThreshold"), 3000, GEngineIni);	
+			MemoryToBorrowFromSCW = GConfig->GetIntOrDefault(TEXT("AssetCompilation"), TEXT("MemoryToBorrowFromSCW"), 2000, GEngineIni);	
+
+			IsMemorySharingEnabled = GConfig->GetBoolOrDefault(TEXT("AssetCompilation"), TEXT("SCWMemorySharingEnabled"), false, GEngineIni);
+		}	
+
+		int32 GetHighSCWMemory() const
+		{
+			FScopeLock MemLock(&UpdateLock);
+			return SCWMemoryLimits.BaseLimit + MemoryToLoan;
+		}
+
+		int32 GetNormalSCWMemory() const
+		{
+			FScopeLock MemLock(&UpdateLock);
+			return SCWMemoryLimits.BaseLimit;
+		}
+
+		bool IsSCWMemoryWithinLimit() const 
+		{ 
+			FScopeLock MemLock(&UpdateLock);
+			return SCWMemoryUsage.VirtualMemory <= (SCWMemoryLimits.CurrentLimit * 1024 * 1024);
+		}
+		bool IsMemoryAvailableToLoan() const
+		{
+			FScopeLock MemLock(&UpdateLock);
+			return AvailableAssetCompilationMemory >= MemoryLoanThreshold;
+		}
+		bool ShouldRetrieveFromSCW() const 
+		{
+			FScopeLock MemLock(&UpdateLock);
+			return IsMemorySharingEnabled && IsMemoryAvailableToLoan() == false && SCWMemoryLimits.CurrentLimit == GetHighSCWMemory();
+		}
+		bool CanLoanToSCW() const 
+		{
+			FScopeLock MemLock(&UpdateLock);
+			return IsMemorySharingEnabled && IsMemoryAvailableToLoan() && SCWMemoryLimits.CurrentLimit == GetNormalSCWMemory();
+		}
+
+		void Update()
+		{	
+			FScopeLock MemLock(&UpdateLock);			
+
+			GetShaderCompilerCurrentMemoryLimits(SCWMemoryLimits);								
+			SCWMemoryUsage = GShaderCompilingManager->GetExternalMemoryUsage();
+			AvailableAssetCompilationMemory = GetAvailableMemory() / (1024 * 1024);				
+		}
+	};
+
 	class FMemoryBoundScheduledWork : public FQueuedThreadPoolWrapper::FScheduledWork
 	{
 	public:
+		FMemoryBoundScheduledWork(MemorySharingInfo& InMemoryInfo) 
+		: MemoryInfo(InMemoryInfo)
+		{
+			FQueuedThreadPoolWrapper::FScheduledWork();
+		}
 		// Used to make sure this value remains constant between OnScheduled and OnUnscheduled
 		int64 RequiredMemory = 0;
+		MemorySharingInfo& MemoryInfo;
+	protected:
+		void DoThreadedWork() override
+		{			
+			MemoryInfo.Update();					
+
+			if (MemoryInfo.IsMemorySharingEnabled && FMemoryBoundQueuedThreadPoolWrapper::IsMemoryConstrained())
+			{
+				auto WaitForSCWMemory = [this]() 
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(FMemoryBoundScheduledWork::WaitForSCWMemory);
+
+					const float MaxWaitTimeSeconds = 2.0f;
+					const float PerIterationWaitTimeSeconds  = 0.2f;
+					const int WaitIterations = static_cast<int>(MaxWaitTimeSeconds / PerIterationWaitTimeSeconds );
+
+					TRACE_COUNTER_INCREMENT(AsyncDelayedTask);
+					TRACE_COUNTER_INCREMENT(AsyncDelayedTaskActive);			
+
+					int Counter = 0;
+					for (Counter = 0; Counter < WaitIterations; Counter++) 
+					{
+						MemoryInfo.Update();
+
+						if (MemoryInfo.IsSCWMemoryWithinLimit())
+							break;
+
+						FPlatformProcess::Sleep(PerIterationWaitTimeSeconds);
+					}
+
+					if (Counter > 0)
+					{
+						UE_LOG(LogAsyncCompilation, Display, TEXT("Waited for SCW memory: %d iterations for a total of %f seconds"),
+							   Counter,
+							   Counter * PerIterationWaitTimeSeconds);
+
+
+						if (Counter == WaitIterations)
+						{
+							UE_LOG(LogAsyncCompilation, Display, TEXT("Waited for the maximum allowed time for SCW to reduce memory usage, proceeding with work anyway"));
+						}
+					}
+				
+					TRACE_COUNTER_DECREMENT(AsyncDelayedTaskActive);
+				};
+
+				if (RequiredMemory > FMemoryBoundQueuedThreadPoolWrapper::GetHardMemoryLimit())
+				{
+					SetShaderCompilerTargetMemoryLimitInMiB(MemoryInfo.GetNormalSCWMemory() - MemoryInfo.MemoryToBorrowFromSCW);
+					WaitForSCWMemory();
+					FQueuedThreadPoolWrapper::FScheduledWork::DoThreadedWork();
+					SetShaderCompilerTargetMemoryLimitInMiB(MemoryInfo.GetNormalSCWMemory());
+				}
+				else if (MemoryInfo.ShouldRetrieveFromSCW())
+				{
+					SetShaderCompilerTargetMemoryLimitInMiB(MemoryInfo.GetNormalSCWMemory());
+					WaitForSCWMemory();
+					FQueuedThreadPoolWrapper::FScheduledWork::DoThreadedWork();
+				}
+				else
+				{
+					FQueuedThreadPoolWrapper::FScheduledWork::DoThreadedWork();
+				}
+			} 
+			else 
+			{
+				FQueuedThreadPoolWrapper::FScheduledWork::DoThreadedWork();
+			}
+		}
 	};
 
 	FScheduledWork* AllocateScheduledWork() override
 	{
-		return new FMemoryBoundScheduledWork();
+		return new FMemoryBoundScheduledWork(MemoryInfo);
 	}
 
 	void UpdateCounters()
@@ -219,6 +375,11 @@ public:
 		TRACE_COUNTER_SET(AsyncCompilationAvailableMemory, GetMemoryAvailableForAssetCompilation());
 		TRACE_COUNTER_SET(AsyncCompilationTotalEstimatedMemory, TotalEstimatedMemory);
 		TRACE_COUNTER_SET(AsyncCompilationConcurrency, GetCurrentConcurrency());
+
+		FShaderCompilerMemoryLimits SCWMemoryLimits; 
+		GetShaderCompilerCurrentMemoryLimits(SCWMemoryLimits);
+		TRACE_COUNTER_SET(AsyncCompilationSCWCurrentLimit, SCWMemoryLimits.CurrentLimit * 1024 * 1024);
+		TRACE_COUNTER_SET(AsyncCompilationSCWBaseLimit, SCWMemoryLimits.BaseLimit * 1024 * 1024);
 	}
 
 	void OnScheduled(const IQueuedWork* InWork) override
@@ -253,6 +414,12 @@ public:
 				TotalEstimatedMemory/(1024*1024.f));
 
 		UpdateCounters();
+		
+		MemoryInfo.Update();
+		if (MemoryInfo.CanLoanToSCW() && IsMemoryConstrained())
+		{
+			SetShaderCompilerTargetMemoryLimitInMiB(MemoryInfo.GetHighSCWMemory());
+		} 		
 	}
 
 	int32 GetAdjustedMaxConcurrency(EQueuedWorkPriority Priority) const
@@ -391,6 +558,8 @@ public:
 	}
 
 private:
+	MemorySharingInfo MemoryInfo;
+
 	TFunction<int32()> MaxForegroundConcurrency;
 	TFunction<int32()> MaxBackgroundConcurrency;
 

@@ -97,7 +97,21 @@ protected:
 				return TEXT("FScheduledWork");
 			}
 		}
+	protected:
+		virtual void DoThreadedWork() override
+		{
+			{
+				// Add this object as an execution context that can be retrieved via
+				// FExecutionResourceContext::Get() if a task needs to hold on the
+				// resources acquired (i.e. Concurrency Limit, Memory Pressure, etc...)
+				// longer than for the DoThreadedWork() scope.
+				FExecutionResourceContextScope ExecutionContextScope(this);
 
+				Work->DoThreadedWork();
+			}
+
+			Release();
+		}
 	private:
 		FReturnedRefCountValue AddRef() const override
 		{
@@ -132,20 +146,7 @@ protected:
 			AddRef();
 		}
 
-		void DoThreadedWork() override
-		{
-			{
-				// Add this object as an execution context that can be retrieved via
-				// FExecutionResourceContext::Get() if a task needs to hold on the
-				// resources acquired (i.e. Concurrency Limit, Memory Pressure, etc...)
-				// longer than for the DoThreadedWork() scope.
-				FExecutionResourceContextScope ExecutionContextScope(this);
-
-				Work->DoThreadedWork();
-			}
-
-			Release();
-		}
+		
 
 		void Abandon() override
 		{
@@ -182,7 +183,9 @@ protected:
 		mutable FThreadSafeCounter NumRefs;
 		friend class FQueuedThreadPoolWrapper;
 		FQueuedThreadPoolWrapper* ParentPool;
+	protected:
 		IQueuedWork* Work;
+	private:
 		EQueuedWorkPriority Priority;
 	};
 
