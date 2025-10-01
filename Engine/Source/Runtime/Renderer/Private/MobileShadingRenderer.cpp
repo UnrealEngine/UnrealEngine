@@ -888,6 +888,7 @@ void FMobileSceneRenderer::RenderFullDepthPrepass(FRDGBuilder& GraphBuilder, TAr
 			PassParameters->View = View.GetShaderParameters();
 			PassParameters->MobileBasePass = LastViewMobileBasePassUB;
 			PassParameters->RenderTargets.NumOcclusionQueries = ComputeNumOcclusionQueriesToBatch();
+			PassParameters->RenderTargets.MultiViewCount = (View.bIsMobileMultiViewEnabled) ? 2 : (View.Aspects.IsMobileMultiViewEnabled() ? 1 : 0);
 
 			GraphBuilder.AddPass(
 				RDG_EVENT_NAME("RenderOcclusion"),
