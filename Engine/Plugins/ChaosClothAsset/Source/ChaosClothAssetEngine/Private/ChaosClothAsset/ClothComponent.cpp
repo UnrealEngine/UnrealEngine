@@ -35,7 +35,10 @@ void FChaosClothSimulationProperties::Initialize(const TArray<TSharedRef<const F
 		CollectionPropertyFacades.Emplace(StaticCastSharedRef<FCollectionPropertyFacade>(CollectionPropertyMutableFacade));  // Mutable facades conveniently inherits from non mutable ones
 		PropertyCollections.Emplace(MoveTemp(PropertyCollection));
 	}
-	ClothOutfitInteractor = NewObject<UChaosClothAssetInteractor>();
+	if (!ClothOutfitInteractor)  // No need to recreate the interactor, it only needs new property facades, and it is also required for config updates on the SKM implementation to keep the same pointer
+	{
+		ClothOutfitInteractor = NewObject<UChaosClothAssetInteractor>();
+	}
 	ClothOutfitInteractor->SetProperties(CollectionPropertyFacades);
 }
 
