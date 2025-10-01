@@ -352,9 +352,13 @@ void UK2Node_FunctionEntry::AddReferencedObjects(UObject* InThis, FReferenceColl
 {
 	UK2Node_FunctionEntry* This = CastChecked<UK2Node_FunctionEntry>(InThis);
 	TSharedPtr<FStructOnScope> FunctionVariableCache = This->FunctionVariableCache;
-	if(FunctionVariableCache.IsValid())
+	if (FunctionVariableCache.IsValid())
 	{
-		Collector.AddPropertyReferences(FunctionVariableCache->GetStruct(), FunctionVariableCache->GetStructMemory());
+		TWeakObjectPtr<const UStruct> StructPtr = FunctionVariableCache->GetStructPtr();
+		if (StructPtr.IsValid())
+		{
+			Collector.AddPropertyReferences(StructPtr.Get(), FunctionVariableCache->GetStructMemory());
+		}
 	}
 	return UK2Node_FunctionTerminator::AddReferencedObjects(InThis, Collector);
 }
