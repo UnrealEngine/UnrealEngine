@@ -42,9 +42,10 @@ namespace UE::UAF::Sets
 
 		struct FTreeItem_Set : public ITreeItem
 		{
-			FTreeItem_Set(SSetBinding& InSetBindingWidget, FAbstractSkeletonSet InSet)
+			FTreeItem_Set(SSetBinding& InSetBindingWidget, FAbstractSkeletonSet InSet, bool bInIsDeletedSet)
 				: ITreeItem(InSetBindingWidget)
 				, Set(InSet)
+				, bIsDeletedSet(bInIsDeletedSet)
 			{
 			}
 			
@@ -59,6 +60,7 @@ namespace UE::UAF::Sets
 
 			FAbstractSkeletonSet Set;
 			TArray<TSharedPtr<ITreeItem>> Children;
+			bool bIsDeletedSet;
 		};
 
 		struct FTreeItem_Bone : public ITreeItem
