@@ -59,7 +59,7 @@ UPCGInteractiveToolSettings::UPCGInteractiveToolSettings()
 	
 }
 
-bool UPCGInteractiveToolSettings::Initialize(UInteractiveTool* InTool)
+TValueOrError<bool, FText> UPCGInteractiveToolSettings::Initialize(UInteractiveTool* InTool)
 {
 	using namespace UE::PCG::EditorMode;
 
@@ -70,9 +70,9 @@ bool UPCGInteractiveToolSettings::Initialize(UInteractiveTool* InTool)
 	TArray<AActor*> SelectedActors = State.SelectedActors;
 
 	// In order to constrain component selection and actor creation, we need to make sure to setup the default settings first.
-	if (!TryLoadDefaults())
+	if (TValueOrError<bool, FText> Result = TryLoadDefaults(); Result.HasError() || (Result.HasValue() && Result.GetValue() == false))
 	{
-		return false;
+		return Result;
 	}
 
 	RegisterPropertyWatchers();
@@ -99,13 +99,13 @@ bool UPCGInteractiveToolSettings::Initialize(UInteractiveTool* InTool)
 
 	if(!ensureMsgf(EditActor.IsValid(), TEXT("The Edit Actor has to be valid at this point. Either as a previously existing actor, or a new spawned actor.")))
 	{
-		return false;
+		return MakeValue(false);
 	}
 	
 	TWeakObjectPtr<UPCGComponent> PCGComponent = FindOrGeneratePCGComponent(*EditActor.Get());
 	if(!ensureMsgf(PCGComponent.IsValid(), TEXT("The PCG Component has to be valid at this point. Either as a previously existing PCG Component, or a transient generated PCG Component.")))
 	{
-		return false;
+		return MakeValue(false);
 	}
 
 	OnModified.AddUObject(this, &UPCGInteractiveToolSettings::OnPropertyModified);
@@ -115,7 +115,7 @@ bool UPCGInteractiveToolSettings::Initialize(UInteractiveTool* InTool)
 	{
 		if (!ensureMsgf(ToolGraph, TEXT("The PCG component has no graph and no default graph for this tool was found in the editor preferences. Shutting down the tool.")))
 		{
-			return false;
+			return MakeValue(false);
 		}
 
 		PCGComponent->SetGraph(ToolGraph);
@@ -137,7 +137,7 @@ bool UPCGInteractiveToolSettings::Initialize(UInteractiveTool* InTool)
 	KeyInputBehavior->bRequireAllKeys = false;
 	InTool->AddInputBehavior(KeyInputBehavior);
 
-	return true;
+	return MakeValue(true);
 }
 
 void UPCGInteractiveToolSettings::Apply(UInteractiveTool* OwningTool)
@@ -416,15 +416,14 @@ void UPCGInteractiveToolSettings::DeleteGeneratedResources() const
 	}
 }
 
-bool UPCGInteractiveToolSettings::TryLoadDefaults()
+TValueOrError<bool, FText> UPCGInteractiveToolSettings::TryLoadDefaults()
 {
 	check(!HasAnyFlags(RF_ClassDefaultObject));
 	if (UPCGGraphInterface* DefaultGraphInterface = CastChecked<UPCGGraphInterface>(GetDefaultGraph().TryLoad(), ECastCheckedType::NullAllowed))
 	{
 		if (DefaultGraphInterface->ToolData.CompatibleToolTags.Contains(GetToolTag()) == false)
 		{
-			UE_LOGFMT(LogPCGEditor, Error, "Graph {Graph} does not have compatible tool tag {ToolTag}", GetPathNameSafe(DefaultGraphInterface), GetToolTag());
-			return false;
+			return MakeError(FText::FormatOrdered(LOCTEXT("DefaultGraph_IncompatibleToolTag", "Graph {Graph} does not have compatible tool tag {ToolTag}"), FText::FromString(GetPathNameSafe(DefaultGraphInterface)), FText::FromName(GetToolTag())));
 		}
 		
 		// At this point, the delegates (OnPropertyModified) aren't setup, so we need to set things up manually.
@@ -432,12 +431,10 @@ bool UPCGInteractiveToolSettings::TryLoadDefaults()
 		SetActorClassToSpawn(DefaultGraphInterface->ToolData.InitialActorClassToSpawn);
 		SetDataInstance(GetDefaultDataInstanceName());
 
-		return true;
+		return MakeValue(true);
 	}
-	else
-	{
-		return false;
-	}
+	
+	return MakeValue(false);
 }
 
 void UPCGInteractiveToolSettings::Tick(float DeltaTime)

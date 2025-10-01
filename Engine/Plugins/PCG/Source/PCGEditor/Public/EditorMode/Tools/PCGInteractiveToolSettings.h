@@ -31,7 +31,7 @@ public:
 	UPCGInteractiveToolSettings();
 	virtual ~UPCGInteractiveToolSettings() override {}
 
-	virtual bool Initialize(UInteractiveTool* InTool);
+	virtual TValueOrError<bool, FText> Initialize(UInteractiveTool* InTool);
 	virtual void Apply(UInteractiveTool* OwningTool);
 	virtual void Cancel(UInteractiveTool* OwningTool);
 	virtual void Shutdown();
@@ -176,7 +176,7 @@ public:
 	}
 protected:
 	/** Try to load the defaults (graph, actor class, ...) into the tool settings (ToolGraph, etc.). */
-	virtual bool TryLoadDefaults();
+	virtual TValueOrError<bool, FText> TryLoadDefaults();
 	
 	virtual void Tick(float DeltaTime) override;
 	virtual bool IsTickable() const override;
