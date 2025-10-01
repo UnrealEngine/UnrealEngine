@@ -363,9 +363,7 @@ struct FEDLBootNotificationManager
 		{
 			UObject* BootObject = BootObjectRegister();
 			check(BootObject);
-#if !UE_WITH_CONSTINIT_UOBJECT
 			UObjectForceRegistration(BootObject);
-#endif
 			if (bIsCDO)
 			{
 				UClass* Class = CastChecked<UClass>(BootObject);

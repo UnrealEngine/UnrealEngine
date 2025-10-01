@@ -2768,7 +2768,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		UE::ConfigUtilities::ApplyCVarSettingsFromIni(TEXT("/Script/Engine.NetworkSettings"), *GEngineIni, ECVF_SetByProjectSetting);
 #if WITH_EDITOR
 		UE::ConfigUtilities::ApplyCVarSettingsFromIni(TEXT("/Script/UnrealEd.CookerSettings"), *GEngineIni, ECVF_SetByProjectSetting);
-#endif
+#endif // WITH_EDITOR
 
 #if !UE_SERVER
 		if (!bIsRunningAsDedicatedServer)
@@ -2779,7 +2779,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 				UGameUserSettings::PreloadResolutionSettings();
 			}
 		}
-#endif
+#endif // !UE_SERVER
 	}
 	{
 		{
@@ -2787,6 +2787,13 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 			// Init scalability system and defaults
 			Scalability::InitScalabilitySystem();
 		}
+
+#if UE_WITH_CONSTINIT_UOBJECT
+		{
+			SCOPED_BOOT_TIMING("ConstructCompiledInObjects Early");
+			UE::CoreUObject::ConstructCompiledInObjects();
+		}
+#endif // UE_WITH_CONSTINIT_UOBJECT
 
 		{
 			SCOPED_BOOT_TIMING("InitializeCVarsForActiveDeviceProfile");
@@ -2811,7 +2818,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 			GUseThreadedRendering = true;
 		}
 	}
-#endif
+#endif // WITH_ENGINE
 
 	{
 		SCOPED_BOOT_TIMING("LoadConsoleVariablesFromINI");
