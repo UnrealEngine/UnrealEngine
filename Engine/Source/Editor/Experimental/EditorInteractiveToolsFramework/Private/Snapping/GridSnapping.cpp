@@ -32,9 +32,9 @@ namespace UE::Editor::Gizmos
 
 		const FVector GridSize = InTargetRequest.PositionGridSize;
 
-		OutSnappedPosition.X = bSnapX ? GizmoMath::SnapToIncrement(InPosition.X, GridSize.X) : InPosition.X;
-		OutSnappedPosition.Y = bSnapY ? GizmoMath::SnapToIncrement(InPosition.Y, GridSize.Y) : InPosition.Y;
-		OutSnappedPosition.Z = bSnapZ ? GizmoMath::SnapToIncrement(InPosition.Z, GridSize.Z) : InPosition.Z;
+		OutSnappedPosition.X = bSnapX ? ::GizmoMath::SnapToIncrement(InPosition.X, GridSize.X) : InPosition.X;
+		OutSnappedPosition.Y = bSnapY ? ::GizmoMath::SnapToIncrement(InPosition.Y, GridSize.Y) : InPosition.Y;
+		OutSnappedPosition.Z = bSnapZ ? ::GizmoMath::SnapToIncrement(InPosition.Z, GridSize.Z) : InPosition.Z;
 
 		return ESceneSnapQueryTargetResult::Snapped;
 	}
@@ -69,7 +69,7 @@ namespace UE::Editor::Gizmos
 
 		const FVector GridSize = InTargetRequest.PositionGridSize;
 
-		OutSnappedAxisValue = GizmoMath::SnapToIncrement(InAxisValue, GridSize.GetComponentForAxis(InAxis));
+		OutSnappedAxisValue = ::GizmoMath::SnapToIncrement(InAxisValue, GridSize.GetComponentForAxis(InAxis));
 
 		return ESceneSnapQueryTargetResult::Snapped;
 	}
@@ -119,7 +119,7 @@ namespace UE::Editor::Gizmos
 
 		double AngleDeg = FMath::RadiansToDegrees(AngleRad);
 
-		AngleDeg = GizmoMath::SnapToIncrement(AngleDeg, GridSize.Pitch);
+		AngleDeg = ::GizmoMath::SnapToIncrement(AngleDeg, GridSize.Pitch);
 		AngleRad = FMath::DegreesToRadians(AngleDeg);
 
 		OutSnappedRotation = FQuat(Axis, AngleRad);
@@ -160,7 +160,7 @@ namespace UE::Editor::Gizmos
 		const double SnapDelta = GridSize.GetComponentForAxis(InAxis);
 
 		OutSnappedAngle = FMath::RadiansToDegrees(InAngle);
-		OutSnappedAngle = GizmoMath::SnapToIncrement(OutSnappedAngle, SnapDelta);
+		OutSnappedAngle = ::GizmoMath::SnapToIncrement(OutSnappedAngle, SnapDelta);
 		OutSnappedAngle = FMath::DegreesToRadians(OutSnappedAngle);
 
 		return ESceneSnapQueryTargetResult::Snapped;
@@ -205,9 +205,9 @@ namespace UE::Editor::Gizmos
 
 		const FVector GridSize = InTargetRequest.ScaleGridSize;
 
-		OutSnappedScale.X = bSnapX ? GizmoMath::SnapToIncrement(InScale.X, GridSize.X) : InScale.X;
-		OutSnappedScale.Y = bSnapY ? GizmoMath::SnapToIncrement(InScale.Y, GridSize.Y) : InScale.Y;
-		OutSnappedScale.Z = bSnapZ ? GizmoMath::SnapToIncrement(InScale.Z, GridSize.Z) : InScale.Z;
+		OutSnappedScale.X = bSnapX ? ::GizmoMath::SnapToIncrement(InScale.X, GridSize.X) : InScale.X;
+		OutSnappedScale.Y = bSnapY ? ::GizmoMath::SnapToIncrement(InScale.Y, GridSize.Y) : InScale.Y;
+		OutSnappedScale.Z = bSnapZ ? ::GizmoMath::SnapToIncrement(InScale.Z, GridSize.Z) : InScale.Z;
 
 		return ESceneSnapQueryTargetResult::Snapped;
 	}
@@ -240,7 +240,7 @@ namespace UE::Editor::Gizmos
 
 		const FVector GridSize = InTargetRequest.ScaleGridSize;
 
-		OutSnappedAxisValue = GizmoMath::SnapToIncrement(InAxisValue, GridSize.GetComponentForAxis(InAxis));
+		OutSnappedAxisValue = ::GizmoMath::SnapToIncrement(InAxisValue, GridSize.GetComponentForAxis(InAxis));
 
 		return ESceneSnapQueryTargetResult::Snapped;
 	}
