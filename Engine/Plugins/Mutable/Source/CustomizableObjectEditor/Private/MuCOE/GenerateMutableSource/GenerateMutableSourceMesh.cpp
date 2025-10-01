@@ -2639,6 +2639,7 @@ TSharedPtr<UE::Mutable::Private::FMesh> ConvertSkeletalMeshToMutable(
 	Source.Flags = GenerationContext.MeshGenerationFlags.Last();
 	Source.MessageContext = CurrentNode;
 	Source.Component = GenerationContext.CurrentMeshComponent;
+	Source.SocketPriority = GenerationContext.SocketPriorityStack.Last();
 
 	// Prepare source data for realtime morph targets
 	const UCustomizableObjectNodeSkeletalMesh* NodeTypedSkMesh = Cast<UCustomizableObjectNodeSkeletalMesh>(CurrentNode);

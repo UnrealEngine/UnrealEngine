@@ -1731,6 +1731,8 @@ enum class ECustomizableObjectVersions : int32
 
 	FixMissingLODSettings,
 
+	FixSocketPriority,
+
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };

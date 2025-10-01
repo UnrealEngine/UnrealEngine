@@ -267,6 +267,9 @@ FMutableGraphGenerationContext::FMutableGraphGenerationContext(const TSharedPtr<
 
 	// Default flags for mesh layout generation.
 	LayoutGenerationFlags.Push(FLayoutGenerationFlags());
+
+	// Default SocketPriority for mesh generation.
+	SocketPriorityStack.Push(0);
 }
 
 
