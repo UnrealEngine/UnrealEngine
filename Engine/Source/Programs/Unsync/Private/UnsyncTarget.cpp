@@ -366,6 +366,13 @@ BuildTarget(FIOWriter& Output, FIOReader& Source, FIOReader& Base, const FNeedLi
 						const int64 WrittenBytes = Output.WriteFrom(DataProvider, Block, Buffer->GetBufferView(), &InSituBytes);
 						Stats.BytesUsedInSitu += InSituBytes;
 
+						if (WrittenBytes < 0 || uint64(WrittenBytes) != CmdReadSize)
+						{
+							UNSYNC_FATAL(L"Expected to write %llu bytes, but written %llu", CmdReadSize, WrittenBytes);
+							Error.Set(AppError(L"Failed to write output"));
+							return;
+						}
+
 						if (ListType == EBlockListType::Source)
 						{
 							Stats.WrittenBytesFromSource += WrittenBytes;
@@ -377,12 +384,6 @@ BuildTarget(FIOWriter& Output, FIOReader& Source, FIOReader& Base, const FNeedLi
 						else
 						{
 							UNSYNC_FATAL(L"Unexpected block list type");
-						}
-
-						if (WrittenBytes < 0 || uint64(WrittenBytes) != CmdReadSize)
-						{
-							UNSYNC_FATAL(L"Expected to write %llu bytes, but written %llu", CmdReadSize, WrittenBytes);
-							Error.Set(AppError(L"Failed to write output"));
 						}
 					});
 

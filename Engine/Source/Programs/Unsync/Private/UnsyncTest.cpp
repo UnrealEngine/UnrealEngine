@@ -581,10 +581,25 @@ TestFiles()
 				UNSYNC_VERBOSE("Successfully cloned unaligned file contents");
 				std::unique_ptr<uint8[]> UnalignedReadData = std::make_unique<uint8[]>(UnalignedCloneSize);
 				UNSYNC_ASSERT(UnalignedReadData);
-				const uint64 ReadLen = OutputFile.Read(UnalignedReadData.get(), UnalignedOffset, UnalignedCloneSize);
+				const uint64 ReadLen = OutputFile.Read(UnalignedReadData.get(), UnalignedTargetOffset, UnalignedCloneSize);
 				UNSYNC_ASSERT(ReadLen == UnalignedCloneSize);
 				UNSYNC_ASSERT(memcmp(UnalignedReadData.get(), CloneData.get() + UnalignedOffset, UnalignedCloneSize) == 0);
 			}
+		}
+
+		// Unaligned source/dest. Not supported on ReFS.
+		{
+			const FCopyCommand UnalignedCopy{.Size = 16384, .SourceOffset = 1, .TargetOffset = 2};
+			(void)CloneFileRange(InputFile, OutputFile, UnalignedCopy);
+		}
+
+		// Small ranges; too small to block clone on ReFS (with 4 kiB clusters)
+		// OK for clones to fail.
+		{
+			(void)CloneFileRange(InputFile, OutputFile, FCopyCommand{.Size = 100, .SourceOffset = 200, .TargetOffset = 200});
+			(void)CloneFileRange(InputFile, OutputFile, FCopyCommand{.Size = 100, .SourceOffset = 4000, .TargetOffset = 4000});
+			(void)CloneFileRange(InputFile, OutputFile, FCopyCommand{.Size = 4096, .SourceOffset = 100, .TargetOffset = 100});
+			(void)CloneFileRange(InputFile, OutputFile, FCopyCommand{.Size = 5096, .SourceOffset = 100, .TargetOffset = 100});
 		}
 	}
 

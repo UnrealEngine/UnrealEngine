@@ -883,13 +883,14 @@ CloneFileRange(FWindowsFile& SourceFile, FWindowsFile& DestFile, const FCopyComm
 
 	const uint64 PreBytes	= (AlignBytes - (CopyCommand.SourceOffset % AlignBytes)) % AlignBytes;
 	const uint64 PostBytes	= (CopyCommand.SourceOffset + CopyCommand.Size) % AlignBytes;
-	const uint64 CloneBytes = (CopyCommand.Size - PreBytes - PostBytes);
-	UNSYNC_ASSERT(CloneBytes % AlignBytes == 0);
-	UNSYNC_ASSERT(PreBytes + CloneBytes + PostBytes == CopyCommand.Size);
-	if (CloneBytes == 0)
+	// Check for writes that are too small to clone any blocks.
+	if (PreBytes >= CopyCommand.Size || PostBytes >= CopyCommand.Size || CopyCommand.Size < PreBytes + PostBytes + AlignBytes)
 	{
 		return false;
 	}
+	const uint64 CloneBytes = (CopyCommand.Size - PreBytes - PostBytes);
+	UNSYNC_ASSERT(CloneBytes % AlignBytes == 0);
+	UNSYNC_ASSERT(PreBytes + CloneBytes + PostBytes == CopyCommand.Size);
 	const uint64 SourceCloneOffset = CopyCommand.SourceOffset + PreBytes;
 	const uint64 DestCloneOffset   = CopyCommand.TargetOffset + PreBytes;
 
