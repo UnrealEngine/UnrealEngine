@@ -30,6 +30,9 @@ private:
 	/** Callback on multi-user concert session start. */
 	void OnConcertSessionStartup(TSharedRef<IConcertClientSession> InSession);
 
+	/** Callback to trigger warnings when an holdout composite component is created with a composite actor. */
+	void TriggerHoldoutCompositeWarning(const class UHoldoutCompositeComponent* InComponent);
+
 	/** Register tab spawners. */
 	void RegisterTabSpawners();
 

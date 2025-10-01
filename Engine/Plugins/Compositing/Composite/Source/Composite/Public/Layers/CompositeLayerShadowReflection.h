@@ -41,6 +41,8 @@ public:
 	/** Destructor. */
 	UE_API virtual ~UCompositeLayerShadowReflection();
 
+	UE_API virtual void OnRemoved() override;
+
 	//~ Begin UObject Interface
 	UE_API virtual void BeginDestroy() override;
 

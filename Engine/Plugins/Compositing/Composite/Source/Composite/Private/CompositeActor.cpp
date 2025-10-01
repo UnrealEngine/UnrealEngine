@@ -140,7 +140,7 @@ namespace UE
 				const ACompositeActor& InCompositeActor,
 				const TMap<TWeakObjectPtr<const UCompositeLayerBase>, FSceneCaptureComponentArray>& InSceneCapturesPerLayer)
 			{
-				if (InCompositeActor.CompositeLayers.IsEmpty())
+				if (InCompositeActor.GetCompositeLayers().IsEmpty())
 				{
 					return {};
 				}
@@ -148,14 +148,14 @@ namespace UE
 				UE::CompositeCore::FRenderWork RenderWork;
 				TArray<TObjectPtr<UCompositeLayerBase>> Layers;
 
-				TObjectPtr<UCompositeLayerBase> SoloLayer = FindSoloLayer(InCompositeActor.CompositeLayers);
+				TObjectPtr<UCompositeLayerBase> SoloLayer = FindSoloLayer(InCompositeActor.GetCompositeLayers());
 				if (IsValid(SoloLayer))
 				{
 					Layers.Add(SoloLayer);
 				}
 				else
 				{
-					Layers = InCompositeActor.CompositeLayers;
+					Layers = InCompositeActor.GetCompositeLayers();
 					// TODO: Remove once we have UI customization displaying layers in the correct bottom-up order
 					Algo::Reverse(Layers);
 				}
@@ -382,6 +382,20 @@ void ACompositeActor::Tick(float DeltaTime)
 	}
 }
 
+void ACompositeActor::Destroyed()
+{
+	Super::Destroyed();
+
+	for (TObjectPtr<UCompositeLayerBase>& Layer : CompositeLayers)
+	{
+		// Note: We don't use IsValid(..) since destruction should proceed even if the actor is pending kill.
+		if (Layer != nullptr)
+		{
+			Layer->OnRemoved();
+		}
+	}
+}
+
 #if WITH_EDITOR
 void ACompositeActor::PreDuplicateFromRoot(FObjectDuplicationParameters& DupParams)
 {
@@ -421,8 +435,6 @@ void ACompositeActor::PreEditChange(FProperty* PropertyAboutToChange)
 	}
 
 	Super::PreEditChange(PropertyAboutToChange);
-
-	PreEditCompositeLayers.Reset();
 
 	if (PropertyAboutToChange && PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(ThisClass, CompositeLayers))
 	{
@@ -480,14 +492,17 @@ void ACompositeActor::PostEditChangeChainProperty(struct FPropertyChangedChainEv
 
 			for (UCompositeLayerBase* PreEditCompositeLayer : PreEditCompositeLayers)
 			{
-				if (IsValid(PreEditCompositeLayer))
+				// Note: We don't use IsValid(..) since destruction should proceed even if the actor is pending kill.
+				if (PreEditCompositeLayer != nullptr)
 				{
 					if (!CompositeLayers.Contains(PreEditCompositeLayer))
 					{
-						DestroySceneCaptures(PreEditCompositeLayer);
+						PreEditCompositeLayer->OnRemoved();
 					}
 				}
 			}
+
+			PreEditCompositeLayers.Reset();
 
 			if (PropertyChangedChainEvent.PropertyChain.Num() <= 1)
 			{
@@ -510,6 +525,32 @@ void ACompositeActor::PostEditChangeChainProperty(struct FPropertyChangedChainEv
 			ViewProjectionComponent->SetTargetComponent(Camera);
 		}
 	}
+}
+
+void ACompositeActor::PreEditUndo()
+{
+	Super::PreEditUndo();
+
+	PreEditCompositeLayers = CompositeLayers;
+}
+
+void ACompositeActor::PostEditUndo()
+{
+	for (UCompositeLayerBase* PreEditCompositeLayer : PreEditCompositeLayers)
+	{
+		// Note: We don't use IsValid(..) since destruction should proceed even if the actor is pending kill.
+		if (PreEditCompositeLayer != nullptr)
+		{
+			if (!CompositeLayers.Contains(PreEditCompositeLayer))
+			{
+				PreEditCompositeLayer->OnRemoved();
+			}
+		}
+	}
+
+	PreEditCompositeLayers.Reset();
+
+	Super::PostEditUndo();
 }
 
 void ACompositeActor::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
@@ -619,6 +660,32 @@ void ACompositeActor::SetCamera(const FComponentReference& InComponentReference)
 	{
 		ViewProjectionComponent->SetTargetComponent(Camera);
 	}
+}
+
+TArray<UCompositeLayerBase*> ACompositeActor::GetCompositeLayers()
+{
+	return CompositeLayers;
+}
+
+const TArray<TObjectPtr<UCompositeLayerBase>>& ACompositeActor::GetCompositeLayers() const
+{
+	return CompositeLayers;
+}
+
+void ACompositeActor::SetCompositeLayers(TArray<UCompositeLayerBase*> InLayers)
+{
+	for (UCompositeLayerBase* PreviousLayer : CompositeLayers)
+	{
+		if (PreviousLayer != nullptr)
+		{
+			if (!InLayers.Contains(PreviousLayer))
+			{
+				PreviousLayer->OnRemoved();
+			}
+		}
+	}
+
+	CompositeLayers = MoveTemp(InLayers);
 }
 
 template<>

@@ -42,9 +42,9 @@ void UCompositeLayerBase::PostEditChangeProperty(FPropertyChangedEvent& Property
 
 	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(ThisClass, bIsSolo))
 	{
-		if (ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>())
+		if (const ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>())
 		{
-			for (TObjectPtr<UCompositeLayerBase>& CompositeLayer : CompositeActor->CompositeLayers)
+			for (const TObjectPtr<UCompositeLayerBase>& CompositeLayer : CompositeActor->GetCompositeLayers())
 			{
 				if (CompositeLayer != this)
 				{

@@ -69,7 +69,8 @@ void UCompositeSceneCapture2DComponent::PostEditChangeProperty(FPropertyChangedE
 const AActor* UCompositeSceneCapture2DComponent::GetViewOwner() const
 {
 	// View owner that matches the main view camera
-	if (ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>())
+	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+	if (IsValid(CompositeActor))
 	{
 		if (UCameraComponent* CameraComponent = Cast<UCameraComponent>(CompositeActor->GetCamera().GetComponent(nullptr)))
 		{

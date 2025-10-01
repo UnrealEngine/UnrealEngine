@@ -17,19 +17,8 @@ UCompositeLayerShadowReflection::UCompositeLayerShadowReflection(const FObjectIn
 
 UCompositeLayerShadowReflection::~UCompositeLayerShadowReflection() = default;
 
-void UCompositeLayerShadowReflection::BeginDestroy()
+void UCompositeLayerShadowReflection::OnRemoved()
 {
-	Super::BeginDestroy();
-
-	if (USceneCaptureComponent2D* CaptureComponent = CachedSceneCaptures[0].Get())
-	{
-		FCompositeRenderTargetPool::Get().ReleaseTarget(CaptureComponent->TextureTarget);
-	}
-	if (USceneCaptureComponent2D* CaptureComponent = CachedSceneCaptures[1].Get())
-	{
-		FCompositeRenderTargetPool::Get().ReleaseTarget(CaptureComponent->TextureTarget);
-	}
-
 	if (AutoConfigureActors == ECompositeHiddenInSceneCaptureConfiguration::Hidden)
 	{
 		for (TSoftObjectPtr<AActor>& Actor : Actors)
@@ -48,6 +37,19 @@ void UCompositeLayerShadowReflection::BeginDestroy()
 		}
 	}
 
+	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+	// Note: We don't use IsValid(..) since destruction should proceed even if the actor is pending kill.
+	if (CompositeActor != nullptr)
+	{
+		CompositeActor->DestroySceneCaptures(this);
+	}
+}
+
+void UCompositeLayerShadowReflection::BeginDestroy()
+{
+	Super::BeginDestroy();
+
+	OnRemoved(); // Redundant remove call for safety
 }
 
 #if WITH_EDITOR

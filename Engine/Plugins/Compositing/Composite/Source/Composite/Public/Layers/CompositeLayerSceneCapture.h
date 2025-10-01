@@ -24,11 +24,17 @@ public:
 	
 	/** Destructor. */
 	UE_API virtual ~UCompositeLayerSceneCapture();
+	
+	UE_API virtual void OnRemoved() override;
+
+	//~ Begin UObject Interface
+	UE_API virtual void BeginDestroy() override;
 
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void PostEditUndo() override;
 #endif
+	//~ End UObject Interface
 
 	/** Getter function to override, returning pass layer proxies to be passed to the render thread. (Proxy objects should be allocated from the provided allocator.) */
 	UE_API virtual bool GetProxy(FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const override;
