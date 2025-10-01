@@ -2,14 +2,19 @@
 
 #include "EditorMode/Tools/Volume/PCGVolumeTool.h"
 
+#include "PCGEditorModule.h"
+#include "PCGVolume.h"
 #include "EditorMode/PCGEdModeStyle.h"
 
+#include "InteractiveToolManager.h"
+#include "SnappingUtils.h"
+#include "ToolTargetManager.h"
 #include "ActorFactories/ActorFactory.h"
 #include "BaseBehaviors/SingleClickOrDragBehavior.h"
 #include "BaseBehaviors/MouseHoverBehavior.h"
 #include "Builders/CubeBuilder.h"
 #include "GameFramework/Volume.h"
-#include "InteractiveToolManager.h"
+#include "ToolTargets/ToolTarget.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGVolumeTool)
 
@@ -56,11 +61,24 @@ AVolume* UPCGInteractiveToolSettings_Volume::GetWorkingVolume(FName DataInstance
 	return nullptr;
 }
 
+void UPCGInteractiveToolSettings_Volume::SetActorClassToSpawn(TSubclassOf<AActor> InClass)
+{
+	TSubclassOf<AActor> Class = InClass;
+
+	if (!Class || !Class->IsChildOf(AVolume::StaticClass()))
+	{
+		UE_LOG(LogPCGEditor, Error, TEXT("Invalid class used in volume tool. Will use PCGVolume instead."));
+		Class = APCGVolume::StaticClass();
+	}
+
+	Super::SetActorClassToSpawn(Class);
+}
+
 void UPCGVolumeTool::Setup()
 {
 	Super::Setup();
 
-	DefaultHeight = 100; // @todo_pcg: get from existing volume if any
+	DefaultHalfHeight = 100; // @todo_pcg: get from existing volume if any
 
 	ClickOrDragBehavior = NewObject<USingleClickOrDragInputBehavior>();
 	ClickOrDragBehavior->Initialize(this, this);
@@ -115,10 +133,22 @@ void UPCGVolumeTool::UpdateVolumeFromBox()
 	if (AVolume* WorkingVolume = ToolSettings ? ToolSettings->GetWorkingVolume(ToolSettings->DataInstance) : nullptr)
 	{
 		const FVector BoxCenter = LastBox.GetCenter();
-		const FVector Extent = 2.0 * LastBox.GetExtent();
+		FVector Extent = 2.0 * LastBox.GetExtent();
 
 		// Move actor to bounds center
 		WorkingVolume->SetActorTransform(FTransform(BoxCenter));
+
+		// if the user is using snapping, we still need to make sure that the final location would cover the full extent.
+		// This is because the brush builder will enforce snapping.
+		if (FSnappingUtils::IsSnapToGridEnabled())
+		{
+			FVector SnappedCenter = BoxCenter;
+			FRotator DummyRotator = FRotator::ZeroRotator;
+			FSnappingUtils::SnapToBSPVertex(SnappedCenter, FVector::ZeroVector, DummyRotator);
+
+			// We will not change the X/Y coordinates, but will adjust the Z coordinate so that we're always covering the bottom of the original box
+			Extent.Z += 2.0 * FMath::Abs(SnappedCenter.Z - BoxCenter.Z);
+		}
 
 		// setup cube builder
 		UCubeBuilder* Builder = NewObject<UCubeBuilder>();
@@ -178,7 +208,7 @@ FBox UPCGVolumeTool::GetCurrentBox() const
 	else
 	{
 		BoxCenter.Z = FirstPoint.Z - Bias;
-		HalfExtents.Z = DefaultHeight;
+		HalfExtents.Z = DefaultHalfHeight;
 	}
 
 	return FBox(BoxCenter - HalfExtents, BoxCenter + HalfExtents);
@@ -201,8 +231,6 @@ FInputRayHit UPCGVolumeTool::IsHitByClick(const FInputDeviceRay& ClickPosition)
 
 void UPCGVolumeTool::OnClicked(const FInputDeviceRay& ClickPosition)
 {
-	UPCGInteractiveToolSettings_Volume* Settings = CastChecked<UPCGInteractiveToolSettings_Volume>(ToolSettings);
-
 	bIsDraggingBase = false;
 
 	if (bBaseSelectionDone)
@@ -292,6 +320,28 @@ bool UPCGVolumeTool::OnUpdateHover(const FInputDeviceRay& DevicePos)
 
 bool UPCGVolumeToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
 {
+	FToolTargetTypeRequirements AcceptAllReqs{};
+
+	// Accepts either no selection, or selection from an AVolume actor.
+	const int32 NumTargets = SceneState.TargetManager->CountSelectedAndTargetable(SceneState, AcceptAllReqs);
+	if (NumTargets > 0)
+	{
+		bool bHasValidTargets = false;
+		SceneState.TargetManager->EnumerateSelectedAndTargetableComponents(SceneState, AcceptAllReqs,
+			[&bHasValidTargets](UActorComponent* Component)
+			{
+				if (Component && Component->GetOwner() && Component->GetOwner()->IsA<AVolume>())
+				{
+					bHasValidTargets = true;
+				}
+			});
+
+		if (!bHasValidTargets)
+		{
+			return false;
+		}
+	}
+
 	return true;
 }
 
