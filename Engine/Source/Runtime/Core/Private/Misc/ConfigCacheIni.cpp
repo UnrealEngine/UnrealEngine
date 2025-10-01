@@ -5016,7 +5016,7 @@ static void DumpBranch(FOutputDevice& Ar, const FConfigBranch& Branch)
 	Ar.Logf(TEXT("Branch Static Hierarchy:"));
 	for (const TPair<int32, FUtf8String>& Pair: Branch.Hierarchy)
 	{
-		Ar.Logf(TEXT("  %s"), *Pair.Value);
+		Ar.Logf(TEXT("  %s"), *FString(Pair.Value));
 	}
 	if (Branch.DynamicLayers.GetHead())
 	{
