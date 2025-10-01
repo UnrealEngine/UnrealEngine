@@ -551,7 +551,7 @@ public:
 		if (!HasCachedData(X1, Y1, X2, Y2))
 		{
 			// The cache needs to be expanded, compute the new bounds : 
-			// The bounds we calculate here need to be what would be the result of calling CacheData with this region, meaning that they should include the previous bounds. This will let us pass the correct region of interest to PrepareRegionForCaching
+			// The bounds we calculate here need to be what would be the result of calling CacheData with this region, meaning that they should include the previous bounds
 			FIntRect NewCacheBounds(bIsValid ? FMath::Min(X1, CachedX1) : X1, bIsValid ? FMath::Min(Y1, CachedY1) : Y1, bIsValid ? FMath::Max(X2, CachedX2) : X2, bIsValid ? FMath::Max(Y2, CachedY2) : Y2);
 
 			// SelectiveRender only supports heightmaps at the moment.
@@ -1210,6 +1210,7 @@ public:
 	{
 		Collector.AddReferencedObject(LandscapeInfo);
 	}
+	
 	virtual FString GetReferencerName() const override
 	{
 		return TEXT("FLandscapeToolStrokeBase");
