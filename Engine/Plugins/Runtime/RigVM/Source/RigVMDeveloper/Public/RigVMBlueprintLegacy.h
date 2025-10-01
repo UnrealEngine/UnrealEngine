@@ -405,6 +405,9 @@ public:
 	virtual bool RemoveMemberVariable(const FName& InName) override;
 
 	UFUNCTION(BlueprintCallable, Category = "Variables")
+	virtual bool BulkRemoveMemberVariables(const TArray<FName>& InNames) override;
+
+	UFUNCTION(BlueprintCallable, Category = "Variables")
 	virtual bool RenameMemberVariable(const FName& InOldName, const FName& InNewName) override;
 
 	UFUNCTION(BlueprintCallable, Category = "Variables")

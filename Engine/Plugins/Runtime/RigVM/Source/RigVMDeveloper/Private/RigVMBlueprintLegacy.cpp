@@ -929,6 +929,21 @@ bool URigVMBlueprint::RemoveMemberVariable(const FName& InName)
 	return true;
 }
 
+bool URigVMBlueprint::BulkRemoveMemberVariables(const TArray<FName>& InNames)
+{
+	for (const FName& Name : InNames)
+	{
+		const int32 VarIndex = FBlueprintEditorUtils::FindNewVariableIndex(this, Name);
+		if (VarIndex == INDEX_NONE)
+		{
+			return false;
+		}
+	}
+
+	FBlueprintEditorUtils::BulkRemoveMemberVariables(this, InNames);
+	return true;
+}
+
 bool URigVMBlueprint::RenameMemberVariable(const FName& InOldName, const FName& InNewName)
 {
 	int32 VarIndex = FBlueprintEditorUtils::FindNewVariableIndex(this, InOldName);
