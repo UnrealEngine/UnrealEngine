@@ -820,11 +820,25 @@ void FClusterDAG::ReduceMesh( uint32 MeshIndex )
 	// Max out root node
 	const FClusterRef& LastClusterRef	= MeshInput[MeshIndex].Last();
 	FCluster& LastCluster				= LastClusterRef.GetCluster(*this);
+	FSphere3f LODBounds 				= LastCluster.LODBounds;
+
+	if( LastClusterRef.IsInstance() )
+	{
+		// Corner case: The root cluster comes from a single assembly part
+		const FMatrix44f& Transform = LastClusterRef.GetTransform( *this );
+		LODBounds.Center = Transform.TransformPosition( LODBounds.Center );
+		
+		const float MaxScale = Transform.GetScaleVector().GetMax();
+		LODBounds.W *= MaxScale;
+
+		AssemblyInstanceData[ LastClusterRef.InstanceIndex ].LODBounds		= LODBounds;
+		AssemblyInstanceData[ LastClusterRef.InstanceIndex ].ParentLODError	= 1e10f;
+	}
 	
 	FClusterGroup RootClusterGroup;
 	RootClusterGroup.Children.Add( LastClusterRef );
 	RootClusterGroup.Bounds				= LastCluster.SphereBounds;
-	RootClusterGroup.LODBounds			= LastCluster.LODBounds;
+	RootClusterGroup.LODBounds			= LODBounds;
 	RootClusterGroup.ParentLODError		= 1e10f;
 	RootClusterGroup.MipLevel			= LastCluster.MipLevel;
 	RootClusterGroup.MeshIndex			= MeshIndex;
