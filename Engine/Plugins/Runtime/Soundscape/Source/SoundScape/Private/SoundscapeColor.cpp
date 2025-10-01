@@ -211,8 +211,11 @@ void UActiveSoundscapeColor::OnTraceCompleted(const FTraceHandle& Handle, FTrace
 			// Update sound location
 			NewSoundParams.Location = Data.OutHits[0].ImpactPoint;
 
-			// Spawn new sound at updated location
-			SpawnSoundscapeColorVoice();
+			if (EvaluateColorPointDensity())
+			{
+				// Spawn new sound at updated location
+				SpawnSoundscapeColorVoice();
+			}
 		}
 	}
 }
@@ -351,59 +354,24 @@ void UActiveSoundscapeColor::Update()
 		}
 	}
 
-
-
 	// Play Sound if needed and valid sound available
 	if (Sound && bNeedToSpawnSound && World)
 	{
 		// Calculate Spawn Parameters
 		CalculateSpawnParams();
 
-		USoundscapeSubsystem* SoundscapeSubsystem = nullptr;
-
-		// Set flag for can spawn
-		bool bCanSpawnSound = true;
-
-		// Get Soundscape Subsystem
-		if (UGameInstance* GameInstance = World->GetGameInstance())
+		// Check to see if Position By Trace
+		if (SpawnBehavior.bPositionByTrace == false && EvaluateColorPointDensity())
 		{
-			SoundscapeSubsystem = GameInstance->GetSubsystem<USoundscapeSubsystem>();
+			//Spawn Color Voice
+			SpawnSoundscapeColorVoice();
 		}
-
-		// Check to see if Filter By Color Point Density is TRUE, determine if Soundscape Subsystem is still valid
-		if (SpawnBehavior.bFilterByColorPointDensity && SoundscapeSubsystem)
+		else if (bTracing == false)
 		{
-			// Cache Color Point Density of specified type
-			int32 ColorPointDensity = SoundscapeSubsystem->CheckColorPointDensity(NewSoundParams.Location, SpawnBehavior.ColorPoint);
-
-			// If Color Point Density is under threshold, set spawn flag to false
-			if (SpawnBehavior.MinColorPointNumber > ColorPointDensity)
-			{
-				bCanSpawnSound = false;
-			}
-
-			// Attempt Draw Debug Cell
-			SoundscapeSubsystem->DrawDebugCell(NewSoundParams.Location, bCanSpawnSound);
+			//If we're not currently mid-trace, spawn sound by trace
+			TraceHandle = SpawnSoundByTrace();
 		}
-
-		// If Sound can Spawn, Spawn
-		if(bCanSpawnSound)
-		{
-			// If not filtering by Color Point Density, then check to see if Position By Trace
-			if (SpawnBehavior.bPositionByTrace == false)
-			{
-				//Spawn Color Voice
-				SpawnSoundscapeColorVoice();
-			}
-			else if (bTracing == false)
-			{
-				//If we're not currently mid-trace, spawn sound by trace
-				TraceHandle = SpawnSoundByTrace();
-			}
-		}
-
 	}
-
 
 	// No longer the first time
 	bFirstSpawn = false;
@@ -491,6 +459,58 @@ void UActiveSoundscapeColor::CalculateSpawnParams()
 			}
 		}
 	}
+}
+
+bool UActiveSoundscapeColor::EvaluateColorPointDensity()
+{
+	// Check if we actually want to filter by color point density, otherwise return true
+	if (SpawnBehavior.bFilterByColorPointDensity)
+	{
+		// Get World
+		UWorld* World = GetWorld();
+
+		// Return false if failed to get world
+		if (!World)
+		{
+			return false;
+		}
+
+		// Get Soundscape Subsystem
+		UGameInstance* GameInstance = World->GetGameInstance();
+
+		if (!GameInstance)
+		{
+			return false;
+		}
+
+		// Check to see if Filter By Color Point Density is TRUE, determine if Soundscape Subsystem is still valid
+		if (USoundscapeSubsystem* SoundscapeSubsystem = GameInstance->GetSubsystem<USoundscapeSubsystem>())
+		{
+			// Cache Color Point Density of specified type
+			int32 ColorPointDensity = SoundscapeSubsystem->CheckColorPointDensity(NewSoundParams.Location, SpawnBehavior.ColorPoint);
+
+			// If Color Point Density is under threshold, set spawn flag to false
+			if (SpawnBehavior.MinColorPointNumber > ColorPointDensity)
+			{
+				// Attempt Draw Debug Cell
+				SoundscapeSubsystem->DrawDebugCell(NewSoundParams.Location, false);
+
+				// Failed to meet Color Point Density requirements, early out and do not spawn sound
+				return false;
+			}
+			
+			// Attempt Draw Debug Cell
+			SoundscapeSubsystem->DrawDebugCell(NewSoundParams.Location, true);
+
+			// We have met the threshold, return success
+			return true;
+		}
+
+		// If we failed getting the Game Instance, we do not want to return success
+		return false;
+	}
+
+	return true;
 }
 
 // Spawn a Color Voice
