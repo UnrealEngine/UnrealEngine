@@ -5,6 +5,8 @@
 #include "ProceduralVegetationModule.h"
 #include "DataTypes/PVGrowthData.h"
 #include "ProceduralVegetationPreset.h"
+#include "Facades/PVBranchFacade.h"
+#include "Facades/PVPointFacade.h"
 
 #define LOCTEXT_NAMESPACE "PVPresetLoaderSettings"
 
@@ -56,8 +58,11 @@ TArray<FPCGPinProperties> UPVPresetLoaderSettings::OutputPinProperties() const
 	{
 		for (const auto& [VariantName, VariantData] : Preset->Variants)
 		{
-			FPCGPinProperties& Pin = Properties.Emplace_GetRef(*VariantName, GetOutputPinTypeIdentifier());
-			Pin.bAllowMultipleData = false;
+			if (PV::Utilities::IsValidPVData(VariantData))
+			{
+				FPCGPinProperties& Pin = Properties.Emplace_GetRef(*VariantName, GetOutputPinTypeIdentifier());
+				Pin.bAllowMultipleData = false;
+			}
 		}
 	}
 
@@ -107,16 +112,31 @@ bool FPVPresetLoaderElement::ExecuteInternal(FPCGContext* InContext) const
 		return true;
 	}
 
+	bool bValidDataExist = false;
 	for (const auto& [VariantName, VariantData] : Settings->Preset->Variants)
 	{
-		UPVGrowthData* OutVariantData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
-		OutVariantData->Initialize(CopyTemp(VariantData));
+		if (PV::Utilities::IsValidPVData(VariantData))
+		{
+			UPVGrowthData* OutVariantData = FPCGContext::NewObject_AnyThread<UPVGrowthData>(InContext);
+			OutVariantData->Initialize(CopyTemp(VariantData));
 
-		FPCGTaggedData& CollectionOutput = InContext->OutputData.TaggedData.Emplace_GetRef();
-		CollectionOutput.Data = OutVariantData;
-		CollectionOutput.Pin = *VariantName;
+			FPCGTaggedData& CollectionOutput = InContext->OutputData.TaggedData.Emplace_GetRef();
+			CollectionOutput.Data = OutVariantData;
+			CollectionOutput.Pin = *VariantName;
+			bValidDataExist = true;
+		}
+		else
+		{
+			PCGLog::LogWarningOnGraph(FText::FromString(FString::Format(TEXT("Skipping variation {0} due to invalid data."), {*VariantName})), InContext);
+		}
 	}
 
+	if (!bValidDataExist)
+	{
+		PCGLog::LogErrorOnGraph(FText::FromString(FString::Format(TEXT("No valid variation found in data asset {0}"), { Settings->Preset.GetFName().ToString()})), InContext);
+		return true;
+	}
+	
 	return true;
 }
 

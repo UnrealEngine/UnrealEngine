@@ -69,7 +69,13 @@ bool FPVBoneReductionElement::ExecuteInternal(FPCGContext* InContext) const
 
 			TArray<PV::Facades::FBoneNode> BoneNodes;
 			float ReductionStrength = InputSettings->Strength;
-			BoneFacade.CreateBoneData(BoneNodes, ReductionStrength);
+
+			if (!BoneFacade.CreateBoneData(BoneNodes, ReductionStrength))
+			{
+				PCGLog::InputOutput::LogInvalidInputDataError(InContext);
+				return true;
+			}
+			
 			BoneFacade.SetBoneDataToCollection(BoneNodes);
 			
 			OutManagedArrayCollectionData->Initialize(MoveTemp(OutCollection));

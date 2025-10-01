@@ -58,8 +58,13 @@ bool FPVImporterElement::ExecuteInternal(FPCGContext* InContext) const
 	bool bSuccess = PV::LoadMegaPlantsJsonToCollection(Collection, SkeletonFilePath, ErrorMessage);
 	if (!bSuccess)
 	{
-		UE_LOG(LogProceduralVegetation, Error, TEXT("%s"), *ErrorMessage);
-		PCGLog::InputOutput::LogInvalidInputDataError(InContext);
+		PCGLog::LogErrorOnGraph(FText::FromString(ErrorMessage), InContext);
+		return true;
+	}
+
+	if (!PV::Utilities::IsValidPVData(Collection))
+	{
+		PCGLog::LogErrorOnGraph(FText::FromString(FString::Format(TEXT("Invalid data in the imported json {0}"), { SkeletonFilePath})), InContext);
 		return true;
 	}
 

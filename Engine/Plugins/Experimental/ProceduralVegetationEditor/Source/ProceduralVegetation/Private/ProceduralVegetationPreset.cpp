@@ -8,6 +8,7 @@
 #include "Facades/PVBranchFacade.h"
 #include "Facades/PVProfileFacade.h"
 #include "Helpers/PVJSONHelper.h"
+#include "Helpers/PVUtilities.h"
 
 void FPVPresetVariationInfo::Fill(FName InName, FManagedArrayCollection Collection)
 {
@@ -130,6 +131,35 @@ void UProceduralVegetationPreset::FillVariationInfo()
 		Info.Fill(FName(VariantName), VariantData);
 		PresetVariations.Emplace(Info);
 	}
+}
+
+void UProceduralVegetationPreset::ShowHideInternalProperties(bool bDebugEnable)
+{
+#if WITH_METADATA
+	FString CategoryName(TEXT("Preset Data"));
+	if (!bDebugEnable)
+	{
+		CategoryName = TEXT("Internal");
+	}
+
+	for (TFieldIterator<FProperty> It(StaticClass()); It; ++It)
+	{
+		FProperty* Property = *It;
+		if (Property && Property->HasMetaData(TEXT("DevelopmentOnly")))
+		{
+			Property->SetMetaData(TEXT("Category"), *CategoryName);
+		}
+	}
+
+	for (TFieldIterator<UFunction> It(StaticClass()); It; ++It)
+	{
+		UFunction* Function = *It;
+		if (Function && Function->HasMetaData(TEXT("DevelopmentOnly")))
+		{
+			Function->SetMetaData(TEXT("Category"), *CategoryName);
+		}
+	}
+#endif
 }
 
 void UProceduralVegetationPreset::CreateProfileDataAsset()
