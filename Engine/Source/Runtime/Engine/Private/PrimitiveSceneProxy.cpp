@@ -792,6 +792,7 @@ void FPrimitiveSceneProxy::BuildUniformShaderParameters(FPrimitiveUniformShaderP
 			.AllowInstanceCullingOcclusionQueries(AllowInstanceCullingOcclusionQueries())
 			.VisibleInGame(IsDrawnInGame())
 			.VisibleInEditor(IsDrawnInEditor())
+			.VisibleInMainPass(ShouldRenderInMainPass())
 			.VisibleInReflectionCaptures(IsVisibleInReflectionCaptures())
 			.VisibleInRealTimeSkyCaptures(IsVisibleInRealTimeSkyCaptures())
 			.VisibleInRayTracing(IsVisibleInRayTracing())

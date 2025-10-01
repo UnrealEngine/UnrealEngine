@@ -97,6 +97,7 @@ bool IsPrimitiveShown(FPrimitiveSceneData PrimitiveData, uint RenderFlags, bool 
 	const bool bForceHidden						= (PrimitiveData.VisibilityFlags & PRIMITIVE_VISIBILITY_FLAG_FORCE_HIDDEN) != 0u;
 	const bool bVisibleInGame					= (PrimitiveData.VisibilityFlags & PRIMITIVE_VISIBILITY_FLAG_VISIBLE_IN_GAME) != 0u;
 	const bool bVisibleInEditor					= (PrimitiveData.VisibilityFlags & PRIMITIVE_VISIBILITY_FLAG_VISIBLE_IN_EDITOR) != 0u;
+	const bool bVisibleInMainPass				= (PrimitiveData.VisibilityFlags & PRIMITIVE_VISIBILITY_FLAG_VISIBLE_IN_MAIN_PASS) != 0u;
 	const bool bVisibleInReflectionCaptures		= (PrimitiveData.VisibilityFlags & PRIMITIVE_VISIBILITY_FLAG_VISIBLE_IN_REFLECTION_CAPTURES) != 0u;
 	//const bool bVisibleInRealTimeSkyCaptures	= (PrimitiveData.VisibilityFlags & PRIMITIVE_VISIBILITY_FLAG_VISIBLE_IN_REAL_TIME_SKY_CAPTURES) != 0u;
 	//const bool bVisibleInRayTracing			= (PrimitiveData.VisibilityFlags & PRIMITIVE_VISIBILITY_FLAG_VISIBLE_IN_RAY_TRACING) != 0u;
@@ -113,6 +114,9 @@ bool IsPrimitiveShown(FPrimitiveSceneData PrimitiveData, uint RenderFlags, bool 
 	const bool bGameShowFlag					= (RenderFlags & NANITE_RENDER_FLAG_GAME_SHOW_FLAG_ENABLED) != 0u;
 	const bool bIsLumenCapture					= (RenderFlags & NANITE_RENDER_FLAG_IS_LUMEN_CAPTURE) != 0u;
 
+	// TODO: Make this explicit in RenderFlags?
+	const bool bIsMainPass = !bIsLumenCapture && !bIsShadowPass && (CULLING_PASS != CULLING_PASS_EXPLICIT_LIST);
+
 	if (RenderFlags & NANITE_RENDER_FLAG_DRAW_ONLY_RAYTRACING_FAR_FIELD)
 	{
 		return (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_RAYTRACING_FAR_FIELD);
@@ -121,6 +125,11 @@ bool IsPrimitiveShown(FPrimitiveSceneData PrimitiveData, uint RenderFlags, bool 
 	if (bForceHidden)
 	{
 		// Primitive is forcibly hidden
+		return false;
+	}
+
+	if (bIsMainPass && !bVisibleInMainPass)
+	{
 		return false;
 	}
 
