@@ -145,10 +145,9 @@ protected:
 	EVisibility CategoryButtonLabelVisibility;
 	
 	/*
-	 * Is the Category toolbar visible? This should be false if the Category toolbar has less than 2 categories,
-	 * because if there is only one showing it is superfluous to actually show it since it will always be selected.
+	 * Is the Category toolbar visible?
 	 */
-	EVisibility CategoryToolbarVisibility;
+	EVisibility CategoryToolbarVisibility = EVisibility::Visible;
 	
 	/** A TSharedPointer to the FUICommandList for the FUICommandInfos which load a tool palette */
 	TSharedPtr<FUICommandList> LoadToolPaletteCommandList;

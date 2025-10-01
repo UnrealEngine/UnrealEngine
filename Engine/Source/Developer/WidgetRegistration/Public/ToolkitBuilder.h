@@ -206,6 +206,13 @@ public:
 	UE_API void InitializeCategoryToolbar(bool bInitLoadToolPaletteMap);
 
 	/**
+	 * Sets the visibility of the category toolbar. Call RefreshCategoryToolbarWidget to apply
+	 * changes in visibility.
+	 * @param Visibility the visibility state to apply
+	 */
+	UE_API void SetCategoryToolbarVisibility(EVisibility Visibility);
+
+	/**
 	 * Sets the display name for the active tool
 	 *
 	 * @param InActiveToolDisplayName an FText that holds the name of the currently active tool
