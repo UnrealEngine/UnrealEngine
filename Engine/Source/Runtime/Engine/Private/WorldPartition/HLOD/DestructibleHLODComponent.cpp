@@ -17,6 +17,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogHLODDestruction, Log, All);
 
 UWorldPartitionDestructibleHLODComponent::UWorldPartitionDestructibleHLODComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, VisibilityTextureSize(0)
 {
 	SetIsReplicatedByDefault(true);
 }
@@ -237,6 +238,7 @@ void UWorldPartitionDestructibleHLODComponent::SetupVisibilityTexture()
 			if (DynamicInstanceTexture)
 			{
 				VisibilityTexture = DynamicInstanceTexture;
+				VisibilityTextureSize = TextureSize;
 			}
 
 			if (VisibilityTexture)
@@ -281,33 +283,21 @@ void UWorldPartitionDestructibleHLODComponent::UpdateVisibilityTexture()
 		if (FApp::CanEverRender() && ensure(TextureResource))
 		{
 			ENQUEUE_RENDER_COMMAND(FUpdateHLODVisibilityTexture)(
-				[TextureResource, VisibilityBuffer = VisibilityBuffer](FRHICommandListImmediate& RHICmdList)
-			{
-					UpdateVisibilityTexture_RenderThread(TextureResource, VisibilityBuffer);
-			});
+				[TextureResource, VisibilityTextureSize = VisibilityTextureSize, VisibilityBuffer = VisibilityBuffer](FRHICommandListImmediate& RHICmdList)
+				{
+					FRHITexture* TextureRHI = TextureResource->GetTexture2DRHI();
+					FRHILockTextureArgs LockArgs = FRHILockTextureArgs::Lock2D(TextureRHI, 0, RLM_WriteOnly, false, false);
+					FRHILockTextureResult LockResult = RHICmdList.LockTexture(LockArgs);
+					{
+						checkf(VisibilityTextureSize <= LockResult.Stride, TEXT("UpdateVisibilityTexture: copy dest (%d) is smaller than source (%d)"), LockResult.Stride, VisibilityTextureSize);
+						checkf(VisibilityTextureSize <= (uint32)VisibilityBuffer.Num(), TEXT("UpdateVisibilityTexture: Visibility texture size (%d) is greater than the visibility buffer size (%d)"), VisibilityTextureSize, VisibilityBuffer.Num());
+						uint32 CopyLen = FMath::Min(VisibilityTextureSize, FMath::Min(LockResult.Stride, (uint32)VisibilityBuffer.Num()));
+						FMemory::Memcpy((uint8*)LockResult.Data, VisibilityBuffer.GetData(), CopyLen);
+					}
+					RHICmdList.UnlockTexture(LockArgs);
+				});
 		}
 	}
-}
-
-void UWorldPartitionDestructibleHLODComponent::UpdateVisibilityTexture_RenderThread(FTexture2DDynamicResource* TextureResource, const TArray<uint8>& VisibilityBuffer)
-{
-	check(IsInRenderingThread());
-
-	FRHITexture* TextureRHI = TextureResource->GetTexture2DRHI();
-
-	uint32 DestStride = 0;
-	uint8* DestData = reinterpret_cast<uint8*>(RHILockTexture2D(TextureRHI, 0, RLM_WriteOnly, DestStride, false, false));
-
-#if !(UE_BUILD_SHIPPING)
-	if ((uint32)VisibilityBuffer.Num() > DestStride)
-	{
-		UE_LOG(LogHLODDestruction, Fatal, TEXT("UpdateVisibilityTexture_RenderThread: copy dest (%d) is smaller than source (%d). Memory will be stomped."), DestStride, VisibilityBuffer.Num());
-	}
-#endif
-
-	FMemory::Memcpy(DestData, VisibilityBuffer.GetData(), FMath::Min((uint32)VisibilityBuffer.Num(), DestStride));
-
-	RHIUnlockTexture2D(TextureRHI, 0, false, false);
 }
 
 #if WITH_EDITOR
