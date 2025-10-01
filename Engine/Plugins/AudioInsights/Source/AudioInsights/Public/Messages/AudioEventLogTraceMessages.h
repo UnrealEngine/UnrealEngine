@@ -39,7 +39,7 @@ namespace UE::Audio::Insights
 		FAudioEventLogMessage(const Trace::IAnalyzer::FOnEventContext& InContext);
 
 		virtual uint32 GetSizeOf() const override;
-		virtual uint32 GetID() const override { return PlayOrder; }
+		virtual uint64 GetID() const override { return PlayOrder; }
 		virtual const FName GetMessageName() const override;
 
 		::Audio::FDeviceId DeviceId = INDEX_NONE;

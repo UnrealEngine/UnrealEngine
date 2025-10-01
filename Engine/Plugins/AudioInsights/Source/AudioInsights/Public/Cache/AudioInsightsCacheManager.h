@@ -51,7 +51,7 @@ namespace UE::Audio::Insights
 		// @param ID: When overloaded, the search algorithm will only return messages that have a matching ID.
 		//			  If left at INDEX_NONE, the search algorithm will return the closest message irrespective of ID
 		template<TIsCacheableMessage T>
-		const T* FindClosestMessage(const FName& MessageID, const double Timestamp, const uint32 ID = INDEX_NONE) const
+		const T* FindClosestMessage(const FName& MessageID, const double Timestamp, const uint64 ID = INDEX_NONE) const
 		{
 			uint32 ReadIndex = INDEX_NONE;
 			for (uint32 Index = 0u; Index < Cache.Capacity(); ++Index)
@@ -97,7 +97,7 @@ namespace UE::Audio::Insights
 		// @param ID: When overloaded, the search algorithm will only return messages that have a matching ID.
 		//			  If left at INDEX_NONE, the search algorithm will return all matching messages irrespective of ID
 		template<TIsCacheableMessage T>
-		void IterateOverRange(const FName& MessageID, const double Start, const double End, TFunctionRef<void(const T& Message)> OnMessageFunc, const uint32 ID = INDEX_NONE) const
+		void IterateOverRange(const FName& MessageID, const double Start, const double End, TFunctionRef<void(const T& Message)> OnMessageFunc, const uint64 ID = INDEX_NONE) const
 		{
 			uint32 ReadIndex = StartIndex;
 			double LatestChunkStartTimestamp = -1.0;
@@ -167,7 +167,7 @@ namespace UE::Audio::Insights
 		// Iterates over the cache from the start to a chosen timestamp for a specific message ID
 		// Will stop iterating if the end of the cache is reached
 		template<TIsCacheableMessage T>
-		void IterateTo(const FName& MessageID, const double End, TFunctionRef<void(const T& Message)> OnMessageFunc, const uint32 ID = INDEX_NONE) const
+		void IterateTo(const FName& MessageID, const double End, TFunctionRef<void(const T& Message)> OnMessageFunc, const uint64 ID = INDEX_NONE) const
 		{
 			constexpr double Start = 0.0;
 			IterateOverRange<T>(MessageID, Start, End, OnMessageFunc, ID);
@@ -175,14 +175,14 @@ namespace UE::Audio::Insights
 
 		// Iterates over the cache from a chosen timestamp to the end of the cache for a specific message ID
 		template<TIsCacheableMessage T>
-		void IterateFrom(const FName& MessageID, const double Start, TFunctionRef<void(const T& Message)> OnMessageFunc, const uint32 ID = INDEX_NONE) const
+		void IterateFrom(const FName& MessageID, const double Start, TFunctionRef<void(const T& Message)> OnMessageFunc, const uint64 ID = INDEX_NONE) const
 		{
 			IterateOverRange<T>(MessageID, Start, GetCacheEndTimeStamp(), OnMessageFunc, ID);
 		}
 
 		// Iterates over the entire cache for a specific message ID
 		template<TIsCacheableMessage T>
-		void IterateOverAll(const FName& MessageID, TFunctionRef<void(const T& Message)> OnMessageFunc, const uint32 ID = INDEX_NONE) const
+		void IterateOverAll(const FName& MessageID, TFunctionRef<void(const T& Message)> OnMessageFunc, const uint64 ID = INDEX_NONE) const
 		{
 			constexpr double Start = 0.0;
 			IterateOverRange<T>(MessageID, Start, GetCacheEndTimeStamp(), OnMessageFunc, ID);

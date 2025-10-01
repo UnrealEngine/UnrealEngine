@@ -55,7 +55,8 @@ namespace UE::Audio::Insights
 #if WITH_EDITOR
 		void CollectParamsForTimestamp(const FAudioInsightsCacheManager& CacheManager, const double TimeMarker);
 #else
-		void CollectParamsForTimestampStandalone(const TArray<uint32>& ActiveSoundPlayOrderArray, const double TimeMarker);
+		void CollectParamsForTimestampStandalone(const double TimeMarker);
+		void CollectParameterPlayOrderIDsRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, TArray<uint32>& OutPlayOrderArray);
 #endif // WITH_EDITOR
 
 		void CacheIsPlottingFlagRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);
@@ -76,13 +77,13 @@ namespace UE::Audio::Insights
 		struct SoundMessageIDs
 		{
 			const ::Audio::FDeviceId DeviceId;
-			const uint32 PlayOrder;
+			const uint32 ActiveSoundPlayOrder;
 		};
 
 		TMap<uint32, SoundEntryKeys> ActiveSoundToEntryKeysMap;
 		TArray<SoundMessageIDs> EntriesTimingOut;
 		TSet<uint32> SoundsStoppedBeforeStart;
-		TSet<uint32> PlottingSoundEntries;
+		TSet<uint64> PlottingSoundEntries;
 
 		double DashboardTimeoutTime = 3.0;
 

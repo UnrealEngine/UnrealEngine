@@ -29,7 +29,7 @@ namespace UE::Audio::Insights
 		FSubmixMessageBase() = default;
 		FSubmixMessageBase(const Trace::IAnalyzer::FOnEventContext& InContext);
 
-		virtual uint32 GetID() const override { return SubmixId; };
+		virtual uint64 GetID() const override { return SubmixId; };
 		virtual uint32 GetSizeOf() const override { return sizeof(FSubmixMessageBase); };
 
 		::Audio::FDeviceId DeviceId = INDEX_NONE;

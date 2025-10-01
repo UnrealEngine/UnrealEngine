@@ -27,7 +27,7 @@ namespace UE::Audio::Insights
 		FVirtualLoopMessageBase() = default;
 		FVirtualLoopMessageBase(const Trace::IAnalyzer::FOnEventContext& InContext);
 
-		virtual uint32 GetID() const override { return PlayOrder; }
+		virtual uint64 GetID() const override { return PlayOrder; }
 
 		::Audio::FDeviceId DeviceId = INDEX_NONE;
 		uint32 PlayOrder = INDEX_NONE;

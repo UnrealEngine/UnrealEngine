@@ -469,7 +469,7 @@ namespace UE::Audio::Insights
 		// Initialize curve data and metadata
 		if (!PlotWidgetMetadataPerCurve.IsValid())
 		{
-			PlotWidgetMetadataPerCurve = MakeShared<TMap<int32, SAudioCurveView::FCurveMetadata>>();
+			PlotWidgetMetadataPerCurve = MakeShared<TMap<uint64, SAudioCurveView::FCurveMetadata>>();
 			for (const FName& ColumnName : ColumnNames)
 			{
 				TSharedPtr<FPointDataPerCurveMap> PointDataPerCurveMap = MakeShared<FPointDataPerCurveMap>();
@@ -545,7 +545,7 @@ namespace UE::Audio::Insights
 			return;
 		}
 
-		const uint32 SourceId = Entry->GetEntryID();
+		const uint64 SourceId = Entry->GetEntryID();
 		const bool bPlotIsEnabled = GetIsPlotEnabledForEntry(*Entry);
 
 		if (SourceId == INDEX_NONE || !bPlotIsEnabled)

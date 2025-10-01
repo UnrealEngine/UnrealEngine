@@ -42,8 +42,8 @@ namespace UE::Audio::Insights
 
 	private:
 		using FPlotCurvePoint = SAudioCurveView::FCurvePoint;
-		using FPointDataPerCurveMap = TMap<int32, TArray<FPlotCurvePoint>>; // Map of source id to data point array 
-		using FLatestTimestampPerCurveMap = TMap<int32, double>; // Map of source id to most recent timestamp associated with any data
+		using FPointDataPerCurveMap = TMap<uint64, TArray<FPlotCurvePoint>>; // Map of source id to data point array 
+		using FLatestTimestampPerCurveMap = TMap<uint64, double>; // Map of source id to most recent timestamp associated with any data
 		using FPlotCurveMetadata = SAudioCurveView::FCurveMetadata;
 
 		void OnAnalysisStarting(const double Timestamp);
@@ -105,7 +105,7 @@ namespace UE::Audio::Insights
 		TMap<FName, TSharedPtr<FLatestTimestampPerCurveMap>> ColumnNameToLatestTimestamp;
 
 		// SourceId to metadata for the corresponding curve
-		TSharedPtr<TMap<int32, FPlotCurveMetadata>> PlotWidgetMetadataPerCurve;
+		TSharedPtr<TMap<uint64, FPlotCurveMetadata>> PlotWidgetMetadataPerCurve;
 
 		// Column names for plot selector widget 
 		TArray<FName> ColumnNames;
