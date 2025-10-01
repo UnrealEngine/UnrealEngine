@@ -257,6 +257,7 @@ namespace HordeServer.Issues
 			response.RootCommitId = issue.RootCommitId;
 			response.RootCauseCategory = issue.RootCauseCategory;
 			response.RootCauseSummary = issue.RootCauseSummary;
+			response.DuplicateIssueId = issue.DuplicateIssueId;
 			response.ResolvedAt = issue.ResolvedAt;
 			if (resolvedBy != null)
 			{
@@ -508,6 +509,7 @@ namespace HordeServer.Issues
 			response.RootCommitId = issue.RootCommitId;
 			response.RootCauseCategory = issue.RootCauseCategory;
 			response.RootCauseSummary = issue.RootCauseSummary;
+			response.DuplicateIssueId = issue.DuplicateIssueId;
 			response.ResolvedAt = issue.ResolvedAt;
 			response.ResolvedBy = details.ResolvedBy?.Login;
 			response.ResolvedById = details.ResolvedBy?.Id.ToString();
@@ -843,7 +845,7 @@ namespace HordeServer.Issues
 				removeSpans = request.RemoveSpans.ConvertAll(x => ObjectId.Parse(x));
 			}
 
-			if (!await _issueService.UpdateIssueAsync(issueId, request.Summary, request.Description, request.Promoted, newOwnerId, newNominatedById, request.Acknowledged, newDeclinedById, request.FixCommitId, request.FixSystemic, request.RootCommitId, request.RootCauseCategory, request.RootCauseSummary, newResolvedById, addSpans, removeSpans, request.ExternalIssueKey, newQuarantinedById, newForceClosedById, initiatedById: User.GetUserId()))
+			if (!await _issueService.UpdateIssueAsync(issueId, request.Summary, request.Description, request.Promoted, newOwnerId, newNominatedById, request.Acknowledged, newDeclinedById, request.FixCommitId, request.FixSystemic, request.RootCommitId, request.RootCauseCategory, request.RootCauseSummary, request.DuplicateIssueId, newResolvedById, addSpans, removeSpans, request.ExternalIssueKey, newQuarantinedById, newForceClosedById, initiatedById: User.GetUserId()))
 			{
 				return NotFound();
 			}

@@ -419,6 +419,11 @@ namespace EpicGames.Horde.Issues
 		public string? RootCauseSummary { get; set; }
 
 		/// <summary>
+		/// Duplicate issue id
+		/// </summary>
+		public int? DuplicateIssueId { get; set; }
+
+		/// <summary>
 		/// Time at which the issue was resolved
 		/// </summary>
 		public DateTime? ResolvedAt { get; set; }
@@ -646,6 +651,11 @@ namespace EpicGames.Horde.Issues
 		public string? RootCauseSummary { get; set; }
 
 		/// <summary>
+		/// Duplcate issue id
+		/// </summary>
+		public int? DuplicateIssueId { get; set; }
+
+		/// <summary>
 		/// Whether the issue is marked fixed as a systemic issue
 		/// </summary>
 		public bool FixSystemic
@@ -806,6 +816,11 @@ namespace EpicGames.Horde.Issues
 		/// Root Cause Summary for this issue
 		/// </summary>
 		public string? RootCauseSummary { get; set; }
+
+		/// <summary>
+		/// Duplicate Issue Id
+		/// </summary>
+		public int? DuplicateIssueId { get; set; }
 
 		/// <summary>
 		/// Whether the issue should be marked as resolved

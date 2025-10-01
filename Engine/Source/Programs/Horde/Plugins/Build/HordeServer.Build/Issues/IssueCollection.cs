@@ -131,6 +131,9 @@ namespace HordeServer.Issues
 			[BsonIgnoreIfNull]
 			public string? RootCauseSummary { get; set; }
 
+			[BsonIgnoreIfNull]
+			public int? DuplicateIssueId { get; set; }
+
 			public List<IssueStreamDocument> Streams { get; set; } = new List<IssueStreamDocument>();
 
 			[BsonElement("Suspects"), BsonIgnoreIfNull]
@@ -665,17 +668,17 @@ namespace HordeServer.Issues
 			public async ValueTask DisposeAsync()
 			{
 				try
+			{
+				_telemetrySpan.Dispose();
+				if (_timer.Elapsed.TotalSeconds >= 2.5)
 				{
-					_telemetrySpan.Dispose();
-					if (_timer.Elapsed.TotalSeconds >= 2.5)
-					{
 						_logger.LogWarning("Issue lock '{Purpose}' held for {TimeSpan}s", _purpose, (int)_timer.Elapsed.TotalSeconds);
-						_timer.Reset();
-					}
+					_timer.Reset();
+				}
 				}
 				finally
 				{
-					await _redisLock.DisposeAsync();
+				await _redisLock.DisposeAsync();
 				}
 			}
 		}
@@ -944,6 +947,19 @@ namespace HordeServer.Issues
 					issueLogger.LogInformation("{Commit} marked as root commit for Issue", newIssue.RootCommitId);
 				}
 			}
+
+			if (newIssue.DuplicateIssueId != oldIssue.DuplicateIssueId)
+			{
+				if (newIssue.DuplicateIssueId == null)
+				{
+					issueLogger.LogInformation("Duplicate Issue Id cleared");
+				}
+				else
+				{
+					issueLogger.LogInformation("Duplicate Issue Id set to {IssueId}", newIssue.DuplicateIssueId);
+				}
+			}
+
 			if (newIssue.ResolvedById != oldIssue.ResolvedById)
 			{
 				if (newIssue.ResolvedById == null)
@@ -1396,6 +1412,18 @@ namespace HordeServer.Issues
 				else
 				{
 					updates.Add(Builders<IssueDocument>.Update.Set(x => x.RootCauseSummary, options.RootCauseSummary));
+				}
+			}
+
+			if (options.DuplicateIssueId != null)
+			{
+				if (options.DuplicateIssueId < 0)
+				{
+					updates.Add(Builders<IssueDocument>.Update.Unset(x => x.DuplicateIssueId));
+				}
+				else
+				{
+					updates.Add(Builders<IssueDocument>.Update.Set(x => x.DuplicateIssueId, options.DuplicateIssueId));
 				}
 			}
 

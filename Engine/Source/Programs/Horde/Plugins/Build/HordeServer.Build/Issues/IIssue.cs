@@ -124,6 +124,11 @@ namespace HordeServer.Issues
 		public string? RootCauseSummary { get; }
 
 		/// <summary>
+		/// An issue id that is marked as a duplicate
+		/// </summary>
+		public int? DuplicateIssueId { get; }
+
+		/// <summary>
 		/// Whether the issue is marked fixed as systemic
 		/// </summary>
 		public bool FixSystemic { get; }
