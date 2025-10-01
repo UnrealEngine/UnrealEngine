@@ -517,7 +517,7 @@ namespace HordeServer.Issues
 				}
 			}
 
-			await using IAsyncDisposable csLock = await _issueCollection.EnterCriticalSectionAsync();
+			await using IAsyncDisposable csLock = await _issueCollection.EnterCriticalSectionAsync(nameof(UpdateIssueAsync));
 
 			List<IIssue> updateIssues = new List<IIssue>();
 			updateIssues.Add(issue);
@@ -582,25 +582,36 @@ namespace HordeServer.Issues
 
 		async Task UpdateCompleteStepsAsync(CancellationToken cancellationToken)
 		{
-			using TelemetrySpan tracerSpan = _tracer.StartActiveSpan($"{nameof(IssueService)}.{nameof(UpdateCompleteStepsAsync)}");
-			while (await _completeSteps.Reader.WaitToReadAsync(cancellationToken))
+			try
 			{
-				CompleteStep? completeStep;
-				if (_completeSteps.Reader.TryRead(out completeStep))
+				while (await _completeSteps.Reader.WaitToReadAsync(cancellationToken))
 				{
-					IJob? job = await _jobService.GetJobAsync(completeStep.JobId, cancellationToken);
-					if (job != null)
+					if (!_completeSteps.Reader.TryRead(out CompleteStep? completeStep))
 					{
-						try
+						continue;
+					}
+					
+					try
+					{
+						IJob? job = await _jobService.GetJobAsync(completeStep.JobId, cancellationToken);
+						if (job != null)
 						{
 							await UpdateCompleteStepAsync(job, job.Graph, completeStep.BatchId, completeStep.StepId, CancellationToken.None);
 						}
-						catch (Exception ex)
-						{
-							_logger.LogError(ex, "Exception while updating issues for {JobId}:{BatchId}:{StepId} - {Message}", completeStep.JobId, completeStep.BatchId, completeStep.StepId, ex.Message);
-						}
+					}
+					catch (Exception ex)
+					{
+						_logger.LogError(ex, "Exception while updating issues for {JobId}:{BatchId}:{StepId} - {Message}", completeStep.JobId, completeStep.BatchId, completeStep.StepId, ex.Message);
 					}
 				}
+			}
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+			{
+			}
+			catch (Exception ex)
+			{
+				_logger.LogError(ex, "Fatal error in {MethodName} - background thread stopping", nameof(UpdateCompleteStepsAsync));
+				throw;
 			}
 		}
 
@@ -673,7 +684,7 @@ namespace HordeServer.Issues
 			HashSet<IssueEventGroupInternal> eventGroups = await GetEventGroupsForStepAsync(job, batch, step, node, annotations, workflow, cancellationToken);
 
 			// Try to update all the events. We may need to restart this due to optimistic transactions, so keep track of any existing spans we do not need to check against.
-			await using (IAsyncDisposable issueLock = await _issueCollection.EnterCriticalSectionAsync())
+			await using (IAsyncDisposable issueLock = await _issueCollection.EnterCriticalSectionAsync(nameof(UpdateCompleteStepAsync)))
 			{
 				HashSet<ObjectId> checkedSpanIds = new HashSet<ObjectId>();
 				for (; ; )

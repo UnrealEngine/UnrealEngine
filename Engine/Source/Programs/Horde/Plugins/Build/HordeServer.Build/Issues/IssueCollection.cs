@@ -649,26 +649,34 @@ namespace HordeServer.Issues
 		sealed class IssueLock : IAsyncDisposable
 		{
 			readonly RedisLock _redisLock;
+			readonly string _purpose;
 			readonly Stopwatch _timer = Stopwatch.StartNew();
 			readonly TelemetrySpan _telemetrySpan;
 			readonly ILogger _logger;
 
-			public IssueLock(RedisLock redisLock, Tracer tracer, ILogger logger)
+			public IssueLock(RedisLock redisLock, string purpose, Tracer tracer, ILogger logger)
 			{
 				_redisLock = redisLock;
-				_telemetrySpan = tracer.StartActiveSpan("Holding Issue Lock").SetAttribute("Stack", Environment.StackTrace);
+				_purpose = purpose;
+				_telemetrySpan = tracer.StartActiveSpan("Holding Issue Lock").SetAttribute("horde.purpose", _purpose);
 				_logger = logger;
 			}
 
 			public async ValueTask DisposeAsync()
 			{
-				_telemetrySpan.Dispose();
-				if (_timer.Elapsed.TotalSeconds >= 2.5)
+				try
 				{
-					_logger.LogWarning("Issue lock held for {TimeSpan}s. Released from {Stack}.", (int)_timer.Elapsed.TotalSeconds, Environment.StackTrace);
-					_timer.Reset();
+					_telemetrySpan.Dispose();
+					if (_timer.Elapsed.TotalSeconds >= 2.5)
+					{
+						_logger.LogWarning("Issue lock '{Purpose}' held for {TimeSpan}s", _purpose, (int)_timer.Elapsed.TotalSeconds);
+						_timer.Reset();
+					}
 				}
-				await _redisLock.DisposeAsync();
+				finally
+				{
+					await _redisLock.DisposeAsync();
+				}
 			}
 		}
 
@@ -743,25 +751,25 @@ namespace HordeServer.Issues
 		}
 
 		/// <inheritdoc/>
-		public async Task<IAsyncDisposable> EnterCriticalSectionAsync()
+		public async Task<IAsyncDisposable> EnterCriticalSectionAsync(string purpose)
 		{
 			Stopwatch timer = Stopwatch.StartNew();
 			TimeSpan nextNotifyTime = TimeSpan.FromSeconds(10.0);
 
 			RedisLock issueLock = new(_redisService.GetDatabase(), "issues/lock");
-			using (TelemetrySpan telemetrySpan = _tracer.StartActiveSpan("Wait for Issue Lock").SetAttribute("Trace", Environment.StackTrace))
+			using (TelemetrySpan telemetrySpan = _tracer.StartActiveSpan("Wait for Issue Lock").SetAttribute("horde.purpose", purpose))
 			{
 				while (!await issueLock.AcquireAsync(TimeSpan.FromMinutes(1)))
 				{
 					if (timer.Elapsed > nextNotifyTime)
 					{
-						_logger.LogWarning("Waiting on lock over issue collection for {TimeSpan} ms", timer.ElapsedMilliseconds);
+						_logger.LogWarning("Waiting on lock '{Purpose}' over issue collection for {TimeSpan} ms", purpose, timer.ElapsedMilliseconds);
 						nextNotifyTime *= 2;
 					}
 					await Task.Delay(TimeSpan.FromMilliseconds(100));
 				}
 			}
-			return new IssueLock(issueLock, _tracer, _logger);
+			return new IssueLock(issueLock, purpose, _tracer, _logger);
 		}
 
 		async Task<IssueDocument?> TryUpdateIssueAsync(IIssue issue, UpdateDefinition<IssueDocument> update, CancellationToken cancellationToken)

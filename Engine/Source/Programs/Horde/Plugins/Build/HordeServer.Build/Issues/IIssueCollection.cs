@@ -26,8 +26,9 @@ namespace HordeServer.Issues
 		/// <summary>
 		/// Attempts to enters a critical section over the issue collection. Used for performing operations that require coordination of several documents (eg. attaching spans to issues).
 		/// </summary>
+		/// <param name="purpose">Descriptive name for what purpose lock is held. Solely for logging and debugging</param>
 		/// <returns>The disposable critical section</returns>
-		Task<IAsyncDisposable> EnterCriticalSectionAsync();
+		Task<IAsyncDisposable> EnterCriticalSectionAsync(string purpose);
 
 		#region Issues
 
