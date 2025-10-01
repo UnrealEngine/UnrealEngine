@@ -180,7 +180,7 @@ public:
 	bool bExposeToLibrary = false;
 
 	/** Contains the data relevant for PCG Editor Mode usage. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta=(EditCondition = "bExposeToLibrary", EditConditionHides, PCGNoHash))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta=(EditConditionHides, PCGNoHash))
 	FPCGGraphToolData ToolData;
 
 	/** When enabled, this graph can be executed outside of the world using an editor execution source. */
