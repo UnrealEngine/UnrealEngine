@@ -1339,6 +1339,9 @@ public:
 	// Function to init the replicated properties
 	ENGINE_API virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifeTimeProps) const override;
 
+	// Function called just before replication, alter the active state of replicated properties
+	ENGINE_API virtual void PreReplication(IRepChangedPropertyTracker& ChangedPropertyTracker) override;
+
 	// Used to create any physics engine information for this component 
 	ENGINE_API virtual void BeginPlay() override;
 
