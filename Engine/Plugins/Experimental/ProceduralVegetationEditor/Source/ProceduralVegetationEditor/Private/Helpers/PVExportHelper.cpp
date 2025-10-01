@@ -6,6 +6,7 @@
 #include "DynamicMeshEditor.h"
 #include "DynamicWindImportData.h"
 #include "DynamicWindSkeletalData.h"
+#include "EngineAnalytics.h"
 #include "MeshDescriptionToDynamicMesh.h"
 #include "PackageTools.h"
 #include "PlanarCut.h"
@@ -43,6 +44,7 @@
 #include "GeometryScript/GeometryScriptTypes.h"
 #include "GeometryScript/MeshAssetFunctions.h"
 #include "GeometryScript/MeshBoneWeightFunctions.h"
+#include "Helpers/PVAnalyticsHelper.h"
 
 #include "Helpers/PVUtilities.h"
 
@@ -224,6 +226,8 @@ namespace PV::Export::Internal
 		
 		return Package;
 	}
+
+	
 
 	TObjectPtr<UDynamicMesh> CollectionToDynamicMesh(const FManagedArrayCollection& Collection)
 	{
@@ -1490,12 +1494,17 @@ namespace PV::Export
 
 		TArray<UPackage*> ModifiedPackages;
 
+		FDateTime ExportStartTime = FDateTime::Now();
+		TArray<FAnalyticsEventAttribute> ExportAnalyticsAttributes = Analytics::GatherExportCommonAttributes(Collection, ExportParams);
+
 		if (ExportParams.ExportMeshType == EPVExportMeshType::StaticMesh)
 		{
 			if (Utilities::DoesConflictingPackageExist(MeshPackageName, UStaticMesh::StaticClass()))
 			{
 				return false;
 			}
+
+			Analytics::SendExportStartEvent(ExportAnalyticsAttributes);
 
 			if (TObjectPtr<UStaticMesh> ExistingMeshAsset = Internal::GetAssetOfType<UStaticMesh>(MeshPackageName))
 			{
@@ -1536,6 +1545,8 @@ namespace PV::Export
 			{
 				return false;
 			}
+
+			Analytics::SendExportStartEvent(ExportAnalyticsAttributes);
 
 			if (TObjectPtr<USkeletalMesh> ExistingMeshAsset = Internal::GetAssetOfType<USkeletalMesh>(MeshPackageName))
 			{
@@ -1589,6 +1600,9 @@ namespace PV::Export
 				}
 			}
 		}
+		double ExportTime = (FDateTime::Now() - ExportStartTime).GetTotalSeconds();
+
+		Analytics::SendExportFinishedEvent(ExportAnalyticsAttributes, ExportTime);
 
 		return true;
 	}

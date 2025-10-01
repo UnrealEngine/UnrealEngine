@@ -11,6 +11,7 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGSettingsHelpers.h"
+#include "Helpers/PVAnalyticsHelper.h"
 
 #define LOCTEXT_NAMESPACE "PVFoliagePaletteSettings"
 
@@ -39,6 +40,40 @@ void UPVFoliagePaletteSettings::PostEditChangeProperty(FPropertyChangedEvent& Pr
 		DirtyCache();
 	}
 }
+
+void UPVFoliagePaletteSettings::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeChainProperty(PropertyChangedEvent);
+
+	FProperty* Property = PropertyChangedEvent.Property;
+	FProperty* MemberProperty = nullptr;
+
+	if (PropertyChangedEvent.PropertyChain.GetActiveMemberNode())
+	{
+		MemberProperty = PropertyChangedEvent.PropertyChain.GetActiveMemberNode()->GetValue();
+	}
+
+	if (MemberProperty && Property)
+	{
+		if (MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UPVFoliagePaletteSettings, FoliageMeshes))
+		{
+			FName Name = Property->GetFName();
+			
+			int Index = PropertyChangedEvent.GetArrayIndex(Name.ToString());
+
+			if (Index >= 0 && FoliageMeshes.Num() > Index)
+			{
+				if (!FoliageMeshes[Index].IsNull())
+				{
+					FString MeshPath = FoliageMeshes[Index].ToString();
+
+					PV::Analytics::SendFoliageMeshChangeEvent(MeshPath);	
+				}
+			}
+		}
+	}
+}
+
 #endif
 
 FPCGDataTypeIdentifier UPVFoliagePaletteSettings::GetInputPinTypeIdentifier() const

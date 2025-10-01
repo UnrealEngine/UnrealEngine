@@ -13,6 +13,7 @@
 #include "Misc/PackageName.h"
 #include "AssetRegistry/AssetData.h"
 #include "Misc/FileHelper.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 
 namespace PV::Utilities
 {
@@ -218,5 +219,31 @@ namespace PV::Utilities
 		}
 
 		return false;
+	}
+
+	int32 GetMeshTriangles(const FString InMeshPath)
+	{
+		UStaticMesh* StaticFoliageMesh = LoadObject<UStaticMesh>(nullptr, *InMeshPath);
+		USkeletalMesh* SkeletalFoliageMesh = LoadObject<USkeletalMesh>(nullptr, *InMeshPath);
+
+		int32 NumTriangles = 0;
+		
+		if (StaticFoliageMesh)
+		{
+			NumTriangles = StaticFoliageMesh->GetNumTriangles(0);
+		}
+		else if (SkeletalFoliageMesh)
+		{
+			FSkeletalMeshRenderData* SkelMeshRenderData = SkeletalFoliageMesh->GetResourceForRendering();
+			if (SkelMeshRenderData && SkelMeshRenderData->LODRenderData.Num() > 0)
+			{
+				const FSkeletalMeshLODRenderData& LODData = SkelMeshRenderData->LODRenderData[0];
+				NumTriangles = LODData.GetTotalFaces();
+			}
+
+			return NumTriangles;
+		}
+
+		return NumTriangles;
 	}
 }
