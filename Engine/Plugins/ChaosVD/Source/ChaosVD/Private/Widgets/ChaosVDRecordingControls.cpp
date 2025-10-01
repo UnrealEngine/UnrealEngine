@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Widgets/SChaosVDRecordingControls.h"
+#include "Widgets/ChaosVDRecordingControls.h"
 
 #include "AsyncCompilationHelpers.h"
 #include "ChaosVDEngine.h"
@@ -31,15 +31,13 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Text/STextBlock.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(SChaosVDRecordingControls)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDRecordingControls)
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
 
 class UChaosVDGeneralSettings;
 
-const FName SChaosVDRecordingControls::RecordingControlsToolbarName = FName("ChaosVD.MainToolBar.RecordingControls");
-
-void SChaosVDRecordingControls::Construct(const FArguments& InArgs, const TSharedRef<SChaosVDMainTab>& InMainTabSharedRef)
+FChaosVDRecordingControls::FChaosVDRecordingControls(const TSharedRef<SChaosVDMainTab>& InMainTabSharedRef)
 {
 	MainTabWeakPtr = InMainTabSharedRef;
 	StatusBarID = InMainTabSharedRef->GetStatusBarName();
@@ -47,29 +45,57 @@ void SChaosVDRecordingControls::Construct(const FArguments& InArgs, const TShare
 	RecordingAnimation = FCurveSequence();
 	RecordingAnimation.AddCurve(0.f, 1.5f, ECurveEaseFunction::Linear);
 
-	ChildSlot
-	[
-		GenerateToolbarWidget()
-	];
-
 	CurrentSelectedSessionId = FChaosVDRemoteSessionsManager::LocalEditorSessionID;
+}
+
+FChaosVDRecordingControls::~FChaosVDRecordingControls()
+{
+	Deinitialize();
+}
+
+void FChaosVDRecordingControls::Initialize()
+{
+	if (bInitialized)
+	{
+		return;
+	}
 
 	if (TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager())
 	{
-		RemoteSessionManager->OnSessionRecordingStarted().AddSP(this, &SChaosVDRecordingControls::HandleRecordingStart);
-		RemoteSessionManager->OnSessionRecordingStopped().AddSP(this, &SChaosVDRecordingControls::HandleRecordingStop);
-		RemoteSessionManager->OnSessionExpired().AddSP(this, &SChaosVDRecordingControls::CancelInFlightConnectionAttempt);
+		RemoteSessionManager->OnSessionRecordingStarted().AddSP(this, &FChaosVDRecordingControls::HandleRecordingStart);
+		RemoteSessionManager->OnSessionRecordingStopped().AddSP(this, &FChaosVDRecordingControls::HandleRecordingStop);
+		RemoteSessionManager->OnSessionExpired().AddSP(this, &FChaosVDRecordingControls::CancelInFlightConnectionAttempt);
+		RemoteSessionManager->OnSessionsUpdated().AddSP(this, &FChaosVDRecordingControls::HandleRemoteSessionsUpdated);
 	}
+
+	bInitialized = true;
 }
 
-TSharedRef<SWidget> SChaosVDRecordingControls::GenerateToggleRecordingStateButton(EChaosVDRecordingMode RecordingMode, const FText& StartRecordingTooltip)
+void FChaosVDRecordingControls::Deinitialize()
+{
+	if (!bInitialized)
+	{
+		return;
+	}
+
+	if (TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager())
+	{
+		RemoteSessionManager->OnSessionRecordingStarted().RemoveAll(this);
+		RemoteSessionManager->OnSessionRecordingStopped().RemoveAll(this);
+		RemoteSessionManager->OnSessionExpired().RemoveAll(this);
+		RemoteSessionManager->OnSessionsUpdated().RemoveAll(this);
+	}
+
+	bInitialized = false;
+}
+
+TSharedRef<SWidget> FChaosVDRecordingControls::GenerateToggleRecordingStateButton(const FText& StartRecordingTooltip)
 {
 	return SNew(SButton)
-			.OnClicked(FOnClicked::CreateRaw(this, &SChaosVDRecordingControls::ToggleRecordingState, RecordingMode))
+			.OnClicked(FOnClicked::CreateRaw(this, &FChaosVDRecordingControls::ToggleRecordingState))
 			.ForegroundColor(FSlateColor::UseForeground())
 			.IsFocusable(false)
-			.IsEnabled_Raw(this, &SChaosVDRecordingControls::IsRecordingToggleButtonEnabled, RecordingMode)
-			.Visibility_Raw(this, &SChaosVDRecordingControls::IsRecordingToggleButtonVisible, RecordingMode)
+			.IsEnabled_Raw(this, &FChaosVDRecordingControls::IsRecordingToggleButtonEnabled)
 			.VAlign(VAlign_Center)
 			.HAlign(HAlign_Center)
 			.OnHovered_Lambda([this](){ bRecordingButtonHovered = true;})
@@ -86,14 +112,15 @@ TSharedRef<SWidget> SChaosVDRecordingControls::GenerateToggleRecordingStateButto
 				.AutoWidth()
 				[
 					SNew(SImage)
-					.Image_Raw(this, &SChaosVDRecordingControls::GetRecordOrStopButton, RecordingMode)
+					.Image_Raw(this, &FChaosVDRecordingControls::GetRecordOrStopButton)
 					.ColorAndOpacity_Lambda([this]()
 					{
 						if (IsRecording())
 						{
-							if (!RecordingAnimation.IsPlaying())
+							TSharedPtr<SChaosVDMainTab> MainTabPtr = MainTabWeakPtr.Pin();
+							if (MainTabPtr && !RecordingAnimation.IsPlaying())
 							{
-								RecordingAnimation.Play(AsShared(), true);
+								RecordingAnimation.Play(MainTabPtr->AsShared(), true);
 							}
 
 							const FLinearColor Color = bRecordingButtonHovered ? FLinearColor::Red : FLinearColor::White;
@@ -112,15 +139,12 @@ TSharedRef<SWidget> SChaosVDRecordingControls::GenerateToggleRecordingStateButto
 					SNew(STextBlock)
 					.Visibility_Lambda([this](){return IsRecording() ? EVisibility::Collapsed : EVisibility::Visible;})
 					.TextStyle(FAppStyle::Get(), "SmallButtonText")
-					.Text_Lambda( [RecordingMode]()
-					{
-						return RecordingMode == EChaosVDRecordingMode::File ? LOCTEXT("RecordToFileButtonLabel", "Record To File") : LOCTEXT("RecordToLiveButtonLabel", "Record Live Session");
-					})
+					.Text(LOCTEXT("StartRecordingButtonLabel", "Start Recording"))
 				]
 			];
 }
 
-FText SChaosVDRecordingControls::GetCurrentSelectedSessionName() const
+FText FChaosVDRecordingControls::GetCurrentSelectedSessionName() const
 {
 	if (TSharedPtr<FChaosVDSessionInfo> CurrentSessionPtr = GetCurrentSessionInfo())
 	{
@@ -132,7 +156,7 @@ FText SChaosVDRecordingControls::GetCurrentSelectedSessionName() const
 	return InvalidSessionName;
 }
 
-TSharedRef<SWidget> SChaosVDRecordingControls::GenerateTargetSessionSelector()
+TSharedRef<SWidget> FChaosVDRecordingControls::GenerateTargetSessionSelector()
 {
 	return SNew(SHorizontalBox)
 		+SHorizontalBox::Slot()
@@ -140,17 +164,17 @@ TSharedRef<SWidget> SChaosVDRecordingControls::GenerateTargetSessionSelector()
 		[
 			SNew(SComboButton)
 			.MenuPlacement(MenuPlacement_AboveAnchor).ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("ComboButton"))
-			.OnGetMenuContent(this, &SChaosVDRecordingControls::GenerateTargetSessionDropdown)
+			.OnGetMenuContent(this, &FChaosVDRecordingControls::GenerateTargetSessionDropdown)
 			.HasDownArrow(true)
 			.ButtonContent()
 			[
 				SNew(STextBlock)
-				.Text_Raw(this, &SChaosVDRecordingControls::GetCurrentSelectedSessionName)
+				.Text_Raw(this, &FChaosVDRecordingControls::GetCurrentSelectedSessionName)
 				.TextStyle(&FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText"))
 		]];
 }
 
-TSharedRef<SWidget> SChaosVDRecordingControls::GenerateTargetSessionDropdown()
+TSharedRef<SWidget> FChaosVDRecordingControls::GenerateTargetSessionDropdown()
 {
 	using namespace Chaos::VisualDebugger;
 
@@ -172,7 +196,7 @@ TSharedRef<SWidget> SChaosVDRecordingControls::GenerateTargetSessionDropdown()
 				SessionNameAsText,
 				FText::Format(LOCTEXT("SingleTargetItemTooltip", "Select {0} session as current target"), SessionNameAsText),
 				GetIconForSession(InSessionInfoRef->InstanceId),
-				FUIAction(FExecuteAction::CreateSP(this, &SChaosVDRecordingControls::SelectTargetSession, InSessionInfoRef->InstanceId), EUIActionRepeatMode::RepeatDisabled));
+				FUIAction(FExecuteAction::CreateSP(this, &FChaosVDRecordingControls::SelectTargetSession, InSessionInfoRef->InstanceId), EUIActionRepeatMode::RepeatDisabled));
 				return true;
 			});
 		}
@@ -187,8 +211,8 @@ TSharedRef<SWidget> SChaosVDRecordingControls::GenerateTargetSessionDropdown()
 			AllRemoteTargetsLabel,
 			LOCTEXT("MultiRemoteTargetTooltip", "Select this to act on all remote targets"),
 			GetIconForSession(FChaosVDRemoteSessionsManager::AllRemoteSessionsWrapperGUID),
-			FUIAction(FExecuteAction::CreateSP(this, &SChaosVDRecordingControls::SelectTargetSession, FChaosVDRemoteSessionsManager::AllRemoteSessionsWrapperGUID),
-			FCanExecuteAction::CreateSP(this, &SChaosVDRecordingControls::CanSelectMultiSessionTarget, FChaosVDRemoteSessionsManager::AllRemoteSessionsWrapperGUID),
+			FUIAction(FExecuteAction::CreateSP(this, &FChaosVDRecordingControls::SelectTargetSession, FChaosVDRemoteSessionsManager::AllRemoteSessionsWrapperGUID),
+			FCanExecuteAction::CreateSP(this, &FChaosVDRecordingControls::CanSelectMultiSessionTarget, FChaosVDRemoteSessionsManager::AllRemoteSessionsWrapperGUID),
 			EUIActionRepeatMode::RepeatDisabled));
 
 	FText AllRemoteServersTargetsLabel = LOCTEXT("AllRemoteServersOption", "All Remote Servers");
@@ -196,8 +220,8 @@ TSharedRef<SWidget> SChaosVDRecordingControls::GenerateTargetSessionDropdown()
 			AllRemoteServersTargetsLabel,
 			LOCTEXT("MultiRemoteServerTargetTooltip", "Select this to act on all remote server targets"),
 			GetIconForSession(FChaosVDRemoteSessionsManager::AllRemoteServersWrapperGUID),
-			FUIAction(FExecuteAction::CreateSP(this, &SChaosVDRecordingControls::SelectTargetSession, FChaosVDRemoteSessionsManager::AllRemoteServersWrapperGUID),
-			FCanExecuteAction::CreateSP(this, &SChaosVDRecordingControls::CanSelectMultiSessionTarget, FChaosVDRemoteSessionsManager::AllRemoteServersWrapperGUID),
+			FUIAction(FExecuteAction::CreateSP(this, &FChaosVDRecordingControls::SelectTargetSession, FChaosVDRemoteSessionsManager::AllRemoteServersWrapperGUID),
+			FCanExecuteAction::CreateSP(this, &FChaosVDRecordingControls::CanSelectMultiSessionTarget, FChaosVDRemoteSessionsManager::AllRemoteServersWrapperGUID),
 			EUIActionRepeatMode::RepeatDisabled));
 
 	FText AllRemoteClientsTargetsLabel = LOCTEXT("AllRemoteClientsOption", "All Remote Clients");
@@ -205,8 +229,8 @@ TSharedRef<SWidget> SChaosVDRecordingControls::GenerateTargetSessionDropdown()
 			AllRemoteClientsTargetsLabel,
 			LOCTEXT("MultiRemoteClientTargetTooltip", "Select this to act on all remote client targets"),
 			GetIconForSession(FChaosVDRemoteSessionsManager::AllRemoteClientsWrapperGUID),
-			FUIAction(FExecuteAction::CreateSP(this, &SChaosVDRecordingControls::SelectTargetSession, FChaosVDRemoteSessionsManager::AllRemoteClientsWrapperGUID),
-			FCanExecuteAction::CreateSP(this, &SChaosVDRecordingControls::CanSelectMultiSessionTarget, FChaosVDRemoteSessionsManager::AllRemoteClientsWrapperGUID),
+			FUIAction(FExecuteAction::CreateSP(this, &FChaosVDRecordingControls::SelectTargetSession, FChaosVDRemoteSessionsManager::AllRemoteClientsWrapperGUID),
+			FCanExecuteAction::CreateSP(this, &FChaosVDRecordingControls::CanSelectMultiSessionTarget, FChaosVDRemoteSessionsManager::AllRemoteClientsWrapperGUID),
 			EUIActionRepeatMode::RepeatDisabled));
 
 	FText AllTargets = LOCTEXT("AllTargetsOption", "All");
@@ -214,14 +238,14 @@ TSharedRef<SWidget> SChaosVDRecordingControls::GenerateTargetSessionDropdown()
 		AllTargets,
 		LOCTEXT("MultiAllTargetTooltip", "Select this to act on all targets, both Local and Remote"),
 		GetIconForSession(FChaosVDRemoteSessionsManager::AllSessionsWrapperGUID),
-		FUIAction(FExecuteAction::CreateSP(this, &SChaosVDRecordingControls::SelectTargetSession, FChaosVDRemoteSessionsManager::AllSessionsWrapperGUID), EUIActionRepeatMode::RepeatDisabled));
+		FUIAction(FExecuteAction::CreateSP(this, &FChaosVDRecordingControls::SelectTargetSession, FChaosVDRemoteSessionsManager::AllSessionsWrapperGUID), EUIActionRepeatMode::RepeatDisabled));
 
 	MenuBuilder.AddMenuSeparator();
 
 	FText CustomTargets = LOCTEXT("CustomTargetsOption", "Custom Selection");
 	MenuBuilder.AddSubMenu(CustomTargets,
 		LOCTEXT("MultiCustomTargetTooltip", "Select this to act on the specific targets you selected"),
-		FNewMenuDelegate::CreateSP(this, &SChaosVDRecordingControls::GenerateCustomTargetsMenu)
+		FNewMenuDelegate::CreateSP(this, &FChaosVDRecordingControls::GenerateCustomTargetsMenu)
 		);
 
 	MenuBuilder.EndSection();
@@ -229,35 +253,82 @@ TSharedRef<SWidget> SChaosVDRecordingControls::GenerateTargetSessionDropdown()
 	return MenuBuilder.MakeWidget();
 }
 
-TSharedRef<SWidget> SChaosVDRecordingControls::GenerateRecordingTimeTextBlock()
+TSharedRef<SWidget> FChaosVDRecordingControls::GenerateRecordingTimeTextBlock()
 {
 	return SNew(SBox)
 			.VAlign(VAlign_Center)
-			.Visibility_Raw(this, &SChaosVDRecordingControls::GetRecordingTimeTextBlockVisibility)
+			.Visibility_Raw(this, &FChaosVDRecordingControls::GetRecordingTimeTextBlockVisibility)
 			.Padding(12.0f, 0.0f, 0.0f, 0.0f)
 			[
 				SNew(STextBlock)
 				.TextStyle(FAppStyle::Get(), "SmallButtonText")
-				.Text_Raw(this, &SChaosVDRecordingControls::GetRecordingTimeText)
+				.Text_Raw(this, &FChaosVDRecordingControls::GetRecordingTimeText)
 				.ColorAndOpacity(FColor::White)
 			];
 }
 
-TSharedRef<SWidget> SChaosVDRecordingControls::GenerateToolbarWidget()
+
+TSharedRef<SWidget> FChaosVDRecordingControls::GenerateAdvancedRecordOptionsButton()
 {
-	RegisterMenus();
-
-	FToolMenuContext MenuContext;
-
-	UChaosVDRecordingToolbarMenuContext* CommonContextObject = NewObject<UChaosVDRecordingToolbarMenuContext>();
-	CommonContextObject->RecordingControlsWidget = SharedThis(this);
-
-	MenuContext.AddObject(CommonContextObject);
-
-	return UToolMenus::Get()->GenerateWidget(RecordingControlsToolbarName, MenuContext);
+	return SNew(SComboButton)
+		.ContentPadding(FMargin(6.0f, 0.0f))
+		.IsEnabled_Raw(this, &FChaosVDRecordingControls::IsRecordingToggleButtonEnabled) // This button needs to follow the enabled condition of the recording button
+		.MenuPlacement(MenuPlacement_AboveAnchor).ComboButtonStyle(&FAppStyle::Get()
+		.GetWidgetStyle<FComboButtonStyle>("ComboButton"))
+		.OnGetMenuContent(this, &FChaosVDRecordingControls::GenerateAdvancedRecordOptionsMenu)
+		.HasDownArrow(true);
 }
 
-EVisibility SChaosVDRecordingControls::GetRecordingTimeTextBlockVisibility() const
+TSharedRef<SWidget> FChaosVDRecordingControls::GenerateAdvancedRecordOptionsMenu()
+{
+	using namespace Chaos::VisualDebugger;
+
+	FMenuBuilder MenuBuilder(true, nullptr);
+
+	constexpr bool bSearchable = true;
+	constexpr bool bNoIndent = true;
+
+	MenuBuilder.BeginSection("CVDRecordingWidget", LOCTEXT("CVDAdvancedRecordingMenu", "Advanced"));
+
+	{
+		FUIAction AutoStartPlaybackUIAction;
+		AutoStartPlaybackUIAction.ExecuteAction = FExecuteAction::CreateSP(this, &FChaosVDRecordingControls::ToggleAutoStartPlayback);
+		AutoStartPlaybackUIAction.GetActionCheckState = FGetActionCheckState::CreateStatic(&FUIAction::IsActionCheckedPassthrough, FIsActionChecked::CreateSP(this, &FChaosVDRecordingControls::IsAutoStartPlaybackEnabled));
+	
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("AutoStartPlaybackLabel", "Auto Start Playback"),
+			LOCTEXT("AutoStartPlaybackToolTip", "If set to true, playback will start automatically as soon the recording is started and the connection is successfully established"),
+			FSlateIcon(),
+			AutoStartPlaybackUIAction, NAME_None, EUserInterfaceActionType::ToggleButton);
+	}
+
+	{
+		FUIAction SaveToDiskUIAction;
+		SaveToDiskUIAction.ExecuteAction = FExecuteAction::CreateSP(this, &FChaosVDRecordingControls::ToggleSaveTracesToDisk);
+		SaveToDiskUIAction.GetActionCheckState = FGetActionCheckState::CreateStatic(&FUIAction::IsActionCheckedPassthrough, FIsActionChecked::CreateSP(this, &FChaosVDRecordingControls::IsSaveTracesToDiskEnabled));
+
+		MenuBuilder.AddMenuEntry(
+		LOCTEXT("AutoSaveToDiskLabel", "Save Recorded Data to Disk"),
+		LOCTEXT("AutoStartPlaybackToolTip", "If set to true, any recorded data for the session will be saved automatically as soon it is recorded."),
+		FSlateIcon(),
+		SaveToDiskUIAction, NAME_None, EUserInterfaceActionType::ToggleButton);
+	}
+
+	MenuBuilder.AddSeparator();
+	
+	MenuBuilder.AddWidget(
+			GenerateLoadingModeSelector(),
+			LOCTEXT("LoadingModeLabel", "Loading Mode"),
+			bSearchable,
+			bNoIndent,
+			LOCTEXT("LoadingModeLabelTooltip", "Alters if the newly recorded data should unload previous loaded data (Single Source), or just add to it (Multi Source)"));
+
+	MenuBuilder.EndSection();
+
+	return MenuBuilder.MakeWidget();
+}
+
+EVisibility FChaosVDRecordingControls::GetRecordingTimeTextBlockVisibility() const
 {
 	TSharedPtr<FChaosVDSessionInfo> SessionInfo = GetCurrentSessionInfo();
 	bool bIsVisible = SessionInfo && !EnumHasAnyFlags(SessionInfo->GetSessionTypeAttributes(), EChaosVDRemoteSessionAttributes::IsMultiSessionWrapper) && IsRecording();
@@ -265,14 +336,14 @@ EVisibility SChaosVDRecordingControls::GetRecordingTimeTextBlockVisibility() con
 	return  bIsVisible ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
-TSharedRef<SWidget> SChaosVDRecordingControls::GenerateDataChannelsButton()
+TSharedRef<SWidget> FChaosVDRecordingControls::GenerateDataChannelsButton()
 {
 	return SNew(SComboButton)
 			.ContentPadding(FMargin(6.0f, 0.0f))
-			.IsEnabled_Raw(this, &SChaosVDRecordingControls::HasDataChannelsSupport)
+			.IsEnabled_Raw(this, &FChaosVDRecordingControls::HasDataChannelsSupport)
 			.MenuPlacement(MenuPlacement_AboveAnchor).ComboButtonStyle(&FAppStyle::Get()
 			.GetWidgetStyle<FComboButtonStyle>("SimpleComboButton"))
-			.OnGetMenuContent(this, &SChaosVDRecordingControls::GenerateDataChannelsMenu)
+			.OnGetMenuContent(this, &FChaosVDRecordingControls::GenerateDataChannelsMenu)
 			.HasDownArrow(true)
 			.ButtonContent()
 			[
@@ -288,7 +359,7 @@ TSharedRef<SWidget> SChaosVDRecordingControls::GenerateDataChannelsButton()
 			];
 }
 
-TSharedRef<SWidget> SChaosVDRecordingControls::GenerateLoadingModeSelector()
+TSharedRef<SWidget> FChaosVDRecordingControls::GenerateLoadingModeSelector()
 {
 	TAttribute<int32> GetCurrentValueAttribute;
 	GetCurrentValueAttribute.BindSPLambda(this, [this]()
@@ -302,12 +373,12 @@ TSharedRef<SWidget> SChaosVDRecordingControls::GenerateLoadingModeSelector()
 	});
 	
 	return SNew(SEnumComboBox, StaticEnum<EChaosVDLoadRecordedDataMode>())
-		.IsEnabled_Raw(this, &SChaosVDRecordingControls::CanChangeLoadingMode)
+		.IsEnabled_Raw(this, &FChaosVDRecordingControls::CanChangeLoadingMode)
 		.CurrentValue(GetCurrentValueAttribute)
 		.OnEnumSelectionChanged(EnumValueChangedDelegate);
 }
 
-TSharedRef<SWidget> SChaosVDRecordingControls::GenerateDataChannelsMenu()
+TSharedRef<SWidget> FChaosVDRecordingControls::GenerateDataChannelsMenu()
 {
 	using namespace Chaos::VisualDebugger;
 
@@ -324,8 +395,8 @@ TSharedRef<SWidget> SChaosVDRecordingControls::GenerateDataChannelsMenu()
 				ChannelNamesAsText,
 				FText::Format(LOCTEXT("ChannelDesc", "Enable/disable the {0} channel"), ChannelNamesAsText),
 				FSlateIcon(),
-				FUIAction(FExecuteAction::CreateSP(this, &SChaosVDRecordingControls::ToggleChannelEnabledState, DataChannelStateWithName.Key),
-					FCanExecuteAction::CreateSP(this, &SChaosVDRecordingControls::CanChangeChannelEnabledState, DataChannelStateWithName.Key), FIsActionChecked::CreateSP(this, &SChaosVDRecordingControls::IsChannelEnabled, DataChannelStateWithName.Key)), NAME_None, EUserInterfaceActionType::ToggleButton);
+				FUIAction(FExecuteAction::CreateSP(this, &FChaosVDRecordingControls::ToggleChannelEnabledState, DataChannelStateWithName.Key),
+					FCanExecuteAction::CreateSP(this, &FChaosVDRecordingControls::CanChangeChannelEnabledState, DataChannelStateWithName.Key), FIsActionChecked::CreateSP(this, &FChaosVDRecordingControls::IsChannelEnabled, DataChannelStateWithName.Key)), NAME_None, EUserInterfaceActionType::ToggleButton);
 			}
 		}
 	}
@@ -335,7 +406,7 @@ TSharedRef<SWidget> SChaosVDRecordingControls::GenerateDataChannelsMenu()
 	return MenuBuilder.MakeWidget();
 }
 
-void SChaosVDRecordingControls::ToggleChannelEnabledState(FString ChannelName)
+void FChaosVDRecordingControls::ToggleChannelEnabledState(FString ChannelName)
 {
 	TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager();
 	TSharedPtr<FChaosVDSessionInfo> SessionInfo = GetCurrentSessionInfo();
@@ -349,7 +420,7 @@ void SChaosVDRecordingControls::ToggleChannelEnabledState(FString ChannelName)
 	}
 }
 
-bool SChaosVDRecordingControls::IsChannelEnabled(FString ChannelName)
+bool FChaosVDRecordingControls::IsChannelEnabled(FString ChannelName)
 {
 	if (TSharedPtr<FChaosVDSessionInfo> SessionInfo = GetCurrentSessionInfo())
 	{
@@ -362,7 +433,7 @@ bool SChaosVDRecordingControls::IsChannelEnabled(FString ChannelName)
 	return false;
 }
 
-bool SChaosVDRecordingControls::CanChangeChannelEnabledState(FString ChannelName)
+bool FChaosVDRecordingControls::CanChangeChannelEnabledState(FString ChannelName)
 {
 	if (TSharedPtr<FChaosVDSessionInfo> SessionInfo = GetCurrentSessionInfo())
 	{
@@ -375,12 +446,12 @@ bool SChaosVDRecordingControls::CanChangeChannelEnabledState(FString ChannelName
 	return false;
 }
 
-void SChaosVDRecordingControls::SelectTargetSession(FGuid SessionId)
+void FChaosVDRecordingControls::SelectTargetSession(FGuid SessionId)
 {
 	CurrentSelectedSessionId = SessionId;
 }
 
-void SChaosVDRecordingControls::GenerateCustomTargetsMenu(FMenuBuilder& MenuBuilder)
+void FChaosVDRecordingControls::GenerateCustomTargetsMenu(FMenuBuilder& MenuBuilder)
 {
 	if (TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager())
 	{
@@ -397,9 +468,9 @@ void SChaosVDRecordingControls::GenerateCustomTargetsMenu(FMenuBuilder& MenuBuil
 			FText::Format(LOCTEXT("MultiTargetItemTooltip", "Select {0} session as one of the current targets"), SessionNameAsText),
 			GetIconForSession(InSessionInfoRef->InstanceId),
 			FUIAction(
-			FExecuteAction::CreateSP(this, &SChaosVDRecordingControls::ToggleSessionSelectionInCustomTarget, InSessionInfoRef->InstanceId),
-			FCanExecuteAction::CreateSP(this, &SChaosVDRecordingControls::CanSelectInCustomTarget, InSessionInfoRef->InstanceId),
-			FIsActionChecked::CreateSP(this, &SChaosVDRecordingControls::IsSessionPartOfCustomTargetSelection, InSessionInfoRef->InstanceId)),
+			FExecuteAction::CreateSP(this, &FChaosVDRecordingControls::ToggleSessionSelectionInCustomTarget, InSessionInfoRef->InstanceId),
+			FCanExecuteAction::CreateSP(this, &FChaosVDRecordingControls::CanSelectInCustomTarget, InSessionInfoRef->InstanceId),
+			FIsActionChecked::CreateSP(this, &FChaosVDRecordingControls::IsSessionPartOfCustomTargetSelection, InSessionInfoRef->InstanceId)),
 			NAME_None, EUserInterfaceActionType::ToggleButton);
 
 			return true;
@@ -407,7 +478,7 @@ void SChaosVDRecordingControls::GenerateCustomTargetsMenu(FMenuBuilder& MenuBuil
 	}
 }
 
-bool SChaosVDRecordingControls::IsSessionPartOfCustomTargetSelection(FGuid SessionGuid)
+bool FChaosVDRecordingControls::IsSessionPartOfCustomTargetSelection(FGuid SessionGuid)
 {
 	if (TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager())
 	{
@@ -420,7 +491,7 @@ bool SChaosVDRecordingControls::IsSessionPartOfCustomTargetSelection(FGuid Sessi
 	return false;
 }
 
-void SChaosVDRecordingControls::ToggleSessionSelectionInCustomTarget(FGuid SessionGuid)
+void FChaosVDRecordingControls::ToggleSessionSelectionInCustomTarget(FGuid SessionGuid)
 {
 	if (TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager())
 	{
@@ -440,7 +511,7 @@ void SChaosVDRecordingControls::ToggleSessionSelectionInCustomTarget(FGuid Sessi
 	}
 }
 
-bool SChaosVDRecordingControls::CanSelectInCustomTarget(FGuid SessionGuid) const
+bool FChaosVDRecordingControls::CanSelectInCustomTarget(FGuid SessionGuid) const
 {
 	if (TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager())
 	{
@@ -453,7 +524,7 @@ bool SChaosVDRecordingControls::CanSelectInCustomTarget(FGuid SessionGuid) const
 	return false;
 }
 
-bool SChaosVDRecordingControls::CanSelectMultiSessionTarget(FGuid SessionGuid) const
+bool FChaosVDRecordingControls::CanSelectMultiSessionTarget(FGuid SessionGuid) const
 {
 	if (TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager())
 	{
@@ -466,7 +537,7 @@ bool SChaosVDRecordingControls::CanSelectMultiSessionTarget(FGuid SessionGuid) c
 	return false;
 }
 
-bool SChaosVDRecordingControls::CanSelectMultiSessionTarget(const TSharedRef<FChaosVDSessionInfo>& SessionInfoRef) const
+bool FChaosVDRecordingControls::CanSelectMultiSessionTarget(const TSharedRef<FChaosVDSessionInfo>& SessionInfoRef) const
 {
 	if (EnumHasAnyFlags(SessionInfoRef->GetSessionTypeAttributes(), EChaosVDRemoteSessionAttributes::IsMultiSessionWrapper))
 	{
@@ -477,7 +548,41 @@ bool SChaosVDRecordingControls::CanSelectMultiSessionTarget(const TSharedRef<FCh
 	return false;
 }
 
-FSlateIcon SChaosVDRecordingControls::GetIconForSession(FGuid SessionId)
+void FChaosVDRecordingControls::ToggleAutoStartPlayback()
+{
+	if (UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>())
+	{
+		FProperty* AutoStartProperty = FindFieldChecked<FProperty>(UChaosVDGeneralSettings::StaticClass(), "bAutoStartLiveSessionsPlayback");
+		Settings->PreEditChange(AutoStartProperty);
+		Settings->bAutoStartLiveSessionsPlayback = !Settings->bAutoStartLiveSessionsPlayback;
+		Settings->PostEditChange();
+	}
+}
+
+bool FChaosVDRecordingControls::IsAutoStartPlaybackEnabled() const
+{
+	UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>();
+	return Settings ? Settings->bAutoStartLiveSessionsPlayback : false;
+}
+
+void FChaosVDRecordingControls::ToggleSaveTracesToDisk()
+{
+	if (UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>())
+	{
+		FProperty* SaveToDiskProperty = FindFieldChecked<FProperty>(UChaosVDGeneralSettings::StaticClass(), "bSaveRecordingsToDisk");
+		Settings->PreEditChange(SaveToDiskProperty);
+		Settings->bSaveRecordingsToDisk = !Settings->bSaveRecordingsToDisk;
+		Settings->PostEditChange();
+	}
+}
+
+bool FChaosVDRecordingControls::IsSaveTracesToDiskEnabled()
+{
+	UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>();
+	return Settings ? Settings->bSaveRecordingsToDisk : false;
+}
+
+FSlateIcon FChaosVDRecordingControls::GetIconForSession(FGuid SessionId)
 {
 	if (TSharedPtr<FChaosVDSessionInfo> SessionInfo = GetSessionInfo(SessionId))
 	{
@@ -487,12 +592,12 @@ FSlateIcon SChaosVDRecordingControls::GetIconForSession(FGuid SessionId)
 	return FSlateIcon();
 }
 
-TSharedPtr<FChaosVDSessionInfo> SChaosVDRecordingControls::GetCurrentSessionInfo() const
+TSharedPtr<FChaosVDSessionInfo> FChaosVDRecordingControls::GetCurrentSessionInfo() const
 {
 	return GetSessionInfo(CurrentSelectedSessionId);
 }
 
-TSharedPtr<FChaosVDSessionInfo> SChaosVDRecordingControls::GetSessionInfo(FGuid Id) const
+TSharedPtr<FChaosVDSessionInfo> FChaosVDRecordingControls::GetSessionInfo(FGuid Id) const
 {
 	TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager();
 	TSharedPtr<FChaosVDSessionInfo> SessionInfo = RemoteSessionManager ? RemoteSessionManager->GetSessionInfo(Id).Pin() : nullptr;
@@ -500,7 +605,7 @@ TSharedPtr<FChaosVDSessionInfo> SChaosVDRecordingControls::GetSessionInfo(FGuid 
 	return SessionInfo;
 }
 
-bool SChaosVDRecordingControls::HasDataChannelsSupport() const
+bool FChaosVDRecordingControls::HasDataChannelsSupport() const
 {
 	if (TSharedPtr<FChaosVDSessionInfo> SessionInfo = GetCurrentSessionInfo())
 	{
@@ -510,7 +615,7 @@ bool SChaosVDRecordingControls::HasDataChannelsSupport() const
 	return false;
 }
 
-bool SChaosVDRecordingControls::CanChangeLoadingMode() const
+bool FChaosVDRecordingControls::CanChangeLoadingMode() const
 {
 	if (TSharedPtr<FChaosVDSessionInfo> CurrentSession = GetCurrentSessionInfo())
 	{
@@ -529,95 +634,24 @@ bool SChaosVDRecordingControls::CanChangeLoadingMode() const
 	return false;
 }
 
-SChaosVDRecordingControls::~SChaosVDRecordingControls()
-{
-	if (TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager())
-	{
-		RemoteSessionManager->OnSessionRecordingStarted().RemoveAll(this);
-		RemoteSessionManager->OnSessionRecordingStopped().RemoveAll(this);
-		RemoteSessionManager->OnSessionExpired().RemoveAll(this);
-	}
-}
-
-const FSlateBrush* SChaosVDRecordingControls::GetRecordOrStopButton(EChaosVDRecordingMode RecordingMode) const
+const FSlateBrush* FChaosVDRecordingControls::GetRecordOrStopButton() const
 {
 	const FSlateBrush* RecordIconBrush = FChaosVDStyle::Get().GetBrush("RecordIcon");
 	return bRecordingButtonHovered && IsRecording() ? FChaosVDStyle::Get().GetBrush("StopIcon") : RecordIconBrush;
 }
 
-void SChaosVDRecordingControls::HandleRecordingStop(TWeakPtr<FChaosVDSessionInfo> SessionInfo)
+void FChaosVDRecordingControls::HandleRecordingStop(TWeakPtr<FChaosVDSessionInfo> SessionInfo)
 {
-	const TSharedPtr<SChaosVDMainTab> MainTabSharedPtr = MainTabWeakPtr.Pin();
-	if (!MainTabSharedPtr.IsValid())
-	{
-		return;
-	}
-
-	TSharedPtr<FChaosVDSessionInfo> SessionInfoPtr = SessionInfo.Pin();
-
-	if (!ensure(SessionInfoPtr))
-	{
-		return;
-	}
-
-	FString TraceTarget;
-
-	switch (SessionInfoPtr->GetConnectionDetails().TransportMode)
-	{
-		case EChaosVDTransportMode::FileSystem:
-			{
-				TraceTarget = SessionInfoPtr->GetConnectionDetails().TraceTarget;
-				break;
-			}
-		case EChaosVDTransportMode::TraceServer:
-			{
-				FTraceStoreConnectionSettings ConnectionDetails = GetTraceStoreConnectionSettings(SessionInfoPtr.ToSharedRef());
-				TraceTarget = FChaosVDModule::Get().GetTraceManager()->GetTraceFileNameFromStoreForSession(ConnectionDetails.SessionAddress, ConnectionDetails.TraceID);
-				break;
-			}
-		case EChaosVDTransportMode::Direct:
-		case EChaosVDTransportMode::Relay:
-		case EChaosVDTransportMode::Invalid:
-		default:
-		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Transport mode is not supported | [%s]"), __func__, *UEnum::GetValueAsString(SessionInfoPtr->GetConnectionDetails().TransportMode));
-			break;
-	}
-
-	const bool bIsLiveSession = SessionInfoPtr->GetRecordingMode() == EChaosVDRecordingMode::Live;
-
 	if (UStatusBarSubsystem* StatusBarSubsystem = GEditor ? GEditor->GetEditorSubsystem<UStatusBarSubsystem>() : nullptr)
 	{
 		StatusBarSubsystem->PopStatusBarMessage(StatusBarID, RecordingMessageHandle);
 
-		if (bIsLiveSession)
-		{
-			const FText LiveSessionEnded = LOCTEXT("LiveSessionEndedMessage"," Live session has ended");
-			LiveSessionEndedMessageHandle = StatusBarSubsystem->PushStatusBarMessage(StatusBarID, LiveSessionEnded);
-		}
-		else
-		{
-			const FText RecordingPathMessage = FText::Format(LOCTEXT("RecordingSavedPathMessage"," Recording saved at {0} "), FText::AsCultureInvariant(TraceTarget));
-			RecordingPathMessageHandle = StatusBarSubsystem->PushStatusBarMessage(StatusBarID, RecordingPathMessage);
-		}
-	}
-
-	if (!bIsLiveSession && !EnumHasAnyFlags(SessionInfoPtr->GetSessionTypeAttributes(), EChaosVDRemoteSessionAttributes::IsMultiSessionWrapper))
-	{
-		if (!TraceTarget.IsEmpty())
-		{
-			if (FMessageDialog::Open(EAppMsgType::YesNo, LOCTEXT("OpenLastRecordingMessage", "Do you want to load the recorded file now? ")) == EAppReturnType::Yes)
-			{
-				MainTabSharedPtr->GetChaosVDEngineInstance()->LoadRecording(TraceTarget, EChaosVDLoadRecordedDataMode::SingleSource);			
-			}
-		}
-		else
-		{
-			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("FailedToOpenLastRecordingMessage", "Failed to obtain the file path to the recording."));
-		}
+		const FText LiveSessionEnded = LOCTEXT("RecordingSessionEndedMessage"," Recording session has ended");
+		LiveSessionEndedMessageHandle = StatusBarSubsystem->PushStatusBarMessage(StatusBarID, LiveSessionEnded);
 	}
 }
 
-void SChaosVDRecordingControls::HandleRecordingStart(TWeakPtr<FChaosVDSessionInfo> SessionInfo)
+void FChaosVDRecordingControls::HandleRecordingStart(TWeakPtr<FChaosVDSessionInfo> SessionInfo)
 {
 	UStatusBarSubsystem* StatusBarSubsystem = GEditor ? GEditor->GetEditorSubsystem<UStatusBarSubsystem>() : nullptr;
 	if (!StatusBarSubsystem)
@@ -640,23 +674,23 @@ void SChaosVDRecordingControls::HandleRecordingStart(TWeakPtr<FChaosVDSessionInf
 	RecordingMessageHandle = StatusBarSubsystem->PushStatusBarMessage(StatusBarID, LOCTEXT("RecordingMessage", "Recording..."));
 }
 
-void SChaosVDRecordingControls::ExecuteAsyncConnectionAttemptTaskWithRetry(FGuid SessionID, int32 RemainingRetries, const TFunction<bool()>& InRecordingStartAttemptCallback, const TFunction<void()>& InRecordingFailedCallback)
+void FChaosVDRecordingControls::ExecuteAsyncConnectionAttemptTaskWithRetry(FGuid SessionID, int32 RemainingRetries, const TFunction<bool()>& InRecordingStartAttemptCallback, const TFunction<void()>& InRecordingFailedCallback)
 {
-	TSharedPtr<FAsyncConnectionAttemptTask> ConnectionAttemptRequest = MakeShared<FAsyncConnectionAttemptTask>(SessionID, InRecordingStartAttemptCallback, InRecordingFailedCallback, StaticCastWeakPtr<SChaosVDRecordingControls>(AsWeak()));
+	TSharedPtr<FAsyncConnectionAttemptTask> ConnectionAttemptRequest = MakeShared<FAsyncConnectionAttemptTask>(SessionID, InRecordingStartAttemptCallback, InRecordingFailedCallback, StaticCastWeakPtr<FChaosVDRecordingControls>(AsWeak()));
 	ConnectionAttemptRequest->Start(RemainingRetries, IntervalBetweenAutoplayConnectionAttemptsSeconds);
 }
 
-void SChaosVDRecordingControls::FAsyncConnectionAttemptTask::HandleSuccess()
+void FChaosVDRecordingControls::FAsyncConnectionAttemptTask::HandleSuccess()
 {
 	State = EState::Success;
 
-	if (TSharedPtr<SChaosVDRecordingControls> OwnerPtr = Owner.Pin())
+	if (TSharedPtr<FChaosVDRecordingControls> OwnerPtr = Owner.Pin())
 	{
 		OwnerPtr->HandleConnectionAttemptResult(SessionID, EChaosVDLiveConnectionAttemptResult::Success, ProgressNotification);
 	}
 }
 
-void SChaosVDRecordingControls::FAsyncConnectionAttemptTask::HandleFailure()
+void FChaosVDRecordingControls::FAsyncConnectionAttemptTask::HandleFailure()
 {
 	State = EState::Failed;
 
@@ -665,20 +699,20 @@ void SChaosVDRecordingControls::FAsyncConnectionAttemptTask::HandleFailure()
 		RecordingFailedCallback();
 	}
 
-	if (TSharedPtr<SChaosVDRecordingControls> OwnerPtr = Owner.Pin())
+	if (TSharedPtr<FChaosVDRecordingControls> OwnerPtr = Owner.Pin())
 	{
 		OwnerPtr->HandleConnectionAttemptResult(SessionID, EChaosVDLiveConnectionAttemptResult::Failed, ProgressNotification);
 	}
 }
 
-bool SChaosVDRecordingControls::FAsyncConnectionAttemptTask::CanExecute() const
+bool FChaosVDRecordingControls::FAsyncConnectionAttemptTask::CanExecute() const
 {
 	// The only two states where Execute() can be run are Not Started and InProgress
 	// In Progress is allowed because we might need to execute again as part of the retry process
 	return State == EState::NotStarted || State == EState::InProgress;
 }
 
-void SChaosVDRecordingControls::CancelInFlightConnectionAttempt(FGuid SessionID)
+void FChaosVDRecordingControls::CancelInFlightConnectionAttempt(FGuid SessionID)
 {
 	if (TSharedPtr<FAsyncConnectionAttemptTask>* ExistingRequestInFlightPtrPtr = InFlightAsyncConnectionRequests.Find(SessionID))
 	{
@@ -697,7 +731,26 @@ void SChaosVDRecordingControls::CancelInFlightConnectionAttempt(FGuid SessionID)
 	UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%hs] Session ID [%s] not found."), __func__, *SessionID.ToString());
 }
 
-SChaosVDRecordingControls::FAsyncConnectionAttemptTask::~FAsyncConnectionAttemptTask()
+void FChaosVDRecordingControls::HandleRemoteSessionsUpdated()
+{
+	TSharedPtr<FChaosVDSessionInfo> CurrentSessionPtr = GetCurrentSessionInfo();
+	if (!CurrentSessionPtr)
+	{
+		// if the session that is currently selected is not valid, try to find a valid session and select that as default target session
+		if (TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager())
+		{
+			if (TSharedPtr<FChaosVDSessionInfo> FirstValidSession = RemoteSessionManager->GetFirstAvailableSingleSessionInfo().Pin())
+			{
+				SelectTargetSession(FirstValidSession->InstanceId);
+				return;
+			}
+		}
+
+		SelectTargetSession(FChaosVDRemoteSessionsManager::InvalidSessionGUID);
+	}
+}
+
+FChaosVDRecordingControls::FAsyncConnectionAttemptTask::~FAsyncConnectionAttemptTask()
 {
 	if (RetryDelegateHandle.IsValid())
 	{
@@ -706,7 +759,7 @@ SChaosVDRecordingControls::FAsyncConnectionAttemptTask::~FAsyncConnectionAttempt
 	}
 }
 
-void SChaosVDRecordingControls::FAsyncConnectionAttemptTask::Cancel()
+void FChaosVDRecordingControls::FAsyncConnectionAttemptTask::Cancel()
 {
 	State = EState::Canceled;
 
@@ -715,13 +768,13 @@ void SChaosVDRecordingControls::FAsyncConnectionAttemptTask::Cancel()
 		RecordingFailedCallback();
 	}
 
-	if (TSharedPtr<SChaosVDRecordingControls> OwnerPtr = Owner.Pin())
+	if (TSharedPtr<FChaosVDRecordingControls> OwnerPtr = Owner.Pin())
 	{
 		OwnerPtr->HandleConnectionAttemptResult(SessionID, EChaosVDLiveConnectionAttemptResult::Canceled, ProgressNotification);
 	}
 }
 
-void SChaosVDRecordingControls::FAsyncConnectionAttemptTask::ScheduleRetry()
+void FChaosVDRecordingControls::FAsyncConnectionAttemptTask::ScheduleRetry()
 {
 	if (!CanExecute())
 	{
@@ -751,7 +804,7 @@ void SChaosVDRecordingControls::FAsyncConnectionAttemptTask::ScheduleRetry()
 	}), IntervalBetweenAttemptsSeconds);
 }
 
-void SChaosVDRecordingControls::FAsyncConnectionAttemptTask::Start(int32 InMaxRetriesAttempts, float InIntervalBetweenAttemptsSeconds)
+void FChaosVDRecordingControls::FAsyncConnectionAttemptTask::Start(int32 InMaxRetriesAttempts, float InIntervalBetweenAttemptsSeconds)
 {
 	if (State != EState::NotStarted)
 	{
@@ -759,7 +812,7 @@ void SChaosVDRecordingControls::FAsyncConnectionAttemptTask::Start(int32 InMaxRe
 		return;
 	}
 
-	TSharedPtr<SChaosVDRecordingControls> OwnerPtr = Owner.Pin();
+	TSharedPtr<FChaosVDRecordingControls> OwnerPtr = Owner.Pin();
 	if (!OwnerPtr)
 	{
 		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] This connection attempt is does not have a valid owner | Cannot start attempt... "), __func__);
@@ -796,7 +849,7 @@ void SChaosVDRecordingControls::FAsyncConnectionAttemptTask::Start(int32 InMaxRe
 	ScheduleRetry();
 }
 
-void SChaosVDRecordingControls::FAsyncConnectionAttemptTask::Execute()
+void FChaosVDRecordingControls::FAsyncConnectionAttemptTask::Execute()
 {
 	if (RetryDelegateHandle.IsValid())
 	{
@@ -817,14 +870,14 @@ void SChaosVDRecordingControls::FAsyncConnectionAttemptTask::Execute()
 		return;
 	}
 
-	if (TSharedPtr<SChaosVDRecordingControls> OwnerPtr = Owner.Pin())
+	if (TSharedPtr<FChaosVDRecordingControls> OwnerPtr = Owner.Pin())
 	{
 		 OwnerPtr->UpdateConnectionAttemptNotification(ProgressNotification, RemainingRetries);
 	}
 
 	// CVD needs the trace session name to be able to load a live session. Although the session exist, the session name might not be written right away
 	// Trace files don't really have metadata, it is all part of the same stream, so we need to wait until it is written which might take a few ticks.
-	// Therefore if it is not ready, try again a few times.
+	// Therefore, if it is not ready, try again a few times.
 	if (!RecordingStartAttemptCallback())
 	{
 		UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%hs] Failed to connect to live session | Attempting again in [%f]..."), __func__, IntervalBetweenAttemptsSeconds);
@@ -836,7 +889,7 @@ void SChaosVDRecordingControls::FAsyncConnectionAttemptTask::Execute()
 	}
 }
 
-SChaosVDRecordingControls::FTraceStoreConnectionSettings SChaosVDRecordingControls::GetTraceStoreConnectionSettings(const TSharedRef<FChaosVDSessionInfo>& InSessionInfoRef)
+FChaosVDRecordingControls::FTraceStoreConnectionSettings FChaosVDRecordingControls::GetTraceStoreConnectionSettings(const TSharedRef<FChaosVDSessionInfo>& InSessionInfoRef)
 {
 	FTraceStoreConnectionSettings ConnectionSettings;
 
@@ -859,7 +912,7 @@ SChaosVDRecordingControls::FTraceStoreConnectionSettings SChaosVDRecordingContro
 	return ConnectionSettings;
 }
 
-void SChaosVDRecordingControls::ToggleMultiSessionSessionRecordingState(EChaosVDRecordingMode RecordingMode, const TSharedRef<FChaosVDMultiSessionInfo>& InSessionInfoRef)
+void FChaosVDRecordingControls::ToggleMultiSessionSessionRecordingState(const TSharedRef<FChaosVDMultiSessionInfo>& InSessionInfoRef)
 {
 	const TSharedPtr<SChaosVDMainTab> MainTabSharedPtr = MainTabWeakPtr.Pin();
 	if (!ensure(MainTabSharedPtr))
@@ -875,19 +928,19 @@ void SChaosVDRecordingControls::ToggleMultiSessionSessionRecordingState(EChaosVD
 		MainTabSharedPtr->GetChaosVDEngineInstance()->CloseActiveTraceSessions();
 	}
 
-	InSessionInfoRef->EnumerateInnerSessions([this, RecordingMode, bNewRecordingState](const TSharedRef<FChaosVDSessionInfo>& InInnerSessionRef)
+	InSessionInfoRef->EnumerateInnerSessions([this, bNewRecordingState](const TSharedRef<FChaosVDSessionInfo>& InInnerSessionRef)
 	{
-		SetSessionRecordingState(bNewRecordingState, RecordingMode, InInnerSessionRef);
+		SetSessionRecordingState(bNewRecordingState, InInnerSessionRef);
 		return true;
 	});
 }
 
-void SChaosVDRecordingControls::ToggleSingleSessionRecordingState(EChaosVDRecordingMode RecordingMode, const TSharedRef<FChaosVDSessionInfo>& SessionInfoRef)
+void FChaosVDRecordingControls::ToggleSingleSessionRecordingState(const TSharedRef<FChaosVDSessionInfo>& SessionInfoRef)
 {
-	SetSessionRecordingState(!SessionInfoRef->IsRecording(), RecordingMode, SessionInfoRef);
+	SetSessionRecordingState(!SessionInfoRef->IsRecording(), SessionInfoRef);
 }
 
-void SChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, EChaosVDRecordingMode RecordingMode, const TSharedRef<FChaosVDSessionInfo>& SessionInfoRef)
+void FChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, const TSharedRef<FChaosVDSessionInfo>& SessionInfoRef)
 {
 	TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager();
 	if (!RemoteSessionManager)
@@ -921,10 +974,11 @@ void SChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, ECha
 			UE_LOG(LogChaosVDEditor, Warning, TEXT("Failed to obtain setting object. Setting the retries attempts to connect to a session to 4 as a fallback."))
 		}
 
+		// Set the session in a busy state so the auto-expire policy for it is relaxed. Starting a recording might cause the remote instance to stall for a few seconds
+		// if the map loaded is too complex
 		SessionInfoRef->ReadyState = EChaosVDRemoteSessionReadyState::Busy;
-		SessionInfoRef->SetLastRequestedRecordingMode(RecordingMode);
 
-		auto RecordingAttemptFailedCallback = [SessionGUID = SessionInfoRef->InstanceId]()
+		auto RecordingAttemptFailedCallback = [WeakMainTabPtr = StaticCastWeakPtr<SChaosVDMainTab>(MainTabSharedPtr->AsWeak()), SessionGUID = SessionInfoRef->InstanceId]()
 		{
 			TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManagerPtr = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager();
 			TSharedPtr<FChaosVDSessionInfo> SessionInfoPtr = RemoteSessionManagerPtr ? RemoteSessionManagerPtr->GetSessionInfo(SessionGUID).Pin() : nullptr;
@@ -935,182 +989,141 @@ void SChaosVDRecordingControls::SetSessionRecordingState(bool bIsRecording, ECha
 			}
 
 			SessionInfoPtr->ReadyState = EChaosVDRemoteSessionReadyState::Ready;
+
+			if (TSharedPtr<SChaosVDMainTab> MainTab = WeakMainTabPtr.Pin())
+			{
+				MainTab->GetChaosVDEngineInstance()->CloseSessionByRemoteSessionID(SessionGUID);
+			}
 		};
 
-		if (RecordingMode == EChaosVDRecordingMode::Live)
+		FChaosVDStartRecordingCommandMessage RecordingParams;
+		RecordingParams.RecordingMode = EChaosVDRecordingMode::Live;
+		RecordingParams.TransportMode = DataTransportOverrideMode != EChaosVDTransportMode::Invalid ? DataTransportOverrideMode : EChaosVDTransportMode::TraceServer;
+
+		check(GLog);
+		bool bOutCanBindAll = false;
+		//TODO: Add a way to specify a local address in case we have multiple adapters?
+		TSharedRef<FInternetAddr> LocalIP = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLocalHostAddr(*GLog, bOutCanBindAll);
+
+		constexpr bool bAppendPort = false;
+		RecordingParams.Target = LocalIP->ToString(bAppendPort);
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+		Chaos::VisualDebugger::FChaosVDDataChannelsManager::Get().EnumerateChannels([&RecordingParams](const TSharedRef<Chaos::VisualDebugger::FChaosVDOptionalDataChannel>& Channel)
 		{
-			FChaosVDStartRecordingCommandMessage RecordingParams;
-			RecordingParams.RecordingMode = EChaosVDRecordingMode::Live;
-			RecordingParams.TransportMode = DataTransportOverrideMode != EChaosVDTransportMode::Invalid ? DataTransportOverrideMode : EChaosVDTransportMode::TraceServer;
-
-			check(GLog);
-			bool bOutCanBindAll = false;
-			//TODO: Add a way to specify a local address in case we have multiple adapters?
-			TSharedRef<FInternetAddr> LocalIP = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM)->GetLocalHostAddr(*GLog, bOutCanBindAll);
-
-			constexpr bool bAppendPort = false;
-			RecordingParams.Target = LocalIP->ToString(bAppendPort);
-
-#if WITH_CHAOS_VISUAL_DEBUGGER
-			Chaos::VisualDebugger::FChaosVDDataChannelsManager::Get().EnumerateChannels([&RecordingParams](const TSharedRef<Chaos::VisualDebugger::FChaosVDOptionalDataChannel>& Channel)
+			if (Channel->IsChannelEnabled())
 			{
-				if (Channel->IsChannelEnabled())
-				{
-					RecordingParams.DataChannelsEnabledOverrideList.Add(Channel->GetId().ToString());
-				}
-				return true;
-			});
+				RecordingParams.DataChannelsEnabledOverrideList.Add(Channel->GetId().ToString());
+			}
+			return true;
+		});
 #endif
 
-			if (RecordingParams.TransportMode == EChaosVDTransportMode::Direct)
-			{
-				// Memory Tracing mode requires opening a trace session in the editor side first before starting the recording
-				// so targets have something to connect to (Usually targets connect to a running trace server)
-				if (!MainTabSharedPtr->ConnectToLiveSession_Direct(CurrentLoadingMode))
-				{
-					UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed to connect to live session using direct trace mode"), __func__);
-					RecordingAttemptFailedCallback();
-					return;
-				}
-
-				// If we get here it means we have at least one valid session
-				const FChaosVDTraceSessionDescriptor& SessionDesc = MainTabSharedPtr->GetChaosVDEngineInstance()->GetCurrentSessionDescriptors().Last();
-
-				RecordingParams.Target.Appendf(TEXT(":%u"), SessionDesc.SessionPort);
-
-				RemoteSessionManager->SendStartRecordingCommand(SessionInfoRef->Address, RecordingParams);
-			}
-			else if (RecordingParams.TransportMode == EChaosVDTransportMode::Relay)
-			{
-				// Relay Tracing mode requires opening a trace session in the editor side first before starting the recording
-				// so targets have something to connect to (Usually targets connect to a running trace server)
-				if (!MainTabSharedPtr->ConnectToLiveSession_Relay(SessionInfoRef->InstanceId, CurrentLoadingMode))
-				{
-					UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed to connect to live session using relay trace mode"), __func__);
-					RecordingAttemptFailedCallback();
-					return;
-				}
-
-				RemoteSessionManager->SendStartRecordingCommand(SessionInfoRef->Address, RecordingParams);
-
-#if WITH_CHAOS_VISUAL_DEBUGGER
-				// Once the start recording command is issued, we can try to connect to the created session (if everything went well).
-				// If it didn't go well, this will take care of update the UI to notify the user
-				ExecuteAsyncConnectionAttemptTaskWithRetry(SessionInfoRef->InstanceId, RemainingRetries, [WeakThis = AsWeak(), SessionInstanceId = SessionInfoRef->InstanceId]()
-				{
-					TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManagerPtr = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager();
-					TSharedPtr<FChaosVDSessionInfo> SessionInfoPtr = RemoteSessionManagerPtr ? RemoteSessionManagerPtr->GetSessionInfo(SessionInstanceId).Pin() : nullptr;
-					if (!SessionInfoPtr)
-					{
-						return false;
-					}
-    
-					const FChaosVDTraceDetails& RecordingSessionDetails = SessionInfoPtr->GetConnectionDetails();
-
-					// We didn't receive the connection details yet. Trying again later...
-					if (!RecordingSessionDetails.IsValid())
-					{
-						return false;
-					}
-
-					// Check if there is a connection attempt in progress and its results
-					const Chaos::VD::EConnectionAttemptResult ConnectionAttemptStatus = FChaosVDEngineEditorBridge::Get().GetRelayTransportInstance()->GetConnectionAttemptResult(SessionInstanceId);
-					switch (ConnectionAttemptStatus)
-					{
-					case Chaos::VD::InProgress:
-						{
-							// A connection attempt started but we don't have the results yet. Trying again later...
-							return false;
-						}
-					case Chaos::VD::NotStarted:
-						{
-							Chaos::VD::FRelayConnectionInfo ConnectionInfo;
-							ConnectionInfo.Port = RecordingSessionDetails.Port;
-							ConnectionInfo.Address = RecordingSessionDetails.TraceTarget;
-							ConnectionInfo.CertificateAuthority = RecordingSessionDetails.CertAuth;
-							Chaos::VD::EConnectionAttemptResult Result = FChaosVDEngineEditorBridge::Get().GetRelayTransportInstance()->ConnectToRelay(SessionInstanceId, ConnectionInfo);
-
-							return Result == Chaos::VD::EConnectionAttemptResult::Success;
-						}
-					case Chaos::VD::Success:
-						// The current connection attempt succeed, we can stop the async retry loop
-						return true;
-					case Chaos::VD::Failed:
-					default:
-						// There was a connection attempt, but it failed. Abandoning the retry attempt as they will not succeed
-						return false;
-					}
-				},
-				RecordingAttemptFailedCallback);
-#endif
-			}
-			else
-			{
-				RemoteSessionManager->SendStartRecordingCommand(SessionInfoRef->Address, RecordingParams);
-                
-                // Once the start recording command is issue, we can try to connect to the created session (if everything went well).
-                // If it didn't go well, this will take care of update the UI to notify the user
-                ExecuteAsyncConnectionAttemptTaskWithRetry(SessionInfoRef->InstanceId, RemainingRetries, [WeakThis = AsWeak(), SessionInstanceId = SessionInfoRef->InstanceId]()
-                {
-                	TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManagerPtr = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager();
-                	TSharedPtr<FChaosVDSessionInfo> SessionInfoPtr = RemoteSessionManagerPtr ? RemoteSessionManagerPtr->GetSessionInfo(SessionInstanceId).Pin() : nullptr;
-    
-                	if (!SessionInfoPtr)
-                	{
-                		return false;
-                	}
-                	
-                	TSharedPtr<SChaosVDRecordingControls> Controls =  StaticCastSharedPtr<SChaosVDRecordingControls>(WeakThis.Pin());
-                	const TSharedPtr<SChaosVDMainTab> MainTabSharedPtr = Controls ? Controls->MainTabWeakPtr.Pin() : nullptr;
-                	if (!MainTabSharedPtr)
-                	{
-                		return false;
-                	}
-    
-                	FTraceStoreConnectionSettings ConnectionDetails = Controls->GetTraceStoreConnectionSettings(SessionInfoPtr.ToSharedRef());
-                	return MainTabSharedPtr->ConnectToLiveSession(ConnectionDetails.TraceID, ConnectionDetails.SessionAddress, Controls->CurrentLoadingMode);
-                },
-                RecordingAttemptFailedCallback);
-			}
-		}
-		else
+		if (RecordingParams.TransportMode == EChaosVDTransportMode::Direct)
 		{
-			FChaosVDStartRecordingCommandMessage RecordingParams;
-			RecordingParams.RecordingMode = EChaosVDRecordingMode::File;
-			RecordingParams.TransportMode = DataTransportOverrideMode != EChaosVDTransportMode::Invalid ? DataTransportOverrideMode : EChaosVDTransportMode::FileSystem;
-
-#if WITH_CHAOS_VISUAL_DEBUGGER
-			Chaos::VisualDebugger::FChaosVDDataChannelsManager::Get().EnumerateChannels([&RecordingParams](const TSharedRef<Chaos::VisualDebugger::FChaosVDOptionalDataChannel>& Channel)
+			// Direct Tracing mode requires opening a trace session in the editor side first before starting the recording
+			// so targets have something to connect to (Usually targets connect to a running trace server)
+			if (!MainTabSharedPtr->ConnectToLiveSession_Direct(SessionInfoRef->InstanceId, CurrentLoadingMode))
 			{
-				if (Channel->IsChannelEnabled())
-				{
-					RecordingParams.DataChannelsEnabledOverrideList.Add(Channel->GetId().ToString());
-				}
-				return true;
-			});
-#endif
-			
+				UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed to connect to live session using direct trace mode"), __func__);
+				RecordingAttemptFailedCallback();
+				return;
+			}
+
+			// If we get here it means we have at least one valid session
+			const FChaosVDTraceSessionDescriptor& SessionDesc = MainTabSharedPtr->GetChaosVDEngineInstance()->GetCurrentSessionDescriptors().Last();
+
+			RecordingParams.Target.Appendf(TEXT(":%u"), SessionDesc.SessionPort);
+
 			RemoteSessionManager->SendStartRecordingCommand(SessionInfoRef->Address, RecordingParams);
 
-			// Once the start recording command is issued, we need to check if the recording started, which might take a few frames.
-			// This will take care of retrying, waiting and update the UI to notify the user if needed.
-			ExecuteAsyncConnectionAttemptTaskWithRetry(SessionInfoRef->InstanceId, RemainingRetries, [WeakThis = AsWeak()]()
+			ExecuteAsyncConnectionAttemptTaskWithRetry(SessionInfoRef->InstanceId, RemainingRetries, [WeakThis = AsWeak(), SessionInstanceId = SessionInfoRef->InstanceId]()
 			{
-				TSharedPtr<SChaosVDRecordingControls> Controls = StaticCastSharedPtr<SChaosVDRecordingControls>(WeakThis.Pin());
-				return Controls ? Controls->IsRecording() : false;
+				TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManagerPtr = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager();
+				TSharedPtr<FChaosVDSessionInfo> SessionInfoPtr = RemoteSessionManagerPtr ? RemoteSessionManagerPtr->GetSessionInfo(SessionInstanceId).Pin() : nullptr;
+				if (!SessionInfoPtr)
+				{
+					return false;
+				}
+
+				// In Direct trace mode we if we get connection details from the remote instance, we can assume the connection succeeded.
+				return SessionInfoPtr->GetConnectionDetails().IsValid();
+	
+			}, RecordingAttemptFailedCallback);
+		}
+		else if (RecordingParams.TransportMode == EChaosVDTransportMode::Relay)
+		{
+			// Relay Tracing mode requires opening a trace session in the editor side first before starting the recording
+			// so targets have something to connect to (Usually targets connect to a running trace server)
+			if (!MainTabSharedPtr->ConnectToLiveSession_Relay(SessionInfoRef->InstanceId, CurrentLoadingMode))
+			{
+				UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed to connect to live session using relay trace mode"), __func__);
+				RecordingAttemptFailedCallback();
+				return;
+			}
+
+			RemoteSessionManager->SendStartRecordingCommand(SessionInfoRef->Address, RecordingParams);
+
+#if WITH_CHAOS_VISUAL_DEBUGGER
+			// Once the start recording command is issued, we can try to connect to the created session (if everything went well).
+			// If it didn't go well, this will take care of update the UI to notify the user
+			ExecuteAsyncConnectionAttemptTaskWithRetry(SessionInfoRef->InstanceId, RemainingRetries, [WeakThis = AsWeak(), SessionInstanceId = SessionInfoRef->InstanceId]()
+			{
+				TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManagerPtr = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager();
+				TSharedPtr<FChaosVDSessionInfo> SessionInfoPtr = RemoteSessionManagerPtr ? RemoteSessionManagerPtr->GetSessionInfo(SessionInstanceId).Pin() : nullptr;
+				if (!SessionInfoPtr)
+				{
+					return false;
+				}
+
+				const FChaosVDTraceDetails& RecordingSessionDetails = SessionInfoPtr->GetConnectionDetails();
+
+				// We didn't receive the connection details yet. Trying again later...
+				if (!RecordingSessionDetails.IsValid())
+				{
+					return false;
+				}
+
+				// Check if there is a connection attempt in progress and its results
+				const Chaos::VD::EConnectionAttemptResult ConnectionAttemptStatus = FChaosVDEngineEditorBridge::Get().GetRelayTransportInstance()->GetConnectionAttemptResult(SessionInstanceId);
+				switch (ConnectionAttemptStatus)
+				{
+				case Chaos::VD::InProgress:
+					{
+						// A connection attempt started, but we don't have the results yet. Trying again later...
+						return false;
+					}
+				case Chaos::VD::NotStarted:
+					{
+						Chaos::VD::FRelayConnectionInfo ConnectionInfo;
+						ConnectionInfo.Port = RecordingSessionDetails.Port;
+						ConnectionInfo.Address = RecordingSessionDetails.TraceTarget;
+						ConnectionInfo.CertificateAuthority = RecordingSessionDetails.CertAuth;
+						Chaos::VD::EConnectionAttemptResult Result = FChaosVDEngineEditorBridge::Get().GetRelayTransportInstance()->ConnectToRelay(SessionInstanceId, ConnectionInfo);
+
+						return Result == Chaos::VD::EConnectionAttemptResult::Success;
+					}
+				case Chaos::VD::Success:
+					// The current connection attempt succeeded, we can stop the async retry loop
+					return true;
+				case Chaos::VD::Failed:
+				default:
+					// There was a connection attempt, but it failed. Abandoning the retry attempt as they will not succeed
+					return false;
+				}
 			},
 			RecordingAttemptFailedCallback);
+#endif
 		}
 	}
 	else
 	{
 		CancelInFlightConnectionAttempt(SessionInfoRef->InstanceId);
-		SessionInfoRef->SetLastRequestedRecordingMode(EChaosVDRecordingMode::Invalid);
 		RemoteSessionManager->SendStopRecordingCommand(SessionInfoRef->Address);
 	}
 }
 
-FReply SChaosVDRecordingControls::ToggleRecordingState(EChaosVDRecordingMode RecordingMode)
+FReply FChaosVDRecordingControls::ToggleRecordingState()
 {
 	TSharedPtr<FChaosVDSessionInfo> SessionInfoPtr = GetCurrentSessionInfo();
 	if (!SessionInfoPtr)
@@ -1120,19 +1133,25 @@ FReply SChaosVDRecordingControls::ToggleRecordingState(EChaosVDRecordingMode Rec
 
 	if (EnumHasAnyFlags(SessionInfoPtr->GetSessionTypeAttributes(), EChaosVDRemoteSessionAttributes::IsMultiSessionWrapper))
 	{
-		ToggleMultiSessionSessionRecordingState(RecordingMode, StaticCastSharedPtr<FChaosVDMultiSessionInfo>(SessionInfoPtr).ToSharedRef());
+		ToggleMultiSessionSessionRecordingState(StaticCastSharedPtr<FChaosVDMultiSessionInfo>(SessionInfoPtr).ToSharedRef());
 	}
 	else
 	{
-		ToggleSingleSessionRecordingState(RecordingMode, SessionInfoPtr.ToSharedRef());
+		ToggleSingleSessionRecordingState(SessionInfoPtr.ToSharedRef());
 	}
 
 	return FReply::Handled();
 }
 
-bool SChaosVDRecordingControls::IsRecordingToggleButtonEnabled(EChaosVDRecordingMode RecordingMode) const
+bool FChaosVDRecordingControls::IsRecordingToggleButtonEnabled() const
 {
 	if (CurrentSelectedSessionId == FChaosVDRemoteSessionsManager::InvalidSessionGUID)
+	{
+		return false;
+	}
+
+	TSharedPtr<FChaosVDSessionInfo> SessionInfo = GetCurrentSessionInfo();
+	if (!SessionInfo)
 	{
 		return false;
 	}
@@ -1143,70 +1162,46 @@ bool SChaosVDRecordingControls::IsRecordingToggleButtonEnabled(EChaosVDRecording
 	}
 
 	// If we are recording, don't show the stop button for the mode that is disabled
-	if (TSharedPtr<FChaosVDSessionInfo> SessionInfo = GetCurrentSessionInfo())
+	if (EnumHasAnyFlags(SessionInfo->GetSessionTypeAttributes(), EChaosVDRemoteSessionAttributes::IsMultiSessionWrapper))
 	{
-		if (SessionInfo->GetRecordingMode() == RecordingMode)
-		{
-			if (EnumHasAnyFlags(SessionInfo->GetSessionTypeAttributes(), EChaosVDRemoteSessionAttributes::IsMultiSessionWrapper))
-			{
-				TSharedPtr<FChaosVDMultiSessionInfo> AsMultiSessionInfo = StaticCastSharedPtr<FChaosVDMultiSessionInfo>(SessionInfo);
+		TSharedPtr<FChaosVDMultiSessionInfo> AsMultiSessionInfo = StaticCastSharedPtr<FChaosVDMultiSessionInfo>(SessionInfo);
 
-				return CanSelectMultiSessionTarget(SessionInfo.ToSharedRef());
-			}
-
-			return true;
-		}
-
-		return false;
+		return CanSelectMultiSessionTarget(SessionInfo.ToSharedRef());
 	}
 
-	return false;
+	return true;
 }
 
-EVisibility SChaosVDRecordingControls::IsRecordingToggleButtonVisible(EChaosVDRecordingMode RecordingMode) const
+EVisibility FChaosVDRecordingControls::IsRecordingToggleButtonVisible() const
 {
-	if (!IsRecording())
-	{
-		return EVisibility::Visible;
-	}
-
-	// If we are recording, don't show the stop button for the mode that is disabled
-	if (TSharedPtr<FChaosVDSessionInfo> SessionInfo = GetCurrentSessionInfo())
-	{
-		EChaosVDRecordingMode CurrentRecordingMode = SessionInfo->GetRecordingMode();
-		if (CurrentRecordingMode == EChaosVDRecordingMode::Invalid)
-		{
-			return EVisibility::Visible;
-		}
-
-		return SessionInfo->GetRecordingMode() == RecordingMode ? EVisibility::Visible : EVisibility::Collapsed;
-	}
-
 	return EVisibility::Visible;
 }
 
-void SChaosVDRecordingControls::RegisterMenus()
+void FChaosVDRecordingControls::AddToMenu(FName ExistingMenu)
 {
-	const UToolMenus* ToolMenus = UToolMenus::Get();
-	if (ToolMenus->IsMenuRegistered(RecordingControlsToolbarName))
+	UToolMenu* ToolBar = UToolMenus::Get()->ExtendMenu(ExistingMenu);
+	if (!ensure(ToolBar))
 	{
 		return;
 	}
 
-	UToolMenu* ToolBar = UToolMenus::Get()->RegisterMenu(RecordingControlsToolbarName, NAME_None, EMultiBoxType::SlimHorizontalToolBar);
+	FToolMenuSection& Section = ToolBar->AddSection("RecordingControls");
 
-	FToolMenuSection& Section = ToolBar->AddSection("LoadRecording");
-	Section.AddDynamicEntry("OpenFile", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+	Section.AddDynamicEntry("Controls", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 	{
-		const UChaosVDRecordingToolbarMenuContext* Context = InSection.FindContext<UChaosVDRecordingToolbarMenuContext>();
-		TSharedRef<SChaosVDRecordingControls> RecordingControls = Context->RecordingControlsWidget.Pin().ToSharedRef();
+		const UChaosVDMainToolbarMenuContext* Context = InSection.FindContext<UChaosVDMainToolbarMenuContext>();
+		TSharedPtr<SChaosVDMainTab> MainTabPtr = Context->MainTab.Pin();
+		TSharedPtr<FChaosVDRecordingControls> RecordingControls = MainTabPtr ? MainTabPtr->GetRecordingControls() : nullptr;
+		if (!ensure(RecordingControls))
+		{
+			return;
+		}
 
-		TSharedRef<SWidget> RecordToFileButton = SNew(SBox).Padding(4.0f,0.0f)[ RecordingControls->GenerateToggleRecordingStateButton(EChaosVDRecordingMode::File, LOCTEXT("RecordToFileButtonDesc", "Starts a recording for the current session, saving it directly to file")) ];
-		TSharedRef<SWidget> RecordToLiveButton = SNew(SBox).Padding(4.0f,0.0f)[ RecordingControls->GenerateToggleRecordingStateButton(EChaosVDRecordingMode::Live, LOCTEXT("RecordLiveButtonDesc", "Starts a recording and automatically connects to it playing it back in real time")) ];
+		TSharedRef<SWidget> StartRecordingButton = SNew(SBox).Padding(4.0f,0.0f)[ RecordingControls->GenerateToggleRecordingStateButton(LOCTEXT("RecordButtonDesc", "Starts a recording for the current session, saving it directly to file")) ];
 		TSharedRef<SWidget> SessionsDropdown = SNew(SBox).Padding(4.0f,0.0f)[ RecordingControls->GenerateTargetSessionSelector() ];
 		TSharedRef<SWidget> RecordingTime = RecordingControls->GenerateRecordingTimeTextBlock();
 		TSharedRef<SWidget> DataChannelsButton = SNew(SBox).Padding(4.0f,0.0f)[ RecordingControls->GenerateDataChannelsButton() ];
-		TSharedRef<SWidget> LoadingModeSelector = SNew(SBox).Padding(4.0f,0.0f)[ RecordingControls->GenerateLoadingModeSelector() ];
+		TSharedRef<SWidget> AdvancedRecordingOptionsButton = SNew(SBox).Padding(1.0f,0.0f)[ RecordingControls->GenerateAdvancedRecordOptionsButton() ];
 
 		InSection.AddSeparator("RecordingControlsDivider");
 
@@ -1218,33 +1213,24 @@ void SChaosVDRecordingControls::RegisterMenus()
 				false,
 				false
 			));
-		
-		InSection.AddEntry(
-			FToolMenuEntry::InitWidget(
-				"LoadingModeSelector",
-				LoadingModeSelector,
-				FText::GetEmpty(),
-				false,
-				false
-			));
 
 		InSection.AddEntry(
 			FToolMenuEntry::InitWidget(
-				"RecordToFileButton",
-				RecordToFileButton,
+				"StartRecording",
+				StartRecordingButton,
 				FText::GetEmpty(),
 				true,
 				false
 			));
 
 		InSection.AddEntry(
-			FToolMenuEntry::InitWidget(
-				"RecordToLiveButton",
-				RecordToLiveButton,
-				FText::GetEmpty(),
-				false,
-				false
-			));
+		FToolMenuEntry::InitWidget(
+			"AdvancedRecordingOptions",
+			AdvancedRecordingOptionsButton,
+			FText::GetEmpty(),
+			true,
+			false
+		));
 
 		InSection.AddEntry(
 			FToolMenuEntry::InitWidget(
@@ -1266,13 +1252,13 @@ void SChaosVDRecordingControls::RegisterMenus()
 	}));
 }
 
-bool SChaosVDRecordingControls::IsRecording() const
+bool FChaosVDRecordingControls::IsRecording() const
 {
 	TSharedPtr<FChaosVDSessionInfo> SessionInfo = GetCurrentSessionInfo();
 	return SessionInfo ? SessionInfo->IsRecording() : false;
 }
 
-FText SChaosVDRecordingControls::GetRecordingTimeText() const
+FText FChaosVDRecordingControls::GetRecordingTimeText() const
 {
 	if (TSharedPtr<FChaosVDSessionInfo> SessionInfo = GetCurrentSessionInfo())
 	{
@@ -1287,7 +1273,7 @@ FText SChaosVDRecordingControls::GetRecordingTimeText() const
 	return LOCTEXT("RecordingTimerError","Failed to get time information");
 }
 
-TSharedPtr<SNotificationItem> SChaosVDRecordingControls::PushConnectionAttemptNotification(const FNotificationInfo& InNotificationInfo)
+TSharedPtr<SNotificationItem> FChaosVDRecordingControls::PushConnectionAttemptNotification(const FNotificationInfo& InNotificationInfo)
 {
 	TSharedPtr<SNotificationItem> ConnectionAttemptNotification = FSlateNotificationManager::Get().AddNotification(InNotificationInfo);
 	
@@ -1300,7 +1286,7 @@ TSharedPtr<SNotificationItem> SChaosVDRecordingControls::PushConnectionAttemptNo
 	return nullptr;
 }
 
-void SChaosVDRecordingControls::UpdateConnectionAttemptNotification(const TSharedPtr<SNotificationItem>& InNotification, int32 AttemptsRemaining)
+void FChaosVDRecordingControls::UpdateConnectionAttemptNotification(const TSharedPtr<SNotificationItem>& InNotification, int32 AttemptsRemaining)
 {
 	if (InNotification)
 	{
@@ -1308,7 +1294,7 @@ void SChaosVDRecordingControls::UpdateConnectionAttemptNotification(const TShare
 	}
 }
 
-void SChaosVDRecordingControls::HandleConnectionAttemptResult(FGuid SessionGUID, EChaosVDLiveConnectionAttemptResult Result, const TSharedPtr<SNotificationItem>& InNotification)
+void FChaosVDRecordingControls::HandleConnectionAttemptResult(FGuid SessionGUID, EChaosVDLiveConnectionAttemptResult Result, const TSharedPtr<SNotificationItem>& InNotification)
 {
 	InFlightAsyncConnectionRequests.Remove(SessionGUID);
 

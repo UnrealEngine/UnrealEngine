@@ -44,17 +44,23 @@ bool FChaosVDSessionInfo::IsRecording() const
 
 EChaosVDRecordingMode FChaosVDSessionInfo::GetRecordingMode() const
 {
-	return LastKnownConnectionDetails.IsValid() ? LastKnownConnectionDetails.Mode : LastRequestedRecordingMode;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return LastKnownConnectionDetails.Mode;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 EChaosVDRecordingMode FChaosVDSessionInfo::GetLastRequestedRecordingMode() const
 {
-	return LastRequestedRecordingMode;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return EChaosVDRecordingMode::Invalid;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FChaosVDSessionInfo::SetLastRequestedRecordingMode(EChaosVDRecordingMode NewRecordingMode)
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	LastRequestedRecordingMode = NewRecordingMode;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool FChaosVDSessionInfo::IsConnected() const
@@ -80,6 +86,7 @@ bool FChaosVDMultiSessionInfo::IsRecording() const
 
 EChaosVDRecordingMode FChaosVDMultiSessionInfo::GetRecordingMode() const
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	EChaosVDRecordingMode FirstValidInstanceRecordingMode = EChaosVDRecordingMode::Invalid;
 	EnumerateInnerSessions([&FirstValidInstanceRecordingMode](const TSharedRef<FChaosVDSessionInfo>& InSessionRef)
 	{
@@ -96,6 +103,7 @@ EChaosVDRecordingMode FChaosVDMultiSessionInfo::GetRecordingMode() const
 	});
 
 	return FirstValidInstanceRecordingMode;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FChaosVDRemoteSessionsManager::RegisterBuiltInMessageTypes()
@@ -138,6 +146,19 @@ TWeakPtr<FChaosVDSessionInfo> FChaosVDRemoteSessionsManager::GetSessionInfo(FGui
 	if (TSharedPtr<FChaosVDSessionInfo>* FoundSessionPtrPtr = ActiveSessionsByInstanceId.Find(Id))
 	{
 		return *FoundSessionPtrPtr;
+	}
+
+	return nullptr;
+}
+
+TWeakPtr<FChaosVDSessionInfo> FChaosVDRemoteSessionsManager::GetFirstAvailableSingleSessionInfo()
+{
+	for (const TPair<FGuid, TSharedPtr<FChaosVDSessionInfo>>& SessionWithID : ActiveSessionsByInstanceId)
+	{
+		if (SessionWithID.Value && !EnumHasAnyFlags(SessionWithID.Value->GetSessionTypeAttributes(), EChaosVDRemoteSessionAttributes::IsMultiSessionWrapper))
+		{
+			return SessionWithID.Value;
+		}
 	}
 
 	return nullptr;
@@ -190,7 +211,7 @@ void FChaosVDRemoteSessionsManager::RegisterExternalSupportedMessageType(const U
 
 void FChaosVDRemoteSessionsManager::InitializeMessagingSystem(const TSharedPtr<IMessageBus>& InMessageBus)
 {
-	if (!ensure(InMessageBus))
+	if (!InMessageBus)
 	{
 		return;
 	}
@@ -198,7 +219,7 @@ void FChaosVDRemoteSessionsManager::InitializeMessagingSystem(const TSharedPtr<I
 	MessageBusPtr = InMessageBus;
 	MessageEndpoint = CreateEndPoint(InMessageBus.ToSharedRef());
 	
-	if (!ensure(MessageEndpoint))
+	if (!MessageEndpoint)
 	{
 		return;
 	}

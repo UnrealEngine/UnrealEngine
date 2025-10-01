@@ -26,6 +26,7 @@ void FChaosVDEngine::Initialize()
 	CurrentScene->Initialize();
 
 	PlaybackController = MakeShared<FChaosVDPlaybackController>(CurrentScene);
+	PlaybackController->Initialize();
 
 	if (TSharedPtr<FChaosVDRemoteSessionsManager> RemoteSessionManager = FChaosVDEngineEditorBridge::Get().GetRemoteSessionsManager())
 	{
@@ -72,6 +73,29 @@ void FChaosVDEngine::CloseActiveTraceSessions()
 	}
 }
 
+void FChaosVDEngine::CloseSessionByRemoteSessionID(FGuid RemoteSessionID)
+{
+	FChaosVDTraceSessionDescriptor DescriptorFoundCopy = GetSessionDescriptor(RemoteSessionID);
+
+	if (!DescriptorFoundCopy.IsValid())
+	{
+		return;
+	}
+
+	if (const TSharedPtr<FChaosVDTraceManager> CVDTraceManager = FChaosVDModule::Get().GetTraceManager())
+	{
+		CVDTraceManager->CloseSession(DescriptorFoundCopy.SessionName);
+	}
+
+	OnSessionClosed().Broadcast(DescriptorFoundCopy);
+	CurrentSessionDescriptors.Remove(DescriptorFoundCopy);
+
+	if (PlaybackController && CurrentSessionDescriptors.IsEmpty())
+	{
+		PlaybackController->UnloadCurrentRecording(EChaosVDUnloadRecordingFlags::BroadcastChanges);
+	}
+}
+
 void FChaosVDEngine::StopActiveTraceSessions()
 {
 	if (const TSharedPtr<FChaosVDTraceManager> CVDTraceManager = FChaosVDModule::Get().GetTraceManager())
@@ -92,6 +116,7 @@ void FChaosVDEngine::DeInitialize()
 
 	CurrentScene->DeInitialize();
 	CurrentScene.Reset();
+	PlaybackController->DeInitialize();
 	PlaybackController.Reset();
 
 	CloseActiveTraceSessions();
@@ -194,6 +219,17 @@ void FChaosVDEngine::UpdateRecentFilesList(const FString& InFilename)
 bool FChaosVDEngine::HasAnyLiveSessionActive() const
 {
 	return PlaybackController && PlaybackController->IsPlayingLiveSession();
+}
+
+const FChaosVDTraceSessionDescriptor& FChaosVDEngine::GetSessionDescriptor(FGuid RemoteSessionID) const
+{
+	static FChaosVDTraceSessionDescriptor InvalidSessionDescriptor;
+	const FChaosVDTraceSessionDescriptor* DescriptorFound = CurrentSessionDescriptors.FindByPredicate([RemoteSessionID](const FChaosVDTraceSessionDescriptor& InDescriptor)
+	{
+		return RemoteSessionID == InDescriptor.RemoteSessionID;
+	});
+
+	return DescriptorFound ? *DescriptorFound : InvalidSessionDescriptor;
 }
 
 void FChaosVDEngine::LoadRecording_Internal(const TFunction<FString(const TSharedPtr<FChaosVDRecording>&)>& LoadCallback, EChaosVDLoadRecordedDataMode LoadingMode)
@@ -309,7 +345,14 @@ bool FChaosVDEngine::ConnectToLiveSession(uint32 SessionID, const FString& InSes
 	return bSuccess;
 }
 
+
 bool FChaosVDEngine::ConnectToLiveSession_Direct(EChaosVDLoadRecordedDataMode LoadingMode)
+{
+	UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] This menthod is no longer supported. Please use the overload that takes a Remote Session ID."), __func__);
+	return false;
+}
+
+bool FChaosVDEngine::ConnectToLiveSession_Direct(FGuid RemoteSessionID, EChaosVDLoadRecordedDataMode LoadingMode)
 {
 	if (LoadingMode == EChaosVDLoadRecordedDataMode::SingleSource)
 	{
@@ -318,6 +361,7 @@ bool FChaosVDEngine::ConnectToLiveSession_Direct(EChaosVDLoadRecordedDataMode Lo
 
 	FChaosVDTraceSessionDescriptor NewSessionFromFileDescriptor;
 
+	NewSessionFromFileDescriptor.RemoteSessionID = RemoteSessionID;
 	NewSessionFromFileDescriptor.bIsLiveSession = true;
 	
 	TSharedPtr<FChaosVDRecording> ExistingRecordingInstance = nullptr;

@@ -23,15 +23,6 @@
 
 namespace Chaos::VD
 {
-	namespace CVars
-	{
-		static float SecondsToSleepWaitingForRelayData = 0.1f;
-		static FAutoConsoleVariableRef CVarUseCVDDynamicMeshGenerator(
-			TEXT("p.Chaos.VD.Tool.SecondsToSleepWaitingForRelayData"),
-			SecondsToSleepWaitingForRelayData,
-			TEXT("Time in seconds the trace analysis thread should wait to receive new data from a relay connection"));
-	}
-
 	FAsyncProgressNotification::~FAsyncProgressNotification()
 	{
 		if (NotificationHandle.IsValid())
@@ -96,7 +87,25 @@ namespace Chaos::VD
 	}
 
 	FRelayDataStream::FRelayDataStream(FGuid InRemoteSessionID)
-		: CancelEvent(FPlatformProcess::GetSynchEventFromPool(false)), RemoteSessionID(InRemoteSessionID)
+		: CancelEvent(FPlatformProcess::GetSynchEventFromPool(false)),
+		WaitForDataEvent(FPlatformProcess::GetSynchEventFromPool(false)),
+		RemoteSessionID(InRemoteSessionID)
+	{
+#if WITH_CHAOS_VISUAL_DEBUGGER
+		TSharedPtr<ITraceDataRelayTransport> RelayTransportInstance = FChaosVDEngineEditorBridge::Get().GetRelayTransportInstance();
+		if (ensure(RelayTransportInstance))
+		{
+			RelayTransportInstance->RegisterRelayDataReceiverForSessionID(RemoteSessionID, ITraceDataRelayTransport::FProcessReceivedRelayDataDelegate::CreateRaw(this, &FRelayDataStream::EnqueueRelayedData));
+		}
+#endif
+	}
+
+
+	FRelayDataStream::FRelayDataStream(FGuid InRemoteSessionID, TUniquePtr<FArchiveFileWriterGeneric>&& InFileWriter)
+		: CancelEvent(FPlatformProcess::GetSynchEventFromPool(false)),
+		WaitForDataEvent(FPlatformProcess::GetSynchEventFromPool(false)),
+		RemoteSessionID(InRemoteSessionID),
+		FileWriter(MoveTemp(InFileWriter))
 	{
 #if WITH_CHAOS_VISUAL_DEBUGGER
 		TSharedPtr<ITraceDataRelayTransport> RelayTransportInstance = FChaosVDEngineEditorBridge::Get().GetRelayTransportInstance();
@@ -110,6 +119,7 @@ namespace Chaos::VD
 	FRelayDataStream::~FRelayDataStream()
 	{
 		FPlatformProcess::ReturnSynchEventToPool(CancelEvent);
+		FPlatformProcess::ReturnSynchEventToPool(WaitForDataEvent);
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 		TSharedPtr<ITraceDataRelayTransport> RelayTransportInstance = FChaosVDEngineEditorBridge::Get().GetRelayTransportInstance();
@@ -122,12 +132,30 @@ namespace Chaos::VD
 
 	void FRelayDataStream::EnqueueRelayedData(const TConstArrayView<uint8> InTraceDataBuffer)
 	{
+		// An empty data array signals an end of file event from the relay instance
+		if (InTraceDataBuffer.IsEmpty())
+		{
+			Close();
+			return;
+		}
+
+		WaitForDataEvent->Trigger();
+	
 		FSerializedDataBuffer DataBuffer(InTraceDataBuffer);
 		DataQueue.Enqueue(MoveTemp(DataBuffer));
 	}
 
 	void FRelayDataStream::EnqueueRelayedData(TArray<uint8>&& InTraceDataBuffer)
 	{
+		// An empty data array signals an end of file event from the relay instance
+		if (InTraceDataBuffer.IsEmpty())
+		{
+			Close();
+			return;
+		}
+
+		WaitForDataEvent->Trigger();
+	
 		FSerializedDataBuffer DataBuffer(MoveTemp(InTraceDataBuffer));
 		DataQueue.Enqueue(MoveTemp(DataBuffer));
 	}
@@ -193,13 +221,20 @@ namespace Chaos::VD
 			}
 
 			// If at least some bytes have been written return those. Otherwise, 
-			// we'll sleep and wait for some data to arrive.
+			// we'll wait for some data to arrive.
 			if (BytesCopied > 0)
 			{
+				if (FileWriter.IsValid() && !FileWriter->IsError())
+				{
+					FileWriter->Serialize(Dest, BytesCopied);
+				}	
 				break;
 			}
-
-			FPlatformProcess::Sleep(CVars::SecondsToSleepWaitingForRelayData);
+			else
+			{
+				WaitForDataEvent->Reset();
+				WaitForDataEvent->Wait();
+			}
 		}
 
 		return BytesCopied;
@@ -212,6 +247,17 @@ namespace Chaos::VD
 			CancelEvent->Trigger();
 		}
 
+		if (WaitForDataEvent)
+		{
+			WaitForDataEvent->Trigger();
+		}
+
+		if (FileWriter.IsValid())
+		{
+			FileWriter->Close();
+			FileWriter.Reset();
+		}
+
 		bClosed = true;
 	}
 
@@ -220,6 +266,8 @@ namespace Chaos::VD
 		return DataQueue.Peek() != nullptr; 
 	}
 }
+
+uint16 FChaosVDTraceManager::CurrentDirectModeStartingPort = DefaultStartingPort;
 
 FChaosVDTraceManager::FChaosVDTraceManager() 
 {
@@ -347,6 +395,10 @@ UE::Trace::FStoreClient::FTraceData FChaosVDTraceManager::GetTraceDataStreamFrom
 	return StoreClient->ReadTrace(SessionID);
 }
 
+FString FChaosVDTraceManager::GetDefaultSaveDirectoryPath()
+{
+	return FPaths::Combine(FPlatformProcess::UserDir(), TEXT("ChaosVisualDebugger"));
+}
 
 TUniquePtr<UE::Trace::IInDataStream> FChaosVDTraceManager::CreateFileDataStream(TUniquePtr<IFileHandle>&& InFileHandle)
 {
@@ -416,7 +468,22 @@ TUniquePtr<UE::Trace::IInDataStream> FChaosVDTraceManager::CreateFileDataStream(
 
 TUniquePtr<Chaos::VD::FRelayDataStream> FChaosVDTraceManager::CreateRelayDataStream(FGuid RemoteSessionID)
 {
-	TUniquePtr<Chaos::VD::FRelayDataStream> NewDataStream = MakeUnique<Chaos::VD::FRelayDataStream>(RemoteSessionID);
+	TUniquePtr<FArchiveFileWriterGeneric> TraceFileWriter = nullptr;
+
+	if (UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>())
+	{
+		if (Settings->bSaveRecordingsToDisk)
+		{
+			TraceFileWriter = OpenTraceFileForWrite(Settings->DefaultSavePathOverride.FilePath.IsEmpty() ? GetDefaultSaveDirectoryPath() : Settings->DefaultSavePathOverride.FilePath);
+			if (!TraceFileWriter)
+			{
+				UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed to open file for relay trace stream"), __func__);
+				return nullptr;
+			}
+		}
+	}
+
+	TUniquePtr<Chaos::VD::FRelayDataStream> NewDataStream = MakeUnique<Chaos::VD::FRelayDataStream>(RemoteSessionID, MoveTemp(TraceFileWriter));
 	
 	return MoveTemp(NewDataStream);
 }
@@ -430,6 +497,11 @@ void FChaosVDTraceManager::SetPendingExternalRecordingToProcess(const TSharedPtr
 
 bool FChaosVDTraceManager::ConnectToLiveSession_Internal(uint32 SessionID, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr, const FString& InRequestedSessionName, UE::Trace::FStoreClient::FTraceData&& InTraceDataStream)
 {
+	if (!InTraceDataStream.IsValid())
+	{
+		return false;
+	}
+
 	ITraceServicesModule& TraceServicesModule = FModuleManager::LoadModuleChecked<ITraceServicesModule>("TraceServices");
 	if (const TSharedPtr<TraceServices::IAnalysisService> TraceAnalysisService = TraceServicesModule.GetAnalysisService())
 	{
@@ -476,21 +548,36 @@ FString FChaosVDTraceManager::ConnectToLiveSession(FStringView InSessionHost, ui
 	return FString();
 }
 
-TUniquePtr<FArchiveFileWriterGeneric> FChaosVDTraceManager::OpenTraceFileForWrite()
+TUniquePtr<FArchiveFileWriterGeneric> FChaosVDTraceManager::OpenTraceFileForWrite(const FString& InDirectoryToSavePath)
 {
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+
+	if (InDirectoryToSavePath.IsEmpty())
+	{
+		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed open file for write | No save directory was provided"), __func__);
+		return nullptr;
+	}
+
+	PlatformFile.CreateDirectory(*InDirectoryToSavePath);
+	if (!PlatformFile.DirectoryExists(*InDirectoryToSavePath))
+	{
+		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed open file for write | Failed to create or access provided save directory [%s]"), __func__, *InDirectoryToSavePath);
+		return nullptr;
+	}
+
 	TUniquePtr<FArchiveFileWriterGeneric> FileWriter = nullptr;
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 
-	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	FChaosVDRuntimeModule& CVDRuntimeModule = FChaosVDRuntimeModule::Get();
+	
 	constexpr int32 MaxAttempts = 10;
 	int32 CurrentAttempts = 0;
 	while (CurrentAttempts < MaxAttempts)
 	{
 		FString OutFileName;
 		CVDRuntimeModule.GenerateRecordingFileName(OutFileName);
-		OutFileName = FPaths::Combine(FPaths::ProfilingDir(), OutFileName);
+		OutFileName = FPaths::Combine(InDirectoryToSavePath, OutFileName);
 
 		if (IFileHandle* FileHandle = PlatformFile.OpenWrite(*OutFileName))
 		{
@@ -514,9 +601,9 @@ FString FChaosVDTraceManager::ConnectToLiveSession_Direct(uint16& OutSessionPort
 
 	if (UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>())
 	{
-		if (Settings->bSaveMemoryTracesToDisk)
+		if (Settings->bSaveRecordingsToDisk)
 		{
-			TraceFileWriter = OpenTraceFileForWrite();
+			TraceFileWriter = OpenTraceFileForWrite(Settings->DefaultSavePathOverride.FilePath.IsEmpty() ? GetDefaultSaveDirectoryPath() : Settings->DefaultSavePathOverride.FilePath);
 			if (!TraceFileWriter)
 			{
 				UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed to open open file for direct trace stream"), __func__);
@@ -526,13 +613,18 @@ FString FChaosVDTraceManager::ConnectToLiveSession_Direct(uint16& OutSessionPort
 	}
 
 	TUniquePtr<UE::Trace::FDirectSocketStream> DirectSocketStream = MakeUnique<UE::Trace::FDirectSocketStream>(MoveTemp(TraceFileWriter));
-	OutSessionPort = DirectSocketStream->StartListening();
+	OutSessionPort = DirectSocketStream->StartListening(CurrentDirectModeStartingPort);
 
 	if (OutSessionPort == 0)
 	{
 		UE_LOG(LogChaosVDEditor, Error, TEXT("[%hs] Failed to open direct trace stream socket"), __func__);
 		return FString();
 	}
+
+	// If the port was in use, FDirectSocketStream will try multiple ports in sequence, therefore the next port we should try while we have recording active (common case in Multi-session mode)
+	// is the next one from the last success
+	CurrentDirectModeStartingPort = OutSessionPort + 1;
+
 
 	FString DirectSessionName = FString::Printf(TEXT("DirectSession[127.0.0.1:%u]"), OutSessionPort);
 	
@@ -604,6 +696,13 @@ void FChaosVDTraceManager::CloseSession(const FString& InSessionName)
 		}
 
 		AnalysisSessionByName.Remove(InSessionName);
+
+		if (AnalysisSessionByName.IsEmpty())
+		{
+			// If we don't have any more session left, we can reset back to the original starting port
+			// As all sockets we had in use are closed at this point
+			CurrentDirectModeStartingPort = DefaultStartingPort;
+		}
 	}
 }
 

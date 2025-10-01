@@ -8,8 +8,10 @@
 #include "ChaosVDRuntimeModule.h"
 #include "ChaosVDScene.h"
 #include "ChaosVDSceneCompositionReport.h"
+#include "ChaosVDSettingsManager.h"
 #include "ExtensionsSystem/ChaosVDExtensionsManager.h"
 #include "Misc/MessageDialog.h"
+#include "Settings/ChaosVDGeneralSettings.h"
 #include "Trace/ChaosVDTraceManager.h"
 #include "Trace/ChaosVDTraceProvider.h"
 #include "TraceServices/Model/AnalysisSession.h"
@@ -18,6 +20,8 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ChaosVDPlaybackController)
 
 #define LOCTEXT_NAMESPACE "ChaosVisualDebugger"
+
+class UChaosVDGeneralSettings;
 
 namespace Chaos::VisualDebugger::Cvars
 {
@@ -46,6 +50,40 @@ FChaosVDPlaybackController::FChaosVDPlaybackController(const TWeakPtr<FChaosVDSc
 FChaosVDPlaybackController::~FChaosVDPlaybackController()
 {
 	UnloadCurrentRecording(EChaosVDUnloadRecordingFlags::Silent);
+	DeInitialize();
+}
+
+void FChaosVDPlaybackController::Initialize()
+{
+	if (bInitialized)
+	{
+		UE_LOG(LogChaosVDEditor, Warning, TEXT("[%hs] Playback controller already initialized"), __func__);
+		return;
+	}
+
+	if (UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>())
+	{
+		HandleGeneralSettingsUpdated(Settings);
+		Settings->OnSettingsChanged().AddSP(this, &FChaosVDPlaybackController::HandleGeneralSettingsUpdated);
+	}
+
+	bInitialized = true;
+}
+
+void FChaosVDPlaybackController::DeInitialize()
+{
+	if (!bInitialized)
+	{
+		UE_LOG(LogChaosVDEditor, Verbose, TEXT("[%hs] Playback controller not initialized"), __func__);
+		return;
+	}
+
+	if (UChaosVDGeneralSettings* Settings = FChaosVDSettingsManager::Get().GetSettingsObject<UChaosVDGeneralSettings>())
+	{
+		Settings->OnSettingsChanged().RemoveAll(this);
+	}
+	
+	bInitialized = false;
 }
 
 bool FChaosVDPlaybackController::LoadChaosVDRecordingFromTraceSession(const FChaosVDTraceSessionDescriptor& InSessionDescriptor)
@@ -208,6 +246,14 @@ TSharedRef<FChaosVDTrackInfo> FChaosVDPlaybackController::CreateTrackInfo(int32 
 	NewTrack->TrackSlot = SlotIndex == INDEX_NONE ?  ++LastAssignedTrackSlot : SlotIndex;
 
 	return NewTrack;
+}
+
+void FChaosVDPlaybackController::HandleGeneralSettingsUpdated(UObject* SettingsObject)
+{
+	if (UChaosVDGeneralSettings* GeneralSettings = Cast<UChaosVDGeneralSettings>(SettingsObject))
+	{
+		bStartLiveSessionPlaybackAutomatically = GeneralSettings->bAutoStartLiveSessionsPlayback;
+	}
 }
 
 void FChaosVDPlaybackController::GoToRecordedSolverStage_AssumesLocked(const int32 InTrackID, const int32 FrameNumber, const int32 StageNumber, FGuid InstigatorID)
@@ -546,7 +592,7 @@ int32 FChaosVDPlaybackController::ConvertCurrentFrameToOtherTrackFrame_AssumesLo
 
 											// Server tracks will not have a frame offset set, so we need to clamp it to 0 first
 											const int32 ToTrackNetworkTick = InToTrack->bIsServer && ToSolverFrameData->NetworkTickOffset == INDEX_NONE ? 0 : ToSolverFrameData->NetworkTickOffset;
-											const int32 FromTrackNetworkTick = InFromTrack->bIsServer && ToSolverFrameData->NetworkTickOffset == INDEX_NONE ? 0 : FromSolverFrameData->NetworkTickOffset;
+											const int32 FromTrackNetworkTick = InFromTrack->bIsServer && FromSolverFrameData->NetworkTickOffset == INDEX_NONE ? 0 : FromSolverFrameData->NetworkTickOffset;
 
 											// This works for Client --> Server conversion because in that case we want to add the frame offset.
 											// As the tick offset in server tracks is 0,  the following calculation will return a negative offset, which it will result in the intended addition in the last caluclation
@@ -849,7 +895,8 @@ bool FChaosVDPlaybackController::Tick(float DeltaTime)
 
 			if (const bool bHasSolverTrackData = TracksByType && !TracksByType->IsEmpty())
 			{
-				if (IsPlayingLiveSession())
+				// If this a live session and automatic playback is enabled, start playing
+				if (IsPlayingLiveSession() && bStartLiveSessionPlaybackAutomatically)
 				{
 					HandleFramePlaybackControlInput(EChaosVDPlaybackButtonsID::Play, GameTrackInfo.ToSharedRef(), PlaybackSelfInstigatorID);
 					bPlayedFirstFrame = true;
@@ -865,8 +912,8 @@ bool FChaosVDPlaybackController::Tick(float DeltaTime)
 			}
 		}
 
-		// If we are live, make sure we don't lag too much behind
-		if (!bPauseRequested && IsPlayingLiveSession())
+		// If we are live and playing, make sure we don't lag too much behind
+		if (!bPauseRequested && IsPlayingLiveSession() && ActiveTrack->bIsPlaying)
 		{
 			if (const TSharedPtr<const FChaosVDTrackInfo> GameTrackInfo = GetTrackInfo(EChaosVDTrackType::Game, GameTrackID))
 			{

@@ -46,9 +46,17 @@ public:
 
 	/** [DEBUG Setting] Data Transport Override - Used to change the transport mode for the trace data for testing. This is not saved by design */
 	UPROPERTY(EditAnywhere, Category = Connection)
-	EChaosVDTransportMode DataTransportModeOverride = EChaosVDTransportMode::Invalid;
+	EChaosVDTransportMode DataTransportModeOverride = EChaosVDTransportMode::Direct;
 
-	/** [DEBUG Setting] If True, any traces done to memory will also be saved to disk at the same time in the Profiling folder. This is not saved by design */
+	/** If True, any traces done to memory will also be saved to disk at the same time in the user's document folder (or a user specified folder). This is not saved by design */
 	UPROPERTY(EditAnywhere, Category = Connection)
-	bool bSaveMemoryTracesToDisk = true;
+	bool bSaveRecordingsToDisk = true;
+
+	/** Custom path where recordings will be saved from. By default, recordings are saved in a Chaos Visual Debugger folder in the documents folder */
+	UPROPERTY(Config, EditAnywhere, Category = Connection)
+	FFilePath DefaultSavePathOverride;
+
+	/** If True, playback will start automatically after a recording started, and we successfully connect to it */
+	UPROPERTY(Config, EditAnywhere, Category = Connection)
+	bool bAutoStartLiveSessionsPlayback = true;
 };

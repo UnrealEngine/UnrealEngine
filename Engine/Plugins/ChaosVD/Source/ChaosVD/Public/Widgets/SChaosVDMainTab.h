@@ -28,6 +28,7 @@ class FChaosVDWorldOutlinerTab;
 class FStructOnScope;
 class FUICommandList;
 class SButton;
+class FChaosVDRecordingControls;
 class SDockTab;
 class FChaosVDScene;
 
@@ -105,9 +106,15 @@ public:
 	{
 		return ComponentVisualizers;
 	}
-	
+
+	/** Connects to a live session using via the Unreal Trace Server and its Trace Store. This is a legacy option */
 	bool ConnectToLiveSession(int32 SessionID, const FString& InSessionAddress, EChaosVDLoadRecordedDataMode LoadingMode) const;
+
+	UE_DEPRECATED(5.8, "Use the version that takes a Remote session ID")
 	bool ConnectToLiveSession_Direct(EChaosVDLoadRecordedDataMode LoadingMode) const;
+
+	bool ConnectToLiveSession_Direct(FGuid RemoteSessionID, EChaosVDLoadRecordedDataMode LoadingMode) const;
+
 	bool ConnectToLiveSession_Relay(FGuid RemoteSessionID, EChaosVDLoadRecordedDataMode LoadingMode) const;
 
 	/**
@@ -160,7 +167,14 @@ public:
 
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
+	TSharedPtr<FChaosVDRecordingControls> GetRecordingControls()
+	{
+		return RecordingControls;
+	}
+
 private:
+
+	void ExtendMainToolbar();
 
 	TSharedPtr<SNotificationItem> CreateProcessingTraceDataNotification();
 
@@ -177,8 +191,8 @@ private:
 	void SetUpDisableCPUThrottlingDelegate();
 	void CleanUpDisableCPUThrottlingDelegate() const;
 
-	void RegisterMainTabMenu();
-	void RegisterSettingsMenu();
+	void CreateMainToolbarMenu();
+	void AddSettingsMenu();
 
 	CHAOSVD_API void HandleTabSpawned(TSharedRef<SDockTab> Tab, FName TabID);
 	CHAOSVD_API void HandleTabDestroyed(TSharedRef<SDockTab> Tab, FName TabID);
@@ -197,7 +211,6 @@ private:
 	TSharedRef<SButton> CreateSimpleButton(TFunction<FText()>&& GetTextDelegate, TFunction<FText()>&& ToolTipTextDelegate, const FSlateBrush* ButtonIcon, const UChaosVDMainToolbarMenuContext* MenuContext, const FOnClicked& InButtonClickedCallback);
 
 	TSharedRef<SWidget> GenerateMainToolbarWidget();
-	TSharedRef<SWidget> GenerateSettingsMenuWidget();
 
 	void BrowseChaosVDRecordingFromFolder(FStringView FolderPath, EChaosVDLoadRecordedDataMode LoadingMode);
 
@@ -231,7 +244,7 @@ private:
 	FDelegateHandle DisableCPUThrottleHandle;
 
 	FReply HandleSessionConnectionClicked();
-	FReply HandleDisconnectSessionClicked();
+	void HandleDisconnectSessionClicked();
 	FText GetDisconnectButtonText() const;
 
 	bool bShowTrackSelectorKeyShortcut = false;
@@ -240,6 +253,8 @@ private:
 
 	/** Commandlist used for any UI actions that need to be processed globally regardless on which specific widget we are in */
 	TSharedPtr<FUICommandList> GlobalCommandList;
+
+	TSharedPtr<FChaosVDRecordingControls> RecordingControls;
 
 	static const FName MainToolBarName;
 };

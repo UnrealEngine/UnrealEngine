@@ -249,9 +249,12 @@ public:
 	CHAOSSOLVERENGINE_API const FChaosVDTraceDetails& GetConnectionDetails();
 
 	CHAOSSOLVERENGINE_API virtual bool IsRecording() const;
-	
+
+	UE_DEPRECATED(5.8, "This method will no longer be used and there is not a replacement planned.")
 	CHAOSSOLVERENGINE_API virtual EChaosVDRecordingMode GetRecordingMode() const;
+	UE_DEPRECATED(5.8, "This method will no longer be used and there is not a replacement planned.")
 	CHAOSSOLVERENGINE_API virtual EChaosVDRecordingMode GetLastRequestedRecordingMode() const;
+	UE_DEPRECATED(5.8, "This method will no longer be used and there is not a replacement planned.")
 	CHAOSSOLVERENGINE_API virtual void SetLastRequestedRecordingMode(EChaosVDRecordingMode NewRecordingMode);
 
 
@@ -264,6 +267,7 @@ public:
 	}
 
 protected:
+	UE_DEPRECATED(5.8, "This method will no longer be used and there is not a replacement planned.")
 	EChaosVDRecordingMode LastRequestedRecordingMode = EChaosVDRecordingMode::Invalid;
 	FChaosVDTraceDetails LastKnownConnectionDetails;
 	const EChaosVDRemoteSessionAttributes SessionTypeAttributes;
@@ -284,6 +288,8 @@ struct FChaosVDMultiSessionInfo : public FChaosVDSessionInfo
 	virtual ~FChaosVDMultiSessionInfo() override = default;
 
 	CHAOSSOLVERENGINE_API virtual bool IsRecording() const override;
+
+	UE_DEPRECATED(5.8, "This method will no longer be used and there is not a replacement planned.")
 	CHAOSSOLVERENGINE_API virtual EChaosVDRecordingMode GetRecordingMode() const override;
 
 	template<typename TCallback>
@@ -380,6 +386,11 @@ public:
 	 * @param Id CVD SessionID
 	 */
 	CHAOSSOLVERENGINE_API TWeakPtr<FChaosVDSessionInfo> GetSessionInfo(FGuid Id);
+
+	/**
+	 * Returns the first available session info 
+	 */
+	CHAOSSOLVERENGINE_API TWeakPtr<FChaosVDSessionInfo> GetFirstAvailableSingleSessionInfo();
 
 	/**
 	 * Iterates through all active and valid cvd sessions, and executes the provided callback to it.

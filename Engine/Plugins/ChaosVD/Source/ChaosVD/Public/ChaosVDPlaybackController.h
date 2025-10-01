@@ -119,6 +119,9 @@ public:
 	FChaosVDPlaybackController(const TWeakPtr<FChaosVDScene>& InSceneToControl);
 	virtual ~FChaosVDPlaybackController() override;
 
+	void Initialize();
+	void DeInitialize();
+
 	/** Loads a recording using a CVD Trace Session Descriptor */
 	bool LoadChaosVDRecordingFromTraceSession(const FChaosVDTraceSessionDescriptor& InSessionDescriptor);
 
@@ -488,6 +491,8 @@ protected:
 
 	TSharedRef<FChaosVDTrackInfo> CreateTrackInfo(int32 SlotIndex = INDEX_NONE);
 
+	void HandleGeneralSettingsUpdated(UObject* SettingsObject);
+
 	bool bIsScrubbingTimeline = false;
 
 	/** Map containing all track info, by track type*/
@@ -535,6 +540,10 @@ protected:
 	int32 LastAssignedTrackSlot = 0;
 
 	EChaosVDSyncTimelinesMode CurrentSyncMode = EChaosVDSyncTimelinesMode::RecordedTimestamp;
+
+	bool bStartLiveSessionPlaybackAutomatically = true;
+
+	bool bInitialized = false;
 };
 
 template <typename TVisitorCallback>

@@ -143,9 +143,10 @@ public:
 	/** Return the current connection details for the underlying trace session */
 	UE_API FChaosVDTraceDetails GetCurrentTraceSessionDetails() const;
 
+	UE_DEPRECATED(5.8, "This method is no longer used and will not be replaced")
 	EChaosVDRecordingMode GetCurrentRecordingMode() const
 	{
-		return CurrentRecordingMode;
+		return EChaosVDRecordingMode::Invalid;
 	}
 
 	/** Finds a valid file name for a new file - Used to generate the file name for the Trace recording */
@@ -229,7 +230,6 @@ private:
 
 	TMap<FString, bool> OriginalTraceChannelsState;
 
-	EChaosVDRecordingMode CurrentRecordingMode = EChaosVDRecordingMode::Invalid;
 	EChaosVDTransportMode CurrentTransportMode = EChaosVDTransportMode::Invalid;
 
 	TUniquePtr<Chaos::VD::FRelayTraceWriter> RelayWriter;

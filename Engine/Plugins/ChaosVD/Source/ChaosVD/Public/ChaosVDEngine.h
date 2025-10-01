@@ -42,6 +42,7 @@ public:
 
 	CHAOSVD_API void Initialize();
 	CHAOSVD_API void CloseActiveTraceSessions();
+	CHAOSVD_API void CloseSessionByRemoteSessionID(FGuid RemoteSessionID);
 
 	void StopActiveTraceSessions();
 
@@ -75,7 +76,11 @@ public:
 	void LoadCombinedMultiRecording(const FString& FilePath);
 
 	bool ConnectToLiveSession(uint32 SessionID, const FString& InSessionAddress, EChaosVDLoadRecordedDataMode LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource);
+
+	UE_DEPRECATED(5.8, "Please use the version that takes a remote Session ID")
 	bool ConnectToLiveSession_Direct(EChaosVDLoadRecordedDataMode LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource);
+	
+	bool ConnectToLiveSession_Direct(FGuid RemoteSessionID, EChaosVDLoadRecordedDataMode LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource);
 	bool ConnectToLiveSession_Relay(FGuid RemoteSessionID, EChaosVDLoadRecordedDataMode LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource);
 
 	void OpenSession(const FChaosVDTraceSessionDescriptor& SessionDescriptor, EChaosVDLoadRecordedDataMode LoadingMode = EChaosVDLoadRecordedDataMode::MultiSource);
@@ -93,6 +98,8 @@ public:
 	{
 		return OnSessionClosedDelegate;
 	}
+
+	const FChaosVDTraceSessionDescriptor& GetSessionDescriptor(FGuid RemoteSessionID) const;
 
 private:
 

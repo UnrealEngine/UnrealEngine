@@ -8,7 +8,7 @@
 #include "Templates/SharedPointer.h"
 #include "Widgets/SCompoundWidget.h"
 
-#include "SChaosVDRecordingControls.generated.h"
+#include "ChaosVDRecordingControls.generated.h"
 
 class FMenuBuilder;
 
@@ -24,16 +24,6 @@ class SChaosVDMainTab;
 struct FSlateBrush;
 struct FSlateIcon;
 
-UCLASS()
-class UChaosVDRecordingToolbarMenuContext : public UObject
-{
-	GENERATED_BODY()
-
-public:
-
-	TWeakPtr<class SChaosVDRecordingControls> RecordingControlsWidget;
-};
-
 UENUM()
 enum class EChaosVDLiveConnectionAttemptResult
 {
@@ -44,27 +34,29 @@ enum class EChaosVDLiveConnectionAttemptResult
 
 typedef Chaos::VisualDebugger::FChaosVDOptionalDataChannel FCVDDataChannel;
 
-class SChaosVDRecordingControls : public SCompoundWidget
+class FChaosVDRecordingControls : public TSharedFromThis<FChaosVDRecordingControls>
 {
 public:
-	SLATE_BEGIN_ARGS( SChaosVDRecordingControls ){}
-	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const TSharedRef<SChaosVDMainTab>& InMainTabSharedRef);
+	FChaosVDRecordingControls(const TSharedRef<SChaosVDMainTab>& InMainTabSharedRef);
+	~FChaosVDRecordingControls();
 
-	virtual ~SChaosVDRecordingControls() override;
+	void Initialize();
+	void Deinitialize();
+	void AddToMenu(FName ExistingMenu);
 
 protected:
 
-	TSharedRef<SWidget> GenerateToggleRecordingStateButton(EChaosVDRecordingMode RecordingMode, const FText& StartRecordingTooltip);
+	TSharedRef<SWidget> GenerateToggleRecordingStateButton(const FText& StartRecordingTooltip);
 	TSharedRef<SWidget> GenerateTargetSessionSelector();
 	TSharedRef<SWidget> GenerateTargetSessionDropdown();
 	TSharedRef<SWidget> GenerateDataChannelsMenu();
 	TSharedRef<SWidget> GenerateDataChannelsButton();
 	TSharedRef<SWidget> GenerateLoadingModeSelector();
 	TSharedRef<SWidget> GenerateRecordingTimeTextBlock();
-	TSharedRef<SWidget> GenerateToolbarWidget();
-
+	TSharedRef<SWidget> GenerateAdvancedRecordOptionsButton();
+	TSharedRef<SWidget> GenerateAdvancedRecordOptionsMenu();
+	
 	EVisibility GetRecordingTimeTextBlockVisibility() const;
 
 	void ToggleChannelEnabledState(FString ChannelName);
@@ -82,35 +74,35 @@ protected:
 	bool CanSelectMultiSessionTarget(FGuid SessionGuid) const;
 	bool CanSelectMultiSessionTarget(const TSharedRef<FChaosVDSessionInfo>& SessionInfoRef) const;
 
+	void ToggleAutoStartPlayback();
+	bool IsAutoStartPlaybackEnabled() const;
+	void ToggleSaveTracesToDisk();
+	bool IsSaveTracesToDiskEnabled();	
+
 	FSlateIcon GetIconForSession(FGuid SessionId);
 
 	TSharedPtr<FChaosVDSessionInfo> GetCurrentSessionInfo() const;
 	TSharedPtr<FChaosVDSessionInfo> GetSessionInfo(FGuid Id) const;
+	void HandleRemoteSessionsUpdated();
 
 	bool HasDataChannelsSupport() const;
 
 	bool CanChangeLoadingMode() const;
 	
-	const FSlateBrush* GetRecordOrStopButton(EChaosVDRecordingMode RecordingMode) const;
+	const FSlateBrush* GetRecordOrStopButton() const;
 	
 	void HandleRecordingStop(TWeakPtr<FChaosVDSessionInfo> SessionInfo);
 	void HandleRecordingStart(TWeakPtr<FChaosVDSessionInfo> SessionInfo);
 
 	void ExecuteAsyncConnectionAttemptTaskWithRetry(FGuid SessionID, int32 RemainingRetries, const TFunction<bool()>& InRecordingStartAttemptCallback, const TFunction<void()>& InRecordingFailedCallback);
 
-private:
-	void ExecutePostRecordingAsyncTaskWithRetry_Internal(FGuid SessionID, int32 RemainingRetries, TFunction<bool()> RecordingStartAttemptCallback, const TSharedPtr<SNotificationItem>& InProgressNotification, const TFunction<void()> InRecordingFailedCallback);
-protected:
+	FReply ToggleRecordingState();
+	void ToggleMultiSessionSessionRecordingState(const TSharedRef<FChaosVDMultiSessionInfo>& InSessionInfoRef);
+	void ToggleSingleSessionRecordingState(const TSharedRef<FChaosVDSessionInfo>& SessionInfoRef);
+	void SetSessionRecordingState(bool bIsRecording, const TSharedRef<FChaosVDSessionInfo>& SessionInfoRef);
 
-	FReply ToggleRecordingState(EChaosVDRecordingMode RecordingMode);
-	void ToggleMultiSessionSessionRecordingState(EChaosVDRecordingMode RecordingMode, const TSharedRef<FChaosVDMultiSessionInfo>& InSessionInfoRef);
-	void ToggleSingleSessionRecordingState(EChaosVDRecordingMode RecordingMode, const TSharedRef<FChaosVDSessionInfo>& SessionInfoRef);
-	void SetSessionRecordingState(bool bIsRecording, EChaosVDRecordingMode RecordingMode, const TSharedRef<FChaosVDSessionInfo>& SessionInfoRef);
-
-	bool IsRecordingToggleButtonEnabled(EChaosVDRecordingMode RecordingMode) const;
-	EVisibility IsRecordingToggleButtonVisible(EChaosVDRecordingMode RecordingMode) const;
-
-	void RegisterMenus();
+	bool IsRecordingToggleButtonEnabled() const;
+	EVisibility IsRecordingToggleButtonVisible() const;
 
 	bool IsRecording() const;
 
@@ -163,7 +155,7 @@ protected:
 
 	struct FAsyncConnectionAttemptTask : public TSharedFromThis<FAsyncConnectionAttemptTask>
 	{
-		explicit FAsyncConnectionAttemptTask(FGuid InSessionID, const TFunction<bool()>& InRecordingStartAttemptCallback, const TFunction<void()>& InRecordingFailedCallback, const TWeakPtr<SChaosVDRecordingControls>& RequestOwner)
+		explicit FAsyncConnectionAttemptTask(FGuid InSessionID, const TFunction<bool()>& InRecordingStartAttemptCallback, const TFunction<void()>& InRecordingFailedCallback, const TWeakPtr<FChaosVDRecordingControls>& RequestOwner)
 			: SessionID(InSessionID),
 			RecordingStartAttemptCallback(InRecordingStartAttemptCallback),
 			RecordingFailedCallback(InRecordingFailedCallback),
@@ -205,10 +197,9 @@ protected:
 		const TFunction<void()> RecordingFailedCallback;
 		EState State = EState::NotStarted;
 		FTSTicker::FDelegateHandle RetryDelegateHandle;
-		TWeakPtr<SChaosVDRecordingControls> Owner;
+		TWeakPtr<FChaosVDRecordingControls> Owner;
 	};
 
 	TMap<FGuid, TSharedPtr<FAsyncConnectionAttemptTask>> InFlightAsyncConnectionRequests;
-
-	static const FName RecordingControlsToolbarName;
+	bool bInitialized = false;
 };

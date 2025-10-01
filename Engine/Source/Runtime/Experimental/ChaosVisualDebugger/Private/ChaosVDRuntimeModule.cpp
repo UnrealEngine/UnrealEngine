@@ -169,7 +169,6 @@ FChaosVDTraceDetails FChaosVDRuntimeModule::GetCurrentTraceSessionDetails() cons
 	if (FTraceAuxiliary::IsConnected(Details.SessionGuid, Details.TraceGuid))
 	{
 		Details.TraceTarget = FTraceAuxiliary::GetTraceDestinationString();
-		Details.Mode = GetCurrentRecordingMode();
 		Details.TransportMode = CurrentTransportMode;
 		Details.MarkAsValid();
 		return Details;
@@ -186,7 +185,7 @@ void FChaosVDRuntimeModule::StopTrace()
 
 void FChaosVDRuntimeModule::GenerateRecordingFileName(FString& OutFileName)
 {
-	FStringFormatOrderedArguments NameArgs { FString(FApp::GetProjectName()), LexToString(FApp::GetBuildTargetType()), FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S")) };
+	FStringFormatOrderedArguments NameArgs { FString(FApp::GetProjectName()), LexToString(FApp::GetBuildTargetType()), FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S%s")) };
 	
 	OutFileName = FString::Format(TEXT("ChaosVD-{0}-{1}-{2}.utrace"), NameArgs);
 }
@@ -340,27 +339,19 @@ void FChaosVDRuntimeModule::StartRecording(const FChaosVDStartRecordingCommandMe
 
 	if (InRecordingStartCommand.RecordingMode == EChaosVDRecordingMode::File)
 	{
-		FString FileTarget;
-		GenerateRecordingFileName(FileTarget);
 
-		UE_LOG(LogChaosVDRuntime, Log, TEXT("[%hs] Generated trace file name [%s]"), __func__, *FileTarget);
-
-		switch (InRecordingStartCommand.TransportMode)
+		if (InRecordingStartCommand.TransportMode == EChaosVDTransportMode::FileSystem)
 		{
-		case EChaosVDTransportMode::FileSystem:
+			FString FileTarget;
+			GenerateRecordingFileName(FileTarget);
+			UE_LOG(LogChaosVDRuntime, Log, TEXT("[%hs] Generated trace file name [%s]"), __func__, *FileTarget);
+
 			bIsRecording = FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::File, *FileTarget, nullptr, &TracingOptions);
-			break;
-		case EChaosVDTransportMode::TraceServer:
-			bIsRecording = FTraceAuxiliary::Start(FTraceAuxiliary::EConnectionType::Network, *InRecordingStartCommand.Target, nullptr, &TracingOptions);
-			break;
-		case EChaosVDTransportMode::Direct:
-		case EChaosVDTransportMode::Relay:
-		case EChaosVDTransportMode::Invalid:
-			UE_LOG(LogChaosVDRuntime, Error, TEXT("[%hs] Unsupported Transport mode [%s]"), __func__, *UEnum::GetValueAsString(InRecordingStartCommand.TransportMode))
-			break;
 		}
-		
-		CurrentRecordingMode = EChaosVDRecordingMode::File;
+		else
+		{
+			UE_LOG(LogChaosVDRuntime, Error, TEXT("[%hs] Unsupported Transport mode [%s]"), __func__, *UEnum::GetValueAsString(InRecordingStartCommand.TransportMode))
+		}
 	}
 	else if(InRecordingStartCommand.RecordingMode == EChaosVDRecordingMode::Live)
 	{
@@ -401,8 +392,6 @@ void FChaosVDRuntimeModule::StartRecording(const FChaosVDStartRecordingCommandMe
 		UE_LOG(LogChaosVDRuntime, Error, TEXT("[%hs] Unsupported Transport mode [%s]"), __func__, *UEnum::GetValueAsString(InRecordingStartCommand.TransportMode))
 			break;
 		}
-
-		CurrentRecordingMode = EChaosVDRecordingMode::Live;
 	}
 	else
 	{
@@ -440,8 +429,6 @@ void FChaosVDRuntimeModule::StartRecording(const FChaosVDStartRecordingCommandMe
 			RecordingStartFailedDelegate.Broadcast(FailureReason);
 		}
 
-		CurrentRecordingMode = EChaosVDRecordingMode::Invalid;
-
 		RelayWriter = nullptr;
 	}
 }
@@ -454,12 +441,11 @@ void FChaosVDRuntimeModule::StopRecording()
 	FTraceAuxiliary::OnTraceStopped.RemoveAll(this);
 	OnTraceStoppedDelegateHandle = FDelegateHandle();
 
-	CurrentRecordingMode = EChaosVDRecordingMode::Invalid;
 	CurrentTransportMode = EChaosVDTransportMode::Invalid;
 
 	if (!bIsRecording)
 	{
-		UE_LOG(LogChaosVDRuntime, Warning, TEXT("[%s] Attempted to stop recorded when there is no CVD recording active."), ANSI_TO_TCHAR(__FUNCTION__));
+		UE_LOG(LogChaosVDRuntime, Warning, TEXT("[%hs] Attempted to stop recorded when there is no CVD recording active."), __func__);
 		return;
 	}
 

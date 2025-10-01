@@ -51,6 +51,7 @@ namespace Chaos::VD
 	{
 	public:
 		explicit FRelayDataStream(FGuid InRemoteSessionID);
+		explicit FRelayDataStream(FGuid InRemoteSessionID, TUniquePtr<FArchiveFileWriterGeneric>&& InFileWriter);
 
 		virtual ~FRelayDataStream() override;
 
@@ -65,11 +66,14 @@ namespace Chaos::VD
 
 		TSpscQueue<FSerializedDataBuffer> DataQueue;
 		FEvent*	CancelEvent = nullptr;
+		FEvent*	WaitForDataEvent = nullptr;
 		TOptional<FSerializedDataBuffer> CurrentPacket;
 		uint32 CurrentPacketOffset = 0;
 		bool bClosed = false;
 
 		FGuid RemoteSessionID = FGuid();
+
+		TUniquePtr<FArchiveFileWriterGeneric> FileWriter;
 	};
 }
 
@@ -78,12 +82,33 @@ namespace Chaos::VD
  */
 struct FChaosVDTraceSessionDescriptor
 {
+
+	/** The trace session name. Used to get the trace analysis instance for this CVD session*/
 	FString SessionName;
+	/** Port number used to establish a connection to this session. The value is 0 if no specific port was used*/
 	uint16 SessionPort = 0;
+	/** Session ID of this CVD session in the Remote Session management system*/
 	FGuid RemoteSessionID;
+
+	/** True if this is a session recorded live (not loaded from disk)*/
 	bool bIsLiveSession = false;
 
-	bool IsValid() const { return !SessionName.IsEmpty(); }
+	/** Returns true if valid. For a session to be valued needs at minimum have a Trace Session name */
+	bool IsValid() const
+	{
+		return !SessionName.IsEmpty();
+	}
+
+	friend bool operator==(const FChaosVDTraceSessionDescriptor& Lhs, const FChaosVDTraceSessionDescriptor& RHS)
+	{
+		return Lhs.SessionName == RHS.SessionName
+			&& Lhs.RemoteSessionID == RHS.RemoteSessionID;
+	}
+
+	friend bool operator!=(const FChaosVDTraceSessionDescriptor& Lhs, const FChaosVDTraceSessionDescriptor& RHS)
+	{
+		return !(Lhs == RHS);
+	}
 };
 
 /** Objects that allows us to use TLS to temporarily store and access a ptr to an existing instance.
@@ -169,9 +194,11 @@ public:
 	 */
 	UE::Trace::FStoreClient::FTraceData GetTraceDataStreamFromStore(FStringView InSessionHost, uint32 SessionID);
 
+	static FString GetDefaultSaveDirectoryPath();
+
 private:
 
-	TUniquePtr<FArchiveFileWriterGeneric>  OpenTraceFileForWrite();
+	TUniquePtr<FArchiveFileWriterGeneric> OpenTraceFileForWrite(const FString& InDirectoryToSavePath);
 
 	bool ConnectToLiveSession_Internal(uint32 SessionID, const TSharedPtr<FChaosVDRecording>& ExistingRecordingPtr, const FString& InRequestedSessionName, UE::Trace::FStoreClient::FTraceData&& InTraceDataStream);
 
@@ -186,6 +213,9 @@ private:
 	TMap<FString, TSharedPtr<const TraceServices::IAnalysisSession>> AnalysisSessionByName;
 
 	TSharedPtr<FChaosVDTraceModule> ChaosVDTraceModule;
+
+	static uint16 CurrentDirectModeStartingPort;
+	static constexpr uint16 DefaultStartingPort = 1993;
 };
 
 template <typename TCallback>

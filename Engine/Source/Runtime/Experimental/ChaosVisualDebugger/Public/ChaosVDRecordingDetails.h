@@ -91,8 +91,7 @@ struct FChaosVDTraceDetails
 	UE_DEPRECATED(5.7, "This property is no longer used and it will removed in the future")
 	bool bIsConnected = false;
 
-	/** Which recording mode is being used by this session (Live or File)*/
-	UPROPERTY()
+	UE_DEPRECATED(5.8, "Recording mode is no longer valid and will not be replaced")
 	EChaosVDRecordingMode Mode = EChaosVDRecordingMode::Invalid;
 
 	/** How the data is being transported to the editor (Trace Server, Custom Relay, Direct, etc.)*/

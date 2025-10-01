@@ -328,24 +328,9 @@ bool FChaosVDTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEvent
 		}	
 	case RouteId_ChaosVDUsesAutoRTFM:
 		{
-			const bool bUsingAutoRTFM = EventData.GetValue<bool>("bUsingAutoRTFM");
-
-			if (bUsingAutoRTFM)
+			if (EventData.GetValue<bool>("bUsingAutoRTFM"))
 			{
-				FText AutoRTFMWarning = NSLOCTEXT("ChaosVisualDebugger","AutoRTFMWarningMessage", "This recording was made with AutoRTFM enabled. \n\nAutoRTFM is not fully supported and framing/timing of recorded data during transactions might be off.");
-
-				if (EnumHasAnyFlags(ChaosVDTraceProvider->GetRecordingForSession()->GetAttributes(), EChaosVDRecordingAttributes::Merged))
-				{
-					UE_LOG(LogChaosVDEditor, Warning, TEXT("[%s]"), *AutoRTFMWarning.ToString())
-				}
-				else
-				{
-					FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([AutoRTFMWarning](float DeltaTime)
-					{
-						FMessageDialog::Open(EAppMsgCategory::Warning, EAppMsgType::Ok, AutoRTFMWarning, NSLOCTEXT("ChaosVisualDebugger", "AutoRTFMWarningMessageTitle", "Partially unsupported CVD Recording"));
-						return false;
-					}));
-				}
+				UE_LOG(LogChaosVDEditor, Log, TEXT("Processing recording was made with AutoRTFM enabled. "));
 			}
 
 			break;
