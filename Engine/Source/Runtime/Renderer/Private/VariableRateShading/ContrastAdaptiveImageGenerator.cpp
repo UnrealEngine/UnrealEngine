@@ -142,7 +142,7 @@ class FRescaleVariableRateShadingCS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTextures)
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, InputSRITexture)
 		SHADER_PARAMETER(FVector2f, TextureDimensions)
 		SHADER_PARAMETER(FVector2f, InvTextureDimensions)
@@ -174,7 +174,7 @@ class FRescaleVariableRateShadingCS : public FGlobalShader
 		FRDGTextureUAVRef ScaledConservateSRIUAV)
 	{
 		Parameters.SceneTextures = SceneTextures.UniformBuffer;
-		Parameters.View = ViewInfo.ViewUniformBuffer;
+		Parameters.View = ViewInfo.GetShaderParameters();
 		Parameters.InputSRITexture = InputSRITexture;
 		Parameters.TextureDimensions = TextureDimensions;
 		Parameters.InvTextureDimensions = FVector2f(1.0f / TextureDimensions.X, 1.0f / TextureDimensions.Y);
