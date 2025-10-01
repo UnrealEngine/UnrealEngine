@@ -32,6 +32,18 @@ namespace UE::CoreUObject::Private
 	struct FObjectHandleUtils;
 }
 
+namespace UE::CoreUObject
+{
+#if UE_WITH_CONSTINIT_UOBJECT
+	// Finish constructing compiled-in objects with operations that can only be done at runtime
+	// (i.e. creating FNames) but do not create any class default objects and minimize callbacks
+	// to other systems (i.e. FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate)
+	// Expected to be called from Launch before any systems that want basic access to compiled-in
+	// objects such as classes and structs for reflection (i.e. reading config via reflection).
+	COREUOBJECT_API void ConstructCompiledInObjects();
+#endif 
+}
+
 // If FName is 4 bytes than we can use padding after it to store internal object list index and use array instead of a hash map for lookup in UObjectHash.cpp
 // This might change the each UClass' object list iteration order
 #if !defined(UE_STORE_OBJECT_LIST_INTERNAL_INDEX)
@@ -459,12 +471,12 @@ private:
  */
 COREUOBJECT_API bool UObjectInitialized();
 
-#if !UE_WITH_CONSTINIT_UOBJECT
 /**
  * Force a pending registrant to register now instead of in the natural order
  */
 COREUOBJECT_API void UObjectForceRegistration(UObjectBase* Object, bool bCheckForModuleRelease = true);
 
+#if !UE_WITH_CONSTINIT_UOBJECT
 /**
  * Structure that represents the registration information for a given class, structure, or enumeration
  */

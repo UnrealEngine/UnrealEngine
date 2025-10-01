@@ -10,6 +10,7 @@
 #include "Misc/TVariant.h"
 #include "Serialization/AsyncLoadingEvents.h"
 #include "Serialization/LoadTimeTrace.h"
+#include "Templates/Overload.h"
 #include "UObject/CompiledInObjectRegistry.h"
 #include "UObject/Class.h"
 #include "UObject/Field.h"
@@ -47,13 +48,33 @@ void UClassRegisterAllCompiledInClasses()
 	// want to hash or index them yet because necessary config has not been initialized.
 }
 
+void UObjectForceRegistration(UObjectBase* Object, bool bCheckForModuleRelease)
+{
+	// No-op for constinit uobjects case
+}
+
 void UObjectProcessRegistrants()
 {
 	SCOPED_BOOT_TIMING("UObjectProcessRegistrants");
+	LLM_SCOPE(ELLMTag::UObject);
 	check(UObjectInitialized());
 
 	FCompiledInObjectRegistry& Registry = FCompiledInObjectRegistry::Get();
 	Registry.AddAndHashObjects();
+}
+
+void UE::CoreUObject::ConstructCompiledInObjects()
+{
+	SCOPED_BOOT_TIMING("UE::CoreUObject::ConstructCompiledInObjects");
+	LLM_SCOPE(ELLMTag::UObject);
+	check(UObjectInitialized());
+
+	FCompiledInObjectRegistry& Registry = FCompiledInObjectRegistry::Get();
+	while (Registry.HasObjectsPendingConstruction())
+	{
+		Registry.AddAndHashObjects();
+		Registry.FinishConstructingObjects();
+	}
 }
 
 void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedObjects)
@@ -73,8 +94,10 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 	while (Registry.HasPendingObjects())
 	{
 		Registry.AddAndHashObjects();
-		Registry.FinishConstructingObjects(InModuleName);
+		Registry.FinishConstructingObjects();
+		Registry.CreateClassDefaultObjects(InModuleName);
 	}
+	Registry.EmptyObjects();
 
 	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(InModuleName, ECompiledInUObjectsRegisteredStatus::PostCDO);
 
@@ -82,7 +105,6 @@ void ProcessNewlyLoadedUObjects(FName InModuleName, bool bCanProcessNewlyLoadedO
 	{
 		Registry.AssembleReferenceTokenStream();
 	}
-	Registry.EmptyObjects();
 }
 
 
@@ -90,108 +112,124 @@ static void InitializeConstInitProperties(UStruct* Struct);
 
 void FCompiledInObjectRegistry::EmptyObjects()
 {
-	checkfSlow(ListHead == nullptr || (ListHead == AlreadyAdded && ListHead == AlreadyConstructed), 
+	checkfSlow(ListHead == nullptr || (ListHead == AlreadyAdded && ListHead == AlreadyConstructed && ListHead == AlreadyConstructedDefaultObjects), 
 		TEXT("Attempting to empty deferred registry when we don't appear to have constructed all objects"));
 	// Just drop the whole list - if the structs are recompiled and call Link again we will replace the Next ptr
 	ListHead = nullptr;
 	AlreadyAdded = nullptr;
 	AlreadyConstructed = nullptr;
+	AlreadyConstructedDefaultObjects = nullptr;
+}
+
+bool FCompiledInObjectRegistry::HasObjectsPendingConstruction() const
+{
+	return ListHead && (ListHead != AlreadyAdded || ListHead != AlreadyConstructed);
 }
 
 bool FCompiledInObjectRegistry::HasPendingObjects() const
 {
-	return ListHead && (ListHead != AlreadyAdded || ListHead != AlreadyConstructed);
+	return ListHead && (ListHead != AlreadyAdded || ListHead != AlreadyConstructed || ListHead != AlreadyConstructedDefaultObjects);
+}
+
+template<typename... FUNCTORS>
+void FCompiledInObjectRegistry::Iterate(FRegisterCompiledInObjects* Stop, FUNCTORS&&... FS)
+{
+	for (FRegisterCompiledInObjects* It = ListHead; It != Stop; It = It->ListNext)
+	{
+		Visit([Dispatch=UE::Overload(Forward<FUNCTORS>(FS)...)](const auto& Registrant) 
+		{
+			if constexpr (std::is_invocable_v<decltype(Dispatch), decltype(Registrant)>)
+			{
+				Dispatch(Registrant);
+			}
+		}, It->Registrants);
+	}
 }
 
 template<typename FUNCTOR>
 void FCompiledInObjectRegistry::IterateObjects(FRegisterCompiledInObjects* Stop, FUNCTOR&& F)
 {
-	for (FRegisterCompiledInObjects* It = ListHead; It != Stop; It = It->ListNext)
-	{
-		if (FRegisterCompiledInObjects::FPackageRegistrants* PReg = It->Registrants.TryGet<FRegisterCompiledInObjects::FPackageRegistrants>())
-		{
-			F(PReg->Package);
-			for (UObject* Obj : PReg->Objects)
+	Iterate(Stop, 
+		[&F](const FRegisterCompiledInObjects::FPackageRegistrants& PReg) 
+		{ 
+			F(PReg.Package);
+			for (UObject* Obj : PReg.Objects)
 			{
 				F(Obj);
 			}
-		}
-		else if (FRegisterCompiledInObjects::FClassRegistrants* CReg = It->Registrants.TryGet<FRegisterCompiledInObjects::FClassRegistrants>())
-		{
-			for (UScriptStruct* Struct : CReg->Structs)
+		},
+		[&F](const FRegisterCompiledInObjects::FClassRegistrants& CReg) 
+		{ 
+			for (UScriptStruct* Struct : CReg.Structs)
 			{
 				F(Struct);
 			}
-			for (UEnum* Enum : CReg->Enums)
+			for (UEnum* Enum : CReg.Enums)
 			{
 				F(Enum);
 			}
-			for (UClass* Class : CReg->Classes)
+			for (UClass* Class : CReg.Classes)
 			{
 				F(Class);
 			}
+		},
+		[&F](const FRegisterCompiledInObjects::FIntrinsicClassRegistrant& IReg) 
+		{ 
+			F(IReg.IntrinsicClass);
 		}
-		else if (FRegisterCompiledInObjects::FIntrinsicClassRegistrant* IReg = It->Registrants.TryGet<FRegisterCompiledInObjects::FIntrinsicClassRegistrant>())
-		{
-			F(IReg->IntrinsicClass);
-		}
-	}
+	);
 }
 
 template<typename FUNCTOR>
 void FCompiledInObjectRegistry::IterateScriptStructs(FRegisterCompiledInObjects* Stop, FUNCTOR&& F)
 {
-	for (FRegisterCompiledInObjects* It = ListHead; It != Stop; It = It->ListNext)
-	{
-		if (FRegisterCompiledInObjects::FPackageRegistrants* PReg = It->Registrants.TryGet<FRegisterCompiledInObjects::FPackageRegistrants>())
-		{
-			for (UObject* Obj : PReg->Objects)
+	Iterate(Stop, 
+		[&F](const FRegisterCompiledInObjects::FPackageRegistrants& PReg) 
+		{ 
+			for (UObject* Obj : PReg.Objects)
 			{
 				if (UScriptStruct* Struct = Cast<UScriptStruct>(Obj))
 				{
 					F(Struct);
 				}
 			}
-		}
-		else if (FRegisterCompiledInObjects::FClassRegistrants* CReg = It->Registrants.TryGet<FRegisterCompiledInObjects::FClassRegistrants>())
-		{
-			for (UScriptStruct* Struct : CReg->Structs)
+		},
+		[&F](const FRegisterCompiledInObjects::FClassRegistrants& CReg) 
+		{ 
+			for (UScriptStruct* Struct : CReg.Structs)
 			{
 				F(Struct);
 			}
 		}
-	}
+	);
 }
 
 template<typename FUNCTOR>
 void FCompiledInObjectRegistry::IterateClasses(FRegisterCompiledInObjects* Stop, FUNCTOR&& F)
 {
-	for (FRegisterCompiledInObjects* It = ListHead; It != Stop; It = It->ListNext)
-	{
-		if (FRegisterCompiledInObjects::FClassRegistrants* CReg = It->Registrants.TryGet<FRegisterCompiledInObjects::FClassRegistrants>())
+	Iterate(Stop, 
+		[&F](const FRegisterCompiledInObjects::FClassRegistrants& CReg) 
 		{
-		   	for (UClass* Class : CReg->Classes)
+		   	for (UClass* Class : CReg.Classes)
 			{
 				F(Class);
 			}
-		}
-		else if (FRegisterCompiledInObjects::FIntrinsicClassRegistrant* IReg = It->Registrants.TryGet<FRegisterCompiledInObjects::FIntrinsicClassRegistrant>())
+		},
+		[&F](const FRegisterCompiledInObjects::FIntrinsicClassRegistrant& IReg) 
 		{
-			F(IReg->IntrinsicClass);
+			F(IReg.IntrinsicClass);
 		}
-	}
+	);
 }
 
 template<typename FUNCTOR>
 void FCompiledInObjectRegistry::IterateIntrinsicClasses(FRegisterCompiledInObjects* Stop, FUNCTOR&& F)
 {
-	for (FRegisterCompiledInObjects* It = ListHead; It != Stop; It = It->ListNext)
-	{
-		if (FRegisterCompiledInObjects::FIntrinsicClassRegistrant* IReg = It->Registrants.TryGet<FRegisterCompiledInObjects::FIntrinsicClassRegistrant>())
+	Iterate(Stop, 
+		[&F](const FRegisterCompiledInObjects::FIntrinsicClassRegistrant& IReg) 
 		{
-			F(IReg->IntrinsicClass, IReg->Constructor);
-		}
-	}
+			F(IReg.IntrinsicClass, IReg.Constructor);
+		});
 }
 
 /** Initialize the name and index of all pending objects and add them to the object hash. */
@@ -216,6 +254,7 @@ void FCompiledInObjectRegistry::AddAndHashObjects()
 				}
 			}
 		}
+
 		// TODO: General purpose interface function for initializing compiled in FNames
 		if (UClass* Class = Cast<UClass>(Obj))
 		{
@@ -239,69 +278,63 @@ void FCompiledInObjectRegistry::AddAndHashObjects()
 	});
 }
 
-struct FFinishConstructingNonClassObjects
+#if WITH_METADATA
+void FCompiledInObjectRegistry::AddMetaData(UObject* Object, TConstArrayView<UE::CodeGen::ConstInit::FMetaData> InMetaData)
+{
+	if (InMetaData.Num())
+	{
+		FMetaData& MetaData = Object->GetPackage()->GetMetaData();
+		for (const UE::CodeGen::ConstInit::FMetaData& MetaDataParam : InMetaData)
+		{
+			MetaData.SetValue(Object, UTF8_TO_TCHAR(MetaDataParam.NameUTF8), UTF8_TO_TCHAR(MetaDataParam.ValueUTF8));
+		}
+	}
+}
+
+TConstArrayView<UE::CodeGen::ConstInit::FMetaData> FCompiledInObjectRegistry::GetCompiledInMetaData(UStruct* InStruct)
+{
+	TConstArrayView<UE::CodeGen::ConstInit::FMetaData> MetaData = InStruct->CompiledInMetaData;
+	static_assert(STRUCT_OFFSET(UStruct, CompiledInMetaData) == STRUCT_OFFSET(UStruct, Script));
+	new (&InStruct->Script) TArray<uint8>(); // Activate other union member
+	return MetaData;
+}
+
+TConstArrayView<UE::CodeGen::ConstInit::FMetaData> FCompiledInObjectRegistry::GetCompiledInMetaData(UEnum* InEnum)
+{
+	TConstArrayView<UE::CodeGen::ConstInit::FMetaData> MetaData = InEnum->CompiledInMetaData;
+	InEnum->CompiledInMetaData = {}; // This is not aliased with anything 
+	return MetaData;
+}
+#endif // WITH_METADATA
+
+void FCompiledInObjectRegistry::AddMetaData(UStruct* Object)
 {
 #if WITH_METADATA
-	static void AddMetaData(UObject* Object, TConstArrayView<UE::CodeGen::ConstInit::FMetaData> InMetaData)
-	{
-		if (InMetaData.Num())
-		{
-			FMetaData& MetaData = Object->GetPackage()->GetMetaData();
-			for (const UE::CodeGen::ConstInit::FMetaData& MetaDataParam : InMetaData)
-			{
-				MetaData.SetValue(Object, UTF8_TO_TCHAR(MetaDataParam.NameUTF8), UTF8_TO_TCHAR(MetaDataParam.ValueUTF8));
-			}
-		}
-	}
-
-	static TConstArrayView<UE::CodeGen::ConstInit::FMetaData> GetCompiledInMetaData(UStruct* InStruct)
-	{
-		TConstArrayView<UE::CodeGen::ConstInit::FMetaData> MetaData = InStruct->CompiledInMetaData;
-		static_assert(STRUCT_OFFSET(UStruct, CompiledInMetaData) == STRUCT_OFFSET(UStruct, Script));
-		new (&InStruct->Script) TArray<uint8>(); // Activate other union member
-		return MetaData;
-	}
-
-	static TConstArrayView<UE::CodeGen::ConstInit::FMetaData> GetCompiledInMetaData(UEnum* InEnum)
-	{
-		TConstArrayView<UE::CodeGen::ConstInit::FMetaData> MetaData = InEnum->CompiledInMetaData;
-		InEnum->CompiledInMetaData = {}; // This is not aliased with anything 
-		return MetaData;
-	}
+	AddMetaData(Object, GetCompiledInMetaData(Object));
 #endif
-	void operator()(UPackage* Package)
-	{
-	}
-	void operator()(UClass* Class)
-	{
-	}
-
-	void operator()(UObject* Object)
-	{
-		if (UScriptStruct* Struct = Cast<UScriptStruct>(Object))
-		{
-			(*this)(Struct);
-		}
-		if (UDelegateFunction* Delegate = Cast<UDelegateFunction>(Object))
-		{
-			(*this)(Delegate);
-		}
-		if (UFunction* Function = Cast<UFunction>(Object))
-		{
-			(*this)(Function);
-		}
-		if (UEnum* Enum = Cast<UEnum>(Object))
-		{
-			(*this)(Enum);
-		}
-	}
-
-	void operator()(UScriptStruct* Struct)
-	{
+}
+void FCompiledInObjectRegistry::AddMetaData(UEnum* Object)
+{
 #if WITH_METADATA
-		// Get MetaData from union struct fields before linking
-		AddMetaData(Struct, GetCompiledInMetaData(Struct));
+	AddMetaData(Object, GetCompiledInMetaData(Object));
 #endif
+}
+
+/** Finalize construction of all pending objects */
+void FCompiledInObjectRegistry::FinishConstructingObjects()
+{
+	SCOPED_BOOT_TIMING("FDeferredRegistry::FinishConstructingPendingRegistrants");
+	FRegisterCompiledInObjects* Stop = AlreadyConstructed;
+	AlreadyConstructed = ListHead;
+	// Prepare struct cpp ops before linking to try and remove dependency between FStructProperty and UScriptStruct
+	IterateScriptStructs(Stop, [](UScriptStruct* Struct){
+		Struct->PrepareCppStructOps();
+	});
+
+	auto ConstructScriptStruct = [](UScriptStruct* Struct)
+	{
+		// Get MetaData from union struct fields before linking
+		AddMetaData(Struct);
 		Struct->StaticLink();
 		if (UVerseStruct* VerseStruct = Cast<UVerseStruct>(Struct))
 		{
@@ -316,16 +349,13 @@ struct FFinishConstructingNonClassObjects
 			false,
 			Struct
 		);
-	}
-
-	void operator()(UDelegateFunction* Delegate)
+	};
+	auto ConstructDelegate = [](UDelegateFunction* Delegate)
 	{
-#if WITH_METADATA
 		// Get MetaData from union struct fields before linking
-		AddMetaData(Delegate, GetCompiledInMetaData(Delegate));
-#endif
+		AddMetaData(Delegate);
 		//	ConstructUFunctionInternal
-		Delegate->Bind();
+		Delegate->Bind(); // Bind should no longer be necessary as constinit functions have their native function pointer assigned by UHT
 		Delegate->StaticLink();
 		if (Delegate->GetOuter() == Delegate->GetPackage())
 		{
@@ -340,28 +370,22 @@ struct FFinishConstructingNonClassObjects
 				Delegate
 			);
 		}
-	}
-
-	void operator()(UFunction* Function)
+	};
+	auto ConstructFunction = [](UFunction* Function)
 	{
-#if WITH_METADATA
 		// Get MetaData from union struct fields before linking
-		AddMetaData(Function, GetCompiledInMetaData(Function));
-#endif
+		AddMetaData(Function);
 		if (UVerseFunction* VerseFunction = Cast<UVerseFunction>(Function))
 		{
 			VerseFunction->AlternateName = VerseFunction->CompiledInAlternateNameUTF8;
 		}
-		Function->Bind();
+		Function->Bind(); // Bind should no longer be necessary as constinit functions have their native function pointer assigned by UHT
 		Function->StaticLink();
-	}
-
-	void operator()(UEnum* Enum)
+	};
+	auto ConstructEnum = [](UEnum* Enum)
 	{
-#if WITH_METADATA
 		// Get MetaData from union struct fields before linking
-		AddMetaData(Enum, GetCompiledInMetaData(Enum));
-#endif
+		AddMetaData(Enum);
 		Enum->InitializeNames();
 		if (UVerseEnum* VerseEnum = Cast<UVerseEnum>(Enum))
 		{
@@ -376,41 +400,51 @@ struct FFinishConstructingNonClassObjects
 			false,
 			Enum
 		);
+	};
+	auto ConstructObject = [&](UObject* Object)
+	{
+		if (UScriptStruct* Struct = Cast<UScriptStruct>(Object))
+		{
+			ConstructScriptStruct(Struct);
+		}
+		else if (UDelegateFunction* Delegate = Cast<UDelegateFunction>(Object))
+		{
+			ConstructDelegate(Delegate);
+		}
+		else if (UFunction* Function = Cast<UFunction>(Object))
+		{
+			ConstructFunction(Function);
+		}
+		else if (UEnum* Enum = Cast<UEnum>(Object))
+		{
+			ConstructEnum(Enum);
+		}
+		else 
+		{
+			checkf(false, TEXT("Unknown compiled-in object type to construct: %s"), *Object->GetFullName());
+		}
+	};
+	{
+		SCOPED_BOOT_TIMING("ConstructNonClassObjects");
+		IterateObjects(Stop, UE::Overload(
+			[](UPackage* Package) {},
+			[](UClass* Class) {},
+			ConstructObject,
+			ConstructEnum,
+			ConstructFunction,
+			ConstructDelegate,
+			ConstructScriptStruct
+		));
 	}
-};
 
-/** Finalize construction of all pending objects */
-void FCompiledInObjectRegistry::FinishConstructingObjects(FName InModuleName)
-{
-	SCOPED_BOOT_TIMING("FDeferredRegistry::FinishConstructingPendingRegistrants");
-	FRegisterCompiledInObjects* Stop = AlreadyConstructed;
-	AlreadyConstructed = ListHead;
-	// Prepare struct cpp ops before linking to try and remove dependency between FStructProperty and UScriptStruct
-	IterateScriptStructs(Stop, [](UScriptStruct* Struct){
-		Struct->PrepareCppStructOps();
-	});
-	FFinishConstructingNonClassObjects ObjectConstructor;
-	IterateObjects(Stop, ObjectConstructor);
-
-	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(InModuleName, ECompiledInUObjectsRegisteredStatus::PreCDO);
-
-	TRACE_LOADTIME_REQUEST_GROUP_SCOPE(TEXT("UObjectLoadAllCompiledInDefaultProperties"));
-	SCOPED_BOOT_TIMING("UObjectLoadAllCompiledInDefaultProperties");
-
-	static FName LongEnginePackageName("/Script/Engine");
-
-	TArray<UClass*> NewClasses;
-	TArray<UClass*> NewClassesInCoreUObject;
-	TArray<UClass*> NewClassesInEngine;
+	SCOPED_BOOT_TIMING("ConstructClasses");
 
 	// Execute manual construction code for intrinsic classes, which may create properties, before linking
 	IterateIntrinsicClasses(Stop, [&](UClass* Class, void (*IntrinsicClassConstructor)()){
 		IntrinsicClassConstructor();
 	});
 	IterateClasses(Stop ,[&](UClass* Class){
-#if WITH_METADATA
-		FFinishConstructingNonClassObjects::AddMetaData(Class, FFinishConstructingNonClassObjects::GetCompiledInMetaData(Class));
-#endif
+		AddMetaData(Class);
 		if (UClass* SuperClass = Class->GetSuperClass())
 		{
 			checkfSlow(EnumHasAllFlags(Class->ClassFlags, (SuperClass->ClassFlags & CLASS_Inherit)), TEXT("Inheritable flags were not all propagated from %s to %s"), *SuperClass->GetPathName(), *Class->GetPathName());
@@ -456,22 +490,30 @@ void FCompiledInObjectRegistry::FinishConstructingObjects(FName InModuleName)
 		// Initialize functions of classes after the class is constructed
 		for (UField* Field = Class->Children; Field; Field = Field->Next)
 		{
-			if (UDelegateFunction* DelegateFunction = Cast<UDelegateFunction>(Field))
-			{
-				ObjectConstructor(DelegateFunction);
-			}
-			else if (UFunction* Function = Cast<UFunction>(Field))
-			{
-				ObjectConstructor(Function);
-			}
-			else 
-			{
-				checkf(false, TEXT("Child field of class had unhandled type %s"), *Field->GetFullName());
-			}
+			ConstructObject(Field);
 		}
 
 		UE_LOG(LogUObjectBootstrap, Verbose, TEXT("UObjectLoadAllCompiledInDefaultProperties After Registrant %s %s"), *Class->GetPackage()->GetName(), *Class->GetName());
+	});
 
+}
+
+void FCompiledInObjectRegistry::CreateClassDefaultObjects(FName InModuleName)
+{
+	TRACE_LOADTIME_REQUEST_GROUP_SCOPE(TEXT("FCompiledInObjectRegistry::CreateClassDefaultObjects"));
+	SCOPED_BOOT_TIMING("FCompiledInObjectRegistry::CreateClassDefaultObjects");
+
+	FRegisterCompiledInObjects* Stop = AlreadyConstructedDefaultObjects;
+	AlreadyConstructedDefaultObjects = ListHead;
+
+	FCoreUObjectDelegates::CompiledInUObjectsRegisteredDelegate.Broadcast(InModuleName, ECompiledInUObjectsRegisteredStatus::PreCDO);
+
+	static FName LongEnginePackageName("/Script/Engine");
+
+	TArray<UClass*> NewClasses;
+	TArray<UClass*> NewClassesInCoreUObject;
+	TArray<UClass*> NewClassesInEngine;
+	IterateClasses(Stop, [&](UClass* Class){
 		FName PackageName = Class->GetOutermost()->GetFName();
 		if (PackageName == GLongCoreUObjectPackageName)
 		{
@@ -564,7 +606,6 @@ void FCompiledInObjectRegistry::FinishConstructingObjects(FName InModuleName)
 		}
 		FMessageDialog::Open(EAppMsgType::Ok, FText::Format( NSLOCTEXT("Core", "DefaultPropertyWarningAndErrors", "Default Property warnings and errors:\n{0}"), FText::FromString( AllInOne ) ) );
 	}
-		
 }
 
 void FCompiledInObjectRegistry::AssembleReferenceTokenStream()
@@ -578,6 +619,9 @@ void FCompiledInObjectRegistry::AssembleReferenceTokenStream()
 		}
 	});
 }
+
+
+
 
 
 void FRegisterCompiledInObjects::Register()

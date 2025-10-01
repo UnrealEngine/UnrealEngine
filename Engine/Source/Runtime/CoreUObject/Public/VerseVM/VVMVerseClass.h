@@ -175,6 +175,7 @@ public:
 		, FunctionMangledNames(ConstEval)
 		, PredictsFunctionNames(ConstEval)
 		, PredictsVarNames(ConstEval)
+		, PredictsCoercedFunctions(ConstEval)
 		, IntPropertyConstraints(ConstEval)
 		, DoublePropertyConstraints(ConstEval)
 #if WITH_VERSE_COMPILER && WITH_EDITORONLY_DATA
@@ -257,7 +258,7 @@ public:
 	TMap<FName, FVerseClassVarAccessors> VarAccessors;
 
 	UPROPERTY()
-	EVerseEffectSet ConstructorEffects;
+	EVerseEffectSet ConstructorEffects = EVerseEffectSet::None;
 
 	UPROPERTY()
 	FName MangledPackageVersePath; // Storing as FName since it's shared between classes

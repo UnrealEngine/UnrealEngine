@@ -5063,9 +5063,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		UObject* ParentDefaultObject = NULL;
 		if ( ParentClass != NULL )
 		{
-#if !UE_WITH_CONSTINIT_UOBJECT
 			UObjectForceRegistration(ParentClass);
-#endif // UE_WITH_CONSTINIT_UOBJECT
 			ParentDefaultObject = ParentClass->GetDefaultObject(); // Force the default object to be constructed if it isn't already
 			check(GConfig);
 			if (GEventDrivenLoaderEnabled && EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME)
