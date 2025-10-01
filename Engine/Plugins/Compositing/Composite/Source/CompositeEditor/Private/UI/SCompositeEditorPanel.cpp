@@ -429,8 +429,9 @@ void SCompositeEditorPanel::Construct(const FArguments& InArgs)
 
 		+SSplitter::Slot()
 		.Value(0.25f)
+		.MinSize(this, &SCompositeEditorPanel::GetLayerTreeMinHeight)
 		[
-			SNew(SCompositePanelLayerTree)
+			SAssignNew(LayerTree, SCompositePanelLayerTree)
 			.OnSelectionChanged(this, &SCompositeEditorPanel::OnLayerSelectionChanged)
 		]
 
@@ -448,6 +449,24 @@ void SCompositeEditorPanel::OnLayerSelectionChanged(const TArray<UObject*>& Sele
 	{
 		DetailsView->SetObjects(SelectedLayers);
 	}
+}
+
+float SCompositeEditorPanel::GetLayerTreeMinHeight() const
+{
+	if (LayerTree.IsValid())
+	{
+		const float PanelHeight = GetCachedGeometry().GetAbsoluteSize().Y;
+		const float LayerTreeHeight = LayerTree->GetMinimumHeight();
+
+		// Splitter panels get confused if a slot has a minimum size larger than the splitter, so only
+		// return a non-zero minimum when whole panel is larger than the minimum
+		if (PanelHeight > LayerTreeHeight)
+		{
+			return LayerTreeHeight;
+		}
+	}
+
+	return 0.0f;
 }
 
 #undef LOCTEXT_NAMESPACE

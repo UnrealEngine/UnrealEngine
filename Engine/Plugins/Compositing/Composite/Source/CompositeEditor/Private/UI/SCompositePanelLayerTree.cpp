@@ -349,13 +349,17 @@ public:
 private:
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName) override
 	{
+		// Padding for column contents for the first column is the base value of 3.5 (based on SHeaderRow)
+		// Subsequent columns need to account for the splitter size (which is default 1.0f)
+		constexpr float FirstColumnHorizontalPadding = 3.5f;
+		constexpr float SplitterSize = 1.0f;
+		constexpr float ColumnHorizontalPadding = FirstColumnHorizontalPadding + SplitterSize;
+		
 		if (InColumnName == CompositePanelLayerTree::LayerTreeColumn_Active)
 		{
-			return SNew(SHorizontalBox)
-
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.Padding(4.f, 0.f, 0.f, 0.f)
+			return SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("NoBorder"))
+				.Padding(FirstColumnHorizontalPadding, 0.0f)
 				[
 					SNew(SCheckBox)
 						.Style(FAppStyle::Get(), "RadioButton")
@@ -366,11 +370,9 @@ private:
 		}
 		else if (InColumnName == CompositePanelLayerTree::LayerTreeColumn_Enabled)
 		{
-			return SNew(SHorizontalBox)
-
-				+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.Padding(4.f, 0.f, 0.f, 0.f)
+			return SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("NoBorder"))
+				.Padding(ColumnHorizontalPadding, 0.0f)
 				[
 					SNew(SCheckBox)
 						.IsChecked(this, &SCompositePanelLayerTreeItemRow::IsItemEnabled)
@@ -379,9 +381,14 @@ private:
 		}
 		else if (InColumnName == CompositePanelLayerTree::LayerTreeColumn_Solo)
 		{
-			return SNew(SImage).Image(FAppStyle::GetBrush("MediaAsset.AssetActions.Solo.Small"))
-				.ColorAndOpacity_Raw(this, &SCompositePanelLayerTreeItemRow::GetItemSoloIconColor)
-				.OnMouseButtonDown(this, &SCompositePanelLayerTreeItemRow::OnItemSoloIconMouseButtonDown);
+			return SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("NoBorder"))
+				.Padding(ColumnHorizontalPadding, 0.0f)
+				[
+					SAssignNew(SoloButtonImage, SImage).Image(FAppStyle::GetBrush("MediaAsset.AssetActions.Solo.Small"))
+					.ColorAndOpacity_Raw(this, &SCompositePanelLayerTreeItemRow::GetItemSoloIconColor)
+					.OnMouseButtonDown(this, &SCompositePanelLayerTreeItemRow::OnItemSoloIconMouseButtonDown)
+				];
 		}
 		else if (InColumnName == CompositePanelLayerTree::LayerTreeColumn_Name)
 		{
@@ -392,7 +399,7 @@ private:
 				.VAlign(VAlign_Center)
 				.Padding(6.f, 0.f, 0.f, 0.f)
 				[
-					SNew(SExpanderArrow, SharedThis(this)).IndentAmount(24)
+					SNew(SExpanderArrow, SharedThis(this)).IndentAmount(12)
 				]
 				
 				+SHorizontalBox::Slot()
@@ -419,11 +426,21 @@ private:
 		}
 		else if (InColumnName == CompositePanelLayerTree::LayerTreeColumn_Type)
 		{
-			return SNew(STextBlock).Text(this, &SCompositePanelLayerTreeItemRow::GetItemType);
+			return SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("NoBorder"))
+				.Padding(ColumnHorizontalPadding, 0.0f)
+				[
+					SNew(STextBlock).Text(this, &SCompositePanelLayerTreeItemRow::GetItemType)
+				];
 		}
 		else if (InColumnName == CompositePanelLayerTree::LayerTreeColumn_Operation)
 		{
-			return SNew(STextBlock).Text(this, &SCompositePanelLayerTreeItemRow::GetItemOperation);	
+			return SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("NoBorder"))
+				.Padding(ColumnHorizontalPadding, 0.0f)
+				[
+					SNew(STextBlock).Text(this, &SCompositePanelLayerTreeItemRow::GetItemOperation)
+				];
 		}
 		
 		return SNullWidget::NullWidget;
@@ -530,12 +547,12 @@ private:
 			return FLinearColor::Transparent;
 		}
 
-		if (IsHovered())
+		if (SoloButtonImage->IsHovered())
 		{
 			return FStyleColors::ForegroundHover;
 		}
 
-		return bIsLayerSolo ? FSlateColor::UseForeground() : FLinearColor::Transparent;
+		return (bIsLayerSolo || IsHovered()) ? FSlateColor::UseForeground() : FLinearColor::Transparent;
 	}
 
 	/** Raised when the Solo button has been pressed */
@@ -748,6 +765,9 @@ private:
 
 	/** Text block widget used to display the tree item's name */
 	TSharedPtr<SInlineEditableTextBlock> NameTextBlock;
+
+	/** Image widget used for the 'Solo' option button */
+	TSharedPtr<SImage> SoloButtonImage;
 	
 	/** Callback that is raised when the layer's "solo" flag is enabled */
 	FOnLayerSoloToggled OnLayerSoloToggled;
@@ -856,7 +876,9 @@ void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 				.HAlignCell(HAlign_Center)
 				.VAlignCell(VAlign_Center)
 				[
-					SNew(SImage).Image(FAppStyle::GetBrush("MediaAsset.AssetActions.Solo.Small"))
+					SNew(SImage)
+					.Image(FAppStyle::GetBrush("MediaAsset.AssetActions.Solo.Small"))
+					.ColorAndOpacity(FSlateColor::UseForeground())
 				]
 				
 				+SHeaderRow::Column(CompositePanelLayerTree::LayerTreeColumn_Name)
@@ -897,7 +919,7 @@ void SCompositePanelLayerTree::Construct(const FArguments& InArgs)
 		+SVerticalBox::Slot()
 		.AutoHeight()
 		[
-			SNew(SBorder)
+			SAssignNew(FooterContainer, SBorder)
 			.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
 			.VAlign(VAlign_Center)
 			.HAlign(HAlign_Left)
@@ -954,6 +976,25 @@ void SCompositePanelLayerTree::PostUndo(bool bSuccess)
 void SCompositePanelLayerTree::PostRedo(bool bSuccess)
 {
 	PostUndo(bSuccess);
+}
+
+float SCompositePanelLayerTree::GetMinimumHeight() const
+{
+	// Calculate the number of rows the tree view should be displaying
+	int32 NumRows = 0;
+	for (const FCompositeActorTreeItemPtr& TreeItem : FilteredCompositeActorTreeItems)
+	{
+		NumRows += TreeItem->Children.Num() + 1;
+	}
+	
+	constexpr float HeaderHeight = 24.0f;
+	constexpr float RowHeight = 18.0f;
+
+	const float ToolbarHeight = Toolbar->GetCachedGeometry().GetAbsoluteSize().Y + 12.0f;
+	const float FooterHeight = FooterContainer->GetCachedGeometry().GetAbsoluteSize().Y;
+
+	// Add the toolbar height (plus padding), the tree view header, the tree view rows, and the footer height
+	return ToolbarHeight + HeaderHeight + RowHeight * NumRows + FooterHeight + 2.0f;
 }
 
 void SCompositePanelLayerTree::BindCommands()
@@ -1551,8 +1592,8 @@ FText SCompositePanelLayerTree::GetFilterStatusText() const
 	TArray<FCompositeActorTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FCompositeActorTreeItemPtr>();
 	const int32 NumSelected = SelectedItems.Num();
 	
-	const FText ActorLabel = NumActors > 1 ? LOCTEXT("ActorPlural", "Actors") : LOCTEXT("ActorSingular", "Actor");
-	if (NumActors == NumFiltered)
+	const FText ActorLabel = NumActors > 1 ? LOCTEXT("ActorPlural", "Composite Actors") : LOCTEXT("ActorSingular", "Composite Actor");
+	if (NumActors > 0 && NumActors == NumFiltered)
 	{
 		if (NumSelected > 0)
 		{
@@ -1589,7 +1630,7 @@ FText SCompositePanelLayerTree::GetFilterStatusText() const
 		}
 		else
 		{
-			return LOCTEXT("NoActorsFoundLabel", "No composite actors found in level");
+			return LOCTEXT("NoActorsFoundLabel", "0 Composite Actors");
 		}
 	}
 }
@@ -1599,7 +1640,7 @@ FSlateColor SCompositePanelLayerTree::GetFilterStatusTextColor() const
 	const int32 NumActors = CompositeActorTreeItems.Num();
 	const int32 NumFiltered = FilteredCompositeActorTreeItems.Num();
 	
-	if (NumActors == 0 || NumFiltered == 0)
+	if (NumActors > 0 && NumFiltered == 0)
 	{
 		return FAppStyle::Get().GetSlateColor("Colors.AccentRed");
 	}
