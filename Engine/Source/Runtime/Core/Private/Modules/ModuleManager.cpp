@@ -34,7 +34,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogModuleManager, Log, All);
 #if UE_MERGED_MODULES
 
 	// Toggle switch for merged modules unloading
-	static bool GEnableMergedLibraryUnloading = true;
+	static bool GEnableMergedLibraryUnloading = false;
 	static FAutoConsoleVariableRef EnableMergedLibraryUnloadingCVar(
 		TEXT("Modules.EnableMergedLibraryUnloading"),
 		GEnableMergedLibraryUnloading,
@@ -553,6 +553,17 @@ void* FModuleManager::InternalLoadLibrary(FName ModuleName, const FString& Libra
 #endif // CPUPROFILERTRACE_ENABLED
 
 #if UE_MERGED_MODULES
+
+	// Stop any delay unload for that library, and match the handle for the code module to the library path.
+	if (void** ExistingHandle = LibraryHandles.Find(LibraryToLoad))
+	{
+		UE_LOG(LogModuleManager, Verbose, TEXT("InternalLoadLibrary: already loaded library '%s'"), *LibraryToLoad);
+
+		DelayUnloadLibraries.Remove(LibraryToLoad);
+
+		return ExistingHandle;
+	}
+	DelayUnloadLibraries.Remove(LibraryToLoad);
 
 	// The plugin manager normally handles dependencies, but merged libraries introduce indirect dependencies.
 	// If we load plugin A that's merged with B, and B depends on C in another library...
