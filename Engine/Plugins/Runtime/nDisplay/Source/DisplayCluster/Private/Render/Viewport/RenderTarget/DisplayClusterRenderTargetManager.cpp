@@ -252,7 +252,7 @@ bool FDisplayClusterRenderTargetManager::AllocateFrameTargets(const FIntPoint& I
 {
 	// ICVFX internal viewports are invisible and do not use output frame resources.
 	// In case of off-screen rendering this texture is not used.
-	if (!Configuration->GetRenderFrameSettings().ShouldUseOutputFrameTargetableResources())
+	if (!Configuration->GetRenderFrameSettings().bShouldUseOutputFrameTargetableResources)
 	{
 		// Skip creating output resources if there are no visible viewports. This will save GPU memory.
 		return true;

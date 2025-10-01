@@ -277,13 +277,15 @@ TArray<TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>> FDisplayCluster
 	return OutViewports;
 }
 
-void FDisplayClusterViewportConfigurationHelpers_ICVFX::PreviewReuseInnerFrustumViewportWithinClusterNodes(FDisplayClusterViewport& InCameraViewport, UDisplayClusterICVFXCameraComponent& InCameraComponent, const FDisplayClusterConfigurationICVFX_CameraSettings& InCameraSettings)
+bool FDisplayClusterViewportConfigurationHelpers_ICVFX::PreviewReuseInnerFrustumViewportWithinClusterNodes(FDisplayClusterViewport& InCameraViewport, UDisplayClusterICVFXCameraComponent& InCameraComponent, const FDisplayClusterConfigurationICVFX_CameraSettings& InCameraSettings)
 {
 	if (!InCameraViewport.Configuration->GetRenderFrameSettings().CanReuseViewportWithinClusterNodes())
 	{
-		return;
+		return false;
 	}
 
+	// If the InCamera viewport has already been rendered for another node,
+	// use it as a source to avoid rendering for each node in the cluster.
 	if (FDisplayClusterViewportManager* ViewportManager = InCameraViewport.Configuration->GetViewportManagerImpl())
 	{
 		for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& ViewportIt : PreviewGetRenderedInCameraViewports(*InCameraViewport.Configuration, InCameraComponent.GetCameraUniqueId(), false))
@@ -301,19 +303,24 @@ void FDisplayClusterViewportConfigurationHelpers_ICVFX::PreviewReuseInnerFrustum
 
 				// Reuse exist viewport:
 				InOutRenderSettings.SetViewportOverride(ViewportIt->GetId(), ViewportOverrideMode);
-				return;
+
+				return true;
 			}
 		}
 	}
+
+	return false;
 }
 
-void FDisplayClusterViewportConfigurationHelpers_ICVFX::PreviewReuseChromakeyViewportWithinClusterNodes(FDisplayClusterViewport& InChromakeyViewport, const FString& InICVFXCameraId)
+bool FDisplayClusterViewportConfigurationHelpers_ICVFX::PreviewReuseChromakeyViewportWithinClusterNodes(FDisplayClusterViewport& InChromakeyViewport, const FString& InICVFXCameraId)
 {
 	if (!InChromakeyViewport.Configuration->GetRenderFrameSettings().CanReuseViewportWithinClusterNodes())
 	{
-		return;
+		return false;
 	}
 	
+	// If the InCamera chromakey viewport has already been rendered for another node,
+	// use it as a source to avoid rendering for each node in the cluster.
 	if (FDisplayClusterViewportManager* ViewportManager = InChromakeyViewport.Configuration->GetViewportManagerImpl())
 	{
 		for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& ViewportIt : PreviewGetRenderedInCameraViewports(*InChromakeyViewport.Configuration, InICVFXCameraId, true))
@@ -331,10 +338,13 @@ void FDisplayClusterViewportConfigurationHelpers_ICVFX::PreviewReuseChromakeyVie
 
 				// Reuse exist viewport from other node
 				InOutRenderSettings.SetViewportOverride(ViewportIt->GetId(), ViewportOverrideMode);
-				return;
+
+				return true;
 			}
 		}
 	}
+
+	return false;
 }
 
 FDisplayClusterViewport* FDisplayClusterViewportConfigurationHelpers_ICVFX::GetOrCreateChromakeyViewport(FDisplayClusterViewportConfiguration& InConfiguration, UDisplayClusterICVFXCameraComponent& InCameraComponent, const FDisplayClusterConfigurationICVFX_CameraSettings& InCameraSettings)
@@ -485,11 +495,8 @@ void FDisplayClusterViewportConfigurationHelpers_ICVFX::UpdateCameraViewportSett
 	// Gain direct access to internal resources of the viewport:
 	FDisplayClusterViewport_RenderSettings& InOutRenderSettings = DstViewport.GetRenderSettingsImpl();
 
-	// incamera textrure used as overlay
+	// The InCamera viewport is used via an overlay (not displayed directly on the backbuffer).
 	InOutRenderSettings.bVisible = false;
-
-	// Update camera viewport projection policy settings
-	UpdateCameraProjectionSettingsICVFX(*DstViewport.Configuration, InCameraComponent, InCameraSettings, DstViewport.GetProjectionPolicy());
 
 	// Update OCIO for Camera Viewport
 	FDisplayClusterViewportConfigurationHelpers_OpenColorIO::UpdateCameraViewportOCIO(DstViewport, InCameraSettings);
@@ -811,6 +818,13 @@ void FDisplayClusterViewportConfigurationHelpers_ICVFX::UpdateCameraCustomFrustu
 
 	if (InCameraCustomFrustumConfiguration.bEnable)
 	{
+		const FMarginSet CustomFrustumMargins(
+			InCameraCustomFrustumConfiguration.Left,
+			InCameraCustomFrustumConfiguration.Right,
+			InCameraCustomFrustumConfiguration.Top,
+			InCameraCustomFrustumConfiguration.Bottom
+		);
+
 		OutCustomFrustumSettings.bAdaptResolution = InCameraCustomFrustumConfiguration.bAdaptResolution;
 
 		switch (InCameraCustomFrustumConfiguration.Mode)
@@ -820,20 +834,16 @@ void FDisplayClusterViewportConfigurationHelpers_ICVFX::UpdateCameraCustomFrustu
 			OutCustomFrustumSettings.Unit = EDisplayClusterViewport_FrustumUnit::Percent;
 
 			// Scale 0..100% to 0..1 range
-			OutCustomFrustumSettings.Left = .01f * InCameraCustomFrustumConfiguration.Left;
-			OutCustomFrustumSettings.Right = .01f * InCameraCustomFrustumConfiguration.Right;
-			OutCustomFrustumSettings.Top = .01f * InCameraCustomFrustumConfiguration.Top;
-			OutCustomFrustumSettings.Bottom = .01f * InCameraCustomFrustumConfiguration.Bottom;
+			OutCustomFrustumSettings.AssignMargins(CustomFrustumMargins * .01f);
+
 			break;
 
 		case EDisplayClusterConfigurationViewportCustomFrustumMode::Pixels:
 			OutCustomFrustumSettings.bEnabled = true;
 			OutCustomFrustumSettings.Unit = EDisplayClusterViewport_FrustumUnit::Pixels;
 
-			OutCustomFrustumSettings.Left = InCameraCustomFrustumConfiguration.Left;
-			OutCustomFrustumSettings.Right = InCameraCustomFrustumConfiguration.Right;
-			OutCustomFrustumSettings.Top = InCameraCustomFrustumConfiguration.Top;
-			OutCustomFrustumSettings.Bottom = InCameraCustomFrustumConfiguration.Bottom;
+			OutCustomFrustumSettings.AssignMargins(CustomFrustumMargins);
+
 			break;
 
 		default:

@@ -40,6 +40,9 @@ enum class EDisplayClusterViewportICVFXFlags : uint16
 
 	/** The order in which the ICVFX cameras are composited over is reversed. Useful for time-multiplexed displays. */
 	ReverseCameraPriority = 1 << 8,
+
+	/** Indicates that the In-Camera viewport is not visible because no target viewports are assigned. */
+	CameraHasNoTargetViewports = 1 << 9,
 };
 ENUM_CLASS_FLAGS(EDisplayClusterViewportICVFXFlags);
 

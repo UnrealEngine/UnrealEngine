@@ -12,7 +12,7 @@
 // FDisplayClusterViewportResource
 /////////////////////////////////////////////////////////////////////
 FDisplayClusterViewportResourceSettings::FDisplayClusterViewportResourceSettings(const FDisplayClusterRenderFrameSettings& InRenderFrameSettings, FViewport* InViewport)
-	: ClusterNodeId(InRenderFrameSettings.ClusterNodeId)
+	: ClusterNodeId(InRenderFrameSettings.CurrentNode.Id)
 {
 	if (InViewport && InViewport->GetRenderTargetTexture())
 	{

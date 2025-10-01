@@ -5,6 +5,7 @@
 #include "Render/Viewport/RenderFrame/DisplayClusterRenderFrameSettings.h"
 #include "Render/Viewport/DisplayClusterViewportManager.h"
 #include "Render/Viewport/Preview/DisplayClusterViewportManagerPreview.h"
+#include "Render/Viewport/Postprocess/DisplayClusterViewportPostProcessManager.h"
 
 #include "DisplayClusterRootActor.h"
 #include "IDisplayCluster.h"
@@ -112,16 +113,11 @@ EDisplayClusterRenderFrameAlphaChannelCaptureMode FDisplayClusterViewportConfigu
 	return EDisplayClusterRenderFrameAlphaChannelCaptureMode::None;
 }
 
-bool FDisplayClusterViewportConfigurationHelpers_RenderFrameSettings::UpdateRenderFrameConfiguration(FDisplayClusterViewportManager* ViewportManager, EDisplayClusterRenderFrameMode InRenderMode, FDisplayClusterViewportConfiguration& InOutConfiguration)
+bool FDisplayClusterViewportConfigurationHelpers_RenderFrameSettings::UpdateRenderFrameConfiguration(
+	EDisplayClusterRenderFrameMode InRenderMode,
+	const FString& InClusterNodeId,
+	FDisplayClusterViewportConfiguration& InOutConfiguration)
 {
-	if (InRenderMode == EDisplayClusterRenderFrameMode::Unknown)
-	{
-		// Do not initialize for unknown rendering type
-		return false;
-	}
-
-	check(ViewportManager);
-
 	ADisplayClusterRootActor* ConfigurationRootActor = InOutConfiguration.GetRootActor(EDisplayClusterRootActorType::Configuration);
 	if (!(ConfigurationRootActor))
 	{
@@ -129,6 +125,8 @@ bool FDisplayClusterViewportConfigurationHelpers_RenderFrameSettings::UpdateRend
 		return false;
 	}
 
+	// Use settings from the previous frame as base values.
+	// Note: Reset to default values manually if necessary.
 	FDisplayClusterRenderFrameSettings NewRenderFrameSettings = InOutConfiguration.GetRenderFrameSettings();
 
 	// Set current rendering mode
@@ -167,11 +165,6 @@ bool FDisplayClusterViewportConfigurationHelpers_RenderFrameSettings::UpdateRend
 		NewRenderFrameSettings.CrossGPUTransfer.bEnable = GDisplayClusterCrossGPUTransferEnable != 0;
 		NewRenderFrameSettings.CrossGPUTransfer.bLockSteps = GDisplayClusterCrossGPUTransferLockSteps != 0;
 		NewRenderFrameSettings.CrossGPUTransfer.bPullData = GDisplayClusterCrossGPUTransferPullData != 0;
-
-		// Performance: Allow to use parent ViewFamily from parent viewport 
-		// (icvfx has child viewports: lightcard and chromakey with prj_view matrices copied from parent viewport. May sense to use same viewfamily?)
-		// [not implemented yet] Experimental
-		NewRenderFrameSettings.bShouldUseParentViewportRenderFamily = InRenderFrameConfiguration.bShouldUseParentViewportRenderFamily;
 	}
 
 	if (NewRenderFrameSettings.IsPreviewRendering())
@@ -186,7 +179,34 @@ bool FDisplayClusterViewportConfigurationHelpers_RenderFrameSettings::UpdateRend
 		NewRenderFrameSettings.bUseDisplayClusterRenderDevice = (GEngine->StereoRenderingDevice.IsValid() && DisplayClusterAPI.GetOperationMode() == EDisplayClusterOperationMode::Cluster);
 	}
 
-	// Apply new settings:
+	// Settings related to the cluster node.
+	{
+		// Reset to default values
+		NewRenderFrameSettings.CurrentNode = FDisplayClusterRenderFrameSettings::FCurrentClusterNodeSettings();
+
+		// Assign the current node Id.
+		// Note: SetRenderFrameSettings() later also calls SetClusterNodeId() to raise the required flags.
+		NewRenderFrameSettings.CurrentNode.Id = InClusterNodeId;
+
+		// Configure for current node
+		if (!InClusterNodeId.IsEmpty())
+		{
+			const UDisplayClusterConfigurationData* CfgData = ConfigurationRootActor->GetConfigData();
+			if (const UDisplayClusterConfigurationClusterNode* CfgNodeData = CfgData ? CfgData->GetNode(InClusterNodeId) : nullptr)
+			{
+				// Headless node
+				NewRenderFrameSettings.CurrentNode.bRenderHeadless = CfgNodeData->bRenderHeadless;
+
+				// Backbuffer media output
+				NewRenderFrameSettings.CurrentNode.bHasBackbufferMediaOutput =
+					InOutConfiguration.IsMediaAvailable()
+					&& CfgNodeData->MediaSettings.bEnable
+					&& CfgNodeData->MediaSettings.IsMediaOutputAssigned();
+			}
+		}
+	}
+
+	// Applies new render frame settings to the configuration.
 	InOutConfiguration.SetRenderFrameSettings(NewRenderFrameSettings);
 
 	return true;
@@ -194,9 +214,16 @@ bool FDisplayClusterViewportConfigurationHelpers_RenderFrameSettings::UpdateRend
 
 void FDisplayClusterViewportConfigurationHelpers_RenderFrameSettings::PostUpdateRenderFrameConfiguration(FDisplayClusterViewportConfiguration& InOutConfiguration)
 {
-	if (FDisplayClusterViewportManager* ViewportManager = InOutConfiguration.GetViewportManagerImpl())
+	if (const FDisplayClusterViewportManager* ViewportManager = InOutConfiguration.GetViewportManagerImpl())
 	{
 		FDisplayClusterRenderFrameSettings NewRenderFrameSettings = InOutConfiguration.GetRenderFrameSettings();
+
+		// Postprocess flags
+		NewRenderFrameSettings.bUseAdditionalFrameTargetableForPostprocess = ViewportManager->PostProcessManager->ShouldUseAdditionalFrameTargetableResource();
+		NewRenderFrameSettings.bUseFullSizeFrameTargetableForPostprocess = ViewportManager->PostProcessManager->ShouldUseFullSizeFrameTargetableResource();
+
+		// Update immediately, since other ViewportManager functions will use this value
+		InOutConfiguration.SetRenderFrameSettings(NewRenderFrameSettings);
 
 		// Update global flags that control viewport resources
 		NewRenderFrameSettings.bShouldUseOutputFrameTargetableResources = ViewportManager->ShouldUseOutputFrameTargetableResources();

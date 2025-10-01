@@ -34,21 +34,28 @@ public:
 	/** Gets the name of the ICVFX camera. */
 	FString GetCameraUniqueId() const;
 
-	// Performance: Rnder CK only when it is in use.
-	bool EnableChromakeyRendering() const;
-
-	// Performance: If all chromakey sources have a ‘FrameColor’ value for all viewports on the current cluster node, we can skip rendering the InnerFrustum
-	bool EnableInnerFrustumRendering() const;
+	/**
+	* Returns true if this camera has media bindings
+	* (assigned to a media input or output).
+	*
+	* Note: Media is available only in cluster mode.
+	*/
+	bool HasAnyMediaBindings() const;
 
 protected:
-	/** Creating a inner camera viewport for the ICVFX rendering stack. */
-	bool CreateAndSetupInnerCameraViewport();
+	/** Gets or creates an In-Camera viewport and configures it for use in the ICVFX rendering stack. */
+	bool GetOrCreateAndSetupInnerCameraViewport();
 
-	/** Creating and setup a inner camera chromakey viewport for the ICVFX rendering stack. */
-	bool CreateAndSetupInnerCameraChromakey();
+	/** Updates the Chromakey viewport and configures it for use in the ICVFX rendering stack. */
+	bool UpdateChromakeyViewport();
 
-	/** Creating a camera chromakey viewport for the ICVFX rendering stack. */
-	bool ImplCreateChromakeyViewport();
+	/**
+	 * Updates ICVFX settings for all target viewports.
+	 *
+	 * Applies the necessary ICVFX configuration (e.g., In-Camera, Chromakey, and related
+	 * parameters) so that target viewports are correctly prepared for the ICVFX rendering stack.
+	 */
+	void UpdateICVFXSettingsForTargetViewports();
 
 public:
 	struct FICVFXCameraContext

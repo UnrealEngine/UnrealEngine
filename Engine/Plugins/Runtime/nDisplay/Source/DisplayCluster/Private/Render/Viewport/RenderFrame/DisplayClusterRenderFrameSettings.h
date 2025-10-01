@@ -14,38 +14,67 @@ struct FDisplayClusterRenderFrameSettings
 	// customize mono\stereo render modes
 	EDisplayClusterRenderFrameMode RenderMode = EDisplayClusterRenderFrameMode::Unknown;
 
+	// Alpha channel capture mode for viewports (Lightcard, chromakey)
+	EDisplayClusterRenderFrameAlphaChannelCaptureMode AlphaChannelCaptureMode = EDisplayClusterRenderFrameAlphaChannelCaptureMode::None;
+
 	// nDisplay has its own implementation of cross-GPU transfer.
 	struct FCrossGPUTransfer
 	{
 		// Enable cross-GPU transfers using nDisplay
 		// That replaces the default cross-GPU transfers using UE Core for the nDisplay viewports viewfamilies.
-		bool bEnable = false;
+		uint8 bEnable : 1 = 0;
 
 		// The bLockSteps parameter is simply passed to the FTransferResourceParams structure.
 		// Whether the GPUs must handshake before and after the transfer. Required if the texture rect is being written to in several render passes.
 		// Otherwise, minimal synchronization will be used.
-		bool bLockSteps = false;
+		uint8 bLockSteps : 1 = 0;
 
 		// The bPullData parameter is simply passed to the FTransferResourceParams structure.
 		// Whether the data is read by the dest GPU, or written by the src GPU (not allowed if the texture is a backbuffer)
-		bool bPullData = true;
+		uint8 bPullData : 1 = 1;
 
 	} CrossGPUTransfer;
 
-	// Alpha channel capture mode for viewports (Lightcard, chromakey)
-	EDisplayClusterRenderFrameAlphaChannelCaptureMode AlphaChannelCaptureMode;
+	// This rendering frame uses OutputFrameTargetable resources.
+	uint8 bShouldUseOutputFrameTargetableResources : 1 = 0;
 
+	// This rendering frame uses AdditionalFrameTargetable resources.
+	uint8 bShouldUseAdditionalFrameTargetableResource : 1 = 0;
 
-	// Some frame postprocess require additional render targetable resources
-	bool bShouldUseAdditionalFrameTargetableResource = false;
+	// This rendering frame uses full size for the FrameTargetable resources.
+	uint8 bShouldUseFullSizeFrameTargetableResource : 1 = 0;
 
-	// Postprocess can use full size backbuffer. This disables Frame RTT size optimization
-	bool bShouldUseFullSizeFrameTargetableResource = false;
+	// Use an AdditionalFrameTargetable for postprocess in this frame.
+	uint8 bUseAdditionalFrameTargetableForPostprocess : 1 = 0;
 
-	// Create output resources only for visible viewports. This will save GPU memory space.
-	bool bShouldUseOutputFrameTargetableResources = false;
+	// Use an full-size FrameTargetable resources for postprocess in this frame.
+	uint8 bUseFullSizeFrameTargetableForPostprocess : 1 = 0;
 
+	// Allow warpblend render
+	uint8 bAllowWarpBlend : 1 = 1;
 
+	// Use DC render device for rendering
+	uint8 bUseDisplayClusterRenderDevice : 1 = 1;
+
+	// Performance: Stereoscopic rendering uses a single viewfamily(RTT) for both eyes
+	uint8 bEnableStereoscopicRenderingOptimization : 1 = 0;
+
+	/** Settings for the current cluster node. */
+	struct FCurrentClusterNodeSettings
+	{
+		// True if this cluster node is configured to render headless.
+		// Mirrors UDisplayClusterConfigurationClusterNode::bRenderHeadless.
+		uint8 bRenderHeadless : 1 = 0;
+
+		// True if this cluster node has a backbuffer media output assigned.
+		uint8 bHasBackbufferMediaOutput : 1 = 0;
+
+		// Cluster node name for render
+		FString Id;
+
+	} CurrentNode;
+
+public:
 	// Multiply all viewports RTT size's for whole cluster by this value
 	float ClusterRenderTargetRatioMult = 1.f;
 
@@ -54,7 +83,6 @@ struct FDisplayClusterRenderFrameSettings
 
 	// Multiply outer viewports RTT size's for whole cluster by this value
 	float ClusterICVFXOuterViewportRenderTargetRatioMult = 1.f;
-
 
 	// Multiply all buffer ratios for whole cluster by this value
 	float ClusterBufferRatioMult = 1.f;
@@ -65,29 +93,12 @@ struct FDisplayClusterRenderFrameSettings
 	// Multiply outer viewports buffer ratios for whole cluster by this value
 	float ClusterICVFXOuterViewportBufferRatioMult = 1.f;
 
-	// Allow warpblend render
-	bool bAllowWarpBlend = true;
-
 	// Settings for preview rendering
 	FDisplayClusterViewport_PreviewSettings PreviewSettings;
 
 	// [Experimental] Render preview in multi-GPU
 	// Specifies the mGPU index range for rendering the DCRA preview.
 	TOptional<FIntPoint> PreviewMultiGPURendering;
-
-	// Use DC render device for rendering
-	bool bUseDisplayClusterRenderDevice = true;
-
-	// Performance: Stereoscopic rendering uses a single viewfamily(RTT) for both eyes
-	bool bEnableStereoscopicRenderingOptimization = false;
-
-	// Performance: Allow to use parent ViewFamily from parent viewport 
-	// (icvfx has child viewports: lightcard and chromakey with prj_view matrices copied from parent viewport. May sense to use same viewfamily?)
-	// [not implemented yet] Experimental
-	bool bShouldUseParentViewportRenderFamily = false;
-
-	// Cluster node name for render
-	FString ClusterNodeId;
 
 public:
 	/** Current frame is preview. */
@@ -118,9 +129,6 @@ public:
 
 	/** Should use Holdout. */
 	bool ShouldUseHoldout() const;
-
-	/** true, if output frame RTTs is used. */
-	bool ShouldUseOutputFrameTargetableResources() const;
 
 	/** Is stereo rendering on monoscopic display (sbs, tb) . */
 	bool ShouldUseStereoRenderingOnMonoscopicDisplay() const;

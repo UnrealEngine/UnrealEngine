@@ -338,6 +338,13 @@ public:
 	/** Returns true if the rendering of this viewport is allowed by external media objects. */
 	bool IsRenderEnabledByMedia() const;
 
+	/**
+	* Returns true if this viewport should not allocate resources.
+	*
+	* Note: This function also disables rendering, since rendering requires resources.
+	*/
+	bool ShouldDisableViewportResources() const;
+
 	/** Returns true if this viewport used by external media objects. */
 	bool IsUsedByMedia() const;
 

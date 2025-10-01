@@ -16,45 +16,47 @@ struct FDisplayClusterViewport_PreviewSettings
 	EDisplayClusterRenderFrameMode EntireClusterPreviewRenderMode = EDisplayClusterRenderFrameMode::PreviewInScene;
 
 	// Render the scene and display it as a preview on the nDisplay root actor in the editor.  This will impact editor performance.
-	bool bPreviewEnable = false;
+	uint8 bPreviewEnable : 1 = 0;
 
 	// Render this DCRA in game for Standalone/Package builds.
-	bool bPreviewInGameEnable = false;
-	bool bPreviewInGameRenderFrustum = false;
+	uint8 bPreviewInGameEnable : 1 = 0;
+	uint8 bPreviewInGameRenderFrustum : 1 = 0;
 
 	/** Enables the use of 'HoldoutComposite' plugin for the preview rendering. */
-	bool bPreviewEnableHoldoutComposite = true;
+	uint8 bPreviewEnableHoldoutComposite : 1 = 1;
 
 	/** Enable TemporalAA/TSR in preview.
 	* Increases memory consumption. This will impact editor performance.
 	*/
-	bool bPreviewEnableTSR = false;
+	uint8 bPreviewEnableTSR : 1 = 0;
 
 	// Preview uses techvis mode for rendering
-	bool bEnablePreviewTechvis = false;
+	uint8 bEnablePreviewTechvis : 1 = 0;
 
 	// Enable/Disable preview rendering. When disabled preview image freeze
-	bool bFreezePreviewRender = false;
+	uint8 bFreezePreviewRender : 1 = 0;
 
 	// Hack preview gamma.
 	// In a scene, PostProcess always renders on top of the preview textures.
 	// But in it, PostProcess is also rendered with the flag turned off.
-	bool bPreviewEnablePostProcess = false;
+	uint8 bPreviewEnablePostProcess : 1 = 0;
 
 	// Enable OCIO on preview
-	bool bPreviewEnableOCIO = false;
+	uint8 bPreviewEnableOCIO : 1 = 0;
 
 	// Show overlay material on the preview mesh when preview rendering is enabled (UMeshComponent::OverlayMaterial)
-	bool bPreviewEnableOverlayMaterial = true;
+	uint8 bPreviewEnableOverlayMaterial : 1 = 1;
 
 	// Allows you to process preview meshes inside DCRA (get or create a mesh from a projection policy, update materials on the preview mesh, etc.).
-	bool bEnablePreviewMesh = false;
+	uint8 bEnablePreviewMesh : 1 = 0;
 
 	// Allows you to process preview editable meshes inside DCRA (get or create a mesh from a projection policy, update materials on the preview editable mesh, etc.).
-	bool bEnablePreviewEditableMesh = false;
+	uint8 bEnablePreviewEditableMesh : 1 = 0;
 
 	// Render ICVFX Frustums
-	bool bPreviewICVFXFrustums = false;
+	uint8 bPreviewICVFXFrustums : 1 = 0;
+
+public:
 	float PreviewICVFXFrustumsFarDistance = 1000.0f;
 
 	// Preview RTT size multiplier
@@ -65,10 +67,10 @@ struct FDisplayClusterViewport_PreviewSettings
 	int32 PreviewMaxTextureDimension = 2048;
 
 	// Tick Per Frame
-	int TickPerFrame = 1;
+	int32 TickPerFrame = 1;
 
 	// Max amount of Viewports Per Frame
-	int ViewportsPerFrame = 1;
+	int32 ViewportsPerFrame = 1;
 
 	// The DisplayDevice component will be obtained from the RootActor with the specified type
 	EDisplayClusterRootActorType DisplayDeviceRootActorType = EDisplayClusterRootActorType::Configuration;

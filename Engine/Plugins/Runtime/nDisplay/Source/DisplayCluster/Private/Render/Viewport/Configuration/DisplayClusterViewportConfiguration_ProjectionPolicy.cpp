@@ -74,7 +74,8 @@ void FDisplayClusterViewportConfiguration_ProjectionPolicy::Update()
 					}
 
 					// Projection policies can override postprocess settings
-					// The camera PP override code has been moved from FDisplayClusterViewportConfiguration_ProjectionPolicy::UpdateCameraPolicy_Base() to the projection policy new function:
+					// The camera PP override code has been moved from FDisplayClusterViewportConfiguration_ProjectionPolicy::UpdateCameraPolicyForCameraComponent()
+					// to the projection policy new function
 					ViewportIt->GetProjectionPolicy()->UpdatePostProcessSettings(ViewportIt.Get());
 				}
 			}
@@ -106,22 +107,32 @@ bool FDisplayClusterViewportConfiguration_ProjectionPolicy::UpdateCameraPolicy(F
 		return false;
 	}
 
-	// Get ICVFX camera component
-	if (UpdateCameraPolicy_ICVFX(DstViewport, CameraComponentId))
+
+	// ICVFX InCamera viewport already configured in the FDisplayClusterViewportConfiguration_ICVFXCamera::GetOrCreateAndSetupInnerCameraViewport().
+	if (EnumHasAnyFlags(DstViewport.GetRenderSettingsICVFX().RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::InCamera))
 	{
 		DstViewport.ResetShowLogMsgOnce(EDisplayClusterViewportShowLogMsgOnce::UpdateCameraPolicy);
 
 		return true;
 	}
 
-	// Get camera component
-	if (UpdateCameraPolicy_Base(DstViewport, CameraComponentId))
+	// Update projection policy 'camera' for the ICVFXCameraComponent.
+	if (UpdateCameraPolicyForICVFXCameraComponent(DstViewport, CameraComponentId))
 	{
 		DstViewport.ResetShowLogMsgOnce(EDisplayClusterViewportShowLogMsgOnce::UpdateCameraPolicy);
 
 		return true;
 	}
 
+	// Update projection policy 'camera' for the CameraComponent.
+	if (UpdateCameraPolicyForCameraComponent(DstViewport, CameraComponentId))
+	{
+		DstViewport.ResetShowLogMsgOnce(EDisplayClusterViewportShowLogMsgOnce::UpdateCameraPolicy);
+
+		return true;
+	}
+
+	// Report an error to the log once.
 	if (DstViewport.CanShowLogMsgOnce(EDisplayClusterViewportShowLogMsgOnce::UpdateCameraPolicy_ReferencedCameraNotFound))
 	{
 		UE_LOG(LogDisplayClusterViewport, Error, TEXT("Viewport '%s': referenced camera '%s' not found."), *DstViewport.GetId(), *CameraComponentId);
@@ -130,15 +141,11 @@ bool FDisplayClusterViewportConfiguration_ProjectionPolicy::UpdateCameraPolicy(F
 	return false;
 }
 
-bool FDisplayClusterViewportConfiguration_ProjectionPolicy::UpdateCameraPolicy_Base(FDisplayClusterViewport& DstViewport, const FString& CameraComponentId)
+bool FDisplayClusterViewportConfiguration_ProjectionPolicy::UpdateCameraPolicyForCameraComponent(FDisplayClusterViewport& DstViewport, const FString& CameraComponentId)
 {
-	ADisplayClusterRootActor* ConfigurationRootActor = Configuration.GetRootActor(EDisplayClusterRootActorType::Configuration);
-	ADisplayClusterRootActor*         SceneRootActor = Configuration.GetRootActor(EDisplayClusterRootActorType::Scene);
-	if (ConfigurationRootActor && SceneRootActor)
+	if (ADisplayClusterRootActor* SceneRootActor = Configuration.GetRootActor(EDisplayClusterRootActorType::Scene))
 	{
-		UCameraComponent*         SceneCameraComp = ProjectionPolicyHelpers::FindComponentByName<UCameraComponent>(*SceneRootActor, CameraComponentId);
-		UCameraComponent* ConfigurationCameraComp = ProjectionPolicyHelpers::FindComponentByName<UCameraComponent>(*ConfigurationRootActor, CameraComponentId);
-		if (SceneCameraComp && ConfigurationCameraComp)
+		if (UCameraComponent* SceneCameraComp = ProjectionPolicyHelpers::FindComponentByName<UCameraComponent>(*SceneRootActor, CameraComponentId))
 		{
 			// Now this parameter is always 1 for the standard camera component.
 			const float FOVMultiplier = 1.f;
@@ -157,49 +164,51 @@ bool FDisplayClusterViewportConfiguration_ProjectionPolicy::UpdateCameraPolicy_B
 	return false;
 }
 
-bool FDisplayClusterViewportConfiguration_ProjectionPolicy::UpdateCameraPolicy_ICVFX(FDisplayClusterViewport& DstViewport, const FString& CameraComponentId)
+bool FDisplayClusterViewportConfiguration_ProjectionPolicy::UpdateCameraPolicyForICVFXCameraComponent(FDisplayClusterViewport& DstViewport, const FString& CameraComponentId)
 {
-	FDisplayClusterViewportManager*  ViewportManager = Configuration.GetViewportManagerImpl();
-	ADisplayClusterRootActor* ConfigurationRootActor = Configuration.GetRootActor(EDisplayClusterRootActorType::Configuration);
+	// If a regular viewport window references ICVFXCameraComponent, it should be configured using parameters from UDisplayClusterICVFXCameraComponent.
 	ADisplayClusterRootActor*         SceneRootActor = Configuration.GetRootActor(EDisplayClusterRootActorType::Scene);
-	if (ConfigurationRootActor && SceneRootActor && ViewportManager)
+	UDisplayClusterICVFXCameraComponent* SceneCameraComp = SceneRootActor ?
+		ProjectionPolicyHelpers::FindComponentByName<UDisplayClusterICVFXCameraComponent>(*SceneRootActor, CameraComponentId) : nullptr;
+	if (!SceneCameraComp)
 	{
-		UDisplayClusterICVFXCameraComponent*         SceneCameraComp = ProjectionPolicyHelpers::FindComponentByName<UDisplayClusterICVFXCameraComponent>(*SceneRootActor, CameraComponentId);
-		UDisplayClusterICVFXCameraComponent* ConfigurationCameraComp = ProjectionPolicyHelpers::FindComponentByName<UDisplayClusterICVFXCameraComponent>(*ConfigurationRootActor, CameraComponentId);
-		if (SceneCameraComp && ConfigurationCameraComp)
-		{
-			// If icvfx viewport already rendered, just copy to visible
-			if (FDisplayClusterViewport* ExistCameraViewport = FDisplayClusterViewportConfigurationHelpers_ICVFX::FindCameraViewport(Configuration, *SceneCameraComp))
-			{
-				// Re-use camera RTT, and support OCIO:
-				const EDisplayClusterViewportOverrideMode ViewportOverrideMode =
-					DstViewport.IsOpenColorIOEquals(*ExistCameraViewport)
-					? EDisplayClusterViewportOverrideMode::All
-					: EDisplayClusterViewportOverrideMode::InternalRTT;
-
-				// Gain direct access to internal settings of the viewport:
-				FDisplayClusterViewport_RenderSettings& InOutRenderSettings = DstViewport.GetRenderSettingsImpl();
-
-				InOutRenderSettings.SetViewportOverride(ExistCameraViewport->GetId(), ViewportOverrideMode);
-			}
-			else
-			{
-				// Request render:
-				// Save base settings from camera viewport
-				const FDisplayClusterViewport_RenderSettings           SavedRenderSettings = DstViewport.GetRenderSettings();
-				const FDisplayClusterViewport_RenderSettingsICVFX SavedRenderSettingsICVFX = DstViewport.GetRenderSettingsICVFX();
-
-				// Update render settings for icvfx camera:
-				FDisplayClusterViewportConfigurationHelpers_ICVFX::UpdateCameraViewportSettings(DstViewport, *SceneCameraComp, ConfigurationCameraComp->GetCameraSettingsICVFX());
-
-				// Restore some base settings:
-				DstViewport.GetRenderSettingsImpl() = SavedRenderSettings;
-				DstViewport.GetRenderSettingsICVFXImpl() = SavedRenderSettingsICVFX;
-			}
-
-			return true;
-		}
+		// This is not the projection policy of the ICVFX camera.
+		return false;
 	}
 
-	return false;
+	ADisplayClusterRootActor* ConfigurationRootActor = Configuration.GetRootActor(EDisplayClusterRootActorType::Configuration);
+	UDisplayClusterICVFXCameraComponent* ConfigurationCameraComp = ConfigurationRootActor
+		? ProjectionPolicyHelpers::FindComponentByName<UDisplayClusterICVFXCameraComponent>(*ConfigurationRootActor, CameraComponentId)
+		: nullptr;
+
+	if (!ConfigurationCameraComp)
+	{
+		ConfigurationCameraComp = SceneCameraComp;
+	}
+
+	// Note: Use parameters from FDisplayClusterConfigurationICVFX_CameraSettings:
+	// @TODO: Add additional parameters here. (see FDisplayClusterViewportConfigurationHelpers_ICVFX::UpdateCameraViewportSettings)
+
+	// 1. [-] OCIO: use viewport setings	
+	// 2. [-] Viewport Rect: use viewport settings	
+	// 3. Apply postprocess for ICVFX camera
+	SceneCameraComp->ApplyICVFXCameraPostProcessesToViewport(&DstViewport, EDisplayClusterViewportCameraPostProcessFlags::All);
+
+	// 4. [-] Post-render (Override, Blur, Mips): use viewport settings
+	// 5. [-] Custom frustum: None
+	// 6. [-] RenderTargetAdaptRatio: None
+	// 7. [-] BufferRatio (ScreenPercentage): use viewport settings
+	// 8. [-] Upscaler settings: Use viewport settings
+	// 9. [-] Tile rendering: use viewport settings
+
+	// FIN. Update camera viewport projection policy settings (Use settings from the UDisplayClusterICVFXCameraComponent->FDisplayClusterConfigurationICVFX_CameraSettings):
+	// * FOVMultiplier
+	// * FrustumRotation
+	// * FrustumOffset
+	// * OffCenterProjectionOffset
+	return FDisplayClusterViewportConfigurationHelpers_ICVFX::UpdateCameraProjectionSettingsICVFX(
+		*DstViewport.Configuration,
+		*SceneCameraComp,
+		ConfigurationCameraComp->GetCameraSettingsICVFX(),
+		DstViewport.GetProjectionPolicy());
 }

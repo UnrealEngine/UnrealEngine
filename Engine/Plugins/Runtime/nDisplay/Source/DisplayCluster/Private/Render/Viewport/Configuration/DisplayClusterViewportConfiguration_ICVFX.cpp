@@ -86,7 +86,7 @@ void FDisplayClusterViewportConfiguration_ICVFX::Update()
 	FDisplayClusterViewportManager* ViewportManager = Configuration.GetViewportManagerImpl();
 
 	// Disable ICVFX if cluster node rendering is not used
-	const FString& ClusterNodeId = RenderFrameSettings.ClusterNodeId;
+	const FString& ClusterNodeId = RenderFrameSettings.CurrentNode.Id;
 	if (!(ViewportManager && StageSettings && !ClusterNodeId.IsEmpty()))
 	{
 		// The nDisplay viewport should now always have the name of the cluster node.
@@ -104,10 +104,7 @@ void FDisplayClusterViewportConfiguration_ICVFX::Update()
 		// We need to be able to render inner views (ICVFX camera view) without any outers. Current pipeline has
 		// a bunch of optimizations that block inner rendering if no outers available. To avoid the limitation
 		// we force inner data initialization if no outers found.
-		static const bool bIsRenderingOffscreen = FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"));
-
-		// Cherry-pick ICVFX cameras initialization from IF-block above
-		if (bIsRenderingOffscreen)
+		if(Configuration.IsClusterNodeRenderingOffscreen())
 		{
 			GetAndUpdateStageCameras();
 		}
@@ -334,22 +331,18 @@ void FDisplayClusterViewportConfiguration_ICVFX::GetAndUpdateStageCameras(const 
 			}
 		}
 
-		const bool bIsRunningCluster = GDisplayCluster->GetOperationMode() == EDisplayClusterOperationMode::Cluster;
-		const FString ClusterNodeId  = GDisplayCluster->GetPrivateClusterMgr()->GetNodeId();
-
 		// Create camera resources and initialize target ICVFX viewports
 		for (FDisplayClusterViewportConfiguration_ICVFXCamera& CameraIt : StageCameras)
 		{
-			const FDisplayClusterConfigurationMediaICVFX& MediaSettings = CameraIt.GetCameraSettings().RenderSettings.Media;
-
-			const bool bCameraHasMedia = MediaSettings.bEnable && (
-				MediaSettings.HasAnyMediaInputAssigned(ClusterNodeId, MediaSettings.SplitType) ||
-				MediaSettings.HasAnyMediaOutputAssigned(ClusterNodeId, MediaSettings.SplitType));
-
-			if (InTargetViewports == nullptr || !CameraIt.TargetViewports.IsEmpty() || (bIsRunningCluster && bCameraHasMedia))
+			// Ignore cameras that are invisible and have no media assigned.
+			// ("Invisible" = not used on any target (outer) viewport.)
+			if (CameraIt.TargetViewports.IsEmpty() && !CameraIt.HasAnyMediaBindings())
 			{
-				CameraIt.Update();
+				continue;
 			}
+
+			// Update ICVFX camera viewports.
+			CameraIt.Update();
 		}
 	}
 }

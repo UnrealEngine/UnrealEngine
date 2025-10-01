@@ -40,7 +40,7 @@ public:
 	{
 		check(IsInRenderingThread());
 
-		return RenderFrameSettings.ClusterNodeId;
+		return RenderFrameSettings.CurrentNode.Id;
 	}
 	// ~~END IDisplayClusterViewportConfigurationProxy
 

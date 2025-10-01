@@ -56,7 +56,7 @@ class FDisplayClusterViewportConfigurationHelpers_RenderFrameSettings
 {
 public:
 	// Update RenderFrameSettings
-	static bool UpdateRenderFrameConfiguration(FDisplayClusterViewportManager* ViewportManager, EDisplayClusterRenderFrameMode InRenderMode, FDisplayClusterViewportConfiguration& InOutConfiguration);
+	static bool UpdateRenderFrameConfiguration(EDisplayClusterRenderFrameMode InRenderMode, const FString& InClusterNodeId, FDisplayClusterViewportConfiguration& InOutConfiguration);
 	static void PostUpdateRenderFrameConfiguration(FDisplayClusterViewportConfiguration& InOutConfiguration);
 
 private:
