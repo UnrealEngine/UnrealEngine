@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "CVarUtilities.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "IO/OnDemandError.h"
 #include "Misc/CoreDelegates.h"
@@ -23,6 +24,8 @@
 	#endif
 #endif
 
+#define UE_ENABLE_ONSCREEN_STATISTICS !UE_BUILD_SHIPPING
+
 struct FAnalyticsEventAttribute;
 class FIoStatus;
 enum class EIoErrorCode;
@@ -41,14 +44,14 @@ struct FOnDemandImmediateAnalyticHandler;
 #	define IAS_STATISTICS_IMPL(...) ;
 #else
 #	define IAS_STATISTICS_IMPL(...) { return __VA_ARGS__; }
-#endif
+#endif // IAS_WITH_STATISTICS
 
 ////////////////////////////////////////////////////////////////////////////////
 #if IAS_WITH_STATISTICS
 extern void OnDemandSetImmediateAnalyticHandler(FOnDemandImmediateAnalyticHandler&& EventHandler);
 #else
 inline void OnDemandSetImmediateAnalyticHandler(FOnDemandImmediateAnalyticHandler&& EventHandler) {}
-#endif
+#endif // IAS_WITH_STATISTICS
 
 ////////////////////////////////////////////////////////////////////////////////
 class FOnDemandIoBackendStats
@@ -119,13 +122,20 @@ private:
 	void UpdateCSVValues();
 	void PrintPeriodicLogging();
 
+	void ResetOnScreenStatistics();
 	void PrintOnScreenStatistics(FCoreDelegates::FSeverityMessageMap& OutMessages);
 
 	FDelegateHandle OnApplicationResumeHandle;
 	FDelegateHandle EndFrameDelegateHandle;
 	FDelegateHandle OnScreenDelegateHandle;
 
+#if UE_ENABLE_ONSCREEN_STATISTICS
+	FConsoleCommandPtr ResetStatisticsCommand;
+#endif // UE_ENABLE_ONSCREEN_STATISTICS
+
 	const FBackendStatus& BackendStatus;
+
+	bool bValuesValidForAnalytics = true;
 #endif //IAS_WITH_STATISTICS
 };
 
