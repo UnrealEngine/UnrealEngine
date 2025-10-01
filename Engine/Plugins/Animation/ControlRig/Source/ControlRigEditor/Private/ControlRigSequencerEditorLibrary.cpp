@@ -1235,6 +1235,7 @@ bool UControlRigSequencerEditorLibrary::BakeToControlRig(UWorld* World, ULevelSe
 	FMovieSceneSequenceTransform RootToLocalTransform;
 	IMovieScenePlayer* Player = nullptr;
 	ULevelSequencePlayer* LevelPlayer = nullptr;
+	UMovieScene* MovieSceneForSpawnableRestore = nullptr;
 	if (WeakSequencer.IsValid())
 	{
 		Player = WeakSequencer.Pin().Get();
@@ -1242,6 +1243,7 @@ bool UControlRigSequencerEditorLibrary::BakeToControlRig(UWorld* World, ULevelSe
 	else
 	{
 		Player = LevelPlayer = ULevelSequencePlayer::CreateLevelSequencePlayer(World, LevelSequence, Settings, OutActor);
+		MovieSceneForSpawnableRestore = MovieScene;
 	}
 	if (Player == nullptr)
 	{
@@ -1251,7 +1253,7 @@ bool UControlRigSequencerEditorLibrary::BakeToControlRig(UWorld* World, ULevelSe
 	bool bResult = false;
 	const FScopedTransaction Transaction(LOCTEXT("BakeToControlRig_Transaction", "Bake To Control Rig"));
 	{
-		FAllSpawnableRestoreState SpawnableRestoreState(Player->GetSharedPlaybackState().ToSharedPtr());
+		FAllSpawnableRestoreState SpawnableRestoreState(Player->GetSharedPlaybackState().ToSharedPtr(), MovieSceneForSpawnableRestore);
 
 		if (LevelPlayer && SpawnableRestoreState.bWasChanged)
 		{

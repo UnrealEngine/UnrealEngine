@@ -836,18 +836,21 @@ bool UMovieSceneSkeletalAnimationSection::GetRootMotionTransform(FAnimationPoseD
 	return true;
 }
 
+//this is actually multiply out on previous clips, let's refactor with new anim mixer
 void UMovieSceneSkeletalAnimationSection::MultiplyOutInverseOnNextClips(FVector PreviousMatchedLocationOffset, FRotator PreviousMatchedRotationOffset)
 {
 	UMovieSceneCommonAnimationTrack* Track = GetTypedOuter<UMovieSceneCommonAnimationTrack>();
 	if (Track)
 	{
+		
 		bool bMultiplyOutInverse = false;
 		//calculate the diff here....
 		FTransform Previous(PreviousMatchedRotationOffset.Quaternion(), PreviousMatchedLocationOffset);
 		FTransform Matched(MatchedRotationOffset.Quaternion(), MatchedLocationOffset);
 		FTransform Inverse = Previous.GetRelativeTransformReverse(Matched);
-		for (UMovieSceneSection* Section : Track->AnimationSections)
-		{
+		for(int32 Index = Track->AnimationSections.Num() - 1; Index >=0; -- Index)
+		{ 
+			UMovieSceneSection* Section  = Track->AnimationSections[Index];
 			if (bMultiplyOutInverse)
 			{
 				UMovieSceneSkeletalAnimationSection* AnimSection = Cast<UMovieSceneSkeletalAnimationSection>(Section);
