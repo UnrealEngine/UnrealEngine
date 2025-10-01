@@ -78,8 +78,11 @@ public class TextureShare : ModuleRules
 			PublicDefinitions.Add("TEXTURESHARE_VULKAN=0");
 		}
 
-		AddEngineThirdPartyPrivateStaticDependencies(Target, "DX11");
-		AddEngineThirdPartyPrivateStaticDependencies(Target, "DX12");
+		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
+		{
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "DX11");
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "DX12");
+		}
 
 		if (Target.bBuildEditor == true)
 		{

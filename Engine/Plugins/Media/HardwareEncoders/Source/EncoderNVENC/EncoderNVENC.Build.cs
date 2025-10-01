@@ -31,6 +31,9 @@ public class EncoderNVENC: ModuleRules
 		PrivateIncludePaths.Add(Path.Combine(EngineSourceDirectory, "Source/Runtime/AVEncoder/Private"));
 
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "Vulkan");
-		AddEngineThirdPartyPrivateStaticDependencies(Target, "DX11");
+		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
+		{
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "DX11");
+		}
 	}
 }
