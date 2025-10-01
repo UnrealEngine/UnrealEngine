@@ -50,7 +50,8 @@ public class ProceduralVegetationEditor : ModuleRules
 				"ToolWidgets",
 				"UnrealEd",
 				"DynamicWind",
-				"DynamicWindEditor"
+				"DynamicWindEditor",
+				"RHI"
 			}
 		);
 	}
