@@ -1668,11 +1668,21 @@ namespace JobDriver.Execution
 						cancellationSource.CancelAfter(TimeSpan.FromSeconds(30.0));
 						await ExecuteProcessAsync(fileName, arguments, null, filter, logger, cancellationSource.Token);
 					}
-					FileUtils.ForceDeleteFile(cleanupScript);
 				}
 				catch (OperationCanceledException)
 				{
 					filter.WriteLine("Cleanup script did not complete within allotted time. Aborting.");
+				}
+				finally
+				{
+					try
+					{
+						FileUtils.ForceDeleteFile(cleanupScript);
+					}
+					catch (Exception ex)
+					{
+						logger.LogWarning(KnownLogEvents.Horde_BuildHealth_Ignore, ex, "Failed to delete cleanup script {CleanupScript}", cleanupScript.FullName);
+					}
 				}
 			}
 		}
