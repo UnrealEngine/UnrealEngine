@@ -19,6 +19,21 @@ class IHttpRequest;
 /** Fired immediately prior to the HTTP request for an analytics event being processed by HTTP */
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPreAnalyticsEventProcessed, TSharedRef<IHttpRequest, ESPMode::ThreadSafe>& /*HttpRequest*/);
 
+struct FAnalyticEventQueuedInfo
+{
+	const EAnalyticsRecordEventMode Mode;
+	const FString& EventName;
+	const TArray<FAnalyticsEventAttribute>& Attributes;
+};
+
+/** 
+*	Fired on every analytic event being queued
+*   boolean value should only be left alone or set to false, which will cause the event to not be queued.
+*   FAnalyticEventQueuedInfo is only valid during the broadcast, you must copy any data from it that you need to keep
+*/
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnAnalyticsEventQueued, bool& /* bQueueEvent If this boolean is made false by any registered callback, this event will not be queued.  Do not set this value to true */, 
+	const FAnalyticEventQueuedInfo& /* All the details on the event that is being queued */)
+
 /** ET specific analytics provider instance. Exposes additional APIs to support Json-based events, default attributes, and allowing events to be disabled (generally via hotfixing). */
 class IAnalyticsProviderET : public IAnalyticsProvider
 {
@@ -151,6 +166,7 @@ public:
 	virtual void SetShouldRecordEventFunc(const ShouldRecordEventFunction& ShouldRecordEventFunc) = 0;
 	
 	virtual FOnPreAnalyticsEventProcessed& OnPreAnalyticsEventProcessed() = 0;
+	virtual FOnAnalyticsEventQueued& OnAnalyticsEventQueued() = 0;
 
 private:
 	/** Needed to support the old, unsafe GetDefaultAttributes() API. */
