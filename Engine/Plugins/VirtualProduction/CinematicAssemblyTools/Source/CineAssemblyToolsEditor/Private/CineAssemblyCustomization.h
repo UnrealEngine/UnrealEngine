@@ -4,6 +4,7 @@
 
 #include "IDetailCustomization.h"
 
+#include "LeadingZeroNumericTypeInterface.h"
 #include "Styling/SlateTypes.h"
 #include "UObject/TemplateString.h"
 
@@ -77,4 +78,7 @@ private:
 
 	/** The last time the naming tokens were updated */
 	FDateTime LastTokenUpdateTime;
+
+	/** Type interface for a numeric entry box that supports leading zeroes */
+	TSharedPtr<FLeadingZeroNumericTypeInterface> LeadingZeroTypeInterface;
 };
