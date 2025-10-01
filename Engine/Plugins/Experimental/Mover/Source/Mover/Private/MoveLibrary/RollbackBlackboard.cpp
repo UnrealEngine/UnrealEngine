@@ -146,3 +146,24 @@ void URollbackBlackboard::EndRollback()
 	check (bIsRollbackInProgress && (InRollbackThreadId == FPlatformTLS::GetCurrentThreadId()));
 	bIsRollbackInProgress = false;
 }
+
+
+void URollbackBlackboard_InternalWrapper::BeginSimulationFrame(const FMoverTimeStep& PendingTimeStep)
+{
+	Blackboard->BeginSimulationFrame(PendingTimeStep);
+}
+
+void URollbackBlackboard_InternalWrapper::EndSimulationFrame()
+{
+	Blackboard->EndSimulationFrame();
+}
+
+void URollbackBlackboard_InternalWrapper::BeginRollback(const FMoverTimeStep& NewBaseTimeStep)
+{
+	Blackboard->BeginRollback(NewBaseTimeStep);
+}
+
+void URollbackBlackboard_InternalWrapper::EndRollback()
+{
+	Blackboard->EndRollback();
+}

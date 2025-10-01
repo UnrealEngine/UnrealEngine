@@ -456,26 +456,11 @@ public:
 		return Blackboard->TryGetRef_Internal<EntryT>(ObjName);
 	}
 
+	UE_API void BeginSimulationFrame(const FMoverTimeStep& PendingTimeStep);
+	UE_API void EndSimulationFrame();
 
-	UE_API void BeginSimulationFrame(const FMoverTimeStep& PendingTimeStep)
-	{
-		Blackboard->BeginSimulationFrame(PendingTimeStep);
-	}
-
-	UE_API void EndSimulationFrame()
-	{
-		Blackboard->EndSimulationFrame();
-	}
-
-	UE_API void BeginRollback(const FMoverTimeStep& NewBaseTimeStep)
-	{
-		Blackboard->BeginRollback(NewBaseTimeStep);
-	}
-
-	UE_API void EndRollback()
-	{
-		Blackboard->EndRollback();
-	}
+	UE_API void BeginRollback(const FMoverTimeStep& NewBaseTimeStep);
+	UE_API void EndRollback();
 
 private: 
 	UPROPERTY()
