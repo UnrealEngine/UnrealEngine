@@ -1285,12 +1285,15 @@ void FProjectedShadowInfo::RenderProjection(
 #endif
 
 	// Interpret null render targets as skipping the render pass; this is currently used by mobile.
-	const ERDGPassFlags PassFlags = CommonPassParameters.RenderTargets[0].GetTexture() == nullptr ? ERDGPassFlags::SkipRenderPass : ERDGPassFlags::None;
+	FRDGTextureRef OutputTexture0 = CommonPassParameters.RenderTargets[0].GetTexture();
+	const ERDGPassFlags PassFlags = OutputTexture0 == nullptr ? ERDGPassFlags::SkipRenderPass : ERDGPassFlags::None;
 
 	auto* PassParameters = GraphBuilder.AllocParameters<FShadowProjectionPassParameters>();
 	*PassParameters = CommonPassParameters;
 	PassParameters->View = View->GetShaderParameters();
 	PassParameters->RenderTargets.MultiViewCount = (View->bIsMobileMultiViewEnabled) ? 2 : (View->Aspects.IsMobileMultiViewEnabled() ? 1 : 0);
+	// LoadAction from CommonPassParameters have to be adjusted depending on whether this is a first write to a target
+	PassParameters->RenderTargets[0].SetLoadAction(GetLoadActionIfProduced(OutputTexture0, ERenderTargetLoadAction::EClear));
 
 	if (RenderTargets.DepthTarget)
 	{
@@ -1556,11 +1559,14 @@ void FProjectedShadowInfo::RenderOnePassPointLightProjection(
 	const bool bCameraInsideLightGeometry = ((FVector)View.ViewMatrices.GetViewOrigin() - LightBounds.Center).SizeSquared() < FMath::Square(LightBounds.W * 1.05f + View.NearClippingDistance * 2.0f);
 
 	// Interpret null render targets as skipping the render pass; this is currently used by mobile.
-	const ERDGPassFlags PassFlags = CommonPassParameters.RenderTargets[0].GetTexture() == nullptr ? ERDGPassFlags::SkipRenderPass : ERDGPassFlags::None;
+	FRDGTextureRef OutputTexture0 = CommonPassParameters.RenderTargets[0].GetTexture();
+	const ERDGPassFlags PassFlags = OutputTexture0 == nullptr ? ERDGPassFlags::SkipRenderPass : ERDGPassFlags::None;
 
 	auto* PassParameters = GraphBuilder.AllocParameters<FShadowProjectionPassParameters>();
 	*PassParameters = CommonPassParameters;
 	PassParameters->View = View.GetShaderParameters();
+	// LoadAction from CommonPassParameters have to be adjusted depending on whether this is a first write to a target
+	PassParameters->RenderTargets[0].SetLoadAction(GetLoadActionIfProduced(OutputTexture0, ERenderTargetLoadAction::EClear));
 
 	if (RenderTargets.DepthTarget)
 	{
@@ -2120,7 +2126,7 @@ void FSceneRenderer::RenderShadowProjections(
 		{
 			DepthStencilTexture = SceneTextures.Depth.Target;
 		}
-		CommonPassParameters.RenderTargets[0] = FRenderTargetBinding(OutputTexture, ERenderTargetLoadAction::ELoad);
+		CommonPassParameters.RenderTargets[0] = FRenderTargetBinding(OutputTexture, GetLoadActionIfProduced(OutputTexture, ERenderTargetLoadAction::EClear));
 		CommonPassParameters.RenderTargets.DepthStencil =
 			bSubPixelShadow ?
 			FDepthStencilBinding(View.HairStrandsViewData.VisibilityData.HairOnlyDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, ExclusiveDepthStencil) :
@@ -2492,13 +2498,6 @@ FRDGTextureRef FMobileSceneRenderer::RenderMobileShadowProjections(FRDGBuilder& 
 	FRDGTextureDesc TargetDesc = FRDGTextureDesc::CreateRenderTargetTextureDesc(Extent, PF_B8G8R8A8, FClearValueBinding::White, TexCreate_RenderTargetable | TexCreate_ShaderResource, bIsMobileMultiView);
 	FRDGTextureRef ScreenShadowMaskTexture = GraphBuilder.CreateTexture(TargetDesc, TEXT("ScreenSpaceShadowMaskTextureMobile"));
 	
-	FRDGTextureClearInfo TextureClearInfo;
-	if (GRHISupportsBindingTexArrayPerSlice)
-	{
-		TextureClearInfo.NumSlices = ScreenShadowMaskTexture->Desc.ArraySize;
-	}
-	AddClearRenderTargetPass(GraphBuilder, ScreenShadowMaskTexture, TextureClearInfo);
-
 	const FMinimalSceneTextures& SceneTextures = GetActiveSceneTextures();
 	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
 	{
