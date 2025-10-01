@@ -25,7 +25,6 @@ using HordeServer.Telemetry.Metrics;
 using HordeServer.Tests;
 using HordeServer.Tests.Issues;
 using Microsoft.Extensions.DependencyInjection;
-using Moq;
 
 namespace HordeServer.Analytics.Integration.Tests.Telemetry
 {
@@ -273,7 +272,6 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 			BuildConfig buildConfig = new BuildConfig();
 			buildConfig.Projects.Add(projectConfig);
 
-
 			GlobalConfig globalConfig = new GlobalConfig();
 			globalConfig.Plugins.AddBuildConfig(buildConfig);
 			globalConfig.Plugins.AddAnalyticsTestConfig(analyticsConfig);
@@ -296,7 +294,7 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 			return label;
 		}
 
-		private static Task<IGraph> UpdateGraph(IGraphCollection graphCollection, IGraph rootGraph, ITemplate template)
+		private static Task<IGraph> UpdateGraph(IGraphCollection graphCollection, IGraph rootGraph, ITemplate _)
 		{
 			// Nodes
 
@@ -386,7 +384,6 @@ namespace HordeServer.Analytics.Integration.Tests.Telemetry
 			JobSummaryTelemetry? actualJobSummaryTelemetry = actualStateJobSummaryPayload.MapToObject<JobSummaryTelemetry>();
 			Assert.IsNotNull(actualJobSummaryTelemetry);
 		}
-
 
 		[TestMethod]
 		public async Task TestJobLabelSummaryEmissionAsync()
