@@ -10,6 +10,7 @@
 #include "Dataflow/DataflowGraphSchemaAction.h"
 #include "Dataflow/DataflowNodeFactory.h"
 #include "Dataflow/DataflowAssetEditUtils.h"
+#include "Editor/AssetReferenceFilter.h"
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraph.h"
 #include "Framework/Commands/GenericCommands.h"
@@ -559,12 +560,15 @@ UE::Dataflow::FPin::EDirection UDataflowSchema::GetDirectionFromPinDirection(EEd
 	}
 }
 
-void UDataflowSchema::GetAssetsGraphHoverMessage(const TArray<FAssetData>&Assets, const UEdGraph * HoverGraph, FString & OutTooltipText, bool& OutOkIcon) const
+void UDataflowSchema::GetAssetsGraphHoverMessage(const TArray<FAssetData>&Assets, const UEdGraph * HoverGraph, FString& OutTooltipText, bool& OutOkIcon) const
 {
 	using FDataflowNodeFactory = UE::Dataflow::FNodeFactory;
 
+	const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = UE::Dataflow::FEditAssetUtils::MakeAssetReferenceFilter(HoverGraph);
+
+	OutTooltipText.Reset();
 	OutOkIcon = false;
-	OutTooltipText = FString(TEXT("No supported node found"));
+	
 	for (const FAssetData& AssetData : Assets)
 	{
 		if (UObject* AssetObject = AssetData.GetAsset())
@@ -572,17 +576,37 @@ void UDataflowSchema::GetAssetsGraphHoverMessage(const TArray<FAssetData>&Assets
 			const FName GetterNodeType = FDataflowNodeFactory::GetInstance()->GetGetterNodeFromAssetClass(*AssetObject->GetClass());
 			if (!GetterNodeType.IsNone())
 			{
+				if (AssetReferenceFilter)
+				{
+					FText FailureReason;
+					if (!AssetReferenceFilter->PassesFilter(AssetData, &FailureReason))
+					{
+						if (OutTooltipText.IsEmpty())
+						{
+							OutTooltipText = FailureReason.ToString();
+						}
+						continue;
+					}
+				}
+
+				OutTooltipText = LOCTEXT("DataflowSchema_DropAssetOnGraphSupported", "Place as a getter node here.").ToString();
 				OutOkIcon = true;
-				OutTooltipText = FString(TEXT("Place as a getter node here."));
-				break; // at least one is require to be a positive drop
+				return; // at least one is require to be a positive drop
 			}
 		}
 	}
+
+	if (OutTooltipText.IsEmpty())
+	{
+		OutTooltipText = LOCTEXT("DataflowSchema_NoDropAssetOnGraphSupported", "No supported node found").ToString();
+	}
 }
+
 void UDataflowSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraph* Graph) const
 {
 	using FDataflowNodeFactory = UE::Dataflow::FNodeFactory;
 
+	const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = UE::Dataflow::FEditAssetUtils::MakeAssetReferenceFilter(Graph);
 	const FVector2f NodeOffset{ 0.0f,100.0f };
 	FVector2f NodePosition = GraphPosition;
 
@@ -593,6 +617,11 @@ void UDataflowSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, con
 			const FName GetterNodeType = FDataflowNodeFactory::GetInstance()->GetGetterNodeFromAssetClass(*AssetObject->GetClass());
 			if (!GetterNodeType.IsNone())
 			{
+				if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(AssetData))
+				{
+					continue;
+				}
+
 				if (UDataflowEdNode* DataflowEdNode = UE::Dataflow::FEditAssetUtils::AddNewNode(Graph, FDeprecateSlateVector2D(NodePosition), AssetObject->GetFName(), GetterNodeType, nullptr))
 				{
 					NodePosition += NodeOffset;
@@ -608,10 +637,12 @@ void UDataflowSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, con
 
 void UDataflowSchema::GetAssetsNodeHoverMessage(const TArray<struct FAssetData>& Assets, const UEdGraphNode* HoverNode, FString& OutTooltipText, bool& OutOkIcon) const
 {
+	OutTooltipText.Reset();
 	OutOkIcon = false;
-	OutTooltipText = FString(TEXT("Asset type unsupported by this node"));
+
 	if (TSharedPtr<const FDataflowNode> DataflowNode = UDataflowEdNode::GetDataflowNodeFromEdNode(HoverNode))
 	{
+		const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = UE::Dataflow::FEditAssetUtils::MakeAssetReferenceFilter(HoverNode->GetGraph());
 		bool bNeedInvalidation = false;
 		for (const FAssetData& AssetData : Assets)
 		{
@@ -619,12 +650,30 @@ void UDataflowSchema::GetAssetsNodeHoverMessage(const TArray<struct FAssetData>&
 			{
 				if (DataflowNode->SupportsAssetProperty(AssetObject))
 				{
+					if (AssetReferenceFilter)
+					{
+						FText FailureReason;
+						if (!AssetReferenceFilter->PassesFilter(AssetData, &FailureReason))
+						{
+							if (OutTooltipText.IsEmpty())
+							{
+								OutTooltipText = FailureReason.ToString();
+							}
+							continue;
+						}
+					}
+
+					OutTooltipText = LOCTEXT("DataflowSchema_DropAssetOnNodeSupported", "Set asset property on this node.").ToString();
 					OutOkIcon = true;
-					OutTooltipText = FString(TEXT("Set asset property on this node."));
-					break; // at least one is require to be a positive drop
+					return; // at least one is require to be a positive drop
 				}
 			}
 		}
+	}
+
+	if (OutTooltipText.IsEmpty())
+	{
+		OutTooltipText = LOCTEXT("DataflowSchema_NoDropAssetOnNodeSupported", "Asset type unsupported by this node").ToString();
 	}
 }
 
@@ -632,6 +681,7 @@ void UDataflowSchema::DroppedAssetsOnNode(const TArray<struct FAssetData>& Asset
 {
 	if (TSharedPtr<FDataflowNode> DataflowNode = UDataflowEdNode::GetDataflowNodeFromEdNode(Node))
 	{
+		const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = UE::Dataflow::FEditAssetUtils::MakeAssetReferenceFilter(Node->GetGraph());
 		bool bNeedInvalidation = false;
 		for (const FAssetData& AssetData : Assets)
 		{
@@ -639,8 +689,14 @@ void UDataflowSchema::DroppedAssetsOnNode(const TArray<struct FAssetData>& Asset
 			{
 				if (DataflowNode->SupportsAssetProperty(AssetObject))
 				{
+					if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(AssetData))
+					{
+						continue;
+					}
+
 					DataflowNode->SetAssetProperty(AssetObject);
 					bNeedInvalidation = true;
+					break;
 				}
 			}
 		}

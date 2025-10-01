@@ -10,6 +10,7 @@
 
 #include "EdGraphSchema_Niagara.generated.h"
 
+class IAssetReferenceFilter;
 class UEdGraph;
 struct FNiagaraVariable;
 struct FNiagaraVariableInfo;
@@ -201,6 +202,8 @@ private:
 	NIAGARAEDITOR_API void GenerateDataInterfacePinMenu(UToolMenu* ToolMenu, const FName SectionName, const UEdGraphPin* GraphPin, FNiagaraTypeDefinition TypeDef) const;
 
 	static NIAGARAEDITOR_API bool CheckCircularConnection(TSet<const UEdGraphNode*>& VisitedNodes, const UEdGraphNode* InNode, const UEdGraphNode* InTestNode);
+
+	static TSharedPtr<IAssetReferenceFilter> MakeAssetReferenceFilter(const UEdGraph* Graph);
 };
 
 class FNiagaraConnectionDrawingPolicy : public FConnectionDrawingPolicy

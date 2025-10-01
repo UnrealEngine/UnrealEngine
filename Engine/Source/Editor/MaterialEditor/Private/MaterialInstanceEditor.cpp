@@ -46,6 +46,7 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "CanvasTypes.h"
 #include "UnrealEdGlobals.h"
+#include "Editor/EditorEngine.h"
 #include "Editor/UnrealEdEngine.h"
 #include "AdvancedPreviewSceneModule.h"
 #include "ContentBrowserModule.h"
@@ -958,6 +959,18 @@ void FMaterialInstanceEditor::ExtendToolbar()
 
 	IMaterialEditorModule* MaterialEditorModule = &FModuleManager::LoadModuleChecked<IMaterialEditorModule>( "MaterialEditor" );
 	AddToolbarExtender(MaterialEditorModule->GetToolBarExtensibilityManager()->GetAllExtenders(GetToolkitCommands(), GetEditingObjects()));
+}
+
+TSharedPtr<IAssetReferenceFilter> FMaterialInstanceEditor::MakeAssetReferenceFilter() const
+{
+	if (GEditor)
+	{
+		FAssetReferenceFilterContext AssetReferenceFilterContext;
+		AssetReferenceFilterContext.AddReferencingAssets(GetEditingObjects());
+		return GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext);
+	}
+
+	return {};
 }
 
 void FMaterialInstanceEditor::GenerateInheritanceMenu(UToolMenu* Menu)

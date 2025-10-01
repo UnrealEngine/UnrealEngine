@@ -79,6 +79,7 @@ public:
 
 	virtual FText									GetOriginalObjectName() const override;
 
+	virtual TSharedPtr<IAssetReferenceFilter>		MakeAssetReferenceFilter() const override;
 
 	// ~Begin FAssetEditorToolkit interface
 	virtual void									OnClose() override;

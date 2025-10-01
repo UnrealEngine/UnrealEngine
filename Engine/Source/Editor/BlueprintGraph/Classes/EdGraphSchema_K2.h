@@ -39,6 +39,7 @@ class AActor;
 class FKismetCompilerContext;
 class FMenuBuilder;
 class FProperty;
+class IAssetReferenceFilter;
 class UBlueprint;
 class UClass;
 class UEnum;
@@ -594,7 +595,6 @@ public:
 	UE_API virtual void DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraph* Graph) const override;
 	UE_API virtual void DroppedAssetsOnNode(const TArray<FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraphNode* Node) const override;
 	UE_API virtual void DroppedAssetsOnPin(const TArray<FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraphPin* Pin) const override;
-	UE_API virtual void GetAssetsNodeHoverMessage(const TArray<FAssetData>& Assets, const UEdGraphNode* HoverNode, FString& OutTooltipText, bool& OutOkIcon) const override;
 	UE_API virtual void GetAssetsPinHoverMessage(const TArray<FAssetData>& Assets, const UEdGraphPin* HoverPin, FString& OutTooltipText, bool& OutOkIcon) const override;
 	UE_API virtual void GetAssetsGraphHoverMessage(const TArray<FAssetData>& Assets, const UEdGraph* HoverGraph, FString& OutTooltipText, bool& OutOkIcon) const override;
 	UE_API virtual bool CanDuplicateGraph(UEdGraph* InSourceGraph) const override;
@@ -1284,6 +1284,8 @@ public:
 	/** Function called when the owning module is shut down */ 
 	static UE_API void Shutdown();
 private:
+
+	static TSharedPtr<IAssetReferenceFilter> MakeAssetReferenceFilter(const UBlueprint* Blueprint);
 
 	/**
 	 * Returns true if the specified function has any out parameters

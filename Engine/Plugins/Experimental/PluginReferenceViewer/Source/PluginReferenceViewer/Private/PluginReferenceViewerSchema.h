@@ -7,9 +7,10 @@
 #include "EdGraph/EdGraphSchema.h"
 #include "PluginReferenceViewerSchema.generated.h"
 
-class UToolMenu;
 class FSlateRect;
+class IPlugin;
 class UEdGraph;
+class UToolMenu;
 
 UCLASS(MinimalAPI)
 class UPluginReferenceViewerSchema : public UEdGraphSchema
@@ -29,4 +30,7 @@ public:
 	virtual void DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraph* Graph) const override;
 	virtual void GetAssetsGraphHoverMessage(const TArray<FAssetData>& Assets, const UEdGraph* HoverGraph, FString& OutTooltipText, bool& OutOkIcon) const override;
 	// End of UEdGraphSchema interface
+
+private:
+	static TSharedPtr<IPlugin> GetDroppedPlugin(const TArray<FAssetData>& Assets);
 };

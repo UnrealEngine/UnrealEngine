@@ -147,7 +147,7 @@ bool USoundSubmixGraphSchema::ConnectionCausesLoop(const UEdGraphPin* InputPin, 
 void USoundSubmixGraphSchema::GetAssetsGraphHoverMessage(const TArray<FAssetData>& Assets, const UEdGraph* HoverGraph, FString& OutTooltipText, bool& OutOkIcon) const
 {
 	OutOkIcon = true;
-	OutTooltipText = TEXT("Add Submix to Graph.");
+	OutTooltipText = LOCTEXT("DropSoundSubmix", "Add Submix to Graph.").ToString();
 
 	if (HoverGraph)
 	{
@@ -165,7 +165,7 @@ void USoundSubmixGraphSchema::GetAssetsGraphHoverMessage(const TArray<FAssetData
 				if (Assets.ContainsByPredicate(MatchesSubmix))
 				{
 					OutOkIcon = false;
-					OutTooltipText = TEXT("Selected asset or assets already in graph.");
+					OutTooltipText = LOCTEXT("SoundSubmixInGraph", "Selected asset or assets already in graph.").ToString();
 					break;
 				}
 			}
@@ -177,7 +177,7 @@ void USoundSubmixGraphSchema::GetAssetsGraphHoverMessage(const TArray<FAssetData
 		if (!Data.IsInstanceOf(USoundSubmixBase::StaticClass()))
 		{
 			OutOkIcon = false;
-			OutTooltipText = TEXT("Asset(s) must all be Submixes.");
+			OutTooltipText = LOCTEXT("NotASoundSubmix", "Asset(s) must all be Submixes.").ToString();
 			break;
 		}
 	}

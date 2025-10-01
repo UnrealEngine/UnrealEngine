@@ -45,6 +45,7 @@
 #include "GraphEditorActions.h"
 #include "GraphEditorSettings.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Editor/AssetReferenceFilter.h"
 #include "IAssetTools.h"
 #include "MaterialEditorActions.h"
 #include "MaterialGraphNode_Knot.h"
@@ -806,10 +807,16 @@ void UMaterialGraphSchema::DroppedAssetsOnGraph(const TArray<struct FAssetData>&
 
 	FVector2f ExpressionPosition = GraphPosition;
 
-	for (int32 AssetIdx = 0; AssetIdx < Assets.Num(); ++AssetIdx)
+	TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = FMaterialEditorUtilities::MakeMaterialAssetReferenceFilter(Graph);
+	for (const FAssetData& AssetData : Assets)
 	{
+		if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(AssetData))
+		{
+			continue;
+		}
+
 		bool bAddedNode = false;
-		UObject* Asset = Assets[AssetIdx].GetAsset();
+		UObject* Asset = AssetData.GetAsset();
 		UClass* MaterialExpressionClass = Cast<UClass>(Asset);
 		UMaterialFunctionInterface* Func = Cast<UMaterialFunctionInterface>(Asset);
 		UTexture* Tex = Cast<UTexture>(Asset);
@@ -1178,37 +1185,40 @@ bool UMaterialGraphSchema::SafeDeleteNodeFromGraph(UEdGraph* Graph, UEdGraphNode
 
 void UMaterialGraphSchema::GetAssetsGraphHoverMessage(const TArray<FAssetData>& Assets, const UEdGraph* HoverGraph, FString& OutTooltipText, bool& OutOkIcon) const
 {
+	OutTooltipText.Reset();
 	OutOkIcon = false;
 
-	for (int32 AssetIdx = 0; AssetIdx < Assets.Num(); ++AssetIdx)
+	TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = FMaterialEditorUtilities::MakeMaterialAssetReferenceFilter(HoverGraph);
+	for (const FAssetData& AssetData : Assets)
 	{
-		UObject* Asset = Assets[AssetIdx].GetAsset();
+		UObject* Asset = AssetData.GetAsset();
 		UClass* MaterialExpressionClass = Cast<UClass>(Asset);
 		UMaterialFunctionInterface* Func = Cast<UMaterialFunctionInterface>(Asset);
 		UTexture* Tex = Cast<UTexture>(Asset);
 		USparseVolumeTexture* SparseVolumeTexture = Cast<USparseVolumeTexture>(Asset);
 		UMaterialParameterCollection* ParameterCollection = Cast<UMaterialParameterCollection>(Asset);
 
-		if (MaterialExpressionClass && MaterialExpressionClass->IsChildOf(UMaterialExpression::StaticClass()))
+		if ((MaterialExpressionClass != nullptr && MaterialExpressionClass->IsChildOf(UMaterialExpression::StaticClass())) ||
+			Func != nullptr ||
+			Tex != nullptr ||
+			SparseVolumeTexture != nullptr ||
+			ParameterCollection != nullptr)
 		{
-			OutOkIcon = true;
+			FText FailureReason;
+			if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(AssetData, &FailureReason))
+			{
+				OutTooltipText = FailureReason.ToString();
+			}
+			else
+			{
+				OutOkIcon = true;
+			}
 		}
-		else if (Func)
-		{
-			OutOkIcon = true;
-		}
-		else if (Tex)
-		{
-			OutOkIcon = true;
-		}
-		else if (SparseVolumeTexture)
-		{
-			OutOkIcon = true;
-		}
-		else if (ParameterCollection)
-		{
-			OutOkIcon = true;
-		}
+	}
+
+	if (OutOkIcon)
+	{
+		OutTooltipText.Reset();
 	}
 }
 

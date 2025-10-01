@@ -24,6 +24,8 @@ public:
 
 	NIAGARAEDITOR_API void Initialize(FVersionedNiagaraScript& InScript, const FVersionedNiagaraScript& InSourceScript);
 
+	TSharedPtr<IAssetReferenceFilter> MakeAssetReferenceFilter() const override;
+
 	//~ Begin INiagaraParameterDefinitionsSubscriberViewModel Interface
 protected:
 	NIAGARAEDITOR_API virtual INiagaraParameterDefinitionsSubscriber* GetParameterDefinitionsSubscriber() override;

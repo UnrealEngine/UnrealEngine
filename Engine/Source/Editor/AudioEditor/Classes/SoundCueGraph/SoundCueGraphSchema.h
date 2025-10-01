@@ -18,6 +18,7 @@
 #define UE_API AUDIOEDITOR_API
 
 class FString;
+class IAssetReferenceFilter;
 class UClass;
 class UEdGraph;
 class UEdGraphNode;
@@ -157,6 +158,8 @@ private:
 	void GetAllSoundNodeActions(FGraphActionMenuBuilder& ActionMenuBuilder, bool bShowSelectedActions) const;
 	/** Adds action for creating a comment */
 	void GetCommentAction(FGraphActionMenuBuilder& ActionMenuBuilder, const UEdGraph* CurrentGraph = NULL) const;
+
+	static TSharedPtr<IAssetReferenceFilter> MakeAssetReferenceFilter(const UEdGraph* Graph);
 	
 	/** Soundnodes that can be selected in this graph */
 	TArray<TSubclassOf<USoundNode>> AllowedSoundNodes;

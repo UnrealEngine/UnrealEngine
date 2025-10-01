@@ -10,6 +10,9 @@
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ToolMenus.h"
 #include "EdGraph/EdGraph.h"
+#include "Editor.h"
+#include "Editor/AssetReferenceFilter.h"
+#include "Editor/EditorEngine.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Settings/EditorStyleSettings.h"
 #include "EdGraphNode_Comment.h"
@@ -474,17 +477,21 @@ void UAnimationStateMachineSchema::GetGraphDisplayInformation(const UEdGraph& Gr
 void UAnimationStateMachineSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraph* Graph) const
 {
 	UAnimationAsset* Asset = FAssetData::GetFirstAsset<UAnimationAsset>(Assets);
-	if(Asset != NULL && GetNodeClassForAsset(Asset->GetClass()))
+	if(Asset != nullptr && GetNodeClassForAsset(Asset->GetClass()))
 	{
-		// Spawn new state
-		UAnimStateNode* NewStateNode = FEdGraphSchemaAction_NewStateNode::SpawnNodeFromTemplate<UAnimStateNode>(Graph, NewObject<UAnimStateNode>(), GraphPosition);
+		const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(Graph);
+		if (!AssetReferenceFilter.IsValid() || AssetReferenceFilter->PassesFilter(FAssetData(Asset)))
+		{
+			// Spawn new state
+			UAnimStateNode* NewStateNode = FEdGraphSchemaAction_NewStateNode::SpawnNodeFromTemplate<UAnimStateNode>(Graph, NewObject<UAnimStateNode>(), GraphPosition);
 
-		// Try to name the state close to the asset
-		FEdGraphUtilities::RenameGraphToNameOrCloseToName(NewStateNode->BoundGraph, Asset->GetName());
+			// Try to name the state close to the asset
+			FEdGraphUtilities::RenameGraphToNameOrCloseToName(NewStateNode->BoundGraph, Asset->GetName());
 
-		// Change the current graph context to the inner graph, so that the rest of the drag drop happens inside it
-		FVector2f NewGraphPosition = FVector2f(-300.0f, 0.0f);
-		UAnimationGraphSchema::SpawnNodeFromAsset(Asset, NewGraphPosition, NewStateNode->BoundGraph, NewStateNode->GetPoseSinkPinInsideState());
+			// Change the current graph context to the inner graph, so that the rest of the drag drop happens inside it
+			FVector2f NewGraphPosition = FVector2f(-300.0f, 0.0f);
+			UAnimationGraphSchema::SpawnNodeFromAsset(Asset, NewGraphPosition, NewStateNode->BoundGraph, NewStateNode->GetPoseSinkPinInsideState());
+		}
 	}
 }
 
@@ -492,68 +499,101 @@ void UAnimationStateMachineSchema::DroppedAssetsOnNode(const TArray<FAssetData>&
 {
 	UAnimationAsset* Asset = FAssetData::GetFirstAsset<UAnimationAsset>(Assets);
 	UAnimStateNode* StateNodeUnderCursor = Cast<UAnimStateNode>(Node);
-	if(Asset != NULL && StateNodeUnderCursor != NULL)
+	if(Asset != nullptr && StateNodeUnderCursor != nullptr)
 	{
-		// Dropped onto a state machine state; try some user friendly resposnes
-		if (UEdGraphPin* PosePin = StateNodeUnderCursor->GetPoseSinkPinInsideState())
+		const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(StateNodeUnderCursor->GetGraph());
+		if (!AssetReferenceFilter.IsValid() || AssetReferenceFilter->PassesFilter(FAssetData(Asset)))
 		{
-			if (PosePin->LinkedTo.Num() > 0)
+			// Dropped onto a state machine state; try some user friendly resposnes
+			if (UEdGraphPin* PosePin = StateNodeUnderCursor->GetPoseSinkPinInsideState())
 			{
-				//@TODO: A2REMOVAL: This doesn't do anything
-				/*
-				// Try dropping in onto the node attached to the sink inside the state
-				check(PosePin->LinkedTo[0] != NULL);
-				UA2Node* A2Node = Cast<UA2Node>(PosePin->LinkedTo[0]->GetOwningNode());
-				if(A2Node != NULL)
+				if (PosePin->LinkedTo.Num() > 0)
 				{
-					UAnimationGraphSchema::UpdateNodeWithAsset(A2Node, Asset);
+					//@TODO: A2REMOVAL: This doesn't do anything
+					/*
+					// Try dropping in onto the node attached to the sink inside the state
+					check(PosePin->LinkedTo[0] != NULL);
+					UA2Node* A2Node = Cast<UA2Node>(PosePin->LinkedTo[0]->GetOwningNode());
+					if(A2Node != NULL)
+					{
+						UAnimationGraphSchema::UpdateNodeWithAsset(A2Node, Asset);
+					}
+					*/
 				}
-				*/
-			}
-			else
-			{
-				// Try dropping onto the pose pin, since nothing is currently connected
-				const FVector2f NewGraphPosition(-300.0f, 0.0f);
-				UAnimationGraphSchema::SpawnNodeFromAsset(Asset, NewGraphPosition, StateNodeUnderCursor->BoundGraph, PosePin);
+				else
+				{
+					// Try dropping onto the pose pin, since nothing is currently connected
+					const FVector2f NewGraphPosition(-300.0f, 0.0f);
+					UAnimationGraphSchema::SpawnNodeFromAsset(Asset, NewGraphPosition, StateNodeUnderCursor->BoundGraph, PosePin);
+				}
 			}
 		}
 	}
 }
 
-void UAnimationStateMachineSchema::DroppedAssetsOnPin(const TArray<FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraphPin* Pin) const
+void UAnimationStateMachineSchema::GetAssetsGraphHoverMessage(const TArray<FAssetData>& Assets, const UEdGraph* HoverGraph, FString& OutTooltipText, bool& OutOkIcon) const
 {
-	// unused for state machines?
+	UAnimationAsset* Asset = FAssetData::GetFirstAsset<UAnimationAsset>(Assets);
+	if ((Asset == nullptr) || (HoverGraph == nullptr))
+	{
+		OutTooltipText.Reset();
+		OutOkIcon = false;
+		return;
+	}
+
+	if (GetNodeClassForAsset(Asset->GetClass()) != nullptr)
+	{
+		const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(HoverGraph);
+		FText FailureReason;
+		if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(FAssetData(Asset), &FailureReason))
+		{
+			OutOkIcon = false;
+			OutTooltipText = FailureReason.ToString();
+		}
+		else
+		{
+			OutOkIcon = true;
+			OutTooltipText.Reset();
+		}
+	}
+	else
+	{
+		OutTooltipText.Reset();
+		OutOkIcon = false;
+	}
 }
 
 void UAnimationStateMachineSchema::GetAssetsNodeHoverMessage(const TArray<FAssetData>& Assets, const UEdGraphNode* HoverNode, FString& OutTooltipText, bool& OutOkIcon) const 
 { 
 	UAnimationAsset* Asset = FAssetData::GetFirstAsset<UAnimationAsset>(Assets);
-	if ((Asset == NULL) || (HoverNode == NULL))
+	if ((Asset == nullptr) || (HoverNode == nullptr))
 	{
-		OutTooltipText = TEXT("");
+		OutTooltipText.Reset();
 		OutOkIcon = false;
 		return;
 	}
 
 	const UAnimStateNode* StateNodeUnderCursor = Cast<const UAnimStateNode>(HoverNode);
-	if (StateNodeUnderCursor != NULL)
+	if (StateNodeUnderCursor != nullptr)
 	{
-		OutOkIcon = true;
-		OutTooltipText = FString::Printf(TEXT("Change node to play %s"), *(Asset->GetName()));
+		const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(HoverNode->GetGraph());
+		FText FailureReason;
+		if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(FAssetData(Asset), &FailureReason))
+		{
+			OutOkIcon = false;
+			OutTooltipText = FailureReason.ToString();
+		}
+		else
+		{
+			OutOkIcon = true;
+			OutTooltipText = FText::FormatOrdered(LOCTEXT("DragDropAssetMessage", "Change node to play {0}"), FText::FromName(Asset->GetFName())).ToString();
+		}
 	}
 	else
 	{
-		OutTooltipText = TEXT("");
+		OutTooltipText.Reset();
 		OutOkIcon = false;
 	}
-}
-
-void UAnimationStateMachineSchema::GetAssetsPinHoverMessage(const TArray<FAssetData>& Assets, const UEdGraphPin* HoverPin, FString& OutTooltipText, bool& OutOkIcon) const 
-{ 
-	// unused for state machines?
-
-	OutTooltipText = TEXT("");
-	OutOkIcon = false;
 }
 
 void UAnimationStateMachineSchema::BreakNodeLinks(UEdGraphNode& TargetNode) const
@@ -580,6 +620,21 @@ void UAnimationStateMachineSchema::BreakSinglePinLink(UEdGraphPin* SourcePin, UE
 	UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForNodeChecked(TargetPin->GetOwningNode());
 	Super::BreakSinglePinLink(SourcePin, TargetPin);
 	FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
+}
+
+TSharedPtr<IAssetReferenceFilter> UAnimationStateMachineSchema::MakeAssetReferenceFilter(const UEdGraph* Graph)
+{
+	if (const UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(Graph))
+	{
+		if (GEditor)
+		{
+			FAssetReferenceFilterContext AssetReferenceFilterContext;
+			AssetReferenceFilterContext.AddReferencingAsset(Blueprint);
+			return GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext);
+		}
+	}
+
+	return {};
 }
 
 #undef LOCTEXT_NAMESPACE

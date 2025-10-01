@@ -4,6 +4,7 @@
 
 #include "AnimNextController.h"
 #include "EdGraph/RigVMEdGraph.h"
+#include "Editor/AssetReferenceFilter.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Templates/GraphNodeTemplateRegistry.h"
@@ -23,6 +24,8 @@ void UUAFAnimGraphEdGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& 
 	{
 		return;
 	}
+
+	const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(Graph);
 
 	auto HandleDrop = [Controller](UUAFGraphNodeTemplate* InTemplate, UObject* InAsset, FVector2D InLocation)
 	{
@@ -50,6 +53,11 @@ void UUAFAnimGraphEdGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& 
 	// See if any of the known templates know how to handle the dropped assets
 	for (const FAssetData& AssetData : Assets)
 	{
+		if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(AssetData))
+		{
+			continue;
+		}
+
 		TConstArrayView<FGraphNodeTemplateInfo> Handlers = FGraphNodeTemplateRegistry::GetDragDropHandlersForAsset(AssetData);
 		if (Handlers.Num() > 1)
 		{
@@ -76,16 +84,22 @@ void UUAFAnimGraphEdGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& 
 				FEditorScriptExecutionGuard AllowScripts;
 				FText MenuDesc = Template->GetMenuDescription();
 				FText Tooltip = Template->GetTooltipText();
-				MenuBuilder.AddMenuEntry(MenuDesc, Tooltip, FSlateIcon(), FExecuteAction::CreateLambda([Template, HandleDrop, Assets, GraphPosition]()
+				MenuBuilder.AddMenuEntry(MenuDesc, Tooltip, FSlateIcon(), FExecuteAction::CreateLambda([Template, AssetReferenceFilter, HandleDrop, Assets, GraphPosition]()
 				{
 					FVector2D Location = FVector2D(GraphPosition);
 					for (const FAssetData& AssetData : Assets)
 					{
+						if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(AssetData))
+						{
+							continue;
+						}
+
 						UObject* Asset = AssetData.GetAsset();
 						if (Asset == nullptr)
 						{
 							continue;
 						}
+
 						HandleDrop(Template, Asset, Location);
 
 						// Offset multiple spawned nodes
@@ -112,6 +126,11 @@ void UUAFAnimGraphEdGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& 
 		FVector2D Location = FVector2D(GraphPosition);
 		for (const FAssetData& AssetData : Assets)
 		{
+			if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(AssetData))
+			{
+				continue;
+			}
+
 			UObject* Asset = AssetData.GetAsset();
 			if (Asset == nullptr)
 			{
@@ -139,18 +158,34 @@ void UUAFAnimGraphEdGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& 
 void UUAFAnimGraphEdGraphSchema::GetAssetsGraphHoverMessage(const TArray<FAssetData>& Assets, const UEdGraph* HoverGraph, FString& OutTooltipText, bool& OutOkIcon) const
 {
 	using namespace UE::UAF;
+
+	OutTooltipText.Reset();
+	OutOkIcon = false;
+
+	const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(HoverGraph);
 	for (const FAssetData& AssetData : Assets)
 	{
 		TConstArrayView<FGraphNodeTemplateInfo> Handlers = FGraphNodeTemplateRegistry::GetDragDropHandlersForAsset(AssetData);
 		if (Handlers.Num() > 0)
 		{
+			if (AssetReferenceFilter)
+			{
+				FText FailureReason;
+				if (!AssetReferenceFilter->PassesFilter(AssetData, &FailureReason))
+				{
+					if (OutTooltipText.IsEmpty())
+					{
+						OutTooltipText = FailureReason.ToString();
+					}
+					continue;
+				}
+			}
+
 			OutOkIcon = true;
-			OutTooltipText = Assets.Num() > 0 ? LOCTEXT("DragDropAssetMessage", "Create node for asset").ToString() : LOCTEXT("DragDropAssetsMessage", "Create nodes for assets").ToString();
+			OutTooltipText = (Assets.Num() > 0 ? LOCTEXT("DragDropAssetMessage", "Create node for asset") : LOCTEXT("DragDropAssetsMessage", "Create nodes for assets")).ToString();
 			return;
 		}
 	}
-
-	Super::GetAssetsGraphHoverMessage(Assets, HoverGraph, OutTooltipText, OutOkIcon);
 }
 
 FLinearColor UUAFAnimGraphEdGraphSchema::GetPinTypeColor(const FEdGraphPinType& PinType) const

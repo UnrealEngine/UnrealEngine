@@ -9,6 +9,7 @@
 class FCanvas;
 class FMaterialRenderProxy;
 class FViewport;
+class IAssetReferenceFilter;
 class IMaterialEditorModule;
 class UMaterialExpression;
 class UMaterialExpressionComment;
@@ -84,6 +85,11 @@ public:
 	 * Gets the name of the material or material function that we are editing
 	 */
 	virtual FText GetOriginalObjectName() const {return FText::GetEmpty();}
+
+	/**
+	 * Creates an IAssetReferenceFilter that can be used to check if an asset is valid to be used with this material.
+	 */
+	virtual TSharedPtr<IAssetReferenceFilter> MakeAssetReferenceFilter() const { return {}; }
 
 	/**
 	 * Re-links the material and updates its representation in the editor,

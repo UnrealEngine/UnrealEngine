@@ -30,6 +30,9 @@
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Blueprint/BlueprintSupport.h"
+#include "Editor.h"
+#include "Editor/AssetReferenceFilter.h"
+#include "Editor/EditorEngine.h"
 #include "Engine/Blueprint.h"
 #include "Framework/Application/SlateApplication.h"
 #include "ScopedTransaction.h"
@@ -734,6 +737,8 @@ void UPCGEditorGraphSchema::GetDataAssetActions(FGraphActionMenuBuilder& ActionM
 
 void UPCGEditorGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraph* Graph) const
 {
+	const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(Graph);
+
 	FVector2f GraphPositionOffset = GraphPosition;
 	constexpr float PositionOffsetIncrementY = 50.f;
 	UEdGraphPin* NullFromPin = nullptr;
@@ -746,6 +751,11 @@ void UPCGEditorGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& Asset
 
 	for (const FAssetData& AssetData : Assets)
 	{
+		if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(AssetData))
+		{
+			continue;
+		}
+
 		if(const UClass* AssetClass = AssetData.GetClass())
 		{
 			if(AssetClass->IsChildOf(UPCGGraphInterface::StaticClass()))
@@ -800,8 +810,13 @@ void UPCGEditorGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& Asset
 	}
 }
 
-void UPCGEditorGraphSchema::GetAssetsGraphHoverMessage(const TArray<FAssetData>& Assets, const UEdGraph* /*HoverGraph*/, FString& OutTooltipText, bool& OutOkIcon) const
+void UPCGEditorGraphSchema::GetAssetsGraphHoverMessage(const TArray<FAssetData>& Assets, const UEdGraph* HoverGraph, FString& OutTooltipText, bool& OutOkIcon) const
 {
+	OutTooltipText.Reset();
+	OutOkIcon = false;
+
+	const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(HoverGraph);
+
 	for (const FAssetData& AssetData : Assets)
 	{
 		// TODO: get class from asset data, shouldn't require loading
@@ -809,20 +824,37 @@ void UPCGEditorGraphSchema::GetAssetsGraphHoverMessage(const TArray<FAssetData>&
 		{
 			if(AssetClass->IsChildOf(UPCGGraphInterface::StaticClass()) || AssetClass->IsChildOf(UPCGSettings::StaticClass()) || AssetClass->IsChildOf(UPCGDataAsset::StaticClass()) || PCGEditorUtils::IsAssetPCGBlueprint(AssetData))
 			{
+				if (AssetReferenceFilter)
+				{
+					FText FailureReason;
+					if (!AssetReferenceFilter->PassesFilter(AssetData, &FailureReason))
+					{
+						if (OutTooltipText.IsEmpty())
+						{
+							OutTooltipText = FailureReason.ToString();
+						}
+						continue;
+					}
+				}
+
+				OutTooltipText.Reset();
 				OutOkIcon = true;
 				return;
 			}
 			else if(AssetClass->IsChildOf(UBlueprint::StaticClass()))
 			{
-				OutTooltipText = LOCTEXT("PCGEditorDropAssetInvalidBP", "Blueprint does not derive from UPCGBlueprintBaseElement").ToString();
-				OutOkIcon = false;
-				return;
+				if (OutTooltipText.IsEmpty())
+				{
+					OutTooltipText = LOCTEXT("PCGEditorDropAssetInvalidBP", "Blueprint does not derive from UPCGBlueprintBaseElement").ToString();
+				}
 			}
 		}
 	}
 
-	OutTooltipText = LOCTEXT("PCGEditorDropAssetInvalid", "Can't create a node for this asset").ToString();
-	OutOkIcon = false;
+	if (OutTooltipText.IsEmpty())
+	{
+		OutTooltipText = LOCTEXT("PCGEditorDropAssetInvalid", "Can't create a node for this asset").ToString();
+	}
 }
 
 void UPCGEditorGraphSchema::OnPinConnectionDoubleCicked(UEdGraphPin* PinA, UEdGraphPin* PinB, const FVector2f& GraphPosition) const
@@ -1017,6 +1049,24 @@ FLinearColor UPCGEditorGraphSchema::GetPinColor(const UEdGraphPin* InPin) const
 	}
 	
 	return PCGPin ? FPCGModule::GetConstDataTypeRegistry().GetPinColor(PCGPin->GetCurrentTypesID()) : GetDefault<UPCGEditorSettings>()->DefaultPinColor;
+}
+
+TSharedPtr<IAssetReferenceFilter> UPCGEditorGraphSchema::MakeAssetReferenceFilter(const UEdGraph* Graph)
+{
+	if (const UPCGEditorGraph* EditorGraph = Cast<const UPCGEditorGraph>(Graph))
+	{
+		if (const UPCGGraph* PCGGraph = EditorGraph->GetPCGGraph())
+		{
+			if (GEditor)
+			{
+				FAssetReferenceFilterContext AssetReferenceFilterContext;
+				AssetReferenceFilterContext.AddReferencingAsset(PCGGraph);
+				return GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext);
+			}
+		}
+	}
+
+	return {};
 }
 
 FPCGEditorConnectionDrawingPolicy::FPCGEditorConnectionDrawingPolicy(int32 InBackLayerID, int32 InFrontLayerID, float InZoomFactor, const FSlateRect& InClippingRect, FSlateWindowElementList& InDrawElements, UEdGraph* InGraph)

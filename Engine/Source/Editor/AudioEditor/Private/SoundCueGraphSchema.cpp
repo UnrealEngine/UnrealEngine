@@ -16,6 +16,7 @@
 #include "EdGraph/EdGraphPin.h"
 #include "EdGraphNode_Comment.h"
 #include "Editor.h"
+#include "Editor/AssetReferenceFilter.h"
 #include "Editor/EditorEngine.h"
 #include "GraphEditor.h"
 #include "GraphEditorActions.h"
@@ -419,31 +420,52 @@ void USoundCueGraphSchema::BreakPinLinks(UEdGraphPin& TargetPin, bool bSendsNode
 
 void USoundCueGraphSchema::GetAssetsGraphHoverMessage(const TArray<FAssetData>& Assets, const UEdGraph* HoverGraph, FString& OutTooltipText, bool& OutOkIcon) const
 {
+	OutTooltipText.Reset();
 	OutOkIcon = false;
 
-	for (int32 AssetIdx = 0; AssetIdx < Assets.Num(); ++AssetIdx)
+	const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(HoverGraph);
+	for (const FAssetData& AssetData : Assets)
 	{
-		// As soon as one of the items is a sound wave, say we can drag it on... we actually eat only the sound waves.
-		USoundWave* SoundWav = Cast<USoundWave>(Assets[AssetIdx].GetAsset());
-		if (SoundWav)
+		const UObject* Asset = AssetData.GetAsset();
+		// As soon as one of the items is a sound or dialogue wave, say we can drag it on... we actually eat only the sound waves.
+		if (Cast<const USoundWave>(Asset) != nullptr || Cast<const UDialogueWave>(Asset) != nullptr)
 		{
+			if (AssetReferenceFilter)
+			{
+				FText FailureReason;
+				if (!AssetReferenceFilter->PassesFilter(AssetData, &FailureReason))
+				{
+					if (OutTooltipText.IsEmpty())
+					{
+						OutTooltipText = FailureReason.ToString();
+					}
+					continue;
+				}
+			}
+
+			OutTooltipText.Reset();
 			OutOkIcon = true;
-			break;
+			return;
 		}
 	}
 }
 
 void USoundCueGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraph* Graph) const
 {
+	const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(Graph);
+
 	//////////////////////////////////////////////////////////////////////////
 	// Handle dropped USoundWaves
 	TArray<USoundWave*> Waves;
-	for (int32 AssetIdx = 0; AssetIdx < Assets.Num(); ++AssetIdx)
+	for (const FAssetData& AssetData : Assets)
 	{
-		USoundWave* SoundWav = Cast<USoundWave>(Assets[AssetIdx].GetAsset());
-		if (SoundWav)
+		USoundWave* SoundWave = Cast<USoundWave>(AssetData.GetAsset());
+		if (SoundWave)
 		{
-			Waves.Add(SoundWav);
+			if (!AssetReferenceFilter.IsValid() || AssetReferenceFilter->PassesFilter(AssetData))
+			{
+				Waves.Add(SoundWave);
+			}
 		}
 	}
 
@@ -463,12 +485,15 @@ void USoundCueGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets
 	//////////////////////////////////////////////////////////////////////////
 	// Handle dropped UDialogueWaves
 	TArray<UDialogueWave*> Dialogues;
-	for (int32 AssetIdx = 0; AssetIdx < Assets.Num(); ++AssetIdx)
+	for (const FAssetData& AssetData : Assets)
 	{
-		UDialogueWave* DialogueWave = Cast<UDialogueWave>(Assets[AssetIdx].GetAsset());
+		UDialogueWave* DialogueWave = Cast<UDialogueWave>(AssetData.GetAsset());
 		if (DialogueWave)
 		{
-			Dialogues.Add(DialogueWave);
+			if (!AssetReferenceFilter.IsValid() || AssetReferenceFilter->PassesFilter(AssetData))
+			{
+				Dialogues.Add(DialogueWave);
+			}
 		}
 	}
 
@@ -715,6 +740,24 @@ int32 USoundCueGraphSchema::GetNodeSelectionCount(const UEdGraph* Graph) const
 TSharedPtr<FEdGraphSchemaAction> USoundCueGraphSchema::GetCreateCommentAction() const
 {
 	return TSharedPtr<FEdGraphSchemaAction>(static_cast<FEdGraphSchemaAction*>(new FSoundCueGraphSchemaAction_NewComment));
+}
+
+TSharedPtr<IAssetReferenceFilter> USoundCueGraphSchema::MakeAssetReferenceFilter(const UEdGraph* Graph)
+{
+	if (const USoundCueGraph* SoundCueGraph = Cast<const USoundCueGraph>(Graph))
+	{
+		if (const USoundCue* SoundCue = SoundCueGraph->GetSoundCue())
+		{
+			if (GEditor)
+			{
+				FAssetReferenceFilterContext AssetReferenceFilterContext;
+				AssetReferenceFilterContext.AddReferencingAsset(SoundCue);
+				return GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext);
+			}
+		}
+	}
+
+	return {};
 }
 
 #undef LOCTEXT_NAMESPACE

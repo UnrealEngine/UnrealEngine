@@ -7,6 +7,7 @@
 #include "Components/MeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Editor.h"
+#include "Editor/EditorEngine.h"
 
 #include "Framework/Application/SlateApplication.h"
 #include "PropertyEditorModule.h"
@@ -143,6 +144,18 @@ TStatId FTG_InstanceEditor::GetStatId() const
 FText FTG_InstanceEditor::GetOriginalObjectName() const
 {
 	return FText::FromString(GetEditingObjects()[0]->GetName());
+}
+
+TSharedPtr<IAssetReferenceFilter> FTG_InstanceEditor::MakeAssetReferenceFilter() const
+{
+	if (GEditor)
+	{
+		FAssetReferenceFilterContext AssetReferenceFilterContext;
+		AssetReferenceFilterContext.AddReferencingAssets(GetEditingObjects());
+		return GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext);
+	}
+
+	return {};
 }
 
 void FTG_InstanceEditor::OnClose()

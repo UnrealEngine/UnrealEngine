@@ -475,6 +475,20 @@ void FPreviewPlatformInfo::InternalSetFriendlyName()
 	}
 }
 
+void FAssetReferenceFilterContext::AddReferencingAsset(const UObject* InReferencingAsset, FAssetData::ECreationFlags InCreationFlags, EAssetReferenceFilterProperties InProperties)
+{
+	if (InReferencingAsset != nullptr)
+	{
+		FAssetData ReferencingObjectData(InReferencingAsset, InCreationFlags);
+
+		ReferencingAssetInfo.Emplace(ReferencingObjectData, InProperties);
+
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		ReferencingAssets.Add(InReferencingAsset);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+}
+
 void FAssetReferenceFilterContext::AddReferencingAsset(const FAssetData& InReferencingAsset, EAssetReferenceFilterProperties InProperties)
 {
 	if (InReferencingAsset.IsValid())
@@ -487,11 +501,19 @@ void FAssetReferenceFilterContext::AddReferencingAsset(const FAssetData& InRefer
 	}
 }
 
+void FAssetReferenceFilterContext::AddReferencingAssets(TConstArrayView<UObject*> InReferencingAssets, FAssetData::ECreationFlags InCreationFlags, EAssetReferenceFilterProperties InProperties)
+{
+	for (const UObject* ReferencingAsset : InReferencingAssets)
+	{
+		AddReferencingAsset(ReferencingAsset, InCreationFlags, InProperties);
+	}
+}
+
 void FAssetReferenceFilterContext::AddReferencingAssets(const TArray<FAssetData>& InReferencingAssets, EAssetReferenceFilterProperties InProperties)
 {
 	for (const FAssetData& ReferencingAsset : InReferencingAssets)
 	{
-		AddReferencingAsset(ReferencingAsset);
+		AddReferencingAsset(ReferencingAsset, InProperties);
 	}
 }
 
@@ -525,15 +547,7 @@ void FAssetReferenceFilterContext::AddReferencingAssetsFromPropertyHandle(const 
 
 	for (UObject* ReferencingObject : ReferencingObjects)
 	{
-		if (ReferencingObject)
-		{
-			FAssetData ReferencingObjectData(ReferencingObject, InCreationFlags);
-			ReferencingAssetInfo.Emplace(ReferencingObjectData, ReferencerProperties);
-			
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			ReferencingAssets.Add(ReferencingObjectData);
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		}
+		AddReferencingAsset(ReferencingObject, InCreationFlags, ReferencerProperties);
 	}
 }
 

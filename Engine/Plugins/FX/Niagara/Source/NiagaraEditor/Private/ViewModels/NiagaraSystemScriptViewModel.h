@@ -22,6 +22,8 @@ public:
 
 	virtual ~FNiagaraSystemScriptViewModel() override;
 
+	TSharedPtr<IAssetReferenceFilter> MakeAssetReferenceFilter() const override;
+
 	FOnSystemCompiled& OnSystemCompiled();
 
 	void CompileSystem(bool bForce);

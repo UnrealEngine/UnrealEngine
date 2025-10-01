@@ -1430,18 +1430,9 @@ FReply SGraphPanel::OnDragOver( const FGeometry& MyGeometry, const FDragDropEven
 			if (AssetOp->HasAssets())
 			{
 				const TArray<FAssetData>& HoveredAssetData = AssetOp->GetAssets();
-				FText AssetReferenceFilterFailureReason;
-				if (PassesAssetReferenceFilter(HoveredAssetData, &AssetReferenceFilterFailureReason))
-				{
-					FString TooltipTextString;
-					GraphObj->GetSchema()->GetAssetsGraphHoverMessage(HoveredAssetData, GraphObj, /*out*/ TooltipTextString, /*out*/ bOkIcon);
-					TooltipText = FText::FromString(TooltipTextString);
-				}
-				else
-				{
-					TooltipText = AssetReferenceFilterFailureReason;
-					bOkIcon = false;
-				}
+				FString TooltipTextString;
+				GraphObj->GetSchema()->GetAssetsGraphHoverMessage(HoveredAssetData, GraphObj, /*out*/ TooltipTextString, /*out*/ bOkIcon);
+				TooltipText = FText::FromString(TooltipTextString);
 			}
 			const FSlateBrush* TooltipIcon = bOkIcon ? FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.OK")) : FAppStyle::GetBrush(TEXT("Graph.ConnectorFeedback.Error"));
 			AssetOp->SetToolTip(TooltipText, TooltipIcon);
@@ -1505,42 +1496,13 @@ FReply SGraphPanel::OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& D
 
 			if ( DroppedAssetData.Num() > 0 )
 			{
-				if (PassesAssetReferenceFilter(DroppedAssetData))
-				{
-					GraphObj->GetSchema()->DroppedAssetsOnGraph( DroppedAssetData, NodeAddPosition, GraphObj );
-				}
+				GraphObj->GetSchema()->DroppedAssetsOnGraph(DroppedAssetData, NodeAddPosition, GraphObj);
 				return FReply::Handled();
 			}
 		}
 
 		return FReply::Unhandled();
 	}
-}
-
-bool SGraphPanel::PassesAssetReferenceFilter(const TArray<FAssetData>& ReferencedAssets, FText* OutFailureReason) const
-{
-	if (GEditor)
-	{
-		FAssetReferenceFilterContext AssetReferenceFilterContext;
-		UObject* GraphOuter = GraphObj ? GraphObj->GetOuter() : nullptr;
-		if (GraphOuter)
-		{
-			AssetReferenceFilterContext.AddReferencingAsset(FAssetData(GraphOuter));
-		}
-		TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext);
-		if (AssetReferenceFilter.IsValid())
-		{
-			for (const FAssetData& Asset : ReferencedAssets)
-			{
-				if (!AssetReferenceFilter->PassesFilter(Asset, OutFailureReason))
-				{
-					return false;
-				}
-			}
-		}
-	}
-
-	return true;
 }
 
 TSharedPtr<SGraphNode> SGraphPanel::GetGraphNodeUnderMouse(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)

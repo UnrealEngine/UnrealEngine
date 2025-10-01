@@ -41,6 +41,7 @@ void UEdGraphSchema_NiagaraSystemOverview::ForceVisualizationCacheClear() const
 
 void UEdGraphSchema_NiagaraSystemOverview::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraph* Graph) const
 {
+	const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(Graph);
 	TArray<UNiagaraEmitter*> Emitters;
 
 	for (const FAssetData& Data : Assets)
@@ -48,7 +49,10 @@ void UEdGraphSchema_NiagaraSystemOverview::DroppedAssetsOnGraph(const TArray<FAs
 		UObject* Asset = Data.GetAsset();
 		if (UNiagaraEmitter* Emitter = Cast<UNiagaraEmitter>(Asset))
 		{
-			Emitters.Add(Emitter);
+			if (!AssetReferenceFilter.IsValid() || AssetReferenceFilter->PassesFilter(Asset))
+			{
+				Emitters.Add(Emitter);
+			}
 		}
 	}
 
@@ -84,6 +88,7 @@ void UEdGraphSchema_NiagaraSystemOverview::DroppedAssetsOnGraph(const TArray<FAs
 
 void UEdGraphSchema_NiagaraSystemOverview::GetAssetsGraphHoverMessage(const TArray<FAssetData>& Assets, const UEdGraph* HoverGraph, FString& OutTooltipText, bool& OutOkIcon) const
 {
+	OutTooltipText.Reset();
 	OutOkIcon = false;
 
 	UNiagaraSystem* System = HoverGraph->GetTypedOuter<UNiagaraSystem>();
@@ -98,24 +103,54 @@ void UEdGraphSchema_NiagaraSystemOverview::GetAssetsGraphHoverMessage(const TArr
 		{
 			if (UNiagaraEmitter* Emitter = Cast<UNiagaraEmitter>(AssetData.GetAsset()))
 			{
-				FText Tooltip = LOCTEXT("NiagaraEditorDropEmitterInEmitterTooltip", "Emitters can only be added to systems");
-				OutTooltipText = Tooltip.ToString();
+				OutTooltipText = LOCTEXT("NiagaraEditorDropEmitterInEmitterTooltip", "Emitters can only be added to systems").ToString();
 				break;
 			}
 		}
 		return;
 	}
 	
+	const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(HoverGraph);
 	for (const FAssetData& AssetData : Assets)
 	{
 		if (UNiagaraEmitter* Emitter = Cast<UNiagaraEmitter>(AssetData.GetAsset()))
 		{
-			FText Tooltip = LOCTEXT("NiagaraEditorDropEmitterTooltip", "Add emitter to system");
-			OutTooltipText = Tooltip.ToString();
+			if (AssetReferenceFilter)
+			{
+				FText FailureReason;
+				if (!AssetReferenceFilter->PassesFilter(AssetData, &FailureReason))
+				{
+					if (OutTooltipText.IsEmpty())
+					{
+						OutTooltipText = FailureReason.ToString();
+					}
+					continue;
+				}
+			}
+
+			OutTooltipText = LOCTEXT("NiagaraEditorDropEmitterTooltip", "Add emitter to system").ToString();
 			OutOkIcon = true;
 			break;
 		}
 	}
+}
+
+TSharedPtr<IAssetReferenceFilter> UEdGraphSchema_NiagaraSystemOverview::MakeAssetReferenceFilter(const UEdGraph* Graph)
+{
+	if (Graph)
+	{
+		if (const UNiagaraSystem* NiagaraSystem = Graph->GetTypedOuter<UNiagaraSystem>())
+		{
+			if (GEditor)
+			{
+				FAssetReferenceFilterContext AssetReferenceFilterContext;
+				AssetReferenceFilterContext.AddReferencingAsset(NiagaraSystem);
+				return GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext);
+			}
+		}
+	}
+
+	return {};
 }
 
 #undef LOCTEXT_NAMESPACE

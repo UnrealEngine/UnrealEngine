@@ -6,6 +6,8 @@
 #include "EdGraphNode_Comment.h"
 #include "EdGraphSchema_K2.h"
 #include "Editor.h"
+#include "Editor/AssetReferenceFilter.h"
+#include "Editor/EditorEngine.h"
 #include "Engine/Selection.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
@@ -2256,13 +2258,15 @@ void UMetasoundEditorGraphSchema::GetAssetsGraphHoverMessage(const TArray<FAsset
 		return;
 	}
 
-	OutTooltipText = TEXT("Add MetaSound reference to Graph.");
+	OutTooltipText = LOCTEXT("AddMetaSoundToGraph", "Add MetaSound reference to Graph.").ToString();
 
 	const UMetasoundEditorGraph* MetaSoundGraph = CastChecked<UMetasoundEditorGraph>(HoverGraph);
 	const UObject& MetaSound = MetaSoundGraph->GetMetasoundChecked();
 
 	const FMetasoundAssetBase* MetaSoundAsset = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(&MetaSound);
 	check(MetaSoundAsset);
+
+	const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(MetaSoundGraph);
 
 	for (const FAssetData& Data : Assets)
 	{
@@ -2272,7 +2276,7 @@ void UMetasoundEditorGraphSchema::GetAssetsGraphHoverMessage(const TArray<FAsset
 		if (!bIsRegisteredClass)
 		{
 			OutOkIcon = false;
-			OutTooltipText = TEXT("Asset(s) must all be MetaSounds.");
+			OutTooltipText = LOCTEXT("NotAllMetaSounds", "Asset(s) must all be MetaSounds.").ToString();
 			break;
 		}
 
@@ -2282,7 +2286,7 @@ void UMetasoundEditorGraphSchema::GetAssetsGraphHoverMessage(const TArray<FAsset
 			if (!DroppedMetaSoundAsset)
 			{
 				OutOkIcon = false;
-				OutTooltipText = TEXT("Asset(s) not (all) MetaSound(s) that can be referenced.");
+				OutTooltipText = LOCTEXT("NotAllReferenceableMetaSounds", "Asset(s) not (all) MetaSound(s) that can be referenced.").ToString();
 				break;
 			}
 
@@ -2290,21 +2294,29 @@ void UMetasoundEditorGraphSchema::GetAssetsGraphHoverMessage(const TArray<FAsset
 			if (!EnumHasAnyFlags(DroppedAccessFlags, EMetasoundFrontendClassAccessFlags::Referenceable))
 			{
 				OutOkIcon = false;
-				OutTooltipText = TEXT("Asset(s) do not contain access flag 'Reference' (see 'Access Flags'). Cannot reference provided MetaSound Asset.");
+				OutTooltipText = LOCTEXT("NotAllAccessibleMetaSounds", "Asset(s) do not contain access flag 'Reference' (see 'Access Flags'). Cannot reference provided MetaSound Asset.").ToString();
 				break;
 			}
 
 			if (MetaSoundAsset->AddingReferenceCausesLoop(*DroppedMetaSoundAsset))
 			{
 				OutOkIcon = false;
-				OutTooltipText = TEXT("Cannot add asset(s) that would create a reference loop/loops.");
+				OutTooltipText = LOCTEXT("AddingMetaSoundWouldCauseLoop", "Cannot add asset(s) that would create a reference loop/loops.").ToString();
+				break;
+			}
+
+			FText FailureReason;
+			if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(Data, &FailureReason))
+			{
+				OutOkIcon = false;
+				OutTooltipText = FailureReason.ToString();
 				break;
 			}
 		}
 		else
 		{
 			OutOkIcon = false;
-			OutTooltipText = TEXT("Asset(s) not found.");
+			OutTooltipText = LOCTEXT("AssetNotFound", "Asset(s) not found.").ToString();
 			break;
 		}
 	}
@@ -2327,28 +2339,37 @@ void UMetasoundEditorGraphSchema::GetAssetsPinHoverMessage(const TArray<FAssetDa
 					const bool bAssetTypesMatch = SchemaPrivate::DataTypeSupportsAssetTypes(RegistryInfo, Assets);
 					if (bAssetTypesMatch)
 					{
-						OutTooltipText = FString::Format(TEXT("Set to '{0}'"), { *Assets[0].AssetName.ToString() });
+						const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(MetaSoundNode->GetGraph());
+						FText FailureReason;
+						if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(Assets[0], &FailureReason))
+						{
+							OutTooltipText = FailureReason.ToString();
+							OutOkIcon = false;
+							return;
+						}
+
+						OutTooltipText = FText::FormatOrdered(LOCTEXT("DropAsset", "Set to '{0}'"), FText::FromName(Assets[0].AssetName)).ToString();
 						OutOkIcon = true;
 						return;
 					}
 
-					OutTooltipText = FString::Format(TEXT("'{0}': Invalid Type"), { *Assets[0].AssetName.ToString() });
+					OutTooltipText = FText::FormatOrdered(LOCTEXT("InvalidType", "'{0}': Invalid Type"), FText::FromName(Assets[0].AssetName)).ToString();
 					OutOkIcon = false;
 					return;
 				}
 
-				OutTooltipText = TEXT("Cannot drop multiple assets on single pin.");
+				OutTooltipText = LOCTEXT("CannotDropMultiple", "Cannot drop multiple assets on single pin.").ToString();
 				OutOkIcon = false;
 				return;
 			}
 
-			OutTooltipText = FString::Format(TEXT("Node '{0}' does not support drag/drop"), { *Node->GetName() });
+			OutTooltipText = FText::FormatOrdered(LOCTEXT("DragDropNotSupported", "Node '{0}' does not support drag/drop"), FText::FromString(Node->GetName())).ToString();
 			OutOkIcon = false;
 			return;
 		}
 	}
 
-	OutTooltipText = FString();
+	OutTooltipText.Reset();
 	OutOkIcon = false;
 }
 
@@ -2370,6 +2391,8 @@ void UMetasoundEditorGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>&
 	UMetaSoundBuilderBase& Builder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(MetaSound);
 	EMetaSoundBuilderResult Result = EMetaSoundBuilderResult::Failed;
 
+	const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(MetaSoundGraph);
+
 	for (const FAssetData& DroppedAsset : Assets)
 	{
 		if (UObject* DroppedObject = DroppedAsset.GetAsset())
@@ -2387,6 +2410,11 @@ void UMetasoundEditorGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>&
 			}
 
 			if (MetaSoundAsset->AddingReferenceCausesLoop(*DroppedMetaSoundAsset))
+			{
+				continue;
+			}
+
+			if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(DroppedAsset))
 			{
 				continue;
 			}
@@ -2414,11 +2442,6 @@ void UMetasoundEditorGraphSchema::DroppedAssetsOnGraph(const TArray<FAssetData>&
 	}
 }
 
-void UMetasoundEditorGraphSchema::DroppedAssetsOnNode(const TArray<FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraphNode* Node) const
-{
-	// Still needed?
-}
-
 void UMetasoundEditorGraphSchema::DroppedAssetsOnPin(const TArray<FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraphPin* Pin) const
 {
 	using namespace Metasound::Editor;
@@ -2437,15 +2460,22 @@ void UMetasoundEditorGraphSchema::DroppedAssetsOnPin(const TArray<FAssetData>& A
 			const bool bAssetTypesMatch = SchemaPrivate::DataTypeSupportsAssetTypes(RegistryInfo, Assets);
 			if (bAssetTypesMatch)
 			{
-				UObject* Object = Assets.Last().GetAsset();
-				const FText TransactionText = FText::Format(LOCTEXT("ChangeDefaultObjectTransaction", "Set {0} to '{1}'"),
-					Pin->GetDisplayName(),
-					FText::FromName(Object->GetFName()));
-				const FScopedTransaction Transaction(TransactionText);
-				Node->Modify();
+				const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(Node->GetGraph());
+				if (!AssetReferenceFilter.IsValid() || AssetReferenceFilter->PassesFilter(Assets.Last()))
+				{
+					UObject* Object = Assets.Last().GetAsset();
+					if (Object)
+					{
+						const FText TransactionText = FText::Format(LOCTEXT("ChangeDefaultObjectTransaction", "Set {0} to '{1}'"),
+							Pin->GetDisplayName(),
+							FText::FromName(Object->GetFName()));
+						const FScopedTransaction Transaction(TransactionText);
+						Node->Modify();
 
-				constexpr bool bMarkAsModified = true;
-				TrySetDefaultObject(*Pin, Object, bMarkAsModified);
+						constexpr bool bMarkAsModified = true;
+						TrySetDefaultObject(*Pin, Object, bMarkAsModified);
+					}
+				}
 			}
 		}
 	}
@@ -2788,5 +2818,24 @@ void UMetasoundEditorGraphSchema::QueryNodeClasses(TFunctionRef<void(TUniquePtr<
 		}
 	}
 }
+
+TSharedPtr<IAssetReferenceFilter> UMetasoundEditorGraphSchema::MakeAssetReferenceFilter(const UEdGraph* Graph)
+{
+	if (const UMetasoundEditorGraph* MetasoundGraph = Cast<const UMetasoundEditorGraph>(Graph))
+	{
+		if (const UObject* Metasound = MetasoundGraph->GetMetasound())
+		{
+			if (GEditor)
+			{
+				FAssetReferenceFilterContext AssetReferenceFilterContext;
+				AssetReferenceFilterContext.AddReferencingAsset(Metasound);
+				return GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext);
+			}
+		}
+	}
+
+	return {};
+}
+
 #undef LOCTEXT_NAMESPACE
 

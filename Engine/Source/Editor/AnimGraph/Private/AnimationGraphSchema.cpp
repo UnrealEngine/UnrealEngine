@@ -12,6 +12,9 @@
 #include "ObjectEditorUtils.h"
 #include "K2Node.h"
 #include "EdGraphSchema_K2_Actions.h"
+#include "Editor.h"
+#include "Editor/AssetReferenceFilter.h"
+#include "Editor/EditorEngine.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Animation/AnimSequence.h"
 #include "AnimStateNode.h"
@@ -679,15 +682,23 @@ void UAnimationGraphSchema::UpdateNodeWithAsset(UK2Node* K2Node, UAnimationAsset
 
 void UAnimationGraphSchema::DroppedAssetsOnGraph( const TArray<FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraph* Graph ) const 
 {
-	if (Graph != NULL)
+	if (Graph != nullptr)
 	{
 		if (UAnimationAsset* AnimationAsset = FAssetData::GetFirstAsset<UAnimationAsset>(Assets))
 		{
-			SpawnNodeFromAsset(AnimationAsset, GraphPosition, Graph, NULL);
+			const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(Graph);
+			if (!AssetReferenceFilter.IsValid() || AssetReferenceFilter->PassesFilter(FAssetData(AnimationAsset)))
+			{
+				SpawnNodeFromAsset(AnimationAsset, GraphPosition, Graph, nullptr);
+			}
 		}
 		else if (UPhysicsAsset* PhysicsAsset = FAssetData::GetFirstAsset<UPhysicsAsset>(Assets))
 		{
-			SpawnRigidBodyNodeFromAsset(PhysicsAsset, FDeprecateSlateVector2D(GraphPosition), Graph);
+			const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(Graph);
+			if (!AssetReferenceFilter.IsValid() || AssetReferenceFilter->PassesFilter(FAssetData(PhysicsAsset)))
+			{
+				SpawnRigidBodyNodeFromAsset(PhysicsAsset, FDeprecateSlateVector2D(GraphPosition), Graph);
+			}
 		}
 	}
 }
@@ -696,29 +707,37 @@ void UAnimationGraphSchema::DroppedAssetsOnNode(const TArray<FAssetData>& Assets
 {
 	UAnimationAsset* Asset = FAssetData::GetFirstAsset<UAnimationAsset>(Assets);
 	UK2Node* K2Node = Cast<UK2Node>(Node);
-	if ((Asset != NULL) && (K2Node!= NULL))
+	if ((Asset != nullptr) && (K2Node!= nullptr))
 	{
-		UpdateNodeWithAsset(K2Node, Asset);
+		const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(K2Node->GetGraph());
+		if (!AssetReferenceFilter.IsValid() || AssetReferenceFilter->PassesFilter(FAssetData(Asset)))
+		{
+			UpdateNodeWithAsset(K2Node, Asset);
+		}
 	}
 }
 
 void UAnimationGraphSchema::DroppedAssetsOnPin(const TArray<FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraphPin* Pin) const
 {
 	UAnimationAsset* Asset = FAssetData::GetFirstAsset<UAnimationAsset>(Assets);
-	if ((Asset != NULL) && (Pin != NULL))
+	if ((Asset != nullptr) && (Pin != nullptr))
 	{
-		// Don't have access to bounding information for node, using fixed offset that should work for most cases.
-		const FVector2f FixedOffset(-250.0f, 50.0f);
-		SpawnNodeFromAsset(Asset, GraphPosition + FixedOffset, Pin->GetOwningNode()->GetGraph(), Pin);
+		const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(Pin->GetOwningNode()->GetGraph());
+		if (!AssetReferenceFilter.IsValid() || AssetReferenceFilter->PassesFilter(FAssetData(Asset)))
+		{
+			// Don't have access to bounding information for node, using fixed offset that should work for most cases.
+			const FVector2f FixedOffset(-250.0f, 50.0f);
+			SpawnNodeFromAsset(Asset, GraphPosition + FixedOffset, Pin->GetOwningNode()->GetGraph(), Pin);
+		}
 	}
 }
 
-void UAnimationGraphSchema::GetAssetsNodeHoverMessage(const TArray<FAssetData>& Assets, const UEdGraphNode* HoverNode, FString& OutTooltipText, bool& OutOkIcon) const 
+void UAnimationGraphSchema::GetAssetsNodeHoverMessage(const TArray<FAssetData>& Assets, const UEdGraphNode* HoverNode, FString& OutTooltipText, bool& OutOkIcon) const
 { 
 	UAnimationAsset* Asset = FAssetData::GetFirstAsset<UAnimationAsset>(Assets);
-	if ((Asset == NULL) || (HoverNode == NULL) || !HoverNode->IsA(UAnimGraphNode_Base::StaticClass()))
+	if ((Asset == nullptr) || (HoverNode == nullptr) || !HoverNode->IsA(UAnimGraphNode_Base::StaticClass()))
 	{
-		OutTooltipText = TEXT("");
+		OutTooltipText.Reset();
 		OutOkIcon = false;
 		return;
 	}
@@ -736,8 +755,18 @@ void UAnimationGraphSchema::GetAssetsNodeHoverMessage(const TArray<FAssetData>& 
 	}
 	else if (bCanPlayAsset)
 	{
-		OutOkIcon = true;
-		OutTooltipText = FText::Format(LOCTEXT("AssetNodeHoverMessage_Success", "Change node to play '{0}'"), FText::FromString(Asset->GetName())).ToString();
+		const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(HoverNode->GetGraph());
+		FText FailureReason;
+		if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(FAssetData(Asset), &FailureReason))
+		{
+			OutOkIcon = false;
+			OutTooltipText = FailureReason.ToString();
+		}
+		else
+		{
+			OutOkIcon = true;
+			OutTooltipText = FText::Format(LOCTEXT("AssetNodeHoverMessage_Success", "Change node to play '{0}'"), FText::FromString(Asset->GetName())).ToString();
+		}
 	}
 	else
 	{
@@ -749,9 +778,9 @@ void UAnimationGraphSchema::GetAssetsNodeHoverMessage(const TArray<FAssetData>& 
 void UAnimationGraphSchema::GetAssetsPinHoverMessage(const TArray<FAssetData>& Assets, const UEdGraphPin* HoverPin, FString& OutTooltipText, bool& OutOkIcon) const 
 { 
 	UAnimationAsset* Asset = FAssetData::GetFirstAsset<UAnimationAsset>(Assets);
-	if ((Asset == NULL) || (HoverPin == NULL))
+	if ((Asset == nullptr) || (HoverPin == nullptr))
 	{
-		OutTooltipText = TEXT("");
+		OutTooltipText.Reset();
 		OutOkIcon = false;
 		return;
 	}
@@ -765,8 +794,18 @@ void UAnimationGraphSchema::GetAssetsPinHoverMessage(const TArray<FAssetData>& A
 
 	if (bSkelMatch && bTypeMatch && bDirectionMatch)
 	{
-		OutOkIcon = true;
-		OutTooltipText = FText::Format(LOCTEXT("AssetPinHoverMessage_Success", "Play {0} and feed to {1}"), FText::FromString(Asset->GetName()), FText::FromName(HoverPin->PinName)).ToString();
+		const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(HoverPin->GetOwningNode()->GetGraph());
+		FText FailureReason;
+		if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(FAssetData(Asset), &FailureReason))
+		{
+			OutOkIcon = false;
+			OutTooltipText = FailureReason.ToString();
+		}
+		else
+		{
+			OutOkIcon = true;
+			OutTooltipText = FText::Format(LOCTEXT("AssetPinHoverMessage_Success", "Play {0} and feed to {1}"), FText::FromString(Asset->GetName()), FText::FromName(HoverPin->PinName)).ToString();
+		}
 	}
 	else
 	{
@@ -793,21 +832,41 @@ void UAnimationGraphSchema::GetAssetsGraphHoverMessage(const TArray<FAssetData>&
 				OutTooltipText = LOCTEXT("SkeletonsNotCompatible", "Skeletons are not compatible").ToString();
 			}
 		}
-		else if(UAnimMontage* Montage = FAssetData::GetFirstAsset<UAnimMontage>(Assets))
+		else if(UAnimMontage* Montage = Cast<UAnimMontage>(AnimationAsset))
 		{
 			OutOkIcon = false;
 			OutTooltipText = LOCTEXT("NoMontagesInAnimGraphs", "Montages cannot be used in animation graphs").ToString();
 		}
 		else
 		{
-			OutOkIcon = true;
-			OutTooltipText = TEXT("");
+			const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(HoverGraph);
+			FText FailureReason;
+			if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(FAssetData(AnimationAsset), &FailureReason))
+			{
+				OutOkIcon = false;
+				OutTooltipText = FailureReason.ToString();
+			}
+			else
+			{
+				OutOkIcon = true;
+				OutTooltipText.Reset();
+			}
 		}
 	}
 	else if(UPhysicsAsset* PhysicsAsset = FAssetData::GetFirstAsset<UPhysicsAsset>(Assets))
 	{
-		OutOkIcon = true;
-		OutTooltipText = TEXT("");
+		const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(HoverGraph);
+		FText FailureReason;
+		if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(FAssetData(PhysicsAsset), &FailureReason))
+		{
+			OutOkIcon = false;
+			OutTooltipText = FailureReason.ToString();
+		}
+		else
+		{
+			OutOkIcon = true;
+			OutTooltipText.Reset();
+		}
 	}
 }
 
@@ -1224,6 +1283,21 @@ FVector2D UAnimationGraphSchema::GetPositionForNewLinkedInputPoseNode(UEdGraph& 
 
 		return FVector2D(BottomMostLinkedInputPoseBounds.Min.X, BottomMostLinkedInputPoseBounds.Max.Y + 10.0f);
 	}
+}
+
+TSharedPtr<IAssetReferenceFilter> UAnimationGraphSchema::MakeAssetReferenceFilter(const UEdGraph* Graph)
+{
+	if (const UBlueprint* Blueprint = FBlueprintEditorUtils::FindBlueprintForGraph(Graph))
+	{
+		if (GEditor)
+		{
+			FAssetReferenceFilterContext AssetReferenceFilterContext;
+			AssetReferenceFilterContext.AddReferencingAsset(Blueprint);
+			return GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext);
+		}
+	}
+
+	return {};
 }
 
 #undef LOCTEXT_NAMESPACE

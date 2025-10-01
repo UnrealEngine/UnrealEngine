@@ -14,6 +14,7 @@
 
 enum class EPCGElementType : uint8;
 
+class IAssetReferenceFilter;
 class UPCGEditorGraph;
 
 struct FPCGActionsFilter
@@ -75,6 +76,9 @@ protected:
 	PCGEDITOR_API virtual void GetDataAssetActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter) const;
 
 	PCGEDITOR_API virtual bool TryCreateConnectionInternal(UEdGraphPin* A, UEdGraphPin* B, bool bAddConversionNodeIfNeeded) const;
+
+private:
+	static TSharedPtr<IAssetReferenceFilter> MakeAssetReferenceFilter(const UEdGraph* Graph);
 };
 
 class FPCGEditorConnectionDrawingPolicy : public FConnectionDrawingPolicy

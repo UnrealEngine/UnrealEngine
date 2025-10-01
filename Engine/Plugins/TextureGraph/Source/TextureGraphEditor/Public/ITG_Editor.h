@@ -45,6 +45,11 @@ public:
 	 */
 	virtual FText					GetOriginalObjectName() const { return FText::GetEmpty(); }
 
+	/**
+	 * Creates an IAssetReferenceFilter that can be used to check if an asset is valid to be used with this texture graph.
+	 */
+	virtual TSharedPtr<IAssetReferenceFilter> MakeAssetReferenceFilter() const { return {}; }
+
 	/** Gets the TextureGraph edited */
 	virtual class UMixInterface*	GetTextureGraphInterface() const = 0;
 

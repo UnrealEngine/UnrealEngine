@@ -353,7 +353,9 @@ ENUM_CLASS_FLAGS(EAssetReferenceFilterRole);
 /** Struct used in filtering allowed references between assets. Passes context about the referencers to game-level filters */
 struct FAssetReferenceFilterContext
 {
+	UNREALED_API void AddReferencingAsset(const UObject* InReferencingAsset, FAssetData::ECreationFlags InCreationFlags = FAssetData::ECreationFlags::None, EAssetReferenceFilterProperties InProperties = EAssetReferenceFilterProperties::None);
 	UNREALED_API void AddReferencingAsset(const FAssetData& InReferencingAsset, EAssetReferenceFilterProperties InProperties = EAssetReferenceFilterProperties::None);
+	UNREALED_API void AddReferencingAssets(TConstArrayView<UObject*> InReferencingAssets, FAssetData::ECreationFlags InCreationFlags = FAssetData::ECreationFlags::None, EAssetReferenceFilterProperties InProperties = EAssetReferenceFilterProperties::None);
 	UNREALED_API void AddReferencingAssets(const TArray<FAssetData>& InReferencingAssets, EAssetReferenceFilterProperties InProperties = EAssetReferenceFilterProperties::None);
 	UNREALED_API void AddReferencingAssetsFromPropertyHandle(const TSharedPtr<class IPropertyHandle>& PropertyHandle, FAssetData::ECreationFlags InCreationFlags = FAssetData::ECreationFlags::None);
 

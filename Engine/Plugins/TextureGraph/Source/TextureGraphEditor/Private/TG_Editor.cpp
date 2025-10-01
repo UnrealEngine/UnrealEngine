@@ -61,6 +61,7 @@
 #include "EdGraph/TG_EditorErrorReporter.h"
 #include "Misc/UObjectToken.h"
 #include "EdGraph/TG_EdGraphSchemaActions.h"
+#include "Editor/EditorEngine.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Expressions/Input/TG_Expression_Graph.h"
 #include "Model/Mix/MixInterface.h"
@@ -433,6 +434,18 @@ TStatId FTG_Editor::GetStatId() const
 FText FTG_Editor::GetOriginalObjectName() const
 {
 	return FText::FromString(GetEditingObjects()[0]->GetName());
+}
+
+TSharedPtr<IAssetReferenceFilter> FTG_Editor::MakeAssetReferenceFilter() const
+{
+	if (GEditor)
+	{
+		FAssetReferenceFilterContext AssetReferenceFilterContext;
+		AssetReferenceFilterContext.AddReferencingAssets(GetEditingObjects());
+		return GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext);
+	}
+
+	return {};
 }
 
 UTG_Expression* FTG_Editor::CreateNewExpression(UClass* NewExpressionClass, const FVector2D& NodePos, bool bAutoSelect, bool bAutoAssignResource, const class UEdGraph* Graph /*= nullptr*/)
