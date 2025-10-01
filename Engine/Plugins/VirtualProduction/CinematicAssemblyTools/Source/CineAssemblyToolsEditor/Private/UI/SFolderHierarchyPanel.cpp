@@ -2,6 +2,7 @@
 
 #include "SFolderHierarchyPanel.h"
 
+#include "Algo/Contains.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetViewUtils.h"
 #include "CineAssemblyNamingTokens.h"
@@ -271,6 +272,12 @@ TSharedRef<ITableRow> SFolderHierarchyPanel::OnGenerateRow(TSharedPtr<FTemplateF
 	return SNew(STableRow<TSharedPtr<FTemplateFolderTreeItem>>, OwnerTable)
 		.ShowSelection(true)
 		.Padding(FMargin(8.0f, 2.0f, 8.0f, 0.0f))
+ 		.OnCanAcceptDrop_Lambda([this](const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, TSharedPtr<FTemplateFolderTreeItem> InItem)
+ 			{
+ 				return (InItem != PluginRootItem) ? EItemDropZone::OntoItem : TOptional<EItemDropZone>();
+			})
+		.OnAcceptDrop(this, &SFolderHierarchyPanel::OnTreeRowAcceptDrop)
+		.OnDragDetected(this, &SFolderHierarchyPanel::OnTreeRowDragDetected)
 		.Content()
 		[
 			SNew(SHorizontalBox)
@@ -444,6 +451,71 @@ void SFolderHierarchyPanel::OnTreeViewDoubleClick(TSharedPtr<FTemplateFolderTree
 		FSlateApplication::Get().SetKeyboardFocus(TreeItem->NameWidget.ToSharedRef());
 		TreeItem->NameWidget->EnterEditingMode();
 	}
+}
+
+FReply SFolderHierarchyPanel::OnTreeRowDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	if (MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+	{
+		TArray<TSharedPtr<FTemplateFolderTreeItem>> SelectedTreeItems = TreeView->GetSelectedItems();
+		if (SelectedTreeItems.Num() == 1)
+		{
+			TSharedPtr<FTemplateFolderTreeItem> SelectedTreeItem = SelectedTreeItems[0];
+
+			// Only editable tree rows can be dragged
+			if (SelectedTreeItem->bIsReadOnly)
+			{
+				return FReply::Handled();
+			}
+
+			const FString SelectedFolderName = FPaths::GetPathLeaf(SelectedTreeItem->Path.GetInternalPathString());
+			TSharedRef<FTemplateFolderDragDrop> Operation = FTemplateFolderDragDrop::New(SelectedFolderName);
+			Operation->SourceTreeItem = SelectedTreeItem;
+
+ 			Operation->OnDropNotHandled.BindLambda([this, SelectedTreeItem]()
+ 				{
+					// Return the dragged folder to its original location in the tree
+					SelectedTreeItem->Parent->Children.Add(SelectedTreeItem);
+					SetExpansionRecursive(SelectedTreeItem, true);
+					TreeView->RequestTreeRefresh();
+ 				});
+
+			// Remove this item from the tree while it is being dragged
+			SelectedTreeItem->Parent->Children.Remove(SelectedTreeItem);
+
+			TreeView->RequestTreeRefresh();
+			return FReply::Handled().BeginDragDrop(Operation);
+		}
+	}
+
+	return FReply::Unhandled();
+}
+
+FReply SFolderHierarchyPanel::OnTreeRowAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, TSharedPtr<FTemplateFolderTreeItem> InItem)
+{
+	TSharedPtr<FTemplateFolderDragDrop> Operation = InDragDropEvent.GetOperationAs<FTemplateFolderDragDrop>();
+	if (Operation.IsValid())
+	{
+		// If an item with the same name already exists in the drop location, do not handle the drop (the dragged item will be reset to its original location)
+		if (Algo::ContainsBy(InItem->Children, FContentBrowserItemPath(InItem->Path.GetInternalPathString() / Operation->ItemName, EContentBrowserPathType::Internal), &FTemplateFolderTreeItem::Path))
+		{
+			return FReply::Unhandled();
+		}
+
+		// Add the dropped item as a child to the folder it was dropped on
+		InItem->Children.Add(Operation->SourceTreeItem);
+		Operation->SourceTreeItem->Parent = InItem;
+
+		// Update the paths of everything in the subtree to be relative to the new parent folder
+		SetChildrenPathRecursive(InItem, InItem->Path.GetInternalPathString());
+
+		InItem->Children.Sort([](const TSharedPtr<FTemplateFolderTreeItem>& A, const TSharedPtr<FTemplateFolderTreeItem>& B) { return A->Path.GetInternalPathString() < B->Path.GetInternalPathString(); });
+
+		SetExpansionRecursive(InItem, true);
+		TreeView->RequestTreeRefresh();
+	}
+
+	return FReply::Handled();
 }
 
 void SFolderHierarchyPanel::BuildTreeFromProductionTemplate()
@@ -1014,6 +1086,59 @@ FText SFolderHierarchyPanel::GetFolderStatusText(TSharedPtr<FTemplateFolderTreeI
 		return LOCTEXT("Status_MissingDoNotCreate", "Do Not Create");
 	default:
 		return FText::GetEmpty();
+	}
+}
+
+TSharedRef<FTemplateFolderDragDrop> FTemplateFolderDragDrop::New(const FString& Name)
+{
+	TSharedRef<FTemplateFolderDragDrop> DragDropOp = MakeShared<FTemplateFolderDragDrop>();
+	DragDropOp->MouseCursor = EMouseCursor::GrabHandClosed;
+	DragDropOp->ItemName = Name;
+	DragDropOp->Construct();
+
+	return DragDropOp;
+}
+
+TSharedPtr<SWidget> FTemplateFolderDragDrop::GetDefaultDecorator() const
+{
+	return SNew(SBorder)
+		.Padding(8.0f)
+		.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.PanelBackground"))
+		[
+			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(0.0f, 0.0f, 2.0f, 0.0f)
+				[
+					SNew(SImage)
+						.ColorAndOpacity(FAppStyle::Get().GetSlateColor("ContentBrowser.DefaultFolderColor"))
+						.Image(FCineAssemblyToolsStyle::Get().GetBrush("Icons.Folder"))
+				]
+
+			+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock).Text(FText::FromString(ItemName))
+				]
+		];
+}
+
+void FTemplateFolderDragDrop::OnDragged(const class FDragDropEvent& DragDropEvent)
+{
+	if (CursorDecoratorWindow.IsValid())
+	{
+		CursorDecoratorWindow->MoveWindowTo(DragDropEvent.GetScreenSpacePosition() - (CursorDecoratorWindow->GetSizeInScreen() * FVector2f(0.0f, 0.5f)));
+	}
+}
+
+void FTemplateFolderDragDrop::OnDrop(bool bDropWasHandled, const FPointerEvent& MouseEvent)
+{
+	if (!bDropWasHandled)
+	{
+		OnDropNotHandled.ExecuteIfBound();
 	}
 }
 
