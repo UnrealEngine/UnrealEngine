@@ -4,6 +4,7 @@
 
 #include "Algo/Transform.h"
 #include "EdGraph/RigVMEdGraphSchema.h"
+#include "Kismet2/BlueprintEditorUtils.h"
 
 #define LOCTEXT_NAMESPACE "RigVMEditorRemoveUnusedMembersDialog"
 
@@ -140,28 +141,27 @@ namespace UE::RigVMEditor::Private
 		const TScriptInterface<IRigVMAssetInterface>& Asset,
 		const TArray<FName>& MemberNamesToRemove)
 	{
-		if (!Asset)
-		{
-			return;
-		}
-
-		// Variables
-		for (const FName& MemberNameToRemove : MemberNamesToRemove)
-		{
-			Asset->RemoveMemberVariable(MemberNameToRemove);
-		}
-
-		// Local variables
-		URigVMGraph* FocusedGraph = Asset->GetFocusedModel();
-		FRigVMClient* RigVMClient = Asset->GetRigVMClient();
+		UObject* Object = Asset ? Asset->GetObject() : nullptr;
+		URigVMGraph* FocusedGraph = Asset ? Asset->GetFocusedModel() : nullptr;
+		FRigVMClient* RigVMClient = Asset ? Asset->GetRigVMClient() : nullptr;
 		URigVMController* Controller = RigVMClient ? RigVMClient->GetController(FocusedGraph) : nullptr;
-		if (!FocusedGraph ||
+		if (!Asset || 
+			!Object ||
+			!FocusedGraph ||
 			!RigVMClient ||
 			!Controller)
 		{
 			return;
 		}
 
+		// Variables
+		Object->Modify();
+		if (!Asset->BulkRemoveMemberVariables(MemberNamesToRemove))
+		{
+			return;
+		}
+
+		// Local variables
 		for (const FRigVMGraphVariableDescription& VariableDescription : FocusedGraph->GetLocalVariables())
 		{
 			if (MemberNamesToRemove.Contains(VariableDescription.Name))

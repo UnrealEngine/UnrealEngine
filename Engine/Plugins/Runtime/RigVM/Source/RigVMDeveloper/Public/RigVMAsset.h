@@ -211,6 +211,7 @@ public:
 	virtual FName AddHostMemberVariableFromExternal(FRigVMExternalVariable InVariableToCreate, FString InDefaultValue = FString()) = 0;
 	virtual FName AddMemberVariable(const FName& InName, const FString& InCPPType, bool bIsPublic = false, bool bIsReadOnly = false, FString InDefaultValue = TEXT("")) = 0;
 	virtual bool RemoveMemberVariable(const FName& InName) = 0;
+	virtual bool BulkRemoveMemberVariables(const TArray<FName>& InNames) = 0;
 	virtual bool RenameMemberVariable(const FName& InOldName, const FName& InNewName) = 0;
 	virtual bool ChangeMemberVariableType(const FName& InName, const FString& InCPPType, bool bIsPublic = false, bool bIsReadOnly = false, FString InDefaultValue = TEXT("")) = 0;
 	virtual bool ChangeMemberVariableType(const FName& InName, const FEdGraphPinType& InType) = 0;
