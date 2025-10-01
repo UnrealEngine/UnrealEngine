@@ -244,7 +244,11 @@ bool IsClassificationAsync()
 
 bool UsesStochasticLightingClassification(EShaderPlatform InPlatform)
 {
-	return Substrate::IsSubstrateEnabled() && Substrate::IsSubstrateBlendableGBufferEnabled(InPlatform) && GetMaxSupportedFeatureLevel(InPlatform) > ERHIFeatureLevel::SM5 && CVarSubstrateUseStochasticLightingClassification.GetValueOnRenderThread();
+	return 
+		Substrate::IsSubstrateEnabled() && 
+		Substrate::IsSubstrateBlendableGBufferEnabled(InPlatform) && 
+		(DoesPlatformSupportLumenGI(InPlatform) || MegaLights::ShouldCompileShaders(InPlatform)) &&
+		CVarSubstrateUseStochasticLightingClassification.GetValueOnRenderThread();
 }
 
 static EPixelFormat GetClassificationTileFormat(const FIntPoint& InResolution, uint32 InTileEncoding)
