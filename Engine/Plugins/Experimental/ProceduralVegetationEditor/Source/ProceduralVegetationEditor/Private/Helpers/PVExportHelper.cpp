@@ -1,13 +1,13 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-
 #include "Helpers/PVExportHelper.h"
 
-#include "DynamicMeshEditor.h"
 #include "DynamicWindImportData.h"
 #include "DynamicWindSkeletalData.h"
 #include "EngineAnalytics.h"
+#include "IAssetTools.h"
 #include "MeshDescriptionToDynamicMesh.h"
+#include "ObjectTools.h"
 #include "PackageTools.h"
 #include "PlanarCut.h"
 #include "ProceduralVegetation.h"
@@ -19,7 +19,6 @@
 #include "SkinnedAssetCompiler.h"
 #include "StaticMeshCompiler.h"
 #include "UDynamicMesh.h"
-#include "ObjectTools.h"
 
 #include "Animation/Skeleton.h"
 
@@ -201,19 +200,6 @@ namespace PV::Export::Internal
 		}
 	}
 
-	template<typename T>
-	TObjectPtr<T> GetAssetOfType(const FString& LongPackageName)
-	{
-		UPackage* Package = LoadPackage(nullptr, *LongPackageName, LOAD_None);
-		if (Package == nullptr)
-		{
-			return nullptr;
-		}
-
-		const FName AssetName = FPackageName::GetShortFName(Package->GetFName());
-		return FindObjectFast<T>(Package, AssetName);
-	}
-
 	UPackage* CreateAssetPackage(const FString& LongPackageName)
 	{
 		UPackage* Package = LoadPackage(nullptr, *LongPackageName, LOAD_None);
@@ -256,10 +242,6 @@ namespace PV::Export::Internal
 		{
 			TransformIdx = Idx++;
 		}
-
-		FMeshDescription MeshDescription;
-		FStaticMeshAttributes Attributes(MeshDescription);
-		Attributes.Register();
 
 		constexpr bool bCenterPivot = false;
 		FTransform TransformOut;
@@ -1487,8 +1469,20 @@ namespace PV::Export
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::ExportCollectionAsMesh);
 
-		const FString MeshName = ExportParams.MeshName.ToString();
-		const FString MeshPackageName = ExportParams.GetOutputMeshPackagePath();
+		FString MeshName = ExportParams.MeshName.ToString();
+		FString MeshPackageName = ExportParams.GetOutputMeshPackagePath();
+		if (FPackageName::DoesPackageExist(MeshPackageName))
+		{
+			if (ExportParams.ReplacePolicy == EPVAssetReplacePolicy::Append)
+			{
+				IAssetTools::Get().CreateUniqueAssetName(MeshPackageName, TEXT(""), MeshPackageName, MeshName);
+			}
+			else if (ExportParams.ReplacePolicy == EPVAssetReplacePolicy::Ignore)
+			{
+				return false;
+			}
+		}
+
 		const bool bCreateNaniteFoliage = ExportParams.bCreateNaniteFoliage && NaniteAssembliesSupported();
 		const bool bShouldExportFoliage = ExportParams.bShouldExportFoliage;
 
@@ -1506,13 +1500,14 @@ namespace PV::Export
 
 			Analytics::SendExportStartEvent(ExportAnalyticsAttributes);
 
-			if (TObjectPtr<UStaticMesh> ExistingMeshAsset = Internal::GetAssetOfType<UStaticMesh>(MeshPackageName))
+			TObjectPtr<UPackage> MeshPackage = Internal::CreateAssetPackage(MeshPackageName);
+			if (TObjectPtr<UStaticMesh> ExistingMeshAsset = Cast<UStaticMesh>(MeshPackage->FindAssetInPackage()))
 			{
 				ExistingMeshAsset->SetExternalPackage(nullptr);
 				ExistingMeshAsset->MarkAsGarbage();
 			}
 
-			const TObjectPtr<UStaticMesh> ExportMesh = NewObject<UStaticMesh>(Internal::CreateAssetPackage(MeshPackageName), *MeshName, RF_Standalone | RF_Public);
+			const TObjectPtr<UStaticMesh> ExportMesh = NewObject<UStaticMesh>(MeshPackage, *MeshName, RF_Standalone | RF_Public);
 
 			ModifiedPackages.Add(ExportMesh->GetOutermost());
 
@@ -1539,8 +1534,21 @@ namespace PV::Export
 				return false;
 			}
 
-			const FString SkeletonName = ExportParams.GetOutputSkeletonName();
-			const FString SkeletonPackageName = ExportParams.GetOutputSkeletonPackagePath();
+			FString SkeletonName = ExportParams.GetOutputSkeletonName();
+			FString SkeletonPackageName = ExportParams.GetOutputSkeletonPackagePath();
+
+			if (FPackageName::DoesPackageExist(SkeletonPackageName))
+			{
+				if (ExportParams.ReplacePolicy == EPVAssetReplacePolicy::Append)
+				{
+					IAssetTools::Get().CreateUniqueAssetName(SkeletonPackageName, TEXT(""), SkeletonPackageName, SkeletonName);
+				}
+				else if (ExportParams.ReplacePolicy == EPVAssetReplacePolicy::Ignore)
+				{
+					return false;
+				}
+			}
+			
 			if (Utilities::DoesConflictingPackageExist(SkeletonPackageName, USkeleton::StaticClass()))
 			{
 				return false;
@@ -1548,20 +1556,23 @@ namespace PV::Export
 
 			Analytics::SendExportStartEvent(ExportAnalyticsAttributes);
 
-			if (TObjectPtr<USkeletalMesh> ExistingMeshAsset = Internal::GetAssetOfType<USkeletalMesh>(MeshPackageName))
+			TObjectPtr<UPackage> MeshPackage = Internal::CreateAssetPackage(MeshPackageName);
+			TObjectPtr<UPackage> SkeletonPackage = Internal::CreateAssetPackage(SkeletonPackageName);
+
+			if (TObjectPtr<USkeletalMesh> ExistingMeshAsset = Cast<USkeletalMesh>(MeshPackage->FindAssetInPackage()))
 			{
 				ExistingMeshAsset->SetExternalPackage(nullptr);
 				ExistingMeshAsset->MarkAsGarbage();
 			}
 			
-			if (TObjectPtr<USkeleton> ExistingSkeletonAsset = Internal::GetAssetOfType<USkeleton>(SkeletonPackageName))
+			if (TObjectPtr<USkeleton> ExistingSkeletonAsset = Cast<USkeleton>(SkeletonPackage->FindAssetInPackage()))
 			{
 				ExistingSkeletonAsset->SetExternalPackage(nullptr);
 				ExistingSkeletonAsset->MarkAsGarbage();
 			}
 
-			const TObjectPtr<USkeletalMesh> ExportMesh = NewObject<USkeletalMesh>(Internal::CreateAssetPackage(MeshPackageName), *MeshName, RF_Standalone | RF_Public);
-			const TObjectPtr<USkeleton> ExportSkeleton = NewObject<USkeleton>(Internal::CreateAssetPackage(SkeletonPackageName), *SkeletonName, RF_Standalone | RF_Public);
+			const TObjectPtr<USkeletalMesh> ExportMesh = NewObject<USkeletalMesh>(MeshPackage, *MeshName, RF_Standalone | RF_Public);
+			const TObjectPtr<USkeleton> ExportSkeleton = NewObject<USkeleton>(SkeletonPackage, *SkeletonName, RF_Standalone | RF_Public);
 			
 			ExportMesh->SetSkeleton(ExportSkeleton);
 

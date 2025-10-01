@@ -3,6 +3,7 @@
 
 #include "Engine/EngineTypes.h"
 #include "PVWindSettings.h"
+
 #include "Misc/Paths.h"
 #include "PVExportParams.generated.h"
 
@@ -11,6 +12,19 @@ enum class EPVExportMeshType: uint8
 {
 	StaticMesh,
 	SkeletalMesh,
+};
+
+UENUM()
+enum class EPVAssetReplacePolicy : uint8
+{
+	/** Create new assets with numbered suffixes */
+	Append,
+
+	/** Replaces existing asset with new asset */
+	Replace,
+
+	/** Ignores the new asset and keeps the existing asset */
+	Ignore,
 };
 
 USTRUCT()
@@ -24,28 +38,32 @@ struct PROCEDURALVEGETATION_API FPVExportParams
 	UPROPERTY()
 	bool bShouldExportFoliage = true;
 
-	UPROPERTY(EditAnywhere, Category = "Export", Meta = (ContentDir, DisplayName = "Content Browser Folder", Tooltip="Path to the folder where exported mesh will be saved\n\nPath to the folder where exported mesh will be saved."))
+	UPROPERTY(EditAnywhere, Category = "Asset", Meta = (ContentDir, DisplayName = "Content Browser Folder", Tooltip="Path to the folder where exported mesh will be saved\n\nPath to the folder where exported mesh will be saved."))
 	FDirectoryPath ContentBrowserFolder;
 
-	UPROPERTY(EditAnywhere, Category = "Export", Meta = (DisplayName = "Mesh Name", Tooltip="Name of the exported mesh\n\nName of the exported mesh."))
+	UPROPERTY(EditAnywhere, Category = "Asset", Meta = (DisplayName = "Mesh Name", Tooltip="Name of the exported mesh\n\nName of the exported mesh."))
 	FName MeshName;
 
-	UPROPERTY(EditAnywhere, Category = "Export", Meta = (DisplayName = "Export Mesh Type", Tooltip="Static Mesh or Skeletal Mesh."))
+	UPROPERTY(EditAnywhere, Category = "Asset", Meta = (DisplayName = "Asset Replace Policy", Tooltip="Export behaviour if asset already exists."))
+	EPVAssetReplacePolicy ReplacePolicy = EPVAssetReplacePolicy::Replace;
+
+	UPROPERTY(EditAnywhere, Category = "Mesh", Meta = (DisplayName = "Export Mesh Type", Tooltip="Static Mesh or Skeletal Mesh."))
 	EPVExportMeshType ExportMeshType = EPVExportMeshType::SkeletalMesh;
 
-	UPROPERTY(EditAnywhere, Category = "Export", Meta = (DisplayName = "Create Nanite Foliage", Tooltip="Add Nanite foliage support for the exported mesh."))
+	UPROPERTY(EditAnywhere, Category = "Mesh | Nanite", Meta = (DisplayName = "Create Nanite Foliage", Tooltip="Add Nanite foliage support for the exported mesh."))
 	bool bCreateNaniteFoliage = true;
 	
-	UPROPERTY(EditAnywhere, Category = "Export", Meta = (DisplayName = "Nanite Shape Preservation Method", Tooltip="Shape preservation setting to be used in nanite settings."))
+	UPROPERTY(EditAnywhere, Category = "Mesh | Nanite", Meta = (DisplayName = "Nanite Shape Preservation Method", Tooltip="Shape preservation setting to be used in nanite settings."))
 	ENaniteShapePreservation NaniteShapePreservation = ENaniteShapePreservation::Voxelize;
 
-	UPROPERTY(EditAnywhere, Category = "Export", Meta = (EditCondition = "ExportMeshType == EPVExportMeshType::SkeletalMesh"))
+	UPROPERTY(EditAnywhere, Category = "Mesh | Dynamic Wind", Meta = (EditCondition = "ExportMeshType == EPVExportMeshType::SkeletalMesh"))
 	TObjectPtr<UPVWindSettings> WindSettings;
 
 	void Initialize(const FString& InAssetPath, const FString& InName, const FString& InDefaultWindSettingsPath)
 	{
 		ContentBrowserFolder.Path = FPaths::GetPath(InAssetPath);
 		MeshName = FName(InName);
+		ReplacePolicy = EPVAssetReplacePolicy::Replace;
 
 		WindSettings = LoadObject<UPVWindSettings>(nullptr, InDefaultWindSettingsPath);
 	}

@@ -388,7 +388,7 @@ FReply FPVEditor::ExportInternal()
 		return !bHasInvalidPath;
 	};
 
-	const static auto ShouldOverwriteUnsavedChanges = [](const TArray<UPCGNode*>& NodesToExport)->bool 
+	const static auto ShouldOverwriteAssets = [](const TArray<UPCGNode*>& NodesToExport)->bool 
 	{
 		TArray<FString> ExportPaths;
 		ExportPaths.Reserve(NodesToExport.Num() * 2);
@@ -397,6 +397,10 @@ FReply FPVEditor::ExportInternal()
 		{
 			const UPVOutputSettings* OutputSettings = CastChecked<const UPVOutputSettings>(Node->GetSettings());
 			const FPVExportParams& ExportParams = OutputSettings->ExportSettings;
+			if (ExportParams.ReplacePolicy != EPVAssetReplacePolicy::Replace)
+			{
+				continue;
+			}
 			ExportPaths.Add(ExportParams.GetOutputMeshPackagePath());
 			if (ExportParams.ExportMeshType == EPVExportMeshType::SkeletalMesh)
 			{
@@ -549,7 +553,7 @@ FReply FPVEditor::ExportInternal()
 		return FReply::Handled();
 	}
 
-	if (!ShouldOverwriteUnsavedChanges(NodesToExport))
+	if (!ShouldOverwriteAssets(NodesToExport))
 	{
 		return FReply::Handled();
 	}
@@ -634,7 +638,7 @@ FReply FPVEditor::ExportInternal()
 			else
 			{
 				ErrorMessages.AddError(FText::Format(
-					LOCTEXT("ExportFailed_UnknownError", "Failed to export mesh \"{0}\" due to unkown error, export aborted."),
+					LOCTEXT("ExportFailed_UnknownError", "Failed to export mesh \"{0}\" due to unknown error, export aborted."),
 					FText::FromName(OutputSettings->ExportSettings.MeshName)
 				));
 			}
