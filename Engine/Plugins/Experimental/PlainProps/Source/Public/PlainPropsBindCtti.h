@@ -6,6 +6,7 @@
 #include "PlainPropsCtti.h"
 #include "PlainPropsSpecify.h"
 #include "PlainPropsTypename.h"
+#include "Containers/StaticArray.h"
 #include "Containers/StringView.h"
 #include <tuple>
 
@@ -585,6 +586,30 @@ void BindNativeStruct(FSchemaBindings& Out, FBothStructId Both, EMemberPresence 
 		const FStructSpec Spec = { Both.DeclId, SuperId, /* no CTTI version yet */ 0, Occupancy, {}, {} };
 		Out.BindStruct(Both.BindId, {}, Spec);
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+struct FAuxMember
+{
+	FMemberId			Name;
+	FMemberBinding		Binding;
+	FMemberSpec			Spec;
+};
+
+template<class Ctti, class Runtime>
+TStaticArray<FAuxMember, Ctti::NumVars> BindAuxMembers()
+{
+	static_assert(std::is_void_v<typename Ctti::Super>, "Inheritance support unimplemented");
+
+	TStaticArray<FAuxMember, Ctti::NumVars> Out;
+	ForEachVar<Ctti>([&]<class Var>()
+	{
+		FAuxMember& Aux = Out[Var::Index];
+		Aux.Name = Runtime::Ids::IndexMember(Var::Name);
+		Aux.Binding = BindMember<typename Var::Type, Runtime>(Var::Offset, /* out */ Aux.Spec);
+	});
+	return Out;
 }
 
 } // namespace PlainProps

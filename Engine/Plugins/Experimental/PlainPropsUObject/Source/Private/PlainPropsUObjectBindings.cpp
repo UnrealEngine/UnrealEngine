@@ -3068,6 +3068,7 @@ public:
 
 	void											BindSuper(FDeclId SuperId);
 	void											BindMember(FProperty* Property);
+	void											Interlace(TConstArrayView<FAuxMember> Members);
 	TConstArrayView<FMemberBinding>					GetMembers() const { return Members; }
 	FStructDeclarationPtr							Declare() const;	
 
