@@ -1011,16 +1011,7 @@ class FSubstrateMaterialTileClassificationPassCS : public FGlobalShader
 
 	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters) 
 	{ 
-		bool bUsed = ShouldCompilePermutation(Parameters);
-		if (bUsed)
-		{
-			FPermutationDomain PermutationVector(Parameters.PermutationId);
-			if (PermutationVector.Get<FWaveOps>() && !DoesRuntimeSupportWave64())
-			{
-				bUsed = false;
-			}
-		}
-		return bUsed ? EShaderPermutationPrecacheRequest::Precached : EShaderPermutationPrecacheRequest::NotUsed;
+		return ShouldCompilePermutation(Parameters) ? EShaderPermutationPrecacheRequest::Precached : EShaderPermutationPrecacheRequest::NotUsed;
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -1666,7 +1657,8 @@ void AddSubstrateMaterialClassificationPass(FRDGBuilder& GraphBuilder, const FMi
 		}
 
 		// Our current classification require 64 waves
-		const bool bWaveOps = DoesRuntimeSupportWave64() && SubstrateSupportsWaveOps(Platform) != ERHIFeatureSupport::Unsupported;
+		const bool bWaveOps = SubstrateSupportsWaveOps(Platform) != ERHIFeatureSupport::Unsupported;
+		const bool bWaveOps64 = DoesRuntimeSupportWave64() && bWaveOps ;
 		
 		const FSubstrateViewData* SubstrateViewData = &View.SubstrateViewData;
 		const FSubstrateSceneData* SubstrateSceneData = View.SubstrateViewData.SceneData;
@@ -1735,7 +1727,7 @@ void AddSubstrateMaterialClassificationPass(FRDGBuilder& GraphBuilder, const FMi
 			auto MarkClosureTilePass = [&](ESubstrateTileType TileType)
 			{
 				FSubstrateClosureTilePassCS::FPermutationDomain PermutationVector;
-				PermutationVector.Set< FSubstrateClosureTilePassCS::FWaveOps >(bWaveOps);
+				PermutationVector.Set< FSubstrateClosureTilePassCS::FWaveOps >(bWaveOps64);
 				TShaderMapRef<FSubstrateClosureTilePassCS> ComputeShader(View.ShaderMap, PermutationVector);
 				FSubstrateClosureTilePassCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSubstrateClosureTilePassCS::FParameters>();
 				PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
@@ -1756,7 +1748,7 @@ void AddSubstrateMaterialClassificationPass(FRDGBuilder& GraphBuilder, const FMi
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
-					RDG_EVENT_NAME("Substrate::ClosureTileAndOffsets(%s - %s)", ToString(TileType), bWaveOps ? TEXT("Wave") : TEXT("SharedMemory")),
+					RDG_EVENT_NAME("Substrate::ClosureTileAndOffsets(%s - %s)", ToString(TileType), bWaveOps64 ? TEXT("Wave") : TEXT("SharedMemory")),
 					PassFlags,
 					ComputeShader,
 					PassParameters,
