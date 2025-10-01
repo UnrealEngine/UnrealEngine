@@ -236,6 +236,11 @@ TArray<USplineComponent*> UPCGInteractiveToolSettings_SplineBase::GetWorkingSpli
 	return Result;
 }
 
+FName UPCGInteractiveToolSettings_Spline::StaticGetToolTag()
+{
+	return PCGDrawSplineTool::Constants::SplineToolTag;
+}
+
 const UScriptStruct* UPCGInteractiveToolSettings_Spline::GetWorkingDataType() const
 {
 	return FPCGInteractiveToolWorkingData_Spline::StaticStruct();
@@ -243,7 +248,7 @@ const UScriptStruct* UPCGInteractiveToolSettings_Spline::GetWorkingDataType() co
 
 FName UPCGInteractiveToolSettings_Spline::GetToolTag() const
 {
-	return PCGDrawSplineTool::Constants::SplineToolTag;
+	return StaticGetToolTag();
 }
 
 void UPCGInteractiveToolSettings_Spline::OnWorkingDataInitialized(FPCGInteractiveToolWorkingData* WorkingData) const
@@ -254,6 +259,11 @@ void UPCGInteractiveToolSettings_Spline::OnWorkingDataInitialized(FPCGInteractiv
 	}
 }
 
+FName UPCGInteractiveToolSettings_SplineSurface::StaticGetToolTag()
+{
+	return PCGDrawSplineTool::Constants::SplineSurfaceToolTag;
+}
+
 const UScriptStruct* UPCGInteractiveToolSettings_SplineSurface::GetWorkingDataType() const
 {
 	return FPCGInteractiveToolWorkingData_SplineSurface::StaticStruct();
@@ -261,7 +271,7 @@ const UScriptStruct* UPCGInteractiveToolSettings_SplineSurface::GetWorkingDataTy
 
 FName UPCGInteractiveToolSettings_SplineSurface::GetToolTag() const
 {
-	return PCGDrawSplineTool::Constants::SplineSurfaceToolTag;
+	return StaticGetToolTag();
 }
 
 void UPCGInteractiveToolSettings_Spline::OnPropertyModified(UObject* Object, FProperty* Property)

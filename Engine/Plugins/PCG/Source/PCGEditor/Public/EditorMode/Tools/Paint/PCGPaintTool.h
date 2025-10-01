@@ -20,6 +20,8 @@ class PCGEDITOR_API UPCGInteractiveToolSettings_PaintTool : public UPCGInteracti
 public:
 	UPCGInteractiveToolSettings_PaintTool();
 
+	static FName StaticGetToolTag();
+
 	// ~Begin UPCGInteractiveToolSettings interface
 	virtual FName GetToolTag() const override;
 	virtual const UScriptStruct* GetWorkingDataType() const override;

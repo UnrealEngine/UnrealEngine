@@ -31,9 +31,14 @@ UPCGInteractiveToolSettings_Volume::UPCGInteractiveToolSettings_Volume()
 	RaycastRuleCollection.RaycastRules.Add(IgnorePCGGeneratedComponentsRule);
 }
 
-FName UPCGInteractiveToolSettings_Volume::GetToolTag() const
+FName UPCGInteractiveToolSettings_Volume::StaticGetToolTag()
 {
 	return PCGVolumeTool::Constants::ToolTag;
+}
+
+FName UPCGInteractiveToolSettings_Volume::GetToolTag() const
+{
+	return StaticGetToolTag();
 }
 
 const UScriptStruct* UPCGInteractiveToolSettings_Volume::GetWorkingDataType() const

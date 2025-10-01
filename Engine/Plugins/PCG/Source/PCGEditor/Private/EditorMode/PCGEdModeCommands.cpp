@@ -69,12 +69,12 @@ FPCGEditorModeToolCommands::FPCGEditorModeToolCommands()
  * @param ToolTip The tooltip for the tool
  * @param IconStyleName The style name for the icon to be used for the button
  */
-#define PCG_TOOL_COMMAND_INFO(CommandInfoSP, Name, Label, ToolTip, IconStyleName)\
+#define PCG_TOOL_COMMAND_INFO(CommandInfoSP, Name, Label, ToolTip, ToolTag, IconStyleName)\
 FUICommandInfo::MakeCommandInfo(AsShared()\
 	, CommandInfoSP\
 	, TEXT(Name"Tool")\
 	, LOCTEXT(Name"ToolLabel", Label)\
-	, LOCTEXT(Name"ToolTip", ToolTip)\
+	, FText::Format(LOCTEXT(Name"ToolTip", ToolTip), FFormatNamedArguments({{TEXT("ToolTag"), FText::FromName(ToolTag)}}))\
 	, FSlateIcon(FPCGEditorModeStyle::Get().GetStyleSetName(), IconStyleName)\
 	, EUserInterfaceActionType::ToggleButton\
 	, FInputChord())
@@ -84,10 +84,11 @@ void FPCGEditorModeToolCommands::RegisterCommands()
 	TInteractiveToolCommands::RegisterCommands();
 
 	/*** PCG EDITOR MODE TOOLS **/
-	PCG_TOOL_COMMAND_INFO(EnableDrawSplineTool, "DrawSpline", "Draw Spline", "Use the 'Draw Spline' tool to build a spline for PCG.", "PCGEditorMode.Tools.DrawSpline");
-	PCG_TOOL_COMMAND_INFO(EnableDrawSurfaceTool, "DrawSurface", "Draw Surface", "Use the 'Draw Surface' tool to build a spline for PCG.", "PCGEditorMode.Tools.DrawSurface");
-	PCG_TOOL_COMMAND_INFO(EnablePaintTool, "Paint", "Paint", "Use the 'Paint' tool to apply PCG points with a brush.", "PCGEditorMode.Context.Paint");
-	PCG_TOOL_COMMAND_INFO(EnableVolumeTool, "Volume", "Volume", "Create or updates a volume in the scene.", "PCGEditorMode.Tools.Volume");
+
+	PCG_TOOL_COMMAND_INFO(EnableDrawSplineTool, "DrawSpline", "Draw Spline", "Use the '{ToolTag}' tool to build a spline for PCG.", UPCGInteractiveToolSettings_Spline::StaticGetToolTag(), "PCGEditorMode.Tools.DrawSpline");
+	PCG_TOOL_COMMAND_INFO(EnableDrawSurfaceTool, "DrawSurface", "Draw Surface", "Use the '{ToolTag}' tool to build a closed spline representing an area for PCG.", UPCGInteractiveToolSettings_SplineSurface::StaticGetToolTag(), "PCGEditorMode.Tools.DrawSurface");
+	PCG_TOOL_COMMAND_INFO(EnablePaintTool, "Paint", "Paint", "Use the '{ToolTag}' tool to apply PCG points with a brush.", UPCGInteractiveToolSettings_PaintTool::StaticGetToolTag(), "PCGEditorMode.Context.Paint");
+	PCG_TOOL_COMMAND_INFO(EnableVolumeTool, "Volume", "Volume", "Create or updates a volume in the scene using the '{ToolTag}' tool.", UPCGInteractiveToolSettings_Volume::StaticGetToolTag(), "PCGEditorMode.Tools.Volume");
 }
 
 void FPCGEditorModeToolCommands::RegisterAllToolCommands()
