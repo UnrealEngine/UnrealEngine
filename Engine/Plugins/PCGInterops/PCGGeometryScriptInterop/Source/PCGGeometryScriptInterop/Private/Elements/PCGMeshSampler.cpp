@@ -210,6 +210,7 @@ namespace PCGMeshSampler
 					PointSampling.MaxSamples = Settings->SamplingOptions.MaxNumSamples;
 					PointSampling.RandomSeed = PCGHelpers::ComputeSeed(Seed, Settings->SamplingOptions.RandomSeed);
 					PointSampling.SubSampleDensity = Settings->SamplingOptions.SubSampleDensity;
+					PointSampling.SamplingMethodVersion = Settings->SamplingOptions.SamplingMethodVersion;
 
 					if (Settings->NonUniformSamplingOptions.MaxSamplingRadius > PointSampling.SampleRadius)
 					{
