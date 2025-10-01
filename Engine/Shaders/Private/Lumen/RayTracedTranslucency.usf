@@ -277,7 +277,9 @@ FRayTracedLightingResult TraceRayLighting_Internal(
 				if (bHitTranslucent)
 				{
 					float3 NextPathVertexThroughput = 1.0f - SurfaceCoverage;
-				#if SUBSTRATE_ENABLED
+					// RefractedThroughputPreCoverage is only setup correctly with Format=1
+					// For now  enable this only with Substrate's Format=1 to minimize visual differences in EngineTest. 
+				#if SUBSTRATE_ENABLED && SUBSTRATE_GBUFFER_FORMAT==1
 					NextPathVertexThroughput += LumenMaterial.RefractedThroughputPreCoverage * SurfaceCoverage;
 				#endif
 					SecondaryPathThroughput *= NextPathVertexThroughput;
