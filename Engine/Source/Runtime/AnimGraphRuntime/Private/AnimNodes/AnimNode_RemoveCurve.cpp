@@ -1,7 +1,7 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
 #include "AnimNodes/AnimNode_RemoveCurve.h"
 #include "Animation/AnimInstanceProxy.h"
-
-
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_RemoveCurve)
 
