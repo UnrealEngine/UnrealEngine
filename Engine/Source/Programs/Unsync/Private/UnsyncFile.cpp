@@ -256,6 +256,17 @@ GetCachedFileAttrib(const FPath& Path, FFileAttributeCache& AttribCache)
 	return Result;
 }
 
+int64
+FIOWriter::WriteFrom(FIOReader& Reader, const FCopyCommand& CopyCommand, FBufferView FileData, uint64* NumBytesClonedPtr)
+{
+	if (FileData.Size != CopyCommand.Size)
+	{
+		return -1;
+	}
+
+	return Write(FileData.Data, CopyCommand.TargetOffset, FileData.Size);
+}
+
 #if UNSYNC_PLATFORM_WINDOWS
 inline uint64
 MakeU64(FILETIME Ft)
@@ -856,6 +867,162 @@ FWindowsFile::CreateAsyncReader(uint32 MaxPipelineDepth)
 	return std::unique_ptr<FAsyncReader>(new FWindowsAsyncFileReader(*this, MaxPipelineDepth));
 }
 
+bool
+CloneFileRange(FWindowsFile& SourceFile, FWindowsFile& DestFile, const FCopyCommand& CopyCommand, FBufferView FileData)
+{
+	// ReFS has a number of preconditions for block cloning. See
+	// https://learn.microsoft.com/en-us/windows-server/storage/refs/block-cloning#functionality-restrictions-and-remarks
+
+	// Block clones must be aligned on cluster boundaries, typically 4 kiB.
+	// TODO: Query the filesystem cluster size, since ReFS also supports 64 kiB clusters.
+	constexpr uint64 AlignBytes = 4096;
+	if (CopyCommand.SourceOffset % AlignBytes != CopyCommand.TargetOffset % AlignBytes)
+	{
+		return false;
+	}
+
+	const uint64 PreBytes	= (AlignBytes - (CopyCommand.SourceOffset % AlignBytes)) % AlignBytes;
+	const uint64 PostBytes	= (CopyCommand.SourceOffset + CopyCommand.Size) % AlignBytes;
+	const uint64 CloneBytes = (CopyCommand.Size - PreBytes - PostBytes);
+	UNSYNC_ASSERT(CloneBytes % AlignBytes == 0);
+	UNSYNC_ASSERT(PreBytes + CloneBytes + PostBytes == CopyCommand.Size);
+	if (CloneBytes == 0)
+	{
+		return false;
+	}
+	const uint64 SourceCloneOffset = CopyCommand.SourceOffset + PreBytes;
+	const uint64 DestCloneOffset   = CopyCommand.TargetOffset + PreBytes;
+
+	// Check whether the files are on the same filesystem, and the filesystem supports block cloning.
+	{
+		DWORD SourceVolumeSerialNumber = 0;
+		DWORD DestVolumeSerialNumber   = 0;
+		DWORD DestVolumeFlags		   = 0;
+
+		if (GetVolumeInformationByHandleW(SourceFile.FileHandle,
+										  nullptr,
+										  0,
+										  &SourceVolumeSerialNumber,
+										  nullptr,
+										  nullptr,
+										  nullptr,
+										  0) != TRUE ||
+			GetVolumeInformationByHandleW(DestFile.FileHandle,
+										  nullptr,
+										  0,
+										  &DestVolumeSerialNumber,
+										  nullptr,
+										  &DestVolumeFlags,
+										  nullptr,
+										  0) != TRUE)
+		{
+			return false;
+		}
+
+		if (SourceVolumeSerialNumber != DestVolumeSerialNumber || (DestVolumeFlags & FILE_SUPPORTS_BLOCK_REFCOUNTING) == 0)
+		{
+			return false;
+		}
+	}
+
+	// Ensure target file is sparse if input file is.
+	{
+		FILE_BASIC_INFO SourceFileInfo{};
+		if (GetFileInformationByHandleEx(SourceFile.FileHandle, FileBasicInfo, &SourceFileInfo, sizeof(SourceFileInfo)))
+		{
+			FILE_BASIC_INFO DestFileInfo{};
+			if (GetFileInformationByHandleEx(DestFile.FileHandle, FileBasicInfo, &DestFileInfo, sizeof(DestFileInfo)))
+			{
+				if ((SourceFileInfo.FileAttributes & FILE_ATTRIBUTE_SPARSE_FILE) !=
+					(DestFileInfo.FileAttributes & FILE_ATTRIBUTE_SPARSE_FILE))
+				{
+					FILE_SET_SPARSE_BUFFER Sparse{};
+					Sparse.SetSparse = (SourceFileInfo.FileAttributes & FILE_ATTRIBUTE_SPARSE_FILE) ? TRUE : FALSE;
+					DWORD BytesReturned{};
+					if (!DeviceIoControl(DestFile.FileHandle,
+										 FSCTL_SET_SPARSE,
+										 &Sparse,
+										 sizeof(Sparse),
+										 nullptr,
+										 0,
+										 &BytesReturned,
+										 nullptr))
+					{
+						UNSYNC_VERBOSE("Unable to set target file sparseness to match source file: %s",
+									   std::system_category().message(GetLastError()).c_str());
+					}
+				}
+			}
+		}
+	}
+
+	// Ensure the output file is big enough
+	{
+		LARGE_INTEGER ExistingFileSize{};
+		if (!GetFileSizeEx(DestFile.FileHandle, &ExistingFileSize))
+		{
+			return false;
+		}
+
+		const int64 NewMinSize = CopyCommand.TargetOffset + CopyCommand.Size;
+		if (ExistingFileSize.QuadPart < NewMinSize)
+		{
+			FILE_END_OF_FILE_INFO EOFInfo{};
+			EOFInfo.EndOfFile.QuadPart = NewMinSize;
+			if (!SetFileInformationByHandle(DestFile.FileHandle, FileEndOfFileInfo, &EOFInfo, sizeof(EOFInfo)))
+			{
+				return false;
+			}
+		}
+	}
+
+	DUPLICATE_EXTENTS_DATA Extent{};
+	Extent.FileHandle				 = SourceFile.FileHandle;
+	Extent.SourceFileOffset.QuadPart = SourceCloneOffset;
+	Extent.TargetFileOffset.QuadPart = DestCloneOffset;
+	Extent.ByteCount.QuadPart		 = CloneBytes;
+	DWORD	BytesReturned{};
+	if (DeviceIoControl(DestFile.FileHandle, FSCTL_DUPLICATE_EXTENTS_TO_FILE, &Extent, sizeof(Extent), NULL, 0, &BytesReturned, NULL) != TRUE)
+	{
+		return false;
+	}
+
+	// Write unaligned pre/post data
+	if (FileData.Size == CopyCommand.Size)
+	{
+		// Use file data that was already read into memory.
+		const uint64 PostOffset = PreBytes + CloneBytes;
+		if (DestFile.Write(FileData.Data, CopyCommand.TargetOffset, PreBytes) != PreBytes ||
+			DestFile.Write(FileData.Data + PostOffset, CopyCommand.TargetOffset + PostOffset, PostBytes) != PostBytes)
+		{
+			return false;
+		}
+	}
+	else
+	{
+		// It's preferable for callers to pass in the already-in-memory data via `FileData` rather than re-reading it here.
+		uint8 Buffer[AlignBytes];
+		if (PreBytes > 0)
+		{
+			if (SourceFile.Read(Buffer, CopyCommand.SourceOffset, PreBytes) != PreBytes ||
+				DestFile.Write(Buffer, CopyCommand.TargetOffset, PreBytes) != PreBytes)
+			{
+				return false;
+			}
+		}
+		if (PostBytes > 0)
+		{
+			if (SourceFile.Read(Buffer, CopyCommand.SourceOffset + PreBytes + CloneBytes, PostBytes) != PostBytes ||
+				DestFile.Write(Buffer, CopyCommand.TargetOffset + PreBytes + CloneBytes, PostBytes) != PostBytes)
+			{
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
 FFileAttributes
 GetFileAttrib(const FPath& Path, FFileAttributeCache* AttribCache)
 {
@@ -952,6 +1119,7 @@ FUnixFile::Close()
 	{
 		fclose(FileHandle);
 		FileHandle = nullptr;
+		FileDescriptor = -1;
 	}
 }
 
@@ -979,6 +1147,29 @@ FUnixFile::Write(const void* data, uint64 DestOffset, uint64 WriteSize)
 		LastError = errno;
 	}
 	return wrote_bytes;
+}
+
+bool
+CloneFileRange(FUnixFile& SourceFile, FUnixFile& DestFile, const FCopyCommand& CopyCommand, FBufferView FileData)
+{
+	off_t SourceOffset = CopyCommand.SourceOffset;
+	off_t DestOffset = CopyCommand.TargetOffset;
+
+	ssize_t Written = copy_file_range(
+		SourceFile.FileDescriptor,
+		&SourceOffset,
+		DestFile.FileDescriptor,
+		&DestOffset,
+		CopyCommand.Size,
+		0);
+
+	if (Written == -1)
+	{
+		UNSYNC_VERBOSE2("copy_file_range failed: %s", strerror(errno));
+		return false;
+	}
+
+	return Written == CopyCommand.Size;
 }
 
 FFileAttributes

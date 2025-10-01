@@ -329,6 +329,15 @@ GetBuildTargetParams(const FSyncFileOptions& Options)
 	return Result;
 }
 
+FFileSyncResult&
+FFileSyncResult::operator+=(const FBuildTargetResult& BuildTargetResult)
+{
+	SourceBytes += BuildTargetResult.SourceBytes;
+	BaseBytes += BuildTargetResult.BaseBytes;
+	InSituBytes += BuildTargetResult.InSituBytes;
+	return *this;
+}
+
 FFileSyncResult
 SyncFile(const FNeedList&		   NeedList,
 		 const FPath&			   SourceFilePath,
@@ -442,8 +451,7 @@ SyncFile(const FNeedList&		   NeedList,
 		FBuildTargetParams BuildParams = GetBuildTargetParams(Options);
 		FBuildTargetResult BuildResult = BuildTarget(*TargetFile, SourceFile, BaseDataReader, NeedList, BuildParams);
 
-		Result.SourceBytes = BuildResult.SourceBytes;
-		Result.BaseBytes   = BuildResult.BaseBytes;
+		Result += BuildResult;
 
 		if (!BuildResult.bSuccess)
 		{
@@ -1487,6 +1495,7 @@ SyncDirectory(const FSyncDirectoryOptions& SyncOptions)
 
 	std::atomic<uint64> StatSourceBytes = {};
 	std::atomic<uint64> StatBaseBytes	= {};
+	std::atomic<uint64> StatInSituBytes	= {};
 
 	std::vector<FFileSyncTask> AllFileTasks;
 
@@ -1953,6 +1962,7 @@ SyncDirectory(const FSyncDirectoryOptions& SyncOptions)
 								 &SyncOptions,
 								 &StatSourceBytes,
 								 &StatBaseBytes,
+								 &StatInSituBytes,
 								 &BackgroundTaskStatMutex,
 								 &BackgroundTaskResults,
 								 &NumFailedTasks,
@@ -1996,6 +2006,7 @@ SyncDirectory(const FSyncDirectoryOptions& SyncOptions)
 			{
 				StatSourceBytes += SyncResult.SourceBytes;
 				StatBaseBytes += SyncResult.BaseBytes;
+				StatInSituBytes += SyncResult.InSituBytes;
 				UNSYNC_ASSERT(SyncResult.SourceBytes + SyncResult.BaseBytes == Item.TotalSizeBytes);
 
 				if (!GDryRun)
@@ -2222,7 +2233,7 @@ SyncDirectory(const FSyncDirectoryOptions& SyncOptions)
 	}
 
 	UNSYNC_LOG(L"Skipped files: %d, full copies: %d, partial copies: %d", StatSkipped, StatFullCopy, StatPartialCopy);
-	UNSYNC_LOG(L"Copied from source: %.2f MB, copied from base: %.2f MB", SizeMb(StatSourceBytes), SizeMb(StatBaseBytes));
+	UNSYNC_LOG(L"Copied from source: %.2f MB, copied from base: %.2f MB (including %.2f MB in situ)", SizeMb(StatSourceBytes), SizeMb(StatBaseBytes), SizeMb(StatInSituBytes));
 	UNSYNC_LOG(L"Sync completed %ls", bSyncSucceeded ? L"successfully" : L"with errors (see log for details)");
 
 	double ElapsedSeconds = DurationSec(TimeBegin, TimePointNow());

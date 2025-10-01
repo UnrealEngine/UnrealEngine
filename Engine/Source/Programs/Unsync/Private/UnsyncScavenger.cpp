@@ -401,7 +401,7 @@ BuildTargetFromScavengedData(FIOWriter&						Output,
 
 			bool bFoundInvalidBlock = false;
 
-			auto ReadCallback = [&Output, &OutScavengedBlocks, &ProgressLogger, &BuildResult, &bFoundInvalidBlock, StrongHasher](
+			auto ReadCallback = [&Output, &OutScavengedBlocks, &LocalSourceFile, &ProgressLogger, &BuildResult, &bFoundInvalidBlock, StrongHasher](
 									FIOBuffer Buffer,
 									uint64	  SourceOffset,
 									uint64	  ReadSize,
@@ -438,7 +438,7 @@ BuildTargetFromScavengedData(FIOWriter&						Output,
 
 				if (bBlockHashOk)
 				{
-					Output.Write(Buffer.GetData(), FirstBlock.TargetOffset, ReadSize);
+					Output.WriteFrom(LocalSourceFile, CopyCommand, Buffer.GetBufferView(), &BuildResult.InSituBytes);
 
 					for (const FNeedBlock& Block : CopyCommand.BlockRange)
 					{

@@ -76,6 +76,8 @@ private:
 struct FScavengedBuildTargetResult
 {
 	uint64 ScavengedBytes = 0;
+	// Bytes reused on disk via block cloning. Subset of ScavengedBytes.
+	uint64 InSituBytes	  = 0;
 };
 
 FScavengedBuildTargetResult BuildTargetFromScavengedData(FIOWriter&						Output,
