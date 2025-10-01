@@ -6,17 +6,18 @@
 #include "Async/UniqueLock.h"
 #include "AtomicFlags.h"
 #include "Containers/AnsiString.h"
+#include "CVarUtilities.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "HAL/Platform.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
-#include "IasCache.h"
-#include "IasHostGroup.h"
+#include "IO/HttpIoDispatcher.h"
 #include "IO/IoContainers.h"
 #include "IO/IoStoreOnDemand.h"
-#include "IO/HttpIoDispatcher.h"
-#include "Logging/StructuredLog.h"
+#include "IasCache.h"
+#include "IasHostGroup.h"
 #include "Logging/LogVerbosity.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/Fork.h"
@@ -710,13 +711,18 @@ private:
 	FEventRef								WakeUp;
 	/** Keeps assignment of the CancelationToken safe between ::CancelRequest and ::ProcessHttpRequests */
 	FMutex									CancelationMutex;
+	FDelegateHandle							OnRecreateHttpClientHandle;
+	std::atomic_bool						bRecreateHttpClient = false;
+	std::atomic_bool						bStopRequested = false;
+
 #if UE_ALLOW_HTTP_PAUSE
 	FConsoleCommandPtr						PauseCommand;
 	FConsoleCommandPtr						UnpauseCommand;
 #endif // UE_ALLOW_HTTP_PAUSE
-	FDelegateHandle							OnRecreateHttpClientHandle;
-	std::atomic_bool						bRecreateHttpClient = false;
-	std::atomic_bool						bStopRequested = false;
+
+#if UE_ALLOW_DROP_CACHE
+	FConsoleCommandPtr						DropCacheCommand;
+#endif // UE_ALLOW_DROP_CACHE
 };
 
 static TUniquePtr<FHttpDispatcher> HttpDispatcher;
@@ -744,6 +750,20 @@ FHttpDispatcher::FHttpDispatcher(TUniquePtr<IIasCache>&& InCache)
 			}),
 		ECVF_Default));
 #endif // UE_ALLOW_HTTP_PAUSE
+
+#if UE_ALLOW_DROP_CACHE
+	DropCacheCommand = FConsoleCommandPtr(IConsoleManager::Get().RegisterConsoleCommand(
+		TEXT("ias.DropCache"),
+		TEXT("Resets the IAS cache and deletes the data from disk."),
+		FConsoleCommandDelegate::CreateLambda([this]() -> void
+			{
+				if (Cache)
+				{
+					Cache->Drop();
+				}
+			}),
+		ECVF_Default));
+#endif // UE_ALLOW_DROP_CACHE
 
 	const int32 ThreadPriorityIndex			= FMath::Clamp(GOnDemandBackendThreadPriorityIndex, 0, (int32)UE_ARRAY_COUNT(GThreadPriorities) - 1);
 	EThreadPriority DesiredThreadPriority	= (EThreadPriority)GThreadPriorities[ThreadPriorityIndex];

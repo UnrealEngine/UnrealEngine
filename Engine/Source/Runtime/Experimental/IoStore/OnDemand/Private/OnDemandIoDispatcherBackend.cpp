@@ -4,6 +4,7 @@
 
 #include "Containers/BitArray.h"
 #include "Containers/StringView.h"
+#include "CVarUtilities.h"
 #include "DistributionEndpoints.h"
 #include "HAL/Event.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -704,6 +705,10 @@ private:
 	UE::Tasks::FTask HostGroupTask;
 	std::atomic_uint32_t InflightCacheRequestCount{0};
 	std::atomic_bool bStopRequested{false};
+
+#if UE_ALLOW_DROP_CACHE
+	FConsoleCommandPtr DropCacheCommand;
+#endif // UE_ALLOW_DROP_CACHE
 };
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -729,6 +734,20 @@ FOnDemandIoBackend::FOnDemandIoBackend(const FOnDemandEndpointConfig& Config, FO
 	// Don't enable HTTP until the background thread has been started
 	BackendStatus.SetHttpEnabled(false);
 	BackendStatus.SetCacheEnabled(Cache.IsValid());
+
+#if UE_ALLOW_DROP_CACHE
+	DropCacheCommand = FConsoleCommandPtr(IConsoleManager::Get().RegisterConsoleCommand(
+		TEXT("ias.DropCache"),
+		TEXT("Resets the IAS cache and deletes the data from disk."),
+		FConsoleCommandDelegate::CreateLambda([this]() -> void
+			{
+				if (Cache)
+				{
+					Cache->Drop();
+				}
+			}),
+		ECVF_Default));
+#endif // UE_ALLOW_DROP_CACHE
 }
 
 FOnDemandIoBackend::~FOnDemandIoBackend()

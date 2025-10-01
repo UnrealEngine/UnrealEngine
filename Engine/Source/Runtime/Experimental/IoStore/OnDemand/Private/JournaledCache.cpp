@@ -135,6 +135,7 @@ public:
 	const FIoBuffer*Get(uint64 Key) const;
 	bool			Put(uint64 Key, FIoBuffer&& Data);
 	bool			Evict(uint64 Key, bool bAlways);
+	void			Drop();
 	int32			Peel(int32 PeelThreshold, PeelItems& Out);
 	uint32			DebugVisit(void* Param, FDebugCacheEntry::Callback* Callback);
 
@@ -231,6 +232,15 @@ bool FMemCache::Evict(uint64 Key, bool bAlways)
 	}
 
 	return bEviction;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FMemCache::Drop()
+{
+	UE_LOG(LogIas, Display, TEXT("Dropping FMemCache"));
+
+	Items.Empty();
+	UsedSize = 0;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -944,6 +954,8 @@ int32 FDiskCache::Flush()
 ////////////////////////////////////////////////////////////////////////////////
 void FDiskCache::Drop()
 {
+	UE_LOG(LogIas, Display, TEXT("Dropping FDiskCache"));
+
 	DataHandle.Reset();
 
 	IPlatformFile& Ipf = IPlatformFile::GetPlatformPhysical();
@@ -1381,6 +1393,13 @@ bool FCache::Load()
 void FCache::Drop()
 {
 	DiskCache.Drop();
+
+	{
+		FWriteScopeLock _(MemLock);
+		MemCache.Drop();
+	}
+
+	Partial = FPartial();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1644,6 +1663,7 @@ public:
 	uint32					ClaimReadId();
 	void					BeginRead(const FCache* Cache, const FReadRequest& Request);
 	void					CancelRead(const FIoBuffer* GivenDest);
+	void					Drop();
 
 private:
 	union FWork
@@ -1654,6 +1674,7 @@ private:
 			Work_Gov,
 			Work_Read,
 			Work_Cancel,
+			Work_Drop,
 		};
 
 		template <typename Type>
@@ -1807,6 +1828,14 @@ void FServiceThread::CancelRead(const FIoBuffer* GivenData)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+void FServiceThread::Drop()
+{
+	FWork Work;
+	Work.What = FWork::Work_Drop;
+	SubmitWork(&Work, 1);
+}
+
+////////////////////////////////////////////////////////////////////////////////
 void FServiceThread::StartThread()
 {
 	RunCount.fetch_add(1, std::memory_order_relaxed); // THREAD_ALIVE
@@ -1939,9 +1968,16 @@ void FServiceThread::ReceiveWork()
 	PendingPrev = PendingLoad;
 
 	// Unregisters first
+	bool bDropCache = false;
+
 	for (uint32 i = 0, n = InboundWork.Num(); i < n; ++i)
 	{
 		const FWork& Work = InboundWork[i];
+
+		if (Work.What == FWork::Work_Drop)
+		{
+			bDropCache = true;
+		}
 
 		if (Work.What != FWork::Work_Unregister)
 		{
@@ -1982,7 +2018,7 @@ void FServiceThread::ReceiveWork()
 	{
 		const FWork& Work = InboundWork[i];
 
-		if (Work.What == FWork::Work_Unregister || Work.What == FWork::Work_Cancel)
+		if (Work.What == FWork::Work_Unregister || Work.What == FWork::Work_Cancel || Work.What == FWork::Work_Drop)
 		{
 			continue;
 		}
@@ -2025,6 +2061,21 @@ void FServiceThread::ReceiveWork()
 				ActiveReads[j].Dest = nullptr;
 				break;
 			}
+		}
+	}
+
+	// lastly if there were one ore more requests to drop the cache
+	if (bDropCache)
+	{
+		for (TUniquePtr<FCache>& Cache : Caches)
+		{
+			Cache->Drop();
+		}
+
+		// cancel all active reads
+		for (uint32 j = 1, m = ActiveReads.Num(); j < m; j += 2)
+		{
+			ActiveReads[j].Dest = nullptr;
 		}
 	}
 
@@ -2087,6 +2138,7 @@ public:
 								~FJournaledCache();
 	bool						Initialize(const TCHAR* RootDir, const FIasCacheConfig& Config);
 	virtual void				Abandon() override;
+	virtual void				Drop() override;
 	virtual bool				ContainsChunk(const FIoHash& Key) const override;
 	virtual EIoErrorCode		Get(const FIoHash& Key, FIoBuffer& OutData) override;
 	virtual void				Materialize(const FIoHash& Key, FIoBuffer& Dest, EIoErrorCode& Status, UE::Tasks::FTaskEvent DoneEvent) override;
@@ -2192,6 +2244,12 @@ void FJournaledCache::Abandon()
 
 	Cache->Drop();
 	delete this;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FJournaledCache::Drop()
+{
+	JournaledCache::FServiceThread::Get().Drop();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
