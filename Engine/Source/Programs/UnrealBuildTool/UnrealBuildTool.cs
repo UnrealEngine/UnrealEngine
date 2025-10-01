@@ -52,19 +52,19 @@ namespace UnrealBuildTool
 		/// The full name of the Engine/Source directory
 		/// </summary>
 		[Obsolete("Replace with Unreal.EngineSourceDirectory")]
-		public static readonly DirectoryReference EngineSourceDirectory = Unreal.EngineSourceDirectory;
+		public static DirectoryReference EngineSourceDirectory => Unreal.EngineSourceDirectory;
 
 		/// <summary>
 		/// Writable engine directory. Uses the user's settings folder for installed builds.
 		/// </summary>
 		[Obsolete("Replace with Unreal.WritableEngineDirectory")]
-		public static DirectoryReference WritableEngineDirectory = Unreal.WritableEngineDirectory;
+		public static DirectoryReference WritableEngineDirectory => Unreal.WritableEngineDirectory;
 
 		/// <summary>
 		/// The engine programs directory
 		/// </summary>
 		[Obsolete("Replace with Unreal.EngineProgramSavedDirectory")]
-		public static DirectoryReference EngineProgramSavedDirectory = Unreal.EngineProgramSavedDirectory;
+		public static DirectoryReference EngineProgramSavedDirectory => Unreal.EngineProgramSavedDirectory;
 
 		/// <summary>
 		/// The original root directory that was used to compile the installed engine
