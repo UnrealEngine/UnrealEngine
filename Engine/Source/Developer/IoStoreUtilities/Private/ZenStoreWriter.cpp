@@ -630,7 +630,7 @@ void FZenStoreWriter::BeginCook(const FCookInfo& Info)
 	{
 		ZenFileSystemManifest->Generate(MetadataDirectoryPath, Info.ReferencedPlugins);
 		TIoStatusOr<uint64> Status = HttpClient->AppendOp(CreateProjectMetaDataOpPackage("CookOnTheFly"));
-		UE_CLOG(!Status.IsOk(), LogZenStoreWriter, Fatal, TEXT("Failed to append OpLog"));
+		UE_CLOG(!Status.IsOk(), LogZenStoreWriter, Error, TEXT("Failed to append OpLog. Reason: %s"), *Status.Status().ToString());
 	}
 
 	if (FPlatformProcess::SupportsMultithreading())
@@ -666,14 +666,13 @@ void FZenStoreWriter::EndCook(const FCookInfo& Info)
 		if (FCbPackage ReferencedSetPackage = CreateReferencedSetOpPackage())
 		{
 			TIoStatusOr<uint64> Status = HttpClient->AppendOp(MoveTemp(ReferencedSetPackage));
-			UE_CLOG(!Status.IsOk(), LogZenStoreWriter, Fatal, TEXT("Failed to append ReferencedSetOp"));
+			UE_CLOG(!Status.IsOk(), LogZenStoreWriter, Error, TEXT("Failed to append ReferencedSetOp. Reason: %s"), *Status.Status().ToString());
 		}
 		{
 			TIoStatusOr<uint64> Status = HttpClient->EndBuildPass(CreateProjectMetaDataOpPackage("EndCook"));
-			UE_CLOG(!Status.IsOk(), LogZenStoreWriter, Fatal, TEXT("Failed to append OpLog and end the build pass"));
+			UE_CLOG(!Status.IsOk(), LogZenStoreWriter, Error, TEXT("Failed to append OpLog and end the build pass. Reason: %s"), *Status.Status().ToString());
 		}
 	}
-
 	UE_LOG(LogZenStoreWriter, Display, TEXT("Output:\t%d Public runtime script objects"), PackageStoreOptimizer->GetTotalScriptObjectCount());
 }
 
@@ -1022,8 +1021,20 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 			CookInfo.Attachments = MoveTemp(CookInfoAttachments);
 		}
 
-		TIoStatusOr<uint64> Status = HttpClient->AppendOp(MoveTemp(OplogEntry));
-		UE_CLOG(!Status.IsOk(), LogZenStoreWriter, Fatal, TEXT("Failed to commit oplog entry '%s' to Zen"), *CommitInfo.PackageName.ToString());
+		TIoStatusOr<uint64> Status = HttpClient->AppendOp(OplogEntry);
+		if (!Status.IsOk())
+		{
+			UE_LOG(LogZenStoreWriter, Warning, TEXT("Failed to commit oplog entry '%s' to Zen, retrying: Reason: %s"), *CommitInfo.PackageName.ToString(), *Status.Status().ToString());
+			Status = HttpClient->AppendOp(MoveTemp(OplogEntry));
+			if (!Status.IsOk())
+			{
+				UE_LOG(LogZenStoreWriter, Error, TEXT("Failed to commit oplog entry '%s' to Zen: Reason: %s"), *CommitInfo.PackageName.ToString(), *Status.Status().ToString());
+			}
+			else
+			{
+				UE_LOG(LogZenStoreWriter, Verbose, TEXT("Commit oplog entry '%s' to Zen succeeded on retry"), *CommitInfo.PackageName.ToString());
+			}
+		}
 	}
 	else if (bComputeHash)
 	{

@@ -495,6 +495,35 @@ TIoStatusOr<uint64> FZenStoreHttpClient::AppendOp(FCbPackage OpEntry)
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Zen_AppendOp_Async);
+
+		TConstArrayView<FCbAttachment> Attachments = OpEntry.GetAttachments();
+
+		{
+			TSet<FIoHash> AttachmentHashes;
+			for (const FCbAttachment& Attachment : Attachments)
+			{
+				AttachmentHashes.Add(Attachment.GetHash());
+			}
+			TStringBuilder<256> ErrorBuffer;
+			OpEntry.GetObject().IterateAttachments([&AttachmentHashes, &ErrorBuffer](FCbFieldView Field)
+				{
+					const FIoHash Hash = Field.AsAttachment();
+					if (!AttachmentHashes.Contains(Hash))
+					{
+						if (ErrorBuffer.Len() > 0)
+						{
+							ErrorBuffer << ", ";
+						}
+						ErrorBuffer << LexToString(Hash);
+					}
+				});
+
+			if (ErrorBuffer.Len() > 0)
+			{
+				return TIoStatusOr<uint64>((FIoStatus)(FIoStatusBuilder(EIoErrorCode::Unknown) << TEXT("Oplog body references attachments that are not included in the package: ") << ErrorBuffer.ToString()));
+			}
+		}
+
 		FLargeMemoryWriter SerializedPackage;
 
 		const int32 Salt = SaltGen.Next();
@@ -510,7 +539,15 @@ TIoStatusOr<uint64> FZenStoreHttpClient::AppendOp(FCbPackage OpEntry)
 		}
 		else
 		{
-			TConstArrayView<FCbAttachment> Attachments = OpEntry.GetAttachments();
+			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+			TArray<FString> TempFiles;
+			ON_SCOPE_EXIT
+			{
+				for (const FString& TempFile : TempFiles)
+				{
+					(void)PlatformFile.DeleteFile(*TempFile);
+				}
+			};
 
 			// Prep phase
 
@@ -544,7 +581,6 @@ TIoStatusOr<uint64> FZenStoreHttpClient::AppendOp(FCbPackage OpEntry)
 				else
 				{
 					UE_LOG(LogZenStore, Warning, TEXT("Oplog prep FAILED: %s"), *Request->GetDetailedResultString(OplogPrepNewEntryPath));
-
 					UE_LOG(LogZenStore, Warning, TEXT("Unable to check for needed chunks, assuming all are needed"));
 					for (const FCbAttachment& Attachment : Attachments)
 					{
@@ -591,29 +627,36 @@ TIoStatusOr<uint64> FZenStoreHttpClient::AppendOp(FCbPackage OpEntry)
 						FIoHash AttachmentId = FIoHash::HashBuffer(MakeMemoryView(AttachmentSpec));
 
 						FString TempFilePath = TempDirPath / LexToString(AttachmentId);
-						IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
-						if (IFileHandle* FileHandle = PlatformFile.OpenWrite(*TempFilePath))
+						if (PlatformFile.FileExists(*TempFilePath))
 						{
-							bool WriteOK = FileHandle->Write((const uint8*)AttachmentData.GetData(), AttachmentData.GetSize());
-							delete FileHandle;
-							if (WriteOK)
-							{
-								Writer.AddHash(AttachmentHash);
-								bIsSerialized = true;
-								bIsUsingTempFiles = true;
-							}
-							else
-							{
-								(void)PlatformFile.DeleteFile(*TempFilePath);
-								// Take the slow path if we can't write the payload file in the large attachment directory
-								UE_LOG(LogZenStore, Warning, TEXT("Could not write to file '%s', taking slow path for large attachment"), *TempFilePath);
-							}
+							UE_LOG(LogZenStore, Warning, TEXT("A temp file named '%s' already exists, taking slow path for large attachment"), *TempFilePath);
 						}
 						else
 						{
-							// Take the slow path if we can't open the payload file in the large attachment directory
-							UE_LOG(LogZenStore, Warning, TEXT("Could not create file '%s', taking slow path for large attachment"), *TempFilePath);
+							if (IFileHandle* FileHandle = PlatformFile.OpenWrite(*TempFilePath))
+							{
+								bool WriteOK = FileHandle->Write((const uint8*)AttachmentData.GetData(), AttachmentData.GetSize());
+								delete FileHandle;
+								if (WriteOK)
+								{
+									Writer.AddHash(AttachmentHash);
+									TempFiles.Add(TempFilePath);
+									bIsSerialized = true;
+									bIsUsingTempFiles = true;
+								}
+								else
+								{
+									(void)PlatformFile.DeleteFile(*TempFilePath);
+									// Take the slow path if we can't write the payload file in the large attachment directory
+									UE_LOG(LogZenStore, Warning, TEXT("Could not write to file '%s', taking slow path for large attachment"), *TempFilePath);
+								}
+							}
+							else
+							{
+								// Take the slow path if we can't open the payload file in the large attachment directory
+								UE_LOG(LogZenStore, Warning, TEXT("Could not create file '%s', taking slow path for large attachment"), *TempFilePath);
+							}
 						}
 					}
 
@@ -650,8 +693,7 @@ TIoStatusOr<uint64> FZenStoreHttpClient::AppendOp(FCbPackage OpEntry)
 		}
 		else
 		{
-			UE_LOG(LogZenStore, Warning, TEXT("Oplog write FAILED: %s"), *Request->GetDetailedResultString(OplogPrepNewEntryPath));
-			return TIoStatusOr<uint64>((FIoStatus)(FIoStatusBuilder(EIoErrorCode::Unknown) << TEXT("Append OpLog failed, NewOpLogPath='") << OplogNewEntryPath << TEXT("'")));
+			return TIoStatusOr<uint64>((FIoStatus)(FIoStatusBuilder(EIoErrorCode::Unknown) << TEXT("Append OpLog failed, NewOpLogPath='") << OplogNewEntryPath << TEXT("' ") << Request->GetDetailedResultString(OplogPrepNewEntryPath)));
 		}
 	}
 }

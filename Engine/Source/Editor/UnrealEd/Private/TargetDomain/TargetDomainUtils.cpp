@@ -317,7 +317,22 @@ void FEditorDomainOplog::CommitPackage(FName PackageName, TArrayView<IPackageWri
 
 	FCbObject Obj = PackageObj.Save().AsObject();
 	Pkg.SetObject(Obj);
-	HttpClient->AppendOp(Pkg);
+
+
+	TIoStatusOr<uint64> Status = HttpClient->AppendOp(Pkg);
+	if (!Status.IsOk())
+	{
+		UE_LOG(LogEditorDomain, Warning, TEXT("Failed to commit oplog entry '%s' to Zen, retrying: Reason: %s"), *PackageNameKey, *Status.Status().ToString());
+		Status = HttpClient->AppendOp(MoveTemp(Pkg));
+		if (!Status.IsOk())
+		{
+			UE_LOG(LogEditorDomain, Error, TEXT("Failed to commit oplog entry '%s' to Zen: Reason: %s"), *PackageNameKey, *Status.Status().ToString());
+		}
+		else
+		{
+			UE_LOG(LogEditorDomain, Verbose, TEXT("Commit oplog entry '%s' to Zen succeeded on retry"), *PackageNameKey);
+		}
+	}
 }
 
 // Note that this is destructive - we yank out the buffer memory from the 
