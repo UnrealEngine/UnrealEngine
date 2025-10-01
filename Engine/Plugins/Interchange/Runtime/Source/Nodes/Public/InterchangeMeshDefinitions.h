@@ -57,8 +57,16 @@ namespace UE
 		{
 			namespace Attributes
 			{
+				/** Global transform of the scene node that corresponds to the root joint of the skeleton. Already includes GlobalOffsetTransform */
 				const FString RootJointGlobalTransform = TEXT("__Payload__RootJointGlobalTransform");
+
+				/** Global transform for the mesh scene node. Already includes GlobalOffsetTransform */
 				const FString MeshGlobalTransform = TEXT("__Payload__MeshGlobalTransform");
+
+				/** Additional transform to be added last during the mesh baking (so as if an additional parent transform of the top level actor) */
+				const FString GlobalOffsetTransform = TEXT("__Payload__GlobalOffsetTransform");
+
+				/** Whether to perform mesh baking or not */
 				const FString BakeMeshes = TEXT("__Payload__BakeMeshes");
 			}
 		}
