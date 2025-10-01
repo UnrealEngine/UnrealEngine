@@ -125,7 +125,7 @@ TSharedPtr<const FNavigationElement> UNavigationObjectRepository::RegisterNavRel
 			(void)OnNavigationElementAddedDelegate.ExecuteIfBound(ExistingElement.ToSharedRef());
 		}
 
-		UE_LOG(LogNavigation, Verbose, TEXT("%hs [already registered - updating] (%s:%s) Bounds: [%s]->[%s]"), __FUNCTION__,
+		UE_LOG(LogNavigation, VeryVerbose, TEXT("%hs [already registered - updating] (%s:%s) Bounds: [%s]->[%s]"), __FUNCTION__,
 			*GetNameSafe(NavRelevantObject.GetOuter()), *GetNameSafe(&NavRelevantObject),
 			*PreviousBounds.ToString(), *ExistingElement->GetBounds().ToString());
 
@@ -139,7 +139,7 @@ TSharedPtr<const FNavigationElement> UNavigationObjectRepository::RegisterNavRel
 			UE_MT_SCOPED_WRITE_ACCESS(NavElementAccessDetector);
 			ObjectsToHandleMap.Emplace(FObjectKey(&NavRelevantObject), SharedElement->GetHandle());
 
-			UE_LOG(LogNavigation, Verbose, TEXT("%hs [registered] (%s:%s) Bounds: [%s]"), __FUNCTION__,
+			UE_LOG(LogNavigation, VeryVerbose, TEXT("%hs [registered] (%s:%s) Bounds: [%s]"), __FUNCTION__,
 				*GetNameSafe(NavRelevantObject.GetOuter()), *GetNameSafe(&NavRelevantObject),
 				*NavRelevantInterface.GetNavigationBounds().ToString());
 
@@ -161,7 +161,7 @@ void UNavigationObjectRepository::UnregisterNavRelevantObject(const INavRelevant
 
 void UNavigationObjectRepository::UnregisterNavRelevantObject(const UObject* NavRelevantObject)
 {
-	UE_LOG(LogNavigation, Verbose, TEXT("%hs (%s:%s)"), __FUNCTION__,
+	UE_LOG(LogNavigation, VeryVerbose, TEXT("%hs (%s:%s)"), __FUNCTION__,
 		NavRelevantObject ? *GetNameSafe(NavRelevantObject->GetOuter()) : TEXT("null outer"),
 		*GetNameSafe(NavRelevantObject));
 

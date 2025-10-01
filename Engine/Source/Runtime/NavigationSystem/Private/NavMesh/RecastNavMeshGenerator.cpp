@@ -5037,6 +5037,7 @@ int32 CalculateMaxTilesCount(const TNavStatArray<FBox>& NavigableAreas, FVector:
 				{
 					continue;
 				}
+
 				const FBox& OtherBox = NavigableAreas[OtherIndex];
 				if (OtherBox.IsInsideXY(AreaBounds))
 				{
@@ -5052,6 +5053,8 @@ int32 CalculateMaxTilesCount(const TNavStatArray<FBox>& NavigableAreas, FVector:
 				continue;
 			}
 		}
+
+		UE_LOG(LogNavigation, Verbose, TEXT("%hs AreaBounds: %s"), __FUNCTION__, *AreaBounds.ToCompactString());
 
 		// TODO: need more precise calculation, currently we don't take into account that volumes can be overlapped
 		const FBox RCBox = Unreal2RecastBox(AreaBounds);
@@ -5400,7 +5403,9 @@ void FRecastNavMeshGenerator::Init()
 					if (FMath::CeilToInt(FMath::Log2(static_cast<float>(MaxTiles))) != FMath::CeilToInt(FMath::Log2(static_cast<float>(SavedNavParams->maxTiles))))
 					{
 						bRecreateNavmesh = true;
-						UE_LOG(LogNavigation, Warning, TEXT("Recreating dtNavMesh instance due mismatch in number of bytes required to store serialized maxTiles (%d, %d bits) vs calculated maxtiles (%d, %d bits)")
+						UE_LOG(LogNavigation, Warning, TEXT("Recreating dtNavMesh instance (%s) due mismatch in number of bytes required to store serialized maxTiles "
+							"(serialized: %d, %d bits) vs calculated required (%d, %d bits)")
+							, *DestNavMesh->GetName()
 							, SavedNavParams->maxTiles, FMath::CeilToInt(FMath::Log2(static_cast<float>(SavedNavParams->maxTiles)))
 							, MaxTiles, FMath::CeilToInt(FMath::Log2(static_cast<float>(MaxTiles))));
 					}
@@ -5432,6 +5437,8 @@ void FRecastNavMeshGenerator::Init()
 
 void FRecastNavMeshGenerator::UpdateNavigationBounds()
 {
+	UE_LOG(LogNavigation, Log, TEXT("%hs"), __FUNCTION__);
+	
 	const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
 	if (NavSys)
 	{		
@@ -5451,11 +5458,13 @@ void FRecastNavMeshGenerator::UpdateNavigationBounds()
 				}
 			}
 			TotalNavBounds = BoundsSum;
+			UE_LOG(LogNavigation, Log, TEXT("  %hs TotalNavBounds: %s."), __FUNCTION__, *TotalNavBounds.ToCompactString());
 		}
 		else
 		{
 			InclusionBounds.Reset(1);
 			TotalNavBounds = NavSys->GetWorldBounds();
+			UE_LOG(LogNavigation, Log, TEXT("  %hs bWholeWorldNavigable==true, TotalNavBounds: %s."), __FUNCTION__, *TotalNavBounds.ToCompactString());
 			if (TotalNavBounds.IsValid)
 			{
 				InclusionBounds.Add(TotalNavBounds);
