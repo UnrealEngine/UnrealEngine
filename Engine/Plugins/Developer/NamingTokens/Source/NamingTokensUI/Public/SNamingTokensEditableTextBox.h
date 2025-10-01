@@ -35,6 +35,7 @@ public:
 		, _DisplayErrorMessage(true)
 		, _DisplayBorderImage(true)
 		, _NamingTokenFilterArgs(nullptr)
+		, _Contexts(nullptr)
 		, _EnableSuggestionDropdown(true)
 		, _FullyQualifyGlobalTokenSuggestions(false)
 	{}
