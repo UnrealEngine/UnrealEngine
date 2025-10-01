@@ -42,8 +42,8 @@ public:
 	int32 SubdivisionLevel;
 
 	/**
-	 * The translator always emits a scene node for the stage pseudoroot. Setting this option to false means we will remove it from
-	 * the factory nodes, making top-level prims lead to top-level actors and components.
+	 * The translator always emits a scene node for the stage pseudoroot named after the stage's root layer filename.
+	 * Setting this option to false means we will remove it from the factory nodes, making top-level prims lead to top-level actors and components.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "USD")
 	bool bImportPseudoRoot;

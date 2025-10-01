@@ -5112,9 +5112,17 @@ namespace UE::InterchangeUsdTranslator::Private
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Traverse)
 
-		const FString SceneNodeUid = MakeNodeUid(Prim.GetPrimPath().GetString());
-		const FString DisplayLabel(Prim.GetName().ToString());
 		const FName TypeName = Prim.GetTypeName();
+		const FString SceneNodeUid = MakeNodeUid(Prim.GetPrimPath().GetString());
+		FString DisplayLabel;
+		if (Prim.IsPseudoRoot())
+		{
+			DisplayLabel = Prim.GetStage().GetRootLayer().GetDisplayName();
+		}
+		else
+		{
+			DisplayLabel = Prim.HasAuthoredDisplayName() ? Prim.GetDisplayName() : Prim.GetName().ToString();
+		}
 
 		// Do this before generating other nodes as they may need the updated info
 		Info.UpdateWithCurrentPrim(Prim);

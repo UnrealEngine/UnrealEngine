@@ -232,6 +232,44 @@ namespace UE
 		return Result;
 	}
 
+	FString FUsdPrim::GetDisplayName() const
+	{
+		FString Result;
+
+#if USE_USD_SDK
+		Result = UTF8_TO_TCHAR(Impl->PxrUsdPrim.Get().GetDisplayName().c_str());
+#endif	  // #if USE_USD_SDK
+
+		return Result;
+	}
+
+	bool FUsdPrim::SetDisplayName(const FString& Name) const
+	{
+#if USE_USD_SDK
+		return Impl->PxrUsdPrim.Get().SetDisplayName(TCHAR_TO_UTF8(*Name));
+#else
+		return false;
+#endif	  // #if USE_USD_SDK
+	}
+
+	bool FUsdPrim::ClearDisplayName() const
+	{
+#if USE_USD_SDK
+		return Impl->PxrUsdPrim.Get().ClearDisplayName();
+#else
+		return false;
+#endif	  // #if USE_USD_SDK
+	}
+
+	bool FUsdPrim::HasAuthoredDisplayName() const
+	{
+#if USE_USD_SDK
+		return Impl->PxrUsdPrim.Get().HasAuthoredDisplayName();
+#else
+		return false;
+#endif	  // #if USE_USD_SDK
+	}
+
 	bool FUsdPrim::SetSpecifier(ESdfSpecifier Specifier)
 	{
 #if USE_USD_SDK

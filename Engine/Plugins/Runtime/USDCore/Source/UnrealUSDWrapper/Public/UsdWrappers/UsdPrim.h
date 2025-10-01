@@ -88,6 +88,11 @@ namespace UE
 		TMap<FString, UE::FVtValue> GetAllMetadata() const;
 		TMap<FString, UE::FVtValue> GetAllAuthoredMetadata() const;
 
+		FString GetDisplayName() const;
+		bool SetDisplayName(const FString& Name) const;
+		bool ClearDisplayName() const;
+		bool HasAuthoredDisplayName() const;
+
 		// Wrapped pxr::UsdPrim functions, refer to the USD SDK documentation
 	public:
 		bool SetSpecifier(ESdfSpecifier Specifier);
