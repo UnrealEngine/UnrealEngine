@@ -24,7 +24,6 @@ struct FMovieSceneControlRigParameterTemplate : public FMovieSceneParameterSecti
 	virtual ~FMovieSceneControlRigParameterTemplate() override;
 
 	TArray<FDelegateHandle> PreCompileHandles;
-	TArray<TTuple<FDelegateHandle, TWeakObjectPtr<USkeletalMeshComponent>>> MeshUnregisteredHandles;
 #endif
 	
 private:
