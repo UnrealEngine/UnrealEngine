@@ -157,6 +157,7 @@ public:
 	virtual void BlockUntilFlushed(float InTimeoutSec) override;
 	virtual void SetShouldRecordEventFunc(const ShouldRecordEventFunction& InShouldRecordEventFunc) override;
 	virtual FOnPreAnalyticsEventProcessed& OnPreAnalyticsEventProcessed() override { return OnPreAnalyticsEventProcessedDelegate; }
+	virtual FOnAnalyticsEventQueued& OnAnalyticsEventQueued() override { return OnAnalyticsEventQueuedDelegate; }
 
 	virtual ~FAnalyticsProviderET();
 
@@ -215,6 +216,7 @@ private:
 	FAnalyticsUserAgentCache UserAgentCache;
 
 	FOnPreAnalyticsEventProcessed OnPreAnalyticsEventProcessedDelegate;
+	FOnAnalyticsEventQueued OnAnalyticsEventQueuedDelegate;
 };
 
 TSharedPtr<IAnalyticsProviderET> FAnalyticsET::CreateAnalyticsProvider(const Config& ConfigValues) const
@@ -660,43 +662,60 @@ void FAnalyticsProviderET::RecordEvent(FString&& EventName, const TArray<FAnalyt
 	// let higher level code filter the decision of whether to send the event
 	if (ShouldRecordEvent(EventName))
 	{
-		switch (Mode)
+		bool bQueueEvent = true;
+		const FAnalyticEventQueuedInfo AnalyticEventInfo =
 		{
-			case EAnalyticsRecordEventMode::Cached:
+			Mode,
+			EventName,
+			Attributes
+		};
+
+		OnAnalyticsEventQueuedDelegate.Broadcast(bQueueEvent, AnalyticEventInfo);
+
+		if (bQueueEvent)
+		{
+			switch (Mode)
 			{
-				// fire any callbacks
-				for (const auto& Cb : EventRecordedCallbacks)
+				case EAnalyticsRecordEventMode::Cached:
 				{
-					// we no longer track if the event was Json, each attribute does.
-					Cb(EventName, Attributes, false);
-				}
-
-				if (!Config.UseLegacyProtocol)
-				{
-					EventCache.AddToCache(MoveTemp(EventName), Attributes);
-
-					// if we aren't caching events, flush immediately. This is really only for debugging as it will significantly affect bandwidth.
-					if (!bShouldCacheEvents)
+					// fire any callbacks
+					for (const auto& Cb : EventRecordedCallbacks)
 					{
-						FlushEvents();
+						// we no longer track if the event was Json, each attribute does.
+						Cb(EventName, Attributes, false);
+					}
+
+					if (!Config.UseLegacyProtocol)
+					{
+						EventCache.AddToCache(MoveTemp(EventName), Attributes);
+
+						// if we aren't caching events, flush immediately. This is really only for debugging as it will significantly affect bandwidth.
+						if (!bShouldCacheEvents)
+						{
+							FlushEvents();
+						}
+					}
+					else
+					{
+						FlushEventLegacy(EventName, Attributes);
 					}
 				}
-				else
+				break;
+
+				case EAnalyticsRecordEventMode::Immediate:
 				{
-					FlushEventLegacy(EventName, Attributes);
+					SendImmediately(MoveTemp(EventName), Attributes);
 				}
-			}
-			break;
+				break;
 
-			case EAnalyticsRecordEventMode::Immediate:
-			{
-				SendImmediately(MoveTemp(EventName), Attributes);
+				default:
+					checkf(false, TEXT("Please, implement new modes here"));
+					break;
 			}
-			break;
-
-			default:
-			checkf(false, TEXT("Please, implement new modes here"));
-			break;
+		}
+		else
+		{
+			UE_LOG(LogAnalytics, Verbose, TEXT("Dropping Event %s due to OnAnalyticsEventQueuedDelegate request."), *EventName);
 		}
 	}
 	else
