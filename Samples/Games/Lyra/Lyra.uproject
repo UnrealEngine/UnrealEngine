@@ -45,6 +45,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "CommonStartupLoadingScreen",
+			"Enabled": true
+		},
+		{
 			"Name": "CommonConversation",
 			"Enabled": true
 		},
