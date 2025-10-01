@@ -343,7 +343,7 @@ EPVVisualizationMode PVRenderModesToVisualizationMode(const TArray<EPVRenderType
 	{
 		return EPVVisualizationMode::Bones;
 	}
-	else if (InRenderType.Contains(EPVRenderType::Skeleton))
+	else if (InRenderType.Contains(EPVRenderType::PointData))
 	{
 		return EPVVisualizationMode::PointData;
 	}
@@ -371,13 +371,13 @@ TArray<EPVRenderType> VisualizationModeToRenderModes(EPVVisualizationMode InMode
 		return {EPVRenderType::Mesh};
 
 	case EPVVisualizationMode::PointData:
-		return {EPVRenderType::Skeleton};
+		return {EPVRenderType::PointData};
 
 	case EPVVisualizationMode::BonesMesh:
 		return {EPVRenderType::Bones, EPVRenderType::Mesh};
 
 	case EPVVisualizationMode::PointDataMesh:
-		return {EPVRenderType::Skeleton, EPVRenderType::Mesh};
+		return {EPVRenderType::PointData, EPVRenderType::Mesh};
 
 	default:
 		return TArray<EPVRenderType>{};
