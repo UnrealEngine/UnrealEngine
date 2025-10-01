@@ -8,6 +8,7 @@
 #include "Utils/NamingTokenUtils.h"
 
 #include "Engine/Engine.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Internationalization/Regex.h"
 #include "Internationalization/Text.h"
 #include "Layout/Margin.h"
@@ -114,10 +115,13 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 				.FillHeight(1.0f)
 				[
 					SAssignNew(DropdownAnchor, SMenuAnchor)
-					.Method(EPopupMethod::CreateNewWindow)
+					.Method(EPopupMethod::UseCurrentWindow)
 					.Placement(MenuPlacement_ComboBox)
 					// The drop down filter menu.
 					.OnGetMenuContent(this, &SNamingTokensEditableTextBox::OnGetDropdownContent)
+					// False to prevent the menu from being dismissed by the application. Otherwise, it gets dismissed
+					// when the user clicks on the dropdown, because we send a keyboard focus event back to the text widget.
+					.UseApplicationMenuStack(false)
 					.Visibility(EVisibility::Visible)
 					.Content()
 					[
@@ -337,7 +341,7 @@ bool SNamingTokensEditableTextBox::HasKeyboardFocus() const
 FReply SNamingTokensEditableTextBox::OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent)
 {
 	FReply Reply = FReply::Handled();
-	if ( InFocusEvent.GetCause() != EFocusCause::Cleared )
+	if (InFocusEvent.GetCause() != EFocusCause::Cleared)
 	{
 		// Forward keyboard focus to our editable text widget
 		Reply.SetUserFocus(EditableText.ToSharedRef(), InFocusEvent.GetCause());
@@ -496,9 +500,9 @@ void SNamingTokensEditableTextBox::OnEditableTextCommitted(const FText& InTokeni
 {
 	if (DropdownAnchor.IsValid())
 	{
-		const EFocusCause FocusType = DropdownAnchor->HasAnyUserFocus().Get(EFocusCause::Cleared);
+		const EFocusCause DropdownFocusType = DropdownAnchor->HasAnyUserFocus().Get(EFocusCause::Cleared);
 
-		if (InCommitType != ETextCommit::OnUserMovedFocus && FocusType == EFocusCause::Cleared)
+		if (InCommitType != ETextCommit::OnUserMovedFocus && DropdownFocusType == EFocusCause::Cleared)
 		{
 			CloseSuggestionDropdown();
 		}
@@ -561,7 +565,6 @@ void SNamingTokensEditableTextBox::OpenOrCloseSuggestionDropdown() const
 		}
 		else
 		{
-			LastCursorTokenData.Reset();
 			CloseSuggestionDropdown();
 		}
 	}
@@ -594,10 +597,11 @@ void SNamingTokensEditableTextBox::OpenSuggestionDropdown() const
 
 void SNamingTokensEditableTextBox::CloseSuggestionDropdown() const
 {
-	if (DropdownAnchor.IsValid())
+	if (DropdownAnchor.IsValid() && DropdownAnchor->IsOpen())
 	{
 		DropdownAnchor->SetIsOpen(false, false);
 	}
+	LastCursorTokenData.Reset();
 }
 
 TSharedPtr<SNamingTokensEditableTextBox::FCursorTokenData> SNamingTokensEditableTextBox::GetCurrentCursorTokenData() const
@@ -677,7 +681,8 @@ TSharedRef<SWidget> SNamingTokensEditableTextBox::OnGetDropdownContent()
 		return SNullWidget::NullWidget;
 	}
 	TSharedRef<SNamingTokenDataTreeViewWidget> Widget = SAssignNew(FilterWidget, SNamingTokenDataTreeViewWidget)
-		.OnItemSelected(this, &SNamingTokensEditableTextBox::OnSuggestionSelected);
+		.OnItemSelected(this, &SNamingTokensEditableTextBox::OnSuggestionDoubleClicked)
+		.OnFocused(this, &SNamingTokensEditableTextBox::OnSuggestionDropdownReceivedFocus);
 	return Widget;
 }
 
@@ -799,6 +804,30 @@ void SNamingTokensEditableTextBox::OnSuggestionSelected(TSharedPtr<FNamingTokenD
             }
 		}
 	}
+}
+
+void SNamingTokensEditableTextBox::OnSuggestionDoubleClicked(TSharedPtr<FNamingTokenDataTreeItem> SelectedItem)
+{
+	// Insert the selected item to our text box.
+	OnSuggestionSelected(SelectedItem);
+	// Gather the plain text from the text box lines, because GetText() returns OUR binding, which hasn't been updated yet.
+	const FText EnteredText = EditableText->GetPlainText();
+	// A double click from the suggestion means the suggestion box had focus, and OUR text commit event has already fired. We need to
+	// run our commit logic to update bindings and validate the token.
+	OnEditableTextCommitted(EnteredText, ETextCommit::Type::OnUserMovedFocus);
+
+	// Focus the text box so the user can keep typing. Chances are a double click on the suggestion box doesn't mean
+	// the user wanted text input to stop.
+	FSlateApplication::Get().SetKeyboardFocus(EditableText, EFocusCause::OtherWidgetLostFocus);
+	FSlateApplication::Get().SetUserFocus(0, EditableText, EFocusCause::OtherWidgetLostFocus);
+}
+
+void SNamingTokensEditableTextBox::OnSuggestionDropdownReceivedFocus() const
+{
+	// Without this focus event, the keyboard focus will remain on the dropdown and prevent the user from typing,
+	// moving the cursor, or pressing tab or enter to confirm a selection. Keyboard navigation of the dropdown
+	// is handled separately and requires our editable text box to maintain focus.
+	FSlateApplication::Get().SetKeyboardFocus(EditableText, EFocusCause::WindowActivate);
 }
 
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
