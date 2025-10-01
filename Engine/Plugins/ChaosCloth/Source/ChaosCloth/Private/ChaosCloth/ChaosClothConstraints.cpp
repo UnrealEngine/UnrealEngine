@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ChaosCloth/ChaosClothConstraints.h"
 #include "ChaosCloth/ChaosClothingAccessoryMeshData.h"
+#include "ChaosCloth/ChaosClothingAccessoryMeshData.h"
 #include "ChaosCloth/ChaosClothingSimulationConfig.h"
 #include "ChaosCloth/ChaosWeightMapTarget.h"
 #include "ChaosCloth/ChaosClothingPatternData.h"
@@ -541,7 +542,7 @@ void FClothConstraints::CreateGSRules()
 
 	int32 ConstraintPostProcessingIndex = 0;
 
-	GSMainConstraint = MakeShared<Chaos::Softs::FGaussSeidelMainConstraint<Softs::FSolverReal, Softs::FSolverParticles>>(PBDEvolution->Particles(), bClothDoQuasistatics, bUseSOR, SOROmega, 100);
+	GSMainConstraint = MakeShared<Chaos::Softs::FGaussSeidelMainConstraints>(PBDEvolution->Particles(), bClothDoQuasistatics, bUseSOR, SOROmega, 100);
 
 	if (bClothDoQuasistatics)
 	{
@@ -675,7 +676,7 @@ void FClothConstraints::CreateGSRules()
 
 			const TArray<TVec3<int32>> CodimensionalMesh = XStretchBiasConstraints->GetConstraints();
 
-			GSCorotatedCodimensionalConstraint = MakeShared<Chaos::Softs::FGaussSeidelCorotatedCodimensionalConstraints<Softs::FSolverReal, Softs::FSolverParticles>>(PBDEvolution->Particles(), CodimensionalMesh, false, YoungsModulus);
+			GSCorotatedCodimensionalConstraint = MakeShared<Chaos::Softs::FGaussSeidelCorotatedTriangleConstraints>(PBDEvolution->Particles(), CodimensionalMesh, false, YoungsModulus);
 
 			GSMainConstraint->AddStaticConstraints(XStretchBiasConstraints->GetConstraintsArray(), IncidentElements, IncidentElementsLocal);
 			const int32 StaticIndex = GSMainConstraint->AddStaticConstraintResidualAndHessianRange(1);
@@ -2111,7 +2112,7 @@ void FClothConstraints::CreatePBDRules()
 	#if !UE_BUILD_SHIPPING	
 	if (bDisplayResidual || bWriteFinalResiduals)
 	{
-		GSMainConstraint = MakeShared<Chaos::Softs::FGaussSeidelMainConstraint<Softs::FSolverReal, Softs::FSolverParticles>>(PBDEvolution->Particles(), false, false, (Softs::FSolverReal)1.2, 100);
+		GSMainConstraint = MakeShared<Chaos::Softs::FGaussSeidelMainConstraints>(PBDEvolution->Particles(), false, false, (Softs::FSolverReal)1.2, 100);
 
 		ConstraintInits[ConstraintInitIndex++] =
 			[this](Softs::FSolverParticles& InParticles, const Softs::FSolverReal Dt)

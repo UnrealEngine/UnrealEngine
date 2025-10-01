@@ -232,8 +232,8 @@ namespace Chaos
 		TSharedPtr<Softs::FPBDCollisionSpringConstraints> SelfCollisionConstraints;
 		TSharedPtr<Softs::FPBDTriangleMeshIntersections> SelfIntersectionConstraints;
 		TSharedPtr<Softs::FPBDSelfCollisionSphereConstraints> SelfCollisionSphereConstraints;
-		TSharedPtr<Softs::FGaussSeidelMainConstraint<Softs::FSolverReal, Softs::FSolverParticles>> GSMainConstraint;
-		TSharedPtr<Softs::FGaussSeidelCorotatedCodimensionalConstraints<Softs::FSolverReal, Softs::FSolverParticles>> GSCorotatedCodimensionalConstraint;
+		TSharedPtr<Softs::FGaussSeidelMainConstraints> GSMainConstraint;
+		TSharedPtr<Softs::FGaussSeidelCorotatedTriangleConstraints> GSCorotatedCodimensionalConstraint;
 		TSharedPtr<Softs::FMultiResConstraints> MultiResConstraints;
 		TSharedPtr<Softs::FPBDExtremeDeformationConstraints> ExtremeDeformationConstraints;
 		//~ Begin Force-based solver only constraints

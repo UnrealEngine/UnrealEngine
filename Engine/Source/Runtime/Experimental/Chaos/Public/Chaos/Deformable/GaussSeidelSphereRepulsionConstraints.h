@@ -22,12 +22,12 @@
 namespace Chaos::Softs
 {
 	using Chaos::TVec3;
-	template <typename T, typename ParticleType>
-	class FGaussSeidelSphereRepulsionConstraints
+
+	class FGaussSeidelParticleSphereRepulsionConstraints
 	{
 	public:
 		//TODO(Yushan): Add unit tests for Gauss Seidel Sphere Repulsion Constraints
-		FGaussSeidelSphereRepulsionConstraints(FSolverReal InRadius, FSolverReal InStiffness, const ParticleType& InParticles, const FDeformableXPBDWeakConstraintParams& InParams): Radius(InRadius), Stiffness(InStiffness), DebugDrawParams(InParams)
+		FGaussSeidelParticleSphereRepulsionConstraints(FSolverReal InRadius, FSolverReal InStiffness, const FSolverParticles& InParticles, const FDeformableXPBDWeightedSpringConstraintParams& InParams): Radius(InRadius), Stiffness(InStiffness), DebugDrawParams(InParams)
 		{
 			const TArrayCollectionArray<FPAndInvM>& PAndInvM = InParticles.GetPAndInvM();
 			ReferencePositions.SetNum(PAndInvM.Num());
@@ -37,43 +37,43 @@ namespace Chaos::Softs
 			}
 		}
 
-		virtual ~FGaussSeidelSphereRepulsionConstraints(){}
+		virtual ~FGaussSeidelParticleSphereRepulsionConstraints(){}
 
 		//Energy = k/2*(2r-d)^2
 		//Residual = de/dx = -force = -k*(2r-d)*dd/dx
 		//Hessian = de2/dx2 = k*dd/dx*dd/dx-k*(2r-d)*(-dd/dx*dd/dx^T+I)/d
-		void AddSphereRepulsionResidual(const ParticleType& InParticles, const int32 p, const T Dt, TVec3<T>& res)
+		void AddSphereRepulsionResidual(const FSolverParticles& InParticles, const int32 p, const FSolverReal Dt, TVec3<FSolverReal>& res)
 		{
 
 		}
 
-		void AddSphereRepulsionHessian(const int32 p, const T Dt, Chaos::PMatrix<T, 3, 3>& ParticleHessian)
+		void AddSphereRepulsionHessian(const int32 p, const FSolverReal Dt, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
 		{
 
 		}
 
-		void AddSphereRepulsionResidualAndHessian(const ParticleType& InParticles, const int32 ConstraintIndex, const int32 LocalIndex, const T Dt, TVec3<T>& ParticleResidual, Chaos::PMatrix<T, 3, 3>& ParticleHessian)
+		void AddSphereRepulsionResidualAndHessian(const FSolverParticles& InParticles, const int32 ConstraintIndex, const int32 LocalIndex, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
 		{
-			Chaos::TVec3<T> x0 = InParticles.P(Constraints[ConstraintIndex][0]);
-			Chaos::TVec3<T> x1 = InParticles.P(Constraints[ConstraintIndex][1]);
-			Chaos::TVec3<T> normal = (x1 - x0).GetSafeNormal();
+			Chaos::TVec3<FSolverReal> x0 = InParticles.P(Constraints[ConstraintIndex][0]);
+			Chaos::TVec3<FSolverReal> x1 = InParticles.P(Constraints[ConstraintIndex][1]);
+			Chaos::TVec3<FSolverReal> normal = (x1 - x0).GetSafeNormal();
 			normal = (LocalIndex ? normal : -normal); //dd/dx
-			T dist = (x1 - x0).Size();
+			FSolverReal dist = (x1 - x0).Size();
 			FSolverReal penetration = 2 * Radius - dist; //2r-d
 
-			if (penetration > T(0)) {
-				T dist_inv = T(1) / (dist+T(1e-12));
-				Chaos::PMatrix<T, 3, 3> outer = Chaos::PMatrix<T, 3, 3>::OuterProduct(normal, normal);
-				Chaos::PMatrix<T, 3, 3> A = (Chaos::PMatrix<T, 3, 3>::Identity - outer) * dist_inv; //(-dd/dx*dd/dx^T+I)/d
+			if (penetration > FSolverReal(0)) {
+				FSolverReal dist_inv = FSolverReal(1) / (dist+FSolverReal(1e-12));
+				Chaos::PMatrix<FSolverReal, 3, 3> outer = Chaos::PMatrix<FSolverReal, 3, 3>::OuterProduct(normal, normal);
+				Chaos::PMatrix<FSolverReal, 3, 3> A = (Chaos::PMatrix<FSolverReal, 3, 3>::Identity - outer) * dist_inv; //(-dd/dx*dd/dx^T+I)/d
 				ParticleHessian += Dt * Dt * ConstraintStiffness[ConstraintIndex] * (outer - penetration * A);
 				ParticleResidual += -Dt * Dt * penetration * ConstraintStiffness[ConstraintIndex] * normal;
 			}
 		}
 
-		void VisualizeAllBindings(const FSolverParticles& InParticles, const T Dt) const
+		void VisualizeAllBindings(const FSolverParticles& InParticles, const FSolverReal Dt) const
 		{
 #if WITH_EDITOR
-			auto DoubleVert = [](Chaos::TVec3<T> V) { return FVector3d(V.X, V.Y, V.Z); };
+			auto DoubleVert = [](Chaos::TVec3<FSolverReal> V) { return FVector3d(V.X, V.Y, V.Z); };
 			for (int32 i = 0; i < Constraints.Num(); i++)
 			{
 				FVector3d SourcePos = DoubleVert(InParticles.P(Constraints[i][0]));
@@ -89,7 +89,7 @@ namespace Chaos::Softs
 #endif
 		}
 
-		void Init(const FSolverParticles& InParticles, const T Dt) const
+		void Init(const FSolverParticles& InParticles, const FSolverReal Dt) const
 		{
 			if (DebugDrawParams.bVisualizeBindings)
 			{
@@ -149,7 +149,7 @@ namespace Chaos::Softs
 
 			for (const TVec2<int32>& CollisionPair : Constraints)
 			{
-				T TotalMass = T(0);
+				FSolverReal TotalMass = FSolverReal(0);
 				if (Particles.InvM(CollisionPair[0]) > (FSolverReal)1e-7)
 				{
 					TotalMass += Particles.M(CollisionPair[0]);
@@ -158,7 +158,7 @@ namespace Chaos::Softs
 				{
 					TotalMass += Particles.M(CollisionPair[1]);
 				}
-				ConstraintStiffness.Add(Stiffness*TotalMass/T(2));
+				ConstraintStiffness.Add(Stiffness*TotalMass/FSolverReal(2));
 			}
 		}
 
@@ -178,7 +178,7 @@ namespace Chaos::Softs
 			TArray<TVec2<int32>> Constraints;
 			FSolverReal Radius = FSolverReal(0);
 			FSolverReal Stiffness = FSolverReal(0);
-			TArray<T> ConstraintStiffness;
+			TArray<FSolverReal> ConstraintStiffness;
 		private:
 			struct FSphereSpatialEntry
 			{
@@ -197,8 +197,10 @@ namespace Chaos::Softs
 				}
 			};
 			TArray<FSolverVec3> ReferencePositions;
-			FDeformableXPBDWeakConstraintParams DebugDrawParams;
+			FDeformableXPBDWeightedSpringConstraintParams DebugDrawParams;
 	};
 
+	template <typename T, typename ParticleType>
+	using FGaussSeidelSphereRepulsionConstraints UE_DEPRECATED(5.8, "Deprecated. this class is to be deleted, use FGaussSeidelParticleSphereRepulsionConstraints instead") = FGaussSeidelParticleSphereRepulsionConstraints;
 
 }// End namespace Chaos::Softs

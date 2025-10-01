@@ -14,43 +14,42 @@ DECLARE_CYCLE_STAT(TEXT("Chaos XPBD Corotated Constraint Det Compute"), STAT_Cha
 
 namespace Chaos::Softs
 {
-
-	template <typename T, typename ParticleType>
-	class FXPBDCorotatedConstraints 
+	// Tetrahedral constraint using fixed corotated constitutive model [Stomakhin et al., 2012]
+	class FXPBDCorotatedTetrahedralConstraints
 	{
 
 	public:
 		//this one only accepts tetmesh input and mesh
-		FXPBDCorotatedConstraints(
-			const ParticleType& InParticles,
+		FXPBDCorotatedTetrahedralConstraints(
+			const FSolverParticles& InParticles,
 			const TArray<TVector<int32, 4>>& InMesh,
 			const bool bRecordMetricIn = true,
-			const T& EMesh = (T)10.0,
-			const T& NuMesh = (T).3
+			const FSolverReal& EMesh = (FSolverReal)10.0,
+			const FSolverReal& NuMesh = (FSolverReal).3
 			)
 			: bRecordMetric(bRecordMetricIn), MeshConstraints(InMesh)
 		{	
 
-			LambdaArray.Init((T)0., 2 * MeshConstraints.Num());
-			DmInverse.Init((T)0., 9 * MeshConstraints.Num());
-			Measure.Init((T)0.,  MeshConstraints.Num());
-			Lambda = EMesh * NuMesh / (((T)1. + NuMesh) * ((T)1. - (T)2. * NuMesh));
-			Mu = EMesh / ((T)2. * ((T)1. + NuMesh));
+			LambdaArray.Init((FSolverReal)0., 2 * MeshConstraints.Num());
+			DmInverse.Init((FSolverReal)0., 9 * MeshConstraints.Num());
+			Measure.Init((FSolverReal)0.,  MeshConstraints.Num());
+			Lambda = EMesh * NuMesh / (((FSolverReal)1. + NuMesh) * ((FSolverReal)1. - (FSolverReal)2. * NuMesh));
+			Mu = EMesh / ((FSolverReal)2. * ((FSolverReal)1. + NuMesh));
 			for (int e = 0; e < InMesh.Num(); e++)
 			{
-				PMatrix<T, 3, 3> Dm = DsInit(e, InParticles);
-				PMatrix<T, 3, 3> DmInv = Dm.Inverse();
+				PMatrix<FSolverReal, 3, 3> Dm = DsInit(e, InParticles);
+				PMatrix<FSolverReal, 3, 3> DmInv = Dm.Inverse();
 				for (int r = 0; r < 3; r++) {
 					for (int c = 0; c < 3; c++) {
 						DmInverse[(3 * 3) * e + 3 * r + c] = DmInv.GetAt(r, c);
 					}
 				}
 
-				Measure[e] = Dm.Determinant() / (T)6.;
+				Measure[e] = Dm.Determinant() / (FSolverReal)6.;
 
 				//part of preprocessing: if inverted element is found, 
 				//invert it so that the measure is positive
-				if (Measure[e] < (T)0.)
+				if (Measure[e] < (FSolverReal)0.)
 				{
 
 					Measure[e] = -Measure[e];
@@ -61,21 +60,21 @@ namespace Chaos::Softs
 			InitColor(InParticles);
 		}
 
-		FXPBDCorotatedConstraints(
-			const ParticleType& InParticles,
+		FXPBDCorotatedTetrahedralConstraints(
+			const FSolverParticles& InParticles,
 			const TArray<TVector<int32, 4>>& InMesh,
-			const TArray<T>& EMeshArray,
-			const T& NuMesh = (T).3,
+			const TArray<FSolverReal>& EMeshArray,
+			const FSolverReal& NuMesh = (FSolverReal).3,
 			const bool bRecordMetricIn = false
 		)
 			: bRecordMetric(bRecordMetricIn), MeshConstraints(InMesh)
 		{
 			ensureMsgf(EMeshArray.Num() == InMesh.Num(), TEXT("Input Young Modulus Array Size is wrong"));
-			LambdaArray.Init((T)0., 2 * MeshConstraints.Num());
-			DmInverse.Init((T)0., 9 * MeshConstraints.Num());
-			Measure.Init((T)0., MeshConstraints.Num());
-			LambdaElementArray.Init((T)0., MeshConstraints.Num());
-			MuElementArray.Init((T)0., MeshConstraints.Num());
+			LambdaArray.Init((FSolverReal)0., 2 * MeshConstraints.Num());
+			DmInverse.Init((FSolverReal)0., 9 * MeshConstraints.Num());
+			Measure.Init((FSolverReal)0., MeshConstraints.Num());
+			LambdaElementArray.Init((FSolverReal)0., MeshConstraints.Num());
+			MuElementArray.Init((FSolverReal)0., MeshConstraints.Num());
 
 			for (int e = 0; e < InMesh.Num(); e++)
 			{
@@ -87,20 +86,20 @@ namespace Chaos::Softs
 			
 			for (int e = 0; e < InMesh.Num(); e++)
 			{
-				LambdaElementArray[e] = EMeshArray[e] * NuMesh / (((T)1. + NuMesh) * ((T)1. - (T)2. * NuMesh));
-				MuElementArray[e] = EMeshArray[e] / ((T)2. * ((T)1. + NuMesh));
+				LambdaElementArray[e] = EMeshArray[e] * NuMesh / (((FSolverReal)1. + NuMesh) * ((FSolverReal)1. - (FSolverReal)2. * NuMesh));
+				MuElementArray[e] = EMeshArray[e] / ((FSolverReal)2. * ((FSolverReal)1. + NuMesh));
 
-				PMatrix<T, 3, 3> Dm = DsInit(e, InParticles);
-				PMatrix<T, 3, 3> DmInv = Dm.Inverse();
+				PMatrix<FSolverReal, 3, 3> Dm = DsInit(e, InParticles);
+				PMatrix<FSolverReal, 3, 3> DmInv = Dm.Inverse();
 				for (int r = 0; r < 3; r++) {
 					for (int c = 0; c < 3; c++) {
 						DmInverse[(3 * 3) * e + 3 * r + c] = DmInv.GetAt(r, c);
 					}
 				}
 
-				Measure[e] = Dm.Determinant() / (T)6.;
+				Measure[e] = Dm.Determinant() / (FSolverReal)6.;
 
-				if (Measure[e] < (T)0.)
+				if (Measure[e] < (FSolverReal)0.)
 				{
 					Measure[e] = -Measure[e];
 				}
@@ -109,25 +108,25 @@ namespace Chaos::Softs
 			InitColor(InParticles);
 		}
 
-		FXPBDCorotatedConstraints(
-			const ParticleType& InParticles,
+		FXPBDCorotatedTetrahedralConstraints(
+			const FSolverParticles& InParticles,
 			const TArray<TVector<int32, 4>>& InMesh,
-			const TArray<T>& EMeshArray,
-			const TArray<T>& NuMeshArray,
-			TArray<T>&& AlphaJMeshArray,
+			const TArray<FSolverReal>& EMeshArray,
+			const TArray<FSolverReal>& NuMeshArray,
+			TArray<FSolverReal>&& AlphaJMeshArray,
 			const FDeformableXPBDCorotatedParams& InParams,
-			const T& NuMesh = (T).3,
+			const FSolverReal& NuMesh = (FSolverReal).3,
 			const bool bRecordMetricIn = false, 
 			const bool bDoColoring = true
 		)
 			: CorotatedParams(InParams), AlphaJArray(MoveTemp(AlphaJMeshArray)), bRecordMetric(bRecordMetricIn), MeshConstraints(InMesh)
 		{
 			ensureMsgf(EMeshArray.Num() == InMesh.Num(), TEXT("Input Young Modulus Array Size is wrong"));
-			LambdaArray.Init((T)0., 2 * MeshConstraints.Num());
-			DmInverse.Init((T)0., 9 * MeshConstraints.Num());
-			Measure.Init((T)0., MeshConstraints.Num());
-			LambdaElementArray.Init((T)0., MeshConstraints.Num());
-			MuElementArray.Init((T)0., MeshConstraints.Num());
+			LambdaArray.Init((FSolverReal)0., 2 * MeshConstraints.Num());
+			DmInverse.Init((FSolverReal)0., 9 * MeshConstraints.Num());
+			Measure.Init((FSolverReal)0., MeshConstraints.Num());
+			LambdaElementArray.Init((FSolverReal)0., MeshConstraints.Num());
+			MuElementArray.Init((FSolverReal)0., MeshConstraints.Num());
 
 			for (int e = 0; e < InMesh.Num(); e++)
 			{
@@ -135,9 +134,9 @@ namespace Chaos::Softs
 				{
 					ensure(MeshConstraints[e][j] > -1 && MeshConstraints[e][j] < int32(InParticles.Size()));
 					
-					if (InParticles.InvM(MeshConstraints[e][j]) == (T)0.)
+					if (InParticles.InvM(MeshConstraints[e][j]) == (FSolverReal)0.)
 					{
-						AlphaJArray[e] = (T)1.;
+						AlphaJArray[e] = (FSolverReal)1.;
 					}
 				}
 				
@@ -145,20 +144,20 @@ namespace Chaos::Softs
 
 			for (int e = 0; e < InMesh.Num(); e++)
 			{
-				LambdaElementArray[e] = EMeshArray[e] * NuMeshArray[e] / (((T)1. + NuMeshArray[e]) * ((T)1. - (T)2. * NuMeshArray[e]));
-				MuElementArray[e] = EMeshArray[e] / ((T)2. * ((T)1. + NuMeshArray[e]));
+				LambdaElementArray[e] = EMeshArray[e] * NuMeshArray[e] / (((FSolverReal)1. + NuMeshArray[e]) * ((FSolverReal)1. - (FSolverReal)2. * NuMeshArray[e]));
+				MuElementArray[e] = EMeshArray[e] / ((FSolverReal)2. * ((FSolverReal)1. + NuMeshArray[e]));
 
-				PMatrix<T, 3, 3> Dm = DsInit(e, InParticles);
-				PMatrix<T, 3, 3> DmInv = Dm.Inverse();
+				PMatrix<FSolverReal, 3, 3> Dm = DsInit(e, InParticles);
+				PMatrix<FSolverReal, 3, 3> DmInv = Dm.Inverse();
 				for (int r = 0; r < 3; r++) {
 					for (int c = 0; c < 3; c++) {
 						DmInverse[(3 * 3) * e + 3 * r + c] = DmInv.GetAt(r, c);
 					}
 				}
 
-				Measure[e] = Dm.Determinant() / (T)6.;
+				Measure[e] = Dm.Determinant() / (FSolverReal)6.;
 
-				if (Measure[e] < (T)0.)
+				if (Measure[e] < (FSolverReal)0.)
 				{
 					Measure[e] = -Measure[e];
 				}
@@ -169,33 +168,33 @@ namespace Chaos::Softs
 			}
 		}
 
-		FXPBDCorotatedConstraints(
-			const ParticleType& InParticles,
+		FXPBDCorotatedTetrahedralConstraints(
+			const FSolverParticles& InParticles,
 			const TArray<TVector<int32, 4>>& InMesh,
-			const T GridN = (T).1,
-			const T& EMesh = (T)10.0,
-			const T& NuMesh = (T).3
+			const FSolverReal GridN = (FSolverReal).1,
+			const FSolverReal& EMesh = (FSolverReal)10.0,
+			const FSolverReal& NuMesh = (FSolverReal).3
 		)
 			: MeshConstraints(InMesh)
 		{
-			LambdaArray.Init((T)0., 2 * MeshConstraints.Num());
-			DmInverse.Init((T)0., 9 * MeshConstraints.Num());
-			Measure.Init((T)0., MeshConstraints.Num());
-			Lambda = EMesh * NuMesh / (((T)1. + NuMesh) * ((T)1. - (T)2. * NuMesh));
-			Mu = EMesh / ((T)2. * ((T)1. + NuMesh));
+			LambdaArray.Init((FSolverReal)0., 2 * MeshConstraints.Num());
+			DmInverse.Init((FSolverReal)0., 9 * MeshConstraints.Num());
+			Measure.Init((FSolverReal)0., MeshConstraints.Num());
+			Lambda = EMesh * NuMesh / (((FSolverReal)1. + NuMesh) * ((FSolverReal)1. - (FSolverReal)2. * NuMesh));
+			Mu = EMesh / ((FSolverReal)2. * ((FSolverReal)1. + NuMesh));
 			for (int e = 0; e < InMesh.Num(); e++)
 			{
-				PMatrix<T, 3, 3> Dm = DsInit(e, InParticles);
-				PMatrix<T, 3, 3> DmInv = Dm.Inverse();
+				PMatrix<FSolverReal, 3, 3> Dm = DsInit(e, InParticles);
+				PMatrix<FSolverReal, 3, 3> DmInv = Dm.Inverse();
 				for (int r = 0; r < 3; r++) {
 					for (int c = 0; c < 3; c++) {
 						DmInverse[(3 * 3) * e + 3 * r + c] = DmInv.GetAt(r, c);
 					}
 				}
 
-				Measure[e] = Dm.Determinant() / (T)6.;
+				Measure[e] = Dm.Determinant() / (FSolverReal)6.;
 
-				if (Measure[e] < (T)0.)
+				if (Measure[e] < (FSolverReal)0.)
 				{
 					Measure[e] = -Measure[e];
 				}
@@ -203,10 +202,10 @@ namespace Chaos::Softs
 			DmInverseSave = DmInverse;
 		}
 
-		virtual ~FXPBDCorotatedConstraints() {}
+		virtual ~FXPBDCorotatedTetrahedralConstraints() {}
 
-		PMatrix<T, 3, 3> DsInit(const int e, const ParticleType& InParticles) const {
-			PMatrix<T, 3, 3> Result((T)0.);
+		PMatrix<FSolverReal, 3, 3> DsInit(const int e, const FSolverParticles& InParticles) const {
+			PMatrix<FSolverReal, 3, 3> Result((FSolverReal)0.);
 			for (int i = 0; i < 3; i++) {
 				for (int c = 0; c < 3; c++) {
 					Result.SetAt(c, i, InParticles.GetX(MeshConstraints[e][i + 1])[c] - InParticles.GetX(MeshConstraints[e][0])[c]);
@@ -215,9 +214,8 @@ namespace Chaos::Softs
 			return Result;
 		}
 
-		template<typename SolverParticlesOrRange>
-		PMatrix<T, 3, 3> Ds(const int e, const SolverParticlesOrRange& InParticles) const {
-			PMatrix<T, 3, 3> Result((T)0.);
+		PMatrix<FSolverReal, 3, 3> Ds(const int e, const FSolverParticlesRange& InParticles) const {
+			PMatrix<FSolverReal, 3, 3> Result((FSolverReal)0.);
 			for (int i = 0; i < 3; i++) {
 				for (int c = 0; c < 3; c++) {
 					Result.SetAt(c, i, InParticles.GetP(MeshConstraints[e][i+1])[c] - InParticles.GetP(MeshConstraints[e][0])[c]);
@@ -226,13 +224,12 @@ namespace Chaos::Softs
 			return Result;
 		}
 
-		template<typename SolverParticlesOrRange>
-		PMatrix<T, 3, 3> F(const int e, const SolverParticlesOrRange& InParticles) const {
+		PMatrix<FSolverReal, 3, 3> F(const int e, const FSolverParticlesRange& InParticles) const {
 			return ElementDmInv(e) * Ds(e, InParticles);
 		}
 
-		PMatrix<T, 3, 3> ElementDmInv(const int e) const {
-			PMatrix<T, 3, 3> DmInv((T)0.);
+		PMatrix<FSolverReal, 3, 3> ElementDmInv(const int e) const {
+			PMatrix<FSolverReal, 3, 3> DmInv((FSolverReal)0.);
 			for (int r = 0; r < 3; r++) {
 				for (int c = 0; c < 3; c++) {
 					DmInv.SetAt(r, c, DmInverse[(3 * 3) * e + 3 * r + c]);
@@ -241,8 +238,8 @@ namespace Chaos::Softs
 			return DmInv;
 		}
 
-		PMatrix<T, 3, 3> ElementDmInvSave(const int e) const {
-			PMatrix<T, 3, 3> DmInv((T)0.);
+		PMatrix<FSolverReal, 3, 3> ElementDmInvSave(const int e) const {
+			PMatrix<FSolverReal, 3, 3> DmInv((FSolverReal)0.);
 			for (int r = 0; r < 3; r++) {
 				for (int c = 0; c < 3; c++) {
 					DmInv.SetAt(r, c, DmInverseSave[(3 * 3) * e + 3 * r + c]);
@@ -253,32 +250,29 @@ namespace Chaos::Softs
 		
 		virtual void Init() const 
 		{
-			for (T& Lambdas : LambdaArray) { Lambdas = (T)0.; }
+			for (FSolverReal& Lambdas : LambdaArray) { Lambdas = (FSolverReal)0.; }
 		}
 
-		template<typename SolverParticlesOrRange>
-		void ApplyInSerial(SolverParticlesOrRange& Particles, const T Dt, const int32 ElementIndex) const
+		virtual void ApplyInSerial(FSolverParticlesRange& Particles, const FSolverReal Dt, const int32 ElementIndex) const
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(STAT_ChaosXPBDCorotatedApplySingle);
 
-			TVec4<TVector<T, 3>> PolarDelta = GetPolarDelta(Particles, Dt, ElementIndex);
+			TVec4<TVector<FSolverReal, 3>> PolarDelta = GetPolarDelta(Particles, Dt, ElementIndex);
 
 			for (int i = 0; i < 4; i++)
 			{
 				Particles.P(MeshConstraints[ElementIndex][i]) += PolarDelta[i];
 			}
 
-			TVec4<TVector<T, 3>> DetDelta = GetDeterminantDelta(Particles, Dt, ElementIndex);
+			TVec4<TVector<FSolverReal, 3>> DetDelta = GetDeterminantDelta(Particles, Dt, ElementIndex);
 
 			for (int i = 0; i < 4; i++)
 			{
 				Particles.P(MeshConstraints[ElementIndex][i]) += DetDelta[i];
 			}
-
 		}
 
-		template<typename SolverParticlesOrRange>
-		void ApplyInSerial(SolverParticlesOrRange& Particles, const T Dt) const
+		void ApplyInSerial(FSolverParticlesRange& Particles, const FSolverReal Dt) const
 		{
 			SCOPE_CYCLE_COUNTER(STAT_ChaosXPBDCorotated);
 			TRACE_CPUPROFILER_EVENT_SCOPE(STAT_ChaosXPBDCorotatedApplySerial);
@@ -293,17 +287,15 @@ namespace Chaos::Softs
 					ApplyInSerial(Particles, Dt, ConstraintIndex);
 				}
 			}
-
 		}
 
-		template<typename SolverParticlesOrRange>
-		void ApplyInParallel(SolverParticlesOrRange& Particles, const T Dt) const
+		void ApplyInParallel(FSolverParticlesRange& Particles, const FSolverReal Dt) const
 		{	
 			//code for error metric:
 			if (bRecordMetric)
 			{
-				GError.Init((T)0., 3 * Particles.Size());
-				HErrorArray.Init((T)0., 2 * MeshConstraints.Num());
+				GError.Init((FSolverReal)0., 3 * Particles.Size());
+				HErrorArray.Init((FSolverReal)0., 2 * MeshConstraints.Num());
 			}
 			
 			{
@@ -340,13 +332,19 @@ namespace Chaos::Softs
 			}
 		}
 
-		TVec4<TVector<T, 3>> GetPolarGradient(const PMatrix<T, 3, 3>& Fe, const PMatrix<T, 3, 3>& Re, const PMatrix<T, 3, 3>& DmInvT, const T C1) const
+		void ApplyInParallel(FSolverParticles& Particles, const FSolverReal Dt) const
 		{
-			//TVector<T, 81> dRdF((T)0.);
+			FSolverParticlesRange Range(&Particles, /*InOffset = */ 0, /*InRange = */ Particles.Size());
+			ApplyInParallel(Range, Dt);
+		}
+
+		TVec4<TVector<FSolverReal, 3>> GetPolarGradient(const PMatrix<FSolverReal, 3, 3>& Fe, const PMatrix<FSolverReal, 3, 3>& Re, const PMatrix<FSolverReal, 3, 3>& DmInvT, const FSolverReal C1) const
+		{
+			//TVector<FSolverReal, 81> dRdF((FSolverReal)0.);
 			//Chaos::dRdFCorotated(Fe, dRdF);
-			TVec4<TVector<T, 3>> dC1(TVector<T, 3>((T)0.));
+			TVec4<TVector<FSolverReal, 3>> dC1(TVector<FSolverReal, 3>((FSolverReal)0.));
 			//dC1 = dC1dF * dFdX
-			PMatrix<T, 3, 3> A = DmInvT * (Fe - Re);
+			PMatrix<FSolverReal, 3, 3> A = DmInvT * (Fe - Re);
 			for (int alpha = 0; alpha < 3; alpha++) {
 				for (int l = 0; l < 3; l++) {
 					dC1[0][alpha] -= A.GetAt(alpha, l);
@@ -372,17 +370,17 @@ namespace Chaos::Softs
 
 		}
 
-		TVec4<TVector<T, 3>> GetDeterminantGradient(const PMatrix<T, 3, 3>& Fe, const PMatrix<T, 3, 3>& DmInvT) const
+		TVec4<TVector<FSolverReal, 3>> GetDeterminantGradient(const PMatrix<FSolverReal, 3, 3>& Fe, const PMatrix<FSolverReal, 3, 3>& DmInvT) const
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(STAT_ChaosXPBDCorotatedGetDetGradient);
 			//SCOPE_CYCLE_COUNTER(STAT_ChaosXPBDCorotatedDet);
 			//const TVec4<int32>& Constraint = MeshConstraints[ElementIndex];
 
-			//const PMatrix<T, 3, 3> Fe = F(ElementIndex, Particles);
-			//PMatrix<T, 3, 3> DmInvT = ElementDmInv(ElementIndex).GetTransposed();
-			TVec4<TVector<T, 3>> dC2(TVector<T, 3>((T)0.));
+			//const PMatrix<FSolverReal, 3, 3> Fe = F(ElementIndex, Particles);
+			//PMatrix<FSolverReal, 3, 3> DmInvT = ElementDmInv(ElementIndex).GetTransposed();
+			TVec4<TVector<FSolverReal, 3>> dC2(TVector<FSolverReal, 3>((FSolverReal)0.));
 
-			PMatrix<T, 3, 3> JFinvT((T)0.);
+			PMatrix<FSolverReal, 3, 3> JFinvT((FSolverReal)0.);
 			JFinvT.SetAt(0, 0, Fe.GetAt(1, 1) * Fe.GetAt(2, 2) - Fe.GetAt(2, 1) * Fe.GetAt(1, 2));
 			JFinvT.SetAt(0, 1, Fe.GetAt(2, 0) * Fe.GetAt(1, 2) - Fe.GetAt(1, 0) * Fe.GetAt(2, 2));
 			JFinvT.SetAt(0, 2, Fe.GetAt(1, 0) * Fe.GetAt(2, 1) - Fe.GetAt(2, 0) * Fe.GetAt(1, 1));
@@ -393,7 +391,7 @@ namespace Chaos::Softs
 			JFinvT.SetAt(2, 1, Fe.GetAt(1, 0) * Fe.GetAt(0, 2) - Fe.GetAt(0, 0) * Fe.GetAt(1, 2));
 			JFinvT.SetAt(2, 2, Fe.GetAt(0, 0) * Fe.GetAt(1, 1) - Fe.GetAt(1, 0) * Fe.GetAt(0, 1));
 
-			PMatrix<T, 3, 3> JinvTDmInvT = DmInvT * JFinvT;
+			PMatrix<FSolverReal, 3, 3> JinvTDmInvT = DmInvT * JFinvT;
 
 			for (int ie = 0; ie < 3; ie++) {
 				for (int alpha = 0; alpha < 3; alpha++) {
@@ -408,14 +406,14 @@ namespace Chaos::Softs
 			return dC2;
 		}
 
-		void ModifyDmInverseFromMuscleLength(const int32 ElemIdx, const T FiberLengthRatio, const PMatrix<T, 3, 3>& FiberDir, const T ContractionVolumeScale) const
+		void ModifyDmInverseFromMuscleLength(const int32 ElemIdx, const FSolverReal FiberLengthRatio, const PMatrix<FSolverReal, 3, 3>& FiberDir, const FSolverReal ContractionVolumeScale) const
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(STAT_ChaosXPBDCorotatedModifyDmInverseFromMuscleLength);
-			PMatrix<T, 3, 3> DmInv = ElementDmInvSave(ElemIdx);
+			PMatrix<FSolverReal, 3, 3> DmInv = ElementDmInvSave(ElemIdx);
 			if (FiberLengthRatio < 1)
 			{
-				PMatrix<T, 3, 3> D(1 / FiberLengthRatio, FMath::Pow(FiberLengthRatio, ContractionVolumeScale/T(2)), FMath::Pow(FiberLengthRatio, ContractionVolumeScale/T(2)));
-				PMatrix<T, 3, 3> Factor = FiberDir * D * FiberDir.GetTransposed();
+				PMatrix<FSolverReal, 3, 3> D(1 / FiberLengthRatio, FMath::Pow(FiberLengthRatio, ContractionVolumeScale/FSolverReal(2)), FMath::Pow(FiberLengthRatio, ContractionVolumeScale/FSolverReal(2)));
+				PMatrix<FSolverReal, 3, 3> Factor = FiberDir * D * FiberDir.GetTransposed();
 				DmInv = Factor * DmInv; //Matrix multiplication convention: AB = B*A
 			}
 			for (int Row = 0; Row < 3; Row++)
@@ -427,14 +425,14 @@ namespace Chaos::Softs
 			}
 		}
 
-		void ModifyDmInverseSaveFromInflationVolumeScale(const int32 ElemIdx, const T InflationVolumeScale, const PMatrix<T, 3, 3>& FiberDir)
+		void ModifyDmInverseSaveFromInflationVolumeScale(const int32 ElemIdx, const FSolverReal InflationVolumeScale, const PMatrix<FSolverReal, 3, 3>& FiberDir)
 		{
-			PMatrix<T, 3, 3> DmInv = ElementDmInvSave(ElemIdx);
+			PMatrix<FSolverReal, 3, 3> DmInv = ElementDmInvSave(ElemIdx);
 			if (FMath::Abs(InflationVolumeScale - 1) > UE_SMALL_NUMBER)
 			{
-				T InvSqrt = FMath::InvSqrt(InflationVolumeScale);
-				PMatrix<T, 3, 3> D(1, InvSqrt, InvSqrt);
-				PMatrix<T, 3, 3> Factor = FiberDir * D * FiberDir.GetTransposed();
+				FSolverReal InvSqrt = FMath::InvSqrt(InflationVolumeScale);
+				PMatrix<FSolverReal, 3, 3> D(1, InvSqrt, InvSqrt);
+				PMatrix<FSolverReal, 3, 3> Factor = FiberDir * D * FiberDir.GetTransposed();
 				DmInv = Factor * DmInv; //Matrix multiplication convention: AB = B*A
 			}
 			for (int Row = 0; Row < 3; Row++)
@@ -448,7 +446,7 @@ namespace Chaos::Softs
 		}
 	protected:
 
-		void InitColor(const ParticleType& Particles)
+		void InitColor(const FSolverParticles& Particles)
 		{
 
 			{
@@ -456,8 +454,8 @@ namespace Chaos::Softs
 
 				// Reorder constraints based on color so each array in ConstraintsPerColor contains contiguous elements.
 				TArray<TVec4<int32>> ReorderedConstraints;
-				TArray<T> ReorderedMeasure;
-				TArray<T> ReorderedDmInverse;
+				TArray<FSolverReal> ReorderedMeasure;
+				TArray<FSolverReal> ReorderedDmInverse;
 				TArray<int32> OrigToReorderedIndices; // used to reorder stiffness indices
 				ReorderedConstraints.SetNumUninitialized(MeshConstraints.Num());
 				ReorderedMeasure.SetNumUninitialized(Measure.Num());
@@ -492,30 +490,29 @@ namespace Chaos::Softs
 			}
 		}
 
-		template<typename SolverParticlesOrRange>
-		TVec4<TVector<T, 3>> GetDeterminantDelta(const SolverParticlesOrRange& Particles, const T Dt, const int32 ElementIndex, const T Tol = (T)1e-3) const
+		virtual TVec4<TVector<FSolverReal, 3>> GetDeterminantDelta(const FSolverParticlesRange& Particles, const FSolverReal Dt, const int32 ElementIndex, const FSolverReal Tol = (FSolverReal)1e-3) const
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(STAT_ChaosXPBDCorotatedApplyDet);
 			//SCOPE_CYCLE_COUNTER(STAT_ChaosXPBDCorotatedDet);
 			////const TVec4<int32>& Constraint = MeshConstraints[ElementIndex];
 
-			const PMatrix<T, 3, 3> Fe = F(ElementIndex, Particles);
-			PMatrix<T, 3, 3> DmInvT = ElementDmInv(ElementIndex).GetTransposed();
+			const PMatrix<FSolverReal, 3, 3> Fe = F(ElementIndex, Particles);
+			PMatrix<FSolverReal, 3, 3> DmInvT = ElementDmInv(ElementIndex).GetTransposed();
 			
-			T J = Fe.Determinant();
+			FSolverReal J = Fe.Determinant();
 			if (J - AlphaJArray[ElementIndex] < Tol)
 			{
-				return TVec4<TVector<T, 3>>(TVector<T, 3>((T)0.));
+				return TVec4<TVector<FSolverReal, 3>>(TVector<FSolverReal, 3>((FSolverReal)0.));
 			}
 
-			TVec4<TVector<T, 3>> dC2 = GetDeterminantGradient(Fe, DmInvT);
+			TVec4<TVector<FSolverReal, 3>> dC2 = GetDeterminantGradient(Fe, DmInvT);
 
-			//T AlphaTilde = (T)2. / (Dt * Dt * Lambda * Measure[ElementIndex]);
-			T AlphaTilde = (T)2. / (Dt * Dt * LambdaElementArray[ElementIndex] * Measure[ElementIndex]);
+			//T AlphaTilde = (FSolverReal)2. / (Dt * Dt * Lambda * Measure[ElementIndex]);
+			FSolverReal AlphaTilde = (FSolverReal)2. / (Dt * Dt * LambdaElementArray[ElementIndex] * Measure[ElementIndex]);
 
-			if (LambdaElementArray[ElementIndex] > (T)1. / (T)UE_SMALL_NUMBER)
+			if (LambdaElementArray[ElementIndex] > (FSolverReal)1. / (FSolverReal)UE_SMALL_NUMBER)
 			{
-				AlphaTilde = (T)0.;
+				AlphaTilde = (FSolverReal)0.;
 			}
 
 			if (bRecordMetric)
@@ -532,9 +529,9 @@ namespace Chaos::Softs
 			}
 			
 
-			T DLambda = (AlphaJArray[ElementIndex] - J) - AlphaTilde * LambdaArray[2 * ElementIndex + 1];
+			FSolverReal DLambda = (AlphaJArray[ElementIndex] - J) - AlphaTilde * LambdaArray[2 * ElementIndex + 1];
 
-			T Denom = AlphaTilde;
+			FSolverReal Denom = AlphaTilde;
 			for (int i = 0; i < 4; i++)
 			{
 				for (int j = 0; j < 3; j++)
@@ -544,7 +541,7 @@ namespace Chaos::Softs
 			}
 			DLambda /= Denom;
 			LambdaArray[2 * ElementIndex + 1] += DLambda;
-			TVec4<TVector<T, 3>> Delta(TVector<T, 3>((T)0.));
+			TVec4<TVector<FSolverReal, 3>> Delta(TVector<FSolverReal, 3>((FSolverReal)0.));
 			for (int i = 0; i < 4; i++)
 			{
 				for (int j = 0; j < 3; j++)
@@ -555,21 +552,19 @@ namespace Chaos::Softs
 			return Delta;
 		}
 
-
-		template<typename SolverParticlesOrRange>
-		TVec4<TVector<T, 3>> GetPolarDelta(const SolverParticlesOrRange& Particles, const T Dt, const int32 ElementIndex, const T Tol = (T)1e-3) const
+		virtual TVec4<TVector<FSolverReal, 3>> GetPolarDelta(const FSolverParticlesRange& Particles, const FSolverReal Dt, const int32 ElementIndex, const FSolverReal Tol = (FSolverReal)1e-3) const
 		{	
 			TRACE_CPUPROFILER_EVENT_SCOPE(STAT_ChaosXPBDCorotatedApplyPolar);
 			SCOPE_CYCLE_COUNTER(STAT_ChaosXPBDCorotatedPolar);
-			const PMatrix<T, 3, 3> Fe = F(ElementIndex, Particles);
+			const PMatrix<FSolverReal, 3, 3> Fe = F(ElementIndex, Particles);
 
-			PMatrix<T, 3, 3> Re((T)0.), Se((T)0.);
+			PMatrix<FSolverReal, 3, 3> Re((FSolverReal)0.), Se((FSolverReal)0.);
 
 			Chaos::PolarDecomposition(Fe, Re, Se);
 
-			Re *= FGenericPlatformMath::Pow(AlphaJArray[ElementIndex], (T)1. / (T)3.);
+			Re *= FGenericPlatformMath::Pow(AlphaJArray[ElementIndex], (FSolverReal)1. / (FSolverReal)3.);
 
-			T C1 = (T)0.;
+			FSolverReal C1 = (FSolverReal)0.;
 			for (int i = 0; i < 3; i++)
 			{
 				for (int j = 0; j < 3; j++)
@@ -581,20 +576,20 @@ namespace Chaos::Softs
 
 			if (C1 < Tol )
 			{
-				return TVec4<TVector<T, 3>>(TVector<T, 3>((T)0.));
+				return TVec4<TVector<FSolverReal, 3>>(TVector<FSolverReal, 3>((FSolverReal)0.));
 			}
 
 
-			PMatrix<T, 3, 3> DmInvT = ElementDmInv(ElementIndex).GetTransposed();
+			PMatrix<FSolverReal, 3, 3> DmInvT = ElementDmInv(ElementIndex).GetTransposed();
 
-			TVec4<TVector<T, 3>> dC1 = GetPolarGradient(Fe, Re, DmInvT, C1);
+			TVec4<TVector<FSolverReal, 3>> dC1 = GetPolarGradient(Fe, Re, DmInvT, C1);
 
-			//T AlphaTilde = (T)1. / (Dt * Dt * Mu * Measure[ElementIndex]);
-			T AlphaTilde = (T)1. / (Dt * Dt * MuElementArray[ElementIndex] * Measure[ElementIndex]);
+			//T AlphaTilde = (FSolverReal)1. / (Dt * Dt * Mu * Measure[ElementIndex]);
+			FSolverReal AlphaTilde = (FSolverReal)1. / (Dt * Dt * MuElementArray[ElementIndex] * Measure[ElementIndex]);
 
-			if (MuElementArray[ElementIndex] > (T)1./ (T)UE_SMALL_NUMBER) 
+			if (MuElementArray[ElementIndex] > (FSolverReal)1./ (FSolverReal)UE_SMALL_NUMBER) 
 			{
-				AlphaTilde = (T)0.;
+				AlphaTilde = (FSolverReal)0.;
 			}
 
 			if (bRecordMetric)
@@ -610,9 +605,9 @@ namespace Chaos::Softs
 				HErrorArray[2 * ElementIndex + 0] = C1 + AlphaTilde * LambdaArray[2 * ElementIndex + 0];
 			}
 
-			T DLambda = -C1 - AlphaTilde* LambdaArray[2 * ElementIndex + 0];
+			FSolverReal DLambda = -C1 - AlphaTilde* LambdaArray[2 * ElementIndex + 0];
 
-			T Denom = AlphaTilde;
+			FSolverReal Denom = AlphaTilde;
 			for (int i = 0; i < 4; i++)
 			{
 				for (int j = 0; j < 3; j++)
@@ -622,7 +617,7 @@ namespace Chaos::Softs
 			}
 			DLambda /= Denom;
 			LambdaArray[2 * ElementIndex + 0] += DLambda;
-			TVec4<TVector<T, 3>> Delta(TVector<T, 3>((T)0.));
+			TVec4<TVector<FSolverReal, 3>> Delta(TVector<FSolverReal, 3>((FSolverReal)0.));
 			for (int i = 0; i < 4; i++) 
 			{
 				for (int j = 0; j < 3; j++)
@@ -634,31 +629,33 @@ namespace Chaos::Softs
 
 		}
 
-
 	protected:
-		mutable TArray<T> LambdaArray;
-		mutable TArray<T> DmInverse;
-		TArray<T> DmInverseSave;
+		mutable TArray<FSolverReal> LambdaArray;
+		mutable TArray<FSolverReal> DmInverse;
+		TArray<FSolverReal> DmInverseSave;
 		//parallel data:
 		FDeformableXPBDCorotatedParams CorotatedParams;
 
 		//material constants calculated from E:
-		T Mu;
-		T Lambda;
-		TArray<T> MuElementArray;
-		TArray<T> LambdaElementArray;
-		TArray<T> AlphaJArray;
-		mutable T HError;
-		mutable TArray<T> HErrorArray;
+		FSolverReal Mu;
+		FSolverReal Lambda;
+		TArray<FSolverReal> MuElementArray;
+		TArray<FSolverReal> LambdaElementArray;
+		TArray<FSolverReal> AlphaJArray;
+		mutable FSolverReal HError;
+		mutable TArray<FSolverReal> HErrorArray;
 		bool bRecordMetric;
 		bool VariableStiffness = false;
 
 		TArray<TVector<int32, 4>> MeshConstraints;
-		mutable TArray<T> Measure;
-		ParticleType RestParticles;
+		mutable TArray<FSolverReal> Measure;
+		FSolverParticles RestParticles;
 		TArray<int32> ConstraintsPerColorStartIndex; // Constraints are ordered so each batch is contiguous. This is ColorNum + 1 length so it can be used as start and end.
-		mutable TArray<T> GError;
-};
+		mutable TArray<FSolverReal> GError;
+	};
+
+	template <typename T, typename ParticleType>
+	using FXPBDCorotatedConstraints UE_DEPRECATED(5.8, "Deprecated. this class is to be deleted, use FXPBDCorotatedTetrahedralConstraints instead") = FXPBDCorotatedTetrahedralConstraints;
 
 }  // End namespace Chaos::Softs
 

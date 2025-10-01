@@ -13,8 +13,7 @@ namespace Chaos::Softs
 
 	FAutoConsoleVariableRef CVarClothCGTol(TEXT("p.Chaos.Cloth.CGTol"), MaxItCG, TEXT("CG Tolerance [def: 1e-4]"));
 
-	template <typename T, typename ParticleType>
-	void FGaussSeidelMainConstraint<T, ParticleType>::AddStaticConstraints(const TArray<TArray<int32>>& ExtraConstraints, TArray<TArray<int32>>& ExtraIncidentElements, TArray<TArray<int32>>& ExtraIncidentElementsLocal)
+	void FGaussSeidelMainConstraints::AddStaticConstraints(const TArray<TArray<int32>>& ExtraConstraints, TArray<TArray<int32>>& ExtraIncidentElements, TArray<TArray<int32>>& ExtraIncidentElementsLocal)
 	{	
 		if (!IsClean(ExtraConstraints, ExtraIncidentElements, ExtraIncidentElementsLocal))
 		{
@@ -44,8 +43,7 @@ namespace Chaos::Softs
 		StaticIncidentElementsOffsets.Add(StaticConstraints.Num());
 	}
 
-	template <typename T, typename ParticleType>
-	void FGaussSeidelMainConstraint<T, ParticleType>::AddTransientConstraints(const TArray<TArray<int32>>& ExtraConstraints, TArray<TArray<int32>>& ExtraIncidentElements, TArray<TArray<int32>>& ExtraIncidentElementsLocal, bool CheckIncidentElements)
+	void FGaussSeidelMainConstraints::AddTransientConstraints(const TArray<TArray<int32>>& ExtraConstraints, TArray<TArray<int32>>& ExtraIncidentElements, TArray<TArray<int32>>& ExtraIncidentElementsLocal, bool CheckIncidentElements)
 	{
 		if (CheckIncidentElements)
 		{
@@ -79,8 +77,7 @@ namespace Chaos::Softs
 	
 	}
 
-	template <typename T, typename ParticleType>
-	void FGaussSeidelMainConstraint<T, ParticleType>::AddDynamicConstraints(const TArray<TArray<int32>>& ExtraConstraints, TArray<TArray<int32>>& ExtraIncidentElements, TArray<TArray<int32>>& ExtraIncidentElementsLocal, bool CheckIncidentElements)
+	void FGaussSeidelMainConstraints::AddDynamicConstraints(const TArray<TArray<int32>>& ExtraConstraints, TArray<TArray<int32>>& ExtraIncidentElements, TArray<TArray<int32>>& ExtraIncidentElementsLocal, bool CheckIncidentElements)
 	{
 		if (CheckIncidentElements)
 		{
@@ -113,17 +110,16 @@ namespace Chaos::Softs
 		DynamicIncidentElementsOffsets.Add(DynamicConstraints.Num());
 	}
 
-	template <typename T, typename ParticleType>
-	TArray<TVec3<T>> FGaussSeidelMainConstraint<T, ParticleType>::ComputeNewtonResiduals(const ParticleType& Particles, const T Dt, const bool Write2File, TArray<PMatrix<T, 3, 3>>* AllParticleHessian)
+	TArray<TVec3<FSolverReal>> FGaussSeidelMainConstraints::ComputeNewtonResiduals(const FSolverParticles& Particles, const FSolverReal Dt, const bool Write2File, TArray<PMatrix<FSolverReal, 3, 3>>* AllParticleHessian)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(STAT_ChaosGaussSeidelComputeNewtonResidual);
 
-		TArray<TVec3<T>> NewtonResidual;
-		NewtonResidual.Init(TVec3<T>((T)0.), xtilde.Num());
+		TArray<TVec3<FSolverReal>> NewtonResidual;
+		NewtonResidual.Init(TVec3<FSolverReal>((FSolverReal)0.), xtilde.Num());
 
 		if (AllParticleHessian)
 		{
-			AllParticleHessian->Init(PMatrix<T, 3, 3>((T)0.), Particles.Size());
+			AllParticleHessian->Init(PMatrix<FSolverReal, 3, 3>((FSolverReal)0.), Particles.Size());
 		}
 
 		for (int32 k = 0; k < ParticlesPerColor.Num(); k++)
@@ -132,10 +128,10 @@ namespace Chaos::Softs
 				{
 					const int32 p = ParticlesPerColor[k][j];
 
-					if (Particles.InvM(p) != (T)0.)
+					if (Particles.InvM(p) != (FSolverReal)0.)
 					{
 						int32 ConstraintIndex = 0;
-						Chaos::PMatrix<T, 3, 3> ParticleHessian((T)0., (T)0., (T)0.);
+						Chaos::PMatrix<FSolverReal, 3, 3> ParticleHessian((FSolverReal)0., (FSolverReal)0., (FSolverReal)0.);
 
 						this->ComputeInitialResidualAndHessian(Particles, p, Dt, NewtonResidual[p], ParticleHessian);
 
@@ -169,7 +165,7 @@ namespace Chaos::Softs
 			}, ParticlesPerColor[k].Num() < 1000);
 		}
 
-		T NewtonNorm = (T)0.;
+		FSolverReal NewtonNorm = (FSolverReal)0.;
 		for (int32 p = 0; p < NewtonResidual.Num(); p++)
 		{
 			NewtonNorm += NewtonResidual[p].SizeSquared();
@@ -199,8 +195,7 @@ namespace Chaos::Softs
 
 	}
 
-	template <typename T, typename ParticleType>
-	void FGaussSeidelMainConstraint<T, ParticleType>::ApplyCG(ParticleType& Particles, const T Dt)
+	void FGaussSeidelMainConstraints::ApplyCG(FSolverParticles& Particles, const FSolverReal Dt)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(STAT_ChaosGaussSeidelApplyCG);
 		TFunction<void(TArray<FSolverVec3>&)> ProjectBCs = [&Particles](TArray<FSolverVec3>& y)
@@ -255,12 +250,3 @@ namespace Chaos::Softs
 		}
 	}
 }
-
-
-template class Chaos::Softs::FGaussSeidelMainConstraint<Chaos::Softs::FSolverReal, Chaos::Softs::FSolverParticles>;
-
-template CHAOS_API void Chaos::Softs::FGaussSeidelMainConstraint<Chaos::FRealDouble, Chaos::TDynamicParticles<Chaos::FRealDouble, 3>>::AddStaticConstraints(const TArray<TArray<int32>>& ExtraConstraints, TArray<TArray<int32>>& ExtraIncidentElements, TArray<TArray<int32>>& ExtraIncidentElementsLocal);
-
-template CHAOS_API void Chaos::Softs::FGaussSeidelMainConstraint<Chaos::FRealDouble, Chaos::TDynamicParticles<Chaos::FRealDouble, 3>>::AddTransientConstraints(const TArray<TArray<int32>>& ExtraConstraints, TArray<TArray<int32>>& ExtraIncidentElements, TArray<TArray<int32>>& ExtraIncidentElementsLocal, bool CheckIncidentElements);
-
-template CHAOS_API void Chaos::Softs::FGaussSeidelMainConstraint<Chaos::FRealDouble, Chaos::TDynamicParticles<Chaos::FRealDouble, 3>>::AddDynamicConstraints(const TArray<TArray<int32>>& ExtraConstraints, TArray<TArray<int32>>& ExtraIncidentElements, TArray<TArray<int32>>& ExtraIncidentElementsLocal, bool CheckIncidentElements);

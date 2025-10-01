@@ -11,23 +11,24 @@
 
 
 namespace Chaos::Softs
-{
-	template <typename T, typename ParticleType>
-	class FGaussSeidelLinearCodimensionalConstraints
+{	
+	// Triangle constraint using linear constitutive model
+	// 3D triangles are projected to the 2D space for deformation gradient (3*2 matrix) computation
+	class FGaussSeidelLinearTriangleConstraints
 	{
 
 	public:
-		FGaussSeidelLinearCodimensionalConstraints(
-			const ParticleType& InParticles,
+		FGaussSeidelLinearTriangleConstraints(
+			const FSolverParticles& InParticles,
 			const TArray<TVector<int32, 3>>& InMesh,
-			const T& EMesh = (T)10.0,
-			const T& NuMesh = (T).3
+			const FSolverReal& EMesh = (FSolverReal)10.0,
+			const FSolverReal& NuMesh = (FSolverReal).3
 		)
 			: MeshConstraints(InMesh)
 		{
-			Measure.Init((T)0., MeshConstraints.Num());
-			Lambda = EMesh * NuMesh / (((T)1. + NuMesh) * ((T)1. - (T)2. * NuMesh));
-			Mu = EMesh / ((T)2. * ((T)1. + NuMesh));
+			Measure.Init((FSolverReal)0., MeshConstraints.Num());
+			Lambda = EMesh * NuMesh / (((FSolverReal)1. + NuMesh) * ((FSolverReal)1. - (FSolverReal)2. * NuMesh));
+			Mu = EMesh / ((FSolverReal)2. * ((FSolverReal)1. + NuMesh));
 
 			MuElementArray.Init(Mu, MeshConstraints.Num());
 			LambdaElementArray.Init(Lambda, MeshConstraints.Num());
@@ -35,32 +36,32 @@ namespace Chaos::Softs
 			InitializeCodimensionData(InParticles);
 		}
 
-		FGaussSeidelLinearCodimensionalConstraints(
-			const ParticleType& InParticles,
+		FGaussSeidelLinearTriangleConstraints(
+			const FSolverParticles& InParticles,
 			const TArray<TVector<int32, 3>>& InMesh,
-			const TArray<T>& EMeshArray,
-			const T& NuMesh = (T).3
+			const TArray<FSolverReal>& EMeshArray,
+			const FSolverReal& NuMesh = (FSolverReal).3
 		)
 			: MeshConstraints(InMesh)
 		{
-			Measure.Init((T)0., MeshConstraints.Num());
+			Measure.Init((FSolverReal)0., MeshConstraints.Num());
 
 			InitializeCodimensionData(InParticles);
-			LambdaElementArray.Init((T)0., MeshConstraints.Num());
-			MuElementArray.Init((T)0., MeshConstraints.Num());
+			LambdaElementArray.Init((FSolverReal)0., MeshConstraints.Num());
+			MuElementArray.Init((FSolverReal)0., MeshConstraints.Num());
 			
 			for (int32 e = 0; e < InMesh.Num(); e++)
 			{
-				LambdaElementArray[e] = EMeshArray[e] * NuMesh / (((T)1. + NuMesh) * ((T)1. - (T)2. * NuMesh));
-				MuElementArray[e] = EMeshArray[e] / ((T)2. * ((T)1. + NuMesh));
+				LambdaElementArray[e] = EMeshArray[e] * NuMesh / (((FSolverReal)1. + NuMesh) * ((FSolverReal)1. - (FSolverReal)2. * NuMesh));
+				MuElementArray[e] = EMeshArray[e] / ((FSolverReal)2. * ((FSolverReal)1. + NuMesh));
 			}
 		}
 
-		virtual ~FGaussSeidelLinearCodimensionalConstraints() {}
+		virtual ~FGaussSeidelLinearTriangleConstraints() {}
 
-		PMatrix<T, 3, 3> DsInit(const int32 E, const ParticleType& InParticles)  
+		PMatrix<FSolverReal, 3, 3> DsInit(const int32 E, const FSolverParticles& InParticles)  
 		{
-			PMatrix<T, 3, 3> Result((T)0.);
+			PMatrix<FSolverReal, 3, 3> Result((FSolverReal)0.);
 			for (int32 i = 0; i < 3; i++) 
 			{
 				for (int32 c = 0; c < 3; c++) 
@@ -71,29 +72,29 @@ namespace Chaos::Softs
 			return Result;
 		}
 
-		PMatrix<T, 3, 2> Ds(const int32 E, const ParticleType& InParticles) const 
+		PMatrix<FSolverReal, 3, 2> Ds(const int32 E, const FSolverParticles& InParticles) const 
 		{
 			if (INDEX_NONE < E && E< MeshConstraints.Num()
 				&& INDEX_NONE < MeshConstraints[E][0] && MeshConstraints[E][0] < (int32)InParticles.Size()
 				&& INDEX_NONE < MeshConstraints[E][1] && MeshConstraints[E][1] < (int32)InParticles.Size()
 				&& INDEX_NONE < MeshConstraints[E][2] && MeshConstraints[E][2] < (int32)InParticles.Size())
 			{
-				const TVec3<T> P1P0 = InParticles.P(MeshConstraints[E][1]) - InParticles.P(MeshConstraints[E][0]);
-				const TVec3<T> P2P0 = InParticles.P(MeshConstraints[E][2]) - InParticles.P(MeshConstraints[E][0]);
+				const TVec3<FSolverReal> P1P0 = InParticles.P(MeshConstraints[E][1]) - InParticles.P(MeshConstraints[E][0]);
+				const TVec3<FSolverReal> P2P0 = InParticles.P(MeshConstraints[E][2]) - InParticles.P(MeshConstraints[E][0]);
 
-				return PMatrix<T, 3, 2>(
+				return PMatrix<FSolverReal, 3, 2>(
 					P1P0[0], P1P0[1], P1P0[2],
 					P2P0[0], P2P0[1], P2P0[2]);
 			}
 			else
 			{
-				return PMatrix<T, 3, 2>(
-					(T)0., (T)0, (T)0,
-					(T)0, (T)0, (T)0);
+				return PMatrix<FSolverReal, 3, 2>(
+					(FSolverReal)0., (FSolverReal)0, (FSolverReal)0,
+					(FSolverReal)0, (FSolverReal)0, (FSolverReal)0);
 			}
 		}
 
-		PMatrix<T, 3, 2> F(const int32 E, const ParticleType& InParticles) const 
+		PMatrix<FSolverReal, 3, 2> F(const int32 E, const FSolverParticles& InParticles) const 
 		{
 			if (INDEX_NONE < E && E < DmInverse.Num())
 			{
@@ -101,9 +102,9 @@ namespace Chaos::Softs
 			}
 			else
 			{
-				return PMatrix<T, 3, 2>(
-					(T)0., (T)0, (T)0,
-					(T)0, (T)0, (T)0);
+				return PMatrix<FSolverReal, 3, 2>(
+					(FSolverReal)0., (FSolverReal)0, (FSolverReal)0,
+					(FSolverReal)0, (FSolverReal)0, (FSolverReal)0);
 			}
 		}
 
@@ -124,9 +125,9 @@ namespace Chaos::Softs
 
 	protected:
 
-		void InitializeCodimensionData(const ParticleType& Particles)
+		void InitializeCodimensionData(const FSolverParticles& Particles)
 		{
-			Measure.Init((T)0., MeshConstraints.Num());
+			Measure.Init((FSolverReal)0., MeshConstraints.Num());
 			DmInverse.Init(PMatrix<FSolverReal, 2, 2>(0.f, 0.f, 0.f), MeshConstraints.Num());
 			for (int32 e = 0; e < MeshConstraints.Num(); e++)
 			{
@@ -137,32 +138,32 @@ namespace Chaos::Softs
 					&& MeshConstraints[e][1] < (int32)Particles.Size() && MeshConstraints[e][1] > INDEX_NONE
 					&& MeshConstraints[e][2] < (int32)Particles.Size() && MeshConstraints[e][2] > INDEX_NONE)
 				{
-					const TVec3<T> X1X0 = Particles.GetX(MeshConstraints[e][1]) - Particles.GetX(MeshConstraints[e][0]);
-					const TVec3<T> X2X0 = Particles.GetX(MeshConstraints[e][2]) - Particles.GetX(MeshConstraints[e][0]);
-					PMatrix<T, 2, 2> Dm((T)0., (T)0., (T)0.);
+					const TVec3<FSolverReal> X1X0 = Particles.GetX(MeshConstraints[e][1]) - Particles.GetX(MeshConstraints[e][0]);
+					const TVec3<FSolverReal> X2X0 = Particles.GetX(MeshConstraints[e][2]) - Particles.GetX(MeshConstraints[e][0]);
+					PMatrix<FSolverReal, 2, 2> Dm((FSolverReal)0., (FSolverReal)0., (FSolverReal)0.);
 					Dm.M[0] = X1X0.Size();
 					Dm.M[2] = X1X0.Dot(X2X0) / Dm.M[0];
-					Dm.M[3] = Chaos::TVector<T, 3>::CrossProduct(X1X0, X2X0).Size() / Dm.M[0];
-					Measure[e] = Chaos::TVector<T, 3>::CrossProduct(X1X0, X2X0).Size() / (T)2.;
-					ensureMsgf(Measure[e] > (T)0., TEXT("Degenerate triangle detected"));
+					Dm.M[3] = Chaos::TVector<FSolverReal, 3>::CrossProduct(X1X0, X2X0).Size() / Dm.M[0];
+					Measure[e] = Chaos::TVector<FSolverReal, 3>::CrossProduct(X1X0, X2X0).Size() / (FSolverReal)2.;
+					ensureMsgf(Measure[e] > (FSolverReal)0., TEXT("Degenerate triangle detected"));
 
-					PMatrix<T, 2, 2> DmInv = Dm.Inverse();
+					PMatrix<FSolverReal, 2, 2> DmInv = Dm.Inverse();
 					DmInverse[e] = DmInv;
 				}
 			}
 		}
 
-		static T SafeRecip(const T Len, const T Fallback)
+		static FSolverReal SafeRecip(const FSolverReal Len, const FSolverReal Fallback)
 		{
-			if (Len > (T)UE_SMALL_NUMBER)
+			if (Len > (FSolverReal)UE_SMALL_NUMBER)
 			{
-				return (T)1. / Len;
+				return (FSolverReal)1. / Len;
 			}
 			return Fallback;
 		}
 
 	public:
-		void AddHyperelasticResidualAndHessian(const ParticleType& Particles, const int32 ElementIndex, const int32 ElementIndexLocal, const T Dt, TVec3<T>& ParticleResidual, Chaos::PMatrix<T, 3, 3>& ParticleHessian)
+		void AddHyperelasticResidualAndHessian(const FSolverParticles& Particles, const int32 ElementIndex, const int32 ElementIndexLocal, const FSolverReal Dt, TVec3<FSolverReal>& ParticleResidual, Chaos::PMatrix<FSolverReal, 3, 3>& ParticleHessian)
 		{
 			check(ElementIndex < DmInverse.Num() && ElementIndex > INDEX_NONE);
 			check(ElementIndex < MuElementArray.Num());
@@ -177,15 +178,15 @@ namespace Chaos::Softs
 				&& ElementIndex < DmInverse.Num() 
 				&& ElementIndex > INDEX_NONE)
 			{
-				const Chaos::PMatrix<T, 2, 2> DmInvT = DmInverse[ElementIndex].GetTransposed(), DmInv = DmInverse[ElementIndex]; 
-				const Chaos::PMatrix<T, 3, 2> Fe = F(ElementIndex, Particles);
+				const Chaos::PMatrix<FSolverReal, 2, 2> DmInvFSolverReal = DmInverse[ElementIndex].GetTransposed(), DmInv = DmInverse[ElementIndex]; 
+				const Chaos::PMatrix<FSolverReal, 3, 2> Fe = F(ElementIndex, Particles);
 
-				PMatrix<T, 3, 2> Pe(TVec3<T>((T)0.), TVec3<T>((T)0.)), ForceTerm(TVec3<T>((T)0.), TVec3<T>((T)0.));
-				Pe = T(2) * MuElementArray[ElementIndex] * Fe; 
+				PMatrix<FSolverReal, 3, 2> Pe(TVec3<FSolverReal>((FSolverReal)0.), TVec3<FSolverReal>((FSolverReal)0.)), ForceTerm(TVec3<FSolverReal>((FSolverReal)0.), TVec3<FSolverReal>((FSolverReal)0.));
+				Pe = FSolverReal(2) * MuElementArray[ElementIndex] * Fe; 
 
 				ForceTerm = -Measure[ElementIndex] * Pe * DmInverse[ElementIndex].GetTransposed();
 
-				Chaos::TVector<T, 3> Dx((T)0.);
+				Chaos::TVector<FSolverReal, 3> Dx((FSolverReal)0.);
 				if (ElementIndexLocal > 0)
 				{
 					for (int32 c = 0; c < 3; c++)
@@ -206,14 +207,14 @@ namespace Chaos::Softs
 
 				Dx *= Dt * Dt;
 				ParticleResidual -= Dx;
-				T Coeff = Dt * Dt * Measure[ElementIndex];
+				FSolverReal Coeff = Dt * Dt * Measure[ElementIndex];
 
 				if (ElementIndexLocal == 0) 
 				{
-					T DmInvsum = T(0);
+					FSolverReal DmInvsum = FSolverReal(0);
 					for (int32 nu = 0; nu < 2; nu++) 
 					{
-						T localDmsum = T(0);
+						FSolverReal localDmsum = FSolverReal(0);
 						for (int32 k = 0; k < 2; k++) 
 						{
 							localDmsum += DmInv.M[nu * 2 + k];
@@ -222,19 +223,19 @@ namespace Chaos::Softs
 					}
 					for (int32 alpha = 0; alpha < 3; alpha++) 
 					{
-						ParticleHessian.SetAt(alpha, alpha, ParticleHessian.GetAt(alpha, alpha) + Coeff * T(2) * MuElementArray[ElementIndex] * DmInvsum);
+						ParticleHessian.SetAt(alpha, alpha, ParticleHessian.GetAt(alpha, alpha) + Coeff * FSolverReal(2) * MuElementArray[ElementIndex] * DmInvsum);
 					}
 				}
 				else 
 				{
-					T DmInvsum = T(0);
+					FSolverReal DmInvsum = FSolverReal(0);
 					for (int32 nu = 0; nu < 2; nu++)
 					{
 						DmInvsum += DmInv.GetAt(ElementIndexLocal - 1, nu) * DmInv.GetAt(ElementIndexLocal - 1, nu);
 					}
 					for (int32 alpha = 0; alpha < 3; alpha++)
 					{
-						ParticleHessian.SetAt(alpha, alpha, ParticleHessian.GetAt(alpha, alpha) + Dt * Dt * Measure[ElementIndex] * T(2) * MuElementArray[ElementIndex] * DmInvsum);
+						ParticleHessian.SetAt(alpha, alpha, ParticleHessian.GetAt(alpha, alpha) + Dt * Dt * Measure[ElementIndex] * FSolverReal(2) * MuElementArray[ElementIndex] * DmInvsum);
 					}
 				}
 			}
@@ -244,15 +245,18 @@ namespace Chaos::Softs
 		mutable TArray<FSolverMatrix22> DmInverse;
 
 		//material constants calculated from E:
-		T Mu;
-		T Lambda;
-		TArray<T> MuElementArray;
-		TArray<T> LambdaElementArray;
-		TArray<T> AlphaJArray;
+		FSolverReal Mu;
+		FSolverReal Lambda;
+		TArray<FSolverReal> MuElementArray;
+		TArray<FSolverReal> LambdaElementArray;
+		TArray<FSolverReal> AlphaJArray;
 
 		TArray<TVector<int32, 3>> MeshConstraints;
-		mutable TArray<T> Measure;
+		mutable TArray<FSolverReal> Measure;
 	};
+
+	template <typename T, typename ParticleType>
+	using FGaussSeidelLinearCodimensionalConstraints UE_DEPRECATED(5.8, "Deprecated. this class is to be deleted, use FGaussSeidelLinearTriangleConstraints instead") = FGaussSeidelLinearTriangleConstraints;
 
 }  // End namespace Chaos::Softs
 

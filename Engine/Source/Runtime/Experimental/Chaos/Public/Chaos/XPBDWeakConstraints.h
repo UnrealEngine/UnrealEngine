@@ -21,7 +21,7 @@
 namespace Chaos::Softs
 {
 
-	struct FDeformableXPBDWeakConstraintParams
+	struct FDeformableXPBDWeightedSpringConstraintParams
 	{
 		float DebugLineWidth = 5.f;
 		float DebugParticleWidth = 20.f;
@@ -30,34 +30,32 @@ namespace Chaos::Softs
 
 	using Chaos::TVec3;
 
-	template <typename T, typename ParticleType>
-	class FXPBDWeakConstraints
+	// Builds weighted spring constraints between two arbitrary groups of vertices
+	class FXPBDWeightedSpringConstraints
 	{
 
 	public:
-		//this one only accepts tetmesh input and mesh
-		FXPBDWeakConstraints(
-			const ParticleType& InParticles,
+		// Used for spring constraints without self targets (against a fixed constraint target instead of deformable vertices)
+		FXPBDWeightedSpringConstraints(
+			const FSolverParticles& InParticles,
 			const TArray<TArray<int32>>& InIndices,
-			const TArray<TArray<T>>& InWeights,
-			const TArray<T>& InStiffness
+			const TArray<TArray<FSolverReal>>& InWeights,
+			const TArray<FSolverReal>& InStiffness
 		)
-			: Stiffness(InStiffness), Indices(InIndices), Weights(InWeights)
+			: Indices(InIndices), Weights(InWeights), Stiffness(InStiffness)
 		{
-			SecondIndices.SetNum(0);
-			SecondWeights.SetNum(0);
 			InitColor(InParticles);
-			LambdaArray.Init((T)0., Indices.Num() * 3);
+			LambdaArray.Init((FSolverReal)0., Indices.Num() * 3);
 		}
 
-		FXPBDWeakConstraints(
-			const ParticleType& InParticles,
+		FXPBDWeightedSpringConstraints(
+			const FSolverParticles& InParticles,
 			const TArray<TArray<int32>>& InIndices,
-			const TArray<TArray<T>>& InWeights,
-			const TArray<T>& InStiffness,
+			const TArray<TArray<FSolverReal>>& InWeights,
+			const TArray<FSolverReal>& InStiffness,
 			const TArray<TArray<int32>>& InSecondIndices,
-			const TArray<TArray<T>>& InSecondWeights,
-			const FDeformableXPBDWeakConstraintParams& InParams
+			const TArray<TArray<FSolverReal>>& InSecondWeights,
+			const FDeformableXPBDWeightedSpringConstraintParams& InParams
 		)
 			: Indices(InIndices), Weights(InWeights), SecondIndices(InSecondIndices), SecondWeights(InSecondWeights), Stiffness(InStiffness), DebugDrawParams(InParams)
 		{
@@ -72,14 +70,13 @@ namespace Chaos::Softs
 				}
 			}
 			InitColor(InParticles);
-			LambdaArray.Init((T)0., Indices.Num() * 3);
+			LambdaArray.Init((FSolverReal)0., Indices.Num() * 3);
 		}
 
 
-		virtual ~FXPBDWeakConstraints() {}
+		virtual ~FXPBDWeightedSpringConstraints() {}
 
-		template<typename SolverParticlesOrRange>
-		void ApplyInParallel(SolverParticlesOrRange& Particles, const T Dt) const
+		void ApplyInParallel(FSolverParticlesRange& Particles, const FSolverReal Dt) const
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(STAT_ChaosXPBDWeakConstraintApply);
 
@@ -110,23 +107,32 @@ namespace Chaos::Softs
 			}
 		}
 
+		void ApplyInParallel(FSolverParticles& Particles, const FSolverReal Dt) const
+		{
+			FSolverParticlesRange Range(&Particles, /*InOffset = */ 0, /*InRange = */ Particles.Size());
+			ApplyInParallel(Range, Dt);
+		}
 
 		const TArray<TArray<int32>>& GetIndices()
 		{
 			return Indices;
 		}
 
-		template<typename SolverParticlesOrRange>
-		void Init(const SolverParticlesOrRange& InParticles, const T Dt) const
+		void Init(const FSolverParticlesRange& InParticles, const FSolverReal Dt) const
 		{
-			for (T& Lambdas : LambdaArray) { Lambdas = (T)0.; }
+			for (FSolverReal& Lambdas : LambdaArray) { Lambdas = (FSolverReal)0.; }
 			if (DebugDrawParams.bVisualizeBindings)
 			{
 				VisualizeAllBindings(InParticles, Dt);
 			}
 		}
 
-		void UpdateTargets(TArray<TVector<T, 3>>&& InTargets)
+		void Init(const FSolverParticles& InParticles, const FSolverReal Dt) const
+		{
+			Init(FSolverParticlesRange(const_cast<FSolverParticles*>(&InParticles), /*InOffset = */ 0, /*InRange = */ InParticles.Size()), Dt);
+		}
+
+		void UpdateTargets(TArray<TVector<FSolverReal, 3>>&& InTargets)
 		{
 			Constraints = MoveTemp(InTargets);
 		}
@@ -134,27 +140,26 @@ namespace Chaos::Softs
 
 	private:
 
-		void InitColor(const ParticleType& Particles)
+		void InitColor(const FSolverParticles& Particles)
 		{
 			Chaos::ComputeWeakConstraintsColoring(Indices, SecondIndices, Particles, ConstraintsPerColor);
 		}
 
-		template<typename SolverParticlesOrRange>
-		void ApplySingleConstraintWithoutSelfTarget(SolverParticlesOrRange& Particles, const T Dt, const int32 ConstraintIndex, const T Tol = UE_KINDA_SMALL_NUMBER) const
+		void ApplySingleConstraintWithoutSelfTarget(FSolverParticlesRange& Particles, const FSolverReal Dt, const int32 ConstraintIndex, const FSolverReal Tol = UE_KINDA_SMALL_NUMBER) const
 		{
 			if (Stiffness[ConstraintIndex] < Tol)
 			{
 				return;
 			}
 
-			T AlphaTilde = T(2) / (Stiffness[ConstraintIndex] * Dt * Dt);
+			FSolverReal AlphaTilde = FSolverReal(2) / (Stiffness[ConstraintIndex] * Dt * Dt);
 
 			if (Stiffness[ConstraintIndex] > 1e14)
 			{
-				AlphaTilde = T(0);
+				AlphaTilde = FSolverReal(0);
 			}
 
-			TVec3<T> SpringEdge((T)0.);
+			TVec3<FSolverReal> SpringEdge((FSolverReal)0.);
 			for (int32 j = 0; j < Indices[ConstraintIndex].Num(); j++) {
 				for (int32 alpha = 0; alpha < 3; alpha++) {
 					SpringEdge[alpha] += Weights[ConstraintIndex][j] * Particles.P(Indices[ConstraintIndex][j])[alpha];
@@ -163,7 +168,7 @@ namespace Chaos::Softs
 
 			SpringEdge -= Constraints[ConstraintIndex];
 
-			T Denom = AlphaTilde;
+			FSolverReal Denom = AlphaTilde;
 			for (int32 j = 0; j < Indices[ConstraintIndex].Num(); j++) {
 				Denom += Weights[ConstraintIndex][j] * Weights[ConstraintIndex][j] * Particles.InvM(Indices[ConstraintIndex][j]);
 				
@@ -171,8 +176,8 @@ namespace Chaos::Softs
 
 			for (int32 Beta = 0; Beta < 3; Beta++)
 			{
-				T Cj = SpringEdge[Beta];
-				T DLambda = -Cj - AlphaTilde * LambdaArray[ConstraintIndex * 3 + Beta];
+				FSolverReal Cj = SpringEdge[Beta];
+				FSolverReal DLambda = -Cj - AlphaTilde * LambdaArray[ConstraintIndex * 3 + Beta];
 
 				DLambda /= Denom;
 				LambdaArray[ConstraintIndex * 3 + Beta] += DLambda;
@@ -182,8 +187,7 @@ namespace Chaos::Softs
 			}
 		}
 
-		template<typename SolverParticlesOrRange>
-		void ApplySingleConstraintWithSelfTarget(SolverParticlesOrRange& Particles, const T Dt, const int32 ConstraintIndex, const T Tol = UE_KINDA_SMALL_NUMBER) const
+		void ApplySingleConstraintWithSelfTarget(FSolverParticlesRange& Particles, const FSolverReal Dt, const int32 ConstraintIndex, const FSolverReal Tol = UE_KINDA_SMALL_NUMBER) const
 		{
 			if (Stiffness[ConstraintIndex] < Tol)
 			{
@@ -192,14 +196,14 @@ namespace Chaos::Softs
 
 			ensure(SecondIndices.Num() > 0);
 
-			T AlphaTilde = T(2) / (Stiffness[ConstraintIndex] * Dt * Dt);
+			FSolverReal AlphaTilde = FSolverReal(2) / (Stiffness[ConstraintIndex] * Dt * Dt);
 
 			if (Stiffness[ConstraintIndex] > 1e14)
 			{
-				AlphaTilde = T(0);
+				AlphaTilde = FSolverReal(0);
 			}
 
-			TVec3<T> SpringEdge((T)0.);
+			TVec3<FSolverReal> SpringEdge((FSolverReal)0.);
 			for (int32 j = 0; j < Indices[ConstraintIndex].Num(); j++) {
 				for (int32 alpha = 0; alpha < 3; alpha++) {
 					SpringEdge[alpha] += Weights[ConstraintIndex][j] * Particles.P(Indices[ConstraintIndex][j])[alpha];
@@ -212,7 +216,7 @@ namespace Chaos::Softs
 
 			}
 
-			T Denom = AlphaTilde;
+			FSolverReal Denom = AlphaTilde;
 			for (int32 j = 0; j < Indices[ConstraintIndex].Num(); j++) {
 				Denom += Weights[ConstraintIndex][j] * Weights[ConstraintIndex][j] * Particles.InvM(Indices[ConstraintIndex][j]);
 			}
@@ -224,8 +228,8 @@ namespace Chaos::Softs
 
 			for (int32 Beta = 0; Beta < 3; Beta++)
 			{
-				T Cj = SpringEdge[Beta];
-				T DLambda = -Cj - AlphaTilde * LambdaArray[ConstraintIndex * 3 + Beta];
+				FSolverReal Cj = SpringEdge[Beta];
+				FSolverReal DLambda = -Cj - AlphaTilde * LambdaArray[ConstraintIndex * 3 + Beta];
 
 				DLambda /= Denom;
 				LambdaArray[ConstraintIndex * 3 + Beta] += DLambda;
@@ -239,14 +243,13 @@ namespace Chaos::Softs
 			}
 		}
 
-		template<typename SolverParticlesOrRange>
-		void VisualizeAllBindings(const SolverParticlesOrRange& InParticles, const T Dt) const
+		void VisualizeAllBindings(const FSolverParticlesRange& InParticles, const FSolverReal Dt) const
 		{
 #if WITH_EDITOR
-			auto DoubleVert = [](Chaos::TVec3<T> V) { return FVector3d(V.X, V.Y, V.Z); };
+			auto DoubleVert = [](Chaos::TVec3<FSolverReal> V) { return FVector3d(V.X, V.Y, V.Z); };
 			for (int32 i = 0; i < Indices.Num(); i++)
 			{
-				Chaos::TVec3<T> SourcePos((T)0.), TargetPos((T)0.);
+				Chaos::TVec3<FSolverReal> SourcePos((FSolverReal)0.), TargetPos((FSolverReal)0.);
 				for (int32 j = 0; j < Indices[i].Num(); j++)
 				{
 					SourcePos += Weights[i][j] * InParticles.P(Indices[i][j]);
@@ -288,18 +291,22 @@ namespace Chaos::Softs
 
 	protected:
 		TArray<TArray<int32>> Indices;
-		TArray<TArray<T>> Weights;
-		TArray<TVector<T, 3>> Constraints;
+		TArray<TArray<FSolverReal>> Weights;
+		TArray<TVector<FSolverReal, 3>> Constraints;
 		TArray<TArray<int32>> SecondIndices;
-		TArray<TArray<T>> SecondWeights;
-		TArray<T> Stiffness;
+		TArray<TArray<FSolverReal>> SecondWeights;
+		TArray<FSolverReal> Stiffness;
 		TArray<TArray<int32>> ConstraintsPerColor;
-		mutable TArray<T> LambdaArray;
+		mutable TArray<FSolverReal> LambdaArray;
 		bool VisualizeBindings = false;
-		FDeformableXPBDWeakConstraintParams DebugDrawParams;
+		FDeformableXPBDWeightedSpringConstraintParams DebugDrawParams;
 	};
 
+	using FDeformableXPBDWeakConstraintParams = FDeformableXPBDWeightedSpringConstraintParams;
 	
+	template <typename T, typename ParticleType>
+	using FXPBDWeakConstraints UE_DEPRECATED(5.8, "Deprecated. this class is to be deleted, use FXPBDWeightedSpringConstraints instead") = FXPBDWeightedSpringConstraints;
+
 
 }  // End namespace Chaos::Softs
 
