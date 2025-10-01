@@ -8,17 +8,30 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubtitlesBlueprintFunctionLibrary)
 
-void USubtitlesBlueprintFunctionLibrary::QueueSubtitlesFromAsset(const USubtitleAssetUserData* SubtitleAsset, const ESubtitleTiming Timing)
+void USubtitlesBlueprintFunctionLibrary::QueueSubtitlesFromAsset(TSoftObjectPtr<USubtitleAssetUserData> SubtitleAsset)
 {
-	if (IsValid(SubtitleAsset))
+	if (SubtitleAsset.IsValid())
 	{
 		for (const FSubtitleAssetData& Subtitle : SubtitleAsset->Subtitles)
 		{
 			FQueueSubtitleParameters Params{ Subtitle };
-			FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.ExecuteIfBound(Params, Timing);
+
+			// Force internal timing: external timing requires the caller to manually start and stop each subtitle in the asset, defeating this function's purpose.
+			// For manual timing control on a per-subtitle basis, QueueSubtitle exists.
+			FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.ExecuteIfBound(Params, ESubtitleTiming::InternallyTimed);
 		}
 	}
-	return;
+}
+
+void USubtitlesBlueprintFunctionLibrary::StopSubtitlesInAsset(TSoftObjectPtr<USubtitleAssetUserData> SubtitleAsset)
+{
+	if (SubtitleAsset.IsValid())
+	{
+		for (const FSubtitleAssetData& Subtitle : SubtitleAsset->Subtitles)
+		{
+			FSubtitlesAndClosedCaptionsDelegates::StopSubtitle.ExecuteIfBound(Subtitle);
+		}
+	}
 }
 
 void USubtitlesBlueprintFunctionLibrary::QueueSubtitle(const FSubtitleAssetData& Subtitle, const ESubtitleTiming Timing)
