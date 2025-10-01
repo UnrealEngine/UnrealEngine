@@ -107,7 +107,7 @@ namespace UE::MetaHuman
 		const FString DialogTitle = LOCTEXT("SaveFaceDNADialogTitle", "Save Face DNA file").ToString();
 		const FString DefaultPath = TEXT("");
 		const FString DefaultFile = TEXT("");
-		const FString FileTypes = TEXT("*");
+		const FString FileTypes = TEXT("All Files (*.*)|*.*");
 		if (DesktopPlatform->SaveFileDialog(ParentWindowHandle, DialogTitle, DefaultFile, DefaultPath, FileTypes, EFileDialogFlags::None, OutFilenames))
 		{
 			if (OutFilenames.Num() == 1)
@@ -1243,7 +1243,7 @@ void FMetaHumanCharacterEditorToolkit::SaveFaceDNA()
 		const FString DialogTitle = LOCTEXT("SaveFaceDNADialogTitle", "Save Face DNA file").ToString();
 		const FString DefaultPath = TEXT("");
 		const FString DefaultFile = TEXT("face.dna");
-		const FString FileTypes = TEXT("*.dna");
+		const FString FileTypes = TEXT("DNA file (*.dna)|*.dna");
 		if (DesktopPlatform->SaveFileDialog(ParentWindowHandle, DialogTitle, DefaultFile, DefaultPath, FileTypes, EFileDialogFlags::None, DNAFilenames))
 		{
 			if (DNAFilenames.Num() == 1)
@@ -1289,7 +1289,7 @@ void FMetaHumanCharacterEditorToolkit::SaveFaceStateToDNA()
 			const FString DialogTitle = LOCTEXT("SaveFaceStateToDNADialogTitle", "Save Face State to DNA file").ToString();
 			const FString DefaultPath = TEXT("");
 			const FString DefaultFile = TEXT("face_state.dna");
-			const FString FileTypes = TEXT("*.dna");
+			const FString FileTypes = TEXT("DNA file (*.dna)|*.dna");
 			TArray<FString> DNAFilenames;
 			if (DesktopPlatform->SaveFileDialog(ParentWindowHandle, DialogTitle, DefaultFile, DefaultPath, FileTypes, EFileDialogFlags::None, DNAFilenames))
 			{
@@ -1354,7 +1354,7 @@ void FMetaHumanCharacterEditorToolkit::SaveBodyDNA()
 		const FString DialogTitle = LOCTEXT("SaveBodyDNADialogTitle", "Save Body DNA file").ToString();
 		const FString DefaultPath = TEXT("");
 		const FString DefaultFile = TEXT("body.dna");
-		const FString FileTypes = TEXT("*.dna");
+		const FString FileTypes = TEXT("DNA file (*.dna)|*.dna");
 		if (DesktopPlatform->SaveFileDialog(ParentWindowHandle, DialogTitle, DefaultFile, DefaultPath, FileTypes, EFileDialogFlags::None, DNAFilenames))
 		{
 			if (DNAFilenames.Num() == 1)

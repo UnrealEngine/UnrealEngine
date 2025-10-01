@@ -1590,9 +1590,9 @@ void FMetaHumanIdentityAssetEditorToolkit::HandleImportDNA()
 	IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get();
 	TArray<FString> DNAFilenames, BrowsFilenames;
 
-	if (DesktopPlatform->OpenFileDialog(nullptr, "Select DNA file", "", "", "*.dna", 0, DNAFilenames))
+	if (DesktopPlatform->OpenFileDialog(nullptr, "Select DNA file", "", "", "DNA file (*.dna)|*.dna", 0, DNAFilenames))
 	{
-		if (DesktopPlatform->OpenFileDialog(nullptr, "Select Brows file", "", "", "*.json", 0, BrowsFilenames))
+		if (DesktopPlatform->OpenFileDialog(nullptr, "Select Brows file", "", "", "Brows data (*.json)|*.json", 0, BrowsFilenames))
 		{
 			if (DNAFilenames.Num() == 1 && BrowsFilenames.Num() == 1)
 			{
