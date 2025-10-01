@@ -42,13 +42,8 @@ public:
 			MaxStiffness)
 	{
 		// Update distances
-		Dists.Reset(Constraints.Num());
-		for (const TVec2<int32>& Constraint : Constraints)
-		{
-			const FSolverVec3& P0 = Particles.X(Constraint[0]);
-			const FSolverVec3& P1 = Particles.X(Constraint[1]);
-			Dists.Add((P1 - P0).Size());
-		}
+		Dists.SetNumUninitialized(Constraints.Num());
+		CalculateRestLengths(Particles.XArray(), Dists);
 	}
 
 	template<int32 Valence UE_REQUIRES(Valence >= 2 && Valence <= 4)>
@@ -79,13 +74,8 @@ public:
 			MaxStiffness)
 	{
 		// Update distances
-		Dists.Reset(Constraints.Num());
-		for (const TVec2<int32>& Constraint : Constraints)
-		{
-			const FSolverVec3& P0 = Particles.GetX(Constraint[0]);
-			const FSolverVec3& P1 = Particles.GetX(Constraint[1]);
-			Dists.Add((P1 - P0).Size());
-		}
+		Dists.SetNumUninitialized(Constraints.Num());
+		CalculateRestLengths(Particles.XArray(), Dists);
 	}
 
 	virtual ~FPBDSpringConstraintsBase()
@@ -98,6 +88,11 @@ public:
 	inline void ApplyProperties(const FSolverReal Dt, const int32 NumIterations) { Stiffness.ApplyPBDValues(Dt, NumIterations); }
 
 	const TArray<TVec2<int32>>& GetConstraints() const { return Constraints; }
+
+	void ResetRestLengths(const TConstArrayView<FSolverVec3>& Positions)
+	{
+		CalculateRestLengths(Positions, TArrayView<FSolverReal>(Dists));
+	}
 
 protected:
 	template<typename SolverParticlesOrRange>
@@ -120,6 +115,15 @@ protected:
 
 		const FSolverVec3 Delta = (Distance - Dists[ConstraintIndex]) * Direction;
 		return ExpStiffnessValue * Delta / CombinedMass;
+	}
+
+	void CalculateRestLengths(const TConstArrayView<FSolverVec3>& Positions, const TArrayView<FSolverReal>& DistsToCompute) const
+	{
+		check(DistsToCompute.Num() == Constraints.Num());
+		for (int32 Index = 0; Index < Constraints.Num(); ++Index)
+		{
+			DistsToCompute[Index] = (Positions[Constraints[Index][0]] - Positions[Constraints[Index][1]]).Size();
+		}
 	}
 
 private:
