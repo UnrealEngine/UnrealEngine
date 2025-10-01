@@ -66,6 +66,9 @@ public:
 	virtual void PostUndo(bool bSuccess) override;
 	virtual void PostRedo(bool bSuccess) override;
 	// End of FEditorUndoClient
+
+	/** Computes the minimum height necessary to display the layer tree with all layers visible */
+	float GetMinimumHeight() const;
 	
 private:	
 	/** Binds commands and callbacks to the command list */
@@ -174,6 +177,9 @@ private:
 	/** Toolbar being displayed above the tree view */
 	TSharedPtr<SCompositePanelLayerTreeToolbar> Toolbar;
 
+	/** The root widget that contains all the footer content */
+	TSharedPtr<SWidget> FooterContainer;
+	
 	/** The command list for commands related to the tree view */
 	TSharedPtr<FUICommandList> CommandList;
 

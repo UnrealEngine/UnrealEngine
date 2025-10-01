@@ -557,9 +557,15 @@ private:
 	{
 		if (InColumnName == CompositePassTree::PassTreeColumn_Enabled)
 		{
-			return SNew(SCheckBox)
-				.IsChecked(this, &SCompositePassTreeItemRow::IsItemEnabled)
-				.OnCheckStateChanged(this, &SCompositePassTreeItemRow::OnIsItemEnabledChanged);
+			return SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("NoBorder"))
+				.HAlign(HAlign_Center)
+				.Padding(3.5f, 0.0f)
+				[
+					SNew(SCheckBox)
+					.IsChecked(this, &SCompositePassTreeItemRow::IsItemEnabled)
+					.OnCheckStateChanged(this, &SCompositePassTreeItemRow::OnIsItemEnabledChanged)
+				];
 		}
 		if (InColumnName == CompositePassTree::PassTreeColumn_Name)
 		{
@@ -570,7 +576,7 @@ private:
 				.VAlign(VAlign_Center)
 				.Padding(6.f, 0.f, 0.f, 0.f)
 				[
-					SNew(SExpanderArrow, SharedThis(this)).IndentAmount(24)
+					SNew(SExpanderArrow, SharedThis(this)).IndentAmount(12)
 				]
 				
 				+SHorizontalBox::Slot()
@@ -931,6 +937,8 @@ void SCompositePassTree::Construct(const FArguments& InArgs, const TWeakObjectPt
 
 		+SVerticalBox::Slot()
 		.AutoHeight()
+		.MinHeight(24.0f)
+		.VAlign(VAlign_Center)
 		[
 			SNew(STextBlock)
 			.Text(this, &SCompositePassTree::GetFilterStatusText)
@@ -1454,7 +1462,7 @@ FText SCompositePassTree::GetFilterStatusText() const
 		}
 		else
 		{
-			return LOCTEXT("NoPassesLabel", "No passes on plate");
+			return LOCTEXT("NoPassesLabel", "0 Passes");
 		}
 	}
 }
@@ -1479,7 +1487,7 @@ FSlateColor SCompositePassTree::GetFilterStatusColor() const
 		}
 	}
 
-	if (NumPasses == 0 || NumFilteredPasses == 0)
+	if (NumPasses > 0 && NumFilteredPasses == 0)
 	{
 		return FAppStyle::Get().GetSlateColor("Colors.AccentRed");
 	}

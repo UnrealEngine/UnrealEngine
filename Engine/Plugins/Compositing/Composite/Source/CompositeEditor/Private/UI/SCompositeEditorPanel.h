@@ -28,6 +28,9 @@ public:
 private:
 	/** Raised when the selected layers in the tree view have changed */
 	void OnLayerSelectionChanged(const TArray<UObject*>& SelectedLayers);
+
+	/** Gets the minimum height to display the full layer tree */
+	float GetLayerTreeMinHeight() const;
 	
 private:
 	/** The tree view widget that displays the composite layers */

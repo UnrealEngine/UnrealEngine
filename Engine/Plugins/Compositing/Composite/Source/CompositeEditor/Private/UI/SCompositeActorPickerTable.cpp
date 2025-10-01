@@ -435,6 +435,8 @@ void SCompositeActorPickerTable::Construct(const FArguments& InArgs, const FComp
 
 		+SVerticalBox::Slot()
 		.AutoHeight()
+		.MinHeight(24.0f)
+		.VAlign(VAlign_Center)
 		[
 			SNew(STextBlock)
 			.Text(this, &SCompositeActorPickerTable::GetFilterStatusText)
@@ -667,7 +669,7 @@ FText SCompositeActorPickerTable::GetFilterStatusText() const
 		}
 		else
 		{
-			return LOCTEXT("NoActorsFoundLabel", "No actors");
+			return LOCTEXT("NoActorsFoundLabel", "0 Actors");
 		}
 	}
 }
@@ -677,7 +679,7 @@ FSlateColor SCompositeActorPickerTable::GetFilterStatusTextColor() const
 	const int32 NumActors = ActorListItems.Num();
 	const int32 NumFiltered = FilteredActorListItems.Num();
 	
-	if (NumActors == 0 || NumFiltered == 0)
+	if (NumActors > 0 && NumFiltered == 0)
 	{
 		return FAppStyle::Get().GetSlateColor("Colors.AccentRed");
 	}

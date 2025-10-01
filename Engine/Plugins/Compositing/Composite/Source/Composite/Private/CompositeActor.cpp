@@ -268,6 +268,14 @@ ACompositeActor::ACompositeActor(const FObjectInitializer& ObjectInitializer)
 	CompositeLayers.Add(CreateDefaultSubobject<UCompositeLayerShadowReflection>(TEXT("ShadowReflectionLayer")));
 	CompositeLayers.Add(CreateDefaultSubobject<UCompositeLayerPlate>(TEXT("PlateLayer")));
 
+#if WITH_EDITOR
+	// Assign default Name value to all layers
+	for (TObjectPtr<UCompositeLayerBase>& Layer : CompositeLayers)
+	{
+		Layer->Name = Layer->GetName();
+	}
+#endif
+	
 	// By default, we disable the shadow reflection catcher due to its significant added cost.
 	CompositeLayers[1]->SetEnabled(false);
 }
