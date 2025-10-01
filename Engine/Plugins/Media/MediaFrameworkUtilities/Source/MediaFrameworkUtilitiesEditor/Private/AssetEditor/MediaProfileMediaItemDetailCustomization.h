@@ -367,8 +367,6 @@ private:
 
 	/** Registers a section for the Capture category */
 	void RegisterCaptureSection(FPropertyEditorModule& PropertyModule, const FName& CaptureCategory);
-	
-	void OnCaptureSettingsObjectChanged();
 
 	void OnCaptureMethodChanged();
 	void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);

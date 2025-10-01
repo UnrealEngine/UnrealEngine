@@ -479,8 +479,8 @@ bool SMediaFrameworkCapture::CanEnableViewport() const
 	{
 		for (const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& Info : AssetUserData->ViewportCaptures)
 		{
-			bEnabled = Info.MediaOutput && Info.LockedActors.Num() > 0;
-			for (const TLazyObjectPtr<AActor>& CameraActorRef : Info.LockedActors)
+			bEnabled = Info.MediaOutput && Info.Cameras.Num() > 0;
+			for (const TSoftObjectPtr<AActor>& CameraActorRef : Info.Cameras)
 			{
 				bEnabled = bEnabled && CameraActorRef.IsValid();
 			}
@@ -535,8 +535,8 @@ void SMediaFrameworkCapture::EnabledCapture(bool bEnabled)
 		for (const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& Info : AssetUserData->ViewportCaptures)
 		{
 			TArray<TWeakObjectPtr<AActor>> InfoPreviewActors;
-			InfoPreviewActors.Reserve(Info.LockedActors.Num());
-			for (const TLazyObjectPtr<AActor>& ActorRef : Info.LockedActors)
+			InfoPreviewActors.Reserve(Info.Cameras.Num());
+			for (const TSoftObjectPtr<AActor>& ActorRef : Info.Cameras)
 			{
 				AActor* Actor = ActorRef.Get();
 				if (Actor)
@@ -696,7 +696,7 @@ void SMediaFrameworkCapture::OnLevelActorsRemoved(AActor* InActor)
 	{
 		for (const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& Info : AssetUserData->ViewportCaptures)
 		{
-			if (Info.LockedActors.Contains(InActor))
+			if (Info.Cameras.Contains(InActor))
 			{
 				EnabledCapture(false);
 				return;

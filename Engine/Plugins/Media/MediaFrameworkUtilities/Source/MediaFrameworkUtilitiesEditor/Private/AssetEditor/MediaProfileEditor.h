@@ -14,6 +14,7 @@ class UMediaFrameworkWorldSettingsAssetUserData;
 class UMediaOutput;
 class UMediaCapture;
 class UMediaProfile;
+class UMediaProfileEditorCaptureSettings;
 class SMediaProfileDetailsPanel;
 
 /**
@@ -64,11 +65,8 @@ public:
 	/** Determines if the specified media output is properly configured for capturing */
 	bool CanMediaOutputCapture(UMediaOutput* InMediaOutput) const;
 
-	/** Gets a valid media capture settings object if one is found, or attempts to add one to the world if one is not found */
-	static UMediaFrameworkWorldSettingsAssetUserData* FindOrAddMediaFrameworkCaptureSettings();
-
-	/** Gets the delegate that is raised when the capture settings object has been changed for any reason */
-	FSimpleMulticastDelegate& GetOnCaptureSettingsObjectChanged() { return OnCaptureSettingsObjectChanged; }
+	/** Gets the media capture settings config object */
+	static UMediaProfileEditorCaptureSettings* GetMediaFrameworkCaptureSettings();
 
 	/** Gets the delegate that is raised when the capture method is changed through the details panel for a media output */
 	FOnCaptureMethodChanged& GetOnCaptureMethodChanged() { return OnCaptureMethodChanged; }
@@ -91,7 +89,6 @@ private:
 	void OnLevelActorsRemoved(AActor* InActor);
 	void OnAssetsDeleted(const TArray<UClass*>& DeletedAssetClasses);
 	void OnObjectPreEditChange(UObject* Object, const FEditPropertyChain& PropertyChain);
-	void OnObjectModified(UObject* Object);
 	void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
 	
 private:
@@ -106,9 +103,6 @@ private:
 
 	/** List of media outputs whose capture needs to be restarted on the next engine tick */
 	TSet<TWeakObjectPtr<UMediaOutput>> OutputsToRestartCapture;
-
-	/** Raised when the object that stores the capture settings has changed */
-	FSimpleMulticastDelegate OnCaptureSettingsObjectChanged;
 
 	/** Raised when the capture method is changed on a media output through the details panel */
 	FOnCaptureMethodChanged OnCaptureMethodChanged;

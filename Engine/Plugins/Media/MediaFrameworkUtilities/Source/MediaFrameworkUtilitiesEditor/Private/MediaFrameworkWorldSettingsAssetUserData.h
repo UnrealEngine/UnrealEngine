@@ -43,8 +43,22 @@ struct FMediaFrameworkCaptureCameraViewportCameraOutputInfo
 
 	FMediaFrameworkCaptureCameraViewportCameraOutputInfo();
 
-	UPROPERTY(EditAnywhere, Category="MediaViewportCapture", meta=(DisplayName="Cameras"))
-	TArray<TLazyObjectPtr<AActor>> LockedActors;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Note: We need to explicitly disable warnings on these constructors/operators for clang to be happy with deprecated variables
+	// this is a requirement for clang to compile without warnings.
+	~FMediaFrameworkCaptureCameraViewportCameraOutputInfo() = default;
+	FMediaFrameworkCaptureCameraViewportCameraOutputInfo(const FMediaFrameworkCaptureCameraViewportCameraOutputInfo&) = default;
+	FMediaFrameworkCaptureCameraViewportCameraOutputInfo(FMediaFrameworkCaptureCameraViewportCameraOutputInfo&&) = default;
+	FMediaFrameworkCaptureCameraViewportCameraOutputInfo& operator=(const FMediaFrameworkCaptureCameraViewportCameraOutputInfo&) = default;
+	FMediaFrameworkCaptureCameraViewportCameraOutputInfo& operator=(FMediaFrameworkCaptureCameraViewportCameraOutputInfo&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	
+	UE_DEPRECATED(5.7, "Use Cameras instead")
+	UPROPERTY(Meta = (DeprecatedProperty, DeprecationMessage = "This property is no longer supported. Use Cameras instead"))
+	TArray<TLazyObjectPtr<AActor>> LockedActors_DEPRECATED;
+	
+	UPROPERTY(EditAnywhere, Category="MediaViewportCapture")
+	TArray<TSoftObjectPtr<AActor>> Cameras;
 
 	UPROPERTY(EditAnywhere, Category="MediaViewportCapture")
 	TObjectPtr<UMediaOutput> MediaOutput;
@@ -55,6 +69,12 @@ struct FMediaFrameworkCaptureCameraViewportCameraOutputInfo
 	UPROPERTY()
 	TEnumAsByte<EViewModeIndex> ViewMode;
 
+	bool Serialize(FArchive& Ar);
+	
+#if WITH_EDITORONLY_DATA
+	void PostSerialize(const FArchive& Ar);
+#endif
+	
 private:
 	//DEPRECATED 4.21 The type of LockedCameraActors has changed and will be removed from the code base in a future release. Use LockedActors.
 	UPROPERTY()
@@ -62,6 +82,17 @@ private:
 	friend UMediaFrameworkWorldSettingsAssetUserData;
 };
 
+template<> struct TStructOpsTypeTraits<FMediaFrameworkCaptureCameraViewportCameraOutputInfo> : public TStructOpsTypeTraitsBase2<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>
+{
+	enum
+	{
+		WithSerializer = true,
+
+#if WITH_EDITORONLY_DATA
+		WithPostSerialize = true,
+#endif
+	};
+};
 
 /**
  * FMediaFrameworkCaptureRenderTargetCameraOutputInfo

@@ -183,5 +183,8 @@ UE5_RELEASE_VERSION(CompositePluginDerivedSceneCaptures, 57)
 // Add option to output attributes on the PCG Duplicate Cross Section node on the Data domain
 UE5_RELEASE_VERSION(ExtraOutputAttributesOnDataDomainPCG, 58)
 
+// Media Profile: Changed storage of capture cameras list from lazy to soft pointers
+UE5_RELEASE_VERSION(MediaProfilePluginCaptureCameraSoftPtr, 59)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef UE5_RELEASE_VERSION

@@ -7,6 +7,7 @@
 #include "MediaFrameworkWorldSettingsAssetUserData.h"
 #include "MediaOutput.h"
 #include "MediaProfileEditor.h"
+#include "MediaProfileEditorUserSettings.h"
 #include "MediaSource.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "MediaAssets/ProxyMediaOutput.h"
@@ -318,7 +319,7 @@ TSharedRef<SWidget> SMediaObjectInfoPanel::CreateInfoGroupWidget(const TAttribut
 FText SMediaObjectInfoPanel::GetCaptureMethodText() const
 {
 	UMediaOutput* MediaOutput = ObjectAsMediaOutput();
-	UMediaFrameworkWorldSettingsAssetUserData* CaptureSettings = FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings();
+	UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings();
 	if (!MediaOutput || !CaptureSettings)
 	{
 		return FText::GetEmpty();
@@ -362,7 +363,7 @@ FText SMediaObjectInfoPanel::GetCaptureMethodText() const
 FText SMediaObjectInfoPanel::GetCaptureObjectLabelText() const
 {
 	UMediaOutput* MediaOutput = ObjectAsMediaOutput();
-	UMediaFrameworkWorldSettingsAssetUserData* CaptureSettings = FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings();
+	UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings();
 	if (!MediaOutput || !CaptureSettings)
 	{
 		return FText::GetEmpty();
@@ -406,7 +407,7 @@ FText SMediaObjectInfoPanel::GetCaptureObjectLabelText() const
 FText SMediaObjectInfoPanel::GetCaptureObjectValueText() const
 {
 	UMediaOutput* MediaOutput = ObjectAsMediaOutput();
-	UMediaFrameworkWorldSettingsAssetUserData* CaptureSettings = FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings();
+	UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings();
 	if (!MediaOutput || !CaptureSettings)
 	{
 		return FText::GetEmpty();
@@ -425,7 +426,7 @@ FText SMediaObjectInfoPanel::GetCaptureObjectValueText() const
 
 		bHasViewportCaptures = true;
 		
-		for (const TLazyObjectPtr<AActor>& Camera : Info.LockedActors)
+		for (const TSoftObjectPtr<AActor>& Camera : Info.Cameras)
 		{
 			AActor* Actor = Camera.Get();
 			if (Actor)
@@ -510,7 +511,7 @@ FSlateColor SMediaObjectInfoPanel::GetCaptureStatusColor() const
 FText SMediaObjectInfoPanel::GetCaptureColorConversionText() const
 {
 	UMediaOutput* MediaOutput = ObjectAsMediaOutput();
-	UMediaFrameworkWorldSettingsAssetUserData* CaptureSettings = FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings();
+	UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings();
 	if (!MediaOutput || !CaptureSettings)
 	{
 		return LOCTEXT("NoneText", "None");

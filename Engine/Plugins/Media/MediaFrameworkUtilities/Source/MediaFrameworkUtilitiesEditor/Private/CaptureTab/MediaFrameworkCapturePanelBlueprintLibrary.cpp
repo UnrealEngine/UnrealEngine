@@ -90,7 +90,7 @@ void UMediaFrameworkCapturePanel::AddViewportCapture(UMediaOutput* MediaOutput, 
 		{
 			FMediaFrameworkCaptureCameraViewportCameraOutputInfo Data;
 			Data.MediaOutput = MediaOutput;
-			Data.LockedActors.Add(Camera);
+			Data.Cameras.Add(Camera);
 			Data.CaptureOptions = CaptureOptions;
 			Data.ViewMode = ViewMode;
 			UserData->ViewportCaptures.Emplace(MoveTemp(Data));
