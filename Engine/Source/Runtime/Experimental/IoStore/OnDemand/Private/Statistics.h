@@ -112,7 +112,7 @@ public:
 	void OnHttpRequestStarted() IAS_STATISTICS_IMPL()
 	void OnHttpRequestCompleted() IAS_STATISTICS_IMPL()
 
-
+	void SetHttpIoDispatcherEnabled(bool bEnabled) IAS_STATISTICS_IMPL()
 private:
 
 #if IAS_WITH_STATISTICS
