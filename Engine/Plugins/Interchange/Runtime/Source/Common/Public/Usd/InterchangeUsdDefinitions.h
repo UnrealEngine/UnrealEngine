@@ -41,7 +41,7 @@ namespace UE::Interchange::USD
 	const FString UVIndexParameterSuffix = TEXT("UVIndex");
 
 	// In order to make it easy to find the skeleton root bone scene node UID from a prim path, for the root bone in particular
-	// we always use an UID like <skeleton prim path>/RootBoneUid (e.g. "/MySkelRoot/MySkeleton/Root")
+	// we always use an UID based on <skeleton prim path>/RootBoneUidSuffix (e.g. "\Bone\/MySkelRoot/MySkeleton/Root")
 	//
 	// Note that this is unrelated to the bone's *name*, which is still named after the actual USD bone name
 	const FString RootBoneUidSuffix = TEXT("Root");
