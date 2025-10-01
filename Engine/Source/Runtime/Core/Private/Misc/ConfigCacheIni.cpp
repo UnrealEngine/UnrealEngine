@@ -2570,7 +2570,7 @@ bool FConfigFile::IsADefaultIniWrite(const FString& Filename, int32& OutIniCombi
 		FString IniName = FPaths::GetCleanFilename(Filename);
 		for (const auto& HierarchyFileIt : Branch->Hierarchy)
 		{
-			if (FPaths::GetCleanFilename(HierarchyFileIt.Value) == IniName)
+			if (FPaths::GetCleanFilenameUtf8(HierarchyFileIt.Value) == IniName)
 			{
 				OutIniCombineThreshold = HierarchyFileIt.Key;
 				break;
@@ -3211,7 +3211,7 @@ static TArray<FString> GetSourceProperties(const FConfigFileHierarchy& SourceIni
 		HighestFileIndex = NextEntry > HighestFileIndex ? NextEntry : HighestFileIndex;
 	}
 
-	const FString& LastFileInHierarchy = SourceIniHierarchy.FindChecked(HighestFileIndex);
+	const FString LastFileInHierarchy = FString(SourceIniHierarchy.FindChecked(HighestFileIndex));
 	FConfigFile& DefaultConfigFile = Hierarchy.Add(LastFileInHierarchy, FConfigFile());
 
 	for (const auto& HierarchyFileIt : SourceIniHierarchy)
@@ -3221,7 +3221,7 @@ static TArray<FString> GetSourceProperties(const FConfigFileHierarchy& SourceIni
 		// we would be diffing against the same config we've just written to.
 		if (HierarchyFileIt.Key < IniCombineThreshold)
 		{
-			DefaultConfigFile.Combine(HierarchyFileIt.Value);
+			DefaultConfigFile.Combine(FString(HierarchyFileIt.Value));
 		}
 	}
 
@@ -3229,7 +3229,7 @@ static TArray<FString> GetSourceProperties(const FConfigFileHierarchy& SourceIni
 	// Note.	This compensates for an issue where strings in the hierarchy have a slightly different format
 	//			to how the config system wishes to serialize them.
 	TArray<FString> SourceArrayProperties;
-	Hierarchy.GetArray(*SectionName, *PropertyName, SourceArrayProperties, *LastFileInHierarchy);
+	Hierarchy.GetArray(*SectionName, *PropertyName, SourceArrayProperties, LastFileInHierarchy);
 
 	return SourceArrayProperties;
 }
@@ -5014,7 +5014,7 @@ static void DumpBranch(FOutputDevice& Ar, const FConfigBranch& Branch)
 	Ar.Logf(TEXT("Branch Name: %s"), *Branch.IniName.ToString());
 	Ar.Logf(TEXT("Branch Filename: %s"), *Branch.IniPath);
 	Ar.Logf(TEXT("Branch Static Hierarchy:"));
-	for (const TPair<int32, FString>& Pair: Branch.Hierarchy)
+	for (const TPair<int32, FUtf8String>& Pair: Branch.Hierarchy)
 	{
 		Ar.Logf(TEXT("  %s"), *Pair.Value);
 	}
@@ -5469,13 +5469,15 @@ static FConfigCommandStream* FindStaticLayer(FConfigCacheIni* ConfigSystem, cons
 			}
 		}
 
+		TUtf8StringBuilder<256> LayerKeySubstringUtf8(InPlace, LayerKeySubstring);
+
 		// we didn't find an existing layer, so look to see if we have a matching entry in the hierarchy and insert an empty layer for it
-		for (TPair<int32, FString>& IniFile : OutBranch->Hierarchy)
+		for (TPair<int32, FUtf8String>& IniFile : OutBranch->Hierarchy)
 		{
-			if (IniFile.Value.Contains(LayerKeySubstring))
+			if (IniFile.Value.Contains(LayerKeySubstringUtf8))
 			{
 				int KeyToInsert = IniFile.Key;
-				FString FilenameToInsert = IniFile.Value;
+				FString FilenameToInsert = FString(IniFile.Value);
 				bool bInserted = false;
 
 				// now for the painful process of finding where to insert it into the static layers - and since we need it ordered
@@ -5485,7 +5487,7 @@ static FConfigCommandStream* FindStaticLayer(FConfigCacheIni* ConfigSystem, cons
 				for (TPair<FString, FConfigCommandStream>& Pair : OutBranch->StaticLayers)
 				{
 					// find the entry in the hierarchy that matches this layer filename
-					if (const int32* LayerKey = OutBranch->Hierarchy.FindKey(Pair.Key))
+					if (const int32* LayerKey = OutBranch->Hierarchy.FindKey(FUtf8String(Pair.Key)))
 					{
 						if (!bInserted && *LayerKey > KeyToInsert)
 						{
@@ -5499,7 +5501,7 @@ static FConfigCommandStream* FindStaticLayer(FConfigCacheIni* ConfigSystem, cons
 				if (bInserted)
 				{
 					OutBranch->StaticLayers = NewLayers;
-					OutFilename = FilenameToInsert;
+					OutFilename = MoveTemp(FilenameToInsert);
 					return NewLayer;
 				}
 			}
@@ -7701,18 +7703,20 @@ class FIniExec : public FSelfRegisteringExec
 				// now walk the hierarchy, diffing things
 				bool bTrueBaseFound = false;
 				bool bBranchBaseFound = false;
-				for (const TPair<int32, FString>& Pair : Branch->Hierarchy)
+				for (const TPair<int32, FUtf8String>& Pair : Branch->Hierarchy)
 				{
+					const FString Value = FString(Pair.Value);
+
 					if (!bTrueBaseFound)
 					{
 						// prime the layers with the first, mainly empty layer
-						Branch->MergeStaticLayersUpToAndIncluding(Pair.Value, PreviousLayer);
+						Branch->MergeStaticLayersUpToAndIncluding(Value, PreviousLayer);
 						bTrueBaseFound = true;
 						continue;
 					}
 
 					FConfigFile CurrentCombinedLayer;
-					Branch->MergeStaticLayersUpToAndIncluding(Pair.Value, CurrentCombinedLayer);
+					Branch->MergeStaticLayersUpToAndIncluding(Value, CurrentCombinedLayer);
 					if (!bBranchBaseFound)
 					{
 						BaseLayer = CurrentCombinedLayer;
@@ -7724,7 +7728,7 @@ class FIniExec : public FSelfRegisteringExec
 					}
 
 					
-					const FConfigCommandStream* CurrentLayer = Branch->GetStaticLayer(Pair.Value);
+					const FConfigCommandStream* CurrentLayer = Branch->GetStaticLayer(Value);
 					if (CurrentLayer == nullptr)
 					{
 						// most layers won't exist
@@ -7748,7 +7752,7 @@ class FIniExec : public FSelfRegisteringExec
 								{
 									if (bShowMissingDefault)
 									{
-										LogHeaders(bShownFileHeader, bShownSectionHeader, Pair.Value, SectionPair.Key);
+										LogHeaders(bShownFileHeader, bShownSectionHeader, Value, SectionPair.Key);
 										Ar.Logf(TEXT("  %s -- No Default in Base"), *ValuePair.Key.ToString());
 									}
 								}
@@ -7756,7 +7760,7 @@ class FIniExec : public FSelfRegisteringExec
 								{
 									if (bShowSameAsPrevious)
 									{
-										LogHeaders(bShownFileHeader, bShownSectionHeader, Pair.Value, SectionPair.Key);
+										LogHeaders(bShownFileHeader, bShownSectionHeader, Value, SectionPair.Key);
 										Ar.Logf(TEXT("  %s -- Identical To Previous"), *ValuePair.Key.ToString());
 									}
 								}
@@ -7779,7 +7783,7 @@ class FIniExec : public FSelfRegisteringExec
 							{
 								if (AddRemovePair.Value == 3)
 								{
-									LogHeaders(bShownFileHeader, bShownSectionHeader, Pair.Value, SectionPair.Key);
+									LogHeaders(bShownFileHeader, bShownSectionHeader, Value, SectionPair.Key);
 									Ar.Logf(TEXT("  %s -- Has Add and Remove"), *AddRemovePair.Key);
 								}
 							}

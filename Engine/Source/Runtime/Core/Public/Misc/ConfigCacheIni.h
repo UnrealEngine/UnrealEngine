@@ -720,7 +720,7 @@ public:
 	bool operator==( const FConfigFile& Other ) const;
 	bool operator!=( const FConfigFile& Other ) const;
 
-	CORE_API bool Combine( const FString& Filename);
+	CORE_API bool Combine(const FString& Filename);
 	CORE_API void CombineFromBuffer(const FString& Buffer, const FString& FileHint);
 	CORE_API void Read( const FString& Filename );
 
@@ -1049,7 +1049,7 @@ private:
 	 *
 	 * @param InBaseIniName Ini name.
 	 * @param InPlatformName Platform name, nullptr means to use the current platform
-	 * @param OutHierarchy An array which is to receive the generated hierachy of ini filenames.
+	 * @param OutHierarchy An array which is to receive the generated hierarchy of ini filenames.
 	 */
 	void AddStaticLayersToHierarchy(const TCHAR* InBaseIniName, const TCHAR* InPlatformName, const TCHAR* EngineConfigDir, const TCHAR* SourceConfigDir);
 	static void AddStaticLayersToHierarchy(FConfigContext& Context);

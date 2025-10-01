@@ -950,6 +950,15 @@ FString FPaths::GetCleanFilename(const FString& InPath)
 	return Result;
 }
 
+FString FPaths::GetCleanFilenameUtf8(const FUtf8String& InPath)
+{
+	int32 EndPos = InPath.FindLastCharByPredicate(UE4Paths_Private::IsNotSlashOrBackslash) + 1;
+	int32 StartPos = InPath.FindLastCharByPredicate(UE4Paths_Private::IsSlashOrBackslash) + 1;
+
+	FString Result = (StartPos <= EndPos) ? FString(InPath.Mid(StartPos, EndPos - StartPos)) : "";
+	return Result;
+}
+
 FString FPaths::GetCleanFilename(FString&& InPath)
 {
 	static_assert(INDEX_NONE == -1, "INDEX_NONE assumed to be -1");
