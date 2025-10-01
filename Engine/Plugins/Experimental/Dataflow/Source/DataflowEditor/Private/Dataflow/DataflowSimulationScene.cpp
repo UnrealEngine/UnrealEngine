@@ -25,6 +25,10 @@
 #include "GeometryCache.h"
 #include "Dataflow/DataflowElement.h"
 
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
+
+
 #if WITH_EDITOR
 #include "Misc/FileHelper.h"
 #endif
@@ -32,6 +36,23 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowSimulationScene)
 #define LOCTEXT_NAMESPACE "FDataflowSimulationScene"
 
+namespace DataflowSimulationScene::Private
+{
+	void ShowErrorToastMessage(const FText& Text, const FText& SubText, const float Duration)
+	{
+		FNotificationInfo ToastInfo(Text);
+		ToastInfo.ExpireDuration = Duration;
+		ToastInfo.bFireAndForget = true;
+		ToastInfo.SubText = SubText;
+		ToastInfo.bUseLargeFont = true;
+
+		TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(ToastInfo);
+		if (Notification.IsValid())
+		{
+			Notification->SetCompletionState(SNotificationItem::ECompletionState::CS_Fail);
+		}
+	}
+}
 //
 // Simulation Scene
 //
@@ -92,6 +113,8 @@ FDataflowSimulationScene::FDataflowSimulationScene(FPreviewScene::ConstructionVa
 		{
 			SceneDescription->CacheParams.bAsyncCaching = false;
 		}
+
+		SceneDescription->bIsGeometryCacheOutputSupported = Settings->bIsGeometryCacheOutputSupported;
 	}
 }
 
@@ -537,6 +560,16 @@ void FDataflowSimulationScene::SceneDescriptionPropertyChanged(const FName& Prop
 
 void UDataflowSimulationSceneDescription::GenerateGeometryCache()
 {
+	if (!bIsGeometryCacheOutputSupported)
+	{
+		const FText Title = LOCTEXT("DataflowEditor_GenerateGeometryCache_Title", "Dataflow Editor");
+		const FText Message = LOCTEXT("DataflowEditor_GenerateGeometryCache_Message", "Writing to a geometry cache is not supported for this type of asset");
+		constexpr float MessageDuration = 5.f;
+		DataflowSimulationScene::Private::ShowErrorToastMessage(Title, Message, MessageDuration);
+
+		return;
+	}
+
 	SimulationScene->ResetSimulationScene();
 	SimulationScene->CreateSimulationScene();
 	const int32 NumFrames = SimulationScene->GetNumFrames();
@@ -658,6 +691,16 @@ namespace UE::Dataflow::Private
 
 void UDataflowSimulationSceneDescription::NewGeometryCache()
 {
+	if (!bIsGeometryCacheOutputSupported)
+	{
+		const FText Title = LOCTEXT("DataflowEditor_NewGeometryCache_Title", "Dataflow Editor");
+		const FText Message = LOCTEXT("DataflowEditor_NewGeometryCache_Message", "Writing to a geometry cache is not supported for this type of asset");
+		constexpr float MessageDuration = 5.f;
+		DataflowSimulationScene::Private::ShowErrorToastMessage(Title, Message, MessageDuration);
+
+		return;
+	}
+
 	const UObject* const NamingAsset = CacheAsset? CacheAsset.Get() : nullptr;
 	GeometryCacheAsset = UE::Dataflow::Private::NewGeometryCacheDialog(NamingAsset);
 }

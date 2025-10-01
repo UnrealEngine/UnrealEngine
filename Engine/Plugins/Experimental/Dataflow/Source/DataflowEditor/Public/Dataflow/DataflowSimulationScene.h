@@ -34,6 +34,9 @@ public:
 
 	UPROPERTY()
 	bool bIsAsyncCachingEnabledByDefault = false;
+
+	UPROPERTY()
+	bool bIsGeometryCacheOutputSupported = false;
 };
 
 UCLASS(MinimalAPI)
@@ -74,16 +77,19 @@ public:
 	UPROPERTY(EditAnywhere, Category="Caching")
 	FDataflowPreviewCacheParams CacheParams;
 
+	UPROPERTY()
+	bool bIsGeometryCacheOutputSupported = false;
+
 	/** Geometry cache asset used to extract skeletal mesh results from simulation */
-	UPROPERTY(EditAnywhere, Category = "Geometry Cache", DisplayName="Geometry Cache", meta=(EditCondition = "CacheAsset != nullptr"))
+	UPROPERTY(EditAnywhere, Category = "Geometry Cache", DisplayName="Geometry Cache", meta=(EditCondition = "bIsGeometryCacheOutputSupported && CacheAsset != nullptr", EditConditionHides))
 	TObjectPtr<UGeometryCache> GeometryCacheAsset = nullptr;
 
 	/** Skeletal mesh interpolated from simulation. This should match the SkeletalMesh used in GenerateSurfaceBindings node */
-	UPROPERTY(EditAnywhere, Category = "Geometry Cache", meta = (EditCondition = "CacheAsset != nullptr && EmbeddedStaticMesh == nullptr"))
+	UPROPERTY(EditAnywhere, Category = "Geometry Cache", meta = (EditCondition = "bIsGeometryCacheOutputSupported && CacheAsset != nullptr && EmbeddedStaticMesh == nullptr", EditConditionHides))
 	TObjectPtr<USkeletalMesh> EmbeddedSkeletalMesh = nullptr;
 
 	/** Static mesh interpolated from simulation. This should match the Static mesh used in GenerateSurfaceBindings node */
-	UPROPERTY(EditAnywhere, Category = "Geometry Cache", meta = (EditCondition = "CacheAsset != nullptr && EmbeddedSkeletalMesh == nullptr"))
+	UPROPERTY(EditAnywhere, Category = "Geometry Cache", meta = (EditCondition = "bIsGeometryCacheOutputSupported && CacheAsset != nullptr && EmbeddedSkeletalMesh == nullptr", EditConditionHides))
 	TObjectPtr<UStaticMesh> EmbeddedStaticMesh = nullptr;
 
 	/** Interpolates and saves geometry cache from Chaos cache */
