@@ -64,15 +64,33 @@ void FPVOutputSettingsCustomizations::CustomizeChildren(
 	}
 }
 
+bool IsNaniteSupported()
+{
+	return DoesPlatformSupportNanite(GMaxRHIShaderPlatform);
+}
+
+FText FPVOutputSettingsCustomizations::GetWarningTextForAssemblies() const
+{
+	FText WarningText;
+
+	if (!NaniteAssembliesSupported())
+	{
+		WarningText = FText::FromString("WARNING!! Enable Nanite Foliage in Project Settings to enable support for Nanite Assemblies.");
+	}
+
+	if (!IsNaniteSupported())
+	{
+		WarningText = FText::FromString(FString::Format(TEXT("{0}{1}WARNING!! Nanite is not supported. Check default RHI in Project Settings for Nanite Assemblies to work."),{WarningText.ToString(), WarningText.IsEmpty()? "" : "\n"}));
+	}
+
+	return WarningText;
+}
+
 void FPVOutputSettingsCustomizations::CustomizeNaniteAssembliesWidget(
 	const TSharedPtr<IPropertyHandle>& ChildHandle,
 	IDetailPropertyRow& RowBuilder
 )
 {
-	const static FText WarningText = FText::FromString(
-		"WARNING!! Enable Nanite Foliage in Project Settings to enable support for Nanite Assemblies."
-	);
-
 	const TSharedRef<SWidget> NameWidget = ChildHandle->CreatePropertyNameWidget();
 	const TSharedRef<SWidget> ValueWidget =
 		SNew(SHorizontalBox)
@@ -89,7 +107,7 @@ void FPVOutputSettingsCustomizations::CustomizeNaniteAssembliesWidget(
 				{
 					if (bool bCreateNaniteAssemblies; ChildHandle->GetValue(bCreateNaniteAssemblies) == FPropertyAccess::Success)
 					{
-						return (bCreateNaniteAssemblies && !NaniteAssembliesSupported())
+						return (bCreateNaniteAssemblies && (!NaniteAssembliesSupported() || !IsNaniteSupported()))
 							? EVisibility::Visible
 							: EVisibility::Collapsed;
 					}
@@ -107,8 +125,8 @@ void FPVOutputSettingsCustomizations::CustomizeNaniteAssembliesWidget(
 					.ColorAndOpacity(FLinearColor::Yellow)
 					.ShadowColorAndOpacity(FLinearColor::Black)
 					.ShadowOffset(FVector2D(3.0f, 3.0f))
-					.Text(WarningText)
-					.ToolTipText(WarningText)
+					.Text(this, &FPVOutputSettingsCustomizations::GetWarningTextForAssemblies)
+					.ToolTipText(this, &FPVOutputSettingsCustomizations::GetWarningTextForAssemblies)
 				]
 				+ SVerticalBox::Slot()
 				.VAlign(VAlign_Bottom)

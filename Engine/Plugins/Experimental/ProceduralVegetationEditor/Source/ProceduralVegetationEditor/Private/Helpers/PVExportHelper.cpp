@@ -253,6 +253,11 @@ namespace PV::Export::Internal
 		return NewMesh;
 	}
 
+	bool IsNaniteSupported()
+	{
+		return DoesPlatformSupportNanite(GMaxRHIShaderPlatform);
+	}
+
 	FGeometryScriptCopyMeshToAssetOptions GetCopyMeshToAssetOptions(const TArray<TObjectPtr<UMaterialInterface>>& InMaterials, const FMeshNaniteSettings& InNaniteSettings, const ENaniteShapePreservation InShapePreservation)
 	{
 		FGeometryScriptCopyMeshToAssetOptions Options;
@@ -263,7 +268,7 @@ namespace PV::Export::Internal
 		Options.NewMaterials = InMaterials;
 
 		Options.NewNaniteSettings = InNaniteSettings;
-		Options.NewNaniteSettings.bEnabled = true;
+		Options.NewNaniteSettings.bEnabled = IsNaniteSupported();
 		Options.NewNaniteSettings.ShapePreservation = InShapePreservation;
 		Options.bApplyNaniteSettings = true;
 
