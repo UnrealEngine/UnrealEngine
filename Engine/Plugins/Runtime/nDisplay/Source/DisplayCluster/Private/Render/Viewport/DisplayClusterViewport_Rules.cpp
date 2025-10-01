@@ -176,8 +176,51 @@ bool FDisplayClusterViewport::IsExternalRendering() const
 	return false;
 }
 
+bool FDisplayClusterViewport::ShouldDisableViewportResources() const
+{
+	// Viewport used by media.
+	if (RenderSettings.HasAnyMediaStates(EDisplayClusterViewportMediaState::Capture | EDisplayClusterViewportMediaState::Input))
+	{
+		// Always allocate resources for viewports used by media (including offscreen nodes).
+		// Note: this rule takes priority over the ones below.
+		return false;
+	}
+
+	// Any other viewports on the headless node that do not use a backbuffer media output.
+	if (Configuration->IsClusterNodeRenderingOffscreen()
+		&& !Configuration->GetRenderFrameSettings().CurrentNode.bHasBackbufferMediaOutput)
+	{
+		// Resources should not be allocated for these viewports.
+		return true;
+	}
+
+	// An ICVFX camera viewport with no outer viewports assigned is considered invisible.
+	if (EnumHasAnyFlags(RenderSettingsICVFX.Flags, EDisplayClusterViewportICVFXFlags::CameraHasNoTargetViewports)
+		&& EnumHasAnyFlags(RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::InCamera))
+	{
+		// Skip an invisible ICVFX Camera viewport.
+		return true;
+	}
+
+	// Unbound tile viewports
+	if (RenderSettings.TileSettings.GetType() == EDisplayClusterViewportTileType::Tile
+		&& !RenderSettings.TileSettings.HasAnyTileFlags(EDisplayClusterViewportTileFlags::AllowUnboundRender))
+	{
+		// Skip unbound tile viewports.
+		return true;
+	}
+
+	return false;
+}
+
 bool FDisplayClusterViewport::IsRenderEnabled() const
 {
+	// Render requires resources.
+	if (ShouldDisableViewportResources())
+	{
+		return false;
+	}
+
 	if (IsExternalRendering())
 	{
 		// The viewport uses an external rendering that overrides its RTT.
@@ -216,6 +259,19 @@ bool FDisplayClusterViewport::IsRenderEnabled() const
 	return true;
 }
 
+bool FDisplayClusterViewport::IsRenderEnabledByMedia() const
+{
+	// Do not render the viewport if it is used as a media input.
+	if (RenderSettings.HasAnyMediaStates(EDisplayClusterViewportMediaState::Input))
+	{
+		// This viewport is not rendered but gets the image from the media.
+		// (media input replaces rendering.)
+		return false;
+	}
+
+	return true;
+}
+
 bool FDisplayClusterViewport::IsUsedByMedia() const
 {
 	return RenderSettings.HasAnyMediaStates(EDisplayClusterViewportMediaState::Input | EDisplayClusterViewportMediaState::Capture);
@@ -227,50 +283,6 @@ bool FDisplayClusterViewport::ShouldApplyMaxTextureConstraints() const
 	{
 		// Do not apply this restriction to a viewport that uses media.
 		return false;
-	}
-
-	return true;
-}
-
-bool FDisplayClusterViewport::IsRenderEnabledByMedia() const
-{
-	// Use this function to disable rendering of this viewport.
-	// All logic for handling media states should reside in this and IsUsedByMedia() functions only.
-
-	static const bool bIsCluster = (GDisplayCluster->GetOperationMode() == EDisplayClusterOperationMode::Cluster);
-	static const bool bIsOffscreen = FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"));
-
-	const bool bHasInputAssigned = RenderSettings.HasAnyMediaStates(EDisplayClusterViewportMediaState::Input);
-	const bool bHasOutputAssigned = RenderSettings.HasAnyMediaStates(EDisplayClusterViewportMediaState::Capture);
-
-	// Do not render the viewport if it is used as a media input.
-	if (bHasInputAssigned)
-	{
-		// This viewport is not rendered but gets the image from the media.
-		// (media input replaces rendering.)
-		return false;
-	}
-
-	// Applying special media rules for tiles for cluster modes only.
-	if (bIsCluster && !bHasOutputAssigned
-		&& RenderSettings.TileSettings.GetType() == EDisplayClusterViewportTileType::Tile)
-	{
-		// Tiles logic is a little more complicated
-		//
-		// In | Out | Render (offscreen) | Render (onscreen)
-		// ------------------------------------------------------------------
-		//  0 |  0  |        0           | bShouldRenderUnbound
-		//  0 |  1  |        1           | 1
-		//  1 |  0  |        0           | 0
-		//  1 |  1  |        0           | 0
-		// Check if current node was explicitly allowed to render unbound tiles
-		const bool bShouldRenderUnbound = RenderSettings.TileSettings.HasAnyTileFlags(EDisplayClusterViewportTileFlags::AllowUnboundRender);
-		const bool bShouldRender = !bIsOffscreen && bShouldRenderUnbound;
-		if (!bShouldRender)
-		{
-			// Disable tile viewport rendering.
-			return false;
-		}
 	}
 
 	return true;
@@ -318,14 +330,6 @@ bool FDisplayClusterViewport::CanSplitIntoTiles() const
 
 bool FDisplayClusterViewport::IsResourceUsedImpl(const EDisplayClusterViewportResource InResourceType) const
 {
-	if (RenderSettings.bSkipRendering)
-	{
-		// When rendering is skipped, the resources isn't used
-		// For example this feature is used when the ICVFX camera uses full-frame chromakey colour,
-		// thereby eliminating the ICVFX camera's viewport rendering resources for optimization.
-		return false;
-	}
-
 	if (RenderSettings.TileSettings.GetType() == EDisplayClusterViewportTileType::Tile)
 	{
 		// The tiled viewport does not use internal resources.
@@ -395,7 +399,7 @@ bool FDisplayClusterViewport::IsResourceUsedImpl(const EDisplayClusterViewportRe
 	switch (InResourceType)
 	{
 	case EDisplayClusterViewportResource::AdditionalTargetableResources:
-		// Supoport projection policy additional resource
+		// Support additional resource demands from the projection policy.
 		if (ProjectionPolicy.IsValid() && ProjectionPolicy->ShouldUseAdditionalTargetableResource(this))
 		{
 			return true;
@@ -409,6 +413,26 @@ bool FDisplayClusterViewport::IsResourceUsedImpl(const EDisplayClusterViewportRe
 		// Only if this viewport is enabled and visible on the final frame.
 		return RenderSettings.bEnable && RenderSettings.bVisible;
 
+	case EDisplayClusterViewportResource::AdditionalFrameTargetableResources:
+		// Only if this viewport is enabled and visible on the final frame.
+		if (RenderSettings.bEnable && RenderSettings.bVisible)
+		{
+			// Viewport Remap requires AdditionalFrameTargetableResources.
+			// [warp] -> AdditionalFrameTargetableResource -> [OutputRemap] -> OutputFrameTargetableResource
+			if (ViewportRemap.IsUsed())
+			{
+				return true;
+			}
+
+			// Postprocess manager may request an AdditionalFrameTargetable resource
+			if (Configuration->GetRenderFrameSettings().bUseAdditionalFrameTargetableForPostprocess)
+			{
+				return true;
+			}
+		}
+		
+		return false;
+
 	default:
 		break;
 	}
@@ -418,30 +442,52 @@ bool FDisplayClusterViewport::IsResourceUsedImpl(const EDisplayClusterViewportRe
 
 bool FDisplayClusterViewport::IsResourceUsed(const EDisplayClusterViewportResource InResourceType) const
 {
-	switch (InResourceType)
+	if (RenderSettings.bSkipRendering)
 	{
-	case EDisplayClusterViewportResource::AdditionalFrameTargetableResources:
-		// OutputFrameTargetableResources must be used for AdditionalFrameTargetableResource
-		if (IsResourceUsedImpl(EDisplayClusterViewportResource::OutputFrameTargetableResources))
-		{
-			// viewport remap requires AdditionalFrameTargetableResources.
-			// should be reviewed in the future.
-			if (ViewportRemap.IsUsed())
-			{
-				return true;
-			}
-		}
+		// When rendering is skipped, the resources isn't used
+		// For example this feature is used when the ICVFX camera uses full-frame chromakey colour,
+		// thereby eliminating the ICVFX camera's viewport rendering resources for optimization.
 		return false;
-
-	default:
-		break;
 	}
 
-	return IsResourceUsedImpl(InResourceType);
+	// Resources may be disabled by other rules: media, offscreen nodes, etc.
+	if (ShouldDisableViewportResources())
+	{
+		return false;
+	}
+
+	// Any other viewports on the headless node that do not use a backbuffer media output.
+	if (Configuration->IsClusterNodeRenderingOffscreen()
+	&& !Configuration->GetRenderFrameSettings().CurrentNode.bHasBackbufferMediaOutput)
+	{
+		// Backbuffer not used: skip related resources.
+		switch (InResourceType)
+		{
+		case EDisplayClusterViewportResource::OutputFrameTargetableResources:
+		case EDisplayClusterViewportResource::AdditionalFrameTargetableResources:
+			// Skip FrameTargetable RTTs (final composite copied to backbuffer).
+			return false;
+
+		default:
+			break;
+		}
+	}
+
+	if (!IsResourceUsedImpl(InResourceType))
+	{
+		return false;
+	}
+
+	return true;
 };
 
 bool FDisplayClusterViewport::ShouldUseFullSizeFrameTargetableResource() const
 {
+	if (Configuration->GetRenderFrameSettings().bUseFullSizeFrameTargetableForPostprocess)
+	{
+		return true;
+	}
+
 	if (ViewportRemap.IsUsed())
 	{
 		return true;

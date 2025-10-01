@@ -5,6 +5,7 @@
 #include "Render/Viewport/RenderFrame/DisplayClusterRenderFrameSettings.h"
 #include "Render/Viewport/Configuration/DisplayClusterViewportConfiguration.h"
 #include "Render/Viewport/DisplayClusterViewport.h"
+#include "Render/Viewport/DisplayClusterViewportManager.h"
 #include "Render/Upscaler/DisplayClusterUpscaler.h"
 
 #include "Misc/Parse.h"
@@ -133,12 +134,10 @@ bool FDisplayClusterRenderFrameManager::BuildSimpleFrame(FViewport* InViewport, 
 
 bool FDisplayClusterRenderFrameManager::FindFrameTargetRect(FViewport* InViewport, const TArray<TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>>& InOutViewports, FIntRect& OutFrameTargetRect) const
 {
-	const FDisplayClusterRenderFrameSettings& InRenderFrameSettings = Configuration->GetRenderFrameSettings();
-
 	// Calculate Backbuffer frame
 	bool bIsUsed = false;
 
-	if (InViewport && InRenderFrameSettings.bShouldUseFullSizeFrameTargetableResource)
+	if (InViewport && Configuration->GetRenderFrameSettings().bShouldUseFullSizeFrameTargetableResource)
 	{
 		// Use full-size frame RTT
 		OutFrameTargetRect = FIntRect(FIntPoint(0, 0), InViewport->GetSizeXY());
@@ -171,9 +170,7 @@ bool FDisplayClusterRenderFrameManager::FindFrameTargetRect(FViewport* InViewpor
 		// We need to be able to render inner views (ICVFX camera view) without any outers. Current pipeline has
 		// a bunch of optimizations that block inner rendering if no outers available. To avoid the limitation
 		// we force inner data initialization if no outers found.
-		static const bool bIsRenderingOffscreen = FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"));
-
-		if (bIsRenderingOffscreen)
+		if (Configuration->IsClusterNodeRenderingOffscreen())
 		{
 			bIsUsed = true;
 		}

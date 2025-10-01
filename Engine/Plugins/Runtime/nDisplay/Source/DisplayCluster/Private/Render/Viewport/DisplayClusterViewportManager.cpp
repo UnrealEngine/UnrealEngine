@@ -470,10 +470,9 @@ bool FDisplayClusterViewportManager::ShouldUseFullSizeFrameTargetableResource() 
 {
 	check(IsInGameThread());
 
-	if (PostProcessManager->ShouldUseFullSizeFrameTargetableResource())
-	{
-		return true;
-	}
+	// Postprocess requests an full-size FrameTargetable resource via
+	// FDisplayClusterRenderFrameSettings::bUseFullSizeFrameTargetableForPostprocess
+	// Note: FDisplayClusterViewport::ShouldUseFullSizeFrameTargetableResource() relies on this flag.
 
 	for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& Viewport : ImplGetCurrentRenderFrameViewports())
 	{
@@ -490,6 +489,17 @@ bool FDisplayClusterViewportManager::ShouldUseOutputFrameTargetableResources() c
 {
 	check(IsInGameThread());
 
+	switch (Configuration->GetRenderFrameSettings().RenderMode)
+	{
+	case EDisplayClusterRenderFrameMode::PreviewInScene:
+	case EDisplayClusterRenderFrameMode::PreviewProxyHitInScene:
+		// Preview uses its own RTTs for each viewport.
+		return false;
+
+	default:
+		break;
+	}
+
 	for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& Viewport : ImplGetCurrentRenderFrameViewports())
 	{
 		if (Viewport.IsValid() && Viewport->IsResourceUsed(EDisplayClusterViewportResource::OutputFrameTargetableResources))
@@ -505,10 +515,15 @@ bool FDisplayClusterViewportManager::ShouldUseAdditionalFrameTargetableResource(
 {
 	check(IsInGameThread());
 
-	if (PostProcessManager->ShouldUseAdditionalFrameTargetableResource())
+	// AdditionalFrameTargetable is a subresource of FrameTargetable.
+	if(!ShouldUseOutputFrameTargetableResources())
 	{
-		return true;
+		return false;
 	}
+
+	// Postprocess requests an AdditionalFrameTargetable resource via
+	// FDisplayClusterRenderFrameSettings::bUseAdditionalFrameTargetableForPostprocess
+	// Note: FDisplayClusterViewport::IsResourceUsedImpl() relies on this flag.
 
 	for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& Viewport : ImplGetCurrentRenderFrameViewports())
 	{
@@ -536,6 +551,9 @@ void FDisplayClusterViewportManager::UpdateCurrentRenderFrameViewports() const
 		{
 			return InViewport1->GetPriority() < InViewport2->GetPriority();
 		});
+
+	// Clears the stale flag, marking the current frame’s viewport list as up to date.
+	Configuration->ClearCurrentRenderFrameViewportsOutOfDate();
 }
 
 void FDisplayClusterViewportManager::RegisterCallbacks()
@@ -991,7 +1009,9 @@ TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> FDisplayClusterViewport
 
 		// Add viewport on gamethread
 		EntireClusterViewports.Add(NewViewport);
-		Configuration->bCurrentRenderFrameViewportsNeedsToBeUpdated = true;
+		
+		// Raises the stale flag, marking the current frame’s viewport list as needing an update.
+		Configuration->MarkCurrentRenderFrameViewportsOutOfDate();
 
 		if (Configuration->IsSceneOpened())
 		{
@@ -1018,7 +1038,8 @@ void FDisplayClusterViewportManager::ImplDeleteViewport(const TSharedPtr<FDispla
 		EntireClusterViewports.RemoveAt(ViewportIndex);
 	}
 
-	Configuration->bCurrentRenderFrameViewportsNeedsToBeUpdated = true;
+	// Raises the stale flag, marking the current frame’s viewport list as needing an update.
+	Configuration->MarkCurrentRenderFrameViewportsOutOfDate();
 
 	// Reset RTT size after viewport delete
 	ResetSceneRenderTargetSize();

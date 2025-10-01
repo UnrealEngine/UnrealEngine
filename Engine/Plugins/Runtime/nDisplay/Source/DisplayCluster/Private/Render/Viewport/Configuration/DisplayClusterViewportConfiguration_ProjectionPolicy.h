@@ -27,11 +27,30 @@ private:
 	/** Basic implementation of extended logic for projection policy "camera */
 	bool UpdateCameraPolicy(FDisplayClusterViewport& DstViewport);
 
-	/** Implementation of extended logic for a common camera component */
-	bool UpdateCameraPolicy_Base(FDisplayClusterViewport& DstViewport, const FString& CameraComponentId);
+	/**
+	  * Updates the projection policy of a regular (outer) viewport using settings
+	  * from the specified CameraComponent.
+	 *
+	 * @param DstViewport       The outer (regular) viewport to update.
+	 * @param CameraComponentId The identifier of the CameraComponent whose settings will be applied.
+	 *
+	 * @return true if the camera policy was successfully updated, false otherwise.
+	 */
+	bool UpdateCameraPolicyForCameraComponent(FDisplayClusterViewport& DstViewport, const FString& CameraComponentId);
 
-	/** Implementation of extended logic for a ICVFX camera component */
-	bool UpdateCameraPolicy_ICVFX(FDisplayClusterViewport& DstViewport, const FString& CameraComponentId);
+	 /**
+	  * Updates the projection policy of a regular (outer) viewport using settings
+	  * from the specified ICVFX CameraComponent.
+	  *
+	  * This is used when the input viewport has the 'camera' projection policy
+	  * and must be configured to match the ICVFX camera component.
+	  *
+	  * @param DstViewport              The outer (regular) viewport to update.
+	  * @param ICVFXCameraComponentId   The identifier of the ICVFX CameraComponent whose settings will be applied.
+	  *
+	  * @return true if the projection policy was successfully updated, false otherwise.
+	  */
+	bool UpdateCameraPolicyForICVFXCameraComponent(FDisplayClusterViewport& DstViewport, const FString& ICVFXCameraComponentId);
 
 private:
 	FDisplayClusterViewportConfiguration& Configuration;

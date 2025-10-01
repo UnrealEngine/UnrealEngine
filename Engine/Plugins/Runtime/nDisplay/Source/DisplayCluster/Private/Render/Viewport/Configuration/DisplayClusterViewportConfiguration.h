@@ -77,9 +77,12 @@ public:
 		return bCurrentSceneActive && GetCurrentWorld();
 	}
 
+	virtual bool IsClusterNodeRenderingOffscreen() const override;
+	virtual bool IsMediaAvailable() const override;
+
 	virtual const FString& GetClusterNodeId() const override
 	{
-		return RenderFrameSettings.ClusterNodeId;
+		return RenderFrameSettings.CurrentNode.Id;
 	}
 
 	virtual bool IsPreviewRendering() const override
@@ -121,24 +124,45 @@ public:
 		check(IsInGameThread());
 
 		// Process cluster node name changes
-		SetClusterNodeId(InRenderFrameSettings.ClusterNodeId);
+		SetClusterNodeId(InRenderFrameSettings.CurrentNode.Id);
 
 		RenderFrameSettings = InRenderFrameSettings;
+	}
+
+	// Returns true if the current frame's viewport list is out of date and needs to be refreshed.
+	inline bool IsCurrentRenderFrameViewportsOutOfDate() const
+	{
+		return bCurrentRenderFrameViewportsOutOfDate;
+	}
+
+	// Clears the stale flag, marking the current frame's viewport list as up to date.
+	inline void ClearCurrentRenderFrameViewportsOutOfDate()
+	{
+		bCurrentRenderFrameViewportsOutOfDate = 0;
+	}
+
+	// Raises the stale flag, marking the current frame's viewport list as needing an update.
+	inline void MarkCurrentRenderFrameViewportsOutOfDate()
+	{
+		bCurrentRenderFrameViewportsOutOfDate = 1;
 	}
 
 	/** Set the name of the current cluster node. */
 	void SetClusterNodeId(const FString& InClusterNodeId)
 	{
-		if (RenderFrameSettings.ClusterNodeId != InClusterNodeId)
+		// Tell ViewportManager to update the viewport list:
+		// 1. Cluster node name changed (each node has its own viewport list)
+		// 2. Empty cluster node name (use custom viewport list instead: MRQ, etc)
+		if (RenderFrameSettings.CurrentNode.Id != InClusterNodeId
+		|| InClusterNodeId.IsEmpty())
 		{
-			bCurrentRenderFrameViewportsNeedsToBeUpdated = true;
-			RenderFrameSettings.ClusterNodeId = InClusterNodeId;
+			RenderFrameSettings.CurrentNode.Id = InClusterNodeId;
+			MarkCurrentRenderFrameViewportsOutOfDate();
 		}
 	}
 
 	void OnHandleStartScene();
 	void OnHandleEndScene();
-
 
 	/** Returns the DCRA name or an empty string. */
 	FString GetRootActorName() const;
@@ -163,12 +187,12 @@ public:
 	// Reference to configuration proxy object
 	const TSharedRef<FDisplayClusterViewportConfigurationProxy, ESPMode::ThreadSafe> Proxy;
 
-	// Whether the list of viewports of the current frame needs to be updated
-	bool bCurrentRenderFrameViewportsNeedsToBeUpdated = false;
-
 private:
+	// Whether the list of viewports of the current frame needs to be updated
+	uint8 bCurrentRenderFrameViewportsOutOfDate : 1 = 0;
+
 	// Is current scene started
-	bool bCurrentSceneActive = false;
+	uint8 bCurrentSceneActive : 1 = 0;
 
 	// Current render frame settings
 	FDisplayClusterRenderFrameSettings RenderFrameSettings;

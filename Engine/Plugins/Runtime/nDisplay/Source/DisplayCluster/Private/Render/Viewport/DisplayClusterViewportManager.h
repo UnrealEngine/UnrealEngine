@@ -153,9 +153,9 @@ public:
 	/** Getting the viewports of the current rendering frame (viewports from the current node or from a special named list). */
 	inline const TArray<TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>>& ImplGetCurrentRenderFrameViewports() const
 	{
-		if (Configuration->bCurrentRenderFrameViewportsNeedsToBeUpdated)
+		// Updates the current frame’s viewport list if it is out of date and requires refreshing.
+		if (Configuration->IsCurrentRenderFrameViewportsOutOfDate())
 		{
-			Configuration->bCurrentRenderFrameViewportsNeedsToBeUpdated = false;
 			UpdateCurrentRenderFrameViewports();
 		}
 

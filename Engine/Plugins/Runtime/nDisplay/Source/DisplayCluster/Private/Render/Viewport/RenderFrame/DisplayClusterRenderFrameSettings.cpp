@@ -215,22 +215,6 @@ int32 FDisplayClusterRenderFrameSettings::GetViewPerViewportAmount() const
 	return 1;
 }
 
-bool FDisplayClusterRenderFrameSettings::ShouldUseOutputFrameTargetableResources() const
-{
-	switch (RenderMode)
-	{
-	case EDisplayClusterRenderFrameMode::PreviewInScene:
-	case EDisplayClusterRenderFrameMode::PreviewProxyHitInScene:
-		// Preview uses its own RTTs for each viewport.
-		return false;
-
-	default:
-		break;
-	}
-
-	return bShouldUseOutputFrameTargetableResources;
-}
-
 bool FDisplayClusterRenderFrameSettings::ShouldUseStereoRenderingOnMonoscopicDisplay() const
 {
 	switch (RenderMode)

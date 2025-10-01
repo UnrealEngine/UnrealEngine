@@ -201,38 +201,8 @@ UCineCameraComponent* FDisplayClusterConfigurationICVFX_CameraSettings::GetExter
 
 bool FDisplayClusterConfigurationICVFX_CameraSettings::IsICVFXEnabled(const UDisplayClusterConfigurationData& InConfigurationData, const FString& InClusterNodeId) const
 {
-	// When rendering offscreen, we have an extended logic for camera rendering activation
-	static const bool bIsRunningClusterModeOffscreen =
-		(IDisplayCluster::Get().GetOperationMode() == EDisplayClusterOperationMode::Cluster) &&
-		FParse::Param(FCommandLine::Get(), TEXT("RenderOffscreen"));
-
-	if (!bIsRunningClusterModeOffscreen)
-	{
+	// All rules in the FDisplayClusterViewport::IsRenderEnabledByMedia()
 		return bEnable;
-	}
-
-	if (!bEnable)
-	{
-		return false;
-	}
-
-	// If cluster mode + rendering offscreen, discover media output settings
-
-	// First condition to render offscreen: it has media output assigned
-	const bool bUsesMediaOutput = RenderSettings.Media.bEnable && (
-			RenderSettings.Media.HasAnyMediaOutputAssigned(InClusterNodeId, EDisplayClusterConfigurationMediaSplitType::FullFrame) ||
-			RenderSettings.Media.HasAnyMediaOutputAssigned(InClusterNodeId, EDisplayClusterConfigurationMediaSplitType::UniformTiles));
-
-	// Get backbuffer media settings
-	const UDisplayClusterConfigurationClusterNode* const NodeCfg = InConfigurationData.Cluster->GetNode(InClusterNodeId);
-	const FDisplayClusterConfigurationMediaNodeBackbuffer* BackbufferMediaSettings = NodeCfg ? &NodeCfg->MediaSettings : nullptr;
-
-	// Second condition to render offscreen: the backbuffer has media output assigned.
-	// This means the whole frame including ICVFX cameras need to be rendered.
-	const bool bIsBackbufferBeingCaptured = BackbufferMediaSettings ? BackbufferMediaSettings->bEnable && BackbufferMediaSettings->IsMediaOutputAssigned() : false;
-
-	// Finally make a decision if the camera should be rendered
-	return bUsesMediaOutput || bIsBackbufferBeingCaptured;
 }
 
 const FOpenColorIOColorConversionSettings* FDisplayClusterConfigurationICVFX_CameraSettings::FindInnerFrustumOCIOConfiguration(const FString& InClusterNodeId) const

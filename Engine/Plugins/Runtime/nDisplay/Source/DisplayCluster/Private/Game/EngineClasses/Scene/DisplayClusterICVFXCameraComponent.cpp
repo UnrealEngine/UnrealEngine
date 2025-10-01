@@ -252,23 +252,18 @@ bool UDisplayClusterICVFXCameraComponent::IsICVFXEnabled() const
 		return false;
 	}
 
-	const ADisplayClusterRootActor* const RootActor = Cast<ADisplayClusterRootActor>(GetOwner());
-
-	if (!RootActor)
+	if (const ADisplayClusterRootActor* const RootActor = Cast<ADisplayClusterRootActor>(GetOwner()))
 	{
-		return false;
+		if (const IDisplayClusterViewportConfiguration* const Configuration = RootActor->GetViewportConfiguration())
+	{
+			if (const UDisplayClusterConfigurationData* const ConfigurationData = Configuration->GetConfigurationData())
+			{
+				return GetCameraSettingsICVFX().IsICVFXEnabled(*ConfigurationData, Configuration->GetClusterNodeId());
+			}
+		}
 	}
 
-	const UDisplayClusterConfigurationData* const ConfigData = RootActor->GetConfigData();
-
-	if (!ConfigData)
-	{
-		return false;
-	}
-
-	const FString NodeId = GDisplayCluster->GetPrivateClusterMgr()->GetNodeId();
-
-	return GetCameraSettingsICVFX().IsICVFXEnabled(*ConfigData, NodeId);
+	return false;
 }
 
 const FDisplayClusterConfigurationICVFX_CameraSettings& UDisplayClusterICVFXCameraComponent::GetCameraSettingsICVFX() const
