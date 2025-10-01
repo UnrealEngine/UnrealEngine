@@ -28,6 +28,9 @@ public class NVDEC: ModuleRules
 		});
 
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "Vulkan");
-		AddEngineThirdPartyPrivateStaticDependencies(Target, "DX11");
+		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
+		{
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "DX11");
+		}
 	}
 }

@@ -27,8 +27,16 @@ public class CookedEditor : ModuleRules
 				"TargetPlatform",
 			});
 
-		PublicIncludePathModuleNames.Add("WindowsTargetPlatformSettings");
-		PublicIncludePathModuleNames.Add("WindowsTargetPlatformControls");
+		if (IsPlatformAvailable(UnrealTargetPlatform.Win64))
+		{
+			PublicDefinitions.Add("COOKEDEDITOR_WITH_WINDOWSTARGETPLATFORM=1");
+			PublicIncludePathModuleNames.Add("WindowsTargetPlatformSettings");
+			PublicIncludePathModuleNames.Add("WindowsTargetPlatformControls");
+		}
+		else
+		{
+			PublicDefinitions.Add("COOKEDEDITOR_WITH_WINDOWSTARGETPLATFORM=0");
+		}
 
 		if (IsPlatformAvailable(UnrealTargetPlatform.Linux, bIgnoreSDKCheck: true))
 		{

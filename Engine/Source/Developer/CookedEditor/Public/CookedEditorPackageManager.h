@@ -6,8 +6,10 @@
 #include "Common/TargetPlatformBase.h"
 #include "Interfaces/IPluginManager.h"
 
-#include "GenericWindowsTargetPlatformControls.h"
-#include "Windows/WindowsPlatformProperties.h"
+#if COOKEDEDITOR_WITH_WINDOWSTARGETPLATFORM
+	#include "GenericWindowsTargetPlatformControls.h"
+	#include "Windows/WindowsPlatformProperties.h"
+#endif
 
 #if COOKEDEDITOR_WITH_LINUXTARGETPLATFORM
 	#include "LinuxTargetPlatformSettings.h"
@@ -19,8 +21,10 @@
 	#include "GenericMacTargetPlatformControls.h"
 #endif
 
-typedef TGenericWindowsTargetPlatformSettings<FWindowsPlatformProperties<false, false, false>> FWindowsEditorTargetPlatformSettingsParent;
-typedef TGenericWindowsTargetPlatformControls<FWindowsPlatformProperties<false, false, false>> FWindowsEditorTargetPlatformControlsParent;
+#if COOKEDEDITOR_WITH_WINDOWSTARGETPLATFORM
+	typedef TGenericWindowsTargetPlatformSettings<FWindowsPlatformProperties<false, false, false>> FWindowsEditorTargetPlatformSettingsParent;
+	typedef TGenericWindowsTargetPlatformControls<FWindowsPlatformProperties<false, false, false>> FWindowsEditorTargetPlatformControlsParent;
+#endif
 
 #if COOKEDEDITOR_WITH_LINUXTARGETPLATFORM
 typedef TLinuxTargetPlatformSettings<FLinuxPlatformProperties<false, false, false, false>> FLinuxEditorTargetPlatformSettingsParent;
