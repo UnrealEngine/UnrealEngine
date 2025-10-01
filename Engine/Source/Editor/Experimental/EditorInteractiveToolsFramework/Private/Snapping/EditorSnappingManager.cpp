@@ -2,45 +2,28 @@
 
 #include "Snapping/EditorSnappingManager.h"
 
+#include "Algo/RemoveIf.h"
+#include "CollisionQueryFilterCallbackCore.h"
+#include "CollisionQueryParams.h"
+#include "Components/PrimitiveComponent.h"
 #include "ContextObjectStore.h"
+#include "DrawDebugHelpers.h"
+#include "Engine/World.h"
 #include "GridSnapping.h"
 #include "InteractiveToolsContext.h"
 #include "PolicySnapping.h"
 #include "SceneQueries/SceneSnappingManager.h"
 #include "ToolContextInterfaces.h"
+#include "TransformSnapping.h"
 #include "VectorUtil.h"
 #include "ViewportSnappingModule.h"
+#include "EditorViewportClient.h"
+#include "SceneView.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorSnappingManager)
 
 namespace UE::Editor::Gizmos
 {
-	namespace EditorSnappingManagerLocals
-	{
-		// This assumes the provided AxisList only specifies a single axis
-		EAxis::Type GetAxisFromAxisList(EAxisList::Type InAxisList)
-		{
-			if (InAxisList == EAxisList::X)
-            {
-                return EAxis::X;
-            }
-
-			if (InAxisList == EAxisList::Y)
-			{
-				return EAxis::Y;
-			}
-
-			if (InAxisList == EAxisList::Z)
-			{
-				return EAxis::Z;
-			}
-
-			ensureMsgf(true, TEXT("Invalid AxisList, it must specify either X, Y or Z"));
-
-			return EAxis::None;
-		}
-	}
-
 	bool RegisterSceneSnappingManager(UInteractiveToolsContext* InToolsContext)
 	{
 		if (!ensure(InToolsContext))
@@ -97,6 +80,91 @@ namespace UE::Editor::Gizmos
 
 		return nullptr;
 	}
+
+	namespace Private
+	{
+		class FEditorSceneSnappingManagerDebug : public FTickableEditorObject
+		{
+		public:
+			static constexpr bool bDebugEnabled = false;
+
+		public:
+			//~ Begin FTickableEditorObject
+			virtual void Tick(float DeltaTime) override
+			{
+				if (!QueriesAPI || !DebugData.bShouldTick)
+				{
+					return;
+				}
+
+				if (UWorld* World = QueriesAPI->GetCurrentEditingWorld();
+					DebugData.bHasValidHit && World)
+				{
+					const FColor DebugColor = FColor::Cyan;
+					DrawDebugDirectionalArrow(World, DebugData.LineStart, DebugData.LineEnd, 80.0f, DebugColor);
+					DrawDebugPoint(World, DebugData.Point, 10.0f, FColor::Cyan);
+					DrawDebugCrosshairs(World, DebugData.Point, FRotator::ZeroRotator, 1000.0f, FColor::Red);
+
+					FVector Axis0 = DebugData.AxisY;
+					FVector Axis1 = DebugData.AxisX;
+					DrawDebugCircle(World, DebugData.Point, 100.0f, 16, DebugColor, false, -1, 0, 0, Axis0, Axis1);
+
+					// DrawDebugString(World, DebugData.Point, DebugData.HitLabel, nullptr, DebugColor, -1, true, 100);
+					// DrawDebugCircle(World,)
+				}
+			}
+
+			TStatId GetStatId() const
+			{
+				RETURN_QUICK_DECLARE_CYCLE_STAT(UEditorSceneSnappingManager, STATGROUP_Tickables);
+			}
+
+			ETickableTickType GetTickableTickType() const
+			{
+				return ETickableTickType::Conditional;
+			}
+
+			bool IsTickable() const
+			{
+				return DebugData.bShouldTick && FTickableEditorObject::IsTickable();
+			}
+			//~ End FTickableEditorObject
+
+		public:
+			const IToolsContextQueriesAPI* QueriesAPI = nullptr;
+
+			mutable struct FDebugData
+			{
+				std::atomic_bool bShouldTick = false;
+
+				bool bHasValidHit = false;
+				FVector LineStart;
+				FVector LineEnd;
+				FVector Point;
+				FVector Normal;
+				FVector AxisX;
+				FVector AxisY;
+				FString HitLabel;
+
+				void Reset()
+				{
+					bHasValidHit = false;
+					LineStart = FVector::ZeroVector;
+					LineEnd = FVector::ZeroVector;
+					Point = FVector::ZeroVector;
+					Normal = FVector::ForwardVector;
+					AxisX = FVector::RightVector;
+					AxisY = FVector::UpVector;
+					HitLabel = TEXT("");
+				}
+			} DebugData;
+		};
+	}
+}
+
+UEditorSceneSnappingManager::UEditorSceneSnappingManager()
+{
+	Debug = MakeUnique<UE::Editor::Gizmos::Private::FEditorSceneSnappingManagerDebug>();
 }
 
 void UEditorSceneSnappingManager::Initialize(const TObjectPtr<UInteractiveToolsContext>& InToolsContext)
@@ -105,23 +173,136 @@ void UEditorSceneSnappingManager::Initialize(const TObjectPtr<UInteractiveToolsC
 	QueriesAPI = ToolManager ? ToolManager->GetContextQueriesAPI() : nullptr;
 
 	RegisterSnapQueryTargetHandler(MakeUnique<UE::Editor::Gizmos::FGizmoGridSnapper>(InToolsContext));
+	RegisterSnapQueryTargetHandler(MakeUnique<UE::Editor::Gizmos::FGizmoTransformSnapper>(InToolsContext));
 
-	if (const TSharedPtr<ISnappingPolicy>& MergedSnappingPolicy = IViewportSnappingModule::GetSnapManager())
-	{
-		RegisterSnapQueryTargetHandler(MakeUnique<UE::Editor::Gizmos::FGizmoPolicySnapper>(MergedSnappingPolicy));
-	}
+	Debug->QueriesAPI = QueriesAPI;
+	Debug->DebugData.bShouldTick = true;
 }
 
 void UEditorSceneSnappingManager::Shutdown()
 {
+	Debug->DebugData.bShouldTick = false;
+	Debug->QueriesAPI = nullptr;
+
 	QueryTargetHandlers.Reset();
 
 	QueriesAPI = nullptr;
 }
 
+bool UEditorSceneSnappingManager::ExecuteSceneHitQueryPrimitiveTransform(const FSceneHitQueryRequest& InRequest, TArray<FSceneHitQueryResult>& OutResults) const
+{
+	const FCollisionObjectQueryParams ObjectQueryParams(FCollisionObjectQueryParams::AllObjects);
+	FCollisionQueryParams QueryParams = FCollisionQueryParams::DefaultQueryParam;
+	QueryParams.bTraceComplex = true;
+	QueryParams.bReturnFaceIndex = false;
+
+	const UWorld* World = QueriesAPI->GetCurrentEditingWorld();
+	if (!World)
+	{
+		return false;
+	}
+
+	TArray<FHitResult> HitResults;
+	const FVector RayEnd = InRequest.WorldRay.PointAt(HALF_WORLD_MAX);
+	if (World->LineTraceMultiByObjectType(HitResults, (FVector)InRequest.WorldRay.Origin, RayEnd, ObjectQueryParams, QueryParams))
+	{
+		HitResults.SetNum(Algo::RemoveIf(HitResults, [&](const FHitResult& InHitResult)
+		{
+			return !InRequest.VisibilityFilter.IsVisible(InHitResult.Component.Get());
+		}));
+
+		if (HitResults.IsEmpty())
+		{
+			return false;
+		}
+
+		OutResults.SetNum(HitResults.Num());
+		Algo::Transform(HitResults, OutResults, [&](const FHitResult& InHitResult)
+		{
+			FSceneHitQueryResult HitQueryResult;
+			HitQueryResult.HitResult = InHitResult;
+			HitQueryResult.TargetActor = InHitResult.GetActor();
+			HitQueryResult.TargetComponent = InHitResult.GetComponent();
+			HitQueryResult.Position = InHitResult.GetActor() ? InHitResult.GetActor()->GetActorLocation() : FVector(InHitResult.ImpactPoint);
+
+			return HitQueryResult;
+		});
+
+		// Update Debug
+		using namespace UE::Editor::Gizmos::Private;
+		if (FEditorSceneSnappingManagerDebug::bDebugEnabled && !OutResults.IsEmpty())
+		{
+			Algo::StableSort(HitResults, [WorldRay = InRequest.WorldRay](const FHitResult& A, const FHitResult& B)
+			{
+				return FVector::Distance(WorldRay.Origin, A.GetActor()->GetActorLocation()) < FVector::Distance(WorldRay.Origin, B.GetActor()->GetActorLocation());
+			});
+
+			const FHitResult* FirstValidHitResult = Algo::FindBy(
+				HitResults,
+				true,
+				[&](const FHitResult& InHitResult)
+				{
+					return InHitResult.GetActor() != nullptr;
+				});
+
+			Debug->DebugData.Reset();
+
+			if (FirstValidHitResult)
+			{
+				FViewCameraState CameraState;
+				QueriesAPI->GetCurrentViewState(CameraState);
+
+				FPlane HitPlane(FirstValidHitResult->GetActor()->GetActorLocation(), CameraState.Forward());
+
+				FEditorSceneSnappingManagerDebug::FDebugData& DebugData = Debug->DebugData;
+
+				DebugData.bHasValidHit = true;
+				DebugData.Point = FirstValidHitResult->GetActor()->GetActorLocation();
+				DebugData.Normal = HitPlane.GetNormal();
+				DebugData.AxisX = CameraState.Up();
+				DebugData.AxisY = CameraState.Right();
+				DebugData.LineStart = InRequest.WorldRay.Origin;
+				DebugData.LineEnd = FirstValidHitResult->Location;
+				DebugData.HitLabel = FString::Printf(TEXT("Actor: %s"), *FirstValidHitResult->GetActor()->GetActorLabel());
+
+				// UE_LOG(LogTemp, Warning, TEXT("Hit: %s"), *OutResult.HitResult.GetActor()->GetActorLabel());
+			}
+		}
+
+		return true;
+	}
+
+	return false;
+}
+
 bool UEditorSceneSnappingManager::ExecuteSceneHitQuery(const FSceneHitQueryRequest& InRequest, FSceneHitQueryResult& OutResult) const
 {
-	// @todo: implement when needed/supported
+	TArray<FSceneHitQueryResult> HitResults;
+	const bool bResult = ExecuteSceneHitQuery(InRequest, HitResults);
+	if (bResult && !HitResults.IsEmpty())
+	{
+		OutResult = HitResults[0];
+	}
+
+	return bResult;
+}
+
+bool UEditorSceneSnappingManager::ExecuteSceneHitQuery(const FSceneHitQueryRequest& InRequest, TArray<FSceneHitQueryResult>& OutResults) const
+{
+	if (!QueriesAPI)
+	{
+		return false;
+	}
+
+	// Actor/Primitive Transform
+	if (EnumHasAnyFlags(InRequest.TargetTypes, ESceneHitQueryTargetType::PrimitiveTransform))
+	{
+		if (ExecuteSceneHitQueryPrimitiveTransform(InRequest, OutResults))
+		{
+			return true;
+		}
+	}
+
 	return false;
 }
 
@@ -176,15 +357,8 @@ bool UEditorSceneSnappingManager::ExecuteSceneSnapQueryPosition(const FSceneSnap
 	{
 		if (Handler->IsQueryTypeSupported(ESceneSnapQueryType::Position))
 		{
-			FVector SnappedPosition;
-			if (Handler->SnapPosition(InRequest.Position, SnappedPosition) == ESceneSnapQueryTargetResult::Snapped)
+			if (Handler->SnapPosition(InRequest, OutResults) == ESceneSnapQueryTargetResult::Snapped)
 			{
-				FSceneSnapQueryResult SnapResult;
-				SnapResult.TargetType = Handler->GetTargetType();
-				SnapResult.Position = SnappedPosition;
-
-				OutResults.Emplace(SnapResult);
-
 				return true;
 			}
 		}
@@ -206,15 +380,8 @@ bool UEditorSceneSnappingManager::ExecuteSceneSnapQueryRotation(const FSceneSnap
 	{
 		if (Handler->IsQueryTypeSupported(ESceneSnapQueryType::Rotation))
 		{
-			FQuat SnappedRotation;
-			if (Handler->SnapRotation(InRequest.DeltaRotation, SnappedRotation) == ESceneSnapQueryTargetResult::Snapped)
+			if (Handler->SnapRotation(InRequest, OutResults) == ESceneSnapQueryTargetResult::Snapped)
 			{
-				FSceneSnapQueryResult SnapResult;
-				SnapResult.TargetType = Handler->GetTargetType();
-				SnapResult.DeltaRotation = SnappedRotation;
-
-				OutResults.Emplace(SnapResult);
-
 				return true;
 			}
 		}
@@ -231,10 +398,10 @@ bool UEditorSceneSnappingManager::ExecuteSceneSnapQueryRotationAngle(const FScen
 	{
 		return false;
 	}
-	
+
 	// It's assumed the input AxisList only has a single active axis
-	const EAxis::Type Axis = EditorSnappingManagerLocals::GetAxisFromAxisList(InRequest.AxisList);
-	if (Axis == EAxis::None)
+	const EAxis::Type Axis = EAxis::FromAxisList(InRequest.AxisList);
+	if (Axis == EAxis::None && InRequest.AxisList != EAxisList::Screen)
 	{
 		return false;
 	}
@@ -244,10 +411,10 @@ bool UEditorSceneSnappingManager::ExecuteSceneSnapQueryRotationAngle(const FScen
 		if (Handler->IsQueryTypeSupported(ESceneSnapQueryType::RotationAngle))
 		{
 			double SnappedAngle;
-			if (Handler->SnapRotationAxisAngle(InRequest.RotationAngle, SnappedAngle, Axis) == ESceneSnapQueryTargetResult::Snapped)
+			if (Handler->SnapRotationAxisAngle(InRequest.RotationAngle, SnappedAngle, InRequest.AxisList) == ESceneSnapQueryTargetResult::Snapped)
 			{
 				FSceneSnapQueryResult SnapResult;
-				SnapResult.TargetType = Handler->GetTargetType();
+				SnapResult.TargetType = Handler->GetTargetTypes();
 				SnapResult.RotationAngle = SnappedAngle;
 
 				OutResults.Emplace(SnapResult);
@@ -273,15 +440,8 @@ bool UEditorSceneSnappingManager::ExecuteSceneSnapQueryScale(const FSceneSnapQue
 	{
 		if (Handler->IsQueryTypeSupported(ESceneSnapQueryType::Scale))
 		{
-			FVector SnappedScale;
-			if (Handler->SnapScale(InRequest.Scale, SnappedScale) == ESceneSnapQueryTargetResult::Snapped)
+			if (Handler->SnapScale(InRequest, OutResults) == ESceneSnapQueryTargetResult::Snapped)
 			{
-				FSceneSnapQueryResult SnapResult;
-				SnapResult.TargetType = Handler->GetTargetType();
-				SnapResult.Scale = SnappedScale;
-
-				OutResults.Emplace(SnapResult);
-
 				return true;
 			}
 		}

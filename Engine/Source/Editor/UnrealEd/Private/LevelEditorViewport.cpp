@@ -3347,32 +3347,42 @@ bool FLevelEditorViewportClient::InputWidgetDelta(FViewport* InViewport, EAxisLi
 					}
 				}
 
+				const bool bUsesViewportITF = ModeTools->UsesViewportITF();
+
 				// We do not want actors updated if we are holding down the middle mouse button.
 				// enable MMB for New TRS Gizmos
-				const bool bEnableMMB = ModeTools->UsesViewportITF() ? !bDraggingByHandle : false;
+				const bool bEnableMMB = bUsesViewportITF ? !bDraggingByHandle : false;
 				
 				if(!MiddleMouseButtonDown || bEnableMMB)
 				{
-					bool bSnapped = FSnappingUtils::SnapActorsToNearestActor( Drag, this );
-					bSnapped = bSnapped || FSnappingUtils::SnapDraggedActorsToNearestVertex( Drag, this );
-
-					// If we are only changing position, project the actors onto the world
-					const bool bOnlyTranslation = !Drag.IsZero() && Rot.IsZero() && Scale.IsZero();
-
-					const EAxisList::Type CurrentAxis = GetCurrentWidgetAxis();
-					const bool bSingleAxisDrag = CurrentAxis == EAxisList::X || CurrentAxis == EAxisList::Y || CurrentAxis == EAxisList::Z;
-					if (!bSnapped && !bSingleAxisDrag && GetDefault<ULevelEditorViewportSettings>()->SnapToSurface.bEnabled && bOnlyTranslation)
+					// Only perform snapping for legacy gizmos
+					if (!bUsesViewportITF)
 					{
-						TArray<AActor*> SelectedActors;
-						for (FSelectionIterator It(GEditor->GetSelectedActorIterator()); It; ++It)
-						{
-							if (AActor* Actor = Cast<AActor>(*It))
-							{
-								SelectedActors.Add(Actor);
-							}
-						}
+						bool bSnapped = FSnappingUtils::SnapActorsToNearestActor( Drag, this );
+						bSnapped = bSnapped || FSnappingUtils::SnapDraggedActorsToNearestVertex( Drag, this );
 
-						ProjectActorsIntoWorld(SelectedActors, InViewport, Drag, Rot);
+						// If we are only changing position, project the actors onto the world
+						const bool bOnlyTranslation = !Drag.IsZero() && Rot.IsZero() && Scale.IsZero();
+
+						const EAxisList::Type CurrentAxis = GetCurrentWidgetAxis();
+						const bool bSingleAxisDrag = CurrentAxis == EAxisList::X || CurrentAxis == EAxisList::Y || CurrentAxis == EAxisList::Z;
+						if (!bSnapped && !bSingleAxisDrag && GetDefault<ULevelEditorViewportSettings>()->SnapToSurface.bEnabled && bOnlyTranslation)
+						{
+							TArray<AActor*> SelectedActors;
+							for (FSelectionIterator It(GEditor->GetSelectedActorIterator()); It; ++It)
+							{
+								if (AActor* Actor = Cast<AActor>(*It))
+								{
+									SelectedActors.Add(Actor);
+								}
+							}
+
+							ProjectActorsIntoWorld(SelectedActors, InViewport, Drag, Rot);
+						}
+						else
+						{
+							ApplyDeltaToSelectedElements(FTransform(Rot, Drag, Scale));
+						}
 					}
 					else
 					{

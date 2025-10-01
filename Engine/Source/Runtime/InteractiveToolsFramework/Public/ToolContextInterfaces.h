@@ -181,6 +181,16 @@ struct FToolContextSnappingConfiguration
 
 	/** Specify whether Position snapping in World Coordinate System should be Absolute or Relative */
 	bool bEnableAbsoluteWorldSnapping = false;
+
+	/** Stores parameters applicable to actor/object transform snapping, corresponds with ESceneSnapQueryTargetType::ObjectTransform */
+	struct FObjectTransformSnapping
+	{
+		/** Specify whether this snapping type is enabled */
+		bool bEnable = false;
+
+		/** The distance/radius around a candidate transform to automatically snap to. 0.0 requires precise placement. */
+		float SnapDistance = 0.0f;
+	} ObjectTransform;
 };
 
 

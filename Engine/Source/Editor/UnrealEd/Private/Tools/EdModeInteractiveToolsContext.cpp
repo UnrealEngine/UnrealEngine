@@ -45,6 +45,8 @@
 
 //#define ENABLE_DEBUG_PRINTING
 
+#include "SnappingUtils.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EdModeInteractiveToolsContext)
 
 DEFINE_LOG_CATEGORY_STATIC(LogInteractiveToolsContext, Log, All);
@@ -191,6 +193,10 @@ public:
 		Config.bEnableScaleGridSnapping = (GetDefault<ULevelEditorViewportSettings>()->SnapScaleEnabled != 0);
 		Config.ScaleGridSize = GEditor->GetScaleGridSize();
 		Config.bEnableAbsoluteWorldSnapping = ToolsContext->GetAbsoluteWorldSnappingEnabled();
+
+		Config.ObjectTransform.bEnable = (GetDefault<ULevelEditorViewportSettings>()->bEnableActorSnap != 0);
+		Config.ObjectTransform.SnapDistance = FSnappingUtils::GetActorSnapDistance();
+		
 		return Config;
 	}
 

@@ -14,29 +14,32 @@ namespace UE::Editor::Gizmos
 		TargetName = "Policy";
 	}
 
-	ESceneSnapQueryTargetResult FGizmoPolicySnapper::SnapTransform(const FTransform& InTransform, FVector& OutSnappedTransform) const
-	{
-		return FSceneSnapQueryTargetHandler::SnapTransform(InTransform, OutSnappedTransform);
-	}
-
 	ESceneSnapQueryTargetResult FGizmoPolicySnapper::SnapPosition(const FVector& InPosition, FVector& OutSnappedPosition, const EAxisList::Type InAxisList) const
 	{
 		OutSnappedPosition = InPosition;
+
 		const FVector GridSize = FVector(GEditor->GetGridSize());
 		SnappingPolicy->SnapPointToGrid(OutSnappedPosition, GridSize);
 
 		return ESceneSnapQueryTargetResult::Snapped;
 	}
 
-	ESceneSnapQueryTargetResult FGizmoPolicySnapper::SnapPositionAxis(const double InAxisDelta, double& OutSnappedAxisDelta, const EAxis::Type InAxis) const
+	ESceneSnapQueryTargetResult FGizmoPolicySnapper::SnapPositionAxis(const double InAxisDelta, double& OutSnappedAxisDelta, const EAxisList::Type InAxis) const
 	{
+		if (InAxis == EAxisList::Screen)
+		{
+			return ESceneSnapQueryTargetResult::Unsupported;
+		}
+
+		const EAxis::Type Axis = EAxis::FromAxisList(InAxis); 
+
 		FVector SnappedPosition;
-		SnappedPosition.SetComponentForAxis(InAxis, InAxisDelta);
+		SnappedPosition.SetComponentForAxis(Axis, InAxisDelta);
 
 		const FVector GridSize = FVector(GEditor->GetGridSize());
 		SnappingPolicy->SnapPointToGrid(SnappedPosition, GridSize);
 
-		OutSnappedAxisDelta = SnappedPosition.GetComponentForAxis(InAxis);
+		OutSnappedAxisDelta = SnappedPosition.GetComponentForAxis(Axis);
 
 		return ESceneSnapQueryTargetResult::Snapped;
 	}
@@ -51,14 +54,16 @@ namespace UE::Editor::Gizmos
 		return ESceneSnapQueryTargetResult::Snapped;
 	}
 
-	ESceneSnapQueryTargetResult FGizmoPolicySnapper::SnapRotationAxisAngle(const double& InAngleDelta, double& OutSnappedAngleDelta, const EAxis::Type InAxis) const
+	ESceneSnapQueryTargetResult FGizmoPolicySnapper::SnapRotationAxisAngle(const double& InAngleDelta, double& OutSnappedAngleDelta, const EAxisList::Type InAxis) const
 	{
+		const EAxis::Type Axis = EAxis::FromAxisList(InAxis); 
+		
 		FRotator Rotation;
-		Rotation.SetComponentForAxis(InAxis, InAngleDelta);
+		Rotation.SetComponentForAxis(Axis, InAngleDelta);
 
 		SnappingPolicy->SnapRotatorToGrid(Rotation);
 
-		OutSnappedAngleDelta = Rotation.GetComponentForAxis(InAxis);
+		OutSnappedAngleDelta = Rotation.GetComponentForAxis(Axis);
 
 		return ESceneSnapQueryTargetResult::Snapped;
 	}
@@ -66,21 +71,29 @@ namespace UE::Editor::Gizmos
 	ESceneSnapQueryTargetResult FGizmoPolicySnapper::SnapScale(const FVector& InScale, FVector& OutSnappedScale, const EAxisList::Type InAxisList) const
 	{
 		OutSnappedScale = InScale;
+
 		const FVector GridSize = FVector(GEditor->GetScaleGridSize());
 		SnappingPolicy->SnapScale(OutSnappedScale, GridSize);
 
 		return ESceneSnapQueryTargetResult::Snapped;
 	}
 
-	ESceneSnapQueryTargetResult FGizmoPolicySnapper::SnapScaleAxis(const double InAxisDelta, double& OutSnappedAxisDelta, const EAxis::Type InAxis) const
+	ESceneSnapQueryTargetResult FGizmoPolicySnapper::SnapScaleAxis(const double InAxisDelta, double& OutSnappedAxisDelta, const EAxisList::Type InAxis) const
 	{
+		if (InAxis == EAxisList::Screen)
+		{
+			return ESceneSnapQueryTargetResult::Unsupported;
+		}
+
+		const EAxis::Type Axis = EAxis::FromAxisList(InAxis); 
+		
 		FVector SnappedScale;
-		SnappedScale.SetComponentForAxis(InAxis, InAxisDelta);
+		SnappedScale.SetComponentForAxis(Axis, InAxisDelta);
 
 		const FVector GridSize = FVector(GEditor->GetScaleGridSize());
 		SnappingPolicy->SnapScale(SnappedScale, GridSize);
 
-		OutSnappedAxisDelta = SnappedScale.GetComponentForAxis(InAxis);
+		OutSnappedAxisDelta = SnappedScale.GetComponentForAxis(Axis);
 
 		return ESceneSnapQueryTargetResult::Snapped;
 	}

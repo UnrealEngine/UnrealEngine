@@ -51,9 +51,6 @@ namespace UE::Editor::Gizmos
 		if (const FToolContextSnappingConfiguration SnappingConfig = QueriesAPI->GetCurrentSnappingSettings();
 			SnappingConfig.bEnablePositionGridSnapping)
 		{
-			FSceneSnapQueryResult SnapResult;
-			SnapResult.TargetType = ESceneSnapQueryTargetType::Grid;
-
 			FGizmoGridSnapperRequest GridRequest;
 			GridRequest.PositionGridSize = SnappingConfig.PositionGridDimensions;
 
@@ -63,18 +60,23 @@ namespace UE::Editor::Gizmos
 		return ESceneSnapQueryTargetResult::Disabled;
 	}
 
-	ESceneSnapQueryTargetResult FGizmoGridSnapper::SnapPositionAxis(const FGizmoGridSnapperRequest& InTargetRequest, const double InAxisValue, double& OutSnappedAxisValue, const EAxis::Type InAxis) const
+	ESceneSnapQueryTargetResult FGizmoGridSnapper::SnapPositionAxis(const FGizmoGridSnapperRequest& InTargetRequest, const double InAxisValue, double& OutSnappedAxisValue, const EAxisList::Type InAxis) const
 	{
 		OutSnappedAxisValue = InAxisValue;
 
+		if (!ensure(InAxis != EAxisList::Screen))
+		{
+			return ESceneSnapQueryTargetResult::Unsupported;
+		}
+
 		const FVector GridSize = InTargetRequest.PositionGridSize;
 
-		OutSnappedAxisValue = ::GizmoMath::SnapToIncrement(InAxisValue, GridSize.GetComponentForAxis(InAxis));
+		OutSnappedAxisValue = ::GizmoMath::SnapToIncrement(InAxisValue, GridSize.GetComponentForAxis(EAxis::FromAxisList(InAxis)));
 
 		return ESceneSnapQueryTargetResult::Snapped;
 	}
 
-	ESceneSnapQueryTargetResult FGizmoGridSnapper::SnapPositionAxis(const double InAxisValue, double& OutSnappedAxisValue, const EAxis::Type InAxis) const
+	ESceneSnapQueryTargetResult FGizmoGridSnapper::SnapPositionAxis(const double InAxisValue, double& OutSnappedAxisValue, const EAxisList::Type InAxis) const
 	{
 		OutSnappedAxisValue = InAxisValue;
 
@@ -86,9 +88,6 @@ namespace UE::Editor::Gizmos
 		if (const FToolContextSnappingConfiguration SnappingConfig = QueriesAPI->GetCurrentSnappingSettings();
 			SnappingConfig.bEnablePositionGridSnapping)
 		{
-			FSceneSnapQueryResult SnapResult;
-			SnapResult.TargetType = ESceneSnapQueryTargetType::Grid;
-
 			FGizmoGridSnapperRequest GridRequest;
 			GridRequest.PositionGridSize = SnappingConfig.PositionGridDimensions;
 
@@ -139,9 +138,6 @@ namespace UE::Editor::Gizmos
 		if (const FToolContextSnappingConfiguration SnappingConfig = QueriesAPI->GetCurrentSnappingSettings();
 			SnappingConfig.bEnableRotationGridSnapping)
 		{
-			FSceneSnapQueryResult SnapResult;
-			SnapResult.TargetType = ESceneSnapQueryTargetType::Grid;
-
 			FGizmoGridSnapperRequest GridRequest;
 			GridRequest.RotationGridSize = SnappingConfig.RotationGridAngles;
 
@@ -151,13 +147,14 @@ namespace UE::Editor::Gizmos
 		return ESceneSnapQueryTargetResult::Disabled;
 	}
 
-	ESceneSnapQueryTargetResult FGizmoGridSnapper::SnapRotationAxisAngle(const FGizmoGridSnapperRequest& InTargetRequest, const double& InAngle, double& OutSnappedAngle, const EAxis::Type InAxis) const
+	ESceneSnapQueryTargetResult FGizmoGridSnapper::SnapRotationAxisAngle(const FGizmoGridSnapperRequest& InTargetRequest, const double& InAngle, double& OutSnappedAngle, const EAxisList::Type InAxis) const
 	{
 		OutSnappedAngle = InAngle;
 
 		const FRotator GridSize = InTargetRequest.RotationGridSize;
 
-		const double SnapDelta = GridSize.GetComponentForAxis(InAxis);
+		// If we're in screen space, just use the first component (pitch)
+		const double SnapDelta = InAxis == EAxisList::Screen ? GridSize.Pitch : GridSize.GetComponentForAxis(EAxis::FromAxisList(InAxis));
 
 		OutSnappedAngle = FMath::RadiansToDegrees(InAngle);
 		OutSnappedAngle = ::GizmoMath::SnapToIncrement(OutSnappedAngle, SnapDelta);
@@ -166,7 +163,7 @@ namespace UE::Editor::Gizmos
 		return ESceneSnapQueryTargetResult::Snapped;
 	}
 
-	ESceneSnapQueryTargetResult FGizmoGridSnapper::SnapRotationAxisAngle(const double& InAngle, double& OutSnappedAngle, const EAxis::Type InAxis) const
+	ESceneSnapQueryTargetResult FGizmoGridSnapper::SnapRotationAxisAngle(const double& InAngle, double& OutSnappedAngle, const EAxisList::Type InAxis) const
 	{
 		OutSnappedAngle = InAngle;
 		
@@ -214,6 +211,8 @@ namespace UE::Editor::Gizmos
 
 	ESceneSnapQueryTargetResult FGizmoGridSnapper::SnapScale(const FVector& InScale, FVector& OutSnappedScale, const EAxisList::Type InAxisList) const
 	{
+		OutSnappedScale = InScale;
+
 		if (!QueriesAPI)
 		{
 			return ESceneSnapQueryTargetResult::Unsupported;
@@ -234,18 +233,23 @@ namespace UE::Editor::Gizmos
 		return ESceneSnapQueryTargetResult::Disabled;
 	}
 
-	ESceneSnapQueryTargetResult FGizmoGridSnapper::SnapScaleAxis(const FGizmoGridSnapperRequest& InTargetRequest, const double InAxisValue, double& OutSnappedAxisValue, const EAxis::Type InAxis) const
+	ESceneSnapQueryTargetResult FGizmoGridSnapper::SnapScaleAxis(const FGizmoGridSnapperRequest& InTargetRequest, const double InAxisValue, double& OutSnappedAxisValue, const EAxisList::Type InAxis) const
 	{
 		OutSnappedAxisValue = InAxisValue;
 
+		if (!ensure(InAxis != EAxisList::Screen))
+		{
+			return ESceneSnapQueryTargetResult::Unsupported;
+		}
+
 		const FVector GridSize = InTargetRequest.ScaleGridSize;
 
-		OutSnappedAxisValue = ::GizmoMath::SnapToIncrement(InAxisValue, GridSize.GetComponentForAxis(InAxis));
+		OutSnappedAxisValue = ::GizmoMath::SnapToIncrement(InAxisValue, GridSize.GetComponentForAxis(EAxis::FromAxisList(InAxis)));
 
 		return ESceneSnapQueryTargetResult::Snapped;
 	}
 
-	ESceneSnapQueryTargetResult FGizmoGridSnapper::SnapScaleAxis(const double InAxisValue, double& OutSnappedAxisValue, const EAxis::Type InAxis) const
+	ESceneSnapQueryTargetResult FGizmoGridSnapper::SnapScaleAxis(const double InAxisValue, double& OutSnappedAxisValue, const EAxisList::Type InAxis) const
 	{
 		OutSnappedAxisValue = InAxisValue;
 

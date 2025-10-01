@@ -90,6 +90,54 @@ void FSceneHitQueryResult::InitializeHitResult(const FSceneHitQueryRequest& From
 	// initialize .Time? Need start/end for that...
 }
 
+ESceneSnapQueryTargetResult FSceneSnapQueryTargetHandler::SnapPosition(
+	const FSceneSnapQueryRequest& InRequest,
+	TArray<FSceneSnapQueryResult>& OutResults) const
+{
+	FSceneSnapQueryResult SnapResult;
+	SnapResult.TargetType = GetTargetTypes();
+
+	const ESceneSnapQueryTargetResult TargetResult = SnapPosition(InRequest.Position, SnapResult.Position, InRequest.AxisList);
+	if (TargetResult == ESceneSnapQueryTargetResult::Snapped)
+	{
+		OutResults.Emplace(SnapResult);
+	}
+
+	return TargetResult;
+}
+
+ESceneSnapQueryTargetResult FSceneSnapQueryTargetHandler::SnapRotation(
+	const FSceneSnapQueryRequest& InRequest,
+	TArray<FSceneSnapQueryResult>& OutResults) const
+{
+	FSceneSnapQueryResult SnapResult;
+	SnapResult.TargetType = GetTargetTypes();
+
+	const ESceneSnapQueryTargetResult TargetResult = SnapRotation(InRequest.DeltaRotation, SnapResult.DeltaRotation, InRequest.AxisList);
+	if (TargetResult == ESceneSnapQueryTargetResult::Snapped)
+	{
+		OutResults.Emplace(SnapResult);
+	}
+
+	return TargetResult;
+}
+
+ESceneSnapQueryTargetResult FSceneSnapQueryTargetHandler::SnapScale(
+	const FSceneSnapQueryRequest& InRequest,
+	TArray<FSceneSnapQueryResult>& OutResults) const
+{
+	FSceneSnapQueryResult SnapResult;
+    SnapResult.TargetType = GetTargetTypes();
+
+    const ESceneSnapQueryTargetResult TargetResult = SnapScale(InRequest.Scale, SnapResult.Scale, InRequest.AxisList);
+	if (TargetResult == ESceneSnapQueryTargetResult::Snapped)
+	{
+		OutResults.Emplace(SnapResult);
+	}
+
+    return TargetResult;
+}
+
 EToolContextCoordinateSystem FSceneSnapQueryRequest::GetResultCoordinateSpace() const
 {
 	return ResultCoordinateSpace.Get(RequestCoordinateSpace);
