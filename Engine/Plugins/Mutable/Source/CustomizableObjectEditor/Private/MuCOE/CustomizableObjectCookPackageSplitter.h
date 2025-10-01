@@ -15,7 +15,7 @@ public:
 	static FString GetSplitterDebugName() { return TEXT("FCustomizableObjectCookPackageSplitter"); }
 	static bool RequiresCachedCookedPlatformDataBeforeSplit() { return true; }
 
-	virtual TArray<ICookPackageSplitter::FGeneratedPackage> GetGenerateList(
+	virtual ICookPackageSplitter::FGenerationManifest ReportGenerationManifest(
 		const UPackage* OwnerPackage,
 		const UObject* OwnerObject) override;
 	

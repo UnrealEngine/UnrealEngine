@@ -130,7 +130,7 @@ const TCHAR* LexToString(UE::Cook::ESaveSubState State)
 	case ESaveSubState::FirstCookedPlatformData_CallingBegin: return TEXT("FirstCookedPlatformData_CallingBegin");
 	case ESaveSubState::FirstCookedPlatformData_CheckForGenerator: return TEXT("FirstCookedPlatformData_CheckForGenerator");
 	case ESaveSubState::FirstCookedPlatformData_CheckForGeneratorAfterWaitingForIsLoaded: return TEXT("FirstCookedPlatformData_CheckForGeneratorAfterWaitingForIsLoaded");
-	case ESaveSubState::Generation_TryGenerateList: return TEXT("Generation_TryGenerateList");
+	case ESaveSubState::Generation_TryReportGenerationManifest: return TEXT("Generation_TryReportGenerationManifest");
 	case ESaveSubState::Generation_QueueGeneratedPackages: return TEXT("Generation_QueueGeneratedPackages");
 	case ESaveSubState::CheckForIsGenerated: return TEXT("CheckForIsGenerated");
 	case ESaveSubState::Generation_PreMoveCookedPlatformData_WaitingForIsLoaded: return TEXT("Generation_PreMoveCookedPlatformData_WaitingForIsLoaded");

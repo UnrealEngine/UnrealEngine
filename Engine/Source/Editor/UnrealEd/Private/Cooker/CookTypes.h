@@ -237,7 +237,7 @@ namespace UE::Cook
 		FirstCookedPlatformData_CallingBegin,
 		FirstCookedPlatformData_CheckForGenerator,
 		FirstCookedPlatformData_CheckForGeneratorAfterWaitingForIsLoaded,
-		Generation_TryGenerateList,
+		Generation_TryReportGenerationManifest,
 		Generation_QueueGeneratedPackages,
 
 		CheckForIsGenerated,

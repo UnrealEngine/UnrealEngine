@@ -168,7 +168,7 @@ bool FCustomizableObjectCookPackageSplitter::ShouldSplit(UObject* SplitData)
 	return false;
 }
 
-TArray<ICookPackageSplitter::FGeneratedPackage> FCustomizableObjectCookPackageSplitter::GetGenerateList(
+ICookPackageSplitter::FGenerationManifest FCustomizableObjectCookPackageSplitter::ReportGenerationManifest(
 	const UPackage* OwnerPackage,
 	const UObject* OwnerObject)
 {
@@ -181,18 +181,18 @@ TArray<ICookPackageSplitter::FGeneratedPackage> FCustomizableObjectCookPackageSp
 	const UModelResources* ModelResources = FindModelResources(*Object);
 	check(ModelResources);
 
-	TArray<ICookPackageSplitter::FGeneratedPackage> Result;
+	ICookPackageSplitter::FGenerationManifest Result;
 
 	// Generate a new package for each streamed Resource Data
 	for (const FCustomizableObjectStreamedResourceData& StreamedData : ModelResources->StreamedResourceData)
 	{
-		GenerateNewPackage(StreamedData, OwnerPackage, OwnerObject, Result);
+		GenerateNewPackage(StreamedData, OwnerPackage, OwnerObject, Result.GeneratedPackages);
 	}
 
 	// Generate a new package for each streamed Extension Data
 	for (const FCustomizableObjectStreamedResourceData& StreamedData : ModelResources->StreamedExtensionData)
 	{
-		GenerateNewPackage(StreamedData, OwnerPackage, OwnerObject, Result);
+		GenerateNewPackage(StreamedData, OwnerPackage, OwnerObject, Result.GeneratedPackages);
 	}
 
 	return Result;

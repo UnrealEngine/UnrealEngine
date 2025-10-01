@@ -327,7 +327,8 @@ void FGenerationHelper::Uninitialize()
 	// Keep DoesGeneratedRequireGeneratorValue; it is allowed in the uninitialized state
 	// Keep bUseInternalReferenceToAvoidGarbageCollect; it is allowed in the uninitialized state
 	// Keep bRequiresGeneratorPackageDestructBeforeResplit; it is allowed in the uninitialized state
-	bGeneratedList = false;
+	bReportedManifest = false;
+	bSaveGenerator = true;
 	bCurrentGCHasKeptGeneratorPackage = false;
 	bCurrentGCHasKeptGeneratorKeepPackages = false;
 	// Keep bKeepForAllSavedOrGC ; it is allowed in the uninitialized state
@@ -946,9 +947,9 @@ UPackage* FGenerationHelper::FindOrLoadOwnerPackage(UCookOnTheFlyServer& COTFS)
 	return Result;
 }
 
-bool FGenerationHelper::TryGenerateList()
+bool FGenerationHelper::TryReportGenerationManifest()
 {
-	if (bGeneratedList)
+	if (bReportedManifest)
 	{
 		return true;
 	}
@@ -957,7 +958,8 @@ bool FGenerationHelper::TryGenerateList()
 	if (!IsValid())
 	{
 		// Unexpected, caller should not call in this case
-		UE_LOG(LogCook, Error, TEXT("TryGenerateList failed for package %s: Called on an invalid FGenerationHelper."),
+		UE_LOG(LogCook, Error,
+			TEXT("TryReportGenerationManifest failed for package %s: Called on an invalid FGenerationHelper."),
 			*OwnerPackageName.ToString());
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 		return false;
@@ -969,7 +971,8 @@ bool FGenerationHelper::TryGenerateList()
 	if (!OwnerObject)
 	{
 		// Unexpected, we found it earlier when we marked valid.
-		UE_LOG(LogCook, Error, TEXT("TryGenerateList failed for package %s: Valid GenerationHelper but could not find OwnerObject."),
+		UE_LOG(LogCook, Error,
+			TEXT("TryReportGenerationManifest failed for package %s: Valid GenerationHelper but could not find OwnerObject."),
 			*OwnerPackageName.ToString());
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 		return false;
@@ -977,7 +980,7 @@ bool FGenerationHelper::TryGenerateList()
 
 	UPackage* LocalOwnerPackage = OwnerObject->GetPackage();
 
-	TArray<ICookPackageSplitter::FGeneratedPackage> GeneratorDatas;
+	ICookPackageSplitter::FGenerationManifest Manifest;
 	{
 		UCookOnTheFlyServer::FScopedActivePackage ScopedActivePackage(COTFS, OwnerPackageName,
 #if UE_WITH_OBJECT_HANDLE_TRACKING
@@ -985,9 +988,26 @@ bool FGenerationHelper::TryGenerateList()
 #else
 			FName()
 #endif
-			);
-		GeneratorDatas = GetCookPackageSplitterInstance()->GetGenerateList(LocalOwnerPackage, OwnerObject);
+		);
+		Manifest = GetCookPackageSplitterInstance()->ReportGenerationManifest(LocalOwnerPackage, OwnerObject);
+		if (Manifest.GeneratedPackages.IsEmpty())
+		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+			TArray<ICookPackageSplitter::FGeneratedPackage> GeneratorDatas;
+			GeneratorDatas = GetCookPackageSplitterInstance()->GetGenerateList(LocalOwnerPackage, OwnerObject);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+			if (!GeneratorDatas.IsEmpty())
+			{
+				// Deprecated in UE 5.7
+				UE_LOG(LogCook, Warning,
+					TEXT("%s is overriding deprecated ICookPackageSplitter::GetGenerateList. Implement ReportGenerationManifest instead. - Please update your code to the new API before upgrading to the next release, otherwise your project will no longer compile."),
+					*GetRegisteredSplitterType()->GetSplitterDebugName());
+				Manifest.GeneratedPackages = MoveTemp(GeneratorDatas);
+			}
+		}
 	}
+
+	bSaveGenerator = Manifest.bCookSaveGeneratorPackage;
 
 	TMap<FPackageData*, int32> AlreadyExistingInfoPackageToIndex;
 	int32 NumAlreadyExisting = PackagesToGenerate.Num();
@@ -995,13 +1015,13 @@ bool FGenerationHelper::TryGenerateList()
 	{
 		AlreadyExistingInfoPackageToIndex.Add(PackagesToGenerate[ExistingIndex].PackageData, ExistingIndex);
 	}
-	PackagesToGenerate.Reserve(GeneratorDatas.Num());
+	PackagesToGenerate.Reserve(Manifest.GeneratedPackages.Num());
 
 	for (TPair<const ITargetPlatform*, FPlatformData>& PlatformPair : PlatformDatas)
 	{
 		PlatformPair.Value.NumSaved = 0;
 	}
-	for (ICookPackageSplitter::FGeneratedPackage& SplitterData : GeneratorDatas)
+	for (ICookPackageSplitter::FGeneratedPackage& SplitterData : Manifest.GeneratedPackages)
 	{
 		if (!SplitterData.GetCreateAsMap().IsSet())
 		{
@@ -1112,8 +1132,9 @@ bool FGenerationHelper::TryGenerateList()
 		for (TPair<FPackageData*, int32>& Pair : AlreadyExistingInfoPackageToIndex)
 		{
 			UnusedExistingIndexes.Add(Pair.Value);
-			UE_LOG(LogCook, Warning, TEXT("Unexpected generated package (local TryGenerateList). A remote cookworker reported generated package %s for generator %s,")
-				TEXT(" but when TryGenerateList was called on the CookDirector, this package was not listed.")
+			UE_LOG(LogCook, Warning,
+				TEXT("Unexpected generated package (local TryReportGenerationManifest). A remote cookworker reported generated package %s for generator %s,")
+				TEXT(" but when TryReportGenerationManifest was called on the CookDirector, this package was not listed.")
 				TEXT(" This is unexpected and causes minor performance problems in the cook."),
 				*Pair.Key->GetPackageName().ToString(), *OwnerPackageData.GetPackageName().ToString());
 		}
@@ -1124,13 +1145,13 @@ bool FGenerationHelper::TryGenerateList()
 		}
 	}
 	UE_LOG(LogCookGenerationHelper, Verbose,
-		TEXT("%s: TryGenerateList: %d packages to generate, %d previously recorded, %d/%d already saved."),
+		TEXT("%s: TryReportGenerationManifest: %d packages to generate, %d previously recorded, %d/%d already saved."),
 		*WriteToString<256>(GetOwner().GetPackageName()), PackagesToGenerate.Num(),
 		NumAlreadyExisting, MinNumSaved, PackagesToGenerate.Num() + 1);
 
 	OnNumSavedUpdated();
 
-	bGeneratedList = true;
+	bReportedManifest = true;
 	return true;
 }
 
@@ -1144,15 +1165,16 @@ bool FGenerationHelper::TryCallPopulateGeneratorPackage(
 	FPackageData& OwnerPackageData = GetOwner();
 	FName OwnerPackageName = OwnerPackageData.GetPackageName();
 	UCookOnTheFlyServer& COTFS = OwnerPackageData.GetPackageDatas().GetCookOnTheFlyServer();
-	if (!bGeneratedList)
+	if (!bReportedManifest)
 	{
 		// Unexpected, caller should not call in this case
-		UE_LOG(LogCook, Error, TEXT("TryCallPopulateGeneratorPackage called for package %s without a previous successful call to TryGenerateList."),
+		UE_LOG(LogCook, Error,
+			TEXT("TryCallPopulateGeneratorPackage called for package %s without a previous successful call to TryReportGenerationManifest."),
 			*OwnerPackageName.ToString());
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 		return false;
 	}
-	check(IsValid()); // Could not have set bGeneratedList=true without being valid. 
+	check(IsValid()); // Could not have set bReportedManifest=true without being valid. 
 	UObject* LocalSplitDataObject = this->FindOrLoadSplitDataObject();
 	if (!LocalSplitDataObject)
 	{
@@ -1227,15 +1249,16 @@ bool FGenerationHelper::TryCallPopulateGeneratedPackage(UE::Cook::FCookGeneratio
 	FName OwnerPackageName = OwnerPackageData.GetPackageName();
 	UCookOnTheFlyServer& COTFS = OwnerPackageData.GetPackageDatas().GetCookOnTheFlyServer();
 
-	if (!bGeneratedList)
+	if (!bReportedManifest)
 	{
 		// Unexpected, caller should not call in this case
-		UE_LOG(LogCook, Error, TEXT("TryCallPopulateGeneratedPackage called for package %s without a previous successful call to TryGenerateList."),
+		UE_LOG(LogCook, Error,
+			TEXT("TryCallPopulateGeneratedPackage called for package %s without a previous successful call to TryReportGenerationManifest."),
 			*Info.GetPackageName());
 		FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 		return false;
 	}
-	check(IsValid()); // Could not have set bGeneratedList=true without being valid. 
+	check(IsValid()); // Could not have set bReportedManifest=true without being valid. 
 	UObject* LocalSplitDataObject = this->FindOrLoadSplitDataObject();
 	if (!LocalSplitDataObject)
 	{
@@ -1410,7 +1433,7 @@ void FGenerationHelper::NotifyStartQueueGeneratedPackages(UCookOnTheFlyServer& C
 	// Note this function can be called on an uninitialized Generator; the generator is only needed
 	// on the director so it can serve as the passer of messages. We have to keep ourselves referenced after
 	// this call, until after we send EGeneratorEvent::QueuedGeneratedPackagesFencePassed, so that we don't destruct
-	// and lose the information from SavedOnWorker or TryGenerateList.
+	// and lose the information from SavedOnWorker or TryReportGenerationManifest.
 	if (!COTFS.CookWorkerClient)
 	{
 		GetOwnerInfo().SavedOnWorker = SourceWorkerId;
@@ -2018,7 +2041,7 @@ void FGenerationHelper::FetchExternalActorDependencies()
 	// The Generator package declares all its ExternalActor dependencies in its AssetRegistry dependencies
 	// The Generator's generated packages can also include ExternalActors from other maps due to level instancing,
 	// these are included in the dependencies reported by the Generator for each GeneratedPackage in the data
-	// returned from GetGenerateList. These sets will overlap; take the union.
+	// returned from ReportGenerationManifest. These sets will overlap; take the union.
 	ExternalActorDependencies.Reset();
 	IAssetRegistry::GetChecked().GetDependencies(GetOwner().GetPackageName(), ExternalActorDependencies,
 		UE::AssetRegistry::EDependencyCategory::Package);
@@ -2252,12 +2275,13 @@ void FGenerationHelper::PostGarbageCollectGCLifetimeData(FCookGCDiagnosticContex
 void FGenerationHelper::TrackGeneratedPackageListedRemotely(UCookOnTheFlyServer& COTFS, FPackageData& PackageData,
 	const FIoHash& CurrentPackageHash)
 {
-	if (bGeneratedList)
+	if (bReportedManifest)
 	{
 		if (!FindInfo(PackageData))
 		{
-			UE_LOG(LogCook, Warning, TEXT("Unexpected generated package (discovery replication). A remote cookworker reported generated package %s for generator %s,")
-				TEXT(" but when TryGenerateList was called on the CookDirector, this package was not listed.")
+			UE_LOG(LogCook, Warning,
+				TEXT("Unexpected generated package (discovery replication). A remote cookworker reported generated package %s for generator %s,")
+				TEXT(" but when TryReportGenerationManifest was called on the CookDirector, this package was not listed.")
 				TEXT(" This is unexpected and causes minor performance problems in the cook."),
 				*PackageData.GetPackageName().ToString(), *GetOwner().GetPackageName().ToString());
 		}
