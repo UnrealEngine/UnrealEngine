@@ -23,12 +23,15 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = Node, meta = (HideAlphaChannel))
 	FLinearColor FoliageMeshDataPinColor = FColor(0, 255, 0);
 
-	UPROPERTY(EditAnywhere, config, Category = Debug)
+	UPROPERTY(EditAnywhere, config, Category = "Viewport")
 	bool bShowMannequin = false;
 
-	UPROPERTY(EditAnywhere, config, Category = Debug)
+	UPROPERTY(EditAnywhere, config, Category = "Viewport")
 	float MannequinOffset = 0.0f;
 
-	UPROPERTY(EditAnywhere, config, Category = Debug)
+	UPROPERTY(EditAnywhere, config, Category = "Viewport")
 	bool bShowScaleVisualization = false;
+
+	UPROPERTY(EditAnywhere, config, Category = "Viewport")
+	bool bAutoFocusViewport = true;
 };

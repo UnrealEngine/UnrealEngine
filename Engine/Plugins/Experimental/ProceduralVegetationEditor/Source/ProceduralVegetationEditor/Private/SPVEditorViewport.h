@@ -65,6 +65,9 @@ private:
 	bool IsShowScaleVisChecked() const;
 	void SetScaleVisState(bool InEnable);
 
+	void ToggleAutofocusViewport();
+	bool IsAutoFocusViewportChecked() const;
+
 	float GetMannequinOffset() const;
 	void SetMannequinOffset(float NewValue, bool bSaveConfig = false) const;
 
