@@ -72,7 +72,8 @@ bool FWorldCookPackageSplitter::RequiresGeneratorPackageDestructBeforeResplit()
 	return true;
 }
 
-TArray<ICookPackageSplitter::FGeneratedPackage> FWorldCookPackageSplitter::GetGenerateList(const UPackage* OwnerPackage, const UObject* OwnerObject)
+ICookPackageSplitter::FGenerationManifest FWorldCookPackageSplitter::ReportGenerationManifest(
+	const UPackage* OwnerPackage, const UObject* OwnerObject)
 {
 	TNotNull<const UWorld*> OwnerWorld = CastChecked<const UWorld>(OwnerObject);
 
@@ -92,13 +93,13 @@ TArray<ICookPackageSplitter::FGeneratedPackage> FWorldCookPackageSplitter::GetGe
 		});
 	check(CookPackageSubSplitters.Num());
 
-	TArray<ICookPackageSplitter::FGeneratedPackage> PackagesToGenerate;
+	ICookPackageSplitter::FGenerationManifest Manifest;
 	ForEachCookPackageSubSplitters(
-		[this, &PackagesToGenerate, OwnerPackage, OwnerWorld](FWorldCookPackageSplitter::ISubSplitter* WorldCookPackageSplitter)
+		[this, &Manifest, OwnerPackage, OwnerWorld](FWorldCookPackageSplitter::ISubSplitter* WorldCookPackageSplitter)
 		{
 			const TArray<ICookPackageSplitter::FGeneratedPackage> GenerateList = WorldCookPackageSplitter->GetGenerateList(OwnerPackage);
 			
-			PackagesToGenerate.Reserve(PackagesToGenerate.Num() + GenerateList.Num());
+			Manifest.GeneratedPackages.Reserve(Manifest.GeneratedPackages.Num() + GenerateList.Num());
 			for (const ICookPackageSplitter::FGeneratedPackage& GeneratePackage : GenerateList)
 			{
 				ICookPackageSplitter::FGeneratedPackage LocalGeneratePackage(GeneratePackage);
@@ -108,7 +109,7 @@ TArray<ICookPackageSplitter::FGeneratedPackage> FWorldCookPackageSplitter::GetGe
 					LocalGeneratePackage.GeneratedRootPath = OwnerPackage->GetName();
 				}
 
-				PackagesToGenerate.Add(LocalGeneratePackage);
+				Manifest.GeneratedPackages.Add(LocalGeneratePackage);
 
 				const TPair<FName, FName> FullPackageName = { *LocalGeneratePackage.GeneratedRootPath, *LocalGeneratePackage.RelativePath };
 				check(!SplittersGenerateListMap.Contains(FullPackageName));
@@ -118,7 +119,7 @@ TArray<ICookPackageSplitter::FGeneratedPackage> FWorldCookPackageSplitter::GetGe
 
 	FWorldDelegates::OnWorldCleanup.AddRaw(this, &FWorldCookPackageSplitter::OnWorldCleanup);
 
-	return PackagesToGenerate;
+	return Manifest;
 }
 
 bool FWorldCookPackageSplitter::PopulateGeneratedPackage(FPopulateContext& PopulateContext)

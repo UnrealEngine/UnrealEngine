@@ -3185,7 +3185,7 @@ void UCookOnTheFlyServer::LoadPackageInQueue(UE::Cook::FPackageData& PackageData
 			RejectPackageToLoad(PackageData, TEXT("is an orphaned generated package"), ESuppressCookReason::OrphanedGenerated);
 			return;
 		}
-		if (!GenerationHelper->TryGenerateList())
+		if (!GenerationHelper->TryReportGenerationManifest())
 		{
 			RejectPackageToLoad(PackageData, TEXT("is an orphaned generated package"), ESuppressCookReason::OrphanedGenerated);
 			return;
@@ -4059,7 +4059,7 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::TryPopulateGeneratedPackage(UE::Cook:
 	bool bPackageIsMap = GeneratedPackage->ContainsMap();
 	if (bPackageIsMap != GeneratedInfo.IsCreateAsMap())
 	{
-		UE_LOG(LogCook, Error, TEXT("PackageSplitter specified generated package is %s in GetGenerateList results, but then in PreSaveGeneratedPackage created it as %s. Splitter=%s, Generated=%s."),
+		UE_LOG(LogCook, Error, TEXT("PackageSplitter specified generated package is %s in ReportGenerationManifest, but then in PreSaveGeneratedPackage created it as %s. Splitter=%s, Generated=%s."),
 			(GeneratedInfo.IsCreateAsMap() ? TEXT("map") : TEXT("uasset")), (bPackageIsMap ? TEXT("map") : TEXT("uasset")),
 			*GenerationHelper.GetSplitDataObjectName().ToString(), *GeneratedPackageName);
 		return EPollStatus::Error;
@@ -4220,13 +4220,13 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::PrepareSaveInternal(UE::Cook::FPackag
 
 		if (GenerationHelper)
 		{
-			if (PackageData.GetSaveSubState() <= ESaveSubState::Generation_TryGenerateList)
+			if (PackageData.GetSaveSubState() <= ESaveSubState::Generation_TryReportGenerationManifest)
 			{
 				// Keep it referenced even if we are only precaching, so we do not recreate it
 				GenerationHelper->SetKeepForGeneratorSaveAllPlatforms();
 				if (bPrecaching)
 				{
-					// Do not proceed to GetGenerateList when precaching; do that only when we're ready to save the package
+					// Do not proceed to ReportGenerationManifest when precaching; do that only when we're ready to save the package
 					return EPollStatus::Incomplete;
 				}
 				else
@@ -4253,12 +4253,12 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::PrepareSaveInternal(UE::Cook::FPackag
 						return EPollStatus::Incomplete;
 					}
 
-					if (!GenerationHelper->TryGenerateList())
+					if (!GenerationHelper->TryReportGenerationManifest())
 					{
 						return EPollStatus::Error;
 					}
 					GenerationHelper->StartOwnerSave();
-					PackageData.SetSaveSubStateComplete(ESaveSubState::Generation_TryGenerateList);
+					PackageData.SetSaveSubStateComplete(ESaveSubState::Generation_TryReportGenerationManifest);
 				}
 			}
 

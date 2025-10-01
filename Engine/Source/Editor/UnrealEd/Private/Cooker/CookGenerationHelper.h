@@ -249,7 +249,9 @@ public:
 	 */
 	bool IsValid();
 
-	/** Accessor for the packages to generate, will be empty if invalid or if TryGenerateList was not yet called. */
+	/** True if ReportGenerationManifest requested that the generator package should be cooksaved as well. */
+	bool IsSaveGenerator() const;
+	/** Accessor for the packages to generate, empty if invalid or TryReportGenerationManifest was not yet called. */
 	TArrayView<FCookGenerationInfo> GetPackagesToGenerate();
 	/** Return the GenerationInfo used to save the generator package's UPackage. Does not call Initialize. */
 	FCookGenerationInfo& GetOwnerInfo();
@@ -299,8 +301,11 @@ public:
 	 */
 	TArray<FName> ReleaseExternalActorDependencies();
 
-	/** Call the Splitter's GetGenerateList and create the PackageDatas. Logs errors and returns false on failure. */
-	bool TryGenerateList();
+	/**
+	 * Call the Splitter's ReportGenerationManifest and create the PackageDatas. Logs errors and returns false
+	 * on failure.
+	 */
+	bool TryReportGenerationManifest();
 	/**
 	 * Call the Splitter's PopulateGeneratorPackage if not yet called. Assumes GenerateList has been called. Logs
 	 * errors and returns false on failure.
@@ -450,7 +455,7 @@ public:
 	int32& GetMPCookNextAssignmentIndex();
 
 	/**
-	 * Called for each of the generated packages that were discovered when TryGenerateList was called on a
+	 * Called for each of the generated packages that were discovered when TryReportGenerationManifest was called on a
 	 * remote CookWorker. Does not call Initialize.
 	 */
 	void TrackGeneratedPackageListedRemotely(UCookOnTheFlyServer& COTFS, FPackageData& PackageData,
@@ -592,7 +597,8 @@ private:
 		ICookPackageSplitter::EGeneratedRequiresGenerator::None;
 	bool bUseInternalReferenceToAvoidGarbageCollect = false;
 	bool bRequiresGeneratorPackageDestructBeforeResplit = false;
-	bool bGeneratedList = false;
+	bool bReportedManifest = false;
+	bool bSaveGenerator = true;
 	bool bCurrentGCHasKeptGeneratorPackage = false;
 	bool bCurrentGCHasKeptGeneratorKeepPackages = false;
 	bool bKeepForAllSavedOrGC = false;
@@ -789,6 +795,11 @@ inline bool FGenerationHelper::IsValid()
 {
 	ConditionalInitialize();
 	return InitializeStatus == EInitializeStatus::Valid;
+}
+
+inline bool FGenerationHelper::IsSaveGenerator() const
+{
+	return bSaveGenerator;
 }
 
 inline TArrayView<UE::Cook::FCookGenerationInfo> FGenerationHelper::GetPackagesToGenerate()

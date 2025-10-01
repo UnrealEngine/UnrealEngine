@@ -41,7 +41,7 @@ public:
 	// before creating an instance of the class.
 	/**
 	 * Return whether IsCachedCookedPlatformDataLoaded needs to return true for all UObjects in the
-	 * generator package before ShouldSplit or GetGenerateList can be called. If true this slows down
+	 * generator package before ShouldSplit or ReportGenerationManifest can be called. If true this slows down
 	 * our ability to parallelize the cook of the generated packages.
 	 */
 	static bool RequiresCachedCookedPlatformDataBeforeSplit() { return false; }
@@ -97,20 +97,20 @@ public:
 	enum class EGeneratedRequiresGenerator : uint8
 	{
 		/**
-		 * GetGenerateList will be called before PopulateGeneratedPackage. PopulateGenerator and PreSaveGenerator 
-		 * might or might not be called before. OutKeepReferencedPackages from PopulateGenerator will not be kept
-		 * referenced after PostSaveGenerator. Best for performance.
+		 * ReportGenerationManifest will be called before PopulateGeneratedPackage. PopulateGenerator and
+		 * PreSaveGenerator might or might not be called before. OutKeepReferencedPackages from PopulateGenerator
+		 * will not be kept referenced after PostSaveGenerator. Best for performance.
 		 */
 		None,
 		/**
-		 * GetGenerateList and PopulateGenerator will be called before PopulateGeneratedPackage.
+		 * ReportGenerationManifest and PopulateGenerator will be called before PopulateGeneratedPackage.
 		 * OutKeepReferencedPackages from PopulateGenerator will be kept referenced until all generated and generator
 		 * packages call PostSave or until the splitter is destroyed. Performance cost: Possible extra calls to
 		 * PopulateGeneratedPackage, possible unnecessary memory increase due to OutKeepReferencedPackages.
 		 */
 		Populate,
 		/**
-		 * GetGenerateList PopulateGenerator, PreSaveGenerator, and PostSaveGenerator will be called before
+		 * ReportGenerationManifest, PopulateGenerator, PreSaveGenerator, and PostSaveGenerator will be called before
 		 * PopulateGeneratedPackage. Performance cost: Progress on generated packages will be delayed until generator
 		 * finishes saving. Possible unnecessary memory increase due to OutKeepReferencedPackages. Retraction is not
 		 * possible in MPCook for the generated packages; they must all be saved on the same CookWorker that saves the
@@ -136,7 +136,7 @@ public:
 		 return EGeneratedRequiresGenerator::None;
 	}
 
-	/** Data sent to the cooker to describe each desired generated package */
+	/** Data sent to the cooker to describe each desired generated package. */
 	struct FGeneratedPackage
 	{
 		/** Parent path for the generated package. If empty, uses the generator's package path. */
@@ -161,7 +161,11 @@ public:
 		 * Changes to this hash will cause invalidation of the package during incremental cooks.
 		 */
 		FBlake3Hash GenerationHash;
-		/* GetGenerateList must specify true if the package will be a map (.umap, contains a UWorld or ULevel), else false */
+		/*
+		 * Must be called with true or false for each GeneratedPackage reported in the GenerationManifest.
+		 * Report whether PopulateGeneratorPackage will populate the package as a map (contains a UWorld or ULevel),
+		 * and it should therefore be assigned a .umap extension, or as a non-map package, with a .uasset extension.
+		 */
 		void SetCreateAsMap(bool bInCreateAsMap) { bCreateAsMap = bInCreateAsMap; }
 		const TOptional<bool>& GetCreateAsMap() const { return bCreateAsMap; }
 
@@ -182,15 +186,35 @@ public:
 		TOptional<bool> bCreateAsMap;
 	};
 
+	/** Data sent to the cooker to describe what to generate. */
+	struct FGenerationManifest
+	{
+		/** List of generated packages. */
+		TArray<FGeneratedPackage> GeneratedPackages;
+		/** Whether the package containing the generator should also be saved and added to the cook's output. */
+		bool bCookSaveGeneratorPackage = true;
+	};
+
 	/** Return the list of packages to generate. */
-	virtual TArray<FGeneratedPackage> GetGenerateList(const UPackage* OwnerPackage, const UObject* OwnerObject) = 0;
+	UE_DEPRECATED(5.7, "Implement ReportGenerationManifest instead.")
+	virtual TArray<FGeneratedPackage> GetGenerateList(const UPackage* OwnerPackage, const UObject* OwnerObject)
+	{
+		return TArray<FGeneratedPackage>();
+	}
+
+	/** Return the list of packages to generate. */
+	virtual FGenerationManifest ReportGenerationManifest(const UPackage* OwnerPackage, const UObject* OwnerObject)
+	{
+		// This function will become pure virtual after deprecation handling is removed.
+		return FGenerationManifest();
+	}
 
 	/** Representation of generated packages prepared by the cooker. */
 	struct FGeneratedPackageForPopulate
 	{
-		/** RelativePath returned from GetGenerateList */
+		/** RelativePath reported in the GenerationManifest. */
 		FString RelativePath;
-		/** Root returned from GetGenerateList */
+		/** Root reported in the GenerationManifest. */
 		FString GeneratedRootPath;
 		/**
 		 * Non-null UPackage. Possibly an empty placeholder package, but may contain modifications
@@ -198,7 +222,10 @@ public:
 		 * can create import references to objects that will be stored in the generated package.
 		 */
 		UPackage* Package = nullptr;
-		/** *GetCreateAsMap returned from GetGenerateList. The package filename extension has already been set based on this. */
+		/**
+		 * *GetCreateAsMap reported in GenerationManifest. The package filename extension has already been set based
+		 * on this.
+		 */
 		bool bCreatedAsMap = false;
 	};
 
@@ -288,6 +315,8 @@ public:
 	 * PopulateGeneratorPackage is guaranteed to not be called again until the splitter has been destroyed and the
 	 * generator package has been garbage collected.
 	 *
+	 * This function will not be called if bCookSaveGeneratorPackage is false in the GenerationManifest.
+	 *
 	 * @return True if successfully populated, false on error (this will cause a cook error).
 	 */
 	virtual bool PopulateGeneratorPackage(FPopulateContext& PopulateContext)
@@ -296,8 +325,12 @@ public:
 	}
 
 	/**
-	 * Called before saving the parent generator package, after PopulateGeneratorPackage but before PopulateGeneratedPackage for any
-	 * generated packages. Make any required adjustments to the parent package before it is saved into the target domain.
+	 * Called before saving the parent generator package, after PopulateGeneratorPackage but before
+	 * PopulateGeneratedPackage for any generated packages. Make any required adjustments to the parent package before
+	 * it is saved into the target domain.
+	 * 
+	 * This function will not be called if bCookSaveGeneratorPackage is false in the GenerationManifest.
+	 * 
 	 * @return True if successfully presaved, false on error (this will cause a cook error).
 	 */
 	virtual bool PreSaveGeneratorPackage(FPopulateContext& PopulateContext)
@@ -308,7 +341,9 @@ public:
 	/**
 	 * Called after saving the parent generator package. Undo any required adjustments to the parent package that
 	 * were made in PreSaveGeneratorPackage, so that the package is once again ready for use in the editor or in
-	 * future GetGenerateList or PreSaveGeneratedPackage calls
+	 * future ReportGenerationManifest or PreSaveGeneratedPackage calls.
+
+	 * This function will not be called if bCookSaveGeneratorPackage is false in the GenerationManifest.
 	 */
 	virtual void PostSaveGeneratorPackage(FPopulateContext& PopulateContext)
 	{
@@ -317,7 +352,7 @@ public:
 	/**
 	 * Try to populate a generated package.
 	 *
-	 * Receive an empty UPackage generated from an element in GetGenerateList and populate it.
+	 * Receive an empty UPackage generated from a GeneratedPackage in the GenerationManifest and populate it.
 	 * Return a list of all the objects that will be moved into the Generated package during its save, so the cooker
 	 * can call BeginCacheForCookedPlatformData on them before the move
 	 * After returning, the given package will be queued for saving into the TargetDomain
@@ -364,8 +399,8 @@ public:
 
 	/**
 	 * Return the full packagename that will be used for a GeneratedPackage, based on the GeneratorPackage's name and
-	 * on the RelPath and optional GeneratedRootPath that the splitter provides in the FGeneratedPackage it returns from
-	 * GetGenerateList.
+	 * on the RelPath and optional GeneratedRootPath that the splitter provides in the FGeneratedPackage it reports in
+	 * the GenerationManifest.
 	 */
 	UNREALED_API static FString ConstructGeneratedPackageName(FName OwnerPackageName, FStringView RelPath,
 		FStringView GeneratedRootOverride = FStringView());
