@@ -264,6 +264,37 @@ static void ProcessSkeletalMeshes(
 
 				// Bake RBF transforms. This needs to happen before decimation to match the mesh vertices
 				{
+					// The RBF deformer doesn't support decimation in the interpolation data 
+					// (decimation in FHairLODSettings doesn't affect it), so we need to remove any
+					// decimation first and then restore it afterwards.
+					TArray<FHairGroupsInterpolation>& NewGroomInterpolationData = NewGroom->GetHairGroupsInterpolation();
+					const TArray<FHairGroupsInterpolation> OriginalInterpolationData = NewGroomInterpolationData;
+
+					bool bSourceGroomHasDecimation = false;
+					for (FHairGroupsInterpolation& Interpolation : NewGroomInterpolationData)
+					{
+						if (Interpolation.DecimationSettings.CurveDecimation < 1.0f
+							|| Interpolation.DecimationSettings.VertexDecimation < 1.0f)
+						{
+							Interpolation.DecimationSettings.CurveDecimation = 1.0f;
+							Interpolation.DecimationSettings.VertexDecimation = 1.0f;
+							bSourceGroomHasDecimation = true;
+						}
+					}
+
+					if (bSourceGroomHasDecimation)
+					{
+						// GetRBFDeformedGroomAsset expects the binding to be set to the source 
+						// groom, so this is set here instead of passing NewGroom directly into
+						// GetRBFDeformedGroomAsset.
+						CharacterBinding->SetGroom(NewGroom);
+
+						// NewGroom will be used as the source groom, so we need to fire a post 
+						// edit change event to rebuild the derived data without decimation.
+						FPropertyChangedEvent Event(FHairDecimationSettings::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FHairDecimationSettings, CurveDecimation)));
+						NewGroom->PostEditChangeProperty(Event);
+					}
+
 					// Mask modulation not used atm
 					FTextureSource* MaskSource = nullptr;
 					float MaskScale = 0.0f;
@@ -279,6 +310,16 @@ static void ProcessSkeletalMeshes(
 						MaskScale,
 						NewGroom,
 						TargetPlatform);
+
+					// Restore original decimation settings
+					if (bSourceGroomHasDecimation)
+					{
+						NewGroomInterpolationData = OriginalInterpolationData;
+
+						// Apply the decimation change
+						FPropertyChangedEvent Event(FHairDecimationSettings::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FHairDecimationSettings, CurveDecimation)));
+						NewGroom->PostEditChangeProperty(Event);
+					}
 				}
 
 				// Need to optimize the Groom before downsizing to have final Groom data and avoid creating textures that will not be used later on
