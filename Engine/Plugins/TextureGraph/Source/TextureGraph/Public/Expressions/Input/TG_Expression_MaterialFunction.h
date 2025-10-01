@@ -28,6 +28,12 @@ public:
 	TObjectPtr<UMaterialFunctionInterface> MaterialFunction;
 	UE_API void SetMaterialFunction(UMaterialFunctionInterface* InMaterialFunction);
 
+	// When MaterialFunction references VT, can specify the number of warmup frames.
+	// Default value is 0 meaning that the CVar <TG.VirtualTexture.NumWarmupFrames> is used instead 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NoCategory, meta = (TGType = "TG_Setting", ClampMin = 0, ClampMax = 32, PinDisplayName = "Num Warmup Frames") )
+	int32 NumWarmupFrames = 0;
+	virtual int32 GetNumVirtualTextureWarmupFrames() const override { return NumWarmupFrames; }
+
 	UE_API virtual bool CanHandleAsset(UObject* Asset) override;
 	UE_API virtual void SetAsset(UObject* Asset) override;
 

@@ -193,7 +193,7 @@ void UTG_Expression_MaterialBase::Evaluate(FTG_EvaluationContext* InContext)
 
 		for (int32 i = 0; i < AvailableMaterialAttributeIds.Num(); ++i)
 		{
-			const auto RenderMaterial = std::make_shared<RenderMaterial_BP>(AssetName, MIC);
+			const auto RenderMaterial = std::make_shared<RenderMaterial_BP>(AssetName, MIC, GetNumVirtualTextureWarmupFrames());
 			TiledBlobPtr Result = TextureHelper::GetBlack();
 			Result = CreateRenderMaterialJob(InContext, RenderMaterial, Output.GetBufferDescriptor(), AvailableMaterialAttributeIds[i]);
 			Outputs[i] = Result;
@@ -216,7 +216,7 @@ void UTG_Expression_MaterialBase::Evaluate(FTG_EvaluationContext* InContext)
 
 TiledBlobPtr UTG_Expression_MaterialBase::CreateRenderMaterialJob(FTG_EvaluationContext* InContext, const FString& InName, const FString& InMaterialPath, const BufferDescriptor& InDescriptor, EDrawMaterialAttributeTarget InDrawMaterialAttributeTarget)
 {
-	const RenderMaterial_BPPtr RenderMaterial = TextureGraphEngine::GetMaterialManager()->CreateMaterial_BP(InName, InMaterialPath);
+	const RenderMaterial_BPPtr RenderMaterial = TextureGraphEngine::GetMaterialManager()->CreateMaterial_BP(InName, InMaterialPath, GetNumVirtualTextureWarmupFrames());
 	return CreateRenderMaterialJob(InContext, RenderMaterial, InDescriptor, InDrawMaterialAttributeTarget);
 }
 
@@ -263,6 +263,7 @@ TiledBlobPtr UTG_Expression_MaterialBase::CreateRenderMaterialJob(FTG_Evaluation
 	MaterialJob->AddArg(ARG_VECTOR(PSControl, "PSControl"));
 	MaterialJob->AddArg(std::make_shared<JobArg_TileInfo>(tileInfo, "TileInfo")); /// Enable the tileinfo parameters
 	MaterialJob->AddArg(std::make_shared<JobArg_ForceTiling>()); /// Force hashing individual tiles differently
+	MaterialJob->AddArg(ARG_INT(GetNumVirtualTextureWarmupFrames(), "NumVirtualTextureWarmupFrames")); // Inject the num warmup frames as part of the caching key
 
 	BufferDescriptor Desc = InDescriptor;
 

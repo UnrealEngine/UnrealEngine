@@ -29,6 +29,11 @@ struct FMaterialInstanceStaticSwitchPermutationMap
 
 class RenderMaterial_BP : public RenderMaterial
 {
+public:
+	// When a Material contains a VirtualTexture, the default num of warmup frames run to stream the appropriate resolution
+	// This can be fine tuned by instance of RenderMaterial_BP from the constructor 
+	static UE_API int32 GetDefaultVirtualTextureNumWarmupFrames();
+
 protected:
 
 	UMaterialInterface*				Material = nullptr;			/// The base material that is used for this job 
@@ -40,13 +45,15 @@ protected:
 
 	FxMaterialPtr					FXMaterialObj;
 
+	int32 							VirtualTextureNumWarmupFrames = 0;  // Num warmup frames for this instance default to -1
+
 	UCanvas*						Canvas = nullptr;
 
 	UE_API void							DrawMaterial(UMaterialInterface* RenderMaterial, FVector2D ScreenPosition, FVector2D ScreenSize,
 									FVector2D CoordinatePosition, FVector2D CoordinateSize=FVector2D::UnitVector, float Rotation=0.f,
 									FVector2D PivotPoint=FVector2D(0.5f,0.5f)) const;
 public:
-									UE_API RenderMaterial_BP(FString Name, UMaterialInterface* InMaterial);
+									UE_API RenderMaterial_BP(FString Name, UMaterialInterface* InMaterial, int32 InNumWarmupFrames);
 
 	UE_API virtual							~RenderMaterial_BP() override;
 
@@ -85,6 +92,7 @@ public:
 	FORCEINLINE UMaterialInterface*					GetMaterial() { return Material; }
 	FORCEINLINE UMaterialInstanceConstant*			Instance() { return MaterialInstance.Get(); }
 	FORCEINLINE const UMaterialInstanceConstant*	Instance() const { return MaterialInstance.Get(); }
+	FORCEINLINE int32 GetVirtualTextureNumWarmupFrames() const { return VirtualTextureNumWarmupFrames; }
 };
 
 typedef std::shared_ptr<RenderMaterial_BP> RenderMaterial_BPPtr;

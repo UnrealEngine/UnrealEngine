@@ -68,6 +68,9 @@ public:
 
 	static UE_API FName CPPTypeNameFromMaterialParamType(EMaterialParameterType InMatType);
 
+	// 0 will fallback to CVar <TG.VirtualTexture.NumWarmupFrames> value.
+	virtual int32 GetNumVirtualTextureWarmupFrames() const { return 0; }
+
 protected:
 	// A local Material Instance Constant is recreated from the reference material assigned through SetMaterialInternal
 	// All static switches permutations are cached in this map and only created on demand

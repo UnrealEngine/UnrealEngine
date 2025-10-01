@@ -10,10 +10,10 @@ IMPLEMENT_MATERIAL_SHADER_TYPE(, FTextureGraphMaterialShaderPS, TEXT("/Plugin/Te
 
 FName FTextureGraphMaterialShaderPS::PSCONTROL_ARG = TEXT("PSControl");
 
-static int32 GVirtualTextureWarmupFrames = 8;
-static FAutoConsoleVariableRef CVarVirtualTextureWarmupFrames(
-	TEXT("TG.VirtualTexture.WarmupFrames"),
-	GVirtualTextureWarmupFrames,
+static int32 GTG_VirtualTextureNumWarmupFrames = 8;
+static FAutoConsoleVariableRef CVarTGVirtualTextureNumWarmupFrames(
+	TEXT("TG.VirtualTexture.NumWarmupFrames"),
+	GTG_VirtualTextureNumWarmupFrames,
 	TEXT("Number of warmup render frames when sampling from virtual textures."),
 	ECVF_RenderThreadSafe);
 
@@ -95,9 +95,9 @@ bool FxMaterial_DrawMaterialBase::HasVirtualTextureFeedback(FMaterial const& Ren
 	return UseVirtualTexturing(ShaderPlatform) && !RenderMaterial.GetUniformVirtualTextureExpressions().IsEmpty();
 }
 
-int32 FxMaterial_DrawMaterialBase::GetVirtualTextureWarmupFrames() const
+int32 FxMaterial_DrawMaterialBase::GetDefaultVirtualTextureWarmupFrames() const
 {
-	return FMath::Max(GVirtualTextureWarmupFrames, 1);
+	return FMath::Max(GTG_VirtualTextureNumWarmupFrames, 1);
 }
 
 void FxMaterial_DrawMaterialBase::VirtualTextureFeedbackBegin(FRDGBuilder& GraphBuilder, FIntPoint TargetSize, ERHIFeatureLevel::Type FeatureLevel) const

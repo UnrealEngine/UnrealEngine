@@ -13,7 +13,7 @@ class RenderMaterial_BP_NoTile : public RenderMaterial_BP
 {
 
 public:
-	RenderMaterial_BP_NoTile(FString InName, UMaterialInterface* InMaterial) : RenderMaterial_BP(InName, InMaterial) {}
+	RenderMaterial_BP_NoTile(FString InName, UMaterialInterface* InMaterial, int32 InVTNumWarmUpFrames) : RenderMaterial_BP(InName, InMaterial, InVTNumWarmUpFrames) {}
 	virtual bool					CanHandleTiles() const override { return false; };
 };
 
@@ -25,7 +25,7 @@ private:
 	FName							MemberName = "TileInfo";
 
 public:
-	RenderMaterial_BP_TileArgs(FString InName, UMaterialInterface* InMaterial) : RenderMaterial_BP(InName, InMaterial) {}
+	RenderMaterial_BP_TileArgs(FString InName, UMaterialInterface* InMaterial, int32 InVTNumWarmUpFrames) : RenderMaterial_BP(InName, InMaterial, InVTNumWarmUpFrames) {}
 	UE_API void							AddTileArgs(TransformArgs& Args);
 	UE_API virtual AsyncPrepareResult		PrepareResources(const TransformArgs& Args) override;
 	virtual bool					CanHandleTiles() const override { return true; };

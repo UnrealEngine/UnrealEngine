@@ -50,6 +50,12 @@ public:
 	UFUNCTION(CallInEditor)
 	UE_API TArray<FName> GetRenderAttributeOptions() const;
 
+	// When Material references VT, can specify the number of warmup frames.
+	// Default value is 0 meaning that the CVar <TG.VirtualTexture.NumWarmupFrames> is used instead 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = NoCategory, meta = (TGType = "TG_Setting", ClampMin = 0, ClampMax = 32, PinDisplayName = "Num Warmup Frames") )
+	int32 NumWarmupFrames = 0;
+	virtual int32 GetNumVirtualTextureWarmupFrames() const override { return NumWarmupFrames; }
+
 	UE_API virtual bool CanHandleAsset(UObject* Asset) override;
 	UE_API virtual void SetAsset(UObject* Asset) override;
 	virtual FText GetTooltipText() const override { return FText::FromString(TEXT("Renders a material into a quad and makes it available. It is automatically exposed as a graph input parameter.")); } 
