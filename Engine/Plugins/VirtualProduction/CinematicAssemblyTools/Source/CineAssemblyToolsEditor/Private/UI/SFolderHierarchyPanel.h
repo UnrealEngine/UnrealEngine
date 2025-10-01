@@ -50,6 +50,35 @@ struct FTemplateFolderTreeItem
 	bool bIsReadOnly = false;
 };
 
+/** Drag and Drop operation to handle dragging template folders  */
+class FTemplateFolderDragDrop : public FDragDropOperation
+{
+public:
+
+	DRAG_DROP_OPERATOR_TYPE(FTemplateFolderDragDrop, FDragDropOperation)
+
+	DECLARE_DELEGATE(FOnDropNotHandled);
+
+	FTemplateFolderDragDrop() = default;
+
+	static TSharedRef<FTemplateFolderDragDrop> New(const FString& Name);
+
+	// Begin FDragDropOperation overrides
+	virtual void OnDrop(bool bDropWasHandled, const FPointerEvent& MouseEvent) override;
+	virtual void OnDragged(const class FDragDropEvent& DragDropEvent) override;
+	virtual TSharedPtr<SWidget> GetDefaultDecorator() const override;
+	// End FDragDropOperation overrides
+
+	/** The source item being dragged. This could be null if the thing being dragged is from the Asset List (not the tree) */
+	TSharedPtr<FTemplateFolderTreeItem> SourceTreeItem;
+
+	/** The name of the item being displayed, used by the decorator and to name the new tree item that will get made when dropped */
+	FString ItemName;
+
+	/** Callback to handle the case where an item is dropped somewhere not on the tree view */
+	FOnDropNotHandled OnDropNotHandled;
+};
+
 /**
  * UI for the Folder Hierarchy panel in the Production Wizard
  */
@@ -85,6 +114,12 @@ private:
 
 	/** Handles double clicks on the tree view to rename the item */
 	void OnTreeViewDoubleClick(TSharedPtr<FTemplateFolderTreeItem> TreeItem);
+
+	/** Begins a drag and drop event to drag an item out of the content tree view */
+	FReply OnTreeRowDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+
+	/** Callback when an item is dropped onto a folder in the content tree view to add it to the children of that row */
+	FReply OnTreeRowAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, TSharedPtr<FTemplateFolderTreeItem> InItem);
 
 	/** Builds the template folder list items (displayed in the tree view) using the current active production's folder template */
 	void BuildTreeFromProductionTemplate();
