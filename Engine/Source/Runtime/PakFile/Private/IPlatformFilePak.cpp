@@ -5762,7 +5762,7 @@ void FPakPlatformFile::InitializeNewAsyncIO()
 uint64 GetRecursiveAllocatedSize(const FPakDirectory& Index)
 {
 	uint64 Size = Index.GetAllocatedSize();
-	for (const TPair<FString, FPakEntryLocation>& kvpair : Index)
+	for (const TPair<FUtf8String, FPakEntryLocation>& kvpair : Index)
 	{
 		Size += kvpair.Key.GetAllocatedSize();
 	}

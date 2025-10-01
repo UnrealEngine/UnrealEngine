@@ -174,13 +174,16 @@ void FPakFile::FindFilesAtPathInPakDirectoryInternal(const FString& MountPoint, 
 		// Add everything
 		if (VisitFilter.bIncludeFiles)
 		{
+			TStringBuilder<1024> FilePathUnderDirectory;
 			for (FPakDirectory::TConstIterator FileIt(PakDirectory); FileIt; ++FileIt)
 			{
-				const FString& FilePathUnderDirectory = FileIt.Key();
-				if (VisitFilter.ShouldVisit(FilePathUnderDirectory))
+				FilePathUnderDirectory << FileIt.Key();
+				if (VisitFilter.ShouldVisit(FilePathUnderDirectory.ToView()))
 				{
-					OutFiles.Add(PakPathCombine(FullPathInIndex, FilePathUnderDirectory));
+					OutFiles.Add(PakPathCombine(FullPathInIndex, FilePathUnderDirectory.ToView()));
 				}
+
+				FilePathUnderDirectory.Reset();
 			}
 		}
 		if (VisitFilter.bIncludeDirectories)
@@ -202,13 +205,16 @@ void FPakFile::FindFilesAtPathInPakDirectoryInternal(const FString& MountPoint, 
 		// Add files in the specified folder only.
 		if (VisitFilter.bIncludeFiles && SubDirIndex == INDEX_NONE)
 		{
+			TStringBuilder<1024> FilePathUnderDirectory;
 			for (FPakDirectory::TConstIterator FileIt(PakDirectory); FileIt; ++FileIt)
 			{
-				const FString& FilePathUnderDirectory = FileIt.Key();
-				if (VisitFilter.ShouldVisit(FilePathUnderDirectory))
+				FilePathUnderDirectory << FileIt.Key();
+				if (VisitFilter.ShouldVisit(FilePathUnderDirectory.ToView()))
 				{
-					OutFiles.Add(PakPathCombine(FullPathInIndex, FilePathUnderDirectory));
+					OutFiles.Add(PakPathCombine(FullPathInIndex, FilePathUnderDirectory.ToView()));
 				}
+
+				FilePathUnderDirectory.Reset();
 			}
 		}
 		// Add sub-folders in the specified folder only
