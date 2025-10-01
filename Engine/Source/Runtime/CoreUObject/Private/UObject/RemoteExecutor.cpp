@@ -1029,10 +1029,7 @@ FRemoteWorkPriority CreateRootWorkPriority()
 
 void ExecutePendingWork()
 {
-	static const FName FuncName{ __func__ };
-	UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(FuncName);
 	GRemoteExecutor.ExecutePendingWork();
-	UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(FString());
 }
 
 void ExecuteTransactionalWithExplicitPriority(FName WorkName, FRemoteWorkPriority WorkPriority, const TFunctionRef<void(void)>& Work)

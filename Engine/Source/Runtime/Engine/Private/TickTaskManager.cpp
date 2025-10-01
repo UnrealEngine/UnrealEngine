@@ -338,7 +338,9 @@ public:
 
 			if (Target->bRunTransactionally)
 			{
+				UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(UEnum::GetValueAsName(Context.TickGroup));
 				UE::RemoteExecutor::ExecuteTransactional(Target->CachedDiagnosticContext, ExecuteTickWork);
+				UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(Target->CachedDiagnosticMessage);
 			}
 			else
 			{
@@ -444,7 +446,9 @@ public:
 		}
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
+		UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(UEnum::GetValueAsName(Context.TickGroup));
 		UE::RemoteExecutor::ExecutePendingWork();
+		UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT("BatchTick"));
 #endif
 	}
 };

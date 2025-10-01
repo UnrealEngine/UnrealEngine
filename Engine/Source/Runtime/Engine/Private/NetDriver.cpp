@@ -2808,7 +2808,10 @@ void UNetDriver::PostTickDispatch()
 			}
 
 			// Actually do all of the work
+			static const FName RegionName { __func__ };
+			UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(RegionName);
 			UE::RemoteExecutor::ExecutePendingWork();
+			UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(TEXT(""));
 
 			ensureMsgf(TransactingReplicators.IsEmpty(), TEXT("We expected all TransactingReplicators to be serviced by now!"));
 			ensureMsgf(ReplicatorsWithPendingTransactions.IsEmpty(), TEXT("Execution of RPCs or pending work caused more RPCs to be enqueued -- those will be delayed another frame"));

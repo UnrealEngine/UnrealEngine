@@ -268,7 +268,7 @@ public:
 						}
 					}
 
-					UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(FString::Format(TEXT("{0} {1}"), {*RootObject->GetName(), *CanonicalRootObjectId.ToString()}));
+					UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(FString::Format(TEXT("{0} {1} -> {2}"), {*RootObject->GetName(), *CanonicalRootObjectId.ToString(), *MigrationContext.RemoteServerId.ToString()}));
 
 					// all done, delete all requests for this object
 					PendingObjectMigrationRequests.RemoveAt(MigrationRequestsIndex, EAllowShrinking::No);
@@ -953,7 +953,7 @@ UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, const FUObje
 		}
 	}
 
-	UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(FString::Format(TEXT("{0} {1} ({2} bytes)"), {*ReceivedObjects[0]->GetName(), *RootObjectRemoteId.ToString(), ByteSize}));
+	UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound(FString::Format(TEXT("{0} {1} from {2} ({3} bytes)"), {*ReceivedObjects[0]->GetName(), *RootObjectRemoteId.ToString(), *MigrationContext.RemoteServerId.ToString(), ByteSize}));
 
 	return ReceivedObjects[RequestedObjectIndex];
 } 
