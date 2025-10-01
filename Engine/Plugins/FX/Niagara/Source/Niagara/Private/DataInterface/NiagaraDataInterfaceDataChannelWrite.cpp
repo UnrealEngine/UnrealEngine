@@ -1210,23 +1210,23 @@ void UNiagaraDataInterfaceDataChannelWrite::GetVMExternalFunction(const FVMExter
 {
 	if (BindingInfo.Name == NDIDataChannelWriteLocal::GetFunctionSig_Num().Name)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->Num(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceDataChannelWrite::Num);
 	}
 // 	else if (BindingInfo.Name == NDIDataChannelWriteLocal::GetFunctionSig_Allocate().Name)
 // 	{
-// 		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->Allocate(Context); });
+//		OutFunc.BindUObject(this, &UNiagaraDataInterfaceDataChannelWrite::Allocate);
 // 	}
 	else
 	{
 		int32 FuncIndex = CompiledData.FindFunctionInfoIndex(BindingInfo.Name, BindingInfo.VariadicInputs, BindingInfo.VariadicOutputs);
 		if (BindingInfo.Name == NDIDataChannelWriteLocal::GetFunctionSig_Write().Name)
 		{
-			OutFunc = FVMExternalFunction::CreateLambda([this, FuncIndex](FVectorVMExternalFunctionContext& Context) { this->Write(Context, FuncIndex); });
+			OutFunc.BindUObject(this, &UNiagaraDataInterfaceDataChannelWrite::Write, FuncIndex);
 		}
 		else 
 		if (BindingInfo.Name == NDIDataChannelWriteLocal::GetFunctionSig_Append().Name)
 		{
-			OutFunc = FVMExternalFunction::CreateLambda([this, FuncIndex](FVectorVMExternalFunctionContext& Context) { this->Append(Context, FuncIndex); });
+			OutFunc.BindUObject(this, &UNiagaraDataInterfaceDataChannelWrite::Append, FuncIndex);
 		}
 		else
 		{

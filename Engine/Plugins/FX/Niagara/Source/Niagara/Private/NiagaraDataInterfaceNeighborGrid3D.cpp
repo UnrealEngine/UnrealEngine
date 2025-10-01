@@ -198,17 +198,17 @@ void UNiagaraDataInterfaceNeighborGrid3D::GetVMExternalFunction(const FVMExterna
 	if (BindingInfo.Name == UNiagaraDataInterfaceRWBase::WorldBBoxSizeFunctionName)
 	{
 		check(BindingInfo.GetNumInputs() == 1 && BindingInfo.GetNumOutputs() == 3);
-		OutFunc = FVMExternalFunction::CreateLambda([&](FVectorVMExternalFunctionContext& Context) { GetWorldBBoxSize(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceNeighborGrid3D::GetWorldBBoxSize);
 	}
 	else if (BindingInfo.Name == UNiagaraDataInterfaceRWBase::NumCellsFunctionName)
 	{
 		check(BindingInfo.GetNumInputs() == 1 && BindingInfo.GetNumOutputs() == 3);
-		OutFunc = FVMExternalFunction::CreateLambda([&](FVectorVMExternalFunctionContext& Context) { GetNumCells(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceNeighborGrid3D::GetNumCells);
 	}
 	else if (BindingInfo.Name == MaxNeighborsPerCellFunctionName)
 	{
 		check(BindingInfo.GetNumInputs() == 1 && BindingInfo.GetNumOutputs() == 1);
-		OutFunc = FVMExternalFunction::CreateLambda([&](FVectorVMExternalFunctionContext& Context) { GetMaxNeighborsPerCell(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceNeighborGrid3D::GetMaxNeighborsPerCell);
 	}
 	else if (BindingInfo.Name == SetNumCellsFunctionName)
 	{

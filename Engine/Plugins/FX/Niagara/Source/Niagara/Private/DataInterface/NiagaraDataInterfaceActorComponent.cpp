@@ -227,15 +227,15 @@ void UNiagaraDataInterfaceActorComponent::GetVMExternalFunction(const FVMExterna
 	using namespace NDIActorComponentLocal;
 	if (BindingInfo.Name == GetMatrixName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMGetMatrix(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceActorComponent::VMGetMatrix);
 	}
 	else if (BindingInfo.Name == GetTransformName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMGetTransform(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceActorComponent::VMGetTransform);
 	}
 	else if (BindingInfo.Name == GetVelocityName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMGetPhysicsVelocity(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceActorComponent::VMGetPhysicsVelocity);
 	}
 }
 

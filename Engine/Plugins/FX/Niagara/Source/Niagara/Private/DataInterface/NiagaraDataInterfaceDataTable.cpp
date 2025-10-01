@@ -674,15 +674,15 @@ void UNiagaraDataInterfaceDataTable::GetVMExternalFunction(const FVMExternalFunc
 
 	if ( BindingInfo.Name == NAME_IsValid )
 	{
-		OutFunc = FVMExternalFunction::CreateStatic(&VMIsValid);
+		OutFunc.BindStatic(&VMIsValid);
 	}
 	else if ( BindingInfo.Name == NAME_GetNumRows )
 	{
-		OutFunc = FVMExternalFunction::CreateStatic(&VMGetNumRows<false>);
+		OutFunc.BindStatic(&VMGetNumRows<false>);
 	}
 	else if (BindingInfo.Name == NAME_GetNumFilteredRows)
 	{
-		OutFunc = FVMExternalFunction::CreateStatic(&VMGetNumRows<true>);
+		OutFunc.BindStatic(&VMGetNumRows<true>);
 	}
 	else if ( BindingInfo.Name == NAME_GetRow )
 	{

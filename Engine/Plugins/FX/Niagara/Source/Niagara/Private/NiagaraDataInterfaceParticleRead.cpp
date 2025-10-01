@@ -965,7 +965,7 @@ void UNiagaraDataInterfaceParticleRead::GetVMExternalFunction(const FVMExternalF
 	// Misc functionality
 	if ( BindingInfo.Name == GetLocalSpaceName )
 	{	
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetLocalSpace(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceParticleRead::VMGetLocalSpace);
 		return;
 	}
 

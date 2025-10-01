@@ -648,17 +648,17 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 		if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_LengthName)
 		{
 			check(BindingInfo.GetNumInputs() == 1 && BindingInfo.GetNumOutputs() == 1);
-			OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMGetLength(Context); });
+			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMGetLength);
 		}
 		else if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_IsValidIndexName)
 		{
 			check(BindingInfo.GetNumInputs() == 2 && BindingInfo.GetNumOutputs() == 1);
-			OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMIsValidIndex(Context); });
+			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMIsValidIndex);
 		}
 		else if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_LastIndexName)
 		{
 			check(BindingInfo.GetNumInputs() == 1 && BindingInfo.GetNumOutputs() == 1);
-			OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMGetLastIndex(Context); });
+			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMGetLastIndex);
 		}
 	}
 
@@ -670,32 +670,32 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 		{
 			// Note: Outputs is variable based upon type
 			//check(BindingInfo.GetNumInputs() == 2 && BindingInfo.GetNumOutputs() == 1);
-			OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMGetValue(Context); });
+			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMGetValue);
 		}
 		// Mutable functions
 		else if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_ClearName)
 		{
 			check(BindingInfo.GetNumInputs() == 1 && BindingInfo.GetNumOutputs() == 0);
-			OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMClear(Context); });
+			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMClear);
 		}
 		else if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_ResizeName)
 		{
 			check(BindingInfo.GetNumInputs() == 2 && BindingInfo.GetNumOutputs() == 0);
-			OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMResize(Context); });
+			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMResize);
 		}
 		else if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_SetArrayElemName)
 		{
-			OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMSetValue(Context); });
+			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMSetValue);
 		}
 		else if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_AddName)
 		{
 			// Note: Inputs is variable based upon type
-			OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMPushValue(Context); });
+			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMPushValue);
 		}
 		else if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_RemoveLastElemName)
 		{
 			// Note: Outputs is variable based upon type
-			OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMPopValue(Context); });
+			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMPopValue);
 		}
 	}
 
@@ -709,15 +709,15 @@ struct FNDIArrayProxyImpl : public INDIArrayProxyBase
 	{
 		if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_AtomicAddName)
 		{
-			OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMAtomicAdd(Context); });
+			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMAtomicAdd);
 		}
 		else if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_AtomicMinName)
 		{
-			OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMAtomicMin(Context); });
+			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMAtomicMin);
 		}
 		else if (BindingInfo.Name == FNiagaraDataInterfaceArrayImplInternal::Function_AtomicMaxName)
 		{
-			OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->VMAtomicMax(Context); });
+			OutFunc.BindRaw(this, &FNDIArrayProxyImpl::VMAtomicMax);
 		}
 	}
 

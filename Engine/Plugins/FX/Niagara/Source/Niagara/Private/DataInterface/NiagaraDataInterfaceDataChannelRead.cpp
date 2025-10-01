@@ -1283,11 +1283,11 @@ void UNiagaraDataInterfaceDataChannelRead::GetVMExternalFunction(const FVMExtern
 {
 	if (BindingInfo.Name == NDIDataChannelReadLocal::NAME_Num)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->Num(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceDataChannelRead::Num);
 	}
 	else if (BindingInfo.Name == NDIDataChannelUtilities::GetNDCSpawnDataName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { this->GetNDCSpawnData(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceDataChannelRead::GetNDCSpawnData);
 	}
 	else if (BindingInfo.Name == NDIDataChannelReadLocal::NAME_SpawnDirect)
 	{
@@ -1308,7 +1308,7 @@ void UNiagaraDataInterfaceDataChannelRead::GetVMExternalFunction(const FVMExtern
 			FNiagaraTypeDefinition NDCVarType = NDCVar->GetType();
 			if (NDCVarType == FNiagaraTypeDefinition::GetIntDef()) 
 			{
-				OutFunc = FVMExternalFunction::CreateLambda([this, NDCVarName](FVectorVMExternalFunctionContext& Context) { this->SpawnDirect<int32>(Context, NDCVarName); });
+				OutFunc.BindUObject(this, &UNiagaraDataInterfaceDataChannelRead::SpawnDirect<int32>, NDCVarName);
 			}
 			else
 			{
@@ -1338,12 +1338,12 @@ void UNiagaraDataInterfaceDataChannelRead::GetVMExternalFunction(const FVMExtern
 		{
 			FName NDCVarName = NDCVar->GetName();
 			FNiagaraTypeDefinition NDCVarType = NDCVar->GetType();
-			if (NDCVarType == FNiagaraTypeDefinition::GetIntDef()) OutFunc = FVMExternalFunction::CreateLambda([this, NDCVarName](FVectorVMExternalFunctionContext& Context) { this->ScaleSpawnCount<int32>(Context, NDCVarName); });
-			else if (NDCVarType == FNiagaraTypeHelper::GetDoubleDef()) OutFunc = FVMExternalFunction::CreateLambda([this, NDCVarName](FVectorVMExternalFunctionContext& Context) { this->ScaleSpawnCount<double>(Context, NDCVarName); });
-			else if (NDCVarType == FNiagaraTypeHelper::GetVector2DDef()) OutFunc = FVMExternalFunction::CreateLambda([this, NDCVarName](FVectorVMExternalFunctionContext& Context) { this->ScaleSpawnCount<FVector2D>(Context, NDCVarName); });
-			else if (NDCVarType == FNiagaraTypeHelper::GetVectorDef()) OutFunc = FVMExternalFunction::CreateLambda([this, NDCVarName](FVectorVMExternalFunctionContext& Context) { this->ScaleSpawnCount<FVector>(Context, NDCVarName); });
-			else if (NDCVarType == FNiagaraTypeHelper::GetVector4Def()) OutFunc = FVMExternalFunction::CreateLambda([this, NDCVarName](FVectorVMExternalFunctionContext& Context) { this->ScaleSpawnCount<FVector4>(Context, NDCVarName); });
-			else if (NDCVarType == FNiagaraTypeDefinition::GetPositionDef()) OutFunc = FVMExternalFunction::CreateLambda([this, NDCVarName](FVectorVMExternalFunctionContext& Context) { this->ScaleSpawnCount<FNiagaraPosition>(Context, NDCVarName); });
+			if (NDCVarType == FNiagaraTypeDefinition::GetIntDef()) OutFunc.BindUObject(this, &UNiagaraDataInterfaceDataChannelRead::ScaleSpawnCount<int32>, NDCVarName);
+			else if (NDCVarType == FNiagaraTypeHelper::GetDoubleDef()) OutFunc.BindUObject(this, &UNiagaraDataInterfaceDataChannelRead::ScaleSpawnCount<double>, NDCVarName);
+			else if (NDCVarType == FNiagaraTypeHelper::GetVector2DDef()) OutFunc.BindUObject(this, &UNiagaraDataInterfaceDataChannelRead::ScaleSpawnCount<FVector2D>, NDCVarName);
+			else if (NDCVarType == FNiagaraTypeHelper::GetVectorDef()) OutFunc.BindUObject(this, &UNiagaraDataInterfaceDataChannelRead::ScaleSpawnCount<FVector>, NDCVarName);
+			else if (NDCVarType == FNiagaraTypeHelper::GetVector4Def()) OutFunc.BindUObject(this, &UNiagaraDataInterfaceDataChannelRead::ScaleSpawnCount<FVector4>, NDCVarName);
+			else if (NDCVarType == FNiagaraTypeDefinition::GetPositionDef()) OutFunc.BindUObject(this, &UNiagaraDataInterfaceDataChannelRead::ScaleSpawnCount<FNiagaraPosition>, NDCVarName);
 			else
 			{
 				UE_LOG(LogTemp, Display, TEXT("Failed to bind Data Interface function as this is not a valid variable type for ScaleSpawnCount.\nDI: %s.\nReceived Name: %s\nNDC: %s"), *GetPathNameSafe(this), *BindingInfo.Name.ToString(), *GetPathNameSafe(Channel));
@@ -1359,15 +1359,15 @@ void UNiagaraDataInterfaceDataChannelRead::GetVMExternalFunction(const FVMExtern
 		int32 FuncIndex = CompiledData.FindFunctionInfoIndex(BindingInfo.Name, BindingInfo.VariadicInputs, BindingInfo.VariadicOutputs);
 		if (BindingInfo.Name == NDIDataChannelReadLocal::NAME_Read)
 		{
-			OutFunc = FVMExternalFunction::CreateLambda([this, FuncIndex](FVectorVMExternalFunctionContext& Context) { this->Read(Context, FuncIndex); });
+			OutFunc.BindUObject(this, &UNiagaraDataInterfaceDataChannelRead::Read, FuncIndex);
 		}
 		else if (BindingInfo.Name == NDIDataChannelReadLocal::NAME_Consume)
 		{
-			OutFunc = FVMExternalFunction::CreateLambda([this, FuncIndex](FVectorVMExternalFunctionContext& Context) { this->Consume(Context, FuncIndex); });
+			OutFunc.BindUObject(this, &UNiagaraDataInterfaceDataChannelRead::Consume, FuncIndex);
 		}
 		else if (BindingInfo.Name == NDIDataChannelReadLocal::NAME_SpawnConditional)
 		{
-			OutFunc = FVMExternalFunction::CreateLambda([this, FuncIndex](FVectorVMExternalFunctionContext& Context) { this->SpawnConditional(Context, FuncIndex); });
+			OutFunc.BindUObject(this, &UNiagaraDataInterfaceDataChannelRead::SpawnConditional, FuncIndex);
 		}
 		else
 		{

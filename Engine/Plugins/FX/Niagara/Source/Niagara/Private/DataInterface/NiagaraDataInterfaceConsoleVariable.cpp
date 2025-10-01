@@ -129,7 +129,7 @@ namespace NDIConsoleVariableLocal
 	};
 
 	template<typename TVariableType>
-	void VMGetConsoleVariable(FVectorVMExternalFunctionContext& Context, uint32 ValueOffset, bool bValid)
+	void VMGetConsoleVariable(FVectorVMExternalFunctionContext& Context, int32 ValueOffset, bool bValid)
 	{
 		VectorVM::FUserPtrHandler<FInstanceData_GameThread>	InstanceData_GT(Context);
 		FNDIOutputParam<bool>								SuccessValue(Context);
@@ -313,7 +313,7 @@ void UNiagaraDataInterfaceConsoleVariable::GetVMExternalFunction(const FVMExtern
 		{
 			InstanceData_GT->ConsoleVariableFloats.Emplace(ConsoleVariable, ValueOffset);
 		}
-		OutFunc = FVMExternalFunction::CreateLambda([ValueOffset, bValid](FVectorVMExternalFunctionContext& Context) { VMGetConsoleVariable<float>(Context, ValueOffset, bValid); });
+		OutFunc.BindStatic(&VMGetConsoleVariable<float>, ValueOffset, bValid);
 	}
 	else if (BindingInfo.Name == GetConsoleVariableInt)
 	{
@@ -323,7 +323,7 @@ void UNiagaraDataInterfaceConsoleVariable::GetVMExternalFunction(const FVMExtern
 		{
 			InstanceData_GT->ConsoleVariableInts.Emplace(ConsoleVariable, ValueOffset);
 		}
-		OutFunc = FVMExternalFunction::CreateLambda([ValueOffset, bValid](FVectorVMExternalFunctionContext& Context) { VMGetConsoleVariable<int32>(Context, ValueOffset, bValid); });
+		OutFunc.BindStatic(&VMGetConsoleVariable<int32>, ValueOffset, bValid);
 	}
 	else if (BindingInfo.Name == GetConsoleVariableBool)
 	{
@@ -333,7 +333,7 @@ void UNiagaraDataInterfaceConsoleVariable::GetVMExternalFunction(const FVMExtern
 		{
 			InstanceData_GT->ConsoleVariableBools.Emplace(ConsoleVariable, ValueOffset);
 		}
-		OutFunc = FVMExternalFunction::CreateLambda([ValueOffset, bValid](FVectorVMExternalFunctionContext& Context) { VMGetConsoleVariable<bool>(Context, ValueOffset, bValid); });
+		OutFunc.BindStatic(&VMGetConsoleVariable<bool>, ValueOffset, bValid);
 	}
 }
 

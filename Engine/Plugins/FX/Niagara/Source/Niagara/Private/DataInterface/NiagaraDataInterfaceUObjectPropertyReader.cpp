@@ -953,18 +953,18 @@ void UNiagaraDataInterfaceUObjectPropertyReader::GetVMExternalFunction(const FVM
 
 	if ( BindingInfo.Name == GetComponentTransformName )
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetComponentTransform(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceUObjectPropertyReader::VMGetComponentTransform);
 	}
 	else if (BindingInfo.Name == GetComponentInvTransformName)
 	{
-		OutFunc = FVMExternalFunction::CreateLambda([this](FVectorVMExternalFunctionContext& Context) { VMGetComponentInvTransform(Context); });
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceUObjectPropertyReader::VMGetComponentInvTransform);
 	}
 	// Bind property functions
 	#define NDI_PROPERTY_TYPE(TYPE) \
 		else if (BindingInfo.Name == FTypeHelper<TYPE>::GetFunctionName()) \
 		{ \
 			const uint32 GetterIndex = InstanceData_GT->AddProperty(FNiagaraVariableBase(FTypeHelper<TYPE>::GetTypeDef(), GetRemappedPropertyName(BindingInfo.FunctionSpecifiers[0].Value))); \
-			OutFunc = FVMExternalFunction::CreateLambda([GetterIndex](FVectorVMExternalFunctionContext& Context) { FTypeHelper<TYPE>::VMFunction(Context, GetterIndex); }); \
+			OutFunc.BindStatic(&FTypeHelper<TYPE>::VMFunction, GetterIndex); \
 		} \
 
 		NDI_PROPERTY_TYPES
