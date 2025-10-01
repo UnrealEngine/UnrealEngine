@@ -409,6 +409,16 @@ namespace EpicGames.Horde.Issues
 		CommitId? _rootCommitId;
 
 		/// <summary>
+		/// Root Cause Category for this issue
+		/// </summary>
+		public string? RootCauseCategory { get; set; }
+
+		/// <summary>
+		/// Root Cause Summary for this issue
+		/// </summary>
+		public string? RootCauseSummary { get; set; }
+
+		/// <summary>
 		/// Time at which the issue was resolved
 		/// </summary>
 		public DateTime? ResolvedAt { get; set; }
@@ -626,6 +636,16 @@ namespace EpicGames.Horde.Issues
 		CommitId? _fixCommitId;
 
 		/// <summary>
+		/// Root Cause Category for this issue
+		/// </summary>
+		public string? RootCauseCategory { get; set; }
+
+		/// <summary>
+		/// Root Cause Summary for this issue
+		/// </summary>
+		public string? RootCauseSummary { get; set; }
+
+		/// <summary>
 		/// Whether the issue is marked fixed as a systemic issue
 		/// </summary>
 		public bool FixSystemic
@@ -776,6 +796,16 @@ namespace EpicGames.Horde.Issues
 			set => _rootCommitId = value;
 		}
 		CommitId? _rootCommitId;
+
+		/// <summary>
+		/// Root Cause Category for this issue
+		/// </summary>
+		public string? RootCauseCategory { get; set; }
+
+		/// <summary>
+		/// Root Cause Summary for this issue
+		/// </summary>
+		public string? RootCauseSummary { get; set; }
 
 		/// <summary>
 		/// Whether the issue should be marked as resolved

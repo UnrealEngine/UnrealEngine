@@ -237,6 +237,8 @@ namespace HordeServer.Issues
 	/// <param name="FixCommitId">Fix changelist for the issue. Pass a default value to clear the fix changelist.</param>
 	/// <param name="FixSystemic">Whether the issue should be marked fixed as a systemic issue</param>
 	/// <param name="RootCommitId">Root changelist for the issue. Pass an empty value to clear the root changelist.</param>
+	/// <param name="RootCauseCategory">Root cause category</param>
+	/// <param name="RootCauseSummary">Root cause summary.</param>
 	/// <param name="ResolvedById">User that resolved the issue (may be ObjectId.Empty to clear)</param>
 	/// <param name="ExcludeSpanIds">List of span ids to exclude from this issue</param>
 	/// <param name="LastSeenAt"></param>
@@ -258,6 +260,8 @@ namespace HordeServer.Issues
 		CommitId? FixCommitId = null,
 		bool? FixSystemic = null,
 		CommitId? RootCommitId = null,
+		string? RootCauseCategory = null,
+		string? RootCauseSummary = null,
 		UserId? ResolvedById = null,
 		List<ObjectId>? ExcludeSpanIds = null,
 		DateTime? LastSeenAt = null,

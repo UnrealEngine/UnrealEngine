@@ -114,6 +114,16 @@ namespace HordeServer.Issues
 		public CommitId? RootCommitId { get; }
 
 		/// <summary>
+		/// Root cause category for this issue
+		/// </summary>
+		public string? RootCauseCategory { get; }
+
+		/// <summary>
+		/// Root cause summary for this issue
+		/// </summary>
+		public string? RootCauseSummary { get; }
+
+		/// <summary>
 		/// Whether the issue is marked fixed as systemic
 		/// </summary>
 		public bool FixSystemic { get; }

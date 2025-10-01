@@ -125,6 +125,12 @@ namespace HordeServer.Issues
 			[BsonElement("RootCommit"), BsonIgnoreIfNull]
 			public string? RootCommitName { get; set; }
 
+			[BsonIgnoreIfNull]
+			public string? RootCauseCategory { get; set; }
+
+			[BsonIgnoreIfNull]
+			public string? RootCauseSummary { get; set; }
+
 			public List<IssueStreamDocument> Streams { get; set; } = new List<IssueStreamDocument>();
 
 			[BsonElement("Suspects"), BsonIgnoreIfNull]
@@ -1360,6 +1366,31 @@ namespace HordeServer.Issues
 					updates.Add(Builders<IssueDocument>.Update.Set(x => x.RootCommitName, options.RootCommitId.Name));
 				}
 			}
+
+			if (options.RootCauseCategory != null)
+			{
+				if (options.RootCauseCategory.Length == 0)
+				{
+					updates.Add(Builders<IssueDocument>.Update.Unset(x => x.RootCauseCategory));
+				}
+				else
+				{
+					updates.Add(Builders<IssueDocument>.Update.Set(x => x.RootCauseCategory, options.RootCauseCategory));
+				}
+			}
+
+			if (options.RootCauseSummary != null)
+			{
+				if (options.RootCauseSummary.Length == 0)
+				{
+					updates.Add(Builders<IssueDocument>.Update.Unset(x => x.RootCauseSummary));
+				}
+				else
+				{
+					updates.Add(Builders<IssueDocument>.Update.Set(x => x.RootCauseSummary, options.RootCauseSummary));
+				}
+			}
+
 			if (options.ResolvedById != null)
 			{
 				if (options.ResolvedById.Value != UserId.Empty)
