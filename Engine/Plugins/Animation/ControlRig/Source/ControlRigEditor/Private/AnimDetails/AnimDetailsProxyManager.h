@@ -4,6 +4,7 @@
 
 #include "AnimDetailsFilter.h"
 #include "AnimDetailsNavigableWidgetRegistry.h"
+#include "Containers/Ticker.h"
 #include "EditorUndoClient.h"
 #include "Engine/TimerHandle.h"
 #include "TimerManager.h"
@@ -169,8 +170,8 @@ private:
 	/** Delegate broadcase when the selection changed */
 	FSimpleMulticastDelegate OnProxiesChangedDelegate;
 
-	/** Timer handle for the RequestUpdateProxies member function */
-	FTimerHandle RequestUpdateProxiesTimerHandle;
+	/** Ticker handle for the RequestUpdateProxies member function */
+	FTSTicker::FDelegateHandle RequestUpdateProxiesTickerHandle;
 
 	/** Timer handle for the RequestUpdateProxyValues member function */
 	FTimerHandle RequestUpdateProxyValuesTimerHandle;
