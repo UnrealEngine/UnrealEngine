@@ -7,6 +7,7 @@
 #include "Facades/PVPlantFacade.h"
 #include "Facades/PVPointFacade.h"
 #include "GeometryCollection/Facades/CollectionConstraintOverrideFacade.h"
+#include "Helpers/PVUtilities.h"
 
 class FGeometryCollection;
 
@@ -246,12 +247,17 @@ namespace PV::Facades
 		SetBranchSimulationGroupIndex(PointFacade, BranchFacade);
 	}
 	
-	void FBoneFacade::CreateBoneData(TArray<FBoneNode>& Bones,const float ReductionStrength)
+	bool FBoneFacade::CreateBoneData(TArray<FBoneNode>& Bones,const float ReductionStrength)
 	{
 		FPointFacade PointFacade(VertexPointIds.GetConstCollection());
 		FBranchFacade BranchFacade(VertexPointIds.GetConstCollection());
 		FPlantFacade PlantFacade(VertexPointIds.GetConstCollection());
 
+		if (!(Utilities::IsValidPVData(VertexPointIds.GetConstCollection()) && PlantFacade.IsValid()))
+		{
+			return false;	
+		}
+		
 		SetWindSimulationData(*VertexPointIds.GetCollection());
 		
 		const TManagedArray<FVector3f>& Positions = PointFacade.GetPositions();
@@ -393,6 +399,8 @@ namespace PV::Facades
 		}
 
 		ReindexBones(Bones);
+
+		return true;
 	}
 
 	FBoneNode* FBoneFacade::FindClosestBone(const FManagedArrayCollection& Collection, TArray<FBoneNode>& Bones, const int32 PointID)

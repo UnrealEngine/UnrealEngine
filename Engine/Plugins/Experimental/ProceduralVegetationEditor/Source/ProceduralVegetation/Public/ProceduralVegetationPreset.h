@@ -28,7 +28,7 @@ struct FPVPresetVariationInfo
 	void Fill(FName InName,FManagedArrayCollection Collection);
 };
 
-UCLASS(BlueprintType)
+UCLASS(BlueprintType, hidecategories="Internal")
 class PROCEDURALVEGETATION_API UProceduralVegetationPreset : public UDataAsset
 {
 	GENERATED_BODY()
@@ -37,26 +37,26 @@ public:
 	UProceduralVegetationPreset();
 
 	virtual void PostLoad() override;
-	
-	UPROPERTY(EditAnywhere, Category="Preset Data", meta = (DevelopmentOnly))
+
+	UPROPERTY(EditAnywhere, Category="Internal", meta = (DevelopmentOnly))
 	FDirectoryPath JsonDirectoryPath;
 	
-	UPROPERTY(EditAnywhere, Category = "Preset Data", Meta = (ContentDir, DevelopmentOnly))
+	UPROPERTY(EditAnywhere, Category = "Internal", Meta = (ContentDir, DevelopmentOnly))
 	bool bOverrideFolderPaths = false;
 	
-	UPROPERTY(EditAnywhere, Category = "Preset Data", Meta = (ContentDir, DevelopmentOnly , EditCondition = "bOverrideFolderPaths"))
+	UPROPERTY(EditAnywhere, Category = "Internal", Meta = (ContentDir, DevelopmentOnly , EditCondition = "bOverrideFolderPaths"))
 	FDirectoryPath FoliageFolder;
 	
-	UPROPERTY(EditAnywhere, Category = "Preset Data", Meta = (ContentDir, DevelopmentOnly , EditCondition = "bOverrideFolderPaths"))
+	UPROPERTY(EditAnywhere, Category = "Internal", Meta = (ContentDir, DevelopmentOnly , EditCondition = "bOverrideFolderPaths"))
 	FDirectoryPath MaterialsFolder;
 	
-	UPROPERTY(EditAnywhere, Category = "Preset Data", meta = (DevelopmentOnly))
+	UPROPERTY(EditAnywhere, Category = "Internal", meta = (DevelopmentOnly))
 	FString TrunkMaterialName;
 	
-	UPROPERTY(EditAnywhere, Category = "Preset Data", meta = (DevelopmentOnly))
+	UPROPERTY(EditAnywhere, Category = "Internal", meta = (DevelopmentOnly))
 	bool bCreateProfileDataAsset = false;
 	
-	UPROPERTY(EditAnywhere, Category = "Preset Data", meta = (DevelopmentOnly, EditCondition = "bCreateProfileDataAsset"))
+	UPROPERTY(EditAnywhere, Category = "Internal", meta = (DevelopmentOnly, EditCondition = "bCreateProfileDataAsset"))
 	FString PlantProfileName;
 	
 	UPROPERTY()
@@ -68,10 +68,12 @@ public:
 public:
 	void LoadFromVariantFiles(const TMap<FString, FString>& InVariantFiles);
 
-	UFUNCTION(CallInEditor, Category="Preset Data", meta = (DevelopmentOnly))
+	UFUNCTION(CallInEditor, Category="Internal", meta = (DevelopmentOnly))
 	void UpdateDataAsset();
 
 	void FillVariationInfo();
+
+	static void ShowHideInternalProperties(bool bDebugEnable);
 private:
 	void CreateProfileDataAsset();
 	

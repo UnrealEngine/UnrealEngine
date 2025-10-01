@@ -2,6 +2,7 @@
 
 #include "Helpers/PVUtilities.h"
 #include "ProceduralVegetationModule.h"
+#include "ProceduralVegetationPreset.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Components/InstancedSkinnedMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -12,6 +13,8 @@
 #include "Nodes/PVImporterSettings.h"
 #include "Misc/PackageName.h"
 #include "AssetRegistry/AssetData.h"
+#include "Facades/PVBranchFacade.h"
+#include "Facades/PVPointFacade.h"
 #include "Misc/FileHelper.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 
@@ -25,6 +28,7 @@ namespace PV::Utilities
 		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* ConsoleVariable)
 			{
 				UPVImporterSettings::StaticClass()->GetDefaultObject<UPVImporterSettings>()->bExposeToLibrary = ConsoleVariable->GetBool();
+				UProceduralVegetationPreset::ShowHideInternalProperties(ConsoleVariable->GetBool());
 			})
 	);
 #endif
@@ -245,5 +249,13 @@ namespace PV::Utilities
 		}
 
 		return NumTriangles;
+	}
+
+	bool IsValidPVData(const FManagedArrayCollection& Collection)
+	{
+		Facades::FPointFacade PointFacade = Facades::FPointFacade(Collection);
+		Facades::FBranchFacade BranchFacade = Facades::FBranchFacade(Collection);
+	
+		return PointFacade.IsValid() && BranchFacade.IsValid();
 	}
 }
