@@ -100,8 +100,10 @@ namespace MegaLights
 		FRDGTextureRef LightSampleRays,
 		FIntVector VolumeSampleBufferSize,
 		FRDGTextureRef VolumeLightSamples,
+		FRDGTextureRef VolumeLightSampleRays,
 		FIntVector TranslucencyVolumeSampleBufferSize,
 		TArrayView<FRDGTextureRef> TranslucencyVolumeLightSamples,
+		TArrayView<FRDGTextureRef> TranslucencyVolumeLightSampleRays,
 		const FMegaLightsParameters& MegaLightsParameters,
 		const FMegaLightsVolumeParameters& MegaLightsVolumeParameters,
 		const FMegaLightsVolumeParameters& MegaLightsTranslucencyVolumeParameters,
@@ -308,8 +310,10 @@ private:
 	FIntVector VolumeSampleBufferSize;
 	FIntVector VolumeViewSize;
 
-	uint32 VolumeVisibleLightHashBufferSize;
 	FRDGTextureRef VolumeLightSamples = nullptr;
+	FRDGTextureRef VolumeLightSampleRays = nullptr;
+
+	uint32 VolumeVisibleLightHashBufferSize;
 	FIntVector VolumeVisibleLightHashTileSize;
 	FIntVector VolumeVisibleLightHashSizeInTiles;
 	FIntVector VolumeVisibleLightHashViewSizeInTiles;
@@ -320,8 +324,10 @@ private:
 	FIntVector TranslucencyVolumeSampleBufferSize;
 	FIntVector TranslucencyVolumeDownsampledBufferSize;
 
-	uint32 TranslucencyVolumeVisibleLightHashBufferSize;
 	TArray<FRDGTextureRef, TInlineAllocator<TVC_MAX>> TranslucencyVolumeLightSamples;
+	TArray<FRDGTextureRef, TInlineAllocator<TVC_MAX>> TranslucencyVolumeLightSampleRays;
+
+	uint32 TranslucencyVolumeVisibleLightHashBufferSize;
 	FIntVector TranslucencyVolumeVisibleLightHashTileSize;
 	FIntVector TranslucencyVolumeVisibleLightHashSizeInTiles;
 

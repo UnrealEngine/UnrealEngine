@@ -361,7 +361,7 @@ namespace MegaLights
 		const FViewInfo& View,
 		FRDGBuilder& GraphBuilder,
 		const FIntVector VolumeSampleBufferSize,
-		FRDGTextureRef VolumeLightSamples,
+		FRDGTextureRef VolumeLightSampleRays,
 		const FMegaLightsParameters& MegaLightsParameters,
 		const FMegaLightsVolumeParameters& MegaLightsVolumeParameters);
 
@@ -458,7 +458,7 @@ class FVolumeCompactLightSampleTracesCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsVolumeParameters, MegaLightsVolumeParameters)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWCompactedTraceTexelData)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWCompactedTraceTexelAllocator)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture3D<uint>, VolumeLightSamples)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture3D<uint>, VolumeLightSampleRays)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static int32 GetGroupSize()
@@ -1264,7 +1264,7 @@ MegaLights::FCompactedTraceParameters MegaLights::CompactMegaLightsVolumeTraces(
 	const FViewInfo& View,
 	FRDGBuilder& GraphBuilder,
 	const FIntVector VolumeSampleBufferSize,
-	FRDGTextureRef VolumeLightSamples,
+	FRDGTextureRef VolumeLightSampleRays,
 	const FMegaLightsParameters& MegaLightsParameters,
 	const FMegaLightsVolumeParameters& MegaLightsVolumeParameters)
 {
@@ -1287,7 +1287,7 @@ MegaLights::FCompactedTraceParameters MegaLights::CompactMegaLightsVolumeTraces(
 		PassParameters->RWCompactedTraceTexelAllocator = GraphBuilder.CreateUAV(CompactedTraceTexelAllocator, PF_R32_UINT);
 		PassParameters->MegaLightsParameters = MegaLightsParameters;
 		PassParameters->MegaLightsVolumeParameters = MegaLightsVolumeParameters;
-		PassParameters->VolumeLightSamples = VolumeLightSamples;
+		PassParameters->VolumeLightSampleRays = VolumeLightSampleRays;
 
 		const bool bWaveOps = MegaLights::UseWaveOps(View.GetShaderPlatform())
 			&& GRHIMinimumWaveSize <= 32
@@ -1387,8 +1387,10 @@ void MegaLights::RayTraceLightSamples(
 	FRDGTextureRef LightSampleRays,
 	FIntVector VolumeSampleBufferSize,
 	FRDGTextureRef VolumeLightSamples,
+	FRDGTextureRef VolumeLightSampleRays,
 	FIntVector TranslucencyVolumeSampleBufferSize,
 	TArrayView<FRDGTextureRef> TranslucencyVolumeLightSamples,
+	TArrayView<FRDGTextureRef> TranslucencyVolumeLightSampleRays,
 	const FMegaLightsParameters& MegaLightsParameters,
 	const FMegaLightsVolumeParameters& MegaLightsVolumeParameters,
 	const FMegaLightsVolumeParameters& MegaLightsTranslucencyVolumeParameters,
@@ -1520,7 +1522,7 @@ void MegaLights::RayTraceLightSamples(
 				View,
 				GraphBuilder,
 				VolumeSampleBufferSize,
-				VolumeLightSamples,
+				VolumeLightSampleRays,
 				MegaLightsParameters,
 				MegaLightsVolumeParameters);
 		}
@@ -1537,7 +1539,7 @@ void MegaLights::RayTraceLightSamples(
 				View,
 				GraphBuilder,
 				TranslucencyVolumeSampleBufferSize,
-				TranslucencyVolumeLightSamples[0],
+				TranslucencyVolumeLightSampleRays[0],
 				MegaLightsParameters,
 				CascadeMegaLightsParameters);
 
@@ -1546,7 +1548,7 @@ void MegaLights::RayTraceLightSamples(
 				View,
 				GraphBuilder,
 				TranslucencyVolumeSampleBufferSize,
-				TranslucencyVolumeLightSamples[1],
+				TranslucencyVolumeLightSampleRays[1],
 				MegaLightsParameters,
 				CascadeMegaLightsParameters);
 

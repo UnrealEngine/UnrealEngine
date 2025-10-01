@@ -47,6 +47,15 @@ void AccumulateLightSample(uint PackedLightSamples[NUM_SAMPLES_PER_VOXEL_1D], in
 	for (uint SampleIndex = 0; SampleIndex < NUM_SAMPLES_PER_VOXEL_1D; ++SampleIndex)
 	{
 		FLightSample LightSample = UnpackLightSample(PackedLightSamples[SampleIndex]);
+
+#if !TRANSLUCENCY_LIGHTING_VOLUME
+		// Temporarily reuse bGuidedAsVisible as bCastVolumetricShadow since it's not currently used for volumes
+		if (!LightSample.bGuidedAsVisible)
+		{
+			LightSample.bVisible = true;
+		}
+#endif
+
 		if (LightSample.bVisible)
 		{
 			NextLocalLightIndex = min(NextLocalLightIndex, LightSample.LocalLightIndex);
@@ -59,6 +68,15 @@ void AccumulateLightSample(uint PackedLightSamples[NUM_SAMPLES_PER_VOXEL_1D], ui
 	for (uint SampleIndex = 0; SampleIndex < NUM_SAMPLES_PER_VOXEL_1D; ++SampleIndex)
 	{
 		FLightSample LightSample = UnpackLightSample(PackedLightSamples[SampleIndex]);
+
+#if !TRANSLUCENCY_LIGHTING_VOLUME
+		// Temporarily reuse bGuidedAsVisible as bCastVolumetricShadow since it's not currently used for volumes
+		if (!LightSample.bGuidedAsVisible)
+		{
+			LightSample.bVisible = true;
+		}
+#endif
+
 		if (LightSample.bVisible)
 		{
 			if (LightSample.LocalLightIndex == LocalLightIndex)
