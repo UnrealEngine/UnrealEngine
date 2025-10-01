@@ -615,6 +615,7 @@ void FirstPass(UCustomizableObjectNodeComponentMesh& Node, FMutableGraphGenerati
 	ComponentInfo.Node = &Node;
 	ComponentInfo.AccumulateBonesToRemovePerLOD(Node.LODReductionSettings, Node.NumLODs);
 	ComponentInfo.MacroContext = GenerationContext.MacroNodesStack;
+	ComponentInfo.LODSettings = LODSettings;
 
 	GenerationContext.CompilationContext->ComponentInfos.Add(ComponentInfo);
 

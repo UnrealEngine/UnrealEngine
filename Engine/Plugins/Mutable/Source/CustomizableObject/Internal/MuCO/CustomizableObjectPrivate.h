@@ -1723,6 +1723,8 @@ enum class ECustomizableObjectVersions : int32
 	FixSkinWeightProfilesConversion,
 
 	MaterialIDMovedToArgs,
+	
+	FixMissingLODSettings,
 
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
