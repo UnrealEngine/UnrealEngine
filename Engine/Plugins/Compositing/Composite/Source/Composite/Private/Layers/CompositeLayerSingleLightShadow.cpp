@@ -164,6 +164,23 @@ UCompositeLayerSingleLightShadow::UCompositeLayerSingleLightShadow(const FObject
 	Operation = ECompositeCoreMergeOp::Multiply;
 }
 
+void UCompositeLayerSingleLightShadow::OnRemoved()
+{
+	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+	// Note: We don't use IsValid(..) since destruction should proceed even if the actor is pending kill.
+	if (CompositeActor != nullptr)
+	{
+		CompositeActor->DestroySceneCaptures(this);
+	}
+}
+
+void UCompositeLayerSingleLightShadow::BeginDestroy()
+{
+	Super::BeginDestroy();
+
+	OnRemoved(); // Redundant remove call for safety
+}
+
 #if WITH_EDITOR
 void UCompositeLayerSingleLightShadow::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {

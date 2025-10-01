@@ -49,7 +49,8 @@ void UCompositeViewProjectionComponent::SetTargetComponent(const FComponentRefer
 
 void UCompositeViewProjectionComponent::InitDefaultCamera()
 {
-	if (ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>())
+	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+	if (IsValid(CompositeActor))
 	{
 		// Special case when the component is owned by the composite actor: we use its camera component reference directly.
 		SetTargetComponent(CompositeActor->GetCamera());

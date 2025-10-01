@@ -5,6 +5,7 @@
 #include "Editor.h"
 #include "EngineUtils.h"
 #include "EngineAnalytics.h"
+#include "HoldoutCompositeComponent.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "IConcertSyncClient.h"
 #include "IConcertSyncClientModule.h"
@@ -24,6 +25,7 @@
 #include "Layers/CompositeLayerSceneCapture.h"
 #include "Layers/CompositeLayerShadowReflection.h"
 #include "Layers/CompositeLayerSingleLightShadow.h"
+#include "Misc/MessageDialog.h"
 #include "UI/SCompositeEditorPanel.h"
 
 #define LOCTEXT_NAMESPACE "CompositeEditorModule"
@@ -33,6 +35,8 @@ DEFINE_LOG_CATEGORY(LogCompositeEditor);
 void FCompositeEditorModule::StartupModule()
 {
 	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FCompositeEditorModule::OnPostEngineInit);
+
+	UHoldoutCompositeComponent::OnComponentCreatedDelegate.AddRaw(this, &FCompositeEditorModule::TriggerHoldoutCompositeWarning);
 
 	FCompositeEditorCommands::Register();
 	FCompositeEditorStyle::Register();
@@ -54,10 +58,12 @@ void FCompositeEditorModule::ShutdownModule()
 	FCompositeEditorCommands::Unregister();
 	FCompositeEditorStyle::Unregister();
 	
-	if (GEditor != nullptr)
+	if (GEditor)
 	{
 		GEditor->OnLevelActorAdded().RemoveAll(this);
 	}
+
+	UHoldoutCompositeComponent::OnComponentCreatedDelegate.RemoveAll(this);
 	
 	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 }
@@ -115,7 +121,11 @@ void FCompositeEditorModule::OnLevelActorAdded(AActor* InActor)
 
 void FCompositeEditorModule::OnConcertSessionStartup(TSharedRef<IConcertClientSession> InSession)
 {
-	const UWorld* World = GEditor->GetEditorWorldContext().World();
+	UWorld* World = nullptr;
+	if (GEditor)
+	{
+		World = GEditor->GetEditorWorldContext().World();
+	}
 
 	if (IsValid(World))
 	{
@@ -126,6 +136,45 @@ void FCompositeEditorModule::OnConcertSessionStartup(TSharedRef<IConcertClientSe
 			{
 				CompositeActor->JoinConcertSession();
 			}
+		}
+	}
+}
+
+void FCompositeEditorModule::TriggerHoldoutCompositeWarning(const UHoldoutCompositeComponent* InComponent)
+{
+	static bool bWarnOnce = true;
+
+	if (bWarnOnce)
+	{
+		int32 CompositeActorNum = 0;
+		UWorld* World = nullptr;
+		if (GEditor)
+		{
+			World = GEditor->GetEditorWorldContext().World();
+		}
+
+		if (IsValid(World))
+		{
+			for (TActorIterator<ACompositeActor> It(World); It; ++It)
+			{
+				ACompositeActor* CompositeActor = *It;
+				if (IsValid(CompositeActor))
+				{
+					CompositeActorNum++;
+				}
+			}
+		}
+
+		if (CompositeActorNum > 0)
+		{
+			FNotificationInfo Info(LOCTEXT("FCompositeEditorModuleHoldoutCompositeCreated", "Holdout composite components are not designed to be used with the new Composite Actor. Prefer registering meshes on a plate layer directly."));
+			Info.Image = FAppStyle::GetBrush(TEXT("MessageLog.Warning"));
+			Info.bFireAndForget = true;
+			Info.FadeOutDuration = 4.0f;
+			Info.ExpireDuration = 8.0f;
+			FSlateNotificationManager::Get().AddNotification(Info);
+
+			bWarnOnce = false;
 		}
 	}
 }

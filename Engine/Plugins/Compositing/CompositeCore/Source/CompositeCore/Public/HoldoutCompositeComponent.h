@@ -7,6 +7,10 @@
 
 #include "HoldoutCompositeComponent.generated.h"
 
+class UHoldoutCompositeComponent;
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FHoldoutCompositeComponentDelegate, const UHoldoutCompositeComponent*);
+
 UCLASS(MinimalAPI, ClassGroup = Rendering, HideCategories=(Activation, Transform, Lighting, Rendering, Tags, Cooking, Physics, LOD, AssetUserData, Navigation), editinlinenew, meta = (BlueprintSpawnableComponent))
 class UHoldoutCompositeComponent : public USceneComponent
 {
@@ -24,6 +28,7 @@ public:
 	//~ End UActorComponent interface
 	
 	//~ Begin USceneComponent Interface.
+	virtual void OnComponentCreated() override;
 	virtual void OnAttachmentChanged() override;
 	virtual void DetachFromComponent(const FDetachmentTransformRules& DetachmentRules) override;
 	//~ End USceneComponent Interface
@@ -39,6 +44,9 @@ public:
 	/* Set the enabled state of the component. */
 	UFUNCTION(BlueprintSetter)
 	COMPOSITECORE_API void SetEnabled(bool bInEnabled);
+
+	/** Event fired once a component is created. */
+	COMPOSITECORE_API static FHoldoutCompositeComponentDelegate OnComponentCreatedDelegate;
 
 private:
 

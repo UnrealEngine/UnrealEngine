@@ -210,10 +210,8 @@ void UCompositeLayerPlate::PostLoad()
 	}
 }
 
-void UCompositeLayerPlate::BeginDestroy()
+void UCompositeLayerPlate::OnRemoved()
 {
-	Super::BeginDestroy();
-
 	FCompositeRenderTargetPool::Get().ReleaseTarget(MediaRenderTarget);
 	FCompositeRenderTargetPool::Get().ReleaseTarget(SceneRenderTarget);
 
@@ -223,11 +221,17 @@ void UCompositeLayerPlate::BeginDestroy()
 		TryCloseMediaProfileSource();
 		
 #if WITH_EDITOR
-		// Hook into pre/post save.
 		FEditorDelegates::PreSaveWorldWithContext.RemoveAll(this);
 		FEditorDelegates::PostSaveWorldWithContext.RemoveAll(this);
 #endif // WITH_EDITOR
 	}
+}
+
+void UCompositeLayerPlate::BeginDestroy()
+{
+	Super::BeginDestroy();
+
+	OnRemoved(); // Redundant remove call for safety
 }
 
 const TArray<TSoftObjectPtr<AActor>> UCompositeLayerPlate::GetCompositeMeshes() const
@@ -767,13 +771,13 @@ void UCompositeLayerPlate::HandleEnabledStateChange(bool bInEnabled, UCompositeC
 
 bool UCompositeLayerPlate::IsCompositeMeshActorAlreadyInUse(TSoftObjectPtr<AActor> InCompositeMeshActor) const
 {
-	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+	const ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
 	if (!IsValid(CompositeActor))
 	{
 		return false;
 	}
 
-	for (const TObjectPtr<UCompositeLayerBase>& Layer : CompositeActor->CompositeLayers)
+	for (const TObjectPtr<UCompositeLayerBase>& Layer : CompositeActor->GetCompositeLayers())
 	{
 		const UCompositeLayerPlate* PlateLayer = Cast<UCompositeLayerPlate>(Layer.Get());
 		if (IsValid(PlateLayer) && PlateLayer != this)

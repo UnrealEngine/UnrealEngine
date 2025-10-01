@@ -45,6 +45,8 @@ public:
 	/** Destructor. */
 	UE_API virtual ~UCompositeLayerPlate();
 
+	UE_API virtual void OnRemoved() override;
+
 	/** Set the enabled state. */
 	UE_API virtual void SetEnabled(bool bInEnabled) override;
 

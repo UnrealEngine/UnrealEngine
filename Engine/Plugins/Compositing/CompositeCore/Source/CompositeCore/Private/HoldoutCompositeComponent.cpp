@@ -64,6 +64,8 @@ namespace UE
 	}
 }
 
+FHoldoutCompositeComponentDelegate UHoldoutCompositeComponent::OnComponentCreatedDelegate;
+
 UHoldoutCompositeComponent::UHoldoutCompositeComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -142,6 +144,13 @@ void UHoldoutCompositeComponent::PostEditChangeProperty(FPropertyChangedEvent& P
 	}
 }
 #endif
+
+void UHoldoutCompositeComponent::OnComponentCreated()
+{
+	Super::OnComponentCreated();
+
+	OnComponentCreatedDelegate.Broadcast(this);
+}
 
 void UHoldoutCompositeComponent::OnAttachmentChanged()
 {

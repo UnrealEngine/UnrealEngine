@@ -72,12 +72,15 @@ public:
 	UE_API virtual void UnregisterAllComponents(bool bForReregister = false) override;
 	UE_API virtual void PostUnregisterAllComponents() override;
 	UE_API virtual void Tick(float DeltaSeconds) override;
+	UE_API virtual void Destroyed() override;
 	//~ End AActor Interface
 
 #if WITH_EDITOR
 	UE_API virtual void PreDuplicateFromRoot(FObjectDuplicationParameters& DupParams) override;
 	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
 	UE_API virtual void PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedChainEvent) override;
+	UE_API virtual void PreEditUndo() override;
+	UE_API virtual void PostEditUndo() override;
 	UE_API virtual void PostTransacted(const FTransactionObjectEvent& TransactionEvent) override;
 	UE_API virtual void SetIsTemporarilyHiddenInEditor(bool bIsHidden) override;
 	UE_API virtual bool ShouldTickIfViewportsOnly() const override;
@@ -107,6 +110,17 @@ public:
 	UFUNCTION(BlueprintSetter)
 	UE_API void SetCamera(const FComponentReference& InComponentReference);
 
+	/** Get the composite layers. */
+	UFUNCTION(BlueprintGetter)
+	UE_API TArray<UCompositeLayerBase*> GetCompositeLayers();
+
+	/** Get the composite layers. */
+	UE_API const TArray<TObjectPtr<UCompositeLayerBase>>& GetCompositeLayers() const;
+
+	/** Set the composite layers. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetCompositeLayers(TArray<UCompositeLayerBase*> InLayers);
+
 	/** Bind to this to get a callback when the enabled state changes. */
 	FOnCompositeActorEnabledStateChange OnEnabledStateChange;
 
@@ -133,10 +147,10 @@ private:
 	UPROPERTY(EditInstanceOnly, BlueprintGetter = GetCamera, BlueprintSetter = SetCamera, Category = "Composite", meta = (AllowPrivateAccess, UseComponentPicker, AllowAnyActor, AllowedClasses = "/Script/Engine.CameraComponent, /Script/CinematicCamera.CineCameraComponent"))
 	FComponentReference Camera;
 
-public:
-	/** Convenience pre-configured layer of passes. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "Composite", meta = (DisplayName = "Layers"))
+	/** Array of composite layers for merging or processing images. */
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetCompositeLayers, BlueprintSetter = SetCompositeLayers, Instanced, Category = "Composite", meta = (DisplayName = "Layers"))
 	TArray<TObjectPtr<UCompositeLayerBase>> CompositeLayers;
+public:
 
 	/** Also provide the post-processing composite graph to SSR input. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
@@ -196,6 +210,7 @@ private:
 	bool bIsModifyingAProperty;
 
 	/** Befriend the actor's editor customizations. */
+	friend class SCompositePanelLayerTree;
 	friend class FCompositeActorCustomization;
 	friend class FCompositeActorPanelDetailCustomization;
 };
