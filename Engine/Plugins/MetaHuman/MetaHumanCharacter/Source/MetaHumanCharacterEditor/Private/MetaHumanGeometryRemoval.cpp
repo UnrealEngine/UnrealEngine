@@ -46,7 +46,7 @@ bool TryCombineHiddenFaceMaps(TConstArrayView<FHiddenFaceMapImage> SourceMaps, F
 			|| SourceMap.Settings.MaxCullValue > SourceMap.Settings.MinKeepValue
 			|| SourceMap.Settings.MinKeepValue > 1.0f)
 		{
-			OutFailureReason = FText::Format(LOCTEXT("NoSourceData", "Source map {0} has invalid values for MinKeepValue ({1}) and MaxCullValue ({2}) and can't be used"), 
+			OutFailureReason = FText::Format(LOCTEXT("InvalidSourceSettings", "Source map {0} has invalid values for MinKeepValue ({1}) and MaxCullValue ({2}) and can't be used"), 
 				FText::FromString(SourceMap.DebugName), SourceMap.Settings.MinKeepValue, SourceMap.Settings.MaxCullValue);
 
 			return false;
