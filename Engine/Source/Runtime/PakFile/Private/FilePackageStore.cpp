@@ -401,7 +401,7 @@ TConstArrayView<uint32> FFilePackageStoreBackend::GetSoftReferences(FPackageId P
 			if (Container != nullptr)
 			{
 				// to do: figure out a better way to make sure softreference information wasn't loaded for this container, also this should make the outer request fail completely and error with appropriate information
-				if (Container->ContainerHeader->SoftPackageReferences.bLoadedSoftPackageReferences)
+				if (!Container->ContainerHeader->SoftPackageReferences.bLoadedSoftPackageReferences)
 				{
 					UE_LOG(LogFilePackageStore, Error, TEXT("Attempting to read softreference information for package %s but container %s never loaded softreference information"), *LexToString(PackageId), *LexToString(Container->ContainerHeader->ContainerId));
 				}
