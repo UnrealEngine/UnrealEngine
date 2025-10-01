@@ -32,6 +32,7 @@ public class SubmitToolTarget : TargetRules
 		bCompileWithPluginSupport		= true;
 		bBuildRequiresCookedData		= false;
 		bEnableTrace					= true;
+		bForceDisableAutomationTests	= true;
 
 		bHasExports = false;
 		EnablePlugins.Add("PerforceSourceControl");
