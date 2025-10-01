@@ -159,12 +159,12 @@ bool UPCGMetaDataPartitionDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 	{
 		const uint32 AnalysisDataIndex = AnalysisDataIndices[InputDataIndex];
 
-		if (!ensure(InBinding->InputDataCollection.TaggedData.IsValidIndex(AnalysisDataIndex)))
+		if (!ensure(InBinding->GetInputDataCollection().TaggedData.IsValidIndex(AnalysisDataIndex)))
 		{
 			continue;
 		}
 
-		const UPCGParamData* AnalysisResultsData = Cast<UPCGParamData>(InBinding->InputDataCollection.TaggedData[AnalysisDataIndex].Data);
+		const UPCGParamData* AnalysisResultsData = Cast<UPCGParamData>(InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data);
 		const UPCGMetadata* AnalysisMetadata = AnalysisResultsData ? AnalysisResultsData->ConstMetadata() : nullptr;
 
 		const FPCGMetadataAttributeBase* AnalysisCountAttributeBase = AnalysisMetadata ? AnalysisMetadata->GetConstAttribute(PCGCountUniqueAttributeValuesConstants::ValueCountAttributeName) : nullptr;
@@ -192,7 +192,7 @@ bool UPCGMetaDataPartitionDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 		}
 		else
 		{
-			if (InBinding->InputDataCollection.TaggedData[AnalysisDataIndex].Data->IsA<UPCGProxyForGPUData>())
+			if (InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data->IsA<UPCGProxyForGPUData>())
 			{
 				UE_LOG(LogPCG, Error, TEXT("Data was not read back."));
 			}

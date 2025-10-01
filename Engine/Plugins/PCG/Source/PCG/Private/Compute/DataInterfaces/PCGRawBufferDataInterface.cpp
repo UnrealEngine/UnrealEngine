@@ -131,7 +131,7 @@ bool UPCGRawBufferDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* In
 	{
 		check(!GetDownstreamInputPinLabelAliases().IsEmpty());
 
-		const TArray<FPCGTaggedData> TaggedDatas = InBinding->InputDataCollection.GetInputsByPin(GetDownstreamInputPinLabelAliases()[0]);
+		const TArray<FPCGTaggedData> TaggedDatas = InBinding->GetInputDataCollection().GetInputsByPin(GetDownstreamInputPinLabelAliases()[0]);
 
 		if (!TaggedDatas.IsEmpty())
 		{

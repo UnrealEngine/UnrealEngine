@@ -298,7 +298,7 @@ void UPCGTextureDataProvider::BuildInfosFromDataCollection(UPCGDataBinding* InBi
 
 	// Take any input pin label alias to obtain the data from the input data collection.
 	check(!GetDownstreamInputPinLabelAliases().IsEmpty());
-	const TArray<FPCGTaggedData> InputTaggedData = InBinding->InputDataCollection.GetInputsByPin(GetDownstreamInputPinLabelAliases()[0]);
+	const TArray<FPCGTaggedData> InputTaggedData = InBinding->GetInputDataCollection().GetInputsByPin(GetDownstreamInputPinLabelAliases()[0]);
 
 	for (int I = 0; I < InputTaggedData.Num(); ++I)
 	{
@@ -339,7 +339,7 @@ void UPCGTextureDataProvider::BuildInfosFromDataDescription(UPCGDataBinding* InB
 {
 	check(InBinding);
 
-	TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->ContextHandle.Pin();
+	TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->GetContextHandle().Pin();
 	FPCGContext* Context = ContextHandle ? ContextHandle->GetContext() : nullptr;
 
 	if (!ensure(Context))

@@ -133,8 +133,8 @@ void UPCGVirtualTextureDataProvider::Initialize(const UComputeDataInterface* InD
 	const UPCGComponent* SourceComponent = Cast<UPCGComponent>(Binding->GetExecutionSource());
 
 	// Take any input pin label alias to obtain the data from the input data collection.
-	check(!GetDownstreamInputPinLabelAliases().IsEmpty());
-	const TArray<FPCGTaggedData> InputTaggedData = Binding->InputDataCollection.GetInputsByPin(GetDownstreamInputPinLabelAliases()[0]);
+	check(!DataInterface->GetDownstreamInputPinLabelAliases().IsEmpty());
+	const TArray<FPCGTaggedData> InputTaggedData = Binding->GetInputDataCollection().GetInputsByPin(DataInterface->GetDownstreamInputPinLabelAliases()[0]);
 
 	// Sampling of virtual textures is not supported outside of runtime generation at this time, because the RuntimeGenScheduler is responsible for priming the virtual textures.
 	if (!SourceComponent || !SourceComponent->IsManagedByRuntimeGenSystem())

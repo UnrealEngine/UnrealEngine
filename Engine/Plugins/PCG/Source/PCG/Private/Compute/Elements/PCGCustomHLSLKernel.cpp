@@ -1940,7 +1940,6 @@ const FPCGPinPropertiesGPU* UPCGCustomHLSLKernel::GetFirstOutputPin() const
 int UPCGCustomHLSLKernel::GetElementCountForInputPin(const FPCGPinProperties& InInputPinProps, const UPCGDataBinding* InBinding) const
 {
 	check(InBinding);
-	check(InBinding->Graph);
 
 	const TSharedPtr<const FPCGDataCollectionDesc> InputDesc = InBinding->GetCachedKernelPinDataDesc(this, InInputPinProps.Label, /*bIsInputPin=*/true);
 

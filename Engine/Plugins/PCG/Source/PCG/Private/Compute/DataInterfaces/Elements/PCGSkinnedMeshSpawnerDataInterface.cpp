@@ -237,7 +237,7 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(U
 		return false;
 	}
 
-	const UPCGParamData* AnalysisResultsData = Cast<UPCGParamData>(InBinding->InputDataCollection.TaggedData[AnalysisDataIndex].Data);
+	const UPCGParamData* AnalysisResultsData = Cast<UPCGParamData>(InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data);
 	const UPCGMetadata* AnalysisMetadata = AnalysisResultsData ? AnalysisResultsData->ConstMetadata() : nullptr;
 
 	const FPCGMetadataAttributeBase* AnalysisValueAttributeBase = AnalysisMetadata ? AnalysisMetadata->GetConstAttribute(PCGCountUniqueAttributeValuesConstants::ValueAttributeName) : nullptr;
@@ -263,7 +263,7 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PerformPreExecuteReadbacks_GameThread(U
 	{
 		UE_LOG(LogPCG, Warning, TEXT("No analysis data received by static mesh spawner kernel, worst case instance allocations will be made."));
 
-		if (InBinding->InputDataCollection.TaggedData[AnalysisDataIndex].Data->IsA<UPCGProxyForGPUData>())
+		if (InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data->IsA<UPCGProxyForGPUData>())
 		{
 			UE_LOG(LogPCG, Error, TEXT("Data was not read back."));
 		}
@@ -287,22 +287,22 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBi
 
 	if (!bRegisteredPrimitives)
 	{
-		InBinding->MeshSpawnersToPrimitives.Add(GetProducerKernel(), {});
+		InBinding->AddMeshSpawnerPrimitives(GetProducerKernel(), {});
 		bRegisteredPrimitives = true;
 	}
 
-	TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->ContextHandle.Pin();
+	TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->GetContextHandle().Pin();
 	FPCGContext* Context = ContextHandle ? ContextHandle->GetContext() : nullptr;
 	if (!ensure(Context))
 	{
-		InBinding->CompletedMeshSpawners.Add(GetProducerKernel());
+		InBinding->AddCompletedMeshSpawnerKernel(GetProducerKernel());
 		return true;
 	}
 
 	UPCGComponent* SourceComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
 	if (!ensure(SourceComponent))
 	{
-		InBinding->CompletedMeshSpawners.Add(GetProducerKernel());
+		InBinding->AddCompletedMeshSpawnerKernel(GetProducerKernel());
 		return true;
 	}
 
@@ -313,7 +313,7 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBi
 
 		if (!ensure(InputDataDesc))
 		{
-			InBinding->CompletedMeshSpawners.Add(GetProducerKernel());
+			InBinding->AddCompletedMeshSpawnerKernel(GetProducerKernel());
 			return true;
 		}
 
@@ -353,7 +353,7 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBi
 					FText::FromName(SelectorName)));
 			}
 
-			InBinding->CompletedMeshSpawners.Add(GetProducerKernel());
+			InBinding->AddCompletedMeshSpawnerKernel(GetProducerKernel());
 			return true;
 		}
 
@@ -416,12 +416,12 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBi
 		else
 		{
 			// No component set up means we have no more work to do.
-			InBinding->CompletedMeshSpawners.Add(GetProducerKernel());
+			InBinding->AddCompletedMeshSpawnerKernel(GetProducerKernel());
 			return true;
 		}
 	}
 
-	InBinding->CompletedMeshSpawners.Add(GetProducerKernel());
+	InBinding->AddCompletedMeshSpawnerKernel(GetProducerKernel());
 	return true;
 }
 
@@ -618,7 +618,7 @@ void UPCGSkinnedMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext*
 		PrimitiveSelectionCDF.SetNumZeroed(PrimitiveDescriptors.Num());
 	}
 
-	FPCGSpawnerPrimitives& Primitives = InBinding->MeshSpawnersToPrimitives.FindOrAdd(GetProducerKernel());
+	FPCGSpawnerPrimitives& Primitives = InBinding->FindOrAddMeshSpawnerPrimitives(GetProducerKernel());
 	Primitives.NumCustomFloats = CustomFloatCount;
 	Primitives.AttributeIdOffsetStrides = AttributeIdOffsetStrides;
 	Primitives.SelectorAttributeId = SelectorAttributeId;
@@ -645,7 +645,7 @@ bool UPCGSkinnedMeshSpawnerDataProvider::SetupPrimitives(FPCGContext* InContext,
 		return true;
 	}
 
-	FPCGSpawnerPrimitives* Primitives = InBinding->MeshSpawnersToPrimitives.Find(GetProducerKernel());
+	FPCGSpawnerPrimitives* Primitives = InBinding->FindMeshSpawnerPrimitives(GetProducerKernel());
 	if (!Primitives)
 	{
 		return true;

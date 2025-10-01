@@ -29,9 +29,9 @@ FPCGDataUploadAdaptor::FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, con
 	// Are all our data items coming direct from GPU - and importantly are a complete, single data collection?
 	bool bMultipleBuffersEncountered = false;
 	TSharedPtr<const FPCGProxyForGPUDataCollection> UniqueDataCollection;
-	for (int InputDataIndex = 0; InputDataIndex < DataBinding->InputDataCollection.TaggedData.Num(); ++InputDataIndex)
+	for (int InputDataIndex = 0; InputDataIndex < DataBinding->GetInputDataCollection().TaggedData.Num(); ++InputDataIndex)
 	{
-		const FName DataPin = DataBinding->InputDataCollection.TaggedData[InputDataIndex].Pin;
+		const FName DataPin = DataBinding->GetInputDataCollection().TaggedData[InputDataIndex].Pin;
 
 		if (InInputPinLabel != DataPin)
 		{
@@ -40,7 +40,7 @@ FPCGDataUploadAdaptor::FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, con
 
 		++NumDataForThisPin;
 
-		const UPCGProxyForGPUData* DataGPU = Cast<UPCGProxyForGPUData>(DataBinding->InputDataCollection.TaggedData[InputDataIndex].Data);
+		const UPCGProxyForGPUData* DataGPU = Cast<UPCGProxyForGPUData>(DataBinding->GetInputDataCollection().TaggedData[InputDataIndex].Data);
 		if (!DataGPU)
 		{
 			// Encountered CPU data, no reuse for now.
@@ -152,7 +152,7 @@ bool FPCGDataUploadAdaptor::PrepareData_GameThread(const UPCGComputeKernel* InPr
 
 		bool bAllDataReady = true;
 
-		for (FPCGTaggedData& TaggedData : Binding->InputDataCollection.TaggedData)
+		for (FPCGTaggedData& TaggedData : Binding->GetInputDataCollectionMutable().TaggedData)
 		{
 			if (TaggedData.Pin != InputPinLabel)
 			{
@@ -188,7 +188,7 @@ bool FPCGDataUploadAdaptor::PrepareData_GameThread(const UPCGComputeKernel* InPr
 		PCGComputeHelpers::NotifyCPUToGPUUpload(Binding, InProducerKernel, InProducerSettings);
 #endif
 
-		TargetDataCollectionDesc->PackDataCollection(Binding->InputDataCollection, InputPinLabel, Binding, PackedDataCollection);
+		TargetDataCollectionDesc->PackDataCollection(Binding->GetInputDataCollection(), InputPinLabel, Binding, PackedDataCollection);
 	}
 
 	return true;

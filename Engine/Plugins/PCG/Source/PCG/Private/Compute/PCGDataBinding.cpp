@@ -319,6 +319,66 @@ const FPCGKernelParams* UPCGDataBinding::GetCachedKernelParams(int32 InKernelInd
 	return KernelParamsCache.GetCachedKernelParams(InKernelIndex);
 }
 
+TArray<FPCGDataToDebug>& UPCGDataBinding::GetDataToDebugMutable()
+{
+	return DataToDebug;
+}
+
+TArray<FPCGDataToDebug>& UPCGDataBinding::GetDataToInspectMutable()
+{
+	return DataToInspect;
+}
+
+void UPCGDataBinding::AddCompletedMeshSpawnerKernel(TObjectPtr<const UComputeKernel> InCompletedMeshSpawnerKernel)
+{
+	CompletedMeshSpawners.Add(InCompletedMeshSpawnerKernel);
+}
+
+bool UPCGDataBinding::IsMeshSpawnerKernelComplete(TObjectPtr<const UComputeKernel> InMeshSpawnerKernel) const
+{
+	return CompletedMeshSpawners.Contains(InMeshSpawnerKernel);
+}
+
+void UPCGDataBinding::AddMeshSpawnerPrimitives(TObjectPtr<const UComputeKernel> InMeshSpawnerKernel, const FPCGSpawnerPrimitives& Primitives)
+{
+	MeshSpawnersToPrimitives.Add(InMeshSpawnerKernel, Primitives);
+}
+
+void UPCGDataBinding::AddMeshSpawnerPrimitives(TObjectPtr<const UComputeKernel> InMeshSpawnerKernel, FPCGSpawnerPrimitives&& Primitives)
+{
+	MeshSpawnersToPrimitives.Add(InMeshSpawnerKernel, MoveTempIfPossible(Primitives));
+}
+
+FPCGSpawnerPrimitives& UPCGDataBinding::FindOrAddMeshSpawnerPrimitives(TObjectPtr<const UComputeKernel> InMeshSpawnerKernel)
+{
+	return MeshSpawnersToPrimitives.FindOrAdd(InMeshSpawnerKernel);
+}
+
+FPCGSpawnerPrimitives* UPCGDataBinding::FindMeshSpawnerPrimitives(TObjectPtr<const UComputeKernel> InMeshSpawnerKernel)
+{
+	return MeshSpawnersToPrimitives.Find(InMeshSpawnerKernel);
+}
+
+const UPCGComputeGraph* UPCGDataBinding::GetComputeGraph() const
+{
+	return Graph;
+}
+
+const FPCGDataCollection& UPCGDataBinding::GetInputDataCollection() const
+{
+	return InputDataCollection;
+}
+
+FPCGDataCollection& UPCGDataBinding::GetInputDataCollectionMutable()
+{
+	return InputDataCollection;
+}
+
+const FPCGDataCollection& UPCGDataBinding::GetOutputDataCollection() const
+{
+	return OutputDataCollection;
+}
+
 void UPCGDataBinding::AddInputDataAttributesToTable()
 {
 	for (const FPCGTaggedData& Data : InputDataCollection.TaggedData)

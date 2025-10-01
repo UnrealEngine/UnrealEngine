@@ -223,14 +223,16 @@ void FPCGKernelParamsCache::CacheOverridableParamDataIndices(FPCGContext* InCont
 
 	if (OverridableParamDataIndices.IsEmpty())
 	{
-		if (!ensure(InDataBinding->Graph))
+		const UPCGComputeGraph* ComputeGraph = InDataBinding->GetComputeGraph();
+
+		if (!ensure(ComputeGraph))
 		{
 			return;
 		}
 
-		for (int32 KernelIndex = 0; KernelIndex < InDataBinding->Graph->GetNumKernels(); ++KernelIndex)
+		for (int32 KernelIndex = 0; KernelIndex < ComputeGraph->GetNumKernels(); ++KernelIndex)
 		{
-			const UPCGComputeKernel* Kernel = Cast<UPCGComputeKernel>(InDataBinding->Graph->GetKernel(KernelIndex));
+			const UPCGComputeKernel* Kernel = Cast<UPCGComputeKernel>(ComputeGraph->GetKernel(KernelIndex));
 
 			if (ensure(Kernel))
 			{
@@ -290,14 +292,16 @@ void FPCGKernelParamsCache::CreateAndCacheKernelParams(FPCGContext* InContext, c
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGKernelParamsCache::CreateAndCacheKernelParams);
 	check(InDataBinding);
 
-	if (!ensure(InDataBinding->Graph))
+	const UPCGComputeGraph* ComputeGraph = InDataBinding->GetComputeGraph();
+
+	if (!ensure(ComputeGraph))
 	{
 		return;
 	}
 
-	for (int32 KernelIndex = 0; KernelIndex < InDataBinding->Graph->GetNumKernels(); ++KernelIndex)
+	for (int32 KernelIndex = 0; KernelIndex < ComputeGraph->GetNumKernels(); ++KernelIndex)
 	{
-		const UPCGComputeKernel* Kernel = Cast<UPCGComputeKernel>(InDataBinding->Graph->GetKernel(KernelIndex));
+		const UPCGComputeKernel* Kernel = Cast<UPCGComputeKernel>(ComputeGraph->GetKernel(KernelIndex));
 		const UPCGSettings* Settings = ensure(Kernel) ? Kernel->GetSettings() : nullptr;
 
 		if (!Settings)
@@ -325,7 +329,7 @@ void FPCGKernelParamsCache::CreateAndCacheKernelParams(FPCGContext* InContext, c
 			for (const TPair<FPCGKernelOverridableParam, int32>& OverridableParamAndDataIndex : *OverridableParams)
 			{
 				const FPCGKernelOverridableParam& OverridableParam = OverridableParamAndDataIndex.Key;
-				const UPCGData* Data = InDataBinding->InputDataCollection.TaggedData[OverridableParamAndDataIndex.Value].Data;
+				const UPCGData* Data = InDataBinding->GetInputDataCollection().TaggedData[OverridableParamAndDataIndex.Value].Data;
 				const FProperty* OverrideProperty = KernelParamsStructType ? KernelParamsStructType->FindPropertyByName(OverridableParam.Label) : nullptr;
 
 				if (!OverrideProperty)
