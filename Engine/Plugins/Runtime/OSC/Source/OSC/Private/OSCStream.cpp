@@ -220,9 +220,16 @@ namespace UE::OSC
 	void FStream::WriteBlob(TArray<uint8>& Blob)
 	{
 		WriteInt32(Blob.Num());
-		for (int32 i = 0; i < Blob.Num(); i++)
+		Write(Blob.GetData(), Blob.Num());
+
+		const int32 UnboundByteCount = Blob.Num() % 4;
+		if (UnboundByteCount != 0)
 		{
-			Write(&Blob[i], 4u);
+			const int32 NumPaddingZeros = 4 - UnboundByteCount;
+			for (int32 i = 0; i < NumPaddingZeros; i++)
+			{
+				WriteChar('\0');
+			}
 		}
 	}
 
