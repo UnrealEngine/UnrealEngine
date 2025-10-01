@@ -934,6 +934,7 @@ TIoStatusOr<FIoContainerHeader> FFileIoStoreReader::ReadContainerHeader(bool bRe
 		ContainerHeader = FIoContainerHeader();
 	}
 
+	// todo, ensure here if the container didn't include softreferences and we want to load them, the size check isn't really sufficent
 	if (bReadSoftRefs)
 	{
 		if (ContainerHeader.SoftPackageReferencesSerialInfo.Offset < 0)
@@ -1324,8 +1325,8 @@ TIoStatusOr<FIoContainerHeader> FFileIoStore::Mount(
 		}
 	}
 
-	const bool bWithSoftRefs = EnumHasAnyFlags(Options, UE::IoStore::ETocMountOptions::WithSoftReferences);
-	TIoStatusOr<FIoContainerHeader> ContainerHeaderReadResult = Reader->ReadContainerHeader(bWithSoftRefs);
+	TIoStatusOr<FIoContainerHeader> ContainerHeaderReadResult = Reader->ReadContainerHeader(
+		EnumHasAnyFlags(Options, UE::IoStore::ETocMountOptions::WithSoftReferences));
 	FIoContainerHeader ContainerHeader;
 	if (ContainerHeaderReadResult.IsOk())
 	{
@@ -1348,12 +1349,7 @@ TIoStatusOr<FIoContainerHeader> FFileIoStore::Mount(
 			return A->GetContainerInstanceId() > B->GetContainerInstanceId();
 		});
 		IoStoreReaders.Insert(MoveTemp(Reader), InsertionIndex);
-
-		UE_LOG(LogIoDispatcher, Display, TEXT("Mounting container '%s' in location slot %d (mount options '%s'%s)"),
-			InTocPath, InsertionIndex, LexToString(Options),
-			bWithSoftRefs
-				? *FString::Printf(TEXT(", soft reference count: %d"), ContainerHeader.SoftPackageReferences.PackageIds.Num())
-				: TEXT(""));
+		UE_LOG(LogIoDispatcher, Display, TEXT("Mounting container '%s' in location slot %d"), InTocPath, InsertionIndex);
 	}
 
 	return ContainerHeader;
