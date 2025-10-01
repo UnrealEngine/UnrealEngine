@@ -293,8 +293,12 @@ void UMoverNetworkPhysicsLiaisonComponentBase::HandleComponentPhysicsStateChange
 	{
 		if (UMoverComponent& MoverComp = GetMoverComponent(); MoverComp.ModeFSM)
 		{
+			MoverComp.RollbackBlackboard_InternalWrapper->BeginSimulationFrame(GetCurrentAsyncMoverTimeStep_External());
+
 			MoverComp.ModeFSM->SetModeImmediately(MoverComp.StartingMovementMode);
 			MoverComp.SimBlackboard->InvalidateAll();
+
+			MoverComp.RollbackBlackboard_InternalWrapper->EndSimulationFrame();
 		}
 
 		InitializeSimOutputData();
