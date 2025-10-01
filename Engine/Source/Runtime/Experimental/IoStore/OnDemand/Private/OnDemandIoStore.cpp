@@ -58,7 +58,7 @@ static FAutoConsoleVariableRef CVar_HttpIoDispatcherEnabled(
 	TEXT("iax.HttpIoDispatcherEnabled"),
 	GHttpIoDispatcherEnabled,
 	TEXT("Whether the HTTP I/O dispatcher should be enabled."),
-	ECVF_ReadOnly
+	ECVF_SaveForNextBoot
 );
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -345,6 +345,8 @@ FIoStatus FOnDemandIoStore::Initialize()
 
 	const bool bHttpIoDispatcherEnabled = (GHttpIoDispatcherEnabled || FParse::Param(FCommandLine::Get(), TEXT("HttpIoDispatcher")))
 		&& !FParse::Param(FCommandLine::Get(), TEXT("NoHttpIoDispatcher"));
+	FOnDemandIoBackendStats::Get()->SetHttpIoDispatcherEnabled(bHttpIoDispatcherEnabled);
+
 	if (bHttpIoDispatcherEnabled)
 	{
 		TUniquePtr<IIasCache> HttpCache;

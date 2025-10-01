@@ -434,6 +434,8 @@ struct FHttpRecentHistoryStatistics
 
 FHttpRecentHistoryStatistics GHttpHistory[(uint8)EHttpRequestType::NUM_SOURCES];
 
+// Debug flag indicating which HTTP backend is running
+static bool				GHttpIoDispatcherEnabled = false;
 // Experimental Http Stats
 static uint32			GHttpCdnCacheHit = 0;
 static uint32			GHttpCdnCacheMiss = 0;
@@ -762,6 +764,7 @@ void FOnDemandIoBackendStats::PrintOnScreenStatistics(FCoreDelegates::FSeverityM
 		TStringBuilder<256> BackendStatusText;
 		BackendStatusText << TEXT("IAS Backend Status: ");
 		BackendStatus.ToString(BackendStatusText);
+		BackendStatusText.Appendf(TEXT(" | HTTP I/O dispatcher: %s"), GHttpIoDispatcherEnabled ? TEXT("Enabled") : TEXT("Disabled"));
 
 		OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromStringView(BackendStatusText.ToView()));
 	}
@@ -957,6 +960,7 @@ void FOnDemandIoBackendStats::ReportEndPointAnalytics(TArray<FAnalyticsEventAttr
 
 		ReportHttpStats(TEXT("Ias"), EHttpRequestType::Streaming);
 		ReportHttpStats(TEXT("Iad"), EHttpRequestType::Installed);
+		AppendAnalyticsEventAttributeArray(OutAnalyticsArray, TEXT("HttpIoDispatcherEnabled"), GHttpIoDispatcherEnabled);
 	}
 
 	if (GIasReportCacheAnalyticsEnabled)
@@ -1364,6 +1368,11 @@ void FOnDemandIoBackendStats::OnHttpRequestCompleted()
 void FOnDemandIoBackendStats::OnApplicationResume()
 {
 	++GAppResumeCount;
+}
+
+void FOnDemandIoBackendStats::SetHttpIoDispatcherEnabled(bool bEnabled)
+{
+	GHttpIoDispatcherEnabled = bEnabled;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
