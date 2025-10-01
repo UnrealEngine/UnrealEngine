@@ -324,6 +324,11 @@ void UDynamicMaterialEditorSettings::ResetAllLayoutSettings()
 	bUVVisualizerVisible = true;
 	StagePreviewSize = 40.f;
 	PropertyPreviewSize = 64.f;
+
+	FPropertyChangedEvent PropertyChangeEvent(UDynamicMaterialEditorSettings::StaticClass()->FindPropertyByName(
+		GET_MEMBER_NAME_CHECKED(UDynamicMaterialEditorSettings, Layout)
+	));
+	OnSettingsChanged.Broadcast(PropertyChangeEvent);
 }
 
 TArray<FDMMaterialEffectList> UDynamicMaterialEditorSettings::GetEffectList() const
