@@ -111,6 +111,12 @@ void FChaosClothAssetTerminalNode_v2::SetAssetValue(TObjectPtr<UObject> Asset, U
 	{
 		using namespace UE::Chaos::ClothAsset;
 
+		// Check whether the context has just been cleared up, in which case force a rebuild by invalidating the checksum
+		if (Context.IsEmpty())
+		{
+			bClothCollectionChecksumValid = false;
+		}
+
 		TArray<TSharedRef<const FManagedArrayCollection>> InClothCollections = GetCleanedCollectionLodValues(Context);
 		TArray<TSharedRef<const FManagedArrayCollection>> ClothCollections = static_cast<const UChaosClothAsset*>(ClothAsset)->GetClothCollections();
 
