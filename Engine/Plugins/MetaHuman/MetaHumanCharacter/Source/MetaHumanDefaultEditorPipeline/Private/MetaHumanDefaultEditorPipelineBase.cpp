@@ -2026,9 +2026,8 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 		if (BakedMaterialInstance == nullptr)
 		{
 			FMessageLog(UE::MetaHuman::MessageLogName).Error()
-				->AddToken(FTextToken::Create(LOCTEXT("CreateBakedMaterial_Failed1", "Material baking: ")))
-				->AddToken(FUObjectToken::Create(BakedMaterial.Material))
-				->AddToken(FTextToken::Create(LOCTEXT("CreateBakedMaterial_Failed2", " must be a Material Instance")));
+				->AddToken(FTextToken::Create(LOCTEXT("CreateBakedMaterial_Failed1", "Material baking: Material must be a Material Instance")))
+				->AddToken(FUObjectToken::Create(BakedMaterial.Material));
 			return false;
 		}
 
@@ -2135,9 +2134,8 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 		if (!TextureGraphInstance->Graph())
 		{
 			FMessageLog(UE::MetaHuman::MessageLogName).Error()
-				->AddToken(FTextToken::Create(LOCTEXT("BakeFaceMatsFailure_TextureGraphInvalid1", "Material baking: ")))
-				->AddToken(FUObjectToken::Create(Graph.TextureGraphInstance))
-				->AddToken(FTextToken::Create(LOCTEXT("BakeFaceMatsFailure_TextureGraphInvalid2", " is in an invalid state after being duplicated")));
+				->AddToken(FTextToken::Create(LOCTEXT("BakeFaceMatsFailure_TextureGraphInvalid1", "Material baking: Material is in an invalid state after being duplicated")))
+				->AddToken(FUObjectToken::Create(Graph.TextureGraphInstance));
 
 			return false;
 		}
@@ -2168,7 +2166,7 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 			if (!Argument)
 			{
 				const FText Message = FText::Format(
-					LOCTEXT("BakeFaceMatsFailure_InputParamNotFound", "Material baking: Failed to find input parameter {0} in "),
+					LOCTEXT("BakeFaceMatsFailure_InputParamNotFound", "Material baking: Failed to find input parameter {0}"),
 					FText::FromName(InputMaterial.InputParameterName));
 
 				FMessageLog(UE::MetaHuman::MessageLogName).Error(Message)

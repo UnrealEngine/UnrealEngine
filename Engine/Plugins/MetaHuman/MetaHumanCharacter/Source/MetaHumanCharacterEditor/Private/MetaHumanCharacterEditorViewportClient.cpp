@@ -564,7 +564,7 @@ void FMetaHumanCharacterViewportClient::Draw(FViewport* InViewport, FCanvas* InC
 			DrawInfoOptions.bTitleLeft = true;
 			DrawInfoOptions.TopCenter.X = 140;
 			DrawInfoOptions.TopCenter.Y = 20;
-			DrawInfos(InCanvas, LOCTEXT("StatusTitle", "Status "), StatusInfos, DrawInfoOptions);
+			DrawInfos(InCanvas, LOCTEXT("StatusTitle", "Status"), StatusInfos, DrawInfoOptions);
 		}
 
 		if (!Shortcuts.IsEmpty())
