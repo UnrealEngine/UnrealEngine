@@ -3,9 +3,6 @@
 #pragma once
 
 #include "IPropertyTypeCustomization.h"
-//#include "IPropertyUtilities.h"
-
-//class IDetailLayoutBuilder;
 
 /**
  * Customization for FCinematicProduction

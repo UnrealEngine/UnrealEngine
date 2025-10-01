@@ -2,13 +2,9 @@
 
 #include "CinematicProductionCustomization.h"
 
-//#include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
-//#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "IDetailChildrenBuilder.h"
-//#include "Modules/ModuleManager.h"
 #include "ProductionSettings.h"
-//#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
 
 TSharedRef<IPropertyTypeCustomization> FCinematicProductionCustomization::MakeInstance()
