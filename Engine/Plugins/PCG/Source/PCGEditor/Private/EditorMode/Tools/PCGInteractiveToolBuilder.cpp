@@ -42,6 +42,7 @@ bool UE::PCG::EditorMode::Tool::BuildTool(UInteractiveTool* InTool)
 	}
 	
 	UPCGInteractiveToolSettings* Settings = NewObject<UPCGInteractiveToolSettings>(InTool, SettingsClass);
+	SettingsProperty->SetObjectPropertyValue(const_cast<void*>(PropertyAddress), Settings);
 	if(Settings->Initialize(InTool) == false)
 	{
 		Settings->Cancel(InTool);
@@ -52,7 +53,6 @@ bool UE::PCG::EditorMode::Tool::BuildTool(UInteractiveTool* InTool)
 		return false;
 	}
 	
-	SettingsProperty->SetObjectPropertyValue(const_cast<void*>(PropertyAddress), Settings);
 	Settings->RestoreProperties(InTool);
 	return true;
 }

@@ -132,6 +132,17 @@ void FPCGInteractiveToolWorkingData_PointArrayData::OnToolCancel(const FPCGInter
 	
 	FPCGInteractiveToolWorkingData::OnToolCancel(Context);
 }
+
+void FPCGInteractiveToolWorkingData_PointArrayData::OnResetToolDataRequested(const FPCGInteractiveToolWorkingDataContext& Context)
+{
+	if (GeneratedPointData)
+	{
+		GeneratedPointData->SetNumPoints(0);
+
+		FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(GeneratedPointData, EmptyPropertyChangedEvent);
+	}
+}
 #endif
 
 void FPCGInteractiveToolWorkingData_PointArrayData::InitializeRuntimeElementData(FPCGContext* Context) const
@@ -184,12 +195,6 @@ void FPCGInteractiveToolWorkingData_Spline::OnToolStart(const FPCGInteractiveToo
 	if(SplineComponent.IsValid())
 	{
 		OnToolStartSplineComponent = Cast<USplineComponent>(StaticDuplicateObject(SplineComponent.Get(), GetTransientPackage()));
-
-		// We wipe the spline points on tool start so it becomes easy to edit them after the fact.
-		// @todo_pcg
-		// When the Spline Tool exposes more controls, such as selecting spline points to move them, resetting the spline etc., we will remove this.
-		SplineComponent->bSplineHasBeenEdited = true;
-		SplineComponent->ClearSplinePoints(true);
 	}
 }
 
@@ -212,6 +217,17 @@ void FPCGInteractiveToolWorkingData_Spline::OnToolCancel(const FPCGInteractiveTo
 
 	// This will delete the spline component if it was generated
 	FPCGInteractiveToolWorkingData::OnToolCancel(Context);
+}
+
+void FPCGInteractiveToolWorkingData_Spline::OnResetToolDataRequested(const FPCGInteractiveToolWorkingDataContext& Context)
+{
+	if (SplineComponent.IsValid())
+	{
+		SplineComponent->ClearSplinePoints();
+
+		FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(SplineComponent.Get(), EmptyPropertyChangedEvent);
+	}
 }
 
 USplineComponent* FPCGInteractiveToolWorkingData_Spline::FindOrGenerateSplineComponent(const FPCGInteractiveToolWorkingDataContext& Context)

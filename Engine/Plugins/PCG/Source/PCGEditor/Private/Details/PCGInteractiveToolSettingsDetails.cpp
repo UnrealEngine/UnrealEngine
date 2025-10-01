@@ -8,6 +8,8 @@
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "EditorMode/Tools/PCGInteractiveToolSettings.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
+#include "Framework/Application/SlateApplication.h"
 
 #define LOCTEXT_NAMESPACE "PCGGraphInstanceDetails"
 
@@ -52,29 +54,61 @@ void FPCGInteractiveToolSettingsDetails::CustomizeDetails(IDetailLayoutBuilder& 
 	}
 	
 	IDetailCategoryBuilder& CategoryBuilder = DetailBuilder.EditCategory("PCG");
-	UPCGGraphInstance* GraphInstance = ToolSettings.IsValid() ? ToolSettings->GetGraphInstance() : nullptr;
-	if(GraphInstance != nullptr && GraphInstance->GetUserParametersStruct()->GetNumPropertiesInBag() > 0)
-	{
-		TArray<TSharedRef<IPropertyHandle>> PropertyHandles;
-		CategoryBuilder.GetDefaultProperties(PropertyHandles);
 	
-		for(TSharedRef<IPropertyHandle> PropertyHandle : PropertyHandles)
-		{
-			CategoryBuilder.AddProperty(PropertyHandle);
+	TArray<TSharedRef<IPropertyHandle>> PropertyHandles;
+	CategoryBuilder.GetDefaultProperties(PropertyHandles);
 
-			// We add the parameters right behind the graph property
-			if(PropertyHandle->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGInteractiveToolSettings, ToolGraph))
+	for(TSharedRef<IPropertyHandle> PropertyHandle : PropertyHandles)
+	{
+		IDetailPropertyRow& PropertyRow = CategoryBuilder.AddProperty(PropertyHandle);
+
+		// We add the parameters right behind the graph property
+		if(PropertyHandle->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGInteractiveToolSettings, ToolGraph))
+		{
+			UPCGGraphInstance* GraphInstance = ToolSettings.IsValid() ? ToolSettings->GetGraphInstance() : nullptr;
+			if(GraphInstance != nullptr && GraphInstance->GetUserParametersStruct()->GetNumPropertiesInBag() > 0)
 			{
-				IDetailPropertyRow* PropertyRow = CategoryBuilder.AddExternalObjectProperty(
+				IDetailPropertyRow* ParametersPropertyRow = CategoryBuilder.AddExternalObjectProperty(
 				{GraphInstance}, 
 				GET_MEMBER_NAME_CHECKED(UPCGGraphInstance, ParametersOverrides),
 				 EPropertyLocation::Default,
 				 FAddPropertyParams());
 		
-				PropertyRow->ShouldAutoExpand(true);
+				ParametersPropertyRow->ShouldAutoExpand(true);
 			}
-		}		
-	}
+		}
+
+		if(PropertyHandle->GetProperty()->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGInteractiveToolSettings, DataInstance))
+		{
+			TSharedPtr<SWidget> NameWidget;
+			TSharedPtr<SWidget> ValueWidget;
+			PropertyRow.GetDefaultWidgets(NameWidget, ValueWidget, true);
+
+			PropertyRow.CustomWidget()
+			.NameContent()
+			[
+				NameWidget.ToSharedRef()
+			]
+			.ValueContent()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.f)
+				[
+					ValueWidget.ToSharedRef()
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(2.f)
+				[
+					SNew(SButton)
+					.Text(this, &FPCGInteractiveToolSettingsDetails::GetResetToolDataButtonText)
+					.Visibility(this, &FPCGInteractiveToolSettingsDetails::IsResetToolDataButtonVisible)
+					.OnClicked(this, &FPCGInteractiveToolSettingsDetails::ResetToolData)
+				]	
+			];
+		}
+	}	
 }
 
 void FPCGInteractiveToolSettingsDetails::CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder)
@@ -95,6 +129,76 @@ void FPCGInteractiveToolSettingsDetails::Rebuild(UObject* Object, const FPropert
 			}
 		}
 	}
+}
+
+FText FPCGInteractiveToolSettingsDetails::GetResetToolDataButtonText() const
+{
+	if (FSlateApplication::Get().GetModifierKeys().IsControlDown())
+	{
+		return LOCTEXT("ResetAllToolDataButton_Text", "Reset All");	
+	}
+	
+	return LOCTEXT("ResetToolDataButton_Text", "Reset");
+}
+
+FReply FPCGInteractiveToolSettingsDetails::ResetToolData() const
+{
+	if (FSlateApplication::Get().GetModifierKeys().IsControlDown())
+	{
+		FPCGInteractiveToolWorkingDataContext Context;
+		Context.PCGSettings = ToolSettings;
+		Context.InteractiveTool = ToolSettings->GetTypedOuter<UInteractiveTool>();
+		Context.OwningPCGComponent = ToolSettings->GetWorkingPCGComponent();
+		Context.OwningActor = Context.OwningPCGComponent.IsValid() ? Context.OwningPCGComponent->GetOwner() : nullptr;
+		for (const auto& WorkingDataTuple : ToolSettings->GetMutableTypedWorkingDataMap())
+		{
+			Context.DataInstanceIdentifier = WorkingDataTuple.Key;
+
+			if(ToolSettings->CanResetToolData(Context.DataInstanceIdentifier))
+			{
+				WorkingDataTuple.Value->OnResetToolDataRequested(Context);
+			}
+		}
+		
+	}
+	else
+	{
+		if (FPCGInteractiveToolWorkingData* WorkingData = ToolSettings->GetMutableTypedWorkingData(ToolSettings->DataInstance))
+		{
+			FPCGInteractiveToolWorkingDataContext Context;
+			Context.DataInstanceIdentifier = ToolSettings->DataInstance;
+			Context.PCGSettings = ToolSettings;
+			Context.InteractiveTool = ToolSettings->GetTypedOuter<UInteractiveTool>();
+			Context.OwningPCGComponent = ToolSettings->GetWorkingPCGComponent();
+			Context.OwningActor = Context.OwningPCGComponent.IsValid() ? Context.OwningPCGComponent->GetOwner() : nullptr;
+			
+			if(ToolSettings->CanResetToolData(Context.DataInstanceIdentifier))
+			{
+				WorkingData->OnResetToolDataRequested(Context);
+			}
+		}
+	}
+
+	return FReply::Handled();
+}
+
+EVisibility FPCGInteractiveToolSettingsDetails::IsResetToolDataButtonVisible() const
+{
+	if (FSlateApplication::Get().GetModifierKeys().IsControlDown())
+	{
+		bool bAny = false;
+		for (const auto& WorkingDataTuple : ToolSettings->GetMutableTypedWorkingDataMap())
+		{			
+			if(ToolSettings->CanResetToolData(WorkingDataTuple.Key))
+			{
+				bAny = true;
+			}
+		}
+
+		return bAny ? EVisibility::Visible : EVisibility::Collapsed;
+	}
+	
+	return ToolSettings->CanResetToolData(ToolSettings->DataInstance) ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 #undef LOCTEXT_NAMESPACE

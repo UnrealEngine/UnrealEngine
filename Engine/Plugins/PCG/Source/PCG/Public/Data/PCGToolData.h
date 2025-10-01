@@ -108,6 +108,9 @@ public:
 	/** Called when the tool is canceled. Revert changes you have made here. */
 	PCG_API virtual void OnToolCancel(const FPCGInteractiveToolWorkingDataContext& Context);
 
+	/** Called when reset data was specifically requested, for example by the user. */
+	virtual void OnResetToolDataRequested(const FPCGInteractiveToolWorkingDataContext& Context) {}
+	
 	PCG_API FOnInitialized& OnInitialized() { return OnInitializedDelegate; }
 private:
 	/** Implement your initialization logic here. Called by Initialize. */
@@ -147,6 +150,8 @@ public:
 	PCG_API virtual void OnToolStart(const FPCGInteractiveToolWorkingDataContext& Context) override;
 	
 	PCG_API virtual void OnToolCancel(const FPCGInteractiveToolWorkingDataContext& Context) override;
+
+	PCG_API virtual void OnResetToolDataRequested(const FPCGInteractiveToolWorkingDataContext& Context) override;
 #endif
 	
 protected:
@@ -177,7 +182,7 @@ public:
 public:
 	virtual void OnToolStart(const FPCGInteractiveToolWorkingDataContext& Context) override;
 	virtual void OnToolCancel(const FPCGInteractiveToolWorkingDataContext& Context) override;
-	
+	virtual void OnResetToolDataRequested(const FPCGInteractiveToolWorkingDataContext& Context) override;
 private:
 	virtual void InitializeInternal(const FPCGInteractiveToolWorkingDataContext& Context) override;
 	

@@ -45,15 +45,17 @@ public:
 			EditConditionHides))
 	double MinPointSpacing = 200.0;
 
-	/** The abstract target upon which to draw the spline. By default, it will be a raycast to the world. */
-	UPROPERTY(EditAnywhere, Category = "Target", meta = (ShowOnlyInnerProperties))
-	FPCGToolDrawTarget Target{};
-
-	UPROPERTY(EditAnywhere, Category = "PCG", meta = (TransientToolProperty))
+	UPROPERTY(EditAnywhere, Category = "Spline", meta = (TransientToolProperty))
 	FName SplineName;
 
+	/** The raycast rules that determine whether a raycast is valid or not.
+	 *  Used to determine different raycast targets such as landscapes, meshes, selected actor etc.	 */
 	UPROPERTY(EditAnywhere, Category= "Raycast")
 	FPCGRaycastFilterRuleCollection RaycastRuleCollection;
+
+	/** The settings to manipulate raycast results, such as normals or offsets of a spline point. */
+	UPROPERTY(EditAnywhere, Category = "Raycast", meta = (ShowOnlyInnerProperties))
+	FPCGToolRaycastSettings Settings{};
 };
 
 UCLASS(BlueprintType)
