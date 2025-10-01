@@ -337,7 +337,8 @@ void UFallingMode::CaptureFinalState(USceneComponent* UpdatedComponent, const FM
 	
 	Record.SetDeltaSeconds( DeltaSecondsUsed );
 	
-	FVector EffectiveVelocity = Record.GetRelevantVelocity();
+	// If we didn't use any time lets just pass along velocity so we don't lose it when we go into the next mode with refunded time
+	FVector EffectiveVelocity = DeltaSecondsUsed <= UE_SMALL_NUMBER ? StartSyncState.GetVelocity_WorldSpace() : Record.GetRelevantVelocity();
 	// TODO: Update Main/large movement record with substeps from our local record
 
 	FRelativeBaseInfo MovementBaseInfo;
