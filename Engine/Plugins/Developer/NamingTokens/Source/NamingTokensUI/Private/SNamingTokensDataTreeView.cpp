@@ -25,6 +25,13 @@ void SNamingTokenDataTreeView::SetExpansionStateFromItems(const TArray<FNamingTo
 	}
 }
 
+FReply SNamingTokenDataTreeView::OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent)
+{
+	check(OwningTreeViewWidget.IsValid());
+	OwningTreeViewWidget.Pin()->NotifyFocusReceived();
+	return STreeView<FNamingTokenDataTreeItemPtr>::OnFocusReceived(MyGeometry, InFocusEvent);
+}
+
 void SNamingTokenDataTreeViewRow::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTable)
 {
 	Item = InArgs._Item;
@@ -125,6 +132,7 @@ void SNamingTokenDataTreeViewWidget::Construct(const FArguments& InArgs)
 {
 	ItemSelectionChangedDelegate = InArgs._OnSelectionChanged;
 	ItemSelectedDelegate = InArgs._OnItemSelected;
+	OnFocusedDelegate = InArgs._OnFocused;
 	
 	TSharedPtr<SHeaderRow> HeaderRow;
 	// Setup the columns.
@@ -205,8 +213,11 @@ void SNamingTokenDataTreeViewWidget::PopulateTreeItems()
 						NamespaceTreeItem->ChildItems.Add(TokenTreeItem);
 					}
 				}
-				
-				RootTreeItems.Add(NamespaceTreeItem);
+
+				if (NamespaceTreeItem->ChildItems.Num() > 0)
+				{
+					RootTreeItems.Add(NamespaceTreeItem);
+				}
 			}
 		}
 	}
@@ -370,6 +381,17 @@ FNamingTokenDataTreeItemPtr SNamingTokenDataTreeViewWidget::GetItemFromIndex(int
 	return GetItemFromIndex(InIndex, FilteredRootTreeItems);
 }
 
+void SNamingTokenDataTreeViewWidget::NotifyFocusReceived()
+{
+	OnFocusedDelegate.ExecuteIfBound();
+}
+
+FReply SNamingTokenDataTreeViewWidget::OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent)
+{
+	NotifyFocusReceived();
+	return SCompoundWidget::OnFocusReceived(MyGeometry, InFocusEvent);
+}
+
 FNamingTokenDataTreeItemPtr SNamingTokenDataTreeViewWidget::GetItemFromIndex(int32 InIndex, const TArray<FNamingTokenDataTreeItemPtr>& InItems) const
 {
 	for (int32 Idx = 0; Idx < InItems.Num(); ++Idx)
@@ -397,10 +419,7 @@ void SNamingTokenDataTreeViewWidget::SetItemFromIndex(int32 InIndex)
 {
 	if (const FNamingTokenDataTreeItemPtr Item = GetItemFromIndex(InIndex))
 	{
-		if (const FNamingTokenDataTreeItemPtr CurrentSelection = GetSelectedItem())
-		{
-			TreeView->SetItemSelection(CurrentSelection, false);
-		}
+		ClearCurrentSelection();
 		
 		CurrentSelectionIndex = InIndex;
 		TreeView->SetItemSelection(Item, true);
@@ -408,6 +427,15 @@ void SNamingTokenDataTreeViewWidget::SetItemFromIndex(int32 InIndex)
 		{
 			TreeView->RequestScrollIntoView(Item);
 		}
+	}
+}
+
+void SNamingTokenDataTreeViewWidget::ClearCurrentSelection()
+{
+	if (const FNamingTokenDataTreeItemPtr CurrentSelection = GetSelectedItem())
+	{
+		TreeView->SetItemSelection(CurrentSelection, false);
+		CurrentSelectionIndex = INDEX_NONE;
 	}
 }
 
@@ -434,6 +462,11 @@ void SNamingTokenDataTreeViewWidget::OnItemExpansionChanged(FNamingTokenDataTree
 
 void SNamingTokenDataTreeViewWidget::OnTreeViewItemSelectionChanged(FNamingTokenDataTreeItemPtr SelectedItem, ESelectInfo::Type SelectInfo)
 {
+	if (SelectInfo == ESelectInfo::OnMouseClick && SelectedItem.IsValid())
+	{
+		ClearCurrentSelection();
+		CurrentSelectionIndex = SelectedItem->ItemIndex;
+	}
 	ItemSelectionChangedDelegate.ExecuteIfBound(SelectedItem, SelectInfo);
 }
 

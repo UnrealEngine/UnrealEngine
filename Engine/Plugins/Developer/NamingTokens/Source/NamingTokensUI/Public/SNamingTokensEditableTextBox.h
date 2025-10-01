@@ -17,6 +17,7 @@ class FText;
 class SMenuAnchor;
 
 struct FNamingTokenFilterArgs;
+struct FNamingTokenDataTreeItem;
 
 /**
  * An editable text box for displaying tokenized strings in either their unevaluated or resolved form.
@@ -200,7 +201,13 @@ private:
 	void OnEditableTextCursorMoved(const FTextLocation& NewCursorPosition);
 	
 	/** When a dropdown suggestion has been selected. */
-	void OnSuggestionSelected(TSharedPtr<struct FNamingTokenDataTreeItem> SelectedItem) const;
+	void OnSuggestionSelected(TSharedPtr<FNamingTokenDataTreeItem> SelectedItem) const;
+
+	/** Called when the suggestion box has been double clicked. */
+	void OnSuggestionDoubleClicked(TSharedPtr<FNamingTokenDataTreeItem> SelectedItem);
+
+	/** Called if the suggestion box has received focus. */
+	void OnSuggestionDropdownReceivedFocus() const;
 	
 private:
 	/** Filter args to use during evaluation. */

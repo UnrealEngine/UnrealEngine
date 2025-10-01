@@ -118,7 +118,11 @@ public:
 
 	/** Pointer to our owning widget. */
 	const TWeakPtr<SNamingTokenDataTreeViewWidget>& GetOwningTreeViewWidget() const { return OwningTreeViewWidget; }
-	
+
+	// ~Begin STreeView
+	virtual bool HasKeyboardFocus() const override { return false; }
+	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
+	// ~End STreeView
 private:
 	/** The owning tree view widget. */
 	TWeakPtr<SNamingTokenDataTreeViewWidget> OwningTreeViewWidget;
@@ -161,8 +165,12 @@ class SNamingTokenDataTreeViewWidget final : public SCompoundWidget
 	
 public:
 	SLATE_BEGIN_ARGS(SNamingTokenDataTreeViewWidget) {}
+		/** If a selection is changed, such as arrow keys or a single click. */
 		SLATE_EVENT(FOnSelectionChanged, OnSelectionChanged)
+		/** If an item is formally selected, such as by pressing enter or a double click. */
 		SLATE_EVENT(FOnItemSelected, OnItemSelected)
+		/** Event if this widget or its children receives focus. */
+		SLATE_EVENT(FSimpleDelegate, OnFocused)
 	SLATE_END_ARGS()
 
 	virtual ~SNamingTokenDataTreeViewWidget() override;
@@ -192,13 +200,24 @@ public:
 
 	/** Get the namespace filter text applied. */
 	const FString& GetNamespaceFilterText() const { return NamespaceFilterText; }
+
+	/** Informs us we're receiving focus, such as from a child of the treeview. */
+	void NotifyFocusReceived();
+
+	// ~Begin SCompoundWidget
+	virtual FReply OnFocusReceived(const FGeometry& MyGeometry, const FFocusEvent& InFocusEvent) override;
+	// ~End SCompoundWidget
 	
 private:
+	/** Find an item given its index. */
 	FNamingTokenDataTreeItemPtr GetItemFromIndex(int32 InIndex, const TArray<FNamingTokenDataTreeItemPtr>& InItems) const;
-
+	
 	/** Set the currently selected item given an absolute index. */
 	void SetItemFromIndex(int32 InIndex);
 
+	/** Clears the currently selected item. */
+	void ClearCurrentSelection();
+	
 	/** Officially complete and report the selection. Called from tab or double-click. */
 	void FinalizeSelection(FNamingTokenDataTreeItemPtr SelectedItem);
 	
@@ -248,4 +267,7 @@ private:
 
 	/** Delegate for when an item is fully selected. */
 	FOnItemSelected ItemSelectedDelegate;
+
+	/** Delegate if we have received focus. */
+	FSimpleDelegate OnFocusedDelegate;
 };
