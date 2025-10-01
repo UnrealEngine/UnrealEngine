@@ -467,14 +467,6 @@ namespace UnrealBuildTool
 						BuildProducts.Add(Item.Location, BuildProductType.BuildResource);
 					}
 				}
-				foreach (string filename in Rules.FilesToGenerate.Keys)
-				{
-					FileReference generatedItem = FileReference.Combine(IntermediateDirectory, "Gen", filename);
-					if (generatedItem.HasExtension(".h"))
-					{
-						BuildProducts.Add(generatedItem, BuildProductType.BuildResource);
-					}
-				}
 			}
 		}
 
