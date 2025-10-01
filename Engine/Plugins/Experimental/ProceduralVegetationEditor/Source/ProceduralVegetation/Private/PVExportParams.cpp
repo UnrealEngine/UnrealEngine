@@ -7,12 +7,16 @@
 #include "Engine/SkeletalMesh.h"
 #include "Animation/Skeleton.h"
 
+UClass* FPVExportParams::GetMeshClass() const
+{
+	return ExportMeshType == EPVExportMeshType::StaticMesh ? UStaticMesh::StaticClass() : USkeletalMesh::StaticClass();
+}
+
 bool FPVExportParams::Validate(FString& OutError) const
 {
 	const FString& OutputPath = ContentBrowserFolder.Path;
 
-	UClass* MeshClass = ExportMeshType == EPVExportMeshType::StaticMesh ? UStaticMesh::StaticClass() : USkeletalMesh::StaticClass();
-	if (!PV::Utilities::ValidateAssetPathAndName(MeshName.ToString(), OutputPath, MeshClass, OutError))
+	if (!PV::Utilities::ValidateAssetPathAndName(MeshName.ToString(), OutputPath, GetMeshClass(), OutError))
 	{
 		return false;
 	}

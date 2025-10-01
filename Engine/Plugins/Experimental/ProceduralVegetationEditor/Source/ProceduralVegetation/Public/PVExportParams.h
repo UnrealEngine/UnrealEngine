@@ -90,5 +90,7 @@ struct PROCEDURALVEGETATION_API FPVExportParams
 		return FPaths::Combine(ContentBrowserFolder.Path, GetOutputSkeletonName());
 	}
 
+	UClass* GetMeshClass() const;
+
 	bool Validate(FString& OutError) const;
 };

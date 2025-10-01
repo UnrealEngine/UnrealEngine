@@ -200,6 +200,33 @@ namespace PV::Export::Internal
 		}
 	}
 
+	bool GetValidAssetPath(EPVAssetReplacePolicy AssetReplacePolicy, UClass* AssetClass, FString& InOutPackageName, FString& InOutAssetName)
+	{
+		if (!FPackageName::IsValidTextForLongPackageName(InOutPackageName))
+		{
+			return false;
+		}
+
+		if (FindPackage(nullptr, *InOutPackageName) != nullptr || FPackageName::DoesPackageExist(InOutPackageName))
+		{
+			if (AssetReplacePolicy == EPVAssetReplacePolicy::Append)
+			{
+				IAssetTools::Get().CreateUniqueAssetName(InOutPackageName, TEXT(""), InOutPackageName, InOutAssetName);
+			}
+			else if (AssetReplacePolicy == EPVAssetReplacePolicy::Ignore)
+			{
+				return false;
+			}
+		}
+
+		if (Utilities::DoesConflictingPackageExist(InOutPackageName, AssetClass))
+		{
+			return false;
+		}
+
+		return true;
+	}
+
 	UPackage* CreateAssetPackage(const FString& LongPackageName)
 	{
 		UPackage* Package = LoadPackage(nullptr, *LongPackageName, LOAD_None);
@@ -212,8 +239,6 @@ namespace PV::Export::Internal
 		
 		return Package;
 	}
-
-	
 
 	TObjectPtr<UDynamicMesh> CollectionToDynamicMesh(const FManagedArrayCollection& Collection)
 	{
@@ -1476,18 +1501,12 @@ namespace PV::Export
 
 		FString MeshName = ExportParams.MeshName.ToString();
 		FString MeshPackageName = ExportParams.GetOutputMeshPackagePath();
-		if (FPackageName::DoesPackageExist(MeshPackageName))
-		{
-			if (ExportParams.ReplacePolicy == EPVAssetReplacePolicy::Append)
-			{
-				IAssetTools::Get().CreateUniqueAssetName(MeshPackageName, TEXT(""), MeshPackageName, MeshName);
-			}
-			else if (ExportParams.ReplacePolicy == EPVAssetReplacePolicy::Ignore)
-			{
-				return false;
-			}
-		}
 
+		if (!Internal::GetValidAssetPath(ExportParams.ReplacePolicy, ExportParams.GetMeshClass(), MeshPackageName, MeshName))
+		{
+			return false;
+		}
+		
 		const bool bCreateNaniteFoliage = ExportParams.bCreateNaniteFoliage && NaniteAssembliesSupported();
 		const bool bShouldExportFoliage = ExportParams.bShouldExportFoliage;
 
@@ -1498,11 +1517,6 @@ namespace PV::Export
 
 		if (ExportParams.ExportMeshType == EPVExportMeshType::StaticMesh)
 		{
-			if (Utilities::DoesConflictingPackageExist(MeshPackageName, UStaticMesh::StaticClass()))
-			{
-				return false;
-			}
-
 			Analytics::SendExportStartEvent(ExportAnalyticsAttributes);
 
 			TObjectPtr<UPackage> MeshPackage = Internal::CreateAssetPackage(MeshPackageName);
@@ -1534,27 +1548,10 @@ namespace PV::Export
 		}
 		else if (ExportParams.ExportMeshType == EPVExportMeshType::SkeletalMesh)
 		{
-			if (Utilities::DoesConflictingPackageExist(*MeshPackageName, USkeletalMesh::StaticClass()))
-			{
-				return false;
-			}
-
 			FString SkeletonName = ExportParams.GetOutputSkeletonName();
 			FString SkeletonPackageName = ExportParams.GetOutputSkeletonPackagePath();
 
-			if (FPackageName::DoesPackageExist(SkeletonPackageName))
-			{
-				if (ExportParams.ReplacePolicy == EPVAssetReplacePolicy::Append)
-				{
-					IAssetTools::Get().CreateUniqueAssetName(SkeletonPackageName, TEXT(""), SkeletonPackageName, SkeletonName);
-				}
-				else if (ExportParams.ReplacePolicy == EPVAssetReplacePolicy::Ignore)
-				{
-					return false;
-				}
-			}
-			
-			if (Utilities::DoesConflictingPackageExist(SkeletonPackageName, USkeleton::StaticClass()))
+			if (!Internal::GetValidAssetPath(ExportParams.ReplacePolicy, USkeleton::StaticClass(), SkeletonPackageName, SkeletonName))
 			{
 				return false;
 			}
