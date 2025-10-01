@@ -66,8 +66,7 @@ bool FPCGGetSplineControlPointsElement::ExecuteInternal(FPCGContext* InContext) 
 			continue;
 		}
 
-		const bool bIsClosed = PolylineData->IsClosed();
-		const int32 NumPoints = bIsClosed ? PolylineData->GetNumSegments() : (PolylineData->GetNumSegments() + 1);
+		const int32 NumPoints = PolylineData->GetNumVertices();
 		const TConstArrayView<PCGMetadataEntryKey> MetadataEntries = PolylineData->GetConstVerticesEntryKeys();
 
 		UPCGBasePointData* PointData = FPCGContext::NewPointData_AnyThread(InContext);	
