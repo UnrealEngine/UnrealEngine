@@ -18,6 +18,7 @@
 
 #include "DataTypes/PVData.h"
 #include "DataTypes/PVFoliageMeshData.h"
+#include "Helpers/PVAnalyticsHelper.h"
 
 #include "Helpers/PVExportHelper.h"
 #include "Helpers/PVUtilities.h"
@@ -108,7 +109,7 @@ void FPVEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cla
 
 	if (FEngineAnalytics::IsAvailable())
 	{
-		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.PVE.SessionStarted"));
+		PV::Analytics::SendSessionStartedEvent();
 	}
 }
 
@@ -156,13 +157,8 @@ FString FPVEditor::GetWorldCentricTabPrefix() const
 
 void FPVEditor::OnClose()
 {
-	if (FEngineAnalytics::IsAvailable())
-	{
-		TArray<FAnalyticsEventAttribute> Attributes;
-		Attributes.Add(FAnalyticsEventAttribute(TEXT("TimeActive.Seconds"),  (FDateTime::Now() - SessionStartTime).GetTotalSeconds()));
-				
-		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.PVE.SessionEnded"), Attributes);
-	}
+	double TotalSeconds = (FDateTime::Now() - SessionStartTime).GetTotalSeconds();
+	PV::Analytics::SendSessionEndedEvent(TotalSeconds);
 	
 	FPCGEditor::OnClose();
 

@@ -228,30 +228,6 @@ void FPVDataVisualization::BonesRenderer(const FManagedArrayCollection& InCollec
 	OutBounds = OutBounds + BoneComponent->CalcLocalBounds();
 }
 
-int32 GetMeshTriangles(const FString FoliagePath)
-{
-	UStaticMesh* StaticFoliageMesh = LoadObject<UStaticMesh>(nullptr, *FoliagePath);
-	USkeletalMesh* SkeletalFoliageMesh = LoadObject<USkeletalMesh>(nullptr, *FoliagePath);
-
-	if (StaticFoliageMesh)
-	{
-		return StaticFoliageMesh->GetNumTriangles(0);
-	}
-	else
-	{
-		int32 NumTriangles = 0;
-		FSkeletalMeshRenderData* SkelMeshRenderData = SkeletalFoliageMesh->GetResourceForRendering();
-		if (SkelMeshRenderData && SkelMeshRenderData->LODRenderData.Num() > 0)
-		{
-			const FSkeletalMeshLODRenderData& LODData = SkelMeshRenderData->LODRenderData[0];
-			NumTriangles = LODData.GetTotalFaces();
-		}
-
-		return NumTriangles;
-	}
-	
-}
-
 void FPVDataVisualization::FoliageGridRenderer(const FManagedArrayCollection& InCollection, FPCGSceneSetupParams& InOutParams,
 	FBoxSphereBounds& OutBounds)
 {
@@ -333,7 +309,7 @@ void FPVDataVisualization::FoliageGridRenderer(const FManagedArrayCollection& In
 			FoliagePos += FoliageHorizontalSize;
 			FoliageName = StaticFoliageMesh != nullptr ? StaticFoliageMesh->GetFName() : SkeletalFoliageMesh->GetFName();
 			
-			FText TriCount = FText::AsNumber(GetMeshTriangles(FoliagePath));
+			FText TriCount = FText::AsNumber(PV::Utilities::GetMeshTriangles(FoliagePath));
 			FString InTextToDraw = FString::Format(TEXT("Name: {0}\nTriangles:{1}"),{FoliageName.ToString(), TriCount.ToString()});
 
 			TObjectPtr<UTextRenderComponent> TextRenderComponent = NewObject<UTextRenderComponent>(GetTransientPackage(), NAME_None, RF_Transient);

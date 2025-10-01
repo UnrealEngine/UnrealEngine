@@ -5,12 +5,16 @@
 #include "Helpers/PCGHelpers.h"
 #include "DataTypes/PVData.h"
 #include "PCGData.h"
+#include "Helpers/PVAnalyticsHelper.h"
 
 UPVBaseSettings::UPVBaseSettings()
 {
 	if (PCGHelpers::IsNewObjectAndNotDefault(this))
 	{
-		
+		if (const UClass* Class = GetClass())
+		{
+			PV::Analytics::SendNodeAddedEvent(Class->GetName());
+		}
 	}
 }
 
@@ -55,6 +59,22 @@ FPCGDataTypeIdentifier UPVBaseSettings::GetOutputPinTypeIdentifier() const
 {
 	return FPCGDataTypeIdentifier{ EPCGDataType::Any };
 }
+
+#if WITH_EDITOR
+void UPVBaseSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.Property && PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet)
+	{
+		if (const UClass* Class = GetClass())
+		{
+			PV::Analytics::SendNodeTweakedEvent(Class->GetName(), PropertyChangedEvent.Property);
+		}
+	}
+}
+
+#endif
 
 FPCGElementPtr UPVBaseSettings::CreateElement() const
 {

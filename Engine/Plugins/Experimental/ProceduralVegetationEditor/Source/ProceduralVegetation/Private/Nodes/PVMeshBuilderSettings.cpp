@@ -9,6 +9,7 @@
 #include "Facades/PVProfileFacade.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "Helpers/PCGSettingsHelpers.h"
+#include "Helpers/PVAnalyticsHelper.h"
 #include "Implementations/PVMeshBuilder.h"
 #include "Materials/MaterialInterface.h"
 
@@ -59,6 +60,39 @@ void UPVMeshBuilderSettings::PostEditChangeProperty(FPropertyChangedEvent& Prope
 		else
 		{
 			MesherSettings.MaterialSettings = DefaultMaterialSettings;
+		}
+	}
+}
+
+void UPVMeshBuilderSettings::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeChainProperty(PropertyChangedEvent);
+
+	FProperty* Property = PropertyChangedEvent.Property;
+	FProperty* MemberProperty = nullptr;
+
+	if (PropertyChangedEvent.PropertyChain.GetActiveMemberNode())
+	{
+		MemberProperty = PropertyChangedEvent.PropertyChain.GetActiveMemberNode()->GetValue();
+	}
+
+	if (MemberProperty && Property)
+	{
+		if (MemberProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UPVMeshBuilderSettings, MesherSettings))
+		{
+			FName Name = Property->GetFName();
+			
+			if(Name == "Material")
+			{
+				int Index = PropertyChangedEvent.GetArrayIndex("MaterialSetups");
+
+				if (Index >= 0 && MesherSettings.MaterialSettings.MaterialSetups.Num() > Index)
+				{
+					FString MatPath = MesherSettings.MaterialSettings.MaterialSetups[Index].Material->GetPathName();
+
+					PV::Analytics::SendMaterialChangeEvent(MatPath);
+				}
+			}
 		}
 	}
 }

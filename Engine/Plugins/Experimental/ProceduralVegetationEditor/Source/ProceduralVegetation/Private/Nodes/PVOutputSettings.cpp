@@ -8,6 +8,7 @@
 #include "Misc/PackageName.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/SkeletalMesh.h"
+#include "Helpers/PVAnalyticsHelper.h"
 
 
 #define LOCTEXT_NAMESPACE "PVOutputSettings"
@@ -66,6 +67,22 @@ FPCGElementPtr UPVOutputSettings::CreateElement() const
 {
 	return MakeShared<FPVOutputElement>();
 }
+
+#if	WITH_EDITOR
+void UPVOutputSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.Property
+		&& PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FPVExportParams, WindSettings))
+	{
+		if (ExportSettings.WindSettings)
+		{
+			PV::Analytics::SendWindSettingsChangeEvent(ExportSettings.WindSettings->GetPathName());
+		}
+	}
+}
+#endif
 
 bool FPVOutputElement::ExecuteInternal(FPCGContext* InContext) const
 {
