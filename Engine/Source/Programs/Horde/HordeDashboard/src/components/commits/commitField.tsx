@@ -44,9 +44,6 @@ export const CommitIdField = React.forwardRef<ICommitIdField, ICommitIdFieldProp
 
                 if (v && v !== '-') {
                     const n = parseInt(v);
-                    if (n > 1000000000) {
-                        v = "1000000000";
-                    }
 
                     if (n < -1) {
                         v = "-1";
