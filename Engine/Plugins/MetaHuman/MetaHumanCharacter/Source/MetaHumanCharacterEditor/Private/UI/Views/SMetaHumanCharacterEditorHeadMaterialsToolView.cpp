@@ -3,6 +3,7 @@
 #include "SMetaHumanCharacterEditorHeadMaterialsToolView.h"
 
 #include "Algo/Find.h"
+#include "Engine/Texture2D.h"
 #include "MetaHumanCharacterEditorStyle.h"
 #include "Tools/MetaHumanCharacterEditorHeadModelTool.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorTeethSlidersPanel.h"
@@ -183,6 +184,9 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadMaterialsToolView::CreateEyelas
 	//FProperty* SaltAndPepperProperty = FMetaHumanCharacterEyelashesProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterEyelashesProperties, SaltAndPepper));
 	//FProperty* LightnessProperty = FMetaHumanCharacterEyelashesProperties::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(FMetaHumanCharacterEyelashesProperties, Lightness));
 
+	UTexture2D* MelaninAndRednessColorPicker = LoadObject<UTexture2D>(nullptr, TEXT("/Script/Engine.Texture2D'/MetaHumanCharacter/Tools/T_HairColorImage.T_HairColorImage'"));
+	check(MelaninAndRednessColorPicker);
+
 	const TSharedRef<SWidget> EyelashesMaterialWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
 		.Label(LOCTEXT("EyelashesMaterialSectionLabel", "Material"))
@@ -199,21 +203,15 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadMaterialsToolView::CreateEyelas
 				CreatePropertyColorPickerWidget(DyeColorProperty->GetDisplayNameText(), DyeColorProperty, EyelashesProperties)
 			]
 
-			// TODO: Replace Melanin and Redness with a color picker similar to the Skin Tone one
+			// Melanin and Redness color UV picker
 			+ SVerticalBox::Slot()
 			.MinHeight(24.f)
 			.Padding(2.f, 0.f)
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(MelaninProperty->GetDisplayNameText(), MelaninProperty, EyelashesProperties)
-			]
-
-			+ SVerticalBox::Slot()
-			.MinHeight(24.f)
-			.Padding(2.f, 0.f)
-			.AutoHeight()
-			[
-				CreatePropertySpinBoxWidget(RednessProperty->GetDisplayNameText(), RednessProperty, EyelashesProperties)
+				CreatePropertyUVColorPickerWidget(MelaninProperty, RednessProperty, EyelashesProperties, 
+												  LOCTEXT("EyelashesMelaninAndRednessPicker_Label", "Color"), MelaninAndRednessColorPicker,
+												  MelaninProperty->GetDisplayNameText(), RednessProperty->GetDisplayNameText())
 			]
 
 			// Roughness spin box section
