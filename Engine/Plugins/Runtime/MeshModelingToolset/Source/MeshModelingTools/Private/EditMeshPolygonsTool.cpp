@@ -1378,6 +1378,7 @@ bool UEditMeshPolygonsTool::GetWorldSpaceFocusPoint(const FRay& WorldRay, FVecto
 void UEditMeshPolygonsTool::OnSelectionModifiedEvent()
 {
 	bSelectionStateDirty = true;
+	LastGeometryFrame = FFrame3d();
 }
 
 
