@@ -258,7 +258,7 @@ int FPCGGetDataFunctionRegistry::DefaultDataFromComponent(FPCGContext* InContext
 			SplineData->Initialize(LandscapeSplineComponent);
 			TaggedData.Data = SplineData;
 		}
-		else if (USplineComponent* SplineComponent = Cast<USplineComponent>(InComponent))
+		else if (USplineComponent* SplineComponent = Cast<USplineComponent>(InComponent); SplineComponent && SplineComponent->GetNumberOfSplinePoints() > 0)
 		{
 			UPCGSplineData* SplineData = FPCGContext::NewObject_AnyThread<UPCGSplineData>(InContext);
 			SplineData->Initialize(SplineComponent);
