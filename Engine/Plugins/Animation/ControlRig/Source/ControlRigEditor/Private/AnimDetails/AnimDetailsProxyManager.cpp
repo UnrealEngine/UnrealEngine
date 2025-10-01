@@ -276,7 +276,7 @@ void UAnimDetailsProxyManager::ForceUpdateProxies()
 		return;
 	}
 
-	// FTimerHandle has to be invalidated on the game thread
+	FTSTicker::GetCoreTicker().RemoveTicker(RequestUpdateProxiesTickerHandle);
 	RequestUpdateProxiesTickerHandle.Reset();
 
 	const FControlRigEditMode* EditMode = static_cast<FControlRigEditMode*>(GLevelEditorModeTools().GetActiveMode(FControlRigEditMode::ModeName));
