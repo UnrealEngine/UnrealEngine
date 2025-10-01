@@ -120,6 +120,7 @@ public:
 	virtual void NotifyExternalMaterialChange() override;
 
 	// IMaterial Editor Interface
+	virtual TSharedPtr<IAssetReferenceFilter> MakeAssetReferenceFilter() const override;
 	virtual void GenerateInheritanceMenu(class UToolMenu* Menu) override;
 
 	void RefreshPreviewViewport();

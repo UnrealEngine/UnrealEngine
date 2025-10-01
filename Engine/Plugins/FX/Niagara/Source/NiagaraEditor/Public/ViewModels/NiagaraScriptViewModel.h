@@ -8,6 +8,7 @@
 #include "EditorUndoClient.h"
 #include "NiagaraParameterDefinitionsSubscriberViewModel.h"
 
+class IAssetReferenceFilter;
 class UNiagaraScript;
 class UNiagaraScriptSource;
 class UNiagaraScriptVariable;
@@ -48,6 +49,8 @@ public:
 	void SetScript(FVersionedNiagaraScript InScript);
 
 	void SetScripts(FVersionedNiagaraEmitter InEmitter);
+
+	virtual TSharedPtr<IAssetReferenceFilter> MakeAssetReferenceFilter() const { return {}; }
 
 	/** Gets the view model for the input parameter collection. */
 	TSharedRef<FNiagaraScriptInputCollectionViewModel> GetInputCollectionViewModel();

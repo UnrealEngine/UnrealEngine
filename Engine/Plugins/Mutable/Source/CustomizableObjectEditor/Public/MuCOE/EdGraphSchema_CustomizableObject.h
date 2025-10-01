@@ -16,6 +16,7 @@ class UEdGraphPin;
 class UObject;
 struct FAssetData;
 struct FEdGraphPinType;
+class IAssetReferenceFilter;
 class ICustomizableObjectEditor;
 
 
@@ -75,6 +76,9 @@ public:
 	static UE_API FName GetPinCategoryName(const FName& PinCategory);
 	static UE_API FText GetPinCategoryFriendlyName(const FName& PinCategory);
 	static UE_API bool IsPassthrough(const FName& PinCategory);
+
+private:
+	static TSharedPtr<IAssetReferenceFilter> MakeAssetReferenceFilter(const UEdGraph* Graph);
 };
 
 #undef UE_API

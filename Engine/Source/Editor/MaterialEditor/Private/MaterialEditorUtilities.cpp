@@ -135,6 +135,16 @@ FText FMaterialEditorUtilities::GetOriginalObjectName(const class UEdGraph* Grap
 	return FText::GetEmpty();
 }
 
+TSharedPtr<IAssetReferenceFilter> FMaterialEditorUtilities::MakeMaterialAssetReferenceFilter(const UEdGraph* Graph)
+{
+	if (TSharedPtr<IMaterialEditor> MaterialEditor = GetIMaterialEditorForObject(Graph))
+	{
+		return MaterialEditor->MakeAssetReferenceFilter();
+	}
+
+	return {};
+}
+
 void FMaterialEditorUtilities::UpdateMaterialAfterGraphChange(const class UEdGraph* Graph)
 {
 	TSharedPtr<class IMaterialEditor> MaterialEditor = GetIMaterialEditorForObject(Graph);

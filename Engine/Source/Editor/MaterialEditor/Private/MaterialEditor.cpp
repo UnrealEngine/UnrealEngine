@@ -47,6 +47,7 @@
 #include "Dialogs/Dialogs.h"
 #include "UnrealEdGlobals.h"
 #include "Editor.h"
+#include "Editor/EditorEngine.h"
 #include "MaterialEditorModule.h"
 #include "MaterialEditingLibrary.h"
 #include "HAL/PlatformApplicationMisc.h"
@@ -6585,6 +6586,18 @@ bool FMaterialEditor::CanDuplicateNodes() const
 FText FMaterialEditor::GetOriginalObjectName() const
 {
 	return FText::FromString(GetEditingObjects()[0]->GetName());
+}
+
+TSharedPtr<IAssetReferenceFilter> FMaterialEditor::MakeAssetReferenceFilter() const
+{
+	if (GEditor)
+	{
+		FAssetReferenceFilterContext AssetReferenceFilterContext;
+		AssetReferenceFilterContext.AddReferencingAssets(GetEditingObjects());
+		return GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext);
+	}
+
+	return {};
 }
 
 void FMaterialEditor::UpdateSubstrateTopologyPreview()

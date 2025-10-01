@@ -7,7 +7,7 @@
 #include "ConnectionDrawingPolicy.h"
 #include "EdGraphSchema_NiagaraSystemOverview.generated.h"
 
-
+class IAssetReferenceFilter;
 
 UCLASS(MinimalAPI)
 class UEdGraphSchema_NiagaraSystemOverview : public UEdGraphSchema
@@ -26,6 +26,8 @@ class UEdGraphSchema_NiagaraSystemOverview : public UEdGraphSchema
 	NIAGARAEDITOR_API virtual void GetAssetsGraphHoverMessage(const TArray<FAssetData>& Assets, const UEdGraph* HoverGraph, FString& OutTooltipText, bool& OutOkIcon) const override;
 
 private:
+	static TSharedPtr<IAssetReferenceFilter> MakeAssetReferenceFilter(const UEdGraph* Graph);
+
 	static NIAGARAEDITOR_API int32 CurrentCacheRefreshID;
 };
 

@@ -12,6 +12,8 @@
 #include "ViewModels/NiagaraScriptGraphViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 
+#include "Editor.h"
+#include "Editor/EditorEngine.h"
 #include "FileHelpers.h"
 #include "ScopedTransaction.h"
 #include "Framework/Commands/UICommandList.h"
@@ -84,6 +86,18 @@ void FNiagaraScratchPadScriptViewModel::Initialize(UNiagaraScript* Script, UNiag
 
 	ScriptHierarchyViewModel->OnHierarchyChanged().AddSP(this, &FNiagaraScratchPadScriptViewModel::OnHierarchyChanged);
 	ScriptHierarchyViewModel->OnHierarchyPropertiesChanged().AddSP(this, &FNiagaraScratchPadScriptViewModel::OnHierarchyPropertiesChanged);
+}
+
+TSharedPtr<IAssetReferenceFilter> FNiagaraScratchPadScriptViewModel::MakeAssetReferenceFilter() const
+{
+	if (OriginalScript && GEditor)
+	{
+		FAssetReferenceFilterContext AssetReferenceFilterContext;
+		AssetReferenceFilterContext.AddReferencingAsset(OriginalScript);
+		return GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext);
+	}
+
+	return {};
 }
 
 bool FNiagaraScratchPadScriptViewModel::IsValid() const

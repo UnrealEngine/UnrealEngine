@@ -10,6 +10,7 @@
 
 #define UE_API MATERIALEDITOR_API
 
+class IAssetReferenceFilter;
 class IMaterialEditor;
 class UMaterial;
 class UMaterialExpressionComment;
@@ -127,6 +128,13 @@ public:
 	 * @param	Graph	Graph representing a material or material function.
 	 */
 	static UE_API FText GetOriginalObjectName(const class UEdGraph* Graph);
+
+	/**
+	 * Creates an IAssetReferenceFilter that can be used to check if an asset is valid to be used with this material.
+	 	 *
+	 * @param	Graph	Graph representing a material or material function.
+	 */
+	static UE_API TSharedPtr<IAssetReferenceFilter> MakeMaterialAssetReferenceFilter(const class UEdGraph* Graph);
 
 	/**
 	 * Re-links the material and updates its representation in the editor

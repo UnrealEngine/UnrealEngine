@@ -29,6 +29,8 @@ public:
 
 	void Initialize(UNiagaraScript* Script, UNiagaraScript* InEditScript, TWeakPtr<class FNiagaraSystemViewModel> InSystemViewModel);
 
+	NIAGARAEDITOR_API TSharedPtr<IAssetReferenceFilter> MakeAssetReferenceFilter() const override;
+
 	NIAGARAEDITOR_API bool IsValid() const;
 	
 	NIAGARAEDITOR_API void TransferFromOldWhenDoingApply(TSharedPtr< FNiagaraScratchPadScriptViewModel> InOldScriptVM);

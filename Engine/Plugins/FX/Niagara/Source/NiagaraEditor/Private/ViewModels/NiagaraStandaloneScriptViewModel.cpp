@@ -8,6 +8,8 @@
 #include "NiagaraScriptSource.h"
 #include "NiagaraParameterDefinitions.h"
 
+#include "Editor.h"
+#include "Editor/EditorEngine.h"
 
 FNiagaraStandaloneScriptViewModel::FNiagaraStandaloneScriptViewModel(
 	FText DisplayName,
@@ -28,6 +30,18 @@ void FNiagaraStandaloneScriptViewModel::Initialize(FVersionedNiagaraScript& InSc
 	SourceScript = InSourceScript;
 
 	SendLastCompileMessages(SourceScript);
+}
+
+TSharedPtr<IAssetReferenceFilter> FNiagaraStandaloneScriptViewModel::MakeAssetReferenceFilter() const
+{
+	if (SourceScript.Script && GEditor)
+	{
+		FAssetReferenceFilterContext AssetReferenceFilterContext;
+		AssetReferenceFilterContext.AddReferencingAsset(SourceScript.Script);
+		return GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext);
+	}
+
+	return {};
 }
 
 FVersionedNiagaraScript FNiagaraStandaloneScriptViewModel::GetStandaloneScript()

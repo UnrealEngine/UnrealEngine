@@ -3,10 +3,14 @@
 #include "PluginReferenceViewerSchema.h"
 
 #include "AssetManagerEditorModule.h"
+#include "AssetRegistry/AssetData.h"
 #include "ConnectionDrawingPolicy.h"
 #include "EdGraphNode_PluginReference.h"
+#include "Interfaces/IPluginManager.h"
+#include "Misc/PathViews.h"
 #include "PluginReferencePinCategory.h"
 #include "PluginReferenceViewerCommands.h"
+#include "PluginReferenceViewerModule.h"
 #include "SPluginReferenceViewer.h"
 #include "ToolMenu.h"
 #include "ToolMenuEntry.h"
@@ -177,9 +181,37 @@ FConnectionDrawingPolicy* UPluginReferenceViewerSchema::CreateConnectionDrawingP
 
 void UPluginReferenceViewerSchema::DroppedAssetsOnGraph(const TArray<FAssetData>& Assets, const FVector2f& GraphPosition, UEdGraph* Graph) const
 {
+	if (TSharedPtr<IPlugin> Plugin = GetDroppedPlugin(Assets))
+	{
+		FPluginReferenceViewerModule::Get().OpenPluginReferenceViewerUI(MoveTemp(Plugin).ToSharedRef());
+	}
 }
 
 void UPluginReferenceViewerSchema::GetAssetsGraphHoverMessage(const TArray<FAssetData>& Assets, const UEdGraph* HoverGraph, FString& OutTooltipText, bool& OutOkIcon) const
 {
-	OutOkIcon = true;
+	if (TSharedPtr<IPlugin> Plugin = GetDroppedPlugin(Assets))
+	{
+		OutTooltipText = FText::FormatOrdered(NSLOCTEXT("PluginReferenceViewerSchema", "RecenterGraphOnPlugin", "Re-center graph on plugin {0}."), FText::FromString(Plugin->GetFriendlyName())).ToString();
+		OutOkIcon = true;
+	}
+	else
+	{
+		OutTooltipText = NSLOCTEXT("PluginReferenceViewerSchema", "NoPlugin", "Asset does not belong to a plugin.").ToString();
+		OutOkIcon = false;
+	}
+}
+
+TSharedPtr<IPlugin> UPluginReferenceViewerSchema::GetDroppedPlugin(const TArray<FAssetData>& Assets)
+{
+	for (const FAssetData& AssetData : Assets)
+	{
+		const FNameBuilder PackageName(AssetData.PackageName);
+		FStringView PluginName = FPathViews::GetMountPointNameFromPath(PackageName);
+		if (TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(PluginName))
+		{
+			return Plugin;
+		}
+	}
+
+	return {};
 }

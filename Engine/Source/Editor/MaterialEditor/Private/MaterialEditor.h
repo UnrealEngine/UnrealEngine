@@ -391,6 +391,7 @@ public:
 	virtual void JumpToExpression(UMaterialExpression* Expression) override;
 	virtual void DeleteSelectedNodes() override;
 	virtual FText GetOriginalObjectName() const override;
+	virtual TSharedPtr<IAssetReferenceFilter> MakeAssetReferenceFilter() const override;
 	virtual void UpdateMaterialAfterGraphChange() override;
 	virtual void MarkMaterialDirty() override;
 	virtual void JumpToHyperlink(const UObject* ObjectReference) override; 

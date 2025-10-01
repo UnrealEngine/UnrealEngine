@@ -8,12 +8,16 @@
 #include "CustomizableObjectConnectionDrawingPolicy.h"
 #include "CustomizableObjectEditorSettings.h"
 #include "EdGraphNode_Comment.h"
+#include "Editor.h"
+#include "Editor/AssetReferenceFilter.h"
+#include "Editor/EditorEngine.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "GraphEditorActions.h"
 #include "Materials/MaterialInterface.h"
+#include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectExtension.h"
 #include "MuCO/ICustomizableObjectModule.h"
 #include "MuCOE/CustomizableObjectGraph.h"
@@ -1170,8 +1174,14 @@ void UEdGraphSchema_CustomizableObject::DroppedAssetsOnGraph(const TArray<FAsset
 	const int PixelOffset = 20;
 	int CurrentOffset = 0;
 	
-	for (FAssetData Asset : Assets)
+	const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(Graph);
+	for (const FAssetData& Asset : Assets)
 	{
+		if (AssetReferenceFilter.IsValid() && !AssetReferenceFilter->PassesFilter(Asset))
+		{
+			continue;
+		}
+
 		// If it is not a valid asset to be spawned then just skip it
 		ESpawnableObjectType ObjectType;
 		if (!IsSpawnableAsset(Asset,ObjectType))
@@ -1281,10 +1291,10 @@ FConnectionDrawingPolicy* UEdGraphSchema_CustomizableObject::CreateConnectionDra
 void UEdGraphSchema_CustomizableObject::GetAssetsGraphHoverMessage(const TArray<FAssetData>& Assets,
                                                                    const UEdGraph* HoverGraph, FString& OutTooltipText, bool& OutOkIcon) const
 {
-	Super::GetAssetsGraphHoverMessage(Assets, HoverGraph, OutTooltipText, OutOkIcon);
+	OutTooltipText.Reset();
+	OutOkIcon = false;
 
-	// Accept entry by default
-	OutOkIcon = true;
+	const TSharedPtr<IAssetReferenceFilter> AssetReferenceFilter = MakeAssetReferenceFilter(HoverGraph);
 	uint32 AmountOfIncompatibleAssets = 0;
 
 	// Iterate over the assets
@@ -1292,10 +1302,28 @@ void UEdGraphSchema_CustomizableObject::GetAssetsGraphHoverMessage(const TArray<
 	{
 		// On first fail abort the consequent checks and tell the user
 		ESpawnableObjectType ObjectType;
-		if (!IsSpawnableAsset(Asset, ObjectType))
+		if (IsSpawnableAsset(Asset, ObjectType))
+		{
+			if (AssetReferenceFilter)
+			{
+				FText FailureReason;
+				if (!AssetReferenceFilter->PassesFilter(Asset, &FailureReason))
+				{
+					if (OutTooltipText.IsEmpty())
+					{
+						OutTooltipText = FailureReason.ToString();
+					}
+					continue;
+				}
+			}
+
+			OutTooltipText.Reset();
+			OutOkIcon = true;
+			break;
+		}
+		else
 		{
 			AmountOfIncompatibleAssets++;
-			OutOkIcon = false;
 
 			// Stop checking once we know that more than one asset is not compatible, the UI output will be the same
 			if (AmountOfIncompatibleAssets > 1)
@@ -1306,21 +1334,21 @@ void UEdGraphSchema_CustomizableObject::GetAssetsGraphHoverMessage(const TArray<
 	}
 
 	// Output debug message depending on the quantity of incompatible objects
-	if (!OutOkIcon)
+	if (!OutOkIcon && OutTooltipText.IsEmpty())
 	{
 		if (Assets.Num() == 1)
 		{
-			OutTooltipText = FString("Incompatible asset selected : No node can be created for this type of asset.");
+			OutTooltipText = LOCTEXT("IncompatibleAsset", "Incompatible asset selected : No node can be created for this type of asset.").ToString();
 		}
 		else if (Assets.Num() > 1 )
 		{
 			if (Assets.Num() == AmountOfIncompatibleAssets)
 			{
-				OutTooltipText = FString("Incompatible assets selected : No node can be created for any of the selected assets.");
+				OutTooltipText = LOCTEXT("AllIncompatibleAssets", "Incompatible assets selected : No node can be created for any of the selected assets.").ToString();
 			}
 			else 
 			{
-				OutTooltipText = FString("Incompatible asset selected : Some assets will not be placed as nodes on the graph.");
+				OutTooltipText = LOCTEXT("SomeIncompatibleAssets", "Incompatible asset selected : Some assets will not be placed as nodes on the graph.").ToString();
 			}
 		}
 	}
@@ -1589,5 +1617,22 @@ bool UEdGraphSchema_CustomizableObject::IsPassthrough(const FName& PinCategory)
 		PinCategory == PC_PassthroughSkeletalMesh;
 }
 
+TSharedPtr<IAssetReferenceFilter> UEdGraphSchema_CustomizableObject::MakeAssetReferenceFilter(const UEdGraph* Graph)
+{
+	if (Graph)
+	{
+		if (const UCustomizableObject* CustomizableObject = Cast<const UCustomizableObject>(Graph->GetOuter()))
+		{
+			if (GEditor)
+			{
+				FAssetReferenceFilterContext AssetReferenceFilterContext;
+				AssetReferenceFilterContext.AddReferencingAsset(CustomizableObject);
+				return GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext);
+			}
+		}
+	}
+
+	return {};
+}
 
 #undef LOCTEXT_NAMESPACE

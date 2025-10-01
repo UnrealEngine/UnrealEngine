@@ -51,7 +51,6 @@ class SWidget;
 class UEdGraph;
 class UEdGraphNode;
 class UObject;
-struct FAssetData;
 struct FDiffSingleResult;
 struct FEdGraphEditAction;
 struct FGuid;
@@ -455,9 +454,6 @@ private:
 
 	/** Returns the pin that we're considering as hovered if we are hovering over a spline; may be null */
 	UE_API class SGraphPin* GetBestPinFromHoveredSpline() const;
-
-	/** Returns true if all assets in the ReferencedAssets array are allowed to be referenced by this graph according to the AssetReferenceFilter. OutFailureReason if supplied if it is not.  */
-	UE_API bool PassesAssetReferenceFilter(const TArray<FAssetData>& ReferencedAssets, FText* OutFailureReason = nullptr) const;
 
 	/** Returns the top most graph node under the mouse pointer. Returns nullptr if no node found */
 	UE_API TSharedPtr<SGraphNode> GetGraphNodeUnderMouse(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);

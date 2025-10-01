@@ -12,6 +12,7 @@ struct FEdGraphPinType;
 struct FDataflowNode;
 struct FInstancedPropertyBag;
 struct FPropertyBagPropertyDesc;
+class IAssetReferenceFilter;
 class UDataflow;
 class UDataflowEdNode;
 class UEdGraph;
@@ -33,6 +34,8 @@ namespace UE::Dataflow
 		* Test if a dataflow sub-object ( Node, subgraph ... ) name is unique 
 		*/
 		static bool IsUniqueDataflowSubObjectName(UDataflow* DataflowAsset, FName Name);
+
+		static TSharedPtr<IAssetReferenceFilter> MakeAssetReferenceFilter(const UEdGraph* Graph);
 
 		/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 		//

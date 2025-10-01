@@ -7,6 +7,7 @@
 #include "EdGraph/EdGraphSchema.h"
 #include "TG_EdGraphSchema.generated.h"
 
+class IAssetReferenceFilter;
 class UEdGraph;
 class UTG_Node;
 class UTG_Pin;
@@ -95,5 +96,7 @@ private:
 
 	// Internal check that 2 pins are compatible for connection 
 	bool ArePinsCompatible_Internal(const UEdGraphPin* InA, const UEdGraphPin* InB) const;
+
+	static TSharedPtr<IAssetReferenceFilter> MakeAssetReferenceFilter(const UEdGraph* Graph);
 };
 

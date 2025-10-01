@@ -7,6 +7,8 @@
 #include "AnimNextEdGraphNode.h"
 #include "AnimNextEdGraphSchema.generated.h"
 
+class IAssetReferenceFilter;
+
 #define UE_API UAFUNCOOKEDONLY_API
 
 UCLASS(MinimalAPI)
@@ -19,6 +21,9 @@ class UAnimNextEdGraphSchema : public URigVMEdGraphSchema
 
 	// UEdGraphSchema interface
 	UE_API virtual void GetGraphDisplayInformation(const UEdGraph& Graph, /*out*/ FGraphDisplayInfo& DisplayInfo) const override;
+
+protected:
+	UE_API static TSharedPtr<IAssetReferenceFilter> MakeAssetReferenceFilter(const UEdGraph* Graph);
 };
 
 #undef UE_API

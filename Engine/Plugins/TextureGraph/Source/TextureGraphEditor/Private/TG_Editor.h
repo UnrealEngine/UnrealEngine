@@ -79,6 +79,7 @@ public:
 
 	virtual FText									GetOriginalObjectName() const override;
 
+	virtual TSharedPtr<IAssetReferenceFilter>		MakeAssetReferenceFilter() const override;
 
 	UTG_Expression*									CreateNewExpression(UClass* NewExpressionClass, const FVector2D& NodePos, bool bAutoSelect, bool bAutoAssignResource, const class UEdGraph* Graph = nullptr) override;
 	

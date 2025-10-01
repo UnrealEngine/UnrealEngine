@@ -13,6 +13,7 @@
 #include "Dataflow/DataflowSubGraphNodes.h"
 #include "Dataflow/DataflowVariableNodes.h"
 #include "Editor.h"
+#include "Editor/EditorEngine.h"
 #include "PropertyBagDetails.h"
 #include "ScopedTransaction.h"
 #include "Misc/StringOutputDevice.h"
@@ -374,6 +375,21 @@ namespace UE::Dataflow
 	bool FEditAssetUtils::IsUniqueDataflowSubObjectName(UDataflow* DataflowAsset, FName SubObjectName)
 	{
 		return ::IsUniqueObjectName(SubObjectName, DataflowAsset);
+	}
+
+	TSharedPtr<IAssetReferenceFilter> FEditAssetUtils::MakeAssetReferenceFilter(const UEdGraph* Graph)
+	{
+		if (const UDataflow* Dataflow = UDataflow::GetDataflowAssetFromEdGraph(Graph))
+		{
+			if (GEditor)
+			{
+				FAssetReferenceFilterContext AssetReferenceFilterContext;
+				AssetReferenceFilterContext.AddReferencingAsset(Dataflow);
+				return GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext);
+			}
+		}
+
+		return {};
 	}
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////////////

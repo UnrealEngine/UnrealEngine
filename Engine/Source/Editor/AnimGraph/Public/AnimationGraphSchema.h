@@ -11,6 +11,7 @@
 #include "AnimationGraphSchema.generated.h"
 
 class FMenuBuilder;
+class IAssetReferenceFilter;
 class UAnimationAsset;
 class UAnimBlueprint;
 class UPhysicsAsset;
@@ -127,6 +128,8 @@ class UAnimationGraphSchema : public UEdGraphSchema_K2
 	/** Unexpose pins that are unused on a linked anim graph node */
 	ANIMGRAPH_API static void HideUnboundPropertyPins(UAnimGraphNode_LinkedAnimGraphBase* Node);
 
+private:
+	static TSharedPtr<IAssetReferenceFilter> MakeAssetReferenceFilter(const UEdGraph* Graph);
 };
 
 

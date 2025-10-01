@@ -11,6 +11,9 @@
 #include "ViewModels/NiagaraScriptViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 
+#include "Editor.h"
+#include "Editor/EditorEngine.h"
+
 FNiagaraSystemScriptViewModel::FNiagaraSystemScriptViewModel(bool bInIsForDataProcessingOnly)
 	: FNiagaraScriptViewModel(NSLOCTEXT("SystemScriptViewModel", "GraphName", "System"), ENiagaraParameterEditMode::EditAll, bInIsForDataProcessingOnly)
 {
@@ -34,6 +37,21 @@ FNiagaraSystemScriptViewModel::~FNiagaraSystemScriptViewModel()
 	{
 		System->OnSystemCompiled().RemoveAll(this);
 	}
+}
+
+TSharedPtr<IAssetReferenceFilter> FNiagaraSystemScriptViewModel::MakeAssetReferenceFilter() const
+{
+	if (const UNiagaraSystem* System = GetSystem())
+	{
+		if (GEditor)
+		{
+			FAssetReferenceFilterContext AssetReferenceFilterContext;
+			AssetReferenceFilterContext.AddReferencingAsset(System);
+			return GEditor->MakeAssetReferenceFilter(AssetReferenceFilterContext);
+		}
+	}
+
+	return {};
 }
 
 void FNiagaraSystemScriptViewModel::OnSystemVMCompiled(UNiagaraSystem* InSystem)
