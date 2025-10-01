@@ -157,44 +157,56 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 #endif // WITH_EDITOR
 
-		// We adjust the MotionMatchingInteractionState time to the current player node's asset time. This is done 
-		// because the player node may have ticked more or less time than we expected due to variable dt or the 
-		// dynamic playback rate adjustment and as such the MotionMatchingInteractionState does not update by itself
-		const FTimelineState TimelineState = TimelineTrait.GetState(Context);
-		const float TimelineRealTime = TimelineState.GetPosition();
-		float TimelineNormalizedTime = TimelineRealTime;
 
-		// @todo: This is a hack, since we don't have a way to get the normalized timeline of a blendspace yet (pending syncing...?)
-		if (Cast<UBlendSpace>(MotionMatchingState.SearchResult.GetAnimationAssetForRole()))
-		{
-			// Convert to normalized time.
-			const float TimelineDuration = TimelineState.GetDuration();
-			if (TimelineDuration > 0.0f)
-			{
-				// NOTE: This doesn't work because AnimNext normalized time does not match database indexing normalized time.
-				TimelineNormalizedTime = TimelineRealTime / TimelineDuration;
-			}
-		}
-
-#if ENABLE_VISUAL_LOG
-		if (FVisualLogger::IsRecording())
-		{
-			const FName AnimName = TimelineState.GetDebugName();
-			const float Duration = TimelineState.GetDuration();
-			static const TCHAR* LogName = TEXT("FMotionMatchingTrait");
-			UE_VLOG(Context.GetHostObject(), LogName, Verbose, TEXT("TimelineRealTime: %f"), TimelineRealTime);
-			UE_VLOG(Context.GetHostObject(), LogName, Verbose, TEXT("TimelineNormalizedTime: %f"), TimelineNormalizedTime);
-			UE_VLOG(Context.GetHostObject(), LogName, Verbose, TEXT("AnimName: %s"), *AnimName.ToString());
-			UE_VLOG(Context.GetHostObject(), LogName, Verbose, TEXT("Duration: %f"), Duration);
-		}
-#endif
 
 		const TArrayView<const FPoseSearchInteractionAvailability> Availabilities = SharedData->GetAvailabilities(Binding);
+		// MotionMatchInteraction synchronizes and integrates MotionMatchingState.SearchResult internally, so there's no need to update it with the blendstack information
 		const bool bIsInteraction = UPoseSearchInteractionLibrary::MotionMatchInteraction(MotionMatchingState.SearchResult, Availabilities, AnimContext, FName(), PoseHistory, SharedData->GetbValidateResultAgainstAvailabilities(Binding), SharedData->GetbKeepInteractionAlive(Binding), SharedData->BlendArguments.BlendTime);
 
 		// performing the regular single character motion matching search in case there's no MM interaction
 		if (!bIsInteraction)
 		{
+			// We adjust the MotionMatchingInteractionState time to the current player node's asset time. This is done 
+			// because the player node may have ticked more or less time than we expected due to variable dt or the 
+			// dynamic playback rate adjustment and as such the MotionMatchingInteractionState does not update by itself
+			const FTimelineState TimelineState = TimelineTrait.GetState(Context);
+			const float TimelineRealTime = TimelineState.GetPosition();
+			float TimelineNormalizedTime = TimelineRealTime;
+
+			// @todo: This is a hack, since we don't have a way to get the normalized timeline of a blendspace yet (pending syncing...?)
+			if (Cast<UBlendSpace>(MotionMatchingState.SearchResult.GetAnimationAssetForRole()))
+			{
+				// Convert to normalized time.
+				const float TimelineDuration = TimelineState.GetDuration();
+				if (TimelineDuration > 0.0f)
+				{
+					// NOTE: This doesn't work because AnimNext normalized time does not match database indexing normalized time.
+					TimelineNormalizedTime = TimelineRealTime / TimelineDuration;
+				}
+			}
+
+#if ENABLE_VISUAL_LOG
+			if (FVisualLogger::IsRecording())
+			{
+				const FName AnimName = TimelineState.GetDebugName();
+				const float Duration = TimelineState.GetDuration();
+				static const TCHAR* LogName = TEXT("FMotionMatchingTrait");
+				UE_VLOG(Context.GetHostObject(), LogName, Verbose, TEXT("TimelineRealTime: %f"), TimelineRealTime);
+				UE_VLOG(Context.GetHostObject(), LogName, Verbose, TEXT("TimelineNormalizedTime: %f"), TimelineNormalizedTime);
+				UE_VLOG(Context.GetHostObject(), LogName, Verbose, TEXT("AnimName: %s"), *AnimName.ToString());
+				UE_VLOG(Context.GetHostObject(), LogName, Verbose, TEXT("Duration: %f"), Duration);
+			}
+#endif
+
+			// @todo: ask blendstack what it's playing instead of relying on the previous MotionMatchingState.SearchResult
+			// We adjust the motion matching state asset time to the current player node's asset time. This is done 
+			// because the player node may have ticked more or less time than we expected due to variable dt or the 
+			// dynamic playback rate adjustment and as such the motion matching state does not update by itself
+			//MotionMatchingState.SearchResult.SelectedAnim = GetAnimAsset();
+			MotionMatchingState.SearchResult.SelectedTime = TimelineNormalizedTime;
+			//MotionMatchingState.SearchResult.bIsMirrored = GetMirror();
+			//MotionMatchingState.SearchResult.BlendParameters = GetBlendParameters();
+
 			const TConstArrayView<TObjectPtr<const UPoseSearchDatabase>> DatabasesToSearch = SharedData->GetDatabases(Binding);
 			if (DatabasesToSearch.IsEmpty())
 			{
