@@ -3,6 +3,8 @@
 #include "AnimationWarpingLibrary.h"
 #include "BoneControllers/AnimNode_OffsetRootBone.h"
 #include "Animation/AnimMontage.h"
+#include "Curves/CurveFloat.h"
+#include "Curves/CurveVector.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimationWarpingLibrary)
 
@@ -53,5 +55,27 @@ bool UAnimationWarpingLibrary::GetCurveValueFromAnimation(const UAnimSequenceBas
 		return true;
 	}
 
+	return false;
+}
+
+bool UAnimationWarpingLibrary::GetFloatValueFromCurve(const UCurveFloat* InCurve, float InTime, float& OutValue)
+{
+	if (InCurve != nullptr)
+	{
+		OutValue = InCurve->GetFloatValue(InTime);
+		return true;
+	}
+	
+	return false;
+}
+
+bool UAnimationWarpingLibrary::GetVectorValueFromCurve(const UCurveVector* InCurve, float InTime, FVector& OutValue)
+{
+	if (InCurve != nullptr)
+	{
+		OutValue = InCurve->GetVectorValue(InTime);
+		return true;
+	}
+	
 	return false;
 }
