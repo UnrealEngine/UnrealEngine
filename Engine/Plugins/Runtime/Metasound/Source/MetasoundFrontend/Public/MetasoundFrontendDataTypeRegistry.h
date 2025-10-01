@@ -454,7 +454,7 @@ namespace Metasound
 		{
 			virtual ~IPolymorphicDataTypeInterface() = default;
 			UE_EXPERIMENTAL(5.7, "Metasound Polymorphic Datatypes are still in devleopement")
-			UE_API virtual bool IsA(const FName InDataTypeName, const IDataTypeRegistry& InRegistry = IDataTypeRegistry::Get() ) const = 0;
+			virtual bool IsA(const FName InDataTypeName, const IDataTypeRegistry& InRegistry = IDataTypeRegistry::Get() ) const = 0;
 		};
 
 		/**
@@ -464,7 +464,7 @@ namespace Metasound
 		class FPolymorphicDataTypeBase : public IPolymorphicDataTypeInterface
 		{
 		public:
-			UE_API explicit FPolymorphicDataTypeBase(const FName InDataTypeName, const FName InParentName = NAME_None);
+			UE_API FPolymorphicDataTypeBase(const FName InDataTypeName, const FName InParentName = NAME_None, const bool InbIsAbstract = false);
 			virtual ~FPolymorphicDataTypeBase() override = default;
 
 			UE_EXPERIMENTAL(5.7, "Metasound Polymorphic Datatypes are still in developement")			
@@ -473,6 +473,7 @@ namespace Metasound
 			void ResolveParent(const IDataTypeRegistry& InRegistry) const;
 			FName DataTypeName = NAME_None;
 			FName ParentTypeName = NAME_None;
+			bool bIsAbstract = false;
 			mutable TWeakPtr<const IPolymorphicDataTypeInterface> ParentDataType;
 		};
 		

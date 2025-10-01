@@ -513,19 +513,13 @@ namespace Metasound::Frontend
 				void InitPolymorphicInterface()
 				{
 					using FPolyTraits = TPolymorphicTraits<TDataType>;
-
 					if constexpr (FPolyTraits::bIsPolymorphic)
 					{
 						using BaseType = FPolyTraits::BaseType;
-						const FName ParentTypeName = GetMetasoundDataTypeName<BaseType>();
-						const FName TypeName = GetMetasoundDataTypeName<TDataType>();
-						this->PolymorphicInterface = MakeShared<FPolymorphicDataTypeBase>(TypeName, ParentTypeName);
-						UE_LOG(LogMetaSound, Verbose, TEXT("PolymorphicInterface Type=%s, Base=%s, bIsAbstract=%d"),
-							*TypeName.ToString(), *ParentTypeName.ToString(), (int32)FPolyTraits::bIsAbstract);
-					}
-					else
-					{
-						UE_CLOG(EnumInterface.IsValid(), LogMetaSound, Display, TEXT("PolymorphicInterface null for enum %s"), *GetMetasoundDataTypeName<TDataType>().ToString());
+						this->PolymorphicInterface = MakeShared<FPolymorphicDataTypeBase>(
+							GetMetasoundDataTypeName<TDataType>(),
+							GetMetasoundDataTypeName<BaseType>(),
+							FPolyTraits::bIsAbstract);
 					}
 				}
 
