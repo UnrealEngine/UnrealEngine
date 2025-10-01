@@ -959,6 +959,11 @@ void TDynamicVector<Type, BlockSize>::Serialize(FArchive& Ar)
 			}
 		}
 	}
+
+	if (Ar.IsLoading() && Blocks.Num() == 0)
+	{
+		AddAllocatedBlock();
+	}
 }
 
 } // end namespace UE::Geometry
