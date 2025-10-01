@@ -758,7 +758,7 @@ bool FOverriddenPropertySet::ClearOverriddenProperty(FOverriddenPropertyNode& Pa
 			{
 				OverridableManager.ClearOverrides(SubObject);
 			}
-			bClearedOverrides = true;
+			bClearedOverrides = CurrentOverriddenPropertyNode != nullptr;
 		}
 		// Special handling for array of instanced subobjects 
 		else if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(CurrentProperty))
