@@ -150,6 +150,8 @@ void FCredentialsService::GetOIDCToken()
 	{
 		GetOIDCTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
 			[this] {
+				TRACE_CPUPROFILER_EVENT_SCOPE(FCredentialsService::GetOIDCToken);
+
 				FString FullOutput;
 				FOnOutputLine OutputLineProcess = FOnOutputLine::CreateLambda([&FullOutput](const FString& OutputLine, const EProcessOutputType& OutputType) {
 					if(OutputType == EProcessOutputType::ProcessError)

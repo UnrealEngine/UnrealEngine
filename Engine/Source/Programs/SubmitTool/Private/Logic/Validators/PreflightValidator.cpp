@@ -44,6 +44,7 @@ void FPreflightValidator::ParseDefinition(const FString& InDefinition)
 
 bool FPreflightValidator::Validate(const FString& InCLDescription, const TArray<FSourceControlStateRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPreflightValidator::Validate);
 	if(!PreflightTag->IsEnabled() || PreflightTag->GetValues().Num() == 0)
 	{
 		Skip();
