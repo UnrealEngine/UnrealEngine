@@ -825,12 +825,12 @@ public:
 
 	bool GetRequiresLODScreenSizeConversion() const
 	{
-		return bRequiresLODDistanceConversion;
+		return bRequiresLODScreenSizeConversion;
 	}
 
 	void SetRequiresLODScreenSizeConversion(bool bRequiresConversion)
 	{
-		bRequiresLODDistanceConversion = bRequiresConversion;
+		bRequiresLODScreenSizeConversion = bRequiresConversion;
 	}
 
 	const FMeshNaniteSettings& GetNaniteSettings() const
