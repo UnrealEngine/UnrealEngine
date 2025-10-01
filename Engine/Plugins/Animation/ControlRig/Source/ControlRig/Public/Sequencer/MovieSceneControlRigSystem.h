@@ -244,7 +244,6 @@ public:
 	virtual  ~UMovieSceneControlRigParameterEvaluatorSystem() override;
 	
 	TArray<FDelegateHandle> PreCompileHandles;
-	TArray<TTuple<FDelegateHandle, TWeakObjectPtr<USkeletalMeshComponent>>> MeshUnregisteredHandles;
 #endif
 	
 };
