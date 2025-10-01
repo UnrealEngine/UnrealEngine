@@ -44,6 +44,8 @@ void STaggedAssetBrowser::Construct(const FArguments& InArgs, const UTaggedAsset
 	InterfaceOverrideProfiles = InArgs._InterfaceOverrideProfiles;
 	OnGenerateAssetTooltipWidgetDelegate = InArgs._OnGenerateAssetTooltipWidget;
 	OnIsAssetValidForCustomToolTipDelegate = InArgs._OnIsAssetValidForCustomToolTip;
+	PropertyHandle = InArgs._PropertyHandle;
+	AdditionalReferencingAssets = InArgs._AdditionalReferencingAssets;
 
 	CheckValidSetup();
 	
@@ -495,6 +497,8 @@ void STaggedAssetBrowser::PopulateAssetBrowserContentSlot()
 	Config.bAllowDragging = false;
 	Config.AssetViewOptionsProfile = InterfaceOverrideProfiles.AssetViewOptionsProfileName.IsSet() ? InterfaceOverrideProfiles.AssetViewOptionsProfileName.GetValue() : TaggedBrowserProfileName;
 	Config.OnGetAssetContextMenu = FOnGetAssetContextMenu::CreateSP(this, &STaggedAssetBrowser::OnGetAssetContextMenu);
+	Config.PropertyHandle = PropertyHandle;
+	Config.AdditionalReferencingAssets = AdditionalReferencingAssets;
 
 	if(TaggedBrowserProfileName.IsSet())
 	{
@@ -1179,7 +1183,9 @@ void STaggedAssetBrowserWindow::Construct(const FArguments& InArgs, const UTagge
 		.OnAssetsActivated(this, &STaggedAssetBrowserWindow::OnAssetsActivated)
 		.OnGenerateAssetTooltipWidget(InArgs._AssetBrowserArgs._OnGenerateAssetTooltipWidget)
 		.OnIsAssetValidForCustomToolTip(InArgs._AssetBrowserArgs._OnIsAssetValidForCustomToolTip)
-		.AdditionalBottomWidget(InArgs._AssetBrowserArgs._AdditionalBottomWidget);
+		.AdditionalBottomWidget(InArgs._AssetBrowserArgs._AdditionalBottomWidget)
+		.PropertyHandle(InArgs._AssetBrowserArgs._PropertyHandle)
+		.AdditionalReferencingAssets(InArgs._AssetBrowserArgs._AdditionalReferencingAssets);
 	
 	SetContent(AssetBrowser.ToSharedRef());
 }

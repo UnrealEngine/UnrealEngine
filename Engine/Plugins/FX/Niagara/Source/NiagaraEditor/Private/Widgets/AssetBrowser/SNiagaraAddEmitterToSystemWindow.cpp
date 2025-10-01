@@ -114,6 +114,7 @@ void SNiagaraAddEmitterToSystemWindow::Construct(const FArguments& InArgs, const
 	AssetBrowserArgs._DefaultDetailsTabConfiguration = DefaultDetailsTabConfiguration;
 	AssetBrowserArgs._OnAssetsActivated = FOnAssetsActivated::CreateSP(this, &SNiagaraAddEmitterToSystemWindow::OnAssetsActivatedInternal);
 	AssetBrowserArgs._RecentAndFavoritesList = FNiagaraEditorModule::Get().GetRecentsManager()->GetRecentEmitterAndSystemsList();
+	AssetBrowserArgs._AdditionalReferencingAssets = { FAssetData(&SystemViewModel->GetSystem()) };
 
 	AssetBrowserArgs._AdditionalBottomWidget = SNew(SBox)
 	   .Padding(16.f, 16.f)

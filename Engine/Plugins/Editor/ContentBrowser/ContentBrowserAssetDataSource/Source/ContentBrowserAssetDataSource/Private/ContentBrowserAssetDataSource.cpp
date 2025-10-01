@@ -34,6 +34,7 @@
 #include "ContentBrowserModule.h"
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserMenuContexts.h"
+#include "EditorDirectories.h"
 #include "Misc/Paths.h"
 #include "Widgets/Input/SButton.h"
 #include "SActionButton.h"
@@ -3971,7 +3972,9 @@ void UContentBrowserAssetDataSource::OnNewAssetRequested(const FName InPath, TWe
 
 		// This factory may get gc'd as a side effect of various delegates potentially calling CollectGarbage so protect against it from being gc'd out from under us
 		FGCObjectScopeGuard FactoryGCGuard(NewFactory);
-
+		
+		FEditorDirectories::Get().SetLastDirectory(ELastDirectory::NEW_ASSET, InPath.ToString());
+		
 		FEditorDelegates::OnConfigureNewAssetProperties.Broadcast(NewFactory);
 		if (NewFactory->ConfigureProperties())
 		{

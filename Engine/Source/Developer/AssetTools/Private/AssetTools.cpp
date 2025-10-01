@@ -1981,6 +1981,11 @@ UObject* UAssetToolsImpl::CreateAssetWithDialog(const FString& AssetName, const 
 
 		if (!SaveObjectPath.IsEmpty())
 		{
+			const FString SavePackageName = FPackageName::ObjectPathToPackageName(SaveObjectPath);
+			const FString SavePackagePath = FPaths::GetPath(SavePackageName);
+			const FString SaveAssetName = FPaths::GetBaseFilename(SavePackageName);
+			FEditorDirectories::Get().SetLastDirectory(ELastDirectory::NEW_ASSET, SavePackagePath);
+			
 			bool bCreateAsset = true;
 			if (bCallConfigureProperties)
 			{
@@ -1990,11 +1995,6 @@ UObject* UAssetToolsImpl::CreateAssetWithDialog(const FString& AssetName, const 
 
 			if (bCreateAsset)
 			{
-				const FString SavePackageName = FPackageName::ObjectPathToPackageName(SaveObjectPath);
-				const FString SavePackagePath = FPaths::GetPath(SavePackageName);
-				const FString SaveAssetName = FPaths::GetBaseFilename(SavePackageName);
-				FEditorDirectories::Get().SetLastDirectory(ELastDirectory::NEW_ASSET, SavePackagePath);
-
 				return CreateAsset(SaveAssetName, SavePackagePath, AssetClass, Factory, CallingContext);
 			}
 		}

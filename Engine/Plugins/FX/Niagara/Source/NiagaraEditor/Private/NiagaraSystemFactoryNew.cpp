@@ -8,6 +8,7 @@
 #include "NiagaraEditorSettings.h"
 #include "AssetRegistry/AssetData.h"
 #include "ContentBrowserModule.h"
+#include "EditorDirectories.h"
 #include "ImageUtils.h"
 #include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
 #include "Misc/MessageDialog.h"
@@ -64,7 +65,8 @@ bool UNiagaraSystemFactoryNew::ConfigureProperties()
 			.InterfaceOverrideProfiles(OverrideProfiles)
 			.RecentAndFavoritesList(FNiagaraEditorModule::Get().GetRecentsManager()->GetRecentEmitterAndSystemsList())
 			.OnGetExtraFrontendFilters_UObject(this, &UNiagaraSystemFactoryNew::OnGetExtraFrontendFilters)
-			.OnExtendAddFilterMenu_UObject(this, &UNiagaraSystemFactoryNew::OnExtendAddFilterMenu);
+			.OnExtendAddFilterMenu_UObject(this, &UNiagaraSystemFactoryNew::OnExtendAddFilterMenu)
+			.AdditionalReferencingAssets({ FAssetData("TmpAsset", FName(FEditorDirectories::Get().GetLastDirectory(ELastDirectory::NEW_ASSET)), "TmpAsset", UObject::StaticClass()->GetClassPathName())});
 
 		SWindow::FArguments WindowArgs;
 		WindowArgs.Title(LOCTEXT("SystemAssetBrowserWindowTitle", "Create Niagara System - Select an emitter or system as a base"));
