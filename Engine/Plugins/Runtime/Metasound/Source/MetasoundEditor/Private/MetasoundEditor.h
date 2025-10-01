@@ -282,6 +282,7 @@ namespace Metasound::Editor
 		FGraphAppearanceInfo GetGraphAppearance() const;
 
 		UMetasoundEditorGraph& GetMetaSoundGraphChecked();
+		UMetasoundEditorGraph* GetMetaSoundGraph();
 
 		FText GetGraphStatusDescription() const;
 		const FSlateIcon& GetPlayIcon() const;
@@ -626,6 +627,7 @@ namespace Metasound::Editor
 			virtual void OnBuilderReloaded(Frontend::FDocumentModifyDelegates& OutDelegates) override;
 			void OnPageSet(const Frontend::FDocumentMutatePageArgs& Args);
 			void OnInputDefaultChanged(int32 Index);
+			void OnMemberMetadataSet(FGuid MemberID);
 		};
 
 		TSharedPtr<FDocumentListener> DocListener;

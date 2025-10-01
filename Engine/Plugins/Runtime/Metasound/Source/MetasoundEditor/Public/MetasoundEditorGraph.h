@@ -241,8 +241,9 @@ public:
 	/** Returns literal associated with the given member */
 	UMetasoundEditorGraphMemberDefaultLiteral* GetLiteral() const { return Literal; }
 
-	/** Creates new literal if there is none and/or conforms literal object type to member's DataType */
-	UE_API void InitializeLiteral();
+	/** Creates new literal if there is none or conforms literal object type to member's DataType if not matching.
+	  * If force rebind is true, will always attempt to reinitialize with updated data from frontend literal. */
+	UE_API void InitializeLiteral(bool bForceRebind=false);
 
 protected:
 	/** Default literal value of member */
