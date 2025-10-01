@@ -2679,6 +2679,18 @@ namespace Metasound
 			}
 		}
 
+		UMetasoundEditorGraph* FEditor::GetMetaSoundGraph()
+		{
+			FMetasoundAssetBase* MetaSoundAsset = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(GetMetasoundObject());
+			if (MetaSoundAsset)
+			{
+				UEdGraph* Graph = MetaSoundAsset->GetGraph();
+				return Cast<UMetasoundEditorGraph>(Graph);
+			}
+
+			return nullptr;
+		}
+
 		UMetasoundEditorGraph& FEditor::GetMetaSoundGraphChecked()
 		{
 			FMetasoundAssetBase* MetaSoundAsset = IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(GetMetasoundObject());
@@ -5202,6 +5214,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			OutDelegates.PageDelegates.OnPageSet.AddSP(this, &FDocumentListener::OnPageSet);
 			OutDelegates.InterfaceDelegates.OnInputDefaultChanged.AddSP(this, &FDocumentListener::OnInputDefaultChanged);
+			OutDelegates.InterfaceDelegates.OnMemberMetadataSet.AddSP(this, &FDocumentListener::OnMemberMetadataSet);
 		}
 
 		void FEditor::FDocumentListener::OnPageSet(const Frontend::FDocumentMutatePageArgs& Args)
@@ -5244,40 +5257,69 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			if (TSharedPtr<FEditor> ParentPtr = Parent.Pin())
 			{
+				UMetasoundEditorGraph* MetaSoundGraph = ParentPtr->GetMetaSoundGraph();
+				if (!MetaSoundGraph)
+				{
+					return;
+				}
+
 				const FMetaSoundFrontendDocumentBuilder& ConstBuilder = ParentPtr->Builder->GetConstBuilder();
 				const FMetasoundFrontendGraphClass& GraphClass = ConstBuilder.GetConstDocumentChecked().RootGraph;
 				const FMetasoundFrontendGraph& Graph = GraphClass.GetConstDefaultGraph();
 
-				const FMetasoundFrontendClassInput& GraphInput = GraphClass.GetDefaultInterface().Inputs[Index];
-				const FName InputName = GraphInput.Name;
-				UMetasoundEditorGraph& MetaSoundGraph = ParentPtr->GetMetaSoundGraphChecked();
-				UMetasoundEditorGraphInput* EditorGraphInput = MetaSoundGraph.FindInput(InputName);
-				
-				// Literal does not need to be updated if the data type doesn't match,
-				// as it should be getting overwritten by the new literal type after this delegate call
-				if (EditorGraphInput && GraphInput.TypeName == EditorGraphInput->GetDataType())
+				const TArray<FMetasoundFrontendClassInput>& GraphInputs = GraphClass.GetDefaultInterface().Inputs;
+				if (GraphInputs.IsValidIndex(Index))
 				{
-					UMetasoundEditorGraphMemberDefaultLiteral* Literal = EditorGraphInput->GetLiteral();
-					if (Literal)
-					{
-						// Synchronize editor literal and update preview instance
-						Literal->Synchronize();
-						if (GEditor && MetaSoundGraph.IsPreviewing())
-						{
-							UAudioComponent* PreviewComponent = GEditor->GetPreviewAudioComponent();
-							check(PreviewComponent);
+					const FMetasoundFrontendClassInput& GraphInput = GraphClass.GetDefaultInterface().Inputs[Index];
+					const FName InputName = GraphInput.Name;
+					UMetasoundEditorGraphInput* EditorGraphInput = MetaSoundGraph->FindInput(InputName);
 
-							if (TScriptInterface<IAudioParameterControllerInterface> ParamInterface = PreviewComponent)
+					// Literal does not need to be updated if the data type doesn't match,
+					// as it should be getting overwritten by the new literal type after this delegate call
+					if (EditorGraphInput && GraphInput.TypeName == EditorGraphInput->GetDataType())
+					{
+						UMetasoundEditorGraphMemberDefaultLiteral* Literal = EditorGraphInput->GetLiteral();
+						if (Literal)
+						{
+							// Synchronize editor literal and update preview instance
+							Literal->Synchronize();
+							if (GEditor && MetaSoundGraph->IsPreviewing())
 							{
-								Literal->UpdatePreviewInstance(InputName, ParamInterface);
+								UAudioComponent* PreviewComponent = GEditor->GetPreviewAudioComponent();
+								check(PreviewComponent);
+
+								if (TScriptInterface<IAudioParameterControllerInterface> ParamInterface = PreviewComponent)
+								{
+									Literal->UpdatePreviewInstance(InputName, ParamInterface);
+								}
 							}
+
+							// Mark dirty (needed for when this is being called in response to a change from Builder BP API for example)
+							UObject* MetaSound = ParentPtr->GetMetasoundObject();
+							check(MetaSound);
+							MetaSound->MarkPackageDirty();
 						}
-						
-						// Mark dirty (needed for when this is being called in response to a change from Builder BP API for example)
-						UObject* MetaSound = ParentPtr->GetMetasoundObject();
-						check(MetaSound);
-						MetaSound->MarkPackageDirty();
 					}
+				}
+			}
+		}
+
+		void FEditor::FDocumentListener::OnMemberMetadataSet(FGuid MemberID)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::Editor::FEditor::OnMemberMetadataSet);
+
+			if (TSharedPtr<FEditor> ParentPtr = Parent.Pin())
+			{
+				UMetasoundEditorGraph* MetaSoundGraph = ParentPtr->GetMetaSoundGraph();
+				if (!MetaSoundGraph)
+				{
+					return;
+				}
+
+				UMetasoundEditorGraphMember* Member = MetaSoundGraph->FindMember(MemberID);
+				if (Member)
+				{
+					Member->InitializeLiteral(/*bForceRebind=*/ true);
 				}
 			}
 		}

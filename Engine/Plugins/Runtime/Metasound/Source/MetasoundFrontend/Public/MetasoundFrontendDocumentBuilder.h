@@ -78,9 +78,9 @@ namespace Metasound::Frontend
 
 	struct FModifyInterfaceOptions
 	{
-		UE_API FModifyInterfaceOptions(const TArray<FMetasoundFrontendInterface>& InInterfacesToRemove, const TArray<FMetasoundFrontendInterface>& InInterfacesToAdd);
-		UE_API FModifyInterfaceOptions(TArray<FMetasoundFrontendInterface>&& InInterfacesToRemove, TArray<FMetasoundFrontendInterface>&& InInterfacesToAdd);
-		UE_API FModifyInterfaceOptions(const TArray<FMetasoundFrontendVersion>& InInterfaceVersionsToRemove, const TArray<FMetasoundFrontendVersion>& InInterfaceVersionsToAdd);
+		UE_API FModifyInterfaceOptions(const TArray<FMetasoundFrontendInterface>& InInterfacesToRemove, const TArray<FMetasoundFrontendInterface>& InInterfacesToAdd, const FMetaSoundFrontendDocumentBuilder* InReferencedBuilder =nullptr);
+		UE_API FModifyInterfaceOptions(TArray<FMetasoundFrontendInterface>&& InInterfacesToRemove, TArray<FMetasoundFrontendInterface>&& InInterfacesToAdd, const FMetaSoundFrontendDocumentBuilder* InReferencedBuilder = nullptr);
+		UE_API FModifyInterfaceOptions(const TArray<FMetasoundFrontendVersion>& InInterfaceVersionsToRemove, const TArray<FMetasoundFrontendVersion>& InInterfaceVersionsToAdd, const FMetaSoundFrontendDocumentBuilder* InReferencedBuilder = nullptr);
 
 		TArray<FMetasoundFrontendInterface> InterfacesToRemove;
 		TArray<FMetasoundFrontendInterface> InterfacesToAdd;
@@ -94,6 +94,9 @@ namespace Metasound::Frontend
 #if WITH_EDITORONLY_DATA
 		bool bSetDefaultNodeLocations = true;
 #endif // WITH_EDITORONLY_DATA
+
+		// Optional builder to copy node ids from instead of regenerating
+		const FMetaSoundFrontendDocumentBuilder* ReferencedBuilder = nullptr;
 	};
 
 #if WITH_EDITORONLY_DATA
@@ -213,8 +216,12 @@ public:
 	UE_API const FMetasoundFrontendNode* AddGraphOutput(FMetasoundFrontendClassOutput ClassOutput, const FGuid* InPageID = nullptr);
 
 	// Adds an interface and associated inputs and outputs
+	UE_API bool AddInterface(FName InterfaceName);
+
+	// Internal AddInterface call for use in rebuild preset root graph
 	// If bAddUserModifiableInterfaceOnly is true, only user modifiable interfaces can be added (see FMetasoundFrontendInterfaceUClassOptions)
-	UE_API bool AddInterface(FName InterfaceName, bool bAddUserModifiableInterfaceOnly = true);
+	// Reference builder is used to copy node ids for added members so they aren't just regenerated with NewGuid
+	UE_INTERNAL bool AddInterface(FName InterfaceName, bool bAddUserModifiableInterfaceOnly, const FMetaSoundFrontendDocumentBuilder* ReferenceBuilder);
 
 	UE_API const FMetasoundFrontendNode* AddNodeByClassName(const FMetasoundFrontendClassName& InClassName, int32 InMajorVersion = 1, FGuid InNodeID = FGuid::NewGuid(), const FGuid* InPageID = nullptr);
 
@@ -305,7 +312,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	UE_API const FMetaSoundFrontendGraphComment* FindGraphComment(const FGuid& InCommentID, const FGuid* InPageID = nullptr) const;
 	UE_API FMetaSoundFrontendGraphComment* FindGraphComment(const FGuid& InCommentID, const FGuid* InPageID = nullptr);
 	UE_API FMetaSoundFrontendGraphComment& FindOrAddGraphComment(const FGuid& InCommentID, const FGuid* InPageID = nullptr);
-	UE_API UMetaSoundFrontendMemberMetadata* FindMemberMetadata(const FGuid& InMemberID);
+	UE_API UMetaSoundFrontendMemberMetadata* FindMemberMetadata(const FGuid& InMemberID) const;
 #endif // WITH_EDITORONLY_DATA
 
 	UE_DEPRECATED(5.8, "Direct access to IInterfaceRegistryEntry is deprecated as it is not thread safe. Must now get copy of interface directly from the InterfaceRegistry.")
@@ -754,6 +761,9 @@ private:
 
 	TInstancedStruct<FMetaSoundFrontendNodeConfiguration> CreateFrontendNodeConfiguration(const FMetasoundFrontendClassMetadata& InClassMetadata) const;
 	TInstancedStruct<FMetaSoundFrontendNodeConfiguration> CreateFrontendNodeConfiguration(EMetasoundFrontendClassType InClassType, const Metasound::Frontend::FNodeRegistryKey& InClassKey) const;
+	
+	bool AddInterfaceInternal(FName InterfaceName, bool bAddUserModifiableInterfaceOnly = true, const FMetaSoundFrontendDocumentBuilder* ReferenceBuilder = nullptr);
+
 	FMetasoundFrontendNode* AddNodeInternal(const FMetasoundFrontendClassMetadata& InClassMetadata, Metasound::Frontend::FFinalizeNodeFunctionRef FinalizeNode, const FGuid& InPageID, FGuid InNodeID = FGuid::NewGuid(), int32* NewNodeIndex = nullptr);
 	FMetasoundFrontendNode* AddNodeInternal(const Metasound::Frontend::FNodeRegistryKey& InClassKey, FFinalizeNodeFunctionRef FinalizeNode, const FGuid& InPageID, FGuid InNodeID = FGuid::NewGuid(), int32* NewNodeIndex = nullptr);
 
@@ -832,6 +842,8 @@ private:
 	const FTopLevelAssetPath GetBuilderClassPath() const;
 	FMetasoundFrontendDocument& GetDocumentChecked() const;
 	IMetaSoundDocumentInterface& GetDocumentInterfaceChecked() const;
+
+	bool ModifyInterfacesInternal(Metasound::Frontend::FModifyInterfaceOptions&& InOptions, const FMetaSoundFrontendDocumentBuilder* InBuilder = nullptr);
 
 	void RemoveSwapDependencyInternal(int32 Index);
 

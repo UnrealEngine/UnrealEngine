@@ -614,11 +614,55 @@ void UMetasoundEditorGraphMemberDefaultFloat::InitDefault(const FGuid& InPageID)
 	MemberDefaultsPrivate::InitDefault<float>(*this, InPageID);
 }
 
+void UMetasoundEditorGraphMemberDefaultFloat::PostLoad()
+{
+	using namespace Metasound::Editor;
+	using namespace Metasound::Frontend;
+
+	Super::PostLoad();
+
+	FMetasoundAssetBase& MetaSound = FGraphBuilder::GetOutermostMetaSoundChecked(*this);
+	const FMetaSoundFrontendDocumentBuilder& Builder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(MetaSound.GetOwningAsset());
+	const bool bIsPreset = Builder.IsPreset();
+
+	// Set default input widget type from settings. Widgets do not apply to presets
+	if (bIsPreset)
+	{
+		if (WidgetType != EMetasoundMemberDefaultWidget::None)
+		{
+			WidgetType = EMetasoundMemberDefaultWidget::None;
+		}
+	}
+}
+
 void UMetasoundEditorGraphMemberDefaultFloat::Initialize()
 {
-	if (const UMetasoundEditorSettings* EditorSettings = ::GetDefault<UMetasoundEditorSettings>())
+	using namespace Metasound::Editor;
+	using namespace Metasound::Frontend;
+
+	FMetasoundAssetBase& MetaSound = FGraphBuilder::GetOutermostMetaSoundChecked(*this);
+	const FMetaSoundFrontendDocumentBuilder& Builder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(MetaSound.GetOwningAsset());
+	const bool bIsPreset = Builder.IsPreset();
+
+	// Set default input widget type from settings. Widgets do not apply to presets
+	if (!bIsPreset)
 	{
-		WidgetType = EditorSettings->DefaultInputWidgetType;
+		if (const UMetasoundEditorSettings* EditorSettings = ::GetDefault<UMetasoundEditorSettings>())
+		{
+			WidgetType = EditorSettings->DefaultInputWidgetType;
+		}
+	}
+	// Fixup for preset input widget clamp default value.
+	// When rebuilding a preset, clamp default was defaulted to false on the parent graph 
+	// even if a range was applied because a widget was in use.
+	// In that case, we want to make clamp default true and clear out the widget setting.
+	else
+	{
+		if (WidgetType != EMetasoundMemberDefaultWidget::None)
+		{
+			ClampDefault = true;
+			WidgetType = EMetasoundMemberDefaultWidget::None;
+		}
 	}
 }
 

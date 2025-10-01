@@ -17,6 +17,10 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FOnMetaSoundFrontendDocumentRenameClass, co
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnMetaSoundFrontendDocumentMutateNodeInputLiteralArray, int32 /* NodeIndex */, int32 /* VertexIndex */, int32 /* LiteralIndex */);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnMetaSoundFrontendDocumentRenameVertex, FName /* OldName */, FName /* NewName */);
 
+#if WITH_EDITOR
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnMetaSoundFrontendDocumentMutateMember, FGuid /* Member ID*/);
+#endif // WITH_EDITOR
+
 namespace Metasound::Frontend
 {
 	struct FDocumentMutatePageArgs
@@ -71,6 +75,9 @@ namespace Metasound::Frontend
 		FOnMetaSoundFrontendDocumentMutateArray OnOutputDescriptionChanged;
 		FOnMetaSoundFrontendDocumentMutateArray OnOutputSortOrderIndexChanged;
 		FOnMetaSoundFrontendDocumentMutateArray OnOutputIsAdvancedDisplayChanged;
+
+		FOnMetaSoundFrontendDocumentMutateMember OnMemberMetadataSet;
+		FOnMetaSoundFrontendDocumentMutateMember OnRemovingMemberMetadata;
 #endif // WITH_EDITOR
 	};
 

@@ -166,7 +166,7 @@ const UMetasoundEditorGraph* UMetasoundEditorGraphMember::GetOwningGraph() const
 	return Cast<const UMetasoundEditorGraph>(GetOuter());
 }
 
-void UMetasoundEditorGraphMember::InitializeLiteral()
+void UMetasoundEditorGraphMember::InitializeLiteral(bool bForceRebind)
 {
 	using namespace Metasound;
 	using namespace Metasound::Editor;
@@ -183,7 +183,7 @@ void UMetasoundEditorGraphMember::InitializeLiteral()
 		LiteralClass = UMetasoundEditorGraphMemberDefaultLiteral::StaticClass();
 	}
 
-	if (!Literal || Literal->GetClass() != LiteralClass)
+	if (bForceRebind || !Literal || Literal->GetClass() != LiteralClass)
 	{
 		FMetaSoundFrontendDocumentBuilder& Builder = GetFrontendBuilderChecked();
 		const bool bIsNew = UMetaSoundEditorSubsystem::GetChecked().BindMemberMetadata(Builder, *this, LiteralClass);
