@@ -12,6 +12,8 @@ class FIoBuffer;
 class FIoReadOptions;
 struct FIoHash;
 
+#define UE_ALLOW_DROP_CACHE !UE_BUILD_SHIPPING
+
 namespace UE::IoStore
 {
 
@@ -26,6 +28,9 @@ public:
 	be released prior to abandonment; TUniquePtr->Release()->Abandon(). Be sure
 	to cancel and collect any Get() tasks beforehand. */
 	virtual void Abandon() = 0;
+
+	/** Clears out the cache and resets it back to the default state. */
+	virtual void Drop() = 0;
 
 	/** Returns whether the specified cache key is present in the cache. */
 	virtual bool ContainsChunk(const FIoHash& Key) const = 0;
