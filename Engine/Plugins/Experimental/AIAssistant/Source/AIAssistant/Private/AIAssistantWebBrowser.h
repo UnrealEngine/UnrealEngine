@@ -105,4 +105,6 @@ private:
 	mutable UE::FRecursiveMutex WebApplicationMutex;
 	// Web application used by the widget.
 	TSharedPtr<UE::AIAssistant::FWebApplication> MaybeWebApplication;
+
+	FDelegateHandle InputMethodSystemSlatePreShutdownDelegateHandle;
 };
