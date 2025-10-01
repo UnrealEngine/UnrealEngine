@@ -60,8 +60,10 @@ namespace UE::PCG::EditorMode
 
 			// Priority order:
 			// 1. A tool-marked pcg component with a graph that has the same tool tags
-			// 2. A pcg component with a graph that has the same tool tags
+			// 2. A pcg component with a graph that has the same tool tags ("tentative").
+			// 3. Any pcg component with no graph - especially useful to pickup PCG components on PCG Volumes ("fallback").
 			UPCGComponent* TentativeComponent = nullptr;
+			UPCGComponent* FallbackComponent = nullptr;
 
 			for (UPCGComponent* Component : Components)
 			{
@@ -69,6 +71,7 @@ namespace UE::PCG::EditorMode
 				{
 					const bool bComponentHasToolTag = Component->ComponentHasTag(Tags::ToolGeneratedTag);
 					const bool bComponentHasCompatibleGraph = Component->GetGraph() && Component->GetGraph()->ToolData.CompatibleToolTags.Contains(ToolTag);
+					const bool bComponentHasNoGraph = !Component->GetGraph();
 
 					if (bComponentHasToolTag && bComponentHasCompatibleGraph)
 					{
@@ -78,10 +81,14 @@ namespace UE::PCG::EditorMode
 					{
 						TentativeComponent = Component;
 					}
+					else if (bComponentHasNoGraph && !FallbackComponent)
+					{
+						FallbackComponent = Component;
+					}
 				}
 			}
 
-			return TentativeComponent;
+			return TentativeComponent ? TentativeComponent : FallbackComponent;
 		}
 
 		UPCGComponent* Create(AActor* Owner, const FName ComponentName)

@@ -213,6 +213,18 @@ void UPCGInteractiveToolSettings::Shutdown()
 	}
 }
 
+void UPCGInteractiveToolSettings::RestoreProperties(UInteractiveTool* RestoreToTool, const FString& CacheIdentifier)
+{
+	Super::RestoreProperties(RestoreToTool, CacheIdentifier);
+
+	// Reset the data instance if it is not valid anymore.
+	TArray<FName> DataInstanceNames = GetDataInstanceNamesForGraph();
+	if (!DataInstanceNames.Contains(DataInstance) && !DataInstanceNames.IsEmpty())
+	{
+		SetDataInstance(GetDefaultDataInstanceName());
+	}
+}
+
 bool UPCGInteractiveToolSettings::IsSelectionAllowed(AActor* InActor, bool bInSelection) const
 {
 	return InActor == EditActor;
@@ -380,7 +392,11 @@ void UPCGInteractiveToolSettings::DeleteGeneratedResources() const
 		FPCGTaskId CleanupTaskId = GeneratedResources.GeneratedPCGComponent->GetSubsystem()->ScheduleCleanup(GeneratedResources.GeneratedPCGComponent.Get(), true, {});
 		GeneratedResources.GeneratedPCGComponent->GetSubsystem()->ScheduleGeneric([PCGComponent = GeneratedResources.GeneratedPCGComponent]() -> bool
 		{
-			PCGComponent->DestroyComponent();
+			if (PCGComponent.IsValid())
+			{
+				PCGComponent->DestroyComponent();
+			}
+			
 			return true;
 		},
 		GeneratedResources.GeneratedPCGComponent.Get(),
@@ -405,8 +421,10 @@ bool UPCGInteractiveToolSettings::TryLoadDefaults()
 	check(!HasAnyFlags(RF_ClassDefaultObject));
 	if (UPCGGraphInterface* DefaultGraphInterface = CastChecked<UPCGGraphInterface>(GetDefaultGraph().TryLoad(), ECastCheckedType::NullAllowed))
 	{
+		// At this point, the delegates (OnPropertyModified) aren't setup, so we need to set things up manually.
 		SetToolGraph(DefaultGraphInterface);
 		SetActorClassToSpawn(DefaultGraphInterface->ToolData.InitialActorClassToSpawn);
+		SetDataInstance(GetDefaultDataInstanceName());
 
 		return true;
 	}

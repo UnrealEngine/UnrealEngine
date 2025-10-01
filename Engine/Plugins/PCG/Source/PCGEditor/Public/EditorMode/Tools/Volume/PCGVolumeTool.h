@@ -25,6 +25,7 @@ public:
 	// ~Begin UPCGInteractiveToolSettings interface
 	virtual FName GetToolTag() const override;
 	virtual const UScriptStruct* GetWorkingDataType() const override;
+	virtual void SetActorClassToSpawn(TSubclassOf<AActor> Class) override;
 	virtual bool CanResetToolData(FName DataInstanceIdentifier) override { return false; }
 	// ~End UPCGInteractiveToolSettings interface
 
@@ -99,14 +100,14 @@ private:
 	FVector FirstPoint = FVector::ZeroVector;
 	FVector SecondPoint = FVector::ZeroVector;
 	FVector InteractiveSecondPoint = FVector::ZeroVector;
-	double DefaultHeight = 0;
+	double DefaultHalfHeight = 0;
 
 	FRay LastRay;
 	FBox LastBox = FBox(EForceInit::ForceInit);
 };
 
 UCLASS(Transient, MinimalAPI)
-class UPCGVolumeToolBuilder : public UPCGInteractiveToolBuilder
+class UPCGVolumeToolBuilder : public UPCGInteractiveToolWithToolTargetsBuilder
 {
 	GENERATED_BODY()
 

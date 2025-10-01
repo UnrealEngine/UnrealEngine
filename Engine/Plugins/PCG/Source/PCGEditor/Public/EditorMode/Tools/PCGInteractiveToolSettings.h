@@ -36,6 +36,10 @@ public:
 	virtual void Cancel(UInteractiveTool* OwningTool);
 	virtual void Shutdown();
 
+	//~Begin interface UInteractiveToolPropertySet
+	virtual void RestoreProperties(UInteractiveTool* RestoreToTool, const FString& CacheIdentifier = TEXT("")) override;
+	//~End interface UInteractiveToolPropertySet
+
 	/** By default, when a tool is active, we can only select the Edit Actor in the Outliner. */
 	virtual bool IsSelectionAllowed(AActor* InActor, bool bInSelection) const;
 
@@ -54,7 +58,7 @@ public:
 
 	void SetDataInstance(FName DataInstanceIdentifier);
 
-	void SetActorClassToSpawn(TSubclassOf<AActor> Class);
+	virtual void SetActorClassToSpawn(TSubclassOf<AActor> Class);
 	
 	/** A soft object path to the graph asset to load by default for this tool. */
 	virtual FSoftObjectPath GetDefaultGraph() const;
