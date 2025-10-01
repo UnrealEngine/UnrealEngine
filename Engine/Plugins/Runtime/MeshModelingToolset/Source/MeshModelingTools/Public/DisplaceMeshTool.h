@@ -358,6 +358,8 @@ private:
 	UE_API void AdvanceComputation();
 	UE_API void ValidateSubdivisions();
 
+	double ComputationStartTime = 0;
+
 	UE::Geometry::FAsyncTaskExecuterWithAbort<UE::Geometry::TModelingOpTask<UE::Geometry::FDynamicMeshOperator>>* SubdivideTask = nullptr;
 	bool bNeedsSubdivided = true;
 	UE::Geometry::FAsyncTaskExecuterWithAbort<UE::Geometry::TModelingOpTask<UE::Geometry::FDynamicMeshOperator>>* DisplaceTask = nullptr;
