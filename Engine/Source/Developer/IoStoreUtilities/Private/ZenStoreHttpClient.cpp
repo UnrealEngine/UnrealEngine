@@ -531,6 +531,16 @@ TIoStatusOr<uint64> FZenStoreHttpClient::AppendOp(FCbPackage OpEntry)
 
 		UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get(), false /* bLogErrors */);
 
+		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+		TArray<FString> TempFiles;
+		ON_SCOPE_EXIT
+		{
+			for (const FString& TempFile : TempFiles)
+			{
+				(void)PlatformFile.DeleteFile(*TempFile);
+			}
+		};
+
 		if (TempDirPath.IsEmpty())
 		{
 			// Old-style with all attachments by value
@@ -539,16 +549,6 @@ TIoStatusOr<uint64> FZenStoreHttpClient::AppendOp(FCbPackage OpEntry)
 		}
 		else
 		{
-			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-			TArray<FString> TempFiles;
-			ON_SCOPE_EXIT
-			{
-				for (const FString& TempFile : TempFiles)
-				{
-					(void)PlatformFile.DeleteFile(*TempFile);
-				}
-			};
-
 			// Prep phase
 
 			TSet<FIoHash> NeedChunks;
