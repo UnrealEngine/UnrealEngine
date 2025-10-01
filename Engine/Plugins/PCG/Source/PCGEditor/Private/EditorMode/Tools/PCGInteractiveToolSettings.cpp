@@ -75,6 +75,8 @@ bool UPCGInteractiveToolSettings::Initialize(UInteractiveTool* InTool)
 		return false;
 	}
 
+	RegisterPropertyWatchers();
+	
 	// If we have selected one actor, that's the actor we want to edit
 	// This actor might:
 	// - Not have a PCG Component
@@ -88,6 +90,7 @@ bool UPCGInteractiveToolSettings::Initialize(UInteractiveTool* InTool)
 	else
 	{
 		AActor* SpawnedActor = Actor::SpawnWorking(World, FTransform::Identity, GetWorkingActorClass());
+		SpawnedActor->SetActorLabel(NewActorName.ToString(), false);
 		// Our spawned actor is also the actor we are editing
 		EditActor = SpawnedActor;
 
@@ -215,6 +218,42 @@ bool UPCGInteractiveToolSettings::IsSelectionAllowed(AActor* InActor, bool bInSe
 	return InActor == EditActor;
 }
 
+bool UPCGInteractiveToolSettings::CanResetToolData(FName DataInstanceIdentifier)
+{
+	return true;
+}
+
+void UPCGInteractiveToolSettings::RegisterPropertyWatchers()
+{
+	WatchProperty(NewActorName, [this](FName InName)
+	{
+		if(InName.IsNone() == false && GeneratedResources.SpawnedActor.IsValid() && GeneratedResources.SpawnedActor->GetActorLabelView().Equals(InName.ToString()) == false)
+		{
+			FActorLabelUtilities::RenameExistingActor(GeneratedResources.SpawnedActor.Get(), InName.ToString());
+		}
+	});
+
+	WatchProperty(NewPCGComponentName, [this](FName InName)
+	{
+		if(InName.IsNone() == false && GeneratedResources.GeneratedPCGComponent.IsValid())
+		{
+			// Only rename if the desired name is unique
+			UActorComponent* Component = GeneratedResources.GeneratedPCGComponent.Get();
+			UObject* Outer = Component->GetOuter();
+			UObject* ExistingObjectWithName = StaticFindObject(UObject::StaticClass(), Outer, *InName.ToString());
+			if (ExistingObjectWithName == nullptr)
+			{
+				const ERenameFlags Flags = REN_DontCreateRedirectors;
+				Component->Rename(*InName.ToString(), nullptr, Flags);
+			}
+			else if (ExistingObjectWithName != GeneratedResources.GeneratedPCGComponent.Get())
+			{
+				UE_LOGFMT(LogPCGEditor, Warning, "Could not rename PCG Component to name {InName}. Subobject with that name already exists.", InName.ToString());
+			}
+		}
+	});
+}
+
 void UPCGInteractiveToolSettings::InitializeWorkingData(FName DataInstanceIdentifier)
 {
 	UPCGComponent* PCGComponent = GetWorkingPCGComponent();
@@ -319,7 +358,7 @@ UPCGComponent* UPCGInteractiveToolSettings::FindOrGeneratePCGComponent(AActor& O
 
 	if(PCGComponent == nullptr)
 	{
-		PCGComponent = PCGComponent::Create(&OwningActor, "ToolPCGComponent");
+		PCGComponent = PCGComponent::Create(&OwningActor, NewPCGComponentName);
 		PCGComponent->SetFlags(RF_Transient);
 		GeneratedResources.GeneratedPCGComponent = PCGComponent;
 	}
@@ -419,19 +458,14 @@ void UPCGInteractiveToolSettings::OnRefresh()
 	}
 }
 
-bool UPCGInteractiveToolSettings::CanEditChange(const FProperty* InProperty) const
+bool UPCGInteractiveToolSettings::HasSpawnedActor() const
 {
-	bool bSuperResult =  Super::CanEditChange(InProperty);
+	return GeneratedResources.SpawnedActor.IsValid();
+}
 
-	if(bSuperResult == true)
-	{
-		if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGInteractiveToolSettings, ActorClassToSpawn))
-		{
-			return EditActor.IsValid();
-		}
-	}
-
-	return bSuperResult;
+bool UPCGInteractiveToolSettings::HasGeneratedPCGComponent() const
+{
+	return GeneratedResources.GeneratedPCGComponent.IsValid();
 }
 
 void UPCGInteractiveToolSettings::CommitPropertyChangedEvents()

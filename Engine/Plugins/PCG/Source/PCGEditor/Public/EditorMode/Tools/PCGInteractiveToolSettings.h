@@ -36,9 +36,15 @@ public:
 	virtual void Cancel(UInteractiveTool* OwningTool);
 	virtual void Shutdown();
 
-	// By default, when a tool is active, we can only select the Edit Actor in the Outliner.
+	/** By default, when a tool is active, we can only select the Edit Actor in the Outliner. */
 	virtual bool IsSelectionAllowed(AActor* InActor, bool bInSelection) const;
 
+	/** Whether tool data can be reset. Controls visibility of the Reset button in the UI. */
+	virtual bool CanResetToolData(FName DataInstanceIdentifier);
+	
+	/** Register property watchers and callbacks in here. */
+	virtual void RegisterPropertyWatchers();
+	
 	/** Initializes or finds the working data associated with the data instance identifier.
 	 * If NAME_None, the ToolTag is used as identifier. */
 	void InitializeWorkingData(FName DataInstanceIdentifier = NAME_None);
@@ -181,14 +187,14 @@ protected:
 	virtual void OnWorkingDataInitialized(FPCGInteractiveToolWorkingData* WorkingData) const;
 	virtual void OnPropertyModified(UObject* Object, FProperty* Property);
 	virtual void OnRefreshInternal();
+	
 private:
 	UPCGComponent* FindOrGeneratePCGComponent(AActor& OwningActor) const;
 	
 	void DeleteGeneratedResources() const;
 	
 	void OnRefresh();
-
-	virtual bool CanEditChange(const FProperty* InProperty) const override;
+	
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "PCG", meta = (NoResetToDefault, GetAssetFilter = "GraphAssetFilter"))
 	TObjectPtr<UPCGGraphInterface> ToolGraph = nullptr;
@@ -197,16 +203,16 @@ public:
 	FName DataInstance = NAME_None;
 	
 	// @todo_pcg: Convert to a target object, rather than actor, to ease transition into SceneGraph
-	/** The selected actor to modify with the tool. */
-	UPROPERTY(EditAnywhere, Category = "PCG", meta = (TransientToolProperty))
+	/** The actor to modify with the tool. Either a selected actor, or a newly spawned one. */
+	UPROPERTY(meta = (TransientToolProperty))
 	TWeakObjectPtr<AActor> EditActor = nullptr;
 
 	/** The name to be issued to a newly created actor when the tool is applied. */
-	UPROPERTY(EditAnywhere, DisplayName="Actor Label", Category = "PCG", meta = (TransientToolProperty, EditConditionHides))
+	UPROPERTY(EditAnywhere, DisplayName="Actor Label", Category = "PCG", meta = (TransientToolProperty, EditCondition="HasSpawnedActor()", EditConditionHides))
 	FName NewActorName;
 
 	/** The name to be issued to a newly created PCG component when the tool is applied. */
-	UPROPERTY(EditAnywhere, DisplayName="Component Name", Category = "PCG", meta = (TransientToolProperty))
+	UPROPERTY(EditAnywhere, DisplayName="Component Name", Category = "PCG", meta = (TransientToolProperty, EditCondition="HasGeneratedPCGComponent()", EditConditionHides))
 	FName NewPCGComponentName;
 
 	UPROPERTY(EditAnywhere, Category = "PCG", meta=(TransientToolProperty, EditConditionHides))
@@ -218,9 +224,6 @@ public:
 	
 	UPROPERTY(meta = (TransientToolProperty))
 	mutable TWeakObjectPtr<UPCGComponent> WorkingComponentCache;
-	
-	UPROPERTY(meta = (TransientToolProperty))
-	mutable bool bLockActorToSpawn = false;
 	
 	TMap<TWeakObjectPtr<UObject>, FPropertyChangedEvent> PropertyChangedEventQueue;
 
@@ -235,4 +238,11 @@ public:
 	mutable FGeneratedResources GeneratedResources;
 
 	bool bTryToGenerate = false;
+
+private:
+	UFUNCTION()
+	bool HasSpawnedActor() const;
+
+	UFUNCTION()
+	bool HasGeneratedPCGComponent() const;
 };

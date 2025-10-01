@@ -303,7 +303,6 @@ void UPCGDrawSplineToolBase::Setup()
 	ClickOrDragBehavior->Initialize(this, this);
 	AddInputBehavior(ClickOrDragBehavior);
 	
-	// @todo_pcg: Make adjustments to this and check when properties change.
 	CachedRayParams =
 	{
 		.World = GetWorld(),
@@ -335,14 +334,14 @@ void UPCGDrawSplineToolBase::AddSplinePoint(const FVector& HitLocation, const FV
 	const FVector NewNormal = GetNewPointNormal(HitNormal);
 
 	FVector FinalLocation = HitLocation;
-	switch (ToolSettings->Target.OffsetMode)
+	switch (ToolSettings->Settings.OffsetMode)
 	{
 		case EPCGToolDrawTargetOffset::DistanceOffset:
 			check(HitNormal.IsNormalized());
-			FinalLocation += ToolSettings->Target.OffsetDistance * NewNormal;
+			FinalLocation += ToolSettings->Settings.OffsetDistance * NewNormal;
 			break;
 		case EPCGToolDrawTargetOffset::ExplicitOffset:
-			FinalLocation += ToolSettings->Target.OffsetVector;
+			FinalLocation += ToolSettings->Settings.OffsetVector;
 			break;
 		default: // fall-through
 		case EPCGToolDrawTargetOffset::HitLocation:
@@ -369,7 +368,7 @@ FVector UPCGDrawSplineToolBase::GetNewPointNormal(const FVector& HitNormal) cons
 	
 	USplineComponent* WorkingSpline = ToolSettings->GetWorkingSplineComponent(ToolSettings->DataInstance);
 	const int32 NumSplinePoints = WorkingSpline->GetNumberOfSplinePoints();
-	switch (ToolSettings->Target.NormalMode)
+	switch (ToolSettings->Settings.NormalMode)
 	{
 		case EPCGToolDrawTargetNormal::AlignToPrevious:
 		{
@@ -396,7 +395,7 @@ FVector UPCGDrawSplineToolBase::GetNewPointNormal(const FVector& HitNormal) cons
 		case EPCGToolDrawTargetNormal::WorldUp:
 			return FVector::UnitZ();
 		case EPCGToolDrawTargetNormal::Explicit:
-			return ToolSettings->Target.Normal;
+			return ToolSettings->Settings.Normal;
 		default: // fall-through
 		case EPCGToolDrawTargetNormal::HitNormal:
 			return HitNormal;
@@ -480,6 +479,16 @@ void UPCGDrawSplineToolBase::OnClickPress(const FInputDeviceRay& ClickPosition)
 	if (TOptional<FViewHitResult> Result = ViewportRay(ClickPosition, CachedRayParams))
 	{
 		UPCGInteractiveToolSettings_SplineBase* ToolSettings = GetSplineSettings();
+
+		// For "continuous" draw modes like FreeDraw, we reset the spline data so so the user can re-drag until happy.
+		// @todo_pcg
+		// When the Spline Tool exposes more controls, such as selecting spline points to move them, resetting the spline etc., we will remove this.
+		if (ToolSettings->DrawMode == EPCGDrawSplineDrawMode::FreeDraw)
+		{
+			USplineComponent* SplineComponent = ToolSettings->GetWorkingSplineComponent(ToolSettings->DataInstance);
+			SplineComponent->bSplineHasBeenEdited = true;
+			SplineComponent->ClearSplinePoints(true);
+		}
 		
 		AddSplinePoint(Result->ImpactPosition, Result->ImpactNormal);
 		
@@ -544,14 +553,14 @@ void UPCGDrawSplineToolBase::OnClickDrag(const FInputDeviceRay& DragPosition)
 					FVector FinalLocation = Result->ImpactPosition;
 					const FVector Normal = GetNewPointNormal(Result->ImpactNormal);
 
-					switch (ToolSettings->Target.OffsetMode)
+					switch (ToolSettings->Settings.OffsetMode)
 					{
 						case EPCGToolDrawTargetOffset::DistanceOffset:
 							check(Result->ImpactNormal.IsNormalized());
-							FinalLocation += ToolSettings->Target.OffsetDistance * Normal;
+							FinalLocation += ToolSettings->Settings.OffsetDistance * Normal;
 							break;
 						case EPCGToolDrawTargetOffset::ExplicitOffset:
-							FinalLocation += ToolSettings->Target.OffsetVector;
+							FinalLocation += ToolSettings->Settings.OffsetVector;
 							break;
 						default: // fall-through
 						case EPCGToolDrawTargetOffset::HitLocation:
