@@ -44,6 +44,8 @@ public class SubmitToolTarget : TargetRules
 
 		GlobalDefinitions.Add("AUTOSDKS_ENABLED=0");
 		GlobalDefinitions.Add("EXCLUDE_NONPAK_UE_EXTENSIONS=0");
+		GlobalDefinitions.Add("WITH_AUTOMATION_WORKER=0");
+		GlobalDefinitions.Add("UE_EXTERNAL_PROFILING_ENABLED=0");
 
 		OptedInModulePlatforms = new UnrealTargetPlatform[] { UnrealTargetPlatform.Win64, UnrealTargetPlatform.Mac,
 															  UnrealTargetPlatform.Linux, UnrealTargetPlatform.LinuxArm64 };
