@@ -348,10 +348,13 @@ void FWorldPartitionLevelHelper::MoveExternalActorsToLevel(const TArray<FWorldPa
 		}
 	}
 
-	// Trash the modified packages to guarantee that any potential future load of this actor won't find the old empty package
+	// Trash the modified packages (except the destination level) to guarantee that any potential future load of this actor won't find the old empty package
 	for (UPackage* ModifiedPackage : ModifiedPackages)
 	{
-		FLevelStreamingGCHelper::TrashPackage(ModifiedPackage);
+		if (ModifiedPackage != LevelPackage)
+		{
+			FLevelStreamingGCHelper::TrashPackage(ModifiedPackage);
+		}
 	}
 
 	OutModifiedPackages.Append(ModifiedPackages.Array());
