@@ -10,6 +10,7 @@
 #include "Containers/SparseArray.h"
 #include "Containers/StringConv.h"
 #include "Containers/Ticker.h"
+#include "Containers/Utf8String.h"
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
 #include "Delegates/Delegate.h"
@@ -161,6 +162,7 @@ struct FPakInfo
 		PakFile_Version_FrozenIndex = 9,
 		PakFile_Version_PathHashIndex = 10,
 		PakFile_Version_Fnv64BugFix = 11,
+		PakFile_Version_Utf8PakDirectory = 12,
 
 
 		PakFile_Version_Last,
@@ -722,7 +724,7 @@ public:
 };
 
 /** Pak directory type mapping a filename to an FPakEntryLocation. */
-typedef TMap<FString, FPakEntryLocation> FPakDirectory;
+typedef TMap<FUtf8String, FPakEntryLocation> FPakDirectory;
 
 namespace UE::PakFile::Private
 {
@@ -1411,79 +1413,11 @@ public:
 	}
 
 	/* Helper function to join two path strings that are in the PakPath format */
-	static FString PakPathCombine(FStringView Parent, FStringView Child)
-	{
-		// Our paths are different than FPaths, because our dirs / at the end, and "/" is the relative path to the mountdirectory and should be mapped to the empty string when joining
-		check(Parent.Len() > 0 && Parent[Parent.Len() - 1] == TEXT('/'));
-		if (Parent.Len() == 1)
-		{
-			return FString(Child);
-		}
-		else if (Child.Len() == 1 && Child[0] == TEXT('/'))
-		{
-			return FString(Parent);
-		}
-		else
-		{
-			check(Child.Len() == 0 || Child[0] != TEXT('/'));
-			FString Result;
-			Result.Reserve(Parent.Len() + Child.Len());
-			Result += Parent;
-			Result += Child;
-			return Result;
-		}
-	}
+	static FString PakPathCombine(FStringView Parent, FStringView Child);
+	static FString PakPathCombine(FStringView Parent, FUtf8StringView Child);
 
 	/** Helper function to split a PakDirectoryIndex-Formatted PathName into its PakDirectoryIndex-Formatted parent directory and the CleanFileName */
-	static bool SplitPathInline(FStringView& InOutPath, FStringView& OutFilename)
-	{
-		// FPaths::GetPath doesn't handle our / at the end of directories, so we have to do string manipulation ourselves
-		// The manipulation is less complicated than GetPath deals with, since we have normalized/path/strings, we have relative paths only, and we don't care about extensions
-		if (InOutPath.Len() == 0)
-		{
-			check(false); // Filenames should have non-zero length, and the minimum directory length is 1 (The root directory is written as "/")
-			return false;
-		}
-		else if (InOutPath.Len() == 1)
-		{
-			if (InOutPath[0] == TEXT('/'))
-			{
-				// The root directory; it has no parent.
-				OutFilename = FStringView();
-				return false;
-			}
-			else
-			{
-				// A relative one-character path with no /; this is a direct child of in the root directory
-				OutFilename = TEXT("/");
-				Swap(OutFilename, InOutPath);
-				return true;
-			}
-		}
-		else
-		{
-			if (InOutPath[InOutPath.Len() - 1] == TEXT('/'))
-			{
-				// The input was a Directory; remove the trailing / since we don't keep those on the CleanFilename
-				InOutPath.LeftChopInline(1);
-			}
-
-			int32 Offset = 0;
-			if (InOutPath.FindLastChar(TEXT('/'), Offset))
-			{
-				int32 FilenameStart = Offset + 1;
-				OutFilename = InOutPath.Mid(FilenameStart);
-				InOutPath.LeftInline(FilenameStart); // The Parent Directory keeps the / at the end
-			}
-			else
-			{
-				// A relative path with no /; this is a direct child of in the root directory
-				OutFilename = TEXT("/");
-				Swap(OutFilename, InOutPath);
-			}
-			return true;
-		}
-	}
+	static bool SplitPathInline(FStringView& InOutPath, FStringView& OutFilename);
 
 	static bool SplitPathInline(FString& InOutPath, FString& OutFilename)
 	{
@@ -2522,8 +2456,8 @@ public:
 					FPakEntry PakEntry;
 					if (PakFile->GetPakEntry(FileIt.Value(), &PakEntry) != FPakFile::EFindResult::NotFound && PakEntry.Offset == FileEntry.Offset)
 					{
-						const FString& RealFilename = FileIt.Key();
-						return Path / RealFilename;
+						const FUtf8String& RealFilename = FileIt.Key();
+						return Path / FString(RealFilename);
 					}
 				}
 			}
