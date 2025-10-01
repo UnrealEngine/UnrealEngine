@@ -3,6 +3,7 @@
 #include "LandscapePatchEditorOnlyModule.h"
 
 #include "Editor/UnrealEdEngine.h"
+#include "LandscapePatchUIStyle.h"
 #include "LandscapeTexturePatch.h"
 #include "LandscapeTexturePatchVisualizer.h"
 #include "Modules/ModuleManager.h"
@@ -13,8 +14,11 @@
 
 void FLandscapePatchEditorOnlyModule::StartupModule()
 {
+	FLandscapePatchUIStyle::Initialize();
+
 	if (GUnrealEd)
 	{
+
 		TSharedPtr<FLandscapeTexturePatchVisualizer> Visualizer = MakeShared<FLandscapeTexturePatchVisualizer>();
 		GUnrealEd->RegisterComponentVisualizer(ULandscapeTexturePatch::StaticClass()->GetFName(), Visualizer);
 		// This call should maybe be inside the RegisterComponentVisualizer call above, but since it's not,
@@ -43,6 +47,8 @@ void FLandscapePatchEditorOnlyModule::ShutdownModule()
 			PropertyEditorModule->UnregisterCustomClassLayout(ClassName);
 		}
 	}
+
+	FLandscapePatchUIStyle::Shutdown();
 }
 
 #undef LOCTEXT_NAMESPACE

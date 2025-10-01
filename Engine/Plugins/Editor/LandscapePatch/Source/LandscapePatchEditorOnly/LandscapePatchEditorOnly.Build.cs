@@ -36,6 +36,7 @@ public class LandscapePatchEditorOnly : ModuleRules
 			{
 				"Engine",
 				"LandscapePatch",
+				"Projects",
 				"Slate",
 				"SlateCore",
 				"UnrealEd",
