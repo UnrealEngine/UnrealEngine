@@ -793,21 +793,20 @@ public:
 		{
 			return;
 		}
-		for (FString const& EnabledCategory : CategoriesEnabledInConfig)
-		{
-			if (FWildcardString::IsMatch(*EnabledCategory, *CategoryNames[CategoryIndex]))
-			{
-				UE_LOG(LogCsvProfiler, Log, TEXT("Config enabled category %s"), *CategoryNames[CategoryIndex]);
-				GCsvCategoriesEnabled[CategoryIndex] = true;
-			}
-		}
-
 		for (FString const& DisabledCategory : CategoriesDisabledInConfig)
 		{
 			if (FWildcardString::IsMatch(*DisabledCategory, *CategoryNames[CategoryIndex]))
 			{
 				UE_LOG(LogCsvProfiler, Log, TEXT("Config disabled category %s"), *CategoryNames[CategoryIndex]);
 				GCsvCategoriesEnabled[CategoryIndex] = false;
+			}
+		}
+		for (FString const& EnabledCategory : CategoriesEnabledInConfig)
+		{
+			if (FWildcardString::IsMatch(*EnabledCategory, *CategoryNames[CategoryIndex]))
+			{
+				UE_LOG(LogCsvProfiler, Log, TEXT("Config enabled category %s"), *CategoryNames[CategoryIndex]);
+				GCsvCategoriesEnabled[CategoryIndex] = true;
 			}
 		}
 	}
@@ -4644,6 +4643,11 @@ void FCsvProfiler::Init()
 		GAllCategoriesStartDisabled = true;
 	}
 
+	if (GAllCategoriesStartDisabled)
+	{
+		FMemory::Memzero(GCsvCategoriesEnabled, sizeof(GCsvCategoriesEnabled));
+	}
+
 	FString CsvCategoriesStr;
 	if (FParse::Value(FCommandLine::Get(), TEXT("csvCategories="), CsvCategoriesStr, /*bShouldStopOnSeparator*/false))
 	{
@@ -4805,11 +4809,6 @@ void FCsvProfiler::Init()
 	}
 
 #endif // CSV_PROFILER_ALLOW_DEBUG_FEATURES
-
-	if (GAllCategoriesStartDisabled)
-	{
-		FMemory::Memzero(GCsvCategoriesEnabled, sizeof(GCsvCategoriesEnabled));
-	}
 
 	// Always disable the CSV profiling thread if the platform does not support threading.
 	if (!FPlatformProcess::SupportsMultithreading())
