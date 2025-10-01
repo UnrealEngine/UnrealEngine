@@ -227,6 +227,7 @@ void FWorldPartitionLevelHelper::MoveExternalActorsToLevel(const TArray<FWorldPa
 
 	// Move all actors to Cell level
 	TSet<AActor*> LoadedActors;
+	TSet<UPackage*> ModifiedPackages;
 
 	for (const FWorldPartitionRuntimeCellObjectMapping& PackageObjectMapping : InChildPackages)
 	{
@@ -326,13 +327,9 @@ void FWorldPartitionLevelHelper::MoveExternalActorsToLevel(const TArray<FWorldPa
 						}
 					}
 				}
-
-				// Trash this package to guarantee that any potential future load of this actor won't find the old empty package
-				// @todo_ow: Decide if we want to support actor reloads during cook. If not, remove this code, detect the reload and report an error.
-				FLevelStreamingGCHelper::TrashPackage(ActorPackage);
 			}
 
-			OutModifiedPackages.Add(ActorPackage);
+			ModifiedPackages.Add(ActorPackage);
 			LevelActors.Add(Actor->GetFName());
 		}
 		else
@@ -350,6 +347,14 @@ void FWorldPartitionLevelHelper::MoveExternalActorsToLevel(const TArray<FWorldPa
 			checkf(LevelActors.Contains(Actor->GetFName()), TEXT("Actor %s(%s) was unexpectedly loaded when moving actors to streaming cell"), *Actor->GetActorNameOrLabel(), *Actor->GetName());
 		}
 	}
+
+	// Trash the modified packages to guarantee that any potential future load of this actor won't find the old empty package
+	for (UPackage* ModifiedPackage : ModifiedPackages)
+	{
+		FLevelStreamingGCHelper::TrashPackage(ModifiedPackage);
+	}
+
+	OutModifiedPackages.Append(ModifiedPackages.Array());
 }
 
 void FWorldPartitionLevelHelper::RemapLevelSoftObjectPaths(ULevel* InLevel, UWorldPartition* InWorldPartition)
