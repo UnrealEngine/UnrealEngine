@@ -946,11 +946,6 @@ public:
 		OutEnvironment.SetDefine(TEXT("GPUSKIN_RWBUFFER_OFFSET_TANGENT_Z"), FGPUSkinCache::RWTangentZOffsetInFloats);
 
 		DynamicMeshBoundsModifyCompilationEnvironment(Parameters, OutEnvironment);
-
-		if (FDataDrivenShaderPlatformInfo::GetSupportsRealTypes(Parameters.Platform) == ERHIFeatureSupport::RuntimeGuaranteed)
-		{
-			OutEnvironment.CompilerFlags.Add(CFLAG_AllowRealTypes);
-		}
 	}
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
@@ -2466,7 +2461,6 @@ FRWBuffer* FGPUSkinCache::GetPositionBuffer(FRDGBuilder& GraphBuilder, FGPUSkinC
 {
 	if (Entry)
 	{
-		Entry->SkinCache->AddAsyncComputeWait(GraphBuilder);
 		FGPUSkinCacheEntry::FSectionDispatchData const& DispatchData = Entry->GetDispatchData()[SectionIndex];
 		FSkinCacheRWBuffer* SkinCacheRWBuffer = DispatchData.PositionBuffer;
 		return SkinCacheRWBuffer != nullptr ? &SkinCacheRWBuffer->Buffer : nullptr;
@@ -2478,7 +2472,6 @@ FRWBuffer* FGPUSkinCache::GetPreviousPositionBuffer(FRDGBuilder& GraphBuilder, F
 {
 	if (Entry)
 	{
-		Entry->SkinCache->AddAsyncComputeWait(GraphBuilder);
 		FGPUSkinCacheEntry::FSectionDispatchData const& DispatchData = Entry->GetDispatchData()[SectionIndex];
 		FSkinCacheRWBuffer* SkinCacheRWBuffer = DispatchData.PreviousPositionBuffer;
 		return SkinCacheRWBuffer != nullptr ? &SkinCacheRWBuffer->Buffer : nullptr;
@@ -2490,7 +2483,6 @@ FRWBuffer* FGPUSkinCache::GetTangentBuffer(FRDGBuilder& GraphBuilder, FGPUSkinCa
 {
 	if (Entry)
 	{
-		Entry->SkinCache->AddAsyncComputeWait(GraphBuilder);
 		FGPUSkinCacheEntry::FSectionDispatchData const& DispatchData = Entry->GetDispatchData()[SectionIndex];
 		FSkinCacheRWBuffer* SkinCacheRWBuffer = DispatchData.TangentBuffer;
 		return SkinCacheRWBuffer != nullptr ? &SkinCacheRWBuffer->Buffer : nullptr;
