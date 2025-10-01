@@ -1559,7 +1559,18 @@ void FMetaHumanCharacterEditorBuild::DownsizeTexture(TNotNull<class UTexture*> I
 
 	int32 BeforeSizeX;
 	int32 BeforeSizeY;
-	InTexture->GetBuiltTextureSize(InTargetPlatform, BeforeSizeX, BeforeSizeY);
+
+	if (InTexture->Source.IsValid())
+	{
+		// When the source is available, use its size
+		BeforeSizeX = InTexture->Source.GetSizeX();
+		BeforeSizeY = InTexture->Source.GetSizeY();
+	}
+	else
+	{
+		// Fallback to the built size (platform data)
+		InTexture->GetBuiltTextureSize(InTargetPlatform, BeforeSizeX, BeforeSizeY);
+	}
 
 	const FIntPoint BeforeSourceSize = InTexture->Source.GetLogicalSize();
 
