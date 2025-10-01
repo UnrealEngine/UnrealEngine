@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Checkbox, DefaultButton, IContextualMenuProps, ITextStyles, Pivot, PivotItem, PrimaryButton, SearchBox, SpinButton, Stack, Text, TextField, Toggle } from "@fluentui/react";
+import { Checkbox, DefaultButton, IContextualMenuProps, ITextStyles, Pivot, PivotItem, PrimaryButton, SearchBox, Separator, SpinButton, Stack, Text, TextField, Toggle } from "@fluentui/react";
 import { useState } from "react";
 import { Breadcrumbs } from "../../../components/Breadcrumbs";
 import { TopNav } from "../../../components/TopNav";
@@ -195,9 +195,19 @@ const BasicInputsPanel: React.FC = () => {
                   <Text styles={mediumTextStyle} >Spinner</Text>
                </Stack>
                <Stack tokens={{ childrenGap: 10 }}>
-                  <SpinnerSticker/>
+                  <SpinnerSticker />
                </Stack>
             </Stack>
+
+            <Stack>
+               <Stack style={{ paddingTop: 24, paddingBottom: 12 }} >
+                  <Text styles={mediumTextStyle} >Separator</Text>
+               </Stack>
+               <Stack>
+                  <Separator />
+               </Stack>
+            </Stack>
+
          </Stack>
       </Stack>
    </Stack>

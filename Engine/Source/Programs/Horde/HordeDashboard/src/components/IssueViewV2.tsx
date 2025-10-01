@@ -1,13 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { Checkbox, CommandBar, CommandBarButton, DefaultButton, Dialog, DialogFooter, DialogType, getFocusStyle, ICommandBarItemProps, Icon, IconButton, IContextualMenuItem, IContextualMenuItemProps, IContextualMenuProps, IGroup, Label, List, mergeStyleSets, MessageBar, MessageBarType, Modal, Persona, PersonaSize, Pivot, PivotItem, PrimaryButton, Spinner, SpinnerSize, Stack, TagPicker, Text, TextField } from "@fluentui/react";
+import { Checkbox, CommandBar, CommandBarButton, DefaultButton, Dialog, DialogFooter, DialogType, Dropdown, DropdownMenuItemType, getFocusStyle, ICommandBarItemProps, Icon, IconButton, IContextualMenuItem, IContextualMenuItemProps, IContextualMenuProps, IDropdownOption, IGroup, Label, List, mergeStyleSets, MessageBar, MessageBarType, Modal, Persona, PersonaSize, Pivot, PivotItem, PrimaryButton, Separator, Spinner, SpinnerSize, Stack, TagPicker, Text, TextField, TooltipHost } from "@fluentui/react";
 import { action, makeObservable, observable } from 'mobx';
 import { observer } from "mobx-react-lite";
 import moment from "moment";
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import backend from "../backend";
-import { CreateExternalIssueResponse, CreateJobRequest, EventSeverity, GetChangeSummaryResponse, GetExternalIssueProjectResponse, GetExternalIssueResponse, GetIssueResponse, GetIssueSpanResponse, GetIssueStepResponse, GetIssueStreamResponse, GetLogEventResponse, GetTemplateRefResponse, GetUserResponse, IssueData, IssueSeverity, UpdateIssueRequest } from "../backend/Api";
+import { CommitId, CreateExternalIssueResponse, CreateJobRequest, EventSeverity, GetChangeSummaryResponse, GetExternalIssueProjectResponse, GetExternalIssueResponse, GetIssueResponse, GetIssueSpanResponse, GetIssueStepResponse, GetIssueStreamResponse, GetLogEventResponse, GetTemplateRefResponse, GetUserResponse, IssueData, IssueSeverity, UpdateIssueRequest } from "../backend/Api";
 import dashboard, { StatusColor } from "../backend/Dashboard";
 import { projectStore } from "../backend/ProjectStore";
 import templateCache from '../backend/TemplateCache';
@@ -20,6 +20,7 @@ import { errorDialogStore } from "./error/ErrorStore";
 import { useQuery } from "horde/base/utilities/hooks";
 import { renderLine } from "./logs/LogRender";
 import { UserSelect } from "./UserSelect";
+import { CommitIdField } from "./commits/commitField";
 
 const smallThreshhold = 1100;
 
@@ -1252,6 +1253,14 @@ const IssueSummaryPanel: React.FC = () => {
 
    const items: SummaryItem[] = [];
 
+   if (issue.duplicateIssueId !== undefined) {
+      items.push({
+         title: `Duplicate of Issue`,
+         text: issue.duplicateIssueId === 0 ? "Unspecified" : issue.duplicateIssueId.toString()
+      })
+   }
+
+
    if (issue.workflowThreadUrl) {
       items.push({
          title: "Workflow",
@@ -1259,7 +1268,6 @@ const IssueSummaryPanel: React.FC = () => {
          link: issue.workflowThreadUrl
       })
    }
-
 
    if (!!issue.quarantineTimeUtc && !!issue.quarantinedByUserInfo) {
       items.push({
@@ -1340,6 +1348,27 @@ const IssueSummaryPanel: React.FC = () => {
             text: components[0].replace("Type:", "").trim()
          })
       }
+   }
+
+
+   if (issue.rootCommitId) {
+      items.push({
+         title: "Root Change",
+         text: `${issue.rootCommitId}`,
+         link: dashboard.swarmUrl ? `${dashboard.swarmUrl}/changes/${issue.rootCommitId}` : undefined
+      })
+   }
+   if (issue.rootCauseCategory) {
+      items.push({
+         title: "Root Category",
+         text: issue.rootCauseCategory
+      })
+   }
+   if (issue.rootCauseSummary) {
+      items.push({
+         title: "Root Summary",
+         text: issue.rootCauseSummary
+      })
    }
 
    if (!items.length && !issue.description) {
@@ -1629,9 +1658,11 @@ const IssuePanelNew: React.FC = () => {
 
 const IssueCommandBar: React.FC = () => {
 
+   const query = useQuery();
+
    const [assignToOtherShown, setAssignToOtherShown] = useState<{ shown?: boolean, defaultUser?: GetUserResponse }>({});
 
-   const [markFixedShown, setMarkFixedShown] = useState(false);
+   const [markFixedShown, setMarkFixedShown] = useState(!!query.has("markfixed"));
    const [declineShown, setDeclineShown] = useState(false);
    const [ackShown, setAckShown] = useState(false);
    const [externalIssueLinkShown, setExternalIssueLinkShown] = useState(false);
@@ -2269,13 +2300,37 @@ const AckIssueModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 
 };
 
+// @todo: Make these server configurable 
+const rcaCategoryOptions: IDropdownOption[] = [
+   { key: 'rca_asset_content', text: 'Asset/Content' },
+   { key: 'rca_code', text: 'Code' },
+   { key: 'rca_ui', text: 'UI/Localization' },
+   { key: 'rca_deployment', text: 'Build/Deployment/Version' },
+   { key: 'rca_data', text: 'Configuration/Data' },
+   { key: 'rca_gameplay', text: 'Gameplay/Engine ' },
+   { key: 'rca_backend', text: 'Backend/Server/Network' },
+   { key: 'rca_monitoring', text: 'Monitoring/No Code Change' },
+   { key: 'rca_use', text: 'Unintended Side Effect' },
+   { key: 'rca_buildagent', text: 'Build Agent' },
+   { key: 'rca_other', text: 'Other' }
+];
+
 const MarkFixedModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 
-   const [state, setState] = useState<{ error?: string, fixCL?: string, submitting?: boolean }>({});
+   const issue = details.issue!;
+
+   const [state, setState] = useState<{ error?: string, fixCL?: number, rootCommitId?: CommitId, rootCauseSummary?: string, rootCauseCategory?: string, submitting?: boolean, dupeCheck?: boolean, dupeId?: string }>({
+      fixCL: issue.fixChange,
+      rootCommitId: issue.rootCommitId,
+      dupeId: issue.duplicateIssueId ? (issue.duplicateIssueId.toString() !== "0" ? issue.duplicateIssueId.toString() : undefined) : undefined,
+      dupeCheck: issue.duplicateIssueId === 0 || !!issue.duplicateIssueId,
+      rootCauseCategory: issue.rootCauseCategory,
+      rootCauseSummary: issue.rootCauseSummary
+   });
 
    const { hordeClasses } = getHordeStyling();
 
-   const issue = details.issue!;
+
    const issueId = issue.id;
 
    const headerText = `Mark Issue ${issueId} Fixed`;
@@ -2284,38 +2339,59 @@ const MarkFixedModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
       onClose();
    };
 
-   const onMarkFixed = async (clearFixed?: boolean) => {
+   const onUpdate = async (clearFixed?: boolean) => {
 
       state.submitting = true;
       setState({ ...state });
 
+      let fixCL: number | null | undefined;
+      if (clearFixed) {
+         fixCL = -1;
+      } else if (state.fixCL) {
+         fixCL = state.fixCL;
+      }
+
+      // Root Cause Analysis      
+      let rootCommitId = state.rootCommitId?.length ? state.rootCommitId : null;
+      const rootCauseCategory = state.rootCauseCategory?.length ? state.rootCauseCategory : "";
+      const rootCauseSummary = state?.rootCauseSummary?.trim().length ? state.rootCauseSummary.trim() : "";
+
+      let dupeId = state.dupeCheck ? 0 : -1;
+      if (dupeId === 0 && state.dupeId) {
+         dupeId = parseInt(state.dupeId)
+      }
+
+      let summary: string | undefined;
+
+      if (dupeId >= 0) {
+         if (!issue.summary.startsWith("(Dupe) ")) {
+            summary = "(Dupe) " + issue.summary;
+         }
+      } else if (issue.summary.startsWith("(Dupe) ")) {
+         summary = issue.summary.replace("(Dupe) ", "");
+      }
+
+      const request: UpdateIssueRequest = {
+         fixChange: fixCL,
+         summary: summary,
+         rootCommitId: rootCommitId,
+         rootCauseCategory: rootCauseCategory,
+         rootCauseSummary: rootCauseSummary,
+         ownerId: !issue.ownerInfo ? dashboard.userId : issue.ownerInfo.id,
+         acknowledged: !issue.ownerInfo || issue.ownerInfo?.id === dashboard.userId ? true : undefined,
+         resolved: clearFixed ? false : true,
+         duplicateIssueId: dupeId
+      }
+
       try {
+         await backend.updateIssue(issueId, request);
 
-         let fixCL = state.fixCL?.trim();
-         if (fixCL === "-") {
-            fixCL = "-1";
-         }
-         if (!clearFixed && !fixCL) {
-            state.submitting = false;
-            state.error = "Please provide a Fix Change";
-            setState({ ...state });
+         state.submitting = false;
+         state.error = "";
+         setState({ ...state });
+         details.refresh(issueId);
+         close();
 
-         } else {
-
-            await backend.updateIssue(issueId, {
-               fixChange: clearFixed ? null : parseInt(fixCL!),
-               ownerId: !issue.ownerInfo ? dashboard.userId : issue.ownerInfo.id,
-               acknowledged: !issue.ownerInfo || issue.ownerInfo?.id === dashboard.userId ? true : undefined,
-               resolved: clearFixed ? false : true
-            });
-
-            state.submitting = false;
-            state.error = "";
-            setState({ ...state });
-            details.refresh(issueId);
-            close();
-
-         }
       } catch (reason) {
 
          state.submitting = false;
@@ -2325,7 +2401,11 @@ const MarkFixedModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
 
    };
 
-   const height = state.error ? 250 : 210;
+   let height = state.error ? 250 : 210;
+
+   height += 384;
+
+   const selectedCatKey = rcaCategoryOptions.find(c => c.text === state.rootCauseCategory)?.key;
 
    return <Modal className={hordeClasses.modal} isOpen={true} styles={{ main: { padding: 8, width: 540, height: height, minHeight: height } }} onDismiss={() => { close() }}>
       <Stack horizontal styles={{ root: { padding: 8 } }}>
@@ -2345,51 +2425,57 @@ const MarkFixedModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
          messageBarType={MessageBarType.error}
          isMultiline={false}> {state.error} </MessageBar>}
 
+      <Stack style={{ paddingLeft: 8, paddingRight: 8 }}>
+         <Stack styles={{ root: { paddingLeft: 8, width: 500, paddingTop: 12 } }}>
+            <CommitIdField label="Fix Change" placeholder="Change which fixed this issue" defaultCommitId={state.fixCL?.toString()} onChange={(commitId => { setState({ ...state, fixCL: commitId ? parseInt(commitId) : undefined }) })} />
+         </Stack>
 
-      <Stack styles={{ root: { paddingLeft: 8, width: 500, paddingTop: 12 } }}>
-         <TextField label="Fix Change"
-            value={state.fixCL ?? ""}
-
-            onChange={(ev, newValue) => {
-               ev.preventDefault();
-
-               let v = newValue;
-               if (v) {
-                  const numbers = /-?\d*/;
-                  const match = newValue?.match(numbers);
-
-                  if (match) {
-                     v = match.join("");
-                  } else {
-                     v = undefined;
-                  }
-               }
-
-               if (v && v !== '-') {
-                  const n = parseInt(v);
-                  if (n > 1000000000) {
-                     v = "1000000000";
-                  }
-
-                  if (n < -1) {
-                     v = "-1";
-                  }
-               }
-
-               setState({ ...state, fixCL: v })
-            }} />
-      </Stack>
-
-      <Stack tokens={{ childrenGap: 16 }} styles={{ root: { paddingTop: 24, paddingLeft: 8, paddingBottom: 8 } }}>
-         <Stack horizontal>
-            <Stack>
-               {!!issue.resolvedAt && <DefaultButton text="Clear Fixed" disabled={state.submitting} onClick={() => { onMarkFixed(true); }} />}
+         <Stack styles={{ root: { paddingLeft: 8, width: 500, paddingTop: 12 } }}>
+            <Stack style={{ paddingLeft: 8, width: 500, paddingBottom: 12 }}>
+               <Separator />
             </Stack>
-            <Stack grow />
-            <Stack>
-               <Stack horizontal tokens={{ childrenGap: 12 }} style={{ paddingRight: 24 }}>
-                  <PrimaryButton text="Mark Fixed" disabled={state.submitting ?? false} onClick={() => { onMarkFixed(); }} />
-                  <DefaultButton text="Cancel" disabled={state.submitting} onClick={() => { close(); }} />
+            <Stack tokens={{ childrenGap: 18 }}>
+               <Stack>
+                  <CommitIdField label="Root Cause Change" defaultCommitId={state.rootCommitId} placeholder="Change which caused this issue, please only enter if certain on root cause" onChange={(commitId => { setState({ ...state, rootCommitId: commitId }) })} />
+               </Stack>
+               <Stack>
+                  <Dropdown
+                     selectedKey={selectedCatKey}
+                     placeholder="Select an option"
+                     label="Root Cause Category"
+                     options={rcaCategoryOptions}
+                     onChange={(event, option) => setState({ ...state, rootCauseCategory: option?.text as string | undefined })}
+                  />
+               </Stack>
+               <Stack>
+                  <TextField spellCheck={false} autoComplete="off" label="Root Cause Summary" placeholder="Please enter a brief summary describing the root cause of this issue." value={state.rootCauseSummary} style={{ minHeight: 120, maxHeight: 120 }} multiline resizable={false} onChange={(ev, newValue) => {
+                     ev.preventDefault();
+                     setState({ ...state, rootCauseSummary: newValue ? newValue : "" })
+                  }} />
+               </Stack>
+
+               <Stack horizontal verticalFill verticalAlign="center" tokens={{ childrenGap: 24 }}>
+                  <Checkbox label="Duplicate Issue" checked={state.dupeCheck} onChange={(_, checked) => setState({ ...state, dupeCheck: checked })} />
+                  <TextField disabled={!state.dupeCheck} spellCheck={false} autoComplete="off" placeholder="Optional Issue ID" value={state.dupeId} onChange={(ev, newValue) => {
+                     ev.preventDefault();
+                     setState({ ...state, dupeId: newValue ? newValue?.trim() : "" })
+                  }} />
+               </Stack>
+
+            </Stack>
+         </Stack>
+
+         <Stack tokens={{ childrenGap: 16 }} styles={{ root: { paddingTop: 24, paddingLeft: 8, paddingBottom: 8 } }}>
+            <Stack horizontal>
+               <Stack>
+                  {!!issue.resolvedAt && <DefaultButton text="Clear Fixed" disabled={state.submitting} onClick={() => { onUpdate(true); }} />}
+               </Stack>
+               <Stack grow />
+               <Stack>
+                  <Stack horizontal tokens={{ childrenGap: 12 }} style={{ paddingRight: 24 }}>
+                     <PrimaryButton text="Update" disabled={state.submitting ?? false} onClick={() => { onUpdate(); }} />
+                     <DefaultButton text="Cancel" disabled={state.submitting} onClick={() => { close(); }} />
+                  </Stack>
                </Stack>
             </Stack>
          </Stack>

@@ -2,6 +2,9 @@
 
 //  Horde backend API types
 
+
+export type CommitId = string;
+
 // The session type
 export enum SessionType {
 
@@ -3213,6 +3216,18 @@ export type GetIssueResponse = {
 	/**Changelist that fixed this issue */
 	fixChange?: number;
 
+	/**Root cause commit id */
+	rootCommitId?: CommitId;
+
+	/**Root cause category*/
+	rootCauseCategory?: string;
+
+	/**Root cause summary*/
+	rootCauseSummary?: string;
+
+	/**Duplicate issue id*/
+	duplicateIssueId?: number;
+
 	/**Time at which the issue was resolved */
 	resolvedAt?: Date | string;
 
@@ -3272,6 +3287,18 @@ export type UpdateIssueRequest = {
 
 	/**The change at which the issue is claimed fixed */
 	fixChange?: number | null;
+
+	/**Root cause commit id */
+	rootCommitId?: CommitId | null;
+
+	/**Root cause category*/
+	rootCauseCategory?: string;
+
+	/**Root cause summary*/
+	rootCauseSummary?: string;
+
+	/**Duplicate issue id*/
+	duplicateIssueId?: number;
 
 	/**Whether the issue should be marked as resolved */
 	resolved?: boolean;
@@ -4528,6 +4555,18 @@ export type FindIssueResponse = {
 
 	/// Changelist that fixed this issue
 	fixChange?: number;
+
+	/**Root cause commit id */
+	rootCommitId?: CommitId;
+
+	/**Root cause category*/
+	rootCauseCategory?: string;
+
+	/**Root cause summary*/
+	rootCauseSummary?: string;
+
+	/**Duplicate issue id*/
+	duplicateIssueId?: number;
 
 	/// Time at which the issue was resolved
 	resolvedAt?: Date | string;

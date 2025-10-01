@@ -386,7 +386,7 @@ export const darkTheme = createTheme({
             styles: {
                 root: {
                     "::before": {
-                        backgroundColor: "#121212"
+                        backgroundColor: "#2F2F2F"
                     }
                 }
             }
