@@ -218,7 +218,7 @@ FZenFileSystemManifest::FZenFileSystemManifest(const ITargetPlatform& InTargetPl
 }
 
 int32 FZenFileSystemManifest::Generate(const FString& MetadataDirectoryPath,
-	const TOptional<ICookedPackageWriter::FReferencedPluginsInfo>& ReferencedPlugins, bool bMultiProductBuild)
+	const TOptional<ICookedPackageWriter::FReferencedPluginsInfo>& ReferencedPlugins)
 {
 	using namespace UE::ZenFileSystemManifest;
 
@@ -248,21 +248,8 @@ int32 FZenFileSystemManifest::Generate(const FString& MetadataDirectoryPath,
 	FFileFilter CookedMetadataFilter = FFileFilter()
 		.ExcludeDirectoryLeafName(TEXT("ShaderLibrarySource"))
 		.ExcludeExtension(TEXT("manifest"));
-	if (!bMultiProductBuild)
-	{
-		Generator.AddFilesFromDirectory(TEXT("/{project}"), Generator.GetCookedProjectDir(), MetadataDirectoryPath,
-			true, &CookedMetadataFilter);
-	}
-	else
-	{
-		// Temporary workaround: Do not collect the Plugin Metadata directory for MultiProductBuild; collect the
-		// project's MetaData directory (which does not exist but we look for it anyway to match legacy beahvior).
-		// We skip collecting the Plugin Metadatadirectory because those files are later moved by the
-		// MultiProductBuild scripts into the project's metadata directory, so collecting them would add references
-		// to files that will eventually not exist.
-		Generator.AddFilesFromDirectory(TEXT("/{project}/Metadata"), Generator.GetCookedMetadataDir(), true,
-			&CookedMetadataFilter);
-	}
+	Generator.AddFilesFromDirectory(TEXT("/{project}"), Generator.GetCookedProjectDir(), MetadataDirectoryPath,
+		true, &CookedMetadataFilter);
 
 	if (Generator.IsIncludeProject())
 	{
