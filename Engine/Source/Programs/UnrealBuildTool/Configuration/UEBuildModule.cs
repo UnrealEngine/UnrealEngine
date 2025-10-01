@@ -451,6 +451,34 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Add precompile build products from this module to the target
+		/// </summary>
+		/// <param name="ToolChain"></param>
+		/// <param name="BuildProducts"></param>
+		public virtual void GetBuildProducts(UEToolChain ToolChain, Dictionary<FileReference, BuildProductType> BuildProducts)
+		{
+			if (Rules.bPrecompile)
+			{
+				foreach (FileItem NatvisSourceFile in NatvisFiles)
+				{
+					FileItem? Item = ToolChain.LinkDebuggerVisualizer(NatvisSourceFile, IntermediateDirectory);
+					if (Item != null)
+					{
+						BuildProducts.Add(Item.Location, BuildProductType.BuildResource);
+					}
+				}
+				foreach (string filename in Rules.FilesToGenerate.Keys)
+				{
+					FileReference generatedItem = FileReference.Combine(IntermediateDirectory, "Gen", filename);
+					if (generatedItem.HasExtension(".h"))
+					{
+						BuildProducts.Add(generatedItem, BuildProductType.BuildResource);
+					}
+				}
+			}
+		}
+
+		/// <summary>
 		/// Enumerates additional build products which may be produced by this module. Some platforms (eg. Mac, Linux) can link directly against .so/.dylibs, but they 
 		/// are also copied to the output folder by the toolchain.
 		/// </summary>

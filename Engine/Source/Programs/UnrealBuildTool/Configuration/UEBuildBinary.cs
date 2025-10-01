@@ -497,47 +497,9 @@ namespace UnrealBuildTool
 		public void GetBuildProducts(ReadOnlyTargetRules Target, UEToolChain ToolChain, Dictionary<FileReference, BuildProductType> BuildProducts, bool bCreateDebugInfo)
 		{
 			// Add all the precompiled outputs
-			foreach (UEBuildModuleCPP Module in Modules.OfType<UEBuildModuleCPP>())
+			foreach (UEBuildModule Module in Modules)
 			{
-				if (Module.Rules.bPrecompile)
-				{
-					if (Module.GeneratedCodeDirectory != null && DirectoryReference.Exists(Module.GeneratedCodeDirectory))
-					{
-						foreach (FileReference GeneratedCodeFile in DirectoryReference.EnumerateFiles(Module.GeneratedCodeDirectory, "*", SearchOption.AllDirectories))
-						{
-							// Exclude timestamp files, since they're always updated and cause collisions between builds
-							if (!GeneratedCodeFile.GetFileName().Equals("Timestamp", StringComparison.OrdinalIgnoreCase) && !GeneratedCodeFile.HasExtension(".cpp"))
-							{
-								BuildProducts.Add(GeneratedCodeFile, BuildProductType.BuildResource);
-							}
-						}
-					}
-					foreach (FileItem NatvisSourceFile in Module.NatvisFiles)
-					{
-						FileItem? Item = ToolChain.LinkDebuggerVisualizer(NatvisSourceFile, Module.IntermediateDirectory);
-						if (Item != null)
-						{
-							BuildProducts.Add(Item.Location, BuildProductType.BuildResource);
-						}
-					}
-					if (Target.LinkType == TargetLinkType.Monolithic)
-					{
-						FileReference PrecompiledManifestLocation = Module.PrecompiledManifestLocation;
-						BuildProducts.Add(PrecompiledManifestLocation, BuildProductType.BuildResource);
-
-						if (FileReference.Exists(PrecompiledManifestLocation)) // May be single file compile; skipped modulePrecompiledManifestLocation{
-						{
-							PrecompiledManifest ModuleManifest = PrecompiledManifest.Read(PrecompiledManifestLocation);
-							foreach (FileReference OutputFile in ModuleManifest.OutputFiles)
-							{
-								if (!BuildProducts.ContainsKey(OutputFile))
-								{
-									BuildProducts.Add(OutputFile, BuildProductType.BuildResource);
-								}
-							}
-						}
-					}
-				}
+				Module.GetBuildProducts(ToolChain, BuildProducts);
 			}
 
 			// Add all the binary outputs
