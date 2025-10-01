@@ -123,6 +123,48 @@ namespace UnrealBuildTool
 		/// </summary>
 		public override DirectoryReference? VerseDirectory => AssociatedVerseDirectory?.Location;
 
+		/// <inheritdoc/>
+		public override void GetBuildProducts(UEToolChain ToolChain, Dictionary<FileReference, BuildProductType> BuildProducts)
+		{
+			base.GetBuildProducts(ToolChain, BuildProducts);
+
+			if (Rules.bPrecompile)
+			{
+				if (GeneratedCodeDirectory != null && DirectoryReference.Exists(GeneratedCodeDirectory))
+				{
+					foreach (FileReference GeneratedCodeFile in DirectoryReference.EnumerateFiles(GeneratedCodeDirectory, "*", SearchOption.AllDirectories))
+					{
+						// Exclude timestamp files, since they're always updated and cause collisions between builds
+						if (!GeneratedCodeFile.GetFileName().Equals("Timestamp", StringComparison.OrdinalIgnoreCase) && !GeneratedCodeFile.HasExtension(".cpp"))
+						{
+							BuildProducts.Add(GeneratedCodeFile, BuildProductType.BuildResource);
+						}
+					}
+				}
+				foreach (string filename in Rules.FilesToGenerate.Keys)
+				{
+					FileReference generatedItem = FileReference.Combine(IntermediateDirectory, "Gen", filename);
+					if (generatedItem.HasExtension(".h"))
+					{
+						BuildProducts.Add(generatedItem, BuildProductType.BuildResource);
+					}
+				}
+				if (Rules.Target.LinkType == TargetLinkType.Monolithic)
+				{
+					BuildProducts.Add(PrecompiledManifestLocation, BuildProductType.BuildResource);
+
+					if (FileReference.Exists(PrecompiledManifestLocation)) // May be single file compile; skipped modulePrecompiledManifestLocation{
+					{
+						PrecompiledManifest ModuleManifest = PrecompiledManifest.Read(PrecompiledManifestLocation);
+						foreach (FileReference OutputFile in ModuleManifest.OutputFiles)
+						{
+							BuildProducts.TryAdd(OutputFile, BuildProductType.BuildResource);
+						}
+					}
+				}
+			}
+		}
+
 		protected override void GetReferencedDirectories(HashSet<DirectoryReference> Directories)
 		{
 			base.GetReferencedDirectories(Directories);
@@ -1667,7 +1709,7 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="ModuleCompileEnvironment">The module compile environment</param>
 		/// <param name="CompileEnvironment">The shared PCH compile environment</param>
-		/// <returns>True if the two compile enviroments are compatible</returns>
+		/// <returns>True if the two compile environments are compatible</returns>
 		internal static bool IsCompatibleForSharedPCH(CppCompileEnvironment ModuleCompileEnvironment, CppCompileEnvironment CompileEnvironment)
 		{
 			if (ModuleCompileEnvironment.bTreatAsEngineModule != CompileEnvironment.bTreatAsEngineModule)
@@ -2085,8 +2127,8 @@ namespace UnrealBuildTool
 						FileItem PrivateDefinitionsFileItem;
 						{
 							// Only add new definitions that are not already existing in the shared pch
-							List<string> NewDefinitions = new();
-							List<string> Undefintions = new();
+							List<string> NewDefinitions = [];
+							List<string> Undefinitions = [];
 							bool ModuleApiUndef = false;
 							bool ModuleNonAttributedUndef = false;
 							foreach (string Definition in CompileEnvironment.Definitions)
@@ -2102,19 +2144,19 @@ namespace UnrealBuildTool
 								if (!ModuleApiUndef && Definition.StartsWith(ModuleApiDefine, StringComparison.Ordinal))
 								{
 									ModuleApiUndef = true;
-									Undefintions.Add(ModuleApiDefine);
+									Undefinitions.Add(ModuleApiDefine);
 								}
 
 								// Remove the module _NON_ATTRIBUTED_API definition for cases where there are circular dependencies between the shared PCH module and modules using it
 								if (!ModuleNonAttributedUndef && Definition.StartsWith(ModuleNonAttributedDefine, StringComparison.Ordinal))
 								{
 									ModuleNonAttributedUndef = true;
-									Undefintions.Add(ModuleNonAttributedDefine);
+									Undefinitions.Add(ModuleNonAttributedDefine);
 								}
 							}
 
 							StringBuilder Writer = new();
-							WriteDefinitions($"Shared PCH Definitions for {Name}", new string[] { Instance.DefinitionsFile.Name }, NewDefinitions, Undefintions, Writer);
+							WriteDefinitions($"Shared PCH Definitions for {Name}", new string[] { Instance.DefinitionsFile.Name }, NewDefinitions, Undefinitions, Writer);
 							PrivateDefinitionsFileItem = Graph.CreateIntermediateTextFile(PrivateDefinitionsFile, Writer.ToString());
 						}
 
