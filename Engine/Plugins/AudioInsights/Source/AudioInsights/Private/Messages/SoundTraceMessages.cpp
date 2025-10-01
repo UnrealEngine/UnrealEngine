@@ -22,13 +22,20 @@ namespace UE::Audio::Insights
 		const FName RelativeRenderCostParam = "RelativeRenderCost";
 	};
 
+	namespace SoundMessageUtils
+	{
+		uint64 GeneratePlayOrderUniqueID(const uint32 ActiveSoundPlayOrder, const uint32 WaveInstancePlayOrder)
+		{
+			return (static_cast<uint64>(ActiveSoundPlayOrder) << 32) + static_cast<uint64>(WaveInstancePlayOrder);
+		}
+	};
+
 	FSoundMessageBase::FSoundMessageBase(const Trace::IAnalyzer::FOnEventContext& InContext)
 	{
 		const Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
 
 		DeviceId = static_cast<::Audio::FDeviceId>(EventData.GetValue<uint32>("DeviceId"));
 		Timestamp = InContext.EventTime.AsSeconds(EventData.GetValue<uint64>("Timestamp"));
-		PlayOrder = EventData.GetValue<uint32>("PlayOrder");
 	}
 
 	FSoundStartMessage::FSoundStartMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
@@ -36,6 +43,7 @@ namespace UE::Audio::Insights
 	{
 		const Trace::IAnalyzer::FEventData& EventData = InContext.EventData;
 		EventData.GetString("AssetPath", Name);
+		ActiveSoundPlayOrder = EventData.GetValue<uint32>("PlayOrder");
 
 		FString SoundClassName;
 

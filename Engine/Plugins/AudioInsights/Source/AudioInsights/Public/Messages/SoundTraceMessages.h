@@ -57,16 +57,18 @@ namespace UE::Audio::Insights
 		extern const FName RelativeRenderCostParam;
 	};
 
+	namespace SoundMessageUtils
+	{
+		uint64 GeneratePlayOrderUniqueID(const uint32 ActiveSoundPlayOrder, const uint32 WaveInstancePlayOrder);
+	};
+
 	// Trace messages
 	struct FSoundMessageBase : public IAudioCachedMessage
 	{
 		FSoundMessageBase() = default;
 		FSoundMessageBase(const Trace::IAnalyzer::FOnEventContext& InContext);
 
-		virtual uint32 GetID() const override { return PlayOrder; }
-
 		::Audio::FDeviceId DeviceId = INDEX_NONE;
-		uint32 PlayOrder = INDEX_NONE;
 	};
 
 	struct FSoundParameterMessage : public FSoundMessageBase
@@ -76,11 +78,13 @@ namespace UE::Audio::Insights
 		FSoundParameterMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
 			: FSoundMessageBase(InContext)
 		{
+			WaveInstancePlayOrder = InContext.EventData.GetValue<uint32>("PlayOrder");
 			ActiveSoundPlayOrder = InContext.EventData.GetValue<uint32>("ActiveSoundPlayOrder");
 		}
 
-		virtual uint32 GetID() const override { return ActiveSoundPlayOrder; }
+		virtual uint64 GetID() const override { return SoundMessageUtils::GeneratePlayOrderUniqueID(ActiveSoundPlayOrder, WaveInstancePlayOrder); }
 
+		uint32 WaveInstancePlayOrder = INDEX_NONE;
 		uint32 ActiveSoundPlayOrder = INDEX_NONE;
 	};
 
@@ -91,10 +95,12 @@ namespace UE::Audio::Insights
 
 		virtual uint32 GetSizeOf() const override;
 		virtual const FName GetMessageName() const override { return SoundMessageNames::SoundStart; }
+		virtual uint64 GetID() const override { return ActiveSoundPlayOrder; }
 
 		FString Name;
 		ESoundDashboardEntryType EntryType;
 		FString ActorLabel;
+		uint32 ActiveSoundPlayOrder = INDEX_NONE;
 	};
 
 	struct FSoundIsAlivePingMessage : public FSoundStartMessage
@@ -115,13 +121,15 @@ namespace UE::Audio::Insights
 		FSoundWaveStartMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
 			: FSoundStartMessage(InContext)
 		{
+			WaveInstancePlayOrder = InContext.EventData.GetValue<uint32>("PlayOrder");
 			ActiveSoundPlayOrder = InContext.EventData.GetValue<uint32>("ActiveSoundPlayOrder");
 		}
 
 		virtual uint32 GetSizeOf() const override;
 		virtual const FName GetMessageName() const override { return SoundMessageNames::SoundWaveStart; }
+		virtual uint64 GetID() const override { return SoundMessageUtils::GeneratePlayOrderUniqueID(ActiveSoundPlayOrder, WaveInstancePlayOrder); }
 
-		uint32 ActiveSoundPlayOrder;
+		uint32 WaveInstancePlayOrder = INDEX_NONE;
 	};
 
 	struct FSoundWaveIsAlivePingMessage : public FSoundWaveStartMessage
@@ -141,10 +149,14 @@ namespace UE::Audio::Insights
 		FSoundStopMessage(const Trace::IAnalyzer::FOnEventContext& InContext)
 			: FSoundMessageBase(InContext)
 		{
+			ActiveSoundPlayOrder = InContext.EventData.GetValue<uint32>("PlayOrder");
 		}
 
 		virtual uint32 GetSizeOf() const override;
 		virtual const FName GetMessageName() const override { return SoundMessageNames::SoundStop; }
+		virtual uint64 GetID() const override { return ActiveSoundPlayOrder; }
+
+		uint32 ActiveSoundPlayOrder = INDEX_NONE;
 	};
 
 #define DEFINE_SOUND_PARAM_MESSAGE(ClassName, MessageName, ParamName, Type, Default)			\
@@ -278,8 +290,8 @@ namespace UE::Audio::Insights
 			return bIsCategory ? FLinearColor::White : EntryColor;
 		}
 
-		virtual bool IsValid() const override { return PlayOrder != INDEX_NONE; }
-		virtual int32 GetEntryID() const override { return PlayOrder; }
+		virtual bool IsValid() const override { return ActiveSoundPlayOrder != INDEX_NONE; }
+		virtual uint64 GetEntryID() const override { return SoundMessageUtils::GeneratePlayOrderUniqueID(ActiveSoundPlayOrder, WaveInstancePlayOrder); }
 
 		virtual bool HasSetInitExpansion() const override { return bHasSetInitExpansion; }
 		virtual void ResetHasSetInitExpansion() override { bHasSetInitExpansion = true; }
@@ -294,7 +306,8 @@ namespace UE::Audio::Insights
 		};
 
 		::Audio::FDeviceId DeviceId = INDEX_NONE;
-		uint32 PlayOrder = INDEX_NONE;
+		uint32 WaveInstancePlayOrder = INDEX_NONE;
+		uint32 ActiveSoundPlayOrder = INDEX_NONE;
 		double Timestamp = 0.0;
 		double TimeoutTimestamp = INVALID_TIMEOUT;
 		FText CategoryName;

@@ -12,7 +12,7 @@ namespace UE::Audio::Insights
 		virtual ~IAudioCachedMessage() = default;
 
 		virtual uint32 GetSizeOf() const = 0;
-		virtual uint32 GetID() const = 0;
+		virtual uint64 GetID() const = 0;
 		virtual const FName GetMessageName() const = 0;
 
 		double Timestamp = 0.0;

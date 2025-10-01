@@ -169,7 +169,7 @@ void SAudioCurveView::UpdateCurveToolTip(const FGeometry& InMyGeometry, const FP
 	const double TargetX = RangeToScreen.LocalXToInput(HitPosition.X);
 
 	// Keep track of closest curve index, closest point, value 
-	int32 ClosestCurveId = INDEX_NONE;
+	uint64 ClosestCurveId = INDEX_NONE;
 	FCurvePoint ClosestPoint;
 	float ClosestDistance = TNumericLimits<float>::Max();
 	float ThickestPlot = 0.0f;
@@ -334,7 +334,7 @@ void SAudioCurveView::UpdateYDataRangeFromTimestampRange(const double InLowerBou
 }
 #endif // !WITH_EDITOR
 
-void SAudioCurveView::SetCurvesPointData(TSharedPtr<TMap<int32, TArray<FCurvePoint>>> InPointDataPerCurve)
+void SAudioCurveView::SetCurvesPointData(TSharedPtr<TMap<uint64, TArray<FCurvePoint>>> InPointDataPerCurve)
 {
 	PointDataPerCurve = InPointDataPerCurve;
 
@@ -344,7 +344,7 @@ void SAudioCurveView::SetCurvesPointData(TSharedPtr<TMap<int32, TArray<FCurvePoi
 	}
 }
 
-void SAudioCurveView::SetCurvesMetadata(TSharedPtr<TMap<int32, FCurveMetadata>> InMetadataPerCurve)
+void SAudioCurveView::SetCurvesMetadata(TSharedPtr<TMap<uint64, FCurveMetadata>> InMetadataPerCurve)
 {
 	MetadataPerCurve = InMetadataPerCurve;
 }

@@ -76,8 +76,8 @@ public:
 
 	void SetYValueFormattingOptions(const FNumberFormattingOptions InValueFormattingOptions);
 	void SetYAxisRange(const FFloatInterval& InRange);
-	void SetCurvesPointData(TSharedPtr<TMap<int32, TArray<FCurvePoint>>> InCurvesPointData);
-	void SetCurvesMetadata(TSharedPtr<TMap<int32, FCurveMetadata>> InMetadataPerCurve);
+	void SetCurvesPointData(TSharedPtr<TMap<uint64, TArray<FCurvePoint>>> InCurvesPointData);
+	void SetCurvesMetadata(TSharedPtr<TMap<uint64, FCurveMetadata>> InMetadataPerCurve);
 
 	FFloatInterval GetYAxisRange() const { return YDataRange; }
 
@@ -127,8 +127,8 @@ protected:
 	FOnKeyDown OnKeyDownHandler;
 
 	// Point data and metadata, keyed by curve id
-	TSharedPtr<TMap<int32, TArray<FCurvePoint>>> PointDataPerCurve;
-	TSharedPtr<TMap<int32, FCurveMetadata>> MetadataPerCurve; 
+	TSharedPtr<TMap<uint64, TArray<FCurvePoint>>> PointDataPerCurve;
+	TSharedPtr<TMap<uint64, FCurveMetadata>> MetadataPerCurve;
 	// Y axis data range in value space
 	FFloatInterval YDataRange;
 

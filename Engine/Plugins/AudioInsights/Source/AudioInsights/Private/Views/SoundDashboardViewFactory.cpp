@@ -521,7 +521,7 @@ namespace UE::Audio::Insights
 
 		const FName PlayOrderColumnName = "PlayOrder";
 		const FText PlayOrderColumnDisplayName = LOCTEXT("SoundDashboard_PlayOrderColumnDisplayName", "Play Order");
-		const FText PlayOrderColumnTooltip = LOCTEXT("SoundDashboard_PlayOrderColumnTooltip", "The order in which a sound was played.");
+		const FText PlayOrderColumnTooltip = LOCTEXT("SoundDashboard_PlayOrderColumnTooltip", "The order in which a sound was played.\nFirst Num = Active Sound Play Order, Second Num = Wave Instance Play Order.");
 
 		const FName PriorityColumnName = "Priority";
 		const FText PriorityColumnDisplayName = LOCTEXT("SoundDashboard_PriorityColumnDisplayName", "Priority");
@@ -529,7 +529,7 @@ namespace UE::Audio::Insights
 
 		const FName DistanceColumnName = "Distance";
 		const FText DistanceColumnDisplayName = LOCTEXT("SoundDashboard_DistanceColumnDisplayName", "Distance");
-		const FText DistanceColumnTooltip = LOCTEXT("SoundDashboard_DistanceColumnTooltip", "The Distance from the sound source to the listener.");
+		const FText DistanceColumnTooltip = LOCTEXT("SoundDashboard_DistanceColumnTooltip", "The distance from the sound source to the listener.");
 
 		const FName DistanceAttenuationColumnName = "DistanceAttenuation";
 		const FText DistanceAttenuationColumnDisplayName = LOCTEXT("SoundDashboard_DistanceAttenuationColumnDisplayName", "Distance/Occlusion Attenuation");
@@ -1989,7 +1989,12 @@ namespace UE::Audio::Insights
 							return FText::GetEmpty();
 						}
 
-						return FText::AsNumber(SoundDashboardEntry.PlayOrder);
+						if (SoundDashboardEntry.WaveInstancePlayOrder == INDEX_NONE)
+						{
+							return FText::AsNumber(SoundDashboardEntry.ActiveSoundPlayOrder);
+						}
+
+						return FText::Format(LOCTEXT("AudioDashboard_Sounds_WaveInstancePlayOrderFormat", "{0}, {1}"), SoundDashboardEntry.ActiveSoundPlayOrder, SoundDashboardEntry.WaveInstancePlayOrder);
 					}
 				}
 			},
@@ -2176,7 +2181,12 @@ namespace UE::Audio::Insights
 
 		auto SortByPlayOrder = [](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
 		{
-			return First.PlayOrder < Second.PlayOrder;
+			if (First.ActiveSoundPlayOrder == Second.ActiveSoundPlayOrder)
+			{
+				return First.WaveInstancePlayOrder < Second.WaveInstancePlayOrder;
+			}
+
+			return First.ActiveSoundPlayOrder < Second.ActiveSoundPlayOrder;
 		};
 		
 		auto SortByName = [&SortByPlayOrder](const FSoundDashboardEntry& First, const FSoundDashboardEntry& Second)
@@ -3532,7 +3542,7 @@ namespace UE::Audio::Insights
 					return OriginalChildSoundEntry.EntryType == SelectedSoundEntry.EntryType;
 				}
 				
-				return OriginalChildSoundEntry.PlayOrder == SelectedSoundEntry.PlayOrder;
+				return OriginalChildSoundEntry.GetEntryID() == SelectedSoundEntry.GetEntryID();
 			});
 
 			if (FoundMatchingSelectedEntry != nullptr)
@@ -3678,7 +3688,7 @@ namespace UE::Audio::Insights
 						}
 
 						const FSoundDashboardEntry& ExistingPinnedEntry = CastEntry(*PinnedEntry);
-						return ExistingPinnedEntry.PlayOrder == SoundEntry.PlayOrder;
+						return ExistingPinnedEntry.GetEntryID() == SoundEntry.GetEntryID();
 					});
 
 					// If we didn't find this entry already inside the pinned area, add it here

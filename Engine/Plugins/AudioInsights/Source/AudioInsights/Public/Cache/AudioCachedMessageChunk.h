@@ -39,7 +39,7 @@ namespace UE::Audio::Insights
 		// Will iterate backwards from param Timestamp until the first message of type MessageID is found
 		// Param ID can be overriden to filter the results further
 		template<TIsCacheableMessage T>
-		T* FindClosestMessage(const FName& MessageID, const double Timestamp, const uint32 ID = INDEX_NONE) const
+		T* FindClosestMessage(const FName& MessageID, const double Timestamp, const uint64 ID = INDEX_NONE) const
 		{
 			const TSharedPtr<TCachePagedArray>* MessageCache = Messages.Find(MessageID);
 			if (MessageCache == nullptr || !MessageCache->IsValid() || (*MessageCache)->Num() == 0u)

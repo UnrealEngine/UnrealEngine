@@ -35,7 +35,7 @@ namespace UE::Audio::Insights
 		FAudioBusMessageBase() = default;
 		FAudioBusMessageBase(const UE::Trace::IAnalyzer::FOnEventContext& InContext);
 
-		virtual uint32 GetID() const override { return AudioBusId; }
+		virtual uint64 GetID() const override { return AudioBusId; }
 
 		::Audio::FDeviceId DeviceId = INDEX_NONE;
 		uint32 AudioBusId = INDEX_NONE;
