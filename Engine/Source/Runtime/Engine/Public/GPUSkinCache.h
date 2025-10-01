@@ -196,8 +196,8 @@ public:
 
 	ENGINE_API UE::Tasks::FTask Dispatch(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& PrerequisitesTask, ERHIPipeline Pipeline);
 
-	ENGINE_API void AddAsyncComputeSignal(FRDGBuilder& GraphBuilder);
-	ENGINE_API void AddAsyncComputeWait(FRDGBuilder& GraphBuilder);
+	ENGINE_API static void AddAsyncComputeSignal(FRDGBuilder& GraphBuilder);
+	ENGINE_API static void AddAsyncComputeWait(FRDGBuilder& GraphBuilder);
 
 	inline ERHIFeatureLevel::Type GetFeatureLevel() const
 	{

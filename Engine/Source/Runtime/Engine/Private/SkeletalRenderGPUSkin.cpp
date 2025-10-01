@@ -2633,6 +2633,8 @@ bool FSkeletalMeshObjectGPUSkin::GetCachedGeometry(FRDGBuilder& GraphBuilder, FC
 		return false;
 	}
 
+	FGPUSkinCache::AddAsyncComputeWait(GraphBuilder);
+
 	for (uint32 SectionIndex = 0; SectionIndex < SectionCount; ++SectionIndex)
 	{
 		FCachedGeometry::Section& CachedSection = OutCachedGeometry.Sections.AddDefaulted_GetRef();
