@@ -588,11 +588,7 @@ bool USoundscapeSubsystem::AddPaletteCollection(FName PaletteCollectionName, FSo
 
 		UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Palette Collection %s added"), *PaletteCollectionName.ToString());
 
-		bool bLoaded = LoadPaletteCollection(PaletteCollectionName);
-
-		UpdateState();
-
-		return bLoaded;
+		return LoadPaletteCollection(PaletteCollectionName);
 	}
 
 	UE_LOG(LogSoundscapeSubsystem, Verbose, TEXT("Add Palette Collection called with empty Palette Collection"));
@@ -721,6 +717,9 @@ void USoundscapeSubsystem::CompleteAsyncLoading(FName PaletteCollectionName)
 
 		ActiveAssetLoadHandles.Remove(PaletteCollectionName);
 	}
+
+	// Now that we have completed loading Palettes, we will call update to check whether new palettes need to be activated.
+	UpdateState();
 }
 
 bool USoundscapeSubsystem::UnloadPaletteCollection(FName PaletteCollectionName)
@@ -939,7 +938,7 @@ void USoundscapeSubsystem::DrawDebugCell(FVector Location, bool bSuccess)
 		}
 
 		FColor BoxColor = bSuccess ? FColor::Green : FColor::Red;
-		DrawDebugBox(GetWorld(), BoxDimensions.Key, BoxDimensions.Value, BoxColor, false, 5.0f, '\000', 5.0f);
+		DrawDebugBox(GetWorld(), BoxDimensions.Key, BoxDimensions.Value * 0.5f, BoxColor, false, 5.0f, '\000', 5.0f);
 	}
 }
 

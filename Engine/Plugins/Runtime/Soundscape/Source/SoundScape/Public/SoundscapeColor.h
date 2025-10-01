@@ -21,8 +21,11 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnSoundscapeColorParameterChanges, 
 UENUM(BlueprintType)
 enum class ESoundscapeColorAltitudeClampMode : uint8
 {
-	Relative = 0 UMETA(DisplayName = "Relative Altitude"), // Altitude relative to the listener location
-	Absolute = 1 UMETA(DisplayName = "Absolute Altitude") // Altitude relative to the world coordinates
+	// Altitude relative to the listener location
+	Relative = 0 UMETA(DisplayName = "Relative Altitude"), 
+
+	// Altitude based on world coordinates
+	Absolute = 1 UMETA(DisplayName = "Absolute Altitude") 
 };
 
 // Struct 
@@ -31,27 +34,27 @@ struct SOUNDSCAPE_API FSoundscapeColorSpawnSettings
 {
 	GENERATED_BODY()
 
-	// Automatically Element Spawn when Element Returns Finished
+	// Include an additional delay for the first spawn attempt between MinFirstSpawnDelay and MaxFirstSpawnDelay times.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SpawnBehavior")
 	bool bDelayFirstSpawn = false;
 
-	// Sets Minimum Time between Spawning Elements, checking if Elements are Finished, etc.
+	// Sets the minimum time delay before the first spawn
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SpawnBehavior", meta = (ClampMin = "0.0", UIMin = "0.0", EditCondition = "bDelayFirstSpawn"))
 	float MinFirstSpawnDelay = 1.0f;
 
-	// Sets the Maximum Time between Spawning Elements, checking if Elements are Finished, etc.
+	// Sets the maximum time delay before the first spawn
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SpawnBehavior", meta = (ClampMin = "0.0", UIMin = "0.0", EditCondition = "bDelayFirstSpawn"))
 	float MaxFirstSpawnDelay = 3.0f;
 
-	// When false, there will only be one Element spawned
+	// When true, color will continue to attempt to spawn sounds at an update frequency between the MinSpawnDelay and MaxSpawnDelay times. When false, it will only spawn once.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SpawnBehavior")
 	bool bContinuouslyRespawn = false;
 
-	// Sets Minimum Time between Spawning Elements, checking if Elements are Finished, etc.
+	// Sets the minimum time between respawns
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SpawnBehavior", meta = (ClampMin = "0.0", UIMin = "0.0", EditCondition = "bContinuouslyRespawn"))
 	float MinSpawnDelay = 1.0f;
 
-	// Sets the Maximum Time between Spawning Elements, checking if Elements are Finished, etc.
+	// Sets the maximum time between respawns
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SpawnBehavior", meta = (ClampMin = "0.0", UIMin = "0.0", EditCondition = "bContinuouslyRespawn"))
 	float MaxSpawnDelay = 3.0f;
 
@@ -79,7 +82,7 @@ struct SOUNDSCAPE_API FSoundscapeColorSpawnSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SpawnBehavior", meta = (ClampMin = "0.0", ClampMax = "180.0", UIMin = "0.0", UIMax = "180.0"))
 	float MaxSpawnAngle = 180.0f;
 
-	// When false, there will only be one Element spawned
+	// When true, spawn locations will clamp the z axis according to the ClampMode rules between the MinSpawnHeightClamp and the MaxSpawnHeightClamp
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "SpawnBehavior")
 	bool bClampHeight = false;
 
@@ -120,7 +123,7 @@ struct SOUNDSCAPE_API FSoundscapeColorSpawnSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "SpawnBehavior")
 	bool bPositionByTrace = false;
 
-	// The Minimum nomralized directional vector in world orientation for the Trace to fire (default to down, z = -1.0f)
+	// The Minimum normalized directional vector in world orientation for the Trace to fire (default to down, z = -1.0f)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, AdvancedDisplay, Category = "SpawnBehavior", meta = (EditCondition = "bPositionByTrace"))
 	FVector TraceVector = { 0.0f, 0.0f, -1.0f };
 
@@ -156,7 +159,7 @@ struct SOUNDSCAPE_API FSoundscapeColorModulationSettings
 {
 	GENERATED_BODY()
 
-	// Add Volume Fades to the Re-trigger Sound playback
+	// An additional randomization of Volume between VolumeMin and VolumeMax on top of previous volume adjustments
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ModulationBehavior")
 	bool bRandomizeVolume = false;
 
@@ -168,7 +171,7 @@ struct SOUNDSCAPE_API FSoundscapeColorModulationSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ModulationBehavior", meta = (ClampMin = "0.0", ClampMax = "4.0", UIMin = "0.0", UIMax = "4.0", SliderExponent = "6.0", EditCondition = "bRandomizeVolume"))
 	float VolumeMax = 1.05f;
 
-	// Add Volume Fades to the Re-trigger Sound playback
+	//  An additional randomization of Pitch between PitchMin and PitchMax on top of previous pitch adjustments
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ModulationBehavior")
 	bool bRandomizePitch = false;
 
@@ -431,6 +434,9 @@ private:
 
 	// Calculate spawning parameters
 	void CalculateSpawnParams();
+
+	// Evaluate color point density meets threshold, returns true if evaluation passes or if we are not filtering by color point density
+	bool EvaluateColorPointDensity();
 
 	// Spawn a Color Voice
 	void SpawnSoundscapeColorVoice();
