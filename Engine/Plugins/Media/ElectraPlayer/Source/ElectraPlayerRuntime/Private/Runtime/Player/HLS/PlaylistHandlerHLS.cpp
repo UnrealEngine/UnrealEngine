@@ -32,7 +32,7 @@ public:
 		static const FString PlaylistType(TEXT("hls"));
 		return PlaylistType;
 	}
-	void LoadAndParse(const FString& URL) override;
+	void LoadAndParse(const FString& InURL, const Playlist::FReplayEventParams& InReplayEventParams) override;
 	FString GetURL() const override;
 	TSharedPtrTS<IManifest> GetManifest() override;
 
@@ -110,6 +110,7 @@ private:
 	IPlayerSessionServices* PlayerSessionServices = nullptr;
 	FString MultiVariantPlaylistEffectiveURL;
 	TArray<FURL_RFC3986::FQueryParam> MultiVariantURLFragmentComponents;
+	Playlist::FReplayEventParams ReplayEventParams;
 
 	TArray<TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe>> PendingLoadRequests;
 	TArray<TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe>> RunningLoadRequests;
@@ -312,6 +313,7 @@ void FPlaylistHandlerHLS::HandleOnce()
 				MediaPlaylist = MakeShared<FMediaPlaylistAndStateHLS, ESPMode::ThreadSafe>();
 				MediaPlaylist->URL = FinishedReq->ResourceRequest->GetURL();
 				MediaPlaylist->MultiVariantURLFragmentComponents = MultiVariantURLFragmentComponents;
+				MediaPlaylist->ReplayEventParams = ReplayEventParams;
 				MediaPlaylist->PlaylistState = FMediaPlaylistAndStateHLS::EPlaylistState::Invalid;
 				MediaPlaylist->ResponseDateHeaderTime = FinishedReq->ResponseDateHeaderTime;
 				MediaPlaylist->bIsPrimaryPlaylist = FinishedReq->bIsPrimaryPlaylist;
@@ -739,14 +741,13 @@ void FPlaylistHandlerHLS::PerformContentSteeringCloning(bool bIsPreStartFetch)
 }
 
 
-void FPlaylistHandlerHLS::LoadAndParse(const FString& URL)
+void FPlaylistHandlerHLS::LoadAndParse(const FString& InURL, const Playlist::FReplayEventParams& InReplayEventParams)
 {
 	FURL_RFC3986 UrlParser;
-	UrlParser.Parse(URL);
+	UrlParser.Parse(InURL);
 	MultiVariantPlaylistEffectiveURL = UrlParser.Get(true, false);
-	FString URLFragment = UrlParser.GetFragment();
-	// The fragment is already URL escaped, so no need to do it again.
-	FURL_RFC3986::GetQueryParams(MultiVariantURLFragmentComponents, URLFragment, false);
+	ReplayEventParams = InReplayEventParams;
+	FURL_RFC3986::GetQueryParams(MultiVariantURLFragmentComponents, UrlParser.GetFragment(), false);
 	LoadMainPlaylist(MultiVariantPlaylistEffectiveURL);
 }
 

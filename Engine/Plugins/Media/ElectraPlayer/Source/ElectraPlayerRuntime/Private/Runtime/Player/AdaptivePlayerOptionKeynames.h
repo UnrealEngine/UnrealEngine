@@ -70,6 +70,14 @@ namespace Electra
 
 	const FName OptionKeyCMCDConfiguration(TEXT("cmcd_configuration"));
 
+
+	namespace CustomOptions
+	{
+		const TCHAR* const Custom_EpicStaticStart = TEXT("EpicStaticStart");
+		const TCHAR* const Custom_EpicDynamicStart = TEXT("EpicDynamicStart");
+		const TCHAR* const Custom_EpicUTCUrl = TEXT("EpicUTCUrl");
+		const TCHAR* const Custom_EpicUTCNow = TEXT("EpicUTCNow");
+	}
 } // namespace Electra
 
 

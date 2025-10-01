@@ -114,9 +114,6 @@ public:
 	//-------------------------------------------------------------------------
 	// Manifest loading functions
 	//
-	//! Issues loading of a binary blob of arbitrary data.
-	virtual void LoadBlob(TSharedPtr<FHTTPResourceRequest, ESPMode::ThreadSafe> InBlobLoadRequest) = 0;
-
 	//! Issue a load and parse of the manifest/main playlist file. Make initial stream selection choice by calling SetInitialStreamAttributes() beforehand.
 	virtual void LoadManifest(const FString& ManifestURL) = 0;
 
@@ -308,6 +305,14 @@ public:
 
 	//! Returns attributes of the currently selected track.
 	virtual void GetSelectedTrackAttributes(FStreamSelectionAttributes& OutAttributes, EStreamType StreamType) const = 0;
+
+	struct FEventReplayState
+	{
+		FTimeValue ProposedJoinTime;
+		bool bIsReplayEvent = false;
+	};
+	//! Returns if the media is set to be a replay (configured via URL fragment parameters)
+	virtual void GetReplayEventState(FEventReplayState& OutReplayEventState) const = 0;
 
 
 	//-------------------------------------------------------------------------

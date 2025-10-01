@@ -58,8 +58,9 @@ public:
 	 * Loads and parses the playlist.
 	 *
 	 * @param URL URL of the playlist to load
+	 * @param InReplayEventParams URL fragments pertaining to replay event which have been removed from the source URL
 	 */
-	void LoadAndParse(const FString& URL) override;
+	void LoadAndParse(const FString& InURL, const Playlist::FReplayEventParams& InReplayEventParams) override;
 
 	/**
 	 * Returns the URL from which the playlist was loaded (or supposed to be loaded).
@@ -252,9 +253,9 @@ void FPlaylistReaderMPEGAudio::LogMessage(IInfoLog::ELevel Level, const FString&
 	}
 }
 
-void FPlaylistReaderMPEGAudio::LoadAndParse(const FString& URL)
+void FPlaylistReaderMPEGAudio::LoadAndParse(const FString& InURL, const Playlist::FReplayEventParams& InReplayEventParams)
 {
-	PlaylistURL = URL;
+	PlaylistURL = InURL;
 	StartWorkerThread();
 }
 

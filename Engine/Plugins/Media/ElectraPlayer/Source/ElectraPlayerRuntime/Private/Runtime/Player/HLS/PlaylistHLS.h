@@ -379,6 +379,8 @@ struct FMediaPlaylistAndStateHLS
 	// Media playlist URL as given in the multivariant playlist. This is not necessarily the effective URL.
 	FString URL;
 	TArray<FURL_RFC3986::FQueryParam> MultiVariantURLFragmentComponents;
+	Playlist::FReplayEventParams ReplayEventParams;
+
 	// Current state of the playlist.
 	EPlaylistState PlaylistState = EPlaylistState::NotLoaded;
 	// Time at which the response was received, from the Date HTTP response header
@@ -596,6 +598,8 @@ private:
 		FTimeValue CalculateCurrentLiveLatency(const FTimeValue& InCurrentPlaybackPosition, const FTimeValue& InEncoderLatency);
 		void UpdateTimelineFromMediaSegment(TSharedPtrTS<FStreamSegmentRequestCommon> InSegment);
 		void ResetInternalTimeline();
+		void TransformIntoReplayEvent();
+		void PrepareReplayEventForLooping(int32 InNumLoopsToAdd);
 
 		TSharedPtrTS<FMultiVariantPlaylistHLS::FPathwayStreamInfs> GetCurrentPathway() const
 		{
@@ -659,6 +663,7 @@ private:
 		bool bInitialHasEndList = false;
 		bool bHasProgramDateTime = false;
 		TArray<FURL_RFC3986::FQueryParam> MultiVariantURLFragmentComponents;
+		Playlist::FReplayEventParams ReplayEventParams;
 		FTimeRange DefaultStartAndEndTime;
 
 		// A one-time only established base time to shift the playlist timeline around.
@@ -705,6 +710,16 @@ private:
 		// The currently active pathway
 		TSharedPtrTS<FMultiVariantPlaylistHLS::FPathwayStreamInfs> CurrentPathway;
 		FString CurrentPathwayId;
+
+		struct FReplayEvent
+		{
+			FTimeValue BaseStartTime;
+			FTimeValue OriginalBaseTimeOffset;
+			FTimeValue SuggestedPresentationDelay;
+			bool bIsReplay = false;
+			bool bIsStaticEvent = false;
+		};
+		FReplayEvent ReplayEvent;
 	};
 
 	FCriticalSection RequestedPeriodsLock;

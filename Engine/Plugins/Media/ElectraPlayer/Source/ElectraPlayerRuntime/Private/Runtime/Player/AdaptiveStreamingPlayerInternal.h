@@ -1121,7 +1121,6 @@ public:
 
 	void SetInitialStreamAttributes(EStreamType StreamType, FStreamSelectionAttributes InitialSelection) override;
 	void EnableFrameAccurateSeeking(bool bEnabled) override;
-	void LoadBlob(TSharedPtr<FHTTPResourceRequest, ESPMode::ThreadSafe> InBlobLoadRequest) override;
 	void LoadManifest(const FString& manifestURL) override;
 
 	void SeekTo(const FSeekParam& NewPosition) override;
@@ -1152,6 +1151,7 @@ public:
 	void GetTrackMetadata(TArray<FTrackMetadata>& OutTrackMetadata, EStreamType StreamType) const override;
 	//void GetSelectedTrackMetadata(TOptional<FTrackMetadata>& OutSelectedTrackMetadata, EStreamType StreamType) const override;
 	void GetSelectedTrackAttributes(FStreamSelectionAttributes& OutAttributes, EStreamType StreamType) const override;
+	void GetReplayEventState(FEventReplayState& OutReplayEventState) const override;
 
 	void SetBitrateCeiling(int32 highestSelectableBitrate) override;
 	void SetMaxResolution(int32 MaxWidth, int32 MaxHeight) override;
@@ -1551,7 +1551,6 @@ private:
 				Initialize,
 				ChangeOptions,
 				LoadManifest,
-				LoadBlob,
 				Pause,
 				Resume,
 				Close,
@@ -1677,14 +1676,6 @@ private:
 			FMessage Msg;
 			Msg.Type = FMessage::EType::LoadManifest;
 			Msg.Data.Emplace<FMessage::FLoadManifest>(MoveTemp(lm));
-			TriggerSharedWorkerThread(MoveTemp(Msg));
-		}
-		void SendLoadBlobMessage(const TSharedPtr<FHTTPResourceRequest, ESPMode::ThreadSafe>& InBlobLoadRequest)
-		{
-			FMessage::FLoadBlob lb { InBlobLoadRequest };
-			FMessage Msg;
-			Msg.Type = FMessage::EType::LoadBlob;
-			Msg.Data.Emplace<FMessage::FLoadBlob>(MoveTemp(lb));
 			TriggerSharedWorkerThread(MoveTemp(Msg));
 		}
 		void SendPauseMessage()
@@ -2277,6 +2268,8 @@ private:
 	TSharedPtrTS<IPlaylistReader>										ManifestReader;
 	TSharedPtrTS<FHTTPResourceRequest>									ManifestMimeTypeRequest;
 	FAdaptiveStreamingPlayerPlaylistPropertyHandler						PlaylistPropertyHandler;
+	Playlist::FReplayEventParams										EventReplayParams;
+
 
 	IStreamReader*														StreamReaderHandler;
 	bool																bStreamingHasStarted;

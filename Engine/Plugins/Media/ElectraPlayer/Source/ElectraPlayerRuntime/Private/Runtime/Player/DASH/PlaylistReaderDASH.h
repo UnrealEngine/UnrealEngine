@@ -25,9 +25,10 @@ public:
 	/**
 	 * Loads and parses the MPD.
 	 *
-	 * @param URL     URL of the MPD to load
+	 * @param URL URL of the playlist to load
+	 * @param InReplayEventParams URL fragments pertaining to replay event which have been removed from the source URL
 	 */
-	virtual void LoadAndParse(const FString& URL) = 0;
+	virtual void LoadAndParse(const FString& InURL, const Playlist::FReplayEventParams& InReplayEventParams) = 0;
 
 	/**
 	 * Returns the URL from which the MPD was loaded (or supposed to be loaded).

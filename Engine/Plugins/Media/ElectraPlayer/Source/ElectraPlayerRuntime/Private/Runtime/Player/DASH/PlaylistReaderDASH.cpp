@@ -58,7 +58,7 @@ public:
 		static FString Type("dash");
 		return Type;
 	}
-	void LoadAndParse(const FString& URL) override;
+	void LoadAndParse(const FString& URL, const Playlist::FReplayEventParams& InReplayEventParams) override;
 	FString GetURL() const override;
 	TSharedPtrTS<IManifest> GetManifest() override;
 	void AddElementLoadRequests(const TArray<TWeakPtrTS<FMPDLoadRequestDASH>>& RemoteElementLoadRequests) override;
@@ -121,7 +121,8 @@ private:
 
 	IPlayerSessionServices*									PlayerSessionServices = nullptr;
 	FString													MPDURL;
-	FString													Fragment;
+	TArray<FURL_RFC3986::FQueryParam>						URLFragmentComponents;
+	Playlist::FReplayEventParams							ReplayEventParams;
 	bool													bIsInitialized = false;
 
 	FCriticalSection										RequestsLock;
@@ -303,9 +304,10 @@ void FPlaylistReaderDASH::LogMessage(IInfoLog::ELevel Level, const FString& Mess
 	}
 }
 
-void FPlaylistReaderDASH::LoadAndParse(const FString& URL)
+void FPlaylistReaderDASH::LoadAndParse(const FString& URL, const Playlist::FReplayEventParams& InReplayEventParams)
 {
 	MPDURL = URL;
+	ReplayEventParams = InReplayEventParams;
 	InternalSetup();
 }
 
@@ -829,7 +831,7 @@ void FPlaylistReaderDASH::InternalSetup()
 	FURL_RFC3986 UrlParser;
 	UrlParser.Parse(MPDURL);
 	PlaylistLoadRequest->Url.URL = UrlParser.Get(true, false);
-	Fragment = UrlParser.GetFragment();
+	FURL_RFC3986::GetQueryParams(URLFragmentComponents, UrlParser.GetFragment(), false);
 	PlaylistLoadRequest->CompleteCallback.BindThreadSafeSP(AsShared(), &FPlaylistReaderDASH::ManifestDownloadCompleted);
 	EnqueueResourceRequest(MoveTemp(PlaylistLoadRequest));
 	bIsInitialized = true;
@@ -1238,10 +1240,8 @@ void FPlaylistReaderDASH::ManifestDownloadCompleted(FResourceLoadRequestPtr Requ
 					// Update the CMCD parameters from the root level service descriptions.
 					UpdateCMCDParamsFromServiceDescriptions(NewManifest->GetMPDRoot()->GetServiceDescriptions());
 
-					// Parse the URL fragment into its components. For a DASH URL the fragment is constructed like a query string with & delimited key/value pairs.
-					TArray<FURL_RFC3986::FQueryParam> URLFragmentComponents;
-					FURL_RFC3986::GetQueryParams(URLFragmentComponents, Fragment, false);	// The fragment is already URL escaped, so no need to do it again.
-					NewManifest->SetURLFragmentComponents(MoveTemp(URLFragmentComponents));
+					NewManifest->SetURLFragmentComponents(URLFragmentComponents);
+					NewManifest->SetReplayEventParams(ReplayEventParams);
 					// Inject fake <UTCTiming> elements that were passed in the fragments.
 					NewManifest->InjectEpicTimingSources();
 				}
