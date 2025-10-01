@@ -1242,9 +1242,10 @@ struct FSpawnableRestoreState
 
 // Helper to make all spawnables in all nested sub sequences persist throughout the export process and then restore properly afterwards
 // You should use this when you may have multiple nested sequences, in particularly when using sequencer as the player
+// If you create a player you need to pass in a MovieScene to use
 struct FAllSpawnableRestoreState
 {
-	UE_API FAllSpawnableRestoreState(TSharedPtr<UE::MovieScene::FSharedPlaybackState> InSharedPlaybackState);
+	UE_API FAllSpawnableRestoreState(TSharedPtr<UE::MovieScene::FSharedPlaybackState> InSharedPlaybackState, UMovieScene* OptionalMovieScene = nullptr);
 	UE_API ~FAllSpawnableRestoreState();
 	bool bWasChanged = false;
 
