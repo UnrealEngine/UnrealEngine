@@ -46,8 +46,9 @@ void UCompositeLayerBase::PostEditChangeProperty(FPropertyChangedEvent& Property
 		{
 			for (const TObjectPtr<UCompositeLayerBase>& CompositeLayer : CompositeActor->GetCompositeLayers())
 			{
-				if (CompositeLayer != this)
+				if (IsValid(CompositeLayer) && CompositeLayer != this)
 				{
+					CompositeLayer->Modify();
 					CompositeLayer->bIsSolo = false;
 				}
 			}
