@@ -107,7 +107,7 @@ public:
 	FSceneView* CreateSceneView(FSceneViewFamilyContext& ViewFamily, UTextureRenderTarget2D* RenderTarget, const FIntPoint& TargetSizeXY);
 
 	bool HasVirtualTextureFeedback(FMaterial const& RenderMaterial, EShaderPlatform ShaderPlatform) const;
-	int32 GetVirtualTextureWarmupFrames() const;
+	int32 GetDefaultVirtualTextureWarmupFrames() const;
 	void VirtualTextureFeedbackBegin(FRDGBuilder& GraphBuilder, FIntPoint TargetSize, ERHIFeatureLevel::Type FeatureLevel) const;
 	void VirtualTextureFeedbackEnd(FRDGBuilder& GraphBuilder) const;
 	void VirtualTextureFeedbackSync(FRHICommandListImmediate& RHICmdList, ERHIFeatureLevel::Type FeatureLevel) const;
@@ -139,6 +139,10 @@ protected:
 	typename VSH_Type::FParameters	VSHParams;			/// Params for the vertex shader
 	typename FSH_Type::FParameters	FSHParams;			/// Params for the fragment shader
 
+public:
+	// If Material uses VT, we need to run several frames to make sure the VT is fully loaded.
+	// 0 indicate to use the actual default value specified from the CVar <TG.VirtualTexture.NumWarmupFrames>
+	int32							VirtualTextureNumWarmupFrames = 0;
 
 public:
 
@@ -147,17 +151,31 @@ public:
 	{
 	}
 
-	FxMaterial_DrawMaterial(UMaterialInterface* InMaterial, const VSHPermutationDomain& InVSHPermutationDomain, const FSHPermutationDomain& InFSHPermutationDomain)
+	FxMaterial_DrawMaterial(UMaterialInterface* InMaterial, const VSHPermutationDomain& InVSHPermutationDomain, const FSHPermutationDomain& InFSHPermutationDomain, int32 InVirtualTextureNumWarmupFrames)
 		: 	FxMaterial_DrawMaterialBase(),
 		Material(InMaterial),
 		VSHPermDomain(InVSHPermutationDomain),
-		FSHPermDomain(InFSHPermutationDomain)
+		FSHPermDomain(InFSHPermutationDomain),
+		VirtualTextureNumWarmupFrames(InVirtualTextureNumWarmupFrames)
 	{
 	}
 
 	virtual std::shared_ptr<FxMaterial> Clone() override
 	{
-		return std::static_pointer_cast<FxMaterial>(std::make_shared<FxMaterial_DrawMaterial<VSH_Type, FSH_Type>>(Material, VSHPermDomain, FSHPermDomain));
+		return std::static_pointer_cast<FxMaterial>(std::make_shared<FxMaterial_DrawMaterial<VSH_Type, FSH_Type>>(Material, VSHPermDomain, FSHPermDomain, VirtualTextureNumWarmupFrames));
+	}
+	
+	int32 GetVirtualTextureWarmupFrames() const
+	{
+		// If the instance value is invalid, then fallback to the default
+		if (VirtualTextureNumWarmupFrames < 1)
+		{
+			return GetDefaultVirtualTextureWarmupFrames();
+		}
+		else
+		{
+			return VirtualTextureNumWarmupFrames;
+		}
 	}
 
 	virtual FxMetadataSet GetMetadata() const override
