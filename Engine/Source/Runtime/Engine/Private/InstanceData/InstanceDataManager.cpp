@@ -540,6 +540,12 @@ struct FChangeDesc2
 	}
 };
 
+static float ComputeAbsMaxDisplacement(const FInstanceDataManagerSourceDataDesc& ComponentData)
+{
+	return FMath::Max(-ComponentData.PrimitiveMaterialDesc.MinMaxMaterialDisplacement.X, ComponentData.PrimitiveMaterialDesc.MinMaxMaterialDisplacement.Y)
+		+ ComponentData.PrimitiveMaterialDesc.MaxWorldPositionOffsetDisplacement;
+}
+
 void FInstanceDataManager::GatherDefaultData(const FInstanceDataManagerSourceDataDesc& ComponentData, FInstanceUpdateChangeSet& ChangeSet) const
 {
 	// Collect the delta data to be able to update the index mapping.
@@ -549,10 +555,10 @@ void FInstanceDataManager::GatherDefaultData(const FInstanceDataManagerSourceDat
 	const FVector3f PrimitiveWorldSpacePositionHigh = FDFVector3{ ComponentData.PrimitiveLocalToWorld.GetOrigin() }.High;
 	ChangeSet.PrimitiveWorldSpaceOffset = FVector{ PrimitiveWorldSpacePositionHigh };
 	ChangeSet.PrimitiveToRelativeWorld = FDFMatrix::MakeToRelativeWorldMatrix(PrimitiveWorldSpacePositionHigh, ComponentData.PrimitiveLocalToWorld).M;
-	ChangeSet.AbsMaxDisplacement = AbsMaxDisplacement;
+	ChangeSet.AbsMaxDisplacement = ComputeAbsMaxDisplacement(ComponentData);
 	if (ChangeSet.Flags.bHasPerInstanceCustomData)
 	{
-		ChangeSet.NumCustomDataFloats = NumCustomDataFloats;
+		ChangeSet.NumCustomDataFloats = ComponentData.NumCustomDataFloats;
 	}
 
 	// Only gather data after the rest is initialized
@@ -572,9 +578,9 @@ void FInstanceDataManager::GatherDefaultData(const FInstanceDataManagerSourceDat
 
 void FInstanceDataManager::InitChangeSet(const FInstanceDataManagerSourceDataDesc& ComponentData, FInstanceUpdateChangeSet& ChangeSet) const
 {
-	// Force all data since we don't use the delta state
-	ChangeSet.ForceFullFlags = ComponentData.Flags; 
-	ChangeSet.Flags = ComponentData.Flags;
+	// This path is intended only to work with a full update.
+	check(ChangeSet.bNeedFullUpdate);
+	check(ChangeSet.Flags == ChangeSet.ForceFullFlags);
 
 	GatherDefaultData(ComponentData, ChangeSet);
 }
@@ -606,8 +612,7 @@ bool FInstanceDataManager::FlushChanges(FInstanceDataManagerSourceDataDesc&& Com
 		InstanceDataProxy = GetOrCreateProxyInternal();
 	}
 
-	float NewAbsMaxDisplacement = FMath::Max(-ComponentData.PrimitiveMaterialDesc.MinMaxMaterialDisplacement.X, ComponentData.PrimitiveMaterialDesc.MinMaxMaterialDisplacement.Y)
-		+ ComponentData.PrimitiveMaterialDesc.MaxWorldPositionOffsetDisplacement;
+	float NewAbsMaxDisplacement = ComputeAbsMaxDisplacement(ComponentData);
 
 	FChangeDesc2 ChangeDesc;
 	ChangeDesc.bUntrackedState = GetState() != ETrackingState::Tracked && GetState() != ETrackingState::Optimized;
@@ -969,7 +974,10 @@ void FInstanceDataManager::BeginCacheForCookedPlatformData(const ITargetPlatform
 
 FPrecomputedInstanceSpatialHashData FInstanceDataManager::PrecomputeOptimizationData(FInstanceDataManagerSourceDataDesc&& ComponentData)
 {
-	FInstanceUpdateChangeSet ChangeSet(ComponentData.NumInstances, ComponentData.Flags);
+	FInstanceDataFlags RequestedFlags;
+	// Only retain the per instance local bounds flag, if present in the component, since none of the other data is used in the optimization process.
+	RequestedFlags.bHasPerInstanceLocalBounds = ComponentData.Flags.bHasPerInstanceLocalBounds;
+	FInstanceUpdateChangeSet ChangeSet(ComponentData.NumInstances, RequestedFlags);
 	InitChangeSet(ComponentData, ChangeSet);
 
 	// Callback to the owner to fill in change-set data.
