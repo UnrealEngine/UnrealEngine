@@ -306,7 +306,7 @@ class Reset(flow.cmd.Cmd):
         root_dir = branch.get_dir()
         ret = {
             # root_dir / "*", # to much scope to go wrong here and it's so few files
-            root_dir / "Template/...",
+            root_dir / "Templates/...",
             root_dir / "Engine/...",
         }
         for uproj_path in branch.read_projects():

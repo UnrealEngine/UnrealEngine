@@ -139,7 +139,8 @@ class Complete(flow.cmd.Cmd):
     """ Provides support for adding completion to host shells and for debugging
     cmds' completion routines. Suffix the last word of 'words' with "..." to use
     that as a prefix. Use "$" to print the prompt """
-    words   = flow.cmd.Arg([str], "Words to parse and print completion for")
+    command = flow.cmd.Arg("", "The initiating command")
+    words   = flow.cmd.Arg([str], "Follow on words to parse and print completion for")
     daemon  = flow.cmd.Opt(False, "Run as a daemon serving requests over stdin/out")
     delim   = flow.cmd.Opt(" ", "The character that delimits the last word")
 
@@ -159,7 +160,10 @@ class Complete(flow.cmd.Cmd):
         if self.args.daemon:
             return self._main_daemon(system)
 
-        words = self.args.words
+        words = tuple()
+        if command := self.args.command:
+            words = (command, *self.args.words)
+
         if words and words[-1].endswith("..."):
             word_iter = (*words[:-1], words[-1][:-3])
         else:

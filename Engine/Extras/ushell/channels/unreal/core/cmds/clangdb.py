@@ -37,6 +37,9 @@ class ClangDb(unrealcmd.Cmd):
     ubtargs   = unrealcmd.Arg([str], "Arguments to pass onwards to UnrealBuildTool")
     platform  = unrealcmd.Opt("", "Platform to build a database for")
     projected = unrealcmd.Opt(False, "Add the -Project= argument when running UnrealBuildTool")
+    keepgenfiles        = unrealcmd.Opt(False, "Add compile commands for UHT generated files (cache build time will increase)")
+    keepplatformcode    = unrealcmd.Opt(False, "Add compile commands for Platforms files (cache build time will increase)")
+    keepthirdpartycode  = unrealcmd.Opt(False, "Add compile commands for ThirdParty files (cache build time will increase)")
 
     @unrealcmd.Cmd.summarise
     def _run_ubt(self, target, platform, ubt_args):
@@ -88,11 +91,26 @@ class ClangDb(unrealcmd.Cmd):
         print("Target:", target.get_name())
         print("Platform:", platform)
 
+        excluded = []
+        if not self.args.keepgenfiles:
+            excluded.append(".../Intermediate/")
+        if not self.args.keepplatformcode:
+            excluded.append(".../Platforms/")
+        if not self.args.keepthirdpartycode:
+            excluded.append(".../ThirdParty/")
+
         ubt_args = (
             "-allmodules",
             "-Mode=GenerateClangDatabase",
+            f"-Exclude={";".join(excluded)}" if excluded else "",
             *self.args.ubtargs,
         )
+
+        db_dir = ue_context.get_engine().get_dir().parent
+        if ue_context.get_type() == unreal.ContextType.FOREIGN:
+            if project := ue_context.get_project():
+                db_dir = project.get_dir()
+                ubt_args = ("-OutputDir=" + str(db_dir), *ubt_args)
 
         if target.is_project_target() or self.args.projected:
             if project := ue_context.get_project():
@@ -105,7 +123,7 @@ class ClangDb(unrealcmd.Cmd):
             return ret
 
         # Print some information
-        db_path = ue_context.get_engine().get_dir() / "../compile_commands.json"
+        db_path = db_dir / "compile_commands.json"
         try: db_size = os.path.getsize(db_path)
         except: db_size = -1
         print()
