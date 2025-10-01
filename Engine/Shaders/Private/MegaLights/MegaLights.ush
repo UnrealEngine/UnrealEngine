@@ -251,6 +251,36 @@ FLightSampleRay UnpackLightSampleRay(uint Packed)
 	return LightSampleRay;
 }
 
+struct FVolumeLightSampleRay
+{
+	bool bCompleted;			// Whether tracing was completed
+};
+
+FVolumeLightSampleRay InitVolumeLightSampleRay()
+{
+	FVolumeLightSampleRay VolumeLightSampleRay;
+	VolumeLightSampleRay.bCompleted = true;
+	return VolumeLightSampleRay;
+}
+
+uint PackVolumeLightSampleRay(FVolumeLightSampleRay VolumeLightSampleRay)
+{
+	uint Packed = 0;
+
+	Packed |= VolumeLightSampleRay.bCompleted ? 0x1 : 0;
+
+	return Packed;
+}
+
+FVolumeLightSampleRay UnpackVolumeLightSampleRay(uint Packed)
+{
+	FVolumeLightSampleRay VolumeLightSampleRay = InitVolumeLightSampleRay();
+
+	VolumeLightSampleRay.bCompleted = Packed & 0x1 ? true : false;
+
+	return VolumeLightSampleRay;
+}
+
 bool GetLightVisibility(uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE], uint PrevLocalLightIndex)
 {
 	uint Hash = PCGHash(PrevLocalLightIndex);

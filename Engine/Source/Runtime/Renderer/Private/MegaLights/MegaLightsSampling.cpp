@@ -197,6 +197,7 @@ class FVolumeGenerateLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FMegaLightsVolumeParameters, MegaLightsVolumeParameters)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, VolumeVisibleLightHashHistory)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<uint>, RWVolumeLightSamples)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture3D<uint>, RWVolumeLightSampleRays)
 		SHADER_PARAMETER(FIntVector, HistoryVolumeVisibleLightHashViewSizeInTiles)
 		SHADER_PARAMETER(FIntVector, VolumeVisibleLightHashTileSize)
 		SHADER_PARAMETER(float, LightHiddenPDFWeight)
@@ -429,6 +430,10 @@ void FMegaLightsViewContext::GenerateSamples(
 			FRDGTextureDesc::Create3D(VolumeSampleBufferSize, PF_R32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling),
 			TEXT("MegaLights.Volume.LightSamples"));
 
+		VolumeLightSampleRays = GraphBuilder.CreateTexture(
+			FRDGTextureDesc::Create3D(VolumeSampleBufferSize, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling),
+			TEXT("MegaLights.Volume.LightSampleRays"));
+
 		// Generate new candidate light samples for the volume
 		{
 			FVolumeGenerateLightSamplesCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVolumeGenerateLightSamplesCS::FParameters>();
@@ -436,6 +441,7 @@ void FMegaLightsViewContext::GenerateSamples(
 			PassParameters->MegaLightsVolumeParameters = MegaLightsVolumeParameters;
 			PassParameters->VolumeVisibleLightHashHistory = VolumeVisibleLightHashHistory != nullptr ? GraphBuilder.CreateSRV(VolumeVisibleLightHashHistory) : nullptr;
 			PassParameters->RWVolumeLightSamples = GraphBuilder.CreateUAV(VolumeLightSamples);
+			PassParameters->RWVolumeLightSampleRays = GraphBuilder.CreateUAV(VolumeLightSampleRays);
 			PassParameters->HistoryVolumeVisibleLightHashViewSizeInTiles = HistoryVolumeVisibleLightHashViewSizeInTiles;
 			PassParameters->VolumeVisibleLightHashTileSize = VolumeVisibleLightHashTileSize;
 			PassParameters->LightHiddenPDFWeight = CVarMegaLightsGuideByHistoryLightHiddenWeight.GetValueOnRenderThread();
@@ -468,12 +474,17 @@ void FMegaLightsViewContext::GenerateSamples(
 	if (MegaLights::UseTranslucencyVolume() && bShouldRenderTranslucencyVolume && !bUnifiedVolume)
 	{
 		TranslucencyVolumeLightSamples.AddDefaulted(TVC_MAX);
+		TranslucencyVolumeLightSampleRays.AddDefaulted(TVC_MAX);
 
 		for (uint32 CascadeIndex = 0; CascadeIndex < TVC_MAX; ++CascadeIndex)
 		{
 			TranslucencyVolumeLightSamples[CascadeIndex] = GraphBuilder.CreateTexture(
 				FRDGTextureDesc::Create3D(TranslucencyVolumeSampleBufferSize, PF_R32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling),
 				TEXT("MegaLights.TranslucencyVolume.LightSamples"));
+
+			TranslucencyVolumeLightSampleRays[CascadeIndex] = GraphBuilder.CreateTexture(
+				FRDGTextureDesc::Create3D(TranslucencyVolumeSampleBufferSize, PF_R8_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling),
+				TEXT("MegaLights.TranslucencyVolume.LightSampleRays"));
 
 			// Generate new candidate light samples for the Translucency Volume
 			{
@@ -483,6 +494,7 @@ void FMegaLightsViewContext::GenerateSamples(
 				PassParameters->MegaLightsVolumeParameters.TranslucencyVolumeCascadeIndex = CascadeIndex;
 				PassParameters->VolumeVisibleLightHashHistory = TranslucencyVolumeVisibleLightHashHistory[CascadeIndex] != nullptr ? GraphBuilder.CreateSRV(TranslucencyVolumeVisibleLightHashHistory[CascadeIndex]) : nullptr;
 				PassParameters->RWVolumeLightSamples = GraphBuilder.CreateUAV(TranslucencyVolumeLightSamples[CascadeIndex]);
+				PassParameters->RWVolumeLightSampleRays = GraphBuilder.CreateUAV(TranslucencyVolumeLightSampleRays[CascadeIndex]);
 				PassParameters->HistoryVolumeVisibleLightHashViewSizeInTiles = HistoryTranslucencyVolumeVisibleLightHashSizeInTiles;
 				PassParameters->VolumeVisibleLightHashTileSize = TranslucencyVolumeVisibleLightHashTileSize;
 				PassParameters->DirectionalLightSampleRatio = MegaLights::GetDirectionalLightSampleRatio();

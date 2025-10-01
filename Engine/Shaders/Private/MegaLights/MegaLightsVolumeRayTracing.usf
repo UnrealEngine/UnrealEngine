@@ -12,7 +12,7 @@
 uint VolumeDebugMode;
 uint3 VolumeSampleViewSize;
 float3 VolumeFrameJitterOffset;
-Texture3D<uint> VolumeLightSamples;
+Texture3D<uint> VolumeLightSampleRays;
 
 RWBuffer<uint> RWCompactedTraceTexelData;
 RWBuffer<uint> RWCompactedTraceTexelAllocator;
@@ -60,10 +60,9 @@ void VolumeCompactLightSampleTracesCS(
 	if (all(SampleCoord < VolumeSampleViewSize))
 	{
 		// #ml_todo: try to preserve z-order here for improved tracing coherency
-		FLightSample LightSample = UnpackLightSample(VolumeLightSamples[SampleCoord]);
+		FVolumeLightSampleRay VolumeLightSampleRay = UnpackVolumeLightSampleRay(VolumeLightSampleRays[SampleCoord]);
 
-		// Temporarily reuse bGuidedAsVisible as bCompleted since it's not currently used for volumes
-		if (LightSample.LocalLightIndex != MAX_LOCAL_LIGHT_INDEX && !LightSample.bGuidedAsVisible)
+		if (!VolumeLightSampleRay.bCompleted)
 		{
 			#if WAVE_OPS
 			{

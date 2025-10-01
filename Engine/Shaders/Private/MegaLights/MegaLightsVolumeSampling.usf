@@ -28,6 +28,7 @@ uint3 HistoryVolumeVisibleLightHashViewSizeInTiles;
 StructuredBuffer<uint> VolumeVisibleLightHashHistory;
 
 RWTexture3D<uint> RWVolumeLightSamples;
+RWTexture3D<uint> RWVolumeLightSampleRays;
 
 uint3 GetSampleCoord(uint3 DownsampledVolumeCoord, uint LightSampleIndex)
 {
@@ -364,24 +365,28 @@ void VolumeGenerateLightSamplesCS(
 
 				FLightSample LightSample = InitLightSample();
 				LightSample.bVisible = true;
-				LightSample.bGuidedAsVisible = true;
 				LightSample.LocalLightIndex = CandidateLightSample.LocalLightIndex;
 				LightSample.Weight = CandidateLightSample.Weight;
 
+				FVolumeLightSampleRay VolumeLightSampleRay = InitVolumeLightSampleRay();
+				VolumeLightSampleRay.bCompleted = false;
+
 				if (LightSample.LocalLightIndex != MAX_LOCAL_LIGHT_INDEX)
 				{
-#if TRANSLUCENCY_LIGHTING_VOLUME
-					// Temporarily reuse bGuidedAsVisible as bCompleted until we don't implement guiding for volumes
-					LightSample.bGuidedAsVisible = false;
-#else
+					LightSample.Weight = LightSampler.WeightSum / (NUM_SAMPLES_PER_VOXEL_1D * LightSample.Weight);
+
 					const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
 
-					const bool bCastShadow = UnpackCastShadow(ForwardLightData) && ((IsUnifiedVolume > 0 && UnpackAffectsTranslucentLighting(ForwardLightData) != 0) || UnpackCastVolumetricShadow(ForwardLightData));
-
-					// Temporarily reuse bGuidedAsVisible as bCompleted since it's not currently used for volumes
-					LightSample.bGuidedAsVisible = bCastShadow ? false : true;
+#if TRANSLUCENCY_LIGHTING_VOLUME
+					const bool bCastShadow = UnpackCastShadow(ForwardLightData) && UnpackAffectsTranslucentLighting(ForwardLightData);
+#else
+					const bool bCastShadow = UnpackCastShadow(ForwardLightData) && ((IsUnifiedVolume > 0 && UnpackAffectsTranslucentLighting(ForwardLightData)) || UnpackCastVolumetricShadow(ForwardLightData));
 #endif
-					LightSample.Weight = LightSampler.WeightSum / (NUM_SAMPLES_PER_VOXEL_1D * LightSample.Weight);
+
+					VolumeLightSampleRay.bCompleted = bCastShadow ? false : true;
+
+					// Temporarily reuse bGuidedAsVisible as bCastVolumetricShadow since it's not currently used for volumes
+					LightSample.bGuidedAsVisible = UnpackCastVolumetricShadow(ForwardLightData);
 				}
 
 				if (DebugContext.bIsActive)
@@ -394,6 +399,7 @@ void VolumeGenerateLightSamplesCS(
 				}
 
 				RWVolumeLightSamples[GetSampleCoord(DownsampledVolumeCoord, LightSampleIndex)] = PackLightSample(LightSample);
+				RWVolumeLightSampleRays[GetSampleCoord(DownsampledVolumeCoord, LightSampleIndex)] = PackVolumeLightSampleRay(VolumeLightSampleRay);
 			}
 		}
 #if !TRANSLUCENCY_LIGHTING_VOLUME
@@ -401,10 +407,8 @@ void VolumeGenerateLightSamplesCS(
 		{
 			for (uint LightSampleIndex = 0; LightSampleIndex < NUM_SAMPLES_PER_VOXEL_1D; ++LightSampleIndex)
 			{
-				FLightSample LightSample = InitLightSample();
-				// Temporarily reuse bGuidedAsVisible as bCompleted since it's not currently used for volumes
-				LightSample.bGuidedAsVisible = true;
-				RWVolumeLightSamples[GetSampleCoord(DownsampledVolumeCoord, LightSampleIndex)] = PackLightSample(LightSample);
+				RWVolumeLightSamples[GetSampleCoord(DownsampledVolumeCoord, LightSampleIndex)] = PackLightSample(InitLightSample());
+				RWVolumeLightSampleRays[GetSampleCoord(DownsampledVolumeCoord, LightSampleIndex)] = PackVolumeLightSampleRay(InitVolumeLightSampleRay());
 			}
 		}
 #endif
