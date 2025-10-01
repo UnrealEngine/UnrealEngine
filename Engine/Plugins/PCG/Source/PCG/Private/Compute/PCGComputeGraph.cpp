@@ -221,7 +221,7 @@ void UPCGComputeGraph::DebugLogDataDescriptions(const UPCGDataBinding* InBinding
 
 			if (const FName* VirtualLabel = GetVirtualPinLabelFromBindingIndex(GetBindingIndex(InKernelPin)))
 			{
-				TArray<FPCGTaggedData> PinInputs = InBinding->InputDataCollection.GetInputsByPin(*VirtualLabel);
+				TArray<FPCGTaggedData> PinInputs = InBinding->GetInputDataCollection().GetInputsByPin(*VirtualLabel);
 
 				if (ensure(PinInputs.IsValidIndex(DataIndex)))
 				{
@@ -368,7 +368,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGComputeGraph::ComputeExternalPinDes
 
 	TSharedPtr<FPCGDataCollectionDesc> OutDataDesc = FPCGDataCollectionDesc::MakeShared();
 
-	const TArray<FPCGTaggedData> TaggedDatas = InBinding->InputDataCollection.GetInputsByPin(InVirtualLabel);
+	const TArray<FPCGTaggedData> TaggedDatas = InBinding->GetInputDataCollection().GetInputsByPin(InVirtualLabel);
 
 	for (const FPCGTaggedData& TaggedData : TaggedDatas)
 	{

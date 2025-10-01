@@ -92,7 +92,7 @@ bool UPCGDataLabelResolverDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 	check(InBinding);
 	check(Kernel);
 
-	const UPCGComputeGraph* ComputeGraph = InBinding->Graph.Get();
+	const UPCGComputeGraph* ComputeGraph = InBinding->GetComputeGraph();
 	check(ComputeGraph);
 
 	const TArray<FString>& StringTable = InBinding->GetStringTable();
@@ -131,7 +131,7 @@ bool UPCGDataLabelResolverDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 
 			if (DataIdToDataIndexMap[LabelIndex] == INDEX_NONE)
 			{
-				if (TSharedPtr<FPCGContextHandle> Context = InBinding->ContextHandle.Pin())
+				if (TSharedPtr<FPCGContextHandle> Context = InBinding->GetContextHandle().Pin())
 				{
 					PCG_KERNEL_VALIDATION_ERR(Context->GetContext(), Kernel->GetSettings(), FText::Format(
 						NSLOCTEXT("PCGDataLabelResolver", "LabelDoesNotExist", "Data label '{0}' was not present in the tags on the incoming data."),

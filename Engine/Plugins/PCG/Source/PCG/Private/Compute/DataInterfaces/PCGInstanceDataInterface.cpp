@@ -148,13 +148,13 @@ bool UPCGInstanceDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InB
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGInstanceDataProvider::PrepareForExecute_GameThread);
 	UPCGDataBinding* Binding = CastChecked<UPCGDataBinding>(InBinding);
 
-	if (!Binding->CompletedMeshSpawners.Contains(GetProducerKernel()))
+	if (!Binding->IsMeshSpawnerKernelComplete(GetProducerKernel()))
 	{
 		// The static mesh data interface(s) set this up, so wait until it is ready.
 		return false;
 	}
 
-	FPCGSpawnerPrimitives* FoundPrimitives = Binding->MeshSpawnersToPrimitives.Find(GetProducerKernel());
+	FPCGSpawnerPrimitives* FoundPrimitives = Binding->FindMeshSpawnerPrimitives(GetProducerKernel());
 	if (!FoundPrimitives)
 	{
 		return true;
@@ -190,7 +190,7 @@ bool UPCGInstanceDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* InB
 
 	NumCustomFloatsPerInstance = FoundPrimitives->NumCustomFloats;
 
-	ContextHandle = InBinding->ContextHandle;
+	ContextHandle = InBinding->GetContextHandle();
 
 	return true;
 }

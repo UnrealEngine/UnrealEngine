@@ -604,7 +604,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		// Currently we don't output anything if processing any readback data processing failed.
 		if (ensure(Context->bExecutionSuccess) && ensure(Context->DataBinding))
 		{
-			Context->OutputData = Context->DataBinding->OutputDataCollection;
+			Context->OutputData = Context->DataBinding->GetOutputDataCollection();
 		}
 
 #if WITH_EDITOR
@@ -669,7 +669,7 @@ void FPCGComputeGraphElement::PostExecuteInternal(FPCGContext* InContext) const
 #if WITH_EDITOR
 	if (Context->bExecutionSuccess)
 	{
-		for (TSoftObjectPtr<const UPCGNode> NodePtr : Context->DataBinding->Graph->KernelToNode)
+		for (TSoftObjectPtr<const UPCGNode> NodePtr : Context->DataBinding->GetComputeGraph()->KernelToNode)
 		{
 			const UPCGNode* Node = NodePtr.Get();
 			IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
@@ -753,12 +753,12 @@ void FPCGComputeGraphElement::CollectDebugDataPrepareActions(FPCGComputeGraphCon
 		}
 	};
 
-	for (FPCGDataToDebug& DataToDebug : InContext->DataBinding->DataToDebug)
+	for (FPCGDataToDebug& DataToDebug : InContext->DataBinding->GetDataToDebugMutable())
 	{
 		CollectDebugDataPrepareAction(DataToDebug, /*bIsInspecting=*/false);
 	}
 
-	for (FPCGDataToDebug& DataToDebug : InContext->DataBinding->DataToInspect)
+	for (FPCGDataToDebug& DataToDebug : InContext->DataBinding->GetDataToInspectMutable())
 	{
 		CollectDebugDataPrepareAction(DataToDebug, /*bIsInspecting=*/true);
 	}
@@ -773,9 +773,11 @@ void FPCGComputeGraphElement::ExecuteDebugDraw(FPCGComputeGraphContext* InContex
 
 	const FPCGDataVisualizationRegistry& DataVisRegistry = FPCGModule::GetConstPCGDataVisualizationRegistry();
 
-	for (int Index = InContext->DataBinding->DataToDebug.Num() - 1; Index >= 0; --Index)
+	TArray<FPCGDataToDebug>& AllDataToDebug = InContext->DataBinding->GetDataToDebugMutable();
+
+	for (int Index = AllDataToDebug.Num() - 1; Index >= 0; --Index)
 	{
-		FPCGDataToDebug& DataToDebug = InContext->DataBinding->DataToDebug[Index];
+		FPCGDataToDebug& DataToDebug = AllDataToDebug[Index];
 		const UPCGData* DataToDisplay = nullptr;
 
 		if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(DataToDebug.Data.Get()))
@@ -790,7 +792,7 @@ void FPCGComputeGraphElement::ExecuteDebugDraw(FPCGComputeGraphContext* InContex
 			DataToDisplay = DataToDebug.DataPendingInit;
 		}
 
-		InContext->DataBinding->DataToDebug.RemoveAtSwap(Index);
+		AllDataToDebug.RemoveAtSwap(Index);
 
 		const UPCGSettings* ProducerSettings = DataToDebug.ProducerSettings.Get();
 
@@ -814,7 +816,7 @@ void FPCGComputeGraphElement::StoreDataForInspection(FPCGComputeGraphContext* In
 	// Collect all data into a collection and store it.
 	TMap<const UPCGSettings*, FPCGDataCollection> SettingsToDataCollection;
 
-	for (FPCGDataToDebug& DataToInspect : InContext->DataBinding->DataToInspect)
+	for (FPCGDataToDebug& DataToInspect : InContext->DataBinding->GetDataToInspectMutable())
 	{
 		if (const UPCGSettings* ProducerSettings = DataToInspect.ProducerSettings.Get())
 		{
@@ -852,7 +854,7 @@ void FPCGComputeGraphElement::StoreDataForInspection(FPCGComputeGraphContext* In
 		InContext->ExecutionSource->GetExecutionState().GetInspection().StoreInspectionData(InContext->GetStack(), Node, /*InTimer=*/nullptr, /*InInputData=*/{}, SettingsAndData.Get<1>(), /*bUsedCache*/false);
 	}
 
-	InContext->DataBinding->DataToInspect.Empty();
+	InContext->DataBinding->GetDataToInspectMutable().Empty();
 }
 
 void FPCGComputeGraphElement::LogCompilationMessages(FPCGComputeGraphContext* InContext) const

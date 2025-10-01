@@ -320,14 +320,14 @@ namespace PCGComputeHelpers
 			return;
 		}
 
-		TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->ContextHandle.Pin();
+		TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->GetContextHandle().Pin();
 		if (FPCGContext* Context = ContextHandle ? ContextHandle->GetContext() : nullptr)
 		{
 			const UPCGNode* IndicatorNode = nullptr;
 
 			if (InKernel)
 			{
-				IndicatorNode = InBinding->Graph ? InBinding->Graph->GetKernelNode(InKernel) : nullptr;
+				IndicatorNode = InBinding->GetComputeGraph() ? InBinding->GetComputeGraph()->GetKernelNode(InKernel) : nullptr;
 			}
 			else if (InSettings)
 			{

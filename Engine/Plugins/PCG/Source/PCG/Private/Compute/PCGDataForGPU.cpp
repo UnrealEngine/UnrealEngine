@@ -12,7 +12,6 @@
 #include "PCGPointPropertiesTraits.h"
 #include "PCGSettings.h"
 #include "Compute/PCGComputeCommon.h"
-#include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
@@ -581,7 +580,6 @@ namespace PCGDataForGPUHelpers
 		TArray<FUint32Vector4>& OutAttributeIdOffsetStrides)
 	{
 		check(InBinding);
-		check(InBinding->Graph);
 		check(InDataCollectionDescription);
 
 		uint32 OffsetFloats = 0;

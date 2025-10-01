@@ -11,11 +11,8 @@
 
 class IPCGRuntimePrimitiveFactory;
 class UComputeKernel;
-class UPCGComponent;
 class UPCGComputeGraph;
 class UPCGComputeKernel;
-class UPCGProxyForGPUData;
-struct FPCGComputeGraphContext;
 struct FPCGContextHandle;
 struct FPCGKernelPin;
 
@@ -103,8 +100,8 @@ public:
 	PCG_API TSharedPtr<const FPCGDataCollectionDesc> GetCachedKernelPinDataDesc(const UPCGComputeKernel* InKernel, FName InPinLabel, bool bIsInput) const;
 	TSharedPtr<const FPCGDataCollectionDesc> GetCachedKernelPinDataDesc(int32 InGraphBindingIndex) const;
 
-	void ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias);
-	void ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias, const TSet<FString>& AdditionalTags);
+	PCG_API void ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias);
+	PCG_API void ReceiveDataFromGPU_GameThread(UPCGData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias, const TSet<FString>& AdditionalTags);
 
 	using FSourceBufferAndAttributeIndex = TPair<TSharedPtr<const FPCGProxyForGPUDataCollection>, /*Source Metadata Attribute Index*/int32>;
 	using FGraphAttributeIndexAndSourceBuffer = TPair</*Graph Metadata Attribute Index*/int32, TRefCountPtr<FRDGPooledBuffer>>;
@@ -123,18 +120,18 @@ public:
 	/** Map from string key value in source buffer to the key value usable in this graph. */
 	const TMap<FSourceBufferAndStringKey, /*Source Buffer String Key*/int32>& GetGraphToSourceBufferStringKey() const { return GraphToSourceBufferStringKey; }
 
-	IPCGGraphExecutionSource* GetExecutionSource() const;
+	PCG_API IPCGGraphExecutionSource* GetExecutionSource() const;
 
 	/** Helper to get index in input data collection of the first data item for the given kernel and input pin label. */
-	int32 GetFirstInputDataIndex(const UPCGComputeKernel* InKernel, FName InPinLabel) const;
+	PCG_API int32 GetFirstInputDataIndex(const UPCGComputeKernel* InKernel, FName InPinLabel) const;
 
 	/** Returns indices of data in the input data collection arriving on the given kernel pin. */
-	TArray<int32> GetPinInputDataIndices(const UPCGComputeKernel* InKernel, FName InPinLabel) const;
+	PCG_API TArray<int32> GetPinInputDataIndices(const UPCGComputeKernel* InKernel, FName InPinLabel) const;
 
 	/** If there is a GPU proxy at the given index of the input data collection, triggers a readback and replaces the data item with CPU data if readback succeeds.
 	* Returns false while readback is in progress.
 	*/
-	bool ReadbackInputDataToCPU(int32 InInputDataIndex);
+	PCG_API bool ReadbackInputDataToCPU(int32 InInputDataIndex);
 
 	void DebugLogDataDescriptions() const;
 
@@ -144,8 +141,28 @@ public:
 	bool InitializeKernelParams(FPCGContext* InContext);
 
 	/** Look up the cached parameter struct for a kernel. */
-	const FPCGKernelParams* GetCachedKernelParams(const UPCGComputeKernel* InKernel) const;
+	PCG_API const FPCGKernelParams* GetCachedKernelParams(const UPCGComputeKernel* InKernel) const;
 	const FPCGKernelParams* GetCachedKernelParams(int32 InKernelIndex) const;
+
+	TWeakPtr<FPCGContextHandle> GetContextHandle() const { return ContextHandle; }
+
+	TArray<FPCGDataToDebug>& GetDataToDebugMutable();
+	TArray<FPCGDataToDebug>& GetDataToInspectMutable();
+
+	void AddCompletedMeshSpawnerKernel(TObjectPtr<const UComputeKernel> InCompletedMeshSpawnerKernel);
+	bool IsMeshSpawnerKernelComplete(TObjectPtr<const UComputeKernel> InMeshSpawnerKernel) const;
+
+	void AddMeshSpawnerPrimitives(TObjectPtr<const UComputeKernel> InMeshSpawnerKernel, const FPCGSpawnerPrimitives& Primitives);
+	void AddMeshSpawnerPrimitives(TObjectPtr<const UComputeKernel> InMeshSpawnerKernel, FPCGSpawnerPrimitives&& Primitives);
+	FPCGSpawnerPrimitives& FindOrAddMeshSpawnerPrimitives(TObjectPtr<const UComputeKernel> InMeshSpawnerKernel);
+	FPCGSpawnerPrimitives* FindMeshSpawnerPrimitives(TObjectPtr<const UComputeKernel> InMeshSpawnerKernel);
+
+	const UPCGComputeGraph* GetComputeGraph() const;
+
+	PCG_API const FPCGDataCollection& GetInputDataCollection() const;
+	FPCGDataCollection& GetInputDataCollectionMutable();
+
+	const FPCGDataCollection& GetOutputDataCollection() const;
 
 private:
 	/** Loop over all metadata attributes in all input data ensure all attributes are registered in attribute table. */
@@ -153,12 +170,7 @@ private:
 	void AddInputDataStringsToTable();
 	void AddInputDataTagsToTable();
 
-public:
-	/** Compute graph element output data. Data items are labelled with unique virtual output pin labels so that the can be routed correctly by the graph
-	 * executor to downstream nodes. */
-	UPROPERTY()
-	FPCGDataCollection OutputDataCollection;
-
+private:
 	UPROPERTY()
 	TObjectPtr<const UPCGComputeGraph> Graph = nullptr;
 
@@ -166,10 +178,15 @@ public:
 	UPROPERTY()
 	FPCGDataCollection InputDataCollection;
 
+	/** Compute graph element output data. Data items are labeled with unique virtual output pin labels so that the can be routed correctly by the graph
+	 * executor to downstream nodes. */
+	UPROPERTY()
+	FPCGDataCollection OutputDataCollection;
+
 	UPROPERTY()
 	TMap<TObjectPtr<const UComputeKernel>, FPCGSpawnerPrimitives> MeshSpawnersToPrimitives;
 
-	UPROPERTY()	
+	UPROPERTY()
 	TArray<TObjectPtr<const UComputeKernel>> CompletedMeshSpawners;
 
 	UPROPERTY()
@@ -180,9 +197,9 @@ public:
 
 	TWeakPtr<FPCGContextHandle> ContextHandle;
 
-protected:
 	/** All attributes present in graph at execution time. Coherent across all graph branches. Seeded using statically known created attributes at compile time, then
-	 * augmented with incoming attributes from input data collection at runtime. */
+	 * augmented with incoming attributes from input data collection at runtime.
+	 */
 	UPROPERTY()
 	FPCGKernelAttributeTable AttributeTable;
 

@@ -318,8 +318,8 @@ void UPCGLandscapeDataProvider::Initialize(const UComputeDataInterface* InDataIn
 	};
 
 	// Take any input pin label alias to obtain the data from the input data collection.
-	check(!GetDownstreamInputPinLabelAliases().IsEmpty());
-	const TArray<FPCGTaggedData> TaggedDatas = Binding->InputDataCollection.GetInputsByPin(GetDownstreamInputPinLabelAliases()[0]);
+	check(!DataInterface->GetDownstreamInputPinLabelAliases().IsEmpty());
+	const TArray<FPCGTaggedData> TaggedDatas = Binding->GetInputDataCollection().GetInputsByPin(DataInterface->GetDownstreamInputPinLabelAliases()[0]);
 
 	if (!TaggedDatas.IsEmpty())
 	{

@@ -14,9 +14,9 @@ struct FPCGContext;
 struct FPCGKernelParams
 {
 public:
-	bool GetValueBool(FName InParamName) const;
-	int GetValueInt(FName InParamName) const;
-	FName GetValueName(FName InParamName) const;
+	PCG_API bool GetValueBool(FName InParamName) const;
+	PCG_API int GetValueInt(FName InParamName) const;
+	PCG_API FName GetValueName(FName InParamName) const;
 
 	template<typename EnumValueType>
 	EnumValueType GetValueEnum(FName InParamName) const

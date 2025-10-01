@@ -149,7 +149,7 @@ void UPCGComputeDataProvider::NotifyProducerUploadedData(UPCGDataBinding* InBind
 			}
 		}
 
-		TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->ContextHandle.Pin();
+		TSharedPtr<FPCGContextHandle> ContextHandle = InBinding->GetContextHandle().Pin();
 		FPCGContext* Context = ContextHandle ? ContextHandle->GetContext() : nullptr;
 		if (ProducerNode && Context && Context->GetStack() && Context->ExecutionSource.IsValid())
 		{
