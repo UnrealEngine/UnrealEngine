@@ -24,37 +24,6 @@ FName UAnimDetailsProxyEnum::GetDetailRowID() const
 	return UAnimDetailsProxyBase::GetDetailRowID();
 }
 
-void UAnimDetailsProxyEnum::UpdatePropertyDisplayNames(IDetailLayoutBuilder& DetailBuilder)
-{
-	// Use the short name as the property display name when displaying control rig elements
-	constexpr EElementNameDisplayMode NameDisplayMode = EElementNameDisplayMode::ForceShort;
-
-	TSharedPtr<IPropertyHandle> ValuePropertyHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyEnum, Enum), GetClass());
-	if (ValuePropertyHandle.IsValid())
-	{
-		ValuePropertyHandle->SetPropertyDisplayName(GetDisplayNameText(NameDisplayMode));
-	}
-
-	if (SequencerItem.IsValid())
-	{
-		const FString PropertyPath = FString::Printf(TEXT("%s.%s"), GET_MEMBER_NAME_STRING_CHECKED(UAnimDetailsProxyEnum, Enum), GET_MEMBER_NAME_STRING_CHECKED(FAnimDetailsEnum, EnumIndex));
-		ValuePropertyHandle = DetailBuilder.GetProperty(FName(*PropertyPath), GetClass());
-		if (ValuePropertyHandle.IsValid())
-		{
-			ValuePropertyHandle->SetPropertyDisplayName(FText::FromName(SequencerItem.GetBinding()->GetPropertyName()));
-		}
-	}
-	else if (bIsIndividual)
-	{
-		const FString PropertyPath = FString::Printf(TEXT("%s.%s"), GET_MEMBER_NAME_STRING_CHECKED(UAnimDetailsProxyEnum, Enum), GET_MEMBER_NAME_STRING_CHECKED(FAnimDetailsEnum, EnumIndex));
-		ValuePropertyHandle = DetailBuilder.GetProperty(FName(*PropertyPath), GetClass());
-		if (ValuePropertyHandle.IsValid())
-		{
-			ValuePropertyHandle->SetPropertyDisplayName(GetDisplayNameText(NameDisplayMode));
-		}
-	}
-}
-
 TArray<FName> UAnimDetailsProxyEnum::GetPropertyNames() const
 {
 	return

@@ -17,7 +17,7 @@ struct FAnimDetailsFloat
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Interp, Category = "Float", meta = (SliderExponent = "1.0"))
+	UPROPERTY(EditAnywhere, Interp, Category = "Float")
 	double Float = 0.0;
 };
 
@@ -31,7 +31,6 @@ class UAnimDetailsProxyFloat
 public:
 	//~ Begin UAnimDetailsProxyBase interface
 	virtual FName GetCategoryName() const override;
-	virtual void UpdatePropertyDisplayNames(IDetailLayoutBuilder& DetailBuilder);
 	virtual TArray<FName> GetPropertyNames() const override;
 	virtual TSet<ERigControlType> GetSupportedControlTypes() const override;
 	virtual bool PropertyIsOnProxy(const FProperty* Property, const FProperty* MemberProperty) override;

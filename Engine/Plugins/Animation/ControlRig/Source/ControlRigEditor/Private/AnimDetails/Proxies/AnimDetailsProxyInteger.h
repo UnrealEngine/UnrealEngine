@@ -26,7 +26,6 @@ class UAnimDetailsProxyInteger
 public:
 	//~ Begin UAnimDetailsProxyBase interface
 	virtual FName GetCategoryName() const override;
-	virtual void UpdatePropertyDisplayNames(IDetailLayoutBuilder& DetailBuilder);
 	virtual TArray<FName> GetPropertyNames() const override;
 	virtual TSet<ERigControlType> GetSupportedControlTypes() const override;
 	virtual bool PropertyIsOnProxy(const FProperty* Property, const FProperty* MemberProperty) override;

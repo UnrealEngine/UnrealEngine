@@ -4,6 +4,7 @@
 
 #include "Algo/AnyOf.h"
 #include "AnimDetails/AnimDetailsProxyManager.h"
+#include "AnimDetails/Customizations/AnimDetailsSetInstancedPropertyMetadata.h"
 #include "AnimDetails/Proxies/AnimDetailsProxyLocation.h"
 #include "AnimDetails/Proxies/AnimDetailsProxyRotation.h"
 #include "AnimDetails/Proxies/AnimDetailsProxyScale.h"
@@ -123,6 +124,8 @@ namespace UE::ControlRigEditor
 			{
 				continue;
 			}
+
+			AnimDetailsMetaDataUtil::SetInstancedPropertyMetaData(*FirstProxy, ChildHandle);
 
 			const FText PropertyDisplayText = [FirstProxy, &ChildHandle, this]()
 				{
