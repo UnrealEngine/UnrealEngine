@@ -801,6 +801,16 @@ public:
 		return URLFragmentComponents;
 	}
 
+	void SetReplayEventParams(const Playlist::FReplayEventParams& InEventReplayParams)
+	{
+		ReplayEventParams = InEventReplayParams;
+	}
+
+	const Playlist::FReplayEventParams& GetReplayEventParams()
+	{
+		return ReplayEventParams;
+	}
+
 	void InjectEpicTimingSources();
 	void TransformIntoEpicEvent();
 	void PrepareEpicEventForLooping(int32 InNumLoopsToAdd);
@@ -876,6 +886,7 @@ private:
 
 	// The MPD URL fragment components
 	TArray<FURL_RFC3986::FQueryParam> URLFragmentComponents;
+	Playlist::FReplayEventParams ReplayEventParams;
 
 	// Type of the presentation.
 	EPresentationType PresentationType;

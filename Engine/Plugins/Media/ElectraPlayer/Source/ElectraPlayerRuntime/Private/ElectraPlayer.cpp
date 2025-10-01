@@ -1191,6 +1191,13 @@ void FElectraPlayer::TriggerFirstSeekIfNecessary()
 		auto Player = CurrentPlayer;
 		if (Player.IsValid())
 		{
+			// If the media is flagged as a replay event then the start time is also implicitly provided and we must not set one.
+			IAdaptiveStreamingPlayer::FEventReplayState evtrs;
+			Player->AdaptivePlayer->GetReplayEventState(evtrs);
+			if (evtrs.bIsReplayEvent)
+			{
+				playParam.Time.SetToInvalid();
+			}
 			Player->AdaptivePlayer->SeekTo(playParam);
 		}
 	}

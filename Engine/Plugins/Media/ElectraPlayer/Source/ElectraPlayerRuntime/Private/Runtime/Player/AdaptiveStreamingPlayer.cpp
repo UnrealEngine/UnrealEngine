@@ -562,10 +562,6 @@ void FAdaptiveStreamingPlayer::LoadManifest(const FString& InManifestURL)
 	WorkerThread.SendLoadManifestMessage(InManifestURL, FString());
 }
 
-void FAdaptiveStreamingPlayer::LoadBlob(TSharedPtr<FHTTPResourceRequest, ESPMode::ThreadSafe> InBlobLoadRequest)
-{
-	WorkerThread.SendLoadBlobMessage(InBlobLoadRequest);
-}
 
 
 //-----------------------------------------------------------------------------
@@ -765,6 +761,12 @@ void FAdaptiveStreamingPlayer::GetLoopState(FLoopState& OutLoopState) const
 		OutLoopState.Count = 0;
 	}
 }
+
+void FAdaptiveStreamingPlayer::GetReplayEventState(FEventReplayState& OutReplayEventState) const
+{
+	OutReplayEventState.bIsReplayEvent = Manifest.IsValid() ? Manifest->GetReplayType() != IManifest::EReplayEventType::NoReplay : EventReplayParams.HaveReplayParams();
+}
+
 
 //-----------------------------------------------------------------------------
 /**
@@ -1498,15 +1500,6 @@ bool FAdaptiveStreamingPlayer::InternalHandleThreadMessages()
 			{
 				FWorkerThreadMessages::FMessage::FLoadManifest& ev = msg.Data.Get<FWorkerThreadMessages::FMessage::FLoadManifest>();
 				InternalLoadManifest(ev.URL, ev.MimeType);
-				break;
-			}
-			case FWorkerThreadMessages::FMessage::EType::LoadBlob:
-			{
-				FWorkerThreadMessages::FMessage::FLoadBlob& ev = msg.Data.Get<FWorkerThreadMessages::FMessage::FLoadBlob>();
-				if (ev.BlobLoadRequest.IsValid())
-				{
-					ev.BlobLoadRequest->StartGet(this);
-				}
 				break;
 			}
 			case FWorkerThreadMessages::FMessage::EType::Pause:

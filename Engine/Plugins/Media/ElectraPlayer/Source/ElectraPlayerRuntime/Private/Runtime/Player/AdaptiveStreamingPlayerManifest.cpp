@@ -262,7 +262,14 @@ void FAdaptiveStreamingPlayer::InternalLoadManifest(const FString& InURL, const 
 
 			if (ManifestReader.IsValid())
 			{
-				ManifestReader->LoadAndParse(URL);
+				if (EventReplayParams.ParseFromURL(URL))
+				{
+					FLoopState ls;
+					PlaybackState.GetLoopState(ls);
+					URL = EventReplayParams.GetCleanedURL();
+					EventReplayParams.SetLoopingAtStart(ls.bIsEnabled);
+				}
+				ManifestReader->LoadAndParse(URL, EventReplayParams);
 			}
 		}
 		else

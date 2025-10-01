@@ -56,9 +56,10 @@ public:
 	/**
 	 * Loads and parses the playlist.
 	 *
-	 * @param URL     URL of the playlist to load
+	 * @param URL URL of the playlist to load
+	 * @param InReplayEventParams URL fragments pertaining to replay event which have been removed from the source URL
 	 */
-	virtual void LoadAndParse(const FString& URL) override;
+	virtual void LoadAndParse(const FString& InURL, const Playlist::FReplayEventParams& InReplayEventParams) override;
 
 	/**
 	 * Returns the URL from which the playlist was loaded (or supposed to be loaded).
@@ -243,10 +244,10 @@ void FPlaylistReaderMKV::LogMessage(IInfoLog::ELevel Level, const FString& Messa
 	PlayerSessionServices->PostLog(Facility::EFacility::MKVPlaylistReader, Level, Message);
 }
 
-void FPlaylistReaderMKV::LoadAndParse(const FString& URL)
+void FPlaylistReaderMKV::LoadAndParse(const FString& InURL, const Playlist::FReplayEventParams& InReplayEventParams)
 {
 	FURL_RFC3986 UrlParser;
-	UrlParser.Parse(URL);
+	UrlParser.Parse(InURL);
 	PlaylistURL = UrlParser.Get(true, false);
 	URLFragment = UrlParser.GetFragment();
 	StartWorkerThread();

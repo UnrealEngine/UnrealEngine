@@ -58,11 +58,6 @@ namespace Electra
 
 namespace
 {
-	const TCHAR* const Custom_EpicStaticStart = TEXT("EpicStaticStart");
-	const TCHAR* const Custom_EpicDynamicStart = TEXT("EpicDynamicStart");
-	const TCHAR* const Custom_EpicUTCUrl = TEXT("EpicUTCUrl");
-	const TCHAR* const Custom_EpicUTCNow = TEXT("EpicUTCNow");
-
 	const TCHAR* const XLinkActuateOnLoad = TEXT("onLoad");
 	const TCHAR* const XLinkActuateOnRequest = TEXT("onRequest");
 	const TCHAR* const XLinkResolveToZero = TEXT("urn:mpeg:dash:resolve-to-zero:2013");
@@ -1152,16 +1147,17 @@ void FManifestDASHInternal::InjectEpicTimingSources()
 {
 	const TArray<TSharedPtrTS<FDashMPD_DescriptorType>>& UTCTimings = MPDRoot->GetUTCTimings();
 
-	for(int32 i=0,iMax=URLFragmentComponents.Num(); i<iMax; ++i)
+	const TArray<FURL_RFC3986::FQueryParam>& frgs(ReplayEventParams.GetUrlFragmentParams());
+	for(int32 i=0,iMax=frgs.Num(); i<iMax; ++i)
 	{
-		if (URLFragmentComponents[i].Name.Equals(Custom_EpicUTCUrl))
+		if (frgs[i].Name.Equals(CustomOptions::Custom_EpicUTCUrl))
 		{
-			MPDRoot->AddUTCTimingElement(FString(), DASH::Schemes::TimingSources::Scheme_urn_mpeg_dash_utc_httpxsdate2014, FString(), URLFragmentComponents[i].Value);
+			MPDRoot->AddUTCTimingElement(FString(), DASH::Schemes::TimingSources::Scheme_urn_mpeg_dash_utc_httpxsdate2014, FString(), frgs[i].Value);
 			bDidInjectUTCTimingElements = true;
 		}
-		else if (URLFragmentComponents[i].Name.Equals(Custom_EpicUTCNow))
+		else if (frgs[i].Name.Equals(CustomOptions::Custom_EpicUTCNow))
 		{
-			MPDRoot->AddUTCTimingElement(FString(), DASH::Schemes::TimingSources::Scheme_urn_mpeg_dash_utc_direct2014, FString(), URLFragmentComponents[i].Value);
+			MPDRoot->AddUTCTimingElement(FString(), DASH::Schemes::TimingSources::Scheme_urn_mpeg_dash_utc_direct2014, FString(), frgs[i].Value);
 			bDidInjectUTCTimingElements = true;
 		}
 	}
@@ -1175,16 +1171,25 @@ void FManifestDASHInternal::TransformIntoEpicEvent()
 		FString Arg;
 		bool bStaticStart = false;
 		bool bDynamicStart = false;
-		for(int32 i=0,iMax=URLFragmentComponents.Num(); i<iMax; ++i)
+
+		const TArray<FURL_RFC3986::FQueryParam>& frgs(ReplayEventParams.GetUrlFragmentParams());
+		for(int32 i=0,iMax=frgs.Num(); i<iMax; ++i)
 		{
-			bStaticStart = URLFragmentComponents[i].Name.Equals(Custom_EpicStaticStart);
-			bDynamicStart = URLFragmentComponents[i].Name.Equals(Custom_EpicDynamicStart);
+			bStaticStart = frgs[i].Name.Equals(CustomOptions::Custom_EpicStaticStart);
+			bDynamicStart = frgs[i].Name.Equals(CustomOptions::Custom_EpicDynamicStart);
 			if (bStaticStart || bDynamicStart)
 			{
-				Arg = URLFragmentComponents[i].Value;
+				Arg = frgs[i].Value;
 				break;
 			}
 		}
+
+		// Any indication that this is a replay event?
+		if (!bStaticStart && !bDynamicStart)
+		{
+			return;
+		}
+
 		TArray<FString> Params;
 		if (!Arg.IsEmpty())
 		{
@@ -1251,7 +1256,6 @@ void FManifestDASHInternal::TransformIntoEpicEvent()
 
 void FManifestDASHInternal::PrepareEpicEventForLooping(int32 InNumLoopsToAdd)
 {
-	check(OriginalPresentationDuration.IsValid());
 	if (OriginalPresentationDuration.IsValid())
 	{
 		FTimeValue ast = GetAnchorTime();

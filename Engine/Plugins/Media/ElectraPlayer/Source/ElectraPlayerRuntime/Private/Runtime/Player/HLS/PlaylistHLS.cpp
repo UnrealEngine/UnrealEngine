@@ -13,6 +13,7 @@
 #include "Crypto/StreamCryptoAES128.h"
 #include "Misc/Optional.h"
 #include "Misc/SecureHash.h"
+#include "ElectraPlayerPrivate.h"
 
 namespace Electra
 {
@@ -1051,13 +1052,21 @@ FTimeRange FActiveHLSPlaylist::FTimelineMediaAsset::GetSeekableTimeRange() const
 {
 	FTimeRange tr = GetTimeRange();
 	tr.End -= GetDesiredLiveLatency();
-	check(tr.End >= tr.Start);
+	if (tr.End < tr.Start)
+	{
+		tr.End = tr.Start;
+	}
 	return tr;
 }
 
 
 FTimeValue FActiveHLSPlaylist::FTimelineMediaAsset::GetDesiredLiveLatency() const
 {
+	if (ReplayEvent.bIsReplay)
+	{
+		return ReplayEvent.SuggestedPresentationDelay.IsValid() ? ReplayEvent.SuggestedPresentationDelay : TargetDuration * 3;
+	}
+
 	// Called for a static playlist? If so, there is no desired latency.
 	if (PlaylistType == FPlaylistParserHLS::EPlaylistType::VOD || bHasEndList)
 	{
@@ -1100,7 +1109,7 @@ FTimeValue FActiveHLSPlaylist::FTimelineMediaAsset::GetDesiredLiveLatency() cons
 FTimeValue FActiveHLSPlaylist::FTimelineMediaAsset::CalculateCurrentLiveLatency(const FTimeValue& InCurrentPlaybackPosition, const FTimeValue& InEncoderLatency)
 {
 	FTimeValue LiveLatency;
-	if (PlaylistType != FPlaylistParserHLS::EPlaylistType::VOD && !bHasEndList)
+	if ((ReplayEvent.bIsReplay && !ReplayEvent.bIsStaticEvent) || (PlaylistType != FPlaylistParserHLS::EPlaylistType::VOD && !bHasEndList))
 	{
 		FTimeValue Now = PlayerSessionServices->GetSynchronizedUTCTime()->GetTime();
 		// With PDT we have the timeline locked to current wallclock 'Now', so the latency is
@@ -1173,7 +1182,7 @@ FTimeValue FActiveHLSPlaylist::FTimelineMediaAsset::CalculateStartTime(const TSh
 {
 	FTimeValue tv;
 	const FStartTimeHLS& StartTime(InPlaylist->StartTime);
-	if (StartTime.Offset.IsValid())
+	if (!ReplayEvent.bIsReplay && StartTime.Offset.IsValid())
 	{
 		FTimeRange tr = GetTimeRange();
 
@@ -1294,8 +1303,10 @@ void FActiveHLSPlaylist::FTimelineMediaAsset::UpdateWithMediaPlaylist(TSharedPtr
 			bHasProgramDateTime = mp->bHasProgramDateTime;
 			check(!bHasProgramDateTime || (bHasProgramDateTime && FirstProgramDateTime.IsValid()));
 			MultiVariantURLFragmentComponents = InMediaPlaylist->MultiVariantURLFragmentComponents;
+			ReplayEventParams = InMediaPlaylist->ReplayEventParams;
 			// Establish the time offset between the current time and the playlist (zero for VOD)
 			BaseTimeOffset = CalculatePlaylistTimeOffset(mp);
+			TransformIntoReplayEvent();
 			FTimeValue StartAt = CalculateStartTime(mp);
 			// Get the start range from the URL fragment parameters. This overrules any EXT-X-START value.
 			DefaultStartAndEndTime = GetPlaybackRangeFromURL(IManifest::EPlaybackRangeType::TemporaryPlaystartRange);
@@ -1355,33 +1366,57 @@ FTimeRange FActiveHLSPlaylist::FTimelineMediaAsset::GetPlaybackRangeFromURL(EPla
 		return FromTo;
 	}
 
-	const TCHAR* const TimeDelimiter = TEXT(",");
-	TArray<FString> TimeRange;
-	FTimeValue Offset;
-	Time.ParseIntoArray(TimeRange, TimeDelimiter, false);
-	if (TimeRange.Num() && !TimeRange[0].IsEmpty())
+	if (InRangeType == IManifest::EPlaybackRangeType::TemporaryPlaystartRange && Time.Equals(TEXT("posix:now")))
 	{
-		if (RFC2326::ParseNPTTime(Offset, TimeRange[0]))
+		FTimeValue Now = PlayerSessionServices->GetSynchronizedUTCTime()->GetTime();
+		// A static event will not use an updated wallclock NOW, so if 'now' is used we do an init
+		// with the current time.
+		if (ReplayEvent.bIsReplay)
 		{
-			if (!FromTo.Start.IsValid())
+			if (ReplayEvent.bIsStaticEvent)
 			{
-				FromTo.Start = Offset;
+				FromTo.Start = Now;
 			}
 			else
 			{
-				FromTo.Start += Offset;
+				// 'now' is dynamic. The time will continue to flow between here where we set the value and
+				// the moment playback will begin with buffered data.
+				// We do not lock 'now' with the current time but leave it unset. This results in the start
+				// time to be taken from the seekable range's end value which is updating dynamically.
+				FromTo.Start.SetToInvalid();
 			}
 		}
 	}
-	if (TimeRange.Num() > 1 && !TimeRange[1].IsEmpty())
+	else
 	{
-		if (RFC2326::ParseNPTTime(Offset, TimeRange[1]))
+		const TCHAR* const TimeDelimiter = TEXT(",");
+		TArray<FString> TimeRange;
+		FTimeValue Offset;
+		Time.ParseIntoArray(TimeRange, TimeDelimiter, false);
+		if (TimeRange.Num() && !TimeRange[0].IsEmpty())
 		{
-			FromTo.End = Offset;
+			if (RFC2326::ParseNPTTime(Offset, TimeRange[0]))
+			{
+				if (!FromTo.Start.IsValid())
+				{
+					FromTo.Start = Offset;
+				}
+				else
+				{
+					FromTo.Start += Offset;
+				}
+			}
 		}
+		if (TimeRange.Num() > 1 && !TimeRange[1].IsEmpty())
+		{
+			if (RFC2326::ParseNPTTime(Offset, TimeRange[1]))
+			{
+				FromTo.End = Offset;
+			}
+		}
+		FromTo.Start += BaseTimeOffset;
+		FromTo.End += BaseTimeOffset;
 	}
-	FromTo.Start += BaseTimeOffset;
-	FromTo.End += BaseTimeOffset;
 	return FromTo;
 }
 
@@ -2037,11 +2072,124 @@ void FActiveHLSPlaylist::FTimelineMediaAsset::ResetInternalTimeline()
 	InternalMediaTimeline.ResyncNeeded();
 }
 
+void FActiveHLSPlaylist::FTimelineMediaAsset::TransformIntoReplayEvent()
+{
+	// Can only transform VOD into a replay event.
+	if (!(PlaylistType == FPlaylistParserHLS::EPlaylistType::VOD || bHasEndList))
+	{
+		return;
+	}
+
+	FString Arg;
+	bool bStaticStart = false;
+	bool bDynamicStart = false;
+
+	// Get the replay base start time.
+	const TArray<FURL_RFC3986::FQueryParam>& frgs(ReplayEventParams.GetUrlFragmentParams());
+	for(int32 i=0,iMax=frgs.Num(); i<iMax; ++i)
+	{
+		if (frgs[i].Name.Equals(CustomOptions::Custom_EpicUTCNow))
+		{
+			if (!UnixEpoch::ParseFloatString(ReplayEvent.BaseStartTime, frgs[i].Value))
+			{
+				UE_LOG(LogElectraPlayer, Warning, TEXT("Could not parse the custom UTC now value, disabling replay event."));
+				return;
+			}
+			break;
+		}
+		else if (frgs[i].Name.Equals(CustomOptions::Custom_EpicUTCUrl))
+		{
+			UE_LOG(LogElectraPlayer, Warning, TEXT("Fetching UTC time from a custom URL for a replay event is not supported with HLS."));
+		}
+	}
+	// Which type of replay event?
+	for(int32 i=0,iMax=frgs.Num(); i<iMax; ++i)
+	{
+		bStaticStart = frgs[i].Name.Equals(CustomOptions::Custom_EpicStaticStart);
+		bDynamicStart = frgs[i].Name.Equals(CustomOptions::Custom_EpicDynamicStart);
+		if (bStaticStart || bDynamicStart)
+		{
+			Arg = frgs[i].Value;
+			break;
+		}
+	}
+
+	// Any indication that this is a replay event?
+	if (!bStaticStart && !bDynamicStart)
+	{
+		return;
+	}
+	// Cannot use playlists that contain an #EXT-X-PROGRAM-DATE-TIME tag.
+	if (bHasProgramDateTime)
+	{
+		UE_LOG(LogElectraPlayer, Warning, TEXT("HLS stream uses program-date-time, cannot use as replay event."));
+		return;
+	}
+
+	TArray<FString> Params;
+	if (!Arg.IsEmpty())
+	{
+		const TCHAR* const Delimiter = TEXT(",");
+		Arg.ParseIntoArray(Params, Delimiter, true);
+	}
+	if (Params.Num())
+	{
+		ReplayEvent.bIsReplay = true;
+		ReplayEvent.bIsStaticEvent = bStaticStart;
+		if (ReplayEvent.BaseStartTime.IsValid())
+		{
+			PlayerSessionServices->GetSynchronizedUTCTime()->SetTime(ReplayEvent.BaseStartTime);
+		}
+		// Get the event start time. This is either a Posix time in seconds since the Epoch (1/1/1970) or the special
+		// word 'now' optionally followed by a value to be added or subtracted from now.
+		FString Time = Params[0];
+		if (Time.StartsWith(TEXT("now")))
+		{
+			Time.RightChopInline(3);
+		}
+		if (!Time.IsEmpty())
+		{
+			FTimeValue Offset = FTimeValue().SetFromTimeFraction(FTimeFraction().SetFromFloatString(Time));
+			if (Offset.IsValid())
+			{
+				if (ReplayEvent.BaseStartTime.IsValid())
+				{
+					ReplayEvent.BaseStartTime += Offset;
+				}
+				else
+				{
+					ReplayEvent.BaseStartTime = Offset;
+				}
+			}
+		}
+		ReplayEvent.OriginalBaseTimeOffset = BaseTimeOffset;
+		BaseTimeOffset = ReplayEvent.BaseStartTime;
+		if (Params.Num() > 1)
+		{
+			UnixEpoch::ParseFloatString(ReplayEvent.SuggestedPresentationDelay, Params[1]);
+		}
+	}
+}
+
+void FActiveHLSPlaylist::FTimelineMediaAsset::PrepareReplayEventForLooping(int32 InNumLoopsToAdd)
+{
+	if (ReplayEvent.bIsReplay)
+	{
+		BaseTimeOffset += Duration * InNumLoopsToAdd;
+	}
+}
+
+
 FTimeRange FActiveHLSPlaylist::FTimelineMediaAsset::GetTimeRange() const
 {
 	FTimeRange tr;
+	if (ReplayEvent.bIsReplay)
+	{
+		tr.Start = BaseTimeOffset;
+		tr.End = tr.Start + Duration;
+	}
 	// Was this a static asset from the get-go?
-	if (InitialPlaylistType == FPlaylistParserHLS::EPlaylistType::VOD || bInitialHasEndList)
+	else if (InitialPlaylistType == FPlaylistParserHLS::EPlaylistType::VOD || bInitialHasEndList)
 	{
 		// If the #EXT-X-PROGRAM-DATE-TIME tags are in use we need to abide by them
 		// even for VOD content because the fmp4 segments are bound to have an EPT
@@ -2235,12 +2383,16 @@ void FActiveHLSPlaylist::FTimelineMediaAsset::UpdateRunningMetaData(const FStrin
 
 IManifest::EType FActiveHLSPlaylist::GetPresentationType() const
 {
+	if (TimelineMediaAsset->ReplayEvent.bIsReplay)
+	{
+		return TimelineMediaAsset->ReplayEvent.bIsStaticEvent ? IManifest::EType::OnDemand : IManifest::EType::Live;
+	}
 	return (TimelineMediaAsset->PlaylistType == FPlaylistParserHLS::EPlaylistType::VOD || TimelineMediaAsset->bHasEndList) ? IManifest::EType::OnDemand : IManifest::EType::Live;
 }
 
 IManifest::EReplayEventType FActiveHLSPlaylist::GetReplayType() const
 {
-	return IManifest::EReplayEventType::NoReplay;
+	return TimelineMediaAsset->ReplayEvent.bIsReplay ? IManifest::EReplayEventType::IsReplay : IManifest::EReplayEventType::NoReplay;
 }
 
 TSharedPtrTS<const FLowLatencyDescriptor> FActiveHLSPlaylist::GetLowLatencyDescriptor() const
@@ -2385,6 +2537,10 @@ void FActiveHLSPlaylist::UpdateDynamicRefetchCounter()
 
 void FActiveHLSPlaylist::PrepareForLooping(int32 InNumLoopsToAdd)
 {
+	if (TimelineMediaAsset.IsValid())
+	{
+		TimelineMediaAsset->PrepareReplayEventForLooping(InNumLoopsToAdd);
+	}
 }
 
 void FActiveHLSPlaylist::TriggerClockSync(EClockSyncType InClockSyncType)
