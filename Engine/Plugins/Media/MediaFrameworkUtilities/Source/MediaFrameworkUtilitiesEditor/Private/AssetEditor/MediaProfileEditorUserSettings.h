@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UObject/Object.h"
+#include "MediaFrameworkWorldSettingsAssetUserData.h"
 
 #include "MediaProfileEditorUserSettings.generated.h"
 
@@ -20,4 +21,18 @@ public:
 	/** Whether to show the genlock entry in the viewport toolbar */
 	UPROPERTY(Config)
 	bool bShowGenlockInViewportToolbar = true;
+};
+
+/**
+ * Variant of the media capture settings config for media outputs in the media profile
+ */
+UCLASS(MinimalAPI, config = EditorSettings)
+class UMediaProfileEditorCaptureSettings : public UMediaFrameworkWorldSettingsAssetUserData
+{
+	GENERATED_BODY()
+	
+public:
+	/** Should the capture be restarted if the media output is modified. */
+	UPROPERTY(config)
+	bool bAutoRestartCaptureOnChange = true;
 };

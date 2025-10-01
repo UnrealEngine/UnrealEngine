@@ -6,6 +6,7 @@
 #include "IPropertyUtilities.h"
 #include "IStructureDataProvider.h"
 #include "MediaFrameworkWorldSettingsAssetUserData.h"
+#include "MediaProfileEditorUserSettings.h"
 #include "Algo/Count.h"
 #include "Profile/MediaProfilePlaybackManager.h"
 #include "UI/MediaFrameworkUtilitiesEditorStyle.h"
@@ -126,7 +127,7 @@ public:
 private:
 	void OnCurrentViewportMethodSelected()
 	{
-		UMediaFrameworkWorldSettingsAssetUserData* MediaCaptureSettings = FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings();
+		UMediaProfileEditorCaptureSettings* MediaCaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings();
 		if (!MediaCaptureSettings)
 		{
 			return;
@@ -166,12 +167,13 @@ private:
 			MediaCaptureSettings->CurrentViewportMediaOutput.MediaOutput = MediaOutput;
 		}
 
+		MediaCaptureSettings->SaveConfig();
 		OnMethodChanged.ExecuteIfBound();
 	}
 	
 	void OnViewportMethodSelected()
 	{
-		UMediaFrameworkWorldSettingsAssetUserData* MediaCaptureSettings = FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings();
+		UMediaProfileEditorCaptureSettings* MediaCaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings();
 		if (!MediaCaptureSettings)
 		{
 			return;
@@ -216,12 +218,13 @@ private:
 			MediaCaptureSettings->RenderTargetCaptures.RemoveAll(GetFindOutputInfoPredicate<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(MediaOutput));
 		}
 
+		MediaCaptureSettings->SaveConfig();
 		OnMethodChanged.ExecuteIfBound();
 	}
 
 	void OnRenderTargetMethodSelected()
 	{
-		UMediaFrameworkWorldSettingsAssetUserData* MediaCaptureSettings = FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings();
+		UMediaProfileEditorCaptureSettings* MediaCaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings();
 		if (!MediaCaptureSettings)
 		{
 			return;
@@ -266,12 +269,13 @@ private:
 			MediaCaptureSettings->ViewportCaptures.RemoveAll(GetFindOutputInfoPredicate<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(MediaOutput));
 		}
 
+		MediaCaptureSettings->SaveConfig();
 		OnMethodChanged.ExecuteIfBound();
 	}
 
 	FText GetButtonText() const
 	{
-		UMediaFrameworkWorldSettingsAssetUserData* MediaCaptureSettings = FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings();
+		UMediaProfileEditorCaptureSettings* MediaCaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings();
 		if (!MediaCaptureSettings)
 		{
 			return LOCTEXT("MediaCaptureMethodNotConfigured", "Not Configured");
@@ -351,8 +355,9 @@ protected:
 	
 	void PropertyValueChange(const FPropertyChangedEvent& PropertyChangedEvent)
 	{
-		if (UMediaFrameworkWorldSettingsAssetUserData* MediaCaptureSettings = FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings())
+		if (UMediaProfileEditorCaptureSettings* MediaCaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
 		{
+			MediaCaptureSettings->SaveConfig();
 			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(MediaCaptureSettings, const_cast<FPropertyChangedEvent&>(PropertyChangedEvent));
 		}
 	}
@@ -365,7 +370,7 @@ protected:
 
 	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils) override
 	{
-		TSharedPtr<IPropertyHandle> LockedActorsHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMediaFrameworkCaptureCameraViewportCameraOutputInfo, LockedActors));
+		TSharedPtr<IPropertyHandle> LockedActorsHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMediaFrameworkCaptureCameraViewportCameraOutputInfo, Cameras));
 		LockedActorsHandle->SetOnPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateSP(this, &FMediaFrameworkViewportOutputInfoCustomization::PropertyValueChange));
 		LockedActorsHandle->SetOnChildPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateSP(this, &FMediaFrameworkViewportOutputInfoCustomization::PropertyValueChange));
 		ChildBuilder.AddProperty(LockedActorsHandle.ToSharedRef());
@@ -384,8 +389,9 @@ protected:
 	
 	void PropertyValueChange(const FPropertyChangedEvent& PropertyChangedEvent)
 	{
-		if (UMediaFrameworkWorldSettingsAssetUserData* MediaCaptureSettings = FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings())
+		if (UMediaProfileEditorCaptureSettings* MediaCaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
 		{
+			MediaCaptureSettings->SaveConfig();
 			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(MediaCaptureSettings, const_cast<FPropertyChangedEvent&>(PropertyChangedEvent));
 		}
 	}
@@ -416,8 +422,9 @@ protected:
 
 	void PropertyValueChange(const FPropertyChangedEvent& InPropertyChangedEvent)
 	{
-		if (UMediaFrameworkWorldSettingsAssetUserData* MediaCaptureSettings = FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings())
+		if (UMediaProfileEditorCaptureSettings* MediaCaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
 		{
+			MediaCaptureSettings->SaveConfig();
 			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(MediaCaptureSettings, const_cast<FPropertyChangedEvent&>(InPropertyChangedEvent));
 		}
 	}
@@ -426,10 +433,6 @@ protected:
 FMediaProfileMediaOutputDetailCustomization::~FMediaProfileMediaOutputDetailCustomization()
 {
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
-	if (MediaProfileEditor.IsValid())
-	{
-		MediaProfileEditor.Pin()->GetOnCaptureSettingsObjectChanged().RemoveAll(this);
-	}
 }
 
 void FMediaProfileMediaOutputDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
@@ -441,7 +444,6 @@ void FMediaProfileMediaOutputDetailCustomization::CustomizeDetails(IDetailLayout
 	// adjust the sort order, but we do need the details builder to lump all categories together, hence the empty sort function
 	DetailBuilder.SortCategories([](const TMap<FName, IDetailCategoryBuilder*>& CategoryMap) { });
 	
-	MediaProfileEditor.Pin()->GetOnCaptureSettingsObjectChanged().AddSP(this, &FMediaProfileMediaOutputDetailCustomization::OnCaptureSettingsObjectChanged);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &FMediaProfileMediaOutputDetailCustomization::OnObjectPropertyChanged);
 	
 	TArray<TWeakObjectPtr<UObject>> Objects;
@@ -503,7 +505,7 @@ void FMediaProfileMediaOutputDetailCustomization::CustomizeDetails(IDetailLayout
 	bool bHasCurrentViewportCapture = false;
 	bool bHasViewportCaptures = false;
 	bool bHasRenderTargetCaptures = false;
-	if (UMediaFrameworkWorldSettingsAssetUserData* MediaCaptureSettings = FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings())
+	if (UMediaProfileEditorCaptureSettings* MediaCaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
 	{
 		for (const TWeakObjectPtr<UObject>& WeakObject : Objects)
 		{
@@ -642,7 +644,7 @@ void FMediaProfileMediaOutputDetailCustomization::SetMediaObject(UMediaOutput* I
 
 	PinnedMediaProfile->GetPlaybackManager()->CloseOutputFromIndex(Index);
 	
-	UMediaFrameworkWorldSettingsAssetUserData* CaptureSettings = FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings();
+	UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings();
 	if (!CaptureSettings)
 	{
 		return;
@@ -682,6 +684,7 @@ void FMediaProfileMediaOutputDetailCustomization::SetMediaObject(UMediaOutput* I
 		CaptureSettings->CurrentViewportMediaOutput.MediaOutput = InNewMediaObject;
 	}
 	
+	CaptureSettings->SaveConfig();
 	PinnedMediaProfile->SetMediaOutput(Index, InNewMediaObject);
 }
 
@@ -697,14 +700,6 @@ void FMediaProfileMediaOutputDetailCustomization::RegisterCaptureSection(FProper
 
 		Section->AddCategory(CaptureCategory);
 		bRegistered = true;
-	}
-}
-
-void FMediaProfileMediaOutputDetailCustomization::OnCaptureSettingsObjectChanged()
-{
-	if (CachedDetailBuilder.IsValid())
-	{
-		CachedDetailBuilder.Pin()->ForceRefreshDetails();
 	}
 }
 
@@ -753,9 +748,9 @@ void FMediaProfileMediaOutputDetailCustomization::OnCaptureMethodChanged()
 
 void FMediaProfileMediaOutputDetailCustomization::OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent)
 {
-	if (UMediaFrameworkWorldSettingsAssetUserData* CaptureSettings = Cast<UMediaFrameworkWorldSettingsAssetUserData>(InObject))
+	if (UMediaProfileEditorCaptureSettings* CaptureSettings = Cast<UMediaProfileEditorCaptureSettings>(InObject))
 	{
-		if (CaptureSettings != FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings())
+		if (CaptureSettings != FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
 		{
 			return;
 		}

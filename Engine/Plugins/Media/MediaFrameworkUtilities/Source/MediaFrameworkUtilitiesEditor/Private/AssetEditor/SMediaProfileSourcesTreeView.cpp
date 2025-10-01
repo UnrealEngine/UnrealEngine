@@ -5,6 +5,7 @@
 #include "Editor.h"
 #include "MediaOutput.h"
 #include "MediaProfileEditor.h"
+#include "MediaProfileEditorUserSettings.h"
 #include "MediaSource.h"
 #include "ScopedTransaction.h"
 #include "SlateOptMacros.h"
@@ -947,7 +948,7 @@ void SMediaProfileSourcesTreeView::DeleteSelectedMedia()
 		MediaProfile->RemoveMediaSource(SourcesToRemove[Index]);
 	}
 
-	UMediaFrameworkWorldSettingsAssetUserData* MediaCaptureSettings = FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings();
+	UMediaProfileEditorCaptureSettings* MediaCaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings();
 
 	auto RemoveMediaCaptures = [MediaCaptureSettings](UMediaOutput* MediaOutput)
 	{
@@ -962,6 +963,8 @@ void SMediaProfileSourcesTreeView::DeleteSelectedMedia()
 			{
 				return RenderTargetOutputInfo.MediaOutput == MediaOutput;
 			});
+
+			MediaCaptureSettings->SaveConfig();
 		}
 	};
 	

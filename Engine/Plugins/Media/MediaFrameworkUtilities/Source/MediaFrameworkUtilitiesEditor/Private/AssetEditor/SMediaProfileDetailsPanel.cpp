@@ -10,6 +10,7 @@
 #include "IDetailsView.h"
 #include "MediaSource.h"
 #include "MediaOutput.h"
+#include "MediaProfileEditorUserSettings.h"
 #include "MediaProfileMediaItemDetailCustomization.h"
 #include "SMediaProfileDetailsInfoPanel.h"
 #include "SPositiveActionButton.h"
@@ -265,7 +266,7 @@ void SMediaProfileDetailsPanel::OnCaptureButtonPressed()
 	}
 	else
 	{
-		UMediaFrameworkWorldSettingsAssetUserData* MediaCaptureSettings = FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings();
+		UMediaProfileEditorCaptureSettings* MediaCaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings();
 		if (!IsValid(MediaCaptureSettings))
 		{
 			return;
@@ -277,7 +278,7 @@ void SMediaProfileDetailsPanel::OnCaptureButtonPressed()
 			{
 				if (MediaCaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput)
 				{
-					PinnedMediaProfile->GetPlaybackManager()->OpenActiveViewportOutput(MediaOutput, MediaCaptureSettings->CurrentViewportMediaOutput.CaptureOptions);
+					PinnedMediaProfile->GetPlaybackManager()->OpenActiveViewportOutput(MediaOutput, MediaCaptureSettings->CurrentViewportMediaOutput.CaptureOptions, MediaCaptureSettings->bAutoRestartCaptureOnChange);
 					continue;
 				}
 
@@ -293,7 +294,7 @@ void SMediaProfileDetailsPanel::OnCaptureButtonPressed()
 					TSharedPtr<FViewportClient> ViewportClient = PinnedMediaProfile->GetPlaybackManager()->GetOrCreateManagedViewport(MediaOutput, ViewportCapture->ViewMode);
 					if (ViewportClient.IsValid())
 					{
-						PinnedMediaProfile->GetPlaybackManager()->OpenManagedViewportOutput(MediaOutput, ViewportCapture->CaptureOptions);
+						PinnedMediaProfile->GetPlaybackManager()->OpenManagedViewportOutput(MediaOutput, ViewportCapture->CaptureOptions, MediaCaptureSettings->bAutoRestartCaptureOnChange);
 					}
 					continue;
 				}
@@ -306,7 +307,7 @@ void SMediaProfileDetailsPanel::OnCaptureButtonPressed()
 
 				if (RenderTargetCapture)
 				{
-					PinnedMediaProfile->GetPlaybackManager()->OpenRenderTargetOutput(MediaOutput, RenderTargetCapture->RenderTarget, RenderTargetCapture->CaptureOptions);
+					PinnedMediaProfile->GetPlaybackManager()->OpenRenderTargetOutput(MediaOutput, RenderTargetCapture->RenderTarget, RenderTargetCapture->CaptureOptions, MediaCaptureSettings->bAutoRestartCaptureOnChange);
 				}
 			}
 		}

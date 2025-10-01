@@ -488,7 +488,7 @@ public:
 		
 		SMediaCaptureImageBase::Construct(BaseArgs);
 
-		Refresh(OutputInfo.LockedActors);
+		Refresh(OutputInfo.Cameras);
 	}
 
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override
@@ -505,11 +505,11 @@ public:
 	}
 	
 	/** Updates the display if the capture's locked actors have been changed */
-	void Refresh(const TArray<TLazyObjectPtr<AActor>>& InLockedActors)
+	void Refresh(const TArray<TSoftObjectPtr<AActor>>& InLockedActors)
 	{
 		LockedActors.Empty();
 		LockedActors.Reserve(InLockedActors.Num());
-		for (const TLazyObjectPtr<AActor>& ActorRef : InLockedActors)
+		for (const TSoftObjectPtr<AActor>& ActorRef : InLockedActors)
 		{
 			AActor* Actor = ActorRef.Get();
 			if (Actor)
@@ -768,7 +768,7 @@ void SMediaProfileMediaOutputDisplay::ConfigureMediaImage()
 		return;
 	}
 	
-	if (UMediaFrameworkWorldSettingsAssetUserData* CaptureSettings = FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings())
+	if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
 	{
 		if (CaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput)
 		{
@@ -883,9 +883,9 @@ void SMediaProfileMediaOutputDisplay::OnObjectPropertyChanged(UObject* InObject,
 {
 	SMediaProfileMediaItemDisplayBase::OnObjectPropertyChanged(InObject, InPropertyChangedEvent);
 	
-	if (UMediaFrameworkWorldSettingsAssetUserData* CaptureSettings = Cast<UMediaFrameworkWorldSettingsAssetUserData>(InObject))
+	if (UMediaProfileEditorCaptureSettings* CaptureSettings = Cast<UMediaProfileEditorCaptureSettings>(InObject))
 	{
-		if (CaptureSettings != FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings())
+		if (CaptureSettings != FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
 		{
 			return;
 		}
@@ -908,7 +908,7 @@ void SMediaProfileMediaOutputDisplay::OnObjectPropertyChanged(UObject* InObject,
 			return;
 		}
 
-		if (PropertyName == GET_MEMBER_NAME_CHECKED(FMediaFrameworkCaptureCameraViewportCameraOutputInfo, LockedActors))
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(FMediaFrameworkCaptureCameraViewportCameraOutputInfo, Cameras))
 		{
 			if (ViewportOutputInfoIndex == INDEX_NONE || !CaptureSettings->ViewportCaptures.IsValidIndex(ViewportOutputInfoIndex))
 			{
@@ -921,7 +921,7 @@ void SMediaProfileMediaOutputDisplay::OnObjectPropertyChanged(UObject* InObject,
 				return;
 			}
 
-			ViewportImageWidget->Refresh(CaptureSettings->ViewportCaptures[ViewportOutputInfoIndex].LockedActors);
+			ViewportImageWidget->Refresh(CaptureSettings->ViewportCaptures[ViewportOutputInfoIndex].Cameras);
 			return;
 		}
 

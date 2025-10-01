@@ -7,6 +7,7 @@
 #include "LevelEditor.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "LevelEditorViewport.h"
+#include "MediaProfileEditorUserSettings.h"
 #include "PropertyEditorModule.h"
 #include "SMediaProfileDetailsPanel.h"
 #include "SMediaProfileSourcesTreeView.h"
@@ -68,7 +69,6 @@ void FMediaProfileEditor::Initialize(const EToolkitMode::Type Mode, const TShare
 	GEngine->OnLevelActorDeleted().AddSP(this, &FMediaProfileEditor::OnLevelActorsRemoved);
 	FEditorDelegates::OnAssetsDeleted.AddSP(this, &FMediaProfileEditor::OnAssetsDeleted);
 	FCoreUObjectDelegates::OnPreObjectPropertyChanged.AddSP(this, &FMediaProfileEditor::OnObjectPreEditChange);
-	FCoreUObjectDelegates::OnObjectModified.AddSP(this, &FMediaProfileEditor::OnObjectModified);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &FMediaProfileEditor::OnObjectPropertyChanged);
 	
 	const TSharedRef<FTabManager::FLayout> StandaloneDefaultLayout = FTabManager::NewLayout("Standalone_MediaProfileEditor_Layout")
@@ -127,7 +127,6 @@ FMediaProfileEditor::~FMediaProfileEditor()
 {
 	GEditor->OnLevelViewportClientListChanged().RemoveAll(this);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
-	FCoreUObjectDelegates::OnObjectModified.RemoveAll(this);
 	FCoreUObjectDelegates::OnPreObjectPropertyChanged.RemoveAll(this);
 	FEditorDelegates::OnAssetsDeleted.RemoveAll(this);
 	GEngine->OnLevelActorDeleted().RemoveAll(this);
@@ -239,7 +238,7 @@ bool FMediaProfileEditor::CanMediaOutputCapture(UMediaOutput* InMediaOutput) con
 		return false;
 	}
 	
-	UMediaFrameworkWorldSettingsAssetUserData* CaptureSettings = FindOrAddMediaFrameworkCaptureSettings();
+	UMediaProfileEditorCaptureSettings* CaptureSettings = GetMediaFrameworkCaptureSettings();
 	if (!CaptureSettings)
 	{
 		return false;
@@ -261,7 +260,7 @@ bool FMediaProfileEditor::CanMediaOutputCapture(UMediaOutput* InMediaOutput) con
 			continue;
 		}
 
-		const bool bHasValidCamera = ViewportOutputInfo.LockedActors.ContainsByPredicate([](const TLazyObjectPtr<AActor>& ActorRef)
+		const bool bHasValidCamera = ViewportOutputInfo.Cameras.ContainsByPredicate([](const TSoftObjectPtr<AActor>& ActorRef)
 		{
 			return ActorRef.IsValid();
 		});
@@ -290,34 +289,9 @@ bool FMediaProfileEditor::CanMediaOutputCapture(UMediaOutput* InMediaOutput) con
 	return bHasValidCaptureSettings;
 }
 
-UMediaFrameworkWorldSettingsAssetUserData* FMediaProfileEditor::FindOrAddMediaFrameworkCaptureSettings()
+UMediaProfileEditorCaptureSettings* FMediaProfileEditor::GetMediaFrameworkCaptureSettings()
 {
-	UMediaFrameworkWorldSettingsAssetUserData* Result = nullptr;
-
-	if (GetDefault<UMediaFrameworkEditorCaptureSettings>()->bSaveCaptureSetingsInWorld)
-	{
-		UWorld* World = GEditor ? GEditor->GetEditorWorldContext(false).World() : nullptr;
-		if (World)
-		{
-			AWorldSettings* WorldSetting = World ? World->GetWorldSettings() : nullptr;
-			if (WorldSetting)
-			{
-				Result = CastChecked<UMediaFrameworkWorldSettingsAssetUserData>(WorldSetting->GetAssetUserDataOfClass(UMediaFrameworkWorldSettingsAssetUserData::StaticClass()), ECastCheckedType::NullAllowed);
-
-				if (!Result)
-				{
-					Result = NewObject<UMediaFrameworkWorldSettingsAssetUserData>(WorldSetting);
-					WorldSetting->AddAssetUserData(Result);
-				}
-			}
-		}
-	}
-	else
-	{
-		Result = GetMutableDefault<UMediaFrameworkEditorCaptureSettings>();
-	}
-
-	return Result;
+	return GetMutableDefault<UMediaProfileEditorCaptureSettings>();
 }
 
 TSharedRef<SDockTab> FMediaProfileEditor::SpawnTab_MediaOutput(const FSpawnTabArgs& InArgs)
@@ -401,8 +375,6 @@ void FMediaProfileEditor::RefreshSelectedMediaItems(const TArray<int32>& InMedia
 			PlaybackManager->OpenSourceFromIndex(SrcIndex, this);
 		}
 	}
-
-	const bool bAutoRestartCapture = GetDefault<UMediaFrameworkEditorCaptureSettings>()->bAutoRestartCaptureOnChange;
 	
 	for (int32 Index = 0; Index < InMediaOutputs.Num(); ++Index)
 	{
@@ -414,18 +386,18 @@ void FMediaProfileEditor::RefreshSelectedMediaItems(const TArray<int32>& InMedia
 				constexpr bool bDestroyCaptureObjects = false;
 				PlaybackManager->CloseOutput(MediaOutput, bDestroyCaptureObjects);
 
-				if (UMediaFrameworkWorldSettingsAssetUserData* CaptureSettings = FindOrAddMediaFrameworkCaptureSettings())
+				if (UMediaProfileEditorCaptureSettings* CaptureSettings = GetMediaFrameworkCaptureSettings())
 				{
 					if (CaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput)
 					{
-						PlaybackManager->OpenActiveViewportOutput(MediaOutput, CaptureSettings->CurrentViewportMediaOutput.CaptureOptions, bAutoRestartCapture);
+						PlaybackManager->OpenActiveViewportOutput(MediaOutput, CaptureSettings->CurrentViewportMediaOutput.CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
 					}
 
 					for (const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& ViewportCapture : CaptureSettings->ViewportCaptures)
 					{
 						if (ViewportCapture.MediaOutput == MediaOutput)
 						{
-							PlaybackManager->OpenManagedViewportOutput(MediaOutput, ViewportCapture.CaptureOptions, bAutoRestartCapture);
+							PlaybackManager->OpenManagedViewportOutput(MediaOutput, ViewportCapture.CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
 						}
 					}
 
@@ -433,7 +405,7 @@ void FMediaProfileEditor::RefreshSelectedMediaItems(const TArray<int32>& InMedia
 					{
 						if (RenderTargetCapture.MediaOutput == MediaOutput)
 						{
-							PlaybackManager->OpenRenderTargetOutput(MediaOutput, RenderTargetCapture.RenderTarget, RenderTargetCapture.CaptureOptions, bAutoRestartCapture);
+							PlaybackManager->OpenRenderTargetOutput(MediaOutput, RenderTargetCapture.RenderTarget, RenderTargetCapture.CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
 						}
 					}
 				}
@@ -484,8 +456,6 @@ void FMediaProfileEditor::OnMapChange(uint32 InMapFlags)
 	}
 
 	CloseAllMediaOutputs();
-	
-	OnCaptureSettingsObjectChanged.Broadcast();
 }
 
 void FMediaProfileEditor::OnLevelActorsRemoved(AActor* InActor)
@@ -495,7 +465,7 @@ void FMediaProfileEditor::OnLevelActorsRemoved(AActor* InActor)
 		return;
 	}
 	
-	UMediaFrameworkWorldSettingsAssetUserData* CaptureSettings = FindOrAddMediaFrameworkCaptureSettings();
+	UMediaProfileEditorCaptureSettings* CaptureSettings = GetMediaFrameworkCaptureSettings();
 	if (!CaptureSettings)
 	{
 		return;
@@ -504,7 +474,7 @@ void FMediaProfileEditor::OnLevelActorsRemoved(AActor* InActor)
 	// If the removed actor is referenced by one of the live captures (e.g. a camera in a viewport capture) we need to stop the capture
 	for (const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& ViewportOutputInfo : CaptureSettings->ViewportCaptures)
 	{
-		if (ViewportOutputInfo.LockedActors.Contains(InActor))
+		if (ViewportOutputInfo.Cameras.Contains(InActor))
 		{
 			MediaProfileBeingEdited->GetPlaybackManager()->CloseOutput(ViewportOutputInfo.MediaOutput);
 		}
@@ -518,7 +488,7 @@ void FMediaProfileEditor::OnAssetsDeleted(const TArray<UClass*>& DeletedAssetCla
 		return;
 	}
 	
-	UMediaFrameworkWorldSettingsAssetUserData* CaptureSettings = FindOrAddMediaFrameworkCaptureSettings();
+	UMediaProfileEditorCaptureSettings* CaptureSettings = GetMediaFrameworkCaptureSettings();
 	if (!CaptureSettings)
 	{
 		return;
@@ -547,29 +517,10 @@ void FMediaProfileEditor::OnObjectPreEditChange(UObject* Object, const FEditProp
 	}
 	
 	// If the capture settings are about to be changed, stop all captures
-	UMediaFrameworkWorldSettingsAssetUserData* CaptureSettings = FindOrAddMediaFrameworkCaptureSettings();
+	UMediaProfileEditorCaptureSettings* CaptureSettings = GetMediaFrameworkCaptureSettings();
 	if (Object == CaptureSettings)
 	{
 		CloseAllMediaOutputs();
-	}
-}
-
-void FMediaProfileEditor::OnObjectModified(UObject* Object)
-{
-	const UMediaFrameworkEditorCaptureSettings* GlobalCaptureSettings = GetDefault<UMediaFrameworkEditorCaptureSettings>();
-	if (Object == GlobalCaptureSettings)
-	{
-		bool bCachedSaveCaptureSettingsInWorld = GlobalCaptureSettings->bSaveCaptureSetingsInWorld;
-		
-		// Defer invoking the delegate to ensure any modifications to the global settings complete
-		GEditor->GetTimerManager()->SetTimerForNextTick([this, bCachedSaveCaptureSettingsInWorld, GlobalCaptureSettings]()
-		{
-			// If the capture settings object has changed to or from the global settings, invoke the CaptureSettingsObjectChanged delegate
-			if (bCachedSaveCaptureSettingsInWorld != GlobalCaptureSettings->bSaveCaptureSetingsInWorld)
-			{
-				OnCaptureSettingsObjectChanged.Broadcast();
-			}
-		});
 	}
 }
 
@@ -608,7 +559,6 @@ void FMediaProfileEditor::OnObjectPropertyChanged(UObject* InObject, FPropertyCh
 
 		if (UMediaOutput* MediaOutput = Cast<UMediaOutput>(InObject))
 		{
-			const bool bAutoRestartCapture = GetDefault<UMediaFrameworkEditorCaptureSettings>()->bAutoRestartCaptureOnChange;
 			const int32 OutputIndex = MediaProfileBeingEdited->FindMediaOutputIndex(MediaOutput);
 			if (OutputIndex != INDEX_NONE)
 			{
@@ -617,18 +567,18 @@ void FMediaProfileEditor::OnObjectPropertyChanged(UObject* InObject, FPropertyCh
 					constexpr bool bDestroyCaptureObjects = false;
 					PlaybackManager->CloseOutput(MediaOutput, bDestroyCaptureObjects);
 
-					if (UMediaFrameworkWorldSettingsAssetUserData* CaptureSettings = FindOrAddMediaFrameworkCaptureSettings())
+					if (UMediaProfileEditorCaptureSettings* CaptureSettings = GetMediaFrameworkCaptureSettings())
 					{
 						if (CaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput)
 						{
-							PlaybackManager->OpenActiveViewportOutput(MediaOutput, CaptureSettings->CurrentViewportMediaOutput.CaptureOptions, bAutoRestartCapture);
+							PlaybackManager->OpenActiveViewportOutput(MediaOutput, CaptureSettings->CurrentViewportMediaOutput.CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
 						}
 
 						for (const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& ViewportCapture : CaptureSettings->ViewportCaptures)
 						{
 							if (ViewportCapture.MediaOutput == MediaOutput)
 							{
-								PlaybackManager->OpenManagedViewportOutput(MediaOutput, ViewportCapture.CaptureOptions, bAutoRestartCapture);
+								PlaybackManager->OpenManagedViewportOutput(MediaOutput, ViewportCapture.CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
 							}
 						}
 
@@ -636,7 +586,7 @@ void FMediaProfileEditor::OnObjectPropertyChanged(UObject* InObject, FPropertyCh
 						{
 							if (RenderTargetCapture.MediaOutput == MediaOutput)
 							{
-								PlaybackManager->OpenRenderTargetOutput(MediaOutput, RenderTargetCapture.RenderTarget, RenderTargetCapture.CaptureOptions, bAutoRestartCapture);
+								PlaybackManager->OpenRenderTargetOutput(MediaOutput, RenderTargetCapture.RenderTarget, RenderTargetCapture.CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
 							}
 						}
 					}
