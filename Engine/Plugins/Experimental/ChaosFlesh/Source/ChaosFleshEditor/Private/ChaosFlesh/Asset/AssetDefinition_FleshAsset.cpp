@@ -80,6 +80,7 @@ EAssetCommandResult UAssetDefinition_FleshAsset::OpenAssets(const FAssetOpenArgs
 					SimulationSettings->bIsSimulationPlayingByDefault = false;
 					SimulationSettings->bIsAsyncCachingSupported = true;
 					SimulationSettings->bIsAsyncCachingEnabledByDefault = true;
+					SimulationSettings->bIsGeometryCacheOutputSupported = true;
 					AssetEditor->AddEditorSettings(SimulationSettings);
 				}
 				
