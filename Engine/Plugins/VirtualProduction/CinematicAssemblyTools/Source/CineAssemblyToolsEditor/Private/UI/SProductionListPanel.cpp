@@ -487,6 +487,7 @@ void SProductionListButton::Construct(const FArguments& InArgs)
 						.OnVerifyTextChanged_Lambda(OnVerifyRename)
 						.OnTextCommitted_Lambda(OnRenameFinished)
 						.IsSelected_Lambda([]() { return false; }) // Disable double-select to rename
+						.MaximumLength(UProductionSettings::ProductionNameMaxLength)
 				]
 		];
 }

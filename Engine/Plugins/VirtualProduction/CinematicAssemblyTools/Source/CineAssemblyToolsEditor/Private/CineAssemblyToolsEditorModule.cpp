@@ -12,6 +12,7 @@
 #include "CineAssemblySchema.h"
 #include "CineAssemblySchemaCustomization.h"
 #include "CineAssemblyToolsStyle.h"
+#include "CinematicProductionCustomization.h"
 #include "ContentBrowserMenuContexts.h"
 #include "Editor.h"
 #include "Framework/Application/SlateApplication.h"
@@ -60,6 +61,11 @@ void FCineAssemblyToolsEditorModule::StartupModule()
 	PropertyEditorModule.RegisterCustomClassLayout(
 		UCineAssemblySchema::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FCineAssemblySchemaCustomization::MakeInstance)
+	);
+
+	PropertyEditorModule.RegisterCustomPropertyTypeLayout(
+		FCinematicProduction::StaticStruct()->GetFName(),
+		FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FCinematicProductionCustomization::MakeInstance)
 	);
 
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout(

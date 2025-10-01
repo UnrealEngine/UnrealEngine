@@ -203,6 +203,9 @@ class UProductionSettings : public UDeveloperSettings
 public:
 	UProductionSettings() = default;
 
+	/** Maximum number of characters allowed in a Production Name */
+	UE_API constexpr static int32 ProductionNameMaxLength = 256;
+
 	//~ Begin UDeveloperSettings overrides
 	virtual FName GetContainerName() const override;
 	virtual FName GetCategoryName() const override;
@@ -408,6 +411,9 @@ public:
 	UE_API static FName GetProductionsPropertyMemberName();
 
 private:
+	/** Returns true if the input string is a valid Production name */
+	bool IsValidProductionName(const FString& ProductionName) const;
+
 	/** Applies overrides to various project settings based on the active production settings */
 	void ApplyProjectOverrides();
 
