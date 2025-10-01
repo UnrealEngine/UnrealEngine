@@ -41,6 +41,9 @@ public:
 	ENGINE_API virtual void PostLoad() override;
 	ENGINE_API virtual bool Rename(const TCHAR* NewName = nullptr, UObject* NewOuter = nullptr, ERenameFlags Flags = REN_None) override;
 
+	/** Notifies that a plugin unmounted */
+	ENGINE_API static void OnPluginUnloaded(FStringView PluginName);
+
 	/** Get the string table ID that should be used by this asset */
 	ENGINE_API FName GetStringTableId() const;
 

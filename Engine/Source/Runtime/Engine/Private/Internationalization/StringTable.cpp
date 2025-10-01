@@ -112,6 +112,27 @@ public:
 		KeepAliveStringTables.RemoveSwap(InStringTableAsset);
 	}
 
+	void UnregisterForGCUnderPath(FStringView PluginPackageRoot)
+	{
+		KeepAliveStringTables.RemoveAllSwap(
+			[&PluginPackageRoot](const TObjectPtr<UStringTable>& InStringTableAsset)
+			{
+				if (!InStringTableAsset || InStringTableAsset->HasAnyFlags(RF_MirroredGarbage | RF_NewerVersionExists))
+				{
+					return true;
+				}
+
+				const FNameBuilder PackageName(InStringTableAsset->GetPackage()->GetFName());
+				if (PackageName.ToView().StartsWith(PluginPackageRoot))
+				{
+					UE_LOG(LogStringTable, Log, TEXT("Removing string table '%s' from keep-alive list"), *InStringTableAsset->GetName());
+					return true;
+				}
+
+				return false;
+			});
+	}
+
 private:
 	void HandleStringTableAssetAsyncLoadCompleted(const FName& InLoadedPackageName, UPackage* InLoadedPackage, EAsyncLoadingResult::Type InLoadingResult)
 	{
@@ -444,6 +465,12 @@ bool UStringTable::Rename(const TCHAR* NewName, UObject* NewOuter, ERenameFlags 
 		}
 	}
 	return bRenamed;
+}
+
+void UStringTable::OnPluginUnloaded(FStringView PluginName)
+{
+	auto PackageNameBasis = WriteToString<256>(TEXT("/"), PluginName, TEXT("/"));
+	FStringTableEngineBridge::Get().UnregisterForGCUnderPath(PackageNameBasis);
 }
 
 FName UStringTable::GetStringTableId() const

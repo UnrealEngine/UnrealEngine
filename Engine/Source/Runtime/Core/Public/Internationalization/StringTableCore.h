@@ -26,7 +26,7 @@
 class FStringTable;
 class UStringTable;
 
-DECLARE_LOG_CATEGORY_EXTERN(LogStringTable, Log, All);
+CORE_API DECLARE_LOG_CATEGORY_EXTERN(LogStringTable, Log, All);
 
 /** Entry within a string table */
 class FStringTableEntry
