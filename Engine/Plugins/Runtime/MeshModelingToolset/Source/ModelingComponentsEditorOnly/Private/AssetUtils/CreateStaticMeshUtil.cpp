@@ -18,6 +18,7 @@
 #include "Materials/MaterialInterface.h"
 #include "AssetUtils/StaticMeshMaterialUtil.h"
 #include "StaticMeshAttributes.h"
+#include "StaticMeshResources.h"
 
 using namespace UE::AssetUtils;
 
@@ -66,7 +67,7 @@ UE::AssetUtils::ECreateStaticMeshResult UE::AssetUtils::CreateStaticMeshAsset(
 	}
 
 	// initialize the MeshDescription SourceModel LODs
-	int32 UseNumSourceModels = FMath::Max(1, Options.NumSourceModels);
+	int32 UseNumSourceModels = FMath::Clamp(Options.NumSourceModels, 1, MAX_STATIC_MESH_LODS);
 	NewStaticMesh->SetNumSourceModels(UseNumSourceModels);
 	for (int32 k = 0; k < UseNumSourceModels; ++k)
 	{

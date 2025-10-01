@@ -9,6 +9,7 @@ StreamingTexture.h: Definitions of classes used for texture streaming.
 #include "CoreMinimal.h"
 #include "Engine/StreamableRenderAsset.h"
 #include "Engine/TextureDefines.h"
+#include "StaticMeshResources.h"
 
 struct FRenderAssetStreamingManager;
 struct FRenderAssetStreamingSettings;
@@ -218,6 +219,8 @@ struct FStreamingRenderAsset
 			float LODScreenSizes[FStreamableRenderResourceState::MAX_LOD_COUNT / 2];
 		};
 	};
+	// Make sure static mesh LODs will fit in the above struct
+	static_assert(FStreamableRenderResourceState::MAX_LOD_COUNT / 2 >= MAX_STATIC_MESH_LODS);
 
 	/** (2) How much game time has elapsed since the texture was bound for rendering. Based on FApp::GetCurrentTime(). */
 	float			LastRenderTime;

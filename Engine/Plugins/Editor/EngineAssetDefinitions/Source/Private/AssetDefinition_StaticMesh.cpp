@@ -9,6 +9,7 @@
 #include "FbxMeshUtils.h"
 #include "Misc/MessageDialog.h"
 #include "StaticMeshCompiler.h"
+#include "StaticMeshResources.h"
 #include "ThumbnailRendering/SceneThumbnailInfo.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
@@ -363,8 +364,8 @@ namespace MenuExtension_StaticMesh
 		};
 
 		TArray<FLODSettings> LODSettings;
-		LODSettings.AddZeroed(LODCopyMesh->GetNumSourceModels());
-		for (int32 i = 0; i < LODCopyMesh->GetNumSourceModels(); i++)
+		LODSettings.AddZeroed(FMath::Min(LODCopyMesh->GetNumSourceModels(), MAX_STATIC_MESH_LODS));
+		for (int32 i = 0; i < LODSettings.Num(); i++)
 		{
 			LODSettings[i].ReductionSettings = LODCopyMesh->GetSourceModel(i).ReductionSettings;
 			LODSettings[i].ScreenSize = LODCopyMesh->GetSourceModel(i).ScreenSize.Default;
