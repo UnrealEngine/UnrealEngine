@@ -1421,7 +1421,7 @@ namespace HordeServer.Issues
 				{
 					updates.Add(Builders<IssueDocument>.Update.Unset(x => x.DuplicateIssueId));
 				}
-				else
+				else if (options.DuplicateIssueId != issue.Id)
 				{
 					updates.Add(Builders<IssueDocument>.Update.Set(x => x.DuplicateIssueId, options.DuplicateIssueId));
 				}
