@@ -12,13 +12,13 @@ struct  FAnimDetailsRotation
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Interp, Category = "Rotation", meta = (Delta = "0.5", SliderExponent = "1", LinearDeltaSensitivity = "1"))
+	UPROPERTY(EditAnywhere, Interp, Category = "Rotation")
 	double RX = 0.0;
 
-	UPROPERTY(EditAnywhere, Interp, Category = "Rotation", meta = (Delta = "0.5", SliderExponent = "1", LinearDeltaSensitivity = "1"))
+	UPROPERTY(EditAnywhere, Interp, Category = "Rotation")
 	double RY = 0.0;
 
-	UPROPERTY(EditAnywhere, Interp, Category = "Rotation", meta = (Delta = "0.5", SliderExponent = "1", LinearDeltaSensitivity = "1"))
+	UPROPERTY(EditAnywhere, Interp, Category = "Rotation")
 	double RZ = 0.0;
 
 	FAnimDetailsRotation() = default;

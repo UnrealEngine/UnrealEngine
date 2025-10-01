@@ -87,9 +87,6 @@ public:
 	 */
 	virtual FName GetPropertyID(const FName& PropertyName) const;
 
-	/** Convenience function to allow the proxy to update its related property display name */
-	virtual void UpdatePropertyDisplayNames(IDetailLayoutBuilder& DetailBuilder) {};
-
 	/** Returns the property names in this proxy controls. Should be in order they're declared */
 	virtual TArray<FName> GetPropertyNames() const PURE_VIRTUAL(UAnimDetailsProxyBase::GetPropertyNames, return {};)
 

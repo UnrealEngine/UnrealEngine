@@ -20,9 +20,9 @@ namespace UE::ControlRigEditor
 	{
 		/** Struct to extract meta data from a property handle */
 		template <typename NumericType>
-		struct FFloatingPointMetaData
+		struct FAnimDetailsPropertyMetadata
 		{
-			FFloatingPointMetaData(const TSharedRef<IPropertyHandle>& PropertyHandle);
+			FAnimDetailsPropertyMetadata(const TSharedRef<IPropertyHandle>& PropertyHandle);
 
 			TOptional<NumericType> MinValue;
 			TOptional<NumericType> MaxValue;
@@ -37,24 +37,18 @@ namespace UE::ControlRigEditor
 		};
 
 		template <typename NumericType>
-		FFloatingPointMetaData<NumericType>::FFloatingPointMetaData(const TSharedRef<IPropertyHandle>& PropertyHandle)
+		FAnimDetailsPropertyMetadata<NumericType>::FAnimDetailsPropertyMetadata(const TSharedRef<IPropertyHandle>& PropertyHandle)
 		{
-			const FProperty* Property = PropertyHandle->GetProperty();
-			if (!Property)
-			{
-				return;
-			}
-
-			const FString& MetaUIMinString = Property->GetMetaData(TEXT("UIMin"));
-			const FString& MetaUIMaxString = Property->GetMetaData(TEXT("UIMax"));
-			const FString& SliderExponentString = Property->GetMetaData(TEXT("SliderExponent"));
-			const FString& DeltaString = Property->GetMetaData(TEXT("Delta"));
-			const FString& ShiftMultiplierString = Property->GetMetaData(TEXT("ShiftMultiplier"));
-			const FString& CtrlMultiplierString = Property->GetMetaData(TEXT("CtrlMultiplier"));
-			const FString& SupportDynamicSliderMaxValueString = Property->GetMetaData(TEXT("SupportDynamicSliderMaxValue"));
-			const FString& SupportDynamicSliderMinValueString = Property->GetMetaData(TEXT("SupportDynamicSliderMinValue"));
-			const FString& ClampMinString = Property->GetMetaData(TEXT("ClampMin"));
-			const FString& ClampMaxString = Property->GetMetaData(TEXT("ClampMax"));
+			const FString& MetaUIMinString = PropertyHandle->GetMetaData(TEXT("UIMin"));
+			const FString& MetaUIMaxString = PropertyHandle->GetMetaData(TEXT("UIMax"));
+			const FString& SliderExponentString = PropertyHandle->GetMetaData(TEXT("SliderExponent"));
+			const FString& DeltaString = PropertyHandle->GetMetaData(TEXT("Delta"));
+			const FString& ShiftMultiplierString = PropertyHandle->GetMetaData(TEXT("ShiftMultiplier"));
+			const FString& CtrlMultiplierString = PropertyHandle->GetMetaData(TEXT("CtrlMultiplier"));
+			const FString& SupportDynamicSliderMaxValueString = PropertyHandle->GetMetaData(TEXT("SupportDynamicSliderMaxValue"));
+			const FString& SupportDynamicSliderMinValueString = PropertyHandle->GetMetaData(TEXT("SupportDynamicSliderMinValue"));
+			const FString& ClampMinString = PropertyHandle->GetMetaData(TEXT("ClampMin"));
+			const FString& ClampMaxString = PropertyHandle->GetMetaData(TEXT("ClampMax"));
 
 			// If no UIMin/Max was specified then use the clamp string
 			const FString& UIMinString = MetaUIMinString.Len() ? MetaUIMinString : ClampMinString;
@@ -238,7 +232,7 @@ namespace UE::ControlRigEditor
 		UAnimDetailsProxyManager* ProxyManager = WeakProxyManager.Get();
 
 		const TSharedRef<IPropertyHandle> PropertyHandle = WeakPropertyHandle.Pin().ToSharedRef();
-		const PropertyUtils::FFloatingPointMetaData<NumericType>& PropertyMetaData = PropertyUtils::FFloatingPointMetaData<NumericType>(PropertyHandle);
+		const PropertyUtils::FAnimDetailsPropertyMetadata<NumericType>& PropertyMetaData = PropertyUtils::FAnimDetailsPropertyMetadata<NumericType>(PropertyHandle);
 
 		const uint8 NumFractionalDigits = GetDefault<UAnimDetailsSettings>()->NumFractionalDigits;
 
@@ -264,7 +258,7 @@ namespace UE::ControlRigEditor
 			.SliderExponent(PropertyMetaData.SliderExponent)
 			.Delta(PropertyMetaData.Delta)
 			.LinearDeltaSensitivity(1)
-			.ClearKeyboardFocusOnCommit(true)
+			.ClearKeyboardFocusOnCommit(false)
 			.TypeInterface(TypeInterface);
 
 		NavigableWidgetRegistrar.RegisterAsNavigable(*ProxyManager, AsShared(), SpinBox.ToSharedRef());

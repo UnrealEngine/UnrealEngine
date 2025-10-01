@@ -14,37 +14,6 @@ FName UAnimDetailsProxyFloat::GetCategoryName() const
 	return "Float";
 }
 
-void UAnimDetailsProxyFloat::UpdatePropertyDisplayNames(IDetailLayoutBuilder& DetailBuilder)
-{
-	// Use the short name as the property display name when displaying control rig elements
-	constexpr EElementNameDisplayMode NameDisplayMode = EElementNameDisplayMode::ForceShort;
-
-	TSharedPtr<IPropertyHandle> ValuePropertyHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UAnimDetailsProxyFloat, Float), GetClass());
-	if (ValuePropertyHandle.IsValid())
-	{
-		ValuePropertyHandle->SetPropertyDisplayName(GetDisplayNameText(NameDisplayMode));
-	}
-
-	if (bIsIndividual)
-	{
-		const FString PropertyPath = FString::Printf(TEXT("%s.%s"), GET_MEMBER_NAME_STRING_CHECKED(UAnimDetailsProxyFloat, Float), GET_MEMBER_NAME_STRING_CHECKED(FAnimDetailsFloat, Float));
-		ValuePropertyHandle = DetailBuilder.GetProperty(FName(*PropertyPath), GetClass());
-		if (ValuePropertyHandle.IsValid())
-		{
-			ValuePropertyHandle->SetPropertyDisplayName(GetDisplayNameText(NameDisplayMode));
-		}
-	}
-	else if (SequencerItem.IsValid())
-	{
-		const FString PropertyPath = FString::Printf(TEXT("%s.%s"), GET_MEMBER_NAME_STRING_CHECKED(UAnimDetailsProxyFloat, Float), GET_MEMBER_NAME_STRING_CHECKED(FAnimDetailsFloat, Float));
-		ValuePropertyHandle = DetailBuilder.GetProperty(FName(*PropertyPath), GetClass());
-		if (ValuePropertyHandle.IsValid())
-		{
-			ValuePropertyHandle->SetPropertyDisplayName(FText::FromName(SequencerItem.GetBinding()->GetPropertyName()));
-		}
-	}
-}
-
 TArray<FName> UAnimDetailsProxyFloat::GetPropertyNames() const
 {
 	return

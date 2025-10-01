@@ -12,13 +12,13 @@ struct FAnimDetailsLocation
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Interp, Category = "Location", meta = (Delta = "0.5", SliderExponent = "1", LinearDeltaSensitivity = "1"))
+	UPROPERTY(EditAnywhere, Interp, Category = "Location")
 	double LX = 0.0;
 
-	UPROPERTY(EditAnywhere, Interp, Category = "Location", meta = (Delta = "0.5", SliderExponent = "1", LinearDeltaSensitivity = "1"))
+	UPROPERTY(EditAnywhere, Interp, Category = "Location")
 	double LY = 0.0;
 
-	UPROPERTY(EditAnywhere, Interp, Category = "Location", meta = (Delta = "0.5", SliderExponent = "1", LinearDeltaSensitivity = "1"))
+	UPROPERTY(EditAnywhere, Interp, Category = "Location")
 	double LZ = 0.0;
 
 	FAnimDetailsLocation() = default;

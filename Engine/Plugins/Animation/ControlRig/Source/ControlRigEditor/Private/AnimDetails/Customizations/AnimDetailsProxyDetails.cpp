@@ -55,7 +55,6 @@ namespace UE::ControlRigEditor
 		{
 			// Always use the long name for the category
 			DisplayNameText = AllProxies[0]->GetDisplayNameText(EElementNameDisplayMode::ForceLong);
-			AllProxies[0]->UpdatePropertyDisplayNames(DetailBuilder);
 		}
 		else
 		{
