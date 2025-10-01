@@ -21,7 +21,7 @@ constexpr float AnimationLength = 0.15f;
 void SPanelDrawerArea::Construct(const FArguments& InArgs, const TSharedRef<SWidget>& InContent)
 {
 	AreaContent = InContent;
-
+	PanelDrawerData = MakeShared<UE::Slate::Private::FPanelDrawerData>();
 	OpenCloseAnimation = FCurveSequence(0.f, AnimationLength, ECurveEaseFunction::QuadOut);
 
 	// Add Restoring logic here
@@ -36,7 +36,10 @@ SPanelDrawerArea::~SPanelDrawerArea()
 void SPanelDrawerArea::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	// Compute the desired final size of the panel (Always cached to avoid issue jumping issue)
-	DesiredOpenWidth = (AllottedGeometry.GetLocalSize().X - SSplitterHandleWith) * Size.OpenPanelDrawerSize / (Size.ContentSlotSize + Size.OpenPanelDrawerSize);
+
+	const FTabManager::FPanelDrawerSize& Size = PanelDrawerData->Size;
+
+	DesiredOpenWidth = (AllottedGeometry.GetLocalSize().X - SSplitterHandleWith) * Size.PanelDrawerCoefficient / (Size.MainContentCoefficient + Size.PanelDrawerCoefficient);
 
 	if (OpenCloseAnimation.IsPlaying())
 	{
@@ -44,24 +47,10 @@ void SPanelDrawerArea::Tick(const FGeometry& AllottedGeometry, const double InCu
 	}
 }
 
-void SPanelDrawerArea::TogglePanel(TSharedPtr<SDockTab> InDockTab, bool bWithAnimation)
+void SPanelDrawerArea::OpenPanel(bool bWithAnimation, const TSharedRef<UE::Slate::Private::FPanelDrawerData>& InData)
 {
-	HostedTab = InDockTab;
-	if (bIsOpen)
-	{
-		ClosePanel(bWithAnimation);
-	}
-	else
-	{
-		if (HostedTab)
-		{
-			OpenPanel(bWithAnimation);
-		}
-	}
-}
+	PanelDrawerData = InData;
 
-void SPanelDrawerArea::OpenPanel(bool bWithAnimation)
-{
 	if (bWithAnimation)
 	{
 		constexpr bool bIsOpening = true;
@@ -75,12 +64,24 @@ void SPanelDrawerArea::OpenPanel(bool bWithAnimation)
 	if (!bIsOpen)
 	{
 		bIsOpen = true;
+		RequestSaveLayout();
 		OnExternalStateChange.ExecuteIfBound();
 	}
 }
 
-void SPanelDrawerArea::ClosePanel(bool bWithAnimation)
+void SPanelDrawerArea::ClosePanel(bool bWithAnimation, bool bIsTabBeingTransfered)
 {
+	if (!bIsOpen)
+	{
+		return;
+	}
+
+	if (bIsTabBeingTransfered && PanelDrawerData->HostedTab)
+	{
+		PanelDrawerData = MakeShared<UE::Slate::Private::FPanelDrawerData>(*PanelDrawerData.Get());
+		PanelDrawerData->HostedTab.Reset();
+	}
+
 	if (bWithAnimation)
 	{
 		constexpr bool bIsOpening = false;
@@ -93,6 +94,7 @@ void SPanelDrawerArea::ClosePanel(bool bWithAnimation)
 
 	if (bIsOpen)
 	{
+		RequestSaveLayout();
 		bIsOpen = false;
 		OnExternalStateChange.ExecuteIfBound();
 	}
@@ -105,7 +107,7 @@ void SPanelDrawerArea::SetupAnimationLayout()
 		SNew(SSplitter)
 		.Orientation(Orient_Horizontal)
 		+ SSplitter::Slot()
-		.Value(bIsOpen ? 1.f : Size.ContentSlotSize)
+		.Value(bIsOpen ? 1.f : PanelDrawerData->Size.MainContentCoefficient)
 		[
 			SNew(SHorizontalBox)
 			+SHorizontalBox::Slot()
@@ -131,7 +133,7 @@ void SPanelDrawerArea::SetupAnimationLayout()
 			]
 		]
 		+ SSplitter::Slot()
-		.Value(bIsOpen ? 0.0f : Size.OpenPanelDrawerSize)
+		.Value(bIsOpen ? 0.0f : PanelDrawerData->Size.PanelDrawerCoefficient)
 		.SizeRule(SSplitter::ESizeRule::SizeToContent)
 		[
 			SNew(SBox)
@@ -146,7 +148,7 @@ void SPanelDrawerArea::SetupAnimationLayout()
 				.Offset(FMargin(0.f, 0.f, DesiredOpenWidth, 0.f))
 				.Alignment(FVector2D(0.f, 0.f))
 				[
-					HostedTab ? HostedTab->GetContent() : SNullWidget::NullWidget
+					PanelDrawerData->HostedTab ? PanelDrawerData->HostedTab->GetContent() : SNullWidget::NullWidget
 				]
 			]
 		]
@@ -159,6 +161,12 @@ void SPanelDrawerArea::SetupClosedLayout()
 	[
 		AreaContent.ToSharedRef()
 	];
+
+	if (PanelDrawerData->HostedTab)
+	{
+		PanelDrawerData = MakeShared<UE::Slate::Private::FPanelDrawerData>(*PanelDrawerData.Get());
+		PanelDrawerData->HostedTab.Reset();
+	}
 }
 
 void SPanelDrawerArea::SetupOpenedLayout()
@@ -168,8 +176,8 @@ void SPanelDrawerArea::SetupOpenedLayout()
 		SNew(SSplitter)
 		.Orientation(Orient_Horizontal)
 		+ SSplitter::Slot()
-		.OnSlotResized(this, &SPanelDrawerArea::OnContentSlotResized)
-		.Value(this, &SPanelDrawerArea::GetContentSlotSize)
+		.OnSlotResized(this, &SPanelDrawerArea::OnMainContentSlotResized)
+		.Value(this, &SPanelDrawerArea::GetMainContentCoefficient)
 		[
 			// Add Clipping for content that isn't responsive to dynamic sizes
 			SNew(SBox)
@@ -181,32 +189,41 @@ void SPanelDrawerArea::SetupOpenedLayout()
 			]
 		]
 		+ SSplitter::Slot()
-		.OnSlotResized(this, &SPanelDrawerArea::OnPanelDrawerResized)
-		.Value(this, &SPanelDrawerArea::GetPanelDrawerSize)
+		.OnSlotResized(this, &SPanelDrawerArea::OnPanelDrawerSlotResized)
+		.Value(this, &SPanelDrawerArea::GetPanelDrawerCoefficient)
 		[
-			HostedTab ? HostedTab->GetContent() : SNullWidget::NullWidget
+			// Add Clipping for content that isn't responsive to dynamic sizes
+			SNew(SBox)
+			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Fill)
+			.Clipping(EWidgetClipping::OnDemand)
+			[
+				PanelDrawerData->HostedTab ? PanelDrawerData->HostedTab->GetContent() : SNullWidget::NullWidget
+			]
 		]
 	];
 }
 
-void SPanelDrawerArea::OnContentSlotResized(float InContentSlotSize)
+void SPanelDrawerArea::OnMainContentSlotResized(float InMainContentCoefficient)
 {
-	Size.ContentSlotSize = InContentSlotSize;
+	PanelDrawerData->Size.MainContentCoefficient = InMainContentCoefficient;
+	RequestSaveLayout();
 }
 
-void SPanelDrawerArea::OnPanelDrawerResized(float InOpenPanelDrawerSize)
+void SPanelDrawerArea::OnPanelDrawerSlotResized(float InPanelDrawerCoefficient)
 {
-	Size.OpenPanelDrawerSize = InOpenPanelDrawerSize;
+	PanelDrawerData->Size.PanelDrawerCoefficient = InPanelDrawerCoefficient;
+	RequestSaveLayout();
 }
 
-float SPanelDrawerArea::GetContentSlotSize() const
+float SPanelDrawerArea::GetMainContentCoefficient() const
 {
-	return Size.ContentSlotSize;
+	return PanelDrawerData->Size.MainContentCoefficient;
 }
 
-float SPanelDrawerArea::GetPanelDrawerSize() const
+float SPanelDrawerArea::GetPanelDrawerCoefficient() const
 {
-	return Size.OpenPanelDrawerSize;
+	return PanelDrawerData->Size.PanelDrawerCoefficient;
 }
 
 void SPanelDrawerArea::PlayAnimation(bool bIsOpening)
@@ -290,49 +307,12 @@ bool SPanelDrawerArea::IsOpen() const
 
 bool SPanelDrawerArea::IsHostingTab(TSharedPtr<SDockTab> InDockTab) const
 {
-	return InDockTab == HostedTab;
-}
-
-void SPanelDrawerArea::SetHostedTab(TSharedPtr<SDockTab> InDockTab)
-{
-	HostedTab = InDockTab;
-}
-
-TSharedPtr<SDockTab> SPanelDrawerArea::GetHostedTab() const
-{
-	return HostedTab;
-}
-
-const FPanelDrawerSize SPanelDrawerArea::GetSize() const
-{
-	return Size;
-}
-
-void SPanelDrawerArea::SetSize(const FPanelDrawerSize& InSize)
-{
-	Size = InSize;
-}
-
-FPanelDrawerData SPanelDrawerArea::TakeOwnershipOfHostedTab(bool bWithAnimation)
-{
-	FPanelDrawerData HostedData{ Size, bIsOpen, MoveTemp(HostedTab) };
-	if (bIsOpen)
+	if (PanelDrawerData)
 	{
-		ClosePanel(bWithAnimation);
+		return InDockTab == PanelDrawerData->HostedTab;
 	}
-	return HostedData;
-}
 
-void SPanelDrawerArea::TransferOwnershipOfHostedTab(FPanelDrawerData&& InDrawerData, bool bWithAnimation)
-{
-	Size = InDrawerData.Size;
-	HostedTab = MoveTemp(InDrawerData.HostedTab);
-
-	if (InDrawerData.bIsOpen)
-	{
-		OpenPanel(bWithAnimation);
-
-	}
+	return false;
 }
 
 FSimpleDelegate& SPanelDrawerArea::GetOnExternalStateChanged()
@@ -340,14 +320,35 @@ FSimpleDelegate& SPanelDrawerArea::GetOnExternalStateChanged()
 	return OnExternalStateChange;
 }
 
-bool SPanelDrawerArea::IsHostingNomadTab() const
+TSharedPtr<SDockTab> SPanelDrawerArea::GetHostedTab() const
 {
-	if (HostedTab)
+	if (PanelDrawerData)
 	{
-		return HostedTab->GetTabRole() == ETabRole::NomadTab;
+		return PanelDrawerData->HostedTab;
 	}
 
-	return false;
+	return {};
+}
+
+TSharedPtr<UE::Slate::Private::FPanelDrawerData> SPanelDrawerArea::GetHostedPanelDrawerData() const
+{
+	if (bIsOpen)
+	{
+		return PanelDrawerData;
+	}
+
+	return {};
+}
+
+void SPanelDrawerArea::RequestSaveLayout()
+{
+	if (PanelDrawerData && PanelDrawerData->HostedTab)
+	{
+		if (TSharedPtr<FTabManager> TabManager = PanelDrawerData->HostedTab->GetTabManagerPtr())
+		{
+			TabManager->RequestSavePersistentLayout();
+		}
+	}
 }
 
 }

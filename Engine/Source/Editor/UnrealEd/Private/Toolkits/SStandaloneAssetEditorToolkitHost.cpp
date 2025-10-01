@@ -182,8 +182,10 @@ void SStandaloneAssetEditorToolkitHost::RestoreFromLayout( const TSharedRef<FTab
 	const TSharedRef<SDockTab> HostTab = HostTabPtr.Pin().ToSharedRef();
 	HostTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateSP(this, &SStandaloneAssetEditorToolkitHost::OnTabClosed));
 
-	this->ChildSlot[SNullWidget::NullWidget];
+	// Let the manager handle some logic on the Areas before destroying
 	MyTabManager->CloseAllAreas();
+
+	this->ChildSlot[SNullWidget::NullWidget];
 
 	TSharedPtr<SWindow> ParentWindow = FSlateApplication::Get().FindWidgetWindow( HostTab );
 	TSharedPtr<SWidget> RestoredUI = MyTabManager->RestoreFrom( NewLayout, ParentWindow );
@@ -213,7 +215,7 @@ void SStandaloneAssetEditorToolkitHost::RestoreFromLayout( const TSharedRef<FTab
 	 * The ordering is important here, otherwise the status bar won't have a summon tab in PanelDrawer widget.
 	 * The layout and panel drawer area must be restored before creating the status bar.
 	 */
-	if (TSharedPtr<SWidget> PanelDrawer = MyTabManager->RestorePanelDrawerFrom(NewLayout, AssetEditorContent, ParentWindow))
+	if (TSharedPtr<SWidget> PanelDrawer = MyTabManager->RestorePanelDrawer(AssetEditorContent, ParentWindow.ToSharedRef()))
 	{
 		AssetEditorContent = PanelDrawer.ToSharedRef();
 	}

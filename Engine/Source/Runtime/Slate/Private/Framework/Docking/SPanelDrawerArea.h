@@ -3,24 +3,19 @@
 #pragma once
 
 #include "Animation/CurveSequence.h"
-#include "Widgets/SCompoundWidget.h"
 #include "Application/ThrottleManager.h"
+#include "Framework/Docking/TabManager.h"
+#include "Widgets/SCompoundWidget.h"
 
+class SDockingArea;
 class SDockTab;
 
 namespace UE::Slate::Private
 {
 
-struct FPanelDrawerSize
-{
-	float ContentSlotSize = 0.8f;
-	float OpenPanelDrawerSize = 0.2f;
-};
-
 struct FPanelDrawerData
 {
-	FPanelDrawerSize Size;
-	bool bIsOpen = false;
+	FTabManager::FPanelDrawerSize Size;
 	TSharedPtr<SDockTab> HostedTab;
 };
 
@@ -39,36 +34,28 @@ public:
 
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
-	void TogglePanel(TSharedPtr<SDockTab> InDockTab, bool bWithAnimation);
-
-	void OpenPanel(bool bWithAnimation);
-	void ClosePanel(bool bWithAnimation);
+	void OpenPanel(bool bWithAnimation, const TSharedRef<UE::Slate::Private::FPanelDrawerData>& InData);
+	void ClosePanel(bool bWithAnimation, bool bIsTabBeingTransfered = false);
 
 	bool IsOpen() const;
-	bool IsHostingNomadTab() const;
 	bool IsHostingTab(TSharedPtr<SDockTab> InDockTab) const;
-	void SetHostedTab(TSharedPtr<SDockTab> InDockTab);
 	TSharedPtr<SDockTab> GetHostedTab() const;
-
-	const FPanelDrawerSize GetSize() const;
-	void SetSize(const FPanelDrawerSize& InSize);
-
-	FPanelDrawerData TakeOwnershipOfHostedTab(bool bWithAnimation);
-	void TransferOwnershipOfHostedTab(FPanelDrawerData&& InDrawerData, bool bWithAnimation);
-
 	FSimpleDelegate& GetOnExternalStateChanged();
+	TSharedPtr<UE::Slate::Private::FPanelDrawerData> GetHostedPanelDrawerData() const;
 
 private:
+	void RequestSaveLayout();
+
 	void SetupAnimationLayout();
 
 	void SetupOpenedLayout();
 	void SetupClosedLayout();
 
-	void OnContentSlotResized(float InContentSlotSize);
-	void OnPanelDrawerResized(float InOpenPanelDrawerSize);
+	void OnMainContentSlotResized(float InContentSlotSize);
+	void OnPanelDrawerSlotResized(float InOpenPanelDrawerSize);
 
-	float GetContentSlotSize() const;
-	float GetPanelDrawerSize() const;
+	float GetMainContentCoefficient() const;
+	float GetPanelDrawerCoefficient() const;
 
 	void PlayAnimation(bool bIsOpening);
 	EActiveTimerReturnType UpdateAnimation(const double InCurrentTime, const float InDeltaTime);
@@ -82,11 +69,8 @@ private:
 
 	bool bIsOpen = false;
 
-	FPanelDrawerSize Size;
-
 	TSharedPtr<SWidget> AreaContent;
-	TSharedPtr<SDockTab> HostedTab;
-
+	TSharedPtr<UE::Slate::Private::FPanelDrawerData> PanelDrawerData;
 
 	// Animation Data
 	bool bRequestedAnimation = false;

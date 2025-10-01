@@ -106,7 +106,7 @@ namespace UE
 					TabManager = FGlobalTabmanager::Get()->GetTabManagerForMajorTab(InParentDockTab);
 				}
 
-				if (!TabManager || !TabManager->HasPanelDrawer())
+				if (!TabManager || !TabManager->HasPanelDrawer(InParentDockTab->GetParentWindow()))
 				{
 					return {};
 				}

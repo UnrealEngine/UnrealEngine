@@ -170,6 +170,13 @@ void SDockingArea::Construct( const FArguments& InArgs, const TSharedRef<FTabMan
 	{
 		AddChildNode( InArgs._InitialContent.ToSharedRef() );
 	}
+
+	for (const FTabManager::FPanelDrawerTab& InactivePanelDrawerTab : PersistentNode->GetPanelDrawerInactiveTabs())
+	{
+		TSharedRef<UE::Slate::Private::FPanelDrawerData> PanelDrawerData = MakeShared<UE::Slate::Private::FPanelDrawerData>();
+		PanelDrawerData->Size = InactivePanelDrawerTab.Size;
+		InactivePanelDrawerTabs.Add(InactivePanelDrawerTab.TabId, MoveTemp(PanelDrawerData));
+	}
 }
 
 void SDockingArea::OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent )
@@ -381,6 +388,53 @@ TSharedPtr<FTabManager::FLayoutNode> SDockingArea::GatherPersistentLayout() cons
 		}
 	}
 
+	// PanelDrawer layout data
+	{
+		FTabManager::FPanelDrawerTab PanelDrawerTab;
+		if (const TSharedPtr<UE::Slate::Private::SPanelDrawerArea> PanelDrawer = PanelDrawerPtr.Pin())
+		{
+			if (const TSharedPtr<UE::Slate::Private::FPanelDrawerData> PanelDrawerData = PanelDrawer->GetHostedPanelDrawerData())
+			{
+				if (PanelDrawerData->HostedTab)
+				{
+					// Only store the nomad tab in the area that manager their window
+					ETabRole HostedTabRole = PanelDrawerData->HostedTab->GetTabRole();
+					if ((HostedTabRole == ETabRole::NomadTab && GetParentWindow())
+						|| (HostedTabRole != ETabRole::NomadTab && !GetParentWindow()))
+					{
+						PanelDrawerTab.TabId = PanelDrawerData->HostedTab->GetLayoutIdentifier();
+						const FTabManager::FPanelDrawerSize& Size = PanelDrawerData->Size;
+						PanelDrawerTab.Size = Size;
+					}
+				}
+			}
+		}
+
+		if (PanelDrawerTab.TabId.TabType.IsNone())
+		{
+			if (HiddenPanelDrawerTabToReopenOnRestore && HiddenPanelDrawerTabToReopenOnRestore->HostedTab)
+			{
+				PanelDrawerTab.TabId = HiddenPanelDrawerTabToReopenOnRestore->HostedTab->GetLayoutIdentifier();
+				const FTabManager::FPanelDrawerSize& Size = HiddenPanelDrawerTabToReopenOnRestore->Size;
+				PanelDrawerTab.Size = Size;
+			}
+		}
+
+		if (!PanelDrawerTab.TabId.TabType.IsNone())
+		{
+			PersistentNode->SetPanelDrawerActiveTab(MoveTemp(PanelDrawerTab));
+		}
+	}
+
+	for (const TPair<FTabId, TSharedPtr<UE::Slate::Private::FPanelDrawerData>>& Pair : InactivePanelDrawerTabs)
+	{
+		FTabManager::FPanelDrawerTab PanelDrawerTab;
+		PanelDrawerTab.TabId = Pair.Key;
+		const FTabManager::FPanelDrawerSize& Size = Pair.Value->Size;
+		PanelDrawerTab.Size = Size;
+		PersistentNode->AddPanelDrawerInactiveTab(MoveTemp(PanelDrawerTab));
+	}
+
 	if( !bHaveLayoutData )
 	{
 		PersistentNode.Reset();
@@ -495,10 +549,365 @@ TArray<TSharedRef<SDockTab>> SDockingArea::GetAllSidebarTabs() const
 	return AllSidebarTabs;
 }
 
+bool SDockingArea::HostTabIntoPanelDrawer(const TSharedRef<SDockTab>& InTab)
+{
+	TSharedPtr<UE::Slate::Private::SPanelDrawerArea> PanelDrawer = PanelDrawerPtr.Pin();
+	if (!PanelDrawer)
+	{
+		return false;
+	}
+
+	TSharedPtr<UE::Slate::Private::FPanelDrawerData> PanelDrawerData = PanelDrawer->GetHostedPanelDrawerData();
+	if (PanelDrawerData && PanelDrawerData->HostedTab)
+	{
+		InactivePanelDrawerTabs.Add(PanelDrawerData->HostedTab->GetLayoutIdentifier(), MoveTemp(PanelDrawerData));
+	}
+
+
+	if (!InactivePanelDrawerTabs.RemoveAndCopyValue(InTab->GetLayoutIdentifier(), PanelDrawerData))
+	{
+		PanelDrawerData = MakeShared<UE::Slate::Private::FPanelDrawerData>();
+	}
+
+	PanelDrawerData->HostedTab = InTab;
+	InTab->SetTabManager(GetTabManager());
+	InTab->SetParentDockingArea(AsSharedSubobject(this));
+	HiddenPanelDrawerTabToReopenOnRestore.Reset();
+
+	constexpr bool bWithAnimation = true;
+	PanelDrawer->OpenPanel(bWithAnimation, PanelDrawerData.ToSharedRef());
+
+	return true;
+}
+
+void SDockingArea::ClosePanelDrawer()
+{
+	if (TSharedPtr<UE::Slate::Private::SPanelDrawerArea> PanelDrawer = PanelDrawerPtr.Pin())
+	{
+		TSharedPtr<UE::Slate::Private::FPanelDrawerData> PanelDrawerData = PanelDrawer->GetHostedPanelDrawerData();
+		if (PanelDrawerData && PanelDrawerData->HostedTab)
+		{
+			InactivePanelDrawerTabs.Add(PanelDrawerData->HostedTab->GetLayoutIdentifier(), MoveTemp(PanelDrawerData));
+		}
+
+		constexpr bool bWithAnimation = true;
+		PanelDrawer->ClosePanel(bWithAnimation);
+
+		HiddenPanelDrawerTabToReopenOnRestore.Reset();
+	}
+}
+
+TSharedPtr<SDockTab> SDockingArea::ClosePanelDrawerForTransfer()
+{
+	TSharedPtr<SDockTab> HostedTab;
+	if (TSharedPtr<UE::Slate::Private::SPanelDrawerArea> PanelDrawer = PanelDrawerPtr.Pin())
+	{
+		TSharedPtr<UE::Slate::Private::FPanelDrawerData> PanelDrawerData = PanelDrawer->GetHostedPanelDrawerData();
+		if (PanelDrawerData && PanelDrawerData->HostedTab)
+		{
+			// Purposely null the stored Hosted Tab
+			HostedTab = MoveTemp(PanelDrawerData->HostedTab);
+			InactivePanelDrawerTabs.Add(HostedTab->GetLayoutIdentifier(), MoveTemp(PanelDrawerData));
+		}
+
+		constexpr bool bWithAnimation = true;
+		constexpr bool bForTransfer = true;
+		PanelDrawer->ClosePanel(bWithAnimation, bForTransfer);
+
+		HiddenPanelDrawerTabToReopenOnRestore.Reset();
+	}
+
+	return HostedTab;
+}
+
+bool SDockingArea::IsPanelDrawerOpen() const
+{
+	if (TSharedPtr<UE::Slate::Private::SPanelDrawerArea> PanelDrawer = PanelDrawerPtr.Pin())
+	{
+		return PanelDrawer->IsOpen();
+	}
+	return false;
+}
+
+bool SDockingArea::HasPanelDrawer() const
+{
+	return PanelDrawerPtr.IsValid();
+}
+
+TSharedPtr<SDockTab> SDockingArea::GetPanelDrawerSystemHostedTab(const FTabId& TabId) const
+{
+	if (HiddenPanelDrawerTabToReopenOnRestore && HiddenPanelDrawerTabToReopenOnRestore->HostedTab)
+	{
+		if (HiddenPanelDrawerTabToReopenOnRestore->HostedTab->GetLayoutIdentifier() == TabId)
+		{
+			return HiddenPanelDrawerTabToReopenOnRestore->HostedTab;
+		}
+	}
+
+	if (const TSharedPtr<UE::Slate::Private::FPanelDrawerData>* PanelDrawerData = InactivePanelDrawerTabs.Find(TabId))
+	{
+		return (*PanelDrawerData)->HostedTab;
+	}
+
+	if (TSharedPtr<UE::Slate::Private::SPanelDrawerArea> PanelDrawer = PanelDrawerPtr.Pin())
+	{
+		if (TSharedPtr<SDockTab> HostedTab = PanelDrawer->GetHostedTab())
+		{
+			if (HostedTab->GetLayoutIdentifier() == TabId)
+			{
+				return HostedTab;
+			}
+		}
+	}
+
+	return {};
+}
+
+TSharedPtr<SDockTab> SDockingArea::GetPanelDrawerHostedTab() const
+{
+	// Handle the case of this local area hosting a nomad tab
+	if (TSharedPtr<UE::Slate::Private::SPanelDrawerArea> PanelDrawer = PanelDrawerPtr.Pin())
+	{
+		// Note: Consider only returning the data when open if this cause some issue
+		return PanelDrawer->GetHostedTab();
+	}
+
+	return {};
+}
+
+void SDockingArea::SetPanelDrawerArea(const TSharedPtr<UE::Slate::Private::SPanelDrawerArea>& InPanelDrawerArea)
+{
+	if (TSharedPtr<UE::Slate::Private::SPanelDrawerArea> PanelDrawer = PanelDrawerPtr.Pin())
+	{
+		if (!InPanelDrawerArea)
+		{
+			HiddenPanelDrawerTabToReopenOnRestore = PanelDrawer->GetHostedPanelDrawerData();
+		}
+
+		if (InPanelDrawerArea != PanelDrawer)
+		{
+			PanelDrawer->ClosePanel(false);
+		}
+	}
+
+	PanelDrawerPtr = InPanelDrawerArea;
+
+	if (InPanelDrawerArea)
+	{
+		bool bShouldRestore = true;
+		if (TSharedPtr<UE::Slate::Private::FPanelDrawerData> PanelDrawerData = InPanelDrawerArea->GetHostedPanelDrawerData())
+		{
+			if (PanelDrawerData->HostedTab)
+			{
+				if (PanelDrawerData->HostedTab->GetTabRole() == ETabRole::NomadTab)
+				{
+					bShouldRestore = false;
+					HiddenPanelDrawerTabToReopenOnRestore.Reset();
+					PanelDrawerData->HostedTab->SetTabManager(GetTabManager());
+					PanelDrawerData->HostedTab->SetParentDockingArea(AsSharedSubobject(this));
+					InactivePanelDrawerTabs.Remove(PanelDrawerData->HostedTab->GetLayoutIdentifier());
+				}
+			}
+		}
+
+		if (bShouldRestore)
+		{
+			RestorePanelDrawerArea();
+		}
+	}
+}
+
+void SDockingArea::DetachPanelDrawerArea()
+{
+	PanelDrawerPtr.Reset();
+}
+
+bool SDockingArea::RestorePanelDrawerArea()
+{
+	return RestorePanelDrawerArea(TSharedPtr<UE::Slate::Private::SPanelDrawerArea>());
+}
+
+bool SDockingArea::RestorePanelDrawerArea(const TSharedPtr<UE::Slate::Private::SPanelDrawerArea>& InPanelDrawerAreaOverride)
+{
+	TSharedPtr<UE::Slate::Private::SPanelDrawerArea> PanelDrawer;
+	if (InPanelDrawerAreaOverride)
+	{
+		PanelDrawer = InPanelDrawerAreaOverride;
+	}
+	else
+	{
+		PanelDrawer = PanelDrawerPtr.Pin();
+	}
+
+	if (!PanelDrawer)
+	{
+		return false;
+	}
+
+
+	if (TSharedPtr<SDockingArea> MajorDockingArea = GetTopLevelDockingArea())
+	{
+		// This Area live under another area. Let the top level Area select the drawer content first.
+		MajorDockingArea->SetPanelDrawerArea(PanelDrawer);
+		if (PanelDrawer->IsOpen())
+		{
+			HiddenPanelDrawerTabToReopenOnRestore.Reset();
+			return true;
+		}
+	}
+	else if (!GetParentWindow())
+	{
+		return false;
+	}
+
+	// Consume the queued Restore
+	TSharedPtr<UE::Slate::Private::FPanelDrawerData> PanelDrawerData = MoveTemp(HiddenPanelDrawerTabToReopenOnRestore);
+	if (PanelDrawerData && PanelDrawerData->HostedTab)
+	{
+		PanelDrawerData->HostedTab->SetTabManager(GetTabManager());
+		PanelDrawerData->HostedTab->SetParentDockingArea(AsSharedSubobject(this));
+		InactivePanelDrawerTabs.Remove(PanelDrawerData->HostedTab->GetLayoutIdentifier());
+
+		constexpr bool bWithAnimation = false;
+		PanelDrawer->OpenPanel(bWithAnimation, PanelDrawerData.ToSharedRef());
+		
+		return true;
+	}
+
+	return false;
+}
+
+TMap<FTabId, TSharedRef<SDockTab>> SDockingArea::GetPanelDrawerKeepAliveTabs() const
+{
+	TMap<FTabId, TSharedRef<SDockTab>> Output;
+	Output.Reserve(InactivePanelDrawerTabs.Num() + 1);
+
+	if (TSharedPtr < UE::Slate::Private::SPanelDrawerArea> PanelDrawer = PanelDrawerPtr.Pin())
+	{
+		TSharedPtr<UE::Slate::Private::FPanelDrawerData> PanelDrawerData = PanelDrawer->GetHostedPanelDrawerData();
+		if (PanelDrawerData && PanelDrawerData->HostedTab)
+		{
+			ETabRole HostedTabRole = PanelDrawerData->HostedTab->GetTabRole();
+			// Only keep alive the nomad tab if we own the window
+			if (HostedTabRole != ETabRole::NomadTab || GetParentWindow())
+			{
+				Output.Add(PanelDrawerData->HostedTab->GetLayoutIdentifier().TabType, PanelDrawerData->HostedTab.ToSharedRef());
+			}
+		}
+		else if (HiddenPanelDrawerTabToReopenOnRestore && HiddenPanelDrawerTabToReopenOnRestore->HostedTab)
+		{
+			Output.Add(HiddenPanelDrawerTabToReopenOnRestore->HostedTab->GetLayoutIdentifier().TabType, HiddenPanelDrawerTabToReopenOnRestore->HostedTab.ToSharedRef());
+		}
+
+	}
+
+	for (const TPair<FTabId, TSharedPtr<UE::Slate::Private::FPanelDrawerData>>& Pair : InactivePanelDrawerTabs)
+	{
+		if (Pair.Value && Pair.Value->HostedTab)
+		{
+			Output.Add(Pair.Key, Pair.Value->HostedTab.ToSharedRef());
+		}
+	}
+
+	return Output;
+}
+
+TSharedPtr<UE::Slate::Private::SPanelDrawerArea> SDockingArea::GetPanelDrawerArea() const
+{
+	return PanelDrawerPtr.Pin();
+}
+
+bool SDockingArea::RemoveHiddenInactivePanelDrawerTab(const TSharedPtr<SDockTab>& TabToRemove)
+{
+	if (TabToRemove)
+	{
+		for (TPair<FTabId, TSharedPtr<UE::Slate::Private::FPanelDrawerData>>& Pair : InactivePanelDrawerTabs)
+		{
+			if (Pair.Value && Pair.Value->HostedTab == TabToRemove)
+			{
+				Pair.Value->HostedTab.Reset();
+				return true;
+			}
+		}
+
+		if (HiddenPanelDrawerTabToReopenOnRestore && HiddenPanelDrawerTabToReopenOnRestore->HostedTab == TabToRemove)
+		{
+			HiddenPanelDrawerTabToReopenOnRestore.Reset();
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void SDockingArea::CleanPanelDrawer()
+{
+	// Push our nomad tab to top docking area
+	if (TSharedPtr<SDockingArea> GlobalDockArea = GetTopLevelDockingArea())
+	{
+		if (TSharedPtr<UE::Slate::Private::SPanelDrawerArea> PanelDrawer = PanelDrawerPtr.Pin())
+		{
+			if (TSharedPtr<UE::Slate::Private::FPanelDrawerData> PanelDrawerData = PanelDrawer->GetHostedPanelDrawerData())
+			{
+				if (PanelDrawerData->HostedTab && PanelDrawerData->HostedTab->GetTabRole() == ETabRole::NomadTab)
+				{
+					GlobalDockArea->HiddenPanelDrawerTabToReopenOnRestore = PanelDrawer->GetHostedPanelDrawerData();
+				}
+			}
+		}
+
+		if (!GlobalDockArea->HiddenPanelDrawerTabToReopenOnRestore)
+		{
+			if (HiddenPanelDrawerTabToReopenOnRestore)
+			{
+				if (HiddenPanelDrawerTabToReopenOnRestore->HostedTab && HiddenPanelDrawerTabToReopenOnRestore->HostedTab->GetTabRole() == ETabRole::NomadTab)
+				{
+					GlobalDockArea->HiddenPanelDrawerTabToReopenOnRestore = MoveTemp(HiddenPanelDrawerTabToReopenOnRestore);
+				}
+			}
+		}
+
+
+	}
+
+	HiddenPanelDrawerTabToReopenOnRestore.Reset();
+	InactivePanelDrawerTabs.Empty();
+}
+
+void SDockingArea::SetPanelDrawerHiddenActiveTab(TSharedRef<UE::Slate::Private::FPanelDrawerData>&& InPanelDrawerData)
+{
+	if (!PanelDrawerPtr.IsValid())
+	{
+		if (InPanelDrawerData->HostedTab)
+		{
+			InPanelDrawerData->HostedTab->SetTabManager(GetTabManager());
+			InPanelDrawerData->HostedTab->SetParentDockingArea(SharedThis(this));
+			HiddenPanelDrawerTabToReopenOnRestore = MoveTemp(InPanelDrawerData);
+		}
+	}
+}
+
 SDockingNode::ECleanupRetVal SDockingArea::CleanUpNodes()
 {
 	SDockingNode::ECleanupRetVal ReturnValue = SDockingSplitter::CleanUpNodes();
 	return ReturnValue;
+}
+
+TSharedPtr<SDockingArea> SDockingArea::GetTopLevelDockingArea() const
+{
+	if (!ParentWindowPtr.IsValid())
+	{
+		TSharedRef<FGlobalTabmanager> GlobalManager = FGlobalTabmanager::Get();
+		if (TSharedPtr<SDockTab> MajorTab = GlobalManager->GetMajorTabForTabManager(GetTabManager()))
+		{
+			if (TSharedPtr<SWindow> GlobalWindow = MajorTab->GetParentWindow())
+			{
+				return GlobalManager->GetPrivateApi().GetDockingAreaForPanelDrawer(GlobalWindow);
+			}
+		}
+	}
+
+	return {};
 }
 
 EVisibility SDockingArea::TargetCrossVisibility() const

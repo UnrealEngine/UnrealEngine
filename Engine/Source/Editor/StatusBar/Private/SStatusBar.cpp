@@ -811,10 +811,10 @@ TSharedPtr<SWidget> SStatusBar::MakeSummonPanelDrawer(TArray<UStatusBarSubsystem
 	{
 		return {};
 	}
+	TSharedPtr<SDockTab> ParentTabPtr = ParentTab.Pin();
+	TSharedPtr<FTabManager> TabManager = FGlobalTabmanager::Get()->GetTabManagerForMajorTab(ParentTabPtr);
 
-	TSharedPtr<FTabManager> TabManager = FGlobalTabmanager::Get()->GetTabManagerForMajorTab(ParentTab.Pin());
-
-	if (!TabManager || !TabManager->HasPanelDrawer())
+	if (!TabManager || !TabManager->HasPanelDrawer(ParentTabPtr->GetParentWindow()))
 	{
 		return {};
 	}
@@ -1093,7 +1093,8 @@ void SStatusBar::DismissProgressBar()
 void SStatusBar::UpdateSummonPanelDrawerArrowRotation(const FTabManager& TabManager)
 {
 	// Todo add its own style when more mature and less a proof of concept
-	if (TabManager.IsPanelDrawerOpen())
+	TSharedPtr<SDockTab> ParentTabPtr = ParentTab.Pin();
+	if (TabManager.IsPanelDrawerOpen(ParentTabPtr->GetParentWindow()))
 	{
 		PanelDrawerArrow->SetImage(FAppStyle::Get().GetBrush(TEXT("Icons.ChevronRight")));
 	}
@@ -1105,9 +1106,10 @@ void SStatusBar::UpdateSummonPanelDrawerArrowRotation(const FTabManager& TabMana
 
 FReply SStatusBar::ToggleTabInPanelDrawer(FName TabId)
 {
-	if (TSharedPtr<FTabManager> TabManager = FGlobalTabmanager::Get()->GetTabManagerForMajorTab(ParentTab.Pin()))
+	TSharedPtr<SDockTab> ParentTabPtr = ParentTab.Pin();
+	if (TSharedPtr<FTabManager> TabManager = FGlobalTabmanager::Get()->GetTabManagerForMajorTab(ParentTabPtr))
 	{
-		TabManager->TryToggleTabInPanelDrawer(TabId);
+		TabManager->TryToggleTabInPanelDrawer(TabId, ParentTabPtr->GetParentWindow());
 	}
 
 	return FReply::Handled();
@@ -1115,9 +1117,10 @@ FReply SStatusBar::ToggleTabInPanelDrawer(FName TabId)
 
 FReply SStatusBar::ClosePanelDrawer()
 {
-	if (TSharedPtr<FTabManager> TabManager = FGlobalTabmanager::Get()->GetTabManagerForMajorTab(ParentTab.Pin()))
+	TSharedPtr<SDockTab> ParentTabPtr = ParentTab.Pin();
+	if (TSharedPtr<FTabManager> TabManager = FGlobalTabmanager::Get()->GetTabManagerForMajorTab(ParentTabPtr))
 	{
-		TabManager->ClosePanelDrawer();
+		TabManager->ClosePanelDrawer(ParentTabPtr->GetParentWindow());
 	}
 
 	return FReply::Handled();

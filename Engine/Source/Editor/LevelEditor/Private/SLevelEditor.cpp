@@ -1778,7 +1778,7 @@ TSharedRef<SWidget> SLevelEditor::RestoreContentArea( const TSharedRef<SDockTab>
 			ContentAreaWidget.ToSharedRef()
 		];
 
-	if (TSharedPtr<SWidget> PanelDrawer = LevelEditorTabManager->RestorePanelDrawerFrom(DefaultLayout, LevelEditorContent, OwnerWindow))
+	if (TSharedPtr<SWidget> PanelDrawer = LevelEditorTabManager->RestorePanelDrawer(LevelEditorContent, OwnerWindow))
 	{
 		LevelEditorContent = PanelDrawer.ToSharedRef();
 	}
