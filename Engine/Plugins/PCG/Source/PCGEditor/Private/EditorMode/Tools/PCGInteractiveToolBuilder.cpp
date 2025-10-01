@@ -43,13 +43,23 @@ bool UE::PCG::EditorMode::Tool::BuildTool(UInteractiveTool* InTool)
 	
 	UPCGInteractiveToolSettings* Settings = NewObject<UPCGInteractiveToolSettings>(InTool, SettingsClass);
 	SettingsProperty->SetObjectPropertyValue(const_cast<void*>(PropertyAddress), Settings);
-	if(Settings->Initialize(InTool) == false)
+	if(TValueOrError<bool, FText> Result = Settings->Initialize(InTool); Result.HasError() || (Result.HasValue() && Result.GetValue() == false))
 	{
 		Settings->Cancel(InTool);
 		Settings->Shutdown();
+
+		FText Message = FText::FormatOrdered(LOCTEXT("PCGSettingsInitializationFailedMessage", "Tool {0} failed initialization."), InTool->GetClass()->GetDisplayNameText());
 		
-		FText Message = FText::FormatOrdered(LOCTEXT("PCGSettingsInitializationFailedMessage", "Tool {0} failed initialization on settings {1}"), InTool->GetClass()->GetDisplayNameText(), Settings->GetClass()->GetDisplayNameText());
-		InTool->GetToolManager()->DisplayMessage(Message, EToolMessageLevel::UserError);
+		if(Result.HasError())
+		{
+			Message = Result.GetError();
+		}
+
+		if(Message.IsEmpty() == false)
+		{
+			InTool->GetToolManager()->DisplayMessage(Message, EToolMessageLevel::UserError);
+		}
+		
 		return false;
 	}
 	
