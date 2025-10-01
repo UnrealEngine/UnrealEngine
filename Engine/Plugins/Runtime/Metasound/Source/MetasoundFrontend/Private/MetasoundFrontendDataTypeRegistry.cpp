@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MetasoundFrontendDataTypeRegistry.h"
 
+#include "Containers/UnrealString.h"
 #include "MetasoundLiteral.h"
 #include "MetasoundTrace.h"
 #include "Misc/ScopeLock.h"
@@ -1517,9 +1518,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 
-		FPolymorphicDataTypeBase::FPolymorphicDataTypeBase(const FName InDataTypeName, const FName InParentName)
-			: DataTypeName(InDataTypeName), ParentTypeName(InParentName)
+		FPolymorphicDataTypeBase::FPolymorphicDataTypeBase(const FName InDataTypeName, const FName InParentName, const bool InbIsAbstract)
+			: DataTypeName(InDataTypeName), ParentTypeName(InParentName), bIsAbstract(InbIsAbstract)
 		{
+			UE_LOG(LogMetaSound, Verbose, TEXT("PolymorphicInterface Type=%s, Base=%s, bIsAbstract=%d"),
+				*InDataTypeName.ToString(), *ParentTypeName.ToString(), (int32)bIsAbstract);
+			
 			// Register with Core Registry.
 			PRAGMA_DISABLE_INTERNAL_WARNINGS
 			FPolyRegistry::Get().Register(
