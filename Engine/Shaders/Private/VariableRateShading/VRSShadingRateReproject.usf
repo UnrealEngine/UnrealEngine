@@ -63,6 +63,8 @@ void RescaleVariableRateShading(
 	uint3 DispatchThreadId : SV_DispatchThreadID,
 	uint3 GroupThreadId : SV_GroupThreadID)
 {
+	StereoSetupCS(0); // Needed to support ViewportUVToBufferUV, since that function uses ResolvedView when INSTANCED_STEREO && !MOBILE_MULTI_VIEW
+
 	bool bValidThread = DispatchThreadId.x < ScaledSRIDimensions.x && DispatchThreadId.y < ScaledSRIDimensions.y;
 	
 	uint shadingRate = D3D12_SHADING_RATE_2X2 | (D3D12_SHADING_RATE_2X2 << CONSERVATIVE_SHADING_RATE_SHIFT);
