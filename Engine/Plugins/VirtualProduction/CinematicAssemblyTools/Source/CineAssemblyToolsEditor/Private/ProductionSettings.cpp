@@ -525,6 +525,11 @@ void UProductionSettings::PostEditUndo()
 	ReloadProductionsExtendedData();
 }
 
+bool UProductionSettings::IsValidProductionName(const FString& ProductionName) const
+{
+	return ProductionName.Len() <= ProductionNameMaxLength;
+}
+
 void UProductionSettings::AddProduction()
 {
 	FCinematicProduction NewProduction;
@@ -534,6 +539,12 @@ void UProductionSettings::AddProduction()
 
 void UProductionSettings::AddProduction(const FCinematicProduction& ProductionToAdd)
 {
+	if (!IsValidProductionName(ProductionToAdd.ProductionName))
+	{
+		UE_LOG(LogProductionSettings, Error, TEXT("Failed to add Production named %s because the name is too long. The maximum production name length is %d"), *ProductionToAdd.ProductionName, ProductionNameMaxLength);
+		return;
+	}
+
 	Productions.Add(ProductionToAdd);
 
 	if (Productions.Num() == 1)
@@ -557,6 +568,12 @@ void UProductionSettings::DuplicateProduction(FGuid ProductionID)
 		// Give the duplicate production its own GUID and a unique name
 		DuplicateProduction.ProductionID = FGuid::NewGuid();
 		DuplicateProduction.ProductionName = GetUniqueProductionName(ProductionToCopy->ProductionName);
+
+		if (!IsValidProductionName(DuplicateProduction.ProductionName))
+		{
+			UE_LOG(LogProductionSettings, Error, TEXT("Failed to duplicate Production named %s because the name is too long. The maximum production name length is %d"), *ProductionToCopy->ProductionName, ProductionNameMaxLength);
+			return;
+		}
 
 		Productions.Add(DuplicateProduction);
 
@@ -686,6 +703,12 @@ void UProductionSettings::DeleteProduction(FGuid ProductionID)
 
 void UProductionSettings::RenameProduction(FGuid ProductionID, FString NewName)
 {
+	if (!IsValidProductionName(NewName))
+	{
+		UE_LOG(LogProductionSettings, Error, TEXT("Failed to rename Production to %s because the name is too long. The maximum production name length is %d"), *NewName, ProductionNameMaxLength);
+		return;
+	}
+
 	if (FCinematicProduction* Production = Algo::FindBy(Productions, ProductionID, &FCinematicProduction::ProductionID))
 	{
 		Production->ProductionName = NewName;
