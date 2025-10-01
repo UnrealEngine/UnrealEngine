@@ -350,14 +350,17 @@ namespace UnrealBuildTool
 			bool bDeployByDefault = false;
 
 			// Programs are built in editor configurations (since the editor is like a desktop program too) and game configurations (since we omit the "game" qualification in the configuration name).
-			bool IsProgramProject = ProjectTargets[0].TargetRules != null && ProjectTargets[0].TargetRules!.Type == TargetType.Program;
-			if (!IsProgramProject || SolutionTarget == TargetType.Game || SolutionTarget == TargetType.Editor)
+			bool IsProgramProject = ProjectTargets.Any() && ProjectTargets[0].TargetRules != null && ProjectTargets[0].TargetRules!.Type == TargetType.Program;
 			{
 				// Get the target type we expect to find for this project
 				TargetType TargetConfigurationName = SolutionTarget;
 				if (IsProgramProject)
 				{
 					TargetConfigurationName = TargetType.Program;
+				}
+				else if (SolutionTarget == TargetType.Program)
+				{
+					TargetConfigurationName = TargetType.Game;
 				}
 
 				// Now, we want to find a target in this project that maps to the current solution config combination.  Only up to one target should
@@ -689,12 +692,6 @@ namespace UnrealBuildTool
 							UEBuildPlatform? BuildPlatform;
 							if (UEBuildPlatform.TryGetBuildPlatform(Platform, out BuildPlatform) && (BuildPlatform.HasRequiredSDKsInstalled() == SDKStatus.Valid))
 							{
-								// Now go through all of the target types for this project
-								if (ProjectTargets.Count == 0)
-								{
-									throw new BuildException("Expecting at least one ProjectTarget to be associated with project '{0}' in the TargetProjects list ", ProjectFilePath);
-								}
-
 								foreach (ProjectTarget ProjectTarget in ProjectTargets.OfType<ProjectTarget>())
 								{
 									if (!IsValidProjectPlatformAndConfiguration(ProjectTarget, Platform, Configuration, Logger))
@@ -740,7 +737,7 @@ namespace UnrealBuildTool
 										}
 
 										TargetType TargetConfigurationType = ProjectTarget.TargetRules!.Type;
-										if (!bMakeProjectPerTarget && TargetConfigurationType != TargetType.Game)
+										if (!bMakeProjectPerTarget && TargetConfigurationType != TargetType.Game && TargetConfigurationType != TargetType.Program)
 										{
 											ProjectConfigurationName += "_" + TargetConfigurationType.ToString();
 										}
