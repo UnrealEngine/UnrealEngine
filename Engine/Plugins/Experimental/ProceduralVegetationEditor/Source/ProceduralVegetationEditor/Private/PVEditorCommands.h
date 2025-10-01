@@ -19,4 +19,5 @@ public:
 	//Viewport Commands
 	TSharedPtr<FUICommandInfo> ShowMannequin;
 	TSharedPtr<FUICommandInfo> ShowScaleVisualization;
+	TSharedPtr<FUICommandInfo> AutoFocusViewport;
 };

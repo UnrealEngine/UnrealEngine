@@ -87,6 +87,12 @@ void SPVEditorViewport::BindCommands()
 		FExecuteAction::CreateSP(this, &SPVEditorViewport::ToggleShowScaleVis),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(this, &SPVEditorViewport::IsShowScaleVisChecked));
+
+	CommandList->MapAction(
+		Commands.AutoFocusViewport,
+		FExecuteAction::CreateSP(this, &SPVEditorViewport::ToggleAutofocusViewport),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(this, &SPVEditorViewport::IsAutoFocusViewportChecked));
 }
 
 void SPVEditorViewport::InitVisualizationScene()
@@ -211,6 +217,18 @@ void SPVEditorViewport::SetScaleVisState(bool InEnable)
 	}
 }
 
+void SPVEditorViewport::ToggleAutofocusViewport()
+{
+	UPVEditorSettings* EditorSettings = GetMutableDefault<UPVEditorSettings>();
+	EditorSettings->bAutoFocusViewport = !EditorSettings->bAutoFocusViewport;
+	EditorSettings->SaveConfig();
+}
+
+bool SPVEditorViewport::IsAutoFocusViewportChecked() const
+{
+	return GetDefault<UPVEditorSettings>()->bAutoFocusViewport;
+}
+
 float SPVEditorViewport::GetMannequinOffset() const
 {
 	return GetDefault<UPVEditorSettings>()->MannequinOffset;
@@ -297,6 +315,10 @@ FToolMenuEntry SPVEditorViewport::CreateSettingsToolbarMenu()
 						FToolMenuSection& ScaleVisSection = Submenu->FindOrAddSection(TEXT("PVE_ScaleVisSettings"),
 							LOCTEXT("PVE_ScaleVisSettingsSectionLabel", "Scale Vis. Settings"));
 						ScaleVisSection.AddMenuEntry(FPVEditorCommands::Get().ShowScaleVisualization);
+
+						FToolMenuSection& AutoFocusViewportSection = Submenu->FindOrAddSection(TEXT("PVE_InteractionSettings"),
+							LOCTEXT("PVE_InteractionSettingsSectionLabel", "Interaction Settings"));
+						AutoFocusViewportSection.AddMenuEntry(FPVEditorCommands::Get().AutoFocusViewport);
 					}),
 				/*bInOpenSubMenuOnClick=*/false,
 				FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.GameSettings"));
@@ -465,7 +487,10 @@ void SPVEditorViewport::OnVisualizationModeChanged(EPVVisualizationMode InMode)
 
 		Invalidate();
 
-		bFocusOnNextUpdate = true;
+		if (IsAutoFocusViewportChecked())
+		{
+			bFocusOnNextUpdate = true;
+		}
 	}
 }
 
@@ -477,7 +502,10 @@ void SPVEditorViewport::OnNodeSelectionChanged(UPVBaseSettings* InSettings)
 	
 	CurrentNodeSettings->SetCurrentRenderType(InSettings->GetDefaultRenderType());
 
-	bFocusOnNextUpdate = true;
+	if (IsAutoFocusViewportChecked())
+	{
+		bFocusOnNextUpdate = true;
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
