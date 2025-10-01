@@ -298,7 +298,6 @@ private:
 
 	void SetupVisibilityTexture();
 	void UpdateVisibilityTexture();
-	static void UpdateVisibilityTexture_RenderThread(FTexture2DDynamicResource* TextureResource, const TArray<uint8>& VisibilityBuffer);
 
 private:
 	UPROPERTY()
@@ -315,6 +314,8 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2DDynamic> VisibilityTexture;
+
+	uint32 VisibilityTextureSize;
 
 	// Client only, visibility buffer that is meant to be sent to the GPU
 	TArray<uint8> VisibilityBuffer;
