@@ -9,7 +9,7 @@ public class LiveCodingConsoleTarget : TargetRules
 	public LiveCodingConsoleTarget(TargetInfo Target) : base(Target)
 	{
 		bool UseLiveCoding2ToNotGetCompileWarning = LiveCoding.UseLiveCoding2;
-		if (UseLiveCoding2ToNotGetCompileWarning)
+		if (UseLiveCoding2ToNotGetCompileWarning && !bGenerateProjectFiles)
 		{
 			throw new BuildException("ERROR: LiveCodingConsole is not used when LiveCoding2 is enabled. You should not build this target");
 		}
