@@ -1360,7 +1360,7 @@ bool UAbilitySystemBlueprintLibrary::RemoveLooseGameplayTags(AActor* Actor, cons
 {
 	if (UAbilitySystemComponent* AbilitySysComp = GetAbilitySystemComponent(Actor))
 	{
-		AbilitySysComp->RemoveLooseGameplayTags(GameplayTags, 1);
+		AbilitySysComp->RemoveLooseGameplayTags(GameplayTags, 1, bShouldReplicate ? EGameplayTagReplicationState::CountToOwner : EGameplayTagReplicationState::None);
 
 		return true;
 	}
@@ -1380,11 +1380,11 @@ bool UAbilitySystemBlueprintLibrary::AddGameplayTags(AActor* Actor, const FGamep
 	return false;
 }
 
-bool UAbilitySystemBlueprintLibrary::RemoveGameplayTags(AActor* Actor, const FGameplayTagContainer& GameplayTags)
+bool UAbilitySystemBlueprintLibrary::RemoveGameplayTags(AActor* Actor, const FGameplayTagContainer& GameplayTags, EGameplayTagReplicationState ReplicationRule)
 {
 	if (UAbilitySystemComponent* AbilitySysComp = GetAbilitySystemComponent(Actor))
 	{
-		AbilitySysComp->RemoveLooseGameplayTags(GameplayTags, 1);
+		AbilitySysComp->RemoveLooseGameplayTags(GameplayTags, 1, ReplicationRule);
 
 		return true;
 	}

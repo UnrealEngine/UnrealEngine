@@ -495,7 +495,7 @@ public:
 
 	/** Manually removes a set of tags from a given actor */
 	UFUNCTION(BlueprintCallable, Category="Ability|GameplayEffect")
-	static UE_API bool RemoveGameplayTags(AActor* Actor, const FGameplayTagContainer& GameplayTags);
+	static UE_API bool RemoveGameplayTags(AActor* Actor, const FGameplayTagContainer& GameplayTags, EGameplayTagReplicationState ReplicationRule = EGameplayTagReplicationState::None);
 
 	/** Get the GameplayEffect definition from a GameplayEffectSpecHandle. */
 	UFUNCTION(BlueprintCallable, Category = "Ability|GameplayEffect")
