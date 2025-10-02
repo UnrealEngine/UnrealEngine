@@ -1162,7 +1162,7 @@ void FGeometryCollectionPhysicsProxy::SetSleepingState(const Chaos::FPBDRigidsSo
 {
 	for (FClusterHandle* Handle: SolverParticleHandles)
 	{
-		if (Handle && !Handle->Disabled())
+		if (Handle && !Handle->Disabled() && Handle->IsDynamic())
 		{
 			// Sleeping Geometry Collections:
 			//   A sleeping geometry collection is dynamic internally, and then the top level
