@@ -18,6 +18,7 @@
 #include "Compute/DataInterfaces/PCGStaticMeshDataInterface.h"
 #include "Compute/DataInterfaces/PCGTextureDataInterface.h"
 #include "Compute/DataInterfaces/PCGVirtualTextureDataInterface.h"
+#include "Compute/Packing/PCGDataCollectionPacking.h"
 #include "Data/PCGBasePointData.h"
 #include "Data/PCGTextureData.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
@@ -28,6 +29,11 @@
 #include "RenderResource.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGComputeCommon)
+
+namespace PCGComputeConstants
+{
+	constexpr TCHAR DataLabelTagPrefix[] = { TEXT("PCG_DATA_LABEL") };
+}
 
 namespace PCGComputeHelpers
 {
@@ -217,12 +223,12 @@ namespace PCGComputeHelpers
 
 	int32 GetAttributeIdFromMetadataAttributeIndex(int32 InAttributeIndex)
 	{
-		return InAttributeIndex >= 0 ? (InAttributeIndex + PCGComputeConstants::NUM_RESERVED_ATTRS) : INDEX_NONE;
+		return InAttributeIndex >= 0 ? (InAttributeIndex + PCGDataCollectionPackingConstants::NUM_RESERVED_ATTRS) : INDEX_NONE;
 	}
 
 	int32 GetMetadataAttributeIndexFromAttributeId(int32 InAttributeId)
 	{
-		return InAttributeId >= PCGComputeConstants::NUM_RESERVED_ATTRS ? (InAttributeId - PCGComputeConstants::NUM_RESERVED_ATTRS) : INDEX_NONE;
+		return InAttributeId >= PCGDataCollectionPackingConstants::NUM_RESERVED_ATTRS ? (InAttributeId - PCGDataCollectionPackingConstants::NUM_RESERVED_ATTRS) : INDEX_NONE;
 	}
 
 	FString GetPrefixedDataLabel(const FString& InLabel)

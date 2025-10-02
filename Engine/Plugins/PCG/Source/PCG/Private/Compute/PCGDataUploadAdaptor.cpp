@@ -8,6 +8,7 @@
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGKernelHelpers.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
+#include "Compute/Packing/PCGDataCollectionPacking.h"
 
 #include "RenderCaptureInterface.h"
 #include "RenderGraphBuilder.h"
@@ -144,7 +145,7 @@ bool FPCGDataUploadAdaptor::PrepareData_GameThread(const UPCGComputeKernel* InPr
 	}
 	else
 	{
-		const uint64 BufferSize = TargetDataCollectionDesc->ComputePackedSizeBytes();
+		const uint64 BufferSize = PCGDataCollectionPackingHelpers::ComputePackedSizeBytes(TargetDataCollectionDesc);
 		if (PCGComputeHelpers::IsBufferSizeTooLarge(BufferSize))
 		{
 			return true;
@@ -188,7 +189,7 @@ bool FPCGDataUploadAdaptor::PrepareData_GameThread(const UPCGComputeKernel* InPr
 		PCGComputeHelpers::NotifyCPUToGPUUpload(Binding, InProducerKernel, InProducerSettings);
 #endif
 
-		TargetDataCollectionDesc->PackDataCollection(Binding->GetInputDataCollection(), InputPinLabel, Binding, PackedDataCollection);
+		PCGDataCollectionPackingHelpers::PackDataCollection(Binding->GetInputDataCollection(), TargetDataCollectionDesc, InputPinLabel, Binding, PackedDataCollection);
 	}
 
 	return true;
@@ -200,7 +201,7 @@ FRDGBufferSRVRef FPCGDataUploadAdaptor::GetAttributeRemapBufferSRV(FRDGBuilder& 
 	check(ExternalBufferForReuse);
 
 	// Mapping created for all non-system attributes (system attributes always have fixed IDs).
-	OutFirstRemappedAttributeId = PCGComputeConstants::NUM_RESERVED_ATTRS;
+	OutFirstRemappedAttributeId = PCGDataCollectionPackingConstants::NUM_RESERVED_ATTRS;
 
 	FRDGBufferRef Buffer = nullptr;
 

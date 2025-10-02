@@ -11,6 +11,7 @@
 #include "Compute/PCGDataBinding.h"
 #include "Compute/BuiltInKernels/PCGCountUniqueAttributeValuesKernel.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
+#include "Compute/Packing/PCGMeshSpawnerPacking.h"
 #include "Compute/PrimitiveFactories/PCGPrimitiveFactoryISKMC.h"
 #include "Elements/PCGSkinnedMeshSpawner.h"
 #include "Elements/PCGSkinnedMeshSpawnerKernel.h"
@@ -520,7 +521,7 @@ void UPCGSkinnedMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext*
 			}
 		}
 
-		PCGDataForGPUHelpers::ComputeCustomFloatPacking(InContext, Settings, AttributeSelectors.GetValue(), InBinding, InputDataDesc, CustomFloatCount, AttributeIdOffsetStrides);
+		PCGMeshSpawnerPackingHelpers::ComputeCustomFloatPacking(InContext, Settings, AttributeSelectors.GetValue(), InputDataDesc, CustomFloatCount, AttributeIdOffsetStrides);
 	}
 
 	if (Settings->MeshSelectorParameters)

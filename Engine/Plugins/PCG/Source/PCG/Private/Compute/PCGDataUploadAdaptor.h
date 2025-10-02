@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Compute/PCGDataForGPU.h"
+#include "Compute/PCGDataDescription.h"
 
 #include "CoreMinimal.h"
 #include "RendererInterface.h"

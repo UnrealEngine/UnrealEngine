@@ -10,8 +10,10 @@
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
+#include "Compute/Packing/PCGDataCollectionPacking.h"
 #include "Metadata/PCGMetadata.h"
 
+#include "RenderGraphResources.h"
 #include "ComputeFramework/ComputeKernelCompileResult.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGComputeGraph)
@@ -253,7 +255,7 @@ void UPCGComputeGraph::DebugLogDataDescriptions(const UPCGDataBinding* InBinding
 				// If attribute comes from an upstream GPU buffer, display the attribute ID in the upstream buffer.
 				int32 SourceBufferAttributeId = INDEX_NONE;
 
-				if (AttributeDesc.AttributeId >= PCGComputeConstants::NUM_RESERVED_ATTRS && UpstreamDataCollectionInfo)
+				if (AttributeDesc.AttributeId >= PCGDataCollectionPackingConstants::NUM_RESERVED_ATTRS && UpstreamDataCollectionInfo)
 				{
 					const int32 GraphAttributeIndex = PCGComputeHelpers::GetMetadataAttributeIndexFromAttributeId(AttributeDesc.AttributeId);
 					const int32* FoundIndex = InBinding->GetGraphAttributeToSourceBufferAttributeIndex().Find({ GraphAttributeIndex, UpstreamDataCollectionInfo->GetBuffer() });

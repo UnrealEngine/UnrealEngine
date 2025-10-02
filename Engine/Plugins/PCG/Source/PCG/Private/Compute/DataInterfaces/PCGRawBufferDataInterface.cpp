@@ -18,6 +18,32 @@
 namespace PCGRawBufferDataInterface
 {
 	static TCHAR const* TemplateFilePath = TEXT("/Plugin/PCG/Private/PCGRawBufferDataInterface.ush");
+
+	/** Computes the size (in bytes) of the data description after packing. */
+	uint64 ComputePackedSizeBytes(const FPCGDataDesc& InDataDesc)
+	{
+		return InDataDesc.GetElementCount().X * sizeof(uint32);
+	}
+
+	/** Computes the size (in bytes) of the data collection after packing. */
+	uint64 ComputePackedSizeBytes(TSharedPtr<const FPCGDataCollectionDesc> InDataCollectionDesc)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(PCGRawBufferPacking::ComputePackedSizeBytes);
+
+		uint64 TotalDataSizeBytes = 0;
+
+		if (InDataCollectionDesc)
+		{
+			const TArray<FPCGDataDesc>& DataDescs = InDataCollectionDesc->DataDescs;
+
+			for (const FPCGDataDesc& DataDesc : DataDescs)
+			{
+				TotalDataSizeBytes += ComputePackedSizeBytes(DataDesc);
+			}
+		}
+	
+		return TotalDataSizeBytes;
+	}
 }
 
 void UPCGRawBufferDataInterface::GetSupportedOutputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
@@ -119,7 +145,7 @@ bool UPCGRawBufferDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* In
 
 	if (const TSharedPtr<const FPCGDataCollectionDesc> ProducerPinDesc = InBinding->GetCachedKernelPinDataDesc(GetGraphBindingIndex()); ensure(ProducerPinDesc))
 	{
-		const uint64 PackedSizeBytes = ProducerPinDesc->ComputePackedSizeBytes();
+		const uint64 PackedSizeBytes = PCGRawBufferDataInterface::ComputePackedSizeBytes(ProducerPinDesc);
 
 		if (!PCGComputeHelpers::IsBufferSizeTooLarge(PackedSizeBytes))
 		{

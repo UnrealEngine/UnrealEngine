@@ -16,11 +16,7 @@ class UObject;
 class UPCGSettings;
 struct FPCGGPUCompilationContext;
 struct FPCGContext;
-struct FPCGDataCollectionDesc;
-struct FPCGDataDesc;
 struct FPCGPinProperties;
-struct FPCGPinPropertiesGPU;
-struct FPCGTaggedData;
 
 class FRHIShaderResourceView;
 
@@ -61,44 +57,8 @@ enum class EPCGElementDimension : uint8
 
 namespace PCGComputeConstants
 {
-	constexpr int MAX_NUM_ATTRS = 128;
-	constexpr int NUM_RESERVED_ATTRS = 32; // Reserved for point properties, spline accessors, etc.
-	constexpr int MAX_NUM_CUSTOM_ATTRS = MAX_NUM_ATTRS - NUM_RESERVED_ATTRS; // Reserved for custom attributes
-
-	constexpr int DATA_COLLECTION_HEADER_SIZE_BYTES = 4; // 4 bytes for NumData
-	constexpr int DATA_HEADER_PREAMBLE_SIZE_BYTES = 12; // 4 bytes for DataType, 4 bytes for NumAttrs, 4 bytes for NumElements
-	constexpr int ATTRIBUTE_HEADER_SIZE_BYTES = 8; // 4 bytes for PackedIdAndStride, 4 bytes for data start address
-	constexpr int DATA_HEADER_SIZE_BYTES = DATA_HEADER_PREAMBLE_SIZE_BYTES + MAX_NUM_ATTRS * ATTRIBUTE_HEADER_SIZE_BYTES;
-
-	constexpr int POINT_DATA_TYPE_ID = 0;
-	constexpr int PARAM_DATA_TYPE_ID = 1;
-
-	constexpr int NUM_POINT_PROPERTIES = 9;
-	constexpr int POINT_POSITION_ATTRIBUTE_ID = 0;
-	constexpr int POINT_ROTATION_ATTRIBUTE_ID = 1;
-	constexpr int POINT_SCALE_ATTRIBUTE_ID = 2;
-	constexpr int POINT_BOUNDS_MIN_ATTRIBUTE_ID = 3;
-	constexpr int POINT_BOUNDS_MAX_ATTRIBUTE_ID = 4;
-	constexpr int POINT_COLOR_ATTRIBUTE_ID = 5;
-	constexpr int POINT_DENSITY_ATTRIBUTE_ID = 6;
-	constexpr int POINT_SEED_ATTRIBUTE_ID = 7;
-	constexpr int POINT_STEEPNESS_ATTRIBUTE_ID = 8;
-
-	constexpr uint32 KernelExecutedFlag = 1 << 31;
-
-	// PackedAttributeInfo bitmasks
-	constexpr uint32 AttributeStrideMask = 0xFF;
-	constexpr uint32 AttributeAllocatedMask = 1 << 31;
-
 	constexpr int32 MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER = 256;
-
 	constexpr uint32 THREAD_GROUP_SIZE = 64;
-
-	// Used to represent invalid/removed points. We use a value slightly less than max float,
-	// as not all platforms support float infinity in shaders.
-	constexpr float INVALID_DENSITY = 3.402823e+38f;
-
-	constexpr TCHAR DataLabelTagPrefix[] = { TEXT("PCG_DATA_LABEL") };
 }
 
 namespace PCGComputeHelpers
@@ -130,10 +90,10 @@ namespace PCGComputeHelpers
 
 #if PCG_KERNEL_LOGGING_ENABLED
 	/** Logs a warning on a GPU node in the graph and console. */
-	void LogKernelWarning(const FPCGContext* Context, const UPCGSettings* Settings, const FText& InText);
+	PCG_API void LogKernelWarning(const FPCGContext* Context, const UPCGSettings* Settings, const FText& InText);
 
 	/** Logs an error on a GPU node in the graph and console. */
-	void LogKernelError(const FPCGContext* Context, const UPCGSettings* Settings, const FText& InText);
+	PCG_API void LogKernelError(const FPCGContext* Context, const UPCGSettings* Settings, const FText& InText);
 #endif
 
 	/** Returns true if the given buffer size is dangerously large. Optionally emits error log. */
@@ -164,8 +124,8 @@ namespace PCGComputeHelpers
 
 	UPCGComputeDataInterface* CreateOutputPinDataInterface(const FCreateDataInterfaceParams& InParams);
 
-	void NotifyGPUToCPUReadback(UPCGDataBinding* InBinding, const UPCGComputeKernel* InKernel, const UPCGSettings* InSettings);
-	void NotifyCPUToGPUUpload(UPCGDataBinding* InBinding, const UPCGComputeKernel* InKernel, const UPCGSettings* InSettings);
+	PCG_API void NotifyGPUToCPUReadback(UPCGDataBinding* InBinding, const UPCGComputeKernel* InKernel, const UPCGSettings* InSettings);
+	PCG_API void NotifyCPUToGPUUpload(UPCGDataBinding* InBinding, const UPCGComputeKernel* InKernel, const UPCGSettings* InSettings);
 #endif
 }
 
@@ -206,7 +166,7 @@ struct FPCGPinReference
 	FName Label;
 };
 
-uint32 GetTypeHash(const FPCGPinReference& In);
+PCG_API uint32 GetTypeHash(const FPCGPinReference& In);
 
 /** A connection for wiring kernels within a node. */
 struct FPCGKernelEdge
@@ -243,7 +203,7 @@ public:
 	{
 	}
 
-	bool operator==(const FPCGKernelPin& Other) const = default;
+	PCG_API bool operator==(const FPCGKernelPin& Other) const = default;
 
 public:
 	UPROPERTY()
@@ -255,7 +215,7 @@ public:
 	UPROPERTY()
 	bool bIsInput = false;
 
-	friend uint32 GetTypeHash(const FPCGKernelPin& In);
+	PCG_API friend uint32 GetTypeHash(const FPCGKernelPin& In);
 };
 
 /** Helper struct for serializing data labels. */

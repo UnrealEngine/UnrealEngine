@@ -6,28 +6,13 @@
 #include "PCGData.h"
 #include "Compute/PCGComputeCommon.h"
 
-#include "RenderGraphResources.h"
-#include "RHIGPUReadback.h"
-#include "Misc/SpinLock.h"
+#include "PCGDataDescription.generated.h"
 
-#include "PCGDataForGPU.generated.h"
-
-class FReferenceCollector;
+class UPCGData;
 class UPCGDataBinding;
-class UPCGMetadata;
-class UPCGPin;
-class UPCGSettings;
-struct FPCGContext;
 enum class EPCGElementMultiplicity : uint8;
 enum class EPCGMetadataTypes : uint8;
 enum class EPCGPointNativeProperties : uint32;
-
-enum class EPCGUnpackDataCollectionResult
-{
-	Success,
-	DataMismatch,
-	NoData
-};
 
 UENUM()
 enum class EPCGKernelAttributeType : uint8
@@ -164,8 +149,6 @@ public:
 	FPCGDataDesc(FPCGDataTypeIdentifier InType, FIntVector4 InElementCount);
 	FPCGDataDesc(const FPCGTaggedData& InTaggedData, const UPCGDataBinding* InBinding);
 
-	uint64 ComputePackedSizeBytes() const;
-
 	bool HasElementsMetadataDomainAttributes() const;
 
 	bool ContainsAttribute(FPCGAttributeIdentifier InAttributeIdentifier) const;
@@ -228,20 +211,6 @@ struct FPCGDataCollectionDesc
 	/** Create an FPCGDataCollectionDesc from another FPCGDataCollectionDesc. */
 	static PCG_API TSharedPtr<FPCGDataCollectionDesc> MakeSharedFrom(const TSharedPtr<const FPCGDataCollectionDesc> InOtherDataDesc);
 
-	/** Computes the size (in bytes) of the header portion of the packed data collection buffer. */
-	uint32 ComputePackedHeaderSizeBytes() const;
-
-	/** Computes the size (in bytes) of the data collection after packing. */
-	uint64 ComputePackedSizeBytes() const;
-
-	void WriteHeader(TArray<uint32>& OutPackedDataCollectionHeader) const;
-
-	/** Pack a data collection into the GPU data format. DataDescs defines which attributes are packed. */
-	void PackDataCollection(const FPCGDataCollection& InDataCollection, FName InPin, const UPCGDataBinding* InDataBinding, TArray<uint32>& OutPackedDataCollection) const;
-
-	/** Unpack a buffer of 8-bit uints to a data collection. */
-	EPCGUnpackDataCollectionResult UnpackDataCollection(FPCGContext* InContext, const TArray<uint8>& InPackedData, FName InPin, const TArray<FString>& InStringTable, FPCGDataCollection& OutDataCollection) const;
-
 	/** Compute total number of processing elements. */
 	PCG_API uint32 ComputeTotalElementCount() const;
 
@@ -270,61 +239,10 @@ private:
 	FPCGDataCollectionDesc() = default;
 };
 
-/** A proxy for a data collection residing in a GPU buffer along with functionality to retrieve the data on the CPU. Holds onto GPU memory. */
-struct FPCGProxyForGPUDataCollection : public TSharedFromThis<FPCGProxyForGPUDataCollection>
-{
-public:
-	FPCGProxyForGPUDataCollection(TRefCountPtr<FRDGPooledBuffer> InBuffer, uint32 InBufferSizeBytes, TSharedPtr<const FPCGDataCollectionDesc> InDescription, const TArray<FString>& InStringTable);
-
-	/** Populates a CPU data object representing the GPU data for the given index, performing a readback from GPU->CPU if required. */
-	bool GetCPUData(FPCGContext* InContext, int32 InDataIndex, FPCGTaggedData& OutData);
-
-	const TRefCountPtr<FRDGPooledBuffer>& GetBuffer() const { return Buffer; }
-
-	uint32 GetBufferSizeBytes() const { return BufferSizeBytes; }
-
-	TSharedPtr<const FPCGDataCollectionDesc> GetDescription() const { return Description; }
-
-	const TArray<FString>& GetStringTable() const { return StringTable; }
-
-protected:
-	/** Persistent GPU buffer that can be read back. Buffer will be freed when this ref count is 0. */
-	TRefCountPtr<FRDGPooledBuffer> Buffer;
-
-	uint32 BufferSizeBytes = 0;
-
-	TSharedPtr<const FPCGDataCollectionDesc> Description = nullptr;
-
-	/** Used to comprehend string IDs in buffer. */
-	TArray<FString> StringTable;
-
-	/** Read back data. Populated once upon first readback request. */
-	TArray<const FPCGTaggedData> ReadbackData;
-	TArray<TStrongObjectPtr<const UPCGData>> ReadbackDataRefs;
-
-	TSharedPtr<FRHIGPUBufferReadback> ReadbackRequest;
-
-	TArray<uint8> RawReadbackData;
-
-	std::atomic<bool> bReadbackDataProcessed = false;
-
-	bool bReadbackDataArrived = false;
-
-	UE::FSpinLock ReadbackLock;
-};
-
-namespace PCGDataForGPUHelpers
+namespace PCGDataDescriptionHelpers
 {
 	/** Returns GPU type that will be used to represent the given metadata type. */
 	EPCGKernelAttributeType GetAttributeTypeFromMetadataType(EPCGMetadataTypes MetadataType);
 
-	/** Compute how attributes can be packed to custom floats. */
-	void ComputeCustomFloatPacking(
-		FPCGContext* InContext,
-		const UPCGSettings* InSettings,
-		TConstArrayView<FPCGAttributePropertyInputSelector> InAttributeSelectors,
-		const UPCGDataBinding* InBinding,
-		const TSharedPtr<const FPCGDataCollectionDesc> InDataCollectionDescription,
-		uint32& OutCustomFloatCount,
-		TArray<FUint32Vector4>& OutAttributeIdOffsetStrides);
+	int GetAttributeTypeStrideBytes(EPCGKernelAttributeType Type);
 }
