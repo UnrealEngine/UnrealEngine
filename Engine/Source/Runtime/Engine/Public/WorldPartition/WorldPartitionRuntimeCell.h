@@ -467,3 +467,43 @@ public:
 	friend class UWorldPartitionStreamingPolicy;
 	friend struct FSpatialHashStreamingGrid;
 };
+
+[[nodiscard]] constexpr bool operator == (EWorldPartitionRuntimeCellState a, EDataLayerRuntimeState b)
+{
+	return static_cast<uint8>(a) == static_cast<uint8>(b);
+}
+
+[[nodiscard]] constexpr bool operator == (EDataLayerRuntimeState a, EWorldPartitionRuntimeCellState b)
+{
+	return static_cast<uint8>(a) == static_cast<uint8>(b);
+}
+
+[[nodiscard]] constexpr bool operator != (EWorldPartitionRuntimeCellState a, EDataLayerRuntimeState b)
+{
+	return !(a == b);
+}
+
+[[nodiscard]] constexpr bool operator != (EDataLayerRuntimeState a, EWorldPartitionRuntimeCellState b)
+{
+	return !(a == b);
+}
+
+[[nodiscard]] constexpr bool operator < (EWorldPartitionRuntimeCellState a, EDataLayerRuntimeState b)
+{
+	return static_cast<uint8>(a) < static_cast<uint8>(b);
+}
+
+[[nodiscard]] constexpr bool operator < (EDataLayerRuntimeState a, EWorldPartitionRuntimeCellState b)
+{
+	return static_cast<uint8>(a) < static_cast<uint8>(b);
+}
+
+[[nodiscard]] constexpr bool operator > (EWorldPartitionRuntimeCellState a, EDataLayerRuntimeState b)
+{
+	return static_cast<uint8>(a) > static_cast<uint8>(b);
+}
+
+[[nodiscard]] constexpr bool operator > (EDataLayerRuntimeState a, EWorldPartitionRuntimeCellState b)
+{
+	return static_cast<uint8>(a) > static_cast<uint8>(b);
+}

@@ -19,6 +19,13 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldPartitionRuntimeCell)
 
+static_assert(std::is_same<std::underlying_type<EDataLayerRuntimeState>::type, uint8>::value);
+static_assert(std::is_same<std::underlying_type<EWorldPartitionRuntimeCellState>::type, uint8>::value);
+
+static_assert(static_cast<uint8>(EWorldPartitionRuntimeCellState::Unloaded) == static_cast<uint8>(EDataLayerRuntimeState::Unloaded));
+static_assert(static_cast<uint8>(EWorldPartitionRuntimeCellState::Loaded) == static_cast<uint8>(EDataLayerRuntimeState::Loaded));
+static_assert(static_cast<uint8>(EWorldPartitionRuntimeCellState::Activated) == static_cast<uint8>(EDataLayerRuntimeState::Activated));
+
 UWorldPartitionRuntimeCell::UWorldPartitionRuntimeCell(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, bIsAlwaysLoaded(false)

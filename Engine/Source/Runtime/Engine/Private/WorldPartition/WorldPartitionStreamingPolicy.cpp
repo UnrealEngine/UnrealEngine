@@ -1103,7 +1103,12 @@ bool UWorldPartitionStreamingPolicy::IsStreamingCompleted(const TArray<FWorldPar
 		QuerySource.bUseGridLoadingRange = true;
 		QuerySource.Radius = 0.f;
 		QuerySource.bDataLayersOnly = false;
-		QuerySource.DataLayers = (StreamingSource.TargetState == EStreamingSourceTargetState::Loaded) ? DataLayerManager->GetEffectiveLoadedDataLayerNames().Array() : DataLayerManager->GetEffectiveActiveDataLayerNames().Array();
+		// Always include active Data Layers even when testing loaded because we are querrying in non-exact state
+		QuerySource.DataLayers = DataLayerManager->GetEffectiveActiveDataLayerNames().Array();
+		if (StreamingSource.TargetState == EStreamingSourceTargetState::Loaded)
+		{
+			QuerySource.DataLayers.Append(DataLayerManager->GetEffectiveLoadedDataLayerNames().Array());
+		}
 
 		// Execute query
 		const EWorldPartitionRuntimeCellState QueryState = (StreamingSource.TargetState == EStreamingSourceTargetState::Loaded) ? EWorldPartitionRuntimeCellState::Loaded : EWorldPartitionRuntimeCellState::Activated;
@@ -1125,7 +1130,19 @@ bool UWorldPartitionStreamingPolicy::IsStreamingCompleted(EWorldPartitionRuntime
 	bool bResult = true;
 	for (const FWorldPartitionStreamingQuerySource& QuerySource : QuerySources)
 	{
-		WorldPartition->RuntimeHash->ForEachStreamingCellsQuery(QuerySource, [QuerySource, QueryState, bExactState, bIsHLODEnabled, DataLayerManager, &StreamingContext, &bResult](const UWorldPartitionRuntimeCell* Cell)
+		// Verify that the state of the query data layers are in the query target state (or greater if not querying for exact state)
+		bool bAreQueryDLsInTargetState = true;
+		for (const FName& QueryDataLayer : QuerySource.DataLayers)
+		{
+			EDataLayerRuntimeState QueryDataLayerState = StreamingContext.GetDataLayerEffectiveRuntimeState(QueryDataLayer);
+			if ((QueryDataLayerState != QueryState) && (bExactState || QueryDataLayerState < QueryState))
+			{
+				bAreQueryDLsInTargetState = false;
+				break;
+			}
+		}
+
+		WorldPartition->RuntimeHash->ForEachStreamingCellsQuery(QuerySource, [QuerySource, QueryState, bExactState, bIsHLODEnabled, DataLayerManager, bAreQueryDLsInTargetState, &StreamingContext, &bResult](const UWorldPartitionRuntimeCell* Cell)
 		{
 			const EWorldPartitionRuntimeCellState CellState = Cell->GetCurrentState();
 
@@ -1139,30 +1156,21 @@ bool UWorldPartitionStreamingPolicy::IsStreamingCompleted(EWorldPartitionRuntime
 					bSkipCell = Cell->GetIsHLOD();
 				}
 
-				// Test if cell is already in the effective wanted state.
-				// Note that GetCellEffectiveWantedState always return Activated when the cell has no data layers.
-				// In this case, continue testing the QueryState with the CellState to respect bExactState.
 				if (!bSkipCell && Cell->HasDataLayers())
 				{
+					if (!bAreQueryDLsInTargetState)
+					{
+						bResult = false;
+						return false;
+					}
+
+					// Because we already validated that the queried data layers are in the proper effective state
+					// if the cell wanted state is not in the proper queried state, it's because of unquerried cell data layer states.
+					// In this case, we must ignore the cell.
 					const EDataLayerRuntimeState CellWantedState = Cell->GetCellEffectiveWantedState(StreamingContext);
-					bSkipCell = (CellState == EWorldPartitionRuntimeCellState::Unloaded && CellWantedState == EDataLayerRuntimeState::Unloaded) || 
-								(CellState == EWorldPartitionRuntimeCellState::Loaded && CellWantedState == EDataLayerRuntimeState::Loaded) || 
-								(CellState == EWorldPartitionRuntimeCellState::Activated && CellWantedState == EDataLayerRuntimeState::Activated);
+					bSkipCell = ((CellWantedState != QueryState) && (bExactState || CellWantedState < QueryState));
 				}
 
-				// If we are querying for Unloaded/Loaded but a Cell is part of a data layer outside of the query that is activated do not consider it
-				if (!bSkipCell && QueryState < CellState)
-				{
-					for (const FName& CellDataLayer : Cell->GetDataLayers())
-					{
-						if (!QuerySource.DataLayers.Contains(CellDataLayer) && DataLayerManager->GetDataLayerInstanceEffectiveRuntimeState(DataLayerManager->GetDataLayerInstanceFromName(CellDataLayer)) > EDataLayerRuntimeState::Unloaded)
-						{
-							bSkipCell = true;
-							break;
-						}
-					}
-				}
-								
 				if (!bSkipCell && (bExactState || CellState < QueryState))
 				{
 					bResult = false;

@@ -162,6 +162,7 @@ public:
 	static ENGINE_API FWorldPartitionStreamingContext Create(const UWorld* InWorld);
 	ENGINE_API FWorldPartitionStreamingContext();
 	bool IsValid() const { return bIsValid; }
+	ENGINE_API EDataLayerRuntimeState GetDataLayerEffectiveRuntimeState(FName DataLayerName) const;
 
 private:
 	ENGINE_API FWorldPartitionStreamingContext(const UWorld* InWorld);

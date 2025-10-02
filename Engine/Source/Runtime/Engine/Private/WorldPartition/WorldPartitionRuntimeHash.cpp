@@ -809,6 +809,14 @@ FWorldPartitionStreamingContext::FWorldPartitionStreamingContext(EWorldPartition
 	, UpdateStreamingStateEpoch(InUpdateStreamingStateEpoch)
 {}
 
+EDataLayerRuntimeState FWorldPartitionStreamingContext::GetDataLayerEffectiveRuntimeState(FName DataLayerName) const
+{
+	check(IsValid());
+	check(DataLayerEffectiveStates);
+	check(!DataLayerName.IsNone());
+	return !DataLayerName.IsNone() ? DataLayerEffectiveStates->GetDataLayerEffectiveRuntimeStateByName(DataLayerName) : EDataLayerRuntimeState::Unloaded;
+}
+
 EDataLayerRuntimeState FWorldPartitionStreamingContext::ResolveDataLayerRuntimeState(const FDataLayerInstanceNames& InDataLayers) const
 {
 	if (InDataLayers.IsEmpty())
