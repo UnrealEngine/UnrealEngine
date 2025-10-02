@@ -32,7 +32,7 @@ public:
 	virtual ~FVirtualTextureChunkStreamingManager();
 
 	// IStreamingManager interface
-	virtual void UpdateResourceStreaming(float DeltaTime, bool bProcessEverything = false) override;
+	ENGINE_API void UpdateResourceStreaming(float DeltaTime, bool bProcessEverything = false) override;
 	virtual int32 BlockTillAllRequestsFinished(float TimeLimit = 0.0f, bool bLogResults = false) override;
 	virtual void CancelForcedResources() override;
 	virtual void NotifyLevelChange() override {}

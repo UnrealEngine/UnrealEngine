@@ -111,6 +111,7 @@ public:
 	void VirtualTextureFeedbackBegin(FRDGBuilder& GraphBuilder, FIntPoint TargetSize, ERHIFeatureLevel::Type FeatureLevel) const;
 	void VirtualTextureFeedbackEnd(FRDGBuilder& GraphBuilder) const;
 	void VirtualTextureFeedbackSync(FRHICommandListImmediate& RHICmdList, ERHIFeatureLevel::Type FeatureLevel) const;
+	void EndFrame(FRHICommandListImmediate& RHICmdList);
 
 	static bool ValidateMaterialShaderMap(UMaterial* InMaterial, FShaderType* InPixelShaderType);
 };
@@ -265,6 +266,8 @@ public:
 			{
 				VirtualTextureFeedbackSync(RHI, FeatureLevel);
 			}
+
+			EndFrame(RHI);
 		}
 	}
 
