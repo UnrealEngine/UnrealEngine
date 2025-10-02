@@ -286,7 +286,7 @@ EConvertQueryResult ConvertQueryImpactHitImp(const UWorld* World, const THitLoca
 	SCOPE_CYCLE_COUNTER(STAT_ConvertQueryImpactHit);
 
 #if WITH_EDITOR
-	if(bReturnFaceIndex && World->IsGameWorld())
+	if(bReturnFaceIndex && World && World->IsGameWorld())
 	{
 		if(UPhysicsSettings::Get()->bSuppressFaceRemapTable)
 		{
