@@ -50,26 +50,27 @@ protected:
 	TObjectPtr<UPCGDefaultExecutionSource> ExecutionSource;
 
 private:
+	static const FName CollectionSpreadSheetTabId;
+	
 	TObjectPtr<UProceduralVegetation> ProceduralVegetationBeingEdited = nullptr;
 	TObjectPtr<UPCGEditorGraphNodeBase> SelectedNode = nullptr;
 	TObjectPtr<UPCGEditorGraphNodeBase> NodeBeingInspected = nullptr;
-	TArray<TSharedRef<SPVEditorViewport>> ViewportWidgets;
 	
-	FDateTime SessionStartTime;
-
-	static const FName CollectionSpreadSheetTabId;
-
-	TWeakPtr<SDockTab> CollectionSpreadSheetTab;
+	TArray<TSharedRef<SPVEditorViewport>> ViewportWidgets;
 	TSharedPtr<SCollectionSpreadSheetWidget> CollectionSpreadSheetWidget;
 
+	TWeakPtr<SDockTab> CollectionSpreadSheetTab;
+	
+	FDateTime SessionStartTime;
+	
 	TSharedRef<SCollectionSpreadSheetWidget> CreateCollectionSpreadSheetWidget();
 
 	TSharedRef<SDockTab> SpawnTab_CollectionSpreadSheet(const FSpawnTabArgs& SpawnTabArgs);
 	
 	void UpdateCollectionSpreadSheet(const UPCGNode* InSelectedNode) const;
 	
-	bool GetCollectionFromNode(const UPCGNode* InNode, FName& OutPinName, FManagedArrayCollection& OutCollection) const;
 	void OnExport_Clicked();
+
 	FReply ExportInternal();
 	
 	void OnLockNodeSelection();
@@ -81,4 +82,5 @@ protected:
 	
 	const UPVData* GetPVDataFromNode(const UPCGNode* InNode, FName& OutPinName) const;
 	virtual bool CanToggleInspected() const override;
+	bool GetCollectionFromNode(const UPCGNode* InNode, FName& OutPinName, FManagedArrayCollection& OutCollection) const;
 };

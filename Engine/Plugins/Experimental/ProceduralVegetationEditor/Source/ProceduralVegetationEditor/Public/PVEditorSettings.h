@@ -6,6 +6,13 @@
 
 #include "PVEditorSettings.generated.h"
 
+UENUM()
+enum class EPVExportType
+{
+	Selection	UMETA(DisplayName = "Selected output node"),
+	BatchExport UMETA(DisplayName = "Batch export")
+};
+
 UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, meta = (DisplayName = "Procedural Vegetation Editor Settings"))
 class UPVEditorSettings : public UObject
 {
@@ -36,5 +43,5 @@ public:
 	bool bAutoFocusViewport = true;
 
 	UPROPERTY(EditAnywhere, config, Category = Settings)
-	int bExportType = 0;
+	EPVExportType ExportType = EPVExportType::Selection;
 };
