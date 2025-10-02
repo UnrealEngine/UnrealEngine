@@ -39,11 +39,16 @@ public:
 class SPVEditorViewport : public SPCGEditorViewport
 {
 public:
+	SLATE_BEGIN_ARGS(SPVEditorViewport) {}
+	SLATE_END_ARGS()
+
 	virtual ~SPVEditorViewport() override;
+
+	void Construct(const FArguments& InArgs);
 	FToolMenuEntry CreateSettingsToolbarMenu();
 	FToolMenuEntry CreateVisualizationModeToolbarMenu();
 
-	void OnNodeSelectionChanged(UPVBaseSettings* InSettings);
+	void OnNodeInspectionChanged(UPVBaseSettings* InSettings);
 
 protected:
 	//~ Begin SEditorViewport Interface
@@ -75,11 +80,11 @@ private:
 
 	TArray<EPVRenderType> SupportedRenderTypes;
 	EPVVisualizationMode CurrentVisualizationMode = EPVVisualizationMode::Default;
-	TObjectPtr<UPVBaseSettings> CurrentNodeSettings = nullptr;
+	TObjectPtr<UPVBaseSettings> InspectedNodeSettings = nullptr;
 
 	void OnVisualizationModeChanged(EPVVisualizationMode InMode);
 
-	bool bFocusOnNextUpdate = false;
+	bool bFocusOnNextUpdate = true;
 
 protected:
 	virtual void OnSetupScene() override;

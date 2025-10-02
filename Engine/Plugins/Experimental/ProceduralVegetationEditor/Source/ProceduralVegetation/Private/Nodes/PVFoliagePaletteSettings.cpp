@@ -27,6 +27,7 @@ FText UPVFoliagePaletteSettings::GetNodeTooltipText() const
 		"Allows the user to visualize and optionally change the foliage meshes. "
 		"Foliage mesh data is loaded from the Procedrual Vegetation preset. "
 		"The user can replace or remove foliage meshes. The placement of folliage meshes is driven by the procedural vegetaiton preset and cannot be modifed"
+		"\n\nPress Ctrl + L to lock/unlock node output"
 	);
 }
 

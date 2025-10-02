@@ -3,6 +3,7 @@
 #include "SPVEditorViewport.h"
 #include "AdvancedPreviewScene.h"
 #include "AdvancedPreviewSceneMenus.h"
+#include "PCGEditorSettings.h"
 #include "PVEditorCommands.h"
 #include "PVEditorSettings.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
@@ -28,6 +29,18 @@ SPVEditorViewport::~SPVEditorViewport()
 	if (UToolMenus::Get()->IsMenuRegistered(ToolbarName))
 	{
 		UToolMenus::Get()->RemoveMenu(ToolbarName);
+	}
+}
+
+void SPVEditorViewport::Construct(const FArguments& InArgs)
+{
+	SPCGEditorViewport::Construct(SPCGEditorViewport::FArguments());
+
+	UPCGEditorSettings* PCGEditorSettings = GetMutableDefault<UPCGEditorSettings>();
+
+	if (PCGEditorSettings)
+	{
+		PCGEditorSettings->bAutoFocusViewport = IsAutoFocusViewportChecked();
 	}
 }
 
@@ -222,6 +235,9 @@ void SPVEditorViewport::ToggleAutofocusViewport()
 	UPVEditorSettings* EditorSettings = GetMutableDefault<UPVEditorSettings>();
 	EditorSettings->bAutoFocusViewport = !EditorSettings->bAutoFocusViewport;
 	EditorSettings->SaveConfig();
+
+	UPCGEditorSettings* PCGEditorSettings = GetMutableDefault<UPCGEditorSettings>();
+	PCGEditorSettings->bAutoFocusViewport = IsAutoFocusViewportChecked();
 }
 
 bool SPVEditorViewport::IsAutoFocusViewportChecked() const
@@ -479,11 +495,11 @@ void SPVEditorViewport::OnVisualizationModeChanged(EPVVisualizationMode InMode)
 {
 	CurrentVisualizationMode = InMode;
 
-	if (CurrentNodeSettings)
+	if (InspectedNodeSettings)
 	{
-		const TArray<EPVRenderType> RenderTypes = VisualizationModeToRenderModes(CurrentVisualizationMode, CurrentNodeSettings->GetDefaultRenderType());
+		const TArray<EPVRenderType> RenderTypes = VisualizationModeToRenderModes(CurrentVisualizationMode, InspectedNodeSettings->GetDefaultRenderType());
 												
-		CurrentNodeSettings->SetCurrentRenderType(RenderTypes);
+		InspectedNodeSettings->SetCurrentRenderType(RenderTypes);
 
 		Invalidate();
 
@@ -494,13 +510,16 @@ void SPVEditorViewport::OnVisualizationModeChanged(EPVVisualizationMode InMode)
 	}
 }
 
-void SPVEditorViewport::OnNodeSelectionChanged(UPVBaseSettings* InSettings)
+void SPVEditorViewport::OnNodeInspectionChanged(UPVBaseSettings* InSettings)
 {
 	SupportedRenderTypes = InSettings->GetSupportedRenderTypes();
 	CurrentVisualizationMode = EPVVisualizationMode::Default;
-	CurrentNodeSettings = InSettings;
+	InspectedNodeSettings = InSettings;
 	
-	CurrentNodeSettings->SetCurrentRenderType(InSettings->GetDefaultRenderType());
+	InspectedNodeSettings->SetCurrentRenderType(InSettings->GetDefaultRenderType());
+
+	// TODO: @Tayyab add lock visualization based on the inspection lock state
+	// InSettings->bLockInspection
 
 	if (IsAutoFocusViewportChecked())
 	{

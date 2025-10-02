@@ -22,6 +22,7 @@ FText UPVPresetLoaderSettings::GetNodeTooltipText() const
 		"This allows the user to load a procedural vegetation preset. "
 		"A procedural vegatation preset contains data for a specie of vegetaion. "
 		"It contains hormonal information, the main structure of the vegetation, data about the branches, where foliage will / can be attached, references to foliage meshes, materials to be applied"
+		"\n\nPress Ctrl + L to lock/unlock node output"
 	);
 }
 

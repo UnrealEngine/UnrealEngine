@@ -10,6 +10,7 @@ class SCollectionSpreadSheetWidget;
 struct FManagedArrayCollection;
 class UPCGDefaultExecutionSource;
 class UProceduralVegetation;
+class UPCGEditorGraphNodeBase;
 
 class FPVEditor : public FPCGEditor
 {
@@ -50,13 +51,11 @@ protected:
 
 private:
 	TObjectPtr<UProceduralVegetation> ProceduralVegetationBeingEdited = nullptr;
-	UPCGNode* CurrentSelectedNode = nullptr;
-	
+	TObjectPtr<UPCGEditorGraphNodeBase> SelectedNode = nullptr;
+	TObjectPtr<UPCGEditorGraphNodeBase> NodeBeingInspected = nullptr;
 	TArray<TSharedRef<SPVEditorViewport>> ViewportWidgets;
 	
 	FDateTime SessionStartTime;
-
-	bool bFocusViewportOnSelection = true;
 
 	static const FName CollectionSpreadSheetTabId;
 
@@ -72,9 +71,14 @@ private:
 	bool GetCollectionFromNode(const UPCGNode* InNode, FName& OutPinName, FManagedArrayCollection& OutCollection) const;
 	void OnExport_Clicked();
 	FReply ExportInternal();
+	
+	void OnLockNodeSelection();
+
+	void ChangeNodeInspection(UPCGEditorGraphNodeBase* InNode);
 
 protected:
 	virtual TSharedRef<SPCGEditorViewport> CreateViewportWidget() override;
 	
 	const UPVData* GetPVDataFromNode(const UPCGNode* InNode, FName& OutPinName) const;
+	virtual bool CanToggleInspected() const override;
 };

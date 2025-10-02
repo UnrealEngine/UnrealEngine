@@ -29,6 +29,7 @@ FText UPVMeshBuilderSettings::GetNodeTooltipText() const
 		"- Material\n"
 		"- Mesh\n"
 		"- Displacement\n"
+		"\n\nPress Ctrl + L to lock/unlock node output"
 	); 
 }
 

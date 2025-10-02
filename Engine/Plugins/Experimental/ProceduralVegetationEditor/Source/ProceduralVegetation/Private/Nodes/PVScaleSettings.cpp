@@ -18,7 +18,10 @@ FText UPVScaleSettings::GetDefaultNodeTitle() const
 
 FText UPVScaleSettings::GetNodeTooltipText() const
 { 
-	return LOCTEXT("NodeTooltip", "This node defines how large or small vegetation elements appear within the generated structure. Scaling affects trunks, branches, leaves, or entire sub-structures.");
+	return LOCTEXT("NodeTooltip",
+		"This node defines how large or small vegetation elements appear within the generated structure. Scaling affects trunks, branches, leaves, or entire sub-structures."
+		"\n\nPress Ctrl + L to lock/unlock node output"
+	);
 }
 #endif
 

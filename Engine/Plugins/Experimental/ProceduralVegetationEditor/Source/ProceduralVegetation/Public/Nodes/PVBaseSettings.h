@@ -13,11 +13,11 @@ class UPVBaseSettings : public UPCGSettings
 	GENERATED_BODY()
 
 public:
-	bool bAutoFocusViewport = false;
-
 	UPVBaseSettings();
 	
 #if WITH_EDITOR
+	bool bLockInspection = false;
+	
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spatial; }
 	virtual TArray<EPVRenderType> GetDefaultRenderType() const { return TArray<EPVRenderType>(); }
 	virtual TArray<EPVRenderType> GetSupportedRenderTypes() const { return GetDefaultRenderType(); }

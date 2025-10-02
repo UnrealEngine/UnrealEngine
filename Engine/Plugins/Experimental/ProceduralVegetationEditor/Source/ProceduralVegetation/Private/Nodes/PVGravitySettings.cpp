@@ -25,6 +25,7 @@ FText UPVGravitySettings::GetNodeTooltipText() const
 		"Strength Controls: Parameters adjust how strongly branches respond, allowing subtle or dramatic curvature.\n"
 		"Direction Vector: When in gravity mode, you can set the exact vector (e.g., world down, custom direction).\n"
 		"Angle Correction & Bias: Additional properties fine-tune how branches preserve their initial angles or bias between optimal light direction/shadow avoidance.\n"
+		"\n\nPress Ctrl + L to lock/unlock node output"
 	); 
 }
 #endif
