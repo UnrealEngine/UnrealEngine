@@ -2390,11 +2390,11 @@ const MarkFixedModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
       } else if (issue.summary.startsWith("(Dupe) ")) {
          summary = issue.summary.replace("(Dupe) ", "");
       }
-
+      
       const request: UpdateIssueRequest = {
          fixChange: fixCL,
          summary: summary,
-         rootCommitId: rootCommitId,
+         rootCommitId: rootCommitId ?? "",
          rootCauseCategory: rootCauseCategory,
          rootCauseSummary: rootCauseSummary,
          ownerId: !issue.ownerInfo ? dashboard.userId : issue.ownerInfo.id,
