@@ -22,10 +22,16 @@ void UMetaHumanLocalLiveLinkSubjectSettings::SetSubject(FMetaHumanLocalLiveLinkS
 
 void UMetaHumanLocalLiveLinkSubjectSettings::ReloadSubject()
 {
-	Subject->ReloadSubject();
+	if (Subject)
+	{
+		Subject->ReloadSubject();
+	}
 }
 
 void UMetaHumanLocalLiveLinkSubjectSettings::RemoveSubject()
 {
-	Subject->RemoveSubject();
+	if (Subject)
+	{
+		Subject->RemoveSubject();
+	}
 }

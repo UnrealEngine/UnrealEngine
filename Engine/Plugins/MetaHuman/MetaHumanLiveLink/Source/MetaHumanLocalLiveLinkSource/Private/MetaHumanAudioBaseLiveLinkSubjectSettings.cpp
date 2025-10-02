@@ -45,7 +45,7 @@ void UMetaHumanAudioBaseLiveLinkSubjectSettings::Setup()
 
 void UMetaHumanAudioBaseLiveLinkSubjectSettings::SetMoodIntensity(float InMoodIntensity)
 {
-	MoodIntensity = InMoodIntensity;
+	MoodIntensity = FMath::Clamp(InMoodIntensity, 0.0, 1.0);
 
 	FMetaHumanAudioBaseLiveLinkSubject* AudioSubject = (FMetaHumanAudioBaseLiveLinkSubject*) Subject;
 	AudioSubject->SetMood(Mood, MoodIntensity);
@@ -71,7 +71,7 @@ void UMetaHumanAudioBaseLiveLinkSubjectSettings::GetMood(EAudioDrivenAnimationMo
 
 void UMetaHumanAudioBaseLiveLinkSubjectSettings::SetLookahead(int32 InLookahead)
 {
-	Lookahead = InLookahead;
+	Lookahead = FMath::Clamp((InLookahead/20) * 20, 80, 240);
 
 	FMetaHumanAudioBaseLiveLinkSubject* AudioSubject = (FMetaHumanAudioBaseLiveLinkSubject*) Subject;
 	AudioSubject->SetLookahead(Lookahead);
