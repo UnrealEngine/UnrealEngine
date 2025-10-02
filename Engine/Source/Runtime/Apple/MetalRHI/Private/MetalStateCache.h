@@ -281,6 +281,8 @@ private:
 	};
     
 private:
+	void InternalResetStageBindings();
+	
 	FMetalDevice& Device;
 	
 	FMetalShaderParameterCache ShaderParameters[EMetalShaderStages::Num];
