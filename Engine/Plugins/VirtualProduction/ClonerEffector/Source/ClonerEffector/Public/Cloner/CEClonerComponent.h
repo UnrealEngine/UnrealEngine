@@ -231,7 +231,7 @@ public:
 		return Cast<InExtensionClass>(GetExtension(InExtensionClass::StaticClass()));
 	}
 
-	UFUNCTION(BlueprintCallable, Category="Cloner")
+	UFUNCTION(BlueprintCallable, Category="Cloner", meta=(DeterminesOutputType="InExtensionClass"))
 	UCEClonerExtensionBase* GetExtension(TSubclassOf<UCEClonerExtensionBase> InExtensionClass) const;
 
 	UCEClonerExtensionBase* GetExtension(FName InExtensionName) const;
@@ -453,6 +453,7 @@ private:
 	bool bClonerResourcesReady = false;
 
 	FTSTicker::FDelegateHandle ClonerTickerHandle;
+	FTSTicker::FDelegateHandle ConversionTickerHandle;
 
 #if WITH_EDITOR
 	/** Used for PECP */

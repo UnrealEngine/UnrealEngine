@@ -173,7 +173,7 @@ public:
 	UFUNCTION(BlueprintPure, Category="Effector")
 	void GetActiveEffects(TArray<UCEEffectorEffectBase*>& OutEffects) const;
 
-	UFUNCTION(BlueprintCallable, Category="Effector")
+	UFUNCTION(BlueprintCallable, Category="Effector", meta=(DeterminesOutputType="InExtensionClass"))
 	UCEEffectorExtensionBase* GetExtension(TSubclassOf<UCEEffectorExtensionBase> InExtensionClass) const;
 
 	template<typename InExtensionClass UE_REQUIRES(std::is_base_of_v<UCEEffectorExtensionBase, InExtensionClass>)>
