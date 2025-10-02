@@ -3552,18 +3552,18 @@ namespace UsdUtils
 
 		return {};
 	}
-#if USE_USD_SDK
 	template USDUTILITIES_API TOptional<bool> GetUnderlyingValue(const UE::FVtValue& InValue);
 	template USDUTILITIES_API TOptional<uint8_t> GetUnderlyingValue(const UE::FVtValue& InValue);
 	template USDUTILITIES_API TOptional<int32_t> GetUnderlyingValue(const UE::FVtValue& InValue);
 	template USDUTILITIES_API TOptional<uint32_t> GetUnderlyingValue(const UE::FVtValue& InValue);
 	template USDUTILITIES_API TOptional<int64_t> GetUnderlyingValue(const UE::FVtValue& InValue);
 	template USDUTILITIES_API TOptional<uint64_t> GetUnderlyingValue(const UE::FVtValue& InValue);
-	template USDUTILITIES_API TOptional<pxr::GfHalf> GetUnderlyingValue(const UE::FVtValue& InValue);
 	template USDUTILITIES_API TOptional<float> GetUnderlyingValue(const UE::FVtValue& InValue);
 	template USDUTILITIES_API TOptional<double> GetUnderlyingValue(const UE::FVtValue& InValue);
-	template USDUTILITIES_API TOptional<pxr::SdfTimeCode> GetUnderlyingValue(const UE::FVtValue& InValue);
 	template USDUTILITIES_API TOptional<std::string> GetUnderlyingValue(const UE::FVtValue& InValue);
+#if USE_USD_SDK
+	template USDUTILITIES_API TOptional<pxr::GfHalf> GetUnderlyingValue(const UE::FVtValue& InValue);
+	template USDUTILITIES_API TOptional<pxr::SdfTimeCode> GetUnderlyingValue(const UE::FVtValue& InValue);
 	template USDUTILITIES_API TOptional<pxr::TfToken> GetUnderlyingValue(const UE::FVtValue& InValue);
 	template USDUTILITIES_API TOptional<pxr::SdfAssetPath> GetUnderlyingValue(const UE::FVtValue& InValue);
 	template USDUTILITIES_API TOptional<pxr::GfMatrix2d> GetUnderlyingValue(const UE::FVtValue& InValue);
@@ -3634,18 +3634,18 @@ namespace UsdUtils
 
 		return false;
 	}
-#if USE_USD_SDK
 	template USDUTILITIES_API bool SetUnderlyingValue(UE::FVtValue& InValue, const bool& UnderlyingValue);
 	template USDUTILITIES_API bool SetUnderlyingValue(UE::FVtValue& InValue, const uint8_t& UnderlyingValue);
 	template USDUTILITIES_API bool SetUnderlyingValue(UE::FVtValue& InValue, const int32_t& UnderlyingValue);
 	template USDUTILITIES_API bool SetUnderlyingValue(UE::FVtValue& InValue, const uint32_t& UnderlyingValue);
 	template USDUTILITIES_API bool SetUnderlyingValue(UE::FVtValue& InValue, const int64_t& UnderlyingValue);
 	template USDUTILITIES_API bool SetUnderlyingValue(UE::FVtValue& InValue, const uint64_t& UnderlyingValue);
-	template USDUTILITIES_API bool SetUnderlyingValue(UE::FVtValue& InValue, const pxr::GfHalf& UnderlyingValue);
 	template USDUTILITIES_API bool SetUnderlyingValue(UE::FVtValue& InValue, const float& UnderlyingValue);
 	template USDUTILITIES_API bool SetUnderlyingValue(UE::FVtValue& InValue, const double& UnderlyingValue);
-	template USDUTILITIES_API bool SetUnderlyingValue(UE::FVtValue& InValue, const pxr::SdfTimeCode& UnderlyingValue);
 	template USDUTILITIES_API bool SetUnderlyingValue(UE::FVtValue& InValue, const std::string& UnderlyingValue);
+#if USE_USD_SDK
+	template USDUTILITIES_API bool SetUnderlyingValue(UE::FVtValue& InValue, const pxr::GfHalf& UnderlyingValue);
+	template USDUTILITIES_API bool SetUnderlyingValue(UE::FVtValue& InValue, const pxr::SdfTimeCode& UnderlyingValue);
 	template USDUTILITIES_API bool SetUnderlyingValue(UE::FVtValue& InValue, const pxr::TfToken& UnderlyingValue);
 	template USDUTILITIES_API bool SetUnderlyingValue(UE::FVtValue& InValue, const pxr::SdfAssetPath& UnderlyingValue);
 	template USDUTILITIES_API bool SetUnderlyingValue(UE::FVtValue& InValue, const pxr::GfMatrix2d& UnderlyingValue);
