@@ -74,7 +74,7 @@ private:
 	bool CreateStateConsiderations();
 	
 	bool CreateBindingsForNodes(TConstArrayView<FStateTreeEditorNode> EditorNodes, FStateTreeIndex16 NodesBegin, TArray<FInstancedStruct>& Instances);
-	bool CreateBindingsForStruct(const FStateTreeBindableStructDesc& TargetStruct, FStateTreeDataView TargetValue, FStateTreeIndex16 PropertyFuncsBegin, FStateTreeIndex16 PropertyFuncsEnd, FStateTreeIndex16& OutBatchIndex);
+	bool CreateBindingsForStruct(const FStateTreeBindableStructDesc& TargetStruct, FStateTreeDataView TargetValue, FStateTreeIndex16 PropertyFuncsBegin, FStateTreeIndex16 PropertyFuncsEnd, FStateTreeIndex16& OutBatchIndex, FStateTreeIndex16* OutOutputBindingBatchIndex = nullptr);
 
 	bool CreatePropertyFunctionsForStruct(FGuid StructID);
 	bool CreatePropertyFunction(const FStateTreeEditorNode& FuncEditorNode);
@@ -93,6 +93,7 @@ private:
 	struct FValidatedPathBindings
 	{
 		TArray<FStateTreePropertyPathBinding> CopyBindings;
+		TArray<FStateTreePropertyPathBinding> OutputCopyBindings;
 		TArray<FStateTreePropertyPathBinding> DelegateDispatchers;
 		TArray<FStateTreePropertyPathBinding> DelegateListeners;
 		TArray<FStateTreePropertyPathBinding> ReferenceBindings;

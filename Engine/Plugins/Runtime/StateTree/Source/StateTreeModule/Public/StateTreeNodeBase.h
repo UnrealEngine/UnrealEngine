@@ -215,6 +215,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
 	FStateTreeIndex16 BindingsBatch = FStateTreeIndex16::Invalid;
 
+	/** Property output binding copy batch handle. */
+	UPROPERTY()
+	FStateTreeIndex16 OutputBindingsBatch = FStateTreeIndex16::Invalid;
+
 	/** Index of template instance data for the node. Can point to Shared or Default instance data in StateTree depending on node type. */
 	UPROPERTY()
 	FStateTreeIndex16 InstanceTemplateIndex = FStateTreeIndex16::Invalid;

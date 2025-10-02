@@ -292,6 +292,7 @@ struct FPropertyBindingPath
 	 * @return true of path could be resolved against the base value, and instance types were updated.
 	 */
 	PROPERTYBINDINGUTILS_API bool ResolveIndirections(const UStruct* BaseStruct, TArray<FPropertyBindingPathIndirection>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false) const;
+	PROPERTYBINDINGUTILS_API bool ResolveIndirections(const UStruct* BaseStruct, TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>>& OutIndirections, FString* OutError = nullptr, bool bHandleRedirects = false) const;
 
 	/**
 	 * Resolves the property path against base value. The path is assumed to be relative to the BaseValueView.
@@ -537,6 +538,10 @@ struct FPropertyBindingCopyInfo
 	UPROPERTY()
 	FPropertyBindingPropertyIndirection TargetIndirection;
 
+	/** Describes how to get the source data pointer for the copy. */
+	UPROPERTY()
+	FInstancedStruct SourceDataHandle;
+
 	/** Cached pointer to the leaf property of the access. */
 	const FProperty* SourceLeafProperty = nullptr;
 
@@ -551,13 +556,13 @@ struct FPropertyBindingCopyInfo
 	UPROPERTY()
 	int32 CopySize = 0;
 
-	/** Describes how to get the source data pointer for the copy. */
-	UPROPERTY()
-	FInstancedStruct SourceDataHandle;
-
 	/** Type of the copy */
 	UPROPERTY()
 	EPropertyCopyType Type = EPropertyCopyType::None;
+
+	/** If true, Copy will be performed from target property to the source property. */
+	UPROPERTY()
+	bool bCopyFromTargetToSource = false;
 };
 
 /**

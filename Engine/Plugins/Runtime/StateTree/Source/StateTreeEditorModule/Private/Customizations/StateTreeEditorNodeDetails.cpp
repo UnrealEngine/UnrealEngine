@@ -215,7 +215,7 @@ namespace UE::StateTreeEditor::Internal
 				else if (Usage == EStateTreePropertyUsage::Output)
 				{
 					Label = LOCTEXT("LabelOutput", "OUT");
-					LabelToolTip = LOCTEXT("OutputToolTip", "This is Output property. The node will always set it's value, other nodes can bind to it.");
+					LabelToolTip = LOCTEXT("OutputToolTip", "This is Output property. The node will always set it's value. It can bind to another property to push the value. Other nodes can also bind to it to fetch the value.");
 				}
 				else if (Usage == EStateTreePropertyUsage::Context)
 				{

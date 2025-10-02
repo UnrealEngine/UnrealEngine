@@ -1007,6 +1007,186 @@ struct FStateTreeTest_BindingStructRef : FStateTreeTestBase
 };
 IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_BindingStructRef, "System.StateTree.Binding.StructRef");
 
+struct FStateTreeTest_OutputBinding : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		//Global: OutputTaskA
+		//	Root: OutputTaskB
+
+		FStateTreeCompilerLog Log;
+		FStateTreePropertyBindings Bindings;
+		FStateTreePropertyBindingCompiler BindingCompiler;
+
+		int32 Value = 0;
+		UStateTree& StateTree = NewStateTree();
+		{
+			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+			{
+				// Global
+				FInstancedPropertyBag& GlobalPropertyBag = GetRootPropertyBag(EditorData);
+				GlobalPropertyBag.AddProperty("Int1Param", EPropertyBagPropertyType::Int32);
+				GlobalPropertyBag.AddProperty("Int2Param", EPropertyBagPropertyType::Int32);
+				GlobalPropertyBag.AddProperty("IntWrapperParam", EPropertyBagPropertyType::Struct, FIntWrapper::StaticStruct());
+				GlobalPropertyBag.AddContainerProperty("IntWrapperArrayParam", EPropertyBagContainerType::Array, EPropertyBagPropertyType::Struct, FIntWrapper::StaticStruct());
+
+				TStateTreeEditorNode<FTestTask_OutputBindingsTask>& TaskA = EditorData.AddGlobalTask<FTestTask_OutputBindingsTask>("Tree1GlobalTaskA");
+				TaskA.GetInstanceData().OutputBool = static_cast<bool>(++Value); // 1
+				TaskA.GetInstanceData().OutputInt = { ++Value }; // 2
+				TaskA.GetInstanceData().OutputIntWrapper = { ++Value }; // 3
+				TaskA.GetInstanceData().OutputIntWrapperArray = TArray<FIntWrapper>();
+				TaskA.GetInstanceData().OutputIntWrapperArray.Append({ {++Value}, {++Value}, {++Value} }); // 4, 5, 6
+
+				EditorData.GetPropertyEditorBindings()->AddOutputBinding(
+					FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("Int1Param")),
+					FPropertyBindingPath(TaskA.ID, TEXT("OutputBool")));
+
+				EditorData.GetPropertyEditorBindings()->AddOutputBinding(
+					FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("Int2Param")),
+					FPropertyBindingPath(TaskA.ID, TEXT("OutputInt")));
+
+				EditorData.GetPropertyEditorBindings()->AddOutputBinding(
+					FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("IntWrapperParam")),
+					FPropertyBindingPath(TaskA.ID, TEXT("OutputIntWrapper")));
+
+				EditorData.GetPropertyEditorBindings()->AddOutputBinding(
+					FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("IntWrapperArrayParam")),
+					FPropertyBindingPath(TaskA.ID, TEXT("OutputIntWrapperArray")));
+
+				EditorData.GetPropertyEditorBindings()->AddBinding(
+					FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("Int1Param")),
+					FPropertyBindingPath(TaskA.ID, TEXT("InputIntA")));
+
+				EditorData.GetPropertyEditorBindings()->AddBinding(
+					FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("Int2Param")),
+					FPropertyBindingPath(TaskA.ID, TEXT("InputIntB")));
+
+				EditorData.GetPropertyEditorBindings()->AddBinding(
+					FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("IntWrapperParam")),
+					FPropertyBindingPath(TaskA.ID, TEXT("InputIntWrapper")));
+
+				EditorData.GetPropertyEditorBindings()->AddBinding(
+					FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("IntWrapperArrayParam")),
+					FPropertyBindingPath(TaskA.ID, TEXT("InputIntWrapperArray")));
+
+				// Root State
+				auto& RootState = EditorData.AddSubTree(TEXT("Root"));
+				auto& RootPropertyBag = const_cast<FInstancedPropertyBag&>(*RootState.GetDefaultParameters());
+				RootState.Parameters.Parameters.AddProperty("IntParam", EPropertyBagPropertyType::Int32);
+
+				TStateTreeEditorNode<FTestTask_OutputBindingsTask>& TaskB = RootState.AddTask<FTestTask_OutputBindingsTask>("Tree1RootTaskB");
+				TaskB.GetInstanceData().OutputBool = static_cast<bool>(++Value); // 7
+				TaskB.GetInstanceData().OutputInt = { ++Value }; // 8
+				TaskB.GetInstanceData().OutputIntWrapper = { ++Value }; // 9
+				TaskB.GetInstanceData().OutputIntWrapperArray = TArray<FIntWrapper>();
+				TaskB.GetInstanceData().OutputIntWrapperArray.Append({ {++Value}, {++Value}, {++Value} }); // 10, 11, 12
+
+				FPropertyBindingPath Path;
+				Path.SetStructID(TaskB.ID);
+				Path.FromString(TEXT("OutputIntWrapperArray[1].Value"));
+				EditorData.GetPropertyEditorBindings()->AddOutputBinding(
+					FPropertyBindingPath(RootState.Parameters.ID, TEXT("IntParam")),
+					Path);
+
+				EditorData.GetPropertyEditorBindings()->AddBinding(
+					FPropertyBindingPath(RootState.Parameters.ID, TEXT("IntParam")),
+					FPropertyBindingPath(TaskB.ID, TEXT("InputIntA")));
+
+			}
+		}
+		{
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTree);
+			AITEST_TRUE(TEXT("StateTree2 should get compiled"), bResult);
+		}
+
+		{
+			// Verify Copy Size and Type
+			constexpr EPropertyCopyType OutputBoolToIntCopyType = EPropertyCopyType::PromoteBoolToInt32;
+			constexpr int32 OutputBoolToIntCopySize = 0;
+			constexpr EPropertyCopyType OutputIntToIntCopyType = EPropertyCopyType::CopyPlain;
+			constexpr int32 OutputIntToIntCopySize = sizeof(int32);
+			constexpr EPropertyCopyType OutputIntWrapperToIntWrapperCopyType = EPropertyCopyType::CopyStruct;
+			constexpr int32 OutputIntWrapperToIntWrapperCopySize = 0;
+			constexpr EPropertyCopyType OutputIntWrapperArrayToIntWrapperArrayCopyType = EPropertyCopyType::CopyComplex;
+			constexpr int32 OutputIntWrapperArrayToIntWrapperArrayCopySize = 0;
+
+			constexpr int32 TaskAOutputBindingBatchIndex = 1;
+			TConstArrayView<FPropertyBindingCopyInfo> TaskAOutputBindingsCopyInfo = StateTree.GetPropertyBindings().Super::GetBatchCopies(FStateTreeIndex16(TaskAOutputBindingBatchIndex));
+			AITEST_TRUE(TEXT("TaskA should have 4 output bindings"), TaskAOutputBindingsCopyInfo.Num() == 4);
+
+			// Bindings are sorted by memory address
+			constexpr int32 TaskAOutputBoolBindingIndex = 0;
+			constexpr int32 TaskAOutputIntBindingIndex = 1;
+			constexpr int32 TaskAOutputIntWrapperBindingIndex = 2;
+			constexpr int32 TaskAOutputIntWrapperArrayBindingIndex = 3;
+
+			AITEST_TRUE(TEXT("TaskA Copy Info should have been resolved correctly"), 
+				TaskAOutputBindingsCopyInfo[TaskAOutputBoolBindingIndex].Type == OutputBoolToIntCopyType 
+				&& TaskAOutputBindingsCopyInfo[TaskAOutputBoolBindingIndex].CopySize == OutputBoolToIntCopySize);
+			AITEST_TRUE(TEXT("TaskA Copy Info should have been resolved correctly"), 
+				TaskAOutputBindingsCopyInfo[TaskAOutputIntBindingIndex].Type == OutputIntToIntCopyType
+				&& TaskAOutputBindingsCopyInfo[TaskAOutputIntBindingIndex].CopySize == OutputIntToIntCopySize);
+			AITEST_TRUE(TEXT("TaskA Copy Info should have been resolved correctly"), 
+				TaskAOutputBindingsCopyInfo[TaskAOutputIntWrapperBindingIndex].Type == OutputIntWrapperToIntWrapperCopyType
+				&& TaskAOutputBindingsCopyInfo[TaskAOutputIntWrapperBindingIndex].CopySize == OutputIntWrapperToIntWrapperCopySize);
+			AITEST_TRUE(TEXT("TaskA Copy Info should have been resolved correctly"), 
+				TaskAOutputBindingsCopyInfo[TaskAOutputIntWrapperArrayBindingIndex].Type == OutputIntWrapperArrayToIntWrapperArrayCopyType
+				&& TaskAOutputBindingsCopyInfo[TaskAOutputIntWrapperArrayBindingIndex].CopySize == OutputIntWrapperArrayToIntWrapperArrayCopySize);
+
+			constexpr int32 TaskBOutputBindingBatchIndex = 3;
+			TConstArrayView<FPropertyBindingCopyInfo> TaskBOutputBindingsCopyInfo = StateTree.GetPropertyBindings().Super::GetBatchCopies(FStateTreeIndex16(TaskBOutputBindingBatchIndex));
+			AITEST_TRUE(TEXT("TaskB should have 1 output bindings"), TaskBOutputBindingsCopyInfo.Num() == 1);
+
+			constexpr int32 TaskBOutputBindingIndex = 0;
+
+			AITEST_TRUE(TEXT("TaskB Copy Info should have been resolved correctly"),
+				TaskBOutputBindingsCopyInfo[TaskBOutputBindingIndex].Type == OutputIntToIntCopyType
+				&& TaskBOutputBindingsCopyInfo[TaskBOutputBindingIndex].CopySize == OutputIntToIntCopySize);
+		}
+		{
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+
+			const bool bInitSucceeded = Exec.IsValid();
+			AITEST_TRUE(TEXT("StateTree should init"), bInitSucceeded);
+
+			EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+
+			Status = Exec.Start();
+
+			AITEST_EQUAL(TEXT("Start should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("Root"));
+
+			constexpr int32 TaskAInstanceDataIndex = 0;
+			constexpr int32 TaskBInstanceDataIndex = 2;
+			const auto& TaskAInstanceData = InstanceData.GetStruct(TaskAInstanceDataIndex).Get<const FTestTask_OutputBindingsTaskInstanceData>();
+			const auto& TaskBInstanceData = InstanceData.GetStruct(TaskBInstanceDataIndex).Get<const FTestTask_OutputBindingsTaskInstanceData>();
+
+			Exec.LogClear();
+
+			Status = Exec.Tick(1.0f);
+			AITEST_EQUAL(TEXT("2nd Tick should complete with Running"), Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE(TEXT("In correct states"), Exec.ExpectInActiveStates("Root"));
+
+			AITEST_TRUE(TEXT("Task A pushed output values to parameters successfully."),
+				TaskAInstanceData.InputIntA == 1
+				&& TaskAInstanceData.InputIntB == 2
+				&& TaskAInstanceData.InputIntWrapper.Value == 3
+				&& TaskAInstanceData.InputIntWrapperArray == TArray<FIntWrapper>({{4}, { 5 }, { 6 }}) 
+			);
+
+			AITEST_TRUE(TEXT("Task B pushed output values to parameters successfully."), TaskBInstanceData.InputIntA == 11);
+
+			Exec.LogClear();
+
+			Exec.Stop();
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_STATE_TREE_INSTANT_TEST(FStateTreeTest_OutputBinding, "System.StateTree.Binding.OutputBinding");
 } // namespace UE::StateTree::Tests
 
 UE_ENABLE_OPTIMIZATION_SHIP

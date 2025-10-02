@@ -202,16 +202,38 @@ bool FPropertyBindingPath::Includes(const FPropertyBindingPath& Other) const
 
 	for (TEnumerateRef<const FPropertyBindingPathSegment> OtherSegment : EnumerateRange(Other.Segments))
 	{
-		if (*OtherSegment != Segments[OtherSegment.GetIndex()])
+		const FPropertyBindingPathSegment& Segment = Segments[OtherSegment.GetIndex()];
+		if (*OtherSegment == Segment)
 		{
-			return false;
+			continue;
 		}
+
+		// Special case for Array: If Other is bound directly to an array and this is bound to an array element, should be deemed as Inclusion(FooArray[3] should include FooArray)
+		// We query and remove bindings based on hierarchy relationship, binding to array should remove any binding to individual array element
+		if (OtherSegment.GetIndex() == (Other.Segments.Num() - 1))
+		{
+			// Bind to array directly will be [Array, Index = -1]. Bind to array element will be [ArrayElement, Index]
+			// ArrayElement(Inner) and Array shares the same name
+			// we don't allow binding to instanced struct container directly
+			if (Segment.GetArrayIndex() != INDEX_NONE && Segment.GetName() == OtherSegment->GetName() && OtherSegment->GetArrayIndex() == INDEX_NONE)
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	return true;
 }
 
 bool FPropertyBindingPath::ResolveIndirections(const UStruct* BaseStruct, TArray<FPropertyBindingPathIndirection>& OutIndirections, FString* OutError, bool bHandleRedirects) const
+{
+	return ResolveIndirectionsWithValue(FPropertyBindingDataView(BaseStruct, nullptr), OutIndirections, OutError, bHandleRedirects);
+}
+
+bool FPropertyBindingPath::ResolveIndirections(const UStruct* BaseStruct,
+	TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>>& OutIndirections, FString* OutError, bool bHandleRedirects) const
 {
 	return ResolveIndirectionsWithValue(FPropertyBindingDataView(BaseStruct, nullptr), OutIndirections, OutError, bHandleRedirects);
 }
@@ -350,6 +372,8 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 		int ArrayIndex = INDEX_NONE;
 		int32 Offset = INDEX_NONE;
 
+		checkf(Segment->GetArrayIndex() >= INDEX_NONE, TEXT("Segment Array Index is malformed."));
+
 		if (ArrayProperty && Segment->GetArrayIndex() != INDEX_NONE)
 		{
 			FPropertyBindingPathIndirection& Indirection = OutIndirections.AddDefaulted_GetRef();
@@ -388,11 +412,9 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 		}
 		else
 		{
-			// FInstancedStructContainer needs to handle the ArrayIndex manually
 			const FStructProperty* StructProperty = CastField<FStructProperty>(Property);
 			if (StructProperty && StructProperty->Struct == TBaseStructure<FInstancedStructContainer>::Get())
 			{
-				ArrayIndex = FMath::Max(0, Segment->GetArrayIndex());
 				Offset = Property->GetOffset_ForInternal();
 			}
 			else
@@ -408,8 +430,9 @@ bool FPropertyBindingPath::ResolveIndirectionsWithValue(const FPropertyBindingDa
 					return false;
 				}
 				Offset = Property->GetOffset_ForInternal() + Property->GetElementSize() * FMath::Max(0, Segment->GetArrayIndex());
-				ArrayIndex = Segment->GetArrayIndex();
 			}
+
+			ArrayIndex = Segment->GetArrayIndex();
 		}
 
 		FPropertyBindingPathIndirection& Indirection = OutIndirections.AddDefaulted_GetRef();

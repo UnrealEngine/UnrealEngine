@@ -8,6 +8,7 @@
 #if WITH_GAMEPLAY_DEBUGGER
 FString FStateTreeTaskBase::GetDebugInfo(const FStateTreeReadOnlyExecutionContext& Context) const
 {
+	// @todo: this needs to include more info
 	TStringBuilder<256> Builder;
 	Builder << TEXT('[');
 	Builder << Name;

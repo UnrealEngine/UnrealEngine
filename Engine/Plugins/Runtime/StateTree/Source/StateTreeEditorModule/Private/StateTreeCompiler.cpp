@@ -20,7 +20,6 @@
 #include "StateTreePropertyHelpers.h"
 #include "StateTreeDelegate.h"
 #include "Customizations/StateTreeEditorNodeUtils.h"
-#include "StateTreePropertyFunctionBase.h"
 
 namespace UE::StateTree
 {
@@ -1072,7 +1071,9 @@ bool FStateTreeCompiler::CreateStateTasksAndParameters()
 				PropertyFunctionsEnd = FStateTreeIndex16::Invalid;
 			}
 
-			if (!CreateBindingsForStruct(LinkedParamsDesc, FStateTreeDataView(CompactStateTreeParameters.Parameters.GetMutableValue()), PropertyFunctionsBegin, PropertyFunctionsEnd, CompactState.ParameterBindingsBatch))
+			// Only nodes support output bindings
+			constexpr FStateTreeIndex16* OutputBindingsBatch = nullptr;
+			if (!CreateBindingsForStruct(LinkedParamsDesc, FStateTreeDataView(CompactStateTreeParameters.Parameters.GetMutableValue()), PropertyFunctionsBegin, PropertyFunctionsEnd, CompactState.ParameterBindingsBatch, OutputBindingsBatch))
 			{
 				bSucceeded = false;
 				continue;
@@ -1702,7 +1703,7 @@ bool FStateTreeCompiler::CreateBindingsForNodes(TConstArrayView<FStateTreeEditor
 		{
 			const FStateTreeBindableStructDesc* BindableInstanceStruct = BindingsCompiler.GetSourceStructDescByID(EditorNode.ID);
 			check(BindableInstanceStruct);
-			if (!CreateBindingsForStruct(*BindableInstanceStruct, InstanceView, PropertyFunctionsBegin, PropertyFunctionsEnd, Node.BindingsBatch))
+			if (!CreateBindingsForStruct(*BindableInstanceStruct, InstanceView, PropertyFunctionsBegin, PropertyFunctionsEnd, Node.BindingsBatch, &Node.OutputBindingsBatch))
 			{
 				bSucceeded = false;
 				continue;
@@ -1725,8 +1726,35 @@ bool FStateTreeCompiler::CreateBindingsForNodes(TConstArrayView<FStateTreeEditor
 	return bSucceeded;
 }
 
-bool FStateTreeCompiler::CreateBindingsForStruct(const FStateTreeBindableStructDesc& TargetStruct, FStateTreeDataView TargetValue, FStateTreeIndex16 PropertyFuncsBegin, FStateTreeIndex16 PropertyFuncsEnd, FStateTreeIndex16& OutBatchIndex)
+bool FStateTreeCompiler::CreateBindingsForStruct(
+	const FStateTreeBindableStructDesc& TargetStruct, 
+	FStateTreeDataView TargetValue, 
+	FStateTreeIndex16 PropertyFuncsBegin, 
+	FStateTreeIndex16 PropertyFuncsEnd, 
+	FStateTreeIndex16& OutBatchIndex, 
+	FStateTreeIndex16* OutOutputBindingBatchIndex /* nullptr */)
 {
+	auto CopyBatch = [Self = this, &TargetStruct]
+		(TConstArrayView<FStateTreePropertyPathBinding> InCopyBindings, FStateTreeIndex16 InPropertyFuncsBegin, FStateTreeIndex16 InPropertyFuncsEnd, const TCHAR* InLogContextText, FStateTreeIndex16& OutBatchIndex)
+		{
+			int32 BatchIndex = INDEX_NONE;
+
+			// Compile batch copy for this struct, we pass in all the bindings, the compiler will pick up the ones for the target structs.
+			if (!Self->BindingsCompiler.CompileBatch(TargetStruct, InCopyBindings, InPropertyFuncsBegin, InPropertyFuncsEnd, BatchIndex))
+			{
+				return false;
+			}
+
+			if (const auto Validation = UE::StateTree::Compiler::IsValidIndex16(BatchIndex); Validation.DidFail())
+			{
+				Validation.Log(Self->Log, InLogContextText, TargetStruct);
+				return false;
+			}
+
+			OutBatchIndex = FStateTreeIndex16(BatchIndex);
+			return true;
+		};
+
 	FValidatedPathBindings Bindings;
 
 	// Check that the bindings for this struct are still all valid.
@@ -1737,21 +1765,19 @@ bool FStateTreeCompiler::CreateBindingsForStruct(const FStateTreeBindableStructD
 
 	// Copy Bindings
 	{
-		int32 BatchIndex = INDEX_NONE;
-
-		// Compile batch copy for this struct, we pass in all the bindings, the compiler will pick up the ones for the target structs.
-		if (!BindingsCompiler.CompileBatch(TargetStruct, Bindings.CopyBindings, PropertyFuncsBegin, PropertyFuncsEnd, BatchIndex))
+		if (!CopyBatch(Bindings.CopyBindings, PropertyFuncsBegin, PropertyFuncsEnd, TEXT("CopiesBatchIndex"), OutBatchIndex))
 		{
 			return false;
 		}
 
-		if (const auto Validation = UE::StateTree::Compiler::IsValidIndex16(BatchIndex); Validation.DidFail())
+		if (OutOutputBindingBatchIndex)
 		{
-			Validation.Log(Log, TEXT("CopiesBatchIndex"), TargetStruct);
-			return false;
+			// For output binding, we don't run any property functions
+			if (!CopyBatch(Bindings.OutputCopyBindings, FStateTreeIndex16::Invalid, FStateTreeIndex16::Invalid, TEXT("OutputCopiesBatchIndex"), *OutOutputBindingBatchIndex))
+			{
+				return false;
+			}
 		}
-
-		OutBatchIndex = FStateTreeIndex16(BatchIndex);
 	}
 
 	// Delegate Dispatcher
@@ -2519,6 +2545,155 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 			continue;
 		}
 
+		const FGuid SourceStructID = Binding.GetSourcePath().GetStructID();
+		const FStateTreeBindableStructDesc* SourceStruct = BindingsCompiler.GetSourceStructDescByID(SourceStructID);
+
+		// Validate and try to fix up binding paths to be up to date
+		// @todo: check if Delegate and PropertyRef is put on Instance Data and throw warning if so
+		// @todo: not liking how this mutates the Binding.TargetPath, but currently we dont track well the instanced object changes.
+		{
+			// Source must be one of the source structs we have discovered in the tree.
+			if (!SourceStruct)
+			{
+				Log.Reportf(EMessageSeverity::Error, TargetStruct,
+					TEXT("Failed to find binding source property '%s' for target %s."),
+					*Binding.GetSourcePath().ToString(), *UE::StateTree::GetDescAndPathAsString(TargetStruct, Binding.GetTargetPath()));
+				bSucceeded = false;
+				continue;
+			}
+
+			// Source must be accessible by the target struct via all execution paths.
+			TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>> AccessibleStructs;
+			EditorData->GetBindableStructs(Binding.GetTargetPath().GetStructID(), AccessibleStructs);
+
+			const bool bSourceAccessible = AccessibleStructs.ContainsByPredicate([SourceStructID](TConstStructView<FPropertyBindingBindableStructDescriptor> Struct)
+				{
+					return (Struct.Get().ID == SourceStructID);
+				});
+
+			if (!bSourceAccessible)
+			{
+				TInstancedStruct<FPropertyBindingBindableStructDescriptor> SourceStructDescriptor;
+				const bool bFoundSourceStructDescriptor = EditorData->GetBindableStructByID(SourceStructID, SourceStructDescriptor);
+				if (bFoundSourceStructDescriptor
+					&& SourceStructDescriptor.Get<FStateTreeBindableStructDesc>().DataSource == EStateTreeBindableStructSource::Task
+					&& !UE::StateTree::AcceptTaskInstanceData(TargetStruct.DataSource))
+				{
+					Log.Reportf(EMessageSeverity::Error, TargetStruct,
+						TEXT("Property at %s cannot be bound to %s, because the binding source %s is a task instance data that is possibly not instantiated before %s in the tree."),
+						*UE::StateTree::GetDescAndPathAsString(*SourceStruct, Binding.GetSourcePath()),
+						*UE::StateTree::GetDescAndPathAsString(TargetStruct, Binding.GetTargetPath()),
+						*SourceStruct->ToString(), *TargetStruct.ToString());
+				}
+				else
+				{
+					Log.Reportf(EMessageSeverity::Error, TargetStruct,
+						TEXT("Property at %s cannot be bound to %s, because the binding source %s is not updated before %s in the tree."),
+						*UE::StateTree::GetDescAndPathAsString(*SourceStruct, Binding.GetSourcePath()),
+						*UE::StateTree::GetDescAndPathAsString(TargetStruct, Binding.GetTargetPath()),
+						*SourceStruct->ToString(), *TargetStruct.ToString());
+				}
+				bSucceeded = false;
+				continue;
+			}
+
+			if (!IDToStructValue.Contains(SourceStructID))
+			{
+				Log.Reportf(EMessageSeverity::Error, TargetStruct,
+					TEXT("Failed to find value for binding source property '%s' for target %s."),
+					*Binding.GetSourcePath().ToString(), *UE::StateTree::GetDescAndPathAsString(TargetStruct, Binding.GetTargetPath()));
+				bSucceeded = false;
+				continue;
+			}
+
+			// Update the source structs only if we have value for it. For some sources (e.g. context structs) we know only type, and in that case there are no instance structs.
+			const FStateTreeDataView SourceValue = IDToStructValue[SourceStructID];
+			if (SourceValue.GetStruct() != nullptr)
+			{
+				if (!Binding.GetMutableSourcePath().UpdateSegmentsFromValue(SourceValue))
+				{
+					Log.Reportf(EMessageSeverity::Error, TargetStruct,
+						TEXT("Malformed target property path for binding source property '%s' for source %s."),
+						*Binding.GetSourcePath().ToString(), *UE::StateTree::GetDescAndPathAsString(TargetStruct, Binding.GetTargetPath()));
+					bSucceeded = false;
+					continue;
+				}
+			}
+
+			if (SourceStruct->Struct && !SourceStruct->Struct->IsChildOf<FStateTreeNodeBase>())
+			{
+				if (!SourceStruct->DataHandle.IsValid())
+				{
+					Log.Reportf(EMessageSeverity::Error, TargetStruct,
+						TEXT("Malformed source'%s for property binding property '%s'."),
+						*UE::StateTree::GetDescAndPathAsString(*SourceStruct, Binding.GetSourcePath()), *Binding.GetSourcePath().ToString());
+					bSucceeded = false;
+					continue;
+				}
+			}
+
+			// Update path instance types from latest data. E.g. binding may have been created for instanced object of type FooB, and changed to FooA.
+			if (!Binding.GetMutableTargetPath().UpdateSegmentsFromValue(TargetValue))
+			{
+				Log.Reportf(EMessageSeverity::Error, TargetStruct,
+					TEXT("Malformed target property path for binding source property '%s' for target %s."),
+					*Binding.GetSourcePath().ToString(), *UE::StateTree::GetDescAndPathAsString(TargetStruct, Binding.GetTargetPath()));
+				bSucceeded = false;
+				continue;
+			}
+
+			TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>> Indirections;
+			const bool bResolveSucceeded = Binding.GetMutableTargetPath().ResolveIndirections(TargetStruct.Struct, Indirections);
+			check(bResolveSucceeded);
+
+			if (Indirections.IsEmpty())
+			{
+				Log.Reportf(EMessageSeverity::Error, TargetStruct,
+					TEXT("Malformed target property path. Target Struct can not be bound directly."));
+
+				bSucceeded = false;
+				continue;
+			}
+
+			const FProperty* TargetStructRootProperty = Indirections[0].GetProperty();
+			check(TargetStructRootProperty);
+
+			// Fix Binding output flag based on target path's root property type
+			const bool bIsOutputBinding = Binding.IsOutputBinding();
+			if (UE::StateTree::GetUsageFromMetaData(TargetStructRootProperty) == EStateTreePropertyUsage::Output)
+			{
+				if (!bIsOutputBinding)
+				{
+					Log.Reportf(EMessageSeverity::Info, TargetStruct,
+						TEXT("Automatically fixed Binding to be output one because target property %s is output property."),
+						*UE::StateTree::GetDescAndPathAsString(TargetStruct, Binding.GetTargetPath()));
+
+					constexpr bool bOutputBinding = true;
+					Binding.SetIsOutputBinding(bOutputBinding);
+				}
+
+				if (IsPropertyChildOfAnyStruct<FStateTreeDelegateDispatcher, FStateTreeDelegateListener, FStateTreePropertyRef>(*SourceStruct, Binding.GetSourcePath()))
+				{
+					Log.Reportf(EMessageSeverity::Error, TargetStruct,
+						TEXT("Property at %s cannot be bound to %s. Output binding doesn't accept Delegate or PropertyReference as source property."),
+						*UE::StateTree::GetDescAndPathAsString(TargetStruct, Binding.GetTargetPath()), 
+						*UE::StateTree::GetDescAndPathAsString(TargetStruct, Binding.GetSourcePath()));
+					
+					bSucceeded = false;
+					continue;
+				}
+			}
+			else if (bIsOutputBinding)
+			{
+				Log.Reportf(EMessageSeverity::Info, TargetStruct,
+					TEXT("Automatically fixed Binding to be non output one because target property %s is not output property."),
+					*UE::StateTree::GetDescAndPathAsString(TargetStruct, Binding.GetTargetPath()));
+
+				constexpr bool bOutputBinding = false;
+				Binding.SetIsOutputBinding(bOutputBinding);
+			}
+		}
+
 		TArray<FStateTreePropertyPathBinding>* OutputBindings = nullptr;
 		if (IsPropertyChildOfAnyStruct<FStateTreeDelegateListener>(TargetStruct, Binding.GetTargetPath()))
 		{
@@ -2528,6 +2703,10 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 		{
 			OutputBindings = &OutValidatedBindings.ReferenceBindings;
 		}
+		else if (Binding.IsOutputBinding())
+		{
+			OutputBindings = &OutValidatedBindings.OutputCopyBindings;
+		}
 		else
 		{
 			OutputBindings = &OutValidatedBindings.CopyBindings;
@@ -2535,100 +2714,6 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 
 		check(OutputBindings);
 
-		// Source must be one of the source structs we have discovered in the tree.
-		const FGuid SourceStructID = Binding.GetSourcePath().GetStructID();
-		const FStateTreeBindableStructDesc* SourceStruct = BindingsCompiler.GetSourceStructDescByID(SourceStructID);
-		if (!SourceStruct)
-		{
-			Log.Reportf(EMessageSeverity::Error, TargetStruct,
-						TEXT("Failed to find binding source property '%s' for target %s."),
-						*Binding.GetSourcePath().ToString(), *UE::StateTree::GetDescAndPathAsString(TargetStruct, Binding.GetTargetPath()));
-			bSucceeded = false;
-			continue;
-		}
-
-		// Update path instance types from latest data. E.g. binding may have been created for instanced object of type FooB, and changed to FooA.
- 		// @todo: not liking how this mutates the Binding.TargetPath, but currently we dont track well the instanced object changes.
-
-		if (!Binding.GetMutableTargetPath().UpdateSegmentsFromValue(TargetValue))
-		{
-			Log.Reportf(EMessageSeverity::Error, TargetStruct,
-						TEXT("Malformed target property path for binding source property '%s' for target %s."),
-						*Binding.GetSourcePath().ToString(), *UE::StateTree::GetDescAndPathAsString(TargetStruct, Binding.GetTargetPath()));
-			bSucceeded = false;
-			continue;
-		}
-		
-		// Source must be accessible by the target struct via all execution paths.
-		TArray<TInstancedStruct<FPropertyBindingBindableStructDescriptor>> AccessibleStructs;
-		EditorData->GetBindableStructs(Binding.GetTargetPath().GetStructID(), AccessibleStructs);
-
-		const bool bSourceAccessible = AccessibleStructs.ContainsByPredicate([SourceStructID](TConstStructView<FPropertyBindingBindableStructDescriptor> Struct)
-			{
-				return (Struct.Get().ID == SourceStructID);
-			});
-
-		if (!bSourceAccessible)
-		{
-			TInstancedStruct<FPropertyBindingBindableStructDescriptor> SourceStructDescriptor;
-			const bool bFoundSourceStructDescriptor = EditorData->GetBindableStructByID(SourceStructID, SourceStructDescriptor);
-			if (bFoundSourceStructDescriptor
-				&& SourceStructDescriptor.Get<FStateTreeBindableStructDesc>().DataSource == EStateTreeBindableStructSource::Task
-				&& !UE::StateTree::AcceptTaskInstanceData(TargetStruct.DataSource))
-			{
-				Log.Reportf(EMessageSeverity::Error, TargetStruct,
-					TEXT("Property at %s cannot be bound to %s, because the binding source %s is a task instance data that is possibly not instantiated before %s in the tree."),
-					* UE::StateTree::GetDescAndPathAsString(*SourceStruct, Binding.GetSourcePath()),
-					* UE::StateTree::GetDescAndPathAsString(TargetStruct, Binding.GetTargetPath()),
-					* SourceStruct->ToString(), * TargetStruct.ToString());
-			}
-			else
-			{
-				Log.Reportf(EMessageSeverity::Error, TargetStruct,
-					TEXT("Property at %s cannot be bound to %s, because the binding source %s is not updated before %s in the tree."),
-					*UE::StateTree::GetDescAndPathAsString(*SourceStruct, Binding.GetSourcePath()),
-					*UE::StateTree::GetDescAndPathAsString(TargetStruct, Binding.GetTargetPath()),
-					*SourceStruct->ToString(), *TargetStruct.ToString());
-			}
-			bSucceeded = false;
-			continue;
-		}
-
-		if (!IDToStructValue.Contains(SourceStructID))
-		{
-			Log.Reportf(EMessageSeverity::Error, TargetStruct,
-				TEXT("Failed to find value for binding source property '%s' for target %s."),
-				*Binding.GetSourcePath().ToString(), *UE::StateTree::GetDescAndPathAsString(TargetStruct, Binding.GetTargetPath()));
-			bSucceeded = false;
-			continue;
-		}
-
-		// Update the source structs only if we have value for it. For some sources (e.g. context structs) we know only type, and in that case there are no instance structs.
-		const FStateTreeDataView SourceValue = IDToStructValue[SourceStructID];
-		if (SourceValue.GetStruct() != nullptr)
-		{
-			if (!Binding.GetMutableSourcePath().UpdateSegmentsFromValue(SourceValue))
-			{
-				Log.Reportf(EMessageSeverity::Error, TargetStruct,
-					TEXT("Malformed target property path for binding source property '%s' for source %s."),
-					*Binding.GetSourcePath().ToString(), *UE::StateTree::GetDescAndPathAsString(TargetStruct, Binding.GetTargetPath()));
-				bSucceeded = false;
-				continue;
-			}
-		}
-
-		if (SourceStruct->Struct && !SourceStruct->Struct->IsChildOf<FStateTreeNodeBase>())
-		{
-			if (!SourceStruct->DataHandle.IsValid())
-			{
-				Log.Reportf(EMessageSeverity::Error, TargetStruct,
-					TEXT("Malformed source'%s for property binding property '%s'."),
-					*UE::StateTree::GetDescAndPathAsString(*SourceStruct, Binding.GetSourcePath()), *Binding.GetSourcePath().ToString());
-				bSucceeded = false;
-				continue;
-			}
-		}
-		
 		FStateTreePropertyPathBinding& BindingCopy = OutputBindings->Add_GetRef(Binding);
 		BindingCopy.SetSourceDataHandle(SourceStruct->DataHandle);
 
@@ -2761,7 +2846,8 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 					if (Desc.IsValid())
 					{
 						// Add automatic binding to Context data.
-						OutValidatedBindings.CopyBindings.Emplace(FPropertyBindingPath(Desc.ID), FPropertyBindingPath(TargetStruct.ID, PropertyName));
+						constexpr bool bIsOutputBinding = false;
+						OutValidatedBindings.CopyBindings.Emplace(FPropertyBindingPath(Desc.ID), FPropertyBindingPath(TargetStruct.ID, PropertyName), bIsOutputBinding);
 					}
 					else
 					{

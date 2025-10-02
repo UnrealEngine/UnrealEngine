@@ -22,7 +22,7 @@ UStateTree& FStateTreeTestBase::NewStateTree() const
 	return *StateTree;
 }
 
-FStateTreePropertyPathBinding FStateTreeTestBase::MakeBinding(const FGuid& SourceID, const FStringView Source, const FGuid& TargetID, const FStringView Target)
+FStateTreePropertyPathBinding FStateTreeTestBase::MakeBinding(const FGuid& SourceID, const FStringView Source, const FGuid& TargetID, const FStringView Target, const bool bInIsOutputBinding /*false*/)
 {
 	FPropertyBindingPath SourcePath;
 	SourcePath.FromString(Source);
@@ -32,7 +32,7 @@ FStateTreePropertyPathBinding FStateTreeTestBase::MakeBinding(const FGuid& Sourc
 	TargetPath.FromString(Target);
 	TargetPath.SetStructID(TargetID);
 
-	return FStateTreePropertyPathBinding(SourcePath, TargetPath);
+	return FStateTreePropertyPathBinding(SourcePath, TargetPath, bInIsOutputBinding);
 }
 
 // Helper struct to define some test tags
