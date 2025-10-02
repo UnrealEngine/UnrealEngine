@@ -126,12 +126,6 @@ static TAutoConsoleVariable<int32> CVarShouldBeginDeferredCullingAfterShadowRend
 	TEXT("Temporary: If turned on, a new deferred scope of instance culling will be started directly after shadow depth rendering (iff instance occlusion culling is enabled) to work around a bug."),
 	ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<int32> CVarShadowForceSerialSingleRenderPass(
-	TEXT("r.Shadow.ForceSerialSingleRenderPass"),
-	0,
-	TEXT("Force Serial shadow passes to render in 1 pass."),
-	ECVF_RenderThreadSafe);
-
 TAutoConsoleVariable<int32> CVarNaniteShadows(
 	TEXT("r.Shadow.Nanite"),
 	1,
