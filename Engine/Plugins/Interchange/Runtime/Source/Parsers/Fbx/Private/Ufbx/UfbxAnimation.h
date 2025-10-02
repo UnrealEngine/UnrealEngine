@@ -12,6 +12,7 @@ namespace UE::Interchange
 }
 
 struct FInterchangeCurve;
+struct FInterchangeStepCurve;
 
 namespace UE::Interchange::Private
 {
@@ -25,6 +26,18 @@ namespace UE::Interchange::Private
 		static bool FetchMorphTargetAnimation(const FUfbxParser& Parser, const FMorphAnimationPayloadContext& Animation, TArray<FInterchangeCurve>& OutCurves);
 		static bool FetchRigidAnimation(const FUfbxParser& Parser, const FRigidAnimationPayloadContext& Animation, TArray<FInterchangeCurve>& OutCurves);
 
+		static bool FetchPropertyAnimationCurves(const FUfbxParser& Parser, const FPropertyAnimationPayloadContext& Animation, TArray<FInterchangeCurve>& OutCurves);
+		static bool FetchPropertyAnimationStepCurves(const FUfbxParser& Parser, const FPropertyAnimationPayloadContext& Animation, TArray<FInterchangeStepCurve>& OutCurves);
+
 		static void AddAnimation(FUfbxParser& Parser, FUfbxScene& Scene, UInterchangeBaseNodeContainer& NodeContainer, const TMap<ufbx_blend_shape*, ufbx_mesh*> MeshPerBlendShape);
+
+		static bool AddNodeAttributeCurvesAnimation(FUfbxParser& Parser
+			, const FString NodeUid
+			, const ufbx_prop& Prop
+			, const ufbx_anim_value& AnimValue
+			, TOptional<FString>& OutPayloadKey
+			, TOptional<bool>& OutIsStepCurve
+			, FString& OutCurveName);
+
 	};
 }
