@@ -436,15 +436,17 @@ namespace UE::DMX::Private
 		const TSharedPtr<FDMXReadOnlyFixturePatchListItem> NewSelection = !SelectedFixturePatches.IsEmpty() ? SelectedFixturePatches[0] : nullptr;
 		OnSelectionChanged(NewSelection, ESelectInfo::OnMouseClick);
 
-		const UDMXControlConsoleEditorLayouts* ControlConsoleLayouts = EditorModel->GetControlConsoleLayouts();
+		// Sort the default layout if auto-grouping is toggled off
+		const UDMXControlConsoleEditorData* ControlConsoleEditorData = EditorModel.IsValid() ? EditorModel->GetControlConsoleEditorData() : nullptr;
+		const UDMXControlConsoleEditorLayouts* ControlConsoleLayouts = EditorModel.IsValid() ? EditorModel->GetControlConsoleLayouts() : nullptr;
 		UDMXControlConsoleEditorGlobalLayoutBase* ActiveLayout = ControlConsoleLayouts ? ControlConsoleLayouts->GetActiveLayout() : nullptr;
-		if (ActiveLayout && ActiveLayout == &ControlConsoleLayouts->GetDefaultLayoutChecked())
+		if (EditorModel.IsValid() &&
+			ActiveLayout && 
+			ActiveLayout == &ControlConsoleLayouts->GetDefaultLayoutChecked() &&
+			ControlConsoleEditorData && !ControlConsoleEditorData->GetAutoGroupActivePatches())
 		{
 			ActiveLayout->SortLayoutByUniverseID();
-		}
 
-		if (EditorModel.IsValid())
-		{
 			EditorModel->RequestUpdateEditorModel();
 		}
 	}
