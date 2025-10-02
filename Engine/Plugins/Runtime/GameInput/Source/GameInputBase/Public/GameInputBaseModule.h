@@ -41,12 +41,9 @@ protected:
 	UE_API void InitializeGameInputKeys();
 
 #if PLATFORM_WINDOWS && GAME_INPUT_SUPPORT
-
-#if UE_GAMEINPUT_REQUIRES_DYNAMIC_CREATION
 	// Handle to the game input dll which is set on StartupModule.
-	// If we can't find the DLL then we will early exit and not attempt to initialize GameInput.
+	// If we can't find the DLL then we will early exit and not attempt to initalize GameInput.
 	void* GameInputDLLHandle = nullptr;
-#endif	// UE_GAMEINPUT_REQUIRES_DYNAMIC_CREATION
 
 	static UE_API FCriticalSection GameInputCreationLock;
 	

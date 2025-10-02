@@ -21,10 +21,10 @@ namespace UE::GameInput
 	// This provides access to reading the input stream, device callbacks, and more. 
 	static TComPtr<IGameInput> GGameInputInterface;
 
-#if UE_GAMEINPUT_REQUIRES_DYNAMIC_CREATION
+#if PLATFORM_WINDOWS
 	// The name of the Game Input DLL file which would be needed when running on windows
 	static const FString GameInputDLLPath = TEXT("GameInput.dll");
-#endif	// #if UE_GAMEINPUT_REQUIRES_DYNAMIC_CREATION
+#endif	// #if PLATFORM_WINDOWS
 
 #endif	// #if GAME_INPUT_SUPPORT	
 }
@@ -50,36 +50,34 @@ void FGameInputBaseModule::StartupModule()
 	// We don't care for Game Input if we are running a commandlet, like when we are cooking.
 	if (IsRunningCommandlet())
 	{
-		UE_LOG(LogGameInput, Log, TEXT("GameInputBase module is exiting because IsRunningCommandlet is true. GameInput will not be initialized."));
+		UE_LOG(LogGameInput, Log, TEXT("GameInputBase module is exiting because IsRunningCommandlet is true. GameInput will not be initalized."));
 		return;
 	}
 
 	// If there is no project name then we don't need game input either. This means we are in the project launcher
 	if (!FApp::HasProjectName())
 	{
-		UE_LOG(LogGameInput, Log, TEXT("GameInputBase module is exiting because there is no project name. GameInput will not be initialized."));
+		UE_LOG(LogGameInput, Log, TEXT("GameInputBase module is exiting because there is no project name. GameInput will not be initalized."));
 		return;
 	}
 
 	// Unattended app can't receive any user input, so there is no need to try and create the GameInput interface.
 	if (FApp::IsUnattended() && !FApp::AllowUnattendedInput())
 	{
-		UE_LOG(LogGameInput, Log, TEXT("GameInputBase module is exiting because it is unattended (FApp::IsUnattended is true) and thus cannot receive user input. GameInput will not be initialized."));
+		UE_LOG(LogGameInput, Log, TEXT("GameInputBase module is exiting because it is unattended (FApp::IsUnattended is true) and thus cannot recieve user input. GameInput will not be initalized."));
 		return;
 	}
 
 	// Doesn't make sense to have headless apps create game input
 	if (!FApp::CanEverRender())
 	{
-		UE_LOG(LogGameInput, Log, TEXT("GameInputBase module is exiting because it cannot render anything (FApp::CanEverRender is false). GameInput will not be initialized."));
+		UE_LOG(LogGameInput, Log, TEXT("GameInputBase module is exiting because it cannot render anything (FApp::CanEverRender is false). GameInput will not be initalized."));
 		return;
 	}
 
 #if GAME_INPUT_SUPPORT
 
 #if PLATFORM_WINDOWS
-
-#if UE_GAMEINPUT_REQUIRES_DYNAMIC_CREATION
 	// Check to see if the GameInput.dll exists...
 	// Search for the GameInput dll on desktop platforms. If for some reason it doesn't exist, then we shouldn't
 	// attempt to call any functions from it. The only known case for this is when running a client on a server OS
@@ -87,39 +85,25 @@ void FGameInputBaseModule::StartupModule()
 	GameInputDLLHandle = FPlatformProcess::GetDllHandle(*UE::GameInput::GameInputDLLPath);
 	if (GameInputDLLHandle == nullptr)
 	{
-		UE_LOG(LogGameInput, Warning, TEXT("[%hs] module is exiting because '%s' cannot be found. GameInput will not be initialized. Is it installed correctly?"), __func__, *UE::GameInput::GameInputDLLPath);
+		UE_LOG(LogGameInput, Warning, TEXT("[%hs] module is exiting because '%s' cannot be found. GameInput will not be initalized. Is it installed correctly?"), __func__, *UE::GameInput::GameInputDLLPath);
 		return;
 	}
-#endif	// UE_GAMEINPUT_REQUIRES_DYNAMIC_CREATION
 
 // Disable warning C4191: 'type cast' : unsafe conversion from 'PROC' to 'XXX' getting the GameInputCreate function
 #pragma warning(push)
 #pragma warning(disable:4191)
 
 	// The GameInputCreate function can be expensive on windows (~5s on startup!) so run it in an async task
-#if UE_GAMEINPUT_REQUIRES_DYNAMIC_CREATION
 	UE::Tasks::Launch(UE_SOURCE_LOCATION, [DllHandle = GameInputDLLHandle, FinishedDelegate = MakeShared<TMulticastDelegate<void(IGameInput*)>>(OnGameInputCreation)]()
-#else
-	UE::Tasks::Launch(UE_SOURCE_LOCATION, [FinishedDelegate = MakeShared<TMulticastDelegate<void(IGameInput*)>>(OnGameInputCreation)]()
-#endif	// #if UE_GAMEINPUT_REQUIRES_DYNAMIC_CREATION	
 	{
-
-#if UE_GAMEINPUT_REQUIRES_DYNAMIC_CREATION
 		// Create the Game Input interface
 		typedef HRESULT(WINAPI* FGameInputCreateFn)(IGameInput**);
 		FGameInputCreateFn pfnGameInputCreate = (FGameInputCreateFn)GetProcAddress((HMODULE)DllHandle, "GameInputCreate");
 
 		UE_CLOG(!pfnGameInputCreate, LogGameInput, Warning, TEXT("[%hs] Failed to GetProcAddress (GameInputCreate). Game Input will fail to be created."), __func__);
-#endif	// UE_GAMEINPUT_REQUIRES_DYNAMIC_CREATION
 
 		GameInputCreationLock.Lock();
-
-#if UE_GAMEINPUT_REQUIRES_DYNAMIC_CREATION
 		const HRESULT HResult = pfnGameInputCreate ? pfnGameInputCreate(&UE::GameInput::GGameInputInterface) : E_FAIL;
-#else
-		const HRESULT HResult = GameInputCreate(&UE::GameInput::GGameInputInterface);
-#endif	// #if UE_GAMEINPUT_REQUIRES_DYNAMIC_CREATION
-
 		GameInputCreationLock.Unlock();
 		
 		if (SUCCEEDED(HResult))
@@ -182,7 +166,7 @@ void FGameInputBaseModule::StartupModule()
 	InitializeGameInputKeys();
 	
 #else
-	UE_LOG(LogGameInput, Warning, TEXT("Failed to initialize GameInput! GAME_INPUT_SUPPORT is false!"));
+	UE_LOG(LogGameInput, Warning, TEXT("Failed to initalize GameInput! GAME_INPUT_SUPPORT is false!"));
 #endif	// #if GAME_INPUT_SUPPORT
 }
 
@@ -197,12 +181,12 @@ void FGameInputBaseModule::ShutdownModule()
 	// GGameInputInterface must be reset before we release the DLL handle
 	UE::GameInput::GGameInputInterface.Reset();
 	
-#if UE_GAMEINPUT_REQUIRES_DYNAMIC_CREATION
+#if PLATFORM_WINDOWS
 	if (GameInputDLLHandle)
 	{
 		FPlatformProcess::FreeDllHandle(GameInputDLLHandle);
 	}
-#endif // #if UE_GAMEINPUT_REQUIRES_DYNAMIC_CREATION
+#endif // #if PLATFORM_WINDOWS
 
 #endif // #if GAME_INPUT_SUPPORT
 }
