@@ -499,7 +499,6 @@ void FFbxImporter::SkinControlPointsToPose(FSkeletalMeshImportData& ImportData, 
 
 					int32 NormalMapIndex = (NormalMappingMode == FbxLayerElement::eByControlPoint) ? ControlPointIndex : TmpIndex;
 					int32 NormalValueIndex = (NormalReferenceMode == FbxLayerElement::eDirect) ? NormalMapIndex : LayerElementNormal->GetIndexArray().GetAt(NormalMapIndex);
-					int32 TangentMapIndex = TmpIndex;
 
 					FbxAMatrix ClusterDeformation = ClusterDeformations[ControlPointIndex].Inverse().Transpose();
 
@@ -507,17 +506,45 @@ void FFbxImporter::SkinControlPointsToPose(FSkeletalMeshImportData& ImportData, 
 					{
 						if (ImportData.bHasTangents)
 						{
-							FbxVector4 TangentX = LayerElementTangent->GetDirectArray().GetAt(TangentMapIndex);
-							TangentX = ClusterDeformation.MultT(TangentX);
-							TangentX = TotalMatrixForNormal.MultT(TangentX);
-							Triangle.TangentX[UnrealVertexIndex] = (FVector3f)Converter.ConvertDir(TangentX);
-							Triangle.TangentX[UnrealVertexIndex].Normalize();
+							{
+								//Tangent
+								FbxLayerElement::EReferenceMode TangentReferenceMode(FbxLayerElement::eDirect);
+								FbxLayerElement::EMappingMode TangentMappingMode(FbxLayerElement::eByControlPoint);
+								if (LayerElementTangent)
+								{
+									TangentReferenceMode = LayerElementTangent->GetReferenceMode();
+									TangentMappingMode = LayerElementTangent->GetMappingMode();
+								}
 
-							FbxVector4 TangentY = LayerElementBinormal->GetDirectArray().GetAt(TangentMapIndex);
-							TangentY = ClusterDeformation.MultT(TangentY);
-							TangentY = TotalMatrixForNormal.MultT(TangentY);
-							Triangle.TangentY[UnrealVertexIndex] = (FVector3f)Converter.ConvertDir(TangentY);
-							Triangle.TangentY[UnrealVertexIndex].Normalize();
+								int32 TangentMapIndex = (TangentMappingMode == FbxLayerElement::eByControlPoint) ? ControlPointIndex : TmpIndex;
+								int32 TangentValueIndex = (TangentReferenceMode == FbxLayerElement::eDirect) ? TangentMapIndex : LayerElementTangent->GetIndexArray().GetAt(TangentMapIndex);
+
+								FbxVector4 TangentX = LayerElementTangent->GetDirectArray().GetAt(TangentValueIndex);
+								TangentX = ClusterDeformation.MultT(TangentX);
+								TangentX = TotalMatrixForNormal.MultT(TangentX);
+								Triangle.TangentX[UnrealVertexIndex] = (FVector3f)Converter.ConvertDir(TangentX);
+								Triangle.TangentX[UnrealVertexIndex].Normalize();
+							}
+
+							{
+								//Binormal
+								FbxLayerElement::EReferenceMode BinormalReferenceMode(FbxLayerElement::eDirect);
+								FbxLayerElement::EMappingMode BinormalMappingMode(FbxLayerElement::eByControlPoint);
+								if (LayerElementBinormal)
+								{
+									BinormalReferenceMode = LayerElementBinormal->GetReferenceMode();
+									BinormalMappingMode = LayerElementBinormal->GetMappingMode();
+								}
+
+								int32 BinormalMapIndex = (BinormalMappingMode == FbxLayerElement::eByControlPoint) ? ControlPointIndex : TmpIndex;
+								int32 BinormalValueIndex = (BinormalReferenceMode == FbxLayerElement::eDirect) ? BinormalMapIndex : LayerElementBinormal->GetIndexArray().GetAt(BinormalMapIndex);
+
+								FbxVector4 TangentY = LayerElementBinormal->GetDirectArray().GetAt(BinormalValueIndex);
+								TangentY = ClusterDeformation.MultT(TangentY);
+								TangentY = TotalMatrixForNormal.MultT(TangentY);
+								Triangle.TangentY[UnrealVertexIndex] = (FVector3f)Converter.ConvertDir(TangentY);
+								Triangle.TangentY[UnrealVertexIndex].Normalize();
+							}
 						}
 
 						FbxVector4 TangentZ = LayerElementNormal->GetDirectArray().GetAt(NormalValueIndex);
