@@ -37,6 +37,8 @@ public:
 	virtual const FPCGNodeVisualLogs& GetNodeVisualLogs() const override { return NodeVisualLogs; }
 	virtual FPCGNodeVisualLogs& GetNodeVisualLogsMutable() override { return NodeVisualLogs; }
 	virtual bool CanSelectPartitionActors() const override;
+	virtual void SetPermissionMode(EPCGEditorPermissionMode InPermissionMode) override { PermissionMode = InPermissionMode; }
+	virtual EPCGEditorPermissionMode GetPermissionMode() const { return PermissionMode; }
 
 protected:
 	virtual void OnScheduleGraph(const FPCGStackContext& StackContext) override;
@@ -92,4 +94,6 @@ protected:
 	TSet<FPCGStackSharedPtr> ExecutedStacks;
 	TMap<FPCGSoftGraphExecutionSource, TSet<FPCGStackSharedPtr>> ExecutedStacksPerSource;
 	mutable FRWLock ExecutedStacksLock;
+
+	EPCGEditorPermissionMode PermissionMode = EPCGEditorPermissionMode::All;
 };

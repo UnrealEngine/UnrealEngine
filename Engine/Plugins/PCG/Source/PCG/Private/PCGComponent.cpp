@@ -48,6 +48,7 @@
 #include "EditorActorFolders.h"
 #include "ScopedTransaction.h"
 #include "Editor/EditorEngine.h"
+#include "Editor/IPCGEditorModule.h"
 #include "Editor/Transactor.h"
 #include "UObject/ObjectSaveContext.h"
 #include "WorldPartition/WorldPartition.h"
@@ -2302,6 +2303,14 @@ void UPCGComponent::BeginDestroy()
 
 bool UPCGComponent::IsEditorOnly() const
 {
+#if WITH_EDITOR
+	// Only allow non-editor components when running with all permissions
+	if (IPCGEditorModule* EditorModule = IPCGEditorModule::Get(); EditorModule && EditorModule->GetPermissionMode() != EPCGEditorPermissionMode::All)
+	{
+		return true;
+	}
+#endif
+
 	return Super::IsEditorOnly() || (GraphInstance && GraphInstance->IsEditorOnly());
 }
 

@@ -13,6 +13,13 @@ class IPCGBaseSubsystem;
 struct FPCGStackContext;
 class UPCGComponent;
 
+enum class EPCGEditorPermissionMode : uint8
+{
+	All = 0,
+	Limited,
+	None
+};
+
 class IPCGEditorModule : public IModuleInterface
 {
 public:
@@ -26,6 +33,8 @@ public:
 	virtual const FPCGNodeVisualLogs& GetNodeVisualLogs() const = 0;
 	virtual FPCGNodeVisualLogs& GetNodeVisualLogsMutable() = 0;
 	virtual bool CanSelectPartitionActors() const = 0;
+	virtual void SetPermissionMode(EPCGEditorPermissionMode InPermissionMode) = 0;
+	virtual EPCGEditorPermissionMode GetPermissionMode() const = 0;
 #endif
 
 protected:
