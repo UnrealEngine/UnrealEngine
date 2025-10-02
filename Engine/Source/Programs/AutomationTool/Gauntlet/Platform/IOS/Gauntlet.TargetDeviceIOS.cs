@@ -7,7 +7,6 @@ using System.Data;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Collections.Generic;
-using System.Security.Cryptography;
 using EpicGames.Core;
 using Gauntlet.Utils;
 using AutomationTool;
@@ -72,7 +71,7 @@ namespace Gauntlet
 		/// ios-deploy will be used when this is false.
 		/// This property is set based on the installed version of xcode and the ios version of the device
 		/// </summary>
-		private static bool UseDeviceCtl;
+		public static bool UseDeviceCtl { get; private set; }
 
 		/// <summary>
 		/// Collection of devices visible to the UAT host
@@ -91,14 +90,9 @@ namespace Gauntlet
 		private static bool bStaticInitialized;
 
 		/// <summary>
-		/// Prevents separate start threads from managing connected device management at the same time (bulk only)
+		/// Lock object
 		/// </summary>
-		private static object InitializerMutex = new object();
-
-		/// <summary>
-		/// Prevents separate start threads from writing to the network build cache directory at the same time(bulk only)
-		/// </summary>
-		private static object CacheMutex = new object();
+		private static object Mutex = new object();
 
 		/// <summary>
 		/// Used to prevent re-copies of an entire network share build in the event of a device failure (bulk only)
@@ -145,7 +139,12 @@ namespace Gauntlet
 
 		private bool IsDefaultDevice = false;
 
+		/// <summary>
+		/// Handle to the device's Install
+		/// </summary>
 		private IOSAppInstall InstallCache = null;
+
+		private AppiumContainer AppiumContainer = null;
 
 		public TargetDeviceIOS(string InName, string InCachePath = null)
 		{
@@ -160,7 +159,7 @@ namespace Gauntlet
 
 			IsDefaultDevice = string.IsNullOrEmpty(InName) || InName.Equals("default", StringComparison.OrdinalIgnoreCase);
 			Name = IsDefaultDevice ? "default" : InName;
-			
+
 			if (IsDefaultDevice)
 			{
 				IEnumerable<ConnectedDevice> AvailableDevices = ConnectedDevices.Values.Where(Device => !Device.IsAssigned);
@@ -230,6 +229,11 @@ namespace Gauntlet
 				UseDeviceCtl = true;
 			}
 
+			if (AppiumContainer.Enabled)
+			{
+				AppiumContainer = new AppiumContainer(UUID);
+			}
+
 			LocalCachePath = InCachePath ?? Path.Combine(Globals.TempDir, "IOSDevice_" + UUID);
 		}
 
@@ -244,15 +248,16 @@ namespace Gauntlet
 		{
 			if (!DisposedValue)
 			{
-				// TODO: dispose managed state (managed objects).
+				if (AppiumContainer != null)
+				{
+					AppiumContainer.Dispose();
+				}
 				DisposedValue = true;
 			}
 		}
 
-		// This code added to correctly implement the disposable pattern.
 		public void Dispose()
 		{
-			// Do not change this code. Put cleanup code in Dispose(bool disposing) above.
 			Dispose(true);
 			GC.SuppressFinalize(this);
 		}
@@ -569,7 +574,7 @@ namespace Gauntlet
 					string DestinationBulkPath = Path.Combine(TempBuildCache, Path.GetFileName(SourceBulkPath));
 					string DestinationBulkContentsPath = Path.Combine(TempBuildCache, Path.GetFileName(SourceBulkContentsPath));
 
-					lock(CacheMutex)
+					lock (Mutex)
 					{
 						if(!HasCopiedNetworkBuild)
 						{
@@ -785,6 +790,11 @@ namespace Gauntlet
 				throw new DeviceException("Failed to copy uecommandline file to device!");
 			}
 
+			if (AppiumContainer != null)
+			{
+				AppiumContainer.Start(IOSInstall.PackageName);
+			}
+
 			Log.Info("Launching {0} on {1}", Install.Name, this);
 			Log.Verbose(IOSInstall.CommandLine);
 
@@ -941,7 +951,7 @@ namespace Gauntlet
 			return Result;
 		}
 
-		private static ILongProcessResult ExecuteDeploymentCommandNoWait(string Executable, string CommandLine, string WorkingDir = null, ERunOptions AdditionalOptions = ERunOptions.None, string LocalCache = null, bool bQuiet = false)
+		public static ILongProcessResult ExecuteDeploymentCommandNoWait(string Executable, string CommandLine, string WorkingDir = null, ERunOptions AdditionalOptions = ERunOptions.None, string LocalCache = null, bool bQuiet = false)
 		{
 			if (!AdditionalOptions.HasFlag(ERunOptions.UseShellExecute) && !File.Exists(Executable))
 			{
@@ -973,7 +983,7 @@ namespace Gauntlet
 
 		private static void InitializeDevices()
 		{
-			lock (InitializerMutex)
+			lock (Mutex)
 			{
 				if (bStaticInitialized)
 				{
@@ -1053,7 +1063,7 @@ namespace Gauntlet
 				foreach (JsonObject JsonDevice in JsonDevices)
 				{
 					ConnectedDevice IOSDevice = new ConnectedDevice(string.Empty, -1, false);
-					
+
 					if (JsonDevice.TryGetObjectField("hardwareProperties", out JsonObject HardwareProperties))
 					{
 						HardwareProperties.TryGetStringField("udid", out IOSDevice.UUID);
@@ -1134,7 +1144,7 @@ namespace Gauntlet
 
 			return bIsConnected;
 		}
-		
+
 		// DEPRECATED
 		public IAppInstall InstallApplication(UnrealAppConfig AppConfig)
 		{
