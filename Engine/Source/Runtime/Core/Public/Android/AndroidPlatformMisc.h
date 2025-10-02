@@ -211,7 +211,7 @@ public:
 	 */
 	static CORE_API bool IsVulkanAvailable();
 	static CORE_API bool IsDesktopVulkanAvailable();
-
+	
 	/* ShouldUseVulkan
 	 * @return true if Vulkan is available, and not disabled by device profile cvar
 	 */
@@ -219,6 +219,7 @@ public:
 	static CORE_API bool ShouldUseDesktopVulkan();
 	static CORE_API FString GetVulkanVersion();
 	static CORE_API FString GetVKQualityRecommendation();
+	static CORE_API FString GetVulkanDeviceNameString();
 
 	static CORE_API bool IsExternalMemoryAndroidHardwareBufferExtensionLoaded();
 	typedef TFunction<void(void* NewNativeHandle)> ReInitWindowCallbackType;
