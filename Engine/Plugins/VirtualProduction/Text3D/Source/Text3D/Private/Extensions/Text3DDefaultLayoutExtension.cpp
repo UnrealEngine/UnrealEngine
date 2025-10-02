@@ -234,8 +234,15 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 
 	if (EnumHasAnyFlags(InParameters.UpdateFlags, EText3DRendererFlags::Geometry))
 	{
-		UText3DCharacterExtensionBase* CharacterExtension = Text3DComponent->GetCharacterExtension();
-		CharacterExtension->AllocateCharacters(CharacterCount);
+		if (UText3DCharacterExtensionBase* CharacterExtension = Text3DComponent->GetCharacterExtension())
+		{
+			CharacterExtension->AllocateCharacters(CharacterCount);
+		}
+		else
+		{
+			UE_LOG(LogText3D, Warning, TEXT("Text3D character extension is invalid, cannot proceed without it"))
+			return EText3DExtensionResult::Failed;
+		}
 	}
 
 	GlyphText->Kernings.SetNum(CharacterCount);

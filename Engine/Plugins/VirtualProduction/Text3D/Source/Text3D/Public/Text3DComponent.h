@@ -499,28 +499,28 @@ protected:
 	UPROPERTY(EditAnywhere, Getter="GetEnforceUpperCase", Setter="SetEnforceUpperCase", BlueprintSetter="SetEnforceUpperCase", BlueprintGetter="GetEnforceUpperCase", Category = "Text", meta = (AllowPrivateAccess="true"))
 	bool bEnforceUpperCase = false;
 
-	UPROPERTY(VisibleInstanceOnly, Instanced, Category="Token", meta=(AllowPrivateAccess="true"))
+	UPROPERTY(VisibleAnywhere, Instanced, Category="Token", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UText3DTokenExtensionBase> TokenExtension;
 
-	UPROPERTY(VisibleInstanceOnly, Instanced, Category="Style", meta=(AllowPrivateAccess="true"))
+	UPROPERTY(VisibleAnywhere, Instanced, Category="Style", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UText3DStyleExtensionBase> StyleExtension;
 
-	UPROPERTY(VisibleInstanceOnly, Instanced, Category="Character", meta=(AllowPrivateAccess="true"))
+	UPROPERTY(VisibleAnywhere, Instanced, Category="Character", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UText3DCharacterExtensionBase> CharacterExtension;
 
-	UPROPERTY(VisibleInstanceOnly, Instanced, Category="Layout", meta=(AllowPrivateAccess="true"))
+	UPROPERTY(VisibleAnywhere, Instanced, Category="Layout", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UText3DLayoutExtensionBase> LayoutExtension;
 
-	UPROPERTY(EditInstanceOnly, Instanced, Category="LayoutEffects", meta=(AllowPrivateAccess="true"))
+	UPROPERTY(EditAnywhere, Instanced, Category="LayoutEffects", meta=(AllowPrivateAccess="true"))
 	TArray<TObjectPtr<UText3DLayoutEffectBase>> LayoutEffects;
 
-	UPROPERTY(VisibleInstanceOnly, Instanced, Category="Geometry", meta=(AllowPrivateAccess="true"))
+	UPROPERTY(VisibleAnywhere, Instanced, Category="Geometry", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UText3DGeometryExtensionBase> GeometryExtension;
 
-	UPROPERTY(VisibleInstanceOnly, Instanced, Category="Material", meta=(AllowPrivateAccess="true"))
+	UPROPERTY(VisibleAnywhere, Instanced, Category="Material", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UText3DMaterialExtensionBase> MaterialExtension;
 
-	UPROPERTY(VisibleInstanceOnly, Instanced, Category="Rendering", meta=(AllowPrivateAccess="true"))
+	UPROPERTY(VisibleAnywhere, Instanced, Category="Rendering", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UText3DRenderingExtensionBase> RenderingExtension;
 
 private:

@@ -200,20 +200,6 @@ void UText3DDynamicMeshRenderer::OnDestroy()
 		DynamicMeshComponent->DestroyComponent();
 		DynamicMeshComponent = nullptr;
 	}
-
-	if (const UText3DComponent* TextComponent = GetText3DComponent())
-	{
-		TArray<USceneComponent*> ChildrenComponents;
-		TextComponent->GetChildrenComponents(/** IncludeChidren */true, ChildrenComponents);
-
-		for (USceneComponent* ChildComponent : ChildrenComponents)
-		{
-			if (ChildComponent->GetName() == TEXT("Text3DDynamicMesh"))
-			{
-				ChildComponent->DestroyComponent();
-			}
-		}
-	}
 }
 
 FName UText3DDynamicMeshRenderer::GetFriendlyName() const

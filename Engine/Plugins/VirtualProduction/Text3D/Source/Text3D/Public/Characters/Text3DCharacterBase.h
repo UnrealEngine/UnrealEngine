@@ -94,20 +94,20 @@ protected:
 
 #if WITH_EDITORONLY_DATA
 	/** Used for TitleProperty of the array to display this instead of the index */
-	UPROPERTY(VisibleInstanceOnly, Category="Character", Transient, meta=(EditCondition="false", EditConditionHides, AllowPrivateAccess="true"))
+	UPROPERTY(VisibleAnywhere, Category="Character", Transient, meta=(EditCondition="false", EditConditionHides, AllowPrivateAccess="true"))
 	FString Character;
 #endif
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Character", meta=(AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, Setter, Getter, Category="Character", meta=(AllowPrivateAccess = "true"))
 	FVector RelativeLocation = FVector::ZeroVector;
 	
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Character", meta=(AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, Setter, Getter, Category="Character", meta=(AllowPrivateAccess = "true"))
 	FRotator RelativeRotation = FRotator::ZeroRotator;
 	
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Character", meta=(Delta="0.05", MotionDesignVectorWidget, AllowPreserveRatio="XYZ", ClampMin="0", AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, Setter, Getter, Category="Character", meta=(Delta="0.05", MotionDesignVectorWidget, AllowPreserveRatio="XYZ", ClampMin="0", AllowPrivateAccess = "true"))
 	FVector RelativeScale = FVector::OneVector;
 
-	UPROPERTY(EditInstanceOnly, Setter="SetVisibility", Getter="GetVisibility", Category="Character", meta=(AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, Setter="SetVisibility", Getter="GetVisibility", Category="Character", meta=(AllowPrivateAccess = "true"))
 	bool bVisible = true;
 
 	/** Tag used to identify the custom style applied to this character */
