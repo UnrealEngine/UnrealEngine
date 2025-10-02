@@ -93,6 +93,7 @@ SHomeScreen::~SHomeScreen()
 	if (WebObject.IsValid())
 	{
 		WebObject->OnNavigationChanged().RemoveAll(this);
+		WebObject->OnTutorialProjectRequested().RemoveAll(this);
 	}
 
 	if (HttpRetryRequest.IsValid())
@@ -101,10 +102,7 @@ SHomeScreen::~SHomeScreen()
 		HttpRetryRequest.Reset();
 	}
 
-	if (HttpRetryManager.IsValid())
-	{
-		HttpRetryManager.Reset();
-	}
+	HttpRetryManager.Reset();
 }
 
 void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrowser> InWebBrowser, const TWeakObjectPtr<UHomeScreenWeb> InWebObject)
