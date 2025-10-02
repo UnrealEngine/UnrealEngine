@@ -266,6 +266,11 @@ void FCPSDevice::CancelExport(FTakeId InTakeId)
 	}
 }
 
+void FCPSDevice::CancelAllExports()
+{
+	ExportClient->AbortAllExports();
+}
+
 void FCPSDevice::FetchThumbnailForTake(FTakeId InTakeId, TUniquePtr<FBaseStream> InStream)
 {
 	FetchFileForTake(InTakeId, MoveTemp(InStream), FString("thumbnail.jpg"));

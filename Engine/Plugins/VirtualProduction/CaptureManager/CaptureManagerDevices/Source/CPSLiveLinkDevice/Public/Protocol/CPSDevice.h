@@ -95,6 +95,7 @@ public:
 
 	void StartExport(FTakeId InTakeId, TUniquePtr<FBaseStream> InStream);
 	void CancelExport(FTakeId InTakeId);
+	void CancelAllExports();
 
 	/** Fetches the thumbnail for a single take. */
 	void FetchThumbnailForTake(FTakeId InTakeId, TUniquePtr<FBaseStream> InStream);

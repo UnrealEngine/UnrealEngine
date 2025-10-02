@@ -53,6 +53,11 @@ void ULiveLinkFaceDevice::OnDeviceAdded()
 
 void ULiveLinkFaceDevice::OnDeviceRemoved()
 {
+	if (Device)
+	{
+		Device->CancelAllExports();
+	}
+
 	ILiveLinkDeviceCapability_Connection::Execute_Disconnect(this);
 
 	Super::OnDeviceRemoved();
@@ -160,6 +165,11 @@ void ULiveLinkFaceDevice::RunConvertAndUploadTake(const UIngestCapability_Proces
 
 void ULiveLinkFaceDevice::CancelIngestProcess_Implementation(const UIngestCapability_ProcessHandle* InProcessHandle)
 {
+	if (!Device)
+	{
+		return;
+	}
+
 	UE::CaptureManager::FTakeId TakeId = InProcessHandle->GetTakeId();
 
 	Device->CancelExport(TakeId);
