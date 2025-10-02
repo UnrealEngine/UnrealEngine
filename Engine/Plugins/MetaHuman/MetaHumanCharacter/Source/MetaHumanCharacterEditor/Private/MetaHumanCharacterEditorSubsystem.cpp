@@ -1907,14 +1907,16 @@ void UMetaHumanCharacterEditorSubsystem::BuildMetaHuman(UMetaHumanCharacter* InC
 		FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(InCharacter, DefaultBuildParams);
 
 		// Reinit Animation for MH Actor
-		USkeletalMeshComponent* SkelMeshComponent = GetInvisibleDrivingActor(InCharacter)->GetSkeletalMeshComponent();
-		if (SkelMeshComponent)
+		if (AMetaHumanInvisibleDrivingActor* InvisibleActor = GetInvisibleDrivingActor(InCharacter))
 		{
-			ForEachCharacterActor(CharacterDataMap[InCharacter], [SkelMeshComponent](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
-				{
-					Actor->SetDrivingSkeletalMesh(SkelMeshComponent);
-					Actor->ReinitAnimation();
-				});
+			if (USkeletalMeshComponent* SkelMeshComponent = InvisibleActor->GetSkeletalMeshComponent())
+			{
+				ForEachCharacterActor(CharacterDataMap[InCharacter], [SkelMeshComponent](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
+									  {
+										  Actor->SetDrivingSkeletalMesh(SkelMeshComponent);
+										  Actor->ReinitAnimation();
+									  });
+			}
 		}
 	}
 }
