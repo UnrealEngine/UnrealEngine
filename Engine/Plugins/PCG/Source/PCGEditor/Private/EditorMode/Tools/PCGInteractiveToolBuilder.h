@@ -20,7 +20,7 @@ class PCGEDITOR_API UPCGInteractiveToolBuilder : public UInteractiveToolBuilder
 public:
 	// ~Begin UInteractiveToolBuilder interface
 	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
-	virtual void PostSetupTool(UInteractiveTool* Tool, const FToolBuilderState& SceneState) const override;
+	virtual void PostSetupTool(UInteractiveTool* InTool, const FToolBuilderState& SceneState) const override;
 	// ~End UInteractiveToolBuilder interface
 
 	void SetToolGraph(UPCGGraph* InGraph) { ToolGraph = InGraph; }
@@ -37,7 +37,7 @@ class PCGEDITOR_API UPCGInteractiveToolWithToolTargetsBuilder : public UInteract
 
 public:
 	// ~Begin UInteractiveToolBuilder interface
-	virtual void PostSetupTool(UInteractiveTool* Tool, const FToolBuilderState& SceneState) const override;
+	virtual void PostSetupTool(UInteractiveTool* InTool, const FToolBuilderState& SceneState) const override;
 	// ~End UInteractiveToolBuilder interface
 
 	void SetToolGraph(UPCGGraph* InGraph) { ToolGraph = InGraph; }
