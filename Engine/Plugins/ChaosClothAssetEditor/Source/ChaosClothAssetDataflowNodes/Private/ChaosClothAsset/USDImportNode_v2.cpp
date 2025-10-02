@@ -9,17 +9,20 @@
 #include "ChaosClothAsset/CollectionClothSelectionFacade.h"
 #include "ChaosClothAsset/RenderMeshImport.h"
 #include "ChaosClothAsset/USDImportNode.h"
-#include "ChaosClothAsset/UsdPrimAttributeAccessor.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Chaos/CollectionPropertyFacade.h"
 #include "Dataflow/DataflowInputOutput.h"
+#include "Dataflow/DataflowGraph.h"
+#include "Dataflow/DataflowObject.h"
 #include "Engine/StaticMesh.h"
+#include "HAL/FileManager.h"
 #include "Materials/Material.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopedSlowTask.h"
+#include "Rendering/SkeletalMeshLODModel.h"
 #include "StaticMeshAttributes.h"
-#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/Package.h"
 #include "UnrealUSDWrapper.h"
 #include "USDAssetUserData.h"
@@ -29,6 +32,7 @@
 #include "USDStageImporter.h"
 #include "USDStageImportOptions.h"
 #include "USDTypesConversion.h"
+#include "USDValueConversion.h"
 #include "UsdWrappers/UsdPrim.h"
 #include "UsdWrappers/UsdGeomSubset.h"
 #include "UsdWrappers/UsdRelationship.h"
@@ -50,7 +54,6 @@ namespace UE::Chaos::ClothAsset::Private
 	static const FName SimMeshDataAPI(TEXT("SimMeshDataAPI"));
 	static const FName SimPatternAPI(TEXT("SimPatternAPI"));
 	static const FName SewingAPI(TEXT("SewingAPI"));
-	static const FName CloSolverPropertiesAPI(TEXT("CloSolverPropertiesAPI"));
 
 	// USD import material overrides
 	static TArray<FSoftObjectPath> UsdClothOverrideMaterials_v2 =
@@ -61,7 +64,7 @@ namespace UE::Chaos::ClothAsset::Private
 		FSoftObjectPath(TEXT("/ChaosClothAsset/Materials/USDImportTranslucentTwoSidedMaterial.USDImportTranslucentTwoSidedMaterial")),
 		FSoftObjectPath(TEXT("/ChaosClothAsset/Materials/USDImportDisplayColorMaterial.USDImportDisplayColorMaterial")),
 	};
-
+	
 	// Return the specified UObject's dependencies for top level UAssets that are not in the engine folders
 	static TArray<UObject*> GetAssetDependencies(const UObject* Asset)
 	{
@@ -87,40 +90,6 @@ namespace UE::Chaos::ClothAsset::Private
 			}
 		}
 		return Dependencies;
-	}
-
-	static TArray<TObjectPtr<UObject>> GetImportedAssetDependencies(const UObject* StaticMesh)
-	{
-		using namespace UE::Chaos::ClothAsset::Private;
-
-		TSet<TObjectPtr<UObject>> ImportedAssets;
-		if (StaticMesh)
-		{
-			TQueue<const UObject*> AssetsToVisit;
-			AssetsToVisit.Enqueue(StaticMesh);
-
-			const UObject* VisitedAsset;
-			while (AssetsToVisit.Dequeue(VisitedAsset))
-			{
-				const FName VisitedAssetPackageName(VisitedAsset->GetPackage()->GetName());
-				const TArray<UObject*> AssetDependencies = GetAssetDependencies(VisitedAsset);
-
-				UE_CLOG(AssetDependencies.Num(), LogChaosClothAssetDataflowNodes, Verbose, TEXT("Dependencies for Object %s - %s:"), *VisitedAsset->GetName(), *VisitedAssetPackageName.ToString());
-				for (UObject* const AssetDependency : AssetDependencies)
-				{
-					if (!ImportedAssets.Contains(AssetDependency))
-					{
-						// Add the dependency
-						UE_LOG(LogChaosClothAssetDataflowNodes, Verbose, TEXT("Found %s"), *AssetDependency->GetPackage()->GetName());
-						ImportedAssets.Emplace(AssetDependency);
-
-						// Visit this asset too
-						AssetsToVisit.Enqueue(AssetDependency);
-					}
-				}
-			}
-		}
-		return ImportedAssets.Array();
 	}
 
 	static void OverrideUsdImportMaterials_v2(const TArray<FSoftObjectPath>& Materials, TArray<FSoftObjectPath>* SavedValues = nullptr)
@@ -206,30 +175,11 @@ namespace UE::Chaos::ClothAsset::Private
 		return ImportContext.ImportedAssets;
 	}
 
-	static TObjectPtr<UStaticMesh> FindImportedStaticMesh(const TArrayView<TObjectPtr<UObject>> ImportedAssets, const FString& MeshPrimPath)
-	{
-		for (TObjectPtr<UObject>& ImportedAsset : ImportedAssets)
-		{
-			if (const TObjectPtr<UStaticMesh> ImportedStaticMesh = Cast<UStaticMesh>(ImportedAsset))
-			{
-				if (const UUsdMeshAssetUserData* const AssetUserData = Cast<UUsdMeshAssetUserData>(
-					ImportedStaticMesh->GetAssetUserDataOfClass(UUsdMeshAssetUserData::StaticClass())))
-				{
-					if (AssetUserData->PrimPaths.Find(MeshPrimPath) != INDEX_NONE)
-					{
-						return ImportedStaticMesh;
-					}
-				}
-			}
-		}
-		return nullptr;
-	}
-
-	static FUsdPrim FindAPIPrim(const FUsdPrim& RootPrim, const FName APIName)
+	static FUsdPrim FindClothPrim(const FUsdPrim& RootPrim)
 	{
 		for (FUsdPrim& ChildPrim : RootPrim.GetChildren())
 		{
-			if (ChildPrim.HasAPI(APIName))
+			if (ChildPrim.HasAPI(ClothRootAPI))
 			{
 				return ChildPrim;
 			}
@@ -294,6 +244,7 @@ namespace UE::Chaos::ClothAsset::Private
 			if (ClothChildPrim.IsA(TEXT("Mesh")))
 			{
 				// Look for all GeomSubsets to see if this is a suitable render mesh prim
+				bool bIsRenderMesh = false;
 				for (FUsdPrim& RenderMeshChildPrim : ClothChildPrim.GetChildren())
 				{
 					if (RenderMeshChildPrim.IsA(TEXT("GeomSubset")) && RenderMeshChildPrim.HasAPI(RenderPatternAPI))
@@ -304,29 +255,6 @@ namespace UE::Chaos::ClothAsset::Private
 			}
 		}
 		return FUsdPrim();
-	}
-
-	static TArray<FUsdPrim> FindRenderMeshPrims(const FUsdPrim& ClothPrim)
-	{
-		TArray<FUsdPrim> RenderMeshPrims;
-		const TArray<FUsdPrim> ClothChildPrims = ClothPrim.GetChildren();
-		RenderMeshPrims.Reserve(ClothChildPrims.Num());
-		for (const FUsdPrim& ClothChildPrim : ClothChildPrims)
-		{
-			if (ClothChildPrim.IsA(TEXT("Mesh")))
-			{
-				// Look for all GeomSubsets to see if this is a suitable render mesh prim
-				for (const FUsdPrim& RenderMeshChildPrim : ClothChildPrim.GetChildren())
-				{
-					if (RenderMeshChildPrim.IsA(TEXT("GeomSubset")) && RenderMeshChildPrim.HasAPI(RenderPatternAPI))
-					{
-						RenderMeshPrims.Emplace(ClothChildPrim);
-						break;
-					}
-				}
-			}
-		}
-		return RenderMeshPrims;
 	}
 
 	static FVector2f GetSimMeshUVScale(const FUsdPrim& SimMeshPrim)
@@ -411,26 +339,20 @@ namespace UE::Chaos::ClothAsset::Private
 		return false;
 	}
 
-	static bool GetPatternGeomSubsetsFromMeshPrim(const FUsdPrim& MeshPrim, const FName PatternAPI, TMap<FName, FUsdGeomSubset>& GeomSubsets, FText& OutErrorText)
+	static bool ImportPatternsFromMeshPrim(const FUsdPrim& MeshPrim, const FName PatternAPI, TMap<FName, TSet<int32>>& Patterns, FText& OutErrorText)
 	{
-		GeomSubsets.Reset();
+		Patterns.Reset();
 		for (const FUsdPrim& MeshChildPrim : MeshPrim.GetChildren())
 		{
 			if (MeshChildPrim.IsA(TEXT("GeomSubset")) && MeshChildPrim.HasAPI(PatternAPI))
 			{
-				if (GeomSubsets.Contains(MeshChildPrim.GetName()))
-				{
-					OutErrorText = FText::Format(LOCTEXT("DuplicatePatternGeomSubsetName", "Duplicate pattern name for GeomSubset '{0}'. The name needs to be unique."), FText::FromString(MeshChildPrim.GetPrimPath().GetString()));
-					return false;
-				}
-
 				const FUsdGeomSubset GeomSubset(MeshChildPrim);
 
 				// Read FamillyName
 				const FUsdAttribute FamilyNameAttr = GeomSubset.GetFamilyNameAttr();
 				if (GetStringValue(FamilyNameAttr) != TEXT("pattern"))
 				{
-					OutErrorText = FText::Format(LOCTEXT("WrongPatternGeomSubsetFamilyName", "Wrong pattern family name for GeomSubset '{0}'. Needs to be 'pattern'."), FText::FromString(MeshChildPrim.GetPrimPath().GetString()));
+					OutErrorText = FText::Format(LOCTEXT("WrongPatternGeomSubsetFamilyName", "Wrong pattern family name for GeomSubset '{0}'. Needs to be 'pattern'."), FText::FromString(MeshPrim.GetPrimPath().GetString()));
 					return false;
 				}
 
@@ -438,7 +360,7 @@ namespace UE::Chaos::ClothAsset::Private
 				const FUsdAttribute ElementTypeAttr = GeomSubset.GetElementTypeAttr();
 				if (GetStringValue(ElementTypeAttr) != TEXT("face"))
 				{
-					OutErrorText = FText::Format(LOCTEXT("WrongPatternGeomSubsetType", "Wrong pattern type for GeomSubset '{0}'. Needs to be 'face'."), FText::FromString(MeshChildPrim.GetPrimPath().GetString()));
+					OutErrorText = FText::Format(LOCTEXT("WrongPatternGeomSubsetType", "Wrong pattern type for GeomSubset '{0}'. Needs to be 'face'."), FText::FromString(MeshPrim.GetPrimPath().GetString()));
 					return false;
 				}
 
@@ -446,63 +368,30 @@ namespace UE::Chaos::ClothAsset::Private
 				const FUsdAttribute IndicesAttr = GeomSubset.GetIndicesAttr();
 				if (IndicesAttr.GetTypeName() != TEXT("int[]"))
 				{
-					OutErrorText = FText::Format(LOCTEXT("WrongPatternGeomSubsetIndexType", "Wrong pattern index type for GeomSubset '{0}'. Needs to be 'int[]'."), FText::FromString(MeshChildPrim.GetPrimPath().GetString()));
+					OutErrorText = FText::Format(LOCTEXT("WrongPatternGeomSubsetIndexType", "Wrong pattern index type for GeomSubset '{0}'. Needs to be 'int[]'."), FText::FromString(MeshPrim.GetPrimPath().GetString()));
 					return false;
 				}
 
-				// Make a pattern name that won't collide between sim mesh and render mesh
-				const FName PatternName(MeshChildPrim.GetParent().GetName().ToString() + TEXT("__") + MeshChildPrim.GetName().ToString());
+				if (Patterns.Contains(MeshChildPrim.GetName()))
+				{
+					OutErrorText = FText::Format(LOCTEXT("DuplicatePatternGeomSubsetName", "Duplicate pattern name for GeomSubset '{0}'. The name needs to be unique."), FText::FromString(MeshPrim.GetPrimPath().GetString()));
+					return false;
+				}
 
-				GeomSubsets.Emplace(PatternName, GeomSubset);
+				Patterns.Emplace(MeshChildPrim.GetName(), GetIntArrayValues(IndicesAttr));
 			}
 		}
 		return true;
 	}
 
-	static bool AddPatternsFromMeshPrim(const FUsdPrim& MeshPrim, const FName PatternAPI, TMap<FName, TSet<int32>>& Patterns, FText& OutErrorText, int32 Offset = 0)
+	static bool ImportPatternsFromRenderMeshPrim(const FUsdPrim& RenderMeshPrim, const FUsdPrim& SimMeshPrim, TMap<FName, TSet<int32>>& Patterns, TMap<FName, TSet<FName>>& RenderToSimPatterns, FText& OutErrorText)
 	{
-		TMap<FName, FUsdGeomSubset> GeomSubsets;
-		if (GetPatternGeomSubsetsFromMeshPrim(MeshPrim, PatternAPI, GeomSubsets, OutErrorText))
-		{
-			for (const TPair<FName, FUsdGeomSubset>& GeomSubset : GeomSubsets)
-			{
-				// Read indices 
-				const FUsdAttribute IndicesAttr = GeomSubset.Value.GetIndicesAttr();
-				if (IndicesAttr.GetTypeName() != TEXT("int[]"))
-				{
-					OutErrorText = FText::Format(LOCTEXT("WrongPatternGeomSubsetIndexType", "Wrong pattern index type for GeomSubset '{0}'. Needs to be 'int[]'."), FText::FromString(GeomSubset.Value.GetPrim().GetPrimPath().GetString()));
-					return false;
-				}
-				TArray<int32> Indices = GetIntArrayValues(IndicesAttr);
-				if (Offset)
-				{
-					for (int32& Index : Indices)
-					{
-						Index += Offset;
-					}
-				}
-				Patterns.Emplace(GeomSubset.Key, MoveTemp(Indices));
-			}
-			return true;
-		}
-		return false;
-	}
-
-	static bool ImportPatternsFromRenderMeshPrims(const TArray<FUsdPrim>& RenderMeshPrims, const FUsdPrim& SimMeshPrim, TMap<FName, TSet<int32>>& Patterns, TMap<FName, TSet<FName>>& RenderToSimPatterns, FText& OutErrorText)
-	{
-		Patterns.Reset();
 		RenderToSimPatterns.Reset();
 
-		const FSdfPath SimMeshPath = SimMeshPrim.GetPrimPath();
-		int32 Offset = 0;
-		for (const FUsdPrim& RenderMeshPrim : RenderMeshPrims)
+		if (ImportPatternsFromMeshPrim(RenderMeshPrim, RenderPatternAPI, Patterns, OutErrorText))
 		{
-			// Import the patterns indices
-			if (!AddPatternsFromMeshPrim(RenderMeshPrim, RenderPatternAPI, Patterns, OutErrorText, Offset))
-			{
-				return false;
-			}
-			// Add the sim mesh pattern relationships
+			const FSdfPath SimMeshPath = SimMeshPrim.GetPrimPath();
+
 			for (const FUsdPrim& MeshChildPrim : RenderMeshPrim.GetChildren())
 			{
 				if (MeshChildPrim.IsA(TEXT("GeomSubset")) && MeshChildPrim.HasAPI(RenderPatternAPI))
@@ -530,28 +419,14 @@ namespace UE::Chaos::ClothAsset::Private
 					}
 				}
 			}
-			// Increment offset to match the indices in the collapsed (merged) mesh
-			const FUsdAttribute FaceVertexCountsAttr = RenderMeshPrim.GetAttribute(TEXT("faceVertexCounts"));
-			if (!FaceVertexCountsAttr)
-			{
-				OutErrorText = LOCTEXT("MissingRenderMeshFaceCountAttribute", "Missing render mesh faceVertexCounts attribute.");
-				return false;
-			}
-			else if (FaceVertexCountsAttr.GetTypeName() != TEXT("int[]"))
-			{
-				OutErrorText = LOCTEXT("WrongRenderMeshFaceCountTypeName", "Wrong render mesh faceVertexCounts type name. Needs to be 'int[]'.");
-				return false;
-			}
-			const TArray<int32> FaceVertexCounts = GetIntArrayValues(FaceVertexCountsAttr);
-			Offset += FaceVertexCounts.Num();
+			return true;
 		}
-		return true;
+		return false;
 	}
 
 	static bool ImportPatternsFromSimMeshPrim(const FUsdPrim& SimMeshPrim, TMap<FName, TSet<int32>>& Patterns, FText& OutErrorText)
 	{
-		Patterns.Reset();
-		return AddPatternsFromMeshPrim(SimMeshPrim, SimPatternAPI, Patterns, OutErrorText);
+		return ImportPatternsFromMeshPrim(SimMeshPrim, SimPatternAPI, Patterns, OutErrorText);
 	}
 
 	static bool ImportSewingsFromSimMeshPrim(const FUsdPrim& SimMeshPrim, TMap<FName, TSet<FIntVector2>>& Sewings, FText& OutErrorText)
@@ -567,7 +442,7 @@ namespace UE::Chaos::ClothAsset::Private
 				const FUsdAttribute FamilyNameAttr = GeomSubset.GetFamilyNameAttr();
 				if (GetStringValue(FamilyNameAttr) != TEXT("sewing"))
 				{
-					OutErrorText = LOCTEXT("WrongSewingGeomSubsetFamilyName", "Wrong sewing GeomSubset family name. Needs to be 'sewing'.");
+					OutErrorText = LOCTEXT("WrongSewingGeomSubsetFamilyName", "Wrong sewing GeomSubset family name. Needs to be 'pattern'.");
 					return false;
 				}
 
@@ -613,217 +488,7 @@ namespace UE::Chaos::ClothAsset::Private
 		}
 		return true;
 	}
-
-	static bool ImportSimulationProperties(
-		const FUsdPrim& ClothPrim,
-		const FUsdPrim& SimMeshPrim,
-		const EUsdUpAxis UsdUpAxis,
-		FManagedArrayCollection& OutSimulationCollection,
-		TMap<FName, int32>& OutSimPatternFabricIndices,
-		FText& OutErrorText)
-	{
-		OutSimPatternFabricIndices.Reset();
-		
-		const TSharedRef<FManagedArrayCollection> SimulationCollection = MakeShared<FManagedArrayCollection>();
-		FCollectionClothFacade ClothFacade(SimulationCollection);
-		ClothFacade.DefineSchema(EClothCollectionExtendedSchemas::Solvers | EClothCollectionExtendedSchemas::Fabrics);
-
-		// Import the solver properties
-		auto ImportSolverProperties = [&UsdUpAxis, &ClothFacade](const FUsdPrim& ParentPrim) -> bool
-			{
-				// Find the CloSolverPropertiesAPI prim
-				const FUsdPrim CloSolverPropertiesPrim = FindAPIPrim(ParentPrim, CloSolverPropertiesAPI);
-				if (!CloSolverPropertiesPrim)
-				{
-					return false;
-				}
-
-				// Read the attributes
-				const FUsdPrimAttributeAccessor UsdPrimAttributeAccessor(CloSolverPropertiesPrim, UsdUpAxis);
-
-				float AirDamping = 0.1f;
-				AirDamping = UsdPrimAttributeAccessor.GetValue(TEXT("airDamping"), AirDamping);
-
-				FVector3f Gravity(0.f, 0.f, -980.f);
-				constexpr float CentimetersPerMillimeters = 0.1f;  // CloSolverPropertiesAPI Gravity is always given in mm regardless of UsdStageInfo
-				Gravity = UsdPrimAttributeAccessor.GetValue(TEXT("gravity"), Gravity / CentimetersPerMillimeters) * CentimetersPerMillimeters;
-
-				float TimeStep = 0.033333f;
-				TimeStep = UsdPrimAttributeAccessor.GetValue(TEXT("timeStep"), TimeStep);
-
-				uint32 SubStepCount = 1;
-				SubStepCount = UsdPrimAttributeAccessor.GetValue(TEXT("subStepCount"), SubStepCount);
-
-				ClothFacade.SetSolverGravity(Gravity);
-				ClothFacade.SetSolverAirDamping(AirDamping);
-				ClothFacade.SetSolverTimeStep(TimeStep);
-				ClothFacade.SetSolverSubSteps(SubStepCount);
-
-				return true;
-			};
-
-		if (!ImportSolverProperties(ClothPrim))  // Try under the cloth prim first
-		{
-			ImportSolverProperties(SimMeshPrim);  // If that doesn't work, try under the sim mesh prim instead
-		}
-
-		// Import the fabric properties
-		auto ImportFabricProperties = [&UsdUpAxis, &ClothFacade](const FUsdGeomSubset& GeomSubset) -> int32
-			{
-				// Read the attributes
-				const FUsdPrimAttributeAccessor UsdPrimAttributeAccessor(GeomSubset.GetPrim(), UsdUpAxis);
-
-				constexpr float BendingScaling = 1e-5f;  // From g.mm2/s2 to kg.cm2/s2
-				constexpr float StretchShearScaling = 1e-3f;  // From g/s2 to kg/s2
-				constexpr float DensityScaling = 1e+3f;  // From g/mm2 to kg/m2
-				constexpr float ThicknessScaling = 1e-1f;  // From mm to cm
-
-				float BendingBiasLeft = 0.0f;
-				BendingBiasLeft = UsdPrimAttributeAccessor.GetArrayValue<float>(TEXT("primvars:clo:bendingBiasLeft"), BendingBiasLeft) * BendingScaling;
-
-				float BendingBiasRight = 0.0f;
-				BendingBiasRight = UsdPrimAttributeAccessor.GetArrayValue<float>(TEXT("primvars:clo:bendingBiasRight"), BendingBiasRight) * BendingScaling;
-
-				float BendingWarp = 0.0f;
-				BendingWarp = UsdPrimAttributeAccessor.GetArrayValue<float>(TEXT("primvars:clo:bendingWarp"), BendingWarp) * BendingScaling;
-
-				float BendingWeft = 0.0f;
-				BendingWeft = UsdPrimAttributeAccessor.GetArrayValue<float>(TEXT("primvars:clo:bendingWeft"), BendingWeft) * BendingScaling;
-
-				float BucklingRatioBiasLeft = 0.0f;
-				BucklingRatioBiasLeft = UsdPrimAttributeAccessor.GetArrayValue<float>(TEXT("primvars:clo:bucklingRatioBiasLeft"), BucklingRatioBiasLeft);
-
-				float BucklingRatioBiasRight = 0.0f;
-				BucklingRatioBiasRight = UsdPrimAttributeAccessor.GetArrayValue<float>(TEXT("primvars:clo:bucklingRatioBiasRight"), BucklingRatioBiasRight);
-
-				float BucklingRatioWarp = 0.0f;
-				BucklingRatioWarp = UsdPrimAttributeAccessor.GetArrayValue<float>(TEXT("primvars:clo:bucklingRatioWarp"), BucklingRatioWarp);
-
-				float BucklingRatioWeft = 0.0f;
-				BucklingRatioWeft = UsdPrimAttributeAccessor.GetArrayValue<float>(TEXT("primvars:clo:bucklingRatioWeft"), BucklingRatioWeft);
-
-				float BucklingStiffnessBiasLeft = 0.0f;
-				BucklingStiffnessBiasLeft = UsdPrimAttributeAccessor.GetArrayValue<float>(TEXT("primvars:clo:bucklingStiffnessBiasLeft"), BucklingStiffnessBiasLeft);
-
-				float BucklingStiffnessBiasRight = 0.0f;
-				BucklingStiffnessBiasRight = UsdPrimAttributeAccessor.GetArrayValue<float>(TEXT("primvars:clo:bucklingStiffnessBiasRight"), BucklingStiffnessBiasRight);
-
-				float BucklingStiffnessWarp = 0.0f;
-				BucklingStiffnessWarp = UsdPrimAttributeAccessor.GetArrayValue<float>(TEXT("primvars:clo:bucklingStiffnessWarp"), BucklingStiffnessWarp);
-
-				float BucklingStiffnessWeft = 0.0f;
-				BucklingStiffnessWeft = UsdPrimAttributeAccessor.GetArrayValue<float>(TEXT("primvars:clo:bucklingStiffnessWeft"), BucklingStiffnessWeft);
-
-				float Density = 0.0f;
-				Density = UsdPrimAttributeAccessor.GetArrayValue<float>(TEXT("primvars:clo:density"), Density) * DensityScaling;
-
-				float Friction = 0.0f;
-				Friction = UsdPrimAttributeAccessor.GetArrayValue<float>(TEXT("primvars:clo:friction"), Friction);
-
-				float Damping = 0.0f;
-				Damping = UsdPrimAttributeAccessor.GetArrayValue<float>(TEXT("primvars:clo:internalDamping"), Damping);
-
-				float ShearLeft = 0.0f;
-				ShearLeft = UsdPrimAttributeAccessor.GetArrayValue<float>(TEXT("primvars:clo:shearLeft"), ShearLeft) * StretchShearScaling;
-
-				float ShearRight = 0.0f;
-				ShearRight = UsdPrimAttributeAccessor.GetArrayValue<float>(TEXT("primvars:clo:shearRight"), ShearRight) * StretchShearScaling;
-
-				float StretchWarp = 0.0f;
-				StretchWarp = UsdPrimAttributeAccessor.GetArrayValue<float>(TEXT("primvars:clo:stretchWarp"), StretchWarp) * StretchShearScaling;
-
-				float StretchWeft = 0.0f;
-				StretchWeft = UsdPrimAttributeAccessor.GetArrayValue<float>(TEXT("primvars:clo:stretchWeft"), StretchWeft) * StretchShearScaling;
-
-				float Thickness = 0.0f;
-				Thickness = UsdPrimAttributeAccessor.GetArrayValue<float>(TEXT("primvars:clo:thickness"), Thickness)* ThicknessScaling;
-
-				// Initialize a new fabric with these parameters
-				const FCollectionClothFabricFacade::FAnisotropicData BendingStiffness(
-					BendingWeft,
-					BendingWarp,
-					0.5f * (BendingBiasLeft + BendingBiasRight));
-
-				const FCollectionClothFabricFacade::FAnisotropicData StretchStiffness(
-					StretchWeft,
-					StretchWarp,
-					0.5f * (ShearLeft + ShearRight));
-
-				const float BucklingRatio =
-					(BucklingRatioWeft + BucklingRatioWarp +
-						0.5f * (BucklingRatioBiasLeft + BucklingRatioBiasRight)) / 3.f;
-
-				const FCollectionClothFabricFacade::FAnisotropicData BucklingStiffness =
-					BucklingRatio < UE_SMALL_NUMBER ? BendingStiffness :
-					FCollectionClothFabricFacade::FAnisotropicData(
-						BendingStiffness.Weft * BucklingStiffnessWeft,
-						BendingStiffness.Warp * BucklingStiffnessWarp,
-						BendingStiffness.Bias * 0.5f * (BucklingStiffnessBiasLeft + BucklingStiffnessBiasRight));
-
-				const int32 FabricIndex = ClothFacade.AddFabric();
-				FCollectionClothFabricFacade Fabric = ClothFacade.GetFabric(FabricIndex);
-
-				Fabric.Initialize(
-					BendingStiffness,
-					BucklingRatio,
-					BucklingStiffness,
-					StretchStiffness,
-					Density,
-					Friction,
-					Damping,
-					0.0f,
-					0,
-					Thickness);
-
-				return FabricIndex;
-			};
-
-		TMap<FName, FUsdGeomSubset> GeomSubsets;
-		if (!GetPatternGeomSubsetsFromMeshPrim(SimMeshPrim, SimPatternAPI, GeomSubsets, OutErrorText))
-		{
-			return false;
-		}
-
-		for (const TPair<FName, FUsdGeomSubset>& GeomSubset : GeomSubsets)
-		{
-			// Setup a new fabric for this pattern
-			const int32 FabricIndex = ImportFabricProperties(GeomSubset.Value);
-			OutSimPatternFabricIndices.Emplace(GeomSubset.Key, FabricIndex);
-		}
-
-		OutSimulationCollection = MoveTemp(*SimulationCollection);
-
-		return true;
-	}
 }  // End namespace Private
-
-void FChaosClothAssetUsdClothData::Reset()
-{
-	SimPatterns.Reset();
-	Sewings.Reset();
-	RenderPatterns.Reset();
-	RenderToSimPatterns.Reset();
-	SimPatternFabricIndices.Reset();
-	SimulationCollection.Reset();
-}
-
-bool FChaosClothAssetUsdClothData::Serialize(FArchive& Ar)
-{
-	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
-
-	Ar << SimPatterns;
-	Ar << Sewings;
-	Ar << RenderPatterns;
-	Ar << RenderToSimPatterns;
-
-	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AddSimulationPropertySupportToClothUSDImportNodeV2)
-	{
-		Ar << SimPatternFabricIndices;
-		SimulationCollection.Serialize(Ar);
-	}
-	
-	return true;
-}
 
 FChaosClothAssetUSDImportNode_v2::FChaosClothAssetUSDImportNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
@@ -911,18 +576,14 @@ void FChaosClothAssetUSDImportNode_v2::Serialize(FArchive& Ar)
 		{
 			ClothFacade.DefineSchema();
 		}
-
-		// Also apply any required fixup (e.g. soft object path names)
-		ClothFacade.PostSerialize(Ar);
-		
 		Collection = MoveTemp(*ClothCollection);
 
 		// Regenerate correct dependencies if needed
 		if (!ImportedAssets_DEPRECATED.IsEmpty())
 		{
 			ImportedAssets_DEPRECATED.Empty();
-			ImportedSimAssets = Private::GetImportedAssetDependencies(ImportedSimStaticMesh);
-			ImportedRenderAssets = Private::GetImportedAssetDependencies(ImportedRenderStaticMesh);
+			ImportedSimAssets = GetImportedAssetDependencies(ImportedSimStaticMesh);
+			ImportedRenderAssets = GetImportedAssetDependencies(ImportedRenderStaticMesh);
 		}
 	}
 }
@@ -936,7 +597,6 @@ void FChaosClothAssetUSDImportNode_v2::ResetImport()
 	ImportedUVScale = { 1.f, 1.f };
 	ImportedRenderAssets.Reset();
 	ImportedSimAssets.Reset();
-	UsdClothData.Reset();
 }
 
 // V1 of the USD importer (schemaless)
@@ -999,7 +659,7 @@ bool FChaosClothAssetUSDImportNode_v2::ImportUsdFile(const FString& UsdFilePath,
 	}
 
 	// Start slow task
-	const float NumSteps = bImportSimMesh ? bImportRenderMesh ? 2.f : 1.f : bImportRenderMesh ? 1.f : 0.f;
+	const float NumSteps = 1.f + (bImportSimMesh ? bImportRenderMesh ? 2.f : 1.f : bImportRenderMesh ? 1.f : 0.f);
 	FScopedSlowTask SlowTask(NumSteps, LOCTEXT("ImportingUSDFile", "Importing USD file..."));
 	SlowTask.MakeDialogDelayed(1.f);
 
@@ -1015,7 +675,7 @@ bool FChaosClothAssetUSDImportNode_v2::ImportUsdFile(const FString& UsdFilePath,
 	}
 
 	// Find the cloth prim
-	FUsdPrim ClothPrim = FindAPIPrim(UsdStage.GetPseudoRoot(), ClothRootAPI);
+	const FUsdPrim ClothPrim = FindClothPrim(UsdStage.GetPseudoRoot());
 	if (!ClothPrim)
 	{
 		OutErrorText = LOCTEXT("CantFindClothRootAPI", "Can't find a cloth root inside the specified USD file.");
@@ -1023,9 +683,9 @@ bool FChaosClothAssetUSDImportNode_v2::ImportUsdFile(const FString& UsdFilePath,
 	}
 
 	// Find SimMesh and Render Mesh prims
-	FUsdPrim SimMeshPrim = FindSimMeshPrim(ClothPrim);
-	TArray<FUsdPrim> RenderMeshPrims = FindRenderMeshPrims(ClothPrim);
-	if (!SimMeshPrim && !RenderMeshPrims.Num())
+	const FUsdPrim SimMeshPrim = FindSimMeshPrim(ClothPrim);
+	const FUsdPrim RenderMeshPrim = FindRenderMeshPrim(ClothPrim);
+	if (!SimMeshPrim && !RenderMeshPrim)
 	{
 		OutErrorText = LOCTEXT("CantFindMeshPrims", "Can't find a sim mesh or render mesh prim with valid pattern data.");
 		return false;
@@ -1046,18 +706,13 @@ bool FChaosClothAssetUSDImportNode_v2::ImportUsdFile(const FString& UsdFilePath,
 	const FString PackageName = FString::Printf(TEXT("%s_%08X"), *UsdFileName, UsdPathHash);
 	PackagePath = FPaths::Combine(AssetPath + TEXT("_Import"), PackageName);
 
-	// Mesh selector lambda
-	TArray<FUsdPrim> ClothChildren = ClothPrim.GetChildren();
-	auto SetMeshClothChildrenActive = [&ClothChildren](auto Predicate)
-		{
-			for (FUsdPrim& ClothChildPrim : ClothChildren)
-			{
-				if (ClothChildPrim.IsA(TEXT("Mesh")))
-				{
-					ClothChildPrim.SetActive(Predicate(ClothChildPrim));
-				}
-			}
-		};
+	// Import the stage
+	SlowTask.EnterProgressFrame(1.f);
+	TArray<TObjectPtr<UObject>> ImportedAssets = ImportStaticMeshesFromUsdStage(UsdStage, UsdFilePath, PackagePath);
+
+	// Find the imported static meshes in the imported USD assets
+	ImportedSimStaticMesh = FindImportedStaticMesh(ImportedAssets, SimMeshPrim.GetPrimPath().GetString());
+	ImportedRenderStaticMesh = FindImportedStaticMesh(ImportedAssets, RenderMeshPrim.GetPrimPath().GetString());
 
 	// Import sim mesh from the static mesh
 	if (bImportSimMesh)
@@ -1082,25 +737,7 @@ bool FChaosClothAssetUSDImportNode_v2::ImportUsdFile(const FString& UsdFilePath,
 			return false;
 		}
 
-		// Import the sim static mesh selectively by disabling the render prims
-		SetMeshClothChildrenActive([&SimMeshPrim](FUsdPrim& ClothChildPrim) { return ClothChildPrim == SimMeshPrim; });
-		TArray<TObjectPtr<UObject>> ImportedAssets = ImportStaticMeshesFromUsdStage(UsdStage, UsdFilePath, PackagePath);
-		ImportedSimStaticMesh = FindImportedStaticMesh(ImportedAssets, SimMeshPrim.GetPrimPath().GetString());
-
-		// Import the simulation properties if they exist
-		const FUsdStageInfo UsdStageInfo(UsdStage);
-		if (!ImportSimulationProperties(
-			ClothPrim,
-			SimMeshPrim,
-			UsdStageInfo.UpAxis,
-			UsdClothData.SimulationCollection,
-			UsdClothData.SimPatternFabricIndices,
-			OutErrorText))
-		{
-			return false;
-		}
-
-		// Import the geometry and finalize the patterns
+		// Lastly import the geometry and finalize the patterns
 		if (!ImportSimStaticMesh(ClothCollection, OutErrorText))
 		{
 			return false;
@@ -1112,16 +749,8 @@ bool FChaosClothAssetUSDImportNode_v2::ImportUsdFile(const FString& UsdFilePath,
 	{
 		SlowTask.EnterProgressFrame(1.f);
 
-		// Import the render mesh selectively by disabling the sim prim
-		ClothPrim.SetTypeName(TEXT("Xform"));  // Won't collapse the meshes unless the root is an Xform prim, so make it one
-		UsdUtils::SetDefaultKind(ClothPrim, EUsdDefaultKind::Component);  // Set the cloth prim kind to enable KindsToCollapse
-
-		SetMeshClothChildrenActive([&RenderMeshPrims](FUsdPrim& ClothChildPrim) { return RenderMeshPrims.Contains(ClothChildPrim); });
-		TArray<TObjectPtr<UObject>> ImportedAssets = ImportStaticMeshesFromUsdStage(UsdStage, UsdFilePath, PackagePath);
-		ImportedRenderStaticMesh = FindImportedStaticMesh(ImportedAssets, ClothPrim.GetPrimPath().GetString());  // Collapsed mesh uses the root ClothPrim name
-
 		// Import the render patterns
-		if (!ImportPatternsFromRenderMeshPrims(RenderMeshPrims, SimMeshPrim, UsdClothData.RenderPatterns, UsdClothData.RenderToSimPatterns, OutErrorText))
+		if (!ImportPatternsFromRenderMeshPrim(RenderMeshPrim, SimMeshPrim, UsdClothData.RenderPatterns, UsdClothData.RenderToSimPatterns, OutErrorText))
 		{
 			return false;
 		}
@@ -1181,6 +810,59 @@ void FChaosClothAssetUSDImportNode_v2::UpdateImportedAssets(const FString& SimMe
 	}
 }
 
+TObjectPtr<UStaticMesh> FChaosClothAssetUSDImportNode_v2::FindImportedStaticMesh(const TArrayView<TObjectPtr<UObject>> ImportedAssets, const FString& MeshPrimPath)
+{
+	for (TObjectPtr<UObject>& ImportedAsset : ImportedAssets)
+	{
+		if (const TObjectPtr<UStaticMesh> ImportedStaticMesh = Cast<UStaticMesh>(ImportedAsset))
+		{
+			if (const UUsdMeshAssetUserData* const AssetUserData = Cast<UUsdMeshAssetUserData>(
+				ImportedStaticMesh->GetAssetUserDataOfClass(UUsdMeshAssetUserData::StaticClass())))
+			{
+				if (AssetUserData->PrimPaths.Find(MeshPrimPath) != INDEX_NONE)
+				{
+					return ImportedStaticMesh;
+				}
+			}
+		}
+	}
+	return nullptr;
+}
+
+TArray<TObjectPtr<UObject>> FChaosClothAssetUSDImportNode_v2::GetImportedAssetDependencies(const UObject* StaticMesh)
+{
+	using namespace UE::Chaos::ClothAsset::Private;
+
+	TSet<TObjectPtr<UObject>> ImportedAssets;
+	if (StaticMesh)
+	{
+		TQueue<const UObject*> AssetsToVisit;
+		AssetsToVisit.Enqueue(StaticMesh);
+
+		const UObject* VisitedAsset;
+		while (AssetsToVisit.Dequeue(VisitedAsset))
+		{
+			const FName VisitedAssetPackageName(VisitedAsset->GetPackage()->GetName());
+			const TArray<UObject*> AssetDependencies = GetAssetDependencies(VisitedAsset);
+
+			UE_CLOG(AssetDependencies.Num(), LogChaosClothAssetDataflowNodes, Verbose, TEXT("Dependencies for Object %s - %s:"), *VisitedAsset->GetName(), *VisitedAssetPackageName.ToString());
+			for (UObject* const AssetDependency : AssetDependencies)
+			{
+				if (!ImportedAssets.Contains(AssetDependency))
+				{
+					// Add the dependency
+					UE_LOG(LogChaosClothAssetDataflowNodes, Verbose, TEXT("Found %s"), *AssetDependency->GetPackage()->GetName());
+					ImportedAssets.Emplace(AssetDependency);
+
+					// Visit this asset too
+					AssetsToVisit.Enqueue(AssetDependency);
+				}
+			}
+		}
+	}
+	return ImportedAssets.Array();
+}
+
 bool FChaosClothAssetUSDImportNode_v2::ImportSimStaticMesh(const TSharedRef<FManagedArrayCollection> ClothCollection, FText& OutErrorText)
 {
 	using namespace UE::Chaos::ClothAsset;
@@ -1207,7 +889,7 @@ bool FChaosClothAssetUSDImportNode_v2::ImportSimStaticMesh(const TSharedRef<FMan
 			FClothGeometryTools::BindMeshToRootBone(ClothCollection, bBindSimMesh, bBindRenderMesh);
 
 			// Make sure to clean the dependencies whatever the import status is
-			ImportedSimAssets = Private::GetImportedAssetDependencies(ImportedSimStaticMesh);
+			ImportedSimAssets = GetImportedAssetDependencies(ImportedSimStaticMesh);
 		};
 
 	if (!ImportedSimStaticMesh)
@@ -1241,8 +923,8 @@ bool FChaosClothAssetUSDImportNode_v2::ImportSimStaticMesh(const TSharedRef<FMan
 	const TConstArrayView<FVertexInstanceID> TriangleVertexInstanceIndices = StaticMeshAttributes.GetTriangleVertexInstanceIndices().GetRawArray();
 	const TConstArrayView<FVector2f> VertexInstanceUVs = StaticMeshAttributes.GetVertexInstanceUVs().GetRawArray();
 
-	check(TriangleVertexInstanceIndices.Num() % 3 == 0);
-	TriangleToVertexIndex.SetNumUninitialized(TriangleVertexInstanceIndices.Num() / 3);
+	check(TriangleVertexInstanceIndices.Num() % 3 == 0)
+		TriangleToVertexIndex.SetNumUninitialized(TriangleVertexInstanceIndices.Num() / 3);
 
 	auto SetRestPositions2D = [&RestPositions2D, &VertexInstanceUVs](FVertexID VertexID, FVertexInstanceID VertexInstanceID) -> bool
 		{
@@ -1360,15 +1042,10 @@ bool FChaosClothAssetUSDImportNode_v2::ImportSimStaticMesh(const TSharedRef<FMan
 					}
 				}
 
-				// Find this pattern's fabric if any
-				const int32 FabricIndex = UsdClothData.SimPatternFabricIndices.Contains(PatternNameFaces.Key) ?
-					UsdClothData.SimPatternFabricIndices[PatternNameFaces.Key] :
-					INDEX_NONE;
-
 				// Add this pattern to the cloth collection
 				const int32 SimPatternIndex = ClothFacade.AddSimPattern();
 				FCollectionClothSimPatternFacade SimPattern = ClothFacade.GetSimPattern(SimPatternIndex);
-				SimPattern.Initialize(PatternRestPositions2D, PatternDrapedPositions3D, PatternTriangleToVertexIndex, FabricIndex);
+				SimPattern.Initialize(PatternRestPositions2D, PatternDrapedPositions3D, PatternTriangleToVertexIndex);
 
 				// Keep track of the original triangle indices
 				const TArrayView<TArray<int32>> OriginalTriangles =
@@ -1436,42 +1113,6 @@ bool FChaosClothAssetUSDImportNode_v2::ImportSimStaticMesh(const TSharedRef<FMan
 			FCollectionClothSeamFacade ClothSeamFacade = ClothFacade.AddGetSeam();
 			ClothSeamFacade.Initialize(Indices.Array());
 		}
-
-		// Add the solver properties
-		const FCollectionClothConstFacade SimulationClothFacade(MakeShared<FManagedArrayCollection>(UsdClothData.SimulationCollection));
-		if (SimulationClothFacade.IsValid(EClothCollectionExtendedSchemas::Solvers))
-		{
-			ClothFacade.DefineSchema(EClothCollectionExtendedSchemas::Solvers);
-			ClothFacade.SetSolverAirDamping(SimulationClothFacade.GetSolverAirDamping());
-			ClothFacade.SetSolverGravity(SimulationClothFacade.GetSolverGravity());
-			ClothFacade.SetSolverSubSteps(SimulationClothFacade.GetSolverSubSteps());
-			ClothFacade.SetSolverTimeStep(SimulationClothFacade.GetSolverTimeStep());
-		}
-
-		// Add the fabric properties
-		if (SimulationClothFacade.IsValid(EClothCollectionExtendedSchemas::Fabrics))
-		{
-			ClothFacade.DefineSchema(EClothCollectionExtendedSchemas::Fabrics);
-
-			for (int32 FabricIndex = 0; FabricIndex < SimulationClothFacade.GetNumFabrics(); ++FabricIndex)
-			{
-				verify(ClothFacade.AddFabric() == FabricIndex);
-				FCollectionClothFabricFacade ClothFabricFacade = ClothFacade.GetFabric(FabricIndex);
-				const FCollectionClothFabricConstFacade SimulationClothFabricFacade = SimulationClothFacade.GetFabric(FabricIndex);
-
-				ClothFabricFacade.Initialize(
-					SimulationClothFabricFacade.GetBendingStiffness(),
-					SimulationClothFabricFacade.GetBucklingRatio(),
-					SimulationClothFabricFacade.GetBucklingStiffness(),
-					SimulationClothFabricFacade.GetStretchStiffness(),
-					SimulationClothFabricFacade.GetDensity(),
-					SimulationClothFabricFacade.GetFriction(),
-					SimulationClothFabricFacade.GetDamping(),
-					SimulationClothFabricFacade.GetPressure(),
-					SimulationClothFabricFacade.GetLayer(),
-					SimulationClothFabricFacade.GetCollisionThickness());
-			}
-		}
 	}
 	return true;
 }
@@ -1503,7 +1144,7 @@ bool FChaosClothAssetUSDImportNode_v2::ImportRenderStaticMesh(const TSharedRef<F
 			FClothGeometryTools::BindMeshToRootBone(ClothCollection, bBindSimMesh, bBindRenderMesh);
 
 			// Make sure to clean the dependencies whatever the import status is
-			ImportedRenderAssets = Private::GetImportedAssetDependencies(ImportedRenderStaticMesh);
+			ImportedRenderAssets = GetImportedAssetDependencies(ImportedRenderStaticMesh);
 		};
 
 	// Import the LOD 0

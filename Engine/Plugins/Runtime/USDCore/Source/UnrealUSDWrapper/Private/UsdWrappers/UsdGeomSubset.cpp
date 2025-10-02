@@ -137,15 +137,6 @@ namespace UE
 	}
 #endif	  // #if USE_USD_SDK
 
-	FUsdPrim FUsdGeomSubset::GetPrim() const
-	{
-#if USE_USD_SDK
-		return FUsdPrim(Impl->PxrUsdGeomSubset.Get().GetPrim());
-#else
-		return FUsdPrim();
-#endif	  // #if USE_USD_SDK
-	}
-
 	FUsdAttribute FUsdGeomSubset::GetElementTypeAttr() const
 	{
 #if USE_USD_SDK
