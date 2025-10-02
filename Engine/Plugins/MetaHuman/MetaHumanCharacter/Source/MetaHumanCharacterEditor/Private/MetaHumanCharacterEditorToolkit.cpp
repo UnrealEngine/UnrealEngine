@@ -1048,13 +1048,23 @@ void FMetaHumanCharacterEditorToolkit::RemoveFaceRig()
 
 		TArray<uint8> DNABuffer = MetaHumanCharacter->GetFaceDNABuffer();
 		TSharedRef<FMetaHumanCharacterIdentity::FState> OriginalFaceState = MetaHumanCharacterSubsystem->CopyFaceState(MetaHumanCharacter);
+		TArray<uint8> BodyDNABuffer = MetaHumanCharacter->GetBodyDNABuffer();
+		TSharedRef<FMetaHumanCharacterBodyIdentity::FState> OriginalBodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
+
+		// If not a fixed body, remove body rig
+		if (!MetaHumanCharacter->bFixedBodyType && MetaHumanCharacter->HasBodyDNA())
+		{
+			MetaHumanCharacterSubsystem->RemoveBodyRig(MetaHumanCharacter);
+		}
 
 		// remove the rig
 		MetaHumanCharacterSubsystem->RemoveFaceRig(MetaHumanCharacter);
 
-		TUniquePtr<FRemoveFaceRigCommandChange> Change = MakeUnique<FRemoveFaceRigCommandChange>(
+		TUniquePtr<FRemoveRigCommandChange> Change = MakeUnique<FRemoveRigCommandChange>(
 			DNABuffer,
 			OriginalFaceState,
+			BodyDNABuffer,
+			OriginalBodyState,
 			MetaHumanCharacter);
 
 		if (GUndo != nullptr)

@@ -112,10 +112,10 @@ protected:
 			TArray<uint8> BufferCopy;
 			BufferCopy.SetNumUninitialized(InDNABuffer.Num());
 			FMemory::Memcpy(BufferCopy.GetData(), InDNABuffer.GetData(), InDNABuffer.Num());
-			UMetaHumanCharacterEditorSubsystem::Get()->CommitBodyDNA(Character, ReadDNAFromBuffer(&BufferCopy, EDNADataLayer::All).ToSharedRef());
+			constexpr bool bImportingAsFixedBodyType = true;
+			UMetaHumanCharacterEditorSubsystem::Get()->CommitBodyDNA(Character, ReadDNAFromBuffer(&BufferCopy, EDNADataLayer::All).ToSharedRef(), bImportingAsFixedBodyType);
 		}
 
-		// reset the face state
 		UMetaHumanCharacterEditorSubsystem::Get()->CommitBodyState(Character, InState);
 	}
 

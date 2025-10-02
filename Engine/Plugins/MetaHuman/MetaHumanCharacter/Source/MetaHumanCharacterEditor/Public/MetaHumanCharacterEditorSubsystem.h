@@ -52,53 +52,68 @@ enum class EImportErrorCode : uint8
 	Success
 };
 
-class FRemoveFaceRigCommandChange : public FCommandChange
+class FRemoveRigCommandChange : public FCommandChange
 {
 public:
 
-	FRemoveFaceRigCommandChange(
+	FRemoveRigCommandChange(
 		const TArray<uint8>& InOldDNABuffer,
 		TSharedRef<const FMetaHumanCharacterIdentity::FState> InOldState,
+		const TArray<uint8>& InOldBodyDNABuffer,
+		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InOldBodyState,
 		TNotNull<UMetaHumanCharacter*> InCharacter);
 
 	//~Begin FCommandChange interface
 	virtual FString ToString() const override
 	{
-		return FString(TEXT("Remove Face Rig"));
+		return FString(TEXT("Remove Rig"));
 	}
 
 	virtual void Apply(UObject* InObject) override
 	{
-		ApplyChange(InObject, NewDNABuffer, NewState);
+		ApplyChange(InObject, NewDNABuffer, NewState, NewBodyDNABuffer, NewBodyState);
 	}
 
 	virtual void Revert(UObject* InObject) override
 	{
-		ApplyChange(InObject, OldDNABuffer, OldState);
+		ApplyChange(InObject, OldDNABuffer, OldState, OldBodyDNABuffer, OldBodyState);
 	}
 	//~End FCommandChange interface
 
 
 protected:
 
-	void ApplyChange(UObject* InObject, const TArray<uint8>& InDNABuffer, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState);
+	void ApplyChange(UObject* InObject,
+		const TArray<uint8>& InDNABuffer,
+		TSharedRef<const FMetaHumanCharacterIdentity::FState> InState,
+		const TArray<uint8>& InBodyDNABuffer,
+		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState);
 
 	TArray<uint8> OldDNABuffer;
 	TArray<uint8> NewDNABuffer;
 
+	TArray<uint8> OldBodyDNABuffer;
+	TArray<uint8> NewBodyDNABuffer;
+
 	TSharedRef<const FMetaHumanCharacterIdentity::FState> OldState;
 	TSharedRef<const FMetaHumanCharacterIdentity::FState> NewState;
 
+	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> OldBodyState;
+	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> NewBodyState;
+
+	bool bFixedBodyType = false;
 };
 
 // a specialization of the above with identical functionality but a different name so it appears correctly in the undo stack
-class FAutoRigCommandChange : public FRemoveFaceRigCommandChange
+class FAutoRigCommandChange : public FRemoveRigCommandChange
 {
 public:
 
 	FAutoRigCommandChange(
 		const TArray<uint8>& InOldDNABuffer,
 		TSharedRef<const FMetaHumanCharacterIdentity::FState> InOldState,
+		const TArray<uint8>& InOldBodyDNABuffer,
+		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InOldBodyState,
 		TNotNull<UMetaHumanCharacter*> InCharacter);
 
 	//~Begin FCommandChange interface
@@ -515,7 +530,12 @@ private:
 	/**
 	* Creates facial SkeletalMesh from DNA through DNA Interchange system and attaches it to CharacterData->FaceMesh.
 	*/
-	static void UpdateCharacterFaceMeshFromDNA(TNotNull<UObject*> InGeneratedAssetsOuter, TSharedPtr<IDNAReader>& InDNAReader, TSharedRef<FMetaHumanCharacterEditorData>& OutCharacterData);
+	static void UpdateCharacterFaceMeshFromDNA(TNotNull<UObject*> InGeneratedAssetsOuter, const TSharedPtr<IDNAReader>& InDNAReader, TSharedRef<FMetaHumanCharacterEditorData>& OutCharacterData);
+
+	/**
+	* Creates body SkeletalMesh from DNA through DNA Interchange system and attaches it to CharacterData->BodyMesh.
+	*/
+	static void UpdateCharacterBodyMeshFromDNA(TNotNull<UObject*> InGeneratedAssetsOuter, const TSharedPtr<IDNAReader>& InDNAReader, TSharedRef<FMetaHumanCharacterEditorData>& OutCharacterData);
 	
 	//* Setting up and returning the Face and Body states for the character */
 	bool InitializeIdentityStateForFaceAndBody(TNotNull<const UMetaHumanCharacter*> InCharacter,
@@ -1415,14 +1435,15 @@ public:
 	float GetBodyGlobalDeltaScale(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
 
 	/**
-	* Updates the body editing state with the given DNA.
+	* Updates the body editing state with the given DNA. Optionally importing the mesh from DNA via interchange
 	*/
-	TSharedPtr<IDNAReader> ApplyBodyDNA(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InBodyDNAReader);
+	TSharedPtr<IDNAReader> ApplyBodyDNA(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InBodyDNAReader, bool bImportMesh = true);
 
 	/**
-	 * Commits the Body DNA into the Character asset in order to be serialized when the asset is saved.
+	 * Commits the Body DNA into the Character asset in order to be serialized when the asset is saved,
+	 * Sets the Character as having a fixed body type with bFixedBodyType. Fixed types import the mesh from DNA via interchange
 	 */
-	void CommitBodyDNA(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InBodyDNAReader);
+	void CommitBodyDNA(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InBodyDNAReader, bool bFixedBodyType = true);
 
 	/**
 	*  Fits the Character body state to the fixed body DNA
@@ -1563,7 +1584,7 @@ private:
 	/*
 	 * Updates the character's fixed body type, fixed bodies are either imported from dna as a whole rig, or a fixed compatibility body
 	 */
-	void UpdateCharacterIsFixedBodyType(TNotNull<UMetaHumanCharacter*> InCharacter);
+	void UpdateCharacterIsFixedBodyType(TNotNull<UMetaHumanCharacter*> InCharacter, bool bIsFixedBody);
 
 	/**
 	* Utility function that invokes a callback for each valid MetaHuman Character Editor Actor registered against the given MetaHuman Character

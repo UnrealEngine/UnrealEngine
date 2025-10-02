@@ -191,6 +191,8 @@ public:
 
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterEditorBodyParameterProperties> BodyParameterProperties;
+
+	bool bNeedsFullUpdate = false;
 };
 
 
