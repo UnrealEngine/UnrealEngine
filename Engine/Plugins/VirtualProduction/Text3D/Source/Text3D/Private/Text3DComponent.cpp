@@ -57,7 +57,7 @@ UText3DComponent::UText3DComponent()
 	RenderingExtension = CreateDefaultSubobject<UText3DRenderingExtensionBase, UText3DDefaultRenderingExtension>(TEXT("RenderingExtension"));
 	CharacterExtension = CreateDefaultSubobject<UText3DCharacterExtensionBase, UText3DDefaultCharacterExtension>(TEXT("CharacterExtension"));
 
-	if (!IsTemplate())
+	if (!IsTemplate(RF_ClassDefaultObject))
 	{
 		TransformUpdated.AddUObject(this, &UText3DComponent::OnComponentTransformed);
 	}
@@ -78,11 +78,6 @@ void UText3DComponent::OnComponentDestroyed(bool bInDestroyingHierarchy)
 		TextRenderer->Destroy();
 	}
 
-	if (CharacterExtension)
-	{
-		CharacterExtension->AllocateCharacters(0);
-	}
-
 	TransformUpdated.RemoveAll(this);
 
 	FTSTicker::GetCoreTicker().RemoveTicker(TextUpdateHandle);
@@ -99,7 +94,7 @@ void UText3DComponent::PostLoad()
 
 void UText3DComponent::RequestUpdate(EText3DRendererFlags InFlags, bool bInImmediate)
 {
-	if (InFlags != EText3DRendererFlags::None && !IsTemplate())
+	if (InFlags != EText3DRendererFlags::None && !IsTemplate(RF_ClassDefaultObject))
 	{
 		if (bInImmediate)
 		{
@@ -1061,7 +1056,7 @@ void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags)
 
 		if (!TextRenderer)
 		{
-			UE_LOG(LogText3D, Error, TEXT("Text3D renderer is not valid, cannot proceed"));
+			UE_LOG(LogText3D, Warning, TEXT("Text3D renderer is not valid, cannot proceed"));
 			return;
 		}
 	}
@@ -1075,7 +1070,7 @@ void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags)
 
 		if (!Font)
 		{
-			UE_LOG(LogText3D, Error, TEXT("Font object is not valid, Fallback font is not defined in project settings, cannot proceed"));
+			UE_LOG(LogText3D, Warning, TEXT("Font object is not valid, Fallback font is not defined in project settings, cannot proceed"));
 			return;
 		}
 	}
@@ -1152,7 +1147,7 @@ void UText3DComponent::Rebuild(EText3DRendererFlags InUpdateFlags)
 
 void UText3DComponent::OnTextRendererClassChanged()
 {
-	if (IsTemplate())
+	if (IsTemplate(RF_ClassDefaultObject))
 	{
 		return;
 	}

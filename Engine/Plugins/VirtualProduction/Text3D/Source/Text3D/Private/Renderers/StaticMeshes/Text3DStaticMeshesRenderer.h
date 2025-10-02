@@ -65,11 +65,11 @@ protected:
 #endif
 
 	/** Holds all character components */
-	UPROPERTY(VisibleAnywhere, Category="Renderer", meta=(EditCondition="false", EditConditionHides))
+	UPROPERTY(VisibleAnywhere, Instanced, Category="Renderer", meta=(EditCondition="false", EditConditionHides))
 	TObjectPtr<USceneComponent> TextRoot;
 
 	/** Each character mesh is held in these components */
-	UPROPERTY(VisibleAnywhere, Category="Renderer", meta=(EditCondition="false", EditConditionHides))
+	UPROPERTY(VisibleAnywhere, Instanced, Category="Renderer", meta=(EditCondition="false", EditConditionHides))
 	TArray<TObjectPtr<UStaticMeshComponent>> CharacterMeshes;
 
 	/** Reusable components to avoid creating and destroying them, recycle components or create new ones when pool is empty */

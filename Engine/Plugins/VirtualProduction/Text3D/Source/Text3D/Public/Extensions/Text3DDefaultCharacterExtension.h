@@ -24,7 +24,7 @@ protected:
 	void AllocateTextCharacters(uint16 InCharacterCount);
 
 	/** Characters composing the active text */
-	UPROPERTY()
+	UPROPERTY(Instanced)
 	TArray<TObjectPtr<UText3DCharacterBase>> TextCharacters;
 
 	/** Pool of characters to reuse when text changes to avoid creating new objects */

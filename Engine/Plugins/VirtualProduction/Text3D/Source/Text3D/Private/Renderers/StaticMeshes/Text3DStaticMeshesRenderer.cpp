@@ -37,6 +37,11 @@ void UText3DStaticMeshesRenderer::OnCreate()
 		TextRoot->DetachFromComponent(DetachRule);
 		const FAttachmentTransformRules AttachRule = FAttachmentTransformRules::KeepRelativeTransform;
 		TextRoot->AttachToComponent(TextComponent, AttachRule);
+
+		if (TextRoot->GetOwner() != TextComponent->GetOwner())
+		{
+			TextRoot->Rename(nullptr, TextComponent->GetOwner(), REN_DontCreateRedirectors | REN_NonTransactional | REN_DoNotDirty);
+		}
 	}
 
 	AllocateComponents(0);
@@ -184,21 +189,6 @@ void UText3DStaticMeshesRenderer::OnDestroy()
 		TextRoot->DestroyComponent();
 		TextRoot = nullptr;
 	}
-
-	if (const UText3DComponent* TextComponent = GetText3DComponent())
-	{
-		TArray<USceneComponent*> ChildrenComponents;
-		TextComponent->GetChildrenComponents(/** IncludeChidren */true, ChildrenComponents);
-
-		for (USceneComponent* ChildComponent : ChildrenComponents)
-		{
-			if (ChildComponent->GetName() == TEXT("TextRoot")
-				|| ChildComponent->GetName().StartsWith(TEXT("CharacterMesh")))
-			{
-				ChildComponent->DestroyComponent();
-			}
-		}
-	}
 }
 
 FName UText3DStaticMeshesRenderer::GetFriendlyName() const
@@ -249,7 +239,11 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 				}
 				Actor->RemoveInstanceComponent(MeshComponent);
 				Actor->RemoveOwnedComponent(MeshComponent);
-				CharacterMeshesPool.Add(MeshComponent);
+
+				if (MeshComponent->GetOwner() == Actor)
+				{
+					CharacterMeshesPool.Add(MeshComponent);
+				}
 			}
 		}
 	}
@@ -269,11 +263,13 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 				MeshComponent = NewObject<UStaticMeshComponent>(this, StaticMeshComponentName);
 			}
 
-			CharacterMeshes.Add(MeshComponent);
-
-			Actor->AddOwnedComponent(MeshComponent);
-			MeshComponent->RegisterComponent();
-			MeshComponent->AttachToComponent(TextRoot, FAttachmentTransformRules::KeepRelativeTransform);
+			if (MeshComponent)
+			{
+				CharacterMeshes.Add(MeshComponent);
+				Actor->AddOwnedComponent(MeshComponent);
+				MeshComponent->RegisterComponent();
+				MeshComponent->AttachToComponent(TextRoot, FAttachmentTransformRules::KeepRelativeTransform);
+			}
 		}
 	}
 

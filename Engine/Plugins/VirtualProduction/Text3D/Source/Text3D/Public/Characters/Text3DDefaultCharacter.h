@@ -34,6 +34,6 @@ protected:
 	//~ End UText3DCharacterBase
 
 	/** Kerning adjusts the space between this character */
-	UPROPERTY(EditInstanceOnly, Getter, Setter, Category="Character", meta=(AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, Getter, Setter, Category="Character", meta=(AllowPrivateAccess = "true"))
 	float Kerning = 0.f;
 };
