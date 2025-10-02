@@ -50,7 +50,8 @@ int32 SAvatar::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry
 	{
 		FSlateFontInfo FontInfo = FCoreStyle::GetDefaultFontStyle("Bold", Radius);
 
-		const FString Text = Description.Left(1).ToUpper();
+		const FString Initial = Description.Left(1).ToUpper();
+		const FString Text = FChar::IsAlnum(Initial[0]) ? Initial : TEXT("?");
 		const FVector2D TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text, FontInfo);
 		const FVector2D TextOffset(Radius - TextSize.X / 2, Radius - TextSize.Y / 2);
 
