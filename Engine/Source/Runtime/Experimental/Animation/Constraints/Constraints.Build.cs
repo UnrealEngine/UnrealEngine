@@ -13,7 +13,9 @@ public class Constraints : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"AnimationCore",
-				"MovieScene"
+				"MovieScene",
+				"Slate",
+				"SlateCore"
 			}
 		);
 	}
