@@ -438,8 +438,7 @@ void UAvaMask2DBaseModifier::SaveActorPreState(AActor* InActor, FAvaMask2DActorD
 							}
 
 							// Save parent material otherwise can't restore original due to material dynamic being transient
-							UMaterialInterface* Material = InMaterialHandle->GetMaterial();
-							Material = Material && Material->IsA<UMaterialInstanceDynamic>() ? Material->GetBaseMaterial() : Material;
+							UMaterialInterface* Material = InMaterialHandle->GetParentMaterial();
 							InActorData.OriginalMaterials.Add(FAvaMask2DComponentMaterialPath(InComponent, InIdx), Material);
 						}
 
@@ -910,13 +909,21 @@ void UAvaMask2DBaseModifier::OnMaterialsChanged(UObject* InMaterialOwner, const 
 {
 	if (!InMaterialHandles.IsEmpty())
 	{
-		if (const AActor* OwningActor = InMaterialOwner->GetTypedOuter<AActor>())
+		if (AActor* OwningActor = InMaterialOwner->GetTypedOuter<AActor>())
 		{
 			const UActorModifierCoreBase* MaskModifier = UE::ActorModifierCore::Utilities::FindFirstActorModifierByClass(OwningActor, UAvaMask2DBaseModifier::StaticClass());
 
 			// Only trigger update if first modifier found in the hierarchy above us is this modifier
-			if (MaskModifier == this)
+			if (MaskModifier == this && ActorData.Contains(OwningActor))
 			{
+				FInstancedStruct* HandleData = MaterialCollectionHandleData.Find(OwningActor);
+				const TSharedPtr<IAvaMaskMaterialCollectionHandle>* CollectionHandle = MaterialCollectionHandles.Find(OwningActor);
+
+				if (HandleData && CollectionHandle)
+				{
+					(*CollectionHandle)->SaveOriginalState(*HandleData);
+				}
+
 				MarkModifierDirty();
 			}
 		}

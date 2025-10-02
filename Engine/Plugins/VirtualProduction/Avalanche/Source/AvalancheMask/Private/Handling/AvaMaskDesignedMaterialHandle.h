@@ -59,6 +59,7 @@ public:
 	virtual void CopyParametersFrom(UMaterialInstance* InSourceMaterial) override { Super::CopyParametersFrom(InSourceMaterial); }
 	virtual bool HasRequiredParameters(TArray<FString>& OutMissingParameterNames) override;
 	virtual void SetParentMaterial(UMaterialInterface* InMaterial) override { Super::SetParentMaterial(InMaterial); }
+	virtual UMaterialInterface* GetParentMaterial() override { return Super::GetParentMaterial(); }
 	// ~End IAvaMaterialHandle
 
 	// ~Begin IAvaObjectHandle

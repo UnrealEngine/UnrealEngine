@@ -58,6 +58,7 @@ public:
 	virtual UMaterialInterface* GetMaterial() override { return FAvaMaterialInstanceHandle::GetMaterial(); }
 	virtual void CopyParametersFrom(UMaterialInstance* InSourceMaterial) override { FAvaMaterialInstanceHandle::CopyParametersFrom(InSourceMaterial); }
 	virtual void SetParentMaterial(UMaterialInterface* InMaterial) override { FAvaMaterialInstanceHandle::SetParentMaterial(InMaterial); }
+	virtual UMaterialInterface* GetParentMaterial() override { return FAvaMaterialInstanceHandle::GetParentMaterial(); }
 	// ~End IAvaMaterialHandle
 
 	// ~Begin IAvaObjectHandle	

@@ -12,6 +12,7 @@
 #include "Handling/AvaHandleUtilities.h"
 #include "IAvaMaskMaterialCollectionHandle.h"
 #include "IAvaMaskMaterialHandle.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
 #include "Text3DComponent.h"
 
@@ -94,8 +95,19 @@ TArray<TSharedPtr<IAvaMaskMaterialHandle>> FAvaMaskText3DActorMaterialCollection
 
 			MaterialHandles.SetNum(MaterialCount);
 			int32 Index = 0;
-			MaterialExtension->ForEachMaterial([this, HandleSubsystem, &Index](const UE::Text3D::Material::FMaterialParameters& InParameters, UMaterialInterface* InMaterial)->bool
+			UMaterial* DefaultMaterial = nullptr;
+			MaterialExtension->ForEachMaterial([this, HandleSubsystem, &Index, &DefaultMaterial](const UE::Text3D::Material::FMaterialParameters& InParameters, UMaterialInterface* InMaterial)->bool
 			{
+				if (!InMaterial)
+				{
+					if (!DefaultMaterial)
+					{
+						DefaultMaterial = LoadObject<UMaterial>(nullptr, TEXT("/Script/Engine.Material'/Engine/EngineMaterials/WorldGridMaterial.WorldGridMaterial'"));
+					}
+
+					InMaterial = DefaultMaterial;		
+				}
+
 				if (!MaterialHandles[Index] || MaterialHandles[Index]->GetMaterial() != InMaterial)
 				{
 					MaterialHandles[Index] = HandleSubsystem->MakeHandle<IAvaMaskMaterialHandle>(InMaterial, UE::AvaMask::Internal::HandleTag);
@@ -548,7 +560,7 @@ void FAvaMaskText3DActorMaterialCollectionHandle::OnTextPostUpdate(UText3DCompon
 				UMaterialInterface* Material = MaterialHandles[Index]->GetMaterial();
 				if (Material != InMaterial)
 				{
-					if (!Material || Material->GetBaseMaterial() != InMaterial->GetBaseMaterial())
+					if (!Material || !InMaterial || Material->GetBaseMaterial() != InMaterial->GetBaseMaterial())
 					{
 						bMatch = false;
 					}
