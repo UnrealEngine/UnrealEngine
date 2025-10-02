@@ -708,6 +708,12 @@ void UK2Node::ReconstructNode()
 	// Clear previously set messages
 	ErrorMsg.Reset();
 
+	// Make sure we have a valid Blueprint owner, so we don't crash the editor attempting to access it below.
+	if (!ensureMsgf(HasValidBlueprint(), TEXT("UK2Node::ReconstructNode(): Attempting to reconstruct [%s] without a valid Blueprint owner (this is unexpected)."), *GetFullName()))
+	{
+		return;
+	}
+
 	UBlueprint* Blueprint = GetBlueprint();
 
 	FLinkerLoad* Linker = Blueprint->GetLinker();

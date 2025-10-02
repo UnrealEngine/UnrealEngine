@@ -579,6 +579,12 @@ FText UK2Node_AnimGetter::GenerateTitle(UFunction* Getter, UAnimStateNodeBase* S
 
 void UK2Node_AnimGetter::UpdateCachedTitle()
 {
+	// Make sure we have a valid Blueprint owner before proceeding. Otherwise we will assert trying to resolve the target function below.
+	if (!ensureMsgf(HasValidBlueprint(), TEXT("UK2Node_AnimGetter::UpdateCachedTitle(): Attempting to update cached title for [%s] without a valid Blueprint owner (this is unexpected)."), *GetFullName()))
+	{
+		return;
+	}
+
 	if (UFunction* Function = GetTargetFunction())
 	{
 		CachedTitle = GenerateTitle(Function, SourceStateNode, SourceNode);
