@@ -45,6 +45,12 @@ public class TextureGraphEngine : ModuleRules
 
 		//PublicDefinitions.Add("WITH_MALLOC_STOMP=1");
 
+		PrivateIncludePaths.AddRange(
+			new string[] {
+				Path.Combine(ModuleDirectory, "../../../../Source/Runtime/Engine/Private")
+			}
+		);
+
 		PrivateDependencyModuleNames.AddRange(new string[] 
 		{ 
 			"Slate", 

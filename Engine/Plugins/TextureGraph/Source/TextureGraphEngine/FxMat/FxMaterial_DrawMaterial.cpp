@@ -1,8 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved
 #include "FxMaterial_DrawMaterial.h"
 
+#include "ContentStreaming.h"
 #include "EngineModule.h"
 #include "SceneView.h"
+#include "VT/VirtualTextureChunkManager.h"
 #include "VT/VirtualTextureFeedbackResource.h"
 
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FTextureGraphMaterialShaderVS, TEXT("/Plugin/TextureGraph/TextureGraphMaterialShader.usf"), TEXT("TextureGraphMaterialShaderVS"), SF_Vertex);
@@ -113,8 +115,21 @@ void FxMaterial_DrawMaterialBase::VirtualTextureFeedbackEnd(FRDGBuilder& GraphBu
 void FxMaterial_DrawMaterialBase::VirtualTextureFeedbackSync(FRHICommandListImmediate& RHICmdList, ERHIFeatureLevel::Type FeatureLevel) const
 {
 	// Need a flush before we can read back the virtual texture feedback buffer.
-	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 	GetRendererModule().SyncVirtualTextureUpdates(RHICmdList, FeatureLevel);
+	// Update virtual texture streaming to trigger release of upload buffers.
+	// todo: Remove the need to access private implementation detail requiring private header access (enabled in our build.cs file).
+	IStreamingManager::Get().GetVirtualTextureStreamingManager().UpdateResourceStreaming(0.f);
+}
+
+void FxMaterial_DrawMaterialBase::EndFrame(FRHICommandListImmediate& RHICmdList)
+{
+	// Increment frame number so that FVirtualTextureUploadCache releases upload buffers.
+	GFrameNumberRenderThread++;
+	// Tick RDG pool, so that render target memory can be recycled.
+	FRDGBuilder::TickPoolElements();
+	// EndFrame and flush to give GPU allocator opportunity to release memory.
+	RHICmdList.EndFrame();
+	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
 }
 
 bool FxMaterial_DrawMaterialBase::ValidateMaterialShaderMap(UMaterial * InMaterial, FShaderType* InPixelShaderType)
