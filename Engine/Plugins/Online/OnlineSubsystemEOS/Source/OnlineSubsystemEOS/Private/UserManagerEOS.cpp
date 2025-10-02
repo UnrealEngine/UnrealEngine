@@ -904,11 +904,7 @@ FString ConvertExternalAuthTokenToFString(const FExternalAuthToken& AuthToken)
 
 	if (AuthToken.HasTokenData())
 	{
-		char* TokenAnsi = nullptr;
-		uint32_t InOutBufferLength = EOS_MAX_TOKEN_SIZE;
-		EOS_ByteArray_ToString(AuthToken.TokenData.GetData(), AuthToken.TokenData.Num(), TokenAnsi, &InOutBufferLength);
-
-		Result = FString(TokenAnsi);
+		Result = ToHexString(AuthToken.TokenData);
 	}
 	else if (AuthToken.HasTokenString())
 	{
