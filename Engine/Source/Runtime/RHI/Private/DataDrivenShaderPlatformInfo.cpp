@@ -622,7 +622,7 @@ FText FGenericDataDrivenShaderPlatformInfo::GetFriendlyName(const FStaticShaderP
 		return *FriendlyName;
 	}
 
-	return FText::FromString(TEXT(""));
+	return FText::FromName(DeviceProfileName);
 }
 
 const EShaderPlatform FGenericDataDrivenShaderPlatformInfo::GetPreviewShaderPlatformParent(const FStaticShaderPlatform Platform)
