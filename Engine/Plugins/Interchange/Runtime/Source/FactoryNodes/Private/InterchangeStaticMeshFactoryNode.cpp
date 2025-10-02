@@ -30,12 +30,12 @@ if (GetAttribute<AttributeType>(Macro_Custom##AttributeName##Key.Key, ValueData)
 return bResult;
 
 //We take only the lod zero to get back the value
-#define IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(AttributeName, PropertyName)	\
+#define IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(AttributeName, AttributeType, PropertyName)	\
 if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Asset))								\
 {																					\
 	if (StaticMesh->GetNumSourceModels() > 0)										\
 	{																				\
-		return SetAttribute(Macro_Custom##AttributeName##Key.Key, StaticMesh->GetSourceModel(0).BuildSettings.PropertyName);	\
+		return SetAttribute<AttributeType>(Macro_Custom##AttributeName##Key.Key, StaticMesh->GetSourceModel(0).BuildSettings.PropertyName);	\
 	}																				\
 }																					\
 return false;
@@ -45,7 +45,7 @@ return false;
 #define IMPLEMENT_STATICMESH_BUILD_VALUE_TO_ASSET(AttributeName, AttributeType, PropertyName)	\
 return false;
 
-#define IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(AttributeName, PropertyName)	\
+#define IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(AttributeName, AttributeType, PropertyName)	\
 return false;
 
 #endif // else WITH_EDITOR
@@ -285,7 +285,7 @@ bool UInterchangeStaticMeshFactoryNode::ApplyCustomBuildReversedIndexBufferToAss
 }
 bool UInterchangeStaticMeshFactoryNode::FillCustomBuildReversedIndexBufferFromAsset(UObject* Asset)
 {
-	IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(BuildReversedIndexBuffer, bBuildReversedIndexBuffer);
+	IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(BuildReversedIndexBuffer, bool, bBuildReversedIndexBuffer);
 }
 
 bool UInterchangeStaticMeshFactoryNode::GetCustomGenerateLightmapUVs(bool& AttributeValue) const
@@ -302,7 +302,7 @@ bool UInterchangeStaticMeshFactoryNode::ApplyCustomGenerateLightmapUVsToAsset(UO
 }
 bool UInterchangeStaticMeshFactoryNode::FillCustomGenerateLightmapUVsFromAsset(UObject* Asset)
 {
-	IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(GenerateLightmapUVs, bGenerateLightmapUVs);
+	IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(GenerateLightmapUVs, bool, bGenerateLightmapUVs);
 }
 
 bool UInterchangeStaticMeshFactoryNode::GetCustomGenerateDistanceFieldAsIfTwoSided(bool& AttributeValue) const
@@ -320,7 +320,7 @@ bool UInterchangeStaticMeshFactoryNode::ApplyCustomGenerateDistanceFieldAsIfTwoS
 }
 bool UInterchangeStaticMeshFactoryNode::FillCustomGenerateDistanceFieldAsIfTwoSidedFromAsset(UObject* Asset)
 {
-	IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(GenerateDistanceFieldAsIfTwoSided, bGenerateDistanceFieldAsIfTwoSided);
+	IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(GenerateDistanceFieldAsIfTwoSided, bool, bGenerateDistanceFieldAsIfTwoSided);
 }
 
 bool UInterchangeStaticMeshFactoryNode::GetCustomSupportFaceRemap(bool& AttributeValue) const
@@ -337,7 +337,7 @@ bool UInterchangeStaticMeshFactoryNode::ApplyCustomSupportFaceRemapToAsset(UObje
 }
 bool UInterchangeStaticMeshFactoryNode::FillCustomSupportFaceRemapFromAsset(UObject* Asset)
 {
-	IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(SupportFaceRemap, bSupportFaceRemap);
+	IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(SupportFaceRemap, bool, bSupportFaceRemap);
 }
 
 bool UInterchangeStaticMeshFactoryNode::GetCustomMinLightmapResolution(int32& AttributeValue) const
@@ -354,7 +354,7 @@ bool UInterchangeStaticMeshFactoryNode::ApplyCustomMinLightmapResolutionToAsset(
 }
 bool UInterchangeStaticMeshFactoryNode::FillCustomMinLightmapResolutionFromAsset(UObject* Asset)
 {
-	IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(MinLightmapResolution, MinLightmapResolution);
+	IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(MinLightmapResolution, int32, MinLightmapResolution);
 }
 
 bool UInterchangeStaticMeshFactoryNode::GetCustomSrcLightmapIndex(int32& AttributeValue) const
@@ -371,7 +371,7 @@ bool UInterchangeStaticMeshFactoryNode::ApplyCustomSrcLightmapIndexToAsset(UObje
 }
 bool UInterchangeStaticMeshFactoryNode::FillCustomSrcLightmapIndexFromAsset(UObject* Asset)
 {
-	IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(SrcLightmapIndex, SrcLightmapIndex);
+	IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(SrcLightmapIndex, int32, SrcLightmapIndex);
 }
 
 bool UInterchangeStaticMeshFactoryNode::GetCustomDstLightmapIndex(int32& AttributeValue) const
@@ -388,7 +388,7 @@ bool UInterchangeStaticMeshFactoryNode::ApplyCustomDstLightmapIndexToAsset(UObje
 }
 bool UInterchangeStaticMeshFactoryNode::FillCustomDstLightmapIndexFromAsset(UObject* Asset)
 {
-	IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(DstLightmapIndex, DstLightmapIndex);
+	IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(DstLightmapIndex, int32, DstLightmapIndex);
 }
 
 bool UInterchangeStaticMeshFactoryNode::GetCustomBuildScale3D(FVector& AttributeValue) const
@@ -405,7 +405,7 @@ bool UInterchangeStaticMeshFactoryNode::ApplyCustomBuildScale3DToAsset(UObject* 
 }
 bool UInterchangeStaticMeshFactoryNode::FillCustomBuildScale3DFromAsset(UObject* Asset)
 {
-	IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(BuildScale3D, BuildScale3D);
+	IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(BuildScale3D, FVector, BuildScale3D);
 }
 
 bool UInterchangeStaticMeshFactoryNode::GetCustomDistanceFieldResolutionScale(float& AttributeValue) const
@@ -422,7 +422,7 @@ bool UInterchangeStaticMeshFactoryNode::ApplyCustomDistanceFieldResolutionScaleT
 }
 bool UInterchangeStaticMeshFactoryNode::FillCustomDistanceFieldResolutionScaleFromAsset(UObject* Asset)
 {
-	IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(DistanceFieldResolutionScale, DistanceFieldResolutionScale);
+	IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(DistanceFieldResolutionScale, float, DistanceFieldResolutionScale);
 }
 
 bool UInterchangeStaticMeshFactoryNode::GetCustomDistanceFieldReplacementMesh(FSoftObjectPath& AttributeValue) const
@@ -480,5 +480,5 @@ bool UInterchangeStaticMeshFactoryNode::ApplyCustomMaxLumenMeshCardsToAsset(UObj
 }
 bool UInterchangeStaticMeshFactoryNode::FillCustomMaxLumenMeshCardsFromAsset(UObject* Asset)
 {
-	IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(MaxLumenMeshCards, MaxLumenMeshCards);
+	IMPLEMENT_STATICMESH_BUILD_ASSET_TO_VALUE(MaxLumenMeshCards, int32, MaxLumenMeshCards);
 }
