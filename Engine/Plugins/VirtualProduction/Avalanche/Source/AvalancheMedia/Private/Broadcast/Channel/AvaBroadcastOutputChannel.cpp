@@ -221,7 +221,10 @@ FAvaBroadcastOutputChannel::~FAvaBroadcastOutputChannel()
 #if WITH_EDITOR
 	for (UMediaOutput* MediaOutput : MediaOutputs)
 	{
-		MediaOutput->OnOutputModified().RemoveAll(this);
+		if (MediaOutput)
+		{
+			MediaOutput->OnOutputModified().RemoveAll(this);
+		}
 	}
 #endif
 }
