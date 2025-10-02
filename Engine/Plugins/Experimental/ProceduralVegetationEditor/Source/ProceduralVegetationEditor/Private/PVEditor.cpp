@@ -164,8 +164,7 @@ void FPVEditor::OnClose()
 
 	if (ExecutionSource)
 	{
-		ExecutionSource->Sunset();
-		ExecutionSource = nullptr;
+		ExecutionSource->SetGraphInterface(nullptr);
 	}
 }
 
