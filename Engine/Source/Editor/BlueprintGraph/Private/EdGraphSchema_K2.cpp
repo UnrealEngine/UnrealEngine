@@ -7778,11 +7778,25 @@ void UEdGraphSchema_K2::HandleParameterDefaultValueChanged(UK2Node* InTargetNode
 			return;
 		}
 
-		FParamsChangedHelper ParamsChangedHelper;
-		ParamsChangedHelper.ModifiedBlueprints.Add(FBlueprintEditorUtils::FindBlueprintForNode(InTargetNode));
-		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(FBlueprintEditorUtils::FindBlueprintForNode(InTargetNode));
+		// Make sure we have a valid Blueprint owner before proceeding, so we don't crash the editor attempting to modify it below.
+		UBlueprint* TargetBlueprint = FBlueprintEditorUtils::FindBlueprintForNode(EditablePinNode);
+		if (!ensureMsgf(TargetBlueprint, TEXT("UEdGraphSchema_K2::HandleParameterDefaultValueChanged(): Failed to find a Blueprint for target node: %s"), *GetPathNameSafe(EditablePinNode)))
+		{
+			return;
+		}
 
-		ParamsChangedHelper.Broadcast(FBlueprintEditorUtils::FindBlueprintForNode(InTargetNode), EditablePinNode, InTargetNode->GetGraph());
+		// Make sure we have a valid outer graph object before proceeding, so we don't crash the editor attempting to modify it below.
+		UEdGraph* EditablePinNodeGraph = EditablePinNode->GetGraph();
+		if (!ensureMsgf(EditablePinNodeGraph, TEXT("UEdGraphSchema_K2::HandleParameterDefaultValueChanged(): Failed to find a valid graph for target node: %s"), *GetPathNameSafe(EditablePinNode)))
+		{
+			return;
+		}
+
+		FParamsChangedHelper ParamsChangedHelper;
+		ParamsChangedHelper.ModifiedBlueprints.Add(TargetBlueprint);
+		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(TargetBlueprint);
+
+		ParamsChangedHelper.Broadcast(TargetBlueprint, EditablePinNode, EditablePinNodeGraph);
 
 		for (UEdGraph* ModifiedGraph : ParamsChangedHelper.ModifiedGraphs)
 		{
