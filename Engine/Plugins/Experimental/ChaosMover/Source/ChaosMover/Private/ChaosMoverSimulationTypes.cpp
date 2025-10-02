@@ -262,3 +262,36 @@ void FChaosNetInstantMovementEffectsQueue::Decay(float DecayAmount)
 {
 
 }
+
+bool FAsyncLocalOnlyInstantMovementEffect::ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& ApplyEffectParams, FMoverSyncState& OutputState)
+{
+	if (bExecuteLocally && AsyncFunction.IsSet())
+	{
+		return AsyncFunction(ApplyEffectParams, OutputState);
+	}
+	return false;
+}
+
+FInstantMovementEffect* FAsyncLocalOnlyInstantMovementEffect::Clone() const
+{
+	return new FAsyncLocalOnlyInstantMovementEffect(*this);
+}
+
+void FAsyncLocalOnlyInstantMovementEffect::NetSerialize(FArchive& Ar)
+{
+	// Serialize nothing out, and when loading (receiving from the network), set to not execute locally
+	if (Ar.IsLoading())
+	{
+		bExecuteLocally = false;
+	}
+}
+
+UScriptStruct* FAsyncLocalOnlyInstantMovementEffect::GetScriptStruct() const
+{
+	return FAsyncLocalOnlyInstantMovementEffect::StaticStruct();
+}
+
+FString FAsyncLocalOnlyInstantMovementEffect::ToSimpleString() const
+{
+	return FString::Printf(TEXT("FAsyncLocalOnlyInstantMovementEffect %s"), *OptionalName.ToString());
+}

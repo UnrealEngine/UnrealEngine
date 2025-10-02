@@ -394,4 +394,26 @@ struct FChaosNetInstantMovementEffectsQueue : public FMoverDataStructBase
 	virtual void Decay(float DecayAmount) override;
 };
 
+// This instant movement effect is ChaosMover only and applies only on the instance issuing it
+// It will execute AsyncFunction on the physics thread if set
+USTRUCT()
+struct FAsyncLocalOnlyInstantMovementEffect : public FInstantMovementEffect
+{
+	GENERATED_BODY()
+
+	UE_API FAsyncLocalOnlyInstantMovementEffect() {}
+	virtual ~FAsyncLocalOnlyInstantMovementEffect() {}
+
+	FName OptionalName;
+	// Async Function executed in ApplyMovementEffect_Async (only locally)
+	TFunction<bool(FApplyMovementEffectParams_Async&, FMoverSyncState&)> AsyncFunction;
+	bool bExecuteLocally = true;
+
+	UE_API virtual bool ApplyMovementEffect_Async(FApplyMovementEffectParams_Async& ApplyEffectParams, FMoverSyncState& OutputState) override;
+	UE_API virtual FInstantMovementEffect* Clone() const override;
+	UE_API virtual void NetSerialize(FArchive& Ar) override;
+	UE_API virtual UScriptStruct* GetScriptStruct() const override;
+	UE_API virtual FString ToSimpleString() const override;
+};
+
 #undef UE_API
