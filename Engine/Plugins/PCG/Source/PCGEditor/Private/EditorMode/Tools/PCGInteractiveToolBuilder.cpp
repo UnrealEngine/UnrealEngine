@@ -15,7 +15,12 @@ bool UE::PCG::EditorMode::Tool::BuildTool(UInteractiveTool* InTool)
 	// This allows BP to only create a settings property for it to work, in theory
 	
 	using namespace PCG::EditorMode;
-	
+
+	if (!ensure(InTool))
+	{
+		return false;
+	}
+
 	const FObjectProperty* SettingsProperty = nullptr;
 	const void* PropertyAddress = nullptr;
 	UClass* SettingsClass = nullptr;
@@ -72,12 +77,17 @@ UInteractiveTool* UPCGInteractiveToolBuilder::BuildTool(const FToolBuilderState&
 	return Super::BuildTool(SceneState);
 }
 
-void UPCGInteractiveToolBuilder::PostSetupTool(UInteractiveTool* Tool, const FToolBuilderState& SceneState) const
+void UPCGInteractiveToolBuilder::PostSetupTool(UInteractiveTool* InTool, const FToolBuilderState& SceneState) const
 {
-	Super::PostSetupTool(Tool, SceneState);
-	SceneState.ToolManager->DisplayMessage(Tool->GetToolInfo().ToolDisplayMessage, EToolMessageLevel::UserNotification);
+	if (!ensure(InTool))
+	{
+		return;
+	}
 
-	TArray<UObject*> ToolProperties = Tool->GetToolProperties();
+	Super::PostSetupTool(InTool, SceneState);
+	SceneState.ToolManager->DisplayMessage(InTool->GetToolInfo().ToolDisplayMessage, EToolMessageLevel::UserNotification);
+
+	TArray<UObject*> ToolProperties = InTool->GetToolProperties();
 
 	if(ToolGraph)
 	{
@@ -91,12 +101,17 @@ void UPCGInteractiveToolBuilder::PostSetupTool(UInteractiveTool* Tool, const FTo
 	}
 }
 
-void UPCGInteractiveToolWithToolTargetsBuilder::PostSetupTool(UInteractiveTool* Tool, const FToolBuilderState& SceneState) const
+void UPCGInteractiveToolWithToolTargetsBuilder::PostSetupTool(UInteractiveTool* InTool, const FToolBuilderState& SceneState) const
 {
-	Super::PostSetupTool(Tool, SceneState);
-	SceneState.ToolManager->DisplayMessage(Tool->GetToolInfo().ToolDisplayMessage, EToolMessageLevel::UserNotification);
+	if (!ensure(InTool))
+	{
+		return;
+	}
 
-	TArray<UObject*> ToolProperties = Tool->GetToolProperties();
+	Super::PostSetupTool(InTool, SceneState);
+	SceneState.ToolManager->DisplayMessage(InTool->GetToolInfo().ToolDisplayMessage, EToolMessageLevel::UserNotification);
+
+	TArray<UObject*> ToolProperties = InTool->GetToolProperties();
 
 	if(ToolGraph)
 	{

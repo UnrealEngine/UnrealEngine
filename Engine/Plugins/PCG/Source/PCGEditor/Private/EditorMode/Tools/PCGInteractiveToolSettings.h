@@ -200,10 +200,13 @@ private:
 	void DeleteGeneratedResources() const;
 	
 	void OnRefresh();
-	
+
+	void CacheGraphInstance(UPCGGraphInstance* InGraphInstance);
+	void RestoreGraphInstanceInitialState(UPCGGraphInstance* OutGraphInstance);
+
 public:
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "PCG", meta = (NoResetToDefault, GetAssetFilter = "GraphAssetFilter"))
-	TObjectPtr<UPCGGraphInterface> ToolGraph = nullptr;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "PCG", meta = (TransientToolProperty, NoResetToDefault, GetAssetFilter = "GraphAssetFilter"))
+	TObjectPtr<UPCGGraphInterface> ToolGraph = nullptr; // Marked transient because the tool system will either fill this with a default or take the graph from the selected actor.
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "PCG", meta = (NoResetToDefault, EditCondition="ToolGraph != nullptr", EditConditionHides, GetOptions="GetValidDataInstanceNamesForGraph"))
 	FName DataInstance = NAME_None;
@@ -251,4 +254,7 @@ private:
 
 	UFUNCTION()
 	bool HasGeneratedPCGComponent() const;
+
+	UPROPERTY(meta = (TransientToolProperty))
+	TObjectPtr<UPCGGraphInstance> GraphInstanceCache;
 };
