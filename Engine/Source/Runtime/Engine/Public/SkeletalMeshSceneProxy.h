@@ -58,6 +58,7 @@ public:
 	ENGINE_API virtual RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const override;
 
 	ENGINE_API virtual TArray<FRayTracingGeometry*> GetStaticRayTracingGeometries() const override;
+	ENGINE_API virtual ERayTracingPrimitiveFlags GetCachedRayTracingInstance(FRayTracingInstance& OutRayTracingInstance);
 
 	ENGINE_API virtual void GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector) override;
 #endif // RHI_RAYTRACING
@@ -277,6 +278,17 @@ protected:
 
 private:
 	ENGINE_API void CreateBaseMeshBatch(const FSceneView* View, const FSkeletalMeshLODRenderData& LODData, const int32 LODIndex, const int32 SectionIndex, const FSectionElementInfo& SectionElementInfo, FMeshBatch& Mesh, ESkinVertexFactoryMode VFMode = ESkinVertexFactoryMode::Default) const;
+	
+	ENGINE_API void GetStaticMeshBatch(
+		const FSkeletalMeshLODRenderData& LODData,
+		const int32 LODIndex,
+		const FSkelMeshRenderSection& Section,
+		const int32 SectionIndex,
+		const FSectionElementInfo& SectionElementInfo,
+		const FVertexFactory* VertexFactory,
+		ESceneDepthPriorityGroup PrimitiveDPG,
+		FMeshBatch& OutMeshBatch) const;
+	ENGINE_API void GetOverlayMeshBatch(const FSkeletalMeshLODRenderData& LODData, UMaterialInterface* SectionOverlayMaterial, const FMeshBatch& MeshBatch, FMeshBatch& OutOverlayMeshBatch) const;
 
 public:
 #if WITH_EDITORONLY_DATA
