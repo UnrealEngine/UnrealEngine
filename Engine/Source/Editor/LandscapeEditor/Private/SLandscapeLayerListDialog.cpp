@@ -203,7 +203,6 @@ void SLandscapeLayerListDialog::Construct(const FArguments& InArgs, const TWeakO
 		.Title(FText(LOCTEXT("LandscapeLayerListDialogTitleText", "Insert New Landscape Edit Layer")))
 		.UseScrollBox(false)
 		.HAlignButtonBox(HAlign_Center)
-		.VAlignButtonBox(VAlign_Center)
 		.WindowArguments(SWindow::FArguments()
 		.HasCloseButton(false))
 		.ContentAreaPadding(10.0f)

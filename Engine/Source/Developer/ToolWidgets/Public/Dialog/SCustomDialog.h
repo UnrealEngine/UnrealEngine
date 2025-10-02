@@ -96,8 +96,8 @@ public:
 		, _Icon(nullptr)
 		, _HAlignIcon(HAlign_Left)
 		, _VAlignIcon(VAlign_Center)
-		, _HAlignButtonBox(HAlign_Right)
-		, _VAlignButtonBox(VAlign_Center)
+		, _HAlignButtonBox(HAlign_Fill)
+		, _VAlignButtonBox(VAlign_Fill)
 		, _RootPadding(FMargin(4.f))
 		, _ButtonAreaPadding(FMargin(20.f, 16.f, 0.f, 0.f))
 		, _UseScrollBox(true)
@@ -147,11 +147,10 @@ public:
 		/** Custom widget placed before the auto-generated buttons */
 		SLATE_NAMED_SLOT(FArguments, BeforeButtons)
 
-		/** HAlign to use for Button Box slot (default: HAlign_Right) */
+		/** HAlign to use for Button Box slot (default: HAlign_Fill) */
 		SLATE_ARGUMENT(EHorizontalAlignment, HAlignButtonBox)
 
-		/** VAlign to use for Button Box  slot (default: VAlign_Center) */
-		SLATE_ARGUMENT(EVerticalAlignment, VAlignButtonBox)
+		SLATE_ARGUMENT_DEPRECATED(EVerticalAlignment, VAlignButtonBox, 5.8, "The VAlignButtonBox argument is deprecated and not in use anymore")
 
 		/** Padding to apply to the widget embedded in the window, i.e. to all widgets contained in the window (default: {4,4,4,4} )*/
 		SLATE_ATTRIBUTE(FMargin, RootPadding)
