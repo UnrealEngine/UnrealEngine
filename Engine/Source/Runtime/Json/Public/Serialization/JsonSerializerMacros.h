@@ -361,30 +361,6 @@
 			} \
 		}
 
-#define JSON_SERIALIZE_SHARED_OBJECT_SERIALIZABLE(JsonName, JsonSerializableObject) \
-		if (Serializer.IsLoading()) \
-		{ \
-			using ObjectType = TRemoveReference<decltype(*JsonSerializableObject)>::Type; \
-			if (Serializer.GetObject()->HasTypedField<EJson::Object>(TEXTVIEW(JsonName))) \
-			{ \
-				TSharedPtr<FJsonObject> JsonObj = Serializer.GetObject()->GetObjectField(TEXTVIEW(JsonName)); \
-				if (JsonObj.IsValid()) \
-				{ \
-					JsonSerializableObject = MakeShared<ObjectType>(); \
-					JsonSerializableObject->FromJson(JsonObj); \
-				} \
-			} \
-		} \
-		else \
-		{ \
-			if (JsonSerializableObject) \
-			{ \
-				Serializer.StartObject(TEXTVIEW(JsonName)); \
-				JsonSerializableObject->Serialize(Serializer, true); \
-				Serializer.EndObject(); \
-			} \
-		}
-
 #define JSON_SERIALIZE_DATETIME_UNIX_TIMESTAMP(JsonName, JsonDateTime) \
 		if (Serializer.IsLoading()) \
 		{ \
