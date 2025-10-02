@@ -627,10 +627,11 @@ namespace Chaos::Private
 		// Partial Island Sleeping
 		CHAOS_API void ProcessPartialIslandSleep(FPBDIsland* Island, const FRealSingle Dt);
 		CHAOS_API void SleepNonMovingParticles(FPBDIsland* Island, const FRealSingle Dt);
-		CHAOS_API void RewakeConstraintsNotSupportingPartialSleep(FPBDIsland* Island);
-		CHAOS_API void PropagateParticleSleepToConstraints(FPBDIsland* Island);
+		CHAOS_API bool RewakeConstraintsNotSupportingPartialSleep(FPBDIsland* Island);
+		CHAOS_API void SleepConstraintsBetweenNonAwakeParticles(FPBDIsland* Island);
 		CHAOS_API void PostStepPartialWake(FPBDIsland* Island);
 		CHAOS_API void SwitchIslandSleepType(FPBDIsland* Island, const int32 MotionlessCount);
+		CHAOS_API void ValidateConstraintSleepState(const FPBDIsland* Island);
 
 		// Partial Island Waking
 		CHAOS_API void ProcessPartialIslandWake(FPBDIsland* Island, const bool bProcessEdgeBasedWake);

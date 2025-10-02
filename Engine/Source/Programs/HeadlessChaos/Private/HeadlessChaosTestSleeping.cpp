@@ -60,6 +60,11 @@ namespace ChaosTest
 			check(CVarAngularWakeThresholdMultiplier && CVarAngularWakeThresholdMultiplier->IsVariableFloat());
 			AngularWakeThresholdMultiplier_EditorDefault = CVarAngularWakeThresholdMultiplier->GetFloat();
 			CVarAngularWakeThresholdMultiplier->Set(AngularWakeThresholdMultiplier_UnitTestDefault);
+			
+			CVarValidateConstraintSleepState = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.Solver.Sleep.PartialIslandSleep.ValidateConstraintSleepState"), false);
+			check(CVarValidateConstraintSleepState && CVarValidateConstraintSleepState->IsVariableBool());
+			bValidateConstraintSleepState_EditorDefault = CVarValidateConstraintSleepState->GetBool();
+			CVarValidateConstraintSleepState->Set(bValidateConstraintSleepState_UnitTestDefault);
 		}
 
 		void RestorePartialIslandSleepEditorDefaults()
@@ -71,6 +76,7 @@ namespace ChaosTest
 			CVarMinMotionlessRatio->Set(MinimumMotionlessThreshold_EditorDefault);
 			CVarLinearWakeThresholdMultiplier->Set(LinearWakeThresholdMultiplier_EditorDefault);
 			CVarAngularWakeThresholdMultiplier->Set(AngularWakeThresholdMultiplier_EditorDefault);
+			CVarValidateConstraintSleepState->Set(bValidateConstraintSleepState_EditorDefault);
 		}
 
 		// Default values for unit testing
@@ -81,6 +87,7 @@ namespace ChaosTest
 		FRealSingle MinimumMotionlessThreshold_UnitTestDefault = 0.0f;
 		FRealSingle LinearWakeThresholdMultiplier_UnitTestDefault = 1.0f;
 		FRealSingle AngularWakeThresholdMultiplier_UnitTestDefault = 1.0f;
+		bool bValidateConstraintSleepState_UnitTestDefault = true;
 
 		// Storage for default values editor hard-coded in IslandManager.cpp
 		FRealSingle PostStepWake_EditorDefault;
@@ -90,6 +97,7 @@ namespace ChaosTest
 		FRealSingle MinimumMotionlessThreshold_EditorDefault;
 		FRealSingle LinearWakeThresholdMultiplier_EditorDefault;
 		FRealSingle AngularWakeThresholdMultiplier_EditorDefault;
+		bool bValidateConstraintSleepState_EditorDefault;
 
 	public:
 		// Storage of console variable pointer
@@ -100,6 +108,7 @@ namespace ChaosTest
 		IConsoleVariable* CVarMinMotionlessRatio;
 		IConsoleVariable* CVarLinearWakeThresholdMultiplier;
 		IConsoleVariable* CVarAngularWakeThresholdMultiplier;
+		IConsoleVariable* CVarValidateConstraintSleepState;
 	};
 
 	class FSleepingTest
