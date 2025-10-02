@@ -3793,10 +3793,13 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::BeginCacheObjectsToMove(UE::Cook::FGe
 	if (PackageData.GetSaveSubState() <= ESaveSubState::Generation_CallObjectsToMove)
 	{
 		bool bPopulateSucceeded = false;
-		if (Info.IsGenerator() || GenerationHelper.DoesGeneratedRequireGenerator()
-			>= ICookPackageSplitter::EGeneratedRequiresGenerator::Populate)
+		bool bGeneratedRequiresGeneratorPopulate = GenerationHelper.DoesGeneratedRequireGenerator()
+			>= ICookPackageSplitter::EGeneratedRequiresGenerator::Populate;
+		if (Info.IsGenerator() || bGeneratedRequiresGeneratorPopulate)
 		{
-			if (!GenerationHelper.TryCallPopulateGeneratorPackage(GeneratedPackagesForPopulate))
+			bool bPopulateCallAllowed = bGeneratedRequiresGeneratorPopulate ||
+				(Info.IsGenerator() && GenerationHelper.IsSaveGenerator());
+			if (!GenerationHelper.TryCallPopulateGeneratorPackage(GeneratedPackagesForPopulate, bPopulateCallAllowed))
 			{
 				return EPollStatus::Error;
 			}
@@ -3860,6 +3863,9 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::PreSaveGeneratorPackage(UE::Cook::FPa
 	}
 
 	UE::Cook::CookPackageSplitter::FPopulateContextData PopulateData;
+	// By Contract we do not call PreSaveGeneratorPackage if not saving generator, but we execute the rest of this
+	// function so that other GenerationHelper code can rely on the support tasks for the PreSave being done.
+	if (GenerationHelper.IsSaveGenerator())
 	{
 		FScopedActivePackage ScopedActivePackage(*this, GenerationHelper.GetOwner().GetPackageName(),
 #if UE_WITH_OBJECT_HANDLE_TRACKING

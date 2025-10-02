@@ -1156,7 +1156,8 @@ bool FGenerationHelper::TryReportGenerationManifest()
 }
 
 bool FGenerationHelper::TryCallPopulateGeneratorPackage(
-	TArray<ICookPackageSplitter::FGeneratedPackageForPopulate>& InOutGeneratedPackagesForPopulate)
+	TArray<ICookPackageSplitter::FGeneratedPackageForPopulate>& InOutGeneratedPackagesForPopulate,
+	bool bPopulateCallAllowed)
 {
 	if (OwnerInfo.HasCalledPopulate())
 	{
@@ -1191,32 +1192,52 @@ bool FGenerationHelper::TryCallPopulateGeneratorPackage(
 			*GetSplitDataObjectName().ToString());
 		return false;
 	}
-	UCookOnTheFlyServer::FScopedActivePackage ScopedActivePackage(COTFS, OwnerPackageName,
-#if UE_WITH_OBJECT_HANDLE_TRACKING
-		PackageAccessTrackingOps::NAME_CookerBuildObject
-#else
-		FName()
-#endif
-	);
+
+	// By Contract we do not call PopulateGeneratorPackage if not saving generator and not required by generated
+	// packages, but we execute the rest of this function so that other GenerationHelper code can rely on the support
+	// tasks for the Populate being done.
 	UE::Cook::CookPackageSplitter::FPopulateContextData PopulateData;
-	ICookPackageSplitter::FPopulateContext PopulateContext(PopulateData);
-	PopulateData.OwnerPackage = LocalOwnerPackage;
-	PopulateData.OwnerObject = LocalSplitDataObject;
-	PopulateData.GeneratedPackages = InOutGeneratedPackagesForPopulate;
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	bool bPopulateSucceeded = CookPackageSplitterInstance->PopulateGeneratorPackage(PopulateData.OwnerPackage,
-		PopulateData.OwnerObject, InOutGeneratedPackagesForPopulate, PopulateData.ObjectsToMove,
-		PopulateData.KeepReferencedPackages);
-	CookPackageSplitterInstance->WarnIfDeprecatedVirtualNotCalled(TEXT("PopulateGeneratorPackage"));
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-	bPopulateSucceeded = CookPackageSplitterInstance->PopulateGeneratorPackage(PopulateContext) && bPopulateSucceeded;
-
-	if (!bPopulateSucceeded)
+	if (bPopulateCallAllowed)
 	{
-		UE_LOG(LogCook, Error, TEXT("CookPackageSplitter returned false from PopulateGeneratorPackage. Splitter=%s"),
-			*GetSplitDataObjectName().ToString());
-		return false;
+		UCookOnTheFlyServer::FScopedActivePackage ScopedActivePackage(COTFS, OwnerPackageName,
+#if UE_WITH_OBJECT_HANDLE_TRACKING
+			PackageAccessTrackingOps::NAME_CookerBuildObject
+#else
+			FName()
+#endif
+		);
+		ICookPackageSplitter::FPopulateContext PopulateContext(PopulateData);
+		PopulateData.OwnerPackage = LocalOwnerPackage;
+		PopulateData.OwnerObject = LocalSplitDataObject;
+		PopulateData.GeneratedPackages = InOutGeneratedPackagesForPopulate;
+
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+		bool bPopulateSucceeded = CookPackageSplitterInstance->PopulateGeneratorPackage(PopulateData.OwnerPackage,
+			PopulateData.OwnerObject, InOutGeneratedPackagesForPopulate, PopulateData.ObjectsToMove,
+			PopulateData.KeepReferencedPackages);
+		CookPackageSplitterInstance->WarnIfDeprecatedVirtualNotCalled(TEXT("PopulateGeneratorPackage"));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+		bPopulateSucceeded = CookPackageSplitterInstance->PopulateGeneratorPackage(PopulateContext) && bPopulateSucceeded;
+
+		if (!bPopulateSucceeded)
+		{
+			UE_LOG(LogCook, Error, TEXT("CookPackageSplitter returned false from PopulateGeneratorPackage. Splitter=%s"),
+				*GetSplitDataObjectName().ToString());
+			return false;
+		}
+		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: PopulateGeneratorPackage."),
+			*WriteToString<256>(GetOwner().GetPackageName()));
+
+		// Contract Point 1: We will not call populate again until the splitter has been destroyed
+		// Contract Point 2: We will not call populate again without garbage collecting the generator package
+		OwnerInfo.SetHasCalledPopulate(true);
+		SetKeepForAllSavedOrGC();
+	}
+	else
+	{
+		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: PopulateGeneratorPackage Skipped because !IsSaveGenerator()."),
+			*WriteToString<256>(GetOwner().GetPackageName()));
+
 	}
 	OwnerInfo.AddKeepReferencedPackages(*this, PopulateData.KeepReferencedPackages);
 	OwnerObjectsToMove.Reserve(PopulateData.ObjectsToMove.Num());
@@ -1228,13 +1249,6 @@ bool FGenerationHelper::TryCallPopulateGeneratorPackage(
 		}
 	}
 
-	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: PopulateGeneratorPackage."),
-		*WriteToString<256>(GetOwner().GetPackageName()));
-
-	// Contract Point 1: We will not call populate again until the splitter has been destroyed
-	// Contract Point 2: We will not call populate again without garbage collecting the generator package
-	OwnerInfo.SetHasCalledPopulate(true);
-	SetKeepForAllSavedOrGC();
 	return true;
 }
 
@@ -1900,11 +1914,15 @@ void FGenerationHelper::ResetSaveState(FCookGenerationInfo& Info, UPackage* Pack
 			ICookPackageSplitter* LocalSplitterInstance = GetCookPackageSplitterInstance();
 			if (Info.IsGenerator())
 			{
-				PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-				LocalSplitterInstance->PostSaveGeneratorPackage(PopulateData.OwnerPackage, PopulateData.OwnerObject);
-				LocalSplitterInstance->WarnIfDeprecatedVirtualNotCalled(TEXT("PostSaveGeneratorPackage"));
-				PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-				LocalSplitterInstance->PostSaveGeneratorPackage(PopulateContext);
+				// By contract, skip the call to PostSaveGeneratorPackage if !bCookSaveGeneratorPackage
+				if (IsSaveGenerator())
+				{
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+					LocalSplitterInstance->PostSaveGeneratorPackage(PopulateData.OwnerPackage, PopulateData.OwnerObject);
+					LocalSplitterInstance->WarnIfDeprecatedVirtualNotCalled(TEXT("PostSaveGeneratorPackage"));
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+					LocalSplitterInstance->PostSaveGeneratorPackage(PopulateContext);
+				}
 			}
 			else
 			{
