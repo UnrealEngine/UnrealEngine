@@ -188,7 +188,7 @@ namespace PV::Analytics
 					return TEXT("Skipped");
 				}
 
-				return TEXT("Unkown");
+				return TEXT("Unknown");
 			};
 			
 			InCommonAttributes.Add(FAnalyticsEventAttribute(TEXT("ExportResult"), ExportResultEnumToString(ExportResult)));
