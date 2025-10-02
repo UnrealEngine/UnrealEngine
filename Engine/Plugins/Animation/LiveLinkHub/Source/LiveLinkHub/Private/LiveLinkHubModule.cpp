@@ -70,15 +70,18 @@ void FLiveLinkHubModule::StartupModule()
 
 void FLiveLinkHubModule::ShutdownModule()
 {
-	if (FPropertyEditorModule* PropertyEditorModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+	if (UObjectInitialized())
 	{
-		PropertyEditorModule->UnregisterCustomClassLayout(FLiveLinkHubClientTextFilter::StaticStruct()->GetFName());
-		PropertyEditorModule->UnregisterCustomClassLayout(ULiveLinkHubSettings::StaticClass()->GetFName());
-		if (bUseSettingsDetailCustomization)
+		if (FPropertyEditorModule* PropertyEditorModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 		{
-			PropertyEditorModule->UnregisterCustomClassLayout(FLiveLinkHubTimecodeSettings::StaticStruct()->GetFName());
-			PropertyEditorModule->UnregisterCustomClassLayout(FLiveLinkHubCustomTimeStepSettings::StaticStruct()->GetFName());
-			PropertyEditorModule->UnregisterCustomClassLayout(ULiveLinkSettings::StaticClass()->GetFName());
+			PropertyEditorModule->UnregisterCustomPropertyTypeLayout(FLiveLinkHubClientTextFilter::StaticStruct()->GetFName());
+			PropertyEditorModule->UnregisterCustomClassLayout(ULiveLinkHubSettings::StaticClass()->GetFName());
+			if (bUseSettingsDetailCustomization)
+			{
+				PropertyEditorModule->UnregisterCustomPropertyTypeLayout(FLiveLinkHubTimecodeSettings::StaticStruct()->GetFName());
+				PropertyEditorModule->UnregisterCustomPropertyTypeLayout(FLiveLinkHubCustomTimeStepSettings::StaticStruct()->GetFName());
+				PropertyEditorModule->UnregisterCustomClassLayout(ULiveLinkSettings::StaticClass()->GetFName());
+			}
 		}
 	}
 
