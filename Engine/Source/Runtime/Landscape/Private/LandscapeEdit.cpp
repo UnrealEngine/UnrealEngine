@@ -2931,6 +2931,16 @@ bool ULandscapeInfo::SupportsLandscapeEditing() const
 	return bSupportsEditing;
 }
 
+bool ULandscapeInfo::IsLandscapeEditableWorld() const
+{
+	if (GIsEditor)
+	{
+		UWorld* World = LandscapeActor->GetWorld();
+		return World && SupportsLandscapeEditing() && !IsRunningCommandlet() && !World->IsPlayInEditor() && GEditor->PlayWorld == nullptr;
+	}
+	return false;
+}
+
 bool ULandscapeInfo::AreAllComponentsRegistered() const
 {
 	bool bAllRegistered = true;

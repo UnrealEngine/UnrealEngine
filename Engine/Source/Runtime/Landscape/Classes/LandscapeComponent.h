@@ -520,6 +520,11 @@ private:
 	UPROPERTY()
 	TMap<FGuid, FLandscapeLayerComponentData> LayersData;
 
+	/** Obsolete edit layers (Edit layers not tracked by ALandscape). During registration, moves obsolete layer data out of active LayersData into
+	* this transient storage. When obsolete layers exists, creates an additional duplicate of the final merged data on initial registration mapped to FGuid() */
+	UPROPERTY(Transient)
+	TMap<FGuid, FLandscapeLayerComponentData> ObsoleteEditLayerData;
+
 	// Final layer data
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ULandscapeWeightmapUsage>> WeightmapTexturesUsage;
@@ -821,6 +826,15 @@ public:
 	LANDSCAPE_API bool HasLayersData() const;
 	LANDSCAPE_API const FLandscapeLayerComponentData* GetLayerData(const FGuid& InLayerGuid) const;
 	LANDSCAPE_API FLandscapeLayerComponentData* GetLayerData(const FGuid& InLayerGuid);
+
+	void CopyComponentDataToEditLayer(const FGuid& InSourceEditLayerGuid, const FGuid& InDestEditLayerGuid, bool bInUseObsoleteLayerData, TSet<UTexture2D*>& OutProcessedHeightmaps, TSet<UTexture2D*>& OutProcessedWeightmaps);
+
+	// Obsolete edit layer helpers
+	const TMap<FGuid, FLandscapeLayerComponentData>& GetObsoleteEditLayersData() const;
+	const FLandscapeLayerComponentData* GetObsoleteEditLayerData(const FGuid& InLayerGuid) const; 
+	void RemoveObsoleteEditLayerData(const FGuid& InLayerGuid);
+	void InitializeObsoleteEditLayerData(const TSet<FGuid>& InParentEditLayerGuids);
+
 	LANDSCAPE_API void AddLayerData(const FGuid& InLayerGuid, const FLandscapeLayerComponentData& InData);
 	LANDSCAPE_API void AddDefaultLayerData(const FGuid& InLayerGuid, const TArray<ULandscapeComponent*>& InComponentsUsingHeightmap, TMap<UTexture2D*, UTexture2D*>& InOutCreatedHeightmapTextures);
 	LANDSCAPE_API void RemoveLayerData(const FGuid& InLayerGuid);

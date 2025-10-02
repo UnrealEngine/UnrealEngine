@@ -413,7 +413,17 @@ public:
 	LANDSCAPE_API void CreateDefaultLayer();
 
 	LANDSCAPE_API void CopyOldDataToDefaultLayer();
-	LANDSCAPE_API void CopyOldDataToDefaultLayer(ALandscapeProxy* Proxy);
+	LANDSCAPE_API void CopyOldDataToDefaultLayer(ALandscapeProxy* InProxy);
+
+	/**
+	 * Copies edit layer data from each of the InProxy's landscape components to the given edit layer. Overwrites existing data in the destination edit layer
+	 * @param InProxy is the Proxy to copy Landscape Component data from
+	 * @param InSourceEditLayerGuid is the source edit layer Guid. When valid, copies data from the given edit layer. If invalid, copies each components final merged data
+	 * @param InDestEditLayerGuid is the destination edit layer Guid. When valid, must represent a ULandscapeEditLayerPersistent on the ALandscape. If invalid, the default edit layer is used
+	 * @param bInUseObsoleteLayerData When true, uses obsolete or duplicated final layer data stored during initial registration. Landscape components only duplicate final data when they have >= 1 obsolete layer on load
+	 */
+	LANDSCAPE_API void CopyDataToEditLayer(ALandscapeProxy* InProxy, const FGuid& InSourceEditLayerGuid = FGuid(), const FGuid& InDestEditLayerGuid = FGuid(), bool bInUseObsoleteLayerData = false);
+
 	LANDSCAPE_API void AddLayersToProxy(ALandscapeProxy* InProxy);
 	LANDSCAPE_API FIntPoint ComputeComponentCounts() const;
 	LANDSCAPE_API bool IsLayerNameUnique(const FName& InName) const;
@@ -566,9 +576,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	LANDSCAPE_API void SetDisableRuntimeGrassMapGeneration(bool bInDisableRuntimeGrassMapGeneration);
 
 	LANDSCAPE_API FName GenerateUniqueLayerName(FName InName = NAME_None) const;
-
-	bool GetIsPendingEditLayerConversion() const;
-	void SetIsPendingEditLayerConversion(bool bInPendingEditLayerConversion);
 
 private:
 	FLandscapeLayer* GetLayerInternal(int32 InLayerIndex);
@@ -779,9 +786,6 @@ private:
 	// Counter to detect re-entrance
 	uint32 LayerUpdateCount = 0;
 #endif
-
-	/** If true, edit layers were not supported on load. All proxies must copy data to the default edit layer during registration */
-	bool bIsPendingEditLayerConversion = false;
 };
 
 #if WITH_EDITOR

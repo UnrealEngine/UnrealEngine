@@ -8,6 +8,7 @@
 enum EShaderPlatform : uint16;
 class ULandscapeComponent;
 class ULandscapeInfo;
+struct FLandscapeLayerComponentData;
 
 namespace UE::Landscape::Private
 {
@@ -22,6 +23,8 @@ namespace UE::Landscape::Private
 
 	/** Check if Landscape.MobileWeightTextureArray CVar set and we should attempt to use texture arrays for weight maps on mobile platforms  */
 	bool IsMobileWeightmapTextureArrayEnabled();
+
+	void CreateLandscapeComponentLayerDataDuplicate(const FLandscapeLayerComponentData& InSourceComponentData, FLandscapeLayerComponentData& OutDestComponentData);
 #endif //!WITH_EDITOR
 
 	/** 
@@ -187,6 +190,8 @@ namespace UE::Landscape::Private
 					}
 				}
 			}
+
+			return false;
 		}
 
 		TBitArray<> GetValidValueBitIndicesInBounds(const FIntRect& InBounds, bool bInInclusiveBounds)

@@ -77,6 +77,26 @@ bool UseWeightmapTextureArray(EShaderPlatform InPlatform)
 {
 	return IsMobilePlatform(InPlatform) && (LandscapeMobileWeightTextureArray != 0);	
 }
+
+void CreateLandscapeComponentLayerDataDuplicate(const FLandscapeLayerComponentData& InSourceComponentData, FLandscapeLayerComponentData& OutDestComponentData)
+{
+	// Duplicate Heightmap Texture
+	OutDestComponentData.HeightmapData.Texture = DuplicateObject(InSourceComponentData.HeightmapData.Texture, InSourceComponentData.HeightmapData.Texture->GetOuter());
+	OutDestComponentData.HeightmapData.Texture->PostEditChange();
+
+	// Duplicate Weightmap Textures - avoid duplicating WeightmapTextureUsage since it can be regenerated based on the textures + allocations
+	OutDestComponentData.WeightmapData.Textures.Reset(InSourceComponentData.WeightmapData.Textures.Num());
+	for (TObjectPtr<UTexture2D> Texture : InSourceComponentData.WeightmapData.Textures)
+	{
+		TObjectPtr<UTexture2D> WeightmapTextureCopy = DuplicateObject(Texture, Texture->GetOuter());
+		WeightmapTextureCopy->PostEditChange();
+		OutDestComponentData.WeightmapData.Textures.Add(WeightmapTextureCopy);
+	}
+
+	// Copy Layer Allocations
+	OutDestComponentData.WeightmapData.LayerAllocations = InSourceComponentData.WeightmapData.LayerAllocations;
+}
+
 #endif //!WITH_EDITOR
 
 FIntPoint FLandscapeComponent2DIndexerKeyFuncs::GetKey(ULandscapeComponent* InComponent)

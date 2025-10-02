@@ -85,14 +85,6 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FOnLandscapeProxyFixupSharedDataDelegate, A
 
 // ----------------------------------------------------------------------------------
 
-enum class ELandscapeEditLayerContentState : uint8
-{
-	Undefined = 0,
-	PostLoad_HadEditLayers,
-	PostLoad_NoEditLayers,
-	AutoConvertedToEditLayers
-};
-
 USTRUCT()
 struct FLandscapeTargetLayerSettings
 {
@@ -877,6 +869,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** CurrentVersion is bumped whenever a landscape component has an undo/redo operation applied. This lets us detect when the weightmap fixup needs to be run. */
 	uint32 CurrentVersion = 1;
 	uint32 WeightmapFixupVersion = 0;
+	/** Tracks the number of times this Proxy has been registered since load */
+	uint32 RegistrationCount = 0;
 
 	/** True when this Proxy is registered with the LandscapeInfo */
 	bool bIsRegisteredWithLandscapeInfo : 1 = false;
@@ -960,9 +954,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UE_DEPRECATED(5.7, "Non-edit layer landscapes are deprecated, all landscapes use the edit layer system now.")
 	TOptional<bool> HadLayersContentAtPostLoadTime;
-
-	/** Tracks the has edit layer state of a proxy through load and registration */
-	ELandscapeEditLayerContentState HadLayersContentAtPostLoadState = ELandscapeEditLayerContentState::Undefined;
 
 	UE_DEPRECATED(5.6, "This has been replaced by the per-platform CVar landscape.HeightmapCompressionMode")
 	UPROPERTY()
@@ -1366,6 +1357,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Converts shared properties overridden before explicit override, asking the user how to proceed.
 	LANDSCAPE_API void UpgradeSharedProperties(ALandscape* InParentLandscape);
 
+	// Displays the obsolete edit layers within the LandscapeComponents in a actionable MapCheck log
+	// Asks users to copy obsolete layer data or delete for good.
+ 	void DisplayObsoleteEditLayerMapCheck(ALandscape* InParentLandscape);
+
 	// Assign only mismatching data and mark proxy package dirty
 	LANDSCAPE_API void FixupSharedData(ALandscape* Landscape, bool bMapCheck = false);
 
@@ -1633,10 +1628,17 @@ protected:
 	*/
 	LANDSCAPE_API void DeleteLayer(const FGuid& InLayerGuid);
 
-	/** Remove Layers not found in InExistingLayers
+	/** Removes Obsolete Edit layer data from all landscape components
+	* @param bShowMapCheckWarning When true, opens MapCheck to display a log for each edit layer removed
 	* @return True if some layers were removed.
 	*/
+	LANDSCAPE_API bool RemoveObsoleteEditLayers(bool bShowMapCheckWarning);
+
+	UE_DEPRECATED(5.7, "Use RemoveObsoleteEditLayers based on ALandscape or use DeleteLayer to directly remove layers")
 	LANDSCAPE_API bool RemoveObsoleteLayers(const TSet<FGuid>& InExistingLayers);
+
+	// Returns a map of this Proxy's LandscapeComponents obsolete edit layers Guids to Debug Names
+	TMap<FGuid, FName> GetObsoleteEditLayersInComponents();
 
 	/** Initialize Layer with empty content if it hasn't been initialized yet. */
 	LANDSCAPE_API void InitializeLayerWithEmptyContent(const FGuid& InLayerGuid);
@@ -1700,6 +1702,11 @@ private:
 public:
 	static const TArray<ALandscapeProxy*>& GetLandscapeProxies() { return LandscapeProxies; }
 
+	inline bool HasEditLayersDataOnLoad() const
+	{
+		return bHasEditLayersOnLoad;
+	}
+
 private:
 	/** Maintain list of Proxies for faster iteration */
 	static TArray<ALandscapeProxy*> LandscapeProxies;
@@ -1709,6 +1716,9 @@ private:
 	/** Offset in quads from global components grid origin (in quads) **/
 	UPROPERTY()
 	FIntPoint SectionBase = FIntPoint::ZeroValue;
+
+	/** True if this proxy's first component has edit layer data on load. When false, proxy has no components or is part of a legacy non-edit layer landscape and needs to be auto-converted */
+	bool bHasEditLayersOnLoad = false;
 
 #if WITH_EDITOR
 	static constexpr TCHAR const* LandscapeInheritedTag = TEXT("LandscapeInherited");

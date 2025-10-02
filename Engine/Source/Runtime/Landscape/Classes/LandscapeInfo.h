@@ -195,6 +195,8 @@ public:
 	// @todo document 
 	// all below.
 	LANDSCAPE_API bool SupportsLandscapeEditing() const;
+	// False if landscape editing not supported, in PIE world, or in a Commandlet
+	LANDSCAPE_API bool IsLandscapeEditableWorld() const;
 
 	LANDSCAPE_API bool AreAllComponentsRegistered() const;
 	LANDSCAPE_API void GetComponentsInRegion(int32 X1, int32 Y1, int32 X2, int32 Y2, TSet<ULandscapeComponent*>& OutComponents, bool bOverlap = true) const;
