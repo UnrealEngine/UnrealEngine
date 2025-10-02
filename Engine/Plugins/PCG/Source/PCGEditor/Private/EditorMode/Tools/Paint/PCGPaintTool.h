@@ -25,6 +25,7 @@ public:
 	// ~Begin UPCGInteractiveToolSettings interface
 	virtual FName GetToolTag() const override;
 	virtual const UScriptStruct* GetWorkingDataType() const override;
+	virtual void RegisterPropertyWatchers() override;
 	// ~End UPCGInteractiveToolSettings interface
 
 	/** The brush shape to use. */
@@ -39,8 +40,18 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Paint")
 	float RotateYawStepSize = 10.f;
 
+	/** The minimum amount of distance to pass before drawing another point while dragging the mouse. */
+	UPROPERTY(EditAnywhere, Category = "Paint", meta = (ClampMin = 0, UIMax = 1000))
+	double MinPointSpacing = 50.0;
+
 	UPROPERTY(EditAnywhere, Category= "Raycast")
 	FPCGRaycastFilterRuleCollection RaycastRuleCollection;
+
+	/** Helper property so we can avoid sqrt. */
+	double CachedMinPointSpacingSquared = 0;
+
+	/** Tracks the last point that was added. Used for min-spacing during drag. */
+	TOptional<FTransform> LastPointTransform;
 };
 
 UCLASS(Transient)
@@ -88,9 +99,6 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMouseWheelInputBehavior> MouseWheelInputBehavior;
-	
-	UPROPERTY(Transient)
-	bool bPaintOnTick = false;
 
 	UPROPERTY(Transient)
 	bool bShiftPressedLastTick = false;
