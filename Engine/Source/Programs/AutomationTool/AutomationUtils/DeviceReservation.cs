@@ -357,10 +357,10 @@ namespace AutomationTool.DeviceReservation
 
 			public override string ToString()
 			{
-				return $"Required: {(RequiredTags == null ? string.Empty : string.Join(", ", RequiredTags))}\n" +
-				       $"Preferred: {(PreferredTags == null ? string.Empty : string.Join(", ", PreferredTags))}\n" +
-				       $"Undesired: {(UndesiredTags == null ? string.Empty : string.Join(", ", UndesiredTags))}\n" +
-				       $"Blocked: {(BlockedTags == null ? string.Empty : string.Join(", ", BlockedTags))}";
+				return $"\n\tRequired: {(RequiredTags == null || !RequiredTags.Any() ? string.Empty : string.Join(", ", RequiredTags))}" +
+				       $"\n\tPreferred: {(PreferredTags == null || !PreferredTags.Any() ? string.Empty : string.Join(", ", PreferredTags))}" +
+				       $"\n\tUndesired: {(UndesiredTags == null || !UndesiredTags.Any() ? string.Empty : string.Join(", ", UndesiredTags))}" +
+				       $"\n\tBlocked: {(BlockedTags == null || !BlockedTags.Any() ? string.Empty : string.Join(", ", BlockedTags))}";
 			}
 
 			public override bool Equals(object OtherObj)
