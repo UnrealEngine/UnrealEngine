@@ -694,5 +694,8 @@ FORTNITE_MAIN_VERSION(FastGeoTransformerSettingAssets, 226)
 // UAF can now generate procedural systems for assets
 FORTNITE_MAIN_VERSION(UAFProceduralSystems, 227)
 
+// Add solver and fabric property support to the schema based Cloth USD importer
+FORTNITE_MAIN_VERSION(AddSimulationPropertySupportToClothUSDImportNodeV2, 228)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION
