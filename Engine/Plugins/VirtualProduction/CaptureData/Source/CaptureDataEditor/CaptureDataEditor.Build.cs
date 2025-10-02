@@ -25,7 +25,8 @@ public class CaptureDataEditor : ModuleRules
 			"SlateCore",
 			"Slate",
 			"InputCore",
-			"Engine"
+			"Engine",
+			"EditorScriptingUtilities"
 		});
 	}
 }
