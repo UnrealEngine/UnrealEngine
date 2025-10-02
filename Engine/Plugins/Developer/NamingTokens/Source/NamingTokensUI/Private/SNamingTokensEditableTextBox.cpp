@@ -2,7 +2,6 @@
 
 #include "SNamingTokensEditableTextBox.h"
 
-#include "NamingTokensEngineSubsystem.h"
 #include "NamingTokensStringSyntaxHighlighterMarshaller.h"
 #include "SNamingTokensDataTreeView.h"
 #include "Utils/NamingTokenUtils.h"
@@ -67,8 +66,8 @@ void SNamingTokensEditableTextBox::Construct(const FArguments& InArgs)
 	bEnableSuggestionDropdown = InArgs._EnableSuggestionDropdown;
 	bFullyQualifyGlobalTokenSuggestions = InArgs._FullyQualifyGlobalTokenSuggestions;
 	
-	SetFilterArgs(InArgs._NamingTokenFilterArgs);
-	SetContexts(InArgs._Contexts ? *InArgs._Contexts : TArray<UObject*>());
+	SetFilterArgs(InArgs._FilterArgs);
+	SetContexts(InArgs._Contexts);
 	
 	ErrorReporting = SNew(SPopupErrorText);
 	ErrorReporting->SetError(FText::GetEmpty());
@@ -248,21 +247,27 @@ void SNamingTokensEditableTextBox::SetEnableSuggestionDropdown(bool bInEnableSug
 	bEnableSuggestionDropdown = bInEnableSuggestionDropdown;
 }
 
-void SNamingTokensEditableTextBox::SetFilterArgs(const FNamingTokenFilterArgs* InFilterArgs)
+void SNamingTokensEditableTextBox::SetFilterArgs(const FNamingTokenFilterArgs& InFilterArgs)
 {
-	if (InFilterArgs)
-	{
-		NamingTokenFilterArgs = MakeShared<FNamingTokenFilterArgs>(*InFilterArgs);
-	}
-	else
-	{
-		NamingTokenFilterArgs.Reset();
-	}
+	NamingTokenFilterArgs = InFilterArgs;
 }
 
 void SNamingTokensEditableTextBox::SetContexts(const TArray<UObject*>& InContexts)
 {
 	NamingTokenContexts = InContexts;
+}
+
+void SNamingTokensEditableTextBox::EvaluateNamingTokens()
+{
+	check(bHandlingEvaluation);
+
+	OnPreEvaluateTokens.ExecuteIfBound();
+	
+	UNamingTokensEngineSubsystem* TokenSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
+	const FNamingTokenResultData EvaluationData = TokenSubsystem->EvaluateTokenText(TokenizedText.Get(),
+		NamingTokenFilterArgs, NamingTokenContexts);
+
+	ResolvedText.Set(EvaluationData.EvaluatedText);
 }
 
 FText SNamingTokensEditableTextBox::GetText() const
@@ -534,19 +539,6 @@ void SNamingTokensEditableTextBox::UpdateFilters() const
 			FilterWidget->FilterTreeItems(TokenLocation->EnteredWord);
 		}
 	}
-}
-
-void SNamingTokensEditableTextBox::EvaluateNamingTokens()
-{
-	check(bHandlingEvaluation);
-
-	OnPreEvaluateTokens.ExecuteIfBound();
-	
-	UNamingTokensEngineSubsystem* TokenSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
-	const FNamingTokenResultData EvaluationData = TokenSubsystem->EvaluateTokenText(TokenizedText.Get(),
-		NamingTokenFilterArgs.IsValid() ? *NamingTokenFilterArgs : FNamingTokenFilterArgs(), NamingTokenContexts);
-
-	ResolvedText.Set(EvaluationData.EvaluatedText);
 }
 
 void SNamingTokensEditableTextBox::OpenOrCloseSuggestionDropdown() const

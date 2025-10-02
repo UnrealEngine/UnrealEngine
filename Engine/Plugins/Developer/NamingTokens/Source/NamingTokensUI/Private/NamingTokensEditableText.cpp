@@ -129,8 +129,8 @@ TSharedRef<SWidget> UNamingTokensEditableText::RebuildWidget()
 		.AllowMultiLine(bIsMultiline)
 		.Style(&*EditableTextBoxStyle)
 		.ArgumentStyle(&ArgumentStyle)
-		.NamingTokenFilterArgs(&FilterArgs)
-		.Contexts(&Contexts)
+		.FilterArgs(FilterArgs)
+		.Contexts(Contexts)
 		.EnableSuggestionDropdown(bEnableSuggestionDropdown)
 		.DisplayTokenIcon_UObject(this, &UNamingTokensEditableText::GetDisplayTokenIcon)
 		.DisplayErrorMessage_UObject(this, &UNamingTokensEditableText::GetDisplayErrorMessage)
@@ -203,7 +203,7 @@ void UNamingTokensEditableText::OnPreEvaluateNamingTokensCallback()
 	
 	if (MyNamingTokensEditableText.IsValid())
 	{
-		MyNamingTokensEditableText->SetFilterArgs(&FilterArgs);
+		MyNamingTokensEditableText->SetFilterArgs(FilterArgs);
 		MyNamingTokensEditableText->SetContexts(Contexts);
 	}
 }
