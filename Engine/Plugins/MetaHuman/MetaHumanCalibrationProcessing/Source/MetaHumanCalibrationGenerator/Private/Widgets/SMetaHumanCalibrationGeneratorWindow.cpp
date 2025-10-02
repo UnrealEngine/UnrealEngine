@@ -235,6 +235,7 @@ void SMetaHumanCalibrationGeneratorWindow::ResetState()
 {
 	Engine->ConfigureCameras(CaptureData.Get());
 
+	State->Options->AssetName = GetDefaultAssetName();
 	State->Options->PackagePath.Path = GetDefaultPackagePath();
 
 	OptionsTab->Refresh();
@@ -247,10 +248,16 @@ void SMetaHumanCalibrationGeneratorWindow::OnClose()
 	FMetaHumanCalibrationWindowCommands::Unregister();
 }
 
-FString SMetaHumanCalibrationGeneratorWindow::GetDefaultPackagePath()
+FString SMetaHumanCalibrationGeneratorWindow::GetDefaultPackagePath() const
 {
 	const FString PackagePath = FPaths::GetPath(CaptureData->GetOuter()->GetName());
 	return PackagePath;
+}
+
+FString SMetaHumanCalibrationGeneratorWindow::GetDefaultAssetName() const
+{
+	const FString AssetName = TEXT("CC_") + CaptureData->GetName();
+	return AssetName;
 }
 
 void SMetaHumanCalibrationGeneratorWindow::OnFrameSelectionChanged(int32 InFrame)
@@ -490,15 +497,6 @@ void SMetaHumanCalibrationGeneratorWindow::ShowCalibrationRMS()
 				  FTextBuilder TextBuilder;
 				  TextBuilder.AppendLineFormat(
 					  LOCTEXT("SuccessfullCalibration", "Calibration has completed with the RMS (Root Mean Squared) reprojection error of {0}."), Engine->GetLastRMSError());
-
-				  TextBuilder.AppendLine();
-				  TextBuilder.AppendLine(LOCTEXT("SuccessfullCalibration_Guidance", "RMS reprojection error guidance:"));
-				  TextBuilder.Indent();
-				  TextBuilder.AppendLine(FText::FromString(TEXT("0.0 px < RMS < 0.3 px : Excellent")));
-				  TextBuilder.AppendLine(FText::FromString(TEXT("0.3 px < RMS < 0.7 px : Good")));
-				  TextBuilder.AppendLine(FText::FromString(TEXT("0.7 px < RMS < 1.0 px : Acceptable")));
-				  TextBuilder.AppendLine(FText::FromString(TEXT("1.0 px < RMS < 1.5 px : Borderline")));
-				  TextBuilder.AppendLine(FText::FromString(TEXT("1.5 px < RMS          : Bad")));
 
 				  FMessageDialog::Open(EAppMsgCategory::Success, EAppMsgType::Ok, TextBuilder.ToText());
 			  });
