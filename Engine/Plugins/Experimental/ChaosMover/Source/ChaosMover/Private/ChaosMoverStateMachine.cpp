@@ -793,16 +793,16 @@ namespace UE::ChaosMover
 						}
 
 						// Track last mode change in the blackboard
-						URollbackBlackboard_InternalWrapper* RollbackBlackboard = Simulation->GetRollbackBlackboard_Mutable();
+						if (URollbackBlackboard_InternalWrapper* RollbackBlackboard = Simulation->GetRollbackBlackboard_Mutable())
+						{
+							FMovementModeChangeRecord ModeChangeRecord;
+							ModeChangeRecord.ModeName = CurrentModeName;
+							ModeChangeRecord.PrevModeName = PreviousModeName;
+							ModeChangeRecord.Frame = InternalServerFrame;
+							ModeChangeRecord.SimTimeMs = InternalSimTimeMs;
 
-						FMovementModeChangeRecord ModeChangeRecord;
-						ModeChangeRecord.ModeName = CurrentModeName;
-						ModeChangeRecord.PrevModeName = PreviousModeName;
-						ModeChangeRecord.Frame = InternalServerFrame;
-						ModeChangeRecord.SimTimeMs = InternalSimTimeMs;
-
-						RollbackBlackboard->TrySet(CommonBlackboard::LastModeChangeRecord, ModeChangeRecord);
-
+							RollbackBlackboard->TrySet(CommonBlackboard::LastModeChangeRecord, ModeChangeRecord);
+						}
 
 						Modes[CurrentModeName]->Activate();
 

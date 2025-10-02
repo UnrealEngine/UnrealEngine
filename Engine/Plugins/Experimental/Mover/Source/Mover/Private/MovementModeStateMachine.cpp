@@ -737,15 +737,16 @@ void UMovementModeStateMachine::AdvanceToNextMode()
 		// signal movement mode change event
 		const UMoverComponent* MoverComp = CastChecked<UMoverComponent>(GetOuter());
 
-		URollbackBlackboard_InternalWrapper* RollbackBlackboard = MoverComp->GetRollbackBlackboard_Internal();
+		if (URollbackBlackboard_InternalWrapper* RollbackBlackboard = MoverComp->GetRollbackBlackboard_Internal())
+		{
+			FMovementModeChangeRecord ModeChangeRecord;
+			ModeChangeRecord.ModeName = CurrentModeName;
+			ModeChangeRecord.PrevModeName = PreviousModeName;
+			ModeChangeRecord.Frame = CurrentBaseTimeStep.ServerFrame;
+			ModeChangeRecord.SimTimeMs = CurrentBaseTimeStep.BaseSimTimeMs;
 
-		FMovementModeChangeRecord ModeChangeRecord;
-		ModeChangeRecord.ModeName = CurrentModeName;
-		ModeChangeRecord.PrevModeName = PreviousModeName;
-		ModeChangeRecord.Frame = CurrentBaseTimeStep.ServerFrame;
-		ModeChangeRecord.SimTimeMs = CurrentBaseTimeStep.BaseSimTimeMs;
-
-		RollbackBlackboard->TrySet(CommonBlackboard::LastModeChangeRecord, ModeChangeRecord);
+			RollbackBlackboard->TrySet(CommonBlackboard::LastModeChangeRecord, ModeChangeRecord);
+		}
 
 		Modes[CurrentModeName]->Activate();
 
