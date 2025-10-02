@@ -155,13 +155,16 @@ namespace UE::Interchange::Private
 
 			FMaterialMapConverter MaterialMapConverter(Parser, NodeContainer, *MaterialInstanceNode);
 			
-			auto SetColorFromMap = [&MaterialInstanceNode](FName InputName, const ufbx_material_map& Map, float Factor)
+			auto SetColorFromMap = [&MaterialInstanceNode](FName InputName, const ufbx_material_map& Map, float Factor, TFunctionRef<bool(const FLinearColor&)> Filter = [](const FLinearColor&){return true;})
 			{
 				if (Map.value_components >=3)
 				{
 					const FString InputAttributeKey = InputName.ToString();
 					FLinearColor PropertyValue(Convert::ConvertVec4(Map.value_vec4) * Factor);
-					MaterialInstanceNode->AddVectorParameterValue(InputAttributeKey, PropertyValue);
+					if (Filter(PropertyValue))
+					{
+						MaterialInstanceNode->AddVectorParameterValue(InputAttributeKey, PropertyValue);
+					}
 				}
 			};
 
@@ -240,7 +243,7 @@ namespace UE::Interchange::Private
 
 				bHasInput = true;
 			}
-
+			
 			// Emissive
 			if (Material->fbx.emission_color.has_value)
 			{
@@ -250,7 +253,7 @@ namespace UE::Interchange::Private
 
 				if (!SetTextureFromMap(InputName, Map, Factor))
 				{
-					SetColorFromMap(InputName, Map, Factor);
+					SetColorFromMap(InputName, Map, Factor, [](const FLinearColor& Color) { return !Color.IsAlmostBlack(); });
 				}
 
 				bHasInput = true;

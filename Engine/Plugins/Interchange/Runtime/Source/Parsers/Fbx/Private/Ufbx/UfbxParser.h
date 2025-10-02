@@ -26,7 +26,8 @@ namespace UE::Interchange::Private
 			Morph,
 			AnimationSkinned,
 			AnimationMorph,
-			AnimationRigid
+			AnimationRigid,
+			AnimationProperty
 		};
 
 		FPayloadContext() = delete;
@@ -71,6 +72,13 @@ namespace UE::Interchange::Private
 		const ufbx_anim_prop* TranslationProp = nullptr;
 		const ufbx_anim_prop* RotationProp = nullptr;
 		const ufbx_anim_prop* ScalingProp = nullptr;
+	};
+
+	struct FPropertyAnimationPayloadContext
+	{
+		const ufbx_prop* Prop;
+		const ufbx_anim_value* AnimValue;
+		bool bIsStepAnimation;
 	};
 
 	class FUfbxParser: public IFbxParser, public FNoncopyable
@@ -170,7 +178,7 @@ namespace UE::Interchange::Private
 			return {Material ? FName(*GetElementNameDeduplicated(Material->element)) : NAME_None};
 		}
 
-		static void ConvertProperty(const ufbx_prop& Prop, UInterchangeBaseNode* SceneNode);
+		static void ConvertProperty(const ufbx_prop& Prop, UInterchangeBaseNode* SceneNode, const TOptional<FString>& PayloadKey = TOptional<FString>());
 
 		ufbx_scene* Scene = nullptr;
 
@@ -179,7 +187,13 @@ namespace UE::Interchange::Private
 			void Reset()
 			{
 				PayloadContexts.Reset();
+
 				MorphPayloads.Reset();
+
+				SkeletalAnimations.Reset();
+				MorphAnimations.Reset();
+				RigidAnimations.Reset();
+				PropertyAnimations.Reset();
 			}
 
 			void Add(const FString& PayloadKey, const FPayloadContext& Payload)
@@ -209,6 +223,12 @@ namespace UE::Interchange::Private
 			{
 				int32 PayloadId = RigidAnimations.Add(Payload);
 				PayloadContexts.Add(PayloadKey, FPayloadContext(FPayloadContext::AnimationRigid, PayloadId));
+			}
+
+			void Add(const FString& PayloadKey, const FPropertyAnimationPayloadContext& Payload)
+			{
+				int32 PayloadId = PropertyAnimations.Add(Payload);
+				PayloadContexts.Add(PayloadKey, FPayloadContext(FPayloadContext::AnimationProperty, PayloadId));
 			}
 
 			bool Contains(const FString& PayloadKey)
@@ -246,18 +266,19 @@ namespace UE::Interchange::Private
 				return RigidAnimations[Payload.Index];
 			}
 
+			const FPropertyAnimationPayloadContext& GetPropertyAnimation(const FPayloadContext& Payload)
+			{
+				return PropertyAnimations[Payload.Index];
+			}
+
 			TMap<FString, FPayloadContext> PayloadContexts;
 
-			// Payloads that a simple ufbx elements
 			TArray<FMorph> MorphPayloads;
-			TArray<FSkeletalAnimationPayloadContext> SkeletalAnimations;
 
+			TArray<FSkeletalAnimationPayloadContext> SkeletalAnimations;
 			TArray<FMorphAnimationPayloadContext> MorphAnimations;
 			TArray<FRigidAnimationPayloadContext> RigidAnimations;
-			
-			
-			
-
+			TArray<FPropertyAnimationPayloadContext> PropertyAnimations;
 		};
 
 		TMap<uint32_t, UInterchangeSceneNode*> ElementIdToSceneNode;

@@ -1,10 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UfbxScene.h"
+
+#include "InterchangeFbxSettings.h"
 #include "UfbxConvert.h"
 #include "UfbxParser.h"
 
 #include "InterchangeMeshNode.h"
+#include "UfbxAnimation.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeUserDefinedAttribute.h"
 
@@ -79,6 +82,33 @@ namespace UE::Interchange::Private
 			return Bone;
 		}
 
+		bool IsPropTypeSupported(const ufbx_prop_type& PropType)
+		{
+			// Also see FUfbxParser::ConvertProperty
+			switch (PropType)
+			{
+			case UFBX_PROP_BOOLEAN:
+			case UFBX_PROP_INTEGER:
+			case UFBX_PROP_NUMBER:
+			case UFBX_PROP_VECTOR:
+			case UFBX_PROP_COLOR:
+			case UFBX_PROP_COLOR_WITH_ALPHA:
+			case UFBX_PROP_STRING:
+			case UFBX_PROP_DATE_TIME:
+				return true;
+			// #ufbx_todo: support other useful custom attributes among these types
+			case UFBX_PROP_TRANSLATION:
+			case UFBX_PROP_ROTATION:
+			case UFBX_PROP_SCALING:
+			case UFBX_PROP_DISTANCE:
+			case UFBX_PROP_COMPOUND:
+			case UFBX_PROP_BLOB:
+			case UFBX_PROP_REFERENCE:
+			case UFBX_PROP_TYPE_FORCE_32BIT:
+			default: ;
+			}
+			return false;
+		}
 	}
 
 	void FUfbxScene::ProcessNode(UInterchangeBaseNodeContainer& NodeContainer, const ufbx_node& InNode)
@@ -151,7 +181,48 @@ namespace UE::Interchange::Private
 
 		for (const ufbx_prop& Prop : InNode.props.props)
 		{
-			Parser.ConvertProperty(Prop, SceneNode);
+			if (SceneUtils::IsPropTypeSupported(Prop.type) &&
+				Prop.flags & UFBX_PROP_FLAG_USER_DEFINED)
+			{
+				TOptional<FString> PayloadKey;
+				if (Prop.flags & UFBX_PROP_FLAG_ANIMATED)
+				{
+					for (const ufbx_connection& Connection : InNode.element.connections_dst)
+					{
+						// Property and its connection have same name string pointer in ufbx
+						if (Connection.dst_prop.data == Prop.name.data)
+						{
+							if (ufbx_anim_value* AnimValue = ufbx_as_anim_value(Connection.src))
+							{
+								FString CurveName;
+								TOptional<bool> bIsStepCurve;
+								if (FUfbxAnimation::AddNodeAttributeCurvesAnimation(Parser, SceneNode->GetUniqueID(), Prop, *AnimValue, PayloadKey, bIsStepCurve, CurveName))
+								{
+									EInterchangeAnimationPayLoadType PayloadType = bIsStepCurve.GetValue() ? EInterchangeAnimationPayLoadType::STEPCURVE : EInterchangeAnimationPayLoadType::CURVE;
+
+									const UInterchangeFbxSettings* InterchangeFbxSettings = GetDefault<UInterchangeFbxSettings>();
+									if (EInterchangePropertyTracks PropertyTrack = InterchangeFbxSettings->GetPropertyTrack(CurveName); PropertyTrack != EInterchangePropertyTracks::None)
+									{
+										UInterchangeAnimationTrackNode* AnimTrackNode = NewObject< UInterchangeAnimationTrackNode >(&NodeContainer);
+										const FString AnimTrackNodeName = SceneNode->GetDisplayLabel() + CurveName;
+										const FString AnimTrackNodeUid = TEXT("\\AnimationTrack\\") + AnimTrackNodeName;
+
+										NodeContainer.SetupNode(AnimTrackNode, AnimTrackNodeUid, AnimTrackNodeName, EInterchangeNodeContainerType::TranslatedAsset);
+
+										AnimTrackNode->SetCustomActorDependencyUid(SceneNode->GetUniqueID());
+										AnimTrackNode->SetCustomAnimationPayloadKey(PayloadKey.GetValue(), PayloadType);
+										AnimTrackNode->SetCustomPropertyTrack(PropertyTrack);
+									}
+
+									SceneNode->SetAnimationCurveTypeForCurveName(CurveName, PayloadType);
+								}
+							}
+							break;
+						}
+					}
+				}
+				Parser.ConvertProperty(Prop, SceneNode, PayloadKey);
+			}
 		}
 
 	}

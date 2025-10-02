@@ -302,6 +302,21 @@ namespace UE::Interchange::Private
 			return TrackNodeUid;
 		}
 
+		template<typename T>
+		void ConvertStepCurveKeyframes(const ufbx_anim_curve& Curve, TArray<float>& OutTimes, TOptional<TArray<T>>& OutValues)
+		{
+			const int32 Count = Curve.keyframes.count;
+			OutTimes.Reserve(Count);
+			TArray<T>& Values = OutValues.Emplace();
+			Values.Reserve(Count);
+
+			for (const ufbx_keyframe& Keyframe : Curve.keyframes)
+			{
+				OutTimes.Add(static_cast<float>(Keyframe.time));
+				Values.Add(static_cast<T>(Keyframe.value));
+			}
+		}
+
 	}
 
 	void FUfbxAnimation::FetchSkinnedAnimation(const UE::Interchange::FAnimationPayloadQuery& PayloadQuery, const FSkeletalAnimationPayloadContext& SkeletalAnimationPayload, FAnimationPayloadData& PayloadData)
@@ -381,6 +396,53 @@ namespace UE::Interchange::Private
 		AddCurve(Animation.ScalingProp, 2);
 		AddCurve(Animation.ScalingProp, 1);
 
+		return true;
+	}
+
+	bool FUfbxAnimation::FetchPropertyAnimationCurves(const FUfbxParser& Parser, const FPropertyAnimationPayloadContext& Animation, TArray<FInterchangeCurve>& OutCurves)
+	{
+		for (const ufbx_anim_curve* Curve : Animation.AnimValue->curves)
+		{
+			if (Curve)
+			{
+				AnimUtils::ConvertCurve(*Curve, 1.f, OutCurves.AddDefaulted_GetRef().Keys);
+			}
+		}
+		return true;
+	}
+
+	bool FUfbxAnimation::FetchPropertyAnimationStepCurves(const FUfbxParser& Parser, const FPropertyAnimationPayloadContext& Animation, TArray<FInterchangeStepCurve>& OutCurves)
+	{
+		for (const ufbx_anim_curve* Curve : Animation.AnimValue->curves)
+		{
+			if (Curve)
+			{
+				
+
+				switch (Animation.Prop->type)
+				{
+				case UFBX_PROP_BOOLEAN:
+					{
+						FInterchangeStepCurve& DestinationCurve = OutCurves.AddDefaulted_GetRef();
+						AnimUtils::ConvertStepCurveKeyframes(*Curve, DestinationCurve.KeyTimes, DestinationCurve.BooleanKeyValues);
+					}
+					break;
+				case UFBX_PROP_INTEGER:
+					{
+						FInterchangeStepCurve& DestinationCurve = OutCurves.AddDefaulted_GetRef();
+						AnimUtils::ConvertStepCurveKeyframes(*Curve, DestinationCurve.KeyTimes, DestinationCurve.IntegerKeyValues);
+					}
+					break;
+				case UFBX_PROP_NUMBER:
+					{
+						FInterchangeStepCurve& DestinationCurve = OutCurves.AddDefaulted_GetRef();
+						AnimUtils::ConvertStepCurveKeyframes(*Curve, DestinationCurve.KeyTimes, DestinationCurve.FloatKeyValues);
+					}
+					break;
+				}
+
+			}
+		}
 		return true;
 	}
 
@@ -641,6 +703,75 @@ namespace UE::Interchange::Private
 			}
 		}
 
+	}
+
+	bool FUfbxAnimation::AddNodeAttributeCurvesAnimation(FUfbxParser& Parser
+		, const FString NodeUid
+		, const ufbx_prop& Prop
+		, const ufbx_anim_value& AnimValue
+		, TOptional<FString>& OutPayloadKey
+		, TOptional<bool>& OutIsStepCurve
+		, FString& OutCurveName)
+	{
+		FString PropertyName = Convert::ToUnrealString(Prop.name);
+		const FString PayLoadKey = NodeUid + PropertyName + TEXT("_AnimationPayloadKey");
+		if (!ensure(!Parser.PayloadContexts.Contains(PayLoadKey)))
+		{
+			return false;
+		}
+
+		bool bIsStepCurve;
+		switch (Prop.type)
+		{
+		case UFBX_PROP_NUMBER:
+		case UFBX_PROP_VECTOR:
+		case UFBX_PROP_COLOR:
+		case UFBX_PROP_COLOR_WITH_ALPHA:
+		case UFBX_PROP_TRANSLATION:
+		case UFBX_PROP_ROTATION:
+		case UFBX_PROP_SCALING:
+		case UFBX_PROP_DISTANCE:
+		case UFBX_PROP_COMPOUND:
+			bIsStepCurve = false;
+			break;
+		default:
+			bIsStepCurve = true;
+		};
+
+		bool bHasCurve = false;
+		//Only curves with Constant interpolation on all keys are deemed as StepCurves.
+		for (const ufbx_anim_curve* Curve: AnimValue.curves)
+		{
+			if (Curve)
+			{
+				bHasCurve = true;
+				for (const ufbx_keyframe& Keyframe : Curve->keyframes)
+				{
+					if (Keyframe.interpolation != UFBX_INTERPOLATION_CONSTANT_PREV 
+						&& Keyframe.interpolation != UFBX_INTERPOLATION_CONSTANT_NEXT)
+					{
+						bIsStepCurve = false;
+					}
+				}
+			}
+		}
+
+		if (!bHasCurve)
+		{
+			// Property even though has an anim_value but still not animated
+			return false;
+		}
+
+		OutIsStepCurve = bIsStepCurve;
+		Parser.PayloadContexts.Add(PayLoadKey, FPropertyAnimationPayloadContext{
+			.Prop = &Prop,
+			.AnimValue = &AnimValue,
+			.bIsStepAnimation = bIsStepCurve
+		});
+		OutPayloadKey = PayLoadKey;
+		OutCurveName = Convert::ToUnrealString(AnimValue.name);
+
+		return true;
 	}
 }
 

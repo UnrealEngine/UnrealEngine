@@ -126,13 +126,11 @@ FString FUfbxParser::GetMeshUid(const ufbx_element& Mesh) const
 	return GetElementNameDeduplicated(Mesh);
 }
 
-void FUfbxParser::ConvertProperty(const ufbx_prop& Prop, UInterchangeBaseNode* SceneNode)
+void FUfbxParser::ConvertProperty(const ufbx_prop& Prop, UInterchangeBaseNode* SceneNode, const TOptional<FString>& PayloadKey)
 {
 	if (Prop.flags & UFBX_PROP_FLAG_USER_DEFINED)
 	{
 		FString PropertyName = Convert::ToUnrealString(Prop.name);
-		TOptional<FString> PayloadKey;
-		// #ufbx_todo: animated prop; PayloadKey will be added then  
 
 		switch (Prop.type)
 		{
@@ -339,7 +337,7 @@ bool FUfbxParser::FetchPayloadData(const FString& PayloadKey, const FString& Pay
 		break;
 	case FPayloadContext::AnimationRigid:
 		{
-			FRigidAnimationPayloadContext& Animation = const_cast<FRigidAnimationPayloadContext&>(PayloadContexts.GetRigidAnimation(PayloadContext));
+			const FRigidAnimationPayloadContext& Animation = PayloadContexts.GetRigidAnimation(PayloadContext);
 
 			TArray<FInterchangeCurve> InterchangeCurves;
 
@@ -351,8 +349,39 @@ bool FUfbxParser::FetchPayloadData(const FString& PayloadKey, const FString& Pay
 				FFileHelper::SaveArrayToFile(Buffer, *PayloadFilepath);
 				return true;
 			}
+		}
+		break;
+	case FPayloadContext::AnimationProperty:
+		{
+			const FPropertyAnimationPayloadContext& Animation = PayloadContexts.GetPropertyAnimation(PayloadContext);
 
-			return true;
+			if (Animation.bIsStepAnimation)
+			{
+				TArray<FInterchangeStepCurve> InterchangeStepCurves;
+
+				if (FUfbxAnimation::FetchPropertyAnimationStepCurves(*this, Animation, InterchangeStepCurves))
+				{
+					TArray64<uint8> Buffer;
+					FMemoryWriter64 Ar(Buffer);
+					Ar << InterchangeStepCurves;
+					FFileHelper::SaveArrayToFile(Buffer, *PayloadFilepath);
+					return true;
+				}
+			}
+			else
+			{
+				TArray<FInterchangeCurve> InterchangeCurves;
+
+				if (FUfbxAnimation::FetchPropertyAnimationCurves(*this, Animation, InterchangeCurves))
+				{
+					TArray64<uint8> Buffer;
+					FMemoryWriter64 Ar(Buffer);
+					Ar << InterchangeCurves;
+					FFileHelper::SaveArrayToFile(Buffer, *PayloadFilepath);
+					return true;
+				}
+				
+			}
 		}
 		break;
 	}
