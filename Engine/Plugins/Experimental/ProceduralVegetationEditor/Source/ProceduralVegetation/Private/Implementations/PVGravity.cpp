@@ -90,18 +90,19 @@ void FPVGravity::ApplyGravity(
 	FVector3f PivotPosition
 )
 {
-	static const auto CalculateDownForce = [](const FVector3f InRelativeDirection, const int InPointIndex, const float InPScaleGradient,
+	const auto CalculateDownForce = [](const FVector3f InRelativeDirection, const int InPointIndex, const float InPScaleGradient,
 	                                          const FPVGravityParams& InGravityParams,
 	                                          const TArray<FVector3f>& InPhototropicDirections) -> FQuat4f
 		{
 			const FVector3f PhototropicDirection = InPhototropicDirections.Num() > InPointIndex
 				? InPhototropicDirections[InPointIndex]
 				: FVector3f::UpVector;
+			
 			const FVector3f GravityDirection = InGravityParams.Mode == EGravityMode::Phototropic
 				? PhototropicDirection
 				: InGravityParams.Direction;
 
-			float YDot = 1.0f - FMath::Abs(FVector3f::DotProduct(InRelativeDirection, InGravityParams.Direction));
+			float YDot = 1.0f - FMath::Abs(FVector3f::DotProduct(InRelativeDirection, GravityDirection));
 			YDot = FMath::GetMappedRangeValueClamped(FVector2f(0, 1),
 				FVector2f(FMath::Max(0.1f, 1 - InGravityParams.AngleCorrection), 1),
 				YDot);

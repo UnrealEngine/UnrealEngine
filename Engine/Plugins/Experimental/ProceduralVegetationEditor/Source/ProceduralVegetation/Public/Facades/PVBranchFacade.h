@@ -49,7 +49,7 @@ namespace PV::Facades
 		
 		int32 GetParentBranchIndex(const int32 BranchIndex) const;
 
-		int32 GetGenerationNumber(const int32 Index) const;
+		int32 GetHierarchyGenerationNumber(const int32 Index) const;
 
 		const TManagedArray<int32>& GetBranchNumbers() const;
 

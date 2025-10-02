@@ -38,7 +38,8 @@ namespace PV::Facades
 				continue;
 
 			const int32 RootPointIndex = TrunkPoints[0];
-
+			const int32 RootHierarchyGeneration =  InBranchFacade.GetHierarchyGenerationNumber(RootPointIndex);
+			
 			const TArray<int>& RootBudDevelopment = InPointFacade.GetBudDevelopment(RootPointIndex);
 
 			float MaxValue = std::numeric_limits<float>::lowest();
@@ -48,6 +49,11 @@ namespace PV::Facades
 				const TArray<int32>& BranchPoints = InBranchFacade.GetPoints(BranchIndex);
 
 				if (BranchPoints.Num() == 0)
+				{
+					continue;
+				}
+
+				if (InPlantFacade.IsTrunkIndex(BranchIndex))
 				{
 					continue;
 				}
@@ -77,24 +83,20 @@ namespace PV::Facades
 						? PointBudLightDetected[BranchBudLightDetectedIndex]
 						: -1.0f;
 				}
-				else if (InBasis == ERemoveBranchesBasis::Age || InBasis == ERemoveBranchesBasis::Generation)
+				else if (InBasis == ERemoveBranchesBasis::Age)
 				{
 					const TArray<int>& PointBudDevelopment = InPointFacade.GetBudDevelopment(BranchPoints[BranchPoints.Num() - 1]);
 
-					if (InBasis == ERemoveBranchesBasis::Age)
-					{
-						const int RootBudAge = RootBudDevelopment[BudDevelopmentAgeIndex];
-						OutRemovalData[BranchIndex] = RootBudAge > 0
-							? static_cast<float>(PointBudDevelopment[BudDevelopmentAgeIndex]) / static_cast<float>(RootBudAge)
-							: -1.0f;
-					}
-					else if (InBasis == ERemoveBranchesBasis::Generation)
-					{
-						const int PointBudGeneration = PointBudDevelopment[BudDevelopmentGenerationIndex];
-						OutRemovalData[BranchIndex] = PointBudGeneration > 0
-							? static_cast<float>(RootBudDevelopment[BudDevelopmentGenerationIndex]) / static_cast<float>(PointBudGeneration)
-							: -1.0f;
-					}
+					const int RootBudAge = RootBudDevelopment[BudDevelopmentAgeIndex];
+					OutRemovalData[BranchIndex] = RootBudAge > 0
+						? static_cast<float>(PointBudDevelopment[BudDevelopmentAgeIndex]) / static_cast<float>(RootBudAge)
+						: -1.0f;
+				}
+				else if (InBasis == ERemoveBranchesBasis::Generation)
+				{
+					const int32 BranchHierarchyGeneration =  InBranchFacade.GetHierarchyGenerationNumber(BranchIndex);
+					
+					OutRemovalData[BranchIndex] = RootHierarchyGeneration / static_cast<float>(BranchHierarchyGeneration);
 				}
 
 				MaxValue = FMath::Max(OutRemovalData[BranchIndex], MaxValue);

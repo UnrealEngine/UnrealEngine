@@ -185,7 +185,7 @@ namespace PV::Facades
 		return INDEX_NONE;
 	}
 
-	int32 FBranchFacade::GetGenerationNumber(const int32 Index) const
+	int32 FBranchFacade::GetHierarchyGenerationNumber(const int32 Index) const
 	{
 		// The generation attributes contain incorrect information at the moment 
 		// thus the number of parents can be used to derive the correct number
