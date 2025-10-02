@@ -116,6 +116,11 @@ enum class EMovieSceneSequenceFlags : uint8
 	 */
 	DynamicWeighting = 1 << 2,
 
+	/**
+	 * When enabled, the sequence considers looping as a jump/cut. When disabled, the sequence considers looping to be seamless.
+	 */
+	LoopCuts = 1 << 3,
+
 	/** Symbolic entry for all flags that should be inherited by parent sequences when present on a sub sequence */
 	InheritedFlags = Volatile UMETA(Hidden),
 };

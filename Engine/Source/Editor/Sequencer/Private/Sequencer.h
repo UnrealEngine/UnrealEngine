@@ -1176,6 +1176,9 @@ private:
 	void ToggleDynamicWeighting();
 	bool UsesDynamicWeighting();
 
+	void ToggleLoopCuts();
+	bool UsesLoopCuts();
+
 	void UpdateCachedPlaybackContextAndClient();
 
 	void UpdateCachedCameraActors();
