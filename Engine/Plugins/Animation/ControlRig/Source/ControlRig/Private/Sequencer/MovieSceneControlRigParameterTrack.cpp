@@ -2,6 +2,7 @@
 
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "Compilation/MovieSceneCompilerRules.h"
+#include "Constraints/ControlRigTransformableHandle.h"
 #include "Evaluation/MovieSceneEvaluationTrack.h"
 #include "MovieSceneCommonHelpers.h"
 #include "EntitySystem/MovieSceneEntitySystem.h"
@@ -10,10 +11,10 @@
 #include "MovieSceneTimeHelpers.h"
 #include "Channels/MovieSceneChannelProxy.h"
 #include "Rigs/FKControlRig.h"
-#include "Rigs/RigHierarchyController.h"
 #include "UObject/Package.h"
 #include "Async/Async.h"
 #include "Sequencer/MovieSceneControlRigSystem.h"
+#include "Transform/TransformConstraint.h"
 
 #if WITH_EDITOR
 #include "ScopedTransaction.h"
@@ -80,7 +81,8 @@ UMovieSceneControlRigParameterTrack::UMovieSceneControlRigParameterTrack(const F
 	UE::MovieScene::ShouldUseLegacyControlRigTemplate = &UMovieSceneControlRigParameterTrack::ShouldUseLegacyTemplate;
 
 #if WITH_EDITOR
-	FEditorDelegates::ShutdownPIE.AddUObject(this, &UMovieSceneControlRigParameterTrack::OnShutdownPIE);
+	EndPIEHandle = FEditorDelegates::EndPIE.AddUObject(this, &UMovieSceneControlRigParameterTrack::OnEndPIE);
+	ShutdownPIEHandle = FEditorDelegates::ShutdownPIE.AddUObject(this, &UMovieSceneControlRigParameterTrack::OnShutdownPIE);
 #endif
 }
 
@@ -88,6 +90,11 @@ void UMovieSceneControlRigParameterTrack::BeginDestroy()
 {
 	Super::BeginDestroy();
 	UnbindControlRigDelegates();
+	
+#if WITH_EDITOR
+	FEditorDelegates::EndPIE.Remove(EndPIEHandle);
+	FEditorDelegates::ShutdownPIE.Remove(ShutdownPIEHandle);
+#endif
 }
 
 // UMovieSceneTrack interface
@@ -133,6 +140,45 @@ void UMovieSceneControlRigParameterTrack::CheckForNameChanges()
 }
 
 #if WITH_EDITOR
+
+void UMovieSceneControlRigParameterTrack::OnEndPIE(bool bIsSimulating)
+{
+	UControlRig* DefaultRig = ControlRig.Get();
+	if (!DefaultRig || GameWorldControlRigs.IsEmpty())
+	{
+		return;
+	}
+
+	constexpr bool bEvenIfPendingKill = true;
+	for (const auto& [WeakGameWorldPtr, GameRigPtr]: GameWorldControlRigs)
+	{
+		UWorld* World = WeakGameWorldPtr.Get(bEvenIfPendingKill);
+		UControlRig* GameRig = GameRigPtr.Get();
+		if (World && GameRig)
+		{
+			auto ResetHandle = [GameRig, DefaultRig](const TObjectPtr<UTransformableHandle>& Handle)
+			{
+				UTransformableControlHandle* ControlHandle = Cast<UTransformableControlHandle>(Handle);
+				if (ControlHandle && ControlHandle->ControlRig == GameRig)
+				{
+					ControlHandle->UnregisterDelegates();
+					ControlHandle->ControlRig = DefaultRig;
+					ControlHandle->RegisterDelegates();
+				}						
+			};
+
+			const FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
+			for (const TWeakObjectPtr<UTickableConstraint>& Constraint: Controller.GetAllConstraints())
+			{
+				if (UTickableTransformConstraint* TransformConstraint = Cast< UTickableTransformConstraint>(Constraint.Get()))
+				{
+					ResetHandle(TransformConstraint->ChildTRSHandle);
+					ResetHandle(TransformConstraint->ParentTRSHandle);
+				}
+			}
+		}
+	}
+}
 
 void UMovieSceneControlRigParameterTrack::OnShutdownPIE(bool bIsSimulating)
 {
