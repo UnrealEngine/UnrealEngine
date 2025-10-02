@@ -29,7 +29,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogMetaHumanCalibrationGenerator, Log, All);
 namespace UE::MetaHuman::Private
 {
 
-UCameraCalibration* CreateCameraCalibrationAsset(const FString& InTargetPackagePath, const FString& InDesiredAssetName)
+static UCameraCalibration* CreateCameraCalibrationAsset(const FString& InTargetPackagePath, const FString& InDesiredAssetName)
 {
 	IAssetRegistry& AssetRegistry = FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
@@ -49,7 +49,7 @@ UCameraCalibration* CreateCameraCalibrationAsset(const FString& InTargetPackageP
 	return Cast<UCameraCalibration>(AssetTools.CreateAsset(AssetName, InTargetPackagePath, UCameraCalibration::StaticClass(), nullptr));
 }
 
-void SaveCalibrationProcessCreatedAssets(const FString& InAssetPath)
+static void SaveCalibrationProcessCreatedAssets(const FString& InAssetPath)
 {
 	IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
 	IAssetRegistry& AssetRegistry = FModuleManager::GetModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
@@ -75,17 +75,46 @@ void SaveCalibrationProcessCreatedAssets(const FString& InAssetPath)
 	UEditorLoadingAndSavingUtils::SavePackages(Packages, true);
 }
 
-void CreateCalibrationAsset_GameThread(TStrongObjectPtr<const UMetaHumanCalibrationGenerator> InOwner,
-									   TStrongObjectPtr<const UMetaHumanCalibrationGeneratorOptions> InOptions,
-									   TArray<FCameraCalibration> InCameraCalibrations,
-									   TSharedPtr<FMetaHumanCalibrationNotificationManager> InNotificationManager,
-									   TStrongObjectPtr<UFootageCaptureData> OutCaptureData)
+static TArray<FCameraCalibration> MatchImageSequenceWithCalibration(const TArray<UImgMediaSource*> InImageSequences,
+																	const TArray<FCameraCalibration>& InCameraCalibrations)
 {
+	TArray<FCameraCalibration> MatchedCameraCalibrations;
+
+	for (UImgMediaSource* ImgMediaSource : InImageSequences)
+	{
+		FString CameraName = ImgMediaSource->GetName();
+
+		const FCameraCalibration* Match = InCameraCalibrations.FindByPredicate([CameraName](const FCameraCalibration& InCameraCalibration)
+		{
+			return CameraName == InCameraCalibration.CameraId;
+		});
+
+		check(Match);
+
+		if (Match)
+		{
+			MatchedCameraCalibrations.Add(*Match);
+		}
+	}
+
+	return MatchedCameraCalibrations;
+}
+
+static void CreateCalibrationAsset_GameThread(TStrongObjectPtr<const UMetaHumanCalibrationGenerator> InOwner,
+											  TStrongObjectPtr<const UMetaHumanCalibrationGeneratorOptions> InOptions,
+											  TArray<FCameraCalibration> InCameraCalibrations,
+											  TSharedPtr<FMetaHumanCalibrationNotificationManager> InNotificationManager,
+											  TStrongObjectPtr<UFootageCaptureData> OutCaptureData)
+{
+	TArray<FCameraCalibration> MatchedCalibrations =
+		MatchImageSequenceWithCalibration(OutCaptureData->ImageSequences, InCameraCalibrations);
+
 	TObjectPtr<UCameraCalibration> CalibrationAsset =
 		UE::MetaHuman::Private::CreateCameraCalibrationAsset(InOptions->PackagePath.Path, InOptions->AssetName);
+
 	CalibrationAsset->CameraCalibrations.Reset();
 	CalibrationAsset->StereoPairs.Reset();
-	CalibrationAsset->ConvertFromTrackerNodeCameraModels(InCameraCalibrations, false);
+	CalibrationAsset->ConvertFromTrackerNodeCameraModels(MatchedCalibrations, false);
 
 	OutCaptureData->CameraCalibrations.Add(MoveTemp(CalibrationAsset));
 
@@ -97,11 +126,11 @@ void CreateCalibrationAsset_GameThread(TStrongObjectPtr<const UMetaHumanCalibrat
 	}
 }
 
-void CreateCalibrationAssetOnGameThread(TStrongObjectPtr<const UMetaHumanCalibrationGenerator> InOwner,
-										TStrongObjectPtr<const UMetaHumanCalibrationGeneratorOptions> InOptions,
-										TArray<FCameraCalibration> InCameraCalibrations,
-										TSharedPtr<FMetaHumanCalibrationNotificationManager> InNotificationManager,
-										TStrongObjectPtr<UFootageCaptureData> OutCaptureData)
+static void CreateCalibrationAssetOnGameThread(TStrongObjectPtr<const UMetaHumanCalibrationGenerator> InOwner,
+											   TStrongObjectPtr<const UMetaHumanCalibrationGeneratorOptions> InOptions,
+											   TArray<FCameraCalibration> InCameraCalibrations,
+											   TSharedPtr<FMetaHumanCalibrationNotificationManager> InNotificationManager,
+											   TStrongObjectPtr<UFootageCaptureData> OutCaptureData)
 {
 	if (IsInGameThread())
 	{
