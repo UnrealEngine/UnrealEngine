@@ -652,7 +652,7 @@ void SCalibrationDiagnosticsImageViewer::UpdateErrors()
 {
 	for (int32 FrameIndex : DetectedFrames)
 	{
-		CalculateErrors(FrameIndex, false);
+		CalculateErrors(FrameIndex);
 	}
 }
 
