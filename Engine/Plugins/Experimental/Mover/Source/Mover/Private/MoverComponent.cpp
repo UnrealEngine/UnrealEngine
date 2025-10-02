@@ -724,6 +724,11 @@ bool UMoverComponent::IsModifierActiveOrQueued(const FMovementModifierHandle& Mo
 
 const FMovementModifierBase* UMoverComponent::FindMovementModifier(const FMovementModifierHandle& ModifierHandle) const
 {
+	if (!ModifierHandle.IsValid())
+	{
+		return nullptr;
+	}
+	
 	const FMoverSyncState& CachedSyncState = MoverSyncStateDoubleBuffer.GetReadable();
 	
 	// Check active modifiers for modifier handle
