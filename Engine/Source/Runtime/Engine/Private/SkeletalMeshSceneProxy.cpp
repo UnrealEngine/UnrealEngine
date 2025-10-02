@@ -494,6 +494,7 @@ void FSkeletalMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* 
 	if (!HasViewDependentDPG())
 	{
 		ESceneDepthPriorityGroup PrimitiveDPG = GetStaticDepthPriorityGroup();
+		bool bUseSelectedMaterial = false;
 
 		for (int32 LODIndex = ClampedLODIndex; LODIndex < NumLODs; ++LODIndex)
 		{
@@ -528,20 +529,53 @@ void FSkeletalMeshSceneProxy::DrawStaticElements(FStaticPrimitiveDrawInterface* 
 				#if WITH_EDITOR
 					if (GIsEditor)
 					{
+						bUseSelectedMaterial = (MeshObject->SelectedEditorSection == SectionIndex);
 						PDI->SetHitProxy(SectionElementInfo.HitProxy);
 					}
 				#endif // WITH_EDITOR
 
 					FMeshBatch MeshElement;
-					GetStaticMeshBatch(LODData, LODIndex, Section, SectionIndex, SectionElementInfo, VertexFactory, PrimitiveDPG, MeshElement);
+					FMeshBatchElement& BatchElement = MeshElement.Elements[0];
+					MeshElement.DepthPriorityGroup = PrimitiveDPG;
+					MeshElement.VertexFactory = VertexFactory;
+					MeshElement.MaterialRenderProxy = SectionElementInfo.Material->GetRenderProxy();
+					MeshElement.ReverseCulling = IsLocalToWorldDeterminantNegative();
+					MeshElement.CastShadow = SectionElementInfo.bEnableShadowCasting;
+				#if RHI_RAYTRACING
+					MeshElement.CastRayTracedShadow = MeshElement.CastShadow && bCastDynamicShadow;
+				#endif
+					MeshElement.Type = PT_TriangleList;
+					MeshElement.LODIndex = LODIndex;
+					MeshElement.SegmentIndex = SectionIndex;
+					MeshElement.MeshIdInPrimitive = SectionIndex;
+
+					int32 DynamicBoundsStartOffset = MeshObject->GetDynamicBoundsStartOffset(LODIndex);
+					if (bAllowDynamicMeshBounds && DynamicBoundsStartOffset >= 0)
+					{
+						MeshElement.DynamicMeshBoundsIndex = DynamicBoundsStartOffset + SectionIndex;
+					}
+
+					BatchElement.PrimitiveUniformBuffer = GetUniformBuffer();
+					BatchElement.FirstIndex = Section.BaseIndex;
+					BatchElement.MinVertexIndex = Section.BaseVertexIndex;
+					BatchElement.MaxVertexIndex = LODData.GetNumVertices() - 1;
+					BatchElement.NumPrimitives = Section.NumTriangles;
+					BatchElement.IndexBuffer = LODData.MultiSizeIndexContainer.GetIndexBuffer();
+					BatchElement.bFetchInstanceCountFromScene = bInstancedSkinnedMesh;
+					BatchElement.NumInstances = GetInstanceDataHeader().NumInstances;
 
 					PDI->DrawMesh(MeshElement, ScreenSize);
 
 					UMaterialInterface* SectionOverlayMaterial = (SectionElementInfo.PerSectionOverlayMaterial != nullptr) ? SectionElementInfo.PerSectionOverlayMaterial : OverlayMaterial;
 					if (SectionOverlayMaterial != nullptr)
 					{
-						FMeshBatch OverlayMeshBatch;
-						GetOverlayMeshBatch(LODData, SectionOverlayMaterial, MeshElement, OverlayMeshBatch);
+						FMeshBatch OverlayMeshBatch(MeshElement);
+						OverlayMeshBatch.bOverlayMaterial = true;
+						OverlayMeshBatch.CastShadow = false;
+						OverlayMeshBatch.bSelectable = false;
+						OverlayMeshBatch.MaterialRenderProxy = SectionOverlayMaterial->GetRenderProxy();
+						// make sure overlay is always rendered on top of base mesh
+						OverlayMeshBatch.MeshIdInPrimitive += LODData.RenderSections.Num();
 						// Reuse mesh ScreenSize as cull distance for an overlay. Overlay does not need to compute LOD so we can avoid adding new members into MeshBatch or MeshRelevance
 						float OverlayMeshScreenSize = OverlayMaterialMaxDrawDistance;
 						PDI->DrawMesh(OverlayMeshBatch, OverlayMeshScreenSize);
@@ -694,57 +728,6 @@ void FSkeletalMeshSceneProxy::UpdateLumenCardsFromBounds()
 const FCardRepresentationData* FSkeletalMeshSceneProxy::GetMeshCardRepresentation() const
 {
 	return CardRepresentationData;
-}
-
-void FSkeletalMeshSceneProxy::GetStaticMeshBatch(
-	const FSkeletalMeshLODRenderData& LODData,
-	const int32 LODIndex,
-	const FSkelMeshRenderSection& Section,
-	const int32 SectionIndex,
-	const FSectionElementInfo& SectionElementInfo,
-	const FVertexFactory* VertexFactory,
-	ESceneDepthPriorityGroup PrimitiveDPG,
-	FMeshBatch& OutMeshBatch) const
-{
-	FMeshBatchElement& BatchElement = OutMeshBatch.Elements[0];
-	OutMeshBatch.DepthPriorityGroup = PrimitiveDPG;
-	OutMeshBatch.VertexFactory = VertexFactory;
-	OutMeshBatch.MaterialRenderProxy = SectionElementInfo.Material->GetRenderProxy();
-	OutMeshBatch.ReverseCulling = IsLocalToWorldDeterminantNegative();
-	OutMeshBatch.CastShadow = SectionElementInfo.bEnableShadowCasting;
-#if RHI_RAYTRACING
-	OutMeshBatch.CastRayTracedShadow = OutMeshBatch.CastShadow && bCastDynamicShadow;
-#endif
-	OutMeshBatch.Type = PT_TriangleList;
-	OutMeshBatch.LODIndex = LODIndex;
-	OutMeshBatch.SegmentIndex = SectionIndex;
-	OutMeshBatch.MeshIdInPrimitive = SectionIndex;
-
-	int32 DynamicBoundsStartOffset = MeshObject->GetDynamicBoundsStartOffset(LODIndex);
-	if (bAllowDynamicMeshBounds && DynamicBoundsStartOffset >= 0)
-	{
-		OutMeshBatch.DynamicMeshBoundsIndex = DynamicBoundsStartOffset + SectionIndex;
-	}
-
-	BatchElement.PrimitiveUniformBuffer = GetUniformBuffer();
-	BatchElement.FirstIndex = Section.BaseIndex;
-	BatchElement.MinVertexIndex = Section.BaseVertexIndex;
-	BatchElement.MaxVertexIndex = LODData.GetNumVertices() - 1;
-	BatchElement.NumPrimitives = Section.NumTriangles;
-	BatchElement.IndexBuffer = LODData.MultiSizeIndexContainer.GetIndexBuffer();
-	BatchElement.bFetchInstanceCountFromScene = bInstancedSkinnedMesh;
-	BatchElement.NumInstances = GetInstanceDataHeader().NumInstances;
-}
-
-void FSkeletalMeshSceneProxy::GetOverlayMeshBatch(const FSkeletalMeshLODRenderData& LODData, UMaterialInterface* SectionOverlayMaterial, const FMeshBatch& MeshBatch, FMeshBatch& OutOverlayMeshBatch) const
-{
-	OutOverlayMeshBatch = FMeshBatch(MeshBatch);
-	OutOverlayMeshBatch.bOverlayMaterial = true;
-	OutOverlayMeshBatch.CastShadow = false;
-	OutOverlayMeshBatch.bSelectable = false;
-	OutOverlayMeshBatch.MaterialRenderProxy = SectionOverlayMaterial->GetRenderProxy();
-	// make sure overlay is always rendered on top of base mesh
-	OutOverlayMeshBatch.MeshIdInPrimitive += LODData.RenderSections.Num();
 }
 
 void FSkeletalMeshSceneProxy::CreateBaseMeshBatch(const FSceneView* View, const FSkeletalMeshLODRenderData& LODData, const int32 LODIndex, const int32 SectionIndex, const FSectionElementInfo& SectionElementInfo, FMeshBatch& Mesh, ESkinVertexFactoryMode VFMode) const
@@ -994,71 +977,6 @@ TArray<FRayTracingGeometry*> FSkeletalMeshSceneProxy::GetStaticRayTracingGeometr
 	}
 
 	return {};
-}
-
-ERayTracingPrimitiveFlags FSkeletalMeshSceneProxy::GetCachedRayTracingInstance(FRayTracingInstance& OutRayTracingInstance)
-{
-	const ERayTracingPrimitiveFlags Flags = FPrimitiveSceneProxy::GetCachedRayTracingInstance(OutRayTracingInstance);
-
-	// the following flags cause ray tracing mesh command caching to be disabled
-	static const ERayTracingPrimitiveFlags DisableCacheMeshCommandsFlags = ERayTracingPrimitiveFlags::Dynamic
-		| ERayTracingPrimitiveFlags::Exclude
-		| ERayTracingPrimitiveFlags::Skip
-		| ERayTracingPrimitiveFlags::UnsupportedProxyType;
-
-	if (!EnumHasAnyFlags(Flags, DisableCacheMeshCommandsFlags))
-	{
-		const ESceneDepthPriorityGroup PrimitiveDPG = GetStaticDepthPriorityGroup();
-		const bool bIgnorePreviewFilter = true;
-
-		for (int32 LODIndex = ClampedLODIndex; LODIndex < NumLODs; ++LODIndex)
-		{
-			const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
-
-			if (LODSections.Num() > 0 && LODData.GetNumVertices() > 0)
-			{
-				const FLODSectionElements& LODSection = LODSections[LODIndex];
-				check(LODSection.SectionElements.Num() == LODData.RenderSections.Num());
-
-				for (FSkeletalMeshSectionIter Iter(LODIndex, *MeshObject, LODData, LODSection, bIgnorePreviewFilter); Iter; ++Iter)
-				{
-					const FSkelMeshRenderSection& Section = Iter.GetSection();
-					const int32 SectionIndex = Iter.GetSectionElementIndex();
-					const FVertexFactory* VertexFactory = MeshObject->GetStaticSkinVertexFactory(LODIndex, SectionIndex, ESkinVertexFactoryMode::Default);
-
-					if (!VertexFactory || Section.NumTriangles == 0)
-					{
-						// hide this part
-						continue;
-					}
-
-					const FSectionElementInfo& SectionElementInfo = Iter.GetSectionElementInfo();
-
-					// If hidden skip the draw
-					if (MeshObject->IsMaterialHidden(LODIndex, SectionElementInfo.UseMaterialIndex) || Section.bDisabled)
-					{
-						continue;
-					}
-
-					FMeshBatch MeshElement;
-					GetStaticMeshBatch(LODData, LODIndex, Section, SectionIndex, SectionElementInfo, VertexFactory, PrimitiveDPG, MeshElement);
-
-					OutRayTracingInstance.Materials.Add(MeshElement);
-
-					UMaterialInterface* SectionOverlayMaterial = (SectionElementInfo.PerSectionOverlayMaterial != nullptr) ? SectionElementInfo.PerSectionOverlayMaterial : OverlayMaterial;
-					if (SectionOverlayMaterial != nullptr)
-					{
-						FMeshBatch OverlayMeshBatch;
-						GetOverlayMeshBatch(LODData, SectionOverlayMaterial, MeshElement, OverlayMeshBatch);
-
-						OutRayTracingInstance.Materials.Add(OverlayMeshBatch);
-					}
-				}
-			}
-		}
-	}
-
-	return Flags;
 }
 
 void FSkeletalMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector)
