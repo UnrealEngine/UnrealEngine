@@ -205,6 +205,15 @@ bool UExporter::ExportToOutputDevice(const FExportObjectInnerContext* Context, U
 	if ( (PortFlags&PPF_SubobjectsOnly) == 0 )
 	{
 		PortFlags |= PPF_DeepComparison;
+
+		// always export references to instanced subobjects that are constructed through non-default means, regardless of equality
+		// this is needed to properly rebuild the outer object's instance graph during import after initializing from CDO/archetype
+		// notes:
+		// - a DSO reference can be uniquely resolved from its initialized value, since constructed DSOs are mapped by the initializer
+		// - a DSO with an outer that's initialized from a native CDO will not need to fix up any references to it post-initialization
+		// - a DSO overridden at edit time is considered unique when a deep comparison differs, and so any references must be exported
+		// - references to non-default subobjects must also be exported as they can't be resolved through the initializer's DSO mapping
+		PortFlags |= PPF_DeepCompareDSOsOnly;
 	}
 
 	if ( FCString::Stricmp(FileType, TEXT("COPY")) == 0 )
