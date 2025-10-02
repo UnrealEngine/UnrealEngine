@@ -3,6 +3,7 @@
 
 #include "Experimental/UnifiedError/UnifiedError.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/SoftObjectPath.h"
 
 
 UE_DECLARE_ERROR_MODULE(ENGINE_API, StreamableManager);
@@ -29,10 +30,16 @@ namespace UE::UnifiedError::StreamableManager
 	class FStreamableManagerAdditionalContext
 	{
 	public:
-		FString SoftObjectPath;
+		FString RequestedPackageName;
+		FString MissingObject;
 	};
 
-
+	class FStreamableManagerRequestContext
+	{
+	public:
+		FString DebugName;
+		TArray<FSoftObjectPath> RequestedAssets;
+	};
 	
 }
 UE_DECLARE_ERRORSTRUCT_FEATURES(StreamableManager, FStreamableManagerAdditionalContext);
@@ -40,9 +47,25 @@ inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::Streamabl
 {
 	Writer.BeginObject();
 	Writer.AddString(ANSITEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::StreamableManager::FStreamableManagerAdditionalContext>::GetErrorContextTypeNameAsString());
-	Writer.AddString(ANSITEXTVIEW("$format"), TEXT("(SoftObjectPath: {SoftObjectPath})"));
-	Writer.AddString(ANSITEXTVIEW("SoftObjectPath"), Context.SoftObjectPath);
+	Writer.AddString(ANSITEXTVIEW("$format"), TEXT("(RequstedPackage: {RequestedPackageName}, MissingObject: {MissingObject})"));
+	Writer.AddString(ANSITEXTVIEW("RequestedPackageName"), Context.RequestedPackageName);
+	Writer.AddString(ANSITEXTVIEW("MissingObject"), Context.MissingObject);
 	Writer.EndObject();
 }
 
+UE_DECLARE_ERRORSTRUCT_FEATURES(StreamableManager, FStreamableManagerRequestContext);
+inline void SerializeForLog(FCbWriter& Writer, const UE::UnifiedError::StreamableManager::FStreamableManagerRequestContext& Context)
+{
+	Writer.BeginObject(); 
+	Writer.AddString(ANSITEXTVIEW("$type"), TErrorStructFeatures<UE::UnifiedError::StreamableManager::FStreamableManagerRequestContext>::GetErrorContextTypeNameAsString());
+	Writer.AddString(ANSITEXTVIEW("$format"), TEXT("(RequestDebugName: {DebugName}, RequestedAssets: {RequestedAssets})"));
+	Writer.AddString(ANSITEXTVIEW("DebugName"), Context.DebugName);
+	Writer.BeginArray(ANSITEXTVIEW("RequestedAssets"));
+	for (const FSoftObjectPath& RequestedAsset : Context.RequestedAssets )
+	{
+		SerializeForLog(Writer, RequestedAsset);
+	}
+	Writer.EndArray();
 
+	Writer.EndObject();
+}
