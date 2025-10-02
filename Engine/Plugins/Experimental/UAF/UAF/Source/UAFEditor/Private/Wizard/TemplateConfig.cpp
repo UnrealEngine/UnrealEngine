@@ -12,10 +12,15 @@ void UUAFTemplateConfig::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 	{
 		OnOutputPathChanged.Broadcast();
 	}
+	else if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UUAFTemplateConfig, BlueprintToModify))
+	{
+		OnBlueprintToModifyChanged.Broadcast();
+	}
 }
 
 void UUAFTemplateConfig::Reset()
 {
 	OnOutputPathChanged.Clear();
+	OnBlueprintToModifyChanged.Clear();
 	AssetNaming.Empty();
 }

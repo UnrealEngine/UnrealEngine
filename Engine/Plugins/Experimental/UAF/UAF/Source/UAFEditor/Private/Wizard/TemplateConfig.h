@@ -48,6 +48,7 @@ public:
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 
 	FSimpleMulticastDelegate OnOutputPathChanged;
+	FSimpleMulticastDelegate OnBlueprintToModifyChanged;
 
 	void Reset();
 
