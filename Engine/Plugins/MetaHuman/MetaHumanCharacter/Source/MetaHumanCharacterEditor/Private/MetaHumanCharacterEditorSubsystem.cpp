@@ -313,21 +313,47 @@ FMetaHumanCharacterEditorData::FMetaHumanCharacterEditorData()
 {
 }
 
-FRemoveFaceRigCommandChange::FRemoveFaceRigCommandChange(
+FRemoveRigCommandChange::FRemoveRigCommandChange(
 	const TArray<uint8>& InOldDNABuffer,
 	TSharedRef<const FMetaHumanCharacterIdentity::FState> InOldState,
+	const TArray<uint8>& InOldBodyDNABuffer,
+	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InOldBodyState,
 	TNotNull<UMetaHumanCharacter*> InCharacter)
 	: OldDNABuffer{ InOldDNABuffer }
 	, NewDNABuffer{ InCharacter->GetFaceDNABuffer() }
+	, OldBodyDNABuffer(InOldBodyDNABuffer)
+	, NewBodyDNABuffer(InCharacter->GetBodyDNABuffer())
 	, OldState{ InOldState }
 	, NewState{ UMetaHumanCharacterEditorSubsystem::Get()->CopyFaceState(InCharacter) }
+	, OldBodyState{ InOldBodyState }
+	, NewBodyState{ UMetaHumanCharacterEditorSubsystem::Get()->CopyBodyState(InCharacter)}
+	, bFixedBodyType(InCharacter->bFixedBodyType)
 {}
 
 
-void FRemoveFaceRigCommandChange::ApplyChange(UObject* InObject, const TArray<uint8>& InDNABuffer, TSharedRef<const FMetaHumanCharacterIdentity::FState> InState)
+void FRemoveRigCommandChange::ApplyChange(UObject* InObject,
+	const TArray<uint8>& InDNABuffer,
+	TSharedRef<const FMetaHumanCharacterIdentity::FState> InState,
+	const TArray<uint8>& InBodyDNABuffer,
+	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState)
 {
 	UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(InObject);
 
+	if (InBodyDNABuffer.IsEmpty())
+	{
+		UMetaHumanCharacterEditorSubsystem::Get()->RemoveBodyRig(Character);
+	}
+	else
+	{
+		TArray<uint8> BufferCopy;
+		BufferCopy.SetNumUninitialized(InBodyDNABuffer.Num());
+		FMemory::Memcpy(BufferCopy.GetData(), InBodyDNABuffer.GetData(), InBodyDNABuffer.Num());
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitBodyDNA(Character, ReadDNAFromBuffer(&BufferCopy, EDNADataLayer::All).ToSharedRef(), bFixedBodyType);
+	}
+	
+	UMetaHumanCharacterEditorSubsystem::Get()->CommitBodyState(Character, InBodyState, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
+
+	
 	// if an empty buffer, remove the rig from the character (special case)
 	if (InDNABuffer.IsEmpty())
 	{
@@ -348,8 +374,10 @@ void FRemoveFaceRigCommandChange::ApplyChange(UObject* InObject, const TArray<ui
 FAutoRigCommandChange::FAutoRigCommandChange(
 	const TArray<uint8>& InOldDNABuffer,
 	TSharedRef<const FMetaHumanCharacterIdentity::FState> InOldState,
+	const TArray<uint8>& InOldBodyDNABuffer,
+	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InOldBodyState,
 	TNotNull<UMetaHumanCharacter*> InCharacter)
-	: FRemoveFaceRigCommandChange(InOldDNABuffer, InOldState, InCharacter)
+	: FRemoveRigCommandChange(InOldDNABuffer, InOldState, InOldBodyDNABuffer, InOldBodyState, InCharacter)
 {
 }
 
@@ -722,7 +750,8 @@ bool UMetaHumanCharacterEditorSubsystem::TryAddObjectToEdit(UMetaHumanCharacter*
 
 		OnBodyStateChanged(InCharacter).AddWeakLambda(this, [this, InCharacter]
 		{
-			UpdateCharacterIsFixedBodyType(InCharacter);
+			constexpr bool bImportingFromDNA = false;
+			UpdateCharacterIsFixedBodyType(InCharacter, bImportingFromDNA);
 		});
 	}
 	else
@@ -773,6 +802,7 @@ void UMetaHumanCharacterEditorSubsystem::GetFaceAndBodySkeletalMeshes(TNotNull<c
 	const FName FaceMeshName = MakeUniqueObjectName(InParams.OuterForGeneratedAssets, USkeletalMesh::StaticClass(), TEXT("FaceMesh"), EUniqueObjectNameOptions::GloballyUnique);
 	const FName BodyMeshName = MakeUniqueObjectName(InParams.OuterForGeneratedAssets, USkeletalMesh::StaticClass(), TEXT("BodyMesh"), EUniqueObjectNameOptions::GloballyUnique);
 	bool bFaceMeshCreatedFromDNA = false;
+	bool bBodyMeshCreatedFromDNA = false;
 	
 	// Re-create Face mesh from DNA if blendshapes are present
 	if (InCharacter->HasFaceDNA())
@@ -789,6 +819,19 @@ void UMetaHumanCharacterEditorSubsystem::GetFaceAndBodySkeletalMeshes(TNotNull<c
 		}
 	}
 
+	// Re-create Body mesh from DNA if fixed body type
+	if (InCharacter->bFixedBodyType && InCharacter->HasBodyDNA())
+	{
+		TArray<uint8> BodyDNABuffer = InCharacter->GetBodyDNABuffer();
+		if (TSharedPtr<IDNAReader> BodyDNAReader = ReadDNAFromBuffer(&BodyDNABuffer); BodyDNAReader.IsValid())
+		{
+			FString FullPackagePath = InParams.OuterForGeneratedAssets->GetPackage()->GetName();			
+			OutBodyMesh = FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshAssetFromDNA(BodyDNAReader, FullPackagePath, BodyMeshName.ToString(), EMetaHumanImportDNAType::Body);
+			FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(OutBodyMesh, BodyDNAReader, false /*bIsFace*/);
+			bBodyMeshCreatedFromDNA = true;
+		}
+	}
+
 	//TODO: Optimize the loading from DNA. For now divert editor loading to use skelmesh assets
 	if (UE::MetaHuman::CvarMHLoadMeshesFromDNA.GetValueOnAnyThread() || InParams.bCreateMeshFromDNA)
 	{
@@ -796,8 +839,11 @@ void UMetaHumanCharacterEditorSubsystem::GetFaceAndBodySkeletalMeshes(TNotNull<c
 		{
 			OutFaceMesh = GetFaceArchetypeMesh(InCharacter->TemplateType);
 		}
-		
-		OutBodyMesh = GetBodyArchetypeMesh(InCharacter->TemplateType);
+
+		if (!bBodyMeshCreatedFromDNA)
+		{
+			OutBodyMesh = GetBodyArchetypeMesh(InCharacter->TemplateType);
+		}
 	}
 	else
 	{
@@ -807,8 +853,11 @@ void UMetaHumanCharacterEditorSubsystem::GetFaceAndBodySkeletalMeshes(TNotNull<c
 			OutFaceMesh = DuplicateObject(FaceArchetypeMesh, InParams.OuterForGeneratedAssets, FaceMeshName);
 		}
 
-		USkeletalMesh* BodyArchetypeMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Script/Engine.SkeletalMesh'/" UE_PLUGIN_NAME "/Body/IdentityTemplate/SKM_Body.SKM_Body'"));
-		OutBodyMesh = DuplicateObject(BodyArchetypeMesh, InParams.OuterForGeneratedAssets, BodyMeshName);
+		if (!bBodyMeshCreatedFromDNA)
+		{
+			USkeletalMesh* BodyArchetypeMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Script/Engine.SkeletalMesh'/" UE_PLUGIN_NAME "/Body/IdentityTemplate/SKM_Body.SKM_Body'"));
+			OutBodyMesh = DuplicateObject(BodyArchetypeMesh, InParams.OuterForGeneratedAssets, BodyMeshName);
+		}
 	}
 
 	if (bFaceMeshCreatedFromDNA)
@@ -983,23 +1032,48 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 		options.AlignmentOptions= EAlignmentOptions::None;
 		FaceState->FitToTarget(FacePartsVertices, options);
 	}
-	
-	//  This also updates the face state and applies it
-	ApplyBodyState(CharacterData, CharacterData->BodyState, EBodyMeshUpdateMode::Full);
-	// Currently we need to update the vertex normals from the state, as they are not stored in the DNA
-	// TODO revisit the code below if/when we decide to set VertexNormals in the DNA
-	const FMetaHumanRigEvaluatedState BodyVerticesAndVertexNormals = CharacterData->BodyState->GetVerticesAndVertexNormals();
-	FMetaHumanCharacterSkelMeshUtils::UpdateLODModelVertexPositions(BodyMesh, BodyVerticesAndVertexNormals,
-		*CharacterData->BodyState, *CharacterData->BodyDnaToSkelMeshMap, ELodUpdateOption::All, EVertexPositionsAndNormals::NormalsOnly);
-	USkelMeshDNAUtils::RebuildRenderData(BodyMesh);
-	FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(BodyMesh);
 
-	// Currently we need to update the vertex normals from the state, as they are not stored in the DNA
-	// TODO revisit the code below if/when we decide to set VertexNormals in the DNA
-	CharacterData->FaceState->SetBodyVertexNormals(BodyVerticesAndVertexNormals.VertexNormals, CharacterData->BodyState->GetNumVerticesPerLOD());
-	const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = CharacterData->FaceState->Evaluate();
-	FMetaHumanCharacterSkelMeshUtils::UpdateLODModelVertexPositions(FaceMesh, FaceVerticesAndVertexNormals,
-		*CharacterData->FaceState, *CharacterData->FaceDnaToSkelMeshMap, ELodUpdateOption::All, EVertexPositionsAndNormals::NormalsOnly);
+	if (InCharacter->HasBodyDNA() && InCharacter->bFixedBodyType)
+	{
+		// Already loaded mesh in GetFaceAndBodySkeletalMeshes via interchange - do nothing 
+	}
+	else if (InCharacter->HasBodyDNA() && !InCharacter->bFixedBodyType)
+	{
+		// If body DNA exists for non fixed types, update archetype from DNA
+		TArray<uint8> DNABuffer = InCharacter->GetBodyDNABuffer();
+		TSharedPtr<IDNAReader> BodyDnaReader = ReadDNAFromBuffer(&DNABuffer, EDNADataLayer::All);
+		
+		const FMetaHumanCharacterSkelMeshUtils::EUpdateFlags UpdateFlags =
+				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::BaseMesh |
+				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::Joints |
+				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::SkinWeights |
+				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNABehavior |
+				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNAGeometry;
+	
+		FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(
+			BodyDnaReader.ToSharedRef(),
+			UpdateFlags,
+			CharacterData->BodyDnaToSkelMeshMap,
+			EMetaHumanCharacterOrientation::Y_UP,
+			CharacterData->BodyMesh);
+	
+		// Currently we need update the vertex normals from the state
+		const FMetaHumanRigEvaluatedState BodyVerticesAndVertexNormals = CharacterData->BodyState->GetVerticesAndVertexNormals();
+		FMetaHumanCharacterSkelMeshUtils::UpdateLODModelVertexPositions(BodyMesh, BodyVerticesAndVertexNormals,
+			*CharacterData->BodyState, *CharacterData->BodyDnaToSkelMeshMap, ELodUpdateOption::All, EVertexPositionsAndNormals::NormalsOnly);
+		USkelMeshDNAUtils::RebuildRenderData(BodyMesh);
+		FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModel(BodyMesh);
+	}
+	else
+	{
+		// Update from state
+		const FMetaHumanRigEvaluatedState BodyVerticesAndVertexNormals = CharacterData->BodyState->GetVerticesAndVertexNormals();
+		UpdateBodyMeshInternal(CharacterData, BodyVerticesAndVertexNormals, ELodUpdateOption::All, true);
+	}
+	
+	// Updates face from state with updates from body state applied
+	UpdateFaceFromBodyInternal(CharacterData, ELodUpdateOption::All, /*bInUpdateNeutral*/ true);
+	FMetaHumanCharacterSkelMeshUtils::UpdateMeshDescriptionFromLODModelVerticesNormalsAndTangents(CharacterData->FaceMesh);
 
 	// Make sure FaceTextureSynthesizer has been initialized before setting up the face textures
 	InFaceTextureSynthesizerLoadTask.Wait();
@@ -1076,7 +1150,7 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 	return CharacterData;
 }
 
-void UMetaHumanCharacterEditorSubsystem::UpdateCharacterFaceMeshFromDNA(TNotNull<UObject*> InGeneratedAssetsOuter, TSharedPtr<IDNAReader>& InDNAReader, TSharedRef<FMetaHumanCharacterEditorData>& OutCharacterData)
+void UMetaHumanCharacterEditorSubsystem::UpdateCharacterFaceMeshFromDNA(TNotNull<UObject*> InGeneratedAssetsOuter, const TSharedPtr<IDNAReader>& InDNAReader, TSharedRef<FMetaHumanCharacterEditorData>& OutCharacterData)
 {
 	const FName FaceMeshName = MakeUniqueObjectName(InGeneratedAssetsOuter, USkeletalMesh::StaticClass(), TEXT("FaceMesh"), EUniqueObjectNameOptions::GloballyUnique);
 	const FString FullPackagePath = InGeneratedAssetsOuter->GetPackage()->GetName();
@@ -1092,6 +1166,25 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterFaceMeshFromDNA(TNotNull
 		Actor->UpdateFaceComponentMesh(OutCharacterData->FaceMesh);
 		Actor->OnFaceMeshUpdated();
 	});
+}
+
+void UMetaHumanCharacterEditorSubsystem::UpdateCharacterBodyMeshFromDNA(TNotNull<UObject*> InGeneratedAssetsOuter, const TSharedPtr<IDNAReader>& InDNAReader, TSharedRef<FMetaHumanCharacterEditorData>& OutCharacterData)
+{
+	const FName BodyMeshName = MakeUniqueObjectName(InGeneratedAssetsOuter, USkeletalMesh::StaticClass(), TEXT("BodyMesh"), EUniqueObjectNameOptions::GloballyUnique);
+	const FString FullPackagePath = InGeneratedAssetsOuter->GetPackage()->GetName();
+	
+	USkeletalMesh* CreatedBodyMesh = FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshAssetFromDNA(InDNAReader, FullPackagePath, BodyMeshName.ToString(), EMetaHumanImportDNAType::Body);
+	FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(CreatedBodyMesh, InDNAReader, false /*bIsFace*/);
+	OutCharacterData->BodyMesh = CreatedBodyMesh;
+	OutCharacterData->BodyDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(CreatedBodyMesh));
+
+	FMetaHumanCharacterSkinMaterials::SetBodyMaterialOnMesh(OutCharacterData->BodyMaterial, OutCharacterData->BodyMesh);
+	ForEachCharacterActor(OutCharacterData,
+	   [OutCharacterData](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
+	   {
+		   Actor->UpdateBodyComponentMesh(OutCharacterData->BodyMesh);
+		   Actor->OnBodyMeshUpdated();
+	   });
 }
 
 void UMetaHumanCharacterEditorSubsystem::ResetTextureSynthesis()
@@ -2158,7 +2251,18 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyFaceDNA(TNotNull
 	{
 		if (UDNAAsset* BodyDNAAsset = CharacterData->BodyMesh->GetAssetUserData<UDNAAsset>())
 		{
-			TSharedPtr<IDNAReader> BodyDna = CharacterData->BodyState->StateToDna(BodyDNAAsset); // ensure body DNA is updated from body state
+			TSharedPtr<IDNAReader> BodyDna;
+			if (InCharacter->bFixedBodyType && InCharacter->HasBodyDNA())
+			{
+				TArray<uint8> DNABuffer = InCharacter->GetBodyDNABuffer();
+				BodyDna = ReadDNAFromBuffer(&DNABuffer, EDNADataLayer::All);
+			}
+			else
+			{
+				BodyDna = CharacterData->BodyState->StateToDna(BodyDNAAsset); // ensure body DNA is updated from body state
+			}
+
+			
 			TSharedPtr<FMetaHumanCharacterIdentity> FaceCharacterIdentity = GetOrCreateCharacterIdentity(InCharacter->TemplateType).Face;
 			const bool bUpdateDescendentFaceJoints = bInResettingToArchetypeDNA; 
 			Dna = FaceCharacterIdentity->CopyBodyJointsToFace(BodyDna->Unwrap(), InFaceDNAReader->Unwrap(), bUpdateDescendentFaceJoints);
@@ -2562,6 +2666,9 @@ void UMetaHumanCharacterEditorSubsystem::RemoveFaceRig(TNotNull<UMetaHumanCharac
 	CharacterData->FaceMesh->PostEditChange();
 	CharacterData->FaceMesh->MarkPackageDirty();
 
+	// Update map since building the Skeletal Mesh can result in re-ordering of the render vertices
+	CharacterData->FaceDnaToSkelMeshMap =  MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(ArchetypeDNAReader.Get(), CharacterData->FaceMesh));
+
 	// set LOD to LOD0
 	UpdateCharacterLOD(InCharacter, EMetaHumanCharacterLOD::LOD0);
 
@@ -2581,7 +2688,9 @@ void UMetaHumanCharacterEditorSubsystem::RemoveBodyRig(TNotNull<UMetaHumanCharac
 
 	// reset the bulk data
 	InCharacter->SetBodyDNABuffer({});
-	UpdateCharacterIsFixedBodyType(InCharacter);
+
+	constexpr bool bImportingFromDNA = false;
+	UpdateCharacterIsFixedBodyType(InCharacter, bImportingFromDNA);
 	InCharacter->MarkPackageDirty();
 
 	// delete morph targets if there are any
@@ -2593,14 +2702,24 @@ void UMetaHumanCharacterEditorSubsystem::RemoveBodyRig(TNotNull<UMetaHumanCharac
 	// set the body mesh DNA back to the archetype
 	UDNAAsset* BodyArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage());
 	check(BodyArchetypeDNA);
-	ApplyBodyDNA(InCharacter, BodyArchetypeDNA->GetDnaReaderFromAsset());
-
-
+	// Revert the map to match archetype DNA.
+	TSharedPtr<IDNAReader> ArchetypeDNAReader = BodyArchetypeDNA->GetDnaReaderFromAsset();
+	CharacterData->BodyDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(ArchetypeDNAReader.Get(), CharacterData->BodyMesh));
+	constexpr bool bImportingAsFixedBodyType = false;
+	ApplyBodyDNA(InCharacter, BodyArchetypeDNA->GetDnaReaderFromAsset(), bImportingAsFixedBodyType);
+	
 	CharacterData->BodyMesh->PostEditChange();
 	CharacterData->BodyMesh->MarkPackageDirty();
 
+	// Update map since building the Skeletal Mesh can result in re-ordering of the render vertices
+	CharacterData->BodyDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(ArchetypeDNAReader.Get(), CharacterData->BodyMesh));
+	
 	// set LOD to LOD0
 	UpdateCharacterLOD(InCharacter, EMetaHumanCharacterLOD::LOD0);
+
+	// Set body mesh to state
+	const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = CharacterData->BodyState->GetVerticesAndVertexNormals();
+	UpdateBodyMeshInternal(CharacterData, VerticesAndVertexNormals, ELodUpdateOption::All, /*bInUpdateFromStateDna*/ true);
 }
 
 void UMetaHumanCharacterEditorSubsystem::AutoRigFace(TNotNull<UMetaHumanCharacter*> InCharacter, const UE::MetaHuman::ERigType InRigType)
@@ -2772,12 +2891,29 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 
 		if (OutDna.IsValid())
 		{
+			TArray<uint8> BodyDNABuffer = Character->GetBodyDNABuffer();
+			TSharedRef<FMetaHumanCharacterBodyIdentity::FState> OriginalBodyState = CopyBodyState(Character);
+			
+			// Get body dna
+			TSharedPtr<IDNAReader> BodyDna;
+			if (!Character->bFixedBodyType)
+			{
+				if (UDNAAsset* BodyDNAAsset = CharacterData->BodyMesh->GetAssetUserData<UDNAAsset>())
+				{
+					BodyDna = CharacterData->BodyState->StateToDna(BodyDNAAsset);
+				}		
+			}
+			
 			// Scope for the undo transactions
 			{
 				FScopedTransaction Transaction(AutoriggingTransactionContext, LOCTEXT("CharacterAutorigSuccessTransaction", "Apply Auto-rig"), Character);
 				Character->Modify();
 
 				// Store the DNA into the character asset
+				if (BodyDna)
+				{
+					Character->SetBodyDNABuffer(ReadStreamFromDNA(BodyDna.Get(), EDNADataLayer::All));	
+				}
 				Character->SetFaceDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All), OutDna->GetBlendShapeChannelCount() > 0);
 				Character->MarkPackageDirty();
 
@@ -2785,6 +2921,8 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 				TUniquePtr<FAutoRigCommandChange> Change = MakeUnique<FAutoRigCommandChange>(
 					DNABuffer,
 					OriginalFaceState,
+					BodyDNABuffer,
+					OriginalBodyState,
 					Character);
 
 				if (GUndo != nullptr)
@@ -4287,36 +4425,36 @@ float UMetaHumanCharacterEditorSubsystem::GetBodyGlobalDeltaScale(TNotNull<const
 	return CharacterData->BodyState->GetGlobalDeltaScale();
 }
 
-TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyBodyDNA(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InBodyDNAReader)
+TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyBodyDNA(TNotNull<const UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InBodyDNAReader, bool bImportMesh)
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
 
 	bool bDnaApplied = false;
 	if (FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(UE::MetaHuman::GetDNAReader(CharacterData->BodyMesh).Get(), InBodyDNAReader.ToSharedPtr().Get()))
 	{
-		 const FString PackagePath = InCharacter->GetOutermost()->GetName() / TEXT("Body");
-		 const FString AssetName = FString::Format(TEXT("SKM_{0}_BodyMesh"), { InCharacter->GetName() });
-		 const FString FullPath = FPackageName::GetLongPackagePath(PackagePath / AssetName);
+		if (bImportMesh)
+		{
+			UpdateCharacterBodyMeshFromDNA(GetTransientPackage(), InBodyDNAReader.ToSharedPtr(), CharacterData);
+			bDnaApplied = true;
+		}
+		else
+		{
+			constexpr FMetaHumanCharacterSkelMeshUtils::EUpdateFlags UpdateFlags =
+				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::BaseMesh |
+				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::Joints |
+				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::SkinWeights |
+				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNABehavior |
+				FMetaHumanCharacterSkelMeshUtils::EUpdateFlags::DNAGeometry;
 
-		 FInterchangeDnaModule& DNAImportModule = FInterchangeDnaModule::GetModule();
-		 USkeleton* BodySkel = LoadObject<USkeleton>(nullptr, FMetaHumanCommonDataUtils::GetCharacterPluginBodySkeletonPath());
-		
-		 USkeletalMesh* BodyMesh = DNAImportModule.ImportSync(AssetName, FullPath, InBodyDNAReader, BodySkel);
-		 FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(BodyMesh, InBodyDNAReader, false /*bIsFace*/);
+			FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(
+				InBodyDNAReader,
+				UpdateFlags,
+				CharacterData->BodyDnaToSkelMeshMap,
+				EMetaHumanCharacterOrientation::Y_UP,
+				CharacterData->BodyMesh);
 
-		 CharacterData->BodyMesh = BodyMesh;
-		 CharacterData->BodyDnaToSkelMeshMap = MakeShareable(USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(BodyMesh));
-		
-		 FMetaHumanCharacterSkinMaterials::SetBodyMaterialOnMesh(CharacterData->BodyMaterial, CharacterData->BodyMesh);
-
-		 ForEachCharacterActor(CharacterData,
-			[CharacterData](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
-			{
-				Actor->UpdateBodyComponentMesh(CharacterData->BodyMesh);
-				Actor->OnBodyMeshUpdated();
-			});
-
-		bDnaApplied = true;
+			bDnaApplied = true;
+		}
 	}
 
 	if (bDnaApplied)
@@ -4327,14 +4465,14 @@ TSharedPtr<IDNAReader> UMetaHumanCharacterEditorSubsystem::ApplyBodyDNA(TNotNull
 	return nullptr;
 }
 
-void UMetaHumanCharacterEditorSubsystem::CommitBodyDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InBodyDNAReader)
+void UMetaHumanCharacterEditorSubsystem::CommitBodyDNA(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InBodyDNAReader, bool bFixedBodyType)
 {
-	TSharedPtr<IDNAReader> OutDna = ApplyBodyDNA(InCharacter, InBodyDNAReader);
+	TSharedPtr<IDNAReader> OutDna = ApplyBodyDNA(InCharacter, InBodyDNAReader, bFixedBodyType);
 
 	if (OutDna.IsValid())
 	{
 		InCharacter->SetBodyDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All));
-		UpdateCharacterIsFixedBodyType(InCharacter);
+		UpdateCharacterIsFixedBodyType(InCharacter, bFixedBodyType);
 		InCharacter->MarkPackageDirty();
 	}
 }
@@ -4350,8 +4488,8 @@ bool UMetaHumanCharacterEditorSubsystem::ParametricFitToDnaBody(TNotNull<UMetaHu
 		TSharedPtr<IDNAReader> HeadDna(nullptr);	
 		if (InMetaHumanCharacter->HasFaceDNA())
 		{
-			DNABuffer = InMetaHumanCharacter->GetBodyDNABuffer();
-			HeadDna = ReadDNAFromBuffer(&DNABuffer, EDNADataLayer::All);
+			TArray<uint8> DNAFaceBuffer = InMetaHumanCharacter->GetFaceDNABuffer();
+			HeadDna = ReadDNAFromBuffer(&DNAFaceBuffer, EDNADataLayer::All);
 		}
 		
 		if (ConformBodyFromDna(InMetaHumanCharacter, DnaReader.ToSharedRef(), HeadDna, ConformBodyParams))
@@ -4359,7 +4497,8 @@ bool UMetaHumanCharacterEditorSubsystem::ParametricFitToDnaBody(TNotNull<UMetaHu
 			TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
 			CharacterData->BodyState->SetMetaHumanBodyType(EMetaHumanBodyType::BlendableBody);
 			InMetaHumanCharacter->SetBodyDNABuffer({});
-			UpdateCharacterIsFixedBodyType(InMetaHumanCharacter);
+			constexpr bool bImportingFromDNA = false;
+			UpdateCharacterIsFixedBodyType(InMetaHumanCharacter, bImportingFromDNA);
 
 			return true;
 		}
@@ -4375,6 +4514,8 @@ bool UMetaHumanCharacterEditorSubsystem::ParametricFitToCompatibilityBody(TNotNu
 	{
 		const bool bFitFromCompatibilityBody = true;
 		CharacterData->BodyState->SetMetaHumanBodyType(EMetaHumanBodyType::BlendableBody, bFitFromCompatibilityBody);
+		constexpr bool bImportingFromDNA = false;
+		UpdateCharacterIsFixedBodyType(InMetaHumanCharacter, bImportingFromDNA);
 		CharacterData->OnBodyStateChangedDelegate.Broadcast();
 		return true;
 	}
@@ -4402,7 +4543,8 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyDna(TNotNull<
 			if (ConformBodyFromDna(InMetaHumanCharacter, InBodyDna, InHeadDna, ConformBodyParams))
 			{
 				CommitBodyState(InMetaHumanCharacter, GetBodyState(InMetaHumanCharacter));
-				CommitBodyDNA(InMetaHumanCharacter, InBodyDna);
+				constexpr bool bImportingAsFixedBodyType = true;
+				CommitBodyDNA(InMetaHumanCharacter, InBodyDna, bImportingAsFixedBodyType);
 			}
 			else
 			{
@@ -4733,10 +4875,11 @@ void UMetaHumanCharacterEditorSubsystem::SetMetaHumanBodyType(TNotNull<const UMe
 	CharacterData->OnBodyStateChangedDelegate.Broadcast();
 }
 
-void UMetaHumanCharacterEditorSubsystem::UpdateCharacterIsFixedBodyType(TNotNull<UMetaHumanCharacter*> InCharacter)
+void UMetaHumanCharacterEditorSubsystem::UpdateCharacterIsFixedBodyType(TNotNull<UMetaHumanCharacter*> InCharacter, bool bImportedFromDNA)
 {
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
-	InCharacter->bFixedBodyType = InCharacter->HasBodyDNA() || CharacterData->BodyState->GetMetaHumanBodyType() != EMetaHumanBodyType::BlendableBody;
+	bool bIsFixedCompatibilityType = CharacterData->BodyState->GetMetaHumanBodyType() != EMetaHumanBodyType::BlendableBody;			
+	InCharacter->bFixedBodyType = bImportedFromDNA || bIsFixedCompatibilityType;
 }
 
 void UMetaHumanCharacterEditorSubsystem::UpdateBodyMeshInternal(

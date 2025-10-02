@@ -172,7 +172,7 @@ struct FMetaHumanCharacterSkelMeshUtils
 	 * Create a USkeletalMesh asset with provided path using the dna interchange system for a given dna data and name.
 	 * The Skeletal mesh is created of a specified type and corresponding Skeleton is selected
 	 */
-	static USkeletalMesh* GetSkeletalMeshAssetFromDNA(TSharedPtr<IDNAReader>& InDNAReader, const FString& InAssetPath, const FString& InAssetName, const EMetaHumanImportDNAType InImportDNAType);
+	static USkeletalMesh* GetSkeletalMeshAssetFromDNA(const TSharedPtr<IDNAReader>& InDNAReader, const FString& InAssetPath, const FString& InAssetName, const EMetaHumanImportDNAType InImportDNAType);
 
 	static USkeletalMesh* CreateArchetypeSkelMeshFromDNA(const EMetaHumanImportDNAType InImportDNAType, TSharedPtr<IDNAReader>& OutArchetypeDnaReader);
 

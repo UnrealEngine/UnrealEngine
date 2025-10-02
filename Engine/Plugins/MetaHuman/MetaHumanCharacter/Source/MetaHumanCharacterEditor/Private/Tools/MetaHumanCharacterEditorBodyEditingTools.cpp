@@ -87,7 +87,8 @@ public:
 		TArray<uint8> BufferCopy;
 		BufferCopy.SetNumUninitialized(OldDNABuffer.Num());
 		FMemory::Memcpy(BufferCopy.GetData(), OldDNABuffer.GetData(), OldDNABuffer.Num());
-		UMetaHumanCharacterEditorSubsystem::Get()->CommitBodyDNA(MetaHumanCharacter, ReadDNAFromBuffer(&BufferCopy, EDNADataLayer::All).ToSharedRef());
+		constexpr bool bImportingAsFixedBodyType = true;
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitBodyDNA(MetaHumanCharacter, ReadDNAFromBuffer(&BufferCopy, EDNADataLayer::All).ToSharedRef(), bImportingAsFixedBodyType);
 	}
 
 	virtual bool HasExpired(UObject* InObject) const override
@@ -268,6 +269,7 @@ void UMetaHumanCharacterParametricBodyProperties::OnConstraintItemsChanged(bool 
 		UpdateClothVisibility(MetaHumanCharacter, false);
 
 		MetaHumanCharacterSubsystem->CommitBodyState(MetaHumanCharacter, BodyState.ToSharedRef(), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
+		OwnerTool->bNeedsFullUpdate = true;
 
 		const FText CommandChangeDescription = LOCTEXT("BodyParametricCommandChange", "Adjust Parametric Body");
 	
@@ -449,6 +451,7 @@ void UMetaHumanCharacterFixedCompatibilityBodyProperties::OnMetaHumanBodyTypeCha
 
 	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> PreviousBodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
 	MetaHumanCharacterSubsystem->SetMetaHumanBodyType(MetaHumanCharacter, MetaHumanBodyType, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
+	OwnerTool->bNeedsFullUpdate = true;
 	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
 
 	const FText CommandChangeDescription = LOCTEXT("BodyFixedCompatibilityCommandChange", "Set Fixed Compatibility Body");
@@ -584,10 +587,13 @@ void UMetaHumanCharacterEditorBodyModelTool::Shutdown(EToolShutdownType InShutdo
 	Super::Shutdown(InShutdownType);
 
 	ParametricBodyProperties->SaveProperties(this, TEXT("BodyModelToolParametric"));
-	
-	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
-	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
-	MetaHumanCharacterSubsystem->CommitBodyState(MetaHumanCharacter, MetaHumanCharacterSubsystem->GetBodyState(MetaHumanCharacter), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
+
+	if (bNeedsFullUpdate)
+	{
+		UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+		UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
+		MetaHumanCharacterSubsystem->CommitBodyState(MetaHumanCharacter, MetaHumanCharacterSubsystem->GetBodyState(MetaHumanCharacter), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
+	}
 }
 
 void UMetaHumanCharacterEditorBodyModelTool::Render(IToolsContextRenderAPI* RenderAPI)
