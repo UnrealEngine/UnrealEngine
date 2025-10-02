@@ -6,6 +6,8 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetThumbnail.h" 
 #include "DetailsViewArgs.h"
+#include "Engine/Blueprint.h"
+#include "Misc/MessageDialog.h"
 #include "PropertyEditorModule.h"
 #include "SPrimaryButton.h"
 #include "Styling/StyleColors.h"
@@ -67,6 +69,7 @@ namespace UE::UAF::Editor
 		TemplateConfig = GetMutableDefault<UUAFTemplateConfig>();
 		TemplateConfig->Reset();
 		TemplateConfig->OnOutputPathChanged.AddSP(this, &STemplatePicker::HandleOutputPathChanged);
+		TemplateConfig->OnBlueprintToModifyChanged.AddSP(this, &STemplatePicker::HandleBlueprintToModifyChanged);
 		
 		FDetailsViewArgs DetailsViewArgs;
 		DetailsViewArgs.bAllowSearch = false;
@@ -393,6 +396,7 @@ namespace UE::UAF::Editor
 							return SelectedTemplate.IsValid();
 						})
 						.Text(LOCTEXT("CreateAssets", "Create Assets"))
+						.IsEnabled(this, &STemplatePicker::CanCreateAssets)
 						.OnClicked_Lambda([this]()
 						{
 							HandleUseTemplate();
@@ -486,6 +490,21 @@ namespace UE::UAF::Editor
 	void STemplatePicker::HandleOutputPathChanged()
 	{
 		RebuildIncludedAssetsListView();
+	}
+
+	void STemplatePicker::HandleBlueprintToModifyChanged()
+	{
+		if (!TemplateConfig->BlueprintToModify.IsNull())
+		{
+			UBlueprint* BP = TemplateConfig->BlueprintToModify.LoadSynchronous();
+			if (!BP->GeneratedClass->IsChildOf<AActor>())
+			{
+				// Restricting the blueprint picker to only allow Actor-derived BPs requires loading the asset to verify the class inheritance which
+				// is too slow so the check is performed at selection time instead.
+				FMessageDialog::Open(EAppMsgCategory::Error, EAppMsgType::Ok, LOCTEXT("InvalidBlueprintSelected", "The selected blueprint to modify must derive from Actor to be able to contain the components necessary for UAF to function."));
+				TemplateConfig->BlueprintToModify.Reset();
+			}
+		}
 	}
 
 	void STemplatePicker::RebuildIncludedAssetsListView()
@@ -583,6 +602,23 @@ namespace UE::UAF::Editor
 		TemplatesTileView->RequestListRefresh();
 	}
 
+	bool STemplatePicker::CanCreateAssets() const
+	{
+		switch (TemplateConfig->BlueprintMode)
+		{
+		case ETemplateBlueprintMode::CreateNewBlueprint:
+			return !TemplateConfig->BlueprintAssetName.IsEmpty()
+				&& TemplateConfig->BlueprintClass.Get()
+				&& !TemplateConfig->SkeletalMesh.IsNull();
+		case ETemplateBlueprintMode::ModifyExistingBlueprint:
+			return !TemplateConfig->BlueprintToModify.IsNull();
+		case ETemplateBlueprintMode::DoNothing:
+			return true;
+		}
+
+		return false;
+	}
+	
 	void SModuleTemplate::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable)
 	{
 		Item = InArgs._Item;

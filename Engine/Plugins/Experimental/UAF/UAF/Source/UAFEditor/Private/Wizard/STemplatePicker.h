@@ -43,7 +43,11 @@ namespace UE::UAF::Editor
 		
 		void HandleOutputPathChanged();
 
+		void HandleBlueprintToModifyChanged();
+
 		void RebuildIncludedAssetsListView();
+
+		bool CanCreateAssets() const;
 		
 		enum class EPanel
 		{
