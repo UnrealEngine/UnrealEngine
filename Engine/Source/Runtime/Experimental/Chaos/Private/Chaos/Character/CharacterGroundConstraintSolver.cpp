@@ -165,19 +165,19 @@ namespace Chaos
 			const FReal ProjectedOverlap = -ProjectedError.Dot(GroundNormal);
 			const bool WillOverlap = ProjectedOverlap > 0.0;
 
-			if (WillOverlap)
+			const FReal InitialOverlap = -InitialError.Dot(GroundNormal);
+			const bool CurrentlyOverlapping = InitialOverlap > 0.0f;
+
+			const bool NeedsCorrection = CurrentlyOverlapping && WillOverlap;
+			CorrectionSolveFunction = NeedsCorrection ? &SolveCorrectionSingleBody : &NoSolve;
+
+			if (CurrentlyOverlapping)
 			{
 				FReal DampingFactor = FMath::Clamp(Settings.DampingFactor, 0.0, 1.0);
-				FVec3 Diff = DampingFactor * ProjectedOverlap * GroundNormal;
+				FVec3 Diff = DampingFactor * InitialOverlap * GroundNormal;
 				InitialError += Diff;
 				ProjectedError += Diff;
 			}
-
-			// Correction
-			const FReal InitialErrorN = InitialError.Dot(GroundNormal);
-			const bool CurrentlyOverlapping = InitialErrorN < 0.0f;
-			const bool NeedsCorrection = CurrentlyOverlapping && WillOverlap;
-			CorrectionSolveFunction = NeedsCorrection ? &SolveCorrectionSingleBody : &NoSolve;
 
 			// Write constraint data
 			ConstraintData.CharacterInvM = FSolverReal(CharacterInvM);
@@ -186,7 +186,7 @@ namespace Chaos
 			ConstraintData.EffectiveMassN = FSolverReal(TwoBodyEffectiveMass);
 			ConstraintData.Normal = FSolverVec3(GroundNormal);
 			ConstraintData.GroundOffset = FSolverVec3(GroundOffset);
-			ConstraintData.InitialError = FSolverReal(InitialErrorN);
+			ConstraintData.InitialError = FSolverReal(InitialError.Dot(GroundNormal));
 			ConstraintData.InitialProjectedError = FSolverReal(ProjectedError.Dot(GroundNormal));
 
 			//////////////////////////////////////////////////////////////////////////
