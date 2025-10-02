@@ -11,9 +11,11 @@
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGComputeKernel.h"
 #include "Compute/PCGDataBinding.h"
+#include "Compute/PCGDataDescription.h"
 #include "Compute/PCGDataUploadAdaptor.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
 #include "Compute/Elements/PCGComputeGraphElement.h"
+#include "Compute/Packing/PCGDataCollectionPacking.h"
 #include "Helpers/PCGHelpers.h"
 
 #include "RenderGraphBuilder.h"
@@ -508,28 +510,28 @@ void UPCGDataCollectionDataInterface::GetDefines(FComputeKernelDefinitionSet& Ou
 	Super::GetDefines(OutDefinitionSet);
 
 	// Point property IDs
-	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_POINT_POSITION_ID"),   FString::FromInt(PCGComputeConstants::POINT_POSITION_ATTRIBUTE_ID)));
-	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_POINT_ROTATION_ID"),   FString::FromInt(PCGComputeConstants::POINT_ROTATION_ATTRIBUTE_ID)));
-	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_POINT_SCALE_ID"),      FString::FromInt(PCGComputeConstants::POINT_SCALE_ATTRIBUTE_ID)));
-	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_POINT_BOUNDS_MIN_ID"), FString::FromInt(PCGComputeConstants::POINT_BOUNDS_MIN_ATTRIBUTE_ID)));
-	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_POINT_BOUNDS_MAX_ID"), FString::FromInt(PCGComputeConstants::POINT_BOUNDS_MAX_ATTRIBUTE_ID)));
-	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_POINT_COLOR_ID"),      FString::FromInt(PCGComputeConstants::POINT_COLOR_ATTRIBUTE_ID)));
-	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_POINT_DENSITY_ID"),    FString::FromInt(PCGComputeConstants::POINT_DENSITY_ATTRIBUTE_ID)));
-	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_POINT_SEED_ID"),       FString::FromInt(PCGComputeConstants::POINT_SEED_ATTRIBUTE_ID)));
-	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_POINT_STEEPNESS_ID"),  FString::FromInt(PCGComputeConstants::POINT_STEEPNESS_ATTRIBUTE_ID)));
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_POINT_POSITION_ID"),   FString::FromInt(PCGDataCollectionPackingConstants::POINT_POSITION_ATTRIBUTE_ID)));
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_POINT_ROTATION_ID"),   FString::FromInt(PCGDataCollectionPackingConstants::POINT_ROTATION_ATTRIBUTE_ID)));
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_POINT_SCALE_ID"),      FString::FromInt(PCGDataCollectionPackingConstants::POINT_SCALE_ATTRIBUTE_ID)));
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_POINT_BOUNDS_MIN_ID"), FString::FromInt(PCGDataCollectionPackingConstants::POINT_BOUNDS_MIN_ATTRIBUTE_ID)));
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_POINT_BOUNDS_MAX_ID"), FString::FromInt(PCGDataCollectionPackingConstants::POINT_BOUNDS_MAX_ATTRIBUTE_ID)));
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_POINT_COLOR_ID"),      FString::FromInt(PCGDataCollectionPackingConstants::POINT_COLOR_ATTRIBUTE_ID)));
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_POINT_DENSITY_ID"),    FString::FromInt(PCGDataCollectionPackingConstants::POINT_DENSITY_ATTRIBUTE_ID)));
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_POINT_SEED_ID"),       FString::FromInt(PCGDataCollectionPackingConstants::POINT_SEED_ATTRIBUTE_ID)));
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_POINT_STEEPNESS_ID"),  FString::FromInt(PCGDataCollectionPackingConstants::POINT_STEEPNESS_ATTRIBUTE_ID)));
 
 	// Header sizes
-	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_DATA_COLLECTION_HEADER_SIZE_BYTES"), FString::FromInt(PCGComputeConstants::DATA_COLLECTION_HEADER_SIZE_BYTES)));
-	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_DATA_HEADER_SIZE_BYTES"),            FString::FromInt(PCGComputeConstants::DATA_HEADER_SIZE_BYTES)));
-	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_ATTRIBUTE_HEADER_SIZE_BYTES"),       FString::FromInt(PCGComputeConstants::ATTRIBUTE_HEADER_SIZE_BYTES)));
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_DATA_COLLECTION_HEADER_SIZE_BYTES"), FString::FromInt(PCGDataCollectionPackingConstants::DATA_COLLECTION_HEADER_SIZE_BYTES)));
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_DATA_HEADER_SIZE_BYTES"),            FString::FromInt(PCGDataCollectionPackingConstants::DATA_HEADER_SIZE_BYTES)));
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_ATTRIBUTE_HEADER_SIZE_BYTES"),       FString::FromInt(PCGDataCollectionPackingConstants::ATTRIBUTE_HEADER_SIZE_BYTES)));
 
 	// Misc
-	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_KERNEL_EXECUTED_FLAG"), FString::FromInt(PCGComputeConstants::KernelExecutedFlag)));
-	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_INVALID_DENSITY"),      FString::Printf(TEXT("%f"), PCGComputeConstants::INVALID_DENSITY)));
-	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_NUM_RESERVED_ATTRS"),   FString::FromInt(PCGComputeConstants::NUM_RESERVED_ATTRS)));
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_KERNEL_EXECUTED_FLAG"), FString::FromInt(PCGDataCollectionPackingConstants::KernelExecutedFlag)));
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_INVALID_DENSITY"),      FString::Printf(TEXT("%f"), PCGDataCollectionPackingConstants::INVALID_DENSITY)));
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_NUM_RESERVED_ATTRS"),   FString::FromInt(PCGDataCollectionPackingConstants::NUM_RESERVED_ATTRS)));
 
-	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_ATTRIBUTE_STRIDE_MASK"), FString::FromInt(PCGComputeConstants::AttributeStrideMask)));
-	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_ATTRIBUTE_ALLOCATED_MASK"), FString::FromInt(PCGComputeConstants::AttributeAllocatedMask)));
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_ATTRIBUTE_STRIDE_MASK"), FString::FromInt(PCGDataCollectionPackingConstants::AttributeStrideMask)));
+	OutDefinitionSet.Defines.Add(FComputeKernelDefinition(TEXT("PCG_ATTRIBUTE_ALLOCATED_MASK"), FString::FromInt(PCGDataCollectionPackingConstants::AttributeAllocatedMask)));
 }
 
 UComputeDataProvider* UPCGDataCollectionDataInterface::CreateDataProvider() const
@@ -575,7 +577,7 @@ bool UPCGDataCollectionDataProvider::PrepareForExecute_GameThread(UPCGDataBindin
 
 	if (!bBufferSizeValidated)
 	{
-		SizeBytes = GetPinDescription()->ComputePackedSizeBytes();
+		SizeBytes = PCGDataCollectionPackingHelpers::ComputePackedSizeBytes(GetPinDescription());
 		bIsBufferSizeValid = !PCGComputeHelpers::IsBufferSizeTooLarge(SizeBytes);
 
 		if (!bIsBufferSizeValid)
@@ -759,8 +761,8 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 		// Initialize with an empty data collection. The kernel may not run, for example if indirect dispatch args end up being 0. This ensures
 		// there is something meaningful to readback.
 		TArray<uint32> PackedDataCollection;
-		PackedDataCollection.Reserve(bZeroInitialize ? (SizeBytes / PackedDataCollection.GetTypeSize()) : PinDesc->ComputePackedHeaderSizeBytes());
-		PinDesc->WriteHeader(PackedDataCollection);
+		PackedDataCollection.Reserve(bZeroInitialize ? (SizeBytes / PackedDataCollection.GetTypeSize()) : PCGDataCollectionPackingHelpers::ComputePackedHeaderSizeBytes(PinDesc));
+		PCGDataCollectionPackingHelpers::WriteHeader(PinDesc, PackedDataCollection);
 
 		if (bZeroInitialize)
 		{
@@ -851,7 +853,7 @@ FRDGBufferSRVRef FPCGDataCollectionDataProviderProxy::GetAttributeIdRemapBufferS
 	if (!bProducedByCPU || !DataAdaptor || !DataAdaptor->UsesAttributeIdRemap())
 	{
 		// Default implementation. No remap required, disabled remapping.
-		OutFirstRemappedAttributeId = PCGComputeConstants::MAX_NUM_ATTRS;
+		OutFirstRemappedAttributeId = PCGDataCollectionPackingConstants::MAX_NUM_ATTRS;
 
 		return GraphBuilder.CreateSRV(FRDGBufferSRVDesc(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(int32))));
 	}

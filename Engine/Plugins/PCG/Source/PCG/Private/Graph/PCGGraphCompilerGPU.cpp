@@ -14,6 +14,7 @@
 #include "Compute/DataInterfaces/PCGDataLabelResolverDataInterface.h"
 #include "Compute/DataInterfaces/PCGDebugDataInterface.h"
 #include "Compute/Elements/PCGComputeGraphElement.h"
+#include "Compute/Packing/PCGDataCollectionPacking.h"
 #include "Elements/PCGStaticMeshSpawnerKernel.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Graph/PCGGraphCompiler.h"
@@ -909,7 +910,7 @@ void FPCGGraphCompilerGPU::BuildComputeGraphStaticData(
 			{
 				if (InOutComputeGraph->StaticAttributeTable.AddAttribute(Key) == INDEX_NONE)
 				{
-					UE_LOG(LogPCG, Error, TEXT("FPCGGraphCompilerGPU: Static attribute table exceeded maximum size (%d), use the 'Dump Data Descriptions' setting on the GPU node(s) to list attributes that are present."), PCGComputeConstants::MAX_NUM_CUSTOM_ATTRS);
+					UE_LOG(LogPCG, Error, TEXT("FPCGGraphCompilerGPU: Static attribute table exceeded maximum size (%d), use the 'Dump Data Descriptions' setting on the GPU node(s) to list attributes that are present."), PCGDataCollectionPackingConstants::MAX_NUM_CUSTOM_ATTRS);
 					break;
 				}
 			}
@@ -919,7 +920,7 @@ void FPCGGraphCompilerGPU::BuildComputeGraphStaticData(
 		}
 	}
 
-	ensure(InOutComputeGraph->StaticAttributeTable.Num() <= PCGComputeConstants::MAX_NUM_CUSTOM_ATTRS);
+	ensure(InOutComputeGraph->StaticAttributeTable.Num() <= PCGDataCollectionPackingConstants::MAX_NUM_CUSTOM_ATTRS);
 }
 
 void FPCGGraphCompilerGPU::CreateDataInterfaces(

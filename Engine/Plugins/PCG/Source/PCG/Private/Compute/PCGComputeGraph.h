@@ -3,7 +3,7 @@
 #pragma once
 
 #include "Compute/PCGComputeCommon.h"
-#include "Compute/PCGDataForGPU.h"
+#include "Compute/PCGDataDescription.h"
 
 #include "ComputeFramework/ComputeGraph.h"
 #include "ComputeFramework/ComputeKernel.h"

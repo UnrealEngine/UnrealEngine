@@ -11,6 +11,7 @@
 
 class UPCGComputeKernel;
 class UPCGDataBinding;
+struct FPCGDataCollectionDesc;
 
 UCLASS(MinimalAPI, Abstract, ClassGroup = (Procedural))
 class UPCGComputeDataInterface : public UComputeDataInterface

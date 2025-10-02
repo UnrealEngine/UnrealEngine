@@ -12,6 +12,7 @@
 #include "Compute/PCGDataBinding.h"
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Compute/Elements/PCGComputeGraphElement.h"
+#include "Compute/Packing/PCGDataCollectionPacking.h"
 #include "Graph/PCGGPUGraphCompilationContext.h"
 #include "Helpers/PCGSettingsHelpers.h"
 
@@ -281,7 +282,7 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 		{
 			for (const FPCGKernelAttributeDesc& InAttrDesc : InDataDesc.AttributeDescs)
 			{
-				if (InAttrDesc.AttributeId >= PCGComputeConstants::NUM_RESERVED_ATTRS
+				if (InAttrDesc.AttributeId >= PCGDataCollectionPackingConstants::NUM_RESERVED_ATTRS
 					&& !OutDataDesc.AttributeDescs.ContainsByPredicate([InAttrDesc](const FPCGKernelAttributeDesc& OutAttrDesc)
 						{
 							// Note: We shouldn't need to check for uniqueness of attr Index, since attributes should all have unique index via

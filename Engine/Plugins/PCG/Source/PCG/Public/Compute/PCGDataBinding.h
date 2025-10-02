@@ -4,7 +4,7 @@
 
 #include "PCGData.h"
 #include "PCGSettings.h"
-#include "Compute/PCGDataForGPU.h"
+#include "Compute/PCGDataDescription.h"
 #include "Compute/PCGKernelParamsCache.h"
 
 #include "PCGDataBinding.generated.h"
@@ -15,6 +15,9 @@ class UPCGComputeGraph;
 class UPCGComputeKernel;
 struct FPCGContextHandle;
 struct FPCGKernelPin;
+struct FPCGProxyForGPUDataCollection;
+
+class FRDGPooledBuffer;
 
 USTRUCT()
 struct FPCGSpawnerPrimitives

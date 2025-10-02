@@ -4,13 +4,17 @@
 
 #include "PCGData.h"
 
-#include "Compute/PCGDataForGPU.h"
+#include "Compute/PCGDataDescription.h"
+
+#include "Misc/SpinLock.h"
 
 #include "PCGProxyForGPUData.generated.h"
 
-#define UE_API PCG_API
-
 struct FPCGContext;
+struct FPCGProxyForGPUDataCollection;
+
+class FRDGPooledBuffer;
+class FRHIGPUBufferReadback;
 
 USTRUCT()
 struct FPCGDataTypeInfoProxyForGPU : public FPCGDataTypeInfo
@@ -31,24 +35,24 @@ class UPCGProxyForGPUData : public UPCGData
 	GENERATED_BODY()
 
 public:
-	UE_API void Initialize(TSharedPtr<FPCGProxyForGPUDataCollection> InDataCollection, int InDataIndexInCollection);
+	void Initialize(TSharedPtr<FPCGProxyForGPUDataCollection> InDataCollection, int InDataIndexInCollection);
 
 	//~Begin UPCGData interface
 	PCG_ASSIGN_DEFAULT_TYPE_INFO(FPCGDataTypeInfoProxyForGPU)
 
-	UE_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
+	PCG_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	virtual bool CanBeSerialized() const override { return false; }
 	virtual bool HoldsTransientResources() const override { return true; }
 	virtual bool IsCacheable() const override { return false; }
-	UE_API virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr);
-	UE_API virtual EPCGDataType GetUnderlyingDataType() const override;
-	UE_API virtual FPCGDataTypeBaseId GetUnderlyingDataTypeId() const override;
+	PCG_API virtual void ReleaseTransientResources(const TCHAR* InReason = nullptr) override;
+	PCG_API virtual EPCGDataType GetUnderlyingDataType() const override;
+	PCG_API virtual FPCGDataTypeBaseId GetUnderlyingDataTypeId() const override;
 	//~End UPCGData interface
 
 	/** Returns the GPU info. Returns null if the buffer has been discarded. */
-	UE_API TSharedPtr<const FPCGProxyForGPUDataCollection> GetInputDataCollectionInfo() const;
+	TSharedPtr<const FPCGProxyForGPUDataCollection> GetInputDataCollectionInfo() const;
 
-	int GetDataIndexInCollection() const { return DataIndexInCollection; }
+	int GetDataIndexInCollection() const;
 
 	struct FReadbackResult
 	{
@@ -60,24 +64,65 @@ public:
 	};
 
 	/** Populates a CPU data object representing the GPU data, performing a readback from GPU->CPU if required. */
-	UE_API FReadbackResult GetCPUData(FPCGContext* InContext) const;
+	PCG_API FReadbackResult GetCPUData(FPCGContext* InContext) const;
 
 	/** Returns the element count for this data. Does not trigger a GPU->CPU readback. */
-	UE_API FIntVector4 GetElementCount() const;
+	FIntVector4 GetElementCount() const;
 
 	/** Returns a description of this data. Does not trigger a GPU->CPU readback. */
-	UE_API bool GetDescription(FPCGDataDesc& OutDescription) const;
+	bool GetDescription(FPCGDataDesc& OutDescription) const;
 
-	UE_API TSharedPtr<const FPCGProxyForGPUDataCollection> GetGPUInfo() const;
+	TSharedPtr<const FPCGProxyForGPUDataCollection> GetGPUInfo() const;
 
-protected:
-	UE_API TSharedPtr<FPCGProxyForGPUDataCollection> GetGPUInfoMutable() const;
+private:
+	TSharedPtr<FPCGProxyForGPUDataCollection> GetGPUInfoMutable() const;
 
-protected:
+private:
 	UPROPERTY()
 	int32 DataIndexInCollection = INDEX_NONE;
 
 	TSharedPtr<FPCGProxyForGPUDataCollection> DataCollectionOnGPU;
 };
 
-#undef UE_API
+/** A proxy for a data collection residing in a GPU buffer along with functionality to retrieve the data on the CPU. Holds onto GPU memory. */
+struct FPCGProxyForGPUDataCollection : public TSharedFromThis<FPCGProxyForGPUDataCollection>
+{
+public:
+	FPCGProxyForGPUDataCollection(TRefCountPtr<FRDGPooledBuffer> InBuffer, uint32 InBufferSizeBytes, TSharedPtr<const FPCGDataCollectionDesc> InDescription, const TArray<FString>& InStringTable);
+
+	/** Populates a CPU data object representing the GPU data for the given index, performing a readback from GPU->CPU if required. */
+	bool GetCPUData(FPCGContext* InContext, int32 InDataIndex, FPCGTaggedData& OutData);
+
+	const TRefCountPtr<FRDGPooledBuffer>& GetBuffer() const { return Buffer; }
+
+	uint32 GetBufferSizeBytes() const { return BufferSizeBytes; }
+
+	TSharedPtr<const FPCGDataCollectionDesc> GetDescription() const { return Description; }
+
+	const TArray<FString>& GetStringTable() const { return StringTable; }
+
+private:
+	/** Persistent GPU buffer that can be read back. Buffer will be freed when this ref count is 0. */
+	TRefCountPtr<FRDGPooledBuffer> Buffer;
+
+	uint32 BufferSizeBytes = 0;
+
+	TSharedPtr<const FPCGDataCollectionDesc> Description = nullptr;
+
+	/** Used to comprehend string IDs in buffer. */
+	TArray<FString> StringTable;
+
+	/** Read back data. Populated once upon first readback request. */
+	TArray<const FPCGTaggedData> ReadbackData;
+	TArray<TStrongObjectPtr<const UPCGData>> ReadbackDataRefs;
+
+	TSharedPtr<FRHIGPUBufferReadback> ReadbackRequest;
+
+	TArray<uint8> RawReadbackData;
+
+	std::atomic<bool> bReadbackDataProcessed = false;
+
+	bool bReadbackDataArrived = false;
+
+	UE::FSpinLock ReadbackLock;
+};

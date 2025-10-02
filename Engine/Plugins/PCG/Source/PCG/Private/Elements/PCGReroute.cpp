@@ -8,7 +8,7 @@
 #include "PCGModule.h"
 #include "PCGNode.h"
 #include "PCGPin.h"
-#include "Compute/PCGDataForGPU.h"
+#include "Compute/PCGDataDescription.h"
 #include "Helpers/PCGConversion.h"
 #include "Helpers/PCGSettingsHelpers.h"
 

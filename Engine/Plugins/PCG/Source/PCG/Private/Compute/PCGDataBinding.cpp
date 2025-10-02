@@ -9,10 +9,13 @@
 #include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGComputeKernel.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
+#include "Compute/Packing/PCGDataCollectionPacking.h"
 #include "Data/PCGPointData.h"
 #include "Elements/Metadata/PCGMetadataElementCommon.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
+
+#include "RenderGraphResources.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDataBinding)
 
@@ -436,18 +439,18 @@ void UPCGDataBinding::AddInputDataAttributesToTable()
 					AttributeIdentifier.MetadataDomain = PCGMetadataDomainID::Default;
 				}
 					
-				const EPCGKernelAttributeType AttributeType = PCGDataForGPUHelpers::GetAttributeTypeFromMetadataType(AttributeTypes[Index]);
+				const EPCGKernelAttributeType AttributeType = PCGDataDescriptionHelpers::GetAttributeTypeFromMetadataType(AttributeTypes[Index]);
 
 				if (AttributeTable.AddAttribute(AttributeIdentifier, AttributeType) == INDEX_NONE)
 				{
-					UE_LOG(LogPCG, Error, TEXT("Attribute table exceeded maximum size (%d), use the 'Dump Data Descriptions' setting on the GPU node(s) to list attributes that are present."), PCGComputeConstants::MAX_NUM_CUSTOM_ATTRS);
+					UE_LOG(LogPCG, Error, TEXT("Attribute table exceeded maximum size (%d), use the 'Dump Data Descriptions' setting on the GPU node(s) to list attributes that are present."), PCGDataCollectionPackingConstants::MAX_NUM_CUSTOM_ATTRS);
 					break;
 				}
 			}
 		}
 	}
 
-	ensure(AttributeTable.Num() <= PCGComputeConstants::MAX_NUM_CUSTOM_ATTRS);
+	ensure(AttributeTable.Num() <= PCGDataCollectionPackingConstants::MAX_NUM_CUSTOM_ATTRS);
 }
 
 void UPCGDataBinding::AddInputDataStringsToTable()
@@ -522,7 +525,7 @@ void UPCGDataBinding::AddInputDataStringsToTable()
 					AttributeIdentifier.MetadataDomain = PCGMetadataDomainID::Default;
 				}
 				
-				const EPCGKernelAttributeType AttributeType = PCGDataForGPUHelpers::GetAttributeTypeFromMetadataType(AttributeTypes[AttributeIndex]);
+				const EPCGKernelAttributeType AttributeType = PCGDataDescriptionHelpers::GetAttributeTypeFromMetadataType(AttributeTypes[AttributeIndex]);
 
 				if (AttributeType == EPCGKernelAttributeType::StringKey || AttributeType == EPCGKernelAttributeType::Name)
 				{

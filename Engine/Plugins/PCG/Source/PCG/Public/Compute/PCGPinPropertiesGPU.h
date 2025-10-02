@@ -3,7 +3,7 @@
 #pragma once
 
 #include "PCGPin.h"
-#include "Compute/PCGDataForGPU.h"
+#include "Compute/PCGDataDescription.h"
 
 #include "PCGPinPropertiesGPU.generated.h"
 

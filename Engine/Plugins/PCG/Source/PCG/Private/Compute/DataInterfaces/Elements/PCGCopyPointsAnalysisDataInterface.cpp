@@ -5,6 +5,7 @@
 #include "PCGContext.h"
 #include "Compute/PCGComputeKernel.h"
 #include "Compute/PCGDataBinding.h"
+#include "Compute/PCGDataDescription.h"
 #include "Elements/PCGCopyPoints.h"
 
 #include "GlobalRenderResources.h"

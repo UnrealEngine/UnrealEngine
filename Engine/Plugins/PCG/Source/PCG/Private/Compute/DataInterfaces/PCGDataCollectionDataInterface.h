@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Compute/PCGDataForGPU.h"
 #include "Compute/DataInterfaces/PCGComputeDataInterface.h"
 
 #include "RenderGraphResources.h"
@@ -11,6 +10,7 @@
 #include "PCGDataCollectionDataInterface.generated.h"
 
 struct FPCGComputeGraphContext;
+struct FPCGDataCollectionDesc;
 class FPCGDataCollectionDataInterfaceParameters;
 class FPCGDataUploadAdaptor;
 class UPCGDataBinding;

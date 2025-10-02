@@ -4,6 +4,7 @@
 
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGDataBinding.h"
+#include "Compute/PCGDataDescription.h"
 #include "Compute/BuiltInKernels/PCGCountUniqueAttributeValuesKernel.h"
 #include "Elements/Metadata/PCGMetadataPartition.h"
 #include "Elements/Metadata/PCGMetadataPartitionKernel.h"
