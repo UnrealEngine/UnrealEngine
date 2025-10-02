@@ -90,13 +90,14 @@ namespace UnrealBuildTool
 	/// </summary>
 	class GitSourceFileWorkingSet : ISourceFileWorkingSet
 	{
-		DirectoryReference RootDir;
+		readonly DirectoryReference RootDir;
 		Process? BackgroundProcess;
-		HashSet<FileReference> Files;
-		List<DirectoryReference> Directories;
-		List<string> ErrorOutput;
-		GitSourceFileWorkingSet? Inner;
-		ILogger Logger;
+		readonly object BackgroundProcessDisposeLock = new();
+		readonly Lazy<bool> BackgroundProcessDone;
+		readonly HashSet<FileReference> Files;
+		readonly List<DirectoryReference> Directories;
+		readonly List<string> ErrorOutput;
+		readonly GitSourceFileWorkingSet? Inner;
 
 		/// <summary>
 		/// Constructor
@@ -112,7 +113,6 @@ namespace UnrealBuildTool
 			Directories = [];
 			ErrorOutput = [];
 			this.Inner = Inner;
-			this.Logger = Logger;
 
 			Logger.LogInformation("Using 'git status' to determine working set for adaptive non-unity build ({RootDir}).", RootDir);
 
@@ -141,55 +141,37 @@ namespace UnrealBuildTool
 				BackgroundProcess.Dispose();
 				BackgroundProcess = null;
 			}
-		}
 
-		/// <summary>
-		/// Terminates the background process.
-		/// </summary>
-		private void TerminateBackgroundProcess()
-		{
-			if (BackgroundProcess != null)
+			BackgroundProcessDone = new Lazy<bool>(() =>
 			{
-				if (BackgroundProcess?.HasExited == false)
+				if (BackgroundProcess == null)
 				{
-					try
-					{
-						BackgroundProcess?.Kill();
-					}
-					catch
-					{
-					}
+					return true;
 				}
-				WaitForBackgroundProcess();
-			}
-		}
 
-		/// <summary>
-		/// Waits for the background to terminate.
-		/// </summary>
-		private void WaitForBackgroundProcess()
-		{
-			if (BackgroundProcess != null)
-			{
-				if (BackgroundProcess?.WaitForExit(500) == false)
+				if (BackgroundProcess.WaitForExit(500) == false)
 				{
 					Logger.LogInformation("Waiting for 'git status' command to complete");
 				}
-				if (BackgroundProcess?.WaitForExit(15000) == false)
+				if (BackgroundProcess.WaitForExit(15000) == false)
 				{
 					Logger.LogInformation("Terminating git child process due to timeout");
 					try
 					{
-						BackgroundProcess?.Kill();
+						BackgroundProcess.Kill();
 					}
 					catch
 					{
 					}
 				}
-				BackgroundProcess?.WaitForExit();
-				BackgroundProcess?.Dispose();
-				BackgroundProcess = null;
-			}
+				BackgroundProcess.WaitForExit();
+				lock (BackgroundProcessDisposeLock)
+				{
+					BackgroundProcess.Dispose();
+					BackgroundProcess = null;
+				}
+				return true;
+			});
 		}
 
 		/// <summary>
@@ -197,7 +179,20 @@ namespace UnrealBuildTool
 		/// </summary>
 		public void Dispose()
 		{
-			TerminateBackgroundProcess();
+			lock (BackgroundProcessDisposeLock)
+			{
+				if (BackgroundProcess != null && !BackgroundProcess.HasExited)
+				{
+					try
+					{
+						BackgroundProcess.Kill();
+					}
+					catch
+					{
+					}
+				}
+			}
+			bool _ = BackgroundProcessDone.Value;
 
 			Inner?.Dispose();
 		}
@@ -215,7 +210,8 @@ namespace UnrealBuildTool
 				return false;
 			}
 
-			WaitForBackgroundProcess();
+			bool _ = BackgroundProcessDone.Value;
+
 			if (Files.Contains(File.Location) || Directories.Any(x => File.Location.IsUnderDirectory(x)))
 			{
 				return true;

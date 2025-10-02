@@ -1137,7 +1137,7 @@ namespace UnrealBuildTool
 				// Note, there are (very) rare instances of this being the wrong makefile
 				// and that is when target rules change name of target. so there is a tiny chance we will waste some time loading a makefile that is not being used
 				Dictionary<FileReference, Task<(TargetMakefile?, bool)>> preLoadedMakefiles = [];
-				if (buildConfiguration.bUseUBTMakefiles)
+				if (buildConfiguration.bUseUBTMakefiles && buildConfiguration.bParallelMakefileGeneration) // Only preload if parallel is enabled to prevent workingSet from being called from multiple threads
 				{
 					for (int index = 0; index != descriptorCount; ++index)
 					{
