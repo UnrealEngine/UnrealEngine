@@ -1381,7 +1381,6 @@ void UMetaHumanCharacterEditorSubsystem::CreateMetaHumanInvisibleDrivingActor(TN
 TObjectPtr<AMetaHumanInvisibleDrivingActor> UMetaHumanCharacterEditorSubsystem::GetInvisibleDrivingActor(TNotNull<const UMetaHumanCharacter*> InCharacter)
 {
 	const TSharedRef<FMetaHumanCharacterEditorData>* FoundCharacterData = CharacterDataMap.Find(InCharacter);
-	EMetaHumanCharacterRigState RiggingState = GetRiggingState(InCharacter);
 	if (FoundCharacterData)
 	{
 		return FoundCharacterData->Get().InvisibleDrivingActor;
