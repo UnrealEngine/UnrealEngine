@@ -311,11 +311,15 @@ public:
 	bool TryReportGenerationManifest();
 	/**
 	 * Call the Splitter's PopulateGeneratorPackage if not yet called. Assumes GenerateList has been called.
+	 * This function executes support operations, needed for Populate and other calls, even if
+	 * PopulateGeneratorPackage is not allowed to be called due to skipping of the Generator's package save.
+	 * bPopulateCallAllowed=false executes those support functions without calling Populate.
 	 *
 	 * Logs errors and returns false on failure.
 	 */
 	bool TryCallPopulateGeneratorPackage(
-		TArray<ICookPackageSplitter::FGeneratedPackageForPopulate>& InOutGeneratedPackagesForPresave);
+		TArray<ICookPackageSplitter::FGeneratedPackageForPopulate>& InOutGeneratedPackagesForPresave,
+		bool bPopulateCallAllowed = true);
 	/**
 	 * Call the Splitter's PopulateGeneratedPackage if not yet called. Assumes GenerateList has been called. Logs
 	 * errors and returns false on failure.
