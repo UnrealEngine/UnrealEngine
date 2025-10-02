@@ -5744,7 +5744,6 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull
 					}
 				}
 
-				// we always adapt the neck for Identity fitting
 				FFitToTargetOptions FitToTargetOptions{ EAlignmentOptions::ScalingRotationTranslation, /*bDisableHighFrequencyDelta*/ true };
 
 				if (InImportParams.bUseMetricScale)
