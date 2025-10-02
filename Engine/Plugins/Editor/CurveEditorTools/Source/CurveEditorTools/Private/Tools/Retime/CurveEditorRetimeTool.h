@@ -67,7 +67,9 @@ private:
 	void OnDrag_MoveAnchors(const double DragDeltaFromStartPx);
 	/** Sort all anchors by input time to ensure they're always sorted from least to greatest as drawing and between segments counts on this behaviour. */
 	void SortAnchorsByTime();
-	
+	/** Calculate positions of keys on the curve after retiming and save them to ChannelData.LastDraggedFrameNumbers for setting the key positions in OnDrag_RetimeKeysAndAnchors. */
+	void RecomputeLastDraggedFrameNumbersFromDrag(const FCurveEditor& CurveEditor, const int32 ChannelIndex, const double DragDeltaFromStartPx);
+
 	/** Returns true if the key event is a scrub time key event */
 	bool IsScrubTimeKeyEvent(const FKeyEvent& InKeyEvent) const;
 
