@@ -6194,7 +6194,7 @@ void ULandscapeInfo::RegisterLandscapeActorWithProxyInternal(ALandscapeProxy* Pr
 			*/
 
 			const bool bIsLandscapeActor = Proxy == LandscapeActor;
-			const bool bProxyRequiresNonEditLayerConversion = bIsLandscapeActor ? LandscapeActor->GetEditLayersConst().IsEmpty() : !Proxy->HasEditLayersDataOnLoad();
+			const bool bProxyRequiresNonEditLayerConversion = bIsLandscapeActor ? LandscapeActor->GetEditLayersConst().IsEmpty() : (!Proxy->HasEditLayersDataOnLoad() && !Proxy->LandscapeComponents.IsEmpty());
 
 			if (!LandscapeActor->IsTemplate() && bProxyRequiresNonEditLayerConversion)
 			{
