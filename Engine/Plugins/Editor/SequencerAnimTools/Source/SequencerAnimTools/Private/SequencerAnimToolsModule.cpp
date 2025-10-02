@@ -29,6 +29,7 @@ void FSequencerAnimToolsModule::StartupModule()
 		MotionTrailOptions->OnDisplayPropertyChanged.AddRaw(this, &FSequencerAnimToolsModule::OnMotionTralOptionChanged);
 	}
 	FEditPivotCommands::Register();
+	FMotionTrailCommands::Register();
 
 }
 
@@ -42,6 +43,7 @@ void FSequencerAnimToolsModule::ShutdownModule()
 	}
 	*/
 	FEditPivotCommands::Unregister();
+	FMotionTrailCommands::Unregister();
 
 }
 

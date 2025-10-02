@@ -139,8 +139,6 @@ void UMotionTrailTool::SetupIntegration()
 
 	CommandBindings = MakeShareable(new FUICommandList);
 
-	FMotionTrailCommands::Register();
-
 	const FMotionTrailCommands& Commands = FMotionTrailCommands::Get();
 
 	CommandBindings->MapAction(
