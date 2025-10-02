@@ -475,12 +475,6 @@ struct FStateTreeCachedBindingData : UE::PropertyBinding::FCachedBindingData, TS
 			return false;
 		}
 
-		// Listener can only bind to dispatcher (prevents listener to listener)
-		if (IsDelegateListenerProperty(TargetProperty) && !IsDelegateDispatcherProperty(&SourceProperty))
-		{
-			return false;
-		}
-
 		if (IsOutputBinding() && !IsPropertyAccessibleForOutputBinding(InBindingChain))
 		{
 			return false;
