@@ -73,7 +73,6 @@ void SCustomDialog::Construct(const FArguments& InArgs)
 	if (InArgs._Buttons.Num() > 0)
 	{
 		VerticalBox->AddSlot()
-			.VAlign(InArgs._VAlignButtonBox)
 			.HAlign(InArgs._HAlignButtonBox)
 			.AutoHeight()
 			.Padding(InArgs._ButtonAreaPadding)

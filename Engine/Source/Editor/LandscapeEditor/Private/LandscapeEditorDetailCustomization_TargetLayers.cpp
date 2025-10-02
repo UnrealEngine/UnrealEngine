@@ -593,7 +593,6 @@ FReply FLandscapeEditorCustomNodeBuilder_TargetLayers::ShowAutoFillTargetLayerDi
 	const TSharedPtr<SCustomDialog> DialogWindow = SNew(SCustomDialog)
 		.Title(LOCTEXT("TargetLayerAutoFillLayers", "Auto-Fill Target Layer Assets"))
 		.HAlignButtonBox(HAlign_Center)
-		.VAlignButtonBox(VAlign_Center)
 		.Buttons({
 			SCustomDialog::FButton(
 				LOCTEXT("Unassigned Layers Only", "Unassigned Layers Only"), 
