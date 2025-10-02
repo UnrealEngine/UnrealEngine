@@ -21,6 +21,7 @@ public class MetaHumanLiveLinkSource : ModuleRules
 			"RenderCore",
 			"SlateCore",
 			"Slate",
+			"Projects",
 			"MetaHumanCoreTech"
 		});
 	}

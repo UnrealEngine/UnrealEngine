@@ -6,7 +6,7 @@
 
 
 
-class METAHUMANLIVELINKSOURCEEDITOR_API FMetaHumanLiveLinkSourceStyle : public FSlateStyleSet
+class METAHUMANLIVELINKSOURCE_API FMetaHumanLiveLinkSourceStyle : public FSlateStyleSet
 {
 public:
 
