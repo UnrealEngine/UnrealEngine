@@ -7,6 +7,7 @@
 #include "Misc/StringBuilder.h"
 #include "PlainPropsBind.h"
 #include "PlainPropsBuild.h"
+#include "PlainPropsSpecify.h"
 #include "PlainPropsBuildSchema.h"
 #include "PlainPropsInternalBuild.h"
 #include "PlainPropsInternalParse.h"
