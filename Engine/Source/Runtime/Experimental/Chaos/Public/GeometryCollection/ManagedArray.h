@@ -800,7 +800,7 @@ public:
 
 	virtual SIZE_T GetAllocatedSize() const override
 	{
-		return ManagedArrayTypeSize::GetAllocatedSize(Array);
+		return Array.GetAllocatedSize();
 	}
 
 	/**
