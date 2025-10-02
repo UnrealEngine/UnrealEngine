@@ -15,6 +15,7 @@
 #include "Materials/MaterialRenderProxy.h"
 #include "RHIStaticStates.h"
 #include "Shader/PreshaderEvaluate.h"
+#include "Shader/Preshader2.h"
 #include "ExternalTexture.h"
 
 #include "GlobalRenderResources.h"
@@ -168,7 +169,7 @@ FMaterialUniformExpressionType::FMaterialUniformExpressionType(const TCHAR* InNa
 void FMaterialUniformExpression::WriteNumberOpcodes(UE::Shader::FPreshaderData& OutData) const
 {
 	UE_LOG(LogMaterial, Warning, TEXT("Missing WriteNumberOpcodes impl for %s"), GetType()->GetName());
-	OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::ConstantZero).Write(UE::Shader::FType(UE::Shader::EValueType::Float1));
+	OutData.WriteOpcode(UE::Shader::EPreshaderOpcode::ConstantZero).Write(UE::Shader::EValueType::Float1);
 }
 
 void FUniformParameterOverrides::SetNumericOverride(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, const UE::Shader::FValue& Value)
@@ -839,8 +840,6 @@ void FUniformExpressionSet::SetVTLayer(int32 StackIndex, int32 VTLayerIndex, int
 void FUniformExpressionSet::WriteUniformPreshaderEntry(uint32 BufferOffset, UE::Shader::EValueType EntryType, const TFunction<void(UE::Shader::FPreshaderData&)>& EntryGenerator)
 {
 	FMaterialUniformPreshaderHeader& PreshaderHeader = UniformPreshaders.AddDefaulted_GetRef();
-	PreshaderHeader.FieldIndex = UniformPreshaderFields.Num();
-	PreshaderHeader.NumFields = 1;
 
 	PreshaderHeader.OpcodeOffset = UniformPreshaderData.Num();
 	{
@@ -848,10 +847,8 @@ void FUniformExpressionSet::WriteUniformPreshaderEntry(uint32 BufferOffset, UE::
 	}
 	PreshaderHeader.OpcodeSize = UniformPreshaderData.Num() - PreshaderHeader.OpcodeOffset;
 
-	FMaterialUniformPreshaderField& PreshaderField = UniformPreshaderFields.AddDefaulted_GetRef();
-	PreshaderField.BufferOffset = BufferOffset;
-	PreshaderField.Type = EntryType;
-	PreshaderField.ComponentIndex = 0;
+	PreshaderHeader.BufferOffset = BufferOffset;
+	PreshaderHeader.Type = EntryType;
 }
 
 void FUniformExpressionSet::GetGameThreadTextureValue(EMaterialTextureParameterType Type, int32 Index, const UMaterialInterface* MaterialInterface, const FMaterial& Material, UTexture*& OutValue, bool bAllowOverride) const
@@ -1205,31 +1202,37 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 
 		// Dump preshader results into buffer.
 		float* const PreshaderBuffer = (float*)BufferCursor;
-		FPreshaderStack PreshaderStack;
-		FPreshaderDataContext PreshaderBaseContext(UniformPreshaderData);
-		for (const FMaterialUniformPreshaderHeader& Preshader : UniformPreshaders)
+		if (UniformPreshaderData.bPreshader2)
 		{
-			FPreshaderDataContext PreshaderContext(PreshaderBaseContext, Preshader.OpcodeOffset, Preshader.OpcodeSize);
-			const FPreshaderValue Result = EvaluatePreshader(this, MaterialRenderContext, PreshaderStack, PreshaderContext);
-
-			// Fast path for non-structure float1 to float4 fields, which represents the vast majority of cases
-			EValueType FirstFieldType = UniformPreshaderFields[Preshader.FieldIndex].Type;
-			EValueType ResultType = Result.Type.ValueType;
-
-			// This min-max logic assumes that Float1 through Float4 are sequential in the EValueType enum, so we can do just two comparisons
-			// to detect if both Result and the destination field are float types.
-			static_assert((int32)EValueType::Float2 == (int32)EValueType::Float1 + 1);
-			static_assert((int32)EValueType::Float3 == (int32)EValueType::Float2 + 1);
-			static_assert((int32)EValueType::Float4 == (int32)EValueType::Float3 + 1);
-			
-			int32 MinValueType = FMath::Min((int32)FirstFieldType, (int32)ResultType);
-			int32 MaxValueType = FMath::Max((int32)FirstFieldType, (int32)ResultType);
-
-			for (uint32 FieldIndex = 0u; FieldIndex < Preshader.NumFields; ++FieldIndex)
+			// Preshader2 executes a single bytecode stream to write all outputs to the buffer.  UniformPreshaderBufferSize is a count of float4.
+			FPreshaderDataContext Preshader2Context(UniformPreshaderData, TArrayView<float>(PreshaderBuffer, UniformPreshaderBufferSize*4));
+			UE::Preshader2::Evaluate(Preshader2Context, &MaterialRenderContext);
+		}
+		else
+		{
+			FPreshaderStack PreshaderStack;
+			FPreshaderDataContext PreshaderBaseContext(UniformPreshaderData);
+			for (const FMaterialUniformPreshaderHeader& Preshader : UniformPreshaders)
 			{
+				FPreshaderDataContext PreshaderContext(PreshaderBaseContext, Preshader.OpcodeOffset, Preshader.OpcodeSize);
+				const FPreshaderValue Result = EvaluatePreshader(this, MaterialRenderContext, PreshaderStack, PreshaderContext);
+
+				// Fast path for non-structure float1 to float4 fields, which represents the vast majority of cases
+				EValueType FieldType = Preshader.Type;
+				EValueType ResultType = Result.Type.ValueType;
+
+				// This min-max logic assumes that Float1 through Float4 are sequential in the EValueType enum, so we can do just two comparisons
+				// to detect if both Result and the destination field are float types.
+				static_assert((int32)EValueType::Float2 == (int32)EValueType::Float1 + 1);
+				static_assert((int32)EValueType::Float3 == (int32)EValueType::Float2 + 1);
+				static_assert((int32)EValueType::Float4 == (int32)EValueType::Float3 + 1);
+
+				int32 MinValueType = FMath::Min((int32)FieldType, (int32)ResultType);
+				int32 MaxValueType = FMath::Max((int32)FieldType, (int32)ResultType);
+
 				if (MinValueType >= (int32)EValueType::Float1 && MaxValueType <= (int32)EValueType::Float4)
 				{
-					float* DestAddress = PreshaderBuffer + UniformPreshaderFields[Preshader.FieldIndex].BufferOffset;
+					float* DestAddress = PreshaderBuffer + Preshader.BufferOffset;
 
 					// Copy components that exist in both result and destination buffer
 					int32 NumCopyComponents = MinValueType - ((int32)EValueType::Float1 - 1);
@@ -1239,7 +1242,7 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 					}
 
 					// Zero out any additional components that exist in the destination buffer
-					int32 NumDestComponents = (int32)FirstFieldType - ((int32)EValueType::Float1 - 1);
+					int32 NumDestComponents = (int32)FieldType - ((int32)EValueType::Float1 - 1);
 					for (int32 i = NumCopyComponents; i < NumDestComponents; ++i)
 					{
 						*DestAddress++ = 0.0f;
@@ -1247,21 +1250,20 @@ void FUniformExpressionSet::FillUniformBuffer(const FMaterialRenderContext& Mate
 				}
 				else
 				{
-					const FMaterialUniformPreshaderField& PreshaderField = UniformPreshaderFields[Preshader.FieldIndex + FieldIndex];
-					const FValueTypeDescription UniformTypeDesc = GetValueTypeDescription(PreshaderField.Type);
+					const FValueTypeDescription UniformTypeDesc = GetValueTypeDescription(Preshader.Type);
 					const int32 NumFieldComponents = UniformTypeDesc.NumComponents;
 
-					const int32 NumResultComponents = FMath::Min<int32>(NumFieldComponents, Result.Component.Num() - PreshaderField.ComponentIndex);
+					const int32 NumResultComponents = FMath::Min<int32>(NumFieldComponents, Result.Component.Num());
 					check(NumResultComponents > 0);
 
 					// The type generated by the preshader might not match the expected type
-					FValue FieldValue(Result.Type.GetComponentType(PreshaderField.ComponentIndex), NumResultComponents);
+					FValue FieldValue(Result.Type.GetComponentType(0), NumResultComponents);
 					for (int32 i = 0; i < NumResultComponents; ++i)
 					{
-						FieldValue.Component[i] = Result.Component[PreshaderField.ComponentIndex + i];
+						FieldValue.Component[i] = Result.Component[i];
 					}
-					
-					CopyValueToUniformBuffer(FieldValue, PreshaderBuffer, PreshaderField.BufferOffset);
+
+					CopyValueToUniformBuffer(FieldValue, PreshaderBuffer, Preshader.BufferOffset);
 				}
 			}
 		}

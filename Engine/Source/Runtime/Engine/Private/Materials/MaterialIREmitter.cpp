@@ -8,6 +8,7 @@
 #include "Materials/MaterialExpressionTextureBase.h"
 #include "Materials/MaterialExternalCodeRegistry.h"
 #include "Materials/MaterialAggregate.h"
+#include "Shader/Preshader2.h"
 #include "Shader/ShaderTypes.h"
 #include "MaterialShared.h"
 #include "MaterialSharedPrivate.h"
@@ -1253,12 +1254,12 @@ UObject* FEmitter::GetTextureFromValue(MIR::FValueRef Texture)
 }
 
 // For now, only a small subset of opcodes are supported: TextureSize, TexelSize, and RuntimeVirtualTextureUniform.
-FValueRef FEmitter::PreshaderParameter(FType Type, UE::Shader::EPreshaderOpcode Opcode, FValueRef SourceParameter, FPreshaderParameterPayload Payload)
+FValueRef FEmitter::PreshaderParameter(FType Type, EPreshader2Opcode Opcode, FValueRef SourceParameter, FPreshaderParameterPayload Payload)
 {
 	checkf(
-		Opcode == UE::Shader::EPreshaderOpcode::TextureSize ||
-		Opcode == UE::Shader::EPreshaderOpcode::TexelSize ||
-		Opcode == UE::Shader::EPreshaderOpcode::RuntimeVirtualTextureUniform,
+		Opcode == EPreshader2Opcode::TextureSize ||
+		Opcode == EPreshader2Opcode::TexelSize ||
+		Opcode == EPreshader2Opcode::RuntimeVirtualTextureUniform,
 		TEXT("Preshader opcode (0x%X) not supported for parameters in new material translator"), (int32)Opcode
 	);
 

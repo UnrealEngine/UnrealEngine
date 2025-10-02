@@ -63,6 +63,9 @@ struct FMaterialIRValueAnalyzer
 	// Performs stage-specific analysis on the given value, if the value kind requires some.
 	void AnalyzeInStage(MIR::FValue* Value, MIR::EStage Stage);
 
+	// Return writable preshader data.
+	UE::Shader::FPreshaderData& GetPreshaderData() { return CompilationOutput->UniformExpressionSet.UniformPreshaderData; }
+
 	// The material being built.
 	UMaterial* Material{};
 	

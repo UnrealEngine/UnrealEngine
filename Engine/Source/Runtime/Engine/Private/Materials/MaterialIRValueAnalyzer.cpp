@@ -24,6 +24,7 @@
 #include "VT/RuntimeVirtualTexture.h"
 #include "UObject/Package.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
+#include "Shader/Preshader2.h"
 
 static void ErrorUnlessFeatureLevelSupported(FMaterialIRModule* Module, ERHIFeatureLevel::Type RequiredFeatureLevel, const TCHAR* Message)
 {
@@ -759,28 +760,11 @@ static void AnalyzePreshaderParameter(FMaterialIRValueAnalyzer& Analyzer, MIR::F
 
 	const uint32 GlobalComponentOffset = NextGlobalComponentOffset(Analyzer, PrimitiveType);
 
-	UniformExpressionSet.WriteUniformPreshaderEntry(
-		GlobalComponentOffset, UE::Shader::MakeValueType(UE::Shader::EValueComponentType::Float, PrimitiveType.NumComponents()),
-		[Parameter, SourceParameterName](UE::Shader::FPreshaderData& UniformPreshaderData) -> void
-		{
-			const FHashedMaterialParameterInfo HashedSourceParameterInfo{ SourceParameterName, EMaterialParameterAssociation::GlobalParameter, INDEX_NONE };
+	UE::Shader::FPreshaderData& PreshaderData = Analyzer.GetPreshaderData();
+	const FHashedMaterialParameterInfo HashedSourceParameterInfo{ SourceParameterName, EMaterialParameterAssociation::GlobalParameter, INDEX_NONE };
 
-			switch (Parameter->Opcode)
-			{
-			case UE::Shader::EPreshaderOpcode::TextureSize:
-			case UE::Shader::EPreshaderOpcode::TexelSize:
-				UniformPreshaderData.WriteOpcode(Parameter->Opcode).Write(HashedSourceParameterInfo).Write(Parameter->TextureIndex);
-				break;
-
-			case UE::Shader::EPreshaderOpcode::RuntimeVirtualTextureUniform:
-				UniformPreshaderData.WriteOpcode(Parameter->Opcode).Write(HashedSourceParameterInfo).Write(Parameter->TextureIndex).Write(Parameter->Payload.UniformIndex);
-				break;
-
-			default:
-				UE_MIR_UNREACHABLE();
-			}
-		}
-	);
+	// UniformIndex argument only applies for RuntimeVirtualTextureUniform, but it's harmless to pass it in regardless.
+	UE::Preshader2::EmitTextureOp(PreshaderData, Parameter->Opcode, (uint16)GlobalComponentOffset, HashedSourceParameterInfo, Parameter->TextureIndex, Parameter->Payload.UniformIndex);
 
 	Parameter->Analysis_PreshaderOffset = GlobalComponentOffset;
 }

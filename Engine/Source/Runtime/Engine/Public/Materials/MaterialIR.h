@@ -8,6 +8,7 @@
 #include "MaterialSceneTextureId.h"
 #include "Engine/TextureDefines.h"
 #include "Shader/Preshader.h"
+#include "Shader/Preshader2.h"
 
 #if WITH_EDITOR
 
@@ -1197,7 +1198,7 @@ struct FPreshaderParameter : TInstruction<VK_PreshaderParameter, 1>
 	FValue* SourceParameter;
 
 	// Specifies the opcode that needs to be encoded for this parameter. For now, only a small subset of opcodes are supported for material preshader parameters.
-	UE::Shader::EPreshaderOpcode Opcode;
+	EPreshader2Opcode Opcode;
 
 	// Index into UMaterialInterface::GetReferencedTextures() pointing to the source parameter's texture.
 	int32 TextureIndex;

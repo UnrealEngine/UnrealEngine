@@ -475,35 +475,26 @@ public:
 	LAYOUT_FIELD(uint16, BufferOffset); 	/** Offset in the preshader uniform buffer (in bytes) where result will be written */
 };
 
-class FMaterialUniformPreshaderField
-{
-	DECLARE_TYPE_LAYOUT(FMaterialUniformPreshaderField, NonVirtual);
-public:
-	LAYOUT_FIELD(uint32, BufferOffset); /** Offset in the uniform buffer where result will be written */
-	LAYOUT_FIELD(uint32, ComponentIndex);
-	LAYOUT_FIELD(UE::Shader::EValueType, Type);
-};
-
 class FMaterialUniformPreshaderHeader
 {
 	DECLARE_TYPE_LAYOUT(FMaterialUniformPreshaderHeader, NonVirtual);
 public:
 	friend inline bool operator==(const FMaterialUniformPreshaderHeader& Lhs, const FMaterialUniformPreshaderHeader& Rhs)
 	{
-		return Lhs.OpcodeOffset == Rhs.OpcodeOffset &&
-			Lhs.OpcodeSize == Rhs.OpcodeSize &&
-			Lhs.FieldIndex == Rhs.FieldIndex &&
-			Lhs.NumFields == Rhs.NumFields;
+		return Lhs.Type == Rhs.Type &&
+			Lhs.BufferOffset == Rhs.BufferOffset &&
+			Lhs.OpcodeOffset == Rhs.OpcodeOffset &&
+			Lhs.OpcodeSize == Rhs.OpcodeSize;
 	}
 	friend inline bool operator!=(const FMaterialUniformPreshaderHeader& Lhs, const FMaterialUniformPreshaderHeader& Rhs)
 	{
 		return !operator==(Lhs, Rhs);
 	}
 
+	LAYOUT_FIELD(UE::Shader::EValueType, Type);
+	LAYOUT_FIELD(uint16, BufferOffset); /** Offset in the uniform buffer where result will be written */
 	LAYOUT_FIELD(uint32, OpcodeOffset); /** Offset of the preshader opcodes, within the material's buffer */
 	LAYOUT_FIELD(uint32, OpcodeSize); /** Size of the preshader opcodes */
-	LAYOUT_FIELD(uint32, FieldIndex);
-	LAYOUT_FIELD(uint32, NumFields);
 };
 
 class FMaterialNumericParameterInfo
@@ -744,8 +735,8 @@ public:
 	void SetVTLayer(int32 StackIndex, int32 VTLayerIndex, int32 TextureIndex);
 
 	/// Writes a new uniform preshader entry.
-	/// @param BufferOffset Specifies the location in the preshader buffer where the result of the preshader instruction will be written to. See FMaterialUniformPreshaderField::BufferOffset.
-	/// @param EntryType Specifies the value type of the preshader instruction output. See FMaterialUniformPreshaderField::Type.
+	/// @param BufferOffset Specifies the location in the preshader buffer where the result of the preshader instruction will be written to. See FMaterialUniformPreshaderHeader::BufferOffset.
+	/// @param EntryType Specifies the value type of the preshader instruction output. See FMaterialUniformPreshaderHeader::Type.
 	/// @param EntryGenerator Callback that writes the preshader opcodes.
 	void WriteUniformPreshaderEntry(uint32 BufferOffset, UE::Shader::EValueType EntryType, const TFunction<void(UE::Shader::FPreshaderData&)>& EntryGenerator);
 
@@ -773,10 +764,10 @@ protected:
 	friend class FMaterialRenderProxy;
 	friend class FMaterialVirtualTextureStack;
 	friend class FDebugUniformExpressionSet;
+	friend struct FMaterialIRValueAnalyzer;
 
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialUniformParameterEvaluation>, UniformParameterEvaluations);
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialUniformPreshaderHeader>, UniformPreshaders);
-	LAYOUT_FIELD(TMemoryImageArray<FMaterialUniformPreshaderField>, UniformPreshaderFields);
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialNumericParameterInfo>, UniformNumericParameters);
 	LAYOUT_ARRAY(TMemoryImageArray<FMaterialTextureParameterInfo>, UniformTextureParameters, NumMaterialTextureParameterTypes);
 	LAYOUT_FIELD(TMemoryImageArray<FMaterialExternalTextureParameterInfo>, UniformExternalTextureParameters);

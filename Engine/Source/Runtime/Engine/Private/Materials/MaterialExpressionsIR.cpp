@@ -255,6 +255,7 @@
 #include "MaterialShared.h"
 #include "Misc/MemStackUtility.h"
 #include "RenderUtils.h"
+#include "Shader/Preshader2.h"
 #include "TextureResource.h"
 #include "ColorManagement/ColorSpace.h"
 
@@ -1572,10 +1573,10 @@ void UMaterialExpressionTextureProperty::Build(MIR::FEmitter& Em)
 
 	const bool bTexelSizeInUVSpace = Property == TMTM_TexelSize;
 
-	const UE::Shader::EPreshaderOpcode PreshaderOpcode =
+	const EPreshader2Opcode PreshaderOpcode =
 		bTexelSizeInUVSpace
-			? UE::Shader::EPreshaderOpcode::TexelSize
-			: UE::Shader::EPreshaderOpcode::TextureSize;
+			? EPreshader2Opcode::TexelSize
+			: EPreshader2Opcode::TextureSize;
 
 	UObject* SourceParameterTexture = Em.GetTextureFromValue(TextureValue);
 	if (!SourceParameterTexture)
@@ -1781,7 +1782,7 @@ void UMaterialExpressionRuntimeVirtualTextureSample::Build(MIR::FEmitter& Em)
 	{
 		const UE::Shader::EValueType UniformType = URuntimeVirtualTexture::GetUniformParameterType(UniformIndex);
 		Uniforms[UniformIndex] = Em.PreshaderParameter(
-			MIR::FType::FromShaderType(UniformType), UE::Shader::EPreshaderOpcode::RuntimeVirtualTextureUniform,
+			MIR::FType::FromShaderType(UniformType), EPreshader2Opcode::RuntimeVirtualTextureUniform,
 			TextureObjects[0], MIR::FPreshaderParameterPayload{ .UniformIndex = UniformIndex });
 	}
 
