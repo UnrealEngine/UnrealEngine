@@ -370,12 +370,15 @@ FTimespan FTedsAssetData::ProcessAddedAssets(const FTimespan& AllowedTime)
 
 	uint32 BatchStartIndex = AddedAssets.Num() - BatchSize;
 
-	TConstArrayView<FAssetData> AssetBatch(&AddedAssets[BatchStartIndex], BatchSize);
+	TConstArrayView<FAssetData> BatchView(&AddedAssets[BatchStartIndex], BatchSize);
+	TArray<FAssetData> AssetBatch = TSet<FAssetData>(BatchView).Array(); // TODO: Profile set dedupe perf and explore other options such as sorting the main queue
+
 	TArray<int32> Contexts;
 	TArray<FPopulateAssetDataRowArgs> PopulateRowArgs;
 	PopulateRowArgs.AddDefaulted(AssetBatch.Num());
 
-	ParallelForWithTaskContext(TEXT("Populating TEDS Asset Registry Asset Data"), Contexts, AssetBatch.Num(), ParallelForMinBatchSize, [&PopulateRowArgs, &AssetBatch, this](int32& ValidAssetCount, int32 Index)
+	ParallelForWithTaskContext(TEXT("Populating TEDS Asset Registry Asset Data"), Contexts, AssetBatch.Num(),
+		ParallelForMinBatchSize, [&PopulateRowArgs, &AssetBatch, this](int32& ValidAssetCount, int32 Index)
 		{
 			FPopulateAssetDataRowArgs RowArgs;
 			const FAssetData& AssetData = AssetBatch[Index];
@@ -585,7 +588,8 @@ FTimespan FTedsAssetData::ProcessAddedPaths(const FTimespan& AllowedTime)
 
 	uint32 BatchStartIndex = AddedPaths.Num() - BatchSize;
 
-	TConstArrayView<FName> PathBatch(&AddedPaths[BatchStartIndex], BatchSize);
+	TConstArrayView<FName> PathView(&AddedPaths[BatchStartIndex], BatchSize); // TODO: Profile set dedupe perf and explore other options such as sorting the main queue
+	TArray<FName> PathBatch(TSet<FName>(PathView).Array());
 
 	TArray<int32> PreparePathRowContexts;
 	TArray<FPopulatePathRowArgs> PopulateRowArgs;

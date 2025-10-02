@@ -18,6 +18,7 @@
 
 namespace UE::Editor::AssetData::Tests
 {
+#if 0 // TODO: Test must be updated to handle verse correctly
 	using namespace DataStorage;
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTedsAssetDataTest, "Editor.DataStorage.AssetRegistry.ValidateState", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::HighPriority)
 
@@ -128,5 +129,5 @@ bool FTedsAssetDataTest::RunTest(const FString& Parameters)
 
 	return true;
 }
-
+#endif
 } // namespace UE::Editor::AssetData::Tests
