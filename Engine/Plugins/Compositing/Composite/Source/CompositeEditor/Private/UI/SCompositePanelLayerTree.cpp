@@ -1166,30 +1166,51 @@ void SCompositePanelLayerTree::FillCompositeActorTree(bool bPreserveSelection)
 
 	if (TreeView.IsValid())
 	{
-		for (const TPair<ACompositeActor*, int32>& Pair : ItemsToReselect)
+		// Silence any selection changes while re-selecting, and track if the selection has changed (i.e. the originally selected items no longer exist)
+		// If the selection has changed at the end of re-selection, the selection changed delegate will be invoked manually
+		bool bSelectionChanged = false;
 		{
-			ACompositeActor* CompositeActorToReselect = Pair.Key;
-			int32 LayerToReselect = Pair.Value;
+			TGuardValue<bool> SilenceSelectionChangesGuard(bSilenceSelectionChanges, true);
+		
+			for (const TPair<ACompositeActor*, int32>& Pair : ItemsToReselect)
+			{
+				ACompositeActor* CompositeActorToReselect = Pair.Key;
+				int32 LayerToReselect = Pair.Value;
 
-			const int32 CompositeActorItemIndex = FilteredCompositeActorTreeItems.IndexOfByPredicate([CompositeActorToReselect](const FCompositeActorTreeItemPtr& InItem)
-			{
-				return InItem->CompositeActor == CompositeActorToReselect;
-			});
+				const int32 CompositeActorItemIndex = FilteredCompositeActorTreeItems.IndexOfByPredicate([CompositeActorToReselect](const FCompositeActorTreeItemPtr& InItem)
+				{
+					return InItem->CompositeActor == CompositeActorToReselect;
+				});
 
-			if (CompositeActorItemIndex == INDEX_NONE)
-			{
-				continue;
-			}
+				if (CompositeActorItemIndex == INDEX_NONE)
+				{
+					// Composite actor that was previously selected is no longer in the list, likely from deletion, so
+					// we must invoke SelectionChanged to notify any external widgets (e.g. details panel) to clear and refresh
+					bSelectionChanged = true;
+					continue;
+				}
 
-			FCompositeActorTreeItemPtr CompositeActorItem = FilteredCompositeActorTreeItems[CompositeActorItemIndex];
-			if (LayerToReselect == CompositeActorItem->LayerIndex)
-			{
-				TreeView->SetItemSelection(CompositeActorItem, true);
+				FCompositeActorTreeItemPtr CompositeActorItem = FilteredCompositeActorTreeItems[CompositeActorItemIndex];
+				if (LayerToReselect == CompositeActorItem->LayerIndex)
+				{
+					TreeView->SetItemSelection(CompositeActorItem, true);
+				}
+				else if (CompositeActorItem->Children.IsValidIndex(LayerToReselect) && !CompositeActorItem->Children[LayerToReselect]->bFilteredOut)
+				{
+					TreeView->SetItemSelection(CompositeActorItem->Children[LayerToReselect], true);
+				}
+				else
+				{
+					// Index of composite layer that was previously selected is no longer valid, indicating the layer was deleted, so
+					// we must invoke SelectionChanged to notify any external widgets (e.g. details panel) to clear and refresh
+					bSelectionChanged = true;
+				}
 			}
-			else if (CompositeActorItem->Children.IsValidIndex(LayerToReselect) && !CompositeActorItem->Children[LayerToReselect]->bFilteredOut)
-			{
-				TreeView->SetItemSelection(CompositeActorItem->Children[LayerToReselect], true);
-			}
+		}
+
+		if (bSelectionChanged)
+		{
+			OnLayerSelectionChanged(nullptr, ESelectInfo::Direct);
 		}
 	}
 }
@@ -1611,6 +1632,11 @@ void SCompositePanelLayerTree::OnGlobalEnabledCheckStateChanged(ECheckBoxState C
 
 void SCompositePanelLayerTree::OnLayerSelectionChanged(FCompositeActorTreeItemPtr InTreeItem, ESelectInfo::Type SelectInfo)
 {
+	if (bSilenceSelectionChanges)
+	{
+		return;
+	}
+	
 	TArray<FCompositeActorTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FCompositeActorTreeItemPtr>();
 	
 	TArray<UObject*> SelectedLayers;

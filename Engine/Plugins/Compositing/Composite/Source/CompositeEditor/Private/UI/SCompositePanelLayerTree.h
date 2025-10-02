@@ -200,6 +200,9 @@ private:
 
 	/** Cached field of view to re-apply once piloting ends. */
 	TOptional<float> CachedViewFOV;
+
+	/** When true, selection changes in the tree view will not invoke the SelectionChanged delegate */
+	bool bSilenceSelectionChanges = false;
 	
 	friend class SCompositePanelLayerTreeItemRow;
 	friend class SCompositePanelLayerTreeToolbar;
