@@ -72,6 +72,8 @@ bool VTaskGroup::AddTask(FAllocationContext, VTask& Task)
 
 bool VTaskGroup::AddTaskTransactionally(FAllocationContext, VTask& Task)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8465");
+
 	// Only root-level tasks are needed in the task group.
 	// Child tasks can be found by walking the task graph.
 	if (Task.Parent != nullptr)
@@ -98,6 +100,8 @@ bool VTaskGroup::RemoveTask(FAllocationContext, VTask& Task)
 
 bool VTaskGroup::RemoveTaskTransactionally(FAllocationContext, VTask& Task)
 {
+	AutoRTFM::UnreachableIfClosed("#jira SOL-8465");
+
 	FCellUniqueLock Lock(Mutex);
 
 	bool bFoundTask = false;
