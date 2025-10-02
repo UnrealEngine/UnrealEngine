@@ -10277,6 +10277,27 @@ FPrimaryAssetId UWorld::GetPrimaryAssetId() const
 	return FPrimaryAssetId();
 }
 
+static bool PostProcessVolumeLess(const FPostProcessVolumeProperties& PropertiesA, const FPostProcessVolumeProperties& PropertiesB, double SizeB)
+{
+	if (PropertiesA.Priority != PropertiesB.Priority)
+	{
+		return PropertiesA.Priority < PropertiesB.Priority;
+	}
+	if (PropertiesA.bIsUnbound != PropertiesB.bIsUnbound)
+	{
+		// Unbounded volumes sort first.
+		return PropertiesA.bIsUnbound;
+	}
+	if (PropertiesA.Size != SizeB)
+	{
+		// Larger sizes sort first.
+		return PropertiesA.Size > SizeB;
+	}
+
+	// Finally, sort by guid.
+	return PropertiesA.VolumeGuid < PropertiesB.VolumeGuid;
+}
+
 void UWorld::InsertPostProcessVolume(IInterface_PostProcessVolume* InVolume)
 {
 	const int32 NumVolumes = PostProcessVolumes.Num();
@@ -10286,31 +10307,43 @@ void UWorld::InsertPostProcessVolume(IInterface_PostProcessVolume* InVolume)
 	for (; InsertIndex < NumVolumes; InsertIndex++)
 	{
 		IInterface_PostProcessVolume* CurrentVolume = PostProcessVolumes[InsertIndex];
+		if (CurrentVolume == InVolume)
+		{
+			return;
+		}
+
 		FPostProcessVolumeProperties CurrentProperties = CurrentVolume->GetProperties();
 
-		if (TargetProperties.Priority < CurrentProperties.Priority)
+		if (PostProcessVolumeLess(TargetProperties, CurrentProperties, PostProcessVolumeCachedSizes[InsertIndex]))
 		{
 			break;
 		}
-		else if (TargetProperties.Priority > CurrentProperties.Priority)
-		{
-			continue;
-		}
-		if (TargetProperties.bIsUnbound && !CurrentProperties.bIsUnbound)
-		{
-			break;
-		}
-		if (CurrentVolume == InVolume)
+	}
+
+	// Check the remainder of the array to see if InVolume is already present.  The caller may have changed TargetProperties.Size
+	// from what was originally cached, making the "Size > CurrentCachedSize" comparison inconsistent, meaning the existing item will not
+	// have been reached in the loop.
+	for (int32 Index = InsertIndex + 1; Index < NumVolumes; Index++)
+	{
+		if (PostProcessVolumes[Index] == InVolume)
 		{
 			return;
 		}
 	}
 	PostProcessVolumes.Insert(InVolume, InsertIndex);
+	PostProcessVolumeCachedSizes.Insert(TargetProperties.Size, InsertIndex);
 }
 
-void UWorld::RemovePostProcessVolume(IInterface_PostProcessVolume* InVolume)
+bool UWorld::RemovePostProcessVolume(IInterface_PostProcessVolume* InVolume)
 {
-	PostProcessVolumes.RemoveSingle(InVolume);
+	int32 RemoveIndex;
+	if (PostProcessVolumes.Find(InVolume, RemoveIndex))
+	{
+		PostProcessVolumes.RemoveAt(RemoveIndex);
+		PostProcessVolumeCachedSizes.RemoveAt(RemoveIndex);
+		return true;
+	}
+	return false;
 }
 
 void UWorld::InitializeSubsystems()

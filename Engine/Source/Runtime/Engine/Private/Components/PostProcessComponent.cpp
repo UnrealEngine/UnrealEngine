@@ -40,6 +40,18 @@ void UPostProcessComponent::Serialize(FArchive& Ar)
 	}
 }
 
+void UPostProcessComponent::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+#if WITH_EDITOR
+	if (!HasAnyFlags(EObjectFlags::RF_ClassDefaultObject | EObjectFlags::RF_DefaultSubObject) && !VolumeGuid.IsValid())
+	{
+		VolumeGuid = FGuid::NewGuid();
+	}
+#endif
+}
+
 bool UPostProcessComponent::EncompassesPoint(FVector Point, float SphereRadius/*=0.f*/, float* OutDistanceToPoint)
 {
 	UShapeComponent* ParentShape = Cast<UShapeComponent>(GetAttachParent());

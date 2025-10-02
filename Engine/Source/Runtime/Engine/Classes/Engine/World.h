@@ -1903,14 +1903,19 @@ public:
 	/** Inserts a post process volume into the world in priority order */
 	UE_API void InsertPostProcessVolume(IInterface_PostProcessVolume* InVolume);
 
-	/** Removes a post process volume from the world */
-	UE_API void RemovePostProcessVolume(IInterface_PostProcessVolume* InVolume);
+	/** Removes a post process volume from the world.  Returns true if it was successfully removed. */
+	UE_API bool RemovePostProcessVolume(IInterface_PostProcessVolume* InVolume);
 
 	/** Called when a scene view for this world needs the worlds post process settings computed */
 	UE_API void AddPostProcessingSettings(FVector ViewLocation, FSceneView* SceneView);
 
 	/** An array of post processing volumes, sorted in ascending order of priority.					*/
 	TArray< IInterface_PostProcessVolume * > PostProcessVolumes;
+
+private:
+	/** Caches the size of each volume at the time of insertion, for sort determinism in case it later changes.  One for one with PostProcessVolumes above. */
+	TArray<double> PostProcessVolumeCachedSizes;
+public:
 
 	/** Set of AudioVolumes sorted by  */
 	// TODO: Make this be property UPROPERTY(Transient)
