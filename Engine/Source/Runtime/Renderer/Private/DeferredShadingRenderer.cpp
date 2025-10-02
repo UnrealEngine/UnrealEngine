@@ -312,12 +312,6 @@ static TAutoConsoleVariable<float> CVarNaniteViewMeshLODBiasMin(
 	TEXT("Minimum LOD offset for rasterizing Nanite meshes for the main viewport (Default = -2)."),
 	ECVF_RenderThreadSafe);
 
-static TAutoConsoleVariable<bool> CVarNaniteForceStreamingUpdate(
-	TEXT("r.Nanite.ForceStreamingUpdate"), false,
-	TEXT("Temporary mitigation for corruption issues that can occur when Nanite Streaming update isn't called after meshes have been added. This can happen when UpdateSceneCaptureContents gets the SceneUpdateInputs instead."),
-	ECVF_RenderThreadSafe);
-
-
 namespace Lumen
 {
 	extern bool AnyLumenHardwareRayTracingPassEnabled();
@@ -1905,16 +1899,11 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 
 	UE::SVT::GetStreamingManager().BeginAsyncUpdate(GraphBuilder);
 
-	bool bUpdateNaniteStreaming = false;
 	bool bVisualizeNanite = false;
 	if (bNaniteEnabled)
 	{
-		if (SceneUpdateInputs || CVarNaniteForceStreamingUpdate.GetValueOnRenderThread())
-		{
-			Nanite::GGlobalResources.Update(GraphBuilder);
-			Nanite::GStreamingManager.BeginAsyncUpdate(GraphBuilder);
-			bUpdateNaniteStreaming = true;
-		}
+		Nanite::GGlobalResources.Update(GraphBuilder);
+		Nanite::GStreamingManager.BeginAsyncUpdate(GraphBuilder);
 
 		FNaniteVisualizationData& NaniteVisualization = GetNaniteVisualizationData();
 		if (Views.Num() > 0)
@@ -2244,18 +2233,12 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 	if (bNaniteEnabled)
 	{
 		// Must happen before any Nanite rendering in the frame
-		if (bUpdateNaniteStreaming)
-		{
-			Nanite::GStreamingManager.EndAsyncUpdate(GraphBuilder);
+		Nanite::GStreamingManager.EndAsyncUpdate(GraphBuilder);
 
-			const TMap<uint32, uint32> ModifiedResources = Nanite::GStreamingManager.GetAndClearModifiedResources();
+		const TMap<uint32, uint32> ModifiedResources = Nanite::GStreamingManager.GetAndClearModifiedResources();
 #if RHI_RAYTRACING
-			if (RendererOutput == ERendererOutput::FinalSceneColor)
-			{
-				Nanite::GRayTracingManager.RequestUpdates(ModifiedResources);
-			}
+		Nanite::GRayTracingManager.RequestUpdates(ModifiedResources);
 #endif
-		}
 	}
 
 	// Virtual texturing isn't needed for depth prepass
@@ -2605,11 +2588,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 		}
 
 		FroxelRenderer = RenderOcclusionLambda();
-
-		if (bUpdateNaniteStreaming)
-		{
-			Nanite::GStreamingManager.SubmitFrameStreamingRequests(GraphBuilder);
-		}
 
 		CopySceneCaptureComponentToTarget(GraphBuilder, SceneTextures, ViewFamilyTexture, ViewFamilyDepthTexture, ViewFamily, Views);
 	}
@@ -3141,11 +3119,6 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 					}
 				}
 			}
-		}
-
-		if (bUpdateNaniteStreaming)
-		{
-			Nanite::GStreamingManager.SubmitFrameStreamingRequests(GraphBuilder);
 		}
 
 		{
