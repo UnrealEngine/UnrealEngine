@@ -215,7 +215,10 @@ private:
 	void CheckForNameChanges();
 
 #if WITH_EDITOR
+	void OnEndPIE(bool bIsSimulating);
 	void OnShutdownPIE(bool bIsSimulating);
+	FDelegateHandle ShutdownPIEHandle;
+	FDelegateHandle EndPIEHandle;
 #endif
 
 private:
