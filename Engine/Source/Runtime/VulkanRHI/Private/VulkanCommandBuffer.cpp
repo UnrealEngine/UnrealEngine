@@ -28,7 +28,7 @@ FVulkanCommandBuffer::FVulkanCommandBuffer(FVulkanDevice& InDevice, FVulkanComma
 	FScopeLock ScopeLock(CommandBufferPool.GetCS());
 	AllocMemory();
 
-	if (InDevice.GetOptionalExtensions().HasAnyExtendedDynamicState())
+	if (InDevice.GetOptionalExtensions().HasAnyExtendedDynamicState() || InDevice.SupportsShaderObjects())
 	{
 		LastDynamicStateUpdate = new FGfxPipelineDesc();
 		FMemory::Memzero(*LastDynamicStateUpdate);
@@ -247,8 +247,9 @@ void FVulkanCommandBuffer::SetUnusedDynamicStates()
 		VulkanRHI::vkCmdSetDepthClampEnableEXT(CommandBufferHandle, false);
 		VulkanRHI::vkCmdSetAlphaToOneEnableEXT(CommandBufferHandle, false);
 		VulkanRHI::vkCmdSetLogicOpEnableEXT(CommandBufferHandle, false);
+		//VulkanRHI::vkCmdSetLogicOpEXT(CommandBufferHandle, VK_LOGIC_OP_CLEAR);  // ignored when LogicOpEnable is false
 		VulkanRHI::vkCmdSetPrimitiveRestartEnableEXT(CommandBufferHandle, false);
-		VulkanRHI::vkCmdSetFrontFaceEXT(CommandBufferHandle, VK_FRONT_FACE_COUNTER_CLOCKWISE);
+		VulkanRHI::vkCmdSetFrontFaceEXT(CommandBufferHandle, VK_FRONT_FACE_CLOCKWISE);
 		VulkanRHI::vkCmdSetLineWidth(CommandBufferHandle, 1.0f);
 		VulkanRHI::vkCmdSetStencilCompareMask(CommandBufferHandle, VK_STENCIL_FACE_FRONT_AND_BACK, MAX_uint32);
 		VulkanRHI::vkCmdSetStencilWriteMask(CommandBufferHandle, VK_STENCIL_FACE_FRONT_AND_BACK, MAX_uint32);

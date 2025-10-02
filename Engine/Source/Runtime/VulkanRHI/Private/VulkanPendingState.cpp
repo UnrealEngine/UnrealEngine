@@ -497,6 +497,11 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandListContext& Context)
 
 void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBuffer)
 {
+	const bool bHasEXTExtendedDynamicState1 = Device.GetOptionalExtensions().HasEXTExtendedDynamicState1 || Device.SupportsShaderObjects();
+	const bool bHasEXTExtendedDynamicState2 = Device.GetOptionalExtensions().HasEXTExtendedDynamicState2 || Device.SupportsShaderObjects();
+	const bool bHasEXTExtendedDynamicState3 = Device.GetOptionalExtensions().HasEXTExtendedDynamicState3 || Device.SupportsShaderObjects();
+	const bool bHasEXTVertexInputDynamicState = Device.GetOptionalExtensions().HasEXTVertexInputDynamicState || Device.SupportsShaderObjects();
+
 	const bool bNeedsUpdateViewport = !CommandBuffer.bHasViewport || Viewports.Num() != CommandBuffer.CurrentViewports.Num() ||
 		(FMemory::Memcmp((const void*)CommandBuffer.CurrentViewports.GetData(), (const void*)Viewports.GetData(), Viewports.Num() * sizeof(VkViewport)) != 0);
 	// Validate and update Viewport
@@ -513,7 +518,7 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 			FlippedViewport.height = -FlippedViewport.height;
 		}
 
-		if (Device.GetOptionalExtensions().HasEXTExtendedDynamicState1)
+		if (bHasEXTExtendedDynamicState1)
 		{
 			VulkanRHI::vkCmdSetViewportWithCountEXT(CommandBuffer.GetHandle(), FlippedViewports.Num(), FlippedViewports.GetData());
 		}
@@ -530,7 +535,7 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 		(FMemory::Memcmp((const void*)CommandBuffer.CurrentScissors.GetData(), (const void*)Scissors.GetData(), Scissors.Num() * sizeof(VkRect2D)) != 0);
 	if (bNeedsUpdateScissor)
 	{
-		if (Device.GetOptionalExtensions().HasEXTExtendedDynamicState1)
+		if (bHasEXTExtendedDynamicState1)
 		{
 			VulkanRHI::vkCmdSetScissorWithCountEXT(CommandBuffer.GetHandle(), Scissors.Num(), Scissors.GetData());
 		}
@@ -573,7 +578,7 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 
 	// NOTE: All of the different VK_DYNAMIC_STATE_* values being set can be found in VulkanPipeline.cpp
 
-	if (Device.GetOptionalExtensions().HasEXTExtendedDynamicState1)
+	if (bHasEXTExtendedDynamicState1)
 	{
 		check(LastDynamicStateUpdate);
 
@@ -645,7 +650,7 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 		VULKAN_DYNAMIC_STATE_BLOCK_END();
 	}
 
-	if (Device.GetOptionalExtensions().HasEXTExtendedDynamicState2)
+	if (bHasEXTExtendedDynamicState2)
 	{
 		// VK_DYNAMIC_STATE_DEPTH_BIAS_ENABLE
 		const float OldDepthBiasConstantFactor = NewDynamicState.Rasterizer.DepthBiasConstantFactor;
@@ -653,14 +658,14 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 		VulkanRHI::vkCmdSetDepthBiasEnableEXT(CommandBuffer.GetHandle(), (NewDynamicState.Rasterizer.DepthBiasConstantFactor != 0.0f) ? VK_TRUE : VK_FALSE);
 		// Put back the old value if VK_DYNAMIC_STATE_DEPTH_BIAS is int use so that it gets updated
 		// Note: this does mean we call enable for each DepthBiasConstantFactor
-		if (Device.GetOptionalExtensions().HasEXTExtendedDynamicState3)
+		if (bHasEXTExtendedDynamicState3)
 		{
 			LastDynamicStateUpdate->Rasterizer.DepthBiasConstantFactor = OldDepthBiasConstantFactor;
 		}
 		VULKAN_DYNAMIC_STATE_BLOCK_END();
 	}
 
-	if (Device.GetOptionalExtensions().HasEXTExtendedDynamicState3)
+	if (bHasEXTExtendedDynamicState3)
 	{
 		// VK_DYNAMIC_STATE_POLYGON_MODE_EXT
 		VULKAN_DYNAMIC_STATE_BLOCK_START(Rasterizer.PolygonMode);
@@ -739,7 +744,7 @@ void FVulkanPendingGfxState::UpdateDynamicStates(FVulkanCommandBuffer& CommandBu
 		}
 	}
 
-	if (Device.GetOptionalExtensions().HasEXTVertexInputDynamicState)
+	if (bHasEXTVertexInputDynamicState)
 	{
 		bDirtyDynamicVertexInput = bDirtyDynamicVertexInput || bForceUpdate;
 

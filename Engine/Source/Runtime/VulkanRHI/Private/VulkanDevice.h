@@ -578,14 +578,8 @@ public:
 
 	bool SupportsShaderObjects() const
 	{
+		// NOTE: No need to check individual dynamic state extension, they all get enabled by turning on shader objects
 		return OptionalDeviceExtensions.HasEXTShaderObject &&
-			// Extended dynamic states make it possible to create the pipeline library at shader creation,
-			// and they allow for a single library for vertex_input and fragment_output_state
-			OptionalDeviceExtensions.HasEXTExtendedDynamicState1 &&
-			OptionalDeviceExtensions.HasEXTExtendedDynamicState2 &&
-			OptionalDeviceExtensions.HasEXTExtendedDynamicState3 &&
-			// use a single vertex input stage for all pipelines
-			OptionalDeviceExtensions.HasEXTVertexInputDynamicState &&
 			// dynamic rendering removes need for renderpass at pipeline creation
 			OptionalDeviceExtensions.HasKHRDynamicRendering &&  
 			// in bindless a single pipeline layout is needed
