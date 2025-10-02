@@ -141,27 +141,55 @@ namespace Gauntlet
 		}
 
 		/// <summary>
-		/// Report an error
+		/// Report an error - Legacy.  Instead, please consider using ReportInterrupt for functional test problems, or ReportFailure for actual test failures
 		/// </summary>
 		/// <param name="Message"></param>
 		/// <param name="Args"></param>
 		public virtual void ReportError(string Message, params object[] Args)
 		{
-			Phases.Current?.AddEvent(Logging.LogLevel.Error, Message, Args);
-			AddTestEvent(new UnrealTestEvent(EventSeverity.Error, Message, Args));
-			if (!LogWarningsAndErrorsAfterSummary) { Log.Error(KnownLogEvents.Gauntlet_TestEvent, Message, Args); }
-			if (GetTestStatus() == TestStatus.Complete && GetTestResult() == TestResult.Passed)
-			{
-				SetUnrealTestResult(TestResult.Failed);
-			}
+			// While "ReportError" might logically/syntactically be closer to the "ReportInterrupt" functionality, it historically matches
+			// up with "ReportFailure".  That's why we have all three (for now, at least).
+			ReportFailure(Message, Args);
 		}
 
-		/// <summary>
-		/// Report a warning
-		/// </summary>
-		/// <param name="Message"></param>
-		/// <param name="Args"></param>
-		public virtual void ReportWarning(string Message, params object[] Args)
+        /// <summary>
+        /// Report a test-halting error that is NOT directly related to the behavior that is being tested.
+        /// </summary>
+        /// <param name="Message"></param>
+        /// <param name="Args"></param>
+        public virtual void ReportInterrupt(string Message, params object[] Args)
+        {
+            Message = string.Format(Message, Args);
+            AddTestEvent(new UnrealTestEvent(EventSeverity.Fatal, Message, Enumerable.Empty<string>()));
+            if (!LogWarningsAndErrorsAfterSummary) { Log.Critical(KnownLogEvents.Gauntlet_FatalEvent, Message); }
+            if (GetTestStatus() == TestStatus.Complete && GetTestResult() == TestResult.Passed)
+            {
+                SetUnrealTestResult(TestResult.OperationalException);
+            }
+        }
+
+        /// <summary>
+        /// Report a test failure.  Specifically, the behavior that is targeted by the test case did not function as expected.
+        /// </summary>
+        /// <param name="Message"></param>
+        /// <param name="Args"></param>
+        public virtual void ReportFailure(string Message, params object[] Args)
+        {
+            Message = string.Format(Message, Args);
+            AddTestEvent(new UnrealTestEvent(EventSeverity.Error, Message, Enumerable.Empty<string>()));
+            if (!LogWarningsAndErrorsAfterSummary) { Log.Error(KnownLogEvents.Gauntlet_TestEvent, Message); }
+            if (GetTestStatus() == TestStatus.Complete && GetTestResult() == TestResult.Passed)
+            {
+                SetUnrealTestResult(TestResult.Failed);
+            }
+        }
+
+        /// <summary>
+        /// Report a warning
+        /// </summary>
+        /// <param name="Message"></param>
+        /// <param name="Args"></param>
+        public virtual void ReportWarning(string Message, params object[] Args)
 		{
 			Phases.Current?.AddEvent(Logging.LogLevel.Warning, Message, Args);
 			AddTestEvent(new UnrealTestEvent(EventSeverity.Warning, Message, Args));
@@ -1162,8 +1190,15 @@ namespace Gauntlet
 			// Update Test node result from Role processed results when they don't match
 			if (GetTestResult() == TestResult.Passed && RoleResults.Any(R => R.ProcessResult != UnrealProcessResult.ExitOk))
 			{
-				SetTestResult(TestResult.Failed);
-			}
+				if (RoleResults.Any(R => R.ProcessResult == UnrealProcessResult.TimeOut))
+				{
+					SetTestResult(TestResult.TimedOut);
+				}
+				else
+				{
+                    SetTestResult(TestResult.OperationalException);
+                }
+            }
 
 			string Message = string.Empty;
 			ITestReport Report = null;
@@ -2596,7 +2631,7 @@ namespace Gauntlet
 		/// </summary>
 		public sealed override TestResult GetTestResult()
 		{
-			if (UnrealTestResult == TestResult.Invalid)
+            if (UnrealTestResult == TestResult.Invalid)
 			{
 				UnrealTestResult = GetUnrealTestResult();
 			}
@@ -2609,7 +2644,7 @@ namespace Gauntlet
 		/// </summary>
 		public override void SetTestResult(TestResult testResult)
 		{
-			UnrealTestResult = testResult;
+            UnrealTestResult = testResult;
 		}
 
 		/// <summary>
@@ -2620,7 +2655,7 @@ namespace Gauntlet
 		/// <returns></returns>
 		protected void SetUnrealTestResult(TestResult Result)
 		{
-			if (GetTestStatus() != TestStatus.Complete)
+            if (GetTestStatus() != TestStatus.Complete)
 			{
 				throw new Exception("SetUnrealTestResult() called while test is incomplete!");
 			}
@@ -2644,19 +2679,34 @@ namespace Gauntlet
 			return RoleResults.Where(R => R.ProcessResult != UnrealProcessResult.ExitOk && R.LogSummary.HasAbnormalExit);
 		}
 
+        /// <summary>
+        /// Return all artifacts that are considered to have caused the test to fail
+        /// </summary>
+        /// <returns></returns>
+        protected virtual IEnumerable<UnrealRoleResult> GetRolesThatFailed()
+        {
+            if (RoleResults == null)
+            {
+                Log.Warning("RoleResults was null, unable to check for failures");
+                return Enumerable.Empty<UnrealRoleResult>();
+            }
+
+            return RoleResults.Where(R => R.ProcessResult == UnrealProcessResult.TestFailure);
+        }
+
 		/// <summary>
-		/// Return all artifacts that are considered to have caused the test to fail
+		/// Return all artifacts that are considered to have caused a test Interrupt
 		/// </summary>
 		/// <returns></returns>
-		protected virtual IEnumerable<UnrealRoleResult> GetRolesThatFailed()
+		protected virtual IEnumerable<UnrealRoleResult> GetRolesThatInterrupted()
 		{
 			if (RoleResults == null)
 			{
-				Log.Warning("RoleResults was null, unable to check for failures");
+				Log.Warning("RoleResults was null, unable to check for Interrupts");
 				return Enumerable.Empty<UnrealRoleResult>();
 			}
 
-			return RoleResults.Where(R => R.ProcessResult != UnrealProcessResult.ExitOk);
+			return RoleResults.Where(R => R.ProcessResult != UnrealProcessResult.ExitOk && R.ProcessResult != UnrealProcessResult.TestFailure);
 		}
 
 		/// <summary>
@@ -2668,9 +2718,13 @@ namespace Gauntlet
 		{
 			int ExitCode = 0;
 
-			// Let the test try and diagnose things as best it can
-			IEnumerable<UnrealRoleResult> FailedRoles = GetRolesThatFailed();
+            // Let the test try and diagnose things as best it can
+            List<UnrealRoleResult> InterruptRoles = GetRolesThatInterrupted().ToList();
+            List<UnrealRoleResult> FailedRoles = GetRolesThatFailed().ToList();
 
+			bool bInterruptFound = false;
+
+			// Prioritizing Failed tests over Interrupted tests, because Failed tests are more likely to be the result of a product bug.
 			if (FailedRoles.Any())
 			{
 				foreach (var Role in FailedRoles)
@@ -2679,11 +2733,22 @@ namespace Gauntlet
 				}
 				ExitCode = FailedRoles.FirstOrDefault().ExitCode;
 			}
+			else if (InterruptRoles.Any())
+            {
+				bInterruptFound = true;
+                foreach (var Role in InterruptRoles)
+                {
+                    Log.Info("Test Interrupt because {Role} exited with {ExitCode}. ({Result})", Role.Artifacts.SessionRole, Role.ExitCode, Role.Summary);
+                }
+                ExitCode = InterruptRoles.FirstOrDefault().ExitCode;
+            }
 
-			// If it didn't find an error, overrule it as a failure if the test was cancelled
-			if (ExitCode == 0 && WasCancelled)
+			// This is a bit of an extrapolation from the original code, which looked for a combination of a good exit code but with a "cancelled" flag, 
+			// and then marked that combination as "Failed".  Since we're now splitting "failures" from other problems, we're going a bit more granular.
+			// Since we have a "Cancelled" test result available, we'll make use of it, and chalk any other interrupt up as a general "OperationalException".
+			if (bInterruptFound)
 			{
-				return TestResult.Failed;
+				return (ExitCode == 0 && WasCancelled) ? TestResult.Cancelled : TestResult.OperationalException;
 			}
 
 			return ExitCode == 0 ? TestResult.Passed : TestResult.Failed;
@@ -2711,11 +2776,11 @@ namespace Gauntlet
 			int Errors = 0;
 			int Warnings = 0;
 
-			bool TestFailed = GetTestResult() != TestResult.Passed;
+			bool TestHadErrors = GetTestResult() != TestResult.Passed;
 
 			// Good/Bad news upfront
-			string Prefix = TestFailed ? "Error: " : "";
-			string WarningStatement = (HasWarnings && !TestFailed) ? " With Warnings" : "";
+			string Prefix = TestHadErrors ? "Error: " : "";
+			string WarningStatement = (HasWarnings && !TestHadErrors) ? " With Warnings" : "";
 			string ResultString = string.Format(" ### {0}{1} {2}{3} ***\n", Prefix, this.Name, GetTestResult(), WarningStatement);
 			Log.Info(ResultString);
 
@@ -2745,7 +2810,7 @@ namespace Gauntlet
 				string.Format(" * Result: {0}", GetTestResult())
 			}.Where(L => !string.IsNullOrEmpty(L))));
 
-			if (TestFailed && GetRolesThatFailed().Where(R => R.ProcessResult == UnrealProcessResult.Unknown).Any())
+			if (TestHadErrors && GetRolesThatFailed().Where(R => R.ProcessResult == UnrealProcessResult.Unknown).Any())
 			{
 				Log.Info("");
 				Log.Error(KnownLogEvents.Gauntlet_TestEvent, " * {Name} failed due to undiagnosed reasons", this.Name);

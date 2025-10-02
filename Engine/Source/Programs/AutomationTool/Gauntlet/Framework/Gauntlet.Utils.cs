@@ -454,6 +454,7 @@ namespace Gauntlet
 		{
 			OutputMessage(Format, EventId, Logging.LogLevel.Warning, Args: Args);
 		}
+
 		static public void Error(string Format, params object[] Args)
 		{
 			Error(KnownLogEvents.Gauntlet, Format, Args);
@@ -461,6 +462,15 @@ namespace Gauntlet
 		static public void Error(Logging.EventId EventId, string Format, params object[] Args)
 		{
 			OutputMessage(Format, EventId, Logging.LogLevel.Error, false, Args);
+		}
+
+		static public void Critical(string Format, params object[] Args)
+		{
+			Critical(KnownLogEvents.Gauntlet, Format, Args);
+		}
+		static public void Critical(Logging.EventId EventId, string Format, params object[] Args)
+		{
+			OutputMessage(Format, EventId, Logging.LogLevel.Critical, false, Args);
 		}
 	}
 
