@@ -41,19 +41,19 @@ if (GetAttribute<AttributeType>(Macro_Custom##AttributeName##Key.Key, ValueData)
 }																					\
 return bResult;
 
-#define IMPLEMENT_MESH_BUILD_ASSET_TO_VALUE(AttributeName, PropertyName)	\
+#define IMPLEMENT_MESH_BUILD_ASSET_TO_VALUE(AttributeName, AttributeType, PropertyName)	\
 if (UStaticMesh* StaticMesh = Cast<UStaticMesh>(Asset))								\
 {																					\
 	if (StaticMesh->GetNumSourceModels() > 0)										\
 	{																				\
-		return SetAttribute(Macro_Custom##AttributeName##Key.Key, StaticMesh->GetSourceModel(0).BuildSettings.PropertyName);	\
+		return SetAttribute<AttributeType>(Macro_Custom##AttributeName##Key.Key, StaticMesh->GetSourceModel(0).BuildSettings.PropertyName);	\
 	}																				\
 }																					\
 else if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Asset))					\
 {																					\
 	if (FSkeletalMeshLODInfo* LodInfo = SkeletalMesh->GetLODInfo(0))				\
 	{																				\
-		return SetAttribute(Macro_Custom##AttributeName##Key.Key, LodInfo->BuildSettings.PropertyName);	\
+		return SetAttribute<AttributeType>(Macro_Custom##AttributeName##Key.Key, LodInfo->BuildSettings.PropertyName);	\
 	}																				\
 }																					\
 return false;
@@ -63,7 +63,7 @@ return false;
 #define IMPLEMENT_MESH_BUILD_VALUE_TO_ASSET(AttributeName, AttributeType, PropertyName)	\
 return false;
 
-#define IMPLEMENT_MESH_BUILD_ASSET_TO_VALUE(AttributeName, PropertyName)	\
+#define IMPLEMENT_MESH_BUILD_ASSET_TO_VALUE(AttributeName, AttributeType, PropertyName)	\
 return false;
 #endif // else WITH_EDITOR
 
@@ -388,7 +388,7 @@ bool UInterchangeMeshFactoryNode::ApplyCustomRecomputeNormalsToAsset(UObject* As
 
 bool UInterchangeMeshFactoryNode::FillCustomRecomputeNormalsFromAsset(UObject* Asset)
 {
-	IMPLEMENT_MESH_BUILD_ASSET_TO_VALUE(RecomputeNormals, bRecomputeNormals);
+	IMPLEMENT_MESH_BUILD_ASSET_TO_VALUE(RecomputeNormals, bool, bRecomputeNormals);
 }
 
 bool UInterchangeMeshFactoryNode::GetCustomRecomputeTangents(bool& AttributeValue) const
@@ -408,7 +408,7 @@ bool UInterchangeMeshFactoryNode::ApplyCustomRecomputeTangentsToAsset(UObject* A
 
 bool UInterchangeMeshFactoryNode::FillCustomRecomputeTangentsFromAsset(UObject* Asset)
 {
-	IMPLEMENT_MESH_BUILD_ASSET_TO_VALUE(RecomputeTangents, bRecomputeTangents);
+	IMPLEMENT_MESH_BUILD_ASSET_TO_VALUE(RecomputeTangents, bool, bRecomputeTangents);
 }
 
 bool UInterchangeMeshFactoryNode::GetCustomUseMikkTSpace(bool& AttributeValue) const
@@ -428,7 +428,7 @@ bool UInterchangeMeshFactoryNode::ApplyCustomUseMikkTSpaceToAsset(UObject* Asset
 
 bool UInterchangeMeshFactoryNode::FillCustomUseMikkTSpaceFromAsset(UObject* Asset)
 {
-	IMPLEMENT_MESH_BUILD_ASSET_TO_VALUE(UseMikkTSpace, bUseMikkTSpace);
+	IMPLEMENT_MESH_BUILD_ASSET_TO_VALUE(UseMikkTSpace, bool, bUseMikkTSpace);
 }
 
 bool UInterchangeMeshFactoryNode::GetCustomComputeWeightedNormals(bool& AttributeValue) const
@@ -448,7 +448,7 @@ bool UInterchangeMeshFactoryNode::ApplyCustomComputeWeightedNormalsToAsset(UObje
 
 bool UInterchangeMeshFactoryNode::FillCustomComputeWeightedNormalsFromAsset(UObject* Asset)
 {
-	IMPLEMENT_MESH_BUILD_ASSET_TO_VALUE(ComputeWeightedNormals, bComputeWeightedNormals);
+	IMPLEMENT_MESH_BUILD_ASSET_TO_VALUE(ComputeWeightedNormals, bool, bComputeWeightedNormals);
 }
 
 bool UInterchangeMeshFactoryNode::GetCustomUseHighPrecisionTangentBasis(bool& AttributeValue) const
@@ -468,7 +468,7 @@ bool UInterchangeMeshFactoryNode::ApplyCustomUseHighPrecisionTangentBasisToAsset
 
 bool UInterchangeMeshFactoryNode::FillCustomUseHighPrecisionTangentBasisFromAsset(UObject* Asset)
 {
-	IMPLEMENT_MESH_BUILD_ASSET_TO_VALUE(UseHighPrecisionTangentBasis, bUseHighPrecisionTangentBasis);
+	IMPLEMENT_MESH_BUILD_ASSET_TO_VALUE(UseHighPrecisionTangentBasis, bool, bUseHighPrecisionTangentBasis);
 }
 
 bool UInterchangeMeshFactoryNode::GetCustomUseFullPrecisionUVs(bool& AttributeValue) const
@@ -488,7 +488,7 @@ bool UInterchangeMeshFactoryNode::ApplyCustomUseFullPrecisionUVsToAsset(UObject*
 
 bool UInterchangeMeshFactoryNode::FillCustomUseFullPrecisionUVsFromAsset(UObject* Asset)
 {
-	IMPLEMENT_MESH_BUILD_ASSET_TO_VALUE(UseFullPrecisionUVs, bUseFullPrecisionUVs);
+	IMPLEMENT_MESH_BUILD_ASSET_TO_VALUE(UseFullPrecisionUVs, bool, bUseFullPrecisionUVs);
 }
 
 bool UInterchangeMeshFactoryNode::GetCustomUseBackwardsCompatibleF16TruncUVs(bool& AttributeValue) const
@@ -507,7 +507,7 @@ bool UInterchangeMeshFactoryNode::ApplyCustomUseBackwardsCompatibleF16TruncUVsTo
 }
 bool UInterchangeMeshFactoryNode::FillCustomUseBackwardsCompatibleF16TruncUVsFromAsset(UObject* Asset)
 {
-	IMPLEMENT_MESH_BUILD_ASSET_TO_VALUE(UseBackwardsCompatibleF16TruncUVs, bUseBackwardsCompatibleF16TruncUVs);
+	IMPLEMENT_MESH_BUILD_ASSET_TO_VALUE(UseBackwardsCompatibleF16TruncUVs, bool, bUseBackwardsCompatibleF16TruncUVs);
 }
 
 bool UInterchangeMeshFactoryNode::GetCustomRemoveDegenerates(bool& AttributeValue) const
@@ -527,7 +527,7 @@ bool UInterchangeMeshFactoryNode::ApplyCustomRemoveDegeneratesToAsset(UObject* A
 
 bool UInterchangeMeshFactoryNode::FillCustomRemoveDegeneratesFromAsset(UObject* Asset)
 {
-	IMPLEMENT_MESH_BUILD_ASSET_TO_VALUE(RemoveDegenerates, bRemoveDegenerates);
+	IMPLEMENT_MESH_BUILD_ASSET_TO_VALUE(RemoveDegenerates, bool, bRemoveDegenerates);
 }
 
 void UInterchangeMeshFactoryNode::CopyWithObject(const UInterchangeFactoryBaseNode* SourceNode, UObject* Object)

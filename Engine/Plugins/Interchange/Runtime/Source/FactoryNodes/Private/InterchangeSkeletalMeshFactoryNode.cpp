@@ -30,12 +30,12 @@ if (GetAttribute<AttributeType>(Macro_Custom##AttributeName##Key.Key, ValueData)
 }																					\
 return bResult;
 
-#define IMPLEMENT_SKELETALMESH_BUILD_ASSET_TO_VALUE(AttributeName, PropertyName)					\
+#define IMPLEMENT_SKELETALMESH_BUILD_ASSET_TO_VALUE(AttributeName, AttributeType, PropertyName)					\
 if (USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(Asset))						\
 {																					\
 	if (FSkeletalMeshLODInfo* LodInfo = SkeletalMesh->GetLODInfo(0))				\
 	{																				\
-		return SetAttribute(Macro_Custom##AttributeName##Key.Key, LodInfo->BuildSettings.PropertyName);	\
+		return SetAttribute<AttributeType>(Macro_Custom##AttributeName##Key.Key, LodInfo->BuildSettings.PropertyName);	\
 	}																				\
 }																					\
 return false;
@@ -45,7 +45,7 @@ return false;
 #define IMPLEMENT_SKELETAL_BUILD_VALUE_TO_ASSET(AttributeName, AttributeType, PropertyName)	\
 return false;
 
-#define IMPLEMENT_SKELETALMESH_BUILD_ASSET_TO_VALUE(AttributeName, PropertyName)					\
+#define IMPLEMENT_SKELETALMESH_BUILD_ASSET_TO_VALUE(AttributeName, AttributeType, PropertyName)					\
 return false;
 
 #endif //else WITH_EDIOTR
@@ -151,7 +151,7 @@ bool UInterchangeSkeletalMeshFactoryNode::ApplyCustomUseHighPrecisionSkinWeights
 }
 bool UInterchangeSkeletalMeshFactoryNode::FillCustomUseHighPrecisionSkinWeightsFromAsset(UObject* Asset)
 {
-	IMPLEMENT_SKELETALMESH_BUILD_ASSET_TO_VALUE(UseHighPrecisionSkinWeights, bUseHighPrecisionSkinWeights);
+	IMPLEMENT_SKELETALMESH_BUILD_ASSET_TO_VALUE(UseHighPrecisionSkinWeights, bool, bUseHighPrecisionSkinWeights);
 }
 
 bool UInterchangeSkeletalMeshFactoryNode::GetCustomThresholdPosition(float& AttributeValue) const
@@ -168,7 +168,7 @@ bool UInterchangeSkeletalMeshFactoryNode::ApplyCustomThresholdPositionToAsset(UO
 }
 bool UInterchangeSkeletalMeshFactoryNode::FillCustomThresholdPositionFromAsset(UObject* Asset)
 {
-	IMPLEMENT_SKELETALMESH_BUILD_ASSET_TO_VALUE(ThresholdPosition, ThresholdPosition);
+	IMPLEMENT_SKELETALMESH_BUILD_ASSET_TO_VALUE(ThresholdPosition, float, ThresholdPosition);
 }
 
 bool UInterchangeSkeletalMeshFactoryNode::GetCustomThresholdTangentNormal(float& AttributeValue) const
@@ -185,7 +185,7 @@ bool UInterchangeSkeletalMeshFactoryNode::ApplyCustomThresholdTangentNormalToAss
 }
 bool UInterchangeSkeletalMeshFactoryNode::FillCustomThresholdTangentNormalFromAsset(UObject* Asset)
 {
-	IMPLEMENT_SKELETALMESH_BUILD_ASSET_TO_VALUE(ThresholdTangentNormal, ThresholdTangentNormal);
+	IMPLEMENT_SKELETALMESH_BUILD_ASSET_TO_VALUE(ThresholdTangentNormal, float, ThresholdTangentNormal);
 }
 
 bool UInterchangeSkeletalMeshFactoryNode::GetCustomThresholdUV(float& AttributeValue) const
@@ -202,7 +202,7 @@ bool UInterchangeSkeletalMeshFactoryNode::ApplyCustomThresholdUVToAsset(UObject*
 }
 bool UInterchangeSkeletalMeshFactoryNode::FillCustomThresholdUVFromAsset(UObject* Asset)
 {
-	IMPLEMENT_SKELETALMESH_BUILD_ASSET_TO_VALUE(ThresholdUV, ThresholdUV);
+	IMPLEMENT_SKELETALMESH_BUILD_ASSET_TO_VALUE(ThresholdUV, float, ThresholdUV);
 }
 
 bool UInterchangeSkeletalMeshFactoryNode::GetCustomMorphThresholdPosition(float& AttributeValue) const
@@ -219,7 +219,7 @@ bool UInterchangeSkeletalMeshFactoryNode::ApplyCustomMorphThresholdPositionToAss
 }
 bool UInterchangeSkeletalMeshFactoryNode::FillCustomMorphThresholdPositionFromAsset(UObject* Asset)
 {
-	IMPLEMENT_SKELETALMESH_BUILD_ASSET_TO_VALUE(MorphThresholdPosition, MorphThresholdPosition);
+	IMPLEMENT_SKELETALMESH_BUILD_ASSET_TO_VALUE(MorphThresholdPosition, float, MorphThresholdPosition);
 }
 
 bool UInterchangeSkeletalMeshFactoryNode::GetCustomBoneInfluenceLimit(int32& AttributeValue) const
@@ -236,7 +236,7 @@ bool UInterchangeSkeletalMeshFactoryNode::ApplyCustomBoneInfluenceLimitToAsset(U
 }
 bool UInterchangeSkeletalMeshFactoryNode::FillCustomBoneInfluenceLimitFromAsset(UObject* Asset)
 {
-	IMPLEMENT_SKELETALMESH_BUILD_ASSET_TO_VALUE(BoneInfluenceLimit, BoneInfluenceLimit);
+	IMPLEMENT_SKELETALMESH_BUILD_ASSET_TO_VALUE(BoneInfluenceLimit, int32, BoneInfluenceLimit);
 }
 
 bool UInterchangeSkeletalMeshFactoryNode::GetCustomMergeMorphTargetShapeWithSameName(bool& AttributeValue) const
