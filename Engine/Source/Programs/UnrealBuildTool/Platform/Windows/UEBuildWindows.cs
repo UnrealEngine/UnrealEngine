@@ -611,8 +611,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		[RequiresUniqueBuildEnvironment]
 		[XmlConfigFile(Category = "WindowsPlatform")]
-		[CommandLine("-StrictInline")]
-		public bool bStrictInlineConformance { get; set; } = false;
+		[CommandLine("-NoStrictInline", Value = "false")]
+		public bool bStrictInlineConformance { get; set; } = true;
 
 		/// <summary>
 		/// Enables preprocessor conformance (/Zc:preprocessor).

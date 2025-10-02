@@ -71,15 +71,21 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Whether to merge module and generated unity files for faster compilation.
 		/// </summary>
-		[Obsolete("Deprecated in UE5.3; use DisableMergingModuleAndGeneratedFilesInUnityFiles instead")]
+		[Obsolete("Deprecated in UE5.3 - use DisableMergingModuleAndGeneratedFilesInUnityFiles instead")]
 		public bool bMergeModuleAndGeneratedUnityFiles { get; set; }
 
 		/// <summary>
 		/// Whether to add additional information to the unity files, such as '_of_X' in the file name. Not recommended.
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
-		[Obsolete("Deprecated in UE5.6")]
+		[Obsolete("Deprecated in UE5.6 - Caused unnecessary rebuilds when generated unity files change")]
 		public bool bDetailedUnityFiles { get; set; }
+
+		/// <summary>
+		/// Whether to use the :FASTLINK option when building with /DEBUG to create local PDBs on Windows. No longer recommended.
+		/// </summary>
+		[Obsolete("Deprecated in UE5.7 - No longer recommended")]
+		public bool? bUseFastPDBLinking { get; set; }
 
 		/// <summary>
 		/// Whether to globally disable debug info generation; Obsolete, please use TargetRules.DebugInfoMode instead
@@ -91,6 +97,12 @@ namespace UnrealBuildTool
 			get => DebugInfo == DebugInfoMode.None;
 			set => DebugInfo = value ? DebugInfo = DebugInfoMode.None : DebugInfo = DebugInfoMode.Full;
 		}
+
+		/// <summary>
+		/// Generate dependency files by preprocessing. Obsolete.
+		/// </summary>
+		[Obsolete("Deprecated in UE5.6 - bPreprocessDepends is no longer supported")]
+		public bool bPreprocessDepends { get; set; }
 
 		/// <summary>
 		/// Whether to enable support for C++20 coroutines
@@ -109,7 +121,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Disable supports for inlining gen.cpps
 		/// </summary>
-		[Obsolete("Deprecated in UE5.3; the engine code relies on inlining generated cpp files to compile")]
+		[Obsolete("Deprecated in UE5.3 - the engine code relies on inlining generated cpp files to compile")]
 		public bool bDisableInliningGenCpps { get; set; }
 
 		/// <summary>

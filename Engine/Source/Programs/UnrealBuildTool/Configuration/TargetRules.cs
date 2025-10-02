@@ -154,8 +154,8 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// New defaults for 5.7:
-		/// * DanglingWarningLevel = WarningLevel.Warning
-		/// * UndefinedIdentifierWarningLevel = WarningLevel.Error
+		/// * ModuleRules.CppCompileWarningSettings.DanglingWarningLevel = WarningLevel.Warning
+		/// * ModuleRules.CppCompileWarningSettings.UndefinedIdentifierWarningLevel = WarningLevel.Error
 		/// </summary>
 		V6,
 
@@ -2084,14 +2084,6 @@ namespace UnrealBuildTool
 		public bool bPreprocessOnly { get; set; }
 
 		/// <summary>
-		/// Generate dependency files by preprocessing. This is only recommended when distributing builds as it adds additional overhead.
-		/// </summary>
-		[CommandLine("-PreprocessDepends")]
-		[XmlConfigFile(Category = "BuildConfiguration")]
-		[Obsolete("bPreprocessDepends is no longer supported")]
-		public bool bPreprocessDepends { get; set; }
-
-		/// <summary>
 		/// Whether to generate assembly data while compiling this target. Works exclusively on MSVC for now.
 		/// </summary>
 		[CommandLine("-WithAssembly")]
@@ -2301,13 +2293,6 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
 		public bool bBreakBuildOnLicenseViolation { get; set; } = true;
-
-		/// <summary>
-		/// Whether to use the :FASTLINK option when building with /DEBUG to create local PDBs on Windows. No longer recommended.
-		/// </summary>
-		[XmlConfigFile(Category = "BuildConfiguration")]
-		[Obsolete("Deprecated in UE5.7 - No longer recommended")]
-		public bool? bUseFastPDBLinking { get; set; }
 
 		/// <summary>
 		/// Outputs a map file as part of the build.
