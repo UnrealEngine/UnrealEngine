@@ -4,6 +4,7 @@
 #include "PCGComponent.h"
 #include "PCGEditorModule.h"
 #include "PCGEditorSettings.h"
+#include "Data/Tool/PCGToolBaseData.h"
 #include "EditorMode/PCGEdModeHelpers.h"
 #include "EditorMode/PCGEdModeSettings.h"
 #include "EditorMode/Tools/Helpers/PCGEdModeEditorUtilities.h"

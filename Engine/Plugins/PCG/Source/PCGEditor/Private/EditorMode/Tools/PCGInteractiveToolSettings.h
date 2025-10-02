@@ -4,6 +4,7 @@
 
 #include "PCGGraph.h"
 #include "PCGInteractiveToolCommon.h"
+#include "Data/Tool/PCGToolBaseData.h"
 #include "Helpers/PCGEdModeActorHelpers.h"
 
 #include "InteractiveTool.h"
@@ -12,8 +13,6 @@
 #include "TickableEditorObject.h"
 #include "BaseBehaviors/BehaviorTargetInterfaces.h"
 #include "PCGInteractiveToolSettings.generated.h"
-
-struct FPCGInteractiveToolWorkingData;
 
 namespace UE::PCG::EditorMode::Tool
 {

@@ -9,6 +9,7 @@
 
 #include "PCGVolumeTool.generated.h"
 
+class AVolume;
 class USingleClickOrDragInputBehavior;
 class UMouseHoverBehavior;
 

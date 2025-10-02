@@ -6,6 +6,7 @@
 #include "PCGCustomVersion.h"
 #include "PCGSubsystem.h"
 #include "Data/PCGBasePointData.h"
+#include "Data/Tool/PCGToolBaseData.h"
 #include "Elements/PCGAddComponent.h"
 #include "Helpers/PCGDynamicTrackingHelpers.h"
 #include "Helpers/PCGHelpers.h"
