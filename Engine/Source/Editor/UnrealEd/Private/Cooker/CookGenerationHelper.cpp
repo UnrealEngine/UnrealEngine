@@ -1869,7 +1869,7 @@ void FGenerationHelper::ResetSaveState(FCookGenerationInfo& Info, UPackage* Pack
 	// We release references to *this in this function so keep a local reference to avoid deletion during the function.
 	TRefCountPtr<FGenerationHelper> LocalRefCount = this;
 
-	if (Info.PackageData->GetSaveSubState() > ESaveSubState::Generation_CallPopulate)
+	if (Info.PackageData->GetSaveSubState() > ESaveSubState::Generation_CallPreSave)
 	{
 		UObject* SplitObject = GetWeakSplitDataObject();
 		UPackage* LocalOwnerPackage = Info.IsGenerator() ? Package : GetOwnerPackage();
@@ -2124,7 +2124,7 @@ void FGenerationHelper::PreGarbageCollect(const TRefCountPtr<FGenerationHelper>&
 	{
 		// If we don't have a contract to keep the packagedata referenced during GC, don't report
 		// anything to garbage collection, and demote the package if it has progressed too far
-		if (Info.PackageData->GetSaveSubState() > ESaveSubState::Generation_CallPopulate)
+		if (Info.PackageData->GetSaveSubState() > ESaveSubState::Generation_CallPreSave)
 		{
 			bOutShouldDemote = true;
 		}
@@ -2155,7 +2155,7 @@ void FGenerationHelper::PreGarbageCollect(const TRefCountPtr<FGenerationHelper>&
 		}
 	}
 
-	// Keep the objects returned from GetObjectsToMove* functions referenced
+	// Keep the objects returned from GetObjectsToMove* functions referenced.
 	if (Info.HasTakenOverCachedCookedPlatformData())
 	{
 		bKeepingAnyObjects = true;
@@ -2169,9 +2169,9 @@ void FGenerationHelper::PreGarbageCollect(const TRefCountPtr<FGenerationHelper>&
 		}
 	}
 
-	// Keep the generator and generated package referenced if we've passed the call to populate, or if we are keeping
-	// any other objects referenced
-	if (bKeepingAnyObjects || Info.PackageData->GetSaveSubState() > ESaveSubState::Generation_CallPopulate)
+	// Keep the generator and generated package referenced if we've passed the call to presave, or if we are keeping
+	// any other objects referenced.
+	if (bKeepingAnyObjects || Info.PackageData->GetSaveSubState() > ESaveSubState::Generation_CallPreSave)
 	{
 		bNeedsGeneratorPackage = true;
 		if (&Info != &OwnerInfo)
@@ -2405,10 +2405,10 @@ void FGenerationHelper::PostGarbageCollect(const TRefCountPtr<FGenerationHelper>
 	}
 	else if (!IsUseInternalReferenceToAvoidGarbageCollect())
 	{
-		// After the Generator Package is saved, we drop our references to it and it can be garbage collected
-		// If we have any packages left to populate, our splitter contract requires that it be garbage collected
-		// because we promise that the package is not partially GC'd during calls to TryPopulateGeneratedPackage
-		// The splitter can opt-out of this contract and keep it referenced itself if it desires.
+		// After the Generator Package is saved, we drop our references to it and it can be garbage collected. If we
+		// have any packages left to populate, our splitter contract requires that it be garbage collected because
+		// we promise that the package is not partially GC'd during calls to PopulateGeneratedPackage or
+		// PreSaveGeneratedPackage. The splitter can opt-out of this contract and keep it referenced itself.
 		if (!Owner.IsInProgress() && !Owner.IsKeepReferencedDuringGC())
 		{
 			VerifyGeneratorPackageGarbageCollected(Context);

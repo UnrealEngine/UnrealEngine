@@ -310,12 +310,15 @@ public:
 
 	/**
 	 * Called before presaving the parent generator package, to give the generator a chance to inform the cooker which
-	 * objects will be moved into the generator package that are not already present in it.
+	 * objects will be moved into the generator package that are not already present in it. This function will also
+	 * be called before calling Populate and PreSave on generated packages, if that behavior is requested via
+	 * DoesGeneratedRequireGenerator.
 	 *
-	 * PopulateGeneratorPackage is guaranteed to not be called again until the splitter has been destroyed and the
-	 * generator package has been garbage collected.
+	 * After being called once, PopulateGeneratorPackage is guaranteed to not be called again until the splitter has
+	 * been destroyed and the generator package has been garbage collected.
 	 *
-	 * This function will not be called if bCookSaveGeneratorPackage is false in the GenerationManifest.
+	 * This function will not be called if bCookSaveGeneratorPackage is false in the GenerationManifest, unless it
+	 * is needed for generated packages as well via DoesGeneratedRequireGenerator.
 	 *
 	 * @return True if successfully populated, false on error (this will cause a cook error).
 	 */

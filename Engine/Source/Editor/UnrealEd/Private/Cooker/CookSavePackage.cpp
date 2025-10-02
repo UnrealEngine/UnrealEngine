@@ -270,7 +270,7 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 
 	if (CommitType == EReachability::Runtime)
 	{
-		// don't save Editor resources from the Engine if the target doesn't have editoronly data
+		// Don't save Editor resources from the Engine if the target doesn't have editoronly data.
 		if (COTFS.IsCookFlagSet(ECookInitializationFlags::SkipEditorContent) &&
 			(PackageName.StartsWith(TEXT("/Engine/Editor")) || PackageName.StartsWith(TEXT("/Engine/VREditor"))) &&
 			!TargetPlatform->HasEditorOnlyData())
@@ -309,11 +309,11 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 		{
 			if (TSet<FName>* NeverCookPackages = COTFS.PackageTracker->PlatformSpecificNeverCookPackages.Find(TargetPlatform))
 			{
-				FGenerationHelper* GenerationHelper =
+				FGenerationHelper* ParentGenerationHelper =
 					PackageData.IsGenerated() ? PackageData.GetParentGenerationHelper().GetReference() : nullptr;
 
 				if (NeverCookPackages->Find(Package->GetFName()) ||
-					(GenerationHelper && NeverCookPackages->Find(GenerationHelper->GetOwner().GetPackageName())))
+					(ParentGenerationHelper && NeverCookPackages->Find(ParentGenerationHelper->GetOwner().GetPackageName())))
 				{
 					SavePackageResult = ESavePackageResult::ContainsEditorOnlyData;
 					const TCHAR* RejectedReason = TEXT("PlatformSpecificNeverCook");
@@ -555,14 +555,14 @@ void FSaveCookedPackageContext::FinishPackage()
 	// If any save succeeded, add all dependencies from all platforms to the cook for the platform
 	if (CommitType == EReachability::Build || bAnySaveSucceeded)
 	{
-		bool bAddSoftReferences = CommitType == EReachability::Runtime && bAnySaveSucceeded
+		bool bAddRuntimeReferences = CommitType == EReachability::Runtime && bAnySaveSucceeded
 			&& !COTFS.CookByTheBookOptions->bSkipSoftReferences;
 
 		FName PackageFName = Package->GetFName();
 		if (PlatformsForPackage.Num() == 1)
 		{
 			TConstArrayView<const ITargetPlatform*> ReachablePlatforms(&TargetPlatform, 1);
-			if (bAddSoftReferences)
+			if (bAddRuntimeReferences)
 			{
 				for (const TPair<FPackageData*, EInstigator>& DependencyPair : PlatformDependencies[0].RuntimeDependencies)
 				{
@@ -584,7 +584,7 @@ void FSaveCookedPackageContext::FinishPackage()
 				const FPlatformDiscoveryData& DData = PlatformDependencies[LocalIndex];
 				const ITargetPlatform* CurrentPlatform = PlatformsForPackage[LocalIndex];
 
-				if (bAddSoftReferences)
+				if (bAddRuntimeReferences)
 				{
 					// Merge the runtime dependencies for each package into a single QueueDiscoveredPackage call, if possible
 					// It will not be possible if the different platforms have different instigators, so track a list of

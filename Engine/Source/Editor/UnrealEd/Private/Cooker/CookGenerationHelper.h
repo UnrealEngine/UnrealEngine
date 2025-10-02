@@ -249,7 +249,10 @@ public:
 	 */
 	bool IsValid();
 
-	/** True if ReportGenerationManifest requested that the generator package should be cooksaved as well. */
+	/**
+	 * True if ReportGenerationManifest requested that the generator package should be cooksaved as well. Returns true
+	 * if not initialized. Does not call Initialize. 
+	 */
 	bool IsSaveGenerator() const;
 	/** Accessor for the packages to generate, empty if invalid or TryReportGenerationManifest was not yet called. */
 	TArrayView<FCookGenerationInfo> GetPackagesToGenerate();
@@ -307,8 +310,9 @@ public:
 	 */
 	bool TryReportGenerationManifest();
 	/**
-	 * Call the Splitter's PopulateGeneratorPackage if not yet called. Assumes GenerateList has been called. Logs
-	 * errors and returns false on failure.
+	 * Call the Splitter's PopulateGeneratorPackage if not yet called. Assumes GenerateList has been called.
+	 *
+	 * Logs errors and returns false on failure.
 	 */
 	bool TryCallPopulateGeneratorPackage(
 		TArray<ICookPackageSplitter::FGeneratedPackageForPopulate>& InOutGeneratedPackagesForPresave);

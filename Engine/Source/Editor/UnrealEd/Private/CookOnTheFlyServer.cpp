@@ -3712,13 +3712,12 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::PrepareSaveGenerationPackage(UE::Cook
 		PackageData.SetSaveSubStateComplete(ESaveSubState::Generation_FinishCacheObjectsToMove);
 	}
 
-	if (PackageData.GetSaveSubState() <= ESaveSubState::Generation_CallPopulate)
+	if (PackageData.GetSaveSubState() <= ESaveSubState::Generation_CallPreSave)
 	{
 		if (bPrecaching)
 		{
-			// We're not allowed to populate when precaching, because we want to avoid 
-			// garbagecollection in between Populating and PostSaving the populated package,
-			// so we need to not Populate until we're ready to save
+			// We're not allowed to PreSave when precaching, because we want to avoid garbagecollection in between
+			// PreSaving and PostSaving the package, so we need to not PreSave until we're ready to save.
 			return EPollStatus::Incomplete;
 		}
 
@@ -3729,13 +3728,13 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::PrepareSaveGenerationPackage(UE::Cook
 		}
 		else
 		{
-			Result = TryPopulateGeneratedPackage(GenerationHelper, Info);
+			Result = TryPreSaveGeneratedPackage(GenerationHelper, Info);
 		}
 		if (Result != EPollStatus::Success)
 		{
 			return Result;
 		}
-		PackageData.SetSaveSubStateComplete(ESaveSubState::Generation_CallPopulate);
+		PackageData.SetSaveSubStateComplete(ESaveSubState::Generation_CallPreSave);
 	}
 
 	if (PackageData.GetSaveSubState() <= ESaveSubState::LastCookedPlatformData_WaitingForIsLoaded)
@@ -3904,7 +3903,7 @@ bool UCookOnTheFlyServer::TryConstructGeneratedPackagesForPopulate(UE::Cook::FPa
 	}
 
 	// We need to find or (create empty stub packages for) each of the PackagesToGenerate so that PreSaveGeneratorPackage
-	// can refer to them to create hardlinks in the cooked Generator package
+	// can refer to them to create hardlinks in the cooked Generator package.
 	TArrayView<FCookGenerationInfo> PackagesToGenerate = GenerationHelper.GetPackagesToGenerate();
 	GeneratedPackagesForPopulate.Reserve(PackagesToGenerate.Num());
 	for (FCookGenerationInfo& Info : PackagesToGenerate)
@@ -3992,7 +3991,7 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::BeginCachePostMove(UE::Cook::FGenerat
 	return EPollStatus::Success;
 }
 
-UE::Cook::EPollStatus UCookOnTheFlyServer::TryPopulateGeneratedPackage(UE::Cook::FGenerationHelper& GenerationHelper,
+UE::Cook::EPollStatus UCookOnTheFlyServer::TryPreSaveGeneratedPackage(UE::Cook::FGenerationHelper& GenerationHelper,
 	UE::Cook::FCookGenerationInfo& GeneratedInfo)
 {
 	using namespace UE::Cook;
@@ -4002,7 +4001,8 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::TryPopulateGeneratedPackage(UE::Cook:
 	UPackage* OwnerPackage = GenerationHelper.FindOrLoadOwnerPackage(*this);
 	if (!OwnerPackage)
 	{
-		UE_LOG(LogCook, Error, TEXT("TryPopulateGeneratedPackage: could not load ParentGeneratorPackage %s for GeneratedPackage %s"),
+		UE_LOG(LogCook, Error,
+			TEXT("TryPreSaveGeneratedPackage: could not load ParentGeneratorPackage %s for GeneratedPackage %s"),
 			*GenerationHelper.GetOwner().GetPackageName().ToString(), *GeneratedPackageName);
 		return EPollStatus::Error;
 	}
@@ -4012,15 +4012,17 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::TryPopulateGeneratedPackage(UE::Cook:
 	UObject* OwnerObject = GenerationHelper.FindOrLoadSplitDataObject();
 	if (!OwnerObject)
 	{
-		UE_LOG(LogCook, Error, TEXT("PopulateGeneratedPackage could not find the original splitting object. Generated package can not be created. Splitter=%s, Generated=%s."),
+		UE_LOG(LogCook, Error,
+			TEXT("TryPreSaveGeneratedPackage could not find the original splitting object. Generated package can not be created. Splitter=%s, Generated=%s."),
 			*GenerationHelper.GetSplitDataObjectName().ToString(), *GeneratedPackageName);
 		return EPollStatus::Error;
 	}
 
 	ICookPackageSplitter* Splitter = GenerationHelper.GetCookPackageSplitterInstance();
 
-	// Populate package using CookPackageSplitterInstance and pass GeneratedPackage's cooked name for it to
-	// properly setup any internal reference to this package (SoftObjectPaths or others)
+	// Call the CookPackageSplitterInstance's PreSave hook for the package and pass name and other information about
+	// the GeneratedPackage so the splitter can properly setup any internal reference to this package (e.g.
+	// SoftObjectPath to the package).
 	ICookPackageSplitter::FGeneratedPackageForPopulate GeneratedPackagePopulateData;
 	GeneratedPackagePopulateData.RelativePath = GeneratedInfo.RelativePath;
 	GeneratedPackagePopulateData.GeneratedRootPath = GeneratedInfo.GeneratedRootPath;
@@ -4059,7 +4061,8 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::TryPopulateGeneratedPackage(UE::Cook:
 	bool bPackageIsMap = GeneratedPackage->ContainsMap();
 	if (bPackageIsMap != GeneratedInfo.IsCreateAsMap())
 	{
-		UE_LOG(LogCook, Error, TEXT("PackageSplitter specified generated package is %s in ReportGenerationManifest, but then in PreSaveGeneratedPackage created it as %s. Splitter=%s, Generated=%s."),
+		UE_LOG(LogCook, Error,
+			TEXT("PackageSplitter specified generated package is %s in ReportGenerationManifest, but then in PreSaveGeneratedPackage created it as %s. Splitter=%s, Generated=%s."),
 			(GeneratedInfo.IsCreateAsMap() ? TEXT("map") : TEXT("uasset")), (bPackageIsMap ? TEXT("map") : TEXT("uasset")),
 			*GenerationHelper.GetSplitDataObjectName().ToString(), *GeneratedPackageName);
 		return EPollStatus::Error;
@@ -4313,8 +4316,9 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::PrepareSaveInternal(UE::Cook::FPackag
 		{
 			if (PackageData.GetSaveSubState() <= ESaveSubState::CheckForIsGenerated)
 			{
-				// Skip over the LastCookedPlatformData_CallingBegin state; we only need to enter that
-				// state if RefreshObjectCache finds some new objects
+				// Skip over the LastCookedPlatformData_CallingBegin state; we only need to enter that state if
+				// RefreshObjectCache finds some new objects, and for this block (non-generation packages that reach
+				// CheckForIsGenerated for the first time) we have not called RefreshObjectCache yet.
 				PackageData.SetSaveSubState(ESaveSubState::LastCookedPlatformData_WaitingForIsLoaded);
 			}
 
