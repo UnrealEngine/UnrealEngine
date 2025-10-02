@@ -973,7 +973,7 @@ void FPVMeshBuilder::GetLocalDynamicMeshData(FManagedArrayCollection& Collection
 						});
 
 				const bool PrimitiveIsTrunk = PlantFacade.IsTrunkIndex(PrimitiveIndex);
-				const int32 GenerationNumber = BranchFacade.GetGenerationNumber(PrimitiveIndex);
+				const int32 GenerationNumber = BranchFacade.GetHierarchyGenerationNumber(PrimitiveIndex);
 
 				MeshesData[PrimitiveIndex].MaterialID = BranchFacade.GetBranchUVMaterial(PrimitiveIndex);
 
