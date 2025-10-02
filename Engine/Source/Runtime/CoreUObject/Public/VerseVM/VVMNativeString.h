@@ -68,9 +68,9 @@ class FNativeString
 	{
 		UE_FORCEINLINE_HINT FCopyOnWrite() = default;
 		UE_FORCEINLINE_HINT FCopyOnWrite(const FUtf8String& String)
-			: Payload(MakeShared<FCopyOnWriteContents, ESPMode::NotThreadSafe>(String)) {}
+			: Payload(MakeShared<FCopyOnWriteContents, ESPMode::ThreadSafe>(String)) {}
 		UE_FORCEINLINE_HINT FCopyOnWrite(FUtf8String&& String)
-			: Payload(MakeShared<FCopyOnWriteContents, ESPMode::NotThreadSafe>(String)) {}
+			: Payload(MakeShared<FCopyOnWriteContents, ESPMode::ThreadSafe>(String)) {}
 
 		const FUtf8String& Read() const
 		{
@@ -84,7 +84,7 @@ class FNativeString
 			{
 				if (!Payload.IsUnique())
 				{
-					Payload = MakeShared<FCopyOnWriteContents, ESPMode::NotThreadSafe>(Payload->String);
+					Payload = MakeShared<FCopyOnWriteContents, ESPMode::ThreadSafe>(Payload->String);
 				}
 
 				// Since we are writing to the string we need to forget any previous cached hash we stored.
@@ -101,7 +101,7 @@ class FNativeString
 		}
 
 	private:
-		TSharedPtr<FCopyOnWriteContents, ESPMode::NotThreadSafe> Payload;
+		TSharedPtr<FCopyOnWriteContents, ESPMode::ThreadSafe> Payload;
 
 		static_assert(TIsZeroConstructType<decltype(Payload)>::Value);
 
@@ -109,7 +109,7 @@ class FNativeString
 		{
 			if (UNLIKELY(!Payload.IsValid()))
 			{
-				Payload = MakeShared<FCopyOnWriteContents, ESPMode::NotThreadSafe>();
+				Payload = MakeShared<FCopyOnWriteContents, ESPMode::ThreadSafe>();
 				return true;
 			}
 
