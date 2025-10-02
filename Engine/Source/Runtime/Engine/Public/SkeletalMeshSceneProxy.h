@@ -13,6 +13,7 @@ FSkeletalMeshSceneProxy
 class FSkeletalMeshObject;
 
 struct FSkinnedMeshSceneProxyDesc;
+struct FSkelMeshRenderSection;
 
 /**
  * A skeletal mesh component scene proxy.
