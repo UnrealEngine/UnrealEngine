@@ -19,5 +19,12 @@ namespace PV::Analytics
 	void SendWindSettingsChangeEvent(FString InPath);
 	TArray<FAnalyticsEventAttribute> PROCEDURALVEGETATION_API GatherExportCommonAttributes(const FManagedArrayCollection& InCollection, const FPVExportParams& InExportParam);
 	void PROCEDURALVEGETATION_API SendExportStartEvent(const TArray<FAnalyticsEventAttribute>& InCommonAttributes);
-	void PROCEDURALVEGETATION_API SendExportFinishedEvent(TArray<FAnalyticsEventAttribute>& InCommonAttributes, float InTotalTimeInSeconds);
+
+	enum class EExportResult
+	{
+		Failed,
+		Success,
+		Skipped
+	};
+	void PROCEDURALVEGETATION_API SendExportFinishedEvent(TArray<FAnalyticsEventAttribute> InCommonAttributes, float InTotalTimeInSeconds, EExportResult ExportResult);
 }

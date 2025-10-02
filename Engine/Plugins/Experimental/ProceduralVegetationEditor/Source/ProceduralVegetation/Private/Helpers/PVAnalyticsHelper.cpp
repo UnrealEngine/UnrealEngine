@@ -141,6 +141,7 @@ namespace PV::Analytics
 		TArray<FAnalyticsEventAttribute> ExportAttributes;
 		ExportAttributes.Add(FAnalyticsEventAttribute(TEXT("ExportSettings.MeshType"),  StaticEnum<EPVExportMeshType>()->GetNameStringByValue((uint8)InExportParam.ExportMeshType)));
 		ExportAttributes.Add(FAnalyticsEventAttribute(TEXT("ExportSettings.CreateNaniteFoliage"),  InExportParam.bCreateNaniteFoliage ? TEXT("True") : TEXT("False")));
+		ExportAttributes.Add(FAnalyticsEventAttribute(TEXT("ExportSettings.ReplacePolicy"), StaticEnum<EPVAssetReplacePolicy>()->GetNameStringByValue((uint8)InExportParam.ReplacePolicy)));
 		ExportAttributes.Add(FAnalyticsEventAttribute(TEXT("ExportSettings.NaniteShapePreservation"),  StaticEnum<ENaniteShapePreservation>()->GetNameStringByValue((uint8)InExportParam.NaniteShapePreservation)));
 		ExportAttributes.Add(FAnalyticsEventAttribute(TEXT("NaniteSettings.NaniteFoliageEnabled"),  GetDefault<URendererSettings>()->bEnableNaniteFoliage));
 		ExportAttributes.Add(FAnalyticsEventAttribute(TEXT("NaniteSettings.Enabled"),  GetDefault<URendererSettings>()->bNanite));
@@ -170,12 +171,28 @@ namespace PV::Analytics
 		}
 	}
 
-	void SendExportFinishedEvent(TArray<FAnalyticsEventAttribute>& InCommonAttributes, float InTotalTimeInSeconds)
+	void SendExportFinishedEvent(TArray<FAnalyticsEventAttribute> InCommonAttributes, float InTotalTimeInSeconds, EExportResult ExportResult)
 	{
 		if (FEngineAnalytics::IsAvailable())
 		{
-			InCommonAttributes.Add(FAnalyticsEventAttribute(TEXT("TotalTimeSeconds"),  InTotalTimeInSeconds));
+			InCommonAttributes.Add(FAnalyticsEventAttribute(TEXT("TotalTimeSeconds"), InTotalTimeInSeconds));
+
+			const static auto ExportResultEnumToString = [](EExportResult InExportResult)->FString {
+				switch (InExportResult)
+				{
+				case EExportResult::Failed:
+					return TEXT("Failed");
+				case EExportResult::Success:
+					return TEXT("Success");
+				case EExportResult::Skipped:
+					return TEXT("Skipped");
+				}
+
+				return TEXT("Unkown");
+			};
 			
+			InCommonAttributes.Add(FAnalyticsEventAttribute(TEXT("ExportResult"), ExportResultEnumToString(ExportResult)));
+
 			SendEvent(TEXT("ExportFinished"), InCommonAttributes);
 		}
 	}

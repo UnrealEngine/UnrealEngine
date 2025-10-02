@@ -24,10 +24,19 @@ namespace PV::Export
 {
 	typedef TFunction<bool(const FText& Stage, float Progress)> FStatusReportCallback;
 
-	bool ExportCollectionAsMesh(
+	enum class EExportResult
+	{
+		Success,
+		Fail,
+		Canceled,
+		Skipped
+	};
+
+	EExportResult ExportCollectionAsMesh(
 		const TObjectPtr<UProceduralVegetation> InProceduralVegetation,
 		const FManagedArrayCollection& Collection,
 		const FPVExportParams& ExportParams,
+		TArray<FString>& OutCreatedAssets,
 		const FStatusReportCallback& StatusReportCallback
 	);
 }
@@ -70,6 +79,7 @@ namespace PV::Export::Internal
 		const FManagedArrayCollection& Collection,
 		ENaniteShapePreservation InShapePreservation,
 		bool bBuildNaniteAssemblies,
+		bool bShouldExportFoliage,
 		TArray<UPackage*>& OutModifiedPackages,
 		const FStatusReportCallback& StatusReportCallback
 	);
@@ -80,6 +90,7 @@ namespace PV::Export::Internal
 		ENaniteShapePreservation InShapePreservation,
 		TObjectPtr<const UPVWindSettings> InWindSettings,
 		bool bBuildNaniteAssemblies,
+		bool bShouldExportFoliage,
 		TArray<UPackage*>& OutModifiedPackages,
 		const FStatusReportCallback& StatusReportCallback
 	);

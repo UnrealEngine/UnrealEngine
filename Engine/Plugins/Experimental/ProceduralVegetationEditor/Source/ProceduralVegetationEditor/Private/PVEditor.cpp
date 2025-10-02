@@ -6,6 +6,7 @@
 #include "PCGDefaultExecutionSource.h"
 #include "PCGEditorCommands.h"
 #include "ProceduralVegetation.h"
+#include "ProceduralVegetationEditorModule.h"
 #include "PVEditorCommands.h"
 #include "PVEditorSchema.h"
 #include "PVEditorSettings.h"
@@ -25,6 +26,9 @@
 
 #include "Misc/MessageDialog.h"
 #include "Misc/UObjectToken.h"
+
+#include "MessageLogModule.h"
+#include "IMessageLogListing.h"
 
 #include "Nodes/PCGEditorGraphNodeBase.h"
 #include "Nodes/PVOutputSettings.h"
@@ -337,31 +341,65 @@ FReply FPVEditor::ExportInternal()
 		return FReply::Handled();
 	}
 
-	struct FScopedErrorMessages
+	struct FScopedMessages
 	{
-		TArray<TSharedRef<FTokenizedMessage>> ErrorMessages;
+		TArray<TSharedRef<FTokenizedMessage>> Messages;
 
-		TSharedRef<FTokenizedMessage> AddError(const FText& ErrorMsg)
+		TSharedRef<FTokenizedMessage> Error(const FText& ErrorMsg)
 		{
-			TSharedRef<FTokenizedMessage> Error = FTokenizedMessage::Create(EMessageSeverity::Error, ErrorMsg);
-			ErrorMessages.Add(Error);
-			return Error;
+			TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Error, ErrorMsg);
+			Messages.Add(Message);
+			return Message;
 		}
 
-		~FScopedErrorMessages()
+		TSharedRef<FTokenizedMessage> Warning(const FText& ErrorMsg)
 		{
-			if (ErrorMessages.Num() > 0)
+			TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Warning, ErrorMsg);
+			Messages.Add(Message);
+			return Message;
+		}
+
+		TSharedRef<FTokenizedMessage> Info(const FText& ErrorMsg)
+		{
+			TSharedRef<FTokenizedMessage> Message = FTokenizedMessage::Create(EMessageSeverity::Info, ErrorMsg);
+			Messages.Add(Message);
+			return Message;
+		}
+		
+		bool ContainsErrors() const
+		{
+			for (TSharedRef<FTokenizedMessage> Message : Messages)
 			{
-				FMessageLog EditorErrors("EditorErrors");
-				EditorErrors.AddMessages(ErrorMessages);
-				EditorErrors.Notify(LOCTEXT("PVEMeshExportFailed", "PVE Mesh Export Failed"));
+				if (Message->GetSeverity() == EMessageSeverity::Error)
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		~FScopedMessages()
+		{
+			if (Messages.Num() > 0)
+			{
+				FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
+				TSharedRef<IMessageLogListing> PVEditorMessageLogListing = MessageLogModule.GetLogListing(PVEditor::MessageLogName);
+
+				PVEditorMessageLogListing->ClearMessages();
+				PVEditorMessageLogListing->AddMessages(Messages);
+				PVEditorMessageLogListing->NotifyIfAnyMessages(
+					ContainsErrors() ? LOCTEXT("PVEMeshExportFailed", "Mesh Export Failed") : LOCTEXT("PVEMeshExportComplete", "Mesh Export Completed"),
+					EMessageSeverity::Info,
+					true
+				);
 			}
 		}
 	};
 
-	FScopedErrorMessages ErrorMessages;
+	FScopedMessages Messages;
 
-	const static auto ValidateExportSettings = [](const TArray<UPCGNode*>& NodesToExport, FScopedErrorMessages& ErrorMessages)->bool
+	const static auto ValidateExportSettings = [](const TArray<UPCGNode*>& NodesToExport, FScopedMessages& OutMessages)->bool
 	{
 		// Check that the paths are valid
 		bool bHasInvalidPath = false;
@@ -372,7 +410,7 @@ FReply FPVEditor::ExportInternal()
 			FString PathError;
 			if (!OutputSettings->ExportSettings.Validate(PathError))
 			{
-				TSharedRef<FTokenizedMessage> Error = ErrorMessages.AddError(
+				TSharedRef<FTokenizedMessage> Error = OutMessages.Error(
 					FText::Format(
 						LOCTEXT("ExportFailed_InvalidPath", "Invalid export path for node \"{0}\": \"{1}\""),
 						Node->GetDefaultTitle(),
@@ -450,7 +488,7 @@ FReply FPVEditor::ExportInternal()
 		return UserResponse == DRT_Save;
 	};
 
-	const auto GetOutputNodeCollections = [this](TArray<FManagedArrayCollection>& OutCollections, const TArray<UPCGNode*>& NodesToExport, FScopedErrorMessages& ErrorMessages)->bool
+	const auto GetOutputNodeCollections = [this](TArray<FManagedArrayCollection>& OutCollections, const TArray<UPCGNode*>& NodesToExport, FScopedMessages& OutMessages)->bool
 	{
 		OutCollections.Reset(NodesToExport.Num());
 		for (UPCGNode* Node : NodesToExport)
@@ -459,7 +497,7 @@ FReply FPVEditor::ExportInternal()
 			FName PinName = NAME_None;
 			if (!GetCollectionFromNode(Node, PinName, OutCollection))
 			{
-				TSharedRef<FTokenizedMessage> Error = ErrorMessages.AddError(
+				TSharedRef<FTokenizedMessage> Error = OutMessages.Error(
 					FText::Format(
 						LOCTEXT("ExportFailed_NodeErrors", "Export failed for output node \"{0}\", Invalid output please fix the errors on the node."),
 						Node->GetDefaultTitle()
@@ -547,7 +585,7 @@ FReply FPVEditor::ExportInternal()
 		});
 	}
 
-	if (!ValidateExportSettings(NodesToExport, ErrorMessages))
+	if (!ValidateExportSettings(NodesToExport, Messages))
 	{
 		return FReply::Handled();
 	}
@@ -558,7 +596,7 @@ FReply FPVEditor::ExportInternal()
 	}
 	
 	TArray<FManagedArrayCollection> CollectionsToExport;
-	if (!GetOutputNodeCollections(CollectionsToExport, NodesToExport, ErrorMessages))
+	if (!GetOutputNodeCollections(CollectionsToExport, NodesToExport, Messages))
 	{
 		return FReply::Handled();
 	}
@@ -606,43 +644,63 @@ FReply FPVEditor::ExportInternal()
 			return !ProgressSlowTask.ShouldCancel();
 		};
 
-		const bool bExportSucceeded = PV::Export::ExportCollectionAsMesh(
+		TArray<FString> CreatedAssets;
+		const PV::Export::EExportResult ExportResult = PV::Export::ExportCollectionAsMesh(
 			ProceduralVegetationBeingEdited, 
 			CollectionsToExport[i], 
-			OutputSettings->ExportSettings, 
+			OutputSettings->ExportSettings,
+			CreatedAssets,
 			OnStatusUpdated
 		);
 
-		if (!bExportSucceeded)
+		if (ExportResult == PV::Export::EExportResult::Fail)
 		{
-			if (ProgressSlowTask.ShouldCancel())
-			{
-				FString MeshNames = "{ ";
-				for (int32 j = i; j < NodesToExport.Num(); j++)
-				{
-					MeshNames += CastChecked<const UPVOutputSettings>(NodesToExport[j]->GetSettings())->ExportSettings.MeshName.ToString();
-					if (j != (NodesToExport.Num() - 1))
-					{
-						MeshNames += ", ";
-					}
-				}
-				MeshNames += " }";
-
-				ErrorMessages.AddError(
-					FText::Format(
-						LOCTEXT("ExportFailed_ExportCanceled", "Failed to export meshes \"{0}\", operation canceled by user."),
-						FText::FromString(MeshNames)
-					));
-			}
-			else
-			{
-				ErrorMessages.AddError(FText::Format(
-					LOCTEXT("ExportFailed_UnknownError", "Failed to export mesh \"{0}\" due to unknown error, export aborted."),
-					FText::FromName(OutputSettings->ExportSettings.MeshName)
-				));
-			}
+			Messages.Error(FText::Format(
+				LOCTEXT("ExportFailed_UnknownError", "Failed to export mesh \"{0}\" due to unknown error, export aborted."),
+				FText::FromName(OutputSettings->ExportSettings.MeshName)
+			));
 			
 			break;
+		}
+		else if (ExportResult == PV::Export::EExportResult::Canceled)
+		{
+			FString MeshNames = "{ ";
+			for (int32 j = i; j < NodesToExport.Num(); j++)
+			{
+				MeshNames += CastChecked<const UPVOutputSettings>(NodesToExport[j]->GetSettings())->ExportSettings.MeshName.ToString();
+				if (j != (NodesToExport.Num() - 1))
+				{
+					MeshNames += ", ";
+				}
+			}
+			MeshNames += " }";
+
+			Messages.Warning(
+				FText::Format(
+					LOCTEXT("ExportFailed_ExportCanceled", "Failed to export meshes \"{0}\", operation canceled by user."),
+					FText::FromString(MeshNames)
+				));
+
+			break;
+		}
+		else if (ExportResult == PV::Export::EExportResult::Skipped)
+		{
+			Messages.Info(FText::Format(
+				LOCTEXT("ExportSkipped", "Export of mesh \"{0}\" skipped due to conflicting asset at output location"),
+				FText::FromName(OutputSettings->ExportSettings.MeshName)
+			));
+		}
+		else
+		{
+			auto Message = Messages.Info(FText::Format(
+				LOCTEXT("ExportComplete", "Mesh exported successfully \"{0}\""),
+				FText::FromName(OutputSettings->ExportSettings.MeshName)
+			));
+
+			for (const FString& AssetPath : CreatedAssets)
+			{
+				Message->AddToken(FAssetNameToken::Create(AssetPath));
+			}
 		}
 	}
 	
