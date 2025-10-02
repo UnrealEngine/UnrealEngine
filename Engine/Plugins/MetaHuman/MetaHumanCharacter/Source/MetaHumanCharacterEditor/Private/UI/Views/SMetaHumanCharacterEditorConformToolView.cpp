@@ -107,56 +107,39 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorConformToolView::CreateConformToolV
 EVisibility SMetaHumanCharacterEditorConformToolView::GetWarningVisibility() const
 {
 	UMetaHumanCharacterImportSubToolBase* SubToolProperties = Cast<UMetaHumanCharacterImportSubToolBase>(GetToolProperties());
-	EVisibility Visibility = EVisibility::Collapsed;
-	if (IsValid(Cast<UMetaHumanCharacterImportIdentityProperties>(SubToolProperties)))
-	{
-		Visibility = EVisibility::Visible; // always visible for identity
-	}
-	else if (IsValid(Cast<UMetaHumanCharacterImportTemplateProperties>(SubToolProperties)))
-	{
-		UMetaHumanCharacterImportTemplateProperties* Props = Cast<UMetaHumanCharacterImportTemplateProperties>(SubToolProperties);
-		if (Props->ImportOptions.bAdaptNeck)
-		{
-			Visibility = EVisibility::Visible;
-		}
-	}
-	else if (IsValid(Cast<UMetaHumanCharacterImportDNAProperties>(SubToolProperties)))
-	{
-		UMetaHumanCharacterImportDNAProperties* Props = Cast<UMetaHumanCharacterImportDNAProperties>(SubToolProperties);
-		if (Props->ImportOptions.bAdaptNeck || Props->ImportOptions.bImportWholeRig)
-		{
-			Visibility = EVisibility::Visible;
-		}
-	}
 
-	return Visibility;
+	const bool bHeadSubToolActive = IsValid(Cast<UMetaHumanCharacterImportIdentityProperties>(SubToolProperties)) ||
+		IsValid(Cast<UMetaHumanCharacterImportTemplateProperties>(SubToolProperties)) ||
+		IsValid(Cast<UMetaHumanCharacterImportDNAProperties>(SubToolProperties));
+
+	return bHeadSubToolActive ? EVisibility::Visible : EVisibility::Hidden;;
 }
 
 FText SMetaHumanCharacterEditorConformToolView::GetWarning() const
 {
 	FText Warning;
 	UMetaHumanCharacterImportSubToolBase* SubToolProperties = Cast<UMetaHumanCharacterImportSubToolBase>(GetToolProperties());
-	if (IsValid(Cast<UMetaHumanCharacterImportIdentityProperties>(SubToolProperties)))
-	{
-		Warning = LOCTEXT("IdentityConformWarning", "Conforming to a MetaHuman Identity Asset will reposition joints and\nvertices to best align Head and Body.\n\nThe originating File or Asset won’t be modified.");
-	}
-	else if (IsValid(Cast<UMetaHumanCharacterImportTemplateProperties>(SubToolProperties)))
-	{
-		Warning = LOCTEXT("TemplateConformWarning", "The Adapt Neck option will reposition joints and vertices to best align \nHead and Body.\n\nThe originating File or Asset won’t be modified.");
-	}
-	else if (IsValid(Cast<UMetaHumanCharacterImportDNAProperties>(SubToolProperties)))
+
+	const bool bHeadSubToolActive = IsValid(Cast<UMetaHumanCharacterImportIdentityProperties>(SubToolProperties)) ||
+			IsValid(Cast<UMetaHumanCharacterImportTemplateProperties>(SubToolProperties)) ||
+			IsValid(Cast<UMetaHumanCharacterImportDNAProperties>(SubToolProperties));
+	
+	bool bImportingWholeRig = false;
+	if (IsValid(Cast<UMetaHumanCharacterImportDNAProperties>(SubToolProperties)))
 	{
 		UMetaHumanCharacterImportDNAProperties* Props = Cast<UMetaHumanCharacterImportDNAProperties>(SubToolProperties);
-		if (Props->ImportOptions.bImportWholeRig)
-		{
-			Warning = LOCTEXT("DNAImportRigWarning", "The Import Whole Rig option imports Neutral Pose and all Expressions\nfrom the MetaHuman DNA file and sets the Asset to a Rigged State.\n\nBody and Head alignment will depend entirely on the data, and the\nBody needs to have been set correctly prior to Conforming the Head.");
-		}
-		else if (Props->ImportOptions.bAdaptNeck)
-		{
-			Warning = LOCTEXT("DNAConformWarning", "The Adapt Neck option will reposition joints and vertices to best align \nHead and Body.\n\nThe originating File or Asset won’t be modified.");
-		}
+		bImportingWholeRig = Props->ImportOptions.bImportWholeRig;
 	}
 
+	if (bImportingWholeRig)
+	{
+		Warning = LOCTEXT("DNAImportRigWarning", "The Import Whole Rig option imports Neutral Pose and all Expressions\nfrom the MetaHuman DNA file and sets the Asset to a Rigged State.\n\nBody and Head alignment will depend entirely on the data, and the\nBody needs to have been set correctly prior to Conforming the Head.");
+	}
+	else if (bHeadSubToolActive)
+	{
+		Warning = LOCTEXT("HeadConformWarning", "Conforming will reposition Head joints and vertices to best align Head and Body.\n\nThe originating File or Asset won’t be modified.");
+	}
+	
 	return Warning;
 }
 
