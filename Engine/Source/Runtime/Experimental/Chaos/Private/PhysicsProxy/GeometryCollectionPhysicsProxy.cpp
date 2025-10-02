@@ -4267,6 +4267,14 @@ bool FGeometryCollectionPhysicsProxy::PullNonInterpolatableDataFromSinglePhysics
 		const FGeometryCollectionResults::FStateData& StateData = CurrentResults.GetState(EntryIndex);
 		const int32 TransformGroupIndex = StateData.TransformIndex;
 
+		// make sure we are not crashing if the transform index is invalid
+		const bool bIsValidTransformIndex = FromTransformToParticleIndex.IsValidIndex(TransformGroupIndex);
+		ensureMsgf(bIsValidTransformIndex, TEXT(" TransformGroupIndex is not valid : value = [%d] - Max valid TransformIndex = [%d]"), TransformGroupIndex, FromTransformToParticleIndex.Num());
+		if (!bIsValidTransformIndex)
+		{
+			continue;
+		}
+
 		if (Seen && (*Seen)[TransformGroupIndex])
 		{
 			continue;
