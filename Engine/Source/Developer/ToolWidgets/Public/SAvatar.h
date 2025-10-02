@@ -9,7 +9,7 @@
 
 /** Widget for displaying a user avatar icon.
  * The avatar's background color is computed based on the Identifier.
- * The avatar's displayed letter is the initial letter of the Description.
+ * The avatar's displayed letter is the initial letter of the Description if it's alpha numeric, or a question mark otherwise.
  */
 class SAvatar : public SCompoundWidget
 {
