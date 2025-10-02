@@ -1416,7 +1416,7 @@ struct FTestTask_OutputBindingsTaskInstanceData
 	uint8 OutputBool : 1 = false;
 
 	UPROPERTY(EditAnywhere, Category = Output)
-	int32 OutputInt;
+	int32 OutputInt = 0;
 
 	UPROPERTY(EditAnywhere, Category = Output)
 	FIntWrapper OutputIntWrapper;
