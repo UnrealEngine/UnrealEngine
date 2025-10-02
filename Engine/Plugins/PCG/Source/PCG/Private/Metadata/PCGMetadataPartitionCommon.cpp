@@ -466,6 +466,11 @@ namespace PCGMetadataPartitionCommon
 
 		for (TArray<int32>& Indices : Partition)
 		{
+			if (Indices.IsEmpty())
+			{
+				continue;
+			}
+
 			IndicesToCopy.Add(Indices[0]);
 		}
 
