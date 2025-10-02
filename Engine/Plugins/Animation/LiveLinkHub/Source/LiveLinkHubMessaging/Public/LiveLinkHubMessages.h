@@ -127,9 +127,16 @@ struct FLiveLinkHubTimecodeSettings
 	UPROPERTY(config, EditAnywhere, Category = "Timecode", meta = (ClampMin = "2", UIMin = "2", ClampMax = "10", UIMax = "10"))
 	int32 BufferSize = 2;
 
-	/** How timecode should be evaluated. */
+	/** 
+	 * How timecode should be evaluated. 
+	 * @Note: This will be overridden while a Live Link Hub recording is playing.
+	 */
 	UPROPERTY(config, EditAnywhere, Category = "Timecode")
-	ELiveLinkTimecodeProviderEvaluationType EvaluationType = ELiveLinkTimecodeProviderEvaluationType::Lerp;
+	ELiveLinkTimecodeProviderEvaluationType EvaluationType = ELiveLinkTimecodeProviderEvaluationType::Latest;
+
+	/** If set, this will override the timecode evaluation type. */
+	UPROPERTY(Transient)
+	TOptional<ELiveLinkTimecodeProviderEvaluationType> OverrideEvaluationType;
 
 	/** Assign the settings to a new timecode provider and override the current engine settings. */
 	UE_API void AssignTimecodeSettingsAsProviderToEngine() const;

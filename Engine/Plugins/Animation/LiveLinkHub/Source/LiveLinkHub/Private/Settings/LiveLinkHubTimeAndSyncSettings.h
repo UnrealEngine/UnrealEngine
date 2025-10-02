@@ -106,7 +106,6 @@ public:
 		CustomTimeStepSettings.AssignCustomTimeStepToEngine();
 	}
 
-private:
 	/** Handles broadcasting timecode settings when they're enabled/disabled. */
 	void OnToggleTimecodeSettings()
 	{
@@ -126,6 +125,7 @@ private:
 		}
 	}
 
+private:
 	/** Handles broadcasting custom time step settings when they're enabled/disabled. */
 	void OnToggleCustomTimeStepSettings()
 	{
