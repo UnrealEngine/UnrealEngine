@@ -10,6 +10,7 @@
 #include "GameProjectGenerationModule.h"
 #include "GameProjectUtils.h"
 #include "HomeScreenMenuContext.h"
+#include "Settings/HomeScreenSettings.h"
 #include "HomeScreenWeb.h"
 #include "HttpModule.h"
 #include "HttpRetrySystem.h"
@@ -79,7 +80,10 @@ SHomeScreen::SHomeScreen()
 
 SHomeScreen::~SHomeScreen()
 {
-	SaveSettings();
+	if (UHomeScreenSettings* HomeScreenSettings = GetMutableDefault<UHomeScreenSettings>())
+	{
+		HomeScreenSettings->OnLoadAtStartupChanged().RemoveAll(this);
+	}
 
 	if (GEditor && GEditor->IsTimerManagerValid())
 	{
@@ -90,23 +94,39 @@ SHomeScreen::~SHomeScreen()
 	{
 		WebObject->OnNavigationChanged().RemoveAll(this);
 	}
+
+	if (HttpRetryRequest.IsValid())
+	{
+		HttpRetryRequest->OnProcessRequestComplete().Unbind();
+		HttpRetryRequest.Reset();
+	}
+
+	if (HttpRetryManager.IsValid())
+	{
+		HttpRetryManager.Reset();
+	}
 }
 
 void SHomeScreen::Construct(const FArguments& InArgs, const TSharedPtr<SWebBrowser> InWebBrowser, const TWeakObjectPtr<UHomeScreenWeb> InWebObject)
 {
 	WebBrowser = InWebBrowser;
 	WebObject = InWebObject;
+
+	AutoLoadProjectComboBoxSelection = EAutoLoadProject::HomeScreen;
+	if (UHomeScreenSettings* HomeScreenSettings = GetMutableDefault<UHomeScreenSettings>())
+	{
+		HomeScreenSettings->OnLoadAtStartupChanged().AddSP(this, &SHomeScreen::OnLoadAtStartupSettingChanged);
+		AutoLoadProjectComboBoxSelection = HomeScreenSettings->LoadAtStartup;
+	}
+
 	if (WebObject.IsValid())
 	{
 		WebObject->OnNavigationChanged().AddSP(this, &SHomeScreen::OnNavigateToSection);
 		WebObject->OnTutorialProjectRequested().AddSP(this, &SHomeScreen::OnOpenGettingStartedProject);
 	}
 
-	AutoLoadProjectComboBoxSelection = EAutoLoadProject::HomeScreen;
 	bHasLatestEngineProjects = HasAlreadyLatestEngineProject();
 	MainHomeSelection = bHasLatestEngineProjects ? EMainSectionMenu::Home : EMainSectionMenu::GettingStarted;
-
-	LoadSettings();
 
 	// Fixed Button Size
 	constexpr float SectionButtonCheckBoxHeight = 28.f;
@@ -675,21 +695,9 @@ void SHomeScreen::OnMainHomeSectionChanged(ECheckBoxState InCheckBoxState, EMain
 	}
 }
 
-void SHomeScreen::LoadSettings()
+void SHomeScreen::OnLoadAtStartupSettingChanged(EAutoLoadProject InAutoLoadOption)
 {
-	int32 LoadingType;
-	if (GConfig->GetInt(TEXT("HomeScreen"), TEXT("Loading"), LoadingType, GEngineIni))
-	{
-		// Clamp value to normal range and update loading type
-		LoadingType = FMath::Clamp<int32>(LoadingType, 0, (int32)EAutoLoadProject::MAX-1);
-
-		AutoLoadProjectComboBoxSelection = (EAutoLoadProject)LoadingType;
-	}
-}
-
-void SHomeScreen::SaveSettings()
-{
-	GConfig->SetInt(TEXT("HomeScreen"), TEXT("Loading"), (int32)AutoLoadProjectComboBoxSelection, GEngineIni);
+	AutoLoadProjectComboBoxSelection = InAutoLoadOption;
 }
 
 FReply SHomeScreen::OnAutoLoadOptionChanged(EAutoLoadProject InAutoLoadOption)
@@ -699,17 +707,18 @@ FReply SHomeScreen::OnAutoLoadOptionChanged(EAutoLoadProject InAutoLoadOption)
 		return FReply::Handled();
 	}
 
-	UEditorSettings *Settings = GetMutableDefault<UEditorSettings>();
-	AutoLoadProjectComboBoxSelection = InAutoLoadOption;
-
-	Settings->bLoadTheMostRecentlyLoadedProjectAtStartup = AutoLoadProjectComboBoxSelection == EAutoLoadProject::LastProject;
-
-	// Manually trigger the property changed event so that the editor settings UI updates to reflect the change
-	FProperty* AutoloadProjectProperty = FindFProperty<FProperty>(Settings->GetClass(), "bLoadTheMostRecentlyLoadedProjectAtStartup");
-	if (AutoloadProjectProperty != NULL)
+	// Do not change the option if we can't change the setting otherwise they are not synced, the PostEditChangeProperty will handle the call to set our ComboBoxSelection.
+	if (UHomeScreenSettings* HomeScreenSettings = GetMutableDefault<UHomeScreenSettings>())
 	{
-		FPropertyChangedEvent PropertyUpdateStruct(AutoloadProjectProperty);
-		Settings->PostEditChangeProperty(PropertyUpdateStruct);
+		HomeScreenSettings->LoadAtStartup = InAutoLoadOption;
+
+		// Manually trigger the property changed event so that the home screen editor settings UI updates to reflect the change
+		FProperty* LoadAtStartupProperty = FindFProperty<FProperty>(HomeScreenSettings->GetClass(), "LoadAtStartup");
+		if (LoadAtStartupProperty != NULL)
+		{
+			FPropertyChangedEvent PropertyUpdateStruct(LoadAtStartupProperty);
+			HomeScreenSettings->PostEditChangeProperty(PropertyUpdateStruct);
+		}
 	}
 
 	if (TSharedPtr<SWidget> ComboButtonMenu = ComboButtonMenuWeak.Pin())
@@ -717,7 +726,6 @@ FReply SHomeScreen::OnAutoLoadOptionChanged(EAutoLoadProject InAutoLoadOption)
 		FSlateApplication::Get().DismissMenuByWidget(ComboButtonMenu.ToSharedRef());
 	}
 
-	SaveSettings();
 	return FReply::Handled();
 }
 
@@ -993,7 +1001,7 @@ void SHomeScreen::OnOpenGettingStartedProject()
 
 FText SHomeScreen::GetAutoLoadProjectComboBoxLabelText() const
 {
-	return AutoLoadProjectComboBoxSelection == EAutoLoadProject::HomeScreen ? LOCTEXT("HomeScreenComboHomeTab", "Home Tab") : LOCTEXT("HomeScreenComboMostRecentProject", "Most Recent Project");
+	return AutoLoadProjectComboBoxSelection == EAutoLoadProject::HomeScreen ? LOCTEXT("HomeScreenComboHomePanel", "Home Panel") : LOCTEXT("HomeScreenComboMostRecentProject", "Most Recent Project");
 }
 
 FReply SHomeScreen::OnInternetConnectionRetried()
@@ -1107,7 +1115,7 @@ FDelayedAutoRegisterHelper SHomeScreen::LoadStartupComboButtonRegistration(
 										.AutoWidth()
 										[
 											SNew(STextBlock)
-											.Text(LOCTEXT("HomeScreenHomeTab", "Home Tab"))
+											.Text(LOCTEXT("HomeScreenHomePanel", "Home Panel"))
 											.Font(FAppStyle::GetFontStyle("HomeScreen.Font.DefaultSize"))
 											.ColorAndOpacity(FStyleColors::White)
 										]

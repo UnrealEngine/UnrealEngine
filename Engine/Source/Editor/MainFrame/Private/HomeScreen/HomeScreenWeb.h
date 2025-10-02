@@ -1,7 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
-#include "HomeScreenCommon.h"
+#include "Settings/HomeScreenCommon.h"
 #include "UObject/Object.h"
 #include "HomeScreenWeb.generated.h"
 

@@ -48,7 +48,7 @@ protected:
 	/**
 	 * Customizes the Startup property category.
 	 *
-	 * This customization pulls in a setting from the game agnostic Editor settings, which
+	 * This customization pulls in a setting from the game agnostic HomeScreenSettings in the MainFrame module, which
 	 * are stored in a different UObject, but which we would like to show in this section.
 	 *
 	 * @param LayoutBuilder The layout builder.
@@ -57,9 +57,12 @@ protected:
 	{
 		IDetailCategoryBuilder& StartupCategory = LayoutBuilder.EditCategory("Startup");
 		{
-			TArray<UObject*> ObjectList;
-			ObjectList.Add(GetMutableDefault<UEditorSettings>());
-			StartupCategory.AddExternalObjectProperty(ObjectList, "bLoadTheMostRecentlyLoadedProjectAtStartup");
+			if (const UClass* SettingsClass = FindObject<UClass>(nullptr, TEXT("/Script/MainFrame.HomeScreenSettings")))
+			{
+				TArray<UObject*> HomeScreenSettingObjectList;
+				HomeScreenSettingObjectList.Add(SettingsClass->GetDefaultObject());
+				StartupCategory.AddExternalObjectProperty(HomeScreenSettingObjectList, "LoadAtStartup");
+			}
 		}
 	}
 };
