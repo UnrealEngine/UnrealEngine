@@ -68,10 +68,12 @@ public:
 	 * Loads the specified package file (or returns an existing package if it's already loaded.)
 	 *
 	 * @param	InFilename	File name of package to load
+	 * @param	InLoadFlags	Flags controlling loading behavior, from the ELoadFlags enum
+
 	 *
 	 * @return	The loaded package (or NULL if something went wrong.)
 	 */
-	static UNREALED_API UPackage* LoadPackage( FString InFilename );
+	static UNREALED_API UPackage* LoadPackage( FString InFilename, uint32 InLoadFlags = 0);
 
 	/**
 	 * Helper function that attempts to unload the specified top-level packages.
