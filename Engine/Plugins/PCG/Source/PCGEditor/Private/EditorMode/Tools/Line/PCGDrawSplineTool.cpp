@@ -2,12 +2,13 @@
 
 #include "EditorMode/Tools/Line/PCGDrawSplineTool.h"
 
-#include "InteractiveToolManager.h"
 #include "PCGComponent.h"
+#include "Data/Tool/PCGToolSplineData.h"
 #include "EditorMode/PCGEdModeSettings.h"
 #include "EditorMode/PCGEdModeStyle.h"
 #include "EditorMode/Tools/Helpers/PCGEdModeSceneVisualizeHelpers.h"
 
+#include "InteractiveToolManager.h"
 #include "BaseBehaviors/SingleClickOrDragBehavior.h"
 #include "Components/SplineComponent.h"
 #include "Settings/LevelEditorViewportSettings.h"

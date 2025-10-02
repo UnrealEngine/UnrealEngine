@@ -2,6 +2,7 @@
 
 #include "EditorMode/Tools/Paint/PCGPaintTool.h"
 #include "Data/PCGPointArrayData.h"
+#include "Data/Tool/PCGToolPointData.h"
 #include "EditorMode/PCGEdModeStyle.h"
 #include "EditorMode/Tools/Gizmos/PCGGizmos.h"
 #include "Helpers/PCGHelpers.h"

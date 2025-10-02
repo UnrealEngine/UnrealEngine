@@ -4,10 +4,12 @@
 
 #include "PCGEditorModule.h"
 #include "PCGGraph.h"
+#include "Data/Tool/PCGToolBaseData.h"
+#include "EditorMode/Tools/PCGInteractiveToolSettings.h"
+
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
-#include "EditorMode/Tools/PCGInteractiveToolSettings.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Framework/Application/SlateApplication.h"
 

@@ -4,6 +4,7 @@
 
 #include "PCGEditorModule.h"
 #include "PCGVolume.h"
+#include "Data/Tool/PCGToolVolumeData.h"
 #include "EditorMode/PCGEdModeStyle.h"
 
 #include "InteractiveToolManager.h"
