@@ -4,8 +4,10 @@
 #include "Animation/AnimMontage.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "PoseSearch/MultiAnimAsset.h"
 #include "PoseSearch/PoseSearchDatabase.h"
 #include "PoseSearch/PoseSearchInteractionSubsystem.h"
+#include "PoseSearch/PoseSearchInteractionUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PoseSearchInteractionLibrary)
 
@@ -94,6 +96,36 @@ bool UPoseSearchInteractionLibrary::MotionMatchInteraction(FPoseSearchBlueprintR
 	}
 
 	return bIsInteraction;
+}
+
+void UPoseSearchInteractionLibrary::CalculateFullAlignedTransforms(const FPoseSearchBlueprintResult& Result, bool bWarpUsingRootBone, TArray<FTransform>& OutFullAlignedTransforms)
+{
+	if (!Result.AnimContexts.IsEmpty() && Result.SelectedAnim && Result.SelectedAnim->IsA<UMultiAnimAsset>())
+	{
+		OutFullAlignedTransforms.SetNum(Result.AnimContexts.Num());
+		UE::PoseSearch::CalculateFullAlignedTransforms(Result, bWarpUsingRootBone, OutFullAlignedTransforms);
+	}
+	else
+	{
+		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchInteractionLibrary::CalculateFullAlignedTransforms failed!"));
+		OutFullAlignedTransforms.Reset();
+	}
+}
+
+void UPoseSearchInteractionLibrary::CalculateFullAlignedTransform(const FPoseSearchBlueprintResult& Result, bool bWarpUsingRootBone, FTransform& OutFullAlignedTransform)
+{
+	if (Result.AnimContexts.IsValidIndex(Result.RoleIndex) && Result.SelectedAnim && Result.SelectedAnim->IsA<UMultiAnimAsset>())
+	{
+		TArray<FTransform, TInlineAllocator<UE::PoseSearch::PreallocatedRolesNum>> FullAlignedTransforms;
+		FullAlignedTransforms.SetNum(Result.AnimContexts.Num());
+		UE::PoseSearch::CalculateFullAlignedTransforms(Result, bWarpUsingRootBone, FullAlignedTransforms);
+		OutFullAlignedTransform = FullAlignedTransforms[Result.RoleIndex];
+	}
+	else
+	{
+		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchInteractionLibrary::CalculateFullAlignedTransform failed!"));
+		OutFullAlignedTransform.SetIdentity();
+	}
 }
 
 FPoseSearchBlueprintResult UPoseSearchInteractionLibrary::GetCachedInteraction(const UObject* AnimContext, bool bCompareOwningActors)
