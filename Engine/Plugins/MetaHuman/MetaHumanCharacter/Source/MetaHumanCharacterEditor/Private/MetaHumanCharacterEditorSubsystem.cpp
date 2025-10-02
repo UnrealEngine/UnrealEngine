@@ -3935,6 +3935,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplySkinSettings(
 	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
 	const bool bUseFaceMaterialsWithVTSupport = Settings->ShouldUseVirtualTextures() && InCharacter->HasHighResolutionTextures();
 
+
 	// Update the Sclera tint based on the skin tone if needed and reapply the eye settings
 	FMetaHumanCharacterSkinMaterials::ApplyEyeScleraTintBasedOnSkinTone(InSkinSettings, InCharacter->EyesSettings);
 	ApplyEyesSettings(CharacterData, InCharacter->EyesSettings);
@@ -3994,9 +3995,6 @@ void UMetaHumanCharacterEditorSubsystem::ApplyEyesSettings(TNotNull<UMetaHumanCh
 {
 	check(CharacterDataMap.Contains(InCharacter));
 	ApplyEyesSettings(CharacterDataMap[InCharacter], InEyesSettings);
-
-	// Reapply the skin settings to update the Sclera tint based on the skin tone if needed
-	ApplySkinSettings(InCharacter, InCharacter->SkinSettings);
 }
 
 void UMetaHumanCharacterEditorSubsystem::ApplyEyesSettings(TSharedRef<FMetaHumanCharacterEditorData> InCharacterData, const FMetaHumanCharacterEyesSettings& InEyesSettings)

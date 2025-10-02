@@ -127,4 +127,7 @@ private:
 	/** Properties of the Eyes Tool. These are displayed in the details panel when the tool is activated. */
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterEditorEyesToolProperties> EyesProperties;
+
+	/** Keep track of previously set eyes settings */
+	FMetaHumanCharacterEyesSettings PreviousEyeSettings;
 };
