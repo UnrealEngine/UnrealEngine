@@ -334,7 +334,7 @@ namespace AudioWidgets
 												SNew(SImage)
 													.Image(FAudioWidgetsStyle::Get().GetBrush("AudioWidgetsStyle.Reset"))
 													.ColorAndOpacity(FSlateColor::UseForeground())
-													.ToolTipText(LOCTEXT("ResetButtonToolTip", "Reset Integrated loudness analysis"))
+													.ToolTipText(LOCTEXT("ResetButtonToolTip", "Reset Long Term loudness analysis"))
 											]
 									]
 							]
@@ -360,6 +360,7 @@ namespace AudioWidgets
 							.ItemHeight(60.0f)
 							.ItemWidth(60.0f)
 							.ItemAlignment(EListItemAlignment::CenterAligned)
+							.SelectionMode(ESelectionMode::None)
 					]
 					+ SVerticalBox::Slot()
 					.AutoHeight()

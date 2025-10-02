@@ -24,7 +24,7 @@ struct FLoudnessMeterRackUnitSettings
 	bool bDisplayAnalysisTimer = true;
 
 	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter)
-	FLoudnessMetricDisplayOptions IntegratedLoudness = { .bShowValue = true, .bShowMeter = false };
+	FLoudnessMetricDisplayOptions LongTermLoudness = { .bShowValue = true, .bShowMeter = false };
 
 	UPROPERTY(EditAnywhere, config, Category = LoudnessMeter)
 	FLoudnessMetricDisplayOptions ShortTermLoudness = { .bShowValue = false, .bShowMeter = true };
