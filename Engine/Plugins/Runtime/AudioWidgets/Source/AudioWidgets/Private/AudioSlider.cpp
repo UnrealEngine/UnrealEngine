@@ -66,18 +66,31 @@ UAudioSliderBase::UAudioSliderBase(const FObjectInitializer& ObjectInitializer)
 void UAudioSliderBase::SynchronizeProperties()
 {
 	Super::SynchronizeProperties();
-	
-	MyAudioSlider->SetLabelBackgroundColor(TextLabelBackgroundColor);
-	MyAudioSlider->SetUnitsText(UnitsText);
-	MyAudioSlider->SetUnitsTextReadOnly(IsUnitsTextReadOnly);
-	MyAudioSlider->SetValueTextReadOnly(IsValueTextReadOnly);
-	MyAudioSlider->SetShowLabelOnlyOnHover(ShowLabelOnlyOnHover);
-	MyAudioSlider->SetShowUnitsText(ShowUnitsText);
-	MyAudioSlider->SetOrientation(Orientation);
-	MyAudioSlider->SetSliderBackgroundColor(SliderBackgroundColor);
-	MyAudioSlider->SetSliderBarColor(SliderBarColor);
-	MyAudioSlider->SetSliderThumbColor(SliderThumbColor);
-	MyAudioSlider->SetWidgetBackgroundColor(WidgetBackgroundColor);
+
+	if (MyAudioSlider.IsValid())
+	{
+		MyAudioSlider->SetLabelBackgroundColor(TextLabelBackgroundColor);
+		MyAudioSlider->SetUnitsText(UnitsText);
+		MyAudioSlider->SetUnitsTextReadOnly(IsUnitsTextReadOnly);
+		MyAudioSlider->SetValueTextReadOnly(IsValueTextReadOnly);
+		MyAudioSlider->SetShowLabelOnlyOnHover(ShowLabelOnlyOnHover);
+		MyAudioSlider->SetShowUnitsText(ShowUnitsText);
+		MyAudioSlider->SetOrientation(Orientation);
+		MyAudioSlider->SetSliderBackgroundColor(SliderBackgroundColor);
+		MyAudioSlider->SetSliderBarColor(SliderBarColor);
+		MyAudioSlider->SetSliderThumbColor(SliderThumbColor);
+		MyAudioSlider->SetWidgetBackgroundColor(WidgetBackgroundColor);
+
+		TAttribute<float> ValueBinding = PROPERTY_BINDING(float, Value);
+		if (ValueBinding.IsBound())
+		{
+			MyAudioSlider->SetSliderValue(ValueBinding);
+		}
+		else
+		{
+			MyAudioSlider->SetSliderValue(Value);
+		}
+	}
 }
 
 void UAudioSliderBase::ReleaseSlateResources(bool bReleaseChildren)
@@ -89,6 +102,7 @@ void UAudioSliderBase::ReleaseSlateResources(bool bReleaseChildren)
 
 void UAudioSliderBase::HandleOnValueChanged(float InValue)
 {
+	Value = InValue;
 	OnValueChanged.Broadcast(InValue);
 }
 

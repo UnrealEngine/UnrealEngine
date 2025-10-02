@@ -50,13 +50,13 @@ void SAudioSliderBase::Construct(const SAudioSliderBase::FArguments& InArgs)
 
 	// Underlying slider widget
 	SAssignNew(Slider, SSlider)
-		.Value(SliderValueAttribute.Get())
+		.Value(SliderValueAttribute)
 		.Style(&Style->SliderStyle)
 		.Orientation(Orientation.Get())
 		.IndentHandle(false)
 		.OnValueChanged_Lambda([this](float Value)
 		{
-			SliderValueAttribute.Set(Value);
+			SetSliderValue(Value);
 			OnValueChanged.ExecuteIfBound(Value);
 			const float OutputValue = GetOutputValueForText(Value);
 			Label->SetValueText(OutputValue);
@@ -75,7 +75,7 @@ void SAudioSliderBase::Construct(const SAudioSliderBase::FArguments& InArgs)
 			const float NewSliderValue = GetSliderValueForText(OutputValue);
 			if (!FMath::IsNearlyEqual(NewSliderValue, SliderValueAttribute.Get()))
 			{
-				SliderValueAttribute.Set(NewSliderValue);
+				SetSliderValue(NewSliderValue);
 				Slider->SetValue(NewSliderValue);
 				OnValueChanged.ExecuteIfBound(NewSliderValue);
 				OnValueCommitted.ExecuteIfBound(NewSliderValue);
@@ -94,6 +94,18 @@ void SAudioSliderBase::SetSliderValue(float InSliderValue)
 	const float OutputValueForText = GetOutputValueForText(InSliderValue);
 	Label->SetValueText(OutputValueForText);
 	Slider->SetValue(InSliderValue);
+}
+
+void SAudioSliderBase::SetSliderValue(TAttribute<float> InSliderValue)
+{
+	SliderValueAttribute = MoveTemp(InSliderValue);
+	if (Slider.IsValid())
+	{
+		Slider->SetValue(SliderValueAttribute);
+	}
+
+	const float Current = SliderValueAttribute.Get();
+	Label->SetValueText(GetOutputValueForText(Current));
 }
 
 void SAudioSliderBase::SetOrientation(EOrientation InOrientation)
@@ -190,12 +202,35 @@ void SAudioSliderBase::SetOutputRange(const FVector2D Range)
 	// if Range.Y < Range.X, set Range.X to Range.Y
 	OutputRange.X = FMath::Min(Range.X, Range.Y);
 
-	const float OutputValue = GetOutputValue(SliderValueAttribute.Get());
-	const float ClampedOutputValue = FMath::Clamp(OutputValue, OutputRange.X, OutputRange.Y);
-	const float ClampedSliderValue = GetSliderValue(ClampedOutputValue);
-	SetSliderValue(ClampedSliderValue);
+	// Cache these values to handle case where we have a bound slider value attribute
+	const float OldOutputValueNormalized = SliderValueAttribute.Get();
+	const float OldOutputValueMapped = GetOutputValue(OldOutputValueNormalized);
 
+	const float NewClampedOutputValue = FMath::Clamp(OldOutputValueMapped, OutputRange.X, OutputRange.Y);
+	const float NewNormalizedValue = GetSliderValue(NewClampedOutputValue);
+
+	Label->SetValueText(GetOutputValueForText(NewNormalizedValue));
 	Label->UpdateValueTextWidth(OutputRange);
+
+	// Avoid mutating the SliderValueAttribute if we're bound to avoid severing the binding
+	if (SliderValueAttribute.IsBound())
+	{
+		if (!FMath::IsNearlyEqual(OldOutputValueNormalized, NewNormalizedValue))
+		{
+			OnValueChanged.ExecuteIfBound(NewNormalizedValue);
+			OnValueCommitted.ExecuteIfBound(NewNormalizedValue);
+		}
+	}
+	else
+	{
+		SliderValueAttribute.Set(NewNormalizedValue);
+		if (Slider.IsValid())
+		{
+			Slider->SetValue(SliderValueAttribute);
+		}
+		OnValueChanged.ExecuteIfBound(NewNormalizedValue);
+		OnValueCommitted.ExecuteIfBound(NewNormalizedValue);
+	}
 }
 
 void SAudioSliderBase::SetLabelBackgroundColor(FSlateColor InColor)
