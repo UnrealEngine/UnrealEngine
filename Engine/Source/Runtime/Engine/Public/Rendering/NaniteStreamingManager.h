@@ -76,10 +76,13 @@ public:
 	void	Add(FResources* Resources);
 	void	Remove(FResources* Resources);
 
-	ENGINE_API void BeginAsyncUpdate(FRDGBuilder& GraphBuilder);			// Called once per frame before any Nanite rendering has occurred. Must be called before EndUpdate.
-	ENGINE_API void EndAsyncUpdate(FRDGBuilder& GraphBuilder);				// Called once per frame before any Nanite rendering has occurred. Must be called after BeginUpdate.
+	ENGINE_API void BeginAsyncUpdate(FRDGBuilder& GraphBuilder);			// Should be called at least once per frame. Must be called before any Nanite rendering when new meshes are added.
+	ENGINE_API void EndAsyncUpdate(FRDGBuilder& GraphBuilder);				// Must be called after BeginAsyncUpdate and before any Nanite rendering.
 	ENGINE_API bool IsAsyncUpdateInProgress();
-	ENGINE_API void	SubmitFrameStreamingRequests(FRDGBuilder& GraphBuilder);		// Called once per frame after the last request has been added.
+	ENGINE_API bool IsSafeForRendering() const;
+
+	UE_DEPRECATED(5.7, TEXT("SubmitFrameStreamingRequests should no longer be called."))
+	ENGINE_API void	SubmitFrameStreamingRequests(FRDGBuilder& GraphBuilder);
 
 	ENGINE_API FRDGBuffer* GetStreamingRequestsBuffer(FRDGBuilder& GraphBuilder) const;
 	ENGINE_API FRDGBufferSRV* GetHierarchySRV(FRDGBuilder& GraphBuilder) const;
@@ -267,6 +270,7 @@ private:
 	float					StatStreamingPoolPercentage = 0.0f;
 	
 	uint64					PrevUpdateTick = 0;
+	uint64					PrevUpdateFrameNumber = ~0ull;
 
 	TArray<FResources*>					PendingAdds;
 

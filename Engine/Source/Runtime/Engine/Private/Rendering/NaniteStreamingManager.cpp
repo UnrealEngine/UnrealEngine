@@ -2298,6 +2298,8 @@ void FStreamingManager::BeginAsyncUpdate(FRDGBuilder& GraphBuilder)
 		return;
 	}
 
+	const uint64 FrameNumber = GFrameCounterRenderThread;
+
 	LLM_SCOPE_BYTAG(Nanite);
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStreamingManager::BeginAsyncUpdate);
 
@@ -2320,37 +2322,52 @@ void FStreamingManager::BeginAsyncUpdate(FRDGBuilder& GraphBuilder)
 	CSV_CUSTOM_STAT(NaniteStreaming, RootAllocationMB, StatNumAllocatedRootPages * (NANITE_ROOT_PAGE_GPU_SIZE / 1048576.0f), ECsvCustomStatOp::Set);
 	CSV_CUSTOM_STAT(NaniteStreaming, RootDataSizeMB, ClusterPageData.Allocator.GetMaxSize() * (NANITE_ROOT_PAGE_GPU_SIZE / 1048576.0f), ECsvCustomStatOp::Set);
 
-	uint32 TotalPageSize;
-	AsyncState.NumReadyOrSkippedPages = DetermineReadyOrSkippedPages(TotalPageSize);
-	if (AsyncState.NumReadyOrSkippedPages > 0)
+	if (FrameNumber != PrevUpdateFrameNumber)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(AllocBuffers);
-		// Prepare buffers for upload
-		PageUploader->Init(GraphBuilder, AsyncState.NumReadyOrSkippedPages, TotalPageSize, MaxStreamingPages);
-		
-		check(ClusterScatterUpdates->Num() == 0u);
-		check(HierarchyScatterUpdates->Num() == 0u);
-	}
-	
-	uint32 NumGPUStreamingRequestsUnclamped;
-	AsyncState.GPUStreamingRequestsPtr = ReadbackManager->LockLatest(AsyncState.NumGPUStreamingRequests, NumGPUStreamingRequestsUnclamped);
-	const uint32 RequestsBufferSize = ReadbackManager->PrepareRequestsBuffer(GraphBuilder);
-	
-	SET_DWORD_STAT(STAT_NaniteStreaming41_ReadbackSize, NumGPUStreamingRequestsUnclamped);
-	SET_DWORD_STAT(STAT_NaniteStreaming42_ReadbackBufferSize, RequestsBufferSize);
+		{
+			RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteReadback, "Nanite::Readback");
+			RDG_GPU_STAT_SCOPE(GraphBuilder, NaniteReadback);
 
-	// Start async processing
-	FStreamingUpdateParameters Parameters;
-	Parameters.StreamingManager = this;
+			ReadbackManager->QueueReadback(GraphBuilder);
+		}
 
-	check(AsyncTaskEvents.IsEmpty());
-	if (GNaniteStreamingAsync)
-	{
-		AsyncTaskEvents.Add(TGraphTask<FStreamingUpdateTask>::CreateTask().ConstructAndDispatchWhenReady(Parameters));
+		uint32 TotalPageSize;
+		AsyncState.NumReadyOrSkippedPages = DetermineReadyOrSkippedPages(TotalPageSize);
+		if (AsyncState.NumReadyOrSkippedPages > 0)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(AllocBuffers);
+			// Prepare buffers for upload
+			PageUploader->Init(GraphBuilder, AsyncState.NumReadyOrSkippedPages, TotalPageSize, MaxStreamingPages);
+
+			check(ClusterScatterUpdates->Num() == 0u);
+			check(HierarchyScatterUpdates->Num() == 0u);
+		}
+
+		uint32 NumGPUStreamingRequestsUnclamped;
+		AsyncState.GPUStreamingRequestsPtr = ReadbackManager->LockLatest(AsyncState.NumGPUStreamingRequests, NumGPUStreamingRequestsUnclamped);
+		const uint32 RequestsBufferSize = ReadbackManager->PrepareRequestsBuffer(GraphBuilder);
+
+		PrevUpdateFrameNumber = FrameNumber;
+
+		SET_DWORD_STAT(STAT_NaniteStreaming41_ReadbackSize, NumGPUStreamingRequestsUnclamped);
+		SET_DWORD_STAT(STAT_NaniteStreaming42_ReadbackBufferSize, RequestsBufferSize);
 	}
-	else
+
+	if(AsyncState.GPUStreamingRequestsPtr || AsyncState.NumReadyOrSkippedPages > 0)
 	{
-		AsyncUpdate();
+		// Start async processing
+		FStreamingUpdateParameters Parameters;
+		Parameters.StreamingManager = this;
+
+		check(AsyncTaskEvents.IsEmpty());
+		if (GNaniteStreamingAsync)
+		{
+			AsyncTaskEvents.Add(TGraphTask<FStreamingUpdateTask>::CreateTask().ConstructAndDispatchWhenReady(Parameters));
+		}
+		else
+		{
+			AsyncUpdate();
+		}
 	}
 }
 
@@ -2823,8 +2840,6 @@ void FStreamingManager::AsyncUpdate()
 
 	check(AsyncState.bUpdateActive);
 	InstallReadyPages(AsyncState.NumReadyOrSkippedPages);
-	MaxHierarchyLevels = HierarchyDepthManager->CalculateNumLevels();
-	SET_DWORD_STAT(STAT_NaniteStreaming04_MaxHierarchyLevels, MaxHierarchyLevels);
 
 	const uint32 StartTime = FPlatformTime::Cycles();
 
@@ -3027,17 +3042,10 @@ void FStreamingManager::AsyncUpdate()
 	{
 		VerifyFixupState();
 	}
-	
-	StatPrevUpdateTime = StartTime;
-	CSV_CUSTOM_STAT(NaniteStreamingDetail, StreamingPoolSizeMB, MaxStreamingPages * (NANITE_STREAMING_PAGE_GPU_SIZE / 1048576.0f), ECsvCustomStatOp::Set);
 
-	const float VisibleStreamingDataSizeMB = StatVisibleSetSize * (NANITE_STREAMING_PAGE_GPU_SIZE / 1048576.0f);
-	SET_FLOAT_STAT(STAT_NaniteStreaming30_VisibleStreamingDataSizeMB, VisibleStreamingDataSizeMB);
-	CSV_CUSTOM_STAT(NaniteStreamingDetail, VisibleStreamingDataSizeMB, VisibleStreamingDataSizeMB, ECsvCustomStatOp::Set);
+	StatPrevUpdateTime = StartTime;
 	CSV_CUSTOM_STAT(NaniteStreamingDetail, AsyncUpdateMs, 1000.0f * FPlatformTime::ToSeconds(FPlatformTime::Cycles() - StartTime), ECsvCustomStatOp::Set);
 
-	SET_FLOAT_STAT(STAT_NaniteStreaming31_VisibleStreamingPoolPercentage, StatStreamingPoolPercentage);
-	SET_FLOAT_STAT(STAT_NaniteStreaming32_VisibleStreamingQualityScale, QualityScaleFactor);
 }
 
 void FStreamingManager::EndAsyncUpdate(FRDGBuilder& GraphBuilder)
@@ -3060,9 +3068,8 @@ void FStreamingManager::EndAsyncUpdate(FRDGBuilder& GraphBuilder)
 	check(AsyncState.bUpdateActive);
 
 	// Wait for async processing to finish
-	if (GNaniteStreamingAsync)
+	if (AsyncTaskEvents.Num() > 0)
 	{
-		check(!AsyncTaskEvents.IsEmpty());
 		FTaskGraphInterface::Get().WaitUntilTasksComplete(AsyncTaskEvents, ENamedThreads::GetRenderThread_Local());
 	}
 
@@ -3089,29 +3096,33 @@ void FStreamingManager::EndAsyncUpdate(FRDGBuilder& GraphBuilder)
 	#endif
 	}
 
+	MaxHierarchyLevels = HierarchyDepthManager->CalculateNumLevels();
+	SET_DWORD_STAT(STAT_NaniteStreaming04_MaxHierarchyLevels, MaxHierarchyLevels);
+
+	CSV_CUSTOM_STAT(NaniteStreamingDetail, StreamingPoolSizeMB, MaxStreamingPages * (NANITE_STREAMING_PAGE_GPU_SIZE / 1048576.0f), ECsvCustomStatOp::Set);
+
+	const float VisibleStreamingDataSizeMB = StatVisibleSetSize * (NANITE_STREAMING_PAGE_GPU_SIZE / 1048576.0f);
+	SET_FLOAT_STAT(STAT_NaniteStreaming30_VisibleStreamingDataSizeMB, VisibleStreamingDataSizeMB);
+	CSV_CUSTOM_STAT(NaniteStreamingDetail, VisibleStreamingDataSizeMB, VisibleStreamingDataSizeMB, ECsvCustomStatOp::Set);
+	
+	SET_FLOAT_STAT(STAT_NaniteStreaming31_VisibleStreamingPoolPercentage, StatStreamingPoolPercentage);
+	SET_FLOAT_STAT(STAT_NaniteStreaming32_VisibleStreamingQualityScale, QualityScaleFactor);
+
 	AsyncState.bUpdateActive = false;
 }
 
 void FStreamingManager::SubmitFrameStreamingRequests(FRDGBuilder& GraphBuilder)
 {
-	check(IsInRenderingThread());
-	check(!AsyncState.bUpdateActive);
-	if (!DoesPlatformSupportNanite(GMaxRHIShaderPlatform))
-	{
-		return;
-	}
-
-	LLM_SCOPE_BYTAG(Nanite);
-
-	RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteReadback, "Nanite::Readback");
-	RDG_GPU_STAT_SCOPE(GraphBuilder, NaniteReadback);
-
-	ReadbackManager->QueueReadback(GraphBuilder);
 }
 
 bool FStreamingManager::IsAsyncUpdateInProgress()
 {
 	return AsyncState.bUpdateActive;
+}
+
+bool FStreamingManager::IsSafeForRendering() const
+{
+	return !AsyncState.bUpdateActive && PendingAdds.Num() == 0;
 }
 
 void FStreamingManager::PrefetchResource(const FResources* Resources, uint32 NumFramesUntilRender)

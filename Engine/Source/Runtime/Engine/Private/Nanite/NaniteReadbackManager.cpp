@@ -145,6 +145,11 @@ void FReadbackManager::QueueReadback(FRDGBuilder& GraphBuilder)
 		return;
 	}
 
+	if (!RequestsBuffer)
+	{
+		return;
+	}
+
 	const uint32 WriteBufferIndex = (NextReadBufferIndex + NumPendingBuffers) % NumBuffers;
 	FReadbackBuffer& ReadbackBuffer = ReadbackBuffers[WriteBufferIndex];
 

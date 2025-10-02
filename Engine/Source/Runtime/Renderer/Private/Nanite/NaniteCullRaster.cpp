@@ -6305,7 +6305,7 @@ void FRenderer::DrawGeometry(
 	// Use multiview path unless we know for sure it's a single CPU-provided view
 	bMultiView = (NumViews != 1);
 
-	check(!Nanite::GStreamingManager.IsAsyncUpdateInProgress());
+	check(Nanite::GStreamingManager.IsSafeForRendering());
 	// It is not possible to drive rendering from both an explicit list and instance culling at the same time.
 	check(!(SceneInstanceCullingQuery != nullptr && OptionalInstanceDraws != nullptr));
 	// It is not possible to drive rendering from both an explicit chunk draw list without instance culling.
