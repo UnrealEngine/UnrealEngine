@@ -147,11 +147,15 @@ namespace Gauntlet
 				return true;
 			}
 
+			bool bNullTags = Other.Tags == null && Tags == null;
+			bool bMatchingTags = Other.Tags != null && Other.Tags.Equals(Tags);
+			bool bNullEmptyTags = (Other.Tags == null && Tags != null && !Tags.Any()) || (Other.Tags != null && !Other.Tags.Any() && Tags == null);
+
 			return Other.Platform == Platform
 				&& Other.Model.Equals(Model, StringComparison.InvariantCultureIgnoreCase)
 				&& Other.DeviceName.Equals(DeviceName, StringComparison.InvariantCultureIgnoreCase)
 				&& Other.PerfSpec == PerfSpec
-				&& ((Other.Tags == null && Tags == null) || (Other.Tags != null && Other.Tags.Equals(Tags)));
+				&& (bNullTags || bMatchingTags || bNullEmptyTags);
 		}
 
 		public override bool Equals(object Obj)
@@ -204,7 +208,7 @@ namespace Gauntlet
 			{
 				Value = string.Format("{0}:{1}", Value, DeviceName);
 			}
-			if (Tags != null)
+			if (Tags != null && Tags.Any())
 			{
 				Value = string.Format("{0}:{1}", Value, Tags.ToString());
 			}
