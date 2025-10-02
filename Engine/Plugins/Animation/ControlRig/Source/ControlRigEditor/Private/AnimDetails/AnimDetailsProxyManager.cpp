@@ -427,10 +427,9 @@ void UAnimDetailsProxyManager::ForceUpdateProxies()
 		{
 			const bool bIsIndividualA = ProxyA.bIsIndividual;
 			const bool bIsIndividualB = ProxyB.bIsIndividual;
-			const bool bOrderFront = !bIsIndividualA  && bIsIndividualB;
-			if (bIsIndividualB)
+			if (bIsIndividualA != bIsIndividualB)
 			{
-				return true;
+				return !bIsIndividualA;
 			}
 
 			const UMovieSceneTrack* TrackA = ProxyA.GetSequencerItem().GetMovieSceneTrack();
