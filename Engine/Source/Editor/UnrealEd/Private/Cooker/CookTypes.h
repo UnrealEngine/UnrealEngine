@@ -246,7 +246,7 @@ namespace UE::Cook
 		Generation_CallObjectsToMove,
 		Generation_BeginCacheObjectsToMove,
 		Generation_FinishCacheObjectsToMove,
-		Generation_CallPopulate,
+		Generation_CallPreSave,
 		Generation_CallGetPostMoveObjects,
 
 		LastCookedPlatformData_CallingBegin,
