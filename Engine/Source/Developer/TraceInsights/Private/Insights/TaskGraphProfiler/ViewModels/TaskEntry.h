@@ -15,13 +15,15 @@ namespace UE::Insights::TaskGraphProfiler
 
 class FTaskEntry
 {
-	friend class STaskTableTreeView;
-
 public:
-	FTaskEntry(const TraceServices::FTaskInfo &TaskInfo);
+	FTaskEntry(const TraceServices::FTaskInfo& TaskInfo);
 	~FTaskEntry() {}
 
+	TaskTrace::FId GetId() const { return Id; }
+
 	const TCHAR* GetDebugName() const { return DebugName; }
+	bool IsTracked() const { return bTracked; }
+	int32 GetThreadToExecuteOn() const { return ThreadToExecuteOn; }
 
 	double GetCreatedTimestamp() const { return CreatedTimestamp; }
 	uint32 GetCreatedThreadId() const { return CreatedThreadId; }
@@ -45,44 +47,37 @@ public:
 
 	uint64 GetTaskSize() const { return TaskSize; }
 
-	uint32 GetNumParents() const { return NumParents; }
-	uint32 GetNumNested() const { return NumNested; }
 	uint32 GetNumPrerequisites() const { return NumPrerequisites; }
 	uint32 GetNumSubsequents() const { return NumSubsequents; }
-
-	TaskTrace::FId GetId() const { return Id; }
+	uint32 GetNumParents() const { return NumParents; }
+	uint32 GetNumNested() const { return NumNested; }
 
 private:
 	TaskTrace::FId Id;
 
-	const TCHAR* DebugName; 
-	bool bTracked; 
+	const TCHAR* DebugName;
+	bool bTracked;
 	int32 ThreadToExecuteOn;
 
 	double CreatedTimestamp;
-	uint32 CreatedThreadId;
-
 	double LaunchedTimestamp;
-	uint32 LaunchedThreadId;
-
 	double ScheduledTimestamp;
-	uint32 ScheduledThreadId;
-
 	double StartedTimestamp;
-	uint32 StartedThreadId;
-
 	double FinishedTimestamp;
-
 	double CompletedTimestamp;
-	uint32 CompletedThreadId;
-
 	double DestroyedTimestamp;
+
+	uint32 CreatedThreadId;
+	uint32 LaunchedThreadId;
+	uint32 ScheduledThreadId;
+	uint32 StartedThreadId;
+	uint32 CompletedThreadId;
 	uint32 DestroyedThreadId;
 
 	uint64 TaskSize;
 
-	uint32 NumSubsequents;
 	uint32 NumPrerequisites;
+	uint32 NumSubsequents;
 	uint32 NumParents;
 	uint32 NumNested;
 };

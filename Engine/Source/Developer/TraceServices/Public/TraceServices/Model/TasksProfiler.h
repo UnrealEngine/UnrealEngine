@@ -31,24 +31,26 @@ struct FTaskInfo
 
 	// some tasks can be created with delayed launch, otherwise "created" and "launched" timestamps and thread IDs are equal
 	double CreatedTimestamp = InvalidTimestamp;
-	uint32 CreatedThreadId;
 	// the moment and the place when the task was launched
 	double LaunchedTimestamp = InvalidTimestamp;
-	uint32 LaunchedThreadId;
 	// the moment and the place when all task's dependencies are resolved and it's added to the execution queue
 	double ScheduledTimestamp = InvalidTimestamp;
-	uint32 ScheduledThreadId;
 	// execution started
 	double StartedTimestamp = InvalidTimestamp;
-	uint32 StartedThreadId;
 	// execution finished, but the task can be still not completed waiting for all nested tasks to complete
 	double FinishedTimestamp = InvalidTimestamp;
 	// execution done and all nested tasks are completed
 	double CompletedTimestamp = InvalidTimestamp;
-	uint32 CompletedThreadId;
 	// the last reference is released and the task is destroyed
 	double DestroyedTimestamp = InvalidTimestamp;
-	uint32 DestroyedThreadId;
+
+	uint32 CreatedThreadId = 0;
+	uint32 LaunchedThreadId = 0;
+	uint32 ScheduledThreadId = 0;
+	uint32 StartedThreadId = 0;
+	uint32 CompletedThreadId = 0;
+	uint32 DestroyedThreadId = 0;
+
 	// task size including user-provided task body
 	uint64 TaskSize = 0;
 

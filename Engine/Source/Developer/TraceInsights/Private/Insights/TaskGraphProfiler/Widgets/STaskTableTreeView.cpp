@@ -738,51 +738,37 @@ void STaskTableTreeView::ContextMenu_GoToTask_Execute()
 		return;
 	}
 
-	double Duration = (TaskEntry->GetFinishedTimestamp() - TaskEntry->GetCreatedTimestamp()) * 1.5;
-	TimingView->ZoomOnTimeInterval(TaskEntry->GetCreatedTimestamp() - Duration * 0.15, Duration);
-
-	TSharedPtr<FTaskTimingSharedState> TaskSharedState = FTaskGraphProfilerManager::Get()->GetTaskTimingSharedState();
-
-	if (TaskSharedState.IsValid() && FTaskGraphProfilerManager::Get()->GetShowAnyRelations())
+	double CreatedTimestamp = TaskEntry->GetCreatedTimestamp();
+	if (CreatedTimestamp == TraceServices::FTaskInfo::InvalidTimestamp)
 	{
-		TaskSharedState->SetTaskId(TaskEntry->GetId());
+		CreatedTimestamp = TimingView->GetViewport().GetMinValidTime();
 	}
-
-	TSharedPtr<TimingProfiler::FThreadTimingSharedState> ThreadTimingState = TimingView->GetThreadTimingSharedState();
-	if (!ThreadTimingState.IsValid())
+	double FinishedTimestamp = TaskEntry->GetFinishedTimestamp();
+	if (FinishedTimestamp == TraceServices::FTaskInfo::InvalidTimestamp)
 	{
-		return;
+		FinishedTimestamp = TimingView->GetViewport().GetMaxValidTime();
 	}
+	const double Duration = FinishedTimestamp - CreatedTimestamp;
+	TimingView->ZoomOnTimeInterval(CreatedTimestamp - Duration * 0.15, Duration * 1.30);
 
-	TSharedPtr<TimingProfiler::FCpuTimingTrack> Track = ThreadTimingState->GetCpuTrack(TaskEntry->GetStartedThreadId());
-	if (!Track.IsValid())
+	if (TSharedPtr<FTaskTimingSharedState> TaskSharedState = FTaskGraphProfilerManager::Get()->GetTaskTimingSharedState())
 	{
-		return;
-	}
-
-	TimingView->SelectTimingTrack(Track, true);
-
-	auto SearchFilter = [TaskEntry](double StartTime, double EndTime, uint32 Depth)
-	{
-		if (StartTime >= TaskEntry->GetStartedTimestamp() && EndTime <= TaskEntry->GetFinishedTimestamp())
+		if (FTaskGraphProfilerManager::Get()->GetShowAnyRelations())
 		{
-			return true;
+			TaskSharedState->SetTaskId(TaskEntry->GetId());
 		}
-
-		return false;
-	};
-
-	FTimingEventSearchParameters SearchParams(TaskEntry->StartedTimestamp, TaskEntry->FinishedTimestamp, ETimingEventSearchFlags::StopAtFirstMatch, SearchFilter);
-
-	const TSharedPtr<const ITimingEvent> FoundEvent = Track->SearchEvent(SearchParams);
-	if (FoundEvent.IsValid() && Track->IsVisible())
-	{
-		TimingView->SelectTimingEvent(FoundEvent, true);
 	}
-	else
+
+	if (TSharedPtr<FThreadTimingSharedState> ThreadTimingState = TimingView->GetThreadTimingSharedState())
 	{
-		FTaskGraphProfilerManager::Get()->ShowTaskRelations(TaskEntry->GetId());
+		if (TSharedPtr<FCpuTimingTrack> Track = ThreadTimingState->GetCpuTrack(TaskEntry->GetStartedThreadId()))
+		{
+			TimingView->SelectTimingTrack(nullptr, false); // to force bring the track into view, if already selected
+			TimingView->SelectTimingTrack(Track, true);
+		}
 	}
+
+	FTaskGraphProfilerManager::Get()->ShowTaskRelations(TaskEntry->GetId());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -823,12 +809,12 @@ bool STaskTableTreeView::GetSourceFileAndLineForSelectedTask(FString& OutFile, u
 	FTaskNodePtr SelectedTask = StaticCastSharedPtr<FTaskNode>(SelectedTreeNode);
 
 	const FTaskEntry* TaskEntry = SelectedTask->GetTask();
-	if (TaskEntry == nullptr || TaskEntry->DebugName == nullptr)
+	if (TaskEntry == nullptr || TaskEntry->GetDebugName() == nullptr)
 	{
 		return false;
 	}
 
-	const FString DebugName = TaskEntry->DebugName;
+	const FString DebugName = TaskEntry->GetDebugName();
 	if (DebugName.Len() < 4 ||
 		DebugName[DebugName.Len() - 1] != TEXT(')'))
 	{
@@ -911,7 +897,7 @@ void STaskTableTreeView::SearchForItem(TSharedPtr<FTableTaskCancellationToken> C
 			break;
 		}
 
-		if (Tasks[Index].Id == TaskIdToSelect)
+		if (Tasks[Index].GetId() == TaskIdToSelect)
 		{
 			TGraphTask<FSelectNodeByTableRowIndexTask>::CreateTask().ConstructAndDispatchWhenReady(CancellationToken, SharedThis(this), Index);
 			break;
