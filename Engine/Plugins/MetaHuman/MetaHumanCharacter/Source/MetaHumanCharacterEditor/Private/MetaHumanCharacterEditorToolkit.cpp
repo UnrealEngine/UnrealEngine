@@ -1145,6 +1145,8 @@ bool FMetaHumanCharacterEditorToolkit::CanExportCombinedSkelMesh() const
 
 void FMetaHumanCharacterEditorToolkit::ExportCombinedSkelMesh()
 {
+	GetMetaHumanCharacterEditorMode()->RestartCurrentlyActiveTool();
+	
 	TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	
 	FSaveAssetDialogConfig SaveAssetDialogConfig;
@@ -1209,6 +1211,8 @@ void FMetaHumanCharacterEditorToolkit::ExportFaceSkelMesh()
 
 void FMetaHumanCharacterEditorToolkit::ExportBodySkelMesh()
 {
+	GetMetaHumanCharacterEditorMode()->RestartCurrentlyActiveTool();
+	
 	TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	check(MetaHumanCharacter->IsCharacterValid());
 
@@ -1232,6 +1236,8 @@ void FMetaHumanCharacterEditorToolkit::SaveFaceState()
 
 void FMetaHumanCharacterEditorToolkit::SaveBodyState()
 {
+	GetMetaHumanCharacterEditorMode()->RestartCurrentlyActiveTool();
+	
 	TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	check(MetaHumanCharacter->IsCharacterValid());
 
@@ -1346,6 +1352,8 @@ void FMetaHumanCharacterEditorToolkit::DumpFaceStateDataForAR()
 
 void FMetaHumanCharacterEditorToolkit::SaveBodyDNA()
 {
+	GetMetaHumanCharacterEditorMode()->RestartCurrentlyActiveTool();
+	
 	TNotNull<UMetaHumanCharacter*> MetaHumanCharacter = CastChecked<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	check(MetaHumanCharacter->IsCharacterValid());
 	TNotNull<UMetaHumanCharacterEditorSubsystem*> MetaHumanCharacterSubsystem = GEditor->GetEditorSubsystem<UMetaHumanCharacterEditorSubsystem>();
