@@ -280,6 +280,7 @@
 #include "TargetReceipt.h"
 
 #include "AudioEditorSettings.h"
+#include "Settings/HomeScreenCommon.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorEngine)
 
@@ -5628,7 +5629,22 @@ void UEditorEngine::UpdateAutoLoadProject()
 		bShouldLoadRecentProjects = false;
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	GetMutableDefault<UEditorSettings>()->bLoadTheMostRecentlyLoadedProjectAtStartup = bShouldLoadRecentProjects;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	// Sync up the new LoadAtStartup setting with the old one
+	if (UClass* SettingsClass = FindObject<UClass>(nullptr, TEXT("/Script/MainFrame.HomeScreenSettings")))
+	{
+		UObject* DefaultObj = SettingsClass->GetDefaultObject();
+		FProperty* Prop = SettingsClass->FindPropertyByName("LoadAtStartup");
+		if (Prop && DefaultObj && Prop->IsA<FEnumProperty>())
+		{
+			FEnumProperty* AutoLoadProperty = CastFieldChecked<FEnumProperty>(Prop);
+			EAutoLoadProject Value = bShouldLoadRecentProjects ? EAutoLoadProject::LastProject : EAutoLoadProject::HomeScreen;
+			AutoLoadProperty->SetValue_InContainer(DefaultObj, &Value);
+		}
+	}
 
 #if PLATFORM_MAC
 	if ( !GIsBuildMachine )

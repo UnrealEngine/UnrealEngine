@@ -12,3 +12,11 @@ enum class EMainSectionMenu : uint8
 	GettingStarted,
 	SampleProjects
 };
+
+UENUM()
+enum class EAutoLoadProject
+{
+	HomeScreen UMETA(DisplayName = "Home Panel"),
+	LastProject UMETA(DisplayName = "Most Recent Project"),
+	MAX UMETA(Hidden)
+};

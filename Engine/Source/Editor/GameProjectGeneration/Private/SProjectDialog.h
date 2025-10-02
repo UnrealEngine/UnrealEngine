@@ -206,6 +206,12 @@ private:
 
 	FReply OnRecentProjectsClicked();
 
+	/** Called from the editor setting when bLoadTheMostRecentlyLoadedProjectAtStartup change to sync it */
+	void OnLoadMostRecentProjectEditorSettingChanged(bool bInAutoLoadOption);
+
+	/** Checked if it should load the most recent project, unchecked otherwise */
+	ECheckBoxState IsLoadMostRecentProjectChecked() const;
+
 	FProjectInformation CreateProjectInfo() const;
 	bool CreateProject(const FString& ProjectFile);
 	void CreateAndOpenProject();
@@ -284,4 +290,6 @@ private:
 	/** True if the last NameAndLocation validity check returned that the project path is valid for creation */
 	bool bLastNameAndLocationValidityCheckSuccessful;
 
+	/** Synced setting to the EditorSetting bLoadTheMostRecentlyLoadedProjectAtStartup */
+	bool bLoadMostRecentlyLoadedProject = false;
 };

@@ -1264,7 +1264,10 @@ void SProjectBrowser::OnFilterTextChanged(const FText& InText)
 void SProjectBrowser::OnAutoloadLastProjectChanged(ECheckBoxState NewState)
 {
 	UEditorSettings *Settings = GetMutableDefault<UEditorSettings>();
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Settings->bLoadTheMostRecentlyLoadedProjectAtStartup = (NewState == ECheckBoxState::Checked);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FProperty* AutoloadProjectProperty = FindFProperty<FProperty>(Settings->GetClass(), "bLoadTheMostRecentlyLoadedProjectAtStartup");
 	if (AutoloadProjectProperty != NULL)

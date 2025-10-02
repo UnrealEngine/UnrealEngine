@@ -2,7 +2,7 @@
 
 #pragma once
 #include "Engine/TimerHandle.h"
-#include "HomeScreenCommon.h"
+#include "Settings/HomeScreenCommon.h"
 #include "HomeScreenWeb.h"
 #include "HttpRetrySystem.h"
 #include "Input/Reply.h"
@@ -15,13 +15,6 @@ class SCheckBox;
 class SComboButton;
 class SWebBrowser;
 template <typename ItemType> class STileView;
-
-enum class EAutoLoadProject
-{
-	HomeScreen,
-	LastProject,
-	MAX
-};
 
 class SHomeScreen : public SCompoundWidget
 {
@@ -50,11 +43,8 @@ private:
 	/** Handles changes to the main home section */
 	void OnMainHomeSectionChanged(ECheckBoxState InCheckBoxState, EMainSectionMenu InMainHomeSelection);
 
-	/** Loads settings from config */
-	void LoadSettings();
-
-	/** Saves settings to config */
-	void SaveSettings();
+	/** Callback from the HomeScreenSettings when the LoadAtStartup property change */
+	void OnLoadAtStartupSettingChanged(EAutoLoadProject InAutoLoadOption);
 
 	/** Handles changes to autoload last project selection */
 	FReply OnAutoLoadOptionChanged(EAutoLoadProject InAutoLoadOption);

@@ -496,6 +496,13 @@ void SProjectDialog::Construct(const FArguments& InArgs, EProjectDialogModeMode 
 	PopulateTemplateCategories();
 
 	ProjectBrowser = SNew(SProjectBrowser);
+	if (UEditorSettings* EditorSettings = GetMutableDefault<UEditorSettings>())
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		bLoadMostRecentlyLoadedProject = EditorSettings->bLoadTheMostRecentlyLoadedProjectAtStartup;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		EditorSettings->OnMostRecentProjectSettingChanged().AddSP(this, &SProjectDialog::OnLoadMostRecentProjectEditorSettingChanged);
+	}
 
 	ChildSlot
 	[
@@ -563,6 +570,12 @@ void SProjectDialog::Construct(const FArguments& InArgs, EProjectDialogModeMode 
 
 SProjectDialog::~SProjectDialog()
 {
+	// Unbind the callback on the setting changed
+	if (UEditorSettings* EditorSettings = GetMutableDefault<UEditorSettings>())
+	{
+		EditorSettings->OnMostRecentProjectSettingChanged().RemoveAll(this);
+	}
+
 	// remove any UTemplateProjectDefs we were keeping alive
 	for (const TPair<FName, TArray<TSharedPtr<FTemplateItem>>>& Pair : Templates)
 	{
@@ -1323,7 +1336,7 @@ TSharedRef<SWidget> SProjectDialog::MakeOpenProjectPathArea()
 			+SHorizontalBox::Slot()
 			[
 				SNew(SCheckBox)
-				.IsChecked(GetDefault<UEditorSettings>()->bLoadTheMostRecentlyLoadedProjectAtStartup ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
+				.IsChecked(this, &SProjectDialog::IsLoadMostRecentProjectChecked)
 				.OnCheckStateChanged(ProjectBrowser.ToSharedRef(), &SProjectBrowser::OnAutoloadLastProjectChanged)
 				.Padding(FMargin(4.0f, 0.0f))
 				[
@@ -1812,6 +1825,19 @@ FReply SProjectDialog::OnRecentProjectsClicked()
 	PathAreaSwitcher->SetActiveWidgetIndex(1);
 
 	return FReply::Handled();
+}
+
+void SProjectDialog::OnLoadMostRecentProjectEditorSettingChanged(bool bInAutoLoadOption)
+{
+	if (bLoadMostRecentlyLoadedProject != bInAutoLoadOption)
+	{
+		bLoadMostRecentlyLoadedProject = bInAutoLoadOption;
+	}
+}
+
+ECheckBoxState SProjectDialog::IsLoadMostRecentProjectChecked() const
+{
+	return bLoadMostRecentlyLoadedProject ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 FProjectInformation SProjectDialog::CreateProjectInfo() const

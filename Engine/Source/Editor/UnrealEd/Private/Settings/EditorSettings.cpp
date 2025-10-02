@@ -64,7 +64,9 @@ void UEditorSettings::PostEditChangeProperty( struct FPropertyChangedEvent& Prop
 	FProperty* PropertyThatChanged = PropertyChangedEvent.MemberProperty;
 	const FName PropertyName = PropertyThatChanged ? PropertyThatChanged->GetFName() : NAME_None;
 
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UEditorSettings, bLoadTheMostRecentlyLoadedProjectAtStartup))
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FName DeprecatedName = GET_MEMBER_NAME_CHECKED(UEditorSettings, bLoadTheMostRecentlyLoadedProjectAtStartup);
+	if (PropertyName == DeprecatedName)
 	{
 		const FString& AutoLoadProjectFileName = IProjectManager::Get().GetAutoLoadProjectFileName();
 		if ( bLoadTheMostRecentlyLoadedProjectAtStartup )
@@ -77,7 +79,11 @@ void UEditorSettings::PostEditChangeProperty( struct FPropertyChangedEvent& Prop
 			// Remove the file. It's possible for bLoadTheMostRecentlyLoadedProjectAtStartup to be set before FPaths::GetProjectFilePath() is valid, so we need to distinguish the two cases.
 			IFileManager::Get().Delete(*AutoLoadProjectFileName);
 		}
+
+		// Broadcast that this setting changed
+		OnMostRecentProjectSettingChanged().Broadcast(bLoadTheMostRecentlyLoadedProjectAtStartup);
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UEditorSettings, GlobalLocalDDCPath))
 	{
 		if (GlobalLocalDDCPath.Path.IsEmpty())

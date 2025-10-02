@@ -51,6 +51,7 @@ struct FRecentProjectFile
 	}
 };
 
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnMostRecentProjectSettingChanged, bool /** bInShouldUseMostRecentProject */)
 
 UCLASS(config=EditorSettings, MinimalAPI)
 class UEditorSettings : public UObject
@@ -124,9 +125,10 @@ class UEditorSettings : public UObject
 
 	// =====================================================================
 
-	/** When checked, the most recently loaded project will be auto-loaded at editor startup if no other project was specified on the command line */
-	UPROPERTY()
+	UE_DEPRECATED(5.7, "Use Load At Startup setting")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecatedMessage="Use Load At Startup setting"))
 	bool bLoadTheMostRecentlyLoadedProjectAtStartup; // Note that this property is NOT config since it is not necessary to save the value to ini. It is determined at startup in UEditorEngine::InitEditor().
+	FOnMostRecentProjectSettingChanged& OnMostRecentProjectSettingChanged() { return OnMostRecentProjectSettingChangedDelegate; }
 
 	// =====================================================================
 	// The following options are NOT exposed in the preferences Editor
@@ -173,4 +175,7 @@ class UEditorSettings : public UObject
 	UNREALED_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 	UNREALED_API virtual void PostEditChangeProperty( struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	//~ End UObject Interface
+
+private:
+	FOnMostRecentProjectSettingChanged OnMostRecentProjectSettingChangedDelegate;
 };
