@@ -45,7 +45,7 @@ enum class EAlignmentOptions : uint8
 	ScalingRotationTranslation
 };
 
-//! the options for performing fit to target: how alignment of the head is performed, and whether or not the neck is adapted to fit to the body
+//! the options for performing fit to target: how alignment of the head is performed
 USTRUCT(BlueprintType)
 struct FFitToTargetOptions
 {
