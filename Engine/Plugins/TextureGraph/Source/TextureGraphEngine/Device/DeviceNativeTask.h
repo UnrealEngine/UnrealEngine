@@ -118,6 +118,7 @@ public:
 	FORCEINLINE bool				IsDone() const { return bIsDone || IsCulled(); }
 	FORCEINLINE void				SetIsAsync(bool bIsAsyncIn) { bIsAsync = bIsAsyncIn; }
 	FORCEINLINE const DeviceNativeTaskPtrVec& GetPrev() const { return Prev; }
+	FORCEINLINE bool				IsTerminated() const	{ return bTerminate.load(std::memory_order_acquire); }
 };
 
 //////////////////////////////////////////////////////////////////////////

@@ -221,8 +221,12 @@ void DeviceNativeTask::Wait()
 
 	while (!WaitFor(1))
 	{
+		if (bTerminate.load(std::memory_order_acquire))
+		{
+			// Cancelled by Device::Terminate(); exit immediately.
+			return;
+		}
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
-		check(!bTerminate);
 	}
 }
 
