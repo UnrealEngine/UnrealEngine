@@ -220,6 +220,10 @@ FArchive& operator<<(FArchive& Ar, FPoseSearchQueryTrajectorySample& TrajectoryS
 
 FPoseSearchQueryTrajectory::FPoseSearchQueryTrajectory(const FTransformTrajectory& InTrajectory)
 {
+#if UE_EDITOR
+	UE_LOG(LogPoseSearch, Warning, TEXT("Converting FTransformTrajectory to FPoseSearchQueryTrajectory (deprecated type) implicitly. Consider updating code to avoid this conversion."))
+#endif
+	
 	Samples.SetNum(InTrajectory.Samples.Num(), EAllowShrinking::No);
 		
 	for (int i = 0; i < InTrajectory.Samples.Num(); ++i)

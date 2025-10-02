@@ -243,6 +243,18 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 // Deprecated
 void UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(
+	FTransformTrajectory& Trajectory,
+	FVector CurrentPosition,
+	FVector CurrentVelocity,
+	const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
+	float DeltaTime,
+	float CurrentTime)
+{
+	UpdateHistory_TransformHistory(Trajectory, CurrentPosition, CurrentVelocity, TrajectoryDataSampling, DeltaTime);
+}
+
+// Deprecated
+void UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(
 	FPoseSearchQueryTrajectory& Trajectory,
 	const FPoseSearchTrajectoryData& TrajectoryData,	// Unused parameter
 	FVector CurrentPosition,
@@ -269,6 +281,18 @@ void UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(
 	FTransformTrajectory TransformTrajectory = Trajectory;
 	UpdateHistory_TransformHistory(TransformTrajectory, CurrentPosition, CurrentVelocity, TrajectoryDataSampling, DeltaTime);
 	Trajectory = TransformTrajectory;
+}
+
+// Deprecated
+void UPoseSearchTrajectoryLibrary::UpdatePrediction_SimulateCharacterMovement(
+	FPoseSearchQueryTrajectory& Trajectory,
+	const FPoseSearchTrajectoryData& TrajectoryData,
+	const FPoseSearchTrajectoryData::FDerived& TrajectoryDataDerived,
+	const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling,
+	float DeltaTime)
+{
+	FTransformTrajectory TransformTrajectory = Trajectory;
+	UpdatePrediction_SimulateCharacterMovement(TransformTrajectory, TrajectoryData, TrajectoryDataDerived, TrajectoryDataSampling, DeltaTime);
 }
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
