@@ -3,6 +3,7 @@
 #pragma once
 
 #include "IDetailCustomization.h"
+#include "Input/Reply.h"
 #include "Layout/Visibility.h"
 
 class IPropertyHandle;
@@ -26,8 +27,11 @@ private:
 	/** Called when the GDTFSource property changed */
 	void OnGDTFSourceChanged();
 
-	/** Returns the visibility of the bExportGeneratedGDTF property */
-	EVisibility GetExportGeneratedGDTFPropertyVisibility() const;
+	/** Called when the Reset To GDTF button was clicked */
+	FReply OnResetToGDTFClicked();
+
+	/** Returns the visibility of the GDTF options, they're only visible if there is a GDTF */
+	EVisibility GetGDTFOptionsVisibility() const;
 
 	/** Handle to the GDTFSource property */
 	TSharedPtr<IPropertyHandle> GDTFSourceHandle;
