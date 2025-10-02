@@ -14,7 +14,6 @@
 #include "Logging/MessageLog.h"
 #include "Misc/FileHelper.h"
 #include "TextureGraph.h"
-
 TArray<BlobPtr> FTG_HelperFunctions::GetTexturedOutputs(const UTG_Node* Node, FTG_EvaluationContext* TextureConversionContext /*= nullptr*/)
 
 {
@@ -197,33 +196,42 @@ JobBatchPtr FTG_HelperFunctions::InitExportBatch(UTextureGraphBase* InTextureGra
 	return Batch;
 }
 
-AsyncBool FTG_HelperFunctions::ExportAsync(UTextureGraphBase* InTextureGraph, FString ExportPath, FString AssetName, FExportSettings& TargetExportSettings, bool OverrideExportPath, bool OverwriteTextures /*= true*/, bool ExportAllOutputs /*= false*/,bool bSave /*= true*/)
+AsyncInt FTG_HelperFunctions::ExportAsync(UTextureGraphBase* InTextureGraph, FString ExportPath, FString AssetName, FExportSettings& TargetExportSettings, bool OverrideExportPath, bool OverwriteTextures /*= true*/, bool ExportAllOutputs /*= false*/,bool bSave /*= true*/)
 {
-	JobBatchPtr Batch = InitExportBatch(InTextureGraph, ExportPath, AssetName, TargetExportSettings, OverrideExportPath, OverwriteTextures, ExportAllOutputs, bSave);
+	// Make a copy of the settings so that we don't have any threading issues or issues if TG window is closed
+	// while the async operation is in progress
+	TSharedRef<FExportSettings> SessionSettings = MakeShared<FExportSettings>(TargetExportSettings); 
+	
+	JobBatchPtr Batch = InitExportBatch(InTextureGraph, ExportPath, AssetName, *SessionSettings, OverrideExportPath, OverwriteTextures, ExportAllOutputs, bSave);
 
 	if (!Batch)
-		return cti::make_ready_continuable<bool>(false);
-
+	{
+		// Nothing to export → notify and resolve to 0.
+		Util::OnGameThread([Sess = SessionSettings]() { Sess->OnDone.ExecuteIfBound(); });
+		return cti::make_ready_continuable<int32>(0);
+	}
+	
 	return RenderAsync(InTextureGraph, Batch)
-		.then([InTextureGraph, &TargetExportSettings, ExportPath](auto result) 
+		.then([InTextureGraph, SessionSettings, ExportPath](auto result) mutable
 		{
-			return TextureExporter::ExportAsUAsset(InTextureGraph, TargetExportSettings, ExportPath);
+			return TextureExporter::ExportAsUAsset(InTextureGraph, SessionSettings, ExportPath);
 		})
-		.then([InTextureGraph, &TargetExportSettings]()
+		.then([InTextureGraph, SessionSettings](int32 NumExports) mutable
 		{
-			InTextureGraph->InvalidateAll();
-
+			if (IsValid(InTextureGraph))
+			{
+				InTextureGraph->InvalidateAll();
+			}
+				
 			// Add analytics tag
 			if (FEngineAnalytics::IsAvailable())
 			{
 				TArray<FAnalyticsEventAttribute> Attributes;
-				Attributes.Add(FAnalyticsEventAttribute(TEXT("NumExports"),  TargetExportSettings.MapsExported));
-					
+				Attributes.Add(FAnalyticsEventAttribute(TEXT("NumExports"),  NumExports));
 				// Send Analytics event 
 				FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.TextureGraph.Export"), Attributes);
 			}
-
-			return true;
+			return NumExports;
 		});
 }
 

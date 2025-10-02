@@ -50,7 +50,7 @@ const TArray<UTextureRenderTarget2D*>& UTG_AsyncExportTask::ActivateBlocking(Job
 	Super::ActivateBlocking(Batch);
 
 	bool bExportDone = false;
-	TextureExporter::ExportAsUAsset(TextureGraphPtr, TargetExportSettings, "").then([&bExportDone]()
+	TextureExporter::ExportAsUAsset(TextureGraphPtr, MakeShared<FExportSettings>(TargetExportSettings), "").then([&bExportDone]()
 		{
 			bExportDone = true;
 		});
