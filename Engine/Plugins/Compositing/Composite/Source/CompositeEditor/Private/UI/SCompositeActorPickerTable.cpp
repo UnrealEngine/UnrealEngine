@@ -504,13 +504,43 @@ void SCompositeActorPickerTable::BindCommands()
 
 void SCompositeActorPickerTable::FillActorList()
 {
-	ActorListItems.Empty();
-	
 	if (!ActorListRef.IsValid())
 	{
 		return;
 	}
 
+	// Check to see if a refresh is needed by comparing the list of actors being displayed to
+	// the list of actors in the actor list reference
+	bool bNeedsRefresh = false;
+	if (ActorListItems.Num() != ActorListRef.ActorList->Num())
+	{
+		bNeedsRefresh = true;
+	}
+	else
+	{
+		for (const FActorListItemRef& ActorListItem : ActorListItems)
+		{
+			if (!ActorListItem.IsValid())
+			{
+				bNeedsRefresh = true;
+				break;
+			}
+			
+			if (!ActorListRef.ActorList->Contains(ActorListItem->Actor))
+			{
+				bNeedsRefresh = true;
+				break;
+			}
+		}
+	}
+
+	if (!bNeedsRefresh)
+	{
+		return;
+	}
+
+	ActorListItems.Empty();
+	
 	for (int32 Index = 0; Index < ActorListRef.ActorList->Num(); ++Index)
 	{
 		ActorListItems.Add(MakeShared<FActorListItem>((*ActorListRef.ActorList)[Index], Index));
@@ -808,18 +838,16 @@ void SCompositeActorPickerTable::ApplyMaterialToActors(const TCHAR* InMaterialPa
 
 	for (int32 Index : ActorIndicesToEdit)
 	{
-		for (TSoftObjectPtr<AActor>& Actor : *ActorListRef.ActorList)
+		TSoftObjectPtr<AActor>& Actor = (*ActorListRef.ActorList)[Index];
+		for (UActorComponent* Component : Actor->GetComponents())
 		{
-			for (UActorComponent* Component : Actor->GetComponents())
+			if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
 			{
-				if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
+				PrimitiveComponent->Modify();
+				const int32 MaterialCount = PrimitiveComponent->GetNumMaterials();
+				for (int32 MaterialIndex = 0; MaterialIndex < MaterialCount; MaterialIndex++)
 				{
-					PrimitiveComponent->Modify();
-					const int32 MaterialCount = PrimitiveComponent->GetNumMaterials();
-					for (int32 MaterialIndex = 0; MaterialIndex < MaterialCount; MaterialIndex++)
-					{
-						PrimitiveComponent->SetMaterial(MaterialIndex, LoadedMaterial);
-					}
+					PrimitiveComponent->SetMaterial(MaterialIndex, LoadedMaterial);
 				}
 			}
 		}
