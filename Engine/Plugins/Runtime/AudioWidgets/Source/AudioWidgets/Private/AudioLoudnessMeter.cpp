@@ -166,8 +166,8 @@ namespace AudioWidgets
 		FLoudnessMeterWidgetView::FLoudnessMetric LoudnessMetrics[] =
 		{
 			{
-				.Name = GET_MEMBER_NAME_CHECKED(FLoudnessMeterRackUnitSettings, IntegratedLoudness),
-				.DisplayName = LOCTEXT("IntegratedLoudnessDisplayName", "Integrated"),
+				.Name = GET_MEMBER_NAME_CHECKED(FLoudnessMeterRackUnitSettings, LongTermLoudness),
+				.DisplayName = LOCTEXT("LongTermLoudnessDisplayName", "Long Term"),
 				.Value = TAttribute<TOptional<float>>::CreateSPLambda(this, [this]() { return (LatestLoudnessResults.IsSet()) ? TOptional<float>(LatestLoudnessResults->GatedLoudness) : NullOpt; }),
 				.bShowValue = true,
 				.bShowMeter = false,
@@ -261,9 +261,10 @@ namespace AudioWidgets
 
 	FTimespan FAudioLoudnessMeter::GetAnalysisTime() const
 	{
-		if (LatestLoudnessResults.IsSet())
+		if (LatestLoudnessResults.IsSet() && LKFSSettings.IsValid())
 		{
-			return FTimespan::FromSeconds(LatestLoudnessResults->Timestamp);
+			const float AnalysisTime = FMath::Min(LatestLoudnessResults->Timestamp, LKFSSettings->IntegratedLoudnessDuration);
+			return FTimespan::FromSeconds(AnalysisTime);
 		}
 	
 		return FTimespan::Zero();
