@@ -94,11 +94,11 @@ namespace UE::Audio::Insights
 
 	class FSubmixMessages
 	{
-		TAnalyzerMessageQueue<FSubmixLoadedMessage> LoadedMessages{ 0.1 };
-		TAnalyzerMessageQueue<FSubmixHasActivityMessage> HasActivityMessages{ 0.1 };
-		TAnalyzerMessageQueue<FSubmixEnvelopeFollowerEnabledMessage> EnvelopeFollowerEnabledMessages{ 0.1 };
-		TAnalyzerMessageQueue<FSubmixEnvelopeValuesMessage> EnvelopeValuesMessages{ 0.1 };
-		TAnalyzerMessageQueue<FSubmixUnloadedMessage> UnloadedMessages{ 0.1 };
+		TAnalyzerMessageQueue<FSubmixLoadedMessage> LoadedMessages;
+		TAnalyzerMessageQueue<FSubmixHasActivityMessage> HasActivityMessages;
+		TAnalyzerMessageQueue<FSubmixEnvelopeFollowerEnabledMessage> EnvelopeFollowerEnabledMessages;
+		TAnalyzerMessageQueue<FSubmixEnvelopeValuesMessage> EnvelopeValuesMessages;
+		TAnalyzerMessageQueue<FSubmixUnloadedMessage> UnloadedMessages;
 
 		friend class FSubmixTraceProvider;
 	};

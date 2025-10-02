@@ -83,7 +83,7 @@ namespace UE::Audio::Insights
 
 	class FAudioEventLogMessages
 	{
-		TAnalyzerMessageQueue<FAudioEventLogMessage> AudioEventLogMessages { 5.0 };
+		TAnalyzerMessageQueue<FAudioEventLogMessage> AudioEventLogMessages;
 
 		friend class FAudioEventLogTraceProvider;
 	};

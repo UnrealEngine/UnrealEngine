@@ -191,20 +191,20 @@ namespace UE::Audio::Insights
 	class FSoundMessages
 	{
 	public:
-		TAnalyzerMessageQueue<FSoundStartMessage> ActiveSoundStartMessages { 0.1 };
-		TAnalyzerMessageQueue<FSoundWaveStartMessage> SoundWaveStartMessages{ 0.1 };
-		TAnalyzerMessageQueue<FSoundIsAlivePingMessage> ActiveSoundIsAlivePingMessages{ 0.1 };
-		TAnalyzerMessageQueue<FSoundWaveIsAlivePingMessage> SoundWaveIsAlivePingMessages{ 0.1 };
-		TAnalyzerMessageQueue<FSoundPriorityMessage> PriorityMessages{ 0.1 };
-		TAnalyzerMessageQueue<FSoundDistanceMessage> DistanceMessages { 0.1 };
-		TAnalyzerMessageQueue<FSoundDistanceAttenuationMessage> DistanceAttenuationMessages { 0.1 };
-		TAnalyzerMessageQueue<FSoundHPFFreqMessage> HPFFreqMessages{ 0.1 };
-		TAnalyzerMessageQueue<FSoundLPFFreqMessage> LPFFreqMessages{ 0.1 };
-		TAnalyzerMessageQueue<FSoundEnvelopeMessage> AmplitudeMessages { 0.1 };
-		TAnalyzerMessageQueue<FSoundVolumeMessage> VolumeMessages { 0.1 };
-		TAnalyzerMessageQueue<FSoundPitchMessage> PitchMessages { 0.1 };
-		TAnalyzerMessageQueue<FSoundRelativeRenderCostMessage> RelativeRenderCostMessages{ 0.1 };
-		TAnalyzerMessageQueue<FSoundStopMessage> StopMessages { 0.1 };
+		TAnalyzerMessageQueue<FSoundStartMessage> ActiveSoundStartMessages;
+		TAnalyzerMessageQueue<FSoundWaveStartMessage> SoundWaveStartMessages;
+		TAnalyzerMessageQueue<FSoundIsAlivePingMessage> ActiveSoundIsAlivePingMessages;
+		TAnalyzerMessageQueue<FSoundWaveIsAlivePingMessage> SoundWaveIsAlivePingMessages;
+		TAnalyzerMessageQueue<FSoundPriorityMessage> PriorityMessages;
+		TAnalyzerMessageQueue<FSoundDistanceMessage> DistanceMessages;
+		TAnalyzerMessageQueue<FSoundDistanceAttenuationMessage> DistanceAttenuationMessages;
+		TAnalyzerMessageQueue<FSoundHPFFreqMessage> HPFFreqMessages;
+		TAnalyzerMessageQueue<FSoundLPFFreqMessage> LPFFreqMessages;
+		TAnalyzerMessageQueue<FSoundEnvelopeMessage> AmplitudeMessages;
+		TAnalyzerMessageQueue<FSoundVolumeMessage> VolumeMessages;
+		TAnalyzerMessageQueue<FSoundPitchMessage> PitchMessages;
+		TAnalyzerMessageQueue<FSoundRelativeRenderCostMessage> RelativeRenderCostMessages;
+		TAnalyzerMessageQueue<FSoundStopMessage> StopMessages;
 	};
 
 #if !WITH_EDITOR

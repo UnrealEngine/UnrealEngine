@@ -98,11 +98,11 @@ namespace UE::Audio::Insights
 
 	class FAudioBusMessages
 	{
-		TAnalyzerMessageQueue<FAudioBusStartMessage> StartMessages{ 0.1 };
-		TAnalyzerMessageQueue<FAudioBusHasActivityMessage> HasActivityMessages{ 0.1 };
-		TAnalyzerMessageQueue<FAudioBusEnvelopeFollowerEnabledMessage> EnvelopeFollowerEnabledMessages{ 0.1 };
-		TAnalyzerMessageQueue<FAudioBusEnvelopeValuesMessage> EnvelopeValuesMessages{ 0.1 };
-		TAnalyzerMessageQueue<FAudioBusStopMessage> StopMessages{ 0.1 };
+		TAnalyzerMessageQueue<FAudioBusStartMessage> StartMessages;
+		TAnalyzerMessageQueue<FAudioBusHasActivityMessage> HasActivityMessages;
+		TAnalyzerMessageQueue<FAudioBusEnvelopeFollowerEnabledMessage> EnvelopeFollowerEnabledMessages;
+		TAnalyzerMessageQueue<FAudioBusEnvelopeValuesMessage> EnvelopeValuesMessages;
+		TAnalyzerMessageQueue<FAudioBusStopMessage> StopMessages;
 
 		friend class FAudioBusTraceProvider;
 	};
