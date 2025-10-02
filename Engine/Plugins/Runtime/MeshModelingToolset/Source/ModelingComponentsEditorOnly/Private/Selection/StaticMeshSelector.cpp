@@ -12,6 +12,7 @@
 #include "Changes/MeshVertexChange.h"
 
 #include "Components/StaticMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "MeshDescriptionToDynamicMesh.h"
 #include "DynamicMeshToMeshDescription.h"
@@ -308,9 +309,9 @@ bool FStaticMeshComponentSelectorFactory::CanBuildForTarget(FGeometryIdentifier 
 		UStaticMeshComponent* Component = TargetIdentifier.GetAsComponentType<UStaticMeshComponent>();
 		if (Component != nullptr )
 		{
-			// Ensure that the Component is an SMComponent and not an ISMC or other subclass that might have other behaviors
-			// that we can't know if the Selector will properly support
-			if (ExactCast<UStaticMeshComponent>(Component) == nullptr)
+			// Ensure that the Component is not an InstancedStaticMeshComponent.
+			// The StaticMeshSelector does not properly support that component.
+			if (Cast<UInstancedStaticMeshComponent>(Component))
 			{
 				return false;
 			}
