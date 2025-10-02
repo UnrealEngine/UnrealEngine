@@ -900,6 +900,7 @@ void SPCGEditorGraphAttributeListView::RefreshAttributeList()
 	if (const IPCGDataVisualization* DataVisualization = DataVisRegistry.GetDataVisualization(PCGData->GetClass()))
 	{
 		const FPCGTableVisualizerInfo TableVisualizerInfo = DataVisualization->GetTableVisualizerInfoWithDomain(PCGData, MetadataDomainID);
+		DataToVisualize = TableVisualizerInfo.Data;
 
 		int32 NumEntries = 0;
 

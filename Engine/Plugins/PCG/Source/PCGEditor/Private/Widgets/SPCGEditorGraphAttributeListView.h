@@ -342,9 +342,8 @@ private:
 	TSharedPtr<FPCGListViewUpdater> CurrentUpdateTask = nullptr;
 
 	/** In some cases, like when inspecting temporary collapsed point data, there is no owner of the data.
-	* As a temporary solution, since the ALV needs the data for visualization and double-click functionality,
-	* it can store a strong reference to the data to keep it alive during inspection. 
-	* @todo_pcg: Replace this with AddReferencedObjects
+	* Since the ALV needs the data for visualization and double-click functionality,
+	* it stores a reference to the data to keep it alive during inspection.
 	*/
 	TObjectPtr<const UPCGData> DataPtr = nullptr;
 
