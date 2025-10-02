@@ -200,11 +200,19 @@ namespace PV::Export::Internal
 		}
 	}
 
-	bool GetValidAssetPath(EPVAssetReplacePolicy AssetReplacePolicy, UClass* AssetClass, FString& InOutPackageName, FString& InOutAssetName)
+	enum class EGetValidAssetPathResult
+	{
+		Success,
+		InvalidPath,
+		ConflictingPackageExist,
+		SkipAsset
+	};
+
+	EGetValidAssetPathResult GetValidAssetPath(EPVAssetReplacePolicy AssetReplacePolicy, UClass* AssetClass, FString& InOutPackageName, FString& InOutAssetName)
 	{
 		if (!FPackageName::IsValidTextForLongPackageName(InOutPackageName))
 		{
-			return false;
+			return EGetValidAssetPathResult::InvalidPath;
 		}
 
 		if (FindPackage(nullptr, *InOutPackageName) != nullptr || FPackageName::DoesPackageExist(InOutPackageName))
@@ -215,16 +223,16 @@ namespace PV::Export::Internal
 			}
 			else if (AssetReplacePolicy == EPVAssetReplacePolicy::Ignore)
 			{
-				return false;
+				return EGetValidAssetPathResult::SkipAsset;
 			}
 		}
 
 		if (Utilities::DoesConflictingPackageExist(InOutPackageName, AssetClass))
 		{
-			return false;
+			return EGetValidAssetPathResult::ConflictingPackageExist;
 		}
 
-		return true;
+		return EGetValidAssetPathResult::Success;
 	}
 
 	UPackage* CreateAssetPackage(const FString& LongPackageName)
@@ -1490,35 +1498,75 @@ namespace PV::Export::Internal
 
 namespace PV::Export
 {
-	bool ExportCollectionAsMesh(
+	EExportResult ExportCollectionAsMesh(
 		const TObjectPtr<UProceduralVegetation> InProceduralVegetation,
 		const FManagedArrayCollection& Collection,
 		const FPVExportParams& ExportParams,
+		TArray<FString>& OutCreatedAssets,
 		const FStatusReportCallback& StatusReportCallback
 	)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(PV::Export::ExportCollectionAsMesh);
 
+		TArray<UPackage*> ModifiedPackages;
+
+		const FDateTime ExportStartTime = FDateTime::Now();
+		TArray<FAnalyticsEventAttribute> AnalyticsEventAttribute = Analytics::GatherExportCommonAttributes(Collection, ExportParams);
+		Analytics::SendExportStartEvent(AnalyticsEventAttribute);
+
+		const auto ExitWithResult = [&](EExportResult InResult)->EExportResult
+		{
+			const static auto ExportResultToAnalyticsResult = [](EExportResult InExportResult)->PV::Analytics::EExportResult
+			{
+				switch (InExportResult)
+				{
+					case EExportResult::Success:
+						return PV::Analytics::EExportResult::Success;
+					case EExportResult::Fail:
+						return PV::Analytics::EExportResult::Failed;
+					case EExportResult::Canceled:
+						return PV::Analytics::EExportResult::Failed;
+					case EExportResult::Skipped:
+						return PV::Analytics::EExportResult::Skipped;
+				}
+				ensure(false);
+				return PV::Analytics::EExportResult::Failed;
+			};
+
+			if (InResult != EExportResult::Success)
+			{
+				Internal::CleanupPackages(ModifiedPackages);
+			}
+
+			const double ExportTime = (FDateTime::Now() - ExportStartTime).GetTotalSeconds();
+			Analytics::SendExportFinishedEvent(MoveTemp(AnalyticsEventAttribute), ExportTime, ExportResultToAnalyticsResult(InResult));
+			return InResult;
+		};
+
+		const auto ExitWithAssetPathResult = [&](Internal::EGetValidAssetPathResult InAssetPathResult)->EExportResult
+		{
+			if (InAssetPathResult == Internal::EGetValidAssetPathResult::SkipAsset)
+			{
+				return ExitWithResult(EExportResult::Skipped);
+			}
+
+			return ExitWithResult(EExportResult::Fail);
+		};
+
 		FString MeshName = ExportParams.MeshName.ToString();
 		FString MeshPackageName = ExportParams.GetOutputMeshPackagePath();
 
-		if (!Internal::GetValidAssetPath(ExportParams.ReplacePolicy, ExportParams.GetMeshClass(), MeshPackageName, MeshName))
+		Internal::EGetValidAssetPathResult AssetPathResult = Internal::GetValidAssetPath(ExportParams.ReplacePolicy, ExportParams.GetMeshClass(), MeshPackageName, MeshName);
+		if (AssetPathResult != Internal::EGetValidAssetPathResult::Success)
 		{
-			return false;
+			return ExitWithAssetPathResult(AssetPathResult);
 		}
 		
 		const bool bCreateNaniteFoliage = ExportParams.bCreateNaniteFoliage && NaniteAssembliesSupported();
 		const bool bShouldExportFoliage = ExportParams.bShouldExportFoliage;
 
-		TArray<UPackage*> ModifiedPackages;
-
-		FDateTime ExportStartTime = FDateTime::Now();
-		TArray<FAnalyticsEventAttribute> ExportAnalyticsAttributes = Analytics::GatherExportCommonAttributes(Collection, ExportParams);
-
 		if (ExportParams.ExportMeshType == EPVExportMeshType::StaticMesh)
 		{
-			Analytics::SendExportStartEvent(ExportAnalyticsAttributes);
-
 			TObjectPtr<UPackage> MeshPackage = Internal::CreateAssetPackage(MeshPackageName);
 			if (TObjectPtr<UStaticMesh> ExistingMeshAsset = Cast<UStaticMesh>(MeshPackage->FindAssetInPackage()))
 			{
@@ -1540,9 +1588,10 @@ namespace PV::Export
 				StatusReportCallback
 			))
 			{
-				Internal::CleanupPackages(ModifiedPackages);
-				return false;
+				return ExitWithResult(EExportResult::Canceled);
 			}
+
+			OutCreatedAssets.Add(MeshPackageName);
 
 			Internal::AttachProceduralVegetationLink(ExportMesh, InProceduralVegetation);
 		}
@@ -1551,12 +1600,11 @@ namespace PV::Export
 			FString SkeletonName = ExportParams.GetOutputSkeletonName();
 			FString SkeletonPackageName = ExportParams.GetOutputSkeletonPackagePath();
 
-			if (!Internal::GetValidAssetPath(ExportParams.ReplacePolicy, USkeleton::StaticClass(), SkeletonPackageName, SkeletonName))
+			AssetPathResult = Internal::GetValidAssetPath(ExportParams.ReplacePolicy, USkeleton::StaticClass(), SkeletonPackageName, SkeletonName);
+			if (AssetPathResult != Internal::EGetValidAssetPathResult::Success)
 			{
-				return false;
+				return ExitWithAssetPathResult(AssetPathResult);
 			}
-
-			Analytics::SendExportStartEvent(ExportAnalyticsAttributes);
 
 			TObjectPtr<UPackage> MeshPackage = Internal::CreateAssetPackage(MeshPackageName);
 			TObjectPtr<UPackage> SkeletonPackage = Internal::CreateAssetPackage(SkeletonPackageName);
@@ -1592,9 +1640,11 @@ namespace PV::Export
 				StatusReportCallback
 			))
 			{
-				Internal::CleanupPackages(ModifiedPackages);
-				return false;
+				return ExitWithResult(EExportResult::Canceled);
 			}
+
+			OutCreatedAssets.Add(MeshPackageName);
+			OutCreatedAssets.Add(SkeletonPackageName);
 
 			Internal::AttachProceduralVegetationLink(ExportMesh, InProceduralVegetation);
 			Internal::AttachProceduralVegetationLink(ExportSkeleton, InProceduralVegetation);
@@ -1613,11 +1663,8 @@ namespace PV::Export
 				}
 			}
 		}
-		double ExportTime = (FDateTime::Now() - ExportStartTime).GetTotalSeconds();
 
-		Analytics::SendExportFinishedEvent(ExportAnalyticsAttributes, ExportTime);
-
-		return true;
+		return ExitWithResult(EExportResult::Success);
 	}
 }
 

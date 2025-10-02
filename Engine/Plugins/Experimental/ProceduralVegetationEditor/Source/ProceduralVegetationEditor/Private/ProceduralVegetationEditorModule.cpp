@@ -40,6 +40,7 @@
 #include "Helpers/PVExportHelper.h"
 
 #include "Modules/ModuleManager.h"
+#include "MessageLogModule.h"
 
 #include "Templates/SharedPointer.h"
 
@@ -48,6 +49,8 @@
 #define LOCTEXT_NAMESPACE "ProceduralVegetationEditorModule"
 
 DEFINE_LOG_CATEGORY(LogProceduralVegetationEditor);
+
+const FName PVEditor::MessageLogName = TEXT("PVEditor");
 
 void FProceduralVegetationEditorModule::StartupModule()
 {
@@ -64,6 +67,9 @@ void FProceduralVegetationEditorModule::StartupModule()
 	FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyEditor.RegisterCustomPropertyTypeLayout(FPVExportParams::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPVOutputSettingsCustomizations::MakeInstance));
 	PropertyEditor.RegisterCustomPropertyTypeLayout(FPVFloatRamp::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FPVFloatRampCustomization::MakeInstance));
+
+	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
+	MessageLogModule.RegisterLogListing(PVEditor::MessageLogName, LOCTEXT("PVEditorLogLabel", "Procedural Vegetation Editor"));
 }
 
 void FProceduralVegetationEditorModule::ShutdownModule()
@@ -79,6 +85,11 @@ void FProceduralVegetationEditorModule::ShutdownModule()
 			PropertyEditor->UnregisterCustomPropertyTypeLayout(FPVExportParams::StaticStruct()->GetFName());
 			PropertyEditor->UnregisterCustomPropertyTypeLayout(FPVFloatRamp::StaticStruct()->GetFName());
 		}
+	}
+
+	if (FMessageLogModule* MessageLogModule = FModuleManager::LoadModulePtr<FMessageLogModule>("MessageLog"))
+	{
+		MessageLogModule->UnregisterLogListing(PVEditor::MessageLogName);
 	}
 }
 

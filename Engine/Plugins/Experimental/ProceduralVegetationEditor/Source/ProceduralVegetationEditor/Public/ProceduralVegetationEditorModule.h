@@ -9,6 +9,11 @@ class FUICommandList;
 class FExtender;
 struct FToolMenuContext;
 
+namespace PVEditor
+{
+	extern const FName MessageLogName;
+};
+
 DECLARE_LOG_CATEGORY_EXTERN(LogProceduralVegetationEditor, Log, All);
 
 class PROCEDURALVEGETATIONEDITOR_API FProceduralVegetationEditorModule : public IModuleInterface
