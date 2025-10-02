@@ -2010,6 +2010,7 @@ enum class EDeviceVulkanSupportStatus
 };
 
 static FString VulkanVersionString;
+static FString VulkanDeviceNameString;
 static EDeviceVulkanSupportStatus VulkanSupport = EDeviceVulkanSupportStatus::Uninitialized;
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -2163,6 +2164,7 @@ static EDeviceVulkanSupportStatus AttemptVulkanInit(void* VulkanLib)
 
 	VulkanVersionString = FString::Printf(TEXT("%d.%d.%d"), VK_VERSION_MAJOR(VulkanPhysicalDeviceProperties.apiVersion), VK_VERSION_MINOR(VulkanPhysicalDeviceProperties.apiVersion), VK_VERSION_PATCH(VulkanPhysicalDeviceProperties.apiVersion));
 	vkDestroyInstance(Instance, nullptr);
+	VulkanDeviceNameString = VulkanPhysicalDeviceProperties.deviceName;
 
 	return EDeviceVulkanSupportStatus::Supported;
 }
@@ -2380,6 +2382,12 @@ FString FAndroidMisc::GetVulkanVersion()
 {
 	check(VulkanSupport != EDeviceVulkanSupportStatus::Uninitialized);
 	return VulkanVersionString;
+}
+
+FString FAndroidMisc::GetVulkanDeviceNameString()
+{
+	check(VulkanSupport != EDeviceVulkanSupportStatus::Uninitialized);
+	return VulkanDeviceNameString;
 }
 
 FString FAndroidMisc::GetVKQualityRecommendation()
