@@ -27,12 +27,15 @@ void FMetaHumanSpeech2FaceModule::StartupModule()
 void FMetaHumanSpeech2FaceModule::ShutdownModule()
 {
 #if WITH_EDITOR
-	FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor");
-
-	if (PropertyModule)
+	if (UObjectInitialized())
 	{
-		PropertyModule->UnregisterCustomPropertyTypeLayout(FAudioDrivenAnimationSolveOverrides::StaticStruct()->GetFName());
-		PropertyModule->NotifyCustomizationModuleChanged();
+		FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor");
+
+		if (PropertyModule)
+		{
+			PropertyModule->UnregisterCustomPropertyTypeLayout(FAudioDrivenAnimationSolveOverrides::StaticStruct()->GetFName());
+			PropertyModule->NotifyCustomizationModuleChanged();
+		}
 	}
 #endif // WITH_EDTIOR
 }
