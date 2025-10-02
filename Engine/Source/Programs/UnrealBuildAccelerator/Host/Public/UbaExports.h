@@ -45,9 +45,10 @@ namespace uba
 extern "C"
 {
 	// LogWriter
-	UBA_API uba::LogWriter* GetDefaultLogWriter();
-	UBA_API uba::LogWriter* CreateCallbackLogWriter(uba::CallbackLogWriter::BeginScopeCallback begin, uba::CallbackLogWriter::EndScopeCallback end, uba::CallbackLogWriter::LogCallback log);
-	UBA_API void DestroyCallbackLogWriter(uba::LogWriter* writer);
+	UBA_API uba::LogWriter* LogWriter_GetDefault();
+	UBA_API uba::LogWriter* LogWriter_GetNull();
+	UBA_API uba::LogWriter* LogWriter_CreateCallback(uba::CallbackLogWriter::BeginScopeCallback begin, uba::CallbackLogWriter::EndScopeCallback end, uba::CallbackLogWriter::LogCallback log);
+	UBA_API void LogWriter_DestroyCallback(uba::LogWriter* writer);
 
 	// Config
 	UBA_API uba::Config* Config_Load(const uba::tchar* configFile);
@@ -211,6 +212,8 @@ extern "C"
 
 
 	// DEPRECATED, don't use
+	UBA_API uba::LogWriter* CreateCallbackLogWriter(uba::CallbackLogWriter::BeginScopeCallback begin, uba::CallbackLogWriter::EndScopeCallback end, uba::CallbackLogWriter::LogCallback log);
+	UBA_API void DestroyCallbackLogWriter(uba::LogWriter* writer);
 	UBA_API void DestroyProcessHandle(const uba::ProcessHandle* handle);
 	UBA_API uba::RootPaths* RootPaths_Create(uba::LogWriter& writer);
 	UBA_API bool RootPaths_RegisterRoot(uba::RootPaths* rootPaths, const uba::tchar* path, bool includeInKey, uba::u8 id = 0);
