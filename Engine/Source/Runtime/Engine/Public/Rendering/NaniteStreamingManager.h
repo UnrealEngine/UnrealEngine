@@ -81,7 +81,7 @@ public:
 	ENGINE_API bool IsAsyncUpdateInProgress();
 	ENGINE_API bool IsSafeForRendering() const;
 
-	UE_DEPRECATED(5.7, TEXT("SubmitFrameStreamingRequests should no longer be called."))
+	UE_DEPRECATED(5.7, "SubmitFrameStreamingRequests should no longer be called.")
 	ENGINE_API void	SubmitFrameStreamingRequests(FRDGBuilder& GraphBuilder);
 
 	ENGINE_API FRDGBuffer* GetStreamingRequestsBuffer(FRDGBuilder& GraphBuilder) const;
