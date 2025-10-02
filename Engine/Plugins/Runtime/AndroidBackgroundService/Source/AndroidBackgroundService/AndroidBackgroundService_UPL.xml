@@ -34,6 +34,17 @@
 		<insertNewline/>
 	</minimumSDKAPI>
 
+	<androidManifestUpdates>
+		<!-- Create the background service element. -->
+		<setElement result="BackService" value="service"/>
+		<addAttribute tag="$BackService" name="android:name" value="androidx.work.impl.foreground.SystemForegroundService"/>
+		<addAttribute tag="$BackService" name="android:foregroundServiceType" value="dataSync"/>
+		<addAttribute tag="$BackService" name="tools:node" value="merge"/>
+
+		<!-- Add the service to the application -->
+		<addElement tag="application" name="BackService"/>
+	</androidManifestUpdates>
+
 	<!-- optional additions to proguard -->
 	<proguardAdditions>
 		<insert>

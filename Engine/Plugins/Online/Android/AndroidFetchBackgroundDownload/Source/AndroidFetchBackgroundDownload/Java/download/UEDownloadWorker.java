@@ -473,7 +473,7 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 			notification = CreateDownloadProgressNotification(context, Description, pendingNotificationIntent);
 		}
 
-		return new ForegroundInfo(Description.NotificationID,notification);
+		return new ForegroundInfo(Description.NotificationID, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
 	}
 
 	public Notification CreateNoInternetDownloadNotification(Context context,
