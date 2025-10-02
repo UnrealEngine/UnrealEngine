@@ -2289,9 +2289,8 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 		uint32 MeshHash = INDEX_NONE;
 		for (int32 LODIndex = FirstLOD; LODIndex < Component->LODCount && LODIndex < MAX_MESH_LOD_COUNT; ++LODIndex)
 		{
-			const UE::Mutable::Private::FGeneratedMeshKey* MeshKey = (*MeshDescriptors)[LODIndex].GetKey();
-			check(MeshKey);
-			const uint32 MeshIDHash = GetTypeHashPersistent(*MeshKey);
+			const UE::Mutable::Private::FMeshId& MeshId = (*MeshDescriptors)[LODIndex];
+			const uint32 MeshIDHash = UE::Mutable::Private::GetTypeHashPersistent(MeshId);
 
 			if (!Context->bBake)
 			{
@@ -6221,7 +6220,7 @@ void UCustomizableInstancePrivate::BuildMaterials(const TSharedRef<FUpdateContex
 
 								FString MutableTextureName;
 								{
-									const uint32 MutableImageHash = UE::Mutable::Private::GetTypeHashPersistent(*Image.ImageID.GetKey());
+									const uint32 MutableImageHash = UE::Mutable::Private::GetTypeHashPersistent(Image.ImageID);
 									MutableTextureName = FString::Printf(TEXT("T_%s_%lu"), *Props.TextureParameterName, MutableImageHash);
 									MutableTextureName.ReplaceInline(TEXT(" "), TEXT("_"));
 
