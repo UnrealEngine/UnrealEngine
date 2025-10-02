@@ -143,31 +143,7 @@ UMetasoundEditorGraphMemberDefaultLiteral* UMetaSoundEditorSubsystem::CreateMemb
 	TSubclassOf<UMetasoundEditorGraphMemberDefaultLiteral> LiteralClass) const
 {
 	using namespace Metasound::Engine;
-
-	// If preset and input inherits from default, copy member metadata from referenced graph
-	if (Builder.IsPreset())
-	{
-		const FMetasoundFrontendGraphClass& RootGraph = Builder.GetConstDocumentChecked().RootGraph;
-		const TSet<FName>& InputsInheritingDefault = RootGraph.PresetOptions.InputsInheritingDefault;
-		if (InputsInheritingDefault.Contains(InMemberName))
-		{
-			// Get referenced asset to inherit metadata from
-			FMetasoundAssetBase* ReferencedPresetAsset = Builder.GetReferencedPresetAsset();
-			if (ReferencedPresetAsset)
-			{
-				FMetaSoundFrontendDocumentBuilder& ReferencedBuilder = FDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(ReferencedPresetAsset->GetOwningAsset());
-				const FMetasoundFrontendClassInput* ClassInput = ReferencedBuilder.FindGraphInput(InMemberName);
-				if (ClassInput)
-				{
-					if (UMetaSoundFrontendMemberMetadata* ReferencedMemberMetadata = ReferencedBuilder.FindMemberMetadata(ClassInput->NodeID))
-					{
-						return NewObject<UMetasoundEditorGraphMemberDefaultLiteral>(&Builder.CastDocumentObjectChecked<UObject>(), ReferencedMemberMetadata->GetClass(), FName(), RF_Transactional, ReferencedMemberMetadata);
-					}
-				}
-			}
-		}
-	}
-	// Otherwise, create brand new member metadata
+	// Create brand new member metadata
 	return NewObject<UMetasoundEditorGraphMemberDefaultLiteral>(&Builder.CastDocumentObjectChecked<UObject>(), LiteralClass, FName(), RF_Transactional, nullptr);
 }
 
@@ -256,16 +232,6 @@ UMetaSoundFrontendMemberMetadata* UMetaSoundEditorSubsystem::FindOrCreateGraphIn
 				// Get literal class
 				const FName TypeName = DocBuilder.FindGraphInput(InputName)->TypeName;
 				TSubclassOf<UMetasoundEditorGraphMemberDefaultLiteral> LiteralClass = GetLiteralClassForType(TypeName);
-
-				if (InBuilder->IsPreset())
-				{
-					// Ensure this MetaSound's dependencies are registered to lookup inherited metadata
-					// Needed in the case where this function is called from a BP,
-					// metadata wasn't created previously, and the MetaSound editor was never opened this session
-					UObject* MetaSound = InBuilder->GetConstBuilder().GetMetasoundAsset().GetOwningAsset();
-					check(MetaSound);
-					RegisterGraphWithFrontend(*MetaSound);
-				}
 
 				// Create new literal and setup
 				UMetasoundEditorGraphMemberDefaultLiteral* NewLiteral = CreateMemberMetadata(DocBuilder, InputName, LiteralClass);

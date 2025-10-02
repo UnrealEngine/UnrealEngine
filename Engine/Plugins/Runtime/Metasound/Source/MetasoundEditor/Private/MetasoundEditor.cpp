@@ -1396,10 +1396,13 @@ namespace Metasound
 			if (Builder.IsValid())
 			{
 				const FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetConstBuilder();
-				const FMetasoundFrontendDocument& Document = DocBuilder.GetConstDocumentChecked();
-				const bool bLastGraph = Document.RootGraph.GetConstGraphPages().Num() == 1;
-				const bool bHasProjectPageValues = !bLastGraph && Document.RootGraph.FindConstGraph(Frontend::DefaultPageID) != nullptr;
-				return Editor::PageEditorEnabled(DocBuilder, bHasProjectPageValues);
+				if (DocBuilder.IsValid())
+				{
+					const FMetasoundFrontendDocument& Document = DocBuilder.GetConstDocumentChecked();
+					const bool bLastGraph = Document.RootGraph.GetConstGraphPages().Num() == 1;
+					const bool bHasProjectPageValues = !bLastGraph && Document.RootGraph.FindConstGraph(Frontend::DefaultPageID) != nullptr;
+					return Editor::PageEditorEnabled(DocBuilder, bHasProjectPageValues);
+				}
 			}
 
 			return false;
