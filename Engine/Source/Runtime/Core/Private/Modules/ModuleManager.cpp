@@ -34,7 +34,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogModuleManager, Log, All);
 #if UE_MERGED_MODULES
 
 	// Toggle switch for merged modules unloading
-	static bool GEnableMergedLibraryUnloading = false;
+	static bool GEnableMergedLibraryUnloading = true;
 	static FAutoConsoleVariableRef EnableMergedLibraryUnloadingCVar(
 		TEXT("Modules.EnableMergedLibraryUnloading"),
 		GEnableMergedLibraryUnloading,
