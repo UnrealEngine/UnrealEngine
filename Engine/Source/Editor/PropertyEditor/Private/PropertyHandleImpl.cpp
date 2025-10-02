@@ -6267,6 +6267,10 @@ FPropertyAccess::Result FPropertyHandleSet::SetValueFromFormattedString(const FS
 			}
 			const TSharedRef<IPropertyHandle> Property = GetElement( NumElements - 1 );
 			ensure(!Property->AsStruct());
+			
+			// Trim ""
+			FString FormattedString = Value.TrimQuotes();
+			
 			if ( Property->IsValidHandle() && Property->SetValueFromFormattedString(Value, Flags) == FPropertyAccess::Fail)
 			{
 				Result = FPropertyAccess::Fail;
