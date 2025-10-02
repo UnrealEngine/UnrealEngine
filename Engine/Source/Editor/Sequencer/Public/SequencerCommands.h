@@ -144,6 +144,9 @@ public:
 	/** When enabled, all blendable tracks will always cache their initial values to ensure that they are able to correctly blend in/out when dynamic weights are being used. */
 	TSharedPtr< FUICommandInfo > ToggleDynamicWeighting;
 
+	/** When enabled, the sequence considers looping as a jump/cut. When disabled, the sequence considers looping to be seamless. */
+	TSharedPtr< FUICommandInfo > ToggleLoopCuts;
+
 	/** Toggle resetting the playhead when navigating in and out of subsequences */
 	TSharedPtr< FUICommandInfo > ToggleResetPlayheadWhenNavigating;
 

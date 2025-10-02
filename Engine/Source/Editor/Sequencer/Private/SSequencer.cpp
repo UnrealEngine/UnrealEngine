@@ -2436,6 +2436,7 @@ TSharedRef<SWidget> SSequencer::MakePlaybackMenu()
 
 		MenuBuilder.AddMenuEntry( FSequencerCommands::Get().ToggleAsyncEvaluation );
 		MenuBuilder.AddMenuEntry( FSequencerCommands::Get().ToggleDynamicWeighting );
+		MenuBuilder.AddMenuEntry( FSequencerCommands::Get().ToggleLoopCuts );
 	}
 	MenuBuilder.EndSection();
 

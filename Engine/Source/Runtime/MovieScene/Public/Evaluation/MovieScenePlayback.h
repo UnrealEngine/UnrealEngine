@@ -191,6 +191,7 @@ struct FMovieSceneContext : FMovieSceneEvaluationRange
 		, PrePostRollStartEndTime(TNumericLimits<int32>::Lowest())
 		, HierarchicalBias(0)
 		, bHasJumped(false)
+		, bHasLooped(false)
 		, bSilent(false)
 		, bSectionPreRoll(false)
 		, bSectionPostRoll(false)
@@ -207,6 +208,7 @@ struct FMovieSceneContext : FMovieSceneEvaluationRange
 		, PrePostRollStartEndTime(TNumericLimits<int32>::Lowest())
 		, HierarchicalBias(0)
 		, bHasJumped(false)
+		, bHasLooped(false)
 		, bSilent(false)
 		, bSectionPreRoll(false)
 		, bSectionPostRoll(false)
@@ -244,6 +246,15 @@ struct FMovieSceneContext : FMovieSceneEvaluationRange
 	inline bool HasJumped() const
 	{
 		return bHasJumped;
+	}
+
+	/**
+	 * Check whether we've just looped around the sequence
+	 * If this returns true, HasJumped() usually also returns true
+	 */
+	inline bool HasLooped() const
+	{
+		return bHasLooped;
 	}
 
 	/**
@@ -309,6 +320,16 @@ public:
 	FMovieSceneContext& SetHasJumped(bool bInHasJumped)
 	{
 		bHasJumped = bInHasJumped;
+		return *this;
+	}
+
+	/**
+	 * Indicate that we've just looped around the sequence
+	 * The caller should also probably call SetHasJumped(true)
+	 */
+	FMovieSceneContext& SetHasLooped(bool bInHasLooped)
+	{
+		bHasLooped = bInHasLooped;
 		return *this;
 	}
 
@@ -463,6 +484,9 @@ protected:
 
 	/** Whether this evaluation frame is happening as part of a large jump */
 	bool bHasJumped : 1;
+
+	/** Whether this evaluation frame is happening as part of looping around the sequence */
+	bool bHasLooped : 1;
 
 	/** Whether this evaluation should happen silently */
 	bool bSilent : 1;

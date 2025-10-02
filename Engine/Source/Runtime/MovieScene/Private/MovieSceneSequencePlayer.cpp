@@ -1322,7 +1322,8 @@ void UMovieSceneSequencePlayer::UpdateTimeCursorPosition_Internal(FFrameTime New
 			FMovieSceneEvaluationRange Range = PlayPosition.PlayTo(StartTimeWithReversed + NewFrameOffset);
 
 			const bool bHasJumped = true;
-			UpdateMovieSceneInstance(Range, StatusOverride, bHasJumped);
+			const bool bHasLooped = true;
+			UpdateMovieSceneInstance(Range, StatusOverride, bHasJumped, bHasLooped);
 
 			// Use the exact time here rather than a frame locked time to ensure we don't skip the amount that was overplayed in the time controller
 			FQualifiedFrameTime ExactCurrentTime(StartTimeWithReversed + NewFrameOffset, PlayPosition.GetInputRate());
@@ -1422,10 +1423,11 @@ void UMovieSceneSequencePlayer::UpdateTimeCursorPosition_Internal(FFrameTime New
 	// block... see `UpdateNetworkSyncProperties` as an example.
 }
 
-void UMovieSceneSequencePlayer::UpdateMovieSceneInstance(FMovieSceneEvaluationRange InRange, EMovieScenePlayerStatus::Type PlayerStatus, bool bHasJumped)
+void UMovieSceneSequencePlayer::UpdateMovieSceneInstance(FMovieSceneEvaluationRange InRange, EMovieScenePlayerStatus::Type PlayerStatus, bool bHasJumped, bool bHasLooped)
 {
 	FMovieSceneUpdateArgs Args;
 	Args.bHasJumped = bHasJumped;
+	Args.bHasLooped = bHasLooped;
 	UpdateMovieSceneInstance(InRange, PlayerStatus, Args);
 }
 
@@ -1467,6 +1469,7 @@ void UMovieSceneSequencePlayer::UpdateMovieSceneInstance(FMovieSceneEvaluationRa
 
 	FMovieSceneContext Context(InRange, PlayerStatus);
 	Context.SetHasJumped(Args.bHasJumped);
+	Context.SetHasLooped(Args.bHasLooped);
 
 	TSharedPtr<FMovieSceneEntitySystemRunner> Runner = RootTemplateInstance.GetRunner();
 	if (Runner)

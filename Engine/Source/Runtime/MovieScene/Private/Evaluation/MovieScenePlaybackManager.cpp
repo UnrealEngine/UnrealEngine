@@ -192,6 +192,7 @@ void FMovieScenePlaybackManager::InternalUpdateToTick(const FFrameNumber NextTic
 					OutContexts.Add(
 							FMovieSceneContext(PlaybackPosition.PlayTo(LoopLastTick), PlaybackStatus)
 							.SetHasJumped(true)
+							.SetHasLooped(true)
 							);
 				}
 			}
@@ -207,6 +208,7 @@ void FMovieScenePlaybackManager::InternalUpdateToTick(const FFrameNumber NextTic
 						OutContexts.Add(
 								FMovieSceneContext(PlaybackPosition.PlayTo(LastValidTick), PlaybackStatus)
 								.SetHasJumped(true)
+								.SetHasLooped(true)
 								);
 					}
 					else
@@ -215,6 +217,7 @@ void FMovieScenePlaybackManager::InternalUpdateToTick(const FFrameNumber NextTic
 						OutContexts.Add(
 								FMovieSceneContext(PlaybackPosition.PlayTo(EffectiveStartTick), PlaybackStatus)
 								.SetHasJumped(true)
+								.SetHasLooped(true)
 								);
 					}
 
@@ -272,6 +275,7 @@ void FMovieScenePlaybackManager::InternalUpdateToTick(const FFrameNumber NextTic
 					OutContexts.Add(
 							FMovieSceneContext(PlaybackPosition.PlayTo(LastLoopLastTick), PlaybackStatus)
 							.SetHasJumped(true)
+							.SetHasLooped(true)
 							);
 				}
 			}
@@ -283,6 +287,7 @@ void FMovieScenePlaybackManager::InternalUpdateToTick(const FFrameNumber NextTic
 				OutContexts.Add(
 						FMovieSceneContext(PlaybackPosition.PlayTo(LastLoopLastTick), PlaybackStatus)
 						.SetHasJumped(true)
+						.SetHasLooped(true)
 						);
 			}
 
@@ -318,6 +323,7 @@ void FMovieScenePlaybackManager::InternalUpdateToTick(const FFrameNumber NextTic
 			OutContexts.Add(
 					FMovieSceneContext(PlaybackPosition.PlayTo(EffectiveOverplayTick), PlaybackStatus)
 					.SetHasJumped(true)
+					.SetHasLooped(true)
 					);
 
 			// If the overplay leads us at/beyond the last tick of the last loop, let's count that

@@ -11666,6 +11666,12 @@ void FSequencer::BindCommands()
 		FIsActionChecked::CreateLambda( [this]{ return this->UsesDynamicWeighting(); } ) );
 
 	SequencerCommandBindings->MapAction(
+		Commands.ToggleLoopCuts,
+		FExecuteAction::CreateLambda( [this]{ this->ToggleLoopCuts(); } ),
+		FCanExecuteAction::CreateLambda( []{ return true; } ),
+		FIsActionChecked::CreateLambda( [this]{ return this->UsesLoopCuts(); } ) );
+
+	SequencerCommandBindings->MapAction(
 		Commands.ToggleKeepCursorInPlaybackRangeWhileScrubbing,
 		FExecuteAction::CreateLambda([this] { Settings->SetKeepCursorInPlayRangeWhileScrubbing(!Settings->ShouldKeepCursorInPlayRangeWhileScrubbing()); }),
 		FCanExecuteAction::CreateLambda([] { return true; }),
@@ -12500,7 +12506,7 @@ void FSequencer::ToggleDynamicWeighting()
 	EMovieSceneSequenceFlags NewFlags = Sequence->GetFlags();
 	NewFlags ^= EMovieSceneSequenceFlags::DynamicWeighting;
 
-	FScopedTransaction Transaction(EnumHasAnyFlags(NewFlags, EMovieSceneSequenceFlags::DynamicWeighting) ? LOCTEXT("DisableDynamicWeighting", "Disable Dynamic Weighting") : LOCTEXT("EnableDynamicWeighting", "Enable Dynamic Weighting"));
+	FScopedTransaction Transaction(EnumHasAnyFlags(NewFlags, EMovieSceneSequenceFlags::DynamicWeighting) ? LOCTEXT("EnableDynamicWeighting", "Enable Dynamic Weighting") : LOCTEXT("DisableDynamicWeighting", "Disable Dynamic Weighting"));
 
 	Sequence->Modify();
 	Sequence->SetSequenceFlags(NewFlags);
@@ -12509,6 +12515,24 @@ void FSequencer::ToggleDynamicWeighting()
 bool FSequencer::UsesDynamicWeighting()
 {
 	return EnumHasAnyFlags(GetFocusedMovieSceneSequence()->GetFlags(), EMovieSceneSequenceFlags::DynamicWeighting);
+}
+
+void FSequencer::ToggleLoopCuts()
+{
+	UMovieSceneSequence* Sequence = GetFocusedMovieSceneSequence();
+
+	EMovieSceneSequenceFlags NewFlags = Sequence->GetFlags();
+	NewFlags ^= EMovieSceneSequenceFlags::LoopCuts;
+
+	FScopedTransaction Transaction(EnumHasAnyFlags(NewFlags, EMovieSceneSequenceFlags::LoopCuts) ? LOCTEXT("EnableLoopCuts", "Enable Loop Cuts") : LOCTEXT("DisableLoopCuts", "Disable Loop Cuts"));
+
+	Sequence->Modify();
+	Sequence->SetSequenceFlags(NewFlags);
+}
+
+bool FSequencer::UsesLoopCuts()
+{
+	return EnumHasAnyFlags(GetFocusedMovieSceneSequence()->GetFlags(), EMovieSceneSequenceFlags::LoopCuts);
 }
 
 UE::Sequencer::FSequencerSelection& FSequencer::GetSelection()
