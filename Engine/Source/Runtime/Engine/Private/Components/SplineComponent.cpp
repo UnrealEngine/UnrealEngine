@@ -8,6 +8,7 @@
 #include "Engine/Engine.h"
 #include "SceneView.h"
 #include "UObject/EditorObjectVersion.h"
+#include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "Math/RotationMatrix.h"
 #include "MeshElementCollector.h"
 #include "PrimitiveViewRelevance.h"
@@ -237,6 +238,7 @@ void USplineComponent::Serialize(FArchive& Ar)
 	Super::Serialize(Ar);
 
 	Ar.UsingCustomVersion(FEditorObjectVersion::GUID);
+	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
 
 #if WITH_EDITORONLY_DATA
 	if (Ar.IsLoading())
@@ -250,13 +252,22 @@ void USplineComponent::Serialize(FArchive& Ar)
 			WarninglessSplineCurves().ReparamTable = SplineReparamTable_DEPRECATED;
 		}
 
+		bool bHasSynchronized = false;
+		
 #if WITH_EDITOR
 		// WasEnabled() is editor only, that data gets stripped from packaged builds.
-		if (!Spline.WasEnabled())
+		if (!bHasSynchronized && !Spline.WasEnabled())
 		{
 			SynchronizeSplines();
+			bHasSynchronized = true;
 		}
 #endif
+
+		if (!bHasSynchronized && Ar.CustomVer(FUE5ReleaseStreamObjectVersion::GUID) < FUE5ReleaseStreamObjectVersion::SplineComponentReparameterizeOnLoad)
+		{
+			SynchronizeSplines();
+			bHasSynchronized = true;
+		}
 	}
 #endif
 
@@ -350,6 +361,7 @@ void FSplineCurves::UpdateSpline(bool bClosedLoop, bool bStationaryEndpoints, in
 	// Now initialize the spline reparam table
 	const int32 NumSegments = bClosedLoop ? NumPoints : FMath::Max(0, NumPoints - 1);
 
+	// todo: reparam table is wrong, stored input keys are computed as functions of point indices. we must refer to interp curve input keys directly.
 	// Start by clearing it
 	ReparamTable.Points.Reset(NumSegments * ReparamStepsPerSegment + 1);
 	float AccumulatedLength = 0.0f;
@@ -528,6 +540,13 @@ float USplineComponent::GetSegmentParamFromLength(const int32 Index, const float
 	}
 
 	return Param;
+}
+
+int32 USplineComponent::GetPointIndexAtSplineInputKey(float InKey) const
+{
+	return UE::SplineComponent::ShouldUseSplineCurves()
+		? WarninglessSplineCurves().Position.GetPointIndexForInputValue(InKey)
+		: Spline.GetIndexAtParameter(InKey);
 }
 
 FVector USplineComponent::GetLocationAtSplineInputKey(float InKey, ESplineCoordinateSpace::Type CoordinateSpace) const
@@ -1126,6 +1145,16 @@ void USplineComponent::AddSplinePointAtIndex(const FVector& Position, int32 Inde
 		NewPoint.Rotation = FQuat::Identity.Rotator();
 		NewPoint.Scale = FVector(1.f);
 
+		// Adjust subsequent points' input keys to make room for the value we are about to add
+		int32 WarninglessSplinePointsNum = WarninglessSplineCurves().Position.Points.Num();
+		for (int I = WarninglessSplinePointsNum - 1; I >= Index; --I)
+		{
+			Spline.SetParameterAtIndex(I, Spline.GetParameterAtIndex(I) + 1.0f);
+			WarninglessSplineCurves().Position.Points[I].InVal += 1.0f;
+			WarninglessSplineCurves().Rotation.Points[I].InVal += 1.0f;
+			WarninglessSplineCurves().Scale.Points[I].InVal += 1.0f;
+		}
+		
 		Spline.InsertPoint(NewPoint, Index);
 
 		WarninglessSplineCurves().Position.Points.Insert(FInterpCurvePoint<FVector>(InKey, TransformedPosition, FVector::ZeroVector, FVector::ZeroVector, CIM_CurveAuto), Index);
@@ -1137,15 +1166,6 @@ void USplineComponent::AddSplinePointAtIndex(const FVector& Position, int32 Inde
 			Metadata->InsertPoint(Index, 0.5f, bClosedLoop);
 		}
 		
-		// Adjust subsequent points' input keys to make room for the value just added
-		int32 WarninglessSplinePointsNum = WarninglessSplineCurves().Position.Points.Num();
-		for (int I = Index + 1; I < WarninglessSplinePointsNum; ++I)
-		{
-			WarninglessSplineCurves().Position.Points[I].InVal += 1.0f;
-			WarninglessSplineCurves().Rotation.Points[I].InVal += 1.0f;
-			WarninglessSplineCurves().Scale.Points[I].InVal += 1.0f;
-		}
-
 		if (bLoopPositionOverride)
 		{
 			LoopPosition += 1.0f;
@@ -1166,11 +1186,13 @@ void USplineComponent::RemoveSplinePoint(int32 Index, bool bUpdateSpline)
 
 	if (Index >= 0 && Index < NumPoints)
 	{
-		Spline.RemovePoint(Index);
+		const float TargetPointParameter = GetInputKeyValueAtSplinePoint(Index);
+		const float PreviousPointParameter = Index > 0 ? GetInputKeyValueAtSplinePoint(Index - 1) : 0.f;
 
-		const float KnotDelta = Index > 0
-			? WarninglessSplineCurves().Position.Points[Index].InVal - WarninglessSplineCurves().Position.Points[Index - 1].InVal
-			: WarninglessSplineCurves().Position.Points[Index].InVal;
+		// The parameter range of the segment being removed.
+		const float KnotDelta = TargetPointParameter - PreviousPointParameter;
+		
+		Spline.RemovePoint(Index);
 		
 		WarninglessSplineCurves().Position.Points.RemoveAt(Index, EAllowShrinking::No);
 		WarninglessSplineCurves().Rotation.Points.RemoveAt(Index, EAllowShrinking::No);
@@ -1186,6 +1208,7 @@ void USplineComponent::RemoveSplinePoint(int32 Index, bool bUpdateSpline)
 		// Adjust all following spline point input keys to close the gap left by the removed point
 		while (Index < NumPoints)
 		{
+			Spline.SetParameterAtIndex(Index, Spline.GetParameterAtIndex(Index) - KnotDelta);
 			WarninglessSplineCurves().Position.Points[Index].InVal -= KnotDelta;
 			WarninglessSplineCurves().Rotation.Points[Index].InVal -= KnotDelta;
 			WarninglessSplineCurves().Scale.Points[Index].InVal -= KnotDelta;
@@ -1472,6 +1495,43 @@ float USplineComponent::GetInputKeyValueAtSplinePoint(int32 PointIndex) const
 			? WarninglessSplineCurves().Position.Points[PointIndex].InVal
 			: Spline.GetParameterAtIndex(PointIndex);
 	}
+}
+
+void USplineComponent::SetInputKeyValueAtSplinePoint(int32 PointIndex, float InputKey)
+{
+	const int32 NumPoints = GetNumberOfSplinePoints();
+	
+	if (NumPoints == 0)
+	{
+		return;
+	}
+
+	PointIndex = GetClampedIndex(PointIndex);
+
+	// todo: handle the following early-outs better (requires reordering the spline points and spline point metadata).
+	
+	// Prevents reordering the knot vector. If the knot vector is monotonic, we only need to check the immediate neighbors of the point.
+	if ((PointIndex + 1 < NumPoints && InputKey >= GetInputKeyValueAtSplinePoint(PointIndex + 1)) ||
+		(PointIndex - 1 >= 0        && InputKey <= GetInputKeyValueAtSplinePoint(PointIndex - 1)))
+	{
+		return;
+	}
+
+	// This is a bit annoying, we have to catch this case because FSpline implements closed splines with a true closing segment,
+	// so we would actually end up flipping this segment if not for this early out.
+	if (PointIndex == NumPoints - 1 && IsClosedLoop())
+	{
+		if (const float LoopInputKey = bLoopPositionOverride ? LoopPosition : GetInputKeyValueAtSplinePoint(PointIndex) + 1.f;
+			InputKey >= LoopInputKey)
+		{
+			return;
+		}
+	}
+
+	WarninglessSplineCurves().Position.Points[PointIndex].InVal = InputKey;
+	WarninglessSplineCurves().Rotation.Points[PointIndex].InVal = InputKey;
+	WarninglessSplineCurves().Scale.Points[PointIndex].InVal = InputKey;
+	Spline.SetParameterAtIndex(PointIndex, InputKey);
 }
 
 FSplinePoint USplineComponent::GetSplinePointAt(int32 PointIndex, ESplineCoordinateSpace::Type CoordinateSpace) const
@@ -2095,7 +2155,7 @@ bool USplineComponent::DivideSplineIntoPolylineRecursiveWithDistancesHelper(floa
 		
 	}
 
-	check(OutPoints.Num() == OutDistancesAlongSpline.Num())
+	check(OutPoints.Num() == OutDistancesAlongSpline.Num());
 	return (OutPoints.Num() > 0);
 }
 
@@ -2279,21 +2339,21 @@ bool USplineComponent::ConvertSplineToPolyline_InDistanceRange(ESplineCoordinate
 	}
 	else
 	{
-		// with new spline, we are strongly assuming that point index is always same as param
-		// so, we can convert param directly to segment index.
-		// we do this without making the assumptions about the reparameterization table (unlike the other branch)
-
-		const float StartParam = Spline.GetParameterAtDistance(RangeStart);
-		const float EndParam = Spline.GetParameterAtDistance(RangeEnd);
-
-		SegmentStart = FMath::FloorToInt32(StartParam);
-		SegmentEnd = FMath::Min(NumSegments, FMath::CeilToInt32(EndParam));
+		const float RangeStartParam = GetInputKeyValueAtDistanceAlongSpline(RangeStart);
+		const float RangeEndParam = GetInputKeyValueAtDistanceAlongSpline(RangeEnd);
+		SegmentStart = GetPointIndexAtSplineInputKey(RangeStartParam);
+		SegmentEnd = FMath::Min(NumSegments, 1 + GetPointIndexAtSplineInputKey(RangeEndParam));
 	}
 
 	TArray<FVector> NewPoints;
 	TArray<double> NewDistances;
 	for (int32 SegmentIndex = SegmentStart; SegmentIndex < SegmentEnd; ++SegmentIndex)
 	{
+		if (SegmentIndex == INDEX_NONE)
+		{
+			continue;
+		}
+		
 		// Get the segment range as distances, clipped with the input range
 		double StartDist = FMath::Max(RangeStart, GetDistanceAlongSplineAtSplinePoint(SegmentIndex));
 		double StopDist = FMath::Min(RangeEnd, GetDistanceAlongSplineAtSplinePoint(SegmentIndex + 1));
@@ -3135,6 +3195,12 @@ void USplineComponent::SetSpline(const FSplineCurves& InSplineCurves)
 	OnSplineChanged.Broadcast();
 }
 
+void USplineComponent::SynchronizeSplines()
+{
+	SetSpline(WarninglessSplineCurves());
+	UpdateSpline();
+}
+
 int32 USplineComponent::GetVersion() const
 {
 	return UE::SplineComponent::ShouldUseSplineCurves()
@@ -3274,11 +3340,15 @@ void USplineComponent::PostEditChangeChainProperty(FPropertyChangedChainEvent& P
 		static const FName StationaryEndpointsName = GET_MEMBER_NAME_CHECKED(USplineComponent, bStationaryEndpoints);
 		static const FName DefaultUpVectorName = GET_MEMBER_NAME_CHECKED(USplineComponent, DefaultUpVector);
 		static const FName ClosedLoopName = GET_MEMBER_NAME_CHECKED(USplineComponent, bClosedLoop);
+		static const FName LoopPositionName = GET_MEMBER_NAME_CHECKED(USplineComponent, LoopPosition);
+		static const FName LoopPositionOverrideName = GET_MEMBER_NAME_CHECKED(USplineComponent, bLoopPositionOverride);
 
 		if (PropertyName == ReparamStepsPerSegmentName ||
 			PropertyName == StationaryEndpointsName ||
 			PropertyName == DefaultUpVectorName ||
-			PropertyName == ClosedLoopName)
+			PropertyName == ClosedLoopName ||
+			PropertyName == LoopPositionName ||
+			PropertyName == LoopPositionOverrideName)
 		{
 			UpdateSpline();
 

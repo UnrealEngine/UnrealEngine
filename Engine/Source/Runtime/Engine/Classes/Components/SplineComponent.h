@@ -405,7 +405,7 @@ public:
 	FSimpleMulticastDelegate& GetOnSplineDisplayChanged() { return OnSplineDisplayChanged; }
 	
 	/** Reset all spline data to match the current state of SplineCurves */
-	void SynchronizeSplines() { SetSpline(WarninglessSplineCurves()); }
+	ENGINE_API void SynchronizeSplines();
 
 	ENGINE_API int32 GetVersion() const;
 	ENGINE_API const FInterpCurveVector& GetSplinePointsPosition() const;
@@ -445,6 +445,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Spline)
 	ENGINE_API virtual void SetOverrideConstructionScript(bool InOverride);
 
+	UFUNCTION(BlueprintCallable, Category = Spline)
+	ENGINE_API int32 GetPointIndexAtSplineInputKey(float InKey) const;
+	
 	/** Get location along spline at the provided input key value */
 	UFUNCTION(BlueprintCallable, Category = Spline)
 	ENGINE_API FVector GetLocationAtSplineInputKey(float InKey, ESplineCoordinateSpace::Type CoordinateSpace) const;
@@ -609,9 +612,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Spline)
 	ENGINE_API int32 GetNumberOfSplineSegments() const;
 
-	/** Get the input key (e.g. the time) of the control point of the spline at the specified index. */
+	/** Get the input key of the control point of the spline at the specified index. */
 	UFUNCTION(BlueprintCallable, Category = Spline)
 	ENGINE_API float GetInputKeyValueAtSplinePoint(int32 PointIndex) const;
+
+	/** Set the input key of the control point of the spline at the specified index. */
+	UFUNCTION(BlueprintCallable, Category = Spline)
+	ENGINE_API void SetInputKeyValueAtSplinePoint(int32 PointIndex, float InputKey);
 
 	/** Gets the spline point of the spline at the specified index */
 	UFUNCTION(BlueprintCallable, Category = Spline)

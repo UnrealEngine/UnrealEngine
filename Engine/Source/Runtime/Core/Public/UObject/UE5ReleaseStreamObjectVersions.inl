@@ -186,5 +186,8 @@ UE5_RELEASE_VERSION(ExtraOutputAttributesOnDataDomainPCG, 58)
 // Media Profile: Changed storage of capture cameras list from lazy to soft pointers
 UE5_RELEASE_VERSION(MediaProfilePluginCaptureCameraSoftPtr, 59)
 
+// Reparameterize Spline in SplineComponent based on SplineCurves parameterization
+UE5_RELEASE_VERSION(SplineComponentReparameterizeOnLoad, 60)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef UE5_RELEASE_VERSION
