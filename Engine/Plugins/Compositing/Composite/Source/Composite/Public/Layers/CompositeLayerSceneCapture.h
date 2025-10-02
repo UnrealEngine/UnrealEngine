@@ -9,6 +9,7 @@
 #define UE_API COMPOSITE_API
 
 class AActor;
+class UPrimitiveComponent;
 
 /**
 * Layer for scene capture (or custom render pass) render integration.
@@ -53,6 +54,12 @@ public:
 	UFUNCTION(BlueprintSetter)
 	UE_API void SetCustomRenderPass(bool bInIsFastRenderPass);
 
+	UFUNCTION(BlueprintGetter)
+	UE_API bool IsVisibileInSceneCaptureOnly() const;
+
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetVisibileInSceneCaptureOnly(bool bInVisible);
+
 	/** Sub-passes applied during post-processing. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "", meta = (DisallowedClasses = "/Script/Composite.CompositePassDistortion", DisplayAfter = "bCustomRenderPass"))
 	TArray<TObjectPtr<UCompositePassBase>> LayerPasses;
@@ -61,6 +68,18 @@ private:
 	/** Convenience function to access the actor-managed scene capture component. */
 	class UCompositeSceneCapture2DComponent* GetSceneCaptureComponent() const;
 
+	/** Get mesh actors primitives. */
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> GetPrimitives() const;
+
+	/** Cache scene capture visibility on registered mesh actors primitives. */
+	void CachePrimitiveVisibilityState(TArrayView<TWeakObjectPtr<UPrimitiveComponent>> InPrimitives);
+
+	/** Update scene capture visibility on registered mesh actors primitives. */
+	void UpdatePrimitiveVisibilityState() const;
+	
+	/** Restore scene capture visibility on registered mesh actors primitives. */
+	void RestorePrimitiveVisibilityState();
+
 	/**
 	 * List of actors to be rendered from the scene capture.
 	 * 
@@ -68,6 +87,14 @@ private:
 	*/
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetActors, BlueprintSetter = SetActors, Category = "", meta = (AllowPrivateAccess = true))
 	TArray<TSoftObjectPtr<AActor>> Actors;
+
+	/** Cached visibility in scene capture state to restore initial values. */
+	UPROPERTY()
+	TMap<TWeakObjectPtr<UPrimitiveComponent>, bool> CachedVisibilityInSceneCapture;
+
+	/** Visibility setting applied to registered actors. By default, registered meshes will only be visible in scene captures and no longer in the main render. */
+	UPROPERTY(EditAnywhere, BlueprintGetter = IsVisibileInSceneCaptureOnly, BlueprintSetter = SetVisibileInSceneCaptureOnly, Category = "", meta = (AllowPrivateAccess = true))
+	bool bVisibleInSceneCaptureOnly;
 
 	/**
 	 * Convenience toggle to render the scene capture as a fast/minimal Custom Render Pass, inlined in the main render & without support for lighting.

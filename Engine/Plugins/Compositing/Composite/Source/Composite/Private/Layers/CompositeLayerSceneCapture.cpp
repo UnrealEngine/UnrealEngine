@@ -11,9 +11,10 @@
 
 UCompositeLayerSceneCapture::UCompositeLayerSceneCapture(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, bVisibleInSceneCaptureOnly{true} // By default, registered meshes will no longer be visible in the main render
+	, bCustomRenderPass{false}
 {
 	Operation = ECompositeCoreMergeOp::Over;
-	bCustomRenderPass = false;
 }
 
 UCompositeLayerSceneCapture::~UCompositeLayerSceneCapture() = default;
@@ -26,6 +27,8 @@ void UCompositeLayerSceneCapture::OnRemoved()
 	{
 		CompositeActor->DestroySceneCaptures(this);
 	}
+
+	RestorePrimitiveVisibilityState();
 }
 
 void UCompositeLayerSceneCapture::BeginDestroy()
@@ -49,6 +52,10 @@ void UCompositeLayerSceneCapture::PostEditChangeProperty(FPropertyChangedEvent& 
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bCustomRenderPass))
 	{
 		SetCustomRenderPass(bCustomRenderPass);
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bVisibleInSceneCaptureOnly))
+	{
+		SetVisibileInSceneCaptureOnly(bVisibleInSceneCaptureOnly);
 	}
 }
 
@@ -108,33 +115,39 @@ const TArray<TSoftObjectPtr<AActor>> UCompositeLayerSceneCapture::GetActors() co
 
 void UCompositeLayerSceneCapture::SetActors(TArray<TSoftObjectPtr<AActor>> InActors)
 {
+	TArray<TWeakObjectPtr<UPrimitiveComponent>> ShowOnlyComponents;
+	ShowOnlyComponents.Reserve(InActors.Num());
+
+	for (const TSoftObjectPtr<AActor>& SoftActor : InActors)
+	{
+		if (const AActor* Actor = SoftActor.Get())
+		{
+			for (UActorComponent* Component : Actor->GetComponents())
+			{
+				if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
+				{
+					ShowOnlyComponents.Add(PrimitiveComponent);
+				}
+			}
+		}
+	}
+
 	USceneCaptureComponent2D* SceneCaptureComponent = GetSceneCaptureComponent();
 	if (IsValid(SceneCaptureComponent))
 	{
 		// First, we empty show-only actors since our previous logic used them
 		SceneCaptureComponent->ShowOnlyActors.Empty();
-
-		TArray<TWeakObjectPtr<UPrimitiveComponent>> ShowOnlyComponents;
-		ShowOnlyComponents.Reserve(InActors.Num());
-
-		for (const TSoftObjectPtr<AActor>& SoftActor : InActors)
-		{
-			if (const AActor* Actor = SoftActor.Get())
-			{
-				for (UActorComponent* Component : Actor->GetComponents())
-				{
-					if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
-					{
-						ShowOnlyComponents.Add(PrimitiveComponent);
-					}
-				}
-			}
-		}
-
 		SceneCaptureComponent->ShowOnlyComponents = ShowOnlyComponents;
 	}
 
+	// Note: Is it important to restore the state first since this may be called during undo/redo
+	RestorePrimitiveVisibilityState();
+
 	Actors = MoveTemp(InActors);
+
+	CachePrimitiveVisibilityState(ShowOnlyComponents);
+
+	UpdatePrimitiveVisibilityState();
 }
 
 bool UCompositeLayerSceneCapture::IsCustomRenderPass() const
@@ -162,6 +175,18 @@ void UCompositeLayerSceneCapture::SetCustomRenderPass(bool bInIsFastRenderPass)
 	}
 }
 
+bool UCompositeLayerSceneCapture::IsVisibileInSceneCaptureOnly() const
+{
+	return bVisibleInSceneCaptureOnly;
+}
+
+void UCompositeLayerSceneCapture::SetVisibileInSceneCaptureOnly(bool bInVisible)
+{
+	bVisibleInSceneCaptureOnly = bInVisible;
+
+	UpdatePrimitiveVisibilityState();
+}
+
 UCompositeSceneCapture2DComponent* UCompositeLayerSceneCapture::GetSceneCaptureComponent() const
 {
 	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
@@ -171,5 +196,50 @@ UCompositeSceneCapture2DComponent* UCompositeLayerSceneCapture::GetSceneCaptureC
 	}
 
 	return nullptr;
+}
+
+void UCompositeLayerSceneCapture::CachePrimitiveVisibilityState(TArrayView<TWeakObjectPtr<UPrimitiveComponent>> InPrimitives)
+{
+	CachedVisibilityInSceneCapture.Reset();
+
+	for (const TWeakObjectPtr<UPrimitiveComponent>& PrimitiveComponent : InPrimitives)
+	{
+		TStrongObjectPtr<UPrimitiveComponent> Primitive = PrimitiveComponent.Pin();
+		if (Primitive.IsValid())
+		{
+			CachedVisibilityInSceneCapture.Add(Primitive.Get(), Primitive->bVisibleInSceneCaptureOnly);
+		}
+	}
+}
+
+void UCompositeLayerSceneCapture::UpdatePrimitiveVisibilityState() const
+{
+	for (const TSoftObjectPtr<AActor>& SoftActor : Actors)
+	{
+		if (const AActor* Actor = SoftActor.Get())
+		{
+			for (UActorComponent* Component : Actor->GetComponents())
+			{
+				if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
+				{
+					PrimitiveComponent->SetVisibleInSceneCaptureOnly(bVisibleInSceneCaptureOnly);
+				}
+			}
+		}
+	}
+}
+
+void UCompositeLayerSceneCapture::RestorePrimitiveVisibilityState()
+{
+	for (const TPair<TWeakObjectPtr<UPrimitiveComponent>, bool>& Pair : CachedVisibilityInSceneCapture)
+	{
+		TStrongObjectPtr< UPrimitiveComponent> Primitive = Pair.Key.Pin();
+		if (Primitive.IsValid())
+		{
+			Primitive->SetVisibleInSceneCaptureOnly(Pair.Value);
+		}
+	}
+
+	CachedVisibilityInSceneCapture.Reset();
 }
 
