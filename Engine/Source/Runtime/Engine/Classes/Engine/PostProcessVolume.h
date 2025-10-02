@@ -50,6 +50,10 @@ class APostProcessVolume : public AVolume, public IInterface_PostProcessVolume
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=PostProcessVolumeSettings, meta=(DisplayName = "Infinite Extent (Unbound)"))
 	uint32 bUnbound:1;
 
+	/** Automatically generated GUID for this post process volume, used for deterministic sorting of equal priority volumes. */
+	UPROPERTY(TextExportTransient, NonPIEDuplicateTransient, NonTransactional)
+	FGuid VolumeGuid;
+
 	//~ Begin IInterface_PostProcessVolume Interface
 	ENGINE_API virtual bool EncompassesPoint(FVector Point, float SphereRadius/*=0.f*/, float* OutDistanceToPoint) override;
 	virtual FPostProcessVolumeProperties GetProperties() const override
@@ -61,6 +65,8 @@ class APostProcessVolume : public AVolume, public IInterface_PostProcessVolume
 		Ret.BlendWeight = BlendWeight;
 		Ret.Priority = Priority;
 		Ret.Settings = &Settings;
+		Ret.Size = Ret.bIsUnbound ? DBL_MAX : GetBounds().GetBox().GetVolume();
+		Ret.VolumeGuid = VolumeGuid;
 		return Ret;
 	}
 #if DEBUG_POST_PROCESS_VOLUME_ENABLE
@@ -92,6 +98,7 @@ public:
 	ENGINE_API virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif // WITH_EDITOR
 	ENGINE_API virtual void Serialize(FArchive& Ar);
+	ENGINE_API virtual void PostInitProperties() override;
 	//~ End UObject Interface
 
 	/** Adds an Blendable (implements IBlendableInterface) to the array of Blendables (if it doesn't exist) and update the weight */

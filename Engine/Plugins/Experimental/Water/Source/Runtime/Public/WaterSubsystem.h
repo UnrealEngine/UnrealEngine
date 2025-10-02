@@ -39,7 +39,9 @@ struct FUnderwaterPostProcessVolume : public IInterface_PostProcessVolume
 {
 	FUnderwaterPostProcessVolume()
 		: PostProcessProperties()
-	{}
+	{
+		PostProcessProperties.VolumeGuid = FGuid(0x857a3d0e, 0x222e4c40, 0x833b5e81, 0x499b8d95);
+	}
 
 	virtual bool EncompassesPoint(FVector Point, float SphereRadius/*=0.f*/, float* OutDistanceToPoint) override
 	{

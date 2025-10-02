@@ -505,6 +505,10 @@ FPostProcessVolumeProperties UWaterBodyComponent::GetPostProcessProperties() con
 	Ret.BlendWeight = UnderwaterPostProcessSettings.BlendWeight;
 	Ret.Priority = UnderwaterPostProcessSettings.Priority;
 	Ret.Settings = &CurrentPostProcessSettings;
+	Ret.Size = Bounds.GetBox().GetVolume();
+
+	// We can give this a singleton Guid, because only one water body is activated at a time, depending on player location.
+	Ret.VolumeGuid = FGuid(0xe0809956, 0xa2eb49f2, 0xb4f0aa6c, 0x143c89b1);
 	return Ret;
 }
 

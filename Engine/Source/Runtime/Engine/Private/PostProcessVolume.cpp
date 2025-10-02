@@ -3,6 +3,7 @@
 #include "Engine/PostProcessVolume.h"
 #include "Engine/BlendableInterface.h"
 #include "Engine/CollisionProfile.h"
+#include "Engine/Engine.h"
 #include "Components/BrushComponent.h"
 #include "EngineUtils.h"
 #include "SceneInterface.h"
@@ -22,15 +23,59 @@ APostProcessVolume::APostProcessVolume(const FObjectInitializer& ObjectInitializ
 	BlendWeight = 1.0f;
 }
 
+#if WITH_EDITOR
+
+// This delegate is needed to handle update of sort order when a post process volume's dimensions are changed in the editor.
+static FDelegateHandle GPostProcessVolumeActorMovedDelegateHandle;
+
+// Count of post process volume actors using the delegate above.  When this goes to zero, we can free the delegate.
+static int32 GPostProcessVolumeDelegateCount = 0;
+
+// Post process volumes are re-inserted to update their sort order following an editor move operation, as changes to the transform
+// can affect the bounds used as part of the sort key.  By design, outside the editor, sorting is NOT updated after insertion, to
+// avoid unexpected changes in order.  This would only matter if the post process volume is dynamically moved, which is likely
+// rare to begin with, but we'd rather such movement not later affect sorting.
+static void PostProcessVolumeOnEditorActorMoved(AActor* InActor)
+{
+	APostProcessVolume* VolumeActor = Cast<APostProcessVolume>(InActor);
+	if (VolumeActor)
+	{
+		UWorld* World = VolumeActor->GetWorld();
+		if (World && World->WorldType == EWorldType::Editor)
+		{
+			// Don't re-insert it if we didn't actually remove it
+			if (World->RemovePostProcessVolume(VolumeActor))
+			{
+				World->InsertPostProcessVolume(VolumeActor);
+			}
+		}
+	}
+}
+#endif  // WITH_EDITOR
+
 void APostProcessVolume::PostUnregisterAllComponents()
 {
+#if WITH_EDITOR
+	if (GEngine)
+	{
+		GPostProcessVolumeDelegateCount--;
+		check(GPostProcessVolumeDelegateCount >= 0);
+
+		if (GPostProcessVolumeDelegateCount == 0)
+		{
+			GEngine->OnActorMoved().Remove(GPostProcessVolumeActorMovedDelegateHandle);
+
+			GPostProcessVolumeActorMovedDelegateHandle.Reset();
+		}
+	}
+#endif
+
 	// Route clear to super first.
 	Super::PostUnregisterAllComponents();
 	// World will be NULL during exit purge.
 	if (GetWorld())
 	{
 		GetWorld()->RemovePostProcessVolume(this);
-		GetWorld()->PostProcessVolumes.RemoveSingle(this);
 	}
 }
 
@@ -39,6 +84,18 @@ void APostProcessVolume::PostRegisterAllComponents()
 	// Route update to super first.
 	Super::PostRegisterAllComponents();
 	GetWorld()->InsertPostProcessVolume(this);
+
+#if WITH_EDITOR
+	if (GEngine)
+	{
+		// Add a delegate so moved post process volumes can update their sort order, as the Volume size is affected by the transform.
+		if (GPostProcessVolumeDelegateCount == 0)
+		{
+			GPostProcessVolumeActorMovedDelegateHandle = GEngine->OnActorMoved().AddStatic(&PostProcessVolumeOnEditorActorMoved);
+		}
+		GPostProcessVolumeDelegateCount++;
+	}
+#endif
 }
 
 bool APostProcessVolume::IsPPVEnabled() const
@@ -68,6 +125,18 @@ void APostProcessVolume::Serialize(FArchive& Ar)
 	if (Ar.IsLoading())
 	{
 		Settings.OnAfterLoad();
+	}
+#endif
+}
+
+void APostProcessVolume::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+#if WITH_EDITOR
+	if (!HasAnyFlags(EObjectFlags::RF_ClassDefaultObject) && !VolumeGuid.IsValid())
+	{
+		VolumeGuid = FGuid::NewGuid();
 	}
 #endif
 }

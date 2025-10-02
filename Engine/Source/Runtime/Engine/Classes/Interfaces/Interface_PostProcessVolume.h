@@ -19,6 +19,13 @@ struct FPostProcessVolumeProperties
 	float BlendWeight;
 	bool bIsEnabled;
 	bool bIsUnbound;
+
+	// Size (volume of the PPV's bounding box), is used as an additional sort key if Priority is equal.  Smaller volumes take higher
+	// priority.  Unbounded volumes are treated as having max volume.  If volume is also equal, an arbitrary guid is used as a final
+	// sort key.  The goal is to improve determinism in the order equal Priority volumes are processed, which otherwise is affected
+	// by the order in which they were loaded, which can vary between editor and engine, platform, and due to streaming.
+	double Size = DBL_MAX;
+	FGuid VolumeGuid;
 };
 
 /** Interface for general PostProcessVolume access **/

@@ -49,6 +49,10 @@ class UPostProcessComponent : public USceneComponent, public IInterface_PostProc
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = PostProcessVolume)
 	uint32 bUnbound: 1;
  
+	/** Automatically generated GUID for this post process volume, used for deterministic sorting of equal priority volumes. */
+	UPROPERTY(TextExportTransient, NonPIEDuplicateTransient, NonTransactional)
+	FGuid VolumeGuid;
+
 	//~ Begin IInterface_PostProcessVolume Interface
 	ENGINE_API virtual bool EncompassesPoint(FVector Point, float SphereRadius/*=0.f*/, float* OutDistanceToPoint) override;
 	virtual FPostProcessVolumeProperties GetProperties() const override
@@ -60,6 +64,8 @@ class UPostProcessComponent : public USceneComponent, public IInterface_PostProc
 		Ret.BlendWeight = BlendWeight;
 		Ret.Priority = Priority;
 		Ret.Settings = &Settings;
+		Ret.Size = Ret.bIsUnbound ? DBL_MAX : Cast<UShapeComponent>(GetAttachParent())->CalcLocalBounds().GetBox().GetVolume();
+		Ret.VolumeGuid = VolumeGuid;
 		return Ret;
 	}
 #if DEBUG_POST_PROCESS_VOLUME_ENABLE
@@ -81,6 +87,7 @@ protected:
 
 	//~ Begin UObject Interface
 	virtual void Serialize(FArchive& Ar) override;
+	virtual void PostInitProperties() override;
 	//~ End UObject Interface
 };
 
