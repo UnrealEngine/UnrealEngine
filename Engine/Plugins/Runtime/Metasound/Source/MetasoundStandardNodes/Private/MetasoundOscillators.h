@@ -97,8 +97,6 @@ namespace Metasound
 			float Phase = 0.f;
 			Oscillator Osc;
 			PhaseWrap Wrap;
-			float CurrentFade = 0.0f;
-			float FadeSmooth = 0.01f;
 			float CurrentFreq = -1.f;
 		
 			void operator()(const FGeneratorArgs& InArgs)
@@ -120,10 +118,7 @@ namespace Metasound
 							Wrap(Phase);
 
 							float Output = Osc(Phase, DeltaPhase, InArgs);
-							Output *= CurrentFade;
 							*Out++ = Output;
-
-							CurrentFade = CurrentFade + FadeSmooth * (1.0f - CurrentFade);
 
 							Phase += DeltaPhase;
 
@@ -139,10 +134,7 @@ namespace Metasound
 							const float DeltaPhase = CurrentFreq * OneOverSampleRate;
 
 							float Output = Osc(Phase, DeltaPhase, InArgs);
-							Output *= CurrentFade;
 							*Out++ = Output;
-
-							CurrentFade = CurrentFade + FadeSmooth * (1.0f - CurrentFade);
 
 							Phase += DeltaPhase;
 
@@ -166,10 +158,7 @@ namespace Metasound
 
 							float Output = Osc(Phase, DeltaPhase, InArgs);
 							Output = Audio::GetUnipolar(Output);
-							Output *= CurrentFade;
 							*Out++ = Output;
-
-							CurrentFade = CurrentFade + FadeSmooth * (1.0f - CurrentFade);
 
 							Phase += DeltaPhase;
 
@@ -186,10 +175,7 @@ namespace Metasound
 
 							float Output = Osc(Phase, DeltaPhase, InArgs);
 							Output = Audio::GetUnipolar(Output);
-							Output *= CurrentFade;
 							*Out++ = Output;
-
-							CurrentFade = CurrentFade + FadeSmooth * (1.0f - CurrentFade);
 
 							Phase += DeltaPhase;
 
@@ -215,8 +201,6 @@ namespace Metasound
 			Oscillator Osc;
 			PhaseWrap Wrap;
 
-			float CurrentFade = 0.0f;
-			float FadeSmooth = 0.01f;
 			float CurrentFreq = -1.f;
 
 			void operator()(const FGeneratorArgs& InArgs)
@@ -241,10 +225,7 @@ namespace Metasound
 							Wrap(Phase);
 
 							float Output = Osc(Phase, DeltaPhase, InArgs);
-							Output *= CurrentFade;
 							*Out++ = Output;
-
-							CurrentFade = CurrentFade + FadeSmooth * (1.0f - CurrentFade);
 
 							Phase += DeltaPhase;
 
@@ -263,10 +244,7 @@ namespace Metasound
 							Wrap(Phase);
 
 							float Output = Osc(Phase, DeltaPhase, InArgs);
-							Output *= CurrentFade;
 							*Out++ = Output;
-
-							CurrentFade = CurrentFade + FadeSmooth * (1.0f - CurrentFade);
 
 							Phase += DeltaPhase;
 
@@ -291,10 +269,7 @@ namespace Metasound
 
 							float Output = Osc(Phase, DeltaPhase, InArgs);
 							Output = Audio::GetUnipolar(Output);
-							Output *= CurrentFade;
 							*Out++ = Output;
-
-							CurrentFade = CurrentFade + FadeSmooth * (1.0f - CurrentFade);
 
 							Phase += DeltaPhase;
 
@@ -314,10 +289,7 @@ namespace Metasound
 
 							float Output = Osc(Phase, DeltaPhase, InArgs);
 							Output = Audio::GetUnipolar(Output);
-							Output *= CurrentFade;
 							*Out++ = Output;
-
-							CurrentFade = CurrentFade + FadeSmooth * (1.0f - CurrentFade);
 
 							Phase += DeltaPhase;
 
