@@ -42,7 +42,7 @@ void MergeMaterials(const TArray<FTrunkGenerationMaterialSetup>& InMaterialSetup
 }
 
 void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& InSkeletonCollection, const FPVMeshBuilderParams& MeshBuilderParams,
-                                           FGeometryCollection& OutGeometryCollection)
+                                                FGeometryCollection& OutGeometryCollection)
 {
 	InSkeletonCollection.CopyTo(&OutGeometryCollection);
 
@@ -89,7 +89,7 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 	const FName MaterialPathAttributeName("MaterialPath");
 	auto& MaterialArray = OutGeometryCollection.AddAttribute<FString>(MaterialPathAttributeName, FGeometryCollection::MaterialGroup);
 	auto& MaterialSetups = MeshBuilderParams.MaterialSettings.MaterialSetups;
-	
+
 	struct FSection
 	{
 		int32 MaterialID;
@@ -106,12 +106,12 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 
 	//Merge MaterialIds based on material Paths
 	MergeMaterials(MaterialSetups, MeshesDataCollection);
-	
+
 	//Sorting by material id so sections are created according to material ids
 	MeshesDataCollection.Sort([](const FLocalDynamicMeshData& A, const FLocalDynamicMeshData& B)
-	{
-		return A.MaterialID > B.MaterialID;
-	});
+		{
+			return A.MaterialID > B.MaterialID;
+		});
 
 	int32 SectionId = -1;
 	for (auto MeshIndex = MeshesDataCollection.Num() - 1; MeshIndex >= 0; --MeshIndex)
@@ -120,7 +120,7 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 		if (PrevMaterialID != MaterialID)
 		{
 			PrevMaterialID = MaterialID;
-			
+
 			TObjectPtr<UMaterialInterface> SectionMaterial;
 
 			if (MaterialSetups.IsValidIndex(MaterialID))
@@ -129,7 +129,8 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 			}
 			else
 			{
-				UE_LOG(LogProceduralVegetation, Warning, TEXT("Unassigned Material for section %i, MaterialID %i not found in MaterialSetups."), SectionId, MaterialID);
+				UE_LOG(LogProceduralVegetation, Warning, TEXT("Unassigned Material for section %i, MaterialID %i not found in MaterialSetups."),
+					SectionId, MaterialID);
 			}
 
 			FString MaterialPathName = "";
@@ -139,7 +140,8 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 			}
 			else
 			{
-				UE_LOG(LogProceduralVegetation, Warning, TEXT("Null Material for section %i, Assign Material slot no %i in MaterialSetups."), SectionId, MaterialID);
+				UE_LOG(LogProceduralVegetation, Warning, TEXT("Null Material for section %i, Assign Material slot no %i in MaterialSetups."),
+					SectionId, MaterialID);
 			}
 
 			int Element = OutGeometryCollection.AddElements(1, FGeometryCollection::MaterialGroup);
@@ -188,7 +190,7 @@ void FPVMeshBuilder::GenerateGeometryCollection(const FManagedArrayCollection& I
 	OutGeometryCollection.TangentU.Fill(FVector3f::ForwardVector);
 	OutGeometryCollection.TangentV.Fill(FVector3f::RightVector);
 	OutGeometryCollection.Color.Fill(FLinearColor::White);
-	
+
 	int32 SectionIndex = 0;
 	for (auto Section : Sections)
 	{
@@ -232,7 +234,7 @@ void FPVMeshBuilder::SetNjordPixelID(FGeometryCollection& OutGeometryCollection)
 }
 
 void FPVMeshBuilder::GenerateDynamicMesh(FManagedArrayCollection& Collection, const FPVMeshBuilderParams& MeshBuilderParams,
-                                    TObjectPtr<UDynamicMesh>& OutMesh)
+                                         TObjectPtr<UDynamicMesh>& OutMesh)
 {
 	TArray<FLocalDynamicMeshData> MeshesDataCollection;
 	GetLocalDynamicMeshData(Collection, MeshBuilderParams, MeshesDataCollection);
@@ -256,7 +258,7 @@ void FPVMeshBuilder::GenerateDynamicMesh(FManagedArrayCollection& Collection, co
 }
 
 TSet<int32> FPVMeshBuilder::CollectHardPoints(const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPointFacade& PointFacade,
-                                         const PV::Facades::FPlantFacade& PlantFacade)
+                                              const PV::Facades::FPlantFacade& PlantFacade)
 {
 	TSet<int32> HardPoints;
 	TSet<int32> BranchSourceBudNumbers;
@@ -331,9 +333,9 @@ TSet<int32> FPVMeshBuilder::CollectHardPoints(const PV::Facades::FBranchFacade& 
 }
 
 TSet<int32> FPVMeshBuilder::ComputePointGradients(const PV::Facades::FPointFacade& PointFacade,
-                                             const FPVMeshBuilderParams& MeshBuilderParams, const TSet<int32>& HardPoints,
-                                             const float MaxPointScale, TArray<float>& OutMeshDivisionsGradients,
-                                             TArray<float>& OutDeltaModifiers)
+                                                  const FPVMeshBuilderParams& MeshBuilderParams, const TSet<int32>& HardPoints,
+                                                  const float MaxPointScale, TArray<float>& OutMeshDivisionsGradients,
+                                                  TArray<float>& OutDeltaModifiers)
 {
 	TSet<int32> PointsToRemove;
 	OutMeshDivisionsGradients.Reserve(PointFacade.GetElementCount());
@@ -404,7 +406,7 @@ TSet<int32> FPVMeshBuilder::ComputePointGradients(const PV::Facades::FPointFacad
 		float DeltaModifier = 1.0f;
 		if (!HardPoints.Contains(PointIndex))
 		{
-			DeltaModifier = MeshBuilderParams.SegmentRetentionImpact * (MaxPointScale / 100.0f) * DeltaModifierGradient;
+			DeltaModifier = MeshBuilderParams.SegmentRetentionImpact * MaxPointScale * DeltaModifierGradient;
 		}
 		OutDeltaModifiers.Add(DeltaModifier);
 	}
@@ -413,8 +415,9 @@ TSet<int32> FPVMeshBuilder::ComputePointGradients(const PV::Facades::FPointFacad
 }
 
 void FPVMeshBuilder::PerformPathSimplification(const PV::Facades::FBranchFacade& BranchFacade,
-                                          const PV::Facades::FPointFacade& PointFacade, const FPVMeshBuilderParams& MeshBuilderParams,
-                                          const TSet<int32>& HardPoints, const TArray<float>& DeltaModifiers, TSet<int32>& InOutPointsToRemove)
+                                               const PV::Facades::FPointFacade& PointFacade, const FPVMeshBuilderParams& MeshBuilderParams,
+                                               const float MaxPointScale, const TSet<int32>& HardPoints, const TArray<float>& DeltaModifiers,
+                                               TSet<int32>& InOutPointsToRemove)
 {
 	const int32 Iterations = MeshBuilderParams.Accuracy;
 	// Epsilon is the maximum allowed curvature error
@@ -430,7 +433,7 @@ void FPVMeshBuilder::PerformPathSimplification(const PV::Facades::FBranchFacade&
 
 		for (int32 j = 0; j < Iterations; ++j)
 		{
-			const float IterationEpsilon = Epsilon * (j + 1);
+			const float IterationEpsilon = Epsilon * (j + 1) * MaxPointScale;
 			for (int32 i = 1; i < BranchPoints.Num() - 1; ++i)
 			{
 				const int32 Pt0Index = BranchPoints[i - 1],
@@ -440,7 +443,8 @@ void FPVMeshBuilder::PerformPathSimplification(const PV::Facades::FBranchFacade&
 				              Pt1Position = FVector(PointFacade.GetPosition(Pt1Index)),
 				              Pt2Position = FVector(PointFacade.GetPosition(Pt2Index));
 				const float DeltaModifier = DeltaModifiers[Pt1Index];
-				const float Delta = FMath::PointDistToLine(Pt1Position, Pt2Position - Pt0Position, Pt0Position) + DeltaModifier;
+				const float Delta =
+					FMath::PointDistToLine(Pt1Position, Pt2Position - Pt0Position, Pt0Position) + DeltaModifier;
 
 				if (Delta < IterationEpsilon && !HardPoints.Contains(Pt1Index))
 				{
@@ -512,8 +516,8 @@ void FPVMeshBuilder::PerformPathSimplification(const PV::Facades::FBranchFacade&
 }
 
 TArray<int32> FPVMeshBuilder::ComputeMeshDivisions(const PV::Facades::FBranchFacade& BranchFacade,
-                                              const FPVMeshBuilderParams& MeshBuilderParams, const TArray<float>& MeshDivisionsGradients,
-                                              const int32 PointCount)
+                                                   const FPVMeshBuilderParams& MeshBuilderParams, const TArray<float>& MeshDivisionsGradients,
+                                                   const int32 PointCount)
 {
 	TArray<int32> TargetMeshDivisions;
 	static constexpr int32 MinimumDivisions = 3;
@@ -546,7 +550,7 @@ TArray<int32> FPVMeshBuilder::ComputeMeshDivisions(const PV::Facades::FBranchFac
 }
 
 void FPVMeshBuilder::TriangulateRings(const TArray<int32>& PreviousIndices, const TArray<int32>& CurrentIndices, int32& InOutPolyGroupIndex,
-                                 FLocalDynamicMeshData& OutMeshData)
+                                      FLocalDynamicMeshData& OutMeshData)
 {
 	if (!PreviousIndices.IsEmpty())
 	[[likely]]
@@ -648,9 +652,9 @@ TMap<int32, TArray<int32>> FPVMeshBuilder::GetPointsIndicesToFoliageIndicesMap(c
 }
 
 void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const int32 GenerationNumber, const TArray<int32>& PrimitivePoints,
-                                       const FDisplacementData& DisplacementData, const FPVMeshBuilderParams& MeshBuilderParams,
-                                       const TArray<int32>& TargetMeshDivisions, const FManagedArrayCollection& Collection,
-                                       FLocalDynamicMeshData& OutLocalMeshData)
+                                            const FDisplacementData& DisplacementData, const FPVMeshBuilderParams& MeshBuilderParams,
+                                            const TArray<int32>& TargetMeshDivisions, const FManagedArrayCollection& Collection,
+                                            FLocalDynamicMeshData& OutLocalMeshData)
 {
 	if (PrimitivePoints.Num() < 2)
 	{
@@ -904,7 +908,7 @@ void FPVMeshBuilder::UpdateFoliagePivotPoints(const TSet<int32>& PointsToRemove,
 }
 
 void FPVMeshBuilder::GetLocalDynamicMeshData(FManagedArrayCollection& Collection, const FPVMeshBuilderParams& MeshBuilderParams,
-                                        TArray<FLocalDynamicMeshData>& MeshesData)
+                                             TArray<FLocalDynamicMeshData>& MeshesData)
 {
 	const PV::Facades::FBranchFacade BranchFacade(Collection);
 	const PV::Facades::FPointFacade PointFacade(Collection);
@@ -926,7 +930,7 @@ void FPVMeshBuilder::GetLocalDynamicMeshData(FManagedArrayCollection& Collection
 	TSet<int32> PointsToRemove = ComputePointGradients(PointFacade, MeshBuilderParams, HardPoints, MaxPointScale, MeshDivisionsGradientsForPoints,
 		DeltaModifiersForPoints);
 
-	PerformPathSimplification(BranchFacade, PointFacade, MeshBuilderParams, HardPoints, DeltaModifiersForPoints, PointsToRemove);
+	PerformPathSimplification(BranchFacade, PointFacade, MeshBuilderParams, MaxPointScale, HardPoints, DeltaModifiersForPoints, PointsToRemove);
 
 	// Point removal may update curvate of the branch.
 	// Foliage instance pivot/attachment points need to be updated to compensate for that.
