@@ -458,17 +458,6 @@ namespace UnrealBuildTool
 				Arguments.Add("/d2ssa-cfg-question-");
 			}
 
-			if (CompileEnvironment.bVcRemoveUnreferencedComdat)
-			{
-				// Suppress generation of object code for unreferenced inline functions. Enabling this option is more standards compliant, and causes a big reduction
-				// in object file sizes (and link times) due to the amount of stuff we inline.
-				Arguments.Add("/Zc:inline");
-			}
-			else
-			{
-				Arguments.Add("/Zc:inline-");
-			}
-
 			// @todo clang: Clang on Windows doesn't respect "#pragma warning (error: ####)", and we're not passing "/WX", so warnings are not
 			// treated as errors when compiling on Windows using Clang right now.
 
@@ -699,45 +688,47 @@ namespace UnrealBuildTool
 			Arguments.Add("/wd4819");
 
 			// Disable Microsoft extensions on VS2017+ for improved standards compliance.
-			if (Target.WindowsPlatform.Compiler.IsMSVC())
+			if (Target.WindowsPlatform.bStrictConformanceMode)
 			{
-				if (Target.WindowsPlatform.bStrictConformanceMode)
-				{
-					// This define is needed to ensure that MSVC static analysis mode doesn't declare attributes that are incompatible with strict conformance mode
-					AddDefinition(Arguments, "SAL_NO_ATTRIBUTE_DECLARATIONS=1");
+				// This define is needed to ensure that MSVC static analysis mode doesn't declare attributes that are incompatible with strict conformance mode
+				AddDefinition(Arguments, "SAL_NO_ATTRIBUTE_DECLARATIONS=1");
 
-					Arguments.Add("/permissive-");
+				Arguments.Add("/permissive-");
+				if (Target.WindowsPlatform.Compiler.IsMSVC())
+				{
 					Arguments.Add("/Zc:strictStrings-"); // Have to disable strict const char* semantics due to Windows headers not being compliant.
 				}
-				else
-				{
-					Arguments.Add("/Zc:hiddenFriend");
-				}
+			}
+			else if (Target.WindowsPlatform.Compiler.IsMSVC())
+			{
+				Arguments.Add("/Zc:hiddenFriend");
+			}
 
-				if (Target.WindowsPlatform.bUpdatedCPPMacro)
-				{
-					Arguments.Add("/Zc:__cplusplus");
-				}
+			if (Target.WindowsPlatform.bUpdatedCPPMacro)
+			{
+				Arguments.Add("/Zc:__cplusplus");
+			}
 
-				if (Target.WindowsPlatform.bStrictInlineConformance)
-				{
-					Arguments.Add("/Zc:inline");
-				}
+			if (CompileEnvironment.bVcRemoveUnreferencedComdat)
+			{
+				// Suppress generation of object code for unreferenced inline functions. Enabling this option is more standards compliant, and causes a big reduction
+				// in object file sizes (and link times) due to the amount of stuff we inline.
+				Arguments.Add("/Zc:inline");
+			}
 
-				if (Target.WindowsPlatform.bStrictPreprocessorConformance)
-				{
-					Arguments.Add("/Zc:preprocessor");
-				}
+			if (Target.WindowsPlatform.bStrictPreprocessorConformance && Target.WindowsPlatform.Compiler.IsMSVC())
+			{
+				Arguments.Add("/Zc:preprocessor");
+			}
 
-				if (Target.WindowsPlatform.bStrictEnumTypesConformance)
-				{
-					Arguments.Add("/Zc:enumTypes");
-				}
+			if (Target.WindowsPlatform.bStrictEnumTypesConformance && Target.WindowsPlatform.Compiler.IsMSVC())
+			{
+				Arguments.Add("/Zc:enumTypes");
+			}
 
-				if (Target.WindowsPlatform.bStrictODRViolationConformance && Target.WindowsPlatform.bOptimizeGlobalData)
-				{
-					Arguments.Add("/Zc:checkGwOdr");
-				}
+			if (Target.WindowsPlatform.bStrictODRViolationConformance && Target.WindowsPlatform.bOptimizeGlobalData && Target.WindowsPlatform.Compiler.IsMSVC())
+			{
+				Arguments.Add("/Zc:checkGwOdr");
 			}
 
 			// @todo HoloLens: UE is non-compliant when it comes to use of %s and %S

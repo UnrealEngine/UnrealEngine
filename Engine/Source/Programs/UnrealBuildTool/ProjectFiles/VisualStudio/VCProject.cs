@@ -593,19 +593,21 @@ namespace UnrealBuildTool
 
 		private string GetConformanceCompileArguments(TargetRules Target)
 		{
-			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft) && Target.WindowsPlatform.Compiler.IsMSVC())
+			if (Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft))
 			{
-				VersionNumber CompilerVersion = Target.WindowsPlatform.Environment?.CompilerVersion ?? new VersionNumber(0);
-				List<string> Arguments = new();
+				List<string> Arguments = [];
 				if (Target.WindowsPlatform.bStrictConformanceMode)
 				{
 					// This define is needed to ensure that MSVC static analysis mode doesn't declare attributes that are incompatible with strict conformance mode
 					Arguments.Add("/DSAL_NO_ATTRIBUTE_DECLARATIONS=1");
 
 					Arguments.Add("/permissive-");
-					Arguments.Add("/Zc:strictStrings-"); // Have to disable strict const char* semantics due to Windows headers not being compliant.
+					if (Target.WindowsPlatform.Compiler.IsMSVC())
+					{
+						Arguments.Add("/Zc:strictStrings-"); // Have to disable strict const char* semantics due to Windows headers not being compliant.
+					}
 				}
-				else
+				else if (Target.WindowsPlatform.Compiler.IsMSVC())
 				{
 					Arguments.Add("/Zc:hiddenFriend");
 				}
@@ -620,14 +622,19 @@ namespace UnrealBuildTool
 					Arguments.Add("/Zc:inline");
 				}
 
-				if (Target.WindowsPlatform.bStrictPreprocessorConformance)
+				if (Target.WindowsPlatform.bStrictPreprocessorConformance && Target.WindowsPlatform.Compiler.IsMSVC())
 				{
 					Arguments.Add("/Zc:preprocessor");
 				}
 
-				if (Target.WindowsPlatform.bStrictEnumTypesConformance)
+				if (Target.WindowsPlatform.bStrictEnumTypesConformance && Target.WindowsPlatform.Compiler.IsMSVC())
 				{
 					Arguments.Add("/Zc:enumTypes");
+				}
+
+				if (Target.WindowsPlatform.bStrictODRViolationConformance && Target.WindowsPlatform.bOptimizeGlobalData && Target.WindowsPlatform.Compiler.IsMSVC())
+				{
+					Arguments.Add("/Zc:checkGwOdr");
 				}
 				return String.Join(' ', Arguments);
 			}
