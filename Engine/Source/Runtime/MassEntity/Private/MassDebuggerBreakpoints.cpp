@@ -166,7 +166,10 @@ namespace UE::Mass::Debug
 			if (const FMassFragmentRequirements* Requirements = Filter.TryGet<FMassFragmentRequirements>())
 			{
 				FMassArchetypeHandle Archetype = EntityManager.GetArchetypeForEntity(Entity);
-				return Requirements->DoesArchetypeMatchRequirements(Archetype);
+				if (Archetype.IsValid())
+				{
+					return Requirements->DoesArchetypeMatchRequirements(Archetype);
+				}
 			}
 			return false;
 		}
