@@ -373,10 +373,6 @@ struct FImportFromDNAParams
 	// Set the alignment options to use when importing a MetaHuman DNA head asset
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import DNA Options", meta = (EditCondition = "!bImportWholeRig", EditConditionHides))
 	EAlignmentOptions AlignmentOptions = EAlignmentOptions::ScalingRotationTranslation;
-
-	// Set to true to adapt the neck when importing a MetaHuman DNA asset; if false, no neck adaptation will be performed
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import DNA Options", meta = (EditCondition = "!bImportWholeRig", EditConditionHides))
-	bool bAdaptNeck = true;
 };
 
 USTRUCT()
@@ -414,10 +410,6 @@ struct FImportFromTemplateParams
 	// Set the alignment options to use when importing a SkelMesh or Static Mesh head asset
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import Template Options")
 	EAlignmentOptions AlignmentOptions = EAlignmentOptions::ScalingRotationTranslation;
-
-	// Set to true to adapt the neck when importing a SkelMesh or Static Mesh asset; if false,
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Import Template Options")
-	bool bAdaptNeck = true;
 };
 
 

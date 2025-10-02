@@ -319,7 +319,7 @@ bool FMetaHumanCharacterIdentity::FState::FitToFaceDna(TSharedRef<class IDNARead
 	check(Impl->MHCState);
 
 	TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FitToTargetOptions FitToTargetOptions;
-	FitToTargetOptions.adaptNeck = InFitToTargetOptions.bAdaptNeck;
+	FitToTargetOptions.adaptNeck = false;
 	FitToTargetOptions.alignmentOptions = static_cast<TITAN_API_NAMESPACE::AlignmentOptions>(static_cast<int32>(InFitToTargetOptions.AlignmentOptions));
 	TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FitToTargetResult Result;
 
@@ -375,7 +375,7 @@ bool FMetaHumanCharacterIdentity::FState::FitToTarget(const TMap<int32, TArray<F
 	}
 
 	TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FitToTargetOptions FitToTargetOptions;
-	FitToTargetOptions.adaptNeck = InFitToTargetOptions.bAdaptNeck;
+	FitToTargetOptions.adaptNeck = false;
 	FitToTargetOptions.alignmentOptions = static_cast<TITAN_API_NAMESPACE::AlignmentOptions>(static_cast<int32>(InFitToTargetOptions.AlignmentOptions));
 	TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State::FitToTargetResult Result;
 

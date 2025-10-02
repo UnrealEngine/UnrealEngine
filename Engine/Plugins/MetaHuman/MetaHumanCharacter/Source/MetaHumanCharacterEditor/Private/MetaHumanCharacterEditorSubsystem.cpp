@@ -1028,7 +1028,6 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 		FaceState->SetBodyJointsAndBodyFaceVertices(BodyState->CopyBindPose(), BodyState->GetVerticesAndVertexNormals().Vertices);
 		
 		FFitToTargetOptions options;
-		options.bAdaptNeck=false;
 		options.AlignmentOptions= EAlignmentOptions::None;
 		FaceState->FitToTarget(FacePartsVertices, options);
 	}
@@ -5617,7 +5616,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromFaceDna(TNotNull<
 
 	if (InImportParams.bImportWholeRig)
 	{
-		FFitToTargetOptions FitToTargetOptions{ EAlignmentOptions::None, /*bAdaptNeck*/ false, /*bDisableHighFrequencyDelta*/ true };
+		FFitToTargetOptions FitToTargetOptions{ EAlignmentOptions::None, /*bDisableHighFrequencyDelta*/ true };
 
 		const bool bFitted = FitToFaceDna(InMetaHumanCharacter, InFaceDna, FitToTargetOptions);
 
@@ -5633,7 +5632,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromFaceDna(TNotNull<
 	}
 	else
 	{
-		FFitToTargetOptions FitToTargetOptions{ InImportParams.AlignmentOptions, /*bAdaptNeck*/ InImportParams.bAdaptNeck, /*bDisableHighFrequencyDelta*/ true };
+		FFitToTargetOptions FitToTargetOptions{ InImportParams.AlignmentOptions, /*bDisableHighFrequencyDelta*/ true };
 
 		const bool bFitted = FitToFaceDna(InMetaHumanCharacter, InFaceDna, FitToTargetOptions);
 
@@ -5746,7 +5745,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromIdentity(TNotNull
 				}
 
 				// we always adapt the neck for Identity fitting
-				FFitToTargetOptions FitToTargetOptions{ EAlignmentOptions::ScalingRotationTranslation, /*bAdaptNeck*/ true, /*bDisableHighFrequencyDelta*/ true };
+				FFitToTargetOptions FitToTargetOptions{ EAlignmentOptions::ScalingRotationTranslation, /*bDisableHighFrequencyDelta*/ true };
 
 				if (InImportParams.bUseMetricScale)
 				{
@@ -5806,7 +5805,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromTemplate(UMetaHum
 		return ErrorCode;
 	}
 
-	FFitToTargetOptions FitToTargetOptions{ InImportParams.AlignmentOptions, InImportParams.bAdaptNeck, /*bDisableHighFrequencyDelta*/ true};
+	FFitToTargetOptions FitToTargetOptions{ InImportParams.AlignmentOptions, /*bDisableHighFrequencyDelta*/ true};
 
 	const bool bFitted = FitStateToTargetVertices(InCharacter, ConformalVertices, FitToTargetOptions);
 

@@ -55,9 +55,6 @@ struct FFitToTargetOptions
 	EAlignmentOptions AlignmentOptions{ EAlignmentOptions::ScalingRotationTranslation };
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conforming")
-	bool bAdaptNeck = true;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Conforming")
 	bool bDisableHighFrequencyDelta = true;
 };
 
