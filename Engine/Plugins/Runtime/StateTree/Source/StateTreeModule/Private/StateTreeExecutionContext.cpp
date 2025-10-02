@@ -7048,7 +7048,7 @@ TOptional<bool> FStateTreeExecutionContext::SelectStateFromSourceInternal(
 
 		if (!bContinueWithStateSelection)
 		{
-			if (InternalArgs.MissingActiveStates.Num() == 1)
+			if (InternalArgs.MissingSourceStates.Num() == 1)
 			{
 				// MissingActiveState is the transition source.
 				if (EnumHasAllFlags(Args.SelectionRules, EStateTreeStateSelectionRules::CompletedTransitionStatesCreateNewStates))
