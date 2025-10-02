@@ -67,6 +67,8 @@ protected:
 				{
 					EyesToolProperties->CopyFrom(InEyesSettings);
 					EyesToolProperties->SilentUpdateWatched();
+
+					EyesTool->PreviousEyeSettings = InEyesSettings;
 				}
 			}
 		}
@@ -187,10 +189,11 @@ void UMetaHumanCharacterEditorEyesTool::Setup()
 
 	EyesProperties->RestoreProperties(this);
 
+	PreviousEyeSettings = Character->EyesSettings;
 	EyesProperties->CopyFrom(Character->EyesSettings);
 
 	// Auto select skin preview
-	if (Character->PreviewMaterialType == EMetaHumanCharacterSkinPreviewMaterial::Default)
+	if (Character->PreviewMaterialType != EMetaHumanCharacterSkinPreviewMaterial::Editable)
 	{
 		UMetaHumanCharacterEditorSubsystem::Get()->UpdateCharacterPreviewMaterial(Character, EMetaHumanCharacterSkinPreviewMaterial::Editable);
 	}
@@ -201,6 +204,21 @@ void UMetaHumanCharacterEditorEyesTool::Shutdown(EToolShutdownType InShutdownTyp
 	Super::Shutdown(InShutdownType);
 
 	EyesProperties->SaveProperties(this);
+
+	if (UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target))
+	{
+		FMetaHumanCharacterEyesSettings CurrentEyeSettings = PreviousEyeSettings;
+		EyesProperties->CopyTo(CurrentEyeSettings);
+
+		if (PreviousEyeSettings != CurrentEyeSettings)
+		{
+			UMetaHumanCharacterEditorSubsystem::Get()->CommitEyesSettings(Character, CurrentEyeSettings);
+
+			// Add the undo command
+			TUniquePtr<FEyesToolCommandChange> CommandChange = MakeUnique<FEyesToolCommandChange>(PreviousEyeSettings, CurrentEyeSettings, GetToolManager());
+			GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("EyeToolCommandChangeTransaction", "Edit Eyes"));
+		}
+	}
 }
 
 void UMetaHumanCharacterEditorEyesTool::OnPropertyModified(UObject* InPropertySet, FProperty* InProperty)
@@ -209,13 +227,18 @@ void UMetaHumanCharacterEditorEyesTool::OnPropertyModified(UObject* InPropertySe
 	{
 		if (UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target))
 		{
-			FMetaHumanCharacterEyesSettings NewEyesSettings = Character->EyesSettings;
+			FMetaHumanCharacterEyesSettings NewEyesSettings = PreviousEyeSettings;
 			EyesProperties->CopyTo(NewEyesSettings);
 
-			TUniquePtr<FEyesToolCommandChange> CommandChange = MakeUnique<FEyesToolCommandChange>(Character->EyesSettings, NewEyesSettings, GetToolManager());
-			GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("EyesToolCommandChange", "Edit Eyes"));
+			if (PreviousEyeSettings != NewEyesSettings)
+			{
+				TUniquePtr<FEyesToolCommandChange> CommandChange = MakeUnique<FEyesToolCommandChange>(PreviousEyeSettings, NewEyesSettings, GetToolManager());
+				GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("EyesToolCommandChange", "Edit Eyes"));
 
-			UMetaHumanCharacterEditorSubsystem::Get()->CommitEyesSettings(Character, NewEyesSettings);
+				UMetaHumanCharacterEditorSubsystem::Get()->ApplyEyesSettings(Character, NewEyesSettings);
+
+				PreviousEyeSettings = NewEyesSettings;
+			}
 		}
 	}
 }
