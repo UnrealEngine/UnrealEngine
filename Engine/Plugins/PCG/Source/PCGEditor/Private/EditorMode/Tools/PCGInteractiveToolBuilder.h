@@ -19,7 +19,6 @@ class PCGEDITOR_API UPCGInteractiveToolBuilder : public UInteractiveToolBuilder
 
 public:
 	// ~Begin UInteractiveToolBuilder interface
-	virtual bool CanBuildTool(const FToolBuilderState& SceneState) const override;
 	virtual UInteractiveTool* BuildTool(const FToolBuilderState& SceneState) const override;
 	virtual void PostSetupTool(UInteractiveTool* Tool, const FToolBuilderState& SceneState) const override;
 	// ~End UInteractiveToolBuilder interface

@@ -52,6 +52,12 @@ const UScriptStruct* UPCGInteractiveToolSettings_Volume::GetWorkingDataType() co
 	return FPCGInteractiveToolWorkingData_Volume::StaticStruct();
 }
 
+bool UPCGInteractiveToolSettings_Volume::IsWorkingActorCompatible(const AActor* InActor) const
+{
+	// Working actor needs to be a volume
+	return Super::IsWorkingActorCompatible(InActor) && InActor && InActor->IsA<AVolume>();
+}
+
 AVolume* UPCGInteractiveToolSettings_Volume::GetWorkingVolume(FName DataInstanceIdentifier) const
 {
 	if (const FPCGInteractiveToolWorkingData_Volume* ToolData = GetTypedWorkingData<FPCGInteractiveToolWorkingData_Volume>(DataInstanceIdentifier))
@@ -321,29 +327,11 @@ bool UPCGVolumeTool::OnUpdateHover(const FInputDeviceRay& DevicePos)
 
 bool UPCGVolumeToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
 {
-	FToolTargetTypeRequirements AcceptAllReqs{};
-
-	// Accepts either no selection, or selection from an AVolume actor.
-	const int32 NumTargets = SceneState.TargetManager->CountSelectedAndTargetable(SceneState, AcceptAllReqs);
-	if (NumTargets > 0)
-	{
-		bool bHasValidTargets = false;
-		SceneState.TargetManager->EnumerateSelectedAndTargetableComponents(SceneState, AcceptAllReqs,
-			[&bHasValidTargets](UActorComponent* Component)
-			{
-				if (Component && Component->GetOwner() && Component->GetOwner()->IsA<AVolume>())
-				{
-					bHasValidTargets = true;
-				}
-			});
-
-		if (!bHasValidTargets)
-		{
-			return false;
-		}
-	}
-
-	return true;
+	// @todo_pcg: To be factorized in a base class
+	const UPCGInteractiveToolSettings_Volume* SettingsCDO = GetDefault<UPCGInteractiveToolSettings_Volume>();
+	check(SettingsCDO)
+	return SceneState.SelectedActors.IsEmpty()
+		|| SceneState.SelectedActors.ContainsByPredicate([SettingsCDO](const AActor* InActor) { return SettingsCDO->IsWorkingActorCompatible(InActor); });
 }
 
 UInteractiveTool* UPCGVolumeToolBuilder::BuildTool(const FToolBuilderState& SceneState) const

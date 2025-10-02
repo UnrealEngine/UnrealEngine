@@ -106,9 +106,17 @@ USplineComponent* FPCGInteractiveToolWorkingData_Spline::FindMatchingSplineCompo
 
 USplineComponent* FPCGInteractiveToolWorkingData_Spline::GenerateMatchingSplineComponent(const FPCGInteractiveToolWorkingDataContext& Context)
 {
+	// Can't add a spline component to an actor that have no root.
+	if (!Context.OwningActor.IsValid() || !Context.OwningActor->GetRootComponent())
+	{
+		return nullptr;
+	}
+
 	USplineComponent* MatchingSplineComponent = NewObject<USplineComponent>(Context.OwningActor.Get());
 	MatchingSplineComponent->SetMobility(Context.OwningActor->GetRootComponent()->GetMobility());
-	MatchingSplineComponent->SetupAttachment(Context.OwningActor->GetRootComponent());
+	// Make sure we do not inherit from the actor rotation and scale
+	MatchingSplineComponent->AttachToComponent(Context.OwningActor->GetRootComponent(), FAttachmentTransformRules(EAttachmentRule::KeepRelative, EAttachmentRule::KeepWorld, EAttachmentRule::KeepWorld, false));
+
 	// Transient until Applied. 
 	MatchingSplineComponent->SetFlags(RF_Transient);
 

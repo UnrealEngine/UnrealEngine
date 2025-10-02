@@ -200,6 +200,12 @@ namespace PCGDrawSplineTool
 	}
 } // namespace PCGDrawSplineTool
 
+bool UPCGInteractiveToolSettings_SplineBase::IsWorkingActorCompatible(const AActor* InActor) const
+{
+	// Working actor needs to have a root component to attach a spline to it.
+	return Super::IsWorkingActorCompatible(InActor) && InActor && InActor->GetRootComponent();
+}
+
 UPCGInteractiveToolSettings_SplineBase::UPCGInteractiveToolSettings_SplineBase()
 	: SplineName(GetDefault<UPCGEditorModeSettings>()->DefaultNewSplineComponentName)
 {
@@ -730,7 +736,16 @@ void UPCGDrawSplineSurfaceTool::Setup()
 
 bool UPCGDrawSplineToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
 {
-	return SplineToolClass != nullptr;
+	// @todo_pcg: To be factorized in a base class
+	if (SplineToolClass == nullptr)
+	{
+		return false;
+	}
+
+	const UPCGInteractiveToolSettings_SplineBase* SettingsCDO = GetDefault<UPCGInteractiveToolSettings_SplineBase>();
+	check(SettingsCDO)
+	return SceneState.SelectedActors.IsEmpty()
+		|| SceneState.SelectedActors.ContainsByPredicate([SettingsCDO](const AActor* InActor) { return SettingsCDO->IsWorkingActorCompatible(InActor); });
 }
 
 UInteractiveTool* UPCGDrawSplineToolBuilder::BuildTool(const FToolBuilderState& SceneState) const
