@@ -13,8 +13,8 @@ namespace UE::Audio::Insights
 	{
 		static constexpr double MaxHistoryLimitSec = 5.0;
 
-		explicit TAnalyzerMessageQueue(double InHistoryLimitSec)
-			: HistoryLimitSec(FMath::Clamp(InHistoryLimitSec, UE_DOUBLE_KINDA_SMALL_NUMBER, 5.0))
+		explicit TAnalyzerMessageQueue(const double InHistoryLimitSec = 5.0)
+			: HistoryLimitSec(FMath::Clamp(InHistoryLimitSec, UE_DOUBLE_KINDA_SMALL_NUMBER, MaxHistoryLimitSec))
 		{
 		}
 

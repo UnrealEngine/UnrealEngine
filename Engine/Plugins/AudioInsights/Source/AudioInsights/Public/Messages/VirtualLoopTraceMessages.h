@@ -99,9 +99,9 @@ namespace UE::Audio::Insights
 
 	class FVirtualLoopMessages
 	{
-		TAnalyzerMessageQueue<FVirtualLoopVirtualizeMessage> VirtualizeMessages { 5.0 };
-		TAnalyzerMessageQueue<FVirtualLoopStopOrRealizeMessage> StopOrRealizeMessages { 5.0 };
-		TAnalyzerMessageQueue<FVirtualLoopUpdateMessage> UpdateMessages { 0.1 };
+		TAnalyzerMessageQueue<FVirtualLoopVirtualizeMessage> VirtualizeMessages;
+		TAnalyzerMessageQueue<FVirtualLoopStopOrRealizeMessage> StopOrRealizeMessages;
+		TAnalyzerMessageQueue<FVirtualLoopUpdateMessage> UpdateMessages;
 
 		friend class FVirtualLoopTraceProvider;
 	};
