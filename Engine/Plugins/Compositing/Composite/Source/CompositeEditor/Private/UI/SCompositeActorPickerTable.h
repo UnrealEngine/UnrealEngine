@@ -67,10 +67,11 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnExtendAddMenu, FMenuBuilder&);
 	
 public:
-	SLATE_BEGIN_ARGS(SCompositeActorPickerTable) { }
+	SLATE_BEGIN_ARGS(SCompositeActorPickerTable) : _ShowApplyMaterialSection(false) { }
 		SLATE_ATTRIBUTE(TSharedPtr<FSceneOutlinerFilters>, SceneOutlinerFilters)
 		SLATE_EVENT(FOnExtendAddMenu, OnExtendAddMenu)
 		SLATE_EVENT(FSimpleDelegate, OnLayoutSizeChanged)
+		SLATE_ATTRIBUTE(bool, ShowApplyMaterialSection)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const FCompositeActorPickerListRef& InActorListRef);
@@ -118,8 +119,11 @@ private:
 	/** Removes the selected actors from the list */
 	void RemoveActors();
 
-	/** Gets whether the RemoveActors command can be used */
-	bool CanRemoveActors() const;
+	/** Apply the specified material to the the selected actors from the list */
+	void ApplyMaterialToActors(const TCHAR* InMaterialPath);
+
+	/** Gets whether the contextual menu commands can be used */
+	bool CanEditActors() const;
 	
 	/** Raised when a property on the object has changed */
 	void OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent);
@@ -151,6 +155,9 @@ private:
 
 	/** Raised when the number of items in the list view changes */
 	FSimpleDelegate OnLayoutSizeChanged;
+
+	/** Flag to enable the material application section for selected actors. */
+	TAttribute<bool> bShowApplyMaterialSection;
 
 	friend class SCompositeActorPickerToolbar;
 	friend class SCompositeActorListItemRow;
