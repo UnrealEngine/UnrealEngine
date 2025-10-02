@@ -465,19 +465,7 @@ RENDERCORE_API bool PlatformGPUSceneUsesUniformBufferView(const FStaticShaderPla
 
 RENDERCORE_API bool MobileAllowFramebufferFetch(const FStaticShaderPlatform Platform)
 {
-	if (Platform == SP_OPENGL_ES3_1_ANDROID)
-	{
-		const static IConsoleVariable* CVarAllowFramebufferFetchOpenGL = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.AllowFramebufferFetchOpenGL"));
-		return !IsMobileDeferredShadingEnabled(Platform) || CVarAllowFramebufferFetchOpenGL->GetBool();
-	}
-	else if (IsVulkanMobilePlatform(Platform) || IsMetalMobilePlatform(Platform))
-	{
-		static FShaderPlatformCachedIniValue<bool> MobileAllowFramebufferFetchIniValue(TEXT("r.Mobile.AllowFramebufferFetch"));
-		return !IsMobileDeferredShadingEnabled(Platform) || MobileAllowFramebufferFetchIniValue.Get(Platform);
-	}
-	
-	// Only GLES, Vulkan and Metal have FBF
-	return false; 
+	return FReadOnlyCVARCache::MobileAllowFramebufferFetch(Platform);
 }
 
 RENDERCORE_API bool MobileRequiresSceneDepthAux(const FStaticShaderPlatform Platform)
@@ -1053,6 +1041,15 @@ RENDERCORE_API void RenderUtilsInit()
 	else
 	{
 		UE_LOG(LogRendererCore, Log, TEXT("Ray tracing is disabled. Reason: disabled through project setting (r.RayTracing=0)."));
+	}
+
+	if (!FReadOnlyCVARCache::MobileAllowFramebufferFetch(GMaxRHIShaderPlatform))
+	{
+		GSupportsShaderFramebufferFetch = false;
+		GSupportsShaderMRTFramebufferFetch = false;
+		GSupportsShaderDepthStencilFetch = false;
+		GSupportsPixelLocalStorage = false;
+		GSupportsShaderFramebufferFetchProgrammableBlending = false;
 	}
 }
 
