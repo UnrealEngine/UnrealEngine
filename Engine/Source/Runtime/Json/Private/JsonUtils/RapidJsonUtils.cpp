@@ -248,6 +248,15 @@ TValueOrError<FDocument, FParseError> Parse(const FStringView JsonText)
 
 TValueOrError<FDocument, FParseError> ParseInPlace(TArrayView<TCHAR> JsonText)
 {
+	if (JsonText.IsEmpty())
+	{
+		// the in-place read crashes if the text is empty
+		// the non in-place parse returns this error code so this just makes it work the same
+		return MakeError(FParseError{
+			.ErrorCode = rapidjson::kParseErrorDocumentEmpty
+		});
+	}
+
 	if (!JsonText.IsEmpty() && JsonText[JsonText.Num()-1] != 0)
 	{
 		return MakeError(FParseError{

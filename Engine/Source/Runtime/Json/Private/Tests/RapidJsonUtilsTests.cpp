@@ -182,4 +182,20 @@ TEST_CASE_NAMED(FRapidJsonUtilsErrorHandlingTests, "System::Engine::FileSystem::
 
 }
 
+/** Check to make sure it doesn't crash with an empty input **/
+TEST_CASE_NAMED(FRapidJsonUtilsParseEmpty, "System::Engine::FileSystem::RapidJSONUtils::ParseEmpty", "[ApplicationContextMask][SmokeFilter]")
+{
+	using namespace UE::Json;
+
+	TValueOrError<FDocument, FParseError> Result = Parse({});
+
+	REQUIRE(Result.HasError());
+	REQUIRE(Result.GetError().ErrorCode == rapidjson::kParseErrorDocumentEmpty);
+
+	TValueOrError<FDocument, FParseError> InPlaceResult = ParseInPlace({});
+	REQUIRE(InPlaceResult.HasError());
+	REQUIRE(InPlaceResult.GetError().ErrorCode == rapidjson::kParseErrorDocumentEmpty);
+}
+
+
 #endif // WITH_TESTS
