@@ -356,6 +356,13 @@ FORCENOINLINE void FSharedRecursiveMutex::WakeWaitingThreads(uint32 LastState)
 		{
 			return;
 		}
+
+		// Reload the state if there were no shared waiters because new
+		// ones may have registered themselves since LastState was read.
+		if (!(LastState & MayHaveWaitingSharedLockFlag))
+		{
+			LastState = State.load(std::memory_order_relaxed);
+		}
 	}
 
 	if (LastState & MayHaveWaitingSharedLockFlag)
