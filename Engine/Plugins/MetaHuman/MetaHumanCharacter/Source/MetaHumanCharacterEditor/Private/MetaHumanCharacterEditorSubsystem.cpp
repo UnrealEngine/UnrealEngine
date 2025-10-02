@@ -4697,6 +4697,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ConformBodyFromTemplate(UMe
 	if (InHeadTemplateMesh != nullptr)
 	{
 		FImportFromTemplateParams Params;
+		Params.bMatchVerticesByUVs = bInMatchVerticesByUVs;
 		Params.bUseEyeMeshes = false;
 		Params.bUseTeethMesh = false;
 		TMap<EHeadFitToTargetMeshes, TArray<FVector3f>> MeshesMap;
