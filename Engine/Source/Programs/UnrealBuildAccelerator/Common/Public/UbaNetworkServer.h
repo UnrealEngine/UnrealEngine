@@ -14,6 +14,7 @@
 namespace uba
 {
 	class Config;
+	class Trace;
 	struct BinaryReader;
 	struct BinaryWriter;
 
@@ -64,6 +65,7 @@ namespace uba
 
 		bool RegisterCryptoKey(const u8* cryptoKey128, u64 expirationTime = ~u64(0), u64 cryptoUserData = 0);
 		void SetClientsConfig(const Config& config);
+		void SetTrace(Trace* trace);
 
 		bool AddClient(NetworkBackend& backend, const tchar* ip, u16 port = DefaultPort, const u8* cryptoKey128 = nullptr); // Adds a client that server will create one or more connections to (note this will return before we know if it was a success or not)
 		bool HasConnectInProgress();
@@ -205,6 +207,8 @@ namespace uba
 		Atomic<u64> m_sendBytes;
 		Atomic<u64> m_recvBytes;
 		Atomic<u32> m_recvCount;
+
+		Trace* m_trace = nullptr;
 
 		NetworkServer(const NetworkServer&) = delete;
 		void operator=(const NetworkServer&) = delete;

@@ -191,6 +191,7 @@ namespace uba
 			m_storage.Reset();
 
 		m_storage.SetTrace(&m_trace, m_detailedTrace);
+		m_server.SetTrace(&m_trace);
 
 		if (m_detailedTrace)
 			m_server.SetWorkTracker(&m_trace);
@@ -1683,6 +1684,7 @@ namespace uba
 
 	bool SessionServer::HandleGetTraceInformation(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
+		// This code is deprecated and moved to UbaNetworkServer. Trace is now a system message
 		u32 remotePos = reader.ReadU32();
 		u32 localPos;
 		{
