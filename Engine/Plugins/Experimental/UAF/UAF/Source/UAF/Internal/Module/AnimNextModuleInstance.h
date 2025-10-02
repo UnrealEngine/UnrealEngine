@@ -57,22 +57,15 @@ struct FAnimNextModuleInstance : public FUAFAssetInstance
 
 	// Standalone constructor
 	UAF_API FAnimNextModuleInstance(
-		const UObject* InAsset,
+	const UAnimNextModule* InModule,
 		EAnimNextModuleInitMethod InInitMethod);
 
 	// Standalone constructor, UObject host
 	UAF_API FAnimNextModuleInstance(
-		const UObject* InAsset,
+	const UAnimNextModule* InModule,
 		UObject* InObject,
 		EAnimNextModuleInitMethod InInitMethod);
 
-	// Pooled constructor
-	UAF_API FAnimNextModuleInstance(
-		const UObject* InAsset,
-		UObject* InObject,
-		UE::UAF::TPool<FAnimNextModuleInstance>* InPool,
-		UE::UAF::FModuleHandle InHandle,
-		EAnimNextModuleInitMethod InInitMethod);
 	UAF_API ~FAnimNextModuleInstance();
 
 	// Checks to see if this entry is ticking
@@ -142,7 +135,8 @@ struct FAnimNextModuleInstance : public FUAFAssetInstance
 
 private:
 	// Setup the entry
-	UAF_API void Initialize(const FUAFSystemFactoryParams& InFactoryParams);
+	// Note that we perform initialization in two phases because we may need to access weak references to 'this' during initialization
+	UAF_API void Initialize(const FUAFSystemFactoryParams& InFactoryParams, UE::UAF::TPool<FAnimNextModuleInstance>* InPool = nullptr);
 
 	// Clear data that binds the schedule to a runtime (e.g. tick functions) and any instance data
 	void ResetBindingsAndInstanceData();

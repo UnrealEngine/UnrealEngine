@@ -30,48 +30,27 @@ DEFINE_STAT(STAT_AnimNext_InitializeInstance);
 FAnimNextModuleInstance::FAnimNextModuleInstance() = default;
 
 FAnimNextModuleInstance::FAnimNextModuleInstance(
-		const UObject* InAsset,
+		const UAnimNextModule* InModule,
 		EAnimNextModuleInitMethod InInitMethod)
-	: FAnimNextModuleInstance(InAsset, nullptr, nullptr, UE::UAF::FModuleHandle(), InInitMethod)
+	: FAnimNextModuleInstance(InModule, nullptr, InInitMethod)
 {
 }
 
 FAnimNextModuleInstance::FAnimNextModuleInstance(
-		const UObject* InAsset,
+		const UAnimNextModule* InModule,
 		UObject* InObject,
-		EAnimNextModuleInitMethod InInitMethod)
-	: FAnimNextModuleInstance(InAsset, InObject, nullptr, UE::UAF::FModuleHandle(), InInitMethod)
-{
-	check(InObject);
-}
-
-FAnimNextModuleInstance::FAnimNextModuleInstance(
-		const UObject* InAsset,
-		UObject* InObject,
-		UE::UAF::TPool<FAnimNextModuleInstance>* InPool,
-		UE::UAF::FModuleHandle InHandle,
 		EAnimNextModuleInitMethod InInitMethod)
 	: FUAFAssetInstance(StaticStruct())
 	, Object(InObject)
-	, Pool(InPool)
-	, Handle(InHandle)
 	, InitState(EInitState::NotInitialized)
 	, RunState(ERunState::NotInitialized)
 	, InitMethod(InInitMethod)
 {
 	using namespace UE::UAF;
 
-	const UAnimNextModule* Module = Cast<UAnimNextModule>(InAsset);
-	FUAFSystemFactoryParams FactoryParams;
-	if (Module == nullptr)
-	{
-		FactoryParams = FSystemFactory::GetDefaultParamsForObject(InAsset);
-		Module = FSystemFactory::BuildSystem(FactoryParams.GetBuilder());
-	}
+	ensure(InModule);
 
-	ensure(Module);
-
-	Asset = Module;
+	Asset = InModule;
 
 #if UE_ENABLE_DEBUG_DRAWING
 	if(Object && Object->GetWorld())
@@ -79,8 +58,6 @@ FAnimNextModuleInstance::FAnimNextModuleInstance(
 		DebugDraw = MakeUnique<UE::UAF::Debug::FDebugDraw>(Object);
 	}
 #endif
-
-	Initialize(FactoryParams);
 }
 
 FAnimNextModuleInstance::~FAnimNextModuleInstance()
@@ -96,7 +73,7 @@ FAnimNextModuleInstance::~FAnimNextModuleInstance()
 	Handle.Reset();
 }
 
-void FAnimNextModuleInstance::Initialize(const FUAFSystemFactoryParams& InFactoryParams)
+void FAnimNextModuleInstance::Initialize(const FUAFSystemFactoryParams& InFactoryParams, UE::UAF::TPool<FAnimNextModuleInstance>* InPool)
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_InitializeInstance);
 	

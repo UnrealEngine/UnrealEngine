@@ -5,6 +5,7 @@
 #include "AnimNextDebugDraw.h"
 #include "AnimNextRigVMAsset.h"
 #include "Engine/World.h"
+#include "Factory/SystemFactory.h"
 #include "Logging/StructuredLog.h"
 #include "Module/AnimNextModuleInstance.h"
 #include "Module/ModuleTaskContext.h"
@@ -161,12 +162,23 @@ void UAnimNextWorldSubsystem::RegisterHandle(UE::UAF::FModuleHandle& InOutHandle
 {
 	using namespace UE::UAF;
 	check(IsInGameThread());
+	check(!IsValidHandle(InOutHandle));	// Shouldnt br registering without unregistering first
 	{
 		FWriteScopeLock InstancesLockScope(InstancesLock);
 		UE_MT_SCOPED_WRITE_ACCESS(InstancesAccessDetector);
 
-		InOutHandle = Instances.NextHandle();
-		Instances.Emplace(InAsset, InObject, &Instances, InOutHandle, InitMethod);
+		const UAnimNextModule* Module = Cast<UAnimNextModule>(InAsset);
+		FUAFSystemFactoryParams FactoryParams;
+		if (Module == nullptr)
+		{
+			FactoryParams = FSystemFactory::GetDefaultParamsForObject(InAsset);
+			Module = FSystemFactory::BuildSystem(FactoryParams.GetBuilder());
+		}
+
+		InOutHandle = Instances.Emplace(Module, InObject, InitMethod);
+		FAnimNextModuleInstance& Instance = Instances.Get(InOutHandle);
+		Instance.Handle = InOutHandle;
+		Instance.Initialize(FactoryParams, &Instances);
 	}
 }
 
