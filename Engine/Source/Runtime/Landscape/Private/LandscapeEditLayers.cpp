@@ -1341,16 +1341,6 @@ bool ALandscape::ComputeLandscapeLayerBrushInfo(FTransform& OutLandscapeTransfor
 	return true;
 }
 
-bool ALandscape::GetIsPendingEditLayerConversion() const
-{
-	return bIsPendingEditLayerConversion;
-}
-
-void ALandscape::SetIsPendingEditLayerConversion(bool bInIsPendingEditLayerConversion)
-{
-	bIsPendingEditLayerConversion = bInIsPendingEditLayerConversion;
-}
-
 void ALandscape::ConvertNonEditLayerLandscape()
 {
 	// Detect any attempt to call this in the middle of UpdateLayersContent.  If called from blueprint, log an error and return early instead of asserting.
@@ -1434,6 +1424,12 @@ void ALandscape::CopyOldDataToDefaultLayer()
 
 void ALandscape::CopyOldDataToDefaultLayer(ALandscapeProxy* InProxy)
 {
+	// "Old" data represents the last generated final merged weightmap/heightmap
+	CopyDataToEditLayer(InProxy);
+}
+
+void ALandscape::CopyDataToEditLayer(ALandscapeProxy* InProxy, const FGuid& InSourceEditLayerGuid, const FGuid& InDestEditLayerGuid, bool bInUseObsoleteLayerData)
+{
 	ULandscapeInfo* Info = GetLandscapeInfo();
 
 	if (Info == nullptr)
@@ -1449,139 +1445,22 @@ void ALandscape::CopyOldDataToDefaultLayer(ALandscapeProxy* InProxy)
 
 	InProxy->Modify();
 
-	const ULandscapeEditLayerBase* DefaultEditLayer = GetEditLayerConst(0);
-	check(DefaultEditLayer != nullptr);
-
-	struct FWeightmapTextureData
+	const ULandscapeEditLayerBase* DestEditLayer = InDestEditLayerGuid.IsValid() ? GetEditLayerConst(InDestEditLayerGuid) : GetEditLayerConst(0);
+	if (DestEditLayer == nullptr || !Cast<ULandscapeEditLayerPersistent>(DestEditLayer))
 	{
-		UTexture2D* Texture;
-		ULandscapeWeightmapUsage* Usage;
-	};
+		UE_LOG(LogLandscape, Error, TEXT("CopyDataToEditLayer: Failed to copy data to destination layer for proxy %s. Destination edit layer is not found in ALandscape or does not support persistent edit layer data"), *InProxy->GetName());
+		return;
+	}
 
-	TMap<UTexture2D*, FWeightmapTextureData> ProcessedWeightmaps;
-	TArray<UTexture2D*> ProcessedHeightmaps;
+	TSet<UTexture2D*> ProcessedWeightmaps;
+	TSet<UTexture2D*> ProcessedHeightmaps;
 
 	for (ULandscapeComponent* Component : InProxy->LandscapeComponents)
 	{
-		FLandscapeLayerComponentData* LayerData = Component->GetLayerData(DefaultEditLayer->GetGuid());
-
-		if (ensure(LayerData != nullptr && LayerData->IsInitialized()))
-		{
-			// If this component has data on the default edit layer it should not be copied again
-			check(LayerData->WeightmapData.LayerAllocations.Num() == 0);
-
-			// Heightmap
-			UTexture2D* ComponentHeightmap = Component->GetHeightmap();
-
-			if (!ProcessedHeightmaps.Contains(ComponentHeightmap))
-			{
-				ProcessedHeightmaps.Add(ComponentHeightmap);
-
-				UTexture* DefaultLayerHeightmap = LayerData->HeightmapData.Texture;
-				check(DefaultLayerHeightmap != nullptr);
-
-				// Only copy Mip0 as other mips will get regenerated
-				TArray64<uint8> ExistingMip0Data;
-				ComponentHeightmap->Source.GetMipData(ExistingMip0Data, 0);
-
-				// Calling modify here makes sure that async texture compilation finishes so we can Lock the mip
-				DefaultLayerHeightmap->Modify();
-				FColor* Mip0Data = (FColor*)DefaultLayerHeightmap->Source.LockMip(0);
-				FMemory::Memcpy(Mip0Data, ExistingMip0Data.GetData(), ExistingMip0Data.Num());
-				DefaultLayerHeightmap->Source.UnlockMip(0);
-
-				DefaultLayerHeightmap->UpdateResource();
-			}
-
-			// Weightmaps:
-			// Existing weightmap allocations are not freed after being copied
-			// Processes like PIE/Cook can run the non-edit layers conversion but will not run UpdateLayersContent/ReallocateWeightmaps
-			// Instead of having freed allocations, leave the data since the next ReallocateWeightmaps will restore a similar state anyways
-
-			const TArray<UTexture2D*>& ComponentWeightmapTextures = Component->GetWeightmapTextures();
-			const TArray<FWeightmapLayerAllocationInfo>& ComponentLayerAllocations = Component->GetWeightmapLayerAllocations();
-			const TArray<ULandscapeWeightmapUsage*>& ComponentWeightmapTexturesUsage = Component->GetWeightmapTexturesUsage();
-
-			LayerData->WeightmapData.Textures.AddDefaulted(ComponentWeightmapTextures.Num());
-			LayerData->WeightmapData.TextureUsages.AddDefaulted(ComponentWeightmapTexturesUsage.Num());
-
-			for (int32 TextureIndex = 0; TextureIndex < ComponentWeightmapTextures.Num(); ++TextureIndex)
-			{
-				UTexture2D* ComponentWeightmap = ComponentWeightmapTextures[TextureIndex];
-				const FWeightmapTextureData* WeightmapTextureData = ProcessedWeightmaps.Find(ComponentWeightmap);
-
-				if (WeightmapTextureData != nullptr)
-				{
-					LayerData->WeightmapData.Textures[TextureIndex] = WeightmapTextureData->Texture;
-					LayerData->WeightmapData.TextureUsages[TextureIndex] = WeightmapTextureData->Usage;
-					check(WeightmapTextureData->Usage->LayerGuid == DefaultEditLayer->GetGuid());
-
-					for (int32 ChannelIndex = 0; ChannelIndex < ULandscapeWeightmapUsage::NumChannels; ++ChannelIndex)
-					{
-						const ULandscapeComponent* ChannelLandscapeComponent = LayerData->WeightmapData.TextureUsages[TextureIndex]->ChannelUsage[ChannelIndex];
-
-						if (ChannelLandscapeComponent != nullptr && ChannelLandscapeComponent == Component)
-						{
-							for (const FWeightmapLayerAllocationInfo& Allocation : ComponentLayerAllocations)
-							{
-								if (Allocation.WeightmapTextureIndex == TextureIndex)
-								{
-									LayerData->WeightmapData.LayerAllocations.Add(Allocation);
-								}
-							}
-
-							break;
-						}
-					}
-				}
-				else
-				{
-					// No need for mip chain on edit layers : 
-					UTexture2D* NewLayerWeightmapTexture = InProxy->CreateLandscapeTexture(ComponentWeightmap->Source.GetSizeX(), ComponentWeightmap->Source.GetSizeY(), TEXTUREGROUP_Terrain_Weightmap, 
-						ComponentWeightmap->Source.GetFormat(), /*OptionalOverrideOuter = */ nullptr, /*bCompress = */false, /*bMipChain = */false);
-
-					// Only copy Mip0 as other mips will get regenerated
-					TArray64<uint8> ExistingMip0Data;
-					ComponentWeightmap->Source.GetMipData(ExistingMip0Data, 0);
-
-					FColor* Mip0Data = (FColor*)NewLayerWeightmapTexture->Source.LockMip(0);
-					FMemory::Memcpy(Mip0Data, ExistingMip0Data.GetData(), ExistingMip0Data.Num());
-					NewLayerWeightmapTexture->Source.UnlockMip(0);
-
-					LayerData->WeightmapData.Textures[TextureIndex] = NewLayerWeightmapTexture;
-					LayerData->WeightmapData.TextureUsages[TextureIndex] = InProxy->WeightmapUsageMap.Add(NewLayerWeightmapTexture, InProxy->CreateWeightmapUsage());
-
-					for (int32 ChannelIndex = 0; ChannelIndex < ULandscapeWeightmapUsage::NumChannels; ++ChannelIndex)
-					{
-						LayerData->WeightmapData.TextureUsages[TextureIndex]->ChannelUsage[ChannelIndex] = ComponentWeightmapTexturesUsage[TextureIndex]->ChannelUsage[ChannelIndex];
-					}
-
-					LayerData->WeightmapData.TextureUsages[TextureIndex]->LayerGuid = DefaultEditLayer->GetGuid();
-
-					// Create new Usage for the "final" layer as the other one will now be used by the Default layer
-					for (const FWeightmapLayerAllocationInfo& Allocation : ComponentLayerAllocations)
-					{
-						if (Allocation.WeightmapTextureIndex == TextureIndex)
-						{
-							LayerData->WeightmapData.LayerAllocations.Add(Allocation);
-						}
-					}
-
-					FWeightmapTextureData NewTextureData;
-					NewTextureData.Texture = NewLayerWeightmapTexture;
-					NewTextureData.Usage = LayerData->WeightmapData.TextureUsages[TextureIndex];
-
-					ProcessedWeightmaps.Add(ComponentWeightmap, NewTextureData);
-
-					NewLayerWeightmapTexture->UpdateResource();
-				}
-			}
-		}
+		Component->CopyComponentDataToEditLayer(InSourceEditLayerGuid, DestEditLayer->GetGuid(), bInUseObsoleteLayerData, ProcessedHeightmaps, ProcessedWeightmaps);
 	}
 
-	// Data is only copied for proxies with valid components
-	// After copying, ensure the InProxy's components are valid and have an edit layer in their LayersData map (Default edit layer)
-	check(!InProxy->LandscapeComponents.IsEmpty() && (InProxy->LandscapeComponents[0] != nullptr) && InProxy->LandscapeComponents[0]->HasLayersData());
+	RequestLayersContentUpdateForceAll();
 }
 
 void ALandscape::UpdateProxyLayersWeightmapUsage()
@@ -7932,47 +7811,45 @@ void ALandscapeProxy::DeleteUnusedLayers()
 	}
 }
 
+// Deprecated
 bool ALandscapeProxy::RemoveObsoleteLayers(const TSet<FGuid>& InExistingLayers)
+{
+	return RemoveObsoleteEditLayers(/*bShowMapCheckWarning =*/true);
+}
+
+bool ALandscapeProxy::RemoveObsoleteEditLayers(bool bShowMapCheckWarning)
 {
 	bool bModified = false;
 	ULandscapeSubsystem* LandscapeSubsystem = GetWorld()->GetSubsystem<ULandscapeSubsystem>();
-	if (!LandscapeSubsystem)
+	if (!LandscapeSubsystem || !GetLandscapeActor())
 	{
-		// Only available when the world has been initialized, and sometimes we are called from PostLoad
-		// before that happens. Skip for now and report no change made, it will be reexecuted later when
-		// registering the actor.
+		UE_LOG(LogLandscape, Error, TEXT("RemoveObsoleteEditLayers: Cannot remove obsolete edit layer data until proxy is registered with parent ALandscape."));
 		return bModified;
 	}
 
-	TSet<TPair<FGuid, FName>> ComponentLayers;
-	for (ULandscapeComponent* Component : LandscapeComponents)
+	for (const TPair<FGuid, FName>& LayerGuidToDebugName: GetObsoleteEditLayersInComponents())
 	{
-		if (Component != nullptr)
-		{
-			Component->ForEachLayer([&](const FGuid& Guid, FLandscapeLayerComponentData& ComponentData) { ComponentLayers.Add(TPair<FGuid, FName>(Guid, ComponentData.DebugName)); });
-		}
-	}
-
-	for (const TPair<FGuid, FName>& LayerGuidAndName : ComponentLayers)
-	{
-		if (!InExistingLayers.Contains(LayerGuidAndName.Key))
+		if (bShowMapCheckWarning)
 		{
 			FFormatNamedArguments Arguments;
-			Arguments.Add(TEXT("LayerName"), FText::FromString(LayerGuidAndName.Value.ToString()));
-			Arguments.Add(TEXT("LayerGuid"), FText::FromString(LayerGuidAndName.Key.ToString(EGuidFormats::HexValuesInBraces)));
+			Arguments.Add(TEXT("LayerName"), FText::FromString(LayerGuidToDebugName.Value.ToString()));
+			Arguments.Add(TEXT("LayerGuid"), FText::FromString(LayerGuidToDebugName.Key.ToString(EGuidFormats::HexValuesInBraces)));
 
 			FMessageLog("MapCheck").Info()
 				->AddToken(FUObjectToken::Create(this, FText::FromString(GetActorNameOrLabel())))
-				->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_Message_LandscapeProxyObsoleteLayer","Layer '{LayerName}' ('{LayerGuid}') was removed from LandscapeProxy because it doesn't match any of the Target Layers. Saving will remove this data for good."), Arguments)))
+				->AddToken(FTextToken::Create(FText::Format(LOCTEXT("MapCheck_Message_LandscapeProxyObsoleteLayer","Layer '{LayerName}' ('{LayerGuid}') was removed from LandscapeProxy because it doesn't match any Edit Layers in the parent Landscape. Saving will remove this data for good."), Arguments)))
 				->AddToken(FActionToken::Create(LOCTEXT("MapCheck_RemoveObsoleteLayers", "Save Modified Landscapes"), LOCTEXT("MapCheck_RemoveObsoleteLayers_Desc", "Saves the modified landscape proxy actors"),
 					FOnActionTokenExecuted::CreateUObject(LandscapeSubsystem, &ULandscapeSubsystem::SaveModifiedLandscapes, UE::Landscape::EBuildFlags::WriteFinalLog),
 					FCanExecuteActionToken::CreateUObject(LandscapeSubsystem, &ULandscapeSubsystem::HasModifiedLandscapes),
 					/*bInSingleUse = */false))
 				->AddToken(FMapErrorToken::Create(FMapErrors::LandscapeComponentPostLoad_Warning));
-
-			DeleteLayer(LayerGuidAndName.Key);
-			bModified = true;
 		}
+
+		for (ULandscapeComponent* Component : LandscapeComponents)
+		{
+			Component->RemoveObsoleteEditLayerData(LayerGuidToDebugName.Key);
+		}
+		bModified = true;
 	}
 
 	if (bModified)
@@ -7984,6 +7861,34 @@ bool ALandscapeProxy::RemoveObsoleteLayers(const TSet<FGuid>& InExistingLayers)
 	}
 
 	return bModified;
+}
+
+TMap<FGuid, FName> ALandscapeProxy::GetObsoleteEditLayersInComponents()
+{
+	TMap<FGuid, FName> ObsoleteEditLayers;
+
+	ULandscapeSubsystem* LandscapeSubsystem = GetWorld()->GetSubsystem<ULandscapeSubsystem>();
+	if (!LandscapeSubsystem || !GetLandscapeActor())
+	{
+		UE_LOG(LogLandscape, Error, TEXT("GetObsoleteEditLayersInComponents: Cannot get obsolete edit layer data until proxy is registered with parent ALandscape."));
+		return ObsoleteEditLayers;
+	}
+
+	for (ULandscapeComponent* Component : LandscapeComponents)
+	{
+		if (Component != nullptr)
+		{
+			for (TPair<FGuid, FLandscapeLayerComponentData> ObsoleteLayer : Component->GetObsoleteEditLayersData())
+			{
+				if (ObsoleteLayer.Key.IsValid())
+				{
+					ObsoleteEditLayers.Add(TPair<FGuid, FName>(ObsoleteLayer.Key, ObsoleteLayer.Value.DebugName));
+				}
+			}
+		}
+	}
+
+	return ObsoleteEditLayers;
 }
 
 bool ALandscapeProxy::AddLayer(const FGuid& InLayerGuid)

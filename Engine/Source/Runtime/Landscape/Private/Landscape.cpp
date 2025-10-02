@@ -122,6 +122,7 @@ Landscape.cpp: Terrain rendering
 #include "Engine/Texture2D.h"
 #include "AssetCompilingManager.h"
 #include "FileHelpers.h"
+#include "ScopedTransaction.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(Landscape)
@@ -2582,6 +2583,185 @@ FLandscapeLayerComponentData* ULandscapeComponent::GetLayerData(const FGuid& InL
 	return LayersData.Find(InLayerGuid);
 }
 
+void ULandscapeComponent::CopyComponentDataToEditLayer(const FGuid& InSourceEditLayerGuid, const FGuid& InDestEditLayerGuid, bool bInUseObsoleteLayerData, TSet<UTexture2D*>& OutProcessedHeightmaps, TSet<UTexture2D*>& OutProcessedWeightmaps)
+{
+	const ALandscapeProxy* LandscapeProxy = GetLandscapeProxy();
+	FLandscapeLayerComponentData* DestLayerComponentData = GetLayerData(InDestEditLayerGuid);
+
+	if (!InDestEditLayerGuid.IsValid() || DestLayerComponentData == nullptr || !DestLayerComponentData->IsInitialized() || !LandscapeProxy)
+	{
+		UE_LOG(LogLandscape, Error, TEXT("CopyDataToEditLayer: Failed to copy data to component: %s. Destination edit layer is invalid or Proxy is not yet registered with ALandscape"), *GetName());
+		return;
+	}
+
+	// Determine the source data: uses the given edit layer data when valid, or the final merged data
+	const FLandscapeLayerComponentData* DataToCopy = nullptr;
+	FLandscapeLayerComponentData CurrentFinalLayerData;
+
+	if (InSourceEditLayerGuid.IsValid())
+	{
+		DataToCopy = bInUseObsoleteLayerData ? GetObsoleteEditLayerData(InSourceEditLayerGuid) : GetLayerData(InSourceEditLayerGuid);
+	}
+	else
+	{
+		CurrentFinalLayerData.HeightmapData.Texture = GetHeightmap();
+		CurrentFinalLayerData.WeightmapData.LayerAllocations = GetWeightmapLayerAllocations();
+		CurrentFinalLayerData.WeightmapData.Textures = GetWeightmapTextures();
+		CurrentFinalLayerData.WeightmapData.TextureUsages = GetWeightmapTexturesUsage();
+
+		DataToCopy = bInUseObsoleteLayerData ? GetObsoleteEditLayerData(FGuid()) : &CurrentFinalLayerData;
+	}
+
+	if (DataToCopy == nullptr || !DataToCopy->IsInitialized())
+	{
+		UE_LOG(LogLandscape, Error, TEXT("CopyDataToEditLayer: Failed to copy data to destination layer for %s : Component: %s. Source layer GUID is invalid or data is not initialized properly"),
+			*LandscapeProxy->GetName(), *GetName());
+		return;
+	}
+
+	Modify();
+
+	// Heightmap: 
+	UTexture2D* SourceHeightmap = DataToCopy->HeightmapData.Texture;
+	if (!OutProcessedHeightmaps.Contains(SourceHeightmap))
+	{
+		OutProcessedHeightmaps.Add(SourceHeightmap);
+
+		UTexture* DestinationHeightmap = DestLayerComponentData->HeightmapData.Texture;
+		check(DestinationHeightmap != nullptr);
+
+		// Only copy Mip0 as other mips will get regenerated
+		TArray64<uint8> ExistingMip0Data;
+		SourceHeightmap->Source.GetMipData(ExistingMip0Data, 0);
+
+		// Mark transactional for Undo operations 
+		DestinationHeightmap->SetFlags(RF_Transactional);
+
+		// Calling modify here makes sure that async texture compilation finishes so we can Lock the mip
+		DestinationHeightmap->Modify();
+		FColor* Mip0Data = (FColor*)DestinationHeightmap->Source.LockMip(0);
+		FMemory::Memcpy(Mip0Data, ExistingMip0Data.GetData(), ExistingMip0Data.Num());
+		DestinationHeightmap->Source.UnlockMip(0);
+
+		DestinationHeightmap->UpdateResource();
+		DestinationHeightmap->ClearFlags(RF_Transactional);
+	}
+
+	// Weightmaps:
+	const TArray<UTexture2D*>& SourceWeightmapTextures = DataToCopy->WeightmapData.Textures;
+	const TArray<FWeightmapLayerAllocationInfo>& SourceLayerAllocations = DataToCopy->WeightmapData.LayerAllocations;
+
+	DestLayerComponentData->WeightmapData.Textures.Empty(SourceWeightmapTextures.Num());
+	DestLayerComponentData->WeightmapData.LayerAllocations.Empty(SourceLayerAllocations.Num());
+	DestLayerComponentData->WeightmapData.TextureUsages.Empty();
+
+	DestLayerComponentData->WeightmapData.Textures.AddDefaulted(SourceWeightmapTextures.Num());
+
+	for (int32 TextureIndex = 0; TextureIndex < SourceWeightmapTextures.Num(); ++TextureIndex)
+	{
+		UTexture2D* ComponentWeightmap = SourceWeightmapTextures[TextureIndex];
+		if (OutProcessedWeightmaps.Contains(ComponentWeightmap))
+		{
+			DestLayerComponentData->WeightmapData.Textures[TextureIndex] = ComponentWeightmap;
+		}
+		else
+		{
+			// No need for mip chain on edit layers : 
+			check(LandscapeProxy);
+			UTexture2D* DestLayerWeightmapTexture = LandscapeProxy->CreateLandscapeTexture(ComponentWeightmap->Source.GetSizeX(), ComponentWeightmap->Source.GetSizeY(), TEXTUREGROUP_Terrain_Weightmap,
+				ComponentWeightmap->Source.GetFormat(), /*OptionalOverrideOuter = */ nullptr, /*bCompress = */false, /*bMipChain = */false);
+
+			// Only copy Mip0 as other mips will get regenerated
+			TArray64<uint8> ExistingMip0Data;
+			ComponentWeightmap->Source.GetMipData(ExistingMip0Data, 0);
+
+			// Mark transactional for Undo operations
+			DestLayerWeightmapTexture->SetFlags(RF_Transactional);
+
+			// Calling modify here makes sure that async texture compilation finishes so we can Lock the mip
+			DestLayerWeightmapTexture->Modify();
+			FColor* Mip0Data = (FColor*)DestLayerWeightmapTexture->Source.LockMip(0);
+			FMemory::Memcpy(Mip0Data, ExistingMip0Data.GetData(), ExistingMip0Data.Num());
+			DestLayerWeightmapTexture->Source.UnlockMip(0);
+
+			DestLayerComponentData->WeightmapData.Textures[TextureIndex] = DestLayerWeightmapTexture;
+
+			// Copy weightmap layer allocations 
+			for (const FWeightmapLayerAllocationInfo& Allocation : SourceLayerAllocations)
+			{
+				if (Allocation.WeightmapTextureIndex == TextureIndex)
+				{
+					DestLayerComponentData->WeightmapData.LayerAllocations.Add(Allocation);
+				}
+			}
+
+			DestLayerWeightmapTexture->UpdateResource();
+			DestLayerWeightmapTexture->ClearFlags(RF_Transactional);
+
+			OutProcessedWeightmaps.Add(DestLayerWeightmapTexture);
+		}
+	}
+
+	// Recalculate weightmap usage based on Textures/Allocations instead of relying on copies from source data
+	InitializeLayersWeightmapUsage(InDestEditLayerGuid);
+}
+
+const TMap<FGuid, FLandscapeLayerComponentData>& ULandscapeComponent::GetObsoleteEditLayersData() const
+{
+	return ObsoleteEditLayerData;
+}
+
+const FLandscapeLayerComponentData* ULandscapeComponent::GetObsoleteEditLayerData(const FGuid& InLayerGuid) const
+{
+	return ObsoleteEditLayerData.Find(InLayerGuid);
+}
+
+void ULandscapeComponent::RemoveObsoleteEditLayerData(const FGuid& InLayerGuid)
+{
+	Modify();
+	ObsoleteEditLayerData.Remove(InLayerGuid);
+}
+
+void ULandscapeComponent::InitializeObsoleteEditLayerData(const TSet<FGuid>& InParentEditLayerGuids)
+{
+	// Data should only be set during first registration
+	check(!GetLandscapeProxy() || GetLandscapeProxy()->RegistrationCount == 0);
+
+	// Move all obsolete layer data from the active layers data to transient storage
+	ForEachLayer([&InParentEditLayerGuids, this](const FGuid& LayerGuid, FLandscapeLayerComponentData& LayerData)
+	{
+		if (LayerGuid.IsValid() && !InParentEditLayerGuids.Contains(LayerGuid))
+		{
+			ObsoleteEditLayerData.Add(LayerGuid, *GetLayerData(LayerGuid));
+		}
+	});
+
+	if (!ObsoleteEditLayerData.IsEmpty())
+	{
+		Modify();
+
+		// Obsolete data has been added to transient storage
+		// Remove layer data from active layers list so it is not included in merge
+		for (TPair<FGuid, FLandscapeLayerComponentData>& ObsoleteLayer : ObsoleteEditLayerData)
+		{
+			RemoveLayerData(ObsoleteLayer.Key);
+		}
+
+		// Create duplicate textures of the final data mapped to FGuid()
+		FLandscapeLayerComponentData CurrentFinalLayerData;
+		CurrentFinalLayerData.HeightmapData.Texture = HeightmapTexture;
+		CurrentFinalLayerData.WeightmapData.LayerAllocations = WeightmapLayerAllocations;
+		CurrentFinalLayerData.WeightmapData.Textures = WeightmapTextures;
+		CurrentFinalLayerData.WeightmapData.TextureUsages = WeightmapTexturesUsage;
+
+		FLandscapeLayerComponentData FinalLayerDataCopy("Obsolete Final Data OnLoad");
+		UE::Landscape::Private::CreateLandscapeComponentLayerDataDuplicate(CurrentFinalLayerData, FinalLayerDataCopy);
+		ObsoleteEditLayerData.Add(FGuid(), FinalLayerDataCopy);
+
+		GetLandscapeActor()->RequestLayersContentUpdateForceAll();
+	}
+}
+
 void ULandscapeComponent::ForEachLayer(TFunctionRef<void(const FGuid&, struct FLandscapeLayerComponentData&)> Fn)
 {
 	for (auto& Pair : LayersData)
@@ -4313,22 +4493,8 @@ void ALandscapeProxy::PostLoad()
 		}
 	}
 
-	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::MigrateLandscapeNonEditLayerToEditLayer)
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		// Fix up bHasLayersContent_DEPRECATED if needed : there was a point where there was a missing call (when adding new components) that was leading to  it not being 
-		//  properly updated even though there was some layer content. We need to fix it now, so that we don't attempt to migrate data from non-edit layers to 
-		//  edit layers later on, since that would stomp the edit layer data : 
-		if (!bHasLayersContent_DEPRECATED && !LandscapeComponents.IsEmpty() && (LandscapeComponents[0] != nullptr) && LandscapeComponents[0]->HasLayersData())
-		{
-			bHasLayersContent_DEPRECATED = true;
-		}
-
-		// save the load time state of layers content before doing anything else (specifically FixupSharedData can stomp it)
-		check(HadLayersContentAtPostLoadState == ELandscapeEditLayerContentState::Undefined);
-		HadLayersContentAtPostLoadState = bHasLayersContent_DEPRECATED ? ELandscapeEditLayerContentState::PostLoad_HadEditLayers : ELandscapeEditLayerContentState::PostLoad_NoEditLayers;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
+	// Store edit layer state before fixup edit layer data is run. If edit layers do not exist, proxy is a legacy non-edit layer landscape
+	bHasEditLayersOnLoad = !LandscapeComponents.IsEmpty() && (LandscapeComponents[0] != nullptr) && LandscapeComponents[0]->HasLayersData();
 #endif // WITH_EDITOR
 
 	Super::PostLoad();
@@ -5096,6 +5262,69 @@ void ALandscapeProxy::UpgradeSharedProperties(ALandscape* InParentLandscape)
 	}
 }
 
+void ALandscapeProxy::DisplayObsoleteEditLayerMapCheck(ALandscape* InParentLandscape)
+{
+	ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
+	ULandscapeSubsystem* LandscapeSubsystem = GetWorld() ? GetWorld()->GetSubsystem<ULandscapeSubsystem>() : nullptr;
+	checkf(LandscapeInfo != nullptr && LandscapeSubsystem != nullptr, TEXT("DisplayObsoleteEditLayerMapCheck can only be called after the proxies are registered to ULandscapeInfo"));
+
+	TMap<FGuid, FName> ObsoleteEditLayers = GetObsoleteEditLayersInComponents();
+
+	if (!ObsoleteEditLayers.IsEmpty())
+	{
+		TWeakObjectPtr<ALandscapeProxy> LandscapeProxy = this;
+		TWeakObjectPtr<ALandscape> ParentLandscape = InParentLandscape;
+
+		auto CanUpdateObsoleteLayersLamda = [LandscapeProxy]()
+		{
+			if (LandscapeProxy.IsValid() && !LandscapeProxy->GetObsoleteEditLayersInComponents().IsEmpty())
+			{
+				ULandscapeInfo* LandscapeInfo = LandscapeProxy->GetLandscapeInfo();
+				return LandscapeInfo && LandscapeInfo->IsLandscapeEditableWorld();
+			}
+
+			return false;
+		};
+
+		// TODO [jared.ritchie] in the future we can show an entry for each obsolete edit layer (instead of only allowing copy of final data) 
+		// TODO [jared.ritchie] in the future, add options for Copy to Layer X (instead of default layer only)
+		FFormatNamedArguments Arguments;
+		Arguments.Add(TEXT("Proxy"), FText::FromString(LandscapeProxy->GetActorNameOrLabel()));
+		Arguments.Add(TEXT("Landscape"), FText::FromString(ParentLandscape->GetActorNameOrLabel()));
+		TSharedRef<FTokenizedMessage> Message = FMessageLog("MapCheck").Warning()
+			->AddToken(FUObjectToken::Create(LandscapeProxy.Get(), FText::FromString(LandscapeProxy->GetActorNameOrLabel())))
+			->AddToken(FTextToken::Create(LOCTEXT("MapCheck_Message_LandscapeProxy_CheckForObsoleteEditLayers", "has data on edit layers that do not exist on it's parent landscape actor. Saving will delete this data for good unless copied to a valid edit layer.")))
+			->AddToken(FActionToken::Create(LOCTEXT("MapCheck_CheckForObsoleteEditLayers_Copy_Default", "Copy Data to Default Edit Layer"), LOCTEXT("MapCheck_CheckForObsoleteEditLayers_Copy_Default_Desc", "Copy the final merged data from all obsolete layers to the default edit layer. Marks proxy dirty"),
+				FOnActionTokenExecuted::CreateLambda([LandscapeProxy, ParentLandscape]()
+				{
+					if (LandscapeProxy.IsValid() && ParentLandscape.IsValid())
+					{
+						FScopedTransaction Transaction(LOCTEXT("Landscape_CopyObsoleteLayerToDefault", "Copy Obsolete Edit Layer Data to Default Layer"));
+						// First Copy the final merged data from all obsolete layers to the default edit layer
+						ParentLandscape->CopyDataToEditLayer(LandscapeProxy.Get(), FGuid(), FGuid(), /*bInUseObsoleteLayerData =*/ true); 
+						LandscapeProxy->RemoveObsoleteEditLayers(/*bShowMapCheckWarning =*/ false);
+					}
+				}),
+				FCanExecuteActionToken::CreateLambda(CanUpdateObsoleteLayersLamda)))
+			->AddToken(FTextToken::Create(LOCTEXT("MapCheck_Message_LandscapeProxy_CheckForObsoleteEditLayers_Or", " or ")))
+			->AddToken(FActionToken::Create(LOCTEXT("MapCheck_CheckForObsoleteEditLayers_Delete", "Delete Obsolete Edit Layer Data"), LOCTEXT("MapCheck_CheckForObsoleteEditLayers_Delete_Desc", "Deletes all of this proxy's obsolete edit layer data for good. Marks proxy dirty"),
+				FOnActionTokenExecuted::CreateLambda([LandscapeProxy]()
+				{
+					if (LandscapeProxy.IsValid())
+					{
+						FScopedTransaction Transaction(LOCTEXT("Landscape_CopyObsoleteDeleteLayers", "Delete Obsolete Layer Data"));
+						LandscapeProxy->RemoveObsoleteEditLayers(/*bShowMapCheckWarning =*/ true);
+					}
+				}),
+				FCanExecuteActionToken::CreateLambda(CanUpdateObsoleteLayersLamda)));
+
+		Message->AddToken(FMapErrorToken::Create(FMapErrors::LandscapeComponentPostLoad_Warning));
+
+		// Show MapCheck window
+		FMessageLog("MapCheck").Open(EMessageSeverity::Warning);
+	}
+}
+
 void ALandscapeProxy::FixupSharedData(ALandscape* Landscape, const bool bMapCheck)
 {
 	if ((Landscape == nullptr) || (Landscape == this))
@@ -5122,10 +5351,6 @@ void ALandscapeProxy::FixupSharedData(ALandscape* Landscape, const bool bMapChec
 		SynchronizedProperties = SynchronizeSharedProperties(Landscape);
 		bUpdated |= !SynchronizedProperties.IsEmpty();
 	}
-
-	TSet<FGuid> LayerGuids;
-	Algo::Transform(Landscape->GetEditLayersConst(), LayerGuids, [](const ULandscapeEditLayerBase* EditLayer) { return EditLayer->GetGuid(); });
-	bUpdated |= RemoveObsoleteLayers(LayerGuids);
 
 	for (const ULandscapeEditLayerBase* EditLayer : Landscape->GetEditLayersConst())
 	{
@@ -5924,10 +6149,35 @@ void ULandscapeInfo::RegisterLandscapeActorWithProxyInternal(ALandscapeProxy* Pr
 			Proxy->FixupWeightmaps();
 		}
 		
-		// All proxy data fixup is complete - CopyOldDataToDefaultLayer will only migrate data once this flag is set
-		Proxy->bIsLandscapeActorRegisteredWithLandscapeInfo = true;
-
+		// Check for legacy non-edit layer landscapes and obsolete edit layer data on first registration only
+		if (Proxy->RegistrationCount == 0)
 		{
+			TSet<FGuid> ParentEditLayerGuids;
+			Algo::Transform(Landscape->GetEditLayersConst(), ParentEditLayerGuids, [](const ULandscapeEditLayerBase* EditLayer) { return EditLayer->GetGuid(); });
+
+			// If there are obsolete layers on initial registration, move them out of the active LayersData and store duplicate of the current final layer data
+			UWorld* World = Landscape->GetWorld();
+			
+			for (ULandscapeComponent* Component : Proxy->LandscapeComponents)
+			{
+				if (Component != nullptr)
+				{
+					if (IsLandscapeEditableWorld())
+					{
+						Component->InitializeObsoleteEditLayerData(ParentEditLayerGuids);
+					}
+				}
+			}
+			
+			if (IsLandscapeEditableWorld())
+			{
+				Proxy->DisplayObsoleteEditLayerMapCheck(Landscape);
+			}
+			
+			// Non-edit layer auto conversion can only happen once on initial load
+			// All proxy data fixup is complete - CopyOldDataToDefaultLayer will only migrate data once this flag is set
+			Proxy->bIsLandscapeActorRegisteredWithLandscapeInfo = true;
+
 			/*
 			Automatically enable edit layers for non-edit layer landscapes here (since FixupSharedData can stomp updates in PostLoad)
 
@@ -5940,28 +6190,13 @@ void ULandscapeInfo::RegisterLandscapeActorWithProxyInternal(ALandscapeProxy* Pr
 				* Conditions - the entire landscape had edit layers disabled, or edit layers were enabled and serialized only on the ALandscape in a WP setup
 			2. Proxy has layers content -> If ALandscape does not support layers content on load, copy data to the default edit layer
 				* Conditions - the entire landscape had edit layers enabled, or edit layers are enabled and serialized on just the ALandscapeProxy in a WP setup
-				* During an auto conversion the proxy edit layer data is flattened and moved to the default edit layer
+				* If the proxy has edit layer content but the ALandscape doesn't, the data exists on an obsolete layer. MapCheck will display allowing user to decide if data is copied
 			*/
 
 			const bool bIsLandscapeActor = Proxy == LandscapeActor;
+			const bool bProxyRequiresNonEditLayerConversion = bIsLandscapeActor ? LandscapeActor->GetEditLayersConst().IsEmpty() : !Proxy->HasEditLayersDataOnLoad();
 
-			// Some ALandscape actors in a WP setup may be serialized with bHasLayersContent == false but have existing edit layer data
-			if (bIsLandscapeActor && !LandscapeActor->GetEditLayersConst().IsEmpty())
-			{
-				Proxy->HadLayersContentAtPostLoadState = ELandscapeEditLayerContentState::AutoConvertedToEditLayers;
-			}
-
-			const bool bProxyHasNoLayersContentPostLoad = Proxy->HadLayersContentAtPostLoadState == ELandscapeEditLayerContentState::PostLoad_NoEditLayers;
-			const bool bProxyHasBeenAutoConverted = Proxy->HadLayersContentAtPostLoadState == ELandscapeEditLayerContentState::AutoConvertedToEditLayers;
-			
-			// If the LandscapeActor did not support edit layers we need to run a full auto conversion
-			if (bIsLandscapeActor)
-			{
-				LandscapeActor->SetIsPendingEditLayerConversion(bProxyHasNoLayersContentPostLoad && !bProxyHasBeenAutoConverted);
-			}
-
-			// Proxies are registered many times (on Undo), but conversion can only happen once on initial load
-			if (!LandscapeActor->IsTemplate() && !bProxyHasBeenAutoConverted && (LandscapeActor->GetIsPendingEditLayerConversion() || bProxyHasNoLayersContentPostLoad))
+			if (!LandscapeActor->IsTemplate() && bProxyRequiresNonEditLayerConversion)
 			{
 				if (bIsLandscapeActor)
 				{
@@ -5979,6 +6214,9 @@ void ULandscapeInfo::RegisterLandscapeActorWithProxyInternal(ALandscapeProxy* Pr
 					// As proxies are registered, copy the data to edit layer based landscape. Proxies with edit layer data will be flattened to the default layer
 					// Proxy data should not be copied before this point in registration to ensure data is fixed up
 					LandscapeActor->CopyOldDataToDefaultLayer(Proxy);
+
+					// After copying, ensure the InProxy's components are valid and have an edit layer in their LayersData map (Default edit layer)
+					check(!Proxy->LandscapeComponents.IsEmpty() && (Proxy->LandscapeComponents[0] != nullptr) && Proxy->LandscapeComponents[0]->HasLayersData());
 				}
 
 				Proxy->RemoveXYOffsets();
@@ -5986,12 +6224,12 @@ void ULandscapeInfo::RegisterLandscapeActorWithProxyInternal(ALandscapeProxy* Pr
 
 				// Mark the proxy dirty to display the 'Requires Save' warning to the user
 				MarkObjectDirty(/*InObject = */ Proxy, /*bInForceResave =*/ true, /*InLandscapeOverride =*/ Landscape);
-				Proxy->HadLayersContentAtPostLoadState = ELandscapeEditLayerContentState::AutoConvertedToEditLayers;
 			}
 		}
 	}
 
 	Proxy->bIsLandscapeActorRegisteredWithLandscapeInfo = true;
+	Proxy->RegistrationCount++;
 #endif // WITH_EDITOR
 }
 
