@@ -95,6 +95,8 @@ namespace UE::Editor::DataStorage
 		TYPEDELEMENTFRAMEWORK_API FColumnMetaData(const UScriptStruct* InColumnType, EFlags InFlags);
 
 		TYPEDELEMENTFRAMEWORK_API FMetaDataEntryView Find(FName Name) const override;
+
+		TYPEDELEMENTFRAMEWORK_API const UScriptStruct* GetColumnType() const;
 		
 		TYPEDELEMENTFRAMEWORK_API bool IsEmpty() const override;
 
@@ -147,11 +149,13 @@ namespace UE::Editor::DataStorage
 		~FColumnsMetaDataView() override = default;
 
 		TYPEDELEMENTFRAMEWORK_API explicit FColumnsMetaDataView(TConstArrayView<TWeakObjectPtr<const UScriptStruct>> InColumns);
+		TYPEDELEMENTFRAMEWORK_API explicit FColumnsMetaDataView(TConstArrayView<TSharedPtr<FColumnMetaData>> InColumnsMetaData);
 		TYPEDELEMENTFRAMEWORK_API FMetaDataEntryView FindForColumn(
 			TWeakObjectPtr<const UScriptStruct> Column, FName AttributeName) const override;
 
 	private:
 		TConstArrayView<TWeakObjectPtr<const UScriptStruct>> Columns;
+		TConstArrayView<TSharedPtr<FColumnMetaData>> ColumnsMetaData;
 	};
 
 	/**

@@ -41,6 +41,7 @@ namespace UE::Editor::DataStorage
 		TEDSTABLEVIEWER_API FTedsTableViewerModel(
 			const TSharedPtr<QueryStack::IRowNode>& RowQueryStack,
 			const TArray<TWeakObjectPtr<const UScriptStruct>>& RequestedColumns,
+			const TArray<TSharedPtr<FColumnMetaData>>& ColumnMetaData,
 			const IUiProvider::FPurposeID& CellWidgetPurpose, 
 			const IUiProvider::FPurposeID& HeaderWidgetPurpose, 
 			const FIsItemVisible& InIsItemVisibleDelegate);
@@ -137,6 +138,9 @@ namespace UE::Editor::DataStorage
 
 		// The initial TEDS columns the widget was requested to display
 		TArray<TWeakObjectPtr<const UScriptStruct>> RequestedTedsColumns;
+
+		// Metadata for RequestedTedsColumns
+		TArray<TSharedPtr<FColumnMetaData>> ColumnMetaData;
 
 		// The widget purposes used to create widgets in this table viewer
 		IUiProvider::FPurposeID CellWidgetPurpose;

@@ -34,7 +34,8 @@ namespace UE::Editor::DataStorage
 			const TSharedPtr<FTypedElementWidgetConstructor>& InCellWidgetConstructor, // The widget constructor to use for this column
 			const TArray<TWeakObjectPtr<const UScriptStruct>>& InMatchedColumns = {}, // An optional list of matched Teds columns 
 			const TSharedPtr<FTypedElementWidgetConstructor>& InHeaderWidgetConstructor = nullptr, // Optional constructor to use for the header widget
-			const FMetaData& MetaData = FMetaData()); // Optional metadata to use when constructing widgets
+			const FMetaData& MetaData = FMetaData(), // Optional generic metadata to use when constructing widgets
+			const TArray<TSharedPtr<FColumnMetaData>>& ColumnMetaData = {});  // Optional metadata specific to the matched columns
 
 		TEDSTABLEVIEWER_API ~FTedsTableViewerColumn();
 		
@@ -77,6 +78,7 @@ namespace UE::Editor::DataStorage
 		void UnRegisterQueries();
 		bool IsRowVisible(const RowHandle InRowHandle) const;
 		void UpdateWidgets();
+		FComboMetaDataView<FGenericMetaDataView, FColumnsMetaDataView> GetMetaData() const;
 		
 	private:
 
@@ -101,6 +103,7 @@ namespace UE::Editor::DataStorage
 		
 		// The Metadata used to create widgets
 		const FMetaData WidgetMetaData;
+		const TArray<TSharedPtr<FColumnMetaData>> ColumnMetaData;
 
 		// TEDS Constructs
 		ICoreProvider* Storage;

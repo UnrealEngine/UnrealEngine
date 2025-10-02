@@ -3,6 +3,7 @@
 #include "Widgets/STedsTableViewer.h"
 
 #include "TedsTableViewerColumn.h"
+#include "TedsTableViewerWidgetColumns.h"
 #include "Columns/SlateDelegateColumns.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
@@ -23,12 +24,12 @@ namespace UE::Editor::DataStorage
 		ItemHeight = InArgs._ItemHeight;
 		ItemPadding = InArgs._ItemPadding;
 
-		IUiProvider::FPurposeID CellWigetPurpose = InArgs._CellWidgetPurpose;
+		IUiProvider::FPurposeID CellWidgetPurpose = InArgs._CellWidgetPurpose;
 
-		if (!CellWigetPurpose.IsSet())
+		if (!CellWidgetPurpose.IsSet())
 		{
 			IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
-			CellWigetPurpose = StorageUi->GetGeneralWidgetPurposeID();
+			CellWidgetPurpose = StorageUi->GetGeneralWidgetPurposeID();
 		}
 
 		IUiProvider::FPurposeID HeaderWidgetPurpose = InArgs._HeaderWidgetPurpose;
@@ -38,8 +39,8 @@ namespace UE::Editor::DataStorage
 			HeaderWidgetPurpose = IUiProvider::FPurposeInfo("General", "Header", NAME_None).GeneratePurposeID();
 		}
 		
-		Model = MakeShared<FTedsTableViewerModel>(InArgs._QueryStack, InArgs._Columns, CellWigetPurpose, HeaderWidgetPurpose,
-			FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &STedsTableViewer::IsItemVisible));
+		Model = MakeShared<FTedsTableViewerModel>(InArgs._QueryStack, InArgs._Columns, InArgs._ColumnMetaData,
+			CellWidgetPurpose, HeaderWidgetPurpose, FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &STedsTableViewer::IsItemVisible));
 		
 		HeaderRowWidget = SNew( SHeaderRow )
 							.CanSelectGeneratedColumn(InArgs._CanSelectGeneratedColumn);
@@ -99,9 +100,9 @@ namespace UE::Editor::DataStorage
 				DataStorage->AddColumn(WidgetRowHandle, FHideRowFromUITag::StaticStruct());
 
 				// Columns we are going to bind to attributes on SListView
-				DataStorage->AddColumn(WidgetRowHandle, FWidgetContextMenuColumn::StaticStruct());
-				DataStorage->AddColumn(WidgetRowHandle, FWidgetRowScrolledIntoView::StaticStruct());
-				DataStorage->AddColumn(WidgetRowHandle, FWidgetDoubleClickedColumn::StaticStruct());
+				DataStorage->AddColumns<FWidgetContextMenuColumn, FWidgetRowScrolledIntoView,
+					FWidgetDoubleClickedColumn, FTableViewerSelectionChangedColumn, FTableViewerRenameSelectionColumn>(WidgetRowHandle);
+				DataStorage->AddColumn(WidgetRowHandle, FTableViewerReferenceColumn{.TableViewerWeak = SharedThis(this)});
 			}
 		}
 	}
@@ -151,12 +152,20 @@ namespace UE::Editor::DataStorage
 
 		CreateInternalWidget();
 	}
-
 	void STedsTableViewer::OnListSelectionChanged(TableViewerItemPtr Item, ESelectInfo::Type SelectInfo)
 	{
 		if(OnSelectionChanged.IsBound())
 		{
 			OnSelectionChanged.Execute(Item);
+		}
+
+		// Some systems can only access the table viewer by the row handle so also fire the selection changed event on the column
+		if (ICoreProvider* Storage = Model->GetDataStorageInterface())
+		{
+			if (FTableViewerSelectionChangedColumn* Column = Storage->GetColumn<FTableViewerSelectionChangedColumn>(GetWidgetRowHandle()))
+			{
+				Column->OnSelectionChanged.Broadcast();
+			}
 		}
 	}
 

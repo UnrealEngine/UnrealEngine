@@ -16,9 +16,11 @@ DEFINE_LOG_CATEGORY_STATIC(LogTableViewer, Log, All)
 namespace UE::Editor::DataStorage
 {
 	FTedsTableViewerModel::FTedsTableViewerModel(const TSharedPtr<QueryStack::IRowNode>& InRowQueryStack,
-		const TArray<TWeakObjectPtr<const UScriptStruct>>& InRequestedColumns, const IUiProvider::FPurposeID& InCellWidgetPurpose,
-		const IUiProvider::FPurposeID& InHeaderWidgetPurpose, const FIsItemVisible& InIsItemVisibleDelegate)
+		const TArray<TWeakObjectPtr<const UScriptStruct>>& InRequestedColumns, const TArray<TSharedPtr<FColumnMetaData>>& InColumnMetaData,
+		const IUiProvider::FPurposeID& InCellWidgetPurpose, const IUiProvider::FPurposeID& InHeaderWidgetPurpose,
+		const FIsItemVisible& InIsItemVisibleDelegate)
 		: RequestedTedsColumns(InRequestedColumns)
+		, ColumnMetaData(InColumnMetaData)
 		, CellWidgetPurpose(InCellWidgetPurpose)
 		, HeaderWidgetPurpose(InHeaderWidgetPurpose)
 		, IsItemVisible(InIsItemVisibleDelegate)
@@ -224,12 +226,16 @@ namespace UE::Editor::DataStorage
 				TSharedPtr<FTypedElementWidgetConstructor> CellConstructor(Constructor.Release());
 
 				TSharedPtr<FTypedElementWidgetConstructor> HeaderConstructor =
-					TableViewerUtils::CreateHeaderWidgetConstructor(*StorageUi, FMetaDataView(), MatchedColumns, HeaderWidgetPurposeRow);
+					TableViewerUtils::CreateHeaderWidgetConstructor(*StorageUi, FColumnsMetaDataView(ColumnMetaData), MatchedColumns, HeaderWidgetPurposeRow);
 			
 				FName NameId = TableViewerUtils::FindLongestMatchingName(MatchedColumns, IndexOffset);
 
 				TArray<TWeakObjectPtr<const UScriptStruct>> MatchedColumnsCopy(MatchedColumns);
-				TSharedRef<FTedsTableViewerColumn> Column = MakeShared<FTedsTableViewerColumn>(NameId, CellConstructor, MoveTemp(MatchedColumnsCopy), HeaderConstructor);
+
+				// Currently we are passing in metadata for all columns to individual columns, we might want to only pass in the metadata for the matched columns
+				// for each one
+				TSharedRef<FTedsTableViewerColumn> Column = MakeShared<FTedsTableViewerColumn>(NameId, CellConstructor, MoveTemp(MatchedColumnsCopy), HeaderConstructor,
+					FMetaData(), ColumnMetaData);
 			
 				Column->SetIsRowVisibleDelegate(FTedsTableViewerColumn::FIsRowVisible::CreateRaw(this, &FTedsTableViewerModel::IsRowVisible));
 				Column->SetSortDelegates(FTedsTableViewerColumn::FSortHandler
@@ -249,7 +255,7 @@ namespace UE::Editor::DataStorage
 
 		// Create the widget constructors for the columns
 		StorageUi->CreateWidgetConstructors(CellWidgetPurposeRow, MatchApproach::LongestMatch, ColumnsCopy, 
-			FMetaDataView(), ColumnConstructor);
+			FColumnsMetaDataView(ColumnMetaData), ColumnConstructor);
 		
 		// Add the actual UI columns in the order the Teds Columns were specified
 		for (const TWeakObjectPtr<const UScriptStruct>& ColumnType : RequestedTedsColumns)

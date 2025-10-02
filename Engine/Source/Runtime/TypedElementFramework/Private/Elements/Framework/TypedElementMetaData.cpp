@@ -83,6 +83,11 @@ namespace UE::Editor::DataStorage
 		return Result;
 	}
 
+	const UScriptStruct* FColumnMetaData::GetColumnType() const
+	{
+		return ColumnType;
+	}
+
 	bool FColumnMetaData::IsEmpty() const
 	{
 		return FMetaDataBase::IsEmpty() && ColumnType == nullptr;
@@ -181,6 +186,11 @@ namespace UE::Editor::DataStorage
 	{
 	}
 
+	FColumnsMetaDataView::FColumnsMetaDataView(TConstArrayView<TSharedPtr<FColumnMetaData>> InColumnsMetaData)
+		: ColumnsMetaData(InColumnsMetaData)
+	{
+	}
+
 	FMetaDataEntryView FColumnsMetaDataView::FindForColumn(
 		TWeakObjectPtr<const UScriptStruct> Column, FName AttributeName) const
 	{
@@ -196,6 +206,17 @@ namespace UE::Editor::DataStorage
 			}
 		}
 #endif
+
+		const TSharedPtr<FColumnMetaData>* MetaData = ColumnsMetaData.FindByPredicate([Column](const TSharedPtr<FColumnMetaData>& MetaData)
+			{
+				return MetaData && MetaData->GetColumnType() == Column;
+			});
+		
+		if (MetaData && *MetaData)
+		{
+			return (*MetaData)->Find(AttributeName);
+		}
+		
 		return FMetaDataEntryView();
 	}
 

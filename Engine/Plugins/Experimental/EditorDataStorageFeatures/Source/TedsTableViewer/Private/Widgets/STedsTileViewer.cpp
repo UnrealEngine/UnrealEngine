@@ -37,8 +37,9 @@ namespace UE::Editor::DataStorage
 		// so we give FTedsTableViewerModel empty dummy columns and purposes
 		IUiProvider::FPurposeID DummyPurpose;
 		TArray<TWeakObjectPtr<const UScriptStruct>> DummyColumns;
+		TArray<TSharedPtr<FColumnMetaData>> DummyColumnMetaData;
 		
-		Model = MakeShared<FTedsTableViewerModel>(InArgs._QueryStack, DummyColumns, DummyPurpose, DummyPurpose,
+		Model = MakeShared<FTedsTableViewerModel>(InArgs._QueryStack, DummyColumns, DummyColumnMetaData, DummyPurpose, DummyPurpose,
 			FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &STedsTileViewer::IsItemVisible));
 
 		IUiProvider* StorageUi = Model->GetDataStorageUiProvider();
@@ -217,6 +218,15 @@ namespace UE::Editor::DataStorage
 		{
 			OnSelectionChanged.Execute(Item);
 		}
+
+		// Some systems can only access the table viewer by the row handle so also fire the selection changed event on the column
+		if (ICoreProvider* Storage = Model->GetDataStorageInterface())
+		{
+			if (FTableViewerSelectionChangedColumn* Column = Storage->GetColumn<FTableViewerSelectionChangedColumn>(GetWidgetRowHandle()))
+			{
+				Column->OnSelectionChanged.Broadcast();
+			}
+		}
 	}
 
 	void STedsTileViewer::AddWidgetColumns()
@@ -231,9 +241,10 @@ namespace UE::Editor::DataStorage
 				DataStorage->AddColumn(WidgetRowHandle, FHideRowFromUITag::StaticStruct());
 
 				// Columns we are going to bind to attributes on SListView
-				DataStorage->AddColumn(WidgetRowHandle, FWidgetContextMenuColumn::StaticStruct());
-				DataStorage->AddColumn(WidgetRowHandle, FWidgetRowScrolledIntoView::StaticStruct());
-				DataStorage->AddColumn(WidgetRowHandle, FWidgetDoubleClickedColumn::StaticStruct());
+				DataStorage->AddColumns<FWidgetContextMenuColumn, FWidgetRowScrolledIntoView,
+					FWidgetDoubleClickedColumn, FTableViewerSelectionChangedColumn, FTableViewerRenameSelectionColumn>(WidgetRowHandle);
+				DataStorage->AddColumn(WidgetRowHandle, FTableViewerReferenceColumn{.TableViewerWeak = SharedThis(this)});
+
 			}
 		}
 	}

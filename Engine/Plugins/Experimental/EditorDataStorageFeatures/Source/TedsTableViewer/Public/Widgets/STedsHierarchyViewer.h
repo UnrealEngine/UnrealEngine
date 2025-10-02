@@ -61,8 +61,10 @@ namespace UE::Editor::DataStorage
 		SLATE_ARGUMENT(TSharedPtr<QueryStack::IRowNode>, AllNodeProvider)
 
 		// The Columns that this table viewer will display
-		// Table Viewer TODO: How do we specify column metadata (ReadOnly or ReadWrite)?
 		SLATE_ARGUMENT(TArray<TWeakObjectPtr<const UScriptStruct>>, Columns)
+
+		// Metadata about the columns the table viewer is displaying
+		SLATE_ARGUMENT(TArray<TSharedPtr<FColumnMetaData>>, ColumnMetaData)
 
 		// The widget purpose to use to create the cell widgets
 		SLATE_ARGUMENT(IUiProvider::FPurposeID, CellWidgetPurpose)
@@ -82,7 +84,7 @@ namespace UE::Editor::DataStorage
 
 		// Whether all rows start as collapsed or expanded by default
 		SLATE_ARGUMENT(EExpansionState, DefaultExpansionState)
-
+		
 		SLATE_END_ARGS()
 
 	public:

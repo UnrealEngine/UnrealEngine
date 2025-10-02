@@ -4,6 +4,7 @@
 
 #include "DataStorage/CommonTypes.h"
 #include "Framework/SlateDelegates.h"
+#include "ITedsTableViewer.h"
 
 #include "TedsTableViewerWidgetColumns.generated.h"
 
@@ -24,3 +25,44 @@ struct FExternalWidgetExclusiveSelectionColumn : public FEditorDataStorageColumn
 	 */
 	FIsSelected IsSelectedExclusively;
 };
+
+/**
+ * Column on table viewer row that contains a reference to the ITableViewer
+ */
+USTRUCT(meta = (DisplayName = "Table Viewer reference"))
+struct FTedsTableViewerReferenceColumn : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+	
+	TWeakPtr<UE::Editor::DataStorage::ITableViewer> TableViewerWeak;
+};
+
+/**
+ * Column on the table viewer row with the delegate that executes when selection is changed
+ */
+USTRUCT(meta = (DisplayName = "On Table Viewer selection changed"))
+struct FTedsTableViewerSelectionChangedColumn : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+	
+	FSimpleMulticastDelegate OnSelectionChanged;
+};
+
+/**
+ * Column on the table viewer row with the delegate that executes to rename the selected rows
+ * TEDS UI TODO: Can we use a generic column for actions/events instead of one hardcoded for rename?
+ */
+USTRUCT(meta = (DisplayName = "On Table Viewer selection changed"))
+struct FTedsTableViewerRenameSelectionColumn : public FEditorDataStorageColumn
+{
+	GENERATED_BODY()
+	
+	FSimpleMulticastDelegate OnRenameSelection;
+};
+
+namespace UE::Editor::DataStorage
+{
+	using FTableViewerReferenceColumn = FTedsTableViewerReferenceColumn;
+	using FTableViewerSelectionChangedColumn = FTedsTableViewerSelectionChangedColumn;
+	using FTableViewerRenameSelectionColumn = FTedsTableViewerRenameSelectionColumn;
+}

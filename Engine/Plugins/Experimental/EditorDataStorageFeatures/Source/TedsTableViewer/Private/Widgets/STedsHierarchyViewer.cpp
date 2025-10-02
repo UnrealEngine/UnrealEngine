@@ -3,6 +3,7 @@
 #include "Widgets/STedsHierarchyViewer.h"
 
 #include "TedsTableViewerColumn.h"
+#include "TedsTableViewerWidgetColumns.h"
 #include "Columns/SlateDelegateColumns.h"
 #include "DataStorage/Features.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
@@ -32,7 +33,7 @@ namespace UE::Editor::DataStorage
 
 		IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
 
-		if (!ensureMsgf(StorageUi, TEXT("Cannot use SHierarchyVIewer without TEDS UI being initialized")))
+		if (!ensureMsgf(StorageUi, TEXT("Cannot use SHierarchyViewer without TEDS UI being initialized")))
 		{
 			return;
 		}
@@ -49,7 +50,7 @@ namespace UE::Editor::DataStorage
 			HeaderWidgetPurpose = IUiProvider::FPurposeInfo("General", "Header", NAME_None).GeneratePurposeID();
 		}
 
-		Model = MakeShared<FTedsTableViewerModel>(InArgs._AllNodeProvider, InArgs._Columns, CellWidgetPurpose, HeaderWidgetPurpose,
+		Model = MakeShared<FTedsTableViewerModel>(InArgs._AllNodeProvider, InArgs._Columns, InArgs._ColumnMetaData, CellWidgetPurpose, HeaderWidgetPurpose,
 			FTedsTableViewerModel::FIsItemVisible::CreateSP(this, &SHierarchyViewer::IsItemVisible));
 		
 		TopLevelRowsNode = MakeShared<QueryStack::FTopLevelRowsNode>(Model->GetDataStorageInterface(), HierarchyInterface, Model->GetRowNode());
@@ -127,7 +128,9 @@ namespace UE::Editor::DataStorage
 			{
 				// FHideRowFromUITag - The table viewer should not show up as a row in a table viewer because that will cause all sorts of recursion issues
 				// The others are Columns we are going to bind to attributes on STreeView
-				DataStorage->AddColumns<FHideRowFromUITag, FWidgetContextMenuColumn, FWidgetRowScrolledIntoView, FWidgetDoubleClickedColumn>(WidgetRowHandle);
+				DataStorage->AddColumns<FHideRowFromUITag, FWidgetContextMenuColumn, FWidgetRowScrolledIntoView,
+					FWidgetDoubleClickedColumn, FTableViewerSelectionChangedColumn, FTableViewerRenameSelectionColumn>(WidgetRowHandle);
+				DataStorage->AddColumn(WidgetRowHandle, FTableViewerReferenceColumn{.TableViewerWeak = SharedThis(this)});
 			}
 		}
 	}
@@ -195,6 +198,15 @@ namespace UE::Editor::DataStorage
 		if(OnSelectionChanged.IsBound())
 		{
 			OnSelectionChanged.Execute(Item);
+		}
+
+		// Some systems can only access the table viewer by the row handle so also fire the selection changed event on the column
+		if (ICoreProvider* Storage = Model->GetDataStorageInterface())
+		{
+			if (FTableViewerSelectionChangedColumn* Column = Storage->GetColumn<FTableViewerSelectionChangedColumn>(GetWidgetRowHandle()))
+			{
+				Column->OnSelectionChanged.Broadcast();
+			}
 		}
 	}
 
@@ -270,6 +282,7 @@ namespace UE::Editor::DataStorage
 
 		return SNew(SHierarchyViewerRow, OwnerTable, Model.ToSharedRef(), SharedThis(this))
 				.Padding(FMargin(0))
+				.ParentWidgetRowHandle(GetWidgetRowHandle())
 				.Item(InItem);
 	}
 } // namespace UE::Editor::DataStorage

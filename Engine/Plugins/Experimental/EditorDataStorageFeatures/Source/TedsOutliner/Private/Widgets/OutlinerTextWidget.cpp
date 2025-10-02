@@ -3,7 +3,11 @@
 #include "Widgets/OutlinerTextWidget.h"
 
 #include "ActorEditorUtils.h"
+#include "ITedsTableViewer.h"
+#include "TedsTableViewerWidgetColumns.h"
+#include "TedsTableViewerWidgetColumns.h"
 #include "Columns/SlateDelegateColumns.h"
+#include "Elements/Columns/TypedElementHiearchyColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
@@ -15,6 +19,114 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(OutlinerTextWidget)
 
 #define LOCTEXT_NAMESPACE "OutlinerTextWidget"
+
+namespace UE::Editor::Outliner::TextWidget::Private
+{
+	// We are using an inheritance based model with a custom SWidget class just so we can manage lifetimes of delegates easier using BindSP
+	class SOutlinerEditableTextWidget : public SInlineEditableTextBlock
+	{
+	public:
+		SLATE_BEGIN_ARGS(SOutlinerEditableTextWidget)
+			: _DataStorage(nullptr)
+			, _DataRow(DataStorage::InvalidRowHandle)
+			, _WidgetRow(DataStorage::InvalidRowHandle)
+		{}
+
+		SLATE_ARGUMENT(DataStorage::ICoreProvider*, DataStorage)
+		SLATE_ARGUMENT(DataStorage::RowHandle, DataRow)
+		SLATE_ARGUMENT(DataStorage::RowHandle, WidgetRow)
+	SLATE_END_ARGS()
+		
+		void Construct(const FArguments& InArgs)
+		{
+			DataStorage = InArgs._DataStorage;
+			DataRow = InArgs._DataRow;
+			WidgetRow = InArgs._WidgetRow;
+			
+			using namespace UE::Editor::DataStorage;
+			FAttributeBinder DataRowBinder(DataRow, DataStorage);
+			FAttributeBinder WidgetRowBinder(WidgetRow, DataStorage);
+
+			const bool bShouldUseMiddleEllipsis = GetDefault<UEditorStyleSettings>()->bEnableMiddleEllipsis;
+
+			SInlineEditableTextBlock::Construct(
+				SInlineEditableTextBlock::FArguments()
+				.OnTextCommitted_Static(&FOutlinerTextWidgetConstructor::OnCommitText, DataStorage, DataRow)
+				.OnVerifyTextChanged_Static(&FOutlinerTextWidgetConstructor::OnVerifyText)
+				.Text(DataRowBinder.BindText(&FTypedElementLabelColumn::Label))
+				.ToolTipText(DataRowBinder.BindText(&FTypedElementLabelColumn::Label))
+				.OverflowPolicy(bShouldUseMiddleEllipsis ? ETextOverflowPolicy::MiddleEllipsis : TOptional<ETextOverflowPolicy>())
+				.IsSelected(WidgetRowBinder.BindEvent(&FExternalWidgetSelectionColumn::IsSelected)));
+
+			BindTableViewerRenameDelegate();
+
+			AddMetadata(MakeShared<TTypedElementUiStyleOverrideCapability<SInlineEditableTextBlock>>(*this));
+		}
+		
+		virtual ~SOutlinerEditableTextWidget() override = default;
+
+	protected:
+
+		void BindTableViewerRenameDelegate()
+		{
+			// The Teds Outliner directly uses this column to enter edit mode
+			DataStorage->AddColumn<FWidgetEnterEditModeColumn>(WidgetRow, FWidgetEnterEditModeColumn{
+				.OnEnterEditMode = FSimpleDelegate::CreateLambda([this]()
+				{
+					EnterEditingMode();
+				})
+			});
+
+			// The table viewer, if present, is the parent widget of our widget row
+			if (FTableRowParentColumn* ParentColumn = DataStorage->GetColumn<FTableRowParentColumn>(WidgetRow))
+			{
+				if (DataStorage->IsRowAvailable(ParentColumn->Parent))
+				{
+					// Bind to selection change on the table viewer
+					if (DataStorage::FTableViewerSelectionChangedColumn* SelectionChangedColumn =
+						DataStorage->GetColumn<DataStorage::FTableViewerSelectionChangedColumn>(ParentColumn->Parent))
+					{
+						SelectionChangedColumn->OnSelectionChanged.AddSP(this, &SOutlinerEditableTextWidget::OnTableViewerSelectionChanged, ParentColumn->Parent);
+					}
+				}
+				
+			}
+		}
+
+		void OnTableViewerSelectionChanged(DataStorage::RowHandle TableViewerRow)
+		{
+			DataStorage::FTableViewerRenameSelectionColumn* RenameColumn = DataStorage->GetColumn<DataStorage::FTableViewerRenameSelectionColumn>(TableViewerRow);
+			DataStorage::FTableViewerReferenceColumn* ReferenceColumn = DataStorage->GetColumn<FTedsTableViewerReferenceColumn>(TableViewerRow);
+
+			// On selection change, if the data row for this widget is selected add it as 'active' for the rename. So when FTableViewerRenameSelectionColumn
+			// is called on the table viewer the event is propagated to this widget
+			if (RenameColumn && ReferenceColumn)
+			{
+				RenameColumn->OnRenameSelection.RemoveAll(this);
+				
+				if (TSharedPtr<DataStorage::ITableViewer> TableViewer = ReferenceColumn->TableViewerWeak.Pin())
+				{
+					TableViewer->ForEachSelectedRow([this, RenameColumn](DataStorage::RowHandle SelectedRow)
+					{
+						if (SelectedRow == DataRow)
+						{
+							RenameColumn->OnRenameSelection.AddSPLambda(this, [this]()
+								{
+									EnterEditingMode();
+								});
+						}
+					});
+				}
+			}
+		}
+
+	protected:
+
+		DataStorage::ICoreProvider* DataStorage;
+		DataStorage::RowHandle WidgetRow;
+		DataStorage::RowHandle DataRow;
+	};
+}
 
 void UOutlinerTextWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
@@ -115,29 +227,11 @@ TSharedPtr<SInlineEditableTextBlock> FOutlinerTextWidgetConstructor::CreateEdita
 	UE::Editor::DataStorage::RowHandle TargetRow,
 	UE::Editor::DataStorage::RowHandle WidgetRow) const
 {
-	using namespace UE::Editor::DataStorage;
-	FAttributeBinder TargetRowBinder(TargetRow, DataStorage);
-	FAttributeBinder WidgetRowBinder(WidgetRow, DataStorage);
-
-	const bool bShouldUseMiddleEllipsis = GetDefault<UEditorStyleSettings>()->bEnableMiddleEllipsis;
-
-	TSharedPtr<SInlineEditableTextBlock> TextBlock = SNew(SInlineEditableTextBlock)
-		.OnTextCommitted_Static(&FOutlinerTextWidgetConstructor::OnCommitText, DataStorage, TargetRow)
-		.OnVerifyTextChanged_Static(&FOutlinerTextWidgetConstructor::OnVerifyText)
-		.Text(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
-		.ToolTipText(TargetRowBinder.BindText(&FTypedElementLabelColumn::Label))
-		.OverflowPolicy(bShouldUseMiddleEllipsis ? ETextOverflowPolicy::MiddleEllipsis : TOptional<ETextOverflowPolicy>())
-		.IsSelected(WidgetRowBinder.BindEvent(&FExternalWidgetSelectionColumn::IsSelected));
-
-	DataStorage->AddColumn<FWidgetEnterEditModeColumn>(WidgetRow, FWidgetEnterEditModeColumn{
-		.OnEnterEditMode = FSimpleDelegate::CreateLambda([TextBlock]()
-		{
-			TextBlock->EnterEditingMode();
-		})
-	});
-
-	TextBlock->AddMetadata(MakeShared<TTypedElementUiStyleOverrideCapability<SInlineEditableTextBlock>>(*TextBlock));
-	return TextBlock;
+	
+	return SNew(UE::Editor::Outliner::TextWidget::Private::SOutlinerEditableTextWidget)
+			.DataStorage(DataStorage)
+			.DataRow(TargetRow)
+			.WidgetRow(WidgetRow);
 }
 
 TSharedPtr<STextBlock> FOutlinerTextWidgetConstructor::CreateNonEditableTextBlock(

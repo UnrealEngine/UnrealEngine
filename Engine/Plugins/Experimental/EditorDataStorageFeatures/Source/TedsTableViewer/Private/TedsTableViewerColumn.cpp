@@ -22,12 +22,13 @@ namespace UE::Editor::DataStorage
 {
 	FTedsTableViewerColumn::FTedsTableViewerColumn(const FName& InColumnName, const TSharedPtr<FTypedElementWidgetConstructor>& InCellWidgetConstructor,
 		const TArray<TWeakObjectPtr<const UScriptStruct>>& InMatchedColumns, const TSharedPtr<FTypedElementWidgetConstructor>& InHeaderWidgetConstructor,
-		const FMetaData& InWidgetMetaData)
+		const FMetaData& InWidgetMetaData, const TArray<TSharedPtr<FColumnMetaData>>& InColumnMetaData)
 		: ColumnName(InColumnName)
 		, CellWidgetConstructor(InCellWidgetConstructor)
 		, HeaderWidgetConstructor(InHeaderWidgetConstructor)
 		, MatchedColumns(InMatchedColumns)
 		, WidgetMetaData(InWidgetMetaData)
+		, ColumnMetaData(InColumnMetaData)
 	{
 		Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
 		StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
@@ -43,12 +44,12 @@ namespace UE::Editor::DataStorage
 		// Retrieve sort functors to allow the content of the column to be used for sorting
 		if (HeaderWidgetConstructor)
 		{
-			ColumnSorters = HeaderWidgetConstructor->ConstructColumnSorters(Storage, StorageUi, FGenericMetaDataView(WidgetMetaData));
+			ColumnSorters = HeaderWidgetConstructor->ConstructColumnSorters(Storage, StorageUi, GetMetaData());
 		}
 		// Prefer to use the sort function in the header, but if it doesn't exist, use the one from the cell.
 		if (CellWidgetConstructor && ColumnSorters.IsEmpty())
 		{
-			ColumnSorters = CellWidgetConstructor->ConstructColumnSorters(Storage, StorageUi, FGenericMetaDataView(WidgetMetaData));
+			ColumnSorters = CellWidgetConstructor->ConstructColumnSorters(Storage, StorageUi, GetMetaData());
 		}
 
 		RegisterQueries();
@@ -88,7 +89,7 @@ namespace UE::Editor::DataStorage
 				WidgetRowSetupDelegate(*Storage, UiRowHandle);
 			}
 
-			RowWidget = StorageUi->ConstructWidget(UiRowHandle, *CellWidgetConstructor, FGenericMetaDataView(WidgetMetaData));
+			RowWidget = StorageUi->ConstructWidget(UiRowHandle, *CellWidgetConstructor, GetMetaData());
 		}
 
 		return RowWidget;
@@ -123,7 +124,7 @@ namespace UE::Editor::DataStorage
 			}
 
 			Widget = StorageUi->ConstructWidget(UiRowHandle, *HeaderWidgetConstructor,
-				FGenericMetaDataView(WidgetMetaData));
+				GetMetaData());
 		}
 		if (!Widget.IsValid())
 		{
@@ -142,11 +143,11 @@ namespace UE::Editor::DataStorage
 		const bool* bColumnInitialSortIsAscending;
 
 		{
-			UE::Editor::DataStorage::FMetaDataEntryView MetaDataEntryView = FGenericMetaDataView(WidgetMetaData).FindGeneric("bAllowSorting");
+			UE::Editor::DataStorage::FMetaDataEntryView MetaDataEntryView = GetMetaData().FindGeneric("bAllowSorting");
 		    bAllowSorting = MetaDataEntryView.TryGetExact<bool>();
 		}
 		{
-			UE::Editor::DataStorage::FMetaDataEntryView MetaDataEntryView = FGenericMetaDataView(WidgetMetaData).FindGeneric("bColumnInitialSortIsAscending");
+			UE::Editor::DataStorage::FMetaDataEntryView MetaDataEntryView = GetMetaData().FindGeneric("bColumnInitialSortIsAscending");
 			bColumnInitialSortIsAscending = MetaDataEntryView.TryGetExact<bool>();
 		}
 
@@ -398,7 +399,7 @@ namespace UE::Editor::DataStorage
 			// If a column was added and we are here, we need to re-create the widget
 			if(*bColumnAddedPtr)
 			{
-				if(const TSharedPtr<SWidget> RowWidget = StorageUi->ConstructInternalWidget(Row, *CellWidgetConstructor, FGenericMetaDataView(WidgetMetaData)))
+				if(const TSharedPtr<SWidget> RowWidget = StorageUi->ConstructInternalWidget(Row, *CellWidgetConstructor, GetMetaData()))
 				{
 					TedsWidget->SetContent(RowWidget.ToSharedRef());
 				}
@@ -410,7 +411,12 @@ namespace UE::Editor::DataStorage
 			}
 		}
 	}
-	
+
+	FComboMetaDataView<FGenericMetaDataView, FColumnsMetaDataView> FTedsTableViewerColumn::GetMetaData() const
+	{
+		return FComboMetaDataView(FGenericMetaDataView(WidgetMetaData)).Next(FColumnsMetaDataView(ColumnMetaData));
+	}
+
 	FName FTedsTableViewerColumn::GetColumnName() const
 	{
 		return ColumnName;

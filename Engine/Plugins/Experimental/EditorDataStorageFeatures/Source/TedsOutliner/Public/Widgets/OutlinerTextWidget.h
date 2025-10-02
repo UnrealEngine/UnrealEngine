@@ -43,10 +43,11 @@ public:
 		UE::Editor::DataStorage::RowHandle WidgetRow,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 
-protected:
 	//! Updates the label columns with the given text.
 	static TEDSOUTLINER_API void OnCommitText(const FText& NewText, ETextCommit::Type Type, UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle TargetRow);
 	static TEDSOUTLINER_API bool OnVerifyText(const FText& Label, FText& ErrorMessage);
+
+protected:
 
 	//! Virtual relay function so that deriving Constructors may edit the editable
 	//! widget without having to override the whole CreateWidget procedure.
