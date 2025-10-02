@@ -111,6 +111,9 @@ void FMainFrameCommands::RegisterCommands()
 	UI_COMMAND( ViewSnapshotHistory, "Open Snapshot History", "See all the changes that have been made to this project over time.", EUserInterfaceActionType::Button, FInputChord());
 	ActionList->MapAction( ViewSnapshotHistory, FExecuteAction::CreateStatic( &FMainFrameActionCallbacks::ViewSnapshotHistory ), FCanExecuteAction::CreateStatic( &FMainFrameActionCallbacks::CanViewSnapshotHistory ) );
 
+	UI_COMMAND( ViewBranchExplorer, "Open Branch Explorer", "See all the branches which this project uses.", EUserInterfaceActionType::Button, FInputChord() );
+	ActionList->MapAction( ViewBranchExplorer, FExecuteAction::CreateStatic( &FMainFrameActionCallbacks::ViewBranchExplorer ), FCanExecuteAction::CreateStatic( &FMainFrameActionCallbacks::CanViewBranchExplorer ), FGetActionCheckState(), FIsActionButtonVisible::CreateStatic( &FMainFrameActionCallbacks::IsVisibleBranchExplorer ) );
+
 	UI_COMMAND( SubmitContent, "Submit Content", "Opens a dialog with check in options for content and levels.", EUserInterfaceActionType::Button, FInputChord() );
 	ActionList->MapAction( SubmitContent, FExecuteAction::CreateLambda([]() { FSourceControlWindows::ChoosePackagesToCheckIn(); }), FCanExecuteAction::CreateStatic( &FMainFrameActionCallbacks::CanSubmitContent ) );
 
@@ -324,6 +327,21 @@ void FMainFrameActionCallbacks::ViewSnapshotHistory()
 bool FMainFrameActionCallbacks::CanViewSnapshotHistory()
 {
 	return ISourceControlWindowsModule::Get().CanShowSnapshotHistoryTab();
+}
+
+void FMainFrameActionCallbacks::ViewBranchExplorer()
+{
+	ISourceControlWindowsModule::Get().ShowBranchExplorerTab();
+}
+
+bool FMainFrameActionCallbacks::CanViewBranchExplorer()
+{
+	return ISourceControlWindowsModule::Get().CanShowBranchExplorerTab();
+}
+
+bool FMainFrameActionCallbacks::IsVisibleBranchExplorer()
+{
+	return ISourceControlWindowsModule::Get().IsVisibleBranchExplorerTab();
 }
 
 void FMainFrameActionCallbacks::CheckOutModifiedFiles()

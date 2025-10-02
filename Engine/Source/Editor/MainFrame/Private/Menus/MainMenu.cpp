@@ -705,6 +705,21 @@ void FMainMenu::RegisterToolsMenu()
 		}
 	}));
 
+	SourceControlSection.AddDynamicEntry("BranchExplorerTab", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+	{
+		ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
+
+		if (SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetUrcProviderName())
+		{
+			InSection.AddMenuEntry(
+				FMainFrameCommands::Get().ViewBranchExplorer,
+				TAttribute<FText>(),
+				TAttribute<FText>(),
+				FSlateIcon(FRevisionControlStyleManager::Get().GetStyleSetName(), "RevisionControl.BranchExplorerTab")
+			);
+		}
+	}));
+
 	SourceControlSection.AddDynamicEntry("CheckOutModifiedFilesTab", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
 	{
 		ISourceControlModule& SourceControlModule = ISourceControlModule::Get();

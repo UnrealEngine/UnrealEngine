@@ -54,6 +54,7 @@ void FSourceControlCommands::RegisterCommands()
 	UI_COMMAND(ViewChangelists, "View Changes", "Opens a dialog displaying current changes.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(SubmitContent, "Submit Content", "Opens a dialog with check in options for content and levels.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ViewSnapshotHistory, "Open Snapshot History", "See all the changes that have been made to this project over time.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(ViewBranchExplorer, "Open Branch Explorer", "See all the branches which this project uses.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(CheckOutModifiedFiles, "Check Out Modified Files", "Opens a dialog to check out any assets which have been modified.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(RevertAll, "Revert All Files", "Opens a dialog to revert any assets which have been modified.", EUserInterfaceActionType::Button, FInputChord());
 
@@ -90,6 +91,14 @@ void FSourceControlCommands::RegisterCommands()
 		FCanExecuteAction::CreateStatic(&FSourceControlCommands::ViewSnapshotHistory_CanExecute),
 		FIsActionChecked::CreateLambda([]() { return false; }),
 		FIsActionButtonVisible::CreateStatic(&FSourceControlCommands::ViewSnapshotHistory_IsVisible)
+	);
+
+	ActionList->MapAction(
+		ViewBranchExplorer,
+		FExecuteAction::CreateStatic(&FSourceControlCommands::ViewBranchExplorer_Clicked),
+		FCanExecuteAction::CreateStatic(&FSourceControlCommands::ViewBranchExplorer_CanExecute),
+		FIsActionChecked::CreateLambda([]() { return false; }),
+		FIsActionButtonVisible::CreateStatic(&FSourceControlCommands::ViewBranchExplorer_IsVisible)
 	);
 
 	ActionList->MapAction(
@@ -156,6 +165,21 @@ bool FSourceControlCommands::ViewSnapshotHistory_IsVisible()
 	return ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetUrcProviderName();
 }
 
+bool FSourceControlCommands::ViewBranchExplorer_CanExecute()
+{
+	return ISourceControlWindowsModule::Get().CanShowBranchExplorerTab();
+}
+
+bool FSourceControlCommands::ViewBranchExplorer_IsVisible()
+{
+	if (IConsoleManager::Get().FindConsoleObject(TEXT("UnrealRevisionControl.FocusBranchExplorer")) == nullptr)
+	{
+		return false;
+	}
+
+	return ISourceControlModule::Get().GetProvider().GetName() == SourceControlProviders::GetUrcProviderName();
+}
+
 void FSourceControlCommands::ViewChangelists_Clicked()
 {
 	ISourceControlWindowsModule::Get().ShowChangelistsTab();
@@ -169,6 +193,11 @@ void FSourceControlCommands::SubmitContent_Clicked()
 void FSourceControlCommands::ViewSnapshotHistory_Clicked()
 {
 	ISourceControlWindowsModule::Get().ShowSnapshotHistoryTab();
+}
+
+void FSourceControlCommands::ViewBranchExplorer_Clicked()
+{
+	ISourceControlWindowsModule::Get().ShowBranchExplorerTab();
 }
 
 bool FSourceControlCommands::CheckOutModifiedFiles_CanExecute()
@@ -297,6 +326,13 @@ TSharedRef<SWidget> FSourceControlMenuHelpers::GenerateSourceControlMenuContent(
 		TAttribute<FText>(),
 		TAttribute<FText>(),
 		FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.Actions.Rewind")
+	);
+
+	Section.AddMenuEntry(
+		FSourceControlCommands::Get().ViewBranchExplorer,
+		TAttribute<FText>(),
+		TAttribute<FText>(),
+		FSlateIcon(FRevisionControlStyleManager::GetStyleSetName(), "RevisionControl.Actions.BranchExplorer")
 	);
 
 	Section.AddMenuEntry(

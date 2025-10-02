@@ -33,6 +33,9 @@ private:
 	static bool ViewSnapshotHistory_CanExecute();
 	static bool ViewSnapshotHistory_IsVisible();
 	static void ViewSnapshotHistory_Clicked();
+	static bool ViewBranchExplorer_CanExecute();
+	static bool ViewBranchExplorer_IsVisible();
+	static void ViewBranchExplorer_Clicked();
 	static bool CheckOutModifiedFiles_CanExecute();
 	static bool CheckOutModifiedFiles_IsVisible();
 	static void CheckOutModifiedFiles_Clicked();
@@ -48,6 +51,7 @@ public:
 	TSharedPtr< FUICommandInfo > ViewChangelists;
 	TSharedPtr< FUICommandInfo > SubmitContent;
 	TSharedPtr< FUICommandInfo > ViewSnapshotHistory;
+	TSharedPtr< FUICommandInfo > ViewBranchExplorer;
 	TSharedPtr< FUICommandInfo > CheckOutModifiedFiles;
 	TSharedPtr< FUICommandInfo > RevertAll;
 

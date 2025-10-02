@@ -54,6 +54,10 @@ public:
 	virtual void ShowConflictResolutionTab() = 0;
 	virtual bool CanShowConflictResolutionTab() const = 0;
 
+	virtual void ShowBranchExplorerTab() = 0;
+	virtual bool CanShowBranchExplorerTab() const = 0;
+	virtual bool IsVisibleBranchExplorerTab() const = 0;
+
 	virtual void SelectFiles(const TArray<FString>& Filenames) = 0;
 
 	DECLARE_EVENT_OneParam(ISourceControlWindowsModule, FChangelistFileDoubleClickedEvent, const FString&);

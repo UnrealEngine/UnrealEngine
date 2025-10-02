@@ -45,6 +45,10 @@ public:
 	virtual void ShowConflictResolutionTab() override;
 	virtual bool CanShowConflictResolutionTab() const override;
 
+	virtual void ShowBranchExplorerTab() override;
+	virtual bool CanShowBranchExplorerTab() const override;
+	virtual bool IsVisibleBranchExplorerTab() const override;
+
 	virtual void SelectFiles(const TArray<FString>& Filenames);
 
 	DECLARE_DERIVED_EVENT(FSourceControlWindowsModule, ISourceControlWindowsModule::FChangelistFileDoubleClickedEvent, FChangelistFileDoubleClickedEvent);
@@ -159,6 +163,33 @@ void FSourceControlWindowsModule::ShowConflictResolutionTab()
 
 bool FSourceControlWindowsModule::CanShowConflictResolutionTab() const
 {
+	ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
+
+	return (SourceControlModule.IsEnabled() && SourceControlModule.GetProvider().IsAvailable() && SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetUrcProviderName());
+}
+
+void FSourceControlWindowsModule::ShowBranchExplorerTab()
+{
+	if (IConsoleObject* CObj = IConsoleManager::Get().FindConsoleObject(TEXT("UnrealRevisionControl.FocusBranchExplorer")))
+	{
+		CObj->AsCommand()->Execute(/*Args=*/TArray<FString>(), /*InWorld=*/nullptr, *GLog);
+	}
+}
+
+bool FSourceControlWindowsModule::CanShowBranchExplorerTab() const
+{
+	ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
+
+	return (SourceControlModule.IsEnabled() && SourceControlModule.GetProvider().IsAvailable() && SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetUrcProviderName());
+}
+
+bool FSourceControlWindowsModule::IsVisibleBranchExplorerTab() const
+{
+	if (IConsoleManager::Get().FindConsoleObject(TEXT("UnrealRevisionControl.FocusBranchExplorer")) == nullptr)
+	{
+		return false;
+	}
+	
 	ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 
 	return (SourceControlModule.IsEnabled() && SourceControlModule.GetProvider().IsAvailable() && SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetUrcProviderName());
