@@ -225,6 +225,7 @@ struct FMovieSceneContext : FMovieSceneEvaluationRange
 		, PrePostRollStartEndTime(TNumericLimits<int32>::Lowest())
 		, HierarchicalBias(0)
 		, bHasJumped(false)
+		, bHasLooped(false)
 		, bSilent(false)
 		, bSectionPreRoll(false)
 		, bSectionPostRoll(false)
