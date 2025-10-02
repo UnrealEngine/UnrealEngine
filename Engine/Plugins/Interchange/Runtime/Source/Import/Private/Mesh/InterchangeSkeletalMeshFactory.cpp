@@ -400,6 +400,7 @@ namespace UE
 							for (const FVertexInstanceID VertexInstanceID : VertexInstanceIDs)
 							{
 								FVector3f& Normal = VertexInstanceNormals[VertexInstanceID];
+								FVector3f OriginalNormal = Normal;
 
 								if (Normal.IsZero())
 								{
@@ -422,15 +423,21 @@ namespace UE
 									continue;
 								}
 
-								float& BinormalSign = VertexInstanceBinormalSigns[VertexInstanceID];
-
-								//Calculate original binormal vector to correct handidness after transform applications:
-								FVector3f OriginalBinormal = FVector3f::CrossProduct(Normal, Tangent) * BinormalSign;
-
 								//Calculate transformed Tangent:
+								FVector3f OriginalTangent = Tangent;
 								FVector TangentTransformed = SkinDeformations[VertexIndex].TransformVector(FVector(Tangent));
 								TangentTransformed /= Weight;
 								Tangent = FVector4f(SceneNodeTransform.TransformFVector4(TangentTransformed)).GetSafeNormal();
+
+								if (!VertexInstanceBinormalSigns.IsValid())
+								{
+									continue;
+								}
+
+								float& BinormalSign = VertexInstanceBinormalSigns[VertexInstanceID];
+
+								//Calculate original binormal vector to correct handidness after transform applications:
+								FVector3f OriginalBinormal = FVector3f::CrossProduct(OriginalNormal, OriginalTangent) * BinormalSign;
 
 								//Calclate transformed binormal vector:
 								FVector BinormalTransformed = SkinDeformations[VertexIndex].TransformVector(FVector(OriginalBinormal));
