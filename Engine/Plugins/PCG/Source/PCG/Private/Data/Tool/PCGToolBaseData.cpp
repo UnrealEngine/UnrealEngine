@@ -12,6 +12,20 @@
 #include "InteractiveTool.h"
 #endif
 
+bool FPCGInteractiveToolWorkingData::IsInitialized() const
+{
+	return bInitialized;
+}
+
+bool FPCGInteractiveToolWorkingData::IsValid() const
+{
+	return true;
+}
+
+void FPCGInteractiveToolWorkingData::InitializeRuntimeElementData(FPCGContext* InContext) const
+{
+}
+
 #if WITH_EDITOR
 void FPCGInteractiveToolWorkingData::Initialize(const FPCGInteractiveToolWorkingDataContext& Context)
 {
@@ -40,20 +54,6 @@ void FPCGInteractiveToolWorkingData::OnToolApply(const FPCGInteractiveToolWorkin
 void FPCGInteractiveToolWorkingData::OnToolCancel(const FPCGInteractiveToolWorkingDataContext& Context)
 {
 	GeneratedResources.Cleanup();
-}
-
-bool FPCGInteractiveToolWorkingData::IsInitialized() const
-{
-	return bInitialized;
-}
-
-bool FPCGInteractiveToolWorkingData::IsValid() const
-{
-	return true;
-}
-
-void FPCGInteractiveToolWorkingData::InitializeRuntimeElementData(FPCGContext* InContext) const
-{
 }
 
 void FPCGInteractiveToolWorkingDataGeneratedResources::Finalize()
