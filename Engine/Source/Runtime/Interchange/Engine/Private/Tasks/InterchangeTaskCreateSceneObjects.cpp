@@ -108,20 +108,20 @@ void UE::Interchange::FTaskCreateSceneObjects_GameThread::Execute()
 		}
 		const FString FactoryNodeWorldPath = FactoryImportWorld->GetOutermost()->GetPathName();
 		const FString FactoryNodeWorldName = FactoryImportWorld->GetName();
-		const FString FactoryNodeNodePrefix = FactoryImportLevel->GetName() + TEXT(".");
+		const FString FactoryNodeSceneNodeName = FactoryImportLevel->GetName() + TEXT(".") + SceneNodeName;
 
 		UInterchangeFactoryBase::FImportSceneObjectsParams CreateSceneObjectsParams;
 		CreateSceneObjectsParams.ObjectName = SceneNodeName;
 		CreateSceneObjectsParams.FactoryNode = FactoryNode;
 		CreateSceneObjectsParams.Level = FactoryImportLevel;
 		CreateSceneObjectsParams.ImportAssets = ImportObjects;
-		CreateSceneObjectsParams.ReimportObject = FFactoryCommon::GetObjectToReimport(Factory, ReimportObject, *FactoryNode, FactoryNodeWorldPath, FactoryNodeWorldName, FactoryNodeNodePrefix + SceneNodeName);
-		CreateSceneObjectsParams.ReimportFactoryNode = FFactoryCommon::GetFactoryNode(ReimportObject, FactoryNodeWorldPath, FactoryNodeWorldName, FactoryNodeNodePrefix + SceneNodeName);
+		CreateSceneObjectsParams.ReimportObject = FFactoryCommon::GetObjectToReimport(Factory, ReimportObject, *FactoryNode, FactoryNodeWorldPath, FactoryNodeWorldName, FactoryNodeSceneNodeName);
+		CreateSceneObjectsParams.ReimportFactoryNode = FFactoryCommon::GetFactoryNode(ReimportObject, FactoryNodeWorldPath, FactoryNodeWorldName, FactoryNodeSceneNodeName);
 		CreateSceneObjectsParams.bIsReimport = ReimportObject != nullptr;
 		CreateSceneObjectsParams.AsyncHelperUid = AsyncHelper->UniqueId;
 
-		// Skip factory node if this is a reimport but no object to reimport is found and reimport is not requested
-		if (!CreateSceneObjectsParams.ReimportObject && ReimportObject && !FactoryNode->ShouldForceNodeReimport())
+		// Skip factory node if conditions are not meant
+		if (!FFactoryCommon::CanProceedWithFactoryNode(*FactoryNode, ReimportObject, CreateSceneObjectsParams.ReimportObject, FactoryNodeWorldPath, FactoryNodeWorldName, FactoryNodeSceneNodeName))
 		{
 			FactoryNode->SetSkipNodeImport();
 			continue;

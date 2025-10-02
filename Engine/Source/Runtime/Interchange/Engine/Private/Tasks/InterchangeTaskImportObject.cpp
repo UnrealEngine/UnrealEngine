@@ -301,11 +301,12 @@ void UE::Interchange::FTaskImportObject_GameThread::Execute()
 	UPackage* Pkg = nullptr;
 	FString PackageName;
 	FString AssetName;
+	UObject* ReimportObject = AsyncHelper->TaskData.ReimportObject;
 	Private::InternalGetPackageName(*AsyncHelper, SourceIndex, PackageBasePath, FactoryNode, PackageName, AssetName);
-	UObject* ObjectToReimport = FFactoryCommon::GetObjectToReimport(Factory, AsyncHelper->TaskData.ReimportObject, *FactoryNode, PackageName, AssetName);
+	UObject* ObjectToReimport = FFactoryCommon::GetObjectToReimport(Factory, ReimportObject, *FactoryNode, PackageName, AssetName);
 
-	// Skip factory node if this is a reimport but no object to reimport is found and reimport is not requested
-	if (!ObjectToReimport && AsyncHelper->TaskData.ReimportObject && !FactoryNode->ShouldForceNodeReimport())
+	// Skip factory node if conditions are not meant
+	if (!FFactoryCommon::CanProceedWithFactoryNode(*FactoryNode, ReimportObject, ObjectToReimport, PackageName, AssetName))
 	{
 		FactoryNode->SetSkipNodeImport();
 		return;
