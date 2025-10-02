@@ -79,6 +79,8 @@ void SBuildSelection::Construct(const FArguments& InArgs)
 	FString ProjectFile;
 	if (FParse::Value(FCommandLine::Get(), TEXT("-ProjectFile"), ProjectFile))
 	{
+		ProjectFile.TrimStartAndEndInline();
+		ProjectFile.TrimQuotesInline();
 		if (IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get())
 		{
 			for (const TPair<FString, FString>& EngineInstallation : EngineInstallations)
