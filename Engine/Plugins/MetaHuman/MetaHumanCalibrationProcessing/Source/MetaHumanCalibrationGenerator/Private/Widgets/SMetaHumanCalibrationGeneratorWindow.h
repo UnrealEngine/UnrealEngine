@@ -106,7 +106,8 @@ public:
 private:
 	void ResetState();
 
-	FString GetDefaultPackagePath();
+	FString GetDefaultPackagePath() const;
+	FString GetDefaultAssetName() const;
 	void OnFrameSelectionChanged(int32 InFrame);
 
 	void RegisterToolbar(class UToolMenu* InToolbarMenu);
