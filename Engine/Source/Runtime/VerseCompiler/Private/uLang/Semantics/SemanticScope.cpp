@@ -651,8 +651,6 @@ bool CheckScopedAccessLevelHelper(const CDefinition& Definition, const SAccessLe
 
 bool CScope::CanAccess(const CDefinition& Definition, const SAccessLevel& DefinitionAccessLevel) const
 {
-    const CScope& DefinitionScope = Definition._EnclosingScope;
-
     const CDefinition* EnclosingDefinition = Definition.GetEnclosingDefinition();
 
     // Recursively check that the enclosing definition is accessible from this scope. This may be redundant, as
@@ -667,20 +665,15 @@ bool CScope::CanAccess(const CDefinition& Definition, const SAccessLevel& Defini
     }
 
     auto GetScopeClassOrInterface = [](const CScope* Scope) -> const CLogicalScope*
-    {
-        const CLogicalScope* CallingScope = nullptr;
-        const CScope* QueryingScope = Scope;
-        while (QueryingScope)
+    {        
+        for (const CScope* I = Scope; I; I = I->GetParentScope())
         {
-            if (QueryingScope->GetKind() == Cases<CScope::EKind::Class, CScope::EKind::Interface>)
+            if (I->GetKind() == Cases<CScope::EKind::Class, CScope::EKind::Interface>)
             {
-                CallingScope = static_cast<const CLogicalScope*>(QueryingScope);
-                break;
+                return static_cast<const CLogicalScope*>(I);
             }
-            QueryingScope = QueryingScope->GetParentScope();
         }
-
-        return CallingScope;
+        return nullptr;
     };
 
     switch (DefinitionAccessLevel._Kind)
@@ -699,7 +692,7 @@ bool CScope::CanAccess(const CDefinition& Definition, const SAccessLevel& Defini
         {
             return false;
         }
-        const CModule* DefinitionModule = DefinitionScope.GetModule();
+        const CModule* DefinitionModule = Definition._EnclosingScope.GetModule();
         if (OrConstrained(*ReferenceSiteModule, [=](auto&& Module) { return Module.IsSameOrChildOf(DefinitionModule); }))
         {
             // ordinary internal rules are sufficient - reference is same or child of definition
@@ -710,36 +703,61 @@ bool CScope::CanAccess(const CDefinition& Definition, const SAccessLevel& Defini
     }
     case SAccessLevel::EKind::Protected:
     {
-        const CLogicalScope* ReferencingScope = GetScopeClassOrInterface(this);
-        if (ReferencingScope == nullptr)
+        const CLogicalScope* ReferencingClassOrInterface = GetScopeClassOrInterface(this);
+        if (!ReferencingClassOrInterface)
         {
             return false;
         }
-            
-        if (ReferencingScope->GetKind() == CScope::EKind::Class)
+        const CScope* DefinitionScope = Definition.DefinitionAsLogicalScopeNullable();
+        if (!DefinitionScope)
         {
-            if (DefinitionScope.GetKind() == CScope::EKind::Class)
+            DefinitionScope = &Definition._EnclosingScope;
+        }
+        const CLogicalScope* DefinitionClassOrInterface = GetScopeClassOrInterface(DefinitionScope);
+        if (!DefinitionClassOrInterface)
+        {
+            return false;
+        }
+
+        if (ReferencingClassOrInterface->GetKind() == CScope::EKind::Class)
+        {
+            if (DefinitionClassOrInterface->GetKind() == CScope::EKind::Class)
             {
-                return static_cast<const CClass*>(ReferencingScope)->IsClass(*static_cast<const CClass*>(&DefinitionScope));
+                return static_cast<const CClass*>(ReferencingClassOrInterface)->IsClass(*static_cast<const CClass*>(DefinitionClassOrInterface));
             }
-            if (DefinitionScope.GetKind() == CScope::EKind::Interface)
+            if (DefinitionClassOrInterface->GetKind() == CScope::EKind::Interface)
             {
-                return static_cast<const CClass*>(ReferencingScope)->ImplementsInterface(*static_cast<const CInterface*>(&DefinitionScope));
+                return static_cast<const CClass*>(ReferencingClassOrInterface)->ImplementsInterface(*static_cast<const CInterface*>(DefinitionClassOrInterface));
             }
         }
-        else if (ReferencingScope->GetKind() == CScope::EKind::Interface)
+        else if (ReferencingClassOrInterface->GetKind() == CScope::EKind::Interface)
         {
-            if (DefinitionScope.GetKind() == CScope::EKind::Interface)
+            if (DefinitionClassOrInterface->GetKind() == CScope::EKind::Interface)
             {
-                return static_cast<const CInterface*>(ReferencingScope)->IsInterface(*static_cast<const CInterface*>(&DefinitionScope));
+                return static_cast<const CInterface*>(ReferencingClassOrInterface)->IsInterface(*static_cast<const CInterface*>(DefinitionClassOrInterface));
             }
         }
         return false;
     }
     case SAccessLevel::EKind::Private:
     {
+        const CLogicalScope* ReferencingClassOrInterface = GetScopeClassOrInterface(this);
+        if (!ReferencingClassOrInterface)
+        {
+            return false;
+        }
+        const CScope* DefinitionScope = Definition.DefinitionAsLogicalScopeNullable();
+        if (!DefinitionScope)
+        {
+            DefinitionScope = &Definition._EnclosingScope;
+        }
+        const CLogicalScope* DefinitionClassOrInterface = GetScopeClassOrInterface(DefinitionScope);
+        if (!DefinitionClassOrInterface)
+        {
+            return false;
+        }
         // Must be in same class or interface
-        return GetScopeClassOrInterface(this) == &DefinitionScope;
+        return ReferencingClassOrInterface == DefinitionClassOrInterface;
     }
     case SAccessLevel::EKind::EpicInternal:
     {
