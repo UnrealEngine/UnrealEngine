@@ -1276,6 +1276,16 @@ class FGeneratePageFlagsFromFroxelsCS : public FVirtualShadowMapPageManagementSh
 	class FThrottling : SHADER_PERMUTATION_BOOL("PERMUTATION_THROTTLING"); 
 	using FPermutationDomain = TShaderPermutationDomain<FDebugRenderDim, FThrottling>;
 
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (PermutationVector.Get<FDebugRenderDim>())
+		{
+			return EShaderPermutationPrecacheRequest::NotPrecached;
+		}
+		return FVirtualShadowMapPageManagementShader::ShouldPrecachePermutation(Parameters);
+	}
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_INCLUDE(FBaseGeneratePageFlagsParameters, Base)
 		SHADER_PARAMETER(uint32, bShouldMarkLocaLights)

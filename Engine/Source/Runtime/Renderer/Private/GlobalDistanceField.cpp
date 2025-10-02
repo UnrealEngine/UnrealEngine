@@ -1960,6 +1960,11 @@ class FGlobalDistanceFieldDebugCS : public FGlobalShader
 		return ShouldCompileDistanceFieldShaders(Parameters.Platform) && ShaderPrint::IsSupported(Parameters.Platform);
 	}
 
+	static EShaderPermutationPrecacheRequest ShouldPrecachePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return EShaderPermutationPrecacheRequest::NotPrecached;
+	}
+
 	static int32 GetGroupSize()
 	{
 		return 64;
