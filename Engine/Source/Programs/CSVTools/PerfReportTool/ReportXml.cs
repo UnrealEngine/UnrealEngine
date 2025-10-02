@@ -286,7 +286,7 @@ namespace PerfReportTool
 
 
 			// Read the display name mapping
-			statDisplayNameMapping = new Dictionary<string, string>();
+			statDisplayNameMapping = new Dictionary<string, StatDisplayInfo>();
 			XElement displayNameElement = rootElement.Element("statDisplayNameMappings");
 			if (displayNameElement != null)
 			{
@@ -294,9 +294,11 @@ namespace PerfReportTool
 				{
 					string statName = mapping.GetSafeAttribute<string>("statName");
 					string displayName = mapping.GetSafeAttribute<string>("displayName");
-					if (statName != null && displayName != null)
+					string toolTip = mapping.GetSafeAttribute<string>("toolTip");
+
+					if (statName != null && (displayName != null || toolTip != null))
 					{
-						statDisplayNameMapping.Add(statName.ToLower(), displayName);
+						statDisplayNameMapping.Add(statName.ToLower(), new StatDisplayInfo(displayName, toolTip));
 					}
 				}
 			}
@@ -627,7 +629,7 @@ namespace PerfReportTool
 		}
 
 
-		public Dictionary<string, string> GetDisplayNameMapping() { return statDisplayNameMapping; }
+		public Dictionary<string, StatDisplayInfo> GetDisplayNameMapping() { return statDisplayNameMapping; }
 
 		public SummaryTableInfo GetSummaryTable(string name)
 		{
@@ -681,7 +683,7 @@ namespace PerfReportTool
 		string defaultReportTypeName;
 		Dictionary<string, XElement> sharedSummaries;
 		Dictionary<string, GraphSettings> graphs;
-		Dictionary<string, string> statDisplayNameMapping;
+		Dictionary<string, StatDisplayInfo> statDisplayNameMapping;
 		Dictionary<string, string> metadataProxyInfo;
 		public SummaryTableColumnFormatInfoCollection columnFormatInfoList;
 		string baseXmlDirectory;

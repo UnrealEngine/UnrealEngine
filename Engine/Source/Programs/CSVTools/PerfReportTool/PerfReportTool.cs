@@ -23,7 +23,7 @@ namespace PerfReportTool
     class Version
     {
 		// Format: Major.Minor.Bugfix
-        private static string VersionString = "4.253.5";
+        private static string VersionString = "4.254.0";
 
         public static string Get() { return VersionString; }
     };
@@ -226,7 +226,7 @@ namespace PerfReportTool
 			"  -noCsvCacheFiles: disables usage of .csv.cache files. Cache files can be much faster if filtering on metadata\n" +
 			"";
 
-		Dictionary<string, string> statDisplaynameMapping;
+		Dictionary<string, StatDisplayInfo> statDisplayNameMapping;
 		ReportXML reportXML;
 
 		string GetBaseDirectory()
@@ -442,7 +442,7 @@ namespace PerfReportTool
 				}
 				return;
 			}
-			statDisplaynameMapping = reportXML.GetDisplayNameMapping();
+			statDisplayNameMapping = reportXML.GetDisplayNameMapping();
 
 			// If we're outputting row data to json, create the dict
 			SummaryTableDataJsonWriteHelper summaryTableJsonHelper = null;
@@ -923,7 +923,7 @@ namespace PerfReportTool
 			}
 			else
 			{
-				filteredTable.ApplyDisplayNameMapping(statDisplaynameMapping);
+				filteredTable.ApplyDisplayNameMapping(statDisplayNameMapping);
 				string VersionString = GetBoolArg("noWatermarks") ? "" : Version.Get();
 				string summaryTitle = GetArg("summaryTitle", null);
 				if (GetBoolArg("addDiffRows"))
@@ -1590,7 +1590,7 @@ namespace PerfReportTool
 
 				if (reportTypeInfo.metadataToShowList != null)
 				{
-					Dictionary<string, string> displayNameMapping = reportXML.GetDisplayNameMapping();
+					Dictionary<string, StatDisplayInfo> displayNameMapping = reportXML.GetDisplayNameMapping();
 
 					foreach (string metadataStr in reportTypeInfo.metadataToShowList)
 					{
@@ -1598,9 +1598,12 @@ namespace PerfReportTool
 						if (value != null)
 						{
 							string friendlyName = metadataStr;
-							if (displayNameMapping.ContainsKey(metadataStr.ToLower()))
+							if (displayNameMapping.TryGetValue(metadataStr.ToLower(), out StatDisplayInfo displayInfo))
 							{
-								friendlyName = displayNameMapping[metadataStr];
+								if (displayInfo.displayName != null)
+								{
+									friendlyName = displayNameMapping[metadataStr].displayName;
+								}
 							}
 							htmlFile.WriteLine("<tr><td bgcolor='#F0F0F0'>" + friendlyName + "</td><td><b>" + value + "</b></td></tr>");
 						}

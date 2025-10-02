@@ -12,6 +12,17 @@ using System.Xml.Linq;
 
 namespace PerfSummaries
 {
+	class StatDisplayInfo
+	{
+		public StatDisplayInfo(string inDisplayName, string inToolTip = null)
+		{
+			displayName = inDisplayName;
+			toolTip = inToolTip;
+		}
+		public string displayName = null;
+		public string toolTip = null;
+	};
+
 	class TableUtil
 	{
 		public static string FormatStatName(string inStatName)
@@ -1037,16 +1048,15 @@ namespace PerfSummaries
 			{
 				attributes.Add($"style='background-color:{Colour.White * columnColourModifier};'");
 			}
+			// Generate the tooltip. This consists of a the raw name + element type, followed by a custom provided tooltip, if it exists
+			string tooltipStr = SummaryTable.GetBaseStatNameWithPrefixAndSuffix(name, out _, out _);
+			tooltipStr += " (" + this.elementType.ToString() + ")";
 			if (tooltip != null)
 			{
-				attributes.Add($"title='{tooltip}'");
+				// Append the custom tooltip with a line break between
+				tooltipStr += "&#013;" + tooltip;
 			}
-			else 
-			{
-				string tooltipStr = SummaryTable.GetBaseStatNameWithPrefixAndSuffix(name, out _, out _);
-				tooltipStr += " (" + this.elementType.ToString() + ")";
-				attributes.Add($"title='{tooltipStr}'");
-			}
+			attributes.Add($"title='{tooltipStr}'");
 			return attributes;
 		}
 
@@ -1923,18 +1933,25 @@ namespace PerfSummaries
 			rowWeightings = null;
 		}
 
-		public void ApplyDisplayNameMapping(Dictionary<string, string> statDisplaynameMapping)
+		// Gives columns a display-friendly name and add a tooltip, if provided
+		public void ApplyDisplayNameMapping(Dictionary<string, StatDisplayInfo> statDisplayNameMapping)
 		{
-			// Convert to a display-friendly name
+			if (statDisplayNameMapping == null)
+			{
+				return;
+			}
 			foreach (SummaryTableColumn column in columns)
 			{
-				if (statDisplaynameMapping != null && column.displayName == null)
+				string statName = GetBaseStatNameWithPrefixAndSuffix(column.name, out string prefix, out string suffix);
+				if (statDisplayNameMapping.TryGetValue(statName.ToLower(), out StatDisplayInfo statDisplayInfo))
 				{
-					string name = column.name;
-					string statName = GetBaseStatNameWithPrefixAndSuffix(name, out string prefix, out string suffix);
-					if (statDisplaynameMapping.ContainsKey(statName.ToLower()))
+					if (column.displayName == null && statDisplayInfo.displayName != null)
 					{
-						column.displayName = prefix + statDisplaynameMapping[statName.ToLower()] + suffix;
+						column.displayName = prefix + statDisplayInfo.displayName + suffix;
+					}
+					if (column.tooltip == null && statDisplayInfo.toolTip != null)
+					{
+						column.tooltip = statDisplayInfo.toolTip;
 					}
 				}
 			}
