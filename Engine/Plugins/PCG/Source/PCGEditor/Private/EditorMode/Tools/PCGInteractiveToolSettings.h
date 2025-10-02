@@ -57,8 +57,6 @@ public:
 
 	void SetDataInstance(FName DataInstanceIdentifier);
 
-	virtual void SetActorClassToSpawn(TSubclassOf<AActor> Class);
-	
 	/** A soft object path to the graph asset to load by default for this tool. */
 	virtual FSoftObjectPath GetDefaultGraph() const;
 	
@@ -71,6 +69,11 @@ public:
 	/** The actor to instantiate for edit-purposes when we aren't editing an existing actor. 
 	 * If your target actor has any special requirements, create an actor for that purpose and return it in your settings. */
 	virtual TSubclassOf<AActor> GetWorkingActorClass() const;
+
+	virtual void SetActorClassToSpawn(TSubclassOf<AActor> Class);
+
+	/** Tools can have a requirement on the working actor */
+	virtual bool IsWorkingActorCompatible(const AActor* InActor) const { return InActor != nullptr; }
 
 	/** Filter details view graph selection. */
 	UFUNCTION()

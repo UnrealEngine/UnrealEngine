@@ -28,6 +28,11 @@ public:
 	virtual const UScriptStruct* GetWorkingDataType() const override;
 	virtual void SetActorClassToSpawn(TSubclassOf<AActor> Class) override;
 	virtual bool CanResetToolData(FName DataInstanceIdentifier) override { return false; }
+
+	/** This function is called by the builder using UPCGInteractiveToolSettings_Volume default class which prohibits to have override
+	 * implementation of this function by child classes. Mark it final for that reason, to be revisited if we change the tool classes hierarchy. */
+	virtual bool IsWorkingActorCompatible(const AActor* InActor) const override final;
+
 	// ~End UPCGInteractiveToolSettings interface
 
 	AVolume* GetWorkingVolume(FName DataInstanceIdentifier) const;

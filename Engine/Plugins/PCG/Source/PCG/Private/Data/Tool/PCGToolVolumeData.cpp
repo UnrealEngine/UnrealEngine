@@ -109,7 +109,8 @@ UBrushComponent* FPCGInteractiveToolWorkingData_Volume::FindMatchingBrushCompone
 
 UBrushComponent* FPCGInteractiveToolWorkingData_Volume::GenerateMatchingBrushComponent(const FPCGInteractiveToolWorkingDataContext& Context)
 {
-	if (!Context.OwningActor.IsValid())
+	// Can't add a brush component to an actor that have no root.
+	if (!Context.OwningActor.IsValid() || !Context.OwningActor->GetRootComponent())
 	{
 		return nullptr;
 	}

@@ -83,7 +83,7 @@ TValueOrError<bool, FText> UPCGInteractiveToolSettings::Initialize(UInteractiveT
 	// - Not have a PCG Component
 	// - Have a PCG Component but no valid working data
 	// - Have a PCG Component with valid working data we want to edit
-	if(SelectedActors.Num() == 1)
+	if (SelectedActors.Num() == 1 && SelectedActors[0] && IsWorkingActorCompatible(SelectedActors[0]))
 	{
 		EditActor = SelectedActors[0];
 	}

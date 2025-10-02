@@ -67,11 +67,6 @@ bool UE::PCG::EditorMode::Tool::BuildTool(UInteractiveTool* InTool)
 	return true;
 }
 
-bool UPCGInteractiveToolBuilder::CanBuildTool(const FToolBuilderState& SceneState) const
-{
-	return Super::CanBuildTool(SceneState);
-}
-
 UInteractiveTool* UPCGInteractiveToolBuilder::BuildTool(const FToolBuilderState& SceneState) const
 {
 	return Super::BuildTool(SceneState);
