@@ -20,6 +20,8 @@
 
 #define LOCTEXT_NAMESPACE "SAutomationTestTagListBox"
 
+DEFINE_LOG_CATEGORY_STATIC(LogAutomationTestTagListBox, Log, All);
+
 class SAutomationTestTagItem
 	: public SCompoundWidget
 {
@@ -95,19 +97,7 @@ public:
 	}
 
 protected:
-	FReply ToggleTagDeletion()
-	{
-		MarkedForDeletion = !MarkedForDeletion;
-		if (!IsNew)
-		{
-			MainBorder->SetBorderBackgroundColor(MarkedForDeletion ? FColorList::Red : FColorList::Black);
-		}
-		else
-		{
-			ChildSlot.DetachWidget();
-		}
-		return FReply::Handled();
-	}
+	FReply ToggleTagDeletion();
 
 	TSharedPtr<SBorder> MainBorder;
 	bool IsNew;
@@ -189,6 +179,11 @@ public:
 		return NewTags;
 	}
 
+	int32 RemoveNewTagsItem(const FString &ItemToRemove)
+	{
+		return NewTags.RemoveSingle(ItemToRemove);
+	}
+
 	TArray<FString> GetMarkForDeleteTags()
 	{
 		TArray<FString> ToDelete;
@@ -210,6 +205,42 @@ private:
 	TArray<FString> NewTags;
 	TSharedPtr<SWrapBox> TagBox;
 };
+
+
+inline FReply SAutomationTestTagItem::ToggleTagDeletion()
+{
+	TSharedPtr<SWidget> TagListBoxWidget = MainBorder;
+
+	do
+	{
+		TagListBoxWidget = TagListBoxWidget->GetParentWidget();
+
+		if (TagListBoxWidget == nullptr)
+		{
+			UE_LOG(LogAutomationTestTagListBox, Error, TEXT("Could not find parent widget with type SAutomationTestTagListBox"));
+
+			return FReply::Handled();
+		}
+
+	} while (!TagListBoxWidget->GetTypeAsString().Equals("SAutomationTestTagListBox"));
+
+	const TSharedPtr<SAutomationTestTagListBox> TagListBox = StaticCastSharedPtr<SAutomationTestTagListBox>(TagListBoxWidget);
+	
+	if (TagListBox->RemoveNewTagsItem(TagValue) == 0)
+	{
+		MarkedForDeletion = !MarkedForDeletion;
+	}
+	
+	if (!IsNew)
+	{
+		MainBorder->SetBorderBackgroundColor(MarkedForDeletion ? FColorList::Red : FColorList::Black);
+	}
+	else
+	{
+		ChildSlot.DetachWidget();
+	}
+	return FReply::Handled();
+}
 
 
 #undef LOCTEXT_NAMESPACE
