@@ -81,6 +81,8 @@ void FAnimNextModuleInstance::Initialize(const FUAFSystemFactoryParams& InFactor
 
 	check(IsInGameThread());
 
+	Pool = InPool;
+
 	const UAnimNextModule* Module = GetModule();
 	if (Module)
 	{
