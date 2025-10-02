@@ -694,13 +694,13 @@ FString FStateTreeReadOnlyExecutionContext::GetDebugInfoString() const
 
 			if (CurrentFrame.bIsGlobalFrame)
 			{
-				DebugString.Appendf(TEXT("\nEvaluators\n  [ %-30s | %8s | %15s ]\n"),
-					TEXT("Name"), TEXT("Bindings"), TEXT("Data Handle"));
+				DebugString.Appendf(TEXT("\nEvaluators\n  [ %-30s | %8s | %8s | %15s ]\n"),
+					TEXT("Name"), TEXT("Bindings"), TEXT("Output Bindings"), TEXT("Data Handle"));
 				for (int32 EvalIndex = CurrentStateTree->EvaluatorsBegin; EvalIndex < (CurrentStateTree->EvaluatorsBegin + CurrentStateTree->EvaluatorsNum); EvalIndex++)
 				{
 					const FStateTreeEvaluatorBase& Eval = CurrentStateTree->Nodes[EvalIndex].Get<const FStateTreeEvaluatorBase>();
-					DebugString.Appendf(TEXT("| %-30s | %8d | %15s |\n"),
-						*Eval.Name.ToString(), Eval.BindingsBatch.Get(), *Eval.InstanceDataHandle.Describe());
+					DebugString.Appendf(TEXT("| %-30s | %8d | %8d | %15s |\n"),
+						*Eval.Name.ToString(), Eval.BindingsBatch.Get(), Eval.OutputBindingsBatch.Get(), *Eval.InstanceDataHandle.Describe());
 				}
 
 				DebugString << TEXT("\nGlobal Tasks\n");
@@ -3518,6 +3518,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(const TSharedPtr<FSel
 				*UEnum::GetDisplayValueAsText(CurrentTransition.ChangeType).ToString()
 			);
 
+			// @todo: this needs to support EvaluationData Scope 
 			// Call state change events on conditions if needed.
 			if (CurrentState.bHasStateChangeConditions)
 			{
@@ -3537,7 +3538,6 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(const TSharedPtr<FSel
 
 							if (Cond.BindingsBatch.IsValid())
 							{
-								// Use validated copy, since we test in situations where the sources are not always valid (e.g. enter conditions may try to access inactive parent state).
 								CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, ConditionInstanceView, Cond.BindingsBatch);
 							}
 
@@ -3599,6 +3599,11 @@ EStateTreeRunStatus FStateTreeExecutionContext::EnterState(const TSharedPtr<FSel
 					TaskStatus = CurrentStateTasksStatus.SetStatusWithPriority(StateTaskIndex, TaskStatus);
 
 					TaskRunStatus = CastToRunStatus(TaskStatus);
+					if (TaskRunStatus != EStateTreeRunStatus::Failed && Task.OutputBindingsBatch.IsValid())
+					{
+						CopyBatchOnActiveInstances(CurrentlyProcessedParentFrame, *CurrentlyProcessedFrame, TaskInstanceView, Task.OutputBindingsBatch);
+					}
+
 					UE_STATETREE_DEBUG_TASK_EVENT(this, AssetTaskIndex, TaskInstanceView, EStateTreeTraceEventType::OnEntered, TaskRunStatus);
 
 					if (CurrentStateTasksStatus.IsConsideredForCompletion(StateTaskIndex))
@@ -3769,6 +3774,12 @@ void FStateTreeExecutionContext::ExitState(const TSharedPtr<const FSelectStateRe
 								CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_Task_ExitState);
 								Task.ExitState(*this, CurrentTransition);
 							}
+
+							if (Task.OutputBindingsBatch.IsValid())
+							{
+								CopyBatchOnActiveInstances(CurrentlyProcessedParentFrame, CurrentFrame, TaskInstanceView, Task.OutputBindingsBatch);
+							}
+
 							UE_STATETREE_DEBUG_TASK_EVENT(this, TaskIndex, TaskInstanceView, EStateTreeTraceEventType::OnExited, Transition.CurrentRunStatus);
 						}
 					}
@@ -3780,6 +3791,7 @@ void FStateTreeExecutionContext::ExitState(const TSharedPtr<const FSelectStateRe
 				CurrentFrame.ActiveNodeIndex = FStateTreeIndex16(TaskIndex - 1);
 			}
 
+			// @todo: this needs to support EvaluationScoped Data
 			// Call state change events on conditions if needed.
 			if (CurrentState.bHasStateChangeConditions)
 			{
@@ -3798,7 +3810,6 @@ void FStateTreeExecutionContext::ExitState(const TSharedPtr<const FSelectStateRe
 
 							if (Cond.BindingsBatch.IsValid())
 							{
-								// Use validated copy, since we test in situations where the sources are not always valid (e.g. enter conditions may try to access inactive parent state).
 								CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, ConditionInstanceView, Cond.BindingsBatch);
 							}
 
@@ -3860,8 +3871,7 @@ void FStateTreeExecutionContext::StateCompleted()
 	UE_STATETREE_DEBUG_SCOPED_PHASE(this, EStateTreeUpdatePhase::StateCompleted);
 
 	// Call from child towards root to allow to pass results back.
-	// Note: Completed is assumed to be called immediately after tick or enter state, so there's no property copying.
-
+	// Note: Completed is assumed to be called immediately after tick or enter state, we want to preserve the status of instance data for tasks.
 	for (int32 FrameIndex = Exec.ActiveFrames.Num() - 1; FrameIndex >= 0; FrameIndex--)
 	{
 		const FStateTreeExecutionFrame* CurrentParentFrame = FrameIndex > 0 ? &Exec.ActiveFrames[FrameIndex - 1] : nullptr;
@@ -3903,6 +3913,7 @@ void FStateTreeExecutionContext::StateCompleted()
 				}
 			}
 
+			// @todo: this needs to support EvaluationScopedData
 			// Call state change events on conditions if needed.
 			if (State.bHasStateChangeConditions)
 			{
@@ -3916,7 +3927,6 @@ void FStateTreeExecutionContext::StateCompleted()
 
 						if (Cond.BindingsBatch.IsValid())
 						{
-							// Use validated copy, since we test in situations where the sources are not always valid (e.g. enter conditions may try to access inactive parent state).
 							CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, ConditionInstanceView, Cond.BindingsBatch);
 						}
 
@@ -3984,6 +3994,19 @@ void FStateTreeExecutionContext::TickGlobalEvaluatorsForFrameInternal(const floa
 				QUICK_SCOPE_CYCLE_COUNTER(StateTree_Eval_Tick);
 				Eval.Tick(*this, DeltaTime);
 				UE_STATETREE_DEBUG_EVALUATOR_EVENT(this, EvalIndex, EvalInstanceView, EStateTreeTraceEventType::OnTicked);
+			}
+
+			// Copy bound properties.
+			if (Eval.OutputBindingsBatch.IsValid())
+			{
+				if constexpr (bOnActiveInstances)
+				{
+					CopyBatchOnActiveInstances(ParentFrame, Frame, EvalInstanceView, Eval.OutputBindingsBatch);
+				}
+				else
+				{
+					CopyBatchWithValidation(ParentFrame, Frame, EvalInstanceView, Eval.OutputBindingsBatch);
+				}
 			}
 		}
 	}
@@ -4147,6 +4170,19 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartGlobalsForFrameInternal(con
 
 			UE_STATETREE_DEBUG_EVALUATOR_EVENT(this, EvalIndex, EvalInstanceView, EStateTreeTraceEventType::OnTreeStarted);
 		}
+
+		// Copy output bound properties.
+		if (Eval.OutputBindingsBatch.IsValid())
+		{
+			if constexpr (bOnActiveInstances)
+			{
+				CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, EvalInstanceView, Eval.OutputBindingsBatch);
+			}
+			else
+			{
+				CopyBatchWithValidation(CurrentParentFrame, CurrentFrame, EvalInstanceView, Eval.OutputBindingsBatch);
+			}
+		}
 	}
 
 	// Start Global tasks
@@ -4205,6 +4241,19 @@ EStateTreeRunStatus FStateTreeExecutionContext::StartGlobalsForFrameInternal(con
 
 		TaskRunStatus = UE::StateTree::ExecutionContext::CastToRunStatus(TaskStatus);
 		UE_STATETREE_DEBUG_TASK_EVENT(this, AssetTaskIndex, TaskDataView, EStateTreeTraceEventType::OnEntered, TaskRunStatus);
+
+		// Copy output bound properties if the task didn't fail
+		if (TaskRunStatus != EStateTreeRunStatus::Failed && Task.OutputBindingsBatch.IsValid())
+		{
+			if constexpr (bOnActiveInstances)
+			{
+				CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, TaskDataView, Task.OutputBindingsBatch);
+			}
+			else
+			{
+				CopyBatchWithValidation(CurrentParentFrame, CurrentFrame, TaskDataView, Task.OutputBindingsBatch);
+			}
+		}
 
 		if (CurrentTasksStatus.IsConsideredForCompletion(GlobalTaskIndex))
 		{
@@ -4355,6 +4404,19 @@ void FStateTreeExecutionContext::StopGlobalsForFrameInternal(const FStateTreeExe
 					QUICK_SCOPE_CYCLE_COUNTER(StateTree_Task_TreeStop);
 					Task.ExitState(*this, Transition);
 				}
+
+				if (Task.OutputBindingsBatch.IsValid())
+				{
+					if constexpr (bOnActiveInstances)
+					{
+						CopyBatchOnActiveInstances(ParentFrame, Frame, TaskInstanceView, Task.OutputBindingsBatch);
+					}
+					else
+					{
+						CopyBatchWithValidation(ParentFrame, Frame, TaskInstanceView, Task.OutputBindingsBatch);
+					}
+				}
+
 				UE_STATETREE_DEBUG_TASK_EVENT(this, TaskIndex, TaskInstanceView, EStateTreeTraceEventType::OnExited, Transition.CurrentRunStatus);
 			}
 		}
@@ -4377,6 +4439,18 @@ void FStateTreeExecutionContext::StopGlobalsForFrameInternal(const FStateTreeExe
 			{
 				QUICK_SCOPE_CYCLE_COUNTER(StateTree_Eval_TreeStop);
 				Eval.TreeStop(*this);
+
+				if (Eval.OutputBindingsBatch.IsValid())
+				{
+					if constexpr (bOnActiveInstances)
+					{
+						CopyBatchOnActiveInstances(ParentFrame, Frame, EvalInstanceView, Eval.OutputBindingsBatch);
+					}
+					else
+					{
+						CopyBatchWithValidation(ParentFrame, Frame, EvalInstanceView, Eval.OutputBindingsBatch);
+					}
+				}
 
 				UE_STATETREE_DEBUG_EVALUATOR_EVENT(this, EvalIndex, EvalInstanceView, EStateTreeTraceEventType::OnTreeStopped);
 			}
@@ -4680,6 +4754,12 @@ FStateTreeExecutionContext::FTickTaskResult FStateTreeExecutionContext::TickTask
 		ETaskCompletionStatus TaskStatus = UE::StateTree::ExecutionContext::CastToTaskStatus(TaskRunStatus);
 		TaskStatus = Args.TasksCompletionStatus->SetStatusWithPriority(OwnerTaskIndex, TaskStatus);
 		TaskRunStatus = ExecutionContext::CastToRunStatus(TaskStatus);
+
+		// Only copy output bound properties if the task wasn't failed already
+		if (TaskRunStatus != EStateTreeRunStatus::Failed && Task.OutputBindingsBatch.IsValid())
+		{
+			CopyBatchOnActiveInstances(Args.ParentFrame, *Args.Frame, TaskInstanceView, Task.OutputBindingsBatch);
+		}
 
 		UE_STATETREE_DEBUG_TASK_EVENT(this, AssetTaskIndex, TaskInstanceView,
 			TaskRunStatus != EStateTreeRunStatus::Running ? EStateTreeTraceEventType::OnTaskCompleted : EStateTreeTraceEventType::OnTicked,

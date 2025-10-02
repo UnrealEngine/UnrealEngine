@@ -1078,6 +1078,11 @@ bool UStateTree::PatchBindings()
 		{
 			BindingBatchDataView.Add(Node.BindingsBatch, NodeDataView);
 		}
+
+		if (Node.OutputBindingsBatch.IsValid())
+		{
+			BindingBatchDataView.Add(Node.OutputBindingsBatch, NodeDataView);
+		}
 	}
 	
 	auto GetDataSourceView = [&DataViews](const FStateTreeDataHandle Handle) -> FStateTreeDataView
@@ -1630,6 +1635,8 @@ FString UStateTree::DebugInternalLayoutAsString() const
 				Transition.ConditionsNum);
 		}
 	}
+
+	// @todo: add output binding batch index info
 
 	// Evaluators
 	DebugString.Appendf(TEXT("\nEvaluators(%d)\n"), EvaluatorsNum);

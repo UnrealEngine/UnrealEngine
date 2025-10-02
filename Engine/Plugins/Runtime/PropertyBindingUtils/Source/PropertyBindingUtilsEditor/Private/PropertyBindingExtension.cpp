@@ -385,8 +385,8 @@ void FCachedBindingData::AddBinding(TConstArrayView<FBindingChainElement> InBind
 		return;
 	}
 
-	FPropertyBindingBindingCollection* EditorBindings = BindingOwner->GetEditorPropertyBindings();
-	if (EditorBindings == nullptr)
+	FPropertyBindingBindingCollection* BindingsCollection = BindingOwner->GetEditorPropertyBindings();
+	if (BindingsCollection == nullptr)
 	{
 		return;
 	}
@@ -416,7 +416,7 @@ void FCachedBindingData::AddBinding(TConstArrayView<FBindingChainElement> InBind
 	const bool bBindingHandled = AddBindingInternal(BindableStruct, SourcePath, TargetPath);
 	if (bBindingHandled == false)
 	{
-		EditorBindings->AddBinding(SourcePath, TargetPath);
+		BindingsCollection->AddBinding(SourcePath, TargetPath);
 	}
 
 	UpdateData();
@@ -1350,19 +1350,25 @@ void FPropertyBindingExtension::ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, c
 
 	if (CanPromoteToParameter(InPropertyHandle))
 	{
+		auto PromoteToParameterAndRefresh = [CachedBindingData, &InDetailBuilder](FName InPropertyName, TConstStructView<FPropertyBindingBindableStructDescriptor> InStructDesc, TSharedPtr<const FPropertyInfoOverride> InPropertyInfoOverride)
+			{
+				CachedBindingData->PromoteToParameter(InPropertyName, InStructDesc, InPropertyInfoOverride);
+				InDetailBuilder.GetPropertyUtilities()->RequestForceRefresh();
+			};
+
 		Args.MenuExtender = MakeShared<FExtender>();
 		Args.MenuExtender->AddMenuExtension(
 			TEXT("BindingActions"),
 			EExtensionHook::After,
 			/*CommandList*/ nullptr,
-			FMenuExtensionDelegate::CreateLambda([CachedBindingData, AccessibleStructs = MoveTemp(AccessibleStructs), InPropertyHandle](FMenuBuilder& MenuBuilder)
+			FMenuExtensionDelegate::CreateLambda([CachedBindingData, AccessibleStructs = MoveTemp(AccessibleStructs), InPropertyHandle, PromoteToParameterAndRefresh](FMenuBuilder& MenuBuilder)
 			{
 				const FProperty* Property = InPropertyHandle->GetProperty();
 				check(Property);
 				const FName PropertyName = Property->GetFName();
 				const TSharedRef<FCachedBindingData> CachedBindingDataRef = CachedBindingData.ToSharedRef();
 
-				auto AddMenuEntry = [PropertyName](FMenuBuilder& InMenuBuilder, const FPropertyBindingBindableStructDescriptor& ContextStruct, const TSharedRef<FCachedBindingData>& InCachedBindingData, FMenuSectionHelper& InSectionHelper)
+				auto AddMenuEntry = [PropertyName, PromoteToParameterAndRefresh](FMenuBuilder& InMenuBuilder, const FPropertyBindingBindableStructDescriptor& ContextStruct, const TSharedRef<FCachedBindingData>& InCachedBindingData, FMenuSectionHelper& InSectionHelper)
 					{
 						TArray<TSharedPtr<const FPropertyInfoOverride>> PropertyInfoOverrides;
 						if (InCachedBindingData->CanCreateParameter(ContextStruct, /*out*/PropertyInfoOverrides))
@@ -1375,25 +1381,28 @@ void FPropertyBindingExtension::ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, c
 
 							if (PropertyInfoOverrides.IsEmpty())
 							{
-								InMenuBuilder.AddMenuEntry(FExecuteAction::CreateSP(InCachedBindingData, &FCachedBindingData::PromoteToParameter, PropertyName, TConstStructView<FPropertyBindingBindableStructDescriptor>(ContextStruct), TSharedPtr<const FPropertyInfoOverride>()),
+								InMenuBuilder.AddMenuEntry(FExecuteAction::CreateLambda(
+									[PromoteToParameterAndRefresh, PropertyName, ContextStruct]()
+										{
+											PromoteToParameterAndRefresh(PropertyName, TConstStructView<FPropertyBindingBindableStructDescriptor>(ContextStruct), nullptr);
+										}),
 									MakeContextStructWidget(ContextStruct));
 							}
 							else
 							{
 								InMenuBuilder.AddSubMenu(MakeContextStructWidget(ContextStruct),
-									FNewMenuDelegate::CreateLambda([InCachedBindingData, PropertyName, ContextStruct, PropertyInfoOverrides = MoveTemp(PropertyInfoOverrides)](FMenuBuilder& InSubMenuBuilder)
+									FNewMenuDelegate::CreateLambda([InCachedBindingData, PropertyName, ContextStruct, PropertyInfoOverrides = MoveTemp(PropertyInfoOverrides), PromoteToParameterAndRefresh](FMenuBuilder& InSubMenuBuilder)
 										{
 											FMenuSectionHelper SectionHelper(InSubMenuBuilder);
 											SectionHelper.SetSection(LOCTEXT("RefTypeParams", "Reference Types"));
 											for (const TSharedPtr<const FPropertyInfoOverride>& PropertyInfoOverride : PropertyInfoOverrides)
 											{
 												InSubMenuBuilder.AddMenuEntry(
-													FExecuteAction::CreateSP(
-														InCachedBindingData,
-														&FCachedBindingData::PromoteToParameter,
-														PropertyName,
-														TConstStructView<FPropertyBindingBindableStructDescriptor>(ContextStruct),
-														PropertyInfoOverride),
+													FExecuteAction::CreateLambda(
+														[PromoteToParameterAndRefresh, PropertyName, &ContextStruct, PropertyInfoOverride]()
+														{
+															PromoteToParameterAndRefresh(PropertyName, TConstStructView<FPropertyBindingBindableStructDescriptor>(ContextStruct), PropertyInfoOverride);
+														}),
 													MakeBindingPropertyInfoWidget(PropertyInfoOverride->TypeNameText, PropertyInfoOverride->PinType));
 											}
 										}));
@@ -1425,11 +1434,11 @@ void FPropertyBindingExtension::ExtendWidgetRow(FDetailWidgetRow& InWidgetRow, c
 							LOCTEXT("PromoteToParameter", "Promote to Parameter"),
 							LOCTEXT("PromoteToParameterTooltip", "Create a new parameter of the same type as the property, copy value over, and bind the property to the new parameter."),
 							FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Plus"),
-							FUIAction(
-								FExecuteAction::CreateSP(CachedBindingDataRef, &FCachedBindingData::PromoteToParameter, PropertyName, TConstStructView<FPropertyBindingBindableStructDescriptor>(AccessibleStructs[0]),
-									TSharedPtr<const FPropertyInfoOverride>())
-							)
-						);
+							FUIAction(FExecuteAction::CreateLambda(
+									[PromoteToParameterAndRefresh, PropertyName, AccessibleStruct = AccessibleStructs[0]]()
+									{
+										PromoteToParameterAndRefresh(PropertyName, TConstStructView<FPropertyBindingBindableStructDescriptor>(AccessibleStruct), TSharedPtr<const FPropertyInfoOverride>());
+									})));
 					}
 				}
 			})

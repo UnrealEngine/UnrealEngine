@@ -216,6 +216,15 @@ void FStateTreePropertyBindings::VisitSourceStructDescriptorInternal(
 	}
 }
 
+bool FStateTreePropertyBindings::ResolveBindingCopyInfo(const FPropertyBindingBinding& InResolvedBinding,
+	const FPropertyBindingPathIndirection& InBindingSourceLeafIndirection, const FPropertyBindingPathIndirection& InBindingTargetLeafIndirection,
+	FPropertyBindingCopyInfo& OutCopyInfo)
+{
+	OutCopyInfo.bCopyFromTargetToSource = static_cast<const FStateTreePropertyPathBinding&>(InResolvedBinding).IsOutputBinding();
+
+	return Super::ResolveBindingCopyInfo(InResolvedBinding, InBindingSourceLeafIndirection, InBindingTargetLeafIndirection, OutCopyInfo);
+}
+
 bool FStateTreePropertyBindings::OnResolvingPaths()
 {
 	// Base class handled common bindings, here we only need to handle Property references

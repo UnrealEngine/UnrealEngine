@@ -18,7 +18,7 @@ struct FStateTreeTestBase : public FAITestBase
 {
 protected:
 	UStateTree& NewStateTree() const;
-	static FStateTreePropertyPathBinding MakeBinding(const FGuid& SourceID, const FStringView Source, const FGuid& TargetID, const FStringView Target);
+	static FStateTreePropertyPathBinding MakeBinding(const FGuid& SourceID, const FStringView Source, const FGuid& TargetID, const FStringView Target, const bool bInIsOutputBinding = false);
 	static FGameplayTag GetTestTag1();
 	static FGameplayTag GetTestTag2();
 	static FGameplayTag GetTestTag3();

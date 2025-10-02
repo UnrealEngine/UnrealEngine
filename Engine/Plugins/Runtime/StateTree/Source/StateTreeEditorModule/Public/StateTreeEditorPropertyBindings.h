@@ -53,6 +53,24 @@ struct FStateTreeEditorPropertyBindings : public FPropertyBindingBindingCollecti
 	UE_API virtual void VisitMutableBindings(TFunctionRef<EVisitResult(FPropertyBindingBinding& Binding)> InFunction) override;
 	//~ End FPropertyBindingBindingCollection overrides
 
+	/**
+	 * Adds binding between PropertyFunction of the provided type and destination path.
+	 * @param InPropertyFunctionNodeStruct Struct of PropertyFunction.
+	 * @param InSourcePathSegments Binding source property path segments.
+	 * @param InTargetPath Binding target property path.
+	 * @return Constructed binding source property path.
+	 */
+	UE_API FPropertyBindingPath AddFunctionBinding(const UScriptStruct* InPropertyFunctionNodeStruct, TConstArrayView<FPropertyBindingPathSegment> InSourcePathSegments, const FPropertyBindingPath& InTargetPath);
+
+	/**
+	 * Adds an output binding between source and target path.
+	 * Output Binding will copy value from target to source
+	 * @param InSourcePath Binding source property path segments.
+	 * @param InTargetPath Binding target property path.
+	 * @return Constructed Binding.
+	 */
+	UE_API const FStateTreePropertyPathBinding* AddOutputBinding(const FPropertyBindingPath& InSourcePath, const FPropertyBindingPath& InTargetPath);
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/**
 	 * Adds binding between source and destination paths. Removes any bindings to TargetPath before adding the new one.
@@ -74,14 +92,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	{
 	}
 
-	/**
-	 * Adds binding between PropertyFunction of the provided type and destination path.
-	 * @param InPropertyFunctionNodeStruct Struct of PropertyFunction.
-	 * @param InSourcePathSegments Binding source property path segments.
-	 * @param InTargetPath Binding target property path.
-	 * @return Constructed binding source property path.
-	 */
-	UE_API FPropertyBindingPath AddFunctionBinding(const UScriptStruct* InPropertyFunctionNodeStruct, TConstArrayView<FPropertyBindingPathSegment> InSourcePathSegments, const FPropertyBindingPath& InTargetPath);
+	
 	UE_DEPRECATED(5.6, "Use AddFunctionBinding taking FPropertyBindingPath instead")
 	FStateTreePropertyPath AddFunctionPropertyBinding(const UScriptStruct* InPropertyFunctionNodeStruct, TConstArrayView<FPropertyBindingPathSegment> InSourcePathSegments, const FStateTreePropertyPath& InTargetPath)
 	{
@@ -108,12 +119,11 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return HasBinding(TargetPath, SearchMode);
 	}
 
-	/**
-	 * @return binding to the target path.
-	 */
-	UE_API const FStateTreePropertyPathBinding* FindPropertyBinding(const FPropertyBindingPath& TargetPath, ESearchMode SearchMode = ESearchMode::Exact) const;
-	UE_DEPRECATED(5.6, "Use the version taking FPropertyBindingPath instead")
-	UE_API const FStateTreePropertyPathBinding* FindPropertyBinding(const FStateTreePropertyPath& TargetPath, ESearchMode SearchMode = ESearchMode::Exact) const;
+	UE_DEPRECATED(5.6, "Use FindBinding taking FPropertyBindingPath instead")
+	UE_API const FStateTreePropertyPathBinding* FindPropertyBinding(const FStateTreePropertyPath& TargetPath, ESearchMode SearchMode = ESearchMode::Exact) const
+	{
+		return static_cast<const FStateTreePropertyPathBinding*>(FindBinding(TargetPath, SearchMode));
+	}
 
 	/**
 	 * @return Source path for given target path, or null if binding does not exists.
