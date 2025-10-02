@@ -649,12 +649,10 @@ void UAbilitySystemComponent::UpdateTagMapSingle_Internal(const FGameplayTag& Ta
 		{
 			if (TagRepState == EGameplayTagReplicationState::TagOnly)
 			{
-				if (CountDelta > 0)
-				{
-					GetMinimalReplicationTags_Mutable().AddTag(Tag);
-				}
+				int32& TagCount = GetMinimalReplicationTags_Mutable().TagMap.FindOrAdd(Tag);
+				GetMinimalReplicationTags_Mutable().SetTagCount(Tag, FMath::Max(0, TagCount + CountDelta));
 			}
-			else if (CountDelta < 0 || TagRepState > EGameplayTagReplicationState::TagOnly)
+			else if (TagRepState > EGameplayTagReplicationState::TagOnly)
 			{
 				int32& TagCount = GetReplicatedLooseTags_Mutable().TagMap.FindOrAdd(Tag);
 				GetReplicatedLooseTags_Mutable().SetTagCount(Tag, FMath::Max(0, TagCount + CountDelta));
@@ -673,9 +671,9 @@ void UAbilitySystemComponent::UpdateTagMapSingle_Internal(const FGameplayTag& Ta
 	else if (CountDelta < 0)
 	{
 		TArray<FDeferredTagChangeDelegate> DeferredTagChangeDelegates;
-		
-		if (GameplayTagCountContainer.UpdateTagCount(Tag, CountDelta, TagRepState))
+		if (GameplayTagCountContainer.UpdateTagCount_DeferredParentRemoval(Tag, CountDelta, DeferredTagChangeDelegates))
 		{
+			GameplayTagCountContainer.FillParentTags();
 			OnTagUpdated(Tag, false);
 			if (UE::Net::ShouldUseIrisReplication() && !CVarReplicateTagCountContainerWithIris.GetValueOnAnyThread())
 			{
@@ -696,6 +694,11 @@ void UAbilitySystemComponent::UpdateTagMapSingle_Internal(const FGameplayTag& Ta
 					}
 				}
 			}
+
+			for (FDeferredTagChangeDelegate& Delegate : DeferredTagChangeDelegates)
+			{
+				Delegate.Execute();
+			}
 		}
 	}
 	
@@ -715,14 +718,16 @@ void UAbilitySystemComponent::UpdateTagMap_Internal(const FGameplayTagContainer&
 		{
 			if (TagRepState == EGameplayTagReplicationState::TagOnly)
 			{
-				if (CountDelta > 0)
+				for (TArray<FGameplayTag>::TConstIterator TagIt = Container.CreateConstIterator(); TagIt; ++TagIt)
 				{
-					GetMinimalReplicationTags_Mutable().AddTags(Container);
+					const FGameplayTag& Tag = *TagIt;
+					int32& TagCount = GetMinimalReplicationTags_Mutable().TagMap.FindOrAdd(Tag);
+					GetMinimalReplicationTags_Mutable().SetTagCount(Tag, FMath::Max(0, TagCount + CountDelta));
 				}
 			}
-			else if (CountDelta < 0 || TagRepState > EGameplayTagReplicationState::TagOnly)
+			else if (TagRepState > EGameplayTagReplicationState::TagOnly)
 			{
-				for (auto TagIt = Container.CreateConstIterator(); TagIt; ++TagIt)
+				for (TArray<FGameplayTag>::TConstIterator TagIt = Container.CreateConstIterator(); TagIt; ++TagIt)
 				{
 					const FGameplayTag& Tag = *TagIt;
 					int32& TagCount = GetReplicatedLooseTags_Mutable().TagMap.FindOrAdd(Tag);
@@ -735,7 +740,7 @@ void UAbilitySystemComponent::UpdateTagMap_Internal(const FGameplayTagContainer&
 	// For removal, reorder calls so that FillParentTags is only called once
 	if (CountDelta > 0)
 	{
-		for (auto TagIt = Container.CreateConstIterator(); TagIt; ++TagIt)
+		for (TArray<FGameplayTag>::TConstIterator TagIt = Container.CreateConstIterator(); TagIt; ++TagIt)
 		{
 			const FGameplayTag& Tag = *TagIt;
 			if (GameplayTagCountContainer.UpdateTagCount(Tag, CountDelta, TagRepState))
@@ -751,7 +756,7 @@ void UAbilitySystemComponent::UpdateTagMap_Internal(const FGameplayTagContainer&
 		RemovedTags.Reserve(Container.Num()); // pre-allocate max number (if all are removed)
 		TArray<FDeferredTagChangeDelegate> DeferredTagChangeDelegates;
 
-		for (auto TagIt = Container.CreateConstIterator(); TagIt; ++TagIt)
+		for (TArray<FGameplayTag>::TConstIterator TagIt = Container.CreateConstIterator(); TagIt; ++TagIt)
 		{
 			const FGameplayTag& Tag = *TagIt;
 			if (GameplayTagCountContainer.UpdateTagCount_DeferredParentRemoval(Tag, CountDelta, DeferredTagChangeDelegates))
@@ -883,7 +888,7 @@ void UAbilitySystemComponent::ResetTagMap()
 
 void UAbilitySystemComponent::NotifyTagMap_StackCountChange(const FGameplayTagContainer& Container)
 {
-	for (auto TagIt = Container.CreateConstIterator(); TagIt; ++TagIt)
+	for (TArray<FGameplayTag>::TConstIterator TagIt = Container.CreateConstIterator(); TagIt; ++TagIt)
 	{
 		const FGameplayTag& Tag = *TagIt;
 		GameplayTagCountContainer.Notify_StackCountChange(Tag);

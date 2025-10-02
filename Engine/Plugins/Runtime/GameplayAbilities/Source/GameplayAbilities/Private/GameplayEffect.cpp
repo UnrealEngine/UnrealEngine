@@ -4872,8 +4872,8 @@ void FActiveGameplayEffectsContainer::RemoveActiveGameplayEffectGrantedTagsAndMo
 	if (IsNetAuthority() || bPredictionRejected || bIrisWithoutTagCountSerializer)
 	{
 		// Update gameplaytag count and broadcast delegate if we are at 0
-		Owner->UpdateTagMap(Effect.Spec.Def->GetGrantedTags(), -1, EGameplayTagReplicationState::None);
-		Owner->UpdateTagMap(Effect.Spec.DynamicGrantedTags, -1, EGameplayTagReplicationState::None);
+		Owner->UpdateTagMap(Effect.Spec.Def->GetGrantedTags(), -1, bIrisWithoutTagCountSerializer ? EGameplayTagReplicationState::TagOnly : EGameplayTagReplicationState::CountToOwner);
+		Owner->UpdateTagMap(Effect.Spec.DynamicGrantedTags, -1, bIrisWithoutTagCountSerializer ? EGameplayTagReplicationState::TagOnly : EGameplayTagReplicationState::CountToOwner);
 	}
 
 	// Update our owner with the blocked ability tags this GameplayEffect adds to them

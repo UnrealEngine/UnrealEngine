@@ -657,14 +657,14 @@ class UAbilitySystemComponent : public UGameplayTasksComponent, public IGameplay
 		UpdateTagMap(GameplayTags, Count, TagRepState);
 	}
 
-	inline void RemoveLooseGameplayTag(const FGameplayTag& GameplayTag, int32 Count = 1)
+	inline void RemoveLooseGameplayTag(const FGameplayTag& GameplayTag, int32 Count = 1, EGameplayTagReplicationState TagRepState = EGameplayTagReplicationState::None)
 	{
-		UpdateTagMap(GameplayTag, -Count, EGameplayTagReplicationState::None);
+		UpdateTagMap(GameplayTag, -Count, TagRepState);
 	}
 
-	inline void RemoveLooseGameplayTags(const FGameplayTagContainer& GameplayTags, int32 Count = 1)
+	inline void RemoveLooseGameplayTags(const FGameplayTagContainer& GameplayTags, int32 Count = 1, EGameplayTagReplicationState TagRepState = EGameplayTagReplicationState::None)
 	{
-		UpdateTagMap(GameplayTags, -Count, EGameplayTagReplicationState::None);
+		UpdateTagMap(GameplayTags, -Count, TagRepState);
 	}
 
 	inline void SetLooseGameplayTagCount(const FGameplayTag& GameplayTag, int32 NewCount, EGameplayTagReplicationState TagRepState = EGameplayTagReplicationState::None)
