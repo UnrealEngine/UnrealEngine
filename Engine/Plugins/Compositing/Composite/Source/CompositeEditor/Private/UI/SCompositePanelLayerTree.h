@@ -128,6 +128,9 @@ private:
 	/** Creates the right click context menu for the tree view */
 	TSharedPtr<SWidget> CreateTreeContextMenu();
 
+	/** Adds a new composite actor to the level */
+	void AddCompositeActor();
+	
 	/** Raised when a new layer is being added to the selected composite actor */
 	void OnLayerAdded(const UClass* InLayerClass);
 
