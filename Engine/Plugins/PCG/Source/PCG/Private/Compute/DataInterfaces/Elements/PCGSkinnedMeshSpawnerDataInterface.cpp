@@ -623,7 +623,6 @@ void UPCGSkinnedMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext*
 	Primitives.AttributeIdOffsetStrides = AttributeIdOffsetStrides;
 	Primitives.SelectorAttributeId = SelectorAttributeId;
 	Primitives.SelectionCDF = PrimitiveSelectionCDF;
-	Primitives.PrimitiveStringKeys = PrimitiveStringKeys;
 	Primitives.PrimitiveMeshBounds = PrimitiveMeshBounds;
 
 	// Useful for debugging instance counts.

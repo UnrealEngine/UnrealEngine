@@ -35,8 +35,6 @@ struct FPCGSpawnerPrimitives
 	TArray<FUintVector4> AttributeIdOffsetStrides;
 
 	int32 SelectorAttributeId = INDEX_NONE;
-
-	TArray<int32> PrimitiveStringKeys;
 };
 
 USTRUCT()

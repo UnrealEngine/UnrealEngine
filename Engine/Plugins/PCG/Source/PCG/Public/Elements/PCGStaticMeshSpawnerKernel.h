@@ -8,7 +8,7 @@
 
 class UPCGStaticMeshSpawnerSettings;
 
-namespace PCGStaticMeshSpawnerConstants
+namespace PCGStaticMeshSpawnerKernelConstants
 {
 	const FName InstanceCountsPinLabel = TEXT("InstanceCounts");
 }
