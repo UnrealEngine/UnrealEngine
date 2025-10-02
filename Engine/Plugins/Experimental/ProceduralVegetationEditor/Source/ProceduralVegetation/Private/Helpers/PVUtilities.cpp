@@ -178,13 +178,6 @@ namespace PV::Utilities
         	return false;
         }
 
-        const FString PackageName = FPaths::Combine(Path, AssetName);
-        if (DoesConflictingPackageExist(PackageName, InClass))
-        {
-			OutError = FString::Format(TEXT("Create a Unique name for the output as another asset of different type {0} exists with same name {1}"), { *InClass->GetName(), *PackageName});
-        	return false;
-        }
-
 		return true;
 	}
 

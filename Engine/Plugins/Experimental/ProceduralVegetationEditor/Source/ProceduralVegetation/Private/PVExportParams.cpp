@@ -29,5 +29,27 @@ bool FPVExportParams::Validate(FString& OutError) const
 		}
 	}
 
+	if (ReplacePolicy == EPVAssetReplacePolicy::Replace)
+	{
+		const TCHAR* ConflictingAssetError = TEXT("Create a Unique name for the output as another asset of different type {0} exists with same name {1}");
+
+		const FString MeshPackagePath = GetOutputMeshPackagePath();
+		if (PV::Utilities::DoesConflictingPackageExist(MeshPackagePath, GetMeshClass()))
+		{
+			OutError = FString::Format(ConflictingAssetError, { *GetMeshClass()->GetName(), *MeshPackagePath });
+			return false;
+		}
+
+		if (ExportMeshType == EPVExportMeshType::SkeletalMesh)
+		{
+			const FString SkeletonPackagePath = GetOutputSkeletonPackagePath();
+			if (PV::Utilities::DoesConflictingPackageExist(SkeletonPackagePath, USkeleton::StaticClass()))
+			{
+				OutError = FString::Format(ConflictingAssetError, { *USkeleton::StaticClass()->GetName(), *SkeletonPackagePath });
+				return false;
+			}
+		}
+	}
+
 	return true;
 }
