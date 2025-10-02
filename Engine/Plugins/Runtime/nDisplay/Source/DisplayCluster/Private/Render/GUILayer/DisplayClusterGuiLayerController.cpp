@@ -20,7 +20,7 @@
 
 TAutoConsoleVariable<bool> CVarPropagateGui(
 	TEXT("nDisplay.GUI.Propagate"),
-	true,
+	false,
 	TEXT("Show GUI on viewports\n")
 	TEXT("0 : Disabled\n")
 	TEXT("1 : Enabled\n"),
