@@ -10,6 +10,7 @@ export interface ICommitIdField {
 export interface ICommitIdFieldProps {
     defaultCommitId?: CommitId;
     label?: string;
+    disabled?: boolean;
     placeholder?: string;
     onChange?: (commitId: CommitId | undefined) => void;
 }
@@ -23,7 +24,8 @@ export const CommitIdField = React.forwardRef<ICommitIdField, ICommitIdFieldProp
     }));
 
     return <Stack>
-        <TextField label={props?.label}
+        <TextField disabled={props?.disabled} label={props?.label}
+            spellCheck={false} autoComplete="off"
             placeholder={props?.placeholder}
             value={commitId ?? ""}
 
