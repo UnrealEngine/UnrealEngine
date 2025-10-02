@@ -11,6 +11,12 @@
 
 void ULiveLinkFaceSourceBlueprint::CreateLiveLinkFaceSource(FLiveLinkSourceHandle& OutLiveLinkFaceSource, bool& bOutSucceeded)
 {
+	if (!IModularFeatures::Get().IsModularFeatureAvailable(ILiveLinkClient::ModularFeatureName))
+	{
+		bOutSucceeded = false;
+		return;
+	}
+
 	TSharedPtr<FLiveLinkFaceSource> LiveLinkFaceSource = MakeShared<FLiveLinkFaceSource>("");
 
 	ILiveLinkClient& LiveLinkClient = IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
@@ -23,6 +29,12 @@ void ULiveLinkFaceSourceBlueprint::CreateLiveLinkFaceSource(FLiveLinkSourceHandl
 
 void ULiveLinkFaceSourceBlueprint::Connect(const FLiveLinkSourceHandle& InLiveLinkFaceSource, const FString& InSubjectName, const FString& InAddress, bool& bOutSucceeded, int32 InPort)
 {
+	if (!IModularFeatures::Get().IsModularFeatureAvailable(ILiveLinkClient::ModularFeatureName))
+	{
+		bOutSucceeded = false;
+		return;
+	}
+
 	ILiveLinkClient& LiveLinkClient = IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
 
 	if (InLiveLinkFaceSource.SourcePointer && InLiveLinkFaceSource.SourcePointer->GetSourceType().ToString() == FLiveLinkFaceSource::SourceType.ToString())

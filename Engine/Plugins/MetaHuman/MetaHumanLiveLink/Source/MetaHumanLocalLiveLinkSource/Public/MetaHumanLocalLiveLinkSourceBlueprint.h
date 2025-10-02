@@ -33,8 +33,10 @@ struct FMetaHumanLiveLinkVideoTrack
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Live Link")
 	FString Name;
 
+	UPROPERTY()
 	int32 Index = -1;
 
+	UPROPERTY()
 	FMetaHumanLiveLinkVideoDevice VideoDevice;
 };
 
@@ -55,8 +57,10 @@ struct FMetaHumanLiveLinkVideoFormat
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Live Link")
 	FString Name;
 
+	UPROPERTY()
 	int32 Index = -1;
 
+	UPROPERTY()
 	FMetaHumanLiveLinkVideoTrack VideoTrack;
 };
 
@@ -90,8 +94,10 @@ struct FMetaHumanLiveLinkAudioTrack
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Live Link")
 	FString Name;
 
+	UPROPERTY()
 	int32 Index = -1;
 
+	UPROPERTY()
 	FMetaHumanLiveLinkAudioDevice AudioDevice;
 };
 
@@ -112,8 +118,10 @@ struct FMetaHumanLiveLinkAudioFormat
 	UPROPERTY(BlueprintReadOnly, Category = "MetaHuman Live Link")
 	FString Name;
 
+	UPROPERTY()
 	int32 Index = -1;
 
+	UPROPERTY()
 	FMetaHumanLiveLinkAudioTrack AudioTrack;
 };
 

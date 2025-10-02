@@ -63,9 +63,24 @@ public:
 	HRESULT OnClockSetRate(MFTIME, float) { return S_OK; }
 
 	// IMFSampleGrabberSinkCallback methods
-	HRESULT OnSetPresentationClock(IMFPresentationClock* InPresentationClock) { PresentationClock = InPresentationClock; return S_OK; }
+	HRESULT OnSetPresentationClock(IMFPresentationClock* InPresentationClock) 
+	{ 
+		if (PresentationClock)
+		{
+			PresentationClock->Release();
+		}
+
+		PresentationClock = InPresentationClock;
+		
+		if (PresentationClock)
+		{
+			PresentationClock->AddRef();
+		}
+
+		return S_OK; 
+	}
 	HRESULT OnProcessSample(REFGUID, DWORD, LONGLONG InSampleTime, LONGLONG, const BYTE* InSampleBuffer, DWORD InSampleSize);
-	HRESULT OnShutdown() { return S_OK; }
+	HRESULT OnShutdown() { return OnSetPresentationClock(nullptr); }
 
 	FCriticalSection VideoSampleMutex;
 	TArray<FVideoSample> VideoSamples;
