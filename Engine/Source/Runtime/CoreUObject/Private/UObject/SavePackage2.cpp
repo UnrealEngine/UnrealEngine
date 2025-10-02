@@ -1670,7 +1670,7 @@ ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 
 #if WITH_EDITORONLY_DATA
 		// Build ImportTypeHierarchies
-		if (!SaveContext.IsCooking())
+		if (!SaveContext.IsCooking() && UE::Serialization::Private::FImportTypeHierarchy::IsSerializationEnabled())
 		{
 			SCOPED_SAVETIMER(UPackage_Save_BuildImportTypeHierarchies);
 
@@ -2506,7 +2506,7 @@ ESavePackageResult WritePackageHeader(FStructuredArchive::FRecord& StructuredArc
 	Linker->Summary.ImportTypeHierarchiesCount = 0;
 	Linker->Summary.ImportTypeHierarchiesOffset = 0;
 
-	if (!SaveContext.IsCooking())
+	if (!SaveContext.IsCooking() && UE::Serialization::Private::FImportTypeHierarchy::IsSerializationEnabled())
 	{
 		SCOPED_SAVETIMER(UPackage_Save_SaveImportTypeHierarchies);
 		

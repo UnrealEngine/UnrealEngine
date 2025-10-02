@@ -2723,21 +2723,21 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::SerializeImportTypeHierarchies()
 {
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FLinkerLoad::SerializeImportTypeHierarchies"), STAT_LinkerLoad_SerializeImportTypeHierarchies, STATGROUP_LinkerLoad);
 
-	// Skip serializing import types if the package does not include any
-	if (bHasSerializedImportTypeHierarchies || (Summary.ImportTypeHierarchiesCount == 0) || (Summary.ImportTypeHierarchiesOffset == 0))
+	if (!UE::Serialization::Private::FImportTypeHierarchy::IsSerializationEnabled())
 	{
 		return LINKER_Loaded;
 	}
 
-	if (!IsTextFormat())
+	// Skip serializing import types if the package does not include any or when dealing with a text format.
+	if (bHasSerializedImportTypeHierarchies || (Summary.ImportTypeHierarchiesCount == 0) || (Summary.ImportTypeHierarchiesOffset == 0) || IsTextFormat())
 	{
-		Seek(Summary.ImportTypeHierarchiesOffset);
+		return LINKER_Loaded;
 	}
+
+	Seek(Summary.ImportTypeHierarchiesOffset);
 
 	FStructuredArchive::FStream Stream = StructuredArchiveRootRecord->EnterStream(TEXT("ImportTypeHierarchies"));
 	Stream << ImportTypeHierarchies;
-
-	bHasSerializedImportTypeHierarchies = true;
 
 	// Return whether we finished this step and it's safe to start with the next.
 	if (Stream.GetUnderlyingArchive().IsCriticalError())
@@ -2748,6 +2748,9 @@ FLinkerLoad::ELinkerStatus FLinkerLoad::SerializeImportTypeHierarchies()
 	{
 		return LINKER_TimedOut;
 	}
+
+	bHasSerializedImportTypeHierarchies = true;
+
 	return LINKER_Loaded;
 }
 
