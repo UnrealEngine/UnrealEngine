@@ -94,12 +94,12 @@ public:
 
 struct TextureExporter
 {
-	static TEXTUREGRAPHENGINE_API FExportMapSettings		GetExportSettingsForTarget(FExportSettings& ExportSettings, TiledBlobPtr BlobObj, FName Name);
-	static TEXTUREGRAPHENGINE_API AsyncBool				ExportAllMapsAsUAsset(UMixInterface* MixObj, const FString& OutputFolder, const FExportSettings& ExportSettings);
-	static TEXTUREGRAPHENGINE_API AsyncBool				ExportAsUAsset(UMixInterface* MixObj, const FExportSettings& ExportSettings, FString C);
-	static TEXTUREGRAPHENGINE_API void						ExportAsUAsset(UMixInterface* MixObj, FName AssetName, FString CurrentPath, const FExportSettings& Setting);
-	static TEXTUREGRAPHENGINE_API AsyncInt					ExportRawAsUAsset(RawBufferPtr RawObj,const FExportMapSettings& Setting, const FString& CompletePath, const FName& TextureName);
-	static TEXTUREGRAPHENGINE_API bool						IsPackageNameValid(FString Path, FString AssetName);
+	static TEXTUREGRAPHENGINE_API FExportMapSettings	GetExportSettingsForTarget(FExportSettings& ExportSettings, TiledBlobPtr BlobObj, FName Name);
+	static TEXTUREGRAPHENGINE_API AsyncInt				ExportAllMapsAsUAsset(UMixInterface* MixObj, const FString& OutputFolder, TSharedRef<FExportSettings> SettingsRef);
+	static TEXTUREGRAPHENGINE_API AsyncInt				ExportAsUAsset(UMixInterface* MixObj, TSharedRef<FExportSettings> SettingsRef, FString C);
+	static TEXTUREGRAPHENGINE_API void					ExportAsUAsset(UMixInterface* MixObj, FName AssetName, FString CurrentPath, TSharedRef<FExportSettings> SettingsRef);
+	static TEXTUREGRAPHENGINE_API AsyncInt				ExportRawAsUAsset(RawBufferPtr RawObj,const FExportMapSettings& Setting, const FString& CompletePath, const FName& TextureName);
+	static TEXTUREGRAPHENGINE_API bool					IsPackageNameValid(FString Path, FString AssetName);
 	static TEXTUREGRAPHENGINE_API bool 					IsFileNameValid(FName FileName, FText& Reason);
 	static TEXTUREGRAPHENGINE_API bool 					IsFolderPathValid(FString FolderPath, FText& Reason);
 	static TEXTUREGRAPHENGINE_API bool 					IsFilePathValid(const FName InFileName, const FName InFolderPath, FString& OutErrors);

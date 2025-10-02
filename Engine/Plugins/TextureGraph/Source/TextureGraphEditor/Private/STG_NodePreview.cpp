@@ -17,7 +17,6 @@
 #include "Engine/Texture2D.h"
 
 #define LOCTEXT_NAMESPACE "STG_NodePreview"
-
 UE::ImageWidgets::IImageViewer::FImageInfo FNodeViewer::GetCurrentImageInfo() const
 {
 	if (NodeTexture)
@@ -389,7 +388,8 @@ void STG_NodePreviewWidget::Update() const
 		{
 			Blob = Variant.GetTexture().RasterBlob;
 			ImageSize = FIntPoint {(int32)Blob->GetWidth(), (int32)Blob->GetHeight()};
-
+			TWeakPtr<FNodeViewer> WeakViewer = NodeViewer;
+			TWeakPtr<UE::ImageWidgets::SImageViewport> WeakViewport = Viewport;
 			if (Blob->IsTiled())
 			{
 				Blob->OnFinalise()
@@ -398,19 +398,34 @@ void STG_NodePreviewWidget::Update() const
 							const TiledBlobPtr BlobTiled = std::static_pointer_cast<TiledBlob>(Blob);
 							return BlobTiled->CombineTiles(false, false);
 						})
-					.then([this, Blob]()
+					.then([WeakViewer, WeakViewport, Blob]()
 						{
-							FIntPoint ImageSize = FIntPoint {(int32)Blob->GetWidth(), (int32)Blob->GetHeight()};
-							NodeViewer->SetTexture(Blob);
-							Viewport->ResetZoom(ImageSize);
+							Util::OnGameThread([WeakViewer, WeakViewport, Blob]()
+							{
+								const auto PinnedViewer   = WeakViewer.Pin();
+								const auto PinnedViewport = WeakViewport.Pin();
+								if (!PinnedViewer || !PinnedViewport)
+								{
+									return; // widget/editor closed; nothing to do
+								}
+								FIntPoint ImageSize = FIntPoint {(int32)Blob->GetWidth(), (int32)Blob->GetHeight()};
+								PinnedViewer->SetTexture(Blob);
+								PinnedViewport->ResetZoom(ImageSize);
+							});
 						});
 			}
 			else
 			{
-				Blob->OnFinalise().then([this, Blob]()
-					{
-						NodeViewer->SetTexture(Blob);
-					});
+				Blob->OnFinalise().then([WeakViewer, Blob]()
+				{
+					Util::OnGameThread([WeakViewer, Blob]()
+						{
+							if (const auto PinnedViewer   = WeakViewer.Pin())
+							{
+								PinnedViewer->SetTexture(Blob);
+							}
+						});
+				});
 			}
 		}
 		else if(Variant.IsColor())

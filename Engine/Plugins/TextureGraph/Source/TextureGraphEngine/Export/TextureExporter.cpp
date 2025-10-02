@@ -86,14 +86,14 @@ bool TextureExporter::IsFilePathValid(const FName InFileName, const FName InFold
 
 	return OutErrors.IsEmpty();
 }
-AsyncBool TextureExporter::ExportAllMapsAsUAsset(UMixInterface* MixObj, const FString& OutputFolder, const FExportSettings& ExportSettings)
+AsyncInt TextureExporter::ExportAllMapsAsUAsset(UMixInterface* MixObj, const FString& OutputFolder, TSharedRef<FExportSettings> SettingsRef)
 {
 	FInvalidationDetails Details;
 	Details.Mix = MixObj;
 	Details.All();
 	JobBatchPtr Batch = JobBatch::Create(Details);
 	MixUpdateCyclePtr Cycle = Batch->GetCycle();
-	const ExportMaps Maps = ExportSettings.ExportPreset;
+	const ExportMaps Maps = SettingsRef->ExportPreset;
 	for (const auto& ExportMap : Maps)
 	{
 		auto& MapSettings = ExportMap.second;
@@ -105,35 +105,37 @@ AsyncBool TextureExporter::ExportAllMapsAsUAsset(UMixInterface* MixObj, const FS
 		T_ExportAsUAsset::ExportAsUAsset(Cycle, 0, ExportMap.second, Path);
 	}
 	TextureGraphEngine::GetScheduler()->AddBatch(Batch);
-	return cti::make_continuable<bool>([=](auto&& Promise) mutable
+	return cti::make_continuable<int32>([Batch, SettingsRef](auto&& Promise) mutable
 	{
-		Batch->OnDone([=, FWD_PROMISE(Promise)](JobBatch*) mutable
+		Batch->OnDone([SettingsRef, FWD_PROMISE(Promise)](JobBatch*) mutable
 		{
-			Promise.set_value(true);
+			Promise.set_value(SettingsRef->MapsExported);
 		});
 	});
 }
 AsyncInt TextureExporter::ExportRawAsUAsset(RawBufferPtr RawObj,const FExportMapSettings& Setting, const FString& CompletePath, const FName& TextureName)
 {
-	return cti::make_continuable<int32>([RawObj,Setting, CompletePath, TextureName](auto Promise) mutable {
-		FText PathError;
-		FPaths::ValidatePath(CompletePath, &PathError);
-		if (CompletePath.IsEmpty())
-		{
-			UE_LOG(LogTexture, Warning, TEXT("Provide path is empty!"));
-			Promise.set_value(-1);
-		}
-		else if (!PathError.IsEmpty())
-		{
-			UE_LOG(LogTexture, Warning, TEXT("Invalid file path provided: %s"), *(PathError.ToString()));
-			Promise.set_value(-1);
-		}
+	FText PathError;
+	FPaths::ValidatePath(CompletePath, &PathError);
+	if (CompletePath.IsEmpty())
+	{
+		UE_LOG(LogTexture, Warning, TEXT("Provide path is empty!"));
+		return cti::make_ready_continuable(-1);
+	}
+	else if (!PathError.IsEmpty())
+	{
+		UE_LOG(LogTexture, Warning, TEXT("Invalid file path provided: %s"), *(PathError.ToString()));
+		return cti::make_ready_continuable(-1);
+	}
 		
-		if (!RawObj || RawObj->GetData() == nullptr)
-		{
-			UE_LOG(LogTexture, Warning, TEXT("Can't export with invalid RawBuffer: %s"), *(RawObj->GetName()));
-			Promise.set_value(-1);
-		}
+	if (!RawObj || RawObj->GetData() == nullptr)
+	{
+		UE_LOG(LogTexture, Warning, TEXT("Can't export with invalid RawBuffer: %s"), (RawObj != nullptr) ? *RawObj->GetName() : TEXT("nullptr"));
+		return cti::make_ready_continuable(-1);
+	}
+		
+	return cti::make_continuable<int32>([RawObj,Setting, CompletePath, TextureName](auto Promise) mutable
+	{
 		
 		const EPixelFormat PixelFormat = BufferDescriptor::BufferPixelFormat(RawObj->GetDescriptor().Format, RawObj->GetDescriptor().ItemsPerPoint);
 		const ETextureSourceFormat SourceFormat = TextureHelper::GetTextureSourceFormat(RawObj->GetDescriptor().Format, RawObj->GetDescriptor().ItemsPerPoint);
@@ -276,7 +278,7 @@ AsyncInt TextureExporter::ExportRawAsUAsset(RawBufferPtr RawObj,const FExportMap
 #endif
 	});
 }
-AsyncBool TextureExporter::ExportAsUAsset(UMixInterface* MixObj, const FExportSettings& ExportSettings, FString CurrentPath)
+AsyncInt TextureExporter::ExportAsUAsset(UMixInterface* MixObj, TSharedRef<FExportSettings> ExportSettings, FString CurrentPath)
 {
 	return ExportAllMapsAsUAsset(MixObj, CurrentPath, ExportSettings);
 }
@@ -296,7 +298,7 @@ FExportMapSettings TextureExporter::GetExportSettingsForTarget(FExportSettings& 
 	TargetMap.OnDone.BindRaw(&ExportSettings, &FExportSettings::OnMapExportDone);
 	return TargetMap;
 }
-void TextureExporter::ExportAsUAsset(UMixInterface* MixObj, FName AssetName, FString CurrentPath, const FExportSettings& Setting)
+void TextureExporter::ExportAsUAsset(UMixInterface* MixObj, FName AssetName, FString CurrentPath, TSharedRef<FExportSettings> Setting)
 {
 	ExportAllMapsAsUAsset(MixObj, CurrentPath, Setting);
 }

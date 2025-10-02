@@ -21,7 +21,7 @@ FTextureGraphErrorReport FTG_EditorErrorReporter::Report(int32 ErrorId, const FS
 	{
 		// we update the error message on the EdNode 
 		auto FormattedMsg = Report.GetFormattedMessage();
-		if (Editor)
+		if (Editor && IsValid(Editor->TG_EdGraph))
 		{
 			auto EdNode = Editor->TG_EdGraph->GetViewModelNode(NodeObj->GetId());
 
@@ -75,7 +75,7 @@ void FTG_EditorErrorReporter::Clear()
 			// Expect the reference object to be a TG_Node
 			const UTG_Node* NodeObj = Cast<UTG_Node>(Error.ReferenceObj);
 
-			if (NodeObj && Editor)
+			if (NodeObj && Editor && IsValid(Editor->TG_EdGraph))
 			{
 				auto EdNode = Editor->TG_EdGraph->GetViewModelNode(NodeObj->GetId());
 
