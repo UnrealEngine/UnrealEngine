@@ -167,11 +167,6 @@ public:
         return Ar;
     }
 
-	/**
-	 * Returns the parameter space of FNewSpline. All public functions taking a parameter are only defined when the provided value is in this interval.
-	 * @return [0, NumSegments] when NumSegment != 0, otherwise undefined (empty interval).
-	 */
-	FInterval1f GetSegmentSpace() const;
 	float GetSegmentLength(const int32 Index, const float Param, const FVector& Scale3D = FVector(1.0f)) const;
 	float GetSplineLength();
 	
@@ -205,9 +200,11 @@ public:
 	void SetSplinePointType(int32 Index, EInterpCurveMode Type);
 	EInterpCurveMode GetSplinePointType(int32 Index) const;
 
+	void SetParameterAtIndex(int32 Index, float Parameter);
 	float GetParameterAtIndex(int32 Index) const;
 	float GetParameterAtDistance(float Distance);
 	float GetDistanceAtParameter(float Parameter);
+	int32 GetIndexAtParameter(float Parameter) const;
 
     virtual float FindNearest(const FVector& InLocation, float& OutSquaredDistance) const override;
     float FindNearestOnSegment(const FVector& InLocation, int32 SegmentIndex, float& OutSquaredDistance) const;
@@ -295,23 +292,17 @@ private:
 	
 	int32 ReparamStepsPerSegment = 10;
 
+	// valid when the spline has 1 point. this lets us remember the desired parameter value to integrate it into the actual knot vector which doesn't exist til we have a full segment
+	TOptional<float> FirstPointParameter;
+
+	// Valid when the spline is looped and the update parameters specify an override loop parameter (i.e. the parameter of the virtual closing point).
+	TOptional<float> LoopParameter;
+	
 private:
 
 	// In order for FSpline to access the parameter mapping functions below.
 	// The alternative is to redefine a bunch of MultiSpline functions to do the remapping internally, but this is a bit of a pain.
 	friend struct FSpline;
-	
-	/** Convert from [0, 1] to [0, NumSegments] */
-	float FromNormalizedSpace(float Parameter) const;
-	
-	/** Convert from [0, NumSegments] to [0, 1] */
-	float ToNormalizedSpace(float Parameter) const;
-
-	/** Convert from internal spline space to [0, NumSegments] */
-	float FromInternalSplineSpace(float Parameter) const;
-	
-	/** Convert from [0, NumSegments] to internal spline space */
-	float ToInternalSplineSpace(float Parameter) const;
 
 	void MarkReparamTableDirty();
 	
@@ -357,7 +348,7 @@ int32 FNewSpline::AddAttributeValue(FName Name, const AttrType& Value, float Par
 		ControlPointType ControlPoint = ControlPointType(Value);
 		int32 NumPoints = Channel->GetNumPoints();
 
-		float ParentSpaceParameter = ToInternalSplineSpace(Parameter);
+		float ParentSpaceParameter = Parameter;
 		FInterval1f MappedChildSpace = GetMappedChildSpace(Name);
 		
 		// Special case for empty spline
@@ -448,13 +439,13 @@ void FNewSpline::RemoveAttributeValue(FName Name, int32 Index)
 			if (Index == 0)
 			{
 				FInterval1f NewMappingRange = GetMappedChildSpace(Name);
-				NewMappingRange.Min = ToInternalSplineSpace(GetAttributeParameter<AttrType>(Name, Index + 1));
+				NewMappingRange.Min = GetAttributeParameter<AttrType>(Name, Index + 1);
 				SetAttributeChannelRange(Name, NewMappingRange, EMappingRangeSpace::Parent);
 			}
 			else if (Index == Channel->GetNumPoints() - 1)
 			{
 				FInterval1f NewMappingRange = GetMappedChildSpace(Name);
-				NewMappingRange.Max = ToInternalSplineSpace(GetAttributeParameter<AttrType>(Name, Index - 1));
+				NewMappingRange.Max = GetAttributeParameter<AttrType>(Name, Index - 1);
 				SetAttributeChannelRange(Name, NewMappingRange, EMappingRangeSpace::Parent);
 			}
 		}
@@ -496,7 +487,7 @@ int32 FNewSpline::SetAttributeParameter(const FName& Name, int32 Index, float Pa
 	
 	if (AttrSplineType* Channel = GetTypedAttributeChannel<AttrSplineType>(Name))
 	{
-		float ParentSpaceParameter = ToInternalSplineSpace(Parameter);
+		float ParentSpaceParameter = Parameter;
 
 		// Prevent collapse of the channel space and keep it starting at 0.
 		auto SanitizeChannelSpace = [Channel]()
@@ -517,7 +508,7 @@ int32 FNewSpline::SetAttributeParameter(const FName& Name, int32 Index, float Pa
 		// Uses current value of Index and ParentSpaceParameter at the time of calling to update the attribute parameter.
 		auto SetParentSpaceParameter = [this, &ParentSpaceParameter, Name, Channel, &Index]() -> int32
 		{
-			const float CurrentChildSpaceParameter = MapParameterToChildSpace(Name, ToInternalSplineSpace(GetAttributeParameter<AttrType>(Name, Index)));
+			const float CurrentChildSpaceParameter = MapParameterToChildSpace(Name, GetAttributeParameter<AttrType>(Name, Index));
 			const float DesiredChildSpaceParameter = MapParameterToChildSpace(Name, ParentSpaceParameter);
 
 			constexpr float MinStep = 2.f * UE_KINDA_SMALL_NUMBER;
@@ -571,7 +562,7 @@ int32 FNewSpline::SetAttributeParameter(const FName& Name, int32 Index, float Pa
 			}
 
 			float ParentSpaceUpperBound = GetMappedChildSpace(Name).Max;
-			const float NeighborParentSpaceParameter = ToInternalSplineSpace(GetAttributeParameter<AttrType>(Name, Index + 1));
+			const float NeighborParentSpaceParameter = GetAttributeParameter<AttrType>(Name, Index + 1);
 			const bool bAttributesWillReorder = ParentSpaceParameter > NeighborParentSpaceParameter;
 
 			// If the end point is passing its neighbor, we need to actually reshuffle the points.
@@ -627,7 +618,7 @@ int32 FNewSpline::SetAttributeParameter(const FName& Name, int32 Index, float Pa
 			}
 
 			float ParentSpaceLowerBound = GetMappedChildSpace(Name).Min;
-			const float NeighborParentSpaceParameter = ToInternalSplineSpace(GetAttributeParameter<AttrType>(Name, Index - 1));
+			const float NeighborParentSpaceParameter = GetAttributeParameter<AttrType>(Name, Index - 1);
 			const bool bAttributesWillReorder = ParentSpaceParameter < NeighborParentSpaceParameter;
 			
 			// If the end point is passing its neighbor, we need to actually reshuffle the points.
@@ -705,7 +696,7 @@ float FNewSpline::GetAttributeParameter(const FName& Name, int32 Index) const
 	
 	if (AttrSplineType* Channel = GetTypedAttributeChannel<AttrSplineType>(Name))
 	{
-		return FromInternalSplineSpace(MapParameterFromChildSpace(Name, Channel->GetParameter(Index)));
+		return MapParameterFromChildSpace(Name, Channel->GetParameter(Index));
 	}
 	return 0.0f;
 }
@@ -750,9 +741,11 @@ public:
 	void SetSplinePointType(int32 Index, EInterpCurveMode Type);
 	EInterpCurveMode GetSplinePointType(int32 Index) const;
 
+	void SetParameterAtIndex(int32 Index, float Parameter);
 	float GetParameterAtIndex(int32 Index) const;
 	float GetParameterAtDistance(float Distance) const;
 	float GetDistanceAtParameter(float Parameter) const;
+	int32 GetIndexAtParameter(float Parameter) const;
 	
 	/* Parameter Interface */
 
@@ -1055,6 +1048,16 @@ EInterpCurveMode FSpline::GetSplinePointType(int32 Index) const
 	}
 }
 
+void FSpline::SetParameterAtIndex(int32 Index, float Parameter)
+{
+	switch (CurrentImplementation)
+	{
+	default: break;
+	case 1: LegacyData->SetParameterAtIndex(Index, Parameter); break;
+	case 2: NewData->SetParameterAtIndex(Index, Parameter); break;
+	}
+}
+
 float FSpline::GetParameterAtIndex(int32 Index) const
 {
 	switch (CurrentImplementation)
@@ -1082,6 +1085,16 @@ float FSpline::GetDistanceAtParameter(float Parameter) const
 	default: return 0.f;
 	case 1: return LegacyData->GetDistanceAtParameter(Parameter);
 	case 2: return NewData->GetDistanceAtParameter(Parameter);
+	}
+}
+
+int32 FSpline::GetIndexAtParameter(float Parameter) const
+{
+	switch (CurrentImplementation)
+	{
+	default: return INDEX_NONE;
+	case 1: return LegacyData->GetIndexAtParameter(Parameter);
+	case 2: return NewData->GetIndexAtParameter(Parameter);
 	}
 }
 
@@ -1352,7 +1365,7 @@ AttrType FSpline::EvaluateAttribute(float Param, FName AttributeName) const
 {
 	if (NewData && SupportsAttributes())
 	{
-		return NewData->EvaluateAttribute<AttrType>(AttributeName, NewData->ToInternalSplineSpace(Param));
+		return NewData->EvaluateAttribute<AttrType>(AttributeName, Param);
 	}
 	return AttrType(0);
 }
@@ -1799,6 +1812,8 @@ FNewSpline::FNewSpline(const FLegacySpline& Other)
 	CreateAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName);
 	
 	TArray<FTangentBezierControlPoint> Points;
+	TArray<UE::Geometry::Spline::FKnot> KnotVector;
+	
     for (int32 Idx = 0; Idx < Other.GetNumControlPoints(); Idx++)
     {
 	    FTangentBezierControlPoint& Point = Points.AddDefaulted_GetRef();
@@ -1807,10 +1822,15 @@ FNewSpline::FNewSpline(const FLegacySpline& Other)
     	Point.TangentIn = Other.GetInTangent(Idx);
     	Point.TangentOut = Other.GetOutTangent(Idx);
     	Point.TangentMode = ConvertInterpCurveModeToTangentMode(Other.GetSplinePointType(Idx));
+    	
+    	const uint32 KnotMultiplicity = Idx == 0 || Idx == Other.GetNumControlPoints() - 1 ? 4 : 3;
+        KnotVector.Emplace(Other.GetParameterAtIndex(Idx), KnotMultiplicity);
     }
 
 	// initialize spline
 	GetSpline().SetControlPoints(Points);
+	GetSpline().SetKnotVector(KnotVector);
+	
 	ResetRotation();
 	ResetScale();
 	
@@ -1825,6 +1845,9 @@ FNewSpline::FNewSpline(const FLegacySpline& Other)
 
 	FSpline::FUpdateSplineParams UpdateParams;
 	UpdateParams.bClosedLoop = Other.GetSplinePointsPosition().bIsLooped;
+	UpdateParams.LoopPosition = Other.GetSplinePointsPosition().Points.Num() > 0
+		? Other.GetSplinePointsPosition().Points.Last().InVal + Other.GetSplinePointsPosition().LoopKeyOffset
+		: 0.f;
 	
     UpdateSpline(UpdateParams);
 }
@@ -1835,6 +1858,8 @@ FNewSpline::FNewSpline(const FSplineCurves& Other)
 	CreateAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName);
 	
 	TArray<FTangentBezierControlPoint> Points;
+	TArray<UE::Geometry::Spline::FKnot> KnotVector;
+	
     for (int32 Idx = 0; Idx < Other.Position.Points.Num(); Idx++)
     {
 	    const FInterpCurvePoint<FVector>& Position = Other.Position.Points[Idx];
@@ -1845,27 +1870,41 @@ FNewSpline::FNewSpline(const FSplineCurves& Other)
     	Point.TangentIn = Position.ArriveTangent;
     	Point.TangentOut = Position.LeaveTangent;
     	Point.TangentMode = ConvertInterpCurveModeToTangentMode(Position.InterpMode);
+
+    	const uint32 KnotMultiplicity = Idx == 0 || Idx == Other.Position.Points.Num() - 1 ? 4 : 3;
+    	KnotVector.Emplace(Position.InVal, KnotMultiplicity);
     }
 	
 	// initialize spline
 	GetSpline().SetControlPoints(Points);
+	GetSpline().SetKnotVector(KnotVector);
+	
 	ResetRotation();
 	ResetScale();
 	
     // setup rotation/scale attributes
     for (int32 Idx = 0; Idx < GetSpline().GetNumPoints(); Idx++)
     {
-		const FQuat& Rotation = Other.Rotation.Points[Idx].OutVal;
-		const FVector& Scale = Other.Scale.Points[Idx].OutVal;
-    	
-		SetAttributeValue<FQuat>(RotationAttrName, Rotation, Idx);
-		SetAttributeValue<FVector>(ScaleAttrName, Scale, Idx);
+		if (Other.Rotation.Points.IsValidIndex(Idx))
+		{
+			const FQuat& Rotation = Other.Rotation.Points[Idx].OutVal;
+			SetAttributeValue<FQuat>(RotationAttrName, Rotation, Idx);
+		}
+
+    	if (Other.Scale.Points.IsValidIndex(Idx))
+    	{
+    		const FVector& Scale = Other.Scale.Points[Idx].OutVal;
+    		SetAttributeValue<FVector>(ScaleAttrName, Scale, Idx);
+    	}
     }
 
 	ValidateRotScale();
 	
 	FSpline::FUpdateSplineParams UpdateParams;
 	UpdateParams.bClosedLoop = Other.Position.bIsLooped;
+	UpdateParams.LoopPosition = Other.Position.Points.Num() > 0
+		? Other.Position.Points.Last().InVal + Other.Position.LoopKeyOffset
+		: 0.f;
 	
     UpdateSpline(UpdateParams);
 }
@@ -1904,17 +1943,13 @@ bool FNewSpline::Serialize(FArchive& Ar)
     return true;
 }
 
-FInterval1f FNewSpline::GetSegmentSpace() const
-{
-	return GetNumberOfSegments() == 0 ? FInterval1f::Empty() : FInterval1f(0.f, static_cast<float>(GetNumberOfSegments()));
-}
-
 float FNewSpline::GetSegmentLength(const int32 Index, const float Param, const FVector& Scale3D) const
 {
 	const int32 NumPoints = GetSpline().GetNumPoints();
 	const int32 LastPoint = NumPoints - 1;
+	const int32 LastSegment = GetNumberOfSegments() - 1;
 
-	check(Index >= 0 && ((IsClosedLoop() && Index < NumPoints) || (!IsClosedLoop() && Index < LastPoint)));
+	check(Index >= 0 && Index <= LastSegment);
 	check(Param >= 0.0f && Param <= 1.0f);
 
 	// Evaluate the length of a Hermite spline segment.
@@ -1938,10 +1973,12 @@ float FNewSpline::GetSegmentLength(const int32 Index, const float Param, const F
 		{ 0.90617985f, 0.23692688f }
 	};
 
+	const float TangentScaleFactor = GetSegmentParameterRange(Index).Length();
+	
 	const auto& P0 = GetSpline().GetValue(Index);
-	const auto& T0 = GetSpline().GetTangentOut(Index);
+	const auto& T0 = GetSpline().GetTangentOut(Index) * TangentScaleFactor;
 	const auto& P1 = GetSpline().GetValue(Index == LastPoint ? 0 : Index + 1);
-	const auto& T1 = GetSpline().GetTangentOut(Index == LastPoint ? 0 : Index + 1);
+	const auto& T1 = GetSpline().GetTangentOut(Index == LastPoint ? 0 : Index + 1) * TangentScaleFactor;
 
 	// Special cases for linear
 	if (GetSpline().GetTangentModes()[Index] == UE::Geometry::Spline::ETangentMode::Linear)
@@ -1972,21 +2009,47 @@ float FNewSpline::GetSegmentLength(const int32 Index, const float Param, const F
 float FNewSpline::GetSplineLength()
 {	
 	// Evaluate the ParamToLength channel at the very end of the spline
-	const float MaxParameter = static_cast<float>(GetNumberOfSegments());
-    return GetDistanceAtParameter(MaxParameter);
+    return GetDistanceAtParameter(GetParameterSpace().Max);
 }
 
 void FNewSpline::SetClosedLoop(bool bInClosedLoop)
 {
-    GetSpline().SetClosedLoop(bInClosedLoop);
+	if (!IsClosedLoop() && GetSpline().GetNumPoints() <= 1)
+	{
+		// Can't close splines with 1 point
+		return;
+	}
+
+	bool bShouldActuallyClose = bInClosedLoop;
+
+	// To mimic FSplineCurves properly, we need to ignore closing requests if the override loop parameter is not greater than our final point's parameter.
+	if (bInClosedLoop && LoopParameter.IsSet())
+	{
+		if (LoopParameter.GetValue() <= GetSpline().GetParameter(GetSpline().GetNumPoints() - 1))
+		{
+			bShouldActuallyClose = false;
+		}
+	}
+	
+    GetSpline().SetClosedLoop(bShouldActuallyClose);
+
+	if (bShouldActuallyClose)
+	{
+		// Do not subtract 1, GetNumPoints() ignores the closing point, so we add 1 back.
+		const int32 ClosingPointIdx = GetSpline().GetNumPoints();
+		const float LoopKeyParameter = LoopParameter.IsSet() ? LoopParameter.GetValue() : GetSpline().GetParameter(ClosingPointIdx - 1) + 1.f;
+		GetSpline().SetParameter(ClosingPointIdx, LoopKeyParameter);
+	}
 	
 	UE::Geometry::Spline::TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName);
-	ScaleChild->SetClosedLoop(bInClosedLoop);
+	ScaleChild->SetClosedLoop(bShouldActuallyClose);
 	ScaleChild->SetKnotVector(GetSpline().GetKnotVector());
 		
 	UE::Geometry::Spline::TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FQuat>>(RotationAttrName);
-	RotChild->SetClosedLoop(bInClosedLoop);
+	RotChild->SetClosedLoop(bShouldActuallyClose);
 	RotChild->SetKnotVector(GetSpline().GetKnotVector());
+
+	MarkLegacyCurvesDirty();
 	
     UpdateSpline();
 }
@@ -2030,6 +2093,28 @@ void FNewSpline::ResetScale()
 
 void FNewSpline::AddPoint(const FSplinePoint& Point)
 {
+	auto UpperBound = [this](float Value)
+	{
+		int32 Count = GetSpline().GetNumPoints();
+		int32 First = 0;
+
+		while (Count > 0)
+		{
+			const int32 Middle = Count / 2;
+			if (Value >= GetSpline().GetParameter(First + Middle))
+			{
+				First += Middle + 1;
+				Count -= Middle + 1;
+			}
+			else
+			{
+				Count = Middle;
+			}
+		}
+
+		return First;
+	};
+	
 	ValidateRotScale();
 	ON_SCOPE_EXIT
 	{
@@ -2041,14 +2126,25 @@ void FNewSpline::AddPoint(const FSplinePoint& Point)
 	FTangentBezierControlPoint ControlPoint = ConvertToTangentBezierControlPoint(Point);
 	const int32 NumPoints = GetSpline().GetNumPoints();
     
-	// Convert InputKey to parameter value
-	int32 Index = FMath::FloorToInt(Point.InputKey);
-	float Fraction = Point.InputKey - Index;
+	// This index is the endpoint of the segment we are going to insert on, not the segment for insertion
+	const int32 Index = UpperBound(Point.InputKey);
 	
 	if (NumPoints == 0 || Index >= NumPoints)
 	{
 		GetSpline().AppendPoint(ControlPoint);
 
+		if (NumPoints == 0)
+		{
+			FirstPointParameter = Point.InputKey;
+		}
+		else if (NumPoints == 1)
+		{
+			GetSpline().SetParameter(0, FirstPointParameter.Get(0.f));
+			FirstPointParameter.Reset();
+		}
+
+		GetSpline().SetParameter(NumPoints, Point.InputKey);
+		
 		UE::Geometry::Spline::TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName);
 		ScaleChild->AppendPoint(UE::Geometry::Spline::TTangentBezierSpline<FVector>::FTangentBezierControlPoint(FVector::OneVector));
 		ScaleChild->SetKnotVector(GetSpline().GetKnotVector());
@@ -2063,7 +2159,15 @@ void FNewSpline::AddPoint(const FSplinePoint& Point)
 	else if (Index == 0)
     {
     	GetSpline().PrependPoint(ControlPoint);
-    	
+
+		if (NumPoints == 1)
+		{
+			GetSpline().SetParameter(1, FirstPointParameter.Get(0.f));
+			FirstPointParameter.Reset();
+		}
+		
+		GetSpline().SetParameter(0, Point.InputKey);
+		
     	UE::Geometry::Spline::TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName);
     	ScaleChild->PrependPoint(UE::Geometry::Spline::TTangentBezierSpline<FVector>::FTangentBezierControlPoint(FVector::OneVector));
     	ScaleChild->SetKnotVector(GetSpline().GetKnotVector());
@@ -2076,16 +2180,36 @@ void FNewSpline::AddPoint(const FSplinePoint& Point)
     	return;
     }
 	
-	// Insert at calculated parameter
-	int32 InsertedIndex = GetSpline().InsertPointAtSegmentParam(Index, Fraction, ControlPoint);
-	float NewPointInternalParam = GetSpline().GetParameter(InsertedIndex);
+	// Should never be set, if it is set then we should have hit one of the above branches
+	ensureAlways(!FirstPointParameter.IsSet());
 	
-	float ScaleParam = MapParameterToChildSpace(ScaleAttrName, NewPointInternalParam);
+	// here we can assume Index is a valid point and not the first point (i.e. in [1, NumPoints - 1]).
+	// UpperBound yields the endpoint of the segment we should insert on, so we decrement to get the index of the segment to insert on
+	const FVector SegmentStartOutTangent = GetOutTangent(Index - 1);
+	const FVector SegmentEndInTangent = GetInTangent(Index);
+	const float InsertOnSegmentIdx = Index - 1;
+	
+	// Insert at calculated segment and segment T, preserve user specified parameter.
+	const float SegmentT = GetSpline().GetSegmentParameterRange(InsertOnSegmentIdx).GetT(Point.InputKey);
+	const int32 InsertedIndex = GetSpline().InsertPointAtSegmentParam(InsertOnSegmentIdx, SegmentT, ControlPoint);
+	GetSpline().SetParameter(InsertedIndex, Point.InputKey);
+	
+	if (GetSplinePointType(InsertedIndex - 1) == CIM_CurveUser)
+	{
+		SetOutTangent(InsertedIndex - 1, SegmentStartOutTangent);
+	}
+	
+	if (GetSplinePointType(InsertedIndex + 1) == CIM_CurveUser)
+	{
+		SetInTangent(InsertedIndex + 1, SegmentEndInTangent);
+	}
+	
+	float ScaleParam = MapParameterToChildSpace(ScaleAttrName, Point.InputKey);
 	UE::Geometry::Spline::TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName);
 	ScaleChild->InsertPointAtGlobalParam(ScaleParam, UE::Geometry::Spline::TTangentBezierSpline<FVector>::FTangentBezierControlPoint(FVector::OneVector));
 	ScaleChild->SetKnotVector(GetSpline().GetKnotVector());
 	
-	float RotParam = MapParameterToChildSpace(RotationAttrName, NewPointInternalParam);
+	float RotParam = MapParameterToChildSpace(RotationAttrName, Point.InputKey);
 	UE::Geometry::Spline::TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FQuat>>(RotationAttrName);
 	RotChild->InsertPointAtGlobalParam(RotParam, UE::Geometry::Spline::TTangentBezierSpline<FQuat>::FTangentBezierControlPoint(FQuat::Identity));
 	RotChild->SetKnotVector(GetSpline().GetKnotVector());
@@ -2110,6 +2234,18 @@ void FNewSpline::InsertPoint(const FSplinePoint& Point, int32 Index)
 	if (NumPoints == 0 || Index >= NumPoints)
 	{
 		GetSpline().AppendPoint(ControlPoint);
+
+		if (NumPoints == 0)
+		{
+			FirstPointParameter = Point.InputKey;
+		}
+		else if (NumPoints == 1)
+		{
+			GetSpline().SetParameter(0, FirstPointParameter.Get(0.f));
+			FirstPointParameter.Reset();
+		}
+
+		GetSpline().SetParameter(NumPoints, Point.InputKey);
 		
 		UE::Geometry::Spline::TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName);
 		ScaleChild->AppendPoint(UE::Geometry::Spline::TTangentBezierSpline<FVector>::FTangentBezierControlPoint(FVector::OneVector));
@@ -2126,6 +2262,13 @@ void FNewSpline::InsertPoint(const FSplinePoint& Point, int32 Index)
 	{
 		GetSpline().PrependPoint(ControlPoint);
 		
+		if (NumPoints == 1)
+		{
+			GetSpline().SetParameter(1, FirstPointParameter.Get(0.f));
+			FirstPointParameter.Reset();
+		}
+		
+		GetSpline().SetParameter(0, Point.InputKey);
 		UE::Geometry::Spline::TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName);
 		ScaleChild->PrependPoint(UE::Geometry::Spline::TTangentBezierSpline<FVector>::FTangentBezierControlPoint(FVector::OneVector));
 		ScaleChild->SetKnotVector(GetSpline().GetKnotVector());
@@ -2138,17 +2281,31 @@ void FNewSpline::InsertPoint(const FSplinePoint& Point, int32 Index)
 		return;
 	}
 	
-	Index = FMath::Clamp(Index, 0, GetSpline().GetNumPoints());
+	// Clamp with a Min of 1 because we handle the 0 case above.
+	Index = FMath::Clamp(Index, 1, GetSpline().GetNumPoints());
+
+	const FVector SegmentStartOutTangent = GetOutTangent(Index - 1);
+	const FVector SegmentEndInTangent = GetInTangent(Index);
 	
-	int32 InsertedIndex = GetSpline().InsertPointAtPosition(Index, ControlPoint);
-	float NewPointInternalParam = GetSpline().GetParameter(InsertedIndex);
+	const int32 InsertedIndex = GetSpline().InsertPointAtPosition(Index, ControlPoint);
+	GetSpline().SetParameter(InsertedIndex, Point.InputKey);
 	
-	float ScaleParam = MapParameterToChildSpace(ScaleAttrName, NewPointInternalParam);
+	if (GetSplinePointType(Index - 1) == CIM_CurveUser)
+	{
+		SetOutTangent(Index - 1, SegmentStartOutTangent);
+	}
+	
+	if (GetSplinePointType(Index + 1) == CIM_CurveUser)
+	{
+		SetInTangent(Index + 1, SegmentEndInTangent);
+	}
+	
+	float ScaleParam = MapParameterToChildSpace(ScaleAttrName, Point.InputKey);
 	UE::Geometry::Spline::TTangentBezierSpline<FVector>* ScaleChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName);
 	ScaleChild->InsertPointAtGlobalParam(ScaleParam, UE::Geometry::Spline::TTangentBezierSpline<FVector>::FTangentBezierControlPoint(FVector::OneVector));
 	ScaleChild->SetKnotVector(GetSpline().GetKnotVector());
 	
-	float RotParam = MapParameterToChildSpace(RotationAttrName, NewPointInternalParam);
+	float RotParam = MapParameterToChildSpace(RotationAttrName, Point.InputKey);
 	UE::Geometry::Spline::TTangentBezierSpline<FQuat>* RotChild = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FQuat>>(RotationAttrName);
 	RotChild->InsertPointAtGlobalParam(RotParam, UE::Geometry::Spline::TTangentBezierSpline<FQuat>::FTangentBezierControlPoint(FQuat::Identity));
 	RotChild->SetKnotVector(GetSpline().GetKnotVector());
@@ -2192,6 +2349,13 @@ void FNewSpline::RemovePoint(int32 Index)
 	if (Index < 0 || Index >= GetSpline().GetNumPoints())
 	{
 		return;
+	}
+
+	if (GetSpline().GetNumPoints() == 2)
+	{
+		FirstPointParameter = Index == 0
+			? GetSpline().GetParameter(1)
+			: GetSpline().GetParameter(0);
 	}
 	
 	GetSpline().RemovePoint(Index);
@@ -2349,14 +2513,48 @@ EInterpCurveMode FNewSpline::GetSplinePointType(int32 Index) const
     return ConvertTangentModeToInterpCurveMode(TangentMode);
 }
 
+void FNewSpline::SetParameterAtIndex(int32 Index, float Parameter)
+{
+	const int32 NumPoints = GetSpline().GetNumPoints();
+	
+	if (Index < 0 || Index >= NumPoints)
+	{
+		return;
+	}
+
+	UE::Geometry::Spline::TTangentBezierSpline<FQuat>* RotSpline = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FQuat>>(RotationAttrName);
+	UE::Geometry::Spline::TTangentBezierSpline<FVector>* ScaleSpline = GetTypedAttributeChannel<UE::Geometry::Spline::TTangentBezierSpline<FVector>>(ScaleAttrName);
+	const float NewParameter = Parameter;
+
+	if (NumPoints == 1)
+	{
+		FirstPointParameter = NewParameter;
+	}
+	else
+	{
+		GetSpline().SetParameter(Index, NewParameter);
+		RotSpline->SetParameter(Index, NewParameter);
+		ScaleSpline->SetParameter(Index, NewParameter);
+	}
+}
+
 float FNewSpline::GetParameterAtIndex(int32 Index) const
 {
-    if (Index < 0 || (!IsClosedLoop() && Index >= GetSpline().GetNumPoints()) || (IsClosedLoop() && Index > GetSpline().GetNumPoints()))
+	const int32 NumPoints = GetSpline().GetNumPoints();
+	
+    if (Index < 0 || (!IsClosedLoop() && Index >= NumPoints) || (IsClosedLoop() && Index > NumPoints))
     {
     	return 0.f;
     }
 
-	return FromInternalSplineSpace(GetSpline().GetParameter(Index));
+	if (NumPoints == 1)
+	{
+		return FirstPointParameter.Get(0.f);
+	}
+	else
+	{
+		return GetSpline().GetParameter(Index);
+	}
 }
 
 float FNewSpline::GetParameterAtDistance(float Distance)
@@ -2370,7 +2568,7 @@ float FNewSpline::GetParameterAtDistance(float Distance)
 
 float FNewSpline::GetDistanceAtParameter(float Parameter)
 {
-	if (!GetSegmentSpace().Contains(Parameter))
+	if (!GetParameterSpace().Contains(Parameter))
 	{
 		return 0.f;
 	}
@@ -2379,14 +2577,70 @@ float FNewSpline::GetDistanceAtParameter(float Parameter)
 	
 	FReadScopeLock Lock(ReparamTableRWLock);
 
-	const float ParameterMax = static_cast<float>(GetNumberOfSegments());
-	const float Key = (Parameter / ParameterMax) * (ReparamTable.Points.Num() - 1);
-	const int32 LowerKey = FMath::FloorToInt32(Key);
-	ensureAlways(LowerKey >= 0 && LowerKey < ReparamTable.Points.Num());
-	const int32 UpperKey = FMath::CeilToInt32(Key);
-	ensureAlways(UpperKey >= 0 && UpperKey < ReparamTable.Points.Num());
-	const float Alpha = FMath::Frac(Key);
-	return FMath::Lerp(ReparamTable.Points[LowerKey].InVal, ReparamTable.Points[UpperKey].InVal, Alpha);
+	if (ReparamTable.Points.IsEmpty())
+	{
+		return 0.f;
+	}
+	
+	if (Parameter <= ReparamTable.Points[0].OutVal)
+	{
+		return ReparamTable.Points[0].InVal;
+	}
+	
+	if (Parameter >= ReparamTable.Points.Last().OutVal)
+	{
+		return ReparamTable.Points.Last().InVal;
+	}
+
+	const int32 NumReparamPoints = ReparamTable.Points.Num();
+	int32 Low = 0;
+	int32 High = NumReparamPoints - 1;
+
+	while (High - Low > 1)
+	{
+		const int32 Mid = (Low + High) / 2;
+		
+		if (ReparamTable.Points[Mid].OutVal < Parameter)
+		{
+			Low = Mid;
+		}
+		else
+		{
+			High = Mid;
+		}
+	}
+	
+	const float Alpha = FInterval1f(ReparamTable.Points[Low].OutVal, ReparamTable.Points[High].OutVal).GetT(Parameter);
+	return FMath::Lerp(ReparamTable.Points[Low].InVal, ReparamTable.Points[High].InVal, Alpha);
+}
+
+int32 FNewSpline::GetIndexAtParameter(float Parameter) const
+{
+	if (!GetParameterSpace().Contains(Parameter))
+	{
+		return INDEX_NONE;
+	}
+	
+	const int32 NumSegments = GetSpline().GetNumberOfSegments();
+
+	int32 MinIndex = 0;
+	int32 MaxIndex = NumSegments;
+
+	while (MaxIndex - MinIndex > 1)
+	{
+		int32 MidIndex = (MinIndex + MaxIndex) / 2;
+
+		if (GetSpline().GetParameter(MidIndex) <= Parameter)
+		{
+			MinIndex = MidIndex;
+		}
+		else
+		{
+			MaxIndex = MidIndex;
+		}
+	}
+
+	return MinIndex;
 }
 
 float FNewSpline::FindNearest(const FVector& InLocation, float& OutSquaredDistance) const
@@ -2397,7 +2651,7 @@ float FNewSpline::FindNearest(const FVector& InLocation, float& OutSquaredDistan
     }
     else
     {
-	    return FromInternalSplineSpace(GetSpline().FindNearest(InLocation, OutSquaredDistance));
+	    return GetSpline().FindNearest(InLocation, OutSquaredDistance);
     }
 }
 
@@ -2414,38 +2668,33 @@ float FNewSpline::FindNearestOnSegment(const FVector& InLocation, int32 SegmentI
     }
     else
     {
-	   return FromInternalSplineSpace(GetSpline().FindNearestOnSegment(InLocation, SegmentIndex, OutSquaredDistance));
+	   return GetSpline().FindNearestOnSegment(InLocation, SegmentIndex, OutSquaredDistance);
     }
 }
 
 FVector FNewSpline::EvaluatePosition(float Parameter) const
 {
-	return Evaluate(ToInternalSplineSpace(Parameter));
+	return Evaluate(Parameter);
 }
 
 FVector FNewSpline::EvaluateDerivative(float Parameter) const
 {
-	Parameter = ToInternalSplineSpace(Parameter);
     return GetSpline().GetTangent(Parameter);
 }
 
 FQuat FNewSpline::EvaluateRotation(float Parameter) const
 {
-    return EvaluateAttribute<FQuat>(RotationAttrName, ToInternalSplineSpace(Parameter));
+    return EvaluateAttribute<FQuat>(RotationAttrName, Parameter);
 }
 
 FVector FNewSpline::EvaluateScale(float Parameter) const
 {
-    return EvaluateAttribute<FVector>(ScaleAttrName, ToInternalSplineSpace(Parameter));
+    return EvaluateAttribute<FVector>(ScaleAttrName, Parameter);
 }
 
 void FNewSpline::UpdateSpline()
 {
     GetSpline().UpdateTangents();			// updates the tangents on our version of the points
-	
-	// We do this so that parameterization remains proportional to the square root of segment chord lengths.
-	// todo: reenable this code when underlying knot vector issues are resolved.
-	// GetSpline().Reparameterize(EParameterizationPolicy::Centripetal);
 	
     MarkReparamTableDirty();
     RebuildLegacyCurves();					// updates legacy curves based on points, never evaluates internal spline.
@@ -2453,38 +2702,14 @@ void FNewSpline::UpdateSpline()
 
 void FNewSpline::UpdateSpline(const FSpline::FUpdateSplineParams& Params)
 {
-	// todo: handled unhandled params
+	// todo: use Scale param
     
+	LoopParameter = Params.bLoopPositionOverride ? Params.LoopPosition : TOptional<float>();
     SetClosedLoop(Params.bClosedLoop);
 	GetSpline().SetStationaryEndpoints(Params.bStationaryEndpoints);
     ReparamStepsPerSegment = Params.ReparamStepsPerSegment;
 
     UpdateSpline();
-}
-
-float FNewSpline::FromNormalizedSpace(float Parameter) const
-{
-	return GetNumberOfSegments() * Parameter;
-}
-
-float FNewSpline::ToNormalizedSpace(float Parameter) const
-{
-	return Parameter / GetNumberOfSegments();
-}
-
-float FNewSpline::FromInternalSplineSpace(float Parameter) const
-{
-	float OutLocalParam;
-	const int32 SegmentIndex = GetSpline().FindSegmentIndex(Parameter, OutLocalParam);
-	return static_cast<float>(SegmentIndex) + OutLocalParam;
-}
-float FNewSpline::ToInternalSplineSpace(float Parameter) const
-{
-	const int32 NumSegments = GetNumberOfSegments();
-	float ClampedParam = FMath::Clamp(Parameter, 0.0f, static_cast<float>(NumSegments));
-	const int32 SegmentIndex = FMath::Min(FMath::FloorToInt(ClampedParam), NumSegments - 1);
-	const float LocalT = ClampedParam - static_cast<float>(SegmentIndex); // Parameter [0,1] within segment
-	return GetSegmentParameterRange(SegmentIndex).Interpolate(LocalT);
 }
 
 void FNewSpline::MarkReparamTableDirty()
@@ -2520,16 +2745,18 @@ void FNewSpline::UpdateReparamTable()
 	float AccumulatedLength = 0.0f;
 	for (int32 SegmentIndex = 0; SegmentIndex < NumSegments; ++SegmentIndex)
 	{
-		ReparamTable.Points.Emplace(AccumulatedLength, SegmentIndex, 0.0f, 0.0f, CIM_Linear);
+		FInterval1f SegmentParameterRange = GetSegmentParameterRange(SegmentIndex);
+		
+		ReparamTable.Points.Emplace(AccumulatedLength, SegmentParameterRange.Min, 0.0f, 0.0f, CIM_Linear);
 		for (int32 Step = 1; Step < ReparamStepsPerSegment; ++Step)
 		{
-			const float Param = static_cast<float>(Step) / ReparamStepsPerSegment;
-			ReparamTable.Points.Emplace(GetSegmentLength(SegmentIndex, Param) + AccumulatedLength, SegmentIndex + Param, 0.0f, 0.0f, CIM_Linear);
+			const float SegmentT = static_cast<float>(Step) / ReparamStepsPerSegment;
+			ReparamTable.Points.Emplace(GetSegmentLength(SegmentIndex, SegmentT) + AccumulatedLength, SegmentParameterRange.Interpolate(SegmentT), 0.0f, 0.0f, CIM_Linear);
 		}
 
 		AccumulatedLength += GetSegmentLength(SegmentIndex, 1.0f);
 	}
-	ReparamTable.Points.Emplace(AccumulatedLength, static_cast<float>(NumSegments), 0.0f, 0.0f, CIM_Linear);
+	ReparamTable.Points.Emplace(AccumulatedLength, GetParameterSpace().Max, 0.0f, 0.0f, CIM_Linear);
 
 	ReparamTableVersion = CachedNextVersion;
 }
@@ -2561,25 +2788,32 @@ void FNewSpline::RebuildLegacyCurves()
 		return;
 	}
 
+	PositionCurve.ClearLoopKey();
+	RotationCurve.ClearLoopKey();
+	ScaleCurve.ClearLoopKey();
+	
 	PositionCurve.Points.Reset(GetSpline().GetNumPoints());
 	RotationCurve.Points.Reset(GetSpline().GetNumPoints());
 	ScaleCurve.Points.Reset(GetSpline().GetNumPoints());
-
-    PositionCurve.bIsLooped = IsClosedLoop();
-    PositionCurve.LoopKeyOffset = 1.f;
-    RotationCurve.bIsLooped = IsClosedLoop();
-    ScaleCurve.bIsLooped = IsClosedLoop();
 	
     for (int32 i = 0; i < GetSpline().GetNumPoints(); ++i)
     {
-    	const float AttributeParameter = static_cast<float>(i);
+		const float Parameter = GetSpline().GetParameter(i);
     	
     	// Additionally populate interp curves here so we don't double loop
-    	PositionCurve.Points.Emplace(AttributeParameter, GetSpline().GetValue(i), GetSpline().GetTangentIn(i), GetSpline().GetTangentOut(i), ConvertTangentModeToInterpCurveMode(GetSpline().GetTangentModes()[i]));
-    	RotationCurve.AddPoint(AttributeParameter, GetAttributeValue<FQuat>(RotationAttrName, i));
-    	ScaleCurve.AddPoint(AttributeParameter, GetAttributeValue<FVector>(ScaleAttrName, i));
+    	PositionCurve.Points.Emplace(Parameter, GetSpline().GetValue(i), GetSpline().GetTangentIn(i), GetSpline().GetTangentOut(i), ConvertTangentModeToInterpCurveMode(GetSpline().GetTangentModes()[i]));
+    	RotationCurve.AddPoint(Parameter, GetAttributeValue<FQuat>(RotationAttrName, i));
+    	ScaleCurve.AddPoint(Parameter, GetAttributeValue<FVector>(ScaleAttrName, i));
     }
-    
+	
+	if (IsClosedLoop())
+	{
+		const FInterval1f ClosingSegmentInterval = GetSpline().GetSegmentParameterRange(GetNumberOfSegments() - 1);
+		PositionCurve.SetLoopKey(ClosingSegmentInterval.Max);
+		RotationCurve.SetLoopKey(ClosingSegmentInterval.Max);
+		ScaleCurve.SetLoopKey(ClosingSegmentInterval.Max);
+	}
+	
     LegacyCurvesVersion = LegacyCurvesNextVersion.GetValue();
 }
 
@@ -2933,6 +3167,16 @@ EInterpCurveMode FLegacySpline::GetSplinePointType(const int32 Index) const
 	return PositionCurve.Points.IsValidIndex(Index) ? PositionCurve.Points[Index].InterpMode.GetValue() : CIM_Unknown;
 }
 
+void FLegacySpline::SetParameterAtIndex(int32 Index, float Parameter)
+{
+	if (PositionCurve.Points.IsValidIndex(Index))
+	{
+		PositionCurve.Points[Index].InVal = Parameter;
+		RotationCurve.Points[Index].InVal = Parameter;
+		ScaleCurve.Points[Index].InVal = Parameter;
+	}
+}
+
 float FLegacySpline::GetParameterAtIndex(int32 Index) const
 {
 	return PositionCurve.Points.IsValidIndex(Index) ? PositionCurve.Points[Index].InVal : 0.f;
@@ -2957,6 +3201,11 @@ float FLegacySpline::GetDistanceAtParameter(float Parameter) const
 	const float Distance = FMath::Lerp(ReparamTable.Points[LowerKey].InVal, ReparamTable.Points[UpperKey].InVal, Alpha);
 
 	return Distance;
+}
+
+int32 FLegacySpline::GetIndexAtParameter(float Parameter) const
+{
+	return PositionCurve.GetPointIndexForInputValue(Parameter);
 }
 
 FVector FLegacySpline::Evaluate(float Param) const
