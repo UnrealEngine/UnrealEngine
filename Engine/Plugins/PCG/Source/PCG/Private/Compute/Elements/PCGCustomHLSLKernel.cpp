@@ -1883,7 +1883,7 @@ bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* Out
 					}
 				}
 
-				if (!AttrDesc)
+				if (!AttrDesc && !PinDesc->DataDescs.IsEmpty())
 				{
 #if PCG_KERNEL_LOGGING_ENABLED
 					if (OutErrorText)
