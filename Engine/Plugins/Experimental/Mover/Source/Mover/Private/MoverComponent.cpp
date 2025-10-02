@@ -421,6 +421,8 @@ void UMoverComponent::FinalizeSmoothingFrame(const FMoverSyncState* SyncState, c
 
 void UMoverComponent::TickInterpolatedSimProxy(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd, UMoverComponent* MoverComp, const FMoverSyncState& CachedSyncState, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
 {
+	CachedLastUsedInputCmd = InputCmd;
+
 	TArray<TSharedPtr<FMovementModifierBase>> ModifiersToStart;
 	TArray<TSharedPtr<FMovementModifierBase>> ModifiersToEnd;
 
