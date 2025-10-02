@@ -724,7 +724,7 @@ bool UMoverComponent::IsModifierActiveOrQueued(const FMovementModifierHandle& Mo
 
 const FMovementModifierBase* UMoverComponent::FindMovementModifier(const FMovementModifierHandle& ModifierHandle) const
 {
-	if (!ModeFSM)
+	if (!ModeFSM || !ModifierHandle.IsValid())
 	{
 		return nullptr;
 	}
