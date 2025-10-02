@@ -28,6 +28,7 @@ public:
 	// ~Begin IAvaMaterialHandle
 	virtual FString GetMaterialName() override;
 	virtual UMaterialInterface* GetMaterial() override;
+	virtual UMaterialInterface* GetParentMaterial() override;
 	virtual void CopyParametersFrom(UMaterialInstance* InSourceMaterial) override;
 	virtual void SetParentMaterial(UMaterialInterface* InMaterial) override;
 	// ~End IAvaMaterialHandle
@@ -37,7 +38,6 @@ public:
 	// ~End IAvaObjectHandle
 
 protected:
-	virtual UMaterialInterface* GetParentMaterial() const;
 	virtual UMaterialInstanceDynamic* GetMaterialInstance();
 	virtual UMaterialInstanceDynamic* GetOrCreateMaterialInstance();
 

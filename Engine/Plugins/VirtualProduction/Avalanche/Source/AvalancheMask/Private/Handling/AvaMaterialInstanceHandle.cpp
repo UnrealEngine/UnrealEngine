@@ -36,6 +36,21 @@ UMaterialInterface* FAvaMaterialInstanceHandle::GetMaterial()
 	return WeakParentMaterial.Get();
 }
 
+UMaterialInterface* FAvaMaterialInstanceHandle::GetParentMaterial()
+{
+	if (UMaterialInterface* ParentMaterial = WeakParentMaterial.Get())
+	{
+		return ParentMaterial;
+	}
+
+	if (UMaterialInstanceDynamic* MID = WeakMaterialInstance.Get())
+	{
+		return MID->GetBaseMaterial();
+	}
+
+	return nullptr;
+}
+
 void FAvaMaterialInstanceHandle::CopyParametersFrom(UMaterialInstance* InSourceMaterial)
 {
 	if (UMaterialInstanceDynamic* MaterialInstance = GetMaterialInstance())
@@ -58,21 +73,6 @@ bool FAvaMaterialInstanceHandle::IsValid() const
 bool FAvaMaterialInstanceHandle::IsSupported(const FAvaMaskMaterialReference& InInstance, FName InTag)
 {
 	return !!InInstance.GetTypedObject<UMaterialInterface>();
-}
-
-UMaterialInterface* FAvaMaterialInstanceHandle::GetParentMaterial() const
-{
-	if (UMaterialInterface* ParentMaterial = WeakParentMaterial.Get())
-	{
-		return ParentMaterial;
-	}
-
-	if (UMaterialInstanceDynamic* MID = WeakMaterialInstance.Get())
-	{
-		return MID->GetBaseMaterial();
-	}
-
-	return nullptr;
 }
 
 UMaterialInstanceDynamic* FAvaMaterialInstanceHandle::GetMaterialInstance()
