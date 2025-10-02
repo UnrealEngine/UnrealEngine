@@ -3,19 +3,13 @@
 #include "CoreMinimal.h"
 #include "Input/Reply.h"
 #include "Widgets/SWindow.h"
-#include "SPVExportSelectionDialog.generated.h"
 
 class UPVOutputSettings;
 class SScrollBox;
 class UProceduralVegetationGraph;
 class UPCGNode;
 class SPrimaryButton;
-UENUM()
-enum class EPVExportType
-{
-	Selection	UMETA(DisplayName = "Selected output node"),
-	BatchExport UMETA(DisplayName = "Batch export")
-};
+enum class EPVExportType;
 
 class SPVExportSelectionDialog : public SWindow
 {

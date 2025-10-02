@@ -47,7 +47,7 @@ private:
 	FPVDebugSettings DebugVisualizationSettings;
 
 	UPROPERTY()
-	TArray<EPVRenderType> CurrentRenderType = GetDefaultRenderType();
+	TArray<EPVRenderType> CurrentRenderType;
 #endif
 };
 

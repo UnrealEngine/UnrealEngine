@@ -101,8 +101,13 @@ void SPVExportSelectionDialog::Construct(const FArguments& InArgs)
 
 EPVExportType SPVExportSelectionDialog::GetExportType()
 {
-	int SelectionIndex = ExportTypes.IndexOfByKey(CurrentExportType);
-	auto ExportType = (EPVExportType)SelectionIndex;
+	EPVExportType ExportType = EPVExportType::Selection;
+	
+	if (ExportTypes.Contains(CurrentExportType))
+	{
+		int SelectionIndex = ExportTypes.IndexOfByKey(CurrentExportType);
+		ExportType = (EPVExportType)SelectionIndex;
+	}
 
 	return ExportType;
 }
@@ -185,14 +190,17 @@ void SPVExportSelectionDialog::OnExportTypeChanged(TSharedPtr<FString> Selection
 {
 	if (!Selection->IsEmpty())
 	{
-		int SelectionIndex = ExportTypes.IndexOfByKey(Selection);
+		const int SelectionIndex = ExportTypes.IndexOfByKey(Selection);
 
-		CurrentExportType = ExportTypes[SelectionIndex];
+		if (ExportTypes.IsValidIndex(SelectionIndex))
+		{
+			CurrentExportType = ExportTypes[SelectionIndex];
 		
-		UPVEditorSettings* EditorSettings = GetMutableDefault<UPVEditorSettings>();
-		EditorSettings->bExportType = SelectionIndex;
+			UPVEditorSettings* EditorSettings = GetMutableDefault<UPVEditorSettings>();
+			EditorSettings->ExportType = (EPVExportType)SelectionIndex;
 
-		AddExportItems();
+			AddExportItems();	
+		}
 	}
 }
 
@@ -257,11 +265,11 @@ void SPVExportSelectionDialog::OnOutputSelectionChanged(const FString ItemName, 
 
 void SPVExportSelectionDialog::BuildExportTypeOptions()
 {
-	UEnum* EnumPtr = StaticEnum<EPVExportType>();
+	const UEnum* EnumPtr = StaticEnum<EPVExportType>();
 	                      
 	if (EnumPtr)
 	{
-		for (int32 i = 0; i < EnumPtr->NumEnums() - 1; i++) // last entry is _MAX or hidden
+		for (int32 i = 0; i < EnumPtr->NumEnums() - 1; i++)
 		{
 			FText ModeName = EnumPtr->GetDisplayNameTextByIndex(i);
 			ExportTypes.Add(MakeShared<FString>(ModeName.ToString()));
@@ -271,10 +279,11 @@ void SPVExportSelectionDialog::BuildExportTypeOptions()
 	if (ExportTypes.Num() > 0)
 	{
 		const UPVEditorSettings* EditorSettings = GetDefault<UPVEditorSettings>();
-
-		if (EditorSettings->bExportType >= 0 && EditorSettings->bExportType < ExportTypes.Num())
+		const int ExportTypeIndex = (int)EditorSettings->ExportType; 
+		
+		if (ExportTypeIndex >= 0 && ExportTypeIndex < ExportTypes.Num())
 		{
-			CurrentExportType = ExportTypes[EditorSettings->bExportType];
+			CurrentExportType = ExportTypes[ExportTypeIndex];
 		}
 	}
 }

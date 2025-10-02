@@ -592,8 +592,8 @@ FReply FPVEditor::ExportInternal()
 	TArray<UPCGNode*> NodesToExport;
 
 	const UPVEditorSettings* EditorSettings = GetDefault<UPVEditorSettings>();
-
-	if (EditorSettings->bExportType == 0)
+	
+	if (EditorSettings->ExportType == EPVExportType::Selection)
 	{
 		if (SelectedNode != nullptr && SelectedNode->GetPCGNode())
 		{
