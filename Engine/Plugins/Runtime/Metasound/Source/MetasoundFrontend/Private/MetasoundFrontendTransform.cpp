@@ -742,7 +742,6 @@ namespace Metasound
 			// Ensure preset interfaces match those found in referenced graph.  Referenced graph is assumed to be
 			// well-formed (i.e. all inputs/outputs/environment variables declared by interfaces are present, and
 			// of proper name & data type). Pass in parent builder to copy member ids so added member ids can be consistent
-			FMetasoundFrontendDocument& Document = const_cast<FMetasoundFrontendDocument&>(InOutBuilderToTransform.GetConstDocumentChecked());
 			const TSet<FMetasoundFrontendVersion>& RefInterfaceVersions = ParentDocument.Interfaces;
 			for (const FMetasoundFrontendVersion& Version : RefInterfaceVersions)
 			{
