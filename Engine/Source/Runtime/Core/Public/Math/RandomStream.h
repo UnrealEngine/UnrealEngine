@@ -212,6 +212,16 @@ public:
 	}
 
 	/**
+	 * Helper function for rand implementations.
+	 *
+	 * @return A random boolean value.
+	 */
+	UE_FORCEINLINE_HINT bool RandBool() const
+	{
+		return RandHelper(2) == 1;
+	}
+
+	/**
 	 * Returns a random vector of unit size.
 	 *
 	 * @return Random unit vector.

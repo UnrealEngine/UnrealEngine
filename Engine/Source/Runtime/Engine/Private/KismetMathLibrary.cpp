@@ -1073,7 +1073,7 @@ bool UKismetMathLibrary::InRange_Int64Int64(int64 Value, int64 Min, int64 Max, b
 
 bool UKismetMathLibrary::RandomBoolFromStream(const FRandomStream& Stream)
 {
-	return (Stream.RandRange(0, 1) == 1) ? true : false;
+	return Stream.RandBool();
 }
 
 float UKismetMathLibrary::RandomFloatFromStream(const FRandomStream& Stream)
