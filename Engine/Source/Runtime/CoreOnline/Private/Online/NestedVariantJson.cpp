@@ -6,71 +6,33 @@
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonSerializer.h"
 
-// TODO: Update the JSON module to handle nested variants of any type directly so this file is not needed.
+using FJsonWriterFactory = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>;
+using FJsonWriter = TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>;
+using FJsonSerializerNestedVariant = TJsonSerializer<FJsonSerializerPolicy_NestedVariant>;
 
 FString NestedVariantToJson(const FNestedVariantJson::FMapPtr& Map)
 {
 	FString Result;
+
 	if (!Map)
 	{
 		return Result;
 	}
 
-	using FJsonWriterFactory = TJsonWriterFactory<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>;
-	using FJsonWriter = TJsonWriter<TCHAR, TCondensedJsonPrintPolicy<TCHAR>>;
-
-	const FNestedVariantJson::FMapRef MapRef = Map.ToSharedRef();
-	TSharedRef<FJsonObject> JsonObject = NestedVariantToJsonObject(MapRef);
 	TSharedRef<FJsonWriter> Writer = FJsonWriterFactory::Create(&Result);
-	verify(FJsonSerializer::Serialize(JsonObject, Writer));
+	verify(FJsonSerializerNestedVariant::Serialize(Map, Writer));
+
 	return Result;
 }
 
 TSharedRef<FJsonObject> NestedVariantToJsonObject(const FNestedVariantJson::FMapRef& Map)
 {
-	TSharedRef<FJsonObject> JsonObject = MakeShared<FJsonObject>();
-	JsonObject->Values.Reserve(Map->Num());
+	FString JsonStr = NestedVariantToJson(Map);
+	TSharedRef<TJsonReader<TCHAR>> Reader = TJsonReaderFactory<TCHAR>::Create(JsonStr);	
+	TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
+	verify(FJsonSerializer::Deserialize(Reader, JsonObject));
 
-	for (const TPair<FString, FNestedVariantJson::FValue>& Pair : *Map)
-	{
-		JsonObject->SetField(Pair.Key, NestedVariantToJsonValue(Pair.Value));
-	}
-
-	return JsonObject;
-}
-
-TSharedPtr<FJsonValue> NestedVariantToJsonValue(const FNestedVariantJson::FValue& Value)
-{
-	switch (Value.GetIndex())
-	{
-	case FNestedVariantJson::FValue::IndexOfType<bool>():
-		return MakeShared<FJsonValueBoolean>(Value.Get<bool>());
-	case FNestedVariantJson::FValue::IndexOfType<int64>():
-		return MakeShared<FJsonValueNumber>(Value.Get<int64>());
-	case FNestedVariantJson::FValue::IndexOfType<double>():
-		return MakeShared<FJsonValueNumber>(Value.Get<double>());
-	case FNestedVariantJson::FValue::IndexOfType<FString>():
-		return MakeShared<TJsonValueString<TCHAR>>(Value.Get<FString>());
-	case FNestedVariantJson::FValue::IndexOfType<FNestedVariantJson::FArrayRef>():
-	{
-		const FNestedVariantJson::FArrayRef& Array = Value.Get<FNestedVariantJson::FArrayRef>();
-		TArray<TSharedPtr<FJsonValue>> JsonArray;
-		JsonArray.Reserve(Array->Num());
-
-		for (const FNestedVariantJson::FValue& ArrayValue : *Array)
-		{
-			JsonArray.Add(NestedVariantToJsonValue(ArrayValue));
-		}
-
-		return MakeShared<FJsonValueArray>(MoveTemp(JsonArray));
-	}
-	case FNestedVariantJson::FValue::IndexOfType<FNestedVariantJson::FMapRef>():
-		return MakeShared<FJsonValueObject>(NestedVariantToJsonObject(Value.Get<FNestedVariantJson::FMapRef>()));
-	default:
-		checkNoEntry();
-	}
-
-	return nullptr;
+	return JsonObject.ToSharedRef();
 }
 
 void NestedVariantFromJson(const char* InJson, FNestedVariantJson::FMapRef& Map)
@@ -80,109 +42,18 @@ void NestedVariantFromJson(const char* InJson, FNestedVariantJson::FMapRef& Map)
 		return;
 	}
 
-	TSharedPtr<FJsonObject> JsonObject = MakeShared<FJsonObject>();
-	TSharedRef<TJsonReader<UTF8CHAR>> Reader = TJsonReaderFactory<UTF8CHAR>::Create(InJson);
-	verify(FJsonSerializer::Deserialize(Reader, JsonObject));
-	if (!JsonObject)
-	{
-		return;
-	}
-
-	NestedVariantFromJsonObject(JsonObject, Map);
+	TSharedRef<TJsonReader<TCHAR>> Reader = TJsonReaderFactory<TCHAR>::Create(UTF8_TO_TCHAR(InJson));
+	FNestedVariantJson::FMapPtr MapPtr =  Map.ToSharedPtr();
+	verify(FJsonSerializerNestedVariant::Deserialize(Reader, MapPtr));
 }
 
 void NestedVariantFromJsonObject(const TSharedPtr<FJsonObject>& JsonObject, FNestedVariantJson::FMapRef& Map)
 {
-	for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : JsonObject->Values)
-	{
-		switch (Pair.Value->Type)
-		{
-		case EJson::String:
-			Map->AddVariant(Pair.Key, Pair.Value->AsString());
-			break;
-		case EJson::Number:
-		{
-			int64 IntValue;
-			if (Pair.Value->TryGetNumber(IntValue))
-			{
-				Map->AddVariant(Pair.Key, IntValue);
-			}
-			else
-			{
-				double DoubleValue = 0;
-				verify(Pair.Value->TryGetNumber(DoubleValue));
-				Map->AddVariant(Pair.Key, DoubleValue);
-			}
-			break;
-		}
-		case EJson::Boolean:
-			Map->AddVariant(Pair.Key, Pair.Value->AsBool());
-			break;
-		case EJson::Array:
-		{
-			FNestedVariantJson::FArrayRef NestedArray = FNestedVariantJson::FArray::CreateVariant();
-			NestedVariantFromJsonArray(Pair.Value->AsArray(), NestedArray);
-			Map->AddVariant(Pair.Key, NestedArray);
-			break;
-		}
-		case EJson::Object:
-		{
-			FNestedVariantJson::FMapRef NestedMap = FNestedVariantJson::FMap::CreateVariant();
-			NestedVariantFromJsonObject(Pair.Value->AsObject(), NestedMap);
-			Map->AddVariant(Pair.Key, NestedMap);
-			break;
-		}
-		default:
-			checkNoEntry();
-		}
-	}
-}
+	FString JsonStr;
+	TSharedRef<FJsonWriter> Writer = FJsonWriterFactory::Create(&JsonStr);
+	verify(FJsonSerializer::Serialize(JsonObject, Writer));
 
-void NestedVariantFromJsonArray(const TArray<TSharedPtr<FJsonValue>>& JsonArray, FNestedVariantJson::FArrayRef& Array)
-{
-	for (const TSharedPtr<FJsonValue>& Value : JsonArray)
-	{
-		switch (Value->Type)
-		{
-		case EJson::String:
-			Array->AddVariant(Value->AsString());
-			break;
-		case EJson::Number:
-		{
-			int64 IntValue;
-			if (Value->TryGetNumber(IntValue))
-			{
-				Array->AddVariant(IntValue);
-			}
-			else
-			{
-				double DoubleValue = 0;
-				verify(Value->TryGetNumber(DoubleValue));
-				Array->AddVariant(DoubleValue);
-			}
-			break;
-		}
-		case EJson::Boolean:
-			Array->AddVariant(Value->AsBool());
-			break;
-		case EJson::Array:
-		{
-			FNestedVariantJson::FArrayRef NestedArray = FNestedVariantJson::FArray::CreateVariant();
-			NestedVariantFromJsonArray(Value->AsArray(), NestedArray);
-			Array->AddVariant(NestedArray);
-			break;
-		}
-		case EJson::Object:
-		{
-			FNestedVariantJson::FMapRef NestedMap = FNestedVariantJson::FMap::CreateVariant();
-			NestedVariantFromJsonObject(Value->AsObject(), NestedMap);
-			Array->AddVariant(NestedMap);
-			break;
-		}
-		default:
-			checkNoEntry();
-		}
-	}
+	NestedVariantFromJson(TCHAR_TO_UTF8(*JsonStr), Map);
 }
 
 void LexFromString(FNestedVariantJson::FMap& OutValue, const TCHAR* InString)
@@ -191,4 +62,104 @@ void LexFromString(FNestedVariantJson::FMap& OutValue, const TCHAR* InString)
 	NestedVariantFromJson(TCHAR_TO_UTF8(InString), OutValueRef);
 
 	OutValue = OutValueRef.Get();
+}
+
+bool FJsonSerializerPolicy_NestedVariant::GetValueFromState(const StackState& State, FValue& OutValue)
+{
+	switch (State.Type)
+	{
+	case EJson::Object:
+	{
+		if (State.Object.IsValid())
+		{
+			OutValue.Set<FNestedVariantJson::FMapRef>(State.Object.ToSharedRef());
+			return true;
+		}
+	}		
+	case EJson::Array:
+	{
+		if (State.Array.IsValid())
+		{
+			OutValue.Set<FNestedVariantJson::FArrayRef>(State.Array.ToSharedRef());
+			return true;
+		}
+	}
+	case EJson::None:
+	case EJson::Null:
+	case EJson::String:
+	case EJson::Number:
+	case EJson::Boolean:
+	default:
+		// FIXME: would be nice to handle non-composite root values but StackState Deserialize just drops them on the floor
+		break;
+	}
+
+	return false;
+}
+
+bool FJsonSerializerPolicy_NestedVariant::GetValueFromState(const StackState& State, FArrayOfValues& OutArray)
+{
+	// Returning an empty array is ok
+	if (State.Type != EJson::Array)
+	{
+		return false;
+	}
+
+	OutArray = State.Array;
+
+	return true;
+}
+
+bool FJsonSerializerPolicy_NestedVariant::GetValueFromState(const StackState& State, FMapOfValues& OutMap)
+{
+	// Returning an empty object is ok
+	if (State.Type != EJson::Object)
+	{
+		return false;
+	}
+
+	OutMap = State.Object;
+
+	return true;
+}
+
+void FJsonSerializerPolicy_NestedVariant::ResetValue(FValue& OutValue)
+{
+	OutValue = FValue();
+}
+
+void FJsonSerializerPolicy_NestedVariant::ReadObjectStart(StackState& State)
+{
+	State.Type = EJson::Object;
+	State.Object = FNestedVariantJson::FMap::CreateVariant();
+}
+
+void FJsonSerializerPolicy_NestedVariant::ReadObjectEnd(StackState& State, FValue& OutValue)
+{
+	OutValue.Set<FNestedVariantJson::FMapRef>(State.Object.ToSharedRef());
+}
+
+void FJsonSerializerPolicy_NestedVariant::ReadArrayStart(StackState& State)
+{
+	State.Type = EJson::Array;
+	State.Array = FNestedVariantJson::FArray::CreateVariant();
+}
+
+void FJsonSerializerPolicy_NestedVariant::ReadArrayEnd(StackState& State, FValue& OutValue)
+{
+	OutValue.Set<FNestedVariantJson::FArrayRef>(State.Array.ToSharedRef());
+}
+
+void FJsonSerializerPolicy_NestedVariant::ReadNull(FValue& OutValue)
+{
+}
+
+void FJsonSerializerPolicy_NestedVariant::AddValueToObject(StackState& State, const FString& Identifier, FValue& NewValue)
+{
+	State.Object->Add(Identifier, NewValue);
+}
+
+void FJsonSerializerPolicy_NestedVariant::AddValueToArray(StackState& State, FValue& NewValue)
+{
+	State.Array->Add(NewValue);
 }
