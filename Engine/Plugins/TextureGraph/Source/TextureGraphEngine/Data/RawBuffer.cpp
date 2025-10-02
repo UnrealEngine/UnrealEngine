@@ -84,6 +84,8 @@ bool BufferDescriptor::operator==(const BufferDescriptor& rhs) const
 	
 	if (bIsSame && Format != BufferFormat::Auto && rhs.Format != BufferFormat::Auto)
 		bIsSame &= Format == rhs.Format;
+	
+	bIsSame &= bIsSRGB == rhs.bIsSRGB;
 
 	return bIsSame;
 }
