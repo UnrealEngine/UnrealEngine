@@ -28,7 +28,7 @@ elif [ "$(uname)" = "Linux" ]; then
 fi
 
 MAX_RETRIES=3
-RETRY_DELAY=5
+RETRY_DELAY=1
 COUNT=0
 ERRORCODE=0
 
