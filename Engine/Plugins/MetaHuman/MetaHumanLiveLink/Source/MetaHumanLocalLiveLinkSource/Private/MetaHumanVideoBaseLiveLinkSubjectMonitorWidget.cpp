@@ -3,6 +3,8 @@
 #include "MetaHumanVideoBaseLiveLinkSubjectMonitorWidget.h"
 #include "MetaHumanVideoBaseLiveLinkSubjectSettings.h"
 #include "MetaHumanVideoBaseLiveLinkSubject.h"
+#include "MetaHumanVideoLiveLinkSettings.h"
+#include "MetaHumanLiveLinkSourceStyle.h"
 
 #include "Nodes/HyprsenseRealtimeNode.h"
 
@@ -58,16 +60,20 @@ void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::Construct(const FArguments
 
 	if (bInAllowResize)
 	{
+		const FMargin ContentPadding = FMargin(0.0, 2.0);
+		const UMetaHumanVideoLiveLinkSettings* DefaultSettings = GetDefault<UMetaHumanVideoLiveLinkSettings>();
+		const FSlateColor ImageColour = FLinearColor(0.5, 0.5, 0.5);
+
 		Box->AddSlot()
 			.AutoWidth()
-			.Padding(5, 0, 0, 0)
+			.Padding(5, 0, 5, 0)
 			[
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				[
 					SNew(SButton)
-					.Text(LOCTEXT("IncreaseHeight", "+"))
+					.ContentPadding(ContentPadding)
 					.ToolTipText(LOCTEXT("IncreaseHeightTooltip", "Increase height of video monitor widget"))
 					.OnClicked_Lambda([this]()
 					{
@@ -75,23 +81,60 @@ void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::Construct(const FArguments
 
 						return FReply::Handled();
 					})
+					.Content()
+					[
+						SNew(SImage)
+						.ColorAndOpacity(ImageColour)
+						.Image(FMetaHumanLiveLinkSourceStyle::Get().GetBrush("IncreaseSize"))
+					]
 				]
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				.Padding(0, 5, 0, 0)
 				[
 					SNew(SButton)
-					.Text(LOCTEXT("DecreaseHeight", "-"))
+					.ContentPadding(ContentPadding)
+					.ToolTipText(LOCTEXT("ResetHeightTooltip", "Reset height of video monitor widget"))
+					.OnClicked_Lambda([this, DefaultSettings]()
+					{
+						Settings->MonitorImageSize.Y = DefaultSettings->MonitorImageHeight;
+
+						return FReply::Handled();
+					})
+					.IsEnabled_Lambda([this, DefaultSettings]()
+					{
+						return Settings->MonitorImageSize.Y != DefaultSettings->MonitorImageHeight;
+					})
+					.Content()
+					[
+						SNew(SImage)
+						.ColorAndOpacity(ImageColour)
+						.Image(FMetaHumanLiveLinkSourceStyle::Get().GetBrush("RestoreSize"))
+					]
+				]
+				+ SVerticalBox::Slot()
+				.AutoHeight()
+				.Padding(0, 5, 0, 0)
+				[
+					SNew(SButton)
+					.ContentPadding(ContentPadding)
 					.ToolTipText(LOCTEXT("DecreaseHeightTooltip", "Decrease height of video monitor widget"))
 					.OnClicked_Lambda([this]()
 					{
-						if (Settings->MonitorImageSize.Y >= 100)
+						if (Settings->MonitorImageSize.Y >= 200)
 						{
 							Settings->MonitorImageSize.Y -= 50;
 						}
 
 						return FReply::Handled();
 					})
+					.Content()
+					[
+						SNew(SImage)
+						.ColorAndOpacity(ImageColour)
+						.Image(FMetaHumanLiveLinkSourceStyle::Get().GetBrush("DecreaseSize"))
+					]
+
 				]
 				+ SVerticalBox::Slot()
 				.FillHeight(1)
@@ -102,13 +145,19 @@ void SMetaHumanVideoBaseLiveLinkSubjectMonitorWidget::Construct(const FArguments
 				.AutoHeight()
 				[
 					SNew(SButton)
-					.Text(LOCTEXT("ResetView", "R"))
+					.ContentPadding(ContentPadding)
 					.ToolTipText(LOCTEXT("ResetViewTooltip", "Reset video monitor view"))
 					.OnClicked_Lambda([this]()
 					{
 						ImageViewer->ResetView();
 						return FReply::Handled();
 					})
+					.Content()
+					[
+						SNew(SImage)
+						.ColorAndOpacity(ImageColour)
+						.Image(FMetaHumanLiveLinkSourceStyle::Get().GetBrush("RestoreView"))
+					]
 				]
 			];
 		}

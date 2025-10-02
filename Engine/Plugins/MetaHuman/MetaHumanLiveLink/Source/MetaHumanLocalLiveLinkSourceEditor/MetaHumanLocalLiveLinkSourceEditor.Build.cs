@@ -24,7 +24,7 @@ public class MetaHumanLocalLiveLinkSourceEditor : ModuleRules
 			"MetaHumanImageViewer",
 			"MetaHumanPipelineCore",
 			"MetaHumanLocalLiveLinkSource",
-			"MetaHumanLiveLinkSourceEditor",
+			"MetaHumanLiveLinkSource",
 		});
 	}
 }
