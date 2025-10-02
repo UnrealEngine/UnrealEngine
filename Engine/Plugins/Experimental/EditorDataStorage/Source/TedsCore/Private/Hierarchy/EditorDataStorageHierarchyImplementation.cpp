@@ -162,6 +162,15 @@ namespace UE::Editor::DataStorage
 		return RowIndex;
 	};
 
+	static FEditorDataHierarchyData_Template* GetHierarchyDataComponentHelperInProcessor(ICommonQueryContext& Context, RowHandle Row, const UScriptStruct* ColumnType)
+	{
+		const int RowIndexInChunk = Hack_FindRowIndexInChunk(Context, Row);
+		check(RowIndexInChunk != INDEX_NONE);
+		void* HierarchyDataComponentArrayStart = Context.GetMutableColumn(ColumnType);
+		uint8* HierarchyDataComponentObjectAddress = static_cast<uint8*>(HierarchyDataComponentArrayStart) + (RowIndexInChunk * ColumnType->GetStructureSize());
+		return reinterpret_cast<FEditorDataHierarchyData_Template*>(HierarchyDataComponentObjectAddress);
+	};
+
 	void FTedsHierarchyRegistrar::RegisterObservers(ICoreProvider& DataStorage, const FHierarchyHandle& Handle)
 	{
 		using namespace UE::Editor::DataStorage::Queries;
@@ -182,37 +191,33 @@ namespace UE::Editor::DataStorage
 			{
 				const FRegisteredHierarchy* Hierarchy = FindRegisteredHierarchy(Handle);
 				
-				FEditorDataHierarchyData_Template* ChildHierarchyDataComponent;
-				{
-					const int RowIndexInChunk = Hack_FindRowIndexInChunk(Context, Row);
-					check(RowIndexInChunk != INDEX_NONE);
-					void* HierarchyDataComponentArrayStart = Context.GetMutableColumn(Hierarchy->HierarchyData);
-					uint8* HierarchyDataComponentObjectAddress = static_cast<uint8*>(HierarchyDataComponentArrayStart) + (RowIndexInChunk * Hierarchy->HierarchyData->GetStructureSize());
-					ChildHierarchyDataComponent = reinterpret_cast<FEditorDataHierarchyData_Template*>(HierarchyDataComponentObjectAddress);
-				}
+				FEditorDataHierarchyData_Template* ChildHierarchyDataComponent = GetHierarchyDataComponentHelperInProcessor(Context, Row, Hierarchy->HierarchyData);
+
 				if (ChildHierarchyDataComponent->Parent == InvalidRowHandle)
 				{
 					return;
 				}
 				// Remove the ParentTag from the parent row if it has no more children
 				bool bRemoveParentTag = false;
-				Context.RunSubquery(0, ChildHierarchyDataComponent->Parent, CreateSubqueryCallbackBinding([Row, &bRemoveParentTag, Hierarchy](ISubqueryContext& SubQueryContext, RowHandle ParentRow)
+				bool bRemoveParentsDataColumn = false;
+				Context.RunSubquery(0, ChildHierarchyDataComponent->Parent, CreateSubqueryCallbackBinding([Row, &bRemoveParentTag, &bRemoveParentsDataColumn, Hierarchy](ISubqueryContext& SubQueryContext, RowHandle ParentRow)
 				{
-					FEditorDataHierarchyData_Template* ParentHierarchyDataComponent;
-					{
-						const int RowIndexInChunk = Hack_FindRowIndexInChunk(SubQueryContext, ParentRow);
-						check(RowIndexInChunk != INDEX_NONE);
-						void* HierarchyDataComponentArrayStart = SubQueryContext.GetMutableColumn(Hierarchy->HierarchyData);
-						uint8* HierarchyDataComponentObjectAddress = static_cast<uint8*>(HierarchyDataComponentArrayStart) + (RowIndexInChunk * Hierarchy->HierarchyData->GetStructureSize());
-						ParentHierarchyDataComponent = reinterpret_cast<FEditorDataHierarchyData_Template*>(HierarchyDataComponentObjectAddress);
-					}
+					FEditorDataHierarchyData_Template* ParentHierarchyDataComponent = GetHierarchyDataComponentHelperInProcessor(SubQueryContext, ParentRow, Hierarchy->HierarchyData);
 					
 					ParentHierarchyDataComponent->Children.RemoveSwap(FTedsRowHandle(Row));
 					if (ParentHierarchyDataComponent->Children.IsEmpty())
 					{
 						bRemoveParentTag = true;
+						if (ParentHierarchyDataComponent->Parent == InvalidRowHandle)
+						{
+							bRemoveParentsDataColumn = true;
+						}
 					}
 				}));
+				if (bRemoveParentsDataColumn)
+				{
+					Context.RemoveColumns(ChildHierarchyDataComponent->Parent, {Hierarchy->HierarchyData});
+				}
 				if (bRemoveParentTag)
 				{
 					Context.RemoveColumns(ChildHierarchyDataComponent->Parent, {Hierarchy->ParentTag});
@@ -232,39 +237,32 @@ namespace UE::Editor::DataStorage
 			[this, Handle](IQueryContext& Context, RowHandle ParentRow)
 			{
 				const FRegisteredHierarchy* Hierarchy = FindRegisteredHierarchy(Handle);
-				
-				FEditorDataHierarchyData_Template* ParentHierarchyDataComponent;
-				{
-					const int RowIndexInChunk = Hack_FindRowIndexInChunk(Context, ParentRow);
-					check(RowIndexInChunk != INDEX_NONE);
-					void* HierarchyDataComponentArrayStart = Context.GetMutableColumn(Hierarchy->HierarchyData);
-					uint8* HierarchyDataComponentObjectAddress = static_cast<uint8*>(HierarchyDataComponentArrayStart) + (RowIndexInChunk * Hierarchy->HierarchyData->GetStructureSize());
-					ParentHierarchyDataComponent = reinterpret_cast<FEditorDataHierarchyData_Template*>(HierarchyDataComponentObjectAddress);
-				}
-				if (ParentHierarchyDataComponent->Children.IsEmpty())
-				{
-					return;
-				}
+
+				FEditorDataHierarchyData_Template* ParentHierarchyDataComponent = GetHierarchyDataComponentHelperInProcessor(Context, ParentRow, Hierarchy->HierarchyData);
+					
 				for (int32 ChildIndex = 0; ChildIndex < ParentHierarchyDataComponent->Children.Num(); ++ChildIndex)
 				{
 					RowHandle ChildRow = ParentHierarchyDataComponent->Children[ChildIndex];
 					Context.RunSubquery(0, ChildRow, CreateSubqueryCallbackBinding([ParentRow, Hierarchy](ISubqueryContext& SubQueryContext, RowHandle ChildRow)
 					{
-						FEditorDataHierarchyData_Template* ChildHierarchyDataComponent;
-						{
-							const int RowIndexInChunk = Hack_FindRowIndexInChunk(SubQueryContext, ChildRow);
-							check(RowIndexInChunk != INDEX_NONE);
-							void* HierarchyDataComponentArrayStart = SubQueryContext.GetMutableColumn(Hierarchy->HierarchyData);
-							uint8* HierarchyDataComponentObjectAddress = static_cast<uint8*>(HierarchyDataComponentArrayStart) + (RowIndexInChunk * Hierarchy->HierarchyData->GetStructureSize());
-							ChildHierarchyDataComponent = reinterpret_cast<FEditorDataHierarchyData_Template*>(HierarchyDataComponentObjectAddress);
-						}
-						ChildHierarchyDataComponent->Parent = InvalidRowHandle;
-					}));
+						FEditorDataHierarchyData_Template* ChildHierarchyDataComponent = GetHierarchyDataComponentHelperInProcessor(SubQueryContext, ChildRow, Hierarchy->HierarchyData);
 
+						ChildHierarchyDataComponent->Parent = InvalidRowHandle;
+						if (ChildHierarchyDataComponent->Children.IsEmpty())
+						{
+							SubQueryContext.RemoveColumns(ChildRow, {Hierarchy->HierarchyData});
+						}
+					}));
+					
 					Context.RemoveColumns(ChildRow, {Hierarchy->ChildTag});
+					
 				}
 
 				ParentHierarchyDataComponent->Children.Reset();
+				if (ParentHierarchyDataComponent->Parent == InvalidRowHandle)
+				{
+					Context.RemoveColumns(ParentRow, {Hierarchy->HierarchyData});
+				}
 			}
 		)
 		.ReadWrite(Hierarchy->HierarchyData)
@@ -378,6 +376,10 @@ namespace UE::Editor::DataStorage
 		RowHandle Row,
 		TFunction<void(const ICoreProvider& Context, RowHandle Owner,RowHandle Target)> OnVisitedFn) const
 	{
+		if (!Context.IsRowAvailable(Row))
+		{
+			return;
+		}
 		// Recursively walk depth first to visit each child
 		auto WalkDepthFirstImpl = [this](const ICoreProvider& Context_, RowHandle Row, decltype(OnVisitedFn)& OnVisitedFn_, auto& WalkDepthFirstImplRef) -> void
 		{
@@ -425,19 +427,6 @@ namespace UE::Editor::DataStorage
 			);
 		};
 
-		FEditorDataHierarchyData_Template* HierarchyDataColumn_Parent;
-		if (void* ParentHierarchyDataColumnAddress = CoreProvider->GetColumnData(Parent, HierarchyDataColumnType); ParentHierarchyDataColumnAddress == nullptr)
-		{
-			AddHierarchyDataColumn(CoreProvider, Parent, InvalidRowHandle);
-			ParentHierarchyDataColumnAddress = CoreProvider->GetColumnData(Parent, HierarchyDataColumnType);
-			check(ParentHierarchyDataColumnAddress);
-			HierarchyDataColumn_Parent = static_cast<FEditorDataHierarchyData_Template*>(ParentHierarchyDataColumnAddress);
-		}
-		else
-		{
-			HierarchyDataColumn_Parent = static_cast<FEditorDataHierarchyData_Template*>(ParentHierarchyDataColumnAddress);
-		}
-
 		RowHandle PreviousParent = InvalidRowHandle;
 		FEditorDataHierarchyData_Template* HierarchyDataColumn_Target;
 		if (void* TargetHierarchyDataColumnAddress = CoreProvider->GetColumnData(Target, HierarchyDataColumnType); TargetHierarchyDataColumnAddress == nullptr)
@@ -471,6 +460,10 @@ namespace UE::Editor::DataStorage
 
 					if (HierarchyDataColumn_PreviousParent->Children.IsEmpty())
 					{
+						if (HierarchyDataColumn_PreviousParent->Parent == InvalidRowHandle)
+						{
+							CoreProvider->RemoveColumn(PreviousParent, HierarchyDataColumnType);
+						}
 						CoreProvider->RemoveColumn(PreviousParent, ParentTag);
 					}
 				}
@@ -478,6 +471,19 @@ namespace UE::Editor::DataStorage
 				// Update the target with the new information
 				HierarchyDataColumn_Target->Parent = Parent;
 				CoreProvider->AddColumn(Target, ChildTag);
+
+				FEditorDataHierarchyData_Template* HierarchyDataColumn_Parent;
+				if (void* ParentHierarchyDataColumnAddress = CoreProvider->GetColumnData(Parent, HierarchyDataColumnType); ParentHierarchyDataColumnAddress == nullptr)
+				{
+					AddHierarchyDataColumn(CoreProvider, Parent, InvalidRowHandle);
+					ParentHierarchyDataColumnAddress = CoreProvider->GetColumnData(Parent, HierarchyDataColumnType);
+					check(ParentHierarchyDataColumnAddress);
+					HierarchyDataColumn_Parent = static_cast<FEditorDataHierarchyData_Template*>(ParentHierarchyDataColumnAddress);
+				}
+				else
+				{
+					HierarchyDataColumn_Parent = static_cast<FEditorDataHierarchyData_Template*>(ParentHierarchyDataColumnAddress);
+				}
 
 				// Update the new parent with the new information
 				HierarchyDataColumn_Parent->Children.Add(FTedsRowHandle(Target));
