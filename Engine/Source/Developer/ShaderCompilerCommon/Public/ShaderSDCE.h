@@ -13,5 +13,5 @@ namespace UE::ShaderMinifier::SDCE
 	/**
 	 * Minify shader sources from preprocessor output
 	 */
-	SHADERCOMPILERCOMMON_API bool MinifyInPlace(const FShaderPreprocessOutput& PreprocessOutput, FString& Code);
+	SHADERCOMPILERCOMMON_API bool MinifyInPlace(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& PreprocessOutput, FString& Code);
 }

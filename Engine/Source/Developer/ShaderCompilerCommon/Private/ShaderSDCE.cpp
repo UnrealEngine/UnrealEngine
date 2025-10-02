@@ -18,14 +18,32 @@ namespace UE::ShaderMinifier::SDCE
 		SDCEContext.MinifyInPlace();
 	}
 	
-	bool MinifyInPlace(const FShaderPreprocessOutput& PreprocessOutput, FString& Code)
+	bool MinifyInPlace(const FShaderCompilerInput& Input, const FShaderPreprocessOutput& PreprocessOutput, FString& Code)
 	{
-		// Get symbols to DCE
 		TArray<FString, TInlineAllocator<32>> DCESymbols;
+
+		// Extract symbols from pragmas
 		PreprocessOutput.VisitDirectivesWithPrefix(ShaderMetadataPrefix,  [&DCESymbols](const FString* Value)
 		{
 			DCESymbols.Add(Value->RightChop(FCString::Strlen(ShaderMetadataPrefix)));
 		});
+
+		// Top environment
+		FString SDCESymbolsStr;
+		if (Input.Environment.GetCompileArgument(TEXT("UESHADERMETADATA_SDCE"), SDCESymbolsStr))
+		{
+			TArray<FString> EnvironmentSymbols;
+			SDCESymbolsStr.ParseIntoArray(EnvironmentSymbols, TEXT(";"));
+			DCESymbols.Append(EnvironmentSymbols);
+		}
+
+		// Shared environment
+		if (IsValidRef(Input.SharedEnvironment) && Input.SharedEnvironment->GetCompileArgument(TEXT("UESHADERMETADATA_SDCE"), SDCESymbolsStr))
+		{
+			TArray<FString> EnvironmentSymbols;
+			SDCESymbolsStr.ParseIntoArray(EnvironmentSymbols, TEXT(";"));
+			DCESymbols.Append(EnvironmentSymbols);
+		}
 
 		// Nothing to minify?
 		if (DCESymbols.IsEmpty())

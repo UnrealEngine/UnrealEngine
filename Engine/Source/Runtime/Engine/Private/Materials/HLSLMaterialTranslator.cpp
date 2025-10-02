@@ -3086,6 +3086,24 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 		OutEnvironment.SetDefine(TEXT("SUBSTRATE_FASTPATH"), EnvironmentDefines->bSubstrateFastPath);
 		OutEnvironment.SetDefine(TEXT("SUBSTRATE_CLAMPED_CLOSURE_COUNT"), EnvironmentDefines->SubstrateClampedClosureCount);
 		OutEnvironment.SetDefine(TEXT("SUBSTRATE_COMPLEXSPECIALPATH"), EnvironmentDefines->bSubstrateComplexSpecialPath);
+
+		static const TCHAR* SDCESymbols[] = {
+			TEXT("FMaterialPixelParameters"),
+			TEXT("FMaterialLWCData"),
+			TEXT("FPrimitiveSceneData"),
+			TEXT("FPixelMaterialInputs"),
+			TEXT("FCluster"),
+			TEXT("FNaniteView"),
+			TEXT("FInstanceDynamicData"),
+			TEXT("FNanitePostDeformVertex"),
+			TEXT("FMaterialVertexParameters"),
+			TEXT("FNanitePixelAttributes"),
+			TEXT("ViewState"),
+			TEXT("FSceneData"),
+			TEXT("FPrimitiveSceneData")
+		};
+		
+		OutEnvironment.SetCompileArgument(TEXT("UESHADERMETADATA_SDCE"), FString::Join(SDCESymbols, TEXT(";")));
 	}
 
 	for (int i = 0; i < EnvironmentDefines->SubstrateDefines.Num(); ++i)

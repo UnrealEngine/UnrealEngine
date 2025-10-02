@@ -1468,7 +1468,7 @@ void CompileD3DShader(const FShaderCompilerInput& Input, const FShaderPreprocess
 	}
 
 	// Perform symbolic elimination
-	bool bSDCEMinified = UE::ShaderMinifier::SDCE::MinifyInPlace(InPreprocessOutput, PreprocessedSource);
+	bool bSDCEMinified = UE::ShaderMinifier::SDCE::MinifyInPlace(Input, InPreprocessOutput, PreprocessedSource);
 
 	if (ShaderParameterParser.DidModifyShader() || bSDCEMinified)
 	{
