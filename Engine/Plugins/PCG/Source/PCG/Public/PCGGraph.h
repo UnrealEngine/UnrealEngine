@@ -468,6 +468,8 @@ public:
 
 	/** Overridable function for child classes to have a graph-wide node title sanitization when the title of a node changes. Returns true if the title have changed. */
 	virtual bool SanitizeNodeTitle(FName& InOutTitle, const UPCGNode* InNode) const { return false; }
+
+	const TArray<TSubclassOf<UObject>>& GetChangeTrackingIgnoredClasses() const { return ChangeTrackingIgnoredClasses; }
 #endif
 
 #if WITH_EDITOR
@@ -602,6 +604,9 @@ protected:
 	*/
 	UPROPERTY(EditAnywhere, Category = Debug, meta=(EditCondition="!bIsStandaloneGraph", EditConditionHides))
 	bool bDebugFlagAppliesToIndividualComponents = true;
+
+	UPROPERTY(EditAnywhere, Category = ChangeTracking, DisplayName = "Ignored Classes")
+	TArray<TSubclassOf<UObject>> ChangeTrackingIgnoredClasses;
 #endif // WITH_EDITORONLY_DATA
 
 	/**

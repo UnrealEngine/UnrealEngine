@@ -235,7 +235,7 @@ namespace PCGGraphExecutionLogging
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING
 	}
 
-	void LogChangeOriginIgnoredForComponent(const UObject* InObject, const IPCGGraphExecutionSource* InExecutionSource)
+	void LogChangeOriginIgnoredForComponent(const UObject* InObject, const IPCGGraphExecutionSource* InExecutionSource, EPCGIgnoreChangeOriginReason InReason)
 	{
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING
 		if (!LogEnabled())
@@ -243,10 +243,11 @@ namespace PCGGraphExecutionLogging
 			return;
 		}
 
-		UE_LOG(LogPCG, Log, TEXT("[%s/%s] Change origin ignored: '%s'"),
+		UE_LOG(LogPCG, Log, TEXT("[%s/%s] Change origin ignored: '%s' (%s)"),
 			*PCGLog::GetExecutionSourceName(InExecutionSource),
 			(InExecutionSource && InExecutionSource->GetExecutionState().GetGraph()) ? *InExecutionSource->GetExecutionState().GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
-			InObject ? *InObject->GetName() : TEXT("MISSINGOBJECT"));
+			InObject ? *InObject->GetName() : TEXT("MISSINGOBJECT"),
+			*StaticEnum<EPCGIgnoreChangeOriginReason>()->GetValueAsString(InReason));
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING
 	}
 

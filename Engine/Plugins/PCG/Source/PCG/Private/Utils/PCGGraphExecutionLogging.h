@@ -11,6 +11,7 @@ class IPCGGraphExecutionSource;
 class UPCGComponent;
 class UPCGGraph;
 enum class EPCGHiGenGrid : uint32;
+enum class EPCGIgnoreChangeOriginReason : uint8;
 struct FPCGContext;
 struct FPCGGraphActiveTask;
 struct FPCGGraphTask;
@@ -35,7 +36,7 @@ namespace PCGGraphExecutionLogging
 
 	void LogExecutionSourceCancellation(const TSet<IPCGGraphExecutionSource*>& CancelledComponents);
 
-	void LogChangeOriginIgnoredForComponent(const UObject* InObject, const IPCGGraphExecutionSource* InExecutionSource);
+	void LogChangeOriginIgnoredForComponent(const UObject* InObject, const IPCGGraphExecutionSource* InExecutionSource, EPCGIgnoreChangeOriginReason InReason);
 
 	void LogGraphExecuteFrameFinished();
 

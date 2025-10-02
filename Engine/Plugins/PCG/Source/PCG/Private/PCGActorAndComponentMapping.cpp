@@ -1930,10 +1930,11 @@ void FPCGActorAndComponentMapping::OnSelectionKeyChanged(const FPCGSelectionKey&
 
 		const UObject* ObjectIgnored = nullptr;
 		const UPCGComponent* OriginalComponent = InComponent->GetConstOriginalComponent();
+		EPCGIgnoreChangeOriginReason Reason;
 
-		if (ensure(OriginalComponent) && OriginalComponent->IsIgnoringAnyChangeOrigins(ChangedObjects, ObjectIgnored))
+		if (ensure(OriginalComponent) && OriginalComponent->IsIgnoringAnyChangeOrigins(ChangedObjects, ObjectIgnored, Reason))
 		{
-			PCGGraphExecutionLogging::LogChangeOriginIgnoredForComponent(ObjectIgnored, InComponent);
+			PCGGraphExecutionLogging::LogChangeOriginIgnoredForComponent(ObjectIgnored, InComponent, Reason);
 			return true;
 		}
 

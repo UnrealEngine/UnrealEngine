@@ -87,6 +87,16 @@ enum class EPCGComponentDirtyFlag : uint8
 };
 ENUM_CLASS_FLAGS(EPCGComponentDirtyFlag);
 
+UENUM()
+enum class EPCGIgnoreChangeOriginReason : uint8
+{
+	None = 0,
+	ComponentDisabledLandscapeTracking,
+	GraphDisabledLandscapeTracking,
+	GenerationIgnoredObject,
+	GraphIgnoredClass
+};
+
 namespace PCGTestsCommon
 {
 	struct FTestData;
@@ -492,6 +502,7 @@ public:
 
 	UE_API bool IsIgnoringChangeOrigin(const UObject* InChangeOrigin) const;
 	UE_API bool IsIgnoringAnyChangeOrigins(const TArrayView<const UObject*> InChangeOrigins, const UObject*& OutFirstObjectFound) const;
+	UE_API bool IsIgnoringAnyChangeOrigins(const TArrayView<const UObject*> InChangeOrigins, const UObject*& OutFirstObjectFound, EPCGIgnoreChangeOriginReason& OutReason) const;
 	UE_API void ResetIgnoredChangeOrigins(bool bLogIfAnyPresent);
 #endif
 

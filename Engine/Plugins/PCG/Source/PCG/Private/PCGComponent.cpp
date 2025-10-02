@@ -4029,24 +4029,52 @@ bool UPCGComponent::IsIgnoringChangeOrigin(const UObject* InChangeOrigin) const
 
 bool UPCGComponent::IsIgnoringAnyChangeOrigins(const TArrayView<const UObject*> InChangeOrigins, const UObject*& OutFirstObjectFound) const
 {
+	EPCGIgnoreChangeOriginReason Reason;
+	return IsIgnoringAnyChangeOrigins(InChangeOrigins, OutFirstObjectFound, Reason);
+}
+
+bool UPCGComponent::IsIgnoringAnyChangeOrigins(const TArrayView<const UObject*> InChangeOrigins, const UObject*& OutFirstObjectFound, EPCGIgnoreChangeOriginReason& OutReason) const
+{
+	OutReason = EPCGIgnoreChangeOriginReason::None;
+
 	if ((bIgnoreLandscapeTracking || (GetGraph() && GetGraph()->bIgnoreLandscapeTracking)))
 	{
 		const int32 Index = Algo::IndexOfByPredicate(InChangeOrigins, [](const UObject* ChangeOrigin) { return Cast<ALandscapeProxy>(ChangeOrigin); });
 		if (Index != INDEX_NONE)
 		{
 			OutFirstObjectFound = InChangeOrigins[Index];
+			OutReason = bIgnoreLandscapeTracking ? EPCGIgnoreChangeOriginReason::ComponentDisabledLandscapeTracking : EPCGIgnoreChangeOriginReason::GraphDisabledLandscapeTracking;
 			return true;
 		}
 	}
 
-	UE::TReadScopeLock Lock(IgnoredChangeOriginsLock);
-	for (const UObject* ChangeOrigin : InChangeOrigins)
 	{
-		const int32* Counter = IgnoredChangeOriginsToCounters.Find(ChangeOrigin);
-		if (Counter && ensure(*Counter > 0))
+		UE::TReadScopeLock Lock(IgnoredChangeOriginsLock);
+		for (const UObject* ChangeOrigin : InChangeOrigins)
 		{
-			OutFirstObjectFound = ChangeOrigin;
-			return true;
+			const int32* Counter = IgnoredChangeOriginsToCounters.Find(ChangeOrigin);
+			if (Counter && ensure(*Counter > 0))
+			{
+				OutFirstObjectFound = ChangeOrigin;
+				OutReason = EPCGIgnoreChangeOriginReason::GenerationIgnoredObject;
+				return true;
+			}
+		}
+	}
+
+	if (UPCGGraph* Graph = GetGraph())
+	{
+		for (UClass* ChangeTrackingIgnoredClass : Graph->GetChangeTrackingIgnoredClasses())
+		{
+			for (const UObject* ChangeOrigin : InChangeOrigins)
+			{
+				if(ChangeOrigin && ChangeOrigin->IsA(ChangeTrackingIgnoredClass))
+				{
+					OutFirstObjectFound = ChangeOrigin;
+					OutReason = EPCGIgnoreChangeOriginReason::GraphIgnoredClass;
+					return true;
+				}
+			}
 		}
 	}
 	
