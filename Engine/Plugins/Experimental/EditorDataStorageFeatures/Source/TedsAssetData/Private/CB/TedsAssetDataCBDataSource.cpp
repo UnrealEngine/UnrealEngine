@@ -610,7 +610,7 @@ void FTedsAssetDataCBDataSource::FVirtualPathProcessor::ConvertInternalPathToVir
 
 	if (bShowAllFolder)
 	{
-		OutVirtualPath.AppendChar(TEXT('/'));
+		OutVirtualPath.Append(TEXT("/All"));
 		if (InternalPath.Len() == 1 && InternalPath[0] == TEXT('/'))
 		{
 			return;
