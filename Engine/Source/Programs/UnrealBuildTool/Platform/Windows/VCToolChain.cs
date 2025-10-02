@@ -2682,10 +2682,16 @@ namespace UnrealBuildTool
 				TargetFileToSourceFile[DstFile] = SrcFile;
 				RuntimeDependencies.Add(new RuntimeDependency(DstFile, StagedFileType.NonUFS));
 			}
+
+			if (Target.WindowsPlatform.Compiler.IsIntel())
+			{
+				FileReference SrcFile = FileReference.Combine(EnvVars.CompilerDir, "bin", "libmmd.dll");
+				FileReference DstFile = FileReference.Combine(ExeDir, "libmmd.dll");
+
+				TargetFileToSourceFile[DstFile] = SrcFile;
+				RuntimeDependencies.Add(new RuntimeDependency(DstFile, StagedFileType.NonUFS));
+			}
 		}
-
-
-
 
 		public virtual FileReference GetApplicationIcon(FileReference? ProjectFile)
 		{

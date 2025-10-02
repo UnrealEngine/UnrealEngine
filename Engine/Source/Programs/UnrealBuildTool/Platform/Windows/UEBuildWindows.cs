@@ -1256,6 +1256,12 @@ namespace UnrealBuildTool
 				Target.bCompileCEF3 = false;
 			}
 
+			// Intel compiler only supports x64
+			if (Target.WindowsPlatform.Compiler.IsIntel() && !Target.Architecture.bIsX64)
+			{
+				Target.WindowsPlatform.Compiler = WindowsCompiler.Default;
+			}
+
 			if (Target.WindowsPlatform.bEnableInstrumentation) 
 			{
 				Target.WindowsPlatform.Compiler = WindowsCompiler.ClangInstrument;
@@ -1502,15 +1508,15 @@ namespace UnrealBuildTool
 				{
 					if (Compiler != PreferredCompilers.First())
 					{
-						Logger.Log(bSkipWarning || MicrosoftPlatformSDK.IgnoreToolchainErrors ? LogLevel.Debug : LogLevel.Warning, "{Target} preferred compiler {Preferred} not available, compiler set to {Compiler}", TargetRules?.Name ?? "Default", PreferredCompilers.First(), Compiler);
+						Logger.Log(bSkipWarning || MicrosoftPlatformSDK.IgnoreToolchainErrors ? LogLevel.Debug : LogLevel.Warning, "{Target} {Platform} {Architecture} preferred compiler {Preferred} not available, compiler set to {Compiler}", TargetRules?.Name ?? "Default", TargetRules?.Platform ?? UnrealTargetPlatform.Win64, Architecture, PreferredCompilers.First(), Compiler);
 					}
 					else
 					{
-						Logger.LogDebug("{Target} Compiler set to preferred compiler {Compiler}", TargetRules?.Name ?? "Default", Compiler);
+						Logger.LogDebug("{Target} {Platform} {Architecture} Compiler set to preferred compiler {Compiler}", TargetRules?.Name ?? "Default", TargetRules?.Platform ?? UnrealTargetPlatform.Win64, Architecture, Compiler);
 					}
 					return (WindowsCompiler)Compiler;
 				}
-				Logger.Log(bSkipWarning || MicrosoftPlatformSDK.IgnoreToolchainErrors ? LogLevel.Debug : LogLevel.Warning, "{Target} No preferred compilers available [{Preferred}]", TargetRules?.Name ?? "Default", String.Join(',', PreferredCompilers));
+				Logger.Log(bSkipWarning || MicrosoftPlatformSDK.IgnoreToolchainErrors ? LogLevel.Debug : LogLevel.Warning, "{Target} {Platform} {Architecture} No preferred compilers available [{Preferred}]", TargetRules?.Name ?? "Default", TargetRules?.Platform ?? UnrealTargetPlatform.Win64, Architecture, String.Join(',', PreferredCompilers));
 			}
 
 			return GetDefaultToolchain(TargetRules, Architecture, Logger, bSkipWarning);
