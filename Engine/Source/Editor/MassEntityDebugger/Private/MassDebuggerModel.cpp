@@ -1057,7 +1057,8 @@ void FMassDebuggerBreakpointData::ApplyToEngine(FMassDebuggerModel& Model, bool 
 	if (FMassDebugger::FEnvironment* Environment = FMassDebugger::FindEnvironmentForEntityManager(*EntityManager))
 	{
 		if (BreakpointInstance.FilterType == UE::Mass::Debug::FBreakpoint::EFilterType::Query
-			&& !BreakpointInstance.Filter.IsType<FMassFragmentRequirements>())
+			&& !BreakpointInstance.Filter.IsType<FMassFragmentRequirements>()
+			&& FilterQuery.IsValid())
 		{
 			BreakpointInstance.Filter.Set<FMassFragmentRequirements>(FilterQuery->BuildEntityQuery(EntityManager.ToSharedRef()));
 		}
