@@ -174,7 +174,7 @@ void SMetaHumanCalibrationImageViewer::Construct(const FArguments& InArgs, const
 					.IsEnabled(this, &SMetaHumanCalibrationImageViewer::IsPreviousNextButtonEnabled)
 					[
 						SNew(SImage)
-						.Image(FAppStyle::GetBrush("Icons.ArrowLeft"))
+						.Image(FAppStyle::GetBrush("Animation.Backward_End"))
 					]
 				]
 				+ SHorizontalBox::Slot()
@@ -191,7 +191,7 @@ void SMetaHumanCalibrationImageViewer::Construct(const FArguments& InArgs, const
 					.IsEnabled(this, &SMetaHumanCalibrationImageViewer::IsPreviousNextButtonEnabled)
 					[
 						SNew(SImage)
-						.Image(FAppStyle::GetBrush("Icons.ArrowRight"))
+						.Image(FAppStyle::GetBrush("Animation.Forward_End"))
 					]
 				]
 				+ SHorizontalBox::Slot()
@@ -207,7 +207,7 @@ void SMetaHumanCalibrationImageViewer::Construct(const FArguments& InArgs, const
 					.OnClicked(this, &SMetaHumanCalibrationImageViewer::OnResetButtonClicked)
 					[
 						SNew(SImage)
-						.Image(FAppStyle::GetBrush("Icons.Refresh"))
+						.Image(FMetaHumanCalibrationStyle::Get().GetBrush("MetaHumanCalibration.Generator.Reset"))
 					]
 				]
 			]
@@ -661,11 +661,11 @@ const FSlateBrush* SMetaHumanCalibrationImageViewer::GetSelectFrameButtonImage()
 
 		if (SharedState->Options->SelectedFrames.Contains(CurrentFrame))
 		{
-			return FAppStyle::GetBrush("Icons.Minus");
+			return FMetaHumanCalibrationStyle::Get().GetBrush("MetaHumanCalibration.Generator.Delete");
 		}
 	}
 
-	return FAppStyle::GetBrush("Icons.Plus");
+	return FMetaHumanCalibrationStyle::Get().GetBrush("MetaHumanCalibration.Generator.Add");
 }
 
 FReply SMetaHumanCalibrationImageViewer::OnNextSelectedFrameClicked()

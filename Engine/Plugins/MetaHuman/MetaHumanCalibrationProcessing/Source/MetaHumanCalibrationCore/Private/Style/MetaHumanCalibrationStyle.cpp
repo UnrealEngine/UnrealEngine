@@ -34,6 +34,10 @@ FMetaHumanCalibrationStyle::FMetaHumanCalibrationStyle()
 	Set("MetaHumanCalibration.Generator.Run", new IMAGE_BRUSH_SVG("Icons/RunCalibration_20", Icon20x20));
 	Set("MetaHumanCalibration.Generator.AutoFrameSelection", new IMAGE_BRUSH_SVG("Icons/RunAutoFrame_20", Icon20x20));
 	Set("MetaHumanCalibration.Generator.Config", new IMAGE_BRUSH_SVG("Icons/Config_20", Icon20x20));
+	Set("MetaHumanCalibration.Generator.Add", new IMAGE_BRUSH_SVG("Icons/Plus_20", Icon20x20));
+	Set("MetaHumanCalibration.Generator.Delete", new IMAGE_BRUSH_SVG("Icons/Delete_20", Icon20x20));
+	Set("MetaHumanCalibration.Generator.Reset", new IMAGE_BRUSH_SVG("Icons/Reset_20", Icon20x20));
+
 	Set("MetaHumanCalibration.Diagnostics.Icon", new IMAGE_BRUSH_SVG("Icons/DetectFeatures_16", Icon16x16));
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
