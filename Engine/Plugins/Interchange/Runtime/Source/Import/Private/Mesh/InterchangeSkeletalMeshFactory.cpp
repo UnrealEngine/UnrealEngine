@@ -252,6 +252,11 @@ namespace UE
 				FSkeletalMeshAttributes Attributes(MeshDescription);
 				TVertexAttributesRef<FVector3f> VertexPositions = Attributes.GetVertexPositions();
 				FSkinWeightsVertexAttributesRef VertexSkinWeights = Attributes.GetVertexSkinWeights();
+				TVertexInstanceAttributesRef<FVector3f> VertexInstanceNormals = Attributes.GetVertexInstanceNormals();
+				TVertexInstanceAttributesRef<FVector3f> VertexInstanceTangents = Attributes.GetVertexInstanceTangents();
+				TVertexInstanceAttributesRef<float> VertexInstanceBinormalSigns = Attributes.GetVertexInstanceBinormalSigns();
+				TVertexInstanceAttributesConstRef<FVertexID> VertexInstanceVertexIndices = Attributes.GetVertexInstanceVertexIndices();
+				
 
 				for (FVertexID VertexID : MeshDescription.Vertices().GetElementIDs())
 				{
@@ -371,22 +376,96 @@ namespace UE
 					}
 				}
 
-				for (FVertexID VertexID : MeshDescription.Vertices().GetElementIDs())
+				if (VertexInstanceNormals.IsValid())
 				{
-					const int32 VertexIndex = VertexID.GetValue();
-					const FVector lSrcVertex = FVector(DestinationVertexPositions[VertexIndex]);
-					FVector3f& lDstVertex = DestinationVertexPositions[VertexIndex];
-					double Weight = SkinWeights[VertexIndex];
-
-					// Deform the vertex if there was at least a link with an influence on the vertex,
-					if (!FMath::IsNearlyZero(Weight))
+					for (FVertexID VertexID : MeshDescription.Vertices().GetElementIDs())
 					{
-						//Apply skinning of all joints
-						lDstVertex = FVector4f(SkinDeformations[VertexIndex].TransformPosition(lSrcVertex));
-						//Normalized, in case the weight is different then 1
-						lDstVertex /= Weight;
-						//Set the new vertex position in the mesh description
-						VertexPositions[VertexID] = FVector3f(FVector4f(SceneNodeTransform.TransformFVector4(FVector(lDstVertex))));
+						const int32 VertexIndex = VertexID.GetValue();
+						const FVector lSrcVertex = FVector(DestinationVertexPositions[VertexIndex]);
+						FVector3f& lDstVertex = DestinationVertexPositions[VertexIndex];
+						double Weight = SkinWeights[VertexIndex];
+
+						// Deform the vertex if there was at least a link with an influence on the vertex,
+						if (!FMath::IsNearlyZero(Weight))
+						{
+							//Apply skinning of all joints
+							lDstVertex = FVector4f(SkinDeformations[VertexIndex].TransformPosition(lSrcVertex));
+							//Normalized, in case the weight is different then 1
+							lDstVertex /= Weight;
+							//Set the new vertex position in the mesh description
+							VertexPositions[VertexID] = FVector3f(FVector4f(SceneNodeTransform.TransformFVector4(FVector(lDstVertex))));
+
+							//Vertex Instance Normals:
+							TArrayView<const FVertexInstanceID> VertexInstanceIDs = MeshDescription.GetVertexVertexInstanceIDs(VertexID);
+							for (const FVertexInstanceID VertexInstanceID : VertexInstanceIDs)
+							{
+								FVector3f& Normal = VertexInstanceNormals[VertexInstanceID];
+
+								if (Normal.IsZero())
+								{
+									continue;
+								}
+
+								FVector NormalTransformed = SkinDeformations[VertexIndex].TransformVector(FVector(Normal));
+								NormalTransformed /= Weight;
+								Normal = FVector4f(SceneNodeTransform.TransformFVector4(NormalTransformed)).GetSafeNormal();
+
+								if (!VertexInstanceTangents.IsValid())
+								{
+									continue;
+								}
+
+								FVector3f& Tangent = VertexInstanceTangents[VertexInstanceID];
+								
+								if (Tangent.IsZero())
+								{
+									continue;
+								}
+
+								float& BinormalSign = VertexInstanceBinormalSigns[VertexInstanceID];
+
+								//Calculate original binormal vector to correct handidness after transform applications:
+								FVector3f OriginalBinormal = FVector3f::CrossProduct(Normal, Tangent) * BinormalSign;
+
+								//Calculate transformed Tangent:
+								FVector TangentTransformed = SkinDeformations[VertexIndex].TransformVector(FVector(Tangent));
+								TangentTransformed /= Weight;
+								Tangent = FVector4f(SceneNodeTransform.TransformFVector4(TangentTransformed)).GetSafeNormal();
+
+								//Calclate transformed binormal vector:
+								FVector BinormalTransformed = SkinDeformations[VertexIndex].TransformVector(FVector(OriginalBinormal));
+								BinormalTransformed /= Weight;
+								BinormalTransformed = SceneNodeTransform.TransformFVector4(BinormalTransformed).GetSafeNormal();
+
+								//Get Candidate Binormal from transformed Tangent and Normal:
+								FVector3f CandidateBinormal = FVector3f::CrossProduct(Normal, Tangent).GetSafeNormal();
+
+								//Get the handidness corrected:
+								// As in: Check if BinormalTransformed and the CandidateBinormal = (NormalTransformed x TangentTransformed) are aligned, if yes +1, if no -1.
+								BinormalSign = (FVector3f::DotProduct(CandidateBinormal, FVector3f(BinormalTransformed)) >= 0.0f) ? +1.0f : -1.0f;
+							}
+						}
+					}
+				}
+				else
+				{
+					for (FVertexID VertexID : MeshDescription.Vertices().GetElementIDs())
+					{
+						const int32 VertexIndex = VertexID.GetValue();
+						const FVector lSrcVertex = FVector(DestinationVertexPositions[VertexIndex]);
+						FVector3f& lDstVertex = DestinationVertexPositions[VertexIndex];
+						double Weight = SkinWeights[VertexIndex];
+
+						// Deform the vertex if there was at least a link with an influence on the vertex,
+						if (!FMath::IsNearlyZero(Weight))
+						{
+							//Apply skinning of all joints
+							lDstVertex = FVector4f(SkinDeformations[VertexIndex].TransformPosition(lSrcVertex));
+							//Normalized, in case the weight is different then 1
+							lDstVertex /= Weight;
+							//Set the new vertex position in the mesh description
+							VertexPositions[VertexID] = FVector3f(FVector4f(SceneNodeTransform.TransformFVector4(FVector(lDstVertex))));
+						}
 					}
 				}
 			}

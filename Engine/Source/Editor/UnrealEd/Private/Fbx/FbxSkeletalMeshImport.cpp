@@ -464,6 +464,72 @@ void FFbxImporter::SkinControlPointsToPose(FSkeletalMeshImportData& ImportData, 
 			} 
 		}
 		
+		{
+			FbxAMatrix TotalMatrixForNormal = MeshMatrix.Inverse().Transpose();
+
+			FbxLayer* BaseLayer = FbxMesh->GetLayer(0);
+			FbxLayerElementNormal* LayerElementNormal = BaseLayer->GetNormals();
+			FbxLayerElementTangent* LayerElementTangent = BaseLayer->GetTangents();
+			FbxLayerElementBinormal* LayerElementBinormal = BaseLayer->GetBinormals();
+
+			bool OddNegativeScale = IsOddNegativeScale(MeshMatrix);
+
+			FbxLayerElement::EReferenceMode NormalReferenceMode(FbxLayerElement::eDirect);
+			FbxLayerElement::EMappingMode NormalMappingMode(FbxLayerElement::eByControlPoint);
+			if (LayerElementNormal)
+			{
+				NormalReferenceMode = LayerElementNormal->GetReferenceMode();
+				NormalMappingMode = LayerElementNormal->GetMappingMode();
+			}
+
+			const int32 TriangleCount = FbxMesh->GetPolygonCount();
+			const int32 ExistingTriangleCount = ImportData.Faces.Num();
+			const int32 StartTriangleIndex = ExistingTriangleCount - TriangleCount;
+			for (int32 TriangleIndex = 0; TriangleIndex < TriangleCount; ++TriangleIndex)
+			{
+				SkeletalMeshImportData::FTriangle& Triangle = ImportData.Faces[StartTriangleIndex + TriangleIndex];
+
+				for (int32 VertexIndex = 0; VertexIndex < 3; ++VertexIndex)
+				{
+					int32 TmpIndex = TriangleIndex * 3 + VertexIndex;
+
+					int32 UnrealVertexIndex = OddNegativeScale ? 2 - VertexIndex : VertexIndex;
+
+					int32 ControlPointIndex = FbxMesh->GetPolygonVertex(TriangleIndex, VertexIndex);
+
+					int32 NormalMapIndex = (NormalMappingMode == FbxLayerElement::eByControlPoint) ? ControlPointIndex : TmpIndex;
+					int32 NormalValueIndex = (NormalReferenceMode == FbxLayerElement::eDirect) ? NormalMapIndex : LayerElementNormal->GetIndexArray().GetAt(NormalMapIndex);
+					int32 TangentMapIndex = TmpIndex;
+
+					FbxAMatrix ClusterDeformation = ClusterDeformations[ControlPointIndex].Inverse().Transpose();
+
+					if (ImportData.bHasNormals)
+					{
+						if (ImportData.bHasTangents)
+						{
+							FbxVector4 TangentX = LayerElementTangent->GetDirectArray().GetAt(TangentMapIndex);
+							TangentX = ClusterDeformation.MultT(TangentX);
+							TangentX = TotalMatrixForNormal.MultT(TangentX);
+							Triangle.TangentX[UnrealVertexIndex] = (FVector3f)Converter.ConvertDir(TangentX);
+							Triangle.TangentX[UnrealVertexIndex].Normalize();
+
+							FbxVector4 TangentY = LayerElementBinormal->GetDirectArray().GetAt(TangentMapIndex);
+							TangentY = ClusterDeformation.MultT(TangentY);
+							TangentY = TotalMatrixForNormal.MultT(TangentY);
+							Triangle.TangentY[UnrealVertexIndex] = (FVector3f)Converter.ConvertDir(TangentY);
+							Triangle.TangentY[UnrealVertexIndex].Normalize();
+						}
+
+						FbxVector4 TangentZ = LayerElementNormal->GetDirectArray().GetAt(NormalValueIndex);
+						TangentZ = ClusterDeformation.MultT(TangentZ);
+						TangentZ = TotalMatrixForNormal.MultT(TangentZ);
+						Triangle.TangentZ[UnrealVertexIndex] = (FVector3f)Converter.ConvertDir(TangentZ);
+						Triangle.TangentZ[UnrealVertexIndex].Normalize();
+					}
+				}
+			}
+		}
+
 		// change the vertex position
 		int32 ExistPointNum = ImportData.Points.Num();
 		int32 StartPointIndex = ExistPointNum - VertexCount;
