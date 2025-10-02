@@ -187,6 +187,14 @@ public:
 	UPROPERTY(config)
 	FName PreviewShaderPlatformName;
 	
+	/** Constrained Aspect Ratio of the preview platform */
+	UPROPERTY(config)
+	float PreviewConstrainedAspectRatio;
+
+	/** Safe Zones of the preview platform */
+	UPROPERTY(config)
+	FVector4f PreviewSafeZones;
+
 	/** Is feature level preview currently active */
 	UPROPERTY(config)
 	bool bPreviewFeatureLevelActive;
