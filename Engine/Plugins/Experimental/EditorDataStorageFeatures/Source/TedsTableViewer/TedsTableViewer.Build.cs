@@ -33,7 +33,9 @@ public class TedsTableViewer : ModuleRules
 					"SlateCore",
 					"WorkspaceMenuStructure",
 					"ToolMenus",
-					"ToolWidgets"
+					"ToolWidgets",
+					"TedsOperations",
+					"TedsDropOperations"
 				});
 		}
 	}

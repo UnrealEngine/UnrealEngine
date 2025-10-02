@@ -268,7 +268,7 @@ namespace UE::Editor::DataStorage
 	{
 		TreeView->SetItemExpansion(InItem, DefaultExpansionState.Get() == EExpansionState::Expanded);
 
-		return SNew(SHierarchyViewerRow, OwnerTable, Model.ToSharedRef())
+		return SNew(SHierarchyViewerRow, OwnerTable, Model.ToSharedRef(), SharedThis(this))
 				.Padding(FMargin(0))
 				.Item(InItem);
 	}

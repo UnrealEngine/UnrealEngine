@@ -8,6 +8,11 @@
 
 namespace UE::Editor::DataStorage
 {
+	class ITableViewer;
+}
+
+namespace UE::Editor::DataStorage
+{
 	class STedsTableViewer;
 	
 	/** Widget that represents a row in the table viewer.  Generates widgets for each column on demand. */
@@ -36,7 +41,7 @@ namespace UE::Editor::DataStorage
 		SLATE_END_ARGS()
 		
 		/** Construct function for this widget */
-		void Construct( const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTableView, const TSharedRef<FTedsTableViewerModel>& InTableViewerModel );
+		void Construct( const FArguments& InArgs, TSharedRef<STableViewBase> OwnerTableView, TSharedRef<FTedsTableViewerModel> InTableViewerModel, TWeakPtr<const ITableViewer> InTableViewer);
 
 		/** Overridden from SMultiColumnTableRow.  Generates a widget for this column of the tree row. */
 		virtual TSharedRef<SWidget> GenerateWidgetForColumn( const FName& ColumnName ) override;
@@ -45,10 +50,18 @@ namespace UE::Editor::DataStorage
 		/** Get the current ItemHeight as an OptionalSize for the Box HeightOverride */
 		FOptionalSize GetCurrentItemHeight() const;
 
+		/** Drag & Drop handlers */
+		void HandleOnDragEnter(const FDragDropEvent& DragDropEvent);
+		void HandleOnDragLeave(const FDragDropEvent& DragDropEvent);
+		FReply HandleOnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
+		FReply HandleOnAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TableViewerItemPtr Item);
+
+
 	protected:
 		TAttribute<float> ItemHeight;
 		RowHandle ParentWidgetRowHandle = InvalidRowHandle;
 		TSharedPtr<FTedsTableViewerModel> TableViewerModel;
+		TWeakPtr<const ITableViewer> WeakTableViewer;
 		TableViewerItemPtr Item;
 	};
 

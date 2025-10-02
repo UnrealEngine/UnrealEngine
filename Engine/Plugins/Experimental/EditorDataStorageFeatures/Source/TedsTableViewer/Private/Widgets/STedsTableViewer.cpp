@@ -228,7 +228,7 @@ namespace UE::Editor::DataStorage
 
 	TSharedRef<ITableRow> STedsTableViewer::MakeTableRowWidget(TableViewerItemPtr InItem, const TSharedRef<STableViewBase>& OwnerTable) const
 	{
-		return SNew(STedsTableViewerRow, OwnerTable, Model.ToSharedRef())
+		return SNew(STedsTableViewerRow, OwnerTable, Model.ToSharedRef(), SharedThis(this))
 				.ItemHeight(ItemHeight)
 				.Padding(ItemPadding)
 				.ParentWidgetRowHandle(GetWidgetRowHandle())
