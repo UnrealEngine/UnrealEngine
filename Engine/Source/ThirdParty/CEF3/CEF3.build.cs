@@ -65,6 +65,10 @@ public class CEF3 : ModuleRules
 
 				// There are different versions of the C++ wrapper lib depending on the version of VS we're using
 				string VSVersionFolderName = "VS" + Target.WindowsPlatform.GetVisualStudioCompilerVersionName();
+				if (Target.WindowsPlatform.Compiler.IsClang())
+				{
+					VSVersionFolderName += "_ClangCL";
+				}
 				string WrapperLibraryPath = Path.Combine(PlatformPath, VSVersionFolderName, "libcef_dll_wrapper");
 
 				if (Target.Configuration == UnrealTargetConfiguration.Debug && Target.bDebugBuildsActuallyUseDebugCRT)
