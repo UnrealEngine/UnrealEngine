@@ -6,6 +6,7 @@
 #include "CoreMinimal.h"
 #include "Framework/SlateDelegates.h"
 #include "Misc/Attribute.h"
+#include "NamingTokensEngineSubsystem.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SMultiLineEditableTextBox.h"
@@ -16,7 +17,6 @@ class FString;
 class FText;
 class SMenuAnchor;
 
-struct FNamingTokenFilterArgs;
 struct FNamingTokenDataTreeItem;
 
 /**
@@ -34,8 +34,6 @@ public:
 		, _DisplayTokenIcon(true)
 		, _DisplayErrorMessage(true)
 		, _DisplayBorderImage(true)
-		, _NamingTokenFilterArgs(nullptr)
-		, _Contexts(nullptr)
 		, _EnableSuggestionDropdown(true)
 		, _FullyQualifyGlobalTokenSuggestions(false)
 	{}
@@ -88,10 +86,10 @@ public:
 		SLATE_EVENT(FSimpleDelegate, OnPreEvaluateNamingTokens)
 
 		/** Filter args to apply during evaluation. */
-		SLATE_ARGUMENT(const FNamingTokenFilterArgs*, NamingTokenFilterArgs)
+		SLATE_ARGUMENT(FNamingTokenFilterArgs, FilterArgs)
 
 		/** Contexts to provide to evaluation. */
-		SLATE_ARGUMENT(const TArray<TObjectPtr<UObject>>*, Contexts)
+		SLATE_ARGUMENT(TArray<TObjectPtr<UObject>>, Contexts)
 
 		/** If drop down suggestions should be enabled. */
 		SLATE_ARGUMENT(bool, EnableSuggestionDropdown)
@@ -129,10 +127,13 @@ public:
 	NAMINGTOKENSUI_API void SetEnableSuggestionDropdown(bool bInEnableSuggestionDropdown);
 	
 	/** Provide filter args to use during evaluation. Passing null clears existing. */
-	NAMINGTOKENSUI_API void SetFilterArgs(const FNamingTokenFilterArgs* InFilterArgs);
+	NAMINGTOKENSUI_API void SetFilterArgs(const FNamingTokenFilterArgs& InFilterArgs);
 
 	/** Provide contexts to naming token evaluation. */
 	NAMINGTOKENSUI_API void SetContexts(const TArray<UObject*>& InContexts);
+
+	/** Evaluate the token text and update the resolved text. */
+	NAMINGTOKENSUI_API void EvaluateNamingTokens();
 	
 private:
 	/** @return Text contents based on current state */
@@ -161,8 +162,6 @@ private:
 
 	/** Check for type text and update filters if needed. */
 	void UpdateFilters() const;
-	
-	void EvaluateNamingTokens();
 
 	struct FCursorTokenData
 	{
@@ -212,7 +211,7 @@ private:
 	
 private:
 	/** Filter args to use during evaluation. */
-	TSharedPtr<FNamingTokenFilterArgs> NamingTokenFilterArgs;
+	FNamingTokenFilterArgs NamingTokenFilterArgs;
 
 	/** Contexts to provide to evaluation. */
 	TArray<TObjectPtr<UObject>> NamingTokenContexts;
