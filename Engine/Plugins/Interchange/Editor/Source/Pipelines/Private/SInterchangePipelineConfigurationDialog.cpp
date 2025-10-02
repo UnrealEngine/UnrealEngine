@@ -339,6 +339,7 @@ void SInterchangePipelineConfigurationDialog::OnExtendPipelineDetailsViewSetting
 {
 	FSlateIcon DummyIcon(NAME_None, NAME_None);
 
+	MenuBuilder.BeginSection("Interchange", LOCTEXT("InterchangeMenuExtenderHeading", "Interchange"));
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("ShowEssentialsOnly_Label", "Show Only Essential Properties"),
 		LOCTEXT("ShowEssentialsOnly_Tooltip", "Display only the essential pipeline properties according to the pipeline settings"),
@@ -364,6 +365,7 @@ void SInterchangePipelineConfigurationDialog::OnExtendPipelineDetailsViewSetting
 		FName("PipelineShowEssentials"),
 		EUserInterfaceActionType::Check
 	);
+	MenuBuilder.EndSection();
 }
 
 void SInterchangePipelineConfigurationDialog::Execute_ToggleShowEssentials()
@@ -740,14 +742,15 @@ TSharedRef<SBox> SInterchangePipelineConfigurationDialog::SpawnPipelineConfigura
 	DetailsViewArgs.bShowHiddenPropertiesWhilePlayingOption = false;
 	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
 	DetailsViewArgs.ViewIdentifier = FName("InterchangeImportDialog");
-		
+	
 	DetailsViewArgs.OptionsExtender = MakeShareable(new FExtender);
 	DetailsViewArgs.OptionsExtender->AddMenuExtension(
 		"DetailsViewShowOptions",
-		EExtensionHook::First,
+		EExtensionHook::Before,
 		nullptr, 
 		FMenuExtensionDelegate::CreateSP(this, &SInterchangePipelineConfigurationDialog::OnExtendPipelineDetailsViewSettingsMenu)
 	);
+	
 	
 	PipelineConfigurationDetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 
