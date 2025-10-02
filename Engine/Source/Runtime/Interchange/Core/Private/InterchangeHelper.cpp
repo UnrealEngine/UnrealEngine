@@ -21,7 +21,7 @@ namespace UE::Interchange
 		static FAutoConsoleVariableRef CVarInterchangeMaxAssetPathLength(
 			TEXT("Interchange.MaxAssetPathLength"),
 			GInterchangeMaxAssetPathLength,
-			TEXT("Interchange will try to limit asset path length to this value. Default: 260")
+			TEXT("Interchange will try to limit asset path length to this value. Default: 160")
 		);
 
 		int32 GetUsableMaxAssetPathLength()

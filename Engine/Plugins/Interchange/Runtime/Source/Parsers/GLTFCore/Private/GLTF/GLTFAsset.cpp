@@ -204,8 +204,7 @@ namespace GLTF
 
 				UE::Interchange::SanitizeName(Node.Name, bIsJoint);
 
-				FString LowerCaseName = Node.Name.ToLower();
-				if (Names.Contains(LowerCaseName))
+				if (Names.Contains(Node.Name))
 				{
 					//to make the name unique we encode the UID into the name:
 					Node.Name += TEXT("_") + FMD5::HashAnsiString(*Node.UniqueId);

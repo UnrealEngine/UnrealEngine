@@ -11,6 +11,7 @@
 #include "FbxMaterial.h"
 #include "FbxMesh.h"
 #include "FbxScene.h"
+#include "InterchangeHelper.h"
 #include "InterchangeTextureNode.h"
 #if WITH_ENGINE
 #include "Mesh/InterchangeMeshPayload.h"
@@ -315,7 +316,7 @@ namespace UE
 				{
 					if (ObjectName.Contains(TEXT(":")))
 					{
-						ObjectName = ObjectName.Replace(TEXT(":"), TEXT("_"));
+						ObjectName.ReplaceInline(TEXT(":"), TEXT("_"));
 						Object->SetName(TCHAR_TO_UTF8(*ObjectName));
 					}
 				}
@@ -383,7 +384,12 @@ namespace UE
 				auto MakeFbxObjectNameUnique = [bKeepFbxNamespaceClosure = bKeepFbxNamespace](FbxObject* Object, TMap<FString, int32>& Names)
 					{
 						FString ObjectName = UTF8_TO_TCHAR(Object->GetName());
+						//Manage namespaces should be done before sanitizing since it relies on the ":" character
 						ManageNamespace(bKeepFbxNamespaceClosure, ObjectName, Object);
+
+						//Make sure to use the sanitized name to avoid name collisions later on
+						UE::Interchange::SanitizeName(ObjectName);
+
 						if (int32* Count = Names.Find(ObjectName))
 						{
 							(*Count)++;
