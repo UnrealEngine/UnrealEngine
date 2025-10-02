@@ -130,7 +130,7 @@ void FLiveLinkHubTimecodeSettings::AssignTimecodeSettingsAsProviderToEngine() co
 		LiveLinkProvider->OverrideFrameRate = DesiredFrameRate;
 		LiveLinkProvider->FrameDelay = FrameDelay;
 		LiveLinkProvider->BufferSize = BufferSize;
-		LiveLinkProvider->Evaluation = EvaluationType;
+		LiveLinkProvider->Evaluation = OverrideEvaluationType ? *OverrideEvaluationType : EvaluationType;
 		GEngine->SetTimecodeProvider(LiveLinkProvider);
 		UE_LOG(LogLiveLinkHubMessages, Display, TEXT("Live Link Timecode provider assigned to %s."), *SubjectName.ToString());
 	}

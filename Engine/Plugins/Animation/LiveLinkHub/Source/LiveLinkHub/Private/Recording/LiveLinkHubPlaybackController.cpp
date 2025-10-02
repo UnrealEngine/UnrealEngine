@@ -32,10 +32,25 @@ namespace UE::LiveLinkHub
 {
 	static void ClearTimecodeProviderFrameHistory()
 	{
-		if (ULiveLinkTimecodeProvider* Provider = Cast< ULiveLinkTimecodeProvider>(GEngine->GetTimecodeProvider()))
+		if (GEngine)
 		{
-			Provider->ClearFrameHistory();
+			if (ULiveLinkTimecodeProvider* Provider = Cast< ULiveLinkTimecodeProvider>(GEngine->GetTimecodeProvider()))
+			{
+				Provider->ClearFrameHistory();
+			}
 		}
+	}
+
+	static void OverrideTimecodeEvaluationType()
+	{
+		GetMutableDefault<ULiveLinkHubTimeAndSyncSettings>()->TimecodeSettings.OverrideEvaluationType = ELiveLinkTimecodeProviderEvaluationType::Latest;
+		GetMutableDefault<ULiveLinkHubTimeAndSyncSettings>()->OnToggleTimecodeSettings();
+	}
+
+	static void ResetTimecodeEvaluationType()
+	{
+		GetMutableDefault<ULiveLinkHubTimeAndSyncSettings>()->TimecodeSettings.OverrideEvaluationType.Reset();
+		GetMutableDefault<ULiveLinkHubTimeAndSyncSettings>()->OnToggleTimecodeSettings();
 	}
 }
 
@@ -320,6 +335,8 @@ void FLiveLinkHubPlaybackController::PreparePlayback(ULiveLinkRecording* InLiveL
 
 				RecordingToPlay->RecordingPreset->ApplyToClientLatent([this](bool)
 				{
+					UE::LiveLinkHub::OverrideTimecodeEvaluationType();
+
 					bIsReady = true;
 					SyncToFrame(FQualifiedFrameTime()); // Needed to establish connection with client
 					
@@ -513,6 +530,8 @@ void FLiveLinkHubPlaybackController::EjectAndUnload(const TFunction<void()>& Eje
 		constexpr bool bUnloadNextTick = true;
 		UnloadRecordingPackage(Package, bUnloadNextTick);
 	}
+
+	UE::LiveLinkHub::ResetTimecodeEvaluationType();
 }
 
 void FLiveLinkHubPlaybackController::UnloadRecordingPackage(const TWeakObjectPtr<UPackage>& InPackage, bool bUnloadNextTick)
