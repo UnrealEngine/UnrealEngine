@@ -6,6 +6,9 @@
 #include "TraceServices/Model/Callstack.h"
 #include "TraceServices/Model/Modules.h"
 
+// TraceInsights
+#include "Insights/InsightsManager.h"
+
 #define LOCTEXT_NAMESPACE "UE::Insights::CallstackFormatting"
 
 namespace UE::Insights
@@ -61,7 +64,9 @@ void FormatStackFrame(const TraceServices::FStackFrame& Frame, FStringBuilderBas
 			}
 			if (EnumHasAnyFlags(FormatFlags, EStackFrameFormatFlags::File))
 			{
-				OutString.Append(Frame.Symbol->File);
+				FString UsablePath;
+				FInsightsManager::Get()->GetSourceFilePathHelper().GetUsableFilePath(Frame.Symbol->File, UsablePath);
+				OutString.Append(UsablePath);
 			}
 			if (EnumHasAnyFlags(FormatFlags, EStackFrameFormatFlags::Line))
 			{

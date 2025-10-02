@@ -12,6 +12,7 @@
 #include "InsightsCore/Common/TimeUtils.h"
 
 // TraceInsights
+#include "Insights/InsightsManager.h"
 #include "Insights/Log.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::SLogView"
@@ -24,7 +25,6 @@ FLogMessageRecord::FLogMessageRecord(const TraceServices::FLogMessageInfo& Trace
 	: Time(TraceLogMessage.Time)
 	//, Category(FText::FromString(TraceLogMessage.Category))
 	//, Message(FText::FromString(TraceLogMessage.Message))
-	, File(FText::FromString(TraceLogMessage.File))
 	, Line(TraceLogMessage.Line)
 	, Index(static_cast<uint32>(TraceLogMessage.Index))
 	, Verbosity(TraceLogMessage.Verbosity)
@@ -36,6 +36,10 @@ FLogMessageRecord::FLogMessageRecord(const TraceServices::FLogMessageInfo& Trace
 		CategoryStr.RightChopInline(3, EAllowShrinking::No);
 	}
 	Category = FText::FromString(MoveTemp(CategoryStr));
+
+	FString UsableFile;
+	UE::Insights::FInsightsManager::Get()->GetSourceFilePathHelper().GetUsableFilePath(TraceLogMessage.File, UsableFile);
+	File = FText::FromString(UsableFile);
 
 	// Strip the trailing whitespaces (ex. some messages ends with "\n" and we do not want the LogView rows to have an unnecessary increased height).
 	FString MessageStr(TraceLogMessage.Message);

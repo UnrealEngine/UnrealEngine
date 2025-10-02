@@ -2113,18 +2113,15 @@ void SLogView::OpenSource() const
 		const FString File = Record.GetFile();
 		const uint32 Line = Record.GetLine();
 		
-		FString UsablePath;
-		const bool bPathExists = FInsightsManager::Get()->GetSourceFilePathHelper().GetUsableFilePath(File, UsablePath);
-
 		ISourceCodeAccessModule& SourceCodeAccessModule = FModuleManager::LoadModuleChecked<ISourceCodeAccessModule>("SourceCodeAccess");
-		if (bPathExists)
+		if (FPaths::FileExists(File))
 		{
 			ISourceCodeAccessor& SourceCodeAccessor = SourceCodeAccessModule.GetAccessor();
-			SourceCodeAccessor.OpenFileAtLine(UsablePath, Line);
+			SourceCodeAccessor.OpenFileAtLine(File, Line);
 		}
 		else
 		{
-			SourceCodeAccessModule.OnOpenFileFailed().Broadcast(UsablePath);
+			SourceCodeAccessModule.OnOpenFileFailed().Broadcast(File);
 		}
 	}
 }
