@@ -84,13 +84,6 @@ FPCGSetupSceneFunc FPVDataVisualization::GetViewportSetupFunc(const UPCGSettings
 		InOutParams.Scene->SetFloorVisibility(true);
 		InOutParams.Scene->SetFloorOffset(1.0f);
 			
-		UPCGEditorSettings* PCGEditorSettings = GetMutableDefault<UPCGEditorSettings>();
-
-		if (PCGEditorSettings && WeakSettings.IsValid())
-		{
-			PCGEditorSettings->bAutoFocusViewport = WeakSettings->bAutoFocusViewport;
-		}
-			
 		const FManagedArrayCollection& Collection = WeakData->GetCollection();
 
 		FBoxSphereBounds Bounds(ForceInit);

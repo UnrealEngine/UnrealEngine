@@ -23,6 +23,7 @@ FText UPVCarveSettings::GetNodeTooltipText() const
 		"From Bottom – relative height starting from the plant’s lowest point.\n"
 		"ZPosition – absolute world - space Z axis position.\n"
 		"Radius – Thickness of branch"
+		"\n\nPress Ctrl + L to lock/unlock node output"
 	); 
 }
 #endif

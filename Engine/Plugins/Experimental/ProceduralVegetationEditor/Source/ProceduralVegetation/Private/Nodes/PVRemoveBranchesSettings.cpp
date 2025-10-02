@@ -18,7 +18,10 @@ FText UPVRemoveBranchesSettings::GetDefaultNodeTitle() const
 
 FText UPVRemoveBranchesSettings::GetNodeTooltipText() const
 { 
-	return LOCTEXT("NodeTooltip", "Removes certain branches on the basis of Length, Radius, Light (How exposed a branch is to the light), Age and Generation"); 
+	return LOCTEXT("NodeTooltip",
+		"Removes certain branches on the basis of Length, Radius, Light (How exposed a branch is to the light), Age and Generation"
+		"\n\nPress Ctrl + L to lock/unlock node output"
+	); 
 }
 #endif
 

@@ -20,7 +20,8 @@ FText UPVBoneReductionSettings::GetNodeTooltipText() const
 { 
 	return LOCTEXT("NodeTooltip", 
 		"Allows the user to reduce the complexity of the skeletal bones generated. "
-		"Reduced bone complexity helps in optimizing performance but can effect the accuracy of wind simulation"
+		"Reduced bone complexity helps in optimizing performance but can effect the accuracy of wind simulation."
+		"\n\nPress Ctrl + L to lock/unlock node output"
 	);
 }
 #endif

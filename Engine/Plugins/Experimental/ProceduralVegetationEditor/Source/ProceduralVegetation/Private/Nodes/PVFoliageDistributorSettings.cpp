@@ -25,6 +25,7 @@ FText UPVFoliageDistributorSettings::GetNodeTooltipText() const
 		"EthyleneThreshold: Defines how sensitive the procedural system is to \"ethylene levels.\"\n"
 		"\tHigher Threshold = more buds/branches retained, making the plant denser and bushier.\n"
 		"\tLower Threshold = fewer buds/branches retained, resulting in a sparser, pruned structure."
+		"\n\nPress Ctrl + L to lock/unlock node output"
 	); 
 }
 #endif
