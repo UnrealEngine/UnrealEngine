@@ -141,6 +141,7 @@ void FCompositeLayerPlateCustomization::CustomizeTexturePropertyRow(const TShare
 	[
 		SNew(SObjectPropertyEntryBox)
 		.PropertyHandle(InPropertyHandle)
+		.AllowedClass(UTexture::StaticClass())
 		.AllowCreate(true)
 		.ThumbnailPool(CachedDetailBuilder.IsValid() ? CachedDetailBuilder.Pin()->GetThumbnailPool() : nullptr)
 		.OnShouldFilterAsset_Lambda([](FAssetData const& AssetData)

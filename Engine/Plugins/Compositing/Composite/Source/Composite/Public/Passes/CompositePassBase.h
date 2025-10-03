@@ -46,10 +46,24 @@ public:
 	/** Returns true if the pass (may) need post-processing scene textures. */
 	virtual bool NeedsSceneTextures() const { return false; }
 
+#if WITH_EDITOR
+	/** Gets the display name of the pass */
+	FString GetDisplayName() const { return DisplayName; }
+
+	/** Sets the display name of the pass */
+	void SetDisplayName(const FString& InDisplayName) { DisplayName = InDisplayName; }
+#endif
+	
 protected:
 	/** Whether or not the pass is active. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = IsEnabled, BlueprintSetter = SetEnabled, Category = "", meta = (DisplayPriority = "1"))
 	bool bIsEnabled = true;
+
+#if WITH_EDITORONLY_DATA
+	/** The display name of the pass */
+	UPROPERTY(EditAnywhere, Category = "", meta = (DisplayName="Name", DisplayPriority = "0"))
+	FString DisplayName;
+#endif
 };
 
 #undef UE_API
