@@ -27,5 +27,7 @@ public class UnrealGame : ModuleRules
 			DynamicallyLoadedModuleNames.Add("AndroidAdvertising");
             //DynamicallyLoadedModuleNames.Add("OnlineSubsystemGooglePlay");
 		}
+
+		PublicDefinitions.Add("UE_GAME_FEATURE_PLUGIN_DETAILS_USE_UTF8_STRING=1");
 	}
 }
