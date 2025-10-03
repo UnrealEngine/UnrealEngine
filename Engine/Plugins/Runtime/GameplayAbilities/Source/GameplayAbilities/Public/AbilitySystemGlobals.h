@@ -433,6 +433,8 @@ protected:
 	template <class T>
 	T* InternalGetLoadTable(T*& Table, FString TableName);
 
+	void OnAttributeDefaultTableChanged();
+
 #if WITH_EDITOR
 	UE_API void OnTableReimported(UObject* InObject);
 	UE_API void OnPreBeginPIE(const bool bIsSimulatingInEditor);

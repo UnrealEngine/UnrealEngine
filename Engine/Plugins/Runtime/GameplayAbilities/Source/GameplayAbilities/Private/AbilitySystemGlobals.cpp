@@ -490,6 +490,10 @@ void UAbilitySystemGlobals::AddAttributeDefaultTables(const FName OwnerName, con
 			if (AttribTable)
 			{
 				GlobalAttributeDefaultsTables.AddUnique(AttribTable);
+				if (!AttribTable->OnCurveTableChanged().IsBoundToObject(this))
+				{
+					AttribTable->OnCurveTableChanged().AddUObject(this, &ThisClass::OnAttributeDefaultTableChanged);
+				}
 				bModified = true;
 			}
 		}
@@ -526,6 +530,7 @@ void UAbilitySystemGlobals::RemoveAttributeDefaultTables(const FName OwnerName, 
 						{
 							if (GlobalAttributeDefaultsTables.Remove(AttribTable) > 0)
 							{
+								AttribTable->OnCurveTableChanged().RemoveAll(this);
 								bModified = true;
 							}
 						}
@@ -539,6 +544,11 @@ void UAbilitySystemGlobals::RemoveAttributeDefaultTables(const FName OwnerName, 
 	{
 		ReloadAttributeDefaults();
 	}
+}
+
+void UAbilitySystemGlobals::OnAttributeDefaultTableChanged()
+{
+	ReloadAttributeDefaults();
 }
 
 TArray<FSoftObjectPath> UAbilitySystemGlobals::GetGlobalAttributeSetDefaultsTablePaths() const
@@ -570,6 +580,10 @@ void UAbilitySystemGlobals::InitAttributeDefaults()
 			if (ensureMsgf(AttribTable, TEXT("Could not load Global AttributeSet Defaults Table: %s"), *AttribSetDefaultsTablePath.ToString()))
 			{
 				GlobalAttributeDefaultsTables.AddUnique(AttribTable);
+				if (!AttribTable->OnCurveTableChanged().IsBoundToObject(this))
+				{
+					AttribTable->OnCurveTableChanged().AddUObject(this, &ThisClass::OnAttributeDefaultTableChanged);
+				}
 			}
 		}
 	}
