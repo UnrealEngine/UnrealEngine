@@ -14,9 +14,11 @@
 namespace Chaos { class FCharacterGroundConstraint; }
 
 /**
+ * WARNING - This class will be removed. Please use UChaosFallingMode instead
+ *
  * PhysicsDrivenFallingMode: Override base kinematic falling mode for physics based motion.
  */
-UCLASS(MinimalAPI, Blueprintable, BlueprintType)
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, DisplayName = "DEPRECATED Physics Driven Falling Mode")
 class UPhysicsDrivenFallingMode : public UFallingMode, public IPhysicsCharacterMovementModeInterface
 {
 	GENERATED_UCLASS_BODY()

@@ -7,7 +7,10 @@
 
 #define UE_API MOVER_API
 
-
+/*
+* WARNING - This class will be removed.Please use UChaosCharacterMoverComponent instead
+*
+*/
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, meta = (BlueprintSpawnableComponent))
 class UPhysicsCharacterMoverComponent : public UCharacterMoverComponent
 {

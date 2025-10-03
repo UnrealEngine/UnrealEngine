@@ -14,9 +14,11 @@
 namespace Chaos { class FCharacterGroundConstraint; }
 
 /**
+ * WARNING - This class will be removed. Please use UChaosFlyingMode instead
+ *
  * PhysicsDrivenFlyingMode: Override base kinematic flying mode for physics based motion.
  */
-UCLASS(MinimalAPI, Blueprintable, BlueprintType)
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, DisplayName = "DEPRECATED Physics Driven Flying Mode")
 class UPhysicsDrivenFlyingMode : public UFlyingMode, public IPhysicsCharacterMovementModeInterface
 {
 	GENERATED_UCLASS_BODY()

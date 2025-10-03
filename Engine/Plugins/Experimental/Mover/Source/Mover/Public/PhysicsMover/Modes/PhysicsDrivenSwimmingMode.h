@@ -14,9 +14,11 @@
 namespace Chaos { class FCharacterGroundConstraint; }
 
 /**
+ * WARNING - This class will be removed. Please use UChaosSwimmingMode instead
+ *
  * PhysicsDrivenSwimmingMode: Override base kinematic Swimming mode for physics based motion.
  */
-UCLASS(MinimalAPI, Blueprintable, BlueprintType)
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, DisplayName = "DEPRECATED Physics Driven Swimming Mode")
 class UPhysicsDrivenSwimmingMode : public USwimmingMode, public IPhysicsCharacterMovementModeInterface
 {
 	GENERATED_UCLASS_BODY()
