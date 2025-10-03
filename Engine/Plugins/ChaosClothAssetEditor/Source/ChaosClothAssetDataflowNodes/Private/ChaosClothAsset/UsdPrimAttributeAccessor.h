@@ -12,7 +12,7 @@ namespace UE::Chaos::ClothAsset
 	class FUsdPrimAttributeAccessor
 	{
 	public:
-		FUsdPrimAttributeAccessor(const FUsdPrim& InUsdPrim, const EUsdUpAxis UsdUpAxis)
+		explicit FUsdPrimAttributeAccessor(const FUsdPrim& InUsdPrim, const EUsdUpAxis UsdUpAxis = EUsdUpAxis::ZAxis) 
 			: UsdPrim(InUsdPrim)
 			, AxesOrder(
 				0,

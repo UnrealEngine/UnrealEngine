@@ -3,6 +3,7 @@
 #include "ChaosClothAsset/RemeshNode.h"
 
 #include "ChaosClothAsset/ClothPatternToDynamicMesh.h"
+#include "Chaos/CollectionEmbeddedSpringConstraintFacade.h"
 #include "ChaosClothAsset/CollectionClothFacade.h"
 #include "ChaosClothAsset/CollectionClothSelectionFacade.h"
 #include "ChaosClothAsset/ClothCollectionGroup.h"
@@ -1055,6 +1056,12 @@ namespace UE::Chaos::ClothAsset::Private
 		}
 	}
 
+	static void EmptySprings(const TSharedRef<FManagedArrayCollection>& ClothCollection)
+	{
+		::Chaos::Softs::FEmbeddedSpringFacade SpringFacade(ClothCollection.Get(), ClothCollectionGroup::SimVertices3D);
+		SpringFacade.SetNumSpringConstraints(0);
+	}
+
 	static void RebuildTopologyDependentSimData(const TSharedRef<const FManagedArrayCollection>& InClothCollection,
 		const TSharedRef<FManagedArrayCollection>& OutClothCollection)
 	{
@@ -1988,6 +1995,7 @@ void FChaosClothAssetRemeshNode::Evaluate(UE::Dataflow::FContext& Context, const
 				else
 				{
 					Private::EmptySimSelections(OutputClothCollectionRef);
+					Private::EmptySprings(OutputClothCollectionRef);
 					Private::RemeshSimMesh(ClothCollection, IterationsSim, SmoothingSim, SimDensityMapName, FVector2f(TargetPercentSim / 100.0f, TargetPercentSim / 50.0f), OutputClothCollectionRef);
 					Private::RebuildTopologyDependentSimData(ClothCollection, OutputClothCollectionRef);
 				}
