@@ -55,7 +55,7 @@ void UCompositeLayerSceneCapture::PostEditChangeProperty(FPropertyChangedEvent& 
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bVisibleInSceneCaptureOnly))
 	{
-		SetVisibileInSceneCaptureOnly(bVisibleInSceneCaptureOnly);
+		SetVisibleInSceneCaptureOnly(bVisibleInSceneCaptureOnly);
 	}
 }
 
@@ -175,12 +175,12 @@ void UCompositeLayerSceneCapture::SetCustomRenderPass(bool bInIsFastRenderPass)
 	}
 }
 
-bool UCompositeLayerSceneCapture::IsVisibileInSceneCaptureOnly() const
+bool UCompositeLayerSceneCapture::IsVisibleInSceneCaptureOnly() const
 {
 	return bVisibleInSceneCaptureOnly;
 }
 
-void UCompositeLayerSceneCapture::SetVisibileInSceneCaptureOnly(bool bInVisible)
+void UCompositeLayerSceneCapture::SetVisibleInSceneCaptureOnly(bool bInVisible)
 {
 	bVisibleInSceneCaptureOnly = bInVisible;
 

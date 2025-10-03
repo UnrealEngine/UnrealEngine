@@ -58,11 +58,11 @@ public:
 
 	/** Get whether registered meshes are marked as visible in scene capture only. */
 	UFUNCTION(BlueprintGetter)
-	UE_API bool IsVisibileInSceneCaptureOnly() const;
+	UE_API bool IsVisibleInSceneCaptureOnly() const;
 
 	/** Set whether registered meshes are marked as visible in scene capture only. */
 	UFUNCTION(BlueprintSetter)
-	UE_API void SetVisibileInSceneCaptureOnly(bool bInVisible);
+	UE_API void SetVisibleInSceneCaptureOnly(bool bInVisible);
 
 	/** Sub-passes applied during post-processing. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "", meta = (DisallowedClasses = "/Script/Composite.CompositePassDistortion", DisplayAfter = "bCustomRenderPass"))
@@ -97,7 +97,7 @@ private:
 	TMap<TWeakObjectPtr<UPrimitiveComponent>, bool> CachedVisibilityInSceneCapture;
 
 	/** Visibility setting applied to registered actors. By default, registered meshes will only be visible in scene captures and no longer in the main render. */
-	UPROPERTY(EditAnywhere, BlueprintGetter = IsVisibileInSceneCaptureOnly, BlueprintSetter = SetVisibileInSceneCaptureOnly, Category = "", meta = (AllowPrivateAccess = true))
+	UPROPERTY(EditAnywhere, BlueprintGetter = IsVisibleInSceneCaptureOnly, BlueprintSetter = SetVisibleInSceneCaptureOnly, Category = "", meta = (AllowPrivateAccess = true))
 	bool bVisibleInSceneCaptureOnly;
 
 	/**
