@@ -88,8 +88,12 @@ TSharedRef<SWidget> FCineAssemblyMetadataCustomization::MakeStringDefaultValueWi
 					{
 						UNamingTokensEngineSubsystem* NamingTokensSubsystem = GEngine->GetEngineSubsystem<UNamingTokensEngineSubsystem>();
 						FNamingTokenFilterArgs FilterArgs;
-						FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(MetadataDesc.DefaultValue.Get<FString>(), FilterArgs, {});
-						return Result.EvaluatedText;
+						if (const FString* DefaultValue = MetadataDesc.DefaultValue.TryGet<FString>())
+						{
+							FNamingTokenResultData Result = NamingTokensSubsystem->EvaluateTokenString(*DefaultValue, FilterArgs, {});
+							return Result.EvaluatedText;
+						}
+						return FText::GetEmpty();
 					})
 				.OnTextCommitted_Lambda([&MetadataDesc](const FText& InText, ETextCommit::Type InCommitType)
 					{

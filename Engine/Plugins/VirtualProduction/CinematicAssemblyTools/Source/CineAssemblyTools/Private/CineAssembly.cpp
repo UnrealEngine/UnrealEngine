@@ -217,22 +217,22 @@ void UCineAssembly::ChangeSchema(UCineAssemblySchema* InSchema)
 			if (MetadataDesc.DefaultValue.IsType<FString>())
 			{
 				const FString& DefaultValue = MetadataDesc.DefaultValue.Get<FString>();
-				MetadataJsonObject->SetStringField(MetadataDesc.Key, DefaultValue);
+				SetMetadataAsString(MetadataDesc.Key, DefaultValue);
 			}
 			else if (MetadataDesc.DefaultValue.IsType<bool>())
 			{
 				const bool& DefaultValue = MetadataDesc.DefaultValue.Get<bool>();
-				MetadataJsonObject->SetBoolField(MetadataDesc.Key, DefaultValue);
+				SetMetadataAsBool(MetadataDesc.Key, DefaultValue);
 			}
 			else if (MetadataDesc.DefaultValue.IsType<int32>())
 			{
 				const int32& DefaultValue = MetadataDesc.DefaultValue.Get<int32>();
-				MetadataJsonObject->SetNumberField(MetadataDesc.Key, DefaultValue);
+				SetMetadataAsInteger(MetadataDesc.Key, DefaultValue);
 			}
 			else if (MetadataDesc.DefaultValue.IsType<float>())
 			{
 				const float& DefaultValue = MetadataDesc.DefaultValue.Get<float>();
-				MetadataJsonObject->SetNumberField(MetadataDesc.Key, DefaultValue);
+				SetMetadataAsFloat(MetadataDesc.Key, DefaultValue);
 			}
 		}
 	}
