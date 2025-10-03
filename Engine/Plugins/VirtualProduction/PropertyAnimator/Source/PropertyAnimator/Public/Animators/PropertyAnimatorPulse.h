@@ -11,7 +11,7 @@
 /**
  * Applies an additive pulse movement with various options on supported float properties
  */
-UCLASS(MinimalAPI, AutoExpandCategories=("Animator"))
+UCLASS(MinimalAPI, AutoExpandCategories=("Animator"), Hidden, meta=(Deprecated, DeprecationMessage="Use preset pulse animator based on curve instead"))
 class UPropertyAnimatorPulse : public UPropertyAnimatorNumericBase
 {
 	GENERATED_BODY()

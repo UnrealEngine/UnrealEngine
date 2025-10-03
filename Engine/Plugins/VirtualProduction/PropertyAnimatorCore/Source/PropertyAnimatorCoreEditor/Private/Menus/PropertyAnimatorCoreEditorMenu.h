@@ -13,6 +13,7 @@ struct FPropertyAnimatorCoreData;
 class IPropertyHandle;
 class UPropertyAnimatorCoreBase;
 class UPropertyAnimatorCoreEditorMenuContext;
+class UPropertyAnimatorCoreAnimatorPreset;
 class UPropertyAnimatorCorePropertyPreset;
 
 namespace UE::PropertyAnimatorCoreEditor::Menu
@@ -33,19 +34,19 @@ namespace UE::PropertyAnimatorCoreEditor::Menu
 
 	/** Submenus */
 
-	void FillNewAnimatorSubmenu(UToolMenu* InMenu, UPropertyAnimatorCoreBase* InAnimator, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData);
+	void FillNewAnimatorSubmenu(UToolMenu* InMenu, UPropertyAnimatorCoreBase* InAnimator, UPropertyAnimatorCoreAnimatorPreset* InAnimatorPreset, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData);
 
 	void FillLinkAnimatorSubmenu(UToolMenu* InMenu, const TSet<UPropertyAnimatorCoreBase*>& InAnimators, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData);
 
 	void FillPresetAnimatorSubmenu(UToolMenu* InMenu, const TSet<UPropertyAnimatorCoreBase*>& InAnimators, UPropertyAnimatorCorePropertyPreset* InPreset, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData);
 
-	void FillNewPresetAnimatorSubmenu(UToolMenu* InMenu, UPropertyAnimatorCoreBase* InAnimator, UPropertyAnimatorCorePropertyPreset* InPreset, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData);
+	void FillNewPresetAnimatorSubmenu(UToolMenu* InMenu, UPropertyAnimatorCoreBase* InAnimator, UPropertyAnimatorCoreAnimatorPreset* InAnimatorPreset, UPropertyAnimatorCorePropertyPreset* InPropertyPreset, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData);
 
 	/** Execute */
 
-	void ExecuteNewAnimatorPresetAction(const UPropertyAnimatorCoreBase* InAnimator, const TSet<AActor*>& InActors, UPropertyAnimatorCorePresetBase* InPreset, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData);
+	void ExecuteNewAnimatorPresetAction(const UPropertyAnimatorCoreBase* InAnimator, const TSet<AActor*>& InActors, UPropertyAnimatorCoreAnimatorPreset* InAnimatorPreset, UPropertyAnimatorCorePropertyPreset* InPropertyPreset, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData);
 
-	void ExecuteNewAnimatorPropertyAction(const UPropertyAnimatorCoreBase* InAnimator, const FString& InPropertyLocatorPath, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData);
+	void ExecuteNewAnimatorPropertyAction(const UPropertyAnimatorCoreBase* InAnimator, const FString& InPropertyLocatorPath, UPropertyAnimatorCoreAnimatorPreset* InAnimatorPreset, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData);
 
 	void ExecuteLinkLastCreatedAnimatorPropertyAction(const UPropertyAnimatorCoreBase* InAnimator, const FString& InPropertyLocatorPath, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData);
 

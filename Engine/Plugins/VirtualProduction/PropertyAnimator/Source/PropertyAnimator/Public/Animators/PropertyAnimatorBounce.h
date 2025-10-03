@@ -8,7 +8,7 @@
 /**
  * Applies an additive bounce movement with various options on supported float properties
  */
-UCLASS(MinimalAPI, AutoExpandCategories=("Animator"))
+UCLASS(MinimalAPI, AutoExpandCategories=("Animator"), Hidden, meta=(Deprecated, DeprecationMessage="Use preset bounce animator based on curve instead"))
 class UPropertyAnimatorBounce : public UPropertyAnimatorNumericBase
 {
 	GENERATED_BODY()
