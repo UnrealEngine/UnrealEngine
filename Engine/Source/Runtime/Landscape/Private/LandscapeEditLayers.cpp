@@ -1965,6 +1965,7 @@ bool ALandscape::PrepareTextureResources(bool bInWaitForStreaming)
 
 void ALandscape::DeleteUnusedLayers()
 {
+	// TODO [jared.ritchie] Check there is not a layer update pending before deleting unused layers
 	ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
 
 	if (LandscapeInfo == nullptr)
@@ -8318,23 +8319,36 @@ void ALandscape::DeleteLayers()
 {
 }
 
-void ALandscape::CollapseEditLayers()
+void ALandscape::CollapseAllEditLayers()
 {
 	if (IsTemplate())
 	{
 		return;
 	}
 
-	// Remove all existing edit layers
-	for (int32 LayerIndex = LandscapeEditLayers.Num() - 1; LayerIndex >= 0; --LayerIndex)
-	{
-		DeleteLayer(LayerIndex);
-	}
-
-	// Create a new empty layer since all landscapes require >= 1 layer
-	CreateDefaultLayer();
 	CopyOldDataToDefaultLayer();
-	check(SelectedEditLayerIndex == 0);
+	SetSelectedEditLayerIndex(0);
+
+	// Delete all brushes and keep only the base edit layer
+	for (int32 EditLayerIndex = LandscapeEditLayers.Num() - 1; EditLayerIndex >= 0; --EditLayerIndex)
+	{
+		for (int32 BrushIndex = LandscapeEditLayers[EditLayerIndex].Brushes.Num() - 1; BrushIndex >= 0; --BrushIndex)
+		{
+			ALandscapeBlueprintBrushBase* Brush = LandscapeEditLayers[EditLayerIndex].Brushes[BrushIndex].GetBrush();
+			RemoveBrushFromLayer(EditLayerIndex, Brush);
+		}
+
+		if (EditLayerIndex > 0)
+		{
+			DeleteLayer(EditLayerIndex);
+		}
+	}
+	 
+	// Force an update before DeleteUnusedLayers runs to ensure newly copied data is not accidentally deleted
+	ForceUpdateLayersContent();
+
+	// After removing individual edit layer data, clear any empty weightmap allocations from the components' final data
+	DeleteUnusedLayers();
 }
 
 bool ALandscape::DeleteLayer(int32 InLayerIndex)
@@ -8416,11 +8430,11 @@ void ALandscape::CollapseLayer(int32 InLayerIndex)
 {
 	check(InLayerIndex >= 1);
 
-	FScopedSlowTask SlowTask(static_cast<float>(GetLandscapeInfo()->XYtoComponentMap.Num()), LOCTEXT("Landscape_CollapseLayer_SlowWork", "Collapsing Layer..."));
-	SlowTask.MakeDialog();
-
 	ULandscapeInfo* LandscapeInfo = GetLandscapeInfo();
 	check(LandscapeInfo);
+
+	FScopedSlowTask SlowTask(static_cast<float>(LandscapeInfo->XYtoComponentMap.Num()), LOCTEXT("Landscape_CollapseLayer_SlowWork", "Collapsing Layer..."));
+	SlowTask.MakeDialog();
 
 	// Only render the two layers being combined
 	TBitArray<> EditLayerVis;
@@ -8500,9 +8514,9 @@ void ALandscape::CollapseLayer(int32 InLayerIndex)
 
 	// Note that this code theoretically supports brushes, to handle the non-brush persistent layer data that brush-containing layers
 	// are allowed to hold. But the UI doesn't allow CollapseLayer to be used if either layer contains brushes.
-	for (int32 i = 0; i < LandscapeEditLayers[InLayerIndex].Brushes.Num(); ++i)
+	for (int32 BrushIndex = LandscapeEditLayers[InLayerIndex].Brushes.Num() - 1; BrushIndex >= 0; --BrushIndex)
 	{
-		ALandscapeBlueprintBrushBase* Brush = LandscapeEditLayers[InLayerIndex].Brushes[i].GetBrush();
+		ALandscapeBlueprintBrushBase* Brush = LandscapeEditLayers[InLayerIndex].Brushes[BrushIndex].GetBrush();
 		RemoveBrushFromLayer(InLayerIndex, Brush);
 		AddBrushToLayer(InLayerIndex - 1, Brush);
 	}

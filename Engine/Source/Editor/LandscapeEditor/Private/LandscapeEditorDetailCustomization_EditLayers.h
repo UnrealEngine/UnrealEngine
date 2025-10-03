@@ -24,6 +24,9 @@ protected:
 	bool CanCollapseLayer(int32 InLayerIndex, FText& OutReason) const;
 	void CollapseLayer(int32 InLayerIndex);
 
+	bool CanCollapseAllLayers(FText& OutReason) const;
+	void CollapseAllEditLayers();
+
 	bool CanToggleVisibility(int32 InLayerIndex, FText& OutReason) const;
 	FReply OnToggleVisibility(int32 InLayerIndex);
 	const FSlateBrush* GetVisibilityBrushForLayer(int32 InLayerIndex) const;
