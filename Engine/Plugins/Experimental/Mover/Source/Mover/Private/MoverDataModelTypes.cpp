@@ -482,9 +482,14 @@ FVector FMoverDefaultSyncState::GetAngularVelocityDegrees_BaseSpace() const
 
 // UMoverDataModelBlueprintLibrary ///////////////////////////////////////////////////
 
-void UMoverDataModelBlueprintLibrary::SetMoveIntent(FCharacterDefaultInputs& Inputs, const FVector& WorldDirectionIntent)
+void UMoverDataModelBlueprintLibrary::SetDirectionalInput(FCharacterDefaultInputs& Inputs, const FVector& DirectionInput)
 {
-	Inputs.SetMoveInput(EMoveInputType::DirectionalIntent, WorldDirectionIntent);
+	Inputs.SetMoveInput(EMoveInputType::DirectionalIntent, DirectionInput);
+}
+
+void UMoverDataModelBlueprintLibrary::SetVelocityInput(FCharacterDefaultInputs& Inputs, const FVector& VelocityInput)
+{
+	Inputs.SetMoveInput(EMoveInputType::Velocity, VelocityInput);
 }
 
 FVector UMoverDataModelBlueprintLibrary::GetMoveDirectionIntentFromInputs(const FCharacterDefaultInputs& Inputs)
