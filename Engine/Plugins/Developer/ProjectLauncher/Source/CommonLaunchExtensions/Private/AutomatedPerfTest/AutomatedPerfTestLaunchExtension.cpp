@@ -193,7 +193,7 @@ void FAutomatedPerfTestLaunchExtensionInstance::CustomizeTree(ProjectLauncher::F
 	// for the test types above as well to ensure test types can be added on and is 
 	// extensible in the future.
 
-	constexpr EConfig ConfigTypeCommon = EConfig::User_PerProfile;
+	constexpr EConfig ConfigTypeCommon = EConfig::PerProfile;
 	FLaunchProfileTreeNode& TreeNode = 
 		AddDefaultHeading(ProfileTreeData)
 		.AddBoolean(LOCTEXT("APTEnableCSVLabel", "Enable CSV Profiler"), 
@@ -523,6 +523,7 @@ void FAutomatedPerfTestLaunchExtensionInstance::SetTestType(EAutomatedPerfTestTy
 {
 	CurrentTestType = Type;
 	SetConfigInteger(EConfig::PerProfile, TEXT("TestType"), (int32)Type);
+	BroadcastPropertyChanged();
 }
 
 EAutomatedPerfTestType FAutomatedPerfTestLaunchExtensionInstance::GetTestType() const

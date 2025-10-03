@@ -204,6 +204,14 @@ namespace AutomatedPerfTest
 		[AutoParamWithNames("", "AutomatedPerfTest.ManagedAccountPool")]
 		public string ManagedAcountPool;
 
+		/// <summary>
+		/// Overrides default artifact output path by passing the artifact path to the client instance. 
+		/// This is useful if the project has set the artifact to output to a non-standard default output 
+		/// path causing report generation to fail because of missing CSV artifacts.
+		/// </summary>
+		[AutoParamWithNames(false, "AutomatedPerfTest.OverrideArtifactPath")]
+		public bool OverrideArtifactOutputPath;
+
 		public string DataSourceName;
 
 		/// <summary>
