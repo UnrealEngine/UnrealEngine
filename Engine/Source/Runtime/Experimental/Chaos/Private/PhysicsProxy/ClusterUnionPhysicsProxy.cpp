@@ -488,8 +488,6 @@ namespace Chaos
 			return false;
 		}
 
-		const Chaos::FRealSingle LerpAlpha = RenderInterpolationCVars::bSnapToLatest ? 1.0f : *Alpha;
-		
 		FProxyInterpolationBase* InterpData = GetInterpolationData();
 		if (Error)
 		{
@@ -586,6 +584,8 @@ namespace Chaos
 
 		if (NextPullData)
 		{
+			const Chaos::FRealSingle LerpAlpha = RenderInterpolationCVars::bSnapToLatest ? 1.0f : *Alpha;
+
 			// This is the same as in the SingleParticlePhysicsProxy.
 			auto LerpHelper = [SolverSyncTimestamp](const auto& Prev, const auto& OverwriteProperty) -> const auto*
 			{
