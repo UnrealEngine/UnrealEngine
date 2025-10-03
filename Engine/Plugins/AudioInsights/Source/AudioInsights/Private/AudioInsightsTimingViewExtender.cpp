@@ -59,7 +59,7 @@ namespace UE::Audio::Insights
 		}
 		else
 		{
-			PlottingRange = TRange<double>(Timestamp - 5.0, Timestamp);
+			PlottingRange = TRange<double>(Timestamp - MaxPlottingHistorySeconds, Timestamp);
 		}
 
 		// If you set the time marker on the TimingView, it will Broadcast OnTimingViewTimeMarkerChanged. Otherwise we gotta do it ourselves.
@@ -91,6 +91,7 @@ namespace UE::Audio::Insights
 			if (!bUserInputDetected)
 			{
 				SystemControllingTime = ESystemControllingTimeMarker::External;
+				PlottingRange = TRange<double>(InTimeMarker - MaxPlottingHistorySeconds, InTimeMarker);
 			}
 
 			OnTimingViewTimeMarkerChanged.Broadcast(InTimeMarker);

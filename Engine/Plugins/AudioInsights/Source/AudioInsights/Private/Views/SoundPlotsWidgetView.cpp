@@ -109,13 +109,7 @@ namespace UE::Audio::Insights
 
 		if (!PlotWidgetMetadataPerCurve.IsValid())
 		{
-#if WITH_EDITOR
 			return;
-#else
-			// In standalone, we still want to process any plot data while the .utrace file is loading in
-			// Ensure we create the plot widget and start collecting data from the point we start receiving data
-			ConstructPlotsWidgetContents();
-#endif // WITH_EDITOR
 		}
 
 		// Process new data
@@ -132,15 +126,12 @@ namespace UE::Audio::Insights
 		}
 
 		// Remove old points and set curve data for each widget
-		const double PlotDrawMinLimitTimestamp = CurrentTimestamp - BeginTimestamp - (MaxPlotHistorySeconds + 0.2 /* extra grace time to avoid curve cuts being displayed */);
-#if WITH_EDITOR
-		
+		const double PlotDrawMinLimitTimestamp = CurrentTimestamp - BeginTimestamp - (FAudioInsightsTimingViewExtender::MaxPlottingHistorySeconds + FAudioInsightsTimingViewExtender::PlottingMarginSeconds /* extra grace time to avoid curve cuts being displayed */);
+#if !WITH_EDITOR
+		const double PlotDrawMaxLimitTimestamp = CurrentTimestamp + FAudioInsightsTimingViewExtender::PlottingMarginSeconds /* extra grace time to avoid curve cuts being displayed */;
+#endif // !WITH_EDITOR
+
 		const TSharedPtr<FPointDataPerCurveMap> CurveDataMapPtr = *PlotWidgetCurveIdToPointDataMapPerColumn.Find(SelectedPlotColumnName);
-#else
-		// Take a deep copy of the curve data in standalone - we need to retain the original data and filter which points to process
-		const TSharedPtr<FPointDataPerCurveMap> CurveDataMapPtr = MakeShared<FPointDataPerCurveMap>(*(*PlotWidgetCurveIdToPointDataMapPerColumn.Find(SelectedPlotColumnName)).Get());
-		const double PlotDrawMaxLimitTimestamp = CurrentTimestamp + 0.2 /* extra grace time to avoid curve cuts being displayed */;
-#endif // WITH_EDITOR
 
 		if (CurveDataMapPtr.IsValid())
 		{
@@ -576,15 +567,7 @@ namespace UE::Audio::Insights
 			}
 			else if (GameState == EGameState::ControlledByTimemarker)
 			{
-#if WITH_EDITOR
 				DataPoints->Empty(DataPoints->Num());
-#else
-				const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
-				if (AudioInsightsComponent.IsValid() && AudioInsightsComponent->GetIsLiveSession())
-				{
-					DataPoints->Empty(DataPoints->Num());
-				}
-#endif // WITH_EDITOR
 			}
 
 			auto DataFunc = GetPlotColumnDataFunc(ColumnName);
@@ -858,7 +841,7 @@ namespace UE::Audio::Insights
 
 		if (BeginTimestamp == TNumericLimits<double>::Max())
 		{
-			return TRange<double>(0, MaxPlotHistorySeconds);
+			return TRange<double>(0, FAudioInsightsTimingViewExtender::MaxPlottingHistorySeconds);
 		}
 
 		double RangeUpperBound = 0.0;
@@ -888,7 +871,7 @@ namespace UE::Audio::Insights
 		const TSharedPtr<const FAudioInsightsComponent> AudioInsightsComponent = FAudioInsightsModule::GetChecked().GetAudioInsightsComponent();
 		if (AudioInsightsComponent.IsValid() && !AudioInsightsComponent->GetIsLiveSession())
 		{
-			CurrentRange = TRange<double>(CurrentTimestamp - MaxPlotHistorySeconds, CurrentTimestamp);
+			CurrentRange = TRange<double>(CurrentTimestamp - FAudioInsightsTimingViewExtender::MaxPlottingHistorySeconds, CurrentTimestamp);
 			return CurrentRange;
 		}
 		else
@@ -907,7 +890,7 @@ namespace UE::Audio::Insights
 		}
 #endif // WITH_EDITOR
 
-		CurrentRange = TRange<double>(RangeUpperBound - MaxPlotHistorySeconds, RangeUpperBound);
+		CurrentRange = TRange<double>(RangeUpperBound - FAudioInsightsTimingViewExtender::MaxPlottingHistorySeconds, RangeUpperBound);
 		return CurrentRange;
 	}
 
