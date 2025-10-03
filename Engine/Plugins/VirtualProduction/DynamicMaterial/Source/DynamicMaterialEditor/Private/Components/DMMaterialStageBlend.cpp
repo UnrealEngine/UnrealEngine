@@ -424,13 +424,25 @@ bool UDMMaterialStageBlend::GenerateStagePreviewMaterial(UDMMaterialStage* InSta
 
 	if (InputConnectionMap[InputB].Channels[0].OutputChannel != FDMMaterialStageConnectorChannel::WHOLE_CHANNEL)
 	{
-		LastExpression = BuildState->GetBuildUtils().CreateExpressionBitMask(
+		const int32 MaskedOutput = BuildState->GetBuildUtils().FindOutputForBitmask(
 			LastExpression,
-			OutputIndex,
 			InputConnectionMap[InputB].Channels[0].OutputChannel
 		);
 
-		OutputIndex = 0;
+		if (MaskedOutput == INDEX_NONE)
+		{
+			LastExpression = BuildState->GetBuildUtils().CreateExpressionBitMask(
+				LastExpression,
+				OutputIndex,
+				InputConnectionMap[InputB].Channels[0].OutputChannel
+			);
+
+			OutputIndex = 0;
+		}
+		else
+		{
+			OutputIndex = MaskedOutput;
+		}
 	}
 
 	OutMaterialExpression = LastExpression;

@@ -75,6 +75,9 @@ struct IDMMaterialBuildUtilsInterface
 	/** Creates a set of expressions that display this material stage input. */
 	virtual TArray<UMaterialExpression*> CreateExpressionInput(UDMMaterialStageInput* InInput) const = 0;
 
+	/** Searches the outputs of an expression to see if there is an appropriate output to match a requested channel mask. Returns INDEX_NONE on failure. */
+	virtual int32 FindOutputForBitmask(UMaterialExpression* InExpression, int32 InOutputChannels) const = 0;
+
 	/** Creates a set of expressions merging all the inputs for each channel into a single output */
 	virtual UMaterialExpressionComponentMask* CreateExpressionBitMask(UMaterialExpression* InExpression, int32 InOutputIndex, 
 		int32 InOutputChannels) const = 0;

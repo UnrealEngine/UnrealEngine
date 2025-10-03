@@ -54,6 +54,9 @@ struct FDMMaterialBuildUtils : public IDMMaterialBuildUtilsInterface
 	/** Creates a series of nodes that display a single input. */
 	DYNAMICMATERIALEDITOR_API virtual TArray<UMaterialExpression*> CreateExpressionInput(UDMMaterialStageInput* InInput) const override;
 
+	/** Searches the outputs of an expression to see if there is an appropriate output to match a requested channel mask. Returns INDEX_NONE on failure. */
+	DYNAMICMATERIALEDITOR_API virtual int32 FindOutputForBitmask(UMaterialExpression* InExpression, int32 InOutputChannels) const override;
+
 	/** Creates a mask expression with the given channels exposed. */
 	DYNAMICMATERIALEDITOR_API virtual UMaterialExpressionComponentMask* CreateExpressionBitMask(UMaterialExpression* InExpression, int32 InOutputIndex,
 		int32 InOutputChannels) const override;
