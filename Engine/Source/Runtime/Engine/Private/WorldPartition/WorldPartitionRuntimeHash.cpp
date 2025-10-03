@@ -12,6 +12,7 @@
 #include "WorldPartition/DataLayer/ExternalDataLayerHelper.h"
 #include "WorldPartition/DataLayer/DataLayerInstanceNames.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
+#include "WorldPartition/DataLayer/ExternalDataLayerManager.h"
 #include "Misc/ArchiveMD5.h"
 #include "Cooker/CookEvents.h"
 #if WITH_EDITOR
@@ -145,6 +146,19 @@ FString URuntimeHashExternalStreamingObjectBase::GetPackageNameToCreate() const
 	if (ensure(ExternalDataLayerAsset))
 	{
 		return TEXT("/") + FExternalDataLayerHelper::GetExternalStreamingObjectPackageName(ExternalDataLayerAsset);
+	}
+	return FString();
+}
+
+FString URuntimeHashExternalStreamingObjectBase::GetPackagePathToCreate() const
+{
+	// GetPackagePathToCreate should not be called for ExternalStreamingObjects
+	if (ensure(ExternalDataLayerAsset))
+	{
+		UWorld* World = OuterWorld.Get();
+		check(World); 
+		
+		return World->GetWorldPartition()->GetExternalDataLayerManager()->GetExternalStreamingObjectPackagePath(ExternalDataLayerAsset);
 	}
 	return FString();
 }

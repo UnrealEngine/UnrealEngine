@@ -19,6 +19,11 @@ typedef FInt64Vector3 FGridCellCoord;
 typedef FInt64Vector2 FGridCellCoord2;
 class FWorldPartitionDraw2DContext;
 
+namespace UE::Private::WorldPartition
+{
+	struct FStreamingDescriptor;
+};
+
 UENUM()
 enum class EWorldPartitionCVarProjectDefaultOverride : uint8
 {
@@ -457,4 +462,5 @@ private:
 	friend class UWorldPartitionSubsystem;
 	friend class UWorldPartitionRuntimeHashSet;
 	friend struct FSpatialHashSettings;
+	friend UE::Private::WorldPartition::FStreamingDescriptor;
 };

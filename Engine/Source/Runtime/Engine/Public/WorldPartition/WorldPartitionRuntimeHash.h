@@ -101,6 +101,7 @@ public:
 	//~End IWorldPartitionCookPackageObject interface
 
 	const static TCHAR* GetCookedExternalStreamingObjectName() { return TEXT("RuntimeHashExternalStreamingObjectBase"); }
+	ENGINE_API FString GetPackagePathToCreate() const;
 
 protected:
 	virtual void DumpStateLog(FHierarchicalLogArchive& Ar);

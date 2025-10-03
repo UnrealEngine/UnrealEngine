@@ -132,6 +132,7 @@ private:
 	friend class UWorldPartitionRuntimeLevelStreamingCell;
 	friend class UGameFeatureActionConvertContentBundleWorldPartitionBuilder;
 	friend struct FWorldPartitionUtils;
+	friend class URuntimeHashExternalStreamingObjectBase;
 };
 
 #undef UE_API

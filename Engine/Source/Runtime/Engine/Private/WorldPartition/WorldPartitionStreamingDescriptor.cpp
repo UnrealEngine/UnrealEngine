@@ -14,6 +14,7 @@
 #include "WorldPartition/RuntimeHashSet/RuntimePartitionLHGrid.h"
 #include "WorldPartition/WorldPartitionRuntimeLevelStreamingCell.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
+#include "WorldPartition/DataLayer/ExternalDataLayerManager.h"
 #include "Engine/World.h"
 #include "HAL/FileManager.h"
 #include "Editor.h"
@@ -138,6 +139,20 @@ bool FStreamingDescriptor::GenerateStreamingDescriptor(UWorld* InWorld, FStreami
 				StreamingGrid.LoadingRange = SpatialHashStreamingGrid.LoadingRange;
 			});
 
+			for (const TWeakObjectPtr<URuntimeHashExternalStreamingObjectBase>& InjectedExternalStreamingObject : RuntimeSpatialHash->InjectedExternalStreamingObjects)
+			{
+				if (InjectedExternalStreamingObject.IsValid())
+				{
+					URuntimeSpatialHashExternalStreamingObject* ExternalStreamingObject = CastChecked<URuntimeSpatialHashExternalStreamingObject>(InjectedExternalStreamingObject.Get());
+					
+					for (FSpatialHashStreamingGrid& SpatialHashGrid : ExternalStreamingObject->StreamingGrids)
+					{
+						FStreamingDescriptor::FStreamingGrid& StreamingGrid = StreamingGrids.FindOrAdd(SpatialHashGrid.GridName);
+						StreamingGrid.ExternalStreamingObjects.AddUnique(ExternalStreamingObject->GetPackagePathToCreate());
+					}					
+				}
+			}
+
 			WorldPartition->RuntimeHash->ForEachStreamingCells([&StreamingGrids, DataLayerManager](const UWorldPartitionRuntimeCell* Cell)
 			{
 				UWorldPartitionRuntimeCellDataSpatialHash* CellDataSpatialHash = CastChecked<UWorldPartitionRuntimeCellDataSpatialHash>(Cell->RuntimeCellData);
@@ -197,6 +212,9 @@ bool FStreamingDescriptor::GenerateStreamingDescriptor(UWorld* InWorld, FStreami
 
 					for (const FRuntimePartitionStreamingData& StreamingData : ExternalStreamingObject->RuntimeStreamingData)
 					{
+						FStreamingDescriptor::FStreamingGrid& StreamingGrid = StreamingGrids.FindOrAdd(StreamingData.Name);
+						StreamingGrid.ExternalStreamingObjects.AddUnique(ExternalStreamingObject->GetPackagePathToCreate());
+
 						StreamingDataList.Add(&StreamingData);
 					}
 				}
@@ -289,8 +307,16 @@ TMap<FName, TArray<FName>> FStreamingDescriptor::GenerateWorldPluginPackagesList
 	{
 		for (FStreamingDescriptor::FStreamingCell& Cell : Grid.StreamingCells)
 		{
-			FName PluginName = FName(FPathViews::GetMountPointNameFromPath(Cell.CellPackage.ToString()));
+			FName PluginName = FName(FPathViews::GetMountPointNameFromPath(Cell.CellPackage.ToString()));			
 			FName PackageName = Cell.CellPackage;
+
+			PluginPackages.FindOrAdd(PluginName).Add(PackageName);
+		}
+
+		for (FString& ExternalStreamingObject : Grid.ExternalStreamingObjects)
+		{
+			FName PluginName = FName(FPathViews::GetMountPointNameFromPath(ExternalStreamingObject));			
+			FName PackageName = FName(ExternalStreamingObject);
 
 			PluginPackages.FindOrAdd(PluginName).Add(PackageName);
 		}
@@ -299,7 +325,43 @@ TMap<FName, TArray<FName>> FStreamingDescriptor::GenerateWorldPluginPackagesList
 	return PluginPackages;
 }
 
-
 };
+
+
+static FAutoConsoleCommand GenerateWorldPluginPackagesList(
+	TEXT("wp.editor.GenerateWorldPluginPackagesList"),
+	TEXT("Generate the world plugin package list for the current world in the speficied file."),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+	{
+		if (Args.Num() == 1)
+		{
+			if (UWorld* World = GEditor->GetEditorWorldContext().World())
+			{
+				if (!World->IsGameWorld())
+				{
+					if (FArchive* LogFile = IFileManager::Get().CreateFileWriter(*Args[0]))
+					{
+						TMap<FName, TArray<FName>> PluginsPackageList = UE::Private::WorldPartition::FStreamingDescriptor::GenerateWorldPluginPackagesList(World);
+						{
+							FHierarchicalLogArchive Ar(*LogFile);
+
+							for (TPair<FName, TArray<FName>> PluginPackageList : PluginsPackageList)
+							{
+								UE_SCOPED_INDENT_LOG_ARCHIVE(Ar.PrintfIndent(TEXT("Plugin: %s"), *PluginPackageList.Key.ToString()));
+
+								for (FName Package : PluginPackageList.Value)
+								{
+									Ar.Printf(TEXT("Package: %s"), *Package.ToString());
+								}
+							}
+						}
+						LogFile->Close();
+						delete LogFile;
+					}
+				}
+			}
+		}
+	})
+);
 
 #endif
