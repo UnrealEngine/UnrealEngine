@@ -63,7 +63,7 @@ protected:
 	//~ End UCEClonerExtensionBase
 
 	/** Enable steps to add delta variation on each clone instance */
-	UPROPERTY(EditInstanceOnly, Setter="SetDeltaStepEnabled", Getter="GetDeltaStepEnabled", DisplayName="Enabled", Category="Step")
+	UPROPERTY(EditInstanceOnly, Setter="SetDeltaStepEnabled", Getter="GetDeltaStepEnabled", DisplayName="Enabled", Category="Step", meta=(RefreshPropertyView))
 	bool bDeltaStepEnabled = false;
 
 	/** Amount of position difference between one step and the next one */

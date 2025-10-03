@@ -104,7 +104,7 @@ protected:
 	//~ End UCEClonerExtensionBase
 
 	/** How many times do we spawn clones */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, DisplayName="Emission Mode", Category="Spawn")
+	UPROPERTY(EditInstanceOnly, Setter, Getter, DisplayName="Emission Mode", Category="Spawn", meta=(RefreshPropertyView))
 	ECEClonerSpawnLoopMode SpawnLoopMode = ECEClonerSpawnLoopMode::Once;
 
 	/** Amount of spawn iterations for clones */
@@ -112,7 +112,7 @@ protected:
 	int32 SpawnLoopIterations = 1;
 
 	/** How does spawn occurs */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, DisplayName="Emission Style", Category="Spawn", meta=(EditCondition="SpawnLoopMode != ECEClonerSpawnLoopMode::Once", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, DisplayName="Emission Style", Category="Spawn", meta=(EditCondition="SpawnLoopMode != ECEClonerSpawnLoopMode::Once", EditConditionHides, RefreshPropertyView))
 	ECEClonerSpawnBehaviorMode SpawnBehaviorMode = ECEClonerSpawnBehaviorMode::Instant;
 
 	/** Interval/Duration of spawn for clones */

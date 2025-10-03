@@ -171,7 +171,7 @@ protected:
 	virtual bool IsLayoutSupported(const UCEClonerLayoutBase* InLayout) const override;
 	//~ End UCEClonerExtensionBase
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Constraint")
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Constraint", meta=(RefreshPropertyView))
 	ECEClonerGridConstraint Constraint = ECEClonerGridConstraint::None;
 
 	UPROPERTY(EditInstanceOnly, Setter="SetInvertConstraint", Getter="GetInvertConstraint", Category="Constraint", meta=(EditCondition="Constraint != ECEClonerGridConstraint::None", EditConditionHides))

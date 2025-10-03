@@ -84,7 +84,7 @@ protected:
 	void OnLifetimeScaleCurveChanged();
 
 	/** Do we destroy the clones after a specific duration */
-	UPROPERTY(EditInstanceOnly, Setter="SetLifetimeEnabled", Getter="GetLifetimeEnabled", DisplayName="Enabled", Category="Lifetime")
+	UPROPERTY(EditInstanceOnly, Setter="SetLifetimeEnabled", Getter="GetLifetimeEnabled", DisplayName="Enabled", Category="Lifetime", meta=(RefreshPropertyView))
 	bool bLifetimeEnabled = false;
 
 	/** Minimum lifetime for a clone */

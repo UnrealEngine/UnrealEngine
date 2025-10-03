@@ -135,7 +135,7 @@ protected:
 	virtual bool IsLayoutSupported(const UCEClonerLayoutBase* InLayout) const override;
 	//~ End UCEClonerExtensionBase
 
-	UPROPERTY(EditInstanceOnly, Setter="SetDisplacementEnabled", Getter="GetDisplacementEnabled", DisplayName="Enabled", Category="Displacement")
+	UPROPERTY(EditInstanceOnly, Setter="SetDisplacementEnabled", Getter="GetDisplacementEnabled", DisplayName="Enabled", Category="Displacement", meta=(RefreshPropertyView))
 	bool bDisplacementEnabled = false;
 
 	UPROPERTY(EditInstanceOnly, Setter="SetDisplacementInvert", Getter="GetDisplacementInvert", DisplayName="Invert", Category="Displacement", meta=(EditCondition="bDisplacementEnabled", EditConditionHides))
