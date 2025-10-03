@@ -259,9 +259,22 @@ struct FMetaHumanCharacterEditorBuild
 	METAHUMANCHARACTEREDITOR_API static void CollectUObjectReferencesFromStruct(const UStruct* StructType, const void* StructPtr, TArray<UObject*>& OutObjects);
 
 	/**
-	 * Helper returning the latest Actor BP version used in the plugin
+	 * Helper returning the version stored in the metadata. Version of 0.0 is returned if metadata is not found
 	 */
+	METAHUMANCHARACTEREDITOR_API static UE::MetaHuman::FMetaHumanAssetVersion GetMetaHumanAssetVersion(TNotNull<const UObject*> InAsset);
+
+	UE_DEPRECATED(5.7, "Please use GetCurrentMetaHumanAssetVersion") 
 	METAHUMANCHARACTEREDITOR_API static UE::MetaHuman::FMetaHumanAssetVersion GetMetaHumanAssetVersion();
+
+	/**
+	 * Helper returning the Actor BP version used in the plugin as the current engine version
+	 */
+	METAHUMANCHARACTEREDITOR_API static UE::MetaHuman::FMetaHumanAssetVersion GetCurrentMetaHumanAssetVersion();
+
+	/**
+	 * Helper returning the earliest compatible version of the engine for MetaHuman Character
+	 */
+	METAHUMANCHARACTEREDITOR_API static UE::MetaHuman::FMetaHumanAssetVersion GetFirstMetaHumanCompatibleVersion();
 
 	/**
 	 * Helper to check if provided asset has matching or higher version in metadata.

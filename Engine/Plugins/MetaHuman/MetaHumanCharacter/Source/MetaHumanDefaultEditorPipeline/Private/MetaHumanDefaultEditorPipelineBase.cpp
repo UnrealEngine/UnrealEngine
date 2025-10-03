@@ -2478,6 +2478,55 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 	return true;
 }
 
+bool UMetaHumanDefaultEditorPipelineBase::ConfirmUpdateCommonAssetsForBP(TNotNull<const UObject*> InGeneratedBP, const FString& InAssetPath) const
+{
+	const UE::MetaHuman::FMetaHumanAssetVersion MetaHumanBPVersion = FMetaHumanCharacterEditorBuild::GetMetaHumanAssetVersion(InGeneratedBP);
+	FFormatNamedArguments Args;
+	Args.Add(TEXT("AssetPath"), FText::FromString(InAssetPath));
+	Args.Add(TEXT("AssetMetaHumanVersion"), FText::FromString(MetaHumanBPVersion.AsString()));
+	FText Message;
+
+	if (MetaHumanBPVersion == UE::MetaHuman::FMetaHumanAssetVersion(0, 0))
+	{
+		// Manually created and populated BPs won't have a version tag and would default to 0.0
+		Message = FText::Format(
+			LOCTEXT("AssemblyManualBPOverwriteWarning", "The assembly is about to write over a manually created MetaHuman Actor Blueprint. "
+				"Continuing may break functionality on this MetaHuman. Do you wish to continue?\n\n"
+				"{AssetPath}"), Args
+		);
+
+	}
+	else if (MetaHumanBPVersion < FMetaHumanCharacterEditorBuild::GetFirstMetaHumanCompatibleVersion())
+	{
+		// Quixel imported MetaHumans have a non-zero version that is less than first compatible MH version
+		Message = FText::Format(
+			LOCTEXT("AssemblyQuixelBPOverwriteWarning", "The assembly is about to write over a MetaHuman Actor Blueprint imported with Quixel Bridge. "
+				"Continuing may break functionality on this MetaHuman. Do you wish to continue?\n\n"
+				"{AssetPath} - Version: {AssetMetaHumanVersion}"), Args
+		);
+
+	}
+	else if (MetaHumanBPVersion < FMetaHumanCharacterEditorBuild::GetCurrentMetaHumanAssetVersion())
+	{
+		Message = FText::Format(
+			LOCTEXT("AssemblyQuixelBPOverwriteWarning", "The assembly is about to write over a MetaHuman Actor Blueprint created with previous engine version. "
+				"Continuing may break functionality on this MetaHuman. Do you wish to continue?\n\n"
+				"{AssetPath} - Version: {AssetMetaHumanVersion}"), Args
+		);
+	}
+
+	if (!Message.IsEmpty())
+	{
+		EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::OkCancel, Message);
+		if (Result == EAppReturnType::Cancel)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 UBlueprint* UMetaHumanDefaultEditorPipelineBase::WriteActorBlueprintHelper(
 	TSubclassOf<AActor> InBaseActorClass,
 	const FString& InBlueprintPath,
@@ -2500,32 +2549,9 @@ UBlueprint* UMetaHumanDefaultEditorPipelineBase::WriteActorBlueprintHelper(
 	if (GeneratedBP)
 	{
 		// Check BP MH version
-		if (const TMap<FName, FString>* Metadata = FMetaData::GetMapForObject(GeneratedBP))
+		if (!ConfirmUpdateCommonAssetsForBP(GeneratedBP, AssetPath))
 		{
-			const FName VersionTag("MHAssetVersion");
-			if (const FString* AssetMetaHumanVersionStr = Metadata->Find(VersionTag))
-			{
-				const UE::MetaHuman::FMetaHumanAssetVersion CurrentMetaHumanBPVersion = FMetaHumanCharacterEditorBuild::GetMetaHumanAssetVersion();
-				UE::MetaHuman::FMetaHumanAssetVersion AssetMetaHumanVersion(*AssetMetaHumanVersionStr);
-				if (AssetMetaHumanVersion < CurrentMetaHumanBPVersion)
-				{
-					FFormatNamedArguments Args;
-					Args.Add(TEXT("AssetPath"), FText::FromString(AssetPath));
-					Args.Add(TEXT("AssetMetaHumanVersion"), FText::FromString(*AssetMetaHumanVersionStr));
-					const FText Message = FText::Format(
-						LOCTEXT("AssemblyOldBPOverwriteWarning", "The assembly is about to write over a MetaHuman Actor Blueprint imported with Quixel Bridge. "
-																 "Continuing may break functionality on this MetaHuman. Do you wish to continue?\n\n"
-																"{AssetPath} - Version: {AssetMetaHumanVersion}"),
-						Args
-					);
-
-					EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::OkCancel, Message);
-					if (Result == EAppReturnType::Cancel)
-					{
-						return nullptr;
-					}
-				}
-			}
+			return nullptr;
 		}
 
 		if (!CanReuseBlueprintFunc(GeneratedBP))
