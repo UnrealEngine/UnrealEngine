@@ -302,21 +302,36 @@ void UDMMaterialEffectFunction::ApplyTo(const TSharedRef<FDMMaterialBuildState>&
 			{
 				if (InOutLastExpressionOutputChannel != FDMMaterialStageConnectorChannel::WHOLE_CHANNEL)
 				{
-					UMaterialExpression* Mask = InBuildState->GetBuildUtils().CreateExpressionBitMask(
-						LastInputExpressions[0], 
-						InOutLastExpressionOutputIndex,
+					const int32 MaskedOutput = InBuildState->GetBuildUtils().FindOutputForBitmask(
+						LastInputExpressions[0],
 						InOutLastExpressionOutputChannel
 					);
 
-					FunctionCall->FunctionInputs[InputIndex].Input.Connect(0, Mask);
+					if (MaskedOutput == INDEX_NONE)
+					{
+						UMaterialExpression* Mask = InBuildState->GetBuildUtils().CreateExpressionBitMask(
+							LastInputExpressions[0],
+							InOutLastExpressionOutputIndex,
+							InOutLastExpressionOutputChannel
+						);
 
-					InOutStageExpressions.Add(Mask);
+						FunctionCall->FunctionInputs[InputIndex].Input.Connect(0, Mask);
+
+						InOutStageExpressions.Add(Mask);
+					}
+					else
+					{
+						FunctionCall->FunctionInputs[InputIndex].Input.Connect(
+							MaskedOutput,
+							LastInputExpressions[0]
+						);
+					}
 				}
 				else
 				{
 					FunctionCall->FunctionInputs[InputIndex].Input.Connect(
 						InOutLastExpressionOutputIndex,
-						LastInputExpressions[InputIndex]
+						LastInputExpressions[0]
 					);
 				}
 			}

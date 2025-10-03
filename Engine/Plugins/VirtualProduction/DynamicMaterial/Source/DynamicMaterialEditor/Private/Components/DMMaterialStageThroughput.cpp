@@ -327,13 +327,25 @@ void UDMMaterialStageThroughput::ConnectOutputToInput_Internal(const TSharedRef<
 	}
 	else
 	{
-		UMaterialExpression* MaskExpression = InBuildState->GetBuildUtils().CreateExpressionBitMask(
-			InSourceExpression, 
-			InSourceOutputIndex, 
+		const int32 MaskedOutput = InBuildState->GetBuildUtils().FindOutputForBitmask(
+			InSourceExpression,
 			InSourceOutputChannel
 		);
 
-		MaskExpression->ConnectExpression(ExpressionInput, 0);
+		if (MaskedOutput == INDEX_NONE)
+		{
+			UMaterialExpression* MaskExpression = InBuildState->GetBuildUtils().CreateExpressionBitMask(
+				InSourceExpression,
+				InSourceOutputIndex,
+				InSourceOutputChannel
+			);
+
+			MaskExpression->ConnectExpression(ExpressionInput, 0);
+		}
+		else
+		{
+			InSourceExpression->ConnectExpression(ExpressionInput, MaskedOutput);
+		}
 	}
 }
 

@@ -711,16 +711,28 @@ bool UDMMaterialStageThroughputLayerBlend::GenerateStagePreviewMaterial(UDMMater
 			Channel = FDMMaterialStageConnectorChannel::FIRST_CHANNEL;
 		}
 
-		ComponentMask = BuildState->GetBuildUtils().CreateExpressionBitMask(
+		const int32 MaskedOutput = BuildState->GetBuildUtils().FindOutputForBitmask(
 			ComponentMask,
-			OutputIndex,
 			Channel
 		);
 
-		SourceExpressions.Add(ComponentMask);
+		if (MaskedOutput == INDEX_NONE)
+		{
+			ComponentMask = BuildState->GetBuildUtils().CreateExpressionBitMask(
+				ComponentMask,
+				OutputIndex,
+				Channel
+			);
 
-		OutputIndex = 0;
-		Channel = FDMMaterialStageConnectorChannel::WHOLE_CHANNEL;
+			SourceExpressions.Add(ComponentMask);
+
+			OutputIndex = 0;
+			Channel = FDMMaterialStageConnectorChannel::WHOLE_CHANNEL;
+		}
+		else
+		{
+			OutputIndex = MaskedOutput;
+		}
 	}
 
 	Layer->ApplyEffects(BuildState, InStage, SourceExpressions, Channel, OutputIndex);
