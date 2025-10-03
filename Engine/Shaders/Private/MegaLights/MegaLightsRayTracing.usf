@@ -256,6 +256,9 @@ void ScreenSpaceRayTraceLightSamplesCS(
 
 		if (bValidRay)
 		{
+			const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
+			const float TraceDistance = clamp(LightSampleTrace.Distance - UnpackLightRayEndBias(ForwardLightData), 0.0f, MaxTraceDistance);
+
 			bool bHit;
 			bool bUncertain;
 			float3 HitUVz;
@@ -265,7 +268,7 @@ void ScreenSpaceRayTraceLightSamplesCS(
 			TraceScreen(
 				TranslatedWorldPosition,
 				LightSampleTrace.Direction,
-				min(LightSampleTrace.Distance, MaxTraceDistance),
+				TraceDistance,
 				HZBUvFactorAndInvFactor,
 				MaxHierarchicalScreenTraceIterations, 
 				RelativeDepthThickness,
@@ -292,7 +295,6 @@ void ScreenSpaceRayTraceLightSamplesCS(
 #endif // USE_RAY_TRACING_REPRESENTATION_BIT
 
 #if MEGA_LIGHTS_LIGHTING_CHANNELS
-			const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
 			const uint LightingChannelMask = UnpackLightingChannelMask(ForwardLightData);
 			const uint PrimLightingChannelMask = GetSceneLightingChannel(HitScreenCoord);
 			if((PrimLightingChannelMask & LightingChannelMask) == 0)
@@ -322,7 +324,6 @@ void ScreenSpaceRayTraceLightSamplesCS(
 
 			if (DebugContext.bIsActive && DebugMode == DEBUG_MODE_VISUALIZE_TRACING)
 			{
-				const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
 				const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 
 				float3 RayStart = TranslatedWorldPosition;
@@ -369,8 +370,13 @@ void SoftwareRayTraceLightSamplesCS(
 		FLightSample LightSample = UnpackLightSample(RWLightSamples[SampleCoord]);
 		FLightSampleRay LightSampleRay = UnpackLightSampleRay(LightSampleRays[SampleCoord]);
 		FLightSampleTrace LightSampleTrace = GetLightSampleTrace(TranslatedWorldPosition, LightSample.LocalLightIndex, LightSampleRay.UV);
+		
+		const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
 
-		FGlobalSDFTraceInput TraceInput = SetupGlobalSDFTraceInput(TranslatedWorldPosition, LightSampleTrace.Direction, LightSampleRay.RayDistance, LightSampleTrace.Distance, 1.0f, 1.0f);
+		const float RayTMin = LightSampleRay.RayDistance;
+		const float RayTMax = max(RayTMin, LightSampleTrace.Distance - UnpackLightRayEndBias(ForwardLightData));
+
+		FGlobalSDFTraceInput TraceInput = SetupGlobalSDFTraceInput(TranslatedWorldPosition, LightSampleTrace.Direction, RayTMin, RayTMax, 1.0f, 1.0f);
 
 		// #ml_todo: setup bias
 		TraceInput.VoxelSizeRelativeBias = 0.5f;
@@ -397,7 +403,6 @@ void SoftwareRayTraceLightSamplesCS(
 
 		if (DebugContext.bIsActive && DebugMode == DEBUG_MODE_VISUALIZE_TRACING)
 		{
-			const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
 			const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 
 			float3 RayStart = TraceInput.TranslatedWorldRayStart + TraceInput.WorldRayDirection * TraceInput.MinTraceDistance;
