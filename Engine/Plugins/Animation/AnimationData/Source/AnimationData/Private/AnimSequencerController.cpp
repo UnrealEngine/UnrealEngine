@@ -1209,7 +1209,7 @@ bool UAnimSequencerController::SetCurveKey(const FAnimationCurveIdentifier& Curv
 			// Cache old value for action
 			const FRichCurveKey CurrentKey = RichCurve->GetKey(Handle);
 
-			float MovieSceneKeyTiming = 0.f;
+			float MovieSceneKeyTiming = Key.Time;
 			if (SetControlCurve(true, MovieSceneKeyTiming))
 			{
 				ConditionalAction<UE::Anim::FSetRichCurveKeyAction>(bShouldTransact,  CurveId, CurrentKey);
@@ -1225,7 +1225,7 @@ bool UAnimSequencerController::SetCurveKey(const FAnimationCurveIdentifier& Curv
 			IAnimationDataModel::FEvaluationAndModificationLock Lock(*ModelInterface);
 			FTransaction Transaction = ConditionalTransaction(LOCTEXT("AddNamedCurveKey", "Adding Curve Key"), bShouldTransact);
 
-			float MovieSceneKeyTiming = 0.f;
+			float MovieSceneKeyTiming = Key.Time;
 			if (SetControlCurve(false, MovieSceneKeyTiming))
 			{
 				ConditionalAction<UE::Anim::FRemoveRichCurveKeyAction>(bShouldTransact,  CurveId, MovieSceneKeyTiming);
