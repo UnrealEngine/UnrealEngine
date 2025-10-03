@@ -6567,9 +6567,6 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphVariableDefault(FName VariableNa
 		if (Frontend::IDataTypeRegistry::Get().IsLiteralTypeSupported(Variable->TypeName, InDefaultLiteral.GetType()))
 		{
 			Variable->Literal = MoveTemp(InDefaultLiteral);
-#if WITH_EDITORONLY_DATA
-			GetDocumentChecked().Metadata.ModifyContext.AddMemberIDModified(Variable->ID);
-#endif // WITH_EDITORONLY_DATA
 			return true;
 		}
 	}
