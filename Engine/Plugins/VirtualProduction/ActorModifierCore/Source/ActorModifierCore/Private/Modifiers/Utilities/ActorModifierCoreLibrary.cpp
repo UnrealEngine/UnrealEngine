@@ -8,6 +8,14 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogActorModifierCoreLibrary, Log, All);
 
+void UActorModifierCoreLibrary::MarkModifierDirty(UActorModifierCoreBase* InModifier)
+{
+	if (InModifier)
+	{
+		InModifier->MarkModifierDirty();
+	}
+}
+
 bool UActorModifierCoreLibrary::FindModifierStack(AActor* InActor, UActorModifierCoreStack*& OutModifierStack, bool bInCreateIfNone)
 {
 	OutModifierStack = nullptr;

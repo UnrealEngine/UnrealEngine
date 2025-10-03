@@ -17,6 +17,13 @@ class UActorModifierCoreLibrary : public UBlueprintFunctionLibrary
 
 public:
 	/**
+	 * Marks the modifier dirty
+	 * @param InModifier The modifier to dirty
+	 */
+	UFUNCTION(BlueprintCallable, Category="Motion Design|Modifiers|Utility")
+	static ACTORMODIFIERCORE_API void MarkModifierDirty(UActorModifierCoreBase* InModifier);
+
+	/**
 	 * Retrieves the modifier stack or create one if none is found
 	 * @param InActor The actor to get the modifier stack from
 	 * @param OutModifierStack [Out] The modifier stack for this actor
