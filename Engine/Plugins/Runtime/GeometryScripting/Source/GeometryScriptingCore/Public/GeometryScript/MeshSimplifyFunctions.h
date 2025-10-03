@@ -73,6 +73,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	bool bRetainQuadricMemory = false;
 
+	// Optional weight map to control simplification error tolerances and/or edge lengths
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	FGeometryScriptWeightMapHandle WeightMapHandle;
+
+	/** Amount to adjust density in regions where the vertex weight map is greater than zero. A positive value results in more precision / less simplification in weighted regions, while a negative value results in more simplification */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (UIMin = "-2.0", UIMax = "2.0"))
+	float RelativeDensity = 0.f;
+
 	/** If enabled, the simplified mesh is automatically compacted to remove gaps in the index space. This is expensive and can be disabled by advanced users. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	bool bAutoCompact = true;
@@ -133,6 +141,15 @@ public:
 	// Options to constrain simplification of different mesh edge types, to optionally help preserve mesh boundaries and seams
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
 	FGeometryScriptClusterSimplifyEdgeConstraintOptions EdgeConstraints;
+
+	// Optional weight map to control simplification error tolerances and/or edge lengths
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	FGeometryScriptWeightMapHandle WeightMapHandle;
+
+	/** Amount to adjust density in regions where the vertex weight map is greater than zero. A positive value results in less simplification in weighted regions, while a negative value results in more */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (UIMin = "-2.0", UIMax = "2.0"))
+	float RelativeDensity = 0.f;
+
 };
 
 
