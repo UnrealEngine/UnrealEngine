@@ -914,6 +914,7 @@ URuntimeHashExternalStreamingObjectBase* UExternalDataLayerManager::CreateExtern
 
 	ExternalStreamingObjects.Emplace(InExternalDataLayerAsset, ExternalStreamingObject);
 	ExternalStreamingObject->ExternalDataLayerAsset = InExternalDataLayerAsset;
+	ExternalStreamingObject->SetPackagePathToCreate(GetExternalStreamingObjectPackagePath(InExternalDataLayerAsset));
 
 	// Make a copy of External Data Layer WorldDataLayers DataLayerInstances
 	AWorldDataLayers* EDLWorldDataLayers = ExternalDataLayerInstance->GetDirectOuterWorldDataLayers();
