@@ -70,9 +70,10 @@ namespace PV::Utilities
 			for (int32 FoliageNameIndex = 0; FoliageNameIndex < InFoliageFacade.NumFoliageNames(); ++FoliageNameIndex)
 			{
 				FString FoliageName = InFoliageFacade.GetFoliageName(FoliageNameIndex);
+				FSoftObjectPath MeshPath(FoliageName);
 
-				UStaticMesh* StaticFoliageMesh = LoadObject<UStaticMesh>(nullptr, *FoliageName);
-				USkeletalMesh* SkeletalFoliageMesh = LoadObject<USkeletalMesh>(nullptr, *FoliageName);
+				UStaticMesh* StaticFoliageMesh = PackageExists(MeshPath.GetLongPackageName(), UStaticMesh::StaticClass()) ? LoadObject<UStaticMesh>(nullptr, *FoliageName) : nullptr;
+				USkeletalMesh* SkeletalFoliageMesh = PackageExists(MeshPath.GetLongPackageName(), USkeletalMesh::StaticClass()) ? LoadObject<USkeletalMesh>(nullptr, *FoliageName) : nullptr;
 
 				if(StaticFoliageMesh)
 				{
@@ -210,6 +211,35 @@ namespace PV::Utilities
 
 			if (OutAssets.Num() != 1
 				|| OutAssets[0].AssetClassPath != AssetClass->GetClassPathName())
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	bool PackageExists(const FString& LongPackageName, UClass* AssetClass)
+	{
+		UPackage* Package = FindPackage(nullptr, *LongPackageName);
+		if (IsValid(Package))
+		{
+			UObject* ExistingAsset = Package->FindAssetInPackage();
+			return ExistingAsset && ExistingAsset->GetClass() == AssetClass;
+		}
+		else
+		{
+			TArray<FAssetData> OutAssets;
+			IAssetRegistry& AssetRegistry = FAssetRegistryModule::GetRegistry();
+			AssetRegistry.GetAssetsByPackageName(*LongPackageName, OutAssets, true);
+
+			if (OutAssets.Num() == 0)
+			{
+				return false;
+			}
+
+			if (OutAssets.Num() != 1
+				|| OutAssets[0].AssetClassPath == AssetClass->GetClassPathName())
 			{
 				return true;
 			}

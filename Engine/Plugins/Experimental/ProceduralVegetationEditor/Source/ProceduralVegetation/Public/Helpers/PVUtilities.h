@@ -23,6 +23,7 @@ namespace PV::Utilities
 
 	bool IsFileNameValid(FName FileName, FText& Reason);
 	bool PROCEDURALVEGETATION_API DoesConflictingPackageExist(const FString& PackageName, UClass* InClass);
+	bool PackageExists(const FString& LongPackageName, UClass* AssetClass);
 	int32 PROCEDURALVEGETATION_API GetMeshTriangles(const FString InMeshPath);
 
 	bool IsValidPVData(const FManagedArrayCollection& Collection);
