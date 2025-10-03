@@ -463,6 +463,15 @@ void FConcertClientSequencerManager::Unregister(TSharedRef<IConcertClientSession
 		}
 	}
 
+	for (TTuple<FName, TObjectPtr<ALevelSequenceActor>>& Item : SequencePlayers)
+	{
+		ALevelSequenceActor* LevelSequenceActor = Item.Value;
+		if (LevelSequenceActor)
+		{
+			DestroyPlayer(LevelSequenceActor);
+		}				
+	}
+
 	SequencePlayers.Reset();
 	WeakSession.Reset();
 
