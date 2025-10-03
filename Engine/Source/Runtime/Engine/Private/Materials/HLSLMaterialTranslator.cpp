@@ -259,6 +259,7 @@ struct FHLSLMaterialTranslator::FEnvironmentDefines
 	bool bUsesEmissiveColor;
 	bool bUsesDistortion;
 	bool bUsesExplicitDerivatives;
+	bool bUsesFirstPersonInterpolation;
 	bool bDistortionAccountForCoverage;
 	bool bMaterialEnableTranslucencyFogging;
 	bool bMaterialEnableTranslucencyCloudFogging;
@@ -367,6 +368,7 @@ struct FHLSLMaterialTranslator::FEnvironmentDefines
 		Ar << bUsesEmissiveColor;
 		Ar << bUsesDistortion;
 		Ar << bUsesExplicitDerivatives;
+		Ar << bUsesFirstPersonInterpolation;
 		Ar << bDistortionAccountForCoverage;
 		Ar << bMaterialEnableTranslucencyFogging;
 		Ar << bMaterialEnableTranslucencyCloudFogging;
@@ -730,6 +732,7 @@ FHLSLMaterialTranslator::FHLSLMaterialTranslator(FMaterial* InMaterial,
 ,	bUsesPerInstanceFadeAmount(false)
 ,	bCullIntermediateUniformExpressions(GCullIntermediateUniformExpressions)
 ,	bUsesExplicitDerivatives(false)
+,	bUsesFirstPersonInterpolation(false)
 ,	bUsesVirtualTextureSampleForNormalProperty(false)
 ,	bIsInRuntimeVirtualTextureOutput(false)
 ,	AddingUniformExpression(0)
@@ -2046,6 +2049,7 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 
 	static const FGuid FirstPersonInterpolationAlphaGuid = FMaterialAttributeDefinitionMap::GetCustomAttributeID(TEXT("FirstPersonInterpolationAlpha"));
 	const bool bHasFirstPersonOutput = (CustomOutputsBitmask & FMaterialAttributeDefinitionMap::GetBitmask(FirstPersonInterpolationAlphaGuid)) != 0;
+	bUsesFirstPersonInterpolation = bHasFirstPersonOutput;
 	MaterialCompilationOutput.bModifiesMeshPosition = bUsesPixelDepthOffset || bUsesWorldPositionOffset || bUsesDisplacement || bHasFirstPersonOutput;
 	MaterialCompilationOutput.bUsesWorldPositionOffset = bUsesWorldPositionOffset;
 	MaterialCompilationOutput.bUsesPixelDepthOffset = bUsesPixelDepthOffset;
@@ -2839,6 +2843,7 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 	OutEnvironment.SetDefineAndCompileArgument(TEXT("USES_DISPLACEMENT"), EnvironmentDefines->bUsesDisplacement);
 
 	OutEnvironment.SetDefine(TEXT("USES_EXPLICIT_DERIVATIVES"), EnvironmentDefines->bUsesExplicitDerivatives);
+	OutEnvironment.SetDefineAndCompileArgument(TEXT("USES_FIRST_PERSON_INTERPOLATION"), EnvironmentDefines->bUsesFirstPersonInterpolation);
 
 	OutEnvironment.SetDefine(TEXT("USES_EMISSIVE_COLOR"), EnvironmentDefines->bUsesEmissiveColor);
 	// Distortion uses tangent space transform 
@@ -16226,6 +16231,7 @@ void FHLSLMaterialTranslator::PrepareEnvironmentDefines()
 	// Distortion uses tangent space transform 
 	EnvironmentDefines->bUsesDistortion = Material->IsDistorted();
 	EnvironmentDefines->bUsesExplicitDerivatives = bUsesExplicitDerivatives;
+	EnvironmentDefines->bUsesFirstPersonInterpolation = bUsesFirstPersonInterpolation;
 	EnvironmentDefines->bDistortionAccountForCoverage = bSubstrateEnabled && !bMaterialUsesRootNodeToSubstrateHiddenConversion && Material->GetRefractionCoverageMode() == RCM_CoverageAccountedFor ? 1 : 0;
 	EnvironmentDefines->bMaterialEnableTranslucencyFogging = Material->ShouldApplyFogging();
 	EnvironmentDefines->bMaterialEnableTranslucencyCloudFogging = Material->ShouldApplyCloudFogging();

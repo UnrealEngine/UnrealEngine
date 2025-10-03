@@ -483,6 +483,9 @@ protected:
 	/** The generated shader source uses explicit ddx()/ddy() calls */
 	uint32 bUsesExplicitDerivatives : 1;
 
+	/** The material uses the first person custom output to interpolate between world space and first person. */
+	uint32 bUsesFirstPersonInterpolation : 1;
+
 	/** 
 	  * Tracks if any virtual texture samples are used in the subgraph for the normal property.
 	  * This is read later to know if the PixelNormalWS node is "connected" to virtual texture samples.

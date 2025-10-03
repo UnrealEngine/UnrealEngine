@@ -390,7 +390,7 @@ struct FMaterialShader
 
 		VertexParameters = MakeInitializedMaterialVertexParameters();
 		SetVertexParameterInstanceData(VertexParameters, InstanceData, PrimitiveData, true /* WPO */);
-		SetVertexParameterAttributeData(VertexParameters, InputVert, InstanceDynamicData.LocalToTranslatedWorld, LocalToWorld);
+		SetVertexParameterAttributeData(VertexParameters, InputVert, InstanceDynamicData.LocalToTranslatedWorld, LocalToWorld, false /*bUsePrevPosition*/);
 
 	#if ENABLE_NEW_HLSL_GENERATOR
 		BRANCH
