@@ -1093,6 +1093,18 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 		+ GraphDataSize
 		+ ImportedPackagesSize;
 
+	// NOTE: The CookedHeaderSize has been unused since EUnrealEngineObjectUE5Version::DATA_RESOURCES that added the bulk/data resource table.
+	//       It should ultimately be removed, until then freeze the FPackageFileSummary baseline impact on serialized CookedHeaderSize at
+	//       EUnrealEngineObjectUE5Version::OS_SUB_OBJECT_SHADOW_SERIALIZATION.
+	// NOTE: EUnrealEngineObjectUE5Version::IMPORT_TYPE_HIERARCHIES adds two int32 fields to FPackageFileSummary. This increases the total header size by 8 bytes.
+#if WITH_EDITORONLY_DATA
+	constexpr size_t ExpectedPackageFileSummarySize = 360;
+#else
+	constexpr size_t ExpectedPackageFileSummarySize = 344;
+#endif
+	static_assert(sizeof(FPackageFileSummary) == ExpectedPackageFileSummarySize, "Any change to FPackageFileSummary serialization requires adjusting the offset below, transient changes can just update the size in this ssert.");
+	constexpr uint32 CookedHeaderSizeOffsetToMinimizePatchSize = 8;
+
 	Package->HeaderBuffer = FIoBuffer(HeaderSize);
 	uint8* HeaderData = Package->HeaderBuffer.Data();
 	FMemory::Memzero(HeaderData, HeaderSize);
@@ -1100,7 +1112,7 @@ void FPackageStoreOptimizer::FinalizePackageHeader(FPackageStorePackage* Package
 	PackageSummary->HeaderSize = HeaderSize;
 	PackageSummary->Name = MappedPackageName;
 	PackageSummary->PackageFlags = Package->PackageFlags;
-	PackageSummary->CookedHeaderSize = Package->CookedHeaderSize;
+	PackageSummary->_Unused = Package->CookedHeaderSize - CookedHeaderSizeOffsetToMinimizePatchSize; // Was CookedHeaderSize
 	FBufferWriter HeaderArchive(HeaderData, HeaderSize);
 	HeaderArchive.Seek(sizeof(FZenPackageSummary));
 

@@ -2533,47 +2533,17 @@ public:
 
 	virtual int64 TotalSize() override
 	{
-		if (bExportsCookedToSeparateArchive)
-		{
-			return ExportSerialSize;
-		}
-		else
-		{
-			int64 CookedFileSize = (ActiveFPLB->EndFastPathLoadBuffer - ActiveFPLB->OriginalFastPathLoadBuffer);
-			CookedFileSize -= HeaderData->PackageSummary->HeaderSize;
-			CookedFileSize += HeaderData->CookedHeaderSize;
-			return CookedFileSize;
-		}
+		return ExportSerialSize;
 	}
 
 	virtual int64 Tell() override
 	{
-		if (bExportsCookedToSeparateArchive)
-		{
-			return (ActiveFPLB->StartFastPathLoadBuffer - ActiveFPLB->OriginalFastPathLoadBuffer) - ExportSerialOffset;
-		}
-		else
-		{
-			int64 CookedFilePosition = (ActiveFPLB->StartFastPathLoadBuffer - ActiveFPLB->OriginalFastPathLoadBuffer);
-			CookedFilePosition -= HeaderData->PackageSummary->HeaderSize;
-			CookedFilePosition += HeaderData->CookedHeaderSize;
-			return CookedFilePosition;
-		}
+		return (ActiveFPLB->StartFastPathLoadBuffer - ActiveFPLB->OriginalFastPathLoadBuffer) - ExportSerialOffset;
 	}
 
 	virtual void Seek(int64 Position) override
 	{
-		if (bExportsCookedToSeparateArchive)
-		{
-			ActiveFPLB->StartFastPathLoadBuffer = ActiveFPLB->OriginalFastPathLoadBuffer + ExportSerialOffset + Position;
-		}
-		else
-		{
-			uint64 BufferPosition = (uint64)Position;
-			BufferPosition -= HeaderData->CookedHeaderSize;
-			BufferPosition += HeaderData->PackageSummary->HeaderSize;
-			ActiveFPLB->StartFastPathLoadBuffer = ActiveFPLB->OriginalFastPathLoadBuffer + BufferPosition;
-		}
+		ActiveFPLB->StartFastPathLoadBuffer = ActiveFPLB->OriginalFastPathLoadBuffer + ExportSerialOffset + Position;
 		CheckBufferPosition(TEXT("InvalidSeek"));
 	}
 
@@ -2928,7 +2898,6 @@ private:
 	uint64 ExportSerialOffset = 0;
 	uint64 ExportSerialSize = 0;
 	bool bIsOptionalSegment = false;
-	bool bExportsCookedToSeparateArchive = false;
 
 	void FixupSoftObjectPathForInstancedPackage(FSoftObjectPath& InOutSoftObjectPath)
 	{
@@ -7937,7 +7906,6 @@ void FAsyncPackage2::InitializeExportArchive(FExportArchive& Ar, bool bIsOptiona
 	Ar.ExternalReadDependencies = &ExternalReadDependencies;
 	Ar.InstanceContext = &Desc.InstancingContext;
 	Ar.bIsOptionalSegment = bIsOptionalSegment;
-	Ar.bExportsCookedToSeparateArchive = Ar.UEVer() >= EUnrealEngineObjectUE5Version::DATA_RESOURCES;
 }
 
 EEventLoadNodeExecutionResult FAsyncPackage2::Event_ProcessExportBundle(FAsyncLoadingThreadState2& ThreadState, FAsyncPackage2* Package, int32 InExportBundleIndex)

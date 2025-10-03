@@ -306,7 +306,7 @@ struct FZenPackageSummary
 	uint32 HeaderSize;
 	FMappedName Name;
 	uint32 PackageFlags;
-	uint32 CookedHeaderSize;
+	uint32 _Unused; // Was CookedHeaderSize
 	int32 ImportedPublicExportHashesOffset;
 	int32 ImportMapOffset;
 	int32 ExportMapOffset;

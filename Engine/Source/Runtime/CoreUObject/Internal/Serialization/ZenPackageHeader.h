@@ -12,7 +12,6 @@
 
 struct FZenPackageHeader
 {
-	uint32 CookedHeaderSize = 0;
 	uint32 ExportCount = 0; // Need to keep this count around after ExportMap is cleared
 	TOptional<FZenPackageVersioningInfo> VersioningInfo;
 	FNameMap NameMap;
