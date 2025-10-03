@@ -10363,6 +10363,98 @@ void UWorld::PostInitializeSubsystems()
 	});
 }
 
+#if DEBUG_POST_PROCESS_VOLUME_ENABLE
+static FProperty* GPostProcessDebugProperty = nullptr;
+static FBoolProperty* GPostProcessDebugOverrideProperty = nullptr;
+static TAutoConsoleVariable<FString> CVarPostProcessDebugProperty(
+	TEXT("r.PostProcessing.Debug.Property"),
+	TEXT(""),
+	TEXT("When set to the name of a property in PostProcessSettings, the source of the value for that property will be shown in ShowFlag.VisualizePostProcessStack"),
+	FConsoleVariableDelegate::CreateLambda(
+		[](IConsoleVariable* CVar)
+		{
+			FString NewPropertyName = CVar->GetString();
+
+			if (NewPropertyName.IsEmpty())
+			{
+				GPostProcessDebugProperty = nullptr;
+			}
+			else
+			{
+				GPostProcessDebugProperty = FindFProperty<FProperty>(FPostProcessSettings::StaticStruct(), FName(NewPropertyName));
+				GPostProcessDebugOverrideProperty = FindFProperty<FBoolProperty>(FPostProcessSettings::StaticStruct(), FName(TEXT("bOverride_") + NewPropertyName));
+				if (GPostProcessDebugProperty)
+				{
+					FString FullName = GPostProcessDebugProperty->GetFullName();
+					UE_LOG(LogWorld, Display, TEXT("Visualizing %s"), *FullName);
+				}
+				else
+				{
+					TStringBuilder<1024> StringBuilder {};
+					for (TFieldIterator<FProperty>It(FPostProcessSettings::StaticStruct(), EFieldIterationFlags::Default); It; ++It)
+					{
+						if (!It->GetFName().ToString().StartsWith(TEXT("bOverride_")))
+						{
+							StringBuilder.Append(It->GetFName().ToString());
+							StringBuilder.Append(TEXT("\n"));
+						}
+					}
+					FString ValidPropertyNames = StringBuilder.ToString();
+
+					UE_LOG(LogWorld, Error, 
+						   TEXT("Cannot find %s\n")
+						   TEXT("Valid property names are:\n%s"),
+						   *NewPropertyName,
+						   *ValidPropertyNames);
+				}
+			}
+		}
+	)
+);
+
+static void GatherPostProcessVolumeDebugInfo(IInterface_PostProcessVolume* Volume, float LocalWeight, FPostProcessSettingsDebugInfo& Output)
+{
+	Output.Name = Volume->GetDebugName();
+
+	FPostProcessVolumeProperties VProperties = Volume->GetProperties();
+	Output.bIsEnabled = VProperties.bIsEnabled;
+	Output.bIsUnbound = VProperties.bIsUnbound;
+	Output.Priority = VProperties.Priority;
+	Output.CurrentBlendWeight = LocalWeight;
+
+	if (GPostProcessDebugProperty != nullptr)
+	{
+		bool bOverrideEnabled = true; // if we couldn't find the bOverride_ property, assume it's true
+		if (GPostProcessDebugOverrideProperty)
+		{
+			const bool* bOverridePtr = GPostProcessDebugOverrideProperty->ContainerPtrToValuePtr<bool>(VProperties.Settings);
+			if (bOverridePtr)
+			{
+				bOverrideEnabled = *bOverridePtr;
+			}
+		}
+
+		if (bOverrideEnabled)
+		{
+			const void* PropData = GPostProcessDebugProperty->ContainerPtrToValuePtr<void>(VProperties.Settings);
+			FString PropValueAsString;
+			if (GPostProcessDebugProperty->ExportText_Direct(PropValueAsString, PropData, PropData, (UObject*)VProperties.Settings, PPF_DebugDump))
+			{
+				Output.DebugPropertyValue = PropValueAsString;
+			}
+			else
+			{
+				Output.DebugPropertyValue = TEXT("<failed to print value>");
+			}
+		}
+		else
+		{
+			Output.DebugPropertyValue = TEXT("N/A");
+		}
+	}
+}
+#endif
+
 static void DoPostProcessVolume(IInterface_PostProcessVolume* Volume, FVector ViewLocation, FSceneView* SceneView)
 {
 	const FPostProcessVolumeProperties VolumeProperties = Volume->GetProperties();
@@ -10410,25 +10502,18 @@ static void DoPostProcessVolume(IInterface_PostProcessVolume* Volume, FVector Vi
 		}
 	}
 
-#if DEBUG_POST_PROCESS_VOLUME_ENABLE
-	if (SceneView->Family && SceneView->Family->EngineShowFlags.VisualizePostProcessStack)
-	{
-		FPostProcessSettingsDebugInfo& PPDebug = SceneView->FinalPostProcessDebugInfo.AddDefaulted_GetRef();
-
-		PPDebug.Name = Volume->GetDebugName();
-
-		FPostProcessVolumeProperties VProperties = Volume->GetProperties();
-		PPDebug.bIsEnabled = VProperties.bIsEnabled;
-		PPDebug.bIsUnbound = VProperties.bIsUnbound;
-		PPDebug.Priority = VProperties.Priority;
-		PPDebug.CurrentBlendWeight = LocalWeight;
-	}
-#endif
-
 	if (LocalWeight > 0)
 	{
 		SceneView->OverridePostProcessSettings(*VolumeProperties.Settings, LocalWeight);
 	}
+
+#if DEBUG_POST_PROCESS_VOLUME_ENABLE
+	if (SceneView->Family && SceneView->Family->EngineShowFlags.VisualizePostProcessStack)
+	{
+		FPostProcessSettingsDebugInfo& PPDebug = SceneView->FinalPostProcessDebugInfo.AddDefaulted_GetRef();
+		GatherPostProcessVolumeDebugInfo(Volume, LocalWeight, PPDebug);
+	}
+#endif
 }
 
 void UWorld::AddPostProcessingSettings(FVector ViewLocation, FSceneView* SceneView)
@@ -10436,6 +10521,7 @@ void UWorld::AddPostProcessingSettings(FVector ViewLocation, FSceneView* SceneVi
 	OnBeginPostProcessSettings.Broadcast(ViewLocation, SceneView);
 
 #if DEBUG_POST_PROCESS_VOLUME_ENABLE
+	SceneView->PostProcessDebugPropertyName = GPostProcessDebugProperty ? GPostProcessDebugProperty->GetFName() : NAME_None;
 	SceneView->FinalPostProcessDebugInfo.Reset();
 #endif
 

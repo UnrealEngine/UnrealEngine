@@ -1781,6 +1781,7 @@ public:
 	 */
 	FFinalPostProcessSettings FinalPostProcessSettings;
 #if DEBUG_POST_PROCESS_VOLUME_ENABLE
+	FName PostProcessDebugPropertyName;
 	TArray<FPostProcessSettingsDebugInfo> FinalPostProcessDebugInfo;
 #endif
 

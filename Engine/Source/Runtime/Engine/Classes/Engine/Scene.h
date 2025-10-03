@@ -682,6 +682,8 @@ struct FPostProcessSettingsDebugInfo
 	float CurrentBlendWeight;
 	bool bIsEnabled;
 	bool bIsUnbound;
+
+	FString DebugPropertyValue;
 };
 
 /** To be able to use struct PostProcessSettings. */

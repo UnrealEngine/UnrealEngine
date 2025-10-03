@@ -3525,18 +3525,19 @@ FScreenPassTexture AddFinalPostProcessDebugInfoPasses(FRDGBuilder& GraphBuilder,
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "FinalPostProcessDebugInfo");
 
-	FRDGTextureRef SceneColor = ScreenPassSceneColor.Texture;
-
-	AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("PostProcessDebug"), View, FScreenPassRenderTarget(SceneColor, View.ViewRect, ERenderTargetLoadAction::ELoad),
+	AddDrawCanvasPass(GraphBuilder, RDG_EVENT_NAME("PostProcessDebug"), View, FScreenPassRenderTarget(ScreenPassSceneColor, ERenderTargetLoadAction::ELoad),
 		[&View](FCanvas& Canvas)
 		{
+			const float DPIScale = Canvas.GetDPIScale();
+			Canvas.SetBaseTransform(FMatrix(FScaleMatrix(DPIScale) * Canvas.CalcBaseTransform2D(Canvas.GetViewRect().Width(), Canvas.GetViewRect().Height())));
+
 			FLinearColor TextColor(FLinearColor::White);
 			FLinearColor GrayTextColor(FLinearColor::Gray);
 			FLinearColor GreenTextColor(FLinearColor::Green);
 			FString Text;
 
-			const float ViewPortWidth = float(View.ViewRect.Width());
-			const float ViewPortHeight = float(View.ViewRect.Height());
+			const float ViewPortWidth = float(Canvas.GetViewRect().Width());
+			const float ViewPortHeight = float(Canvas.GetViewRect().Height());
 
 			const float CRHeight = 20.0f;
 			const float PrintX_CR = ViewPortWidth * 0.1f;
@@ -3552,6 +3553,12 @@ FScreenPassTexture AddFinalPostProcessDebugInfoPasses(FRDGBuilder& GraphBuilder,
 			Canvas.DrawShadowedString(PrintX, PrintY, *FString("Priority"), GetStatsFont(), GrayTextColor);			PrintX += 96.0f;
 			Canvas.DrawShadowedString(PrintX, PrintY, *FString("CurrentWeight"), GetStatsFont(), GrayTextColor);	PrintX += 96.0f;
 			Canvas.DrawShadowedString(PrintX, PrintY, *FString("bIsUnbound"), GetStatsFont(), GrayTextColor);		PrintX += 96.0f;
+
+			if (View.PostProcessDebugPropertyName != NAME_None)
+			{
+				FString Name = View.PostProcessDebugPropertyName.ToString();
+				Canvas.DrawShadowedString(PrintX, PrintY, *Name, GetStatsFont(), GrayTextColor);		PrintX += 96.0f;
+			}
 			
 			PrintY += CRHeight;
 			PrintX = PrintX_CR;
@@ -3576,10 +3583,22 @@ FScreenPassTexture AddFinalPostProcessDebugInfoPasses(FRDGBuilder& GraphBuilder,
 				Text = FString::Printf(TEXT("%d"), PPDebugInfo.bIsUnbound ? 1 : 0);
 				Canvas.DrawShadowedString(PrintX+32.0f, PrintY, *Text, GetStatsFont(), TextColor); PrintX += 96.0f;
 
+				if (View.PostProcessDebugPropertyName != NAME_None)
+				{
+					Text = FString::Printf(TEXT("%s"), *PPDebugInfo.DebugPropertyValue.Left(256));
+					Canvas.DrawShadowedString(PrintX, PrintY, *Text, GetStatsFont(), TextColor); PrintX += 256.0f;
+				}
+
 				Canvas.DrawShadowedString(PrintX_CR, PrintY+3.0f, *FString("______________________________________________________________________________________________________________"), GetStatsFont(), TextColor);
 
 				PrintX = PrintX_CR;
 				PrintY += CRHeight;
+			}
+
+			PrintY += CRHeight;
+			if (View.PostProcessDebugPropertyName == NAME_None)
+			{
+				Canvas.DrawShadowedString(PrintX, PrintY, TEXT("Use r.PostProcessing.Debug.Property <SomePropertyName> to visualize property values"), GetStatsFont(), GrayTextColor);
 			}
 		});
 
