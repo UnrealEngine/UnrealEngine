@@ -397,24 +397,16 @@ static void AddIfDirectoryExists(TArray<FString>& ExtensionDirs, FString&& Dir)
 	}
 }
 
-namespace UE::Paths
+static void GetExtensionDirsInternal(TArray<FString>& ExtensionDirs, const FString& BaseDir, const FString& SubDir, FPaths::EGetExtensionDirsFlags Flags)
 {
-	enum class EGetExtensionDirsFlags : uint8
+	if (EnumHasAnyFlags(Flags, FPaths::EGetExtensionDirsFlags::WithBase))
 	{
-		None = 0,
-		WithPlatforms = (1 << 0),
-		CheckValid = (1 << 1)
-	};
-	ENUM_CLASS_FLAGS(EGetExtensionDirsFlags);
-}
+		AddIfDirectoryExists(ExtensionDirs, FPaths::Combine(BaseDir, SubDir));
+	}
 
-static void GetExtensionDirsInternal(TArray<FString>& ExtensionDirs, const FString& BaseDir, const FString& SubDir, UE::Paths::EGetExtensionDirsFlags Flags)
-{
-	AddIfDirectoryExists(ExtensionDirs, FPaths::Combine(BaseDir, SubDir));
-
-	if (EnumHasAnyFlags(Flags, UE::Paths::EGetExtensionDirsFlags::WithPlatforms))
+	if (EnumHasAnyFlags(Flags, FPaths::EGetExtensionDirsFlags::WithPlatforms))
 	{
-		const bool bCheckValid = EnumHasAnyFlags(Flags, UE::Paths::EGetExtensionDirsFlags::CheckValid);
+		const bool bCheckValid = EnumHasAnyFlags(Flags, FPaths::EGetExtensionDirsFlags::CheckPlatformsValid);
 
 		FString PlatformExtensionBaseDir = FPaths::Combine(BaseDir, TEXT("Platforms"));
 		for (const FString& PlatformName : FDataDrivenPlatformInfoRegistry::GetPlatformDirectoryNames(bCheckValid))
@@ -423,25 +415,26 @@ static void GetExtensionDirsInternal(TArray<FString>& ExtensionDirs, const FStri
 		}
 	}
 
-	FString RestrictedBaseDir = FPaths::Combine(BaseDir, TEXT("Restricted"));
-	IFileManager::Get().IterateDirectory(*RestrictedBaseDir, [&ExtensionDirs, SubDir, Flags](const TCHAR* FilenameOrDirectory, bool bIsDirectory)  -> bool
+	if (EnumHasAnyFlags(Flags, FPaths::EGetExtensionDirsFlags::WithRestricted))
 	{
-		if (bIsDirectory)
+		FString RestrictedBaseDir = FPaths::Combine(BaseDir, TEXT("Restricted"));
+		IFileManager::Get().IterateDirectory(*RestrictedBaseDir, [&ExtensionDirs, SubDir, Flags](const TCHAR* FilenameOrDirectory, bool bIsDirectory)  -> bool
 		{
-			GetExtensionDirsInternal(ExtensionDirs, FilenameOrDirectory, SubDir, Flags);
-		}
-		return true;
-	});
+			if (bIsDirectory)
+			{
+				GetExtensionDirsInternal(ExtensionDirs, FilenameOrDirectory, SubDir, Flags);
+			}
+			return true;
+		});
+	}
 }
 
 TArray<FString> FPaths::GetExtensionDirs(const FString& BaseDir, const FString& SubDir, bool bCheckValid)
 {
-	using namespace UE::Paths;
-
-	EGetExtensionDirsFlags Flags = EGetExtensionDirsFlags::WithPlatforms;
-	if (bCheckValid)
+	EGetExtensionDirsFlags Flags = EGetExtensionDirsFlags::Default;
+	if (!bCheckValid)
 	{
-		Flags |= EGetExtensionDirsFlags::CheckValid;
+		Flags &= ~EGetExtensionDirsFlags::CheckPlatformsValid;
 	}
 
 	TArray<FString> ExtensionDirs;
@@ -449,10 +442,10 @@ TArray<FString> FPaths::GetExtensionDirs(const FString& BaseDir, const FString& 
 	return ExtensionDirs;
 }
 
-TArray<FString> FPaths::GetNonPlatformExtensionDirs(const FString& BaseDir, const FString& SubDir)
+TArray<FString> FPaths::GetExtensionDirs(const FString& BaseDir, const FString& SubDir, EGetExtensionDirsFlags Flags)
 {
 	TArray<FString> ExtensionDirs;
-	GetExtensionDirsInternal(ExtensionDirs, BaseDir, SubDir, UE::Paths::EGetExtensionDirsFlags::None);
+	GetExtensionDirsInternal(ExtensionDirs, BaseDir, SubDir, Flags);
 	return ExtensionDirs;
 }
 

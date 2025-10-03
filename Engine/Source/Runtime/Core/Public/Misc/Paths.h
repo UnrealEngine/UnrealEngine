@@ -226,14 +226,32 @@ public:
 	 *
 	 * @return BaseDir and usable extension directories under BaseDir (either Engine or Project)
 	 */
-	static CORE_API TArray<FString> GetExtensionDirs(const FString& BaseDir, const FString& SubDir=FString(), bool bCheckValid=true);
+	static CORE_API TArray<FString> GetExtensionDirs(const FString& BaseDir, const FString& SubDir, bool bCheckValid);
+
+	enum class EGetExtensionDirsFlags : uint8
+	{
+		None						= 0,
+		// Include the Base directory
+		WithBase					= (1 << 0),
+		// Include Restricted extension directories
+		WithRestricted				= (1 << 1),
+		// Include Platform extension directories
+		WithPlatforms				= (1 << 2),
+		// Use FDataDrivePlatformInfo to determine valid platforms, otherwise just use what's present
+		CheckPlatformsValid			= (1 << 3),
+		Default						= 0xFF
+	};
+	FRIEND_ENUM_CLASS_FLAGS(EGetExtensionDirsFlags);
 
 	/**
 	 * Returns restricted extensions that are present
 	 *
 	 * @return BaseDir and usable extension directories under BaseDir (either Engine or Project)
 	 */
-	static CORE_API TArray<FString> GetNonPlatformExtensionDirs(const FString& BaseDir, const FString& SubDir = FString());
+	static CORE_API TArray<FString> GetExtensionDirs(
+		const FString& BaseDir, 
+		const FString& SubDir = FString(), 
+		EGetExtensionDirsFlags Flags = EGetExtensionDirsFlags::Default);
 
 	/**
 	 * Returns the root directory of the engine directory tree
@@ -752,3 +770,5 @@ private:
 	/** Returns, if any, the value of the -shaderworkingdir command line argument. This can be used to sandbox shader working files to a desired location */
 	static CORE_API const FString& CustomShaderDirArgument();
 };
+
+ENUM_CLASS_FLAGS(FPaths::EGetExtensionDirsFlags);
