@@ -163,6 +163,12 @@ void UAbilityTask::BeginDestroy()
 	}
 }
 
+void UAbilityTask::PreDestroyFromReplication()
+{
+	// Clear the pointer without causing sideffects that a specialized EndTask() could cause.
+	Ability = nullptr;
+}
+
 FGameplayAbilitySpecHandle UAbilityTask::GetAbilitySpecHandle() const
 {
 	return Ability ? Ability->GetCurrentAbilitySpecHandle() : FGameplayAbilitySpecHandle();
