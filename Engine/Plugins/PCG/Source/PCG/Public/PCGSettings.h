@@ -572,20 +572,14 @@ public:
 	// GPU section
 public:
 
-	/** [EXPERIMENTAL] Whether this node should be executed on the GPU.
-	* Note: This API function is subject to change without deprecation.
-	*/
+	/** Whether this node should be executed on the GPU. */
 	virtual bool ShouldExecuteOnGPU() const { return bExecuteOnGPU; }
 
 #if WITH_EDITOR
-	/** [EXPERIMENTAL] Create the GPU kernels and kernel edges that should execute for this node.
-	* Note: This API function is subject to change without deprecation.
-	*/
+	/** Create the GPU kernels and kernel edges that should execute for this node. */
 	virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const {};
 
-	/** [EXPERIMENTAL] Whether to display GPU execution option in node settings UI. 
-	* Note: This API function is subject to change without deprecation.
-	*/
+	/** Whether to display GPU execution option in node settings UI. */
 	UFUNCTION()
 	virtual bool DisplayExecuteOnGPUSetting() const { return false; }
 #endif
@@ -600,34 +594,34 @@ private:
 	UE_API void AddExecutionDependencyPin(TArray<FPCGPinProperties>& OutPins) const;
 
 protected:
-	/** [EXPERIMENTAL] Note: This variable is subject to change without deprecation. */
-	UPROPERTY(EditAnywhere, Category = "GPU", meta = (Tooltip = "Whether this node should be executed on the GPU.", EditCondition = "DisplayExecuteOnGPUSetting()", EditConditionHides, HideEditConditionToggle))
+	/** Whether this node should be executed on the GPU. */
+	UPROPERTY(EditAnywhere, Category = "GPU", meta = (EditCondition = "DisplayExecuteOnGPUSetting()", EditConditionHides, HideEditConditionToggle))
 	bool bExecuteOnGPU = false;
 
 public:
-	/** [EXPERIMENTAL] Note: This variable is subject to change without deprecation. */
-	UPROPERTY(EditAnywhere, Category = "GPU", AdvancedDisplay, meta = (Tooltip = "Dump the cooked HLSL into the log after it is generated.", EditCondition = "bExecuteOnGPU", EditConditionHides))
+	/** Dump the cooked HLSL into the log after it is generated. */
+	UPROPERTY(EditAnywhere, Category = "GPU", AdvancedDisplay, meta = (EditCondition = "bExecuteOnGPU", EditConditionHides))
 	bool bDumpCookedHLSL = false;
 
-	/** [EXPERIMENTAL] Note: This variable is subject to change without deprecation. */
-	UPROPERTY(EditAnywhere, Category = "GPU", AdvancedDisplay, meta = (Tooltip = "Dump the data descriptions of input/output pins to the log.", EditCondition = "bExecuteOnGPU", EditConditionHides))
+	/** Dump the data descriptions of input/output pins to the log. */
+	UPROPERTY(EditAnywhere, Category = "GPU", AdvancedDisplay, meta = (EditCondition = "bExecuteOnGPU", EditConditionHides))
 	bool bDumpDataDescriptions = false;
 
-	/** [EXPERIMENTAL] Note: This variable is subject to change without deprecation. */
-	UPROPERTY(EditAnywhere, Category = "GPU", AdvancedDisplay, meta = (Tooltip = "Enable use of 'WriteDebugValue(uint Index, float Value)' function in your kernel. Allows you to write float values to a buffer for logging on the CPU.", EditCondition = "bExecuteOnGPU", EditConditionHides))
+	/** Enable use of 'WriteDebugValue(uint Index, float Value)' function in your kernel. Allows you to write float values to a buffer for logging on the CPU. */
+	UPROPERTY(EditAnywhere, Category = "GPU", AdvancedDisplay, meta = (EditCondition = "bExecuteOnGPU", EditConditionHides))
 	bool bPrintShaderDebugValues = false;
 
-	/** [EXPERIMENTAL] Note: This variable is subject to change without deprecation. */
-	UPROPERTY(EditAnywhere, Category = "GPU", AdvancedDisplay, meta = (Tooltip = "Size (in number of floats) of the shader debug print buffer.", EditCondition="bExecuteOnGPU && bPrintShaderDebugValues", EditConditionHides))
+	/** Size (in number of floats) of the shader debug print buffer. */
+	UPROPERTY(EditAnywhere, Category = "GPU", AdvancedDisplay, meta = (EditCondition="bExecuteOnGPU && bPrintShaderDebugValues", EditConditionHides))
 	int DebugBufferSize = 16;
 
 #if WITH_EDITORONLY_DATA
-	/** [EXPERIMENTAL] Note: This variable is subject to change without deprecation. */
-	UPROPERTY(EditAnywhere, Transient, Category = "GPU", AdvancedDisplay, meta = (Tooltip = "Will trigger a render capture when this node executes and a debug object is selected in the graph editor. Transient and Editor-only. Render captures must be enabled (e.g. -AttachRenderDoc or -AttachPIX).", EditCondition = "bExecuteOnGPU", EditConditionHides))
+	/** Will trigger a render capture when this node executes and a debug object is selected in the graph editor. Transient and Editor-only. Render captures must be enabled (e.g. -AttachRenderDoc or -AttachPIX). */
+	UPROPERTY(EditAnywhere, Transient, Category = "GPU", AdvancedDisplay, meta = (EditCondition = "bExecuteOnGPU", EditConditionHides))
 	bool bTriggerRenderCapture = false;
 
-	/** [EXPERIMENTAL] Note: This variable is subject to change without deprecation. */
-	UPROPERTY(EditAnywhere, Transient, Category = "GPU", AdvancedDisplay, meta = (Tooltip = "Index of kernel emitted by this node to repeatedly dispatch every frame to enable profiling. Set to -1 to disable profiling. PCG_GPU_KERNEL_PROFILING must be defined in PCG.Build.cs.", EditCondition = "bExecuteOnGPU", EditConditionHides))
+	/** Index of kernel emitted by this node to repeatedly dispatch every frame to enable profiling. Set to -1 to disable profiling. PCG_GPU_KERNEL_PROFILING must be defined in PCG.Build.cs. */
+	UPROPERTY(EditAnywhere, Transient, Category = "GPU", AdvancedDisplay, meta = (EditCondition = "bExecuteOnGPU", EditConditionHides))
 	int ProfileKernelIndex = INDEX_NONE;
 #endif
 

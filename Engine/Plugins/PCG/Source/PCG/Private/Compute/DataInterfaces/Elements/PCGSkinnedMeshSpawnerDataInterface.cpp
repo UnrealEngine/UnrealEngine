@@ -320,7 +320,7 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBi
 
 		bool bAnyPointsPresent = false;
 
-		for (const FPCGDataDesc& Desc : InputDataDesc->DataDescs)
+		for (const FPCGDataDesc& Desc : InputDataDesc->GetDataDescriptions())
 		{
 			if (Desc.GetElementCount().X <= 0)
 			{
@@ -329,11 +329,11 @@ bool UPCGSkinnedMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBi
 
 			bAnyPointsPresent = true;
 
-			for (const FPCGKernelAttributeDesc& AttributeDesc : Desc.AttributeDescs)
+			for (const FPCGKernelAttributeDesc& AttributeDesc : Desc.GetAttributeDescriptions())
 			{
-				if (AttributeDesc.AttributeKey.Identifier.Name == SelectorName && AttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::StringKey)
+				if (AttributeDesc.GetAttributeKey().GetIdentifier().Name == SelectorName && AttributeDesc.GetAttributeKey().GetType() == EPCGKernelAttributeType::StringKey)
 				{
-					SelectorAttributeId = AttributeDesc.AttributeId;
+					SelectorAttributeId = AttributeDesc.GetAttributeId();
 					break;
 				}
 			}
@@ -531,18 +531,18 @@ void UPCGSkinnedMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext*
 		// Compute how many instances we expect for each mesh, if we do not already have the answer from analysis.
 		if (StringKeyToInstanceCount.IsEmpty())
 		{
-			for (const FPCGDataDesc& Desc : InputDataDesc->DataDescs)
+			for (const FPCGDataDesc& Desc : InputDataDesc->GetDataDescriptions())
 			{
 				if (Desc.GetElementCount().X <= 0)
 				{
 					continue;
 				}
 
-				for (const FPCGKernelAttributeDesc& AttributeDesc : Desc.AttributeDescs)
+				for (const FPCGKernelAttributeDesc& AttributeDesc : Desc.GetAttributeDescriptions())
 				{
-					if (AttributeDesc.AttributeKey.Identifier.Name == SelectorName)
+					if (AttributeDesc.GetAttributeKey().GetIdentifier().Name == SelectorName)
 					{
-						if (AttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::StringKey)
+						if (AttributeDesc.GetAttributeKey().GetType() == EPCGKernelAttributeType::StringKey)
 						{
 							for (int32 AttributeStringKeyValue : AttributeDesc.GetUniqueStringKeys())
 							{

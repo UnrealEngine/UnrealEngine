@@ -678,11 +678,11 @@ FPCGDataCollectionDataProviderProxy::FPCGDataCollectionDataProviderProxy(const F
 	{
 		PinDesc = InParams.PinDesc;
 
-		for (const FPCGDataDesc& DataDesc : PinDesc->DataDescs)
+		for (const FPCGDataDesc& DataDesc : PinDesc->GetDataDescriptions())
 		{
-			for (const FPCGKernelAttributeDesc& AttrDesc : DataDesc.AttributeDescs)
+			for (const FPCGKernelAttributeDesc& AttrDesc : DataDesc.GetAttributeDescriptions())
 			{
-				LargestAttributeIndex = FMath::Max(LargestAttributeIndex, PCGComputeHelpers::GetMetadataAttributeIndexFromAttributeId(AttrDesc.AttributeId));
+				LargestAttributeIndex = FMath::Max(LargestAttributeIndex, PCGComputeHelpers::GetMetadataAttributeIndexFromAttributeId(AttrDesc.GetAttributeId()));
 			}
 		}
 	}
@@ -823,7 +823,7 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 				{
 					TSharedPtr<FPCGProxyForGPUDataCollection> DataCollectionOnGPU = MakeShared<FPCGProxyForGPUDataCollection>(ExportedPooledBuffer, SizeBytes, PinDesc, Binding->GetStringTable());
 
-					for (int DataIndex = 0; DataIndex < PinDesc->DataDescs.Num(); ++DataIndex)
+					for (int DataIndex = 0; DataIndex < PinDesc->GetDataDescriptions().Num(); ++DataIndex)
 					{
 						UPCGProxyForGPUData* Proxy = NewObject<UPCGProxyForGPUData>();
 						Proxy->Initialize(DataCollectionOnGPU, DataIndex);

@@ -145,10 +145,10 @@ bool UPCGMetaDataPartitionDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 		return true;
 	}
 
-	if (AnalysisDataIndices.Num() != InputDesc->DataDescs.Num())
+	if (AnalysisDataIndices.Num() != InputDesc->GetDataDescriptions().Num())
 	{
 		UE_LOG(LogPCG, Error, TEXT("UPCGMetaDataPartitionDataProvider: Number of received analysis data items (%d) does not match input data count (%d)."),
-			AnalysisDataIndices.Num(), InputDesc->DataDescs.Num());
+			AnalysisDataIndices.Num(), InputDesc->GetDataDescriptions().Num());
 		return true;
 	}
 
@@ -219,7 +219,7 @@ bool UPCGMetaDataPartitionDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 
 		PartitionAttributeId = InBinding->GetAttributeId(Settings->PartitionAttributeSelectors[0].GetAttributeName(), EPCGKernelAttributeType::StringKey);
 
-		NumInputData = InputDataDesc->DataDescs.Num();
+		NumInputData = InputDataDesc->GetDataDescriptions().Num();
 	}
 
 	return true;

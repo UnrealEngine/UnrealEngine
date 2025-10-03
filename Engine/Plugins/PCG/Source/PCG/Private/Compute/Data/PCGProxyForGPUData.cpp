@@ -56,7 +56,7 @@ FPCGDataTypeBaseId UPCGProxyForGPUData::GetUnderlyingDataTypeId() const
 	{
 		if (const TSharedPtr<const FPCGDataCollectionDesc> DataCollectionDesc = DataCollectionGPU->GetDescription())
 		{
-			return DataCollectionDesc->DataDescs[DataIndexInCollection].GetType().GetId();
+			return DataCollectionDesc->GetDataDescriptions()[DataIndexInCollection].GetType().GetId();
 		}
 	}
 
@@ -79,7 +79,7 @@ FIntVector4 UPCGProxyForGPUData::GetElementCount() const
 	{
 		if (const TSharedPtr<const FPCGDataCollectionDesc> DataCollectionDesc = DataCollectionGPU->GetDescription())
 		{
-			return DataCollectionDesc->DataDescs[DataIndexInCollection].GetElementCount();
+			return DataCollectionDesc->GetDataDescriptions()[DataIndexInCollection].GetElementCount();
 		}
 	}
 
@@ -92,7 +92,7 @@ bool UPCGProxyForGPUData::GetDescription(FPCGDataDesc& OutDescription) const
 	{
 		if (const TSharedPtr<const FPCGDataCollectionDesc> DataCollectionDesc = DataCollectionGPU->GetDescription())
 		{
-			OutDescription = DataCollectionDesc->DataDescs[DataIndexInCollection];
+			OutDescription = DataCollectionDesc->GetDataDescriptions()[DataIndexInCollection];
 			return true;
 		}
 	}
@@ -131,9 +131,9 @@ TSharedPtr<FPCGProxyForGPUDataCollection> UPCGProxyForGPUData::GetGPUInfoMutable
 		ensureMsgf(false, TEXT("Data %s: GPU data collection lost. Enabling the define 'PCG_DATA_USAGE_LOGGING' may help to identify when resource was released."), *GetName());
 		return nullptr;
 	}
-	else if (!DataCollectionOnGPU->GetDescription()->DataDescs.IsValidIndex(DataIndexInCollection))
+	else if (!DataCollectionOnGPU->GetDescription()->GetDataDescriptions().IsValidIndex(DataIndexInCollection))
 	{
-		ensureMsgf(false, TEXT("Data %s: DataIndexInCollection (%d) was out of range [0, %d)."), *GetName(), DataIndexInCollection, DataCollectionOnGPU->GetDescription()->DataDescs.Num());
+		ensureMsgf(false, TEXT("Data %s: DataIndexInCollection (%d) was out of range [0, %d)."), *GetName(), DataIndexInCollection, DataCollectionOnGPU->GetDescription()->GetDataDescriptions().Num());
 		return nullptr;
 	}
 

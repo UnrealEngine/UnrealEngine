@@ -44,8 +44,8 @@ bool PCGCopyPointsKernel::IsKernelDataValid(const UPCGComputeKernel* InKernel, c
 		const bool bMatchBasedOnAttribute = KernelParams->GetValueBool(GET_MEMBER_NAME_CHECKED(UPCGCopyPointsSettings, bMatchBasedOnAttribute));
 		const FName MatchAttribute = KernelParams->GetValueName(GET_MEMBER_NAME_CHECKED(UPCGCopyPointsSettings, MatchAttribute));
 
-		const int32 NumSources = SourcePinDesc->DataDescs.Num();
-		const int32 NumTargets = TargetPinDesc->DataDescs.Num();
+		const int32 NumSources = SourcePinDesc->GetDataDescriptions().Num();
+		const int32 NumTargets = TargetPinDesc->GetDataDescriptions().Num();
 
 		if (!bCopyEachSourceOnEveryTarget && (NumSources != NumTargets && NumSources != 1 && NumTargets != 1 && NumSources != 0 && NumTargets != 0))
 		{
@@ -64,7 +64,7 @@ bool PCGCopyPointsKernel::IsKernelDataValid(const UPCGComputeKernel* InKernel, c
 				// todo_pcg: Can generalize this to any type?
 				constexpr EPCGKernelAttributeType MatchAttributeType = EPCGKernelAttributeType::Int;
 
-				for (const FPCGDataDesc& DataDesc : PinDataDesc->DataDescs)
+				for (const FPCGDataDesc& DataDesc : PinDataDesc->GetDataDescriptions())
 				{
 					if (!DataDesc.ContainsAttribute(MatchAttributeName, MatchAttributeType))
 					{
@@ -77,7 +77,7 @@ bool PCGCopyPointsKernel::IsKernelDataValid(const UPCGComputeKernel* InKernel, c
 				}
 
 				// Valid for execution if we have some data to process.
-				return !PinDataDesc->DataDescs.IsEmpty();
+				return !PinDataDesc->GetDataDescriptions().IsEmpty();
 			};
 
 			if (!ValidateAttributeExists(SourcePinDesc) || !ValidateAttributeExists(TargetPinDesc))

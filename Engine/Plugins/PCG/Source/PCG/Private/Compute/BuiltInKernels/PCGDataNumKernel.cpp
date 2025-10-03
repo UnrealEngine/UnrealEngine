@@ -26,7 +26,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGDataNumKernel::ComputeOutputBinding
 
 	TSharedPtr<FPCGDataCollectionDesc> OutDataDesc = FPCGDataCollectionDesc::MakeShared();
 
-	FPCGDataDesc& OutputDataDesc = OutDataDesc->DataDescs.Emplace_GetRef(EPCGDataType::Param, 1);
+	FPCGDataDesc& OutputDataDesc = OutDataDesc->GetDataDescriptionsMutable().Emplace_GetRef(EPCGDataType::Param, 1);
 	OutputDataDesc.AddAttribute(OutCountAttributeKey, InBinding);
 
 	return OutDataDesc;

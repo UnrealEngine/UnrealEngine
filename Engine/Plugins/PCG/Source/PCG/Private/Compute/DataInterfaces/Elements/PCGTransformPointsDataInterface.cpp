@@ -198,7 +198,7 @@ bool UPCGTransformPointsDataProvider::PrepareForExecute_GameThread(UPCGDataBindi
 
 		bool bAnyPointsPresent = false;
 
-		for (const FPCGDataDesc& Desc : InputDataDesc->DataDescs)
+		for (const FPCGDataDesc& Desc : InputDataDesc->GetDataDescriptions())
 		{
 			if (Desc.GetElementCount().X <= 0)
 			{
@@ -207,20 +207,20 @@ bool UPCGTransformPointsDataProvider::PrepareForExecute_GameThread(UPCGDataBindi
 
 			bAnyPointsPresent = true;
 			
-			const FPCGKernelAttributeDesc* It = Algo::FindByPredicate(Desc.AttributeDescs, [Settings](const FPCGKernelAttributeDesc& AttributeDesc)
+			const FPCGKernelAttributeDesc* It = Algo::FindByPredicate(Desc.GetAttributeDescriptions(), [Settings](const FPCGKernelAttributeDesc& AttributeDesc)
 			{
-				return AttributeDesc.AttributeKey.Identifier.Name == Settings->AttributeName && AttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::Transform;
+				return AttributeDesc.GetAttributeKey().GetIdentifier().Name == Settings->AttributeName && AttributeDesc.GetAttributeKey().GetType() == EPCGKernelAttributeType::Transform;
 			});
 			
 			if (It)
 			{
-				AttributeId = It->AttributeId;
+				AttributeId = It->GetAttributeId();
 				break;
 			}
 		}
 
 		// Mute this error if the point data is empty.
-		if (AttributeId == INDEX_NONE && !InputDataDesc->DataDescs.IsEmpty() && bAnyPointsPresent)
+		if (AttributeId == INDEX_NONE && !InputDataDesc->GetDataDescriptions().IsEmpty() && bAnyPointsPresent)
 		{
 			PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(
 				LOCTEXT("TransformPointsAttributeNotFound", "Transfrom points attribute '{0}' not found."),

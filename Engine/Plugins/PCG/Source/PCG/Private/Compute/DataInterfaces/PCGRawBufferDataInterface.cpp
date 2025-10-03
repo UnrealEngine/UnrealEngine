@@ -34,9 +34,7 @@ namespace PCGRawBufferDataInterface
 
 		if (InDataCollectionDesc)
 		{
-			const TArray<FPCGDataDesc>& DataDescs = InDataCollectionDesc->DataDescs;
-
-			for (const FPCGDataDesc& DataDesc : DataDescs)
+			for (const FPCGDataDesc& DataDesc : InDataCollectionDesc->GetDataDescriptions())
 			{
 				TotalDataSizeBytes += ComputePackedSizeBytes(DataDesc);
 			}

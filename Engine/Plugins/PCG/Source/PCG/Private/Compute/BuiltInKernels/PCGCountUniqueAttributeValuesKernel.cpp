@@ -45,7 +45,7 @@ bool UPCGCountUniqueAttributeValuesKernel::IsKernelDataValid(FPCGContext* InCont
 			return false;
 		}
 
-		if (!InputDataDesc->DataDescs.IsEmpty())
+		if (!InputDataDesc->GetDataDescriptions().IsEmpty())
 		{
 			FPCGKernelAttributeDesc AttributeDesc;
 			bool bConflictingTypesFound = false;
@@ -54,7 +54,7 @@ bool UPCGCountUniqueAttributeValuesKernel::IsKernelDataValid(FPCGContext* InCont
 
 			if (!bPresentOnAllData)
 			{
-				if (!InputDataDesc->DataDescs.IsEmpty())
+				if (!InputDataDesc->GetDataDescriptions().IsEmpty())
 				{
 					PCG_KERNEL_VALIDATION_ERR(InContext, GetSettings(), FText::Format(
 						LOCTEXT("AttributeMissing", "Count attribute '{0}' not found, this attribute must be present on all input data, and be of type String Key."),
@@ -73,7 +73,7 @@ bool UPCGCountUniqueAttributeValuesKernel::IsKernelDataValid(FPCGContext* InCont
 				return false;
 			}
 
-			if (AttributeDesc.AttributeKey.Type != EPCGKernelAttributeType::StringKey)
+			if (AttributeDesc.GetAttributeKey().GetType() != EPCGKernelAttributeType::StringKey)
 			{
 				// Attribute value counting only currently supported for attributes of type StringKey.
 				PCG_KERNEL_VALIDATION_ERR(Context, GetSettings(), FText::Format(
@@ -107,6 +107,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCountUniqueAttributeValuesKernel::C
 	}
 
 	TSharedPtr<FPCGDataCollectionDesc> OutDataDesc = FPCGDataCollectionDesc::MakeShared();
+	TArray<FPCGDataDesc>& OutDataDescs = OutDataDesc->GetDataDescriptionsMutable();
 
 	const int32 AttributeId = InBinding->GetAttributeId(AttributeName, EPCGKernelAttributeType::StringKey);
 
@@ -139,25 +140,27 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCountUniqueAttributeValuesKernel::C
 
 		if (bEmitPerDataCounts)
 		{
+			const TConstArrayView<FPCGDataDesc> InputDataDescs = InputDesc->GetDataDescriptions();
+
 			// Output data is array of (value, count) pairs for each data.
-			for (int InputIndex = 0; InputIndex < InputDesc->DataDescs.Num(); ++InputIndex)
+			for (int InputIndex = 0; InputIndex < InputDataDescs.Num(); ++InputIndex)
 			{
-				const FPCGDataDesc& DataDesc = InputDesc->DataDescs[InputIndex];
+				const FPCGDataDesc& DataDesc = InputDataDescs[InputIndex];
 
 				// Data descriptions have multiple collection objects so worth to move last element for efficiency, otherwise copy.
-				if (InputIndex < InputDesc->DataDescs.Num() - 1)
+				if (InputIndex < InputDataDescs.Num() - 1)
 				{
-					OutDataDesc->DataDescs.Add(CountDataDesc);
+					OutDataDescs.Add(CountDataDesc);
 				}
 				else
 				{
-					OutDataDesc->DataDescs.Add(MoveTemp(CountDataDesc));
+					OutDataDescs.Add(MoveTemp(CountDataDesc));
 				}
 			}
 		}
 		else
 		{
-			OutDataDesc->DataDescs.Add(MoveTemp(CountDataDesc));
+			OutDataDescs.Add(MoveTemp(CountDataDesc));
 		}
 	}
 	else
@@ -166,12 +169,12 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCountUniqueAttributeValuesKernel::C
 		if (bOutputRawBuffer)
 		{
 			// Null output: One pair (string key 0 (invalid), value count 0).
-			OutDataDesc->DataDescs.Emplace(FPCGDataTypeInfoRawBuffer::AsId(), 2);
+			OutDataDescs.Emplace(FPCGDataTypeInfoRawBuffer::AsId(), 2);
 		}
 		else
 		{
 			// Null output: One entry: string key 0, value count 0.
-			FPCGDataDesc& CountDataDesc = OutDataDesc->DataDescs.Emplace_GetRef(EPCGDataType::Param, 1);
+			FPCGDataDesc& CountDataDesc = OutDataDescs.Emplace_GetRef(EPCGDataType::Param, 1);
 			CountDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGCountUniqueAttributeValuesConstants::ValueAttributeName, EPCGKernelAttributeType::Int), InBinding);
 			CountDataDesc.AddAttribute(FPCGKernelAttributeKey(PCGCountUniqueAttributeValuesConstants::ValueCountAttributeName, EPCGKernelAttributeType::Int), InBinding);
 		}

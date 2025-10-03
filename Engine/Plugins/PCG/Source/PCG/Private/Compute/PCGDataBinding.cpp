@@ -220,6 +220,26 @@ void UPCGDataBinding::ReceiveDataFromGPU_GameThread(
 	}
 }
 
+const TMap<UPCGDataBinding::FSourceBufferAndAttributeIndex, int32>& UPCGDataBinding::GetSourceBufferAttributeToGraphAttributeIndex() const
+{
+	return SourceBufferAttributeToGraphAttributeIndex;
+}
+
+const TMap<UPCGDataBinding::FGraphAttributeIndexAndSourceBuffer, int32>& UPCGDataBinding::GetGraphAttributeToSourceBufferAttributeIndex() const
+{
+	return GraphAttributeToSourceBufferAttributeIndex;
+}
+
+const TMap<UPCGDataBinding::FSourceBufferAndStringKey, int32>& UPCGDataBinding::GetSourceBufferToGraphStringKey() const
+{
+	return SourceBufferToGraphStringKey;
+}
+
+const TMap<UPCGDataBinding::FSourceBufferAndStringKey, int32>& UPCGDataBinding::GetGraphToSourceBufferStringKey() const
+{
+	return GraphToSourceBufferStringKey;
+}
+
 IPCGGraphExecutionSource* UPCGDataBinding::GetExecutionSource() const
 {
 	if (TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin())
@@ -393,17 +413,17 @@ void UPCGDataBinding::AddInputDataAttributesToTable()
 			FPCGDataDesc SourceDesc;
 			if (DataCollectionInfo && Proxy->GetDescription(SourceDesc))
 			{
-				for (FPCGKernelAttributeDesc& SourceAttrDesc : SourceDesc.AttributeDescs)
+				for (const FPCGKernelAttributeDesc& SourceAttrDesc : SourceDesc.GetAttributeDescriptions())
 				{
 					// Convert from absolute ID to index into metadata attributes.
-					const int32 SourceAttributeTableIndex = PCGComputeHelpers::GetMetadataAttributeIndexFromAttributeId(SourceAttrDesc.AttributeId);
+					const int32 SourceAttributeTableIndex = PCGComputeHelpers::GetMetadataAttributeIndexFromAttributeId(SourceAttrDesc.GetAttributeId());
 					if (SourceAttributeTableIndex == INDEX_NONE)
 					{
 						// Invalid index means the attribute is a property rather than metadata.
 						continue;
 					}
 
-					const int32 GraphAttributeIndex = AttributeTable.AddAttribute(SourceAttrDesc.AttributeKey.Identifier, SourceAttrDesc.AttributeKey.Type);
+					const int32 GraphAttributeIndex = AttributeTable.AddAttribute(SourceAttrDesc.GetAttributeKey().GetIdentifier(), SourceAttrDesc.GetAttributeKey().GetType());
 
 					if (GraphAttributeIndex != SourceAttributeTableIndex)
 					{

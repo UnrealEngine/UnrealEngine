@@ -345,7 +345,7 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 
 		bool bAnyPointsPresent = false;
 
-		for (const FPCGDataDesc& Desc : InputDataDesc->DataDescs)
+		for (const FPCGDataDesc& Desc : InputDataDesc->GetDataDescriptions())
 		{
 			if (Desc.GetElementCount().X <= 0)
 			{
@@ -354,11 +354,11 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 
 			bAnyPointsPresent = true;
 
-			for (const FPCGKernelAttributeDesc& AttributeDesc : Desc.AttributeDescs)
+			for (const FPCGKernelAttributeDesc& AttributeDesc : Desc.GetAttributeDescriptions())
 			{
-				if (AttributeDesc.AttributeKey.Identifier.Name == SelectorName && AttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::StringKey)
+				if (AttributeDesc.GetAttributeKey().GetIdentifier().Name == SelectorName && AttributeDesc.GetAttributeKey().GetType() == EPCGKernelAttributeType::StringKey)
 				{
-					SelectorAttributeId = AttributeDesc.AttributeId;
+					SelectorAttributeId = AttributeDesc.GetAttributeId();
 					break;
 				}
 			}
@@ -372,7 +372,7 @@ bool UPCGStaticMeshSpawnerDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 		if (SelectorAttributeId == INDEX_NONE)
 		{
 			// Mute this error if the point data is empty.
-			if (!InputDataDesc->DataDescs.IsEmpty() && bAnyPointsPresent)
+			if (!InputDataDesc->GetDataDescriptions().IsEmpty() && bAnyPointsPresent)
 			{
 				PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(
 					LOCTEXT("MeshSelectorAttributeNotFound", "Mesh selector attribute '{0}' not found."),
@@ -577,18 +577,18 @@ void UPCGStaticMeshSpawnerDataProvider::CreatePrimitiveDescriptors(FPCGContext* 
 		// Compute how many instances we expect for each mesh, if we do not already have the answer from analysis.
 		if (StringKeyToInstanceCount.IsEmpty())
 		{
-			for (const FPCGDataDesc& Desc : InputDataDesc->DataDescs)
+			for (const FPCGDataDesc& Desc : InputDataDesc->GetDataDescriptions())
 			{
 				if (Desc.GetElementCount().X <= 0)
 				{
 					continue;
 				}
 
-				for (const FPCGKernelAttributeDesc& AttributeDesc : Desc.AttributeDescs)
+				for (const FPCGKernelAttributeDesc& AttributeDesc : Desc.GetAttributeDescriptions())
 				{
-					if (AttributeDesc.AttributeKey.Identifier.Name == SelectorName)
+					if (AttributeDesc.GetAttributeKey().GetIdentifier().Name == SelectorName)
 					{
-						if (AttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::StringKey)
+						if (AttributeDesc.GetAttributeKey().GetType() == EPCGKernelAttributeType::StringKey)
 						{
 							for (int32 AttributeStringKeyValue : AttributeDesc.GetUniqueStringKeys())
 							{
