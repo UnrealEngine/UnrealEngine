@@ -130,12 +130,17 @@ namespace uba
 
 extern "C"
 {
-	uba::LogWriter* GetDefaultLogWriter()
+	uba::LogWriter* LogWriter_GetDefault()
 	{
 		return &uba::g_consoleLogWriter;
 	}
 
-	uba::LogWriter* CreateCallbackLogWriter(uba::CallbackLogWriter::BeginScopeCallback begin, uba::CallbackLogWriter::EndScopeCallback end, uba::CallbackLogWriter::LogCallback log)
+	uba::LogWriter* LogWriter_GetNull()
+	{
+		return &uba::g_nullLogWriter;
+	}
+
+	uba::LogWriter* LogWriter_CreateCallback(uba::CallbackLogWriter::BeginScopeCallback begin, uba::CallbackLogWriter::EndScopeCallback end, uba::CallbackLogWriter::LogCallback log)
 	{
 		#if !PLATFORM_LINUX
 		uba::AddExceptionHandler();
@@ -145,10 +150,20 @@ extern "C"
 		return new uba::CallbackLogWriter(begin, end, log);
 	}
 
-	void DestroyCallbackLogWriter(uba::LogWriter* writer)
+	void LogWriter_DestroyCallback(uba::LogWriter* writer)
 	{
 		if (writer != &uba::g_consoleLogWriter)
 			delete writer;
+	}
+
+	uba::LogWriter* CreateCallbackLogWriter(uba::CallbackLogWriter::BeginScopeCallback begin, uba::CallbackLogWriter::EndScopeCallback end, uba::CallbackLogWriter::LogCallback log)
+	{
+		return LogWriter_CreateCallback(begin, end, log);
+	}
+
+	void DestroyCallbackLogWriter(uba::LogWriter* writer)
+	{
+		LogWriter_DestroyCallback(writer);
 	}
 
 	uba::Config* Config_Load(const uba::tchar* configFile)
