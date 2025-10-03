@@ -77,7 +77,7 @@ enum class EChromaticAdaptationMethod : uint8
 };
 
 /** Default method used across the engine for chromatic adaptation. */
-constexpr EChromaticAdaptationMethod DEFAULT_CHROMATIC_ADAPTATION_METHOD = EChromaticAdaptationMethod::Bradford;
+inline constexpr EChromaticAdaptationMethod DEFAULT_CHROMATIC_ADAPTATION_METHOD = EChromaticAdaptationMethod::Bradford;
 
 /** List of standard white points. */
 enum class EWhitePoint : uint8
