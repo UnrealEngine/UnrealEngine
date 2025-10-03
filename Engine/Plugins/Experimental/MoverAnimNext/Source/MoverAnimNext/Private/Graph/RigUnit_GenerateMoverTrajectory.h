@@ -18,25 +18,29 @@ struct FRigUnit_GenerateMoverTrajectory : public FRigUnit_AnimNextBase
 	RIGVM_METHOD()
 	void Execute();
 
-	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))
+	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Input))
 	TObjectPtr<UMoverComponent> MoverComponent;
 
-	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))
+	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Input))
 	// This should be the most recent simulation time that was used to get us to our current state
 	float DeltaTime = 0.f;
 
-	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))
+	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Input))
 	float HistorySamplingInterval = -1.f;
 
-	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))
+	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Input))
 	int32 NumHistorySamples = 30;
 
-	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))
+	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Input))
 	float PredictionSamplingInterval = 0.1f;
 
-	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input))
+	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Input))
 	int32 NumPredictionSamples = 15;
 
-	UPROPERTY(EditAnywhere, Category = "Graph", meta = (Input, Output))
+	UPROPERTY(EditAnywhere, Category = "Trajectory", meta = (Input, Output))
 	FTransformTrajectory InOutTrajectory;
+	
+	// The execution result
+	UPROPERTY(EditAnywhere, DisplayName = "Execute", Category = "BeginExecution", meta = (Input, Output))
+	FAnimNextExecuteContext ExecuteContext;
 };
