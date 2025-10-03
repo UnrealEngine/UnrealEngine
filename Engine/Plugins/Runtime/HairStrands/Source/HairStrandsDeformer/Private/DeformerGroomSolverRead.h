@@ -35,6 +35,7 @@ public:
 	virtual TArray<FOptimusCDIPinDefinition> GetPinDefinitions() const override;
 	virtual TSubclassOf<UActorComponent> GetRequiredComponentClass() const override;
 	virtual TArray<FOptimusCDIPropertyPinDefinition> GetPropertyPinDefinitions() const override;
+	virtual void RegisterTypes() override;
 	//~ End UOptimusComputeDataInterface Interface
 	
 	//~ Begin UComputeDataInterface Interface
@@ -97,7 +98,6 @@ public:
 	virtual void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData) override;
 	virtual void GatherPermutations(FPermutationData& InOutPermutationData) const override;
 	virtual void GatherDispatchData(FDispatchData const& InDispatchData) override;
-	virtual void PostGraphDispatch(FRDGBuilder& GraphBuilder) const override;
 	//~ End FComputeDataProviderRenderProxy Interface
 
 private:
@@ -152,4 +152,14 @@ private:
 
 	/** Reset simulation trigger */
 	bool bResetSimulationTrigger = false;
+
+#ifdef RAYTRACING_SOLVER_BINDING
+	
+	/** Scene interface used to retrieve the TLAS */
+	FSceneInterface* SceneInterface;
+
+	/** Acceleration structure used for geometric collisions */
+	FRHIShaderResourceView* AccelerationStructure = nullptr;
+
+#endif
 };

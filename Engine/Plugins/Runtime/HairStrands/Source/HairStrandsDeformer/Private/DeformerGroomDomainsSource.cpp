@@ -87,9 +87,11 @@ FName UOptimusGroomSolverComponentSource::FSolverExecutionDomains::Points("Solve
 
 FName UOptimusGroomSolverComponentSource::FDynamicExecutionDomains::Points("DynamicPoints");
 FName UOptimusGroomSolverComponentSource::FDynamicExecutionDomains::Curves("DynamicCurves");
+FName UOptimusGroomSolverComponentSource::FDynamicExecutionDomains::Edges("DynamicEdges");
 
 FName UOptimusGroomSolverComponentSource::FKinematicExecutionDomains::Points("KinematicPoints");
 FName UOptimusGroomSolverComponentSource::FKinematicExecutionDomains::Curves("KinematicCurves");
+FName UOptimusGroomSolverComponentSource::FKinematicExecutionDomains::Edges("KinematicEdges");
 
 FText UOptimusGroomSolverComponentSource::GetDisplayName() const
 {
@@ -109,7 +111,8 @@ bool UOptimusGroomSolverComponentSource::IsUsableAsPrimarySource() const
 TArray<FName> UOptimusGroomSolverComponentSource::GetExecutionDomains() const
 {
 	return {FSolverExecutionDomains::Points, FSolverExecutionDomains::Edges, FSolverExecutionDomains::Curves, FSolverExecutionDomains::Objects,
-		FDynamicExecutionDomains::Points, FDynamicExecutionDomains::Curves, FKinematicExecutionDomains::Points, FKinematicExecutionDomains::Curves};
+		FDynamicExecutionDomains::Points, FDynamicExecutionDomains::Curves, FKinematicExecutionDomains::Points, FKinematicExecutionDomains::Curves,
+	FDynamicExecutionDomains::Edges, FKinematicExecutionDomains::Edges};
 }
 
 int32 UOptimusGroomSolverComponentSource::GetLodIndex(const UActorComponent* InComponent) const
@@ -159,6 +162,10 @@ bool UOptimusGroomSolverComponentSource::GetComponentElementCountsForExecutionDo
 		{
 			TotalCount = GroomSolver->GetSolverSettings().PointDynamicIndices.Num();
 		}
+		else if (DomainName == FDynamicExecutionDomains::Edges)
+		{
+			TotalCount = GroomSolver->GetSolverSettings().PointDynamicIndices.Num() - GroomSolver->GetSolverSettings().CurveDynamicIndices.Num();
+		}
 		else if (DomainName == FKinematicExecutionDomains::Curves)
 		{
 			TotalCount = GroomSolver->GetSolverSettings().CurveKinematicIndices.Num();
@@ -166,6 +173,10 @@ bool UOptimusGroomSolverComponentSource::GetComponentElementCountsForExecutionDo
 		else if (DomainName == FKinematicExecutionDomains::Points)
 		{
 			TotalCount = GroomSolver->GetSolverSettings().PointKinematicIndices.Num();
+		}
+		else if (DomainName == FKinematicExecutionDomains::Edges)
+		{
+			TotalCount = GroomSolver->GetSolverSettings().PointKinematicIndices.Num() - GroomSolver->GetSolverSettings().CurveKinematicIndices.Num();
 		}
 		TotalCount = FMath::Max(TotalCount, 1u);
 		InvocationElementCounts.Init(TotalCount,1);

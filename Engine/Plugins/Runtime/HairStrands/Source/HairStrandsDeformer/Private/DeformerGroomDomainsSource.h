@@ -71,12 +71,14 @@ public:
 	{
 		static FName Points;
 		static FName Curves;
+		static FName Edges;
 	};
 
 	struct FKinematicExecutionDomains
 	{
 		static FName Points;
 		static FName Curves;
+		static FName Edges;
 	};
 	
 	//~ Begin  UOptimusComponentSource implementations
