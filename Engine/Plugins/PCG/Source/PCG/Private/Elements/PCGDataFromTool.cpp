@@ -14,12 +14,10 @@
 
 #include "Algo/AnyOf.h"
 
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGDataFromTool)
 
 #define LOCTEXT_NAMESPACE "PCGDataFromTool"
 
-#if WITH_EDITOR
 FString UPCGDataFromTool::GetAdditionalTitleInformation() const
 {
 	FStringBuilderBase Builder;
@@ -47,9 +45,23 @@ FString UPCGDataFromTool::GetAdditionalTitleInformation() const
 	return Builder.ToString();
 }
 
+#if WITH_EDITOR
 FText UPCGDataFromTool::GetNodeTooltipText() const
 {
 	return LOCTEXT("DataFromToolTooltip", "Builds a collection of PCG-compatible data from the selected tools.");
+}
+
+EPCGChangeType UPCGDataFromTool::GetChangeTypeForProperty(const FName& InPropertyName) const
+{
+	EPCGChangeType ChangeType = Super::GetChangeTypeForProperty(InPropertyName);
+
+	if (InPropertyName == GET_MEMBER_NAME_CHECKED(UPCGDataFromTool, ToolTag) ||
+		InPropertyName == GET_MEMBER_NAME_CHECKED(UPCGDataFromTool, DataInstance))
+	{
+		ChangeType |= EPCGChangeType::Cosmetic;
+	}
+
+	return ChangeType;
 }
 #endif
 

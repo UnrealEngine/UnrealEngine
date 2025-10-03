@@ -713,7 +713,7 @@ TArray<FName> UPCGInteractiveToolSettings::GetValidDataInstanceNamesForGraph() c
 		return Result;
 	}
 
-	TArray<UPCGNode*> Nodes = ToolGraph->GetGraph()->FindNodesWithSettings(UPCGDataFromTool::StaticClass(), false);
+	TArray<UPCGNode*> Nodes = ToolGraph->GetGraph()->FindNodesWithSettings(UPCGDataFromTool::StaticClass(), /*bRecursive=*/true);
 
 	FName ToolTag = GetToolTag();
 	for (UPCGNode* Node : Nodes)
