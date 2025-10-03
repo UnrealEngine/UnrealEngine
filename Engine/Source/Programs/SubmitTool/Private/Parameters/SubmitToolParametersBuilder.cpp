@@ -81,11 +81,12 @@ FSubmitToolParameters FSubmitToolParametersBuilder::Build()
 	SubmitToolConfig = GConfig->FindConfigFile(IniFilename);
 
 	UE_LOG(LogSubmitTool, Verbose, TEXT("Loading config from the following files:"));
-	for(const TPair<int32, FString>& OverrideLayer : Context.Branch->Hierarchy)
+	for(const TPair<int32, FUtf8String>& OverrideLayer : Context.Branch->Hierarchy)
 	{
-		if(IFileManager::Get().FileExists(*OverrideLayer.Value))
+		FString FullString(OverrideLayer.Value);
+		if(IFileManager::Get().FileExists(*FullString))
 		{
-			UE_LOG(LogSubmitTool, Verbose, TEXT("%s"), *FPaths::ConvertRelativePathToFull(OverrideLayer.Value));
+			UE_LOG(LogSubmitTool, Verbose, TEXT("%s"), *FPaths::ConvertRelativePathToFull(FullString));
 		}
 	}
 
