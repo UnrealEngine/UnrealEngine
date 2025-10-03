@@ -90,7 +90,7 @@ static FAutoConsoleVariable CVarAutoRTFMRuntimeEnabled(
 	TEXT("default"),
 	TEXT("Enables the AutoRTFM runtime"),
 	FConsoleVariableDelegate::CreateLambda([] (IConsoleVariable* Variable)
-	{ 
+	{
 		FString Value = Variable->GetString().ToLower();
 		if (Value == "default")
 		{
@@ -275,23 +275,25 @@ void AutoRTFMLog(const char* File, int Line, void* ProgramCounter, autortfm_log_
 		/* DynamicData */ &DynamicData
 	);
 
+	auto Message = FmtToTChar(Format, Args);
+
 	switch (Severity)
 	{
 		case autortfm_log_verbose:
-			UE::Logging::Private::BasicLog<ELogVerbosity::Verbose>(Record, &LogAutoRTFM, FmtToTChar(Format, Args).Get());
+			UE::Logging::Private::BasicLog<ELogVerbosity::Verbose>(Record, &LogAutoRTFM, Message.Get());
 			break;
 		case autortfm_log_info:
-			UE::Logging::Private::BasicLog<ELogVerbosity::Display>(Record, &LogAutoRTFM, FmtToTChar(Format, Args).Get());
+			UE::Logging::Private::BasicLog<ELogVerbosity::Display>(Record, &LogAutoRTFM, Message.Get());
 			break;
 		case autortfm_log_warn:
-			UE::Logging::Private::BasicLog<ELogVerbosity::Warning>(Record, &LogAutoRTFM, FmtToTChar(Format, Args).Get());
+			UE::Logging::Private::BasicLog<ELogVerbosity::Warning>(Record, &LogAutoRTFM, Message.Get());
 			break;
 		case autortfm_log_error:
-			UE::Logging::Private::BasicLog<ELogVerbosity::Error>(Record, &LogAutoRTFM, FmtToTChar(Format, Args).Get());
+			UE::Logging::Private::BasicLog<ELogVerbosity::Error>(Record, &LogAutoRTFM, Message.Get());
 			break;
 		case autortfm_log_fatal:
 			FDebug::DumpStackTraceToLog(TEXT("AutoRTFM backtrace"), ELogVerbosity::Error);
-			UE::Logging::Private::BasicFatalLogWithProgramCounter(Record, &LogAutoRTFM, ProgramCounter, FmtToTChar(Format, Args).Get());
+			UE::Logging::Private::BasicFatalLogWithProgramCounter(Record, &LogAutoRTFM, ProgramCounter, Message.Get());
 			break;
 	}
 #endif
@@ -306,35 +308,24 @@ void AutoRTFMLogWithCallstack(void* ProgramCounter, autortfm_log_severity Severi
 		return;
 	}
 
-	static ::UE::Logging::Private::FStaticBasicLogDynamicData DynamicData;
-	UE::Logging::Private::FStaticBasicLogRecord Record(
-		/* Format */ TEXT("%s"),
-		/* File */ "",
-		/* Line */ 0,
-		/* DynamicData */ &DynamicData
-	);
+	auto Message = FmtToTChar(Format, Args);
 
 	switch (Severity)
 	{
 		case autortfm_log_verbose:
-			FDebug::DumpStackTraceToLog(TEXT("AutoRTFM backtrace"), ELogVerbosity::Verbose);
-			UE::Logging::Private::BasicLog<ELogVerbosity::Verbose>(Record, &LogAutoRTFM, FmtToTChar(Format, Args).Get());
+			FDebug::DumpStackTraceToLog(Message.Get(), ELogVerbosity::Verbose);
 			break;
 		case autortfm_log_info:
-			FDebug::DumpStackTraceToLog(TEXT("AutoRTFM backtrace"), ELogVerbosity::Display);
-			UE::Logging::Private::BasicLog<ELogVerbosity::Display>(Record, &LogAutoRTFM, FmtToTChar(Format, Args).Get());
+			FDebug::DumpStackTraceToLog(Message.Get(), ELogVerbosity::Display);
 			break;
 		case autortfm_log_warn:
-			FDebug::DumpStackTraceToLog(TEXT("AutoRTFM backtrace"), ELogVerbosity::Warning);
-			UE::Logging::Private::BasicLog<ELogVerbosity::Warning>(Record, &LogAutoRTFM, FmtToTChar(Format, Args).Get());
+			FDebug::DumpStackTraceToLog(Message.Get(), ELogVerbosity::Warning);
 			break;
 		case autortfm_log_error:
-			FDebug::DumpStackTraceToLog(TEXT("AutoRTFM backtrace"), ELogVerbosity::Error);
-			UE::Logging::Private::BasicLog<ELogVerbosity::Error>(Record, &LogAutoRTFM, FmtToTChar(Format, Args).Get());
+			FDebug::DumpStackTraceToLog(Message.Get(), ELogVerbosity::Error);
 			break;
 		case autortfm_log_fatal:
-			FDebug::DumpStackTraceToLog(TEXT("AutoRTFM backtrace"), ELogVerbosity::Error);
-			UE::Logging::Private::BasicFatalLogWithProgramCounter(Record, &LogAutoRTFM, ProgramCounter, FmtToTChar(Format, Args).Get());
+			FDebug::DumpStackTraceToLog(Message.Get(), ELogVerbosity::Fatal);
 			break;
 	}
 #endif
@@ -400,7 +391,7 @@ CORE_API void AutoRTFM::InitializeForUE()
 	ExternAPI.OnMemoryValidationStatisticsChanged = OnAutoRTFMMemoryValidationStatisticsChanged;
 
 	AutoRTFM::ForTheRuntime::Initialize(ExternAPI);
-	
+
 	// Call the OnAutoRTFMXXXChanged() handlers now so that values are logged
 	// and crash context data is set.
 	OnAutoRTFMRuntimeEnabledChanged();
