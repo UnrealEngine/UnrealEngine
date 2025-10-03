@@ -55,10 +55,15 @@ public:
 
 	/** 
 	 * Tries to build the core targets that provide meshes for UV tools to work on.
+	 * 
+	 * ObjectToTargetMapOut provides a mapping from the input Object set to the output Target set,
+	 * since these might not be 1:1 and we may need to know which objects are represented by a single
+	 * source target
 	 */
 	UE_API virtual void BuildTargets(const TArray<TObjectPtr<UObject>>& ObjectsIn, 
 		const FToolTargetTypeRequirements& TargetRequirements,
-		TArray<TObjectPtr<UToolTarget>>& TargetsOut);
+		TArray<TObjectPtr<UToolTarget>>& TargetsOut,
+		TArray<int32>* ObjectToTargetMapOut = nullptr);
 
 	/**
 	 * Either brings to the front an existing UV editor instance that is editing one of
