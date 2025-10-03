@@ -2455,6 +2455,26 @@ bool USkinnedMeshComponent::IsSkinCacheAllowed(int32 LodIdx) const
 	return bComponentEnabled;
 }
 
+bool USkinnedMeshComponent::HasMeshDeformer() const
+{
+	return GetActiveMeshDeformers().Deformers.Num() > 0;
+}
+
+bool USkinnedMeshComponent::HasMeshDeformer(int32 LodIdx) const
+{
+	if (!HasMeshDeformer())
+	{
+		return false;
+	}
+
+	const FMeshDeformerSet& Set = GetActiveMeshDeformers();
+	if (!Set.DeformerIndexForLOD.IsValidIndex(LodIdx))
+	{
+		return false;
+	}
+	return Set.DeformerIndexForLOD[LodIdx] != INDEX_NONE;
+}
+
 void USkinnedMeshComponent::GetBoneNames(TArray<FName>& BoneNames)
 {
 	if (GetSkinnedAsset() == nullptr)
