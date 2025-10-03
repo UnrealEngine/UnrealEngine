@@ -1877,6 +1877,7 @@ void FD3D12DynamicRHI::Init()
 	GRHISupportsTextureStreaming = true;
 	GRHISupportsFirstInstance = true;
 	GRHISupportsShaderRootConstants = true;
+	GRHISupportsPredication = true;
 
 	GRHIGlobals.ShaderBundles.SupportsDispatch = false; // Shader Bundles only implemented with Work Graphs
 	GRHIGlobals.ShaderBundles.SupportsWorkGraphDispatch = GRHIGlobals.SupportsShaderWorkGraphsTier1;

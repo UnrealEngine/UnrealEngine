@@ -47,6 +47,7 @@
 #include "D3D12Resources.h"
 #include "D3D12RootSignature.h"
 #include "D3D12Shader.h"
+#include "D3D12ShaderBundles.h"
 #include "D3D12View.h"
 #include "D3D12CommandList.h"
 #include "D3D12Texture.h"

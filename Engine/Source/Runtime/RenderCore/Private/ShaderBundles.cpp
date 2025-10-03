@@ -25,6 +25,28 @@ void FDispatchShaderBundleCS::ModifyCompilationEnvironment(const FGlobalShaderPe
 	{
 		OutEnvironment.CompilerFlags.Add(CFLAG_ForceBindful);
 	}
+
+	OutEnvironment.SetDefine(TEXT("THREADGROUP_SIZEX"), ThreadGroupSizeX);
+	OutEnvironment.SetDefine(TEXT("USE_SHADER_ROOT_CONSTANTS"), RHISupportsShaderRootConstants(Parameters.Platform) ? 1 : 0);
+	OutEnvironment.SetDefine(TEXT("BUNDLE_MODE_CS"), int32(ERHIShaderBundleMode::CS));
+	OutEnvironment.SetDefine(TEXT("BUNDLE_MODE_MSPS"), int32(ERHIShaderBundleMode::MSPS));
+	OutEnvironment.SetDefine(TEXT("BUNDLE_MODE_VSPS"), int32(ERHIShaderBundleMode::VSPS));
+	FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+}
+
+IMPLEMENT_GLOBAL_SHADER(FPredicateShaderBundleCS, "/Engine/Private/ShaderBundlePredication.usf", "PredicateShaderBundleEntry", SF_Compute);
+
+bool FPredicateShaderBundleCS::ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+{
+	return RHISupportsShaderBundleDispatch(Parameters.Platform) || RHISupportsWorkGraphs(Parameters.Platform);
+}
+
+void FPredicateShaderBundleCS::ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+{
+	if (FDataDrivenShaderPlatformInfo::GetRequiresBindfulUtilityShaders(Parameters.Platform))
+	{
+		OutEnvironment.CompilerFlags.Add(CFLAG_ForceBindful);
+	}
 	OutEnvironment.CompilerFlags.Add(CFLAG_RootConstants);
 	OutEnvironment.CompilerFlags.Add(CFLAG_SupportsMinimalBindless);
 
@@ -35,7 +57,6 @@ void FDispatchShaderBundleCS::ModifyCompilationEnvironment(const FGlobalShaderPe
 	OutEnvironment.SetDefine(TEXT("BUNDLE_MODE_VSPS"), int32(ERHIShaderBundleMode::VSPS));
 	FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 }
-
 
 IMPLEMENT_GLOBAL_SHADER(FDispatchShaderBundleWorkGraph, "/Engine/Private/ShaderBundleWorkGraphDispatch.usf", "WorkGraphMainCS", SF_WorkGraphComputeNode);
 

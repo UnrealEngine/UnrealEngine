@@ -388,6 +388,7 @@ static TAutoConsoleVariable<bool> CVarNaniteAllowStaticGeometryPath(
 );
 
 extern TAutoConsoleVariable<int32> CVarNaniteBundleEmulation;
+extern TAutoConsoleVariable<int32> CVarNaniteBundlePredication;
 
 extern bool CanUseShaderBundleWorkGraph(EShaderPlatform Platform);
 
@@ -404,6 +405,16 @@ static bool CanUseShaderBundleWorkGraphHW(EShaderPlatform Platform)
 static bool UseWorkGraphForRasterBundles(EShaderPlatform Platform)
 {
 	return CVarNaniteBundleRaster.GetValueOnRenderThread() != 0 && CVarNaniteBundleEmulation.GetValueOnRenderThread() == 0 && CanUseShaderBundleWorkGraph(Platform);
+}
+
+static bool UseRasterShaderBundleSW(EShaderPlatform Platform)
+{
+	return CVarNaniteBundleRaster.GetValueOnRenderThread() != 0 && CVarNaniteBundleRasterSW.GetValueOnAnyThread() != 0 && (GRHISupportsShaderBundleDispatch || CanUseShaderBundleWorkGraphSW(Platform));
+}
+
+static bool UseRasterShaderBundleHW(EShaderPlatform Platform)
+{
+	return CVarNaniteBundleRaster.GetValueOnRenderThread() != 0 && CVarNaniteBundleRasterHW.GetValueOnAnyThread() != 0 && (GRHISupportsShaderBundleDispatch || CanUseShaderBundleWorkGraphHW(Platform));
 }
 
 static DynamicRenderScaling::FHeuristicSettings GetDynamicNaniteScalingPrimarySettings()
@@ -3188,6 +3199,8 @@ private:
 		FShaderBundleRHIRef SWShaderBundle;
 		FShaderBundleRHIRef SWShaderBundleAsync;
 
+		ERHIShaderBundleMethod BundleMethod;
+
 		const FMaterialRenderProxy* FixedMaterialProxy = nullptr;
 		const FMaterialRenderProxy* HiddenMaterialProxy = nullptr;
 
@@ -3222,7 +3235,6 @@ private:
 			const bool bShowDrawEvents		= GShowMaterialDrawEvents != 0;
 			const bool bAllowPrecacheSkip	= GSkipDrawOnPSOPrecaching != 0;
 			const bool bTestPrecacheSkip	= CVarNaniteTestPrecacheDrawSkipping.GetValueOnRenderThread() != 0;
-			const bool bBundleEmulation		= CVarNaniteBundleEmulation.GetValueOnRenderThread() != 0;
 
 			if (DispatchList.Indirections.Num() > 0)
 			{
@@ -3266,7 +3278,7 @@ private:
 					auto RecordDispatches = [&](FRHICommandDispatchGraphicsShaderBundle& Command)
 					{
 						Command.ShaderBundle		= HWShaderBundle;
-						Command.bEmulated			= bBundleEmulation;
+						Command.Method				= BundleMethod;
 						Command.RecordArgBuffer		= Parameters.IndirectArgs->GetIndirectRHICallBuffer();
 
 						Command.BundleState.ViewRect		= ViewRect;
@@ -3463,7 +3475,6 @@ private:
 		) const
 		{
 			const bool bShowDrawEvents	= GShowMaterialDrawEvents != 0;
-			const bool bBundleEmulation	= CVarNaniteBundleEmulation.GetValueOnRenderThread() != 0;
 
 			FShaderBundleRHIRef ShaderBundleToUse = RHICmdList.IsAsyncCompute() ? SWShaderBundleAsync : SWShaderBundle;
 
@@ -3476,7 +3487,7 @@ private:
 					auto RecordDispatches = [&](FRHICommandDispatchComputeShaderBundle& Command)
 					{
 						Command.ShaderBundle	= ShaderBundleToUse;
-						Command.bEmulated		= bBundleEmulation;
+						Command.Method			= BundleMethod;
 						Command.RecordArgBuffer	= Parameters.IndirectArgs->GetIndirectRHICallBuffer();
 
 						Command.Dispatches.SetNum(ShaderBundleToUse->NumRecords);
@@ -4889,15 +4900,7 @@ FBinningData FRenderer::AddPass_Binning(
 	return BinningData;
 }
 
-static bool UseRasterShaderBundleSW(EShaderPlatform Platform)
-{
-	return CVarNaniteBundleRaster.GetValueOnRenderThread() != 0 && CVarNaniteBundleRasterSW.GetValueOnAnyThread() != 0 && (GRHISupportsShaderBundleDispatch || CanUseShaderBundleWorkGraphSW(Platform));
-}
 
-static bool UseRasterShaderBundleHW(EShaderPlatform Platform)
-{
-	return CVarNaniteBundleRaster.GetValueOnRenderThread() != 0 && CVarNaniteBundleRasterHW.GetValueOnAnyThread() != 0 && (GRHISupportsShaderBundleDispatch || CanUseShaderBundleWorkGraphHW(Platform));
-}
 
 void FRenderer::PrepareRasterizerPasses(
 	FRenderer::FDispatchContext& Context,
@@ -4909,8 +4912,11 @@ void FRenderer::PrepareRasterizerPasses(
 	bool bLumenCapture
 )
 {
-	const bool bHasVirtualShadowMap = IsUsingVirtualShadowMap();
-	const bool bIsMaterialCache     = IsMaterialCache();
+	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
+
+	const bool bHasVirtualShadowMap	= IsUsingVirtualShadowMap();
+	const bool bIsMaterialCache		= IsMaterialCache();
+	const bool bBundleEmulation		= CVarNaniteBundleEmulation.GetValueOnRenderThread() != 0;
 
 	Context.FixedMaterialProxy	= UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy();
 	Context.HiddenMaterialProxy	= GEngine->NaniteHiddenSectionMaterial->GetRenderProxy();
@@ -4921,11 +4927,23 @@ void FRenderer::PrepareRasterizerPasses(
 
 	Context.MetaBufferData.SetNumZeroed(RasterBinCount);
 
+	Context.BundleMethod = ERHIShaderBundleMethod::Emulation;
+	
+	if ((!!GRHISupportsShaderBundleDispatch || CanUseShaderBundleWorkGraph(ShaderPlatform)) && !bBundleEmulation)
+	{
+		if (!!GRHISupportsPredication && CVarNaniteBundlePredication.GetValueOnRenderThread() != 0)
+		{
+			Context.BundleMethod = ERHIShaderBundleMethod::Predication;
+		}
+		else
+		{
+			Context.BundleMethod = ERHIShaderBundleMethod::Platform;
+		}
+	}
+
 	Context.SWShaderBundle = nullptr;
 	Context.SWShaderBundleAsync = nullptr;
 	Context.HWShaderBundle = nullptr;
-
-	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(FeatureLevel);
 
 	// Create Shader Bundle
 	if (RasterBinCount > 0)

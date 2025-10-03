@@ -11,6 +11,10 @@ D3D12Commands.cpp: D3D RHI commands implementation.
 #include "D3D12TextureReference.h"
 #include "RHIUniformBufferUtilities.h"
 #include "RHICoreTransitions.h"
+#include "PipelineStateCache.h"
+#include "GlobalShader.h"
+#include "ShaderBundles.h"
+#include "ShaderParameterUtils.h"
 
 using namespace D3D12RHI;
 
@@ -1113,7 +1117,7 @@ void FD3D12CommandContext::RHIDispatchComputeShaderBundle(
 	FRHIBuffer* RecordArgBuffer,
 	TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
 	TConstArrayView<FRHIShaderBundleComputeDispatch> Dispatches,
-	bool bEmulated
+	ERHIShaderBundleMethod Method
 )
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(RHIDispatchShaderBundle);
@@ -1121,10 +1125,14 @@ void FD3D12CommandContext::RHIDispatchComputeShaderBundle(
 
 	check(ShaderBundle != nullptr && Dispatches.Num() > 0);
 
-	if (bEmulated)
+	if (Method == ERHIShaderBundleMethod::Emulation)
 	{
 		TRHICommandList_RecursiveHazardous<FD3D12CommandContext> RHICmdList(this);
 		UE::RHICore::DispatchShaderBundleEmulation(RHICmdList, ShaderBundle, RecordArgBuffer, SharedBindlessParameters, Dispatches);
+	}
+	else if (Method == ERHIShaderBundleMethod::Predication)
+	{
+		DispatchPredicatedShaderBundle(ShaderBundle, RecordArgBuffer, SharedBindlessParameters, Dispatches);
 	}
 	else
 	{
@@ -1138,7 +1146,7 @@ void FD3D12CommandContext::RHIDispatchGraphicsShaderBundle(
 	const FRHIShaderBundleGraphicsState& BundleState,
 	TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
 	TConstArrayView<FRHIShaderBundleGraphicsDispatch> Dispatches,
-	bool bEmulated
+	ERHIShaderBundleMethod Method
 )
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(RHIDispatchShaderBundle);
@@ -1146,15 +1154,51 @@ void FD3D12CommandContext::RHIDispatchGraphicsShaderBundle(
 
 	check(ShaderBundle != nullptr && Dispatches.Num() > 0);
 
-	if (bEmulated)
+	if (Method == ERHIShaderBundleMethod::Emulation)
 	{
 		TRHICommandList_RecursiveHazardous<FD3D12CommandContext> RHICmdList(this);
 		UE::RHICore::DispatchShaderBundleEmulation(RHICmdList, ShaderBundle, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches);
+	}
+	else if (Method == ERHIShaderBundleMethod::Predication)
+	{
+		DispatchPredicatedShaderBundle(ShaderBundle, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches);
 	}
 	else
 	{
 		DispatchWorkGraphShaderBundle(ShaderBundle, RecordArgBuffer, BundleState, SharedBindlessParameters, Dispatches);
 	}
+}
+
+void FD3D12CommandContext::RHISetPredication(FRHIBuffer* InPredicationBuffer, ERHIPredicationOp InPredicationOp, uint32 InOffset)
+{
+	FD3D12Buffer* PredicationBufferRHI = RetrieveObject<FD3D12Buffer>(InPredicationBuffer);
+
+	D3D12_PREDICATION_OP PredicationOp;
+	switch (InPredicationOp)
+	{
+		default:
+			checkNoEntry();
+		case ERHIPredicationOp::EqualZero:
+			PredicationOp = D3D12_PREDICATION_OP_EQUAL_ZERO;
+			break;
+		case ERHIPredicationOp::NotEqualZero:
+			PredicationOp = D3D12_PREDICATION_OP_NOT_EQUAL_ZERO;
+			break;
+	}
+
+	FD3D12ResourceLocation& PredicationBufferLocation = SetupIndirectArgument(PredicationBufferRHI);
+
+	GraphicsCommandList()->SetPredication(
+		PredicationBufferLocation.GetResource()->GetResource(),
+		PredicationBufferLocation.GetOffsetFromBaseOfResource() + InOffset,
+		PredicationOp
+	);
+}
+
+void FD3D12CommandContext::RHIUnsetPredication()
+{
+	// Specifying nullptr will disable predication as per the spec.
+	GraphicsCommandList()->SetPredication(nullptr, 0, D3D12_PREDICATION_OP_EQUAL_ZERO);
 }
 
 void FD3D12CommandContext::SetupDraw(FRHIBuffer* IndexBufferRHI, uint32 NumPrimitives /* = 0 */, uint32 NumVertices /* = 0 */)
@@ -1558,4 +1602,227 @@ void FD3D12CommandContext::SetShadingRate(EVRSShadingRate ShadingRate, FD3D12Res
 		}
 	}
 #endif
+}
+
+void FD3D12CommandContext::DispatchPredicatedShaderBundle(
+	FRHIShaderBundle* ShaderBundle,
+	FRHIBuffer* RecordArgBuffer,
+	TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
+	TConstArrayView<FRHIShaderBundleComputeDispatch> Dispatches)
+{
+	if (Dispatches.Num() == 0)
+	{
+		return;
+	}
+
+	FD3D12ShaderBundle* D3D12ShaderBundle = static_cast<FD3D12ShaderBundle*>(FD3D12DynamicRHI::ResourceCast(ShaderBundle));
+
+	TRHICommandList_RecursiveHazardous<FD3D12CommandContext> RHICmdList(this);
+
+	FPredicateShaderBundleCS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FPredicateShaderBundleCS::FBundleMode>(int32(ShaderBundle->Mode));
+	auto PredicationShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FPredicateShaderBundleCS>(PermutationVector);
+
+	// Build predication buffer from argument buffer values
+	{
+		FRHIComputeShader* PredicationShaderRHI = PredicationShader.GetComputeShader();
+		SetComputePipelineState(RHICmdList, PredicationShaderRHI);
+
+		FUintVector4 ConfigValues = FUintVector4(ShaderBundle->NumRecords, ShaderBundle->ArgOffset, ShaderBundle->ArgStride, 0);
+
+		FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
+		SetShaderValue(BatchedParameters, PredicationShader->ConfigValuesParam, ConfigValues);
+
+		FD3D12UnorderedAccessView* PredicationBufferUAV = D3D12ShaderBundle->PredicationBufferUAV.Get();
+		const uint32 UAVIndex = PredicationShader->RWPredicationBufferParam.GetBaseIndex();
+		SetUAVParameter(EShaderFrequency::SF_Compute, UAVIndex, PredicationBufferUAV);
+
+		FShaderResourceViewRHIRef RecordArgBufferSRVRef = RHICmdList.CreateShaderResourceView(RecordArgBuffer, FRHIViewDesc::CreateBufferSRV().SetType(FRHIViewDesc::EBufferType::Raw));
+		::SetSRVParameter(BatchedParameters, PredicationShader->RecordArgBufferParam, RecordArgBufferSRVRef);
+		RHICmdList.SetBatchedShaderParameters(PredicationShaderRHI, BatchedParameters);
+
+		RHICmdList.DispatchComputeShader(FMath::DivideAndRoundUp(ShaderBundle->NumRecords, FPredicateShaderBundleCS::ThreadGroupSizeX), 1, 1);
+	}
+
+	for (const FRHIShaderBundleComputeDispatch& Dispatch : Dispatches)
+	{
+		if (!Dispatch.IsValid() || Dispatch.Shader == nullptr)
+		{
+			continue;
+		}
+
+		checkf(Dispatch.Shader->HasShaderBundleUsage(), TEXT("All shaders in a bundle must specify CFLAG_ShaderBundle"));
+
+		SetComputePipelineState(RHICmdList, Dispatch.Shader);
+
+		if (SharedBindlessParameters.Num())
+		{
+			RHICmdList.SetShaderParameters(
+				Dispatch.Shader,
+				{},
+				{},
+				{},
+				SharedBindlessParameters
+			);
+		}
+
+		if (Dispatch.Parameters->HasParameters())
+		{
+			RHICmdList.SetShaderParameters(
+				Dispatch.Shader,
+				Dispatch.Parameters->ParametersData,
+				Dispatch.Parameters->Parameters,
+				Dispatch.Parameters->ResourceParameters,
+				Dispatch.Parameters->BindlessParameters
+			);
+		}
+
+		if (GRHISupportsShaderRootConstants)
+		{
+			RHICmdList.SetShaderRootConstants(Dispatch.Constants);
+		}
+
+		RHICmdList.SetPredication(D3D12ShaderBundle->PredicationBuffer, ERHIPredicationOp::EqualZero, Dispatch.RecordIndex * sizeof(uint64));
+
+		const uint32 IndirectOffset = (Dispatch.RecordIndex * ShaderBundle->ArgStride) + ShaderBundle->ArgOffset;
+		RHICmdList.DispatchIndirectComputeShader(RecordArgBuffer, IndirectOffset);
+	}
+
+	RHICmdList.UnsetPredication();
+}
+
+void FD3D12CommandContext::DispatchPredicatedShaderBundle(
+	FRHIShaderBundle* ShaderBundle,
+	FRHIBuffer* RecordArgBuffer,
+	const FRHIShaderBundleGraphicsState& BundleState,
+	TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
+	TConstArrayView<FRHIShaderBundleGraphicsDispatch> Dispatches)
+{
+	if (Dispatches.Num() == 0)
+	{
+		return;
+	}
+
+	FD3D12ShaderBundle* D3D12ShaderBundle = static_cast<FD3D12ShaderBundle*>(FD3D12DynamicRHI::ResourceCast(ShaderBundle));
+
+	TRHICommandList_RecursiveHazardous<FD3D12CommandContext> RHICmdList(this);
+
+	FPredicateShaderBundleCS::FPermutationDomain PermutationVector;
+	PermutationVector.Set<FPredicateShaderBundleCS::FBundleMode>(int32(ShaderBundle->Mode));
+	auto PredicationShader = GetGlobalShaderMap(GMaxRHIFeatureLevel)->GetShader<FPredicateShaderBundleCS>(PermutationVector);
+
+	// Build predication buffer from argument buffer values
+	{
+		FRHIComputeShader* PredicationShaderRHI = PredicationShader.GetComputeShader();
+		SetComputePipelineState(RHICmdList, PredicationShaderRHI);
+
+		FUintVector4 ConfigValues = FUintVector4(ShaderBundle->NumRecords, ShaderBundle->ArgOffset, ShaderBundle->ArgStride, 0);
+
+		FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();
+		SetShaderValue(BatchedParameters, PredicationShader->ConfigValuesParam, ConfigValues);
+
+		FD3D12UnorderedAccessView* PredicationBufferUAV = D3D12ShaderBundle->PredicationBufferUAV.Get();
+		const uint32 UAVIndex = PredicationShader->RWPredicationBufferParam.GetBaseIndex();
+		SetUAVParameter(EShaderFrequency::SF_Compute, UAVIndex, PredicationBufferUAV);
+
+		FShaderResourceViewRHIRef RecordArgBufferSRVRef = RHICmdList.CreateShaderResourceView(RecordArgBuffer, FRHIViewDesc::CreateBufferSRV().SetType(FRHIViewDesc::EBufferType::Raw));
+		::SetSRVParameter(BatchedParameters, PredicationShader->RecordArgBufferParam, RecordArgBufferSRVRef);
+		RHICmdList.SetBatchedShaderParameters(PredicationShaderRHI, BatchedParameters);
+
+		RHICmdList.DispatchComputeShader(FMath::DivideAndRoundUp(ShaderBundle->NumRecords, FPredicateShaderBundleCS::ThreadGroupSizeX), 1, 1);
+	}
+
+	RHICmdList.SetViewport(
+		BundleState.ViewRect.Min.X,
+		BundleState.ViewRect.Min.Y,
+		BundleState.DepthMin,
+		FMath::Min(BundleState.ViewRect.Max.X, 32767),
+		FMath::Min(BundleState.ViewRect.Max.Y, 32767),
+		BundleState.DepthMax
+	);
+
+	for (const FRHIShaderBundleGraphicsDispatch& Dispatch : Dispatches)
+	{
+		if (!Dispatch.IsValid())
+		{
+			continue;
+		}
+
+		const FBoundShaderStateInput& ShaderState = Dispatch.PipelineInitializer.BoundShaderState;
+		FRHIGraphicsShader* MSVSShader = ShaderBundle->Mode == ERHIShaderBundleMode::MSPS ? (FRHIGraphicsShader*)ShaderState.GetMeshShader() : (FRHIGraphicsShader*)ShaderState.GetVertexShader();
+
+		if (ShaderState.GetPixelShader() == nullptr || MSVSShader == nullptr)
+		{
+			continue;
+		}
+
+		checkf(ShaderState.GetPixelShader()->HasShaderBundleUsage(), TEXT("All shaders in a bundle must specify CFLAG_ShaderBundle"));
+		checkf(MSVSShader->HasShaderBundleUsage(), TEXT("All shaders in a bundle must specify CFLAG_ShaderBundle"));
+
+		SetGraphicsPipelineState(RHICmdList, Dispatch.PipelineInitializer, BundleState.StencilRef);
+
+		if (SharedBindlessParameters.Num())
+		{
+			RHICmdList.SetShaderParameters(
+				MSVSShader,
+				{},
+				{},
+				{},
+				SharedBindlessParameters
+			);
+		}
+
+		if (Dispatch.Parameters_MSVS->HasParameters())
+		{
+			RHICmdList.SetShaderParameters(
+				MSVSShader,
+				Dispatch.Parameters_MSVS->ParametersData,
+				Dispatch.Parameters_MSVS->Parameters,
+				Dispatch.Parameters_MSVS->ResourceParameters,
+				Dispatch.Parameters_MSVS->BindlessParameters
+			);
+		}
+
+		if (SharedBindlessParameters.Num())
+		{
+			RHICmdList.SetShaderParameters(
+				ShaderState.GetPixelShader(),
+				{},
+				{},
+				{},
+				SharedBindlessParameters
+			);
+		}
+
+		if (Dispatch.Parameters_PS->HasParameters())
+		{
+			RHICmdList.SetShaderParameters(
+				ShaderState.GetPixelShader(),
+				Dispatch.Parameters_PS->ParametersData,
+				Dispatch.Parameters_PS->Parameters,
+				Dispatch.Parameters_PS->ResourceParameters,
+				Dispatch.Parameters_PS->BindlessParameters
+			);
+		}
+
+		if (GRHISupportsShaderRootConstants)
+		{
+			RHICmdList.SetShaderRootConstants(Dispatch.Constants);
+		}
+
+		RHICmdList.SetPredication(D3D12ShaderBundle->PredicationBuffer, ERHIPredicationOp::EqualZero, Dispatch.RecordIndex * sizeof(uint64));
+
+		const uint32 IndirectOffset = (Dispatch.RecordIndex * ShaderBundle->ArgStride) + ShaderBundle->ArgOffset;
+
+		if (ShaderBundle->Mode == ERHIShaderBundleMode::MSPS)
+		{
+			RHICmdList.DispatchIndirectMeshShader(RecordArgBuffer, IndirectOffset);
+		}
+		else
+		{
+			RHICmdList.DrawPrimitiveIndirect(RecordArgBuffer, IndirectOffset);
+		}
+	}
+
+	RHICmdList.UnsetPredication();
 }

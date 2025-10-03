@@ -324,7 +324,7 @@ public:
 		FRHIBuffer* RecordArgBuffer,
 		TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
 		TConstArrayView<FRHIShaderBundleComputeDispatch> Dispatches,
-		bool bEmulated) {}
+		ERHIShaderBundleMethod Method) {}
 
 	virtual void RHIDispatchGraphicsShaderBundle(
 		FRHIShaderBundle* ShaderBundle,
@@ -332,7 +332,7 @@ public:
 		const FRHIShaderBundleGraphicsState& BundleState,
 		TConstArrayView<FRHIShaderParameterResource> SharedBindlessParameters,
 		TConstArrayView<FRHIShaderBundleGraphicsDispatch> Dispatches,
-		bool bEmulated) {}
+		ERHIShaderBundleMethod Method) {}
 
 	virtual void RHIBeginUAVOverlap() {}
 	virtual void RHIEndUAVOverlap() {}
@@ -782,6 +782,9 @@ public:
 	{
 		checkf(false, TEXT("RHISetShaderUnbinds called when the active RHI hasn't overridden it and GRHIGlobals.NeedsShaderUnbinds is set."));
 	}
+
+	virtual void RHISetPredication(FRHIBuffer* InPredicationBuffer, ERHIPredicationOp InPredicationOp, uint32 InOffset) {}
+	virtual void RHIUnsetPredication() {}
 
 	virtual void RHISetStencilRef(uint32 StencilRef) {}
 

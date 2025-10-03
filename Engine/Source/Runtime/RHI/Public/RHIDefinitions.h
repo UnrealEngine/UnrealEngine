@@ -1491,6 +1491,27 @@ enum class EColorSpaceAndEOTF
 	EDCIP3_Linear		= EColorSpace_DCIP3 | EEOTF_Linear,
 };
 
+enum class ERHIShaderBundleMethod
+{
+	// Dispatch shader bundles using the emulation path.
+	Emulation = 0,
+
+	// Dispatch shader bundles using predicated commands.
+	Predication = 1,
+
+	// Dispatch shader bundles using platform features.
+	Platform = 2,
+};
+
+enum class ERHIPredicationOp
+{
+	// Enables predication if all 64-bits are zero.
+	EqualZero = 0,
+
+	// Enables predication if at least one of the 64-bits are not zero.
+	NotEqualZero = 1,
+};
+
 enum class ERHITransitionCreateFlags
 {
 	None = 0,

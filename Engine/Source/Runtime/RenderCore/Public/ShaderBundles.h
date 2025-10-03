@@ -39,6 +39,35 @@ public:
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
 };
 
+/** Global shader to predicate a shader bundle. */
+class FPredicateShaderBundleCS : public FGlobalShader
+{
+	DECLARE_EXPORTED_GLOBAL_SHADER(FPredicateShaderBundleCS, RENDERCORE_API);
+
+	// TODO: Dependency issues
+	// class FBundleMode : SHADER_PERMUTATION_ENUM_CLASS("BUNDLE_MODE", ERHIShaderBundleMode);
+	class FBundleMode : SHADER_PERMUTATION_INT("BUNDLE_MODE", 3);
+	using FPermutationDomain = TShaderPermutationDomain<FBundleMode>;
+
+public:
+	FPredicateShaderBundleCS() = default;
+	FPredicateShaderBundleCS(const ShaderMetaType::CompiledShaderInitializerType& Initializer)
+		: FGlobalShader(Initializer)
+	{
+		ConfigValuesParam.Bind(Initializer.ParameterMap, TEXT("ConfigValues"), SPF_Mandatory);
+		RecordArgBufferParam.Bind(Initializer.ParameterMap, TEXT("RecordArgBuffer"), SPF_Mandatory);
+		RWPredicationBufferParam.Bind(Initializer.ParameterMap, TEXT("RWPredicationBuffer"), SPF_Mandatory);
+	}
+
+	static const uint32 ThreadGroupSizeX = 64;
+
+	LAYOUT_FIELD(FShaderParameter, ConfigValuesParam);
+	LAYOUT_FIELD(FShaderResourceParameter, RecordArgBufferParam);
+	LAYOUT_FIELD(FShaderResourceParameter, RWPredicationBufferParam);
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
+};
 
 /** Global work graph shader used to dispatch a shader bundle. */
 class FDispatchShaderBundleWorkGraph : public FGlobalShader
