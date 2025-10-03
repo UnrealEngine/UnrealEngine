@@ -537,7 +537,7 @@ namespace UE::MetaHuman::Build
 	static bool ShouldWriteInTargetFolders(const FString& InRootPath, const FString& InCommonAssetsPath)
 	{
 		FString PathToMHCommonSkeleton = TEXT("/Game/MetaHumans/Common/Female/Medium/NormalWeight/Body/metahuman_base_skel.metahuman_base_skel");
-		const UObject* CommonSkeletonAsset = LoadObject<UObject>(nullptr, *PathToMHCommonSkeleton);
+		const UObject* CommonSkeletonAsset = LoadObject<UObject>(nullptr, *PathToMHCommonSkeleton, nullptr, LOAD_NoWarn);
 		if (!CommonSkeletonAsset)
 		{
 			return true;
