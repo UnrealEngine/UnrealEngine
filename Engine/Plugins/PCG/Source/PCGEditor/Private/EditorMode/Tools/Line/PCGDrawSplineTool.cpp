@@ -421,6 +421,24 @@ FInputRayHit UPCGDrawSplineToolBase::IsHitByClick(const FInputDeviceRay& ClickPo
 	return {};
 }
 
+void UPCGDrawSplineToolBase::ClearSplineOnFirstInteraction(UPCGInteractiveToolSettings_SplineBase* ToolSettings)
+{
+	if(ToolSettings && ToolSettings->DrawMode != PreviousDrawMode)
+	{
+		if (USplineComponent* SplineComponent = ToolSettings->GetWorkingSplineComponent(ToolSettings->DataInstance))
+		{
+			SplineComponent->bSplineHasBeenEdited = true;
+			SplineComponent->ClearSplinePoints(true);
+		}
+
+		// For "continuous" draw modes like FreeDraw, we reset the spline data so so the user can re-drag as needed.
+		if (ToolSettings->DrawMode != EPCGDrawSplineDrawMode::FreeDraw)
+		{
+			PreviousDrawMode = ToolSettings->DrawMode;
+		}
+	}
+}
+
 void UPCGDrawSplineToolBase::OnClicked(const FInputDeviceRay& ClickPosition)
 {
 	using namespace PCGDrawSplineTool;
@@ -428,6 +446,7 @@ void UPCGDrawSplineToolBase::OnClicked(const FInputDeviceRay& ClickPosition)
 	if (TOptional<Scene::FViewHitResult> Result = Scene::ViewportRay(ClickPosition, CachedRayParams))
 	{
 		UPCGInteractiveToolSettings_SplineBase* ToolSettings = GetSplineSettings();
+		ClearSplineOnFirstInteraction(ToolSettings);
 		
 		USplineComponent* WorkingSpline = ToolSettings->GetWorkingSplineComponent(ToolSettings->DataInstance);
 		switch (ToolSettings->DrawMode)
@@ -485,17 +504,10 @@ void UPCGDrawSplineToolBase::OnClickPress(const FInputDeviceRay& ClickPosition)
 	using namespace UE::PCG::EditorMode::Scene;
 	if (TOptional<FViewHitResult> Result = ViewportRay(ClickPosition, CachedRayParams))
 	{
-		UPCGInteractiveToolSettings_SplineBase* ToolSettings = GetSplineSettings();
-
-		// For "continuous" draw modes like FreeDraw, we reset the spline data so so the user can re-drag until happy.
 		// @todo_pcg
 		// When the Spline Tool exposes more controls, such as selecting spline points to move them, resetting the spline etc., we will remove this.
-		if (ToolSettings->DrawMode == EPCGDrawSplineDrawMode::FreeDraw)
-		{
-			USplineComponent* SplineComponent = ToolSettings->GetWorkingSplineComponent(ToolSettings->DataInstance);
-			SplineComponent->bSplineHasBeenEdited = true;
-			SplineComponent->ClearSplinePoints(true);
-		}
+		UPCGInteractiveToolSettings_SplineBase* ToolSettings = GetSplineSettings();
+		ClearSplineOnFirstInteraction(ToolSettings);
 		
 		AddSplinePoint(Result->ImpactPosition, Result->ImpactNormal);
 		
