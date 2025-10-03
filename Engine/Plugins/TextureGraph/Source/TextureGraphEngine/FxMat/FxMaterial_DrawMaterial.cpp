@@ -26,7 +26,7 @@ static FAutoConsoleVariableRef CVarVirtualTextureFeedbackFactor(
 	TEXT("Texel size of tile used to generate one item of virtual texture feedback."),
 	ECVF_RenderThreadSafe);
 
-FSceneView* FxMaterial_DrawMaterialBase::CreateSceneView(FSceneViewFamilyContext& ViewFamily, UTextureRenderTarget2D* RenderTarget, const FIntPoint& TargetSizeXY)
+FSceneView* FxMaterial_DrawMaterialBase::CreateSceneView(FSceneViewFamilyContext& ViewFamily, UTextureRenderTarget2D* RenderTarget, const FIntPoint& TargetSizeXY, int32 RenderIndex)
 {
 	FIntRect ViewRect(FIntPoint(0, 0), TargetSizeXY);
 
@@ -75,10 +75,9 @@ FSceneView* FxMaterial_DrawMaterialBase::CreateSceneView(FSceneViewFamilyContext
 		ViewUniformShaderParameters.MobilePreviewMode = 0.0f;
 
 		// Setup virtual texture feedback.
-		// Use a local static frame counter to vary feedback location independent of global render frame count.
-		static uint32 FrameIndex = 0;
+		// Use RenderIndex as the frame counter to vary feedback location independent of global render frame count.
 		VirtualTexture::FFeedbackShaderParams VirtualTextureFeedbackShaderParams;
-		VirtualTexture::GetFeedbackShaderParams(FrameIndex++, GVirtualTextureFeedbackFactor, VirtualTextureFeedbackShaderParams);
+		VirtualTexture::GetFeedbackShaderParams(RenderIndex, GVirtualTextureFeedbackFactor, VirtualTextureFeedbackShaderParams);
 		VirtualTexture::UpdateViewUniformShaderParameters(VirtualTextureFeedbackShaderParams, ViewUniformShaderParameters);
 
 		{
