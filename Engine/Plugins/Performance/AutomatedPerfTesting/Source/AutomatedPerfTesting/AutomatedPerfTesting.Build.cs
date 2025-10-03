@@ -29,8 +29,17 @@ public class AutomatedPerfTesting : ModuleRules
 				// ... add other public dependencies that you statically link with here ...
 			}
 			);
-			
-		
+
+		if(Target.bCompileAgainstEditor)
+		{
+			PublicDependencyModuleNames.AddRange(
+			[
+				"ProjectLauncher", 			
+				"Projects",
+				"UnrealEd"
+			]);
+		}
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{

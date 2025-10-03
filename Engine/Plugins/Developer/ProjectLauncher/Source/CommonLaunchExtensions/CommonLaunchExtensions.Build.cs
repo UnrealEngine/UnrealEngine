@@ -24,7 +24,6 @@ public class CommonLaunchExtensions : ModuleRules
 		{
 			PrivateDependencyModuleNames.AddRange(
 			[
-				"AutomatedPerfTesting",
 				"UnrealEd",
 				"Engine"
 			]);

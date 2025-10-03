@@ -25,6 +25,10 @@
 		{
 			"Name": "Gauntlet",
 			"Enabled": true
+		},
+		{
+			"Name": "ProjectLauncher",
+			"Enabled":  true
 		}
 	]
 }

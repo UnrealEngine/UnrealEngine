@@ -2,17 +2,34 @@
 
 #include "AutomatedPerfTesting.h"
 
+#include "Modules/ModuleInterface.h"
+#include "Templates/SharedPointer.h"
+#include "LaunchExtension/AutomatedPerfTestLaunchExtension.h"
+
+#if WITH_EDITOR
+#include "ProjectLauncherModule.h"
+#endif
+
 #define LOCTEXT_NAMESPACE "FAutomatedPerfTestingModule"
 
 void FAutomatedPerfTestingModule::StartupModule()
 {
-	// This code will execute after your module is loaded into memory; the exact timing is specified in the .uplugin file per-module
+#if WITH_EDITOR
+	LaunchExtension = MakeShared<FAutomatedPerfTestLaunchExtension>();
+	IProjectLauncherModule::Get().RegisterExtension(LaunchExtension.ToSharedRef());
+#endif
 }
 
 void FAutomatedPerfTestingModule::ShutdownModule()
 {
-	// This function may be called during shutdown to clean up your module.  For modules that support dynamic reloading,
-	// we call this function before unloading the module.
+#if WITH_EDITOR
+	if (IProjectLauncherModule* ProjectLauncher = IProjectLauncherModule::TryGet())
+	{
+		ProjectLauncher->UnregisterExtension(LaunchExtension.ToSharedRef());
+	}
+
+	LaunchExtension.Reset();
+#endif
 }
 
 #undef LOCTEXT_NAMESPACE

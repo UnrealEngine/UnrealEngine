@@ -18,8 +18,6 @@
 #include "PropertyHandle.h"
 #include "Kismet/GameplayStatics.h"
 
-#endif // WITH_EDITOR
-
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "Templates/SharedPointer.h"
@@ -548,3 +546,6 @@ FText FAutomatedPerfTestLaunchExtension::GetDisplayName() const
 
 
 #undef LOCTEXT_NAMESPACE
+
+
+#endif // WITH_EDITOR
