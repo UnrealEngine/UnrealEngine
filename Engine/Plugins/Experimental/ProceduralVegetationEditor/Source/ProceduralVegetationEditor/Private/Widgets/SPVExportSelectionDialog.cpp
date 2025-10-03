@@ -7,6 +7,7 @@
 #include "SPVExportItem.h"
 #include "ProceduralVegetation.h"
 #include "PVEditorSettings.h"
+#include "Nodes/PCGEditorGraphNodeBase.h"
 #include "Nodes/PVOutputSettings.h"
 #include "Widgets/Input/STextComboBox.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -16,7 +17,7 @@
 void SPVExportSelectionDialog::Construct(const FArguments& InArgs)
 {
 	Graph = InArgs._Graph;
-	SelectedNode = InArgs._SelectedNode;
+	SelectedNodes = InArgs._SelectedNodes;
 
 	BuildExportTypeOptions();
 	
@@ -146,25 +147,49 @@ void SPVExportSelectionDialog::AddExportItems()
 	}
 	else
 	{
-		FString OutputName = "None";
-		
-		if (SelectedNode)
-		{
-			const UPVOutputSettings* OutputSettings = Cast<UPVOutputSettings>(SelectedNode->GetSettings());
+		FString OutputName;
 
-			if (OutputSettings)
+		if (SelectedNodes.IsEmpty())
+		{
+			OutputName = "None";
+		}
+
+		for (int i = 0; i < SelectedNodes.Num(); i++)
+		{
+			if (const UPCGNode* SelectedNode = SelectedNodes[i] ? SelectedNodes[i]->GetPCGNode() : nullptr)
 			{
-				OutputName = SelectedNode->GetNodeTitle(EPCGNodeTitleType::FullTitle).ToString();
-			}	
+				if (const UPVOutputSettings* OutputSettings = Cast<UPVOutputSettings>(SelectedNode->GetSettings()))
+				{
+					if (OutputName.IsEmpty())
+					{
+						OutputName = FString::Printf(TEXT("%s"), *SelectedNode->GetNodeTitle(EPCGNodeTitleType::FullTitle).ToString());
+					}
+					else
+					{
+						OutputName = FString::Printf(TEXT("%s\n%s"), *OutputName,*SelectedNode->GetNodeTitle(EPCGNodeTitleType::FullTitle).ToString());
+					}
+				}	
+			}
 		}
 		
-		FText Label = FText::FromString(FString::Printf(TEXT("Current output: %s"), *OutputName));
+		FText Outputs = FText::FromString(FString::Printf(TEXT("%s"), *OutputName));
 			
 		ScrollBox->AddSlot()
 		.Padding(5)
 		[
-			SNew(STextBlock)
-			.Text(Label)
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(FString::Printf(TEXT("Current outputs(s): "))))	
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(STextBlock)
+				.Text(Outputs)	
+			]
 		];
 	}
 
@@ -225,14 +250,17 @@ void SPVExportSelectionDialog::UpdateExportButtonState()
 	}
 	else
 	{
-		if (SelectedNode)
+		for (int i = 0; i < SelectedNodes.Num(); i++)
 		{
-			const UPVOutputSettings* OutputSettings = Cast<UPVOutputSettings>(SelectedNode->GetSettings());
-
-			if (OutputSettings)
+			if (const UPCGNode* SelectedNode = SelectedNodes[i] ? SelectedNodes[i]->GetPCGNode() : nullptr)
 			{
-				HasValidExport = true;
-			}	
+				const UPVOutputSettings* OutputSettings = Cast<UPVOutputSettings>(SelectedNode->GetSettings());
+
+				if (OutputSettings)
+				{
+					HasValidExport = true;
+				}
+			}
 		}
 	}
 

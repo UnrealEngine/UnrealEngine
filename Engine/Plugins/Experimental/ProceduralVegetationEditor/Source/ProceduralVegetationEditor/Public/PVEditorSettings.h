@@ -9,7 +9,7 @@
 UENUM()
 enum class EPVExportType
 {
-	Selection	UMETA(DisplayName = "Selected output node"),
+	Selection	UMETA(DisplayName = "Selected output(s) node"),
 	BatchExport UMETA(DisplayName = "Batch export")
 };
 
