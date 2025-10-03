@@ -23,8 +23,7 @@ static int PrintHelp(const tchar* message = nullptr)
 	s.Appendf(TC("  When started UbaVisualizer will keep trying to connect to provided host address or named memory buffer.\r\n"));
 	s.Appendf(TC("  Once connected it will start visualizing. Nothing else is needed :)\r\n"));
 	s.Appendf(TC("\r\n"));
-	s.Appendf(TC("  -host=<host>         The ip/name of the machine we want to connect to\r\n"));
-	s.Appendf(TC("  -port=<port>         The port to connect to. Defaults to \"%u\"\r\n"), DefaultPort);
+	s.Appendf(TC("  -host=<host>[:<port>] The ip/name and port (default: %u) of the machine we want to connect to\r\n"), DefaultPort);
 	s.Appendf(TC("  -named=<name>        Name of named memory to connect to\r\n"));
 	s.Appendf(TC("  -file=<name>         Name of file to parse\r\n"));
 	s.Appendf(TC("  -listen[=<channel>]  Listen for announcements of new sessions. Defaults to channel '%s'\r\n"), TC("Default"));
@@ -122,8 +121,15 @@ int WINAPI wWinMain(_In_ HINSTANCE hInstance, _In_opt_ HINSTANCE hPrevInstance, 
 		}
 		else if (name.Equals(TCV("-host")))
 		{
+			if (const tchar* portIndex = value.First(':'))
+			{
+				StringBuffer<> portStr(portIndex + 1);
+				if (!portStr.Parse(port))
+					return PrintHelp(TC("Invalid value for port in -host"));
+				value.Resize(portIndex - value.data);
+			}
 			if (value.IsEmpty())
-				return PrintHelp(TC("-host needs a value"));
+				return PrintHelp(TC("-host needs a name/ip"));
 			host.Append(value);
 		}
 		else if (name.Equals(TCV("-named")))
