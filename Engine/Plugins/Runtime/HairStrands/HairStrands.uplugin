@@ -23,7 +23,7 @@
 		{
 			"Name": "HairStrandsDeformer",
 			"Type": "Runtime",
-			"LoadingPhase": "Default",
+			"LoadingPhase": "PreDefault",
 			"PlatformDenyList": [
 				"Android",
 				"IOS"
@@ -52,7 +52,7 @@
 		{
 			"Name": "HairStrandsSolver",
 			"Type": "Runtime",
-			"LoadingPhase": "Default"
+			"LoadingPhase": "PreDefault"
 		}
 	],
 	"Plugins": [

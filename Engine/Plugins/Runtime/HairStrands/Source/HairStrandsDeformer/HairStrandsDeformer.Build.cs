@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.IO;
 namespace UnrealBuildTool.Rules
 {
 	public class HairStrandsDeformer : ModuleRules
@@ -29,6 +30,12 @@ namespace UnrealBuildTool.Rules
 				{
 					"Shaders",
 				});
+			
+			PrivateIncludePaths.AddRange(
+				new string[] {
+					Path.Combine(EngineDirectory,"Source/Runtime/Renderer/Private"),
+				}
+			);
 		}
 	}
 }
