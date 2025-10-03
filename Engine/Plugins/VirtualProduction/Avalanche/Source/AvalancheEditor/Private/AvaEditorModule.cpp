@@ -276,6 +276,12 @@ void FAvaEditorModule::RegisterPropertyEditorCategories()
 		Section->AddCategory("CameraOptions");
 		Section->AddCategory("CurrentCameraSettings");
 	}
+
+	// AvaTicker Sections
+	{
+		Section = PropertyModule.FindOrCreateSection("AvaTickerComponent", "Ticker", LOCTEXT("Ticker", "Ticker"));
+		Section->AddCategory("Ticker");
+	}
 }
 
 void FAvaEditorModule::RegisterCustomLayouts()
