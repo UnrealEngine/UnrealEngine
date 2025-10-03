@@ -376,6 +376,9 @@ void FCookWorkerClient::HandleGeneratorMessage(FGeneratorEventMessage&& Generato
 		{
 			switch (GeneratorMessage.Event)
 			{
+			case EGeneratorEvent::SkipSaveExistingGenerator:
+				GenerationHelper->OnSkipSaveExistingGenerator();
+				break;
 			case EGeneratorEvent::QueuedGeneratedPackagesFencePassed:
 				GenerationHelper->OnQueuedGeneratedPackagesFencePassed(COTFS);
 				break;
@@ -1009,6 +1012,16 @@ void FCookWorkerClient::AssignPackages(FAssignPackagesMessage& Message)
 				{
 					const ITargetPlatform* TargetPlatform = OrderedSessionPlatforms[PlatformPair.Key];
 					GenerationHelper->SetPreviousGeneratedPackages(TargetPlatform, MoveTemp(PlatformPair.Value));
+				}
+				if (AssignData.bSkipSaveExistingGenerator)
+				{
+					// Should be called before OnQueuedGeneratedPackagesFencePassed because Generators wait for
+					// OnQueuedGeneratedPackagesFencePassed and then execute code that uses this value if set.
+					GenerationHelper->OnSkipSaveExistingGenerator();
+				}
+				if (AssignData.bQueuedGeneratedPackagesFencePassed)
+				{
+					GenerationHelper->OnQueuedGeneratedPackagesFencePassed(COTFS);
 				}
 			}
 			if (!AssignData.PerPackageCollectorMessages.IsEmpty())

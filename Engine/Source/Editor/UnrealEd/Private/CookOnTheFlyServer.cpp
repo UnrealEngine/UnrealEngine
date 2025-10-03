@@ -3632,6 +3632,17 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::PrepareSaveGenerationPackage(UE::Cook
 	}
 	FCookGenerationInfo& Info(*InfoPtr);
 
+	if (PackageData.GetSaveSubState() <= ESaveSubState::CheckForIsGenerated)
+	{
+		// We cannot proceed with Populate,PreSave,Save,PostSave on the generator until after
+		// QueuedGeneratedPackagesFencePassed, because we might discover during processing of that fence that we are
+		// not allowed to save the generator package.
+		if (Info.IsGenerator() && !GenerationHelper.IsQueuedGeneratedPackagesFencePassed())
+		{
+			return EPollStatus::Incomplete;
+		}
+	}
+
 	if (PackageData.GetSaveSubState() <= ESaveSubState::Generation_PreMoveCookedPlatformData_WaitingForIsLoaded)
 	{
 		// Both Generator packages and Generated packages should wait for all IsCachedCookedPlatformData
