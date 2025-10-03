@@ -161,7 +161,7 @@ struct FPVMeshBuilderParams
 
 	UPROPERTY(EditAnywhere, Category = "Displacement Settings",
 		meta=(Tooltip=
-			"Texture used to drive mesh displacement.\n\nAssigns the texture map that controls displacement. Bright and dark areas in the texture push or pull the mesh surface to create additional geometric detail such as bark roughness, grooves, or ridges."
+			"Texture used to drive mesh displacement.\n\nAssigns the texture map that controls displacement. Bright and dark areas in the texture push or pull the mesh surface to create additional geometric detail such as bark roughness, grooves, or ridges.\n\nOnly power of 2 textures with source texture formats (TSF_RGBA32F, TSF_RGBA16F, TSF_BGRA8, TSF_R32F, TSF_R16F, TSF_G8) are supported.\n\nFor formats TSF_RGBA32F, TSF_RGBA16F and TSF_BGRA8 data from R channel is used."
 		))
 	TObjectPtr<UTexture2D> DisplacementTexture = nullptr;
 
@@ -184,7 +184,7 @@ struct FPVMeshBuilderParams
 		meta=(Tooltip=
 			"Controls tiling of displacement texture.\n\nAdjusts the repetition of the displacement texture across the mesh in U and V directions. Higher values increase tiling frequency (smaller details repeated more often), while lower values stretch the texture over a larger area."
 		))
-	FIntVector2 DisplacementUVScale = FIntVector2(1.0f, 1.0f);
+	FVector2f DisplacementUVScale = FVector2f(1.0f, 1.0f);
 
 	UPROPERTY(EditAnywhere, Category="Displacement Settings", DisplayName="Apply Displacement up to generation",
 		meta=(ClampMin=1, ClampMax=10, UIMin=1, UIMax=10, Tooltip=
@@ -303,7 +303,7 @@ struct FPVMeshBuilder
 	static void GenerateDynamicMesh(FManagedArrayCollection& Collection, const FPVMeshBuilderParams& MeshBuilderParams,
 	                                TObjectPtr<UDynamicMesh>& OutMesh);
 
-	static void ExtractDisplacementData(const TObjectPtr<UTexture2D>& Texture, TArray<float>& OutValues);
+	static bool ExtractDisplacementData(const TObjectPtr<UTexture2D>& Texture, TArray<float>& OutValues, FString& OutError);
 
 private:
 	static TSet<int32> CollectHardPoints(const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPointFacade& PointFacade,

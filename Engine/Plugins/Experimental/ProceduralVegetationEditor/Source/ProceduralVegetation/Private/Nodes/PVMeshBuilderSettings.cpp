@@ -40,9 +40,10 @@ void UPVMeshBuilderSettings::PostEditChangeProperty(FPropertyChangedEvent& Prope
 	if (PropertyChangedEvent.Property
 		&& PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FPVMeshBuilderParams, DisplacementTexture))
 	{
+		DisplacementWarnings.Empty();
 		if (MesherSettings.DisplacementTexture)
 		{
-			FPVMeshBuilder::ExtractDisplacementData(MesherSettings.DisplacementTexture, MesherSettings.DisplacementValues);
+			FPVMeshBuilder::ExtractDisplacementData(MesherSettings.DisplacementTexture, MesherSettings.DisplacementValues, DisplacementWarnings);
 		}
 		else
 		{
@@ -102,9 +103,10 @@ void UPVMeshBuilderSettings::PostLoad()
 {
 	Super::PostLoad();
 
+	DisplacementWarnings.Empty();
 	if (MesherSettings.DisplacementTexture)
 	{
-		FPVMeshBuilder::ExtractDisplacementData(MesherSettings.DisplacementTexture, MesherSettings.DisplacementValues);
+		FPVMeshBuilder::ExtractDisplacementData(MesherSettings.DisplacementTexture, MesherSettings.DisplacementValues, DisplacementWarnings);
 	}
 	else
 	{
@@ -190,6 +192,11 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 			else
 			{
 				MutableSettings->MesherSettings.bIsPlantProfileDropdownEnabled = false;
+			}
+
+			if (!Settings->DisplacementWarnings.IsEmpty())
+			{
+				PCGLog::LogWarningOnGraph(FText::FromString(FString::Format(TEXT("{0} "), {*Settings->DisplacementWarnings})), InContext);
 			}
 
 			UPVMeshData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVMeshData>(InContext);

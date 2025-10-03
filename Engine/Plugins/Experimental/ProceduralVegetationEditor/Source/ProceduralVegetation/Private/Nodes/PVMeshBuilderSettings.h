@@ -47,13 +47,15 @@ public:
 
 	UPROPERTY()
 	bool bCustomMaterialSet = false;
+
+	UPROPERTY()
+	FString DisplacementWarnings;
 	
 	UFUNCTION()
 	TArray<FString> GetPlantProfileOptions() const
 	{
 		return MesherSettings.PlantProfileOptions;
 	}
-	
 };
 
 class FPVMeshBuilderElement : public FPVBaseElement
