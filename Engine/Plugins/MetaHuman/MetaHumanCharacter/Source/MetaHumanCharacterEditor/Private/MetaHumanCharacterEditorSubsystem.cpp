@@ -78,6 +78,7 @@
 #include "DNAReaderAdapter.h"
 #include "ChaosOutfitAsset/OutfitAsset.h"
 #include "AnimationRuntime.h"
+#include "MetaHumanCoreTechMeshUtils.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
 extern UNREALED_API UEditorEngine* GEditor;
@@ -1011,24 +1012,17 @@ TSharedPtr<FMetaHumanCharacterEditorData> UMetaHumanCharacterEditorSubsystem::Cr
 			}
 			BodyVertices.Vertices[i] = bodyVertex;
 		}
-		FConformBodyParams parms;
-		parms.bGenerateDeformationSystem = false;
-		parms.bEstimateJointsFromMesh = false;
-		parms.bImportHelperJoints = false;
-		parms.bImportMesh = true;
-		parms.bSetToMetaHumanAPose = false;
-		parms.bEnforceAnatomicalPose = false;
-		parms.bImportMesh = true;
+		
 		TArray<FFloatTriplet> BodySkinning;
 		BodyState->GetCombinedModelVertexInfluenceWeightsLOD0(BodySkinning);
-		BodyState->FitToTarget(BodyVertices.Vertices, {}, parms);
+		BodyState->SetMesh(BodyVertices.Vertices, false);
 		BodyState->SetCombinedModelVertexInfluenceWeightsLOD0(BodySkinning);
 		MHCISettings.SetBodyDeltaInEvaluation(true);
 		FaceState->SetSettings(MHCISettings);
 		FaceState->SetBodyJointsAndBodyFaceVertices(BodyState->CopyBindPose(), BodyState->GetVerticesAndVertexNormals().Vertices);
 		
 		FFitToTargetOptions options;
-		options.AlignmentOptions= EAlignmentOptions::None;
+		options.AlignmentOptions = EAlignmentOptions::None;
 		FaceState->FitToTarget(FacePartsVertices, options);
 	}
 
@@ -4523,22 +4517,31 @@ bool UMetaHumanCharacterEditorSubsystem::ParametricFitToDnaBody(TNotNull<UMetaHu
 		TArray<uint8> DNABuffer = InMetaHumanCharacter->GetBodyDNABuffer();
 		TSharedPtr<IDNAReader> DnaReader = ReadDNAFromBuffer(&DNABuffer, EDNADataLayer::All);
 
-		FConformBodyParams ConformBodyParams;
 		TSharedPtr<IDNAReader> HeadDna(nullptr);	
 		if (InMetaHumanCharacter->HasFaceDNA())
 		{
 			TArray<uint8> DNAFaceBuffer = InMetaHumanCharacter->GetFaceDNABuffer();
 			HeadDna = ReadDNAFromBuffer(&DNAFaceBuffer, EDNADataLayer::All);
 		}
-		
-		if (ConformBodyFromDna(InMetaHumanCharacter, DnaReader.ToSharedRef(), HeadDna, ConformBodyParams))
+		TArray<FVector3f> Vertices;
+		if (GetMeshForBodyConforming(InMetaHumanCharacter, DnaReader.ToSharedRef(), HeadDna, Vertices) != EImportErrorCode::Success)
 		{
+			return false;
+		}
+		TArray<FVector3f> JointTranslations;
+		TArray<FVector3f> JointRotations;
+		if (GetJointsForBodyConforming(DnaReader.ToSharedRef(), JointTranslations, JointRotations) != EImportErrorCode::Success)
+		{
+			return false;
+		}
+		if (ConformBody(InMetaHumanCharacter, Vertices, JointRotations, true, false))
+		{
+			SetBodyJointTranslations(InMetaHumanCharacter, JointTranslations, true);
 			TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
 			CharacterData->BodyState->SetMetaHumanBodyType(EMetaHumanBodyType::BlendableBody);
 			InMetaHumanCharacter->SetBodyDNABuffer({});
 			constexpr bool bImportingFromDNA = false;
 			UpdateCharacterIsFixedBodyType(InMetaHumanCharacter, bImportingFromDNA);
-
 			return true;
 		}
 	}
@@ -4576,11 +4579,20 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyDna(TNotNull<
 	{
 		if (FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(UE::MetaHuman::GetDNAReader(CharacterData->BodyMesh).Get(), &InBodyDna.Get()))
 		{
-			FConformBodyParams ConformBodyParams; 
-			ConformBodyParams.bImportCoreSkeletonJoints = true;
-			ConformBodyParams.bImportHelperJoints = true;
-			if (ConformBodyFromDna(InMetaHumanCharacter, InBodyDna, InHeadDna, ConformBodyParams))
+			TArray<FVector3f> Vertices;
+			if (GetMeshForBodyConforming(InMetaHumanCharacter, InBodyDna, InHeadDna, Vertices) != EImportErrorCode::Success)
 			{
+				return EImportErrorCode::InvalidInputData;
+			}
+			TArray<FVector3f> JointTranslations;
+			TArray<FVector3f> JointRotations;
+			if (GetJointsForBodyConforming(InBodyDna, JointTranslations, JointRotations) != EImportErrorCode::Success)
+			{
+				return EImportErrorCode::InvalidInputData;
+			}
+			if (ConformBody(InMetaHumanCharacter, Vertices, JointRotations, true, false))
+			{
+				SetBodyJointTranslations(InMetaHumanCharacter, JointTranslations, true);
 				CommitBodyState(InMetaHumanCharacter, GetBodyState(InMetaHumanCharacter));
 				constexpr bool bImportingAsFixedBodyType = true;
 				CommitBodyDNA(InMetaHumanCharacter, InBodyDna, bImportingAsFixedBodyType);
@@ -4611,8 +4623,20 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyDna(TNotNull<
 		{
 				return EImportErrorCode::InvalidInputData;
 		}
-		if (ConformBodyFromDna(InMetaHumanCharacter, InBodyDna, InHeadDna, InImportOptions.ConformBodyParams))
+		TArray<FVector3f> Vertices;
+		if (GetMeshForBodyConforming(InMetaHumanCharacter, InBodyDna, InHeadDna, Vertices) != EImportErrorCode::Success)
 		{
+			return EImportErrorCode::InvalidInputData;
+		}
+		TArray<FVector3f> JointTranslations;
+		TArray<FVector3f> JointRotations;
+		if (GetJointsForBodyConforming(InBodyDna, JointTranslations, JointRotations) != EImportErrorCode::Success)
+		{
+			return EImportErrorCode::InvalidInputData;
+		}
+		if (ConformBody(InMetaHumanCharacter, Vertices, JointRotations, true, false))
+		{
+			SetBodyJointTranslations(InMetaHumanCharacter, JointTranslations, true);
 			TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = CopyBodyState(InMetaHumanCharacter);
 			CommitBodyState(InMetaHumanCharacter, GetBodyState(InMetaHumanCharacter));
 		}
@@ -4652,7 +4676,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyTemplate(UMet
 	}
 
 	TArray<FVector3f> ConformalVertices;
-	EImportErrorCode ErrorCode = GetDataForBodyConforming(InMetaHumanCharacter, InTemplateMesh, false, ConformalVertices);
+	EImportErrorCode ErrorCode = UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(InMetaHumanCharacter, InTemplateMesh, nullptr,  false, ConformalVertices);
 
 	if (ErrorCode != EImportErrorCode::Success)
 	{
@@ -4705,99 +4729,6 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyTemplate(UMet
 }
 #endif // WITH_EDITORONLY_DATA
 
-EImportErrorCode UMetaHumanCharacterEditorSubsystem::ConformBodyFromTemplate(UMetaHumanCharacter* InMetaHumanCharacter, UObject* InTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, const FConformBodyParams& InConformBodyParams)
-{
-	if (!IsValid(InMetaHumanCharacter))
-	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "ConformBodyFromTemplate called with invalid character");
-		return EImportErrorCode::InvalidInputData;
-	}
-
-	if (!IsObjectAddedForEditing(InMetaHumanCharacter))
-	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "ConformBodyFromTemplate called with {Character} that is not not added for editing", InMetaHumanCharacter->GetName());
-		return EImportErrorCode::InvalidInputData;
-	}
-
-	if (!IsValid(InTemplateMesh))
-	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "ConformBodyFromTemplate called with invalid template mesh");
-		return EImportErrorCode::InvalidHeadMesh;
-	}
-
-	TArray<FVector3f> BodyVertices;
-	TArray<FVector3f> HeadVertices;
-	EImportErrorCode ErrorCode = GetDataForBodyConforming(InMetaHumanCharacter, InTemplateMesh, bInMatchVerticesByUVs, BodyVertices);
-	if (ErrorCode != EImportErrorCode::Success )
-	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected body asset must be a SkelMesh or Static Mesh consistent with MetaHuman topology to be imported into MetaHumanCharacter asset"));
-		return ErrorCode;
-	}
-	if (InHeadTemplateMesh != nullptr)
-	{
-		FImportFromTemplateParams Params;
-		Params.bMatchVerticesByUVs = bInMatchVerticesByUVs;
-		Params.bUseEyeMeshes = false;
-		Params.bUseTeethMesh = false;
-		TMap<EHeadFitToTargetMeshes, TArray<FVector3f>> MeshesMap;
-		EImportErrorCode ErrorCodeHead = GetDataForConforming(InMetaHumanCharacter, InHeadTemplateMesh, nullptr, nullptr, nullptr, Params, MeshesMap);
-		if (ErrorCodeHead != EImportErrorCode::Success)
-		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected head asset must be a SkelMesh or Static Mesh consistent with MetaHuman topology to be imported into MetaHumanCharacter asset"));
-			return ErrorCodeHead;
-		}
-		HeadVertices = MeshesMap[EHeadFitToTargetMeshes::Head];
-	}
-	
-	
-	TArray<FVector3f> ComponentJointTranslations;
-	if (InConformBodyParams.bImportHelperJoints || InConformBodyParams.bImportCoreSkeletonJoints)
-	{
-		if (USkeletalMesh* SkelMesh = Cast<USkeletalMesh>(InTemplateMesh))
-		{
-			TArray<FVector3f> TemplateMeshComponentJointTranslations = FMetaHumanCharacterSkelMeshUtils::GetComponentSpaceJointTranslations(SkelMesh);
-	
-			if (UDNAAsset* ArchetypeDna = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, SkelMesh))
-			{
-				TArray<int32> RLJointToUEBoneIndices;
-				const dna::Reader* DNAReader = ArchetypeDna->GetBehaviorReader()->Unwrap();
-				UE::MetaHuman::MapJoints(SkelMesh, DNAReader, RLJointToUEBoneIndices);
-	
-				ComponentJointTranslations.AddUninitialized(DNAReader->getJointCount());
-				for (uint16_t JointIndex = 0; JointIndex < DNAReader->getJointCount(); JointIndex++)
-				{
-					int32 BoneIndex = RLJointToUEBoneIndices[JointIndex];
-					if (BoneIndex == INDEX_NONE)
-					{
-						FString BoneName = FString(ANSI_TO_TCHAR(DNAReader->getJointName(JointIndex).data()));
-						UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected skel mesh must be consistent with MetaHuman topology to be imported into MetaHumanCharacter asset. Bone: %s not found in template mesh."), *BoneName);
-						return EImportErrorCode::InvalidInputBones;
-					}
-					ComponentJointTranslations[JointIndex] = TemplateMeshComponentJointTranslations[BoneIndex];
-				}
-			}
-		}
-	}
-	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = CopyBodyState(InMetaHumanCharacter);
-	if (HeadVertices.Num() > 0)
-	{
-		if (BodyState->FitToTarget(BodyVertices, HeadVertices, ComponentJointTranslations, InConformBodyParams))
-		{
-			CommitBodyState(InMetaHumanCharacter, BodyState);
-			return EImportErrorCode::Success;
-		}
-	} else
-	{
-		if (BodyState->FitToTarget(BodyVertices, ComponentJointTranslations, InConformBodyParams))
-		{
-			CommitBodyState(InMetaHumanCharacter, BodyState);
-			return EImportErrorCode::Success;
-		}
-	}
-
-	return EImportErrorCode::FittingError;
-}
-
 #if WITH_EDITORONLY_DATA
 bool UMetaHumanCharacterEditorSubsystem::FitToBodyDna(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<IDNAReader> InBodyDna, EMetaHumanCharacterBodyFitOptions InBodyFitOptions)
 {
@@ -4817,30 +4748,6 @@ bool UMetaHumanCharacterEditorSubsystem::FitToBodyDna(TNotNull<UMetaHumanCharact
 	return false;
 }
 #endif // WITH_EDITORONLY_DATA
-
-bool UMetaHumanCharacterEditorSubsystem::ConformBodyFromDna(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<class IDNAReader> InBodyDna, TSharedPtr<IDNAReader> InHeadDna, const FConformBodyParams& InConformBodyParams)
-{
-	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
-
-	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = CopyBodyState(InCharacter);
-	if (InHeadDna.IsValid())
-	{
-		if (BodyState->FitToBodyDna(InBodyDna, InHeadDna.ToSharedRef(), InConformBodyParams))
-		{
-			ApplyBodyState(CharacterData, BodyState, EBodyMeshUpdateMode::Full);
-			return true;
-		}
-	}
-	else
-	{
-		if (BodyState->FitToBodyDna(InBodyDna, InConformBodyParams))
-		{
-			ApplyBodyState(CharacterData, BodyState, EBodyMeshUpdateMode::Full);
-			return true;
-		}
-	}
-	return false;
-}
 
 TArray<FMetaHumanCharacterBodyConstraint> UMetaHumanCharacterEditorSubsystem::GetBodyConstraints(const UMetaHumanCharacter* InCharacter, bool bScaleMeasurementRangesWithHeight) const
 {
@@ -6225,32 +6132,145 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForConforming(TNotNu
 	return EImportErrorCode::Success;
 }
 
-EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForBodyConforming(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector3f>& OutVertices)
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UMetaHumanCharacter* InMetaHumanCharacter, TSharedRef<IDNAReader> InBodyDna, TSharedPtr<IDNAReader> InHeadDna, TArray<FVector3f>& OutVertices)
+{
+	
+	TSharedPtr<FMetaHumanCharacterBodyIdentity> BodyIdentity = GetOrCreateCharacterIdentity(InMetaHumanCharacter->TemplateType).Body;
+	auto PackToVectorView = [](TArrayView<const float> xs,
+							   TArrayView<const float> ys,
+							   TArrayView<const float> zs)
+		{
+			check(xs.Num() == ys.Num() && ys.Num() == zs.Num());
+			TArray<FVector3f> out;
+			out.SetNumUninitialized(xs.Num());
+			for (int32 i = 0; i < out.Num(); ++i)
+			{
+				out[i] = FVector3f(xs[i], ys[i], zs[i]);
+			}
+			return out;
+		};
+	if (InBodyDna->GetVertexPositionCount(0) != BodyIdentity->GetNumLOD0MeshVertices(false))
+	{
+		return EImportErrorCode::InvalidInputData;
+	}
+	OutVertices = PackToVectorView(InBodyDna->GetVertexPositionXs(0),InBodyDna->GetVertexPositionYs(0),InBodyDna->GetVertexPositionZs(0));
+
+	if (InHeadDna.IsValid())
+	{
+		TSharedPtr<IDNAReader> HeadArchetypeReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Face, GetTransientPackage())->GetGeometryReader();
+		if (InHeadDna->GetVertexPositionCount(0) == HeadArchetypeReader->GetVertexPositionCount(0))
+		{
+			
+			TArray<FVector3f> CombinedVertices = PackToVectorView(InHeadDna->GetVertexPositionXs(0),InHeadDna->GetVertexPositionYs(0),InHeadDna->GetVertexPositionZs(0));
+			TArray<int32> Mapping = BodyIdentity->GetBodyToCombinedMapping();
+			CombinedVertices.SetNumUninitialized(BodyIdentity->GetNumLOD0MeshVertices(true));
+			for (int32 i = 0; i < Mapping.Num(); ++i)
+			{
+				CombinedVertices[Mapping[i]] = OutVertices[i];	
+			}
+			OutVertices = CombinedVertices;
+		}
+		else
+		{
+			return  EImportErrorCode::InvalidHeadMesh;
+		}
+	}
+	return EImportErrorCode::Success;	
+}
+
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetJointsForBodyConforming(TSharedRef<IDNAReader> InBodyDna, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations)
+{
+	OutJointRotations.Empty();
+	OutJointWorldTranslations.Empty();
+#if WITH_EDITOR
+	TSharedPtr<IDNAReader> ArchetypeDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage())->GetGeometryReader();
+	if (ArchetypeDnaReader->GetJointCount() != InBodyDna->GetJointCount())
+	{
+		return  EImportErrorCode::InvalidInputBones;
+	}
+	OutJointWorldTranslations.SetNumUninitialized( InBodyDna->GetJointCount());
+	TArray<FVector3f> JointRotations;   
+	JointRotations.SetNumUninitialized(InBodyDna->GetJointCount());
+	for (int i = 0; i < JointRotations.Num(); ++i)
+	{
+		FVector DnaRotation = InBodyDna->GetNeutralJointRotation(i);
+		// DNAWrapper is returning wrong values for UE Space so we have to do this
+		JointRotations[i] = FVector3f(FMath::DegreesToRadians(DnaRotation.Z), FMath::DegreesToRadians(DnaRotation.X), FMath::DegreesToRadians(DnaRotation.Y));	
+	}
+	OutJointWorldTranslations = UE::MetaHuman::GetJointWorldTranslations(InBodyDna);	
+#endif
+	return EImportErrorCode::Success;
+}
+
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetJointsForBodyConforming(USkeletalMesh* InSkelMesh, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations)
+{
+	OutJointRotations.Empty();
+	OutJointWorldTranslations.Empty();
+#if WITH_EDITOR
+	if (!IsValid(InSkelMesh))
+	{
+		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Input body skeletal mesh template not provided."));
+		return EImportErrorCode::GeneralError;
+	}
+	TArray<int32> RLJointToUEBoneIndices;
+	TSharedPtr<IDNAReader> ArchetypeDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage())->GetGeometryReader();
+	UE::MetaHuman::MapJoints(InSkelMesh, ArchetypeDnaReader->Unwrap(), RLJointToUEBoneIndices);
+	TArray<FVector3f> TemplateMeshComponentJointTranslations = FMetaHumanCharacterSkelMeshUtils::GetComponentSpaceJointTranslations(InSkelMesh);
+	const TArray<FTransform>& RawBonePose = InSkelMesh->GetRefSkeleton().GetRawRefBonePose();
+	OutJointRotations.SetNumUninitialized(RawBonePose.Num());
+
+	int32 JointNum = ArchetypeDnaReader->GetJointCount();
+	OutJointWorldTranslations.AddUninitialized(JointNum);
+	for (uint16_t JointIndex = 0; JointIndex < JointNum; JointIndex++)
+	{
+		int32 BoneIndex = RLJointToUEBoneIndices[JointIndex];
+		if (BoneIndex == INDEX_NONE)
+		{
+			FString BoneName = ArchetypeDnaReader->GetJointName(JointIndex);
+			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected skel mesh must be consistent with MetaHuman topology to be imported into MetaHumanCharacter asset. Bone: %s not found in template mesh."), *BoneName);
+			return EImportErrorCode::InvalidInputBones;
+		}
+		OutJointWorldTranslations[JointIndex] = TemplateMeshComponentJointTranslations[BoneIndex];
+		FVector Euler = FVector::DegreesToRadians(RawBonePose[BoneIndex].GetRotation().Rotator().Euler());
+		OutJointRotations[JointIndex].X = Euler.X;
+		OutJointRotations[JointIndex].Y = Euler.Y;
+		OutJointRotations[JointIndex].Z = Euler.Z;
+	}
+#endif
+	return EImportErrorCode::Success;
+}
+
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetMeshForBodyConforming(UMetaHumanCharacter* InMetaHumanCharacter, UObject* InBodyTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector3f>& OutVertices)
 {
 	OutVertices.Empty();
-
 #if WITH_EDITOR
-	const FMetaHumanCharacterIdentityModels& IdentityModels = GetOrCreateCharacterIdentity(InMetaHumanCharacter->TemplateType);
-
-	const int32 Template2MHLODIndex = 0;
-	const int32 DNAArchetypeMeshIndex = 0;
-	const int32 NumBodyMeshVertices = IdentityModels.Body->GetNumLOD0MeshVertices(/*bInCombined*/ false );
-	const int32 NumCombinedBodyMeshVertices = IdentityModels.Body->GetNumLOD0MeshVertices(/*bInCombined*/ true);
-
-	TSharedPtr<IDNAReader> ArchetypeDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage())->GetGeometryReader();
-	if (!ArchetypeDnaReader)
+	
+	if (!IsValid(InMetaHumanCharacter) || !IsValid(InBodyTemplateMesh))
+	{
+		
+		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Metahuman character or body template not provided."));
+		return EImportErrorCode::GeneralError;
+	}
+	TSharedPtr<IDNAReader> BodyDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage())->GetGeometryReader();
+	TSharedPtr<IDNAReader> CombinedDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Combined, GetTransientPackage())->GetGeometryReader();
+	TSharedPtr<IDNAReader> HeadDnaReader = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Face, GetTransientPackage())->GetGeometryReader();
+	if (!BodyDnaReader || !CombinedDnaReader)
 	{
 		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get archetype DNA reader"));
 		return EImportErrorCode::GeneralError;
 	}
+	const int32 Template2MHLODIndex = 0;
+	const int32 DNAArchetypeMeshIndex = 0;
+	const int32 NumBodyMeshVertices = BodyDnaReader->GetVertexPositionCount(0); 
+	const int32 NumCombinedBodyMeshVertices = CombinedDnaReader->GetVertexPositionCount(0);
 
-	if (USkeletalMesh* TemplateSkeletalMesh = Cast<USkeletalMesh>(InTemplateMesh))
+	if (USkeletalMesh* TemplateSkeletalMesh = Cast<USkeletalMesh>(InBodyTemplateMesh))
 	{
-		if (FDNAToSkelMeshMap* DNAToSkelMeshMap = USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(ArchetypeDnaReader.Get(), TemplateSkeletalMesh))
+		if (FDNAToSkelMeshMap* DNAToSkelMeshMap = USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(BodyDnaReader.Get(), TemplateSkeletalMesh))
 		{
 			if (bInMatchVerticesByUVs)
 			{
-				if (!FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingSkeletalMeshVertices(TemplateSkeletalMesh, Template2MHLODIndex, DNAToSkelMeshMap, ArchetypeDnaReader, DNAArchetypeMeshIndex, OutVertices))
+				if (!FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingSkeletalMeshVertices(TemplateSkeletalMesh, Template2MHLODIndex, DNAToSkelMeshMap, BodyDnaReader, DNAArchetypeMeshIndex, OutVertices))
 				{
 					return EImportErrorCode::InvalidInputData;
 				}
@@ -6269,12 +6289,12 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForBodyConforming(TN
 			return EImportErrorCode::GeneralError;
 		}
 	}
-	else if (UStaticMesh* TemplateStaticMesh = Cast<UStaticMesh>(InTemplateMesh))
+	else if (UStaticMesh* TemplateStaticMesh = Cast<UStaticMesh>(InBodyTemplateMesh))
 	{
 		TArray<FVector3f> CurVertices;
 		if (bInMatchVerticesByUVs)
 		{
-			if (FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingStaticMeshVertices(TemplateStaticMesh, Template2MHLODIndex, ArchetypeDnaReader, DNAArchetypeMeshIndex, CurVertices))
+			if (FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingStaticMeshVertices(TemplateStaticMesh, Template2MHLODIndex, BodyDnaReader, DNAArchetypeMeshIndex, CurVertices))
 			{
 				OutVertices = CurVertices;
 			}
@@ -6306,9 +6326,98 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::GetDataForBodyConforming(TN
 		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to get data for conforming as Template Mesh is invalid"));
 		return EImportErrorCode::InvalidInputData;
 	}
+
+	GetOrCreateCharacterIdentity(EMetaHumanCharacterTemplateType::MetaHuman);	
+	if (USkeletalMesh* TemplateSkeletalMesh = Cast<USkeletalMesh>(InHeadTemplateMesh))
+	{
+		if (FDNAToSkelMeshMap* DNAToSkelMeshMap = USkelMeshDNAUtils::CreateMapForUpdatingNeutralMesh(HeadDnaReader.Get(), TemplateSkeletalMesh))
+		{
+				TArray<FVector3f> CurVertices;
+				if (bInMatchVerticesByUVs)
+				{
+					if (!FMetaHumanCharacterSkelMeshUtils::GetUVCorrespondingSkeletalMeshVertices(TemplateSkeletalMesh, Template2MHLODIndex, DNAToSkelMeshMap, HeadDnaReader, 0, CurVertices))
+					{
+						return EImportErrorCode::InvalidInputData;
+					}
+				}
+				else
+				{
+					if (!FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshVertices(TemplateSkeletalMesh, Template2MHLODIndex, DNAToSkelMeshMap, 0, CurVertices))
+					{
+						return EImportErrorCode::InvalidInputData;
+					}
+				}
+				
+			//We want to combine head and mesh into one mesh, OutVertices already contains body
+			TArray<int32> Mapping = GetOrCreateCharacterIdentity(InMetaHumanCharacter->TemplateType).Body->GetBodyToCombinedMapping();
+			CurVertices.SetNumUninitialized(CombinedDnaReader->GetVertexPositionCount(0));
+			for (int32 i = 0; i < Mapping.Num(); ++i)
+			{
+				CurVertices[Mapping[i]] = OutVertices[i];	
+			}
+			OutVertices = CurVertices;
+		}
+		else
+		{
+			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to create DNA to skel mesh map"));
+			return EImportErrorCode::GeneralError;
+		}
+	}
+
 #endif
 
 	return EImportErrorCode::Success;
+}
+
+/* Conforms the body mesh to target parameters */
+bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "ConformBody called with invalid character");
+		return false;
+	}
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = CopyBodyState(InMetaHumanCharacter);
+	if (BodyState->Conform(InVertices, InJointRotations, bRepose, bEstimateJointsFromMesh))
+	{
+		CommitBodyState(InMetaHumanCharacter, BodyState);
+		return true;
+	}
+	return false;
+}
+	
+/* Set custom body joint positions */
+bool UMetaHumanCharacterEditorSubsystem::SetBodyJointTranslations(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InComponentJointTranslations, bool bImportHelperJoints)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "SetBodyJointTranslations called with invalid character");
+		return false;
+	}
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = CopyBodyState(InMetaHumanCharacter);
+	if (BodyState->SetJointTranslations(InComponentJointTranslations, bImportHelperJoints))
+	{
+		CommitBodyState(InMetaHumanCharacter, BodyState);
+		return true;
+	}
+	return false;
+}
+
+/* Set custom body neutral mesh */ 
+bool UMetaHumanCharacterEditorSubsystem::SetBodyMesh(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, bool bRepositionHelperJoints)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "SetBodyMesh called with invalid character");
+		return false;
+	}
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = CopyBodyState(InMetaHumanCharacter);
+	if (BodyState->SetMesh(InVertices, bRepositionHelperJoints))
+	{
+		CommitBodyState(InMetaHumanCharacter, BodyState);
+		return true;
+	}
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE

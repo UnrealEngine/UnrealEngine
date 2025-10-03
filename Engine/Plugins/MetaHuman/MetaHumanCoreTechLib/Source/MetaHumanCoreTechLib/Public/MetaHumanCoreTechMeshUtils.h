@@ -22,6 +22,8 @@ namespace MetaHuman
 
 	UE_API TMap<int32, TArray<int32>> GetNeighbouringVertices(const TSharedPtr<IDNAReader>& InDNAReader, int32 InDNAMeshIndex, const TArray<int32>& InVertexIds);
 
+	UE_API TArray<FVector3f> GetJointWorldTranslations(const TSharedPtr<IDNAReader>& InDNAReader);
+
 }
 }
 

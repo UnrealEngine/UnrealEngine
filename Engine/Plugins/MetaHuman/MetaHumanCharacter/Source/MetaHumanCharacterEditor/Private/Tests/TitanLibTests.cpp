@@ -918,53 +918,6 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 						UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Number of measurements does not match expected number"));
 						bResult = false;
 					}
-
-					// smoke test FitToBodyDNA
-					FConformBodyParams ConformBodyParams;
-					if (bool bFitted = State->FitToBodyDna(BodyDNAReader, ConformBodyParams); !bFitted)
-					{
-						UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to fit to body DNA fitting mesh and skeleton"));
-						bResult = false;
-					}
-
-					// smoke test converting state to DNA: only StateToDna from the DNA asset is used so only testing that
-					UDNAAsset* BodyDNAAsset2 = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAseet(EMetaHumanImportDNAType::Body, GetTransientPackage());
-					check(BodyDNAAsset2);
-					TSharedRef<IDNAReader> BodyDNAReader2 = State->StateToDna(BodyDNAAsset2);
-
-					// exercise the other FitToBodyDna options just to check that they run
-					FConformBodyParams ConformBodyParams_NoGDS;
-					ConformBodyParams_NoGDS.bGenerateDeformationSystem = false;
-					if (bool bFitted = State->FitToBodyDna(BodyDNAReader, ConformBodyParams_NoGDS); !bFitted)
-					{
-						UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to fit to body DNA without generating deformation system"));
-						bResult = false;
-					}
-
-					FConformBodyParams ConformBodyParams_NoFitFromSource;
-					ConformBodyParams_NoFitFromSource.bImportMesh = false;
-					if (bool bFitted = State->FitToBodyDna(BodyDNAReader, ConformBodyParams_NoFitFromSource); !bFitted)
-					{
-						UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to perform fit to body DNA without fit from source"));
-						bResult = false;
-					}
-
-					FConformBodyParams ConformBodyParams_NoImportCoreSkelJoints;
-					ConformBodyParams_NoImportCoreSkelJoints.bImportCoreSkeletonJoints = false;
-					if (bool bFitted = State->FitToBodyDna(BodyDNAReader, ConformBodyParams_NoImportCoreSkelJoints); !bFitted)
-					{
-						UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to perform fit to body DNA without importing core skeleton joints"));
-						bResult = false;
-					}
-
-					FConformBodyParams ConformBodyParams_NoImportHelperJoints;
-					ConformBodyParams_NoImportHelperJoints.bImportHelperJoints = false;
-					if (bool bFitted = State->FitToBodyDna(BodyDNAReader, ConformBodyParams_NoImportHelperJoints); !bFitted)
-					{
-						UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Failed to perform fit to body DNA without importing helper joitns"));
-						bResult = false;
-					}
-
 					// NB we are not doing any numerical comparisons here, just exercising the functions
 				}
 

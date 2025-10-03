@@ -624,7 +624,7 @@ bool MetaHumanCreatorBodyAPI::SetVertexDeltaScale(State& state, float VertexDelt
     }
 }
 
-bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions& options, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices) const
+bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions& options, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, av::ConstArrayView<float> jointRotations) const
 {
     try
     {
@@ -633,7 +633,7 @@ bool MetaHumanCreatorBodyAPI::FitToTarget(State& state, const FitToTargetOptions
         BodyShapeEditor::FitToTargetOptions bseOptions;
         bseOptions.enforceAnatomicalPose = options.enforceAnatomicalPose;
         bseOptions.iterations = options.iterations;
-        m->ptr.SolveForTemplateMesh(*newState, InVertices, bseOptions);
+        m->ptr.SolveForTemplateMesh(*newState, InVertices, bseOptions, jointRotations);
 
         for (int constraintIndex = 0; constraintIndex < newState->GetConstraintNum(); constraintIndex++)
         {

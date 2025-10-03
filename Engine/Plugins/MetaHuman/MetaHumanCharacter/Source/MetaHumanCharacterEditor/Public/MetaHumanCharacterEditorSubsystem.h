@@ -381,7 +381,7 @@ struct FImportBodyFromDNAParams
 	GENERATED_BODY()
 
 	// When enabled, imports mesh, joints, RBF, and skin weights from the DNA file, resulting in a fixed, non-editable body type. Must be body only, using MetaHuman topology. Disabling this option allows for generating a parametric body type using mesh and, optionally, skeleton from DNA.
-	UPROPERTY(EditAnywhere, Category = "Import DNA Options")
+	UPROPERTY(EditAnywhere, Category = "File")
 	bool bImportWholeRig = false;
 
 	// Set the conform options to use when conforming a MetaHuman DNA body asset
@@ -1492,22 +1492,33 @@ public:
 #endif // WITH_EDITORONLY_DATA
 
 	/**
-	 * @brief Conforms the Character body state using the mesh of the input asset, which must be a SkelMesh or Static Mesh with the correct number of vertices.
-	 * 	 
-	 * @param InMetaHumanCharacter The character to import the body template mesh to
-	 * @param InTemplateMesh The mesh (either StaticMesh or SkelMesh) which must match the topology of a MetaHuman body or combined head and body mesh
-	 * @param InHeadTemplateMesh Optional head mesh which must match the topology of MetaHuman head, this head will be merged with body mesh without any adjustments
-	 * @param bInMatchVerticesByUVs Get corresponding vertices from template mesh by matching the template mesh's UVs to MH standard
-	 * @param InConformBodyParams Options used during the conform process
-	 * @return code indicating success or failure
+	 * Get the mesh for performing import from body template 
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Conforming")
-	EImportErrorCode ConformBodyFromTemplate(UMetaHumanCharacter* InMetaHumanCharacter, UObject* InTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, const FConformBodyParams& InConformBodyParams);
+	EImportErrorCode GetMeshForBodyConforming(UMetaHumanCharacter* InMetaHumanCharacter, UObject* InBodyTemplateMesh, UObject* InHeadTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector3f>& OutVertices);
+	
+	/**
+	 * Get the mesh for performing import from body template
+	 */
+	EImportErrorCode GetMeshForBodyConforming(UMetaHumanCharacter* InMetaHumanCharacter, TSharedRef<IDNAReader> BodyDNA, TSharedPtr<IDNAReader> HeadDNA, TArray<FVector3f>& OutVertices);
 
 	/**
-	 * Get the data for performing import from body template mesh
+	 * Get the joints for performing import from body template
 	 */
-	EImportErrorCode GetDataForBodyConforming(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TNotNull<UObject*> InTemplateMesh, bool bInMatchVerticesByUVs, TArray<FVector3f>& OutVertices);
+	EImportErrorCode GetJointsForBodyConforming(USkeletalMesh* InTemplateMesh, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations);
+
+	/**
+	 * Get the joints for performing import from body template
+	 */
+	EImportErrorCode GetJointsForBodyConforming(TSharedRef<IDNAReader> BodyDNA, TArray<FVector3f>& OutJointWorldTranslations, TArray<FVector3f>& OutJointRotations);
+	
+	/* Conforms the body mesh to target parameters */
+	bool ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh);
+	
+	/* Set custom body joint positions */
+	bool SetBodyJointTranslations(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InComponentJointTranslations, bool bImportHelperJoints);
+
+	/* Set custom body neutral mesh */ 
+	bool SetBodyMesh(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, bool bRepositionHelperJoints);
 
 #if WITH_EDITORONLY_DATA
 	/**
@@ -1516,11 +1527,6 @@ public:
 	UE_DEPRECATED(5.7, "FitToBodyDna option has been deprecatd. Please use ConformBodyFromDna with FConformBodyParams instead.")
 	bool FitToBodyDna(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<class IDNAReader> InBodyDna, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);
 #endif // WITH_EDITORONLY_DATA
-
-	/**
-	 *  Conforms the Character body state using the supplied body DNA. Returns true if successful, false otherwise
-	 */
-	bool ConformBodyFromDna(TNotNull<UMetaHumanCharacter*> InCharacter, TSharedRef<class IDNAReader> InBodyDna, TSharedPtr<IDNAReader> InHeadDna, const FConformBodyParams& InConformBodyParams);
 
 	/**
 	 * @brief Gets the list of body constrains from the underlying parametric body model

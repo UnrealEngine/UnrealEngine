@@ -99,7 +99,7 @@ public:
     };
     // void (Eigen::Matrix<float,3,-1>& vertices, int iteration, float cost, std::vector<Eigen::Transform<float, 3, Eigen::Affine>> worldMatrices) 
     using IterationFunc = std::function<void(const Eigen::Matrix<float, 3, -1>&, int, float, std::vector<Eigen::Transform<float, 3, Eigen::Affine>>)>;
-    Vector<float> SolveForTemplateMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, const FitToTargetOptions& fitToTargetOptions, Eigen::VectorXf vertexWeightsOverride = {}, 
+    Vector<float> SolveForTemplateMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, const FitToTargetOptions& fitToTargetOptions, av::ConstArrayView<float> inJointRotations = {}, Eigen::VectorXf vertexWeightsOverride = {}, 
     IterationFunc func = [](const Eigen::Matrix<float, 3, -1>&,
                         int,
                         float,

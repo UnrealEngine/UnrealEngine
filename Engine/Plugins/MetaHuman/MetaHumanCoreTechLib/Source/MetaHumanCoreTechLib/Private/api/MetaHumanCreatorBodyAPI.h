@@ -145,14 +145,13 @@ public:
 
     struct FitToTargetOptions
     {
-        bool solvePose {true};
         bool enforceAnatomicalPose {false};
         int iterations = 20;
     };
 
     TITAN_API bool FitToTarget(State& state,
         const FitToTargetOptions& options,
-        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices) const;
+        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, av::ConstArrayView<float> jointRotations = {}) const;
 
     TITAN_API bool FitToTarget(State& state,
         const FitToTargetOptions& options,
