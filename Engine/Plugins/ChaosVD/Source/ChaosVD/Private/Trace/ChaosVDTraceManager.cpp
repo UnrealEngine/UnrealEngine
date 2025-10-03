@@ -357,26 +357,36 @@ FString FChaosVDTraceManager::GetTraceFileNameFromStoreForSession(FStringView In
 		return FString();
 	}
 
-	const FStoreClient::FTraceInfo* TraceInfo = StoreClient->GetTraceInfoById(SessionID);
-	if (!TraceInfo)
+	// Note: The following calls to the store client are scoped because FStoreClient::FTraceInfo and FStoreClient::FStatus share the same buffer
+	// under the hood, therefor although the ptr will still be valid, the data will not after we obtain one after the other
+	FString FileName;
 	{
-		return FString();
+		const FStoreClient::FTraceInfo* TraceInfo = StoreClient->GetTraceInfoById(SessionID);
+		if (!TraceInfo)
+		{
+			return FString();
+		}
+
+		const FUtf8StringView Utf8NameView = TraceInfo->GetName();
+		FileName = FString(Utf8NameView);
+		if (!FileName.EndsWith(TEXT(".utrace")))
+		{
+			FileName += TEXT(".utrace");
+		}
 	}
 
-	const FStoreClient::FStatus* StoreStatus = StoreClient->GetStatus();
-	if (!StoreStatus)
+	FString TraceStorePath;
 	{
-		return FString();
-	}
+		const FStoreClient::FStatus* StoreStatus = StoreClient->GetStatus();
+		if (!StoreStatus)
+		{
+			return FString();
+		}
 
-	const FUtf8StringView Utf8NameView = TraceInfo->GetName();
-	FString FileName(Utf8NameView);
-	if (!FileName.EndsWith(TEXT(".utrace")))
-	{
-		FileName += TEXT(".utrace");
+		TraceStorePath = FString(StoreStatus->GetStoreDir());
 	}
 	
-	FString FullFileName = FPaths::Combine(FString(StoreStatus->GetStoreDir()), FileName);
+	FString FullFileName = FPaths::Combine(TraceStorePath, FileName);
 	FPaths::NormalizeFilename(FullFileName);
 
 	return FullFileName;
