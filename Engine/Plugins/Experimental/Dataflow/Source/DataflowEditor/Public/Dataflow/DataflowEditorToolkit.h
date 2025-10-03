@@ -217,6 +217,7 @@ private:
 
 	// FAssetEditorToolkit interface
 	UE_API virtual bool OnRequestClose(EAssetEditorCloseReason InCloseReason) override;
+	UE_API virtual void OnClose() override;
 	UE_API virtual void PostInitAssetEditor() override;
 	UE_API virtual void GetSaveableObjects(TArray<UObject*>& OutObjects) const override;
 	UE_API virtual void OnAssetsSavedAs(const TArray<UObject*>& SavedObjects) override;
