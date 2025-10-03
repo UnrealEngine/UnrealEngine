@@ -41,10 +41,15 @@ public class AudioInsights : ModuleRules
 
 		if (Target.Type == TargetType.Editor)
 		{
+			PublicDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"Engine",
+				});
+			
 			PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"Engine",
 				"UnrealEd",
 			});
 		}
