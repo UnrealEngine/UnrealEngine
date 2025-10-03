@@ -793,7 +793,7 @@ void UKismetProceduralMeshLibrary::SliceProceduralMesh(UProceduralMeshComponent*
 		// Transform plane from world to local space
 		FTransform ProcCompToWorld = InProcMesh->GetComponentToWorld();
 		FVector LocalPlanePos = ProcCompToWorld.InverseTransformPosition(PlanePosition);
-		FVector LocalPlaneNormal = ProcCompToWorld.InverseTransformVectorNoScale(PlaneNormal);
+		FVector LocalPlaneNormal = ProcCompToWorld.GetScale3D() * ProcCompToWorld.InverseTransformVectorNoScale(PlaneNormal);
 		LocalPlaneNormal = LocalPlaneNormal.GetSafeNormal(); // Ensure normalized
 
 		FPlane SlicePlane(LocalPlanePos, LocalPlaneNormal);
