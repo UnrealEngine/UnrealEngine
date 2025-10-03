@@ -14,7 +14,7 @@
 
 bool FPCGInteractiveToolWorkingData::IsInitialized() const
 {
-	return bInitialized && WorkingDataIdentifier.IsValid() && !WorkingDataIdentifier.IsNone();
+	return WorkingDataIdentifier.IsValid() && !WorkingDataIdentifier.IsNone();
 }
 
 bool FPCGInteractiveToolWorkingData::IsValid() const
@@ -34,8 +34,6 @@ void FPCGInteractiveToolWorkingData::Initialize(const FPCGInteractiveToolWorking
 	WorkingDataIdentifier = Context.WorkingDataIdentifier;
 	
 	InitializeInternal(Context);
-
-	bInitialized = true;
 }
 
 void FPCGInteractiveToolWorkingData::InitializeInternal(const FPCGInteractiveToolWorkingDataContext& Context)

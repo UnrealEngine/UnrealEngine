@@ -111,8 +111,4 @@ protected:
 	UPROPERTY(Transient)
 	FPCGInteractiveToolWorkingDataGeneratedResources GeneratedResources;
 #endif
-
-private:
-	UPROPERTY()
-	bool bInitialized = false;
 };
