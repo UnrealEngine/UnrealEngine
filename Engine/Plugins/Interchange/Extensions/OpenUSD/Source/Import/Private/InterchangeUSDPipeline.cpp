@@ -1511,6 +1511,21 @@ void UInterchangeUsdPipeline::ExecutePostFactoryPipeline(
 #endif	  // USE_USD_SDK && WITH_EDITORONLY_DATA
 }
 
+void UInterchangeUsdPipeline::AdjustSettingsForContext(const FInterchangePipelineContextParams& ContextParams)
+{
+	Super::AdjustSettingsForContext(ContextParams);
+
+	static IConsoleVariable* MaxSubdivCvar = IConsoleManager::Get().FindConsoleVariable(TEXT("USD.Subdiv.MaxSubdivLevel"));
+	const int32 MaxSubdivLevel = FMath::Max(MaxSubdivCvar ? MaxSubdivCvar->GetInt() : 6, 1);
+	const FString MaxSubdivLevelString = LexToString(MaxSubdivLevel);
+
+	if (FProperty* Property = StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UInterchangeUsdPipeline, SubdivisionLevel)))
+	{
+		Property->SetMetaData(TEXT("UIMax"), *MaxSubdivLevelString);
+		Property->SetMetaData(TEXT("ClampMax"), *MaxSubdivLevelString);
+	}
+}
+
 void UInterchangeUsdPipeline::ExecutePipeline(
 	UInterchangeBaseNodeContainer* NodeContainer,
 	const TArray<UInterchangeSourceData*>& InSourceDatas,
