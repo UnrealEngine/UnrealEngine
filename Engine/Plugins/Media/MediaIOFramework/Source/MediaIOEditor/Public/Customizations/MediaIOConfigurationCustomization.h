@@ -16,6 +16,10 @@ class FMediaIOConfigurationCustomization : public FMediaIOCustomizationBase
 public:
 	static UE_API TSharedRef<IPropertyTypeCustomization> MakeInstance();
 
+protected:
+	//~ FMediaIOCustomizationBase interface
+	virtual void OnCustomizeObjects(const TArray<UObject*>& InCustomizedObjects) override;
+
 private:
 	UE_API virtual TAttribute<FText> GetContentText() override;
 	UE_API virtual TSharedRef<SWidget> HandleSourceComboButtonMenuContent() override;
@@ -32,6 +36,8 @@ private:
 	TWeakPtr<SWidget> PermutationSelector;
 	FMediaIOConfiguration SelectedConfiguration;
 	bool bAutoDetectFormat = false;
+	/** List of customized objects. */
+	TArray<TWeakObjectPtr<UObject>> Objects;
 };
 
 #undef UE_API

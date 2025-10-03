@@ -44,11 +44,14 @@ void FMediaIOCustomizationBase::CustomizeHeader(TSharedRef<IPropertyHandle> InPr
 			//DeviceProviderName = *MediaProperty->GetPropertyClass()->GetMetaData(NAME_MediaIOCustomLayout);
 		//}
 
+		TArray<UObject*> OuterObjects;
+		MediaProperty->GetOuterObjects(OuterObjects);
+
+		// Call into child classes as soon as we have access to the uobjects.
+		OnCustomizeObjects(OuterObjects);
+
 		if (DeviceProviderName == NAME_None)
 		{
-			TArray<UObject*> OuterObjects;
-			MediaProperty->GetOuterObjects(OuterObjects);
-
 			for (UObject* Obj : OuterObjects)
 			{
 				FName FoundMetadata = FMediaIOCustomizationBaseHelper::TraverseClassHierarchy(Obj->GetClass(), NAME_MediaIOCustomLayout);

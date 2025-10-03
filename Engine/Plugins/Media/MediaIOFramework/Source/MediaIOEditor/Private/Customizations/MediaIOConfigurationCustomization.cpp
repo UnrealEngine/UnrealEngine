@@ -2,6 +2,7 @@
 
 #include "Customizations/MediaIOConfigurationCustomization.h"
 
+#include "Algo/Transform.h"
 #include "DetailWidgetRow.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
@@ -27,6 +28,12 @@
 TSharedRef<IPropertyTypeCustomization> FMediaIOConfigurationCustomization::MakeInstance()
 {
 	return MakeShared<FMediaIOConfigurationCustomization>();
+}
+
+void FMediaIOConfigurationCustomization::OnCustomizeObjects(const TArray<UObject*>& InCustomizedObjects)
+{
+	Objects.Reserve(InCustomizedObjects.Num());
+	Algo::Transform(InCustomizedObjects, Objects, [](UObject* Object) { return TWeakObjectPtr<>{ Object }; });
 }
 
 TAttribute<FText> FMediaIOConfigurationCustomization::GetContentText()
@@ -219,23 +226,26 @@ bool FMediaIOConfigurationCustomization::IsAutoDetected() const
 {
 	bool bAutoDetectTimecode = true;
 
-	for (UObject* CustomizedObject : GetCustomizedObjects())
+	for (const TWeakObjectPtr<UObject>& WeakObject : Objects)
 	{
-		if (const UTimeSynchronizableMediaSource* Source = Cast<UTimeSynchronizableMediaSource>(CustomizedObject))
+		if (TStrongObjectPtr<UObject> CustomizedObject = WeakObject.Pin())
 		{
-			if (!Source->bAutoDetectInput)
+			if (const UTimeSynchronizableMediaSource* Source = Cast<UTimeSynchronizableMediaSource>(CustomizedObject.Get()))
 			{
-				bAutoDetectTimecode = false;
-				break;
+				if (!Source->bAutoDetectInput)
+				{
+					bAutoDetectTimecode = false;
+					break;
+				}
 			}
-		}
 
-		if (const UGenlockedCustomTimeStep* CustomTimeStep = Cast<UGenlockedCustomTimeStep>(CustomizedObject))
-		{
-			if (!CustomTimeStep->bAutoDetectFormat)
+			if (const UGenlockedCustomTimeStep* CustomTimeStep = Cast<UGenlockedCustomTimeStep>(CustomizedObject.Get()))
 			{
-				bAutoDetectTimecode = false;
-				break;
+				if (!CustomTimeStep->bAutoDetectFormat)
+				{
+					bAutoDetectTimecode = false;
+					break;
+				}
 			}
 		}
 	}
@@ -247,18 +257,21 @@ void FMediaIOConfigurationCustomization::SetIsAutoDetected(bool Value)
 {
 	FScopedTransaction Transaction{ LOCTEXT("MediaIOAutoDetectTimecode", "Auto Detect Timecode") };
 
-	for (UObject* CustomizedObject : GetCustomizedObjects())
+	for (const TWeakObjectPtr<UObject>& WeakObject : Objects)
 	{
-		if (UTimeSynchronizableMediaSource* Source = Cast<UTimeSynchronizableMediaSource>(CustomizedObject))
+		if (TStrongObjectPtr<UObject> CustomizedObject = WeakObject.Pin())
 		{
-			Source->Modify();
-			Source->bAutoDetectInput = Value;
-		}
+			if (UTimeSynchronizableMediaSource* Source = Cast<UTimeSynchronizableMediaSource>(CustomizedObject.Get()))
+			{
+				Source->Modify();
+				Source->bAutoDetectInput = Value;
+			}
 
-		if (UGenlockedCustomTimeStep* CustomTimeStep = Cast<UGenlockedCustomTimeStep>(CustomizedObject))
-		{
-			CustomTimeStep->Modify();
-			CustomTimeStep->bAutoDetectFormat = Value;
+			if (UGenlockedCustomTimeStep* CustomTimeStep = Cast<UGenlockedCustomTimeStep>(CustomizedObject.Get()))
+			{
+				CustomTimeStep->Modify();
+				CustomTimeStep->bAutoDetectFormat = Value;
+			}
 		}
 	}
 }
