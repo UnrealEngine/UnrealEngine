@@ -40,14 +40,14 @@ private:
 
 	// Last task which copy in PullData the proxy for those three types of proxy
 	UE::Tasks::FTask PreviousCopyRigidTask;
-	UE::Tasks::FTask PreviousCopyGCTask;
-	UE::Tasks::FTask PreviousCopyClusterTask;
 
 	// PullData copies to buffer physics results by batch
 	TArray<TArray<FDirtyRigidParticleData>> PullDataDirtyRigidsArray;
-	TArray<TArray<FDirtyGeometryCollectionData>> PullDataDirtyGCArray;
-	TArray<TArray<FDirtyClusterUnionData>> PullDataDirtyClusterArray;
 	
+	// GC and cluster batches tasks launches by GCPendingTask & ClusterPendingTask
+	TArray<UE::Tasks::FTask> GCBatchTasks;
+	TArray<UE::Tasks::FTask> ClusterBatchTasks;
+
 	int32 NumRigidBatches;
 
 public:
