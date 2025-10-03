@@ -97,6 +97,12 @@ void UUIComponentWidgetBlueprintGeneratedClassExtension::Initialize(UUserWidget*
 	if (!UserWidgetExtension)
 	{
 		UserWidgetExtension = UserWidget->AddExtension<UUIComponentUserWidgetExtension>();
+	}
+    // Since some Widget can be duplicated manually, we could end up not Adding the Extension but still need to Initialize it.
+    // When we are in UMG Designer preview widget, it will be initialized by the UUIComponentWidgetBlueprintExtension, in that case, no
+	// need to Initialize it.
+	if (!UserWidgetExtension->IsContainerInitialized())
+	{
 		UserWidgetExtension->InitializeContainer(DuplicateContainer(UserWidget));
 	}
 }

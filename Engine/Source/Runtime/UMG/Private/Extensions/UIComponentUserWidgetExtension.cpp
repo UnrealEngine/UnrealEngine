@@ -74,6 +74,11 @@ void UUIComponentUserWidgetExtension::InitializeContainer(UUIComponentContainer*
 	ComponentContainer = InComponentContainer;
 }
 
+bool UUIComponentUserWidgetExtension::IsContainerInitialized() const
+{
+	return ComponentContainer != nullptr;
+}
+
 void UUIComponentUserWidgetExtension::InitializeComponents()
 {
 	if (ComponentContainer)
