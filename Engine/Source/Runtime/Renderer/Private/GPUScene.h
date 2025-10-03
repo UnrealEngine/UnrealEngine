@@ -566,7 +566,6 @@ struct FInstanceUploadInfo
 {
 	const FInstanceSceneDataBuffers* InstanceSceneDataBuffers = nullptr;
 	TConstArrayView<FInstanceSceneData> PrimitiveInstances;
-	int32 InstanceSceneDataOffset = INDEX_NONE;
 	int32 InstancePayloadDataOffset = INDEX_NONE;
 	int32 InstancePayloadDataStride = 0;
 	int32 InstancePayloadExtensionCount = 0;
