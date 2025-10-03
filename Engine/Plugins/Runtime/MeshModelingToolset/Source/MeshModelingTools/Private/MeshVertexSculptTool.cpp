@@ -659,6 +659,8 @@ void UMeshVertexSculptTool::OnCancelStroke()
 
 	delete ActiveVertexChange;
 	ActiveVertexChange = nullptr;
+
+	LongTransactions.Close(GetToolManager());
 }
 
 // The first part of UpdateROI, which updates TriangleROIArray to be triangles
@@ -673,6 +675,9 @@ void UMeshVertexSculptTool::UpdateRangeQueryTriBuffer(const FFrame3d& LocalFrame
 	{
 		// If we're requiring connectivity, and we didn't hit a triangle to start with, then we shouldn't
 		//  move any triangles.
+		// Make sure TriangleROIArray is not in use, as we're about to clear it
+		WaitForPendingStampUpdateConst();
+		
 		VertexROI.Reset();
 		TriangleROIArray.Reset();
 		SymmetricVertexROI.Reset();
@@ -909,7 +914,8 @@ void UMeshVertexSculptTool::UpdateRangeQueryTriBuffer(const FFrame3d& LocalFrame
 				}
 			}
 		}
-
+		// Make sure TriangleROIArray is not in use, as we're about to change it
+		WaitForPendingStampUpdateConst();
 		TriangleROIBuilder.SwapValuesWith(TriangleROIArray);
 	}
 
@@ -949,6 +955,8 @@ void UMeshVertexSculptTool::UpdateRangeQueryTriBuffer(const FFrame3d& LocalFrame
 			}
 		}
 		VertexROIBuilder.SwapValuesWith(VertexROI);
+		// Make sure TriangleROIArray is not in use, as we're about to change it
+		WaitForPendingStampUpdateConst();
 		TriangleROIBuilder.SwapValuesWith(TriangleROIArray);
 	}
 #endif
@@ -1520,17 +1528,16 @@ void UMeshVertexSculptTool::OnTick(float DeltaTime)
 		// begin octree rebuild calculation
 		if (!MeshVertexSculptToolLocals::DisableOctreeUpdates->GetBool())
 		{
+			// We've run into cases where we got to here before the previous octree future finished
+			//  executing, so make sure that the previous one is done.
+			WaitForPendingStampUpdateConst();
+
 			StampUpdateOctreeFuture = Async(VertexSculptToolAsyncExecTarget, [this]()
-				{
-					TRACE_CPUPROFILER_EVENT_SCOPE(VtxSculptTool_Tick_OctreeReinsert);
-					Octree.ReinsertTrianglesParallel(TriangleROIArray, OctreeUpdateTempBuffer, OctreeUpdateTempFlagBuffer);
-				});
-			bStampUpdatePending = true;
-			StampUpdateOctreeFuture.Then([this](TFuture<void> Future)
-				{
-					bStampUpdatePending = false;
-					bOctreeUpdated = true;
-				});
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(VtxSculptTool_Tick_OctreeReinsert);
+				Octree.ReinsertTrianglesParallel(TriangleROIArray, OctreeUpdateTempBuffer, OctreeUpdateTempFlagBuffer);
+				bOctreeUpdated = true;
+			});
 		}
 
 		// Prepare list of triangles to process after all stamps are applied
@@ -1650,7 +1657,7 @@ void UMeshVertexSculptTool::OnTick(float DeltaTime)
 
 void UMeshVertexSculptTool::WaitForPendingStampUpdateConst() const
 {
-	if (bStampUpdatePending)
+	if (StampUpdateOctreeFuture.IsValid() && !StampUpdateOctreeFuture.IsReady())
 	{
 		StampUpdateOctreeFuture.Wait();
 	}
