@@ -919,7 +919,7 @@ void UAvaMask2DBaseModifier::OnMaterialsChanged(UObject* InMaterialOwner, const 
 				FInstancedStruct* HandleData = MaterialCollectionHandleData.Find(OwningActor);
 				const TSharedPtr<IAvaMaskMaterialCollectionHandle>* CollectionHandle = MaterialCollectionHandles.Find(OwningActor);
 
-				if (HandleData && CollectionHandle)
+				if (HandleData && CollectionHandle && CollectionHandle->IsValid())
 				{
 					(*CollectionHandle)->SaveOriginalState(*HandleData);
 				}

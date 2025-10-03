@@ -340,7 +340,7 @@ private:
 	/** Needed to restore properties and stop animation before world is saved */
 	void OnPreSaveWorld(UWorld* InWorld, FObjectPreSaveContext InContext);
 
-	/** Needed to restore properties and stop animation before PIE is started */
+	/** Needed to restore properties and reset animation before PIE is started */
 	void OnPreBeginPIE(bool bInSimulating);
 #endif
 

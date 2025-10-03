@@ -346,7 +346,7 @@ EText3DExtensionResult UText3DDefaultMaterialExtension::PreRendererUpdate(const 
 				TextBounds = TextBounds.TransformBy(ComponentTransform.Inverse());
 				// Apply scale ratio based on font size 64 => 1.f
 				FTransform RatioTransform;
-				RatioTransform.SetScale3D(FVector(64.f/Text3DComponent->GetFontSize()));
+				RatioTransform.SetScale3D(FVector(64.f / FMath::Max(Text3DComponent->GetFontSize(), 0.1f)));
 				LocalTextBounds = TextBounds.TransformBy(RatioTransform);
 			}
 
