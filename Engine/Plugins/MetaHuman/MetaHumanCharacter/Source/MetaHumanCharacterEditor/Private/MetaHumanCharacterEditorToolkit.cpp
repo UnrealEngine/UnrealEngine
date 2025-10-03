@@ -778,6 +778,27 @@ void FMetaHumanCharacterEditorToolkit::RequestTextureSources()
 void FMetaHumanCharacterEditorToolkit::OnLightingStudioEnvironmentChanged(const EMetaHumanCharacterEnvironment NewStudioEnvironment)
 {
 	check(PreviewScene->GetWorld());
+
+	FRotator CurrentLightRigParentRotation = FRotator::ZeroRotator;
+	bool bHasCurrentLightRigRotation = false;
+
+	// Get the parent light rig rotation before changing the
+	// environment so we can restore it in the new level being loaded
+	for (FActorIterator It(PreviewScene->GetWorld()); It; ++It)
+	{
+		AActor* Actor = *It;
+
+		if (Actor->GetClass()->ImplementsInterface(UMetaHumanCharacterEnvironmentLightRig::StaticClass()))
+		{
+			if (AActor* ParentActor = Actor->GetAttachParentActor())
+			{
+				CurrentLightRigParentRotation = ParentActor->GetActorRotation();
+				bHasCurrentLightRigRotation = true;
+				break;
+			}
+		}
+	}
+
 	FString NewStudioEnvironmentName = StaticEnum<EMetaHumanCharacterEnvironment>()->GetAuthoredNameStringByValue(static_cast<uint8>(NewStudioEnvironment));
 
 	for (ULevelStreaming* LevelStreaming : PreviewScene->GetWorld()->GetStreamingLevels())
@@ -802,6 +823,24 @@ void FMetaHumanCharacterEditorToolkit::OnLightingStudioEnvironmentChanged(const 
 	}
 
 	PreviewScene->GetWorld()->FlushLevelStreaming(EFlushLevelStreamingType::Full);
+
+	if (bHasCurrentLightRigRotation)
+	{
+		// Restore the parent light rig rotation from the previous level
+		for (FActorIterator It(PreviewScene->GetWorld()); It; ++It)
+		{
+			AActor* Actor = *It;
+
+			if (Actor->GetClass()->ImplementsInterface(UMetaHumanCharacterEnvironmentLightRig::StaticClass()))
+			{
+				if (AActor* ParentActor = Actor->GetAttachParentActor())
+				{
+					ParentActor->SetActorRotation(CurrentLightRigParentRotation);
+					break;
+				}
+			}
+		}
+	}
 
 	UMetaHumanCharacter* MetaHumanCharacter = Cast<UMetaHumanCharacterAssetEditor>(OwningAssetEditor)->GetObjectToEdit();
 	OnLightRotationChanged(MetaHumanCharacter->ViewportSettings.LightRotation);
