@@ -1612,6 +1612,11 @@ USubsurfaceProfile* UMaterialInterface::GetSubsurfaceProfile_Internal() const
 	return nullptr;
 }
 
+USubsurfaceProfile* UMaterialInterface::GetSubsurfaceProfileRoot_Internal() const
+{
+	return nullptr;
+}
+
 USubsurfaceProfile* UMaterialInterface::GetSubsurfaceProfileRoot_Internal(uint32 Index) const
 {
 	return nullptr;
@@ -1869,6 +1874,7 @@ void UMaterialInterface::UpdateMaterialRenderProxy(FMaterialRenderProxy& Proxy)
 			ENQUEUE_RENDER_COMMAND(UpdateMaterialRenderProxySubsurfaceProfiles)(
 			[InProxy, Entries, SubsurfaceProfileOverride, SubsurfaceProfileOverrideSettings](FRHICommandListImmediate& RHICmdList)
 			{
+				InProxy->ClearSubsurfaceProfileRT(); // Clear to not add duplicates when updating from the editor.
 				for (const FEntry& Entry : Entries)
 				{
 					if (Entry.Profile)

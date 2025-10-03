@@ -1033,6 +1033,7 @@ public:
 	ENGINE_API virtual bool HasCustomizedUVs() const;
 	ENGINE_API virtual bool HasPixelAnimation() const;
 	ENGINE_API virtual USubsurfaceProfile* GetSubsurfaceProfile_Internal() const;
+	ENGINE_API virtual USubsurfaceProfile* GetSubsurfaceProfileRoot_Internal() const;
 	ENGINE_API virtual uint32 NumSubsurfaceProfileRoot_Internal() const;
 	ENGINE_API virtual USubsurfaceProfile* GetSubsurfaceProfileRoot_Internal(uint32 Index) const;
 	ENGINE_API virtual USubsurfaceProfile* GetSubsurfaceProfileOverride_Internal() const;

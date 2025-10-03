@@ -225,6 +225,7 @@ public:
 	const USubsurfaceProfile* GetSubsurfaceProfileRT() const { return SubsurfaceProfileRT; }
 
 	// Subsurface profiles
+	void ClearSubsurfaceProfileRT() { SubsurfaceProfilesRT.Empty(); }
 	void AddSubsurfaceProfileRT(const USubsurfaceProfile* Ptr) { SubsurfaceProfilesRT.Add(Ptr); }
 	const USubsurfaceProfile* GetSubsurfaceProfileRT(uint32 Index) const { check(Index<uint32(SubsurfaceProfilesRT.Num())); return SubsurfaceProfilesRT[Index]; }
 	const uint32 NumSubsurfaceProfileRT() const { return SubsurfaceProfilesRT.Num(); }

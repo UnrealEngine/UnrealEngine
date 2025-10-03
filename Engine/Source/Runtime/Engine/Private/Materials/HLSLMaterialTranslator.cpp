@@ -1871,7 +1871,8 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 
 				if (BaseMaterial && BaseMaterial->bUseMaterialAttributes)
 				{
-					USubsurfaceProfile* SSSProfile = MaterialInterface ? MaterialInterface->GetSubsurfaceProfile_Internal() : nullptr;
+					// Need to root subsurface profile for the uniform scalar numeric parameter name to be correct.
+					USubsurfaceProfile* SSSProfile = MaterialInterface ? MaterialInterface->GetSubsurfaceProfileRoot_Internal() : nullptr;
 					const bool bHasSSS = SSSProfile != nullptr;
 					
 					return UMaterialExpressionSubstrateConvertMaterialAttributes::CompileCommon(this, 0,
@@ -1883,7 +1884,7 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 				}
 				else if ((Material->GetMaterialDomain() == MD_Surface || Material->GetMaterialDomain() == MD_RuntimeVirtualTexture || Material->GetMaterialDomain() == MD_DeferredDecal) && EditorOnlyData)
 				{
-					USubsurfaceProfile* SSSProfile = MaterialInterface ? MaterialInterface->GetSubsurfaceProfile_Internal() : nullptr;
+					USubsurfaceProfile* SSSProfile = MaterialInterface ? MaterialInterface->GetSubsurfaceProfileRoot_Internal() : nullptr;
 					const bool bHasSSS = SSSProfile != nullptr;
 					const bool bHasAnisotropy = EditorOnlyData->Anisotropy.IsConnected();
 
