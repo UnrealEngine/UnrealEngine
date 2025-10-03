@@ -1,9 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Linq;
 using UnrealBuildTool;
 
 public class AutomatedPerfTesting : ModuleRules
 {
+	UnrealTargetPlatform[] SupportedProjectLauncherPlatforms => [
+		UnrealTargetPlatform.Win64,
+		UnrealTargetPlatform.Linux,
+		UnrealTargetPlatform.Mac
+	];
+
 	public AutomatedPerfTesting(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
@@ -30,7 +37,7 @@ public class AutomatedPerfTesting : ModuleRules
 			}
 			);
 
-		if(Target.bCompileAgainstEditor)
+		if(Target.bCompileAgainstEditor && SupportedProjectLauncherPlatforms.Contains(Target.Platform))
 		{
 			PublicDependencyModuleNames.AddRange(
 			[
