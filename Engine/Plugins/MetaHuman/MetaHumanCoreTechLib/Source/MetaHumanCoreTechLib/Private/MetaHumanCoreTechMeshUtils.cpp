@@ -6,6 +6,8 @@
 #include <carbon/geometry/KdTree.h>
 #include <rig/RigGeometry.h>
 
+#include "rig/BodyGeometry.h"
+
 namespace UE::MetaHuman
 {
 	TArray<TPair<int32, float>> GetClosestUVIndices(const TArray<FVector2f>& InMeshUVs, const TArray<FVector2f>& InInputUVs)
@@ -60,5 +62,22 @@ namespace UE::MetaHuman
 		}
 
 		return NeighbouringVertices;
+	}
+	
+	TArray<FVector3f> GetJointWorldTranslations(const TSharedPtr<IDNAReader>& InDNAReader)
+	{
+		TITAN_NAMESPACE::BodyGeometry<float> BodyGeometry;
+		BodyGeometry.Init(InDNAReader->Unwrap());
+		TArray<FVector3f> JointTranslations; 
+		JointTranslations.SetNumUninitialized(InDNAReader->GetJointCount());
+		TITAN_NAMESPACE::BodyGeometry<float> Geometry;
+		Geometry.Init(InDNAReader->Unwrap());
+		for (uint16 ji = 0; ji < InDNAReader->GetJointCount(); ++ji)
+		{
+			Eigen::Vector3f joint = Geometry.GetBindMatrices()[ji].translation(); 
+			// DNAWrapper is returning wrong values for UE Space so we have to do this
+			JointTranslations[ji] = {static_cast<float>(joint.x()), static_cast<float>(joint.z()), static_cast<float>(joint.y())};	
+		}
+		return JointTranslations;
 	}
 }

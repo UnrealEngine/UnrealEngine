@@ -8,7 +8,6 @@
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
 #include "Tools/MetaHumanCharacterEditorConformTool.h"
-#include "Tools/MetaHumanCharacterEditorBodyConformTool.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorToolPanel.h"
 #include "InteractiveToolManager.h"
 #include "Widgets/Input/SButton.h"
@@ -27,16 +26,11 @@ UInteractiveToolPropertySet* SMetaHumanCharacterEditorConformToolView::GetToolPr
 {
 	TArray<UObject*> ToolProperties;
 	const UMetaHumanCharacterEditorConformTool* ConformTool = Cast<UMetaHumanCharacterEditorConformTool>(Tool);
-	const UMetaHumanCharacterEditorBodyConformTool* BodyConformTool = Cast<UMetaHumanCharacterEditorBodyConformTool>(Tool);
 
 	constexpr bool bOnlyEnabled = true;
 	if (IsValid(ConformTool))
 	{
 		ToolProperties = ConformTool->GetToolProperties(bOnlyEnabled);
-	}
-	else if (IsValid(BodyConformTool))
-	{
-		ToolProperties = BodyConformTool->GetToolProperties(bOnlyEnabled);
 	}
 
 	UObject* const* SubToolProperties = Algo::FindByPredicate(ToolProperties,

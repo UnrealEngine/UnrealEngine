@@ -1022,7 +1022,7 @@ void BodyShapeEditor::UpdateSkinningAndRBF(const Eigen::VectorXf& rawControls, c
     poseLogic->GetRbfJointMatrix(0) = m->rbfPCA.calculateResult(m->rawToGlobalGuiControlsSolveMatrix * rawControls);
 }
 
-Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& TargetMesh, const FitToTargetOptions& options, Eigen::VectorXf vertexWeightOverride, IterationFunc iterationFunc)
+Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& TargetMesh,  const FitToTargetOptions& options, ConstArrayView<float> inJointRotations, Eigen::VectorXf vertexWeightOverride, IterationFunc iterationFunc)
 {
     std::vector<int> keyPoints = m->keypoints;
     auto poseGeometry = m->rigGeometry->Clone();
@@ -1032,7 +1032,7 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
     State.m->JointDeltas.setZero(); 
     TargetMeshCombined.setZero();
     Vector<float> vertexWeights = Vector<float>::Zero(TargetMeshCombined.cols());
-
+    
     if (TargetMesh.cols() != combinedVertexCount)
     {
         keyPoints.erase(std::remove_if(keyPoints.begin(), keyPoints.end(), [&](int vi)
@@ -1171,6 +1171,65 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
         const auto directJointIndices = startsWith({ "pose_driver" }, poseLogic->GuiControlNames());
         constantIndices.insert(constantIndices.end(), directJointIndices.begin(), directJointIndices.end());
     }
+
+    if (inJointRotations.size() == static_cast<std::size_t>(m->rigGeometry->NumJoints() * 3u))
+    {
+        const auto directIndices = startsWith({ "pose_driver" }, poseLogic->GuiControlNames());
+        constantIndices.insert(constantIndices.end(), directIndices.begin(), directIndices.end());
+        const auto anatomicalIndices = startsWith({ "pose_ana" }, poseLogic->GuiControlNames());
+        constantIndices.insert(constantIndices.end(), anatomicalIndices.begin(), anatomicalIndices.end());
+        Vector<float> poseWithLockedValues = pose.Value();
+        
+        const auto& jointHierarchy = m->rigGeometry->GetJointParentIndices();
+
+        const auto getJointParent = [&jointHierarchy](std::uint16_t jointIndex)
+        {
+            return jointHierarchy[jointIndex];
+        };
+
+        const std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& jointMatrices = State.GetJointBindMatrices();
+        std::vector<float> jointRotations;
+        jointRotations.resize(m->rigGeometry->NumJoints() * 3);
+
+        for (std::uint16_t jointIndex = 0; jointIndex < m->rigGeometry->NumJoints(); jointIndex++)
+        {
+            Eigen::Transform<float, 3, Eigen::Affine> localTransform;
+            const int parentJointIndex = getJointParent(jointIndex);
+            if (parentJointIndex >= 0)
+            {
+                auto parentTransform = jointMatrices[parentJointIndex];
+                localTransform = parentTransform.inverse() * jointMatrices[jointIndex];
+            }
+            else
+            {
+                localTransform = jointMatrices[jointIndex];
+            }
+
+            Eigen::Matrix<float, 3, 3> InJointRotation = EulerXYZ(inJointRotations[jointIndex * 3 + 0], inJointRotations[jointIndex * 3 + 1], inJointRotations[jointIndex * 3 + 2]);
+            Eigen::Vector3f euler = RotationMatrixToEulerXYZ<float>( localTransform.linear().inverse() * InJointRotation);
+            jointRotations[jointIndex * 3 + 0] = euler[0]; 
+            jointRotations[jointIndex * 3 + 1] = euler[1]; 
+            jointRotations[jointIndex * 3 + 2] = euler[2]; 
+        }
+
+        for (auto ji : m->jointEstimator.CoreJoints()) 
+        {
+            if (ji < 2)
+            {
+                // we want to skip pelvis and root
+                continue;
+            }
+            std::string jointControlNamePrefix = "pose_driver_" + m->rigGeometry->GetJointNames()[ji] + ".";
+            auto jointControlIndices = startsWith({jointControlNamePrefix}, poseLogic->GuiControlNames());
+            if (jointControlIndices.size() == 3)
+            {
+                poseWithLockedValues(jointControlIndices[0]) = jointRotations[ji * 3 + 0];
+                poseWithLockedValues(jointControlIndices[1]) = jointRotations[ji * 3 + 1];
+                poseWithLockedValues(jointControlIndices[2]) = jointRotations[ji * 3 + 2];
+            }
+        }
+        pose = poseWithLockedValues;
+    }
     pose.MakeIndividualIndicesConstant(constantIndices);
     auto state = m->StatePoolJacobian.Aquire();
     std::function<Cost<float>(Context<float>*)> costFunctionAll = [&](Context<float>* context)
@@ -1300,6 +1359,7 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
     // }
 
     UpdateGuiFromRawControls(State);
+    State.m->GuiControlsPrior = State.m->GuiControls;
     EvaluateState(State);
     return pose.Value();
 }
@@ -2112,18 +2172,16 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
                 state->m->JointBindMatrices[i].translation() = jointPositions.col(i);
             }
         }
-        if (Version > 2 && Version < 7) //-V547
+        if (Version > 2 && Version < 7) 
         {
             Eigen::VectorXf translation;
-            if (Version < 7) //-V547
+            DeserializeEigenMatrix(archive, InputStream, translation);
+            if (translation.squaredNorm() > 0.0f)
             {
-                DeserializeEigenMatrix(archive, InputStream, translation);
-                if (translation.squaredNorm() > 0.0f)
-                {
-                    state->m->CustomPose({0,1,2}) = translation;
-                }
+                state->m->CustomPose({0,1,2}) = translation;
             }
         }
+
         if (Version > 4)
         {
             archive(state->m->VertexDeltaScale);
@@ -2273,8 +2331,6 @@ std::vector<int> GetUsedVertexIndices(int numVertices, const std::vector<BodyMea
 void BodyShapeEditor::Solve(State& State, float priorWeight, const int /*iterations*/) const
 {
     const int numVertices = m->rigGeometry->GetMesh(0).NumVertices();
-    UpdateGuiFromRawControls(State);
-    State.m->GuiControlsPrior = State.m->GuiControls;
     // list of vertices that's being controlled
     const std::vector<int> indices = GetUsedVertexIndices(numVertices, State.m->Constraints);
 

@@ -33,6 +33,7 @@
 #include "UI/Views/SMetaHumanCharacterEditorBlendToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorBodyModelToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorConformToolView.h"
+#include "UI/Views/SMetaHumanCharacterEditorBodyConformToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorCostumeToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorEyesToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorFaceToolView.h"
@@ -330,7 +331,7 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateToolView(UIntera
 	}
 	else if (UMetaHumanCharacterEditorBodyConformTool* BodyConformTool = Cast<UMetaHumanCharacterEditorBodyConformTool>(Tool))
 	{
-		return SNew(SMetaHumanCharacterEditorConformToolView, BodyConformTool);
+		return SNew(SMetaHumanCharacterEditorBodyConformToolView, BodyConformTool);
 	}
 	else if (UMetaHumanCharacterEditorBodyModelTool* BodyModelTool = Cast<UMetaHumanCharacterEditorBodyModelTool>(Tool))
 	{

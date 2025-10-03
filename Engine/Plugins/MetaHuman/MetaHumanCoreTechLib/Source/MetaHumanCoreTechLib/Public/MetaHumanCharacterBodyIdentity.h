@@ -33,33 +33,21 @@ struct FConformBodyParams
 {
 	GENERATED_BODY()
 
-	/** Import mesh vertices from template mesh */
-	UPROPERTY(EditAnywhere, Category = "Options")
-	bool bImportMesh = true;
-
-	/** Generate helper joints, skin weights and RBFs. Must be importing mesh. */
-	UPROPERTY(EditAnywhere, Category = "Conforming Options", meta = (EditCondition = "bImportMesh"))
-	bool bGenerateDeformationSystem = true;
-
-	/** Import core skeleton joints from template mesh */
-	UPROPERTY(EditAnywhere, Category = "Conforming Options")
-	bool bImportCoreSkeletonJoints = false;
-
 	/** Import helper joints skeleton joints from template mesh */
-	UPROPERTY(EditAnywhere, Category = "Conforming Options")
-	bool bImportHelperJoints = false;
+	UPROPERTY(EditAnywhere, Category = "Import Joints")
+	bool bImportHelperJoints = true;
 
 	/** Repose rig to the MetaHuman A Pose after generating deformation system */
-	UPROPERTY(EditAnywhere, Category = "Conforming Options", AdvancedDisplay, DisplayName = "Set to MetaHuman A Pose", meta = (EditCondition = "bImportMesh && bGenerateDeformationSystem"))
+	UPROPERTY(EditAnywhere, Category = "Conform", DisplayName = "Set to MetaHuman A Pose")
 	bool bSetToMetaHumanAPose = true;
 
 	/** Estimate joints volumetrically from mesh vertices */
-	UPROPERTY(EditAnywhere, Category = "Conforming Options", AdvancedDisplay, meta = (EditCondition = "bImportMesh && !bImportCoreSkeletonJoints && !bImportHelperJoints"))
+	UPROPERTY(EditAnywhere, Category = "Conform", AdvancedDisplay)
 	bool bEstimateJointsFromMesh = false;
-	
-	bool bEnforceAnatomicalPose = false;
 
-	uint16 SolveIteration = 20;
+	UPROPERTY(EditAnywhere, Category = "Import Mesh")
+	bool bAutoRigHelperJoints = true;
+
 };
 
 class FMetaHumanCharacterBodyIdentity
@@ -73,6 +61,9 @@ public:
 	/* get the number of vertices in the body model for LOD0, either for the body model or the combined body model */
 	UE_API int32 GetNumLOD0MeshVertices(bool bInCombined) const;
 
+	/* get mapping from body mesh to combined mesh */
+	UE_API TArray<int32> GetBodyToCombinedMapping() const;
+	
 	class FState;
 	UE_API TSharedPtr<FState> CreateState() const;
 
@@ -190,16 +181,17 @@ public:
 	UE_API bool FitToTarget(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InComponentJointTranslations, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);
 #endif // WITH_EDITORONLY_DATA
 
-	UE_API bool FitToBodyDna(TSharedRef<class IDNAReader> InBodyDna, TSharedRef<class IDNAReader> InHeadDna, const FConformBodyParams& InConformBodyParams);
-	/* Fit the Character to the supplied DNA */
-	UE_API bool FitToBodyDna(TSharedRef<class IDNAReader> InBodyDna, const FConformBodyParams& InConformBodyParams);
-
-	/* Fit the Character to the supplied vertices */
-	UE_API bool FitToTarget(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InComponentJointTranslations, const FConformBodyParams& InConformBodyParams);
-
-	/* Fit the Character to the supplied vertices */
-	UE_API bool FitToTarget(const TArray<FVector3f>& InBodyVertices, const TArray<FVector3f>& InHeadVertices, const TArray<FVector3f>& InComponentJointTranslations, const FConformBodyParams& InConformBodyParams);
+	/* Conforms the model to target parameters */
+	UE_API bool Conform(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh);
 	
+	/* Set custom joint positions */
+	UE_API bool SetJointTranslations(const TArray<FVector3f>& InComponentJointTranslations, bool bImportHelperJoints);
+
+	/* Get joint positions */
+	UE_API TArray<FVector3f> GetJointTranslations() const;
+	
+	/* Set custom mesh */
+	UE_API bool SetMesh(const TArray<FVector3f>& InVertices, bool bRepositionHelperJoints);
 
 	/* Get and set the body vertex and joint global delta scale */
 	UE_API float GetGlobalDeltaScale() const;

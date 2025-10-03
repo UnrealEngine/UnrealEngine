@@ -17,8 +17,4 @@ public:
 	//~Begin IDetailCustomization interface
 	virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailBuilder) override;
 	//~End IDetailCustomization interface
-private:
-	IDetailLayoutBuilder* DetailBuilder;
-
-	void OnMeshPropertyChanged();
 };

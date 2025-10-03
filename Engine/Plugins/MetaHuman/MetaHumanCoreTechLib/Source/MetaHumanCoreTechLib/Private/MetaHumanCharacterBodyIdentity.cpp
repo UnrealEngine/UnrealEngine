@@ -8,7 +8,7 @@
 #include "terse/archives/binary/InputArchive.h"
 #include "terse/archives/binary/OutputArchive.h"
 #include <nls/math/Math.h>
-#include <rig/RigGeometry.h>
+#include <rig/BodyGeometry.h>
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "DNAUtils.h"
@@ -559,7 +559,6 @@ bool FMetaHumanCharacterBodyIdentity::FState::FitToBodyDna(TSharedRef<class IDNA
 	check(Impl->MHCBodyState);
 
 	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::FitToTargetOptions FitToTargetOptions;
-	FitToTargetOptions.solvePose = false;
 	FitToTargetOptions.enforceAnatomicalPose = false;
 
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
@@ -599,7 +598,6 @@ bool FMetaHumanCharacterBodyIdentity::FState::FitToTarget(const TArray<FVector3f
 	check(Impl->MHCBodyState);
 
 	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::FitToTargetOptions FitToTargetOptions;
-	FitToTargetOptions.solvePose = false;
 	FitToTargetOptions.enforceAnatomicalPose = false;
 
 	TArray<FVector3f> VerticesDNASpace;
@@ -638,79 +636,9 @@ bool FMetaHumanCharacterBodyIdentity::FState::FitToTarget(const TArray<FVector3f
 }
 #endif // WITH_EDITORONLY_DATA
 
-bool FMetaHumanCharacterBodyIdentity::FState::FitToBodyDna(TSharedRef<class IDNAReader> InBodyDna, TSharedRef<class IDNAReader> InHeadDna, const FConformBodyParams& InConformBodyParams)
-{
-	auto PackToVectorView = [](TArrayView<const float> xs,
-							   TArrayView<const float> ys,
-							   TArrayView<const float> zs)
-		{
-			check(xs.Num() == ys.Num() && ys.Num() == zs.Num());
-			TArray<FVector3f> out;
-			out.SetNumUninitialized(xs.Num());
-			for (int32 i = 0; i < out.Num(); ++i)
-			{
-				out[i] = FVector3f(xs[i], ys[i], zs[i]);
-			}
-			return out;
-		};
-	
-	auto bodyVertices = PackToVectorView(InBodyDna->GetVertexPositionXs(0),InBodyDna->GetVertexPositionYs(0),InBodyDna->GetVertexPositionZs(0));
-	auto headVertices = PackToVectorView(InHeadDna->GetVertexPositionXs(0),InHeadDna->GetVertexPositionYs(0),InHeadDna->GetVertexPositionZs(0));
-	TArray<FVector3f> joints;
-	joints.SetNumUninitialized(InBodyDna->GetJointCount());
-	for (uint16 ji = 0; ji < InBodyDna->GetJointCount(); ++ji)
-	{
-		const auto& joint = InBodyDna->GetNeutralJointTranslation(ji);
-		joints[ji] = {static_cast<float>(joint.X), static_cast<float>(joint.Y), static_cast<float>(joint.Z)};	
-	}
-	return FitToTarget(bodyVertices, headVertices, headVertices, InConformBodyParams);
-}
 
-bool FMetaHumanCharacterBodyIdentity::FState::FitToBodyDna(TSharedRef<class IDNAReader> InBodyDna, const FConformBodyParams& InConformBodyParams)
+bool FMetaHumanCharacterBodyIdentity::FState::Conform(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bRepose, bool  bEstimateJointsFromMesh)
 {
-	auto PackToVectorView = [](TArrayView<const float> xs,
-							   TArrayView<const float> ys,
-							   TArrayView<const float> zs)
-		{
-			check(xs.Num() == ys.Num() && ys.Num() == zs.Num());
-			TArray<FVector3f> out;
-			out.SetNumUninitialized(xs.Num());
-			for (int32 i = 0; i < out.Num(); ++i)
-			{
-				out[i] = FVector3f(xs[i], ys[i], zs[i]);
-			}
-			return out;
-		};
-	auto vertices = PackToVectorView(InBodyDna->GetVertexPositionXs(0),InBodyDna->GetVertexPositionYs(0),InBodyDna->GetVertexPositionZs(0));
-	TArray<FVector3f> joints;
-	joints.SetNumUninitialized(InBodyDna->GetJointCount());
-	for (uint16 ji = 0; ji < InBodyDna->GetJointCount(); ++ji)
-	{
-		const auto& joint = InBodyDna->GetNeutralJointTranslation(ji);
-		joints[ji] = {static_cast<float>(joint.X), static_cast<float>(joint.Y), static_cast<float>(joint.Z)};	
-	}
-	return FitToTarget(vertices, joints, InConformBodyParams);
-}
-
-bool FMetaHumanCharacterBodyIdentity::FState::FitToTarget(const TArray<FVector3f>& InBodyVertices, const TArray<FVector3f>& InHeadVertices, const TArray<FVector3f>& InComponentJointTranslations, const FConformBodyParams& InConformBodyParams)
-{
-	auto mapping = Impl->MHCBodyAPI->GetBodyToCombinedMapping(0);
-	int VerticesNum;
-	Impl->MHCBodyAPI->GetNumLOD0MeshVertices(VerticesNum, true);
-	TArray<FVector3f> CombinedBody = InHeadVertices;
-	CombinedBody.SetNumUninitialized(VerticesNum);
-	for (int32 i = 0; i < mapping.size(); ++i)
-	{
-		CombinedBody[mapping[i]] = InBodyVertices[i];
-	}
-	return FitToTarget(CombinedBody, InComponentJointTranslations, InConformBodyParams);
-}
-
-bool FMetaHumanCharacterBodyIdentity::FState::FitToTarget(const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InComponentJointTranslations, const FConformBodyParams& InConformBodyParams)
-{
-	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::FitToTargetOptions options;
-	options.enforceAnatomicalPose = InConformBodyParams.bEnforceAnatomicalPose;
-	options.iterations = InConformBodyParams.SolveIteration;
 	TArray<FVector3f> VerticesDNASpace;
 	VerticesDNASpace.AddUninitialized(InVertices.Num());
 	for (int32 I = 0; I < InVertices.Num(); ++I)
@@ -718,25 +646,38 @@ bool FMetaHumanCharacterBodyIdentity::FState::FitToTarget(const TArray<FVector3f
 		VerticesDNASpace[I] = FVector3f{ InVertices[I].X, InVertices[I].Z, InVertices[I].Y };
 	}
 	const Eigen::Map<const Eigen::Matrix<float, 3, -1>> VerticesEigen((const float*)VerticesDNASpace.GetData(), 3, VerticesDNASpace.Num());
-
-	TArray<FVector3f> JointTranslationsDNASpace;
-	// Fill joint translations if fitting from skeleton
-	JointTranslationsDNASpace.AddUninitialized(InComponentJointTranslations.Num());
-	for (int32 I = 0; I < InComponentJointTranslations.Num(); ++I)
+	TArray<float> JointRotationsView;
+	if (InJointRotations.Num() > 0)
 	{
-		JointTranslationsDNASpace[I] = FVector3f{ InComponentJointTranslations[I].X, InComponentJointTranslations[I].Z, InComponentJointTranslations[I].Y };
-	}
-	const Eigen::Map<const Eigen::Matrix<float, 3, -1>> JointsEigen((const float*)JointTranslationsDNASpace.GetData(), 3, JointTranslationsDNASpace.Num());
-	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
-	NewBodyState->SetApplyFloorOffset(InConformBodyParams.bSetToMetaHumanAPose);
-	if (InConformBodyParams.bGenerateDeformationSystem )
-	{
-		if (!Impl->MHCBodyAPI->FitToTarget(*NewBodyState, options, VerticesEigen))
+		JointRotationsView.SetNumUninitialized(InJointRotations.Num() * 3);
+		for (int32 i = 0; i < InJointRotations.Num(); ++i)
 		{
-			return false;
-		}
+			JointRotationsView[i * 3 + 0] = InJointRotations[i].X;
+			JointRotationsView[i * 3 + 1] = -InJointRotations[i].Y;
+			JointRotationsView[i * 3 + 2] = -InJointRotations[i].Z;
+		}	
 	}
+	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::FitToTargetOptions options;
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
+	NewBodyState->SetApplyFloorOffset(bRepose);
+	if (!Impl->MHCBodyAPI->FitToTarget(*NewBodyState, options, VerticesEigen, {JointRotationsView.GetData(), static_cast<std::size_t>(JointRotationsView.Num())}))
+	{
+		return false;
+	}
+	if (!bRepose)
+	{
+		Impl->MHCBodyAPI->SetNeutralMesh(*NewBodyState, VerticesEigen);
+	}
+	if (bEstimateJointsFromMesh)
+	{
+		Impl->MHCBodyAPI->FixJoints(*NewBodyState);
+	}
+	Impl->MHCBodyState = NewBodyState;
+	return true;
+}
 	
+TArray<FVector3f> FMetaHumanCharacterBodyIdentity::FState::GetJointTranslations() const
+{
 	auto extractTranslations = [](const av::ConstArrayView<float>& view) -> Eigen::Matrix<float, 3, Eigen::Dynamic> {
 			using Matrix4f = Eigen::Matrix<float, 4, 4>; 
 			constexpr int floats_per_transform = 16;
@@ -749,39 +690,104 @@ bool FMetaHumanCharacterBodyIdentity::FState::FitToTarget(const TArray<FVector3f
 				Eigen::Map<const Matrix4f> mat(base_ptr);
 				translations.col(i) = mat.block<3, 1>(0, 3);
 			}
-
 			return translations;
 	};
-	Eigen::Matrix<float, 3, -1> bindPose = extractTranslations(NewBodyState->GetBindPose());
-	if (!InConformBodyParams.bSetToMetaHumanAPose && InConformBodyParams.bImportMesh)
+	Eigen::Matrix<float, 3, -1> BindPose = extractTranslations(Impl->MHCBodyState->GetBindPose());
+	TArray<FVector3f> JointTranslationsUESpace;
+	JointTranslationsUESpace.AddUninitialized(BindPose.cols());
+	for (int32 I = 0; I < BindPose.cols(); ++I)
 	{
-		Impl->MHCBodyAPI->SetNeutralMesh(*NewBodyState, VerticesEigen);
+		JointTranslationsUESpace[I] = FVector3f{ BindPose(0, I), BindPose(1, I),  BindPose(2,I)};
 	}
-	
-	if(JointTranslationsDNASpace.Num() == bindPose.cols())
-	{
-		if(InConformBodyParams.bImportCoreSkeletonJoints)
-		{
-			for(int ji : Impl->MHCBodyAPI->CoreJoints())
-			{
-				bindPose.col(ji) = JointsEigen.col(ji);
-			}
-		}
-		if(InConformBodyParams.bImportHelperJoints)
-		{
-			for(int ji : Impl->MHCBodyAPI->HelperJoints())
-			{
-				bindPose.col(ji) = JointsEigen.col(ji);
+	return JointTranslationsUESpace;
+}
 
-			}
-		}
-		Impl->MHCBodyAPI->SetNeutralJointsTranslations(*NewBodyState, bindPose);
+bool FMetaHumanCharacterBodyIdentity::FState::SetJointTranslations(const TArray<FVector3f>& InComponentJointTranslations, bool bImportHelperJoints)
+{
+	if (InComponentJointTranslations.Num() != Impl->MHCBodyAPI->NumJoints())
+	{
+		return false;
 	}
-	if (InConformBodyParams.bEstimateJointsFromMesh)
+	auto extractTranslations = [](const av::ConstArrayView<float>& view) -> Eigen::Matrix<float, 3, Eigen::Dynamic> {
+			using Matrix4f = Eigen::Matrix<float, 4, 4>; 
+			constexpr int floats_per_transform = 16;
+
+			size_t num_transforms = view.size() / floats_per_transform;
+			Eigen::Matrix<float, 3, Eigen::Dynamic> translations(3, num_transforms);
+
+			for (size_t i = 0; i < num_transforms; ++i) {
+				const float* base_ptr = view.data() + i * floats_per_transform;
+				Eigen::Map<const Matrix4f> mat(base_ptr);
+				translations.col(i) = mat.block<3, 1>(0, 3);
+			}
+			return translations;
+	};
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
+	Eigen::Matrix<float, 3, -1> bindPose = extractTranslations(NewBodyState->GetBindPose());
+	TArray<FVector3f> JointTranslationsDNASpace;
+	// Fill joint translations if fitting from skeleton
+	JointTranslationsDNASpace.AddUninitialized(InComponentJointTranslations.Num());
+	for (int32 I = 0; I < InComponentJointTranslations.Num(); ++I)
+	{
+		JointTranslationsDNASpace[I] = FVector3f{ InComponentJointTranslations[I].X, InComponentJointTranslations[I].Z, InComponentJointTranslations[I].Y };
+	}
+	const Eigen::Map<const Eigen::Matrix<float, 3, -1>> JointsEigen((const float*)JointTranslationsDNASpace.GetData(), 3, JointTranslationsDNASpace.Num());
+	if(JointTranslationsDNASpace.Num() != bindPose.cols())
+	{
+		return false;
+	} 
+	for(int ji : Impl->MHCBodyAPI->CoreJoints())
+	{
+		bindPose.col(ji) = JointsEigen.col(ji);
+	}
+	if(bImportHelperJoints)
+	{
+		for(int ji : Impl->MHCBodyAPI->HelperJoints())
+		{
+			bindPose.col(ji) = JointsEigen.col(ji);
+		}
+	}
+	Impl->MHCBodyAPI->SetNeutralJointsTranslations(*NewBodyState, bindPose);
+	Impl->MHCBodyState = NewBodyState;
+	return true;
+}
+
+bool FMetaHumanCharacterBodyIdentity::FState::SetMesh(const TArray<FVector3f>& InVertices, bool bRepositionHelperJoint)
+{
+	TArray<FVector3f> VerticesDNASpace;
+	VerticesDNASpace.AddUninitialized(InVertices.Num());
+	for (int32 I = 0; I < InVertices.Num(); ++I)
+	{
+		VerticesDNASpace[I] = FVector3f{ InVertices[I].X, InVertices[I].Z, InVertices[I].Y };
+	}
+	const Eigen::Map<const Eigen::Matrix<float, 3, -1>> VerticesEigen((const float*)VerticesDNASpace.GetData(), 3, VerticesDNASpace.Num());
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
+	auto extractTranslations = [](const av::ConstArrayView<float>& view) -> Eigen::Matrix<float, 3, Eigen::Dynamic> {
+			using Matrix4f = Eigen::Matrix<float, 4, 4>; 
+			constexpr int floats_per_transform = 16;
+
+			size_t num_transforms = view.size() / floats_per_transform;
+			Eigen::Matrix<float, 3, Eigen::Dynamic> translations(3, num_transforms);
+
+			for (size_t i = 0; i < num_transforms; ++i) {
+				const float* base_ptr = view.data() + i * floats_per_transform;
+				Eigen::Map<const Matrix4f> mat(base_ptr);
+				translations.col(i) = mat.block<3, 1>(0, 3);
+			}
+			return translations;
+	};		
+	Eigen::Matrix<float, 3, -1> bindPose = extractTranslations(NewBodyState->GetBindPose());
+	Impl->MHCBodyAPI->SetNeutralMesh(*NewBodyState, VerticesEigen);
+	if (bRepositionHelperJoint)
 	{
 		Impl->MHCBodyAPI->FixJoints(*NewBodyState);
+		Eigen::Matrix<float, 3, -1> bindPoseFixed = extractTranslations(NewBodyState->GetBindPose());
+		for (int32 i : Impl->MHCBodyAPI->HelperJoints())
+		{
+			bindPose.col(i) = bindPoseFixed.col(i);
+		}
 	}
-	Impl->MHCBodyAPI->SetVertexDeltaScale(*NewBodyState, 1.0f);
+	Impl->MHCBodyAPI->SetNeutralJointsTranslations(*NewBodyState, bindPose);
 	Impl->MHCBodyState = NewBodyState;
 	return true;
 }
@@ -917,6 +923,15 @@ int32 FMetaHumanCharacterBodyIdentity::GetNumLOD0MeshVertices(bool bInCombined) 
 	{
 		return -1;
 	}
-
 	return static_cast<int32>(NumMeshVertices);
+}
+
+TArray<int32> FMetaHumanCharacterBodyIdentity::GetBodyToCombinedMapping() const
+{
+	check(Impl);
+	check(Impl->MHCBodyAPI);
+	TArray<int32> BodyToCombinedMapping;
+	auto MappingView = Impl->MHCBodyAPI->GetBodyToCombinedMapping(0);
+	BodyToCombinedMapping.Append(MappingView.data(), MappingView.size());
+	return BodyToCombinedMapping;
 }

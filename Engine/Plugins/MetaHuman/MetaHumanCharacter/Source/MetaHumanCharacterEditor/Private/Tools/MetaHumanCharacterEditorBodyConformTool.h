@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "MetaHumanCharacterEditorConformTool.h"
 #include "MetaHumanCharacterEditorSubTools.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 
@@ -26,16 +25,31 @@ protected:
 	//~End UInteractiveToolWithToolTargetsBuilder interface
 };
 
+UCLASS(Abstract)
+class UMetaHumanCharacterImportBodySubToolBase : public UInteractiveToolPropertySet
+{
+	GENERATED_BODY()
+
+public:
+	virtual bool CanConform() const PURE_VIRTUAL(UMetaHumanCharacterImportBodySubToolBase::CanConform(), { return false; });
+	virtual void Conform() PURE_VIRTUAL(UMetaHumanCharacterImportBodySubToolBase::Conform(), {});
+
+	virtual bool CanImportMesh() const PURE_VIRTUAL(UMetaHumanCharacterImportBodySubToolBase::CanImportMesh(), { return false; });
+	virtual void ImportMesh() PURE_VIRTUAL(UMetaHumanCharacterImportBodySubToolBase::ImportMesh(), {});
+
+	virtual bool CanImportJoints() const PURE_VIRTUAL(UMetaHumanCharacterImportBodySubToolBase::CanImportJoints(), { return false; });
+	virtual void ImportJoints() PURE_VIRTUAL(UMetaHumanCharacterImportBodySubToolBase::ImportJoints(), {});
+};
 
 UCLASS()
-class UMetaHumanCharacterImportBodyDNAProperties : public UMetaHumanCharacterImportSubToolBase
+class UMetaHumanCharacterImportBodyDNAProperties : public UMetaHumanCharacterImportBodySubToolBase
 {
 	GENERATED_BODY()
 
 public:
 
 	UPROPERTY(EditAnywhere, Category = "File", meta = (FilePathFilter = "DNA file (*.dna)|*.dna"))
-	FFilePath DNAFile;
+	FFilePath BodyDNAFile;
 
 	UPROPERTY(EditAnywhere, Category = "File", meta = (FilePathFilter = "DNA file (*.dna)|*.dna"))
 	FFilePath HeadDNAFile;
@@ -45,14 +59,18 @@ public:
 
 public:
 
-	//~Begin UMetaHumanCharacterImportSubToolBase interface
-	virtual bool CanImport() const override;
-	virtual void Import() override;
-	//~End UMetaHumanCharacterImportSubToolBase interface
+	virtual bool CanConform() const override;
+	virtual void Conform() override;
+
+	virtual bool CanImportMesh() const override;
+	virtual void ImportMesh() override;
+
+	virtual bool CanImportJoints() const override;
+	virtual void ImportJoints() override;
 };
 
 UCLASS()
-class UMetaHumanCharacterImportBodyTemplateProperties : public UMetaHumanCharacterImportSubToolBase
+class UMetaHumanCharacterImportBodyTemplateProperties : public UMetaHumanCharacterImportBodySubToolBase
 {
 	GENERATED_BODY()
 
@@ -60,24 +78,28 @@ public:
 
 	// Static/skeletal mesh used as source for mesh/skeleton. Must be body only, using MetaHuman topology.
 	UPROPERTY(EditAnywhere, Category = "Asset", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh"))
-	TSoftObjectPtr<UObject> Mesh;
+	TSoftObjectPtr<UObject> BodyMesh;
 
 	UPROPERTY(EditAnywhere, Category = "Asset", meta = (AllowedClasses = "/Script/Engine.StaticMesh, /Script/Engine.SkeletalMesh"))
 	TSoftObjectPtr<UObject> HeadMesh;
 
 	// Get corresponding vertices from template mesh by matching the template mesh's UVs to MH standard
-	UPROPERTY(EditAnywhere, Category = "Conform Body Params")
+	UPROPERTY(EditAnywhere, Category = "Asset")
 	bool bMatchVerticesByUVs;
 
-	UPROPERTY(EditAnywhere, Category = "Conform Body Params", meta = (ShowOnlyInnerProperties))
+	UPROPERTY(EditAnywhere, Category= "Options", meta = (ShowOnlyInnerProperties))
 	FConformBodyParams ConformBodyParams;
 
 public:
 
-	//~Begin UMetaHumanCharacterImportTemplateProperties interface
-	virtual bool CanImport() const override;
-	virtual void Import() override;
-	//~End UMetaHumanCharacterImportTemplateProperties interface
+	virtual bool CanConform() const override;
+	virtual void Conform() override;
+
+	virtual bool CanImportMesh() const override;
+	virtual void ImportMesh() override;
+
+	virtual bool CanImportJoints() const override;
+	virtual void ImportJoints() override;
 };
 
 UCLASS()
