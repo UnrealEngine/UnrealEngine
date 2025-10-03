@@ -646,8 +646,17 @@ FReply SHomeScreen::OnCreateProjectDialog(bool bInAllowProjectOpening, bool bInA
 		FMainFrameActionCallbacks::CreateProjectBrowserWindow(bInAllowProjectOpening, bInAllowProjectCreation);
 
 	NewProjectWindow->SetContent(FGameProjectGenerationModule::Get().CreateGameProjectDialog(bInAllowProjectOpening, bInAllowProjectCreation));
-	FSlateApplication::Get().AddModalWindow(NewProjectWindow, nullptr);
-	
+
+	IMainFrameModule& MainFrameModule = FModuleManager::GetModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
+	if (MainFrameModule.GetParentWindow().IsValid())
+	{
+		FSlateApplication::Get().AddWindowAsNativeChild(NewProjectWindow, MainFrameModule.GetParentWindow().ToSharedRef());
+	}
+	else
+	{
+		FSlateApplication::Get().AddWindow(NewProjectWindow);
+	}
+
 	return FReply::Handled();
 }
 
