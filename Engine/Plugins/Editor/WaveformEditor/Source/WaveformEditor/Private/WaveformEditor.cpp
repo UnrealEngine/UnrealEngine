@@ -1737,15 +1737,10 @@ void FWaveformEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChan
 
 	BindDelegatesForActiveTransformations();
 
-	if ((PropertyChangedEvent.ChangeType & EPropertyChangeType::ValueSet) == EPropertyChangeType::ValueSet
-	 && (PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive) != EPropertyChangeType::Interactive)
-	{
-		UpdateTransportState();
+	UpdateTransportState();
+	bIsInteractingWithTransformations = false;
 
-		bIsInteractingWithTransformations = false;
-
-		PromptToChangeCuePointOrigin();
-	}
+	PromptToChangeCuePointOrigin();
 }
 
 void FWaveformEditor::UpdateTransportState()
