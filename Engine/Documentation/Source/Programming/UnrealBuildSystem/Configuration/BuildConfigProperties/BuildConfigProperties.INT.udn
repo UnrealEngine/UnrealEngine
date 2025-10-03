@@ -161,8 +161,6 @@ $ bChainPCHs : Whether PCHs should be chained when compiling with clang.
 
 $ bForceIncludePCHHeadersForGenCppFilesWhenPCHIsDisabled : Whether PCH headers should be force included for gen.cpp files when PCH is disabled.
 
-$ bPreprocessDepends : Generate dependency files by preprocessing. This is only recommended when distributing builds as it adds additional overhead.
-
 $ StaticAnalyzer : Whether static code analysis should be enabled.
 
 $ StaticAnalyzerOutputType : The output type to use for the static analyzer. This is only supported for Clang.
@@ -212,8 +210,6 @@ $ bUseCheckedPhysXLibraries : True if Development and Release builds should use 
 $ bCheckLicenseViolations : Tells the UBT to check if module currently being built is violating EULA.
 
 $ bBreakBuildOnLicenseViolation : Tells the UBT to break build if module currently being built is violating EULA.
-
-$ bUseFastPDBLinking : Whether to use the :FASTLINK option when building with /DEBUG to create local PDBs on Windows. No longer recommended.
 
 $ bCreateMapFile : Outputs a map file as part of the build.
 
