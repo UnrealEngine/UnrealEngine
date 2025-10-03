@@ -16,11 +16,29 @@
 
 #include "Visualizations/PVScaleVisualizationComponent.h"
 #include "DataTypes/PVData.h"
+
+#include "Editor/EditorPerProjectUserSettings.h"
+
 #include "Nodes/PVBaseSettings.h"
 
 #include "Widgets/Input/SNumericEntryBox.h"
 
 #define LOCTEXT_NAMESPACE "PVEditorViewportToolbarSections"
+
+SPVEditorViewport::SPVEditorViewport()
+{
+	if (AdvancedPreviewScene)
+	{
+		if (!GetPreviewProfileController()->SetActiveProfile(UDefaultEditorProfiles::GreyAmbientProfileName.ToString()))
+		{
+			AdvancedPreviewScene->SetProfileIndex(GetDefault<UEditorPerProjectUserSettings>()->AssetViewerProfileIndex);
+		}
+		if (!AdvancedPreviewScene->IsPostProcessingEnabled())
+		{
+			AdvancedPreviewScene->HandleTogglePostProcessing();
+		}
+	}
+}
 
 SPVEditorViewport::~SPVEditorViewport()
 {
@@ -108,6 +126,14 @@ void SPVEditorViewport::BindCommands()
 		FIsActionChecked::CreateSP(this, &SPVEditorViewport::IsAutoFocusViewportChecked));
 }
 
+TSharedRef<FEditorViewportClient> SPVEditorViewport::MakeEditorViewportClient()
+{
+	TSharedRef<FEditorViewportClient> ViewportClient = SPCGEditorViewport::MakeEditorViewportClient();
+	ViewportClient->ExposureSettings.bFixed = true;
+	ViewportClient->ExposureSettings.FixedEV100 = -0.2f;
+	return ViewportClient;
+}
+
 void SPVEditorViewport::InitVisualizationScene()
 {
 	const FString MannequinPath = TEXT("/ProceduralVegetationEditor/Mannequin/Viewport_Mannequin_T_Pose.Viewport_Mannequin_T_Pose");
@@ -119,9 +145,7 @@ void SPVEditorViewport::InitVisualizationScene()
 
 		ManagedResources.Add(MannequinComponent);
 		AdvancedPreviewScene->AddComponent(MannequinComponent, FTransform::Identity);
-		MannequinComponent->SetRelativeLocation(
-			FVector((-FocusBounds.BoxExtent.X - MannequinBounds.BoxExtent.X) * 1.5f - GetMannequinOffset(), 0.0, 0.0)
-		);
+		SetMannequinOffset((-FocusBounds.BoxExtent.X - MannequinBounds.BoxExtent.X) * 1.5f, true);
 	}
 
 	ScaleVisualizationComponent = NewObject<UPVScaleVisualizationComponent>(GetTransientPackage(), NAME_None, RF_Transient);
@@ -169,10 +193,10 @@ TSharedRef<SWidget> SPVEditorViewport::CreateMannequinOffsetWidget() const
 		.AllowSpin(true)
 		.AllowWheel(true)
 		.Delta(5.0f)
-		.MinValue(-100.0f)
-		.MaxValue(500.0f)
-		.MinSliderValue(-100.0f)
-		.MaxSliderValue(500.0f)
+		.MinValue(-2000.0f)
+		.MaxValue(2000.0f)
+		.MinSliderValue(-2000.0f)
+		.MaxSliderValue(2000.0f)
 		.Value_Lambda([this]{ return GetMannequinOffset(); })
 		.OnValueChanged_Lambda([this](const float NewValue)
 			{
@@ -257,15 +281,11 @@ void SPVEditorViewport::SetMannequinOffset(const float NewValue, const bool bSav
 	if (bSaveConfig)
 	{
 		EditorSettings->SaveConfig();
-		return;
 	}
 	
 	if (MannequinComponent)
 	{
-		const FBoxSphereBounds MannequinBounds = MannequinComponent->CalcLocalBounds();
-		MannequinComponent->SetRelativeLocation(
-			FVector((-FocusBounds.BoxExtent.X - MannequinBounds.BoxExtent.X) * 1.5f - EditorSettings->MannequinOffset, 0.0, 0.0)
-		);
+		MannequinComponent->SetRelativeLocation(FVector(EditorSettings->MannequinOffset, 0.0, 0.0));
 		Client->Invalidate();
 	}
 }
