@@ -21,6 +21,7 @@
 	<Property Name="BuildNamePath" Value="$(ProjectName)-$(CL-String)"/>
 	<Option Name="BuildVersion" DefaultValue="$(ProjectName)-CL-$(Change)" Description="Value to set as BuildVersion during compilation"/>
 
+	<Property Name="SharedCloudBuildMetadata" Value="ispreflight=$(ISPreflight);preflightchange=$(PreflightChange);isbuildmachine=$(IsBuildMachine)"/>
 	<Include Script="SharedProperties.xml" />
 
 </BuildGraph>

@@ -482,7 +482,7 @@
 						BuildGroup="$(BuildVersion)" 
 						Type="staged-build" 
 						BaseDir="$(TargetDirectory)" 
-						Metadata="Configuration=Development;dashboard-category=Staged Builds - Cloud" 
+						Metadata="Configuration=Development;dashboard-category=Staged Builds - Cloud;$(SharedCloudBuildMetadata)" 
 						Project="$(TargetProject)" 
 						Platform="$(EditorPlatform)" 
 						Files="#Staged CookedEditor Files"/>
@@ -873,7 +873,7 @@
 						BuildGroup="$(BuildVersion)" 
 						Type="staged-build" 
 						BaseDir="$(TargetDirectory)" 
-						Metadata="cookPlatform=$(StagedPlatformFolder);dashboard-category=Staged Builds - Cloud" 
+						Metadata="cookPlatform=$(StagedPlatformFolder);dashboard-category=Staged Builds - Cloud;$(SharedCloudBuildMetadata)" 
 						Project="$(TargetProject)" 
 						Platform="$(StagedPlatformFolder)" 
 						Files="#$(PlatformStageNodeName) Files"/>
@@ -960,7 +960,7 @@
 						BuildGroup="$(BuildVersion)"
 						Type="packaged-build" 
 						BaseDir="$(TargetDirectory)" 
-						Metadata="cookPlatform=$(StagedPlatformFolder);Configuration=$(PackageConfiguration);dashboard-category=Packaged Builds - Cloud" 
+						Metadata="cookPlatform=$(StagedPlatformFolder);Configuration=$(PackageConfiguration);dashboard-category=Packaged Builds - Cloud;$(SharedCloudBuildMetadata)" 
 						Project="$(TargetProject)" 
 						Platform="$(StagedPlatformFolder)" 
 						Files="#$(PlatformPackageNodeName) $(PackageConfiguration) Files"/>
