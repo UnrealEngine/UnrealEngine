@@ -74,7 +74,7 @@ class PCGEDITOR_API UPCGInteractiveToolSettings_Spline : public UPCGInteractiveT
 protected:
 	virtual const UScriptStruct* GetWorkingDataType() const override;
 	virtual FName GetToolTag() const override;
-	virtual void OnWorkingDataInitialized(FPCGInteractiveToolWorkingData* WorkingData) const override;
+	virtual void PostWorkingDataInitialized(FPCGInteractiveToolWorkingData* WorkingData) const override;
 	virtual void OnPropertyModified(UObject* Object, FProperty* Property) override;
 public:
 	UPROPERTY(EditAnywhere, Category = "Spline")

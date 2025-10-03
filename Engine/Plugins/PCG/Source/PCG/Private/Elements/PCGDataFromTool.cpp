@@ -84,22 +84,22 @@ bool FPCGDataFromToolElement::ExecuteInternal(FPCGContext* Context) const
 	
 	UPCGComponent* PCGComponent = Cast<UPCGComponent>(Context->ExecutionSource.Get());
 
-	if (Settings->ToolTag.IsNone() == false)
+	if (PCGComponent && Settings->ToolTag.IsNone() == false)
 	{
 		FNameBuilder Builder(Settings->ToolTag);
 
 		// This mirrors UPCGInteractiveToolSettings::GetWorkingDataIdentifier
 		if (Settings->DataInstance.IsNone() == false)
 		{
-			Builder.AppendChar(TEXT('_'));
+			Builder.AppendChar(TEXT('.'));
 			Builder.Append(Settings->DataInstance.ToString());
 		}
 
-		FName ToolDataIdentifier = Builder.ToString();
-		
-		if (PCGComponent->ToolDataContainer.ToolData.Contains(ToolDataIdentifier) && PCGComponent->ToolDataContainer.ToolData[ToolDataIdentifier].IsValid())
+		FName WorkingDataIdentifier = Builder.ToString();
+
+		const FPCGInteractiveToolWorkingData* Data = PCGComponent->ToolDataContainer.GetTypedWorkingData<FPCGInteractiveToolWorkingData>(WorkingDataIdentifier);
+		if (Data && Data->IsValid())
 		{
-			const FPCGInteractiveToolWorkingData* Data = PCGComponent->ToolDataContainer.ToolData[ToolDataIdentifier].GetPtr<FPCGInteractiveToolWorkingData>();
 			Data->InitializeRuntimeElementData(Context);
 		}
 		// @todo_pcg

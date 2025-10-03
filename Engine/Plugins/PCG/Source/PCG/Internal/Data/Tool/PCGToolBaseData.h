@@ -41,15 +41,18 @@ struct FPCGInteractiveToolWorkingDataContext
 	virtual ~FPCGInteractiveToolWorkingDataContext() = default;
 
 #if WITH_EDITORONLY_DATA
-	PCG_API FPCGInteractiveToolWorkingDataContext(UPCGComponent* OwningComponent, UInteractiveTool* InteractiveTool, UInteractiveToolPropertySet* PropertySet, FName DataInstanceIdentifier);
-
 	/** The owning PCG Component. Should always be valid. Can be used as an Outer for new objects. */
 	UPROPERTY(Transient)
 	TWeakObjectPtr<UPCGComponent> OwningPCGComponent;
 
-	/** An optional DataInstanceIdentifier. Can be used to find or create a specific object, such as a Spline Component with a certain tag. */
+	/** An optional DataInstanceIdentifier. Can be used to find or create a specific object, such as a Spline Component with a certain tag.
+	 *  Represents a Data Instance of a tool within a PCG graph.*/
 	UPROPERTY(Transient)
 	FName DataInstanceIdentifier;
+
+	/** An optional WorkingDataIdentifier. Takes shape of {ToolTag}.{DataInstanceIdentifier}. Needs to be unique within component storage. */
+	UPROPERTY(Transient)
+	FName WorkingDataIdentifier;
 
 	/** The owning actor. The owning PCG component's outer. Should always be valid. Convenience accessor. */
 	UPROPERTY(Transient)
@@ -73,7 +76,7 @@ struct FPCGInteractiveToolWorkingData : public FPCGInteractiveToolWorkingBaseDat
 	GENERATED_BODY()
 
 	PCG_API bool IsInitialized() const;
-
+	
 	PCG_API virtual bool IsValid() const;
 
 	/** Construct and add pcg data to the runtime context.
@@ -83,8 +86,6 @@ struct FPCGInteractiveToolWorkingData : public FPCGInteractiveToolWorkingBaseDat
 
 #if WITH_EDITORONLY_DATA
 public:
-	DECLARE_DELEGATE_OneParam(FOnInitialized, FPCGInteractiveToolWorkingData*)
-
 	/** Initializes data used by the tool working data. Initialize is called once when the working data is created. */
 	PCG_API void Initialize(const FPCGInteractiveToolWorkingDataContext& Context);
 
@@ -101,17 +102,14 @@ public:
 	/** Called when reset data was specifically requested, for example by the user. */
 	virtual void OnResetToolDataRequested(const FPCGInteractiveToolWorkingDataContext& Context) {}
 
-	PCG_API FOnInitialized& OnInitialized() { return OnInitializedDelegate; }
 private:
 	/** Implement your initialization logic here. Called by Initialize. */
 	PCG_API virtual void InitializeInternal(const FPCGInteractiveToolWorkingDataContext& Context);
+	
 protected:
 	/** Each working data struct keeps track of its generated resources. They have to be reverted during OnToolCancel. */
 	UPROPERTY(Transient)
 	FPCGInteractiveToolWorkingDataGeneratedResources GeneratedResources;
-
-	/** OnInitialized delegate to allow the settings class to do more work. */
-	FOnInitialized OnInitializedDelegate;
 #endif
 
 private:

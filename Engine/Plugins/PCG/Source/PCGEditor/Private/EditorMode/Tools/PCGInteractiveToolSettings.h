@@ -104,12 +104,11 @@ public:
 	{
 		static_assert(TIsDerivedFrom<T, FPCGInteractiveToolWorkingData>::IsDerived, "T needs to be derived from FPCGInteractiveToolWorkingData.");
 
-		FName DataIdentifier = GetWorkingDataIdentifier(DataInstanceIdentifier);
+		FName WorkingDataIdentifier = GetWorkingDataIdentifier(DataInstanceIdentifier);
 		
-		UPCGComponent* PCGComponent = GetWorkingPCGComponent();
-		if (PCGComponent && PCGComponent->ToolDataContainer.ToolData.Contains(DataIdentifier))
+		if (UPCGComponent* PCGComponent = GetWorkingPCGComponent())
 		{
-			return PCGComponent->ToolDataContainer.ToolData[DataIdentifier].GetMutablePtr<T>(); 
+			return PCGComponent->ToolDataContainer.GetMutableTypedWorkingData<T>(WorkingDataIdentifier);
 		}
 
 		return nullptr;
@@ -122,10 +121,9 @@ public:
 
 		FName WorkingDataIdentifier = GetWorkingDataIdentifier(DataInstanceIdentifier);
 
-		UPCGComponent* PCGComponent = GetWorkingPCGComponent();
-		if(PCGComponent && PCGComponent->ToolDataContainer.ToolData.Contains(WorkingDataIdentifier))
+		if (UPCGComponent* PCGComponent = GetWorkingPCGComponent())
 		{
-			return PCGComponent->ToolDataContainer.ToolData[WorkingDataIdentifier].GetPtr<T>(); 
+			return PCGComponent->ToolDataContainer.GetTypedWorkingData<T>(WorkingDataIdentifier);
 		}
 		
 		return nullptr;
@@ -144,9 +142,9 @@ public:
 			{
 				FName WorkingDataIdentifier = GetWorkingDataIdentifier(DataInstanceName);
 			
-				if(PCGComponent->ToolDataContainer.ToolData.Contains(WorkingDataIdentifier))
+				if (T* ToolData = PCGComponent->ToolDataContainer.GetMutableTypedWorkingData<T>(WorkingDataIdentifier))
 				{
-					Result.Add(WorkingDataIdentifier, PCGComponent->ToolDataContainer.ToolData[WorkingDataIdentifier].GetMutablePtr<T>()); 
+					Result.Add(WorkingDataIdentifier, ToolData);
 				}
 			}
 		}
@@ -167,9 +165,9 @@ public:
 			{
 				FName WorkingDataIdentifier = GetWorkingDataIdentifier(DataInstanceName);
 			
-				if(PCGComponent->ToolDataContainer.ToolData.Contains(WorkingDataIdentifier))
+				if (const T* ToolData = PCGComponent->ToolDataContainer.GetTypedWorkingData<T>(WorkingDataIdentifier))
 				{
-					Result.Add(WorkingDataIdentifier, PCGComponent->ToolDataContainer.ToolData[WorkingDataIdentifier].GetPtr<T>()); 
+					Result.Add(WorkingDataIdentifier, ToolData);
 				}
 			}
 		}
@@ -190,7 +188,7 @@ protected:
 	virtual void OnKeyPressed(const FKey& KeyID) override;
 
 	/** Allows to modify the just initialized working data from the editor. This can be used if the initialization of working data requires editor data access. */
-	virtual void OnWorkingDataInitialized(FPCGInteractiveToolWorkingData* WorkingData) const;
+	virtual void PostWorkingDataInitialized(FPCGInteractiveToolWorkingData* WorkingData) const;
 	virtual void OnPropertyModified(UObject* Object, FProperty* Property);
 	virtual void OnRefreshInternal();
 	
