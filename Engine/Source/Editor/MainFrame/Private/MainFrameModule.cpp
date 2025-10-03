@@ -958,7 +958,7 @@ TSharedRef<SWidget> FMainFrameModule::CreateHomeScreenWidget()
 		IWebBrowserSingleton* WebBrowserSingleton = WebBrowserModule.GetSingleton();
 
 		FCreateBrowserWindowSettings WindowSettings;
-		WindowSettings.InitialURL = TEXT("https://editor-website.ol.epicgames.net/en-US");
+		WindowSettings.InitialURL = TEXT("https://editor.unrealengine.com/en-US/recent-projects");
 		WindowSettings.bUseTransparency = true;
 		WindowSettings.BrowserFrameRate = 60;
 
