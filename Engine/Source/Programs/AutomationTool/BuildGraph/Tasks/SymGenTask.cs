@@ -97,7 +97,7 @@ namespace BuildGraph.Tasks
 			// Find the matching files
 			FileReference[] sourceFiles = ResolveFilespec(Unreal.RootDirectory, _parameters.Files, tagNameToFileSet).OrderBy(x => x.FullName).ToArray();
 
-			string radSymDymperExecuable = Unreal.RootDirectory + @"\Engine\Extras\rad\Binaries\Win64\raddbgi_breakpad_from_pdb.exe";
+			string radSymDymperExecuable = Unreal.RootDirectory + @"\Engine\Extras\rad\Binaries\Win64\radbin.exe";
 			string radProcessSymExecuable = Unreal.RootDirectory + @"\Engine\Extras\rad\Binaries\Win64\symbol_path_fixer.exe";
 
 			// Filter out all the symbol files
@@ -185,7 +185,7 @@ namespace BuildGraph.Tasks
 					sourceFile.GetExtension() == ".pdb")
 				{
 					symbolDumperExeForFile = radSymDymperExecuable;
-					dumpSymsArgs = "-pdb:" + sourceFile.FullName + " -out:" + radSymbolTemp + " -exe:" + sourceFile.FullName;
+					dumpSymsArgs = $"--breakpad {sourceFile.FullName} -out:{radSymbolTemp}";
 				}
 				else
 				{
@@ -266,7 +266,7 @@ namespace BuildGraph.Tasks
 				}
 				else
 				{
-					if (BuildHostPlatform.Current.Platform != UnrealTargetPlatform.Mac)
+					if (BuildHostPlatform.Current.Platform != UnrealTargetPlatform.Mac && !bUseRadSym)
 					{
 						// If we fail, lets re-run with a verbose, -v to check for the error we are seeing
 						// -v not available on Mac
