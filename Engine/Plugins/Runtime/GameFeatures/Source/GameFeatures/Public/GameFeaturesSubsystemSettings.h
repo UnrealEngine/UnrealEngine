@@ -42,7 +42,7 @@ public:
 	FString BuiltInGameFeaturePluginsFolder;
 
 public:
-	// Returns true if the specified (fully qualified) path is a game feature plugin
+	// Returns true if the specified (normalized or full) path is a game feature plugin
 	UE_API bool IsValidGameFeaturePlugin(const FString& PluginDescriptorFilename) const;
 
 };

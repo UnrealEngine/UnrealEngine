@@ -8,6 +8,7 @@
 #include "Engine/AssetManager.h"
 #include "GameFeatureData.h"
 #include "GameFeaturesSubsystem.h"
+#include "GameFeaturesSubsystemSettings.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
@@ -284,6 +285,30 @@ namespace GameFeatureVersePathMapper
 		};
 
 		Enumerator(Filter, FindGFDChunks);
+
+		// Find any GFPs that don't have content and assign them to chunk0
+		const UGameFeaturesSubsystemSettings* GameFeaturesSettings = GetDefault<UGameFeaturesSubsystemSettings>();
+		IPluginManager& PluginMan = IPluginManager::Get();
+		TArray<TSharedRef<IPlugin>> AllPlugins = PluginMan.GetDiscoveredPlugins();
+		for (const TSharedRef<IPlugin>& Plugin : AllPlugins)
+		{
+			if (Plugin->CanContainContent())
+			{
+				continue;
+			}
+
+			if (GFPChunks.Contains(Plugin->GetName()))
+			{
+				continue;
+			}
+
+			if (!GameFeaturesSettings->IsValidGameFeaturePlugin(Plugin->GetDescriptorFileName()))
+			{
+				continue;
+			}
+
+			GFPChunks.Emplace(Plugin->GetName(), 0);
+		}
 
 		return GFPChunks;
 	}

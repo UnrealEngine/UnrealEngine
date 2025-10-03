@@ -4,6 +4,7 @@
 #include "Misc/Paths.h"
 
 #include "Containers/StringView.h"
+#include "Containers/Utf8String.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFile.h"
 #include "Internationalization/Internationalization.h"
@@ -396,22 +397,38 @@ static void AddIfDirectoryExists(TArray<FString>& ExtensionDirs, FString&& Dir)
 	}
 }
 
-static void GetExtensionDirsInternal(TArray<FString>& ExtensionDirs, const FString& BaseDir, const FString& SubDir, bool bCheckValid)
+namespace UE::Paths
+{
+	enum class EGetExtensionDirsFlags : uint8
+	{
+		None = 0,
+		WithPlatforms = (1 << 0),
+		CheckValid = (1 << 1)
+	};
+	ENUM_CLASS_FLAGS(EGetExtensionDirsFlags);
+}
+
+static void GetExtensionDirsInternal(TArray<FString>& ExtensionDirs, const FString& BaseDir, const FString& SubDir, UE::Paths::EGetExtensionDirsFlags Flags)
 {
 	AddIfDirectoryExists(ExtensionDirs, FPaths::Combine(BaseDir, SubDir));
 
-	FString PlatformExtensionBaseDir = FPaths::Combine(BaseDir, TEXT("Platforms"));
-	for (const FString& PlatformName : FDataDrivenPlatformInfoRegistry::GetPlatformDirectoryNames(bCheckValid))
+	if (EnumHasAnyFlags(Flags, UE::Paths::EGetExtensionDirsFlags::WithPlatforms))
 	{
-		AddIfDirectoryExists(ExtensionDirs, FPaths::Combine(PlatformExtensionBaseDir, PlatformName, SubDir));
+		const bool bCheckValid = EnumHasAnyFlags(Flags, UE::Paths::EGetExtensionDirsFlags::CheckValid);
+
+		FString PlatformExtensionBaseDir = FPaths::Combine(BaseDir, TEXT("Platforms"));
+		for (const FString& PlatformName : FDataDrivenPlatformInfoRegistry::GetPlatformDirectoryNames(bCheckValid))
+		{
+			AddIfDirectoryExists(ExtensionDirs, FPaths::Combine(PlatformExtensionBaseDir, PlatformName, SubDir));
+		}
 	}
 
 	FString RestrictedBaseDir = FPaths::Combine(BaseDir, TEXT("Restricted"));
-	IFileManager::Get().IterateDirectory(*RestrictedBaseDir, [&ExtensionDirs, SubDir, bCheckValid](const TCHAR* FilenameOrDirectory, bool bIsDirectory)  -> bool
+	IFileManager::Get().IterateDirectory(*RestrictedBaseDir, [&ExtensionDirs, SubDir, Flags](const TCHAR* FilenameOrDirectory, bool bIsDirectory)  -> bool
 	{
 		if (bIsDirectory)
 		{
-			GetExtensionDirsInternal(ExtensionDirs, FilenameOrDirectory, SubDir, bCheckValid);
+			GetExtensionDirsInternal(ExtensionDirs, FilenameOrDirectory, SubDir, Flags);
 		}
 		return true;
 	});
@@ -419,8 +436,23 @@ static void GetExtensionDirsInternal(TArray<FString>& ExtensionDirs, const FStri
 
 TArray<FString> FPaths::GetExtensionDirs(const FString& BaseDir, const FString& SubDir, bool bCheckValid)
 {
+	using namespace UE::Paths;
+
+	EGetExtensionDirsFlags Flags = EGetExtensionDirsFlags::WithPlatforms;
+	if (bCheckValid)
+	{
+		Flags |= EGetExtensionDirsFlags::CheckValid;
+	}
+
 	TArray<FString> ExtensionDirs;
-	GetExtensionDirsInternal(ExtensionDirs, BaseDir, SubDir, bCheckValid);
+	GetExtensionDirsInternal(ExtensionDirs, BaseDir, SubDir, Flags);
+	return ExtensionDirs;
+}
+
+TArray<FString> FPaths::GetNonPlatformExtensionDirs(const FString& BaseDir, const FString& SubDir)
+{
+	TArray<FString> ExtensionDirs;
+	GetExtensionDirsInternal(ExtensionDirs, BaseDir, SubDir, UE::Paths::EGetExtensionDirsFlags::None);
 	return ExtensionDirs;
 }
 
