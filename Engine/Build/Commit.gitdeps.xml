@@ -103408,7 +103408,6 @@
     <File Name="Engine/Plugins/Experimental/CineCameraRigs/Content/AttachMount/M_CineCameraAttachMount_Preview.uasset" Hash="c80e11573b5faefe05b317850a69fbfa44189461" />
     <File Name="Engine/Plugins/Experimental/CineCameraRigs/Content/AttachMount/M_CineCameraAttachMount_PreviewBack.uasset" Hash="fff8cb8249154cb2eaef4d56ce653f2e1c2f223e" />
     <File Name="Engine/Plugins/Experimental/CineCameraRigs/Content/AttachMount/SM_CineCameraAttachMount_PreviewMesh.uasset" Hash="1c18dcd5968a8ff4bcba85c2ee67813da570f8e4" />
-    <File Name="Engine/Plugins/Experimental/CineCameraRigs/Content/RigRail/CineCameraRigRail_POC_Widget.uasset" Hash="7b545a29bf63f0e488de394e5215de4775de0ed3" />
     <File Name="Engine/Plugins/Experimental/CineCameraRigs/Content/RigRail/M_RigRail.uasset" Hash="156be6b1048b6752cfb5cecea23de9b267fef900" />
     <File Name="Engine/Plugins/Experimental/CineCameraRigs/Content/RigRail/M_UI_RigRailSpeed.uasset" Hash="3769d58fd78649690ae804e83df35b4a8b1f8aa7" />
     <File Name="Engine/Plugins/Experimental/CineCameraRigs/Content/RigRail/T_RigRailDefault.uasset" Hash="a9371d0f914c71f42b1f48e05ad1b19eaf64105f" />
@@ -185589,7 +185588,6 @@
     <Blob Hash="7b5074ffe14e29d564707f4942ce25c9ab9a2c89" Size="367" PackHash="b209bdedceda3102cb2164fcc1d8a98045da6692" PackOffset="51800" />
     <Blob Hash="7b53447f96beb678dfc9c953f94cbd9acd7dbc54" Size="1482" PackHash="2bd2e626b157c4ba8faf2d3e98da0f29bce70fb2" PackOffset="97981" />
     <Blob Hash="7b5413a9050d88bbe01cf06914c72ef5922d4053" Size="6130" PackHash="ee3b6e8c8178b0659a89066d47d97f1489271a8f" PackOffset="1690857" />
-    <Blob Hash="7b545a29bf63f0e488de394e5215de4775de0ed3" Size="2732386" PackHash="d608f2bb2c754042bbf2698ea4c0a1674ac093bc" PackOffset="8" />
     <Blob Hash="7b5484ccfe6aab9dfaafd0d7963d80c2d824e880" Size="28759" PackHash="9bbf559ad2db603119295a38a93f4d162bf19255" PackOffset="1452442" />
     <Blob Hash="7b554149527b08b7ad755058ed4fe3ff7fe2a651" Size="217798" PackHash="0f843187b7f078b327ab7c5e4c6d945bc931d0e3" PackOffset="8" />
     <Blob Hash="7b56a97220d76c09c4b408a9689dfc84ac46cc3f" Size="25880" PackHash="72b20ed2a0d35dc4a30a10460c6b4f307297e2dd" PackOffset="1808984" />
@@ -237603,7 +237601,6 @@
     <Pack Hash="d6010bacb3ce8d4749bf5d3d7e2631c0e9831a6e" Size="505037" CompressedSize="68127" RemotePath="UnrealEngine-34712492" />
     <Pack Hash="d607f29aa5bc5b132627c6c413f3862c2bff0f8d" Size="12727965" CompressedSize="11715354" RemotePath="UnrealEngine-40643096" />
     <Pack Hash="d60828d3c682483a4917229445206082efc94c80" Size="2094600" CompressedSize="967947" RemotePath="UnrealEngine-33809424" />
-    <Pack Hash="d608f2bb2c754042bbf2698ea4c0a1674ac093bc" Size="2732394" CompressedSize="333601" RemotePath="UnrealEngine-35669040" />
     <Pack Hash="d609d94e40d0e31075796c341b52f734e50754b7" Size="15071888" CompressedSize="1350365" RemotePath="UnrealEngine-46538892" />
     <Pack Hash="d60bce02da90f66776d752503897c6aa3b3d1ab8" Size="2097103" CompressedSize="256973" RemotePath="UnrealEngine-30299535" />
     <Pack Hash="d60cbbbf6c97937b0044c875f805cc9f11e2c89c" Size="15712492" CompressedSize="2480302" RemotePath="UnrealEngine-45911827" />
