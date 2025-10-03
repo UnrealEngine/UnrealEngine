@@ -1473,7 +1473,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 	}
 }
 
-TEST_CASE_NAMED(FJsonSerializerMacrosTest, "System::Engine::FileSystem::JSON::MacroToSerializeMembers", "[ApplicationContextMask][SmokeFilter]")
+TEST_CASE_NAMED(FJsonSerializerMacroTestSerializeMembersOf, "System::Engine::FileSystem::JSON::MacroToSerializeMembers", "[ApplicationContextMask][SmokeFilter]")
 {
 	struct FJsonStruct : public FJsonSerializable
 	{
@@ -1511,6 +1511,49 @@ TEST_CASE_NAMED(FJsonSerializerMacrosTest, "System::Engine::FileSystem::JSON::Ma
 	CHECK(JsonStructTarget.VarInt == 2);
 	CHECK(JsonStructTarget.VarSerializable.SubVarInt == 10);
 	CHECK(JsonStructTarget.VarSerializable.SubVarString == TEXT("abc"));
+
+	FString ToJsonResult = JsonStructTarget.ToJson(/*bPrettyPrint*/false);
+	CHECK(ToJsonResult == SourceJsonString);
+}
+
+TEST_CASE_NAMED(FJsonSerializerMacroTestSerializeSharedPtr, "System::Engine::FileSystem::JSON::MacroToSerializeSharedPtr", "[ApplicationContextMask][SmokeFilter]")
+{
+	struct FJsonStruct : public FJsonSerializable
+	{
+		struct FSubJsonStruct : public FJsonSerializable
+		{
+			int32 SubVarInt;
+			FString SubVarString;
+
+			FSubJsonStruct(int32 InSubVarInt = 0, FStringView InSubVarString = TEXTVIEW(""))
+				: SubVarInt(InSubVarInt)
+				, SubVarString(InSubVarString)
+			{
+			}
+
+			BEGIN_JSON_SERIALIZER
+				JSON_SERIALIZE("sub_var_int", SubVarInt);
+				JSON_SERIALIZE("sub_var_string", SubVarString);
+			END_JSON_SERIALIZER
+		};
+
+		int32 VarInt = 0;
+		TSharedPtr<FSubJsonStruct> VarSerializable;
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE("var_int", VarInt);
+			JSON_SERIALIZE_SHARED_OBJECT_SERIALIZABLE("var_shared_ptr", VarSerializable);
+		END_JSON_SERIALIZER;
+	};
+
+	const TCHAR* SourceJsonString = TEXT("{\"var_int\":2,\"var_shared_ptr\":{\"sub_var_int\":10,\"sub_var_string\":\"abc\"}}");
+
+	FJsonStruct JsonStructTarget;
+	JsonStructTarget.FromJson(SourceJsonString);
+
+	CHECK(JsonStructTarget.VarInt == 2);
+	CHECK(JsonStructTarget.VarSerializable->SubVarInt == 10);
+	CHECK(JsonStructTarget.VarSerializable->SubVarString == TEXT("abc"));
 
 	FString ToJsonResult = JsonStructTarget.ToJson(/*bPrettyPrint*/false);
 	CHECK(ToJsonResult == SourceJsonString);
