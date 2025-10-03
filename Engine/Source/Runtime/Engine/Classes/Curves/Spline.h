@@ -56,11 +56,9 @@ struct FSpline
 	ENGINE_API void SetSplinePointType(int32 Index, EInterpCurveMode Type);
 	ENGINE_API EInterpCurveMode GetSplinePointType(int32 Index) const;
 
-	ENGINE_API void SetParameterAtIndex(int32 Index, float Parameter);
 	ENGINE_API float GetParameterAtIndex(int32 Index) const;
 	ENGINE_API float GetParameterAtDistance(float Distance) const;
 	ENGINE_API float GetDistanceAtParameter(float Parameter) const;
-	ENGINE_API int32 GetIndexAtParameter(float Parameter) const;
 
 	ENGINE_API FQuat GetOrientation(int32 Index) const;
 	ENGINE_API void SetOrientation(int32 Index, const FQuat& InOrientation);

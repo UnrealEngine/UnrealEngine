@@ -126,8 +126,7 @@ public:
 
 	static constexpr int32 WindowSize = Degree + 1;
 	using FWindow = TStaticArray<const ValueType*, WindowSize>;
-	using FWindowStore = TStaticArray<ValueType, WindowSize>;
-	
+
 	DECLARE_SPLINE_TYPE_ID(
 		BSplineNameSelector<DEGREE>::Name,
 		*TSplineValueTypeTraits<VALUETYPE>::Name
@@ -276,9 +275,7 @@ public:
 		if (NumValues == 0) return ValueType();
 		if (NumValues == 1) return GetValue(0);
 
-		FWindow Window;
-		FWindowStore Scratch;
-		FindWindow(Parameter, Window, Scratch);
+		FWindow Window = FindWindow(Parameter);
 
 		// If FindWindow fails, it will return an array of nullptr.
 		if (Window[0] == nullptr) return ValueType();
@@ -1191,12 +1188,12 @@ private:
 		return Degree;
 	}
 
-	virtual void FindWindow(float Parameter, FWindow& OutWindow, FWindowStore& Scratch) const
+	virtual FWindow FindWindow(float Parameter) const
 	{
-		OutWindow = {};
+		FWindow Window = {};
 		if (NumKeys() < Degree + 1)
 		{
-			return;
+			return Window;
 		}
 
 		int32 Span = FindKnotSpan(Parameter);
@@ -1211,7 +1208,7 @@ private:
 			{
 				int32 Index = (Span - Degree + i) % NumPoints;
 				if (Index < 0) Index += NumPoints;
-				OutWindow[i] = &GetValue(Index);
+				Window[i] = &GetValue(Index);
 			}
 		}
 		else
@@ -1222,10 +1219,12 @@ private:
 				const int32 Index = Span - Degree + i;
 				if (Index >= 0 && Index < NumKeys())
 				{
-					OutWindow[i] = &GetValue(Index);
+					Window[i] = &GetValue(Index);
 				}
 			}
 		}
+
+		return Window;
 	}
 
 	/**

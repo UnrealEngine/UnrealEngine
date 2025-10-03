@@ -116,6 +116,7 @@ struct TTangentBezierControlPoint
 			&& TangentMode == Other.TangentMode;
 	}
 };
+	
 /**
  * A spline that provides tangent-based control over curve shape while using 
  * piecewise Bezier curves internally for evaluation. Supports both manual
@@ -128,14 +129,8 @@ class TTangentBezierSpline :
 {
 public:
 	typedef typename TSplineWrapper<TPolyBezierSpline<VALUETYPE>>::ValueType ValueType;
-	
-	using TSplineWrapper<TPolyBezierSpline<ValueType>>::InternalSpline;
-	
+	using TSplineWrapper<TPolyBezierSpline<VALUETYPE>>::InternalSpline;
 	using FTangentBezierControlPoint = TTangentBezierControlPoint<ValueType>;
-	using FPolyBezierSpline = TPolyBezierSpline<ValueType>;
-	
-	using FWindow      = typename FPolyBezierSpline::FWindow;
-	using FWindowStore = typename FPolyBezierSpline::FWindowStore;
 
 	// Generate compile-time type ID for TangentBezier
 	DECLARE_SPLINE_TYPE_ID(
@@ -143,20 +138,15 @@ public:
 		*TSplineValueTypeTraits<VALUETYPE>::Name
 	);
 	
-	TTangentBezierSpline()
-	{
-		InstallFindWindowOverride();
-	}
-	
+	TTangentBezierSpline() = default;
 	virtual ~TTangentBezierSpline() override = default;
 	
 	/** Default constructor with at least one segment */
 	TTangentBezierSpline(const ValueType& StartPoint, const ValueType& EndPoint)
-		: TTangentBezierSpline()
+		: Tension(0.0f)
+		, TangentModes({ETangentMode::Auto, ETangentMode::Auto})
 	{
-		Tension = 0.f;
-		TangentModes = {ETangentMode::Auto, ETangentMode::Auto};
-		AssignInternalSpline(FPolyBezierSpline3d::CreateLine(StartPoint, EndPoint));
+		InternalSpline = FPolyBezierSpline3d::CreateLine(StartPoint, EndPoint);
 	}
 
 	/**
@@ -168,24 +158,22 @@ public:
 		const ValueType& StartTangent,
 		const ValueType& EndTangent,
 		bool bAutoTangents = false)
-		: TTangentBezierSpline()
+		: Tension(0.0f)
+		, TangentModes({bAutoTangents ? ETangentMode::Auto : ETangentMode::User,
+							bAutoTangents ? ETangentMode::Auto : ETangentMode::User})
 	{
-		Tension = 0.f;
-		TangentModes = {bAutoTangents ? ETangentMode::Auto : ETangentMode::User,
-						bAutoTangents ? ETangentMode::Auto : ETangentMode::User};
-		AssignInternalSpline( FPolyBezierSpline3d(StartPoint,
+		InternalSpline = FPolyBezierSpline3d(StartPoint,
 											StartPoint + StartTangent / 3.0f,
 											EndPoint - (EndTangent / 3.0f),
-											EndPoint));
+											EndPoint);
 	}
    
     /**  Copy constructor */
     TTangentBezierSpline(const TTangentBezierSpline& Other)
-	    : TTangentBezierSpline()
+	    : Tension(Other.Tension)
+	    , TangentModes(Other.TangentModes)
     {
-		Tension = Other.Tension;
-		TangentModes = Other.TangentModes;
-		AssignInternalSpline(Other.InternalSpline);
+		InternalSpline = Other.InternalSpline;
     }
 
     /**  Copy assignment */
@@ -196,33 +184,10 @@ public:
             Tension = Other.Tension;
             TangentModes = Other.TangentModes;
 			bStationaryEndpoint = Other.bStationaryEndpoint;
-            AssignInternalSpline(Other.InternalSpline);
+            InternalSpline = Other.InternalSpline;
         }
         return *this;
     }
-
-	/** Move constructor */
-	TTangentBezierSpline(TTangentBezierSpline&& Other) noexcept
-		: TTangentBezierSpline() 
-	{
-		Tension = Other.Tension;
-		TangentModes = MoveTemp(Other.TangentModes);
-		bStationaryEndpoint = Other.bStationaryEndpoint;
-		AssignInternalSpline(MoveTemp(Other.InternalSpline));
-	}
-
-	/** Move assignment */
-	TTangentBezierSpline& operator=(TTangentBezierSpline&& Other) noexcept
-	{
-		if (this != &Other)
-		{
-			Tension = Other.Tension;
-			TangentModes = MoveTemp(Other.TangentModes);
-			bStationaryEndpoint = Other.bStationaryEndpoint;
-			AssignInternalSpline(MoveTemp(Other.InternalSpline));
-		}
-		return *this;
-	}
 
 	virtual bool IsEqual(const ISplineInterface* OtherSpline) const override
 	{
@@ -251,7 +216,6 @@ public:
 		if (Ar.IsLoading())
 		{
 			TangentModes.SetNum(NumTangentModes);
-			InstallFindWindowOverride();
 		}
         
 		for (int32 i = 0; i < NumTangentModes; ++i)
@@ -265,6 +229,7 @@ public:
 			}
 		}
 		Ar << bStationaryEndpoint;
+		
         return true;
     }
 
@@ -298,7 +263,7 @@ public:
 		TTangentBezierSpline Result;
         
 		// Clear the default initialization
-		Result.AssignInternalSpline(FPolyBezierSpline3d::CreateLine(StartPoint, EndPoint));
+		Result.InternalSpline = FPolyBezierSpline3d::CreateLine(StartPoint, EndPoint);
 		
         Result.Reparameterize(EParameterizationPolicy::Uniform);
         return Result;
@@ -324,9 +289,9 @@ public:
         TTangentBezierSpline Result;
         
         // Clear the default initialization
-        Result.AssignInternalSpline(FPolyBezierSpline3d::CreateCircleArc(
-            Center, Radius, StartAngle, EndAngle, NumSegments));
-		
+        Result.InternalSpline = FPolyBezierSpline3d::CreateCircleArc(
+            Center, Radius, StartAngle, EndAngle, NumSegments);
+        
 		// Set up tangent status for all points
 		Result.TangentModes.Init(ETangentMode::Auto, Result.GetNumPoints());
         
@@ -351,8 +316,9 @@ public:
     {
         // Create the circle
         TTangentBezierSpline Result;
-        Result.AssignInternalSpline(FPolyBezierSpline3d::CreateCircle(
-            ValueType(Center), Radius, NumSegments));
+        Result.InternalSpline = FPolyBezierSpline3d::CreateCircle(
+            ValueType(Center), Radius, NumSegments);
+        
         // Set up tangent status for all points
 		Result.TangentModes.Init(ETangentMode::Auto, Result.GetNumPoints());
 		
@@ -378,9 +344,9 @@ public:
     {
         // Create the ellipse
         TTangentBezierSpline Result;
-        Result.AssignInternalSpline(FPolyBezierSpline3d::CreateEllipse(
-            Center, RadiusX, RadiusY, NumSegments));
-		
+        Result.InternalSpline = FPolyBezierSpline3d::CreateEllipse(
+            Center, RadiusX, RadiusY, NumSegments);
+        
 		// Set up tangent status for all points
 		Result.TangentModes.Init(ETangentMode::Auto, Result.GetNumPoints());
         
@@ -394,7 +360,7 @@ public:
 		TUniquePtr<TTangentBezierSpline<VALUETYPE>> Clone = MakeUnique<TTangentBezierSpline<VALUETYPE>>();
     
 		// Copy internal spline
-		Clone->AssignInternalSpline(this->InternalSpline);
+		Clone->InternalSpline = this->InternalSpline;
     
 		// Copy tangent settings
 		Clone->Tension = this->Tension;
@@ -1059,7 +1025,6 @@ public:
 		{
 			return;
 		}
-		
 		// special case for handling the last point and second last point
 		if (NumPoints == 1)
 		{
@@ -1079,25 +1044,15 @@ public:
 			TangentModes.RemoveAt(Index);
 			return;
 		}
-
-		// Index 1 can be assumed valid after special casing 1 and 2 point splines.
-		ValueType StartTangentIn = GetTangentIn(1);
-		
+    
 		// Remove the corresponding tangent mode
 		if (TangentModes.IsValidIndex(Index))
 		{
 			TangentModes.RemoveAt(Index);
 		}
-		
-		InternalSpline.RemovePoint(Index);
 
-		// If Index is 0, we are deleting the first segment. This segment stores the in tangent of point 1.
-		// Because the segment is going away, we need to restore the user-specified tangent (if possible).
-		if (Index == 0 && TangentModes.IsValidIndex(0) && TangentModes[0] == ETangentMode::User)
-		{
-			SetTangentIn(0, StartTangentIn);
-		}
-		
+		InternalSpline.RemovePoint(Index);
+    
 		// Ensure tangent modes array size matches number of points after removal
 		if (TangentModes.Num() > GetNumPoints())
 		{
@@ -1306,31 +1261,28 @@ public:
 		{
 			return;
 		}
-
-		int32 SegmentIndex = INDEX_NONE;
-		if (Index == 0)
-		{
-			if (InternalSpline.IsClosedLoop())
-			{
-				SegmentIndex = GetNumberOfSegments() - 1;
-			}
-		}
-		else
-		{
-			SegmentIndex = Index - 1;
-		}
-
-		if (SegmentIndex != INDEX_NONE)
-		{
-			const int32 BezierIndex = SegmentIndex * 4 + 2;
-			
-			if (BezierIndex < InternalSpline.NumKeys())
-			{
-				ValueType P3 = InternalSpline.GetValue(BezierIndex + 1);
-				ValueType P2 = P3 - NewTangent / 3.0f;
-				UpdateBezierControlPoint(BezierIndex, P2);
-			}
-		}
+		
+        if (Index == 0)
+        {
+            // Special case for first point in closed loop
+            if (InternalSpline.IsClosedLoop() && GetNumberOfSegments() > 0)
+            {
+                const int32 LastSegment = GetNumberOfSegments() - 1;
+                ValueType P3 = InternalSpline.GetValue(LastSegment * 4 + 3);
+                ValueType P2 = P3 - (NewTangent / 3.0f);
+                UpdateBezierControlPoint(LastSegment * 4 + 2, P2);
+            }
+            return;
+        }
+        
+        // Normal case - update previous segment's P2 control point
+        const int32 BezierIndex = (Index - 1) * 4 + 2;
+        if (BezierIndex < InternalSpline.NumKeys())
+        {
+            ValueType P3 = InternalSpline.GetValue(BezierIndex + 1);
+            ValueType P2 = P3 - (NewTangent / 3.0f);
+            UpdateBezierControlPoint(BezierIndex, P2);
+        }
     }
     
     /** Sets tangent out for the specified point */
@@ -1388,7 +1340,7 @@ public:
 	  */
 	void SetPointTangentMode(int32 Index, ETangentMode Mode)
 	{
-		if (Index < 0 || Index >= GetNumPoints())
+		if (Index < 0 || Index > GetNumPoints())
 		{
 			return;
 		}
@@ -1416,7 +1368,15 @@ public:
 		const int32 ControlPointIndex = (Index == 0) ? 0 : ((Index - 1) * 4 + 3);
 		const int32 NewIndex = (InternalSpline.SetParameter(ControlPointIndex, NewParameter) + 1) / 4;
 
-		UpdateTangents();
+		// We likely need to do better in PolyBezier's SetParameter to account for user tangents, but this works for now.
+		if (NewIndex != Index)
+		{
+			UpdateTangents();
+
+			UE_LOG(LogSpline, Verbose, TEXT("\t"));
+			UE_LOG(LogSpline, Verbose, TEXT("After Tangent Recompute:"));
+			InternalSpline.Dump();
+		}
 
 		return NewIndex;
     }
@@ -1461,35 +1421,38 @@ public:
 	void UpdatePointTangents(int32 Index, ETangentMode Mode)
 	{
 		const int32 NumPoints = GetNumPoints();
-		const int32 NumSegments = GetNumberOfSegments();
-		
 		if (Index < 0 || Index >= NumPoints || Mode == ETangentMode::User || Mode == ETangentMode::Broken)
 		{
 			// Invalid index or user-defined mode, no action needed
 			return;
 		}
- 
+		
+
 		// Get the position of the current point
 		const ValueType& Current = GetValue(Index);
+
 		// Get previous and next points (handling closed loop case)
 		const ValueType& Prev = (Index > 0) ? GetValue(Index - 1) : (IsClosedLoop() ? GetValue(NumPoints - 1) : Current);
+
 		const ValueType& Next = (Index < NumPoints - 1) ? GetValue(Index + 1) : (IsClosedLoop() ? GetValue(0) : Current);
-		const float CurrentParam = GetParameter(Index);
-		float PrevParam = Index > 0 ? GetParameter(Index - 1) : CurrentParam;
-		float NextParam = Index < NumPoints - 1 ? GetParameter(Index + 1) : CurrentParam;
- 
-		// If we are closed and updating the first or last point, we need to do some special work to get virtual PrevParam or NextParam
-		// The 'virtual' parameter is not the actual parameter of the previous or next point, but the current parameter +- the knot delta.
-		if (IsClosedLoop())
+
+		// Get actual parameter values for points
+		float PrevParam = (Index > 0)
+			                  ? static_cast<float>(Index - 1)
+			                  : (IsClosedLoop() ? static_cast<float>(NumPoints - 1) : static_cast<float>(Index));
+
+		float CurrentParam = static_cast<float>(Index);
+
+		float NextParam = (Index < NumPoints - 1) ? static_cast<float>(Index + 1) : (IsClosedLoop() ? 0.0f : static_cast<float>(Index));
+
+		// Adjust params for closed loop to ensure proper weighting
+		if (IsClosedLoop() && Index == 0)
 		{
-			if (Index == 0)
-			{
-				PrevParam = CurrentParam - GetSegmentParameterRange(NumSegments - 1).Length();
-			}
-			else if (Index == NumPoints - 1)
-			{
-				NextParam = CurrentParam + GetSegmentParameterRange(NumSegments - 1).Length();
-			}
+			PrevParam -= static_cast<float>(NumPoints); // Make previous parameter negative for proper delta
+		}
+		else if (IsClosedLoop() && Index == NumPoints - 1)
+		{
+			NextParam += static_cast<float>(NumPoints); // Make next parameter greater than NumPoints for proper delta
 		}
 
 		// Calculate tangents based on mode
@@ -1541,27 +1504,25 @@ public:
 
 		case ETangentMode::Linear:
 			{
-				// Linear tangents should also be per-unit-parameter
+				// Previous segment tangent (incoming)
 				if (Index > 0 || IsClosedLoop())
 				{
-					float PrevToCurDiff = FMath::Max<float>(UE_KINDA_SMALL_NUMBER, CurrentParam - PrevParam);
-					InTangent = (Current - Prev) / PrevToCurDiff;
+					InTangent = Current - Prev;
 				}
 				else
 				{
 					InTangent = ValueType();
 				}
 
+				// Next segment tangent (outgoing)
 				if (Index < NumPoints - 1 || IsClosedLoop())
 				{
-					float CurToNextDiff = FMath::Max<float>(UE_KINDA_SMALL_NUMBER, NextParam - CurrentParam);
-					OutTangent = (Next - Current) / CurToNextDiff;
+					OutTangent = Next - Current;
 				}
 				else
 				{
 					OutTangent = ValueType();
 				}
-
 			}
 			break;
 
@@ -1580,9 +1541,7 @@ public:
 		default:
 			// Default to Auto mode if unknown
 			{
-				float PrevToNextParamDiff = FMath::Max<float>(UE_KINDA_SMALL_NUMBER, NextParam - PrevParam);
-				ValueType Tangent = ((Next - Prev) / PrevToNextParamDiff) * (1.0f - Tension);
-
+				ValueType Tangent = (Next - Prev) * (1.0f - Tension);
 				InTangent = Tangent;
 				OutTangent = Tangent;
 			}
@@ -1681,39 +1640,6 @@ protected:
 	}
 private:
 
-	void InstallFindWindowOverride()
-	{
-		InternalSpline.SetFindWindowOverride(&RescaleNormalizedHandlesForSegment);
-	}
-	
-	// ONLY adjusts P1/P2 in caller-provided scratch; generic over WindowSize
-	static void RescaleNormalizedHandlesForSegment(FWindow& Window, int32 SegmentIndex,  const FInterval1f& SegRange, FWindowStore& Scratch)
-	{
-		// bail if window not complete
-		if (!Math::FSplineValidation::IsValidWindow(Window))
-		{
-			return;
-		}
-
-		const float L = SegRange.Length();
-
-		const ValueType& P0 = *Window[0];
-		const ValueType& P1 = *Window[1];
-		const ValueType& P2 = *Window[2];
-		const ValueType& P3 = *Window[3];
-
-		// Storage is *normalized*; convert to world-param Bezier CPs
-		const ValueType TOut = (P1 - P0) * 3.0f; // normalized tangent @ start
-		const ValueType TIn  = (P3 - P2) * 3.0f; // normalized tangent @ end
-
-		// Only write adjusted P1/P2 into scratch; keep P0,P3 pointers intact
-		Scratch[1] = P0 + (TOut / 3.0f) * L;
-		Scratch[2] = P3 - (TIn  / 3.0f) * L;
-
-		Window[1] = &Scratch[1];
-		Window[2] = &Scratch[2];
-	}
-	
 	static bool IsCurveKey(ETangentMode Mode)
 	{
 		return ((Mode == ETangentMode::Auto) || (Mode == ETangentMode::AutoClamped) || (Mode == ETangentMode::User) || (Mode == ETangentMode::Broken));
@@ -1778,16 +1704,7 @@ private:
     	}
     	return false;
     }
-	void AssignInternalSpline(const FPolyBezierSpline& NewSpline)
-	{
-		InternalSpline = NewSpline;
-		InstallFindWindowOverride();
-	}
-	void AssignInternalSpline(FPolyBezierSpline&& NewSpline)
-	{
-		InternalSpline = MoveTemp(NewSpline);
-		InstallFindWindowOverride();
-	}
+
 protected:
 	/* Tension parameter for auto-computed tangents [0,1] */
 	float Tension = 0.0f;
@@ -1796,7 +1713,6 @@ protected:
 	TArray<ETangentMode> TangentModes;
 
 	bool bStationaryEndpoint = false;
-
 };
 
 using FTangentBezierSpline3f = TTangentBezierSpline<FVector3f>; 
