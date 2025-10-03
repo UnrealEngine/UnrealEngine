@@ -260,6 +260,8 @@ namespace UE::Audio::Insights
 				{
 					EntryRef.AudioBusType = Msg.AudioBusType;
 				}
+
+				OnAudioBusStarted.ExecuteIfBound(Msg.AudioBusId);
 			}
 		});
 
@@ -331,7 +333,15 @@ namespace UE::Audio::Insights
 			if (OutEntry && (*OutEntry)->Timestamp < Msg.Timestamp)
 			{
 #if WITH_EDITOR
-				const FAudioBusDashboardEntry& EntryRef = *OutEntry->Get();
+				// Turn off audio bus entry activity, do not remove it since we are in Editor mode.
+				// We keep in the dashboard all registered audio bus assets from Content Browser
+				FAudioBusDashboardEntry& EntryRef = *OutEntry->Get();
+
+				EntryRef.bHasActivity = false;
+
+				TArray<float>& EnvelopeValues = EntryRef.AudioMeterInfo->EnvelopeValues;
+				FMemory::Memzero(EnvelopeValues.GetData(), EnvelopeValues.Num() * sizeof(float));
+
 				if (EntryRef.AudioBusType == EAudioBusType::CodeGenerated)
 #endif  // WITH_EDITOR
 				{

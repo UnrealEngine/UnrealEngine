@@ -66,6 +66,7 @@ namespace UE::Audio::Insights
 
 		AudioBusProvider->OnAudioBusAdded.BindRaw(this, &FAudioBusDashboardViewFactory::HandleOnAudioBusAdded);
 		AudioBusProvider->OnAudioBusRemoved.BindRaw(this, &FAudioBusDashboardViewFactory::HandleOnAudioBusRemoved);
+		AudioBusProvider->OnAudioBusStarted.BindRaw(this, &FAudioBusDashboardViewFactory::HandleOnAudioBusStarted);
 		AudioBusProvider->OnAudioBusListUpdated.BindRaw(this, &FAudioBusDashboardViewFactory::RequestListRefresh);
 		AudioBusProvider->OnTimeMarkerUpdated.BindRaw(this, &FAudioBusDashboardViewFactory::HandleOnTimeMarkerUpdated);
 	}
@@ -251,6 +252,11 @@ namespace UE::Audio::Insights
 		{
 			UpdateAudioMeters();
 			bListRefreshed = false;
+		}
+		else if (bShouldReactivateAudioMeters)
+		{
+			ReactivateAudioMeters();
+			bShouldReactivateAudioMeters = false;
 		}
 	}
 
@@ -552,6 +558,33 @@ namespace UE::Audio::Insights
 		}
 	}
 
+	void FAudioBusDashboardViewFactory::ReactivateAudioMeters()
+	{
+		using namespace FAudioBusDashboardViewFactoryPrivate;
+
+		for (auto It = PendingToReactivateAudioBusIds.CreateIterator(); It; ++It)
+		{
+			const TSharedPtr<IDashboardDataViewEntry>* FoundEntry = DataViewEntries.FindByPredicate([&AudioBusId = *It](const TSharedPtr<IDashboardDataViewEntry>& Entry)
+				{
+					const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*Entry);
+
+					return AudioBusDashboardEntry.AudioBusId == AudioBusId;
+				});
+
+			if (FoundEntry)
+			{
+				const TSharedPtr<IDashboardDataViewEntry> Entry = *FoundEntry;
+				const FAudioBusDashboardEntry& AudioBusDashboardEntry = CastEntry(*Entry);
+
+				SendAudioBusEnvelopeFollowerCVar(true, AudioBusDashboardEntry.AudioBusId);
+				FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName(), AudioBusMeterTextColor);
+				FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(AudioBusDashboardEntry.AudioBusId, AudioBusDashboardEntry.AudioMeterInfo, AudioBusDashboardEntry.GetDisplayName());
+
+				It.RemoveCurrent();
+			}
+		}
+	}
+
 	void FAudioBusDashboardViewFactory::HandleOnAudioBusAdded(const uint32 InAudioBusId)
 	{
 		RequestListRefresh();
@@ -564,6 +597,15 @@ namespace UE::Audio::Insights
 		SendAudioBusEnvelopeFollowerCVar(false, InAudioBusId);
 		FAudioMeterProvider::OnRemoveAudioMeter.ExecuteIfBound(InAudioBusId);
 		RequestListRefresh();
+	}
+
+	void FAudioBusDashboardViewFactory::HandleOnAudioBusStarted(const uint32 InAudioBusId)
+	{
+		if (CheckedAudioBuses.Contains(InAudioBusId))
+		{
+			PendingToReactivateAudioBusIds.Emplace(InAudioBusId);
+			bShouldReactivateAudioMeters = true;
+		}
 	}
 
 	void FAudioBusDashboardViewFactory::HandleOnTimeMarkerUpdated()
