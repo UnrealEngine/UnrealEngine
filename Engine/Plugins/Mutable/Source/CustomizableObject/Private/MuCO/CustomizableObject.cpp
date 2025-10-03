@@ -630,6 +630,14 @@ void UModelResources::InitCookData(UObject& InCustomizableObject)
 
 		StreamedExtensionData.Emplace(Container);
 	}
+
+	for (FCustomizableObjectResourceData& ResourceData : AlwaysLoadedExtensionData)
+	{
+		for (const UCustomizableObjectExtension* Extension : AllExtensions)
+		{
+			Extension->MovePrivateReferencesToContainer(ResourceData.Data, &InCustomizableObject);
+		}
+	}
 }
 
 
