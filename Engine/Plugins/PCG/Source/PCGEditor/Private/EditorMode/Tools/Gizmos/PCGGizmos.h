@@ -66,5 +66,8 @@ private:
 	bool bDrawExtents = true;
 
 	UPROPERTY()
+	bool bDrawDirections = true;
+	
+	UPROPERTY()
 	EPCGBrushMode BrushMode = EPCGBrushMode::Sphere;
 };
