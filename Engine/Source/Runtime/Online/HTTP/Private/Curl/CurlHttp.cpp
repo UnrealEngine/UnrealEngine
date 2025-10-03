@@ -570,13 +570,13 @@ size_t FCurlHttpRequest::ReceiveResponseBodyCallback(void* Ptr, size_t SizeInBlo
 	// callback function, it will signal an error condition to the library. This will cause the transfer 
 	// to get aborted and the libcurl function used will return CURLE_WRITE_ERROR.
 	size_t NumberOfBytesProcessed = 0;
-	  
-	uint64 SizeToDownload = SizeInBlocks * BlockSizeInBytes;
-
+	const size_t SizeToDownload = SizeInBlocks * BlockSizeInBytes;
+	const int64 TotalRead = TotalBytesRead.load();
+	const size_t CurrentBytesRead = TotalRead > 0 ? TotalRead : 0;
 	TSharedPtr<FCurlHttpResponse> Response = StaticCastSharedPtr<FCurlHttpResponse>(ResponseCommon);
 	UE_LOG(LogHttp, Verbose, TEXT("%p: ReceiveResponseBodyCallback: %llu bytes out of %llu received. (SizeInBlocks=%llu, BlockSizeInBytes=%llu, TotalBytesRead=%llu, Response->GetContentLength()=%llu, SizeToDownload=%llu (<-this will get returned from the callback))"),
-		this, TotalBytesRead.load() + SizeToDownload, Response->GetContentLength(),
-		SizeInBlocks, BlockSizeInBytes, TotalBytesRead.load(), Response->GetContentLength(), SizeToDownload);
+		this, CurrentBytesRead + SizeToDownload, Response->GetContentLength(),
+		SizeInBlocks, BlockSizeInBytes, CurrentBytesRead, Response->GetContentLength(), SizeToDownload);
 
 	// note that we can be passed 0 bytes if file transmitted has 0 length
 	if (SizeToDownload == 0)
@@ -599,9 +599,44 @@ size_t FCurlHttpRequest::ReceiveResponseBodyCallback(void* Ptr, size_t SizeInBlo
 	}
 	else
 	{
-		Response->Payload.AddUninitialized(SizeToDownload);
-		check(TotalBytesRead.load() + SizeToDownload <= Response->Payload.Num());
-		FMemory::Memcpy(static_cast<uint8*>(Response->Payload.GetData()) + TotalBytesRead.load(), Ptr, SizeToDownload);
+		const size_t NewTotalSize = CurrentBytesRead + SizeToDownload;
+		const uint64 ContentLength = Response->GetContentLength();
+		if (NewTotalSize > TNumericLimits<int32>::Max())
+		{
+			UE_LOG(LogHttp, Warning, TEXT("%p: ReceiveResponseBodyCallback: Payload size exceeds int32 limits: %llu bytes, consider using SetResponseBodyReceiveStream instead"), this, NewTotalSize);
+			SetFailureReason(EHttpFailureReason::ResponseTooLarge);
+			return 0;
+		}
+
+		// First time chunk added, reserve the capacity, if we know the content length, avoiding relocations
+		if (Response->Payload.IsEmpty() && ContentLength > 0 && ContentLength <= TNumericLimits<int32>::Max())
+		{
+			Response->Payload.Reserve(static_cast<int32>(ContentLength));
+		}
+
+		// Grow the array if needed
+		if (NewTotalSize > static_cast<size_t>(Response->Payload.Num()))
+		{
+			const size_t PayloadMax = Response->Payload.Max();
+			if (ContentLength == 0 && NewTotalSize > PayloadMax)
+			{
+				constexpr size_t SizeMultiplier = 2;
+				const size_t NewReserve = FMath::Max<size_t>(NewTotalSize, PayloadMax * SizeMultiplier);
+				if (NewReserve > TNumericLimits<int32>::Max())
+				{
+					UE_LOG(LogHttp, Warning, TEXT("%p: ReceiveResponseBodyCallback: Payload size exceeds int32 limits: TotalSize = %llu bytes, NewTotalSize = %llu, consider using SetResponseBodyReceiveStream instead"), this, NewTotalSize, NewReserve);
+					SetFailureReason(EHttpFailureReason::ResponseTooLarge);
+					return 0;
+				}
+				Response->Payload.Reserve(NewReserve);
+			}
+
+			Response->Payload.SetNumUninitialized(static_cast<int32>(NewTotalSize));
+		}
+
+		// Finally, copy the data
+		uint8* Dest = Response->Payload.GetData() + CurrentBytesRead;
+		FMemory::Memcpy(Dest, Ptr, SizeToDownload);
 
 		NumberOfBytesProcessed = SizeToDownload;
 	}

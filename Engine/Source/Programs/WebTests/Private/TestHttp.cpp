@@ -1234,6 +1234,42 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can download big file exceeds 3
 	UE_LOG(LogHttp, Log, TEXT("%d GB of big download request spent %.2fs to complete!"), DataSizeInGB, DurationInSeconds);
 }
 
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can download big file exceeds 32 bits without stream delegate", HTTP_TAG)
+{
+	DisableWarningsInThisTest();
+
+	if (!bRunHeavyTests) // TODO: This can be removed once we can make the http request fail early. 
+	{
+		return;
+	}
+
+	const double StartTime = FPlatformTime::Seconds();
+
+	// Smaller size to stay within int32 limits for in-memory array: 2GB, which is close to int32::Max (MAX_int32 = 2147483647)
+	constexpr uint64 DataSizeInGB = 2;
+	constexpr uint64 Chunks = DataSizeInGB * 1024;
+	constexpr uint64 ChunkSize = 1024 * 1024;
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetURL(UrlStreamDownload(Chunks, ChunkSize));
+	HttpRequest->SetVerb(TEXT("GET"));
+
+	HttpRequest->OnProcessRequestComplete().BindLambda([Chunks, ChunkSize](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
+	{
+		CHECK(!bSucceeded);
+		CHECK(HttpRequest->GetStatus() == EHttpRequestStatus::Failed);
+		CHECK(HttpRequest->GetFailureReason() == EHttpFailureReason::ResponseTooLarge);
+		// REQUIRE(HttpResponse == nullptr); // TODO: HttpResponse needs to be NULL when failed due to ResponseTooLarge
+	});
+	HttpRequest->ProcessRequest();
+
+	WaitUntilAllHttpRequestsComplete();
+
+	const double DurationInSeconds = FPlatformTime::Seconds() - StartTime;
+
+	UE_LOG(LogHttp, Log, TEXT("%llu GB download without stream delegate spent %.2fs to complete!"), DataSizeInGB, DurationInSeconds);
+}
+
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Streaming http upload from memory", HTTP_TAG)
 {
 	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
