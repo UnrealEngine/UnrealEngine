@@ -43,6 +43,7 @@ UPropertyAnimatorCoreBase::UPropertyAnimatorCoreBase()
 #if WITH_EDITOR
 		FCoreUObjectDelegates::OnObjectsReplaced.AddUObject(this, &UPropertyAnimatorCoreBase::OnObjectReplaced);
 		FEditorDelegates::PreSaveWorldWithContext.AddUObject(this, &UPropertyAnimatorCoreBase::OnPreSaveWorld);
+		FEditorDelegates::PreBeginPIE.AddUObject(this, &UPropertyAnimatorCoreBase::OnPreBeginPIE);
 #endif
 	}
 }
@@ -142,6 +143,7 @@ void UPropertyAnimatorCoreBase::BeginDestroy()
 #if WITH_EDITOR
 	FCoreUObjectDelegates::OnObjectsReplaced.RemoveAll(this);
 	FEditorDelegates::PreSaveWorldWithContext.RemoveAll(this);
+	FEditorDelegates::PreBeginPIE.RemoveAll(this);
 #endif
 }
 
@@ -629,6 +631,11 @@ void UPropertyAnimatorCoreBase::OnPreSaveWorld(UWorld* InWorld, FObjectPreSaveCo
 		return;
 	}
 
+	RestoreProperties();
+}
+
+void UPropertyAnimatorCoreBase::OnPreBeginPIE(bool bInSimulating)
+{
 	RestoreProperties();
 }
 #endif

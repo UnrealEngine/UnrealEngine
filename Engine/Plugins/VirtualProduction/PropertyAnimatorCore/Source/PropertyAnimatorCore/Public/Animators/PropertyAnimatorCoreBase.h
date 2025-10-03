@@ -85,7 +85,7 @@ public:
 	PROPERTYANIMATORCORE_API static FName GetAnimatorEnabledPropertyName();
 	PROPERTYANIMATORCORE_API static FName GetLinkedPropertiesPropertyName();
 #endif
-
+	
 	PROPERTYANIMATORCORE_API UPropertyAnimatorCoreBase();
 
 	PROPERTYANIMATORCORE_API AActor* GetAnimatorActor() const;
@@ -339,6 +339,9 @@ private:
 #if WITH_EDITOR
 	/** Needed to restore properties and stop animation before world is saved */
 	void OnPreSaveWorld(UWorld* InWorld, FObjectPreSaveContext InContext);
+
+	/** Needed to restore properties and stop animation before PIE is started */
+	void OnPreBeginPIE(bool bInSimulating);
 #endif
 
 	void OnAnimatorEnabledChanged(EPropertyAnimatorCoreUpdateEvent InType);
