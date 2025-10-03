@@ -1059,6 +1059,29 @@ void SCompositePanelLayerTree::PostRedo(bool bSuccess)
 	PostUndo(bSuccess);
 }
 
+void SCompositePanelLayerTree::SelectCompositeActors(const TArray<TWeakObjectPtr<ACompositeActor>>& InCompositeActors)
+{
+	if (!TreeView.IsValid())
+	{
+		return;
+	}
+
+	TreeView->ClearSelection();
+	
+	for (const TWeakObjectPtr<ACompositeActor>& Actor : InCompositeActors)
+	{
+		FCompositeActorTreeItemPtr* TreeItem = CompositeActorTreeItems.FindByPredicate([&Actor](const FCompositeActorTreeItemPtr& InTreeItem)
+		{
+			return InTreeItem.IsValid() && InTreeItem->CompositeActor == Actor.Get();
+		});
+
+		if (TreeItem)
+		{
+			TreeView->SetItemSelection(*TreeItem, true);
+		}
+	}
+}
+
 float SCompositePanelLayerTree::GetMinimumHeight() const
 {
 	// Calculate the number of rows the tree view should be displaying
