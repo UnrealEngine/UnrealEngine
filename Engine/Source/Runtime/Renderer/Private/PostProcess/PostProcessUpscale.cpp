@@ -97,8 +97,10 @@ public:
 			return false;
 		}
 
-		// Always allow point and bilinear upscale. (Provides upscaling for mobile emulation)
-		if (UpscaleMethod == EUpscaleMethod::Nearest || UpscaleMethod == EUpscaleMethod::Bilinear)
+		// Always allow point and bilinear and area upscale. (Provides upscaling for mobile emulation)
+		if (UpscaleMethod == EUpscaleMethod::Nearest ||
+			UpscaleMethod == EUpscaleMethod::Bilinear ||
+			UpscaleMethod == EUpscaleMethod::Area)
 		{
 			return true;
 		}
@@ -151,6 +153,7 @@ EMethodSet GetMethodSet(EUpscaleMethod Method)
 		case EUpscaleMethod::Nearest:
 		case EUpscaleMethod::Bilinear:
 		case EUpscaleMethod::SmoothStep:
+		case EUpscaleMethod::Area:
 			return EMethodSet::Simple;
 		case EUpscaleMethod::Directional:
 		case EUpscaleMethod::CatmullRom:
