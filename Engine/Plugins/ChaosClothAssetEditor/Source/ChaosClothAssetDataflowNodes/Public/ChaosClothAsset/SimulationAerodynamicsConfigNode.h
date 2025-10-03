@@ -21,7 +21,7 @@ public:
 	 * The fluid density is given in kg/m^3.
 	 * Air density is considered to be around 1.225 kg/m^3 in average atmospheric conditions.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (UIMin = "0", ClampMin = "0", ClampMax = "10", InteractorName = "FluidDensity"))
+	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (UIMin = "0", UIMax = "10", ClampMin = "0", ClampMax = "10000", InteractorName = "FluidDensity"))
 	float FluidDensity = 1.225f;
 
 	/**
@@ -36,6 +36,14 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (UIMin = "0", UIMax = "10", InteractorName = "WindVelocity"))
 	FVector3f WindVelocity = { 0.f, 0.f, 0.f };
+
+	/**
+	 * Ratio of aerodynamic forces applied as turbulent rather than laminar flow.
+	 * Typically, you will want to use turbulent flow for wind and laminar flow for swimming underwater (unless the water is flowing very rapidly).
+	 * Turbulent forces scale like velocity squared. Laminar forces scale like velocity.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Aerodynamics", Meta = (ClampMin = "0", ClampMax = "1", InteractorName = "TurbulenceRatio"))
+	float TurbulenceRatio = 1.f;
 
 	/**
 	 * The aerodynamic coefficient of drag applying on each particle.

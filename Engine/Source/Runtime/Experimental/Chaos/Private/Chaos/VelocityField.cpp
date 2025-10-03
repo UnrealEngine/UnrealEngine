@@ -137,6 +137,11 @@ void FVelocityAndPressureField::SetProperties(
 		Rho = (FSolverReal)FMath::Max(GetFluidDensity(PropertyCollection), 0.f) / FMath::Cube(WorldScale);
 	}
 
+	if (IsTurbulenceRatioMutable(PropertyCollection))
+	{
+		TurbulenceRatio = FMath::Clamp(GetTurbulenceRatio(PropertyCollection), 0.f, 1.f);
+	}
+
 	if (IsPressureMutable(PropertyCollection))
 	{
 		const FSolverVec2 WeightedValue(GetWeightedFloatPressure(PropertyCollection));
@@ -222,6 +227,7 @@ void FVelocityAndPressureField::SetGeometry(
 	OuterLiftIndex = FOuterLiftIndex(PropertyCollection);
 	FluidDensityIndex = FFluidDensityIndex(PropertyCollection);
 	PressureIndex = FPressureIndex(PropertyCollection);
+	TurbulenceRatioIndex = FTurbulenceRatioIndex(PropertyCollection);
 
 	// Reset geometry, properties, and weight maps
 	SetGeometry(TriangleMesh);
@@ -239,6 +245,7 @@ void FVelocityAndPressureField::SetGeometry(
 		(FSolverReal)GetFluidDensity(PropertyCollection, 0.f),
 		FSolverVec2(GetWeightedFloatPressure(PropertyCollection, 0.f)),
 		WorldScale);
+	TurbulenceRatio = FMath::Clamp(GetTurbulenceRatio(PropertyCollection, DefaultTurbulenceRatio), 0.f, 1.f);
 	SetMultipliers(PropertyCollection, Weightmaps);
 	ResetColor();
 }
@@ -441,6 +448,7 @@ void FVelocityAndPressureField::UpdateForces(const FSolverParticles& InParticles
 					(const ispc::FVector3f*)InParticles.XArray().GetData(),
 					(const ispc::FVector3f&)Velocity,
 					QuarterRho,
+					TurbulenceRatio,
 					(FSolverReal)Drag,
 					(FSolverReal)OuterDrag,
 					(FSolverReal)Lift,
@@ -457,6 +465,7 @@ void FVelocityAndPressureField::UpdateForces(const FSolverParticles& InParticles
 					(const ispc::FVector3f*)InParticles.XArray().GetData(),
 					(const ispc::FVector3f&)Velocity,
 					QuarterRho,
+					TurbulenceRatio,
 					(FSolverReal)Drag,
 					(FSolverReal)OuterDrag,
 					(FSolverReal)Lift,
@@ -509,6 +518,7 @@ void FVelocityAndPressureField::UpdateForces(const FSolverParticles& InParticles
 					(const ispc::FVector3f*)InParticles.XArray().GetData(),
 					(const ispc::FVector3f&)Velocity,
 					QuarterRho,
+					TurbulenceRatio,
 					bDragHasMap,
 					reinterpret_cast<const ispc::FVector2f&>(Drag.GetOffsetRange()),
 					bDragHasMap ? Drag.GetMapValues().GetData() : nullptr,
@@ -535,6 +545,7 @@ void FVelocityAndPressureField::UpdateForces(const FSolverParticles& InParticles
 					(const ispc::FVector3f*)InParticles.XArray().GetData(),
 					(const ispc::FVector3f&)Velocity,
 					QuarterRho,
+					TurbulenceRatio,
 					bDragHasMap,
 					reinterpret_cast<const ispc::FVector2f&>(Drag.GetOffsetRange()),
 					bDragHasMap ? Drag.GetMapValues().GetData() : nullptr,
@@ -617,6 +628,7 @@ void FVelocityAndPressureField::Apply(FSolverParticlesRange& InParticles, const 
 						(const ispc::FVector3f*)InParticles.XArray().GetData(),
 						(const ispc::FVector3f&)Velocity,
 						QuarterRho,
+						TurbulenceRatio,
 						(FSolverReal)Drag,
 						(FSolverReal)OuterDrag,
 						(FSolverReal)Lift,
@@ -639,6 +651,7 @@ void FVelocityAndPressureField::Apply(FSolverParticlesRange& InParticles, const 
 						(const ispc::FVector3f*)InParticles.XArray().GetData(),
 						(const ispc::FVector3f&)Velocity,
 						QuarterRho,
+						TurbulenceRatio,
 						(FSolverReal)Drag,
 						(FSolverReal)OuterDrag,
 						(FSolverReal)Lift,
@@ -704,6 +717,7 @@ void FVelocityAndPressureField::Apply(FSolverParticlesRange& InParticles, const 
 						(const ispc::FVector3f*)InParticles.XArray().GetData(),
 						(const ispc::FVector3f&)Velocity,
 						QuarterRho,
+						TurbulenceRatio,
 						bDragHasMap,
 						reinterpret_cast<const ispc::FVector2f&>(Drag.GetOffsetRange()),
 						bDragHasMap ? Drag.GetMapValues().GetData() : nullptr,
@@ -736,6 +750,7 @@ void FVelocityAndPressureField::Apply(FSolverParticlesRange& InParticles, const 
 						(const ispc::FVector3f*)InParticles.XArray().GetData(),
 						(const ispc::FVector3f&)Velocity,
 						QuarterRho,
+						TurbulenceRatio,
 						bDragHasMap,
 						reinterpret_cast<const ispc::FVector2f&>(Drag.GetOffsetRange()),
 						bDragHasMap ? Drag.GetMapValues().GetData() : nullptr,

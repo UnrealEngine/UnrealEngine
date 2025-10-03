@@ -29,6 +29,7 @@ void FChaosClothAssetSimulationAerodynamicsConfigNode::AddProperties(FPropertyHe
 	PropertyHelper.SetProperty(this, &FluidDensity);
 	PropertyHelper.SetPropertyEnum(this, &WindVelocitySpace);
 	PropertyHelper.SetProperty(this, &WindVelocity);
+	PropertyHelper.SetProperty(this, &TurbulenceRatio);
 	
 	PropertyHelper.SetSolverPropertyWeighted(FName(TEXT("Drag")), Drag, [](
 				const UE::Chaos::ClothAsset::FCollectionClothFacade& ClothFacade)-> float
