@@ -1213,7 +1213,8 @@ public:
 
 	ENGINE_API bool IsSkinCacheAllowed(int32 LodIdx) const;
 
-	bool HasMeshDeformer() const { return GetActiveMeshDeformers().Deformers.Num() > 0; }
+	ENGINE_API bool HasMeshDeformer() const;
+	ENGINE_API bool HasMeshDeformer(int32 LodIdx) const;
 
 	UE_DEPRECATED(5.5, "This is no longer relevant. Dynamic data is always updated immediately.")
 	bool GetForceUpdateDynamicDataImmediately() const { return true; }

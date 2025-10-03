@@ -20,6 +20,8 @@ class FShaderParametersMetadata;
 class FShaderParametersMetadataBuilder;
 struct FShaderValueTypeHandle;
 class UActorComponent;
+class USkeletalMeshComponent;
+class FSkeletalMeshLODRenderData;
 
 namespace Optimus
 {
@@ -163,4 +165,8 @@ namespace Optimus
 
 	FString MakeUniqueValueName(const FString& InValueName, int32 InUniqueIndex);
 	FString ExtractSourceValueName(const FString& InUniqueValueName);
+
+	bool IsSkinWeightProfileAvailable(const FSkeletalMeshLODRenderData& InLODRenderData, FName InSkinWeightProfile);
+	
+	void RequestSkinWeightProfileForDeformer(USkeletalMeshComponent* InSkeletalMeshComponent, FName InSkinWeightProfile, TOptional<int32> InLOD = {});
 }
