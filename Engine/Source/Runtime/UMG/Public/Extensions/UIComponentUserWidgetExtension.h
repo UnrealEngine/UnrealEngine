@@ -32,6 +32,7 @@ public:
 	UE_API UUIComponent* GetComponent(const UClass* ComponentClass, FName OwnerName) const;
 
 	UE_API void InitializeContainer(UUIComponentContainer* InComponentContainer);
+	UE_API bool IsContainerInitialized() const;
 	
 
 #if WITH_EDITOR
