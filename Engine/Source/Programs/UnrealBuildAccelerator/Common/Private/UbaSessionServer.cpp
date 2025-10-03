@@ -1174,7 +1174,7 @@ namespace uba
 		{
 			StringBuffer<> logPath;
 			logPath.Append(m_sessionLogDir).Append(destination.data + 5);
-			if (!m_storage.CopyOrLink(casKey, logPath.data, attributes))
+			if (!m_storage.CopyOrLink(casKey, logPath.data, attributes, false, clientId))
 				m_logger.Error(TC("Failed to copy cas from %s to %s"), CasKeyString(casKey).str, logPath.data);
 			else if (!m_storage.DropCasFile(casKey, false, logPath.data))
 				m_logger.Error(TC("Failed to drop cas %s"), CasKeyString(casKey).str);
@@ -1196,7 +1196,7 @@ namespace uba
 				ubaPath.Append(TCV("Connection")).AppendValue(clientId);
 
 			ubaPath.Append(TCV(".uba"));
-			m_storage.CopyOrLink(casKey, ubaPath.data, attributes);
+			m_storage.CopyOrLink(casKey, ubaPath.data, attributes, false, clientId);
 			m_storage.DropCasFile(casKey, false, ubaPath.data);
 			return true;
 		}
@@ -1243,7 +1243,7 @@ namespace uba
 				writeCompressed = g_globalRules.FileCanBeCompressed(destination);
 			}
 
-			success = m_storage.CopyOrLink(casKey, destination.data, attributes, writeCompressed, formattingFunc);
+			success = m_storage.CopyOrLink(casKey, destination.data, attributes, writeCompressed, clientId, formattingFunc);
 			if (!success)
 				m_logger.Error(TC("Failed to copy cas from %s to %s (%s)"), CasKeyString(casKey).str, destination.data, GetProcessDescription(processId).c_str());
 			else

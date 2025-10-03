@@ -540,7 +540,7 @@ namespace uba
 
 		constexpr bool writeCompressed = false;
 		constexpr bool isTemp = true;
-		return m_storage.CopyOrLink(casKey, out.data, fileAttributes, writeCompressed, {}, isTemp, allowHardlink);
+		return m_storage.CopyOrLink(casKey, out.data, fileAttributes, writeCompressed, 0, {}, isTemp, allowHardlink);
 	}
 
 	bool SessionClient::ProcessThreadStart(ProcessImpl& process)

@@ -25,7 +25,7 @@ namespace uba
 		bool sendCompressed = true;
 		bool allowProxy = true;
 		bool sendOneBigFileAtTheTime = true;
-		bool checkExistsOnServer = false; // There is no point having this enabled if server is not received cas files to disk (which is default)
+		bool checkExistsOnServer = false; // There is no point having this enabled if server is not writing received cas files to disk (which is default)
 		bool resendCas = false; // Will try to send created file everytime even if the cas has been seen before
 		
 		u32 proxyConnectionCount = 4;
