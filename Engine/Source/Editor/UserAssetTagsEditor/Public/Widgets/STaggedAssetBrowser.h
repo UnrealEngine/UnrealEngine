@@ -103,7 +103,7 @@ public:
 	SLATE_END_ARGS()
 
 	
-	void Construct(const FArguments& InArgs, const UTaggedAssetBrowserConfiguration& InTaggedAssetBrowserConfiguration);
+	UE_API void Construct(const FArguments& InArgs, const UTaggedAssetBrowserConfiguration& InTaggedAssetBrowserConfiguration);
 
 	UE_API STaggedAssetBrowser();
 	UE_API virtual ~STaggedAssetBrowser() override;
