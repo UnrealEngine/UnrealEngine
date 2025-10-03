@@ -137,6 +137,13 @@ void UCompositeViewProjectionComponent::UpdateProjection(UWorld* InWorld) const
 		return;
 	}
 
+	const ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+	if (IsValid(CompositeActor) && !CompositeActor->IsRendering())
+	{
+		// Since the component can be used without the composite actor, we only stop updates when it is valid but not rendering.
+		return;
+	}
+
 	UMaterialParameterCollection* MPC = MaterialParameterCollection.Get();
 
 	if (IsValid(LastCameraComponent) && IsValid(MPC))
