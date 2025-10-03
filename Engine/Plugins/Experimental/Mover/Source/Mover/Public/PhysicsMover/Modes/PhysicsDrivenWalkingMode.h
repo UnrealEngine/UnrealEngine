@@ -15,9 +15,11 @@ namespace Chaos { class FCharacterGroundConstraint; }
 struct FWaterCheckResult;
 
 /**
+ * WARNING - This class will be removed. Please use UChaosWalkingMode instead
+ *
  * PhysicsDrivenWalkingMode: Override base kinematic walking mode for physics based motion.
  */
-UCLASS(MinimalAPI, Blueprintable, BlueprintType)
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, DisplayName="DEPRECATED Physics Driven Walking Mode")
 class UPhysicsDrivenWalkingMode : public UWalkingMode, public IPhysicsCharacterMovementModeInterface
 {
 	GENERATED_UCLASS_BODY()

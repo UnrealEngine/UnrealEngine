@@ -8,9 +8,11 @@
 #define UE_API MOVER_API
 
 /**
+ * WARNING - This class will be removed. Please use UChaosCharacterJumpCheck instead
+ *
  * Transition that handles jumping based on input for a physics-based character
  */
-UCLASS(MinimalAPI, Blueprintable, BlueprintType)
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, DisplayName = "DEPRECATED Physics Jump Check")
 class UPhysicsJumpCheck : public UBaseMovementModeTransition
 {
 	GENERATED_UCLASS_BODY()

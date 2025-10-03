@@ -8,9 +8,11 @@
 #define UE_API MOVER_API
 
 /**
+ * WARNING - This class will be removed. Please use UChaosCharacterLandingCheck instead
+ *
  * Transition that handles launching based on input for a physics-based character
  */
-UCLASS(MinimalAPI, Blueprintable, BlueprintType)
+UCLASS(MinimalAPI, Blueprintable, BlueprintType, DisplayName = "DEPRECATED Physics Launch Check")
 class UPhysicsLaunchCheck : public UBaseMovementModeTransition
 {
 	GENERATED_BODY()
