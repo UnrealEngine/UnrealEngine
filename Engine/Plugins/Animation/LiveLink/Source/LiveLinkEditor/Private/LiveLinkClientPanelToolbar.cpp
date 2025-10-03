@@ -144,7 +144,7 @@ void SLiveLinkClientPanelToolbar::Construct(const FArguments& Args, FLiveLinkCli
 					.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
 					.ForegroundColor(FSlateColor::UseForeground())
 					.IsChecked_Lambda([]() { return ECheckBoxState::Unchecked; })
-					.OnCheckStateChanged_Lambda([](ECheckBoxState CheckState){ FModuleManager::LoadModuleChecked<ISettingsModule>("Settings").ShowViewer("Project", "Plugins", "LiveLink"); })
+					.OnCheckStateChanged_Lambda([](ECheckBoxState CheckState){ FModuleManager::LoadModuleChecked<ISettingsModule>("Settings").ShowViewer("Project", "Plugins", "Live Link"); })
 					[
 						SNew(SImage)
 						.ColorAndOpacity(FSlateColor::UseForeground())
