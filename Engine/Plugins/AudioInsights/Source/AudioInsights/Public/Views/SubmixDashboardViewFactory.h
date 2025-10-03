@@ -33,11 +33,13 @@ namespace UE::Audio::Insights
 		UE_API void RebuildAudioMeters() const;
 		UE_API bool ShouldUpdateAudioMeter(const FSubmixDashboardEntry& InSubmixDashboardEntry) const;
 		UE_API void UpdateAudioMeters() const;
+		UE_API void ReactivateAudioMeters();
 
 		UE_API virtual void SortTable() override;
 
 		UE_API void HandleOnSubmixAdded(const uint32 InSubmixId);
 		UE_API void HandleOnSubmixRemoved(const uint32 InSubmixId);
+		UE_API void HandleOnSubmixLoaded(const uint32 InSubmixId);
 		UE_API void HandleOnTimeMarkerUpdated();
 		UE_API void HandleOnTimeControlMethodReset();
 
@@ -46,9 +48,11 @@ namespace UE::Audio::Insights
 		TSharedPtr<FSubmixTraceProvider> SubmixProvider;
 
 		TSet<uint32> CheckedSubmixes;
+		TSet<uint32> PendingToReactivateSubmixIds;
 
 		bool bShouldRebuildAudioMeters = false;
 		bool bListRefreshed = false;
+		bool bShouldReactivateAudioMeters = false;
 	};
 } // namespace UE::Audio::Insights
 

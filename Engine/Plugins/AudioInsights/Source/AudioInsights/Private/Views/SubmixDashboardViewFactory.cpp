@@ -49,6 +49,7 @@ namespace UE::Audio::Insights
 
 		SubmixProvider->OnSubmixAdded.BindRaw(this, &FSubmixDashboardViewFactory::HandleOnSubmixAdded);
 		SubmixProvider->OnSubmixRemoved.BindRaw(this, &FSubmixDashboardViewFactory::HandleOnSubmixRemoved);
+		SubmixProvider->OnSubmixLoaded.BindRaw(this, &FSubmixDashboardViewFactory::HandleOnSubmixLoaded);
 		SubmixProvider->OnSubmixListUpdated.BindRaw(this, &FSubmixDashboardViewFactory::RequestListRefresh);
 		SubmixProvider->OnTimeMarkerUpdated.BindRaw(this, &FSubmixDashboardViewFactory::HandleOnTimeMarkerUpdated);
 	}
@@ -239,6 +240,11 @@ namespace UE::Audio::Insights
 		{
 			UpdateAudioMeters();
 			bListRefreshed = false;
+		}
+		else if (bShouldReactivateAudioMeters)
+		{
+			ReactivateAudioMeters();
+			bShouldReactivateAudioMeters = false;
 		}
 	}
 
@@ -471,6 +477,42 @@ namespace UE::Audio::Insights
 
 		FAudioMeterProvider::OnRemoveAudioMeter.ExecuteIfBound(InSubmixId);
 		RequestListRefresh();
+	}
+
+	void FSubmixDashboardViewFactory::ReactivateAudioMeters()
+	{
+		using namespace FSubmixDashboardViewFactoryPrivate;
+
+		for (auto It = PendingToReactivateSubmixIds.CreateIterator(); It; ++It)
+		{
+			const TSharedPtr<IDashboardDataViewEntry>* FoundEntry = DataViewEntries.FindByPredicate([&InSubmixId = *It](const TSharedPtr<IDashboardDataViewEntry>& Entry)
+				{
+					const FSubmixDashboardEntry& SubmixDashboardEntry = CastEntry(*Entry);
+
+					return SubmixDashboardEntry.SubmixId == InSubmixId;
+				});
+
+			if (FoundEntry)
+			{
+				const TSharedPtr<IDashboardDataViewEntry> Entry = *FoundEntry;
+				const FSubmixDashboardEntry& SubmixDashboardEntry = CastEntry(*Entry);
+
+				SendSubmixEnvelopeFollowerCVar(true, SubmixDashboardEntry);
+				FAudioMeterProvider::OnAddAudioMeter.ExecuteIfBound(SubmixDashboardEntry.SubmixId, SubmixDashboardEntry.AudioMeterInfo, SubmixDashboardEntry.GetDisplayName(), SubmixMeterTextColor);
+				FAudioMeterProvider::OnUpdateAudioMeterInfo.ExecuteIfBound(SubmixDashboardEntry.SubmixId, SubmixDashboardEntry.AudioMeterInfo, SubmixDashboardEntry.GetDisplayName());
+
+				It.RemoveCurrent();
+			}
+		}
+	}
+
+	void FSubmixDashboardViewFactory::HandleOnSubmixLoaded(const uint32 InSubmixId)
+	{
+		if (CheckedSubmixes.Contains(InSubmixId))
+		{
+			PendingToReactivateSubmixIds.Emplace(InSubmixId);
+			bShouldReactivateAudioMeters = true;
+		}
 	}
 
 	void FSubmixDashboardViewFactory::HandleOnTimeMarkerUpdated()

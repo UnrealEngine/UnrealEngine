@@ -31,6 +31,7 @@ namespace UE::Audio::Insights
 		DECLARE_DELEGATE_OneParam(FOnSubmixChanged, const uint32 /*SubmixId*/);
 		FOnSubmixChanged OnSubmixAdded;
 		FOnSubmixChanged OnSubmixRemoved;
+		FOnSubmixChanged OnSubmixLoaded;
 
 		DECLARE_DELEGATE(FOnSubmixListUpdated);
 		FOnSubmixListUpdated OnSubmixListUpdated;
