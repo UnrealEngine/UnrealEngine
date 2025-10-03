@@ -236,9 +236,11 @@ public:
 	UPROPERTY()
 	bool bUseGPUDirect_DEPRECATED = true;
 
+	/** Video output stream properties. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Video")
 	FRivermaxVideoStream VideoStream;
 
+	/** Collection of Ancillary streams. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Anc")
 	TArray<FRivermaxAncStream> AncStreams;
 

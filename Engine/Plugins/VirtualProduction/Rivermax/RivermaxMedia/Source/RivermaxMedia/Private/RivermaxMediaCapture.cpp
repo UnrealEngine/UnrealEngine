@@ -514,7 +514,7 @@ void URivermaxMediaCapture::OnCustomCapture_RenderingThread(FRDGBuilder& GraphBu
 	const FIntRect ViewRect(CopyInfo.GetSourceRect());
 	constexpr bool bDoLinearToSRGB = false;
 	const FIntPoint AlignedBufferSize = StreamOptions->AlignedResolution;
-	const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(DesiredOutputSize.X, 64);
+	const FIntVector GroupCount = UE::RivermaxMediaUtils::Private::GetComputeShaderGroupCount(DesiredOutputSize.X);
 
 	switch (RivermaxOutput->VideoStream.PixelFormat)
 	{
