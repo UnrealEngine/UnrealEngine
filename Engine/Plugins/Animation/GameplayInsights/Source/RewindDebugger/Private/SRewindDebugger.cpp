@@ -211,7 +211,9 @@ TSharedRef<SWidget> SRewindDebugger::MakeObjectSelectionMenu()
 					}
 	
 					const FObjectInfo& OuterInfo = GameplayProvider->GetObjectInfo(OuterIdentifier);
-					if (OuterInfo.ClassId == LevelClassInfo->Id
+					if (LevelClassInfo == nullptr
+						|| WorldClassInfo == nullptr
+						|| OuterInfo.ClassId == LevelClassInfo->Id
 						|| OuterInfo.ClassId == WorldClassInfo->Id)
 					{
 						const FString Name = ObjectInfo.Name;
