@@ -79,7 +79,7 @@ public:
 													FTG_InstanceImpl();
 	virtual											~FTG_InstanceImpl() override;
 
-	void											Cleanup();
+	void											Cleanup(bool bFlushMixInvalidations = true);
 	/** Sets the Texture Graph to be exported in the Exporter */
 	void 											SetTextureGraphToExport(UTextureGraphInstance* InTextureGraph);
 	void 											OnGraphChanged(UTG_Graph* InGraph, UTG_Node* InNode, bool Tweaking);
