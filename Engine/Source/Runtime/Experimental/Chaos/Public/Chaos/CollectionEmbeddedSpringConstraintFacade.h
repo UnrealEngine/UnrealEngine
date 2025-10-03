@@ -111,7 +111,7 @@ namespace Chaos::Softs
 
 		void SetConstraintName(const FString& InName)
 		{
-			return ConstraintNameAttribute.ModifyAt(ConstraintIndex, InName);
+			ConstraintNameAttribute.ModifyAt(ConstraintIndex, InName);
 		}
 
 		//~ Group PositionTargets

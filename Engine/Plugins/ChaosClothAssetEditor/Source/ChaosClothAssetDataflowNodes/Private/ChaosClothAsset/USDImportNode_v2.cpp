@@ -1570,7 +1570,7 @@ bool FChaosClothAssetUSDImportNode_v2::ImportSimStaticMesh(const TSharedRef<FMan
 			{
 				if (!OriginalToNewVertexIndices.IsValidIndex(Stitch[0]) || !OriginalToNewVertexIndices.IsValidIndex(Stitch[1]))
 				{
-					OutErrorText = LOCTEXT("BadSewingIndex", "An out of renge sewing index has been found.");
+					OutErrorText = LOCTEXT("BadSewingIndex", "An out of range sewing index has been found.");
 					return false;
 				}
 				const int32 StitchIndex0 = OriginalToNewVertexIndices[Stitch[0]];
