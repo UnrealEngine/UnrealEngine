@@ -77,6 +77,9 @@ public:
 
 	UE_API void GetActiveToolPaletteNames(TArray<FName>& OutPaletteNames);
 
+	UE_API void SetShowToolTagFilterBar(bool bShowToolTagFilterBarIn);
+
+
 protected:
 
 	/** FModeToolkit interface */
@@ -139,6 +142,7 @@ private:
 
 	bool bShowActiveSelectionActions = false;
 
+	bool bShowToolTagFilterBar = true;
 
 	// custom accept/cancel/complete handlers
 };

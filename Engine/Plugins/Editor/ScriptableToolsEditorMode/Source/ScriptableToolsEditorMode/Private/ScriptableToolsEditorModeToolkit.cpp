@@ -442,6 +442,8 @@ void FScriptableToolsEditorModeToolkit::Init(const TSharedPtr<IToolkitHost>& Ini
 		[
 			SNew(SToolPaletteTagPanel, this)
 		];
+	ToolPaletteTagPanel->SetVisibility(bShowToolTagFilterBar ? EVisibility::Visible : EVisibility::Collapsed);
+
 
 	ToolPaletteLoadBar = SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
@@ -1085,11 +1087,13 @@ void FScriptableToolsEditorModeToolkit::RebuildModeToolBar()
 		.AutoHeight()
 		.Padding(1.f)
 		[
-			SNew(SBox)
+			SAssignNew(ToolPaletteTagPanel, SBox)
 			[
 				SNew(SToolPaletteTagPanel, this)
 			]
 		];
+		ToolPaletteTagPanel->SetVisibility(bShowToolTagFilterBar ? EVisibility::Visible : EVisibility::Collapsed);
+
 
 		ModeToolbarBoxPinned->AddSlot()
 		.AutoHeight()
@@ -1158,6 +1162,14 @@ bool FScriptableToolsEditorModeToolkit::ShouldShowModeToolbar() const
 	return true;
 }
 
+void FScriptableToolsEditorModeToolkit::SetShowToolTagFilterBar(bool bShowToolTagFilterBarIn)
+{
+	bShowToolTagFilterBar = bShowToolTagFilterBarIn;
+	if (ToolPaletteTagPanel)
+	{
+		ToolPaletteTagPanel->SetVisibility(bShowToolTagFilterBar ? EVisibility::Visible : EVisibility::Collapsed);
+	}
+}
 
 void FScriptableToolsEditorModeToolkit::RebuildModeToolPaletteWidgets()
 {
