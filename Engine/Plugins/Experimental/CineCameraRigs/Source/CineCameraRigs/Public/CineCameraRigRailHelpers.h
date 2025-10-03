@@ -8,12 +8,16 @@
 
 #include "CineCameraRigRailHelpers.generated.h"
 
+#define UE_API CINECAMERARIGS_API
+
 UCLASS()
-class CINECAMERARIGS_API UCineCameraRigRailHelpers : public UBlueprintFunctionLibrary
+class UCineCameraRigRailHelpers : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
 public:
 	/* Create a transient heatmap texture from data values*/
 	UFUNCTION(BlueprintCallable, Category = "CineCameraRigRail")
-	static void CreateOrUpdateSplineHeatmapTexture(UPARAM(ref) UTexture2D*& Texture, const TArray<float>& DataValues, const float LowValue, const float AverageValue, const float HighValue);
+	static UE_API void CreateOrUpdateSplineHeatmapTexture(UPARAM(ref) UTexture2D*& Texture, const TArray<float>& DataValues, const float LowValue, const float AverageValue, const float HighValue);
 };
+
+#undef UE_API

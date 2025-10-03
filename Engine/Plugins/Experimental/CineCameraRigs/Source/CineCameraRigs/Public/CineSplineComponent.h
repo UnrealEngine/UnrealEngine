@@ -13,13 +13,15 @@
 
 #include "CineSplineComponent.generated.h"
 
+#define UE_API CINECAMERARIGS_API
+
 UCLASS(ClassGroup = Utility, ShowCategories = (Mobility), HideCategories = (Physics, Collision, Lighting, Rendering, Mobile), meta = (BlueprintSpawnableComponent))
-class CINECAMERARIGS_API UCineSplineComponent : public USplineComponent
+class UCineSplineComponent : public USplineComponent
 {
 	GENERATED_BODY()
 
 public:
-	UCineSplineComponent(const FObjectInitializer& ObjectInitializer);
+	UE_API UCineSplineComponent(const FObjectInitializer& ObjectInitializer);
 
 	/**
 	* Defaults which are used to propagate values to spline points on instances of this in the world
@@ -29,20 +31,20 @@ public:
 
 	// UObject interface
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 	// End of UObject interface
 
 	/** Spline component interface */
-	virtual USplineMetadata* GetSplinePointsMetadata() override;
-	virtual const USplineMetadata* GetSplinePointsMetadata() const override;
+	UE_API virtual USplineMetadata* GetSplinePointsMetadata() override;
+	UE_API virtual const USplineMetadata* GetSplinePointsMetadata() const override;
 	virtual bool AllowsSplinePointScaleEditing() const override { return false; }
 
-	void ApplyComponentInstanceData(struct FCineSplineInstanceData* ComponentInstanceData, const bool bPostUCS);
+	UE_API void ApplyComponentInstanceData(struct FCineSplineInstanceData* ComponentInstanceData, const bool bPostUCS);
 
 	// UActorComponent Interface
-	virtual TStructOnScope<FActorComponentInstanceData> GetComponentInstanceData() const override;
+	UE_API virtual TStructOnScope<FActorComponentInstanceData> GetComponentInstanceData() const override;
 
 	/** Pointer to metadata */
 	UPROPERTY(Instanced)
@@ -50,55 +52,55 @@ public:
 
 	/** Set focal lenght metadata at a given splint point*/
 	UFUNCTION(BlueprintCallable, Category = "CineSpline")
-	void SetFocalLengthAtSplinePoint(const int32 PointIndex, const float Value );
+	UE_API void SetFocalLengthAtSplinePoint(const int32 PointIndex, const float Value );
 
 	/** Set aperture metadata at a given spline point*/
 	UFUNCTION(BlueprintCallable, Category = "CineSpline")
-	void SetApertureAtSplinePoint(const int32 PointIndex, const float value );
+	UE_API void SetApertureAtSplinePoint(const int32 PointIndex, const float value );
 
 	/** Set focus distance metadata at a given spline point*/
 	UFUNCTION(BlueprintCallable, Category = "CineSpline")
-	void SetFocusDistanceAtSplinePoint(const int32 PointIndex, const float value);
+	UE_API void SetFocusDistanceAtSplinePoint(const int32 PointIndex, const float value);
 
 	/** Set custom position metadata at a given spline point*/
 	UFUNCTION(BlueprintCallable, Category = "CineSpline")
-	void SetAbsolutePositionAtSplinePoint(const int32 PointIndex, const float value);
+	UE_API void SetAbsolutePositionAtSplinePoint(const int32 PointIndex, const float value);
 
 	/* Set camera rotation metadata at a given spline point*/
 	UFUNCTION(BlueprintCallable, Category = "CineSpline")
-	void SetPointRotationAtSplinePoint(const int32 PointIndex, const FQuat value);
+	UE_API void SetPointRotationAtSplinePoint(const int32 PointIndex, const FQuat value);
 
 	/** Returns true if there is a spline point at given custom position*/
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "CineSpline")
-	bool FindSplineDataAtPosition(const float InPosition, int32& OutIndex, const float Tolerance=0.001f) const;
+	UE_API bool FindSplineDataAtPosition(const float InPosition, int32& OutIndex, const float Tolerance=0.001f) const;
 
 	/* Update spline point data at the given spline point*/
 	UFUNCTION(BlueprintCallable, Category = "CineSpline")
-	void UpdateSplineDataAtIndex(const int InIndex, const FCineSplinePointData& InPointData );
+	UE_API void UpdateSplineDataAtIndex(const int InIndex, const FCineSplinePointData& InPointData );
 
 	/* Add a new spline point data at the given custom position*/
 	UFUNCTION(BlueprintCallable, Category = "CineSpline")
-	void AddSplineDataAtPosition(const float InPosition, const FCineSplinePointData& InPointData);
+	UE_API void AddSplineDataAtPosition(const float InPosition, const FCineSplinePointData& InPointData);
 
 	/* Get a spline point data at the given custom position*/
 	UFUNCTION(BlueprintCallable, Category = "CineSpline")
-	FCineSplinePointData GetSplineDataAtPosition(const float InPosition) const;
+	UE_API FCineSplinePointData GetSplineDataAtPosition(const float InPosition) const;
 
 	/* Get input key value from custom position */
 	UFUNCTION(BlueprintCallable, Category = "CineSpline")
-	float GetInputKeyAtPosition(const float InPosition) const;
+	UE_API float GetInputKeyAtPosition(const float InPosition) const;
 
 	/* Get custom position value at spline input key */
 	UFUNCTION(BlueprintCallable, Category = "CineSpline")
-	float GetPositionAtInputKey(const float InKey) const;
+	UE_API float GetPositionAtInputKey(const float InKey) const;
 
 	/* Get camera rotation metadata property value along the spline at spline point */
 	UFUNCTION(BlueprintCallable, Category = "CineSpline")
-	FQuat GetPointRotationAtSplinePoint(int32 Index) const;
+	UE_API FQuat GetPointRotationAtSplinePoint(int32 Index) const;
 
 	/* Get camera rotation metadata value along the spline at spline input key*/
 	UFUNCTION(BlueprintCallable, Category = "CineSpline")
-	FQuat GetPointRotationAtSplineInputKey(float InKey) const;
+	UE_API FQuat GetPointRotationAtSplineInputKey(float InKey) const;
 
 
 	DECLARE_MULTICAST_DELEGATE(FOnSplineEdited);
@@ -111,7 +113,7 @@ public:
 	FOnSplineEdited_BP OnSplineEdited_BP;
 
 	/** Update the spline tangents and SplineReparamTable. And trigers OnSplineEdited delegates */
-	virtual void UpdateSpline() override;
+	UE_API virtual void UpdateSpline() override;
 
 #if WITH_EDITORONLY_DATA
 	/* Toggle if visualizer displays normalized position or absolute position */
@@ -146,3 +148,5 @@ public:
 	UPROPERTY()
 	TObjectPtr<UCineSplineMetadata> CineSplineMetadata;
 };
+
+#undef UE_API

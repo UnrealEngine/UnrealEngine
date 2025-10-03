@@ -2,6 +2,7 @@
 
 #include "CineCameraRigRailDetails.h"
 #include "CineCameraRigRail.h"
+#include "CineSplineComponent.h"
 #include "CameraRig_Rail.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
