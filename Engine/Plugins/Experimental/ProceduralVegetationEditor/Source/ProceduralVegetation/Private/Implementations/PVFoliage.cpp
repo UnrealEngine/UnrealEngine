@@ -102,6 +102,12 @@ void FPVFoliage::DistributeFoliage(FManagedArrayCollection& OutCollection, const
 			TArray<FVector3f> AttachmentPointsNormalVectors;
 			TArray<float> AttachmentPointsScales;
 			TArray<int32> BranchPoints = BranchFacadeSource.GetPoints(BranchIndex);
+
+			if (BranchPoints.Num() < 2)
+			{
+				continue;
+			}
+			
 			const float FirstPointLengthFromRoot = PointFacadeSource.GetLengthFromRoot(BranchPoints[0]);
 			const float LastPointLengthFromRoot = PointFacadeSource.GetLengthFromRoot(BranchPoints.Last());
 			const float BranchLength = LastPointLengthFromRoot - FirstPointLengthFromRoot;
@@ -119,7 +125,7 @@ void FPVFoliage::DistributeFoliage(FManagedArrayCollection& OutCollection, const
 				}
 
 				float InstanceSpacingRampValue = DistributionSettings.InstanceSpacingRamp
-					? DistributionSettings.InstanceSpacingRamp->GetRichCurveConst()->Eval(LookUp)
+					? DistributionSettings.InstanceSpacingRamp->GetRichCurveConst()->Eval(1.0f - LookUp)
 					: Increment;
 				// The increment is nudged slightly before blending with the weighted ramp value, the number is chosen based on observation
 				float AdjustedIncrement = Increment + (InstanceSpacingRampValue * (Increment * 10.0f));
@@ -199,7 +205,7 @@ void FPVFoliage::DistributeFoliage(FManagedArrayCollection& OutCollection, const
 						const float BranchGradient = FMath::Clamp(
 							FMath::Lerp(CurrentPointBranchGradient, NextPointBranchGradient, DistanceAlpha), 0.0f, 1.0f);
 						float BranchGradientRampValue = ScaleSettings.ScaleRamp
-							? ScaleSettings.ScaleRamp->GetRichCurveConst()->Eval(BranchGradient)
+							? ScaleSettings.ScaleRamp->GetRichCurveConst()->Eval(1.0f - BranchGradient)
 							: 1.0f;
 
 						const float CurrentPointScale = PointFacadeSource.GetPointScale(CurrentPointIndex);
@@ -229,7 +235,7 @@ void FPVFoliage::DistributeFoliage(FManagedArrayCollection& OutCollection, const
 						int32 BudsToAdd = 1;
 
 						// Compute Up Vector
-						// Last point
+						// Last point (order of the array is last to first)
 						if (Idx == 0)
 						{
 							AttachmentPointsUpVectors.Add(BudApicalDirectionVector);
@@ -256,7 +262,7 @@ void FPVFoliage::DistributeFoliage(FManagedArrayCollection& OutCollection, const
 								{
 									float AxilAngleRampValue = VectorSettings.AxilAngleRamp
 										? FMath::Clamp(
-											VectorSettings.AxilAngleRamp->GetRichCurveConst()->Eval(BranchGradient),
+											VectorSettings.AxilAngleRamp->GetRichCurveConst()->Eval(1.0f - BranchGradient),
 											0.0f,
 											1.0f)
 										: 1.0f;

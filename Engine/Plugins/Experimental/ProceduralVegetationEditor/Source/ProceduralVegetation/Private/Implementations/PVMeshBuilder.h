@@ -46,7 +46,7 @@ struct FPVMeshBuilderParams
 	float PointRemoval = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category="Mesh Settings", DisplayName="Segment Reduction",
-		meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=0.1f, Tooltip=
+		meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip=
 			"Controls how aggressively segments are reduced.\n\nSets the strength of segment merging/decimation. Higher values reduce edge count for lighter meshes; lower values preserve detail."
 		))
 	float SegmentReduction = 0.0f;
@@ -82,7 +82,7 @@ struct FPVMeshBuilderParams
 	float ShortestSegmentLength = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category="Mesh Settings|Advanced", DisplayName="Segment Retention Impact",
-		meta=(ClampMin=0.0f, ClampMax=5.0f, UIMin=0.0f, UIMax=2.0f, Tooltip=
+		meta=(ClampMin=0.0f, ClampMax=5.0f, UIMin=0.0f, UIMax=1.0f, Tooltip=
 			"Control the impact of reduced segments based on other criteria\n\nSegment retention impact allows you to reintroduce points that have been reduced based on user defined criteria\'s. See; Hull Retention, Ground Retention and Trunk Retention."
 		))
 	float SegmentRetentionImpact = 1.0f;
@@ -312,6 +312,9 @@ private:
 	static TSet<int32> ComputePointGradients(const PV::Facades::FPointFacade& PointFacade, const FPVMeshBuilderParams& MeshBuilderParams,
 	                                         const TSet<int32>& HardPoints, const float MaxPointScale, TArray<float>& OutMeshDivisionsGradients,
 	                                         TArray<float>& OutDeltaModifiers);
+
+	static float GetMaxDeltaBetweenHardPoints(const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPointFacade& PointFacade,
+	                                          const TSet<int32>& HardPoints);
 
 	static void PerformPathSimplification(const PV::Facades::FBranchFacade& BranchFacade,
 	                                      const PV::Facades::FPointFacade& PointFacade, const FPVMeshBuilderParams& MeshBuilderParams,
