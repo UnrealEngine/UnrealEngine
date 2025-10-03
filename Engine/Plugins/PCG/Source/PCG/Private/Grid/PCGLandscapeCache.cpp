@@ -1111,7 +1111,7 @@ void UPCGLandscapeCache::OnLandscapeMoved(AActor* InActor)
 	CacheLock.WriteLock();
 
 	// Just remove these from the cache, they'll be added back on demand
-	RemoveComponentFromCache(Landscape);
+	RemoveComponentFromCache_Unsafe(Landscape);
 
 	CacheLayerNames(Landscape);
 
@@ -1128,7 +1128,7 @@ void UPCGLandscapeCache::OnLandscapeDeleted(AActor* Actor)
 
 	CacheLock.WriteLock();
 
-	RemoveComponentFromCache(LandscapeProxy);
+	RemoveComponentFromCache_Unsafe(LandscapeProxy);
 
 	Landscapes.Remove(LandscapeProxy);
 
@@ -1163,7 +1163,7 @@ void UPCGLandscapeCache::CacheLayerNames()
 	}
 }
 
-void UPCGLandscapeCache::RemoveComponentFromCache(const ALandscapeProxy* LandscapeProxy)
+void UPCGLandscapeCache::RemoveComponentFromCache_Unsafe(const ALandscapeProxy* LandscapeProxy)
 {
 	check(LandscapeProxy);
 	LandscapeProxy->ForEachComponent<ULandscapeComponent>(/*bIncludeFromChildActors=*/false, [this, LandscapeProxy](const ULandscapeComponent* LandscapeComponent)
