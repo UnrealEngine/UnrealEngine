@@ -67,6 +67,14 @@ static FAutoConsoleVariableRef CVarLogAsyncLoadErrorsAsErrors(
 	ECVF_Default
 );
 
+static bool GStreamableLogStreamableFailuresAsErrors = false;
+static FAutoConsoleVariableRef CVarLogStreamableFailuresAsErrors(
+		TEXT("s.LogStreamableFailuresAsErrors"),
+	GStreamableLogStreamableFailuresAsErrors,
+		TEXT("Log all streamable failures as errors."),
+		ECVF_Default
+	);
+
 #if !UE_BUILD_SHIPPING
 static FString GStreamableErrorOnRequest;
 static FAutoConsoleVariableRef CVarStreamableErrorOnRequest(
@@ -1082,11 +1090,18 @@ FStreamableHandle::~FStreamableHandle()
 
 void FStreamableHandle::CompleteLoad()
 {
-	// Only complete if it's still active
 	if (Error.IsSet())
 	{
-		UE_LOG(LogStreamableManager, Verbose, TEXT("FStreamableHandle::CompleteLoad failed load %s, with error %s!"), *DebugName, *Error->GetErrorMessage().ToString());
+		if (GStreamableLogStreamableFailuresAsErrors)
+		{
+			UE_LOG(LogStreamableManager, Error, TEXT("Encounted error: %s"), *Error->GetErrorMessage(true).ToString());
+		}
+		else
+		{
+			UE_LOG(LogStreamableManager, Verbose, TEXT("Encounted error: %s"), *Error->GetErrorMessage(true).ToString());
+		}
 	}
+	// Only complete if it's still active
 	if (IsActive())
 	{
 		bLoadCompleted = true;
@@ -1225,8 +1240,12 @@ void FStreamableHandle::SetError(const UE::UnifiedError::FError& InError)
 {
 	if (!Error)
 	{
-		SetErrorOnParents(InError);
 		Error = InError;
+		// add some additional context for this specific request 
+		UE::UnifiedError::StreamableManager::FStreamableManagerRequestContext RequestContext = { DebugName, RequestedAssets };
+		Error->PushErrorContext(MoveTemp(RequestContext), UE::UnifiedError::EDetailFilter::Default);
+
+		SetErrorOnParents(Error.GetValue());
 	}
 }
 
@@ -1261,9 +1280,6 @@ void FStreamableHandle::AsyncLoadCallbackWrapper(const FName& PackageName, UPack
 
 			UE::UnifiedError::StreamableManager::FStreamableManagerAdditionalContext MoreContext = {PackageName.ToString(), TargetName.ToString()};
 			MaybeError->PushErrorContext(MoveTemp(MoreContext), UE::UnifiedError::EDetailFilter::Default);
-
-			UE::UnifiedError::StreamableManager::FStreamableManagerRequestContext RequestContext = {DebugName, RequestedAssets};
-			MaybeError->PushErrorContext(MoveTemp(RequestContext), UE::UnifiedError::EDetailFilter::Default);
 
 			SetError(*MaybeError);
 		}
