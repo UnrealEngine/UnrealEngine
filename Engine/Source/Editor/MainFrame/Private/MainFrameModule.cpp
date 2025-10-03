@@ -60,10 +60,26 @@ namespace UE::Editor::HomeScreen
 {
 	static FAutoConsoleVariable CVarEnableHomeScreen(
 	TEXT("HomeScreen.EnableHomeScreen"),
-	true,
-	TEXT("Whether or not to enable the new Home Panel. Value can be changed in the config file"),
-	ECVF_ReadOnly
+	false,
+	TEXT("Whether or not to enable the new HomeScreen.")
 );
+
+	void SetEnableHomeScreenFromCmdLine()
+	{
+		const auto OriginalCmdLine = FCommandLine::GetOriginal();
+		FString OutValue;
+		if (FParse::Value(OriginalCmdLine, TEXT("-HomeScreen.EnableHomeScreen="), OutValue); OutValue == TEXT("1"))
+		{
+			CVarEnableHomeScreen->Set(true);
+		}
+	}
+
+	static FDelayedAutoRegisterHelper EnableHomeScreenCVarRegistration(
+		EDelayedRegisterRunPhase::FileSystemReady,
+		[]()
+		{
+			SetEnableHomeScreenFromCmdLine();
+		});
 }
 
 static FAutoConsoleCommand ResizeMainFrameCommand(
