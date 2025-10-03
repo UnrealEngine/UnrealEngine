@@ -113,8 +113,12 @@ TDelegate<void(TArray<uint8>&, TArray<uint8>&)>& FCoreDelegates::GetPakSigningKe
 #if WITH_EDITOR
 	FSimpleMulticastDelegate FCoreDelegates::PreModal;
 	FSimpleMulticastDelegate FCoreDelegates::PostModal;
+	FCoreDelegates::FPrePostSlateModalWithContextDelegate FCoreDelegates::PreSlateModalWithContext;
+	FCoreDelegates::FPrePostSlateModalWithContextDelegate FCoreDelegates::PostSlateModalWithContext;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
     FSimpleMulticastDelegate FCoreDelegates::PreSlateModal;
     FSimpleMulticastDelegate FCoreDelegates::PostSlateModal;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif	//WITH_EDITOR
 #if ALLOW_OTHER_PLATFORM_CONFIG
 	TDelegate<FCoreDelegates::FCVarKeyValueMap(const FString&)> FCoreDelegates::GatherDeviceProfileCVars;

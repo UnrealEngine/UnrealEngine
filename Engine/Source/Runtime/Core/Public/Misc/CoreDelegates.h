@@ -188,17 +188,35 @@ public:
 	
 
 #if WITH_EDITOR
+	struct FModalWindowContext
+	{
+		// Only available in PreSlateModalWithContext
+		TOptional<bool> bIsSlowTaskWindow;
+
+		// Guaranteed to match between PreSlateModalWithContext and PostSlateModalWithContext
+		typedef std::intptr_t FWindowHandle;
+		FWindowHandle WindowIdentifier = 0;
+	};
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FPrePostSlateModalWithContextDelegate, const FModalWindowContext&);
+
 	// Called before the editor displays a modal window, allowing other windows the opportunity to disable themselves to avoid reentrant calls
 	static CORE_API FSimpleMulticastDelegate PreModal;
 
 	// Called after the editor dismisses a modal window, allowing other windows the opportunity to disable themselves to avoid reentrant calls
 	static CORE_API FSimpleMulticastDelegate PostModal;
     
-    // Called before the editor displays a Slate (non-platform) modal window, allowing other windows the opportunity to disable themselves to avoid reentrant calls
+	UE_DEPRECATED(5.8, "PreSlateModal has been deprecated. Please use PreSlateModalWithContext instead.")
     static CORE_API FSimpleMulticastDelegate PreSlateModal;
+    // Called before the editor displays a Slate (non-platform) modal window, allowing other windows the opportunity to disable themselves to avoid reentrant calls
+	static CORE_API FPrePostSlateModalWithContextDelegate PreSlateModalWithContext;
     
-    // Called after the editor dismisses a Slate (non-platform) modal window, allowing other windows the opportunity to disable themselves to avoid reentrant calls
+    // Called before the editor displays a Slate (non-platform) modal window, allowing other windows the opportunity to disable themselves to avoid reentrant calls
+	UE_DEPRECATED(5.8, "PostSlateModal has been deprecated. Please use PostSlateModalWithContext instead.")
     static CORE_API FSimpleMulticastDelegate PostSlateModal;
+
+    // Called after the editor dismisses a Slate (non-platform) modal window, allowing other windows the opportunity to disable themselves to avoid reentrant calls
+	static CORE_API FPrePostSlateModalWithContextDelegate PostSlateModalWithContext;
     
 #endif	//WITH_EDITOR
 

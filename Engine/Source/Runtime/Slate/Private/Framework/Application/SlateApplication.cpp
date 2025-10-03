@@ -2109,7 +2109,13 @@ void FSlateApplication::AddModalWindow( TSharedRef<SWindow> InSlateWindow, const
 	}
 
 #if WITH_EDITOR
+	FCoreDelegates::PreSlateModalWithContext.Broadcast(
+		FCoreDelegates::FModalWindowContext{ 
+			.bIsSlowTaskWindow = bSlowTaskWindow,
+			.WindowIdentifier = (std::intptr_t)(&InSlateWindow.Get()) });
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
     FCoreDelegates::PreSlateModal.Broadcast();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
     // Push the active modal window onto the stack.
 	ActiveModalWindows.AddUnique( InSlateWindow );

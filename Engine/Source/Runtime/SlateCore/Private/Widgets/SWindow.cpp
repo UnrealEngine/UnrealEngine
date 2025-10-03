@@ -1407,7 +1407,10 @@ void SWindow::NotifyWindowBeingDestroyed()
 #if WITH_EDITOR
 	if(bIsModalWindow)
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FCoreDelegates::PostSlateModal.Broadcast();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		FCoreDelegates::PostSlateModalWithContext.Broadcast({ .WindowIdentifier = (intptr_t)this });
 	}
 #endif
 

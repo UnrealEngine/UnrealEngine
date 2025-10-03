@@ -186,8 +186,8 @@ FMacApplication::FMacApplication()
 	FMemory::Memzero(GestureUsage);
 	LastGestureUsed = EGestureEvent::None;
 
-	FCoreDelegates::PreSlateModal.AddRaw(this, &FMacApplication::StartScopedModalEvent);
-    FCoreDelegates::PostSlateModal.AddRaw(this, &FMacApplication::EndScopedModalEvent);
+	FCoreDelegates::PreSlateModalWithContext.AddRaw(this, &FMacApplication::StartScopedModalEvent);
+    FCoreDelegates::PostSlateModalWithContext.AddRaw(this, &FMacApplication::EndScopedModalEvent);
 #endif
 
 	FMacApplication::OnDisplayReconfiguration(kCGNullDirectDisplay, kCGDisplayDesktopShapeChangedFlag, this);
@@ -461,13 +461,13 @@ void FMacApplication::SendAnalytics(IAnalyticsProvider* Provider)
 	FMemory::Memzero(GestureUsage);
 	LastGestureUsed = EGestureEvent::None;
 }
-void FMacApplication::StartScopedModalEvent()
+void FMacApplication::StartScopedModalEvent(const FCoreDelegates::FModalWindowContext& Context)
 {
     FPlatformApplicationMisc::bMacApplicationModalMode = true;
     FPlatformApplicationMisc::bChachedMacMenuStateNeedsUpdate = true;
 }
 
-void FMacApplication::EndScopedModalEvent()
+void FMacApplication::EndScopedModalEvent(const FCoreDelegates::FModalWindowContext& Context)
 {
     FPlatformApplicationMisc::bMacApplicationModalMode = false;
     FPlatformApplicationMisc::bChachedMacMenuStateNeedsUpdate = true;
