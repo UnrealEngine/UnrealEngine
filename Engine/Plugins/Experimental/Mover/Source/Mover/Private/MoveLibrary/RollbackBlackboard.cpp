@@ -65,7 +65,7 @@ bool URollbackBlackboard::BlackboardEntryBase::CanReadEntryAt(const EntryTimeSta
 		return false;	// entry isn't initialized yet or never set
 	}
 
-	switch (Settings->PersistencePolicy)
+	switch (Settings.PersistencePolicy)
 	{
 		case EBlackboardPersistencePolicy::NextFrameOnly:
 		{
