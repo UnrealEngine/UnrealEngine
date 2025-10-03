@@ -437,6 +437,7 @@ void FNiagaraComponentUserParametersNodeBuilder::GenerateRowForUserParameterInte
 			.DisplayBrowse(true)
 			.DisplayThumbnail(true)
 			.NewAssetFactories(TArray<UFactory*>())
+			.OwnerAssetDataArray({ FAssetData(SystemAsset) })
 		];
 		
 		AddCustomMenuActionsForParameter(DetailWidgetRow, UserParameter);		
