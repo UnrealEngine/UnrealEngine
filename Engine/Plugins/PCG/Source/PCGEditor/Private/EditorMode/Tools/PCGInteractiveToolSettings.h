@@ -16,13 +16,13 @@
 
 namespace UE::PCG::EditorMode::Tool
 {
-	PCGEDITOR_API void Shutdown(UInteractiveTool* InTool, EToolShutdownType ShutdownType);
+	void Shutdown(UInteractiveTool* InTool, EToolShutdownType ShutdownType);
 	
-	PCGEDITOR_API extern TAutoConsoleVariable<bool> CVarCommitPropertyChangedEventOnTimer;
+	extern TAutoConsoleVariable<bool> CVarCommitPropertyChangedEventOnTimer;
 }
 
-UCLASS(Abstract, Blueprintable)
-class PCGEDITOR_API UPCGInteractiveToolSettings : public UInteractiveToolPropertySet, public FTickableEditorObject, public IKeyInputBehaviorTarget
+UCLASS(Abstract)
+class UPCGInteractiveToolSettings : public UInteractiveToolPropertySet, public FTickableEditorObject, public IKeyInputBehaviorTarget
 {
 	GENERATED_BODY()
 

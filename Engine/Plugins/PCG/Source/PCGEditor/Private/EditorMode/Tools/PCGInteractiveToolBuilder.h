@@ -13,7 +13,7 @@ namespace UE::PCG::EditorMode::Tool
 }
 
 UCLASS()
-class PCGEDITOR_API UPCGInteractiveToolBuilder : public UInteractiveToolBuilder
+class UPCGInteractiveToolBuilder : public UInteractiveToolBuilder
 {
 	GENERATED_BODY()
 
@@ -31,7 +31,7 @@ private:
 };
 
 UCLASS()
-class PCGEDITOR_API UPCGInteractiveToolWithToolTargetsBuilder : public UInteractiveToolWithToolTargetsBuilder
+class UPCGInteractiveToolWithToolTargetsBuilder : public UInteractiveToolWithToolTargetsBuilder
 {
 	GENERATED_BODY()
 

@@ -13,7 +13,7 @@
 class UMouseWheelInputBehavior;
 
 UCLASS()
-class PCGEDITOR_API UPCGInteractiveToolSettings_PaintTool : public UPCGInteractiveToolSettings
+class UPCGInteractiveToolSettings_PaintTool : public UPCGInteractiveToolSettings
 {
 	GENERATED_BODY()
 

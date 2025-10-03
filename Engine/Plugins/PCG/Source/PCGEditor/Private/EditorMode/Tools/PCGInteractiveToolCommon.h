@@ -31,7 +31,7 @@ enum class EPCGToolDrawTargetNormal : uint8
 };
 
 USTRUCT()
-struct PCGEDITOR_API FPCGToolRaycastSettings
+struct FPCGToolRaycastSettings
 {
 	GENERATED_BODY()
 

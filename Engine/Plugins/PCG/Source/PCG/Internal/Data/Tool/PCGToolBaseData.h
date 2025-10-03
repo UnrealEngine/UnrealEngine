@@ -10,7 +10,9 @@ class UInteractiveTool;
 class UInteractiveToolPropertySet;
 struct FPCGContext;
 
-/** A transient struct that contains resources generated during tool usage for a specific tool data struct. Used to finalize or clean up when a tool is applied or cancelled. */
+/** [EXPERIMENTAL]
+* A transient struct that contains resources generated during tool usage for a specific tool data struct. Used to finalize or clean up when a tool is applied or cancelled.
+*/
 USTRUCT()
 struct FPCGInteractiveToolWorkingDataGeneratedResources
 {
@@ -21,17 +23,19 @@ struct FPCGInteractiveToolWorkingDataGeneratedResources
 
 #if WITH_EDITORONLY_DATA
 	/** Finalizes generated resources (e.g. remove Transient flag). */
-	PCG_API void Finalize();
+	void Finalize();
 
 	/** Remove and destroy generated resources. */
-	PCG_API void Cleanup();
+	void Cleanup();
 
 	UPROPERTY(Transient)
 	TArray<TWeakObjectPtr<UActorComponent>> GeneratedComponents;
 #endif
 };
 
-/** A transient context struct that is passed in so the tool data can manage its data properly during tool usage. Used at editor-time only. */
+/** [EXPERIMENTAL]
+* A transient context struct that is passed in so the tool data can manage its data properly during tool usage. Used at editor-time only.
+*/
 USTRUCT()
 struct FPCGInteractiveToolWorkingDataContext
 {
@@ -68,8 +72,10 @@ struct FPCGInteractiveToolWorkingDataContext
 #endif
 };
 
-/** The base struct for working data for a tool. This data is created by the tool, stored on the PCG Component,
- * then read back by the tool on subsequent tool invocations. */
+/** [EXPERIMENTAL]
+* The base struct for working data for a tool. This data is created by the tool, stored on the PCG Component,
+* then read back by the tool on subsequent tool invocations.
+*/
 USTRUCT()
 struct FPCGInteractiveToolWorkingData : public FPCGInteractiveToolWorkingBaseData
 {
@@ -82,7 +88,7 @@ struct FPCGInteractiveToolWorkingData : public FPCGInteractiveToolWorkingBaseDat
 	/** Construct and add pcg data to the runtime context.
 	 * This will translate data from this struct into UPCGData to be processed by the graph.
 	 * Add dynamic tracking keys in here if you want to refresh when a change to your source data happens. */
-	PCG_API virtual void InitializeRuntimeElementData(FPCGContext* InContext) const;
+	virtual void InitializeRuntimeElementData(FPCGContext* InContext) const;
 
 #if WITH_EDITORONLY_DATA
 public:
@@ -104,8 +110,7 @@ public:
 
 private:
 	/** Implement your initialization logic here. Called by Initialize. */
-	PCG_API virtual void InitializeInternal(const FPCGInteractiveToolWorkingDataContext& Context);
-	
+	virtual void InitializeInternal(const FPCGInteractiveToolWorkingDataContext& Context);
 protected:
 	/** Each working data struct keeps track of its generated resources. They have to be reverted during OnToolCancel. */
 	UPROPERTY(Transient)

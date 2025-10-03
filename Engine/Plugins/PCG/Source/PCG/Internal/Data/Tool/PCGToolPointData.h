@@ -6,8 +6,10 @@
 
 #include "PCGToolPointData.generated.h"
 
-/** Tool Data that stores points. */
-USTRUCT(BlueprintType, DisplayName = "Point Array Tool Data")
+/** [EXPERIMENTAL]
+* Tool Data that stores points.
+*/
+USTRUCT(DisplayName = "Point Array Tool Data")
 struct FPCGInteractiveToolWorkingData_PointArrayData : public FPCGInteractiveToolWorkingData
 {
 	GENERATED_BODY()
@@ -15,24 +17,21 @@ struct FPCGInteractiveToolWorkingData_PointArrayData : public FPCGInteractiveToo
 public:
 	FPCGInteractiveToolWorkingData_PointArrayData() = default;
 
-	PCG_API virtual void InitializeRuntimeElementData(FPCGContext* InContext) const override;
-
 	PCG_API virtual bool IsValid() const override;
+	virtual void InitializeRuntimeElementData(FPCGContext* InContext) const override;
 
 	PCG_API UPCGPointArrayData* GetPointArrayData() const;
 
 #if WITH_EDITORONLY_DATA
 	PCG_API virtual void InitializeInternal(const FPCGInteractiveToolWorkingDataContext& Context) override;
-
 	PCG_API virtual void OnToolStart(const FPCGInteractiveToolWorkingDataContext& Context) override;
-
 	PCG_API virtual void OnToolCancel(const FPCGInteractiveToolWorkingDataContext& Context) override;
-
 	PCG_API virtual void OnResetToolDataRequested(const FPCGInteractiveToolWorkingDataContext& Context) override;
 #endif
 
 protected:
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Working Data")
+	/** Contents of the tool data. */
+	UPROPERTY(VisibleAnywhere, Category = "Working Data")
 	TObjectPtr<UPCGPointArrayData> GeneratedPointData;
 
 	/** A transient copy of the point array data, created on tool start/data access. We revert back to these points on Cancel. */

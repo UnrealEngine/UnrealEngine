@@ -15,7 +15,7 @@
 class USplineComponent;
 class USingleClickOrDragInputBehavior;
 
-UENUM(BlueprintType)
+UENUM()
 enum class EPCGDrawSplineDrawMode : uint8
 {
 	TangentDrag UMETA(ToolTip = "Click to place a point and then drag to set its tangent. Clicking without dragging will create sharp corners."),
@@ -23,8 +23,8 @@ enum class EPCGDrawSplineDrawMode : uint8
 	FreeDraw UMETA(ToolTip = "Drag to place multiple points, with spacing controlled by Min Point Spacing.")
 };
 
-UCLASS(Abstract, BlueprintType)
-class PCGEDITOR_API UPCGInteractiveToolSettings_SplineBase : public UPCGInteractiveToolSettings
+UCLASS(Abstract)
+class UPCGInteractiveToolSettings_SplineBase : public UPCGInteractiveToolSettings
 {
 	GENERATED_BODY()
 
@@ -66,8 +66,8 @@ public:
 	FPCGToolRaycastSettings Settings{};
 };
 
-UCLASS(BlueprintType)
-class PCGEDITOR_API UPCGInteractiveToolSettings_Spline : public UPCGInteractiveToolSettings_SplineBase
+UCLASS()
+class UPCGInteractiveToolSettings_Spline : public UPCGInteractiveToolSettings_SplineBase
 {
 	GENERATED_BODY()
 
@@ -84,8 +84,8 @@ public:
 };
 
 
-UCLASS(BlueprintType)
-class PCGEDITOR_API UPCGInteractiveToolSettings_SplineSurface : public UPCGInteractiveToolSettings_SplineBase
+UCLASS()
+class UPCGInteractiveToolSettings_SplineSurface : public UPCGInteractiveToolSettings_SplineBase
 {
 	GENERATED_BODY()
 
@@ -98,7 +98,7 @@ public:
 };
 
 UCLASS(Abstract, Experimental)
-class PCGEDITOR_API UPCGDrawSplineToolBase : public UInteractiveTool, public IClickBehaviorTarget, public IClickDragBehaviorTarget
+class UPCGDrawSplineToolBase : public UInteractiveTool, public IClickBehaviorTarget, public IClickDragBehaviorTarget
 {
 	GENERATED_BODY()
 
@@ -145,7 +145,7 @@ protected:
 };
 
 UCLASS(Experimental)
-class PCGEDITOR_API UPCGDrawSplineTool : public UPCGDrawSplineToolBase
+class UPCGDrawSplineTool : public UPCGDrawSplineToolBase
 {
 	GENERATED_BODY()
 
@@ -157,7 +157,7 @@ public:
 };
 
 UCLASS(Experimental)
-class PCGEDITOR_API UPCGDrawSplineSurfaceTool : public UPCGDrawSplineToolBase
+class UPCGDrawSplineSurfaceTool : public UPCGDrawSplineToolBase
 {
 	GENERATED_BODY()
 
@@ -169,7 +169,7 @@ public:
 };
 
 UCLASS(Transient)
-class PCGEDITOR_API UPCGDrawSplineToolBuilder : public UPCGInteractiveToolBuilder
+class UPCGDrawSplineToolBuilder : public UPCGInteractiveToolBuilder
 {
 	GENERATED_BODY()
 

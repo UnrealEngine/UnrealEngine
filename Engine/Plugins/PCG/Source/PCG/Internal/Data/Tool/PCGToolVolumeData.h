@@ -10,21 +10,26 @@ class AVolume;
 class UBrushComponent;
 class UBrushBuilder;
 
-USTRUCT(BlueprintType, DisplayName = "Volume Tool Data")
+/** [EXPERIMENTAL] 
+* Data to hold interaction data with volumes.
+*/
+USTRUCT(DisplayName = "Volume Tool Data")
 struct FPCGInteractiveToolWorkingData_Volume : public FPCGInteractiveToolWorkingData
 {
 	GENERATED_BODY()
 public:
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Working Data")
+	/** Volume actor this working data is affecting. */
+	UPROPERTY(VisibleAnywhere, Category = "Working Data")
 	TWeakObjectPtr<AVolume> Volume = nullptr;
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Working Data")
+	/** Brush component this working data is affecting. */
+	UPROPERTY(VisibleAnywhere, Category = "Working Data")
 	TWeakObjectPtr<UBrushComponent> BrushComponent = nullptr;
 
 #if WITH_EDITOR
 public:
-	virtual void OnToolStart(const FPCGInteractiveToolWorkingDataContext& Context) override;
-	virtual void OnToolCancel(const FPCGInteractiveToolWorkingDataContext& Context) override;
+	PCG_API virtual void OnToolStart(const FPCGInteractiveToolWorkingDataContext& Context) override;
+	PCG_API virtual void OnToolCancel(const FPCGInteractiveToolWorkingDataContext& Context) override;
 
 private:
 	virtual void InitializeInternal(const FPCGInteractiveToolWorkingDataContext& Context) override;
@@ -36,12 +41,14 @@ private:
 
 protected:
 #if WITH_EDITORONLY_DATA
+	/** Copy of the original brush component on tool initialization, used for rollback purposes. */
 	UPROPERTY(Transient)
 	TObjectPtr<UBrushComponent> OnToolStartBrushComponent = nullptr;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UBrushBuilder> OnToolStartBrushBuilder = nullptr;
 
+	/** Original transform of the volume actor, used for rollback. */
 	UPROPERTY(Transient)
 	FTransform OnToolStartVolumeTransform;
 #endif

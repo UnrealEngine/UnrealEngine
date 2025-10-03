@@ -19,8 +19,8 @@ struct FPCGRaycastFilterRule
 {
 	GENERATED_BODY()
 
-	PCGEDITOR_API FPCGRaycastFilterRule();
-	PCGEDITOR_API virtual ~FPCGRaycastFilterRule();
+	FPCGRaycastFilterRule();
+	virtual ~FPCGRaycastFilterRule();
 	
 	/** If this returns false, the raycast hit is filtered out.
 	 *  If it returns true, this rule has determined is valid under this given rule.

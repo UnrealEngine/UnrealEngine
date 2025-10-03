@@ -7,7 +7,7 @@
 #include "PCGEdModeBrushBase.generated.h"
 
 UCLASS()
-class PCGEDITOR_API UPCGEdModeBrushBase : public UBrushBaseProperties
+class UPCGEdModeBrushBase : public UBrushBaseProperties
 {
 	GENERATED_BODY()
 

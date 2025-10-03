@@ -14,7 +14,7 @@ class USingleClickOrDragInputBehavior;
 class UMouseHoverBehavior;
 
 UCLASS()
-class PCGEDITOR_API UPCGInteractiveToolSettings_Volume : public UPCGInteractiveToolSettings
+class UPCGInteractiveToolSettings_Volume : public UPCGInteractiveToolSettings
 {
 	GENERATED_BODY()
 
