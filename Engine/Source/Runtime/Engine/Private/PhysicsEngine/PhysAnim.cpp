@@ -659,7 +659,7 @@ void USkeletalMeshComponent::UpdateKinematicBonesToAnim(const TArray<FTransform>
 						// If we could not find it - warn.
 						if(BoneIndex == INDEX_NONE || BoneIndex >= NumComponentSpaceTransforms)
 						{
-							FName BodyName = TEXT("UNKNOWN");
+							FName BodyName = "UNKNOWN";
 							if (PhysicsAsset->SkeletalBodySetups.IsValidIndex(i))
 							{
 								BodyName = PhysicsAsset->SkeletalBodySetups[i]->BoneName;
@@ -670,7 +670,7 @@ void USkeletalMeshComponent::UpdateKinematicBonesToAnim(const TArray<FTransform>
 						{
 							if (BoneIndex >= InSpaceBases.Num())
 							{
-								FName BodyName = TEXT("UNKNOWN");
+								FName BodyName = "UNKNOWN";
 								if (PhysicsAsset->SkeletalBodySetups.IsValidIndex(i))
 								{
 									BodyName = PhysicsAsset->SkeletalBodySetups[i]->BoneName;
@@ -683,7 +683,7 @@ void USkeletalMeshComponent::UpdateKinematicBonesToAnim(const TArray<FTransform>
 							const FTransform BoneTransform = InSpaceBases[BoneIndex] * CurrentLocalToWorld;
 							if(!BoneTransform.IsValid())
 							{
-								FName BodyName = TEXT("UNKNOWN");
+								FName BodyName = "UNKNOWN";
 								if (PhysicsAsset->SkeletalBodySetups.IsValidIndex(i))
 								{
 									BodyName = PhysicsAsset->SkeletalBodySetups[i]->BoneName;

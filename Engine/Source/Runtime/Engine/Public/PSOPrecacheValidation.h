@@ -265,7 +265,7 @@ namespace PSOCollectorStats
 					bUpdateStats = true;
 
 #if PSO_PRECACHING_TRACKING
-					Value->MaterialName = Material ? Material->GetAssetName() : FString(TEXT("Unknown"));
+					Value->MaterialName = Material ? Material->GetAssetName() : FString("Unknown");
 					Value->PSOCollectorIndex = PSOCollectorIndex;
 					Value->VertexFactoryType = VertexFactoryType;
 #endif //PSO_PRECACHING_TRACKING

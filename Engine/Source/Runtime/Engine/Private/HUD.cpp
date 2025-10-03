@@ -348,10 +348,10 @@ void AHUD::ShowHUD()
 
 namespace ShowDebugNames
 {
-	static const FName Reset(TEXT("Reset"));
-	static const FName HitBox(TEXT("HitBox"));
-	static const FName Animation(TEXT("Animation"));
-	static const FName Physics(TEXT("Physics"));
+	static const FName Reset("Reset");
+	static const FName HitBox("HitBox");
+	static const FName Animation("Animation");
+	static const FName Physics("Physics");
 }
 
 void AHUD::ShowDebug(FName DebugType)

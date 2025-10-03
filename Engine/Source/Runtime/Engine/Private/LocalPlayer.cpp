@@ -1627,7 +1627,7 @@ void ULocalPlayer::ExecMacro( const TCHAR* Filename, FOutputDevice& Ar )
 	FString FixedFilename;
 	if (!FCString::Stristr(Filename, TEXT("Binaries")))
 	{
-		FixedFilename = FString(TEXT("../../Binaries/")) + Filename;
+		FixedFilename = FString("../../Binaries/") + Filename;
 		Filename = *FixedFilename;
 	}
 

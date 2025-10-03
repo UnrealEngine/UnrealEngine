@@ -11,7 +11,7 @@
 #include "RenderingThread.h"
 #include "Containers/ResourceArray.h"
 
-const static FName NAME_FTexture2DResource(TEXT("FTexture2DResource"));
+const static FName NAME_FTexture2DResource("FTexture2DResource");
 
 // TODO Only adding this setting to allow backwards compatibility to be forced.  The default
 // behavior is to NOT do this.  This variable should be removed in the future.  #ADDED 4.13

@@ -120,7 +120,7 @@ void FShaderCompilerStats::WriteStats(FOutputDevice* Ar)
 
 			if (!MirrorLocation.IsEmpty())
 			{
-				FString TargetType = TEXT("Default");
+				FString TargetType = "Default";
 				FParse::Value(FCommandLine::Get(), TEXT("target="), TargetType);
 				if (TargetType == TEXT("Default"))
 				{
@@ -503,7 +503,7 @@ void FShaderCompilerStats::GatherAnalytics(const FString& BaseName, TArray<FAnal
 
 	if (Counters.TotalCacheSearchAttempts)
 	{
-		const FString ChildName = TEXT("JobCache_");
+		const FString ChildName = "JobCache_";
 
 		{
 			FString AttrName = BaseName + ChildName + TEXT("Queries");

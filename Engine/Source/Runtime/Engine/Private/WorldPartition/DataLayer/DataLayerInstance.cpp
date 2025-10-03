@@ -77,13 +77,13 @@ bool UDataLayerInstance::IsAsset() const
 
 namespace DataLayerInstance
 {
-	static const FName NAME_DataLayerInstanceName(TEXT("DataLayerInstanceName"));
-	static const FName NAME_DataLayerInstanceParentName(TEXT("DataLayerInstanceParentName"));
-	static const FName NAME_DataLayerInstanceAssetPath(TEXT("DataLayerInstanceAssetPath"));
-	static const FName NAME_DataLayerInstanceIsPrivate(TEXT("DataLayerInstanceIsPrivate"));
-	static const FName NAME_DataLayerInstanceIsIncludedInActorFilterDefault(TEXT("DataLayerInstanceIsIncludedInActorFilterDefault"));
-	static const FName NAME_DataLayerInstancePrivateDataLayerSupportsActorFilter(TEXT("DataLayerInstancePrivateDataLayerSupportsActorFilter"));
-	static const FName NAME_DataLayerInstancePrivateShortName(TEXT("DataLayerInstancePrivateShortName"));
+	static const FName NAME_DataLayerInstanceName("DataLayerInstanceName");
+	static const FName NAME_DataLayerInstanceParentName("DataLayerInstanceParentName");
+	static const FName NAME_DataLayerInstanceAssetPath("DataLayerInstanceAssetPath");
+	static const FName NAME_DataLayerInstanceIsPrivate("DataLayerInstanceIsPrivate");
+	static const FName NAME_DataLayerInstanceIsIncludedInActorFilterDefault("DataLayerInstanceIsIncludedInActorFilterDefault");
+	static const FName NAME_DataLayerInstancePrivateDataLayerSupportsActorFilter("DataLayerInstancePrivateDataLayerSupportsActorFilter");
+	static const FName NAME_DataLayerInstancePrivateShortName("DataLayerInstancePrivateShortName");
 };
 
 void UDataLayerInstance::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const

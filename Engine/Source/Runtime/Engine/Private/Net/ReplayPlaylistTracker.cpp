@@ -15,7 +15,7 @@ FReplayPlaylistTracker::FReplayPlaylistTracker(const FReplayPlaylistParams& Para
 	GameInstance(InGameInstance),
 	PreStartNextReplay(Params.PreStartNextPlaylistReplayDelegate)
 {
-	const FString QuoteString(TEXT("\""));
+	const FString QuoteString("\"");
 	for (int32 i = Playlist.Num() - 1; i >= 0; --i)
 	{
 		FString& Replay = Playlist[i];

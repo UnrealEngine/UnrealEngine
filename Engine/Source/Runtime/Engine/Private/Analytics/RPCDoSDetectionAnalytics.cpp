@@ -242,24 +242,24 @@ void FRPCDoSAnalyticsData::SendAnalytics()
 		}
 
 
-		static const FString EZEventName								= TEXT("Core.ServerRPCDoS");
-		static const FString EZAttrib_MaxSeverityIndex					= TEXT("MaxSeverityIndex");
-		static const FString EZAttrib_MaxSeverityCategory				= TEXT("MaxSeverityCategory");
-		static const FString EZAttrib_MaxAnalyticsSeverityIndex			= TEXT("MaxAnalyticsSeverityIndex");
-		static const FString EZAttrib_MaxAnalyticsSeverityCategory		= TEXT("MaxAnalyticsSeverityCategory");
-		static const FString EZAttrib_RPCs								= TEXT("RPCs");
-		static const FString EZAttrib_FilteredRPCs						= TEXT("FilteredRPCs");
-		static const FString EZAttrib_RPCName							= TEXT("RPCName");
-		static const FString EZAttrib_MaxCountPerSec					= TEXT("MaxCountPerSec");
-		static const FString EZAttrib_MaxTimePerSec						= TEXT("MaxTimePerSec");
-		static const FString EZAttrib_MaxTimeGameThreadCPU				= TEXT("MaxTimeGameThreadCPU");
-		static const FString EZAttrib_MaxSinglePacketRPCTime			= TEXT("MaxSinglePacketRPCTime");
-		static const FString EZAttrib_SinglePacketRPCCount				= TEXT("SinglePacketRPCCount");
-		static const FString EZAttrib_SinglePacketGameThreadCPU			= TEXT("SinglePacketGameThreadCPU");
-		static const FString EZAttrib_BlockedCount						= TEXT("BlockedCount");
-		static const FString EZAttrib_PlayerIP							= TEXT("PlayerIP");
-		static const FString EZAttrib_PlayerUID							= TEXT("PlayerUID");
-		static const FString EZAttrib_MaxPlayerSeverity					= TEXT("MaxPlayerSeverity");
+		static const FString EZEventName								= "Core.ServerRPCDoS";
+		static const FString EZAttrib_MaxSeverityIndex					= "MaxSeverityIndex";
+		static const FString EZAttrib_MaxSeverityCategory				= "MaxSeverityCategory";
+		static const FString EZAttrib_MaxAnalyticsSeverityIndex			= "MaxAnalyticsSeverityIndex";
+		static const FString EZAttrib_MaxAnalyticsSeverityCategory		= "MaxAnalyticsSeverityCategory";
+		static const FString EZAttrib_RPCs								= "RPCs";
+		static const FString EZAttrib_FilteredRPCs						= "FilteredRPCs";
+		static const FString EZAttrib_RPCName							= "RPCName";
+		static const FString EZAttrib_MaxCountPerSec					= "MaxCountPerSec";
+		static const FString EZAttrib_MaxTimePerSec						= "MaxTimePerSec";
+		static const FString EZAttrib_MaxTimeGameThreadCPU				= "MaxTimeGameThreadCPU";
+		static const FString EZAttrib_MaxSinglePacketRPCTime			= "MaxSinglePacketRPCTime";
+		static const FString EZAttrib_SinglePacketRPCCount				= "SinglePacketRPCCount";
+		static const FString EZAttrib_SinglePacketGameThreadCPU			= "SinglePacketGameThreadCPU";
+		static const FString EZAttrib_BlockedCount						= "BlockedCount";
+		static const FString EZAttrib_PlayerIP							= "PlayerIP";
+		static const FString EZAttrib_PlayerUID							= "PlayerUID";
+		static const FString EZAttrib_MaxPlayerSeverity					= "MaxPlayerSeverity";
 
 
 		// Json writer subclass to allow us to avoid using a SharedPtr to write basic Json (FN copy paste)
@@ -388,16 +388,16 @@ void FRPCDoSAnalyticsData::FireEvent_ServerRPCDoSEscalation(int32 SeverityIndex,
 
 	if (AnalyticsProvider.IsValid())
 	{
-		static const FString EZEventName							= TEXT("Core.ServerRPCDoSEscalation");
-		static const FString EZAttrib_AnalyticsSeverityIndex		= TEXT("AnalyticsSeverityIndex");
-		static const FString EZAttrib_AnalyticsSeverityCategory		= TEXT("AnalyticsSeverityCategory");
-		static const FString EZAttrib_WorstCountPerSec				= TEXT("WorstCountPerSec");
-		static const FString EZAttrib_WorstTimePerSec				= TEXT("WorstTimePerSec");
-		static const FString EZAttrib_PlayerIP						= TEXT("PlayerIP");
-		static const FString EZAttrib_PlayerUID						= TEXT("PlayerUID");
-		static const FString EZAttrib_GameThreadCPU					= TEXT("GameThreadCPU");
-		static const FString EZAttrib_RPCGroup						= TEXT("RPCGroup");
-		static const FString EZAttrib_RPCGroupTime					= TEXT("RPCGroupTime");
+		static const FString EZEventName							= "Core.ServerRPCDoSEscalation";
+		static const FString EZAttrib_AnalyticsSeverityIndex		= "AnalyticsSeverityIndex";
+		static const FString EZAttrib_AnalyticsSeverityCategory		= "AnalyticsSeverityCategory";
+		static const FString EZAttrib_WorstCountPerSec				= "WorstCountPerSec";
+		static const FString EZAttrib_WorstTimePerSec				= "WorstTimePerSec";
+		static const FString EZAttrib_PlayerIP						= "PlayerIP";
+		static const FString EZAttrib_PlayerUID						= "PlayerUID";
+		static const FString EZAttrib_GameThreadCPU					= "GameThreadCPU";
+		static const FString EZAttrib_RPCGroup						= "RPCGroup";
+		static const FString EZAttrib_RPCGroupTime					= "RPCGroupTime";
 
 		UWorld* World = WorldFunc ? WorldFunc() : nullptr;
 		TArray<FAnalyticsEventAttribute> RPCDoSEscalationAttrs = MakeAnalyticsEventAttributeArray(

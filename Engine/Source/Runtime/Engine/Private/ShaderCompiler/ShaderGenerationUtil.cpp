@@ -445,7 +445,7 @@ static FShaderGlobalDefines FetchShaderGlobalDefines(EShaderPlatform TargetPlatf
 
 static FString GetSlotTextName(EGBufferSlot Slot)
 {
-	FString Ret = TEXT("");
+	FString Ret;
 	switch (Slot)
 	{
 	case GBS_Invalid:
@@ -916,7 +916,7 @@ static FString CreateGBufferEncodeFunction(const FGBufferInfo& BufferInfo)
 					SrcTypeName = GetFloatType(SrcChan);
 				}
 
-				FString QuantizationValue = TEXT("0.0f");
+				FString QuantizationValue = "0.0f";
 				if (Item.bQuantizationBias)
 				{
 					QuantizationValue = TEXT("QuantizationBias");

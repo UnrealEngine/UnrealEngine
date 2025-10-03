@@ -1416,7 +1416,7 @@ UInheritableComponentHandler* UBlueprintGeneratedClass::GetInheritableComponentH
 
 	if (!InheritableComponentHandler && bCreateIfNecessary)
 	{
-		InheritableComponentHandler = NewObject<UInheritableComponentHandler>(this, FName(TEXT("InheritableComponentHandler")));
+		InheritableComponentHandler = NewObject<UInheritableComponentHandler>(this, FName("InheritableComponentHandler"));
 	}
 
 	return InheritableComponentHandler;
@@ -2554,7 +2554,7 @@ void UBlueprintGeneratedClass::AddReferencedObjectsInUbergraphFrame(UObject* InT
 
 FName UBlueprintGeneratedClass::GetUberGraphFrameName()
 {
-	static const FName UberGraphFrameName(TEXT("UberGraphFrame"));
+	static const FName UberGraphFrameName("UberGraphFrame");
 	return UberGraphFrameName;
 }
 

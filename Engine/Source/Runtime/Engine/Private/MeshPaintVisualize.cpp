@@ -139,7 +139,7 @@ namespace MeshPaintVisualize
 				NAME_LinearColor);
 
 			TextureColorVisualizationMaterialInstance->UVChannel = (float)GTextureCoordinateIndex;
-			TextureColorVisualizationMaterialInstance->UVChannelParamName = FName(TEXT("UVChannel"));
+			TextureColorVisualizationMaterialInstance->UVChannelParamName = FName("UVChannel");
 
 			return TextureColorVisualizationMaterialInstance;
 		}

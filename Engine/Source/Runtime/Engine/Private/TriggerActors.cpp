@@ -18,7 +18,7 @@
 namespace
 {
 	static const FColor TriggerBaseColor(100, 255, 100, 255);
-	static const FName TriggerCollisionProfileName(TEXT("Trigger"));
+	static const FName TriggerCollisionProfileName("Trigger");
 }
 ATriggerCapsule::ATriggerCapsule(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UCapsuleComponent>(TEXT("CollisionComp")))

@@ -70,9 +70,9 @@ FVector UCurveVector::GetVectorValue( float InTime ) const
 	return Result;
 }
 
-static const FName XCurveName(TEXT("X"));
-static const FName YCurveName(TEXT("Y"));
-static const FName ZCurveName(TEXT("Z"));
+static const FName XCurveName("X");
+static const FName YCurveName("Y");
+static const FName ZCurveName("Z");
 
 TArray<FRichCurveEditInfoConst> UCurveVector::GetCurves() const 
 {

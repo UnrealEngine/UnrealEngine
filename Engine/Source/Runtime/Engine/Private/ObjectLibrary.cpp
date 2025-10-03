@@ -442,7 +442,7 @@ int32 UObjectLibrary::LoadBlueprintAssetDataFromPaths(const TArray<FString>& Pat
 		SearchClassNames.Add(ObjectBaseClass->GetFName());
 		AssetRegistry.GetDerivedClassNames(SearchClassNames, ExcludedClassNames, DerivedClassNames);
 
-		const FName GeneratedClassName = FName(TEXT("GeneratedClass"));
+		const FName GeneratedClassName = FName("GeneratedClass");
 		for ( auto DerivedClassIt = DerivedClassNames.CreateConstIterator(); DerivedClassIt; ++DerivedClassIt )
 		{
 			ARFilter.TagsAndValues.Add(GeneratedClassName, (*DerivedClassIt).ToString());

@@ -1454,9 +1454,9 @@ void USkeletalMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 	
 	if (GIsEditor &&
 		PropertyThatChanged &&
-		(PropertyThatChanged->GetFName() == FName(TEXT("bSupportRayTracing")) ||
-		 PropertyThatChanged->GetFName() == FName(TEXT("RayTracingMinLOD")) ||
-		 PropertyThatChanged->GetFName() == FName(TEXT("ClothLODBiasMode"))))
+		(PropertyThatChanged->GetFName() == FName("bSupportRayTracing") ||
+		 PropertyThatChanged->GetFName() == FName("RayTracingMinLOD") ||
+		 PropertyThatChanged->GetFName() == FName("ClothLODBiasMode")))
 	{
 		// Update the extra cloth deformer mapping LOD bias using this cloth entry
 		for (UClothingAssetBase* const ClothingAsset : GetMeshClothingAssets())
@@ -1483,7 +1483,7 @@ void USkeletalMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 
 	if( GIsEditor &&
 		PropertyThatChanged &&
-		PropertyThatChanged->GetFName() == FName(TEXT("PhysicsAsset")) )
+		PropertyThatChanged->GetFName() == FName("PhysicsAsset") )
 	{
 		RefreshSkelMeshOnPhysicsAssetChange(this);
 	}
@@ -5783,7 +5783,7 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 	TArray<uint8> TempBytes;
 	TempBytes.Reserve(64);
 
-	FString KeySuffix(TEXT(""));
+	FString KeySuffix;
 
 	FString TmpPartialKeySuffix;
 	//Synchronize the user data that are part of the key
@@ -5851,7 +5851,7 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 				}
 				else
 				{
-					static FString MissingKey = TEXT("!!!MISSING!!!");
+					static FString MissingKey = "!!!MISSING!!!";
 					HashAr << MissingKey;
 				}
 			}

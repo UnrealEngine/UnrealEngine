@@ -60,7 +60,7 @@ protected:
 	/** Human readable information about the channel */
 	virtual FString Describe() override
 	{
-		return FString(TEXT("VoIP: ")) + UChannel::Describe();
+		return FString("VoIP: ") + UChannel::Describe();
 	}
 
 public:

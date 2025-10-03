@@ -481,7 +481,7 @@ namespace AutomationCommon
 		Data.Context = MapOrContext;
 		Data.TestName = TestName;
 		Data.Id = FGuid::NewGuid();
-		Data.Commit = FEngineVersion::Current().HasChangelist() ? FString::FromInt(FEngineVersion::Current().GetChangelist()) : FString(TEXT(""));
+		Data.Commit = FEngineVersion::Current().HasChangelist() ? FString::FromInt(FEngineVersion::Current().GetChangelist()) : FString();
 
 		Data.Width = Width;
 		Data.Height = Height;
@@ -607,7 +607,7 @@ namespace AutomationCommon
 			: ImageData(InImageData), Initiate(false), TaskCompleted(false)
 		{
 			FString Context = InContext;
-			FString TestName = TEXT("");
+			FString TestName;
 			
 			if (FAutomationTestBase* CurrentTest = FAutomationTestFramework::Get().GetCurrentTest())
 			{
@@ -761,7 +761,7 @@ namespace AutomationCommon
 bool AutomationOpenMap(const FString& MapName, bool bForceReload)
 {
 	bool bCanProceed = true;
-	FString OutString = TEXT("");
+	FString OutString;
 #if WITH_EDITOR
 	if (GIsEditor && AutomationCommon::OnEditorAutomationMapLoad.IsBound())
 	{

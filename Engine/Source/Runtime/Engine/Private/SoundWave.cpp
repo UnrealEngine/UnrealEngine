@@ -1113,11 +1113,11 @@ FName USoundWave::GetExporterName()
 #if WITH_EDITORONLY_DATA
 	if( ChannelOffsets.Num() > 0 && ChannelSizes.Num() > 0 )
 	{
-		return( FName( TEXT( "SoundSurroundExporterWAV" ) ) );
+		return( FName( "SoundSurroundExporterWAV" ) );
 	}
 #endif // WITH_EDITORONLY_DATA
 
-	return( FName( TEXT( "SoundExporterWAV" ) ) );
+	return( FName( "SoundExporterWAV" ) );
 }
 
 

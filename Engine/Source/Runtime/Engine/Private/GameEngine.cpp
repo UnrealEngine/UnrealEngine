@@ -564,8 +564,8 @@ TSharedRef<SWindow> UGameEngine::CreateGameWindow()
 	if (FParse::Value(FCommandLine::Get(), TEXT("SAVEWINPOS="), SaveWinPos) && SaveWinPos > 0)
 	{
 		// Note GameUserSettings is not instantiated here yet, so we need to read directly from the configs
-		FString ScriptEngineCategory = TEXT("/Script/Engine.Engine");
-		FString GameUserSettingsCategory = TEXT("/Script/Engine.GameUserSettings");
+		FString ScriptEngineCategory = "/Script/Engine.Engine";
+		FString GameUserSettingsCategory = "/Script/Engine.GameUserSettings";
 		GConfig->GetString(*ScriptEngineCategory, TEXT("GameUserSettingsClassName"), GameUserSettingsCategory, GEngineIni);
 
 		// Backwards compatibility for the move from a single saved window position to an array to handle multiple instances.
@@ -1795,7 +1795,7 @@ void UGameEngine::Tick( float DeltaSeconds, bool bIdleMode )
 
 #if !UE_SERVER
 	// Media module present?
-	static const FName MediaModuleName(TEXT("Media"));
+	static const FName MediaModuleName("Media");
 	IMediaModule* MediaModule = FModuleManager::LoadModulePtr<IMediaModule>(MediaModuleName);
 	if (MediaModule != nullptr)
 	{

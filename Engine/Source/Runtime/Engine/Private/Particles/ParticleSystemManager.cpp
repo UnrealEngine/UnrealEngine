@@ -851,7 +851,7 @@ void FParticleSystemWorldManager::Dump()
 		FPSCTickData& TickData = PSCTickData[Handle];
 
 		int32 NumParticles = PSC->GetNumActiveParticles();
-		FString SigString = TEXT("NA");
+		FString SigString = "NA";
 		if (PSC->bIsManagingSignificance)
 		{
 			SigString = TEXT("false");
@@ -913,7 +913,7 @@ FString FParticleSystemWorldManagerTickFunction::DiagnosticMessage()
 
 FName FParticleSystemWorldManagerTickFunction::DiagnosticContext(bool bDetailed)
 {
-	return FName(TEXT("ParticleSystemManager"));
+	return FName("ParticleSystemManager");
 }
 
 //////////////////////////////////////////////////////////////////////////

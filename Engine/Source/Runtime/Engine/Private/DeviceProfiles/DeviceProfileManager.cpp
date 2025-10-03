@@ -460,7 +460,7 @@ TMap<FName, FString> UDeviceProfileManager::GatherDeviceProfileCVars(const FStri
 			for (int Pass = 0; Pass < 2; Pass++)
 			{
 				// apply the current memory bucket CVars in Pass 0, regular CVars in pass 1 (anything set in Pass 0 won't be set in pass 1)
-				FString ArrayName = TEXT("CVars");
+				FString ArrayName = "CVars";
 				if (Pass == 0)
 				{
 					ArrayName += BucketNames[(int32)MemBucket];
@@ -651,7 +651,7 @@ void UDeviceProfileManager::SetDeviceProfileCVars(const FString& DeviceProfileNa
 		// Preload a cvar we rely on in the loop below
 		if (const FConfigSection* Section = GConfig->GetSection(TEXT("ConsoleVariables"), false, *GEngineIni))
 		{
-			static FName AllowScalabilityAtRuntimeName = TEXT("dp.AllowScalabilityGroupsToChangeAtRuntime");
+			static FName AllowScalabilityAtRuntimeName = "dp.AllowScalabilityGroupsToChangeAtRuntime";
 			if (const FConfigValue* Value = Section->Find(AllowScalabilityAtRuntimeName))
 			{
 				const FString& KeyString = AllowScalabilityAtRuntimeName.ToString();

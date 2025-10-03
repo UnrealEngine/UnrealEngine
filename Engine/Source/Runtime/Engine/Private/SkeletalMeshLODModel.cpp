@@ -1225,7 +1225,7 @@ void FSkeletalMeshLODModel::SyncronizeUserSectionsDataArray(bool bResetNonUsedSe
 
 FString FSkeletalMeshLODModel::GetLODModelDeriveDataKey() const
 {
-	FString KeySuffix = TEXT("LODMODEL");
+	FString KeySuffix = "LODMODEL";
 
 	TArray<uint8> ByteData;
 	FMemoryWriter Ar(ByteData, true);

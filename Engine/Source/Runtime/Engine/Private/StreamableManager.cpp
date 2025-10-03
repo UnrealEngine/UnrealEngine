@@ -68,7 +68,7 @@ static FAutoConsoleVariableRef CVarLogAsyncLoadErrorsAsErrors(
 );
 
 #if !UE_BUILD_SHIPPING
-static FString GStreamableErrorOnRequest = "";
+static FString GStreamableErrorOnRequest;
 static FAutoConsoleVariableRef CVarStreamableErrorOnRequest(
 		TEXT("s.errorOnRequest"),
 		GStreamableErrorOnRequest,
@@ -86,10 +86,10 @@ bool FStreamableDownloadCachePin::operator==(FStreamableDownloadCachePin& Other)
 	return ContentHandle == Other.ContentHandle;
 }
 
-const FString FStreamableHandle::HandleDebugName_Preloading = FString(TEXT("Preloading"));
-const FString FStreamableHandle::HandleDebugName_AssetList = FString(TEXT("LoadAssetList"));
-const FString FStreamableHandle::HandleDebugName_CombinedHandle = FString(TEXT("CreateCombinedHandle"));
-const FString FStreamableHandle::HandleDebugName_Error = FString(TEXT("CreateErrorHandle"));
+const FString FStreamableHandle::HandleDebugName_Preloading = FString("Preloading");
+const FString FStreamableHandle::HandleDebugName_AssetList = FString("LoadAssetList");
+const FString FStreamableHandle::HandleDebugName_CombinedHandle = FString("CreateCombinedHandle");
+const FString FStreamableHandle::HandleDebugName_Error = FString("CreateErrorHandle");
 
 /** Helper class that defers streamable manager delegates until the next frame */
 class FStreamableDelegateDelayHelper : public FTickableGameObject
@@ -2046,7 +2046,7 @@ UObject* FStreamableManager::LoadSynchronous(const FSoftObjectPath& Target, bool
 	TSharedPtr<FStreamableHandle> Request = RequestSyncLoadInternal(
 		TArray<FSoftObjectPath>{Target},
 		bManageActiveHandle,
-		FString(TEXT("LoadSynchronous")),
+		FString("LoadSynchronous"),
 		MoveTemp(Location));
 
 	if (RequestHandlePointer)

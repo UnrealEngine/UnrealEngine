@@ -523,7 +523,7 @@ void UWorldPartition::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pr
 {
 	Super::PostEditChangeChainProperty(PropertyChangedEvent);
 
-	static FName NAME_RuntimeCellsTransformerStack(TEXT("RuntimeCellsTransformerStack"));
+	static FName NAME_RuntimeCellsTransformerStack("RuntimeCellsTransformerStack");
 	FName PropertyName = PropertyChangedEvent.Property ? PropertyChangedEvent.Property->GetFName() : NAME_None;
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(FRuntimeCellTransformerInstance, Class))
@@ -2181,12 +2181,12 @@ void UWorldPartition::AppendAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags
 
 void UWorldPartition::AppendAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
-	static const FName NAME_LevelIsPartitioned(TEXT("LevelIsPartitioned"));
+	static const FName NAME_LevelIsPartitioned("LevelIsPartitioned");
 	Context.AddTag(FAssetRegistryTag(NAME_LevelIsPartitioned, TEXT("1"), FAssetRegistryTag::TT_Hidden));
 
 	if (!IsStreamingEnabled())
 	{
-		static const FName NAME_LevelHasStreamingDisabled(TEXT("LevelHasStreamingDisabled"));
+		static const FName NAME_LevelHasStreamingDisabled("LevelHasStreamingDisabled");
 		Context.AddTag(FAssetRegistryTag(NAME_LevelHasStreamingDisabled, TEXT("1"), FAssetRegistryTag::TT_Hidden));
 	}
 
@@ -2201,7 +2201,7 @@ void UWorldPartition::AppendAssetRegistryTags(FAssetRegistryTagsContext Context)
 		}
 		StringBuilder.RemoveSuffix(1);
 
-		static const FName NAME_WorldExternalActorsReferences(TEXT("WorldExternalActorsReferences"));
+		static const FName NAME_WorldExternalActorsReferences("WorldExternalActorsReferences");
 		Context.AddTag(FAssetRegistryTag(NAME_WorldExternalActorsReferences, StringBuilder.ToString(), FAssetRegistryTag::TT_Hidden));
 
 		WorldExternalActorReferences.Empty();

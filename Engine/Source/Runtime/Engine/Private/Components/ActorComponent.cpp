@@ -3120,7 +3120,7 @@ void UActorComponent::DetermineUCSModifiedProperties()
 
 			virtual bool ShouldSkipProperty(const FProperty* InProperty) const override
 			{
-				static const FName MD_SkipUCSModifiedProperties(TEXT("SkipUCSModifiedProperties"));
+				static const FName MD_SkipUCSModifiedProperties("SkipUCSModifiedProperties");
 				return (InProperty->HasAnyPropertyFlags(CPF_Transient)
 					|| !InProperty->HasAnyPropertyFlags(CPF_Edit | CPF_Interp)
 					|| InProperty->IsA<FMulticastDelegateProperty>()

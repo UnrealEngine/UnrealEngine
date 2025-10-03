@@ -101,7 +101,7 @@ struct FNewLevelInstanceParams
 	TObjectPtr<UWorld> TemplateWorld = nullptr;
 		
 	UPROPERTY()
-	FString LevelPackageName = TEXT("");
+	FString LevelPackageName;
 
 	UPROPERTY()
 	bool bPromptForSave = false;

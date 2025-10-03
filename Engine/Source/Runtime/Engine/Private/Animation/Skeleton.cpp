@@ -40,18 +40,18 @@
 
 
 #if WITH_EDITOR
-const FName USkeleton::AnimNotifyTag = FName(TEXT("AnimNotifyList"));
+const FName USkeleton::AnimNotifyTag = FName("AnimNotifyList");
 const FString USkeleton::AnimNotifyTagDelimiter = TEXT(";");
 
-const FName USkeleton::AnimSyncMarkerTag = FName(TEXT("AnimSyncMarkerList"));
+const FName USkeleton::AnimSyncMarkerTag = FName("AnimSyncMarkerList");
 const FString USkeleton::AnimSyncMarkerTagDelimiter = TEXT(";");
 
-const FName USkeleton::CurveNameTag = FName(TEXT("CurveNameList"));
+const FName USkeleton::CurveNameTag = FName("CurveNameList");
 const FString USkeleton::CurveTagDelimiter = TEXT(";");
 
-const FName USkeleton::AttributeTag = FName(TEXT("AttributeList"));
+const FName USkeleton::AttributeTag = FName("AttributeList");
 
-const FName USkeleton::CompatibleSkeletonsNameTag = FName(TEXT("CompatibleSkeletonList"));
+const FName USkeleton::CompatibleSkeletonsNameTag = FName("CompatibleSkeletonList");
 const FString USkeleton::CompatibleSkeletonsTagDelimiter = TEXT(";");
 #endif 
 
@@ -59,8 +59,8 @@ const FString USkeleton::CompatibleSkeletonsTagDelimiter = TEXT(";");
 FAreAllSkeletonsCompatible USkeleton::AreAllSkeletonsCompatibleDelegate;
 #endif
 
-const FName FAnimSlotGroup::DefaultGroupName = FName(TEXT("DefaultGroup"));
-const FName FAnimSlotGroup::DefaultSlotName = FName(TEXT("DefaultSlot"));
+const FName FAnimSlotGroup::DefaultGroupName = FName("DefaultGroup");
+const FName FAnimSlotGroup::DefaultSlotName = FName("DefaultSlot");
 
 TAutoConsoleVariable<bool> CVarAllowIncompatibleSkeletalMeshMerge(TEXT("a.Skeleton.AllowIncompatibleSkeletalMeshMerge"), 0, TEXT("When importing or otherwise merging in skeletal mesh bones, allow 'incompatible' hierarchies with bone insertions."));
 
@@ -105,7 +105,7 @@ const TCHAR* SkipPrefix(const FString& InName)
 
 namespace VirtualBoneNameHelpers
 {
-	const FString VirtualBonePrefix(TEXT("VB "));
+	const FString VirtualBonePrefix("VB ");
 
 	FString AddVirtualBonePrefix(const FString& InName)
 	{

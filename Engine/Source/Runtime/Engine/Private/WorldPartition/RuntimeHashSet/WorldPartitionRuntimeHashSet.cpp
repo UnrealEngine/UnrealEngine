@@ -956,9 +956,9 @@ void UWorldPartitionRuntimeHashSet::PostEditChangeChainProperty(FPropertyChanged
 {
 	Super::PostEditChangeChainProperty(PropertyChangedEvent);
 
-	static FName NAME_RuntimePartitions(TEXT("RuntimePartitions"));
-	static FName NAME_HLODSetups(TEXT("HLODSetups"));
-	static FName NAME_HLODLayers(TEXT("HLODLayers"));
+	static FName NAME_RuntimePartitions("RuntimePartitions");
+	static FName NAME_HLODSetups("HLODSetups");
+	static FName NAME_HLODLayers("HLODLayers");
 
 	FName PropertyName = PropertyChangedEvent.GetPropertyName();
 	FName MemberPropertyName = PropertyChangedEvent.GetMemberPropertyName();

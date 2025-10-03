@@ -130,7 +130,7 @@ struct FPostProcessMaterialNode
 	/** For type safety in FBlendableManager. */
 	static const FName& GetFName()
 	{
-		static const FName Name = FName(TEXT("FPostProcessMaterialNode"));
+		static const FName Name = FName("FPostProcessMaterialNode");
 
 		return Name;
 	}

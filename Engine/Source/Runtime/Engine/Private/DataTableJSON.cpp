@@ -826,7 +826,7 @@ bool FDataTableImporterJSON::ReadStruct(const TSharedRef<FJsonObject>& InParsedO
 #if WITH_EDITOR
 			// If the structure has specified the property as optional for import (gameplay code likely doing a custom fix-up or parse of that property),
 			// then avoid warning about it
-			static const FName DataTableImportOptionalMetadataKey(TEXT("DataTableImportOptional"));
+			static const FName DataTableImportOptionalMetadataKey("DataTableImportOptional");
 			if (BaseProp->HasMetaData(DataTableImportOptionalMetadataKey))
 			{
 				continue;

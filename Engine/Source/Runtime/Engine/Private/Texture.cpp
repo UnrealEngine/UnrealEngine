@@ -4185,25 +4185,25 @@ FName GetDefaultTextureFormatName( const ITargetPlatformSettings* TargetPlatform
 
 #if WITH_EDITOR
 	// Supported texture format names.
-	static FName NameDXT1(TEXT("DXT1"));
-	static FName NameDXT5(TEXT("DXT5"));
-	static FName NameDXT5n(TEXT("DXT5n"));
-	static FName NameAutoDXT(TEXT("AutoDXT"));
-	static FName NameBC4(TEXT("BC4"));
-	static FName NameBC5(TEXT("BC5"));
-	static FName NameBGRA8(TEXT("BGRA8"));
-	static FName NameXGXR8(TEXT("XGXR8"));
-	static FName NameG8(TEXT("G8"));
-	static FName NameG16(TEXT("G16"));
-	static FName NameVU8(TEXT("VU8"));
-	static FName NameRGBA16F(TEXT("RGBA16F"));
-	static FName NameRGBA32F(TEXT("RGBA32F"));
-	static FName NameR16F(TEXT("R16F"));
-	static FName NameR32F(TEXT("R32F"));
-	static FName NameBC6H(TEXT("BC6H"));
-	static FName NameBC7(TEXT("BC7"));
-	static FName NameR5G6B5(TEXT("R5G6B5"));
-	static FName NameA1RGB555(TEXT("A1RGB555"));
+	static FName NameDXT1("DXT1");
+	static FName NameDXT5("DXT5");
+	static FName NameDXT5n("DXT5n");
+	static FName NameAutoDXT("AutoDXT");
+	static FName NameBC4("BC4");
+	static FName NameBC5("BC5");
+	static FName NameBGRA8("BGRA8");
+	static FName NameXGXR8("XGXR8");
+	static FName NameG8("G8");
+	static FName NameG16("G16");
+	static FName NameVU8("VU8");
+	static FName NameRGBA16F("RGBA16F");
+	static FName NameRGBA32F("RGBA32F");
+	static FName NameR16F("R16F");
+	static FName NameR32F("R32F");
+	static FName NameBC6H("BC6H");
+	static FName NameBC7("BC7");
+	static FName NameR5G6B5("R5G6B5");
+	static FName NameA1RGB555("A1RGB555");
 	
 
 	check(TargetPlatformSettings);
@@ -4560,23 +4560,23 @@ void GetAllDefaultTextureFormats(const class ITargetPlatformSettings* TargetPlat
 	// this is only used by CookOnTheFlyServer, it could be removed entirely
 
 #if WITH_EDITOR
-	static FName NameDXT1(TEXT("DXT1"));
-	static FName NameDXT5(TEXT("DXT5"));
-	static FName NameDXT5n(TEXT("DXT5n"));
-	static FName NameAutoDXT(TEXT("AutoDXT"));
-	static FName NameBC4(TEXT("BC4"));
-	static FName NameBC5(TEXT("BC5"));
-	static FName NameBGRA8(TEXT("BGRA8"));
-	static FName NameXGXR8(TEXT("XGXR8"));
-	static FName NameG8(TEXT("G8"));
-	static FName NameG16(TEXT("G16"));
-	static FName NameVU8(TEXT("VU8"));
-	static FName NameRGBA16F(TEXT("RGBA16F"));
-	static FName NameRGBA32F(TEXT("RGBA32F"));
-	static FName NameR16F(TEXT("R16F"));
-	static FName NameR32F(TEXT("R32F"));
-	static FName NameBC6H(TEXT("BC6H"));
-	static FName NameBC7(TEXT("BC7"));
+	static FName NameDXT1("DXT1");
+	static FName NameDXT5("DXT5");
+	static FName NameDXT5n("DXT5n");
+	static FName NameAutoDXT("AutoDXT");
+	static FName NameBC4("BC4");
+	static FName NameBC5("BC5");
+	static FName NameBGRA8("BGRA8");
+	static FName NameXGXR8("XGXR8");
+	static FName NameG8("G8");
+	static FName NameG16("G16");
+	static FName NameVU8("VU8");
+	static FName NameRGBA16F("RGBA16F");
+	static FName NameRGBA32F("RGBA32F");
+	static FName NameR16F("R16F");
+	static FName NameR32F("R32F");
+	static FName NameBC6H("BC6H");
+	static FName NameBC7("BC7");
 
 	OutFormats.Add(NameDXT1);
 	OutFormats.Add(NameDXT5);

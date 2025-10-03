@@ -328,7 +328,7 @@ bool FLevelUtils::IsLevelVisible(const ULevel* Level)
 #endif
 	}
 
-	static const FName NAME_TransLevelMoveBuffer(TEXT("TransLevelMoveBuffer"));
+	static const FName NAME_TransLevelMoveBuffer("TransLevelMoveBuffer");
 	if (Level->GetFName() == NAME_TransLevelMoveBuffer)
 	{
 		// The TransLevelMoveBuffer does not exist in the streaming list and is never visible

@@ -10,7 +10,7 @@
 APhysicsVolume::APhysicsVolume(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	static FName CollisionProfileName(TEXT("OverlapAllDynamic"));
+	static FName CollisionProfileName("OverlapAllDynamic");
 	GetBrushComponent()->SetCollisionProfileName(CollisionProfileName);
 
 	FluidFriction = UPhysicsSettings::Get()->DefaultFluidFriction;
@@ -27,7 +27,7 @@ void APhysicsVolume::LoadedFromAnotherClass(const FName& OldClassName)
 
 	if(GetLinkerUEVersion() < VER_UE4_REMOVE_DYNAMIC_VOLUME_CLASSES)
 	{
-		static FName DynamicPhysicsVolume_NAME(TEXT("DynamicPhysicsVolume"));
+		static FName DynamicPhysicsVolume_NAME("DynamicPhysicsVolume");
 
 		if(OldClassName == DynamicPhysicsVolume_NAME)
 		{

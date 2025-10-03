@@ -8,7 +8,7 @@
 #include "Misc/ConfigCacheIni.h"
 
 
-static FString DefaultModulationPluginCVar = TEXT("");
+static FString DefaultModulationPluginCVar;
 FAutoConsoleVariableRef CVarActiveModulationPlugin(
 	TEXT("au.DefaultModulationPlugin"),
 	DefaultModulationPluginCVar,
@@ -173,7 +173,7 @@ FString AudioPluginUtilities::GetDesiredPluginName(EAudioPlugin PluginType)
 
 const FName& AudioPluginUtilities::GetDefaultModulationPluginName()
 {
-	static FName DefaultModulationPluginName(TEXT("DefaultModulationPlugin"));
+	static FName DefaultModulationPluginName("DefaultModulationPlugin");
 
 	if (!DefaultModulationPluginCVar.IsEmpty())
 	{

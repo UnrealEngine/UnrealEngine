@@ -152,7 +152,7 @@ FString FDataLayerInstanceDesc::GetShortName() const
 {
 	if (!bIsPrivate && IsUsingAsset())
 	{
-		static FString UnknownString(TEXT("Unknown"));
+		static FString UnknownString("Unknown");
 		UDataLayerAsset* DataLayerAsset = GetAsset();
 		return DataLayerAsset ? DataLayerAsset->GetName() : UnknownString;
 	}

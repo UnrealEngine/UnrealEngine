@@ -2845,7 +2845,7 @@ namespace LevelAssetRegistryHelper
 bool ULevel::GetIsLevelPartitionedFromAsset(const FAssetData& Asset)
 {
 	FString LevelIsPartitionedStr;
-	static const FName NAME_LevelIsPartitioned(TEXT("LevelIsPartitioned"));
+	static const FName NAME_LevelIsPartitioned("LevelIsPartitioned");
 	if (Asset.GetTagValue(NAME_LevelIsPartitioned, LevelIsPartitionedStr))
 	{
 		check(LevelIsPartitionedStr == TEXT("1"));
@@ -2865,7 +2865,7 @@ bool ULevel::GetIsLevelPartitionedFromPackage(FName LevelPackage)
 bool ULevel::GetIsLevelUsingExternalActorsFromAsset(const FAssetData& Asset)
 {
 	FString LevelIsUsingExternalActorsStr;
-	static const FName NAME_LevelIsUsingExternalActors(TEXT("LevelIsUsingExternalActors"));
+	static const FName NAME_LevelIsUsingExternalActors("LevelIsUsingExternalActors");
 	if (Asset.GetTagValue(NAME_LevelIsUsingExternalActors, LevelIsUsingExternalActorsStr))
 	{
 		check(LevelIsUsingExternalActorsStr == TEXT("1"));
@@ -2885,7 +2885,7 @@ bool ULevel::GetIsLevelUsingExternalActorsFromPackage(FName LevelPackage)
 bool ULevel::GetIsLevelUsingActorsDescsFromAsset(const FAssetData& Asset)
 {
 	FString ActorsMetaDataStr;
-	static FName NAME_ActorsMetaData(TEXT("ActorsMetaData"));
+	static FName NAME_ActorsMetaData("ActorsMetaData");
 	if (Asset.GetTagValue(NAME_ActorsMetaData, ActorsMetaDataStr))
 	{
 		return true;
@@ -2904,7 +2904,7 @@ bool ULevel::GetIsLevelUsingActorsDescsFromPackage(FName LevelPackage)
 bool ULevel::GetIsUsingActorFoldersFromAsset(const FAssetData& Asset)
 {
 	FString LevelIsUsingActorFoldersStr;
-	static const FName NAME_LevelIsUsingActorFolders(TEXT("LevelIsUsingActorFolders"));
+	static const FName NAME_LevelIsUsingActorFolders("LevelIsUsingActorFolders");
 	if (Asset.GetTagValue(NAME_LevelIsUsingActorFolders, LevelIsUsingActorFoldersStr))
 	{
 		check(LevelIsUsingActorFoldersStr == TEXT("1"));
@@ -2924,7 +2924,7 @@ bool ULevel::GetIsUsingActorFoldersFromPackage(FName LevelPackage)
 bool ULevel::GetIsStreamingDisabledFromAsset(const FAssetData& Asset)
 {
 	FString LevelHasStreamingDisabledStr;
-	static const FName NAME_LevelHasStreamingDisabled(TEXT("LevelHasStreamingDisabled"));
+	static const FName NAME_LevelHasStreamingDisabled("LevelHasStreamingDisabled");
 	if (Asset.GetTagValue(NAME_LevelHasStreamingDisabled, LevelHasStreamingDisabledStr))
 	{
 		check(LevelHasStreamingDisabledStr == TEXT("1"));
@@ -2936,7 +2936,7 @@ bool ULevel::GetIsStreamingDisabledFromAsset(const FAssetData& Asset)
 bool ULevel::GetWorldExternalActorsReferencesFromAsset(const FAssetData& Asset, TArray<FGuid>& OutWorldExternalActorsReferences)
 {
 	FString WorldExternalActorsReferencesStr;
-	static const FName NAME_WorldExternalActorsReferences(TEXT("WorldExternalActorsReferences"));
+	static const FName NAME_WorldExternalActorsReferences("WorldExternalActorsReferences");
 	if (Asset.GetTagValue(NAME_WorldExternalActorsReferences, WorldExternalActorsReferencesStr))
 	{
 		TArray<FString> WorldReferencesStr;
@@ -2981,10 +2981,10 @@ bool ULevel::GetWorldExternalActorsReferencesFromPackage(FName LevelPackage, TAr
 bool ULevel::GetLevelBoundsFromAsset(const FAssetData& Asset, FBox& OutLevelBounds)
 {
 	FString LevelBoundsLocationStr;
-	static const FName NAME_LevelBoundsLocation(TEXT("LevelBoundsLocation"));
+	static const FName NAME_LevelBoundsLocation("LevelBoundsLocation");
 
 	FString LevelBoundsExtentStr;
-	static const FName NAME_LevelBoundsExtent(TEXT("LevelBoundsExtent"));
+	static const FName NAME_LevelBoundsExtent("LevelBoundsExtent");
 
 	if (Asset.GetTagValue(NAME_LevelBoundsLocation, LevelBoundsLocationStr) &&
 		Asset.GetTagValue(NAME_LevelBoundsExtent, LevelBoundsExtentStr))
@@ -3012,7 +3012,7 @@ bool ULevel::GetLevelBoundsFromPackage(FName LevelPackage, FBox& OutLevelBounds)
 
 FVector ULevel::GetLevelInstancePivotOffsetFromAsset(const FAssetData& Asset)
 {
-	static const FName NAME_LevelInstancePivotOffset(TEXT("LevelInstancePivotOffset"));
+	static const FName NAME_LevelInstancePivotOffset("LevelInstancePivotOffset");
 	FString LevelInstancePivotOffsetStr;
 	if (Asset.GetTagValue(NAME_LevelInstancePivotOffset, LevelInstancePivotOffsetStr))
 	{

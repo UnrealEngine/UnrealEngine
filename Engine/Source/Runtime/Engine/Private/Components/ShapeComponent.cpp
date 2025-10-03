@@ -45,7 +45,7 @@ FCustomVersionRegistration GRegisterShapeComponentCustomVersion(FShapeComponentC
 UShapeComponent::UShapeComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	static const FName CollisionProfileName(TEXT("OverlapAllDynamic"));
+	static const FName CollisionProfileName("OverlapAllDynamic");
 	SetCollisionProfileName(CollisionProfileName);
 	BodyInstance.bAutoWeld = true;	//UShapeComponent by default has auto welding
 

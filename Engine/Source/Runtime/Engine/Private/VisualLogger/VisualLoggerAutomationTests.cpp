@@ -134,7 +134,7 @@ bool FVisualLogTest::RunTest(const FString& Parameters)
 	CHECK_SUCCESS(FVisualLogger::Get().IsRecording());
 
 	{
-		const FString TextToLog = TEXT("Simple text line to test if UE_VLOG_UELOG works fine");
+		const FString TextToLog = "Simple text line to test if UE_VLOG_UELOG works fine";
 		double CurrentTimestamp = FVisualLogger::Get().GetTimeStampForObject(World);
 		UE_VLOG_UELOG(World, LogVisual, Log, TEXT("%s"), *TextToLog);
 		CHECK_SUCCESS(Context.Device.LastObject != World);
@@ -317,9 +317,9 @@ bool FVisualLogEventsTest::RunTest(const FString& Parameters)
 		CHECK_SUCCESS(NewEntry->Events.Num() == 0);
 	}
 
-	const FName EventTag1 = TEXT("ATLAS_C_0");
-	const FName EventTag2 = TEXT("ATLAS_C_1");
-	const FName EventTag3 = TEXT("ATLAS_C_2");
+	const FName EventTag1 = "ATLAS_C_0";
+	const FName EventTag2 = "ATLAS_C_1";
+	const FName EventTag3 = "ATLAS_C_2";
 
 	CurrentTimestamp = World->TimeSeconds + 0.2;
 	CurrentEntry = FVisualLogger::Get().GetEntryToWrite(World, CurrentTimestamp); //generate new entry and serialize old one

@@ -12,23 +12,23 @@ struct FMLLevelSetModelAndBonesBinningInfo : public FTableRowBase
 
 	/* The bone that MLLevelSet is attached to. Note that the deformations near this joint is not trained*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MLModelBone)
-	FString ParentBoneName = "";
+	FString ParentBoneName;
 
 	/* The bones that are trained for deformation. We suggest only train one bone per MLLevelSet for efficiency*/
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MLModelBone)
-	FString ActiveBoneNames = "";
+	FString ActiveBoneNames;
 
 	/* The path to the DataTable that includes information about NNE Model */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MLModelBone)
-	FString MLModelInferenceInfoDataTablePath = "";
+	FString MLModelInferenceInfoDataTablePath;
 
 	/* The index of the DataTable that includes information about NNE Model for signed distance */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MLModelBone)
-	FString MLModelInferenceInfoDataTableIndex = "";
+	FString MLModelInferenceInfoDataTableIndex;
 
 	/* The index of the DataTable that includes information about NNE Model for incorrect (safe-danger) zone. If uninitialized, this means no safe zone is used. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MLModelBone)
-	FString MLModelInferenceForIncorrectZoneInfoDataTableIndex = "";
+	FString MLModelInferenceForIncorrectZoneInfoDataTableIndex;
 
 	/* Model is trained for the subset of the rotations for each active bone. */
 	/* E.g. Use {1,2} if ActiveBone1 has one and ActiveBone2 has two active rotations. */
@@ -80,7 +80,7 @@ struct FMLLevelSetModelInferenceInfo : public FTableRowBase
 
 	/* The path to the NNE model. At the moment MLLevelSet Asset accepts only mlir.tosa models. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MLModelBone)
-	FString NNEModelPath = "";
+	FString NNEModelPath;
 
 	/* Model Architecture. Number of neurons in each layer, including input layer and the output layer. */
 	/* In most cases input layer is 3 (location input, X,Y,Z coordinates of the query), and output layer is 1 (Scaled Signed Distance or Incorrect Zone Indicator)*/
@@ -89,5 +89,5 @@ struct FMLLevelSetModelInferenceInfo : public FTableRowBase
 
 	/* Model weights {W1,..,Wn} is tokanized into FString as "W1_0,W1_1,...,W1_k1|W2_0,W2_1,...,W2_k2|...|Wn_0,Wn_1,...,Wn_kn" */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MLModelBone)
-	FString MLModelWeights = "";
+	FString MLModelWeights;
 };

@@ -1975,7 +1975,7 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 		int32 UserRefraction = ForceCast(Material->CompilePropertyAndSetMaterialProperty(MP_Refraction, this), MCT_Float2, MFCF_ExactMatch);
 			
 		CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
-		int32 RefractionDepthBias = ForceCast(ScalarParameter(FName(TEXT("RefractionDepthBias")), Material->GetRefractionDepthBiasValue()), MCT_Float1);
+		int32 RefractionDepthBias = ForceCast(ScalarParameter(FName("RefractionDepthBias"), Material->GetRefractionDepthBiasValue()), MCT_Float1);
 
 		Chunk[MP_Refraction] = AppendVector(UserRefraction, RefractionDepthBias);
 	}
@@ -2393,7 +2393,7 @@ void FHLSLMaterialTranslator::TranslateMaterial()
 			CHECK_DDC_QUERY_FINISHED_ELSE_RETURN();
 			FSubstrateCompilationContext& SubstrateCtx = SubstrateCompilationContext[SubstrateCompilationContextIndex];
 
-			FString TreeFunctionPostFix = TEXT("ERROR");
+			FString TreeFunctionPostFix = "ERROR";
 			switch (SubstrateCompilationContextIndex)
 			{
 			case ESubstrateCompilationContext::SCC_Default:
@@ -3557,7 +3557,7 @@ void FHLSLMaterialTranslator::GetFixedParameterCode(int32 StartChunk, int32 EndC
 			OutValue = ResultChunk.bInline ? ResultChunk.AtDefinition(Variation) : ResultChunk.SymbolName;
 			if (Variation == CompiledPDV_Analytic && ResultChunk.DerivativeStatus == EDerivativeStatus::Valid)
 			{
-				OutValue = FString(TEXT("(")) + OutValue + TEXT(").Value");
+				OutValue = FString("(") + OutValue + TEXT(").Value");
 			}
 		}
 	}
@@ -3850,11 +3850,11 @@ FString FHLSLMaterialTranslator::GetWorldPositionOrDefault(int32 WorldPosition, 
 	FString WorldPosCode;
 	if (PositionOrigin == EPositionOrigin::Absolute)
 	{
-		WorldPosCode = WorldPosition == INDEX_NONE ? FString(TEXT("GetWorldPosition(Parameters)")) : CoerceParameter(WorldPosition, MCT_LWCVector3);
+		WorldPosCode = WorldPosition == INDEX_NONE ? FString("GetWorldPosition(Parameters)") : CoerceParameter(WorldPosition, MCT_LWCVector3);
 	}
 	else if (PositionOrigin == EPositionOrigin::CameraRelative)
 	{
-		WorldPosCode = WorldPosition == INDEX_NONE ? FString(TEXT("GetTranslatedWorldPosition(Parameters)")) : CoerceParameter(WorldPosition, MCT_Float3);
+		WorldPosCode = WorldPosition == INDEX_NONE ? FString("GetTranslatedWorldPosition(Parameters)") : CoerceParameter(WorldPosition, MCT_Float3);
 	}
 	else { check(0); }
 	return WorldPosCode;
@@ -3883,7 +3883,7 @@ int32 FHLSLMaterialTranslator::AddCodeChunkInner(uint64 Hash, const TCHAR* Forma
 	if (Type == MCT_VoidStatement)
 	{
 		CodeIndex = CurrentScopeChunks->Num();
-		const FString Statement = FString("") + FormattedCode + HLSL_LINE_TERMINATOR;
+		const FString Statement = FString() + FormattedCode + HLSL_LINE_TERMINATOR;
 		new(*CurrentScopeChunks) FShaderCodeChunk(Hash, *Statement, *Statement, TEXT(""), Type, DerivativeStatus, true);
 	}
 	else if (bInlined)
@@ -4777,7 +4777,7 @@ int32 FHLSLMaterialTranslator::Error(const TCHAR* Text)
 		check(ExpressionToError);
 
 		// Build full callstack for error message.
-		ErrorString = FString(TEXT("(Function "));
+		ErrorString = FString("(Function ");
 		for (int32 StackIndex = 1; StackIndex < CurrentFunctionStack.Num(); ++StackIndex)
 		{
 			FMaterialFunctionCompileState const* Function = CurrentFunctionStack[StackIndex];
@@ -4793,7 +4793,7 @@ int32 FHLSLMaterialTranslator::Error(const TCHAR* Text)
 				ErrorString += TEXT("|");
 			}
 		}
-		ErrorString += FString(TEXT(") "));
+		ErrorString += FString(") ");
 	}
 
 	if (CurrentFunctionStack.Last()->ExpressionStack.Num() > 0)
@@ -4812,7 +4812,7 @@ int32 FHLSLMaterialTranslator::Error(const TCHAR* Text)
 			const FString ErrorClassName = ErrorExpression->GetClass()->GetName();
 
 			// Add the node type to the error message
-			ErrorString += FString(TEXT("(Node ")) + ErrorClassName.Right(ErrorClassName.Len() - ChopCount) + TEXT(") ");
+			ErrorString += FString("(Node ") + ErrorClassName.Right(ErrorClassName.Len() - ChopCount) + TEXT(") ");
 		}
 	}
 			
@@ -6306,7 +6306,7 @@ int32 FHLSLMaterialTranslator::GetViewportUV()
 		return Errorf(TEXT("GetViewportUV() node is only available in vertex or pixel shader input."));
 	}
 
-	FString FiniteCode = TEXT("GetViewportUV(Parameters)");
+	FString FiniteCode = "GetViewportUV(Parameters)";
 	if (IsAnalyticDerivEnabled())
 	{
 		FString AnalyticCode = DerivativeAutogen.ConstructDeriv(FiniteCode, TEXT("float2(View.ViewSizeAndInvSize.z, 0.0f)"), TEXT("float2(0.0f, View.ViewSizeAndInvSize.w)"), EDerivativeType::Float2);
@@ -6325,7 +6325,7 @@ int32 FHLSLMaterialTranslator::GetPixelPosition()
 		return Errorf(TEXT("GetPixelPosition() node is only available in vertex or pixel shader input."));
 	}
 
-	FString FiniteCode = TEXT("GetPixelPosition(Parameters)");
+	FString FiniteCode = "GetPixelPosition(Parameters)";
 	if (IsAnalyticDerivEnabled())
 	{
 		FString AnalyticCode = DerivativeAutogen.ConstructDeriv(FiniteCode, TEXT("float2(1.0f, 0.0f)"), TEXT("float2(0.0f, 1.0f)"), EDerivativeType::Float2);
@@ -6355,7 +6355,7 @@ int32 FHLSLMaterialTranslator::ParticleSubUV(int32 TextureIndex, EMaterialSample
 	}
 
 	int32 ParticleSubUV;
-	const FString TexCoordCode = TEXT("Parameters.Particle.SubUVCoords[%u].xy");
+	const FString TexCoordCode = "Parameters.Particle.SubUVCoords[%u].xy";
 	const int32 TexCoord1 = AddCodeChunk(MCT_Float2,*TexCoordCode,0);
 
 	if(bBlend)
@@ -7782,8 +7782,8 @@ int32 FHLSLMaterialTranslator::TextureSample(
 		MipValueMode = MipValueMode == TMVM_None ? TMVM_MipBias : MipValueMode;
 	}
 
-	FString MipValue0Code = TEXT("0.0f");
-	FString MipValue1Code = TEXT("0.0f");
+	FString MipValue0Code = "0.0f";
+	FString MipValue1Code = "0.0f";
 	if (MipValue0Index != INDEX_NONE && (MipValueMode == TMVM_MipBias || MipValueMode == TMVM_MipLevel))
 	{
 		MipValue0Code = CoerceParameter(MipValue0Index, MCT_Float1);
@@ -7871,9 +7871,9 @@ int32 FHLSLMaterialTranslator::TextureSample(
 	}
 
 	FString UV_Value = CoerceParameter(NonLWCCoordinateIndex, UVsType);
-	FString UV_Ddx = TEXT("0.0f");
-	FString UV_Ddy = TEXT("0.0f");
-	FString UV_Scale = TEXT("1.0f");
+	FString UV_Ddx = "0.0f";
+	FString UV_Ddy = "0.0f";
+	FString UV_Scale = "1.0f";
 	if (IsAnalyticDerivEnabled() && UvDerivativeStatus == EDerivativeStatus::Valid)
 	{
 		const EMaterialValueType SourceUVsType = GetParameterType(CoordinateIndex);
@@ -8442,7 +8442,7 @@ int32 FHLSLMaterialTranslator::PixelDepth()
 		return Errorf(TEXT("Invalid node used in hull/domain shader input!"));
 	}
 
-	FString FiniteCode = TEXT("GetPixelDepth(Parameters)");
+	FString FiniteCode = "GetPixelDepth(Parameters)";
 	if (IsAnalyticDerivEnabled())
 	{
 		FString AnalyticCode = DerivativeAutogen.ConstructDeriv(TEXT("Parameters.ScreenPosition.w"), TEXT("Parameters.ScreenPosition_DDX.w"), TEXT("Parameters.ScreenPosition_DDY.w"), EDerivativeType::Float1);
@@ -8497,7 +8497,7 @@ int32 FHLSLMaterialTranslator::SceneDepth(int32 Offset, int32 ViewportUV, bool b
 	bUsesSceneDepth = true;
 	AddEstimatedTextureSample();
 
-	FString	UserDepthCode(TEXT("CalcSceneDepth(%s)"));
+	FString	UserDepthCode("CalcSceneDepth(%s)");
 	int32 TexCoordCode = GetScreenAlignedUV(Offset, ViewportUV, bUseOffset);
 	// add the code string
 	return AddCodeChunk(
@@ -8840,7 +8840,7 @@ int32 FHLSLMaterialTranslator::Switch(int32 SwitchValueInput, int32 DefaultInput
 		ResultType = GetArithmeticResultType(ResultType, GetParameterType(Input));
 	}
 
-	FString SwitchCode = TEXT("");
+	FString SwitchCode;
 	FString SwitchValueParameter = CoerceParameter(SwitchValueInput, MCT_Float);
 	FString DefaultParameter = CoerceParameter(DefaultInput, ResultType);
 
@@ -9133,47 +9133,47 @@ int32 FHLSLMaterialTranslator::VirtualTextureUnpack(int32 CodeIndex0, int32 Code
 {
 	if (UnpackType == EVirtualTextureUnpackType::BaseColorYCoCg)
 	{
-		FString	SampleCode(TEXT("VirtualTextureUnpackBaseColorYCoCg(%s)"));
+		FString	SampleCode("VirtualTextureUnpackBaseColorYCoCg(%s)");
 		return CodeIndex0 == INDEX_NONE ? INDEX_NONE : AddCodeChunk(MCT_Float3, *SampleCode, *GetParameterCode(CodeIndex0));
 	}
 	else if (UnpackType == EVirtualTextureUnpackType::NormalBC3)
 	{
-		FString	SampleCode(TEXT("VirtualTextureUnpackNormalBC3(%s)"));
+		FString	SampleCode("VirtualTextureUnpackNormalBC3(%s)");
 		return CodeIndex1 == INDEX_NONE ? INDEX_NONE : AddCodeChunk(MCT_Float3, *SampleCode, *GetParameterCode(CodeIndex1));
 	}
 	else if (UnpackType == EVirtualTextureUnpackType::NormalBC5)
 	{
-		FString	SampleCode(TEXT("VirtualTextureUnpackNormalBC5(%s)"));
+		FString	SampleCode("VirtualTextureUnpackNormalBC5(%s)");
 		return CodeIndex1 == INDEX_NONE ? INDEX_NONE : AddCodeChunk(MCT_Float3, *SampleCode, *GetParameterCode(CodeIndex1));
 	}
 	else if (UnpackType == EVirtualTextureUnpackType::NormalBC3BC3)
 	{
-		FString	SampleCode(TEXT("VirtualTextureUnpackNormalBC3BC3(%s, %s)"));
+		FString	SampleCode("VirtualTextureUnpackNormalBC3BC3(%s, %s)");
 		return CodeIndex0 == INDEX_NONE || CodeIndex1 == INDEX_NONE ? INDEX_NONE : AddCodeChunk(MCT_Float3, *SampleCode, *GetParameterCode(CodeIndex0), *GetParameterCode(CodeIndex1));
 	}
 	else if (UnpackType == EVirtualTextureUnpackType::NormalBC5BC1)
 	{
-		FString	SampleCode(TEXT("VirtualTextureUnpackNormalBC5BC1(%s, %s)"));
+		FString	SampleCode("VirtualTextureUnpackNormalBC5BC1(%s, %s)");
 		return CodeIndex1 == INDEX_NONE || CodeIndex2 == INDEX_NONE ? INDEX_NONE : AddCodeChunk(MCT_Float3, *SampleCode, *GetParameterCode(CodeIndex1), *GetParameterCode(CodeIndex2));
 	}
 	else if (UnpackType == EVirtualTextureUnpackType::HeightR16)
 	{
-		FString	SampleCode(TEXT("VirtualTextureUnpackHeight(%s, %s)"));
+		FString	SampleCode("VirtualTextureUnpackHeight(%s, %s)");
 		return CodeIndex0 == INDEX_NONE ? INDEX_NONE : AddCodeChunk(MCT_Float, *SampleCode, *GetParameterCode(CodeIndex0), *GetParameterCode(P0));
 	}
 	else if (UnpackType == EVirtualTextureUnpackType::DisplacementR16)
 	{
-		FString	SampleCode(TEXT("%s.r"));
+		FString	SampleCode("%s.r");
 		return CodeIndex0 == INDEX_NONE ? INDEX_NONE : AddCodeChunk(MCT_Float, *SampleCode, *GetParameterCode(CodeIndex0));
 	}
 	else if (UnpackType == EVirtualTextureUnpackType::NormalBGR565)
 	{
-		FString	SampleCode(TEXT("VirtualTextureUnpackNormalBGR565(%s)"));
+		FString	SampleCode("VirtualTextureUnpackNormalBGR565(%s)");
 		return CodeIndex1 == INDEX_NONE ? INDEX_NONE : AddCodeChunk(MCT_Float3, *SampleCode, *GetParameterCode(CodeIndex1));
 	}
 	if (UnpackType == EVirtualTextureUnpackType::BaseColorSRGB)
 	{
-		FString	SampleCode(TEXT("VirtualTextureUnpackBaseColorSRGB(%s)"));
+		FString	SampleCode("VirtualTextureUnpackBaseColorSRGB(%s)");
 		return CodeIndex0 == INDEX_NONE ? INDEX_NONE : AddCodeChunk(MCT_Float3, *SampleCode, *GetParameterCode(CodeIndex0));
 	}
 	return CodeIndex0;
@@ -9471,7 +9471,7 @@ int32 FHLSLMaterialTranslator::VertexColor()
 {
 	bUsesVertexColor |= (ShaderFrequency != SF_Vertex);
 
-	FString FiniteCode = TEXT("Parameters.VertexColor");
+	FString FiniteCode = "Parameters.VertexColor";
 	if (IsAnalyticDerivEnabled())
 	{
 		FString AnalyticCode = DerivativeAutogen.ConstructDeriv(FiniteCode, TEXT("Parameters.VertexColor_DDX"), TEXT("Parameters.VertexColor_DDY"), EDerivativeType::Float4);
@@ -12046,7 +12046,7 @@ int32 FHLSLMaterialTranslator::VertexNormal()
 		bUsesTransformVector = true;
 	}
 
-	FString FiniteCode = FString(TEXT("Parameters.TangentToWorld[2]"));
+	FString FiniteCode = FString("Parameters.TangentToWorld[2]");
 
 	if (IsAnalyticDerivEnabled() && ShaderFrequency != SF_Vertex)
 	{
@@ -12736,7 +12736,7 @@ int32 FHLSLMaterialTranslator::SceneDepthWithoutWater(int32 Offset, int32 Viewpo
 
 	AddEstimatedTextureSample();
 
-	const FString UserDepthCode(TEXT("MaterialExpressionSceneDepthWithoutWater(%s, %s)"));
+	const FString UserDepthCode("MaterialExpressionSceneDepthWithoutWater(%s, %s)");
 	const FString FallbackString(FString::SanitizeFloat(FallbackDepth));
 	const int32 TexCoordCode = GetScreenAlignedUV(Offset, ViewportUV, bUseOffset);
 
@@ -15672,7 +15672,7 @@ int32 FHLSLMaterialTranslator::CustomExpression( class UMaterialExpressionCustom
 		FString Code = Custom->Code;
 		if (!Code.Contains(TEXT("return")))
 		{
-			Code = FString(TEXT("return ")) + Code + TEXT(";");
+			Code = FString("return ") + Code + TEXT(";");
 		}
 		Code.ReplaceInline(TEXT("\r\n"), TEXT("\n"), ESearchCase::CaseSensitive);
 
@@ -15707,7 +15707,7 @@ int32 FHLSLMaterialTranslator::CustomExpression( class UMaterialExpressionCustom
 
 		for (FString IncludeFile : Custom->IncludeFilePaths)
 		{
-			FString IncludeStatement = TEXT("#include ");
+			FString IncludeStatement = "#include ";
 			IncludeStatement += TEXT("\"");
 			IncludeStatement += IncludeFile;
 			IncludeStatement += TEXT("\"");

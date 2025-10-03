@@ -141,7 +141,7 @@ static void ConstructResolvedSettings(ReadyMask InReadyMask, UDeveloperSettings*
 		FString FastRDOString;
 		if (OutResolvedSettings->Project.bFastUsesRDO)
 		{
-			FastRDOString = FString(TEXT("On"));
+			FastRDOString = FString("On");
 			if (OutResolvedSettings->Project.FastUniversalTiling != ETextureUniversalTiling::Disabled)
 			{
 				FastRDOString += TEXT(" UT=");
@@ -150,13 +150,13 @@ static void ConstructResolvedSettings(ReadyMask InReadyMask, UDeveloperSettings*
 		}
 		else
 		{
-			FastRDOString = FString(TEXT("Off"));
+			FastRDOString = FString("Off");
 		}
 
 		FString FinalRDOString;
 		if (OutResolvedSettings->Project.bFinalUsesRDO)
 		{
-			FinalRDOString = FString(TEXT("On"));
+			FinalRDOString = FString("On");
 			if (OutResolvedSettings->Project.FinalUniversalTiling != ETextureUniversalTiling::Disabled)
 			{
 				FinalRDOString += TEXT(" UT=");
@@ -165,7 +165,7 @@ static void ConstructResolvedSettings(ReadyMask InReadyMask, UDeveloperSettings*
 		}
 		else
 		{
-			FinalRDOString = FString(TEXT("Off"));
+			FinalRDOString = FString("Off");
 		}
 
 		UE_LOG(LogTextureEncodingSettings, Display, TEXT("Oodle Texture Encode Speed settings: Fast: RDO %s Lambda=%d, Effort=%s Final: RDO %s Lambda=%d, Effort=%s"), \

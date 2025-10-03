@@ -511,7 +511,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(WorldBlockTillLevelStreamingCompleted)
 
 AUTORTFM_ACTOR_COMPONENT_TEST(ReconstructActor)
 {
-	FName Name = TEXT("MyObjectToBeReplaced");
+	FName Name = "MyObjectToBeReplaced";
 	UObject* Outer = static_cast<UObject*>(GetTransientPackage());
 	AAutoRTFMTestActor* Old = NewObject<AAutoRTFMTestActor>(Outer, Name);
 	TestTrueExpr(0 == Old->ActorCategory);
@@ -579,7 +579,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(ReconstructActorThenObtainWeakPtr) // SOL-7678
 
 AUTORTFM_ACTOR_COMPONENT_TEST(ReconstructCameraShake) // SOL-7529
 {
-	FName Name = TEXT("ShakyMcShakeface");
+	FName Name = "ShakyMcShakeface";
 	UObject* Outer = static_cast<UObject*>(GetTransientPackage());
 	UAutoRTFMTestCameraShake* Old = NewObject<UAutoRTFMTestCameraShake>(Outer, Name);
 	TestTrueExpr(1.0 == Old->ShakeScale);
@@ -622,7 +622,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(ForEachObjectOfClass_Reconstructed)
 
 	AutoRTFM::Testing::Commit([&]
 	{
-		FName Name = TEXT("MyObject");
+		FName Name = "MyObject";
 		UObject* Outer = static_cast<UObject*>(GetTransientPackage());
 		AAutoRTFMTestActor* Old = NewObject<AAutoRTFMTestActor>(Outer, Name);
 		TestTrueExpr(CountAAutoRTFMTestActors() == InitialCount + 1u);

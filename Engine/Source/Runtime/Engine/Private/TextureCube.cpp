@@ -670,7 +670,7 @@ bool UTextureCube::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatf
 	// TC_EncodedReflectionCapture is no longer used and could be deleted
 	if (CompressionSettings == TC_EncodedReflectionCapture)
 	{
-		const static FName EncodedHDR(TEXT("EncodedHDR"));
+		const static FName EncodedHDR("EncodedHDR");
 		TArray<FName> Formats;
 
 		TargetPlatform->GetReflectionCaptureFormats(Formats);

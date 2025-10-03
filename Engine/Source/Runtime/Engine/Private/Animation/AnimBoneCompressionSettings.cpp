@@ -320,7 +320,7 @@ void UAnimBoneCompressionSettings::PopulateDDCKey(const UE::Anim::Compression::F
 
 	if (NumValidCodecs == 0)
 	{
-		static FString NoCodecString(TEXT("<Missing Codec>"));
+		static FString NoCodecString("<Missing Codec>");
 		Ar << NoCodecString;
 	}
 }
@@ -353,7 +353,7 @@ void UAnimBoneCompressionSettings::PopulateDDCKey(const UAnimSequenceBase& AnimS
 
 	if (NumValidCodecs == 0)
 	{
-		static FString NoCodecString(TEXT("<Missing Codec>"));
+		static FString NoCodecString("<Missing Codec>");
 		Ar << NoCodecString;
 	}
 }
@@ -380,7 +380,7 @@ void UAnimBoneCompressionSettings::PopulateDDCKey(FArchive& Ar)
 
 	if (NumValidCodecs == 0)
 	{
-		static FString NoCodecString(TEXT("<Missing Codec>"));
+		static FString NoCodecString("<Missing Codec>");
 		Ar << NoCodecString;
 	}
 }

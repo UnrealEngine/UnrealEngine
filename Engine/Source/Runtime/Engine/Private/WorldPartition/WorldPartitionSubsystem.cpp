@@ -914,7 +914,7 @@ static FAutoConsoleVariableRef CVarUpdateStreamingSources(
 	TEXT("Set to 0 to stop updating (freeze) world partition streaming sources."));
 
 #if WITH_EDITOR
-static const FName NAME_SIEStreamingSource(TEXT("SIE"));
+static const FName NAME_SIEStreamingSource("SIE");
 #endif
 
 bool UWorldPartitionSubsystem::IsServer(const UWorld* InWorld)
@@ -1578,7 +1578,7 @@ void UWorldPartitionSubsystem::Draw(UCanvas* Canvas, class APlayerController* PC
 		const TArray<FWorldPartitionStreamingSource>& LocalStreamingSources = SingleWorldPartition ? SingleWorldPartition->GetStreamingSources() : StreamingSources;
 		if (LocalStreamingSources.Num() > 0)
 		{
-			FString Title(TEXT("Streaming Sources"));
+			FString Title("Streaming Sources");
 			FWorldPartitionDebugHelper::DrawText(Canvas, Title, GEngine->GetSmallFont(), FColor::Yellow, CurrentOffset);
 
 			FVector2D Pos = CurrentOffset;

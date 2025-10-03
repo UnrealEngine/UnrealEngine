@@ -154,7 +154,7 @@ static FString ConfigureConsoleCommand(FGroomVisualizationData::TModeMap& ModeMa
 	for (FGroomVisualizationData::TModeMap::TConstIterator It = ModeMap.CreateConstIterator(); It; ++It)
 	{
 		const FGroomVisualizationData::FModeRecord& Record = It.Value();
-		AvailableVisualizationModes += FString(TEXT("\n  "));
+		AvailableVisualizationModes += FString("\n  ");
 		AvailableVisualizationModes += Record.ModeString;
 	}
 

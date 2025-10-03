@@ -51,7 +51,7 @@ namespace UE::Net::Private::GranularMemoryTracking
 			FieldValues.Reserve(Fields.Num() + 2);
 			FieldValues.Add({ &NewPrefix, TotalBytes });
 
-			static const FString CountName = TEXT("Count");
+			static const FString CountName = "Count";
 			FieldValues.Add({ &CountName, Count });
 
 			for (auto ConstIt = Fields.CreateConstIterator(); ConstIt; ++ConstIt)
@@ -148,7 +148,7 @@ namespace UE::Net::Private::GranularMemoryTracking
 
 		void TrackWork(const FString& WorkName, const uint64 WorkBytes)
 		{
-			static const FString UnknownScopeName(TEXT("UNKNOWN"));
+			static const FString UnknownScopeName("UNKNOWN");
 
 			auto GetCorrectScope = [this]() -> FNetworkMemoryTrackingScope &
 			{
@@ -182,7 +182,7 @@ namespace UE::Net::Private::GranularMemoryTracking
 			TUniquePtr<FNetworkMemoryTrackingScopeStack>& ScopeStack = Get();
 			ScopeStack->TopLevelScopes.KeySort(TLess<FString>());
 
-			const FString EmptyPrefix(TEXT(""));
+			const FString EmptyPrefix;
 			TArray<FString> Rows;
 			TArray<FString> TopLevelKBRows;
 
@@ -211,7 +211,7 @@ namespace UE::Net::Private::GranularMemoryTracking
 
 	static const bool ShouldTrackMemory(const FArchive& Ar)
 	{
-		return CVarUseGranularNetworkTracking.GetValueOnAnyThread() && Ar.IsCountingMemory() && FString(TEXT("FArchiveCountMem")).Equals(Ar.GetArchiveName());
+		return CVarUseGranularNetworkTracking.GetValueOnAnyThread() && Ar.IsCountingMemory() && FString("FArchiveCountMem").Equals(Ar.GetArchiveName());
 	}
 
 	FScopeMarker::FScopeMarker(FArchive& InAr, FString&& InScopeName) :

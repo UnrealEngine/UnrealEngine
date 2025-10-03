@@ -31,7 +31,7 @@ DEFINE_LOG_CATEGORY(LogViewport);
 
 extern EWindowMode::Type GetWindowModeType(EWindowMode::Type WindowMode);
 
-const FName NAME_SceneViewport = FName(TEXT("SceneViewport"));
+const FName NAME_SceneViewport = FName("SceneViewport");
 
 FSceneViewport::FSceneViewport( FViewportClient* InViewportClient, TSharedPtr<SViewport> InViewportWidget )
 	: FViewport( InViewportClient )

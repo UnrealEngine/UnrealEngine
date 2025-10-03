@@ -113,7 +113,7 @@ FString FNetIDVariant::ToString() const
 	{
 		return Variant.Get<FNetRefHandle>().ToString();
 	}
-	return FString(TEXT("Invalid"));
+	return FString("Invalid");
 }
 
 }

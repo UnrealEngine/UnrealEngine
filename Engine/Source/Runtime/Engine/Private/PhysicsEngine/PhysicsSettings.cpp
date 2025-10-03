@@ -150,9 +150,9 @@ void UPhysicsSettings::LoadSurfaceType()
 	// we need this Enum
 	check(Enum);
 
-	const FString KeyName = TEXT("DisplayName");
-	const FString HiddenMeta = TEXT("Hidden");
-	const FString UnusedDisplayName = TEXT("Unused");
+	const FString KeyName = "DisplayName";
+	const FString HiddenMeta = "Hidden";
+	const FString UnusedDisplayName = "Unused";
 
 	// remainders, set to be unused
 	for(int32 EnumIndex=1; EnumIndex<Enum->NumEnums(); ++EnumIndex)

@@ -49,11 +49,11 @@ LLM_DEFINE_TAG(Animation_Graph);
 
 #define LOCTEXT_NAMESPACE "AnimInstance"
 
-const FName NAME_AnimBlueprintLog(TEXT("AnimBlueprintLog"));
-const FName NAME_PIELog(TEXT("PIE"));
-const FName NAME_Evaluate(TEXT("Evaluate"));
-const FName NAME_Update(TEXT("Update"));
-const FName NAME_AnimGraph(TEXT("AnimGraph"));
+const FName NAME_AnimBlueprintLog("AnimBlueprintLog");
+const FName NAME_PIELog("PIE");
+const FName NAME_Evaluate("Evaluate");
+const FName NAME_Update("Update");
+const FName NAME_AnimGraph("AnimGraph");
 
 FAnimInstanceProxy::FAnimInstanceProxy()
 	: AnimInstanceObject(nullptr)

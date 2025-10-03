@@ -431,7 +431,7 @@ bool UDataStreamChannel::CanStopTicking() const
 
 FString UDataStreamChannel::Describe()
 {
-	return FString(TEXT("DataStream: ")) + UChannel::Describe();
+	return FString("DataStream: ") + UChannel::Describe();
 }
 
 void UDataStreamChannel::ReceivedAck(int32 PacketId)

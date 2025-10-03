@@ -424,7 +424,7 @@ FAudioDevice* USoundSubmix::GetAudioDeviceFrom(const UObject* WorldContextObject
 
 FString USoundSubmixBase::GetDesc()
 {
-	return FString(TEXT("Sound Submix"));
+	return FString("Sound Submix");
 }
 
 void USoundSubmixBase::BeginDestroy()
@@ -1200,7 +1200,7 @@ void USoundfieldEndpointSubmix::PostEditChangeProperty(struct FPropertyChangedEv
 {
 	if (PropertyChangedEvent.Property != nullptr)
 	{
-		static const FName NAME_SoundfieldFormat(TEXT("SoundfieldEndpointType"));
+		static const FName NAME_SoundfieldFormat("SoundfieldEndpointType");
 
 		if (PropertyChangedEvent.Property->GetFName() == NAME_SoundfieldFormat)
 		{			

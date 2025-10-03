@@ -771,7 +771,7 @@ class UPlayer* APawn::GetNetOwningPlayerAnyRole()
 
 UInputComponent* APawn::CreatePlayerInputComponent()
 {
-	static const FName InputComponentName(TEXT("PawnInputComponent0"));
+	static const FName InputComponentName("PawnInputComponent0");
 	const UClass* OverrideClass = OverrideInputComponentClass.Get();
 	return NewObject<UInputComponent>(this, OverrideClass ? OverrideClass : UInputSettings::GetDefaultInputComponentClass(), InputComponentName);
 }
@@ -1029,8 +1029,8 @@ FRotator APawn::GetBaseAimRotation() const
 bool APawn::InFreeCam() const
 {
 	const APlayerController* PC = Cast<const APlayerController>(GetController());
-	static FName NAME_FreeCam =  FName(TEXT("FreeCam"));
-	static FName NAME_FreeCamDefault = FName(TEXT("FreeCam_Default"));
+	static FName NAME_FreeCam =  FName("FreeCam");
+	static FName NAME_FreeCamDefault = FName("FreeCam_Default");
 	return (PC != nullptr && PC->PlayerCameraManager != nullptr && (PC->PlayerCameraManager->CameraStyle == NAME_FreeCam || PC->PlayerCameraManager->CameraStyle == NAME_FreeCamDefault) );
 }
 
@@ -1130,7 +1130,7 @@ void APawn::EditorApplyRotation(const FRotator& DeltaRotation, bool bAltDown, bo
 
 void APawn::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
-	static const FName NAME_CanAffectNavigationGeneration = FName(TEXT("bCanAffectNavigationGeneration"));
+	static const FName NAME_CanAffectNavigationGeneration = FName("bCanAffectNavigationGeneration");
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 

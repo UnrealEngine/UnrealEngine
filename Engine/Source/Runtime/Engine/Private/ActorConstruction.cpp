@@ -74,7 +74,7 @@ void AActor::ResetPropertiesForConstruction()
 	// Get class CDO
 	AActor* Default = GetClass()->GetDefaultObject<AActor>();
 	// RandomStream struct name to compare against
-	const FName RandomStreamName(TEXT("RandomStream"));
+	const FName RandomStreamName("RandomStream");
 
 	// We don't want to reset references to world object
 	UWorld* World = GetWorld();
@@ -240,7 +240,7 @@ void AActor::DestroyConstructedComponents()
 
 bool AActor::HasNonTrivialUserConstructionScript() const
 {
-	UFunction* UCS = GetClass()->FindFunctionByName(FName(TEXT("UserConstructionScript"))/*UEdGraphSchema_K2::FN_UserConstructionScript*/);
+	UFunction* UCS = GetClass()->FindFunctionByName(FName("UserConstructionScript")/*UEdGraphSchema_K2::FN_UserConstructionScript*/);
 	if (UCS && UCS->Script.Num())
 	{
 		return true;

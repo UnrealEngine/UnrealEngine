@@ -126,7 +126,7 @@ ACharacter::ACharacter(const FObjectInitializer& ObjectInitializer)
 		Mesh->bAffectDynamicIndirectLighting = true;
 		Mesh->PrimaryComponentTick.TickGroup = TG_PrePhysics;
 		Mesh->SetupAttachment(CapsuleComponent);
-		static FName MeshCollisionProfileName(TEXT("CharacterMesh"));
+		static FName MeshCollisionProfileName("CharacterMesh");
 		Mesh->SetCollisionProfileName(MeshCollisionProfileName);
 		Mesh->SetGenerateOverlapEvents(false);
 		Mesh->SetCanEverAffectNavigation(false);
@@ -1066,7 +1066,7 @@ void ACharacter::DisplayDebug(UCanvas* Canvas, const FDebugDisplayInfo& DebugDis
 
 	float Indent = 0.f;
 
-	static FName NAME_Physics = FName(TEXT("Physics"));
+	static FName NAME_Physics = FName("Physics");
 	if (DebugDisplay.IsDisplayOn(NAME_Physics) )
 	{
 		FIndenter PhysicsIndent(Indent);

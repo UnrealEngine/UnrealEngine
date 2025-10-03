@@ -35,7 +35,7 @@ FWorldGridPreviewer::FWorldGridPreviewer(UWorld* InWorld, bool bInIs2D)
 		FStaticParameterSet StaticParams;
 		MaterialInstance->GetStaticParameterValues(StaticParams);
 
-		static FName NAME_IsGrid2D(TEXT("Is_Grid_2D"));
+		static FName NAME_IsGrid2D("Is_Grid_2D");
 		for (int ParamIdx = 0; ParamIdx < StaticParams.StaticSwitchParameters.Num(); ParamIdx++)
 		{
 			if (StaticParams.StaticSwitchParameters[ParamIdx].ParameterInfo.Name == NAME_IsGrid2D)

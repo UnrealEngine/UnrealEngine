@@ -1888,7 +1888,7 @@ static void CookSimpleWave(const FAudioCookInputs& Inputs, FAudioCookOutputs& Ou
 	QualityInfo.bStreaming = Inputs.bIsStreaming;
 	QualityInfo.DebugName = Inputs.SoundFullName;
 
-	static const FName NAME_BINKA(TEXT("BINKA"));
+	static const FName NAME_BINKA("BINKA");
 	if (WaveSampleRate > 48000 &&
 		Inputs.BaseFormat == NAME_BINKA)
 	{
@@ -2139,7 +2139,7 @@ static void CookSurroundWave(const FAudioCookInputs& Inputs, FAudioCookOutputs& 
 	QualityInfo.bStreaming = Inputs.bIsStreaming;
 	QualityInfo.DebugName = Inputs.SoundFullName;
 
-	static const FName NAME_BINKA(TEXT("BINKA"));
+	static const FName NAME_BINKA("BINKA");
 	if (WaveSampleRate > 48000 &&
 		Inputs.BaseFormat == NAME_BINKA)
 	{

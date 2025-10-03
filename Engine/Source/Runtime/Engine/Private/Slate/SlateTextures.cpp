@@ -40,7 +40,7 @@ void FSlateTexture2DRHIRef::Cleanup()
 	BeginCleanup(this);
 }
 
-const FName NAME_FSlateTexture2DRHIRef(TEXT("FSlateTexture2DRHIRef"));
+const FName NAME_FSlateTexture2DRHIRef("FSlateTexture2DRHIRef");
 
 void FSlateTexture2DRHIRef::InitRHI(FRHICommandListBase& RHICmdList)
 {

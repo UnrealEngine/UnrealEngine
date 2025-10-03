@@ -760,7 +760,7 @@ void ADebugCameraController::CycleViewMode()
 
 			if (!NextViewModeName.IsEmpty())
 			{
-				FString Cmd(TEXT("VIEWMODE "));
+				FString Cmd("VIEWMODE ");
 				Cmd += NextViewModeName;
 				GameViewportClient->ConsoleCommand(Cmd);
 			}
@@ -823,7 +823,7 @@ void ADebugCameraController::ToggleBufferVisualizationOverviewMode()
 	{
 		bEnableBufferVisualization = !bEnableBufferVisualization;
 
-		FString Cmd(TEXT("VIEWMODE "));
+		FString Cmd("VIEWMODE ");
 
 		if (bEnableBufferVisualization)
 		{

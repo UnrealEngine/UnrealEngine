@@ -147,7 +147,7 @@ struct SkeletalMeshUCSModifiedDataCleanupHelper
 {
 	static void CleanupData(USkeletalMeshComponent* Component)
 	{
-		static const FName SkeletalMeshPropertyName(TEXT("SkeletalMesh"));
+		static const FName SkeletalMeshPropertyName("SkeletalMesh");
 
 		AActor* OwningActor = Component->GetOwner();
 		if (!OwningActor || !OwningActor->GetLevel())
@@ -1481,7 +1481,7 @@ void USkeletalMeshComponent::LoadedFromAnotherClass(const FName& OldClassName)
 
 	if(GetLinkerUEVersion() < VER_UE4_REMOVE_SINGLENODEINSTANCE)
 	{
-		static FName SingleAnimSkeletalComponent_NAME(TEXT("SingleAnimSkeletalComponent"));
+		static FName SingleAnimSkeletalComponent_NAME("SingleAnimSkeletalComponent");
 
 		if(OldClassName == SingleAnimSkeletalComponent_NAME)
 		{

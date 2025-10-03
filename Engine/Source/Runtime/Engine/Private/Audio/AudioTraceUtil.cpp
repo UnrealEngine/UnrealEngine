@@ -23,11 +23,11 @@ namespace Audio::Trace
 {
 	namespace Private
 	{
-		const FString MetaSoundSource = TEXT("MetaSoundSource");
-		const FString SoundWaveProcedural = TEXT("SoundWaveProcedural");
-		const FString SoundCue = TEXT("SoundCue");
-		const FString SoundWave = TEXT("SoundWave");
-		const FString SoundCueTemplate = TEXT("SoundCueTemplate");
+		const FString MetaSoundSource = "MetaSoundSource";
+		const FString SoundWaveProcedural = "SoundWaveProcedural";
+		const FString SoundCue = "SoundCue";
+		const FString SoundWave = "SoundWave";
+		const FString SoundCueTemplate = "SoundCueTemplate";
 
 		bool NameMatchesBaseAudioAsset(const FString& SoundClassName)
 		{

@@ -14,7 +14,7 @@
 
 namespace UE::VisualLogger
 {
-	const FName NAME_UnnamedCategory = TEXT("UnnamedCategory");
+	const FName NAME_UnnamedCategory = "UnnamedCategory";
 }
 
 //----------------------------------------------------------------------//

@@ -12,11 +12,11 @@ void FSpawnActorTimer::SpawnActorTimerCmdFunc(const TArray<FString>& Args)
 {
 	if(Args.Num() == 1)
 	{
-		if (Args[0].Compare(FString(TEXT("start")), ESearchCase::IgnoreCase) == 0)
+		if (Args[0].Compare(FString("start"), ESearchCase::IgnoreCase) == 0)
 		{
 			Get().Start();
 		}
-		else if(Args[0].Compare(FString(TEXT("stop")), ESearchCase::IgnoreCase) == 0)
+		else if(Args[0].Compare(FString("stop"), ESearchCase::IgnoreCase) == 0)
 		{
 			Get().Stop();
 		}

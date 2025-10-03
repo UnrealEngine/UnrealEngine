@@ -91,8 +91,8 @@ const float UCharacterMovementComponent::MAX_FLOOR_DIST = 2.4f;
 const float UCharacterMovementComponent::BRAKE_TO_STOP_VELOCITY = 10.f;
 const float UCharacterMovementComponent::SWEEP_EDGE_REJECT_DISTANCE = 0.15f;
 
-static const FString PerfCounter_NumServerMoves = TEXT("NumServerMoves");
-static const FString PerfCounter_NumServerMoveCorrections = TEXT("NumServerMoveCorrections");
+static const FString PerfCounter_NumServerMoves = "NumServerMoves";
+static const FString PerfCounter_NumServerMoveCorrections = "NumServerMoveCorrections";
 
 // Defines for build configs
 #if DO_CHECK && !UE_BUILD_SHIPPING // Disable even if checks in shipping are enabled.
@@ -614,7 +614,7 @@ FName FCharacterMovementComponentPostPhysicsTickFunction::DiagnosticContext(bool
 		return FName(*FString::Printf(TEXT("CharacterMovementComponentPostPhysicsTick/%s"), *GetFullNameSafe(Target)));
 	}
 
-	return FName(TEXT("CharacterMovementComponentPostPhysicsTick"));
+	return FName("CharacterMovementComponentPostPhysicsTick");
 }
 
 void FCharacterMovementComponentPrePhysicsTickFunction::ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
@@ -637,7 +637,7 @@ FName FCharacterMovementComponentPrePhysicsTickFunction::DiagnosticContext(bool 
 		return FName(*FString::Printf(TEXT("CharacterMovementComponentPrePhysicsTick/%s"), *GetFullNameSafe(Target)));
 	}
 
-	return FName(TEXT("CharacterMovementComponentPrePhysicsTick"));
+	return FName("CharacterMovementComponentPrePhysicsTick");
 }
 
 UCharacterMovementComponent::UCharacterMovementComponent(const FObjectInitializer& ObjectInitializer)
@@ -13488,7 +13488,7 @@ void UCharacterMovementComponent::FillAsyncInput(const FVector& InputVector, FCh
 
 		if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(UpdatedComponent))
 		{
-			static const FName TraceTagName = TEXT("MoveComponent");
+			static const FName TraceTagName = "MoveComponent";
 			UpdatedComponentInput->bForceGatherOverlaps = !FUpdatedComponentAsyncInput::ShouldCheckOverlapFlagToQueueOverlaps(*PrimitiveComponent);
 			UpdatedComponentInput->bGatherOverlaps = PrimitiveComponent->GetGenerateOverlapEvents() || UpdatedComponentInput->bForceGatherOverlaps;
 			UpdatedComponentInput->UpdatedComponent = PrimitiveComponent;

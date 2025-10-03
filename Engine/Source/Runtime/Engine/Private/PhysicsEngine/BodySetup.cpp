@@ -1498,7 +1498,7 @@ void UBodySetup::GetGeometryDDCKey(FString& OutString) const
 	// If the geometry changes in a way not controlled below, increment the key version to invalidate DDC entries
 	enum { BODY_SETUP_GEOMETRY_KEY_VER = 0 };
 
-	FString MeshIdString(TEXT("CDP_BODYSETUP"));
+	FString MeshIdString("CDP_BODYSETUP");
 
 	IInterface_CollisionDataProvider* CDP = Cast<IInterface_CollisionDataProvider>(GetOuter());
 	if(CDP)
@@ -1520,7 +1520,7 @@ void UBodySetup::GetGeometryDDCKey(FString& OutString) const
 
 	if (bSupportUVsAndFaceRemap)
 	{
-		OutString += FString(TEXT("_1"));
+		OutString += FString("_1");
 	}
 }
 

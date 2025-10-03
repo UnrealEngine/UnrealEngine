@@ -258,7 +258,7 @@ bool FDataTableImporterCSV::ReadTable()
 			{
 				FString ColumnName = (ColumnProp != nullptr) 
 					? DataTableUtils::GetPropertyExportName(ColumnProp)
-					: FString(TEXT("NONE"));
+					: FString("NONE");
 				ImportProblems.Add(FString::Printf(TEXT("Problem assigning string '%s' to property '%s' on row '%s' : %s"), *CellValue, *ColumnName, *RowName.ToString(), *Error));
 			}
 		}

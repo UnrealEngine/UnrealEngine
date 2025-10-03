@@ -2638,7 +2638,7 @@ void UPackageMapClient::LogDebugInfo( FOutputDevice & Ar )
 	{
 		FNetworkGUID NetGUID = It.Value();
 
-		FString Status = TEXT("Unused");
+		FString Status = "Unused";
 		if ( OverrideAckState->NetGUIDAckStatus.Contains( NetGUID ) )
 		{
 			const int32 PacketId = OverrideAckState->NetGUIDAckStatus.FindRef(NetGUID);

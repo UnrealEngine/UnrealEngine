@@ -386,11 +386,11 @@ void APlayerCameraManager::UpdateViewTarget(FTViewTarget& OutVT, float DeltaTime
 	else
 	{
 
-		static const FName NAME_Fixed = FName(TEXT("Fixed"));
-		static const FName NAME_ThirdPerson = FName(TEXT("ThirdPerson"));
-		static const FName NAME_FreeCam = FName(TEXT("FreeCam"));
-		static const FName NAME_FreeCam_Default = FName(TEXT("FreeCam_Default"));
-		static const FName NAME_FirstPerson = FName(TEXT("FirstPerson"));
+		static const FName NAME_Fixed = FName("Fixed");
+		static const FName NAME_ThirdPerson = FName("ThirdPerson");
+		static const FName NAME_FreeCam = FName("FreeCam");
+		static const FName NAME_FreeCam_Default = FName("FreeCam_Default");
+		static const FName NAME_FirstPerson = FName("FirstPerson");
 
 		if (CameraStyle == NAME_Fixed)
 		{

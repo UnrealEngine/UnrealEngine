@@ -23,7 +23,7 @@ AVolume::AVolume(const FObjectInitializer& ObjectInitializer)
 {
 	GetBrushComponent()->AlwaysLoadOnClient = true;
 	GetBrushComponent()->AlwaysLoadOnServer = true;
-	static FName CollisionProfileName(TEXT("OverlapAll"));
+	static FName CollisionProfileName("OverlapAll");
 	GetBrushComponent()->SetCollisionProfileName(CollisionProfileName);
 	GetBrushComponent()->SetGenerateOverlapEvents(true);
 	SetReplicatingMovement(false);
@@ -47,7 +47,7 @@ void AVolume::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	static FName NAME_BrushBuilder(TEXT("BrushBuilder"));
+	static FName NAME_BrushBuilder("BrushBuilder");
 
 	// The brush builder that created this volume has changed. Notify listeners
 	// Also notify on null property change events submitted during undo/redo

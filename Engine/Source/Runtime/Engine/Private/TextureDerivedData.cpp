@@ -316,7 +316,7 @@ static void SerializeForKey(FArchive& Ar, const FTextureBuildSettings& Settings)
 
 		if ( Settings.bCubemap || Settings.bTextureArray )
 		{
-			TempName = FName(TEXT("Sliced Resize Bug Fix 03/07/2024"));
+			TempName = FName("Sliced Resize Bug Fix 03/07/2024");
 			Ar << TempName;
 		}
 	}

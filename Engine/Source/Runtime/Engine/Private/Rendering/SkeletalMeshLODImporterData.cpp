@@ -572,7 +572,7 @@ void FReductionBaseSkeletalMeshBulkData::LoadReductionData(FSkeletalMeshLODModel
 			//This call will filled missing chunked data for old asset that cannot build normal and chunking (not re import since the new skeletal mesh chunk build refactor)
 			if (!BaseLODModel.bIsBuildDataAvailable)
 			{
-				BaseLODModel.UpdateChunkedSectionInfo(Owner ? Owner->GetName() : FString(TEXT("")));
+				BaseLODModel.UpdateChunkedSectionInfo(Owner ? Owner->GetName() : FString());
 			}
 		}
 		// Unlock the bulk data
@@ -707,7 +707,7 @@ FArchive& operator<<(FArchive& Ar, FSkeletalMeshImportData& RawMesh)
 	//We now save it after the processing is done so for old version we do it here when loading
 	if (Ar.IsLoading() && Version < RAW_SKELETAL_MESH_BULKDATA_VER_AlternateInfluence)
 	{
-		SkeletalMeshImportUtils::ProcessImportMeshInfluences(RawMesh, FString(TEXT("Unknown"))); // Not sure how to get owning mesh name at this point...
+		SkeletalMeshImportUtils::ProcessImportMeshInfluences(RawMesh, FString("Unknown")); // Not sure how to get owning mesh name at this point...
 	}
 
 	

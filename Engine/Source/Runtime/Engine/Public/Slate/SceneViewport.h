@@ -293,7 +293,7 @@ private:
 	ENGINE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 	ENGINE_API virtual void ReleaseRHI() override;
 
-	virtual FString GetFriendlyName() const override { return FString(TEXT("FSlateSceneViewport"));}
+	virtual FString GetFriendlyName() const override { return FString("FSlateSceneViewport");}
 
 	/**
 	 * Called from Slate when the viewport should be resized

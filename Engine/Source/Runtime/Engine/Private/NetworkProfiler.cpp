@@ -264,7 +264,7 @@ void FNetworkProfiler::SetCurrentConnection( UNetConnection* Connection )
 		}
 		else
 		{
-			static const FString InvalidConnection = FString(TEXT("Invalid Connection"));
+			static const FString InvalidConnection = FString("Invalid Connection");
 			Index = GetAddressTableIndex(InvalidConnection);
 		}
 

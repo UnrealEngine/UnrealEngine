@@ -113,8 +113,8 @@ struct FTimerSourceList
 	// This is similar to FTimerUnifiedDelegate::ToString() but it tries to find the base class / exclude vptr printout info so that timers are collapsed/aggregated better
 	static FString GetPartialDeduplicateDelegateToString(const FTimerUnifiedDelegate& Delegate)
 	{
-		FString FunctionNameStr = TEXT("NotBound!");
-		FString ObjectNameStr = TEXT("NotBound!");
+		FString FunctionNameStr = "NotBound!";
+		FString ObjectNameStr = "NotBound!";
 
 		if (const FTimerDelegate* FuncDelegate = Delegate.VariantDelegate.TryGet<FTimerDelegate>())
 		{

@@ -71,7 +71,7 @@ FAutoConsoleCommandWithOutputDevice UDataLayerManager::DumpDataLayersCommand(
 	})
 );
 
-static const FString GToggleDataLayerActivationCommandName(TEXT("wp.Runtime.ToggleDataLayerActivation"));
+static const FString GToggleDataLayerActivationCommandName("wp.Runtime.ToggleDataLayerActivation");
 FAutoConsoleCommand UDataLayerManager::ToggleDataLayerActivation(
 	*GToggleDataLayerActivationCommandName,
 	TEXT("Toggles DataLayers active state. Args [DataLayerNames]"),
@@ -103,7 +103,7 @@ FAutoConsoleCommand UDataLayerManager::ToggleDataLayerActivation(
 	})
 );
 
-static const FString GSetDataLayerRuntimeStateCommandCommandName(TEXT("wp.Runtime.SetDataLayerRuntimeState"));
+static const FString GSetDataLayerRuntimeStateCommandCommandName("wp.Runtime.SetDataLayerRuntimeState");
 FAutoConsoleCommand UDataLayerManager::SetDataLayerRuntimeStateCommand(
 	*GSetDataLayerRuntimeStateCommandCommandName,
 	TEXT("Sets Runtime DataLayers state. Args [State = Unloaded, Loaded, Activated] [DataLayerNames]"),

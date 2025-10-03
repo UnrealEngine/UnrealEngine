@@ -465,24 +465,24 @@ FString FAnimationUtils::GetAnimationCompressionFormatString(AnimationCompressio
 	switch(InFormat)
 	{
 	case ACF_None:
-		return FString(TEXT("ACF_None"));
+		return FString("ACF_None");
 	case ACF_Float96NoW:
-		return FString(TEXT("ACF_Float96NoW"));
+		return FString("ACF_Float96NoW");
 	case ACF_Fixed48NoW:
-		return FString(TEXT("ACF_Fixed48NoW"));
+		return FString("ACF_Fixed48NoW");
 	case ACF_IntervalFixed32NoW:
-		return FString(TEXT("ACF_IntervalFixed32NoW"));
+		return FString("ACF_IntervalFixed32NoW");
 	case ACF_Fixed32NoW:
-		return FString(TEXT("ACF_Fixed32NoW"));
+		return FString("ACF_Fixed32NoW");
 	case ACF_Float32NoW:
-		return FString(TEXT("ACF_Float32NoW"));
+		return FString("ACF_Float32NoW");
 	case ACF_Identity:
-		return FString(TEXT("ACF_Identity"));
+		return FString("ACF_Identity");
 	default:
 		UE_LOG(LogAnimationCompression, Warning, TEXT("AnimationCompressionFormat was not found:  %i"), static_cast<int32>(InFormat) );
 	}
 
-	return FString(TEXT("Unknown"));
+	return FString("Unknown");
 }
 
 /**
@@ -496,16 +496,16 @@ FString FAnimationUtils::GetAnimationKeyFormatString(AnimationKeyFormat InFormat
 	switch(InFormat)
 	{
 	case AKF_ConstantKeyLerp:
-		return FString(TEXT("AKF_ConstantKeyLerp"));
+		return FString("AKF_ConstantKeyLerp");
 	case AKF_VariableKeyLerp:
-		return FString(TEXT("AKF_VariableKeyLerp"));
+		return FString("AKF_VariableKeyLerp");
 	case AKF_PerTrackCompression:
-		return FString(TEXT("AKF_PerTrackCompression"));
+		return FString("AKF_PerTrackCompression");
 	default:
 		UE_LOG(LogAnimationCompression, Warning, TEXT("AnimationKeyFormat was not found:  %i"), static_cast<int32>(InFormat) );
 	}
 
-	return FString(TEXT("Unknown"));
+	return FString("Unknown");
 }
 
 

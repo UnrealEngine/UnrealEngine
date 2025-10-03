@@ -841,7 +841,7 @@ namespace CollisionResponseConsoleCommands
 			}
 
 			// Try matching the display name
-			const FString NullString(TEXT(""));
+			const FString NullString;
 			for (int32 ChannelIndex = 0; ChannelIndex < ChannelEnum->NumEnums(); ChannelIndex++)
 			{
 				int64 ChannelValue = ChannelEnum->GetValueByIndex(ChannelIndex);
@@ -911,7 +911,7 @@ namespace CollisionResponseConsoleCommands
 			}
 
 			// Try matching the display name
-			const FString NullString(TEXT(""));
+			const FString NullString;
 			for (int32 ComplexityIndex = 0; ComplexityIndex < ComplexityEnum->NumEnums(); ComplexityIndex++)
 			{
 				int64 ComplexityValue = ComplexityEnum->GetValueByIndex(ComplexityIndex);
@@ -1223,7 +1223,7 @@ namespace CollisionResponseConsoleCommands
 			TMap<ECollisionTraceFlag, FString> EnumToDisplayNameMap;
 
 			// Get max column widths for some data
-			const FString ComplexityHeading = TEXT("Collision Complexity");
+			const FString ComplexityHeading = "Collision Complexity";
 			int32 MaxComplexityWidth = ComplexityHeading.Len();
 			int32 MaxNameWidth = 0;
 			int32 MaxAssetNameWidth = 0;

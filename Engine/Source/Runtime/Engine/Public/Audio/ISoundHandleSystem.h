@@ -31,7 +31,7 @@ public:
 	 */
 	static FName GetModularFeatureName()
 	{
-		static FName FeatureName = FName(TEXT("SoundHandles"));
+		static FName FeatureName = FName("SoundHandles");
 		return FeatureName;
 	}
 

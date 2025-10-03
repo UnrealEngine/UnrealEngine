@@ -377,7 +377,7 @@ static TMap<FName, FSpatialHashRuntimeGrid> CreateHLODGrids(TMap<UHLODLayer*, in
 }
 
 // Actor tag used to mark ASpatialHashRuntimeGridInfo actors as being valid for the current grid setup.
-static const FName HLODGridActorInUseTag = TEXT("HLODGridActorInUse");
+static const FName HLODGridActorInUseTag = "HLODGridActorInUse";
 
 // Create/destroy HLOD grid actors
 static void UpdateHLODGridsActors(UWorld* World, const UActorDescContainerInstance* ContainerInstance, const TMap<FName, FSpatialHashRuntimeGrid>& HLODGrids, ISourceControlHelper* SourceControlHelper)

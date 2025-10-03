@@ -18,7 +18,7 @@ struct FHLODModifierScalarParameter
 	FHLODModifierScalarParameter()
 	: OverrideValue(0.0f)
 	{
-		ParameterName = FName(TEXT("Scalar"));
+		ParameterName = FName("Scalar");
 	}
 
 	UPROPERTY(EditAnywhere, Category=Parameter)

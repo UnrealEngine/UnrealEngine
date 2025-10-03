@@ -49,7 +49,7 @@ static FAutoConsoleVariableRef CVarHitProxyCaptureEnable(
 bool FViewport::bIsGameRenderingEnabled = true;
 int32 FViewport::PresentAndStopMovieDelay = 0;
 
-static const FName NAME_DummyViewport = FName(TEXT("DummyViewport"));
+static const FName NAME_DummyViewport = FName("DummyViewport");
 
 bool FRenderTarget::ReadPixels(TArray< FColor >& OutImageData, FReadSurfaceDataFlags InFlags, FIntRect InSrcRect)
 {
@@ -2422,7 +2422,7 @@ extern bool ParseResolution( const TCHAR* InResolution, uint32& OutX, uint32& Ou
 ENGINE_API bool GetHighResScreenShotInput(const TCHAR* Cmd, FOutputDevice& Ar, uint32& OutXRes, uint32& OutYRes, float& OutResMult, FIntRect& OutCaptureRegion, bool& OutShouldEnableMask, bool& OutDumpBufferVisualizationTargets, bool& OutCaptureHDR, FString& OutFilenameOverride, bool& OutUseDateTimeAsFileName)
 {
 	TArray<FString> Arguments;
-	const FString FilenameSearchString = TEXT("filename=");
+	const FString FilenameSearchString = "filename=";
 
 	// FParse::Value has better handling of escape characters than FParse::Token
 	if (!FParse::Value(Cmd, *FilenameSearchString, OutFilenameOverride))

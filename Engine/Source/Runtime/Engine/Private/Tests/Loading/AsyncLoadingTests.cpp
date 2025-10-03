@@ -24,7 +24,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FThreadSafeAsyncLoadingTest, TEXT(TEST_NAME_ROO
 bool FThreadSafeAsyncLoadingTest::RunTest(const FString& Parameters)
 {
 	// We use the asset registry to get a list of asset to load. 
-	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(FName(TEXT("AssetRegistry"))).Get();
+	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(FName("AssetRegistry")).Get();
 	AssetRegistry.WaitForCompletion();
 
 	// Limit the number of packages we're going to load for the test in case the project is very big.

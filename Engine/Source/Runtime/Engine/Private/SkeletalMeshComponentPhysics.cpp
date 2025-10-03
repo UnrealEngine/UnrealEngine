@@ -93,7 +93,7 @@ FString FSkeletalMeshComponentClothTickFunction::DiagnosticMessage()
 
 FName FSkeletalMeshComponentClothTickFunction::DiagnosticContext(bool bDetailed)
 {
-	return FName(TEXT("SkeletalMeshComponentClothTick"));
+	return FName("SkeletalMeshComponentClothTick");
 }
 
 void FSkeletalMeshComponentEndPhysicsTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
@@ -118,7 +118,7 @@ FString FSkeletalMeshComponentEndPhysicsTickFunction::DiagnosticMessage()
 
 FName FSkeletalMeshComponentEndPhysicsTickFunction::DiagnosticContext(bool bDetailed)
 {
-	return FName(TEXT("SkeletalMeshComponentEndPhysicsTick"));
+	return FName("SkeletalMeshComponentEndPhysicsTick");
 }
 
 FClothCollisionSource::FClothCollisionSource(USkeletalMeshComponent* InSourceComponent, UPhysicsAsset* InSourcePhysicsAsset, const FOnBoneTransformsFinalizedMultiCast::FDelegate& InOnBoneTransformsFinalizedDelegate)

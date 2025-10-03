@@ -286,7 +286,7 @@ static FString ShortenName( TCHAR const* LongName )
 	const int32 Limit = GetStatRenderGlobals().GetNumCharsForStatName();
 	if( Result.Len() > Limit )
 	{
-		Result = FString( TEXT( "..." ) ) + Result.Right( Limit );
+		Result = FString( "..." ) + Result.Right( Limit );
 	}
 	return Result;
 }

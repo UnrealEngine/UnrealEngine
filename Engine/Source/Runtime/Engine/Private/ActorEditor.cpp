@@ -372,7 +372,7 @@ void AActor::DebugShowComponentHierarchy(  const TCHAR* Info, bool bShowPosition
 
 void AActor::DebugShowOneComponentHierarchy( USceneComponent* SceneComp, int32& NestLevel, bool bShowPosition )
 {
-	FString Nest = "";
+	FString Nest;
 	for (int32 iNest = 0; iNest < NestLevel ; iNest++)
 	{
 		Nest = Nest + "---->";	

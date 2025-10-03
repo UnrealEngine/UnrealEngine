@@ -53,7 +53,7 @@ ERetargetSourceAssetStatus CheckRetargetSourceAssetDataImpl(const AssetType* InA
 			{
 				UE_LOG(LogAnimation, Warning, TEXT("Asset [%s] references a missing Retarget Source Asset [%s]. Retarget Reference Pose has [%d] elements. Please, add a correct retarget source asset and resave.")
 					, *InAsset->GetFullName()
-					, *(RetargetSourceAsset.GetLongPackageName() + FString(TEXT("/")) + RetargetSourceAsset.GetAssetName())
+					, *(RetargetSourceAsset.GetLongPackageName() + FString("/") + RetargetSourceAsset.GetAssetName())
 					, InAsset->RetargetSourceAssetReferencePose.Num());
 				return ERetargetSourceAssetStatus::RetargetSourceMissing;
 			}
@@ -65,7 +65,7 @@ ERetargetSourceAssetStatus CheckRetargetSourceAssetDataImpl(const AssetType* InA
 			{
 				UE_LOG(LogAnimation, Warning, TEXT("Asset [%s] references a missing Retarget Source Asset [%s]. Retarget Reference Pose has [%d] elements. Please, add a correct retarget source asset and resave.")
 					, *InAsset->GetFullName()
-					, *(RetargetSourceAsset.GetLongPackageName() + FString(TEXT("/")) + RetargetSourceAsset.GetAssetName())
+					, *(RetargetSourceAsset.GetLongPackageName() + FString("/") + RetargetSourceAsset.GetAssetName())
 					, InAsset->RetargetSourceAssetReferencePose.Num());
 				return ERetargetSourceAssetStatus::RetargetSourceMissing;
 			}
@@ -126,7 +126,7 @@ void CheckRetargetSourceAssetData(bool bFixAssets, bool bWantsFullScan, const TA
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const FName SearchableName = GET_MEMBER_NAME_CHECKED(UAnimSequence, RetargetSourceAsset);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	const FString AssetNone(TEXT("None"));
+	const FString AssetNone("None");
 
 	const int32 NumAssets = Assets.Num();
 	TArray<UPackage*> PackagesToUnload;
@@ -142,7 +142,7 @@ void CheckRetargetSourceAssetData(bool bFixAssets, bool bWantsFullScan, const TA
 		Feedback.EnterProgressFrame(1, 
 			FText::Format(LOCTEXT("ScanningRetargetSourceAssetsProgress", "Assets Left [{0}] - {1}"), 
 				NumAssets - Idx,
-				FText::FromString((AssetData.PackagePath.ToString() + FString(TEXT("/")) + AssetData.AssetName.ToString()))));
+				FText::FromString((AssetData.PackagePath.ToString() + FString("/") + AssetData.AssetName.ToString()))));
 
 		// Fast scan will skip assets that does not have a retarget source asset set in the metadata
 		// With full scan we can check if an anim sequence has retarget transforms but no asset set for some reason (but it is slower)
@@ -214,8 +214,8 @@ static FAutoConsoleCommand CheckRetargetSourceAssetDataCmd(
 	TEXT("Checks if Anim Sequences and Pose Assets RetargetSourceAsset is valid. Type: 'a.CheckRetargetSourceAssetData /Game' to check assets in the Game (Content) folder.  'a.CheckRetargetSourceAssetData /Game true' to check and fix all the assets in the Game (Content) folder."),
 	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
-			static const FString IncludedPathsSwitch = TEXT("Include=");
-			static const FString ExcludedPathsSwitch = TEXT("Exclude=");
+			static const FString IncludedPathsSwitch = "Include=";
+			static const FString ExcludedPathsSwitch = "Exclude=";
 			static const TCHAR* ParamDelims[] =
 			{
 				TEXT(";"),

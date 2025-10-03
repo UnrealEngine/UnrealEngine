@@ -544,7 +544,7 @@ void UCheatManager::ViewActor( FName ActorName)
 			if ( A->GetFName() == ActorName )
 			{
 				GetOuterAPlayerController()->SetViewTarget(A);
-				static FName NAME_ThirdPerson = FName(TEXT("ThirdPerson"));
+				static FName NAME_ThirdPerson = FName("ThirdPerson");
 				GetOuterAPlayerController()->SetCameraMode(NAME_ThirdPerson);
 				return;
 			}
@@ -1341,7 +1341,7 @@ void UCheatManager::SpawnServerStatReplicator()
 			PlayerController->NetConnection->Driver->bCollectNetStats = true;
 		}
 		FActorSpawnParameters SpawnInfo;
-		SpawnInfo.Name = FName(TEXT("ServerStatReplicatorInst"));
+		SpawnInfo.Name = FName("ServerStatReplicatorInst");
 		SpawnInfo.Owner = PlayerController;
 		GameModeBase->ServerStatReplicator = GetWorld()->SpawnActor<AServerStatReplicator>(SpawnInfo);
 		UE_LOG(LogCheatManager, Log, TEXT("Spawned stat replicator (%s) for owner (%s)"),

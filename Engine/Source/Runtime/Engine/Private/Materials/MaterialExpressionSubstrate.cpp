@@ -1533,7 +1533,7 @@ int32 UMaterialExpressionSubstrateVolumetricFogCloudBSDF::Compile(class FMateria
 
 void UMaterialExpressionSubstrateVolumetricFogCloudBSDF::GetCaption(TArray<FString>& OutCaptions) const
 {
-	FString Caption = TEXT("Substrate Volumetric-Fog-Cloud BSDF");
+	FString Caption = "Substrate Volumetric-Fog-Cloud BSDF";
 	if (bEmissiveOnly)
 	{
 		Caption += TEXT("(Emissive Only)");

@@ -612,10 +612,10 @@ struct FCompiledAssetManagerSearchRules : FAssetManagerSearchRules
 	bool bShouldCheckWildcards;
 };
 
-const FPrimaryAssetType UAssetManager::MapType = FName(TEXT("Map"));
-const FPrimaryAssetType UAssetManager::PrimaryAssetLabelType = FName(TEXT("PrimaryAssetLabel"));
-const FPrimaryAssetType UAssetManager::PackageChunkType = FName(TEXT("PackageChunk"));
-const FPrimaryAssetType UAssetManager::SuppressionType = FName(TEXT("__Suppressed__"));
+const FPrimaryAssetType UAssetManager::MapType = FName("Map");
+const FPrimaryAssetType UAssetManager::PrimaryAssetLabelType = FName("PrimaryAssetLabel");
+const FPrimaryAssetType UAssetManager::PackageChunkType = FName("PackageChunk");
+const FPrimaryAssetType UAssetManager::SuppressionType = FName("__Suppressed__");
 const FString UAssetManager::AssetSearchRootsVirtualPath = TEXT("$AssetSearchRoots");
 const FString UAssetManager::DynamicSearchRootsVirtualPath = TEXT("$DynamicSearchRoots");
 FSimpleMulticastDelegate UAssetManager::OnCompletedInitialScanDelegate;
@@ -3770,7 +3770,7 @@ void UAssetManager::GetAllReferencersForPackage(TSet<FAssetData>& OutFoundAssets
 
 FName UAssetManager::GetEncryptionKeyAssetTagName()
 {
-	static const FName NAME_EncryptionKey(TEXT("EncryptionKey"));
+	static const FName NAME_EncryptionKey("EncryptionKey");
 	return NAME_EncryptionKey;
 }
 
@@ -4778,8 +4778,8 @@ void UAssetManager::ModifyDLCCook(const FString& DLCName, TConstArrayView<const 
 	}
 
 	TArray<FString> Files;
-	IFileManager::Get().FindFilesRecursive(Files, *DLCPath, *(FString(TEXT("*")) + FPackageName::GetAssetPackageExtension()), true, false, false);
-	IFileManager::Get().FindFilesRecursive(Files, *DLCPath, *(FString(TEXT("*")) + FPackageName::GetMapPackageExtension()), true, false, false);
+	IFileManager::Get().FindFilesRecursive(Files, *DLCPath, *(FString("*") + FPackageName::GetAssetPackageExtension()), true, false, false);
+	IFileManager::Get().FindFilesRecursive(Files, *DLCPath, *(FString("*") + FPackageName::GetMapPackageExtension()), true, false, false);
 	for (const FString& CurrentFile : Files)
 	{
 		const FString StdFile = FPaths::CreateStandardFilename(CurrentFile);
@@ -5030,7 +5030,7 @@ static FString GetInstigatorChainString(UE::Cook::ICookInfo* CookInfo, FName Pac
 {
 	if (!CookInfo)
 	{
-		return FString(TEXT("<NoCookInfo>"));
+		return FString("<NoCookInfo>");
 	}
 	TArray<UE::Cook::FInstigator> Chain = CookInfo->GetInstigatorChain(PackageName);
 	TStringBuilder<1024> Result;
@@ -5551,8 +5551,8 @@ void UAssetManager::InitializeAssetBundlesFromMetadata(const UStruct* Struct, co
 
 void UAssetManager::InitializeAssetBundlesFromMetadata_Recursive(const UStruct* Struct, const void* StructValue, FAssetBundleData& AssetBundle, FName DebugName, TSet<const void*>& AllVisitedStructValues) const
 {
-	static FName AssetBundlesName = TEXT("AssetBundles");
-	static FName IncludeAssetBundlesName = TEXT("IncludeAssetBundles");
+	static FName AssetBundlesName = "AssetBundles";
+	static FName IncludeAssetBundlesName = "IncludeAssetBundles";
 
 	if (!ensure(Struct && StructValue))
 	{

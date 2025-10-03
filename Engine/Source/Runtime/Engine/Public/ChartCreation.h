@@ -451,7 +451,7 @@ public:
 	/**
 	* Dumps a chart, allowing subclasses to format the data in their own way via various protected virtuals to be overridden
 	*/
-	ENGINE_API void DumpChart(double InWallClockTimeFromStartOfCharting, FString InMapName, FString InDeviceProfileName = FString(TEXT("Unknown")));
+	ENGINE_API void DumpChart(double InWallClockTimeFromStartOfCharting, FString InMapName, FString InDeviceProfileName = FString("Unknown"));
 
 	FDumpFPSChartToEndpoint(const FPerformanceTrackingChart& InChart)
 		: Chart(InChart)

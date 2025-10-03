@@ -3679,7 +3679,7 @@ static FString BuildStaticMeshDerivedDataKey(const FString& KeySuffix)
 
 static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* TargetPlatform, UStaticMesh* Mesh, const FStaticMeshLODGroup& LODGroup)
 {
-	FString KeySuffix(TEXT(""));
+	FString KeySuffix;
 	TArray<uint8> TempBytes;
 	TempBytes.Reserve(64);
 
@@ -3720,7 +3720,7 @@ static FString BuildStaticMeshDerivedDataKeySuffix(const ITargetPlatform* Target
 				}
 				else
 				{
-					static FString MissingKey = TEXT("!!!MISSING!!!");
+					static FString MissingKey = "!!!MISSING!!!";
 					HashAr << MissingKey;
 				}
 			}

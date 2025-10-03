@@ -125,7 +125,7 @@ FODSCManager::FODSCManager()
 					bool bHasShaderData = Thread->GetPendingShaderData(bIsConnectedToODSCServer, bHasPendingGlobalShaders, NumPendingMaterialsRecompile, NumPendingMaterialsShaders);
 					if (bIsConnectedToODSCServer && bHasShaderData)
 					{
-						FString Message = TEXT("Recompiling shaders (");
+						FString Message = "Recompiling shaders (";
 						if (bHasPendingGlobalShaders)
 						{
 							Message += "global";
@@ -456,7 +456,7 @@ void FODSCManager::ReportODSCError(const FString& InErrorMessage)
 	{
 		FScopeLock Lock(&GODSCManager->ErrorMessageCS);
 		GODSCManager->ErrorMessage += InErrorMessage;
-		GODSCManager->ErrorMessage += FString(TEXT("\n"));
+		GODSCManager->ErrorMessage += FString("\n");
 	}
 }
 

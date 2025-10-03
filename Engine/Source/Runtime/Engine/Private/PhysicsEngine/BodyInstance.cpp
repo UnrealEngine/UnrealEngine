@@ -1371,7 +1371,7 @@ UBodySetup* FBodyInstance::GetBodySetup() const
 template<typename InAllocatorType>
 const FString& GetBodyInstanceDebugName(TInitBodiesHelperBase<InAllocatorType>& InitHelper)
 {
-	static FString NullName = TEXT("<NoName>");
+	static FString NullName = "<NoName>";
 
 #if USE_BODYINSTANCE_DEBUG_NAMES
 	if (InitHelper.DebugName.IsValid())
@@ -4179,7 +4179,7 @@ FString FBodyInstance::GetBodyDebugName() const
 
 	if ((BodySetup != NULL) && (BodySetup->BoneName != NAME_None))
 	{
-		DebugName += FString(TEXT(" Bone: ")) + BodySetup->BoneName.ToString();
+		DebugName += FString(" Bone: ") + BodySetup->BoneName.ToString();
 	}
 
 	return DebugName;

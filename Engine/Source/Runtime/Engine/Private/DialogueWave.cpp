@@ -778,8 +778,8 @@ FString UDialogueWave::GetContextRecordedAudioFilename(const FDialogueContextMap
 
 FString UDialogueWave::BuildRecordedAudioFilename(const FString& FormatString, const FGuid& DialogueGuid, const FString& DialogueName, const FString& ContextId, const int32 ContextIndex)
 {
-	static const FString DialogueWaveSuffix = TEXT("_DialogueWave");
-	static const FString DialogueSuffix = TEXT("_Dialogue");
+	static const FString DialogueWaveSuffix = "_DialogueWave";
+	static const FString DialogueSuffix = "_Dialogue";
 
 	const FString DialogueHash = FString::Printf(TEXT("%08X"), FCrc::MemCrc32(&DialogueGuid, sizeof(FGuid)));
 

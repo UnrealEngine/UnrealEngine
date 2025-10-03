@@ -410,7 +410,7 @@ void UDataTable::ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistr
 {
 	Super::ThreadedPostLoadAssetRegistryTagsOverride(Context);
 
-	static const FName RowStructureTag(TEXT("RowStructure"));
+	static const FName RowStructureTag("RowStructure");
 	FString TagValue = Context.GetAssetData().GetTagValueRef<FString>(RowStructureTag);
 	if (!TagValue.IsEmpty() && FPackageName::IsShortPackageName(TagValue))
 	{
@@ -703,7 +703,7 @@ FString UDataTable::GetTableAsString(const EDataTableExportFlags InDTExportFlags
 	}
 	else
 	{
-		Result += FString(TEXT("Missing RowStruct!\n"));
+		Result += FString("Missing RowStruct!\n");
 	}
 	return Result;
 }
@@ -867,7 +867,7 @@ TArray<FProperty*> UDataTable::GetTablePropertyArray(const TArray<const TCHAR*>&
 #if WITH_EDITOR
 			// If the structure has specified the property as optional for import (gameplay code likely doing a custom fix-up or parse of that property),
 			// then avoid warning about it
-			static const FName DataTableImportOptionalMetadataKey(TEXT("DataTableImportOptional"));
+			static const FName DataTableImportOptionalMetadataKey("DataTableImportOptional");
 			if (ColumnProp->HasMetaData(DataTableImportOptionalMetadataKey))
 			{
 				continue;

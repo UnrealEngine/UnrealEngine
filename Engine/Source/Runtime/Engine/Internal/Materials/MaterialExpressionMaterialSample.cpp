@@ -106,7 +106,7 @@ void UMaterialExpressionMaterialSample::GetCaption(TArray<FString>& OutCaptions)
 {
 	if (MaterialReference)
 	{
-		OutCaptions.Add(FString(TEXT("MS ")) + MaterialReference->GetName());
+		OutCaptions.Add(FString("MS ") + MaterialReference->GetName());
 	}
 	else
 	{

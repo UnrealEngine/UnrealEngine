@@ -1413,7 +1413,7 @@ void FAudioDeviceHandle::AddStackDumpToAudioDeviceContainer()
 
 	FPlatformStackWalk::StackWalkAndDump(PlatformDump, MaxPlatformWalkStringCount - 1, 2);
 
-	FString FormattedDump = TEXT("New Handle Created:\n");
+	FString FormattedDump = "New Handle Created:\n";
 
 	int32 DumpLength = FCStringAnsi::Strlen(PlatformDump);
 

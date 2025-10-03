@@ -51,10 +51,10 @@
 
 namespace SceneComponentStatics
 {
-	static const FName DefaultSceneRootVariableName(TEXT("DefaultSceneRoot"));
-	static const FName MobilityName(TEXT("Mobility"));
+	static const FName DefaultSceneRootVariableName("DefaultSceneRoot");
+	static const FName MobilityName("Mobility");
 	static const FText MobilityWarnText = LOCTEXT("InvalidMove", "move");
-	static const FName PhysicsVolumeTraceName(TEXT("PhysicsVolumeTrace"));
+	static const FName PhysicsVolumeTraceName("PhysicsVolumeTrace");
 }
 
 namespace SceneComponentCVars

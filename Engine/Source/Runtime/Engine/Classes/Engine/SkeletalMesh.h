@@ -383,19 +383,19 @@ namespace NSSkeletalMeshSourceFileLabels
 
 	inline const FString& GeoAndSkinningMetaDataValue()
 	{
-		static FString GeoAndSkinningName(TEXT("All"));
+		static FString GeoAndSkinningName("All");
 		return GeoAndSkinningName;
 	}
 
 	inline const FString& GeometryMetaDataValue()
 	{
-		static FString GeometryName(TEXT("Geometry"));
+		static FString GeometryName("Geometry");
 		return GeometryName;
 	}
 
 	inline const FString& SkinningMetaDataValue()
 	{
-		static FString SkinningName(TEXT("SkinningWeights"));
+		static FString SkinningName("SkinningWeights");
 		return SkinningName;
 	}
 

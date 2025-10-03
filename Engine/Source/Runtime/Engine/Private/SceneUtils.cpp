@@ -211,7 +211,7 @@ ENGINE_API uint32 GetDefaultMSAACount(const FStaticFeatureLevel InFeatureLevel, 
 		{
 			bool bRendererSupportMSAA = false;
 
-			FString FailedReason = TEXT("");
+			FString FailedReason;
 
 			bool bRHISupportsMSAA = RHISupportsMSAA(ShaderPlatform);
 

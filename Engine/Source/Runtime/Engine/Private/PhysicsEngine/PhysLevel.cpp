@@ -251,7 +251,7 @@ FString FStartPhysicsTickFunction::DiagnosticMessage()
 
 FName FStartPhysicsTickFunction::DiagnosticContext(bool bDetailed)
 {
-	return FName(TEXT("StartPhysicsTick"));
+	return FName("StartPhysicsTick");
 }
 
 void FEndPhysicsTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
@@ -295,7 +295,7 @@ FString FEndPhysicsTickFunction::DiagnosticMessage()
 
 FName FEndPhysicsTickFunction::DiagnosticContext(bool bDetailed)
 {
-	return FName(TEXT("EndPhysicsTick"));
+	return FName("EndPhysicsTick");
 }
 
 //////// GAME-LEVEL RIGID BODY PHYSICS STUFF ///////

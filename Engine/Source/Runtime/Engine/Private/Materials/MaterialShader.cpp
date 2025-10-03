@@ -2474,8 +2474,8 @@ int32 FMaterialShaderMap::SubmitCompileJobs(uint32 CompilingShaderMapId,
 	const FMaterialShaderMapLayout& Layout = AcquireMaterialShaderMapLayout(ShaderPlatform, LocalPermutationFlags, MaterialParameters);
 
 #if ALLOW_SHADERMAP_DEBUG_DATA
-	FString DebugExtensionStr(TEXT(""));
-	FString DebugDescriptionStr(TEXT(""));
+	FString DebugExtensionStr;
+	FString DebugDescriptionStr;
 
 	DebugExtensionStr = FString::Printf(TEXT("_%08x%08x"), ShaderMapId.BaseMaterialId.A, ShaderMapId.BaseMaterialId.B);
 	DebugDescriptionStr = GetDebugDescription();
@@ -2828,7 +2828,7 @@ void FMaterialShaderMap::Compile(
 	}
 	NewContent->DebugDescription = *WorkingDebugDescription;
 #else
-	FString DebugExtension = "";
+	FString DebugExtension;
 #endif 
 
 	Material->SetCompilingShaderMap(this);

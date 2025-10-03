@@ -821,7 +821,7 @@ bool ULevelInstanceSubsystem::CanUseWorldAsset(const ILevelInstanceInterface* Le
 {
 	if (OutReason)
 	{
-		*OutReason = FString(TEXT(""));
+		*OutReason = FString();
 	}
 
 	#if WITH_EDITOR

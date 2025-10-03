@@ -182,7 +182,7 @@ bool FPlayerMuteList::IsPlayerMuted(const FUniqueNetId& PlayerId)
 
 FString DumpMutelistState(UWorld* World)
 {
-	FString Output = TEXT("Muting state\n");
+	FString Output = "Muting state\n";
 
 	if (World)
 	{
@@ -194,7 +194,7 @@ FString DumpMutelistState(UWorld* World)
 				Output += FString::Printf(TEXT("VoiceChannel: %d\n"), PlayerController->MuteList.VoiceChannelIdx);
 				Output += FString::Printf(TEXT("Handshake: %s\n"), PlayerController->MuteList.bHasVoiceHandshakeCompleted ? TEXT("true") : TEXT("false"));
 
-				Output += FString(TEXT("System mutes:\n"));
+				Output += FString("System mutes:\n");
 				for (const TPair<FUniqueNetIdRef, EVoiceBlockReasons>& PlayerFilterEntry : PlayerController->MuteList.VoicePacketFilterMap)
 				{
 					if (PlayerFilterEntry.Value != EVoiceBlockReasons::None)

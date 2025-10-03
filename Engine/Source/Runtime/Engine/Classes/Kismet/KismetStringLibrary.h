@@ -369,7 +369,7 @@ class UKismetStringLibrary : public UBlueprintFunctionLibrary
 	 * @return The array of string that have been separated
 	 */
 	UFUNCTION(BlueprintPure, Category="Utilities|String")
-	static ENGINE_API TArray<FString> ParseIntoArray(const FString& SourceString, const FString& Delimiter = FString(TEXT(" ")), const bool CullEmptyStrings = true);
+	static ENGINE_API TArray<FString> ParseIntoArray(const FString& SourceString, const FString& Delimiter = FString(" "), const bool CullEmptyStrings = true);
 	
 	/**
 	 * Concatenates an array of strings into a single string.
@@ -378,7 +378,7 @@ class UKismetStringLibrary : public UBlueprintFunctionLibrary
 	 * @return The final, joined, separated string.
 	 */
 	UFUNCTION(BlueprintPure, Category="Utilities|String")
-	static ENGINE_API FString JoinStringArray(const TArray<FString>& SourceArray, const FString&  Separator = FString(TEXT(" ")));
+	static ENGINE_API FString JoinStringArray(const TArray<FString>& SourceArray, const FString&  Separator = FString(" "));
 
 	/**
 	* Returns an array that contains one entry for each character in SourceString

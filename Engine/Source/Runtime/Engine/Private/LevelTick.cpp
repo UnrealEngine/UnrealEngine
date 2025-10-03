@@ -1448,12 +1448,12 @@ static void RecordWorldCountsToCSV(UWorld* World, bool bDoingActorTicks)
 				}
 			}
 
-			static FName TotalActorCountStatName(TEXT("TotalActorCount"));
+			static FName TotalActorCountStatName("TotalActorCount");
 			FCsvProfiler::Get()->RecordCustomStat(TotalActorCountStatName, CSV_CATEGORY_INDEX(ActorCount), CSVActorTotalCount, ECsvCustomStatOp::Set);
 		}
 
 #if CSV_TRACK_UOBJECT_COUNT
-		static const FName TotalObjectCountStatName(TEXT("Total"));
+		static const FName TotalObjectCountStatName("Total");
 		FCsvProfiler::Get()->RecordCustomStat(TotalObjectCountStatName, CSV_CATEGORY_INDEX(ObjectCount), UObjectStats::GetUObjectCount(), ECsvCustomStatOp::Set);
 #endif
 	}
@@ -1655,7 +1655,7 @@ void UWorld::Tick( ELevelTick TickType, float DeltaSeconds )
 	{
 		// tick media framework pre-engine
 		// (needs to be delayed post movie scene tick delegates handling, sif they are used - otherwise is triggered elsewhere)
-		static const FName MediaModuleName(TEXT("Media"));
+		static const FName MediaModuleName("Media");
 		IMediaModule* MediaModule = FModuleManager::LoadModulePtr<IMediaModule>(MediaModuleName);
 		if (MediaModule != nullptr)
 		{

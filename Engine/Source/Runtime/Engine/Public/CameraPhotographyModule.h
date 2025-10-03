@@ -21,7 +21,7 @@ class ICameraPhotographyModule : public IModuleInterface, public IModularFeature
 public:
 	static FName GetModularFeatureName()
 	{
-		static FName FeatureName = FName(TEXT("CameraPhotography"));
+		static FName FeatureName = FName("CameraPhotography");
 		return FeatureName;
 	}
 

@@ -641,7 +641,7 @@ void InitThreadConfig();
 
 #if WITH_EDITOR
 // A debugging aid set when we switch out different play worlds during Play In Editor / PIE
-ENGINE_API FString GPlayInEditorContextString(TEXT("invalid"));
+ENGINE_API FString GPlayInEditorContextString("invalid");
 #endif
 
 ENGINE_API FString GetDebugStringForWorld(const UWorld* World)
@@ -1388,7 +1388,7 @@ public:
 	 */
 	FName GetThumbnailCompressorName() const override
 	{
-		static FName CompressorName = TEXT("PNG");
+		static FName CompressorName = "PNG";
 		return CompressorName;
 	}
 
@@ -1487,7 +1487,7 @@ public:
 	 */
 	FName GetThumbnailCompressorName() const override
 	{
-		static FName CompressorName = TEXT("JPEG");
+		static FName CompressorName = "JPEG";
 		return CompressorName;
 	}
 
@@ -2242,7 +2242,7 @@ void UEngine::Init(IEngineLoop* InEngineLoop)
 	FString Temp;
 	if (FParse::Value(FCommandLine::Get(), TEXT("EXEC="), Temp))
 	{
-		GEngine->DeferredCommands.Add(FString(TEXT("exec ")) + Temp);
+		GEngine->DeferredCommands.Add(FString("exec ") + Temp);
 	}
 
 	// Optionally exec commands passed in the command line.
@@ -4403,7 +4403,7 @@ bool UEngine::InitializeEyeTrackingDevice()
 			// Get a list of modules that implement this feature
 			//FName const ModularFeatureName = IEyeTrackerModule::Get().GetModularFeatureName();
 			//LUMIN_MERGE - Circular dependency doesn't allow this
-			FName const ModularFeatureName = TEXT("EyeTracker");// IEyeTrackerModule::Get().GetModularFeatureName();
+			FName const ModularFeatureName = "EyeTracker";// IEyeTrackerModule::Get().GetModularFeatureName();
 			TArray<IEyeTrackerModule*> ETModules = ModularFeatures.GetModularFeatureImplementations<IEyeTrackerModule>(ModularFeatureName);
 
 			// Check whether the user passed in an explicit HMD module on the command line
@@ -5317,7 +5317,7 @@ bool UEngine::Exec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 		FTestHotFixPayload Test;
 		Test.ValueToReturn = true;
 		Test.Result = false;
-		Test.Message = FString(TEXT("Hi there"));
+		Test.Message = FString("Hi there");
 		FCoreDelegates::GetHotfixDelegate(EHotfixDelegates::Test).ExecuteIfBound(&Test, sizeof(FTestHotFixPayload));
 		check(Test.ValueToReturn == Test.Result);
 	}
@@ -5817,7 +5817,7 @@ bool UEngine::HandleDeferCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 bool UEngine::HandleCeCommand( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 {
-	FString ErrorMessage = TEXT("No level found for CE processing");
+	FString ErrorMessage = "No level found for CE processing";
 	bool bResult = false;
 
 	// Try to execute the command on all level script actors
@@ -5903,7 +5903,7 @@ bool UEngine::HandleDumpParticleMemCommand( const TCHAR* Cmd, FOutputDevice& Ar 
 bool UEngine::HandleHotReloadCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
 	FString Module( FParse::Token( Cmd, 0 ) );
-	FString PackagePath( FString( TEXT( "/Script/" ) ) + Module );
+	FString PackagePath( FString( "/Script/" ) + Module );
 	UPackage *Package = FindPackage( NULL, *PackagePath );
 	if (!Package)
 	{
@@ -5978,7 +5978,7 @@ static void DumpHelp(UWorld* InWorld)
 
 		// Always try to open the help file on Windows (including in -game, etc...)
 #if PLATFORM_WINDOWS
-		const FString LaunchableURL = FString(TEXT("file://")) + HyperLinkPath;
+		const FString LaunchableURL = FString("file://") + HyperLinkPath;
 		FPlatformProcess::LaunchURL(*LaunchableURL, nullptr, nullptr);
 #endif
 	}
@@ -6822,7 +6822,7 @@ bool UEngine::HandleListTexturesCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 		const FSortedTexture& SortedTexture = SortedTextures[TextureIndex];
 		const bool bValidTextureGroup = TextureGroupNames.IsValidIndex(SortedTexture.LODGroup);
 
-		FString AuthoredBiasString(TEXT("?"));
+		FString AuthoredBiasString("?");
 		if (!FPlatformProperties::RequiresCookedData())
 		{
 			AuthoredBiasString.Empty();
@@ -7114,10 +7114,10 @@ bool UEngine::HandleListStaticMeshesCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 	int64 TotalComponents = 0;
 	int64 TotalInstances = 0;
 
-	FString HeaderString = bCSV ? FString(TEXT(",NumKB,MaxKB,ResKBExc,ResKBInc,ResKBResi,DistFieldKB,LODCount,ResiLODCount,VertsLOD0,VertsLOD1,VertsLOD2,Verts Total,Verts Coll,Coll Shapes,NumComps,NumInst,Nanite,CPUAccessOverheadKB,UnknownRef,Streaming"))
-		: FString(TEXT(",       NumKB,       MaxKB,    ResKBExc,    ResKBInc,   ResKBResi, DistFieldKB,    LODCount,ResiLODCount,   VertsLOD0,   VertsLOD1,   VertsLOD2, Verts Total,  Verts Coll, Coll Shapes,    NumComps,     NumInst,      Nanite, CPUAccessOverheadKB,  UnknownRef,  Streaming"));
-	FString MobileHeaderString = bCSV ? FString(TEXT(",ResKBIncMob,Verts Mobile,MobileMinLOD"))
-		: FString(TEXT(", ResKBIncMob,Verts Mobile,MobileMinLOD"));
+	FString HeaderString = bCSV ? FString(",NumKB,MaxKB,ResKBExc,ResKBInc,ResKBResi,DistFieldKB,LODCount,ResiLODCount,VertsLOD0,VertsLOD1,VertsLOD2,Verts Total,Verts Coll,Coll Shapes,NumComps,NumInst,Nanite,CPUAccessOverheadKB,UnknownRef,Streaming")
+		: FString(",       NumKB,       MaxKB,    ResKBExc,    ResKBInc,   ResKBResi, DistFieldKB,    LODCount,ResiLODCount,   VertsLOD0,   VertsLOD1,   VertsLOD2, Verts Total,  Verts Coll, Coll Shapes,    NumComps,     NumInst,      Nanite, CPUAccessOverheadKB,  UnknownRef,  Streaming");
+	FString MobileHeaderString = bCSV ? FString(",ResKBIncMob,Verts Mobile,MobileMinLOD")
+		: FString(", ResKBIncMob,Verts Mobile,MobileMinLOD");
 	if (bHasMobileColumns)
 	{
 		HeaderString = HeaderString.Append(MobileHeaderString);
@@ -7670,7 +7670,7 @@ bool UEngine::HandleRemoteTextureStatsCommand( const TCHAR* Cmd, FOutputDevice& 
 			LastTimeRendered = LastTime - Resource->LastRenderTime;
 		}
 
-		FString CurrentDim = TEXT("?");
+		FString CurrentDim = "?";
 		UTexture2D* Texture2D = Cast<UTexture2D>(Texture);
 		if(Texture2D)
 		{
@@ -7922,7 +7922,7 @@ void UEngine::WriteMemReportMetadata( FOutputDevice& Ar, UWorld* InWorld )
 	FString DeviceName = FPlatformProperties::PlatformName();
 
 	// Attempt to get the specific device name from the runtime device profile selector
-	FString DeviceProfile = TEXT("None");
+	FString DeviceProfile = "None";
 	FString DeviceProfileSelectionModule;
 	if (GConfig->GetString(TEXT("DeviceProfileManager"), TEXT("DeviceProfileSelectionModule"), DeviceProfileSelectionModule, GEngineIni))
 	{
@@ -8119,7 +8119,7 @@ bool UEngine::HandleSkeletalMeshReportCommand(const TCHAR* Cmd, FOutputDevice& A
 				int32 TotalResourceKB = MorphDataKB + ClothVertexBufferKB + SkinWeightDataVertexBufferKB + SkinWeightLookupVertexBufferKB + PositionVertexBufferKB + TangentVertexBufferKB 
 										+ TexCoordVertexBufferKB + IndexBufferKB + ColorBufferKB;
 
-				FString RecomputeTangentSections = TEXT("");
+				FString RecomputeTangentSections;
 				for (int32 SectionIdx = 0; SectionIdx < RenderData.RenderSections.Num(); SectionIdx++)
 				{
 					const FSkelMeshRenderSection& Section = RenderData.RenderSections[SectionIdx];
@@ -8552,7 +8552,7 @@ bool UEngine::HandleMemCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 #if !NO_LOGGING
 	const FName CategoryName(LogMemory.GetCategoryName());
 #else
-	const FName CategoryName(TEXT("LogMemory"));
+	const FName CategoryName("LogMemory");
 #endif
 	FPlatformMemory::DumpStats( Ar );
 	Ar.CategorizedLogf( CategoryName, ELogVerbosity::Log, TEXT("") );
@@ -12407,7 +12407,7 @@ void UEngine::PerformanceCapture(UWorld* World, const FString& MapName, const FS
 	FString PlatformName = FPlatformProperties::PlatformName();
 
 	// e.g. D3D11,OpenGL,Vulcan,D3D12
-	FString RHIName = TEXT("UnknownRHI");
+	FString RHIName = "UnknownRHI";
 	{
 		// Create the folder name based on the hardware specs we have been provided
 		FString HardwareDetails = FHardwareInfo::GetHardwareDetailsString();
@@ -12437,7 +12437,7 @@ void UEngine::PerformanceCapture(UWorld* World, const FString& MapName, const FS
 
 void UEngine::LogPerformanceCapture(UWorld* World, const FString& MapName, const FString& SequenceName, float EventTime)
 {
-	const FString EventType = TEXT("PERF");
+	const FString EventType = "PERF";
 	const int32 ChangeList = FEngineVersion::Current().GetChangelist();
 
 	extern ENGINE_API float GAverageFPS;
@@ -13665,7 +13665,7 @@ void DrawStatsHUD( UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanvas*
 			UWorld* ServerWorld = *It;
 			if (ServerWorld->WorldType == EWorldType::PIE && ServerWorld->GetNetMode() == NM_DedicatedServer)
 			{
-				FString WorldDesc = TEXT("[Server]");
+				FString WorldDesc = "[Server]";
 
 				FWorldContext& WorldContext = GEngine->GetWorldContextFromWorldChecked(ServerWorld);
 				if (!WorldContext.CustomDescription.IsEmpty())
@@ -17711,7 +17711,7 @@ private:
 };
 
 #if WITH_EDITOR
-static FName BlueprintCompilerGeneratedDefaultsName(TEXT("BlueprintCompilerGeneratedDefaults"));
+static FName BlueprintCompilerGeneratedDefaultsName("BlueprintCompilerGeneratedDefaults");
 #endif
 
 /* Serializes and stores property data from a specified 'source' object. Only stores data compatible with a target destination object. */
@@ -18666,7 +18666,7 @@ void UEngine::ExecEngineStat(UWorld* World, FCommonViewportClient* ViewportClien
 	// Store a ptr to the viewport that needs to process this stat command
 	GStatProcessingViewportClient = ViewportClient;
 
-	FString StatCommand = TEXT("STAT ");
+	FString StatCommand = "STAT ";
 	StatCommand += InName;
 	Exec(World, *StatCommand, *GLog);
 }
@@ -19633,24 +19633,24 @@ FString ThreadPriorityToString(EThreadPriority InPriority)
 	switch (InPriority)
 	{
 	case EThreadPriority::TPri_Normal:
-		return FString(TEXT("TPri_Normal"));
+		return FString("TPri_Normal");
 	case EThreadPriority::TPri_AboveNormal:
-		return  FString(TEXT("TPri_AboveNormal"));
+		return  FString("TPri_AboveNormal");
 	case EThreadPriority::TPri_BelowNormal:
-		return  FString(TEXT("TPri_BelowNormal"));
+		return  FString("TPri_BelowNormal");
 	case EThreadPriority::TPri_Highest:
-		return  FString(TEXT("TPri_Highest"));
+		return  FString("TPri_Highest");
 	case EThreadPriority::TPri_Lowest:
-		return  FString(TEXT("TPri_Lowest"));
+		return  FString("TPri_Lowest");
 	case EThreadPriority::TPri_SlightlyBelowNormal:
-		return  FString(TEXT("TPri_SlightlyBelowNormal"));
+		return  FString("TPri_SlightlyBelowNormal");
 	case EThreadPriority::TPri_TimeCritical:
-		return  FString(TEXT("TPri_TimeCritical"));
+		return  FString("TPri_TimeCritical");
 	case EThreadPriority::TPri_Num:
 	default:
 		break;
 	};
-	return  FString(TEXT("TPri_Undefined"));
+	return  FString("TPri_Undefined");
 }
 
 
@@ -19863,7 +19863,7 @@ void UEngine::SetPriorityAndAffinityOnGameThread()
 
 static void PakFileTest(const TArray<FString>& Args)
 {
-	FString PakFilename = TEXT("D:\\work\\Dev-Core\\Samples\\Games\\ShooterGame\\Saved\\StagedBuilds\\Windows\\ShooterGame\\Content\\Paks\\test.pak");
+	FString PakFilename = "D:\\work\\Dev-Core\\Samples\\Games\\ShooterGame\\Saved\\StagedBuilds\\Windows\\ShooterGame\\Content\\Paks\\test.pak";
 	if (Args.Num() < 1)
 	{
 		UE_LOG(LogConsoleResponse, Error, TEXT("Usage: PakFileTest path-to-pak-file"));

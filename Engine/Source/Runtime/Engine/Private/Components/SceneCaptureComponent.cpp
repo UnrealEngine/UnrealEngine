@@ -97,9 +97,9 @@ void ASceneCapture::PostLoad()
 			{
 				for (USCS_Node* RootNode : BPClass->SimpleConstructionScript->GetRootNodes())
 				{
-					static const FName OldMeshName(TEXT("CamMesh0"));
-					static const FName OldFrustumName(TEXT("DrawFrust0"));
-					static const FName NewRootName(TEXT("SceneComponent"));
+					static const FName OldMeshName("CamMesh0");
+					static const FName OldFrustumName("DrawFrust0");
+					static const FName NewRootName("SceneComponent");
 					if (RootNode->ParentComponentOrVariableName == OldMeshName || RootNode->ParentComponentOrVariableName == OldFrustumName)
 					{
 						RootNode->ParentComponentOrVariableName = NewRootName;

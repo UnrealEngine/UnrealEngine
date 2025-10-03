@@ -2431,7 +2431,7 @@ bool FRenderAssetStreamingManager::HandleListStreamingRenderAssetsCommand( const
 		{
 			const float LastRenderTime = StreamingRenderAsset.LastRenderTime;
 			const UStaticMesh* StaticMesh = Cast<UStaticMesh>(RenderAsset);
-			FString LODGroupName = TEXT("Unknown");
+			FString LODGroupName = "Unknown";
 #if WITH_EDITORONLY_DATA
 			if (StaticMesh)
 			{

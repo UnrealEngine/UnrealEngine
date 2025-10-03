@@ -20,7 +20,7 @@ void FVirtualTextureVisualizationData::ConfigureConsoleCommand()
 	for (TModeArray::TConstIterator It = ModeArray.CreateConstIterator(); It; ++It)
 	{
 		const FModeRecord& Record = *It;
-		AvailableVisualizationModes += FString(TEXT("\n  "));
+		AvailableVisualizationModes += FString("\n  ");
 		AvailableVisualizationModes += Record.ModeString;
 	}
 

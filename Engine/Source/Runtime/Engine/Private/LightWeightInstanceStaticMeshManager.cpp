@@ -283,7 +283,7 @@ void ALightWeightInstanceStaticMeshManager::PostActorSpawn(const FActorInstanceH
 
 void ALightWeightInstanceStaticMeshManager::SetInstancedStaticMeshParams()
 {
-	FName CollisionProfileName(TEXT("LightWeightInstancedStaticMeshPhysics"));
+	FName CollisionProfileName("LightWeightInstancedStaticMeshPhysics");
 	ISMComponent->SetCollisionProfileName(CollisionProfileName);
 
 	ISMComponent->CanCharacterStepUpOn = ECB_Owner;

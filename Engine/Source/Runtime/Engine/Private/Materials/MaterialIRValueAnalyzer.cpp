@@ -313,7 +313,7 @@ static void AnalyzeScreenTexture(FMaterialIRValueAnalyzer& Analyzer, MIR::FScree
 				const bool bTextureLookup = true;
 
 				// Add defines and compilation outputs
-				Analyzer.EnvironmentDefines.Add(FName(TEXT("NEEDS_SCENE_TEXTURES")));
+				Analyzer.EnvironmentDefines.Add(FName("NEEDS_SCENE_TEXTURES"));
 
 				Analyzer.CompilationOutput->bNeedsSceneTextures = true;
 				Analyzer.CompilationOutput->SetIsSceneTextureUsed(ScreenTexture->Id);
@@ -526,7 +526,7 @@ static void AnalyzeScreenTexture(FMaterialIRValueAnalyzer& Analyzer, MIR::FScree
 		case MIR::EScreenTexture::DBufferTexture:
 			{
 				// Add defines and compilation outputs
-				Analyzer.EnvironmentDefines.Add(FName(TEXT("MATERIAL_USES_DECAL_LOOKUP")));
+				Analyzer.EnvironmentDefines.Add(FName("MATERIAL_USES_DECAL_LOOKUP"));
 
 				Analyzer.CompilationOutput->SetIsDBufferTextureUsed(ScreenTexture->DBufferId);
 				// set separate flag to indicate that material uses DBuffer lookup specifically

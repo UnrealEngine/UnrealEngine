@@ -544,7 +544,7 @@ void URuntimeVirtualTextureComponent::CheckForErrors()
 		FMessageLog("MapCheck").PerformanceWarning()
 			->AddToken(FUObjectToken::Create(this))
 			->AddToken(FTextToken::Create(LOCTEXT("RuntimeVirtualTextureComponent_StreamingTextureNeedsUpdate", "The settings have changed since the streaming texture was last rebuilt. Streaming mips are disabled.")))
-			->AddToken(FMapErrorToken::Create(FName(TEXT("RuntimeVirtualTextureComponent_StreamingTextureNeedsUpdate"))));
+			->AddToken(FMapErrorToken::Create(FName("RuntimeVirtualTextureComponent_StreamingTextureNeedsUpdate")));
 	}
 }
 

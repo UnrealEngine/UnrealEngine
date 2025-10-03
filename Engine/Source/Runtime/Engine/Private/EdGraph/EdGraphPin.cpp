@@ -1617,7 +1617,7 @@ UEdGraphPin::UEdGraphPin(UEdGraphNode* InOwningNode, const FGuid& PinIdGuid)
 #endif
 {
 #ifdef TRACK_PINS
-	PinAllocationTracking.Emplace(this, InOwningNode ? InOwningNode->GetName() : FString(TEXT("UNOWNED")));
+	PinAllocationTracking.Emplace(this, InOwningNode ? InOwningNode->GetName() : FString("UNOWNED"));
 #endif //TRACK_PINS
 }
 
@@ -2469,9 +2469,9 @@ UEdGraphPin_Deprecated::UEdGraphPin_Deprecated(const FObjectInitializer& ObjectI
 
 void UEdGraphPin_Deprecated::FixupDefaultValue()
 {
-	static FName GameplayTagName = TEXT("GameplayTag");
-	static FName GameplayTagContainerName = TEXT("GameplayTagContainer");
-	static FName GameplayTagsPathName = TEXT("/Script/GameplayTags");
+	static FName GameplayTagName = "GameplayTag";
+	static FName GameplayTagContainerName = "GameplayTagContainer";
+	static FName GameplayTagsPathName = "/Script/GameplayTags";
 
 	if (PinType.PinSubCategoryObject.IsValid())
 	{

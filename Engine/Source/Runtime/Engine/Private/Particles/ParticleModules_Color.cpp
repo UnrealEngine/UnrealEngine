@@ -95,7 +95,7 @@ void UParticleModuleColor::PostEditChangeProperty(FPropertyChangedEvent& Propert
 	FProperty* PropertyThatChanged = PropertyChangedEvent.Property;
 	if (PropertyThatChanged)
 	{
-		if (PropertyThatChanged->GetFName() == FName(TEXT("bClampAlpha")))
+		if (PropertyThatChanged->GetFName() == FName("bClampAlpha"))
 		{
 			UObject* OuterObj = GetOuter();
 			check(OuterObj);
@@ -290,7 +290,7 @@ void UParticleModuleColorOverLife::PostEditChangeProperty(FPropertyChangedEvent&
 	FProperty* PropertyThatChanged = PropertyChangedEvent.Property;
 	if (PropertyThatChanged)
 	{
-		if (PropertyThatChanged->GetFName() == FName(TEXT("bClampAlpha")))
+		if (PropertyThatChanged->GetFName() == FName("bClampAlpha"))
 		{
 			UObject* OuterObj = GetOuter();
 			check(OuterObj);
@@ -673,7 +673,7 @@ bool UParticleModuleColorScaleOverLife::PerformCustomMenuEntry(int32 InEntryInde
 			UDistributionVectorParticleParameter* ColorDist = Cast<UDistributionVectorParticleParameter>(ColorScaleOverLife.Distribution);
 			if (ColorDist)
 			{
-				ColorDist->ParameterName = FName(TEXT("InstanceColorScaleOverLife"));
+				ColorDist->ParameterName = FName("InstanceColorScaleOverLife");
 				ColorDist->ParamModes[0] = DPM_Direct;
 				ColorDist->ParamModes[1] = DPM_Direct;
 				ColorDist->ParamModes[2] = DPM_Direct;
@@ -685,7 +685,7 @@ bool UParticleModuleColorScaleOverLife::PerformCustomMenuEntry(int32 InEntryInde
 			UDistributionFloatParticleParameter* AlphaDist = Cast<UDistributionFloatParticleParameter>(AlphaScaleOverLife.Distribution);
 			if (AlphaDist)
 			{
-				AlphaDist->ParameterName = FName(TEXT("InstanceAlphaScaleOverLife"));
+				AlphaDist->ParameterName = FName("InstanceAlphaScaleOverLife");
 				AlphaDist->ParamMode = DPM_Direct;
 				AlphaDist->Constant = 1.0f;
 				AlphaDist->bIsDirty = true;

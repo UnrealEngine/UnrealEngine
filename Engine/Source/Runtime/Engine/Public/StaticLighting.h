@@ -359,7 +359,7 @@ public:
 
 	virtual FString GetDescription() const
 	{
-		return FString(TEXT("Mapping"));
+		return FString("Mapping");
 	}
 
 	virtual int32 GetTexelCount() const
@@ -450,7 +450,7 @@ public:
 
 	virtual FString GetDescription() const
 	{
-		return FString(TEXT("TextureMapping"));
+		return FString("TextureMapping");
 	}
 
 	virtual int32 GetTexelCount() const
@@ -497,7 +497,7 @@ public:
 
 	virtual FString GetDescription() const
 	{
-		return FString(TEXT("VolumeMapping"));
+		return FString("VolumeMapping");
 	}
 };
 

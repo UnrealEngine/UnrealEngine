@@ -9,7 +9,7 @@
 #include "EngineLogs.h"
 #include "RenderUtils.h"
 
-static const FName NAME_FTexture3DResource(TEXT("FTexture3DResource"));
+static const FName NAME_FTexture3DResource("FTexture3DResource");
 
 //*****************************************************************************
 //************************* FVolumeTextureBulkData ****************************

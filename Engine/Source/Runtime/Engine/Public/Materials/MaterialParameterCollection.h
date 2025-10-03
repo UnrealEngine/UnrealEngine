@@ -47,7 +47,7 @@ struct FCollectionScalarParameter : public FCollectionParameterBase
 	FCollectionScalarParameter()
 		: DefaultValue(0.0f)
 	{
-		ParameterName = FName(TEXT("Scalar"));
+		ParameterName = FName("Scalar");
 	}
 
 	UPROPERTY(EditAnywhere, Category=Parameter)
@@ -63,7 +63,7 @@ struct FCollectionVectorParameter : public FCollectionParameterBase
 	FCollectionVectorParameter()
 		: DefaultValue(ForceInitToZero)
 	{
-		ParameterName = FName(TEXT("Vector"));
+		ParameterName = FName("Vector");
 	}
 	
 	UPROPERTY(EditAnywhere, Category=Parameter)

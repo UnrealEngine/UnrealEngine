@@ -10,7 +10,7 @@
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIspcTestAnimEncodingConstantKeyLerpGetPoseRotations, "Ispc.Animation.ConstantKeyLerp.GetPoseRotations", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FIspcTestAnimEncodingConstantKeyLerpGetPoseRotations::RunTest(const FString& Parameters)
 {
-	const FString CommandName(TEXT("a.ConstantKeyLerp.ISPC"));
+	const FString CommandName("a.ConstantKeyLerp.ISPC");
 	auto FormatCommand = [CommandName](bool State) -> FString {
 		return FString::Format(TEXT("{0} {1}"), { CommandName, State });
 	};
@@ -54,7 +54,7 @@ bool FIspcTestAnimEncodingConstantKeyLerpGetPoseRotations::RunTest(const FString
 	CompressedData.ScaleCompressionFormat = ACF_Identity;
 	CompressedData.BuildFinalBuffer(BulkData);
 
-	FName AnimName(TEXT(""));
+	FName AnimName;
 	FFrameRate FrameRate;
 	TArray<FTrackToSkeletonMap> SkeletonMap;
 
@@ -104,7 +104,7 @@ bool FIspcTestAnimEncodingConstantKeyLerpGetPoseRotations::RunTest(const FString
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIspcTestAnimEncodingConstantKeyLerpGetPoseTranslations, "Ispc.Animation.ConstantKeyLerp.GetPoseTranslations", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FIspcTestAnimEncodingConstantKeyLerpGetPoseTranslations::RunTest(const FString& Parameters)
 {
-	const FString CommandName(TEXT("a.ConstantKeyLerp.ISPC"));
+	const FString CommandName("a.ConstantKeyLerp.ISPC");
 	auto FormatCommand = [CommandName](bool State) -> FString {
 		return FString::Format(TEXT("{0} {1}"), { CommandName, State });
 	};
@@ -148,7 +148,7 @@ bool FIspcTestAnimEncodingConstantKeyLerpGetPoseTranslations::RunTest(const FStr
 	CompressedData.ScaleCompressionFormat = ACF_Identity;
 	CompressedData.BuildFinalBuffer(BulkData);
 
-	FName AnimName(TEXT(""));
+	FName AnimName;
 	FFrameRate FrameRate;
 	TArray<FTrackToSkeletonMap> SkeletonMap;
 
@@ -198,7 +198,7 @@ bool FIspcTestAnimEncodingConstantKeyLerpGetPoseTranslations::RunTest(const FStr
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FIspcTestAnimEncodingConstantKeyLerpGetPoseScales, "Ispc.Animation.ConstantKeyLerp.GetPoseScales", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FIspcTestAnimEncodingConstantKeyLerpGetPoseScales::RunTest(const FString& Parameters)
 {
-	const FString CommandName(TEXT("a.ConstantKeyLerp.ISPC"));
+	const FString CommandName("a.ConstantKeyLerp.ISPC");
 	auto FormatCommand = [CommandName](bool State) -> FString {
 		return FString::Format(TEXT("{0} {1}"), { CommandName, State });
 	};
@@ -242,7 +242,7 @@ bool FIspcTestAnimEncodingConstantKeyLerpGetPoseScales::RunTest(const FString& P
 	CompressedData.ScaleCompressionFormat = ACF_Identity;
 	CompressedData.BuildFinalBuffer(BulkData);
 
-	FName AnimName(TEXT(""));
+	FName AnimName;
 	FFrameRate FrameRate;
 	TArray<FTrackToSkeletonMap> SkeletonMap;
 

@@ -768,14 +768,14 @@ private:
 
 namespace SkeletalMeshResourceNames
 {
-	static const FName MultiSizeIndexContainerName(TEXT("FSkeletalMeshLODRenderData.MultiSizeIndexContainer"));
-	static const FName StaticPositionVertexBufferName(TEXT("FSkeletalMeshLODRenderData.StaticVertexBuffers.PositionVertexBuffer"));
-	static const FName StaticMeshVertexBufferName(TEXT("FSkeletalMeshLODRenderData.StaticVertexBuffers.StaticMeshVertexBuffer"));
-	static const FName StaticColorVertexBufferName(TEXT("FSkeletalMeshLODRenderData.StaticVertexBuffers.ColorVertexBuffer"));
-	static const FName ClothVertexBufferName(TEXT("FSkeletalMeshLODRenderData.ClothVertexBuffer"));
-	static const FName SourceRayTracingGeometryName(TEXT("FSkeletalMeshLODRenderData.SourceRayTracingGeometry"));
-	static const FName MorphTargetVertexInfoBuffersName(TEXT("FSkeletalMeshLODRenderData.MorphTargetVertexInfoBuffers"));
-	static const FName HalfEdgeBufferName(TEXT("FSkeletalMeshLODRenderData.HalfEdgeBuffer"));
+	static const FName MultiSizeIndexContainerName("FSkeletalMeshLODRenderData.MultiSizeIndexContainer");
+	static const FName StaticPositionVertexBufferName("FSkeletalMeshLODRenderData.StaticVertexBuffers.PositionVertexBuffer");
+	static const FName StaticMeshVertexBufferName("FSkeletalMeshLODRenderData.StaticVertexBuffers.StaticMeshVertexBuffer");
+	static const FName StaticColorVertexBufferName("FSkeletalMeshLODRenderData.StaticVertexBuffers.ColorVertexBuffer");
+	static const FName ClothVertexBufferName("FSkeletalMeshLODRenderData.ClothVertexBuffer");
+	static const FName SourceRayTracingGeometryName("FSkeletalMeshLODRenderData.SourceRayTracingGeometry");
+	static const FName MorphTargetVertexInfoBuffersName("FSkeletalMeshLODRenderData.MorphTargetVertexInfoBuffers");
+	static const FName HalfEdgeBufferName("FSkeletalMeshLODRenderData.HalfEdgeBuffer");
 } // SkeletalMeshResourceNames
 
 void FSkeletalMeshLODRenderData::SerializeStreamedData(FArchive& Ar, USkinnedAsset* Owner, int32 LODIdx, uint8 ClassDataStripFlags, bool bNeedsCPUAccess, bool bForceKeepCPUResources)

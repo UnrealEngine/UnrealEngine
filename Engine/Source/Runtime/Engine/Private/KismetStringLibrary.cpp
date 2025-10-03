@@ -128,7 +128,7 @@ FString UKismetStringLibrary::Conv_TransformToString(const FTransform& InTrans)
 
 FString UKismetStringLibrary::Conv_ObjectToString(class UObject* InObj)
 {
-	return (InObj != nullptr) ? InObj->GetName() : FString(TEXT("None"));
+	return (InObj != nullptr) ? InObj->GetName() : FString("None");
 }
 
 FString UKismetStringLibrary::Conv_BoxToString(const FBox& Box)
@@ -338,7 +338,7 @@ FString UKismetStringLibrary::BuildString_Rotator(const FString& AppendTo, const
 FString UKismetStringLibrary::BuildString_Object(const FString& AppendTo, const FString& Prefix, class UObject* InObj, const FString& Suffix)
 {
 	// faster, preallocating method
-	const FString ObjStr = (InObj != NULL) ? InObj->GetName() : FString(TEXT("None"));
+	const FString ObjStr = (InObj != NULL) ? InObj->GetName() : FString("None");
 
 	FString StringResult;
 	StringResult.Empty(AppendTo.Len()+Prefix.Len()+ObjStr.Len()+Suffix.Len()+1); // adding one for the string terminator

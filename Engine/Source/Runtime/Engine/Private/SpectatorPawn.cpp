@@ -24,7 +24,7 @@ ASpectatorPawn::ASpectatorPawn(const FObjectInitializer& ObjectInitializer)
 	SpawnCollisionHandlingMethod = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	MovementComponent->bComponentShouldUpdatePhysicsVolume = false;
 
-	static FName CollisionProfileName(TEXT("Spectator"));
+	static FName CollisionProfileName("Spectator");
 	GetCollisionComponent()->SetCollisionProfileName(CollisionProfileName);
 }
 

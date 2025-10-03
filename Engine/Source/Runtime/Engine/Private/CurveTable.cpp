@@ -373,7 +373,7 @@ FString UCurveTable::GetTableAsString() const
 	}
 	else
 	{
-		Result += FString(TEXT("No data in row curve!\n"));
+		Result += FString("No data in row curve!\n");
 	}
 	return Result;
 }
@@ -673,7 +673,7 @@ TArray<FString> UCurveTable::CreateTableFromCSVString(const FString& InString, E
 	// Must have at least 2 rows (x values + y values for at least one row)
 	if (Rows.Num() <= 1)
 	{
-		OutProblems.Add(FString(TEXT("Too few rows.")));
+		OutProblems.Add(FString("Too few rows."));
 		return OutProblems;
 	}
 
@@ -887,7 +887,7 @@ TArray<FString> UCurveTable::CreateTableFromJSONString(const FString& InString, 
 		}
 
 		// Get row name
-		static const FString RowNameJsonKey = TEXT("Name");
+		static const FString RowNameJsonKey = "Name";
 		const FName RowName = MakeValidName(ParsedTableRowObject->GetStringField(RowNameJsonKey));
 
 		// Check its not 'none'

@@ -4803,7 +4803,7 @@ void UWorld::InternalUpdateStreamingState()
 	// Only process transactionally if the world has begun play. This allows time for the transactional infrastructure to be set up.
 	if (HasBegunPlay())
 	{
-		static FName TransactionalWorkName(TEXT("UWorld::InternalUpdateStreamingState"));
+		static FName TransactionalWorkName("UWorld::InternalUpdateStreamingState");
 		UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName,[this]()
 		{
 			ProcessLevelStreamingVolumes();
@@ -5881,8 +5881,8 @@ void UWorld::InitializeActorsForPlay(const FURL& InURL, bool bResetTime, FRegist
 	}
 
 	// Get URL Options
-	FString Options(TEXT(""));
-	FString	Error(TEXT(""));
+	FString Options;
+	FString	Error;
 	for( int32 i=0; i<InURL.Op.Num(); i++ )
 	{
 		Options += TEXT("?");
@@ -7159,7 +7159,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 			{
 				// our connection attempt failed for some reason, for example a synchronization mismatch (bad GUID, etc) or because the server rejected our join attempt (too many players, etc)
 				// here we can further parse the string to determine the reason that the server closed our connection and present it to the user
-				FString EntryURL = TEXT("?failed");
+				FString EntryURL = "?failed";
 				FString ErrorMsg;
 
 				if (FNetControlMessage<NMT_Failure>::Receive(Bunch, ErrorMsg))
@@ -7309,7 +7309,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 							}
 							else
 							{
-								FString FailureMsg(TEXT("Encryption token missing"));
+								FString FailureMsg("Encryption token missing");
 
 								UE_LOG(LogNet, Warning, TEXT("%s: No EncryptionToken specified, disconnecting."), ToCStr(Connection->GetName()));
 
@@ -7328,7 +7328,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 							}
 							else
 							{
-								FString FailureMsg(TEXT("Encryption failure"));
+								FString FailureMsg("Encryption failure");
 
 								UE_LOG(LogNet, Warning, TEXT("%s: No delegate available to handle encryption token, disconnecting."),
 										ToCStr(Connection->GetName()));
@@ -7605,7 +7605,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 				}
 				else
 				{
-					FString Msg(TEXT("Server doesn't support NMT_JoinNoPawn."));
+					FString Msg("Server doesn't support NMT_JoinNoPawn.");
 					Connection->SendCloseReason(ENetCloseResult::JoinFailure);
 					FNetControlMessage<NMT_Failure>::Send(Connection, Msg);
 					Connection->FlushNet(true);
@@ -7657,7 +7657,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 				else
 				{
 					UE_LOG(LogNet, Log, TEXT("Server doesn't support NMT_JoinNoPawnSplit (enable with UNetDriver::SetSupportForNoPawnConnection() or net.EnableSupportForNoPawnConnection)."));
-					FString Msg(TEXT("Server doesn't support NMT_JoinNoPawnSplit."));
+					FString Msg("Server doesn't support NMT_JoinNoPawnSplit.");
 					Connection->SendCloseReason(ENetCloseResult::JoinFailure);
 					FNetControlMessage<NMT_Failure>::Send(Connection, Msg);
 					Connection->FlushNet(true);
@@ -10150,22 +10150,22 @@ void UWorld::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 			FVector LevelBoundsExtent;
 			LevelBounds.GetCenterAndExtents(LevelBoundsLocation, LevelBoundsExtent);
 
-			static const FName NAME_LevelBoundsLocation(TEXT("LevelBoundsLocation"));
+			static const FName NAME_LevelBoundsLocation("LevelBoundsLocation");
 			Context.AddTag(FAssetRegistryTag(NAME_LevelBoundsLocation, LevelBoundsLocation.ToCompactString(), FAssetRegistryTag::TT_Hidden));
 
-			static const FName NAME_LevelBoundsExtent(TEXT("LevelBoundsExtent"));
+			static const FName NAME_LevelBoundsExtent("LevelBoundsExtent");
 			Context.AddTag(FAssetRegistryTag(NAME_LevelBoundsExtent, LevelBoundsExtent.ToCompactString(), FAssetRegistryTag::TT_Hidden));
 		}
 	
 		if (PersistentLevel->IsUsingExternalActors())
 		{
-			static const FName NAME_LevelIsUsingExternalActors(TEXT("LevelIsUsingExternalActors"));
+			static const FName NAME_LevelIsUsingExternalActors("LevelIsUsingExternalActors");
 			Context.AddTag(FAssetRegistryTag(NAME_LevelIsUsingExternalActors, TEXT("1"), FAssetRegistryTag::TT_Hidden));
 		}
 
 		if (PersistentLevel->IsUsingActorFolders())
 		{
-			static const FName NAME_LevelIsUsingActorFolders(TEXT("LevelIsUsingActorFolders"));
+			static const FName NAME_LevelIsUsingActorFolders("LevelIsUsingActorFolders");
 			Context.AddTag(FAssetRegistryTag(NAME_LevelIsUsingActorFolders, TEXT("1"), FAssetRegistryTag::TT_Hidden));
 		}
 
@@ -10174,7 +10174,7 @@ void UWorld::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 			FVector LevelInstancePivotOffset = WorldSettings ? WorldSettings->LevelInstancePivotOffset : FVector::ZeroVector;
 			if (!LevelInstancePivotOffset.IsNearlyZero())
 			{
-				static const FName NAME_LevelInstancePivotOffset(TEXT("LevelInstancePivotOffset"));
+				static const FName NAME_LevelInstancePivotOffset("LevelInstancePivotOffset");
 				Context.AddTag(FAssetRegistryTag(NAME_LevelInstancePivotOffset, LevelInstancePivotOffset.ToCompactString(), FAssetRegistryTag::TT_Hidden));
 			}
 		}
@@ -10225,7 +10225,7 @@ void UWorld::GetExtendedAssetRegistryTagsForSave(const ITargetPlatform* TargetPl
 
 		if (ActorsMetaData.Num())
 		{
-			static FName NAME_ActorsMetaData(TEXT("ActorsMetaData"));
+			static FName NAME_ActorsMetaData("ActorsMetaData");
 			const FString ActorsMetaDataStr = FString::Join(ActorsMetaData, TEXT(";"));
 			OutTags.Add(UObject::FAssetRegistryTag(NAME_ActorsMetaData, ActorsMetaDataStr, UObject::FAssetRegistryTag::TT_Hidden));
 		}

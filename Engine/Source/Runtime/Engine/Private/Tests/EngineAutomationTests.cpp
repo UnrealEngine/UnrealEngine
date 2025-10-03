@@ -241,7 +241,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCVarEnvironmentTest, "System.Engine.Automation
  */
 bool FCVarEnvironmentTest::RunTest(const FString& Parameters)
 {
-	const FString DummyTestName = TEXT("Automation.DummyTestVariable");
+	const FString DummyTestName = "Automation.DummyTestVariable";
 	const int32 TestValue = 12345;
 
 	TAutoConsoleVariable<int32> CVarDummyTestVariable(
@@ -313,7 +313,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCVarEnvironmentReuseTest, "System.Engine.Autom
  */
 bool FCVarEnvironmentReuseTest::RunTest(const FString& Parameters)
 {
-	const FString DummyTestName = TEXT("Automation.DummyTestVariable");
+	const FString DummyTestName = "Automation.DummyTestVariable";
 
 	TAutoConsoleVariable<int32> CVarDummyTestVariable(
 		*DummyTestName,
@@ -1250,7 +1250,7 @@ bool FAutomationTestInequalityString::RunTest(const FString& Parameters)
 	const TCHAR* LowercaseCharPtr = TEXT("forty-two");
 	FString UppercaseString("FORTY-TWO");
 	const TCHAR* UppercaseCharPtr = TEXT("FORTY-TWO");
-	FString EmptyString("");
+	FString EmptyString;
 	const TCHAR* EmptyCharPtr = TEXT("");
 	FString DifferentString("42");
 	const TCHAR* DifferentCharPtr = TEXT("42");

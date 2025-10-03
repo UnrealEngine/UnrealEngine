@@ -16,7 +16,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogMovement, Log, All);
 
 namespace MovementComponentStatics
 {
-	static const FName TestOverlapName = FName(TEXT("MovementOverlapTest"));
+	static const FName TestOverlapName = FName("MovementOverlapTest");
 }
 
 //----------------------------------------------------------------------//

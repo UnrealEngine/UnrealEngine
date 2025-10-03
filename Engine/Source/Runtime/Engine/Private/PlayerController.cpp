@@ -541,7 +541,7 @@ FString APlayerController::ConsoleCommand(const FString& Cmd, bool bWriteToLog)
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 		if (!AutoRTFM::IsTransactional())
 		{
-			static FName TransactionalWorkName(TEXT("APlayerController::ConsoleComand"));
+			static FName TransactionalWorkName("APlayerController::ConsoleComand");
 			UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [this, &Result, Cmd, bWriteToLog]()
 			{
 				Result = Player->ConsoleCommand(Cmd, bWriteToLog); 
@@ -1525,7 +1525,7 @@ void APlayerController::ClientMessage_Implementation( const FString& S, FName Ty
 
 	if (Type == NAME_None)
 	{
-		Type = FName(TEXT("Event"));
+		Type = FName("Event");
 	}
 
 	ClientTeamMessage(PlayerState, S, Type, MsgLifeTime);
@@ -1534,7 +1534,7 @@ void APlayerController::ClientMessage_Implementation( const FString& S, FName Ty
 void APlayerController::ClientTeamMessage_Implementation( APlayerState* SenderPlayerState, const FString& S, FName Type, float MsgLifeTime  )
 {
 	FString SMod = S;
-	static FName NAME_Say = FName(TEXT("Say"));
+	static FName NAME_Say = FName("Say");
 	if( (Type == NAME_Say) && ( SenderPlayerState != NULL ) )
 	{
 		SMod = FString::Printf(TEXT("%s: %s"), *SenderPlayerState->GetPlayerName(), *SMod);
@@ -3381,13 +3381,13 @@ void APlayerController::DisplayDebug(class UCanvas* Canvas, const FDebugDisplayI
 	{
 		if (PlayerCameraManager != nullptr)
 		{
-			DisplayDebugManager.DrawString(FString(TEXT("<<<< CAMERA >>>>")));
+			DisplayDebugManager.DrawString(FString("<<<< CAMERA >>>>"));
 			PlayerCameraManager->DisplayDebug(Canvas, DebugDisplay, YL, YPos);
 		}
 		else
 		{
 			DisplayDebugManager.SetDrawColor(FColor::Red);
-			DisplayDebugManager.DrawString(FString(TEXT("<<<< NO CAMERA >>>>")));
+			DisplayDebugManager.DrawString(FString("<<<< NO CAMERA >>>>"));
 		}
 	}
 	if ( DebugDisplay.IsDisplayOn(NAME_Input) )
@@ -3396,7 +3396,7 @@ void APlayerController::DisplayDebug(class UCanvas* Canvas, const FDebugDisplayI
 		BuildInputStack(InputStack);
 
 		DisplayDebugManager.SetDrawColor(FColor::White);
-		DisplayDebugManager.DrawString(FString(TEXT("<<<< INPUT STACK >>>")));
+		DisplayDebugManager.DrawString(FString("<<<< INPUT STACK >>>"));
 
 		for(int32 i=InputStack.Num() - 1; i >= 0; --i)
 		{
@@ -3419,7 +3419,7 @@ void APlayerController::DisplayDebug(class UCanvas* Canvas, const FDebugDisplayI
 		else
 		{
 			DisplayDebugManager.SetDrawColor(FColor::Red);
-			DisplayDebugManager.DrawString(FString(TEXT("NO INPUT")));
+			DisplayDebugManager.DrawString(FString("NO INPUT"));
 		}
 	}
 	if ( DebugDisplay.IsDisplayOn("ForceFeedback"))
@@ -5796,7 +5796,7 @@ void APlayerController::UpdateStateInputComponents()
 	{
 		if (InactiveStateInputComponent == NULL)
 		{
-			static const FName InactiveStateInputComponentName(TEXT("PC_InactiveStateInputComponent0"));
+			static const FName InactiveStateInputComponentName("PC_InactiveStateInputComponent0");
 			InactiveStateInputComponent = NewObject<UInputComponent>(this, UInputSettings::GetDefaultInputComponentClass(), InactiveStateInputComponentName);
 			SetupInactiveStateInputComponent(InactiveStateInputComponent);
 			InactiveStateInputComponent->RegisterComponent();
@@ -6203,7 +6203,7 @@ void FInputModeDataBase::SetFocusAndLocking(FReply& SlateOperations, TSharedPtr<
 #if UE_ENABLE_DEBUG_DRAWING
 const FString& FInputModeDataBase::GetDebugDisplayName() const
 {
-	static const FString DisplayName = TEXT("Base");
+	static const FString DisplayName = "Base";
 	return DisplayName;
 }
 #endif	// UE_ENABLE_DEBUG_DRAWING
@@ -6237,7 +6237,7 @@ FInputModeUIOnly& FInputModeUIOnly::SetLockMouseToViewportBehavior(EMouseLockMod
 #if UE_ENABLE_DEBUG_DRAWING
 const FString& FInputModeUIOnly::GetDebugDisplayName() const
 {
-	static const FString DebugName = TEXT("UI Only (Input will only be consumed by the UI, not the player!)");
+	static const FString DebugName = "UI Only (Input will only be consumed by the UI, not the player!)";
 	return DebugName;
 }
 #endif	// UE_ENABLE_DEBUG_DRAWING
@@ -6289,7 +6289,7 @@ void FInputModeGameAndUI::ApplyInputMode(FReply& SlateOperations, class UGameVie
 #if UE_ENABLE_DEBUG_DRAWING
 const FString& FInputModeGameAndUI::GetDebugDisplayName() const
 {
-	static const FString DisplayName = TEXT("Game and UI");
+	static const FString DisplayName = "Game and UI";
 	return DisplayName;
 }
 #endif	// UE_ENABLE_DEBUG_DRAWING
@@ -6304,7 +6304,7 @@ FInputModeGameOnly::~FInputModeGameOnly() = default;
 #if UE_ENABLE_DEBUG_DRAWING
 const FString& FInputModeGameOnly::GetDebugDisplayName() const
 {
-	static const FString DisplayName = TEXT("Game Only (Input will only be consumed by the player, not UI)");
+	static const FString DisplayName = "Game Only (Input will only be consumed by the player, not UI)";
 	return DisplayName;
 }
 #endif	// UE_ENABLE_DEBUG_DRAWING

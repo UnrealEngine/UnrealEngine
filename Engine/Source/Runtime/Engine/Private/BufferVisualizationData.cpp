@@ -97,7 +97,7 @@ void FBufferVisualizationData::ConfigureConsoleCommand()
 
 		void ProcessValue(const FString& InMaterialName, const UMaterialInterface* InMaterial, const FText& InDisplayName)
 		{
-			Message += FString(TEXT("\n  "));
+			Message += FString("\n  ");
 			Message += InMaterialName;
 		}
 	};

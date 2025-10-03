@@ -416,7 +416,7 @@ FGameInstancePIEResult UGameInstance::StartPlayInEditorGameInstance(ULocalPlayer
 		FString Error;
 		FURL BaseURL = WorldContext->LastURL;
 
-		FString URLString(TEXT("127.0.0.1"));
+		FString URLString("127.0.0.1");
 		uint16 ServerPort = 0;
 		if (Params.EditorPlaySettings->GetServerPort(ServerPort))
 		{

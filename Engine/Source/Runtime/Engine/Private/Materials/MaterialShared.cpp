@@ -234,11 +234,11 @@ bool AllowDitheredLODTransition(EShaderPlatform ShaderPlatform)
 
 FName MaterialQualityLevelNames[] = 
 {
-	FName(TEXT("Low")),
-	FName(TEXT("High")),
-	FName(TEXT("Medium")),
-	FName(TEXT("Epic")),
-	FName(TEXT("Num"))
+	FName("Low"),
+	FName("High"),
+	FName("Medium"),
+	FName("Epic"),
+	FName("Num")
 };
 
 static_assert(UE_ARRAY_COUNT(MaterialQualityLevelNames) == EMaterialQualityLevel::Num + 1, "Missing entry from material quality level names.");
@@ -585,7 +585,7 @@ FString FVector2MaterialInput::GetDefaultValue() const
 {
 	FString DefaultValue;
 #if WITH_EDITOR
-	DefaultValue = FString(TEXT("(X=")) + FString::SanitizeFloat(Constant.X) + FString(TEXT(",Y=")) + FString::SanitizeFloat(Constant.Y) + FString(TEXT(")"));
+	DefaultValue = FString("(X=") + FString::SanitizeFloat(Constant.X) + FString(",Y=") + FString::SanitizeFloat(Constant.Y) + FString(")");
 #endif
 	return DefaultValue;
 }
@@ -608,7 +608,7 @@ FString FVectorMaterialInput::GetDefaultValue() const
 {
 	FString DefaultValue;
 #if WITH_EDITOR
-	DefaultValue = FString::SanitizeFloat(Constant.X) + FString(TEXT(",")) + FString::SanitizeFloat(Constant.Y) + FString(TEXT(",")) + FString::SanitizeFloat(Constant.Z);
+	DefaultValue = FString::SanitizeFloat(Constant.X) + FString(",") + FString::SanitizeFloat(Constant.Y) + FString(",") + FString::SanitizeFloat(Constant.Z);
 #endif
 	return DefaultValue;
 }
@@ -4411,13 +4411,13 @@ FString FMaterialResource::GetMaterialUsageDescription() const
 		{
 			if (!bFirst)
 			{
-				BaseDescription += FString(TEXT(","));
+				BaseDescription += FString(",");
 			}
 			BaseDescription += Material->GetUsageName((EMaterialUsage)MaterialUsageIndex);
 			bFirst = false;
 		}
 	}
-	BaseDescription += FString(TEXT("}"));
+	BaseDescription += FString("}");
 
 	return BaseDescription;
 }

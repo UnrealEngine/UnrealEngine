@@ -1164,13 +1164,13 @@ void UAnimInstance::DisplayDebug(class UCanvas* Canvas, const FDebugDisplayInfo&
 	DisplayDebugManager.SetFont(GEngine->GetSmallFont());
 	DisplayDebugManager.SetLinearDrawColor(TextYellow);
 
-	static FName CAT_SyncGroups(TEXT("SyncGroups"));
-	static FName CAT_Montages(TEXT("Montages"));
-	static FName CAT_Graph(TEXT("Graph"));
-	static FName CAT_Curves(TEXT("Curves"));
-	static FName CAT_Notifies(TEXT("Notifies"));
-	static FName CAT_FullAnimGraph(TEXT("FullGraph"));
-	static FName CAT_FullBlendspaceDisplay(TEXT("FullBlendspaceDisplay"));
+	static FName CAT_SyncGroups("SyncGroups");
+	static FName CAT_Montages("Montages");
+	static FName CAT_Graph("Graph");
+	static FName CAT_Curves("Curves");
+	static FName CAT_Notifies("Notifies");
+	static FName CAT_FullAnimGraph("FullGraph");
+	static FName CAT_FullBlendspaceDisplay("FullBlendspaceDisplay");
 
 	const bool bShowSyncGroups = DebugDisplay.IsCategoryToggledOn(CAT_SyncGroups, true);
 	const bool bShowMontages = DebugDisplay.IsCategoryToggledOn(CAT_Montages, true);

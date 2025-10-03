@@ -555,7 +555,7 @@ void USoundCue::BeginDestroy()
 
 FString USoundCue::GetDesc()
 {
-	FString Description = TEXT( "" );
+	FString Description;
 
 	// Display duration
 	const float CueDuration = GetDuration();

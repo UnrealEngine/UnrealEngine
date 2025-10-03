@@ -1560,9 +1560,9 @@ bool FPhysicsReplicationAsync::DefaultReplication(Chaos::FPBDRigidParticleHandle
 
 	const FString ObjectName
 #if CHAOS_DEBUG_NAME
-		= Handle && Handle->DebugName() ? *Handle->DebugName() : FString(TEXT(""));
+		= Handle && Handle->DebugName() ? *Handle->DebugName() : FString();
 #else
-		= FString(TEXT(""));
+		= FString();
 #endif
 
 	// failure cases

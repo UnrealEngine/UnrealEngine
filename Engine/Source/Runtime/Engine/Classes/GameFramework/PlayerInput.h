@@ -277,7 +277,7 @@ struct UE_DEPRECATED(5.7, "Speech mappings are deprecated. These were only used 
 
 	static FName GetKeyCategory()
 	{
-		return FName(TEXT("Speech"));
+		return FName("Speech");
 	}
 	FName GetActionName() const
 	{

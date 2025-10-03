@@ -11,10 +11,10 @@
 #include "CurveLinearColorAtlas.generated.h"
 
 
-static FName NAME_GradientTexture = FName(TEXT("GradientTexture"));
-static FName NAME_GradientBias = FName(TEXT("GradientBias"));
-static FName NAME_GradientScale = FName(TEXT("GradientScale"));
-static FName NAME_GradientCount = FName(TEXT("GradientCount"));
+static FName NAME_GradientTexture = FName("GradientTexture");
+static FName NAME_GradientBias = FName("GradientBias");
+static FName NAME_GradientScale = FName("GradientScale");
+static FName NAME_GradientCount = FName("GradientCount");
 
 class UCurveLinearColor;
 class UCurveBase;

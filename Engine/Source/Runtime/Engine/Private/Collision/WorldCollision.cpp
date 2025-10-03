@@ -569,7 +569,7 @@ protected:
 #if ENABLE_COLLISION_ANALYZER
 		if (FParse::Command(&Cmd, TEXT("CANALYZER")))
 		{
-			FGlobalTabmanager::Get()->TryInvokeTab(FName(TEXT("CollisionAnalyzerApp")));
+			FGlobalTabmanager::Get()->TryInvokeTab(FName("CollisionAnalyzerApp"));
 			return true;
 		}
 #endif // ENABLE_COLLISION_ANALYZER

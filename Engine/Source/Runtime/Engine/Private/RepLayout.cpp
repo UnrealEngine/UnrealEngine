@@ -5383,12 +5383,12 @@ bool FRepLayout::DiffStableProperties(
 	return DiffStableProperties_r(Params, StackParams);
 }
 
-static FName NAME_Vector_NetQuantize100(TEXT("Vector_NetQuantize100"));
-static FName NAME_Vector_NetQuantize10(TEXT("Vector_NetQuantize10"));
-static FName NAME_Vector_NetQuantizeNormal(TEXT("Vector_NetQuantizeNormal"));
-static FName NAME_Vector_NetQuantize(TEXT("Vector_NetQuantize"));
-static FName NAME_UniqueNetIdRepl(TEXT("UniqueNetIdRepl"));
-static FName NAME_RepMovement(TEXT("RepMovement"));
+static FName NAME_Vector_NetQuantize100("Vector_NetQuantize100");
+static FName NAME_Vector_NetQuantize10("Vector_NetQuantize10");
+static FName NAME_Vector_NetQuantizeNormal("Vector_NetQuantizeNormal");
+static FName NAME_Vector_NetQuantize("Vector_NetQuantize");
+static FName NAME_UniqueNetIdRepl("UniqueNetIdRepl");
+static FName NAME_RepMovement("RepMovement");
 
 struct FInitFromPropertySharedParams
 {
@@ -6387,7 +6387,7 @@ void FRepLayout::InitFromClass(
 							if (MaybeFastArrayItem->IsChildOf(FFastArraySerializerItem::StaticStruct()))
 							{
 								// Can't use GET_MEMBER_NAME_CHECKED because this is private.
-								static const FName FastArrayDeltaFlagsName(TEXT("DeltaFlags"));
+								static const FName FastArrayDeltaFlagsName("DeltaFlags");
 								static const FName FastArrayArrayReplicationKeyName(GET_MEMBER_NAME_CHECKED(FFastArraySerializer, ArrayReplicationKey));
 								static const FName FastArrayItemReplicationIDName(GET_MEMBER_NAME_CHECKED(FFastArraySerializerItem, ReplicationID));
 

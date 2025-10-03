@@ -217,7 +217,7 @@ bool FContentComparisonHelper::CompareClasses(const FString& InBaseClassName, co
 	FString Platform(FPlatformProperties::PlatformName());
 
 	FString BaseCSVName = (
-		FString(TEXT("ContentComparison/")) + 
+		FString("ContentComparison/") + 
 		FString::Printf(TEXT("ContentCompare-%s/"), *FEngineVersion::Current().ToString()) +
 		FString::Printf(TEXT("%s"), *InBaseClassName)
 		);
@@ -234,7 +234,7 @@ bool FContentComparisonHelper::CompareClasses(const FString& InBaseClassName, co
 			CheckLenName = FString::Printf(TEXT("%s-%s.csv"),*EditedBaseClassName,*TimeString);
 		}
 		BaseCSVName = (
-			FString(TEXT("ContentComparison/")) + 
+			FString("ContentComparison/") + 
 			FString::Printf(TEXT("ContentCompare-%s/"), *FEngineVersion::Current().ToString()) +
 			FString::Printf(TEXT("%s"), *EditedBaseClassName)
 			);

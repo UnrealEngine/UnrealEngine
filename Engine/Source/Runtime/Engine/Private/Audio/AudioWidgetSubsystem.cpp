@@ -96,7 +96,7 @@ bool UAudioWidgetSubsystem::ImplementsInterface(const FAssetData& InAssetData, U
 	{
 		FString CurrentString = *ImplementedInterfaces;
 
-		static const FString InterfaceIdentifier = TEXT("Interface=");
+		static const FString InterfaceIdentifier = "Interface=";
 		int32 FirstIndex = CurrentString.Find(InterfaceIdentifier);
 		if (FirstIndex > 0)
 		{

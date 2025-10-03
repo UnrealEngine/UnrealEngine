@@ -320,22 +320,22 @@ void FNetConnAnalyticsData::SendAnalytics()
 		}
 
 
-		static const FString EZEventName = TEXT("Core.ServerNetConn");
-		static const FString EZAttrib_OutAckOnlyCount = TEXT("OutAckOnlyCount");
-		static const FString EZAttrib_OutKeepAliveCount = TEXT("OutKeepAliveCount");
-		static const FString EZAttrib_OutOfOrderPacketsLostCount = TEXT("OutOfOrderPacketsLostCount");
-		static const FString EZAttrib_OutOfOrderPacketsRecoveredCount = TEXT("OutOfOrderPacketsRecoveredCount");
-		static const FString EZAttrib_OutOfOrderPacketsDuplicateCount = TEXT("OutOfOrderPacketsDuplicateCount");
-		static const FString EZAttrib_CloseReasons = TEXT("CloseReasons");
-		static const FString EZAttrib_FullCloseReasons = TEXT("FullCloseReasons");
-		static const FString EZAttrib_ClientCloseReasons = TEXT("ClientCloseReasons");
-		static const FString EZAttrib_FullClientCloseReasons = TEXT("FullClientCloseReasons");
-		static const FString EZAttrib_RecoveredFaults = TEXT("RecoveredFaults");
-		static const FString EZAttrib_FailedPingICMP = TEXT("FailedPingICMP");
-		static const FString EZAttrib_FailedPingUDP = TEXT("FailedPingUDP");
-		static const FString EZAttrib_Reason = TEXT("Reason");
-		static const FString EZAttrib_Count = TEXT("Count");
-		static const FString EZAttrib_IP = TEXT("IP");
+		static const FString EZEventName = "Core.ServerNetConn";
+		static const FString EZAttrib_OutAckOnlyCount = "OutAckOnlyCount";
+		static const FString EZAttrib_OutKeepAliveCount = "OutKeepAliveCount";
+		static const FString EZAttrib_OutOfOrderPacketsLostCount = "OutOfOrderPacketsLostCount";
+		static const FString EZAttrib_OutOfOrderPacketsRecoveredCount = "OutOfOrderPacketsRecoveredCount";
+		static const FString EZAttrib_OutOfOrderPacketsDuplicateCount = "OutOfOrderPacketsDuplicateCount";
+		static const FString EZAttrib_CloseReasons = "CloseReasons";
+		static const FString EZAttrib_FullCloseReasons = "FullCloseReasons";
+		static const FString EZAttrib_ClientCloseReasons = "ClientCloseReasons";
+		static const FString EZAttrib_FullClientCloseReasons = "FullClientCloseReasons";
+		static const FString EZAttrib_RecoveredFaults = "RecoveredFaults";
+		static const FString EZAttrib_FailedPingICMP = "FailedPingICMP";
+		static const FString EZAttrib_FailedPingUDP = "FailedPingUDP";
+		static const FString EZAttrib_Reason = "Reason";
+		static const FString EZAttrib_Count = "Count";
+		static const FString EZAttrib_IP = "IP";
 
 
 		// Json writer subclass to allow us to avoid using a SharedPtr to write basic Json

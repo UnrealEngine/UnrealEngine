@@ -3509,7 +3509,7 @@ void UActorChannel::ProcessBunch(FInBunch& Bunch)
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	if (Connection && Connection->Driver && Connection->Driver->ShouldReplicateTransactionally())
 	{
-		static FName TransactionalWorkName(TEXT("UActorChannel::ProcessBunch"));
+		static FName TransactionalWorkName("UActorChannel::ProcessBunch");
 		UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [this, &Bunch]()
 			{
 				ProcessBunchInternal(Bunch);

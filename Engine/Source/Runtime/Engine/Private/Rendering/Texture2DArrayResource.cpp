@@ -9,7 +9,7 @@
 #include "Engine/Texture2DArray.h"
 #include "RenderUtils.h"
 
-static const FName NAME_FTexture2DArrayResource(TEXT("FTexture2DArrayResource"));
+static const FName NAME_FTexture2DArrayResource("FTexture2DArrayResource");
 
 //*****************************************************************************
 //************************* FTexture2DArrayResource ***************************

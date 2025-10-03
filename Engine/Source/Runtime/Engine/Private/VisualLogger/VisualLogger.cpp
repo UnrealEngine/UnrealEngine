@@ -1301,7 +1301,7 @@ protected:
 			}
 			else if (Command.IsEmpty() && FModuleManager::Get().LoadModulePtr<IModuleInterface>("LogVisualizer"))
 			{
-				FGlobalTabmanager::Get()->TryInvokeTab(FName(TEXT("VisualLogger")));
+				FGlobalTabmanager::Get()->TryInvokeTab(FName("VisualLogger"));
 				return true;
 			}
 		}

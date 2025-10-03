@@ -134,6 +134,6 @@ void UDataDrivenConsoleVariableSettings::PostEditChangeProperty(FPropertyChanged
 
 FName UDataDrivenConsoleVariableSettings::GetCategoryName() const
 {
-	return FName(TEXT("Engine"));
+	return FName("Engine");
 }
 

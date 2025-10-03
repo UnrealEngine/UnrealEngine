@@ -14,7 +14,7 @@ namespace ParseExecCommands
 				// Convert any single-quotes to double-quotes and skip leading whitespace
 				// This allows passing of strings, e:g -execcmds="exampleCvar '0,1,2,3'"
 		TArray<FString> CommandArray;
-		FString CurrentCommand = "";
+		FString CurrentCommand;
 		bool bInQuotes = false;
 		bool bSkippingWhitespace = true;
 		for (int i = 0; i < Line.Len(); i++)

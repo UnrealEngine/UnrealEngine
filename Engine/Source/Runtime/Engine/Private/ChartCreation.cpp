@@ -890,7 +890,7 @@ void FPerformanceTrackingChart::DumpFPSChart(const FString& InMapName)
 	DumpChartsToOutputLog(AccumulatedChartTime, Charts, InMapName);
 
 	const FString OutputDir = FPerformanceTrackingSystem::CreateOutputDirectory(CaptureStartTime);
-	const FString ChartType = TEXT("FPS");
+	const FString ChartType = "FPS";
 
 #if ALLOW_DEBUG_FILES
 	{
@@ -1841,7 +1841,7 @@ void FPerformanceTrackingChart::DumpChartsToHTML(double WallClockElapsed, const 
 	if (FFileHelper::LoadFileToString(FPSChart, *HTMLFilename))
 	{
 		// Split string where we want to insert current row.
-		const FString HeaderSeparator = TEXT("<UE4></UE4>");
+		const FString HeaderSeparator = "<UE4></UE4>";
 		FString FPSChartBeforeCurrentRow, FPSChartAfterCurrentRow;
 		FPSChart.Split(*HeaderSeparator, &FPSChartBeforeCurrentRow, &FPSChartAfterCurrentRow);
 

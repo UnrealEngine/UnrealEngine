@@ -664,7 +664,7 @@ public:
 
 	virtual FString GetDescription() const override
 	{
-		return FString(TEXT("InstancedSMLightingMapping"));
+		return FString("InstancedSMLightingMapping");
 	}
 
 	ENGINE_API virtual void Serialize(FArchive& Ar) override;

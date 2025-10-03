@@ -8,7 +8,7 @@ namespace UE::Anim
 
 FName IPoseSearchProvider::GetModularFeatureName()
 {
-	static FName FeatureName = FName(TEXT("AnimPoseSearch"));
+	static FName FeatureName = FName("AnimPoseSearch");
 	return FeatureName;
 }
 	

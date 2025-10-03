@@ -1159,7 +1159,7 @@ void UParticleEmitter::CreateStatID() const
 	UObject* Outer = GetOuter();
 	FName OuterName = Outer ? Outer->GetFName() : NAME_None;
 	FString LongName;
-	LongName = FString(TEXT("Emitter")) / OuterName.ToString() / EmitterName.ToString();
+	LongName = FString("Emitter") / OuterName.ToString() / EmitterName.ToString();
 	StatID = FDynamicStats::CreateStatId<FStatGroup_STATGROUP_Emitters>(LongName);
 	StatIDRT = FDynamicStats::CreateStatId<FStatGroup_STATGROUP_EmittersRT>(LongName / TEXT("RT"));
 }

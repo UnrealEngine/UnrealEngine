@@ -706,7 +706,7 @@ void UParticleSystem::GetAssetRegistryTags(FAssetRegistryTagsContext Context) co
 	Context.AddTag( FAssetRegistryTag("HasGPUEmitter", HasGPUEmitter() ? TEXT("True") : TEXT("False"), FAssetRegistryTag::TT_Alphabetical) );
 
 	const float BoundsSize = FixedRelativeBoundingBox.GetSize().GetMax();
-	Context.AddTag(FAssetRegistryTag("FixedBoundsSize", bUseFixedRelativeBoundingBox ? FString::Printf(TEXT("%.2f"), BoundsSize) : FString(TEXT("None")), FAssetRegistryTag::TT_Numerical));
+	Context.AddTag(FAssetRegistryTag("FixedBoundsSize", bUseFixedRelativeBoundingBox ? FString::Printf(TEXT("%.2f"), BoundsSize) : FString("None"), FAssetRegistryTag::TT_Numerical));
 
 	Context.AddTag(FAssetRegistryTag("NumEmitters", LexToString(Emitters.Num()), FAssetRegistryTag::TT_Numerical));
 
@@ -715,7 +715,7 @@ void UParticleSystem::GetAssetRegistryTags(FAssetRegistryTagsContext Context) co
 	Context.AddTag(FAssetRegistryTag("WarmupTime", LexToString(WarmupTime), FAssetRegistryTag::TT_Numerical));
 
 	// Done here instead of as an AssetRegistrySearchable string to avoid the long prefix on the enum value string
-	FString LODMethodString = TEXT("Unknown");
+	FString LODMethodString = "Unknown";
 	switch (LODMethod)
 	{
 	case PARTICLESYSTEMLODMETHOD_Automatic:
@@ -1148,7 +1148,7 @@ bool UParticleSystem::RemoveAllDuplicateModules(bool bInMarkForCooker, TMap<UObj
 						if (FoundAsADupeModules.Find(CheckModule) == NULL)
 						{
 							bool bIsDifferent = false;
-							static const FName CascadeCategory(TEXT("Cascade"));
+							static const FName CascadeCategory("Cascade");
 							// Copy non component properties from the old actor to the new actor
 							for (FProperty* Property = ModuleClass->PropertyLink; Property != NULL; Property = Property->PropertyLinkNext)
 							{

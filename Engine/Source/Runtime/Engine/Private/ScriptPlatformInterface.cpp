@@ -296,7 +296,7 @@ FString UCloudStorageBase::GetCloudDocumentName(int32 Index)
 	// verify the input
 	if (Index >= LocalCloudFiles.Num())
 	{
-		return FString(TEXT(""));
+		return FString();
 	}
 
 	// pull apart the URL to get the filename
@@ -343,7 +343,7 @@ FString UCloudStorageBase::ParseDocumentAsString(int32 Index, bool bIsForConflic
 	// verify the input
 	if (bIsForConflict || Index >= LocalCloudFiles.Num())
 	{
-		return FString(TEXT(""));
+		return FString();
 	}
 
 	FString Result;

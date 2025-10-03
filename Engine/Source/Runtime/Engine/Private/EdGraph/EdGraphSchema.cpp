@@ -1235,7 +1235,7 @@ FName UEdGraphSchema::GetParentContextMenuName() const
 FName UEdGraphSchema::GetContextMenuName(UClass* InClass)
 {
 #if WITH_EDITOR
-	return FName(*(FString(TEXT("GraphEditor.GraphContextMenu.")) + InClass->GetName()));
+	return FName(*(FString("GraphEditor.GraphContextMenu.") + InClass->GetName()));
 #else
 	return NAME_None;
 #endif

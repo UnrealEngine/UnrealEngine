@@ -1420,7 +1420,7 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 	FCanvas* DebugCanvas = InViewport->GetDebugCanvas();
 
 	// Create a temporary canvas if there isn't already one.
-	static FName CanvasObjectName(TEXT("CanvasObject"));
+	static FName CanvasObjectName("CanvasObject");
 	UCanvas* CanvasObject = GetCanvasByName(CanvasObjectName);
 	CanvasObject->Canvas = SceneCanvas;
 
@@ -1431,7 +1431,7 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 		DebugCanvasSize = GEngine->XRSystem->GetHMDDevice()->GetIdealDebugCanvasRenderTargetSize();
 	}
 
-	static FName DebugCanvasObjectName(TEXT("DebugCanvasObject"));
+	static FName DebugCanvasObjectName("DebugCanvasObject");
 	UCanvas* DebugCanvasObject = GetCanvasByName(DebugCanvasObjectName);
 	DebugCanvasObject->Init(DebugCanvasSize.X, DebugCanvasSize.Y, NULL, DebugCanvas);
 
@@ -1526,7 +1526,7 @@ void UGameViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCanvas)
 		static IConsoleVariable* ICVar = IConsoleManager::Get().FindConsoleVariable(FBufferVisualizationData::GetVisualizationTargetConsoleCommandName());
 		if (ICVar)
 		{
-			static const FName OverviewName = TEXT("Overview");
+			static const FName OverviewName = "Overview";
 			FString ModeNameString = ICVar->GetString();
 			FName ModeName = *ModeNameString;
 			if (ModeNameString.IsEmpty() || ModeName == OverviewName || ModeName == NAME_None)

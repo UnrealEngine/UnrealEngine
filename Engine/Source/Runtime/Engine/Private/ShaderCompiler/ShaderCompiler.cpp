@@ -1596,8 +1596,8 @@ FProcHandle FShaderCompilingManager::LaunchWorker(const FString& WorkingDirector
 	// Use IFileManager to do path conversion to properly handle sandbox paths (outside of standard paths in particular).
 	FString WorkerAbsoluteDirectory = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(*WorkingDirectory);
 	FPaths::NormalizeDirectoryName(WorkerAbsoluteDirectory);
-	FString WorkerParameters = FString(TEXT("\"")) + WorkerAbsoluteDirectory + TEXT("/\" ") + FString::FromInt(InParentProcessId) + TEXT(" ") + FString::FromInt(ThreadId) + TEXT(" ") + WorkerInputFile + TEXT(" ") + WorkerOutputFile;
-	WorkerParameters += FString(TEXT(" -communicatethroughfile "));
+	FString WorkerParameters = FString("\"") + WorkerAbsoluteDirectory + TEXT("/\" ") + FString::FromInt(InParentProcessId) + TEXT(" ") + FString::FromInt(ThreadId) + TEXT(" ") + WorkerInputFile + TEXT(" ") + WorkerOutputFile;
+	WorkerParameters += FString(" -communicatethroughfile ");
 	if ( GIsBuildMachine )
 	{
 		WorkerParameters += FString::Printf(TEXT(" -TimeToLive=%f -buildmachine"), GBuildWorkerTimeToLive);
@@ -1609,12 +1609,12 @@ FProcHandle FShaderCompilingManager::LaunchWorker(const FString& WorkingDirector
 	if (PLATFORM_LINUX) //-V560
 	{
 		// suppress log generation as much as possible
-		WorkerParameters += FString(TEXT(" -logcmds=\"Global None\" "));
+		WorkerParameters += FString(" -logcmds=\"Global None\" ");
 
 		if (UE_BUILD_DEBUG)
 		{
 			// when running a debug build under Linux, make SCW crash with core for easier debugging
-			WorkerParameters += FString(TEXT(" -core "));
+			WorkerParameters += FString(" -core ");
 		}
 	}
 	TStringBuilder<64> SubprocessCommandLine;
@@ -1623,9 +1623,9 @@ FProcHandle FShaderCompilingManager::LaunchWorker(const FString& WorkingDirector
 
 #if USE_SHADER_COMPILER_WORKER_TRACE
 	// When doing utrace functionality we can't run with -nothreading, since it won't create the utrace thread to send events.
-	WorkerParameters += FString(TEXT(" -trace=default "));
+	WorkerParameters += FString(" -trace=default ");
 #else
-	WorkerParameters += FString(TEXT(" -nothreading "));
+	WorkerParameters += FString(" -nothreading ");
 #endif // USE_SHADER_COMPILER_WORKER_TRACE
 
 	if (GDebugDumpWorkerCrashLog)
@@ -2574,7 +2574,7 @@ bool FShaderCompilingManager::HandlePotentialRetry(TMap<int32, FShaderMapFinaliz
 		}
 
 		// Submit all the jobs which we want to recompile
-		SubmitJobs(ReissueJobs, FString(""), FString(""));
+		SubmitJobs(ReissueJobs, FString(), FString());
 
 		// Block until the shader maps with reissued jobs have been compiled again (this may include new jobs since submission could
 		// be occurring in parallel on other threads)
@@ -2939,12 +2939,12 @@ void GenerateInstancedStereoCode(FString& Result, EShaderPlatform ShaderPlatform
 
 	for (TLinkedList<FShaderParametersMetadata*>::TIterator StructIt(FShaderParametersMetadata::GetStructList()); StructIt; StructIt.Next())
 	{
-		if (StructIt->GetShaderVariableName() == FString(TEXT("View")))
+		if (StructIt->GetShaderVariableName() == FString("View"))
 		{
 			View = *StructIt;
 		}
 
-		if (StructIt->GetShaderVariableName() == FString(TEXT("InstancedView")))
+		if (StructIt->GetShaderVariableName() == FString("InstancedView"))
 		{
 			InstancedView = *StructIt;
 		}
@@ -5079,7 +5079,7 @@ void PrecacheComputePipelineStatesForGlobalShaders(ERHIFeatureLevel::Type Featur
 
 #include "Misc/PreLoadFile.h"
 #include "Serialization/LargeMemoryReader.h"
-static FPreLoadFile GGlobalShaderPreLoadFile(*(FString(TEXT("../../../Engine")) / TEXT("GlobalShaderCache-SP_") + FPlatformProperties::IniPlatformName() + TEXT(".bin")));
+static FPreLoadFile GGlobalShaderPreLoadFile(*(FString("../../../Engine") / TEXT("GlobalShaderCache-SP_") + FPlatformProperties::IniPlatformName() + TEXT(".bin")));
 
 const ITargetPlatform* GGlobalShaderTargetPlatform[SP_NumPlatforms] = { nullptr };
 
@@ -5099,7 +5099,7 @@ static FString GetGlobalShaderCacheOverrideFilename(EShaderPlatform Platform)
 
 static FString GetGlobalShaderCacheFilename(EShaderPlatform Platform)
 {
-	return FString(TEXT("Engine")) / TEXT("GlobalShaderCache-") + FDataDrivenShaderPlatformInfo::GetName(Platform).ToString() + TEXT(".bin");
+	return FString("Engine") / TEXT("GlobalShaderCache-") + FDataDrivenShaderPlatformInfo::GetName(Platform).ToString() + TEXT(".bin");
 }
 
 /** Saves the global shader map as a file for the target platform. */
@@ -5182,7 +5182,7 @@ bool IsGlobalShaderMapComplete(const TCHAR* TypeNameSubstring, FGlobalShaderMap*
 					{
 						if (FailureReason)
 						{
-							FString GlobalShaderTypeName = GlobalShaderType ? GlobalShaderType->GetFName().ToString() : FString(TEXT("Unknown shader type"));
+							FString GlobalShaderTypeName = GlobalShaderType ? GlobalShaderType->GetFName().ToString() : FString("Unknown shader type");
 							*FailureReason = FString::Printf(TEXT("Failed to find global shader \"%s\", permutation %d"), *GlobalShaderTypeName, PermutationId);
 						}
 

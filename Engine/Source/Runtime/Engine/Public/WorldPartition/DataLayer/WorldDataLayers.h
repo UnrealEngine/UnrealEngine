@@ -152,7 +152,7 @@ public:
 	UE_DEPRECATED(5.4, "Use GetWorldPartitionWorldDataLayersName() instead.")
 	static FName GetWorldPartionWorldDataLayersName() { return GetWorldPartitionWorldDataLayersName(); }
 
-	static FName GetWorldPartitionWorldDataLayersName() { return FName(TEXT("WorldDataLayers")); } // reserved for ULevel::WorldDataLayers
+	static FName GetWorldPartitionWorldDataLayersName() { return FName("WorldDataLayers"); } // reserved for ULevel::WorldDataLayers
 	
 	ENGINE_API void DumpDataLayers(FOutputDevice& OutputDevice) const;
 	ENGINE_API bool ContainsDataLayer(const UDataLayerInstance* InDataLayer) const;

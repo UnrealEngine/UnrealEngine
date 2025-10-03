@@ -1034,7 +1034,7 @@ void UParticleModuleOrientationAxisLock::PostEditChangeProperty(FPropertyChanged
 	FProperty* PropertyThatChanged = PropertyChangedEvent.Property;
 	if (PropertyThatChanged)
 	{
-		if (PropertyThatChanged->GetFName() == FName(TEXT("LockAxisFlags")))
+		if (PropertyThatChanged->GetFName() == FName("LockAxisFlags"))
 		{
 			PartSys->PostEditChangeProperty(PropertyChangedEvent);
 		}
@@ -1152,7 +1152,7 @@ void UParticleModuleRequired::PostEditChangeProperty(FPropertyChangedEvent& Prop
 	FProperty* PropertyThatChanged = PropertyChangedEvent.Property;
 	if (PropertyThatChanged)
 	{
-		if (PropertyThatChanged->GetFName() == FName(TEXT("MaxDrawCount")))
+		if (PropertyThatChanged->GetFName() == FName("MaxDrawCount"))
 		{
 			if (MaxDrawCount >= 0)
 			{
@@ -1163,7 +1163,7 @@ void UParticleModuleRequired::PostEditChangeProperty(FPropertyChangedEvent& Prop
 				bUseMaxDrawCount = false;
 			}
 		}
-		else if (AlphaThreshold > 0 && PropertyThatChanged->GetFName() == FName(TEXT("Material")))
+		else if (AlphaThreshold > 0 && PropertyThatChanged->GetFName() == FName("Material"))
 		{
 			GetDefaultCutout();
 		}
@@ -3557,7 +3557,7 @@ void UParticleModuleTypeDataMesh::OnMeshChanged()
 		OuterObj = Emitter->GetOuter();
 	}
 
-	FProperty* MeshProperty = FindFProperty<FProperty>(UParticleModuleTypeDataMesh::StaticClass(), FName(TEXT("Mesh")));
+	FProperty* MeshProperty = FindFProperty<FProperty>(UParticleModuleTypeDataMesh::StaticClass(), FName("Mesh"));
 	FPropertyChangedEvent PropertyChangedEvent(MeshProperty);
 
 	UParticleSystem* PartSys = CastChecked<UParticleSystem>(OuterObj);
@@ -3567,7 +3567,7 @@ void UParticleModuleTypeDataMesh::OnMeshChanged()
 void UParticleModuleTypeDataMesh::PreEditChange(FProperty* PropertyThatWillChange)
 {
 	Super::PreEditChange(PropertyThatWillChange);
-	if ( (PropertyThatWillChange != nullptr) && (PropertyThatWillChange->GetFName() == FName(TEXT("Mesh"))) )
+	if ( (PropertyThatWillChange != nullptr) && (PropertyThatWillChange->GetFName() == FName("Mesh")) )
 	{
 		if ( GIsEditor && (Mesh != nullptr) )
 		{
@@ -3590,7 +3590,7 @@ void UParticleModuleTypeDataMesh::PostEditChangeProperty(FPropertyChangedEvent& 
 	FProperty* PropertyThatChanged = PropertyChangedEvent.Property;
 	if (PropertyThatChanged)
 	{
-		if (PropertyThatChanged->GetFName() == FName(TEXT("Mesh")))
+		if (PropertyThatChanged->GetFName() == FName("Mesh"))
 		{
 			OnMeshChanged();
 		}

@@ -1032,7 +1032,7 @@ TArray<FProperty*> UMaterialExpression::GetInputPinProperty(int32 PinIndex)
 	{
 		// Find the UPROPERTYs that have OverridingInputProperty meta data pointing to the expression input.
 		// There can be multiple scalar entries together forming a vector parameter, e.g. DecalMipmapLevel node has FExpressionInput TextureSize <-> float ConstWidth/ConstHeight.
-		static FName OverridingInputPropertyMetaData(TEXT("OverridingInputProperty"));
+		static FName OverridingInputPropertyMetaData("OverridingInputProperty");
 		for (TFieldIterator<FProperty> InputIt(GetClass(), EFieldIteratorFlags::IncludeSuper, EFieldIteratorFlags::ExcludeDeprecated); InputIt; ++InputIt)
 		{
 			FProperty* Property = *InputIt;
@@ -1426,7 +1426,7 @@ FString UMaterialExpression::GetInputPinDefaultValue(int32 PinIndex)
 				if (Property->HasMetaData(TEXT("HideAlphaChannel")))
 				{
 					// This is a 3 element vector
-					PropertyValue = FString::SanitizeFloat(Value.R) + FString(TEXT(",")) + FString::SanitizeFloat(Value.G) + FString(TEXT(",")) + FString::SanitizeFloat(Value.B);
+					PropertyValue = FString::SanitizeFloat(Value.R) + FString(",") + FString::SanitizeFloat(Value.G) + FString(",") + FString::SanitizeFloat(Value.B);
 				}
 				else
 				{
@@ -1437,22 +1437,22 @@ FString UMaterialExpression::GetInputPinDefaultValue(int32 PinIndex)
 			else if (Struct == TBaseStructure<FVector4>::Get())
 			{
 				FVector4 Value = *Property->ContainerPtrToValuePtr<FVector4>(this);		
-				PropertyValue = FString::SanitizeFloat(Value.X) + FString(TEXT(",")) + FString::SanitizeFloat(Value.Y) + FString(TEXT(",")) + FString::SanitizeFloat(Value.Z) + FString(TEXT(",")) + FString::SanitizeFloat(Value.W);
+				PropertyValue = FString::SanitizeFloat(Value.X) + FString(",") + FString::SanitizeFloat(Value.Y) + FString(",") + FString::SanitizeFloat(Value.Z) + FString(",") + FString::SanitizeFloat(Value.W);
 			}
 			else if (Struct == TVariantStructure<FVector4d>::Get())
 			{
 				FVector4d Value = *Property->ContainerPtrToValuePtr<FVector4d>(this);		
-				PropertyValue = FString::SanitizeFloat(Value.X) + FString(TEXT(",")) + FString::SanitizeFloat(Value.Y) + FString(TEXT(",")) + FString::SanitizeFloat(Value.Z) + FString(TEXT(",")) + FString::SanitizeFloat(Value.W);
+				PropertyValue = FString::SanitizeFloat(Value.X) + FString(",") + FString::SanitizeFloat(Value.Y) + FString(",") + FString::SanitizeFloat(Value.Z) + FString(",") + FString::SanitizeFloat(Value.W);
 			}
 			else if (Struct == TBaseStructure<FVector>::Get())
 			{
 				FVector Value = *Property->ContainerPtrToValuePtr<FVector>(this);
-				PropertyValue = FString::SanitizeFloat(Value.X) + FString(TEXT(",")) + FString::SanitizeFloat(Value.Y) + FString(TEXT(",")) + FString::SanitizeFloat(Value.Z);
+				PropertyValue = FString::SanitizeFloat(Value.X) + FString(",") + FString::SanitizeFloat(Value.Y) + FString(",") + FString::SanitizeFloat(Value.Z);
 			}
 			else if (Struct == TVariantStructure<FVector3f>::Get())
 			{
 				FVector3f Value = *Property->ContainerPtrToValuePtr<FVector3f>(this);
-				PropertyValue = FString::SanitizeFloat(Value.X) + FString(TEXT(",")) + FString::SanitizeFloat(Value.Y) + FString(TEXT(",")) + FString::SanitizeFloat(Value.Z);
+				PropertyValue = FString::SanitizeFloat(Value.X) + FString(",") + FString::SanitizeFloat(Value.Y) + FString(",") + FString::SanitizeFloat(Value.Z);
 			}
 			else if (Struct == TBaseStructure<FVector2D>::Get())
 			{
@@ -1494,8 +1494,8 @@ TArray<FProperty*> UMaterialExpression::GetPropertyInputs() const
 {
 	TArray<FProperty*> PropertyInputs;
 
-	static FName OverridingInputPropertyMetaData(TEXT("OverridingInputProperty"));
-	static FName ShowAsInputPinMetaData(TEXT("ShowAsInputPin"));
+	static FName OverridingInputPropertyMetaData("OverridingInputProperty");
+	static FName ShowAsInputPinMetaData("ShowAsInputPin");
 	for (TFieldIterator<FProperty> InputIt(GetClass(), EFieldIteratorFlags::IncludeSuper, EFieldIteratorFlags::ExcludeDeprecated); InputIt; ++InputIt)
 	{
 		bool bCreateInput = false;
@@ -1576,7 +1576,7 @@ void UMaterialExpression::PostEditChangeProperty(FPropertyChangedEvent& Property
 		int32 PinIndex = -1;
 
 		// Find the expression input this UPROPERTY points to with OverridingInputProperty meta data
-		static FName OverridingInputPropertyMetaData(TEXT("OverridingInputProperty"));
+		static FName OverridingInputPropertyMetaData("OverridingInputProperty");
 		if (MemberPropertyThatChanged->HasMetaData(OverridingInputPropertyMetaData))
 		{
 			const FString& OverridingPropertyName = MemberPropertyThatChanged->GetMetaData(OverridingInputPropertyMetaData);
@@ -1670,7 +1670,7 @@ void UMaterialExpression::PostEditChangeProperty(FPropertyChangedEvent& Property
 
 		const FName PropertyName = PropertyThatChanged->GetFName();
 
-		const FName ParameterName = TEXT("ParameterName");
+		const FName ParameterName = "ParameterName";
 		if (PropertyName == ParameterName)
 		{
 			ValidateParameterName();
@@ -1715,7 +1715,7 @@ bool UMaterialExpression::CanEditChange(const FProperty* InProperty) const
 		//	float ConstA;
 		//
 
-		static FName OverridingInputPropertyMetaData(TEXT("OverridingInputProperty"));
+		static FName OverridingInputPropertyMetaData("OverridingInputProperty");
 
 		if (InProperty->HasMetaData(OverridingInputPropertyMetaData))
 		{
@@ -1724,7 +1724,7 @@ bool UMaterialExpression::CanEditChange(const FProperty* InProperty) const
 			FStructProperty* StructProp = FindFProperty<FStructProperty>(GetClass(), *OverridingPropertyName);
 			if (ensure(StructProp != nullptr))
 			{
-				static FName RequiredInputMetaData(TEXT("RequiredInput"));
+				static FName RequiredInputMetaData("RequiredInput");
 
 				// Must be a single FExpressionInput member, not an array, and must be tagged with metadata RequiredInput="false"
 				if (ensure(	StructProp->Struct->GetFName() == NAME_ExpressionInput &&
@@ -3120,7 +3120,7 @@ int32 UMaterialExpressionRuntimeVirtualTextureOutput::Compile(class FMaterialCom
 
 void UMaterialExpressionRuntimeVirtualTextureOutput::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("Runtime Virtual Texture Output")));
+	OutCaptions.Add(FString("Runtime Virtual Texture Output"));
 }
 
 #endif // WITH_EDITOR
@@ -3721,7 +3721,7 @@ int32 UMaterialExpressionRuntimeVirtualTextureSample::Compile(class FMaterialCom
 
 void UMaterialExpressionRuntimeVirtualTextureSample::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("Runtime Virtual Texture Sample")));
+	OutCaptions.Add(FString("Runtime Virtual Texture Sample"));
 }
 
 #endif // WITH_EDITOR
@@ -3774,7 +3774,7 @@ void UMaterialExpressionRuntimeVirtualTextureSampleParameter::ValidateParameterN
 
 void UMaterialExpressionRuntimeVirtualTextureSampleParameter::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("Runtime Virtual Texture Sample Param ")));
+	OutCaptions.Add(FString("Runtime Virtual Texture Sample Param "));
 	OutCaptions.Add(FString::Printf(TEXT("'%s'"), *ParameterName.ToString()));
 }
 
@@ -4303,7 +4303,7 @@ void UMaterialExpressionTextureProperty::GetCaption(TArray<FString>& OutCaptions
 
 	const FString PropertyDisplayName = TexturePropertyEnum->GetDisplayNameTextByValue(Property).ToString();
 #else
-	const FString PropertyDisplayName = TEXT("");
+	const FString PropertyDisplayName;
 #endif
 
 	OutCaptions.Add(PropertyDisplayName);
@@ -5416,7 +5416,7 @@ void UMaterialExpressionCrossProduct::GetCaption(TArray<FString>& OutCaptions) c
 #if WITH_EDITOR
 static FString BuildStaticComponentMaskOutputText(const bool R, const bool G, const bool B, const bool A)
 {
-	FString Str(TEXT("( "));
+	FString Str("( ");
 	if (R) Str += TEXT("R ");
 	if (G) Str += TEXT("G ");
 	if (B) Str += TEXT("B ");
@@ -5444,7 +5444,7 @@ int32 UMaterialExpressionComponentMask::Compile(class FMaterialCompiler* Compile
 
 void UMaterialExpressionComponentMask::GetCaption(TArray<FString>& OutCaptions) const
 {
-	const FString Caption = FString(TEXT("Mask ")) + BuildStaticComponentMaskOutputText(R, G, B, A);
+	const FString Caption = FString("Mask ") + BuildStaticComponentMaskOutputText(R, G, B, A);
 	OutCaptions.Add(Caption);
 }
 #endif // WITH_EDITOR
@@ -5474,7 +5474,7 @@ int32 UMaterialExpressionStaticComponentMaskParameter::Compile(class FMaterialCo
 
 void UMaterialExpressionStaticComponentMaskParameter::GetCaption(TArray<FString>& OutCaptions) const
 {
-	const FString Caption = FString(TEXT("Mask ")) + BuildStaticComponentMaskOutputText(DefaultR, DefaultG, DefaultB, DefaultA);
+	const FString Caption = FString("Mask ") + BuildStaticComponentMaskOutputText(DefaultR, DefaultG, DefaultB, DefaultA);
 	OutCaptions.Add(Caption);
 }
 
@@ -8746,7 +8746,7 @@ int32 UMaterialExpressionStaticBool::CompilePreview(class FMaterialCompiler* Com
 
 void UMaterialExpressionStaticBool::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("Static Bool ")) + (Value ? TEXT("(True)") : TEXT("(False)")));
+	OutCaptions.Add(FString("Static Bool ") + (Value ? TEXT("(True)") : TEXT("(False)")));
 }
 #endif // WITH_EDITOR
 
@@ -8816,7 +8816,7 @@ int32 UMaterialExpressionStaticSwitch::Compile(class FMaterialCompiler* Compiler
 
 void UMaterialExpressionStaticSwitch::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("Switch")));
+	OutCaptions.Add(FString("Switch"));
 }
 
 FName UMaterialExpressionStaticSwitch::GetInputName(int32 InputIndex) const
@@ -8910,7 +8910,7 @@ int32 UMaterialExpressionPreviousFrameSwitch::Compile(class FMaterialCompiler* C
 
 void UMaterialExpressionPreviousFrameSwitch::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("PreviousFrameSwitch")));
+	OutCaptions.Add(FString("PreviousFrameSwitch"));
 }
 
 void UMaterialExpressionPreviousFrameSwitch::GetExpressionToolTip(TArray<FString>& OutToolTip) 
@@ -8985,7 +8985,7 @@ int32 UMaterialExpressionQualitySwitch::Compile(class FMaterialCompiler* Compile
 
 void UMaterialExpressionQualitySwitch::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("Quality Switch")));
+	OutCaptions.Add(FString("Quality Switch"));
 }
 
 FName UMaterialExpressionQualitySwitch::GetInputName(int32 InputIndex) const
@@ -9100,7 +9100,7 @@ int32 UMaterialExpressionFeatureLevelSwitch::Compile(class FMaterialCompiler* Co
 
 void UMaterialExpressionFeatureLevelSwitch::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("Feature Level Switch")));
+	OutCaptions.Add(FString("Feature Level Switch"));
 }
 
 FName UMaterialExpressionFeatureLevelSwitch::GetInputName(int32 InputIndex) const
@@ -9273,7 +9273,7 @@ int32 UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::Compile(class FMate
 
 void UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("ShaderPlatformInfo Switch")));
+	OutCaptions.Add(FString("ShaderPlatformInfo Switch"));
 }
 
 bool UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::IsInputConnectionRequired(int32 InputIndex) const
@@ -9647,7 +9647,7 @@ int32 UMaterialExpressionRequiredSamplersSwitch::Compile(class FMaterialCompiler
 
 void UMaterialExpressionRequiredSamplersSwitch::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("Required Samplers Switch")));
+	OutCaptions.Add(FString("Required Samplers Switch"));
 }
 
 bool UMaterialExpressionRequiredSamplersSwitch::IsInputConnectionRequired(int32 InputIndex) const
@@ -9742,7 +9742,7 @@ int32 UMaterialExpressionShadingPathSwitch::Compile(class FMaterialCompiler* Com
 
 void UMaterialExpressionShadingPathSwitch::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("Shading Path Switch")));
+	OutCaptions.Add(FString("Shading Path Switch"));
 }
 
 FName UMaterialExpressionShadingPathSwitch::GetInputName(int32 InputIndex) const
@@ -10507,7 +10507,7 @@ void UMaterialExpressionSceneTexture::GetCaption(TArray<FString>& OutCaptions) c
 
 	FString Name = Enum->GetDisplayNameTextByValue(SceneTextureId).ToString();
 
-	OutCaptions.Add(FString(TEXT("SceneTexture:")) + Name);
+	OutCaptions.Add(FString("SceneTexture:") + Name);
 }
 #endif // WITH_EDITOR
 
@@ -10566,7 +10566,7 @@ int32 UMaterialExpressionUserSceneTexture::Compile(class FMaterialCompiler* Comp
 
 void UMaterialExpressionUserSceneTexture::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("UserSceneTexture:")) + UserSceneTexture.ToString());
+	OutCaptions.Add(FString("UserSceneTexture:") + UserSceneTexture.ToString());
 }
 #endif // WITH_EDITOR
 
@@ -12765,82 +12765,82 @@ void UMaterialExpressionCustom::Serialize(FStructuredArchive::FRecord Record)
 	{
 		// Uniform members that were moved from View to Frame
 		static const FString UniformMembers[] = {
-			FString(TEXT("FieldOfViewWideAngles")),
-			FString(TEXT("PrevFieldOfViewWideAngles")),
-			FString(TEXT("ViewRectMin")),
-			FString(TEXT("ViewSizeAndInvSize")),
-			FString(TEXT("BufferSizeAndInvSize")),
-			FString(TEXT("ExposureScale")),
-			FString(TEXT("DiffuseOverrideParameter")),
-			FString(TEXT("SpecularOverrideParameter")),
-			FString(TEXT("NormalOverrideParameter")),
-			FString(TEXT("RoughnessOverrideParameter")),
-			FString(TEXT("PrevFrameGameTime")),
-			FString(TEXT("PrevFrameRealTime")),
-			FString(TEXT("OutOfBoundsMask")),
-			FString(TEXT("WorldCameraMovementSinceLastFrame")),
-			FString(TEXT("CullingSign")),
-			FString(TEXT("NearPlane")),
-			FString(TEXT("GameTime")),
-			FString(TEXT("RealTime")),
-			FString(TEXT("Random")),
-			FString(TEXT("FrameNumber")),
-			FString(TEXT("CameraCut")),
-			FString(TEXT("UseLightmaps")),
-			FString(TEXT("UnlitViewmodeMask")),
-			FString(TEXT("DirectionalLightColor")),
-			FString(TEXT("DirectionalLightDirection")),
-			FString(TEXT("DirectionalLightShadowTransition")),
-			FString(TEXT("DirectionalLightShadowSize")),
-			FString(TEXT("DirectionalLightScreenToShadow")),
-			FString(TEXT("DirectionalLightShadowDistances")),
-			FString(TEXT("UpperSkyColor")),
-			FString(TEXT("LowerSkyColor")),
-			FString(TEXT("TranslucencyLightingVolumeMin")),
-			FString(TEXT("TranslucencyLightingVolumeInvSize")),
-			FString(TEXT("TemporalAAParams")),
-			FString(TEXT("CircleDOFParams")),
-			FString(TEXT("DepthOfFieldFocalDistance")),
-			FString(TEXT("DepthOfFieldScale")),
-			FString(TEXT("DepthOfFieldFocalLength")),
-			FString(TEXT("DepthOfFieldFocalRegion")),
-			FString(TEXT("DepthOfFieldNearTransitionRegion")),
-			FString(TEXT("DepthOfFieldFarTransitionRegion")),
-			FString(TEXT("MotionBlurNormalizedToPixel")),
-			FString(TEXT("GeneralPurposeTweak")),
-			FString(TEXT("DemosaicVposOffset")),
-			FString(TEXT("IndirectLightingColorScale")),
-			FString(TEXT("HDR32bppEncodingMode")),
-			FString(TEXT("AtmosphericFogSunDirection")),
-			FString(TEXT("AtmosphericFogSunPower")),
-			FString(TEXT("AtmosphericFogPower")),
-			FString(TEXT("AtmosphericFogDensityScale")),
-			FString(TEXT("AtmosphericFogDensityOffset")),
-			FString(TEXT("AtmosphericFogGroundOffset")),
-			FString(TEXT("AtmosphericFogDistanceScale")),
-			FString(TEXT("AtmosphericFogAltitudeScale")),
-			FString(TEXT("AtmosphericFogHeightScaleRayleigh")),
-			FString(TEXT("AtmosphericFogStartDistance")),
-			FString(TEXT("AtmosphericFogDistanceOffset")),
-			FString(TEXT("AtmosphericFogSunDiscScale")),
-			FString(TEXT("AtmosphericFogRenderMask")),
-			FString(TEXT("AtmosphericFogInscatterAltitudeSampleNum")),
-			FString(TEXT("AtmosphericFogSunColor")),
-			FString(TEXT("AmbientCubemapTint")),
-			FString(TEXT("AmbientCubemapIntensity")),
-			FString(TEXT("RenderTargetSize")),
-			FString(TEXT("SkyLightParameters")),
-			FString(TEXT("SceneFString(TEXTureMinMax")),
-			FString(TEXT("SkyLightColor")),
-			FString(TEXT("SkyIrradianceEnvironmentMap")),
-			FString(TEXT("MobilePreviewMode")),
-			FString(TEXT("HMDEyePaddingOffset")),
-			FString(TEXT("DirectionalLightShadowFString(TEXTure")),
-			FString(TEXT("SamplerState")),
+			FString("FieldOfViewWideAngles"),
+			FString("PrevFieldOfViewWideAngles"),
+			FString("ViewRectMin"),
+			FString("ViewSizeAndInvSize"),
+			FString("BufferSizeAndInvSize"),
+			FString("ExposureScale"),
+			FString("DiffuseOverrideParameter"),
+			FString("SpecularOverrideParameter"),
+			FString("NormalOverrideParameter"),
+			FString("RoughnessOverrideParameter"),
+			FString("PrevFrameGameTime"),
+			FString("PrevFrameRealTime"),
+			FString("OutOfBoundsMask"),
+			FString("WorldCameraMovementSinceLastFrame"),
+			FString("CullingSign"),
+			FString("NearPlane"),
+			FString("GameTime"),
+			FString("RealTime"),
+			FString("Random"),
+			FString("FrameNumber"),
+			FString("CameraCut"),
+			FString("UseLightmaps"),
+			FString("UnlitViewmodeMask"),
+			FString("DirectionalLightColor"),
+			FString("DirectionalLightDirection"),
+			FString("DirectionalLightShadowTransition"),
+			FString("DirectionalLightShadowSize"),
+			FString("DirectionalLightScreenToShadow"),
+			FString("DirectionalLightShadowDistances"),
+			FString("UpperSkyColor"),
+			FString("LowerSkyColor"),
+			FString("TranslucencyLightingVolumeMin"),
+			FString("TranslucencyLightingVolumeInvSize"),
+			FString("TemporalAAParams"),
+			FString("CircleDOFParams"),
+			FString("DepthOfFieldFocalDistance"),
+			FString("DepthOfFieldScale"),
+			FString("DepthOfFieldFocalLength"),
+			FString("DepthOfFieldFocalRegion"),
+			FString("DepthOfFieldNearTransitionRegion"),
+			FString("DepthOfFieldFarTransitionRegion"),
+			FString("MotionBlurNormalizedToPixel"),
+			FString("GeneralPurposeTweak"),
+			FString("DemosaicVposOffset"),
+			FString("IndirectLightingColorScale"),
+			FString("HDR32bppEncodingMode"),
+			FString("AtmosphericFogSunDirection"),
+			FString("AtmosphericFogSunPower"),
+			FString("AtmosphericFogPower"),
+			FString("AtmosphericFogDensityScale"),
+			FString("AtmosphericFogDensityOffset"),
+			FString("AtmosphericFogGroundOffset"),
+			FString("AtmosphericFogDistanceScale"),
+			FString("AtmosphericFogAltitudeScale"),
+			FString("AtmosphericFogHeightScaleRayleigh"),
+			FString("AtmosphericFogStartDistance"),
+			FString("AtmosphericFogDistanceOffset"),
+			FString("AtmosphericFogSunDiscScale"),
+			FString("AtmosphericFogRenderMask"),
+			FString("AtmosphericFogInscatterAltitudeSampleNum"),
+			FString("AtmosphericFogSunColor"),
+			FString("AmbientCubemapTint"),
+			FString("AmbientCubemapIntensity"),
+			FString("RenderTargetSize"),
+			FString("SkyLightParameters"),
+			FString("SceneFString(TEXTureMinMax"),
+			FString("SkyLightColor"),
+			FString("SkyIrradianceEnvironmentMap"),
+			FString("MobilePreviewMode"),
+			FString("HMDEyePaddingOffset"),
+			FString("DirectionalLightShadowFString(TEXTure"),
+			FString("SamplerState"),
 		};
 
-		const FString ViewUniformName(TEXT("View."));
-		const FString FrameUniformName(TEXT("Frame."));
+		const FString ViewUniformName("View.");
+		const FString FrameUniformName("Frame.");
 		for (const FString& Member : UniformMembers)
 		{
 			const FString SearchString = FrameUniformName + Member;
@@ -12878,8 +12878,8 @@ void UMaterialExpressionCustom::Serialize(FStructuredArchive::FRecord Record)
 
 		for (const TCHAR* Member : UniformMembers)
 		{
-			const FString ViewSearchString = FString(TEXT("View.")) + Member;
-			const FString ReplaceString = FString(TEXT("DFDemote(ResolvedView.")) + Member + FString(TEXT(")"));
+			const FString ViewSearchString = FString("View.") + Member;
+			const FString ReplaceString = FString("DFDemote(ResolvedView.") + Member + FString(")");
 
 			if (Code.ReplaceInline(*ViewSearchString, *ReplaceString, ESearchCase::CaseSensitive) > 0)
 			{
@@ -14736,7 +14736,7 @@ UMaterialInterface* UMaterialFunctionInstance::GetPreviewMaterial()
 {
 	if (nullptr == PreviewMaterial)
 	{
-		PreviewMaterial = NewObject<UMaterialInstanceConstant>((UObject*)GetTransientPackage(), FName(TEXT("None")), RF_Transient);
+		PreviewMaterial = NewObject<UMaterialInstanceConstant>((UObject*)GetTransientPackage(), FName("None"), RF_Transient);
 	}
 
 	// Update parameters in case they've changed so we get a live preview.
@@ -15750,10 +15750,10 @@ void UMaterialExpressionMaterialFunctionCall::GetConnectorToolTip(int32 InputInd
 						// Can't build a tooltip of an arbitrary expression chain
 						if (InputExpression->Preview.Expression)
 						{
-							OutToolTip.Insert(FString(TEXT("DefaultValue = Custom expressions")), 0);
+							OutToolTip.Insert(FString("DefaultValue = Custom expressions"), 0);
 
 							// Add a line after the default value string
-							OutToolTip.Insert(FString(TEXT("")), 1);
+							OutToolTip.Insert(FString(), 1);
 						}
 						else if (InputExpression->InputType <= FunctionInput_Vector4)
 						{
@@ -15761,7 +15761,7 @@ void UMaterialExpressionMaterialFunctionCall::GetConnectorToolTip(int32 InputInd
 							OutToolTip.Insert(GetInputDefaultValueString((EFunctionInputType)InputExpression->InputType, InputExpression->PreviewValue), 0);
 
 							// Add a line after the default value string
-							OutToolTip.Insert(FString(TEXT("")), 1);
+							OutToolTip.Insert(FString(), 1);
 						}
 					}
 				}
@@ -16259,7 +16259,7 @@ void UMaterialExpressionFunctionInput::GetCaption(TArray<FString>& OutCaptions) 
 		TEXT("Substrate")
 	};
 	check(InputType < FunctionInput_MAX);
-	OutCaptions.Add(FString(TEXT("Input ")) + InputName.ToString() + TEXT(" (") + TypeNames[InputType] + TEXT(")"));
+	OutCaptions.Add(FString("Input ") + InputName.ToString() + TEXT(" (") + TypeNames[InputType] + TEXT(")"));
 }
 
 void UMaterialExpressionFunctionInput::GetExpressionToolTip(TArray<FString>& OutToolTip) 
@@ -16754,7 +16754,7 @@ void UMaterialExpressionFunctionOutput::PostEditChangeProperty(FPropertyChangedE
 
 void UMaterialExpressionFunctionOutput::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("Output ")) + OutputName.ToString());
+	OutCaptions.Add(FString("Output ") + OutputName.ToString());
 }
 
 void UMaterialExpressionFunctionOutput::GetExpressionToolTip(TArray<FString>& OutToolTip) 
@@ -17014,7 +17014,7 @@ void UMaterialExpressionCollectionParameter::GetCaption(TArray<FString>& OutCapt
 	if (Collection)
 	{
 		OutCaptions.Add(Collection->GetName());
-		OutCaptions.Add(FString(TEXT("'")) + ParameterName.ToString() + TEXT("'"));
+		OutCaptions.Add(FString("'") + ParameterName.ToString() + TEXT("'"));
 	}
 	else
 	{
@@ -17260,7 +17260,7 @@ void UMaterialExpressionCollectionTransform::GetCaption(TArray<FString>& OutCapt
 	if (Collection)
 	{
 		OutCaptions.Add(Collection->GetName());
-		OutCaptions.Add(FString(TEXT("'")) + ParameterName.ToString() + TEXT("'"));
+		OutCaptions.Add(FString("'") + ParameterName.ToString() + TEXT("'"));
 	}
 	else
 	{
@@ -19536,7 +19536,7 @@ int32 UMaterialExpressionDepthOfFieldFunction::Compile(class FMaterialCompiler* 
 
 void UMaterialExpressionDepthOfFieldFunction::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("DepthOfFieldFunction")));
+	OutCaptions.Add(FString("DepthOfFieldFunction"));
 }
 #endif // WITH_EDITOR
 
@@ -19606,7 +19606,7 @@ int32 UMaterialExpressionDDX::Compile(class FMaterialCompiler* Compiler, int32 O
 
 void UMaterialExpressionDDX::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("DDX")));
+	OutCaptions.Add(FString("DDX"));
 }
 #endif // WITH_EDITOR
 
@@ -19642,7 +19642,7 @@ int32 UMaterialExpressionDDY::Compile(class FMaterialCompiler* Compiler, int32 O
 
 void UMaterialExpressionDDY::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("DDY")));
+	OutCaptions.Add(FString("DDY"));
 }
 #endif // WITH_EDITOR
 
@@ -19908,7 +19908,7 @@ int32 UMaterialExpressionEyeAdaptation::Compile(class FMaterialCompiler* Compile
 
 void UMaterialExpressionEyeAdaptation::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("EyeAdaptation")));
+	OutCaptions.Add(FString("EyeAdaptation"));
 }
 #endif // WITH_EDITOR
 
@@ -19935,7 +19935,7 @@ int32 UMaterialExpressionEyeAdaptationInverse::Compile(class FMaterialCompiler* 
 
 void UMaterialExpressionEyeAdaptationInverse::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("EyeAdaptationInverse")));
+	OutCaptions.Add(FString("EyeAdaptationInverse"));
 }
 #endif // WITH_EDITOR
 
@@ -20005,7 +20005,7 @@ int32  UMaterialExpressionClearCoatNormalCustomOutput::Compile(class FMaterialCo
 
 void UMaterialExpressionClearCoatNormalCustomOutput::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("ClearCoatBottomNormal")));
+	OutCaptions.Add(FString("ClearCoatBottomNormal"));
 }
 
 FExpressionInput* UMaterialExpressionClearCoatNormalCustomOutput::GetInput(int32 InputIndex)
@@ -20045,7 +20045,7 @@ int32  UMaterialExpressionBentNormalCustomOutput::Compile(class FMaterialCompile
 
 void UMaterialExpressionBentNormalCustomOutput::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("BentNormal")));
+	OutCaptions.Add(FString("BentNormal"));
 }
 
 FExpressionInput* UMaterialExpressionBentNormalCustomOutput::GetInput(int32 InputIndex)
@@ -20147,7 +20147,7 @@ int32 UMaterialExpressionVertexInterpolator::CompileInput(class FMaterialCompile
 
 void UMaterialExpressionVertexInterpolator::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("VertexInterpolator")));
+	OutCaptions.Add(FString("VertexInterpolator"));
 }
 
 FExpressionInput* UMaterialExpressionVertexInterpolator::GetInput(int32 InputIndex)
@@ -20979,7 +20979,7 @@ int32 UMaterialExpressionSingleLayerWaterMaterialOutput::Compile(class FMaterial
 
 void UMaterialExpressionSingleLayerWaterMaterialOutput::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("Single Layer Water Material")));
+	OutCaptions.Add(FString("Single Layer Water Material"));
 }
 
 #endif // WITH_EDITOR
@@ -21056,7 +21056,7 @@ int32 UMaterialExpressionVolumetricAdvancedMaterialOutput::Compile(class FMateri
 
 void UMaterialExpressionVolumetricAdvancedMaterialOutput::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("Volumetric Advanced Output")));
+	OutCaptions.Add(FString("Volumetric Advanced Output"));
 }
 
 bool UMaterialExpressionVolumetricAdvancedMaterialOutput::GetEvaluatePhaseOncePerSample() const
@@ -21153,7 +21153,7 @@ int32 UMaterialExpressionVolumetricCloudEmptySpaceSkippingOutput::Compile(class 
 
 void UMaterialExpressionVolumetricCloudEmptySpaceSkippingOutput::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("Volumetric Cloud Empty Space Skipping Output <Experimental>")));
+	OutCaptions.Add(FString("Volumetric Cloud Empty Space Skipping Output <Experimental>"));
 }
 
 EMaterialValueType UMaterialExpressionVolumetricCloudEmptySpaceSkippingOutput::GetOutputValueType(int32 OutputIndex)
@@ -21331,7 +21331,7 @@ int32 UMaterialExpressionThinTranslucentMaterialOutput::Compile(class FMaterialC
 
 void UMaterialExpressionThinTranslucentMaterialOutput::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("Thin Translucent Material")));
+	OutCaptions.Add(FString("Thin Translucent Material"));
 }
 
 EMaterialValueType UMaterialExpressionThinTranslucentMaterialOutput::GetInputValueType(int32 InputIndex)
@@ -21392,7 +21392,7 @@ int32 UMaterialExpressionAbsorptionMediumMaterialOutput::Compile(class FMaterial
 
 void UMaterialExpressionAbsorptionMediumMaterialOutput::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("Absorption Medium (Path Tracer Only)")));
+	OutCaptions.Add(FString("Absorption Medium (Path Tracer Only)"));
 }
 
 #endif // WITH_EDITOR
@@ -21890,7 +21890,7 @@ int32 UMaterialExpressionSparseVolumeTextureSample::Compile(class FMaterialCompi
 
 void UMaterialExpressionSparseVolumeTextureSample::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("Sparse Volume Texture Sample")));
+	OutCaptions.Add(FString("Sparse Volume Texture Sample"));
 }
 
 #endif // WITH_EDITOR
@@ -21929,7 +21929,7 @@ void UMaterialExpressionSparseVolumeTextureSampleParameter::ValidateParameterNam
 
 void UMaterialExpressionSparseVolumeTextureSampleParameter::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("Sparse Volume Texture Sample Param ")));
+	OutCaptions.Add(FString("Sparse Volume Texture Sample Param "));
 	OutCaptions.Add(FString::Printf(TEXT("'%s'"), *ParameterName.ToString()));
 }
 
@@ -22005,7 +22005,7 @@ int32 UMaterialExpressionSubsurfaceMediumMaterialOutput::Compile(class FMaterial
 
 void UMaterialExpressionSubsurfaceMediumMaterialOutput::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("Subsurface Medium (Path Tracer Only)")));
+	OutCaptions.Add(FString("Subsurface Medium (Path Tracer Only)"));
 }
 
 EMaterialValueType UMaterialExpressionSubsurfaceMediumMaterialOutput::GetInputValueType(int32 InputIndex)
@@ -22213,7 +22213,7 @@ int32 UMaterialExpressionFirstPersonOutput::Compile(class FMaterialCompiler* Com
 
 void UMaterialExpressionFirstPersonOutput::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("First Person Output")));
+	OutCaptions.Add(FString("First Person Output"));
 }
 
 #endif // WITH_EDITOR
@@ -23136,7 +23136,7 @@ int32 UMaterialExpressionTemporalResponsivenessOutput::Compile(class FMaterialCo
 
 void UMaterialExpressionTemporalResponsivenessOutput::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("Temporal Responsiveness")));
+	OutCaptions.Add(FString("Temporal Responsiveness"));
 }
 
 EMaterialValueType UMaterialExpressionTemporalResponsivenessOutput::GetInputValueType(int32 InputIndex)
@@ -23195,7 +23195,7 @@ int32 UMaterialExpressionMotionVectorWorldOffsetOutput::Compile(class FMaterialC
 
 void UMaterialExpressionMotionVectorWorldOffsetOutput::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("Motion Vector World Offset (Per-Pixel)")));
+	OutCaptions.Add(FString("Motion Vector World Offset (Per-Pixel)"));
 }
 
 EMaterialValueType UMaterialExpressionMotionVectorWorldOffsetOutput::GetInputValueType(int32 InputIndex)

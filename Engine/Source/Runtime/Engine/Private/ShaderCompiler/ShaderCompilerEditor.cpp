@@ -93,7 +93,7 @@ static void PrepareGlobalShaderCompileJob(EShaderPlatform Platform,
 	// Allow the shader type to modify the compile environment.
 	ShaderType->SetupCompileEnvironment(Platform, Key.PermutationId, PermutationFlags, ShaderEnvironment);
 
-	static FString GlobalName(TEXT("Global"));
+	static FString GlobalName("Global");
 
 	NewJob->bErrorsAreLikelyToBeCode = true;
 	NewJob->bIsGlobalShader = true;

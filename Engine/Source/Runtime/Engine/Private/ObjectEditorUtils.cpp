@@ -41,7 +41,7 @@ namespace FObjectEditorUtils
 	FText GetCategoryText( const FField* InField )
 	{
 		static const FTextKey CategoryLocalizationNamespace = TEXT("UObjectCategory");
-		static const FName CategoryMetaDataKey = TEXT("Category");
+		static const FName CategoryMetaDataKey = "Category";
 
 		if (InField)
 		{
@@ -58,7 +58,7 @@ namespace FObjectEditorUtils
 	FText GetCategoryText( const UField* InField )
 	{
 		static const FTextKey CategoryLocalizationNamespace = TEXT("UObjectCategory");
-		static const FName CategoryMetaDataKey = TEXT("Category");
+		static const FName CategoryMetaDataKey = "Category";
 
 		if (InField)
 		{
@@ -84,7 +84,7 @@ namespace FObjectEditorUtils
 
 	FName GetCategoryFName( const FField* InField )
 	{
-		static const FName CategoryKey(TEXT("Category"));
+		static const FName CategoryKey("Category");
 
 		const FField* CurrentField = InField;
 		FString CategoryString;
@@ -104,7 +104,7 @@ namespace FObjectEditorUtils
 
 	FName GetCategoryFName( const UField* InField )
 	{
-		static const FName CategoryKey(TEXT("Category"));
+		static const FName CategoryKey("Category");
 		if (InField && InField->HasMetaData(CategoryKey))
 		{
 			return FName(*InField->GetMetaData(CategoryKey));
@@ -119,7 +119,7 @@ namespace FObjectEditorUtils
 		{
 			bResult = Class->IsFunctionHidden( *InFunction->GetName() );
 
-			static const FName FunctionCategory(TEXT("Category")); // FBlueprintMetadata::MD_FunctionCategory
+			static const FName FunctionCategory("Category"); // FBlueprintMetadata::MD_FunctionCategory
 			if( !bResult && InFunction->HasMetaData( FunctionCategory ) )
 			{
 				FString const& FuncCategory = InFunction->GetMetaData(FunctionCategory);
@@ -141,9 +141,9 @@ namespace FObjectEditorUtils
 
 	void GetClassDevelopmentStatus(UClass* Class, bool& bIsExperimental, bool& bIsEarlyAccess, FString& MostDerivedClassName)
 	{
-		static const FName DevelopmentStatusKey(TEXT("DevelopmentStatus"));
-		static const FString EarlyAccessValue(TEXT("EarlyAccess"));
-		static const FString ExperimentalValue(TEXT("Experimental"));
+		static const FName DevelopmentStatusKey("DevelopmentStatus");
+		static const FString EarlyAccessValue("EarlyAccess");
+		static const FString ExperimentalValue("Experimental");
 
 		MostDerivedClassName = FString();
 		bIsExperimental = bIsEarlyAccess = false;

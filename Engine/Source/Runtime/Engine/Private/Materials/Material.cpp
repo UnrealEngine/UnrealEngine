@@ -1901,7 +1901,7 @@ void UMaterial::SetUsageByFlag(EMaterialUsage Usage, bool NewValue)
 
 FString UMaterial::GetUsageName(EMaterialUsage Usage) const
 {
-	FString UsageName = TEXT("");
+	FString UsageName;
 	switch(Usage)
 	{
 		case MATUSAGE_SkeletalMesh: UsageName = TEXT("bUsedWithSkeletalMesh"); break;

@@ -137,7 +137,7 @@ public:
 	TArray<FMaterialExpressionConvertMapping> ConvertMappings;
 
 	UPROPERTY(EditAnywhere, Category = "MaterialExpressionConvert")
-	FString NodeName = TEXT("Convert");
+	FString NodeName = "Convert";
 
 	UMaterialExpressionConvert(const FObjectInitializer& ObjectInitializer);
 

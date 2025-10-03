@@ -213,10 +213,10 @@ class UValkyrieMetaData : public UObject
 public:
 
 	UPROPERTY(config)
-	FName DevelopmentStatusKey{TEXT("Valkyrie_DevelopmentStatus")};
-	FString DevelopmentStatusValue_Experimental{TEXT("Experimental")};
+	FName DevelopmentStatusKey{"Valkyrie_DevelopmentStatus"};
+	FString DevelopmentStatusValue_Experimental{"Experimental"};
 
 	UPROPERTY(config)
-	FName DeprecationStatusKey{TEXT("Valkyrie_DeprecationStatus")};
-	FString DeprecationStatusValue_Deprecated{TEXT("Deprecated")};
+	FName DeprecationStatusKey{"Valkyrie_DeprecationStatus"};
+	FString DeprecationStatusValue_Deprecated{"Deprecated"};
 };

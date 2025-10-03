@@ -2557,7 +2557,7 @@ void FObjectReplicator::UpdateUnmappedObjects(bool & bOutHasMoreUnmapped)
 			TSet<FNetworkGUID> UnmappedGuids;
 			bool bFunctionWasUnmapped = false;
 			bool bSuccess = true;
-			FString FunctionName = TEXT("(Unknown)");
+			FString FunctionName = "(Unknown)";
 			
 			if (FieldCache == nullptr)
 			{

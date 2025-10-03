@@ -1602,7 +1602,7 @@ bool UPrimitiveComponent::CanEditChange(const FProperty* InProperty) const
 	{
 		const FName PropertyName = InProperty->GetFName();
 
-		static FName LightmassSettingsName = TEXT("LightmassSettings");
+		static FName LightmassSettingsName = "LightmassSettings";
 		static FName SingleSampleShadowFromStationaryLightsName = GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, bSingleSampleShadowFromStationaryLights);
 		static FName IndirectLightingCacheQualityName = GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, IndirectLightingCacheQuality);
 		static FName CastCinematicShadowName = GET_MEMBER_NAME_CHECKED(UPrimitiveComponent, bCastCinematicShadow);
@@ -1650,9 +1650,9 @@ bool UPrimitiveComponent::CanEditChange(const FProperty* InProperty) const
 
 void UPrimitiveComponent::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
 {
-	const FName NAME_Scale3D(TEXT("Scale3D"));
-	const FName NAME_Scale(TEXT("Scale"));
-	const FName NAME_Translation(TEXT("Translation"));
+	const FName NAME_Scale3D("Scale3D");
+	const FName NAME_Scale("Scale");
+	const FName NAME_Translation("Translation");
 
 	for( FEditPropertyChain::TIterator It(PropertyChangedEvent.PropertyChain.GetHead()); It; ++It )
 	{
@@ -3150,7 +3150,7 @@ bool UPrimitiveComponent::MoveComponentImpl( const FVector& Delta, const FQuat& 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST) && PERF_MOVECOMPONENT_STATS
 			MoveTimer.bDidLineCheck = true;
 #endif 
-			static const FName TraceTagName = TEXT("MoveComponent");
+			static const FName TraceTagName = "MoveComponent";
 			const bool bForceGatherOverlaps = !ShouldCheckOverlapFlagToQueueOverlaps(*this);
 			FComponentQueryParams Params(SCENE_QUERY_STAT(MoveComponent), Actor);
 			FCollisionResponseParams ResponseParam;

@@ -70,7 +70,7 @@ FString FChaosDerivedDataCooker::GetDebugContextString() const
 
 FString FChaosDerivedDataCooker::GetPluginSpecificCacheKeySuffix() const
 {
-	FString SetupGeometryKey(TEXT("INVALID"));
+	FString SetupGeometryKey("INVALID");
 
 	if(Setup)
 	{

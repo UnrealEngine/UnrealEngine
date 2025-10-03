@@ -184,23 +184,23 @@ void UPhysicalMaterialMask::DumpMaskData()
 		switch (ColorIdx)
 		{
 		case EPhysicalMaterialMaskColor::White:
-			return FString(TEXT("White"));
+			return FString("White");
 		case EPhysicalMaterialMaskColor::Black:
-			return FString(TEXT("Black"));
+			return FString("Black");
 		case EPhysicalMaterialMaskColor::Red:
-			return FString(TEXT("Red"));
+			return FString("Red");
 		case EPhysicalMaterialMaskColor::Green:
-			return FString(TEXT("Green"));
+			return FString("Green");
 		case EPhysicalMaterialMaskColor::Blue:
-			return FString(TEXT("Blue"));
+			return FString("Blue");
 		case EPhysicalMaterialMaskColor::Yellow:
-			return FString(TEXT("Yellow"));
+			return FString("Yellow");
 		case EPhysicalMaterialMaskColor::Cyan:
-			return FString(TEXT("Cyan"));
+			return FString("Cyan");
 		case EPhysicalMaterialMaskColor::Magenta:
-			return FString(TEXT("Magenta"));
+			return FString("Magenta");
 		}
-		return FString(TEXT("INVALID_MASK_INDEX"));
+		return FString("INVALID_MASK_INDEX");
 	};
 
 	for (int32 Y = 0, ArrayIdx = 0; Y < SizeY; Y++)

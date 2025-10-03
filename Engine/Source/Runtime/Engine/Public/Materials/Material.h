@@ -288,7 +288,7 @@ struct FParameterGroupData
 
 	FParameterGroupData()
 	{
-		GroupName = FString(TEXT(""));
+		GroupName = FString();
 		GroupSortPriority = 0;
 	}
 

@@ -432,7 +432,7 @@ bool FReplayHelper::ReadPlaybackDemoHeader(FString& Error)
 
 	if (FileAr->IsError())
 	{
-		Error = FString(TEXT("Demo file is corrupt"));
+		Error = FString("Demo file is corrupt");
 		UE_LOG(LogDemo, Error, TEXT("FReplayHelper::ReadPlaybackDemoHeader: %s"), *Error);
 		NotifyReplayError(EReplayResult::Corrupt);
 		return false;

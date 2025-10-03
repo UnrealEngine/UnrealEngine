@@ -38,7 +38,7 @@ DECLARE_CYCLE_STAT(TEXT("AnimMontageInstance_HandleEvents"), STAT_AnimMontageIns
 // Pre-built FNames so we don't take the hit of constructing FNames at spawn time
 namespace MontageFNames
 {
-	static FName TimeStretchCurveName(TEXT("MontageTimeStretchCurve"));
+	static FName TimeStretchCurveName("MontageTimeStretchCurve");
 }
 
 // CVars

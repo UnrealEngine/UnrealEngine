@@ -214,7 +214,7 @@ int32 ComputeOptionFromPerfIndex(const FString& GroupName, float CPUPerfIndex, f
 
 	if (GConfig)
 	{
-		const FString ArrayKey = FString(TEXT("PerfIndexThresholds_")) + GroupName;
+		const FString ArrayKey = FString("PerfIndexThresholds_") + GroupName;
 		TArray<FString> PerfIndexThresholds;
 		GConfig->GetSingleLineArray(TEXT("ScalabilitySettings"), *ArrayKey, PerfIndexThresholds, GScalabilityIni);
 

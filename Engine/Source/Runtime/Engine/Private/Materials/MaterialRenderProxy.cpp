@@ -1048,7 +1048,7 @@ FLightingDensityMaterialRenderProxy::FLightingDensityMaterialRenderProxy(const F
 {
 }
 
-static FName NAME_LightmapRes = FName(TEXT("LightmapRes"));
+static FName NAME_LightmapRes = FName("LightmapRes");
 
 bool FLightingDensityMaterialRenderProxy::GetParameterValue(EMaterialParameterType Type, const FHashedMaterialParameterInfo& ParameterInfo, FMaterialParameterValue& OutValue, const FMaterialRenderContext& Context) const
 {

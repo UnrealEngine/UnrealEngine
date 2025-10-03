@@ -127,7 +127,7 @@ class UKismetSystemLibrary : public UBlueprintFunctionLibrary
 	 * @param ErrorMessage		The error message to display
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Utilities|Debugging", meta=(Keywords = "raise error", DevelopmentOnly))
-	static void RaiseScriptError(const FString& ErrorMessage = FString(TEXT("An error occurred")));
+	static void RaiseScriptError(const FString& ErrorMessage = FString("An error occurred"));
 
 	// Return true if the object is usable : non-null and not pending kill
 	UFUNCTION(BlueprintPure, Category = "Utilities")
@@ -544,7 +544,7 @@ class UKismetSystemLibrary : public UBlueprintFunctionLibrary
 	 * @param	bPrintToLog		Whether or not to print the output to the log
 	 */
 	UFUNCTION(BlueprintCallable, Category="Utilities|String", meta=(BlueprintThreadSafe, Keywords = "log print", DevelopmentOnly))
-	static ENGINE_API void LogString(const FString& InString = FString(TEXT("Hello")), bool bPrintToLog = true);
+	static ENGINE_API void LogString(const FString& InString = FString("Hello"), bool bPrintToLog = true);
 	
 	/**
 	 * Prints a string to the log, and optionally, to the screen
@@ -559,7 +559,7 @@ class UKismetSystemLibrary : public UBlueprintFunctionLibrary
 	 * @param	Key				If a non-empty key is provided, the message will replace any existing on-screen messages with the same key.
 	 */
 	UFUNCTION(BlueprintCallable, meta=(WorldContext="WorldContextObject", CallableWithoutWorldContext, Keywords = "log print", AdvancedDisplay = "2", DevelopmentOnly), Category="Development")
-	static ENGINE_API void PrintString(const UObject* WorldContextObject, const FString& InString = FString(TEXT("Hello")), bool bPrintToScreen = true, bool bPrintToLog = true, FLinearColor TextColor = FLinearColor(0.0f, 0.66f, 1.0f), float Duration = 2.f, const FName Key = NAME_None);
+	static ENGINE_API void PrintString(const UObject* WorldContextObject, const FString& InString = FString("Hello"), bool bPrintToScreen = true, bool bPrintToLog = true, FLinearColor TextColor = FLinearColor(0.0f, 0.66f, 1.0f), float Duration = 2.f, const FName Key = NAME_None);
 
 	/**
 	 * Prints text to the log, and optionally, to the screen

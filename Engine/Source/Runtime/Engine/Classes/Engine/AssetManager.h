@@ -549,14 +549,14 @@ public:
 		const TArray<FSoftObjectPath>& AssetList,
 		FStreamableDelegate DelegateToCall = FStreamableDelegate(),
 		TAsyncLoadPriority Priority = FStreamableManager::DefaultAsyncLoadPriority,
-		FString&& DebugName = FString(TEXT("LoadAssetList")),
+		FString&& DebugName = FString("LoadAssetList"),
 		UE::FSourceLocation&& Location = UE::FSourceLocation::Current());
 	/** rvalue reference overload for Asset List */
 	TSharedPtr<FStreamableHandle> LoadAssetList(
 		TArray<FSoftObjectPath>&& AssetList,
 		FStreamableDelegate DelegateToCall = FStreamableDelegate(),
 		TAsyncLoadPriority Priority = FStreamableManager::DefaultAsyncLoadPriority,
-		FString&& DebugName = FString(TEXT("LoadAssetList")),
+		FString&& DebugName = FString("LoadAssetList"),
 		UE::FSourceLocation&& Location = UE::FSourceLocation::Current());
 	/**
 	 * lvalue reference overload to load non primary assets with the primary streamable manager.
@@ -572,7 +572,7 @@ public:
 	TSharedPtr<FStreamableHandle> LoadAssetList(
 		const TArray<FSoftObjectPath>& AssetList,
 		FAssetManagerLoadParams&& LoadParams,
-		FString&& DebugName = FString(TEXT("LoadAssetList")),
+		FString&& DebugName = FString("LoadAssetList"),
 		UE::FSourceLocation&& Location = UE::FSourceLocation::Current());
 
 	/**
@@ -589,7 +589,7 @@ public:
 	ENGINE_API virtual TSharedPtr<FStreamableHandle> LoadAssetList(
 		TArray<FSoftObjectPath>&& AssetList,
 		FAssetManagerLoadParams&& LoadParams,
-		FString&& DebugName = FString(TEXT("LoadAssetList")),
+		FString&& DebugName = FString("LoadAssetList"),
 		UE::FSourceLocation&& Location = UE::FSourceLocation::Current());
 
 	/**
@@ -606,13 +606,13 @@ public:
 	TSharedPtr<FStreamableHandle> DownloadAssetList(
 		const TArray<FSoftObjectPath>& AssetList,
 		FAssetManagerLoadParams&& LoadParams,
-		FString&& DebugName = FString(TEXT("DownloadAssetList")),
+		FString&& DebugName = FString("DownloadAssetList"),
 		UE::FSourceLocation&& Location = UE::FSourceLocation::Current());
 	/** rvalue reference overload for Asset List */
 	ENGINE_API TSharedPtr<FStreamableHandle> DownloadAssetList(
 		TArray<FSoftObjectPath>&& AssetList,
 		FAssetManagerLoadParams&& LoadParams,
-		FString&& DebugName = FString(TEXT("DownloadAssetList")),
+		FString&& DebugName = FString("DownloadAssetList"),
 		UE::FSourceLocation&& Location = UE::FSourceLocation::Current());
 
 	/** Returns a single AssetBundleInfo, matching Scope and Name */

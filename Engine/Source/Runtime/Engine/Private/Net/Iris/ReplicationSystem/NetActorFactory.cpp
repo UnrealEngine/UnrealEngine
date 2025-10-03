@@ -37,7 +37,7 @@ namespace UE::Net::Private
 	SerializeNewActorMaxBunchSize,
 	TEXT("Max allowed bits that can be added to the creation header via OnSerializeNewActor."));
 
-	static FName NetActorFactoryName(TEXT("NetActorFactory"));
+	static FName NetActorFactoryName("NetActorFactory");
 
 	EActorNetSpawnInfoFlags GetSpawnInfoFlags()
 	{

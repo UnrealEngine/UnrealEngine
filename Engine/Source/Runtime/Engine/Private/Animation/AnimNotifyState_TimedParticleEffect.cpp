@@ -141,7 +141,7 @@ void UAnimNotifyState_TimedParticleEffect::PreEditChange(FProperty* PropertyAbou
 			PreviousPSTemplates.Add(PSTemplate);
 		}
 
-		if(PropertyAboutToChange->GetName() == GET_MEMBER_NAME_STRING_CHECKED(UAnimNotifyState_TimedParticleEffect, SocketName) && SocketName != FName(TEXT("None")))
+		if(PropertyAboutToChange->GetName() == GET_MEMBER_NAME_STRING_CHECKED(UAnimNotifyState_TimedParticleEffect, SocketName) && SocketName != FName("None"))
 		{
 			PreviousSocketNames.Add(SocketName);
 		}

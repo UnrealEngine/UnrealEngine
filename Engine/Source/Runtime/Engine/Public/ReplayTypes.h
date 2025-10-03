@@ -360,7 +360,7 @@ public:
 
 	FString ToString(bool bAppendPort) const override
 	{
-		return FString(TEXT("Demo Internet Address"));
+		return FString("Demo Internet Address");
 	}
 
 	virtual bool operator==(const FInternetAddr& Other) const override

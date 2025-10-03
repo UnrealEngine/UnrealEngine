@@ -1218,12 +1218,12 @@ bool UMaterialInstance::GetRefractionSettings(float& OutBiasValue) const
 	FMaterialParameterInfo ParamInfo;
 	if( GetLinkerUEVersion() >= VER_UE4_REFRACTION_BIAS_TO_REFRACTION_DEPTH_BIAS )
 	{
-		static FName NAME_RefractionDepthBias(TEXT("RefractionDepthBias"));
+		static FName NAME_RefractionDepthBias("RefractionDepthBias");
 		ParamInfo.Name = NAME_RefractionDepthBias;
 	}
 	else
 	{
-		static FName NAME_RefractionBias(TEXT("RefractionBias"));
+		static FName NAME_RefractionBias("RefractionBias");
 		ParamInfo.Name = NAME_RefractionBias;
 	}
 

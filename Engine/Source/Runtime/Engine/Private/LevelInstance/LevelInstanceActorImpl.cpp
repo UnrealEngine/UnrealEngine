@@ -461,7 +461,7 @@ void FLevelInstanceActorImpl::CheckForErrors()
 			Error->AddToken(FAssetNameToken::Create(LevelInstancePtr.GetLongPackageName(), FText::FromString(LevelInstancePtr.GetAssetName())));
 		}
 
-		Error->AddToken(FMapErrorToken::Create(FName(TEXT("LevelInstanceActor_Loop_CheckForErrors"))));
+		Error->AddToken(FMapErrorToken::Create(FName("LevelInstanceActor_Loop_CheckForErrors")));
 	}
 
 	FPackagePath WorldAssetPath;
@@ -472,7 +472,7 @@ void FLevelInstanceActorImpl::CheckForErrors()
 			->AddToken(FUObjectToken::Create(CastChecked<AActor>(LevelInstance)))
 			->AddToken(FTextToken::Create(FText::FromString(TEXT("refers to an invalid asset:"))))
 			->AddToken(FAssetNameToken::Create(LevelInstance->GetWorldAsset().GetLongPackageName(), FText::FromString(LevelInstance->GetWorldAsset().GetLongPackageName())))
-			->AddToken(FMapErrorToken::Create(FName(TEXT("LevelInstanceActor_InvalidPackage_CheckForErrors"))));
+			->AddToken(FMapErrorToken::Create(FName("LevelInstanceActor_InvalidPackage_CheckForErrors")));
 	}
 }
 

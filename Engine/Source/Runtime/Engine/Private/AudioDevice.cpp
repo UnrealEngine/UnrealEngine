@@ -1696,7 +1696,7 @@ bool FAudioDevice::HandleSoundClassFixup(const TCHAR* Cmd, FOutputDevice& Ar)
 	TArray<FAssetData> AssetDataArray;
 	AssetRegistryModule.Get().GetAssetsByClass(USoundClass::StaticClass()->GetClassPathName(), AssetDataArray);
 
-	static const FString EngineDir = TEXT("/Engine/");
+	static const FString EngineDir = "/Engine/";
 	FAssetToolsModule& AssetToolsModule = FModuleManager::GetModuleChecked<FAssetToolsModule>(TEXT("AssetTools"));
 	TArray<FAssetRenameData> RenameData;
 	for (FAssetData AssetData : AssetDataArray)
@@ -5438,7 +5438,7 @@ void FAudioDevice::AddNewActiveSoundInternal(const FActiveSound& InNewActiveSoun
 		(int32)IsValid(ActiveSound->Sound),
 		(int32)ActiveSound->Sound->HasAnyFlags(RF_BeginDestroyed)))
 	{
-		static FName InvalidSoundName(TEXT("DESTROYED_Sound"));
+		static FName InvalidSoundName("DESTROYED_Sound");
 	}
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
@@ -6979,7 +6979,7 @@ void FAudioDevice::Precache(USoundWave* SoundWave, bool bSynchronous, bool bTrac
 			UE_LOG(LogAudio, Warning, TEXT("Sound Wave reported a duration of zero. This will likely result in incorrect decoding."));
 		}
 		
-		static FName NAME_OGG(TEXT("OGG"));
+		static FName NAME_OGG("OGG");
 		SoundWave->bDecompressedFromOgg = SoundWave->GetRuntimeFormat() == NAME_OGG;
 		bool bDecompressToPCM = false;
 

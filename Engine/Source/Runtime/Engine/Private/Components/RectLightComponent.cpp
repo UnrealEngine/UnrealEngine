@@ -287,7 +287,7 @@ void URectLightComponent::ValidateTexture() const
 
 bool URectLightComponent::ShouldFilterSourceTexture(const FAssetData& InAssetData) const
 {
-	const FName VirtualTexturePropertyName(TEXT("VirtualTextureStreaming"));
+	const FName VirtualTexturePropertyName("VirtualTextureStreaming");
 	const bool VirtualTextureStreaming = InAssetData.GetTagValueRef<bool>(VirtualTexturePropertyName);
 	return VirtualTextureStreaming != 0;
 }

@@ -10,7 +10,7 @@ class IStereoLayersFlagsSupplier : public IModularFeature
 public:
 	static FName GetModularFeatureName()
 	{
-		static FName FeatureName = FName(TEXT("StereoLayersFlagsSupplier"));
+		static FName FeatureName = FName("StereoLayersFlagsSupplier");
 		return FeatureName;
 	}
 

@@ -2597,7 +2597,7 @@ void FGPUSkinCache::PrintMemorySummary() const
 		FGPUSkinCacheEntry* Entry = Entries[i];
 		if (Entry)
 		{
-			FString RecomputeTangentSections = TEXT("");
+			FString RecomputeTangentSections;
 
 			for (int32 DispatchIdx = 0; DispatchIdx < Entry->DispatchData.Num(); ++DispatchIdx)
 			{
@@ -2648,7 +2648,7 @@ void FGPUSkinCache::PrintMemorySummary() const
 
 FString FGPUSkinCache::GetSkeletalMeshObjectName(const FSkeletalMeshObject* GPUSkin) const
 {
-	FString Name = TEXT("None");
+	FString Name = "None";
 	if (GPUSkin)
 	{
 #if !UE_BUILD_SHIPPING

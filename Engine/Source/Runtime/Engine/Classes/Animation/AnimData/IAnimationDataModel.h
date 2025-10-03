@@ -48,7 +48,7 @@ namespace UE::Anim::DataModel
 
 		static FName GetModularFeatureName()
 		{
-			static FName FeatureName = FName(TEXT("AnimationDataModels"));
+			static FName FeatureName = FName("AnimationDataModels");
 			return FeatureName;
 		}
 

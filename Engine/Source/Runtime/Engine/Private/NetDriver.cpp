@@ -546,7 +546,7 @@ static FAutoConsoleVariableRef CVarEnableActorCountInStats(
 
 namespace UE::Net
 {
-	static FString GRequiredEncryptionNetDriverDefNames_Internal = TEXT("all");
+	static FString GRequiredEncryptionNetDriverDefNames_Internal = "all";
 	static TArray<FName> GRequiredEncryptionNetDriverDefNames;
 
 	// Safe to update static here, but not CVar system cached value
@@ -606,7 +606,7 @@ namespace UE::Net
 			TEXT("When enabled, dynamic actors that change outers via Rename() on the server will close their channel ")
 			TEXT("or send a destruction info to clients without the actor's new level loaded."));
 
-		static FName StatNameRawPing(TEXT("RawPing"));
+		static FName StatNameRawPing("RawPing");
 	}
 
 } // end namespace UE::Net
@@ -1142,7 +1142,7 @@ void UNetDriver::TickFlush(float DeltaSeconds)
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 			if (bReplicateTransactionally && !UE::Net::Private::bServerReplicateActorsGranularTransactions)
 			{
-				static FName TransactionalWorkName(TEXT("ServerReplicateActors"));
+				static FName TransactionalWorkName("ServerReplicateActors");
 				UE::RemoteExecutor::ExecuteTransactional(TransactionalWorkName, [this, DeltaSeconds]()
 				{
 					ServerReplicateActors(DeltaSeconds);
@@ -3653,7 +3653,7 @@ void UNetDriver::LowLevelDestroy()
 
 FString UNetDriver::LowLevelGetNetworkNumber()
 {
-	return LocalAddr.IsValid() ? LocalAddr->ToString(true) : FString(TEXT(""));
+	return LocalAddr.IsValid() ? LocalAddr->ToString(true) : FString();
 }
 
 #if !UE_BUILD_SHIPPING
@@ -6786,10 +6786,10 @@ void UNetDriver::UpdateCrashContext(ECrashContextUpdate UpdateType)
 		}
 	}
 
-	static FString Attrib_NumClients = TEXT("NumClients");
+	static FString Attrib_NumClients = "NumClients";
 	FGenericCrashContext::SetEngineData(Attrib_NumClients, LexToString(NumClients));
 
-	static FString CrashContext_ReplicationModel = TEXT("ReplicationModel");
+	static FString CrashContext_ReplicationModel = "ReplicationModel";
 
 	if (UpdateType == ECrashContextUpdate::UpdateRepModel)
 	{		

@@ -146,7 +146,7 @@ void APostProcessVolume::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
-	static const FName NAME_Blendables = FName(TEXT("Blendables"));	
+	static const FName NAME_Blendables = FName("Blendables");	
 
 	const FName ChangedPropertyName = (PropertyChangedEvent.Property != NULL) ? PropertyChangedEvent.Property->GetFName() : NAME_None;	
 

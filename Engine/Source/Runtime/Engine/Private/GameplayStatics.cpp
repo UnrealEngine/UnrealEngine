@@ -991,7 +991,7 @@ void UGameplayStatics::OpenLevel(const UObject* WorldContextObject, FName LevelN
 	FString Cmd = LevelName.ToString();
 	if (Options.Len() > 0)
 	{
-		Cmd += FString(TEXT("?")) + Options;
+		Cmd += FString("?") + Options;
 	}
 	FURL TestURL(&WorldContext.LastURL, *Cmd, TravelType);
 	if (TestURL.IsLocalInternal())
@@ -3404,7 +3404,7 @@ void UGameplayStatics::GetViewProjectionMatrix(FMinimalViewInfo DesiredView, FMa
 
 bool UGameplayStatics::GrabOption( FString& Options, FString& Result )
 {
-	FString QuestionMark(TEXT("?"));
+	FString QuestionMark("?");
 
 	if( Options.Left(1).Equals(QuestionMark, ESearchCase::CaseSensitive) )
 	{

@@ -26,7 +26,7 @@ class UMaterialExpressionPostVolumeUserFlagTest : public UMaterialExpression
 #if WITH_EDITOR
 	virtual FText GetCreationName() const override { return FText::FromString(TEXT("TestPostVolumeUserFlag")); }
 	virtual int32 Compile(class FMaterialCompiler* Compiler, int32 OutputIndex) override;
-	virtual void GetCaption(TArray<FString>& OutCaptions) const override { OutCaptions.Add(FString(TEXT("TestPostVolumeUserFlag"))); }
+	virtual void GetCaption(TArray<FString>& OutCaptions) const override { OutCaptions.Add(FString("TestPostVolumeUserFlag")); }
 #endif // WITH_EDITOR
 	//~ End UMaterialExpression Interface
 };

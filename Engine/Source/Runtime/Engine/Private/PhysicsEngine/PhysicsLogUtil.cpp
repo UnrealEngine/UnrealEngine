@@ -43,7 +43,7 @@ namespace PhysicsLogUtil
 			}
 		}
 
-		return FString(TEXT("NULL"));
+		return FString("NULL");
 	}
 
 	FString MakeActorNameString(const AActor* Actor)
@@ -58,7 +58,7 @@ namespace PhysicsLogUtil
 			return AActor::GetDebugName(ActorComponent->GetOwner());
 		}
 
-		return FString(TEXT("NULL"));
+		return FString("NULL");
 	}
 
 	FString MakeComponentNameString(const UActorComponent* Component)
@@ -74,6 +74,6 @@ namespace PhysicsLogUtil
 			return Component->GetName();
 		}
 
-		return FString(TEXT("NULL"));
+		return FString("NULL");
 	}
 }

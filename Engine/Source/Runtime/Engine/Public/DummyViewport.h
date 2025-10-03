@@ -57,7 +57,7 @@ public:
 
 	//~ Begin FRenderResource Interface
 	ENGINE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
-	virtual FString GetFriendlyName() const override { return FString(TEXT("FDummyViewport"));}
+	virtual FString GetFriendlyName() const override { return FString("FDummyViewport");}
 	//~ End FRenderResource Interface
 private:
 	FCanvas* DebugCanvas;

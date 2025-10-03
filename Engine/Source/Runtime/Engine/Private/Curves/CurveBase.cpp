@@ -141,7 +141,7 @@ TArray<FString> UCurveBase::CreateCurveFromCSVString(const FString& InString)
 
 	if (Rows.Num() == 0)
 	{
-		OutProblems.Add(FString(TEXT("No data.")));
+		OutProblems.Add(FString("No data."));
 		return OutProblems;
 	}
 

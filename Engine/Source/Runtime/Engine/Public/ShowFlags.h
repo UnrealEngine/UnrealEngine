@@ -349,7 +349,7 @@ struct FEngineShowFlags
 
 	/**
 	 * @param InIndex can be from FindIndexByName() or IterateAllFlags()
-	 * @return empty string if not found, otherwise name of the flag e.g. FString(TEXT("PostProcessing"))
+	 * @return empty string if not found, otherwise name of the flag e.g. FString("PostProcessing")
 	 */
 	ENGINE_API static FString FindNameByIndex(uint32 InIndex);
 	

@@ -103,7 +103,7 @@ FAutoConsoleVariableRef CVarAudioDebugSoundShowPath(
 	TEXT("0: Not Enabled, 1: Enabled"),
 	ECVF_Default);
 
-static FString AudioDebugSoundSortCVarCVar = TEXT("Name");
+static FString AudioDebugSoundSortCVarCVar = "Name";
 FAutoConsoleVariableRef CVarAudioDebugSoundSortCVar(
 	TEXT("au.Debug.Sounds.Sort"),
 	AudioDebugSoundSortCVarCVar,
@@ -111,7 +111,7 @@ FAutoConsoleVariableRef CVarAudioDebugSoundSortCVar(
 	TEXT("Class, Distance, Name (Default), Priority (Highest of wave instances per sound), Time, Waves, Volume"),
 	ECVF_Default);
 
-static FString AudioDebugStatSoundTextColorCVar = TEXT("White");
+static FString AudioDebugStatSoundTextColorCVar = "White";
 FAutoConsoleVariableRef CVarAudioDebugStatSoundColor(
 	TEXT("au.Debug.Sounds.TextColor"),
 	AudioDebugStatSoundTextColorCVar,
@@ -1881,7 +1881,7 @@ namespace Audio
 		static int32 NameHeaderPad = static_cast<int32>(FieldLength * 1.25f);
 		if (AudioStats.DisplaySort == FAudioStats::EDisplaySort::Name || AudioStats.DisplaySort == FAudioStats::EDisplaySort::Distance)
 		{
-			const FString FieldName = FString(TEXT("Distance")).RightPad(NameHeaderPad).Left(NameHeaderPad);
+			const FString FieldName = FString("Distance").RightPad(NameHeaderPad).Left(NameHeaderPad);
 			Canvas->DrawShadowedString(X, Y, *FString::Printf(TEXT("Index %s Name"), *FieldName), GetStatsFont(), GetBodyColor());
 		}
 		else
@@ -2403,7 +2403,7 @@ namespace Audio
 
 					FAudioStats::FStatWaveInstanceInfo WaveInstanceInfo;
 					FSoundSource* Source = WaveInstanceSourceMap.FindRef(WaveInstance);
-					WaveInstanceInfo.Description = Source ? Source->Describe(RequestedStats.Contains(DebugStatNames::LongSoundNames)) : FString(TEXT("No source"));
+					WaveInstanceInfo.Description = Source ? Source->Describe(RequestedStats.Contains(DebugStatNames::LongSoundNames)) : FString("No source");
 					WaveInstanceInfo.Volume = WaveInstance->GetVolumeWithDistanceAndOcclusionAttenuation() * WaveInstance->GetDynamicVolume();
 					WaveInstanceInfo.InstanceIndex = InstanceIndex;
 					WaveInstanceInfo.WaveInstanceName = *WaveInstance->GetName();

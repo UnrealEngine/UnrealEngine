@@ -1450,7 +1450,7 @@ FString FAudioChunkCache::FlushCacheMissLog()
 
 	ChunkMissArray.Sort(FCacheMissSortPredicate());
 
-	FString TopChunkMissesLog = TEXT("Most Missed Chunks:\n");
+	FString TopChunkMissesLog = "Most Missed Chunks:\n";
 	TopChunkMissesLog += TEXT("Name:\t, Index:\t, Miss Count:\n");
 	for (FMissedChunk& MissedChunk : ChunkMissArray)
 	{

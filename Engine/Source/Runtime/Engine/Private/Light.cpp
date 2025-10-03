@@ -199,9 +199,9 @@ void APointLight::LoadedFromAnotherClass(const FName& OldClassName)
 
 	if(GetLinkerUEVersion() < VER_UE4_REMOVE_LIGHT_MOBILITY_CLASSES)
 	{
-		static FName PointLightStatic_NAME(TEXT("PointLightStatic"));
-		static FName PointLightMovable_NAME(TEXT("PointLightMovable"));
-		static FName PointLightStationary_NAME(TEXT("PointLightStationary"));
+		static FName PointLightStatic_NAME("PointLightStatic");
+		static FName PointLightMovable_NAME("PointLightMovable");
+		static FName PointLightStationary_NAME("PointLightStationary");
 
 		check(GetLightComponent() != NULL);
 
@@ -287,9 +287,9 @@ void ADirectionalLight::LoadedFromAnotherClass(const FName& OldClassName)
 
 	if(GetLinkerUEVersion() < VER_UE4_REMOVE_LIGHT_MOBILITY_CLASSES)
 	{
-		static FName DirectionalLightStatic_NAME(TEXT("DirectionalLightStatic"));
-		static FName DirectionalLightMovable_NAME(TEXT("DirectionalLightMovable"));
-		static FName DirectionalLightStationary_NAME(TEXT("DirectionalLightStationary"));
+		static FName DirectionalLightStatic_NAME("DirectionalLightStatic");
+		static FName DirectionalLightMovable_NAME("DirectionalLightMovable");
+		static FName DirectionalLightStationary_NAME("DirectionalLightStationary");
 
 		UDirectionalLightComponent* DirLightComp = CastChecked<UDirectionalLightComponent>(GetLightComponent());
 

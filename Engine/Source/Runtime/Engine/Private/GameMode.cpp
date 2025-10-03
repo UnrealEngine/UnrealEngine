@@ -23,12 +23,12 @@
 
 namespace MatchState
 {
-	const FName EnteringMap = FName(TEXT("EnteringMap"));
-	const FName WaitingToStart = FName(TEXT("WaitingToStart"));
-	const FName InProgress = FName(TEXT("InProgress"));
-	const FName WaitingPostMatch = FName(TEXT("WaitingPostMatch"));
-	const FName LeavingMap = FName(TEXT("LeavingMap"));
-	const FName Aborted = FName(TEXT("Aborted"));
+	const FName EnteringMap = FName("EnteringMap");
+	const FName WaitingToStart = FName("WaitingToStart");
+	const FName InProgress = FName("InProgress");
+	const FName WaitingPostMatch = FName("WaitingPostMatch");
+	const FName LeavingMap = FName("LeavingMap");
+	const FName Aborted = FName("Aborted");
 }
 
 AGameMode::AGameMode(const FObjectInitializer& ObjectInitializer)
@@ -50,7 +50,7 @@ AGameMode::AGameMode(const FObjectInitializer& ObjectInitializer)
 FString AGameMode::GetNetworkNumber()
 {
 	UNetDriver* NetDriver = GetWorld()->GetNetDriver();
-	return NetDriver ? NetDriver->LowLevelGetNetworkNumber() : FString(TEXT(""));
+	return NetDriver ? NetDriver->LowLevelGetNetworkNumber() : FString();
 }
 
 void AGameMode::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)

@@ -622,8 +622,8 @@ FSkinWeightVertexBuffer
 
 namespace SkeletalMeshResourceNames
 {
-	static const FName DataVertexBufferName(TEXT("FSkinWeightVertexBuffer.DataVertexBuffer"));
-	static const FName LookupVertexBufferName(TEXT("FSkinWeightVertexBuffer.LookupVertexBuffer"));
+	static const FName DataVertexBufferName("FSkinWeightVertexBuffer.DataVertexBuffer");
+	static const FName LookupVertexBufferName("FSkinWeightVertexBuffer.LookupVertexBuffer");
 } // SkeletalMeshResourceNames
 
 FSkinWeightVertexBuffer::FSkinWeightVertexBuffer()

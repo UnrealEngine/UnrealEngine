@@ -443,7 +443,7 @@ void UGameUserSettings::ApplyNonResolutionSettings()
 
 	// Update vsync cvar
 	{
-		FString ConfigSection = TEXT("SystemSettings");
+		FString ConfigSection = "SystemSettings";
 #if WITH_EDITOR
 		if (GIsEditor)
 		{
@@ -680,8 +680,8 @@ void UGameUserSettings::PreloadResolutionSettings(bool bAllowCmdLineOverrides /*
 	// When changing this code care must be taken to ensure the window starts at the same resolution as the in game resolution
 	LoadConfigIni();
 
-	FString ScriptEngineCategory = TEXT("/Script/Engine.Engine");
-	FString GameUserSettingsCategory = TEXT("/Script/Engine.GameUserSettings");
+	FString ScriptEngineCategory = "/Script/Engine.Engine";
+	FString GameUserSettingsCategory = "/Script/Engine.GameUserSettings";
 
 	GConfig->GetString(*ScriptEngineCategory, TEXT("GameUserSettingsClassName"), GameUserSettingsCategory, GEngineIni);
 

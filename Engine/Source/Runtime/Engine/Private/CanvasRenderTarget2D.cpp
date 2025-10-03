@@ -115,7 +115,7 @@ void UCanvasRenderTarget2D::PostEditChangeProperty(FPropertyChangedEvent& Proper
 void UCanvasRenderTarget2D::RepaintCanvas()
 {
 	// Create or find the canvas object to use to render onto the texture.  Multiple canvas render target textures can share the same canvas.
-	static const FName CanvasName(TEXT("CanvasRenderTarget2DCanvas"));
+	static const FName CanvasName("CanvasRenderTarget2DCanvas");
 	UCanvas* Canvas = (UCanvas*)StaticFindObjectFast(UCanvas::StaticClass(), GetTransientPackage(), CanvasName);
 	if (Canvas == nullptr)
 	{

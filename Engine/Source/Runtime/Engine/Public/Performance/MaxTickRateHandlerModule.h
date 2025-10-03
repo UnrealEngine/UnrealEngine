@@ -10,7 +10,7 @@ class IMaxTickRateHandlerModule : public IModularFeature
 public:
 	static FName GetModularFeatureName()
 	{
-		static FName FeatureName = FName(TEXT("MaxTickRateHandler"));
+		static FName FeatureName = FName("MaxTickRateHandler");
 		return FeatureName;
 	}
 

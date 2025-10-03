@@ -112,7 +112,7 @@ void FStaticLightingSystemInterface::UnregisterImplementation(FName Name)
 
 IStaticLightingSystemImpl* FStaticLightingSystemInterface::GetPreferredImplementation()
 {
-	static const FName NameGPULightmass(TEXT("GPULightmass"));
+	static const FName NameGPULightmass("GPULightmass");
 	if (IStaticLightingSystemImpl** Found = Implementations.Find(NameGPULightmass))
 	{
 		return *Found;

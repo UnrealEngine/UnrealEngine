@@ -109,7 +109,7 @@ void UUserDefinedEnum::PostEditChangeProperty(FPropertyChangedEvent& PropertyCha
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	// Add the description to the tooltip
- 	static const FName NAME_Tooltip(TEXT("Tooltip"));
+ 	static const FName NAME_Tooltip("Tooltip");
 
 	UPackage* Package = GetOutermost();
 	check(Package);

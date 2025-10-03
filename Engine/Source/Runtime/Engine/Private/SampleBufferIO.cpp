@@ -178,7 +178,7 @@ namespace Audio
 
 		FPaths::NormalizeDirectoryName(InPath);
 
-		AbsoluteFilePath = TEXT("/Game/") + InPath + FString(TEXT("/")) + FileName;
+		AbsoluteFilePath = TEXT("/Game/") + InPath + FString("/") + FileName;
 
 		AbsoluteFilePath = AbsoluteFilePath.Replace(TEXT("//"), TEXT("/"), ESearchCase::CaseSensitive);
 
@@ -188,7 +188,7 @@ namespace Audio
 		if (!bValidPackageName)
 		{
 			UE_LOG(LogAudio, Warning, TEXT("File path given was not valid (%s): the recording output will be saved to a USoundWave at the root of the Content folder."), *InvalidPathReason.ToString());
-			AbsoluteFilePath = TEXT("/Game/") + FString(TEXT("/")) + FileName;
+			AbsoluteFilePath = TEXT("/Game/") + FString("/") + FileName;
 			AbsoluteFilePath = AbsoluteFilePath.Replace(TEXT("//"), TEXT("/"), ESearchCase::CaseSensitive);
 		}
 
@@ -335,7 +335,7 @@ namespace Audio
 		{
 			if (FilePath != nullptr)
 			{
-				AbsoluteFilePath = TEXT("/Game/") + *FilePath + FString(TEXT("/")) + *FileName;
+				AbsoluteFilePath = TEXT("/Game/") + *FilePath + FString("/") + *FileName;
 			}
 			else
 			{
@@ -502,7 +502,7 @@ namespace Audio
 			return;
 		}
 
-		AbsoluteFilePath = InPath + FString(TEXT("/")) + FileName;
+		AbsoluteFilePath = InPath + FString("/") + FileName;
 		AbsoluteFilePath = AbsoluteFilePath.Replace(TEXT("//"), TEXT("/"), ESearchCase::CaseSensitive);
 		SerializeSoundWaveToAsset();
 	}

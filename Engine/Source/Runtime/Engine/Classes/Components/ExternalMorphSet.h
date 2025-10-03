@@ -9,7 +9,7 @@
 struct FExternalMorphSet
 {
 	/** A name for this set, useful for debugging. */
-	FName Name = FName(TEXT("Unknown"));
+	FName Name = FName("Unknown");
 
 	/** The GPU compressed morph buffers. */
 	FMorphTargetVertexInfoBuffers MorphBuffers;
@@ -25,7 +25,7 @@ struct FExternalMorphSetWeights
 	ENGINE_API void ZeroWeights(bool bZeroNumActiveMorphTargets=true);
 
 	/** The debug name. */
-	FName Name = FName(TEXT("Unknown ExternalMorphSetWeights"));
+	FName Name = FName("Unknown ExternalMorphSetWeights");
 
 	/** The weights, which can also be negative and go beyond 1.0 or -1.0. */
 	TArray<float> Weights;

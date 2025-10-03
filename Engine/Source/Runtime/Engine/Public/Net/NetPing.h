@@ -383,7 +383,7 @@ private:
 	TWeakPtr<const FInternetAddr> WeakRemoteAddr;
 
 	/** Caches string value for the remote address */
-	FString CachedRemoteAddr = TEXT("");
+	FString CachedRemoteAddr;
 
 	/** The next time the remote address should be updated */
 	double NextRemoteAddrCheckTimestamp = 0.0;

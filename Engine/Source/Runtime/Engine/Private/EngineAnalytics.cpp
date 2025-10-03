@@ -299,9 +299,9 @@ void FEngineAnalytics::AppendMachineStats(TArray<FAnalyticsEventAttribute>& Even
 
 #if PLATFORM_MAC
 #if PLATFORM_MAC_ARM64
-	EventAttributes.Emplace(TEXT("UEBuildArch"), FString(TEXT("AppleSilicon")));
+	EventAttributes.Emplace(TEXT("UEBuildArch"), FString("AppleSilicon"));
 #else
-	EventAttributes.Emplace(TEXT("UEBuildArch"), FString(TEXT("Intel(Mac)")));
+	EventAttributes.Emplace(TEXT("UEBuildArch"), FString("Intel(Mac)"));
 #endif
 #endif
 }
@@ -319,7 +319,7 @@ void FEngineAnalytics::SendMachineInfoForAccount(const FString& EpicAccountId)
 		AppendMachineStats(EventAttributes);
 
 		// When the user id is changed send a SessionMachineStats event.
-		static const FString SZEventName = TEXT("SessionMachineStats");
+		static const FString SZEventName = "SessionMachineStats";
 		Analytics->RecordEvent(SZEventName, EventAttributes);
 	}
 }

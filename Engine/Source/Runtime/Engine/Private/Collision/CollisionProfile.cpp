@@ -15,7 +15,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogCollisionProfile, Warning, All)
 #define IS_VALID_COLLISIONCHANNEL(x) ((x)> ECC_Destructible && (x) < ECC_OverlapAll_Deprecated)
 
 // do not chnage this name. This value is serialize to other object, if you change, it will mess up serialization, you'll need to fix up name by versioning
-FName UCollisionProfile::CustomCollisionProfileName = FName(TEXT("Custom"));
+FName UCollisionProfile::CustomCollisionProfileName = FName("Custom");
 
 //////////////////////////////////////////////////////////////////////////
 FCollisionResponseTemplate::FCollisionResponseTemplate()
@@ -39,13 +39,13 @@ bool FCollisionResponseTemplate::IsEqual(const TEnumAsByte<ECollisionEnabled::Ty
 
 //////////////////////////////////////////////////////////////////////////
 
-ENGINE_API const FName UCollisionProfile::NoCollision_ProfileName = FName(TEXT("NoCollision"));
-ENGINE_API const FName UCollisionProfile::BlockAll_ProfileName = FName(TEXT("BlockAll"));
-ENGINE_API const FName UCollisionProfile::PhysicsActor_ProfileName = FName(TEXT("PhysicsActor"));
-ENGINE_API const FName UCollisionProfile::BlockAllDynamic_ProfileName = FName(TEXT("BlockAllDynamic"));
-ENGINE_API const FName UCollisionProfile::Pawn_ProfileName = FName(TEXT("Pawn"));
-ENGINE_API const FName UCollisionProfile::Vehicle_ProfileName = FName(TEXT("Vehicle"));
-ENGINE_API const FName UCollisionProfile::DefaultProjectile_ProfileName = FName(TEXT("DefaultProjectile"));
+ENGINE_API const FName UCollisionProfile::NoCollision_ProfileName = FName("NoCollision");
+ENGINE_API const FName UCollisionProfile::BlockAll_ProfileName = FName("BlockAll");
+ENGINE_API const FName UCollisionProfile::PhysicsActor_ProfileName = FName("PhysicsActor");
+ENGINE_API const FName UCollisionProfile::BlockAllDynamic_ProfileName = FName("BlockAllDynamic");
+ENGINE_API const FName UCollisionProfile::Pawn_ProfileName = FName("Pawn");
+ENGINE_API const FName UCollisionProfile::Vehicle_ProfileName = FName("Vehicle");
+ENGINE_API const FName UCollisionProfile::DefaultProjectile_ProfileName = FName("DefaultProjectile");
 
 
 UCollisionProfile::UCollisionProfile(const FObjectInitializer& ObjectInitializer)
@@ -289,8 +289,8 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 	// this can be used in #2, so had to fix up first
 
 	// this is to replace ECollisionChannel's DisplayName to be defined by users
-	FString EngineTraceChannel	= TEXT("EngineTraceChannel");
-	FString GameTraceChannel	= TEXT("GameTraceChannel");
+	FString EngineTraceChannel	= "EngineTraceChannel";
+	FString GameTraceChannel	= "GameTraceChannel";
 
 	// find the enum
 	UEnum* Enum = StaticEnum<ECollisionChannel>();
@@ -298,11 +298,11 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 	check (Enum);
 	UStruct* Struct = FCollisionResponseContainer::StaticStruct(); 
 	check (Struct);
-	static const FString DisplayNameKey = TEXT("DisplayName");
-	static const FString ScriptNameKey = TEXT("ScriptName");
-	static const FString TraceType = TEXT("TraceQuery");
-	static const FString TraceValue = TEXT("1");
-	static const FString HiddenMeta = TEXT("Hidden");
+	static const FString DisplayNameKey = "DisplayName";
+	static const FString ScriptNameKey = "ScriptName";
+	static const FString TraceType = "TraceQuery";
+	static const FString TraceValue = "1";
+	static const FString HiddenMeta = "Hidden";
 
 	// need to initialize displaynames separate
 	int32 NumEnum = Enum->NumEnums();
@@ -312,7 +312,7 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 	ObjectTypeMapping.Empty();
 
 	// first go through enum entry, and add suffix to displaynames
-	static const FString Prefix = TEXT("ECC_");
+	static const FString Prefix = "ECC_";
 
 	// need to have mapping table between ECollisionChannel and EObjectTypeQuery/ETraceTypeQuery
 	UEnum* ObjectTypeEnum = StaticEnum<EObjectTypeQuery>();

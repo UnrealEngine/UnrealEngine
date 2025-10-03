@@ -514,7 +514,7 @@ void AWorldDataLayers::DumpDataLayerRecursively(const UDataLayerInstance* DataLa
 				);
 			}
 		}
-		return FString("");
+		return FString();
 	};
 
 	OutputDevice.Logf(TEXT(" %s%s%s %s"),

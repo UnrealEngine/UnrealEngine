@@ -384,7 +384,7 @@ StatelessConnectHandlerComponent::FParsedHandshakeData::FParsedHandshakeData()
 }
 
 StatelessConnectHandlerComponent::StatelessConnectHandlerComponent()
-	: HandlerComponent(FName(TEXT("StatelessConnectHandlerComponent")))
+	: HandlerComponent(FName("StatelessConnectHandlerComponent"))
 	, Driver(nullptr)
 	, HandshakeSecret()
 	, ActiveSecret(255)

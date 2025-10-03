@@ -194,8 +194,8 @@ void ASkeletalMeshActor::LoadedFromAnotherClass(const FName& OldClassName)
 
 	if (GetLinkerUEVersion() < VER_UE4_REMOVE_SKELETALPHYSICSACTOR)
 	{
-		static FName SkeletalPhysicsActor_NAME(TEXT("SkeletalPhysicsActor"));
-		static FName KAsset_NAME(TEXT("KAsset"));
+		static FName SkeletalPhysicsActor_NAME("SkeletalPhysicsActor");
+		static FName KAsset_NAME("KAsset");
 
 		if (OldClassName == SkeletalPhysicsActor_NAME || OldClassName == KAsset_NAME)
 		{

@@ -406,7 +406,7 @@ APlayerController* AGameModeBase::ProcessClientTravel(FString& FURL, bool bSeaml
 					// We are going to lop off the listen option when sending to the client, so they don't think they're the server.
 					// That sounds silly, but in GetNetMode, we will eventually arrive at AttemptDeriveFromURL in certain circumstances (such as during travel!)
 					// The client would then think that they're supposed to execute things locally rather than RPC them based on the listen param.
-					static FString ListenString = TEXT("?listen");
+					static FString ListenString = "?listen";
 					int32 ListenIndex = ClientUrl.Find(ListenString, ESearchCase::IgnoreCase);
 					if (ListenIndex >= 0)
 					{
@@ -742,7 +742,7 @@ APlayerController* AGameModeBase::SpawnPlayerController(ENetRole InRemoteRole, c
 {
 // calling the deprecated functions for backward compatibility, should call SpawnPlayerControllerCommon directly in the future.
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	if (Options.Contains(FString(TEXT("SpectatorOnly=1"))) && ReplaySpectatorPlayerControllerClass != nullptr)
+	if (Options.Contains(FString("SpectatorOnly=1")) && ReplaySpectatorPlayerControllerClass != nullptr)
 	{
 		return SpawnReplayPlayerController(InRemoteRole, FVector::ZeroVector, FRotator::ZeroRotator);
 	}
@@ -791,7 +791,7 @@ FString AGameModeBase::InitNewPlayer(APlayerController* NewPlayerController, con
 	// The player needs a PlayerState to register successfully
 	if (NewPlayerController->PlayerState == nullptr)
 	{
-		return FString(TEXT("PlayerState is null"));
+		return FString("PlayerState is null");
 	}
 
 	// Register the player with the session

@@ -77,7 +77,7 @@ public:
 
 	virtual FString GetDescription() const override
 	{
-		return FString(TEXT("BSPMapping"));
+		return FString("BSPMapping");
 	}
 
 	const UModel* GetModel() const

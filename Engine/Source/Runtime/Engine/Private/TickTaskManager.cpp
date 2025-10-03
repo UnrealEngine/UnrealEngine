@@ -2870,13 +2870,13 @@ struct FTestTickFunction : public FTickFunction
 	/** Abstract function to describe this tick. Used to print messages about illegal cycles in the dependency graph **/
 	virtual FString DiagnosticMessage() override
 	{
-		return FString(TEXT("test"));
+		return FString("test");
 	}
 
 	/** Function used to describe this tick for active tick reporting. **/
 	virtual FName DiagnosticContext(bool bDetailed) override
 	{
-		return FName(TEXT("test"));
+		return FName("test");
 	}
 };
 

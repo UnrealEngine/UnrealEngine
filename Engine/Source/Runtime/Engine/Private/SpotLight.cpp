@@ -63,9 +63,9 @@ void ASpotLight::LoadedFromAnotherClass(const FName& OldClassName)
 
 	if(GetLinkerUEVersion() < VER_UE4_REMOVE_LIGHT_MOBILITY_CLASSES)
 	{
-		static FName SpotLightStatic_NAME(TEXT("SpotLightStatic"));
-		static FName SpotLightMovable_NAME(TEXT("SpotLightMovable"));
-		static FName SpotLightStationary_NAME(TEXT("SpotLightStationary"));
+		static FName SpotLightStatic_NAME("SpotLightStatic");
+		static FName SpotLightMovable_NAME("SpotLightMovable");
+		static FName SpotLightStationary_NAME("SpotLightStationary");
 
 		check(GetLightComponent() != NULL);
 

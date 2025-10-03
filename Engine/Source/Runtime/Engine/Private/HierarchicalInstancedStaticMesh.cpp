@@ -2605,7 +2605,7 @@ void UHierarchicalInstancedStaticMeshComponent::PostBuildStats()
 {
 #if 0
 	const TArray<FClusterNode>& ClusterTree = *ClusterTreePtr;
-	FString MeshName = GetStaticMesh() ? GetStaticMesh()->GetPathName() : FString(TEXT("null"));
+	FString MeshName = GetStaticMesh() ? GetStaticMesh()->GetPathName() : FString("null");
 	check(PerInstanceRenderData.IsValid());
 
 	// Non-nanite HISMs that were built with AcceptPrebuiltTree won't have PerInstanceSMData, so get the instance count from the buffer

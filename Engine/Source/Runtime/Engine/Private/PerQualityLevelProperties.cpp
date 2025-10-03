@@ -16,7 +16,7 @@
 namespace QualityLevelProperty
 {
 	static TArray<FName> QualityLevelNames = { FName("Low"), FName("Medium"), FName("High"), FName("Epic"), FName("Cinematic") };
-	static FString QualityLevelMappingStr = TEXT("QualityLevelMapping");
+	static FString QualityLevelMappingStr = "QualityLevelMapping";
 
 	template<typename _ValueType>
 	TMap<int32, _ValueType> ConvertQualityLevelData(const TMap<EPerQualityLevels, _ValueType>& Data)

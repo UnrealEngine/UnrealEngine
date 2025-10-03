@@ -129,7 +129,7 @@ const FSquare2DGridHelper& FSpatialHashStreamingGrid::GetGridHelper() const
 	return *GridHelper;
 }
 
-static const FString GOverrideRuntimeSpatialHashLoadingRangeName(TEXT("wp.Runtime.OverrideRuntimeSpatialHashLoadingRange"));
+static const FString GOverrideRuntimeSpatialHashLoadingRangeName("wp.Runtime.OverrideRuntimeSpatialHashLoadingRange");
 bool FSpatialHashStreamingGrid::bAddedWorldPartitionSubsystemDeinitializedCallback = false;
 TMap<int32, float> FSpatialHashStreamingGrid::OverriddenLoadingRanges;
 FAutoConsoleCommand FSpatialHashStreamingGrid::OverrideLoadingRangeCommand(

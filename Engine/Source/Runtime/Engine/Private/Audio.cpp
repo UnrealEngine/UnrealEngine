@@ -2042,11 +2042,11 @@ bool FWaveModInfo::ReadWaveInfo( const uint8* WaveData, int32 WaveDataSize, FStr
 		const FXmlFile RiffXml(XmlString, EConstructMethod::ConstructFromBuffer);
 		if (RiffXml.IsValid())
 		{
-			const FString SpeedTag(TEXT("SPEED"));
-			const FString TimecodeRateTag(TEXT("TIMECODE_RATE"));
-			const FString TimecodeRateDelimiter(TEXT("/"));
-			const FString TimecodeFlagTag(TEXT("TIMECODE_FLAG"));
-			const FString DropFrameFlag(TEXT("DF"));
+			const FString SpeedTag("SPEED");
+			const FString TimecodeRateTag("TIMECODE_RATE");
+			const FString TimecodeRateDelimiter("/");
+			const FString TimecodeFlagTag("TIMECODE_FLAG");
+			const FString DropFrameFlag("DF");
 
 			const FXmlNode* RootNode = RiffXml.GetRootNode();
 			const FXmlNode* SpeedNode = RootNode->FindChildNode(SpeedTag);

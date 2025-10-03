@@ -106,7 +106,7 @@ void FNavigationLinkBase::DescribeCustomFlags(const TArray<FString>& EditableFla
 	}
 
 	const int32 MaxFlags = FMath::Min(8, EditableFlagNames.Num());
-	const FString CustomNameMeta = TEXT("DisplayName");
+	const FString CustomNameMeta = "DisplayName";
 
 	for (TFieldIterator<FProperty> PropertyIt(NavLinkPropertiesOwnerClass, EFieldIteratorFlags::IncludeSuper); PropertyIt; ++PropertyIt)
 	{
@@ -123,7 +123,7 @@ void FNavigationLinkBase::DescribeCustomFlags(const TArray<FString>& EditableFla
 				{
 					for (int32 Idx = 0; Idx < 8; Idx++)
 					{
-						FString PropName(TEXT("bCustomFlag"));
+						FString PropName("bCustomFlag");
 						PropName += TTypeToString<int32>::ToString(Idx);
 
 						FProperty* FlagProp = FindFProperty<FProperty>(StructIt, *PropName);

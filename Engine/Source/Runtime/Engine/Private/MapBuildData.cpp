@@ -122,7 +122,7 @@ void UWorld::PropagateLightingScenarioChange()
 
 UMapBuildDataRegistry* CreateRegistryForLegacyMap(ULevel* Level)
 {
-	static FName RegistryName(TEXT("MapBuildDataRegistry"));
+	static FName RegistryName("MapBuildDataRegistry");
 	// Create a new registry for legacy map build data, but put it in the level's package.  
 	// This avoids creating a new package during cooking which the cooker won't know about.
 	Level->MapBuildData = NewObject<UMapBuildDataRegistry>(Level->GetOutermost(), RegistryName, RF_NoFlags);
@@ -324,8 +324,8 @@ FArchive& operator<<(FArchive& Ar, FReflectionCaptureMapBuildData& ReflectionCap
 		Ar << Brightness;
 	}
 
-	static FName FullHDR(TEXT("FullHDR"));
-	static FName EncodedHDR(TEXT("EncodedHDR"));
+	static FName FullHDR("FullHDR");
+	static FName EncodedHDR("EncodedHDR");
 
 	TArray<FName> Formats;
 

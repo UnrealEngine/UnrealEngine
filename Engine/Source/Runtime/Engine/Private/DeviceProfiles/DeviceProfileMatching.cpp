@@ -14,31 +14,31 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DeviceProfileMatching)
 
 // Platform independent source types
-static FName SRC_Chipset(TEXT("SRC_Chipset"));
-static FName SRC_MakeAndModel(TEXT("SRC_MakeAndModel"));
-static FName SRC_OSVersion(TEXT("SRC_OSVersion"));
-static FName SRC_CommandLine(TEXT("SRC_CommandLine"));
-static FName SRC_PrimaryGPUDesc(TEXT("SRC_PrimaryGPUDesc"));
-static FName SRC_PreviousRegexMatch(TEXT("SRC_PreviousRegexMatch"));
-static FName SRC_PreviousRegexMatch1(TEXT("SRC_PreviousRegexMatch1"));
+static FName SRC_Chipset("SRC_Chipset");
+static FName SRC_MakeAndModel("SRC_MakeAndModel");
+static FName SRC_OSVersion("SRC_OSVersion");
+static FName SRC_CommandLine("SRC_CommandLine");
+static FName SRC_PrimaryGPUDesc("SRC_PrimaryGPUDesc");
+static FName SRC_PreviousRegexMatch("SRC_PreviousRegexMatch");
+static FName SRC_PreviousRegexMatch1("SRC_PreviousRegexMatch1");
 
 // comparison operators:
-static FName CMP_Equal(TEXT("=="));
-static FName CMP_Less(TEXT("<"));
-static FName CMP_LessEqual(TEXT("<="));
-static FName CMP_Greater(TEXT(">"));
-static FName CMP_GreaterEqual(TEXT(">="));
-static FName CMP_NotEqual(TEXT("!="));
-static FName CMP_Regex(TEXT("CMP_Regex"));
-static FName CMP_EqualIgnore(TEXT("CMP_EqualIgnore"));
-static FName CMP_LessIgnore(TEXT("CMP_LessIgnore"));
-static FName CMP_LessEqualIgnore(TEXT("CMP_LessEqualIgnore"));
-static FName CMP_GreaterIgnore(TEXT("CMP_GreaterIgnore"));
-static FName CMP_GreaterEqualIgnore(TEXT("CMP_GreaterEqualIgnore"));
-static FName CMP_NotEqualIgnore(TEXT("CMP_NotEqualIgnore"));
-static FName CMP_Hash(TEXT("CMP_Hash"));
-static FName CMP_Or(TEXT("OR"));
-static FName CMP_And(TEXT("AND"));
+static FName CMP_Equal("==");
+static FName CMP_Less("<");
+static FName CMP_LessEqual("<=");
+static FName CMP_Greater(">");
+static FName CMP_GreaterEqual(">=");
+static FName CMP_NotEqual("!=");
+static FName CMP_Regex("CMP_Regex");
+static FName CMP_EqualIgnore("CMP_EqualIgnore");
+static FName CMP_LessIgnore("CMP_LessIgnore");
+static FName CMP_LessEqualIgnore("CMP_LessEqualIgnore");
+static FName CMP_GreaterIgnore("CMP_GreaterIgnore");
+static FName CMP_GreaterEqualIgnore("CMP_GreaterEqualIgnore");
+static FName CMP_NotEqualIgnore("CMP_NotEqualIgnore");
+static FName CMP_Hash("CMP_Hash");
+static FName CMP_Or("OR");
+static FName CMP_And("AND");
 
 class FRulePropertiesContainer
 {
@@ -411,12 +411,12 @@ static bool EvaluateMatch(IDeviceProfileSelectorModule* DPSelectorModule, const 
 		}
 		else if (!element.Operator.IsNone())
 		{
-			if (element.Operator == FName(TEXT(")")))
+			if (element.Operator == FName(")"))
 			{
 				while (Operators.Num())
 				{
 					FString PoppedOperator = Operators.Pop();
-					if (PoppedOperator != FString(TEXT("(")))
+					if (PoppedOperator != FString("("))
 					{
 						PushOperator(PoppedOperator);
 					}
@@ -435,7 +435,7 @@ static bool EvaluateMatch(IDeviceProfileSelectorModule* DPSelectorModule, const 
 	while (Operators.Num())
 	{
 		FString PoppedOperator = Operators.Pop();
-		if (PoppedOperator == FString(TEXT("(")) || PoppedOperator == FString(TEXT(")")))
+		if (PoppedOperator == FString("(") || PoppedOperator == FString(")"))
 		{
 			Errors->Logf(TEXT("MatchesRules: rule %s failed due to mismatching parenthesis! %s"), *RuleName, *PoppedOperator);
 			return false;
@@ -584,7 +584,7 @@ static TArray<FString> GetMatchedRulesArray(const FString& ParentDP, FConfigCach
 {
 	FString SectionSuffix = *FString::Printf(TEXT(" %s"), *UDeviceProfile::StaticClass()->GetName());
 	FString CurrentSectionName = ParentDP + SectionSuffix;
-	FString ArrayName(TEXT("MatchingRules"));
+	FString ArrayName("MatchingRules");
 	TArray<FString> MatchingRulesArray;
 	ConfigSystem->GetArray(*CurrentSectionName, *ArrayName, MatchingRulesArray, GDeviceProfilesIni);
 

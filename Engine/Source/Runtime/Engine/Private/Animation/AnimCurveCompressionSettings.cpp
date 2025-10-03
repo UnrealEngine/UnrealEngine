@@ -58,7 +58,7 @@ void UAnimCurveCompressionSettings::PopulateDDCKey(FArchive& Ar)
 	}
 	else
 	{
-		static FString NoCodecString(TEXT("<Missing Codec>"));
+		static FString NoCodecString("<Missing Codec>");
 		Ar << NoCodecString;
 	}
 }

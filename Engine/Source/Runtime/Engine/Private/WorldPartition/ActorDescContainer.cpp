@@ -107,7 +107,7 @@ void UActorDescContainer::Initialize(const FInitializeParams& InitParams)
 			AssetRegistry.GetAssets(Filter, WorldAssetData);
 
 			// Transform world assets
-			static FName NAME_ActorsMetaData(TEXT("ActorsMetaData"));
+			static FName NAME_ActorsMetaData("ActorsMetaData");
 			for (const FAssetData& AssetData : WorldAssetData)
 			{
 				FString ActorsMetaDataStr;

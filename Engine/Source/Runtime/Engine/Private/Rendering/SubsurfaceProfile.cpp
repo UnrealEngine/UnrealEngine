@@ -752,7 +752,7 @@ namespace SubsurfaceProfile
 
 FName GetSubsurfaceProfileParameterName()
 {
-	static FName NameSubsurfaceProfile(TEXT("__SubsurfaceProfile"));
+	static FName NameSubsurfaceProfile("__SubsurfaceProfile");
 	return NameSubsurfaceProfile;
 }
 

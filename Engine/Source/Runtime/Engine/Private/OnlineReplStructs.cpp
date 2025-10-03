@@ -20,7 +20,7 @@
 
 namespace
 {
-	static const FString InvalidUniqueNetIdStr = TEXT("INVALID");
+	static const FString InvalidUniqueNetIdStr = "INVALID";
 }
 
 /** Flags relevant to network serialization of a unique id */
@@ -696,7 +696,7 @@ void TestUniqueIdRepl(UWorld* InWorld)
 	CHECK_REPL_VALIDITY(UpperCaseStringIdIn, bSetupSuccess);
 	CHECK_REPL_VALIDITY(WayTooLongForHexEncodingIdIn, bSetupSuccess);
 
-	static FName NAME_CustomOSS(TEXT("MyCustomOSS"));
+	static FName NAME_CustomOSS("MyCustomOSS");
 	FUniqueNetIdRepl CustomOSSIdIn(UOnlineEngineInterface::Get()->CreateUniquePlayerIdWrapper(TEXT("a8d245fc-4b97-4150-a3cd-c2c91d8fc4b3"), NAME_CustomOSS));
 	FUniqueNetIdRepl CustomOSSEncodedIdIn(UOnlineEngineInterface::Get()->CreateUniquePlayerIdWrapper(TEXT("0123456789abcdef"), NAME_CustomOSS));
 	FUniqueNetIdRepl CustomOSSPlusPrefixIn(UOnlineEngineInterface::Get()->CreateUniquePlayerIdWrapper(TEXT("+123456"), NAME_CustomOSS));

@@ -11,7 +11,7 @@ UNetworkSettings::UNetworkSettings(const FObjectInitializer& ObjectInitializer)
 	SectionName = TEXT("Network");
 }
 
-static FName NetworkConsoleVariableFName(TEXT("ConsoleVariable"));
+static FName NetworkConsoleVariableFName("ConsoleVariable");
 
 void UNetworkSettings::PostInitProperties()
 {

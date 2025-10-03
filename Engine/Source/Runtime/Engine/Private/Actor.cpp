@@ -652,7 +652,7 @@ void AActor::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 	{
 		if (ActorLabel.Len() > 0)
 		{
-			static FName NAME_ActorLabel(TEXT("ActorLabel"));
+			static FName NAME_ActorLabel("ActorLabel");
 			Context.AddTag(FAssetRegistryTag(NAME_ActorLabel, ActorLabel, UObject::FAssetRegistryTag::TT_Hidden));
 		}
 	}
@@ -1466,7 +1466,7 @@ void AActor::ProcessEvent(UFunction* Function, void* Parameters)
 	}
 
 	#if WITH_EDITOR
-	static const FName CallInEditorMeta(TEXT("CallInEditor"));
+	static const FName CallInEditorMeta("CallInEditor");
 	const bool bAllowScriptExecution = GAllowActorScriptExecutionInEditor || 
 		Function->GetBoolMetaData(CallInEditorMeta) ||
 		Function->HasAnyFunctionFlags(FUNC_UbergraphFunction); // uber graph frame is only used internally, e.g. by timer handlers
@@ -3560,7 +3560,7 @@ void AActor::DisplayDebug(UCanvas* Canvas, const FDebugDisplayInfo& DebugDisplay
 
 			if( GetTearOff() )
 			{
-				T = T + FString(TEXT(" Tear Off"));
+				T = T + FString(" Tear Off");
 			}
 			DisplayDebugManager.DrawString(T);
 		}
@@ -3582,10 +3582,10 @@ void AActor::DisplayDebug(UCanvas* Canvas, const FDebugDisplayInfo& DebugDisplay
 
 		if ( RootComponent == nullptr )
 		{
-			DisplayDebugManager.DrawString(FString(TEXT("No RootComponent")));
+			DisplayDebugManager.DrawString(FString("No RootComponent"));
 		}
 
-		T = FString(TEXT("Overlapping "));
+		T = FString("Overlapping ");
 
 		TSet<AActor*> TouchingActors;
 		GetOverlappingActors(TouchingActors);
@@ -3608,8 +3608,8 @@ void AActor::DisplayDebug(UCanvas* Canvas, const FDebugDisplayInfo& DebugDisplay
 	DisplayDebugManager.DrawString(FString::Printf(TEXT(" Instigator: %s Owner: %s"), 
 		*GetNameSafe(GetInstigator()), *GetNameSafe(Owner)));
 
-	static FName NAME_Animation(TEXT("Animation"));
-	static FName NAME_Bones = FName(TEXT("Bones"));
+	static FName NAME_Animation("Animation");
+	static FName NAME_Bones = FName("Bones");
 	if (DebugDisplay.IsDisplayOn(NAME_Animation) || DebugDisplay.IsDisplayOn(NAME_Bones))
 	{
 		if (DebugDisplay.IsDisplayOn(NAME_Animation))
@@ -5637,8 +5637,8 @@ void AActor::DispatchPhysicsCollisionHit(const FRigidBodyCollisionInfo& MyInfo, 
 #if 0
 	if(true)
 	{
-		FString MyName = MyInfo.Component ? FString(*MyInfo.Component->GetPathName()) : FString(TEXT(""));
-		FString OtherName = OtherInfo.Component ? FString(*OtherInfo.Component->GetPathName()) : FString(TEXT(""));
+		FString MyName = MyInfo.Component ? FString(*MyInfo.Component->GetPathName()) : FString();
+		FString OtherName = OtherInfo.Component ? FString(*OtherInfo.Component->GetPathName()) : FString();
 		UE_LOG(LogPhysics, Log,  TEXT("COLLIDE! %s - %s"), *MyName, *OtherName );
 	}
 #endif

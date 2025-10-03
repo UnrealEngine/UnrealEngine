@@ -93,10 +93,10 @@ static TAutoConsoleVariable<int32> CVarFastForwardLevelsPausePlayback(TEXT("demo
 
 namespace ReplayTaskNames
 {
-	static FName SkipTimeInSecondsTask(TEXT("SkipTimeInSecondsTask"));
-	static FName JumpToLiveReplayTask(TEXT("JumpToLiveReplayTask"));
-	static FName GotoTimeInSecondsTask(TEXT("GotoTimeInSecondsTask"));
-	static FName FastForwardLevelsTask(TEXT("FastForwardLevelsTask"));
+	static FName SkipTimeInSecondsTask("SkipTimeInSecondsTask");
+	static FName JumpToLiveReplayTask("JumpToLiveReplayTask");
+	static FName GotoTimeInSecondsTask("GotoTimeInSecondsTask");
+	static FName FastForwardLevelsTask("FastForwardLevelsTask");
 };
 
 namespace UE::Net
@@ -935,7 +935,7 @@ void UDemoNetDriver::FinishDestroy()
 
 FString UDemoNetDriver::LowLevelGetNetworkNumber()
 {
-	return FString(TEXT(""));
+	return FString();
 }
 
 void UDemoNetDriver::ResetDemoState()

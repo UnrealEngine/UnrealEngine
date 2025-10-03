@@ -202,7 +202,7 @@ void UAudioSettings::LoadDefaultObjects()
 	UE_LOG(LogAudio, Display, TEXT("Loading Default Audio Settings Objects..."));
 
 	// TODO: Move all soft object paths to load here (SoundMixes, Submixes, etc.)
-	static const FString EngineSoundsDir = TEXT("/Engine/EngineSounds");
+	static const FString EngineSoundsDir = "/Engine/EngineSounds";
 
 	if (DefaultSoundClass)
 	{

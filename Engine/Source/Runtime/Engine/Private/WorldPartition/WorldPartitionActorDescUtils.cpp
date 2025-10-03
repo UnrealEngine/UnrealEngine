@@ -18,8 +18,8 @@
 #include "WorldPartition/ActorDescContainerInstance.h"
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 
-static FName NAME_ActorMetaDataClass(TEXT("ActorMetaDataClass"));
-static FName NAME_ActorMetaData(TEXT("ActorMetaData"));
+static FName NAME_ActorMetaDataClass("ActorMetaDataClass");
+static FName NAME_ActorMetaData("ActorMetaData");
 
 namespace FWorldPartitionActorDescUtilsPrivate
 {

@@ -31,7 +31,7 @@ namespace UE::Net::Private
 		TEXT("Log a warning when a subobject's original outer is not found on the client and replaced with the RootObject.")
 	);
 
-	static FName SubObjectFactoryName(TEXT("NetSubObjectFactory"));
+	static FName SubObjectFactoryName("NetSubObjectFactory");
 }
 
 FName UNetSubObjectFactory::GetFactoryName()

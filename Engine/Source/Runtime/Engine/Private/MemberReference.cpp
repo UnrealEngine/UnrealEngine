@@ -502,7 +502,7 @@ TFieldType* FMemberReference::ResolveMemberImpl(UClass* SelfScope, TFieldTypeCla
 	{
 #if WITH_EDITORONLY_DATA
 		// Initially this originated from python bindings, but this is useful to check for blueprints too, so that they can be upgraded.
-		static const FName NAME_DeprecatedProperty = TEXT("DeprecatedProperty");
+		static const FName NAME_DeprecatedProperty = "DeprecatedProperty";
 		bWasDeprecated = Property->HasAnyPropertyFlags(CPF_Deprecated) || Property->HasMetaData(NAME_DeprecatedProperty);
 #else
 		bWasDeprecated = Property->HasAnyPropertyFlags(CPF_Deprecated);

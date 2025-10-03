@@ -47,7 +47,7 @@ namespace EngineAnalyticsProperties
 	static const TAnalyticsProperty<bool> IsUserLoggingOut       = FAnalyticsSessionSummaryManager::IsUserLoggingOutProperty;
 	static const TAnalyticsProperty<int32> ShutdownType          = FAnalyticsSessionSummaryManager::ShutdownTypeCodeProperty;
 
-	static FString UnknownUserActivity(TEXT("Unknown"));
+	static FString UnknownUserActivity("Unknown");
 
 	float GetAverageFPS()
 	{
@@ -154,9 +154,9 @@ FEngineAnalyticsSessionSummary::FEngineAnalyticsSessionSummary(TSharedPtr<IAnaly
 	Store->Set(TEXT("Platform"), FString(FPlatformProperties::IniPlatformName()));
 #if PLATFORM_MAC
 #if PLATFORM_MAC_ARM64
-    Store->Set(TEXT("UEBuildArch"), FString(TEXT("AppleSilicon")));
+    Store->Set(TEXT("UEBuildArch"), FString("AppleSilicon"));
 #else
-    Store->Set(TEXT("UEBuildArch"), FString(TEXT("Intel(Mac)")));
+    Store->Set(TEXT("UEBuildArch"), FString("Intel(Mac)"));
 #endif
 #endif
 	Store->Set(TEXT("OSMajor"), OSMajor);

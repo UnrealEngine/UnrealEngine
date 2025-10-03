@@ -36,7 +36,7 @@ public:
 
 	/** Analysis function for this axis */
 	UPROPERTY()
-	FString Function = TEXT("None");
+	FString Function = "None";
 };
 
 /** Interpolation data types. */

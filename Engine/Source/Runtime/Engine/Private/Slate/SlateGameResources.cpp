@@ -298,7 +298,7 @@ FName FSlateGameResources::GenerateMapName( UObject* StyleObject )
 
 FName FSlateGameResources::GetCleanName(const FName& AssetName) const
 {
-	static const FString SplitOn = TEXT("'");
+	static const FString SplitOn = "'";
 	FString RetValue = AssetName.ToString();
 	if (!FPaths::GetBaseFilename(RetValue, false).Split(SplitOn, NULL, &RetValue))
 	{

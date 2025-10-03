@@ -528,7 +528,7 @@ FString FAudioThread::GetCurrentAudioThreadStatId()
 #if STATS
 	return FString(CurrentAudioThreadStatId.GetStatDescriptionANSI());
 #else
-	return FString(TEXT("NoStats"));
+	return FString("NoStats");
 #endif
 }
 
@@ -552,7 +552,7 @@ void FAudioThread::GetLongestTaskInfo(FString& OutLongestTask, double& OutLonges
 #if STATS
 	OutLongestTask = FString(LongestAudioThreadStatId.GetStatDescriptionANSI());
 #else
-	OutLongestTask = FString(TEXT("NoStats"));
+	OutLongestTask = FString("NoStats");
 #endif
 	OutLongestTaskTimeMs = LongestAudioThreadTimeMsec;
 }

@@ -407,7 +407,7 @@ bool FAutoRTFMHttpRequestPreservesSettings::RunTest(const FString& Parameters)
 		{
 			TestTrueExpr(Request.GetURL() == FString());
 			TestTrueExpr(Request.GetEffectiveURL() == FString());
-			TestTrueExpr(Request.GetVerb() == FString(TEXT("GET")));
+			TestTrueExpr(Request.GetVerb() == FString("GET"));
 			TestTrueExpr(Request.GetHeader(TEXT("Mystery")) == FString());
 #if UE_HTTP_SUPPORT_UNIX_SOCKET
 			TestTrueExpr(Request.GetOption(HttpRequestOptions::UnixSocketPath) == FString());
