@@ -23,11 +23,6 @@ public:
 	using Base = TBSpline<VALUETYPE, 3>;
 	typedef typename Base::ValueType ValueType;
 	using FWindow = typename Base::FWindow;
-	using FWindowStore = typename Base::FWindowStore;
-	using FFindWindowOverride = void(*)(FWindow& /*InOut*/,
-										int32 /*SegmentIndex*/,
-										const FInterval1f& /*SegmentRange*/,
-										FWindowStore& /*Scratch*/);
 
 	// Generate compile-time type ID for PolyBezier
 	DECLARE_SPLINE_TYPE_ID(
@@ -344,16 +339,10 @@ public:
     template<int32 Order>
     ValueType EvaluateDerivative(float Parameter) const
     {
-		FWindow Window;
-		FWindowStore Scratch;
-		FindWindow(Parameter, Window, Scratch);
+		FWindow Window = FindWindow(Parameter);
 
 		// If FindWindow fails, it will return an array of nullptr. InterpolateWindow assumes validity of elements.
-		if (!Math::FSplineValidation::IsValidWindow<ValueType, Base::WindowSize>(Window) || // Cubic Bezier needs 4 points
-				!Math::FSplineValidation::IsValidParameter(Parameter))
-		{
-			return Math::FSplineValidation::GetDefaultValue<ValueType>();
-		}
+		if (Window[0] == nullptr) { return ValueType(); }
 		
         // Order 0 is just regular evaluation
 	    if constexpr (Order == 0)
@@ -367,10 +356,10 @@ public:
     	MapGlobalParameterToLocalSegment(Parameter, SegmentIndex, LocalT);
 		
 	    // For PolyBezier, each segment is normalized to unit parameter space
-		const float SegmentScale = GetSegmentParameterRange(SegmentIndex).Length();
+        constexpr float SegmentScale = 1.0f;
 	    
 	    // Compute the derivative with proper scaling
-	    return Math::TBezierDerivativeCalculator<ValueType, Order, Base::WindowSize>::Compute(
+	    return Math::TBezierDerivativeCalculator<ValueType, Order>::Compute(
 	        Window, LocalT, SegmentScale);
     }
 
@@ -749,10 +738,7 @@ public:
 	    }
 	    
 	    SegmentIndex = FMath::Clamp(SegmentIndex, 0, NumSegments - 1);
-
-		// todo: reconsider this approach, a bit of a hack but it works for now.
-		LocalT = FMath::Clamp(LocalT, UE_KINDA_SMALL_NUMBER, 1.f - UE_KINDA_SMALL_NUMBER);
-		
+	    
 	    // Get the segment's parameter range
 	    FInterval1f SegmentRange = GetSegmentParameterRange(SegmentIndex);
 	    
@@ -964,16 +950,6 @@ public:
 			if (Base::IsClampedEnds())
 			{
 				Base::PairKnots[0].Multiplicity = Degree + 1;
-			}
-
-			if (const int32 NewNumSegments = GetNumberOfSegments();
-				NewNumSegments > 0 && Base::IsClosedLoop())
-			{
-				const ValueType P1 = Base::GetValue(1);
-				const ValueType P0 = Base::GetValue(0);
-				const ValueType Delta = P0 - P1;
-				UpdateSegmentPoint(NewNumSegments - 1, 2, P0 + Delta);
-				UpdateSegmentPoint(NewNumSegments - 1, 3, P0);
 			}
 		}
 		// else if last point
@@ -1530,8 +1506,7 @@ public:
 	{
 		Base::SetCustomKnots(NewKnots);
 	}
-
-	void SetFindWindowOverride(FFindWindowOverride Fn) { FindWindowOverrideFn = Fn; }
+	
 private:
 	
 	/**
@@ -1616,12 +1591,12 @@ private:
 		this->MarkFlatKnotsCacheDirty();
 	}
 
-	virtual void FindWindow(float Parameter, FWindow& OutWindow, FWindowStore& Scratch) const override
+    virtual FWindow FindWindow(float Parameter) const override
     {
-        OutWindow = {};
+        FWindow Window = {};
         if (Base::NumKeys() < 4)  // Need at least one complete Bezier segment
         {
-            return;
+            return Window;
         }
 		const TArray<ValueType>& Entries = this->Values;
         // Find which segment we're in
@@ -1652,7 +1627,7 @@ private:
 
         	for (int Idx = 0; Idx < Base::WindowSize; ++Idx)
         	{
-        		OutWindow[Idx] = &Entries[WrapIndex(BaseIndex + Idx)];
+        		Window[Idx] = &Entries[WrapIndex(BaseIndex + Idx)];
         	}
         }
         else
@@ -1660,25 +1635,21 @@ private:
         	// Return null window if BaseIndex is too large to fully populate the window.
             if (BaseIndex + 3 >= Entries.Num())
             {
-                return;
+                return Window;
             }
 
         	// Standard case - no wrapping
         	for (int Idx = 0; Idx < Base::WindowSize; ++Idx)
         	{
-        		OutWindow[Idx] = &Entries[BaseIndex + Idx];
+        		Window[Idx] = &Entries[BaseIndex + Idx];
         	}
         }
 
-		if (FindWindowOverrideFn && Math::FSplineValidation::IsValidWindow<ValueType, Base::WindowSize>(OutWindow))
-		{
-			const FInterval1f SegmentRange = GetSegmentParameterRange(SegmentIndex);
-			FindWindowOverrideFn(OutWindow, SegmentIndex, SegmentRange, Scratch);
-		}
+        return Window;
     }
-	
+
     virtual ValueType InterpolateWindow(TArrayView<const ValueType* const> Window, float Parameter) const override 
-    {
+    {		
         if (Window.Num() < 4)
         {
             return ValueType();
@@ -1966,13 +1937,9 @@ private:
 	}
 
 private:
-	
+
 	/** This is the last segment fetched by parameter. Used to accelerate predictable sampling patterns. */
 	mutable int32 LastEvaluatedSegment = INDEX_NONE;
-	
-	/** Optional override for FindWindow*/
-	FFindWindowOverride FindWindowOverrideFn = nullptr;
-
 };
 
 
