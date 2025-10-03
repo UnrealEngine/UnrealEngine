@@ -98,6 +98,10 @@ void UPCGPaintTool::Setup()
 	AddInputBehavior(MouseWheelInputBehavior);
 	
 	Super::Setup();	
+
+	// Finally, set our default values for brush properties
+	BrushProperties->BrushStrength = 1.0;
+	BrushProperties->BrushFalloffAmount = 0.0;
 }
 
 void UPCGPaintTool::Shutdown(EToolShutdownType ShutdownType)

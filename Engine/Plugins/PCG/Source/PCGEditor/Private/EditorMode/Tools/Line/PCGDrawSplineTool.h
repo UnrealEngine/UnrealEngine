@@ -20,7 +20,8 @@ enum class EPCGDrawSplineDrawMode : uint8
 {
 	TangentDrag UMETA(ToolTip = "Click to place a point and then drag to set its tangent. Clicking without dragging will create sharp corners."),
 	ClickAutoTangent UMETA(ToolTip = "Click and drag new points, with the tangent set automatically."),
-	FreeDraw UMETA(ToolTip = "Drag to place multiple points, with spacing controlled by Min Point Spacing.")
+	FreeDraw UMETA(ToolTip = "Drag to place multiple points, with spacing controlled by Min Point Spacing."),
+	None UMETA(Hidden)
 };
 
 UCLASS(Abstract)
@@ -132,6 +133,8 @@ private:
 	void AddSplinePoint(const FVector& HitLocation, const FVector& HitNormal) const;
 	FVector GetNewPointNormal(const FVector& HitNormal) const;
 
+	void ClearSplineOnFirstInteraction(UPCGInteractiveToolSettings_SplineBase* InSettings);
+
 	UPROPERTY(Instanced)
 	TObjectPtr<USingleClickOrDragInputBehavior> ClickOrDragBehavior = nullptr;
 	
@@ -139,6 +142,8 @@ private:
 	bool bDrawTangentForPreviousPoint = false;
 	bool bFreeDrawPlacedPreviewPoint = false;
 	int32 FreeDrawStrokeStartIndex = 0;
+
+	EPCGDrawSplineDrawMode PreviousDrawMode = EPCGDrawSplineDrawMode::None;
 
 protected:
 	double CachedMinPointSpacingSquared = 0;
