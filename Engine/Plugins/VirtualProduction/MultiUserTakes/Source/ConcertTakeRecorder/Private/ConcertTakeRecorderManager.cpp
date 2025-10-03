@@ -555,11 +555,11 @@ void FConcertTakeRecorderManager::OnFrameAdjustment(UTakeRecorder* TakeRecorder,
 
 void FConcertTakeRecorderManager::OnTakeInitializedEvent(const FConcertSessionContext&, const FConcertTakeInitializedEvent& InEvent)
 {
+	TakeRecorderState.LastStoppedTake = "";
+	TakeRecorderState.LastStartedTake = InEvent.TakeName;
+
 	if (IsTakeSyncEnabled() && CanRecord())
 	{
-		TakeRecorderState.LastStoppedTake = "";
-		TakeRecorderState.LastStartedTake = InEvent.TakeName;
-
 		ITakeRecorderModule& TakeRecorderModule = FModuleManager::LoadModuleChecked<ITakeRecorderModule>("TakeRecorder");
 		UTakePreset* TakePreset = Preset;
 		if (bConcertUseTakePresetPathForRecord > 0)
