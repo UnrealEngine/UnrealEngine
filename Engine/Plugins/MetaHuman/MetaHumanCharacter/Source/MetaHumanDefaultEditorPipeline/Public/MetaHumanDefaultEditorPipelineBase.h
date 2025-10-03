@@ -563,4 +563,6 @@ private:
 		FCharacterPipelineData& PipelineData) const;
 
 	bool CanResizeOutfits() const;
+
+	bool ConfirmUpdateCommonAssetsForBP(TNotNull<const UObject*> InGeneratedBP, const FString& InAssetPath) const;
 };

@@ -27,6 +27,7 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "IMessageLogListing.h"
 #include "Logging/MessageLog.h"
+#include "Logging/StructuredLog.h"
 #include "MessageLogModule.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Engine/AssetManager.h"
@@ -102,11 +103,11 @@ namespace UE::MetaHuman::Build
 
 		if (InState == SNotificationItem::ECompletionState::CS_Fail)
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("%s"), *InMessage.ToString());
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "{0}", InMessage.ToString());
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Display, TEXT("%s"), *InMessage.ToString());
+			UE_LOGFMT(LogMetaHumanCharacterEditor, Display, "{0}", InMessage.ToString());
 		}
 
 		return NotificationItem;
@@ -485,6 +486,53 @@ namespace UE::MetaHuman::Build
 		return MergedSkelMesh;
 	}
 
+	static bool ConfirmUpdateCommonAssets(const FString& InQuixelMetaHumans, const FString& InOldMetaHumans)
+	{
+		// Nothing to warn about
+		if (InQuixelMetaHumans.IsEmpty() && InOldMetaHumans.IsEmpty())
+		{
+			return true;
+		}
+
+		FText Message;
+
+		if (!InQuixelMetaHumans.IsEmpty() && InOldMetaHumans.IsEmpty())
+		{
+			// Quixel-only
+			Message = FText::Format(
+				LOCTEXT("MetaHumanCommonAssetsWarning_QuixelOnly",
+					"You’re about to overwrite MetaHuman Common assets that were imported via Quixel Bridge.\n"
+					"This may break functionality for these MetaHumans:\n\n{0}\n\nDo you want to continue?"),
+				FText::FromString(InQuixelMetaHumans));
+		}
+		else if (InQuixelMetaHumans.IsEmpty() && !InOldMetaHumans.IsEmpty())
+		{
+			// Old-only
+			Message = FText::Format(
+				LOCTEXT("MetaHumanCommonAssetsWarning_OldOnly",
+					"The following MetaHumans were assembled with a previous Unreal Engine version.\n"
+					"Any manual changes to their Common assets will be lost:\n\n{0}\n\nDo you want to continue?"),
+				FText::FromString(InOldMetaHumans));
+		}
+		else
+		{
+			// Both Quixel + Old
+			Message = FText::Format(
+				LOCTEXT("MetaHumanCommonAssetsWarning_BothFinal",
+					"You’re about to update MetaHuman Common assets. This will:\n"
+					"Potentially break functionality for MetaHumans imported via Quixel Bridge\n"
+					"Overwrite manual changes for MetaHumans assembled with a previous engine version\n\n"
+					"Quixel (Bridge) MetaHumans:\n{0}\n\n"
+					"Old-version MetaHumans:\n{1}\n\n"
+					"Do you want to continue?"),
+				FText::FromString(InQuixelMetaHumans),
+				FText::FromString(InOldMetaHumans));
+		}
+
+		const EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::OkCancel, Message);
+		return Result == EAppReturnType::Ok;
+	}
+
 	// Check if the pipeline is about to overwrite pre 5.6 MH Common assets in the given 
 	static bool ShouldWriteInTargetFolders(const FString& InRootPath, const FString& InCommonAssetsPath)
 	{
@@ -504,44 +552,27 @@ namespace UE::MetaHuman::Build
 		const TArray<FInstalledMetaHuman> DefaultInstalledMetaHumans = FMetaHumanProjectUtilities::GetInstalledMetaHumans();
 		if (!DefaultInstalledMetaHumans.IsEmpty())
 		{
-			// Find any pre 5.6 MHs
-			TArray<FInstalledMetaHuman> OldMetaHumans;
+			FString OldMetaHumans, QuixelMetaHumans;
 			for (const FInstalledMetaHuman& InstalledMH : DefaultInstalledMetaHumans)
 			{
 				if (const UObject* Asset = LoadObject<UObject>(nullptr, *InstalledMH.GetRootAsset(), nullptr, LOAD_Quiet | LOAD_EditorOnly))
 				{
-					if (!FMetaHumanCharacterEditorBuild::MetaHumanAssetMetadataVersionIsCompatible(TNotNull<const UObject*>(Asset)))
+					if (InstalledMH.GetCommonAssetPath() == InCommonAssetsPath)
 					{
-						OldMetaHumans.Add(InstalledMH);
+						FMetaHumanAssetVersion AssetVersion = FMetaHumanCharacterEditorBuild::GetMetaHumanAssetVersion(Asset);
+						if (AssetVersion < FMetaHumanCharacterEditorBuild::GetFirstMetaHumanCompatibleVersion())
+						{
+							QuixelMetaHumans += InstalledMH.GetRootPackage().ToString() + TEXT("\n");
+						}
+						else
+						{
+							OldMetaHumans += InstalledMH.GetRootPackage().ToString() + TEXT("\n");
+						}
 					}
 				}
 			}
 
-			if (!OldMetaHumans.IsEmpty())
-			{
-				FString OldMetaHumansList;
-				for (const FInstalledMetaHuman& OldMetaHuman : OldMetaHumans)
-				{
-					if (OldMetaHuman.GetCommonAssetPath() == InCommonAssetsPath)
-					{
-						OldMetaHumansList += OldMetaHuman.GetRootPackage().ToString() + TEXT("\n");
-					}
-				}
-
-				if (!OldMetaHumansList.IsEmpty())
-				{
-					FFormatNamedArguments Args;
-					Args.Add(TEXT("OldMetaHumansList"), FText::FromString(OldMetaHumansList));
-					const FText Message = FText::Format(
-						LOCTEXT("OldMetaHumanCommonAssetsWarning", "The assembly is about to write over MetaHuman Common assets which have been imported to the project using Quixel Bridge. "
-							"Continuing may break functionality on these existing MetaHumans. Do you wish to continue?\n\n{OldMetaHumansList}"),
-						Args
-					);
-
-					const EAppReturnType::Type Result = FMessageDialog::Open(EAppMsgType::OkCancel, Message);
-					return Result == EAppReturnType::Ok;
-				}
-			}
+			return ConfirmUpdateCommonAssets(QuixelMetaHumans, OldMetaHumans);
 		}
 
 		return true;
@@ -806,14 +837,38 @@ void FMetaHumanCharacterEditorBuild::CollectDependencies(const TArray<UObject*>&
 	}
 }
 
+UE::MetaHuman::FMetaHumanAssetVersion FMetaHumanCharacterEditorBuild::GetMetaHumanAssetVersion(TNotNull<const UObject*> InAsset)
+{
+	if (const TMap<FName, FString>* Metadata = FMetaData::GetMapForObject(InAsset))
+	{
+		if (const FString* AssetMetaHumanVersionStr = Metadata->Find(TEXT("MHAssetVersion")))
+		{
+			return UE::MetaHuman::FMetaHumanAssetVersion(*AssetMetaHumanVersionStr);
+		}
+	}
+
+	return UE::MetaHuman::FMetaHumanAssetVersion(0, 0);
+}
+
 UE::MetaHuman::FMetaHumanAssetVersion FMetaHumanCharacterEditorBuild::GetMetaHumanAssetVersion()
 {
 	return UE::MetaHuman::FMetaHumanAssetVersion(FEngineVersion::Current().GetMajor(), FEngineVersion::Current().GetMinor());
 }
 
+UE::MetaHuman::FMetaHumanAssetVersion FMetaHumanCharacterEditorBuild::GetCurrentMetaHumanAssetVersion()
+{
+	return UE::MetaHuman::FMetaHumanAssetVersion(FEngineVersion::Current().GetMajor(), FEngineVersion::Current().GetMinor());
+}
+
+METAHUMANCHARACTEREDITOR_API UE::MetaHuman::FMetaHumanAssetVersion FMetaHumanCharacterEditorBuild::GetFirstMetaHumanCompatibleVersion()
+{
+	static constexpr const TCHAR* FirstEngineVersion = TEXT("5.6");
+	return UE::MetaHuman::FMetaHumanAssetVersion(FirstEngineVersion);
+}
+
 bool FMetaHumanCharacterEditorBuild::MetaHumanAssetMetadataVersionIsCompatible(TNotNull<const UObject*> InAsset)
 {
-	const UE::MetaHuman::FMetaHumanAssetVersion CurrentMetaHumanAssetVersion = FMetaHumanCharacterEditorBuild::GetMetaHumanAssetVersion();
+	const UE::MetaHuman::FMetaHumanAssetVersion CurrentMetaHumanAssetVersion = FMetaHumanCharacterEditorBuild::GetCurrentMetaHumanAssetVersion();
 	const FName VersionTag("MHAssetVersion");
 	if (const TMap<FName, FString>* Metadata = FMetaData::GetMapForObject(InAsset))
 	{
@@ -836,7 +891,7 @@ void FMetaHumanCharacterEditorBuild::SetMetaHumanVersionMetadata(TNotNull<UObjec
 	FMetaData& DestMetadata = DestPackage->GetMetaData();
 
 	const FName VersionTag("MHAssetVersion");
-	const UE::MetaHuman::FMetaHumanAssetVersion VersionValue = FMetaHumanCharacterEditorBuild::GetMetaHumanAssetVersion();
+	const UE::MetaHuman::FMetaHumanAssetVersion VersionValue = FMetaHumanCharacterEditorBuild::GetCurrentMetaHumanAssetVersion();
 	DestMetadata.SetValue(InObject, VersionTag, *(VersionValue.AsString()));
 }
 
@@ -888,7 +943,7 @@ void FMetaHumanCharacterEditorBuild::DuplicateDepedenciesToNewRoot(
 			}
 
 			const FName VersionTag("MHAssetVersion");
-			UE::MetaHuman::FMetaHumanAssetVersion CurrentMetaHumanVersion = GetMetaHumanAssetVersion();
+			UE::MetaHuman::FMetaHumanAssetVersion CurrentMetaHumanVersion = GetCurrentMetaHumanAssetVersion();
 			if (const TMap<FName, FString>* Metadata = FMetaData::GetMapForObject(FoundObject))
 			{
 				if (const FString* AssetMetaHumanVersionStr = Metadata->Find(VersionTag))
