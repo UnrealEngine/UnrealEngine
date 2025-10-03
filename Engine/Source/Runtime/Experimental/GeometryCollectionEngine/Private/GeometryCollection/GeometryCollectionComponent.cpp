@@ -4446,7 +4446,7 @@ void UGeometryCollectionComponent::UpdateRenderSystemsIfNeeded(bool bDynamicColl
 #if WITH_EDITOR
 	if (IsRegistered() && SceneProxy && RestCollection)
 	{
-		const bool bWantNanite = RestCollection->EnableNanite && GGeometryCollectionNanite != 0;
+		const bool bWantNanite = UseNanite(GMaxRHIShaderPlatform) && RestCollection->EnableNanite && GGeometryCollectionNanite != 0;
 		const bool bHaveNanite = SceneProxy->IsNaniteMesh();
 		bool bRecreateProxy = bWantNanite != bHaveNanite;
 		if (bRecreateProxy)
