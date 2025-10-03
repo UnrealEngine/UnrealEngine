@@ -371,7 +371,6 @@ public:
 	bool IsConstructorEpicInternal() const { return (SolClassFlags & VCLASS_EpicInternalConstructor) != VCLASS_None; }
 	bool IsPersistable() const { return (SolClassFlags & VCLASS_Persistable) != VCLASS_None; }
 	bool IsParametric() const { return (SolClassFlags & VCLASS_Parametric) != VCLASS_None; }
-	bool IsVNIEpicInternal() const { return (SolClassFlags & VCLASS_VNIEpicInternal) != VCLASS_None; }
 	bool IsErrIncomplete() const { return (SolClassFlags & VCLASS_Err_Incomplete) != VCLASS_None; }
 
 	void SetNativeBound() { SolClassFlags |= VCLASS_NativeBound; }

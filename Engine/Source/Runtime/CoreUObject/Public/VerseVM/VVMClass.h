@@ -164,8 +164,7 @@ struct VClass : VNamedType
 		Parametric = 1 << 5,
 		UniversallyAccessible = 1 << 6,
 		EpicInternal = 1 << 7,
-		VNIEpicInternal = 1 << 8,
-		Predicts = 1 << 9,
+		Predicts = 1 << 8,
 	};
 
 	EKind GetKind() const { return Kind; }
