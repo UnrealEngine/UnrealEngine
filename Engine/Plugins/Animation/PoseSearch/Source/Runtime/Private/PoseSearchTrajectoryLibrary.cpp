@@ -293,6 +293,7 @@ void UPoseSearchTrajectoryLibrary::UpdatePrediction_SimulateCharacterMovement(
 {
 	FTransformTrajectory TransformTrajectory = Trajectory;
 	UpdatePrediction_SimulateCharacterMovement(TransformTrajectory, TrajectoryData, TrajectoryDataDerived, TrajectoryDataSampling, DeltaTime);
+	Trajectory = TransformTrajectory;
 }
 
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
