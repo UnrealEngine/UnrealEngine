@@ -6570,8 +6570,3 @@ VPAPI_ATTR VkResult vpGetProfileVideoFormatStructureTypes(
     return result;
 }
 #endif  // VK_KHR_video_queue#pragma warning(push)
-#pragma warning(disable : 4191) // warning C4191: 'type cast': unsafe conversion
-
-
-
-#pragma warning(pop) // restore 4191
