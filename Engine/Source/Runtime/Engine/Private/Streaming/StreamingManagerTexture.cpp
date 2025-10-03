@@ -2066,6 +2066,11 @@ void FRenderAssetStreamingManager::UpdateResourceStreaming( float DeltaTime, boo
 
 	TickDeferredMipLevelChangeCallbacks();
 
+	if (GEnableAssetUpdateAbandons && GTickAbandonedRenderAssetUpdatesOnStreamingUpdate)
+	{
+		AbandonedRenderAssetUpdateManager.TickAbandoned();
+	}
+
 	if (bUseThreadingForPerf)
 	{
 		RenderAssetInstanceAsyncWork->StartBackgroundTask(GThreadPool);
@@ -2291,6 +2296,12 @@ void FRenderAssetStreamingManager::AddRenderedTextureStats(TMap<FString, FRender
 			OutRenderedTextureStats.Add(RenderAsset->GetName(), NewStats);
 		}
 	}
+}
+
+void FRenderAssetStreamingManager::OnRenderAssetUpdateAbandoned(UStreamableRenderAsset* OwningRenderAsset, TRefCountPtr<class FRenderAssetUpdate>& RenderAssetUpdate)
+{
+	check(GEnableAssetUpdateAbandons);
+	AbandonedRenderAssetUpdateManager.OnAbandoned(OwningRenderAsset, RenderAssetUpdate);
 }
 
 #if !UE_BUILD_SHIPPING

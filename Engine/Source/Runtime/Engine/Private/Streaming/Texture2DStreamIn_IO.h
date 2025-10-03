@@ -39,7 +39,7 @@ protected:
 	// Start an async task to cancel pending IO requests.
 	void Abort() override;
 
-	void FastCancel() override;
+	bool CanAbandon() const override;
 
 private:
 

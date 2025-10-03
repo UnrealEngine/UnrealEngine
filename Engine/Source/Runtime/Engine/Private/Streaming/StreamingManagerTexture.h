@@ -8,6 +8,7 @@ TextureStreamingManager.h: Definitions of classes used for texture streaming.
 
 #include "CoreMinimal.h"
 #include "ContentStreaming.h"
+#include "AbandonedRenderAssetUpdateManager.h"
 #include "Streaming/TextureStreamingHelpers.h"
 #include "Streaming/StreamingTexture.h"
 #include "Streaming/LevelTextureManager.h"
@@ -183,6 +184,8 @@ struct FRenderAssetStreamingManager final : public IRenderAssetStreamingManager
 	void PropagateLightingScenarioChange() override;
 
 	void AddRenderedTextureStats(TMap<FString, FRenderedTextureStats>& InOutRenderedTextureStats) override;
+
+	void OnRenderAssetUpdateAbandoned(UStreamableRenderAsset* OwningRenderAsset, TRefCountPtr<class FRenderAssetUpdate>& RenderAssetUpdate) override;
 
 	/**
 	 * Mark the textures/meshes with a timestamp. They're about to lose their location-based heuristic and we don't want them to
@@ -454,6 +457,8 @@ private:
 	// An event used to prevent FUpdateStreamingRenderAssetsTask from overlapping with related work
 	FGraphEventRef StreamingRenderAssetsSyncEvent;
 	TArray<FStreamingRenderAsset>& GetStreamingRenderAssetsAsyncSafe();
+
+	FAbandonedRenderAssetUpdateManager AbandonedRenderAssetUpdateManager;
 
 	friend bool TrackRenderAssetEvent( FStreamingRenderAsset* StreamingRenderAsset, UStreamableRenderAsset* RenderAsset, bool bForceMipLevelsToBeResident, const FRenderAssetStreamingManager* Manager);
 };
