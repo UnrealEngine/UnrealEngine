@@ -1471,6 +1471,8 @@ void UPCGEditorGraphNodeBase::OnConvertNode(const FPCGPreconfiguredInfo& Convers
 		{
 			FText ConversionTransactionName = FText::Format(INVTEXT("{0}: {1}"), LOCTEXT("PCGEditorConvertNode", "Convert Node"), PCGNode->GetDefaultTitle());
 			FScopedTransaction Transaction(*FPCGEditorCommon::ContextIdentifier, std::move(ConversionTransactionName), PCGGraph);
+			PCGNode->Modify();
+			PCGNode->GetSettings()->Modify();
 
 			if (!PCGNode->GetSettings()->ConvertNode(ConversionInfo))
 			{
