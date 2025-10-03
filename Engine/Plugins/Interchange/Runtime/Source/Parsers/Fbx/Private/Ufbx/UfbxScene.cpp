@@ -41,7 +41,7 @@ namespace UE::Interchange::Private
 			return TransformNode;
 		}
 
-		void InitHierarchyRecursively(FUfbxParser& Parser, UInterchangeBaseNodeContainer& NodeContainer, ufbx_node& Node, UInterchangeSceneNode* ParentSceneNode)
+		void InitHierarchyRecursively(FUfbxParser& Parser, UInterchangeBaseNodeContainer& NodeContainer, const ufbx_node& Node, UInterchangeSceneNode* ParentSceneNode)
 		{
 			Convert::FNodeNameAndUid NodeNameAndUid(Parser, ParentSceneNode, Node);
 			UInterchangeSceneNode* SceneNode = CreateTransformNode(Parser,
@@ -58,15 +58,34 @@ namespace UE::Interchange::Private
 		// Inspired by UE::Interchange::Private::FFbxScene::FindCommonJointRootNode, to match how FbxParser creates skeleton
 		// This function makes root of the skeleton to be a node just above topmost bone(node participating in skinning)
 		// Not sure why this is done like this in FBX SDK 
-		ufbx_node* FindSkeletonRoot(ufbx_node* Bone)
+		const ufbx_node* FindSkeletonRoot(const FUfbxParser& Parser, const ufbx_node* Bone)
 		{
 			while (Bone && Bone->parent)
 			{
 				ufbx_node* ParentNode = Bone->parent;
+
+				bool bIsBlenderArmatureBone = false;
+				ufbx_scene& Scene = *Parser.Scene;
+				if (Scene.metadata.exporter == UFBX_EXPORTER_BLENDER_ASCII ||
+					Scene.metadata.exporter == UFBX_EXPORTER_BLENDER_BINARY)
+				{
+					//Hack to support armature dummy node from blender
+					//Users do not want the null attribute node named armature which is the parent of the real root bone in blender fbx file
+					//This is a hack since if a rigid mesh group root node is named "armature" it will be skip
+					const FString ParentName = Parser.GetElementNameRaw(ParentNode->element);
+
+					const ufbx_node* GrandFather = ParentNode->parent;
+					
+					bIsBlenderArmatureBone = (GrandFather == nullptr || GrandFather == Scene.root_node) && (ParentName.Compare(TEXT("armature"), ESearchCase::IgnoreCase) == 0);
+				}
+				// Don't drop Armature bone with multiple nodes under armature since this will remove extra bones from the skeleton
+				const bool bIgnoreBlenderArmatureBone = ParentNode->children.count > 1;
+
 				if (ParentNode->parent &&
-					(ParentNode->attrib_type == UFBX_ELEMENT_EMPTY
-						|| ParentNode->attrib_type == UFBX_ELEMENT_MESH
-						|| ParentNode->attrib_type == UFBX_ELEMENT_BONE))
+					((ParentNode->attrib_type == UFBX_ELEMENT_EMPTY && (!bIsBlenderArmatureBone||bIgnoreBlenderArmatureBone)) || 
+						ParentNode->attrib_type == UFBX_ELEMENT_MESH || 
+						ParentNode->attrib_type == UFBX_ELEMENT_BONE)
+					&& ParentNode != Scene.root_node)
 				{
 					if (ParentNode->mesh && ParentNode->mesh->skin_deformers.count > 0)
 					{
@@ -121,7 +140,13 @@ namespace UE::Interchange::Private
 
 		UInterchangeSceneNode* SceneNode = *SceneNodeFound;
 
-		FTransform GeometryTransform = Convert::ConvertTransform(InNode.geometry_transform);
+		const bool bIsRootNode = &InNode == Parser.Scene->root_node;
+		if (bIsRootNode)
+		{
+			SceneNode->SetCustomIsSceneRoot(true);
+		}
+
+		const FTransform GeometryTransform = Convert::ConvertTransform(InNode.geometry_transform);
 		if (!GeometryTransform.Equals(FTransform::Identity))
 		{
 			SceneNode->SetCustomGeometricTransform(GeometryTransform);
@@ -242,7 +267,7 @@ namespace UE::Interchange::Private
 
 		SceneUtils::InitHierarchyRecursively(Parser, NodeContainer, *RootNode, nullptr);
 
-		for (ufbx_node* Node : Parser.Scene->nodes)
+		for (const ufbx_node* Node : Parser.Scene->nodes)
 		{
 			if (!ensureMsgf(Node, TEXT("Not expected ufbx scene nodes to contain a nullptr")))
 			{
@@ -251,7 +276,7 @@ namespace UE::Interchange::Private
 			
 			if (Node->bone)
 			{
-				if (uint32 SkeletonRoot = SceneUtils::FindSkeletonRoot(Node)->element_id)
+				if (uint32 SkeletonRoot = SceneUtils::FindSkeletonRoot(Parser, Node)->element_id)
 				{
 					CommonJointRootNodes.FindOrAdd(SkeletonRoot);
 				}
@@ -267,7 +292,7 @@ namespace UE::Interchange::Private
 	FString FUfbxScene::GetSkeletonRoot(ufbx_node* Node)
 	{
 		FString* SkeletonRootFound = SkeletonRootPerBone.Find(Node);
-		return SkeletonRootFound ? *SkeletonRootFound : Parser.GetNodeUid(*SceneUtils::FindSkeletonRoot(Node));
+		return SkeletonRootFound ? *SkeletonRootFound : Parser.GetNodeUid(*SceneUtils::FindSkeletonRoot(Parser, Node));
 	}
 }
 
