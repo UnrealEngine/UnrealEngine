@@ -894,6 +894,18 @@ const FPoseIndicesHistory* FPoseHistory::GetPoseIndicesHistory() const
 	return &PoseIndicesHistory;
 }
 
+int32 FPoseHistory::GetMaxNumPoses() const
+{
+	UE_MT_SCOPED_READ_ACCESS(PoseDataThreadSafeCounter);
+	return MaxNumPoses;
+}
+
+float FPoseHistory::GetSamplingInterval() const
+{
+	UE_MT_SCOPED_READ_ACCESS(PoseDataThreadSafeCounter);
+	return SamplingInterval;
+}
+
 void FPoseHistory::GenerateTrajectory(const UObject* AnimContext, float DeltaTime, const FPoseSearchTrajectoryData& TrajectoryData, const FPoseSearchTrajectoryData::FSampling& TrajectoryDataSampling)
 {
 	// @todo: Synchronize the FPoseSearchQueryTrajectorySample::AccumulatedSeconds of the generated trajectory with the FPoseHistoryEntry::AccumulatedSeconds of the captured poses

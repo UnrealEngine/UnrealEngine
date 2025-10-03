@@ -44,6 +44,7 @@ struct FTagToDatabases;
 // 
 //				Tick Island[k].PreTickFunction (that eventually generates the trajectories with all the updated CMCs or Mover)
 //
+//				Tick Actor[k][0] to have CBP running before and ABP or UAF on the same actor 0
 //				Tick Actor[k][0].SkeletalMeshComponent (or AnimNextComponent, that performs the MotionMatchInteraction queries for all the involved actors via DoSearch_AnyThread)
 // 
 //				Tick Island[k].PostTickFunction (currently just a threading fence for the execution of all the other SkeletalMeshComponent(s) or AnimNextComponent(s))
@@ -51,7 +52,10 @@ struct FTagToDatabases;
 //				for each Actor[k][i]
 //				{
 //					if (i != 0)
-//						Tick SkeletalMeshComponent[k][i] (or AnimNextComponent(s) that DoSearch_AnyThread get the cached result calculated by Tick Actor[k][0].SkeletalMeshComponent) in parallel
+//					{
+//						Tick Actor[k][i] to have CBP running before and ABP or UAF on the same actor i
+// 						Tick SkeletalMeshComponent[k][i] (or AnimNextComponent(s) that DoSearch_AnyThread get the cached result calculated by Tick Actor[k][0].SkeletalMeshComponent) in parallel
+//					}
 //				}
 //			}
 // - next frame UPoseSearchInteractionLibrary::MotionMatchInteraction_Pure(TArray<FPoseSearchInteractionAvailability> Availabilities, UObject* AnimInstance), with the context of all the published 

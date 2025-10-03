@@ -179,10 +179,8 @@ FArchive& operator<<(FArchive& Ar, FArchivedPoseHistory& Entry);
 
 struct FPoseHistory : public IPoseHistory
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FPoseHistory() = default;
 	virtual ~FPoseHistory() override = default;
-	UE_API PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FPoseHistory(const FPoseHistory& Other);
 	UE_API FPoseHistory(FPoseHistory&& Other);
@@ -220,12 +218,11 @@ struct FPoseHistory : public IPoseHistory
 	UE_API virtual void DebugDraw(FAnimInstanceProxy& AnimInstanceProxy, FColor Color) const override;
 #endif
 	// End of IPoseHistory interface
-	
-	int32 GetMaxNumPoses() const { return MaxNumPoses; }
-	float GetSamplingInterval() const { return SamplingInterval; }
+
+	UE_API int32 GetMaxNumPoses() const;
+	UE_API float GetSamplingInterval() const;
 
 private:
-
 	// caching MaxNumPoses, since FData::Entries.Max() is a padded number
 	int32 MaxNumPoses = 0;
 
