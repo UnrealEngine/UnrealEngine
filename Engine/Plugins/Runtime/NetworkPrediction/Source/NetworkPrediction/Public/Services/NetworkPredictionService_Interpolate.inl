@@ -410,7 +410,6 @@ public:
 
 	using ModelDef = InModelDef;
 	using StateTypes = typename ModelDef::StateTypes;
-	using InputType = typename StateTypes::InputType;
 	using SyncType = typename StateTypes::SyncType;
 	using AuxType = typename StateTypes::AuxType;
 	using SyncAuxType = TSyncAuxPair<StateTypes>;
@@ -462,7 +461,6 @@ public:
 			const int32 LocalFrame = ++InterpolationData.LastWrittenFrame;
 			
 			typename FInstance::FFrame& RecvFrame = InterpolationData.ClientRecvFrames[LocalFrame];
-			RecvFrame.InputCmd = ClientRecvData.InputCmd;
 			RecvFrame.SyncState = ClientRecvData.SyncState;
 			RecvFrame.AuxState = ClientRecvData.AuxState;
 			RecvFrame.SimTimeMS = ClientRecvData.SimTimeMS;
@@ -551,7 +549,7 @@ public:
 				
 				FNetworkPredictionDriver<ModelDef>::FinalizeFrame(InstanceData.Info.Driver, Instance.SyncState, Instance.AuxState);
 
-				InstanceData.Info.View->UpdateView(ToFrame, InterpolationTimeMS, ToFromData.InputCmd, ToFromData.SyncState, ToFromData.AuxState);
+				InstanceData.Info.View->UpdateView(ToFrame, InterpolationTimeMS, nullptr, ToFromData.SyncState, ToFromData.AuxState);
 
 				FNetworkPredictionDriver<ModelDef>::DispatchCues(&InstanceData.CueDispatcher.Get(), InstanceData.Info.Driver, FromFrame, InterpolationTimeMS, 0);
 				
@@ -593,7 +591,7 @@ public:
 				typename FInstance::FFrame& FrameData = Instance.ClientRecvFrames[FromFrame];
 				FNetworkPredictionDriver<ModelDef>::FinalizeFrame(InstanceData.Info.Driver, FrameData.SyncState, FrameData.AuxState);
 
-				InstanceData.Info.View->UpdateView(FromFrame, ActualTimeMS, FrameData.InputCmd, FrameData.SyncState, FrameData.AuxState);
+				InstanceData.Info.View->UpdateView(FromFrame, ActualTimeMS, nullptr, FrameData.SyncState, FrameData.AuxState);
 
 				FNetworkPredictionDriver<ModelDef>::DispatchCues(&InstanceData.CueDispatcher.Get(), InstanceData.Info.Driver, FromFrame, ActualTimeMS, 0);
 
@@ -632,11 +630,10 @@ private:
 		// All other services just care about 'latest received' state interpolating would benefit
 		// from storing all received frames. But this adds complications for just this one case.
 		// TClientRecvData also stores more than we would need to here - the InputCmd and ServerFrame aren't
-		// always relevant for independent interpolation. This just seems simpler.
+		// relevant for independent interpolation. This just seems simpler.
 
 		struct FFrame
 		{
-			TConditionalState<InputType> InputCmd;
 			TConditionalState<SyncType> SyncState;
 			TConditionalState<AuxType> AuxState;
 			int32 SimTimeMS;
