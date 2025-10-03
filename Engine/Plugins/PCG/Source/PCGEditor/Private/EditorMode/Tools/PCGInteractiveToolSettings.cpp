@@ -280,13 +280,11 @@ void UPCGInteractiveToolSettings::InitializeWorkingData(FName DataInstanceIdenti
 	Context.InteractiveTool = GetTypedOuter<UInteractiveTool>();
 	Context.PCGSettings = this;
 	Context.WorkingDataIdentifier = GetWorkingDataIdentifier(DataInstanceIdentifier);
-
-	FPCGInteractiveToolWorkingData* WorkingData = PCGComponent->ToolDataContainer.GetMutableTypedWorkingData<FPCGInteractiveToolWorkingData>(Context.WorkingDataIdentifier);
 	
 	if (EditActor.IsValid() && PCGComponent)
 	{
 		// If we don't find the requested working data, we create and initialize it
-		if(WorkingData == nullptr)
+		if (GetMutableTypedWorkingData(DataInstanceIdentifier) == nullptr)
 		{
 			TInstancedStruct<FPCGInteractiveToolWorkingData> NewToolWorkingData;
 			NewToolWorkingData.InitializeAsScriptStruct(Struct);
@@ -299,7 +297,7 @@ void UPCGInteractiveToolSettings::InitializeWorkingData(FName DataInstanceIdenti
 		}
 	}
 
-	WorkingData = GetMutableTypedWorkingData(DataInstanceIdentifier);
+	FPCGInteractiveToolWorkingData* WorkingData = GetMutableTypedWorkingData(DataInstanceIdentifier);
 	
 	if(!ensureMsgf(WorkingData, TEXT("Working Data has to be allocated at this point!.")))
 	{
