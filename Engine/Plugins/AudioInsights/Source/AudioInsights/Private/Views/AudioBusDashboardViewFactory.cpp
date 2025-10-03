@@ -75,6 +75,7 @@ namespace UE::Audio::Insights
 	{
 		AudioBusProvider->OnAudioBusAdded.Unbind();
 		AudioBusProvider->OnAudioBusRemoved.Unbind();
+		AudioBusProvider->OnAudioBusStarted.Unbind();
 		AudioBusProvider->OnAudioBusListUpdated.Unbind();
 		AudioBusProvider->OnTimeMarkerUpdated.Unbind();
 	}

@@ -58,6 +58,7 @@ namespace UE::Audio::Insights
 	{
 		SubmixProvider->OnSubmixAdded.Unbind();
 		SubmixProvider->OnSubmixRemoved.Unbind();
+		SubmixProvider->OnSubmixLoaded.Unbind();
 		SubmixProvider->OnSubmixListUpdated.Unbind();
 		SubmixProvider->OnTimeMarkerUpdated.Unbind();
 	}
