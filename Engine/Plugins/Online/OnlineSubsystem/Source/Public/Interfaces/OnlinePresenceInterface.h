@@ -67,87 +67,28 @@ namespace EOnlinePresenceState
 	/** 
 	 * @return the stringified version of the enum passed in 
 	 */
-	inline const TCHAR* ToString(EOnlinePresenceState::Type EnumVal)
-	{
-		switch (EnumVal)
-		{
-		case Online:
-			return TEXT("Online");
-		case Offline:
-			return TEXT("Offline");
-		case Away:
-			return TEXT("Away");
-		case ExtendedAway:
-			return TEXT("ExtendedAway");
-		case DoNotDisturb:
-			return TEXT("DoNotDisturb");
-		case Chat:
-			return TEXT("Chat");
-		}
-		return TEXT("");
-	}
+	ONLINESUBSYSTEM_API const TCHAR* ToString(EOnlinePresenceState::Type EnumVal);
 
 	/**
 	 * @return EOnlinePresenceState from the string passed in
 	 */
-	inline EOnlinePresenceState::Type FromString(const TCHAR* StringVal)
-	{
-		if (FCString::Stricmp(StringVal, TEXT("Online")) == 0)
-		{
-			return EOnlinePresenceState::Online;
-		}
-		else if (FCString::Stricmp(StringVal, TEXT("Offline")) == 0)
-		{
-			return EOnlinePresenceState::Offline;
-		}
-		else if (FCString::Stricmp(StringVal, TEXT("Away")) == 0)
-		{
-			return EOnlinePresenceState::Away;
-		}
-		else if (FCString::Stricmp(StringVal, TEXT("ExtendedAway")) == 0)
-		{
-			return EOnlinePresenceState::ExtendedAway;
-		}
-		else if (FCString::Stricmp(StringVal, TEXT("DoNotDisturb")) == 0)
-		{
-			return EOnlinePresenceState::DoNotDisturb;
-		}
-		else if (FCString::Stricmp(StringVal, TEXT("Chat")) == 0)
-		{
-			return EOnlinePresenceState::Chat;
-		}
-		// Default to Offline / generally unavailable
-		return EOnlinePresenceState::Offline;
-	}
+	ONLINESUBSYSTEM_API EOnlinePresenceState::Type FromString(const TCHAR* StringVal);
 
-	static FText OnlineText =  NSLOCTEXT("OnlinePresence", "Online", "Online");
-	static FText OfflineText =  NSLOCTEXT("OnlinePresence", "Offline", "Offline");
-	static FText AwayText =  NSLOCTEXT("OnlinePresence", "Away", "Away");
-	static FText DoNotDisturbText =  NSLOCTEXT("OnlinePresence", "DoNotDisturb", "Do Not Disturb");
-	static FText ChatText =  NSLOCTEXT("OnlinePresence", "Chat", "Chat");
+	UE_DEPRECATED(5.8, "Use ToLocText(EOnlinePresenceState::Online)")
+	extern ONLINESUBSYSTEM_API const FText OnlineText;
+	UE_DEPRECATED(5.8, "Use ToLocText(EOnlinePresenceState::Offline)")
+	extern ONLINESUBSYSTEM_API const FText OfflineText;
+	UE_DEPRECATED(5.8, "Use ToLocText(EOnlinePresenceState::Away)")
+	extern ONLINESUBSYSTEM_API const FText AwayText;
+	UE_DEPRECATED(5.8, "Use ToLocText(EOnlinePresenceState::DoNotDisturb)")
+	extern ONLINESUBSYSTEM_API const FText DoNotDisturbText;
+	UE_DEPRECATED(5.8, "Use ToLocText(EOnlinePresenceState::Chat)")
+	extern ONLINESUBSYSTEM_API const FText ChatText;
+
 	/** 
 	 * @return the loc text version of the enum passed in 
 	 */
-	inline const FText ToLocText(EOnlinePresenceState::Type EnumVal)
-	{
-		switch (EnumVal)
-		{
-		case Online:
-			return OnlineText;
-		case Offline:
-			return OfflineText;
-		case ExtendedAway:
-			// falls through to return away text
-		case Away:
-			return AwayText;
-		case DoNotDisturb:
-			return DoNotDisturbText;
-		case Chat:
-			return ChatText;
-		}
-		return FText::GetEmpty();
-	}
-
+	ONLINESUBSYSTEM_API const FText ToLocText(EOnlinePresenceState::Type EnumVal);
 }
 
 class FOnlineUserPresenceStatus
