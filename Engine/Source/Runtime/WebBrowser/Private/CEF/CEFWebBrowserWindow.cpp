@@ -427,8 +427,8 @@ FCEFWebBrowserWindow::FCEFWebBrowserWindow(CefRefPtr<CefBrowser> InBrowser, CefR
 	check(InBrowser.get() != nullptr);
 	check(!bUsingAcceleratedPaint || CanSupportAcceleratedPaint()); // make sure if accelerated paint is selected we can support it
 
-	UpdatableTextures[0] = nullptr;
-	UpdatableTextures[1] = nullptr;
+	UpdatableTextures[PET_VIEW] = nullptr;
+	UpdatableTextures[PET_POPUP] = nullptr;
 
 	if (!CreateInitialTextures())
 	{
@@ -449,17 +449,21 @@ FCEFWebBrowserWindow::FCEFWebBrowserWindow(CefRefPtr<CefBrowser> InBrowser, CefR
 
 void FCEFWebBrowserWindow::ReleaseTextures()
 {
-	for (int I = 0; I < 2; ++I)
+	for (int Type : { PET_VIEW, PET_POPUP })
 	{
-		if (UpdatableTextures[I] != nullptr)
+		if (UpdatableTextures[Type] != nullptr)
 		{
-			FSlateUpdatableTexture* TextureToRelease = UpdatableTextures[I];
+			FSlateUpdatableTexture* TextureToRelease = UpdatableTextures[Type];
 
 			if (IsInGameThread())
 			{
 				if (FSlateApplication::IsInitialized())
 				{
-					if (FSlateRenderer* Renderer = FSlateApplication::Get().GetRenderer())
+					if (RHIRenderHelper)
+					{
+						RHIRenderHelper->ReleaseSlateUpdatableTexture(TextureToRelease);
+					}
+					else if (FSlateRenderer* Renderer = FSlateApplication::Get().GetRenderer())
 					{
 						Renderer->ReleaseUpdatableTexture(TextureToRelease);
 					}
@@ -467,11 +471,15 @@ void FCEFWebBrowserWindow::ReleaseTextures()
 			}
 			else if (FTaskGraphInterface::IsRunning())
 			{
-				AsyncTask(ENamedThreads::GameThread, [TextureToRelease]()
+				AsyncTask(ENamedThreads::GameThread, [this, TextureToRelease]()
 				{
 					if (FSlateApplication::IsInitialized())
 					{
-						if (FSlateRenderer* Renderer = FSlateApplication::Get().GetRenderer())
+						if (RHIRenderHelper)
+						{
+							RHIRenderHelper->ReleaseSlateUpdatableTexture(TextureToRelease);
+						}
+						else if (FSlateRenderer* Renderer = FSlateApplication::Get().GetRenderer())
 						{
 							Renderer->ReleaseUpdatableTexture(TextureToRelease);
 						}
@@ -479,7 +487,7 @@ void FCEFWebBrowserWindow::ReleaseTextures()
 				});
 			}
 
-			UpdatableTextures[I] = nullptr;
+			UpdatableTextures[Type] = nullptr;
 		}
 	}
 }
@@ -497,43 +505,46 @@ bool FCEFWebBrowserWindow::CreateInitialTextures()
 
 			if (bUsingAcceleratedPaint)
 			{
-				if (FCEFWebBrowserWindowRHIHelper::BUseRHIRenderer() && RHIRenderHelper == nullptr)
+				if (FCEFWebBrowserWindowRHIHelper::BUseSupportedRHIRenderer() && !RHIRenderHelper)
 				{
-					RHIRenderHelper = new FCEFWebBrowserWindowRHIHelper;
+					RHIRenderHelper.Reset(new FCEFWebBrowserWindowRHIHelper);
+
+					// Render a transparent texture until we receive the first update from CEF
+					UpdatableTextures[PET_VIEW] = RHIRenderHelper->CreateSlateUpdatableTexture({ 1, 1 });
+					UpdatableTextures[PET_POPUP] = RHIRenderHelper->CreateSlateUpdatableTexture({ 1, 1 });
+
+					return true;
 				}
-				
-				// the accelerated paint path attaches to the texture at render time as we don't know its details until then
-				UpdatableTextures[0] = nullptr;
-				UpdatableTextures[1] = nullptr;
-				return true;
+
+				return false;
 			}
 
 			// Create a transparent dummy texture for our buffers which will prevent slate from applying an 
 			// undesirable quad if it happens to ask for this buffer before we get a chance to paint to it.
 			TArray<uint8> RawData;
 			RawData.AddZeroed(4);
-			UpdatableTextures[0] = Renderer->CreateUpdatableTexture(1, 1);
+			UpdatableTextures[PET_VIEW] = Renderer->CreateUpdatableTexture(1, 1);
 
 			if (Renderer->HasLostDevice())
 			{
 				return false;
 			}
 
-			UpdatableTextures[0]->UpdateTextureThreadSafeRaw(1, 1, RawData.GetData());
+			UpdatableTextures[PET_VIEW]->UpdateTextureThreadSafeRaw(1, 1, RawData.GetData());
 
 			if (Renderer->HasLostDevice())
 			{
 				return false;
 			}
 
-			UpdatableTextures[1] = Renderer->CreateUpdatableTexture(1, 1);
+			UpdatableTextures[PET_POPUP] = Renderer->CreateUpdatableTexture(1, 1);
 
 			if (Renderer->HasLostDevice())
 			{
 				return false;
 			}
 
-			UpdatableTextures[1]->UpdateTextureThreadSafeRaw(1, 1, RawData.GetData());
+			UpdatableTextures[PET_POPUP]->UpdateTextureThreadSafeRaw(1, 1, RawData.GetData());
 
 			if (Renderer->HasLostDevice())
 			{
@@ -563,10 +574,6 @@ FCEFWebBrowserWindow::~FCEFWebBrowserWindow()
 	ReleaseTextures();
 
 	BufferedVideo.Reset();
-	if (RHIRenderHelper != nullptr)
-	{
-		delete RHIRenderHelper;
-	}
 
 	UE_LOG(LogWebBrowser, Log, TEXT("Deleting browser for Url=%s."), *CurrentUrl);
 }
@@ -587,31 +594,13 @@ TSharedRef<SViewport> FCEFWebBrowserWindow::CreateWidget()
 		SNew(SViewport)
 		.EnableGammaCorrection(false)
 		.EnableBlending(bUseTransparency)
-		.IgnoreTextureAlpha(!bUseTransparency)
-		.RenderTransform(this, &FCEFWebBrowserWindow::GetWebBrowserRenderTransform);
+		.IgnoreTextureAlpha(!bUseTransparency);
 
 #if !PLATFORM_LINUX
 	Ime->CacheBrowserSlateInfo(BrowserWidgetRef);
 #endif
 
 	return BrowserWidgetRef;
-}
-
-TOptional<FSlateRenderTransform> FCEFWebBrowserWindow::GetWebBrowserRenderTransform() const
-{
-	TOptional<FSlateRenderTransform> LocalRenderTransform = FSlateRenderTransform();
-	if (bUsingAcceleratedPaint)
-	{
-		if (RHIRenderHelper != nullptr)
-		{
-			LocalRenderTransform = RHIRenderHelper->GetWebBrowserRenderTransform();
-		}
-		else
-		{
-			LocalRenderTransform = FSlateRenderTransform(Concatenate(FScale2D(1, -1), FVector2D(0, ViewportSize.Y)));
-		}
-	}
-	return LocalRenderTransform;
 }
 
 bool FCEFWebBrowserWindow::BlockInputInDirectHwndMode() const
@@ -700,9 +689,9 @@ void FCEFWebBrowserWindow::SetViewportSize(FIntPoint WindowSize, FIntPoint Windo
 
 FSlateShaderResource* FCEFWebBrowserWindow::GetTexture(bool bIsPopup)
 {
-	if (UpdatableTextures[bIsPopup?1:0] != nullptr)
+	if (UpdatableTextures[bIsPopup? PET_POPUP : PET_VIEW] != nullptr)
 	{
-		return UpdatableTextures[bIsPopup?1:0]->GetSlateResource();
+		return UpdatableTextures[bIsPopup? PET_POPUP : PET_VIEW]->GetSlateResource();
 	}
 	return nullptr;
 }
@@ -1986,7 +1975,7 @@ void FCEFWebBrowserWindow::OnPaint(CefRenderHandler::PaintElementType Type, cons
 #if UE_CEF_HAS_RESIZE_BUG
 	const FIntPoint PaintedBufferSize(Width / ViewportDPIScaleFactor, Height / ViewportDPIScaleFactor);
 	bHasCorrectNativeCefBuffer = (PaintedBufferSize == ViewportSize);
-	if (IsUsingCapturedCefBuffer()) 
+	if (CapturedCefBuffer.IsValid())
 	{
 		// We attempt to capture a good CEF buffer, especially when it is correct. The CEF buffer size does not actually need to match the viewport
 		// size to end up being captured, but also may not be captured if it fails another test (which we skip if we know we have the correct CEF
@@ -2004,10 +1993,9 @@ void FCEFWebBrowserWindow::OnPaint(CefRenderHandler::PaintElementType Type, cons
 		bUsingAcceleratedPaint = false;
 		if (UpdatableTextures[Type] != nullptr)
 		{
-			if (FSlateRenderer* const Renderer = GetRenderer())
+			if (RHIRenderHelper)
 			{
-				Renderer->ReleaseUpdatableTexture(UpdatableTextures[Type]);
-				HandleRenderingError();
+				RHIRenderHelper->ReleaseSlateUpdatableTexture(UpdatableTextures[Type]);
 				UpdatableTextures[Type] = nullptr;
 			}
 		}
@@ -2040,7 +2028,7 @@ void FCEFWebBrowserWindow::OnPaint(CefRenderHandler::PaintElementType Type, cons
 			// When resizing the view, the last frame we receive occasionally still has a previous viewport size,
 			// which results in contents looking stretched or with black borders.
 #if UE_CEF_HAS_RESIZE_BUG
-			if (!IsUsingCapturedCefBuffer() && Type == PET_VIEW && !bHasCorrectNativeCefBuffer)
+			if (!CapturedCefBuffer.IsValid() && Type == PET_VIEW && !bHasCorrectNativeCefBuffer)
 			{
 				// Note that calling Invalidate() doesn't work here, and there's no other CEF API to trigger a repaint.
 				InternalCefBrowser->GetHost()->WasHidden(true);
@@ -2115,38 +2103,20 @@ void FCEFWebBrowserWindow::OnAcceleratedPaint(CefRenderHandler::PaintElementType
 		return;
 	LastPaintedSharedHandle = SharedHandle;
 #endif
-	FIntRect Dirty = (DirtyRects.size() == 1) ? FIntRect(DirtyRects[0].x, DirtyRects[0].y, DirtyRects[0].x + DirtyRects[0].width, DirtyRects[0].y + DirtyRects[0].height) : FIntRect();
-	if (UpdatableTextures[Type] == nullptr)
-	{
-		if (FSlateRenderer* const Renderer = GetRenderer())
-		{
-			if (RHIRenderHelper)
-			{
-				UpdatableTextures[Type] = RHIRenderHelper->CreateTexture(SharedHandle);
-			}
-			else
-			{
-				UpdatableTextures[Type] = Renderer->CreateSharedHandleTexture(SharedHandle);
-			}
-			Dirty = FIntRect(); // force a fully copy when we make a new texture
-			HandleRenderingError();
-		}
-	}
-	if (UpdatableTextures[Type] != nullptr)
-	{
-#if PLATFORM_WINDOWS
-		if (RHIRenderHelper)
-		{
-			RHIRenderHelper->UpdateSharedHandleTexture(SharedHandle, UpdatableTextures[Type], Dirty.Scale(ViewportDPIScaleFactor));
-		}
-		else
-		{
-			UpdatableTextures[Type]->UpdateTextureThreadSafeWithKeyedTextureHandle(SharedHandle, 1, 0, Dirty.Scale(ViewportDPIScaleFactor));
-		}
-#else
-		UpdatableTextures[Type]->UpdateTextureThreadSafeWithKeyedTextureHandle(SharedHandle, 1, 0, Dirty.Scale(ViewportDPIScaleFactor));
-#endif
 
+	FIntRect DirtyRect = (DirtyRects.size() == 1) ? FIntRect(DirtyRects[0].x, DirtyRects[0].y, DirtyRects[0].x + DirtyRects[0].width, DirtyRects[0].y + DirtyRects[0].height) : FIntRect();
+	FIntRect ViewportRect = FIntRect(0, 0, ViewportSize.X, ViewportSize.Y).Scale(ViewportDPIScaleFactor);
+	bHasCorrectNativeCefBuffer = (DirtyRect == ViewportRect);
+
+	// During resizing, CEF occasionally sends textures with black bars either above/below or left/right and distorted content in between, we want to ignore these textures.
+	// Fortunately, the DirtyRect for these textures (and only these) has a non-zero X/Y depending on the black bars orientation, so we can detect them without inspecting the content.
+	if (DirtyRect.Min.X > 0 || DirtyRect.Min.Y > 0)
+	{
+		return;
+	}
+
+	if (RHIRenderHelper && RHIRenderHelper->CopySharedTextureSync(UpdatableTextures[Type], SharedHandle, DirtyRect))
+	{
 		bNeedsRedraw = true;
 		if (Type == PET_POPUP && bShowPopupRequested)
 		{
@@ -2159,7 +2129,6 @@ void FCEFWebBrowserWindow::OnAcceleratedPaint(CefRenderHandler::PaintElementType
 			FIntRect PopupRect = FIntRect(PopupPosition, PopupPosition + PopupSize);
 			OnShowPopup().Broadcast(PopupRect);
 		}
-
 	}
 
 	bIsInitialized = true;
@@ -2584,21 +2553,14 @@ CefMouseEvent FCEFWebBrowserWindow::GetCefMouseEvent(const FGeometry& MyGeometry
 {
 	CefMouseEvent Event;
 
-	FGeometry MouseGeometry = MyGeometry;
-	if (bUsingAcceleratedPaint)
-	{
-		// undo the texture flip if we are using accelerated rendering
-		MouseGeometry = MyGeometry.MakeChild(FSlateRenderTransform(FScale2D(1, -1)));
-	}
-
-	float DPIScale = MouseGeometry.Scale;
+	float DPIScale = MyGeometry.Scale;
 	if (TSharedPtr<SWindow> ParentWindowPtr = ParentWindow.Pin())
 	{
 		DPIScale /= ParentWindowPtr->GetNativeWindow()->GetDPIScaleFactor();
 	}
 
 
-	FVector2D LocalPos = MouseGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()) * DPIScale;
+	FVector2D LocalPos = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()) * DPIScale;
 	if (bIsPopup)
 	{
 		LocalPos += PopupPosition;
@@ -2655,30 +2617,11 @@ bool FCEFWebBrowserWindow::CanSupportAcceleratedPaint()
 		return false;
 	}
 
-	static bool ForceAcceleratedPaint = FParse::Param(FCommandLine::Get(), TEXT("forcecefaccelpaint"));
-	if (ForceAcceleratedPaint)
-	{
-		return true;
-	}
-
 	// Use off screen rendering so we can integrate with our windows
 #if PLATFORM_LINUX
 	return false;
 #elif PLATFORM_WINDOWS
-	return false;
-	/*
-	static bool Windows10OrAbove = FWindowsPlatformMisc::VerifyWindowsVersion(10, 0); //Win10
-	if (Windows10OrAbove == false)
-	{
-		return  -false;
-	}
-
-	// match the logic in GetStandardStandaloneRenderer() from StandaloneRenderer.cpp to check for the OGL slate renderer
-	if (FParse::Param(FCommandLine::Get(), TEXT("opengl")))
-	{
-		return false;
-	}
-	return true;*/
+	return FCEFWebBrowserWindowRHIHelper::BUseSupportedRHIRenderer();
 #elif PLATFORM_MAC
 	return false; // Needs RHI support for the CreateSharedHandleTexture call
 #else
@@ -2693,10 +2636,6 @@ void FCEFWebBrowserWindow::UpdateCachedGeometry(const FGeometry& AllottedGeometr
 	// Forward along the geometry for use by IME
 	Ime->UpdateCachedGeometry(AllottedGeometry);
 #endif
-	if (RHIRenderHelper)
-	{
-		RHIRenderHelper->UpdateCachedGeometry(AllottedGeometry);
-	}
 }
 
 void FCEFWebBrowserWindow::CheckTickActivity()
@@ -2940,10 +2879,10 @@ void FCEFWebBrowserWindow::SetUseCapturedCefBuffer(const bool bValue)
 #endif
 }
 
-bool FCEFWebBrowserWindow::IsUsingCapturedCefBuffer() const
+bool FCEFWebBrowserWindow::HasResizeBug() const
 {
 #if UE_CEF_HAS_RESIZE_BUG
-	return CapturedCefBuffer.IsValid();
+	return true;
 #else
 	return false;
 #endif

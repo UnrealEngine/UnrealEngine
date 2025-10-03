@@ -86,14 +86,17 @@ public class WebBrowser : ModuleRules
 			PublicSystemLibraries.Add("libjnigraphics");
 		}
 
+		if (Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "DX11");
+		}
+
 		if (Target.Platform == UnrealTargetPlatform.Win64
 		||  Target.Platform == UnrealTargetPlatform.Mac
 		||  Target.Platform == UnrealTargetPlatform.Linux)
 		{
 			PrivateDependencyModuleNames.Add("CEF3Utils");
-			AddEngineThirdPartyPrivateStaticDependencies(Target,
-				"CEF3"
-				);
+			AddEngineThirdPartyPrivateStaticDependencies(Target, "CEF3");
 
 			if (Target.Type != TargetType.Server)
 			{
