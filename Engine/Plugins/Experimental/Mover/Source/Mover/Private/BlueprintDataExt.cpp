@@ -254,3 +254,10 @@ void FMoverDictionaryData::Merge(const FMoverDataStructBase& From)
 	}
 	
 }
+
+
+bool FMoverDictionaryData::ShouldReconcile(const FMoverDataStructBase& AuthorityState) const
+{
+	// This type isn't set up to cause reconciliation.
+	return false;
+}
