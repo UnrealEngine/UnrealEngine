@@ -24,8 +24,7 @@ namespace GeometryCollection::Facades
 	const FName FVertexBoneWeightsFacade::GeometryLODAttributeName = "GeometryLOD";
 
 	// Deprecated
-	const FName FVertexBoneWeightsFacade::DeprecatedBoneWeightsAttributeName = "BoneWeight";
-	const FName FVertexBoneWeightsFacade::DeprecatedBoneIndicesAttributeName = "BoneWeightIndex";
+	const FName FVertexBoneWeightsFacade::DeprecatedBoneIndicesAttributeName = "BoneWeightsIndex";
 	const FName FVertexBoneWeightsFacade::DeprecatedKinematicFlagAttributeName = "Kinematic";
 	
 	FVertexBoneWeightsFacade::FVertexBoneWeightsFacade(FManagedArrayCollection& InCollection, const bool bInInternalWeights)
@@ -91,6 +90,12 @@ namespace GeometryCollection::Facades
 	bool FVertexBoneWeightsFacade::IsValid() const
 	{
 		return BoneIndicesAttribute.IsValid() && BoneWeightsAttribute.IsValid() && KinematicWeightAttribute.IsValid() && SkeletalMeshAttribute.IsValid() && GeometryLODAttribute.IsValid();
+	}
+
+	bool FVertexBoneWeightsFacade::HasValidBoneIndicesAndWeights() const
+	{
+		return (ConstCollection.HasAttribute(DeprecatedBoneIndicesAttributeName, FGeometryCollection::VerticesGroup) 
+			|| BoneIndicesAttribute.IsValid()) && BoneWeightsAttribute.IsValid();
 	}
 
 	void FVertexBoneWeightsFacade::ModifyGeometryBinding(const int32 GeometryIndex, const TObjectPtr<UObject>& SkeletalMesh, const int32 GeometryLOD)
@@ -231,26 +236,12 @@ namespace GeometryCollection::Facades
 
 	const TManagedArray< TArray<float> >* FVertexBoneWeightsFacade::FindBoneWeights()  const
 	{
-		if(ConstCollection.HasAttribute(DeprecatedBoneWeightsAttributeName, FGeometryCollection::VerticesGroup))
-		{
-			return ConstCollection.FindAttribute<TArray<float>>(DeprecatedBoneWeightsAttributeName, FGeometryCollection::VerticesGroup);
-		}
-		else
-		{
-			return BoneWeightsAttribute.Find();
-		}
+		return BoneWeightsAttribute.Find();
 	}
 	
 	const TManagedArray< TArray<float> >& FVertexBoneWeightsFacade::GetBoneWeights() const
 	{
-		if(ConstCollection.HasAttribute(DeprecatedBoneWeightsAttributeName, FGeometryCollection::VerticesGroup))
-		{
-			return ConstCollection.GetAttribute<TArray<float>>(DeprecatedBoneWeightsAttributeName, FGeometryCollection::VerticesGroup);
-		}
-		else
-		{
-			return BoneWeightsAttribute.Get();
-		}
+		return BoneWeightsAttribute.Get();
 	}
 
 	//

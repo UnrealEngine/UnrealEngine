@@ -1383,7 +1383,7 @@ namespace Chaos::Softs
 								typedef GeometryCollection::Facades::FVertexBoneWeightsFacade FWeightsFacade;
 								bool bParticleTouched = false;
 								FWeightsFacade WeightsFacade(Rest);
-								if (WeightsFacade.IsValid())
+								if (WeightsFacade.HasValidBoneIndicesAndWeights())
 								{
 									int32 NumObjectVertices = Rest.NumElements(FGeometryCollection::VerticesGroup);
 									int32 ObjectVertexIndex = SolverParticleToObjectVertexIndex(Index);

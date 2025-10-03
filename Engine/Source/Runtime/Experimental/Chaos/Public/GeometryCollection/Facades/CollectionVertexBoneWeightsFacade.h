@@ -54,6 +54,9 @@ namespace GeometryCollection::Facades
 		/** Is the Facade defined on the collection? */
 		CHAOS_API bool IsValid() const;
 
+		/** Does the collection have bone weight and indices defined? */
+		CHAOS_API bool HasValidBoneIndicesAndWeights() const;
+
 		/** Add bone weight based on the kinematic bindings. */
 		CHAOS_API void AddBoneWeightsFromKinematicBindings();
 
@@ -119,7 +122,6 @@ namespace GeometryCollection::Facades
 
 		/** Deprecated names for attributes */
 		static const FName DeprecatedBoneIndicesAttributeName;
-		static const FName DeprecatedBoneWeightsAttributeName;
 		static const FName DeprecatedKinematicFlagAttributeName;
 		
 		const FManagedArrayCollection& ConstCollection;
