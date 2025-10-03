@@ -1235,7 +1235,7 @@ namespace HordeServer.VersionControl.Perforce
 				}
 
 				using TelemetrySpan span = PerforceService._tracer.StartActiveSpan($"{nameof(Perforce.PerforceService)}.{nameof(PerforceService.CommitSource)}.{nameof(FindAsync)}");
-				span.SetAttribute("stream", StreamConfig.ClusterName);
+				span.SetAttribute("stream", StreamConfig.Name);
 				span.SetAttribute("minChange", minChange ?? -2);
 				span.SetAttribute("maxChange", maxChange ?? -2);
 				span.SetAttribute("maxResults", maxResults ?? -1);

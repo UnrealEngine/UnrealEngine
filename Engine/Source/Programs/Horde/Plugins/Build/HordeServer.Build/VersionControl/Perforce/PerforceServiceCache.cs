@@ -632,6 +632,12 @@ namespace HordeServer.VersionControl.Perforce
 
 				int numResults = 0;
 				_owner._logger.LogDebug("Querying Perforce cache for {StreamId} commits from {MinChange} to {MaxChange} (max: {MaxResults}, tags: {Tags})", StreamConfig.Id, minChange ?? -2, maxChange ?? -2, maxResults ?? -1, (tags == null || tags.Count == 0) ? "none" : String.Join("/", tags.Select(x => x.ToString())));
+				
+				using TelemetrySpan span = _owner._tracer.StartActiveSpan($"{nameof(Perforce.PerforceService)}.{nameof(CachedCommitSource)}.{nameof(FindAsync)}");
+				span.SetAttribute("stream", StreamConfig.Name);
+				span.SetAttribute("minChange", minChange ?? -2);
+				span.SetAttribute("maxChange", maxChange ?? -2);
+				span.SetAttribute("maxResults", maxResults ?? -1);
 
 				CacheState state = await _owner._mongoService.GetSingletonAsync<CacheState>(cancellationToken);
 				if (state.Clusters.TryGetValue(StreamConfig.ClusterName, out ClusterState? clusterState))
