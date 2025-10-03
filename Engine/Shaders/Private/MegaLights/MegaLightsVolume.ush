@@ -124,7 +124,7 @@ float3 GetMegaLightsVolumeLighting(
 	OutL = 0.0f;
 
 #if !TRANSLUCENCY_LIGHTING_VOLUME
-	if (VolumetricScatteringIntensity > 0.0f)
+	if (VolumetricScatteringIntensity > 0.0f || bUnifiedVolumeSampling)
 #endif
 	{
 		const bool bSoftFadeEnabled = LightSoftFading > 0;
