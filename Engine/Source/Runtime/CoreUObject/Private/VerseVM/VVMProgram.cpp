@@ -73,6 +73,7 @@ void VProgram::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(TupleTypeMap, TEXT("TupleTypeMap"));
 	Visitor.Visit(ImportMap, TEXT("ImportMap"));
 	Visitor.Visit(Intrinsics, TEXT("Intrinsics"));
+	Visitor.Visit(UpdatePersistentWeakMapPlayer, TEXT("UpdatePersistentWeakMapPlayer"));
 }
 
 void VProgram::Reset(FAllocationContext Context)
