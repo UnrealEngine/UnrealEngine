@@ -30,7 +30,7 @@ namespace EpicGames.Horde
 		/// <param name="logger"></param>
 		public HordeHttpMessageHandler(ILogger<HordeHttpMessageHandler> logger)
 		{
-			_instance = new SocketsHttpHandler();
+			_instance = HttpMessageHandlers.CreateDefaultHandler();
 			_instance = new PolicyHttpMessageHandler(request => CreateDefaultTimeoutRetryPolicy(request, logger)) { InnerHandler = _instance };
 			_instance = new PolicyHttpMessageHandler(request => CreateHordeTransientErrorPolicy(request, logger)) { InnerHandler = _instance };
 		}

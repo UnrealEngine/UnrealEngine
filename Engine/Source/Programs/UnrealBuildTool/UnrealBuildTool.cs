@@ -271,6 +271,12 @@ namespace UnrealBuildTool
 			public string? TelemetrySession = null;
 
 			/// <summary>
+			/// Whether telemetry/horde should use ipv6 or not. If network does not support ipv6 then using ipv6 can cause multi-second stalls
+			/// </summary>
+			[XmlConfigFile(Category = "BuildConfiguration")]
+			public bool bUseIpv6 { get; set; } = true;
+
+			/// <summary>
 			/// Initialize the options with the given command line arguments
 			/// </summary>
 			/// <param name="Arguments"></param>
@@ -551,6 +557,11 @@ namespace UnrealBuildTool
 					}
 
 					XmlConfig.ApplyTo(Options);
+				}
+
+				if (!Options.bUseIpv6)
+				{
+					HttpMessageHandlers.UseIpv6DnsResolving = false;
 				}
 
 				// Start prefetching the contents of the engine folder
