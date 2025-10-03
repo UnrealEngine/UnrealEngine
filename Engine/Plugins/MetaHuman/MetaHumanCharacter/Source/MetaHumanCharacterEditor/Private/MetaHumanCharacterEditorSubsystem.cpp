@@ -4335,7 +4335,7 @@ void UMetaHumanCharacterEditorSubsystem::ApplyBodyState(
 	if (InUpdateMode == EBodyMeshUpdateMode::Minimal)
 	{
 		UpdateBodyMeshInternal(InCharacterData, VerticesAndVertexNormals, ELodUpdateOption::LOD0Only, /*bInUpdateFromStateDna*/ false);
-		UpdateFaceFromBodyInternal(InCharacterData, ELodUpdateOption::LOD0Only, /*bInUpdateNeutral*/ false);
+		UpdateFaceFromBodyInternal(InCharacterData, ELodUpdateOption::LOD0AndLOD1Only, /*bInUpdateNeutral*/ false);
 	}
 	else
 	{
