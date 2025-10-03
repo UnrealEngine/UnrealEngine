@@ -15,7 +15,7 @@ enum class EInterchangeUsdPrimvar : uint8
 	/** Store only primvars in the Mesh Description used for baking to textures (basically <geompropvalue> node from MaterialX shadergraphs that are converted to <image>)*/
 	Bake,
 
-	/** Store all primvars in the MeshDescription, regardless*/
+	/** Store all primvars in the MeshDescription */
 	All
 };
 
