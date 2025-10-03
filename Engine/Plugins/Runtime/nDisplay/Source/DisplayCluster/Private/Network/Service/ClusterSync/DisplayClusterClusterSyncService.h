@@ -34,6 +34,19 @@ public:
 	virtual void KillSession(const FString& NodeId) override;
 	//~ End IDisplayClusterServer
 
+public:
+
+	/**
+	 * This is a temporary workaround (quick fix) for 5.7.
+	 * The goal is to fix a race condition by providing the ability to handle EndFrame barrier
+	 * sync callback. In 5.8, this code will be re-written in more generic way. The abstract
+	 * FDisplayClusterService will provide a full set of API functions to access any barriers.
+	 */
+	IDisplayClusterBarrier* GetFrameEndBarrier()
+	{
+		return BarrierFrameEnd.Get();
+	}
+
 protected:
 
 	/** Creates session instance for this service */

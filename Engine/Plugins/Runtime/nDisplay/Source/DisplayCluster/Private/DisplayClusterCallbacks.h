@@ -32,6 +32,11 @@ public:
 		return DisplayClusterEndFrameEvent;
 	}
 
+	virtual FDisplayClusterEndFrameEvent& OnDisplayClusterEndFrameSafe_AnyThread() override
+	{
+		return DisplayClusterEndFrameEventSafe;
+	}
+
 	virtual FDisplayClusterPreTickEvent& OnDisplayClusterPreTick() override
 	{
 		return DisplayClusterPreTickEvent;
@@ -177,6 +182,7 @@ private:
 	FDisplayClusterEndSessionEvent           DisplayClusterEndSessionEvent;
 	FDisplayClusterStartFrameEvent           DisplayClusterStartFrameEvent;
 	FDisplayClusterEndFrameEvent             DisplayClusterEndFrameEvent;
+	FDisplayClusterEndFrameEvent             DisplayClusterEndFrameEventSafe;
 	FDisplayClusterPreTickEvent              DisplayClusterPreTickEvent;
 	FDisplayClusterTickEvent                 DisplayClusterTickEvent;
 	FDisplayClusterPostTickEvent             DisplayClusterPostTickEvent;
