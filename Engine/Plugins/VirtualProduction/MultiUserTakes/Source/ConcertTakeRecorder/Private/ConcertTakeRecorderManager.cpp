@@ -931,7 +931,7 @@ void FConcertTakeRecorderManager::RecordSettingChange(const FConcertClientRecord
 			// Add a notification to disable remote open feature.
 			if (TSharedPtr<IConcertSyncClient> ConcertSyncClient = IConcertSyncClientModule::Get().GetClient(TEXT("MultiUser")))
 			{
-				const bool bRemoteOpen = ConcertSyncClient->GetSequencerManager()->IsSequencerRemoteOpenEnabled();
+				const bool bRemoteOpen = ConcertSyncClient->GetSequencerManager() && ConcertSyncClient->GetSequencerManager()->IsSequencerRemoteOpenEnabled();
 				if (bRemoteOpen)
 				{
 					FText ShouldDisableErrorText = LOCTEXT("ShouldDisableSequencerRemoteOpen",
