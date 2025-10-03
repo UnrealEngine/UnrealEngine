@@ -407,12 +407,63 @@ TSet<int32> FPVMeshBuilder::ComputePointGradients(const PV::Facades::FPointFacad
 		float DeltaModifier = 1.0f;
 		if (!HardPoints.Contains(PointIndex))
 		{
-			DeltaModifier = MeshBuilderParams.SegmentRetentionImpact * MaxPointScale * DeltaModifierGradient;
+			DeltaModifier = MeshBuilderParams.SegmentRetentionImpact * DeltaModifierGradient;
 		}
 		OutDeltaModifiers.Add(DeltaModifier);
 	}
 
 	return PointsToRemove;
+}
+
+float FPVMeshBuilder::GetMaxDeltaBetweenHardPoints(const PV::Facades::FBranchFacade& BranchFacade, const PV::Facades::FPointFacade& PointFacade,
+                                                   const TSet<int32>& HardPoints)
+{
+	float MaxDeltaBetweenHardPoints = 0.0f;
+
+	for (int32 BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); ++BranchIndex)
+	{
+		const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
+
+		if (BranchPoints.Num() < 2)
+		{
+			continue;
+		}
+
+		TArray<int32> IndicesOfHardPointsForBranch;
+		IndicesOfHardPointsForBranch.Add(0);
+
+		for (int32 Idx = 1; Idx < BranchPoints.Num() - 1; ++Idx)
+		{
+			if (HardPoints.Contains(BranchPoints[Idx]))
+			{
+				IndicesOfHardPointsForBranch.Add(Idx);
+			}
+		}
+
+		IndicesOfHardPointsForBranch.Add(BranchPoints.Num() - 1);
+
+		for (int32 Idx = 0; Idx < IndicesOfHardPointsForBranch.Num() - 1; ++Idx)
+		{
+			const int32 Pt0Index = BranchPoints[IndicesOfHardPointsForBranch[Idx]];
+			const int32 Pt2Index = BranchPoints[IndicesOfHardPointsForBranch[Idx + 1]];
+			const FVector Pt0Position = FVector(PointFacade.GetPosition(Pt0Index));
+			const FVector Pt2Position = FVector(PointFacade.GetPosition(Pt2Index));
+
+			for (int32 k = IndicesOfHardPointsForBranch[Idx]; k < IndicesOfHardPointsForBranch[Idx + 1]; ++k)
+			{
+				const int32 Pt1Index = BranchPoints[k];
+				const FVector Pt1Position = FVector(PointFacade.GetPosition(Pt1Index));
+
+				if (const float Delta = FMath::PointDistToLine(Pt1Position, Pt2Position - Pt0Position, Pt0Position);
+					Delta > MaxDeltaBetweenHardPoints)
+				{
+					MaxDeltaBetweenHardPoints = Delta;
+				}
+			}
+		}
+	}
+
+	return MaxDeltaBetweenHardPoints;
 }
 
 void FPVMeshBuilder::PerformPathSimplification(const PV::Facades::FBranchFacade& BranchFacade,
@@ -422,7 +473,8 @@ void FPVMeshBuilder::PerformPathSimplification(const PV::Facades::FBranchFacade&
 {
 	const int32 Iterations = MeshBuilderParams.Accuracy;
 	// Epsilon is the maximum allowed curvature error
-	const float Epsilon = MeshBuilderParams.SegmentReduction / static_cast<float>(Iterations);
+	const float Epsilon = FMath::Pow(MeshBuilderParams.SegmentReduction, 2) / static_cast<float>(Iterations);
+	const float MaxDeltaBetweenHardPoints = GetMaxDeltaBetweenHardPoints(BranchFacade, PointFacade, HardPoints);
 
 	for (int32 BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); ++BranchIndex)
 	{
@@ -434,7 +486,7 @@ void FPVMeshBuilder::PerformPathSimplification(const PV::Facades::FBranchFacade&
 
 		for (int32 j = 0; j < Iterations; ++j)
 		{
-			const float IterationEpsilon = Epsilon * (j + 1) * MaxPointScale;
+			const float IterationEpsilon = Epsilon * (j + 1);
 			for (int32 i = 1; i < BranchPoints.Num() - 1; ++i)
 			{
 				const int32 Pt0Index = BranchPoints[i - 1],
@@ -444,10 +496,14 @@ void FPVMeshBuilder::PerformPathSimplification(const PV::Facades::FBranchFacade&
 				              Pt1Position = FVector(PointFacade.GetPosition(Pt1Index)),
 				              Pt2Position = FVector(PointFacade.GetPosition(Pt2Index));
 				const float DeltaModifier = DeltaModifiers[Pt1Index];
-				const float Delta =
-					FMath::PointDistToLine(Pt1Position, Pt2Position - Pt0Position, Pt0Position) + DeltaModifier;
+				const float Delta = FMath::PointDistToLine(Pt1Position, Pt2Position - Pt0Position, Pt0Position);
 
-				if (Delta < IterationEpsilon && !HardPoints.Contains(Pt1Index))
+				const float NormalizedDelta = FMath::GetMappedRangeValueClamped(
+					FVector2f(0.0f, MaxDeltaBetweenHardPoints),
+					FVector2f(0.0f, 1.0f),
+					Delta);
+
+				if (NormalizedDelta + DeltaModifier < IterationEpsilon && !HardPoints.Contains(Pt1Index))
 				{
 					InOutPointsToRemove.Add(Pt1Index);
 					BranchPoints.Remove(Pt1Index);
