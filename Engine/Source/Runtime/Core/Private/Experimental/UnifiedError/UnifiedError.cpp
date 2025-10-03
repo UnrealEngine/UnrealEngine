@@ -96,26 +96,28 @@ FAnsiString FError::GetModuleIdString() const
 
 FText FError::GetErrorMessage(bool bIncludeContext) const
 {
-	FText FormatText = FText::Join(FText::FromString(": "), NSLOCTEXT("UnifiedError", "DefaultLogPrepend", "{Root/ModuleIdString}.{Root/ErrorCodeString}"), GetFormatErrorText());
 
+	EDetailFilter LogDetailFilter = EDetailFilter::IncludeInLogMessage;
 	if (bIncludeContext)
 	{
-		TArray<FText> AdditionalContext;
-		AdditionalContext.Add(FormatText);
-
-		const IErrorDetails* DetailsIt = ErrorDetails.GetReference();
-		while (DetailsIt != nullptr)
-		{
-			if (DetailsIt->ShouldInclude(EDetailFilter::IncludeInContextLogMessage))
-			{
-				AdditionalContext.Add(FText::FromString(FUtf8String::Printf("(%s:{%s})", DetailsIt->GetErrorDetailsTypeNameForLog().GetData(), DetailsIt->GetErrorDetailsTypeNameForLog().GetData())));
-			}
-			const IErrorDetails* Next = DetailsIt->GetInnerErrorDetails().GetReference(); 
-			DetailsIt = Next;
-		}
-		FormatText = FText::Join(FText::FromString(", "), AdditionalContext);
+		LogDetailFilter |= EDetailFilter::IncludeInContextLogMessage;
 	}
-
+	
+	TArray<FText> AdditionalContext;
+	AdditionalContext.Add(FText::Join(FText::FromString(": "), NSLOCTEXT("UnifiedError", "DefaultLogPrepend", "{Root/ModuleIdString}.{Root/ErrorCodeString}"), GetFormatErrorText()));
+	
+	const IErrorDetails* DetailsIt = ErrorDetails.GetReference();
+	while (DetailsIt != nullptr)
+	{
+		if (DetailsIt->ShouldInclude(EDetailFilter::IncludeInContextLogMessage))
+		{
+			AdditionalContext.Add(FText::FromString(FUtf8String::Printf("(%s:{%s})", DetailsIt->GetErrorDetailsTypeNameForLog().GetData(), DetailsIt->GetErrorDetailsTypeNameForLog().GetData())));
+		}
+		const IErrorDetails* Next = DetailsIt->GetInnerErrorDetails().GetReference(); 
+		DetailsIt = Next;
+	}
+	FText FormatText = FText::Join(FText::FromString(", "), AdditionalContext);
+	
 #if USE_LOCALIZED_STRUCTURED_LOG_FOR_FERRORMESSAGE
 	UE::FLogTemplateOptions TemplateOptions;
 	TemplateOptions.bAllowSubObjectReferences = true;

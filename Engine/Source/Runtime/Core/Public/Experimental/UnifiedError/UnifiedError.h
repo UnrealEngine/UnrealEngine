@@ -413,15 +413,6 @@ namespace UE::UnifiedError
 			SerializeForLog(Writer, ErrorDetail);
 		}
 
-		virtual const FText GetErrorFormatString(const FError& Error) const override
-		{
-			if (EnumHasAnyFlags(DetailFilterMask, EDetailFilter::IncludeInLogMessage))
-			{
-				return FText::Join(FText::FromString(" "), FDynamicErrorDetails::GetErrorFormatString(Error), FText::FromString(FUtf8String::Printf("{%s}", GetErrorDetailsTypeNameForLog().GetData())));
-			}
-			return FDynamicErrorDetails::GetErrorFormatString(Error);
-		}
-
 		const T& GetValue() const
 		{
 			return ErrorDetail;
