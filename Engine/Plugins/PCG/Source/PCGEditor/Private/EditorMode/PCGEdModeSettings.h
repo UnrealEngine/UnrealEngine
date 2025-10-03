@@ -7,7 +7,7 @@
 #include "PCGEdModeSettings.generated.h"
 
 class UPCGInteractiveToolSettings;
-class UPCGGraph;
+class UPCGGraphInterface;
 
 USTRUCT()
 struct FPCGPerInteractiveToolSettingSettings
@@ -20,7 +20,7 @@ struct FPCGPerInteractiveToolSettingSettings
 	// @todo_pcg GetAssetFilter only works on UClasses due to need for UFUNCTION. Will reenable this via details customization instead.
 	//UPROPERTY(EditAnywhere, Config, Category = "Default", meta=(GetAssetFilter = "FilterBySettingsClass"))
 	UPROPERTY(EditAnywhere, Config, Category = "Default")
-	TSoftObjectPtr<UPCGGraph> DefaultGraph;
+	TSoftObjectPtr<UPCGGraphInterface> DefaultGraph;
 };
 
 /** User preferences related to the PCG Editor Mode. */
@@ -30,9 +30,7 @@ class UPCGEditorModeSettings : public UDeveloperSettings
 	GENERATED_BODY()
 
 public:
-	UPCGEditorModeSettings(const FObjectInitializer& ObjectInitializer)
-		: UDeveloperSettings(ObjectInitializer)
-	{}
+	UPCGEditorModeSettings(const FObjectInitializer& ObjectInitializer);
 
 	virtual FName GetContainerName() const override { return FName("Editor"); }
 	virtual FName GetCategoryName() const override { return FName("Plugins"); }
