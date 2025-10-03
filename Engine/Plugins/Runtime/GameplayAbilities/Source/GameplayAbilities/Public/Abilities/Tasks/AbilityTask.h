@@ -93,6 +93,12 @@ class UAbilityTask : public UGameplayTask
 
 	UE_API virtual void OnDestroy(bool bInOwnerFinished) override;
 	UE_API virtual void BeginDestroy() override;
+
+	/**
+	 * Clears potential dangling pointers. Added to prevent dangling pointer to GameplayAbility that issued the task.
+	 * When overriding use EndTask() instead.
+	 */
+	UE_API virtual void PreDestroyFromReplication() override;
 	
 	/** Returns spec handle for owning ability */
 	UE_API FGameplayAbilitySpecHandle GetAbilitySpecHandle() const;
