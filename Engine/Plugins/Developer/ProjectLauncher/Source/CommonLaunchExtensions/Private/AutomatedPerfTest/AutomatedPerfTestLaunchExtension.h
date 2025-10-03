@@ -52,7 +52,7 @@ private:
 		const auto IsTestType = [this]()
 		{
 			const bool bEnabled = IsTestActive() || GetConfigBool(EConfig::PerProfile, TEXT("Enabled"));
-			return CurrentTestType == TestType && bEnabled;
+			return GetTestType() == TestType && bEnabled;
 		};
 
 		ProjectLauncher::FLaunchProfileTreeNode::FCallbacks Callbacks

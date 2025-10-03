@@ -79,6 +79,11 @@ namespace AutomatedPerfTest
 		}
 
 		/// <summary>
+		/// Should we archive dev artifacts even if -dev is passed down.
+		/// </summary>
+		private readonly bool ForceArchiveDevArtifacts = true;
+
+		/// <summary>
 		/// List of errors with special-cased gauntlet messages.
 		/// </summary>
 		public List<HandledError> HandledErrors { get; set; }
@@ -955,17 +960,22 @@ namespace AutomatedPerfTest
 				OverrideManagedAccountPool(Config.ManagedAcountPool);
 			}
 
-			if(!IsBuildMachine)
+			if(!IsBuildMachine && Config.OverrideArtifactOutputPath)
 			{
 				// If we are on a build machine, artifacts are stored and handled as expected. On build machines, reports
 				// are eventually copied to this location before being processed. When generating local reports, it is
 				// possible artifacts are being output to a place not expected by APT, so we let the runtime know to 
-				// output the artifacts to this location directly. 
+				// output the artifacts to this location directly if required. 
 
 				UnrealTargetPlatform Platform = Context.GetRoleContext(UnrealTargetRole.Client).Platform;
-				string ArtifactOutputPath = GetPerformanceReportArtifactOutputPath(Platform, Config);
-				ClientRole.CommandLineParams.AddUnique("AutomatedPerfTest.ArtifactOutputPath", ArtifactOutputPath);
+				if (PlatformTargetSupport.IsHostMountingSupported(Platform))
+				{
+					string ArtifactOutputPath = GetPerformanceReportArtifactOutputPath(Platform, Config);
+					ClientRole.CommandLineParams.AddUnique("AutomatedPerfTest.ArtifactOutputPath", PlatformTargetSupport.GetHostMountedPath(Platform, ArtifactOutputPath));
+				}
 			}
+
+			ClientRole.ArchiveDevArtifacts = ForceArchiveDevArtifacts;
 
 			return Config;
 		}
@@ -1043,13 +1053,17 @@ namespace AutomatedPerfTest
 					Stream.AddArtifact(DateTime.UtcNow, Microsoft.Extensions.Logging.LogLevel.Information, $"{{{ArtifactFiles.Token}}}", ArtifactFiles);
 				}
 			}
-			else
+			else if (Report != null)
 			{
 				foreach (string AbsoluteFilePath in FindFiles(FileFilter, true, OutputPath))
 				{
 					string BaseFileName = Path.GetFileName(AbsoluteFilePath);
 					Report.AttachArtifact(AbsoluteFilePath, BaseFileName);
 				}
+			}
+			else
+			{
+				Log.Warning("Test Report is null");
 			}
 		}
 
