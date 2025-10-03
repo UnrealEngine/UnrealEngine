@@ -66,7 +66,15 @@ namespace PV::Facades
 
 		const FVector3f& GetPivotPoint(const int32 Index) const;
 
+		const FVector3f& GetUpVector(const int32 Index) const;
+
+		const FVector3f& GetNormalVector(const int32 Index) const;
+
 		void SetPivotPoint(const int32 Index, const FVector3f& Input);
+
+		void SetUpVector(const int32 Index, const FVector3f& Input);
+
+		void SetNormalVector(const int32 Index, const FVector3f& Input);
 
 		void SetScale(const int32 Index, const float& Input);
 

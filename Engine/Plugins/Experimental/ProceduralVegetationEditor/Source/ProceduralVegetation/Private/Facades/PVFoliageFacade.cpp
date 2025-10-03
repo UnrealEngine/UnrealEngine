@@ -269,12 +269,53 @@ namespace PV::Facades
 		return DefaultPivotPoint;
 	}
 
+	const FVector3f& FFoliageFacade::GetUpVector(const int32 Index) const
+	{
+		if (UpVectorsAttribute.IsValid() && UpVectorsAttribute.IsValidIndex(Index))
+		{
+			return UpVectorsAttribute[Index];
+		}
+
+		static const FVector3f DefaultUpVector = FVector3f::Zero();
+		return DefaultUpVector;
+	}
+
+	const FVector3f& FFoliageFacade::GetNormalVector(const int32 Index) const
+	{
+		if (NormalVectorsAttribute.IsValid() && NormalVectorsAttribute.IsValidIndex(Index))
+		{
+			return NormalVectorsAttribute[Index];
+		}
+
+		static const FVector3f DefaultNormalVector = FVector3f::Zero();
+		return DefaultNormalVector;
+	}
+
+
 	void FFoliageFacade::SetPivotPoint(const int32 Index, const FVector3f& Input)
 	{
 		check(!IsConst());
 		if (IsValid() && PivotPointsAttribute.IsValidIndex(Index))
 		{
 			PivotPointsAttribute.ModifyAt(Index, Input);
+		}
+	}
+
+	void FFoliageFacade::SetUpVector(const int32 Index, const FVector3f& Input)
+	{
+		check(!IsConst());
+		if (IsValid() && UpVectorsAttribute.IsValidIndex(Index))
+		{
+			UpVectorsAttribute.ModifyAt(Index, Input);
+		}
+	}
+
+	void FFoliageFacade::SetNormalVector(const int32 Index, const FVector3f& Input)
+	{
+		check(!IsConst());
+		if (IsValid() && NormalVectorsAttribute.IsValidIndex(Index))
+		{
+			NormalVectorsAttribute.ModifyAt(Index, Input);
 		}
 	}
 
@@ -361,8 +402,7 @@ namespace PV::Facades
 
 	FTransform FFoliageFacade::GetFoliageTransform(int32 Id) const
 	{
-		FFoliageEntryData Data = GetFoliageEntry(Id);
-		FString FoliageName = GetFoliageName(Data.NameId);
+		const FFoliageEntryData Data = GetFoliageEntry(Id);
 
 		const FQuat UpVectorRotationQuat = FQuat::FindBetweenNormals(FVector::UpVector, FVector(Data.UpVector).GetSafeNormal());
 		const FVector RotatedVectorFace = UpVectorRotationQuat.RotateVector(FVector::RightVector);
