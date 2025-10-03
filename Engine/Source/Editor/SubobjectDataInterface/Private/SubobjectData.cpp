@@ -39,10 +39,16 @@ FSubobjectData::FSubobjectData()
 }
 
 FSubobjectData::FSubobjectData(UObject* ContextObject, const FSubobjectDataHandle& InParentHandle, const bool bInIsInheritedSCS)
-	: WeakObjectPtr(ContextObject)
-	, ParentObjectHandle(InParentHandle)
-	, SCSNodePtr(nullptr)
 {
+	Initialize(ContextObject, InParentHandle, bInIsInheritedSCS);
+}
+
+void FSubobjectData::Initialize(UObject* ContextObject, const FSubobjectDataHandle& InParentHandle, const bool bInIsInheritedSCS)
+{
+	WeakObjectPtr = ContextObject;
+	ParentObjectHandle = InParentHandle;
+	SCSNodePtr = nullptr;
+	
 	FSubobjectDataSubsystemContextData_SingleUObjectContextObject SingleUObject(ContextObject);
 	ContextData.InitializeAsScriptStruct(FSubobjectDataSubsystemContextData_SingleUObjectContextObject::StaticStruct(), reinterpret_cast<const uint8*>(&SingleUObject));
 	

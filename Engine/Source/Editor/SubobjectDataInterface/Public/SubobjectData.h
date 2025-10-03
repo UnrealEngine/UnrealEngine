@@ -33,9 +33,12 @@ public:
 
 	UE_API FSubobjectData();
 
-	UE_DEPRECATED(5.7, "")
+	UE_DEPRECATED(5.7, "Use FSubobjectData default constructor + Initialize function")
 	UE_API FSubobjectData(UObject* ContextObject, const FSubobjectDataHandle& ParentHandle, const bool bIsInheritedSCS);
 
+	UE_API void Initialize(UObject* ContextObject, const FSubobjectDataHandle& ParentHandle, const bool bIsInheritedSCS);
+
+	UE_EXPERIMENTAL(5.7, "")
 	UE_API void Initialize(TInstancedStruct<FSubobjectDataSubsystemContextDataBase> ContextData, const FSubobjectDataHandle& ParentHandle);
 	
 	/** True if this subobject's handle is valid */
@@ -52,6 +55,7 @@ public:
 	*           - FSubobjectDataSubsystemContextData_SingleUObjectContextObject
 	*           - FSubobjectDataSubsystemContextData_TedsRow
 	*/
+	UE_EXPERIMENTAL(5.7, "")
 	UE_API const TInstancedStruct<FSubobjectDataSubsystemContextDataBase>& GetContextData() const;
 	
 	/**

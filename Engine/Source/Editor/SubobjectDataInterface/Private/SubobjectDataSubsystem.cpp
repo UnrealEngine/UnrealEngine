@@ -2757,18 +2757,9 @@ FSubobjectDataHandle USubobjectDataSubsystem::CreateSubobjectData()
 
 FSubobjectDataHandle USubobjectDataSubsystem::CreateSubobjectData(UObject* Context, const FSubobjectDataHandle& ParentHandle /* = FSubobjectDataHandle::InvalidHandle */, bool bIsInheritedSCS/* = false */)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	TSharedPtr<FSubobjectData> SharedPtr = TSharedPtr<FSubobjectData>(new FSubobjectData(Context, ParentHandle, bIsInheritedSCS));
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	TSharedPtr<FSubobjectData> SharedPtr = TSharedPtr<FSubobjectData>(new FSubobjectData());
+	SharedPtr->Initialize(Context, ParentHandle, bIsInheritedSCS);
 	
-	if(!SharedPtr.IsValid())
-	{
-		ensureMsgf(false, TEXT("The subobject data factories failed to create subobject data!"));
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		SharedPtr = TSharedPtr<FSubobjectData>(new FSubobjectData(Context, ParentHandle, bIsInheritedSCS));
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
 	check(SharedPtr.IsValid());
 	
 	SharedPtr->Handle.DataPtr = SharedPtr;
