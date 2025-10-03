@@ -2,6 +2,8 @@
 
 #include "Cloner/Customizations/CEEditorClonerComponentDetailCustomization.h"
 
+#include "CEEditorInputPreprocessor.h"
+#include "CEEditorModule.h"
 #include "Cloner/CEClonerComponent.h"
 #include "Cloner/Extensions/CEClonerExtensionBase.h"
 #include "Cloner/Layouts/CEClonerLayoutBase.h"
@@ -30,6 +32,7 @@ void FCEEditorClonerComponentDetailCustomization::CustomizeDetails(IDetailLayout
 
 	// Remove niagara utilities
 	InDetailBuilder.HideCategory(TEXT("NiagaraComponent_Utilities"));
+	InDetailBuilder.HideCategory(TEXT("Niagara Utilities"));
 
 	// Remove details sections by hiding specific categories
 	InDetailBuilder.HideCategory(TEXT("LOD"));	
@@ -105,6 +108,13 @@ void FCEEditorClonerComponentDetailCustomization::CustomizeDetails(IDetailLayout
 	AddParams.CreateCategoryNodes(false);
 	AddParams.HideRootObjectNode(true);
 
+	const TSharedPtr<FCEEditorInputPreprocessor> InputPreprocessor = FCEEditorModule::GetInputPreprocessor();
+
+	if (InputPreprocessor.IsValid())
+	{
+		InputPreprocessor->Unregister();
+	}
+
 	for (const TPair<FName,FDetailsCategoryData>& CategoryToObjectsPair : CategoryToData)
 	{
 		const FName CategoryName = CategoryToObjectsPair.Key;
@@ -125,7 +135,13 @@ void FCEEditorClonerComponentDetailCustomization::CustomizeDetails(IDetailLayout
 			TSharedPtr<IPropertyHandle> ObjectPropertyHandle = ObjectRow->GetPropertyHandle();
 
 			// Fix for EditConditionHides not appearing when condition is met due to AddExternalObjects not rebuilding children
-			ObjectPropertyHandle->SetOnChildPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateStatic(&FCEEditorClonerComponentDetailCustomization::OnChildPropertyChanged, ObjectPropertyHandle->AsWeak()));
+			ObjectPropertyHandle->SetOnChildPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateStatic(&FCEEditorClonerComponentDetailCustomization::OnChildPropertyChanged, ObjectPropertyHandle.ToWeakPtr()));
+
+			// Fix to refocus last widget when TAB is used since RequestRebuildChildren will lose focus
+			if (InputPreprocessor.IsValid())
+			{
+				InputPreprocessor->Register();
+			}
 		}
 	}
 
@@ -275,13 +291,28 @@ void FCEEditorClonerComponentDetailCustomization::Init()
 
 void FCEEditorClonerComponentDetailCustomization::OnChildPropertyChanged(const FPropertyChangedEvent& InEvent, TWeakPtr<IPropertyHandle> InParentHandleWeak)
 {
-	if (const TSharedPtr<IPropertyHandle> PropertyHandle = InParentHandleWeak.Pin())
+	const TSharedPtr<IPropertyHandle> PropertyHandle = InParentHandleWeak.Pin();
+
+	if (!PropertyHandle)
 	{
-		if (InEvent.ChangeType != EPropertyChangeType::Interactive)
-		{
-			PropertyHandle->RequestRebuildChildren();
-		}
+		return;
 	}
+
+	if (InEvent.ChangeType == EPropertyChangeType::Interactive)
+	{
+		return;
+	}
+
+	const TSharedPtr<FCEEditorInputPreprocessor> InputPreprocessor = FCEEditorModule::GetInputPreprocessor();
+
+	if (InputPreprocessor.IsValid())
+	{
+		// Refocus last focused widget next tick because rebuilding children loses focus
+		InputPreprocessor->RefocusLastWidget();
+		InputPreprocessor->Unregister();
+	}
+
+	PropertyHandle->RequestRebuildChildren();
 }
 
 void FCEEditorClonerComponentDetailCustomization::OnClonerLayoutLoaded(UCEClonerComponent* InCloner, UCEClonerLayoutBase* InLayout)
