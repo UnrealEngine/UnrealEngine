@@ -167,22 +167,23 @@ void UMetaHumanCharacterImportBodyDNAProperties::Conform()
 	{
 		ErrorCode = EImportErrorCode::InvalidInputData;
 	}
+	TSharedPtr<IDNAReader> HeadDNAReader;
 	if (ErrorCode == EImportErrorCode::Success && HeadDNAFile.FilePath != "")
 	{
-		TSharedPtr<IDNAReader> HeadDNAReader =  ReadDNAFromFile(HeadDNAFile.FilePath, EDNADataLayer::All);
-		if (HeadDNAReader.IsValid())
-		{
-			ErrorCode = Subsystem->GetMeshForBodyConforming(Character, BodyDNAReader.ToSharedRef(), HeadDNAReader, OutVertices);
-			if (ErrorCode == EImportErrorCode::Success)
-			{
-				TArray<FVector3f> JointTranslations;
-				ErrorCode = Subsystem->GetJointsForBodyConforming(BodyDNAReader.ToSharedRef(), JointTranslations, JointRotations);
-			}
-		}
-		else
+		HeadDNAReader =  ReadDNAFromFile(HeadDNAFile.FilePath, EDNADataLayer::All);
+		if (!HeadDNAReader.IsValid())
 		{
 			ErrorCode = EImportErrorCode::InvalidInputData;
 		}
+	}
+	if (ErrorCode == EImportErrorCode::Success)
+	{
+		TArray<FVector3f> JointTranslations;
+		ErrorCode = Subsystem->GetJointsForBodyConforming(BodyDNAReader.ToSharedRef(), JointTranslations, JointRotations);
+	}
+	if (ErrorCode == EImportErrorCode::Success)
+	{
+		ErrorCode = Subsystem->GetMeshForBodyConforming(Character, BodyDNAReader.ToSharedRef(), HeadDNAReader, OutVertices);
 	}
 	if (ErrorCode != EImportErrorCode::Success)
 	{

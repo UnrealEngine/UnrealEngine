@@ -1172,7 +1172,7 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
         constantIndices.insert(constantIndices.end(), directJointIndices.begin(), directJointIndices.end());
     }
 
-    if (inJointRotations.size() == static_cast<std::size_t>(m->rigGeometry->NumJoints() * 3u))
+    if (inJointRotations.size() == static_cast<std::size_t>(m->rigGeometry->NumJoints()) * 3u)
     {
         const auto directIndices = startsWith({ "pose_driver" }, poseLogic->GuiControlNames());
         constantIndices.insert(constantIndices.end(), directIndices.begin(), directIndices.end());
