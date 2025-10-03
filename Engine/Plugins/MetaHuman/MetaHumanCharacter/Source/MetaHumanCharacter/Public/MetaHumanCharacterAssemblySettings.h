@@ -30,7 +30,7 @@ public:
 	EMetaHumanQualityLevel PipelineQuality = EMetaHumanQualityLevel::High;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Assembly")
-	FDirectoryPath RootDirectory;
+	FDirectoryPath RootDirectory{ TEXT("/Game/MetaHumans") };
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Assembly")
 	FDirectoryPath CommonDirectory{ TEXT("/Game/MetaHumans/Common") };
