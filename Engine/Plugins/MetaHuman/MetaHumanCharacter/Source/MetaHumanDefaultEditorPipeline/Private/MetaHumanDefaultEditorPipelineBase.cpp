@@ -2509,7 +2509,7 @@ bool UMetaHumanDefaultEditorPipelineBase::ConfirmUpdateCommonAssetsForBP(TNotNul
 	else if (MetaHumanBPVersion < FMetaHumanCharacterEditorBuild::GetCurrentMetaHumanAssetVersion())
 	{
 		Message = FText::Format(
-			LOCTEXT("AssemblyQuixelBPOverwriteWarning", "The assembly is about to write over a MetaHuman Actor Blueprint created with previous engine version. "
+			LOCTEXT("AssemblyOldBPOverwriteWarning", "The assembly is about to write over a MetaHuman Actor Blueprint created with previous engine version. "
 				"Continuing may break functionality on this MetaHuman. Do you wish to continue?\n\n"
 				"{AssetPath} - Version: {AssetMetaHumanVersion}"), Args
 		);
