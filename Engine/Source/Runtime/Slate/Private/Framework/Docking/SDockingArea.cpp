@@ -791,12 +791,12 @@ TMap<FTabId, TSharedRef<SDockTab>> SDockingArea::GetPanelDrawerKeepAliveTabs() c
 			// Only keep alive the nomad tab if we own the window
 			if (HostedTabRole != ETabRole::NomadTab || GetParentWindow())
 			{
-				Output.Add(PanelDrawerData->HostedTab->GetLayoutIdentifier().TabType, PanelDrawerData->HostedTab.ToSharedRef());
+				Output.Add(PanelDrawerData->HostedTab->GetLayoutIdentifier(), PanelDrawerData->HostedTab.ToSharedRef());
 			}
 		}
 		else if (HiddenPanelDrawerTabToReopenOnRestore && HiddenPanelDrawerTabToReopenOnRestore->HostedTab)
 		{
-			Output.Add(HiddenPanelDrawerTabToReopenOnRestore->HostedTab->GetLayoutIdentifier().TabType, HiddenPanelDrawerTabToReopenOnRestore->HostedTab.ToSharedRef());
+			Output.Add(HiddenPanelDrawerTabToReopenOnRestore->HostedTab->GetLayoutIdentifier(), HiddenPanelDrawerTabToReopenOnRestore->HostedTab.ToSharedRef());
 		}
 
 	}
