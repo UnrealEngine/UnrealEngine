@@ -20,7 +20,7 @@ struct FRelayConnectionInfo
 
 	/** Relay port */
 	UPROPERTY()
-	uint16 Port;
+	uint16 Port = 0;
 
 	/** Encoded SSL certificate */
 	UPROPERTY()
