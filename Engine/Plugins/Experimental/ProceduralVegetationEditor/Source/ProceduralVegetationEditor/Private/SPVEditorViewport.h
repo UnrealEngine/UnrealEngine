@@ -42,6 +42,7 @@ public:
 	SLATE_BEGIN_ARGS(SPVEditorViewport) {}
 	SLATE_END_ARGS()
 
+	SPVEditorViewport();
 	virtual ~SPVEditorViewport() override;
 
 	void Construct(const FArguments& InArgs);
@@ -55,6 +56,8 @@ protected:
 	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
 	virtual void BindCommands() override;
 	//~ End SEditorViewport Interface
+
+	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
 
 private:
 	void InitVisualizationScene();

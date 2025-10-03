@@ -70,7 +70,8 @@ void UPVScaleVisualizationComponent::UpdateScaleVisualizations()
 	Flush();
 
 	const auto WorldToMetersScale = GetWorld()->GetWorldSettings()->WorldToMeters;
-	const double TextSize = (Bounds.BoxExtent.GetAbsMax() * 20.0f) / WorldToMetersScale;
+	const double TextSize = (Bounds.BoxExtent.X + Bounds.BoxExtent.Y + Bounds.BoxExtent.Z) * 20.0f / 3.0f / WorldToMetersScale;
+	
 	{
 		FVector StartPosition = Bounds.Origin;
 		StartPosition.X -= Bounds.BoxExtent.X;
@@ -88,7 +89,7 @@ void UPVScaleVisualizationComponent::UpdateScaleVisualizations()
 		TextRenderComponent->SetWorldLocation(EndPosition);
 		TextRenderComponent->SetWorldRotation(FRotator(0, 90, 0));
 		TextRenderComponent->SetTextRenderColor(FLinearColor::Red.ToFColorSRGB());
-		TextRenderComponent->SetHorizontalAlignment(EHTA_Right);
+		TextRenderComponent->SetHorizontalAlignment(EHTA_Left);
 		TextRenderComponent->SetVerticalAlignment(EVRTA_TextBottom);
 		TextRenderComponent->SetWorldSize(TextSize);
 		TextRenderComponent->SetText(FText::FromString(FString::Printf(TEXT("%.2fm"), Length)));
@@ -111,7 +112,7 @@ void UPVScaleVisualizationComponent::UpdateScaleVisualizations()
 		const TObjectPtr<UTextRenderComponent> TextRenderComponent = GetTextRenderComponent(1);
 		TextRenderComponent->SetWorldLocation(EndPosition);
 		TextRenderComponent->SetTextRenderColor(FColor::Green);
-		TextRenderComponent->SetHorizontalAlignment(EHTA_Left);
+		TextRenderComponent->SetHorizontalAlignment(EHTA_Right);
 		TextRenderComponent->SetVerticalAlignment(EVRTA_TextBottom);
 		TextRenderComponent->SetWorldSize(TextSize);
 		TextRenderComponent->SetText(FText::FromString(FString::Printf(TEXT("%.2fm"), Length)));
