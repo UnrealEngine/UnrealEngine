@@ -320,7 +320,10 @@ namespace uba
 
 	bool Visualizer::ShowUsingSocket(NetworkBackend& backend, const wchar_t* host, u16 port)
 	{
-		auto destroyClient = MakeGuard([&]() { delete m_client; m_client = nullptr; });
+		NetworkClient* activeClient = nullptr;
+		NetworkClient* oldClient = nullptr;
+
+		auto destroyClient = MakeGuard([&]() { m_client = nullptr; delete activeClient; });
 		m_looping = true;
 		m_autoScroll = false;
 		if (!StartHwndThread())
@@ -334,12 +337,12 @@ namespace uba
 		StringBuffer<256> traceName;
 		while (m_hwnd)
 		{
-			if (!m_client)
+			if (!activeClient)
 			{
 				bool ctorSuccess = true;
 				NetworkClientCreateInfo ncci;
 				ncci.workerCount = 0;
-				m_client = new NetworkClient(ctorSuccess, ncci);
+				activeClient = new NetworkClient(ctorSuccess, ncci);
 				if (!ctorSuccess)
 					return false;
 			}
@@ -348,24 +351,35 @@ namespace uba
 			PostNewTitle(GetTitlePrefix(title).Appendf(L"Trying to connect to %s:%u%s", host, port, dots + ((dotsCounter--) % 4)));
 
 			bool timedOut;
-			if (!m_client->Connect(backend, host, port, &timedOut))
+			if (!activeClient->Connect(backend, host, port, &timedOut))
 				continue;
+			m_client = activeClient;
 
 			PostNewTitle(GetTitlePrefix(title).Appendf(L"Connected to %s:%u", host, port));
 			PostNewTrace(0, false);
 
-			while (m_hwnd && m_client->IsConnected() && !m_clientDisconnect.IsSet(100))
+			if (oldClient)
 			{
-				m_trace.UpdateReceiveClient(*m_client);
+				delete oldClient;
+				oldClient = nullptr;
 			}
 
+			while (m_hwnd && !m_clientDisconnect.IsSet(100) && activeClient->IsConnected())
+			{
+				m_trace.UpdateReceiveClient(*activeClient);
+			}
+
+			while (activeClient->IsConnected())
+			{
+				Sleep(500);
+				activeClient->SendKeepAlive();
+			}
 			PostNewTitle(GetTitlePrefix(title).Appendf(L"Disconnected..."));
 
-			m_client->Disconnect();
-			delete m_client;
-			m_client = nullptr;
+			oldClient = activeClient;
+			activeClient = nullptr;
+
 			m_clientDisconnect.Reset();
-			Sleep(4000); // To prevent it from reconnecting to the same thing again and get thrown out (since it will post a WM_NEWTRACE and clean everything
 		}
 		return true;
 	}
