@@ -100,7 +100,7 @@ FTG_InstanceImpl::~FTG_InstanceImpl()
 
 }
 
-void FTG_InstanceImpl::Cleanup()
+void FTG_InstanceImpl::Cleanup(bool bFlushMixInvalidations /*= true*/)
 {
 	if (TextureGraphInstance && TextureGraphInstance->IsValidLowLevel())
 	{
@@ -111,9 +111,12 @@ void FTG_InstanceImpl::Cleanup()
 			Settings->GetViewportSettings().OnMaterialMappingChangedEvent.RemoveAll(this);
 			Settings->OnPreviewMeshChangedEvent.RemoveAll(this);
 		}
-		if (UTG_Graph* Graph = TextureGraphInstance->Graph())
+		if (bFlushMixInvalidations)
 		{
 			TextureGraphInstance->FlushInvalidations();
+		}
+		if (UTG_Graph* Graph = TextureGraphInstance->Graph())
+		{
 			Graph->OnGraphChangedDelegate.RemoveAll(this);
 		}
 		TextureGraphInstance->OnRenderDone.Unbind();
@@ -468,8 +471,8 @@ FReply FTG_InstanceImpl::OnExportClicked(EAppReturnType::Type ButtonID)
 
 void FTG_InstanceImpl::SetTextureGraphToExport(UTextureGraphInstance* InTextureGraph)
 {
-	// clear out previous handles
-	Cleanup();
+	// clear out previous handles but don't flush mix invalidations as that would skip invalidating the mix with the new parent
+	Cleanup(false);
 
 	TextureGraphInstance = InTextureGraph;
 	
