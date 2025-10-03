@@ -13,6 +13,9 @@
 #include "ObjectTools.h"
 #include "ImageSequenceUtils.h"
 
+#include "Editor.h"
+#include "Subsystems/EditorAssetSubsystem.h"
+
 #include "Utils/ParseTakeUtils.h"
 
 #include "Logging/LogMacros.h"
@@ -305,6 +308,12 @@ TValueOrError<TObjectPtr<UImgMediaSource>, FText> FIngestAssetCreator::CreateIma
 	ImageSequenceAsset->FrameRateOverride = InImageSequenceData.FrameRate;
 	ImageSequenceAsset->StartTimecode = InImageSequenceData.Timecode;
 
+	// Add MetaData
+	if (UPackage* AssetPackage = ImageSequenceAsset->GetPackage())
+	{
+		AssetPackage->GetMetaData().SetValue(ImageSequenceAsset, TEXT("CameraId"), *InImageSequenceData.Name);
+	}
+
 	return MakeValue(MoveTemp(ImageSequenceAsset));
 }
 
@@ -534,6 +543,41 @@ void FIngestAssetCreator::VerifyIngestedData_GameThread(const TArray<FCreateAsse
 			InPerTakeCallback(MoveTemp(TakeResult));
 
 			continue;
+		}
+		
+		// If we have both calibrations and image sequences we should check that the camera names in the calibration
+		// correspond to camera names for the image sequences. This is not a firm requirement but the general expectation
+		// is for the ingested calibrations to map to the ingested image sequences. If we do not have a corresponding image
+		// sequence for each calibration, we warn the user.
+		// 
+		// Note: If we have additional image sequences that do not correspond to a calibration, this is not considered an error case
+		if (!AssetsData.Calibrations.IsEmpty() && !AssetsData.ImageSequences.IsEmpty())
+		{
+			TArray<FString> ImageSequenceNames;
+			for (const FCreateAssetsData::FImageSequenceData& ImageSequenceInfo : AssetsData.ImageSequences)
+			{
+				ImageSequenceNames.Emplace(ImageSequenceInfo.Name);
+			}
+			FString ImageSequenceNamesString = FString::Join(ImageSequenceNames, TEXT(", "));
+
+			for (const FCreateAssetsData::FCalibrationData& CalibAssetData : AssetsData.Calibrations)
+			{
+				for (const FCameraCalibration& Calib : CalibAssetData.CameraCalibrations)
+				{
+					// Check if we have a corresponding image sequence
+					bool bHasCorrespondence = AssetsData.ImageSequences.ContainsByPredicate([&](const FCreateAssetsData::FImageSequenceData& item)
+						{
+							return item.Name == Calib.CameraId;
+						}
+					);
+
+					if (!bHasCorrespondence)
+					{
+						UE_LOG(LogIngestAssetCreator, Warning, TEXT("The ingested Camera Calibration contains a CameraId \"%s\" which does not correspond to any of the ingested Image Sequences.\n"
+						"Expected: \"%s\", Found: \"%s\""), *Calib.CameraId, *Calib.CameraId, *ImageSequenceNamesString);
+					}
+				}
+			}
 		}
 
 		FPerTakeResult TakeResult = FPerTakeResult(AssetsData.TakeId, Result);
