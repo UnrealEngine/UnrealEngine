@@ -37,20 +37,35 @@ struct FBitWindow
 
 	void Reset(uint32 Count)
 	{
-		Count = FMath::RoundUpToPowerOfTwo(Count);
-		Bits.Init(false, Count);
-		Counter = 0;
-		Mask = Count - 1;
+		if (Count > 0)
+		{
+			Count = FMath::RoundUpToPowerOfTwo(Count);
+			Bits.Init(false, Count);
+			Counter = 0;
+			Mask = Count - 1 ;
+		}
+		else
+		{
+			*this = FBitWindow();
+		}
 	}
 
 	void Add(bool bValue)
 	{
-		const uint32 Idx = Counter++ & Mask;
-		Bits[Idx] = bValue;
+		if (!Bits.IsEmpty())
+		{
+			const uint32 Idx = Counter++ & Mask;
+			Bits[Idx] = bValue;
+		}
 	}
 
 	float AvgSetBits() const
 	{
+		if (Bits.IsEmpty())
+		{
+			return 0.0f;
+		}
+
 		return float(Bits.CountSetBits()) / float(Bits.Num());
 	}
 
