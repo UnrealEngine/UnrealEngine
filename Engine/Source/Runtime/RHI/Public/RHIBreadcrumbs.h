@@ -352,6 +352,9 @@ namespace UE::RHI::GPUProfiler
 		FRHIBreadcrumbAllocatorArray Parents;
 
 	public:
+#if USING_INSTRUMENTATION
+		RHI_API ~FRHIBreadcrumbAllocator();
+#endif
 		FRHIBreadcrumbAllocatorArray const& GetParents() const { return Parents; }
 
 		template <typename TType, typename... TArgs>
