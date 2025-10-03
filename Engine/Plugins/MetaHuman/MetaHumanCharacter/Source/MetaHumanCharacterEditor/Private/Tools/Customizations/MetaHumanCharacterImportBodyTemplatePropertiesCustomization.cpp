@@ -41,13 +41,12 @@ void FMetaHumanCharacterImportBodyTemplatePropertiesCustomization::CustomizeDeta
 	IDetailCategoryBuilder& FileCategory = InDetailBuilder.EditCategory("Asset", LOCTEXT("CategoryAsset", "Asset"), ECategoryPriority::Important);
 	FileCategory.SetSortOrder(SortOrder);
 
-	auto AddButtonRow = [ImportBodyTemplateProperties](IDetailCategoryBuilder& CategoryToUpdate, const FText& ButtonText, TAttribute<bool>&& IsEnabledAttr, TFunction<void()>&& OnClicked)
+	auto AddButtonRow = [ImportBodyTemplateProperties](IDetailCategoryBuilder& CategoryToUpdate, const FText& ButtonText, const FText& TooltipText, TAttribute<bool>&& IsEnabledAttr, TFunction<void()>&& OnClicked)
 		{
 			CategoryToUpdate.AddCustomRow(FText::GetEmpty())
 			.WholeRowContent()
 			[
 				SNew(SBorder)
-				//.Padding(-4.f)
 				.BorderImage(FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.ActiveToolLabel"))
 				[
 					SNew(SVerticalBox)
@@ -63,6 +62,7 @@ void FMetaHumanCharacterImportBodyTemplatePropertiesCustomization::CustomizeDeta
 							.ButtonStyle(FAppStyle::Get(), "FlatButton.Success")
 							.ForegroundColor(FLinearColor::White)
 							.IsEnabled(MoveTemp(IsEnabledAttr))
+							.ToolTipText(TooltipText)
 							.OnClicked(FOnClicked::CreateWeakLambda(ImportBodyTemplateProperties, [Fun = MoveTemp(OnClicked)]()
 								{
 									Fun();
@@ -88,6 +88,7 @@ void FMetaHumanCharacterImportBodyTemplatePropertiesCustomization::CustomizeDeta
 		AddButtonRow(
 			Category,
 			LOCTEXT("ButtonConform", "Conform"),
+			LOCTEXT("ButtonConformTooltip", "Auto-Rig the source meshes. Joints, RBFs and skin weights will be automatically generated to fit the mesh."),
 			TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateUObject(ImportBodyTemplateProperties, &UMetaHumanCharacterImportBodyTemplateProperties::CanConform)),
 			[ImportBodyTemplateProperties]()
 			{
@@ -102,6 +103,7 @@ void FMetaHumanCharacterImportBodyTemplatePropertiesCustomization::CustomizeDeta
 		AddButtonRow(
 			Category,
 			LOCTEXT("ButtonImportMesh", "Import Mesh"),
+			LOCTEXT("ButtonImportMeshTooltip", "Import mesh from the source mesh. Core joints will remain unchanged. Helper joints and RBFs can be (optionally) re-fitted to the new mesh."),
 			TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateUObject(ImportBodyTemplateProperties, &UMetaHumanCharacterImportBodyTemplateProperties::CanImportMesh)),
 			[ImportBodyTemplateProperties]()
 			{
@@ -117,6 +119,7 @@ void FMetaHumanCharacterImportBodyTemplatePropertiesCustomization::CustomizeDeta
 		AddButtonRow(
 			Category,
 			LOCTEXT("ButtonImportJoints", "Import Joints"),
+			LOCTEXT("ButtonDNAImportJointsTooltip", "Import Core joints and (optionally) helper joints from the source body skeletal mesh asset. The mesh will remain unchanged."),
 			TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateUObject(ImportBodyTemplateProperties, &UMetaHumanCharacterImportBodyTemplateProperties::CanImportJoints)),
 			[ImportBodyTemplateProperties]()
 			{

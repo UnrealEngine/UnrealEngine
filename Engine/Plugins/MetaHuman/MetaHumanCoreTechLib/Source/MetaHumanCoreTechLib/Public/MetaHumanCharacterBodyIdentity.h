@@ -33,7 +33,7 @@ struct FConformBodyParams
 {
 	GENERATED_BODY()
 
-	/** Import helper joints skeleton joints from template mesh */
+	/** When disabled, will import core joints only. When enabled, will import core joints and helper joints */
 	UPROPERTY(EditAnywhere, Category = "Import Joints")
 	bool bImportHelperJoints = true;
 
@@ -45,6 +45,8 @@ struct FConformBodyParams
 	UPROPERTY(EditAnywhere, Category = "Conform", AdvancedDisplay)
 	bool bEstimateJointsFromMesh = false;
 
+	/** When disabled, current helper joint positions and RBF weights will be preserved.
+	 * When enabled, helper joints will be repositioned to fit the new mesh, and RBF weights will be updated. */
 	UPROPERTY(EditAnywhere, Category = "Import Mesh")
 	bool bAutoRigHelperJoints = true;
 

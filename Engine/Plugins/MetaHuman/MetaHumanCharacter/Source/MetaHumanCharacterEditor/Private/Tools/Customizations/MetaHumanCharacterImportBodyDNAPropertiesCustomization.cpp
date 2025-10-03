@@ -6,7 +6,6 @@
 
 #include "DetailLayoutBuilder.h"
 #include "DetailCategoryBuilder.h"
-#include "IPropertyUtilities.h"
 #include "PropertyHandle.h"
 #include "DetailWidgetRow.h"
 #include "Widgets/Text/STextBlock.h"
@@ -32,9 +31,9 @@ void FMetaHumanCharacterImportBodyDNAPropertiesCustomization::CustomizeDetails(I
 		return;
 	}
 
-	UMetaHumanCharacterImportBodyDNAProperties* ImportBodyTemplateProperties = Cast<UMetaHumanCharacterImportBodyDNAProperties>(SelectedObject);
+	UMetaHumanCharacterImportBodyDNAProperties* ImportBodyDNAProperties = Cast<UMetaHumanCharacterImportBodyDNAProperties>(SelectedObject);
 
-	if (!ImportBodyTemplateProperties)
+	if (!ImportBodyDNAProperties)
 	{
 		return;
 	}
@@ -45,28 +44,28 @@ void FMetaHumanCharacterImportBodyDNAPropertiesCustomization::CustomizeDetails(I
 		return;
 	}
 	
-	TSharedPtr<IPropertyHandle> ImportWholeRigHandle = ImportBodyFromDNAParamsHandle->GetChildHandle("bImportWholeRig");
-	if (!ImportWholeRigHandle || !ImportWholeRigHandle->IsValidHandle())
+	TSharedPtr<IPropertyHandle> SetToMetaHumanAPoseHandle = ImportBodyFromDNAParamsHandle->GetChildHandle("bSetToMetaHumanAPose");
+	if (!SetToMetaHumanAPoseHandle || !SetToMetaHumanAPoseHandle->IsValidHandle())
 	{
 		return;
 	}
 
-	ImportWholeRigHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([&InDetailBuilder]
+	TSharedPtr<IPropertyHandle> EstimateJointsFromMeshHandle = ImportBodyFromDNAParamsHandle->GetChildHandle("bEstimateJointsFromMesh");
+	if (!EstimateJointsFromMeshHandle || !EstimateJointsFromMeshHandle->IsValidHandle())
 	{
-		InDetailBuilder.ForceRefreshDetails();
-	}));
+		return;
+	}
 
 	int32 SortOrder = 10;
 	IDetailCategoryBuilder& FileCategory = InDetailBuilder.EditCategory("File", LOCTEXT("CategoryFile", "File"), ECategoryPriority::Important);
 	FileCategory.SetSortOrder(SortOrder);
 
-	auto AddButtonRow = [ImportBodyTemplateProperties](IDetailCategoryBuilder& CategoryToUpdate, const FText& ButtonText, TAttribute<bool>&& IsEnabledAttr, TFunction<void()>&& OnClicked)
+	auto AddButtonRow = [ImportBodyDNAProperties](IDetailCategoryBuilder& CategoryToUpdate, const FText& ButtonText, const FText& TooltipText, TAttribute<bool>&& IsEnabledAttr, TFunction<void()>&& OnClicked)
 		{
 			CategoryToUpdate.AddCustomRow(FText::GetEmpty())
 			.WholeRowContent()
 			[
 				SNew(SBorder)
-				//.Padding(-4.f)
 				.BorderImage(FMetaHumanCharacterEditorStyle::Get().GetBrush("MetaHumanCharacterEditorTools.ActiveToolLabel"))
 				[
 					SNew(SVerticalBox)
@@ -82,7 +81,8 @@ void FMetaHumanCharacterImportBodyDNAPropertiesCustomization::CustomizeDetails(I
 							.ButtonStyle(FAppStyle::Get(), "FlatButton.Success")
 							.ForegroundColor(FLinearColor::White)
 							.IsEnabled(MoveTemp(IsEnabledAttr))
-							.OnClicked(FOnClicked::CreateWeakLambda(ImportBodyTemplateProperties, [Fun = MoveTemp(OnClicked)]()
+							.ToolTipText(TooltipText)
+							.OnClicked(FOnClicked::CreateWeakLambda(ImportBodyDNAProperties, [Fun = MoveTemp(OnClicked)]()
 								{
 									Fun();
 									return FReply::Handled();
@@ -108,11 +108,12 @@ void FMetaHumanCharacterImportBodyDNAPropertiesCustomization::CustomizeDetails(I
 
 		AddButtonRow(
 			Category,
-			LOCTEXT("ButtonConform", "Conform"),
-			TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateUObject(ImportBodyTemplateProperties, &UMetaHumanCharacterImportBodyDNAProperties::CanConform)),
-			[ImportBodyTemplateProperties]()
+			LOCTEXT("ButtonDNAConform", "Conform"),
+			LOCTEXT("ButtonDNAConformTooltip", "Auto-Rig the source meshes. Joints, RBFs and skin weights will be automatically generated to fit the mesh."),
+			TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateUObject(ImportBodyDNAProperties, &UMetaHumanCharacterImportBodyDNAProperties::CanConform)),
+			[ImportBodyDNAProperties]()
 			{
-				ImportBodyTemplateProperties->Conform();
+				ImportBodyDNAProperties->Conform();
 			});
 	}
 
@@ -123,11 +124,12 @@ void FMetaHumanCharacterImportBodyDNAPropertiesCustomization::CustomizeDetails(I
 
 		AddButtonRow(
 			Category,
-			LOCTEXT("ButtonImportMesh", "Import Mesh"),
-			TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateUObject(ImportBodyTemplateProperties, &UMetaHumanCharacterImportBodyDNAProperties::CanImportMesh)),
-			[ImportBodyTemplateProperties]()
+			LOCTEXT("ButtonDNAImportMesh", "Import Mesh"),
+			LOCTEXT("ButtonDNAImportMeshTooltip", "Import mesh from the source DNA. Core joints will remain unchanged. Helper joints and RBFs can be (optionally) re-fitted to the new mesh."),
+			TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateUObject(ImportBodyDNAProperties, &UMetaHumanCharacterImportBodyDNAProperties::CanImportMesh)),
+			[ImportBodyDNAProperties]()
 			{
-				ImportBodyTemplateProperties->ImportMesh();
+				ImportBodyDNAProperties->ImportMesh();
 			}
 		);
 	}
@@ -139,14 +141,29 @@ void FMetaHumanCharacterImportBodyDNAPropertiesCustomization::CustomizeDetails(I
 
 		AddButtonRow(
 			Category,
-			LOCTEXT("ButtonImportJoints", "Import Joints"),
-			TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateUObject(ImportBodyTemplateProperties, &UMetaHumanCharacterImportBodyDNAProperties::CanImportJoints)),
-			[ImportBodyTemplateProperties]()
+			LOCTEXT("ButtonDNAImportJoints", "Import Joints"),
+			LOCTEXT("ButtonDNAImportJointsTooltip", "Import Core joints and (optionally) helper joints from the source DNA. The mesh will remain unchanged."),
+			TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateUObject(ImportBodyDNAProperties, &UMetaHumanCharacterImportBodyDNAProperties::CanImportJoints)),
+			[ImportBodyDNAProperties]()
 			{
-				ImportBodyTemplateProperties->ImportJoints();
+				ImportBodyDNAProperties->ImportJoints();
 			});
 	}
 
+	// Import Whole Rig category
+	{
+		IDetailCategoryBuilder& Category = InDetailBuilder.EditCategory("Import Whole Rig", LOCTEXT("CategoryImportDNA", "Import Whole RIg"));
+		Category.InitiallyCollapsed(false);
+		AddButtonRow(
+			Category,
+			LOCTEXT("ButtonDNAImportWholeRig", "Import Whole Rig"),
+			LOCTEXT("ButtonDNAImportWholeRigTooltip", "Import the DNA and create a fully rigged Character, setting Character to a fixed body type which cannot be edited."),
+			TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateUObject(ImportBodyDNAProperties, &UMetaHumanCharacterImportBodyDNAProperties::CanImportWholeRig)),
+			[ImportBodyDNAProperties]()
+			{
+				ImportBodyDNAProperties->ImportWholeRig();
+			});
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

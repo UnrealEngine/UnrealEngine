@@ -4526,11 +4526,6 @@ bool UMetaHumanCharacterEditorSubsystem::ParametricFitToCompatibilityBody(TNotNu
 
 EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyDna(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InBodyDna, const FImportBodyFromDNAParams& InImportOptions)
 {
-	return ImportFromBodyDna(InMetaHumanCharacter, InBodyDna, nullptr, InImportOptions);
-}
-
-EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyDna(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InBodyDna, TSharedPtr<IDNAReader> InHeadDna, const FImportBodyFromDNAParams& InImportOptions)
-{
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
 	EImportErrorCode ErrorCode = EImportErrorCode::Success;
 
@@ -4539,7 +4534,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyDna(TNotNull<
 		if (FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(UE::MetaHuman::GetDNAReader(CharacterData->BodyMesh).Get(), &InBodyDna.Get()))
 		{
 			TArray<FVector3f> Vertices;
-			if (GetMeshForBodyConforming(InMetaHumanCharacter, InBodyDna, InHeadDna, Vertices) != EImportErrorCode::Success)
+			if (GetMeshForBodyConforming(InMetaHumanCharacter, InBodyDna, nullptr, Vertices) != EImportErrorCode::Success)
 			{
 				return EImportErrorCode::InvalidInputData;
 			}
@@ -4578,12 +4573,8 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportFromBodyDna(TNotNull<
 	}
 	else
 	{
-		if (InHeadDna.IsValid() && FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(UE::MetaHuman::GetDNAReader(CharacterData->FaceMesh).Get(), InHeadDna.Get()))
-		{
-				return EImportErrorCode::InvalidInputData;
-		}
 		TArray<FVector3f> Vertices;
-		if (GetMeshForBodyConforming(InMetaHumanCharacter, InBodyDna, InHeadDna, Vertices) != EImportErrorCode::Success)
+		if (GetMeshForBodyConforming(InMetaHumanCharacter, InBodyDna, nullptr, Vertices) != EImportErrorCode::Success)
 		{
 			return EImportErrorCode::InvalidInputData;
 		}
@@ -6377,6 +6368,58 @@ bool UMetaHumanCharacterEditorSubsystem::SetBodyMesh(UMetaHumanCharacter* InMeta
 		return true;
 	}
 	return false;
+}
+
+EImportErrorCode UMetaHumanCharacterEditorSubsystem::ImportBodyWholeRig(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InBodyDna, TSharedPtr<IDNAReader> InHeadDna)
+{
+	EImportErrorCode ErrorCode = EImportErrorCode::Success;
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
+	
+	if (FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(UE::MetaHuman::GetDNAReader(CharacterData->BodyMesh).Get(), &InBodyDna.Get()))
+	{
+		TArray<FVector3f> Vertices;
+		if (GetMeshForBodyConforming(InMetaHumanCharacter, InBodyDna, InHeadDna, Vertices) != EImportErrorCode::Success)
+		{
+			return EImportErrorCode::InvalidInputData;
+		}
+		TArray<FVector3f> JointTranslations;
+		TArray<FVector3f> JointRotations;
+		if (GetJointsForBodyConforming(InBodyDna, JointTranslations, JointRotations) != EImportErrorCode::Success)
+		{
+			return EImportErrorCode::InvalidInputData;
+		}
+		if (ConformBody(InMetaHumanCharacter, Vertices, JointRotations, true, false))
+		{
+			SetBodyJointTranslations(InMetaHumanCharacter, JointTranslations, true);
+			CommitBodyState(InMetaHumanCharacter, GetBodyState(InMetaHumanCharacter));
+			constexpr bool bImportingAsFixedBodyType = true;
+			CommitBodyDNA(InMetaHumanCharacter, InBodyDna, bImportingAsFixedBodyType);
+		}
+		else
+		{
+			ErrorCode = EImportErrorCode::InvalidInputData;
+		}
+	}
+	else
+	{
+		FString CombinedBodyModelPath = FMetaHumanCommonDataUtils::GetArchetypeDNAPath(EMetaHumanImportDNAType::Combined);
+		TSharedPtr<IDNAReader> CombinedArchetypeDnaReader = ReadDNAFromFile(CombinedBodyModelPath);
+		if (FMetaHumanCharacterSkelMeshUtils::CheckDNACompatibility(CombinedArchetypeDnaReader.Get(), &InBodyDna.Get()))
+		{
+			ErrorCode = EImportErrorCode::CombinedBodyCannotBeImportedAsWholeRig;
+		}
+		else
+		{
+			ErrorCode = EImportErrorCode::InvalidInputData;
+		}
+	}
+
+	if (ErrorCode == EImportErrorCode::Success)
+	{
+		UE::MetaHuman::Analytics::RecordImportBodyDNAEvent(InMetaHumanCharacter);
+	}
+
+	return ErrorCode;
 }
 
 #undef LOCTEXT_NAMESPACE
