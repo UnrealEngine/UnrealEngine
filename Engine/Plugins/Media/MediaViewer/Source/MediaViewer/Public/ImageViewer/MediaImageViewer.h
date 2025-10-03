@@ -93,7 +93,7 @@ struct FMediaImagePaintSettings
 	float Scale = 1.f;
 
 	/** Whether to enable the MipOverride */
-	UPROPERTY(EditAnywhere, Config, Category = "Media", meta = (nlineEditConditionToggle))
+	UPROPERTY(EditAnywhere, Config, Category = "Media", meta = (InlineEditConditionToggle))
 	bool bEnableMipOverride = false;
 
 	/**
