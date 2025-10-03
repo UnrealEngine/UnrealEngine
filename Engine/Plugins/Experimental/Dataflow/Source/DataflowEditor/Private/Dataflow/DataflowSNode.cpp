@@ -138,10 +138,8 @@ TSharedPtr<SGraphPin> SDataflowEdNode::CreatePinWidget(UEdGraphPin* Pin) const
 						//
 						bIsOutputInvalid = !NumKeys ||
 							!CacheKeys.Contains(Output->CacheKey()) ||
-						PRAGMA_DISABLE_DEPRECATION_WARNINGS  // Until LastModifiedTimestamp becomes private
-							DataflowNode->LastModifiedTimestamp.IsInvalid() ||
-							!DataflowContext->IsCacheEntryAfterTimestamp(Output->CacheKey(), DataflowNode->LastModifiedTimestamp);
-						PRAGMA_ENABLE_DEPRECATION_WARNINGS
+							DataflowNode->GetTimestamp().IsInvalid() ||
+							!DataflowContext->IsCacheEntryAfterTimestamp(Output->CacheKey(), DataflowNode->GetTimestamp());
 					}
 				}
 			}

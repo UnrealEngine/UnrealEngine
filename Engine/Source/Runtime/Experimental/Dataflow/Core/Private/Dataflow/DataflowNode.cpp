@@ -680,9 +680,7 @@ void FDataflowNode::Unfreeze(UE::Dataflow::FContext& Context)
 
 bool FDataflowNode::IsActive(bool bCheckFlagOnly) const
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return bActive && (bCheckFlagOnly || bDataflowEnableGraphEval);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FDataflowNode::Invalidate(const UE::Dataflow::FTimestamp& InModifiedTimestamp)
@@ -695,7 +693,6 @@ void FDataflowNode::Invalidate(const UE::Dataflow::FTimestamp& InModifiedTimesta
 		}
 		return;
 	}
-PRAGMA_DISABLE_DEPRECATION_WARNINGS  // Until LastModifiedTimestamp becomes private
 	if (LastModifiedTimestamp < InModifiedTimestamp)
 	{
 		LastModifiedTimestamp = InModifiedTimestamp;
@@ -706,7 +703,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS  // Until LastModifiedTimestamp becomes priv
 		}
 
 		// propagate to downstream
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		for (TPair<UE::Dataflow::FConnectionKey, FDataflowOutput*>& Elem : ExpandedOutputs)
 		{
 			FDataflowOutput* const Con = Elem.Value;
@@ -1037,7 +1033,7 @@ FDataflowOutput& FDataflowNode::RegisterOutputArrayConnectionInternal(const UE::
 	OutputParams.Name = GetPropertyFullName(PropertyChain, Reference.Index);
 	OutputParams.InnerOffset = UE::Dataflow::Private::GetArrayElementOffsetFromReference(OutputParams.ArrayProperty, Reference);
 
-	InputArrayProperties.Emplace(OutputParams.Offset, OutputParams.ArrayProperty);
+	OutputArrayProperties.Emplace(OutputParams.Offset, OutputParams.ArrayProperty);
 
 	FDataflowOutput* const Output = new FDataflowArrayOutput(Reference.Index, OutputParams);
 	AddOutput(Output);
@@ -1275,9 +1271,7 @@ bool FDataflowNode::ValidateConnections()
 				}
 			}
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS  // Until Outputs becomes private
 			for (const TPair<UE::Dataflow::FConnectionKey, FDataflowOutput*>& Output : ExpandedOutputs)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				FDataflowOutput* OutputVal = Output.Value;
 
@@ -1295,6 +1289,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif
 	return bHasValidConnections;
+}
+
+bool FDataflowNode::ShouldInvalidateOnPropertyChanged(const FPropertyChangedEvent& InPropertyChangedEvent) const
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.7, "Will be made private in 5.9, use IsColorOverriden() instead.")
+	return InPropertyChangedEvent.GetPropertyName() != GET_MEMBER_NAME_CHECKED(FDataflowNode, bOverrideColor) &&
+	InPropertyChangedEvent.GetPropertyName() != GET_MEMBER_NAME_CHECKED(FDataflowNode, OverrideColor);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 TUniquePtr<const FStructOnScope> FDataflowNode::NewStructOnScopeConst() const

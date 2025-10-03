@@ -595,7 +595,7 @@ bool FGroomAssetTerminalDataflowNode_v2::ShouldInvalidateOnPropertyChanged(const
 		// we only changing the name of the inputs, no need to inavlidate the node
 		return false;
 	}
-	return true;
+	return Super::ShouldInvalidateOnPropertyChanged(InPropertyChangedEvent);
 }
 
 void FGroomAssetTerminalDataflowNode_v2::OnPropertyChanged(UE::Dataflow::FContext& Context, const FPropertyChangedEvent& InPropertyChangedEvent)

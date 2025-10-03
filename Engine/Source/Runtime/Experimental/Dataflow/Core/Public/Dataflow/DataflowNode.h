@@ -56,33 +56,24 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	friend class UE::Dataflow::FGraph;
 	friend struct FDataflowConnection;
 
-	UE_DEPRECATED(5.5, "Will be made private in 5.7, use Get/Set methods instead.")
-	FGuid Guid;
-	UE_DEPRECATED(5.5, "Will be made private in 5.7, use Get/Set methods instead.")
-	FName Name;
-	UE_DEPRECATED(5.5, "Will be made private in 5.7, use Get/Set methods instead.")
-	UE::Dataflow::FTimestamp LastModifiedTimestamp;
-
-	UE_DEPRECATED(5.5, "Inputs type has changed and has been made private (see ExpandedInputs)")
-	TMap< int, FDataflowInput* > Inputs;
 	UE_DEPRECATED(5.6, "Outputs type has changed and has been made private (see ExpandedOutputs)")
 	TMap< int, FDataflowOutput* > Outputs;
 
-	UE_DEPRECATED(5.6, "Will be made private in 5.8, use IsActive function instead.")
-	UPROPERTY(EditAnywhere, Category = "Dataflow", Meta = (DisplayAfter = "FreezeActions"))
-	bool bActive = true;
-
-	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (InlineEditConditionToggle))
+	UE_DEPRECATED(5.7, "Will be made private in 5.9, use IsColorOverriden() instead.")
+	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (InlineEditConditionToggle, DisplayAfter = "bActive"))
 	bool bOverrideColor = false;
 
+	UE_DEPRECATED(5.7, "Will be made private in 5.9, use GetOverrideColor() instead.")
 	UPROPERTY(EditAnywhere, Category = "Dataflow", meta = (EditCondition="bOverrideColor"))
 	FLinearColor OverrideColor = FLinearColor::White;
 
 	DATAFLOWCORE_API FDataflowNode();
 	DATAFLOWCORE_API FDataflowNode(const UE::Dataflow::FNodeParameters& Param, FGuid InGuid = FGuid::NewGuid());
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual ~FDataflowNode() { ClearInputs(); ClearOutputs(); }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	// Warning: FDataflowNodes aren't actually safe to copy/move yet. These are here to disable deprecation warnings from the implicit operators that were getting created anyways.
 	// (Deleting the operators would require tagging all derived classes since this is a USTRUCT, so also not doing that here).
 	FDataflowNode& operator=(const FDataflowNode& Other)
@@ -95,7 +86,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FName GetName() const { return Name; }
 	void SetName(FName InName) { Name = InName; }
 	UE::Dataflow::FTimestamp GetTimestamp() const { return LastModifiedTimestamp;  }
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	DATAFLOWCORE_API uint32 GetValueHash();
 
 	static FName StaticType() { return FName("FDataflowNode"); }
@@ -160,42 +150,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	DATAFLOWCORE_API TArray<UE::Dataflow::FPin> GetPins() const;
 
-	UE_DEPRECATED(5.5, "Use AddPins method instead")
-	virtual UE::Dataflow::FPin AddPin() { return UE::Dataflow::FPin::InvalidPin; }
 	/** Override this function to add the AddOptionPin functionality to the node's context menu. */
 	virtual TArray<UE::Dataflow::FPin> AddPins()
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		const UE::Dataflow::FPin DeprecatedAddPin = AddPin();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		if(DeprecatedAddPin == UE::Dataflow::FPin::InvalidPin)
-		{
-			return TArray<UE::Dataflow::FPin>();
-		}
-		return { DeprecatedAddPin };
+		return TArray<UE::Dataflow::FPin>();
 	}
 	/** Override this function to add the AddOptionPin functionality to the node's context menu. */
 	virtual bool CanAddPin() const { return false; }
-	UE_DEPRECATED(5.5, "Use GetPinsToRemove method instead")
-	virtual UE::Dataflow::FPin GetPinToRemove() const { return UE::Dataflow::FPin::InvalidPin; }
-	UE_DEPRECATED(5.4, "Use GetPinsToRemove and OnPinRemoved instead.")
-	virtual UE::Dataflow::FPin RemovePin()
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		return GetPinToRemove();
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
 	/** Override this function to add the RemoveOptionPin functionality to the node's context menu. OnPinRemoved will be called in this order.*/
 	virtual TArray<UE::Dataflow::FPin> GetPinsToRemove() const
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		const UE::Dataflow::FPin DeprecatedRemovePin = GetPinToRemove();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		if (DeprecatedRemovePin == UE::Dataflow::FPin::InvalidPin)
-		{
-			return TArray<UE::Dataflow::FPin>();
-		}
-		return { DeprecatedRemovePin };
+		return TArray<UE::Dataflow::FPin>();
 	}
 	/** 
 	 * Override this to update any bookkeeping when a pin is being removed.
@@ -395,11 +360,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		UnregisterInputConnection(GetKeyFromReference(Reference));
 	}
-	UE_DEPRECATED(5.5, "PropertyName is no longer needed to unregister connections")
-	void UnregisterInputConnection(const void* Reference, const FName& PropertyName)
-	{
-		return UnregisterInputConnection(GetKeyFromReference(Reference));
-	}
 	DATAFLOWCORE_API void UnregisterInputConnection(const UE::Dataflow::FConnectionKey& Key);
 	/** Unregister the connection if one exists matching this pin, then invalidate the graph. */
 	DATAFLOWCORE_API void UnregisterPinConnection(const UE::Dataflow::FPin& Pin);
@@ -434,12 +394,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool IsColorOverriden() const
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.7, "Will be made private in 5.9, use IsColorOverriden() instead.")
 		return bOverrideColor;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	const FLinearColor& GetOverrideColor() const
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS  // UE_DEPRECATED(5.7, "Will be made private in 5.9, use GetOverrideColor() instead.")
 		return OverrideColor;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/**
@@ -447,9 +411,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 */
 	static const FName GetActivePropertyName()
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return GET_MEMBER_NAME_CHECKED(FDataflowNode, bActive);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	/** 
@@ -755,7 +717,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// if the node creates a connection, returns its pointer
 	virtual const FDataflowConnection* OnDropConnectionOnNode(const FDataflowConnection& DroppedConnection) { return nullptr; }
 
-	virtual bool ShouldInvalidateOnPropertyChanged(const FPropertyChangedEvent& InPropertyChangedEvent) const { return true; };
+	// Override when a property change musn't invalidate the node. Must return the base implementation when the property name isn't recognised.
+	DATAFLOWCORE_API virtual bool ShouldInvalidateOnPropertyChanged(const FPropertyChangedEvent& InPropertyChangedEvent) const;
 
 	// returns true to disable node properties in its detail view when the corresponding input is connected ( default is true )
 	virtual bool MakeConnectedPropertiesReadOnly() const { return true; }
@@ -892,6 +855,10 @@ private:
 
 	virtual TArray<UE::Dataflow::FRenderingParameter> GetRenderParametersImpl() const { return TArray<UE::Dataflow::FRenderingParameter>(); }
 
+	FGuid Guid;
+	FName Name;
+	UE::Dataflow::FTimestamp LastModifiedTimestamp;
+
 	bool bHasValidConnections = true;
 	TMap<UE::Dataflow::FConnectionKey, FDataflowInput*> ExpandedInputs;
 	TMap<uint32, const FArrayProperty*> InputArrayProperties; // Used to calculate ContainerElementOffsets
@@ -906,6 +873,10 @@ private:
 	FDataflowFreezeActions FreezeActions;
 #endif
 #endif
+
+	UPROPERTY(EditAnywhere, Category = "Dataflow")
+	bool bActive = true;
+
 
 	UPROPERTY()
 	FInstancedPropertyBag FrozenProperties;  // Property bag for frozen outputs
