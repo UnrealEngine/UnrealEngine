@@ -332,6 +332,14 @@ void UCameraCalibration::CreateLensFileForCalibration(const FCameraCalibration& 
 	CameraCalibration.LensFile->AddImageCenterPoint(Focus, Zoom, ImageCenterInfo);
 	CameraCalibration.LensFile->AddNodalOffsetPoint(Focus, Zoom, NodalPointOffset);
 
+	// Add MetaData
+	if (UPackage* AssetPackage = CameraCalibration.LensFile->GetPackage())
+	{
+#if WITH_METADATA
+		AssetPackage->GetMetaData().SetValue(CameraCalibration.LensFile, TEXT("CameraId"), *InCalibration.CameraId);
+#endif
+	}
+
 	CameraCalibration.LensFile->MarkPackageDirty();
 	FAssetRegistryModule::AssetCreated(CameraCalibration.LensFile);
 

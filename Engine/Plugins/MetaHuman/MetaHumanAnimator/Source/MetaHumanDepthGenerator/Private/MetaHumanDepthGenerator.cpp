@@ -437,6 +437,12 @@ bool CreateCalibrationAsset(const FCameraCalibration& InCameraCalibration, const
 	CameraCalibration.LensFile->AddImageCenterPoint(Focus, Zoom, ImageCenterInfo);
 	CameraCalibration.LensFile->AddNodalOffsetPoint(Focus, Zoom, NodalPointOffset);
 
+	// Add MetaData
+	if (UPackage* AssetPackage = CameraCalibration.LensFile->GetPackage())
+	{
+		AssetPackage->GetMetaData().SetValue(CameraCalibration.LensFile, TEXT("CameraId"), *InCameraCalibration.CameraId);
+	}
+
 	CameraCalibration.LensFile->MarkPackageDirty();
 	FAssetRegistryModule::AssetCreated(CameraCalibration.LensFile);
 
@@ -519,7 +525,7 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 
 	if (InFootageCaptureData->ImageSequences.Num() != 2)
 	{
-		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Generating depth images is not possible without the stereo camera pair"));
+		UE_LOG(LogMetaHumanDepthGeneration, Error, TEXT("Generating depth images is not possible on this footage. Expecting 2 image sequences, found %d"), InFootageCaptureData->ImageSequences.Num());
 		return false;
 	}
 
@@ -631,6 +637,12 @@ bool UMetaHumanDepthGenerator::Process(UFootageCaptureData* InFootageCaptureData
 
 	InFootageCaptureData->CameraCalibrations.Empty();
 	InFootageCaptureData->CameraCalibrations.Add(DuplicatedCameraCalibration);
+
+	// Add MetaData
+	if (UPackage* AssetPackage = DepthImageSequence->GetPackage())
+	{
+		AssetPackage->GetMetaData().SetValue(DepthImageSequence, TEXT("CameraId"), *DepthCalibration.CameraId);
+	}
 
 	InFootageCaptureData->MarkPackageDirty();
 

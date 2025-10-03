@@ -36,7 +36,8 @@ bool FDepthMapDiagnosticsNode::Start(const TSharedPtr<FPipelineData>& InPipeline
 	if (Calibrations.Num() != 2 && Calibrations.Num() != 3)
 	{
 		InPipelineData->SetErrorNodeCode(ErrorCode::FailedToInitialize);
-		InPipelineData->SetErrorNodeMessage("Must have 2 or 3 cameras");
+		FString Message = FString::Format(TEXT("Must have 2 or 3 calibrations. Found {0}"), { Calibrations.Num() });
+		InPipelineData->SetErrorNodeMessage(Message);
 		return false;
 	}
 

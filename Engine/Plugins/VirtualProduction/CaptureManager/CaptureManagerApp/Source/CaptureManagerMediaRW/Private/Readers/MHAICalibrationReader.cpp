@@ -82,7 +82,7 @@ TValueOrError<TUniquePtr<UE::CaptureManager::FMediaCalibrationSample>, FText> FM
 	}
 	else 
 	{
-		CalibrationSample->CameraId = TEXT("RGB");
+		CalibrationSample->CameraId = TEXT("Video");
 		CalibrationSample->CameraType = UE::CaptureManager::FMediaCalibrationSample::Video;
 
 		// ESampleType::Video
