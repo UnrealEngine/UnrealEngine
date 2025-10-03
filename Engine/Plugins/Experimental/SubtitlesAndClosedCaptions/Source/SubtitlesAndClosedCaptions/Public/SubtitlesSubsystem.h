@@ -2,7 +2,7 @@
 
 #pragma once 
 
-#include "ActiveSubtitle.h"
+#include "ActiveSubtitleAssetData.h"
 #include "Fonts/SlateFontInfo.h"
 #include "Math/Color.h"
 #include "Subsystems/WorldSubsystem.h"
@@ -69,11 +69,11 @@ protected:
 
 	// Sorted by priority, desc
 	UPROPERTY()
-	TArray<FActiveSubtitle> ActiveSubtitles;
+	TArray<FActiveSubtitleAssetData> ActiveSubtitles;
 
 	// Unsorted; subtitles with a delayed start offset still need to be tracked before entering the queue proper.
 	UPROPERTY()
-	TArray<FActiveSubtitle> DelayedSubtitles;
+	TArray<FActiveSubtitleAssetData> DelayedSubtitles;
 
 protected:
 	UE_API virtual void AddActiveSubtitle(const FSubtitleAssetData& Subtitle, float Duration, const float StartOffset, const ESubtitleTiming Timing);
@@ -86,33 +86,15 @@ protected:
 	UE_API virtual void RemoveActiveSubtitle(const FSubtitleAssetData& Subtitle);
 
 private:
-	UE_API void AddAndDisplaySubtitle(FActiveSubtitle& NewActiveSubtitle);
+	UE_API void AddAndDisplaySubtitle(FActiveSubtitleAssetData& NewActiveSubtitle);
 
 public:
 	// GetActiveSubtitles returns the sorted array of queued subtitles. Higher priorities are earlier in the array.
 	// For equally-prioritized subtitles, the oldest one is first in this array.
-	const TArray<FActiveSubtitle>& GetActiveSubtitles() const
+	const TArray<FActiveSubtitleAssetData>& GetActiveSubtitles() const
 	{
 		return ActiveSubtitles;
 	}
-
-#if WITH_DEV_AUTOMATION_TESTS
-	// These functions are for testing subtitle functionality and aren't intended for general use.
-	// As this is for testing, assume that the number of subtitles has already been checked.
-	const FSubtitleAssetData& GetTopRankedSubtitle() const
-	{
-		check(ActiveSubtitles.Num() > 0);
-		const FActiveSubtitle& ActiveSubtitle = ActiveSubtitles[0];
-
-		return ActiveSubtitle.Subtitle;
-	}
-
-	void TestActivatingDelayedSubtitle(const FSubtitleAssetData& Data)
-	{
-		MakeDelayedSubtitleActive(Data, ESubtitleTiming::InternallyTimed);
-	}
-#endif
-	//	WITH_DEV_AUTOMATION_TESTS
 
 	inline TWeakObjectPtr<USubtitleWidget> GetActiveSubtitleWidget()
 	{

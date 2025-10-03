@@ -8,10 +8,10 @@ struct FSubtitleAssetData;
 #include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
 #include "UObject/ObjectPtr.h"
 
-#include "ActiveSubtitle.generated.h"
+#include "ActiveSubtitleAssetData.generated.h"
 
 USTRUCT()
-struct FActiveSubtitle
+struct FActiveSubtitleAssetData
 {
 	GENERATED_BODY()
 
