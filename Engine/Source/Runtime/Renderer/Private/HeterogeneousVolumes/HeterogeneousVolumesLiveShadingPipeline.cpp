@@ -3516,6 +3516,25 @@ bool RenderVolumetricShadowMaskForLight(
 
 DECLARE_GPU_STAT_NAMED(VolumetricShadowMask, TEXT("Volumetric Shadow Mask"));
 
+bool ShouldRenderVolumetricShadowMaskForLight(
+	FRDGBuilder& GraphBuilder,
+	const TConstArrayView<FViewInfo>& Views,
+	const FLightSceneInfo* LightSceneInfo
+)
+{
+	for (const FViewInfo& View : Views)
+	{
+		TRDGUniformBufferRef<FAdaptiveVolumetricShadowMapUniformBufferParameters> AVSM = HeterogeneousVolumes::GetAdaptiveVolumetricShadowMapUniformBuffer(GraphBuilder, View.ViewState, LightSceneInfo);
+		TRDGUniformBufferRef<FBeerShadowMapUniformBufferParameters> BeerShadowMap = HeterogeneousVolumes::GetBeerShadowMapUniformBuffer(GraphBuilder, View.ViewState, LightSceneInfo);
+		if (AVSM->GetParameters()->bIsEmpty && BeerShadowMap->GetParameters()->bIsEmpty)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 void RenderVolumetricShadowMaskForLight(
 	FRDGBuilder& GraphBuilder,
 	// Scene data
