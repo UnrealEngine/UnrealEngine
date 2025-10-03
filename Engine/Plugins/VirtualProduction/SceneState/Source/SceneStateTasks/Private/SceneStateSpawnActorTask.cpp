@@ -5,6 +5,7 @@
 #include "GameFramework/Actor.h"
 #include "SceneStateExecutionContext.h"
 #include "SceneStateTasksLog.h"
+#include "Setters/SceneStateSetterUtils.h"
 
 #if WITH_EDITOR
 #include "ActorFactories/ActorFactory.h"
@@ -32,12 +33,15 @@ void FSceneStateSpawnActorTask::OnPostEditChange(UE::SceneState::FTaskEditChange
 
 void FSceneStateSpawnActorTask::OnStart(const FSceneStateExecutionContext& InContext, FStructView InTaskInstance) const
 {
+	FInstanceDataType& Instance = InTaskInstance.Get<FInstanceDataType>();
+
+	AActor* SpawnedActor = nullptr;
+
 	ON_SCOPE_EXIT
 	{
+		SetSpawnedActor(InContext, SpawnedActor, Instance.SpawnedActor);
 		Finish(InContext, InTaskInstance);
 	};
-
-	FInstanceDataType& Instance = InTaskInstance.Get<FInstanceDataType>();
 
 	AActor* const TemplateActor = Instance.ActorTemplate.Template;
 	if (!TemplateActor)
@@ -75,9 +79,10 @@ void FSceneStateSpawnActorTask::OnStart(const FSceneStateExecutionContext& InCon
 	SpawnParameters.SpawnCollisionHandlingOverride = Instance.SpawnCollisionHandling;
 	SpawnParameters.ObjectFlags = RF_Transient | RF_Transactional;
 
-	if (AActor* Actor = World->SpawnActor(TemplateActor->GetClass(), &Instance.SpawnTransform, SpawnParameters))
+	SpawnedActor = World->SpawnActor(TemplateActor->GetClass(), &Instance.SpawnTransform, SpawnParameters);
+	if (SpawnedActor)
 	{
-		OnActorSpawned(Actor, InTaskInstance);
+		OnActorSpawned(SpawnedActor, InTaskInstance);
 	}
 }
 
@@ -155,3 +160,31 @@ void FSceneStateSpawnActorTask::UpdateActorTemplate(UObject* InOuter, FStructVie
 	World->DestroyActor(SpawnedActor, bNetForce, bCallModify);
 }
 #endif
+
+void FSceneStateSpawnActorTask::SetSpawnedActor(const FSceneStateExecutionContext& InContext, AActor* InSpawnedActor, const FSceneStatePropertyReference& InSpawnedActorReference) const
+{
+	// Spawned actor reference is optional so it's ok if it is unset.
+	if (!InSpawnedActorReference.IsValidIndex())
+	{
+		return;
+	}
+
+	UE::SceneState::FResolvePropertyResult Result;
+	if (ResolveProperty(InContext, InSpawnedActorReference, Result))
+	{
+		if (!UE::SceneState::SetValue<AActor*>(Result.ValuePtr, *Result.ResolvedReference, InSpawnedActor))
+		{
+			UE_LOG(LogSceneStateTasks, Warning, TEXT("[%s] Spawned Actor Reference was not set for spawned actor '%s' (Class: %s). Failed to set value.")
+				, *InContext.GetExecutionContextName()
+				, *InSpawnedActor->GetActorNameOrLabel()
+				, *GetNameSafe(InSpawnedActor->GetClass()));
+		}
+	}
+	else
+	{
+		UE_LOG(LogSceneStateTasks, Warning, TEXT("[%s] Spawned Actor Reference was not set for spawned actor '%s' (Class: %s). Failed to resolve property.")
+			, *InContext.GetExecutionContextName()
+			, *InSpawnedActor->GetActorNameOrLabel()
+			, *GetNameSafe(InSpawnedActor->GetClass()));
+	}
+}

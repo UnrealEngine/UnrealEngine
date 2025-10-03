@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Engine/EngineTypes.h"
+#include "SceneStatePropertyReference.h"
 #include "Tasks/SceneStateTask.h"
 #include "Tasks/SceneStateTaskInstance.h"
 #include "Templates/SubclassOf.h"
@@ -37,8 +38,12 @@ struct FSceneStateSpawnActorTaskInstance : public FSceneStateTaskInstance
 	FTransform SpawnTransform = FTransform::Identity;
 
 	/** Method for resolving collisions at the spawn point. Default (unspecified) means no override, use the actor's setting */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, Category="Scene State")
+	UPROPERTY(EditAnywhere, Category="Scene State")
 	ESpawnActorCollisionHandlingMethod SpawnCollisionHandling = ESpawnActorCollisionHandlingMethod::Undefined;
+
+	/** Optional: Sets the actor that was spawned from this task */
+	UPROPERTY(EditAnywhere, Category="Scene State", meta=(RefType="/Script/Engine.Actor"))
+	FSceneStatePropertyReference SpawnedActor;
 };
 
 /** Spawns an actor of a given class */
@@ -62,6 +67,14 @@ protected:
 	/** Called to update the actor template from the task instance to match the current actor class */
 	void UpdateActorTemplate(UObject* InOuter, FStructView InTaskInstance) const;
 #endif
+
+	/**
+	 * Updates the spawned actor reference value (if set) to the newly spawned actor
+	 * @param InContext the execution context that is running this task
+	 * @param InSpawnedActor the value to set the property reference to
+	 * @param InSpawnedActorReference the actor property reference to set
+	 */
+	void SetSpawnedActor(const FSceneStateExecutionContext& InContext, AActor* InSpawnedActor, const FSceneStatePropertyReference& InSpawnedActorReference) const;
 
 	/**
 	 * Determines whether the actor should be spawned
