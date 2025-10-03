@@ -766,7 +766,7 @@ void FSceneTextures::InitializeViewFamily(FRDGBuilder& GraphBuilder, FViewFamily
 		SceneTextures.DepthAux = CreateTextureMSAA(GraphBuilder, Desc, TEXT("SceneDepthAuxMS"), TEXT("SceneDepthAux"));
 	}
 
-	if (ViewFamily.EngineShowFlags.StereoMotionVectors)
+	if (ViewFamily.EngineShowFlags.StereoMotionVectors && PlatformSupportsOpenXRMotionVectors(ViewFamily.GetShaderPlatform()))
 	{
 		FTextureRHIRef StereoMotionVectorRHI, StereoMotionVectorDepthRHI;
 		FIntPoint StereoMotionVectorSize;
