@@ -844,17 +844,26 @@ void ACompositeActor::JoinConcertSession()
 
 void ACompositeActor::ApplyAllState()
 {
-	UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld());
-
-	OnEnabledStateChange.ExecuteIfBound(true, Subsystem);
+	for (TObjectPtr<UCompositeLayerBase>& Layer : CompositeLayers)
+	{
+		if (IsValid(Layer))
+		{
+			Layer->OnOwnerRenderingStateChange();
+		}
+	}
 }
 
 void ACompositeActor::RemoveAllState()
 {
-	UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld());
-
-	OnEnabledStateChange.ExecuteIfBound(false, Subsystem);
+	for (TObjectPtr<UCompositeLayerBase>& Layer : CompositeLayers)
+	{
+		if (IsValid(Layer))
+		{
+			Layer->OnOwnerRenderingStateChange();
+		}
+	}
 	
+	UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld());
 	if (IsValid(Subsystem))
 	{
 		Subsystem->ResetRenderWork();

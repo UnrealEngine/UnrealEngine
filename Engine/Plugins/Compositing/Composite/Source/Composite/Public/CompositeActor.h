@@ -19,7 +19,6 @@ class UPrimitiveComponent;
 class UCompositeSceneCapture2DComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnCompositeActorJoinMultiUserSession);
-DECLARE_DELEGATE_TwoParams(FOnCompositeActorEnabledStateChange, bool /* */, UCompositeCoreSubsystem* /* */);
 
 USTRUCT()
 struct FSceneCaptureComponentArray
@@ -120,9 +119,6 @@ public:
 	/** Set the composite layers. */
 	UFUNCTION(BlueprintSetter)
 	UE_API void SetCompositeLayers(TArray<UCompositeLayerBase*> InLayers);
-
-	/** Bind to this to get a callback when the enabled state changes. */
-	FOnCompositeActorEnabledStateChange OnEnabledStateChange;
 
 private:
 	/** Component responsible for continuously updating a material parameter collection with the composite camera view projection matrix. */

@@ -52,6 +52,9 @@ public:
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
+	/** Called when composite actor rendering state changes. */
+	UE_API virtual void OnOwnerRenderingStateChange() {}
+
 	/** Called when the layer is removed or composite actor is destroyed. */
 	UE_API virtual void OnRemoved() {}
 
