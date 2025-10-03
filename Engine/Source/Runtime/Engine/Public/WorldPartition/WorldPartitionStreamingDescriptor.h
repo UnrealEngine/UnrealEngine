@@ -83,6 +83,9 @@ namespace UE::Private::WorldPartition
 			/** Streaming cells of this grid */
 			TArray<FStreamingCell> StreamingCells;
 
+			/** ExternalStreaming Objects for this grid */
+			TArray<FString> ExternalStreamingObjects;
+
 			void DumpStateLog(FHierarchicalLogArchive& Ar);
 		};
 
