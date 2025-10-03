@@ -95,21 +95,24 @@ namespace UE::Audio::Insights
 		return MakePlotsWidget();
 	}
 
-	void FSoundPlotsWidgetView::ProcessPlotData(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedEntries)
+	void FSoundPlotsWidgetView::ProcessPlotData(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedEntries, const bool bForceUpdate /* = false */)
 	{
-		if (GameState == EGameState::ControlledByTimemarker && !bTimeMarkerMoved)
+		if (DataViewEntries.IsEmpty() || !PlotWidgetMetadataPerCurve.IsValid())
 		{
 			return;
 		}
 
-		if (DataViewEntries.IsEmpty() || GameState == EGameState::Paused)
+		if (!bForceUpdate)
 		{
-			return;
-		}
+			if (GameState == EGameState::ControlledByTimemarker && !bTimeMarkerMoved)
+			{
+				return;
+			}
 
-		if (!PlotWidgetMetadataPerCurve.IsValid())
-		{
-			return;
+			if (GameState == EGameState::Paused)
+			{
+				return;
+			}
 		}
 
 		// Process new data
@@ -605,7 +608,7 @@ namespace UE::Audio::Insights
 					}
 				}
 
-				if (GameState != EGameState::ControlledByTimemarker)
+				if (GameState != EGameState::ControlledByTimemarker && GameState != EGameState::Paused)
 				{
 					CurrentTimestamp = FMath::Max(CurrentTimestamp, Timestamp);
 				}
@@ -626,6 +629,12 @@ namespace UE::Audio::Insights
 		// Create metadata for this curve if necessary
 		if (SAudioCurveView::FCurveMetadata* MetaData = PlotWidgetMetadataPerCurve->Find(SourceId))
 		{
+			const FLinearColor EntryColor = Entry->GetEntryColor();
+			if (MetaData->CurveColor.A > 0.0f && MetaData->CurveColor != EntryColor)
+			{
+				Entry->SetEntryColor(MetaData->CurveColor);
+			}
+
 			const bool bPlotWasSelected = MetaData->PlotThickness != DefaultPlotThickness;
 			if (bPlotWasSelected != SelectedEntries.Contains(Entry))
 			{

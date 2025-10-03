@@ -3076,7 +3076,7 @@ namespace UE::Audio::Insights
 
 						return FSlateStyle::Get().GetBrush(IconName);
 					})
-					.ColorAndOpacity(InRowData->GetEntryColor())
+					.ColorAndOpacity_Lambda([InRowData]() { return InRowData->GetEntryColor(); })
 				]
 			];
 	}
@@ -3118,7 +3118,8 @@ namespace UE::Audio::Insights
 
 		if (FilteredEntriesListView.IsValid())
 		{
-			OnProcessPlotData.Broadcast(DataViewEntries, FilteredEntriesListView->GetSelectedItems());
+			// We want to force plot data to process even if the values have not changed when toggling visibility
+			OnProcessPlotData.Broadcast(DataViewEntries, FilteredEntriesListView->GetSelectedItems(), true /*bForceUpdate*/);
 		}
 
 		OnUpdatePlotVisibility.Broadcast(DataViewEntries);
@@ -3237,19 +3238,19 @@ namespace UE::Audio::Insights
 #if WITH_EDITOR
 		if (FilteredEntriesListView.IsValid())
 		{
-			OnProcessPlotData.Broadcast(DataViewEntries, FilteredEntriesListView->GetSelectedItems());
+			OnProcessPlotData.Broadcast(DataViewEntries, FilteredEntriesListView->GetSelectedItems(), false /*bForceUpdate*/);
 		}
 #else
 		if (FilteredEntriesListView.IsValid())
 		{
-			OnProcessPlotData.Broadcast(DataViewEntries, FilteredEntriesListView->GetSelectedItems());
+			OnProcessPlotData.Broadcast(DataViewEntries, FilteredEntriesListView->GetSelectedItems(), false /*bForceUpdate*/);
 		}
 		else
 		{
 			// In standalone, we still want to process entries as the trace file loads in
 			// Send an empty array for selected items and broadcast the data
 			const TArray<TSharedPtr<IDashboardDataTreeViewEntry>> EmptySelectedEntriesContainer;
-			OnProcessPlotData.Broadcast(DataViewEntries, EmptySelectedEntriesContainer);
+			OnProcessPlotData.Broadcast(DataViewEntries, EmptySelectedEntriesContainer, false /*bForceUpdate*/);
 		}
 #endif // WITH_EDITOR
 	}

@@ -290,6 +290,11 @@ namespace UE::Audio::Insights
 			return bIsCategory ? FLinearColor::White : EntryColor;
 		}
 
+		virtual void SetEntryColor(const FLinearColor& Color) override
+		{
+			EntryColor = Color;
+		}
+
 		virtual bool IsValid() const override { return ActiveSoundPlayOrder != INDEX_NONE; }
 		virtual uint64 GetEntryID() const override { return SoundMessageUtils::GeneratePlayOrderUniqueID(ActiveSoundPlayOrder, WaveInstancePlayOrder); }
 
@@ -311,7 +316,7 @@ namespace UE::Audio::Insights
 		double Timestamp = 0.0;
 		double TimeoutTimestamp = INVALID_TIMEOUT;
 		FText CategoryName;
-		const FLinearColor EntryColor = FColor::MakeRandomColor();
+		FLinearColor EntryColor = FColor::MakeRandomColor();
 		ESoundDashboardEntryType EntryType = ESoundDashboardEntryType::None;
 		EPinnedEntryType PinnedEntryType = EPinnedEntryType::None;
 		bool bIsCategory = false;
