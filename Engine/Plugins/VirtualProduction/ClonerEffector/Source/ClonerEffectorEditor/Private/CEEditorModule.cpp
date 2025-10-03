@@ -2,6 +2,7 @@
 
 #include "CEEditorModule.h"
 
+#include "CEEditorInputPreprocessor.h"
 #include "CEEditorThrottleManager.h"
 #include "Cloner/CEClonerComponent.h"
 #include "Cloner/CEClonerActor.h"
@@ -35,17 +36,19 @@ void FCEEditorModule::StartupModule()
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
 
 	// Cloner customization
-	PropertyModule.RegisterCustomClassLayout(ACEClonerActor::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FCEEditorClonerActorDetailCustomization::MakeInstance));
-	PropertyModule.RegisterCustomClassLayout(UCEClonerComponent::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FCEEditorClonerComponentDetailCustomization::MakeInstance));
-	PropertyModule.RegisterCustomClassLayout(UCEClonerEffectorExtension::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FCEEditorClonerEffectorExtensionDetailCustomization::MakeInstance));
-	PropertyModule.RegisterCustomClassLayout(UCEClonerSplineLayout::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FCEEditorClonerSplineLayoutDetailCustomization::MakeInstance));
-	PropertyModule.RegisterCustomClassLayout(UCEClonerMeshLayout::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FCEEditorClonerMeshLayoutDetailCustomization::MakeInstance));
-	PropertyModule.RegisterCustomClassLayout(UCEClonerLifetimeExtension::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FCEEditorClonerLifetimeExtensionDetailCustomization::MakeInstance));
+	PropertyModule.RegisterCustomClassLayout(CustomizationNames.Add_GetRef(ACEClonerActor::StaticClass()->GetFName()), FOnGetDetailCustomizationInstance::CreateStatic(&FCEEditorClonerActorDetailCustomization::MakeInstance));
+	PropertyModule.RegisterCustomClassLayout(CustomizationNames.Add_GetRef(UCEClonerComponent::StaticClass()->GetFName()), FOnGetDetailCustomizationInstance::CreateStatic(&FCEEditorClonerComponentDetailCustomization::MakeInstance));
+	PropertyModule.RegisterCustomClassLayout(CustomizationNames.Add_GetRef(UCEClonerEffectorExtension::StaticClass()->GetFName()), FOnGetDetailCustomizationInstance::CreateStatic(&FCEEditorClonerEffectorExtensionDetailCustomization::MakeInstance));
+	PropertyModule.RegisterCustomClassLayout(CustomizationNames.Add_GetRef(UCEClonerSplineLayout::StaticClass()->GetFName()), FOnGetDetailCustomizationInstance::CreateStatic(&FCEEditorClonerSplineLayoutDetailCustomization::MakeInstance));
+	PropertyModule.RegisterCustomClassLayout(CustomizationNames.Add_GetRef(UCEClonerMeshLayout::StaticClass()->GetFName()), FOnGetDetailCustomizationInstance::CreateStatic(&FCEEditorClonerMeshLayoutDetailCustomization::MakeInstance));
+	PropertyModule.RegisterCustomClassLayout(CustomizationNames.Add_GetRef(UCEClonerLifetimeExtension::StaticClass()->GetFName()), FOnGetDetailCustomizationInstance::CreateStatic(&FCEEditorClonerLifetimeExtensionDetailCustomization::MakeInstance));
+
+	InputPreprocessor = MakeShared<FCEEditorInputPreprocessor>();
 
 	// Effector customization
-	PropertyModule.RegisterCustomClassLayout(ACEEffectorActor::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FCEEditorEffectorActorDetailCustomization::MakeInstance));
-	PropertyModule.RegisterCustomClassLayout(UCEEffectorComponent::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FCEEditorEffectorComponentDetailCustomization::MakeInstance));
-	PropertyModule.RegisterCustomClassLayout(UCEEffectorBoundType::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FCEEditorEffectorTypeDetailCustomization::MakeInstance));
+	PropertyModule.RegisterCustomClassLayout(CustomizationNames.Add_GetRef(ACEEffectorActor::StaticClass()->GetFName()), FOnGetDetailCustomizationInstance::CreateStatic(&FCEEditorEffectorActorDetailCustomization::MakeInstance));
+	PropertyModule.RegisterCustomClassLayout(CustomizationNames.Add_GetRef(UCEEffectorComponent::StaticClass()->GetFName()), FOnGetDetailCustomizationInstance::CreateStatic(&FCEEditorEffectorComponentDetailCustomization::MakeInstance));
+	PropertyModule.RegisterCustomClassLayout(CustomizationNames.Add_GetRef(UCEEffectorBoundType::StaticClass()->GetFName()), FOnGetDetailCustomizationInstance::CreateStatic(&FCEEditorEffectorTypeDetailCustomization::MakeInstance));
 
 	// Custom cloner track
 	ISequencerModule& SequencerModule = FModuleManager::LoadModuleChecked<ISequencerModule>(TEXT("Sequencer"));
@@ -58,23 +61,14 @@ void FCEEditorModule::StartupModule()
 
 void FCEEditorModule::ShutdownModule()
 {
-	if (UObjectInitialized())
+	if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
 	{
-		if (FPropertyEditorModule* PropertyModule = FModuleManager::GetModulePtr<FPropertyEditorModule>("PropertyEditor"))
+		for (const FName CustomizationName : CustomizationNames)
 		{
-			// Cloner customization
-			PropertyModule->UnregisterCustomClassLayout(ACEClonerActor::StaticClass()->GetFName());
-			PropertyModule->UnregisterCustomClassLayout(UCEClonerComponent::StaticClass()->GetFName());
-			PropertyModule->UnregisterCustomClassLayout(UCEClonerEffectorExtension::StaticClass()->GetFName());
-			PropertyModule->UnregisterCustomClassLayout(UCEClonerSplineLayout::StaticClass()->GetFName());
-			PropertyModule->UnregisterCustomClassLayout(UCEClonerMeshLayout::StaticClass()->GetFName());
-			PropertyModule->UnregisterCustomClassLayout(UCEClonerLifetimeExtension::StaticClass()->GetFName());
-
-			// Effector customization
-			PropertyModule->UnregisterCustomClassLayout(ACEEffectorActor::StaticClass()->GetFName());
-			PropertyModule->UnregisterCustomClassLayout(UCEEffectorComponent::StaticClass()->GetFName());
-			PropertyModule->UnregisterCustomClassLayout(UCEEffectorBoundType::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(CustomizationName);
 		}
+
+		CustomizationNames.Empty();
 	}
 
 	// Custom cloner track
@@ -84,8 +78,24 @@ void FCEEditorModule::ShutdownModule()
 		ClonerTrackCreateEditorHandle.Reset();
 	}
 
+	if (InputPreprocessor.IsValid())
+	{
+		InputPreprocessor->Unregister();
+		InputPreprocessor.Reset();
+	}
+
 	ThrottleManager.Reset();
 	ThrottleManager = nullptr;
+}
+
+TSharedPtr<FCEEditorInputPreprocessor> FCEEditorModule::GetInputPreprocessor()
+{
+	if (FCEEditorModule* EditorModule = FModuleManager::GetModulePtr<FCEEditorModule>(UE_MODULE_NAME))
+	{
+		return EditorModule->InputPreprocessor;
+	}
+
+	return nullptr;
 }
 
 IMPLEMENT_MODULE(FCEEditorModule, ClonerEffectorEditor)

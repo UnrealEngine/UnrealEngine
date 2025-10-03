@@ -2,6 +2,8 @@
 
 #include "Effector/Customizations/CEEditorEffectorComponentDetailCustomization.h"
 
+#include "CEEditorInputPreprocessor.h"
+#include "CEEditorModule.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "Effector/CEEffectorComponent.h"
@@ -98,6 +100,13 @@ void FCEEditorEffectorComponentDetailCustomization::CustomizeDetails(IDetailLayo
 	AddParams.CreateCategoryNodes(false);
 	AddParams.HideRootObjectNode(true);
 
+	const TSharedPtr<FCEEditorInputPreprocessor> InputPreprocessor = FCEEditorModule::GetInputPreprocessor();
+
+	if (InputPreprocessor.IsValid())
+	{
+		InputPreprocessor->Unregister();
+	}
+
 	for (const TPair<FName,FDetailsCategoryData>& CategoryToObjectsPair : CategoryToData)
 	{
 		const FName CategoryName = CategoryToObjectsPair.Key;
@@ -119,6 +128,12 @@ void FCEEditorEffectorComponentDetailCustomization::CustomizeDetails(IDetailLayo
 
 			// Fix for EditConditionHides not appearing when condition is met due to AddExternalObjects not rebuilding children
 			ObjectPropertyHandle->SetOnChildPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateStatic(&FCEEditorEffectorComponentDetailCustomization::OnChildPropertyChanged, ObjectPropertyHandle->AsWeak()));
+
+			// Fix to refocus last widget when TAB is used since RequestRebuildChildren will lose focus
+			if (InputPreprocessor.IsValid())
+			{
+				InputPreprocessor->Register();
+			}
 		}
 	}
 }
@@ -145,13 +160,28 @@ void FCEEditorEffectorComponentDetailCustomization::OnPropertyChanged(const FPro
 
 void FCEEditorEffectorComponentDetailCustomization::OnChildPropertyChanged(const FPropertyChangedEvent& InEvent, TWeakPtr<IPropertyHandle> InParentHandleWeak)
 {
-	if (const TSharedPtr<IPropertyHandle> PropertyHandle = InParentHandleWeak.Pin())
+	const TSharedPtr<IPropertyHandle> PropertyHandle = InParentHandleWeak.Pin();
+
+	if (!PropertyHandle)
 	{
-		if (InEvent.ChangeType != EPropertyChangeType::Interactive)
-		{
-			PropertyHandle->RequestRebuildChildren();
-		}
+		return;
 	}
+
+	if (InEvent.ChangeType == EPropertyChangeType::Interactive)
+	{
+		return;
+	}
+
+	const TSharedPtr<FCEEditorInputPreprocessor> InputPreprocessor = FCEEditorModule::GetInputPreprocessor();
+
+	if (InputPreprocessor.IsValid())
+	{
+		// Refocus last focused widget next tick because rebuilding children loses focus
+		InputPreprocessor->RefocusLastWidget();
+		InputPreprocessor->Unregister();
+	}
+
+	PropertyHandle->RequestRebuildChildren();
 }
 
 #undef LOCTEXT_NAMESPACE

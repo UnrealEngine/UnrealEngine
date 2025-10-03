@@ -4,6 +4,7 @@
 
 #include "Modules/ModuleManager.h"
 
+class FCEEditorInputPreprocessor;
 class FCEEditorThrottleManager;
 
 class FCEEditorModule : public IModuleInterface
@@ -14,7 +15,11 @@ public:
     virtual void ShutdownModule() override;
 	//~ End IModuleInterface
 
+	static TSharedPtr<FCEEditorInputPreprocessor> GetInputPreprocessor();
+
 protected:
 	FDelegateHandle ClonerTrackCreateEditorHandle;
 	TSharedPtr<FCEEditorThrottleManager> ThrottleManager;
+	TSharedPtr<FCEEditorInputPreprocessor> InputPreprocessor;
+	TArray<FName> CustomizationNames;
 };
