@@ -116,6 +116,8 @@ void UMetaHumanGroomPipeline::AssembleItem(
 	// TODO: Could initialise this only if there are parameters
 	FMetaHumanGroomPipelineParameterContext& ParameterContext = InstanceParameterOutput.ParameterContext.InitializeAs<FMetaHumanGroomPipelineParameterContext>();
 
+	TSet<FName> UsedMaterialNames;
+
 	if (GroomAssemblyOutput.Binding)
 	{
 		if (const UGroomAsset* Groom = GroomAssemblyOutput.Binding->GetGroom())
@@ -187,7 +189,43 @@ void UMetaHumanGroomPipeline::AssembleItem(
 				
 				if (bNewMaterial)
 				{
-					AssemblyOutput.Metadata.Emplace(AssemblyMaterial, TEXT("Grooms"), AssemblyMaterial->GetName());
+					FString StrippedMaterialName;
+					{
+						StrippedMaterialName = AssemblyMaterial->GetName();
+						
+						constexpr FStringView PrefixMID = TEXTVIEW("MID_");
+						constexpr FStringView PrefixMI = TEXTVIEW("MI_");
+
+						// UMaterialInstanceDynamic::Create, called above, adds "MID_" to the front 
+						// of the parent material name, so a well named Material Instance Constant
+						// will end up as "MID_MI_...".
+						//
+						// This code aims to strip both of these prefixes.
+
+						if (StrippedMaterialName.StartsWith(PrefixMID))
+						{
+							StrippedMaterialName = StrippedMaterialName.RightChop(PrefixMID.Len());
+						}
+
+						if (StrippedMaterialName.StartsWith(PrefixMI))
+						{
+							StrippedMaterialName = StrippedMaterialName.RightChop(PrefixMI.Len());
+						}
+					}
+
+					FName GeneratedName = FName(FString::Format(TEXT("MI_{0}_{1}"), 
+						{ BaseItemPath.GetPathEntry(BaseItemPath.GetNumPathEntries() - 1).ToAssetNameString(), StrippedMaterialName }));
+
+					// Start with no number, then increment if there's a collision
+					GeneratedName.SetNumber(0);
+
+					while (UsedMaterialNames.Contains(GeneratedName))
+					{
+						GeneratedName.SetNumber(GeneratedName.GetNumber() + 1);
+					}
+					UsedMaterialNames.Add(GeneratedName);
+
+					AssemblyOutput.Metadata.Emplace(AssemblyMaterial, TEXT("Grooms"), GeneratedName.ToString());
 					AssemblyMaterial->Rename(nullptr, OuterForGeneratedObjects);
 				}
 				ParameterContext.MaterialSlotToMaterialInstance.Add(GroupMaterial.SlotName, AssemblyMaterialDynamic);
@@ -244,3 +282,4 @@ void UMetaHumanGroomPipeline::ApplyGroomAssemblyOutputToGroomComponent(const FMe
 		}
 	}
 }
+
