@@ -42,11 +42,11 @@ enum class ECompositeMainRenderOutputMode : uint8
 * Constrain composite render to certain view modes for multi-viewport workflows where unlit or wireframe viewports will not conflict with the composite.
 */
 UENUM(BlueprintType)
-enum class ECompositeAllowedViewport : uint8
+enum class ECompositeAllowedViewModes : uint8
 {
 	Default UMETA(ToolTip = "Compositing is allowed on viewports with Lit, Path Tracing or Unknown view modes."),
-	MediaProfileOnly UMETA(ToolTip = "Compositing is only allowed with the Unknown view mode, the default when media profile does its own rendering."),
-	All UMETA(ToolTip = "Compositing is allowed with all view modes."),
+	MediaProfileUnknown UMETA(DisplayName = "Media Profile (Unknown)", ToolTip = "Compositing is only allowed with the Unknown view mode, the default when media profile does its own rendering."),
+	AllViewModes UMETA(ToolTip = "Compositing is allowed with all view modes."),
 };
 
 /** Actor used to control properties of the composite pipeline. */
@@ -164,9 +164,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
 	ECompositeMainRenderOutputMode MainRenderOutput;
 
-	/** Constrain composite rendering to specific viewport view modes. */
+	/** Constrain composite rendering to specific view modes. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
-	ECompositeAllowedViewport AllowedViewport;
+	ECompositeAllowedViewModes AllowedViewModes;
 
 	/** Delegate called when joining multi-user. Can be used to automatically re-active the actor locally. */
 	UPROPERTY(BlueprintAssignable, BlueprintCallable, BlueprintReadWrite, Category = "Composite")
