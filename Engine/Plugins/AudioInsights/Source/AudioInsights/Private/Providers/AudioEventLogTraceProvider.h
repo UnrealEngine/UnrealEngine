@@ -22,6 +22,7 @@ namespace UE::Audio::Insights
 
 	protected:
 		virtual bool IsMessageProcessingPaused() const override;
+		virtual void OnTraceChannelsEnabled() override { /* Do Nothing */ }
 
 	private:
 		virtual bool ProcessMessages() override;

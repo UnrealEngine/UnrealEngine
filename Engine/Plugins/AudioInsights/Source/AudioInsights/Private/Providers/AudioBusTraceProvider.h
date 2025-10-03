@@ -38,6 +38,9 @@ namespace UE::Audio::Insights
 		DECLARE_DELEGATE(FOnTimeMarkerUpdated);
 		FOnTimeMarkerUpdated OnTimeMarkerUpdated;
 
+	protected:
+		virtual void OnTraceChannelsEnabled() override;
+
 	private:
 		virtual bool ProcessMessages() override;
 

@@ -193,6 +193,16 @@ namespace UE::Audio::Insights
 		return new FAudioBusTraceAnalyzer(AsShared(), InSession);
 	}
 
+	void FAudioBusTraceProvider::OnTraceChannelsEnabled()
+	{
+		FTraceProviderBase::OnTraceChannelsEnabled();
+
+#if WITH_EDITOR
+		AudioBusAssetProvider.RequestEntriesUpdate();
+		OnAudioBusListUpdated.ExecuteIfBound();
+#endif // WITH_EDITOR
+	}
+
 	bool FAudioBusTraceProvider::ProcessMessages()
 	{
 		// Helper lambdas

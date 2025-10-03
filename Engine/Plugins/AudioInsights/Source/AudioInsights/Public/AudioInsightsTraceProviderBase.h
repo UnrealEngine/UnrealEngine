@@ -41,6 +41,12 @@ namespace UE::Audio::Insights
 			LastMessageId = 0;
 		}
 
+		virtual void OnTraceChannelsEnabled()
+		{
+			LastUpdateId = 0;
+			LastMessageId = 0;
+		}
+
 		virtual bool ProcessMessages()
 		{
 			LastUpdateId = LastMessageId;
@@ -133,7 +139,22 @@ namespace UE::Audio::Insights
 		private:
 			AUDIOINSIGHTS_API virtual bool OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override;
 
+			bool HandleChannelAnnounceEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context);
+			bool HandleChannelToggleEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context);
+
 			TSharedRef<FTraceProviderBase> Provider;
+
+			enum : uint16
+			{
+				RouteID_ChannelAnnounce = TNumericLimits<uint16>::Max() - 1u,
+				RouteID_ChannelToggle = TNumericLimits<uint16>::Max()
+			};
+
+			TOptional<uint32> AudioChannelID;
+			TOptional<uint32> AudioMixerChannelID;
+
+			bool bAudioChannelIsEnabled = false;
+			bool bAudioMixerChannelIsEnabled = false;
 		};
 
 		uint64 GetLastMessageId() const
@@ -235,6 +256,12 @@ namespace UE::Audio::Insights
 		{
 			DeviceDataMap.Empty();
 			FTraceProviderBase::Reset();
+		}
+
+		virtual void OnTraceChannelsEnabled() override
+		{
+			DeviceDataMap.Empty();
+			FTraceProviderBase::OnTraceChannelsEnabled();
 		}
 
 		template <typename TMsgType>

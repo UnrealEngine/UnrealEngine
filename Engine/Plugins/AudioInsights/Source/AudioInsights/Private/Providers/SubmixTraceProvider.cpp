@@ -200,6 +200,17 @@ namespace UE::Audio::Insights
 		return new FSubmixTraceAnalyzer(AsShared(), InSession);
 	}
 
+	void FSubmixTraceProvider::OnTraceChannelsEnabled()
+	{
+		DeviceDataMap.Empty();
+		FTraceProviderBase::OnTraceChannelsEnabled();
+
+#if WITH_EDITOR
+		SubmixAssetProvider.RequestEntriesUpdate();
+		OnSubmixListUpdated.ExecuteIfBound();
+#endif // WITH_EDITOR
+	}
+
 	bool FSubmixTraceProvider::ProcessMessages()
 	{
 		// Helper lambdas
