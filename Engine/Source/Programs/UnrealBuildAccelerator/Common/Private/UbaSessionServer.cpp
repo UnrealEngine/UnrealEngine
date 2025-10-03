@@ -872,14 +872,12 @@ namespace uba
 			return true;
 		}
 
-		StringBuffer<256> machineId;
-		reader.ReadString(machineId);
+		TString machineId = reader.ReadString();
 
 		u32 processSlotCount = reader.ReadU32();
 		bool dedicated = reader.ReadBool();
 
-		StringBuffer<256> info;
-		reader.ReadString(info);
+		TString info = reader.ReadString();
 
 		u64 memAvail = reader.ReadU64();
 		u64 memTotal = reader.ReadU64();
