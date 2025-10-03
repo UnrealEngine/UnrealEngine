@@ -72,6 +72,11 @@ void FUnsavedAssetsAutoCheckout::OnAsyncCheckout(const FString& AbsoluteAssetFil
 	{
 		return;
 	}
+	// Check if this is an added file, in which case it cannot be checked out or does not need to be checked out.
+	if (State.IsValid() && State->IsAdded())
+	{
+		return;
+	}
 
 	// Add to CheckOutBatch.
 	// Why are we batching? Because moving a large prefab (1000+ source files) would result in
