@@ -304,6 +304,7 @@ namespace UE::Audio::Insights
 				Builder.RouteEvent(RouteId_Stop, "Audio", "VirtualLoopStopOrRealize");
 				Builder.RouteEvent(RouteId_Update, "Audio", "VirtualLoopUpdate");
 				Builder.RouteEvent(RouteId_Virtualize, "Audio", "VirtualLoopVirtualize");
+				Builder.RouteEvent(RouteId_IsStillVirtualizedPing, "Audio", "VirtualLoopIsVirtualizedPing");
 			}
 
 			virtual bool OnHandleEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context) override
@@ -314,6 +315,7 @@ namespace UE::Audio::Insights
 				switch (RouteId)
 				{
 					case RouteId_Virtualize:
+					case RouteId_IsStillVirtualizedPing:
 					{
 #if WITH_EDITOR
 						CacheMessage<FVirtualLoopVirtualizeMessage>(Context, Messages.VirtualizeMessages);
@@ -364,7 +366,8 @@ namespace UE::Audio::Insights
 			{
 				RouteId_Virtualize,
 				RouteId_Update,
-				RouteId_Stop
+				RouteId_Stop,
+				RouteId_IsStillVirtualizedPing
 			};
 
 			TraceServices::IAnalysisSession& Session;

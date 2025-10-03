@@ -41,6 +41,10 @@ namespace UE::Audio::Insights
 	void FTraceProviderBase::FTraceAnalyzerBase::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	{
 		Provider->Reset();
+
+		UE::Trace::IAnalyzer::FInterfaceBuilder& Builder = Context.InterfaceBuilder;
+		Builder.RouteEvent(RouteID_ChannelAnnounce, "Trace", "ChannelAnnounce");
+		Builder.RouteEvent(RouteID_ChannelToggle, "Trace", "ChannelToggle");
 	}
 
 	bool FTraceProviderBase::FTraceAnalyzerBase::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
@@ -52,7 +56,84 @@ namespace UE::Audio::Insights
 		}
 #endif // WITH_EDITOR
 
-		return OnHandleEvent(RouteId, Style, Context);
+		switch (RouteId)
+		{
+			case RouteID_ChannelAnnounce:
+			{
+				return HandleChannelAnnounceEvent(RouteId, Style, Context);
+				break;
+			}
+			case RouteID_ChannelToggle:
+				return HandleChannelToggleEvent(RouteId, Style, Context);
+				break;
+			default:
+			{
+				return OnHandleEvent(RouteId, Style, Context);
+			}
+		}
+	}
+
+	bool FTraceProviderBase::FTraceAnalyzerBase::HandleChannelAnnounceEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
+	{
+		if (AudioChannelID.IsSet() && AudioMixerChannelID.IsSet())
+		{
+			return OnEventSuccess(RouteId, Style, Context);
+		}
+
+		const Trace::IAnalyzer::FEventData& EventData = Context.EventData;
+
+		FString ChannelName;
+		EventData.GetString("Name", ChannelName);
+
+		if (!AudioChannelID.IsSet() && ChannelName.Compare("Audio") == 0)
+		{
+			AudioChannelID = EventData.GetValue<uint32>("Id");
+		}
+		else if (!AudioMixerChannelID.IsSet() && ChannelName.Compare("AudioMixer") == 0)
+		{
+			AudioMixerChannelID = EventData.GetValue<uint32>("Id");
+		}
+
+		return OnEventSuccess(RouteId, Style, Context);
+	}
+
+	bool FTraceProviderBase::FTraceAnalyzerBase::HandleChannelToggleEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
+	{
+		if (!AudioChannelID.IsSet() || !AudioMixerChannelID.IsSet())
+		{
+			return OnEventSuccess(RouteId, Style, Context);
+		}
+
+		const bool bPrevAudioChannelIsEnabled = bAudioChannelIsEnabled;
+		const bool bPrevAudioMixerChannelIsEnabled = bAudioMixerChannelIsEnabled;
+
+		const Trace::IAnalyzer::FEventData& EventData = Context.EventData;
+		const uint32 ToggledChannelID = EventData.GetValue<uint32>("Id");
+		if (ToggledChannelID == AudioChannelID.GetValue())
+		{
+			bAudioChannelIsEnabled = EventData.GetValue<bool>("IsEnabled");
+		}
+		else if (ToggledChannelID == AudioMixerChannelID.GetValue())
+		{
+			bAudioMixerChannelIsEnabled = EventData.GetValue<bool>("IsEnabled");
+		}
+
+		const bool bChannelStateHasBeenChanged = bAudioChannelIsEnabled != bPrevAudioChannelIsEnabled || bAudioMixerChannelIsEnabled != bPrevAudioMixerChannelIsEnabled;
+		const bool bProviderRequiresRefresh = bAudioChannelIsEnabled && bAudioMixerChannelIsEnabled && bChannelStateHasBeenChanged;
+												
+		if (bProviderRequiresRefresh)
+		{
+			if (IsInGameThread())
+			{
+				Provider->OnTraceChannelsEnabled();
+			}
+			else
+			{
+				ExecuteOnGameThread(TEXT("FTraceProviderBase::FTraceAnalyzerBase::::OnTraceChannelsEnabled"), [this] { Provider->OnTraceChannelsEnabled(); });
+			}
+		}
+
+		return OnEventSuccess(RouteId, Style, Context);
 	}
 
 	bool FTraceProviderBase::FTraceAnalyzerBase::OnEventSuccess(uint16 RouteId, EStyle Style, const FOnEventContext& Context)

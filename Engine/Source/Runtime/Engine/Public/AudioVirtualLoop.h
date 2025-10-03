@@ -16,6 +16,11 @@ private:
 	float TimeVirtualized;
 	float UpdateInterval;
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	float IsVirtualizedPingTimeSec = 0.0;
+	static constexpr float IsVirtualizedPingWaitTimeSec = 1.0;
+#endif // UE_AUDIO_PROFILERTRACE_ENABLED
+
 	FActiveSound* ActiveSound;
 
 	/**

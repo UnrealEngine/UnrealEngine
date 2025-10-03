@@ -51,6 +51,14 @@ UE_TRACE_EVENT_BEGIN(Audio, VirtualLoopVirtualize)
 	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
 UE_TRACE_EVENT_END()
 
+UE_TRACE_EVENT_BEGIN(Audio, VirtualLoopIsVirtualizedPing)
+	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
+	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
+	UE_TRACE_EVENT_FIELD(uint32, PlayOrder)
+	UE_TRACE_EVENT_FIELD(uint64, ComponentId)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
+UE_TRACE_EVENT_END()
+
 UE_TRACE_EVENT_BEGIN(Audio, VirtualLoopUpdate)
 	UE_TRACE_EVENT_FIELD(uint32, DeviceId)
 	UE_TRACE_EVENT_FIELD(uint64, Timestamp)
@@ -298,6 +306,10 @@ bool FAudioVirtualLoop::Update(float DeltaTime, bool bForceUpdate)
 	ActiveSound->PlaybackTime += DeltaTimePitchCorrected;
 	TimeVirtualized += DeltaTimePitchCorrected;
 
+#if UE_AUDIO_PROFILERTRACE_ENABLED
+	IsVirtualizedPingTimeSec += DeltaTime;
+#endif
+
 	// Update playback time estimates for each wave instance for Seek Restart, factoring in pitch.
 	// This set only has elements if the ActiveSound was set to Seek Restart upon initial virtualization.
 	for (TPair<UPTRINT, float>& Pair : EffectivePlaybackTimes)
@@ -370,6 +382,19 @@ bool FAudioVirtualLoop::Update(float DeltaTime, bool bForceUpdate)
 			const FTransform& Transform = ActiveSound->Transform;
 			const FVector& Location = Transform.GetLocation();
 			const FRotator Rotator = Transform.GetRotation().Rotator();
+
+			if (IsVirtualizedPingTimeSec >= IsVirtualizedPingWaitTimeSec)
+			{
+				UE_TRACE_LOG(Audio, VirtualLoopIsVirtualizedPing, AudioChannel)
+					<< VirtualLoopIsVirtualizedPing.DeviceId(static_cast<uint32>(AudioDevice->DeviceID))
+					<< VirtualLoopIsVirtualizedPing.Timestamp(FPlatformTime::Cycles64())
+					<< VirtualLoopIsVirtualizedPing.PlayOrder(ActiveSound->GetPlayOrder())
+					<< VirtualLoopIsVirtualizedPing.ComponentId(ActiveSound->GetAudioComponentID())
+					<< VirtualLoopIsVirtualizedPing.Name(Sound ? *Sound->GetPathName() : TEXT("N/A"));
+
+				IsVirtualizedPingTimeSec = 0.0f;
+			}
+
 			UE_TRACE_LOG(Audio, VirtualLoopUpdate, AudioChannel)
 				<< VirtualLoopUpdate.DeviceId(static_cast<uint32>(AudioDevice->DeviceID))
 				<< VirtualLoopUpdate.Timestamp(FPlatformTime::Cycles64())
