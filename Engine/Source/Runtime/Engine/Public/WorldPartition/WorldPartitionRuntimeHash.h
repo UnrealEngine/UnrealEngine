@@ -101,7 +101,8 @@ public:
 	//~End IWorldPartitionCookPackageObject interface
 
 	const static TCHAR* GetCookedExternalStreamingObjectName() { return TEXT("RuntimeHashExternalStreamingObjectBase"); }
-	ENGINE_API FString GetPackagePathToCreate() const;
+	ENGINE_API const FString& GetPackagePathToCreate() const;
+	ENGINE_API void SetPackagePathToCreate(const FString& InPath);
 
 protected:
 	virtual void DumpStateLog(FHierarchicalLogArchive& Ar);
@@ -141,6 +142,10 @@ protected:
 
 #if DO_CHECK
 	TWeakObjectPtr<UWorldPartition> TargetInjectedWorldPartition;
+#endif
+
+#if WITH_EDITOR
+	FString PackagePathToCreate;
 #endif
 
 	friend class UWorldPartition;

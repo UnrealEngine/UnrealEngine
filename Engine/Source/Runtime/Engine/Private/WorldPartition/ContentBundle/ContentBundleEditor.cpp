@@ -363,6 +363,7 @@ void FContentBundleEditor::GenerateStreaming(TArray<FString>* OutPackageToGenera
 	WorldPartition->GenerateContainerStreaming(Params, Context);
 
 	ExternalStreamingObject = WorldPartition->FlushStreamingToExternalStreamingObject();
+	ExternalStreamingObject->SetPackagePathToCreate(GetExternalStreamingObjectPackagePath()); 
 
 	uint32 CellCount = 0;
 	ExternalStreamingObject->ForEachStreamingCells([&CellCount](const UWorldPartitionRuntimeCell& Cell)

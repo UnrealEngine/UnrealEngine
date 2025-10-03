@@ -142,7 +142,7 @@ UWorldPartitionRuntimeCell* URuntimeHashExternalStreamingObjectBase::GetCellForC
 
 FString URuntimeHashExternalStreamingObjectBase::GetPackageNameToCreate() const
 {
-	// GetPackageNameToCreate should not be called for ExternalStreamingObjects
+	// GetPackageNameToCreate should not be called for ExternalStreamingObjects belonging to content bundles
 	if (ensure(ExternalDataLayerAsset))
 	{
 		return TEXT("/") + FExternalDataLayerHelper::GetExternalStreamingObjectPackageName(ExternalDataLayerAsset);
@@ -150,17 +150,15 @@ FString URuntimeHashExternalStreamingObjectBase::GetPackageNameToCreate() const
 	return FString();
 }
 
-FString URuntimeHashExternalStreamingObjectBase::GetPackagePathToCreate() const
+
+void URuntimeHashExternalStreamingObjectBase::SetPackagePathToCreate(const  FString& InPath)
 {
-	// GetPackagePathToCreate should not be called for ExternalStreamingObjects
-	if (ensure(ExternalDataLayerAsset))
-	{
-		UWorld* World = OuterWorld.Get();
-		check(World); 
-		
-		return World->GetWorldPartition()->GetExternalDataLayerManager()->GetExternalStreamingObjectPackagePath(ExternalDataLayerAsset);
-	}
-	return FString();
+	PackagePathToCreate = InPath;
+}
+
+const FString& URuntimeHashExternalStreamingObjectBase::GetPackagePathToCreate() const
+{
+	return PackagePathToCreate;
 }
 
 bool URuntimeHashExternalStreamingObjectBase::PrepareForCook(const IWorldPartitionCookPackageContext& InCookContext)
