@@ -443,6 +443,14 @@ void SCompositeEditorPanel::Construct(const FArguments& InArgs)
 	];
 }
 
+void SCompositeEditorPanel::SelectCompositeActors(const TArray<TWeakObjectPtr<ACompositeActor>>& InCompositeActors)
+{
+	if (LayerTree.IsValid())
+	{
+		LayerTree->SelectCompositeActors(InCompositeActors);
+	}
+}
+
 void SCompositeEditorPanel::OnLayerSelectionChanged(const TArray<UObject*>& SelectedLayers)
 {
 	if (DetailsView.IsValid())

@@ -67,6 +67,9 @@ public:
 	virtual void PostRedo(bool bSuccess) override;
 	// End of FEditorUndoClient
 
+	/** Selects the specified composite actors in the layer tree */
+	void SelectCompositeActors(const TArray<TWeakObjectPtr<ACompositeActor>>& InCompositeActors);
+	
 	/** Computes the minimum height necessary to display the layer tree with all layers visible */
 	float GetMinimumHeight() const;
 	

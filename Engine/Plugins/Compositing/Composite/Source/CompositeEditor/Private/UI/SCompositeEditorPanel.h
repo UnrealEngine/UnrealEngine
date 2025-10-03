@@ -4,6 +4,7 @@
 
 #include "Widgets/SCompoundWidget.h"
 
+class ACompositeActor;
 class IDetailsView;
 class SCompositePanelLayerTree;
 
@@ -25,6 +26,9 @@ public:
 	
 	void Construct(const FArguments& InArgs);
 
+	/** Selects the specified composite actors in the layer tree */
+	void SelectCompositeActors(const TArray<TWeakObjectPtr<ACompositeActor>>& InCompositeActors);
+	
 private:
 	/** Raised when the selected layers in the tree view have changed */
 	void OnLayerSelectionChanged(const TArray<UObject*>& SelectedLayers);
