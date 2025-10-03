@@ -44,9 +44,9 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillNewAnimatorSection(UToolMenu* InM
 
 	FToolMenuSection& NewAnimatorsSection = InMenu->FindOrAddSection(TEXT("NewAnimators"), LOCTEXT("NewAnimators.Label", "New Animators"));
 
-	TMap<UPropertyAnimatorCoreBase*, TArray<UPropertyAnimatorCorePresetBase*>> AvailablePresetAnimators;
+	TMap<UPropertyAnimatorCoreBase*, TArray<UPropertyAnimatorCoreAnimatorPreset*>> AvailablePresetAnimators;
 
-	UPropertyAnimatorCorePresetBase* EmptyPreset = nullptr;
+	UPropertyAnimatorCoreAnimatorPreset* EmptyPreset = nullptr;
 	for (UPropertyAnimatorCoreBase* NewAnimator : NewAvailableAnimators)
 	{
 		AvailablePresetAnimators.FindOrAdd(NewAnimator).Add(EmptyPreset);
@@ -63,7 +63,7 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillNewAnimatorSection(UToolMenu* InM
 		}
 	}
 
-	for (const TPair<UPropertyAnimatorCoreBase*, TArray<UPropertyAnimatorCorePresetBase*>>& NewPresetAnimator : AvailablePresetAnimators)
+	for (const TPair<UPropertyAnimatorCoreBase*, TArray<UPropertyAnimatorCoreAnimatorPreset*>>& NewPresetAnimator : AvailablePresetAnimators)
 	{
 		UPropertyAnimatorCoreBase* NewAnimator = NewPresetAnimator.Key;
 
@@ -74,28 +74,29 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillNewAnimatorSection(UToolMenu* InM
 		const FText MenuTooltip = LOCTEXT("NewAnimator.Tooltip", "Create a new animator");
 		const FSlateIcon MenuIcon = FSlateIconFinder::FindIconForClass(NewAnimator->GetClass());
 
-		if (bAdvancedMenu)
+		UPropertyAnimatorCorePropertyPreset* EmptyPropertyPreset = nullptr;
+		for (UPropertyAnimatorCoreAnimatorPreset* AnimatorPreset : NewPresetAnimator.Value)
 		{
-			NewAnimatorsSection.AddSubMenu(
-				MenuName
-				, MenuLabel
-				, MenuTooltip
-				, FNewToolMenuDelegate::CreateLambda(&FillNewAnimatorSubmenu, NewAnimator, InMenuData)
-				, bOpenOnClick
-				, MenuIcon
-				, bCloseMenuAfterSelection
-			);
-		}
-		else
-		{
-			for (UPropertyAnimatorCorePresetBase* Preset : NewPresetAnimator.Value)
+			if (AnimatorPreset)
 			{
-				if (Preset)
-				{
-					MenuLabel = FText::Format(LOCTEXT("PresetMenuLabel", "{0} ({1})"), Preset->GetPresetDisplayName(), Metadata->DisplayName);
-					MenuCategory = TEXT("Presets");
-				}
+				MenuLabel = FText::Format(LOCTEXT("PresetMenuLabel", "{0} ({1})"), AnimatorPreset->GetPresetDisplayName(), Metadata->DisplayName);
+				MenuCategory = TEXT("Presets");
+			}
 
+			if (bAdvancedMenu)
+			{
+				NewAnimatorsSection.AddSubMenu(
+					MenuName
+					, MenuLabel
+					, MenuTooltip
+					, FNewToolMenuDelegate::CreateLambda(&FillNewAnimatorSubmenu, NewAnimator, AnimatorPreset, InMenuData)
+					, bOpenOnClick
+					, MenuIcon
+					, bCloseMenuAfterSelection
+				);
+			}
+			else
+			{
 				TSharedPtr<const FPropertyAnimatorCoreEditorCategoryMetadata> AnimatorCategory = EditorSubsystem->FindAnimatorCategory(MenuCategory);
 				FToolMenuSection& AnimatorCategorySection = InMenu->FindOrAddSection(AnimatorCategory ? AnimatorCategory->Name : MenuCategory, AnimatorCategory ? AnimatorCategory->DisplayName : FText::FromName(MenuCategory));
 
@@ -104,7 +105,7 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillNewAnimatorSection(UToolMenu* InM
 					, MenuLabel
 					, MenuTooltip
 					, MenuIcon
-					, FExecuteAction::CreateLambda(&ExecuteNewAnimatorPresetAction, NewAnimator, ContextActors, Preset, InMenuData)
+					, FExecuteAction::CreateLambda(&ExecuteNewAnimatorPresetAction, NewAnimator, ContextActors, AnimatorPreset, EmptyPropertyPreset, InMenuData)
 				);
 			}
 		}
@@ -372,7 +373,7 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillDisableAnimatorSection(UToolMenu*
 	}
 }
 
-void UE::PropertyAnimatorCoreEditor::Menu::ExecuteNewAnimatorPresetAction(const UPropertyAnimatorCoreBase* InAnimator, const TSet<AActor*>& InActors, UPropertyAnimatorCorePresetBase* InPreset, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData)
+void UE::PropertyAnimatorCoreEditor::Menu::ExecuteNewAnimatorPresetAction(const UPropertyAnimatorCoreBase* InAnimator, const TSet<AActor*>& InActors, UPropertyAnimatorCoreAnimatorPreset* InAnimatorPreset, UPropertyAnimatorCorePropertyPreset* InPropertyPreset, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData)
 {
 	const UPropertyAnimatorCoreSubsystem* Subsystem = UPropertyAnimatorCoreSubsystem::Get();
 
@@ -384,10 +385,16 @@ void UE::PropertyAnimatorCoreEditor::Menu::ExecuteNewAnimatorPresetAction(const 
 		return;
 	}
 
-	InMenuData->SetLastCreatedAnimators(Subsystem->CreateAnimators(InActors, InAnimator->GetClass(), InPreset, InMenuData->GetOptions().ShouldTransact()));
+	const TSet<UPropertyAnimatorCorePresetBase*> Presets
+	{
+		InAnimatorPreset,
+		InPropertyPreset
+	};
+
+	InMenuData->SetLastCreatedAnimators(Subsystem->CreateAnimators(InActors, InAnimator->GetClass(), Presets, InMenuData->GetOptions().ShouldTransact()));
 }
 
-void UE::PropertyAnimatorCoreEditor::Menu::ExecuteNewAnimatorPropertyAction(const UPropertyAnimatorCoreBase* InAnimator, const FString& InPropertyLocatorPath, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData)
+void UE::PropertyAnimatorCoreEditor::Menu::ExecuteNewAnimatorPropertyAction(const UPropertyAnimatorCoreBase* InAnimator, const FString& InPropertyLocatorPath, UPropertyAnimatorCoreAnimatorPreset* InAnimatorPreset, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData)
 {
 	UPropertyAnimatorCoreSubsystem* Subsystem = UPropertyAnimatorCoreSubsystem::Get();
 
@@ -410,12 +417,12 @@ void UE::PropertyAnimatorCoreEditor::Menu::ExecuteNewAnimatorPropertyAction(cons
 	TSet<UPropertyAnimatorCoreBase*> CreatedAnimators;
 	for (AActor* Actor : ContextActors)
 	{
-		UPropertyAnimatorCoreBase* NewAnimator = Subsystem->CreateAnimator(Actor, InAnimator->GetClass(), nullptr, bShouldTransact);
+		UPropertyAnimatorCoreBase* NewAnimator = Subsystem->CreateAnimator(Actor, InAnimator->GetClass(), InAnimatorPreset, bShouldTransact);
 		FPropertyAnimatorCoreData Property(Actor, InPropertyLocatorPath);
 		Subsystem->LinkAnimatorProperty(NewAnimator, Property, bShouldTransact);
 		CreatedAnimators.Add(NewAnimator);
 	}
-	
+
 	InMenuData->SetLastCreatedAnimators(CreatedAnimators);
 }
 
@@ -790,7 +797,7 @@ bool UE::PropertyAnimatorCoreEditor::Menu::IsAnimatorPresetLinked(UPropertyAnima
 	return InPreset->IsPresetApplied(InAnimator);
 }
 
-void UE::PropertyAnimatorCoreEditor::Menu::FillNewAnimatorSubmenu(UToolMenu* InMenu, UPropertyAnimatorCoreBase* InAnimator, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData)
+void UE::PropertyAnimatorCoreEditor::Menu::FillNewAnimatorSubmenu(UToolMenu* InMenu, UPropertyAnimatorCoreBase* InAnimator, UPropertyAnimatorCoreAnimatorPreset* InAnimatorPreset, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData)
 {
 	const UPropertyAnimatorCoreSubsystem* Subsystem = UPropertyAnimatorCoreSubsystem::Get();
 
@@ -806,9 +813,9 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillNewAnimatorSubmenu(UToolMenu* InM
 	{
 		const TSet<AActor*>& ContextActors = InMenuData->GetContext().GetActors();
 
-		FToolMenuSection& PresetSection = InMenu->FindOrAddSection(TEXT("Presets"), LOCTEXT("NewAnimatorPresetsSection.Label", "Presets"));
+		FToolMenuSection& PresetSection = InMenu->FindOrAddSection(TEXT("PropertyPresets"), LOCTEXT("NewAnimatorPropertyPresetsSection.Label", "Property Presets"));
 
-		UPropertyAnimatorCorePropertyPreset* EmptyPreset = nullptr;
+		UPropertyAnimatorCorePropertyPreset* EmptyPropertyPreset = nullptr;
 
 		PresetSection.AddMenuEntry(
 			TEXT("EmptyPreset")
@@ -816,38 +823,39 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillNewAnimatorSubmenu(UToolMenu* InM
 			, LOCTEXT("NewAnimatorEmptyPresetSection.Tooltip", "Create an empty animator")
 			, FSlateIcon()
 			, FUIAction(
-				FExecuteAction::CreateLambda(&ExecuteNewAnimatorPresetAction, InAnimator, ContextActors, EmptyPreset, InMenuData)
+				FExecuteAction::CreateLambda(&ExecuteNewAnimatorPresetAction, InAnimator, ContextActors, InAnimatorPreset, EmptyPropertyPreset, InMenuData)
 				, FCanExecuteAction()
 				, FIsActionChecked()
 				, FIsActionButtonVisible::CreateLambda(&IsLastAnimatorCreatedActionHidden, InAnimator, InMenuData)
 			)
 		);
 
-		TSet<UPropertyAnimatorCorePresetBase*> SupportedPresets = Subsystem->GetAvailablePresets(UPropertyAnimatorCorePropertyPreset::StaticClass());
+		TSet<UPropertyAnimatorCorePresetBase*> SupportedPropertyPresets = Subsystem->GetAvailablePresets(UPropertyAnimatorCorePropertyPreset::StaticClass());
 
 		for (const AActor* Actor : ContextActors)
 		{
-			SupportedPresets = SupportedPresets.Intersect(Subsystem->GetSupportedPresets(Actor, InAnimator, UPropertyAnimatorCorePropertyPreset::StaticClass()));
+			SupportedPropertyPresets = SupportedPropertyPresets.Intersect(Subsystem->GetSupportedPresets(Actor, InAnimator, UPropertyAnimatorCorePropertyPreset::StaticClass()));
 		}
 
 		constexpr bool bCloseMenuAfterSelection = false;
 		constexpr bool bOpenOnClick = false;
 
-		for (UPropertyAnimatorCorePresetBase* SupportedPreset : SupportedPresets)
+		for (UPropertyAnimatorCorePresetBase* SupportedPropertyPreset : SupportedPropertyPresets)
 		{
-			if (!SupportedPreset)
+			UPropertyAnimatorCorePropertyPreset* PropertyPreset = Cast<UPropertyAnimatorCorePropertyPreset>(SupportedPropertyPreset);
+			if (!PropertyPreset)
 			{
 				continue;
 			}
 
-			const FString MenuName = SupportedPreset->GetPresetName().ToString();
-			const FText MenuLabel = SupportedPreset->GetPresetDisplayName();
+			const FString MenuName = SupportedPropertyPreset->GetPresetName().ToString();
+			const FText MenuLabel = SupportedPropertyPreset->GetPresetDisplayName();
 
 			PresetSection.AddSubMenu(
 				FName(TEXT("Create") + MenuName)
 				, MenuLabel
 				, LOCTEXT("NewAnimatorPresetSection.Tooltip", "Create this animator using this preset")
-				, FNewToolMenuDelegate::CreateLambda(&FillNewPresetAnimatorSubmenu, InAnimator, Cast<UPropertyAnimatorCorePropertyPreset>(SupportedPreset), InMenuData)
+				, FNewToolMenuDelegate::CreateLambda(&FillNewPresetAnimatorSubmenu, InAnimator, InAnimatorPreset, PropertyPreset, InMenuData)
 				, bOpenOnClick
 				, FSlateIcon()
 				, bCloseMenuAfterSelection
@@ -878,7 +886,7 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillNewAnimatorSubmenu(UToolMenu* InM
 				, LOCTEXT("NewAnimatorPropertySection.Tooltip", "Create this animator using this property")
 				, FSlateIcon()
 				, FUIAction(
-					FExecuteAction::CreateLambda(&ExecuteNewAnimatorPropertyAction, InAnimator, PropertyLocatorPath, InMenuData)
+					FExecuteAction::CreateLambda(&ExecuteNewAnimatorPropertyAction, InAnimator, PropertyLocatorPath, InAnimatorPreset, InMenuData)
 					, FCanExecuteAction()
 					, FIsActionChecked()
 					, FIsActionButtonVisible::CreateLambda(&IsLastAnimatorCreatedActionHidden, InAnimator, InMenuData)
@@ -918,7 +926,7 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillLinkAnimatorSubmenu(UToolMenu* In
 		return;
 	}
 
-	FToolMenuSection& PresetSection = InMenu->FindOrAddSection(TEXT("Presets"), LOCTEXT("LinkAnimatorPresetsSection.Label", "Presets"));
+	FToolMenuSection& PresetSection = InMenu->FindOrAddSection(TEXT("PropertyPresets"), LOCTEXT("LinkAnimatorPropertyPresetsSection.Label", "Property Presets"));
 
 	TSet<UPropertyAnimatorCorePresetBase*> SupportedPresets = Subsystem->GetAvailablePresets(UPropertyAnimatorCorePropertyPreset::StaticClass());
 
@@ -1079,7 +1087,7 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillPresetAnimatorSubmenu(UToolMenu* 
 	}
 }
 
-void UE::PropertyAnimatorCoreEditor::Menu::FillNewPresetAnimatorSubmenu(UToolMenu* InMenu, UPropertyAnimatorCoreBase* InAnimator, UPropertyAnimatorCorePropertyPreset* InPreset, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData)
+void UE::PropertyAnimatorCoreEditor::Menu::FillNewPresetAnimatorSubmenu(UToolMenu* InMenu, UPropertyAnimatorCoreBase* InAnimator, UPropertyAnimatorCoreAnimatorPreset* InAnimatorPreset, UPropertyAnimatorCorePropertyPreset* InPropertyPreset, TSharedRef<FPropertyAnimatorCoreEditorMenuData> InMenuData)
 {
 	if (!InMenu)
 	{
@@ -1093,7 +1101,7 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillNewPresetAnimatorSubmenu(UToolMen
 	for (const AActor* ContextActor : ContextActors)
 	{
 		TSet<FPropertyAnimatorCoreData> SupportedProperties;
-		InPreset->GetSupportedPresetProperties(ContextActor, InAnimator, SupportedProperties);
+		InPropertyPreset->GetSupportedPresetProperties(ContextActor, InAnimator, SupportedProperties);
 
 		if (Index++ == 0)
 		{
@@ -1111,7 +1119,7 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillNewPresetAnimatorSubmenu(UToolMen
 		, LOCTEXT("NewAnimatorPresetSection.Tooltip", "Create this animator using this preset")
 		, FSlateIcon()
 		, FUIAction(
-			FExecuteAction::CreateLambda(&ExecuteNewAnimatorPresetAction, InAnimator, ContextActors, InPreset, InMenuData)
+			FExecuteAction::CreateLambda(&ExecuteNewAnimatorPresetAction, InAnimator, ContextActors, InAnimatorPreset, InPropertyPreset, InMenuData)
 			, FCanExecuteAction()
 			, FIsActionChecked()
 			, FIsActionButtonVisible::CreateLambda(&IsLastAnimatorCreatedActionHidden, InAnimator, InMenuData)
@@ -1130,9 +1138,9 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillNewPresetAnimatorSubmenu(UToolMen
 		, LOCTEXT("ApplyLastCreatedAnimatorPresetSection.Tooltip", "Apply this preset to the last created animator")
 		, FSlateIcon()
 		, FUIAction(
-			FExecuteAction::CreateLambda(&ExecuteApplyLastCreatedAnimatorPresetAction, InAnimator, InPreset, InMenuData)
+			FExecuteAction::CreateLambda(&ExecuteApplyLastCreatedAnimatorPresetAction, InAnimator, InPropertyPreset, InMenuData)
 			, FCanExecuteAction()
-			, FGetActionCheckState::CreateLambda(&GetLastAnimatorCreatedPresetState, InAnimator, InPreset, InMenuData)
+			, FGetActionCheckState::CreateLambda(&GetLastAnimatorCreatedPresetState, InAnimator, InPropertyPreset, InMenuData)
 			, FIsActionButtonVisible::CreateLambda(&IsLastAnimatorCreatedActionVisible, InAnimator, InMenuData)
 		)
 		, EUserInterfaceActionType::ToggleButton
@@ -1159,7 +1167,7 @@ void UE::PropertyAnimatorCoreEditor::Menu::FillNewPresetAnimatorSubmenu(UToolMen
 			, LOCTEXT("CreateAnimatorPresetProperty.Tooltip", "Create this animator using this preset property")
 			, FSlateIcon()
 			, FUIAction(
-				FExecuteAction::CreateLambda(&ExecuteNewAnimatorPropertyAction, InAnimator, PropertyLocatorPath, InMenuData)
+				FExecuteAction::CreateLambda(&ExecuteNewAnimatorPropertyAction, InAnimator, PropertyLocatorPath, InAnimatorPreset, InMenuData)
 				, FCanExecuteAction()
 				, FIsActionChecked()
 				, FIsActionButtonVisible::CreateLambda(&IsLastAnimatorCreatedActionHidden, InAnimator, InMenuData)

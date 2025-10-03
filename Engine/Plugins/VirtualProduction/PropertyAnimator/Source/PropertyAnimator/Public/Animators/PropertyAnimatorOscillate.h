@@ -19,7 +19,7 @@ enum class EPropertyAnimatorOscillateFunction : uint8
 /**
  * Applies an additive regular oscillate movement with various options on supported float properties
  */
-UCLASS(MinimalAPI, AutoExpandCategories=("Animator"))
+UCLASS(MinimalAPI, AutoExpandCategories=("Animator"), Hidden, meta=(Deprecated, DeprecationMessage="Use preset oscillate animator based on curve instead"))
 class UPropertyAnimatorOscillate : public UPropertyAnimatorNumericBase
 {
 	GENERATED_BODY()

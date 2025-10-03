@@ -101,7 +101,12 @@ bool UPropertyAnimatorCoreSubsystem::RegisterAnimatorClass(const UClass* InAnima
 	}
 
 	if (!InAnimatorClass->IsChildOf(UPropertyAnimatorCoreBase::StaticClass())
-		|| InAnimatorClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists))
+		|| InAnimatorClass->HasAnyClassFlags(CLASS_Abstract | CLASS_Deprecated | CLASS_NewerVersionExists)
+#if WITH_EDITOR
+		|| InAnimatorClass->HasMetaData(TEXT("Hidden"))
+		|| InAnimatorClass->HasMetaData(TEXT("Deprecated"))
+#endif
+		)
 	{
 		return false;
 	}
@@ -337,6 +342,11 @@ UPropertyAnimatorCoreBase* UPropertyAnimatorCoreSubsystem::CreateAnimator(AActor
 
 TSet<UPropertyAnimatorCoreBase*> UPropertyAnimatorCoreSubsystem::CreateAnimators(const TSet<AActor*>& InActors, const UClass* InAnimatorClass, UPropertyAnimatorCorePresetBase* InPreset, bool bInTransact) const
 {
+	return CreateAnimators(InActors, InAnimatorClass, TSet<UPropertyAnimatorCorePresetBase*>{InPreset}, bInTransact);
+}
+
+TSet<UPropertyAnimatorCoreBase*> UPropertyAnimatorCoreSubsystem::CreateAnimators(const TSet<AActor*>& InActors, const UClass* InAnimatorClass, const TSet<UPropertyAnimatorCorePresetBase*>& InPresets, bool bInTransact) const
+{
 	TSet<UPropertyAnimatorCoreBase*> NewAnimators;
 
 	if (InActors.IsEmpty() || !IsValid(InAnimatorClass))
@@ -385,7 +395,7 @@ TSet<UPropertyAnimatorCoreBase*> UPropertyAnimatorCoreSubsystem::CreateAnimators
 		}
 
 #if WITH_EDITOR
-      	Component->Modify();
+		Component->Modify();
 #endif
 
 		UPropertyAnimatorCoreBase* NewActorAnimator = Component->AddAnimator(InAnimatorClass);
@@ -399,10 +409,13 @@ TSet<UPropertyAnimatorCoreBase*> UPropertyAnimatorCoreSubsystem::CreateAnimators
 		NewActorAnimator->Modify();
 #endif
 
-		// Optionally apply preset if any
-		if (InPreset && InPreset->IsPresetSupported(Actor, NewActorAnimator))
+		// Optionally apply presets if any
+		for (UPropertyAnimatorCorePresetBase* Preset : InPresets)
 		{
-			InPreset->ApplyPreset(NewActorAnimator);
+			if (Preset && Preset->IsPresetSupported(Actor, NewActorAnimator))
+			{
+				Preset->ApplyPreset(NewActorAnimator);
+			}
 		}
 
 		NewAnimators.Add(NewActorAnimator);
