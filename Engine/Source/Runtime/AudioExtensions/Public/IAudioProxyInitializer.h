@@ -4,12 +4,156 @@
 
 #include "Misc/AssertionMacros.h"
 #include "Misc/CoreMiscDefines.h"
+#include "Misc/ScopeTryLock.h"
 #include "Templates/Casts.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 
 #include <type_traits>
+
+
+template <typename T>
+class TDataSnapshotProducer;
+
+template <typename T>
+class TDataSnapshot
+{
+public:
+	TDataSnapshot() = delete;
+	
+	TDataSnapshot(TWeakPtr<const TDataSnapshotProducer<T>> InWeakProducer, TSharedPtr<T> InPublishedData)
+	: WeakProducer(InWeakProducer)
+	, DataSnapshot(InPublishedData)
+	{}
+
+	operator TSharedPtr<T>() const
+	{
+		return DataSnapshot;
+	}
+
+	bool IsValid() const
+	{
+		return DataSnapshot.IsValid();
+	}
+
+	explicit operator bool() const
+	{
+		return DataSnapshot.IsValid();
+	}
+	
+	T* operator->() const
+	{
+		return DataSnapshot.Get();
+	}
+
+	bool IsUpdateAvailable() const
+	{
+		if (TSharedPtr<const TDataSnapshotProducer<T>> PinnedProducer = WeakProducer.Pin())
+		{
+			return PinnedProducer->IsSnapshotUpdateAvailable(DataSnapshot);
+		}
+		
+		return false;
+	}
+
+	bool GetLatest()
+	{
+		TSharedPtr<const TDataSnapshotProducer<T>> PinnedProducer = WeakProducer.Pin();
+
+		if (!PinnedProducer)
+		{
+			// producer is out of scope, no more updates
+			return false;
+		}
+
+		if (PinnedProducer->IsSnapshotUpdateAvailable(DataSnapshot))
+		{
+			// grab new snapshot
+			DataSnapshot = PinnedProducer->GetData();
+		
+			return true;
+		}
+		
+		return false;
+	}
+	
+private:
+	TWeakPtr<const TDataSnapshotProducer<T>> WeakProducer;
+	TSharedPtr<T> DataSnapshot;
+};
+
+template <typename T>
+class TDataSnapshotProducer : public TSharedFromThis<TDataSnapshotProducer<T>>
+{
+public:
+	operator TSharedPtr<T>() const
+	{
+		return WorkingData;
+	}
+
+	bool IsValid() const
+	{
+		return WorkingData.IsValid();
+	}
+	
+	explicit operator bool() const
+	{
+		return WorkingData.IsValid();
+	}
+	
+	T* operator->() const
+	{
+		return WorkingData.Get();
+	}
+
+	void Fork()
+	{
+		FWriteScopeLock Lock(DataLock);
+		WorkingData = MakeShared<T>();
+	}
+
+	// note: there are still some things the USoundWave will potentially update
+	// on existing proxies (i.e. certain flags). Letting these pointers alias 
+	// after "Publish()" is intentional for now.
+	void Publish()
+	{
+		FWriteScopeLock Lock(DataLock);
+		PublishedData = WorkingData;
+	}
+	
+	TDataSnapshot<T> GetSnapshot() const
+	{
+		return TDataSnapshot<T>(this->AsWeak(), GetData());
+	}
+
+	bool IsSnapshotUpdateAvailable(const TSharedPtr<T>& InSnapshot) const
+	{
+		if (DataLock.TryReadLock())
+		{
+			const bool bIsUpdateAvailable = PublishedData.IsValid() && (PublishedData != InSnapshot);
+
+			DataLock.ReadUnlock();
+			return bIsUpdateAvailable;
+		}
+
+		return false;
+	}
+	
+private:
+	TSharedPtr<T> GetData() const
+	{
+		FReadScopeLock Lock(DataLock);
+		return PublishedData;
+	}
+	
+	TSharedPtr<T> PublishedData;
+	TSharedPtr<T> WorkingData = MakeShared<T>();
+	mutable FRWLock DataLock;
+	
+	friend class TDataSnapshot<T>;
+}; // TDataSnapshotProducer
+
 
 /**
  * Interfaces for Audio Proxy Objects 

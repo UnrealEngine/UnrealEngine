@@ -1560,7 +1560,8 @@ public:
 
 
 private:
-	TSharedPtr<FSoundWaveData, ESPMode::ThreadSafe> SoundWaveDataPtr{ MakeShared<FSoundWaveData>() };
+	TSharedRef<TDataSnapshotProducer<FSoundWaveData>> SoundWaveData = MakeShared<TDataSnapshotProducer<FSoundWaveData>>();
+	TDataSnapshotProducer<FSoundWaveData>& SoundWaveDataPtr = *SoundWaveData;
 
 	friend class FSoundWaveProxy;
 	friend class USoundFactory;
@@ -1815,8 +1816,14 @@ public:
 		return InProxy.TypeHash;
 	}
 	
+	bool TryGetLatest()
+	{
+		return SoundWaveDataPtr.GetLatest();
+	}
+	
 private:
-	TSharedPtr<FSoundWaveData, ESPMode::ThreadSafe> SoundWaveDataPtr;
+	TDataSnapshot<FSoundWaveData> SoundWaveDataPtr;
+	
 	uint32 TypeHash = uint32(INDEX_NONE);
 };
 

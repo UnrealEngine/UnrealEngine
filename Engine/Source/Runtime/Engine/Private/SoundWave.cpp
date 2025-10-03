@@ -737,14 +737,14 @@ FString FSoundWaveData::GetDerivedDataKey() const
 
 bool USoundWave::IsCompiling() const
 {
-	return SoundWaveDataPtr != nullptr && SoundWaveDataPtr->RunningPlatformData.IsCompiling();
+	return SoundWaveDataPtr && SoundWaveDataPtr->RunningPlatformData.IsCompiling();
 }
 
 /** IInterface_AsyncCompilation implementation end*/
 
 bool USoundWave::IsAsyncWorkComplete() const
 {
-	return SoundWaveDataPtr == nullptr || SoundWaveDataPtr->RunningPlatformData.IsAsyncWorkComplete();
+	return !SoundWaveDataPtr || SoundWaveDataPtr->RunningPlatformData.IsAsyncWorkComplete();
 }
 
 void USoundWave::PostImport()
@@ -3362,7 +3362,6 @@ void USoundWave::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 			}
 		}
 	}
-
 }
 
 void USoundWave::CreateNewSoundWaveData()
@@ -3383,7 +3382,7 @@ void USoundWave::CreateNewSoundWaveData()
 	// be extended to support notifying clients that it has been edited and replaced 
 	// an existing proxy with a new proxy. Clients can then choose whether to
 	// continue playing their original proxy, or retrieve the updated proxy. 
-	SoundWaveDataPtr = MakeShared<FSoundWaveData, ESPMode::ThreadSafe>();
+	SoundWaveDataPtr.Fork();
 	Proxy.Reset();
 
 }
@@ -4256,7 +4255,7 @@ FSoundWaveProxyPtr USoundWave::CreateSoundWaveProxy()
 #endif // #if WITH_EDITORONLY_DATA
 
 	check(SoundWaveDataPtr);
-
+	SoundWaveDataPtr.Publish();
 	return MakeShared<FSoundWaveProxy, ESPMode::ThreadSafe>(this);
 }
 
@@ -5224,7 +5223,7 @@ ESoundWaveLoadingBehavior USoundWave::GetLoadingBehavior(bool bCheckSoundClasses
 }
 
 FSoundWaveProxy::FSoundWaveProxy(USoundWave* InWave)
-	: SoundWaveDataPtr(InWave->SoundWaveDataPtr)
+	: SoundWaveDataPtr(InWave->SoundWaveDataPtr.GetSnapshot())
 {
 	LLM_SCOPE(ELLMTag::AudioSoundWaveProxies);
 
