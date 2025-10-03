@@ -3,6 +3,7 @@
 #include "Helpers/PVAnalyticsHelper.h"
 
 #include "EngineAnalytics.h"
+#include "ProceduralVegetationModule.h"
 #include "PVExportParams.h"
 #include "Engine/RendererSettings.h"
 #include "Facades/PVFoliageFacade.h"
@@ -13,6 +14,17 @@
 
 namespace PV::Analytics
 {
+	void LogEvent(const FString& InEventName, const TArray<FAnalyticsEventAttribute>& InAttributes = TArray<FAnalyticsEventAttribute>())
+	{
+		FString AttributesData;
+		for (int32 i = 0; i < InAttributes.Num(); i++)
+		{
+			AttributesData += FString::Printf(TEXT("(%s,%s),"), *InAttributes[i].GetName(), *InAttributes[i].GetValue());
+		}
+			
+		UE_LOG(LogProceduralVegetation, Display, TEXT("Event: %s : Attributes: {%s}"), *InEventName, *AttributesData);
+	}
+	
 	void SendEvent(const FString& InEventName, const TArray<FAnalyticsEventAttribute>& InAttributes = TArray<FAnalyticsEventAttribute>())
 	{
 		if (FEngineAnalytics::IsAvailable())
@@ -48,7 +60,8 @@ namespace PV::Analytics
 			TArray<FAnalyticsEventAttribute> Attributes;
 			Attributes.Add(FAnalyticsEventAttribute(TEXT("Name"),  InNodeType));
 		
-			SendEvent(TEXT("NodeAdded"), Attributes);	
+			SendEvent(TEXT("NodeAdded"), Attributes);
+			LogEvent(TEXT("NodeAdded"), Attributes);
 		}
 	}
 
@@ -69,6 +82,7 @@ namespace PV::Analytics
 			Attributes.Add(FAnalyticsEventAttribute(TEXT("PropertyName"),  PropertyName));
 		
 			SendEvent(TEXT("NodeTweaked"), Attributes);
+			LogEvent(TEXT("NodeTweaked"), Attributes);
 		}
 	}
 
@@ -80,6 +94,7 @@ namespace PV::Analytics
 			Attributes.Add(FAnalyticsEventAttribute(TEXT("Path"),  InMatPath));
 			
 			SendEvent(TEXT("MeshMaterialChanged"), Attributes);
+			LogEvent(TEXT("MeshMaterialChanged"), Attributes);
 		}
 	}
 
@@ -91,6 +106,7 @@ namespace PV::Analytics
 			Attributes.Add(FAnalyticsEventAttribute(TEXT("Path"),  InFoliageMeshPath));
 			
 			SendEvent(TEXT("FoliageMeshChanged"), Attributes);
+			LogEvent(TEXT("FoliageMeshChanged"), Attributes);
 		}
 	}
 
@@ -102,6 +118,7 @@ namespace PV::Analytics
 			Attributes.Add(FAnalyticsEventAttribute(TEXT("Path"),  InPath));
 			
 			SendEvent(TEXT("WindPresetChanged"), Attributes);
+			LogEvent(TEXT("WindPresetChanged"), Attributes);
 		}
 	}
 
@@ -160,6 +177,7 @@ namespace PV::Analytics
 		if (FEngineAnalytics::IsAvailable())
 		{
 			SendEvent(TEXT("ExportStarted"), InCommonAttributes);
+			LogEvent(TEXT("ExportStarted"), InCommonAttributes);
 		}
 	}
 
@@ -186,6 +204,7 @@ namespace PV::Analytics
 			InCommonAttributes.Add(FAnalyticsEventAttribute(TEXT("ExportResult"), ExportResultEnumToString(ExportResult)));
 
 			SendEvent(TEXT("ExportFinished"), InCommonAttributes);
+			LogEvent(TEXT("ExportFinished"), InCommonAttributes);
 		}
 	}
 }

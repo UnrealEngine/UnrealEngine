@@ -54,6 +54,7 @@ void UProceduralVegetationPreset::LoadFromVariantFiles(const TMap<FString, FStri
 {
 	for (const auto& [VariantName, VariantFile] : InVariantFiles)
 	{
+		UE_LOG(LogProceduralVegetation, Log, TEXT("Loaded variant : %s"), *VariantName);
 		FManagedArrayCollection Collection;
 		if (FString OutError; PV::LoadMegaPlantsJsonToCollection(Collection, VariantFile, OutError))
 		{
@@ -64,6 +65,7 @@ void UProceduralVegetationPreset::LoadFromVariantFiles(const TMap<FString, FStri
 
 void UProceduralVegetationPreset::UpdateDataAsset()
 {
+	UE_LOG(LogProceduralVegetation, Log, TEXT("UpdateDataAsset Clicked"));
 	if (JsonDirectoryPath.Path.IsEmpty())
 	{
 		UE_LOG(LogProceduralVegetation, Warning, TEXT("Please specify a JSON path"));
@@ -85,6 +87,7 @@ void UProceduralVegetationPreset::UpdateDataAsset()
 		FString OutError;
 		if ( PV::LoadMegaPlantsJsonToCollection(Collection, FullPath, OutError))
 		{
+			UE_LOG(LogProceduralVegetation, Log, TEXT("Variant %s loaded from file"), *FPaths::GetBaseFilename(FullPath));
 			Variants.Add(FPaths::GetBaseFilename(FullPath), Collection);
 		}
 		else if (TSharedPtr<FJsonObject> MetaJson = PV::LoadMetaFileIntoJsonObject(FullPath, OutError))
