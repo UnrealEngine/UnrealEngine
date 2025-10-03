@@ -701,6 +701,12 @@ void RenderAdaptiveVolumetricShadowMapWithLiveShading(
 	TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos
 );
 
+bool ShouldRenderVolumetricShadowMaskForLight(
+	FRDGBuilder& GraphBuilder,
+	const TConstArrayView<FViewInfo>& Views,
+	const FLightSceneInfo* LightSceneInfo
+);
+
 void RenderVolumetricShadowMaskForLight(
 	FRDGBuilder& GraphBuilder,
 	// Scene data
