@@ -44,7 +44,7 @@ void FPCGInteractiveToolWorkingData_Volume::OnToolStart(const FPCGInteractiveToo
 
 void FPCGInteractiveToolWorkingData_Volume::OnToolCancel(const FPCGInteractiveToolWorkingDataContext& Context)
 {
-	if (BrushComponent.IsValid() && GeneratedResources.GeneratedComponents.Contains(BrushComponent) == false && OnToolStartBrushComponent)
+	if (Volume.IsValid() && BrushComponent.IsValid() && GeneratedResources.GeneratedComponents.Contains(BrushComponent) == false && OnToolStartBrushComponent)
 	{
 		Volume->SetActorTransform(OnToolStartVolumeTransform);
 

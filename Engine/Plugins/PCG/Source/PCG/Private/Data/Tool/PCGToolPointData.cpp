@@ -55,18 +55,21 @@ void FPCGInteractiveToolWorkingData_PointArrayData::InitializeRuntimeElementData
 
 	FPCGTaggedData& Output = Outputs.Emplace_GetRef();
 
+	if (GeneratedPointData)
+	{
 #if WITH_EDITOR
-	// Implementation note - we duplicate here to make sure we are not preserving the parent, because it might still change, which would cause issues.
-	check(IsInGameThread());
-	Output.Data = Cast<UPCGData>(StaticDuplicateObject(GeneratedPointData, GetTransientPackage()));
+		// Implementation note - we duplicate here to make sure we are not preserving the parent, because it might still change, which would cause issues.
+		check(IsInGameThread());
+		Output.Data = Cast<UPCGData>(StaticDuplicateObject(GeneratedPointData, GetTransientPackage()));
 #else
-	Output.Data = GeneratedPointData->DuplicateData(Context);
+		Output.Data = GeneratedPointData->DuplicateData(Context);
 #endif
 
 #if WITH_EDITOR
-	FPCGSelectionKey Key = FPCGSelectionKey::CreateFromObjectPtr(GeneratedPointData);
-	FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(Context, MoveTemp(Key), false);
+		FPCGSelectionKey Key = FPCGSelectionKey::CreateFromObjectPtr(GeneratedPointData);
+		FPCGDynamicTrackingHelper::AddSingleDynamicTrackingKey(Context, MoveTemp(Key), false);
 #endif
+	}
 }
 
 bool FPCGInteractiveToolWorkingData_PointArrayData::IsValid() const

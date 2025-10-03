@@ -196,7 +196,7 @@ void UPCGPaintTool::OnUpdateDrag(const FRay& Ray)
 			if (FVector::DistSquared(LastBrushStamp.WorldPosition, ToolSettings->LastPointTransform.GetValue().GetLocation()) >= ToolSettings->CachedMinPointSpacingSquared)
 			{
 				AddSinglePointFromBrush();
-			}		
+			}
 		}
 		else
 		{
@@ -276,7 +276,7 @@ void UPCGPaintTool::UpdateBrushStampIndicator()
 void UPCGPaintTool::ShutdownBrushStampIndicator()
 {
 	if (BrushStampIndicator)
-	{		
+	{
 		GetToolManager()->GetPairedGizmoManager()->DestroyGizmo(BrushStampIndicator);
 		BrushStampIndicator = nullptr;
 		GetToolManager()->GetPairedGizmoManager()->DeregisterGizmoType(UE::PCG::EditorMode::Gizmos::Constants::BrushIdentifier_VolumetricBox);
@@ -306,89 +306,30 @@ void UPCGPaintTool::AddSinglePointFromBrush()
 		return;
 	}
 
+	const int32 PointIndex = PointData->GetNumPoints();
+	PointData->SetNumPoints(PointIndex + 1);
+
 	TOptional<FRotator> BrushRotator;
 	if (UPCGVolumetricBrushStampIndicator* TypedBrushStampIndicator = Cast<UPCGVolumetricBrushStampIndicator>(BrushStampIndicator))
 	{
 		BrushRotator = TypedBrushStampIndicator->GetPreviewMesh()->GetActor()->GetActorRotation();
 	}
-	
+
 	const FTransform PointTransform = FTransform(BrushRotator.Get(FRotator::ZeroRotator), LastBrushStamp.WorldPosition);
+	FPCGPoint NewPoint(PointTransform, BrushProperties->BrushStrength, PCGHelpers::ComputeSeedFromPosition(PointTransform.GetLocation()));
+	// Affect bounds based on brush size & falloff.
+	const float PointSteepness = (BrushProperties->bShowFalloff ? 1.0f - BrushProperties->BrushFalloffAmount : 1.0f);
+	NewPoint.Steepness = PointSteepness;
+
+	const float BoundsAdjustment = 0.5f + 0.5f * PointSteepness;
+
+	NewPoint.BoundsMin = FVector(-CurrentBrushRadius * BoundsAdjustment);
+	NewPoint.BoundsMax = FVector(+CurrentBrushRadius * BoundsAdjustment);
 	
-	const int32 PointIndex = PointData->GetNumPoints();
-	PointData->SetNumPoints(PointIndex + 1);
-	
-	// Values to assign
-	const float PointSteepness = 1.0f;
-	const FVector& Position = PointTransform.GetLocation();
-	const int32 PointSeed = PCGHelpers::ComputeSeed((int)Position.X, (int)Position.Y, (int)Position.Z);
-	const FBox LocalBounds = FBox(FVector(-CurrentBrushRadius), FVector(CurrentBrushRadius));
-	const FVector PointBoundsMin = LocalBounds.Min;
-	const FVector PointBoundsMax = LocalBounds.Max;
-	const int64 PointMetadataEntry = PointData->Metadata->AddEntry();
-
-	// SteepnessRange - Initialize and Allocate if needed 
-	const TConstPCGValueRange<float> ConstSteepnessRange = PointData->GetConstSteepnessValueRange();
-	TOptional<const float> SteepnessSingleValue = ConstSteepnessRange.GetSingleValue();
-	const bool bAllocateSteepness = SteepnessSingleValue.IsSet() && SteepnessSingleValue.GetValue() != PointSteepness;
-	TPCGValueRange<float> SteepnessRange = PointData->GetSteepnessValueRange(bAllocateSteepness);
-	
-	// TransformRange - Initialize and Allocate if needed 
-	const TConstPCGValueRange<FTransform> ConstTransformRange = PointData->GetConstTransformValueRange();
-	TOptional<const FTransform> TransformSingleValue = ConstTransformRange.GetSingleValue();
-	const bool bAllocateTransform = TransformSingleValue.IsSet() && !TransformSingleValue.GetValue().Equals(PointTransform);
-	TPCGValueRange<FTransform> TransformRange = PointData->GetTransformValueRange(bAllocateTransform);
-
-	// SeedRange - Initialize and Allocate if needed 
-	const TConstPCGValueRange<int32> ConstSeedRange = PointData->GetConstSeedValueRange();
-	TOptional<const int32> SeedSingleValue = ConstSeedRange.GetSingleValue();
-	const bool bAllocateSeed = SeedSingleValue.IsSet() && SeedSingleValue.GetValue() != PointSeed;
-	TPCGValueRange<int32> SeedRange = PointData->GetSeedValueRange(bAllocateSeed);
-
-	// BoundsMinRange - Initialize and Allocate if needed 
-	const TConstPCGValueRange<FVector> ConstBoundsMinRange = PointData->GetConstBoundsMinValueRange();
-	TOptional<const FVector> BoundsMinSingleValue = ConstBoundsMinRange.GetSingleValue();
-	const bool bAllocateBoundsMin = BoundsMinSingleValue.IsSet() && BoundsMinSingleValue.GetValue() != PointBoundsMin;
-	TPCGValueRange<FVector> BoundsMinRange = PointData->GetBoundsMinValueRange(bAllocateBoundsMin);
-		
-	// BoundsMaxRange - Initialize and Allocate if needed 
-	const TConstPCGValueRange<FVector> ConstBoundsMaxRange = PointData->GetConstBoundsMaxValueRange();
-	TOptional<const FVector> BoundsMaxSingleValue = ConstBoundsMaxRange.GetSingleValue();
-	const bool bAllocateBoundsMax = BoundsMaxSingleValue.IsSet() && BoundsMaxSingleValue.GetValue() != PointBoundsMax;
-	TPCGValueRange<FVector> BoundsMaxRange = PointData->GetBoundsMaxValueRange(bAllocateBoundsMax);
-
-	// MetadataEntryRange - Initialize and Allocate if needed 
-	const TConstPCGValueRange<int64> ConstMetadataEntryRange = PointData->GetConstMetadataEntryValueRange();
-	TOptional<const int64> MetadataEntrySingleValue = ConstMetadataEntryRange.GetSingleValue();
-	const bool bAllocateMetadataEntry = MetadataEntrySingleValue.IsSet() && MetadataEntrySingleValue.GetValue() != PointMetadataEntry;
-	TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange(bAllocateMetadataEntry);
-
-	// Assign values
-	SteepnessRange[PointIndex] = PointSteepness;
-	TransformRange[PointIndex] = PointTransform;
-	SeedRange[PointIndex] = PointSeed;
-	BoundsMinRange[PointIndex] = PointBoundsMin;
-	BoundsMaxRange[PointIndex] = PointBoundsMax;
-	MetadataEntryRange[PointIndex] = PointMetadataEntry;
-
-	FPCGAttributeIdentifier BrushSizeAttributeIdentifier;
-	BrushSizeAttributeIdentifier.Name = "BrushSize";
-	BrushSizeAttributeIdentifier.MetadataDomain = PointData->Metadata->GetConstDefaultMetadataDomain()->GetDomainID();
-	
-	FPCGMetadataAttribute<float>* BrushSizeAttribute = PointData->Metadata->FindOrCreateAttribute(BrushSizeAttributeIdentifier, 100.f, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/false, /*bOverwriteIfTypeMismatch=*/false);
-	if (BrushSizeAttribute)
-	{
-		BrushSizeAttribute->SetValue(PointMetadataEntry, CurrentBrushRadius);
-	}
-
-	FPCGAttributeIdentifier FalloffAttributeIdentifier;
-	FalloffAttributeIdentifier.Name = "BrushFalloff";
-	FalloffAttributeIdentifier.MetadataDomain = PointData->Metadata->GetConstDefaultMetadataDomain()->GetDomainID();
-	FPCGMetadataAttribute<float>* FalloffAttribute = PointData->Metadata->FindOrCreateAttribute(FalloffAttributeIdentifier, 100.f, /*bAllowsInterpolation=*/false, /*bOverrideParent=*/false, /*bOverwriteIfTypeMismatch=*/false);
-	if (FalloffAttribute)
-	{
-		FalloffAttribute->SetValue(PointMetadataEntry, BrushProperties->BrushFalloffAmount);
-	}
-	
+	// We use everything but the metadata entry & color
+	PointData->AllocateProperties(PointData->GetAllocatedProperties() | (EPCGPointNativeProperties::All & ~EPCGPointNativeProperties::Color & ~EPCGPointNativeProperties::MetadataEntry));
+	FPCGPointValueRanges PointDataRanges(PointData, /*bAllocate=*/false);
+	PointDataRanges.SetFromPoint(PointIndex, NewPoint);
 
 	// @todo_pcg
 	// Instead of using a queue on timer, can we put this on another thread? Direct broadcasting takes too much perf on tick, timed queue results in delays
