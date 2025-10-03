@@ -101,12 +101,6 @@ void UMoverNetworkPredictionLiaisonComponent::FinalizeFrame(const FMoverSyncStat
 	if (MoverComp->GetOwnerRole() == ROLE_SimulatedProxy && NetworkPredictionSettings.SimulatedProxyNetworkLOD == ENetworkLOD::Interpolated)
 	{
 		FMoverInputCmdContext InputCmd;
-
-		if (const FMoverInputCmdContext* PendingInputCmd = NetworkPredictionProxy.ReadInputCmd<FMoverInputCmdContext>())
-		{
-			InputCmd = *PendingInputCmd;
-		}
-
 		MoverComp->TickInterpolatedSimProxy(MoverComp->GetLastTimeStep(), InputCmd, MoverComp, MoverComp->GetSyncState(), *SyncState, *AuxState);
 	}
 	
