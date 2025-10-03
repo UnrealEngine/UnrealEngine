@@ -1542,8 +1542,8 @@ bool FAssignPackageData::TryRead(FCbFieldView Field, TConstArrayView<const ITarg
 	{
 		bOk = false;
 	}
-	bOk = LoadFromCompactBinary(*It++, bSkipSaveExistingGenerator);
-	bOk = LoadFromCompactBinary(*It++, bQueuedGeneratedPackagesFencePassed);
+	bOk = LoadFromCompactBinary(*It++, bSkipSaveExistingGenerator) & bOk;
+	bOk = LoadFromCompactBinary(*It++, bQueuedGeneratedPackagesFencePassed) & bOk;
 	bOk = LoadFromCompactBinary(*It++, NeedCommitPlatforms, OrderedSessionPlatforms) & bOk;
 	{
 		FCbFieldView PlatformArrayFieldView = *It++;
