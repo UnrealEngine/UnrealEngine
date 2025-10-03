@@ -141,8 +141,16 @@ void UMoviePipeline::ProcessAudioTick()
 	if (CurrentShot->ShotInfo.State == EMovieRenderShotState::Rendering && !AudioState.bIsRecordingAudio)
 	{
 		// There can be time in the Unreal world that passes when MRQ is not yet active. When MRQ isn't active,
-		// then the NRT audio platform doesn't process anything as all the AudioComponents are paused.
-		// On capturing the next camera, The AudioComponents resume playback, ensuring sample-accurate continuity across camera cuts.
+		// then the NRT audio platform doesn't process anything and it builds up for when we do start to actually
+		// process it for a shot. This causes our actual audio to become offset from the sequence once lined up
+		// afterwards. So for now we'll just flush out anything that needed to be processed before we start capturing
+			
+		MixerDevice->Update(true);
+		
+		// We don't have a great way of determining how much outstanding audio there is, so we're just going to 
+		// process an arbitrary amount of time.
+		NRTPlatform->RenderAudio(30.f);
+		
 		StartAudioRecording();
 	}
 
