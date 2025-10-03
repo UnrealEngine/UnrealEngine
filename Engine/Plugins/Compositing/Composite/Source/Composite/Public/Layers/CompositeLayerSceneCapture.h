@@ -33,6 +33,7 @@ public:
 
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PreEditUndo() override;
 	UE_API virtual void PostEditUndo() override;
 #endif
 	//~ End UObject Interface
@@ -72,14 +73,11 @@ private:
 	/** Convenience function to access the actor-managed scene capture component. */
 	class UCompositeSceneCapture2DComponent* GetSceneCaptureComponent() const;
 
-	/** Get mesh actors primitives. */
-	TArray<TWeakObjectPtr<UPrimitiveComponent>> GetPrimitives() const;
-
 	/** Cache scene capture visibility on registered mesh actors primitives. */
 	void CachePrimitiveVisibilityState(TArrayView<TWeakObjectPtr<UPrimitiveComponent>> InPrimitives);
 
 	/** Update scene capture visibility on registered mesh actors primitives. */
-	void UpdatePrimitiveVisibilityState() const;
+	void UpdatePrimitiveVisibilityState();
 	
 	/** Restore scene capture visibility on registered mesh actors primitives. */
 	void RestorePrimitiveVisibilityState();
