@@ -52,14 +52,14 @@ namespace UE
 
 		namespace Private
 		{
-			/** Convert the allowed viewport view mode into a set of view mode indices. */
-			inline TSet<EViewModeIndex> GetViewModeIndices(ECompositeAllowedViewport InMode)
+			/** Convert the allowed view mode setting into a set of view mode indices. */
+			inline TSet<EViewModeIndex> GetViewModeIndices(ECompositeAllowedViewModes InMode)
 			{
 				switch (InMode)
 				{
-				case ECompositeAllowedViewport::Default:
+				case ECompositeAllowedViewModes::Default:
 					return { VMI_Lit, VMI_PathTracing, VMI_Unknown };
-				case ECompositeAllowedViewport::MediaProfileOnly:
+				case ECompositeAllowedViewModes::MediaProfileUnknown:
 					return { VMI_Unknown };
 				default:
 					break;
@@ -210,7 +210,7 @@ namespace UE
 					break;
 				}
 				
-				RenderWork.AllowedViewModes = GetViewModeIndices(InCompositeActor.AllowedViewport);
+				RenderWork.AllowedViewModes = GetViewModeIndices(InCompositeActor.AllowedViewModes);
 
 				// Currently, each layer may use at most 2 scene captures, so we reserve the maximum case.
 				RenderWork.SceneCapturesUpdateQueue.Reserve(InSceneCapturesPerLayer.Num() * 2);
@@ -246,7 +246,7 @@ ACompositeActor::ACompositeActor(const FObjectInitializer& ObjectInitializer)
 	, bOverridesViewUserFlags{true}
 	, ViewUserFlags{1}
 	, MainRenderOutput{ECompositeMainRenderOutputMode::Default}
-	, AllowedViewport{ECompositeAllowedViewport::Default}
+	, AllowedViewModes{ECompositeAllowedViewModes::Default}
 	, bIsModifyingAProperty{false}
 {
 	PrimaryActorTick.bCanEverTick = true;
