@@ -1601,27 +1601,27 @@ TSharedPtr<FGeometryCollection, ESPMode::ThreadSafe> UGeometryCollection::Genera
 
 	// TODO(chaos) : for now, let's fix up the missing attributes and we should consolidate GenerateMinimalGeometryCollection and CopyCollectionAndRemoveGeometry for later releases
 	// we should also probably have a way to specify which attributes are needed in the final collection instead of hardcoding it here
-	static const FName AnchoredAttributeName(TEXT("Anchored"));
+	static const FName AnchoredAttributeName("Anchored");
 	if (GeometryCollection->HasAttribute(AnchoredAttributeName, FTransformCollection::TransformGroup))
 	{
 		DuplicateGeometryCollection->AddAttribute<bool>(AnchoredAttributeName, FTransformCollection::TransformGroup);
 	}
-	static const FName AutoInstanceMeshIndexAttributeName(TEXT("AutoInstanceMeshIndex"));
+	static const FName AutoInstanceMeshIndexAttributeName("AutoInstanceMeshIndex");
 	if (GeometryCollection->HasAttribute(AutoInstanceMeshIndexAttributeName, FTransformCollection::TransformGroup))
 	{
 		DuplicateGeometryCollection->AddAttribute<int32>(AutoInstanceMeshIndexAttributeName, FTransformCollection::TransformGroup);
 	}
-	static const FName LevelAttributeName(TEXT("Level"));
+	static const FName LevelAttributeName("Level");
 	if (GeometryCollection->HasAttribute(LevelAttributeName, FTransformCollection::TransformGroup))
 	{
 		DuplicateGeometryCollection->AddAttribute<int32>(LevelAttributeName, FTransformCollection::TransformGroup);
 	}
-	static const FName VolumeAttributeName(TEXT("Volume"));
+	static const FName VolumeAttributeName("Volume");
 	if (GeometryCollection->HasAttribute(VolumeAttributeName, FTransformCollection::TransformGroup))
 	{
 		DuplicateGeometryCollection->AddAttribute<float>(VolumeAttributeName, FTransformCollection::TransformGroup);
 	}
-	static const FName SizeAttributeName(TEXT("Size"));
+	static const FName SizeAttributeName("Size");
 	if (GeometryCollection->HasAttribute(SizeAttributeName, FTransformCollection::TransformGroup))
 	{
 		DuplicateGeometryCollection->AddAttribute<float>(SizeAttributeName, FTransformCollection::TransformGroup);

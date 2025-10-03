@@ -473,7 +473,7 @@ void FGeometryCollectionSceneProxyBase::UpdatingRayTracingGeometry_RenderingThre
 			for (int32 SectionIndex = 0; SectionIndex < InSectionArray.Num(); ++SectionIndex)
 			{
 				FRayTracingGeometryInitializer Initializer;
-				Initializer.DebugName = FDebugName(FName(TEXT("GeometryCollectionPart")), SectionIndex);
+				Initializer.DebugName = FDebugName(FName("GeometryCollectionPart"), SectionIndex);
 				Initializer.GeometryType = RTGT_Triangles;
 				Initializer.bFastBuild = true;
 				Initializer.bAllowUpdate = false;
@@ -512,7 +512,7 @@ void FGeometryCollectionSceneProxyBase::UpdatingRayTracingGeometry_RenderingThre
 		if (!RayTracingGeometry.IsInitialized())
 		{
 			FRayTracingGeometryInitializer Initializer;
-			Initializer.DebugName = FName(TEXT("GeometryCollection"));
+			Initializer.DebugName = FName("GeometryCollection");
 			Initializer.GeometryType = RTGT_Triangles;
 			Initializer.bFastBuild = true;
 			Initializer.bAllowUpdate = false;

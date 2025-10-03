@@ -711,7 +711,7 @@ jbyteArray SAndroidWebBrowserWidget::HandleShouldInterceptRequest(jstring JUrl)
 				TSharedPtr<FAndroidWebBrowserWindow> BrowserWindow = WebBrowserWindowPtr.Pin();
 				if (BrowserWindow.IsValid() && BrowserWindow->OnLoadUrl().IsBound())
 				{
-					FString Method = TEXT(""); // We don't support passing anything but the requested URL
+					FString Method; // We don't support passing anything but the requested URL
 					bOverrideResponse = BrowserWindow->OnLoadUrl().Execute(Method, Url, Response);
 				}
 			}

@@ -39,6 +39,6 @@ void FComponentWorldTransformChange::Revert(UObject* Object)
 
 FString FComponentWorldTransformChange::ToString() const
 {
-	return FString(TEXT("Transform Change"));
+	return FString("Transform Change");
 }
 

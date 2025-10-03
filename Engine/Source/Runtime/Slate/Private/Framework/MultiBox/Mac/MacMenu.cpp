@@ -851,7 +851,7 @@ void FSlateMacMenu::UpdateCachedState()
 					if (Value!= nullptr)
 					{
 						Widget = *Value;
-						if (Widget->GetType() == FName(TEXT("SMultiBoxWidget")))
+						if (Widget->GetType() == FName("SMultiBoxWidget"))
 						{
 							Menu.MultiBox = TSharedPtr<const FMultiBox>(StaticCastSharedRef<SMultiBoxWidget>(Widget)->GetMultiBox());
 						}
@@ -924,7 +924,7 @@ void FSlateMacMenu::ExecuteMenuItemAction(const TSharedRef< const class FMenuEnt
 
 static const TSharedRef<SWidget> FindTextBlockWidget(TSharedRef<SWidget> Content)
 {
-	if (Content->GetType() == FName(TEXT("STextBlock")))
+	if (Content->GetType() == FName("STextBlock"))
 	{
 		return Content;
 	}

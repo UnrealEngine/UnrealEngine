@@ -2124,7 +2124,7 @@ void FLocalFileNetworkReplayStreamer::FlushCheckpointInternal(const uint32 TimeI
 					FString Id = FString::Printf(TEXT("checkpoint%ld"), CheckpointIndex);
 					*LocalFileAr << Id;
 
-					FString Group = TEXT("checkpoint");
+					FString Group = "checkpoint";
 					*LocalFileAr << Group;
 
 					FString Metadata = FString::Printf(TEXT("%ld"), DataChunkIndex);
@@ -2944,7 +2944,7 @@ bool FLocalFileNetworkReplayStreamer::CleanUpOldReplays(const FString& DemoPath,
 		// All the replays in the base DemoPath come first
 		TArray<FAutoReplayInfo> SortedAutoReplays;
 		{
-			const FString WildCardPath = GetDemoFullFilename(DemoPath, AutoPrefix + FString(TEXT("*")));
+			const FString WildCardPath = GetDemoFullFilename(DemoPath, AutoPrefix + FString("*"));
 
 			TArray<FString> FoundAutoReplays;
 			FileManager.FindFiles(FoundAutoReplays, *WildCardPath, /* bFiles= */ true, /* bDirectories= */ false);

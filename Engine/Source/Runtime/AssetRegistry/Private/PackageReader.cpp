@@ -886,8 +886,8 @@ bool FPackageReader::SerializeImportMap()
 	return true;
 }
 
-static FName CoreUObjectPackageName(TEXT("/Script/CoreUObject"));
-static FName ScriptStructName(TEXT("ScriptStruct"));
+static FName CoreUObjectPackageName("/Script/CoreUObject");
+static FName ScriptStructName("ScriptStruct");
 
 bool FPackageReader::SerializeImportedClasses(const TArray<FObjectImport>& InImportMap, TArray<FName>& OutClassNames)
 {

@@ -2560,9 +2560,9 @@ namespace Chaos::Softs
 				file.Append(TEXT("/DebugOutput/DtLog.txt"));
 				if (Frame == 0)
 				{
-					FFileHelper::SaveStringToFile(FString(TEXT("DeltaTime\r\n")), *file);
+					FFileHelper::SaveStringToFile(FString("DeltaTime\r\n"), *file);
 				}
-				FFileHelper::SaveStringToFile((FString::SanitizeFloat(DeltaTime) + FString(TEXT("\r\n"))), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
+				FFileHelper::SaveStringToFile((FString::SanitizeFloat(DeltaTime) + FString("\r\n")), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
 			}
 		}
 	}
@@ -2579,28 +2579,28 @@ namespace Chaos::Softs
 
 		// We will use this FileManager to deal with the file.
 		IPlatformFile& FileManager = FPlatformFileManager::Get().GetPlatformFile();
-		FFileHelper::SaveStringToFile(FString(TEXT("PGEOMETRY V5\r\n")), *file);
-		FString HeaderInfo = FString(TEXT("NPoints ")) + FString::FromInt(Np) + FString(TEXT(" NPrims ")) + FString::FromInt(NPrims) + FString(TEXT("\r\n"));
-		FString MoreHeader = FString(TEXT("NPointGroups 0 NPrimGroups 0\r\nNPointAttrib 0 NVertexAttrib 0 NPrimAttrib 0 NAttrib 0\r\n"));
+		FFileHelper::SaveStringToFile(FString("PGEOMETRY V5\r\n"), *file);
+		FString HeaderInfo = FString("NPoints ") + FString::FromInt(Np) + FString(" NPrims ") + FString::FromInt(NPrims) + FString("\r\n");
+		FString MoreHeader = FString("NPointGroups 0 NPrimGroups 0\r\nNPointAttrib 0 NVertexAttrib 0 NPrimAttrib 0 NAttrib 0\r\n");
 
 		FFileHelper::SaveStringToFile(HeaderInfo, *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
 		FFileHelper::SaveStringToFile(MoreHeader, *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
 
 		for (int32 i = 0; i < Np; i++) {
 
-			FString ParticleInfo = FString::SanitizeFloat(Particles.GetX(i)[0]) + FString(TEXT(" ")) + FString::SanitizeFloat(Particles.GetX(i)[1]) + FString(TEXT(" ")) + FString::SanitizeFloat(Particles.GetX(i)[2]) + FString(TEXT(" ")) + FString::FromInt(1) + FString(TEXT("\r\n"));
+			FString ParticleInfo = FString::SanitizeFloat(Particles.GetX(i)[0]) + FString(" ") + FString::SanitizeFloat(Particles.GetX(i)[1]) + FString(" ") + FString::SanitizeFloat(Particles.GetX(i)[2]) + FString(" ") + FString::FromInt(1) + FString("\r\n");
 			FFileHelper::SaveStringToFile(ParticleInfo, *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
 
 		}
 
 		for (int32 i = 0; i < Mesh.Num(); i++) {
 			//outstream << "Poly 3 < ";
-			FString ElementToWrite = FString(TEXT("Poly 3 < ")) + FString::FromInt(Mesh[i][0]) + FString(TEXT(" ")) + FString::FromInt(Mesh[i][1]) + FString(TEXT(" ")) + FString::FromInt(Mesh[i][2]) + FString(TEXT("\r\n"));
+			FString ElementToWrite = FString("Poly 3 < ") + FString::FromInt(Mesh[i][0]) + FString(" ") + FString::FromInt(Mesh[i][1]) + FString(" ") + FString::FromInt(Mesh[i][2]) + FString("\r\n");
 			FFileHelper::SaveStringToFile(ElementToWrite, *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
 		}
 
-		FFileHelper::SaveStringToFile(FString(TEXT("beginExtra\n")), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
-		FFileHelper::SaveStringToFile(FString(TEXT("endExtra\n")), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
+		FFileHelper::SaveStringToFile(FString("beginExtra\n"), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
+		FFileHelper::SaveStringToFile(FString("endExtra\n"), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
 
 	}
 

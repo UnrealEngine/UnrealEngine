@@ -292,7 +292,7 @@ void FAndroidApplicationMisc::GetNativePhysicalScreenResolution(FIntVector2& Out
 {
 #if USE_ANDROID_JNI
 	extern FString AndroidThunkCpp_GetMetaDataString(const FString& Key);
-	FString DisplayString = AndroidThunkCpp_GetMetaDataString(FString(TEXT("unreal.display")));
+	FString DisplayString = AndroidThunkCpp_GetMetaDataString(FString("unreal.display"));
 	TArray<FString> DisplayValues;
 	DisplayString.ParseIntoArray(DisplayValues, TEXT(";"));
 

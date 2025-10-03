@@ -77,7 +77,7 @@ void FWidgetCarouselModuleStyle::Shutdown()
 
 FName FWidgetCarouselModuleStyle::GetStyleSetName()
 {
-	static FName StyleSetName(TEXT("WidgetCarousel"));
+	static FName StyleSetName("WidgetCarousel");
 	return StyleSetName;
 }
 

@@ -57,7 +57,7 @@
 
 namespace FShaderStatTagNames
 {
-	extern RENDERCORE_API const FName AnalysisArtifactsName = TEXT("ShaderStatTags.AnalysisArtifacts");
+	extern RENDERCORE_API const FName AnalysisArtifactsName = "ShaderStatTags.AnalysisArtifacts";
 }
 
 bool operator==(const FShaderStatVariant& LHS, const FShaderStatVariant& RHS)
@@ -384,7 +384,7 @@ public:
 
 	void Initialize()
 	{
-		const FString EmptyDirectory("");
+		const FString EmptyDirectory;
 		for (auto& Platform : Platforms)
 		{
 			Platform.IncludeDirectory = EmptyDirectory;
@@ -2226,10 +2226,10 @@ void GetAllVirtualShaderSourcePaths(TArray<FString>& OutVirtualFilePaths, EShade
 	//#todo-rco: No need to loop through Shader Pipeline Types (yet)
 
 	// Always add ShaderVersion.ush, so if shader forgets to include it, it will still won't break DDC.
-	AddShaderSourceFileEntry(OutVirtualFilePaths, FString(TEXT("/Engine/Public/ShaderVersion.ush")), ShaderPlatform, ShaderPlatformName);
-	AddShaderSourceFileEntry(OutVirtualFilePaths, FString(TEXT("/Engine/Private/MaterialTemplate.ush")), ShaderPlatform, ShaderPlatformName);
-	AddShaderSourceFileEntry(OutVirtualFilePaths, FString(TEXT("/Engine/Private/Common.ush")), ShaderPlatform, ShaderPlatformName);
-	AddShaderSourceFileEntry(OutVirtualFilePaths, FString(TEXT("/Engine/Private/Definitions.usf")), ShaderPlatform, ShaderPlatformName);
+	AddShaderSourceFileEntry(OutVirtualFilePaths, FString("/Engine/Public/ShaderVersion.ush"), ShaderPlatform, ShaderPlatformName);
+	AddShaderSourceFileEntry(OutVirtualFilePaths, FString("/Engine/Private/MaterialTemplate.ush"), ShaderPlatform, ShaderPlatformName);
+	AddShaderSourceFileEntry(OutVirtualFilePaths, FString("/Engine/Private/Common.ush"), ShaderPlatform, ShaderPlatformName);
+	AddShaderSourceFileEntry(OutVirtualFilePaths, FString("/Engine/Private/Definitions.usf"), ShaderPlatform, ShaderPlatformName);
 }
 
 /**
@@ -4072,7 +4072,7 @@ void AddShaderSourceDirectoryMapping(const FString& VirtualShaderDirectory, cons
 	checkf(
 		VirtualShaderDirectory.StartsWith(TEXT("/")) &&
 		!VirtualShaderDirectory.EndsWith(TEXT("/")) &&
-		!VirtualShaderDirectory.Contains(FString(TEXT("."))),
+		!VirtualShaderDirectory.Contains(FString(".")),
 		TEXT("VirtualShaderDirectory = \"%s\""),
 		*VirtualShaderDirectory
 	);
@@ -4110,7 +4110,7 @@ void AddShaderSourceSharedVirtualDirectory(const FString& VirtualShaderDirectory
 	checkf(
 		VirtualShaderDirectory.StartsWith(TEXT("/")) &&
 		VirtualShaderDirectory.EndsWith(TEXT("/")) &&
-		!VirtualShaderDirectory.Contains(FString(TEXT("."))),
+		!VirtualShaderDirectory.Contains(FString(".")),
 		TEXT("Shared VirtualShaderDirectory = \"%s\" must start and end with '/' and contain no '.' characters."),
 		*VirtualShaderDirectory
 	);

@@ -870,7 +870,7 @@ FText FDataflowNode::GetPropertyDisplayNameText(const TArray<const FProperty*>& 
 	for (int32 Index = PropertyChain.Num() - 1; Index >= 0; --Index)
 	{
 		const FProperty* const Property = PropertyChain[Index];
-		if (!Property->HasMetaData(FName(TEXT("SkipInDisplayNameChain"))))
+		if (!Property->HasMetaData(FName("SkipInDisplayNameChain")))
 		{
 			FText PropertyDisplayName = Property->GetDisplayNameText();
 			PropertyText = bIsPropertyTextEmpty ?

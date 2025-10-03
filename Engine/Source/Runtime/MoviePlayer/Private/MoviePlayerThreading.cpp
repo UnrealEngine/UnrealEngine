@@ -61,7 +61,7 @@ void FSlateLoadingSynchronizationMechanism::Initialize()
 
 	bMainLoopRunning = true;
 
-	FString ThreadName = TEXT("SlateLoadingThread");
+	FString ThreadName = "SlateLoadingThread";
 	ThreadName.AppendInt(LoadingThreadInstanceCounter.Increment());
 
 	SlateRunnableTask = new FSlateLoadingThreadTask( *this );

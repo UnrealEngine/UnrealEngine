@@ -670,7 +670,7 @@ void RenderLightingCacheWithPreshadingHardwareRayTracing(
 #if WANTS_DRAW_MESH_EVENTS
 	if (GetEmitDrawEvents())
 	{
-		FString LightName = TEXT("none");
+		FString LightName = "none";
 		if (LightSceneInfo != nullptr)
 		{
 			FSceneRenderer::GetLightNameForDrawEvent(LightSceneInfo->Proxy, LightName);
@@ -864,7 +864,7 @@ void RenderSingleScatteringWithPreshadingHardwareRayTracing(
 	TShaderRef<FRenderSingleScatteringWithPreshadingRGS> RayGenerationShader = View.ShaderMap->GetShader<FRenderSingleScatteringWithPreshadingRGS>(PermutationVector);
 	FIntPoint DispatchResolution = View.ViewRect.Size();
 
-	FString LightName = TEXT("none");
+	FString LightName = "none";
 	if (LightSceneInfo != nullptr)
 	{
 		FSceneRenderer::GetLightNameForDrawEvent(LightSceneInfo->Proxy, LightName);

@@ -20,7 +20,7 @@ class IHeadMountedDisplayModule : public IModuleInterface, public IModularFeatur
 public:
 	static FName GetModularFeatureName()
 	{
-		static FName HMDFeatureName = FName(TEXT("HMD"));
+		static FName HMDFeatureName = FName("HMD");
 		return HMDFeatureName;
 	}
 

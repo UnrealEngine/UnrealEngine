@@ -108,8 +108,8 @@ static void SendImmediateAnalytic(FOnDemandImmediateAnalytic&& Event)
 
 FOnDemandImmediateAnalytic MakeAnalyticsEventFromResult(const TCHAR* EventName, const FResult& Result)
 {
-	FString ErrorCode = TEXT("Success");
-	FString ErrorJson = TEXT("{\"Root\":{\"ErrorCodeString\":\"Success\", \"ModuleIdString\":\"UnifiedError\"}}");
+	FString ErrorCode = "Success";
+	FString ErrorJson = "{\"Root\":{\"ErrorCodeString\":\"Success\", \"ModuleIdString\":\"UnifiedError\"}}";
 
 	if (Result.HasError())
 	{

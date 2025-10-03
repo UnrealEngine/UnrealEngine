@@ -135,7 +135,7 @@ bool FMacPlatformSurvey::GetSurveyResults( FHardwareSurveyResults& OutResults, b
 	// OS info
 	FString OSXVersion, OSXBuild;
 	FMacPlatformMisc::GetOSVersions(OSXVersion, OSXBuild);
-	WriteFStringToResults(OutResults.OSVersion, FString(TEXT("Mac OS X ")) + OSXVersion);
+	WriteFStringToResults(OutResults.OSVersion, FString("Mac OS X ") + OSXVersion);
 	WriteFStringToResults(OutResults.OSSubVersion, OSXBuild);
 	OutResults.OSBits = 64;
 

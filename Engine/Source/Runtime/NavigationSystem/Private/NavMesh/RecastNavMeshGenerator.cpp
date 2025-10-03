@@ -6069,7 +6069,7 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::RemoveTileLayersAndGetUpdatedTiles(
 				dtPolyRef TileRef = DetourMesh->getTileRef(Tiles[i]);
 
 				NumActiveTiles--;
-				DestNavMesh->LogRecastTile(ANSI_TO_TCHAR(__FUNCTION__), FName(""), FName("removing"), *DetourMesh, TileX, TileY, LayerIndex, TileRef);
+				DestNavMesh->LogRecastTile(ANSI_TO_TCHAR(__FUNCTION__), FName(), FName("removing"), *DetourMesh, TileX, TileY, LayerIndex, TileRef);
 
 				DetourMesh->removeTile(TileRef, nullptr, nullptr);
 
@@ -6115,7 +6115,7 @@ void FRecastNavMeshGenerator::RemoveTileLayers(dtNavMesh* DetourMesh, const int3
 			UE_SUPPRESS(LogNavigation, VeryVerbose,
 			{
 				const int32 LayerIndex = Tiles[i]->header->layer;
-				DestNavMesh->LogRecastTile(ANSI_TO_TCHAR(__FUNCTION__), FName(""), FName("removing"), *DetourMesh, TileX, TileY, LayerIndex, TileRef);
+				DestNavMesh->LogRecastTile(ANSI_TO_TCHAR(__FUNCTION__), FName(), FName("removing"), *DetourMesh, TileX, TileY, LayerIndex, TileRef);
 			});
 
 			DetourMesh->removeTile(TileRef, nullptr, nullptr);
@@ -6173,7 +6173,7 @@ void FRecastNavMeshGenerator::AddGeneratedTileLayer(int32 LayerIndex, FRecastTil
 		if (OldTileRef)
 		{
 			NumActiveTiles--;
-			DestNavMesh->LogRecastTile(ANSI_TO_TCHAR(__FUNCTION__), FName(""), FName("removing"), *DetourMesh, TileX, TileY, LayerIndex, OldTileRef);
+			DestNavMesh->LogRecastTile(ANSI_TO_TCHAR(__FUNCTION__), FName(), FName("removing"), *DetourMesh, TileX, TileY, LayerIndex, OldTileRef);
 
 			DetourMesh->removeTile(OldTileRef, nullptr, nullptr);
 
@@ -6218,7 +6218,7 @@ void FRecastNavMeshGenerator::AddGeneratedTileLayer(int32 LayerIndex, FRecastTil
 				OutResultTileRefs.AddUnique(FNavTileRef(ResultTileRef));
 				NumActiveTiles++;
 
-				DestNavMesh->LogRecastTile(ANSI_TO_TCHAR(__FUNCTION__), FName(""), FName("added generated"), *DetourMesh, TileX, TileY, LayerIndex, ResultTileRef);
+				DestNavMesh->LogRecastTile(ANSI_TO_TCHAR(__FUNCTION__), FName(), FName("added generated"), *DetourMesh, TileX, TileY, LayerIndex, ResultTileRef);
 
 				{
 					// NavMesh took the ownership of generated data, so we don't need to deallocate it

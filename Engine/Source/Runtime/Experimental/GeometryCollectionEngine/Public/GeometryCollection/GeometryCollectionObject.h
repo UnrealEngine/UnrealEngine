@@ -99,7 +99,7 @@ struct FGeometryCollectionEmbeddedExemplar
 	GENERATED_BODY()
 
 	FGeometryCollectionEmbeddedExemplar() 
-		: StaticMeshExemplar(FString(TEXT("None")))
+		: StaticMeshExemplar(FString("None"))
 		, StartCullDistance(0.0f)
 		, EndCullDistance(0.0f)
 		, InstanceCount(0)

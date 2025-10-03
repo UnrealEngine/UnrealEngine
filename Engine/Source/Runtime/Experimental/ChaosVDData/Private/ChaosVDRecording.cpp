@@ -64,7 +64,7 @@ FName FChaosVDRecording::GetSolverFName(int32 SolverID)
 
 FName FChaosVDRecording::GetSolverFName_AssumedLocked(int32 SolverID)
 {
-	static FName DefaultName(TEXT("Invalid"));
+	static FName DefaultName("Invalid");
 
 	// Currently we don't create an entry per solver, so we need to get the name from the frame data
 	// TODO: Record Solver specific data per instance and not per frame

@@ -383,7 +383,7 @@ int32 SDockingTabWell::ComputeChildDropIndex(const FGeometry& MyGeometry, const 
 	TArray<TSharedRef<SDockTab>> TabsArray = Tabs.AsArrayCopy();
 	TSharedRef<SDockTab>* LevelEditorTab = TabsArray.FindByPredicate([](TSharedRef<SDockTab> InDockTab)
 		{
-			return InDockTab->GetLayoutIdentifier().TabType == FName(TEXT("LevelEditor"));
+			return InDockTab->GetLayoutIdentifier().TabType == FName("LevelEditor");
 		});
 
 	// if we found the LevelEditor tab than this is the LevelEditor PrimaryArea

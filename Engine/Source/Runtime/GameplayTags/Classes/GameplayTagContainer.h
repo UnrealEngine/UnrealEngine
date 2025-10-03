@@ -727,8 +727,8 @@ namespace EGameplayTagQueryStreamVersion
  *	Q.BuildQuery(
  *		FGameplayTagQueryExpression()
  * 		.AllTagsMatch()
- *		.AddTag(FGameplayTag::RequestGameplayTag(FName(TEXT("Animal.Mammal.Dog.Corgi"))))
- *		.AddTag(FGameplayTag::RequestGameplayTag(FName(TEXT("Plant.Tree.Spruce"))))
+ *		.AddTag(FGameplayTag::RequestGameplayTag(FName("Animal.Mammal.Dog.Corgi")))
+ *		.AddTag(FGameplayTag::RequestGameplayTag(FName("Plant.Tree.Spruce")))
  *		);
  * 
  * Queries are internally represented as a byte stream that is memory-efficient and can be evaluated quickly at runtime.

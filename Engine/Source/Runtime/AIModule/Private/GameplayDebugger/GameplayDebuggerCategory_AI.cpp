@@ -133,7 +133,7 @@ void FGameplayDebuggerCategory_AI::CollectData(APlayerController* OwnerPC, AActo
 {
 	APawn* MyPawn = Cast<APawn>(DebugActor);
 	ACharacter* MyChar = Cast<ACharacter>(MyPawn);
-	DataPack.PawnName = MyPawn ? MyPawn->GetHumanReadableName() : FString(TEXT("{red}No selected pawn."));
+	DataPack.PawnName = MyPawn ? MyPawn->GetHumanReadableName() : FString("{red}No selected pawn.");
 	DataPack.bIsUsingCharacter = (MyChar != nullptr);
 
 	AAIController* MyController = MyPawn ? Cast<AAIController>(MyPawn->GetController()) : nullptr;
@@ -161,7 +161,7 @@ void FGameplayDebuggerCategory_AI::CollectData(APlayerController* OwnerPC, AActo
 		{
 			UPrimitiveComponent* FloorComponent = MyPawn->GetMovementBase();
 			AActor* FloorActor = FloorComponent ? FloorComponent->GetOwner() : nullptr;
-			DataPack.MovementBaseInfo = FloorComponent ? FString::Printf(TEXT("%s.%s"), *GetNameSafe(FloorActor), *FloorComponent->GetName()) : FString(TEXT("None"));
+			DataPack.MovementBaseInfo = FloorComponent ? FString::Printf(TEXT("%s.%s"), *GetNameSafe(FloorActor), *FloorComponent->GetName()) : FString("None");
 			DataPack.MovementModeInfo = CharMovementComp->GetMovementName();
 		}
 
@@ -353,7 +353,7 @@ void FGameplayDebuggerCategory_AI::DrawData(APlayerController* OwnerPC, FGamepla
 			{
 				const UPrimitiveComponent* FloorComponent = MyChar->GetMovementBase();
 				const AActor* FloorActor = FloorComponent ? FloorComponent->GetOwner() : nullptr;
-				const FString ClientMovementBaseInfo = FloorComponent ? FString::Printf(TEXT("%s.%s"), *GetNameSafe(FloorActor), *FloorComponent->GetName()) : FString(TEXT("None"));
+				const FString ClientMovementBaseInfo = FloorComponent ? FString::Printf(TEXT("%s.%s"), *GetNameSafe(FloorActor), *FloorComponent->GetName()) : FString("None");
 				const FString ClientMovementModeInfo = CharMovementComp->GetMovementName();
 
 				CanvasContext.Printf(TEXT("(Client) Movement Mode: {yellow}%s{white}, Base: {yellow}%s"), *ClientMovementModeInfo, *ClientMovementBaseInfo);
@@ -517,7 +517,7 @@ void FGameplayDebuggerCategory_AI::DrawOverheadInfo(AActor& DebugActor, FGamepla
 
 void FGameplayDebuggerCategory_AI::DrawPawnIcons(UWorld* World, AActor* DebugActor, APawn* SkipPawn, FGameplayDebuggerCanvasContext& CanvasContext)
 {
-	FString FailsafeIcon = TEXT("/Engine/EngineResources/AICON-Green.AICON-Green");
+	FString FailsafeIcon = "/Engine/EngineResources/AICON-Green.AICON-Green";
 	for (const APawn* ItPawn : TActorRange<APawn>(World))
 	{
 		if (SkipPawn != ItPawn)

@@ -354,7 +354,7 @@ void FChaosSolversModule::DumpHierarchyStats(int32* OutOptMaxCellElements)
 
 		if(Boxes.Num() > 0)
 		{
-			FString OutputString = TEXT("\n\n");
+			FString OutputString = "\n\n";
 			OutputString += FString::Printf(TEXT("Solver %d - Hierarchy Stats\n"));
 
 			const Chaos::TUniformGrid<Chaos::FReal, 3>& Grid = Hierarchy->GetGrid();

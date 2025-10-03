@@ -2318,7 +2318,7 @@ void FPrimitiveSceneInfo::GatherLightingAttachmentGroupPrimitives(TArray<FPrimit
 	// local function that returns full name of object
 	auto GetObjectName = [](const UObject* InPrimitive)->FString
 	{
-		return (InPrimitive) ? InPrimitive->GetFullName() : FString(TEXT("Unknown Object"));
+		return (InPrimitive) ? InPrimitive->GetFullName() : FString("Unknown Object");
 	};
 
 	// verify that the current object has a valid bbox before adding it
@@ -2579,7 +2579,7 @@ FString FPrimitiveSceneInfo::GetFullnameForDebuggingOnly() const
 		return PrimitiveComponentInterfaceForDebuggingOnly->GetUObject()->GetFullGroupName(false);
 	}
 
-	return FString(TEXT("Unknown Object"));
+	return FString("Unknown Object");
 }
 
 FString FPrimitiveSceneInfo::GetOwnerActorNameOrLabelForDebuggingOnly() const
@@ -2589,7 +2589,7 @@ FString FPrimitiveSceneInfo::GetOwnerActorNameOrLabelForDebuggingOnly() const
 		return PrimitiveComponentInterfaceForDebuggingOnly->GetOwnerName();
 	}
 	
-	return FString(TEXT("Unknown Object"));
+	return FString("Unknown Object");
 }
 
 UPrimitiveComponent* FPrimitiveSceneInfo::GetComponentForDebugOnly() const

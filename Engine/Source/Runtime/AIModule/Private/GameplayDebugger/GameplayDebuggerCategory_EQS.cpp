@@ -169,7 +169,7 @@ void FGameplayDebuggerCategory_EQS::DrawData(APlayerController* OwnerPC, FGamepl
 		CanvasContext.MoveToNewLine();
 		CanvasContext.Printf(TEXT("Timestamp: {yellow}%.3f (~ %.2fs ago)"), ShownQueryData.Timestamp, World->TimeSince(ShownQueryData.Timestamp));
 		
-		FString OptionsDesc(TEXT("Options: "));
+		FString OptionsDesc("Options: ");
 		for (int32 Idx = 0; Idx < ShownQueryData.Options.Num(); Idx++)
 		{
 			OptionsDesc += (Idx == ShownQueryData.UsedOption) ? TEXT("[{green}") : TEXT("[");
@@ -450,7 +450,7 @@ void FGameplayDebuggerCategory_EQS::DrawDetailedItemRow(const EQSDebug::FItemDat
 	CanvasContext.PrintfAt(PosX, PosY, FColor::Yellow, TEXT("%.2f"), TotalScoreNotNormalized);
 	PosX += FEQSDebugTable::ItemScoreWidth;
 
-	const FString RelevantScoreColor = TEXT("green");
+	const FString RelevantScoreColor = "green";
 	const FString IgnoredScoreColor = FColor(0, 96, 0).ToString();
 	const FString RelevantValueColor = FColor(192, 192, 192).ToString();
 	const FString IgnoredValueColor = FColor(96, 96, 96).ToString();

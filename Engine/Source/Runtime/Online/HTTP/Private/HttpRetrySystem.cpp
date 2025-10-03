@@ -403,7 +403,7 @@ bool FHttpRetrySystem::FManager::ShouldRetry(const FHttpRetryRequestEntry& HttpR
 	}
 
 	// Be default, we will also allow retry for GET and HEAD requests even if they may duplicate on the server
-	static const TSet<FName> DefaultRetryVerbs(TArray<FName>({ FName(TEXT("GET")), FName(TEXT("HEAD")) }));
+	static const TSet<FName> DefaultRetryVerbs(TArray<FName>({ FName("GET"), FName("HEAD") }));
 	return DefaultRetryVerbs.Contains(Verb);
 }
 

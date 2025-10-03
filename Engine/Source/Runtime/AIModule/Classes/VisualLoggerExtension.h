@@ -15,7 +15,7 @@ struct FLogEntryItem;
 
 namespace EVisLogTags
 {
-	const FString TAG_EQS = TEXT("LogEQS");
+	const FString TAG_EQS = "LogEQS";
 }
 
 #if ENABLE_VISUAL_LOG

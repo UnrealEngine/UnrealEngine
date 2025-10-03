@@ -436,7 +436,7 @@ namespace UE::Dataflow
 				for (int32 Idx = NumNodesInCallStack - 2; Idx >= 0; --Idx)
 				{
 					const FDataflowNode* OwningNode = Callstack[Idx]->GetOwningNode();
-					const FString WarningStr = FString(TEXT("Evaluation failed"));
+					const FString WarningStr = FString("Evaluation failed");
 
 					if (OnContextHasWarning.IsBound())
 					{

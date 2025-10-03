@@ -1409,7 +1409,7 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 #if !UE_BUILD_SHIPPING
 		CullingConfig.bDrawOnlyRayTracingFarField = CVarDebugDrawOnlyRTFarField.GetValueOnRenderThread();
 #endif
-		static FString EmptyFilterName = TEXT(""); // Empty filter represents primary view.
+		static FString EmptyFilterName; // Empty filter represents primary view.
 		CullingConfig.bExtractStats = Nanite::IsStatFilterActive(EmptyFilterName);
 
 		const bool bDrawSceneViewsInOneNanitePass = InViews.Num() > 1 && Nanite::ShouldDrawSceneViewsInOneNanitePass(InViews[0]);

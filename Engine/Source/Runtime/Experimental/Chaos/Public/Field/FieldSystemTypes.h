@@ -374,7 +374,7 @@ inline const TArray<EFieldPhysicsType>& GetFieldPhysicsTypes()
 inline const FName& GetFieldPhysicsName(EFieldPhysicsType PhysicsType)
 {
 	const TArray<FName>& FieldPhysicsNames = GetFieldPhysicsNames();
-	static const FName NoneField("");
+	static const FName NoneField;
 
 	return (PhysicsType < FieldPhysicsNames.Num()) ? FieldPhysicsNames[PhysicsType] : NoneField;
 }

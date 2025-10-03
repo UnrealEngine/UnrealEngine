@@ -4898,10 +4898,10 @@ bool FAssetRegistryAssetPathStringsTest::RunTest(const FString& Parameters)
 	using namespace UE::AssetRegistry::Private;
 
 	// Construct these FNames before creating FCachedAssetKey because the key tries not to create unused path names.
-	const FName TopLevelOuter = TEXT("/Path/To/PackageName");
-	const FName DirectSubObjectOuter = TEXT("/Path/To/PackageName.OuterName");
-	const FName SubSubObjectOuter = TEXT("/Path/To/PackageName.OuterName:SubOuterName");
-	const FName AssetName = TEXT("AssetName");
+	const FName TopLevelOuter = "/Path/To/PackageName";
+	const FName DirectSubObjectOuter = "/Path/To/PackageName.OuterName";
+	const FName SubSubObjectOuter = "/Path/To/PackageName.OuterName:SubOuterName";
+	const FName AssetName = "AssetName";
 
 	const FString TopLevelPathString = FString::Printf(TEXT("%s.%s"),
 		*TopLevelOuter.ToString(), *AssetName.ToString());

@@ -893,7 +893,7 @@ void AddVisualizationPasses(
 			TUniquePtr<FRHIGPUBufferReadback>* GPUBufferReadback = &PickingBuffers[PickingBufferWriteIndex];
 			if (!GPUBufferReadback->IsValid())
 			{
-				static const FName PickingFeedbackName(TEXT("Nanite.PickingFeedback"));
+				static const FName PickingFeedbackName("Nanite.PickingFeedback");
 				PickingBuffers[PickingBufferWriteIndex] = MakeUnique<FRHIGPUBufferReadback>(PickingFeedbackName);
 				GPUBufferReadback = &PickingBuffers[PickingBufferWriteIndex];
 			}

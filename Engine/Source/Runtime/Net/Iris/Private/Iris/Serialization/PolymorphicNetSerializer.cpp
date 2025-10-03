@@ -15,7 +15,7 @@
 namespace UE::Net
 {
 
-const FName NetError_PolymorphicStructNetSerializer_InvalidStructType(TEXT("Invalid struct type"));
+const FName NetError_PolymorphicStructNetSerializer_InvalidStructType("Invalid struct type");
 
 void FPolymorphicNetSerializerScriptStructCache::InitForType(const UScriptStruct* InScriptStruct)
 {

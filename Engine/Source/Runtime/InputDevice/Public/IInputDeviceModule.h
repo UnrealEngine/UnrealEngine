@@ -25,7 +25,7 @@ class IInputDeviceModule : public IModuleInterface, public IModularFeature
 public:
 	static FName GetModularFeatureName()
 	{
-		static FName FeatureName = FName(TEXT("InputDevice"));
+		static FName FeatureName = FName("InputDevice");
 		return FeatureName;
 	}
 

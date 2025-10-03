@@ -460,7 +460,7 @@ FString FInternetAddrBSD::ToString(bool bAppendPort) const
 {
 	return AutoRTFM::Open([&]
 	{
-		FString ReturnVal("");
+		FString ReturnVal;
 #if PLATFORM_HAS_BSD_SOCKET_FEATURE_GETNAMEINFO
 		char IPStr[NI_MAXHOST];
 		if (getnameinfo((const sockaddr*)&Addr, GetStorageSize(), IPStr, NI_MAXHOST, nullptr, 0, NI_NUMERICHOST) == 0)

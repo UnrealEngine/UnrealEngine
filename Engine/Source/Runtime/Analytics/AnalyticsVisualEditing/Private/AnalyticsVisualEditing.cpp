@@ -7,7 +7,7 @@
 
 IMPLEMENT_MODULE( FAnalyticsVisualEditingModule, AnalyticsVisualEditing );
 
-static const FName AnalyticsName(TEXT("Analytics"));
+static const FName AnalyticsName("Analytics");
 
 #define LOCTEXT_NAMESPACE "Analytics"
 

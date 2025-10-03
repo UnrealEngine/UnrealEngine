@@ -867,7 +867,7 @@ static void InitRHICapabilitiesForGL()
 	// Check compressed texture formats.
 	bool bSupportsCompressedTextures = true;
 	{
-		FString CompressedFormatsString = TEXT("  GL_COMPRESSED_TEXTURE_FORMATS:");
+		FString CompressedFormatsString = "  GL_COMPRESSED_TEXTURE_FORMATS:";
 		TArray<GLint> CompressedFormats;
 		GLint NumCompressedFormats = 0;
 		glGetIntegerv(GL_NUM_COMPRESSED_TEXTURE_FORMATS, &NumCompressedFormats);

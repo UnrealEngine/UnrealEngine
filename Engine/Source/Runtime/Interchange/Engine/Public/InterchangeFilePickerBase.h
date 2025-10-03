@@ -24,7 +24,7 @@ struct FInterchangeFilePickerParameters
 
 	//Set the default open path that the dialog will show to the user.
 	UPROPERTY(EditAnywhere, Category = "Interchange | File Picker")
-	FString DefaultPath = TEXT("");
+	FString DefaultPath;
 
 	//If true, the user will be able to select any unreal editor factory + interchange file types.
 	UPROPERTY(EditAnywhere, Category = "Interchange | File Picker")

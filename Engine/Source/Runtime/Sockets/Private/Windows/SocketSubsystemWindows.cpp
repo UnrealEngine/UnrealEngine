@@ -17,7 +17,7 @@ FSocketSubsystemWindows* FSocketSubsystemWindows::SocketSingleton = nullptr;
 
 FName CreateSocketSubsystem( FSocketSubsystemModule& SocketSubsystemModule )
 {
-	FName SubsystemName(TEXT("WINDOWS"));
+	FName SubsystemName("WINDOWS");
 
 	// Create and register our singleton factory with the main online subsystem for easy access
 	FSocketSubsystemWindows* SocketSubsystem = FSocketSubsystemWindows::Create();
@@ -38,7 +38,7 @@ FName CreateSocketSubsystem( FSocketSubsystemModule& SocketSubsystemModule )
 
 void DestroySocketSubsystem( FSocketSubsystemModule& SocketSubsystemModule )
 {
-	SocketSubsystemModule.UnregisterSocketSubsystem(FName(TEXT("WINDOWS")));
+	SocketSubsystemModule.UnregisterSocketSubsystem(FName("WINDOWS"));
 	FSocketSubsystemWindows::Destroy();
 }
 

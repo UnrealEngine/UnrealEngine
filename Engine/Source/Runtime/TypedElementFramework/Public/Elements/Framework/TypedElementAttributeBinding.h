@@ -54,7 +54,7 @@ namespace UE::Editor::DataStorage
 		 *
 		 * Example:
 		 * FAttributeBinder Binder(RowHandle);
-		 * TAttribute<FString> TestAttribute(Binder.BindData(&FTypedElementLabelColumn::Label, FName(TEXT("Id"))))
+		 * TAttribute<FString> TestAttribute(Binder.BindData(&FTypedElementLabelColumn::Label, FName("Id")))
 		 */
 		template <typename AttributeType, TDynamicColumnTemplate ColumnType>
 		TAttribute<AttributeType> BindData(const FName& InIdentifier, AttributeType ColumnType::* InVariable, const AttributeType& InDefaultValue = AttributeType());

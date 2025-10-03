@@ -158,7 +158,7 @@ void ALandscapeSplineActor::UnregisterAllComponents(bool bForReregister)
 void ALandscapeSplineActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	const FName PropertyName = PropertyChangedEvent.GetMemberPropertyName();
-	if (PropertyName == FName(TEXT("LandscapeActor")))
+	if (PropertyName == FName("LandscapeActor"))
 	{
 		if (LandscapeActor && !LandscapeActor->HasAnyFlags(RF_BeginDestroyed))
 		{

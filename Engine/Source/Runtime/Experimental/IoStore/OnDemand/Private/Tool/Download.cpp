@@ -276,7 +276,7 @@ FIoStatus DownloadContainerFiles(const FDownloadParams& DownloadParams, const FS
 			const FString& ContainerName = Kv.Key;
 			const FContainerStats& Stats = Kv.Value;
 
-			FString CompressionInfo = TEXT("-");
+			FString CompressionInfo = "-";
 
 			if (Stats.CompressionMethod != NAME_None)
 			{

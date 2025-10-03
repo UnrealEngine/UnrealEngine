@@ -18,7 +18,7 @@ class IDXGISwapchainProvider : public IModularFeature
 public:
 	static FName GetModularFeatureName()
 	{
-		static FName FeatureName(TEXT("DXGISwapchainProvider"));
+		static FName FeatureName("DXGISwapchainProvider");
 		return FeatureName;
 	}
 

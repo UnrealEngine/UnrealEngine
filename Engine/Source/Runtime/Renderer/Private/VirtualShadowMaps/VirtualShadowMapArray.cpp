@@ -3828,7 +3828,7 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNanite(
 	const FViewInfo& SceneView = SceneRenderer.Views[0];
 
 	// TODO: Stats probably doesn't work correctly with multiple passes
-	static FString VirtualFilterName = TEXT("VirtualShadowMaps");
+	static FString VirtualFilterName = "VirtualShadowMaps";
 
 	for (int32 Index = 0; Index < VirtualShadowMapPasses.Num(); ++Index)
 	{
@@ -5115,7 +5115,7 @@ FScreenPassTexture FVirtualShadowMapArray::AddVisualizePass(
 		}
 		else
 		{
-			FString HeaderLabel = TEXT("Shadow Casters");
+			FString HeaderLabel = "Shadow Casters";
 
 			FVector2f LegendAnchorPosition = FVector2f(OutputViewport.Rect.Min.X + 8, OutputViewport.Rect.Max.Y - 100);
 			FVector2f LegendSize = FVector2f(100.0f, 30.0f);

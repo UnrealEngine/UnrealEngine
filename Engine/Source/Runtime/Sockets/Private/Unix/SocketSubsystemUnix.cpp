@@ -13,7 +13,7 @@ FSocketSubsystemUnix* FSocketSubsystemUnix::SocketSingleton = NULL;
 
 FName CreateSocketSubsystem( FSocketSubsystemModule& SocketSubsystemModule )
 {
-	FName SubsystemName(TEXT("UNIX"));
+	FName SubsystemName("UNIX");
 	// Create and register our singleton factor with the main online subsystem for easy access
 	FSocketSubsystemUnix* SocketSubsystem = FSocketSubsystemUnix::Create();
 	FString Error;
@@ -31,7 +31,7 @@ FName CreateSocketSubsystem( FSocketSubsystemModule& SocketSubsystemModule )
 
 void DestroySocketSubsystem( FSocketSubsystemModule& SocketSubsystemModule )
 {
-	SocketSubsystemModule.UnregisterSocketSubsystem(FName(TEXT("UNIX")));
+	SocketSubsystemModule.UnregisterSocketSubsystem(FName("UNIX"));
 	FSocketSubsystemUnix::Destroy();
 }
 

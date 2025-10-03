@@ -17,7 +17,7 @@
 struct FSkeletonBatch
 {
 #if ENABLE_SKELETON_DEBUG_NAME
-	FName SkeletonName = TEXT("Invalid");
+	FName SkeletonName = "Invalid";
 #endif
 	FGuid SkeletonGuid;
 	uint32 MaxBoneTransforms = 0u;
@@ -27,7 +27,7 @@ struct FSkeletonBatch
 struct FSkeletonBatchKey
 {
 #if ENABLE_SKELETON_DEBUG_NAME
-	FName SkeletonName = TEXT("Invalid");
+	FName SkeletonName = "Invalid";
 #endif
 	FGuid SkeletonGuid;
 	FGuid TransformProviderId;

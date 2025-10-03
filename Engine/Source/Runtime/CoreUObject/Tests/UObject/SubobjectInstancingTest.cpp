@@ -250,7 +250,7 @@ namespace SubobjectInstancingTest::Private
 		NonNativeEditTimeInnerObjectProperty->SetObjectPropertyValue_InContainer(TestCDO, nullptr);
 
 		// Simulate a non-native clsas constructor initialization of a non-nullable subobject reference, also "captured" by the CDO and used to initialize all new objects of this type
-		static const FName NonNullableInnerObjectName(TEXT("NonNullableInnerObject"));
+		static const FName NonNullableInnerObjectName("NonNullableInnerObject");
 		UObject* NonNullableInnerDefaultSubobject = NewObject<USubobjectInstancingTestObject>(TestCDO, NonNullableInnerObjectName, RF_ArchetypeObject | TestCDO->GetMaskedFlags(RF_PropagateToSubObjects));
 		NonNullableInnerObjectProperty->SetObjectPropertyValue_InContainer(TestCDO, NonNullableInnerDefaultSubobject);
 

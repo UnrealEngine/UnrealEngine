@@ -9,7 +9,7 @@ IMPLEMENT_MODULE(FReliabilityHandlerComponentModuleInterface, ReliabilityHandler
 
 // RELIABILITY
 ReliabilityHandlerComponent::ReliabilityHandlerComponent()
-: HandlerComponent(FName(TEXT("ReliabilityHandlerComponent")))
+: HandlerComponent(FName("ReliabilityHandlerComponent"))
 , LocalPacketID(1)
 , LocalPacketIDACKED(0)
 , RemotePacketID(0)

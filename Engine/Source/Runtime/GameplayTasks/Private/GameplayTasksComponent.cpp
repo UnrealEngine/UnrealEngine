@@ -698,9 +698,9 @@ void UGameplayTasksComponent::GrabDebugSnapshot(FVisualLogEntry* Snapshot) const
 
 void UGameplayTasksComponent::DescribeSelfToVisLog(FVisualLogEntry* Snapshot) const
 {
-	static const FString CategoryName = TEXT("GameplayTasks");
-	static const FString PriorityQueueName = TEXT("Priority Queue");
-	static const FString OtherTasksName = TEXT("Other tasks");
+	static const FString CategoryName = "GameplayTasks";
+	static const FString PriorityQueueName = "Priority Queue";
+	static const FString OtherTasksName = "Other tasks";
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (!IsThisNotNull(this, "UGameplayTasksComponent::DescribeSelfToVisLog") || !IsValidChecked(this))

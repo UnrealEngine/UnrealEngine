@@ -2033,7 +2033,7 @@ static bool HandleReceivedNotification(UNNotification* notification)
 		if(NotificationType != nullptr)
 		{
 			FString LocalOrRemote(NotificationType);
-			if(LocalOrRemote == FString(TEXT("Local")))
+			if(LocalOrRemote == FString("Local"))
 			{
 				IsLocal = true;
 			}
@@ -2293,7 +2293,7 @@ CORE_API bool IOSShowDashboardUI()
 #if !PLATFORM_TVOS
     // send game callback with new temperature severity
     FCoreDelegates::ETemperatureSeverity Severity;
-    FString Level = TEXT("Unknown");
+    FString Level = "Unknown";
     self.ThermalState = [[NSProcessInfo processInfo] thermalState];
     switch (self.ThermalState)
     {

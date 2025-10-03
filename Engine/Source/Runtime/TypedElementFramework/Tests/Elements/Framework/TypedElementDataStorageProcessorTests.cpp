@@ -35,12 +35,12 @@ namespace UE::Editor::DataStorage::Debug::ProcessorTests
 		if (PrimaryTable == InvalidTableHandle)
 		{
 			PrimaryTable =
-				DataStorage->RegisterTable<FTEDSProcessorTestsReferenceColumn, FTEDSProcessorTests_PrimaryTag>(FName(TEXT("ProcessorTests Primary Table")));
+				DataStorage->RegisterTable<FTEDSProcessorTestsReferenceColumn, FTEDSProcessorTests_PrimaryTag>(FName("ProcessorTests Primary Table"));
 		}
 		if (SecondaryTable == InvalidTableHandle)
 		{
 			SecondaryTable =
-				DataStorage->RegisterTable<FTEDSProcessorTestsReferenceColumn, FTEDSProcessorTests_SecondaryTag>(FName(TEXT("ProcessorTests Secondary Table")));
+				DataStorage->RegisterTable<FTEDSProcessorTestsReferenceColumn, FTEDSProcessorTests_SecondaryTag>(FName("ProcessorTests Secondary Table"));
 		}
 
 		// Test creation of a row from within a query processor

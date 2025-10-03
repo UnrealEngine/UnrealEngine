@@ -238,7 +238,7 @@ protected:
 
 	/** Name of enum type defined in C++ code, will take priority over asset from EnumType property */
 	UPROPERTY(EditDefaultsOnly, Category = "Value")
-	FString NativeEnumTypeName = TEXT("");
+	FString NativeEnumTypeName;
 };
 
 USTRUCT(BlueprintType)

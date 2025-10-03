@@ -2085,7 +2085,7 @@ void FShaderPipelineCacheTask::BeginPrecompilingPipelineCache()
 		int64 EligibleTaskCount = LocalPreFetchedTasks.Num();
 
 		// Only interested in global shaders when PSO precaching is enabled
-		FString LibraryName(TEXT("Global"));
+		FString LibraryName("Global");
 
 		int32 MissingShaders = 0;
 		int32 NewSize = Algo::StableRemoveIf(LocalPreFetchedTasks, [&MissingShaders, LibraryName](FPipelineCachePSOHeader& Task)

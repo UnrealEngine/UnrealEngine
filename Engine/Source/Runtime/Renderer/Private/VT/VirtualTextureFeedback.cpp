@@ -46,7 +46,7 @@ public:
 	{
 		if (!Fences[Index])
 		{
-			Fences[Index] = RHICreateGPUFence(FName(""));
+			Fences[Index] = RHICreateGPUFence(FName());
 		}
 		Fences[Index]->Clear();
 	}

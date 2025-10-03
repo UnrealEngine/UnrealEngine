@@ -1233,7 +1233,7 @@ VkFragmentShadingRateCombinerOpKHR GetFragmentCombinerOp(EVRSRateCombiner RateCo
 
 static FString GfxShaderHashesToString(FVulkanShader* Shaders[ShaderStage::NumGraphicsStages])
 {
-	FString ShaderHashes = "";
+	FString ShaderHashes;
 	if (Shaders[ShaderStage::Vertex])
 	{
 		ShaderHashes += TEXT("VS: ") + static_cast<FVulkanVertexShader*>(Shaders[ShaderStage::Vertex])->GetHash().ToString() + TEXT("\n");

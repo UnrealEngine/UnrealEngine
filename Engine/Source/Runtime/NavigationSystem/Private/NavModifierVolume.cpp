@@ -188,7 +188,7 @@ void ANavModifierVolume::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 {
 	static const FName NAME_AreaClass = GET_MEMBER_NAME_CHECKED(ANavModifierVolume, AreaClass);
 	static const FName NAME_AreaClassToReplace = GET_MEMBER_NAME_CHECKED(ANavModifierVolume, AreaClassToReplace);
-	static const FName NAME_BrushComponent = TEXT("BrushComponent");
+	static const FName NAME_BrushComponent = "BrushComponent";
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	

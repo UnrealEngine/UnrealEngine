@@ -136,15 +136,15 @@ static FAssetRegistryConsoleCommands ConsoleCommands; // Registers its various c
 
 namespace UE::AssetRegistry
 {
-	const FName WildcardFName(TEXT("*"));
+	const FName WildcardFName("*");
 	const FTopLevelAssetPath WildcardPathName(TEXT("/*"), TEXT("*"));
 
-	const FName Stage_ChunkCountFName(TEXT("Stage_ChunkCount"));
-	const FName Stage_ChunkSizeFName(TEXT("Stage_ChunkSize"));
-	const FName Stage_ChunkCompressedSizeFName(TEXT("Stage_ChunkCompressedSize"));
-	const FName Stage_ChunkInstalledSizeFName(TEXT("Stage_ChunkInstalledSize"));
-	const FName Stage_ChunkStreamingSizeFName(TEXT("Stage_ChunkStreamingSize"));
-	const FName Stage_ChunkOptionalSizeFName(TEXT("Stage_ChunkOptionalSize"));
+	const FName Stage_ChunkCountFName("Stage_ChunkCount");
+	const FName Stage_ChunkSizeFName("Stage_ChunkSize");
+	const FName Stage_ChunkCompressedSizeFName("Stage_ChunkCompressedSize");
+	const FName Stage_ChunkInstalledSizeFName("Stage_ChunkInstalledSize");
+	const FName Stage_ChunkStreamingSizeFName("Stage_ChunkStreamingSize");
+	const FName Stage_ChunkOptionalSizeFName("Stage_ChunkOptionalSize");
 	
 	FString LexToString(EScanFlags Flags)
 	{
@@ -222,7 +222,7 @@ namespace UE::AssetRegistry::Impl
 	}
 
 	/** Name of UObjectRedirector property */
-	const FName DestinationObjectFName(TEXT("DestinationObject"));
+	const FName DestinationObjectFName("DestinationObject");
 }
 
 /**
@@ -11163,7 +11163,7 @@ bool ShouldSearchAllAssetsAtStart()
 			TArray<FString> CommandletsUsingAR;
 			GConfig->GetArray(TEXT("AssetRegistry"), TEXT("CommandletsUsingAR"), CommandletsUsingAR, GEngineIni);
 			FString CommandlineCommandlet;
-			FString CommandletToken(TEXT("commandlet"));
+			FString CommandletToken("commandlet");
 			if (!CommandletsUsingAR.IsEmpty() &&
 				FParse::Value(FCommandLine::Get(), TEXT("-run="), CommandlineCommandlet))
 			{

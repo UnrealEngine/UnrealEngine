@@ -21,7 +21,7 @@ class IHandTracker : public IModularFeature
 public:
 	static FName GetModularFeatureName()
 	{
-		static FName FeatureName = FName(TEXT("HandTracker"));
+		static FName FeatureName = FName("HandTracker");
 		return FeatureName;
 	}
 

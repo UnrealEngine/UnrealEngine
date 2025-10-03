@@ -16,19 +16,19 @@ namespace UE::Interchange
 {
 	const FString& FSourceNodeExtraInfoStaticData::GetApplicationVendorExtraInfoKey()
 	{
-		static FString ApplicationVendorExtraInfoKey = TEXT("Application Vendor");
+		static FString ApplicationVendorExtraInfoKey = "Application Vendor";
 		return ApplicationVendorExtraInfoKey;
 	}
 
 	const FString& FSourceNodeExtraInfoStaticData::GetApplicationNameExtraInfoKey()
 	{
-		static FString ApplicationNameExtraInfoKey = TEXT("Application Name");
+		static FString ApplicationNameExtraInfoKey = "Application Name";
 		return ApplicationNameExtraInfoKey;
 	}
 
 	const FString& FSourceNodeExtraInfoStaticData::GetApplicationVersionExtraInfoKey()
 	{
-		static FString ApplicationVersionExtraInfoKey = TEXT("Application Version");
+		static FString ApplicationVersionExtraInfoKey = "Application Version";
 		return ApplicationVersionExtraInfoKey;
 	}
 
@@ -36,13 +36,13 @@ namespace UE::Interchange
 	{
 		FString GetSourceNodeUniqueID()
 		{
-			static FString StaticUid = TEXT("__SourceNode__");
+			static FString StaticUid = "__SourceNode__";
 			return StaticUid;
 		}
 
 		const FString& GetExtraInformationKey()
 		{
-			static FString ExtraInformationKey(TEXT("__ExtraInformation__Key"));
+			static FString ExtraInformationKey("__ExtraInformation__Key");
 			return ExtraInformationKey;
 		}
 	}
@@ -60,7 +60,7 @@ void UInterchangeSourceNode::InitializeSourceNode(const FString& UniqueID, const
 
 FString UInterchangeSourceNode::GetTypeName() const
 {
-	const FString TypeName = TEXT("SourceNode");
+	const FString TypeName = "SourceNode";
 	return TypeName;
 }
 

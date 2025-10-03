@@ -644,7 +644,7 @@ void InitDomainAndGetKernel(
 
 			if (RecommendedKernelDownsscale > 1 && (CVarBloomWarnKernelResolution.GetValueOnRenderThread() > 1 || (CVarBloomWarnKernelResolution.GetValueOnRenderThread() == 1 && FDataDrivenShaderPlatformInfo::GetIsConsole(View.GetShaderPlatform()))))
 			{
-				FString WarningTexturePathName = "";
+				FString WarningTexturePathName;
 				if (View.FinalPostProcessSettings.BloomConvolutionTexture)
 				{
 					WarningTexturePathName = "(" + View.FinalPostProcessSettings.BloomConvolutionTexture.GetPathName() + ")";

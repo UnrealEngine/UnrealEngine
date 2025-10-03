@@ -340,7 +340,7 @@ void UCanvasPanelSlot::PostEditChangeChainProperty(struct FPropertyChangedChainE
 {
 	SynchronizeProperties();
 
-	static FName AnchorsProperty(TEXT("Anchors"));
+	static FName AnchorsProperty("Anchors");
 
 	if (FEditPropertyChain::TDoubleLinkedListNode* AnchorNode = PropertyChangedEvent.PropertyChain.GetHead()->GetNextNode())
 	{

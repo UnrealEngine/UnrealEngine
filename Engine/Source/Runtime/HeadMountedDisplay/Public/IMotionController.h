@@ -49,7 +49,7 @@ class IMotionController : public IModularFeature
 public:
 	virtual ~IMotionController() {}
 
-	static inline FName FeatureName = FName(TEXT("MotionController"));
+	static inline FName FeatureName = FName("MotionController");
 	static FName GetModularFeatureName()
 	{
 		return FeatureName;

@@ -1368,7 +1368,7 @@ void FSceneViewState::FEyeAdaptationManager::EnqueueExposureBufferReadback(FRDGB
 
 		if (ExposureReadbackBuffer == nullptr)
 		{
-			static const FName ExposureValueName(TEXT("Scene view state exposure readback"));
+			static const FName ExposureValueName("Scene view state exposure readback");
 			ExposureReadbackBuffer = new FRHIGPUBufferReadback(ExposureValueName);
 			ExposureReadbackBuffers[ReadbackBuffersWriteIndex] = ExposureReadbackBuffer;
 		}

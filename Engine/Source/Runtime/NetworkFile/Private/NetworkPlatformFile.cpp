@@ -890,7 +890,7 @@ void FNetworkPlatformFile::ProcessServerInitialResponse(FArrayReader& InResponse
 
 FString FNetworkPlatformFile::GetVersionInfo() const
 {
-	return FString("");
+	return FString();
 }
 
 bool FNetworkPlatformFile::SendReadMessage(uint8* Destination, int64 BytesToRead)
@@ -1373,7 +1373,7 @@ void FNetworkPlatformFile::EnsureFileIsLocal(const FString& Filename)
 	//UE_LOG(LogNetworkPlatformFile, Display, TEXT("Write file to local %6.2fms"), ThisTime);
 }
 
-static FString NetworkPlatformFileEndChop(TEXT("/"));
+static FString NetworkPlatformFileEndChop("/");
 void FNetworkPlatformFile::MakeStandardNetworkFilename(FString& Filename)
 {
 	FPaths::MakeStandardFilename(Filename);

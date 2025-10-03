@@ -606,7 +606,7 @@ static int32 ChunkPluginCommandEntry(const FContext& Context)
 	const bool bDeleteContainerFiles	= !Context.Get<bool>(TEXT("-KeepContainerFiles"), false);
 	FString OutputFolder				= InOutputFolder;
 	FString ContainerFolder				= InputFolder;
-	FString IoStoreRelativeFolder		= TEXT("iostore");
+	FString IoStoreRelativeFolder		= "iostore";
 	FString ChunksRelativeFolder		= IoStoreRelativeFolder / TEXT("chunks");
 
 	FPaths::NormalizeDirectoryName(ContainerFolder);

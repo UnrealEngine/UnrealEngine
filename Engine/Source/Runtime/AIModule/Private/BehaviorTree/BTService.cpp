@@ -69,7 +69,7 @@ FString UBTService::GetStaticTickIntervalDescription() const
 {
 	if (bNotifyTick)
 	{
-		FString IntervalDesc(TEXT("frame"));
+		FString IntervalDesc("frame");
 		if (bTickIntervals)
 		{
 			IntervalDesc = (RandomDeviation > 0.0f)

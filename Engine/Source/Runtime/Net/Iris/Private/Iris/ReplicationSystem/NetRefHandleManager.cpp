@@ -1234,7 +1234,7 @@ FString FNetRefHandleManager::PrintObjectFromIndex(FInternalNetRefIndex ObjectIn
 	}
 	else
 	{
-		return FString(TEXT("InvalidObject (InternalIndex: Invalid)"));
+		return FString("InvalidObject (InternalIndex: Invalid)");
 	}
 }
 

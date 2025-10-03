@@ -50,7 +50,7 @@ bool ULandscapeHLODBuilder::ComputeHLODHash(FHLODHashBuilder& HashBuilder, const
 	}
 	
 	// Base lanscape HLOD key, changing this will force a rebuild of all landscape HLODs
-	FString HLODBaseKey = TEXT("51EDA4343E26409DA6ABEACE14C138D1");
+	FString HLODBaseKey = "51EDA4343E26409DA6ABEACE14C138D1";
 	HashBuilder.HashField(HLODBaseKey, TEXT("LandscapeHLODBuilderBaseKey"));
 
 	ALandscapeProxy* LSProxy = LSComponent->GetLandscapeProxy();

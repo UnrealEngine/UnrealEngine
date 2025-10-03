@@ -120,7 +120,7 @@ FAutoConsoleVariableRef CVarRigidBodyNodeInitializeBoneReferencesRangeCheckEnabl
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 // This is used for memory tagging purposes
-static FName GRBANClassFName(TEXT("AnimNode_RigidBody"));
+static FName GRBANClassFName("AnimNode_RigidBody");
 #endif
 
 // Array of priorities that can be indexed into with CVars, since task priorities cannot be set from scalability .ini

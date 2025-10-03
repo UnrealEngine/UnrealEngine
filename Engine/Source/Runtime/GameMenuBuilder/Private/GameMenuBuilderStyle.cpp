@@ -34,7 +34,7 @@ void FGameMenuBuilderStyle::Shutdown()
 
 FName FGameMenuBuilderStyle::GetStyleSetName()
 {
-	static FName StyleSetName(TEXT("MenuPageStyle"));
+	static FName StyleSetName("MenuPageStyle");
 	return StyleSetName;
 }
 

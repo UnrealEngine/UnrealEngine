@@ -71,15 +71,15 @@ DEFINE_LOG_CATEGORY(LogShaderLibrary);
 static uint32 GShaderCodeArchiveVersion = 2;
 static uint32 GShaderPipelineArchiveVersion = 1;
 
-static FString ShaderExtension = TEXT(".ushaderbytecode");
-static FString ShaderAssetInfoExtension = TEXT(".assetinfo.json");
-static FString ShaderTypeInfoExtension = TEXT(".stinfo");
-static FString StableExtension = TEXT(".shk");
-static FString PipelineExtension = TEXT(".ushaderpipelines");
+static FString ShaderExtension = ".ushaderbytecode";
+static FString ShaderAssetInfoExtension = ".assetinfo.json";
+static FString ShaderTypeInfoExtension = ".stinfo";
+static FString StableExtension = ".shk";
+static FString PipelineExtension = ".ushaderpipelines";
 
-static FString ShaderCodePatternStr = TEXT("^ShaderCode\\-(\\w*)\\-([\\w\\-]*)\\.ushaderbytecode$");
-static FString ShaderArchivePatternStr = TEXT("^ShaderArchive\\-(\\w*)\\-([\\w\\-]*)\\.ushaderbytecode$");
-static FString StableInfoPatternStr = TEXT("^ShaderStableInfo\\-(\\w*)\\-([\\w\\-]*)\\.shk$");
+static FString ShaderCodePatternStr = "^ShaderCode\\-(\\w*)\\-([\\w\\-]*)\\.ushaderbytecode$";
+static FString ShaderArchivePatternStr = "^ShaderArchive\\-(\\w*)\\-([\\w\\-]*)\\.ushaderbytecode$";
+static FString StableInfoPatternStr = "^ShaderStableInfo\\-(\\w*)\\-([\\w\\-]*)\\.shk$";
 
 int32 GShaderCodeLibrarySeparateLoadingCache = 0;
 static FAutoConsoleVariableRef CVarShaderCodeLibrarySeparateLoadingCache(
@@ -544,7 +544,7 @@ void FCompactFullName::ParseFromString(const FStringView& InSrc)
 	{
 		ObjectClassAndPath.Empty(3);
 		ObjectClassAndPath.Emplace(Fields[0]);
-		FString Fixup(TEXT("/"));
+		FString Fixup("/");
 		Fixup += Fields[1];
 		ObjectClassAndPath.Emplace(Fixup);
 		ObjectClassAndPath.Emplace(Fields[2]);
@@ -803,7 +803,7 @@ FString FStableShaderKeyAndValue::HeaderLine()
 {
 	FString Result;
 
-	const FString Delim(TEXT(","));
+	const FString Delim(",");
 
 	Result += TEXT("ClassNameAndObjectPath");
 	Result += Delim;
@@ -960,7 +960,7 @@ public:
 	static FShaderLibraryInstance* Create(EShaderPlatform InShaderPlatform, const FString& ShaderCodeDir, FString const& InLibraryName)
 	{
 		LLM_SCOPE(ELLMTag::Shaders);
-		UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName(*InLibraryName), FName(TEXT("ShaderLibraryInstance")),  FName(*TStringBuilder<520>(InPlace, ShaderCodeDir, TEXT("/"), InLibraryName)));
+		UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName(*InLibraryName), FName("ShaderLibraryInstance"),  FName(*TStringBuilder<520>(InPlace, ShaderCodeDir, TEXT("/"), InLibraryName)));
 
 		FRHIShaderLibraryRef Library;
 		FString ShaderCodeDirectory;

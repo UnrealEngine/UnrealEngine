@@ -263,9 +263,9 @@ struct FGenericPlatformApplicationMisc
 	{
 		if (IsControllerAssignedToGamepad(ControllerId))
 		{
-			return FString(TEXT("Generic"));
+			return FString("Generic");
 		}
-		return FString(TEXT("None"));
+		return FString("None");
 	}
 
 	/*

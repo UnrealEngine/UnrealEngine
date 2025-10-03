@@ -104,12 +104,12 @@ namespace UE::Dataflow::SubGraphNodes::Private
 
 						if (bHasError)
 						{
-							const FString ErrorMessage = TEXT("Subgraph call evaluation returned errors : see the details above");
+							const FString ErrorMessage = "Subgraph call evaluation returned errors : see the details above";
 							ParentContext.Error(ErrorMessage, &CallerNode, &CallerOutput);
 						}
 						if (bHasWarning)
 						{
-							const FString ErrorMessage = TEXT("Subgraph call evaluation returned warning errors : see the details above");
+							const FString ErrorMessage = "Subgraph call evaluation returned warning errors : see the details above";
 							ParentContext.Warning(ErrorMessage, &CallerNode, &CallerOutput);
 						}
 

@@ -26,12 +26,12 @@ void UColorBinding::Bind(FProperty* Property, FScriptDelegate* Delegate)
 {
 	if ( IsConcreteTypeCompatibleWithReflectedType<FSlateColor>(Property) )
 	{
-		static const FName BinderFunction(TEXT("GetSlateValue"));
+		static const FName BinderFunction("GetSlateValue");
 		Delegate->BindUFunction(this, BinderFunction);
 	}
 	else if(IsConcreteTypeCompatibleWithReflectedType<FLinearColor>(Property))
 	{
-		static const FName BinderFunction(TEXT("GetLinearValue"));
+		static const FName BinderFunction("GetLinearValue");
 		Delegate->BindUFunction(this, BinderFunction);
 	}
 }

@@ -140,7 +140,7 @@ TSharedPtr<IAnalyticsProvider> FAnalyticsSwrve::CreateAnalyticsProvider(const Co
 static void ApplyABTestDiffs(const FString& ResourceDiffPayload)
 {
 	// we get back a list of tests, but it's a Json fragment. Turn it into a "real boy"
-	FString ResourceDiffPayloadJson = FString(TEXT("{\"Tests\":")) + ResourceDiffPayload + TEXT("}");
+	FString ResourceDiffPayloadJson = FString("{\"Tests\":") + ResourceDiffPayload + TEXT("}");
 
 	TSharedPtr<FJsonObject> JsonObject;
 	TSharedRef< TJsonReader<> > Reader = TJsonReaderFactory<>::Create( ResourceDiffPayloadJson );
@@ -354,7 +354,7 @@ bool FAnalyticsProviderSwrve::SetSessionID(const FString& InSessionID)
 void FAnalyticsProviderSwrve::RecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes)
 {
 	// encode params as Json
-	FString EventParams = TEXT("swrve_payload=");
+	FString EventParams = "swrve_payload=";
 
 	if (Attributes.Num() > 0)
 	{
@@ -367,7 +367,7 @@ void FAnalyticsProviderSwrve::RecordEvent(const FString& EventName, const TArray
 			{
 				EventParams += TEXT(",");
 			}
-			EventParams += FString(TEXT("\"")) + DefaultEventAttributes[Ndx].GetName() + TEXT("\": \"") + DefaultEventAttributes[Ndx].GetValue() + TEXT("\"");
+			EventParams += FString("\"") + DefaultEventAttributes[Ndx].GetName() + TEXT("\": \"") + DefaultEventAttributes[Ndx].GetValue() + TEXT("\"");
 		}
 
 		// Add the event attributes
@@ -377,7 +377,7 @@ void FAnalyticsProviderSwrve::RecordEvent(const FString& EventName, const TArray
 			{
 				EventParams += TEXT(",");
 			}
-			EventParams += FString(TEXT("\"")) + Attributes[Ndx].GetName() + TEXT("\": \"") + Attributes[Ndx].GetValue()+ TEXT("\"");
+			EventParams += FString("\"") + Attributes[Ndx].GetName() + TEXT("\": \"") + Attributes[Ndx].GetValue()+ TEXT("\"");
 		}
 		EventParams += TEXT("}");
 	}

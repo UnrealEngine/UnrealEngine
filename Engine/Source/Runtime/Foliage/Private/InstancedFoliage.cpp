@@ -5466,7 +5466,7 @@ bool AInstancedFoliageActor::CheckCollisionWithWorld(const UWorld* InWorld, cons
 	FBoxSphereBounds LocalBound(Settings->MeshBounds.GetBox());
 	FBoxSphereBounds WorldBound = LocalBound.TransformBy(OriginalTransform);
 
-	static FName NAME_FoliageCollisionWithWorld = FName(TEXT("FoliageCollisionWithWorld"));
+	static FName NAME_FoliageCollisionWithWorld = FName("FoliageCollisionWithWorld");
 	if (InWorld->OverlapBlockingTestByChannel(WorldBound.Origin, FQuat(Inst.Rotation), ECC_WorldStatic, FCollisionShape::MakeBox(LocalBound.BoxExtent * (FVector)Inst.DrawScale3D * Settings->CollisionScale), FCollisionQueryParams(NAME_FoliageCollisionWithWorld, false, HitComponent != nullptr ? HitComponent->GetOwner() : nullptr)))
 	{
 		return false;

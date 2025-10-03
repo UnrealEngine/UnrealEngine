@@ -1137,7 +1137,7 @@ bool FNetworkFileServerClientConnection::ProcessGetFileList( FArchive& In, FArch
 				{
 					if (!bFoundPlatforms)
 					{
-						if (CurrentPathComponent == FString(TEXT("Platforms")))
+						if (CurrentPathComponent == FString("Platforms"))
 						{
 							bFoundPlatforms = true;
 						}

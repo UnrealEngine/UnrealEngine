@@ -39,7 +39,7 @@ void UFileMediaSource::SetFilePath(const FString& Path)
 		if (FullPath.StartsWith(FullGameContentDir))
 		{
 			FPaths::MakePathRelativeTo(FullPath, *FullGameContentDir);
-			FullPath = FString(TEXT("./")) + FullPath;
+			FullPath = FString("./") + FullPath;
 		}
 
 		FilePath = FullPath;
@@ -146,7 +146,7 @@ bool UFileMediaSource::HasMediaOption(const FName& Key) const
 
 FString UFileMediaSource::GetUrl() const
 {
-	return FString(TEXT("file://")) + GetFullPath();
+	return FString("file://") + GetFullPath();
 }
 
 bool UFileMediaSource::Validate() const

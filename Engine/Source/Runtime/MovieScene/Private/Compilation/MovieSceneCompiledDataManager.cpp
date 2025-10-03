@@ -30,7 +30,7 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneCompiledDataManager)
 
 
-FString GMovieSceneCompilerVersion = TEXT("7D4B98092FAC4A6B964ECF72D8279EF8");
+FString GMovieSceneCompilerVersion = "7D4B98092FAC4A6B964ECF72D8279EF8";
 FAutoConsoleVariableRef CVarMovieSceneCompilerVersion(
 	TEXT("Sequencer.CompilerVersion"),
 	GMovieSceneCompilerVersion,

@@ -28,14 +28,14 @@ namespace UE::IoStore
 	namespace CVars
 	{
 #if !UE_BUILD_SHIPPING
-		static FString IoStoreErrorOnRequest = "";
+		static FString IoStoreErrorOnRequest;
 		static FAutoConsoleVariableRef CVar_IoStoreErrorOnRequest(
 			TEXT("iostore.ErrorOnRequest"),
 			IoStoreErrorOnRequest,
 			TEXT("When the request with a debug name partially matching this cvar is found iostore will error with a random error.")
 			);
 
-		FString IoStoreDebugRequest = "";
+		FString IoStoreDebugRequest;
 		static FAutoConsoleVariableRef CVar_IoStoreDebugRequest(
 			TEXT("iostore.DebugRequest"),
 			IoStoreDebugRequest,

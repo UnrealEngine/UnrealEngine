@@ -62,7 +62,7 @@ void FGenericPlatformSplash::SetSplashText(const SplashTextType::Type InType, co
 */
 bool FGenericPlatformSplash::GetSplashPath(const TCHAR* SplashFilename, FString& OutPath, bool& OutIsCustom)
 {
-	FString Filename = FString(TEXT("Splash/")) + SplashFilename;
+	FString Filename = FString("Splash/") + SplashFilename;
 
 	if(GCustomSplashScreenFileName.IsEmpty())
 	{
@@ -105,7 +105,7 @@ bool FGenericPlatformSplash::GetSplashPath(const TCHAR* SplashFilename, FString&
 
 bool FGenericPlatformSplash::GetSplashPath(const TCHAR* SplashFilename, const TCHAR* IconFilename, FString& OutPath, FString& OutIconPath, bool& OutIsCustom)
 {
-	FString IconName = FString(TEXT("Splash/")) + IconFilename;
+	FString IconName = FString("Splash/") + IconFilename;
 
 	// Get the path for the splash image
 	bool bGetSplashSucceeded = GetSplashPath(SplashFilename, OutPath, OutIsCustom);

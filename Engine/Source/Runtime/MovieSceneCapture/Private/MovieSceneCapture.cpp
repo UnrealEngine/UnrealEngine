@@ -32,7 +32,7 @@
 
 #define LOCTEXT_NAMESPACE "MovieSceneCapture"
 
-const FName UMovieSceneCapture::MovieSceneCaptureUIName = FName(TEXT("MovieSceneCaptureUIInstance"));
+const FName UMovieSceneCapture::MovieSceneCaptureUIName = FName("MovieSceneCaptureUIInstance");
 
 TArray<UClass*> FindAllCaptureProtocolClasses()
 {

@@ -281,7 +281,7 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(TArrayView<const uint8
 			METAL_GPUPROFILE(FScopedMetalCPUStats CPUStat(FString::Printf(TEXT("NewLibrarySource: %d_%d"), SourceLen, SourceCRC)));
 			NS::String* ShaderString = ((OfflineCompiledFlag == 0) ? NS::String::string(SourceCode, NS::UTF8StringEncoding) : GlslCodeNSString);
 
-            FString FinalShaderString(TEXT(""));
+            FString FinalShaderString;
 			const FString ShaderName = ShaderCode.FindOptionalData(FShaderCodeName::Key);
 			if(ShaderName.Len())
 			{

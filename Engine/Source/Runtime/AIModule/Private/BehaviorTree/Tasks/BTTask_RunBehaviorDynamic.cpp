@@ -87,7 +87,7 @@ const UObject* UBTTask_RunBehaviorDynamic::GetAssociatedAsset(TOptional<FBehavio
 {
 	if (DebugContext.IsSet())
 	{
-		static const FRegexPattern RegexPatern(FString(TEXT("[\\n\\r].*subtree path:\\s*([^\\n\\r]*)")));
+		static const FRegexPattern RegexPatern(FString("[\\n\\r].*subtree path:\\s*([^\\n\\r]*)"));
 		FRegexMatcher Matcher(RegexPatern, DebugContext->RuntimeDescription);
 		if (Matcher.FindNext())
 		{
@@ -101,7 +101,7 @@ const UObject* UBTTask_RunBehaviorDynamic::GetAssociatedAsset(TOptional<FBehavio
 
 UBehaviorTree* UBTTask_RunBehaviorDynamic::GetBehaviorAssetFromRuntimeValue(const FString& RuntimeValue) const
 {
-	static const FRegexPattern RegexPatern(FString(TEXT("[\\n\\r].*subtree path:\\s*([^\\n\\r]*)")));
+	static const FRegexPattern RegexPatern(FString("[\\n\\r].*subtree path:\\s*([^\\n\\r]*)"));
 	FRegexMatcher Matcher(RegexPatern, RuntimeValue);
 	if (Matcher.FindNext())
 	{

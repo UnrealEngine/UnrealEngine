@@ -414,7 +414,7 @@ static FString CreateHLSLUniformBufferDeclaration(const TCHAR* UniformBufferName
 		return Result;
 	}
 
-	return FString(TEXT("\n"));
+	return FString("\n");
 }
 
 FString UE::ShaderParameters::CreateUniformBufferShaderDeclaration(const TCHAR* UniformBufferName, const FShaderParametersMetadata& UniformBufferStruct, const FRHIUniformBufferShaderBindingLayout* UniformBufferSBLayout)
@@ -522,9 +522,9 @@ void FShaderType::DumpDebugInfo()
 #if WITH_EDITOR
 void FShaderType::GetShaderStableKeyParts(FStableShaderKeyAndValue& SaveKeyVal)
 {
-	static FName NAME_Material(TEXT("Material"));
-	static FName NAME_MeshMaterial(TEXT("MeshMaterial"));
-	static FName NAME_Niagara(TEXT("Niagara"));
+	static FName NAME_Material("Material");
+	static FName NAME_MeshMaterial("MeshMaterial");
+	static FName NAME_Niagara("Niagara");
 	switch (ShaderTypeForDynamicCast)
 	{
 	case EShaderTypeForDynamicCast::Global:

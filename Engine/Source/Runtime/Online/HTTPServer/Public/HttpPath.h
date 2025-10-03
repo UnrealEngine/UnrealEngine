@@ -83,7 +83,7 @@ private:
 	void NormalizePath();
 
 	/** The respective Http path */
-	FString Path = TEXT("/");
+	FString Path = "/";
 
 };
 

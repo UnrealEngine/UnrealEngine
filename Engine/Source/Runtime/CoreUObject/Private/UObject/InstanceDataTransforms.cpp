@@ -259,7 +259,7 @@ namespace UE::Private
 
 			const auto IsStringType = [](const FProperty* Property)
 				{
-					static FName VerseStringName = TEXT("VerseStringProperty");
+					static FName VerseStringName = "VerseStringProperty";
 					return Property->IsA<FStrProperty>() || Property->IsA<FTextProperty>() || Property->IsA<FNameProperty>() || Property->GetID() == VerseStringName;
 				};
 

@@ -8924,7 +8924,7 @@ void ALandscape::CreateDefaultLayer()
 
 	check(LandscapeEditLayers.Num() == 0); // We can only call this function if we have no layers
 
-	CreateLayer(FName(TEXT("Layer")));
+	CreateLayer(FName("Layer"));
 	SetSelectedEditLayerIndex(0);
 }
 

@@ -12,12 +12,12 @@ DEFINE_LOG_CATEGORY(LogAppleController);
 namespace
 {
 	// Controller Type Strings
-	static const FName UnassignedControllerTypeName = TEXT("Unassigned");
-	static const FName SiriRemoteControllerTypeName = TEXT("SiriRemote");
-	static const FName ExtendedGamepadControllerTypeName = TEXT("ExtendedGamepad");
-	static const FName XboxControllerTypeName = TEXT("Xbox Wireless Controller");
-	static const FName DualShockControllerTypeName = TEXT("PS4 Wireless Controller");
-	static const FName DualSenseControllerTypeName = TEXT("PS5 Wireless Controller");
+	static const FName UnassignedControllerTypeName = "Unassigned";
+	static const FName SiriRemoteControllerTypeName = "SiriRemote";
+	static const FName ExtendedGamepadControllerTypeName = "ExtendedGamepad";
+	static const FName XboxControllerTypeName = "Xbox Wireless Controller";
+	static const FName DualShockControllerTypeName = "PS4 Wireless Controller";
+	static const FName DualSenseControllerTypeName = "PS5 Wireless Controller";
 }
 
 FString FAppleControllerInterface::HardwareDeviceIdentifier_DefaultGamepad;

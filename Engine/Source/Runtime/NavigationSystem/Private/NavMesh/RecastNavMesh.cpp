@@ -3633,8 +3633,8 @@ void ARecastNavMesh::UpdateNavVersion()
 
 void ARecastNavMesh::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedChainEvent)
 {
-	static const FName NAME_Generation = FName(TEXT("Generation"));
-	static const FName NAME_NavMeshResolutionParams = FName(TEXT("NavMeshResolutionParams"));
+	static const FName NAME_Generation = FName("Generation");
+	static const FName NAME_NavMeshResolutionParams = FName("NavMeshResolutionParams");
 
 	Super::PostEditChangeChainProperty(PropertyChangedChainEvent);
 	
@@ -3718,11 +3718,11 @@ void ARecastNavMesh::PostEditChangeChainProperty(FPropertyChangedChainEvent& Pro
 
 void ARecastNavMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	static const FName NAME_Generation = FName(TEXT("Generation"));
-	static const FName NAME_Display = FName(TEXT("Display"));
-	static const FName NAME_RuntimeGeneration = FName(TEXT("RuntimeGeneration"));
+	static const FName NAME_Generation = FName("Generation");
+	static const FName NAME_Display = FName("Display");
+	static const FName NAME_RuntimeGeneration = FName("RuntimeGeneration");
 	static const FName NAME_TileNumberHardLimit = GET_MEMBER_NAME_CHECKED(ARecastNavMesh, TileNumberHardLimit);
-	static const FName NAME_Query = FName(TEXT("Query"));
+	static const FName NAME_Query = FName("Query");
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 

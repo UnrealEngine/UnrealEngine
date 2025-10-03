@@ -73,7 +73,7 @@ enum class EPluginDescriptorVersion : uint8
 
 const FString& FPluginDescriptor::GetFileExtension()
 {
-	static const FString Extension(TEXT(".uplugin"));
+	static const FString Extension(".uplugin");
 	return Extension;
 }
 

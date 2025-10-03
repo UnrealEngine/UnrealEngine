@@ -63,7 +63,7 @@ namespace UE
 		{
 			static_assert(TIsTArray<T>::Value);
 
-			FString Result = TEXT("[");
+			FString Result = "[";
 			for (const auto& Element : Array)
 			{
 				Result += TAttributeTypeTraitsInternal<typename T::ElementType>::ToString(Element) + TEXT(", ");

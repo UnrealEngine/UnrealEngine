@@ -384,7 +384,7 @@ void UChaosDebugDrawComponent::CreateDebugDrawActor(UWorld* World)
 	if ((World->GetNetMode() != ENetMode::NM_Client) && (World->GetNetMode() != ENetMode::NM_Standalone))
 		return;
 
-	static FName NAME_ChaosDebugDrawActor = TEXT("ChaosDebugDrawActor");
+	static FName NAME_ChaosDebugDrawActor = "ChaosDebugDrawActor";
 
 	FActorSpawnParameters Params;
 	Params.Name = NAME_ChaosDebugDrawActor;

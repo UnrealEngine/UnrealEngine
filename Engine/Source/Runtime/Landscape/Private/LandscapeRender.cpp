@@ -544,7 +544,7 @@ static uint32 GetRayTracingSectionVertCountForLOD(uint32 SubsectionSizeVerts, in
 //
 TMap<uint32, FLandscapeSharedBuffers*> FLandscapeComponentSceneProxy::SharedBuffersMap;
 
-const static FName NAME_LandscapeResourceNameForDebugging(TEXT("Landscape"));
+const static FName NAME_LandscapeResourceNameForDebugging("Landscape");
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FLandscapeSectionLODUniformParameters, "LandscapeContinuousLODParameters");
 
@@ -3945,7 +3945,7 @@ public:
 		{
 			// Always check against FLocalVertexFactory in editor builds as it is required to render thumbnails
 			// Thumbnail MICs are only rendered in the preview scene using a simple LocalVertexFactory
-			static const FName LocalVertexFactory = FName(TEXT("FLocalVertexFactory"));
+			static const FName LocalVertexFactory = FName("FLocalVertexFactory");
 			if (!IsMobilePlatform(GetShaderPlatform()) && (VertexFactoryType != nullptr) && (VertexFactoryType->GetFName() == LocalVertexFactory))
 			{
 				if (Algo::Find(GetAllowedShaderTypesInThumbnailRender(), ShaderType->GetFName()))
@@ -3983,7 +3983,7 @@ public:
 				const bool bIsShaderTypeUsingFixedGrid = bIsGrassShaderType || bIsRuntimeVirtualTextureShaderType || bIsGPULightmassShaderType || bIsLumen;
 				const bool bIsFixedGridVertexFactory = (&FLandscapeFixedGridVertexFactory::StaticType == VertexFactoryType);
 				
-				static const FName RayTracingDynamicGeometryConverterCS = FName(TEXT("FRayTracingDynamicGeometryConverterCS"));
+				static const FName RayTracingDynamicGeometryConverterCS = FName("FRayTracingDynamicGeometryConverterCS");
 				const bool bIsRayTracingShaderType = ShaderType->GetFName() == RayTracingDynamicGeometryConverterCS;
 
 				return (bIsRayTracingShaderType 
@@ -4005,50 +4005,50 @@ public:
 		// reduce the number of shaders compiled for the thumbnail materials by only compiling with shader types known to be used by the preview scene
 		static const TArray<FName> AllowedShaderTypes =
 		{
-			FName(TEXT("TBasePassVSFNoLightMapPolicy")),
-			FName(TEXT("TBasePassPSFNoLightMapPolicy")),
-			FName(TEXT("TBasePassVSFCachedPointIndirectLightingPolicy")),
-			FName(TEXT("TBasePassPSFCachedPointIndirectLightingPolicy")),
-			FName(TEXT("FAnisotropyVS")),
-			FName(TEXT("FAnisotropyPS")),
-			FName(TEXT("TDepthOnlyVS<false>")),
-			FName(TEXT("TDepthOnlyVS<true>")),
-			FName(TEXT("FDepthOnlyPS")),
+			FName("TBasePassVSFNoLightMapPolicy"),
+			FName("TBasePassPSFNoLightMapPolicy"),
+			FName("TBasePassVSFCachedPointIndirectLightingPolicy"),
+			FName("TBasePassPSFCachedPointIndirectLightingPolicy"),
+			FName("FAnisotropyVS"),
+			FName("FAnisotropyPS"),
+			FName("TDepthOnlyVS<false>"),
+			FName("TDepthOnlyVS<true>"),
+			FName("FDepthOnlyPS"),
 			// UE-44519, masked material with landscape layers requires FHitProxy shaders.
-			FName(TEXT("FHitProxyVS")),
-			FName(TEXT("FHitProxyPS")),
-			FName(TEXT("FVelocityVS")),
-			FName(TEXT("FVelocityPS")),
+			FName("FHitProxyVS"),
+			FName("FHitProxyPS"),
+			FName("FVelocityVS"),
+			FName("FVelocityPS"),
 
-			FName(TEXT("TBasePassVSFNoLightMapPolicySkyAtmosphereAP")),
-			FName(TEXT("TLightMapDensityVSFNoLightMapPolicy")),
-			FName(TEXT("TLightMapDensityPSFNoLightMapPolicy")),
+			FName("TBasePassVSFNoLightMapPolicySkyAtmosphereAP"),
+			FName("TLightMapDensityVSFNoLightMapPolicy"),
+			FName("TLightMapDensityPSFNoLightMapPolicy"),
 
 			// Mobile
-			FName(TEXT("TMobileBasePassPSFMobileDirectionalLightAndSHIndirectPolicyLOCAL_LIGHTS_DISABLED")),
-			FName(TEXT("TMobileBasePassVSFMobileDirectionalLightAndSHIndirectPolicy")),
-			FName(TEXT("TMobileBasePassPSFNoLightMapPolicyLOCAL_LIGHTS_DISABLED")),
-			FName(TEXT("TMobileBasePassVSFNoLightMapPolicy")),
+			FName("TMobileBasePassPSFMobileDirectionalLightAndSHIndirectPolicyLOCAL_LIGHTS_DISABLED"),
+			FName("TMobileBasePassVSFMobileDirectionalLightAndSHIndirectPolicy"),
+			FName("TMobileBasePassPSFNoLightMapPolicyLOCAL_LIGHTS_DISABLED"),
+			FName("TMobileBasePassVSFNoLightMapPolicy"),
 
 			// Forward shading required
-			FName(TEXT("TBasePassPSFCachedPointIndirectLightingPolicySkylight")),
-			FName(TEXT("TBasePassPSFNoLightMapPolicySkylight")),
+			FName("TBasePassPSFCachedPointIndirectLightingPolicySkylight"),
+			FName("TBasePassPSFNoLightMapPolicySkylight"),
 
 			// Runtime virtual texture
-			FName(TEXT("TVirtualTextureVSBaseColor")),
-			FName(TEXT("TVirtualTextureVSBaseColorNormal")),
-			FName(TEXT("TVirtualTextureVSBaseColorNormalSpecular")),
-			FName(TEXT("TVirtualTextureVSBaseColorNormalRoughness")),
-			FName(TEXT("TVirtualTextureVSMask4")),
-			FName(TEXT("TVirtualTextureVSWorldHeight")),
-			FName(TEXT("TVirtualTextureVSDisplacement")),
-			FName(TEXT("TVirtualTexturePSBaseColor")),
-			FName(TEXT("TVirtualTexturePSBaseColorNormal")),
-			FName(TEXT("TVirtualTexturePSBaseColorNormalSpecular")),
-			FName(TEXT("TVirtualTexturePSBaseColorNormalRoughness")),
-			FName(TEXT("TVirtualTexturePSMask4")),
-			FName(TEXT("TVirtualTexturePSWorldHeight")),
-			FName(TEXT("TVirtualTexturePSDisplacement")),
+			FName("TVirtualTextureVSBaseColor"),
+			FName("TVirtualTextureVSBaseColorNormal"),
+			FName("TVirtualTextureVSBaseColorNormalSpecular"),
+			FName("TVirtualTextureVSBaseColorNormalRoughness"),
+			FName("TVirtualTextureVSMask4"),
+			FName("TVirtualTextureVSWorldHeight"),
+			FName("TVirtualTextureVSDisplacement"),
+			FName("TVirtualTexturePSBaseColor"),
+			FName("TVirtualTexturePSBaseColorNormal"),
+			FName("TVirtualTexturePSBaseColorNormalSpecular"),
+			FName("TVirtualTexturePSBaseColorNormalRoughness"),
+			FName("TVirtualTexturePSMask4"),
+			FName("TVirtualTexturePSWorldHeight"),
+			FName("TVirtualTexturePSDisplacement"),
 		};
 		return AllowedShaderTypes;
 	}
@@ -4059,118 +4059,118 @@ public:
 		static const TArray<FName> ExcludedShaderTypes =
 		{
 			// This is not an exhaustive list
-			FName(TEXT("FDebugViewModeVS")),
+			FName("FDebugViewModeVS"),
 
 			// No lightmap on thumbnails
-			FName(TEXT("TLightMapDensityVSFDummyLightMapPolicy")),
-			FName(TEXT("TLightMapDensityPSFDummyLightMapPolicy")),
-			FName(TEXT("TLightMapDensityPSTLightMapPolicyHQ")),
-			FName(TEXT("TLightMapDensityVSTLightMapPolicyHQ")),
-			FName(TEXT("TLightMapDensityPSTLightMapPolicyLQ")),
-			FName(TEXT("TLightMapDensityVSTLightMapPolicyLQ")),
-			FName(TEXT("TBasePassPSTDistanceFieldShadowsAndLightMapPolicyHQ")),
-			FName(TEXT("TBasePassPSTDistanceFieldShadowsAndLightMapPolicyHQSkylight")),
-			FName(TEXT("TBasePassVSTDistanceFieldShadowsAndLightMapPolicyHQ")),
-			FName(TEXT("TBasePassPSTLightMapPolicyHQ")),
-			FName(TEXT("TBasePassPSTLightMapPolicyHQSkylight")),
-			FName(TEXT("TBasePassVSTLightMapPolicyHQ")),
-			FName(TEXT("TBasePassPSTLightMapPolicyLQ")),
-			FName(TEXT("TBasePassPSTLightMapPolicyLQSkylight")),
-			FName(TEXT("TBasePassVSTLightMapPolicyLQ")),
+			FName("TLightMapDensityVSFDummyLightMapPolicy"),
+			FName("TLightMapDensityPSFDummyLightMapPolicy"),
+			FName("TLightMapDensityPSTLightMapPolicyHQ"),
+			FName("TLightMapDensityVSTLightMapPolicyHQ"),
+			FName("TLightMapDensityPSTLightMapPolicyLQ"),
+			FName("TLightMapDensityVSTLightMapPolicyLQ"),
+			FName("TBasePassPSTDistanceFieldShadowsAndLightMapPolicyHQ"),
+			FName("TBasePassPSTDistanceFieldShadowsAndLightMapPolicyHQSkylight"),
+			FName("TBasePassVSTDistanceFieldShadowsAndLightMapPolicyHQ"),
+			FName("TBasePassPSTLightMapPolicyHQ"),
+			FName("TBasePassPSTLightMapPolicyHQSkylight"),
+			FName("TBasePassVSTLightMapPolicyHQ"),
+			FName("TBasePassPSTLightMapPolicyLQ"),
+			FName("TBasePassPSTLightMapPolicyLQSkylight"),
+			FName("TBasePassVSTLightMapPolicyLQ"),
 
 			// Debug materials : 
-			FName(TEXT("FDebugViewModePS")),
+			FName("FDebugViewModePS"),
 
 			// Mobile
-			FName(TEXT("TMobileBasePassPSFMobileMovableDirectionalLightCSMWithLightmapPolicyLOCAL_LIGHTS_DISABLED")),
-			FName(TEXT("TMobileBasePassVSFMobileMovableDirectionalLightCSMWithLightmapPolicy")),
-			FName(TEXT("TMobileBasePassPSFMobileMovableDirectionalLightWithLightmapPolicyLOCAL_LIGHTS_DISABLED")),
-			FName(TEXT("TMobileBasePassVSFMobileMovableDirectionalLightWithLightmapPolicy")),
-			FName(TEXT("TMobileBasePassPSFMobileDistanceFieldShadowsLightMapAndCSMLightingPolicyLOCAL_LIGHTS_DISABLED")),
-			FName(TEXT("TMobileBasePassVSFMobileDistanceFieldShadowsLightMapAndCSMLightingPolicy")),
-			FName(TEXT("TMobileBasePassPSFMobileDistanceFieldShadowsAndLQLightMapPolicyLOCAL_LIGHTS_DISABLED")),
-			FName(TEXT("TMobileBasePassVSFMobileDistanceFieldShadowsAndLQLightMapPolicy")),
-			FName(TEXT("TMobileBasePassPSTLightMapPolicyLQLOCAL_LIGHTS_DISABLED")),
-			FName(TEXT("TMobileBasePassVSTLightMapPolicyLQ")),
-			FName(TEXT("TMobileBasePassPSFMobileDirectionalLightAndCSMPolicyLOCAL_LIGHTS_DISABLED")),
-			FName(TEXT("TMobileBasePassVSFMobileDirectionalLightAndCSMPolicy")),
+			FName("TMobileBasePassPSFMobileMovableDirectionalLightCSMWithLightmapPolicyLOCAL_LIGHTS_DISABLED"),
+			FName("TMobileBasePassVSFMobileMovableDirectionalLightCSMWithLightmapPolicy"),
+			FName("TMobileBasePassPSFMobileMovableDirectionalLightWithLightmapPolicyLOCAL_LIGHTS_DISABLED"),
+			FName("TMobileBasePassVSFMobileMovableDirectionalLightWithLightmapPolicy"),
+			FName("TMobileBasePassPSFMobileDistanceFieldShadowsLightMapAndCSMLightingPolicyLOCAL_LIGHTS_DISABLED"),
+			FName("TMobileBasePassVSFMobileDistanceFieldShadowsLightMapAndCSMLightingPolicy"),
+			FName("TMobileBasePassPSFMobileDistanceFieldShadowsAndLQLightMapPolicyLOCAL_LIGHTS_DISABLED"),
+			FName("TMobileBasePassVSFMobileDistanceFieldShadowsAndLQLightMapPolicy"),
+			FName("TMobileBasePassPSTLightMapPolicyLQLOCAL_LIGHTS_DISABLED"),
+			FName("TMobileBasePassVSTLightMapPolicyLQ"),
+			FName("TMobileBasePassPSFMobileDirectionalLightAndCSMPolicyLOCAL_LIGHTS_DISABLED"),
+			FName("TMobileBasePassVSFMobileDirectionalLightAndCSMPolicy"),
 
-			FName(TEXT("TBasePassVSFCachedVolumeIndirectLightingPolicy")),
-			FName(TEXT("TBasePassPSFCachedVolumeIndirectLightingPolicy")),
-			FName(TEXT("TBasePassPSFCachedVolumeIndirectLightingPolicySkylight")),
-			FName(TEXT("TBasePassPSFPrecomputedVolumetricLightmapLightingPolicySkylight")),
-			FName(TEXT("TBasePassVSFPrecomputedVolumetricLightmapLightingPolicy")),
-			FName(TEXT("TBasePassPSFPrecomputedVolumetricLightmapLightingPolicy")),
+			FName("TBasePassVSFCachedVolumeIndirectLightingPolicy"),
+			FName("TBasePassPSFCachedVolumeIndirectLightingPolicy"),
+			FName("TBasePassPSFCachedVolumeIndirectLightingPolicySkylight"),
+			FName("TBasePassPSFPrecomputedVolumetricLightmapLightingPolicySkylight"),
+			FName("TBasePassVSFPrecomputedVolumetricLightmapLightingPolicy"),
+			FName("TBasePassPSFPrecomputedVolumetricLightmapLightingPolicy"),
 
-			FName(TEXT("TBasePassVSFCachedPointIndirectLightingPolicy")),
-			FName(TEXT("TBasePassVSFSelfShadowedCachedPointIndirectLightingPolicy")),
-			FName(TEXT("TBasePassPSFSelfShadowedCachedPointIndirectLightingPolicy")),
-			FName(TEXT("TBasePassPSFSelfShadowedCachedPointIndirectLightingPolicySkylight")),
-			FName(TEXT("TBasePassVSFSelfShadowedTranslucencyPolicy")),
-			FName(TEXT("TBasePassPSFSelfShadowedTranslucencyPolicy")),
-			FName(TEXT("TBasePassPSFSelfShadowedTranslucencyPolicySkylight")),
+			FName("TBasePassVSFCachedPointIndirectLightingPolicy"),
+			FName("TBasePassVSFSelfShadowedCachedPointIndirectLightingPolicy"),
+			FName("TBasePassPSFSelfShadowedCachedPointIndirectLightingPolicy"),
+			FName("TBasePassPSFSelfShadowedCachedPointIndirectLightingPolicySkylight"),
+			FName("TBasePassVSFSelfShadowedTranslucencyPolicy"),
+			FName("TBasePassPSFSelfShadowedTranslucencyPolicy"),
+			FName("TBasePassPSFSelfShadowedTranslucencyPolicySkylight"),
 
-			FName(TEXT("TShadowDepthVSVertexShadowDepth_PerspectiveCorrect")),
-			FName(TEXT("TShadowDepthVSVertexShadowDepth_OutputDepth")),
-			FName(TEXT("TShadowDepthVSVertexShadowDepth_OnePassPointLight")),
-			FName(TEXT("TShadowDepthVSVertexShadowDepth_VirtualShadowMap")),
+			FName("TShadowDepthVSVertexShadowDepth_PerspectiveCorrect"),
+			FName("TShadowDepthVSVertexShadowDepth_OutputDepth"),
+			FName("TShadowDepthVSVertexShadowDepth_OnePassPointLight"),
+			FName("TShadowDepthVSVertexShadowDepth_VirtualShadowMap"),
 
-			FName(TEXT("TShadowDepthVSVertexShadowDepth_PerspectiveCorrectPositionOnly")),
-			FName(TEXT("TShadowDepthVSVertexShadowDepth_OutputDepthPositionOnly")),
-			FName(TEXT("TShadowDepthVSVertexShadowDepth_OnePassPointLightPositionOnly")),
-			FName(TEXT("TShadowDepthVSVertexShadowDepth_VirtualShadowMapPositionOnly")),
+			FName("TShadowDepthVSVertexShadowDepth_PerspectiveCorrectPositionOnly"),
+			FName("TShadowDepthVSVertexShadowDepth_OutputDepthPositionOnly"),
+			FName("TShadowDepthVSVertexShadowDepth_OnePassPointLightPositionOnly"),
+			FName("TShadowDepthVSVertexShadowDepth_VirtualShadowMapPositionOnly"),
 
-			FName(TEXT("TShadowDepthPSPixelShadowDepth_VirtualShadowMap")),
-			FName(TEXT("TShadowDepthPSPixelShadowDepth_PerspectiveCorrect")),
-			FName(TEXT("TShadowDepthPSPixelShadowDepth_OnePassPointLight")),
-			FName(TEXT("TShadowDepthPSPixelShadowDepth_NonPerspectiveCorrect")),
+			FName("TShadowDepthPSPixelShadowDepth_VirtualShadowMap"),
+			FName("TShadowDepthPSPixelShadowDepth_PerspectiveCorrect"),
+			FName("TShadowDepthPSPixelShadowDepth_OnePassPointLight"),
+			FName("TShadowDepthPSPixelShadowDepth_NonPerspectiveCorrect"),
 
-			FName(TEXT("TShadowDepthVSForGSVertexShadowDepth_OnePassPointLight")),
-			FName(TEXT("TShadowDepthVSForGSVertexShadowDepth_OnePassPointLightPositionOnly")),
-			FName(TEXT("TShadowDepthVSVertexShadowDepth_VSLayer")),
-			FName(TEXT("TShadowDepthVSVertexShadowDepth_VSLayerPositionOnly")),
-			FName(TEXT("TShadowDepthVSVertexShadowDepth_VSLayerGS")),
-			FName(TEXT("TShadowDepthVSVertexShadowDepth_VSLayerGSPositionOnly")),
+			FName("TShadowDepthVSForGSVertexShadowDepth_OnePassPointLight"),
+			FName("TShadowDepthVSForGSVertexShadowDepth_OnePassPointLightPositionOnly"),
+			FName("TShadowDepthVSVertexShadowDepth_VSLayer"),
+			FName("TShadowDepthVSVertexShadowDepth_VSLayerPositionOnly"),
+			FName("TShadowDepthVSVertexShadowDepth_VSLayerGS"),
+			FName("TShadowDepthVSVertexShadowDepth_VSLayerGSPositionOnly"),
 
-			FName(TEXT("FOnePassPointShadowDepthGS")),
+			FName("FOnePassPointShadowDepthGS"),
 
-			FName(TEXT("TTranslucencyShadowDepthVS<TranslucencyShadowDepth_Standard>")),
-			FName(TEXT("TTranslucencyShadowDepthPS<TranslucencyShadowDepth_Standard>")),
-			FName(TEXT("TTranslucencyShadowDepthVS<TranslucencyShadowDepth_PerspectiveCorrect>")),
-			FName(TEXT("TTranslucencyShadowDepthPS<TranslucencyShadowDepth_PerspectiveCorrect>")),
+			FName("TTranslucencyShadowDepthVS<TranslucencyShadowDepth_Standard>"),
+			FName("TTranslucencyShadowDepthPS<TranslucencyShadowDepth_Standard>"),
+			FName("TTranslucencyShadowDepthVS<TranslucencyShadowDepth_PerspectiveCorrect>"),
+			FName("TTranslucencyShadowDepthPS<TranslucencyShadowDepth_PerspectiveCorrect>"),
 
-			FName(TEXT("TBasePassVSTDistanceFieldShadowsAndLightMapPolicyHQ")),
-			FName(TEXT("TBasePassVSTLightMapPolicyHQ")),
-			FName(TEXT("TBasePassVSTLightMapPolicyLQ")),
-			FName(TEXT("TBasePassPSFSelfShadowedVolumetricLightmapPolicy")),
-			FName(TEXT("TBasePassPSFSelfShadowedVolumetricLightmapPolicySkylight")),
-			FName(TEXT("TBasePassVSFSelfShadowedVolumetricLightmapPolicy")),
+			FName("TBasePassVSTDistanceFieldShadowsAndLightMapPolicyHQ"),
+			FName("TBasePassVSTLightMapPolicyHQ"),
+			FName("TBasePassVSTLightMapPolicyLQ"),
+			FName("TBasePassPSFSelfShadowedVolumetricLightmapPolicy"),
+			FName("TBasePassPSFSelfShadowedVolumetricLightmapPolicySkylight"),
+			FName("TBasePassVSFSelfShadowedVolumetricLightmapPolicy"),
 
 			// No need for velocity in thumbnails
-			FName(TEXT("TVelocityVS<EVelocityPassMode::Velocity_Standard>")),
-			FName(TEXT("TVelocityPS<EVelocityPassMode::Velocity_Standard>")),
-			FName(TEXT("TVelocityVS<EVelocityPassMode::Velocity_ClippedDepth>")),
-			FName(TEXT("TVelocityPS<EVelocityPassMode::Velocity_ClippedDepth>")),
-			FName(TEXT("TVelocityVS<EVelocityPassMode::Velocity_StereoMotionVectors>")),
-			FName(TEXT("TVelocityPS<EVelocityPassMode::Velocity_StereoMotionVectors>")),
+			FName("TVelocityVS<EVelocityPassMode::Velocity_Standard>"),
+			FName("TVelocityPS<EVelocityPassMode::Velocity_Standard>"),
+			FName("TVelocityVS<EVelocityPassMode::Velocity_ClippedDepth>"),
+			FName("TVelocityPS<EVelocityPassMode::Velocity_ClippedDepth>"),
+			FName("TVelocityVS<EVelocityPassMode::Velocity_StereoMotionVectors>"),
+			FName("TVelocityPS<EVelocityPassMode::Velocity_StereoMotionVectors>"),
 
 #if RHI_RAYTRACING
 			// No ray tracing on thumbnails
-			FName(TEXT("FRayTracingDynamicGeometryConverterCS")),
-			FName(TEXT("FTrivialMaterialCHS")),
+			FName("FRayTracingDynamicGeometryConverterCS"),
+			FName("FTrivialMaterialCHS"),
 #endif // RHI_RAYTRACING
 
 			// No Lumen on thumbnails
-			FName(TEXT("FLumenCardCS")),
-			FName(TEXT("FLumenCardVS")),
-			FName(TEXT("FLumenCardPS")),
+			FName("FLumenCardCS"),
+			FName("FLumenCardVS"),
+			FName("FLumenCardPS"),
 
 			// No material cache on thumbnails
-			FName(TEXT("FMaterialCacheUnwrapVS0")),
-			FName(TEXT("FMaterialCacheUnwrapVS1")),
-			FName(TEXT("FMaterialCacheUnwrapPS")),
-			FName(TEXT("FMaterialCacheNaniteShadeCS")),
-			FName(TEXT("FMaterialCacheShadeCS")),
+			FName("FMaterialCacheUnwrapVS0"),
+			FName("FMaterialCacheUnwrapVS1"),
+			FName("FMaterialCacheUnwrapPS"),
+			FName("FMaterialCacheNaniteShadeCS"),
+			FName("FMaterialCacheShadeCS"),
 		};
 		return ExcludedShaderTypes;
 	}
@@ -4179,15 +4179,15 @@ public:
 	{
 		static const TArray<FName> ShaderTypes =
 		{
-			FName(TEXT("TLightmapMaterialCHS<true>")),
-			FName(TEXT("TLightmapMaterialCHS<false>")),
-			FName(TEXT("FVLMVoxelizationVS")),
-			FName(TEXT("FVLMVoxelizationGS")),
-			FName(TEXT("FVLMVoxelizationPS")),
-			FName(TEXT("FLightmapGBufferVS")),
-			FName(TEXT("FLightmapGBufferPS")),
-			FName(TEXT("FGPULightmassCHS")),
-			FName(TEXT("FGPULightmassCHS_AHS")),
+			FName("TLightmapMaterialCHS<true>"),
+			FName("TLightmapMaterialCHS<false>"),
+			FName("FVLMVoxelizationVS"),
+			FName("FVLMVoxelizationGS"),
+			FName("FVLMVoxelizationPS"),
+			FName("FLightmapGBufferVS"),
+			FName("FLightmapGBufferPS"),
+			FName("FGPULightmassCHS"),
+			FName("FGPULightmassCHS_AHS"),
 		};
 		return ShaderTypes;
 	}
@@ -4196,10 +4196,10 @@ public:
 	{
 		static const TArray<FName> ShaderTypes =
 		{
-			FName(TEXT("FLandscapeGrassWeightVS")),
-			FName(TEXT("FLandscapeGrassWeightPS")),
-			FName(TEXT("FLandscapePhysicalMaterialVS")),
-			FName(TEXT("FLandscapePhysicalMaterialPS")),
+			FName("FLandscapeGrassWeightVS"),
+			FName("FLandscapeGrassWeightPS"),
+			FName("FLandscapePhysicalMaterialVS"),
+			FName("FLandscapePhysicalMaterialPS"),
 		};
 		return ShaderTypes;
 	}
@@ -4208,20 +4208,20 @@ public:
 	{
 		static const TArray<FName> ShaderTypes =
 		{
-			FName(TEXT("TVirtualTextureVSBaseColor")),
-			FName(TEXT("TVirtualTextureVSBaseColorNormal")),
-			FName(TEXT("TVirtualTextureVSBaseColorNormalSpecular")),
-			FName(TEXT("TVirtualTextureVSBaseColorNormalRoughness")),
-			FName(TEXT("TVirtualTextureVSMask4")),
-			FName(TEXT("TVirtualTextureVSWorldHeight")),
-			FName(TEXT("TVirtualTextureVSDisplacement")),
-			FName(TEXT("TVirtualTexturePSBaseColor")),
-			FName(TEXT("TVirtualTexturePSBaseColorNormal")),
-			FName(TEXT("TVirtualTexturePSBaseColorNormalSpecular")),
-			FName(TEXT("TVirtualTexturePSBaseColorNormalRoughness")),
-			FName(TEXT("TVirtualTexturePSMask4")),
-			FName(TEXT("TVirtualTexturePSWorldHeight")),
-			FName(TEXT("TVirtualTexturePSDisplacement")),
+			FName("TVirtualTextureVSBaseColor"),
+			FName("TVirtualTextureVSBaseColorNormal"),
+			FName("TVirtualTextureVSBaseColorNormalSpecular"),
+			FName("TVirtualTextureVSBaseColorNormalRoughness"),
+			FName("TVirtualTextureVSMask4"),
+			FName("TVirtualTextureVSWorldHeight"),
+			FName("TVirtualTextureVSDisplacement"),
+			FName("TVirtualTexturePSBaseColor"),
+			FName("TVirtualTexturePSBaseColorNormal"),
+			FName("TVirtualTexturePSBaseColorNormalSpecular"),
+			FName("TVirtualTexturePSBaseColorNormalRoughness"),
+			FName("TVirtualTexturePSMask4"),
+			FName("TVirtualTexturePSWorldHeight"),
+			FName("TVirtualTexturePSDisplacement"),
 		};
 		return ShaderTypes;
 	}
@@ -4230,8 +4230,8 @@ public:
 	{
 		static const TArray<FName> ShaderTypes =
 		{
-			FName(TEXT("FLumenCardVS")),
-			FName(TEXT("FLumenCardPS")),
+			FName("FLumenCardVS"),
+			FName("FLumenCardPS"),
 		};
 		return ShaderTypes;
 	}
@@ -4240,10 +4240,10 @@ public:
 	{
 		static const TArray<FName> ShaderTypes =
 		{
-			FName(TEXT("FHWRasterizeVS")),
-			FName(TEXT("FHWRasterizeMS")),
-			FName(TEXT("FHWRasterizePS")),
-			FName(TEXT("FMicropolyRasterizeCS")),
+			FName("FHWRasterizeVS"),
+			FName("FHWRasterizeMS"),
+			FName("FHWRasterizePS"),
+			FName("FMicropolyRasterizeCS"),
 		};
 		return ShaderTypes;
 	}

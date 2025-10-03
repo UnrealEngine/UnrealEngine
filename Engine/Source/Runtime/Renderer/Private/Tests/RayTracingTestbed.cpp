@@ -181,7 +181,7 @@ bool RunRayTracingTestbed_RenderThread(const FString& Parameters)
 	FRayTracingSceneRHIRef RayTracingSceneRHI;
 	{
 		FRayTracingSceneInitializer Initializer;
-		Initializer.DebugName = FName(TEXT("FRayTracingScene"));
+		Initializer.DebugName = FName("FRayTracingScene");
 		Initializer.MaxNumInstances = RayTracingInstanceBufferBuilder.GetMaxNumInstances();
 		Initializer.BuildFlags = ERayTracingAccelerationStructureFlags::FastTrace;
 

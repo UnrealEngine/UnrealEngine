@@ -31,7 +31,7 @@ namespace
 		case EAppMsgType::YesNoYesAllNoAll:
 		case EAppMsgType::YesNoYesAll:
 			Answer = EAppReturnType::No;
-			MessageSuffix = FString(TEXT("No is implied."));
+			MessageSuffix = FString("No is implied.");
 			break;
 
 		case EAppMsgType::OkCancel:
@@ -39,12 +39,12 @@ namespace
 		case EAppMsgType::CancelRetryContinue:
 		case EAppMsgType::YesNoYesAllNoAllCancel:
 			Answer = EAppReturnType::Cancel;
-			MessageSuffix = FString(TEXT("Cancel is implied."));
+			MessageSuffix = FString("Cancel is implied.");
 			break;
 		}
 
 		FString Message = UTF8_TO_TCHAR(SDL_GetError());
-		if (Message != FString(TEXT("No message system available")))
+		if (Message != FString("No message system available"))
 		{
 			Message = FString::Printf(TEXT("MessageBox: %s: %s: %s: %s"), Caption, Text, *Message, *MessageSuffix);
 		}
@@ -328,7 +328,7 @@ bool FLinuxPlatformApplicationMisc::InitSDL()
 		if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_EVENTS | SDL_INIT_HAPTIC | SDL_INIT_SENSOR | SDL_INIT_CAMERA | SDL_INIT_JOYSTICK ))
 		{
 			FString ErrorMessage = UTF8_TO_TCHAR(SDL_GetError());
-			if(ErrorMessage != FString(TEXT("No message system available")))
+			if(ErrorMessage != FString("No message system available"))
 			{
 				// do not fail at this point, allow caller handle failure
 				UE_LOG(LogInit, Warning, TEXT("Could not initialize SDL: %s"), *ErrorMessage);

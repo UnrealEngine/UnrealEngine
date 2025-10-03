@@ -135,7 +135,7 @@ public:
 
 		FString ToString() const
 		{
-			return IsValid() ? FString::Printf(TEXT("Internal:[ext:%s, idx:%d]"), *ExternalHandle.ToString(), InternalIndex) : FString(TEXT("<invalid>"));
+			return IsValid() ? FString::Printf(TEXT("Internal:[ext:%s, idx:%d]"), *ExternalHandle.ToString(), InternalIndex) : FString("<invalid>");
 		}
 
 		/** Gets the external view of this handle. */

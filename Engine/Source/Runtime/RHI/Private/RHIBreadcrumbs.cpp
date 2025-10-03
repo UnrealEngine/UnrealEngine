@@ -276,7 +276,7 @@ RHI_API void FRHIBreadcrumbState::DumpActiveBreadcrumbs(TMap<FQueueID, TArray<FR
 			{
 				int32 Level = FRHIBreadcrumbNode::GetLevel(Node);
 
-				FString Tabs = TEXT("");
+				FString Tabs;
 				for (int32 Index = 0; Index < Level - 1; ++Index)
 				{
 					Tabs += TEXT("\t");

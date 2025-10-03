@@ -361,7 +361,7 @@ struct FFastArraySerializerItem
 	 * @param InArraySerializer	Array serializer that owns the item and has triggered the replication call
 	 * NOTE: intentionally not virtual; invoked via templated code, @see FExampleItemEntry
 	 */
-	inline FString GetDebugString() { return FString(TEXT("")); }
+	inline FString GetDebugString() { return FString(); }
 };
 
 /** Struct for holding guid references */

@@ -273,7 +273,7 @@ TIoStatusOr<FOnDemandEndpointConfig> TryParseEndpointConfig(const TCHAR* Command
 	}
 #endif
 
-	const FString ConfigFileName = TEXT("IoStoreOnDemand.ini");
+	const FString ConfigFileName = "IoStoreOnDemand.ini";
 	const FString ConfigPath = FPaths::Combine(TEXT("Cloud"), ConfigFileName);
 
 	if (FPlatformMisc::FileExistsInPlatformPackage(ConfigPath) == false)

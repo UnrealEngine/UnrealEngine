@@ -79,7 +79,7 @@ struct FDataflowStringTypes : public FDataflowAnyType
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, Category = Value)
-	FString Value = "";
+	FString Value;
 };
 
 /** Bool types  */
@@ -121,7 +121,7 @@ struct FDataflowStringConvertibleTypes : public FDataflowAnyType
 	GENERATED_BODY()
 	
 	UPROPERTY(EditAnywhere, Category = Value)
-	FString Value = "";
+	FString Value;
 };
 
 /** UObject types */

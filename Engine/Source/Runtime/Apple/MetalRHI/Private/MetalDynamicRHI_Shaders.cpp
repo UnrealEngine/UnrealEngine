@@ -78,7 +78,7 @@ FRayTracingShaderRHIRef FMetalDynamicRHI::RHICreateRayTracingShader(TArrayView<c
 
 FRHIShaderLibraryRef FMetalDynamicRHI::RHICreateShaderLibrary(EShaderPlatform Platform, FString const& FilePath, FString const& Name)
 {
-	FString METAL_MAP_EXTENSION(TEXT(".metalmap"));
+	FString METAL_MAP_EXTENSION(".metalmap");
 
     MTL_SCOPED_AUTORELEASE_POOL;
     

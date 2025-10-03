@@ -76,7 +76,7 @@ UObject* UMovieSceneSpawnableBindingBase::SpawnObject(const FGuid& BindingId, in
 		SpawnedActor->bIsEditorPreviewActor = false;
 #endif
 
-		static const FName SequencerActorTag(TEXT("SequencerActor"));
+		static const FName SequencerActorTag("SequencerActor");
 		// tag this actor so we know it was spawned by sequencer
 		SpawnedActor->Tags.AddUnique(SequencerActorTag);
 

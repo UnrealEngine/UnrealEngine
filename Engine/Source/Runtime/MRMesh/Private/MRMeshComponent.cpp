@@ -1093,7 +1093,7 @@ void UMRMeshComponent::SetWireframeColor(const FLinearColor& InColor)
 	WireframeColor = InColor;
 	if (auto MaterialInstance = Cast<UMaterialInstanceDynamic>(WireframeMaterial))
 	{
-		static const FName ParamName(TEXT("Color"));
+		static const FName ParamName("Color");
 		MaterialInstance->SetVectorParameterValue(ParamName, InColor);
 		MarkRenderDynamicDataDirty();
 	}

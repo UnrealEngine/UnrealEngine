@@ -65,7 +65,7 @@ public:
 	EHttpServerRequestVerbs RequestVerbs = EHttpServerRequestVerbs::VERB_NONE;
 	FString InputContentType;
 	TArray<FExternalRpcArgumentDesc> ExpectedArguments;
-	FString RpcCategory = TEXT("Unknown");
+	FString RpcCategory = "Unknown";
 	bool bAlwaysOn = false;
 
 	FExternalRouteInfo() = default;

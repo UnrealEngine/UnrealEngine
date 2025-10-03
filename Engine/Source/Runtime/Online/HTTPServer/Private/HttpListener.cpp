@@ -205,7 +205,7 @@ void FHttpListener::AcceptConnections()
 			if (nullptr == IncomingConnection)
 			{
 				ESocketErrors ErrorCode = ESocketErrors::SE_NO_ERROR;
-				FString ErrorStr = TEXT("SocketSubsystem Unavialble");
+				FString ErrorStr = "SocketSubsystem Unavialble";
 
 				ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 				if (SocketSubsystem)

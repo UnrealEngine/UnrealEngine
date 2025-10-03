@@ -949,7 +949,7 @@ TEST_CASE_NAMED(FStructSerializerCborByteArrayTest, "System::Core::Serialization
 		FStructDeserializerPolicies Policies;
 		Policies.PropertyFilter = [](const FProperty* CurrentProp, const FProperty* ParentProp)
 		{
-			const bool bFilteredOut = (CurrentProp->GetFName() == FName(TEXT("ByteArray")) || CurrentProp->GetFName() == FName(TEXT("Int8Array")));
+			const bool bFilteredOut = (CurrentProp->GetFName() == FName("ByteArray") || CurrentProp->GetFName() == FName("Int8Array"));
 			return !bFilteredOut;
 		};
 

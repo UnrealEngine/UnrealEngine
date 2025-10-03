@@ -891,7 +891,7 @@ static void RenderLightingCacheWithLiveShading(
 #if WANTS_DRAW_MESH_EVENTS
 	if (GetEmitDrawEvents())
 	{
-		FString LightName = TEXT("none");
+		FString LightName = "none";
 		if (LightSceneInfo != nullptr)
 		{
 			FSceneRenderer::GetLightNameForDrawEvent(LightSceneInfo->Proxy, LightName);
@@ -1398,7 +1398,7 @@ void RenderSingleScatteringWithLiveShading(
 #if WANTS_DRAW_MESH_EVENTS
 	if (GetEmitDrawEvents())
 	{
-		FString LightName = TEXT("none");
+		FString LightName = "none";
 		if (LightSceneInfo != nullptr)
 		{
 			FSceneRenderer::GetLightNameForDrawEvent(LightSceneInfo->Proxy, LightName);
@@ -2289,7 +2289,7 @@ bool RenderVolumetricShadowMapForLightForHeterogeneousVolumeWithLiveShading(
 #if WANTS_DRAW_MESH_EVENTS
 	if (GetEmitDrawEvents())
 	{
-		FString LightName = TEXT("none");
+		FString LightName = "none";
 		if (LightSceneInfo != nullptr)
 		{
 			FSceneRenderer::GetLightNameForDrawEvent(LightSceneInfo->Proxy, LightName);

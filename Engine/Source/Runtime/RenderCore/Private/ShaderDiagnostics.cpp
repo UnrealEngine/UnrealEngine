@@ -188,7 +188,7 @@ FShaderDiagnosticInfo::FShaderDiagnosticInfo(const TArray<FShaderCommonCompileJo
 		}
 		else
 		{
-			TargetShaderPlatformString += FString(TEXT(", ")) + FDataDrivenShaderPlatformInfo::GetName(ErrorPlatform).ToString();
+			TargetShaderPlatformString += FString(", ") + FDataDrivenShaderPlatformInfo::GetName(ErrorPlatform).ToString();
 		}
 	}
 }

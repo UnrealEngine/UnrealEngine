@@ -28,7 +28,7 @@ namespace UE::Dataflow
 		FString ToolTip;
 		bool bIsDeprecated = false;
 		bool bIsExperimental = false;
-		FName NodeVersion = FName(TEXT("v1"));
+		FName NodeVersion = FName("v1");
 		TSharedPtr<FDataflowNode> DefaultNodeObject;
 
 		bool IsValid() const

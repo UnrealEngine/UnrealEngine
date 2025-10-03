@@ -16,7 +16,7 @@
 
 namespace {
 
-	static const FString JSGetSourceCommand = TEXT("GetSource");
+	static const FString JSGetSourceCommand = "GetSource";
 	static const FString JSMessageGetSourceScript =
 		TEXT("document.location = '") + FMobileJSScripting::JSMessageTag + JSGetSourceCommand +
 		TEXT("/' + encodeURIComponent(document.documentElement.innerHTML);");

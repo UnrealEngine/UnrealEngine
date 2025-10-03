@@ -721,7 +721,7 @@ public:
 		static FString GenerateNewFileName()
 		{
 			IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-			return FString(TEXT("VulkanPSO_")) + FGuid::NewGuid().ToString();
+			return FString("VulkanPSO_") + FGuid::NewGuid().ToString();
 		}
 
 		void ReinstateDriverBlobInternal()

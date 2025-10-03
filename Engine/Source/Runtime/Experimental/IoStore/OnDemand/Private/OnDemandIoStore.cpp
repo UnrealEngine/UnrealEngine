@@ -1008,7 +1008,7 @@ FIoStatus FOnDemandIoStore::InitializeInstallCache()
 		{
 			FModuleManager::Get().LoadModule(TEXT("IndexedCacheStorage"));
 
-			const FString IADStorageName(TEXT("IAD"));
+			const FString IADStorageName("IAD");
 			SelectedCacheIndex = Experimental::FIndexedCacheStorageManager::Get().GetStorageIndex(IADStorageName);
 
 			if (SelectedCacheIndex > 0)
@@ -1582,7 +1582,7 @@ void FOnDemandIoStore::CreateContainersFromToc(
 	const TArray<FString>& ExistingContainers,
 	TArray<FSharedOnDemandContainer>& Out)
 {
-	static FName AssetClassName(TEXT("OnDemandIoStore"));
+	static FName AssetClassName("OnDemandIoStore");
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
 	LLM_TAGSET_SCOPE(FName(MountId), ELLMTagSet::Assets);
 	LLM_TAGSET_SCOPE(AssetClassName, ELLMTagSet::AssetClasses);

@@ -367,22 +367,22 @@ namespace Chaos
 
 	const FName FImplicitObject::GetTypeName(const EImplicitObjectType InType)
 	{
-		static const FName SphereName = TEXT("Sphere");
-		static const FName BoxName = TEXT("Box");
-		static const FName PlaneName = TEXT("Plane");
-		static const FName CapsuleName = TEXT("Capsule");
-		static const FName TransformedName = TEXT("Transformed");
-		static const FName UnionName = TEXT("Union");
-		static const FName LevelSetName = TEXT("LevelSet");
-		static const FName MLLevelSetName = TEXT("MLLevelSet");
-		static const FName UnknownName = TEXT("Unknown");
-		static const FName ConvexName = TEXT("Convex");
-		static const FName TaperedCylinderName = TEXT("TaperedCylinder");
-		static const FName CylinderName = TEXT("Cylinder");
-		static const FName TriangleMeshName = TEXT("TriangleMesh");
-		static const FName HeightFieldName = TEXT("HeightField");
-		static const FName TaperedCapsuleName = TEXT("TaperedCapsule");
-		static const FName UnionClusteredName = TEXT("UnionClustered");
+		static const FName SphereName = "Sphere";
+		static const FName BoxName = "Box";
+		static const FName PlaneName = "Plane";
+		static const FName CapsuleName = "Capsule";
+		static const FName TransformedName = "Transformed";
+		static const FName UnionName = "Union";
+		static const FName LevelSetName = "LevelSet";
+		static const FName MLLevelSetName = "MLLevelSet";
+		static const FName UnknownName = "Unknown";
+		static const FName ConvexName = "Convex";
+		static const FName TaperedCylinderName = "TaperedCylinder";
+		static const FName CylinderName = "Cylinder";
+		static const FName TriangleMeshName = "TriangleMesh";
+		static const FName HeightFieldName = "HeightField";
+		static const FName TaperedCapsuleName = "TaperedCapsule";
+		static const FName UnionClusteredName = "UnionClustered";
 
 		switch(GetInnerType(InType))
 		{

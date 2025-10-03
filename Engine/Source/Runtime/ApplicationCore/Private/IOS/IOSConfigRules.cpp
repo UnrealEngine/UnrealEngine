@@ -386,7 +386,7 @@ namespace ConfigRules
 	static bool EvaluateConditions(TMap<FString, FString>& Variables, TArray<FStringView>& Conditions, FString& PreviousRegexMatch);
 	static bool EvaluateConditions(TMap<FString, FString>& Variables, TArray<FStringView>& Conditions)
 	{
-		FString PrevRegEx(TEXT(""));
+		FString PrevRegEx;
 		return EvaluateConditions(Variables, Conditions, PrevRegEx);
 	}
 
@@ -654,7 +654,7 @@ namespace ConfigRules
 					}
 				}
 				// see if log message requested
-				static const FString LogStr(TEXT("log"));
+				static const FString LogStr("log");
 				if (FString* Found = ConfigRuleVars.Find(LogStr))
 				{
 					CONF_LOG(LogConfigRules, Log, TEXT("ConfigRules log output:\n %s"), **Found);
@@ -662,7 +662,7 @@ namespace ConfigRules
 				}
 
 				// check if requested to dump variables to the log
-				static const FString DumpVarsStr(TEXT("dumpvars"));
+				static const FString DumpVarsStr("dumpvars");
 				if (FString* Found = ConfigRuleVars.Find(DumpVarsStr))
 				{
 					ConfigRuleVars.Remove(DumpVarsStr);
@@ -693,9 +693,9 @@ namespace ConfigRules
 		bool bConditionTrue = true;
 		for (FStringView Condition : Conditions)
 		{
-			FString SourceType = "";
-			FString CompareType = "";
-			FString MatchString = "";
+			FString SourceType;
+			FString CompareType;
+			FString MatchString;
 
 			// deal with Condition group (src,cmp,match)
 			TArray<FStringView> groups = ParseSegments(RemoveSurrounds(Condition, TEXT("("), TEXT(")")), TEXT(","), TEXT("\""), TEXT("\""));
@@ -722,7 +722,7 @@ namespace ConfigRules
 				}
 			}
 
-			FString Source = "";
+			FString Source;
 			if (SourceType.Equals(TEXT("SRC_PreviousRegexMatch")))
 			{
 				Source = PreviousRegexMatch;

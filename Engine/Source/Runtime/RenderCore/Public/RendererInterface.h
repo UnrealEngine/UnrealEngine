@@ -345,7 +345,7 @@ public:
 	{
 		const TCHAR* FormatString = GetPixelFormatString(Format);
 
-		FString FlagsString = TEXT("");
+		FString FlagsString;
 
 		ETextureCreateFlags LocalFlags = Flags;
 

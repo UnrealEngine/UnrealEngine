@@ -145,7 +145,7 @@ void UIOSRuntimeSettings::PostInitProperties()
 			FString RemoteServerPort;
 			RemoteServerName.Split(TEXT(":"),&RealRemoteServerName,&RemoteServerPort);
 		}
-		const FString DefaultKeyFilename = TEXT("RemoteToolChainPrivate.key");
+		const FString DefaultKeyFilename = "RemoteToolChainPrivate.key";
 		const FString RelativeFilePathLocation = FPaths::Combine(TEXT("SSHKeys"), *RealRemoteServerName, *RSyncUsername, *DefaultKeyFilename);
 
 		FString Path = FPlatformMisc::GetEnvironmentVariable(TEXT("APPDATA"));

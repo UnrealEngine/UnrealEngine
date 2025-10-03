@@ -42,12 +42,12 @@ void FGameLaunchDaemonMessageHandler::HandlePingMessage(const FIOSLaunchDaemonPi
 	{
 		FMessageAddress MessageSender = Context->GetSender();
 
-		MessageEndpoint->Send(FMessageEndpoint::MakeMessage<FIOSLaunchDaemonPong>(FString(FPlatformProperties::PlatformName()) + (TARGET_IPHONE_SIMULATOR ? FString(TEXT("Simulator:")) : FString(TEXT("@"))) + FString(FPlatformProcess::ComputerName())
-			, FString(TEXT("udid"))
+		MessageEndpoint->Send(FMessageEndpoint::MakeMessage<FIOSLaunchDaemonPong>(FString(FPlatformProperties::PlatformName()) + (TARGET_IPHONE_SIMULATOR ? FString("Simulator:") : FString("@")) + FString(FPlatformProcess::ComputerName())
+			, FString("udid")
 			, FPlatformProcess::ComputerName()
 			, "Game_Running"
 			, [[UIDevice currentDevice] userInterfaceIdiom] == UIUserInterfaceIdiomPhone? "Phone" : "Tablet"
-			, FString(TEXT("local"))
+			, FString("local")
 			, false
 			, false
 			, false
@@ -62,7 +62,7 @@ void FGameLaunchDaemonMessageHandler::HandleLaunchRequest(const FIOSLaunchDaemon
 	FString Error;
 
 	// We're in the game. We need to launch ULD instead, with launch arguments that tell it to immediately relaunch.
-	FString NewURL = TEXT("UnrealLaunchDaemon:// -directlaunch ");
+	FString NewURL = "UnrealLaunchDaemon:// -directlaunch ";
 	NSLog(@"Launching ULD\n");
 
 	// Leaving in extra variable in case text debugging needs to be injected.

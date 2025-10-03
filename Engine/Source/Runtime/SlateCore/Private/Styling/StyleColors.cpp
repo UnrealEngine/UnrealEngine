@@ -135,7 +135,7 @@ void USlateThemeManager::InitalizeDefaults()
 
 #if ALLOW_THEMES
 
-static const FString ThemesSubDir = TEXT("Slate/Themes");
+static const FString ThemesSubDir = "Slate/Themes";
 
 
 void USlateThemeManager::LoadThemes()

@@ -952,7 +952,7 @@ void ULandscapeSubsystem::Tick(float DeltaTime)
 	if ((ActionableMessageSubsystem != nullptr) && GIsEditor)
 	{
 		FActionableMessage ActionableMessage;
-		const FName LandscapeMessageProvider = TEXT("Landscape");
+		const FName LandscapeMessageProvider = "Landscape";
 
 		if (!(GEditor->bIsSimulatingInEditor || (GEditor->PlayWorld != nullptr)) && GetActionableMessage(ActionableMessage))
 		{

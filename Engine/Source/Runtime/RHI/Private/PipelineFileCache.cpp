@@ -27,7 +27,7 @@ PipelineFileCache.cpp: Pipeline state cache implementation.
 #include "Misc/ScopeExit.h"
 #include <Algo/ForEach.h>
 
-static FString JOURNAL_FILE_EXTENSION(TEXT(".jnl"));
+static FString JOURNAL_FILE_EXTENSION(".jnl");
 
 // Loaded + New created
 #if STATS // If STATS are not enabled RHI_API will DLLEXPORT on an empty line
@@ -479,7 +479,7 @@ void FPipelineCacheFileFormatPSO::ComputeDescriptor::FromString(const FStringVie
 
 FString FPipelineCacheFileFormatPSO::ComputeDescriptor::HeaderLine()
 {
-	return FString(TEXT("ComputeShader"));
+	return FString("ComputeShader");
 }
 
 FString FPipelineCacheFileFormatPSO::GraphicsDescriptor::ShadersToString() const
@@ -547,7 +547,7 @@ void FPipelineCacheFileFormatPSO::GraphicsDescriptor::ShadersFromString(const FS
 
 FString FPipelineCacheFileFormatPSO::GraphicsDescriptor::ShaderHeaderLine()
 {
-	return FString(TEXT("VertexShader,FragmentShader,GeometryShader,MeshShader,AmplificationShader"));
+	return FString("VertexShader,FragmentShader,GeometryShader,MeshShader,AmplificationShader");
 }
 
 FString FPipelineCacheFileFormatPSO::GraphicsDescriptor::StateToString() const
@@ -4379,7 +4379,7 @@ FPipelineCacheFileFormatPSO::FPipelineFileCacheRayTracingDesc::FPipelineFileCach
 
 FString FPipelineCacheFileFormatPSO::FPipelineFileCacheRayTracingDesc::HeaderLine() const
 {
-	FString Result(TEXT("RayTracingShader,DeprecatedMaxPayloadSizeInBytes,Frequency,ShaderBindingLayout-Hash,ShaderBindingLayout-Flags,ShaderBindingLayout-NumUBEntries"));
+	FString Result("RayTracingShader,DeprecatedMaxPayloadSizeInBytes,Frequency,ShaderBindingLayout-Hash,ShaderBindingLayout-Flags,ShaderBindingLayout-NumUBEntries");
 	for (int32 Index = 0; Index < FRHIShaderBindingLayout::MaxUniformBufferEntries; Index++)
 	{
 		Result += FString::Printf(TEXT(",%s%d,%s%d,%s%d,%s%d,%s%d,%s%d")

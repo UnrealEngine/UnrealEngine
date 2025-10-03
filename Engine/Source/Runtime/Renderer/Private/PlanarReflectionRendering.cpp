@@ -580,7 +580,7 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 		CaptureComponent->ProjectionWithExtraFOV[ViewIndex] = SceneCaptureViewInfo[ViewIndex].ProjectionMatrix;
 	}
 
-	FString EventName = TEXT("PlanarReflection");
+	FString EventName = "PlanarReflection";
 
 #if WANTS_DRAW_MESH_EVENTS
 	if (CaptureComponent->GetOwner())

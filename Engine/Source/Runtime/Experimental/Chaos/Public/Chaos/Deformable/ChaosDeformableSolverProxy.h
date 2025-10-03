@@ -23,12 +23,12 @@ namespace Chaos::Softs
 {
 	class FThreadingProxy {
 		const UObject* Owner = nullptr;
-		FName TypeName = FName("");
+		FName TypeName = FName();
 
 	public:
 		typedef const UObject* FKey;
 
-		FThreadingProxy(const UObject* InOwner = nullptr, FName InTypeName = FName(""))
+		FThreadingProxy(const UObject* InOwner = nullptr, FName InTypeName = FName())
 			: Owner(InOwner)
 			, TypeName(InTypeName)
 		{}
@@ -48,7 +48,7 @@ namespace Chaos::Softs
 		class FBuffer
 		{
 			const UObject* Owner = nullptr;
-			FName TypeName = FName("");
+			FName TypeName = FName();
 
 		public:
 			FBuffer(const FThreadingProxy& Ref)

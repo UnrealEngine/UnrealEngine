@@ -193,18 +193,18 @@ FString RoleToString(ENetRole InRole)
 	switch(InRole)
 	{
 	case ROLE_None:
-		return FString(TEXT("None"));
+		return FString("None");
 	case ROLE_SimulatedProxy:
-		return FString(TEXT("SimProxy"));
+		return FString("SimProxy");
 	case ROLE_AutonomousProxy:
-		return FString(TEXT("AutoProxy"));
+		return FString("AutoProxy");
 	case ROLE_Authority:
-		return FString(TEXT("Auth"));
+		return FString("Auth");
 	default:
 		break;
 	}
 
-	return FString(TEXT("Invalid Role"));
+	return FString("Invalid Role");
 }
 
 int32 GetClusterLevel(const FTransformCollection* Collection, int32 TransformGroupIndex)

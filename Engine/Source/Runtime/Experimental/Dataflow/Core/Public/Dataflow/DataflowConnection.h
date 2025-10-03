@@ -46,7 +46,7 @@ namespace UE::Dataflow
 
 	struct FConnectionParameters
 	{
-		FConnectionParameters(FName InType = FName(""), FName InName = FName(""), FDataflowNode* InOwner = nullptr, const FProperty* InProperty = nullptr, uint32 InOffset = INDEX_NONE, FGuid InGuid = FGuid::NewGuid())
+		FConnectionParameters(FName InType = FName(), FName InName = FName(), FDataflowNode* InOwner = nullptr, const FProperty* InProperty = nullptr, uint32 InOffset = INDEX_NONE, FGuid InGuid = FGuid::NewGuid())
 			: Type(InType)
 			, Name(InName)
 			, Owner(InOwner)

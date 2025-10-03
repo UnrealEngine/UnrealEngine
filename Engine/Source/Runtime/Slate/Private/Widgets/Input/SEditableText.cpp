@@ -82,7 +82,7 @@ void SEditableText::Construct( const FArguments& InArgs )
 	MenuExtender = MakeShareable(new FExtender());
 	MenuExtender->AddMenuExtension("EditText", EExtensionHook::Before, TSharedPtr<FUICommandList>(), InArgs._ContextMenuExtender);
 
-	AddMetadata(MakeShared<FTrackedMetaData>(this, FName(TEXT("EditableText"))));
+	AddMetadata(MakeShared<FTrackedMetaData>(this, FName("EditableText")));
 }
 
 void SEditableText::SetText( const TAttribute< FText >& InNewText )

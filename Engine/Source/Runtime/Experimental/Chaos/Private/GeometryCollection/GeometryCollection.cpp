@@ -894,7 +894,7 @@ bool FGeometryCollection::BuildVertexToGeometryMapping(bool InSaved )
 
 	if (!FindAttribute<int32>("VertexToGeometryIndex", VerticesGroup))
 	{
-		FConstructionParameters NotSaved = { FName(""), InSaved };
+		FConstructionParameters NotSaved = { FName(), InSaved };
 		AddAttribute<int32>("VertexToGeometryIndex", VerticesGroup, NotSaved);
 		AttributeAdded = true;
 	}
@@ -962,7 +962,7 @@ bool FGeometryCollection::BuildFaceToGeometryMapping(bool InSaved)
 
 	if (!FindAttribute<int32>("FaceToGeometryIndex", FacesGroup))
 	{
-		FConstructionParameters NotSaved = { FName(""), InSaved };
+		FConstructionParameters NotSaved = { FName(), InSaved };
 		AddAttribute<int32>("FaceToGeometryIndex", FacesGroup, NotSaved);
 		AttributeAdded = true;
 	}

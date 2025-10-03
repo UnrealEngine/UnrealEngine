@@ -17,8 +17,8 @@ namespace UE::Editor::DataStorage
 {
 	struct FQueryDescription;
 
-	inline static const FName IsEditableName(TEXT("IsEditable"));
-	inline static const FName IsConstName(TEXT("IsConst"));
+	inline static const FName IsEditableName("IsEditable");
+	inline static const FName IsConstName("IsConst");
 
 	using MetaDataType = TVariant<bool, uint64, int64, double, FString>;
 	using MetaDataTypeView = TVariant<FEmptyVariantState, bool, uint64, int64, double, const FString*>;

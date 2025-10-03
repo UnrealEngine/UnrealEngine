@@ -21,7 +21,7 @@ int StropheStanzaEventHandler(xmpp_conn_t* const UnusedPtr, xmpp_stanza_t* const
 	const FStropheStanza IncomingStanza(EventStanza);
 
 	// Ignore session stanza (bug in libstrophe that we see get this at all)
-	static const FString LoginSessionStanza(TEXT("_xmpp_session1"));
+	static const FString LoginSessionStanza("_xmpp_session1");
 	if (IncomingStanza.GetId() != LoginSessionStanza)
 	{
 		// We want to forward our stanza to our connection and out to our handlers

@@ -27,12 +27,12 @@ namespace PhysDLLHelper
 
 #if PLATFORM_WINDOWS
 
-	FString PhysXBinariesRoot = TEXT("Binaries/ThirdParty/PhysX3/");
-	FString APEXBinariesRoot = TEXT("Binaries/ThirdParty/PhysX3/");
-	FString SharedBinariesRoot = TEXT("Binaries/ThirdParty/PhysX3/");
+	FString PhysXBinariesRoot = "Binaries/ThirdParty/PhysX3/";
+	FString APEXBinariesRoot = "Binaries/ThirdParty/PhysX3/";
+	FString SharedBinariesRoot = "Binaries/ThirdParty/PhysX3/";
 
 #if _MSC_VER >= 1900
-	FString VSDirectory(TEXT("VS2015/"));
+	FString VSDirectory("VS2015/");
 #else
 #error "Unrecognized Visual Studio version."
 #endif
@@ -42,11 +42,11 @@ namespace PhysDLLHelper
 	FString RootSharedPath(SharedBinariesRoot + TEXT("Win64/") + VSDirectory);
 
 #if PLATFORM_CPU_X86_FAMILY
-	FString ArchName(TEXT("_x64"));
-	FString ArchBits(TEXT("64"));
+	FString ArchName("_x64");
+	FString ArchBits("64");
 #elif PLATFORM_CPU_ARM_FAMILY
-	FString ArchName(TEXT("_arm64"));
-	FString ArchBits(TEXT("arm64"));
+	FString ArchName("_arm64");
+	FString ArchBits("arm64");
 #endif
 
 #ifdef UE_PHYSX_SUFFIX
@@ -61,17 +61,17 @@ namespace PhysDLLHelper
 	FString APEXSuffix(ArchName + TEXT(".dll"));
 #endif
 #elif PLATFORM_MAC
-	FString PhysXBinariesRoot = TEXT("Binaries/ThirdParty/PhysX3/Mac/");
+	FString PhysXBinariesRoot = "Binaries/ThirdParty/PhysX3/Mac/";
 #ifdef UE_PHYSX_SUFFIX
 	FString PhysXSuffix = FString(TEXT(UE_STRINGIZE(UE_PHYSX_SUFFIX))) + TEXT(".dylib");
 #else
-	FString PhysXSuffix(TEXT(".dylib"));
+	FString PhysXSuffix(".dylib");
 #endif
 
 #ifdef UE_APEX_SUFFIX
 	FString APEXSuffix = FString(TEXT(UE_STRINGIZE(UE_APEX_SUFFIX))) + TEXT(".dylib");
 #else
-	FString APEXSuffix(TEXT(".dylib"));
+	FString APEXSuffix(".dylib");
 #endif
 #endif
 

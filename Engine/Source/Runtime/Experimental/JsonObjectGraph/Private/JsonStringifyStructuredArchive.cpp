@@ -739,7 +739,7 @@ void FJsonStringifyStructuredArchive::SerializeStringInternal(const FString& Str
 		return;
 	}
 
-	FString Result = TEXT("\"");
+	FString Result = "\"";
 
 	// Escape the string characters
 	for (int32 Idx = 0; Idx < String.Len(); Idx++)

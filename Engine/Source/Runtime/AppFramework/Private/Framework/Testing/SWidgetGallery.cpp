@@ -97,10 +97,10 @@ public:
 
 		// test options for STextComboBox example
 		{
-			TextComboBoxSelectedItem = MakeShareable(new FString(TEXT("Option i")));
+			TextComboBoxSelectedItem = MakeShareable(new FString("Option i"));
 			TextComboBoxOptions.Add(TextComboBoxSelectedItem);
-			TextComboBoxOptions.Add(MakeShareable(new FString(TEXT("Option ii"))));
-			TextComboBoxOptions.Add(MakeShareable(new FString(TEXT("Option iii"))));
+			TextComboBoxOptions.Add(MakeShareable(new FString("Option ii")));
+			TextComboBoxOptions.Add(MakeShareable(new FString("Option iii")));
 
 			ProgressCurve = FCurveSequence(0.0f,15.0f);
 			ProgressCurve.Play(this->AsShared());
@@ -982,9 +982,9 @@ public:
 
 		// initialize SComboBox
 		{
-			TSharedPtr<FString> SelectedItem = MakeShareable(new FString( TEXT("Options List A")));
+			TSharedPtr<FString> SelectedItem = MakeShareable(new FString( "Options List A"));
 			SelectorComboBoxOptions.Add(SelectedItem );
-			SelectorComboBoxOptions.Add(MakeShareable(new FString(TEXT("Options List B"))));
+			SelectorComboBoxOptions.Add(MakeShareable(new FString("Options List B")));
 			SelectorComboBoxSelectedItem = SelectedItem;
 
 			SelectorComboBox->RefreshOptions();
@@ -1058,20 +1058,20 @@ protected:
 	void SwitchSecondComboToOptionSetB( )
 	{
 		SecondComboBoxOptions.Empty();
-		SecondComboBoxOptions.Add(MakeShareable(new FString(TEXT("Item B One"))));
-		SecondComboBoxOptions.Add(MakeShareable(new FString(TEXT("Item B Two"))));
-		SecondComboBoxOptions.Add(MakeShareable(new FString(TEXT("Item B Three"))));
-		SecondComboBoxOptions.Add(MakeShareable(new FString(TEXT("Item B Four"))));
-		SecondComboBoxOptions.Add(MakeShareable(new FString(TEXT("Item B Five"))));
-		SecondComboBoxOptions.Add(MakeShareable(new FString(TEXT("Item B Six"))));
-		SecondComboBoxOptions.Add(MakeShareable(new FString(TEXT("Item B Seven"))));
-		SecondComboBoxOptions.Add(MakeShareable(new FString(TEXT("Item B Eight"))));
-		SecondComboBoxOptions.Add(MakeShareable(new FString(TEXT("Item B Nine"))));
-		SecondComboBoxOptions.Add(MakeShareable(new FString(TEXT("Item B Ten"))));
-		SecondComboBoxOptions.Add(MakeShareable(new FString(TEXT("Item B Eleven"))));
-		SecondComboBoxOptions.Add(MakeShareable(new FString(TEXT("Item B Twelve"))));
-		SecondComboBoxOptions.Add(MakeShareable(new FString(TEXT("Item B Thirteen"))));
-		SecondComboBoxOptions.Add(MakeShareable(new FString(TEXT("Item B Fourteen"))));
+		SecondComboBoxOptions.Add(MakeShareable(new FString("Item B One")));
+		SecondComboBoxOptions.Add(MakeShareable(new FString("Item B Two")));
+		SecondComboBoxOptions.Add(MakeShareable(new FString("Item B Three")));
+		SecondComboBoxOptions.Add(MakeShareable(new FString("Item B Four")));
+		SecondComboBoxOptions.Add(MakeShareable(new FString("Item B Five")));
+		SecondComboBoxOptions.Add(MakeShareable(new FString("Item B Six")));
+		SecondComboBoxOptions.Add(MakeShareable(new FString("Item B Seven")));
+		SecondComboBoxOptions.Add(MakeShareable(new FString("Item B Eight")));
+		SecondComboBoxOptions.Add(MakeShareable(new FString("Item B Nine")));
+		SecondComboBoxOptions.Add(MakeShareable(new FString("Item B Ten")));
+		SecondComboBoxOptions.Add(MakeShareable(new FString("Item B Eleven")));
+		SecondComboBoxOptions.Add(MakeShareable(new FString("Item B Twelve")));
+		SecondComboBoxOptions.Add(MakeShareable(new FString("Item B Thirteen")));
+		SecondComboBoxOptions.Add(MakeShareable(new FString("Item B Fourteen")));
 		
 		SecondComboBox->RefreshOptions();
 		SecondComboBox->SetSelectedItem(SecondComboBoxOptions[0]);

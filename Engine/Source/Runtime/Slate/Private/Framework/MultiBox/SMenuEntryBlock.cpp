@@ -301,7 +301,7 @@ TSharedRef< SWidget> SMenuEntryBlock::BuildMenuBarWidget( const FMenuEntryBuildP
 
 TSharedRef<SWidget> SMenuEntryBlock::FindTextBlockWidget( TSharedRef<SWidget> Content )
 {
-	if (Content->GetType() == FName(TEXT("STextBlock")))
+	if (Content->GetType() == FName("STextBlock"))
 	{
 		return Content;
 	}

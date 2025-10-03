@@ -39,7 +39,7 @@ namespace NavCollisionCookStats
 }
 #endif
 
-static const FName NAVCOLLISION_FORMAT = TEXT("NavCollision_Chaos");
+static const FName NAVCOLLISION_FORMAT = "NavCollision_Chaos";
 
 class FNavCollisionDataReader
 {

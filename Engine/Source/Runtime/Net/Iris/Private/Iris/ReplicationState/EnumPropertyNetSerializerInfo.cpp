@@ -8,7 +8,7 @@
 namespace UE::Net::Private
 {
 
-static const FName PropertyNetSerializerRegistry_NAME_NetRole(TEXT("ENetRole"));
+static const FName PropertyNetSerializerRegistry_NAME_NetRole("ENetRole");
 
 static bool PropertyNetSerializerInfo_ShouldUseNetRoleSerializer(const FByteProperty* Property)
 {

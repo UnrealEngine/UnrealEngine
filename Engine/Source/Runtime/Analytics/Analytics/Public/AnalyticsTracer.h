@@ -33,7 +33,7 @@ public:
 
 private:
 
-	FName								Name = TEXT("None");
+	FName								Name = "None";
 	FGuid								Guid = FGuid();
 	FDateTime							StartTime = 0;
 	FDateTime							EndTime = 0;

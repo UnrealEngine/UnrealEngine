@@ -503,7 +503,7 @@ bool UInteractiveToolManager::PostActiveToolShutdownRequest(UInteractiveTool* To
 		{
 			if ( UnexpectedShutdownMessage.IsEmpty() )
 			{
-				FString ToolName = (Tool != nullptr) ? Tool->GetToolInfo().ToolDisplayName.ToString() : FString(TEXT("(Null Tool)"));
+				FString ToolName = (Tool != nullptr) ? Tool->GetToolInfo().ToolDisplayName.ToString() : FString("(Null Tool)");
 				if ( bInToolSetup )
 				{
 					UE_LOG(LogTemp, Error, TEXT("[InteractiveToolManager] Tool %s Could not be Initialized"), *ToolName);
@@ -580,7 +580,7 @@ bool FBeginToolChange::HasExpired( UObject* Object ) const
 
 FString FBeginToolChange::ToString() const
 {
-	return FString(TEXT("Begin Tool"));
+	return FString("Begin Tool");
 }
 
 
@@ -629,7 +629,7 @@ bool FActivateToolChange::HasExpired(UObject* Object) const
 
 FString FActivateToolChange::ToString() const
 {
-	return FString(TEXT("Change Tool"));
+	return FString("Change Tool");
 }
 
 

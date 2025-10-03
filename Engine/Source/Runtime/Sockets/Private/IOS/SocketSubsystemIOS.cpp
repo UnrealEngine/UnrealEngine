@@ -18,7 +18,7 @@ class FSocketBSD* FSocketSubsystemIOS::InternalBSDSocketFactory(SOCKET Socket, E
 
 FName CreateSocketSubsystem( FSocketSubsystemModule& SocketSubsystemModule )
 {
-	FName SubsystemName(TEXT("IOS"));
+	FName SubsystemName("IOS");
 	// Create and register our singleton factor with the main online subsystem for easy access
 	FSocketSubsystemIOS* SocketSubsystem = FSocketSubsystemIOS::Create();
 	FString Error;
@@ -36,7 +36,7 @@ FName CreateSocketSubsystem( FSocketSubsystemModule& SocketSubsystemModule )
 
 void DestroySocketSubsystem( FSocketSubsystemModule& SocketSubsystemModule )
 {
-	SocketSubsystemModule.UnregisterSocketSubsystem(FName(TEXT("IOS")));
+	SocketSubsystemModule.UnregisterSocketSubsystem(FName("IOS"));
 	FSocketSubsystemIOS::Destroy();
 }
 

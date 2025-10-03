@@ -2072,8 +2072,8 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 	bool bHasSeparateTranslucency = PassInputs.PostDOFTranslucencyResources.IsValid();
 #if WITH_EDITOR
 	// Do not composite translucency if we are visualizing a buffer, unless it is the overview mode.
-	static FName OverviewName = FName(TEXT("Overview"));
-	static FName PerformanceOverviewName = FName(TEXT("PerformanceOverview"));
+	static FName OverviewName = FName("Overview");
+	static FName PerformanceOverviewName = FName("PerformanceOverview");
 	bHasSeparateTranslucency &= 
 		   (!View.Family->EngineShowFlags.VisualizeBuffer    || (View.Family->EngineShowFlags.VisualizeBuffer    && View.CurrentBufferVisualizationMode == OverviewName))
 		&& (!View.Family->EngineShowFlags.VisualizeNanite    || (View.Family->EngineShowFlags.VisualizeNanite    && View.CurrentNaniteVisualizationMode == OverviewName))

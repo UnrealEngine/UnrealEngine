@@ -897,7 +897,7 @@ float AndroidThunkCpp_GetMetaDataFloat(const FString& Key)
 
 FString AndroidThunkCpp_GetMetaDataString(const FString& Key)
 {
-	FString Result = FString("");
+	FString Result = FString();
 	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
 	{
 		auto Argument = FJavaHelper::ToJavaString(Env, Key);
@@ -941,7 +941,7 @@ int32 AndroidThunkCpp_GetIntentExtrasInt(const FString& Key)
 
 FString AndroidThunkCpp_GetIntentExtrasString(const FString& Key)
 {
-	FString Result = FString("");
+	FString Result = FString();
 	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
 	{
 		auto Argument = FJavaHelper::ToJavaString(Env, Key);
@@ -952,7 +952,7 @@ FString AndroidThunkCpp_GetIntentExtrasString(const FString& Key)
 
 FString AndroidThunkCpp_GetIntentDataAsString()
 {
-	FString Result = FString("");
+	FString Result = FString();
 	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
 	{
 		Result = FJavaHelper::FStringFromLocalRef(Env, (jstring)FJavaWrapper::CallObjectMethod(Env, FJavaWrapper::GameActivityThis, FJavaWrapper::AndroidThunkJava_GetIntentDataAsString));
@@ -1346,7 +1346,7 @@ void AndroidThunkCpp_ShowInterstitialAd()
 
 FString AndroidThunkCpp_GetAdvertisingId()
 {
-	FString adIdResult = FString("");
+	FString adIdResult = FString();
 
 	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
 	{
@@ -1357,7 +1357,7 @@ FString AndroidThunkCpp_GetAdvertisingId()
 
 FString AndroidThunkCpp_GetAndroidId()
 {
-	FString androidIdResult = FString("");
+	FString androidIdResult = FString();
 
 	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
 	{
@@ -2102,7 +2102,7 @@ void AndroidThunkCpp_ClipboardCopy(const FString& Str)
 
 FString AndroidThunkCpp_ClipboardPaste()
 {
-    FString PasteStringResult = FString("");
+    FString PasteStringResult = FString();
     
     if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
     {
@@ -2203,7 +2203,7 @@ JNI_METHOD void Java_com_epicgames_unreal_GameActivity_nativeOnSafetyNetAttestat
 	{
 		FGraphEventRef SafetyNetAttestationFailed = FFunctionGraphTask::CreateAndDispatchWhenReady([&]()
 		{
-			FJavaWrapper::OnSafetyNetAttestationResultDelegate.Broadcast(false, FString(TEXT("")), jwsValue);
+			FJavaWrapper::OnSafetyNetAttestationResultDelegate.Broadcast(false, FString(), jwsValue);
 		}, TStatId(), NULL, ENamedThreads::GameThread);
 		FTaskGraphInterface::Get().WaitUntilTaskCompletes(SafetyNetAttestationFailed);
 	}

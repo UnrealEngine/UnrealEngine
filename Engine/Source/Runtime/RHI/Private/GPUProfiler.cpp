@@ -382,7 +382,7 @@ static void DumpStatsEventNode(FGPUProfilerEventNode* Node, float RootResult, in
 
 		if (bDisplayEvent)
 		{
-			FString NodeStats = TEXT("");
+			FString NodeStats;
 
 			if (Node->NumTotalDraws > 0)
 			{
@@ -414,7 +414,7 @@ static void DumpStatsEventNode(FGPUProfilerEventNode* Node, float RootResult, in
 
 			// Print information about this node, padded to its depth in the tree
 			UE_LOG(LogRHI, Log, TEXT("%s%4.1f%%%5.2fms   %s %s"), 
-				*FString(TEXT("")).LeftPad(EffectiveDepth * 3), 
+				*FString().LeftPad(EffectiveDepth * 3), 
 				Percent,
 				Node->TimingResult,
 				*Node->Name,
@@ -475,7 +475,7 @@ static void DumpStatsEventNode(FGPUProfilerEventNode* Node, float RootResult, in
 		if (bDisplayEvent && Node->Children.Num() > 0 && TotalChildDraws > 0 && (UnaccountedPercent > 2.0f || UnaccountedTime > .2f))
 		{
 			UE_LOG(LogRHI, Log, TEXT("%s%4.1f%%%5.2fms   Other Children"), 
-				*FString(TEXT("")).LeftPad((EffectiveDepth + 1) * 3), 
+				*FString().LeftPad((EffectiveDepth + 1) * 3), 
 				UnaccountedPercent,
 				UnaccountedTime);
 		}
@@ -552,7 +552,7 @@ void FGPUProfilerEventNodeFrame::DumpEventTree()
 
 		if (ConfigString.Len() > 0)
 		{
-			ConfigString = FString(TEXT(", ")) + ConfigString;
+			ConfigString = FString(", ") + ConfigString;
 		}
 
 		UE_LOG(LogRHI, Log, TEXT("Perf marker hierarchy, total GPU time %.2fms%s"), RootResult * 1000.0f, *ConfigString);
@@ -613,7 +613,7 @@ void FGPUProfilerEventNodeFrame::DumpEventTree()
 
 			const float ThresholdInMS = 5.0f;
 
-			if(WildcardString == FString(TEXT("*")))
+			if(WildcardString == FString("*"))
 			{
 				// disable Wildcard functionality
 				WildcardString.Empty();
@@ -669,7 +669,7 @@ void FGPUProfilerEventNodeFrame::DumpEventTree()
 				{
 					void Thread( TSharedPtr<FVisualizerEvent> InVisualizerData, const FText InVsyncEnabledWarningText )
 					{
-						static FName ProfileVisualizerModule(TEXT("ProfileVisualizer"));			
+						static FName ProfileVisualizerModule("ProfileVisualizer");			
 						if (FModuleManager::Get().IsModuleLoaded(ProfileVisualizerModule))
 						{
 							IProfileVisualizerModule& ProfileVisualizer = FModuleManager::GetModuleChecked<IProfileVisualizerModule>(ProfileVisualizerModule);
@@ -1985,7 +1985,7 @@ namespace UE::RHI::GPUProfiler
 							VisualizerData = BuildData(BuildData, First, nullptr)
 						]
 						{
-							static FName ProfileVisualizerModule(TEXT("ProfileVisualizer"));
+							static FName ProfileVisualizerModule("ProfileVisualizer");
 							if (FModuleManager::Get().IsModuleLoaded(ProfileVisualizerModule))
 							{
 								IProfileVisualizerModule& ProfileVisualizer = FModuleManager::GetModuleChecked<IProfileVisualizerModule>(ProfileVisualizerModule);

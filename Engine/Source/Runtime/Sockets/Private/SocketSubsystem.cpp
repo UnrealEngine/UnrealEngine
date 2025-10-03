@@ -31,7 +31,7 @@ extern void DestroySocketSubsystem(FSocketSubsystemModule& SocketSubsystemModule
 static inline FName GetSocketModuleName(const FString& SubsystemName)
 {
 	FName ModuleName;
-	FString SocketBaseName(TEXT("Sockets"));
+	FString SocketBaseName("Sockets");
 
 	if (!SubsystemName.StartsWith(SocketBaseName, ESearchCase::CaseSensitive))
 	{

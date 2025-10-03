@@ -13,11 +13,11 @@ namespace Audio
 
 	const FName IConvolutionAlgorithmFactory::GetModularFeatureName()
 	{
-		static const FName ModularFeatureName = FName(TEXT("AudioConvolutionAlgorithmFactory"));
+		static const FName ModularFeatureName = FName("AudioConvolutionAlgorithmFactory");
 		return ModularFeatureName;
 	}
 
-	const FName FConvolutionFactory::AnyAlgorithmFactory = FName(TEXT("AnyAlgorithmFactory"));
+	const FName FConvolutionFactory::AnyAlgorithmFactory = FName("AnyAlgorithmFactory");
 
 	TUniquePtr<IConvolutionAlgorithm> FConvolutionFactory::NewConvolutionAlgorithm(const FConvolutionSettings& InSettings, const FName& InAlgorithmFactoryName)
 	{

@@ -754,7 +754,7 @@ void ULandscapeComponent::UpdateMaterialInstances_Internal(FMaterialUpdateContex
 			// Set the heightmap, if needed.
 			if (BaseHeightmap)
 			{
-				MaterialInstance->SetTextureParameterValueEditorOnly(FName(TEXT("Heightmap")), BaseHeightmap);
+				MaterialInstance->SetTextureParameterValueEditorOnly(FName("Heightmap"), BaseHeightmap);
 			}
 			MaterialInstance->PostEditChange();
 		}
@@ -1270,7 +1270,7 @@ void ULandscapeComponent::FixupWeightmaps(const FGuid& InEditLayerGuid)
 			if (!LayersToDelete.IsEmpty())
 			{
 				TArray<FString> LayerStrings;
-				Algo::Transform(LayersToDelete, LayerStrings, [](ULandscapeLayerInfoObject* LayerInfo) { return LayerInfo ? LayerInfo->LayerName.ToString() : FString(TEXT("null")); });
+				Algo::Transform(LayersToDelete, LayerStrings, [](ULandscapeLayerInfoObject* LayerInfo) { return LayerInfo ? LayerInfo->LayerName.ToString() : FString("null"); });
 				FString LayersToDeleteString = *FString::Join(LayerStrings, TEXT(", "));
 
 				// Report the deletion info to MapCheck (no need for a warning as the fix is automatic and trivial) :
@@ -6004,7 +6004,7 @@ void ALandscapeProxy::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 	//  , so we should not assume the World is valid here
 	UWorld* World = GetWorld();
 
-	if (MemberPropertyName == FName(TEXT("RelativeScale3D")))
+	if (MemberPropertyName == FName("RelativeScale3D"))
 	{
 		// RelativeScale3D isn't even a property of ALandscapeProxy, it's a property of the root component
 		if (RootComponent)
@@ -6630,9 +6630,9 @@ void ALandscape::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 			bMaterialChanged = false;
 		}
 	}
-	else if (MemberPropertyName == FName(TEXT("RelativeScale3D")) ||
-			 MemberPropertyName == FName(TEXT("RelativeLocation")) ||
-			 MemberPropertyName == FName(TEXT("RelativeRotation")))
+	else if (MemberPropertyName == FName("RelativeScale3D") ||
+			 MemberPropertyName == FName("RelativeLocation") ||
+			 MemberPropertyName == FName("RelativeRotation"))
 	{
 		if (Info != nullptr)
 		{
@@ -6847,7 +6847,7 @@ void ULandscapeComponent::PostEditChangeProperty(FPropertyChangedEvent& Property
 
 	if ((MemberPropertyName == GET_MEMBER_NAME_CHECKED(ULandscapeComponent, OverrideMaterial))
 		|| (MemberPropertyName == GET_MEMBER_NAME_CHECKED(ULandscapeComponent, PerLODOverrideMaterials))
-		|| (SubPropertyName == FName(TEXT("MaterialPerLOD_Key"))))
+		|| (SubPropertyName == FName("MaterialPerLOD_Key")))
 	{
 		bool RecreateMaterialInstances = true;
 

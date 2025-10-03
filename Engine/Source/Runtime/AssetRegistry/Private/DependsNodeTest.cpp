@@ -150,7 +150,7 @@ bool FDependsNodeTest::RunTest(const FString& Parameters)
 		TArray<FAssetDependency> ReferencersStructs;
 		int NodeIndex = 0;
 		FDependsNode A;
-		FName IdentifierA(TEXT("IdentifierA"));
+		FName IdentifierA("IdentifierA");
 		A.SetIdentifier(IdentifierA);
 		FDependsNode* PointerA = &A;
 
@@ -736,7 +736,7 @@ bool FDependsNodeTest::RunTest(const FString& Parameters)
 	// GetPackageReferencers
 	{
 		FDependsNode A;
-		FName AName(TEXT("FDependsNodeA"));
+		FName AName("FDependsNodeA");
 		A.SetIdentifier(AName);
 		FDependsNode B;
 		A.AddDependency(&B, EDependencyCategory::Package, EDependencyProperty::None);

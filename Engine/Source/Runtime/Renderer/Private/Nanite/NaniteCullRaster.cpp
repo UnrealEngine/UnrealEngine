@@ -2409,29 +2409,29 @@ static FORCEINLINE const FString& GetRasterMaterialName(const FRasterizerPass& I
 	const bool bFixedFunctionBin = InRasterPass.RasterBin <= FGlobalResources::GetFixedFunctionBinMask();
 	if (bFixedFunctionBin)
 	{
-		static const FString Bin0	= TEXT("Fixed Function");
+		static const FString Bin0	= "Fixed Function";
 
-		static const FString Bin1	= TEXT("Fixed Function (TwoSided)");
-		static const FString Bin2	= TEXT("Fixed Function (Spline)");
-		static const FString Bin4	= TEXT("Fixed Function (Skinned)");
-		static const FString Bin8	= TEXT("Fixed Function (CastShadow)");
-		static const FString Bin16	= TEXT("Fixed Function (Voxel)");
+		static const FString Bin1	= "Fixed Function (TwoSided)";
+		static const FString Bin2	= "Fixed Function (Spline)";
+		static const FString Bin4	= "Fixed Function (Skinned)";
+		static const FString Bin8	= "Fixed Function (CastShadow)";
+		static const FString Bin16	= "Fixed Function (Voxel)";
 
 		// Note: Spline and Skinned are mutually exclusive
 
-		static const FString Bin9	= TEXT("Fixed Function (TwoSided | CastShadow)");
+		static const FString Bin9	= "Fixed Function (TwoSided | CastShadow)";
 
-		static const FString Bin3	= TEXT("Fixed Function (Spline | TwoSided)");
-		static const FString Bin10	= TEXT("Fixed Function (Spline | CastShadow)");
-		static const FString Bin11	= TEXT("Fixed Function (Spline | TwoSided | CastShadow)");
+		static const FString Bin3	= "Fixed Function (Spline | TwoSided)";
+		static const FString Bin10	= "Fixed Function (Spline | CastShadow)";
+		static const FString Bin11	= "Fixed Function (Spline | TwoSided | CastShadow)";
 
-		static const FString Bin5	= TEXT("Fixed Function (Skinned | TwoSided)");
-		static const FString Bin12	= TEXT("Fixed Function (Skinned | CastShadow)");
-		static const FString Bin13	= TEXT("Fixed Function (Skinned | TwoSided | CastShadow)");
+		static const FString Bin5	= "Fixed Function (Skinned | TwoSided)";
+		static const FString Bin12	= "Fixed Function (Skinned | CastShadow)";
+		static const FString Bin13	= "Fixed Function (Skinned | TwoSided | CastShadow)";
 
-		static const FString Bin20	= TEXT("Fixed Function (Voxel | Skinned)");
-		static const FString Bin24	= TEXT("Fixed Function (Voxel | CastShadow)");
-		static const FString Bin28	= TEXT("Fixed Function (Voxel | CastShadow | Skinned)");
+		static const FString Bin20	= "Fixed Function (Voxel | Skinned)";
+		static const FString Bin24	= "Fixed Function (Voxel | CastShadow)";
+		static const FString Bin28	= "Fixed Function (Voxel | CastShadow | Skinned)";
 
 		switch (InRasterPass.RasterBin)
 		{

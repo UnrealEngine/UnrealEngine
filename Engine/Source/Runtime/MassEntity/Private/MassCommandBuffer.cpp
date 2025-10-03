@@ -31,7 +31,7 @@ namespace UE::Mass::Command
 		TEXT("Set to true create a dedicated stat per type of command."), ECVF_Default);
 
 	/** CSV stat names */
-	static FString DefaultBatchedName = TEXT("BatchedCommand");
+	static FString DefaultBatchedName = "BatchedCommand";
 	static TMap<FName, TPair<FString, FAnsiString>> CommandBatchedFNames;
 
 	/** CSV custom stat names (ANSI) */

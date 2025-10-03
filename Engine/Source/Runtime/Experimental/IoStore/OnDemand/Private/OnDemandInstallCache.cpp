@@ -3114,7 +3114,7 @@ FResult FOnDemandInstallCache::Defrag(
 
 		if (!bPossibleToFreeBytes)
 		{
-			FString ErrorMessage = TEXT("Failed to defrag the install cache due to all data being referenced by the game");
+			FString ErrorMessage = "Failed to defrag the install cache due to all data being referenced by the game";
 			UE_LOG(LogIoStoreOnDemand, Error, TEXT("%s"), *ErrorMessage);
 			FInstallCacheErrorContext Ctx = MakeInstallCacheErrorContext(TotalCachedBytes);
 			Ctx.IoError = FIoStatus(EIoErrorCode::OutOfDiskSpace, ErrorMessage);
@@ -3754,7 +3754,7 @@ FCasAddr CreateCasTestAddr(uint64 Value)
 
 TEST_CASE("IoStore::OnDemand::InstallCache::Journal", "[IoStoreOnDemand][InstallCache]")
 {
-	const FString TestBaseDir = TEXT("TestTmpDir");
+	const FString TestBaseDir = "TestTmpDir";
 
 	SECTION("CreateJournalFile")
 	{
@@ -3943,7 +3943,7 @@ TEST_CASE("IoStore::OnDemand::InstallCache::Journal", "[IoStoreOnDemand][Install
 
 TEST_CASE("IoStore::OnDemand::InstallCache::Snapshot", "[IoStoreOnDemand][InstallCache]")
 {
-	const FString TestBaseDir = TEXT("TestTmpDir");
+	const FString TestBaseDir = "TestTmpDir";
 
 	SECTION("SaveLoadRoundtrip")
 	{

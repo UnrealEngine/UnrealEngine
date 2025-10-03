@@ -185,7 +185,7 @@ namespace UE::Dataflow
 		const int32 Index = String.Find("_v", ESearchCase::IgnoreCase, ESearchDir::FromEnd);
 		if (Index == INDEX_NONE)
 		{
-			return FName(TEXT("v1"));
+			return FName("v1");
 		}
 		else
 		{

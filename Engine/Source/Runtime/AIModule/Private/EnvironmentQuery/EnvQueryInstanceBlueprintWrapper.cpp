@@ -160,7 +160,7 @@ bool UEnvQueryInstanceBlueprintWrapper::IsSupportedForNetworking() const
 {
 	// this object can't be replicated, but there are dragons in the land of blueprint...
 	FEnvQueryInstance* InstancePtr = QueryInstance.Get();
-	FString InstigatorName = TEXT("not available in shipping");
+	FString InstigatorName = "not available in shipping";
 #if !UE_BUILD_SHIPPING
 	InstigatorName = *GetNameSafe(Instigator.Get());
 #endif // !UE_BUILD_SHIPPING

@@ -56,7 +56,7 @@ TEST_CASE_NAMED(FSpatialTraceStringOrViewTest, "System::Core::SpatialTrace::Stri
 
 	SECTION("String construction and access")
 	{
-		FString OriginalString = TEXT("TestString");
+		FString OriginalString = "TestString";
 		FStringOrView StringWrapper = FStringOrView::FromString(OriginalString);
 
 		TStringView<TCHAR> Retrieved = StringWrapper.GetView();
@@ -65,7 +65,7 @@ TEST_CASE_NAMED(FSpatialTraceStringOrViewTest, "System::Core::SpatialTrace::Stri
 
 	SECTION("Moved string construction")
 	{
-		FString MovedString = TEXT("MovedString");
+		FString MovedString = "MovedString";
 		const TCHAR* OrigDataPtr = *MovedString;
 		FStringOrView MovedWrapper = FStringOrView::FromString(MoveTemp(MovedString));
 
@@ -84,7 +84,7 @@ TEST_CASE_NAMED(FSpatialTraceCompileErrorTest, "System::Core::SpatialTrace::Comp
 	FInvalidSpec1 InvalidSpec1 = FInvalidSpec1::FromLiteral(TEXT("InvalidSpec1"));*/
 
 	// Error: Invalid display name type (not const TCHAR array)
-	/*FString NonConstName = TEXT("Invalid");
+	/*FString NonConstName = "Invalid";
 	UE_TRACE_SPATIAL_POINT_POS_SPEC_DECLARE(TestSpec, NonConstName);*/
 
 	// Error: Wrong parameter count

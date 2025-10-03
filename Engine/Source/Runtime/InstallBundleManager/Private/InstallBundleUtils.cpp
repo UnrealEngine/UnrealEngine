@@ -93,7 +93,7 @@ namespace InstallBundleUtil
 
 	const FString& GetInstallBundleSectionPrefix()
 	{
-		static FString Prefix(TEXT("InstallBundleDefinition ")); // trailing space intentional
+		static FString Prefix("InstallBundleDefinition "); // trailing space intentional
 		return Prefix;
 	}
 
@@ -471,20 +471,20 @@ namespace InstallBundleUtil
 	{
 		const FString& LexToString(ETimingStatNames InType)
 		{
-			static const FString TotalTime_Real(TEXT("TotalTime_Real"));
-			static const FString TotalTime_FG(TEXT("TotalTime_FG"));
-			static const FString TotalTime_BG(TEXT("TotalTime_BG"));
-			static const FString ChunkDBDownloadTime_Real(TEXT("ChunkDBDownloadTime_Real"));
-			static const FString ChunkDBDownloadTime_FG(TEXT("ChunkDBDownloadTime_FG"));
-			static const FString ChunkDBDownloadTime_BG(TEXT("ChunkDBDownloadTime_BG"));
-			static const FString InstallTime_Real(TEXT("InstallTime_Real"));
-			static const FString InstallTime_FG(TEXT("InstallTime_FG"));
-			static const FString InstallTime_BG(TEXT("InstallTime_BG"));
-			static const FString PSOTime_Real(TEXT("PSOTime_Real"));
-			static const FString PSOTime_FG(TEXT("PSOTime_FG"));
-			static const FString PSOTime_BG(TEXT("PSOTime_BG"));
+			static const FString TotalTime_Real("TotalTime_Real");
+			static const FString TotalTime_FG("TotalTime_FG");
+			static const FString TotalTime_BG("TotalTime_BG");
+			static const FString ChunkDBDownloadTime_Real("ChunkDBDownloadTime_Real");
+			static const FString ChunkDBDownloadTime_FG("ChunkDBDownloadTime_FG");
+			static const FString ChunkDBDownloadTime_BG("ChunkDBDownloadTime_BG");
+			static const FString InstallTime_Real("InstallTime_Real");
+			static const FString InstallTime_FG("InstallTime_FG");
+			static const FString InstallTime_BG("InstallTime_BG");
+			static const FString PSOTime_Real("PSOTime_Real");
+			static const FString PSOTime_FG("PSOTime_FG");
+			static const FString PSOTime_BG("PSOTime_BG");
 
-			static const FString Unknown(TEXT("<Unknown PersistentStats::ETimingStatNames Value>"));
+			static const FString Unknown("<Unknown PersistentStats::ETimingStatNames Value>");
 
 			switch (InType)
 			{
@@ -522,11 +522,11 @@ namespace InstallBundleUtil
 	
 		const FString& LexToString(ECountStatNames InType)
 		{
-			static const FString NumResumedFromBackground(TEXT("NumResumedFromBackground"));
-			static const FString NumResumedFromLaunch(TEXT("NumResumedFromLaunch"));
-			static const FString NumBackgrounded(TEXT("NumBackgrounded"));
+			static const FString NumResumedFromBackground("NumResumedFromBackground");
+			static const FString NumResumedFromLaunch("NumResumedFromLaunch");
+			static const FString NumBackgrounded("NumBackgrounded");
 
-			static const FString Unknown(TEXT("<Unknown PersistentStats::ETimingStatNames Value>"));
+			static const FString Unknown("<Unknown PersistentStats::ETimingStatNames Value>");
 
 			switch (InType)
 			{

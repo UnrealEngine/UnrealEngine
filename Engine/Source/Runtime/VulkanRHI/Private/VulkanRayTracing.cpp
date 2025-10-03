@@ -373,7 +373,7 @@ FVulkanRayTracingGeometry::FVulkanRayTracingGeometry(FRHICommandListBase& RHICmd
 {
 	INC_DWORD_STAT(STAT_VulkanRayTracingAllocatedBLAS);
 
-	DebugName = !Initializer.DebugName.IsNone() ? Initializer.DebugName : FDebugName(FName(TEXT("BLAS")));
+	DebugName = !Initializer.DebugName.IsNone() ? Initializer.DebugName : FDebugName(FName("BLAS"));
 	OwnerName = Initializer.OwnerName;
 
 	uint32 IndexBufferStride = 0;

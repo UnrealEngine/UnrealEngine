@@ -493,7 +493,7 @@ namespace GeometryCollection
 		bool bNeedsInit = false;
 		if (!Collection->HasAttribute("GUID", FTransformCollection::TransformGroup))
 		{
-			FManagedArrayCollection::FConstructionParameters Params(FName(""), false);
+			FManagedArrayCollection::FConstructionParameters Params(FName(), false);
 			Collection->AddAttribute<FGuid>("GUID", FTransformCollection::TransformGroup, Params);
 			bNeedsInit = true;
 		}

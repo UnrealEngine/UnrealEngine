@@ -131,7 +131,7 @@ namespace Audio
 		// IModularFeature name. Use this to register an implementation of IAudioCaptureDevice.
 		static FName GetModularFeatureName()
 		{
-			static FName AudioCaptureFeatureName = FName(TEXT("AudioCaptureStream"));
+			static FName AudioCaptureFeatureName = FName("AudioCaptureStream");
 			return AudioCaptureFeatureName;
 		}
 

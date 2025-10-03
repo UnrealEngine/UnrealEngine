@@ -388,7 +388,7 @@ namespace Audio
 
 	FString FMixerPlatformSDL::GetDefaultDeviceName()
 	{
-		static FString DefaultName(TEXT("Default SDL Audio Device."));
+		static FString DefaultName("Default SDL Audio Device.");
 		return DefaultName;
 	}
 

@@ -819,7 +819,7 @@ TUniquePtr<ISoundfieldEncodingSettingsProxy> FAmbisonicsSoundfieldSettings::Dupl
 
 FName GetUnrealAmbisonicsFormatName()
 {
-	static FName AmbisonicsSoundfieldFormatName = FName(TEXT("Unreal Ambisonics"));
+	static FName AmbisonicsSoundfieldFormatName = FName("Unreal Ambisonics");
 	return AmbisonicsSoundfieldFormatName;
 }
 

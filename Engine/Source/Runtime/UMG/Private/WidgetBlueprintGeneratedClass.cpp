@@ -367,8 +367,8 @@ void UWidgetBlueprintGeneratedClass::PostLoad()
 #if WITH_EDITOR
 	if ( GetLinkerUEVersion() < VER_UE4_RENAME_WIDGET_VISIBILITY )
 	{
-		static const FName Visiblity(TEXT("Visiblity"));
-		static const FName Visibility(TEXT("Visibility"));
+		static const FName Visiblity("Visiblity");
+		static const FName Visibility("Visibility");
 
 		for ( FDelegateRuntimeBinding& Binding : Bindings )
 		{

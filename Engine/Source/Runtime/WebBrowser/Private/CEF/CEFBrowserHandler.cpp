@@ -40,7 +40,7 @@ void LogCEFLoad(const FString &Msg, CefRefPtr<CefRequest> Request)
 #endif
 
 // Used to force returning custom content instead of performing a request.
-const FString CustomContentMethod(TEXT("X-GET-CUSTOM-CONTENT"));
+const FString CustomContentMethod("X-GET-CUSTOM-CONTENT");
 
 FCEFBrowserHandler::FCEFBrowserHandler(bool InUseTransparency, bool InInterceptLoadRequests, const TArray<FString>& InAltRetryDomains, const TArray<FString>& InAuthorizationHeaderAllowListURLS)
 : bUseTransparency(InUseTransparency), 
@@ -445,7 +445,7 @@ CefResourceRequestHandler::ReturnValue FCEFBrowserHandler::OnBeforeResourceLoad(
 	// Current thread is IO thread. We need to invoke BrowserWindow->GetResourceContent on the UI (aka Game) thread:
 	CefPostTask(TID_UI, new FCEFBrowserClosureTask(this, [=, this]()
 	{
-		const FString LanguageHeaderText(TEXT("Accept-Language"));
+		const FString LanguageHeaderText("Accept-Language");
 		const FString LocaleCode = FWebBrowserSingleton::GetCurrentLocaleCode();
 		CefRequest::HeaderMap HeaderMap;
 		Request->GetHeaderMap(HeaderMap);
@@ -626,7 +626,7 @@ CefRefPtr<CefResourceHandler> FCEFBrowserHandler::GetResourceHandler( CefRefPtr<
 		if (Request->GetPostData() && Request->GetPostData()->GetElementCount() > 0)
 		{
 			// get the mime type from Content-Type header (default to text/html to support old behavior)
-			FString MimeType = TEXT("text/html"); // default if not specified
+			FString MimeType = "text/html"; // default if not specified
 			CefRequest::HeaderMap HeaderMap;
 			Request->GetHeaderMap(HeaderMap);
 			auto ContentOverride = HeaderMap.find(TCHAR_TO_WCHAR(TEXT("Content-Type")));

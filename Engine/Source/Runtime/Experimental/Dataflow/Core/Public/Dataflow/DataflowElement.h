@@ -25,7 +25,7 @@ struct FDataflowBaseElement
 	virtual bool IsA(FName InType) const { return InType.ToString().Equals(StaticType().ToString());}
 	
 	/** Element name to be used to retrieve */
-	FString ElementName = TEXT("None");
+	FString ElementName = "None";
 
 	/** Parent element to build the hierarchy if necessary */
 	FDataflowBaseElement* ParentElement = nullptr;

@@ -345,7 +345,7 @@ public:
 
 private:
 	FString Url;
-	FString Verb = TEXT("GET");
+	FString Verb = "GET";
 	TMap<const FName, FString> Options;
 	TMap<FString, FString> Headers;
 	TSharedPtr<FArchive> ResponseBodyReceiveStream;

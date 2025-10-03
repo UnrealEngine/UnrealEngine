@@ -102,8 +102,8 @@ public:
 		FManagedType(EManagedArrayType InType, FName InName, FName InGroup)
 			: Type(InType), Name(InName), Group(InGroup) {}
 		EManagedArrayType Type = EManagedArrayType::FNoneType;
-		FName Name = "";
-		FName Group = "";
+		FName Name;
+		FName Group;
 	};
 
 	template<class T>

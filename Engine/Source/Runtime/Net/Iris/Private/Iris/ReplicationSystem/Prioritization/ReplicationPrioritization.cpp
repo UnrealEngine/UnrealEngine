@@ -19,7 +19,7 @@ namespace UE::Net::Private
 static_assert(InvalidNetObjectPrioritizerHandle == ~FNetObjectPrioritizerHandle(0), "ObjectIndexToPrioritizer code needs attention. Contact the UE Networking team.");
 static constexpr uint8 FReplicationPrioritization_InvalidNetObjectPrioritizerIndex = 0xFF;
 
-static const FName NAME_DefaultPrioritizer(TEXT("DefaultPrioritizer"));
+static const FName NAME_DefaultPrioritizer("DefaultPrioritizer");
 
 /**
  * Most logic in here revolves around batches. As such we need access to the Chunks.

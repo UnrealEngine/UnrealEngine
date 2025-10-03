@@ -769,7 +769,7 @@ FString FGenericPlatformHttp::GetUrlPath(const FStringView Url, const bool bIncl
 	// If bIncludeQueryString is false, bIncludeFragment must be false as well
 	check(bIncludeQueryString || !bIncludeFragment);
 
-	FString PathString(TEXT("/"));
+	FString PathString("/");
 
 	// Remove scheme
 	FStringView Scheme;

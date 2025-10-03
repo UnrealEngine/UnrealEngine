@@ -42,10 +42,10 @@ TAutoConsoleVariable<bool> CVarPanelDrawerToggle(
 
 #define LOCTEXT_NAMESPACE "TabManager"
 
-static const FString UE_TABMANAGER_OPENED_TAB_STRING = TEXT("OpenedTab");
-static const FString UE_TABMANAGER_CLOSED_TAB_STRING = TEXT("ClosedTab");
-static const FString UE_TABMANAGER_SIDEBAR_TAB_STRING = TEXT("SidebarTab");
-static const FString UE_TABMANAGER_INVALID_TAB_STRING = TEXT("InvalidTab");
+static const FString UE_TABMANAGER_OPENED_TAB_STRING = "OpenedTab";
+static const FString UE_TABMANAGER_CLOSED_TAB_STRING = "ClosedTab";
+static const FString UE_TABMANAGER_SIDEBAR_TAB_STRING = "SidebarTab";
+static const FString UE_TABMANAGER_INVALID_TAB_STRING = "InvalidTab";
 
 static FString StringFromTabState(ETabState::Type TabState)
 {
@@ -196,9 +196,9 @@ TSharedRef<FTabManager::FLayoutNode> FTabManager::FLayout::NewFromString_Helper(
 	{
 		static FTabManager::FArea::EWindowPlacement PlacementFromString( const FString& AsString )
 		{
-			static const FString Placement_NoWindow_Str = TEXT("Placement_NoWindow");
-			static const FString Placement_Automatic_Str = TEXT("Placement_Automatic");
-			static const FString Placement_Specified_Str = TEXT("Placement_Specified");
+			static const FString Placement_NoWindow_Str = "Placement_NoWindow";
+			static const FString Placement_Automatic_Str = "Placement_Automatic";
+			static const FString Placement_Specified_Str = "Placement_Specified";
 
 			if (AsString == Placement_NoWindow_Str)
 			{
@@ -221,8 +221,8 @@ TSharedRef<FTabManager::FLayoutNode> FTabManager::FLayout::NewFromString_Helper(
 
 		static EOrientation OrientationFromString( const FString& AsString )
 		{
-			static const FString Orient_Horizontal_Str = TEXT("Orient_Horizontal");
-			static const FString Orient_Vertical_Str = TEXT("Orient_Vertical");
+			static const FString Orient_Horizontal_Str = "Orient_Horizontal";
+			static const FString Orient_Vertical_Str = "Orient_Vertical";
 
 			if (AsString == Orient_Horizontal_Str)
 			{
@@ -2385,7 +2385,7 @@ TSharedPtr<SDockTab> FTabManager::SpawnTab(const FTabId& TabId, const TSharedPtr
 					]
 				];
 
-			const FTabId UnrecognizedId(FName(TEXT("Unrecognized")), ETabIdFlags::None);
+			const FTabId UnrecognizedId(FName("Unrecognized"), ETabIdFlags::None);
 			NewTabWidget->SetLayoutIdentifier(UnrecognizedId);
 		}
 		// If we can return nullptr, log it
@@ -3097,8 +3097,8 @@ void FTabManager::GetRecordableStats( int32& OutTabCount, TArray<TSharedPtr<SWin
 
 void FTabManager::FixLayoutLoadingPrimaryArea(const TSharedRef<FArea>& InPrimaryArea)
 {
-	FName LevelEditorTabId = FName(TEXT("LevelEditor"));
-	FName HomeScreenTabId = FName(TEXT("HomeScreen"));
+	FName LevelEditorTabId = FName("LevelEditor");
+	FName HomeScreenTabId = FName("HomeScreen");
 	const bool bIsHomeScreenEnabled = UE::Editor::HomeScreen::IsHomeScreenEnabled();
 
 	for (const TSharedRef<FLayoutNode>& Node : InPrimaryArea->GetChildNodes())

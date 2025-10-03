@@ -394,7 +394,7 @@ int FLwsWebSocket::LwsCallback(lws* Instance, lws_callback_reasons Reason, void*
 		// Getting a WSI_DESTROY before a connection has been established and no errors reported usually means there was a timeout establishing a connection
 		if (State == EState::Connecting)
 		{
-			FString CloseReasonString(TEXT("Connection timed out"));
+			FString CloseReasonString("Connection timed out");
 			UE_LOG(LogWebSockets, Verbose, TEXT("FLwsWebSocket[%d]::LwsCallback: Received LWS_CALLBACK_WSI_DESTROY, setting State=%s PreviousState=%s"), Identifier, ToString(EState::Error), ToString(State));
 		
 			{
@@ -454,8 +454,8 @@ int FLwsWebSocket::LwsCallback(lws* Instance, lws_callback_reasons Reason, void*
 			const bool bClosingByRequest = (State == EState::ClosingByRequest);
 			LwsConnection = nullptr;
 
-			static const FString LocalInitiatedReason = TEXT("Successfully closed connection to our peer");
-			static const FString PeerInitiatedReason = TEXT("Connection closed by peer");
+			static const FString LocalInitiatedReason = "Successfully closed connection to our peer";
+			static const FString PeerInitiatedReason = "Connection closed by peer";
 			FString CloseReasonString = bClosingByRequest ? LocalInitiatedReason : PeerInitiatedReason;
 			UE_LOG(LogWebSockets, Verbose, TEXT("FLwsWebSocket[%d]::LwsCallback: Received LWS_CALLBACK_CLOSED, setting State=%s CloseReason=%s PreviousState=%s"),
 				Identifier, ToString(EState::Closed), *CloseReasonString, ToString(State));
@@ -712,7 +712,7 @@ void FLwsWebSocket::ConnectInternal(struct lws_context &LwsContext)
 	int ParsedPort;
 	if (lws_parse_uri((char*)UrlUtf8.Get(), &UrlProtocol, &ParsedAddress, &ParsedPort, &TmpUrlPath))
 	{
-		FString Reason(TEXT("Bad URL"));
+		FString Reason("Bad URL");
 
 		UE_LOG(LogWebSockets, Verbose, TEXT("FLwsWebSocket[%d]::ConnectInternal: setting State=%s PreviousState=%s Reason=%s"),
 			Identifier, ToString(EState::Error), ToString(EState::Connecting), *Reason);
@@ -813,7 +813,7 @@ void FLwsWebSocket::ConnectInternal(struct lws_context &LwsContext)
 	}
 	else
 	{
-		FString Reason(TEXT("Could not initialize connection"));
+		FString Reason("Could not initialize connection");
 		
 		UE_LOG(LogWebSockets, Verbose, TEXT("FLwsWebSocket[%d]::ConnectInternal: setting State=%s PreviousState=%s Reason=%s"),
 			Identifier, ToString(EState::Error), ToString(EState::Connecting), *Reason);

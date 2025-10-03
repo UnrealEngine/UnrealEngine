@@ -5,7 +5,7 @@
 
 FName IEyeTrackerModule::GetModularFeatureName()
 {
-	static const FName EyeTrackerModularFeatureName(TEXT("EyeTracker"));
+	static const FName EyeTrackerModularFeatureName("EyeTracker");
 	return EyeTrackerModularFeatureName;
 }
 
@@ -20,7 +20,7 @@ class FEyeTrackerModule : public IEyeTrackerModule
 
 	FString GetModuleKeyName() const
 	{
-		return FString(TEXT("Default"));
+		return FString("Default");
 	}
 
 	virtual bool IsEyeTrackerConnected() const override { return false; }

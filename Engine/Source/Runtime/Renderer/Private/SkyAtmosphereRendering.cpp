@@ -2149,7 +2149,7 @@ void FSceneRenderer::RenderSkyAtmosphere(FRDGBuilder& GraphBuilder, const FMinim
 				const float ViewPortWidth = float(View.ViewRect.Width());
 				const float ViewPortHeight = float(View.ViewRect.Height());
 				FLinearColor TextColor(1.0f, 0.5f, 0.0f);
-				FString Text = TEXT("You are using a FastAerialPespective without FastSky, visuals might look wrong.");
+				FString Text = "You are using a FastAerialPespective without FastSky, visuals might look wrong.";
 				Canvas.DrawShadowedString(ViewPortWidth * 0.5f - Text.Len() * 7.0f, ViewPortHeight * 0.4f, *Text, GetStatsFont(), TextColor);
 			});
 		}

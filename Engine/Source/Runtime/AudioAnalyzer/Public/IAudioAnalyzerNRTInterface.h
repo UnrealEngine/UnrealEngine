@@ -102,7 +102,7 @@ namespace Audio
 		// analyzer factories
 		static FName GetModularFeatureName()
 		{
-			static FName AudioExtFeatureName = FName(TEXT("AudioAnalyzerNRTPlugin"));
+			static FName AudioExtFeatureName = FName("AudioAnalyzerNRTPlugin");
 			return AudioExtFeatureName;
 		}
 

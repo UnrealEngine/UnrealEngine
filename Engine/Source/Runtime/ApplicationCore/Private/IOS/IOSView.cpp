@@ -1223,7 +1223,7 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 */
 - (UIInterfaceOrientation)preferredInterfaceOrientationForPresentation
 {
-	FString PreferredLandscapeOrientation = "";
+	FString PreferredLandscapeOrientation;
 	bool bSupportsLandscapeLeft = false;
 	bool bSupportsLandscapeRight = false;
 

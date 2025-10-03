@@ -94,7 +94,7 @@ FString LexToString(const FMovieSceneWarpCounter& InCounter)
 {
 	if (InCounter.Num() == 0)
 	{
-		return FString(TEXT("[]"));
+		return FString("[]");
 	}
 
 	TStringBuilder<256> Builder;

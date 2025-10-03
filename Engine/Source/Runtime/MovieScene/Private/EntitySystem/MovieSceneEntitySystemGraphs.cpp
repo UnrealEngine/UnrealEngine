@@ -251,7 +251,7 @@ FString FMovieSceneEntitySystemGraph::ToString() const
 		TEXT("\tsubgraph cluster_flow_3 { label=\"Finalization\"; color=\"#aa42f5\";\n"),
 	};
 
-	FString ReferenceGraphString = TEXT("\tsubgraph cluster_references { label=\"Explicit Reference Graph (connections imply ownership)\"; color=\"#bfc74c\";\n");
+	FString ReferenceGraphString = "\tsubgraph cluster_references { label=\"Explicit Reference Graph (connections imply ownership)\"; color=\"#bfc74c\";\n";
 
 	TBitArray<> FlowFilter[4];
 	TBitArray<> ReferencedSystems;

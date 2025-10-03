@@ -123,7 +123,7 @@ bool FIOSAudioSoundBuffer::ReadCompressedInfo(USoundWave* InWave)
 		return DecompressionState->StreamCompressedInfo(InWave, &QualityInfo);
 	}
 
-	InWave->InitAudioResource(FName(TEXT("ADPCM")));
+	InWave->InitAudioResource(FName("ADPCM"));
 	if (InWave->GetResourceSize() <= 0)
 	{
 		InWave->RemoveAudioResource();

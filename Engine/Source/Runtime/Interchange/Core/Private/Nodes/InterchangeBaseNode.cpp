@@ -111,7 +111,7 @@ void UInterchangeBaseNode::InitializeNode(const FString& UniqueID, const FString
 
 FString UInterchangeBaseNode::GetTypeName() const
 {
-	const FString TypeName = TEXT("BaseNode");
+	const FString TypeName = "BaseNode";
 	return TypeName;
 }
 
@@ -209,7 +209,7 @@ bool UInterchangeBaseNode::ShouldHideAttribute(const UE::Interchange::FAttribute
 
 FString UInterchangeBaseNode::GetAttributeCategory(const UE::Interchange::FAttributeKey& NodeAttributeKey) const
 {
-	FString CategoryName = TEXT("Attributes");
+	FString CategoryName = "Attributes";
 	const FString NodeAttributeString = NodeAttributeKey.ToString();
 	if (NodeAttributeString.StartsWith(TEXT("UserDefined_")) && NodeAttributeString.EndsWith(TEXT("_Value")))
 	{

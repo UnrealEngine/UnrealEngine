@@ -456,7 +456,7 @@ static bool GetPakCacheForcePakProcessedReads()
 	static bool bInitialValue = (GPakCache_ForcePakProcessedReads = FParse::Param(FCommandLine::Get(), TEXT("ForcePakProcessReads")));
 	return GPakCache_ForcePakProcessedReads;
 }
-static FName GPakFakeCompression(TEXT("PakFakeCompression"));
+static FName GPakFakeCompression("PakFakeCompression");
 
 #endif
 
@@ -3975,7 +3975,7 @@ public:
 
 static void MappedFileTest(const TArray<FString>& Args)
 {
-	FString TestFile(TEXT("../../../Engine/Config/BaseDeviceProfiles.ini"));
+	FString TestFile("../../../Engine/Config/BaseDeviceProfiles.ini");
 	if (Args.Num() > 0)
 	{
 		TestFile = Args[0];

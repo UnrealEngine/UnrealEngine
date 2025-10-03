@@ -936,7 +936,7 @@ TUniquePtr<FArchive> FStorageServerPlatformFile::TryFindProjectStoreMarkerFile(I
 	TArray<FString> PotentialProjectStorePaths;
 	if (CustomProjectStorePath.IsEmpty())
 	{
-		FString RelativeStagedPath = TEXT("../../../");
+		FString RelativeStagedPath = "../../../";
 		FString RootPath = FPaths::RootDir();
 		FString PlatformName = GetCookedPlatformName();
 		FString CookedOutputPath = FPaths::Combine(FPaths::ProjectDir(), TEXT("Saved"), TEXT("Cooked"), PlatformName);
@@ -1389,7 +1389,7 @@ void FStorageServerPlatformFile::InitializeConnection()
 	{
 		if (!FApp::IsUnattended())
 		{
-			FString FailedConnectionTitle = TEXT("Failed to connect");
+			FString FailedConnectionTitle = "Failed to connect";
 			FString FailedConnectionText = FString::Printf(TEXT(
 				"Network data streaming failed to connect to any of the following data sources:\n\n%s\n\n"
 				"This can be due to the sources being offline, the Unreal Zen Storage process not currently running, "

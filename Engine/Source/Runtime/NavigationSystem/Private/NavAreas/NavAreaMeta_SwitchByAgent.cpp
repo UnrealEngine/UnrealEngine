@@ -83,7 +83,7 @@ void UNavAreaMeta_SwitchByAgent::UpdateAgentConfig()
 			DefNavSys->GetSupportedAgents().Num(), MaxAllowedAgents, *GetClass()->GetName());
 	}
 
-	const FString CustomNameMeta = TEXT("DisplayName");
+	const FString CustomNameMeta = "DisplayName";
 	for (int32 i = 0; i < MaxAllowedAgents; i++)
 	{
 		const FString PropName = FString::Printf(TEXT("Agent%dArea"), i);

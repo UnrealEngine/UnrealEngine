@@ -32,7 +32,7 @@ TWeakPtr<IAnalyticsProvider> FAnalyticsProviderBroadcast::GetAnalyticsProvider(c
 
 FAnalyticsProviderBroadcast::FAnalyticsProviderBroadcast()
 {
-	const FString TelemetryProviderSection(TEXT("StudioTelemetry.Provider"));
+	const FString TelemetryProviderSection("StudioTelemetry.Provider");
 
 	TArray<FString> SectionNames;
 

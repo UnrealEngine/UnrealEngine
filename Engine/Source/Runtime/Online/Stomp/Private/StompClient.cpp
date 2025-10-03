@@ -49,9 +49,9 @@ FStompClient::~FStompClient()
 
 void FStompClient::Connect(const FStompHeader& Header)
 {
-	static const FName LoginHeader(TEXT("login"));
-	static const FName PasscodeHeader(TEXT("passcode"));
-	static const FName HeartbeatHeader(TEXT("heart-beat"));
+	static const FName LoginHeader("login");
+	static const FName PasscodeHeader("passcode");
+	static const FName HeartbeatHeader("heart-beat");
 	ConnectHeader = Header;
 	if (!ConnectHeader.Contains(HeartbeatHeader))
 	{
@@ -198,12 +198,12 @@ void FStompClient::HandleWebSocketData(const void* Data, SIZE_T Length, SIZE_T B
 
 void FStompClient::HandleIncomingFrame(const uint8* Data, SIZE_T Length)
 {
-	static const FName ReceiptHeader(TEXT("receipt-id"));
-	static const FName HeartBeatHeader(TEXT("heart-beat"));
-	static const FName MessageHeader(TEXT("message"));
-	static const FName VersionHeader(TEXT("version"));
-	static const FName SessionHeader(TEXT("session"));
-	static const FName ServerHeader(TEXT("server"));
+	static const FName ReceiptHeader("receipt-id");
+	static const FName HeartBeatHeader("heart-beat");
+	static const FName MessageHeader("message");
+	static const FName VersionHeader("version");
+	static const FName SessionHeader("session");
+	static const FName ServerHeader("server");
 
 	LastReceivedFrame = FDateTime::UtcNow();
 	bReportedNoHeartbeatError = false;

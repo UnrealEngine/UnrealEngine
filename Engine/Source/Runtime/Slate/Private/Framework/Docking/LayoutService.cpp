@@ -126,7 +126,7 @@ static FString GetLayoutStringFromIni(const FString& LayoutString, bool& bOutIsJ
 
 const FString& FLayoutSaveRestore::GetAdditionalLayoutConfigIni()
 {
-	static const FString IniSectionAdditionalConfig = TEXT("SlateAdditionalLayoutConfig");
+	static const FString IniSectionAdditionalConfig = "SlateAdditionalLayoutConfig";
 	return IniSectionAdditionalConfig;
 }
 

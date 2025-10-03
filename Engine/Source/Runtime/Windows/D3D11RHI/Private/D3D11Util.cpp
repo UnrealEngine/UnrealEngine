@@ -91,7 +91,7 @@ FString GetD3D11ErrorString(HRESULT ErrorCode, ID3D11Device* Device)
 	if(ErrorCode == DXGI_ERROR_DEVICE_REMOVED && Device)
 	{
 		HRESULT hResDeviceRemoved = Device->GetDeviceRemovedReason();
-		ErrorCodeText += FString(TEXT(" ")) + GetD3D11DeviceHungErrorString(hResDeviceRemoved);
+		ErrorCodeText += FString(" ") + GetD3D11DeviceHungErrorString(hResDeviceRemoved);
 	}
 
 	return ErrorCodeText;
@@ -101,7 +101,7 @@ FString GetD3D11ErrorString(HRESULT ErrorCode, ID3D11Device* Device)
 
 static FString GetD3D11TextureFlagString(uint32 TextureFlags)
 {
-	FString TextureFormatText = TEXT("");
+	FString TextureFormatText;
 
 	if (TextureFlags & D3D11_BIND_RENDER_TARGET)
 	{
@@ -415,13 +415,13 @@ void VerifyD3D11CreateViewResult(HRESULT D3DResult, const ANSICHAR* Code, const 
 
 void VerifyD3D11CreateViewResult(HRESULT D3DResult, const ANSICHAR* Code, const ANSICHAR* Filename, uint32 Line, ID3D11Device* Device, FRHITexture* Texture, const D3D11_UNORDERED_ACCESS_VIEW_DESC& Desc)
 {
-	const FString TextureName = Texture ? Texture->GetName().ToString() : FString(TEXT("<Unknown>"));
+	const FString TextureName = Texture ? Texture->GetName().ToString() : FString("<Unknown>");
 	VerifyD3D11CreateViewResult(D3DResult, Code, Filename, Line, Device, TextureName, Desc);
 }
 
 void VerifyD3D11CreateViewResult(HRESULT D3DResult, const ANSICHAR* Code, const ANSICHAR* Filename, uint32 Line, ID3D11Device* Device, FRHIBuffer* Buffer, const D3D11_UNORDERED_ACCESS_VIEW_DESC& Desc)
 {
-	FString BufferName = FString(TEXT("<Unknown>"));
+	FString BufferName = FString("<Unknown>");
 #if ENABLE_RHI_VALIDATION
 	if (Buffer)
 	{

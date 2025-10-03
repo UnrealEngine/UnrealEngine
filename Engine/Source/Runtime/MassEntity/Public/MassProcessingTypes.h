@@ -188,7 +188,7 @@ struct FMassProcessorOrderInfo
 		GroupEnd
 	};
 
-	FName Name = TEXT("");
+	FName Name;
 	UMassProcessor* Processor = nullptr;
 	EDependencyNodeType NodeType = EDependencyNodeType::Invalid;
 	TArray<FName> Dependencies;

@@ -244,7 +244,7 @@ void SWidgetBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet, const FNam
 
 TSharedRef<SWidget> SWidgetBlock::FindTextBlockWidget( TSharedRef<SWidget> Content )
 {
-	if (Content->GetType() == FName(TEXT("STextBlock")))
+	if (Content->GetType() == FName("STextBlock"))
 	{
 		return Content;
 	}

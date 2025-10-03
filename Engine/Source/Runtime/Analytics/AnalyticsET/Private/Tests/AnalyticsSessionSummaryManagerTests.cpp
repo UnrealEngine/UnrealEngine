@@ -40,12 +40,12 @@ public:
 
 bool FAnalyticsSessionSummaryManagerAutomationTest::RunTest(const FString& Parameters)
 {
-	const FString PrincipalProcessName       = TEXT("DummyPrincipal");
-	const FString SubsidiaryProcessName      = TEXT("DummySubsidiary");
+	const FString PrincipalProcessName       = "DummyPrincipal";
+	const FString SubsidiaryProcessName      = "DummySubsidiary";
 	const FString ProcessGroupId             = FGuid::NewGuid().ToString(EGuidFormats::Digits);
-	const FString PrincipalProcessUserId     = TEXT("DummyUserId");
-	const FString PrincipalProcessAppId      = TEXT("DummyAppId");
-	const FString PrincipalProcessAppVersion = TEXT("DummyAppVersion");
+	const FString PrincipalProcessUserId     = "DummyUserId";
+	const FString PrincipalProcessAppId      = "DummyAppId";
+	const FString PrincipalProcessAppVersion = "DummyAppVersion";
 	const FString PrincipalProcessSessionId  = FGuid::NewGuid().ToString(EGuidFormats::DigitsWithHyphensInBraces);
 	const FString SavedDir                   = FPaths::AutomationTransientDir() / TEXT("AnalyticsTest");
 

@@ -4,7 +4,7 @@
 
 namespace Chaos
 {
-	FString FSharedDebugName::DefaultName = FString(TEXT("NoName"));
+	FString FSharedDebugName::DefaultName = FString("NoName");
 
 #if CHAOS_DEBUG_NAME
 	FSharedDebugName::FSharedDebugName(const FString& S)

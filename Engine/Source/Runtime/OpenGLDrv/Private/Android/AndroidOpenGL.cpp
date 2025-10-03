@@ -409,7 +409,7 @@ bool PlatformInitOpenGL()
 		}
 		else
 		{
-			FString Message = TEXT("");
+			FString Message;
 
 			if (bES32Supported)
 			{

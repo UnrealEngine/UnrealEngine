@@ -200,7 +200,7 @@ namespace GameplayTagUtil
 //////////////////////////////////////////////////////////////////////
 // FGameplayTagSource
 
-static const FName NAME_Native = FName(TEXT("Native"));
+static const FName NAME_Native = FName("Native");
 static const FName NAME_DefaultGameplayTagsIni("DefaultGameplayTags.ini");
 
 FString FGameplayTagSource::GetConfigFileName() const
@@ -1095,7 +1095,7 @@ UE_AUTORTFM_ALWAYS_OPEN void UGameplayTagsManager::InitializeManager()
 void UGameplayTagsManager::PopulateTreeFromDataTable(class UDataTable* InTable)
 {
 	checkf(GameplayRootTag.IsValid(), TEXT("ConstructGameplayTagTree() must be called before PopulateTreeFromDataTable()"));
-	static const FString ContextString(TEXT("UGameplayTagsManager::PopulateTreeFromDataTable"));
+	static const FString ContextString("UGameplayTagsManager::PopulateTreeFromDataTable");
 	
 	TArray<FGameplayTagTableRow*> TagTableRows;
 	InTable->GetAllRows<FGameplayTagTableRow>(ContextString, TagTableRows);

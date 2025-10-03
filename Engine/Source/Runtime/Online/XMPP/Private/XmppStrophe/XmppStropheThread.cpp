@@ -113,7 +113,7 @@ void FXmppStropheThread::SendQueuedStanza()
 		if (StanzaSendQueue.Dequeue(StanzaPtr))
 		{
 			// Add a Correlation Id if we haven't set one already
-			static const FString CorrelationId(TEXT("corr-id"));
+			static const FString CorrelationId("corr-id");
 			if (!StanzaPtr->HasAttribute(CorrelationId))
 			{
 				StanzaPtr->SetAttribute(CorrelationId, FGuid::NewGuid().ToString());

@@ -88,7 +88,7 @@ int32 UMaterialExpressionLandscapeLayerCoords::Compile(class FMaterialCompiler* 
 
 void UMaterialExpressionLandscapeLayerCoords::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("Landscape Coords")));
+	OutCaptions.Add(FString("Landscape Coords"));
 }
 
 #endif // WITH_EDITOR

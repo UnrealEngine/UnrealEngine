@@ -281,7 +281,7 @@ namespace Chaos
 			}
 
 #if DEBUG_HULL_GENERATION
-			FString InitialFacesString(TEXT("Generated Initial Hull: "));
+			FString InitialFacesString("Generated Initial Hull: ");
 			FConvexFace* Current = Faces;
 			while(Current)
 			{
@@ -1147,7 +1147,7 @@ namespace Chaos
 			while(Queue.Num())
 			{
 #if DEBUG_HULL_GENERATION
-				FString QueueString(TEXT("\t Queue ("));
+				FString QueueString("\t Queue (");
 				for (const FHalfEdge* QueuedEdge : Queue)
 				{
 					QueueString += FString::Printf(TEXT(" [%d - %d] "), QueuedEdge->Vertex, QueuedEdge->Next->Vertex);
@@ -1221,7 +1221,7 @@ namespace Chaos
 			}
 #endif
 
-			FString HorizonString(TEXT("> Final Horizon: ("));
+			FString HorizonString("> Final Horizon: (");
 			for (const FHalfEdge* HorizonEdge : HorizonEdges)
 			{
 				HorizonString += FString::Printf(TEXT("%d (%d)"), HorizonEdge->Vertex, HorizonEdge->Next->Vertex);
@@ -1322,14 +1322,14 @@ namespace Chaos
 			}
 
 #if DEBUG_HULL_GENERATION
-			FString NewFaceString(TEXT("\tNew Faces: "));
+			FString NewFaceString("\tNew Faces: ");
 			for(const FConvexFace* Face : NewFaces)
 			{
 				NewFaceString += FString::Printf(TEXT("(%d %d %d) "), Face->FirstEdge->Vertex, Face->FirstEdge->Next->Vertex, Face->FirstEdge->Prev->Vertex);
 			}
 			UE_LOG(LogChaos, VeryVerbose, TEXT("%s"), *NewFaceString);
 
-			FString DeleteFaceString(TEXT("\tDelete Faces: "));
+			FString DeleteFaceString("\tDelete Faces: ");
 			for(const FConvexFace* Face : FacesToDelete)
 			{
 				DeleteFaceString += FString::Printf(TEXT("(%d %d %d) "), Face->FirstEdge->Vertex, Face->FirstEdge->Next->Vertex, Face->FirstEdge->Prev->Vertex);

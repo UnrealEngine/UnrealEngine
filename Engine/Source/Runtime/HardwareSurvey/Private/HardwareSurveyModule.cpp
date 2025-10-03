@@ -216,7 +216,7 @@ protected:
 
 	FString HardwareSurveyGetResolutionClass(uint32 LargestDisplayHeight)
 	{
-		FString ResolutionClass = TEXT("720");
+		FString ResolutionClass = "720";
 
 		if (LargestDisplayHeight < 700)
 		{
@@ -268,9 +268,9 @@ protected:
 
 			Analytics->RecordEvent(TEXT("Hardware.WEI.1"), HardwareWEIAttribs);
 
-			FString MainGPUName(TEXT("Unknown"));
+			FString MainGPUName("Unknown");
 			float MainGPUVRAMMB = 0.0f;
-			FString MainGPUDriverVer(TEXT("UnknownVersion"));
+			FString MainGPUDriverVer("UnknownVersion");
 			if (SurveyResults.DisplayCount > 0)
 			{
 				MainGPUName = SurveyResults.RHIAdapter.AdapterName;

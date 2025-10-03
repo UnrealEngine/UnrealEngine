@@ -68,7 +68,7 @@ public:
 			if(!ActivationEvent.IsEmpty())
 			{
 				NSString* ActivationEventString = [NSString stringWithFString:ActivationEvent];
-				NSString* LocalString = [NSString stringWithFString:FString(TEXT("Local"))];
+				NSString* LocalString = [NSString stringWithFString:FString("Local")];
 				if (ActivationEventString != nil && LocalString != nil)
 				{
 					NSDictionary* Dict = [NSDictionary dictionaryWithObjectsAndKeys: ActivationEventString, @"ActivationEvent", LocalString, @"NotificationType", nil];

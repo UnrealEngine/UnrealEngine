@@ -12,7 +12,7 @@ FSocketSubsystemMac* FSocketSubsystemMac::SocketSingleton = NULL;
 
 FName CreateSocketSubsystem( FSocketSubsystemModule& SocketSubsystemModule )
 {
-	FName SubsystemName(TEXT("MAC"));
+	FName SubsystemName("MAC");
 	// Create and register our singleton factor with the main online subsystem for easy access
 	FSocketSubsystemMac* SocketSubsystem = FSocketSubsystemMac::Create();
 	FString Error;
@@ -30,7 +30,7 @@ FName CreateSocketSubsystem( FSocketSubsystemModule& SocketSubsystemModule )
 
 void DestroySocketSubsystem( FSocketSubsystemModule& SocketSubsystemModule )
 {
-	SocketSubsystemModule.UnregisterSocketSubsystem(FName(TEXT("MAC")));
+	SocketSubsystemModule.UnregisterSocketSubsystem(FName("MAC"));
 	FSocketSubsystemMac::Destroy();
 }
 

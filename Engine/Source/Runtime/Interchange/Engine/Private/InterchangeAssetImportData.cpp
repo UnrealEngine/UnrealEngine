@@ -178,7 +178,7 @@ void UInterchangeAssetImportData::Serialize(FArchive& Ar)
 			// nodes/attributes/pipelines into those byte buffers themselves: While saving into the memory buffers we'll always just be
 			// saving with the latest custom versions anyway.
 
-			const static FString DebugContext = TEXT("UInterchangeAssetImportData::Serialize");
+			const static FString DebugContext = "UInterchangeAssetImportData::Serialize";
 			const TArray<FCustomVersionDifference> VersionDifferences = FCurrentCustomVersions::Compare(
 				CachedCustomVersions.GetAllVersions(),
 				*DebugContext

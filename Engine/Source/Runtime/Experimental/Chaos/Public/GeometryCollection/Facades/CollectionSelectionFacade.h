@@ -86,12 +86,12 @@ namespace GeometryCollection::Facades
 		/**
 		* Add the indices to the FVertexSetInterface::BoundGroup
 		*/
-		CHAOS_API FSelectionKey AddSelection(const int32 BoneIndex, const TArray<int32>& Indices, FName DependencyGroup, FName BoneDependencyGroup = FName(""));
+		CHAOS_API FSelectionKey AddSelection(const int32 BoneIndex, const TArray<int32>& Indices, FName DependencyGroup, FName BoneDependencyGroup = FName());
 
 		/**
 		* Add the indices to the FVertexSetInterface::BoundGroup
 		*/
-		CHAOS_API FSelectionKey AddSelection(const int32 BoneIndex, const TArray<int32>& Indices, const TArray<float>& Weights, FName DependencyGroup, FName BoneDependencyGroup = FName(""));
+		CHAOS_API FSelectionKey AddSelection(const int32 BoneIndex, const TArray<int32>& Indices, const TArray<float>& Weights, FName DependencyGroup, FName BoneDependencyGroup = FName());
 
 		/**
 		* Return the vertex list from the given key 

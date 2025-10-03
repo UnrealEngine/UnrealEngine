@@ -196,7 +196,7 @@ void FCookOnTheFlyPackageStoreBackend::AddPackages(TArray<FPackageStoreEntryReso
 			}
 			else
 			{
-				FailedName = FName(TEXT("<Unknown>"));
+				FailedName = FName("<Unknown>");
 			}
 
 			UE_LOG(LogCookOnTheFly, Warning, TEXT("0x%s [Failed]. Failed to cook package %s."),

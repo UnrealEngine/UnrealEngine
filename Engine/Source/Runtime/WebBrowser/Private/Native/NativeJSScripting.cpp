@@ -12,7 +12,7 @@
 
 namespace NativeFuncs
 {
-	const FString ExecuteMethodCommand = TEXT("ExecuteUObjectMethod");
+	const FString ExecuteMethodCommand = "ExecuteUObjectMethod";
 
 	typedef TSharedRef<TJsonWriter<>> FJsonWriterRef;
 
@@ -253,7 +253,7 @@ FString FNativeJSScripting::ConvertObject(UObject* Object)
 	UClass* Class = Object->GetClass();
 
 	bool first = true;
-	FString Result = TEXT("(function(){ return Object.create({");
+	FString Result = "(function(){ return Object.create({";
 	for (TFieldIterator<UFunction> FunctionIt(Class, EFieldIteratorFlags::IncludeSuper); FunctionIt; ++FunctionIt)
 	{
 		UFunction* Function = *FunctionIt;

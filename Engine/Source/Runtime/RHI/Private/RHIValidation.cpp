@@ -2697,7 +2697,7 @@ namespace RHIValidation
 		if (bOutputBreadcrumbLog)
 		{
 			int32 Levels = CountLevels(Node);
-			FString Output = TEXT("");
+			FString Output;
 			for (int32 Index = 0; Index < Levels; ++Index)
 			{
 				Output += TEXT("\t");
@@ -3024,7 +3024,7 @@ namespace RHIValidation
 
 		if (UniformBufferUsage != UniformBuffer_MultiFrame && AllocatedFrameID < ValidateRHI->RHIThreadFrameID)
 		{
-			FString ErrorMessage = TEXT("Non MultiFrame Uniform buffer has been allocated in a previous frame. The data could have been deleted already!");
+			FString ErrorMessage = "Non MultiFrame Uniform buffer has been allocated in a previous frame. The data could have been deleted already!";
 			if (AllocatedCallstack != nullptr)
 			{
 				ErrorMessage += FString::Printf(TEXT("\nAllocation callstack: (void**)0x%p,32"), AllocatedCallstack);

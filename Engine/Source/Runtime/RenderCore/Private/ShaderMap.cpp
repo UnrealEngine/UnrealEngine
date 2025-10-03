@@ -97,8 +97,8 @@ FAutoConsoleCommandWithArgsAndOutputDevice GListShaderMapsCmd(
 			FScopeLock SMAccess(&GAllShaderMapsGuard);
 			for (FShaderMapBase* ShaderMap : GAllShaderMaps)
 			{
-				FString FriendlyName = TEXT("Unknown");
-				FString OwnerName = TEXT("Unknown");
+				FString FriendlyName = "Unknown";
+				FString OwnerName = "Unknown";
 				uint32 CodeSize = ShaderMap->GetFrozenContentSize();
 				bool bUseForRendering = false;
 

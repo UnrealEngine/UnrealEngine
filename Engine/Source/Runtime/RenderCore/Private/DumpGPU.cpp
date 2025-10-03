@@ -224,8 +224,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDumpBufferPass, )
 	RDG_BUFFER_ACCESS(Buffer, ERHIAccess::CopySrc)
 END_SHADER_PARAMETER_STRUCT()
 
-const FName GDumpGPUTextureFenceName(TEXT("DumpGPU.TextureFence"));
-const FName GDumpGPUBufferFenceName(TEXT("DumpGPU.BufferFence"));
+const FName GDumpGPUTextureFenceName("DumpGPU.TextureFence");
+const FName GDumpGPUBufferFenceName("DumpGPU.BufferFence");
 
 }
 
@@ -602,7 +602,7 @@ public:
 		if (Ar)
 		{
 			{
-				FString CSVLine = TEXT("CVar,Type,SetBy,Value\n");
+				FString CSVLine = "CVar,Type,SetBy,Value\n";
 				FStringView CSVLineView(CSVLine);
 
 				auto Src = StringCast<ANSICHAR>(CSVLineView.GetData(), CSVLineView.Len());
@@ -2260,7 +2260,7 @@ void FRDGResourceDumpContext::Start()
 			const TCHAR* OpenGPUDumpViewerShName = TEXT("OpenGPUDumpViewer.sh");
 
 			const TCHAR* ViewerHTML = TEXT("GPUDumpViewer.html");
-			FString DumpGPUViewerSourcePath = FPaths::EngineDir() + FString(TEXT("Extras")) / TEXT("GPUDumpViewer");
+			FString DumpGPUViewerSourcePath = FPaths::EngineDir() + FString("Extras") / TEXT("GPUDumpViewer");
 
 			PlatformFile.CopyFile(*(this->DumpingDirectoryPath / ViewerHTML), *(DumpGPUViewerSourcePath / ViewerHTML));
 			PlatformFile.CopyFile(*(this->DumpingDirectoryPath / OpenGPUDumpViewerBatName), *(DumpGPUViewerSourcePath / OpenGPUDumpViewerBatName));

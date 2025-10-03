@@ -1161,9 +1161,9 @@ namespace UE::WindowsApplication::RawInputThread
 
 namespace UE::WindowsInput
 {
-	static const FName InputClassName = TEXT("WindowsApplication");
-	static const FString KBMInputHardwareName = TEXT("KBM");
-	static const FString TouchInputHardwareName = TEXT("MobileTouch");
+	static const FName InputClassName = "WindowsApplication";
+	static const FString KBMInputHardwareName = "KBM";
+	static const FString TouchInputHardwareName = "MobileTouch";
 };
 
 static bool ShouldSimulateRawInput()

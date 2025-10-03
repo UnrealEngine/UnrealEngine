@@ -734,7 +734,7 @@ namespace BuildPatchServices
 			// Log the information.
 			TArray<FString> TagArrayB = TagsB.Array();
 			Algo::Sort(TagArrayB);
-			FString UntaggedLog(TEXT("(untagged)"));
+			FString UntaggedLog("(untagged)");
 			FString TagLogList = FString::Join(TagArrayB, TEXT(", "));
 			if (TagLogList.IsEmpty() || TagLogList.StartsWith(TEXT(", ")))
 			{

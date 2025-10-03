@@ -6,7 +6,7 @@
 
 namespace CharRangeConstants
 {
-	static const FString EscapedCharacters = TEXT("-\\");
+	static const FString EscapedCharacters = "-\\";
 	static const TCHAR EscapeCharacter = TEXT('\\');
 	static const TCHAR RangeSeparator = TEXT('-');
 }

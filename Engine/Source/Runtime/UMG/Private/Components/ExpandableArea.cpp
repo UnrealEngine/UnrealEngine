@@ -15,8 +15,8 @@
 /////////////////////////////////////////////////////
 // UExpandableArea
 
-static const FName HeaderName(TEXT("Header"));
-static const FName BodyName(TEXT("Body"));
+static const FName HeaderName("Header");
+static const FName BodyName("Body");
 
 UExpandableArea::UExpandableArea(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

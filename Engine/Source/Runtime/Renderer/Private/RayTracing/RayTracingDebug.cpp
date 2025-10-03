@@ -2077,25 +2077,25 @@ void FDeferredShadingSceneRenderer::RayTracingDisplayPicking(const FRayTracingPi
 	Writer.DrawLine(FText::FromString(FString::Printf(TEXT("ContributionToHitGroup: %u"), PickingFeedback.InstanceContributionToHitGroupIndex)), 10, FColor::Yellow);
 	{
 		const ERayTracingInstanceFlags Flags = (ERayTracingInstanceFlags)PickingFeedback.Flags;
-		FString FlagNames(TEXT(""));
+		FString FlagNames;
 		if (EnumHasAnyFlags(Flags, ERayTracingInstanceFlags::TriangleCullDisable))
 		{
-			FlagNames += FString(TEXT("CullDisable "));
+			FlagNames += FString("CullDisable ");
 		}
 
 		if (EnumHasAnyFlags(Flags, ERayTracingInstanceFlags::TriangleCullReverse))
 		{
-			FlagNames += FString(TEXT("CullReverse "));
+			FlagNames += FString("CullReverse ");
 		}
 
 		if (EnumHasAnyFlags(Flags, ERayTracingInstanceFlags::ForceOpaque))
 		{
-			FlagNames += FString(TEXT("ForceOpaque "));
+			FlagNames += FString("ForceOpaque ");
 		}
 
 		if (EnumHasAnyFlags(Flags, ERayTracingInstanceFlags::ForceNonOpaque))
 		{
-			FlagNames += FString(TEXT("ForceNonOpaque "));
+			FlagNames += FString("ForceNonOpaque ");
 		}
 
 		Writer.DrawLine(FText::FromString(FString::Printf(TEXT("Flags: %u - %s"), PickingFeedback.Flags, *FlagNames)), 10, FColor::Yellow);

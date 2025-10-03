@@ -141,7 +141,7 @@ void FSQCapture::SerializeChaosBuffers(Chaos::FChaosArchive& Ar, int32 Version, 
 
 void FSQCapture::Serialize(Chaos::FChaosArchive& Ar)
 {
-	static const FName SQCaptureName = TEXT("SQCapture");
+	static const FName SQCaptureName = "SQCapture";
 	Chaos::FChaosArchiveScopedMemory ScopedMemory(Ar, SQCaptureName, false);
 
 	int32 Version = 2;

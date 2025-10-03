@@ -156,7 +156,7 @@ protected:
 	
 	/** Data flow terminal path for evaluation */
 	UPROPERTY(Transient, SkipSerialization)
-	FString DataflowTerminal = "";
+	FString DataflowTerminal;
 	
 	/** Data flow terminal path for evaluation */
 	UPROPERTY(Transient, SkipSerialization)

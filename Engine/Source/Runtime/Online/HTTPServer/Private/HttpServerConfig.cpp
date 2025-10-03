@@ -8,7 +8,7 @@ DEFINE_LOG_CATEGORY(LogHttpServerConfig)
 
 const FHttpServerListenerConfig FHttpServerConfig::GetListenerConfig(uint32 Port) 
 {
-	static const FString IniSectionName(TEXT("HTTPServer.Listeners"));
+	static const FString IniSectionName("HTTPServer.Listeners");
 
 	// Code default values
 	FHttpServerListenerConfig Config;
@@ -57,7 +57,7 @@ const FHttpServerListenerConfig FHttpServerConfig::GetListenerConfig(uint32 Port
 
 const FHttpServerConnectionConfig FHttpServerConfig::GetConnectionConfig()
 {
-	static const FString IniSectionName(TEXT("HTTPServer.Connections"));
+	static const FString IniSectionName("HTTPServer.Connections");
 
 	// Code default values
 	FHttpServerConnectionConfig Config;

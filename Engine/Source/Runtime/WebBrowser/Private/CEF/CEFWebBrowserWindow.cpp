@@ -2433,11 +2433,11 @@ bool FCEFWebBrowserWindow::OnBeforeBrowse( CefRefPtr<CefBrowser> Browser, CefRef
 
 FString URLRequestSTatusToString(const CefResourceRequestHandler::URLRequestStatus& Status)
 {
-	const static FString URLRequestStatus_Success(TEXT("SUCCESS"));
-	const static FString URLRequestStatus_IoPending(TEXT("IO_PENDING"));
-	const static FString URLRequestStatus_Canceled(TEXT("CANCELED"));
-	const static FString URLRequestStatus_Failed(TEXT("FAILED"));
-	const static FString URLRequestStatus_Unknown(TEXT("UNKNOWN"));
+	const static FString URLRequestStatus_Success("SUCCESS");
+	const static FString URLRequestStatus_IoPending("IO_PENDING");
+	const static FString URLRequestStatus_Canceled("CANCELED");
+	const static FString URLRequestStatus_Failed("FAILED");
+	const static FString URLRequestStatus_Unknown("UNKNOWN");
 
 	FString StatusStr;
 	switch (Status)

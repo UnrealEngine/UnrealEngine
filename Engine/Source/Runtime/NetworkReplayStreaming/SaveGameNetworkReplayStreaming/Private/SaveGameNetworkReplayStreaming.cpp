@@ -28,7 +28,7 @@ TAutoConsoleVariable<FString> CVarSaveGameFilterEventGroup(
 	TEXT("When set to a non-empty string, only replay events in the specified group will be saved to header meta-data.")
 );
 
-static const FString SaveReplayExt(TEXT(".sav_rep"));
+static const FString SaveReplayExt(".sav_rep");
 #define ReplaySaveFileFormat TEXT("rep_%d.sav_rep")
 #define ReplayMetaSaveFileFormat TEXT("repmet_%d.sav_rep")
 
@@ -1884,13 +1884,13 @@ const FString& FSaveGameNetworkReplayStreamer::GetDefaultDemoSavePath()
 const FString& FSaveGameNetworkReplayStreamer::GetTempDemoRelativeSavePath()
 {
 	// Allow for cleanup of the local playback.replay file if needed
-	static const FString TempDemoSavePath(TEXT("Temp/"));
+	static const FString TempDemoSavePath("Temp/");
 	return TempDemoSavePath;
 }
 
 const FString& FSaveGameNetworkReplayStreamer::GetDefaultPlaybackName()
 {
-	static const FString DefaultPlaybackName(TEXT("Playback"));
+	static const FString DefaultPlaybackName("Playback");
 	return DefaultPlaybackName;
 }
 

@@ -86,7 +86,7 @@ bool Audio::FAudioCaptureAudioUnitStream::GetCaptureDeviceInfo(FCaptureDeviceInf
 		case Audio::DefaultDeviceIndex:
 		case kRemoteIODeviceIndex:
 		{
-			OutInfo.DeviceName = FString(TEXT("Remote IO Audio Component"));
+			OutInfo.DeviceName = FString("Remote IO Audio Component");
 			OutInfo.DeviceId = OutInfo.DeviceName;
 			OutInfo.InputChannels = 1;
 			OutInfo.PreferredSampleRate = 48000;
@@ -95,7 +95,7 @@ bool Audio::FAudioCaptureAudioUnitStream::GetCaptureDeviceInfo(FCaptureDeviceInf
 		}
 		case kVoiceProcessingIODeviceIndex:
 		{
-			OutInfo.DeviceName = FString(TEXT("VoiceProcesing IO Audio Component"));
+			OutInfo.DeviceName = FString("VoiceProcesing IO Audio Component");
 			OutInfo.DeviceId = OutInfo.DeviceName;
 			OutInfo.InputChannels = 1;
 			OutInfo.PreferredSampleRate = 48000;

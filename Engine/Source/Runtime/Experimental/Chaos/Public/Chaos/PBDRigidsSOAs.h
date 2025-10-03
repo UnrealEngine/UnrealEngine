@@ -20,7 +20,7 @@ const FString& GetParticleDebugName(const TParticleType& Particle)
 #if CHAOS_DEBUG_NAME
 	return *Particle.DebugName();
 #else
-	static const FString SNoDebugNames = TEXT("<UNKNOWN>");
+	static const FString SNoDebugNames = "<UNKNOWN>";
 	return SNoDebugNames;
 #endif
 }
@@ -856,7 +856,7 @@ public:
 
 	void Serialize(FChaosArchive& Ar)
 	{
-		static const FName SOAsName = TEXT("PBDRigidsSOAs");
+		static const FName SOAsName = "PBDRigidsSOAs";
 		FChaosArchiveScopedMemory ScopedMemory(Ar, SOAsName, false);
 
 		ParticleHandles.Serialize(Ar);

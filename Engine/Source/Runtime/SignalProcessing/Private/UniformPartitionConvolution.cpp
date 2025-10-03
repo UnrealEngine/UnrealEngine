@@ -478,7 +478,7 @@ namespace Audio
 	/** Name of this particular factory. */
 	const FName FUniformPartitionConvolutionFactory::GetFactoryName() const
 	{
-		static const FName FactoryName(TEXT("UniformPartitionConvolutionFactory"));
+		static const FName FactoryName("UniformPartitionConvolutionFactory");
 		return FactoryName;
 	}
 

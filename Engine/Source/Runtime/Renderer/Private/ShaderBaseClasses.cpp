@@ -395,7 +395,7 @@ bool FMaterialShader::Serialize(FArchive& Ar)
 
 #if !ALLOW_SHADERMAP_DEBUG_DATA
 	FDebugUniformExpressionSet	DebugUniformExpressionSet;
-	static FName DebugUniformExpressionUB(TEXT("DebugUniformExpressionUB"));
+	static FName DebugUniformExpressionUB("DebugUniformExpressionUB");
 	FRHIUniformBufferLayout		DebugUniformExpressionUBLayout(DebugUniformExpressionUB);
 	FString						DebugDescription;
 #endif

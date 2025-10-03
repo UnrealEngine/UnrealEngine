@@ -557,7 +557,7 @@ IOnDemandIoStore& GetOnDemandIoStore()
 	return *GOnDemandIoStore;
 }
 
-FName IOnDemandIoStoreFactory::FeatureName = FName(TEXT("OnDemandIoStoreFactory"));
+FName IOnDemandIoStoreFactory::FeatureName = FName("OnDemandIoStoreFactory");
 
 } // namespace UE::IoStore
 

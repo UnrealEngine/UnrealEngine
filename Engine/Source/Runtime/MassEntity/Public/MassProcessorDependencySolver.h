@@ -108,7 +108,7 @@ struct FMassProcessorDependencySolver
 		}
 
 
-		FName Name = TEXT("");
+		FName Name;
 		UMassProcessor* Processor = nullptr;
 		TArray<int32> OriginalDependencies;
 		TArray<int32> TransientDependencies;

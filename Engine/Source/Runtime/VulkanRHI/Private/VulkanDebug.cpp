@@ -223,7 +223,7 @@ void FVulkanDynamicRHI::RemoveDebugLayerCallback()
 template <typename TResourceCreateInfoType>
 struct TTrackingResource
 {
-	FString DebugName = TEXT("null");
+	FString DebugName = "null";
 	TResourceCreateInfoType CreateInfo;
 
 #if VULKAN_ENABLE_TRACKING_CALLSTACK
@@ -252,7 +252,7 @@ struct FTrackingImage
 {
 	struct
 	{
-		FString DebugName = TEXT("null");
+		FString DebugName = "null";
 		VkImageCreateInfo CreateInfo;
 		bool bFromSwapchain = false;
 	} Info;
@@ -5076,7 +5076,7 @@ namespace VulkanRHI
 	static TArray<FString> GMarkers;
 	void DumpLayerPushMarker(const TCHAR* InName)
 	{
-		FString String = TEXT("***** vkCmdDbgMarkerBeginEXT: ");
+		FString String = "***** vkCmdDbgMarkerBeginEXT: ";
 		for (auto& Name : GMarkers)
 		{
 			String += Name;
@@ -5092,7 +5092,7 @@ namespace VulkanRHI
 
 	void DumpLayerPopMarker()
 	{
-		FString String = TEXT("***** vkCmdDbgMarkerEndEXT: ");
+		FString String = "***** vkCmdDbgMarkerEndEXT: ";
 		GMarkers.Pop();
 		for (auto& Name : GMarkers)
 		{

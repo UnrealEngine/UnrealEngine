@@ -648,7 +648,7 @@ UWidgetComponent::UWidgetComponent( const FObjectInitializer& PCIP )
 
 	SetRelativeRotation(FRotator::ZeroRotator);
 
-	BodyInstance.SetCollisionProfileName(FName(TEXT("UI")));
+	BodyInstance.SetCollisionProfileName(FName("UI"));
 
 	// Translucent material instances
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> TranslucentMaterial_Finder( TEXT("/Engine/EngineMaterials/Widget3DPassThrough_Translucent") );

@@ -186,7 +186,7 @@ namespace UE::Interchange::Private
 			}
 		}
 		
-		FString EventString = TEXT("Interchange.Usage.Import.Pipeline");
+		FString EventString = "Interchange.Usage.Import.Pipeline";
 		FEngineAnalytics::GetProvider().RecordEvent(EventString, PipelineAttribs);
 	}
 
@@ -225,7 +225,7 @@ namespace UE::Interchange::Private
 		TMap<FString, FString> ExtraInfoMap;
 		InSourceNode->GetExtraInformation(ExtraInfoMap);
 
-		const FString DefaultValue(TEXT("N/A"));
+		const FString DefaultValue("N/A");
 
 		const FString ApplicationVendor = ExtraInfoMap.FindRef(FSourceNodeExtraInfoStaticData::GetApplicationVendorExtraInfoKey(), DefaultValue);
 		const FString ApplicationName = ExtraInfoMap.FindRef(FSourceNodeExtraInfoStaticData::GetApplicationNameExtraInfoKey(), DefaultValue);
@@ -262,7 +262,7 @@ namespace UE::Interchange::Private
 			return true;
 		}
 		
-		OutTextNamespaceId = FString(TEXT("UnknownError"));
+		OutTextNamespaceId = FString("UnknownError");
 		return false;
 	}
 }
@@ -661,7 +661,7 @@ void UE::Interchange::FImportAsyncHelper::SendAnalyticImportEndData()
 		Attribs.Add(FAnalyticsEventAttribute(TEXT("ErrorTypes"), AnalyticsConvertMapToJsonFragment(ErrorTypes)));
 	}
 
-	FString EventString = TEXT("Interchange.Usage.ImportResult");
+	FString EventString = "Interchange.Usage.ImportResult";
 	FEngineAnalytics::GetProvider().RecordEvent(EventString, Attribs);
 }
 
@@ -1837,7 +1837,7 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 	int32 UniqueId = ++GeneratedUniqueID;
 
 	TSharedPtr<UE::Interchange::FAnalyticsHelper, ESPMode::ThreadSafe> AnalyticsHelper = MakeShared< UE::Interchange::FAnalyticsHelper, ESPMode::ThreadSafe>();
-	const FString UsageImportAnalayticsId = TEXT("Interchange.Usage.Import");
+	const FString UsageImportAnalayticsId = "Interchange.Usage.Import";
 	auto PreReturn = [&AnalyticsHelper]()
 	{
 		AnalyticsHelper->SendAnalytics();
@@ -2238,8 +2238,8 @@ UInterchangeManager::ImportInternal(const FString& ContentPath, const UInterchan
 
 		const TMap<FName, FInterchangePipelineStack>& DefaultPipelineStacks = InterchangeImportSettings.PipelineStacks;
 
-		const FName ReimportPipelineName = TEXT("ReimportPipeline");
-		const FName OverridePipelineName = TEXT("OverridePipeline");
+		const FName ReimportPipelineName = "ReimportPipeline";
+		const FName OverridePipelineName = "OverridePipeline";
 		TArray<FInterchangeStackInfo> PipelineStacks;
 		TArray<UInterchangePipelineBase*> OutPipelines;
 

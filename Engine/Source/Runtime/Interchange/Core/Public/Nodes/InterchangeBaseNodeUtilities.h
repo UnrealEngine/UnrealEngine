@@ -40,7 +40,7 @@ public:
 
 	static const FString& IndexKey()
 	{
-		static FString IndexKeyString = TEXT("_NameIndex_");
+		static FString IndexKeyString = "_NameIndex_";
 		return IndexKeyString;
 	}
 
@@ -527,7 +527,7 @@ public:
 private:
 	FAttributeKey GetKeyAttribute(int32 Index) const
 	{
-		static const FString KeyIndex = TEXT("_KeyIndex_");
+		static const FString KeyIndex = "_KeyIndex_";
 		FString IndexedKey = KeyCountHandle.GetKey().ToString();
 		IndexedKey.Reserve(KeyIndex.Len() + 16 /*Max size for a int32*/);
 		IndexedKey.Append(KeyIndex);
@@ -537,7 +537,7 @@ private:
 
 	FAttributeKey GetValueAttribute(const KeyType& InKey) const
 	{
-		static const FString KeyChars = TEXT("_Key_");
+		static const FString KeyChars = "_Key_";
 		FString ValueAttribute = KeyCountHandle.GetKey().ToString();
 		FString Key = TTypeToString<KeyType>::ToString(InKey);
 		ValueAttribute.Reserve(KeyChars.Len() + Key.Len());

@@ -155,7 +155,7 @@ void URichTextBlock::RebuildStyleInstance()
 			FName SubStyleName = Entry.Key;
 			FRichTextStyleRow* RichTextStyle = (FRichTextStyleRow*)Entry.Value;
 
-			if (SubStyleName == FName(TEXT("Default")))
+			if (SubStyleName == FName("Default"))
 			{
 				DefaultTextStyle = RichTextStyle->TextStyle;
 			}

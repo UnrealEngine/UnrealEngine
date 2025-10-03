@@ -564,7 +564,7 @@ void UBaseBrushTool::DrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* RenderAPI)
 	}
 }
 
-const FString BaseBrushIndicatorGizmoType = TEXT("BrushIndicatorGizmoType");
+const FString BaseBrushIndicatorGizmoType = "BrushIndicatorGizmoType";
 
 void UBaseBrushTool::SetupBrushStampIndicator()
 {

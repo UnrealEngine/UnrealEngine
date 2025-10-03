@@ -254,7 +254,7 @@ namespace Audio
 
 	FString FWindowsMMNotificationClient::GetFriendlyName(const TComPtr<IMMDevice>& InDevice)
 	{
-		FString FriendlyName = TEXT("[No Friendly Name for Device]");
+		FString FriendlyName = "[No Friendly Name for Device]";
 
 		if (InDevice)
 		{
@@ -292,7 +292,7 @@ namespace Audio
 			return TEXT("System Default");
 		}
 
-		FString FriendlyName = TEXT("[No Friendly Name for Device]");
+		FString FriendlyName = "[No Friendly Name for Device]";
 
 		// Get device.
 		if (TComPtr<IMMDevice> Device = GetDevice(*InDeviceID))

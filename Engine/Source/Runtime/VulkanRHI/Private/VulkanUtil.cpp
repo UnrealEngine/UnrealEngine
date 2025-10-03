@@ -55,7 +55,7 @@ void SetVulkanResourceName(FVulkanDevice* Device, FVulkanTexture* Texture, const
 
 #if (RHI_NEW_GPU_PROFILER == 0)
 
-static FString		EventDeepString(TEXT("EventTooDeep"));
+static FString		EventDeepString("EventTooDeep");
 static const uint32	EventDeepCRC = FCrc::StrCrc32<TCHAR>(*EventDeepString);
 
 /**

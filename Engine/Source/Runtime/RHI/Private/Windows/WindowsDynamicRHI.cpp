@@ -359,9 +359,9 @@ TOptional<EWindowsRHI> ParseDefaultWindowsRHI()
 	FString DefaultGraphicsRHI;
 	if (GConfig->GetString(TEXT("/Script/WindowsTargetPlatform.WindowsTargetSettings"), TEXT("DefaultGraphicsRHI"), DefaultGraphicsRHI, GEngineIni))
 	{
-		const FString NAME_DX11(TEXT("DefaultGraphicsRHI_DX11"));
-		const FString NAME_DX12(TEXT("DefaultGraphicsRHI_DX12"));
-		const FString NAME_VULKAN(TEXT("DefaultGraphicsRHI_Vulkan"));
+		const FString NAME_DX11("DefaultGraphicsRHI_DX11");
+		const FString NAME_DX12("DefaultGraphicsRHI_DX12");
+		const FString NAME_VULKAN("DefaultGraphicsRHI_Vulkan");
 
 		if (DefaultGraphicsRHI == NAME_DX11)
 		{

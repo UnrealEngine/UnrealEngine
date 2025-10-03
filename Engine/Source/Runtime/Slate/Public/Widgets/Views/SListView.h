@@ -700,7 +700,7 @@ public:
 		// current behaviour will red out the  templated type of the listwhich is verbose and unhelpful 
 		// This will read out list twice, but it's the best we can do for now if no label is found 
 		// @TODOAccessibility: Give a better name 
-		static FString Name(TEXT("List"));
+		static FString Name("List");
 		return FText::FromString(Name);
 	}
 #endif

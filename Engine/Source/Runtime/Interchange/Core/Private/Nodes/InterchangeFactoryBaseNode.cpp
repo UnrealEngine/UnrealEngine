@@ -17,13 +17,13 @@ namespace UE
 	{
 		const FString& FFactoryBaseNodeStaticData::FactoryDependenciesBaseKey()
 		{
-			static FString BaseNodeFactoryDependencies_BaseKey = TEXT("__BaseNodeFactoryDependencies__");
+			static FString BaseNodeFactoryDependencies_BaseKey = "__BaseNodeFactoryDependencies__";
 			return BaseNodeFactoryDependencies_BaseKey;
 		}
 
 		const FString& FFactoryBaseNodeStaticData::AttributesAppliedThroughDelegatesBaseKey()
 		{
-			static FString AttributesAppliedThroughDelegates_BaseKey = TEXT("__AttributeAppliedThroughDelegate__");
+			static FString AttributesAppliedThroughDelegates_BaseKey = "__AttributeAppliedThroughDelegate__";
 			return AttributesAppliedThroughDelegates_BaseKey;
 		}
 
@@ -267,7 +267,7 @@ bool UInterchangeFactoryBaseNode::SetCustomReferenceObject(const FSoftObjectPath
 
 FString UInterchangeFactoryBaseNode::BuildFactoryNodeUid(const FString& TranslatedNodeUid)
 {
-	const static FString FactoryPrefix = TEXT("Factory_");
+	const static FString FactoryPrefix = "Factory_";
 
 	if (TranslatedNodeUid.StartsWith(FactoryPrefix))
 	{
@@ -279,7 +279,7 @@ FString UInterchangeFactoryBaseNode::BuildFactoryNodeUid(const FString& Translat
 
 FString UInterchangeFactoryBaseNode::BuildTranslatedNodeUid(const FString& InFactoryNodeUid)
 {
-	const static FString FactoryPrefix = TEXT("Factory_");
+	const static FString FactoryPrefix = "Factory_";
 
 	FStringView View{InFactoryNodeUid};
 	if (View.StartsWith(FactoryPrefix))

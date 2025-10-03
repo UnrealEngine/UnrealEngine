@@ -31,10 +31,10 @@ namespace UE::Dataflow
 		
 		bool operator==(const FRenderingParameter& Other) const = default;
 
-		FString Name = FString("");
-		FName Type = FName("");
+		FString Name = FString();
+		FName Type = FName();
 		TArray<FName> Outputs;
-		FName ViewMode = FName("");
+		FName ViewMode = FName();
 	};
 
 	//////////////////////////////////////////////////////////////////////////////////

@@ -81,7 +81,7 @@ const FString& FBackgroundHttpFileHashHelper::GetTemporaryRootPath()
 
 const FString& FBackgroundHttpFileHashHelper::GetTempFileExtension()
 {
-	static FString TempExtension = TEXT(".tmp");
+	static FString TempExtension = ".tmp";
 	return TempExtension;
 }
 

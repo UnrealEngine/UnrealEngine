@@ -333,7 +333,7 @@ FWinHttpConnectionWebSocket::FWinHttpConnectionWebSocket(
 	const FString& InPathAndQuery,
 	const TArray<FString>& InProtocols,
 	const TMap<FString, FString>& InUpgradeHeaders)
-	: FWinHttpConnectionHttp(InSession, FString(TEXT("GET")), InRequestUrl, bInIsSecure, InDomain, InPort, InPathAndQuery, InUpgradeHeaders, nullptr)
+	: FWinHttpConnectionHttp(InSession, FString("GET"), InRequestUrl, bInIsSecure, InDomain, InPort, InPathAndQuery, InUpgradeHeaders, nullptr)
 {
 	if (!FWinHttpConnectionHttp::IsValid())
 	{

@@ -1090,7 +1090,7 @@ void FProjectedShadowInfo::RenderDepth(
 	if (GetEmitDrawEvents())
 	{
 		GetShadowTypeNameForDrawEvent(EventName);
-		EventName += FString(TEXT(" ")) + FString::FromInt(ResolutionX) + TEXT("x") + FString::FromInt(ResolutionY);
+		EventName += FString(" ") + FString::FromInt(ResolutionX) + TEXT("x") + FString::FromInt(ResolutionY);
 	}
 
 	RDG_EVENT_SCOPE(GraphBuilder, "%s", *EventName);
@@ -1273,31 +1273,31 @@ void FProjectedShadowInfo::GetShadowTypeNameForDrawEvent(FString& TypeName) cons
 	{
 		if (CascadeSettings.ShadowSplitIndex >= 0)
 		{
-			TypeName = FString(TEXT("WholeScene split")) + FString::FromInt(CascadeSettings.ShadowSplitIndex);
+			TypeName = FString("WholeScene split") + FString::FromInt(CascadeSettings.ShadowSplitIndex);
 		}
 		else
 		{
 			if (CacheMode == SDCM_MovablePrimitivesOnly)
 			{
-				TypeName = FString(TEXT("WholeScene MovablePrimitives"));
+				TypeName = FString("WholeScene MovablePrimitives");
 			}
 			else if (CacheMode == SDCM_StaticPrimitivesOnly)
 			{
-				TypeName = FString(TEXT("WholeScene StaticPrimitives"));
+				TypeName = FString("WholeScene StaticPrimitives");
 			}
 			else
 			{
-				TypeName = FString(TEXT("WholeScene"));
+				TypeName = FString("WholeScene");
 			}
 		}
 	}
 	else if (bPreShadow)
 	{
-		TypeName = FString(TEXT("PreShadow ")) + ParentName.ToString();
+		TypeName = FString("PreShadow ") + ParentName.ToString();
 	}
 	else
 	{
-		TypeName = FString(TEXT("PerObject ")) + ParentName.ToString();
+		TypeName = FString("PerObject ") + ParentName.ToString();
 	}
 }
 

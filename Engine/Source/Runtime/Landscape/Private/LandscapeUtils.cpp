@@ -554,8 +554,8 @@ ULandscapeMaterialInstanceConstant* CreateLandscapeLayerThumbnailMIC(FMaterialUp
 
 	FLinearColor Mask(1.0f, 0.0f, 0.0f, 0.0f);
 	MaterialInstance->SetVectorParameterValueEditorOnly(FName(*FString::Printf(TEXT("LayerMask_%s"), *LayerName.ToString())), Mask);
-	MaterialInstance->SetTextureParameterValueEditorOnly(FName(TEXT("Weightmap0")), ThumbnailWeightmap);
-	MaterialInstance->SetTextureParameterValueEditorOnly(FName(TEXT("Heightmap")), ThumbnailHeightmap);
+	MaterialInstance->SetTextureParameterValueEditorOnly(FName("Weightmap0"), ThumbnailWeightmap);
+	MaterialInstance->SetTextureParameterValueEditorOnly(FName("Heightmap"), ThumbnailHeightmap);
 
 	MaterialInstance->PostEditChange();
 

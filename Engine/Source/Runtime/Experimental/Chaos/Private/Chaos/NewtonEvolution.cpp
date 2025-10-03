@@ -185,13 +185,13 @@ FNewtonEvolution::FNewtonEvolution(
 
 	FString file = FPaths::ProjectDir();
 	file.Append(TEXT("/HoudiniOutput/NewtonLog.txt"));
-	FFileHelper::SaveStringToFile(FString(TEXT("Running Newton's Method\r\n")), *file);
-	FFileHelper::SaveStringToFile(FString(TEXT("Current Configuration:\r\n")), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
-	FFileHelper::SaveStringToFile((FString(TEXT("Newton Tol = ")) + FString::SanitizeFloat(MNewtonTol) + FString(TEXT("\r\n"))), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
-	FFileHelper::SaveStringToFile((FString(TEXT("CG Tol = ")) + FString::SanitizeFloat(MCGTol) + FString(TEXT("\r\n"))), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
-	FFileHelper::SaveStringToFile((FString(TEXT("Max Newton Iters = ")) + FString::FromInt(MNumNewtonIterations) + FString(TEXT("\r\n"))), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
-	FFileHelper::SaveStringToFile((FString(TEXT("Max CG Iters = ")) + FString::FromInt(MNumCGIterations) + FString(TEXT("\r\n"))), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
-	FFileHelper::SaveStringToFile(FString(TEXT("ConsModel: Corotated\r\n")), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
+	FFileHelper::SaveStringToFile(FString("Running Newton's Method\r\n"), *file);
+	FFileHelper::SaveStringToFile(FString("Current Configuration:\r\n"), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
+	FFileHelper::SaveStringToFile((FString("Newton Tol = ") + FString::SanitizeFloat(MNewtonTol) + FString("\r\n")), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
+	FFileHelper::SaveStringToFile((FString("CG Tol = ") + FString::SanitizeFloat(MCGTol) + FString("\r\n")), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
+	FFileHelper::SaveStringToFile((FString("Max Newton Iters = ") + FString::FromInt(MNumNewtonIterations) + FString("\r\n")), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
+	FFileHelper::SaveStringToFile((FString("Max CG Iters = ") + FString::FromInt(MNumCGIterations) + FString("\r\n")), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
+	FFileHelper::SaveStringToFile(FString("ConsModel: Corotated\r\n"), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
 
 }
 
@@ -205,10 +205,10 @@ void FNewtonEvolution::WriteOutputLog(const int32 Frame)
 {
 	FString file = FPaths::ProjectDir();
 	file.Append(TEXT("/HoudiniOutput/NewtonLog.txt"));
-	FFileHelper::SaveStringToFile(FString(TEXT("---------------------------------------------------\r\n")), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
-	FFileHelper::SaveStringToFile((FString(TEXT("Frame = ")) + FString::FromInt(Frame) + FString(TEXT("\r\n"))), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
-	FFileHelper::SaveStringToFile((FString(TEXT("Time = ")) + FString::SanitizeFloat(MTime) + FString(TEXT("\r\n"))), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
-	FFileHelper::SaveStringToFile(FString(TEXT("---------------------------------------------------\r\n")), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
+	FFileHelper::SaveStringToFile(FString("---------------------------------------------------\r\n"), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
+	FFileHelper::SaveStringToFile((FString("Frame = ") + FString::FromInt(Frame) + FString("\r\n")), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
+	FFileHelper::SaveStringToFile((FString("Time = ") + FString::SanitizeFloat(MTime) + FString("\r\n")), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
+	FFileHelper::SaveStringToFile(FString("---------------------------------------------------\r\n"), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
 }
 
 	void FNewtonEvolution::ResetParticles()
@@ -358,9 +358,9 @@ void FNewtonEvolution::WriteOutputLog(const int32 Frame)
 			//when possible, discard unused nodes in loops
 			FSolverReal Norm = ComputeVectorL2Norm(Residual);
 
-			FFileHelper::SaveStringToFile((FString(TEXT("Newton Residual two Norm = ")) + FString::SanitizeFloat(Norm) + FString(TEXT("\r\n"))), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
+			FFileHelper::SaveStringToFile((FString("Newton Residual two Norm = ") + FString::SanitizeFloat(Norm) + FString("\r\n")), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
 			if (Norm < newton_tol) {
-				FFileHelper::SaveStringToFile((FString(TEXT("Newton converged to tolerance ")) + FString::SanitizeFloat(newton_tol) + FString(TEXT(" in = ")) + FString::FromInt(it) + FString(TEXT("\r\n"))), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
+				FFileHelper::SaveStringToFile((FString("Newton converged to tolerance ") + FString::SanitizeFloat(newton_tol) + FString(" in = ") + FString::FromInt(it) + FString("\r\n")), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
 				//std::cout << "Newton converged to tolerance " << newton_tol << " in = " << it << "iterations" << std::endl;
 				return;
 			}
@@ -561,7 +561,7 @@ void FNewtonEvolution::WriteOutputLog(const int32 Frame)
 			}
 
 			Norm = ComputeVectorL2Norm(LinearResidual);
-			FFileHelper::SaveStringToFile((FString(TEXT("Linear Residual two Norm = ")) + FString::SanitizeFloat(Norm) + FString(TEXT("\r\n"))), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
+			FFileHelper::SaveStringToFile((FString("Linear Residual two Norm = ") + FString::SanitizeFloat(Norm) + FString("\r\n")), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
 			//std::cout << "Linear Residual two Norm = " << std::scientific << Norm << std::endl;
 
 			//if (!no_verbose)

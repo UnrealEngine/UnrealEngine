@@ -4468,7 +4468,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 
 						if (bNaniteEnabledButNoAtomics)
 						{
-							FString NaniteError = TEXT("Nanite is used in the scene but not supported by your graphics hardware and/or driver. Meshes will not render using Nanite.");
+							FString NaniteError = "Nanite is used in the scene but not supported by your graphics hardware and/or driver. Meshes will not render using Nanite.";
 							Writer.DrawLine(FText::FromString(NaniteError));
 						}
 
@@ -4551,7 +4551,7 @@ void FSceneRenderer::OnRenderFinish(FRDGBuilder& GraphBuilder, FRDGTextureRef Vi
 						{
 							const FLinearColor OrangeColor = FColor::Orange;
 
-							FString String = TEXT("Sky Light waiting on ");
+							FString String = "Sky Light waiting on ";
 							bool bAddComma = false;
 							if (SkyLight->bCubemapSkyLightWaitingForCubeMapTexture)
 							{

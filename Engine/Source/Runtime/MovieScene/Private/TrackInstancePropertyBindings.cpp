@@ -513,7 +513,7 @@ FTrackInstancePropertyBindings::FTrackInstancePropertyBindings(FName InPropertyN
 	: PropertyPath(InPropertyPath)
 	, PropertyName(InPropertyName)
 {
-	static const FString Set(TEXT("Set"));
+	static const FString Set("Set");
 	const FString FunctionString = Set + PropertyName.ToString();
 
 	FunctionName = FName(*FunctionString);

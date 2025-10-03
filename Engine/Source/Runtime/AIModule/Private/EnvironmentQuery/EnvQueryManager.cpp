@@ -522,7 +522,7 @@ void UEnvQueryManager::Tick(float DeltaTime)
 						// Always log if FinishDelegate took too long to handle the result
 						if (ResultHandlingDuration > HandlingResultTimeWarningSeconds)
 						{
-							FName FunctionName(TEXT("Unavailable"));
+							FName FunctionName("Unavailable");
 	#if USE_DELEGATE_TRYGETBOUNDFUNCTIONNAME
 							FunctionName = QueryInstancePtr->FinishDelegate.TryGetBoundFunctionName();
 	#endif // USE_DELEGATE_TRYGETBOUNDFUNCTIONNAME

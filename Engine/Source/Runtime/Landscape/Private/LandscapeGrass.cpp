@@ -409,7 +409,7 @@ static FAutoConsoleCommand ConsoleCommandDumpLandscapeGrassData(
 
 		auto GetFormattedObjectName = [bUseFullNames](const UObject* InObject) -> FString { return bUseFullNames ? InObject->GetFullName() : InObject->GetName(); };
 		auto GetFormattedActorName = [bUseFullNames](const AActor* InActor) -> FString { return bUseFullNames ? InActor->GetFullName() : InActor->GetActorNameOrLabel(); };
-		auto GetFormattedGrassTypeName = [bUseFullNames](const ULandscapeGrassType* InGrassType) -> FString { return (InGrassType != nullptr) ? (bUseFullNames ? InGrassType->GetFullName() : InGrassType->GetName()) : FString(TEXT("(HeightData)")); };
+		auto GetFormattedGrassTypeName = [bUseFullNames](const ULandscapeGrassType* InGrassType) -> FString { return (InGrassType != nullptr) ? (bUseFullNames ? InGrassType->GetFullName() : InGrassType->GetName()) : FString("(HeightData)"); };
 		auto LogWorldActorLine = [GetFormattedObjectName, GetFormattedActorName](const UWorld* InWorld, const ALandscape* InActor) { GLog->Logf(TEXT("-- World: %s - Landscape Actor: %s --"), *GetFormattedObjectName(InWorld), *GetFormattedActorName(InActor)); };
 
 		// List of lines to display in a sub-report (one element per entry):
@@ -2857,7 +2857,7 @@ void ALandscapeProxy::UpdateGrass(const TArray<FVector>& Cameras, int32& InOutNu
 										GrassInstancedStaticMeshComponent->bSelectable = false;
 										GrassInstancedStaticMeshComponent->bHasPerInstanceHitProxies = false;
 										GrassInstancedStaticMeshComponent->bReceivesDecals = GrassVariety.bReceivesDecals;
-										static FName NoCollision(TEXT("NoCollision"));
+										static FName NoCollision("NoCollision");
 										GrassInstancedStaticMeshComponent->SetCollisionProfileName(NoCollision);
 										GrassInstancedStaticMeshComponent->bDisableCollision = true;
 										GrassInstancedStaticMeshComponent->SetCanEverAffectNavigation(false);

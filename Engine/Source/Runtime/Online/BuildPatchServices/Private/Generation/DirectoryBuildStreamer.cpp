@@ -454,7 +454,7 @@ namespace BuildPatchServices
 
 		UE_LOG(LogBuildStreamer, Log, TEXT("Stripping ignorable files"));
 		const int32 OriginalNumFiles = AllFiles.Num();
-		FString IgnoreFileList = TEXT("");
+		FString IgnoreFileList;
 		FFileHelper::LoadFileToString(IgnoreFileList, *Config.IgnoreListFile);
 		TArray< FString > IgnoreFiles;
 		IgnoreFileList.ParseIntoArrayLines(IgnoreFiles, true);

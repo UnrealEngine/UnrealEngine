@@ -3000,7 +3000,7 @@ FString UBehaviorTreeComponent::GetDebugInfoString() const
 
 FString UBehaviorTreeComponent::DescribeActiveTasks() const
 {
-	FString ActiveTask(TEXT("None"));
+	FString ActiveTask("None");
 	if (InstanceStack.Num())
 	{
 		const FBehaviorTreeInstance& LastInstance = InstanceStack.Last();

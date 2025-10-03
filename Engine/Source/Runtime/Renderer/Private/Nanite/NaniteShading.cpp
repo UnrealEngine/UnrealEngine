@@ -36,7 +36,7 @@ static FORCEINLINE const FString& GetShadingMaterialName(const FMaterialRenderPr
 {
 	if (InShadingMaterial == nullptr)
 	{
-		static FString Invalid = TEXT("<Invalid>");
+		static FString Invalid = "<Invalid>";
 		return Invalid;
 	}
 

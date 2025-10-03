@@ -23,7 +23,7 @@ public:
 
 	static FName GetModularFeatureName()
 	{
-		static FName FeatureName = FName(TEXT("SpectatorScreenController"));
+		static FName FeatureName = FName("SpectatorScreenController");
 		return FeatureName;
 	}
 

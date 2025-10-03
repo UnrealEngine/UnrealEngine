@@ -136,7 +136,7 @@ FSlateBrush::FSlateBrush( ESlateBrushDrawType::Type InDrawType,
 
 const FString FSlateBrush::UTextureIdentifier()
 {
-	return FString(TEXT("texture:/"));
+	return FString("texture:/");
 }
 
 const FSlateResourceHandle& FSlateBrush::GetRenderingResource() const

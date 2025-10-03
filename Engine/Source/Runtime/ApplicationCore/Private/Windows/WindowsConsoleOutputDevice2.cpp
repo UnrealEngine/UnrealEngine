@@ -505,7 +505,7 @@ public:
 
 		case EConsoleColor::Load:
 		{
-			FString Filename = TEXT("DebugConsoleColors.ini");
+			FString Filename = "DebugConsoleColors.ini";
 			const TCHAR* Selection = TEXT("Colors");
 			FConfigCacheIni Config(EConfigCacheType::Temporary);
 			Config.LoadFile(Filename);
@@ -2533,7 +2533,7 @@ public:
 			{
 				TStringBuilder<64> TempString;
 				TempString.Appendf(TEXT("LOGCHECKPOINT%i"), CheckpointIndex);
-				AddLogEntry(TempString, ELogVerbosity::Display, FName(TEXT("LogCheckpoint")), 0, FOREGROUND_BLUE | FOREGROUND_GREEN | FOREGROUND_RED);
+				AddLogEntry(TempString, ELogVerbosity::Display, FName("LogCheckpoint"), 0, FOREGROUND_BLUE | FOREGROUND_GREEN | FOREGROUND_RED);
 
 				++CheckpointIndex;
 				TCHAR ButtonString[64] = TEXT("");
@@ -2786,7 +2786,7 @@ public:
 	bool bConsoleShowVerbosity = false;
 };
 
-FName AppStatusTrackerName(TEXT("AppStatusTracker"));
+FName AppStatusTrackerName("AppStatusTracker");
 
 FWindowsConsoleOutputDevice2::FWindowsConsoleOutputDevice2()
 	: OverrideColorSet(false)

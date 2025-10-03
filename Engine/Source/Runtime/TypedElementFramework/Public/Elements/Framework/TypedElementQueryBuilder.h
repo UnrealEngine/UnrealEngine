@@ -63,7 +63,7 @@ class USubsystem;
  *		FProcessor Info(
  *			EQueryTickPhase::FrameEnd, 
  *			DataStorage->GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage);
- *		Query = Select(FName(TEXT("Example Callback")), Info, 
+ *		Query = Select(FName("Example Callback"), Info, 
  *				[](FCachedQueryContext<Subsystem1, const Subsystem2>&, const FDataExample1&, FDataExample2&) {});
  * 
  * "Select" is constructed with: 

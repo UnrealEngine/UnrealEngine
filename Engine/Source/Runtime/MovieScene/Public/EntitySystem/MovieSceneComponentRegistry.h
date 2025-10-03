@@ -101,7 +101,7 @@ public:
 	void NewPropertyType(TPropertyComponents<PropertyTraits>& OutComponents, const TCHAR* DebugName)
 	{
 #if UE_MOVIESCENE_ENTITY_DEBUG
-		FString InitialValueDebugName = FString(TEXT("Initial ")) + DebugName;
+		FString InitialValueDebugName = FString("Initial ") + DebugName;
 
 		OutComponents.PropertyTag = NewTag(DebugName, EComponentTypeFlags::CopyToChildren | EComponentTypeFlags::CopyToOutput);
 		NewComponentType(&OutComponents.InitialValue, *InitialValueDebugName, EComponentTypeFlags::Preserved | EComponentTypeFlags::MigrateToOutput);

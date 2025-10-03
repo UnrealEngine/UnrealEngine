@@ -42,7 +42,7 @@ public:
 
 	virtual FString GetDescription() const
 	{
-		return FString(TEXT("LandscapeMapping"));
+		return FString("LandscapeMapping");
 	}
 private:
 
@@ -79,7 +79,7 @@ public:
 
 	virtual FString GetDescription() const override
 	{
-		return FString(TEXT("LandscapeVolumeMapping"));
+		return FString("LandscapeVolumeMapping");
 	}
 };
 

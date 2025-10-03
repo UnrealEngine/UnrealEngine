@@ -9,8 +9,8 @@ namespace UE::Editor::DataStorage::ColumnUtils
 {
 	namespace Private
 	{
-		static const FName NAME_DynamicTemplateMetadata(TEXT("EditorDataStorage_DynamicColumnTemplate"));
-		static const FName NAME_DerivedFromDynamicTemplateMetadata(TEXT("EditorDataStorage_DerivedFromDynamicTemplate"));
+		static const FName NAME_DynamicTemplateMetadata("EditorDataStorage_DynamicColumnTemplate");
+		static const FName NAME_DerivedFromDynamicTemplateMetadata("EditorDataStorage_DerivedFromDynamicTemplate");
 	}
 	
 	void SetColumnValue(void* ColumnData, const UScriptStruct* ColumnType, FName ArgumentName, const FString& ArgumentValue)

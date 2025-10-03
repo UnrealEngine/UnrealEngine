@@ -21,7 +21,7 @@
 #include "Editor.h"
 #endif
 
-static const FName SequencerActorTag(TEXT("SequencerActor"));
+static const FName SequencerActorTag("SequencerActor");
 
 TSharedRef<IMovieSceneObjectSpawner> FLevelSequenceActorSpawner::CreateObjectSpawner()
 {

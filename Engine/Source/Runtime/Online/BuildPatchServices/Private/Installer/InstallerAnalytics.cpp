@@ -161,7 +161,7 @@ namespace BuildPatchServices
 
 	void FInstallerAnalytics::TrackRequest(const FHttpRequestPtr& Request)
 	{
-		//static const FName EndpointName = TEXT("CDN.Chunk");
+		//static const FName EndpointName = "CDN.Chunk";
 	}
 
 	void FInstallerAnalytics::Flush()

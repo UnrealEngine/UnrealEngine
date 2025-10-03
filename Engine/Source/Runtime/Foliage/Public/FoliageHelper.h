@@ -14,7 +14,7 @@ public:
 #if WITH_EDITOR
 	static inline FName GetFoliageActorInstanceTag()
 	{
-		static FName NAME_FoliageActorInstanceTag(TEXT("FoliageActorInstance"));
+		static FName NAME_FoliageActorInstanceTag("FoliageActorInstance");
 		return NAME_FoliageActorInstanceTag;
 	}
 

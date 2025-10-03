@@ -27,7 +27,7 @@ const FString FMobileJSScripting::JSMessageHandler = TEXT("com_epicgames_unreal_
 
 namespace
 {
-	const FString ExecuteMethodCommand = TEXT("ExecuteUObjectMethod");
+	const FString ExecuteMethodCommand = "ExecuteUObjectMethod";
 	const FString ScriptingInit =
 		TEXT("(function() {")
 			TEXT("var util = Object.create({")
@@ -383,7 +383,7 @@ FString FMobileJSScripting::ConvertObject(UObject* Object)
 
 	FString ObjectGuidString = *PtrToGuid(Object).ToString(EGuidFormats::Digits);
 	bool first = true;
-	FString Result = TEXT("(function(){ return Object.create({");
+	FString Result = "(function(){ return Object.create({";
 	for (TFieldIterator<UFunction> FunctionIt(Class, EFieldIteratorFlags::IncludeSuper); FunctionIt; ++FunctionIt)
 	{
 		UFunction* Function = *FunctionIt;
@@ -591,7 +591,7 @@ bool FMobileJSScripting::HandleExecuteUObjectMethodMessage(const TArray<FString>
 
 				if (FJsonSerializer::Deserialize(Reader, JsonObj))
 				{
-					FString ReturnValueFieldName = TEXT("ReturnValue");
+					FString ReturnValueFieldName = "ReturnValue";
 					
 					TArray<TSharedPtr<FJsonValue>> ValuesArray;
 					TSharedPtr<FJsonValue> ReturnValueField = JsonObj->TryGetField(ReturnValueFieldName);

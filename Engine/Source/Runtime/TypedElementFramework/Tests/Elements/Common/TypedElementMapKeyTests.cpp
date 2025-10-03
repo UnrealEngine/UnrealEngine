@@ -118,7 +118,7 @@ namespace UE::Editor::DataStorage::Tests::Private
 
 		SECTION("Construct key (FString)")
 		{
-			FString Object = TEXT("TestString");
+			FString Object = "TestString";
 			FMapKey Key(Object);
 			CHECK_MESSAGE(TEXT("Key was not set."), Key.IsSet());
 			CHECK_MESSAGE(TEXT("Hash is was zero"), Key.CalculateHash() != 0);
@@ -201,7 +201,7 @@ namespace UE::Editor::DataStorage::Tests::Private
 
 		SECTION("Copy key (FString)")
 		{
-			FString Object = TEXT("TestString");
+			FString Object = "TestString";
 			FMapKey Key(Object);
 			CopyKeyTest(Key);
 		}
@@ -275,7 +275,7 @@ namespace UE::Editor::DataStorage::Tests::Private
 
 		SECTION("Move key (FString)")
 		{
-			FString Object = TEXT("TestString");
+			FString Object = "TestString";
 			FMapKey Key(Object);
 			MoveKeyTest(MoveTemp(Key));
 		}
@@ -372,7 +372,7 @@ namespace UE::Editor::DataStorage::Tests::Private
 
 		SECTION("Construct key (FString)")
 		{
-			FString Object = TEXT("TestString");
+			FString Object = "TestString";
 			FMapKeyView View(Object);
 			CHECK_MESSAGE(TEXT("Hash is was zero"), View.CalculateHash() != 0);
 			CHECK_MESSAGE(TEXT("Expected string wasn't returned"), View.ToString() == TEXT("TestString"));
@@ -381,7 +381,7 @@ namespace UE::Editor::DataStorage::Tests::Private
 
 		SECTION("Construct key (FStringView)")
 		{
-			FString Object = TEXT("TestString");
+			FString Object = "TestString";
 			FMapKeyView View = FMapKeyView(FStringView(Object));
 			CHECK_MESSAGE(TEXT("Hash is was zero"), View.CalculateHash() != 0);
 			CHECK_MESSAGE(TEXT("Expected string wasn't returned"), View.ToString() == TEXT("TestString"));
@@ -458,7 +458,7 @@ namespace UE::Editor::DataStorage::Tests::Private
 
 		SECTION("Convert key (FString)")
 		{
-			FString Object = TEXT("TestString");
+			FString Object = "TestString";
 			FMapKey Key(Object);
 			ConvertKeyToKeyViewTest(Key);
 		}

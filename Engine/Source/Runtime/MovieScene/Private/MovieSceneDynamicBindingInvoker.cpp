@@ -62,7 +62,7 @@ FMovieSceneDynamicBindingResolveResult FMovieSceneDynamicBindingInvoker::Resolve
 	}
 
 #if WITH_EDITOR
-	const static FName NAME_CallInEditor(TEXT("CallInEditor"));
+	const static FName NAME_CallInEditor("CallInEditor");
 
 	UWorld* World = DirectorInstance->GetWorld();
 	const bool bIsGameWorld = World && World->IsGameWorld();

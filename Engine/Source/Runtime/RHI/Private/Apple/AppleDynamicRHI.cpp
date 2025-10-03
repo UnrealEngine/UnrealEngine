@@ -166,7 +166,7 @@ FDynamicRHI* PlatformCreateDynamicRHI()
 		// The Feature Level is known after creating the RHI
 		FString FeatureLevelName;
 		GetFeatureLevelName(GMaxRHIFeatureLevel, FeatureLevelName);
-		FString BindlessStatus = TEXT(" ");
+		FString BindlessStatus = " ";
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 		BindlessStatus = GRHIGlobals.bSupportsBindless ? TEXT(" Bindless ") : TEXT(" Bindful ");
 #endif

@@ -28,14 +28,14 @@ namespace FGameplayDebuggerUtils
 
 namespace FGameplayDebuggerCanvasStrings
 {
-	FString ColorNameInput = TEXT("white");
-	FString ColorNameEnabled = TEXT("green");
-	FString ColorNameDisabled = TEXT("grey");
-	FString ColorNameEnabledActiveRow = TEXT("green");
-	FString ColorNameDisabledActiveRow = TEXT("black");
+	FString ColorNameInput = "white";
+	FString ColorNameEnabled = "green";
+	FString ColorNameDisabled = "grey";
+	FString ColorNameEnabledActiveRow = "green";
+	FString ColorNameDisabledActiveRow = "black";
 
-	FString Separator = TEXT("{white} | ");
-	FString SeparatorSpace = TEXT("  ");
+	FString Separator = "{white} | ";
+	FString SeparatorSpace = "  ";
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -471,7 +471,7 @@ public:
 			return;
 		}
 
-		const FString TabString(TEXT("     "));
+		const FString TabString("     ");
 		FColor TagColor;
 		FNode CurrentNode(DefaultColor);
 
@@ -928,22 +928,22 @@ FString FGameplayDebuggerInputHandler::ToString() const
 	
 	if (Modifier.bShift)
 	{
-		KeyDesc = FString(TEXT("Shift+")) + KeyDesc;
+		KeyDesc = FString("Shift+") + KeyDesc;
 	}
 
 	if (Modifier.bAlt)
 	{
-		KeyDesc = FString(TEXT("Alt+")) + KeyDesc;
+		KeyDesc = FString("Alt+") + KeyDesc;
 	}
 	
 	if (Modifier.bCtrl)
 	{
-		KeyDesc = FString(TEXT("Ctrl+")) + KeyDesc;
+		KeyDesc = FString("Ctrl+") + KeyDesc;
 	}
 	
 	if (Modifier.bCmd)
 	{
-		KeyDesc = FString(TEXT("Cmd+")) + KeyDesc;
+		KeyDesc = FString("Cmd+") + KeyDesc;
 	}
 
 	return KeyDesc;

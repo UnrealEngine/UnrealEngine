@@ -32,7 +32,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 {
 	// Null Case
 	{
-		const FString InputString = TEXT("");
+		const FString InputString;
 		TSharedRef< TJsonReader<> > Reader = TJsonReaderFactory<>::Create( InputString );
 
 		TSharedPtr<FJsonObject> Object;
@@ -42,7 +42,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 
 	// Empty Object Case
 	{
-		const FString InputString = TEXT("{}");
+		const FString InputString = "{}";
 		TSharedRef< TJsonReader<> > Reader = TJsonReaderFactory<>::Create( InputString );
 
 		TSharedPtr<FJsonObject> Object;
@@ -57,7 +57,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 
 	// Empty Array Case
 	{
-		const FString InputString = TEXT("[]");
+		const FString InputString = "[]";
 		TSharedRef< TJsonReader<> > Reader = TJsonReaderFactory<>::Create( InputString );
 
 		TArray< TSharedPtr<FJsonValue> > Array;
@@ -72,7 +72,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 
 	// Empty Array with Empty Identifier Case
 	{
-		const FString ExpectedString = TEXT("[]");
+		const FString ExpectedString = "[]";
 		FString OutputString;
 		TSharedRef<FJsonValueArray> EmptyValuesArray = MakeShared<FJsonValueArray>(TArray<TSharedPtr<FJsonValue>>());
 		TSharedRef<FCondensedJsonStringWriter> JsonWriter = FCondensedJsonStringWriterFactory::Create( &OutputString );
@@ -82,7 +82,7 @@ TEST_CASE_NAMED(FJsonAutomationTest, "System::Engine::FileSystem::JSON", "[Appli
 
 	// Serializing Object Value with Empty Identifier Case
 	{
-		const FString ExpectedString = TEXT("{\"\":\"foo\"}");
+		const FString ExpectedString = "{\"\":\"foo\"}";
 		FString OutputString;
 		TSharedRef<FJsonValue> FooValue = MakeShared<FJsonValueString>("foo");
 		TSharedRef<FCondensedJsonStringWriter> JsonWriter = FCondensedJsonStringWriterFactory::Create(&OutputString);

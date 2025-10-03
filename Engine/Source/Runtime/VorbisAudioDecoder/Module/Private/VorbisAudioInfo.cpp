@@ -797,12 +797,12 @@ void LoadVorbisLibraries()
 		//@todo if ogg is every ported to another platform, then use the platform abstraction to load these DLLs
 		// Load the Ogg dlls
 #  if _MSC_VER >= 1900
-		FString VSVersion = TEXT("VS2015/");
+		FString VSVersion = "VS2015/";
 #  else
 #    error "Unsupported Visual Studio version."
 #  endif
-		FString PlatformString = TEXT("Win64");
-		FString DLLNameStub = TEXT("_64.dll");
+		FString PlatformString = "Win64";
+		FString DLLNameStub = "_64.dll";
 
 		// vorbis winarm64 libs are static for now, so no need to load anything
 #if PLATFORM_CPU_ARM_FAMILY && !PLATFORM_WINDOWS_ARM64EC

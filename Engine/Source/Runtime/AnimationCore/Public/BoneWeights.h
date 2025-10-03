@@ -491,7 +491,7 @@ public:
 
 	FString ToString() const
 	{
-		FString Result(TEXT("["));
+		FString Result("[");
 		if (Num())
 		{
 			Result += Get(0).ToString();
@@ -735,7 +735,7 @@ public:
 
 	FString ToString() const
 	{
-		FString Result(TEXT("["));
+		FString Result("[");
 		Result.Append(FString::JoinBy(BoneWeights, TEXT(", "), [](const FBoneWeight& V) { return V.ToString(); }));
 		Result.Append(TEXT("]"));
 		return Result;

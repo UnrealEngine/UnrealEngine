@@ -341,7 +341,7 @@ public:
 			// current behaviour will red out the  templated type of the combo box which is verbose and unhelpful 
 			// This coupled with UIA type will announce Combo Box twice, but it's the best we can do for now if there's no label
 			//@TODOAccessibility: Give a better name
-			static FString Name(TEXT("Combo Box"));
+			static FString Name("Combo Box");
 			return FText::FromString(Name);
 		}
 #endif

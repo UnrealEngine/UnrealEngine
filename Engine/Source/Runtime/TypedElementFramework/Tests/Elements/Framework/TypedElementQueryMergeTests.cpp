@@ -16,7 +16,7 @@ namespace UE::Editor::DataStorage::Tests
 	
 	BEGIN_DEFINE_SPEC(QueryMergeTestFixture, "Editor.DataStorage.QueryMerge", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 		ICoreProvider* TedsInterface = nullptr;
-		const FName TestTableName = TEXT("TestTable_QueryMergeTest");
+		const FName TestTableName = "TestTable_QueryMergeTest";
 
 		TableHandle TestTable;
 		TArray<RowHandle> Rows;

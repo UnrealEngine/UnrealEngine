@@ -186,9 +186,9 @@ namespace Chaos::Softs
 			file.Append(TEXT("/DebugOutput/NewtonResidual.txt"));
 			if (PassedIters == 0)
 			{
-				FFileHelper::SaveStringToFile(FString(TEXT("Newton Norm\r\n")), *file);
+				FFileHelper::SaveStringToFile(FString("Newton Norm\r\n"), *file);
 			}
-			FFileHelper::SaveStringToFile((FString::SanitizeFloat(NewtonNorm) + FString(TEXT(",\r\n"))), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
+			FFileHelper::SaveStringToFile((FString::SanitizeFloat(NewtonNorm) + FString(",\r\n")), *file, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), EFileWrite::FILEWRITE_Append);
 		}
 
 		return NewtonResidual;

@@ -257,7 +257,7 @@ FVirtualShadowMapClipmap::FVirtualShadowMapClipmap(
 				FVector ViewForward = CameraViewMatrices.GetViewMatrix().GetColumn(2);
 				FCollisionObjectQueryParams ObjectParams = FCollisionObjectQueryParams(FCollisionObjectQueryParams::InitType::AllObjects);
 				
-				FCollisionQueryParams CollisionParams(FName(TEXT("OrthoCamera_VSMTrace")), true);
+				FCollisionQueryParams CollisionParams(FName("OrthoCamera_VSMTrace"), true);
 				if (DependentView->ViewActor.IsSet())
 				{
 					CollisionParams.AddIgnoredSourceObject(DependentView->ViewActor.ActorUniqueId);

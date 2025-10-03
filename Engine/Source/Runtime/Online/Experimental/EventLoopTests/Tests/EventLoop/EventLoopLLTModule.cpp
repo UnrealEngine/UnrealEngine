@@ -13,8 +13,8 @@ namespace UE::EventLoop
 TArray<FString> GetRequiredModules()
 {
 	static TArray<FString> Modules({
-		FString(TEXT("EventLoop")),
-		FString(TEXT("Sockets"))
+		FString("EventLoop"),
+		FString("Sockets")
 	});
 
 	return Modules;

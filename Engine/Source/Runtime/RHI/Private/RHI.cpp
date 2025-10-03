@@ -373,7 +373,7 @@ void FDepthStencilStateInitializerRHI::FromString(const FStringView& InSrc)
 
 FString FBlendStateInitializerRHI::ToString() const
 {
-	FString Result = TEXT("<");
+	FString Result = "<";
 	for (int32 Index = 0; Index < MaxSimultaneousRenderTargets; Index++)
 	{
 		Result += RenderTargets[Index].ToString();
@@ -626,7 +626,7 @@ static FAutoConsoleCommandWithWorldArgsAndOutputDevice GDumpRHIResourceCountsCmd
 	}
 
 	FBufferedOutputDevice BufferedOutput;
-	FName CategoryName(TEXT("RHIResources"));
+	FName CategoryName("RHIResources");
 
 	BufferedOutput.CategorizedLogf(CategoryName, ELogVerbosity::Log, TEXT("RHIResource Counts"));
 
@@ -867,7 +867,7 @@ void RHIDumpResourceMemory(const FString& NameFilter, ERHIResourceType TypeFilte
 	RHIInternal::GetTrackedResourcesInternal(NameFilter, TypeFilter, TransientFilter, Resources, NumberOfResourcesToShow, TotalResourcesWithInfo, TotalTrackedResources, TotalTrackedResourceSize, TotalTrackedTransientResourceSize);
 	const int32 NumberOfResourcesBeforeNumberFilter = Resources.Num();
 
-	FName CategoryName(TEXT("RHIResources"));
+	FName CategoryName("RHIResources");
 
 	if (bOutputToCSVFile)
 	{
@@ -1103,7 +1103,7 @@ static TAutoConsoleVariable<int32> CVarGPUCrashOnOutOfMemory(
 	ECVF_ReadOnly
 );
 
-FString GRHIBindlessConfiguration = TEXT("Disabled");
+FString GRHIBindlessConfiguration = "Disabled";
 static FAutoConsoleVariableRef CVarEnableBindless(
 	TEXT("rhi.Bindless"),
 	GRHIBindlessConfiguration,

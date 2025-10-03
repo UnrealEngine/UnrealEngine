@@ -1773,7 +1773,7 @@ UWidget* UWidget::FindChildContainingDescendant(UWidget* Root, UWidget* Descenda
 // TODO: Clean this up to, move it to a user interface setting, don't use a config. 
 FString UWidget::GetDefaultFontName()
 {
-	FString DefaultFontName = TEXT("/Engine/EngineFonts/Roboto");
+	FString DefaultFontName = "/Engine/EngineFonts/Roboto";
 	GConfig->GetString(TEXT("SlateStyle"), TEXT("DefaultFontName"), DefaultFontName, GEngineIni);
 
 	return DefaultFontName;

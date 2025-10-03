@@ -602,7 +602,7 @@ void SerializeForPerfTest(const TArray< FString >&, UWorld* World, FOutputDevice
 {
 	UE_LOG(LogChaos, Log, TEXT("Serializing for perf test:"));
 	
-	const FString FileName(TEXT("ChaosPerf"));
+	const FString FileName("ChaosPerf");
 	//todo(mlentine): use this once chaos solver actors are in
 	for (TActorIterator<AChaosSolverActor> Itr(World); Itr; ++Itr)
 	{

@@ -26,8 +26,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneSpawnableActorBinding)
 
-static const FName SequencerActorTag(TEXT("SequencerActor"));
-static const FName SequencerPreviewActorTag(TEXT("SequencerPreviewActor"));
+static const FName SequencerActorTag("SequencerActor");
+static const FName SequencerPreviewActorTag("SequencerPreviewActor");
 #define LOCTEXT_NAMESPACE "MovieScene"
 
 namespace UE::MovieSceneTracks

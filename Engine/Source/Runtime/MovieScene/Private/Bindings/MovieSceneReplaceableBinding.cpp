@@ -20,7 +20,7 @@
 
 namespace UE::MovieScene::ReplaceableBinding
 {
-	static const FName SequencerPreviewActorTag(TEXT("SequencerPreviewActor"));
+	static const FName SequencerPreviewActorTag("SequencerPreviewActor");
 } // namespace UE::MovieScene::ReplaceableBinding
 
 #if WITH_EDITOR

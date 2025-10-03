@@ -311,7 +311,7 @@ FVulkanTrackInfo::FVulkanTrackInfo()
 #else
 #define VULKAN_FILL_TRACK_INFO(...) do{}while(0)
 #define VULKAN_FREE_TRACK_INFO(...) do{}while(0)
-#define VULKAN_TRACK_STRING(s) FString("")
+#define VULKAN_TRACK_STRING(s) FString()
 #endif
 
 FString VulkanTrackGetString(FVulkanTrackInfo& Track)

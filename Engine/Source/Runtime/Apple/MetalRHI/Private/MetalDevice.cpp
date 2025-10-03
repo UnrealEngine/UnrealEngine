@@ -157,7 +157,7 @@ static FAutoConsoleVariableRef CVarMetalShaderValidationAll(
 	TEXT("Enable to set shader validation on specific types\n"),
 	ECVF_ReadOnly);
 
-FString GMetalShaderValidationShaderName = "";
+FString GMetalShaderValidationShaderName;
 static FAutoConsoleVariableRef CVarMetalShaderValidationShaderName(
 	TEXT("rhi.Metal.ShaderValidation.ShaderName"),
 	GMetalShaderValidationShaderName,

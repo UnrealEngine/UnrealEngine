@@ -381,9 +381,9 @@ void UTextBlock::OnBindingChanged(const FName& Property)
 
 	if ( MyTextBlock.IsValid() )
 	{
-		static const FName TextProperty(TEXT("TextDelegate"));
-		static const FName ColorAndOpacityProperty(TEXT("ColorAndOpacityDelegate"));
-		static const FName ShadowColorAndOpacityProperty(TEXT("ShadowColorAndOpacityDelegate"));
+		static const FName TextProperty("TextDelegate");
+		static const FName ColorAndOpacityProperty("ColorAndOpacityDelegate");
+		static const FName ShadowColorAndOpacityProperty("ShadowColorAndOpacityDelegate");
 
 		if ( Property == TextProperty )
 		{

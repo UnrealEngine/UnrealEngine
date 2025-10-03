@@ -66,7 +66,7 @@ void FAIModule::StartupModule()
 		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
 
 		// register AI category so that AI assets can register to it
-		AIAssetCategoryBit = AssetTools.RegisterAdvancedAssetCategory(FName(TEXT("Artificial Intelligence")), LOCTEXT("AIAssetCategory", "Artificial Intelligence"));
+		AIAssetCategoryBit = AssetTools.RegisterAdvancedAssetCategory(FName("Artificial Intelligence"), LOCTEXT("AIAssetCategory", "Artificial Intelligence"));
 	}
 #endif // WITH_EDITOR 
 

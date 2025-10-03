@@ -16,7 +16,7 @@ FSocketSubsystemAndroid* FSocketSubsystemAndroid::SocketSingleton = NULL;
 
 FName CreateSocketSubsystem( FSocketSubsystemModule& SocketSubsystemModule )
 {
-	FName SubsystemName(TEXT("ANDROID"));
+	FName SubsystemName("ANDROID");
 	// Create and register our singleton factor with the main online subsystem for easy access
 	FSocketSubsystemAndroid* SocketSubsystem = FSocketSubsystemAndroid::Create();
 	FString Error;
@@ -34,7 +34,7 @@ FName CreateSocketSubsystem( FSocketSubsystemModule& SocketSubsystemModule )
 
 void DestroySocketSubsystem( FSocketSubsystemModule& SocketSubsystemModule )
 {
-	SocketSubsystemModule.UnregisterSocketSubsystem(FName(TEXT("ANDROID")));
+	SocketSubsystemModule.UnregisterSocketSubsystem(FName("ANDROID"));
 	FSocketSubsystemAndroid::Destroy();
 }
 

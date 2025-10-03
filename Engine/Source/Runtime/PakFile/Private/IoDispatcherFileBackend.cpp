@@ -647,7 +647,7 @@ uint64 FFileIoStoreReader::GetTocAllocatedSize() const
 
 FIoStatus FFileIoStoreReader::Initialize(const TCHAR* InTocFilePath, int32 InOrder)
 {
-	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName(InTocFilePath), FName(TEXT("FileIoStoreReader")), FName(InTocFilePath));
+	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName(InTocFilePath), FName("FileIoStoreReader"), FName(InTocFilePath));
 
 	FStringView ContainerPathView(InTocFilePath);
 	if (!ContainerPathView.EndsWith(TEXT(".utoc")))

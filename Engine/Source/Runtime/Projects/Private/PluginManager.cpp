@@ -479,12 +479,12 @@ const TSharedPtr<FJsonObject>& FPlugin::GetDescriptorJson()
 const FString& EnumToString(const EPluginType& InPluginType)
 {
 	// Const enum strings, special case no error.
-	static const FString Engine(TEXT("Engine"));
-	static const FString Enterprise(TEXT("Enterprise"));
-	static const FString Project(TEXT("Project"));
-	static const FString External(TEXT("External"));
-	static const FString Mod(TEXT("Mod"));
-	static const FString ErrorString(TEXT("Unknown plugin type, has EPluginType been changed?"));
+	static const FString Engine("Engine");
+	static const FString Enterprise("Enterprise");
+	static const FString Project("Project");
+	static const FString External("External");
+	static const FString Mod("Mod");
+	static const FString ErrorString("Unknown plugin type, has EPluginType been changed?");
 
 	switch (InPluginType)
 	{

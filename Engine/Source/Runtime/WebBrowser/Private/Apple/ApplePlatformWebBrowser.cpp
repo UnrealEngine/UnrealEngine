@@ -1426,7 +1426,7 @@ supportsMetal : (bool)InSupportsMetal supportsMetalMRT : (bool)InSupportsMetalMR
 @end
 
 namespace {
-	static const FString JSGetSourceCommand = TEXT("GetSource");
+	static const FString JSGetSourceCommand = "GetSource";
 	static const FString JSMessageGetSourceScript =
 		TEXT("	window.webkit.messageHandlers.") + FMobileJSScripting::JSMessageHandler + TEXT(".postMessage('")+ JSGetSourceCommand +
 		TEXT("/' + encodeURIComponent(document.documentElement.innerHTML));");

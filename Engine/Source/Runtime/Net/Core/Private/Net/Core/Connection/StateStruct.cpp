@@ -241,7 +241,7 @@ void UStatePerObjectConfig::DebugDump() const
 
 	for (const FStateConfigRegister& CurStateRegister : RegisteredStateConfigs)
 	{
-		FString StateNamesVar = TEXT("UnknownStateNames");
+		FString StateNamesVar = "UnknownStateNames";
 
 		// Indirectly figure out the variable name for these states
 		for (TFieldIterator<FProperty> It(GetClass()); It; ++It)

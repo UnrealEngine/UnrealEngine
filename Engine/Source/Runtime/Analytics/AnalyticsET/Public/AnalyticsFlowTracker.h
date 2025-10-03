@@ -67,7 +67,7 @@ private:
 
 	struct FFlowData
 	{
-		FName						FlowName = TEXT("None");
+		FName						FlowName = "None";
 		FGuid						FlowGuid = FGuid();
 		FDateTime					StartTime = 0;
 		FDateTime					EndTime = 0;
@@ -91,10 +91,10 @@ private:
 	TSharedPtr<IAnalyticsProvider>	AnalyticsProvider;
 
 	const uint32 FlowSchemaVersion = 4;
-	const FString FlowEventName = TEXT("Iteration.Flow");
+	const FString FlowEventName = "Iteration.Flow";
 
 	const uint32 SubFlowSchemaVersion = 4;
-	const FString SubFlowEventName = TEXT("Iteration.SubFlow");
+	const FString SubFlowEventName = "Iteration.SubFlow";
 };
 
 

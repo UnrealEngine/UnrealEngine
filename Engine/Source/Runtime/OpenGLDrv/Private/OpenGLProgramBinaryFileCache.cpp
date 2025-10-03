@@ -452,7 +452,7 @@ void FOpenGLProgramBinaryCache::InitPrecaching()
 
 	FScopeLock Lock(&GProgramBinaryFileCacheCS);
 
-	const FString PreCacheName(TEXT("PrecacheBinaries"));
+	const FString PreCacheName("PrecacheBinaries");
 
 	const FString RootDir = CachePathRoot / CacheSubDir;
 

@@ -47,8 +47,8 @@ private:
 	double StartTime = 0;
 	int32 TaskID = 0;
 	FString TaskName;
-	const FString TraceAsyncGameThreadStr = TEXT("Game Thread");
-	const FString TraceAsyncBackgroundThreadStr = TEXT("Background Thread");
+	const FString TraceAsyncGameThreadStr = "Game Thread";
+	const FString TraceAsyncBackgroundThreadStr = "Background Thread";
 };
 
 #define INTERCHANGE_TRACE_ASYNCHRONOUS_TASK(TaskName) \

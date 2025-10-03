@@ -66,7 +66,7 @@ void FGameplayDebuggerCategory_BehaviorTree::DrawData(APlayerController* OwnerPC
 
 			if (SeparatorIndex != INDEX_NONE && Idx)
 			{
-				FString ColoredLine = BlackboardLines[Idx].Left(SeparatorIndex + 1) + FString(TEXT("{yellow}")) + BlackboardLines[Idx].Mid(SeparatorIndex + 1);
+				FString ColoredLine = BlackboardLines[Idx].Left(SeparatorIndex + 1) + FString("{yellow}") + BlackboardLines[Idx].Mid(SeparatorIndex + 1);
 				CanvasContext.Print(ColoredLine);
 			}
 			else

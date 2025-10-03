@@ -104,7 +104,7 @@ struct FFoo
 // of TSplineValueTypeTraits with a Name field
 template<> struct TSplineValueTypeTraits<FFoo> 
 { 
-    static inline const FString Name = TEXT("Foo");
+    static inline const FString Name = "Foo";
 };
 
 // Define a specialization of TSplineInterpolationPolicy to handle

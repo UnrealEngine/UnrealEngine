@@ -57,7 +57,7 @@ void FPhysTestSerializer::Serialize(Chaos::FChaosArchive& Ar)
 		Ar.SetContext(MoveTemp(ChaosContext));
 	}
 
-	static const FName TestSerializerName = TEXT("PhysTestSerializer");
+	static const FName TestSerializerName = "PhysTestSerializer";
 
 	{
 		Chaos::FChaosArchiveScopedMemory ScopedMemory(Ar, TestSerializerName, false);

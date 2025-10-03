@@ -737,16 +737,16 @@ static FAndroidDisplayInfo GetAndroidDisplayInfoFromDPITargets(int32 TargetDPI, 
 		return mapret;
 	};
 
-	FString JNIMetrics = AndroidThunkCpp_GetMetaDataString(FString(TEXT("unreal.displaymetrics.metrics")));
-	FString JNIDisplay = AndroidThunkCpp_GetMetaDataString(FString(TEXT("unreal.display")));
+	FString JNIMetrics = AndroidThunkCpp_GetMetaDataString(FString("unreal.displaymetrics.metrics"));
+	FString JNIDisplay = AndroidThunkCpp_GetMetaDataString(FString("unreal.display"));
 
 	TMap<FString, FString> metricsParams = StringToMap(JNIMetrics);
 	TMap<FString, FString> displayParams = StringToMap(JNIDisplay);
-	static const FString DensityDpiKey(TEXT("densityDpi"));
-	static const FString xDpiKey(TEXT("xdpi"));
-	static const FString yDpiKey(TEXT("ydpi"));
-	static const FString WidthPixelsKey(TEXT("realWidth"));
-	static const FString HeightPixelsKey(TEXT("realHeight"));
+	static const FString DensityDpiKey("densityDpi");
+	static const FString xDpiKey("xdpi");
+	static const FString yDpiKey("ydpi");
+	static const FString WidthPixelsKey("realWidth");
+	static const FString HeightPixelsKey("realHeight");
 
 	int32 DensityDPI = metricsParams.Contains(TEXT("densityDpi")) ? FCString::Atoi(*metricsParams.FindChecked(DensityDpiKey)) : 0;
 	int32 xdpi = metricsParams.Contains(TEXT("xdpi")) ? FCString::Atoi(*metricsParams.FindChecked(xDpiKey)) : 0;

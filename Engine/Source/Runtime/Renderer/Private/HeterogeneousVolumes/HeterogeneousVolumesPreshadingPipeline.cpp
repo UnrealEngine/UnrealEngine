@@ -561,7 +561,7 @@ void RenderLightingCacheWithPreshadingCompute(
 #if WANTS_DRAW_MESH_EVENTS
 	if (GetEmitDrawEvents())
 	{
-		FString LightName = TEXT("none");
+		FString LightName = "none";
 		if (LightSceneInfo != nullptr)
 		{
 			FSceneRenderer::GetLightNameForDrawEvent(LightSceneInfo->Proxy, LightName);
@@ -730,7 +730,7 @@ void RenderSingleScatteringWithPreshadingCompute(
 		PassParameters->RWVoxelOutputBuffer = GraphBuilder.CreateUAV(VoxelOutputBuffer);
 	}
 
-	FString LightName = TEXT("none");
+	FString LightName = "none";
 	if (LightSceneInfo != nullptr)
 	{
 		FSceneRenderer::GetLightNameForDrawEvent(LightSceneInfo->Proxy, LightName);

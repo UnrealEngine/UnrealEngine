@@ -146,7 +146,7 @@ void FMaterialShaderQualitySettingsCustomization::CustomizeDetails(IDetailLayout
 
 	// Build a list of FShaderQualityRange properties.
 	QualityOverrideListSource.Empty();
-	const TSharedRef<IPropertyHandle> QualityOverridesArray = DetailLayout.GetProperty(FName(TEXT("QualityOverrides")));
+	const TSharedRef<IPropertyHandle> QualityOverridesArray = DetailLayout.GetProperty(FName("QualityOverrides"));
 	DetailLayout.HideProperty(QualityOverridesArray);
 	uint32 NumChildren;
 	QualityOverridesArray->GetNumChildren(NumChildren);

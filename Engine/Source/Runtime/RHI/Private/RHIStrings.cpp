@@ -8,14 +8,14 @@
 #include "RHIStaticShaderPlatformNames.h"
 #include "RHIPipeline.h"
 
-static FName NAME_PLATFORM_WINDOWS(TEXT("Windows"));
-static FName NAME_PLATFORM_ANDROID(TEXT("Android"));
-static FName NAME_PLATFORM_IOS(TEXT("IOS"));
-static FName NAME_PLATFORM_MAC(TEXT("Mac"));
-static FName NAME_PLATFORM_TVOS(TEXT("TVOS"));
+static FName NAME_PLATFORM_WINDOWS("Windows");
+static FName NAME_PLATFORM_ANDROID("Android");
+static FName NAME_PLATFORM_IOS("IOS");
+static FName NAME_PLATFORM_MAC("Mac");
+static FName NAME_PLATFORM_TVOS("TVOS");
 
-static FName InvalidFeatureLevelName(TEXT("InvalidFeatureLevel"));
-static FName InvalidShadingPathName(TEXT("InvalidShadingPath"));
+static FName InvalidFeatureLevelName("InvalidFeatureLevel");
+static FName InvalidShadingPathName("InvalidShadingPath");
 
 template<typename EnumType>
 inline FString BuildEnumNameBitList(EnumType Value, const TCHAR* (*GetEnumName)(EnumType))
@@ -258,9 +258,9 @@ const TCHAR* LexToString(ERHIDescriptorHeapType InHeapType)
 
 static const FName ShadingPathNames[] =
 {
-	FName(TEXT("Deferred")),
-	FName(TEXT("Forward")),
-	FName(TEXT("Mobile")),
+	FName("Deferred"),
+	FName("Forward"),
+	FName("Mobile"),
 };
 static_assert(UE_ARRAY_COUNT(ShadingPathNames) == ERHIShadingPath::Num, "Missing entry from shading path names.");
 

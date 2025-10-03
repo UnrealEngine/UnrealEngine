@@ -46,7 +46,7 @@ FEditLayerRendererState::FEditLayerRendererState(const FMergeContext* InMergeCon
 				*InTargetLayerName.ToString(), *InRenderer->GetEditLayerRendererDebugName());
 			if (TargetLayerGroupCount == 0)
 			{
-				static const FName SoloTargetLayerGroupName(TEXT("SoloTargetLayerGroup"));
+				static const FName SoloTargetLayerGroupName("SoloTargetLayerGroup");
 				TBitArray<> TargetLayerGroupBitIndices = InMergeContext->BuildTargetLayerBitIndices(false);
 				TargetLayerGroupBitIndices[InTargetLayerIndex] = true;
 				TargetLayerGroups.Add(FTargetLayerGroup(SoloTargetLayerGroupName, TargetLayerGroupBitIndices));

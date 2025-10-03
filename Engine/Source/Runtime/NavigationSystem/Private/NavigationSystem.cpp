@@ -177,7 +177,7 @@ CSV_DEFINE_CATEGORY(NavInvokers, true);
 namespace FNavigationSystem
 {	
 #if ALLOW_TIME_SLICE_DEBUG
-	const FName DebugTimeSliceDefaultSectionName(TEXT("DefaultSection"));
+	const FName DebugTimeSliceDefaultSectionName("DefaultSection");
 #endif // ALLOW_TIME_SLICE_DEBUG
 }
 
@@ -3261,7 +3261,7 @@ void UNavigationSystemV1::DescribeFilterFlags(const TArray<FString>& FlagsDesc) 
 	check(StructProp2);
 
 	UStruct* Structs[] = { StructProp1->Struct, StructProp2->Struct };
-	const FString CustomNameMeta = TEXT("DisplayName");
+	const FString CustomNameMeta = "DisplayName";
 
 	for (int32 StructIndex = 0; StructIndex < UE_ARRAY_COUNT(Structs); StructIndex++)
 	{

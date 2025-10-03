@@ -768,8 +768,8 @@ UObject* MovieSceneHelpers::MakeSpawnableTemplateFromInstance(UObject& InSourceO
 	AActor* Actor = CastChecked<AActor>(NewInstance);
 	
 	// Remove tags that may have gotten stuck on- for spawnables/replaceables these tags will be added after spawning
-	static const FName SequencerActorTag(TEXT("SequencerActor"));
-	static const FName SequencerPreviewActorTag(TEXT("SequencerPreviewActor"));
+	static const FName SequencerActorTag("SequencerActor");
+	static const FName SequencerPreviewActorTag("SequencerPreviewActor");
 	Actor->Tags.Remove(SequencerActorTag);
 	Actor->Tags.Remove(SequencerPreviewActorTag);
 

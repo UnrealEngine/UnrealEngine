@@ -40,7 +40,7 @@ protected:
 
 private:
 
-	inline static FName NameTokenStoreName = TEXT("NameTokenStore");
+	inline static FName NameTokenStoreName = "NameTokenStore";
 
 	TMap<FName, FNetTokenStoreKey> FNameToKey;
 	TArray<FName> StoredFNames;

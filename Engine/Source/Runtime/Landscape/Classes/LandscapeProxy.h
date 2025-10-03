@@ -1457,7 +1457,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		EExportCoordinatesType ExportCoordinatesType = EExportCoordinatesType::Absolute;
 
 		/** Name of the default polygon group's material slot in the mesh. */
-		FName MaterialSlotName = TEXT("LandscapeMat");
+		FName MaterialSlotName = "LandscapeMat";
 
 		/** Box/Sphere bounds which limits the geometry exported out into OutRawMesh (optional: if none specified, the entire mesh is exported) */
 		TOptional<FBoxSphereBounds> ExportBounds;

@@ -1030,7 +1030,7 @@ void LaunchCheckForCommandLineAliases(const FConfigFile& Config, TArray<FString>
 
 		for (FConfigSection::TConstIterator ConfigIt(*Section); ConfigIt; ++ConfigIt)
 		{
-			FString Key = FString(TEXT("-")) + ConfigIt.Key().ToString();
+			FString Key = FString("-") + ConfigIt.Key().ToString();
 			TArray<FString>::TIterator TokenIt(Tokens);
 			while (TokenIt)
 			{
@@ -3525,7 +3525,7 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 
 #if 0 && PAK_TRACKER// dump the files which have been accessed inside the pak file
 				FPakPlatformFile* PakPlatformFile = (FPakPlatformFile*)(FPlatformFileManager::Get().FindPlatformFile(FPakPlatformFile::GetTypeName()));
-				FString FileList = TEXT("All files accessed before init\n");
+				FString FileList = "All files accessed before init\n";
 				for (const auto& PakMapFile : PakPlatformFile->GetPakMap())
 				{
 					FileList += PakMapFile.Key + TEXT("\n");
@@ -6008,7 +6008,7 @@ void FEngineLoop::Tick()
 		// tick automation worker
 		{
 			SCOPED_NAMED_EVENT(Tick_AutomationWorker, SystemColor);
-			static const FName AutomationWorkerModuleName = TEXT("AutomationWorker");
+			static const FName AutomationWorkerModuleName = "AutomationWorker";
 			if (FModuleManager::Get().IsModuleLoaded(AutomationWorkerModuleName))
 			{
 				FModuleManager::GetModuleChecked<IAutomationWorkerModule>(AutomationWorkerModuleName).Tick();
@@ -6084,7 +6084,7 @@ void FEngineLoop::Tick()
 
 #if !UE_SERVER
 		// tick media framework
-		static const FName MediaModuleName(TEXT("Media"));
+		static const FName MediaModuleName("Media");
 		IMediaModule* MediaModule = FModuleManager::LoadModulePtr<IMediaModule>(MediaModuleName);
 		if (MediaModule != nullptr)
 		{
@@ -6638,7 +6638,7 @@ bool FEngineLoop::AppInit( )
 				}
 
 				// Build the error message for the dialog box
-				FString ModulesList = TEXT("The following modules are missing or built with a different engine version:\n\n");
+				FString ModulesList = "The following modules are missing or built with a different engine version:\n\n";
 
 				int NumModulesToDisplay = (IncompatibleFiles.Num() <= 20)? IncompatibleFiles.Num() : 15;
 				for (int Idx = 0; Idx < NumModulesToDisplay; Idx++)

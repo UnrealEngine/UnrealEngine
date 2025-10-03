@@ -17,7 +17,7 @@ namespace Chaos
 	namespace Private
 	{
 		// The name shown for particoles that have not had their DebugName set
-		FString EmptyParticleName = TEXT("<NoName>");
+		FString EmptyParticleName = "<NoName>";
 	}
 
 	FShapeOrShapesArray::FShapeOrShapesArray(const FGeometryParticleHandle* Particle)

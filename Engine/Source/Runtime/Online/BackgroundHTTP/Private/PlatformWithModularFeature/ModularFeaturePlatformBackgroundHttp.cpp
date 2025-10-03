@@ -84,7 +84,7 @@ FBackgroundHttpResponsePtr FModularFeaturePlatformBackgroundHttp::ConstructBackg
 
 FName FModularFeaturePlatformBackgroundHttp::GetModularFeatureName()
 {
-	static FName ModularFeatureName = FName(TEXT("BackgroundHttpModularFeature"));
+	static FName ModularFeatureName = FName("BackgroundHttpModularFeature");
 	return ModularFeatureName;
 }
 

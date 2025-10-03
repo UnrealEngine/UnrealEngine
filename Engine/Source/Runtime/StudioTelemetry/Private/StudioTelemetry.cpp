@@ -235,7 +235,7 @@ bool FStudioTelemetry::IsSessionRunning() const
 
 void FStudioTelemetry::LoadConfiguration()
 {
-	const FString TelemetryConfigurationSection(TEXT("StudioTelemetry.Config"));
+	const FString TelemetryConfigurationSection("StudioTelemetry.Config");
 
 	// Look for the configuration settings in the Engine.ini files
 	TArray<FString> SectionNames;

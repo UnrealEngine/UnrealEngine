@@ -42,7 +42,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogModuleManager, Log, All);
 		ECVF_Default);
 
 	// Off switch for unloading specific merged libraries
-	static FString GPersistentMergedLibraries = "";
+	static FString GPersistentMergedLibraries;
 	static FAutoConsoleVariableRef PersistentMergedLibrariesCVar(
 		TEXT("Modules.PersistentMergedLibraries"),
 		GPersistentMergedLibraries,

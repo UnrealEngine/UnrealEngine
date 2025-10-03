@@ -48,7 +48,7 @@ class  IXRTrackingSystem : public IModularFeature, public IXRSystemIdentifier
 public:
 	static FName GetModularFeatureName()
 	{
-		static const FName FeatureName = FName(TEXT("XRTrackingSystem"));
+		static const FName FeatureName = FName("XRTrackingSystem");
 		return FeatureName;
 	}
 

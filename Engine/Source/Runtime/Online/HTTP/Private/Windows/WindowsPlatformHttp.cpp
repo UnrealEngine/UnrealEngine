@@ -99,7 +99,7 @@ IHttpRequest* FWindowsPlatformHttp::ConstructRequest()
 
 FString FWindowsPlatformHttp::GetMimeType(const FString& FilePath)
 {
-	FString MimeType = TEXT("application/unknown");
+	FString MimeType = "application/unknown";
 	const FString FileExtension = FPaths::GetExtension(FilePath, true);
 
 	HKEY hKey;

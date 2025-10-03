@@ -5,7 +5,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ProceduralFoliageBlockingVolume)
 
-static FName ProceduralFoliageBlocking_NAME(TEXT("ProceduralFoliageBlockingVolume"));
+static FName ProceduralFoliageBlocking_NAME("ProceduralFoliageBlockingVolume");
 
 AProceduralFoliageBlockingVolume::AProceduralFoliageBlockingVolume(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)

@@ -122,8 +122,8 @@ bool FHyperlinkDecorator::Supports( const FTextRunParseResults& RunParseResult, 
 
 TSharedRef< ISlateRun > FHyperlinkDecorator::Create(const TSharedRef<class FTextLayout>& TextLayout, const FTextRunParseResults& RunParseResult, const FString& OriginalText, const TSharedRef< FString >& InOutModelText, const ISlateStyle* Style)
 {
-	FString StyleName = TEXT("Hyperlink");
-	FString TextStyleName = TEXT("");
+	FString StyleName = "Hyperlink";
+	FString TextStyleName;
 
 	const FTextRange* const MetaDataStyleNameRange = RunParseResult.MetaData.Find( TEXT("style") );
 	if ( MetaDataStyleNameRange != NULL )

@@ -85,7 +85,7 @@ void FAnalyticsSpan::End(const TArray<FAnalyticsEventAttribute>& AdditionalAttri
 	AddAttributes(AdditionalAttributes);
 
 	const uint32 SpanSchemaVersion = 2;
-	const FString SpanEventName = TEXT("Span");
+	const FString SpanEventName = "Span";
 
 	TArray<FAnalyticsEventAttribute> EventAttributes = Attributes;
 

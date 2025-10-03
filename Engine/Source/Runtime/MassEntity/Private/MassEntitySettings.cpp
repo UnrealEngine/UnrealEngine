@@ -235,7 +235,7 @@ void UMassEntitySettings::PostEditChangeProperty(FPropertyChangedEvent& Property
 
 void UMassEntitySettings::PostEditChangeChainProperty(struct FPropertyChangedChainEvent& PropertyChangedEvent)
 {
-	static const FName AutoRegisterName = TEXT("bAutoRegisterWithProcessingPhases");
+	static const FName AutoRegisterName = "bAutoRegisterWithProcessingPhases";
 
 	Super::PostEditChangeChainProperty(PropertyChangedEvent);
 

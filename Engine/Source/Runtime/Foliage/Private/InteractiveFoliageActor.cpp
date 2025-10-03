@@ -18,7 +18,7 @@ AInteractiveFoliageActor::AInteractiveFoliageActor(const FObjectInitializer& Obj
 
 	CapsuleComponent = CreateDefaultSubobject<UCapsuleComponent>(TEXT("CollisionCylinder"));
 	CapsuleComponent->InitCapsuleSize(60.0f, 200.0f);
-	static FName CollisionProfileName(TEXT("OverlapAllDynamic"));
+	static FName CollisionProfileName("OverlapAllDynamic");
 	CapsuleComponent->SetCollisionProfileName(CollisionProfileName);
 	CapsuleComponent->Mobility = EComponentMobility::Static;
 

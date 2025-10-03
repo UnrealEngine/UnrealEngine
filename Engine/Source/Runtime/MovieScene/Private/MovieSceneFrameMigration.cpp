@@ -104,7 +104,7 @@ bool FMovieSceneFrameRange::ExportTextItem(FString& ValueStr, FMovieSceneFrameRa
 
 bool FMovieSceneFrameRange::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, UObject* Parent, FOutputDevice* ErrorText)
 {
-	FString Text = TEXT("");
+	FString Text;
 	const TCHAR* NewBuffer = FPropertyHelpers::ReadToken(Buffer, Text, 1);
 	if (NewBuffer)
 	{

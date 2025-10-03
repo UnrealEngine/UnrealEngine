@@ -329,7 +329,7 @@ UMaterialExpression::ReferencedTextureArray UMaterialExpressionLandscapeLayerBle
 #if WITH_EDITOR
 void UMaterialExpressionLandscapeLayerBlend::GetCaption(TArray<FString>& OutCaptions) const
 {
-	OutCaptions.Add(FString(TEXT("Landscape Layer Blend")));
+	OutCaptions.Add(FString("Landscape Layer Blend"));
 }
 
 void UMaterialExpressionLandscapeLayerBlend::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)

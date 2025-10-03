@@ -1735,7 +1735,7 @@ public:
 		return Managers[CurFrame].ExternalResimCache.Get();
 	}
 
-	void CHAOS_API DumpHistory_Internal(const int32 FramePrintOffset, const FString& Filename = FString(TEXT("Dump")));
+	void CHAOS_API DumpHistory_Internal(const int32 FramePrintOffset, const FString& Filename = FString("Dump"));
 
 	/** Check if a resim cache based on IResimCacheBase (FEvolutionResimCache by default) is being used. Read FPhysicsSolverBase.SetUseCollisionResimCache() for more info. */
 	bool GetUseCollisionResimCache() const;

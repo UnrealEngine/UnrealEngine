@@ -248,14 +248,14 @@ struct FTabSpawnerEntry : public FWorkspaceItem
 		, ReadOnlyBehavior(ETabReadOnlyBehavior::Disabled)
 	{
 		// Special treatment for the HomeScreen tab to not have its name displayed and to be locked, this is currently intended to not be a public feature
-		if (InTabType == FName(TEXT("HomeScreen")))
+		if (InTabType == FName("HomeScreen"))
 		{
 			bHiddenTabName = true;
 			bIsLocked = true;
 		}
 
 		// Special treatment for the LevelEditor tab to be locked, this is currently intended to not be a public feature
-		if (InTabType == FName(TEXT("LevelEditor")))
+		if (InTabType == FName("LevelEditor"))
 		{
 			bIsLocked = true;
 		}

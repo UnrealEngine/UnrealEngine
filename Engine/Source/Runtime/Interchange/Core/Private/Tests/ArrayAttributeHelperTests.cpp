@@ -24,7 +24,7 @@ namespace UE::ArrayAttributeHelperTests::Private
 	{
 		using namespace UE::Interchange;
 
-		const FString BaseKeyName = TEXT("TestKey");
+		const FString BaseKeyName = "TestKey";
 		TSharedPtr<FAttributeStorage, ESPMode::ThreadSafe> TestStorage = MakeShared<FAttributeStorage>();
 
 		UE::Interchange::TArrayAttributeHelper<T> Helper;

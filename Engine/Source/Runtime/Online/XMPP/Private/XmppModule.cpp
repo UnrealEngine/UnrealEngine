@@ -599,12 +599,12 @@ bool FXmppModule::HandleXmppCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 	{
 		FName Verbosity = *FParse::Token(Cmd, false);
 
-		const FName NAME_NoLogging(TEXT("NoLogging"));
-		const FName NAME_Fatal(TEXT("Fatal"));
-		const FName NAME_Display(TEXT("Display"));
-		const FName NAME_Log(TEXT("Log"));
-		const FName NAME_Verbose(TEXT("Verbose"));
-		const FName NAME_VeryVerbose(TEXT("VeryVerbose"));
+		const FName NAME_NoLogging("NoLogging");
+		const FName NAME_Fatal("Fatal");
+		const FName NAME_Display("Display");
+		const FName NAME_Log("Log");
+		const FName NAME_Verbose("Verbose");
+		const FName NAME_VeryVerbose("VeryVerbose");
 
 		if (Verbosity == NAME_NoLogging)
 		{

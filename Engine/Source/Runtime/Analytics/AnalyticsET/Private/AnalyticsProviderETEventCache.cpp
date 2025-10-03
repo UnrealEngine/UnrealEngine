@@ -495,19 +495,19 @@ bool FAnalyticsProviderETEventCacheTest::RunTest(const FString& Parameters)
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	{
-		FString TheTestName = TEXT("BasicStrings");
+		FString TheTestName = "BasicStrings";
 		FAnalyticsProviderETEventCache cache;
 		cache.AddToCache(TheTestName, MakeAnalyticsEventAttributeArray(
 			TEXT("ConstantStringAttribute"), TEXT("ConstantStringValue"),
-			TEXT("FStringStringAttribute"), FString(TEXT("FStringValue"))
+			TEXT("FStringStringAttribute"), FString("FStringValue")
 		));
 
-		FString ExpectedResult = TEXT("{\"Events\":[{\"EventName\":\"BasicStrings\",\"DateOffset\":\"+00:00:00.000\",\"ConstantStringAttribute\":\"ConstantStringValue\",\"FStringStringAttribute\":\"FStringValue\"}]}");
+		FString ExpectedResult = "{\"Events\":[{\"EventName\":\"BasicStrings\",\"DateOffset\":\"+00:00:00.000\",\"ConstantStringAttribute\":\"ConstantStringValue\",\"FStringStringAttribute\":\"FStringValue\"}]}";
 		TestEqual(TheTestName, cache.FlushCache(), ExpectedResult);
 	}
 
 	{
-		FString TheTestName = TEXT("UnicodeEvent");
+		FString TheTestName = "UnicodeEvent";
 		FAnalyticsProviderETEventCache cache;
 		FString Unicodestring(TEXT("\u0639\u0627\u0631\u0643\u0646\u064A\u0020\u0628\u0627\u0644\u0628\u0646\u0627\u0621\u0020\u6226\u3044"));
 		cache.AddToCache(TheTestName, MakeAnalyticsEventAttributeArray(TEXT("UnicodeAttr"), Unicodestring));
@@ -517,7 +517,7 @@ bool FAnalyticsProviderETEventCacheTest::RunTest(const FString& Parameters)
 	}
 
 	{
-		FString TheTestName = TEXT("NumericalEvent");
+		FString TheTestName = "NumericalEvent";
 		FAnalyticsProviderETEventCache cache;
 		cache.AddToCache(TheTestName, MakeAnalyticsEventAttributeArray(
 			TEXT("IntAttr"), std::numeric_limits<int32>::min(),
@@ -536,12 +536,12 @@ bool FAnalyticsProviderETEventCacheTest::RunTest(const FString& Parameters)
 			TEXT("NANAttr"), std::numeric_limits<double>::quiet_NaN()
 		));
 
-		FString ExpectedResult = TEXT("{\"Events\":[{\"EventName\":\"NumericalEvent\",\"DateOffset\":\"+00:00:00.000\",\"IntAttr\":-2147483648,\"LongAttr\":-9223372036854775808,\"UIntAttr\":4294967295,\"ULongAttr\":18446744073709551615,\"FloatAttr\":3.402823466e+38,\"DoubleAttr\":1.797693135e+308,\"IntAttr2\":0,\"FloatAttr2\":0.0,\"DoubleAttr2\":0.0,\"BoolTrueAttr\":true,\"BoolFalseAttr\":false,\"INFAttr\":null,\"NANAttr\":null}]}");
+		FString ExpectedResult = "{\"Events\":[{\"EventName\":\"NumericalEvent\",\"DateOffset\":\"+00:00:00.000\",\"IntAttr\":-2147483648,\"LongAttr\":-9223372036854775808,\"UIntAttr\":4294967295,\"ULongAttr\":18446744073709551615,\"FloatAttr\":3.402823466e+38,\"DoubleAttr\":1.797693135e+308,\"IntAttr2\":0,\"FloatAttr2\":0.0,\"DoubleAttr2\":0.0,\"BoolTrueAttr\":true,\"BoolFalseAttr\":false,\"INFAttr\":null,\"NANAttr\":null}]}";
 		TestEqual(TheTestName, cache.FlushCache(), ExpectedResult);
 	}
 
 	{
-		FString TheTestName = TEXT("JsonEvent");
+		FString TheTestName = "JsonEvent";
 		FAnalyticsProviderETEventCache cache;
 		cache.AddToCache(TheTestName, MakeAnalyticsEventAttributeArray
 		(
@@ -549,7 +549,7 @@ bool FAnalyticsProviderETEventCacheTest::RunTest(const FString& Parameters)
 			TEXT("FragmentAttr"), FJsonFragment(TEXT("{\"Key\":\"Value\",\"Key2\":\"Value2\"}"))
 		));
 
-		FString ExpectedResult = TEXT("{\"Events\":[{\"EventName\":\"JsonEvent\",\"DateOffset\":\"+00:00:00.000\",\"NullAttr\":null,\"FragmentAttr\":{\"Key\":\"Value\",\"Key2\":\"Value2\"}}]}");
+		FString ExpectedResult = "{\"Events\":[{\"EventName\":\"JsonEvent\",\"DateOffset\":\"+00:00:00.000\",\"NullAttr\":null,\"FragmentAttr\":{\"Key\":\"Value\",\"Key2\":\"Value2\"}}]}";
 		TestEqual(TheTestName, cache.FlushCache(), ExpectedResult);
 
 		return true;

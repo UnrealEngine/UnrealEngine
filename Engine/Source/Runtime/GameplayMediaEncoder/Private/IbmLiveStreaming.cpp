@@ -91,18 +91,18 @@ static TAutoConsoleVariable<float> CVarLiveStreamingBitrateProximityTolerance(
 FIbmLiveStreaming::FFormData::FFormData()
 {
 	// To understand the need of the Boundary string, see https://www.w3.org/Protocols/rfc1341/7_2_Multipart.html
-	BoundaryLabel = FString(TEXT("e543322540af456f9a3773049ca02529-")) + FString::FromInt(FMath::Rand());
-	BoundaryBegin = FString(TEXT("--")) + BoundaryLabel + FString(TEXT("\r\n"));
-	BoundaryEnd = FString(TEXT("\r\n--")) + BoundaryLabel + FString(TEXT("--\r\n"));
+	BoundaryLabel = FString("e543322540af456f9a3773049ca02529-") + FString::FromInt(FMath::Rand());
+	BoundaryBegin = FString("--") + BoundaryLabel + FString("\r\n");
+	BoundaryEnd = FString("\r\n--") + BoundaryLabel + FString("--\r\n");
 }
 
 void FIbmLiveStreaming::FFormData::AddField(const FString& Name, const FString& Value)
 {
-	Data += FString(TEXT("\r\n"))
+	Data += FString("\r\n")
 		+ BoundaryBegin
-		+ FString(TEXT("Content-Disposition: form-data; name=\""))
+		+ FString("Content-Disposition: form-data; name=\"")
 		+ Name
-		+ FString(TEXT("\"\r\n\r\n"))
+		+ FString("\"\r\n\r\n")
 		+ Value;
 }
 
@@ -130,7 +130,7 @@ TSharedRef<IHttpRequest> FIbmLiveStreaming::FFormData::CreateHttpPostRequestImpl
 	//CombinedContent.Append(MultiPartContent);
 	CombinedContent.Append(FStringToUint8(BoundaryEnd));
 
-	HttpRequest->SetHeader(TEXT("Content-Type"), FString(TEXT("multipart/form-data; boundary=")) + BoundaryLabel);
+	HttpRequest->SetHeader(TEXT("Content-Type"), FString("multipart/form-data; boundary=") + BoundaryLabel);
 	HttpRequest->SetURL(URL);
 	HttpRequest->SetVerb(TEXT("POST"));
 	HttpRequest->SetContent(CombinedContent);

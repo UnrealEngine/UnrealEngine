@@ -71,8 +71,8 @@ namespace Audio
 		// We have two software versions, but should prefer the vectorized version
 		// over the non-vectorized version.
 		static const TArray<FName> InternalFFTFActoryPriority = {
-			FName(TEXT("FVectorFFTFactory")),
-			FName(TEXT("OriginalFFT_Deprecated"))
+			FName("FVectorFFTFactory"),
+			FName("OriginalFFT_Deprecated")
 		};
 
 		// Sort factories by preference. 
@@ -115,12 +115,12 @@ namespace Audio
 	/** Name of modular feature for FFT factory.  */
 	const FName IFFTAlgorithmFactory::GetModularFeatureName()
 	{
-		static const FName ModularFeatureName = FName(TEXT("AudioFFTAlgorithmFactory"));
+		static const FName ModularFeatureName = FName("AudioFFTAlgorithmFactory");
 		return ModularFeatureName;
 	}
 
 	/** This denotes that no specific IFFTAlgorithmFactory is desired. */
-	const FName FFFTFactory::AnyAlgorithmFactory = FName(TEXT("AnyAlgorithmFactory"));
+	const FName FFFTFactory::AnyAlgorithmFactory = FName("AnyAlgorithmFactory");
 
 	/** NewFFTAlgorithm
 	 *

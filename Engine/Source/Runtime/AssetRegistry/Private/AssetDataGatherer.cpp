@@ -144,7 +144,7 @@ void LexFromString(EFeatureEnabledReadWrite& OutValue, FStringView Text)
 EEditorGameScanMode GetEditorGameScanModeFromConfig()
 {
 #if WITH_EDITOR
-	FString EditorGameScansAR = TEXT("Sync");
+	FString EditorGameScansAR = "Sync";
 	EEditorGameScanMode Result = EEditorGameScanMode::Sync;
 
 	GConfig->GetString(TEXT("AssetRegistry"), TEXT("EditorGameScansAR"), EditorGameScansAR, GEngineIni);
@@ -214,7 +214,7 @@ void FGatherSettings::Initialize()
 
 	bool bSkipInvalidate = FParse::Param(FCommandLine::Get(), TEXT("AssetRegistryCacheSkipInvalidate"));
 	EFeatureEnabledReadWrite DiscoverySetting = EFeatureEnabledReadWrite::Invalid;
-	FString AssetRegistryDiscoveryCacheStr = TEXT("Default");
+	FString AssetRegistryDiscoveryCacheStr = "Default";
 	GConfig->GetString(TEXT("AssetRegistry"), TEXT("AssetRegistryDiscoveryCache"),
 		AssetRegistryDiscoveryCacheStr, GEngineIni);
 	FParse::Value(FCommandLine::Get(), TEXT("AssetRegistryDiscoveryCache="), AssetRegistryDiscoveryCacheStr);

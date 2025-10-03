@@ -172,7 +172,7 @@ void FShaderParameterMap::VerifyBindingsAreComplete(const TCHAR* ShaderTypeName,
 		const TCHAR* VertexFactoryName = InVertexFactoryType ? InVertexFactoryType->GetName() : TEXT("?");
 
 		bool bBindingsComplete = true;
-		FString UnBoundParameters = TEXT("");
+		FString UnBoundParameters;
 		for (TMap<FString,FParameterAllocation>::TConstIterator ParameterIt(ParameterMap);ParameterIt;++ParameterIt)
 		{
 			const FString& ParamName = ParameterIt.Key();
@@ -188,7 +188,7 @@ void FShaderParameterMap::VerifyBindingsAreComplete(const TCHAR* ShaderTypeName,
 		
 		if (!bBindingsComplete)
 		{
-			FString ErrorMessage = FString(TEXT("Found unbound parameters being used in shadertype ")) + ShaderTypeName + TEXT(" (VertexFactory: ") + VertexFactoryName + TEXT(")\n") + UnBoundParameters;
+			FString ErrorMessage = FString("Found unbound parameters being used in shadertype ") + ShaderTypeName + TEXT(" (VertexFactory: ") + VertexFactoryName + TEXT(")\n") + UnBoundParameters;
 
 			// We use a non-Slate message box to avoid problem where we haven't compiled the shaders for Slate.
 			FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, *ErrorMessage, TEXT("Error"));

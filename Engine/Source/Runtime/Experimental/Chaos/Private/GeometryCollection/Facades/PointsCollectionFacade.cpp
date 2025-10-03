@@ -42,7 +42,7 @@ namespace GeometryCollection::Facades
 		TManagedArray<FVector3f>& Vertex = Collection->AddAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup);
 
 		Transform[NumTransforms] = FTransform::Identity;
-		BoneName[NumTransforms] = FString(TEXT("Points"));
+		BoneName[NumTransforms] = FString("Points");
 		BoneColor[NumTransforms] = FLinearColor(0.02f, 0.01f, 0.1f, 1.0f);
 		Parent[NumTransforms] = -1;
 		Children[NumTransforms] = TSet<int32>();

@@ -543,7 +543,7 @@ void SubstrateRoughRefractionRnD(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 					RHICmdList.CopyToStagingBuffer(RoughRefracDataBuffer->GetRHI(), StagingBuffer, 0, RoughRefracDataByteSize);
 
 					// Submit all GPU work so far wait for completion.
-					static const FName FenceName(TEXT("DumpGPU.BufferFence"));
+					static const FName FenceName("DumpGPU.BufferFence");
 					FGPUFenceRHIRef Fence = RHICreateGPUFence(FenceName);
 					Fence->Clear();
 					RHICmdList.WriteGPUFence(Fence);
@@ -565,7 +565,7 @@ void SubstrateRoughRefractionRnD(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 							bDataDumpDone = true;
 
 							IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-							FString Filename = TEXT("RoughRefracData.txt");
+							FString Filename = "RoughRefracData.txt";
 							FString FullPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / Filename);
 
 							FString OutString;

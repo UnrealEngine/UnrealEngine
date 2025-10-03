@@ -876,7 +876,7 @@ public:
 		bIsLoggingEnabled = CVarSceneCullingLogBuild.GetValueOnRenderThread() != 0 && bAnySceneUpdatesExpected || CVarSceneCullingLogBuild.GetValueOnRenderThread() > 1;
 		SceneTag.Appendf(TEXT("[%s]"), SceneCulling.Scene.IsEditorScene() ? TEXT("EditorScene") : TEXT(""));
 		SceneTag.Append(SceneCulling.Scene.GetFullWorldName());
-		AddLog(FString(TEXT("Log-Scope-Begin - ")) + SceneTag);
+		AddLog(FString("Log-Scope-Begin - ") + SceneTag);
 		LogIndent(1);
 #endif
 	}
