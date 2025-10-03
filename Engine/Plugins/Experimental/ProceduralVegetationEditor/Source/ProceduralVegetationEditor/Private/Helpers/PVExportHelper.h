@@ -81,6 +81,7 @@ namespace PV::Export::Internal
 		ENaniteShapePreservation InShapePreservation,
 		bool bBuildNaniteAssemblies,
 		bool bShouldExportFoliage,
+		bool bCollision,
 		TArray<UPackage*>& OutModifiedPackages,
 		const FStatusReportCallback& StatusReportCallback
 	);
