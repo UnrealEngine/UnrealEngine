@@ -39,17 +39,6 @@ public:
 	virtual bool ExecuteSceneHitQuery(const FSceneHitQueryRequest& InRequest, FSceneHitQueryResult& OutResult) const override;
 	virtual bool ExecuteSceneSnapQuery(const FSceneSnapQueryRequest& InRequest, TArray<FSceneSnapQueryResult>& OutResults) const override;
 
-	/** Register a snapping handler for a given snap target. */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void RegisterSnapQueryTargetHandler(TUniquePtr<FSceneSnapQueryTargetHandler>&& InHandler);
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void DeregisterSnapQueryTargetHandler(const FName InHandlerName);
-
 protected:
-	bool ExecuteSceneSnapQueryPosition(const FSceneSnapQueryRequest& InRequest, TArray<FSceneSnapQueryResult>& OutResults) const;
-	bool ExecuteSceneSnapQueryRotation(const FSceneSnapQueryRequest& InRequest, TArray<FSceneSnapQueryResult>& OutResults) const;
-	bool ExecuteSceneSnapQueryRotationAngle(const FSceneSnapQueryRequest& InRequest, TArray<FSceneSnapQueryResult>& OutResults) const;
-	bool ExecuteSceneSnapQueryScale(const FSceneSnapQueryRequest& InRequest, TArray<FSceneSnapQueryResult>& OutResults) const;
-
-	TArray<TUniquePtr<FSceneSnapQueryTargetHandler>> QueryTargetHandlers;
-
 	const IToolsContextQueriesAPI* QueriesAPI = nullptr;
 };

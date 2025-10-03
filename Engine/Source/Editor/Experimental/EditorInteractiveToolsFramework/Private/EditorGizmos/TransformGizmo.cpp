@@ -1287,12 +1287,12 @@ void UTransformGizmo::OnParametersChanged(const FGizmosParameters& InParameters)
 
 	// @note: The clamp values should match the property metadata (ClampMin)
 	Style.AxisSizeMultiplier = FMath::Max(0.01f, InParameters.AxisSizeMultiplier);
-	Style.LineThicknessMultiplier = FMath::Max(0.01f, InParameters.DevParameters.LineThicknessMultiplier);
-	Style.TranslateAxisLength = FMath::Max(1.0f, InParameters.DevParameters.TranslateAxisLength);
-	Style.RotateArcballSphereRadius = FMath::Max(1.0f, InParameters.DevParameters.RotateAxisRadius);
+	Style.LineThicknessMultiplier = 1.0f;
+	Style.TranslateAxisLength = 70.0f;
+	Style.RotateArcballSphereRadius = 70.0f;
 	Style.RotateAxisRadius = Style.RotateArcballSphereRadius;
 	Style.RotateCircleRadius =Style. RotateArcballSphereRadius;
-	Style.ScaleAxisLength = FMath::Max(1.0f, InParameters.DevParameters.ScaleAxisLength);
+	Style.ScaleAxisLength = 70.0f;
 
 	UpdateElements();
 }
@@ -2317,151 +2317,22 @@ void UTransformGizmo::OnClickPressAxis(const FInputDeviceRay& PressPos)
 
 void UTransformGizmo::SnapTranslateDelta(FVector& InOutWorldDelta) const
 {
-	UInteractiveGizmoManager* GizmoManager = GetGizmoManager();
-	if (!GizmoManager)
-	{
-		return;
-	}
-	
-	IToolsContextQueriesAPI* QueriesAPI = GizmoManager->GetContextQueriesAPI();
-	if (!QueriesAPI)
-	{
-		return;
-	}
-
-	if (const USceneSnappingManager* SnapManager = USceneSnappingManager::Find(GizmoManager))
-	{
-		FSceneSnapQueryRequest SnapRequest;
-		SnapRequest.RequestCoordinateSpace = QueriesAPI->GetCurrentCoordinateSystem();
-		SnapRequest.RequestType = ESceneSnapQueryType::Position;
-		SnapRequest.AxisList = InteractionAxisList;
-
-		FVector PositionToSnap = InOutWorldDelta;
-		if (SnapRequest.RequestCoordinateSpace == EToolContextCoordinateSystem::Local)
-		{
-			// Convert the delta to local space
-			const FQuat Rotation = ActiveTarget->GetTransform().GetRotation();
-			PositionToSnap = Rotation.Inverse() * InOutWorldDelta;
-		}
-
-		SnapRequest.Position = PositionToSnap;
-
-		TArray<FSceneSnapQueryResult> SnapResults;
-		if (SnapManager->ExecuteSceneSnapQuery(SnapRequest, SnapResults))
-		{
-			check(!SnapResults.IsEmpty());
-			const FSceneSnapQueryResult& SnapResult = SnapResults[0];
-
-			// Convert the delta back to the desired space
-			if (SnapResult.GetCoordinateSpace(SnapRequest) == EToolContextCoordinateSystem::Local)
-			{
-				const FQuat Rotation = ActiveTarget->GetTransform().GetRotation();
-				InOutWorldDelta = Rotation * SnapResult.Position;
-			}
-			else
-			{
-				InOutWorldDelta = SnapResult.Position;
-			}
-		}
-	}
+	// @note: not yet implemented, so doesn't modify the value
 }
 
 void UTransformGizmo::SnapRotateDelta(FQuat& InOutWorldDelta) const
 {
-	UInteractiveGizmoManager* GizmoManager = GetGizmoManager();
-	if (!GizmoManager)
-	{
-		return;
-	}
-
-	IToolsContextQueriesAPI* QueriesAPI = GizmoManager->GetContextQueriesAPI();
-	if (!QueriesAPI)
-	{
-		return;
-	}
-
-	if (const USceneSnappingManager* SnapManager = USceneSnappingManager::Find(GizmoManager))
-	{
-		FSceneSnapQueryRequest SnapRequest;
-		SnapRequest.RequestCoordinateSpace = QueriesAPI->GetCurrentCoordinateSystem();
-		SnapRequest.RequestType = ESceneSnapQueryType::Rotation;
-		SnapRequest.AxisList = InteractionAxisList;
-		SnapRequest.DeltaRotation = InOutWorldDelta;
-
-		TArray<FSceneSnapQueryResult> SnapResults;
-		if (SnapManager->ExecuteSceneSnapQuery(SnapRequest, SnapResults))
-		{
-			check(!SnapResults.IsEmpty());
-
-			InOutWorldDelta = SnapResults[0].DeltaRotation;
-		}
-	}
+	// @note: not yet implemented, so doesn't modify the value
 }
 
 void UTransformGizmo::SnapRotateAngleDelta(double& InOutAngleDelta) const
 {
-	UInteractiveGizmoManager* GizmoManager = GetGizmoManager();
-	if (!GizmoManager)
-	{
-		return;
-	}
-
-	IToolsContextQueriesAPI* QueriesAPI = GizmoManager->GetContextQueriesAPI();
-	if (!QueriesAPI)
-	{
-		return;
-	}
-
-	if (const USceneSnappingManager* SnapManager = USceneSnappingManager::Find(GizmoManager))
-	{
-		FSceneSnapQueryRequest SnapRequest;
-		SnapRequest.RequestCoordinateSpace = QueriesAPI->GetCurrentCoordinateSystem();
-		SnapRequest.RequestType = ESceneSnapQueryType::RotationAngle;
-		SnapRequest.AxisList = InteractionAxisList;
-		SnapRequest.RotationAngle = InOutAngleDelta;
-
-		TArray<FSceneSnapQueryResult> SnapResults;
-		if (SnapManager->ExecuteSceneSnapQuery(SnapRequest, SnapResults))
-		{
-			check(!SnapResults.IsEmpty());
-
-			InOutAngleDelta = SnapResults[0].RotationAngle;
-		}
-	}
+	// @note: not yet implemented, so doesn't modify the value
 }
 
 void UTransformGizmo::SnapScaleDelta(FVector& InOutLocalScaleDelta) const
 {
-	UInteractiveGizmoManager* GizmoManager = GetGizmoManager();
-	if (!GizmoManager)
-	{
-		return;
-	}
-
-	IToolsContextQueriesAPI* QueriesAPI = GizmoManager->GetContextQueriesAPI();
-	if (!QueriesAPI)
-	{
-		return;
-	}
-
-	if (const USceneSnappingManager* SnapManager = USceneSnappingManager::Find(GizmoManager))
-	{
-		FSceneSnapQueryRequest SnapRequest;
-
-		// Scale should always be in local space
-		SnapRequest.RequestCoordinateSpace = EToolContextCoordinateSystem::Local;
-		SnapRequest.RequestType = ESceneSnapQueryType::Scale;
-		SnapRequest.AxisList = InteractionAxisList;
-		SnapRequest.Scale = InOutLocalScaleDelta;
-
-		TArray<FSceneSnapQueryResult> SnapResults;
-		if (SnapManager->ExecuteSceneSnapQuery(SnapRequest, SnapResults))
-		{
-			check(!SnapResults.IsEmpty());
-
-			InOutLocalScaleDelta = SnapResults[0].Scale;
-		}
-	}
+	// @note: not yet implemented, so doesn't modify the value
 }
 
 void UTransformGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
