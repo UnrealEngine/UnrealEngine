@@ -384,9 +384,14 @@ void FMeshDrawCommandStatsManager::Update()
 						}
 						else if (IndirectArgsPtr && DrawData.UseInstantCullingIndirectBuffer > 0 && InstanceCullingReadBackData)
 						{
-							const FRHIDrawIndexedIndirectParameters& IndirectArgs = IndirectArgsPtr[PassStats->IndirectArgParameterOffset + IndirectCommandIndex];
-							ensure(DrawData.PrimitiveCount == IndirectArgs.IndexCountPerInstance / 3);
-							DrawData.VisibleInstanceCount = IndirectArgs.InstanceCount;
+							ensure(DrawData.NumBatches > 0);
+							DrawData.VisibleInstanceCount = 0;
+							for (int32 BatchIndex = 0; BatchIndex < DrawData.NumBatches; BatchIndex++)
+							{
+								const FRHIDrawIndexedIndirectParameters& IndirectArgs = IndirectArgsPtr[PassStats->IndirectArgParameterOffset + IndirectCommandIndex + BatchIndex];
+								ensure(DrawData.PrimitiveCount == IndirectArgs.IndexCountPerInstance / 3);
+								DrawData.VisibleInstanceCount += IndirectArgs.InstanceCount;								
+							}
 							ensure(DrawData.VisibleInstanceCount <= DrawData.TotalInstanceCount);
 							Stats.InstanceCullingIndirectInstances += DrawData.VisibleInstanceCount;
 							Stats.InstanceCullingIndirectDrawData.VertexCount += DrawData.VisibleInstanceCount * DrawData.StatsData.NumVertices;

@@ -18,7 +18,8 @@ struct FVisibleMeshDrawCommandStatsData
 	FMeshDrawCommandStatsData StatsData;				//< Extracted stats data from the MDC
 	int32 PrimitiveCount = 0;							//< Primitice count of a single instance
 	int32 TotalInstanceCount = 0;						//< Total instance count if no per instance culling would be done
-	int32 VisibleInstanceCount = 0;						//< Visisble instances (read back from indirect args if needed)
+	int16 VisibleInstanceCount = 0;						//< Visisble instances (read back from indirect args if needed)
+	int16 NumBatches = 0;								//< Total number of batched in this specific draw command
 
 	uint32 IndirectArgsOffset : 31;						//< Offset in indirect arg buffer where results can be read (when using instance culling indirect args the pass offset needs to be applied on top of this to get the correct offset)
 	uint32 UseInstantCullingIndirectBuffer : 1;			//< Is the draw command using the shared GPU scene instance culling indirect arg buffer?

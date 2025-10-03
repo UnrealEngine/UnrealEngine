@@ -939,6 +939,7 @@ void CollectMeshDrawCommandPassStats(
 			{
 				DrawData.UseInstantCullingIndirectBuffer = 1;
 				DrawData.IndirectArgsOffset = MeshDrawCommandInfo.IndirectArgsOffsetOrNumInstances;
+				DrawData.NumBatches = MeshDrawCommandInfo.NumBatches;
 			}
 
 			// Find out the total instance count
