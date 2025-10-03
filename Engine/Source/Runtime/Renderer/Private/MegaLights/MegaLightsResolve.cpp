@@ -640,7 +640,7 @@ void FMegaLightsViewContext::Resolve(
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VisibleLightHash), 0);
 	AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VisibleLightMaskHash), 0);
 
-	if (MegaLights::UseVolume() && bVolumeEnabled && bVolumeGuideByHistory)
+	if (bVolumeEnabled && bVolumeGuideByHistory)
 	{
 		VolumeVisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VolumeVisibleLightHashBufferSize), TEXT("MegaLights.Volume.VisibleLightHash"));
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(VolumeVisibleLightHash), 0);
@@ -768,7 +768,7 @@ void FMegaLightsViewContext::Resolve(
 			GroupCount);
 	}
 
-	if (MegaLights::UseVolume() && bVolumeEnabled && bVolumeGuideByHistory)
+	if (bVolumeEnabled && bVolumeGuideByHistory)
 	{
 		FVolumeVisibleLightHashCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FVolumeVisibleLightHashCS::FParameters>();
 		PassParameters->RWVisibleLightHash = GraphBuilder.CreateUAV(VolumeVisibleLightHash);
@@ -950,7 +950,7 @@ void FMegaLightsViewContext::Resolve(
 		VisibleLightMaskHash = FilteredVisibleLightMaskHash;
 	}
 
-	if (MegaLights::UseVolume() && bVolumeEnabled && bVolumeGuideByHistory && CVarMegaLightsVolumeGuideByHistoryFilter.GetValueOnRenderThread())
+	if (bVolumeEnabled && bVolumeGuideByHistory && CVarMegaLightsVolumeGuideByHistoryFilter.GetValueOnRenderThread())
 	{
 		FRDGBufferRef VolumeFilteredVisibleLightHash = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), VolumeVisibleLightHashBufferSize), TEXT("MegaLights.Volume.FilteredVisibleLightHash"));
 

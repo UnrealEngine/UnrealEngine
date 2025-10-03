@@ -424,7 +424,7 @@ void FMegaLightsViewContext::GenerateSamples(
 		}
 	}
 
-	if (MegaLights::UseVolume() && bVolumeEnabled)
+	if (bVolumeEnabled)
 	{
 		VolumeLightSamples = GraphBuilder.CreateTexture(
 			FRDGTextureDesc::Create3D(VolumeSampleBufferSize, PF_R32_UINT, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_3DTiling),

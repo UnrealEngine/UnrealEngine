@@ -1245,11 +1245,11 @@ void FMegaLightsViewContext::Setup(
 
 	InputType = InInputType;
 
-	bUnifiedVolume = CVarMegaLightsVolumeUnified.GetValueOnRenderThread() != 0;
 	bShouldRenderVolumetricFog = bInShouldRenderVolumetricFog;
 	bShouldRenderTranslucencyVolume = bInShouldRenderTranslucencyVolume;
 
-	bVolumeEnabled = InputType == EMegaLightsInput::GBuffer && (bShouldRenderVolumetricFog || (bUnifiedVolume && bShouldRenderTranslucencyVolume));
+	bUnifiedVolume = MegaLights::UseVolume() && CVarMegaLightsVolumeUnified.GetValueOnRenderThread() != 0;
+	bVolumeEnabled = MegaLights::UseVolume() && (bShouldRenderVolumetricFog || (bUnifiedVolume && bShouldRenderTranslucencyVolume));
 
 	bDebug = MegaLights::GetDebugMode(InputType) != 0;
 	bVolumeDebug = MegaLightsVolume::GetDebugMode() != 0;
