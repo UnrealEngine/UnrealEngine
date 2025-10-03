@@ -67,21 +67,30 @@ void UAvaMask2DReadModifier::Apply()
 {
 	Super::Apply();
 
+	TArray<FText> FailReasons;
 	if (const UGeometryMaskCanvas* Canvas = GetCurrentCanvas())
 	{
 		for (TPair<TWeakObjectPtr<AActor>, FAvaMask2DActorData>& ActorDataPair : ActorData)
 		{
 			if (AActor* Actor = ActorDataPair.Key.Get())
 			{
-				if (!ApplyRead(Actor, ActorDataPair.Value))
+				FText FailReason;
+				if (!ApplyRead(Actor, ActorDataPair.Value, FailReason))
 				{
-					return;
+					FailReasons.Add(MoveTemp(FailReason));
 				}
 			}
 		}
 	}
 
-	Next();
+	if (FailReasons.IsEmpty())
+	{
+		Next();
+	}
+	else
+	{
+		Fail(FText::Join(FText::FromStringView(TEXT(", ")), FailReasons));
+	}
 }
 
 EBlendMode UAvaMask2DReadModifier::GetBlendMode() const
@@ -90,6 +99,12 @@ EBlendMode UAvaMask2DReadModifier::GetBlendMode() const
 }
 
 bool UAvaMask2DReadModifier::ApplyRead(AActor* InActor, FAvaMask2DActorData& InActorData)
+{
+	FText FailReason;
+	return ApplyRead(InActor, InActorData, FailReason);
+}
+
+bool UAvaMask2DReadModifier::ApplyRead(AActor* InActor, FAvaMask2DActorData& InActorData, FText& OutFailReason)
 {
 	// Only add read/write component to actors with primitives
 	if (!ActorSupportsMaskReadWrite(InActor))
@@ -151,10 +166,8 @@ bool UAvaMask2DReadModifier::ApplyRead(AActor* InActor, FAvaMask2DActorData& InA
 		}
 
 		// Only check for valid materials here, after ApplyModifiedState has occured once
-		FText FailReason;
-		if (!MaterialCollectionHandle->ValidateMaterials(FailReason))
+		if (!MaterialCollectionHandle->ValidateMaterials(OutFailReason))
 		{
-			Fail(FailReason);
 			return false;
 		}
 	}
