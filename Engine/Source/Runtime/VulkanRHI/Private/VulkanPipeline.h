@@ -717,10 +717,7 @@ public:
 		return *Layout;
 	}
 
-	void Bind(VkCommandBuffer CmdBuffer)
-	{
-		VulkanRHI::vkCmdBindPipeline(CmdBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, Pipeline);
-	}
+	void Bind(VkCommandBuffer CmdBuffer);
 
 	bool UsesBindless() const
 	{
@@ -737,34 +734,31 @@ public:
 	FVulkanGraphicsPipelineState(FVulkanDevice* Device, const FGraphicsPipelineStateInitializer& PSOInitializer, const FGfxPipelineDesc& Desc, FVulkanPSOKey* Key);
 	~FVulkanGraphicsPipelineState();
 
-	inline const FVulkanVertexInputStateInfo& GetVertexInputState() const
+	const FVulkanVertexInputStateInfo& GetVertexInputState() const
 	{
 		return VertexInputState;
 	}
 
-	inline const FVulkanLayout& GetLayout() const
+	const FVulkanLayout& GetLayout() const
 	{
 		return *Layout;
 	}
 
-	inline void Bind(VkCommandBuffer CmdBuffer)
-	{
-		VulkanRHI::vkCmdBindPipeline(CmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, VulkanPipeline);
-	}
+	void Bind(VkCommandBuffer CmdBuffer);
 
-	inline const uint64 GetShaderKey(EShaderFrequency Frequency) const
+	const uint64 GetShaderKey(EShaderFrequency Frequency) const
 	{
 		ShaderStage::EStage Stage = ShaderStage::GetStageForFrequency(Frequency);
 		return ShaderKeys[Stage];
 	}
 
-	inline const FVulkanShader* GetVulkanShader(EShaderFrequency Frequency) const
+	const FVulkanShader* GetVulkanShader(EShaderFrequency Frequency) const
 	{
 		ShaderStage::EStage Stage = ShaderStage::GetStageForFrequency(Frequency);
 		return VulkanShaders[Stage];
 	}
 
-	inline VkPipeline GetVulkanPipeline() const
+	VkPipeline GetVulkanPipeline() const
 	{
 		return VulkanPipeline;
 	}

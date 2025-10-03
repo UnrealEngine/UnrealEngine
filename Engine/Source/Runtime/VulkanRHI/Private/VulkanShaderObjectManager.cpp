@@ -1,0 +1,148 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "VulkanRHIPrivate.h"
+#include "VulkanShaderObjectManager.h"
+#include "VulkanResources.h"
+#include "VulkanDevice.h"
+#include "VulkanBindlessDescriptorManager.h"
+
+
+FVulkanShaderObjectManager::FVulkanShaderObjectManager(FVulkanDevice& InDevice)
+	: Device(InDevice)
+{
+}
+
+VkShaderStageFlags FVulkanShaderObjectManager::GetPossibleNextStages(VkShaderStageFlagBits Stage)
+{
+	switch (Stage)
+	{
+	case VK_SHADER_STAGE_VERTEX_BIT:
+		return Device.GetPhysicalDeviceFeatures().Core_1_0.geometryShader ?
+			VK_SHADER_STAGE_GEOMETRY_BIT | VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_FRAGMENT_BIT;
+
+	case VK_SHADER_STAGE_GEOMETRY_BIT: 
+	case VK_SHADER_STAGE_MESH_BIT_EXT:
+		return VK_SHADER_STAGE_FRAGMENT_BIT;
+
+	case VK_SHADER_STAGE_TASK_BIT_EXT:
+		return VK_SHADER_STAGE_MESH_BIT_EXT;
+
+	case VK_SHADER_STAGE_FRAGMENT_BIT:
+	case VK_SHADER_STAGE_COMPUTE_BIT:
+		return 0;
+	}
+
+	checkNoEntry();
+	return 0;
+}
+
+VkShaderEXT FVulkanShaderObjectManager::CreateShaderObject(FVulkanShader& VulkanShader)
+{
+	checkf(VulkanShader.UsesBindless(), TEXT("Shader Objects currently only supported in bindless."));
+
+	const VkShaderStageFlagBits Stage = UEFrequencyToVKStageBit(VulkanShader.Frequency);
+	FVulkanShader::FSpirvCode SpirvCode = VulkanShader.GetSpirvCode();
+
+	ANSICHAR EntryPoint[24];
+	VulkanShader.GetEntryPoint(EntryPoint, 24);
+
+	TConstArrayView<VkDescriptorSetLayout> DescriptorSetLayout = Device.GetBindlessDescriptorManager()->GetDescriptorSetLayouts();
+
+	VkShaderCreateInfoEXT ShaderCreateInfo = {
+		.sType = VK_STRUCTURE_TYPE_SHADER_CREATE_INFO_EXT,
+		.pNext = nullptr,
+		.flags = 0,
+		.stage = Stage,
+		.nextStage = GetPossibleNextStages(Stage),
+		.codeType = VK_SHADER_CODE_TYPE_SPIRV_EXT,
+		.codeSize = (size_t)SpirvCode.GetCodeSizeInBytes(),
+		.pCode = SpirvCode.GetCodeView().GetData(),
+		.pName = EntryPoint,
+		.setLayoutCount = (uint32)DescriptorSetLayout.Num(),
+		.pSetLayouts = DescriptorSetLayout.GetData(),
+		.pushConstantRangeCount = 0,
+		.pPushConstantRanges = nullptr,
+		.pSpecializationInfo = nullptr
+	};
+
+	// :todo-jn: Task shaders never used at the moment
+	if (Stage == VK_SHADER_STAGE_MESH_BIT_EXT)
+	{
+		ShaderCreateInfo.flags |= VK_SHADER_CREATE_NO_TASK_SHADER_BIT_EXT;
+	}
+
+	// :todo-jn: Could have a penalty, should narrow when it's applied
+	if (GRHISupportsAttachmentVariableRateShading && (Stage == VK_SHADER_STAGE_FRAGMENT_BIT))
+	{
+		if (ValidateShadingRateDataType())
+		{
+			if (GRHIVariableRateShadingImageDataType == VRSImage_Palette)
+			{
+				ShaderCreateInfo.flags |= VK_SHADER_CREATE_FRAGMENT_SHADING_RATE_ATTACHMENT_BIT_EXT;
+			}
+			if (GRHIVariableRateShadingImageDataType == VRSImage_Fractional)
+			{
+				ShaderCreateInfo.flags |= VK_SHADER_CREATE_FRAGMENT_DENSITY_MAP_ATTACHMENT_BIT_EXT;
+			}
+		}
+	}
+
+	VkShaderEXT ShaderObjectHandle = VK_NULL_HANDLE;
+	VERIFYVULKANRESULT(VulkanRHI::vkCreateShadersEXT(Device.GetHandle(), 1, &ShaderCreateInfo, VULKAN_CPU_ALLOCATOR, &ShaderObjectHandle));
+	return ShaderObjectHandle;
+}
+
+bool FVulkanShaderObjectManager::CreateLinkedShaderObjects(FVulkanGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType)
+{
+	// :todo-jn: Create new linked binaries from SPIRV with VK_SHADER_CREATE_LINK_STAGE_BIT_EXT
+	// :todo-jn: Calls to bind will intercept and replace with linked binaries when present.
+	// :todo-jn: These are the binaries will be cached.
+	return true;
+}
+
+void FVulkanShaderObjectManager::BindGraphicsShaderObjects(VkCommandBuffer CommandBufferHandle, TArrayView<FVulkanShader*> VulkanShaders)
+{
+	VkShaderStageFlagBits ShaderStages[ShaderStage::NumGraphicsStages];
+	VkShaderEXT ShaderObjectHandles[ShaderStage::NumGraphicsStages] = { VK_NULL_HANDLE };
+
+	uint32 StageCount = 0;
+	auto AddStage = [&StageCount, &ShaderStages, &ShaderObjectHandles, &VulkanShaders](ShaderStage::EStage Stage, VkShaderStageFlagBits StageFlag)
+	{
+		FVulkanShader* VulkanShader = VulkanShaders[Stage];
+		ShaderStages[StageCount] = StageFlag;
+		ShaderObjectHandles[StageCount] = VulkanShader ? VulkanShader->ShaderObject : VK_NULL_HANDLE;
+		check(!VulkanShader || (Stage == ShaderStage::GetStageForFrequency(VulkanShader->Frequency)));
+		StageCount++;
+	};
+
+	AddStage(ShaderStage::Vertex, VK_SHADER_STAGE_VERTEX_BIT);
+	AddStage(ShaderStage::Pixel, VK_SHADER_STAGE_FRAGMENT_BIT);
+
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
+	if (Device.GetPhysicalDeviceFeatures().Core_1_0.geometryShader)
+	{
+		AddStage(ShaderStage::Geometry, VK_SHADER_STAGE_GEOMETRY_BIT);
+	}
+#endif
+
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+	if (Device.GetOptionalExtensions().HasEXTMeshShader)
+	{
+		AddStage(ShaderStage::Mesh, VK_SHADER_STAGE_MESH_BIT_EXT);
+		AddStage(ShaderStage::Task, VK_SHADER_STAGE_TASK_BIT_EXT);
+	}
+#endif
+
+	// :todo-jn: Cache state and avoid setting the same shader over and over
+	VulkanRHI::vkCmdBindShadersEXT(CommandBufferHandle, StageCount, ShaderStages, ShaderObjectHandles);
+}
+
+void FVulkanShaderObjectManager::BindComputeShaderObject(VkCommandBuffer CommandBufferHandle, FVulkanShader* VulkanShader)
+{
+	check(VulkanShader && VulkanShader->ShaderObject);
+
+	static const VkShaderStageFlagBits ShaderStage = VK_SHADER_STAGE_COMPUTE_BIT;
+	const VkShaderEXT ShaderObjectHandle = VulkanShader->ShaderObject;
+
+	VulkanRHI::vkCmdBindShadersEXT(CommandBufferHandle, 1, &ShaderStage, &ShaderObjectHandle);
+}

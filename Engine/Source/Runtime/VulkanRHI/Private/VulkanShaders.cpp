@@ -13,6 +13,7 @@
 #include "VulkanDescriptorSets.h"
 #include "RHICoreShader.h"
 #include "VulkanBindlessDescriptorManager.h"
+#include "VulkanShaderObjectManager.h"
 
 
 extern int32 GVulkanGraphicPipelineLibraryLinkingMode;
@@ -79,9 +80,9 @@ static VkPipeline CreatePreRasterShaderLibrary(FVulkanDevice* Device, FVulkanSha
 	VkShaderModuleCreateInfo ModuleCreateInfo;
 	ZeroVulkanStruct(ModuleCreateInfo, VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO);
 
-	TArrayView<uint32> SpirvCode = Shader->GetSpirvCode().GetCodeView();
-	ModuleCreateInfo.codeSize = SpirvCode.Num() * sizeof(uint32);
-	ModuleCreateInfo.pCode = SpirvCode.GetData();
+	FVulkanShader::FSpirvCode SpirvCode = Shader->GetSpirvCode();
+	ModuleCreateInfo.codeSize = SpirvCode.GetCodeSizeInBytes();
+	ModuleCreateInfo.pCode = SpirvCode.GetCodeView().GetData();
 
 	VkGraphicsPipelineLibraryCreateInfoEXT LibraryInfo;
 	ZeroVulkanStruct(LibraryInfo, VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT);
@@ -143,9 +144,9 @@ static VkPipeline CreatePixelShaderLibrary(FVulkanDevice* Device, FVulkanShader*
 	VkShaderModuleCreateInfo ModuleCreateInfo;
 	ZeroVulkanStruct(ModuleCreateInfo, VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO);
 
-	TArrayView<uint32> SpirvCode = PixelShader->GetSpirvCode().GetCodeView();
-	ModuleCreateInfo.codeSize = SpirvCode.Num() * sizeof(uint32);
-	ModuleCreateInfo.pCode = SpirvCode.GetData();
+	FVulkanShader::FSpirvCode SpirvCode = PixelShader->GetSpirvCode();
+	ModuleCreateInfo.codeSize = SpirvCode.GetCodeSizeInBytes();
+	ModuleCreateInfo.pCode = SpirvCode.GetCodeView().GetData();
 
 	VkGraphicsPipelineLibraryCreateInfoEXT LibraryInfo;
 	ZeroVulkanStruct(LibraryInfo, VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_LIBRARY_CREATE_INFO_EXT);
@@ -246,7 +247,11 @@ ShaderType* FVulkanShaderFactory::CreateShader(TArrayView<const uint8> Code, FVu
 				FShaderCodeReader ShaderCode(Code);
 				ReadShaderOptionalData(ShaderCode, RetShader);
 
-				if (Device->SupportsGraphicPipelineLibraries())
+				if (Device->SupportsShaderObjects())
+				{
+					RetShader->ShaderObject = Device->GetShaderObjectManager()->CreateShaderObject(*RetShader);
+				}
+				else if (Device->SupportsGraphicPipelineLibraries())
 				{
 					if (std::is_same_v<ShaderType, FVulkanVertexShader>)
 					{
@@ -732,6 +737,15 @@ FVulkanShader::~FVulkanShader()
 {
 	PurgeShaderModules();
 	Device->GetShaderFactory().OnDeleteShader(*this);
+
+	if (ShaderObject)
+	{
+		Device->GetDeferredDeletionQueue().EnqueueFunc([Handle=ShaderObject](FVulkanDevice& Device) 
+		{
+			VulkanRHI::vkDestroyShaderEXT(Device.GetHandle(), Handle, VULKAN_CPU_ALLOCATOR);
+		});
+		ShaderObject = VK_NULL_HANDLE;
+	}
 
 	if (PipelineLibrary)
 	{

@@ -21,6 +21,7 @@
 #include "VulkanRenderTargetLayout.h"
 #include "VulkanRenderpass.h"
 #include "VulkanBindlessDescriptorManager.h"
+#include "VulkanShaderObjectManager.h"
 
 #define LRU_DEBUG 0
 #if !UE_BUILD_SHIPPING
@@ -1635,6 +1636,12 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromLibrary(FVulkanGraph
 
 bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType)
 {
+	// When shader objects are used, create linked shader objects instead of pipelines
+	if (Device->SupportsShaderObjects())
+	{
+		return Device->GetShaderObjectManager()->CreateLinkedShaderObjects(PSO, Shaders, PSOCompileType);
+	}
+
 	// See if it can be created from a pipeline library first
 	if (Device->SupportsGraphicPipelineLibraries() && CreateGfxPipelineFromLibrary(*PSO, Shaders, PSOCompileType))
 	{
@@ -2755,6 +2762,12 @@ FVulkanComputePipeline* FVulkanPipelineStateCacheManager::CreateComputePipelineF
 	DescriptorSetLayoutInfo.FinalizeBindings<true>(*Device, UBGatherInfo, TArrayView<FRHISamplerState*>(), Shader->UsesBindless());
 	FVulkanLayout* Layout = FindOrAddLayout(DescriptorSetLayoutInfo, false, Shader->UsesBindless());
 	checkSlow(!Layout->IsGfxLayout());
+	Pipeline->Layout = Layout;
+
+	if (Device->SupportsShaderObjects())
+	{
+		return Pipeline;
+	}
 
 	TRefCountPtr<FVulkanShaderModule> ShaderModule = Shader->GetOrCreateHandle(Layout, Layout->GetDescriptorSetLayoutHash());
 
@@ -2805,7 +2818,6 @@ FVulkanComputePipeline* FVulkanPipelineStateCacheManager::CreateComputePipelineF
 		Pipeline->SetValid(false);
 	}
 
-	Pipeline->Layout = Layout;
 
 	INC_DWORD_STAT(STAT_VulkanNumPSOs);
 
@@ -3114,6 +3126,31 @@ void FVulkanGraphicsPipelineState::DeleteVkPipeline(bool bImmediate)
 	}
 
 	Device->PipelineStateCache->LRUCheckNotInside(this);
+}
+
+void FVulkanGraphicsPipelineState::Bind(VkCommandBuffer CmdBuffer)
+{
+	if (Device->SupportsShaderObjects())
+	{
+		Device->GetShaderObjectManager()->BindGraphicsShaderObjects(CmdBuffer, VulkanShaders);
+	}
+	else
+	{
+		VulkanRHI::vkCmdBindPipeline(CmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, VulkanPipeline);
+	}
+}
+
+void FVulkanComputePipeline::Bind(VkCommandBuffer CmdBuffer)
+{
+	if (Device->SupportsShaderObjects())
+	{
+		check(ComputeShader.IsValid());
+		Device->GetShaderObjectManager()->BindComputeShaderObject(CmdBuffer, ResourceCast(GetComputeShader()));
+	}
+	else
+	{
+		VulkanRHI::vkCmdBindPipeline(CmdBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, Pipeline);
+	}
 }
 
 void FVulkanPipelineStateCacheManager::LRUCheckNotInside(FVulkanGraphicsPipelineState* PSO)

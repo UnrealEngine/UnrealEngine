@@ -21,6 +21,7 @@
 #include "VulkanDescriptorSets.h"
 #include "VulkanChunkedPipelineCache.h"
 #include "VulkanBindlessDescriptorManager.h"
+#include "VulkanShaderObjectManager.h"
 
 static TAutoConsoleVariable<int32> GRHIAllowAsyncComputeCvar(
 	TEXT("r.Vulkan.AllowAsyncCompute"),
@@ -1396,6 +1397,8 @@ void FVulkanDevice::InitGPU()
 	BindlessDescriptorManager = new FVulkanBindlessDescriptorManager(*this);
 	BindlessDescriptorManager->Init();
 
+	ShaderObjectManager = new FVulkanShaderObjectManager(*this);
+
 	InitGlobalSamplers();
 
 	if (UE::RHI::UseGPUCrashBreadcrumbs())
@@ -1492,6 +1495,12 @@ void FVulkanDevice::Destroy()
 	StagingManager.Deinit();
 
 	DeferredDeletionQueue.Clear();
+
+	if (ShaderObjectManager)
+	{
+		delete ShaderObjectManager;
+		ShaderObjectManager = nullptr;
+	}
 
 	BindlessDescriptorManager->Deinit();
 	delete BindlessDescriptorManager;

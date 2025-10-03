@@ -27,6 +27,7 @@ class FVulkanRayTracingCompactionRequestHandler;
 class FVulkanRayTracingPipelineLibraryCache;
 struct FVulkanParallelRenderPassInfo;
 class FVulkanFenceManager;
+class FVulkanShaderObjectManager;
 
 #define VULKAN_USE_DEBUG_NAMES 1
 #if VULKAN_USE_DEBUG_NAMES
@@ -98,7 +99,6 @@ struct FOptionalVulkanDeviceExtensions
 			// Promoted to 1.3
 			uint64 HasEXTTextureCompressionASTCHDR : 1;
 			uint64 HasKHRMaintenance4 : 1;
-			uint64 HasKHRMaintenance5 : 1;
 			uint64 HasKHRSynchronization2 : 1;
 			uint64 HasKHRDynamicRendering : 1;
 			uint64 HasEXTSubgroupSizeControl : 1;
@@ -109,6 +109,7 @@ struct FOptionalVulkanDeviceExtensions
 			uint64 HasEXTVertexInputDynamicState : 1;
 
 			// Promoted to 1.4
+			uint64 HasKHRMaintenance5 : 1;
 			uint64 HasEXTLoadStoreOpNone : 1;
 			uint64 HasEXTHostImageCopy : 1;
 		};
@@ -576,6 +577,11 @@ public:
 			SupportsBindless();
 	}
 
+	FVulkanShaderObjectManager* GetShaderObjectManager()
+	{
+		return ShaderObjectManager;
+	}
+
 	bool SupportsShaderObjects() const
 	{
 		// NOTE: No need to check individual dynamic state extension, they all get enabled by turning on shader objects
@@ -659,6 +665,7 @@ private:
 	FVulkanBindlessDescriptorManager* BindlessDescriptorManager = nullptr;
 
 	FVulkanShaderFactory ShaderFactory;
+	FVulkanShaderObjectManager* ShaderObjectManager = nullptr;
 
 	VkPhysicalDevice Gpu;
 	VkPhysicalDeviceProperties GpuProps;
