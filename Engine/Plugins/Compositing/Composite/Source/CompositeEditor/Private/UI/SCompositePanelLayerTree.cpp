@@ -1846,7 +1846,6 @@ void SCompositePanelLayerTree::OnLayerAdded(const UClass* InLayerClass)
 	CompositeActor->Modify();
 
 	UCompositeLayerBase* NewLayer = NewObject<UCompositeLayerBase>(CompositeActor.Get(), InLayerClass, NAME_None, RF_Transactional);
-	NewLayer->Name = NewLayer->GetName();
 
 	FProperty* CompositeLayersProperty = FindFProperty<FProperty>(ACompositeActor::StaticClass(), GET_MEMBER_NAME_CHECKED(ACompositeActor, CompositeLayers));
 	CompositeActor->PreEditChange(CompositeLayersProperty);

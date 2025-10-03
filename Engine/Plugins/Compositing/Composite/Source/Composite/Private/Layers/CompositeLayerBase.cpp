@@ -13,6 +13,16 @@ UCompositeLayerBase::UCompositeLayerBase(const FObjectInitializer& ObjectInitial
 	{
 		SetFlags(RF_Transactional);
 	}
+
+#if WITH_EDITOR
+	Name = GetClass()->GetName();
+	
+	const int32 NameNumber = GetFName().GetNumber();
+	if (NameNumber > 1)
+	{
+		Name.AppendInt(NameNumber);
+	}
+#endif
 }
 
 UCompositeLayerBase::~UCompositeLayerBase() = default;

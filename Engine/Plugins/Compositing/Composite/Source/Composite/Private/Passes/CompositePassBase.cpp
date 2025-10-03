@@ -6,15 +6,22 @@
 
 UCompositePassBase::UCompositePassBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
-#if WITH_EDITOR
-	, DisplayName(GetName())
-#endif
 {
 	// Ensure instances are always transactional
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
 		SetFlags(RF_Transactional);
 	}
+
+#if WITH_EDITOR
+	DisplayName = GetClass()->GetName();
+	
+	const int32 NameNumber = GetFName().GetNumber();
+	if (NameNumber > 1)
+	{
+		DisplayName.AppendInt(NameNumber);
+	}
+#endif
 }
 
 UCompositePassBase::~UCompositePassBase() = default;
