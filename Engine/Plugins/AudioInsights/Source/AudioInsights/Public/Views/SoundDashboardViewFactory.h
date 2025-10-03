@@ -201,6 +201,7 @@ namespace UE::Audio::Insights
 		UE_API void ToggleShowPlotEntries(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& InEntries, const bool bShowPlot, const bool bIgnoreCategories = false);
 		UE_API void SetShowPlotRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const bool bShowPlot);
 		UE_API void SetShowPlot(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, const bool bShowPlot);
+		void CleanUpParentPlotEnabledStates(const TSet<uint32>& ActiveSoundsToggledOff);
 
 		void ProcessPlotData();
 
