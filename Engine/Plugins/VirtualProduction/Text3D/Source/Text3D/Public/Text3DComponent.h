@@ -492,7 +492,7 @@ protected:
 	FName Typeface;
 
 	/** Text font size defines the size of each rendered character */
-	UPROPERTY(EditAnywhere, Getter, Setter, Category = "Text", meta=(ClampMin = "0.1", AllowPrivateAccess = "true"))
+	UPROPERTY(EditAnywhere, Getter, Setter, DisplayName = "Default FontSize", Category = "Text", meta=(ClampMin = "0.1", AllowPrivateAccess = "true"))
 	float FontSize = 48.f;
 
 	/** Whether to force upper case for text */
