@@ -200,14 +200,22 @@ bool UUVEditorSubsystem::AreAssetsValidTargets(const TArray<FAssetData>& InAsset
 }
 
 void UUVEditorSubsystem::BuildTargets(const TArray<TObjectPtr<UObject>>& ObjectsIn, 
-	const FToolTargetTypeRequirements& TargetRequirements, TArray<TObjectPtr<UToolTarget>>& TargetsOut)
+	const FToolTargetTypeRequirements& TargetRequirements, TArray<TObjectPtr<UToolTarget>>& TargetsOut,
+	TArray<int32>* ObjectToTargetMapOut)
 {
 	TargetsOut.Reset();
-
-	TSet<UObject*> TargetAssets;
-
-	for (UObject* Object : ObjectsIn)
+	if (ObjectToTargetMapOut)
 	{
+		ObjectToTargetMapOut->SetNum(ObjectsIn.Num());
+	}
+
+	// Map from Object to Index into Target Array
+	TMap<UObject*, uint32> TargetAssets;
+
+	for (int32 ObjectIndex = 0; ObjectIndex < ObjectsIn.Num(); ++ObjectIndex)
+	{
+		UObject* Object = ObjectsIn[ObjectIndex];
+
 		if (UToolTarget* Target = ToolTargetManager->BuildTarget(Object, TargetRequirements))
 		{
 			// If this is an asset backed target, only add it if the asset is not already added to the list.
@@ -216,13 +224,31 @@ void UUVEditorSubsystem::BuildTargets(const TArray<TObjectPtr<UObject>>& Objects
 				UObject* SourceData = AssetTarget->GetSourceData();
 				if (!TargetAssets.Contains(SourceData))
 				{
-					TargetAssets.Add(SourceData);
 					TargetsOut.Add(Target);
+					TargetAssets.Add(SourceData, TargetsOut.Num()-1);
+				}
+
+				if (ObjectToTargetMapOut)
+				{
+					(*ObjectToTargetMapOut)[ObjectIndex] = TargetAssets[SourceData];
 				}
 			}
 			else
 			{
 				TargetsOut.Add(Target);
+				if (ObjectToTargetMapOut)
+				{
+					(*ObjectToTargetMapOut)[ObjectIndex] = (TargetsOut.Num() - 1);
+				}
+			}
+
+
+		}
+		else
+		{
+			if (ObjectToTargetMapOut)
+			{
+				(*ObjectToTargetMapOut)[ObjectIndex] = -1;
 			}
 		}
 	}

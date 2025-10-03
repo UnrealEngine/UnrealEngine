@@ -1232,9 +1232,19 @@ void UUVEditorMode::InitializeTargets()
 	// InitializeModeContexts needs to have been called first so that we have the 3d preview world ready.
 	check(LivePreviewWorld);
 
+	// Nathan - Todo: This is the start of a larger fix for the overall problem of what
+	// to do if we're loading more than one object into the UV Editor that's backed by
+	// the same asset. Ideally we should show as many copies of this object in the 3D preview
+	// pane as we have... but this is a big change.
+	// 
+	// So for now, we are at least keeping track of, at this stage, which targets map to
+	// which object(s) and providing correct transforms for at least one of them.
+	typedef TArray<int32> FObjectToTargets;
+	FObjectToTargets ObjectToTargetMap;
+
 	// Build the tool targets that provide us with 3d dynamic meshes
 	UUVEditorSubsystem* UVSubsystem = GEditor->GetEditorSubsystem<UUVEditorSubsystem>();
-	UVSubsystem->BuildTargets(OriginalObjectsToEdit, GetToolTargetRequirements(), ToolTargets);
+	UVSubsystem->BuildTargets(OriginalObjectsToEdit, GetToolTargetRequirements(), ToolTargets, &ObjectToTargetMap);
 
 	// Collect the 3d dynamic meshes from targets. There will always be one for each asset, and the AssetID
 	// of each asset will be the index into these arrays. Individual input objects (representing a specific
@@ -1289,6 +1299,14 @@ void UUVEditorMode::InitializeTargets()
 		if (Transforms.Num() == ToolTargets.Num())
 		{
 			ToolInputObject->AppliedPreview->PreviewMesh->SetTransform(Transforms[AssetID]);
+		}
+		else
+		{			
+			int32 TargetIndex = ObjectToTargetMap.IndexOfByKey(AssetID);
+			if (ensure(TargetIndex != -1))
+			{
+				ToolInputObject->AppliedPreview->PreviewMesh->SetTransform(Transforms[TargetIndex]);
+			}
 		}
 
 		UMaterialInstanceDynamic* MatInstance = UMaterialInstanceDynamic::Create(Material, GetToolManager());
