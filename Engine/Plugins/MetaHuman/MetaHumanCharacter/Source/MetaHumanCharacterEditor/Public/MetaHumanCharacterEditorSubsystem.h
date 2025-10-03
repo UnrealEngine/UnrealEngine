@@ -381,7 +381,7 @@ struct FImportBodyFromDNAParams
 	GENERATED_BODY()
 
 	// When enabled, imports mesh, joints, RBF, and skin weights from the DNA file, resulting in a fixed, non-editable body type. Must be body only, using MetaHuman topology. Disabling this option allows for generating a parametric body type using mesh and, optionally, skeleton from DNA.
-	UPROPERTY(EditAnywhere, Category = "File")
+	UPROPERTY(EditAnywhere, Category = "Import Whole Rig")
 	bool bImportWholeRig = false;
 
 	// Set the conform options to use when conforming a MetaHuman DNA body asset
@@ -1469,15 +1469,13 @@ public:
 	*/
 	bool ParametricFitToCompatibilityBody(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter);
 
-	/**
-	* Either fits the Character body state to the input body DNA, or imports the DNA as-is, depending on options
-	*/
-	EImportErrorCode ImportFromBodyDna(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InBodyDna, const FImportBodyFromDNAParams& InImportOptions);
-	/**
-	* Either fits the Character body state to the input body DNA, or imports the DNA as-is, depending on options
-	*/
-	EImportErrorCode ImportFromBodyDna(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InBodyDna, TSharedPtr<IDNAReader> InHeadDna, const FImportBodyFromDNAParams& InImportOptions);
 #if WITH_EDITORONLY_DATA
+	/**
+	* Either fits the Character body state to the input body DNA, or imports the DNA as-is, depending on options
+	*/
+	UE_DEPRECATED(5.7, "ImportFromBodyDna option has been deprecated. Please use ConformBody, SetBodyJointTranslations, SetBodyMesh or ImportWholeRig.")
+	EImportErrorCode ImportFromBodyDna(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InBodyDna, const FImportBodyFromDNAParams& InImportOptions);
+	
 	/**
 	 * @brief Fits the Character body state to the conformed mesh of the input asset, which must be a SkelMesh or Static Mesh which has the correct number of vertices.
 	 * 	 
@@ -1486,8 +1484,7 @@ public:
 	 * @param InBodyFitOptions the fitting options used during the fitting process
 	 * @return code indicating success or failure
 	 */
-	UE_DEPRECATED(5.7, "ImportFromBodyTemplate option has been deprecatd. Please use ConformBodyFromTemplate with FConformBodyParams instead.")
-	UFUNCTION(BlueprintCallable, Category = "Conforming")
+	UE_DEPRECATED(5.7, "ImportFromBodyTemplate option has been deprecatd. Please use ConformBody, SetBodyJointTranslations, SetBodyMesh or ImportWholeRig.")
 	EImportErrorCode ImportFromBodyTemplate(UMetaHumanCharacter* InMetaHumanCharacter, UObject* InTemplateMesh, EMetaHumanCharacterBodyFitOptions InBodyFitOptions);
 #endif // WITH_EDITORONLY_DATA
 
@@ -1513,12 +1510,15 @@ public:
 	
 	/* Conforms the body mesh to target parameters */
 	bool ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh);
-	
+
 	/* Set custom body joint positions */
 	bool SetBodyJointTranslations(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InComponentJointTranslations, bool bImportHelperJoints);
 
 	/* Set custom body neutral mesh */ 
 	bool SetBodyMesh(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, bool bRepositionHelperJoints);
+
+	/* Import body as a fully rigged Character  from DNA, sets character to a fixed body type */
+	EImportErrorCode ImportBodyWholeRig(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, TSharedRef<class IDNAReader> InBodyDna, TSharedPtr<IDNAReader> InHeadDna);
 
 #if WITH_EDITORONLY_DATA
 	/**

@@ -8,6 +8,8 @@
 #include "InteractiveToolManager.h"
 #include "ToolTargetManager.h"
 #include "DNAUtils.h"
+#include "Logging/MessageLog.h"
+#include "Misc/ScopedSlowTask.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorBodyConformTool"
@@ -149,13 +151,27 @@ const FToolTargetTypeRequirements& UMetaHumanCharacterEditorBodyConformToolBuild
 	return TypeRequirements;
 }
 
+void UMetaHumanCharacterImportBodySubToolBase::DisplayConformError(const FText& ErrorMessageText) const
+{
+	UInteractiveTool* OwnerTool = GetTypedOuter<UInteractiveTool>();
+	check(OwnerTool);
+
+	OwnerTool->GetToolManager()->DisplayMessage(ErrorMessageText, EToolMessageLevel::UserError);
+	FMessageLog(UE::MetaHuman::MessageLogName).Error(ErrorMessageText);
+	FMessageLog(UE::MetaHuman::MessageLogName).Open(EMessageSeverity::Error, false);
+}
+
 bool UMetaHumanCharacterImportBodyDNAProperties::CanConform() const
 {
-	return BodyDNAFile.FilePath != ""; 
+	return !BodyDNAFile.FilePath.IsEmpty(); 
 }
 
 void UMetaHumanCharacterImportBodyDNAProperties::Conform()
 {
+	const float ImportWorkProgress = 2.0f;
+	FScopedSlowTask ImportTask(ImportWorkProgress, LOCTEXT("ConformDnaTaskMessage", "Conforming Body from DNA"));
+	ImportTask.MakeDialog();
+	
 	TNotNull < UMetaHumanCharacterEditorBodyConformTool*> OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorBodyConformTool>();
 	TNotNull<UMetaHumanCharacter*> Character = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
@@ -167,8 +183,9 @@ void UMetaHumanCharacterImportBodyDNAProperties::Conform()
 	{
 		ErrorCode = EImportErrorCode::InvalidInputData;
 	}
+
 	TSharedPtr<IDNAReader> HeadDNAReader;
-	if (ErrorCode == EImportErrorCode::Success && HeadDNAFile.FilePath != "")
+	if (ErrorCode == EImportErrorCode::Success && !HeadDNAFile.FilePath.IsEmpty())
 	{
 		HeadDNAReader =  ReadDNAFromFile(HeadDNAFile.FilePath, EDNADataLayer::All);
 		if (!HeadDNAReader.IsValid())
@@ -187,25 +204,16 @@ void UMetaHumanCharacterImportBodyDNAProperties::Conform()
 	}
 	if (ErrorCode != EImportErrorCode::Success)
 	{
-	
 		FText ErrorMessageText;
-		switch (ErrorCode)
+		if (!GetErrorMessageText(ErrorCode, ErrorMessageText))
 		{
-		case EImportErrorCode::InvalidInputData:
-			ErrorMessageText = LOCTEXT("FailedToImportBodyTemplateInvalidInputData", "Failed to import Template Mesh: input mesh is not consistent with MetaHuman topology");
-			break;
-		case EImportErrorCode::InvalidInputBones:
-			ErrorMessageText = LOCTEXT("FailedToImportBodyTemplateInvalidInputBones", "Failed to import Template Mesh: input mesh bones are not consistent with MetaHuman topology");
-			break;
-		default:
-			// just give a general error message
-			ErrorMessageText = LOCTEXT("FailedToImportBodyJoints", "Failed to import body joints");
-			break;
+			ErrorMessageText =  LOCTEXT("FailedToConformBody", "Failed to conform body mesh");
 		}
-		// DisplayConformError(ErrorMessageText);
-	} else
+		DisplayConformError(ErrorMessageText);
+	}
+	else
 	{
-		Subsystem->ConformBody( Character, OutVertices, JointRotations, ImportOptions.ConformBodyParams.bSetToMetaHumanAPose, ImportOptions.ConformBodyParams.bEstimateJointsFromMesh);
+		Subsystem->ConformBody( Character, OutVertices, JointRotations, ImportOptions.bSetToMetaHumanAPose, ImportOptions.bEstimateJointsFromMesh);
 		TUniquePtr<FBodyConformToolStateCommandChange> CommandChange = MakeUnique<FBodyConformToolStateCommandChange>(
 		OwnerTool->GetOriginalState(),
 		Character,
@@ -220,11 +228,15 @@ void UMetaHumanCharacterImportBodyDNAProperties::Conform()
 
 bool UMetaHumanCharacterImportBodyDNAProperties::CanImportMesh() const
 {
-	return BodyDNAFile.FilePath != ""; 
+	return !BodyDNAFile.FilePath.IsEmpty(); 
 }
 
 void UMetaHumanCharacterImportBodyDNAProperties::ImportMesh()
 {
+	const float ImportWorkProgress = 2.0f;
+	FScopedSlowTask ImportTask(ImportWorkProgress, LOCTEXT("ImportMeshDnaTaskMessage", "Importing Body Mesh from DNA"));
+	ImportTask.MakeDialog();
+	
 	TNotNull < UMetaHumanCharacterEditorBodyConformTool*> OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorBodyConformTool>();
 	TNotNull<UMetaHumanCharacter*> Character = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
@@ -238,7 +250,7 @@ void UMetaHumanCharacterImportBodyDNAProperties::ImportMesh()
 	if (ErrorCode == EImportErrorCode::Success)
 	{
 		TSharedPtr<IDNAReader> HeadDNAReader =  ReadDNAFromFile(HeadDNAFile.FilePath, EDNADataLayer::All);
-		if (HeadDNAReader.IsValid() && HeadDNAFile.FilePath != "")
+		if (HeadDNAReader.IsValid() && !HeadDNAFile.FilePath.IsEmpty())
 		{
 			ErrorCode = Subsystem->GetMeshForBodyConforming(Character, BodyDNAReader.ToSharedRef(), HeadDNAReader, OutVertices);
 		}
@@ -248,7 +260,7 @@ void UMetaHumanCharacterImportBodyDNAProperties::ImportMesh()
 		}
 	}
 
-	if (ErrorCode == EImportErrorCode::Success && Subsystem->SetBodyMesh( Character, OutVertices, ImportOptions.ConformBodyParams.bAutoRigHelperJoints))
+	if (ErrorCode == EImportErrorCode::Success && Subsystem->SetBodyMesh( Character, OutVertices, ImportOptions.bAutoRigHelperJoints))
 	{
 		// Add command change to undo stack
 		TUniquePtr<FBodyConformToolStateCommandChange> CommandChange = MakeUnique<FBodyConformToolStateCommandChange>(
@@ -264,32 +276,26 @@ void UMetaHumanCharacterImportBodyDNAProperties::ImportMesh()
 	else
 	{
 		FText ErrorMessageText;
-		switch (ErrorCode)
+		if (!GetErrorMessageText(ErrorCode, ErrorMessageText))
 		{
-		case EImportErrorCode::InvalidInputData:
-			ErrorMessageText = LOCTEXT("FailedToImportBodyTemplateInvalidInputData", "Failed to import Template Mesh: input mesh is not consistent with MetaHuman topology");
-			break;
-		case EImportErrorCode::InvalidInputBones:
-			ErrorMessageText = LOCTEXT("FailedToImportBodyTemplateInvalidInputBones", "Failed to import Template Mesh: input mesh bones are not consistent with MetaHuman topology");
-			break;
-		default:
-			// just give a general error message
-			ErrorMessageText = LOCTEXT("FailedToImportBodyJoints", "Failed to import body mesh");
-			break;
+			ErrorMessageText =  LOCTEXT("FailedToImportBodyMesh", "Failed to import body mesh");
 		}
-		// DisplayConformError(ErrorMessageText);
 
+		DisplayConformError(ErrorMessageText);
 	}
 
 }
 
 bool UMetaHumanCharacterImportBodyDNAProperties::CanImportJoints() const
 {
-	return BodyDNAFile.FilePath != ""; 
+	return !BodyDNAFile.FilePath.IsEmpty(); 
 }
 
 void UMetaHumanCharacterImportBodyDNAProperties::ImportJoints()
 {
+	const float ImportWorkProgress = 2.0f;
+	FScopedSlowTask ImportTask(ImportWorkProgress, LOCTEXT("ImportJointsDnaTaskMessage", "Importing Body Joints from DNA"));
+	ImportTask.MakeDialog();
 	
 	TNotNull < UMetaHumanCharacterEditorBodyConformTool*> OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorBodyConformTool>();
 	TNotNull<UMetaHumanCharacter*> Character = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
@@ -301,10 +307,15 @@ void UMetaHumanCharacterImportBodyDNAProperties::ImportJoints()
 	{
 		ErrorCode = EImportErrorCode::InvalidInputData;
 	}
+
 	TArray<FVector3f> JointRotations;
 	TArray<FVector3f> JointTranslations;
-	ErrorCode = Subsystem->GetJointsForBodyConforming(BodyDNAReader.ToSharedRef(), JointTranslations, JointRotations);
-	if (ErrorCode == EImportErrorCode::Success && Subsystem->SetBodyJointTranslations( Character, JointTranslations, ImportOptions.ConformBodyParams.bImportHelperJoints))
+	if (ErrorCode == EImportErrorCode::Success)
+	{
+		ErrorCode = Subsystem->GetJointsForBodyConforming(BodyDNAReader.ToSharedRef(), JointTranslations, JointRotations);	
+	}
+	
+	if (ErrorCode == EImportErrorCode::Success && Subsystem->SetBodyJointTranslations( Character, JointTranslations, ImportOptions.bImportHelperJoints))
 	{
 		// Add command change to undo stack
 		TUniquePtr<FBodyConformToolStateCommandChange> CommandChange = MakeUnique<FBodyConformToolStateCommandChange>(
@@ -320,22 +331,87 @@ void UMetaHumanCharacterImportBodyDNAProperties::ImportJoints()
 	else
 	{
 		FText ErrorMessageText;
-		switch (ErrorCode)
+		if (!GetErrorMessageText(ErrorCode, ErrorMessageText))
 		{
-		case EImportErrorCode::InvalidInputData:
-			ErrorMessageText = LOCTEXT("FailedToImportBodyTemplateInvalidInputData", "Failed to import Template SkelMesh: input mesh is not consistent with MetaHuman topology");
-			break;
-		case EImportErrorCode::InvalidInputBones:
-			ErrorMessageText = LOCTEXT("FailedToImportBodyTemplateInvalidInputBones", "Failed to import Template SkelMesh: input mesh bones are not consistent with MetaHuman topology");
-			break;
-		default:
-			// just give a general error message
 			ErrorMessageText = LOCTEXT("FailedToImportBodyJoints", "Failed to import body bones");
-			break;
 		}
-		// DisplayConformError(ErrorMessageText);
+		DisplayConformError(ErrorMessageText);
+	}
+}
+
+
+bool UMetaHumanCharacterImportBodyDNAProperties::CanImportWholeRig() const
+{
+	return !BodyDNAFile.FilePath.IsEmpty(); 
+}
+
+void UMetaHumanCharacterImportBodyDNAProperties::ImportWholeRig()
+{
+	const float ImportWorkProgress = 2.0f;
+	FScopedSlowTask ImportTask(ImportWorkProgress, LOCTEXT("ImportWholeRigDnaTaskMessage", "Importing Body Whole Rig from DNA"));
+	ImportTask.MakeDialog();
+	
+	TNotNull < UMetaHumanCharacterEditorBodyConformTool*> OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorBodyConformTool>();
+	TNotNull<UMetaHumanCharacter*> Character = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	EImportErrorCode ErrorCode = EImportErrorCode::Success;
+
+	TSharedPtr<IDNAReader> BodyDNAReader =  ReadDNAFromFile(BodyDNAFile.FilePath, EDNADataLayer::All);
+	if (BodyDNAReader.IsValid())
+	{
+		if (HeadDNAFile.FilePath.IsEmpty())
+		{
+			ErrorCode = Subsystem->ImportBodyWholeRig(Character, BodyDNAReader.ToSharedRef(), nullptr);
+		}
+		else
+		{
+			if (TSharedPtr<IDNAReader> HeadDNAReader =  ReadDNAFromFile(HeadDNAFile.FilePath, EDNADataLayer::All); HeadDNAReader.IsValid())
+			{
+				ErrorCode = Subsystem->ImportBodyWholeRig(Character, BodyDNAReader.ToSharedRef(), HeadDNAReader.ToSharedRef());
+			}
+			else
+			{
+				ErrorCode = EImportErrorCode::InvalidInputData;
+			}
+		}
+	}
+	else
+	{
+		ErrorCode = EImportErrorCode::InvalidInputData;
 	}
 
+	if (ErrorCode != EImportErrorCode::Success )
+	{
+		FText ErrorMessageText;
+		if (!GetErrorMessageText(ErrorCode, ErrorMessageText))
+		{
+			ErrorMessageText =  LOCTEXT("FailedToImportBodyWholeRig", "Failed to import DNA as whole rig");
+		}
+		DisplayConformError(ErrorMessageText);
+	}
+}
+
+bool UMetaHumanCharacterImportBodyDNAProperties::GetErrorMessageText(EImportErrorCode InErrorCode, FText& OutErrorMessage) const
+{
+	switch (InErrorCode)
+	{
+	case EImportErrorCode::InvalidInputData:
+		OutErrorMessage = LOCTEXT("FailedToImportBodyDNAInvalidInputData", "Failed to import DNA: input mesh is not consistent with MetaHuman topology");
+		break;
+	case EImportErrorCode::InvalidInputBones:
+		OutErrorMessage = LOCTEXT("FailedToImportBodyDNAInvalidInputBones", "Failed to import DNA: input mesh bones are not consistent with MetaHuman topology");
+		break;
+	case EImportErrorCode::InvalidHeadMesh:
+		OutErrorMessage = LOCTEXT("FailedToImportBodyDNAInvalidHeadMesh", "Failed to import head DNA: input mesh is not consistent with MetaHuman topology");
+		break;
+	case EImportErrorCode::CombinedBodyCannotBeImportedAsWholeRig:
+		OutErrorMessage = LOCTEXT("FailedToImportBodyDNACombinedAsWholeRig", "Failed to import DNA: can not import combined head and body mesh as body whole rig");
+		break;
+	default:
+		return false;
+	}
+
+	return true;
 }
 
 bool UMetaHumanCharacterImportBodyTemplateProperties::CanConform() const
@@ -345,6 +421,10 @@ bool UMetaHumanCharacterImportBodyTemplateProperties::CanConform() const
 
 void UMetaHumanCharacterImportBodyTemplateProperties::Conform()
 {
+	const float ImportWorkProgress = 2.0f;
+	FScopedSlowTask ImportTask(ImportWorkProgress, LOCTEXT("ConformTemplateTaskMessage", "Conforming Body from Template"));
+	ImportTask.MakeDialog();
+	
 	TNotNull < UMetaHumanCharacterEditorBodyConformTool*> OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorBodyConformTool>();
 	TNotNull<UMetaHumanCharacter*> Character = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
@@ -363,23 +443,14 @@ void UMetaHumanCharacterImportBodyTemplateProperties::Conform()
 	}
 	if (ErrorCode != EImportErrorCode::Success)
 	{
-	
 		FText ErrorMessageText;
-		switch (ErrorCode)
+		if (!GetErrorMessageText(ErrorCode, ErrorMessageText))
 		{
-		case EImportErrorCode::InvalidInputData:
-			ErrorMessageText = LOCTEXT("FailedToImportBodyTemplateInvalidInputData", "Failed to import Template Mesh: input mesh is not consistent with MetaHuman topology");
-			break;
-		case EImportErrorCode::InvalidInputBones:
-			ErrorMessageText = LOCTEXT("FailedToImportBodyTemplateInvalidInputBones", "Failed to import Template Mesh: input mesh bones are not consistent with MetaHuman topology");
-			break;
-		default:
-			// just give a general error message
-			ErrorMessageText = LOCTEXT("FailedToImportBodyJoints", "Failed to conform the body");
-			break;
+			ErrorMessageText =  LOCTEXT("FailedToConformBodyTemplate", "Failed to conform the body");
 		}
-		// DisplayConformError(ErrorMessageText);
-	} else
+		DisplayConformError(ErrorMessageText);
+	}
+	else
 	{
 		Subsystem->ConformBody( Character, OutVertices, JointRotations, ConformBodyParams.bSetToMetaHumanAPose, ConformBodyParams.bEstimateJointsFromMesh);
 		TUniquePtr<FBodyConformToolStateCommandChange> CommandChange = MakeUnique<FBodyConformToolStateCommandChange>(
@@ -401,6 +472,10 @@ bool UMetaHumanCharacterImportBodyTemplateProperties::CanImportMesh() const
 
 void UMetaHumanCharacterImportBodyTemplateProperties::ImportMesh()
 {
+	const float ImportWorkProgress = 2.0f;
+	FScopedSlowTask ImportTask(ImportWorkProgress, LOCTEXT("ImportTemplateTaskMessage", "Import Body Mesh from Template"));
+	ImportTask.MakeDialog();
+	
 	TNotNull < UMetaHumanCharacterEditorBodyConformTool*> OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorBodyConformTool>();
 	TNotNull<UMetaHumanCharacter*> Character = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
@@ -422,21 +497,11 @@ void UMetaHumanCharacterImportBodyTemplateProperties::ImportMesh()
 	else
 	{
 		FText ErrorMessageText;
-		switch (ErrorCode)
+		if (!GetErrorMessageText(ErrorCode, ErrorMessageText))
 		{
-		case EImportErrorCode::InvalidInputData:
-			ErrorMessageText = LOCTEXT("FailedToImportBodyTemplateInvalidInputData", "Failed to import Template Mesh: input mesh is not consistent with MetaHuman topology");
-			break;
-		case EImportErrorCode::InvalidInputBones:
-			ErrorMessageText = LOCTEXT("FailedToImportBodyTemplateInvalidInputBones", "Failed to import Template Mesh: input mesh bones are not consistent with MetaHuman topology");
-			break;
-		default:
-			// just give a general error message
-			ErrorMessageText = LOCTEXT("FailedToImportBodyJoints", "Failed to import body mesh");
-			break;
+			ErrorMessageText =  LOCTEXT("FailedToImportBodyMeshFromTemplate", "Failed to import body mesh");
 		}
-		// DisplayConformError(ErrorMessageText);
-
+		DisplayConformError(ErrorMessageText);
 	}
 }
 
@@ -457,6 +522,10 @@ bool UMetaHumanCharacterImportBodyTemplateProperties::CanImportJoints() const
 
 void UMetaHumanCharacterImportBodyTemplateProperties::ImportJoints()
 {
+	const float ImportWorkProgress = 2.0f;
+	FScopedSlowTask ImportTask(ImportWorkProgress, LOCTEXT("ImportJointsTemplateTaskMessage", "Import Body Joints from Template"));
+	ImportTask.MakeDialog();
+	
 	TNotNull < UMetaHumanCharacterEditorBodyConformTool*> OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorBodyConformTool>();
 	TNotNull<UMetaHumanCharacter*> Character = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
@@ -481,21 +550,33 @@ void UMetaHumanCharacterImportBodyTemplateProperties::ImportJoints()
 	else
 	{
 		FText ErrorMessageText;
-		switch (ErrorCode)
+		if (!GetErrorMessageText(ErrorCode, ErrorMessageText))
 		{
-		case EImportErrorCode::InvalidInputData:
-			ErrorMessageText = LOCTEXT("FailedToImportBodyTemplateInvalidInputData", "Failed to import Template Mesh: input mesh is not consistent with MetaHuman topology");
-			break;
-		case EImportErrorCode::InvalidInputBones:
-			ErrorMessageText = LOCTEXT("FailedToImportBodyTemplateInvalidInputBones", "Failed to import Template Mesh: input mesh bones are not consistent with MetaHuman topology");
-			break;
-		default:
-			// just give a general error message
-			ErrorMessageText = LOCTEXT("FailedToImportBodyJoints", "Failed to import body joints");
-			break;
+			ErrorMessageText =  LOCTEXT("FailedToImportBodyJointsFromTemplate", "Failed to import body joints");
 		}
-		// DisplayConformError(ErrorMessageText);
+		
+		DisplayConformError(ErrorMessageText);
 	}
+}
+
+bool UMetaHumanCharacterImportBodyTemplateProperties::GetErrorMessageText(EImportErrorCode InErrorCode, FText& OutErrorMessage) const
+{
+	switch (InErrorCode)
+	{
+	case EImportErrorCode::InvalidInputData:
+		OutErrorMessage = LOCTEXT("FailedToImportBodyTemplateInvalidInputData", "Failed to import Template Mesh: input mesh is not consistent with MetaHuman topology");
+		break;
+	case EImportErrorCode::InvalidInputBones:
+		OutErrorMessage = LOCTEXT("FailedToImportBodyTemplateInvalidInputBones", "Failed to import Template Mesh: input mesh bones are not consistent with MetaHuman topology");
+		break;
+	case EImportErrorCode::InvalidHeadMesh:
+		OutErrorMessage = LOCTEXT("FailedToImportBodyTemplateInvalidHeadMesh", "Failed to import head Template Mesh: input mesh is not consistent with MetaHuman topology");
+		break;
+	default:
+		return false;
+	}
+
+	return true;
 }
 
 void UMetaHumanCharacterEditorBodyConformTool::Setup()

@@ -39,6 +39,9 @@ public:
 
 	virtual bool CanImportJoints() const PURE_VIRTUAL(UMetaHumanCharacterImportBodySubToolBase::CanImportJoints(), { return false; });
 	virtual void ImportJoints() PURE_VIRTUAL(UMetaHumanCharacterImportBodySubToolBase::ImportJoints(), {});
+
+	/* Display a conform error message */
+	virtual void DisplayConformError(const FText& ErrorMessageText) const;
 };
 
 UCLASS()
@@ -55,7 +58,7 @@ public:
 	FFilePath HeadDNAFile;
 
 	UPROPERTY(EditAnywhere, Category = "Import DNA Options", meta = (ShowOnlyInnerProperties))
-	FImportBodyFromDNAParams ImportOptions;
+	FConformBodyParams ImportOptions;
 
 public:
 
@@ -67,6 +70,12 @@ public:
 
 	virtual bool CanImportJoints() const override;
 	virtual void ImportJoints() override;
+
+	bool CanImportWholeRig() const;
+	void ImportWholeRig();
+
+private:
+	bool GetErrorMessageText(EImportErrorCode InErrorCode, FText& OutErrorMessage) const;
 };
 
 UCLASS()
@@ -100,6 +109,9 @@ public:
 
 	virtual bool CanImportJoints() const override;
 	virtual void ImportJoints() override;
+
+private:
+	bool GetErrorMessageText(EImportErrorCode InErrorCode, FText& OutErrorMessage) const;
 };
 
 UCLASS()
