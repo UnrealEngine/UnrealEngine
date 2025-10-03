@@ -497,6 +497,27 @@ namespace UE::StylusInput::DebugWidget
 		                           });
 	}
 
+	void SStylusInputDebugWidget::NotifyWidgetRelocated()
+	{
+		if (const TSharedPtr<SWindow> PrevWindow = StylusInputWindow.Pin())
+		{
+			if (const TSharedPtr<SWindow> CurrentWindow = FSlateApplication::Get().FindWidgetWindow(AsShared()))
+			{
+				if (PrevWindow.Get() == CurrentWindow.Get())
+				{
+					// Window did not change; no need to re-initialize stylus input.
+					return;
+				}
+			}
+		}
+
+		UnregisterEventHandler();
+		ReleaseStylusInput();
+
+		AcquireStylusInput();
+		RegisterEventHandler();
+	}
+
 	void SStylusInputDebugWidget::AcquireStylusInput()
 	{
 		if (StylusInput)
@@ -518,7 +539,10 @@ namespace UE::StylusInput::DebugWidget
 		if (!StylusInput)
 		{
 			LogError("Could not acquire stylus input instance.");
+			return;
 		}
+
+		StylusInputWindow = Window.ToWeakPtr();
 	}
 
 	void SStylusInputDebugWidget::ReleaseStylusInput()
@@ -537,6 +561,8 @@ namespace UE::StylusInput::DebugWidget
 
 			StylusInput = nullptr;
 		}
+
+		StylusInputWindow = nullptr;
 	}
 
 	void SStylusInputDebugWidget::RegisterEventHandler()
