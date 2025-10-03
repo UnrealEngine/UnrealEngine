@@ -1758,6 +1758,18 @@ UInteractiveGizmo* UCombinedTransformGizmo::AddFreeTranslationGizmo(
 		return nullptr;
 	}
 	ensure(Gizmo->InitializeAsScreenPlaneTranslateGizmo(Params, &SharedState));
+	if (UGizmoPlaneTranslationParameterSource* ParameterSource = Cast<UGizmoPlaneTranslationParameterSource>(Gizmo->ParameterSource.GetObject()))
+	{
+		ParameterSource->PositionConstraintFunction = [this](const FVector& Pos, FVector& Snapped) { return PositionSnapFunction(Pos, Snapped); };
+		ParameterSource->bProjectConstrainedPosition = false;
+		ParameterSource->AxisXDeltaConstraintFunction = [this, XAxisIndex = 0](double ScaleAxisDelta, double& SnappedScaleAxisDelta) { return PositionAxisDeltaSnapFunction(ScaleAxisDelta, SnappedScaleAxisDelta, XAxisIndex); };
+		ParameterSource->AxisYDeltaConstraintFunction = [this, YAxisIndex = 1](double ScaleAxisDelta, double& SnappedScaleAxisDelta) { return PositionAxisDeltaSnapFunction(ScaleAxisDelta, SnappedScaleAxisDelta, YAxisIndex); };
+	}
+	else
+	{
+		ensure(false);
+	}
+
 
 	ActiveComponents.Add(Params.Component);
 	ActiveGizmos.Add(Gizmo);

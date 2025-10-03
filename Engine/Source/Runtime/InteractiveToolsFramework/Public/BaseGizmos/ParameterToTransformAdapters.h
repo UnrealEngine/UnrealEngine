@@ -133,11 +133,13 @@ public:
 	/**
 	 * Optional position constraint function. Called during interaction with the new transform origin.
 	 * To snap the transform to a new position, return as second value, and return true from your lambda.
-	 * Note that returned snap point will be projected onto the current translation origin/axis.
 	 * @return true if constraint point was found and should be used, false to ignore
 	 */
 	TUniqueFunction<bool(const FVector& Input, FVector& PreProjectedOutput)> PositionConstraintFunction = [](const FVector&, FVector&) { return false; };
-
+	/*
+	 * When true, the output of PositionConstraintFunction will be projected onto the current translation origin/axis.
+	 */
+	bool bProjectConstrainedPosition = true;
 
 	virtual FVector2D GetParameter() const override
 	{

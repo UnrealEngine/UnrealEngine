@@ -92,8 +92,11 @@ void UGizmoPlaneTranslationParameterSource::SetParameter(const FVector2D& NewVal
 	FVector SnappedPos;
 	if (PositionConstraintFunction(NewTransform.GetTranslation(), SnappedPos))
 	{
-		FVector PlanePos = GizmoMath::ProjectPointOntoPlane(SnappedPos, CurTranslationOrigin, CurTranslationNormal);
-		NewTransform.SetTranslation(PlanePos);
+		if (bProjectConstrainedPosition)
+		{
+			SnappedPos = GizmoMath::ProjectPointOntoPlane(SnappedPos, CurTranslationOrigin, CurTranslationNormal);
+		}
+		NewTransform.SetTranslation(SnappedPos);
 	}
 
 	TransformSource->SetTransform(NewTransform);
