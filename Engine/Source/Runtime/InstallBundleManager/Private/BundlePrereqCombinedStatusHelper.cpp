@@ -151,9 +151,10 @@ void FInstallBundleCombinedProgressTracker::SetBundlesToTrackFromContentState(co
 			RequiredBundleNames.Add(Bundle);
 
 			//If all bundles are zero weight, just treat this weight as 1 so everything ends up with 1 weight and is evenly distributed
-			CachedBundleWeights.FindOrAdd(Bundle) = bAreAllBundlesZeroWeight ? 1.0f : BundleState->Weight;
+			float Weight = bAreAllBundlesZeroWeight ? 1.0f : BundleState->Weight;
+			CachedBundleWeights.FindOrAdd(Bundle) = Weight;
 
-			TotalWeight += BundleState->Weight;
+			TotalWeight += Weight;
 		}
 	}
 
