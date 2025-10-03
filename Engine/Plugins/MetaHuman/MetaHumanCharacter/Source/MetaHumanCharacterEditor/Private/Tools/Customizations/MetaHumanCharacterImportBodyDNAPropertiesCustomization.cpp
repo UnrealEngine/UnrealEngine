@@ -152,12 +152,12 @@ void FMetaHumanCharacterImportBodyDNAPropertiesCustomization::CustomizeDetails(I
 
 	// Import Whole Rig category
 	{
-		IDetailCategoryBuilder& Category = InDetailBuilder.EditCategory("Import Whole Rig", LOCTEXT("CategoryImportDNA", "Import Whole RIg"));
+		IDetailCategoryBuilder& Category = InDetailBuilder.EditCategory("Import Whole Rig", LOCTEXT("CategoryImportDNA", "Import Whole Rig"));
 		Category.InitiallyCollapsed(false);
 		AddButtonRow(
 			Category,
 			LOCTEXT("ButtonDNAImportWholeRig", "Import Whole Rig"),
-			LOCTEXT("ButtonDNAImportWholeRigTooltip", "Import the DNA and create a fully rigged Character, setting Character to a fixed body type which cannot be edited."),
+			LOCTEXT("ButtonDNAImportWholeRigTooltip", "Imports mesh, joints, skin weights and RBFs from DNA resulting in a fixed, non-editable body type."),
 			TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateUObject(ImportBodyDNAProperties, &UMetaHumanCharacterImportBodyDNAProperties::CanImportWholeRig)),
 			[ImportBodyDNAProperties]()
 			{
