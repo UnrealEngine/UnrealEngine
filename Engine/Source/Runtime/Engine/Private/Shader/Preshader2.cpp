@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Shader/Preshader2.h"
+#include "Shader/PreshaderEvaluate.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "Materials/MaterialUniformExpressions.h"
 #include "Math/DoubleFloat.h"

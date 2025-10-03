@@ -8,7 +8,11 @@
 
 #include "Materials/MaterialParameters.h"
 #include "Shader/Preshader.h"
-#include "Shader/PreshaderEvaluate.h"
+
+namespace UE::Shader
+{
+struct FPreshaderDataContext;
+}
 
 #define PRESHADER2_UNARY_OP(OP_NAME)	\
 	OP_NAME,									\
