@@ -636,6 +636,19 @@ public:
 			});
 	}
 
+	EResimType ResimType() const
+	{
+		return Read([](auto* Particle)
+			{
+				if (auto Rigid = Particle->CastToRigidParticle())
+				{
+					return Rigid->ResimType();
+				}
+
+				return EResimType::FrozenDuringResim;
+			});
+	}
+
 	void SetResimType(EResimType ResimType)
 	{
 		Write([ResimType](auto* Particle)
@@ -645,16 +658,6 @@ public:
 				return Rigid->SetResimType(ResimType);
 			}
 		});
-	}
-
-	EResimType ResimType() const
-	{
-		if (auto Rigid = Particle->CastToRigidParticle())
-		{
-			return Rigid->ResimType();
-		}
-
-		return EResimType::FullResim;
 	}
 
 	const FVec3 Acceleration() const

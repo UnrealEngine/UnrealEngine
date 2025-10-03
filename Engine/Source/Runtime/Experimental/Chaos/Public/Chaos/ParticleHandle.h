@@ -86,7 +86,7 @@ void GeometryParticleDefaultConstruct(FConcrete& Concrete, const FGeometryPartic
 	Concrete.SetX(TVector<T, d>(0));
 	Concrete.SetR(TRotation<T, d>::Identity);
 	Concrete.SetSpatialIdx(FSpatialAccelerationIdx{ 0,0 });
-	Concrete.SetResimType(EResimType::FullResim);
+	Concrete.SetResimType(EResimType::FrozenDuringResim);
 	Concrete.SetEnabledDuringResim(true);
 }
 

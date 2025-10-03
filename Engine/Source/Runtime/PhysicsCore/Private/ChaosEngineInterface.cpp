@@ -529,13 +529,7 @@ void FChaosEngineInterface::SetIsKinematic_AssumesLocked(const FPhysicsActorHand
 		if(AllowedToChangeToNewState)
 		{
 			InActorReference->GetGameThreadAPI().SetObjectState(NewState);
-			//we mark as full resim only if going from kinematic to simulated
-			//going from simulated to kinematic we assume user is doing some optimization so we leave it up to them
-			if(NewState == EObjectStateType::Dynamic)
-			{
-				InActorReference->GetGameThreadAPI().SetResimType(EResimType::FullResim);
-			}
-			else if (NewState == Chaos::EObjectStateType::Kinematic)
+			if (NewState == Chaos::EObjectStateType::Kinematic)
 			{
 				// Reset velocity on a state change here
 				InActorReference->GetGameThreadAPI().SetV(Chaos::FVec3((Chaos::FReal) 0));
@@ -2426,7 +2420,6 @@ void FChaosEngineInterface::CreateActor(const FActorCreationParams& InParams,FPh
 	if(InParams.bStatic)
 	{
 		Particle = FGeometryParticle::CreateParticle();
-		Particle->SetResimType(EResimType::ResimAsFollower);
 	}
 	else
 	{
@@ -2443,15 +2436,14 @@ void FChaosEngineInterface::CreateActor(const FActorCreationParams& InParams,FPh
 			{
 				Rigid->SetObjectState(EObjectStateType::Sleeping);
 			}
-			Rigid->SetResimType(EResimType::FullResim);
 		} else
 		{
 			Rigid->SetObjectState(EObjectStateType::Kinematic);
-			Rigid->SetResimType(EResimType::ResimAsFollower);	//for now kinematics are never changed during resim
 		}
 		//Particle.Reset(Rigid.Release());
 		Particle = MoveTemp(Rigid);
 	}
+	Particle->SetResimType(EResimType::FrozenDuringResim);
 
 	// Set the particle acceleration structure spatial index here
 	{

@@ -142,9 +142,9 @@ namespace Chaos
 	enum class EResimType : uint8
 	{
 		FullResim = 0,	//fully re-run simulation and keep results (any forces must be applied again)
+		ResimAsFollower = 1, //use previous forces and snap to previous results regardless of variation - used to push other objects away
+		FrozenDuringResim = 2, // this particle is "frozen" (made kinematic), updates and integration should be skipped
 		//ResimWithPrevForces, //use previous forces and keep results (UNIMPLEMENTED)
-		ResimAsFollower = 1 //use previous forces and snap to previous results regardless of variation - used to push other objects away
-		//ResimAsKinematic //treat as kinematic (UNIMPLEMENTED)
 	};
 	
 	template<class T, int d, EGeometryParticlesSimType SimType>
