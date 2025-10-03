@@ -58,9 +58,14 @@ public:
 	virtual void RemoveConstraintChannel(const UTickableConstraint* InConstraint) = 0;
 
 	/*
-	*  Get The channels
+	*  Get a reference to the channels
 	*/
 	virtual TArray<FConstraintAndActiveChannel>& GetConstraintsChannels() = 0;
+
+	/*
+	*  Get a const reference to the channels
+	*/
+	virtual const TArray<FConstraintAndActiveChannel>& GetConstraintsChannels() const = 0;
 
 	/*
 	*  Replace the constraint with the specified name with the new one
@@ -87,6 +92,20 @@ public:
 	*/
 	FDelegateHandle OnConstraintRemovedHandle;
 
+	/*
+	* Find the constraint named ConstraintName
+	*/
+	MOVIESCENETRACKS_API UTickableConstraint* FindConstraint(const FName InConstraintName) const;
+
+	/*
+	* Removes the constraint named ConstraintName
+	*/
+	MOVIESCENETRACKS_API bool RemoveConstraint(UWorld* InWorld, const FName InConstraintName, const bool bDoNotCompensate) const;
+	
+	/*
+    * Removes all the constraints stored in this section
+    */
+	MOVIESCENETRACKS_API bool RemoveAllConstraints(UWorld* InWorld, const bool bDoNotCompensate) const;
 
 protected:
 

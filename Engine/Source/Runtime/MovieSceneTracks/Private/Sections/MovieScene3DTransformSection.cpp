@@ -1159,6 +1159,16 @@ TArray<FConstraintAndActiveChannel>& UMovieScene3DTransformSection::GetConstrain
 	return EmptyChannels;
 }
 
+const TArray<FConstraintAndActiveChannel>& UMovieScene3DTransformSection::GetConstraintsChannels() const
+{
+	static TArray< FConstraintAndActiveChannel> EmptyChannels;
+	if (Constraints)
+	{
+		return Constraints->ConstraintsChannels;
+	}
+	return EmptyChannels;
+}
+
 void UMovieScene3DTransformSection::PostLoad()
 {
 	Super::PostLoad();

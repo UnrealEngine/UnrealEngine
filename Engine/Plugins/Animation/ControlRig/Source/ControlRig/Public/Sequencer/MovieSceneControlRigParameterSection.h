@@ -374,9 +374,14 @@ public:
 	UE_API virtual void RemoveConstraintChannel(const UTickableConstraint* InConstraint) override;
 
 	/*
-	*  Get The channels
+	*  Get a reference to the channels
 	*/
 	UE_API virtual TArray<FConstraintAndActiveChannel>& GetConstraintsChannels()  override;
+
+	/*
+	*  Get a const reference to the channels
+	*/
+	UE_API virtual const TArray<FConstraintAndActiveChannel>& GetConstraintsChannels() const override;
 
 	/*
 	*  Replace the constraint with the specified name with the new one
@@ -387,9 +392,6 @@ public:
 	*  What to do if the constraint object has been changed, for example by an undo or redo.
 	*/
 	UE_API virtual void OnConstraintsChanged() override;
-
-	//not override but needed
-	UE_API const TArray<FConstraintAndActiveChannel>& GetConstraintsChannels() const;
 
 #if WITH_EDITOR
 	//Function to save control rig key when recording.

@@ -354,9 +354,14 @@ public:
 	virtual void RemoveConstraintChannel(const UTickableConstraint* InConstraint) override;
 
 	/*
-	*  Get The channels by value
+	*  Get a reference to the channels
 	*/
-	virtual TArray<FConstraintAndActiveChannel>& GetConstraintsChannels()  override;
+	virtual TArray<FConstraintAndActiveChannel>& GetConstraintsChannels() override;
+
+	/*
+	*  Get a const reference to the channels
+	*/
+	virtual const TArray<FConstraintAndActiveChannel>& GetConstraintsChannels() const override;
 
 	/*
 	*  Replace the constraint with the specified name with the new one

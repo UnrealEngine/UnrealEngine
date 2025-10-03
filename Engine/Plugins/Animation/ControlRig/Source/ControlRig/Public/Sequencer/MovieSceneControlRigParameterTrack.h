@@ -65,6 +65,7 @@ public:
 	virtual bool IsEmpty() const override;
 	virtual const TArray<UMovieSceneSection*>& GetAllSections() const override;
 	virtual FName GetTrackName() const override { return TrackName; }
+	virtual void OnRemovedFromMovieSceneImpl() override;
 
 	// UObject
 	virtual void PostLoad() override;
@@ -209,6 +210,9 @@ private:
 		IMovieSceneConstrainedSection* InSection,
 		FMovieSceneConstraintChannel* InChannel) const;
 	IMovieSceneConstrainedSection::FConstraintChannelAddedEvent OnConstraintChannelAdded;
+
+	void RemoveAllConstraints() const;
+	
 	void ReconstructControlRig();
 
 	//look for name changes in particularly with modular rigs so we can update the rotation order map

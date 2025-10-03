@@ -269,9 +269,8 @@ protected:
 	using ItemSharedPtr = TSharedPtr<FEditableConstraintItem>;
 	using ConstraintItemListView = SListView< ItemSharedPtr >;
 
-
-	UE_API void RegisterSelectionChanged();
-	UE_API void UnregisterSelectionChanged();
+	void RegisterNotifications();
+	void UnregisterNotifications();
 
 	/** List view that shows constraint types*/
 	TSharedPtr< ConstraintItemListView > ListView;
@@ -283,6 +282,7 @@ protected:
 	bool bNeedsRefresh = false;
 
 	FDelegateHandle OnSelectionChangedHandle;
+	FDelegateHandle ConstraintsNotificationHandle;
 
 public:
 

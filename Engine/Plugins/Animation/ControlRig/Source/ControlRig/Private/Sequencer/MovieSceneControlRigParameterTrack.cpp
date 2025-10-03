@@ -245,8 +245,27 @@ void UMovieSceneControlRigParameterTrack::HandleOnConstraintAdded(
 	OnConstraintChannelAdded.Broadcast(InSection, InChannel);
 }
 
+void UMovieSceneControlRigParameterTrack::RemoveAllConstraints() const
+{
+	// no need to compensate, we just want to get rig of all the animation data
+	constexpr bool bDoNotCompensate = true;
+	
+	for (UMovieSceneSection* Section : Sections)
+	{
+		if (UMovieSceneControlRigParameterSection* RigSection = Cast<UMovieSceneControlRigParameterSection>(Section))
+		{
+			const UControlRig* Rig = RigSection->GetControlRig();
+			if (UWorld* World = Rig ? Rig->GetWorld() : nullptr)
+			{
+				RigSection->RemoveAllConstraints(World, bDoNotCompensate);
+			}
+		}
+	}
+}
+
 void UMovieSceneControlRigParameterTrack::RemoveAllAnimationData()
 {
+	RemoveAllConstraints();
 	Sections.Empty();
 	SectionToKey = nullptr;
 }
@@ -312,6 +331,10 @@ const TArray<UMovieSceneSection*>& UMovieSceneControlRigParameterTrack::GetAllSe
 	return Sections;
 }
 
+void UMovieSceneControlRigParameterTrack::OnRemovedFromMovieSceneImpl()
+{
+	RemoveAllConstraints();
+}
 
 #if WITH_EDITORONLY_DATA
 FText UMovieSceneControlRigParameterTrack::GetDefaultDisplayName() const

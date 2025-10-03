@@ -6563,7 +6563,6 @@ void FControlRigParameterSection::ShowAllControlsChannels()
 	}
 }
 
-//mz todo
 bool FControlRigParameterSection::RequestDeleteCategory(const TArray<FName>& CategoryNamePaths)
 {
 	UMovieSceneControlRigParameterSection* ParameterSection = CastChecked<UMovieSceneControlRigParameterSection>(WeakSection.Get());
@@ -6589,52 +6588,42 @@ bool FControlRigParameterSection::RequestDeleteCategory(const TArray<FName>& Cat
 		}
 	}
 	
-	/*
-	const FScopedTransaction Transaction(LOCTEXT("DeleteTransformCategory", "Delete transform category"));
-
-	if (ParameterSection->TryModify())
-	{
-	FName CategoryName = CategoryNamePaths[CategoryNamePaths.Num() - 1];
-
-	EMovieSceneTransformChannel Channel = ParameterSection->GetTransformMask().GetChannels();
-	EMovieSceneTransformChannel ChannelToRemove = ParameterSection->GetTransformMaskByName(CategoryName).GetChannels();
-
-	Channel = Channel ^ ChannelToRemove;
-
-	ParameterSection->SetTransformMask(Channel);
-
-	SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
-	return true;
-	}
-	*/
 	return false;
 }
 
 bool FControlRigParameterSection::RequestDeleteKeyArea(const TArray<FName>& KeyAreaNamePaths)
 {
-	UMovieSceneControlRigParameterSection* ParameterSection = CastChecked<UMovieSceneControlRigParameterSection>(WeakSection.Get());
-	TSharedPtr<ISequencer> SequencerPtr = WeakSequencer.Pin();
-
-	/*
-	const FScopedTransaction Transaction(LOCTEXT("DeleteTransformChannel", "Delete transform channel"));
-
-	if (ParameterSection->TryModify())
+	TSharedPtr<ISequencer> Sequencer = WeakSequencer.IsValid() ? WeakSequencer.Pin() : nullptr;
+	UMovieSceneControlRigParameterSection* ControlRigSection = CastChecked<UMovieSceneControlRigParameterSection>(WeakSection.Get());
+	
+	if (!Sequencer || !ControlRigSection || KeyAreaNamePaths.Num() != 2)
 	{
-	// Only delete the last key area path which is the channel. ie. TranslationX as opposed to Translation
-	FName KeyAreaName = KeyAreaNamePaths[KeyAreaNamePaths.Num() - 1];
-
-	EMovieSceneTransformChannel Channel = ParameterSection->GetTransformMask().GetChannels();
-	EMovieSceneTransformChannel ChannelToRemove = ParameterSection->GetTransformMaskByName(KeyAreaName).GetChannels();
-
-	Channel = Channel ^ ChannelToRemove;
-
-	ParameterSection->SetTransformMask(Channel);
-
-	SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
-	return true;
+		return false;
 	}
-	*/
-	return true;
+
+	// KeyAreaNamePaths[0] is the control's name
+	const FName ConstraintName = KeyAreaNamePaths[1];
+	UTickableConstraint* Constraint = ControlRigSection->FindConstraint(ConstraintName);
+	if (!Constraint)
+	{
+		return false;
+	}
+
+	if (UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr)
+	{
+		const FScopedTransaction Transaction(LOCTEXT("DeleteConstraintChannel", "Delete Constraint Channel"));
+		if (ControlRigSection->TryModify())
+		{
+			FConstraintsManagerController& Controller = FConstraintsManagerController::Get(World);
+			if (Controller.RemoveConstraint(Constraint))
+			{
+				Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemsChanged);
+				return true;
+			}
+		}
+	}
+	
+	return false;
 }
 
 
