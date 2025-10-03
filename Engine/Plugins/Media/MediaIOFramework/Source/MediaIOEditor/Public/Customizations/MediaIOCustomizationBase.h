@@ -50,6 +50,9 @@ protected:
 	TSharedPtr<IPropertyHandle> GetMediaProperty() const { return MediaProperty; };
 	UE_API TArray<UObject*> GetCustomizedObjects() const;
 
+	/** Used to give a chance to the child implementations to get access to the customized objects as soon as possible. */
+	virtual void OnCustomizeObjects(const TArray<UObject*>& InCustomizedObjects) {}
+
 	FName DeviceProviderName;
 
 private:
