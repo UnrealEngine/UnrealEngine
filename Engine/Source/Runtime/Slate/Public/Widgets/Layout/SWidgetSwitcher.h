@@ -13,6 +13,12 @@
 
 class FArrangedChildren;
 
+template <>
+struct TWidgetTypeTraits<class SWidgetSwitcher>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * Implements a widget switcher.
  *
@@ -21,6 +27,7 @@ class FArrangedChildren;
 class SWidgetSwitcher
 	: public SPanel
 {
+	SLATE_DECLARE_WIDGET_API(SWidgetSwitcher, SPanel, SLATE_API)
 public:
 
 	using FSlot = FBasicLayoutWidgetSlot;
@@ -135,23 +142,22 @@ public:
 	static SLATE_API FSlot::FSlotArguments Slot();
 
 protected:
-
-	// SCompoundWidget interface
-
+	SLATE_API virtual bool CustomPrepass(float LayoutScaleMultiplier) override;
 	SLATE_API virtual void OnArrangeChildren( const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren ) const override;
 	SLATE_API virtual FVector2D ComputeDesiredSize( float ) const override;
 	SLATE_API virtual FChildren* GetChildren( ) override;
 	virtual void OnSlotAdded(int32 AddedIndex) {}
 	virtual void OnSlotRemoved(int32 RemovedIndex, TSharedRef<SWidget> RemovedWidget, bool bWasActiveSlot) {}
-	virtual bool ComputeVolatility() const override { return WidgetIndex.IsBound(); }
 	SLATE_API const FSlot* GetActiveSlot() const;
 
 	TPanelChildren<FSlot>& GetTypedChildren() { return AllChildren; }
 
 private:
+	void SetActiveWidgetIndexInternal();
 
 	/** Holds the desired widget index */
-	TAttribute<int32> WidgetIndex;
+	TSlateAttribute<int32> WidgetIndex;
+	int32 PreviousWidgetIndex = INDEX_NONE;
 
 	/*
 	 * Holds the collection of all child widget, however the only one with a valid parent pointer
@@ -160,7 +166,7 @@ private:
 	TPanelChildren<FSlot> AllChildren;
 
 	/** Required to implement GetChildren() in a way that can dynamically return the currently active child. */
-	TOneDynamicChild<FSlot> OneDynamicChild;
+	TOneDynamicChildBase<FSlot, TSlateAttribute<int32>> OneDynamicChild;
 
 #if WITH_ACCESSIBILITY
 	/** Used to detect when WidgetIndex changes while bound. */

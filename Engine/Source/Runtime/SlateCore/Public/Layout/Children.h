@@ -1023,11 +1023,11 @@ private:
 
 
 /** Required to implement GetChildren() in a way that can dynamically return the currently active child. */
-template<typename SlotType>
-class TOneDynamicChild final : public FChildren
+template<typename SlotType, typename Attr>
+class TOneDynamicChildBase final : public FChildren
 {
 public:
-	TOneDynamicChild(SWidget* InOwner, TPanelChildren<SlotType>* InAllChildren, const TAttribute<int32>* InWidgetIndex)
+	TOneDynamicChildBase(SWidget* InOwner, TPanelChildren<SlotType>* InAllChildren, const Attr* InWidgetIndex)
 		: FChildren(InOwner)
 		, AllChildren(InAllChildren)
 		, WidgetIndex(InWidgetIndex)
@@ -1036,12 +1036,12 @@ public:
 		check(WidgetIndex);
 	}
 
-	TOneDynamicChild(SWidget* InOwner, TPanelChildren<SlotType>* InAllChildren, std::nullptr_t) = delete;
-	TOneDynamicChild(SWidget* InOwner, std::nullptr_t, const TAttribute<int32>* InWidgetIndex) = delete;
-	TOneDynamicChild(SWidget* InOwner, std::nullptr_t, std::nullptr_t) = delete;
-	TOneDynamicChild(std::nullptr_t, TPanelChildren<SlotType>* InAllChildren, std::nullptr_t) = delete;
-	TOneDynamicChild(std::nullptr_t, std::nullptr_t, const TAttribute<int32>* InWidgetIndex) = delete;
-	TOneDynamicChild(std::nullptr_t, std::nullptr_t, std::nullptr_t) = delete;
+	TOneDynamicChildBase(SWidget* InOwner, TPanelChildren<SlotType>* InAllChildren, std::nullptr_t) = delete;
+	TOneDynamicChildBase(SWidget* InOwner, std::nullptr_t, const Attr* InWidgetIndex) = delete;
+	TOneDynamicChildBase(SWidget* InOwner, std::nullptr_t, std::nullptr_t) = delete;
+	TOneDynamicChildBase(std::nullptr_t, TPanelChildren<SlotType>* InAllChildren, std::nullptr_t) = delete;
+	TOneDynamicChildBase(std::nullptr_t, std::nullptr_t, const Attr* InWidgetIndex) = delete;
+	TOneDynamicChildBase(std::nullptr_t, std::nullptr_t, std::nullptr_t) = delete;
 
 	virtual int32 Num() const override { return AllChildren->Num() > 0 ? 1 : 0; }
 
@@ -1076,5 +1076,8 @@ private:
 	}
 
 	TPanelChildren<SlotType>* AllChildren;
-	const TAttribute<int32>* WidgetIndex;
+	const Attr* WidgetIndex;
 };
+
+template <typename SlotType>
+using TOneDynamicChild = TOneDynamicChildBase<SlotType, TAttribute<int32>>;

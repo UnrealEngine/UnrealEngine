@@ -118,8 +118,8 @@ public:
 
 protected:
 	friend class FCombinedChildren;
-	template<typename T>
-	friend class TOneDynamicChild;
+	template<typename SlotType, typename Attr>
+	friend class TOneDynamicChildBase;
 
 	enum ECopyConstruct { CopyConstruct };
 	enum ERefConstruct { ReferenceConstruct };
