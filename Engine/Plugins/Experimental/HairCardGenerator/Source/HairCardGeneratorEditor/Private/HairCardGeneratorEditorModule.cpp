@@ -121,7 +121,7 @@ static FAutoConsoleCommand CCmdLoadGroom(
  *****************************************************************************/
 
 bool FHairCardGeneratorUtils::BuildGenerationSettings(const bool bQuerySettings, UGroomAsset* NewGroomAsset, FHairGroupsCardsSourceDescription& CardsDesc,
-	TObjectPtr<UHairCardGeneratorPluginSettings>& GenerationSettings, uint8& AllGenFlags, uint8& PipelineGenFlags)
+	TObjectPtr<UHairCardGeneratorPluginSettings>& GenerationSettings, uint8& AllGenFlags, uint8& PipelineGenFlags, const FCardsGenerationAdvancedOptions& AdvancedOptions)
 {
 	// Find the HairCardGenController in Python (or wherever it may be implemented -- could be moved to C++/Blueprints/etc.)
 	TObjectPtr<UHairCardGenControllerBase> CardGenController = FHairCardGenController::GetHairCardGenerator();
@@ -151,6 +151,16 @@ bool FHairCardGeneratorUtils::BuildGenerationSettings(const bool bQuerySettings,
 		{
 			return false;
 		}
+	}
+	else
+	{
+		GenerationSettings->bGenerateGeometryForAllGroups = AdvancedOptions.bGenerateGeometryForAllGroups;
+		GenerationSettings->bReduceCardsFromPreviousLOD = AdvancedOptions.bReduceCardsFromPreviousLOD;
+		GenerationSettings->RandomSeed = AdvancedOptions.RandomSeed;
+		GenerationSettings->bUseReservedSpaceFromPreviousLOD = AdvancedOptions.bUseReservedSpaceFromPreviousLOD;
+		GenerationSettings->AtlasSize = static_cast<EHairCardAtlasSize>(AdvancedOptions.AtlasSize);
+		GenerationSettings->ReserveTextureSpaceLOD = AdvancedOptions.ReserveTextureSpaceLOD;
+		GenerationSettings->bUseGroomAssetStrandWidth = AdvancedOptions.bUseGroomAssetStrandWidth;
 	}
 
 	// Check primary settings object merged and all group settings for differences
@@ -942,7 +952,7 @@ bool FHairCardGeneratorEditorModule::GenerateHairCardsForLOD(UGroomAsset* NewGro
 {
 	TObjectPtr<UHairCardGeneratorPluginSettings> GenerationSettings = nullptr;
 	uint8 AllGenFlags = 0, PipelineGenFlags = 0;
-	if(!FHairCardGeneratorUtils::BuildGenerationSettings(true, NewGroomAsset, CardsDesc, GenerationSettings, AllGenFlags, PipelineGenFlags))
+	if(!FHairCardGeneratorUtils::BuildGenerationSettings(true, NewGroomAsset, CardsDesc, GenerationSettings, AllGenFlags, PipelineGenFlags, FCardsGenerationAdvancedOptions()))
 	{
 		return false;
 	}

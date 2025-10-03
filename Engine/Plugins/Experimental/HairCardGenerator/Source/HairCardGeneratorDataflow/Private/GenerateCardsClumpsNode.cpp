@@ -77,16 +77,19 @@ void FGenerateCardsClumpsNode::Evaluate(UE::Dataflow::FContext& Context, const F
 						{
 							TArray<int32> FilterClumps; int32 ClumpCount = 0;
 							if(FHairCardGeneratorUtils::GenerateCardsClumps(GenerationSettings, FilterIndex, GenFlags, FilterClumps, ClumpCount))
-							{ 
+							{
+								int32 NumFilterClumps = 0;
 								for (int32 CurveIndex = 0, NumCurves = FilterClumps.Num()-1; CurveIndex < NumCurves; ++CurveIndex)
 								{
 									if (StrandsClumps.IsValidIndex(CurveIndex) && (FilterClumps[CurveIndex] != INDEX_NONE))
 									{
 										StrandsClumps[CurveIndex] = FilterClumps[CurveIndex] + NumClumps;
 										StrandsFilter[CurveIndex] = FilterIndex;
+										NumFilterClumps = FMath::Max(NumFilterClumps,  FilterClumps[CurveIndex]);
 									}
 								}
-								NumClumps += ClumpCount;
+								NumFilterClumps += 1;
+								NumClumps += NumFilterClumps;
 								return true;
 							}
 							return false;
