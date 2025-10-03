@@ -364,11 +364,11 @@ namespace PV::Facades
 		FFoliageEntryData Data = GetFoliageEntry(Id);
 		FString FoliageName = GetFoliageName(Data.NameId);
 
-		const FQuat UpVectorRotationQuat = FQuat::FindBetweenNormals(FVector::UpVector, FVector(Data.UpVector));
+		const FQuat UpVectorRotationQuat = FQuat::FindBetweenNormals(FVector::UpVector, FVector(Data.UpVector).GetSafeNormal());
 		const FVector RotatedVectorFace = UpVectorRotationQuat.RotateVector(FVector::RightVector);
 		float Dot = FVector::DotProduct(RotatedVectorFace, FVector(Data.NormalVector));
 		float Angle = FMath::Acos(FMath::Clamp(Dot, -1.0f, 1.0f));
-		const FQuat FaceRotationQuat = FQuat(FVector(Data.UpVector), Angle);
+		const FQuat FaceRotationQuat = FQuat(FVector(Data.UpVector).GetSafeNormal(), Angle);
 
 		const FTransform ScaleTransform(FQuat::Identity, FVector::ZeroVector, FVector(Data.Scale));
 		const FTransform FaceRotationTransform(FaceRotationQuat);

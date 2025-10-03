@@ -64,7 +64,7 @@ struct FPVMeshBuilderParams
 	int32 MaxMeshDivisions = 12;
 
 	UPROPERTY(EditAnywhere, Category="Mesh Settings|Advanced", DisplayName="Reduction Accuracy",
-		meta=(ClampMax=15, UIMin=1, UIMax=15, Tooltip=
+		meta=(ClampMin=1, ClampMax=15, UIMin=1, UIMax=15, Tooltip=
 			"Accuracy level for mesh reduction.\n\nControls how closely the simplified mesh follows the original. It specifies number of iterations that are used to evaluate the curve reduction path. The more number of iterations the more accurate the reduction will be at the cost of processing power."
 		))
 	int32 Accuracy = 5;
@@ -100,7 +100,7 @@ struct FPVMeshBuilderParams
 	float MainTrunkRetention = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category="Mesh Settings|Advanced", DisplayName="Ground Retention",
-		meta=(UIMin=0.0f, UIMax=1.0f, Tooltip=
+		meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip=
 			"Preserves detail near ground regions.\n\nAdjusts retention for areas close to the base of the plant. Use higher values to keep root/ground transitions detailed."
 		))
 	float GroundRetention = 0.0f;
