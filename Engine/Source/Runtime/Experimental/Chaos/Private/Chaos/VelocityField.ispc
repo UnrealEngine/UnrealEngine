@@ -19,6 +19,7 @@ export void UpdateField(uniform FVector3f Forces[],
 								const uniform FVector3f X[],
 								const uniform FVector3f& Velocity,
 								const uniform float QuarterRho,
+								const uniform float TurbulenceRatio,
 								const uniform float CdI,
 								const uniform float CdO,
 								const uniform float ClI,
@@ -61,6 +62,7 @@ export void UpdateField(uniform FVector3f Forces[],
 		// Set the aerodynamic forces
 		const float VDotN = VectorDot(RelVelocity, N);
 		const float VSquare = VectorDot(RelVelocity, RelVelocity);
+		const float TurbulenceFactor = VSquare > FLOAT_SMALL_NUMBER ? ((1 - TurbulenceRatio) / sqrt(VSquare) + TurbulenceRatio) : 1;
 
 #if HW_GATHER_SUPPORTED == 1
 		if(ElementIndex + programCount < NumElements)
@@ -72,7 +74,7 @@ export void UpdateField(uniform FVector3f Forces[],
 		const FVector3f EvenForce = (CdI - ClI) * VDotN * RelVelocity + ClI * VSquare * N;
 		const FVector3f OddForce = (ClO - CdO) * VDotN * RelVelocity - ClO * VSquare * N;
 
-		const FVector3f Force = QuarterRho * DoubleArea * VectorSelect(VDotN >= 0, EvenForce, OddForce) + DoubleArea * 0.5 * Cp * N;
+		const FVector3f Force = QuarterRho * DoubleArea * TurbulenceFactor * VectorSelect(VDotN >= 0, EvenForce, OddForce) + DoubleArea * 0.5 * Cp * N;
 
 		VectorStore(&Forces[Offset], Force);
 
@@ -86,6 +88,7 @@ export void UpdateFieldWithWeightMaps(uniform FVector3f Forces[],
 								const uniform FVector3f X[],
 								const uniform FVector3f& Velocity,
 								const uniform float QuarterRho,
+								const uniform float TurbulenceRatio,
 								const uniform bool bDragHasMap,
 								const uniform FVector2f& DragOffsetRange,
 								const uniform float DragMapValues[],
@@ -137,6 +140,7 @@ export void UpdateFieldWithWeightMaps(uniform FVector3f Forces[],
 		// Set the aerodynamic forces
 		const float VDotN = VectorDot(RelVelocity, N);
 		const float VSquare = VectorDot(RelVelocity, RelVelocity);
+		const float TurbulenceFactor = VSquare > FLOAT_SMALL_NUMBER ? ((1 - TurbulenceRatio) / sqrt(VSquare) + TurbulenceRatio) : 1;
 
 		const float CdI = bDragHasMap ? DragOffsetRange.V[0] + DragMapValues[ElementIndex] * DragOffsetRange.V[1] : DragOffsetRange.V[0];
 		const float CdO = bOuterDragHasMap ? OuterDragOffsetRange.V[0] + OuterDragMapValues[ElementIndex] * OuterDragOffsetRange.V[1] : OuterDragOffsetRange.V[0];
@@ -153,8 +157,8 @@ export void UpdateFieldWithWeightMaps(uniform FVector3f Forces[],
 
 		const FVector3f EvenForce = (CdI - ClI) * VDotN * RelVelocity + ClI * VSquare * N;
 		const FVector3f OddForce = (ClO - CdO) * VDotN * RelVelocity - ClO * VSquare * N;
-
-		const FVector3f Force = QuarterRho * DoubleArea * VectorSelect(VDotN >= 0, EvenForce, OddForce) + DoubleArea * 0.5 * Cp * N;
+		
+		const FVector3f Force = QuarterRho * DoubleArea * TurbulenceFactor * VectorSelect(VDotN >= 0, EvenForce, OddForce) + DoubleArea * 0.5 * Cp * N;
 
 		VectorStore(&Forces[Offset], Force);
 
@@ -168,6 +172,7 @@ export void UpdateFieldAndClampVelocity(uniform FVector3f Forces[],
 								const uniform FVector3f X[],
 								const uniform FVector3f& Velocity,
 								const uniform float QuarterRho,
+								const uniform float TurbulenceRatio,
 								const uniform float CdI,
 								const uniform float CdO,
 								const uniform float ClI,
@@ -218,6 +223,7 @@ export void UpdateFieldAndClampVelocity(uniform FVector3f Forces[],
 		// Set the aerodynamic forces
 		const float VDotN = VectorDot(RelVelocity, N);
 		const float VSquare = VectorDot(RelVelocity, RelVelocity);
+		const float TurbulenceFactor = VSquare > FLOAT_SMALL_NUMBER ? ((1 - TurbulenceRatio) / sqrt(VSquare) + TurbulenceRatio) : 1;
 
 #if HW_GATHER_SUPPORTED == 1
 		if(ElementIndex + programCount < NumElements)
@@ -229,7 +235,7 @@ export void UpdateFieldAndClampVelocity(uniform FVector3f Forces[],
 		const FVector3f EvenForce = (CdI - ClI) * VDotN * RelVelocity + ClI * VSquare * N;
 		const FVector3f OddForce = (ClO - CdO) * VDotN * RelVelocity - ClO * VSquare * N;
 		
-		const FVector3f Force = QuarterRho * DoubleArea * VectorSelect(VDotN >= 0, EvenForce, OddForce) + DoubleArea * 0.5 * Cp * N;
+		const FVector3f Force = QuarterRho * DoubleArea * TurbulenceFactor * VectorSelect(VDotN >= 0, EvenForce, OddForce) + DoubleArea * 0.5 * Cp * N;
 
 		VectorStore(&Forces[Offset], Force);
 
@@ -243,6 +249,7 @@ export void UpdateFieldWithWeightMapsAndClampVelocity(uniform FVector3f Forces[]
 								const uniform FVector3f X[],
 								const uniform FVector3f& Velocity,
 								const uniform float QuarterRho,
+								const uniform float TurbulenceRatio,
 								const uniform bool bDragHasMap,
 								const uniform FVector2f& DragOffsetRange,
 								const uniform float DragMapValues[],
@@ -302,6 +309,7 @@ export void UpdateFieldWithWeightMapsAndClampVelocity(uniform FVector3f Forces[]
 		// Set the aerodynamic forces
 		const float VDotN = VectorDot(RelVelocity, N);
 		const float VSquare = VectorDot(RelVelocity, RelVelocity);
+		const float TurbulenceFactor = VSquare > FLOAT_SMALL_NUMBER ? ((1 - TurbulenceRatio) / sqrt(VSquare) + TurbulenceRatio) : 1;
 		
 		const float CdI = bDragHasMap ? DragOffsetRange.V[0] + DragMapValues[ElementIndex] * DragOffsetRange.V[1] : DragOffsetRange.V[0];
 		const float CdO = bOuterDragHasMap ? OuterDragOffsetRange.V[0] + OuterDragMapValues[ElementIndex] * OuterDragOffsetRange.V[1] : OuterDragOffsetRange.V[0];
@@ -318,8 +326,8 @@ export void UpdateFieldWithWeightMapsAndClampVelocity(uniform FVector3f Forces[]
 
 		const FVector3f EvenForce = (CdI - ClI) * VDotN * RelVelocity + ClI * VSquare * N;
 		const FVector3f OddForce = (ClO - CdO) * VDotN * RelVelocity - ClO * VSquare * N;
-
-		const FVector3f Force = QuarterRho * DoubleArea * VectorSelect(VDotN >= 0, EvenForce, OddForce) + DoubleArea * 0.5 * Cp * N;
+		
+		const FVector3f Force = QuarterRho * DoubleArea * TurbulenceFactor * VectorSelect(VDotN >= 0, EvenForce, OddForce) + DoubleArea * 0.5 * Cp * N;
 
 		VectorStore(&Forces[Offset], Force);
 
@@ -334,6 +342,7 @@ export void UpdateAndApplyVelocityField(uniform FVector3f Acceleration[],
 								const uniform FVector3f X[],
 								const uniform FVector3f& Velocity,
 								const uniform float QuarterRho,
+								const uniform float TurbulenceRatio,
 								const uniform float CdI,
 								const uniform float CdO,
 								const uniform float ClI,
@@ -368,11 +377,12 @@ export void UpdateAndApplyVelocityField(uniform FVector3f Acceleration[],
 		// Set the aerodynamic forces
 		const float VDotN = VectorDot(RelVelocity, N);
 		const float VSquare = VectorDot(RelVelocity, RelVelocity);
+		const float TurbulenceFactor = VSquare > FLOAT_SMALL_NUMBER ? ((1 - TurbulenceRatio) / sqrt(VSquare) + TurbulenceRatio) : 1;
 		
 		const FVector3f EvenForce = (CdI - ClI) * VDotN * RelVelocity + ClI * VSquare * N;
 		const FVector3f OddForce = (ClO - CdO) * VDotN * RelVelocity - ClO * VSquare * N;
 		
-		const FVector3f Force = QuarterRho * DoubleArea * VectorSelect(VDotN >= 0, EvenForce, OddForce) + DoubleArea * 0.5 * Cp * N;
+		const FVector3f Force = QuarterRho * DoubleArea * TurbulenceFactor * VectorSelect(VDotN >= 0, EvenForce, OddForce) + DoubleArea * 0.5 * Cp * N;
 		
 		#pragma ignore warning(perf)
 		const float InvM0 = InvM[Index0];
@@ -398,6 +408,7 @@ export void UpdateAndClampVelocityAndApplyVelocityField(uniform FVector3f Accele
 								const uniform FVector3f X[],
 								const uniform FVector3f& Velocity,
 								const uniform float QuarterRho,
+								const uniform float TurbulenceRatio,
 								const uniform float CdI,
 								const uniform float CdO,
 								const uniform float ClI,
@@ -443,8 +454,9 @@ export void UpdateAndClampVelocityAndApplyVelocityField(uniform FVector3f Accele
 		
 		const FVector3f EvenForce = (CdI - ClI) * VDotN * RelVelocity + ClI * VSquare * N;
 		const FVector3f OddForce = (ClO - CdO) * VDotN * RelVelocity - ClO * VSquare * N;
+		const float TurbulenceFactor = VSquare > FLOAT_SMALL_NUMBER ? ((1 - TurbulenceRatio) / sqrt(VSquare) + TurbulenceRatio) : 1;
 		
-		const FVector3f Force = QuarterRho * DoubleArea * VectorSelect(VDotN >= 0, EvenForce, OddForce) + DoubleArea * 0.5 * Cp * N;
+		const FVector3f Force = QuarterRho * DoubleArea * TurbulenceFactor * VectorSelect(VDotN >= 0, EvenForce, OddForce) + DoubleArea * 0.5 * Cp * N;
 		
 		#pragma ignore warning(perf)
 		const float InvM0 = InvM[Index0];
@@ -471,6 +483,7 @@ export void UpdateAndApplyVelocityFieldWithWeightMaps(uniform FVector3f Accelera
 								const uniform FVector3f X[],
 								const uniform FVector3f& Velocity,
 								const uniform float QuarterRho,
+								const uniform float TurbulenceRatio,
 								const uniform bool bDragHasMap,
 								const uniform FVector2f& DragOffsetRange,
 								const uniform float DragMapValues[],
@@ -515,6 +528,7 @@ export void UpdateAndApplyVelocityFieldWithWeightMaps(uniform FVector3f Accelera
 		// Set the aerodynamic forces
 		const float VDotN = VectorDot(RelVelocity, N);
 		const float VSquare = VectorDot(RelVelocity, RelVelocity);
+		const float TurbulenceFactor = VSquare > FLOAT_SMALL_NUMBER ? ((1 - TurbulenceRatio) / sqrt(VSquare) + TurbulenceRatio) : 1;
 		
 		const float CdI = bDragHasMap ? DragOffsetRange.V[0] + DragMapValues[ElementIndex] * DragOffsetRange.V[1] : DragOffsetRange.V[0];
 		const float CdO = bOuterDragHasMap ? OuterDragOffsetRange.V[0] + OuterDragMapValues[ElementIndex] * OuterDragOffsetRange.V[1] : OuterDragOffsetRange.V[0];
@@ -524,8 +538,8 @@ export void UpdateAndApplyVelocityFieldWithWeightMaps(uniform FVector3f Accelera
 		
 		const FVector3f EvenForce = (CdI - ClI) * VDotN * RelVelocity + ClI * VSquare * N;
 		const FVector3f OddForce = (ClO - CdO) * VDotN * RelVelocity - ClO * VSquare * N;
-
-		const FVector3f Force = QuarterRho * DoubleArea * VectorSelect(VDotN >= 0, EvenForce, OddForce) + DoubleArea * 0.5 * Cp * N;
+		
+		const FVector3f Force = QuarterRho * DoubleArea * TurbulenceFactor * VectorSelect(VDotN >= 0, EvenForce, OddForce) + DoubleArea * 0.5 * Cp * N;
 		
 		#pragma ignore warning(perf)
 		const float InvM0 = InvM[Index0];
@@ -551,6 +565,7 @@ export void UpdateAndClampVelocityAndApplyVelocityFieldWithWeightMaps(uniform FV
 								const uniform FVector3f X[],
 								const uniform FVector3f& Velocity,
 								const uniform float QuarterRho,
+								const uniform float TurbulenceRatio,
 								const uniform bool bDragHasMap,
 								const uniform FVector2f& DragOffsetRange,
 								const uniform float DragMapValues[],
@@ -603,6 +618,7 @@ export void UpdateAndClampVelocityAndApplyVelocityFieldWithWeightMaps(uniform FV
 		// Set the aerodynamic forces
 		const float VDotN = VectorDot(RelVelocity, N);
 		const float VSquare = VectorDot(RelVelocity, RelVelocity);
+		const float TurbulenceFactor = VSquare > FLOAT_SMALL_NUMBER ? ((1 - TurbulenceRatio) / sqrt(VSquare) + TurbulenceRatio) : 1;
 		
 		const float CdI = bDragHasMap ? DragOffsetRange.V[0] + DragMapValues[ElementIndex] * DragOffsetRange.V[1] : DragOffsetRange.V[0];
 		const float CdO = bOuterDragHasMap ? OuterDragOffsetRange.V[0] + OuterDragMapValues[ElementIndex] * OuterDragOffsetRange.V[1] : OuterDragOffsetRange.V[0];
@@ -613,7 +629,7 @@ export void UpdateAndClampVelocityAndApplyVelocityFieldWithWeightMaps(uniform FV
 		const FVector3f EvenForce = (CdI - ClI) * VDotN * RelVelocity + ClI * VSquare * N;
 		const FVector3f OddForce = (ClO - CdO) * VDotN * RelVelocity - ClO * VSquare * N;
 
-		const FVector3f Force = QuarterRho * DoubleArea * VectorSelect(VDotN >= 0, EvenForce, OddForce) + DoubleArea * 0.5 * Cp * N;
+		const FVector3f Force = QuarterRho * DoubleArea * TurbulenceFactor * VectorSelect(VDotN >= 0, EvenForce, OddForce) + DoubleArea * 0.5 * Cp * N;
 		
 		#pragma ignore warning(perf)
 		const float InvM0 = InvM[Index0];

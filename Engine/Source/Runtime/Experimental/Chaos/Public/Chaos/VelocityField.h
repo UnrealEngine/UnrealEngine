@@ -22,6 +22,7 @@ public:
 	static constexpr FSolverReal MinCoefficient = (FSolverReal)0.;   // Applies to both drag and lift
 	static constexpr FSolverReal MaxCoefficient = (FSolverReal)10.;  //
 	static constexpr EChaosSoftsSimulationSpace DefaultWindVelocitySpace = EChaosSoftsSimulationSpace::WorldSpace;
+	static constexpr FSolverReal DefaultTurbulenceRatio = (FSolverReal)1.f;
 
 	static bool IsEnabled(const FCollectionPropertyConstFacade& PropertyCollection)
 	{
@@ -41,12 +42,14 @@ public:
 		, Pressure(GetWeightedFloatPressure(PropertyCollection, (FSolverReal)0.))
 		, Rho(FMath::Max(GetFluidDensity(PropertyCollection, (FSolverReal)0.), (FSolverReal)0.))
 		, QuarterRho(Rho * (FSolverReal)0.25f)
+		, TurbulenceRatio(FMath::Clamp(GetTurbulenceRatio(PropertyCollection, DefaultTurbulenceRatio), 0.f, 1.f))
 		, DragIndex(PropertyCollection)
 		, OuterDragIndex(PropertyCollection)
 		, LiftIndex(PropertyCollection)
 		, OuterLiftIndex(PropertyCollection)
 		, FluidDensityIndex(PropertyCollection)
 		, PressureIndex(PropertyCollection)
+		, TurbulenceRatioIndex(PropertyCollection)
 		, WindVelocityIndex(PropertyCollection)
 		, WindVelocitySpaceIndex(PropertyCollection)
 	{
@@ -65,12 +68,14 @@ public:
 		, Pressure(GetWeightedFloatPressure(PropertyCollection, (FSolverReal)0.)/WorldScale)
 		, Rho(FMath::Max(GetFluidDensity(PropertyCollection, (FSolverReal)0.)/FMath::Cube(WorldScale), (FSolverReal)0.))
 		, QuarterRho(Rho* (FSolverReal)0.25f)
+		, TurbulenceRatio(FMath::Clamp(GetTurbulenceRatio(PropertyCollection, DefaultTurbulenceRatio), 0.f, 1.f))
 		, DragIndex(PropertyCollection)
 		, OuterDragIndex(PropertyCollection)
 		, LiftIndex(PropertyCollection)
 		, OuterLiftIndex(PropertyCollection)
 		, FluidDensityIndex(PropertyCollection)
 		, PressureIndex(PropertyCollection)
+		, TurbulenceRatioIndex(PropertyCollection)
 		, WindVelocityIndex(PropertyCollection)
 		, WindVelocitySpaceIndex(PropertyCollection)
 	{
@@ -90,12 +95,14 @@ public:
 		, Pressure(FSolverVec2(0.))
 		, Rho((FSolverReal)0.)
 		, QuarterRho(Rho* (FSolverReal)0.25f)
+		, TurbulenceRatio(DefaultTurbulenceRatio)
 		, DragIndex(ForceInit)
 		, OuterDragIndex(ForceInit)
 		, LiftIndex(ForceInit)
 		, OuterLiftIndex(ForceInit)
 		, FluidDensityIndex(ForceInit)
 		, PressureIndex(ForceInit)
+		, TurbulenceRatioIndex(ForceInit)
 		, WindVelocityIndex(ForceInit)
 		, WindVelocitySpaceIndex(ForceInit)
 	{
@@ -144,17 +151,6 @@ public:
 		const FSolverReal FluidDensity,
 		const FSolverVec2& Pressure = FSolverVec2::ZeroVector,
 		FSolverReal WorldScale = 1.f);
-
-	UE_DEPRECATED(5.5, "Use the SetProperties that includes OuterDrag and OuterLift")
-	void SetProperties(
-		const FSolverVec2& InDrag,
-		const FSolverVec2& InLift,
-		const FSolverReal InFluidDensity,
-		const FSolverVec2& InPressure = FSolverVec2::ZeroVector,
-		FSolverReal WorldScale = 1.f)
-	{
-		SetProperties(InDrag, InDrag, InLift, InLift, InFluidDensity, InPressure, WorldScale);
-	}
 
 	bool IsActive() const 
 	{ 
@@ -206,6 +202,7 @@ public:
 	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(OuterLift, float);
 	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(FluidDensity, float);
 	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(Pressure, float);
+	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(TurbulenceRatio, float);
 	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(WindVelocity, FVector3f);
 	UE_CHAOS_DECLARE_INDEXLESS_PROPERTYCOLLECTION_NAME(WindVelocitySpace, int32);
 
@@ -249,7 +246,9 @@ private:
 		const FSolverReal VDotN = FSolverVec3::DotProduct(V, N);
 		const FSolverReal VSquare = FSolverVec3::DotProduct(V, V);
 
-		return QuarterRho * DoubleArea * (VDotN >= (FSolverReal)0. ?  // The flow can hit either side of the triangle, so the normal might need to be reversed
+		const FSolverReal TurbulenceFactor = VSquare > UE_SMALL_NUMBER ? ((1.f - TurbulenceRatio) / FMath::Sqrt(VSquare) + TurbulenceRatio) : 1.f;
+
+		return QuarterRho * DoubleArea * TurbulenceFactor * (VDotN >= (FSolverReal)0. ?  // The flow can hit either side of the triangle, so the normal might need to be reversed
 			(CdI - ClI) * VDotN * V + ClI * VSquare * N :
 			(ClO - CdO) * VDotN * V - ClO * VSquare * N) + DoubleArea * (FSolverReal)0.5 * Cp * N;
 	}
@@ -288,8 +287,9 @@ private:
 		// Set the aerodynamic forces
 		const FSolverReal VDotN = FSolverVec3::DotProduct(V, N);
 		const FSolverReal VSquare = FSolverVec3::DotProduct(V, V);
+		const FSolverReal TurbulenceFactor = VSquare > UE_SMALL_NUMBER ? ((1.f - TurbulenceRatio) / FMath::Sqrt(VSquare) + TurbulenceRatio) : 1.f;
 
-		return QuarterRho * DoubleArea * (VDotN >= (FSolverReal)0. ?  // The flow can hit either side of the triangle, so the normal might need to be reversed
+		return QuarterRho * DoubleArea * TurbulenceFactor * (VDotN >= (FSolverReal)0. ?  // The flow can hit either side of the triangle, so the normal might need to be reversed
 			(CdI - ClI) * VDotN * V + ClI * VSquare * N :
 			(ClO - CdO) * VDotN * V - ClO * VSquare * N) + DoubleArea * (FSolverReal)0.5 * Cp * N;
 	}
@@ -317,6 +317,7 @@ private:
 	FSolverVec3 Velocity;
 	FSolverReal Rho;
 	FSolverReal QuarterRho;
+	FSolverReal TurbulenceRatio = 1.f;
 
 	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(Drag, float);
 	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(OuterDrag, float);
@@ -324,6 +325,7 @@ private:
 	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(OuterLift, float);
 	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(FluidDensity, float);
 	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(Pressure, float);
+	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(TurbulenceRatio, float);
 	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(WindVelocity, FVector3f);
 	UE_CHAOS_DECLARE_INDEXED_PROPERTYCOLLECTION_NAME(WindVelocitySpace, int32);
 };
