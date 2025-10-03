@@ -78,6 +78,16 @@ namespace UE::StylusInput::DebugWidget
 	{
 		TSharedRef<SDockTab> Tab = SNew(SDockTab).TabRole(NomadTab);
 		Tab->SetContent(GetDebugWidget());
+
+		// Relocating the tab might mean that it is parented under a new window, which would require re-initializing the stylus input instance.
+		Tab->SetOnTabRelocated(FSimpleDelegate::CreateLambda([DebugWidgetPtr = DebugWidgetPtr]
+		{
+			if (const TSharedPtr<SStylusInputDebugWidget> DebugWidget = DebugWidgetPtr.Pin())
+			{
+				DebugWidget->NotifyWidgetRelocated();
+			}
+		}));
+
 		return Tab;
 	}
 

@@ -62,6 +62,8 @@ namespace UE::StylusInput::DebugWidget
 
 		void Construct(const FArguments& Args);
 
+		void NotifyWidgetRelocated();
+
 	private:
 		void AcquireStylusInput();
 		void ReleaseStylusInput();
@@ -84,6 +86,7 @@ namespace UE::StylusInput::DebugWidget
 
 		IStylusInputInstance* StylusInput = nullptr;
 		TUniquePtr<IStylusInputEventHandler> EventHandler;
+		TWeakPtr<SWindow> StylusInputWindow;
 
 		TSharedPtr<SStylusInputDebugPaintWidget> PaintWidget;
 
