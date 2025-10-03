@@ -13,7 +13,7 @@ struct FEditableTextBoxStyle;
 /**
  * Editable text for displaying tokenized strings in either their unevaluated or resolved form.
  */
-UCLASS(MinimalAPI, Config = NamingTokens, DefaultConfig, ClassGroup = UI, meta = (Category = "NamingTokens UI", DisplayName = "Naming Tokens Text Block", PrioritizeCategories = "Content"))
+UCLASS(MinimalAPI, Config = NamingTokens, DefaultConfig, ClassGroup = UI, meta = (Category = "NamingTokens UI", DisplayName = "Naming Tokens Editable Text Box", PrioritizeCategories = "Content"))
 class UNamingTokensEditableText : public UMultiLineEditableText
 {
 	GENERATED_BODY()
