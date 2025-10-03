@@ -18,6 +18,7 @@
 
 #if WITH_EDITOR
 #include "AssetToolsModule.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Editor.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "UObject/ConstructorHelpers.h"
@@ -200,8 +201,18 @@ bool AChaosCacheManager::CanEditChange(const FProperty* InProperty) const
 }
 #endif
 
-
 #if WITH_EDITOR
+
+void AChaosCacheManager::PreEditChange(class FProperty* PropertyAboutToChange)
+{
+	Super::PreEditChange(PropertyAboutToChange);
+
+	if (PropertyAboutToChange && PropertyAboutToChange->GetFName() == GET_MEMBER_NAME_CHECKED(AChaosCacheManager, ObservedComponents))
+	{
+		EnsureObservedComponentsNotifierRegistration();
+	}
+}
+
 void AChaosCacheManager::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
@@ -220,8 +231,57 @@ void AChaosCacheManager::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 	{
 		SetCacheCollection(CacheCollection);
 	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(AChaosCacheManager, ObservedComponents))
+	{
+		EnsureObservedComponentsNotifierRegistration();
+	}
+
 }
 #endif
+
+
+void AChaosCacheManager::Destroyed()
+{
+	ClearObservedComponents(/*bDestroyCOmponents*/false);
+
+	Super::Destroyed();
+}
+
+void AChaosCacheManager::OnObservedComponentDestroyed(const FObservedComponent& ObservedComponent)
+{
+	if (UPrimitiveComponent* PrimComp = ObservedComponent.GetComponent(this))
+	{
+		PrimComp->BodyInstance.bSimulatePhysics = ObservedComponent.bIsSimulating;
+		if (UGeometryCollectionComponent* GeomComponent = Cast<UGeometryCollectionComponent>(PrimComp))
+		{
+			// in record mode we need to have notify break on on the proxy 
+			GeomComponent->SetNotifyBreaks(ObservedComponent.bHasNotifyBreaks);
+		}
+	}
+}
+
+void AChaosCacheManager::RegisterObservedComponentsNotifiers()
+{
+	for (FObservedComponent& ObservedComponent : ObservedComponents)
+	{
+		ObservedComponent.OnDestroying.BindUObject(this, &AChaosCacheManager::OnObservedComponentDestroyed);
+	}
+
+}
+
+void AChaosCacheManager::UnregisterObservedComponentsNotifiers()
+{
+	for (FObservedComponent& ObservedComponent : ObservedComponents)
+	{
+		ObservedComponent.OnDestroying.Unbind();
+	}
+}
+
+void AChaosCacheManager::EnsureObservedComponentsNotifierRegistration()
+{
+	UnregisterObservedComponentsNotifiers();
+	RegisterObservedComponentsNotifiers();
+}
 
 void AChaosCacheManager::Serialize(FArchive& Ar)
 {
@@ -906,8 +966,17 @@ void AChaosCacheManager::CreateAndSetNewCacheAsset()
 		static const FString EmptyDefaultSuffix;
 		AssetToolsModule.Get().CreateUniqueAssetName(CacheCollection->GetOutermost()->GetName(), EmptyDefaultSuffix, /*out*/ NewPackageName, /*out*/ NewAssetName);
 		const FString NewPackagePath = FPackageName::GetLongPackagePath(NewPackageName);
-		UObject* NewObject = AssetToolsModule.Get().CreateAsset(NewAssetName, NewPackagePath, UChaosCacheCollection::StaticClass(), /* Factory */ nullptr);
-		CacheCollection = Cast<UChaosCacheCollection>(NewObject);
+
+		UPackage* NewPackage = CreatePackage(*NewPackageName);
+
+		EObjectFlags Flags = EObjectFlags::RF_Public | EObjectFlags::RF_Standalone;
+		UChaosCacheCollection* NewCacheCollection = NewObject<UChaosCacheCollection>(NewPackage, *NewAssetName, Flags);
+
+		NewCacheCollection->MarkPackageDirty();
+		FAssetRegistryModule::AssetCreated(NewCacheCollection);
+
+		//UObject* NewObject = AssetToolsModule.Get().CreateAsset(NewAssetName, NewPackagePath, UChaosCacheCollection::StaticClass(), /* Factory */ nullptr);
+		CacheCollection = NewCacheCollection;
 	}
 #else
 	UE_LOG(LogChaosCache, Error, TEXT("Cache Manager [%s] - Creating new asset upon recording is not supported in non-editor builds"), *GetName());
@@ -1004,6 +1073,8 @@ FObservedComponent& AChaosCacheManager::AddNewObservedComponent(UPrimitiveCompon
 		NewEntry.bHasNotifyBreaks = GeomComponent->bNotifyBreaks;
 	}
 
+	EnsureObservedComponentsNotifierRegistration();
+
 	return NewEntry;
 }
 
@@ -1020,6 +1091,10 @@ void AChaosCacheManager::FindOrAddObservedComponent(UPrimitiveComponent* InCompo
 		if(FObservedComponent* ObservedComponent = FoundComponent ? FoundComponent : &AddNewObservedComponent(InComponent))
 		{
 			ObservedComponent->bIsSimulating = bTransferSimulation ? InComponent->BodyInstance.bSimulatePhysics : false;
+			if (UGeometryCollectionComponent* GeomComponent = Cast<UGeometryCollectionComponent>(InComponent))
+			{
+				ObservedComponent->bHasNotifyBreaks = GeomComponent->bNotifyBreaks;
+			}
 
 			if(CacheName != TEXT("")) 
 			{
@@ -1031,19 +1106,27 @@ void AChaosCacheManager::FindOrAddObservedComponent(UPrimitiveComponent* InCompo
 
 void AChaosCacheManager::RemoveObservedComponent(UPrimitiveComponent* PrimitiveComponent)
 {
+	EnsureObservedComponentsNotifierRegistration();
+	// make sure we listen to those component being removed
 	ObservedComponents.RemoveAll([this, ToTest = PrimitiveComponent](const FObservedComponent& Item)
 	{
 		return Item.GetComponent(this) == ToTest;
 	});
 }
 
-void AChaosCacheManager::ClearObservedComponents()
+void AChaosCacheManager::ClearObservedComponents(bool bDestroyComponents)
 {
-	for (FObservedComponent& ObservedComponent : ObservedComponents)
+	if (bDestroyComponents)
 	{
-		UPrimitiveComponent* Comp = ObservedComponent.GetComponent(this);
-		Comp->DestroyComponent();
+		// we are destroying, no need to restore state
+		UnregisterObservedComponentsNotifiers();
+		for (FObservedComponent& ObservedComponent : ObservedComponents)
+		{
+			UPrimitiveComponent* Comp = ObservedComponent.GetComponent(this);
+			Comp->DestroyComponent();
+		}
 	}
+	EnsureObservedComponentsNotifierRegistration();
 	ObservedComponents.Empty();
 }
 
