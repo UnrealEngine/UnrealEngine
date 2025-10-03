@@ -2439,7 +2439,7 @@ const FMoverSyncState& UMoverComponent::GetSyncState() const
 bool UMoverComponent::TryGetFloorCheckHitResult(FHitResult& OutHitResult) const
 {
 	FFloorCheckResult FloorCheck;
-	if (SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, FloorCheck))
+	if (SimBlackboard != nullptr && SimBlackboard->TryGet(CommonBlackboard::LastFloorResult, FloorCheck))
 	{
 		OutHitResult = FloorCheck.HitResult;
 		return true;
