@@ -90,11 +90,14 @@ public:
 
 	/** Path to the Root directory where the assembled assets will be placed so that the final structure is <RootDirectory>/<Name> */
 	UPROPERTY(EditAnywhere, Category = "Targets", meta = (ContentDir, PipelineDisplay = "Targets", EditConditionHides, EditCondition = "(PipelineType == EMetaHumanDefaultPipelineType::Cinematic || PipelineType == EMetaHumanDefaultPipelineType::Optimized)"))
-	FDirectoryPath RootDirectory;
+	FDirectoryPath RootDirectory{ TEXT("/Game/MetaHumans") };
 
 	/** Path to a project directory where assets shared by assembled MetaHumans are place. If referenced assets are missing, they will be populated as needed. */
 	UPROPERTY(EditAnywhere, Category = "Advanced Options", meta = (ContentDir, PipelineDisplay = "Targets", EditConditionHides, EditCondition = "(PipelineType == EMetaHumanDefaultPipelineType::Cinematic || PipelineType == EMetaHumanDefaultPipelineType::Optimized)"))
 	FDirectoryPath CommonDirectory{ TEXT("/Game/MetaHumans/Common") };
+
+	/** Character default name, usually the name of the asset. */
+	FString DefaultName;
 
 	/** Character name to use for the generated assets. */
 	UPROPERTY(EditAnywhere, Category = "Targets", meta = (DisplayName = "Name", EditConditionHides, EditCondition = "(PipelineType == EMetaHumanDefaultPipelineType::Cinematic || PipelineType == EMetaHumanDefaultPipelineType::Optimized)"))

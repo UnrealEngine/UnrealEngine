@@ -167,7 +167,7 @@ void UMetaHumanCharacterEditorPipelineToolProperties::CopyFrom(const FMetaHumanC
 	DefaultAnimationSystemNameAnimBP = InAssemblySettings.AnimationSystemNameAnimBP;
 	AnimationSystemName = InAssemblySettings.AnimationSystemName;
 	ArchiveName = InAssemblySettings.ArchiveName;
-	NameOverride = InAssemblySettings.NameOverride;
+	NameOverride = InAssemblySettings.NameOverride.IsEmpty() ? DefaultName : InAssemblySettings.NameOverride;
 
 	CommonDirectory = InAssemblySettings.CommonDirectory;
 	RootDirectory = InAssemblySettings.RootDirectory;
@@ -184,7 +184,7 @@ void UMetaHumanCharacterEditorPipelineToolProperties::CopyTo(FMetaHumanCharacter
 
 	OutAssemblySettings.AnimationSystemName = AnimationSystemName;
 	OutAssemblySettings.ArchiveName = ArchiveName;
-	OutAssemblySettings.NameOverride = NameOverride;
+	OutAssemblySettings.NameOverride = NameOverride.IsEmpty() ? DefaultName : NameOverride;
 
 	OutAssemblySettings.CommonDirectory = CommonDirectory;
 	OutAssemblySettings.RootDirectory = RootDirectory;
@@ -323,8 +323,9 @@ void UMetaHumanCharacterEditorPipelineTool::Setup()
 	SetToolDisplayName(LOCTEXT("AssemblyToolName", "Assembly"));
 
 	TNotNull<UMetaHumanCharacter*> Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
-	
+
 	PropertyObject = NewObject<UMetaHumanCharacterEditorPipelineToolProperties>(this);
+	PropertyObject->DefaultName = Character->GetName();
 	AddToolPropertySource(PropertyObject);
 
 	PreviousAssemblySettings = Character->AssemblySettings;
