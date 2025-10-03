@@ -59,6 +59,11 @@ void UCompositeLayerSceneCapture::PostEditChangeProperty(FPropertyChangedEvent& 
 	}
 }
 
+void UCompositeLayerSceneCapture::PreEditUndo()
+{
+	Super::PreEditUndo();
+}
+
 void UCompositeLayerSceneCapture::PostEditUndo()
 {
 	Super::PostEditUndo();
@@ -140,7 +145,6 @@ void UCompositeLayerSceneCapture::SetActors(TArray<TSoftObjectPtr<AActor>> InAct
 		SceneCaptureComponent->ShowOnlyComponents = ShowOnlyComponents;
 	}
 
-	// Note: Is it important to restore the state first since this may be called during undo/redo
 	RestorePrimitiveVisibilityState();
 
 	Actors = MoveTemp(InActors);
@@ -212,16 +216,17 @@ void UCompositeLayerSceneCapture::CachePrimitiveVisibilityState(TArrayView<TWeak
 	}
 }
 
-void UCompositeLayerSceneCapture::UpdatePrimitiveVisibilityState() const
+void UCompositeLayerSceneCapture::UpdatePrimitiveVisibilityState()
 {
-	for (const TSoftObjectPtr<AActor>& SoftActor : Actors)
+	for (TSoftObjectPtr<AActor>& SoftActor : Actors)
 	{
-		if (const AActor* Actor = SoftActor.Get())
+		if (AActor* Actor = SoftActor.Get())
 		{
 			for (UActorComponent* Component : Actor->GetComponents())
 			{
 				if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(Component))
 				{
+					PrimitiveComponent->Modify();
 					PrimitiveComponent->SetVisibleInSceneCaptureOnly(bVisibleInSceneCaptureOnly);
 				}
 			}
@@ -236,6 +241,7 @@ void UCompositeLayerSceneCapture::RestorePrimitiveVisibilityState()
 		TStrongObjectPtr< UPrimitiveComponent> Primitive = Pair.Key.Pin();
 		if (Primitive.IsValid())
 		{
+			Primitive->Modify();
 			Primitive->SetVisibleInSceneCaptureOnly(Pair.Value);
 		}
 	}
