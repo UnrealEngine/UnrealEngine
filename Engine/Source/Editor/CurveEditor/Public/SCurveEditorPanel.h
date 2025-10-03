@@ -53,6 +53,7 @@ struct FCurveEditorEditObjectContainer;
 struct FCurveEditorToolID;
 struct FKeyEvent;
 namespace UE::CurveEditor { class FPromotedFilterContainer; }
+namespace UE::CurveEditor { class FSharedCurveInfoModel; }
 
 /**
  * Curve editor widget that reflects the state of an FCurveEditor
@@ -288,34 +289,19 @@ private:
 	void SetCurveAttributes(FCurveAttributes CurveAttributes, FText Description);
 
 	/** Compare all the currently selected keys' interp modes against the specified interp mode */
-	bool CompareCommonInterpolationMode(ERichCurveInterpMode InterpMode) const
-	{
-		return CachedCommonKeyAttributes.HasInterpMode() && CachedCommonKeyAttributes.GetInterpMode() == InterpMode;
-	}
+	bool CompareCommonInterpolationMode(ERichCurveInterpMode InterpMode) const;
 
 	/** Compare all the currently selected keys' tangent modes against the specified tangent mode */
-	bool CompareCommonTangentMode(ERichCurveInterpMode InterpMode, ERichCurveTangentMode TangentMode) const
-	{
-		return CompareCommonInterpolationMode(InterpMode) && CachedCommonKeyAttributes.HasTangentMode() && CachedCommonKeyAttributes.GetTangentMode() == TangentMode;
-	}
+	bool CompareCommonTangentMode(ERichCurveInterpMode InterpMode, ERichCurveTangentMode TangentMode) const;
 
 	/** Compare all the currently selected keys' tangent modes against the specified tangent mode */
-	bool CompareCommonTangentWeightMode(ERichCurveInterpMode InterpMode, ERichCurveTangentWeightMode TangentWeightMode) const
-	{
-		return CompareCommonInterpolationMode(InterpMode) && CachedCommonKeyAttributes.HasTangentWeightMode() && CachedCommonKeyAttributes.GetTangentWeightMode() == TangentWeightMode;
-	}
+	bool CompareCommonTangentWeightMode(ERichCurveInterpMode InterpMode, ERichCurveTangentWeightMode TangentWeightMode) const;
 
 	/** Compare all the visible curves' pre-extrapolation modes against the specified extrapolation mode */
-	bool CompareCommonPreExtrapolationMode(ERichCurveExtrapolation PreExtrapolationMode) const
-	{
-		return CachedCommonCurveAttributes.HasPreExtrapolation()  && CachedCommonCurveAttributes.GetPreExtrapolation() == PreExtrapolationMode;
-	}
+	bool CompareCommonPreExtrapolationMode(ERichCurveExtrapolation PreExtrapolationMode) const;
 
 	/** Compare all the visible curves' post-extrapolation modes against the specified extrapolation mode */
-	bool CompareCommonPostExtrapolationMode(ERichCurveExtrapolation PostExtrapolationMode) const
-	{
-		return CachedCommonCurveAttributes.HasPostExtrapolation() && CachedCommonCurveAttributes.GetPostExtrapolation() == PostExtrapolationMode;
-	}
+	bool CompareCommonPostExtrapolationMode(ERichCurveExtrapolation PostExtrapolationMode) const;
 
 	/**
 	 * Toggle weighted tangents on the current selection
@@ -375,14 +361,8 @@ private:
 	/** (Optional) the current drag operation */
 	TOptional<FCurveEditorDelayedDrag> DragOperation;
 
-	/** Cached curve attributes that are common to all visible curves */
-	FCurveAttributes CachedCommonCurveAttributes;
-
-	/** Cached key attributes that are common to all selected keys */
-	FKeyAttributes CachedCommonKeyAttributes;
-
-	/** True if the current selection supports weighted tangents, false otherwise */
-	bool bSelectionSupportsWeightedTangents;
+	/** Keeps track about information that is equal for all selected keys, or all keys if none are selected. */
+	TPimplPtr<UE::CurveEditor::FSharedCurveInfoModel> SharedCurveInfo; 
 
 	/** Attribute used for retrieving the desired grid line color */
 	TAttribute<FLinearColor> GridLineTintAttribute;
