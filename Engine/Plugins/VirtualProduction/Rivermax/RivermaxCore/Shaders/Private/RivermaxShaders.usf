@@ -21,6 +21,9 @@ uint OutputTextureSizeX;
 uint TotalElementCount;
 RWTexture2D<float4> OutTexture;
 
+/** This value needs to be reflected in GetComputeShaderGroupCount in RivermaxMediaUtils */
+#define DISPATCH_GROUP_COUNT 512, 1, 1
+
 struct FYUV8Bit422Buffer
 {
 	uint DWord0;
@@ -73,7 +76,7 @@ StructuredBuffer<FRGB16fBuffer> InputRGB16fBuffer;
 
 // Shader to convert from RGB to YUV 422 8 bits
 
-[numthreads(64,1,1)]
+[numthreads(DISPATCH_GROUP_COUNT)]
 void RGBToYUV8Bit422(uint3 ThreadId : SV_DispatchThreadID, uint GroupIndex : SV_GroupIndex)
 {
 	// Make sure it's a valid thread
@@ -105,7 +108,7 @@ void RGBToYUV8Bit422(uint3 ThreadId : SV_DispatchThreadID, uint GroupIndex : SV_
 
 // Shader to convert from RGB to YUV 422 10 bits packed little endian
 
-[numthreads(64,1,1)]
+[numthreads(DISPATCH_GROUP_COUNT)]
 void RGBToYUV10Bit422(uint3 ThreadId : SV_DispatchThreadID, uint GroupIndex : SV_GroupIndex)
 {
 	// Make sure it's a valid thread
@@ -141,7 +144,7 @@ void RGBToYUV10Bit422(uint3 ThreadId : SV_DispatchThreadID, uint GroupIndex : SV
 
 // Shader to convert from RGBA to RGB10
 
-[numthreads(64,1,1)]
+[numthreads(DISPATCH_GROUP_COUNT)]
 void RGBToRGB10BitCS(uint3 ThreadId : SV_DispatchThreadID, uint GroupIndex : SV_GroupIndex)
 {
 	// Make sure it's a valid thread
@@ -198,7 +201,7 @@ void RGBToRGB10BitCS(uint3 ThreadId : SV_DispatchThreadID, uint GroupIndex : SV_
 
 // Shader to convert from packed RGB10 to RGB10A2 texture
 
-[numthreads(64,1,1)]
+[numthreads(DISPATCH_GROUP_COUNT)]
 void RGB10BitToRGBACS(uint3 ThreadId : SV_DispatchThreadID, uint GroupIndex : SV_GroupIndex)
 {
 	// Make sure it's a valid thread
@@ -302,7 +305,7 @@ void RGB10BitToRGBACS(uint3 ThreadId : SV_DispatchThreadID, uint GroupIndex : SV
 
 // Shader to convert from RGBA to RGB8
 
-[numthreads(64,1,1)]
+[numthreads(DISPATCH_GROUP_COUNT)]
 void RGBToRGB8BitCS(uint3 ThreadId : SV_DispatchThreadID, uint GroupIndex : SV_GroupIndex)
 {
 	// Make sure it's a valid thread
@@ -336,7 +339,7 @@ void RGBToRGB8BitCS(uint3 ThreadId : SV_DispatchThreadID, uint GroupIndex : SV_G
 
 // Shader to convert from packed RGB8 to RGBA8 texture
 
-[numthreads(64,1,1)]
+[numthreads(DISPATCH_GROUP_COUNT)]
 void RGB8BitToRGBA8CS(uint3 ThreadId : SV_DispatchThreadID, uint GroupIndex : SV_GroupIndex)
 {
 	// Make sure it's a valid thread
@@ -393,7 +396,7 @@ void RGB8BitToRGBA8CS(uint3 ThreadId : SV_DispatchThreadID, uint GroupIndex : SV
 
 // Shader to convert from RGBA to RGB12
 
-[numthreads(64,1,1)]
+[numthreads(DISPATCH_GROUP_COUNT)]
 void RGBToRGB12BitCS(uint3 ThreadId : SV_DispatchThreadID, uint GroupIndex : SV_GroupIndex)
 {
 	// Make sure it's a valid thread
@@ -432,7 +435,7 @@ void RGBToRGB12BitCS(uint3 ThreadId : SV_DispatchThreadID, uint GroupIndex : SV_
 
 // Shader to convert from packed RGB12 to float RGBA texture
 
-[numthreads(64,1,1)]
+[numthreads(DISPATCH_GROUP_COUNT)]
 void RGB12BitToRGBACS(uint3 ThreadId : SV_DispatchThreadID, uint GroupIndex : SV_GroupIndex)
 {
 	// Make sure it's a valid thread
@@ -503,7 +506,7 @@ void RGB12BitToRGBACS(uint3 ThreadId : SV_DispatchThreadID, uint GroupIndex : SV
 }
 
 // Shader to convert from RGBA to RGB Float16
-[numthreads(64,1,1)]
+[numthreads(DISPATCH_GROUP_COUNT)]
 void RGBToRGB16fBitCS(uint3 ThreadId : SV_DispatchThreadID, uint GroupIndex : SV_GroupIndex)
 {
 	// Make sure it's a valid thread
@@ -566,7 +569,7 @@ float GetEncodedFloatValue(in uint Value)
 
 // Shader to convert from packed RGB16f to float RGBA texture
 
-[numthreads(64,1,1)]
+[numthreads(DISPATCH_GROUP_COUNT)]
 void RGB16fBitToRGBACS(uint3 ThreadId : SV_DispatchThreadID, uint GroupIndex : SV_GroupIndex)
 {
 	// Make sure it's a valid thread
@@ -621,7 +624,7 @@ void RGB16fBitToRGBACS(uint3 ThreadId : SV_DispatchThreadID, uint GroupIndex : S
 
 // Shader to convert from YUV 422 8 bits to RGBA
 
-[numthreads(64,1,1)]
+[numthreads(DISPATCH_GROUP_COUNT)]
 void YUV8Bit422ToRGBACS(uint3 ThreadId : SV_DispatchThreadID, uint GroupIndex : SV_GroupIndex)
 {
 	// Make sure it's a valid thread
@@ -678,7 +681,7 @@ void YUV8Bit422ToRGBACS(uint3 ThreadId : SV_DispatchThreadID, uint GroupIndex : 
 
 // Shader to convert from YUV 422 10 bits packed little endian to RGBA
 
-[numthreads(64,1,1)]
+[numthreads(DISPATCH_GROUP_COUNT)]
 void YUV10Bit422ToRGBACS(uint3 ThreadId : SV_DispatchThreadID, uint GroupIndex : SV_GroupIndex)
 {
 	// Make sure it's a valid thread

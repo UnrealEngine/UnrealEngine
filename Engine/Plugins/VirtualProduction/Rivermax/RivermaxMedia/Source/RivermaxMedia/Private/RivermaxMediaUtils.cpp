@@ -365,6 +365,25 @@ namespace UE::RivermaxMediaUtils::Private
 		}
 	}
 
+	FIntVector GetComputeShaderGroupCount(uint32 NumberOfElements)
+	{
+		constexpr uint32 GX = 512u;
+		constexpr uint32 GY = 1u;
+		constexpr uint32 ThreadsPerGroup = GX * GY;
+
+		const uint32 MaxGroupsPerDim = GRHIMaxDispatchThreadGroupsPerDimension.X; // typically 65535
+
+		const uint64 GroupsNeeded = FMath::DivideAndRoundUp((uint64)NumberOfElements, (uint64)ThreadsPerGroup);
+
+		const uint32 GroupsX = (uint32)FMath::Min<uint64>(GroupsNeeded, MaxGroupsPerDim);
+
+		//TODO:
+		// GPU compute dispatches have maximum workgroup counts per dimension. 
+		// Unreal exposes these limits via GRHIMaxDispatchThreadGroupsPerDimension.X/Y/Z. The current implementation clamps X 
+		// meaning that 16 bit 8k*8k resolution gets clipped. In the future release we should add multi-dimensional dispatch support.
+		return FIntVector(GroupsX, 1, 1);
+	}
+
 	bool StreamOptionsToSDPDescription(const UE::RivermaxCore::FRivermaxOutputOptions& Options, TArray<char>& OutSDPDescription)
 	{
 		uint8 NumberOfStreams = 0; 
