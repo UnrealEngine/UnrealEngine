@@ -229,6 +229,13 @@ public:
 	static CORE_API TArray<FString> GetExtensionDirs(const FString& BaseDir, const FString& SubDir=FString(), bool bCheckValid=true);
 
 	/**
+	 * Returns restricted extensions that are present
+	 *
+	 * @return BaseDir and usable extension directories under BaseDir (either Engine or Project)
+	 */
+	static CORE_API TArray<FString> GetNonPlatformExtensionDirs(const FString& BaseDir, const FString& SubDir = FString());
+
+	/**
 	 * Returns the root directory of the engine directory tree
 	 *
 	 * @return Root directory.
