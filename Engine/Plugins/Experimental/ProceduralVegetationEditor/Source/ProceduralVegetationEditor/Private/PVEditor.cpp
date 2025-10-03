@@ -476,6 +476,11 @@ FReply FPVEditor::ExportInternal()
 			if (ExportParams.ExportMeshType == EPVExportMeshType::SkeletalMesh)
 			{
 				ExportPaths.Add(ExportParams.GetOutputSkeletonPackagePath());
+
+				if (ExportParams.IsCollisionEnable())
+				{
+					ExportPaths.Add(ExportParams.GetOutputPhysicsAssetPackagePath());
+				}
 			}
 		}
 

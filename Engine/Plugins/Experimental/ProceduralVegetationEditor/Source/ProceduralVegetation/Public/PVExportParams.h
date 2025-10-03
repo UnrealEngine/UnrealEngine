@@ -27,6 +27,19 @@ enum class EPVAssetReplacePolicy : uint8
 	Ignore,
 };
 
+UENUM()
+enum class EPVCollisionGeneration : uint8
+{
+	/** Do not create collision for mesh */
+	None,
+
+	/** Creates collision for trunk only */
+	TrunkOnly,
+
+	/** Creates collision for all branch generations */
+	AllGenerations,
+};
+
 USTRUCT()
 struct PROCEDURALVEGETATION_API FPVExportParams
 {
@@ -55,6 +68,9 @@ struct PROCEDURALVEGETATION_API FPVExportParams
 	
 	UPROPERTY(EditAnywhere, Category = "Mesh | Nanite", Meta = (DisplayName = "Nanite Shape Preservation Method", Tooltip="Shape preservation setting to be used in nanite settings."))
 	ENaniteShapePreservation NaniteShapePreservation = ENaniteShapePreservation::Voxelize;
+
+	UPROPERTY(EditAnywhere, Category = "Mesh | Collision", Meta = (EditCondition = "ExportMeshType == EPVExportMeshType::SkeletalMesh", Tooltip="Creates the physic asset for skeletal mesh."))
+	EPVCollisionGeneration CollisionGeneration;
 
 	UPROPERTY(EditAnywhere, Category = "Mesh | Dynamic Wind", Meta = (EditCondition = "ExportMeshType == EPVExportMeshType::SkeletalMesh", Tooltip="Wind Settings contains the wind simulation group data, Default presets are available for Saplings and Trees."))
 	TObjectPtr<UPVWindSettings> WindSettings;
@@ -88,6 +104,21 @@ struct PROCEDURALVEGETATION_API FPVExportParams
 	FString GetOutputSkeletonPackagePath() const
 	{
 		return FPaths::Combine(ContentBrowserFolder.Path, GetOutputSkeletonName());
+	}
+
+	FString GetOutputPhysicsAssetName() const
+	{
+		return FString::Printf(TEXT("%s_Physics"), *MeshName.ToString());
+	}
+
+	FString GetOutputPhysicsAssetPackagePath() const
+	{
+		return FPaths::Combine(ContentBrowserFolder.Path, GetOutputPhysicsAssetName());
+	}
+	
+	bool IsCollisionEnable() const
+	{
+		return CollisionGeneration != EPVCollisionGeneration::None;
 	}
 
 	UClass* GetMeshClass() const;
