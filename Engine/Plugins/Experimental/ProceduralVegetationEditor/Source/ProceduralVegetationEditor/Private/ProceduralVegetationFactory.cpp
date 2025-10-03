@@ -3,6 +3,7 @@
 #include "ProceduralVegetationFactory.h"
 
 #include "ProceduralVegetation.h"
+#include "ProceduralVegetationEditorModule.h"
 
 #include "Widgets/SPVCreateDialog.h"
 
@@ -26,11 +27,13 @@ UObject* UProceduralVegetationFactory::FactoryCreateNew(UClass* InClass, UObject
 
 		TObjectPtr<UProceduralVegetationGraph> SampleGraph = SampleProceduralVegetation->GetGraph();
 		NewProceduralVegetation->CreateGraph(SampleGraph);
+		UE_LOG(LogProceduralVegetationEditor, Log, TEXT("New Procedural Vegetation Asset created %s from Preset %s"), *NewProceduralVegetation->GetFName().ToString(), *SampleProceduralVegetation.GetFName().ToString());
 	}
 	else
 	{
 		NewProceduralVegetation = NewObject<UProceduralVegetation>(InParent, InClass, InName, InFlags, InContext);
 		NewProceduralVegetation->CreateGraph();
+		UE_LOG(LogProceduralVegetationEditor, Log, TEXT("New Procedural Vegetation Asset created %s"), *NewProceduralVegetation->GetFName().ToString());
 	}
 		
 	return NewProceduralVegetation;

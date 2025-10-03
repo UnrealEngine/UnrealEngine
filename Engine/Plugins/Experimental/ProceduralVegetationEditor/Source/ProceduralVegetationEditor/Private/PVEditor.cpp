@@ -14,6 +14,7 @@
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
 #include "PackagesDialog.h"
+#include "ProceduralVegetationEditorModule.h"
 
 #include "Dataflow/DataflowCollectionSpreadSheetWidget.h"
 
@@ -56,6 +57,7 @@ void FPVEditor::Initialize(const EToolkitMode::Type InMode, const TSharedPtr<cla
 	
 	check(InProceduralVegetation);
 
+	UE_LOG(LogProceduralVegetationEditor, Log, TEXT("PVEditor initialized for %s"), *InProceduralVegetation->GetFName().ToString());
 	ProceduralVegetationBeingEdited = InProceduralVegetation;
 	
 	UProceduralVegetationGraph* ProceduralVegetationGraph = InProceduralVegetation->GetGraph();
@@ -161,6 +163,8 @@ FString FPVEditor::GetWorldCentricTabPrefix() const
 
 void FPVEditor::OnClose()
 {
+	UE_LOG(LogProceduralVegetationEditor, Log, TEXT("PVEditor Closed"));
+	
 	double TotalSeconds = (FDateTime::Now() - SessionStartTime).GetTotalSeconds();
 	PV::Analytics::SendSessionEndedEvent(TotalSeconds);
 	
@@ -367,6 +371,7 @@ FReply FPVEditor::ExportInternal()
 		return FReply::Handled();
 	}
 
+	UE_LOG(LogProceduralVegetationEditor, Log, TEXT("Export Started"));
 	struct FScopedMessages
 	{
 		TArray<TSharedRef<FTokenizedMessage>> Messages;
@@ -595,6 +600,7 @@ FReply FPVEditor::ExportInternal()
 	
 	if (EditorSettings->ExportType == EPVExportType::Selection)
 	{
+		UE_LOG(LogProceduralVegetationEditor, Log, TEXT("Exporting the selected nodes"));
 		if (SelectedNode != nullptr && SelectedNode->GetPCGNode())
 		{
 			if (const UPVOutputSettings* OutputSettings = Cast<UPVOutputSettings>(SelectedNode->GetPCGNode()->GetSettings()))
@@ -605,6 +611,7 @@ FReply FPVEditor::ExportInternal()
 	}
 	else
 	{
+		UE_LOG(LogProceduralVegetationEditor, Log, TEXT("Batch Exporting nodes"));
 		NodesToExport = ProceduralVegetationGraph->GetNodes().FilterByPredicate([](UPCGNode* InNode)->bool {
 			const UPVOutputSettings* OutputSettings = Cast<const UPVOutputSettings>(InNode->GetSettings());
 			return OutputSettings && OutputSettings->ExportSettings.bShouldExport;
