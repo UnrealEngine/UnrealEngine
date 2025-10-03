@@ -184,23 +184,33 @@ namespace UE::Audio::Insights
 	}
 
 #if !WITH_EDITOR
-	const UE::Trace::FStoreClient::FSessionInfo* FTraceModule::GetCurrentAnalysisSessionInfo() const
+	bool FTraceModule::IsSessionInfoAvailable() const
 	{
 		IUnrealInsightsModule& InsightsModule = FModuleManager::GetModuleChecked<IUnrealInsightsModule>("TraceInsights");
 
 		TSharedPtr<const TraceServices::IAnalysisSession> AnalysisSession = InsightsModule.GetAnalysisSession();
-		if (!AnalysisSession.IsValid())
+		if (AnalysisSession.IsValid())
 		{
-			return nullptr;
+			TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession.Get());
+
+			UE::Trace::FStoreClient* StoreClient = InsightsModule.GetStoreClient();
+			if (StoreClient)
+			{
+				const UE::Trace::FStoreClient::FSessionInfo* SessionInfo = StoreClient->GetSessionInfoByTraceId(AnalysisSession->GetTraceId());
+				return SessionInfo != nullptr;
+			}
+			// Direct traces have a trace ID of zero and a null StoreClient - check IDiagnosticsProvider to see if we are running a direct trace
+			else if (AnalysisSession->GetTraceId() == 0)
+			{
+				const TraceServices::IDiagnosticsProvider* DiagnosticsProvider = TraceServices::ReadDiagnosticsProvider(*AnalysisSession.Get());
+				if (DiagnosticsProvider)
+				{
+					return DiagnosticsProvider->IsSessionInfoAvailable();
+				}
+			}
 		}
 
-		UE::Trace::FStoreClient* StoreClient = InsightsModule.GetStoreClient();
-		if (StoreClient == nullptr)
-		{
-			return nullptr;
-		}
-
-		return StoreClient->GetSessionInfoByTraceId(AnalysisSession->GetTraceId());
+		return false;
 	}
 
 	bool FTraceModule::GetAudioTracesAreEnabled() const
@@ -424,7 +434,7 @@ namespace UE::Audio::Insights
 		return false;
 #else
 		// When attaching to a packaged build, we need to check whether we're connected and the audio channels are enabled
-		return !bTraceAnalysisHasStarted && !bAudioTraceChannelsEnabled && GetCurrentAnalysisSessionInfo() != nullptr && !GetAudioTracesAreEnabled();
+		return !bTraceAnalysisHasStarted && !bAudioTraceChannelsEnabled && IsSessionInfoAvailable() && !GetAudioTracesAreEnabled();
 #endif // WITH_EDITOR
 	}
 

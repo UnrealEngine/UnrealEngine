@@ -88,7 +88,7 @@ namespace UE::Audio::Insights
 		UE_API void RestoreCachedChannels() const;
 
 #if !WITH_EDITOR
-		UE_API const UE::Trace::FStoreClient::FSessionInfo* GetCurrentAnalysisSessionInfo() const;
+		UE_API bool IsSessionInfoAvailable() const;
 		UE_API bool GetAudioTracesAreEnabled() const;
 		UE_API void SendDiscoveryRequestToTraceController() const;
 		UE_API void OnSessionsUpdated();
