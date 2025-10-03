@@ -177,7 +177,7 @@ private:
 	void OnLandscapeLoaded(AActor& Actor);
 	void CacheLayerNames(ALandscapeProxy* InLandscape);
 	void CacheLayerNames();
-	void RemoveComponentFromCache(const ALandscapeProxy* LandscapeProxy);
+	void RemoveComponentFromCache_Unsafe(const ALandscapeProxy* LandscapeProxy);
 
 	/** Gets (and creates if needed) the cache entry - available only in Editor */
 	TSharedPtr<const FPCGLandscapeCacheEntry> GetOrCreateCacheEntryInternal(const ULandscapeInfo* InLandscapeInfo, const FIntPoint& InComponentKey, bool bInAllowLoadOrCreate, bool& bOutValidEntry);
