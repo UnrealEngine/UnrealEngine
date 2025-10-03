@@ -195,6 +195,7 @@ namespace uba
 		u64 m_previousIdleCpuTime = 0;
 		float m_cpuLoad = 0;
 
+		friend class NetworkServer;
 		friend class SessionServer;
 	};
 

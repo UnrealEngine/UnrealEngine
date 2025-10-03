@@ -231,10 +231,14 @@ extern "C"
 
 		bool success = true;
 		auto server = new NetworkServerWithBackend(success, info, networkBackend);
-		if (success)
-			return server;
-		delete server;
-		return nullptr;
+		if (!success)
+		{
+			delete server;
+			return nullptr;
+		}
+
+		server->SetTrace(uba::g_globalTrace);
+		return server;
 	}
 
 	void NetworkServer_Destroy(uba::NetworkServer* server)

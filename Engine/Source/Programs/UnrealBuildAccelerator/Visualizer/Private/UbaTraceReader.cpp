@@ -245,7 +245,7 @@ namespace uba
 			u32 pos = u32(m_memoryEnd - m_memoryBegin);
 
 			StackBinaryWriter<32> writer;
-			NetworkMessage msg(client, SessionServiceId, SessionMessageType_GetTraceInformation, writer);
+			NetworkMessage msg(client, SystemServiceId, SystemMessageType_GetTraceInformation, writer);
 			writer.WriteU32(pos);
 			StackBinaryReader<SendDefaultSize> reader;
 			if (!msg.Send(reader))

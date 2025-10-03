@@ -28,6 +28,7 @@ namespace uba
 		UBA_SYSTEM_MESSAGE(SetConnectionCount) \
 		UBA_SYSTEM_MESSAGE(KeepAlive) \
 		UBA_SYSTEM_MESSAGE(FetchConfig) \
+		UBA_SYSTEM_MESSAGE(GetTraceInformation) \
 
 	#define UBA_STORAGE_MESSAGES \
 		UBA_STORAGE_MESSAGE(FetchBegin) \
