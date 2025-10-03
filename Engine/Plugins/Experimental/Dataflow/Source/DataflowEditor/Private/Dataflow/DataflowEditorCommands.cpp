@@ -420,9 +420,7 @@ void FDataflowEditorCommands::OnPropertyValueChanged(UDataflow* OutDataflow, TSh
 						SelectedNode->UpdatePinsDefaultValuesFromNode();
 					}
 
-					// we do not want to invalidate when changing the color of the node as this is irrelevant to the output of the node
-					const bool bIsOverrideColorBeingChanged = (PropertyName == GET_MEMBER_NAME_CHECKED(FDataflowNode, bOverrideColor)) || (PropertyName == GET_MEMBER_NAME_CHECKED(FDataflowNode, OverrideColor));
-					if (!bIsOverrideColorBeingChanged && DataflowNode->ShouldInvalidateOnPropertyChanged(InPropertyChangedEvent))
+					if (DataflowNode->ShouldInvalidateOnPropertyChanged(InPropertyChangedEvent))
 					{
 						// Invalidate the node and reset the editor timestamp
 						DataflowNode->Invalidate();

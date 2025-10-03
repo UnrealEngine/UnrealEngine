@@ -401,7 +401,7 @@ bool FSetMuscleActivationParameterNode::ShouldInvalidateOnPropertyChanged(const 
 	{
 		return false;
 	}
-	return true;
+	return Super::ShouldInvalidateOnPropertyChanged(InPropertyChangedEvent);
 }
 
 FReadSkeletalMeshCurvesDataflowNode::FReadSkeletalMeshCurvesDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
@@ -479,6 +479,10 @@ void FReadSkeletalMeshCurvesDataflowNode::Evaluate(UE::Dataflow::FContext& Conte
 bool FReadSkeletalMeshCurvesDataflowNode::ShouldInvalidateOnPropertyChanged(const FPropertyChangedEvent& InPropertyChangedEvent) const
 {
 	const FName ChangedPropertyName = InPropertyChangedEvent.GetMemberPropertyName();
-	return !(ChangedPropertyName == GET_MEMBER_NAME_CHECKED(FReadSkeletalMeshCurvesDataflowNode, CurveMuscleNameArray) ||
-		ChangedPropertyName == GET_MEMBER_NAME_CHECKED(FReadSkeletalMeshCurvesDataflowNode, ImportSKMCurveNames));
+	if (ChangedPropertyName == GET_MEMBER_NAME_CHECKED(FReadSkeletalMeshCurvesDataflowNode, CurveMuscleNameArray) ||
+		ChangedPropertyName == GET_MEMBER_NAME_CHECKED(FReadSkeletalMeshCurvesDataflowNode, ImportSKMCurveNames))
+	{
+		return false;
+	}
+	return Super::ShouldInvalidateOnPropertyChanged(InPropertyChangedEvent);
 }
