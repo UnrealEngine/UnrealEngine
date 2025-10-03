@@ -10,7 +10,6 @@
 
 #define UE_API COMPOSITE_API
 
-class UCompositeCoreSubsystem;
 class UPrimitiveComponent;
 class UTexture;
 class FObjectPreSaveContext;
@@ -47,6 +46,8 @@ public:
 
 	UE_API virtual void OnRemoved() override;
 
+	UE_API virtual void OnOwnerRenderingStateChange() override;
+
 	/** Set the enabled state. */
 	UE_API virtual void SetEnabled(bool bInEnabled) override;
 
@@ -70,7 +71,6 @@ public:
 
 public:
 	//~ Begin UObject Interface
-	UE_API virtual void PostInitProperties() override;
 	UE_API virtual void PostLoad() override;
 	UE_API virtual void BeginDestroy() override;
 
@@ -150,8 +150,8 @@ private:
 	/** Update the (media) texture on a primitive component. */
 	void UpdatePrimitiveComponent(UPrimitiveComponent& InPrimitiveComponent) const;
 
-	/** Handle enabled state change to (de)activate the built-in custom render pass for composite meshes. */
-	void HandleEnabledStateChange(bool bInEnabled, UCompositeCoreSubsystem* InSubsystem) const;
+	/** Propagate enabled/rendering state change to (de)activate the built-in custom render pass for composite meshes. */
+	void PropagateStateChange(bool bInEnabled) const;
 
 	/** Convenience function verify if the composite mesh actor is already in use by another layer. */
 	bool IsCompositeMeshActorAlreadyInUse(TSoftObjectPtr<AActor> InCompositeMeshActor) const;

@@ -101,7 +101,10 @@ void UCompositeLayerPlate::SetEnabled(bool bInEnabled)
 {
 	Super::SetEnabled(bInEnabled);
 
-	HandleEnabledStateChange(IsEnabled(), UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld()));
+	const ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+	const bool bIsRendering = IsValid(CompositeActor) ? CompositeActor->IsRendering() : false;
+	
+	PropagateStateChange(IsEnabled() && bIsRendering);
 }
 
 void UCompositeLayerPlate::Tick(float DeltaTime)
@@ -111,7 +114,7 @@ void UCompositeLayerPlate::Tick(float DeltaTime)
 		return;
 	}
 
-	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+	const ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
 	
 	if (!IsValid(CompositeActor) || !CompositeActor->IsRendering())
 	{
@@ -184,21 +187,6 @@ TStatId UCompositeLayerPlate::GetStatId() const
 	RETURN_QUICK_DECLARE_CYCLE_STAT(UCompositeLayerPlate, STATGROUP_Tickables);
 }
 
-void UCompositeLayerPlate::PostInitProperties()
-{
-	Super::PostInitProperties();
-
-	if (!HasAnyFlags(RF_ClassDefaultObject | RF_Transient))
-	{
-		ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
-		
-		if (ensure(IsValid(CompositeActor)))
-		{
-			CompositeActor->OnEnabledStateChange.BindUObject(this, &UCompositeLayerPlate::HandleEnabledStateChange);
-		}
-	}
-}
-
 void UCompositeLayerPlate::PostLoad()
 {
 	Super::PostLoad();
@@ -225,6 +213,11 @@ void UCompositeLayerPlate::OnRemoved()
 		FEditorDelegates::PostSaveWorldWithContext.RemoveAll(this);
 #endif // WITH_EDITOR
 	}
+}
+
+void UCompositeLayerPlate::OnOwnerRenderingStateChange()
+{
+	SetEnabled(IsEnabled());
 }
 
 void UCompositeLayerPlate::BeginDestroy()
@@ -740,31 +733,33 @@ void UCompositeLayerPlate::UpdatePrimitiveComponent(UPrimitiveComponent& InPrimi
 	}
 }
 
-void UCompositeLayerPlate::HandleEnabledStateChange(bool bInEnabled, UCompositeCoreSubsystem* InSubsystem) const
+void UCompositeLayerPlate::PropagateStateChange(bool bInEnabled) const
 {
 	if (CompositeMeshes.IsEmpty())
 	{
 		return;
 	}
 
+	UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld());
+
 	if (bInEnabled)
 	{
 		constexpr bool bRegisterOnly = true;
 		UpdateCompositeMeshes(bRegisterOnly);
 
-		if (IsValid(InSubsystem))
+		if (IsValid(Subsystem))
 		{
 			// Rely on the scene view extension to mark primivites as holdout, and render them separately.
-			InSubsystem->RegisterPrimitives(GetPrimitives());
+			Subsystem->RegisterPrimitives(GetPrimitives());
 		}
 	}
 	else
 	{
 		UE::Composite::Private::RemoveCompositeAllAssetUserData(CompositeMeshes);
 
-		if (IsValid(InSubsystem))
+		if (IsValid(Subsystem))
 		{
-			InSubsystem->UnregisterPrimitives(GetPrimitives());
+			Subsystem->UnregisterPrimitives(GetPrimitives());
 		}
 	}
 }
