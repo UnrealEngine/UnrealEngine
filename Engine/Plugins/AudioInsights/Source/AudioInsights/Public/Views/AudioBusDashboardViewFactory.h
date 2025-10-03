@@ -40,6 +40,7 @@ namespace UE::Audio::Insights
 		UE_API void RebuildAudioMeters() const;
 		UE_API bool ShouldUpdateAudioMeter(const FAudioBusDashboardEntry& InAudioBusDashboardEntry) const;
 		UE_API void UpdateAudioMeters() const;
+		UE_API void ReactivateAudioMeters();
 
 		UE_API virtual void SortTable() override;
 
@@ -48,6 +49,8 @@ namespace UE::Audio::Insights
 
 		UE_API void HandleOnAudioBusAdded(const uint32 InAudioBusId);
 		UE_API void HandleOnAudioBusRemoved(const uint32 InAudioBusId);
+		UE_API void HandleOnAudioBusStarted(const uint32 InAudioBusId);
+
 		UE_API void HandleOnTimeMarkerUpdated();
 		UE_API void HandleOnTimeControlMethodReset();
 
@@ -56,9 +59,11 @@ namespace UE::Audio::Insights
 		TSharedPtr<FAudioBusTraceProvider> AudioBusProvider;
 
 		TSet<uint32> CheckedAudioBuses;
+		TSet<uint32> PendingToReactivateAudioBusIds;
 
 		bool bShouldRebuildAudioMeters = false;
 		bool bListRefreshed = false;
+		bool bShouldReactivateAudioMeters = false;
 
 		using FComboboxSelectionItem = TPair<EAudioBusTypeComboboxSelection, FText>;
 		TArray<TSharedPtr<FComboboxSelectionItem>> AudioBusTypes;

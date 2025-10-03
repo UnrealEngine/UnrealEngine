@@ -31,6 +31,7 @@ namespace UE::Audio::Insights
 		DECLARE_DELEGATE_OneParam(FOnAudioBusChanged, const uint32 /*AudioBusId*/);
 		FOnAudioBusChanged OnAudioBusAdded;
 		FOnAudioBusChanged OnAudioBusRemoved;
+		FOnAudioBusChanged OnAudioBusStarted;
 
 		DECLARE_DELEGATE(FOnAudioBusListUpdated);
 		FOnAudioBusListUpdated OnAudioBusListUpdated;
