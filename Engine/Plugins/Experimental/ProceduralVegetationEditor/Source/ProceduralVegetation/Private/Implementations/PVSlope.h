@@ -38,7 +38,7 @@ struct FPVSlopeParams
 
 	/** The pivot point of the tunk. */
 	UPROPERTY(EditAnywhere, Category = "Slope")
-	EPVSlopeTrunkPivotPoint TrunkPivotPoint;
+	EPVSlopeTrunkPivotPoint TrunkPivotPoint = EPVSlopeTrunkPivotPoint::Origin;
 };
 
 struct FPVSlope
