@@ -378,6 +378,7 @@ protected:
 	TArray<uint32> OctreeUpdateTempBuffer;
 	TArray<bool> OctreeUpdateTempFlagBuffer;
 	TFuture<void> StampUpdateOctreeFuture;
+	UE_DEPRECATED(5.7, "Check StampUpdateOctreeFuture directly instead")
 	bool bStampUpdatePending = false;
 
 	UE_DEPRECATED(5.7, "Vertex sculpt now uses a const version of WaitForPendingStampUpdate")
