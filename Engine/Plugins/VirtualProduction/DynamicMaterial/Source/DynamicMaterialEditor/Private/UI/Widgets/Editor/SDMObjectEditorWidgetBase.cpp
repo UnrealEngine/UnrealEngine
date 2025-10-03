@@ -457,7 +457,17 @@ bool SDMObjectEditorWidgetBase::CanCreateKeyFrame(TWeakPtr<IPropertyHandle> InPr
 		return false;
 	}
 
-	return PreviewPropertyHandle->IsValidHandle() && OriginalPropertyHandle->IsValidHandle();
+	if (!PreviewPropertyHandle->IsValidHandle() || !OriginalPropertyHandle->IsValidHandle())
+	{
+		return false;
+	}
+
+	if (UObject* Object = GetObject())
+	{
+		return KeyframeHandler->IsPropertyKeyable(Object->GetClass(), *OriginalPropertyHandle);
+	}
+
+	return false;
 }
 
 void SDMObjectEditorWidgetBase::CreateKeyFrame(TWeakPtr<IPropertyHandle> InPreviewPropertyHandleWeak,
