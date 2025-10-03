@@ -2511,12 +2511,19 @@ void FStreamingManager::AddPendingGPURequests()
 		const uint32 Priority = GPURequest.Priority_Magic;
 #endif
 		const FPageRangeKey PageRangeKey = GPURequest.ResourcePageRangeKey;
-		
-		check(Priority != 0u && Priority <= NANITE_MAX_PRIORITY_BEFORE_PARENTS);
 
 		const FRootPageInfo* RootPageInfo = GetRootPage(RuntimeResourceID);
 		if (RootPageInfo && !RootPageInfo->bInvalidResource)
 		{
+			if (Priority == 0u || Priority > NANITE_MAX_PRIORITY_BEFORE_PARENTS)
+			{
+				if (bVerify)
+				{
+					UE_LOG(LogNaniteStreaming, Warning, TEXT("Invalid priority %u of request for resource (%8X, %s)."), Priority, RuntimeResourceID, GetNaniteResourceName(*RootPageInfo->Resources));
+				}
+				continue;
+			}
+
 			const uint32 VirtualPageRangeStart = RootPageInfo->VirtualPageRangeStart;
 			if (!PageRangeKey.IsMultiRange())
 			{
