@@ -864,11 +864,15 @@ namespace UE::Audio::Insights
 		double RangeUpperBound = 0.0;
 
 #if WITH_EDITOR
+		const bool bAnyMessageReceived = CurrentTimestamp != TNumericLimits<double>::Lowest();
+		if (!bAnyMessageReceived && !bIsTraceActive)
+		{
+			return CurrentRange;
+		}
+
 		const double CurrentTime = FPlatformTime::Seconds() - GStartTime;
 
 		double TimestampsDiff = 0.0;
-
-		const bool bAnyMessageReceived = CurrentTimestamp != TNumericLimits<double>::Lowest();
 
 		if (GameState != EGameState::Paused && GameState != EGameState::ControlledByTimemarker && bAnyMessageReceived)
 		{
