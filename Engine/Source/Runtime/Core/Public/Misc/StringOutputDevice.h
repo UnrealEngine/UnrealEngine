@@ -4,6 +4,7 @@
 
 #include "Containers/UnrealString.h"
 #include "Misc/OutputDevice.h"
+#include "Templates/Tuple.h"
 #include "Traits/IsContiguousContainer.h"
 
 class FName;
@@ -157,6 +158,45 @@ private:
 
 template <>
 struct TIsContiguousContainer<FStringOutputDeviceCountLines>
+{
+	enum { Value = true };
+};
+
+/**
+ * Serializes log lines of the requested categories to a string; discards other log lines.
+ */
+template <typename... LogCategoryTypes>
+class TLogCategoryOutputDevice : public FStringOutputDevice
+{
+public:
+	explicit TLogCategoryOutputDevice(LogCategoryTypes&... InLogCategories UE_LIFETIMEBOUND)
+		: LogCategories(&InLogCategories...)
+	{
+		bAutoEmitLineTerminator = true;
+	}
+
+	virtual void Serialize(const TCHAR* InData, ELogVerbosity::Type Verbosity, const FName& Category) override
+	{
+		bool bFoundMatchingCategory = false;
+		VisitTupleElements(
+			[&bFoundMatchingCategory, &Category](auto& Elem)
+			{
+				bFoundMatchingCategory = bFoundMatchingCategory || (Category == Elem->GetCategoryName());
+			},
+			LogCategories);
+
+		if (bFoundMatchingCategory)
+		{
+			FStringOutputDevice::Serialize(InData, Verbosity, Category);
+		}
+	}
+
+private:
+	TTuple<LogCategoryTypes*...> LogCategories;
+};
+
+template <typename... LogCategoryTypes>
+struct TIsContiguousContainer<TLogCategoryOutputDevice<LogCategoryTypes...>>
 {
 	enum { Value = true };
 };
