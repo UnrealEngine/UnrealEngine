@@ -94,9 +94,6 @@ namespace UE::Audio::Insights
 
 		bool GetIsPlotEnabledForEntry(const IDashboardDataTreeViewEntry& InEntry) const;
 
-		// Maximum amount of data history kept for plots (in seconds)
-		inline static constexpr double MaxPlotHistorySeconds = 5.0;
-
 		// Curve points per timestamp per source id per column name 
 		TMap<FName, TSharedPtr<FPointDataPerCurveMap>> PlotWidgetCurveIdToPointDataMapPerColumn;
 

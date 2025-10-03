@@ -55,8 +55,7 @@ namespace UE::Audio::Insights
 #if WITH_EDITOR
 		void CollectParamsForTimestamp(const FAudioInsightsCacheManager& CacheManager, const double TimeMarker);
 #else
-		void CollectParamsForTimestampStandalone(const double TimeMarker);
-		void CollectParameterPlayOrderIDsRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry, TArray<uint32>& OutPlayOrderArray);
+		void CollectParamsForTimestamp(const double TimeMarker);
 #endif // WITH_EDITOR
 
 		void CacheIsPlottingFlagRecursive(const TSharedPtr<IDashboardDataTreeViewEntry>& Entry);

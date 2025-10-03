@@ -59,6 +59,10 @@ namespace UE::Audio::Insights
 		DECLARE_MULTICAST_DELEGATE(FOnTimeControlMethodReset);
 		FOnTimeControlMethodReset OnTimeControlMethodReset;
 
+		// Move to AudioInsightsConstants
+		static constexpr double MaxPlottingHistorySeconds = 5.0;
+		static constexpr double PlottingMarginSeconds = 0.2;
+
 	private:
 		void OnTimeMarkerChanged(UE::Insights::Timing::ETimeChangedFlags InFlags, double InTimeMarker);
 
@@ -67,7 +71,7 @@ namespace UE::Audio::Insights
 
 		ECacheAndProcess CacheAndProcessMessageStatus = ECacheAndProcess::Latest;
 		TOptional<ESystemControllingTimeMarker> SystemControllingTime;
-		TRange<double> PlottingRange { 0.0, 5.0 };
+		TRange<double> PlottingRange { 0.0, MaxPlottingHistorySeconds };
 		double TraceDurationSeconds = 0.0;
 		bool bUserInputDetected = false;
 	};
