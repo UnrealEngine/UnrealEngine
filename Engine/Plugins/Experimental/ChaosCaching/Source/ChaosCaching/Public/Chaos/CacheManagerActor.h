@@ -89,6 +89,13 @@ struct FObservedComponent
 		return *this;
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	~FObservedComponent()
+	{
+		OnDestroying.ExecuteIfBound(*this);
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	/** Unique name for the cache, used as a key into the cache collection */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Caching")
 	FName CacheName;
@@ -104,7 +111,7 @@ struct FObservedComponent
 	FSoftComponentReference SoftComponentRef;
 
 	/** Capture of the initial state of the component before cache manager takes control. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Caching")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Caching")
 	bool bIsSimulating;
 
 	/** Whether this component is enabled for playback, this allow a cache to hold many component but only replay some of them. */
@@ -120,6 +127,7 @@ struct FObservedComponent
 	* this is because when recording the cache needs the component to have bNotifyBreaks set on the component 
 	* to be able to properly record when clusters are breaking into smaller pieces
 	*/
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Caching")
 	bool bHasNotifyBreaks;
 
 	/** Post serialize function to transfer datas from the deprecated TObjectPtr -> TSoftObjectPtr */
@@ -153,6 +161,9 @@ private:
 	FPlaybackTickRecord TickRecord;   // Tick record to track where we are in playback
 
 	Chaos::FComponentCacheAdapter* BestFitAdapter; // Cache a pointer to the best adapter, required for cache random access handling.
+
+	DECLARE_DELEGATE_OneParam(FOnDestroying, const FObservedComponent&);
+	FOnDestroying OnDestroying;
 };
 
 struct FPerSolverData
@@ -234,6 +245,7 @@ public:
 #endif
 
 #if WITH_EDITOR
+	CHAOSCACHING_API virtual void PreEditChange(class FProperty* PropertyAboutToChange) override;
 	CHAOSCACHING_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 	/** end UObject interface */
@@ -319,7 +331,7 @@ public:
 	
 	/** Clear all the observed components */
 	UFUNCTION(BlueprintCallable, Category = "Caching")
-	CHAOSCACHING_API void ClearObservedComponents();
+	CHAOSCACHING_API void ClearObservedComponents(bool bDestroyComponents = true);
 	
 #if WITH_EDITOR
 	CHAOSCACHING_API void SetObservedComponentProperties(const ECacheMode& NewCacheMode);
@@ -339,6 +351,7 @@ protected:
 	/** AActor interface */
 	CHAOSCACHING_API void BeginPlay() override;
 	CHAOSCACHING_API void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	CHAOSCACHING_API void Destroyed() override;
 	/** End AActor interface */
 	
 	/**	Handles physics thread pre-solve (push kinematic data for components under playback) */
@@ -427,6 +440,11 @@ private:
 	* this also find the editor counterpart actor and update the cache collection accordingly
 	*/
 	void CreateAndSetNewCacheAsset();
+
+	void OnObservedComponentDestroyed(const FObservedComponent& Component);
+	void RegisterObservedComponentsNotifiers();
+	void UnregisterObservedComponentsNotifiers();
+	void EnsureObservedComponentsNotifierRegistration();
 
 	/** List of observed objects and their caches */
 	UPROPERTY(EditAnywhere, Category = "Caching")
