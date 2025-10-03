@@ -10,7 +10,7 @@
 #include "Framework/Docking/TabManager.h"
 #include "Async/Async.h"
 #include "CEF/CEFWebBrowserWindow.h"
-#endif
+#endif // WITH_CEF3
 #include "WebBrowserModule.h"
 #include "WebBrowserSingleton.h"
 
@@ -25,7 +25,6 @@ SWebBrowser::~SWebBrowser()
 }
 
 #if WITH_CEF3
-
 static TSharedRef<FCEFWebBrowserWindow> GetCefWebBrowserWindowChecked(const TSharedPtr<IWebBrowserWindow>& WebBrowserWindow)
 {
 	check(WebBrowserWindow.IsValid());
@@ -35,8 +34,7 @@ static TSharedRef<FCEFWebBrowserWindow> GetCefWebBrowserWindowChecked(const TSha
 	
 	return CefWebBrowserWindow.ToSharedRef();
 }
-
-#endif
+#endif // WITH_CEF3
 
 static FWebBrowserSingleton& GetWebBrowserSingletonChecked()
 {
@@ -50,16 +48,12 @@ static FWebBrowserSingleton& GetWebBrowserSingletonChecked()
 {
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 
-	
 #if WITH_EDITOR
 #if WITH_CEF3
-
-	// If we're using captured CEF buffer / smooth resizing.
-
 	if (WebBrowserWindow.IsValid()) 
 	{
 		if (const TSharedRef<FCEFWebBrowserWindow> CefWebBrowserWindow = GetCefWebBrowserWindowChecked(WebBrowserWindow);
-			CefWebBrowserWindow->IsUsingCapturedCefBuffer())
+			CefWebBrowserWindow->HasResizeBug())
 		{
 			// NOTE - We won't end up here if the CEF version doesn't require it.
 			
@@ -82,10 +76,8 @@ static FWebBrowserSingleton& GetWebBrowserSingletonChecked()
 				// Always seems necessary (even if viewport size was just changed above.)
 				CefWebBrowserWindow->SetNeedsResize(true);
 			}
-
 	
-#if PLATFORM_WINDOWS // TODO - Test MacOS and Linux.
-
+#if PLATFORM_WINDOWS
 			// * This is necessary during active widget resizes, only if the widget is in a floating window, and only when on Windows. *
 			// When we are (1) running on Windows (2) not docked in the Editor (floating), and (3) our window is actively being resized - then the FTS
 			// Ticker interface on the Web Browser Singleton will be suspended. But our Tick() function here will not be suspended. So under these and
@@ -100,26 +92,21 @@ static FWebBrowserSingleton& GetWebBrowserSingletonChecked()
 			{
 				WebBrowserSingleton.Tick(InDeltaTime);
 			}
-	
-#endif
+#endif // PLATFORM_WINDOWS
 		}
 	}
-	
-#endif
-#endif
+#endif // WITH_CEF3
+#endif // WITH_EDITOR
 }
 
 /*virtual*/ int32 SWebBrowser::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
 #if WITH_EDITOR
 #if WITH_CEF3
-	
-	// If we're using captured CEF buffer / smooth resizing..
-
 	if (WebBrowserWindow.IsValid())
 	{
 		if (const TSharedPtr<FCEFWebBrowserWindow> CefWebBrowserWindow = GetCefWebBrowserWindowChecked(WebBrowserWindow);
-			CefWebBrowserWindow->IsUsingCapturedCefBuffer())
+			CefWebBrowserWindow->HasResizeBug())
 		{
 			// NOTE - We won't end up here if the CEF version doesn't require it.
 			
@@ -160,10 +147,8 @@ static FWebBrowserSingleton& GetWebBrowserSingletonChecked()
 			}
 		}
 	}
-	
-#endif
-#endif
-
+#endif // WITH_CEF3
+#endif // WITH_EDITOR
 
 	return SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 }
@@ -306,12 +291,12 @@ void SWebBrowser::Construct(const FArguments& InArgs, const TSharedPtr<IWebBrows
 			(GIsPlayInEditorWorld ? false : InArgs._UseSmoothResizing)
 #else
 			false
-#endif
+#endif // WITH_EDITOR
 			;
 		
 		GetCefWebBrowserWindowChecked(WebBrowserWindow)->SetUseCapturedCefBuffer(bUseSmoothScrolling);
 	}
-#endif
+#endif // WITH_CEF3
 }
 
 void SWebBrowser::LoadURL(FString NewURL)

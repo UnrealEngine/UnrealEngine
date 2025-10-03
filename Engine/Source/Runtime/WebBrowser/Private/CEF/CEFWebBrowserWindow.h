@@ -588,9 +588,9 @@ public:
 	WEBBROWSER_API void SetUseCapturedCefBuffer(const bool bValue);
 	
 	/**
-	 * Whether we are using the captured CEF buffer.
+	 * Whether the CEF version we're using has a resize bug that sometimes requires requesting new frames after a resize.
 	 */
-	WEBBROWSER_API bool IsUsingCapturedCefBuffer() const;
+	WEBBROWSER_API bool HasResizeBug() const;
 	
 	/**
 	 * Gets an undistorted buffer captured from CEF. Format is PF_B8G8R8A8.
@@ -636,9 +636,6 @@ private:
 
 	/** Specifies whether or not a point falls within any tagged drag regions that are draggable. */
 	bool IsInDragRegion(const FIntPoint& Point);
-
-	/** Used to let us correctly render the web texture for the accelerated render path */
-	TOptional<FSlateRenderTransform> GetWebBrowserRenderTransform() const;
 
 	bool BlockInputInDirectHwndMode() const;
 
@@ -827,8 +824,9 @@ private:
 	TArray<FWebBrowserDragRegion> DragRegions;
 
 	TWeakPtr<SWindow> ParentWindow;
-	FCEFWebBrowserWindowRHIHelper* RHIRenderHelper;
-	
+
+	TUniquePtr<FCEFWebBrowserWindowRHIHelper> RHIRenderHelper;
+
 #if PLATFORM_WINDOWS || PLATFORM_MAC
 	bool bInDirectHwndMode;
 #endif
