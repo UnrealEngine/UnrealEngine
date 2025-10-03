@@ -10,6 +10,7 @@
 #include "ContentBrowserModule.h"
 #include "Framework/Application/SlateApplication.h"
 #include "IContentBrowserSingleton.h"
+#include "Interfaces/IMainFrameModule.h"
 #include "Modules/ModuleManager.h"
 #include "UI/CineAssembly/SCineAssemblySchemaWindow.h"
 
@@ -42,7 +43,18 @@ bool UCineAssemblySchemaFactory::ConfigureProperties()
 		.SupportsMinimize(false);
 
 	NewSchemaWindow->SetContent(SchemaWidget);
-	FSlateApplication::Get().AddWindow(NewSchemaWindow);
+
+	const IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>(TEXT("MainFrame"));
+	const TSharedPtr<SWindow> ParentWindow = MainFrameModule.GetParentWindow();
+
+	if (ParentWindow.IsValid())
+	{
+		FSlateApplication::Get().AddWindowAsNativeChild(NewSchemaWindow, ParentWindow.ToSharedRef());
+	}
+	else
+	{
+		FSlateApplication::Get().AddWindow(NewSchemaWindow);
+	}
 
 	return false;
 }
