@@ -52,7 +52,7 @@ namespace PV::Facades
 
 		void SetWindSimulationData(FManagedArrayCollection& Collection);
 		
-		bool CreateBoneData(TArray<FBoneNode>& Bones,const float ReductionStrength);
+		bool CreateBoneData(TArray<FBoneNode>& Bones,const float ReductionStrength,bool bSetWindData = true);
 
 		static FBoneNode* FindClosestBone(const FManagedArrayCollection& Collection, TArray<FBoneNode>& Bones, const int32 PointID);
 

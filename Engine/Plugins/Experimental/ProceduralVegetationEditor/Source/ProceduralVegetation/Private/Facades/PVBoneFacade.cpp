@@ -247,7 +247,7 @@ namespace PV::Facades
 		SetBranchSimulationGroupIndex(PointFacade, BranchFacade);
 	}
 	
-	bool FBoneFacade::CreateBoneData(TArray<FBoneNode>& Bones,const float ReductionStrength)
+	bool FBoneFacade::CreateBoneData(TArray<FBoneNode>& Bones,const float ReductionStrength,bool bSetWindData /*= true*/)
 	{
 		FPointFacade PointFacade(VertexPointIds.GetConstCollection());
 		FBranchFacade BranchFacade(VertexPointIds.GetConstCollection());
@@ -257,8 +257,11 @@ namespace PV::Facades
 		{
 			return false;	
 		}
-		
-		SetWindSimulationData(*VertexPointIds.GetCollection());
+
+		if (bSetWindData)
+		{
+			SetWindSimulationData(*VertexPointIds.GetCollection());
+		}
 		
 		const TManagedArray<FVector3f>& Positions = PointFacade.GetPositions();
 

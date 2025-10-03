@@ -5,6 +5,7 @@
 #include "Facades/PVBoneFacade.h"
 #include "Engine/EngineTypes.h"
 
+enum class EPVCollisionGeneration : uint8;
 class UInstancedStaticMeshComponent;
 class UStaticMesh;
 class USkeletalMesh;
@@ -89,8 +90,10 @@ namespace PV::Export::Internal
 		const FManagedArrayCollection& Collection,
 		ENaniteShapePreservation InShapePreservation,
 		TObjectPtr<const UPVWindSettings> InWindSettings,
+		TObjectPtr<UPhysicsAsset> InPhysicsAsset,
 		bool bBuildNaniteAssemblies,
 		bool bShouldExportFoliage,
+		EPVCollisionGeneration CollisionGeneration,
 		TArray<UPackage*>& OutModifiedPackages,
 		const FStatusReportCallback& StatusReportCallback
 	);
@@ -101,6 +104,8 @@ namespace PV::Export::Internal
 
 	void RemoveUnwantedSkinWeights(TObjectPtr<UDynamicMesh> DynamicMesh, const FName ProfileName, const TArray<int32>& VertexBoneIDs,
 		int32 FoliageVertexStart, const TArray<Facades::FBoneNode>& BoneNodes);
+
+	void SetupPhysicAsset(const FManagedArrayCollection& Collection,const EPVCollisionGeneration& CollisionGeneration, UPhysicsAsset* PhysicsAsset, TArray<Facades::FBoneNode> InBones);
 
 	void ConvertToDefaultSkeletalMesh(USkeletalMesh* SkeletalMesh,
 		FDynamicMesh3& Mesh,
