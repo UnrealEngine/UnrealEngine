@@ -64,6 +64,7 @@ FMVVMEditorStyle::FMVVMEditorStyle()
 		.SetEvenRowBackgroundHoveredBrush(*FAppStyle::Get().GetBrush("Brushes.Header"))
 		.SetOddRowBackgroundHoveredBrush(*FAppStyle::Get().GetBrush("Brushes.Header"))
 	);
+	Set("BindingView.VerseBinding", new IMAGE_BRUSH("Slate/VerseBinding_16", Icon16x16));
 
 	FButtonStyle NoStyleComboButtonButtonStyle = FButtonStyle()
 		.SetNormal(FSlateBoxBrush(RootToCoreContentDir("Editor/Slate/Common/ButtonHoverHint.png"), FMargin(4.0f / 16.0f), FLinearColor(1.0f, 1.0f, 1.0f, 0.15f)))
