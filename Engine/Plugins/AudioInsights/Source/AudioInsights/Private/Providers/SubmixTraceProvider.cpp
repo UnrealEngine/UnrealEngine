@@ -256,6 +256,8 @@ namespace UE::Audio::Insights
 				EntryRef.Name = Msg.Name;
 				EntryRef.AudioMeterInfo->NumChannels = Msg.NumChannels;
 				EntryRef.bIsMainSubmix = Msg.bIsMainSubmix;
+
+				OnSubmixLoaded.ExecuteIfBound(Msg.SubmixId);
 			}
 		});
 
@@ -326,7 +328,19 @@ namespace UE::Audio::Insights
 
 			if (OutEntry && (*OutEntry)->Timestamp < Msg.Timestamp)
 			{
+#if WITH_EDITOR
+				// Turn off submix entry activity, do not remove it since we are in Editor mode.
+				// We keep in the dashboard all registered submix assets from Content Browser
+				FSubmixDashboardEntry& EntryRef = *OutEntry->Get();
+
+				EntryRef.bHasActivity = false;
+
+				TArray<float>& EnvelopeValues = EntryRef.AudioMeterInfo->EnvelopeValues;
+				FMemory::Memzero(EnvelopeValues.GetData(), EnvelopeValues.Num() * sizeof(float));
+#else
+				OnSubmixRemoved.ExecuteIfBound(Msg.SubmixId);
 				RemoveDeviceEntry(Msg.DeviceId, Msg.SubmixId);
+#endif // WITH_EDITOR
 			}
 		});
 
