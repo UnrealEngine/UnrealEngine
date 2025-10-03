@@ -52,6 +52,8 @@ namespace UE
 
 		// Wrapped pxr::UsdGeomSubset functions, refer to the USD SDK documentation
 	public:
+		FUsdPrim GetPrim() const;
+
 		FUsdAttribute GetElementTypeAttr() const;
 
 		FUsdAttribute GetFamilyNameAttr() const;

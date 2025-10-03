@@ -189,5 +189,8 @@ UE5_RELEASE_VERSION(MediaProfilePluginCaptureCameraSoftPtr, 59)
 // Reparameterize Spline in SplineComponent based on SplineCurves parameterization
 UE5_RELEASE_VERSION(SplineComponentReparameterizeOnLoad, 60)
 
+// Add solver and fabric property support to the schema based Cloth USD importer
+UE5_RELEASE_VERSION(AddSimulationPropertySupportToClothUSDImportNodeV2, 61)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef UE5_RELEASE_VERSION
