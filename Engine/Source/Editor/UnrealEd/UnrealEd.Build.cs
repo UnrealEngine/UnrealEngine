@@ -92,7 +92,7 @@ public class UnrealEd : ModuleRules
 				"SubobjectEditor",
 				"PhysicsUtilities",
 				"ToolWidgets",
-				"AssetTools", 
+				"AssetTools",
 				"WidgetRegistration",
 				"GameplayTasks",
 				"TargetPlatform",
@@ -103,6 +103,7 @@ public class UnrealEd : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AutoRTFM",
 				"ImageCore",
 				"AssetRegistry",
 				"AssetTagsEditor",
