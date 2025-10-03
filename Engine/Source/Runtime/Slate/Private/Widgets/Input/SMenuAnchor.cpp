@@ -15,6 +15,13 @@
 #include "Framework/MultiBox/ToolMenuBase.h"
 #endif
 
+
+SLATE_IMPLEMENT_WIDGET(SMenuAnchor)
+void SMenuAnchor::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeInitializer)
+{
+	SLATE_ADD_MEMBER_ATTRIBUTE_DEFINITION(AttributeInitializer, PlacementAttribute, EInvalidateWidgetReason::Layout);
+}
+
 static FVector2D GetMenuOffsetForPlacement(const FGeometry& AllottedGeometry, EMenuPlacement PlacementMode, FVector2D PopupSizeLocalSpace)
 {
 	switch (PlacementMode)
@@ -81,7 +88,6 @@ void SMenuAnchor::Construct( const FArguments& InArgs )
 	WrappedContent                         = InArgs._MenuContent;
 	OnGetMenuContent                       = InArgs._OnGetMenuContent;
 	OnMenuOpenChanged                      = InArgs._OnMenuOpenChanged;
-	Placement                              = InArgs._Placement;
 	bFitInWindow						   = InArgs._FitInWindow;
 	Method                                 = InArgs._Method;
 	bShouldDeferPaintingAfterWindowContent = InArgs._ShouldDeferPaintingAfterWindowContent;
@@ -89,6 +95,8 @@ void SMenuAnchor::Construct( const FArguments& InArgs )
 	bShowMenuBackground					   = InArgs._ShowMenuBackground;
 	bIsCollapsedByParent                   = InArgs._IsCollapsedByParent;
 	bApplyWidgetStyleToMenu                = InArgs._ApplyWidgetStyleToMenu;
+
+	SetMenuPlacement(InArgs._Placement);
 }
 
 FGeometry SMenuAnchor::ComputeNewWindowMenuPlacement(const FGeometry& AllottedGeometry, const FVector2D& PopupDesiredSize, EMenuPlacement PlacementMode) const
@@ -120,7 +128,7 @@ void SMenuAnchor::Tick( const FGeometry& AllottedGeometry, const double InCurren
 	{
 		// Figure out where our attached pop-up window should be placed.
 		const FVector2D PopupContentDesiredSize = PopupWindow->GetContent()->GetDesiredSize();
-		FGeometry PopupGeometry = ComputeNewWindowMenuPlacement( AllottedGeometry, PopupContentDesiredSize, Placement.Get() );
+		FGeometry PopupGeometry = ComputeNewWindowMenuPlacement( AllottedGeometry, PopupContentDesiredSize, PlacementAttribute.Get() );
 		const FVector2D NewPosition = PopupGeometry.LocalToAbsolute(FVector2D::ZeroVector);
 		// NOTE: In order to get the right size of the window, we need to take whatever the incoming scale of the menu anchor,
 		// then divide out the popup window's DPI scale.  Finally, we need to divide that remainder to the draw size.
@@ -134,7 +142,7 @@ void SMenuAnchor::Tick( const FGeometry& AllottedGeometry, const double InCurren
 		const FVector2D NewSize = PopupGeometry.GetDrawSize() / ( AllottedGeometry.GetAccumulatedLayoutTransform().GetScale() / PopupWindow->GetLocalToWindowTransform().GetScale() );
 
 		// When in a ComboBox, we want the submenu to be at minimum the size of the combo box, so we update the Popupwindow minimum size.
-		const EMenuPlacement PlacementMode = Placement.Get();
+		const EMenuPlacement PlacementMode = PlacementAttribute.Get();
 		if (PlacementMode == MenuPlacement_ComboBox)
 		{
 			// Set the new size limits
@@ -153,7 +161,7 @@ void SMenuAnchor::Tick( const FGeometry& AllottedGeometry, const double InCurren
 		// can be called in DesktopSpace or WindowSpace, and we will not know which version of the Window
 		// geometry to use. Tick() is always in DesktopSpace, so cache the position here and just use
 		// it in OnArrangeChildren().
-		const FPopupPlacement LocalPlacement(AllottedGeometry, Children[1].GetWidget()->GetDesiredSize(), Placement.Get());
+		const FPopupPlacement LocalPlacement(AllottedGeometry, Children[1].GetWidget()->GetDesiredSize(), PlacementAttribute.Get());
 
 		FVector2D FittedPlacement;
 
@@ -189,7 +197,7 @@ void SMenuAnchor::OnArrangeChildren( const FGeometry& AllottedGeometry, FArrange
 	const TSharedPtr<SWindow> PresentingWindow = PopupWindowPtr.Pin();
 	if (IsOpenAndReusingWindow() && PresentingWindow.IsValid())
 	{
-		const FPopupPlacement LocalPlacement(AllottedGeometry, Children[1].GetWidget()->GetDesiredSize(), Placement.Get());
+		const FPopupPlacement LocalPlacement(AllottedGeometry, Children[1].GetWidget()->GetDesiredSize(), PlacementAttribute.Get());
 		ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(Children[1].GetWidget(), LocalPlacement.LocalPopupSize, FSlateLayoutTransform(LocalPopupPosition)));
 	}
 }
@@ -341,7 +349,7 @@ void SMenuAnchor::SetIsOpen( bool InIsOpen, const bool bFocusMenu, const int32 F
 					// Combo-boxes never size down smaller than the widget that spawned them, but all
 					// other pop-up menus are currently auto-sized
 					const FVector2D DesiredContentSize = MenuContentRef->GetDesiredSize();  // @todo slate: This is ignoring any window border size!
-					const EMenuPlacement PlacementMode = Placement.Get();
+					const EMenuPlacement PlacementMode = PlacementAttribute.Get();
 
 					const FVector2D NewPosition = FVector2D(MyGeometry.AbsolutePosition);
 					FVector2D NewWindowSize = DesiredContentSize;
@@ -629,11 +637,7 @@ FVector2D SMenuAnchor::GetMenuPosition() const
 
 void SMenuAnchor::SetMenuPlacement(TAttribute<EMenuPlacement> InMenuPlacement)
 {
-	if (!Placement.IsSet() || !Placement.IdenticalTo(InMenuPlacement))
-	{
-		Placement = InMenuPlacement;
-		Invalidate(EInvalidateWidget::Layout);
-	}
+	PlacementAttribute.Assign(*this, MoveTemp(InMenuPlacement));
 }
 
 void SMenuAnchor::SetFitInWindow(bool bFit)
@@ -695,6 +699,7 @@ SMenuAnchor::SMenuAnchor()
 	, MethodInUse()
 	, LocalPopupPosition( FVector2D::ZeroVector )
 	, Children(this)
+	, PlacementAttribute(*this)
 {
 }
 

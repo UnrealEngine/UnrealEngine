@@ -23,6 +23,11 @@ DECLARE_DELEGATE_OneParam(FOnIsOpenChanged, bool)
 
 
 
+template <>
+struct TWidgetTypeTraits<class SMenuAnchor>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
 
 /**
  * A PopupAnchor summons a Popup relative to its content.
@@ -30,6 +35,7 @@ DECLARE_DELEGATE_OneParam(FOnIsOpenChanged, bool)
  */
 class SMenuAnchor : public SPanel, public IMenuHost
 {
+	SLATE_DECLARE_WIDGET_API(SMenuAnchor, SPanel, SLATE_API)
 public:
 	SLATE_BEGIN_ARGS( SMenuAnchor )
 		: _Content()
@@ -153,6 +159,11 @@ protected:
 
 	static SLATE_API TArray<TWeakPtr<IMenu>> OpenApplicationMenus;
 
+	TSlateAttributeRef<EMenuPlacement> GetPlacementAttribute() const
+	{
+		return TSlateAttributeRef<EMenuPlacement>{SharedThis(this), PlacementAttribute};
+	}
+
 protected:
 	struct FPopupPlacement
 	{
@@ -195,8 +206,11 @@ protected:
 	/** Callback invoked when the popup is being opened/closed */
 	FOnIsOpenChanged OnMenuOpenChanged;
 
+#if WITH_EDITORONLY_DATA
 	/** How should the popup be placed relative to the anchor. */
-	TAttribute<EMenuPlacement> Placement;
+	UE_DEPRECATED(5.8, "Use SetMenuPlacement / GetPlacementAttribute")
+	TSlateDeprecatedTAttribute<EMenuPlacement> Placement;
+#endif
 
 	/** Should the menu anchor fit inside the window? */
 	bool bFitInWindow;
@@ -238,4 +252,8 @@ protected:
 
 	/** The currently arranged children in the menu anchor.  Changes as the opened/closed state of the widget changes. */
 	TPanelChildren<FBasicLayoutWidgetSlot> Children;
+
+private:
+	/** How should the popup be placed relative to the anchor. */
+	TSlateAttribute<EMenuPlacement> PlacementAttribute;
 };

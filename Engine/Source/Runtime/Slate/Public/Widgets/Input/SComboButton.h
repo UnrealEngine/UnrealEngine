@@ -18,6 +18,12 @@ DECLARE_DELEGATE(FOnComboBoxOpened)
 class SButton;
 class SImage;
 
+template <>
+struct TWidgetTypeTraits<class SComboButton>
+{
+	static constexpr bool SupportsInvalidation() { return true; }
+};
+
 /**
  * A button that, when clicked, brings up a popup.
  */

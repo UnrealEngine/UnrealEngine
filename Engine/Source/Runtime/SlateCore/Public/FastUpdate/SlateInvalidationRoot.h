@@ -119,6 +119,9 @@ public:
 	/** @return the cached draw elements for this window and its widget hierarchy */
 	SLATECORE_API FSlateInvalidationResult PaintInvalidationRoot(const FSlateInvalidationContext& Context);
 
+	/** @return if the InvalidationRoot is currently updating the attributes. */
+	bool IsProcessingAttributeUpdate() const { return bProcessingAttributeUpdate; }
+
 	void OnWidgetDestroyed(const SWidget* Widget);
 
 	SLATECORE_API void Advanced_ResetInvalidation(bool bClearResourcesImmediately);

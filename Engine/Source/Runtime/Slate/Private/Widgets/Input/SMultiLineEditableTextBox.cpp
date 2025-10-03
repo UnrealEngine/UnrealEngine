@@ -450,6 +450,11 @@ void SMultiLineEditableTextBox::SetError( const FString& InError )
 	ErrorReporting->SetError( InError );
 }
 
+bool SMultiLineEditableTextBox::HasError() const
+{
+	return ErrorReporting && ErrorReporting->HasError();
+}
+
 /** @return Border image for the text box based on the hovered and focused state */
 const FSlateBrush* SMultiLineEditableTextBox::GetBorderImage() const
 {

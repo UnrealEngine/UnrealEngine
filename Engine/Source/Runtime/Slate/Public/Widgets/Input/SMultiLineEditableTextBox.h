@@ -400,6 +400,7 @@ public:
 	 */
 	SLATE_API void SetError( const FText& InError );
 	SLATE_API void SetError( const FString& InError );
+	SLATE_API bool HasError() const;
 
 	// SWidget overrides
 	SLATE_API virtual bool SupportsKeyboardFocus() const override;
