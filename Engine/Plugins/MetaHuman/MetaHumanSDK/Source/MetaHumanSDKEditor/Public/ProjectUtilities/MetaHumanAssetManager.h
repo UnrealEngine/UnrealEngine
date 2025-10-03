@@ -120,6 +120,18 @@ struct FMetaHumanAggregateDetails
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
 	int32 NumUniqueCharacters = 0;
 
+	/**
+	 * Number of Virtual Textures in this package
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	int32 NumVirtualTextures = 0;
+
+	/**
+	 * Number of Substrate-only materials in this package
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AssetDescription")
+	int32 NumSubstrateMaterials = 0;
+
 	// Grooms
 	/**
 	 * Number of grooms
