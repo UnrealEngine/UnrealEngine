@@ -2620,6 +2620,13 @@ void UCubeGridTool::RegisterActions(FInteractiveToolActionSet& ActionSet)
 		[this]() { RequestAction(ECubeGridToolAction::IncreaseGridPower); });
 
 	ActionSet.RegisterAction(this, ActionID++,
+		TEXT("AcceptAndStartNew"),
+		LOCTEXT("AcceptAndStartNewAction", "Accept and Start New"),
+		FText(),
+		EModifierKey::None, EKeys::N,
+		[this]() {RequestAction(ECubeGridToolAction::AcceptAndStartNew); });
+
+	ActionSet.RegisterAction(this, ActionID++,
 		TEXT("ToggleGizmoVisibility"),
 		LOCTEXT("ToggleGizmoVisibilityAction", "Toggle Gizmo Visibility"),
 		FText(),
