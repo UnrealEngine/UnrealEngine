@@ -955,12 +955,47 @@ namespace PV::Export::Internal
 		);
 	}
 
+	void AddCollisionToStaticMesh(const FManagedArrayCollection& Collection, TObjectPtr<UStaticMesh> ExportMesh)
+	{
+		UBodySetup* BodySetup = ExportMesh->GetBodySetup();
+		if(!BodySetup)
+		{
+			BodySetup = NewObject<UBodySetup>(ExportMesh);
+		}
+		else
+		{
+			BodySetup->RemoveSimpleCollision();
+		}
+			
+		FKConvexElem ConvexElem;
+
+		FGeometryCollection GeoCollection;
+		Collection.CopyTo(&GeoCollection);
+		
+		TArray<FVector> Vertices;
+		for (const auto&Vertex : GeoCollection.Vertex)
+		{
+			Vertices.Add(FVector(Vertex));
+		}
+		
+		ConvexElem.VertexData = Vertices;
+		ConvexElem.UpdateElemBox();
+		BodySetup->AggGeom.ConvexElems.Add(ConvexElem);
+
+		BodySetup->bHasCookedCollisionData = true;
+		BodySetup->InvalidatePhysicsData();
+		BodySetup->CreatePhysicsMeshes();
+
+		ExportMesh->SetBodySetup(BodySetup);
+	}
+
 	bool ExportCollectionToStaticMesh(
 		TObjectPtr<UStaticMesh> ExportMesh,
 		const FManagedArrayCollection& Collection,
 		ENaniteShapePreservation InShapePreservation,
 		bool bBuildNaniteAssemblies,
 		bool bShouldExportFoliage,
+		bool bCollision,
 		TArray<UPackage*>& OutModifiedPackages,
 		const FStatusReportCallback& StatusReportCallback
 	)
@@ -986,6 +1021,11 @@ namespace PV::Export::Internal
 			Collection.CopyTo(&ExportedCollection);
 
 			DynamicMesh = CollectionToDynamicMesh(ExportedCollection);
+
+			if (bCollision)
+			{
+				AddCollisionToStaticMesh(ExportedCollection, ExportMesh);
+			}
 
 			if (!UpdateStage(EExportMeshStage::InitializingExportMesh, 0.5f))
 			{
@@ -1677,6 +1717,7 @@ namespace PV::Export
 				ExportParams.NaniteShapePreservation,
 				bCreateNaniteFoliage,
 				bShouldExportFoliage,
+				ExportParams.bCollision,
 				ModifiedPackages,
 				StatusReportCallback
 			))
