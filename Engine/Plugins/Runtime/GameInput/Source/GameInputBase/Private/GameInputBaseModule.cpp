@@ -77,6 +77,8 @@ void FGameInputBaseModule::StartupModule()
 
 #if GAME_INPUT_SUPPORT
 
+	UE_LOG(LogGameInput, Log, TEXT("Using GameInput Version: %d"), GAMEINPUT_API_VERSION);
+	
 #if PLATFORM_WINDOWS
 	// Check to see if the GameInput.dll exists...
 	// Search for the GameInput dll on desktop platforms. If for some reason it doesn't exist, then we shouldn't

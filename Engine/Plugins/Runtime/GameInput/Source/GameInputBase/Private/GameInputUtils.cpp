@@ -2,6 +2,8 @@
 
 #include "GameInputUtils.h"
 
+#include "GameInputDeveloperSettings.h"
+
 #if GAME_INPUT_SUPPORT
 
 namespace UE::GameInput
@@ -26,11 +28,21 @@ namespace UE::GameInput
 				FString::Printf(TEXT("%s"), ANSI_TO_TCHAR(Info->displayName)) :
 				TEXT("Unknown");
 #endif
+
+			// If we have a custom device setup for this, print that name too
+			const UGameInputDeveloperSettings* Settings = GetDefault<UGameInputDeveloperSettings>();
+
+			const FGameInputDeviceConfiguration* CustomDeviceConfig = Settings->FindDeviceConfiguration(Info);
+			const FString CustomHardwareId =
+				CustomDeviceConfig ?
+				FString::Printf(TEXT("(%s)"), *CustomDeviceConfig->OverriddenHardwareDeviceId) :
+				TEXT("");
 			
-			Result = FString::Printf(TEXT("%p   DeviceName: %s %s ProdId: %04x (%u) VendId: %04x (%u)"),
+			Result = FString::Printf(TEXT("%p   DeviceName: %s %s %s ProdId: %04x (%u) VendId: %04x (%u)"),
 				Device, 
 				*DeviceDisplayName,
 				bIsVirtualDevice ? TEXT("(virtual)") : TEXT(""),
+				*CustomHardwareId,
 				Info->productId, (uint32)Info->productId,
 				Info->vendorId, (uint32)Info->vendorId);
 		}
