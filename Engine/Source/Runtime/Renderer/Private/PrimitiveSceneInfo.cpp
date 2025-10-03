@@ -1187,19 +1187,23 @@ int32 CacheRayTracingMeshCommands(
 	{
 		// Cache ray tracing mesh commands in FPrimitiveSceneInfo
 
-		int32 LODCount = 0;
+		const int32 LODCount = EnumHasAnyFlags(Flags, ERayTracingPrimitiveFlags::CacheInstances) ? 1 : SceneInfo->GetStaticRayTracingGeometryNum();
 
 		if (RayTracingInstance.Materials.Num() > 0)
 		{
-			// TODO: LOD w/ screen size support. Probably needs another array parallel to RayTracingInstances
-			// We assume it is exactly 1 LOD now (true for Nanite proxies)
-			LODCount = 1;
+			for (const FMeshBatch& Mesh : RayTracingInstance.Materials)
+			{
+				check(Mesh.LODIndex < LODCount);
+			}
 		}
-		else
+		else if(!SceneInfo->StaticMeshes.IsEmpty())
 		{
+			// Keeping old behavior for one UE release. 
+			ensureMsgf(false, TEXT("GetCachedRayTracingInstance(...) must return materials when using static instances code path."));
+
 			for (const FStaticMeshBatch& Mesh : SceneInfo->StaticMeshes)
 			{
-				LODCount = LODCount < (Mesh.LODIndex + 1) ? (Mesh.LODIndex + 1) : LODCount;
+				check(Mesh.LODIndex < LODCount);
 			}
 		}
 
@@ -1224,7 +1228,8 @@ int32 CacheRayTracingMeshCommands(
 		}
 		else
 		{
-			for (const FStaticMeshBatch& Mesh : SceneInfo->StaticMeshes) // TODO: Handle !RayTracingProxy->bUsingRenderingLODs
+			// Keeping old behavior for one UE release. 
+			for (const FStaticMeshBatch& Mesh : SceneInfo->StaticMeshes)
 			{
 				CacheRayTracingMeshBatch(Mesh, SceneInfo, RayTracingLODData, Commands, CommandContext, RayTracingMeshProcessor, DeferredData);
 			}
