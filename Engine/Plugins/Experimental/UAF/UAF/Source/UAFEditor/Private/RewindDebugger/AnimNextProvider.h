@@ -74,12 +74,11 @@ public:
 	const FPropertyDescriptionData* GetPropertyDescriptionData(uint32 PropertyDescriptionHash) const { return HashToPropertyDescriptionDataMap.Find(PropertyDescriptionHash);}
 
 	void EnumerateChildInstances(uint64 InstanceId, TFunctionRef<void(const FDataInterfaceData&)> Callback) const;
-	void EnumerateDataInterfaces(const double StartTime, TFunctionRef<void(const TSharedRef<const FDataInterfaceData>)> Callback) const;
 
 private:
 	TraceServices::IAnalysisSession& Session;
 
-	TMap<uint64, uint64> ComponentIdToSystemId;
+	TMap<uint64, uint64> ComponentIdToModuleId;
 	TMap<uint64, TSharedRef<FDataInterfaceData>> DataInterfaceData;
 	TMap<uint64, TArray<TSharedRef<FDataInterfaceData>>> HostToChildDataMap;
 	TMap<uint32, FPropertyDescriptionData> HashToPropertyDescriptionDataMap;

@@ -17,9 +17,9 @@ void FAnimNextProvider::AppendInstance(uint64 InstanceId, uint64 HostInstanceId,
 {
 	Session.WriteAccessCheck();
 
-	if (HostInstanceId == OuterObjectId)
+	if (HostInstanceId == 0)
 	{
-		ComponentIdToSystemId.Add(OuterObjectId, InstanceId);
+		ComponentIdToModuleId.Add(OuterObjectId, InstanceId);
 	}
 
 	TSharedRef<FDataInterfaceData> Data = MakeShared<FDataInterfaceData>(Session);
@@ -70,7 +70,7 @@ bool FAnimNextProvider::GetModuleId(uint64 ComponentId, uint64& OutModuleId) con
 {
 	Session.ReadAccessCheck();
 	
-	if (const uint64* Id = ComponentIdToSystemId.Find(ComponentId))
+	if (const uint64* Id = ComponentIdToModuleId.Find(ComponentId))
 	{
 		OutModuleId = *Id;
 		return true;
@@ -101,19 +101,6 @@ void FAnimNextProvider::EnumerateChildInstances(uint64 InstanceId, TFunctionRef<
 		}
 	}
 
-}
-
-void FAnimNextProvider::EnumerateDataInterfaces(const double InStartTime, TFunctionRef<void(const TSharedRef<const FDataInterfaceData>)> Callback) const
-{
-	Session.ReadAccessCheck();
-
-	for (const auto& [InstanceId, InterfaceData] : DataInterfaceData)
-	{
-		if (InterfaceData->StartTime <= InStartTime && InterfaceData->EndTime >= InStartTime)
-		{
-			Callback(InterfaceData);
-		}
-	}
 }
 
 #undef LOCTEXT_NAMESPACE

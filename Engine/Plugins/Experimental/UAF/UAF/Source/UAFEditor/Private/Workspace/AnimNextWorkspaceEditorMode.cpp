@@ -6,25 +6,21 @@
 #include "AnimNextRigVMAsset.h"
 #include "AnimNextRigVMAssetEditorData.h"
 #include "AnimNextScopedCompileJob.h"
-#include "Component/AnimNextComponent.h"
 #include "ContextObjectStore.h"
 #include "EditorModeManager.h"
 #include "IAssetCompilationHandler.h"
 #include "InteractiveToolManager.h"
 #include "IWorkspaceEditor.h"
 #include "IWorkspaceEditorModule.h"
-#include "Modules/ModuleManager.h"
 #include "RigVMCommands.h"
 #include "RigVMCore/RigVMGraphFunctionHost.h"
 #include "RigVMModel/Nodes/RigVMFunctionReferenceNode.h"
+#include "UncookedOnlyUtils.h"
+#include "Logging/MessageLog.h"
+#include "Modules/ModuleManager.h"
 #include "Toolkits/AssetEditorToolkitMenuContext.h"
 #include "Toolkits/BaseToolkit.h"
-#include "ToolMenus.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
-#include "UAF/Workspace/RewindDebuggerExtension.h"
-#include "UAF/Workspace/SDebugObjectSelector.h"
-#include "UObject/UObjectIterator.h"
-#include "UncookedOnlyUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextWorkspaceEditorMode)
 
@@ -68,21 +64,6 @@ void UAnimNextWorkspaceEditorMode::Enter()
 	}
 
 	UpdateCompileStatus();
-	
-	RewindDebuggerExtension = MakeShared<UE::UAF::Editor::FRewindDebuggerWorkspaceExtension>();
-	IModularFeatures::Get().RegisterModularFeature(IRewindDebuggerExtension::ModularFeatureName, RewindDebuggerExtension.Get());
-	
-	if (UToolMenu* Menu = UToolMenus::Get()->ExtendMenu(WorkspaceEditor->GetToolMenuToolbarName()))
-	{
-		FToolMenuSection& DebugSection = Menu->AddSection("Debug", FText::GetEmpty(), FToolMenuInsert("WorkspaceOperations", EToolMenuInsertType::After));
-
-		TSharedRef<UE::UAF::Editor::SDebugObjectSelector> DebugObjectSelectorWidget = SNew(UE::UAF::Editor::SDebugObjectSelector)
-			.GetDebugObjects_UObject(this, &UAnimNextWorkspaceEditorMode::GetDebugObjects);
-
-		DebugObjectSelector = DebugObjectSelectorWidget;
-
-		DebugSection.AddEntry(FToolMenuEntry::InitWidget("DebugObjectSelector", DebugObjectSelectorWidget, FText::GetEmpty(), true, false, true));
-	}
 }
 
 void UAnimNextWorkspaceEditorMode::Exit()
@@ -96,11 +77,6 @@ void UAnimNextWorkspaceEditorMode::Exit()
 		CommandList->UnmapAction(RigVMCommands.AutoCompile);
 		CommandList->UnmapAction(RigVMCommands.CompileWholeWorkspace);
 		CommandList->UnmapAction(RigVMCommands.CompileDirtyFiles);
-
-		if (UToolMenu* Menu = UToolMenus::Get()->ExtendMenu(WorkspaceEditor->GetToolMenuToolbarName()))
-		{
-			Menu->RemoveSection("Debug");
-		}
 	}
 
 	Super::Exit();
@@ -128,8 +104,6 @@ void UAnimNextWorkspaceEditorMode::Exit()
 	}
 
 	WeakAssets.Reset();
-
-	IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerExtension::ModularFeatureName, RewindDebuggerExtension.Get());
 }
 
 void UAnimNextWorkspaceEditorMode::BindCommands()
@@ -461,51 +435,6 @@ TSharedPtr<UE::UAF::Editor::IAssetCompilationHandler> UAnimNextWorkspaceEditorMo
 	}
 
 	return nullptr;
-}
-
-void UAnimNextWorkspaceEditorMode::GetDebugObjects(TArray<UObject*>& OutObjects)
-{
-	for (TObjectIterator<UAnimNextComponent> It; It; ++It)
-	{
-		UAnimNextComponent* Object = *It;
-
-		UWorld* World = Object->GetWorld();
-		if (!World || Object->HasAnyFlags(RF_ClassDefaultObject))
-		{
-			continue;
-		}
-
-		bool bPendingKill = false;
-		UObject* Outer = Object;
-		do
-		{
-			bPendingKill = !IsValid(Outer);
-			Outer = Outer->GetOuter();
-		}
-		while (!bPendingKill && Outer != nullptr);
-
-		if (bPendingKill)
-		{
-			continue;
-		}
-
-		if (World->WorldType != EWorldType::PIE)
-		{
-			continue;
-		}
-		
-		OutObjects.Add(Object);
-	}
-}
-
-TSharedPtr<UE::UAF::Editor::FRewindDebuggerWorkspaceExtension> UAnimNextWorkspaceEditorMode::GetRewindDebuggerExtension()
-{
-	return RewindDebuggerExtension;
-}
-
-TSharedPtr<UE::UAF::Editor::IDebugObjectSelector> UAnimNextWorkspaceEditorMode::GetDebugObjectSelector()
-{
-	return DebugObjectSelector;
 }
 
 #undef LOCTEXT_NAMESPACE
