@@ -51,7 +51,7 @@ bool UPCGMetadataPartitionKernel::IsKernelDataValid(FPCGContext* InContext) cons
 
 		if (!bPresentOnAllData)
 		{
-			if (!InputDesc->DataDescs.IsEmpty())
+			if (!InputDesc->GetDataDescriptions().IsEmpty())
 			{
 				PCG_KERNEL_VALIDATION_ERR(InContext, GetSettings(), FText::Format(
 					LOCTEXT("PartitionAttributeMissing", "Partition attribute was not present on all incoming data."),
@@ -69,7 +69,7 @@ bool UPCGMetadataPartitionKernel::IsKernelDataValid(FPCGContext* InContext) cons
 			return false;
 		}
 
-		if (AttributeDesc.AttributeKey.Type != EPCGKernelAttributeType::StringKey)
+		if (AttributeDesc.GetAttributeKey().GetType() != EPCGKernelAttributeType::StringKey)
 		{
 			PCG_KERNEL_VALIDATION_ERR(Context, GetSettings(), FText::Format(
 				LOCTEXT("PartitionAttributeTypeInvalid", "Attribute '{0}' not usable for partitioning, only attributes of type String Key are currently supported."),
@@ -101,7 +101,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGMetadataPartitionKernel::ComputeOut
 		return nullptr;
 	}
 
-	if (InputPinDesc->DataDescs.IsEmpty())
+	if (InputPinDesc->GetDataDescriptions().IsEmpty())
 	{
 		UE_LOG(LogPCG, Verbose, TEXT("UPCGMetadataPartitionKernel: No analysis data found from count kernel."));
 		return nullptr;
@@ -109,10 +109,10 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGMetadataPartitionKernel::ComputeOut
 
 	const TArray<int32> AnalysisDataIndices = InBinding->GetPinInputDataIndices(this, PCGMetadataPartitionConstants::ElementCountsPinLabel);
 
-	if (AnalysisDataIndices.Num() != InputPinDesc->DataDescs.Num())
+	if (AnalysisDataIndices.Num() != InputPinDesc->GetDataDescriptions().Num())
 	{
 		UE_LOG(LogPCG, Error, TEXT("UPCGMetadataPartitionKernel: Number of received analysis data items (%d) does not match input data count (%d)."),
-			AnalysisDataIndices.Num(), InputPinDesc->DataDescs.Num());
+			AnalysisDataIndices.Num(), InputPinDesc->GetDataDescriptions().Num());
 		return nullptr;
 	}
 
@@ -169,13 +169,13 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGMetadataPartitionKernel::ComputeOut
 		{
 			if (AttributeValueToCount[Value] > 0)
 			{
-				FPCGDataDesc& DataDesc = OutDataDesc->DataDescs.Emplace_GetRef(EPCGDataType::Point, AttributeValueToCount[Value]);
-				DataDesc.AttributeDescs.Append(InputPinDesc->DataDescs[DataIndex].AttributeDescs);
-				DataDesc.AllocateProperties(InputPinDesc->DataDescs[DataIndex].GetAllocatedProperties());
+				FPCGDataDesc& DataDesc = OutDataDesc->GetDataDescriptionsMutable().Emplace_GetRef(EPCGDataType::Point, AttributeValueToCount[Value]);
+				DataDesc.GetAttributeDescriptionsMutable().Append(InputPinDesc->GetDataDescriptions()[DataIndex].GetAttributeDescriptions());
+				DataDesc.AllocateProperties(InputPinDesc->GetDataDescriptions()[DataIndex].GetAllocatedProperties());
 
-				for (FPCGKernelAttributeDesc& AttributeDesc : DataDesc.AttributeDescs)
+				for (FPCGKernelAttributeDesc& AttributeDesc : DataDesc.GetAttributeDescriptionsMutable())
 				{
-					if (AttributeDesc.AttributeId == PartitionAttributeId)
+					if (AttributeDesc.GetAttributeId() == PartitionAttributeId)
 					{
 						// By definition each data emitted by the partition node will have a single value for this attribute.
 						AttributeDesc.SetStringKeys(MakeConstArrayView(&Value, 1));

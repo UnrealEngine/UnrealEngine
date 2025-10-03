@@ -182,9 +182,12 @@ bool UPCGCopyPointsDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* I
 			return true;
 		}
 
+		const TConstArrayView<FPCGDataDesc> SourceDataDescs = SourcePinDesc->GetDataDescriptions();
+		const TConstArrayView<FPCGDataDesc> TargetDataDescs = TargetPinDesc->GetDataDescriptions();
+
 		const bool bCopyEachSourceOnEveryTarget = KernelParams->GetValueBool(GET_MEMBER_NAME_CHECKED(UPCGCopyPointsSettings, bCopyEachSourceOnEveryTarget));
 
-		const int32 NumOutputs = bCopyEachSourceOnEveryTarget ? SourcePinDesc->DataDescs.Num() * TargetPinDesc->DataDescs.Num() : FMath::Max(SourcePinDesc->DataDescs.Num(), TargetPinDesc->DataDescs.Num());
+		const int32 NumOutputs = bCopyEachSourceOnEveryTarget ? SourceDataDescs.Num() * TargetDataDescs.Num() : FMath::Max(SourceDataDescs.Num(), TargetDataDescs.Num());
 		SourceAndTargetDataIndices.Reserve(NumOutputs);
 
 		const UPCGParamData* AnalysisResultsData = Cast<UPCGParamData>(InBinding->GetInputDataCollection().TaggedData[AnalysisDataIndex].Data);
@@ -197,11 +200,11 @@ bool UPCGCopyPointsDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* I
 		{
 			if (bCopyEachSourceOnEveryTarget)
 			{
-				for (int32 S = 0; S < SourcePinDesc->DataDescs.Num(); ++S)
+				for (int32 S = 0; S < SourceDataDescs.Num(); ++S)
 				{
-					for (int32 T = 0; T < TargetPinDesc->DataDescs.Num(); ++T)
+					for (int32 T = 0; T < TargetDataDescs.Num(); ++T)
 					{
-						if (SelectedFlagsAttribute->GetValue(S * TargetPinDesc->DataDescs.Num() + T))
+						if (SelectedFlagsAttribute->GetValue(S * TargetDataDescs.Num() + T))
 						{
 							SourceAndTargetDataIndices.Emplace(S, T);
 						}
@@ -212,8 +215,8 @@ bool UPCGCopyPointsDataProvider::PrepareForExecute_GameThread(UPCGDataBinding* I
 			{
 				for (int32 OutputIndex = 0; OutputIndex < NumOutputs; ++OutputIndex)
 				{
-					const int32 S = FMath::Clamp(OutputIndex, 0, SourcePinDesc->DataDescs.Num() - 1);
-					const int32 T = FMath::Clamp(OutputIndex, 0, TargetPinDesc->DataDescs.Num() - 1);
+					const int32 S = FMath::Clamp(OutputIndex, 0, SourceDataDescs.Num() - 1);
+					const int32 T = FMath::Clamp(OutputIndex, 0, TargetDataDescs.Num() - 1);
 
 					if (SelectedFlagsAttribute->GetValue(OutputIndex))
 					{

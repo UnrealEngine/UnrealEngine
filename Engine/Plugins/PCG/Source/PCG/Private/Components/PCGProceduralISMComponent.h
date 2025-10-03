@@ -28,7 +28,7 @@ struct FPCGContext;
 struct FPrimitiveSceneDesc;
 struct FPrimitiveSceneProxyDesc;
 
-/** Experimental instanced primitive that is not backed by CPU instance data. Instance data must be written direct to the GPU scene. */
+/** Instanced primitive that is not backed by CPU instance data. Instance data must be written direct to the GPU scene. */
 UCLASS(ClassGroup = Rendering, meta = (BlueprintSpawnableComponent), Blueprintable, MinimalAPI, hideCategories = (Collision, Cooking, HLOD, MeshPainting, Navigation, Physics, RayTracing))
 class UPCGProceduralISMComponent : public UStaticMeshComponent
 {

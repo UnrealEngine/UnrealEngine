@@ -117,9 +117,9 @@ bool UPCGDataLabelResolverDataProvider::PrepareForExecute_GameThread(UPCGDataBin
 			// Initialize with invalid indices. The data IDs are not ordered.
 			DataIdToDataIndexMap[LabelIndex] = INDEX_NONE;
 
-			for (int32 InputDataIndex = 0; InputDataIndex < PinDataDesc->DataDescs.Num(); ++InputDataIndex)
+			for (int32 InputDataIndex = 0; InputDataIndex < PinDataDesc->GetDataDescriptions().Num(); ++InputDataIndex)
 			{
-				for (const int32 TagStringKey : PinDataDesc->DataDescs[InputDataIndex].TagStringKeys)
+				for (const int32 TagStringKey : PinDataDesc->GetDataDescriptions()[InputDataIndex].GetTagStringKeys())
 				{
 					if (StringTable[TagStringKey] == PrefixedLabel)
 					{

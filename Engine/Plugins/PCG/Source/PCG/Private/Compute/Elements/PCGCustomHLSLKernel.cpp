@@ -266,14 +266,14 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCustomHLSLKernel::ComputeOutputBind
 		OutDataDesc = FPCGDataCollectionDesc::MakeShared();
 
 		// Generators always produce a single point data with known point count.
-		OutDataDesc->DataDescs.Emplace(EPCGDataType::Point, KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElements)));
+		OutDataDesc->GetDataDescriptionsMutable().Emplace(EPCGDataType::Point, KernelParams->GetValueInt(GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElements)));
 	}
 	else if (InOutputPinLabel == FirstOutputPinLabel && CustomHLSLSettings->KernelType == EPCGKernelType::TextureGenerator)
 	{
 		OutDataDesc = FPCGDataCollectionDesc::MakeShared();
 
 		// Generators always produce a single texture data with known size.
-		OutDataDesc->DataDescs.Emplace(EPCGDataType::BaseTexture, FIntVector4(CustomHLSLSettings->NumElements2D.X, CustomHLSLSettings->NumElements2D.Y, 0, 0));
+		OutDataDesc->GetDataDescriptionsMutable().Emplace(EPCGDataType::BaseTexture, FIntVector4(CustomHLSLSettings->NumElements2D.X, CustomHLSLSettings->NumElements2D.Y, 0, 0));
 	}
 	else if (ensure(OutputPinProperties))
 	{
@@ -298,14 +298,14 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCustomHLSLKernel::ComputeOutputBind
 	// from matching attribute names (across all input pins), and then fall back to collecting keys from all string key attributes across all inputs.
 	bool bOutputHasStringKeys = false;
 
-	for (const FPCGDataDesc& DataDesc : OutDataDesc->DataDescs)
+	for (const FPCGDataDesc& DataDesc : OutDataDesc->GetDataDescriptions())
 	{
 		auto HasStringKey = [](const FPCGKernelAttributeDesc& InAttributeDesc)
 		{
-			return InAttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::StringKey || InAttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::Name;
+			return InAttributeDesc.GetAttributeKey().GetType() == EPCGKernelAttributeType::StringKey || InAttributeDesc.GetAttributeKey().GetType() == EPCGKernelAttributeType::Name;
 		};
 
-		if (DataDesc.AttributeDescs.FindByPredicate(HasStringKey))
+		if (DataDesc.GetAttributeDescriptions().FindByPredicate(HasStringKey))
 		{
 			bOutputHasStringKeys = true;
 			break;
@@ -329,11 +329,11 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCustomHLSLKernel::ComputeOutputBind
 
 			bool bFoundStringKeyAttribute = false;
 
-			for (FPCGDataDesc& DataDesc : OutDataDesc->DataDescs)
+			for (FPCGDataDesc& DataDesc : OutDataDesc->GetDataDescriptionsMutable())
 			{
-				for (FPCGKernelAttributeDesc& AttributeDesc : DataDesc.AttributeDescs)
+				for (FPCGKernelAttributeDesc& AttributeDesc : DataDesc.GetAttributeDescriptionsMutable())
 				{
-					bFoundStringKeyAttribute |= (AttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::StringKey || AttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::Name);
+					bFoundStringKeyAttribute |= (AttributeDesc.GetAttributeKey().GetType() == EPCGKernelAttributeType::StringKey || AttributeDesc.GetAttributeKey().GetType() == EPCGKernelAttributeType::Name);
 				}
 			}
 
@@ -345,11 +345,11 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCustomHLSLKernel::ComputeOutputBind
 
 		if (!RelevantInputDataDescs.IsEmpty())
 		{
-			for (FPCGDataDesc& DataDesc : OutDataDesc->DataDescs)
+			for (FPCGDataDesc& DataDesc : OutDataDesc->GetDataDescriptionsMutable())
 			{
-				for (FPCGKernelAttributeDesc& AttributeDesc : DataDesc.AttributeDescs)
+				for (FPCGKernelAttributeDesc& AttributeDesc : DataDesc.GetAttributeDescriptionsMutable())
 				{
-					if (AttributeDesc.AttributeKey.Type != EPCGKernelAttributeType::StringKey && AttributeDesc.AttributeKey.Type != EPCGKernelAttributeType::Name)
+					if (AttributeDesc.GetAttributeKey().GetType() != EPCGKernelAttributeType::StringKey && AttributeDesc.GetAttributeKey().GetType() != EPCGKernelAttributeType::Name)
 					{
 						continue;
 					}
@@ -360,12 +360,12 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCustomHLSLKernel::ComputeOutputBind
 					{
 						// Try to find string keys for matching attributes on inputs. E.g. if we are processing an output attribute named 'MeshPath',
 						// look at data on all input pins for an attribute named MeshPath and assume we could use any of its values - copy the string keys.
-						for (const FPCGDataDesc& InputDataDesc : InputPinDataDesc->DataDescs)
+						for (const FPCGDataDesc& InputDataDesc : InputPinDataDesc->GetDataDescriptions())
 						{
-							for (const FPCGKernelAttributeDesc& InputAttributeDesc : InputDataDesc.AttributeDescs)
+							for (const FPCGKernelAttributeDesc& InputAttributeDesc : InputDataDesc.GetAttributeDescriptions())
 							{
-								const bool bIsString = InputAttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::StringKey || InputAttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::Name;
-								if (bIsString && InputAttributeDesc.AttributeKey.Identifier == AttributeDesc.AttributeKey.Identifier)
+								const bool bIsString = InputAttributeDesc.GetAttributeKey().GetType() == EPCGKernelAttributeType::StringKey || InputAttributeDesc.GetAttributeKey().GetType() == EPCGKernelAttributeType::Name;
+								if (bIsString && InputAttributeDesc.GetAttributeKey().GetIdentifier() == AttributeDesc.GetAttributeKey().GetIdentifier())
 								{
 									AttributeDesc.AddUniqueStringKeys(InputAttributeDesc.GetUniqueStringKeys());
 									bFoundMatchingAttribute = true;
@@ -383,11 +383,11 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCustomHLSLKernel::ComputeOutputBind
 						{
 							// Try to find string keys for matching attributes on inputs. E.g. if we are processing an output attribute named 'MeshPath',
 							// look at data on all input pins for an attribute named MeshPath and assume we could use any of its values - copy the string keys.
-							for (const FPCGDataDesc& InputDataDesc : InputPinDataDesc->DataDescs)
+							for (const FPCGDataDesc& InputDataDesc : InputPinDataDesc->GetDataDescriptions())
 							{
-								for (const FPCGKernelAttributeDesc& InputAttributeDesc : InputDataDesc.AttributeDescs)
+								for (const FPCGKernelAttributeDesc& InputAttributeDesc : InputDataDesc.GetAttributeDescriptions())
 								{
-									if (InputAttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::StringKey || InputAttributeDesc.AttributeKey.Type == EPCGKernelAttributeType::Name)
+									if (InputAttributeDesc.GetAttributeKey().GetType() == EPCGKernelAttributeType::StringKey || InputAttributeDesc.GetAttributeKey().GetType() == EPCGKernelAttributeType::Name)
 									{
 										AttributeDesc.AddUniqueStringKeys(InputAttributeDesc.GetUniqueStringKeys());
 									}
@@ -654,7 +654,7 @@ int UPCGCustomHLSLKernel::ComputeThreadCount(const UPCGDataBinding* InBinding) c
 			if (const FPCGPinPropertiesGPU* OutputPin = CustomHLSLSettings->OutputPins.IsEmpty() ? nullptr : &CustomHLSLSettings->OutputPins[0])
 			{
 				const TSharedPtr<const FPCGDataCollectionDesc> Desc = InBinding->GetCachedKernelPinDataDesc(this, OutputPin->Label, /*bIsInput=*/false);
-				ThreadCount = Desc ? OutputPin->GetElementCountMultiplier() * Desc->ComputeTotalElementCount(OutputPin->AllowedTypes) : 0;
+				ThreadCount = Desc ? OutputPin->GetElementCountMultiplier() * Desc->ComputeTotalElementCount() : 0;
 			}
 		}
 		else if (CustomHLSLSettings->DispatchThreadCount == EPCGDispatchThreadCount::FromProductOfInputPins)
@@ -944,9 +944,7 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 			}
 
 			// Add the attribute if it hasn't already been referenced.
-			FPCGKernelAttributeKey Key;
-			Key.Type = static_cast<EPCGKernelAttributeType>(AttributeType);
-			Key.SetSelector(FPCGAttributePropertySelector::CreateSelectorFromString(NameStr));
+			const FPCGKernelAttributeKey Key(FPCGAttributePropertySelector::CreateSelectorFromString(NameStr), static_cast<EPCGKernelAttributeType>(AttributeType));
 
 			if (Key.IsValid())
 			{
@@ -1531,7 +1529,7 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 
 	for (const FPCGKernelAttributeKey& AttributeKey : KernelAttributeKeys)
 	{
-		if (AttributeKey.Type == EPCGKernelAttributeType::Invalid)
+		if (AttributeKey.GetType() == EPCGKernelAttributeType::Invalid)
 		{
 			const UEnum* AttributeTypeEnum = StaticEnum<EPCGKernelAttributeType>();
 			check(AttributeTypeEnum);
@@ -1539,8 +1537,8 @@ bool UPCGCustomHLSLKernel::PerformStaticValidation()
 #if PCG_KERNEL_LOGGING_ENABLED
 			AddStaticLogEntry(FText::Format(
 				LOCTEXT("InvalidAttributeTypeNone", "Attribute '{0}' has invalid GPU attribute type '{1}', check the 'Attributes to Create' array on your pins."),
-				FText::FromName(AttributeKey.Identifier.Name),
-				FText::FromString(AttributeTypeEnum->GetNameStringByValue(static_cast<int64>(AttributeKey.Type)))),
+				FText::FromName(AttributeKey.GetIdentifier().Name),
+				FText::FromString(AttributeTypeEnum->GetNameStringByValue(static_cast<int64>(AttributeKey.GetType())))),
 				EPCGKernelLogVerbosity::Error);
 #endif
 			return false;
@@ -1867,14 +1865,14 @@ bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* Out
 				bool bFoundMatchingAttributeName = false;
 
 				// Verify that the attribute exists on at least one data in pin data collection.
-				for (const FPCGDataDesc& DataDesc : PinDesc->DataDescs)
+				for (const FPCGDataDesc& DataDesc : PinDesc->GetDataDescriptions())
 				{
-					AttrDesc = DataDesc.AttributeDescs.FindByPredicate([&AttrKey, &bFoundMatchingAttributeName](const FPCGKernelAttributeDesc& Desc)
+					AttrDesc = DataDesc.GetAttributeDescriptions().FindByPredicate([&AttrKey, &bFoundMatchingAttributeName](const FPCGKernelAttributeDesc& Desc)
 					{
-						const bool bAttributeNameMatches = Desc.AttributeKey.Identifier == AttrKey.Identifier;
+						const bool bAttributeNameMatches = Desc.GetAttributeKey().GetIdentifier() == AttrKey.GetIdentifier();
 						bFoundMatchingAttributeName |= bAttributeNameMatches;
 
-						return bAttributeNameMatches && Desc.AttributeKey.Type == AttrKey.Type;
+						return bAttributeNameMatches && Desc.GetAttributeKey().GetType() == AttrKey.GetType();
 					});
 
 					if (AttrDesc)
@@ -1883,7 +1881,7 @@ bool UPCGCustomHLSLKernel::AreAttributesValid(FPCGContext* InContext, FText* Out
 					}
 				}
 
-				if (!AttrDesc && !PinDesc->DataDescs.IsEmpty())
+				if (!AttrDesc && !PinDesc->GetDataDescriptions().IsEmpty())
 				{
 #if PCG_KERNEL_LOGGING_ENABLED
 					if (OutErrorText)
@@ -1943,7 +1941,7 @@ int UPCGCustomHLSLKernel::GetElementCountForInputPin(const FPCGPinProperties& In
 
 	const TSharedPtr<const FPCGDataCollectionDesc> InputDesc = InBinding->GetCachedKernelPinDataDesc(this, InInputPinProps.Label, /*bIsInputPin=*/true);
 
-	return InputDesc ? InputDesc->ComputeTotalElementCount(InInputPinProps.AllowedTypes) : 0;
+	return InputDesc ? InputDesc->ComputeTotalElementCount() : 0;
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -45,13 +45,24 @@ struct FPCGKernelAttributeKey
 		, Type(InType)
 	{}
 
-	explicit FPCGKernelAttributeKey(const FPCGAttributePropertySelector& InSelector, EPCGKernelAttributeType InType);
+	PCG_API explicit FPCGKernelAttributeKey(const FPCGAttributePropertySelector& InSelector, EPCGKernelAttributeType InType);
+
+	const FPCGAttributeIdentifier& GetIdentifier() const { return Identifier; }
+	EPCGKernelAttributeType GetType() const { return Type; }
 
 	/** To be called everytime the Selector changes, to update the Identifier. Return true if it has changed. */
 	bool UpdateIdentifierFromSelector();
-	
+
+	PCG_API bool IsValid() const;
+
+	PCG_API bool operator==(const FPCGKernelAttributeKey& Other) const;
+
+	PCG_API friend uint32 GetTypeHash(const FPCGKernelAttributeKey& In);
+
+private:
 	void SetSelector(const FPCGAttributePropertySelector& InSelector);
 
+private:
 	/** Cached identifier. Need to be updated if the Selector ever change. */
 	UPROPERTY()
 	FPCGAttributeIdentifier Identifier;
@@ -59,13 +70,6 @@ struct FPCGKernelAttributeKey
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (DisplayAfter = "Attribute"))
 	EPCGKernelAttributeType Type = EPCGKernelAttributeType::Float;
 
-	bool IsValid() const;
-
-	bool operator==(const FPCGKernelAttributeKey& Other) const;
-
-	friend uint32 GetTypeHash(const FPCGKernelAttributeKey& In);
-
-protected:
 	/** Selector to specify which attribute to create and on which domain. At the moment, only support `@Data` domains or no domain (default one). */
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (PCG_DiscardPropertySelection, PCG_DiscardExtraSelection))
 	FPCGAttributePropertyOutputNoSourceSelector Name;
@@ -93,7 +97,7 @@ struct FPCGKernelAttributeTable
 	void DebugLog() const;
 #endif
 
-protected:
+private:
 	UPROPERTY()
 	TArray<FPCGKernelAttributeKey> AttributeTable;
 };
@@ -104,15 +108,15 @@ struct FPCGKernelAttributeDesc
 public:
 	FPCGKernelAttributeDesc() = default;
 
-	explicit FPCGKernelAttributeDesc(int32 InIndex, EPCGKernelAttributeType InType, FPCGAttributeIdentifier InIdentifier)
-		: AttributeId(InIndex)
-		, AttributeKey(InIdentifier, InType)
+	explicit FPCGKernelAttributeDesc(int32 InAttributeId, EPCGKernelAttributeType InAttributeType, FPCGAttributeIdentifier InAttributeIdentifier)
+		: AttributeId(InAttributeId)
+		, AttributeKey(InAttributeIdentifier, InAttributeType)
 	{
 	}
 
-	explicit FPCGKernelAttributeDesc(int32 InIndex, EPCGKernelAttributeType InType, FPCGAttributeIdentifier InIdentifier, const TArray<int32>* InUniqueStringKeys)
-		: AttributeId(InIndex)
-		, AttributeKey(InIdentifier, InType)
+	explicit FPCGKernelAttributeDesc(int32 InAttributeId, EPCGKernelAttributeType InAttributeType, FPCGAttributeIdentifier InAttributeIdentifier, const TArray<int32>* InUniqueStringKeys)
+		: AttributeId(InAttributeId)
+		, AttributeKey(InAttributeIdentifier, InAttributeType)
 	{
 		if (InUniqueStringKeys)
 		{
@@ -120,20 +124,22 @@ public:
 		}
 	}
 
+	int32 GetAttributeId() const { return AttributeId; }
+	void SetAttributeId(int32 InAttributeId);
+
+	const FPCGKernelAttributeKey& GetAttributeKey() const { return AttributeKey; }
+
+	PCG_API void AddUniqueStringKeys(const TArray<int32>& InOtherStringKeys);
+	PCG_API void SetStringKeys(const TConstArrayView<int32>& InStringKeys);
 	const TArray<int32>& GetUniqueStringKeys() const { return UniqueStringKeys; }
 
-	void AddUniqueStringKeys(const TArray<int32>& InOtherStringKeys);
+	PCG_API bool operator==(const FPCGKernelAttributeDesc& Other) const;
 
-	void SetStringKeys(const TConstArrayView<int32>& InStringKeys);
-
-	bool operator==(const FPCGKernelAttributeDesc& Other) const;
-
-public:
+private:
 	int32 AttributeId = INDEX_NONE;
 
 	FPCGKernelAttributeKey AttributeKey{};
 
-private:
 	/* All possible string keys arriving on this attribute (string keys are indices into the string table in the data binding). */
 	TArray<int32> UniqueStringKeys;
 };
@@ -143,57 +149,63 @@ struct FPCGDataDesc
 {
 public:
 	FPCGDataDesc() = default;
-	FPCGDataDesc(FPCGDataTypeIdentifier InType, int32 InElementCount);
-	FPCGDataDesc(FPCGDataTypeIdentifier InType, FIntPoint InElementCount);
+	PCG_API FPCGDataDesc(FPCGDataTypeIdentifier InType, int32 InElementCount);
+	PCG_API FPCGDataDesc(FPCGDataTypeIdentifier InType, FIntPoint InElementCount);
 	FPCGDataDesc(FPCGDataTypeIdentifier InType, FIntVector3 InElementCount);
 	FPCGDataDesc(FPCGDataTypeIdentifier InType, FIntVector4 InElementCount);
 	FPCGDataDesc(const FPCGTaggedData& InTaggedData, const UPCGDataBinding* InBinding);
 
 	bool HasElementsMetadataDomainAttributes() const;
 
-	bool ContainsAttribute(FPCGAttributeIdentifier InAttributeIdentifier) const;
+	PCG_API bool ContainsAttribute(FPCGAttributeIdentifier InAttributeIdentifier) const;
 
-	bool ContainsAttribute(FPCGAttributeIdentifier InAttributeIdentifier, EPCGKernelAttributeType InAttributeType) const;
+	PCG_API bool ContainsAttribute(FPCGAttributeIdentifier InAttributeIdentifier, EPCGKernelAttributeType InAttributeType) const;
 
-	void AddAttribute(FPCGKernelAttributeKey InAttribute, const UPCGDataBinding* InBinding, const TArray<int32>* InOptionalUniqueStringKeys = nullptr);
+	PCG_API void AddAttribute(FPCGKernelAttributeKey InAttribute, const UPCGDataBinding* InBinding, const TArray<int32>* InOptionalUniqueStringKeys = nullptr);
 
 	const FPCGDataTypeIdentifier& GetType() const { return Type; }
 
 	FIntVector4 GetElementCount() const { return ElementCount; }
 	FIntVector4 GetElementCountForAttribute(const FPCGKernelAttributeDesc& AttributeDesc) const;
 	EPCGElementDimension GetElementDimension() const { return ElementDimension; }
-	int32 ComputeTotalElementCount() const;
+	PCG_API int32 ComputeTotalElementCount() const;
 
 	void AddElementCount(int32 InElementCountToAdd);
 	void AddElementCount(FIntPoint InElementCountToAdd);
 	void AddElementCount(FIntVector3 InElementCountToAdd);
 	void AddElementCount(FIntVector4 InElementCountToAdd);
-	void ScaleElementCount(int32 InMultiplier) { ElementCount *= InMultiplier; }
+	void ScaleElementCount(int32 InMultiplier);
 
 	FPCGDataDesc& CombineElementCount(const FPCGDataDesc& Other, EPCGElementMultiplicity Multiplicity);
 	static FPCGDataDesc CombineElementCount(const FPCGDataDesc& A, const FPCGDataDesc& B, EPCGElementMultiplicity Multiplicity);
 
+	TConstArrayView<FPCGKernelAttributeDesc> GetAttributeDescriptions() const { return MakeConstArrayView(AttributeDescs); }
+	TArray<FPCGKernelAttributeDesc>& GetAttributeDescriptionsMutable() { return AttributeDescs; }
+
 	void AllocateProperties(EPCGPointNativeProperties InProperties) { AllocatedPointProperties |= InProperties; }
 	EPCGPointNativeProperties GetAllocatedProperties() const { return AllocatedPointProperties; }
 
-	bool IsAttributeAllocated(const FPCGKernelAttributeDesc& InAttributeDesc) const { return IsAttributeAllocated(InAttributeDesc.AttributeId); }
-	bool IsAttributeAllocated(int32 InAttributeId) const;
+	bool IsAttributeAllocated(const FPCGKernelAttributeDesc& InAttributeDesc) const { return IsAttributeAllocated(InAttributeDesc.GetAttributeId()); }
+	PCG_API bool IsAttributeAllocated(int32 InAttributeId) const;
+
+	TConstArrayView<int32> GetTagStringKeys() const { return MakeConstArrayView(TagStringKeys); }
+	TArrayView<int32> GetTagStringKeysMutable();
+	void SetTagStringKeys(TConstArrayView<int32> InTagStringKeys) { TagStringKeys = InTagStringKeys; }
+	void AddUniqueTagStringKey(int32 InTagStringKey) { TagStringKeys.AddUnique(InTagStringKey); }
 
 private:
 	void InitializeAttributeDescs(const UPCGData* InData, const UPCGDataBinding* InBinding);
-
-public:
-	// @todo_pcg: Encapsulate these members.
-	TArray<FPCGKernelAttributeDesc> AttributeDescs;
-	TArray<int32, TInlineAllocator<4>> TagStringKeys;
 
 private:
 	FPCGDataTypeIdentifier Type = EPCGDataType::Point;
 	FIntVector4 ElementCount = FIntVector4::ZeroValue;
 	EPCGElementDimension ElementDimension = EPCGElementDimension::One;
+	TArray<FPCGKernelAttributeDesc> AttributeDescs;
 
 	/** Properties that should be fully allocated for this data. Only applies to EPCGDataType::Point currently. */
 	EPCGPointNativeProperties AllocatedPointProperties = EPCGPointNativeProperties::None;
+
+	TArray<int32, TInlineAllocator<4>> TagStringKeys;
 };
 
 /** Data description for a data collection (FPCGDataCollection). */
@@ -211,32 +223,33 @@ struct FPCGDataCollectionDesc
 	/** Create an FPCGDataCollectionDesc from another FPCGDataCollectionDesc. */
 	static PCG_API TSharedPtr<FPCGDataCollectionDesc> MakeSharedFrom(const TSharedPtr<const FPCGDataCollectionDesc> InOtherDataDesc);
 
+	TConstArrayView<FPCGDataDesc> GetDataDescriptions() const { return MakeConstArrayView(DataDescs); }
+	TArray<FPCGDataDesc>& GetDataDescriptionsMutable() { return DataDescs; }
+
 	/** Compute total number of processing elements. */
 	PCG_API uint32 ComputeTotalElementCount() const;
 
-	/** Compute total number of processing elements of the given type. */
-	uint32 ComputeTotalElementCount(FPCGDataTypeIdentifier InDataType) const;
-
 	/** Get description of first attribute with matching identifier in input data. Returns true if such an attribute found and also signals whether multiple matching attributes
 	* with conflicting names are present. */
-	bool GetAttributeDesc(FPCGAttributeIdentifier InAttributeIdentifier, FPCGKernelAttributeDesc& OutAttributeDesc, bool& bOutConflictingTypesFound, bool& bOutPresentOnAllData) const;
+	PCG_API bool GetAttributeDesc(FPCGAttributeIdentifier InAttributeIdentifier, FPCGKernelAttributeDesc& OutAttributeDesc, bool& bOutConflictingTypesFound, bool& bOutPresentOnAllData) const;
 
-	bool ContainsAttributeOnAnyData(FPCGAttributeIdentifier InAttributeIdentifier) const;
+	PCG_API bool ContainsAttributeOnAnyData(FPCGAttributeIdentifier InAttributeIdentifier) const;
 
 	/** Makes attribute present on all data. If data has existing attribute with same name then the given type will be applied. */
-	void AddAttributeToAllData(FPCGKernelAttributeKey InAttribute, const UPCGDataBinding* InBinding, const TArray<int32>* InOptionalUniqueStringKeys = nullptr);
+	PCG_API void AddAttributeToAllData(FPCGKernelAttributeKey InAttribute, const UPCGDataBinding* InBinding, const TArray<int32>* InOptionalUniqueStringKeys = nullptr);
 
-	void AllocatePropertiesForAllData(EPCGPointNativeProperties InProperties);
+	PCG_API void AllocatePropertiesForAllData(EPCGPointNativeProperties InProperties);
 
-	void GetUniqueStringKeyValues(int32 InAttributeId, TArray<int32>& OutUniqueStringKeys) const;
+	PCG_API void GetUniqueStringKeyValues(int32 InAttributeId, TArray<int32>& OutUniqueStringKeys) const;
 
-	int GetNumStringKeyValues(int32 InAttributeId) const;
-
-	/** Description of each data in this data collection. */
-	TArray<FPCGDataDesc> DataDescs;
+	PCG_API int GetNumStringKeyValues(int32 InAttributeId) const;
 
 private:
 	FPCGDataCollectionDesc() = default;
+
+private:
+	/** Description of each data in this data collection. */
+	TArray<FPCGDataDesc> DataDescs;
 };
 
 namespace PCGDataDescriptionHelpers

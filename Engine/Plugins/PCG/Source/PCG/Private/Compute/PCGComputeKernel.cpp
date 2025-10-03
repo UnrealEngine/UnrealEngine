@@ -171,7 +171,7 @@ bool UPCGComputeKernel::IsKernelDataValid(FPCGContext* InContext) const
 					{
 						if (const TSharedPtr<const FPCGDataCollectionDesc> InputDesc = DataBinding->GetCachedKernelPinDataDesc(this, InitPin, /*bIsInputPin=*/true))
 						{
-							const uint32 InputNumData = InputDesc->DataDescs.Num();
+							const uint32 InputNumData = InputDesc->GetDataDescriptions().Num();
 
 							// Only test pins that have a non-trivial number of data.
 							if (InputNumData > 1)
@@ -280,17 +280,19 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 		// Copies unique (non-reserved) attribute descriptions from 'InDataDesc' to 'OutDataDesc'.
 		auto AddAttributesFromData = [](const FPCGDataDesc& InDataDesc, FPCGDataDesc& OutDataDesc)
 		{
-			for (const FPCGKernelAttributeDesc& InAttrDesc : InDataDesc.AttributeDescs)
+			TArray<FPCGKernelAttributeDesc>& OutAttributeDescs = OutDataDesc.GetAttributeDescriptionsMutable();
+
+			for (const FPCGKernelAttributeDesc& InAttrDesc : InDataDesc.GetAttributeDescriptions())
 			{
-				if (InAttrDesc.AttributeId >= PCGDataCollectionPackingConstants::NUM_RESERVED_ATTRS
-					&& !OutDataDesc.AttributeDescs.ContainsByPredicate([InAttrDesc](const FPCGKernelAttributeDesc& OutAttrDesc)
+				if (InAttrDesc.GetAttributeId() >= PCGDataCollectionPackingConstants::NUM_RESERVED_ATTRS
+					&& !OutAttributeDescs.ContainsByPredicate([InAttrDesc](const FPCGKernelAttributeDesc& OutAttrDesc)
 						{
 							// Note: We shouldn't need to check for uniqueness of attr Index, since attributes should all have unique index via
 							// the GlobalAttributeLookupTable
-							return InAttrDesc.AttributeKey.Identifier == OutAttrDesc.AttributeKey.Identifier;
+							return InAttrDesc.GetAttributeKey().GetIdentifier() == OutAttrDesc.GetAttributeKey().GetIdentifier();
 						}))
 				{
-					OutDataDesc.AttributeDescs.Emplace(InAttrDesc);
+					OutAttributeDescs.Emplace(InAttrDesc);
 				}
 			}
 		};
@@ -331,7 +333,7 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 					}
 				}
 
-				FPCGDataDesc& DataDesc = OutPinDesc->DataDescs.Emplace_GetRef(OutputPinProps.AllowedTypes, InitialNumElements);
+				FPCGDataDesc& DataDesc = OutPinDesc->GetDataDescriptionsMutable().Emplace_GetRef(OutputPinProps.AllowedTypes, InitialNumElements);
 
 				// For each data index, loop over all the pins and create the uber-data.
 				for (int InputPinIndex = 0; InputPinIndex < NumInitPins; ++InputPinIndex)
@@ -341,12 +343,12 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 					int ClampedDataIndex = DataIndex;
 
 					// If this pin does not have the same number of data, clamp it to the last data.
-					if (DataIndex >= InputDesc->DataDescs.Num())
+					if (DataIndex >= InputDesc->GetDataDescriptions().Num())
 					{
-						ClampedDataIndex = InputDesc->DataDescs.Num() - 1;
+						ClampedDataIndex = InputDesc->GetDataDescriptions().Num() - 1;
 					}
 
-					const FPCGDataDesc& InputDataDesc = InputDesc->DataDescs.IsValidIndex(ClampedDataIndex) ? InputDesc->DataDescs[ClampedDataIndex] : FPCGDataDesc(FPCGDataTypeIdentifier{EPCGDataType::Any}, 0);
+					const FPCGDataDesc& InputDataDesc = InputDesc->GetDataDescriptions().IsValidIndex(ClampedDataIndex) ? InputDesc->GetDataDescriptions()[ClampedDataIndex] : FPCGDataDesc(FPCGDataTypeIdentifier{EPCGDataType::Any}, 0);
 					const EPCGElementDimension SourceDimension = InputDataDesc.GetElementDimension();
 
 					if (Props.ElementCountMode == EPCGElementCountMode::FromInputData)
@@ -382,9 +384,9 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 					}
 
 					// Add unique tags from this data.
-					for (const int32 TagStringKey : InputDataDesc.TagStringKeys)
+					for (const int32 TagStringKey : InputDataDesc.GetTagStringKeys())
 					{
-						DataDesc.TagStringKeys.AddUnique(TagStringKey);
+						DataDesc.AddUniqueTagStringKey(TagStringKey);
 					}
 
 					DataDesc.AllocateProperties(InputDataDesc.GetAllocatedProperties());
@@ -397,9 +399,9 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 			// If this is the only input pin, we can just copy it.
 			if (NumInitPins == 1)
 			{
-				for (const FPCGDataDesc& InputDataDesc : InputDescs[0]->DataDescs)
+				for (const FPCGDataDesc& InputDataDesc : InputDescs[0]->GetDataDescriptions())
 				{
-					FPCGDataDesc& DataDesc = OutPinDesc->DataDescs.Emplace_GetRef(OutputPinProps.AllowedTypes, /*InitialElementCount=*/0);
+					FPCGDataDesc& DataDesc = OutPinDesc->GetDataDescriptionsMutable().Emplace_GetRef(OutputPinProps.AllowedTypes, /*InitialElementCount=*/0);
 					DataDesc.CombineElementCount(InputDataDesc, EPCGElementMultiplicity::Sum);
 
 					if (Props.AttributeInheritanceMode == EPCGAttributeInheritanceMode::CopyAttributeSetup)
@@ -407,7 +409,7 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 						AddAttributesFromData(InputDataDesc, DataDesc);
 					}
 
-					DataDesc.TagStringKeys = InputDataDesc.TagStringKeys;
+					DataDesc.SetTagStringKeys(InputDataDesc.GetTagStringKeys());
 					DataDesc.AllocateProperties(InputDataDesc.GetAllocatedProperties());
 				}
 			}
@@ -422,11 +424,11 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 					{
 						const TSharedPtr<const FPCGDataCollectionDesc> OtherInputDesc = InputDescs[OtherInputPinIndex];
 
-						for (const FPCGDataDesc& InputDataDesc : InputDesc->DataDescs)
+						for (const FPCGDataDesc& InputDataDesc : InputDesc->GetDataDescriptions())
 						{
-							for (const FPCGDataDesc& OtherInputDataDesc : OtherInputDesc->DataDescs)
+							for (const FPCGDataDesc& OtherInputDataDesc : OtherInputDesc->GetDataDescriptions())
 							{
-								FPCGDataDesc& DataDesc = OutPinDesc->DataDescs.Emplace_GetRef(OutputPinProps.AllowedTypes, /*InitialElementCount=*/0);
+								FPCGDataDesc& DataDesc = OutPinDesc->GetDataDescriptionsMutable().Emplace_GetRef(OutputPinProps.AllowedTypes, /*InitialElementCount=*/0);
 
 								if (Props.ElementCountMode == EPCGElementCountMode::FromInputData)
 								{
@@ -462,14 +464,14 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 								}
 
 								// Add unique tags from both input data.
-								for (const int32 TagStringKey : InputDataDesc.TagStringKeys)
+								for (const int32 TagStringKey : InputDataDesc.GetTagStringKeys())
 								{
-									DataDesc.TagStringKeys.AddUnique(TagStringKey);
+									DataDesc.AddUniqueTagStringKey(TagStringKey);
 								}
 
-								for (const int32 TagStringKey : OtherInputDataDesc.TagStringKeys)
+								for (const int32 TagStringKey : OtherInputDataDesc.GetTagStringKeys())
 								{
-									DataDesc.TagStringKeys.AddUnique(TagStringKey);
+									DataDesc.AddUniqueTagStringKey(TagStringKey);
 								}
 
 								DataDesc.AllocateProperties(InputDataDesc.GetAllocatedProperties() | OtherInputDataDesc.GetAllocatedProperties());
@@ -486,7 +488,7 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 				// Find the maximum number of data among the init pins. Note, they should all be the same number of data, or only one data.
 				for (int I = 0; I < NumInitPins; ++I)
 				{
-					const int DataCount = InputDescs[I]->DataDescs.Num();
+					const int DataCount = InputDescs[I]->GetDataDescriptions().Num();
 
 					// If any init pins have no data, then the pairing fails and no data are produced.
 					if (DataCount == 0)
@@ -516,7 +518,7 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 
 		// Apply element count multiplier.
 		const uint32 Multiplier = OutputPinProps.GetElementCountMultiplier();
-		for (FPCGDataDesc& Desc : OutPinDesc->DataDescs)
+		for (FPCGDataDesc& Desc : OutPinDesc->GetDataDescriptionsMutable())
 		{
 			Desc.ScaleElementCount(Multiplier);
 		}
@@ -529,11 +531,11 @@ void UPCGComputeKernel::ComputeDataDescFromPinProperties(const FPCGPinProperties
 
 			if (ElementDimension == EPCGElementDimension::One)
 			{
-				OutPinDesc->DataDescs.Emplace(OutputPinProps.AllowedTypes, Props.ElementCount);
+				OutPinDesc->GetDataDescriptionsMutable().Emplace(OutputPinProps.AllowedTypes, Props.ElementCount);
 			}
 			else if (ElementDimension == EPCGElementDimension::Two)
 			{
-				OutPinDesc->DataDescs.Emplace(OutputPinProps.AllowedTypes, Props.NumElements2D);
+				OutPinDesc->GetDataDescriptionsMutable().Emplace(OutputPinProps.AllowedTypes, Props.NumElements2D);
 			}
 			else
 			{

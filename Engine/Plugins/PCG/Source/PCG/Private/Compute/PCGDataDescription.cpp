@@ -197,12 +197,17 @@ void FPCGKernelAttributeTable::DebugLog() const
 	for (const FPCGKernelAttributeKey& Attribute : AttributeTable)
 	{
 		UE_LOG(LogPCG, Display, TEXT("\tName: %s\t\tID: %d\t\tType: %s"),
-			*Attribute.Identifier.ToString(),
+			*Attribute.GetIdentifier().ToString(),
 			GetAttributeId(Attribute),
-			*PCGKernelAttributeTypeEnum->GetDisplayNameTextByValue(static_cast<int64>(Attribute.Type)).ToString());
+			*PCGKernelAttributeTypeEnum->GetDisplayNameTextByValue(static_cast<int64>(Attribute.GetType())).ToString());
 	}
 }
 #endif
+
+void FPCGKernelAttributeDesc::SetAttributeId(int32 InAttributeId)
+{
+	AttributeId = InAttributeId;
+}
 
 void FPCGKernelAttributeDesc::AddUniqueStringKeys(const TArray<int32>& InOtherStringKeys)
 {
@@ -272,7 +277,7 @@ bool FPCGDataDesc::HasElementsMetadataDomainAttributes() const
 {
 	return AttributeDescs.ContainsByPredicate([](const FPCGKernelAttributeDesc& AttributeDesc)
 	{
-		return AttributeDesc.AttributeId >= PCGDataCollectionPackingConstants::NUM_RESERVED_ATTRS && AttributeDesc.AttributeKey.Identifier.MetadataDomain != PCGMetadataDomainID::Data;
+		return AttributeDesc.GetAttributeId() >= PCGDataCollectionPackingConstants::NUM_RESERVED_ATTRS && AttributeDesc.GetAttributeKey().GetIdentifier().MetadataDomain != PCGMetadataDomainID::Data;
 	});
 }
 
@@ -280,7 +285,7 @@ bool FPCGDataDesc::ContainsAttribute(FPCGAttributeIdentifier InAttributeIdentifi
 {
 	return AttributeDescs.ContainsByPredicate([InAttributeIdentifier](const FPCGKernelAttributeDesc& AttributeDesc)
 	{
-		return AttributeDesc.AttributeKey.Identifier == InAttributeIdentifier;
+		return AttributeDesc.GetAttributeKey().GetIdentifier() == InAttributeIdentifier;
 	});
 }
 
@@ -288,13 +293,16 @@ bool FPCGDataDesc::ContainsAttribute(FPCGAttributeIdentifier InAttributeIdentifi
 {
 	return AttributeDescs.ContainsByPredicate([InAttributeKey = FPCGKernelAttributeKey(InAttributeIdentifier, InAttributeType)](const FPCGKernelAttributeDesc& AttributeDesc)
 	{
-		return AttributeDesc.AttributeKey == InAttributeKey;
+		return AttributeDesc.GetAttributeKey() == InAttributeKey;
 	});
 }
 
 void FPCGDataDesc::AddAttribute(FPCGKernelAttributeKey InAttribute, const UPCGDataBinding* InBinding, const TArray<int32>* InOptionalUniqueStringKeys)
 {
+	check(InBinding);
+
 	const int32 AttributeId = InBinding->GetAttributeId(InAttribute);
+
 	if (AttributeId == INDEX_NONE)
 	{
 		return;
@@ -307,20 +315,20 @@ void FPCGDataDesc::AddAttribute(FPCGKernelAttributeKey InAttribute, const UPCGDa
 	{
 		FPCGKernelAttributeDesc& ExistingAttributeDesc = AttributeDescs[AttributeIndex];
 
-		if (ExistingAttributeDesc.AttributeKey.Identifier == InAttribute.Identifier)
+		if (ExistingAttributeDesc.GetAttributeKey().GetIdentifier() == InAttribute.GetIdentifier())
 		{
 			AttributeDescs.RemoveAtSwap(AttributeIndex);
 		}
 	}
 
-	AttributeDescs.Emplace(AttributeId, InAttribute.Type, InAttribute.Identifier, InOptionalUniqueStringKeys);
+	AttributeDescs.Emplace(AttributeId, InAttribute.GetType(), InAttribute.GetIdentifier(), InOptionalUniqueStringKeys);
 }
 
 FIntVector4 FPCGDataDesc::GetElementCountForAttribute(const FPCGKernelAttributeDesc& AttributeDesc) const
 {
 	// A buffer that is not fully allocated uses only a single value to represent all elements.
 	// Data domain only has a single element.
-	if (!IsAttributeAllocated(AttributeDesc) || AttributeDesc.AttributeKey.Identifier.MetadataDomain == PCGMetadataDomainID::Data)
+	if (!IsAttributeAllocated(AttributeDesc) || AttributeDesc.GetAttributeKey().GetIdentifier().MetadataDomain == PCGMetadataDomainID::Data)
 	{
 		return FIntVector4(1, 0, 0, 0);
 	}
@@ -371,6 +379,11 @@ void FPCGDataDesc::AddElementCount(FIntVector4 InElementCountToAdd)
 {
 	ensure(ElementDimension == EPCGElementDimension::Four);
 	ElementCount += InElementCountToAdd;
+}
+
+void FPCGDataDesc::ScaleElementCount(int32 InMultiplier)
+{
+	ElementCount *= InMultiplier;
 }
 
 FPCGDataDesc& FPCGDataDesc::CombineElementCount(const FPCGDataDesc& Other, EPCGElementMultiplicity Multiplicity)
@@ -509,6 +522,11 @@ bool FPCGDataDesc::IsAttributeAllocated(int32 InAttributeId) const
 	}
 
 	return true;
+}
+
+TArrayView<int32> FPCGDataDesc::GetTagStringKeysMutable()
+{
+	return MakeArrayView(TagStringKeys);
 }
 
 void FPCGDataDesc::InitializeAttributeDescs(const UPCGData* InData, const UPCGDataBinding* InBinding)
@@ -652,13 +670,6 @@ uint32 FPCGDataCollectionDesc::ComputeTotalElementCount() const
 	return ProcessingElementCount;
 }
 
-uint32 FPCGDataCollectionDesc::ComputeTotalElementCount(FPCGDataTypeIdentifier InDataType) const
-{
-	// InDataType not used anymore
-	// @todo_pcg Remove in future pass.
-	return ComputeTotalElementCount();
-}
-
 bool FPCGDataCollectionDesc::GetAttributeDesc(FPCGAttributeIdentifier InAttributeIdentifier, FPCGKernelAttributeDesc& OutAttributeDesc, bool& bOutConflictingTypesFound, bool& bOutPresentOnAllData) const
 {
 	// Will be set to the type of the first attribute across all the data which has a matching name, and then is used to detect if subsequent
@@ -672,9 +683,9 @@ bool FPCGDataCollectionDesc::GetAttributeDesc(FPCGAttributeIdentifier InAttribut
 	{
 		bool bFoundOnData = false;
 
-		for (const FPCGKernelAttributeDesc& AttributeDesc : DataDesc.AttributeDescs)
+		for (const FPCGKernelAttributeDesc& AttributeDesc : DataDesc.GetAttributeDescriptions())
 		{
-			if (AttributeDesc.AttributeKey.Identifier == InAttributeIdentifier && ensure(AttributeDesc.AttributeKey.Type != EPCGKernelAttributeType::Invalid))
+			if (AttributeDesc.GetAttributeKey().GetIdentifier() == InAttributeIdentifier && ensure(AttributeDesc.GetAttributeKey().GetType() != EPCGKernelAttributeType::Invalid))
 			{
 				bFoundOnData = true;
 
@@ -682,9 +693,9 @@ bool FPCGDataCollectionDesc::GetAttributeDesc(FPCGAttributeIdentifier InAttribut
 				{
 					// Take the first matching attribute.
 					OutAttributeDesc = AttributeDesc;
-					FoundType = AttributeDesc.AttributeKey.Type;
+					FoundType = AttributeDesc.GetAttributeKey().GetType();
 				}
-				else if (FoundType != AttributeDesc.AttributeKey.Type)
+				else if (FoundType != AttributeDesc.GetAttributeKey().GetType())
 				{
 					// Signal conflict found.
 					bOutConflictingTypesFound = true;
@@ -735,9 +746,9 @@ void FPCGDataCollectionDesc::GetUniqueStringKeyValues(int32 InAttributeId, TArra
 {
 	for (const FPCGDataDesc& DataDesc : DataDescs)
 	{
-		for (const FPCGKernelAttributeDesc& AttributeDesc : DataDesc.AttributeDescs)
+		for (const FPCGKernelAttributeDesc& AttributeDesc : DataDesc.GetAttributeDescriptions())
 		{
-			if (AttributeDesc.AttributeId == InAttributeId)
+			if (AttributeDesc.GetAttributeId() == InAttributeId)
 			{
 				for (int32 StringKey : AttributeDesc.GetUniqueStringKeys())
 				{

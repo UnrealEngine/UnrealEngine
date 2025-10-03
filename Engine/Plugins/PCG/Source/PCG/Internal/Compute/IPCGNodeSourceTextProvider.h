@@ -12,8 +12,7 @@ class UPCGNodeSourceTextProvider : public UInterface
 };
 
 /**
-* [EXPERIMENTAL] Interface for node source text editing widgets.
-* Note: This struct is subject to change without deprecation.
+* Interface for node source text editing widgets.
 */
 class IPCGNodeSourceTextProvider
 {

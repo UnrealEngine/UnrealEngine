@@ -78,13 +78,13 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGStaticMeshSpawnerKernel::ComputeOut
 			{
 				TArray<int32> StringKeys;
 
-				for (FPCGDataDesc& DataDesc : OutDataDesc->DataDescs)
+				for (FPCGDataDesc& DataDesc : OutDataDesc->GetDataDescriptionsMutable())
 				{
 					StringKeys.Empty();
 
-					for (const FPCGKernelAttributeDesc& AttrDesc : DataDesc.AttributeDescs)
+					for (const FPCGKernelAttributeDesc& AttrDesc : DataDesc.GetAttributeDescriptions())
 					{
-						if (AttrDesc.AttributeKey.Identifier.Name == SelectorByAttribute->AttributeName)
+						if (AttrDesc.GetAttributeKey().GetIdentifier().Name == SelectorByAttribute->AttributeName)
 						{
 							StringKeys = AttrDesc.GetUniqueStringKeys();
 							break;

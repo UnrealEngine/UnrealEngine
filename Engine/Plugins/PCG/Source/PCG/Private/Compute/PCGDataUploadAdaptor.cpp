@@ -72,7 +72,7 @@ FPCGDataUploadAdaptor::FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, con
 		}
 	}
 
-	if (UniqueDataCollection && UniqueDataCollection->GetDescription() && UniqueDataCollection->GetDescription()->DataDescs.Num() != NumDataForThisPin)
+	if (UniqueDataCollection && UniqueDataCollection->GetDescription() && UniqueDataCollection->GetDescription()->GetDataDescriptions().Num() != NumDataForThisPin)
 	{
 		// We're not using all the data items from the buffer, no reuse for now.
 		// TODO: Support indirection of data items.
@@ -86,9 +86,9 @@ FPCGDataUploadAdaptor::FPCGDataUploadAdaptor(UPCGDataBinding* InDataBinding, con
 
 		ensureAlways(ExternalBufferMaxStringKeyValue == INDEX_NONE);
 
-		for (const FPCGDataDesc& DataDesc : UniqueDataCollection->GetDescription()->DataDescs)
+		for (const FPCGDataDesc& DataDesc : UniqueDataCollection->GetDescription()->GetDataDescriptions())
 		{
-			for (const FPCGKernelAttributeDesc& AttrDesc : DataDesc.AttributeDescs)
+			for (const FPCGKernelAttributeDesc& AttrDesc : DataDesc.GetAttributeDescriptions())
 			{
 				for (int32 StringKeyValue : AttrDesc.GetUniqueStringKeys())
 				{
@@ -248,9 +248,9 @@ FRDGBufferSRVRef FPCGDataUploadAdaptor::GetBufferToGraphStringKeySRV(FRDGBuilder
 FRDGBufferSRVRef FPCGDataUploadAdaptor::GetDataElementCountsBufferSRV(FRDGBuilder& InGraphBuilder)
 {
 	TArray<uint32> DataElementCounts;
-	DataElementCounts.Reserve(TargetDataCollectionDesc->DataDescs.Num());
+	DataElementCounts.Reserve(TargetDataCollectionDesc->GetDataDescriptions().Num());
 
-	for (const FPCGDataDesc& DataDesc : TargetDataCollectionDesc->DataDescs)
+	for (const FPCGDataDesc& DataDesc : TargetDataCollectionDesc->GetDataDescriptions())
 	{
 		ensure(DataDesc.GetElementDimension() == EPCGElementDimension::One);
 		DataElementCounts.Add(DataDesc.GetElementCount().X);

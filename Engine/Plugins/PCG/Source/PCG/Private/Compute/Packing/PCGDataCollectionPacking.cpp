@@ -36,7 +36,7 @@ namespace PCGDataCollectionPackingHelpers
 
 		const PCGMetadataValueKey ValueKey = InAttributeBase->GetValueKey(InEntryKey);
 		const int16 TypeId = InAttributeBase->GetTypeId();
-		const int StrideBytes = PCGDataDescriptionHelpers::GetAttributeTypeStrideBytes(InAttributeDesc.AttributeKey.Type);
+		const int StrideBytes = PCGDataDescriptionHelpers::GetAttributeTypeStrideBytes(InAttributeDesc.GetAttributeKey().GetType());
 
 		switch (TypeId)
 		{
@@ -212,57 +212,62 @@ namespace PCGDataCollectionPackingHelpers
 	FPCGMetadataAttributeBase* CreateAttributeFromAttributeDesc(UPCGMetadata* Metadata, const FPCGKernelAttributeDesc& AttributeDesc)
 	{
 		check(Metadata);
-		FPCGMetadataDomain* MetadataDomain = Metadata->GetMetadataDomain(AttributeDesc.AttributeKey.Identifier.MetadataDomain);
+
+		const FPCGKernelAttributeKey& AttributeKey = AttributeDesc.GetAttributeKey();
+		FPCGMetadataDomain* MetadataDomain = Metadata->GetMetadataDomain(AttributeKey.GetIdentifier().MetadataDomain);
+
 		if (!MetadataDomain)
 		{
 			return nullptr;
 		}
+
+		const FName AttributeName = AttributeKey.GetIdentifier().Name;
 		
-		switch (AttributeDesc.AttributeKey.Type)
+		switch (AttributeKey.GetType())
 		{
 		case EPCGKernelAttributeType::Bool:
 		{
-			return MetadataDomain->FindOrCreateAttribute<bool>(AttributeDesc.AttributeKey.Identifier.Name);
+			return MetadataDomain->FindOrCreateAttribute<bool>(AttributeName);
 		}
 		case EPCGKernelAttributeType::Int:
 		{
-			return MetadataDomain->FindOrCreateAttribute<int>(AttributeDesc.AttributeKey.Identifier.Name);
+			return MetadataDomain->FindOrCreateAttribute<int>(AttributeName);
 		}
 		case EPCGKernelAttributeType::Float:
 		{
-			return MetadataDomain->FindOrCreateAttribute<float>(AttributeDesc.AttributeKey.Identifier.Name);
+			return MetadataDomain->FindOrCreateAttribute<float>(AttributeName);
 		}
 		case EPCGKernelAttributeType::Float2:
 		{
-			return MetadataDomain->FindOrCreateAttribute<FVector2D>(AttributeDesc.AttributeKey.Identifier.Name);
+			return MetadataDomain->FindOrCreateAttribute<FVector2D>(AttributeName);
 		}
 		case EPCGKernelAttributeType::Float3:
 		{
-			return MetadataDomain->FindOrCreateAttribute<FVector>(AttributeDesc.AttributeKey.Identifier.Name);
+			return MetadataDomain->FindOrCreateAttribute<FVector>(AttributeName);
 		}
 		case EPCGKernelAttributeType::Float4:
 		{
-			return MetadataDomain->FindOrCreateAttribute<FVector4>(AttributeDesc.AttributeKey.Identifier.Name);
+			return MetadataDomain->FindOrCreateAttribute<FVector4>(AttributeName);
 		}
 		case EPCGKernelAttributeType::Rotator:
 		{
-			return MetadataDomain->FindOrCreateAttribute<FRotator>(AttributeDesc.AttributeKey.Identifier.Name);
+			return MetadataDomain->FindOrCreateAttribute<FRotator>(AttributeName);
 		}
 		case EPCGKernelAttributeType::Quat:
 		{
-			return MetadataDomain->FindOrCreateAttribute<FQuat>(AttributeDesc.AttributeKey.Identifier.Name);
+			return MetadataDomain->FindOrCreateAttribute<FQuat>(AttributeName);
 		}
 		case EPCGKernelAttributeType::Transform:
 		{
-			return MetadataDomain->FindOrCreateAttribute<FTransform>(AttributeDesc.AttributeKey.Identifier.Name);
+			return MetadataDomain->FindOrCreateAttribute<FTransform>(AttributeName);
 		}
 		case EPCGKernelAttributeType::StringKey:
 		{
-			return MetadataDomain->FindOrCreateAttribute<FString>(AttributeDesc.AttributeKey.Identifier.Name);
+			return MetadataDomain->FindOrCreateAttribute<FString>(AttributeName);
 		}
 		case EPCGKernelAttributeType::Name:
 		{
-			return MetadataDomain->FindOrCreateAttribute<FName>(AttributeDesc.AttributeKey.Identifier.Name);
+			return MetadataDomain->FindOrCreateAttribute<FName>(AttributeName);
 		}
 		default:
 			return nullptr;
@@ -277,10 +282,10 @@ namespace PCGDataCollectionPackingHelpers
 		const float* DataAsFloat = static_cast<const float*>(InPackedData);
 		const int32* DataAsInt = static_cast<const int32*>(InPackedData);
 
-		FPCGAttributePropertyOutputSelector Selector = FPCGAttributePropertySelector::CreateAttributeSelector<FPCGAttributePropertyOutputSelector>(InAttributeDesc.AttributeKey.Identifier.Name);
-		OutData->SetDomainFromDomainID(InAttributeDesc.AttributeKey.Identifier.MetadataDomain, Selector);
+		FPCGAttributePropertyOutputSelector Selector = FPCGAttributePropertySelector::CreateAttributeSelector<FPCGAttributePropertyOutputSelector>(InAttributeDesc.GetAttributeKey().GetIdentifier().Name);
+		OutData->SetDomainFromDomainID(InAttributeDesc.GetAttributeKey().GetIdentifier().MetadataDomain, Selector);
 
-		switch (InAttributeDesc.AttributeKey.Type)
+		switch (InAttributeDesc.GetAttributeKey().GetType())
 		{
 		case EPCGKernelAttributeType::Bool:
 		{
@@ -490,10 +495,10 @@ namespace PCGDataCollectionPackingHelpers
 		check(PCGComputeHelpers::IsTypeAllowedInDataCollection(Type));
 		uint64 DataSizeBytes = PCGDataCollectionPackingConstants::DATA_HEADER_SIZE_BYTES;
 
-		for (const FPCGKernelAttributeDesc& AttributeDesc : InDataDesc.AttributeDescs)
+		for (const FPCGKernelAttributeDesc& AttributeDesc : InDataDesc.GetAttributeDescriptions())
 		{
 			const uint64 NumValues = static_cast<uint64>(InDataDesc.GetElementCountForAttribute(AttributeDesc).X);
-			DataSizeBytes += static_cast<uint64>(PCGDataDescriptionHelpers::GetAttributeTypeStrideBytes(AttributeDesc.AttributeKey.Type)) * NumValues;
+			DataSizeBytes += static_cast<uint64>(PCGDataDescriptionHelpers::GetAttributeTypeStrideBytes(AttributeDesc.GetAttributeKey().GetType())) * NumValues;
 		}
 
 		return DataSizeBytes;
@@ -501,7 +506,7 @@ namespace PCGDataCollectionPackingHelpers
 
 	uint32 ComputePackedHeaderSizeBytes(TSharedPtr<const FPCGDataCollectionDesc> InDataCollectionDesc)
 	{
-		return InDataCollectionDesc ? PCGDataCollectionPackingConstants::DATA_COLLECTION_HEADER_SIZE_BYTES + PCGDataCollectionPackingConstants::DATA_HEADER_SIZE_BYTES * InDataCollectionDesc->DataDescs.Num() : 0;
+		return InDataCollectionDesc ? PCGDataCollectionPackingConstants::DATA_COLLECTION_HEADER_SIZE_BYTES + PCGDataCollectionPackingConstants::DATA_HEADER_SIZE_BYTES * InDataCollectionDesc->GetDataDescriptions().Num() : 0;
 	}
 	
 	uint64 ComputePackedSizeBytes(TSharedPtr<const FPCGDataCollectionDesc> InDataCollectionDesc)
@@ -516,7 +521,7 @@ namespace PCGDataCollectionPackingHelpers
 		bool bRequiresHeader = false;
 		uint64 TotalDataSizeBytes = 0;
 
-		const TArray<FPCGDataDesc>& DataDescs = InDataCollectionDesc->DataDescs;
+		const TConstArrayView<FPCGDataDesc> DataDescs = InDataCollectionDesc->GetDataDescriptions();
 	
 		for (const FPCGDataDesc& DataDesc : DataDescs)
 		{
@@ -542,7 +547,7 @@ namespace PCGDataCollectionPackingHelpers
 			return;
 		}
 
-		const TArray<FPCGDataDesc>& DataDescs = InDataCollectionDesc->DataDescs;
+		const TConstArrayView<FPCGDataDesc> DataDescs = InDataCollectionDesc->GetDataDescriptions();
 	
 		const uint32 HeaderSizeBytes = ComputePackedHeaderSizeBytes(InDataCollectionDesc);
 		const uint32 HeaderSizeUints = HeaderSizeBytes >> 2;
@@ -583,24 +588,23 @@ namespace PCGDataCollectionPackingHelpers
 			}
 	
 			// Data i: attribute count (including intrinsic point properties)
-			OutPackedDataCollectionHeader[WriteAddressUints++] = DataDesc.AttributeDescs.Num();
+			OutPackedDataCollectionHeader[WriteAddressUints++] = DataDesc.GetAttributeDescriptions().Num();
 	
 			// Data i: element count
 			OutPackedDataCollectionHeader[WriteAddressUints++] = DataDesc.GetElementCount().X;
 	
 			const uint32 DataAttributesHeaderStartAddressBytes = WriteAddressUints << 2;
 	
-			for (int32 AttrIndex = 0; AttrIndex < DataDesc.AttributeDescs.Num(); ++AttrIndex)
+			for (const FPCGKernelAttributeDesc& AttributeDesc : DataDesc.GetAttributeDescriptions())
 			{
-				const FPCGKernelAttributeDesc& AttributeDesc = DataDesc.AttributeDescs[AttrIndex];
-				const int AttributeStride = PCGDataDescriptionHelpers::GetAttributeTypeStrideBytes(AttributeDesc.AttributeKey.Type);
+				const int AttributeStride = PCGDataDescriptionHelpers::GetAttributeTypeStrideBytes(AttributeDesc.GetAttributeKey().GetType());
 				const int AttributeElementsCount = DataDesc.GetElementCountForAttribute(AttributeDesc).X;
 	
 				// Scatter from attributes that are present into header which has slots for all possible attributes.
-				WriteAddressUints = (AttributeDesc.AttributeId * PCGDataCollectionPackingConstants::ATTRIBUTE_HEADER_SIZE_BYTES + DataAttributesHeaderStartAddressBytes) >> 2;
+				WriteAddressUints = (AttributeDesc.GetAttributeId() * PCGDataCollectionPackingConstants::ATTRIBUTE_HEADER_SIZE_BYTES + DataAttributesHeaderStartAddressBytes) >> 2;
 	
 				// Data i element j: packed attribute info and data address.
-				const uint32 PackedAttributeInfo = (DataDesc.IsAttributeAllocated(AttributeDesc) ? PCGDataCollectionPackingConstants::AttributeAllocatedMask : 0) + (AttributeDesc.AttributeId << 8) + AttributeStride;
+				const uint32 PackedAttributeInfo = (DataDesc.IsAttributeAllocated(AttributeDesc) ? PCGDataCollectionPackingConstants::AttributeAllocatedMask : 0) + (AttributeDesc.GetAttributeId() << 8) + AttributeStride;
 				OutPackedDataCollectionHeader[WriteAddressUints++] = PackedAttributeInfo;
 				OutPackedDataCollectionHeader[WriteAddressUints++] = DataStartAddressBytes;
 	
@@ -624,7 +628,7 @@ namespace PCGDataCollectionPackingHelpers
 			return;
 		}
 
-		const TArray<FPCGDataDesc>& DataDescs = InDataCollectionDesc->DataDescs;
+		const TConstArrayView<FPCGDataDesc> DataDescs = InDataCollectionDesc->GetDataDescriptions();
 		const TArray<FPCGTaggedData> InputData = InDataCollection.GetInputsByPin(InPin);
 	
 		for (const FPCGTaggedData& TaggedData : InputData)
@@ -691,12 +695,12 @@ namespace PCGDataCollectionPackingHelpers
 					continue;
 				}
 	
-				for (const FPCGKernelAttributeDesc& AttributeDesc : DataDesc.AttributeDescs)
+				for (const FPCGKernelAttributeDesc& AttributeDesc : DataDesc.GetAttributeDescriptions())
 				{
-					const uint32 AttributeId = AttributeDesc.AttributeId;
+					const uint32 AttributeId = AttributeDesc.GetAttributeId();
 	
-					const FPCGMetadataDomain* MetadataDomain = Metadata->GetConstMetadataDomain(AttributeDesc.AttributeKey.Identifier.MetadataDomain);
-					const FPCGMetadataAttributeBase* AttributeBase = (AttributeId >= PCGDataCollectionPackingConstants::NUM_RESERVED_ATTRS && MetadataDomain) ? MetadataDomain->GetConstAttribute(AttributeDesc.AttributeKey.Identifier.Name) : nullptr;
+					const FPCGMetadataDomain* MetadataDomain = Metadata->GetConstMetadataDomain(AttributeDesc.GetAttributeKey().GetIdentifier().MetadataDomain);
+					const FPCGMetadataAttributeBase* AttributeBase = (AttributeId >= PCGDataCollectionPackingConstants::NUM_RESERVED_ATTRS && MetadataDomain) ? MetadataDomain->GetConstAttribute(AttributeDesc.GetAttributeKey().GetIdentifier().Name) : nullptr;
 	
 					uint32 AddressUints = GetElementDataStartAddressUints(OutPackedDataCollection.GetData(), DataIndex, AttributeId);
 	
@@ -847,16 +851,16 @@ namespace PCGDataCollectionPackingHelpers
 			}
 			else if (const UPCGParamData* ParamData = Cast<UPCGParamData>(InputData[DataIndex].Data))
 			{
-				for (const FPCGKernelAttributeDesc& AttributeDesc : DataDesc.AttributeDescs)
+				for (const FPCGKernelAttributeDesc& AttributeDesc : DataDesc.GetAttributeDescriptions())
 				{
-					const FPCGMetadataDomain* MetadataDomain = Metadata->GetConstMetadataDomain(AttributeDesc.AttributeKey.Identifier.MetadataDomain);
-					const FPCGMetadataAttributeBase* AttributeBase = MetadataDomain ? MetadataDomain->GetConstAttribute(AttributeDesc.AttributeKey.Identifier.Name) : nullptr;
+					const FPCGMetadataDomain* MetadataDomain = Metadata->GetConstMetadataDomain(AttributeDesc.GetAttributeKey().GetIdentifier().MetadataDomain);
+					const FPCGMetadataAttributeBase* AttributeBase = MetadataDomain ? MetadataDomain->GetConstAttribute(AttributeDesc.GetAttributeKey().GetIdentifier().Name) : nullptr;
 					if (!AttributeBase)
 					{
 						continue;
 					}
 	
-					uint32 AddressUints = GetElementDataStartAddressUints(OutPackedDataCollection.GetData(), DataIndex, AttributeDesc.AttributeId);
+					uint32 AddressUints = GetElementDataStartAddressUints(OutPackedDataCollection.GetData(), DataIndex, AttributeDesc.GetAttributeId());
 	
 					// Pack attribute. Validate first element only for perf.
 					ensure(PackAttributeHelper(AttributeBase, AttributeDesc, /*InEntryKey*/0, InDataBinding->GetStringTable(), OutPackedDataCollection, AddressUints));
@@ -885,7 +889,7 @@ namespace PCGDataCollectionPackingHelpers
 			return EPCGUnpackDataCollectionResult::NoData;
 		}
 
-		const TArray<FPCGDataDesc>& DataDescs = InDataCollectionDesc->DataDescs;
+		const TConstArrayView<FPCGDataDesc> DataDescs = InDataCollectionDesc->GetDataDescriptions();
 	
 		const void* PackedData = InPackedData.GetData();
 		const float* DataAsFloat = static_cast<const float*>(PackedData);
@@ -922,7 +926,7 @@ namespace PCGDataCollectionPackingHelpers
 				NumElements = FMath::Min(NumElements, static_cast<uint32>(DataDesc.GetElementCount().X));
 			}
 	
-			const TArray<FPCGKernelAttributeDesc>& AttributeDescs = DataDesc.AttributeDescs;
+			const TConstArrayView<FPCGKernelAttributeDesc> AttributeDescs = DataDesc.GetAttributeDescriptions();
 			check(NumAttributes == AttributeDescs.Num());
 			check(AttributeDescs.Num() <= PCGDataCollectionPackingConstants::MAX_NUM_ATTRS);
 	
@@ -972,7 +976,7 @@ namespace PCGDataCollectionPackingHelpers
 				OutTaggedData.Data = OutPointData;
 				OutTaggedData.Pin = InPin;
 	
-				for (const int32 TagStringKey : DataDesc.TagStringKeys)
+				for (const int32 TagStringKey : DataDesc.GetTagStringKeys())
 				{
 					if (ensure(InStringTable.IsValidIndex(TagStringKey)))
 					{
@@ -982,9 +986,9 @@ namespace PCGDataCollectionPackingHelpers
 	
 				for (const FPCGKernelAttributeDesc& AttributeDesc : AttributeDescs)
 				{
-					if (AttributeDesc.AttributeId >= PCGDataCollectionPackingConstants::NUM_RESERVED_ATTRS)
+					if (AttributeDesc.GetAttributeId() >= PCGDataCollectionPackingConstants::NUM_RESERVED_ATTRS)
 					{
-						MetadataAttributes[AttributeDesc.AttributeId] = CreateAttributeFromAttributeDesc(Metadata, AttributeDesc);
+						MetadataAttributes[AttributeDesc.GetAttributeId()] = CreateAttributeFromAttributeDesc(Metadata, AttributeDesc);
 					}
 				}
 	
@@ -1000,8 +1004,8 @@ namespace PCGDataCollectionPackingHelpers
 				// Loop over attributes.
 				for (const FPCGKernelAttributeDesc& AttributeDesc : AttributeDescs)
 				{
-					const uint32 AttributeId = AttributeDesc.AttributeId;
-					const uint32 AttributeStrideUints = PCGDataDescriptionHelpers::GetAttributeTypeStrideBytes(AttributeDesc.AttributeKey.Type) >> 2;
+					const uint32 AttributeId = AttributeDesc.GetAttributeId();
+					const uint32 AttributeStrideUints = PCGDataDescriptionHelpers::GetAttributeTypeStrideBytes(AttributeDesc.GetAttributeKey().GetType()) >> 2;
 					const uint32 AddressUints = GetElementDataStartAddressUints(DataAsUint, DataIndex, AttributeId);
 	
 					if (AttributeId < PCGDataCollectionPackingConstants::NUM_RESERVED_ATTRS)
@@ -1234,7 +1238,7 @@ namespace PCGDataCollectionPackingHelpers
 					{
 						TRACE_CPUPROFILER_EVENT_SCOPE(UnpackAttribute);
 	
-						if (FPCGMetadataAttributeBase* AttributeBase = MetadataAttributes[AttributeDesc.AttributeId])
+						if (FPCGMetadataAttributeBase* AttributeBase = MetadataAttributes[AttributeDesc.GetAttributeId()])
 						{
 							ensure(UnpackAttributeHelper(InContext, PackedData, AttributeDesc, InStringTable, AddressUints, DataDesc.GetElementCountForAttribute(AttributeDesc).X, OutPointData));
 						}
@@ -1320,7 +1324,7 @@ namespace PCGDataCollectionPackingHelpers
 	
 				for (const FPCGKernelAttributeDesc& AttributeDesc : AttributeDescs)
 				{
-					MetadataAttributes[AttributeDesc.AttributeId] = CreateAttributeFromAttributeDesc(Metadata, AttributeDesc);
+					MetadataAttributes[AttributeDesc.GetAttributeId()] = CreateAttributeFromAttributeDesc(Metadata, AttributeDesc);
 				}
 	
 				// No work to do if there are no elements to process.
@@ -1334,9 +1338,9 @@ namespace PCGDataCollectionPackingHelpers
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(UnpackAttribute);
 	
-					if (FPCGMetadataAttributeBase* AttributeBase = MetadataAttributes[AttributeDesc.AttributeId])
+					if (FPCGMetadataAttributeBase* AttributeBase = MetadataAttributes[AttributeDesc.GetAttributeId()])
 					{
-						const uint32 AddressUints = GetElementDataStartAddressUints(DataAsUint, DataIndex, AttributeDesc.AttributeId);
+						const uint32 AddressUints = GetElementDataStartAddressUints(DataAsUint, DataIndex, AttributeDesc.GetAttributeId());
 						ensure(UnpackAttributeHelper(InContext, PackedData, AttributeDesc, InStringTable, AddressUints, NumElements, OutParamData));
 					}
 				}

@@ -138,15 +138,13 @@ bool UPCGCountUniqueAttributeValuesDataProvider::PrepareForExecute_GameThread(UP
 		if (bEmitPerDataCounts)
 		{
 			// Gather unique string key values for each data.
-			for (int InputIndex = 0; InputIndex < InputDataDesc->DataDescs.Num(); ++InputIndex)
+			for (const FPCGDataDesc& DataDesc : InputDataDesc->GetDataDescriptions())
 			{
-				const FPCGDataDesc& DataDesc = InputDataDesc->DataDescs[InputIndex];
-
 				TArray<int32> UniqueStringKeyValues;
 
-				for (const FPCGKernelAttributeDesc& AttributeDesc : DataDesc.AttributeDescs)
+				for (const FPCGKernelAttributeDesc& AttributeDesc : DataDesc.GetAttributeDescriptions())
 				{
-					if (AttributeDesc.AttributeId == AttributeToCountId)
+					if (AttributeDesc.GetAttributeId() == AttributeToCountId)
 					{
 						UniqueStringKeyValues = AttributeDesc.GetUniqueStringKeys();
 						break;

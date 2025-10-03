@@ -354,10 +354,8 @@ void UPCGTextureDataProvider::BuildInfosFromDataDescription(UPCGDataBinding* InB
 	FTransform Transform = Context->ExecutionSource->GetExecutionState().GetOriginalTransform();
 	Transform.SetScale3D(Transform.GetScale3D() * 0.5 * (OriginalLocalBounds.Max - OriginalLocalBounds.Min));
 
-	for (int DataIndex = 0; DataIndex < PinDesc->DataDescs.Num(); ++DataIndex)
+	for (const FPCGDataDesc& DataDesc : PinDesc->GetDataDescriptions())
 	{
-		const FPCGDataDesc& DataDesc = PinDesc->DataDescs[DataIndex];
-
 		FPCGTextureBindingInfo BindingInfo(DataDesc, Transform);
 		int32 BindingIndex = BindingInfos.Find(BindingInfo);
 
@@ -632,7 +630,7 @@ void FPCGTextureDataProviderProxy::ExportTextureUAVs(const TArray<TRefCountPtr<I
 			{
 				const FPCGTextureInfo& TextureInfo = TextureInfos_GT[TextureDataIndex];
 				check(ExportedTextures.IsValidIndex(TextureDataIndex));
-				check(PinDesc->DataDescs.IsValidIndex(TextureDataIndex))
+				check(PinDesc->GetDataDescriptions().IsValidIndex(TextureDataIndex))
 				check(BindingInfos_GT.IsValidIndex(TextureInfo.BindingIndex));
 
 				const FPCGTextureBindingInfo& BindingInfo = BindingInfos_GT[TextureInfo.BindingIndex];
@@ -646,7 +644,7 @@ void FPCGTextureDataProviderProxy::ExportTextureUAVs(const TArray<TRefCountPtr<I
 				ExportedData->Initialize(ExportedTextures[TextureDataIndex], TextureInfo.SliceIndex, TextureTransform, /*bInSkipReadbackToCPU=*/true);
 
 				TSet<FString> Tags;
-				for (const int32 TagStringKey : PinDesc->DataDescs[TextureDataIndex].TagStringKeys)
+				for (const int32 TagStringKey : PinDesc->GetDataDescriptions()[TextureDataIndex].GetTagStringKeys())
 				{
 					if (ensure(StringTable.IsValidIndex(TagStringKey)))
 					{

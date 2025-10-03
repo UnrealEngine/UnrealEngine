@@ -117,8 +117,8 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCopyPointsKernel::ComputeOutputBind
 	const EPCGCopyPointsInheritanceMode SeedInheritance = KernelParams->GetValueEnum<EPCGCopyPointsInheritanceMode>(GET_MEMBER_NAME_CHECKED(UPCGCopyPointsSettings, SeedInheritance));
 	const EPCGCopyPointsMetadataInheritanceMode AttributeInheritance = KernelParams->GetValueEnum<EPCGCopyPointsMetadataInheritanceMode>(GET_MEMBER_NAME_CHECKED(UPCGCopyPointsSettings, AttributeInheritance));
 	const EPCGCopyPointsTagInheritanceMode TagInheritance = KernelParams->GetValueEnum<EPCGCopyPointsTagInheritanceMode>(GET_MEMBER_NAME_CHECKED(UPCGCopyPointsSettings, TagInheritance));
-	const int32 NumSources = SourcePinDesc->DataDescs.Num();
-	const int32 NumTargets = TargetPinDesc->DataDescs.Num();
+	const int32 NumSources = SourcePinDesc->GetDataDescriptions().Num();
+	const int32 NumTargets = TargetPinDesc->GetDataDescriptions().Num();
 	const int32 NumIterations = bCopyEachSourceOnEveryTarget ? NumSources * NumTargets : FMath::Max(NumSources, NumTargets);
 
 	// Properties that might need to be allocated
@@ -136,51 +136,56 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGCopyPointsKernel::ComputeOutputBind
 			const int32 SourceIndex = bCopyEachSourceOnEveryTarget ? (I / NumTargets) : FMath::Min(I, NumSources - 1);
 			const int32 TargetIndex = bCopyEachSourceOnEveryTarget ? (I % NumTargets) : FMath::Min(I, NumTargets - 1);
 
-			const FPCGDataDesc& SourceDesc = SourcePinDesc->DataDescs[SourceIndex];
-			const FPCGDataDesc& TargetDesc = TargetPinDesc->DataDescs[TargetIndex];
+			const FPCGDataDesc& SourceDesc = SourcePinDesc->GetDataDescriptions()[SourceIndex];
+			const FPCGDataDesc& TargetDesc = TargetPinDesc->GetDataDescriptions()[TargetIndex];
 
-			FPCGDataDesc& ResultDataDesc = OutDataDesc->DataDescs.Emplace_GetRef(EPCGDataType::Point, SourceDesc.GetElementCount() * TargetDesc.GetElementCount());
+			FPCGDataDesc& ResultDataDesc = OutDataDesc->GetDataDescriptionsMutable().Emplace_GetRef(EPCGDataType::Point, SourceDesc.GetElementCount() * TargetDesc.GetElementCount());
+
+			const TConstArrayView<FPCGKernelAttributeDesc> SourceAttributeDescs = SourceDesc.GetAttributeDescriptions();
+			const TConstArrayView<FPCGKernelAttributeDesc> TargetAttributeDescs = TargetDesc.GetAttributeDescriptions();
+
+			TArray<FPCGKernelAttributeDesc>& ResultAttributeDescs = ResultDataDesc.GetAttributeDescriptionsMutable();
 
 			if (AttributeInheritance == EPCGCopyPointsMetadataInheritanceMode::SourceFirst)
 			{
-				ResultDataDesc.AttributeDescs = SourceDesc.AttributeDescs;
+				ResultAttributeDescs = SourceAttributeDescs;
 
-				for (const FPCGKernelAttributeDesc& AttrDesc : TargetDesc.AttributeDescs)
+				for (const FPCGKernelAttributeDesc& AttrDesc : TargetAttributeDescs)
 				{
-					ResultDataDesc.AttributeDescs.AddUnique(AttrDesc);
+					ResultAttributeDescs.AddUnique(AttrDesc);
 				}
 			}
 			else if (AttributeInheritance == EPCGCopyPointsMetadataInheritanceMode::TargetFirst)
 			{
-				ResultDataDesc.AttributeDescs = TargetDesc.AttributeDescs;
+				ResultAttributeDescs = TargetAttributeDescs;
 
-				for (const FPCGKernelAttributeDesc& AttrDesc : SourceDesc.AttributeDescs)
+				for (const FPCGKernelAttributeDesc& AttrDesc : SourceAttributeDescs)
 				{
-					ResultDataDesc.AttributeDescs.AddUnique(AttrDesc);
+					ResultAttributeDescs.AddUnique(AttrDesc);
 				}
 			}
 			else if (AttributeInheritance == EPCGCopyPointsMetadataInheritanceMode::SourceOnly)
 			{
-				ResultDataDesc.AttributeDescs = SourceDesc.AttributeDescs;
+				ResultAttributeDescs = SourceAttributeDescs;
 			}
 			else if (AttributeInheritance == EPCGCopyPointsMetadataInheritanceMode::TargetOnly)
 			{
-				ResultDataDesc.AttributeDescs = TargetDesc.AttributeDescs;
+				ResultAttributeDescs = TargetAttributeDescs;
 			}
 
 			if (TagInheritance == EPCGCopyPointsTagInheritanceMode::Source || TagInheritance == EPCGCopyPointsTagInheritanceMode::Both)
 			{
-				for (const int32 SourceTagStringKey : SourceDesc.TagStringKeys)
+				for (const int32 SourceTagStringKey : SourceDesc.GetTagStringKeys())
 				{
-					ResultDataDesc.TagStringKeys.AddUnique(SourceTagStringKey);
+					ResultDataDesc.AddUniqueTagStringKey(SourceTagStringKey);
 				}
 			}
 			
 			if (TagInheritance == EPCGCopyPointsTagInheritanceMode::Target || TagInheritance == EPCGCopyPointsTagInheritanceMode::Both)
 			{
-				for (const int32 TargetTagStringKey : TargetDesc.TagStringKeys)
+				for (const int32 TargetTagStringKey : TargetDesc.GetTagStringKeys())
 				{
-					ResultDataDesc.TagStringKeys.AddUnique(TargetTagStringKey);
+					ResultDataDesc.AddUniqueTagStringKey(TargetTagStringKey);
 				}
 			}
 

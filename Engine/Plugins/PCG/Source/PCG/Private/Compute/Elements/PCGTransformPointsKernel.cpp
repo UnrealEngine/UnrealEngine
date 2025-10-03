@@ -41,7 +41,7 @@ TSharedPtr<const FPCGDataCollectionDesc> UPCGTransformPointsKernel::ComputeOutpu
 	}
 
 	// Allocate properties if needed
-	for (FPCGDataDesc& DataDesc : OutDataDesc->DataDescs)
+	for (FPCGDataDesc& DataDesc : OutDataDesc->GetDataDescriptionsMutable())
 	{
 		DataDesc.AllocateProperties(Settings->GetPropertiesToAllocate());
 	}
