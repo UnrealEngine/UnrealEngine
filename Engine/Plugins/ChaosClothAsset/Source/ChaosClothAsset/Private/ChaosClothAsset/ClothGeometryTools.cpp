@@ -489,6 +489,9 @@ namespace UE::Chaos::ClothAsset
 
 	void FClothGeometryTools::DeleteSimMesh(const TSharedRef<FManagedArrayCollection>& ClothCollection)
 	{
+		::Chaos::Softs::FEmbeddedSpringFacade SpringFacade(ClothCollection.Get(), ClothCollectionGroup::SimVertices3D);
+		SpringFacade.SetNumSpringConstraints(0);
+
 		FCollectionClothFacade ClothFacade(ClothCollection);
 		ClothFacade.SetNumSimPatterns(0);
 		ClothFacade.RemoveAllSimVertices3D();
