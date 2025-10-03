@@ -120,10 +120,10 @@ protected:
 	virtual void OnExtensionDirtied(const UCEClonerExtensionBase* InExtension) override;
 	//~ End UCEClonerExtensionBase
 
-	UPROPERTY(EditInstanceOnly, Setter="SetTextureEnabled", Getter="GetTextureEnabled", DisplayName="Enabled", Category="Texture")
+	UPROPERTY(EditInstanceOnly, Setter="SetTextureEnabled", Getter="GetTextureEnabled", DisplayName="Enabled", Category="Texture", meta=(RefreshPropertyView))
 	bool bTextureEnabled = false;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, DisplayName="Texture Provider", Category="Texture", meta=(EditCondition="bTextureEnabled", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, DisplayName="Texture Provider", Category="Texture", meta=(EditCondition="bTextureEnabled", EditConditionHides, RefreshPropertyView))
 	ECEClonerTextureProvider TextureProvider = ECEClonerTextureProvider::Constraint;
 
 	UPROPERTY(EditInstanceOnly, Setter, Getter, DisplayName="Texture Asset", Category="Texture", meta=(EditCondition="bTextureEnabled && TextureProvider == ECEClonerTextureProvider::Custom", EditConditionHides))

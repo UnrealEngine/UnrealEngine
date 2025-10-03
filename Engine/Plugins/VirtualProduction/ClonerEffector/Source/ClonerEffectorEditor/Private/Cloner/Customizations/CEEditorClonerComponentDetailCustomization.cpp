@@ -298,7 +298,12 @@ void FCEEditorClonerComponentDetailCustomization::OnChildPropertyChanged(const F
 		return;
 	}
 
-	if (InEvent.ChangeType == EPropertyChangeType::Interactive)
+	if (InEvent.ChangeType == EPropertyChangeType::Interactive || !InEvent.MemberProperty)
+	{
+		return;
+	}
+
+	if (!InEvent.MemberProperty->HasMetaData(TEXT("RefreshPropertyView")))
 	{
 		return;
 	}

@@ -135,7 +135,7 @@ protected:
 	bool bVisualizeEffectors = false;
 
 	/** Whether to override meshes materials with another material */
-	UPROPERTY(EditInstanceOnly, Setter="SetUseOverrideMaterial", Getter="GetUseOverrideMaterial", Category="Renderer")
+	UPROPERTY(EditInstanceOnly, Setter="SetUseOverrideMaterial", Getter="GetUseOverrideMaterial", Category="Renderer", meta=(RefreshPropertyView))
 	bool bUseOverrideMaterial = false;
 
 	/** The override materials that will be set instead of meshes materials, bVisualizeEffectors must be disabled */

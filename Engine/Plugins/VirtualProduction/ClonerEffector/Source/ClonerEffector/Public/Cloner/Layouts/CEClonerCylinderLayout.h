@@ -144,7 +144,7 @@ protected:
 	UPROPERTY(EditInstanceOnly, Setter="SetOrientMesh", Getter="GetOrientMesh", Category="Layout")
 	bool bOrientMesh = true;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Layout")
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Layout", meta=(RefreshPropertyView))
 	ECEClonerPlane Plane = ECEClonerPlane::XY;
 
 	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Layout", meta=(EditCondition="Plane == ECEClonerPlane::Custom", EditConditionHides))

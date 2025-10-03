@@ -84,7 +84,7 @@ protected:
 	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Layout")
 	float Spacing = 105.f;
 
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Layout")
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Layout", meta=(RefreshPropertyView))
 	ECEClonerAxis Axis = ECEClonerAxis::Y;
 
 	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Layout", meta=(ClampMin="0", ClampMax="1", EditCondition="Axis == ECEClonerAxis::Custom", EditConditionHides))

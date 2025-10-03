@@ -128,11 +128,11 @@ protected:
 	 * Allow particles to react to surface by using the distance field,
 	 * ensure the mesh you want particle to collide with is tick enough or increase its distance field resolution scale in static mesh editor 
 	 */
-	UPROPERTY(EditInstanceOnly, Setter="SetSurfaceCollisionEnabled", Getter="GetSurfaceCollisionEnabled", Category="Collisions")
+	UPROPERTY(EditInstanceOnly, Setter="SetSurfaceCollisionEnabled", Getter="GetSurfaceCollisionEnabled", Category="Collisions", meta=(RefreshPropertyView))
 	bool bSurfaceCollisionEnabled = false;
 
 	/** Allow particles to react to other emitter particles, uses a neighbor grid to detect collision */
-	UPROPERTY(EditInstanceOnly, Setter="SetParticleCollisionEnabled", Getter="GetParticleCollisionEnabled", Category="Collisions")
+	UPROPERTY(EditInstanceOnly, Setter="SetParticleCollisionEnabled", Getter="GetParticleCollisionEnabled", Category="Collisions", meta=(RefreshPropertyView))
 	bool bParticleCollisionEnabled = false;
 
 	/** Recalculate accurate velocity after collision is updated */
@@ -152,7 +152,7 @@ protected:
 	FVector CollisionGridSize = FVector(5000.f);
 
 	/** Collision radius calculation mode */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Collisions", meta=(EditCondition="bSurfaceCollisionEnabled || bParticleCollisionEnabled", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Collisions", meta=(EditCondition="bSurfaceCollisionEnabled || bParticleCollisionEnabled", EditConditionHides, RefreshPropertyView))
 	ECEClonerCollisionRadiusMode CollisionRadiusMode = ECEClonerCollisionRadiusMode::ExtentLength;
 
 	/** Radius expected around each particle for collision, order matches attachment index */

@@ -20,35 +20,29 @@ void FCEEditorInputPreprocessor::RefocusLastWidget()
 
 	if (const TSharedPtr<SWidget> FocusedWidget = SlateApp.GetKeyboardFocusedWidget())
 	{
-		if (const TSharedPtr<SWindow> SlateWindow = SlateApp.FindWidgetWindow(FocusedWidget.ToSharedRef()))
+		const FVector2D ScreenPos = FocusedWidget->GetCachedGeometry().GetAbsolutePosition() + FocusedWidget->GetCachedGeometry().GetLocalSize() / 2;
+
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSPLambda(this, [ScreenPos](float)->bool
 		{
-			if (TSharedPtr<FGenericWindow> NativeWindow = SlateWindow->GetNativeWindow())
+			if (!FSlateApplication::IsInitialized())
 			{
-				const FVector2D ScreenPos = FocusedWidget->GetCachedGeometry().GetAbsolutePosition() + FocusedWidget->GetCachedGeometry().GetLocalSize() / 2;
-
-				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateSPLambda(this, [ScreenPos](float)->bool
-				{
-					if (!FSlateApplication::IsInitialized())
-					{
-						return false;
-					}
-
-					FSlateApplication& SlateApp = FSlateApplication::Get();
-
-					// Hit-test at the event position
-					FWidgetPath WidgetPath = SlateApp.LocateWindowUnderMouse(ScreenPos, SlateApp.GetInteractiveTopLevelWindows());
-
-					if (WidgetPath.IsValid() && WidgetPath.Widgets.Num() > 0)
-					{
-						// Last in the path is the most specific widget under the cursor
-						TSharedRef<SWidget> TargetWidget = WidgetPath.Widgets.Last().Widget;
-						SlateApp.SetAllUserFocus(TargetWidget);
-					}
-
-					return false;
-				}));
+				return false;
 			}
-		}
+
+			FSlateApplication& SlateApp = FSlateApplication::Get();
+
+			// Hit-test at the event position
+			const FWidgetPath WidgetPath = SlateApp.LocateWindowUnderMouse(ScreenPos, SlateApp.GetInteractiveTopLevelWindows());
+
+			if (WidgetPath.IsValid() && WidgetPath.Widgets.Num() > 0)
+			{
+				// Last in the path is the most specific widget under the cursor
+				TSharedRef<SWidget> TargetWidget = WidgetPath.Widgets.Last().Widget;
+				SlateApp.SetAllUserFocus(TargetWidget);
+			}
+
+			return false;
+		}));
 	}
 }
 

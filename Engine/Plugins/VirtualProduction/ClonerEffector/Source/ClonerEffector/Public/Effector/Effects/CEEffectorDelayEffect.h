@@ -78,7 +78,7 @@ protected:
 	//~ End UCEEffectorEffectBase
 
 	/** Enable time delay for the mode effect */
-	UPROPERTY(EditInstanceOnly, Setter="SetDelayEnabled", Getter="GetDelayEnabled", DisplayName="Enabled", Category="Delay")
+	UPROPERTY(EditInstanceOnly, Setter="SetDelayEnabled", Getter="GetDelayEnabled", DisplayName="Enabled", Category="Delay", meta=(RefreshPropertyView))
 	bool bDelayEnabled = false;
 	
 	/** Time delay for the effect to reach its peak */
