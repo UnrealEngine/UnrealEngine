@@ -57,6 +57,15 @@ public:
 	void SelectCondition(const UMVVMBlueprintViewCondition* Condition, bool bShouldScrollIntoView);
 	void SelectParameter(const FMVVMBlueprintPinId& PinId, bool bShouldScrollIntoView);
 
+	enum class EFilterMode : uint8
+	{
+		Viewmodel = 0, // Display only bindings associated to a viewmodel
+		Verse = 1	// Display only bindings associated to a verse field
+	};
+
+	EFilterMode GetActiveFilterMode() const;
+	void OnActiveFilterModeChanged(EFilterMode InFilterMode);
+
 private:
 	TSharedRef<ITableRow> GenerateEntryRow(TSharedPtr<FBindingEntry> Entry, const TSharedRef<STableViewBase>& OwnerTable);
 	void OnSourceListSelectionChanged(TSharedPtr<FBindingEntry> Entry, ESelectInfo::Type SelectionType) const;
@@ -79,6 +88,7 @@ private:
 	TWeakPtr<FWidgetBlueprintEditor> WeakBlueprintEditor;
 	mutable bool bSelectionChangedGuard = false;
 	FText FilterText;
+	EFilterMode FilterMode = EFilterMode::Verse;
 };
 
 } // namespace UE::MVVM

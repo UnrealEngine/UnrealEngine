@@ -35,6 +35,7 @@
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SSearchBox.h"
+#include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Layout/SSplitter.h"
@@ -45,6 +46,9 @@
 #include "SPositiveActionButton.h"
 
 #define LOCTEXT_NAMESPACE "BindingPanel"
+
+bool CVar_MVVMViewBindingFilterMode_Enable = false;
+FAutoConsoleVariableRef CVar_MVVMViewBindingFilterMode(TEXT("MVVM.ViewBinding.FilterMode.Enable"), CVar_MVVMViewBindingFilterMode_Enable, TEXT(""));
 
 namespace UE::MVVM
 {
@@ -264,6 +268,11 @@ void SBindingsPanel::OnBindingListSelectionChanged(TConstArrayView<FBindingsSele
 		TUnion<UObject*, TSharedPtr<FStructOnScope>> EmptyObjectOrStruct;
 		SetDetailsView(EmptyObjectOrStruct);
 	}
+}
+
+bool SBindingsPanel::IsFilterModeEnabled() const
+{
+	return CVar_MVVMViewBindingFilterMode_Enable;
 }
 
 void SBindingsPanel::SetDetailsView(TUnion<UObject*, TSharedPtr<FStructOnScope>> ObjectOrStruct, const FText& ErrorMessage)
@@ -942,6 +951,27 @@ TSharedRef<SWidget> SBindingsPanel::GenerateEditViewWidget()
 		.VAlign(VAlign_Center)
 		[
 			SearchTextWidget
+		];
+
+	TSharedRef<SWidget> FilterWidget = SNullWidget::NullWidget;
+	if (BindingsList && IsFilterModeEnabled())
+	{
+		FilterWidget = SNew(SSegmentedControl<SBindingsList::EFilterMode>)
+						.Value(BindingsList.ToSharedRef(), &SBindingsList::GetActiveFilterMode)
+						.OnValueChanged(BindingsList.ToSharedRef(), &SBindingsList::OnActiveFilterModeChanged)
+						+ SSegmentedControl<SBindingsList::EFilterMode>::Slot(SBindingsList::EFilterMode::Viewmodel)
+						.Icon(FMVVMEditorStyle::Get().GetBrush("BlueprintView.TabIcon"))
+						.ToolTip(LOCTEXT("BindingPanelViewModelFilterModeToolTip", "Viewmodel bindings"))
+						+ SSegmentedControl<SBindingsList::EFilterMode>::Slot(SBindingsList::EFilterMode::Verse)
+						.Icon(FMVVMEditorStyle::Get().GetBrush("BindingView.VerseBinding"))
+						.ToolTip(LOCTEXT("BindingPanelVerseFilterModeToolTip", "Verse bindings"));
+	}
+
+	BindingPanelToolBar->AddSlot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			FilterWidget
 		];
 
 	// Reset the toolbar builder and insert widgets to the right of the search bar

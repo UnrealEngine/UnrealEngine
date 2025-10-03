@@ -122,6 +122,12 @@ void FBindingEntry::ResetChildren()
 	bUseFilteredChildren = false;
 }
 
+void FBindingEntry::ResetFilteredChildren()
+{
+	FilteredChildren.Reset();
+	bUseFilteredChildren = false;
+}
+
 void FBindingEntry::SetUseFilteredChildList()
 {
 	bUseFilteredChildren = true;

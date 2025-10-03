@@ -47,6 +47,7 @@ public:
 	//~ End SWidget Interface
 
 	void OnBindingListSelectionChanged(TConstArrayView<FBindingsSelectionVariantType> Selection);
+	bool IsFilterModeEnabled() const;
 
 	static void RegisterSettingsMenu();
 

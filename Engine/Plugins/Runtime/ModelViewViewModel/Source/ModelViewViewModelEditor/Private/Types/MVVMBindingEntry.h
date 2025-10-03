@@ -70,6 +70,11 @@ struct FBindingEntry
 
 	void SetBindingId(FGuid Id);
 
+	void SetHasPathToVerseVariable(bool bInHasPathToVerseVariable) { bHasPathToVerseVariable = bInHasPathToVerseVariable; }
+	void SetHasPathToViewModel(bool bInHasPathToViewModel) { bHasPathToViewModel = bInHasPathToViewModel; }
+	bool GetHasPathToVerseVariable() const { return bHasPathToVerseVariable; }
+	bool GetHasPathToViewModel() const { return bHasPathToViewModel; }
+
 	//~ binding parameter
 	const FMVVMBlueprintPinId& GetBindingParameterId() const
 	{
@@ -136,6 +141,7 @@ struct FBindingEntry
 	void AddFilteredChild(TSharedPtr<FBindingEntry> Child);
 
 	void ResetChildren();
+	void ResetFilteredChildren();
 
 	void SetUseFilteredChildList();
 
@@ -155,6 +161,8 @@ private:
 	TArray<TSharedPtr<FBindingEntry>> FilteredChildren;
 	bool bGroupIsWidget = false;
 	bool bUseFilteredChildren = false;
+	bool bHasPathToVerseVariable = false;
+	bool bHasPathToViewModel = false;
 };
 
 } // namespace

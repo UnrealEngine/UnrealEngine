@@ -62,7 +62,7 @@ struct FMVVMView_Source
 };
 
 /**
- * Instance UMVVMClassExtension_View for the UUserWdiget
+ * Instance UMVVMClassExtension_View for the UUserWidget
  */
 UCLASS(MinimalAPI, Transient, DisplayName="MVVM View")
 class UMVVMView : public UUserWidgetExtension
