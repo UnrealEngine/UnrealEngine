@@ -63,6 +63,12 @@ FGuid CUSTOMIZABLEOBJECT_API GenerateIdentifier(const UCustomizableObject& Custo
 
 FString CUSTOMIZABLEOBJECT_API GetModelResourcesNameForPlatform(const UCustomizableObject& CustomizableObject, const ITargetPlatform& Platform);
 
+#if WITH_EDITOR
+
+FGuid CUSTOMIZABLEOBJECT_API GenerateDataDistributionIdentifier(const UCustomizableObject& CustomizableObject);
+
+#endif
+
 // A USTRUCT version of FMeshToMeshVertData in SkeletalMeshTypes.h
 // We are taking advantage of the padding data to store from which asset this data comes from
 // maintaining the same memory footprint than the original.
@@ -1837,6 +1843,9 @@ public:
 	CUSTOMIZABLEOBJECT_API FGuid GetVersionId() const;
 
 	CUSTOMIZABLEOBJECT_API void SaveEmbeddedData(FArchive& Ar);
+
+	// Regenerate the DataDistributionId. Used to keep the same cooked data distribution between builds.
+	CUSTOMIZABLEOBJECT_API void UpdateDataDistributionId();
 	
 	// Add a profile that stores the values of the parameters used by the CustomInstance.
 	CUSTOMIZABLEOBJECT_API FReply AddNewParameterProfile(FString Name, class UCustomizableObjectInstance& CustomInstance);
@@ -2008,6 +2017,11 @@ public:
 
 	UPROPERTY()
 	bool bDisableTableMissingDataWarning = false;
+
+	/** Used to keep the same cooked data distribution between builds. 
+	  * This Id is part of the DDC key of the cooked data distribution. */
+	UPROPERTY()
+	FGuid CookedDataDistributionId;
 
 #endif
 	

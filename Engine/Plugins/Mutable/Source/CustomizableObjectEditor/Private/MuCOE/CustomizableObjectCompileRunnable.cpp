@@ -435,7 +435,7 @@ FCustomizableObjectSaveDDRunnable::FCustomizableObjectSaveDDRunnable(const TShar
 
 	UCustomizableObject* CustomizableObject = InRequest->GetCustomizableObject();
 	CustomizableObjectName = GetNameSafe(CustomizableObject);
-	CustomizableObjectId = GenerateIdentifier(*CustomizableObject);
+	CustomizableObjectId = GenerateDataDistributionIdentifier(*CustomizableObject);
 
 	CustomizableObjectHeader.InternalVersion = GetECustomizableObjectVersionEnumHash();
 	CustomizableObjectHeader.VersionId = CustomizableObject->GetPrivate()->GetVersionId();
@@ -556,7 +556,7 @@ void FCustomizableObjectSaveDDRunnable::StoreCachedPlatformDataInDDC(bool& bStor
 		MUTABLE_CPUPROFILER_SCOPE(SerializeBulkDataForDDC);
 
 		// Generate list of files and update streamable blocks ids and offsets
-		constexpr int32 MaxDDCFiles = 1 << 13;
+		const int32 MaxDDCFiles = Options.bIsCooking ? MAX_uint8 : 1 << 13;
 		UE::Mutable::Private::GenerateBulkDataFilesListWithFileLimit(CustomizableObjectId, PlatformData->Model, ModelStreamablesDDC, MaxDDCFiles, 
 			Options.bIsCooking, !Options.bIsCooking, *Options.TargetPlatform, BulkDataFilesDDC);
 

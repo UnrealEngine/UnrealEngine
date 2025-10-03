@@ -178,6 +178,9 @@ public:
 	void GraphViewer() const;
 	void CodeViewer() const;
 
+	/** Regenerate CookDataDistributionId to generate a new entry of cooked data distribution in the DDC next time the object is cooked. */
+	void UpdateCookDataDistributionId();
+
 	/** Clear game asset references saved in the Customizable Object. */
 	void ClearGatheredReferences();
 	

@@ -496,6 +496,17 @@ FString GetModelResourcesNameForPlatform(const UCustomizableObject& Customizable
 	return GenerateIdentifier(CustomizableObject).ToString() + InTargetPlatform.PlatformName();
 }
 
+#if WITH_EDITOR
+FGuid GenerateDataDistributionIdentifier(const UCustomizableObject& CustomizableObject)
+{
+	if (CustomizableObject.GetPrivate()->CookedDataDistributionId.IsValid())
+	{
+		return CustomizableObject.GetPrivate()->CookedDataDistributionId;
+	}
+
+	return GenerateIdentifier(CustomizableObject);
+}
+#endif
 
 bool UCustomizableObjectPrivate::LoadModelResources(FArchive& MemoryReader, const ITargetPlatform* InTargetPlatform, bool bIsCooking)
 {
@@ -900,6 +911,11 @@ void UCustomizableObjectPrivate::SaveEmbeddedData(FArchive& Ar)
 
 		UE_LOG(LogMutable, Verbose, TEXT("Saved embedded data for Customizable Object [%s] now at position %d."), *GetName(), int(Ar.Tell()));
 	}
+}
+
+void UCustomizableObjectPrivate::UpdateDataDistributionId()
+{
+	CookedDataDistributionId = FGuid::NewGuid();
 }
 
 #endif // End WITH_EDITOR 

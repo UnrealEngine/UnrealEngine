@@ -498,6 +498,12 @@ void FCustomizableObjectEditor::BindCommands()
 		FExecuteAction::CreateSP(this, &FCustomizableObjectEditor::CodeViewer),
 		FCanExecuteAction(),
 		FIsActionChecked());
+
+	ToolkitCommands->MapAction(
+		Commands.UpdateCookDataDistributionId,
+		FExecuteAction::CreateSP(this, &FCustomizableObjectEditor::UpdateCookDataDistributionId),
+		FCanExecuteAction(),
+		FIsActionChecked());
 	
 	// References
 	ToolkitCommands->MapAction(
@@ -1138,6 +1144,8 @@ TSharedRef<SWidget> FCustomizableObjectEditor::GenerateCompileOptionsMenuContent
 
 	MenuBuilder.BeginSection("Packaging", LOCTEXT("MutableCompilePackagingHeading", "Packaging"));
 	{
+		MenuBuilder.AddMenuEntry(FCustomizableObjectEditorCommands::Get().UpdateCookDataDistributionId);
+
 		// Unfortunately SNumericDropDown doesn't work with integers at the time of writing.
 		TArray<SNumericDropDown<float>::FNamedValue> EmbeddedOptions;
 		EmbeddedOptions.Add(SNumericDropDown<float>::FNamedValue(0, FText::FromString(TEXT("0")), FText::FromString(TEXT("Disabled"))));
@@ -1507,6 +1515,13 @@ void FCustomizableObjectEditor::CodeViewer() const
 	
 	// Spawn the debugger tab alongside the Graph Tab 
 	TabManager->InsertNewDocumentTab(GraphTabId, FTabManager::ESearchPreference::PreferLiveTab, NewMutableObjectTab.ToSharedRef());
+}
+
+
+void FCustomizableObjectEditor::UpdateCookDataDistributionId()
+{
+	CustomizableObject->GetPrivate()->UpdateDataDistributionId();
+	CustomizableObject->Modify();
 }
 
 
