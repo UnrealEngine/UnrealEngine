@@ -12,6 +12,7 @@
 #include "MoveLibrary/MovementUtils.h"
 #include "MoveLibrary/FloorQueryUtils.h"
 #include "MoveLibrary/RollbackBlackboard.h"
+#include "InputContainerStruct.h"
 #include "MoverLog.h"
 #include "InstantMovementEffect.h"
 #include "Backends/MoverNetworkPredictionLiaison.h"
@@ -421,6 +422,23 @@ void UMoverComponent::FinalizeSmoothingFrame(const FMoverSyncState* SyncState, c
 
 void UMoverComponent::TickInterpolatedSimProxy(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd, UMoverComponent* MoverComp, const FMoverSyncState& CachedSyncState, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
 {
+	if (bSyncInputsForSimProxy)
+	{
+		CachedLastUsedInputCmd = InputCmd;
+
+		// Copy any structs that may be inputs from sync state to input cmd - note the use of the special container class that lets the inputs avoid causing rollbacks
+		if (FMoverInputContainerDataStruct* InputContainer = static_cast<FMoverInputContainerDataStruct*>(SyncState.SyncStateCollection.FindDataByType(FMoverInputContainerDataStruct::StaticStruct())))
+		{
+			for (auto InputStructIt = InputContainer->InputCollection.GetCollectionDataIterator(); InputStructIt; ++InputStructIt)
+			{
+				if (const FMoverDataStructBase* InputDataStruct = InputStructIt->Get())
+				{
+					CachedLastUsedInputCmd.InputCollection.AddDataByCopy(InputDataStruct);
+				}
+			}
+		}
+	}
+
 	TArray<TSharedPtr<FMovementModifierBase>> ModifiersToStart;
 	TArray<TSharedPtr<FMovementModifierBase>> ModifiersToEnd;
 
@@ -647,6 +665,22 @@ void UMoverComponent::SimulationTick(const FMoverTimeStep& InTimeStep, const FMo
 	{
 		CachedNewestSimTickTimeStep = MoverTimeStep;
 	}	
+
+	if (bSyncInputsForSimProxy)
+	{
+		// stow all inputs away in a special container struct that avoids causing potential rollbacks 
+		// so they can be available to other clients even if they're only interpolated sim proxies
+		if (FMoverInputContainerDataStruct* InputContainer = static_cast<FMoverInputContainerDataStruct*>(SimOutput.SyncState.SyncStateCollection.FindOrAddDataByType(FMoverInputContainerDataStruct::StaticStruct())))
+		{	
+			for (auto InputCmdIt = SimInput.InputCmd.InputCollection.GetCollectionDataIterator(); InputCmdIt; ++InputCmdIt)
+			{
+				if (InputCmdIt->Get())
+				{
+					InputContainer->InputCollection.AddDataByCopy(InputCmdIt->Get());
+				}
+			}
+		}
+	}
 }
 
 UBaseMovementMode* UMoverComponent::FindMovementMode(TSubclassOf<UBaseMovementMode> MovementMode) const
