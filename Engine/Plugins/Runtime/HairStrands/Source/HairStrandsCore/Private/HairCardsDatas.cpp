@@ -54,9 +54,9 @@ void FHairMeshesBulkData::Serialize(FArchive& Ar)
 /////////////////////////////////////////////////////////////////////////////////////////
 void FHairCardsInterpolationDatas::SetNum(const uint32 NumPoints)
 {
-	PointsSimCurvesIndex.SetNum(NumPoints);
-	PointsSimCurvesVertexIndex.SetNum(NumPoints);
-	PointsSimCurvesVertexLerp.SetNum(NumPoints);
+	PointsSimCurvesIndex.SetNumZeroed(NumPoints);
+	PointsSimCurvesVertexIndex.SetNumZeroed(NumPoints);
+	PointsSimCurvesVertexLerp.SetNumZeroed(NumPoints);
 }
 
 void FHairCardsInterpolationDatas::Reset()
