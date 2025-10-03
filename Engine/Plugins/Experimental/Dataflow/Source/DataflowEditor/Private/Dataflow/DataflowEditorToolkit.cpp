@@ -706,14 +706,20 @@ bool FDataflowEditorToolkit::OnRequestClose(EAssetEditorCloseReason InCloseReaso
 		// simply return true because there's nothing left to do.
 		return true;
 	}
+	
+	return FAssetEditorToolkit::OnRequestClose(InCloseReason);
+}
 
+/** Called when this toolkit is being closed */
+void FDataflowEditorToolkit::OnClose()
+{
 	// Give any active modes a chance to shutdown while the toolkit host is still alive
 	// This is super important to do, otherwise currently opened tabs won't be marked as "closed".
 	// This results in tabs not being properly recycled upon reopening the editor and tab
 	// duplication for each opening event.
 	GetEditorModeManager().ActivateDefaultMode();
 
-	return FAssetEditorToolkit::OnRequestClose(InCloseReason);
+	FAssetEditorToolkit::OnClose();
 }
 
 void FDataflowEditorToolkit::PostInitAssetEditor()
