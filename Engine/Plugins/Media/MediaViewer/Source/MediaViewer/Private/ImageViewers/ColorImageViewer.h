@@ -65,6 +65,7 @@ public:
 
 	//~ Begin FMediaImageViewer
 	virtual TSharedPtr<FMediaViewerLibraryItem> CreateLibraryItem() const override;
+	virtual bool SupportsMip() const override { return false; }
 	virtual TOptional<TVariant<FColor, FLinearColor>> GetPixelColor(const FIntPoint& InPixelCoords, int32 InMipLevel) const override;
 	//~ End FMediaImageViewer
 

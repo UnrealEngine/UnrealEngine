@@ -150,7 +150,7 @@ FText SMediaImageViewerStatusBar::GetColorPickerLabel() const
 		return INVTEXT("-");
 	}
 
-	const TOptional<TVariant<FColor, FLinearColor>> PixelColor = ImageViewer->GetPixelColor(PixelCoordinates, ImageViewer->GetPaintSettings().MipLevel);
+	const TOptional<TVariant<FColor, FLinearColor>> PixelColor = ImageViewer->GetPixelColor(PixelCoordinates, ImageViewer->GetPaintSettings().GetMipLevel());
 
 	if (!PixelColor.IsSet())
 	{

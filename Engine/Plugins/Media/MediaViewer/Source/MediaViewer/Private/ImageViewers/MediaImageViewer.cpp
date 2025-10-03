@@ -6,9 +6,13 @@
 #include "Engine/Texture.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "GameFramework/Actor.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Math/UnrealMathUtility.h"
 #include "Math/Vector2D.h"
+#include "MediaViewerUtils.h"
 #include "Misc/TVariant.h"
+#include "SlateMaterialBrush.h"
 #include "Widgets/SMediaViewer.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MediaImageViewer)
@@ -17,6 +21,7 @@ namespace UE::MediaViewer
 {
 
 const FSlateColorBrush FMediaImageViewer::BackgroundColorBrush(FLinearColor::White);
+constexpr const TCHAR* MipRenderMaterial = TEXT("/Script/Engine.Material'/MediaViewer/M_TextureMip.M_TextureMip'");
 
 MEDIAVIEWER_API FText FMediaImageViewer::GetObjectDisplayName(const UObject* InObject)
 {
@@ -77,7 +82,66 @@ FVector2D FMediaImageViewer::GetPaintSize() const
 	return FVector2D(ImageInfo.Size.X, ImageInfo.Size.Y) * GetPaintSettings().Scale;
 }
 
-FSlateClippingZone FMediaImageViewer::CreateSlateClippingZone(const FSlateRect& InCullingRect, float InDPIScale, 
+bool FMediaImageViewer::UpdateMipBrush()
+{
+	if (!Brush.IsValid())
+	{
+		return false;
+	}
+
+	UTexture* BrushTexture = Cast<UTexture>(Brush->GetResourceObject());
+
+	if (!BrushTexture)
+	{
+		return false;
+	}
+
+	if (!MipAdjustedMaterial.IsValid())
+	{
+		UMaterial* MipAdjustedMaterialBase = LoadObject<UMaterial>(GetTransientPackage(), MipRenderMaterial);
+		MipAdjustedMaterial.Reset(UMaterialInstanceDynamic::Create(MipAdjustedMaterialBase, GetTransientPackage()));
+
+		if (!MipAdjustedMaterial.IsValid())
+		{
+			return false;
+		}
+	}
+
+	if (!MipAdjustedRenderTarget.IsValid())
+	{
+		MipAdjustedRenderTarget.Reset(Private::FMediaViewerUtils::CreateRenderTarget(ImageInfo.Size, /* Transparent */ true));
+
+		if (!MipAdjustedRenderTarget.IsValid())
+		{
+			return false;
+		}
+	}
+	// If it was just created, we don't need to change the size.
+	else if (MipAdjustedRenderTarget->SizeX != ImageInfo.Size.X || MipAdjustedRenderTarget->SizeY != ImageInfo.Size.Y)
+	{
+		MipAdjustedRenderTarget->ResizeTarget(ImageInfo.Size.X, ImageInfo.Size.Y);
+	}
+
+	if (!MipAdjustedBrush.IsValid())
+	{
+		const FVector2D MaterialBrushSize = FVector2D(ImageInfo.Size.X, ImageInfo.Size.Y);
+		MipAdjustedBrush = MakeShared<FSlateMaterialBrush>(*MipAdjustedMaterial.Get(), MaterialBrushSize);
+	}
+	// If it was just created, we don't need to change the size.
+	else if (!FMath::IsNearlyEqual(MipAdjustedBrush->ImageSize.X, ImageInfo.Size.X)
+		|| !FMath::IsNearlyEqual(MipAdjustedBrush->ImageSize.Y, ImageInfo.Size.Y))
+	{
+		const FVector2D MaterialBrushSize = FVector2D(ImageInfo.Size.X, ImageInfo.Size.Y);
+		MipAdjustedBrush->SetImageSize(MaterialBrushSize);
+	}
+
+	MipAdjustedMaterial->SetTextureParameterValue(TEXT("Texture"), BrushTexture);
+	MipAdjustedMaterial->SetScalarParameterValue(TEXT("MipLevel"), static_cast<float>(PaintSettings.GetMipLevel()));
+
+	return true;
+}
+
+FSlateClippingZone FMediaImageViewer::CreateSlateClippingZone(const FSlateRect& InCullingRect, float InDPIScale,
 	const FVector2D& InViewerPosition, EOrientation InOrientation, const FFloatRange& InUVRange) const
 {
 	constexpr float WindowBorderPadding = 4.f;
@@ -196,7 +260,17 @@ void FMediaImageViewer::PaintPanel(FMediaImageSlatePaintParams& InPaintParams, c
 
 void FMediaImageViewer::PaintImage(FMediaImageSlatePaintParams& InPaintParams, const FMediaImageSlatePaintGeometry& InPaintGeometry)
 {
-	if (!Brush.IsValid())
+	TSharedPtr<FSlateBrush> BrushToUse = Brush;
+
+	if (SupportsMip() && PaintSettings.bEnableMipOverride)
+	{
+		if (UpdateMipBrush())
+		{
+			BrushToUse = MipAdjustedBrush;
+		}
+	}
+
+	if (!BrushToUse.IsValid())
 	{
 		return;
 	}
@@ -205,7 +279,7 @@ void FMediaImageViewer::PaintImage(FMediaImageSlatePaintParams& InPaintParams, c
 		InPaintParams.DrawElements,
 		InPaintParams.LayerId,
 		InPaintGeometry.Geometry,
-		Brush.Get(),
+		BrushToUse.Get(),
 		DrawEffects,
 		GetPaintSettings().Rotation.Yaw * 2.f * PI / 360.f,
 		{},
@@ -276,14 +350,17 @@ void FMediaImageViewer::PaintPanel(const FMediaImageCanvasPaintParams& InPaintPa
 
 void FMediaImageViewer::PaintImage(const FMediaImageCanvasPaintParams& InPaintParams, const FMediaImageCanvasPaintGeometry& InPaintGeometry)
 {
-	if (!Brush.IsValid())
+	TSharedPtr<FSlateBrush> BrushToUse = Brush;
+
+	if (SupportsMip() && PaintSettings.bEnableMipOverride)
 	{
-		return;
+		if (UpdateMipBrush())
+		{
+			BrushToUse = MipAdjustedBrush;
+		}
 	}
 
-	UTexture* ForegroundTexture = Cast<UTexture>(Brush->GetResourceObject());
-
-	if (!ForegroundTexture)
+	if (!BrushToUse.IsValid())
 	{
 		return;
 	}
@@ -317,16 +394,31 @@ void FMediaImageViewer::PaintImage(const FMediaImageCanvasPaintParams& InPaintPa
 			const float PositionX = InPaintGeometry.Position.X + (ImageUVRangeMinX * InPaintGeometry.Size.X);
 			const float SizeX = InPaintGeometry.Size.X * ImageUVRangeSize;
 
-			InPaintParams.Canvas->K2_DrawTexture(
-				ForegroundTexture,
-				{PositionX, InPaintGeometry.Position.Y},
-				{SizeX, InPaintGeometry.Size.Y},
-				FVector2D(ImageUVRangeMinX, 0),
-				FVector2D(ImageUVRangeSize, 1),
-				GetPaintSettings().Tint * FLinearColor(1.f, 1.f, 1.f, InPaintParams.ImageOpacity),
-				BLEND_Translucent,
-				GetPaintSettings().Rotation.Yaw
-			);
+			if (UTexture* ForegroundTexture = Cast<UTexture>(BrushToUse->GetResourceObject()))
+			{
+				InPaintParams.Canvas->K2_DrawTexture(
+					ForegroundTexture,
+					{ PositionX, InPaintGeometry.Position.Y },
+					{ SizeX, InPaintGeometry.Size.Y },
+					FVector2D(ImageUVRangeMinX, 0),
+					FVector2D(ImageUVRangeSize, 1),
+					GetPaintSettings().Tint * FLinearColor(1.f, 1.f, 1.f, InPaintParams.ImageOpacity),
+					BLEND_Translucent,
+					GetPaintSettings().Rotation.Yaw
+				);
+			}
+			else if (UMaterialInterface* ForegroundMaterial = Cast<UMaterialInterface>(BrushToUse->GetResourceObject()))
+			{
+				InPaintParams.Canvas->K2_DrawMaterial(
+					ForegroundMaterial,
+					{ PositionX, InPaintGeometry.Position.Y },
+					{ SizeX, InPaintGeometry.Size.Y },
+					FVector2D(ImageUVRangeMinX, 0),
+					FVector2D(ImageUVRangeSize, 1),
+					GetPaintSettings().Rotation.Yaw
+				);
+			}
+
 			break;
 		}
 
@@ -355,16 +447,30 @@ void FMediaImageViewer::PaintImage(const FMediaImageCanvasPaintParams& InPaintPa
 			const float PositionY = InPaintGeometry.Position.Y + (ImageUVRangeMinY * InPaintGeometry.Size.Y);
 			const float SizeY = InPaintGeometry.Size.Y * ImageUVRangeSize;
 
-			InPaintParams.Canvas->K2_DrawTexture(
-				ForegroundTexture,
-				{InPaintGeometry.Position.X, PositionY},
-				{InPaintGeometry.Size.X, SizeY},
-				FVector2D(0, ImageUVRangeMinY),
-				FVector2D(1, ImageUVRangeSize),
-				GetPaintSettings().Tint * FLinearColor(1.f, 1.f, 1.f, InPaintParams.ImageOpacity),
-				BLEND_Translucent,
-				GetPaintSettings().Rotation.Yaw
-			);
+			if (UTexture* ForegroundTexture = Cast<UTexture>(BrushToUse->GetResourceObject()))
+			{
+				InPaintParams.Canvas->K2_DrawTexture(
+					ForegroundTexture,
+					{ InPaintGeometry.Position.X, PositionY },
+					{ InPaintGeometry.Size.X, SizeY },
+					FVector2D(0, ImageUVRangeMinY),
+					FVector2D(1, ImageUVRangeSize),
+					GetPaintSettings().Tint * FLinearColor(1.f, 1.f, 1.f, InPaintParams.ImageOpacity),
+					BLEND_Translucent,
+					GetPaintSettings().Rotation.Yaw
+				);
+			}
+			else if (UMaterialInterface* ForegroundMaterial = Cast<UMaterialInterface>(BrushToUse->GetResourceObject()))
+			{
+				InPaintParams.Canvas->K2_DrawMaterial(
+					ForegroundMaterial,
+					{ InPaintGeometry.Position.X, PositionY },
+					{ InPaintGeometry.Size.X, SizeY },
+					FVector2D(0, ImageUVRangeMinY),
+					FVector2D(1, ImageUVRangeSize),
+					GetPaintSettings().Rotation.Yaw
+				);
+			}
 
 			break;
 		}

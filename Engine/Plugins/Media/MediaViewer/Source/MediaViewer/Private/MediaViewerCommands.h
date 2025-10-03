@@ -35,6 +35,10 @@ public:
 	TSharedPtr<FUICommandInfo> ScaleUp;
 	TSharedPtr<FUICommandInfo> ScaleDown;
 
+	TSharedPtr<FUICommandInfo> ToggleMipOverride;
+	TSharedPtr<FUICommandInfo> IncreaseMipLevel;
+	TSharedPtr<FUICommandInfo> DecreaseMipLevel;
+
 	TSharedPtr<FUICommandInfo> Scale12;
 	TSharedPtr<FUICommandInfo> Scale25;
 	TSharedPtr<FUICommandInfo> Scale50;

@@ -145,6 +145,30 @@ void FMediaViewerCommands::RegisterCommands()
 	);
 
 	UI_COMMAND(
+		ToggleMipOverride,
+		"Toggle Mip Override",
+		"Toggles whether to override the mip level of the image.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord(EKeys::M)
+	);
+
+	UI_COMMAND(
+		IncreaseMipLevel,
+		"Increase Mip Level",
+		"Increase the Mip level by 1 (decreasing quality).",
+		EUserInterfaceActionType::Button,
+		FInputChord(EKeys::Period)
+	);
+
+	UI_COMMAND(
+		DecreaseMipLevel,
+		"Decrease Mip Level",
+		"Decrease the Mip level by 1 (increasing quality).",
+		EUserInterfaceActionType::Button,
+		FInputChord(EKeys::Comma)
+	);
+
+	UI_COMMAND(
 		ScaleToFit, 
 		"Scale to Fit", 
 		"Changes the scale of the image so it matches, but does not exceed, the size of the viewport.", 
@@ -355,7 +379,7 @@ void FMediaViewerCommands::RegisterCommands()
 		"Open a new standalone tab.",
 		EUserInterfaceActionType::Button,
 		FInputChord(EKeys::N, EModifierKey::Control),
-		FInputChord(EKeys::M, EModifierKey::Command)
+		FInputChord(EKeys::N, EModifierKey::Command)
 	);
 
 	UI_COMMAND(
