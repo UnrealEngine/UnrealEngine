@@ -168,7 +168,8 @@ void SStateTreeDebuggerView::ResetTracks()
 
 void SStateTreeDebuggerView::OnPIEStarted(const bool bIsSimulating)
 {
-	if (UStateTreeEditorSettings::Get().bShouldDebuggerAutoRecordOnPIE)
+	if (UStateTreeEditorSettings::Get().bEnableLegacyDebuggerWindow
+		&& UStateTreeEditorSettings::Get().bShouldDebuggerAutoRecordOnPIE)
 	{
 		StartRecording();
 	}
@@ -569,7 +570,19 @@ void SStateTreeDebuggerView::ConstructView(const TSharedRef<FUICommandList>& InC
 						{
 							Debugger->SelectInstance(InstanceId);
 
+							// Make sure to open RewindDebugger to create the global instance
+							// or to bring focus on the selected instance
+							if (CanOpenRewindDebugger())
+							{
+								OpenRewindDebugger();
+							}
+
 							IRewindDebugger* RewindDebugger = IRewindDebugger::Instance();
+							if (RewindDebugger == nullptr)
+							{
+								UE_LOG(LogStateTree, Error, TEXT("Unable to access or create instance of RewindDebugger"));
+								return;
+							}
 
 							// By default, we set the debug object associated to the StateTree instance
 							RewindDebugger::FObjectId ObjectToDebug{InstanceId.ToUint64()};
@@ -974,7 +987,8 @@ void SStateTreeDebuggerView::OnNewSession()
 	//  - if previous analysis was not an Editor session
 	check(Debugger);
 	if (!Debugger->IsAnalyzingEditorSession()
-		|| UStateTreeEditorSettings::Get().bShouldDebuggerResetDataOnNewPIESession
+		|| (UStateTreeEditorSettings::Get().bEnableLegacyDebuggerWindow
+			&& UStateTreeEditorSettings::Get().bShouldDebuggerResetDataOnNewPIESession)
 		|| !Debugger->WasAnalyzingEditorSession())
 	{
 		ResetTracks();

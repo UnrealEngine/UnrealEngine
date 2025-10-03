@@ -78,11 +78,6 @@ FRewindDebugger::FRewindDebugger()
 
 	UnrealInsightsModule = &FModuleManager::LoadModuleChecked<IUnrealInsightsModule>("TraceInsights");
 
-	if (GEditor->bIsSimulatingInEditor || GEditor->PlayWorld)
-	{
-		OnPIEStarted(true);
-	}
-
 	PreBeginPIEHandle = FEditorDelegates::PreBeginPIE.AddRaw(this, &FRewindDebugger::OnPIEStarted);
 	PausePIEHandle = FEditorDelegates::PausePIE.AddRaw(this, &FRewindDebugger::OnPIEPaused);
 	ResumePIEHandle = FEditorDelegates::ResumePIE.AddRaw(this, &FRewindDebugger::OnPIEResumed);
@@ -144,7 +139,15 @@ FRewindDebugger::~FRewindDebugger()
 
 void FRewindDebugger::Initialize()
 {
-	InternalInstance = new FRewindDebugger;
+	FRewindDebugger* Instance = new FRewindDebugger;
+	InternalInstance = Instance;
+
+	// Triggering callbacks after assigning the global instance
+	// so code called from the callback don't track to initialize the instance again.
+	if (GEditor->bIsSimulatingInEditor || GEditor->PlayWorld)
+	{
+		Instance->OnPIEStarted(true);
+	}
 }
 
 void FRewindDebugger::Shutdown()
