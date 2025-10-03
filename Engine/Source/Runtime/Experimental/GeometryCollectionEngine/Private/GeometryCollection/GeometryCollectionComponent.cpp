@@ -2810,9 +2810,7 @@ namespace
 			}
 #endif
 
-			FPBDRigidParticleHandle* OneOff = PhysicsProxy->GetParticle_Internal(ActivatedCluster.ActivatedIndex);
-
-			if (ensure(OneOff))
+			if (FPBDRigidParticleHandle* OneOff = PhysicsProxy->GetParticle_Internal(ActivatedCluster.ActivatedIndex))
 			{
 				if (FPBDRigidClusteredParticleHandle* ClusterParticle = OneOff->CastToClustered())
 				{

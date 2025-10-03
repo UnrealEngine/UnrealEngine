@@ -316,10 +316,13 @@ public:
 
 	FClusterHandle* GetParticle_Internal(int32 Index) const
 	{
-		const int32 ParticleIndex = FromTransformToParticleIndex[Index];
-		if (ParticleIndex != INDEX_NONE)
+		if (FromTransformToParticleIndex.IsValidIndex(Index))
 		{
-			return SolverParticleHandles[ParticleIndex];
+			const int32 ParticleIndex = FromTransformToParticleIndex[Index];
+			if (SolverParticleHandles.IsValidIndex(ParticleIndex))
+			{
+				return SolverParticleHandles[ParticleIndex];
+			}
 		}
 		return nullptr;
 	}
