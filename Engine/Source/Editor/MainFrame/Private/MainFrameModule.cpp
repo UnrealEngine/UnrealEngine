@@ -60,26 +60,10 @@ namespace UE::Editor::HomeScreen
 {
 	static FAutoConsoleVariable CVarEnableHomeScreen(
 	TEXT("HomeScreen.EnableHomeScreen"),
-	false,
-	TEXT("Whether or not to enable the new HomeScreen.")
+	true,
+	TEXT("Whether or not to enable the new Home Panel. Value can be changed in the config file"),
+	ECVF_ReadOnly
 );
-
-	void SetEnableHomeScreenFromCmdLine()
-	{
-		const auto OriginalCmdLine = FCommandLine::GetOriginal();
-		FString OutValue;
-		if (FParse::Value(OriginalCmdLine, TEXT("-HomeScreen.EnableHomeScreen="), OutValue); OutValue == TEXT("1"))
-		{
-			CVarEnableHomeScreen->Set(true);
-		}
-	}
-
-	static FDelayedAutoRegisterHelper EnableHomeScreenCVarRegistration(
-		EDelayedRegisterRunPhase::FileSystemReady,
-		[]()
-		{
-			SetEnableHomeScreenFromCmdLine();
-		});
 }
 
 static FAutoConsoleCommand ResizeMainFrameCommand(
@@ -980,27 +964,37 @@ TSharedRef<SWidget> FMainFrameModule::CreateHomeScreenWidget()
 
 		WebBrowserWindow = WebBrowserSingleton->CreateBrowserWindow(WindowSettings);
 
-		WebBrowserSingleton->SetDevToolsShortcutEnabled(true);
-		WebBrowserWindow->OnCreateWindow().BindLambda([](const TWeakPtr<IWebBrowserWindow>& NewBrowserWindow, const TWeakPtr<IWebBrowserPopupFeatures>& PopupFeatures)
+		if (!WebBrowserWindow.IsValid())
 		{
-			// Initialize a dialog
-			auto DialogMainWindow = SNew(SWindow)
-				.Title(FText::FromString(TEXT("Chrome Debugging Tools")))
-				.ClientSize(FVector2D(700, 700))
-				.SupportsMaximize(true)
-				.SupportsMinimize(true)
-				[
-					SNew(SVerticalBox)
-	
-					+ SVerticalBox::Slot()
-					.HAlign(HAlign_Fill)
-					.VAlign(VAlign_Fill)
+			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("WebBrowserWindowCreationIssue", "Failed to create the web browser window."));
+			return SNullWidget::NullWidget;
+		}
+		
+		WebBrowserSingleton->SetDevToolsShortcutEnabled(true);
+		WebBrowserWindow->OnCreateWindow().BindLambda([](const TWeakPtr<IWebBrowserWindow>& InNewBrowserWindowWeak, const TWeakPtr<IWebBrowserPopupFeatures>& PopupFeatures)
+		{
+			if (const TSharedPtr<IWebBrowserWindow> NewBrowserWindow = InNewBrowserWindowWeak.Pin())
+			{
+				// Initialize a dialog
+				auto DialogMainWindow = SNew(SWindow)
+					.Title(FText::FromString(TEXT("Chrome Debugging Tools")))
+					.ClientSize(FVector2D(700, 700))
+					.SupportsMaximize(true)
+					.SupportsMinimize(true)
 					[
-						SNew(SWebBrowser, NewBrowserWindow.Pin())
-					]
-				];
-			FSlateApplication::Get().AddWindow(DialogMainWindow);
-			return true;
+						SNew(SVerticalBox)
+
+						+ SVerticalBox::Slot()
+						.HAlign(HAlign_Fill)
+						.VAlign(VAlign_Fill)
+						[
+							SNew(SWebBrowser, NewBrowserWindow.ToSharedRef())
+						]
+					];
+				FSlateApplication::Get().AddWindow(DialogMainWindow);
+				return true;
+			}
+			return false;
 		});
 	}
 
