@@ -302,7 +302,9 @@ void FAIAssistantModule::GenerateStatusBarPanelDrawerSummon(TArray<UStatusBarSub
 
 TSharedRef<SDockTab> FAIAssistantModule::OnSpawnPluginTab(const FSpawnTabArgs& SpawnTabArgs)
 {
-	AIAssistantWebBrowserWidget = SNew(SAIAssistantWebBrowser);
+	// Work around for the web browser drawing out of bounds while doing the on demand clipping
+	AIAssistantWebBrowserWidget = SNew(SAIAssistantWebBrowser)
+		.Clipping(EWidgetClipping::ClipToBounds);
 
 
 	TSharedRef<SDockTab> DockTabWidget = SNew(SDockTab)
