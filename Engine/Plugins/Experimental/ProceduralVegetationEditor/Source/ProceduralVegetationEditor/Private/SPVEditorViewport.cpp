@@ -1,32 +1,42 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SPVEditorViewport.h"
+
 #include "AdvancedPreviewScene.h"
 #include "AdvancedPreviewSceneMenus.h"
 #include "PCGEditorSettings.h"
 #include "PVEditorCommands.h"
 #include "PVEditorSettings.h"
-#include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
-#include "Engine/StaticMesh.h"
+
+#include "Brushes/SlateColorBrush.h"
+
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 
-#include "Visualizations/PVScaleVisualizationComponent.h"
 #include "DataTypes/PVData.h"
 
 #include "Editor/EditorPerProjectUserSettings.h"
 
+#include "Engine/StaticMesh.h"
+
 #include "Nodes/PVBaseSettings.h"
 
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
+
+#include "Visualizations/PVScaleVisualizationComponent.h"
+
 #include "Widgets/Input/SNumericEntryBox.h"
+#include "Widgets/Text/SRichTextBlock.h"
 
 #define LOCTEXT_NAMESPACE "PVEditorViewportToolbarSections"
 
 SPVEditorViewport::SPVEditorViewport()
 {
+	PreviewNodeBackgroundBrush = MakeShared<FSlateColorBrush>(FColor{70, 100, 200});
+	
 	if (AdvancedPreviewScene)
 	{
 		if (!GetPreviewProfileController()->SetActiveProfile(UDefaultEditorProfiles::GreyAmbientProfileName.ToString()))
@@ -132,6 +142,54 @@ TSharedRef<FEditorViewportClient> SPVEditorViewport::MakeEditorViewportClient()
 	ViewportClient->ExposureSettings.bFixed = true;
 	ViewportClient->ExposureSettings.FixedEV100 = -0.2f;
 	return ViewportClient;
+}
+
+void SPVEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)
+{
+	SPCGEditorViewport::PopulateViewportOverlays(Overlay);
+
+	Overlay
+		->AddSlot()
+		.VAlign(VAlign_Top)
+		.HAlign(HAlign_Fill)
+		[
+			SNew(SBorder)
+			.BorderImage(PreviewNodeBackgroundBrush.Get())
+			.IsEnabled_Lambda([this]
+				{
+					return bIsPreviewingLockedNode;
+				})
+			.Visibility_Lambda([this]
+				{
+					return bIsPreviewingLockedNode
+						? EVisibility::Visible
+						: EVisibility::Collapsed;
+				})
+			[
+				SAssignNew(OverlayText, SRichTextBlock)
+				.Justification(ETextJustify::Center)
+			]
+		];
+	
+	Overlay
+		->AddSlot()
+		.VAlign(VAlign_Top)
+		.HAlign(HAlign_Left)
+		.Padding(6.0f, 25.f)
+		[
+			SNew(SBorder)
+			.BorderImage(FAppStyle::Get().GetBrush("FloatingBorder"))
+			.Visibility_Lambda([this]
+				{
+					return StatsOverlayText && !StatsOverlayText->GetText().IsEmpty()
+						? EVisibility::Visible
+						: EVisibility::Collapsed;
+				})
+			.Padding(4.f)
+			[
+				SAssignNew(StatsOverlayText, SRichTextBlock)
+			]
+		];
 }
 
 void SPVEditorViewport::InitVisualizationScene()
@@ -282,7 +340,7 @@ void SPVEditorViewport::SetMannequinOffset(const float NewValue, const bool bSav
 	{
 		EditorSettings->SaveConfig();
 	}
-	
+
 	if (MannequinComponent)
 	{
 		MannequinComponent->SetRelativeLocation(FVector(EditorSettings->MannequinOffset, 0.0, 0.0));
@@ -545,6 +603,28 @@ void SPVEditorViewport::OnNodeInspectionChanged(UPVBaseSettings* InSettings)
 	{
 		bFocusOnNextUpdate = true;
 	}
+}
+
+void SPVEditorViewport::SetOverlayText(const FText& CurrentlyLockedNodeName)
+{
+	bIsPreviewingLockedNode = !CurrentlyLockedNodeName.IsEmpty();
+	static FText NormalTextStyle = FText::FromString(TEXT("<TextBlock.ShadowedText>Previewing Output of Node: {0}</>"));
+	FTextBuilder FinalText;
+	FinalText.AppendLineFormat(NormalTextStyle, CurrentlyLockedNodeName);
+	OverlayText->SetText(FinalText.ToText());
+}
+
+void SPVEditorViewport::PopulateStatsOverlayText(const TArrayView<FText> TextItems)
+{
+	static FText NormalTextStyle = FText::FromString(TEXT("<TextBlock.ShadowedText>{0}</>"));
+	
+	FTextBuilder FinalText;
+	for (const FText& TextItem : TextItems)
+	{
+		FinalText.AppendLineFormat(NormalTextStyle, TextItem);
+	}
+	
+	StatsOverlayText->SetText(FinalText.ToText());
 }
 
 #undef LOCTEXT_NAMESPACE

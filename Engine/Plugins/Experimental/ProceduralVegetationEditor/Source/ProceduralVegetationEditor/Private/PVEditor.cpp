@@ -3,6 +3,9 @@
 #include "PVEditor.h"
 
 #include "EngineAnalytics.h"
+#include "IMessageLogListing.h"
+#include "MessageLogModule.h"
+#include "PackagesDialog.h"
 #include "PCGDefaultExecutionSource.h"
 #include "PCGEditorCommands.h"
 #include "ProceduralVegetation.h"
@@ -13,23 +16,22 @@
 #include "SPVEditorViewport.h"
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
-#include "PackagesDialog.h"
-#include "ProceduralVegetationEditorModule.h"
 
 #include "Dataflow/DataflowCollectionSpreadSheetWidget.h"
 
 #include "DataTypes/PVData.h"
 #include "DataTypes/PVFoliageMeshData.h"
-#include "Helpers/PVAnalyticsHelper.h"
 
+#include "Facades/PVAttributesNames.h"
+
+#include "GeometryCollection/GeometryCollection.h"
+
+#include "Helpers/PVAnalyticsHelper.h"
 #include "Helpers/PVExportHelper.h"
 #include "Helpers/PVUtilities.h"
 
 #include "Misc/MessageDialog.h"
 #include "Misc/UObjectToken.h"
-
-#include "MessageLogModule.h"
-#include "IMessageLogListing.h"
 
 #include "Nodes/PCGEditorGraphNodeBase.h"
 #include "Nodes/PVOutputSettings.h"
@@ -305,16 +307,21 @@ UPVBaseSettings* GetNodeSettings(UPCGEditorGraphNodeBase* InNode)
 	return nullptr;
 }
 
-void FPVEditor:: ChangeNodeInspection(UPCGEditorGraphNodeBase* InNode)
+void FPVEditor::ChangeNodeInspection(UPCGEditorGraphNodeBase* InNode)
 {
-	if (auto Settings = GetNodeSettings(InNode))
+	if (UPVBaseSettings* Settings = GetNodeSettings(InNode))
 	{
-		if (ViewportWidgets.Num() > 0)
+		if (ViewportWidgets.Num() == 0)
 		{
-			ViewportWidgets[0]->OnNodeInspectionChanged(Settings);
+			return;
 		}
 
+		ViewportWidgets[0]->OnNodeInspectionChanged(Settings);
+		
 		NodeBeingInspected = InNode;
+		CollectionBeingInspected = SelectedCollection;
+		
+		UpdateCollectionSpreadSheet(InNode->GetPCGNode());
 		
 		SetNodeInspected(InNode, true);	
 	}
@@ -340,15 +347,20 @@ void FPVEditor::OnSelectedNodesChanged(const TSet<UObject*>& InNewSelection)
 
 	if (UPCGNode* SelectedNode = GetSelectedNode() ? GetSelectedNode()->GetPCGNode() : nullptr)
 	{
-		UpdateCollectionSpreadSheet(SelectedNode);
+		SelectedCollection = MakeShared<FManagedArrayCollection>();
+		FName OutputName;
+		GetCollectionFromNode(SelectedNode, OutputName, *SelectedCollection);
 		
 		if (UPVBaseSettings* Settings = Cast<UPVBaseSettings>(SelectedNode->GetSettings()))
 		{
 			const UPVBaseSettings* InspectionSettings = GetNodeSettings(NodeBeingInspected);
-				
 			if (!InspectionSettings || !InspectionSettings->bLockInspection)
 			{
 				ChangeNodeInspection(EdNode);
+
+				TArray<FText> OverlayStats;
+				GatherStats(OverlayStats);
+				ViewportWidgets[0]->PopulateStatsOverlayText(OverlayStats);
 			}
 		}	
 	}
@@ -754,8 +766,8 @@ FReply FPVEditor::ExportInternal()
 
 void FPVEditor::OnLockNodeSelection()
 {
-	auto NodeBeingInspectedSettings = GetNodeSettings(NodeBeingInspected);
-	auto SelectedNodeSettings = GetNodeSettings(GetSelectedNode());
+	UPVBaseSettings* NodeBeingInspectedSettings = GetNodeSettings(NodeBeingInspected);
+	UPVBaseSettings* SelectedNodeSettings = GetNodeSettings(GetSelectedNode());
 
 	if (NodeBeingInspectedSettings)
 	{
@@ -770,6 +782,22 @@ void FPVEditor::OnLockNodeSelection()
 			ChangeNodeInspection(GetSelectedNode());
 		}
 	}
+	if (ViewportWidgets.IsEmpty())
+	{
+		return;
+	}
+
+	NodeBeingInspectedSettings = GetNodeSettings(NodeBeingInspected);
+
+	TArray<FText> OverlayStats;
+	GatherStats(OverlayStats);
+	ViewportWidgets[0]->PopulateStatsOverlayText(OverlayStats);
+	
+	ViewportWidgets[0]->SetOverlayText(
+		NodeBeingInspectedSettings->bLockInspection
+		? NodeBeingInspected->GetNodeTitle(ENodeTitleType::FullTitle)
+		: FText::GetEmpty()
+	);
 }
 
 TSharedRef<SPCGEditorViewport> FPVEditor::CreateViewportWidget()
@@ -874,27 +902,82 @@ TSharedRef<SDockTab> FPVEditor::SpawnTab_CollectionSpreadSheet(const FSpawnTabAr
 	return DockableTab;
 }
 
-void FPVEditor::UpdateCollectionSpreadSheet(const UPCGNode* InSelectedNode) const
+void FPVEditor::UpdateCollectionSpreadSheet(const UPCGNode* InSelectedNode)
 {
-	if (CollectionSpreadSheetTab.IsValid() && CollectionSpreadSheetTab.Pin()->GetVisibility().IsVisible() && CollectionSpreadSheetWidget)
+	const bool bIsCollectionSpreadSheetVisible = CollectionSpreadSheetTab.IsValid() &&
+		CollectionSpreadSheetTab.Pin()->GetVisibility().IsVisible() &&
+		CollectionSpreadSheetWidget;
+
+	if (InSelectedNode)
 	{
-		if (InSelectedNode)
+		if (bIsCollectionSpreadSheetVisible)
 		{
-			FManagedArrayCollection OutCollection;
-			FName OutputName;
-			GetCollectionFromNode(InSelectedNode, OutputName, OutCollection);
-			
-			TSharedPtr<const FManagedArrayCollection> CopiedCollectionPtr = MakeShared<const FManagedArrayCollection>(OutCollection);
 			CollectionSpreadSheetWidget->GetCollectionTable()->GetCollectionInfoMap().Empty();
-			CollectionSpreadSheetWidget->GetCollectionTable()->GetCollectionInfoMap().Add(OutputName.ToString(), { CopiedCollectionPtr });
+			CollectionSpreadSheetWidget->GetCollectionTable()->GetCollectionInfoMap().Add("Out", {CollectionBeingInspected});
 			CollectionSpreadSheetWidget->SetData(InSelectedNode->GetNodeTitle(EPCGNodeTitleType::FullTitle).ToString());
 		}
-		else
-		{
-			CollectionSpreadSheetWidget->SetData(FString());
-		}
+	}
+	else if (bIsCollectionSpreadSheetVisible)
+	{
+		CollectionSpreadSheetWidget->SetData(FString());
+	}
+	
+	if (bIsCollectionSpreadSheetVisible)
+	{
+		CollectionSpreadSheetWidget->RefreshWidget();
+	}
+}
 
-		CollectionSpreadSheetWidget->RefreshWidget();	
+void FPVEditor::GatherStats(TArray<FText>& OverlayStats)
+{
+	if (CollectionBeingInspected->HasGroup(PV::GroupNames::PointGroup))
+	{
+		const int32 NumPoints = CollectionBeingInspected->NumElements(PV::GroupNames::PointGroup);
+		OverlayStats.Add(FText::FromString("Points: " + FString::FromInt(NumPoints)));
+	}
+	if (CollectionBeingInspected->HasGroup(PV::GroupNames::BranchGroup))
+	{
+		const int32 NumBranches = CollectionBeingInspected->NumElements(PV::GroupNames::BranchGroup);
+		OverlayStats.Add(FText::FromString("Branches: " + FString::FromInt(NumBranches)));
+	}
+	if (CollectionBeingInspected->HasGroup(FGeometryCollection::VerticesGroup))
+	{
+		const int32 NumVertices = CollectionBeingInspected->NumElements(FGeometryCollection::VerticesGroup);
+		OverlayStats.Add(FText::FromString("Vertices: " + FString::FromInt(NumVertices)));
+	}
+	if (CollectionBeingInspected->HasGroup(FGeometryCollection::FacesGroup))
+	{
+		const int32 NumTriangles = CollectionBeingInspected->NumElements(FGeometryCollection::FacesGroup);
+		OverlayStats.Add(FText::FromString("Triangles: " + FString::FromInt(NumTriangles)));
+	}
+	if (CollectionBeingInspected->HasGroup(PV::GroupNames::BonesGroup))
+	{
+		const int32 NumBones = CollectionBeingInspected->NumElements(PV::GroupNames::BonesGroup);
+		OverlayStats.Add(FText::FromString("Bones: " + FString::FromInt(NumBones)));
+	}
+	if (CollectionBeingInspected->HasGroup(PV::GroupNames::FoliageNamesGroup))
+	{
+		const int32 NumUniqueFoliage = CollectionBeingInspected->NumElements(PV::GroupNames::FoliageNamesGroup);
+		OverlayStats.Add(FText::FromString("Unique Foliage: " + FString::FromInt(NumUniqueFoliage)));
+	}
+	if (CollectionBeingInspected->HasGroup(PV::GroupNames::FoliageGroup))
+	{
+		const int32 NumFoliageInstances = CollectionBeingInspected->NumElements(PV::GroupNames::FoliageGroup);
+		OverlayStats.Add(FText::FromString("Foliage Instances: " + FString::FromInt(NumFoliageInstances)));
+	}
+	if (CollectionBeingInspected->HasGroup(FGeometryCollection::GeometryGroup))
+	{
+		const TManagedArray<FBox>& BoundingBoxes = CollectionBeingInspected->GetAttribute<FBox>(
+			FGeometryCollection::BoundingBoxAttribute,
+			FGeometryCollection::GeometryGroup
+		);
+		FBox BoundingBox;
+		for (int32 i = 0; i < BoundingBoxes.Num(); ++i)
+		{
+			BoundingBox += BoundingBoxes[i];
+		}
+		const FIntVector3 Extent = FIntVector3(BoundingBox.GetExtent() * 2.0f);
+		OverlayStats.Add(FText::FromString(FString::Printf(TEXT("Approx Size (without Foliage): %dx%dx%d"), Extent.X, Extent.Y, Extent.Z)));
 	}
 }
 

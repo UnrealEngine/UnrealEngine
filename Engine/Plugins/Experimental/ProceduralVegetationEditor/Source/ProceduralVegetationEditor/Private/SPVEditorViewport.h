@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 
 #include "Widgets/AssetEditorViewport/SPCGEditorViewport.h"
+#include "Widgets/Text/SRichTextBlock.h"
 
 #include "SPVEditorViewport.generated.h"
 
@@ -39,9 +40,6 @@ public:
 class SPVEditorViewport : public SPCGEditorViewport
 {
 public:
-	SLATE_BEGIN_ARGS(SPVEditorViewport) {}
-	SLATE_END_ARGS()
-
 	SPVEditorViewport();
 	virtual ~SPVEditorViewport() override;
 
@@ -51,6 +49,9 @@ public:
 
 	void OnNodeInspectionChanged(UPVBaseSettings* InSettings);
 
+	void SetOverlayText(const FText& CurrentlyLockedNodeName = FText::GetEmpty());
+	void PopulateStatsOverlayText(const TArrayView<FText> TextItems);
+
 protected:
 	//~ Begin SEditorViewport Interface
 	virtual TSharedPtr<SWidget> BuildViewportToolbar() override;
@@ -58,6 +59,7 @@ protected:
 	//~ End SEditorViewport Interface
 
 	virtual TSharedRef<FEditorViewportClient> MakeEditorViewportClient() override;
+	virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) override;
 
 private:
 	void InitVisualizationScene();
@@ -96,4 +98,10 @@ protected:
 private:
 	TObjectPtr<UStaticMeshComponent> MannequinComponent = nullptr;
 	TObjectPtr<UPVScaleVisualizationComponent> ScaleVisualizationComponent = nullptr;
+
+	bool bIsPreviewingLockedNode = false;
+	TSharedPtr<SRichTextBlock> OverlayText;
+	TSharedPtr<SRichTextBlock> StatsOverlayText;
+
+	TSharedPtr<FSlateBrush> PreviewNodeBackgroundBrush;
 };

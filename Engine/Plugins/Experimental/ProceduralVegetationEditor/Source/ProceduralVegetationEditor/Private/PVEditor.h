@@ -55,6 +55,8 @@ private:
 	TObjectPtr<UProceduralVegetation> ProceduralVegetationBeingEdited = nullptr;
 
 	TArray<TObjectPtr<UPCGEditorGraphNodeBase>> SelectedNodes;
+	TSharedPtr<FManagedArrayCollection> CollectionBeingInspected = nullptr;
+	TSharedPtr<FManagedArrayCollection> SelectedCollection = nullptr;
 	TObjectPtr<UPCGEditorGraphNodeBase> NodeBeingInspected = nullptr;
 	
 	TArray<TSharedRef<SPVEditorViewport>> ViewportWidgets;
@@ -68,7 +70,9 @@ private:
 
 	TSharedRef<SDockTab> SpawnTab_CollectionSpreadSheet(const FSpawnTabArgs& SpawnTabArgs);
 	
-	void UpdateCollectionSpreadSheet(const UPCGNode* InSelectedNode) const;
+	void UpdateCollectionSpreadSheet(const UPCGNode* InSelectedNode);
+
+	void GatherStats(TArray<FText>& OverlayStats);
 	
 	void OnExport_Clicked();
 
