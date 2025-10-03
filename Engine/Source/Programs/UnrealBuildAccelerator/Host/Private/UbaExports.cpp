@@ -91,21 +91,29 @@ namespace uba
 	{
 		LoggerWithWriter logger(g_nullLogWriter);
 
-		if (!fileName || !*fileName)
+		static Config defaultConfig;
+
+		if (fileName && *fileName && !defaultConfig.IsLoaded() && Contains(fileName, TC("UbaHost.toml")))
 		{
-			static Config config;
-			if (config.IsLoaded())
-				return config;
+			defaultConfig.LoadFromFile(logger, fileName);
+			return defaultConfig;
+		}
+		else if (!fileName || !*fileName)
+		{
+			if (defaultConfig.IsLoaded())
+				return defaultConfig;
 			StringBuffer<> temp;
 			GetDirectoryOfCurrentModule(logger, temp);
 			temp.EnsureEndsWithSlash().Append(TCV("UbaHost.toml"));
-			config.LoadFromFile(logger, temp.data);
-			return config;
+			defaultConfig.LoadFromFile(logger, temp.data);
+			return defaultConfig;
 		}
-
-		auto config = new Config();
-		config->LoadFromFile(logger, fileName);
-		return *config;
+		else
+		{
+			auto config = new Config();
+			config->LoadFromFile(logger, fileName);
+			return *config;
+		}
 	}
 
 	struct ExportsDowngradedLogger : public LoggerWithWriter
@@ -214,11 +222,10 @@ extern "C"
 
 		NetworkServerCreateInfo info(writer);
 
-		info.Apply(GetConfig());
-
 		info.workerCount = workerCount;
 		info.sendSize = sendSize;
 		info.receiveTimeoutSeconds = receiveTimeoutSeconds;
+		info.Apply(GetConfig());
 
 		bool success = true;
 		auto server = new NetworkServerWithBackend(success, info, networkBackend);
