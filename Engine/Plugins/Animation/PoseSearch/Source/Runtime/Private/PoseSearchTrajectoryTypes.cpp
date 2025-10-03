@@ -220,7 +220,7 @@ FArchive& operator<<(FArchive& Ar, FPoseSearchQueryTrajectorySample& TrajectoryS
 
 FPoseSearchQueryTrajectory::FPoseSearchQueryTrajectory(const FTransformTrajectory& InTrajectory)
 {
-#if UE_EDITOR
+#if WITH_EDITOR
 	UE_LOG(LogPoseSearch, Warning, TEXT("Converting FTransformTrajectory to FPoseSearchQueryTrajectory (deprecated type) implicitly. Consider updating code to avoid this conversion."))
 #endif
 	
