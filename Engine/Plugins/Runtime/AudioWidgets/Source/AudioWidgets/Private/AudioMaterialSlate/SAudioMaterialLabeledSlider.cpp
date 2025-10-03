@@ -48,6 +48,10 @@ void SAudioMaterialLabeledSlider::Construct(const SAudioMaterialLabeledSlider::F
 			OnValueChanged.ExecuteIfBound(Value);
 			const float OutputValue = GetOutputValueForText(Value);
 			Label->SetValueText(OutputValue);
+		})
+		.OnValueCommitted_Lambda([this](float Value)
+		{
+			OnValueCommitted.ExecuteIfBound(SliderValueAttribute.Get());
 		});
 
 	//Set the Unit processor from Units Type
