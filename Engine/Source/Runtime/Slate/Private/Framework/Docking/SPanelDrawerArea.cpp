@@ -3,7 +3,9 @@
 #include "Framework/Docking/SPanelDrawerArea.h"
 
 #include "Containers/Array.h"
+#include "Framework/Docking/STabPanelDrawer.h"
 #include "Layout/Geometry.h"
+#include "Layout/WidgetPath.h"
 #include "Math/UnrealMathUtility.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -21,7 +23,6 @@ constexpr float AnimationLength = 0.15f;
 void SPanelDrawerArea::Construct(const FArguments& InArgs, const TSharedRef<SWidget>& InContent)
 {
 	AreaContent = InContent;
-	PanelDrawerData = MakeShared<UE::Slate::Private::FPanelDrawerData>();
 	OpenCloseAnimation = FCurveSequence(0.f, AnimationLength, ECurveEaseFunction::QuadOut);
 
 	// Add Restoring logic here
@@ -36,20 +37,30 @@ SPanelDrawerArea::~SPanelDrawerArea()
 void SPanelDrawerArea::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
 	// Compute the desired final size of the panel (Always cached to avoid issue jumping issue)
-
-	const FTabManager::FPanelDrawerSize& Size = PanelDrawerData->Size;
-
-	DesiredOpenWidth = (AllottedGeometry.GetLocalSize().X - SSplitterHandleWith) * Size.PanelDrawerCoefficient / (Size.MainContentCoefficient + Size.PanelDrawerCoefficient);
-
-	if (OpenCloseAnimation.IsPlaying())
+	if (PanelDrawerData)
 	{
-		UpdateAnimatedSlideWidth();
+		const FTabManager::FPanelDrawerSize& Size = PanelDrawerData->Size;
+
+		float TotalCoefficient = Size.MainContentCoefficient + Size.PanelDrawerCoefficient;
+		if (TotalCoefficient == 0)
+		{
+			DesiredOpenWidth = (AllottedGeometry.GetLocalSize().X - SSplitterHandleWith) / 2;
+		}
+		else
+		{
+			DesiredOpenWidth = (AllottedGeometry.GetLocalSize().X - SSplitterHandleWith) * Size.PanelDrawerCoefficient / (Size.MainContentCoefficient + Size.PanelDrawerCoefficient);
+		}
+
+		if (OpenCloseAnimation.IsPlaying())
+		{
+			UpdateAnimatedSlideWidth();
+		}
 	}
 }
 
 void SPanelDrawerArea::OpenPanel(bool bWithAnimation, const TSharedRef<UE::Slate::Private::FPanelDrawerData>& InData)
 {
-	PanelDrawerData = InData;
+	SetPanelDrawerData(InData);
 
 	if (bWithAnimation)
 	{
@@ -76,10 +87,11 @@ void SPanelDrawerArea::ClosePanel(bool bWithAnimation, bool bIsTabBeingTransfere
 		return;
 	}
 
-	if (bIsTabBeingTransfered && PanelDrawerData->HostedTab)
+	if (bIsTabBeingTransfered && PanelDrawerData)
 	{
-		PanelDrawerData = MakeShared<UE::Slate::Private::FPanelDrawerData>(*PanelDrawerData.Get());
-		PanelDrawerData->HostedTab.Reset();
+		TSharedRef<UE::Slate::Private::FPanelDrawerData> NewPanelDrawerData = MakeShared<UE::Slate::Private::FPanelDrawerData>(*PanelDrawerData.Get());
+		NewPanelDrawerData->HostedTab.Reset();
+		SetPanelDrawerData(MoveTemp(NewPanelDrawerData));
 	}
 
 	if (bWithAnimation)
@@ -117,11 +129,12 @@ void SPanelDrawerArea::SetupAnimationLayout()
 				SNew(SBox)
 				.HAlign(HAlign_Fill)
 				.VAlign(VAlign_Fill)
-				.Clipping(EWidgetClipping::OnDemand)
+				.Clipping(EWidgetClipping::ClipToBounds)
 				[
 					AreaContent.ToSharedRef()
 				]
 			]
+			// Fake the splitter handle during the slide, only shown when that part of the splitter should be visible but can't be yet.
 			+SHorizontalBox::Slot()
 			.AutoWidth()
 			[
@@ -141,6 +154,8 @@ void SPanelDrawerArea::SetupAnimationLayout()
 			.VAlign(VAlign_Fill)
 			.WidthOverride(this, &SPanelDrawerArea::GetAnimatedWidthOverrideForPanelDrawer)
 			.Visibility(this, &SPanelDrawerArea::GetAnimatedDrawerPanelVisibility)
+			.Padding(FMargin(0.0, 0.0, 0.0, 2.0))
+			.Clipping(EWidgetClipping::ClipToBounds)
 			[
 				SNew(SConstraintCanvas)
 				+ SConstraintCanvas::Slot()
@@ -148,7 +163,7 @@ void SPanelDrawerArea::SetupAnimationLayout()
 				.Offset(FMargin(0.f, 0.f, DesiredOpenWidth, 0.f))
 				.Alignment(FVector2D(0.f, 0.f))
 				[
-					PanelDrawerData->HostedTab ? PanelDrawerData->HostedTab->GetContent() : SNullWidget::NullWidget
+					PanelDrawerContent.ToSharedRef()
 				]
 			]
 		]
@@ -162,11 +177,8 @@ void SPanelDrawerArea::SetupClosedLayout()
 		AreaContent.ToSharedRef()
 	];
 
-	if (PanelDrawerData->HostedTab)
-	{
-		PanelDrawerData = MakeShared<UE::Slate::Private::FPanelDrawerData>(*PanelDrawerData.Get());
-		PanelDrawerData->HostedTab.Reset();
-	}
+
+	SetPanelDrawerData({});
 }
 
 void SPanelDrawerArea::SetupOpenedLayout()
@@ -183,7 +195,7 @@ void SPanelDrawerArea::SetupOpenedLayout()
 			SNew(SBox)
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Fill)
-			.Clipping(EWidgetClipping::OnDemand)
+			.Clipping(EWidgetClipping::ClipToBounds)
 			[
 				AreaContent.ToSharedRef()
 			]
@@ -196,9 +208,10 @@ void SPanelDrawerArea::SetupOpenedLayout()
 			SNew(SBox)
 			.HAlign(HAlign_Fill)
 			.VAlign(VAlign_Fill)
-			.Clipping(EWidgetClipping::OnDemand)
+			.Padding(FMargin(0.0, 0.0, 0.0, 2.0))
+			.Clipping(EWidgetClipping::ClipToBounds)
 			[
-				PanelDrawerData->HostedTab ? PanelDrawerData->HostedTab->GetContent() : SNullWidget::NullWidget
+				PanelDrawerContent.ToSharedRef()
 			]
 		]
 	];
@@ -347,6 +360,52 @@ void SPanelDrawerArea::RequestSaveLayout()
 		if (TSharedPtr<FTabManager> TabManager = PanelDrawerData->HostedTab->GetTabManagerPtr())
 		{
 			TabManager->RequestSavePersistentLayout();
+		}
+	}
+}
+
+TSharedRef<SWidget> SPanelDrawerArea::MakePanelDrawerContent() const
+{
+	if (PanelDrawerData && PanelDrawerData->HostedTab)
+	{
+		return SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.HAlign(HAlign_Fill)
+			.AutoHeight()
+			.MinHeight(27.f)
+			[
+				SNew(UE::Slate::Private::STabPanelDrawer, PanelDrawerData->HostedTab.ToSharedRef())
+			]
+			+ SVerticalBox::Slot()
+			.FillHeight(1.f)
+			[
+				PanelDrawerData->HostedTab->GetContent()
+			];
+	}
+
+	return SNullWidget::NullWidget;
+}
+
+void SPanelDrawerArea::SetPanelDrawerData(TSharedPtr<UE::Slate::Private::FPanelDrawerData>&& InNewData)
+{
+	PanelDrawerData = MoveTemp(InNewData);
+	PanelDrawerContent = MakePanelDrawerContent();
+}
+
+void SPanelDrawerArea::OnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent)
+{
+	if (PanelDrawerContent && PanelDrawerData && PanelDrawerData->HostedTab)
+	{
+		if (IsOpen())
+		{
+			const bool bIsDrawerPanelContentFocused = NewWidgetPath.ContainsWidget(PanelDrawerContent.Get());
+
+			if (bIsDrawerPanelContentFocused)
+			{
+				// If a widget inside this tab stack got focused, activate this tab.
+				FGlobalTabmanager::Get()->SetActiveTab(PanelDrawerData->HostedTab);
+				PanelDrawerData->HostedTab->ActivateInParent(ETabActivationCause::SetDirectly);
+			}
 		}
 	}
 }

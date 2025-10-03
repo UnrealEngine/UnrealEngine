@@ -1974,6 +1974,14 @@ void FStarshipCoreStyle::SetupDockingStyles(TSharedRef<FStyle>& Style)
 	Style->Set("Docking.Cross.PreviewWindowTint", FLinearColor(1.0f, 0.75f, 0.5f));
 	Style->Set("Docking.Cross.Tint", FLinearColor::White);
 	Style->Set("Docking.Cross.HoveredTint", FLinearColor::White);
+
+
+	const FButtonStyle OpenTabInWindowButton = FButtonStyle()
+		.SetNormal(IMAGE_BRUSH_SVG("Starship/Docking/OpenTabInWindow", Icon12x12, FStyleColors::Foreground))
+		.SetPressed(IMAGE_BRUSH_SVG("Starship/Docking/OpenTabInWindow", Icon12x12, FStyleColors::Foreground))
+		.SetHovered(IMAGE_BRUSH_SVG("Starship/Docking/OpenTabInWindow", Icon12x12, FStyleColors::ForegroundHover));
+
+	Style->Set("Docking.OpenTabInWindow.Button", OpenTabInWindowButton);
 }
 
 void FStarshipCoreStyle::SetupColorPickerStyles(TSharedRef<FStyle>& Style)

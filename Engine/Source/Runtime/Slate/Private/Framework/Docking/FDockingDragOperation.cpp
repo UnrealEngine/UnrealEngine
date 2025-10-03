@@ -260,7 +260,7 @@ FDockingDragOperation::FDockingDragOperation( const TSharedRef<SDockTab>& InTabT
 	: TabBeingDragged( InTabToBeDragged )
 	, TabGrabOffsetFraction( InTabGrabOffsetFraction )
 	, TabOwnerAreaOfOrigin( InTabOwnerArea )
-	, TabStackOfOrigin( InTabToBeDragged->GetParent()->GetParentDockTabStack() )
+	, TabStackOfOrigin(InTabToBeDragged->GetParent() ? InTabToBeDragged->GetParent()->GetParentDockTabStack() : nullptr)
 	, HoveredTabPanelPtr( )
 	, HoveredDockTarget()
 	, LastContentSize( OwnerAreaSize )
@@ -296,6 +296,17 @@ FDockingDragOperation::FDockingDragOperation( const TSharedRef<SDockTab>& InTabT
 	if ( TabBeingDragged->IsActive() )
 	{
 		FGlobalTabmanager::Get()->SetActiveTab(NULL);
+	}
+
+	if (!TabStackOfOrigin.IsValid())
+	{
+		// No parent, open the window right away
+		CursorDecoratorWindow->Resize(OwnerAreaSize);
+		CursorDecoratorWindow->ShowWindow();
+		CursorDecoratorWindow->ReshapeWindow(FSlateRect(FVector2D(0.0, 0.0), OwnerAreaSize));
+
+		CursorDecoratorStackNode->OpenTab(TabBeingDragged.ToSharedRef());
+		TabBeingDragged->SetDraggedOverDockArea(NULL);
 	}
 }
 

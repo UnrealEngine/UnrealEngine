@@ -42,6 +42,11 @@ enum ETabActivationCause : uint8
 
 class FMenuBuilder;
 
+namespace UE::Slate::Private
+{
+	class STabPanelDrawer;
+}
+
 /**
  * A tab widget that also holds on to some content that should be shown when this tab is selected.
  * Intended to be used in conjunction with SDockingTabStack.
@@ -50,6 +55,8 @@ class SDockTab : public SBorder
 {
 	friend class FTabManager;
 	friend class STabSidebar;
+	friend UE::Slate::Private::STabPanelDrawer;
+
 public:
 
 	/** Invoked when a tab is closing */
