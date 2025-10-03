@@ -70,6 +70,7 @@ namespace UE::Audio::Insights
 		FDelegateHandle OnTraceStartedHandle;
 
 		bool bOnlyTraceAudioChannels = false;
+		bool bIsLayoutReseting = false;
 
 		TSharedPtr<FTabManager> DashboardTabManager;
 		TSharedPtr<FWorkspaceItem> DashboardWorkspace;
