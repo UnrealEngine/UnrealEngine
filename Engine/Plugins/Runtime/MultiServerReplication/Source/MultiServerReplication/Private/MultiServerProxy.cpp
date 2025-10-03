@@ -1642,12 +1642,15 @@ void UProxyNetDriver::PrepareStateForRelevancy()
 	}
 
 	// Relevancy calcluations are made using the position returned by AActor::GetActorLocation(). Since the proxy is not simulating
-	// player movement the actor's location must be manually set to the location in AActor::ReplicatedMovement.
-	for (TActorIterator<APawn> It(World); It; ++It)
+	// actor movement the actor's location must be manually set to the location in AActor::ReplicatedMovement.
+	for (TActorIterator<AActor> It(World); It; ++It)
 	{
-		APawn* Pawn = *It;
+		AActor* Actor = *It;
 
-		Pawn->SetActorLocation(Pawn->GetReplicatedMovement().Location);
+		if (Actor->GetIsReplicated() && Actor->IsReplicatingMovement())
+		{
+			Actor->SetActorLocation(Actor->GetReplicatedMovement().Location);
+		}
 	}
 }
 

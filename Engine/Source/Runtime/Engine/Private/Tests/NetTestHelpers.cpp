@@ -294,7 +294,7 @@ void FTestWorldInstance::Tick(float DeltaSeconds)
 	}
 }
 
-int32 FTestWorldInstance::GetPort()
+int32 FTestWorldInstance::GetPort() const
 {
 	if (const UWorld* const World = GetWorld())
 	{

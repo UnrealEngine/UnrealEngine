@@ -140,7 +140,7 @@ public:
 	ENGINE_API UWorld* GetWorld() const;
 	ENGINE_API UNetDriver* GetNetDriver() const;
 
-	ENGINE_API int32 GetPort();
+	ENGINE_API int32 GetPort() const;
 
 	ENGINE_API void Tick(float DeltaSeconds = 0.0166f);
 
