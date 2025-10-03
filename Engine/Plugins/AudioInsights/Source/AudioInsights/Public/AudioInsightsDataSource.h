@@ -25,6 +25,7 @@ namespace UE::Audio::Insights
 		virtual uint64 GetEntryID() const = 0;
 		virtual const FText& GetDisplayName() const = 0;
 		virtual const FLinearColor& GetEntryColor() const = 0;
+		virtual void SetEntryColor(const FLinearColor& Color) = 0;
 		virtual bool HasSetInitExpansion() const = 0;
 		virtual void ResetHasSetInitExpansion() = 0;
 

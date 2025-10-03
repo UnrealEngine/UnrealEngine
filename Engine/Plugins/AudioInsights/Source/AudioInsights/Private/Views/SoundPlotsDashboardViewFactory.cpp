@@ -58,11 +58,11 @@ namespace UE::Audio::Insights
 		OnUpdatePlotSelection = SoundsDashboard->OnUpdatePlotSelection.AddSP(this, &FSoundPlotsDashboardViewFactory::UpdatePlotSelection);
 	}
 
-	void FSoundPlotsDashboardViewFactory::ProcessPlotData(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedEntries)
+	void FSoundPlotsDashboardViewFactory::ProcessPlotData(const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& DataViewEntries, const TArray<TSharedPtr<IDashboardDataTreeViewEntry>>& SelectedEntries, const bool bForceUpdate /* = false */)
 	{
 		if (PlotsWidget.IsValid())
 		{
-			PlotsWidget->ProcessPlotData(DataViewEntries, SelectedEntries);
+			PlotsWidget->ProcessPlotData(DataViewEntries, SelectedEntries, bForceUpdate);
 		}
 	}
 

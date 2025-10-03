@@ -1512,6 +1512,14 @@ namespace UE::Audio::Insights
 
 	void FSoundTraceProvider::OnTimeControlMethodReset()
 	{
+		for (const auto& [AudioDeviceID, DeviceData] : DeviceDataMap)
+		{
+			for (const auto& [EntryType, SoundDashboardEntry] : DeviceData)
+			{
+				CacheIsPlottingFlagRecursive(SoundDashboardEntry);
+			}
+		}
+
 		Reset();
 	}
 
