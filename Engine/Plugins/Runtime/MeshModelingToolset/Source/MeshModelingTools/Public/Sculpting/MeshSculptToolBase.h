@@ -133,8 +133,16 @@ public:
 	UPROPERTY(EditAnywhere, Category = Brush, meta = (DisplayName = "Flow", UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", DisplayPriority = 7, HideEditConditionToggle, EditConditionHides, EditCondition = "bShowFlowRate && StrokeType == EMeshSculptStrokeType::Airbrush"))
 	float FlowRate = 1.0f;
 
+	/** When moving the mouse quickly in Spacing mode, determines how initial rays are upsampled before being filtered by StampSpacing. */
+	UPROPERTY(EditAnywhere, Category = Brush, AdvancedDisplay, meta = (UIMin = "0.0", UIMax = "2.0", ClampMin = "0.0", ClampMax = "10.0",
+		DisplayPriority = 8, HideEditConditionToggle, EditConditionHides,
+		EditCondition = "bShowSpacing && StrokeType == EMeshSculptStrokeType::Spacing"))
+	float RayDensity = 1.0f;
+
 	/** Space out stamp centers at distances Spacing*BrushDiameter along the stroke (so Spacing of 1 means that stamps will be adjacent but non-overlapping). Zero spacing means continuous stamps. */
-	UPROPERTY(EditAnywhere, Category = Brush, meta = (UIMin = "0.0", UIMax = "4.0", ClampMin = "0.0", ClampMax = "1000.0", DisplayPriority = 8, HideEditConditionToggle, EditConditionHides, EditCondition = "bShowSpacing && StrokeType == EMeshSculptStrokeType::Spacing"))
+	UPROPERTY(EditAnywhere, Category = Brush, meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1000.0", 
+		DisplayPriority = 8, DisplayName = "Stamp Spacing", HideEditConditionToggle, EditConditionHides, 
+		EditCondition = "bShowSpacing && StrokeType == EMeshSculptStrokeType::Spacing"))
 	float Spacing = .05f;
 
 	/** Lazy brush smooths out the brush path by averaging the cursor positions */
@@ -528,19 +536,22 @@ protected:
 	virtual bool GetInSmoothingStroke() const { return bSmoothing; }
 	virtual bool GetInInvertStroke() const { return bInvert; }
 
-	struct FTimedStrokePoint
+private:
+	struct FInputRayData
 	{
+		FRay Ray;
 		double Timestamp;
-		FVector3d Position;		
 		double Pressure;
 	};
-	TArray<FTimedStrokePoint> StrokePath;
-
-
+	TArray<FInputRayData> PendingInputRays;
+	// If this is not the first time we're processing PendingInputRays during a stroke, the previous ray
+	TOptional<FInputRayData> PreviousInputRay;
+	TOptional<FVector3d> PreviousUnfilteredHitPosition;
+	double PreviousUnfilteredHitRadius = 0;
+	
 	UPROPERTY()
 	TObjectPtr<UPreviewGeometry> StrokeGeometry;
-	UE_API virtual void ClearStrokePath();
-	UE_API virtual void AppendStrokePath(const FVector3d& NextPoint);
+protected:
 
 	// when in a stroke, this function determines when a new stamp should be emitted, based on spacing and flow rate settings
 	UE_API virtual void UpdateStampPendingState();
@@ -550,7 +561,6 @@ protected:
 	double ActiveStrokePathArcLen = 0.0;
 	int LastFlowTimeStamp = 0;
 	int LastSpacingTimestamp = 0;
-	int StampsDuringStroke = 0;
 	UE_API virtual void ResetStrokeTime();
 	UE_API virtual void AccumulateStrokeTime(float DeltaTime);
 
@@ -561,13 +571,17 @@ protected:
 	bool bIsStampPending = false;
 	FRay PendingStampRay;
 
+private:
 	struct FStampRayData
 	{
 		FRay StampRay;
 		double Pressure;
 	};
-
+	// Sequence of stamps to apply. Initialized by UpdateStampPendingState and immediately
+	//  applied, though potentially with filtering
 	TArray<FStampRayData> PendingStampRays;
+protected:
+
 	FSculptBrushStamp HoverStamp;
 	FSculptBrushStamp CurrentStamp;
 	FSculptBrushStamp LastStamp;
