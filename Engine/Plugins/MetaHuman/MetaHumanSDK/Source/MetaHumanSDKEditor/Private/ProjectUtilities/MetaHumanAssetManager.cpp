@@ -8,6 +8,8 @@
 #include "MetaHumanSDKEditor.h"
 #include "MetaHumanSDKSettings.h"
 #include "ProjectUtilities/MetaHumanProjectUtilities.h"
+#include "Verification/MetaHumanCharacterTypesVerificationExtensionBase.h"
+#include "Verification/MetaHumanCharacterVerification.h"
 
 #include "Animation/Skeleton.h"
 #include "AssetRegistry/AssetData.h"
@@ -15,13 +17,12 @@
 #include "Developer/FileUtilities/Public/FileUtilities/ZipArchiveReader.h"
 #include "Developer/FileUtilities/Public/FileUtilities/ZipArchiveWriter.h"
 #include "EditorAssetLibrary.h"
-#include "EngineAnalytics.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
+#include "EngineAnalytics.h"
 #include "GroomAsset.h"
 #include "GroomBindingAsset.h"
 #include "HAL/PlatformFileManager.h"
-#include "Serialization/PackageStore.h"
 #include "JsonObjectConverter.h"
 #include "K2Node_Variable.h"
 #include "Materials/Material.h"
@@ -29,22 +30,13 @@
 
 // Skeleton definitions extracted to avoid clutter
 #include "MetaHumanSkeletonDefinitions.inl"
-#include "Verification/MetaHumanCharacterTypesVerificationExtensionBase.h"
-#include "Verification/MetaHumanCharacterVerification.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanAssetManager)
 
-using namespace UE::MetaHuman;
 #define LOCTEXT_NAMESPACE "MetaHumanAssetManager"
 
-FMetaHumanAssetDescription::FMetaHumanAssetDescription(const FAssetData& InAssetData, EMetaHumanAssetType InAssetType, const FName& DisplayName) :
-	Name(DisplayName.IsNone() ? InAssetData.AssetName : DisplayName),
-	AssetData(InAssetData),
-	AssetType(InAssetType)
+namespace UE::MetaHuman::Private
 {
-	UMetaHumanAssetManager::UpdateAssetDependencies(*this);
-}
-
 FString GetFilename(const FString& PackageName)
 {
 	FString Filename;
@@ -112,139 +104,35 @@ void AddJsonToArchive(const T& StructReference, FString Filename, FZipArchiveWri
 	ArchiveWriter.AddFile(Filename, JsonView, FDateTime::Now());
 }
 
-bool UMetaHumanAssetManager::CreateArchive(const TArray<FMetaHumanAssetDescription>& Assets, const FString& ArchivePath)
+void AddCompatibilityDetails(const FAssetData& AssetData, FMetaHumanAssetDescription& Asset)
 {
-	// TODO - these zips are uncompressed, use Jarl's zlib support.
-	IFileHandle* ArchiveFile = FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*ArchivePath);
-	if (!ArchiveFile)
+	if (const UClass* AssetClass = AssetData.GetClass())
 	{
-		return false;
-	}
-
-	FZipArchiveWriter ArchiveWriter(ArchiveFile);
-
-	bool bMultiAssetArchive = Assets.Num() > 1;
-	bool bFirstAsset = true;
-	FMetaHumanMultiArchiveDescription ArchiveDescription;
-
-	for (const FMetaHumanAssetDescription& Asset : Assets)
-	{
-		FMetaHumanArchiveContents Contents;
-		FString ArchiveSubFolder = bMultiAssetArchive ? Asset.Name.ToString() : TEXT("");
-		ArchiveDescription.ContainedArchives.Add(ArchiveSubFolder);
-		const FString RootPackage = Asset.AssetData.PackageName.ToString();
-		FString RootPackagePath = GetFilename(RootPackage);
-
-		if (Asset.AssetType == EMetaHumanAssetType::CharacterAssembly)
+		if (AssetClass->IsChildOf<UTexture>())
 		{
-			// If we are a MetaHuman we need to go up another folder to get the proper root path.
-			RootPackagePath = FPaths::GetPath(RootPackagePath);
-		}
-
-		FString RootPackageFolder = FPaths::GetPath(RootPackagePath);
-
-		for (const FName& Dependency : Asset.DependentPackages)
-		{
-			WriteUAssetToArchive(Dependency.ToString(), RootPackagePath, ArchiveWriter, Contents, ArchiveSubFolder);
-		}
-
-		// Add in optional extra MetaHuman data files
-		if (Asset.AssetType == EMetaHumanAssetType::CharacterAssembly)
-		{
-			const FString VersionFile = RootPackageFolder / Asset.Name.ToString() / TEXT("VersionInfo.txt");
-			if (IFileManager::Get().FileExists(*VersionFile))
+			if (UTexture* Texture = Cast<UTexture>(AssetData.GetSoftObjectPath().TryLoad()))
 			{
-				Contents.Files.Add(WriteToArchive(VersionFile, RootPackagePath, ArchiveWriter, TEXT("0.0"), ArchiveSubFolder));
-			}
-			const FString DnaFile = RootPackageFolder / Asset.Name.ToString() / TEXT("SourceAssets") / Asset.Name.ToString() + TEXT(".dna");
-			if (IFileManager::Get().FileExists(*DnaFile))
-			{
-				Contents.Files.Add(WriteToArchive(DnaFile, RootPackagePath, ArchiveWriter, TEXT("0.0"), ArchiveSubFolder));
-			}
-			const FString CommonVersionFile = RootPackageFolder / TEXT("Common") / TEXT("VersionInfo.txt");
-			if (IFileManager::Get().FileExists(*CommonVersionFile))
-			{
-				Contents.Files.Add(WriteToArchive(CommonVersionFile, RootPackagePath, ArchiveWriter, TEXT("0.0"), ArchiveSubFolder));
-			}
-		}
-		AddJsonToArchive(Asset, ArchiveSubFolder / TEXT("Manifest.json"), ArchiveWriter);
-		AddJsonToArchive(Contents, ArchiveSubFolder / TEXT("FileList.json"), ArchiveWriter);
-		if (bMultiAssetArchive && bFirstAsset)
-		{
-			AddJsonToArchive(Asset, TEXT("Manifest.json"), ArchiveWriter);
-		}
-
-		if (bFirstAsset)
-		{
-			AnalyticsEvent(TEXT("ArchiveCreated"), {
-								{TEXT("AssetType"), UEnum::GetDisplayValueAsText(Asset.AssetType).ToString()},
-								{TEXT("NumAssets"), Assets.Num()}
-							});
-		}
-		bFirstAsset = false;
-	}
-
-	if (bMultiAssetArchive)
-	{
-		AddJsonToArchive(ArchiveDescription, TEXT("ArchiveContents.json"), ArchiveWriter);
-	}
-
-	return true;
-}
-
-FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDependencies(FMetaHumanAssetDescription& Asset)
-{
-	// Find all dependent packages
-	Asset.DependentPackages.Reset();
-
-	Asset.DependentPackages.Add(Asset.AssetData.PackageName);
-
-	// Add in optional WardrobeItem files as dependency roots
-	if (Asset.AssetType == EMetaHumanAssetType::OutfitClothing || Asset.AssetType == EMetaHumanAssetType::SkeletalClothing || Asset.AssetType == EMetaHumanAssetType::Groom)
-	{
-		FName WardrobeItem = GetWardrobeItemPackage(Asset.AssetData.PackageName);
-		if (!WardrobeItem.IsNone())
-		{
-			Asset.DependentPackages.Add(WardrobeItem);
-		}
-	}
-
-	TSet<FName> Seen(Asset.DependentPackages);
-	TQueue<FName> ToProcess;
-	for (const FName& Package : Asset.DependentPackages)
-	{
-		ToProcess.Enqueue(Package);
-	}
-
-	FString RootPath = Asset.AssetData.PackagePath.ToString();
-	if (Asset.AssetType == EMetaHumanAssetType::CharacterAssembly)
-	{
-		RootPath = FPaths::GetPath(RootPath);
-	}
-
-	FName ThisPackage;
-	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
-	while (ToProcess.Dequeue(ThisPackage))
-	{
-		TArray<FName> Dependencies;
-		AssetRegistry.GetDependencies(ThisPackage, Dependencies);
-		for (const FName& Dependency : Dependencies)
-		{
-			if (!Seen.Contains(Dependency))
-			{
-				Seen.Add(Dependency);
-				// Note we are excluding all dependencies outside the root folder for the asset. Verification will have
-				// to check that any references to packages outside that folder are allowed (i.e. Engine, HairStrands etc.).
-				if (FPaths::IsUnderDirectory(Dependency.ToString(), RootPath))
+				// Ignore the default placeholder textures
+				if (Texture->VirtualTextureStreaming && !AssetData.GetObjectPathString().Contains(TEXT("/Common/Lookdev_UHM/Common/Textures/Placeholders/")))
 				{
-					Asset.DependentPackages.Add(Dependency);
-					ToProcess.Enqueue(Dependency);
+					// Count all textures using VT
+					Asset.Details.NumVirtualTextures += 1;
+				}
+			}
+		}
+		else if (AssetClass->IsChildOf<UMaterial>())
+		{
+			if (UMaterial* Material = Cast<UMaterial>(AssetData.GetSoftObjectPath().TryLoad()))
+			{
+				const UMaterialEditorOnlyData* EditorOnlyData = Material->GetEditorOnlyData();
+				if (EditorOnlyData && EditorOnlyData->FrontMaterial.IsConnected())
+				{
+					// Count all materials that require substrate enabled
+					Asset.Details.NumSubstrateMaterials += 1;
 				}
 			}
 		}
 	}
-
-	return Asset;
 }
 
 void AddGroomDetails(FMetaHumanAssetDescription& Asset)
@@ -256,6 +144,7 @@ void AddGroomDetails(FMetaHumanAssetDescription& Asset)
 		AssetRegistry.GetAssetsByPackageName(Package, PackagedAssets);
 		for (const FAssetData& AssetData : PackagedAssets)
 		{
+			AddCompatibilityDetails(AssetData, Asset);
 			if (const UClass* AssetClass = AssetData.GetClass())
 			{
 				if (AssetClass->IsChildOf<UGroomBindingAsset>())
@@ -336,6 +225,7 @@ void AddClothingDetails(FMetaHumanAssetDescription& Asset)
 		AssetRegistry.GetAssetsByPackageName(Package, PackagedAssets);
 		for (const FAssetData& AssetData : PackagedAssets)
 		{
+			AddCompatibilityDetails(AssetData, Asset);
 			if (const UClass* AssetClass = AssetData.GetClass())
 			{
 				if (AssetClass->IsChildOf<USkeletalMesh>())
@@ -363,6 +253,7 @@ void AddCharacterDetails(FMetaHumanAssetDescription& Asset)
 		AssetRegistry.GetAssetsByPackageName(Package, PackagedAssets);
 		for (const FAssetData& AssetData : PackagedAssets)
 		{
+			AddCompatibilityDetails(AssetData, Asset);
 			if (const UClass* AssetClass = AssetData.GetClass())
 			{
 				if (AssetClass->IsChildOf<UGroomBindingAsset>())
@@ -415,8 +306,203 @@ void AddCharacterDetails(FMetaHumanAssetDescription& Asset)
 	Asset.Details.NumUniqueCharacters = 1;
 }
 
+bool IsSkeletonCompatible(const USkeleton* ToTest, const TMap<FName, FName>& TestHierarchy)
+{
+	FReferenceSkeleton ReferenceSkeleton = ToTest->GetReferenceSkeleton();
+	int FoundMHBones = 0;
+	for (int BoneIndex = 1; BoneIndex < ReferenceSkeleton.GetNum(); BoneIndex++)
+	{
+		FName BoneName = ReferenceSkeleton.GetBoneName(BoneIndex);
+		// If the skeleton has a bone from the MH hierarchy, then the nearest ancestor also from the MH hierarchy
+		// must be its direct parent in the MH hierarchy. This allows for bones to be added and the tree to be pruned
+		// but not for the tree to be re-ordered or for bits of the hierarchy to be removed from the middle.
+		if (TestHierarchy.Contains(BoneName))
+		{
+			FoundMHBones += 1;
+			bool FoundParent = false;
+			FName ExpectedParent = TestHierarchy[ReferenceSkeleton.GetBoneName(BoneIndex)];
+			int ParentIndex = BoneIndex;
+			do
+			{
+				if (ParentIndex == 0)
+				{
+					// Got all the way to the top looking for the parent.
+					return false;
+				}
+				ParentIndex = ReferenceSkeleton.GetParentIndex(ParentIndex);
+				FName ParentBone = ReferenceSkeleton.GetBoneName(ParentIndex);
+				if (ExpectedParent == ParentBone)
+				{
+					FoundParent = true;
+				}
+				else if (TestHierarchy.Contains(ParentBone))
+				{
+					// Found another MH bone before we found the parent
+					return false;
+				}
+			}
+			while (!FoundParent);
+		}
+	}
+
+	// This is totally arbitrary - we want it to match more than none, but we don't need it to match the entire skeleton
+	// If we require the new skeleton to be a strict super-set of the MH base skeleton then we can set this to be the
+	// number of bones in TestHierarchy
+	static constexpr int RequiredMHBoneMatches = 4;
+	return FoundMHBones > RequiredMHBoneMatches;
+}
+}
+
+FMetaHumanAssetDescription::FMetaHumanAssetDescription(const FAssetData& InAssetData, EMetaHumanAssetType InAssetType, const FName& DisplayName) :
+	Name(DisplayName.IsNone() ? InAssetData.AssetName : DisplayName),
+	AssetData(InAssetData),
+	AssetType(InAssetType)
+{
+	UMetaHumanAssetManager::UpdateAssetDependencies(*this);
+}
+
+bool UMetaHumanAssetManager::CreateArchive(const TArray<FMetaHumanAssetDescription>& Assets, const FString& ArchivePath)
+{
+	using namespace UE::MetaHuman;
+
+	// TODO - these zips are uncompressed, use Jarl's zlib support.
+	IFileHandle* ArchiveFile = FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*ArchivePath);
+	if (!ArchiveFile)
+	{
+		return false;
+	}
+
+	// FZipArchiveWriter closes and deletes ArchiveFile in the destructor
+	FZipArchiveWriter ArchiveWriter(ArchiveFile);
+
+	bool bMultiAssetArchive = Assets.Num() > 1;
+	bool bFirstAsset = true;
+	FMetaHumanMultiArchiveDescription ArchiveDescription;
+
+	for (const FMetaHumanAssetDescription& Asset : Assets)
+	{
+		FMetaHumanArchiveContents Contents;
+		FString ArchiveSubFolder = bMultiAssetArchive ? Asset.Name.ToString() : TEXT("");
+		ArchiveDescription.ContainedArchives.Add(ArchiveSubFolder);
+		const FString RootPackage = Asset.AssetData.PackageName.ToString();
+		FString RootPackagePath = Private::GetFilename(RootPackage);
+
+		if (Asset.AssetType == EMetaHumanAssetType::CharacterAssembly)
+		{
+			// If we are a MetaHuman we need to go up another folder to get the proper root path.
+			RootPackagePath = FPaths::GetPath(RootPackagePath);
+		}
+
+		FString RootPackageFolder = FPaths::GetPath(RootPackagePath);
+
+		for (const FName& Dependency : Asset.DependentPackages)
+		{
+			Private::WriteUAssetToArchive(Dependency.ToString(), RootPackagePath, ArchiveWriter, Contents, ArchiveSubFolder);
+		}
+
+		// Add in optional extra MetaHuman data files
+		if (Asset.AssetType == EMetaHumanAssetType::CharacterAssembly)
+		{
+			const FString VersionFile = RootPackageFolder / Asset.Name.ToString() / TEXT("VersionInfo.txt");
+			if (IFileManager::Get().FileExists(*VersionFile))
+			{
+				Contents.Files.Add(Private::WriteToArchive(VersionFile, RootPackagePath, ArchiveWriter, TEXT("0.0"), ArchiveSubFolder));
+			}
+			const FString DnaFile = RootPackageFolder / Asset.Name.ToString() / TEXT("SourceAssets") / Asset.Name.ToString() + TEXT(".dna");
+			if (IFileManager::Get().FileExists(*DnaFile))
+			{
+				Contents.Files.Add(Private::WriteToArchive(DnaFile, RootPackagePath, ArchiveWriter, TEXT("0.0"), ArchiveSubFolder));
+			}
+			const FString CommonVersionFile = RootPackageFolder / TEXT("Common") / TEXT("VersionInfo.txt");
+			if (IFileManager::Get().FileExists(*CommonVersionFile))
+			{
+				Contents.Files.Add(Private::WriteToArchive(CommonVersionFile, RootPackagePath, ArchiveWriter, TEXT("0.0"), ArchiveSubFolder));
+			}
+		}
+		Private::AddJsonToArchive(Asset, ArchiveSubFolder / TEXT("Manifest.json"), ArchiveWriter);
+		Private::AddJsonToArchive(Contents, ArchiveSubFolder / TEXT("FileList.json"), ArchiveWriter);
+		if (bMultiAssetArchive && bFirstAsset)
+		{
+			Private::AddJsonToArchive(Asset, TEXT("Manifest.json"), ArchiveWriter);
+		}
+
+		if (bFirstAsset)
+		{
+			AnalyticsEvent(TEXT("ArchiveCreated"), {
+								{TEXT("AssetType"), UEnum::GetDisplayValueAsText(Asset.AssetType).ToString()},
+								{TEXT("NumAssets"), Assets.Num()}
+							});
+		}
+		bFirstAsset = false;
+	}
+
+	if (bMultiAssetArchive)
+	{
+		Private::AddJsonToArchive(ArchiveDescription, TEXT("ArchiveContents.json"), ArchiveWriter);
+	}
+
+	return true;
+}
+
+FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDependencies(FMetaHumanAssetDescription& Asset)
+{
+	// Find all dependent packages
+	Asset.DependentPackages.Reset();
+
+	Asset.DependentPackages.Add(Asset.AssetData.PackageName);
+
+	// Add in optional WardrobeItem files as dependency roots
+	if (Asset.AssetType == EMetaHumanAssetType::OutfitClothing || Asset.AssetType == EMetaHumanAssetType::SkeletalClothing || Asset.AssetType == EMetaHumanAssetType::Groom)
+	{
+		FName WardrobeItem = GetWardrobeItemPackage(Asset.AssetData.PackageName);
+		if (!WardrobeItem.IsNone())
+		{
+			Asset.DependentPackages.Add(WardrobeItem);
+		}
+	}
+
+	TSet<FName> Seen(Asset.DependentPackages);
+	TQueue<FName> ToProcess;
+	for (const FName& Package : Asset.DependentPackages)
+	{
+		ToProcess.Enqueue(Package);
+	}
+
+	FString RootPath = Asset.AssetData.PackagePath.ToString();
+	if (Asset.AssetType == EMetaHumanAssetType::CharacterAssembly)
+	{
+		RootPath = FPaths::GetPath(RootPath);
+	}
+
+	FName ThisPackage;
+	const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	while (ToProcess.Dequeue(ThisPackage))
+	{
+		TArray<FName> Dependencies;
+		AssetRegistry.GetDependencies(ThisPackage, Dependencies);
+		for (const FName& Dependency : Dependencies)
+		{
+			if (!Seen.Contains(Dependency))
+			{
+				Seen.Add(Dependency);
+				// Note we are excluding all dependencies outside the root folder for the asset. Verification will have
+				// to check that any references to packages outside that folder are allowed (i.e. Engine, HairStrands etc.).
+				if (FPaths::IsUnderDirectory(Dependency.ToString(), RootPath))
+				{
+					Asset.DependentPackages.Add(Dependency);
+					ToProcess.Enqueue(Dependency);
+				}
+			}
+		}
+	}
+
+	return Asset;
+}
+
 FMetaHumanAssetDescription& UMetaHumanAssetManager::UpdateAssetDetails(FMetaHumanAssetDescription& Asset)
 {
+	using namespace UE::MetaHuman::Private;
+
 	// Gather generic data
 	Asset.TotalSize = 0;
 
@@ -495,6 +581,8 @@ FTopLevelAssetPath UMetaHumanAssetManager::GetMainAssetClassPathForAssetType(con
 
 FName UMetaHumanAssetManager::GetWardrobeItemPackage(FName MainAssetPackage)
 {
+	using namespace UE::MetaHuman::Private;
+
 	FString RootPackageFolder = FPaths::GetPath(GetFilename(MainAssetPackage.ToString()));
 	TArray<FString> WardrobeItemFiles;
 	IFileManager::Get().FindFiles(WardrobeItemFiles, *RootPackageFolder, TEXT("WI_*.*"));
@@ -512,10 +600,12 @@ FName UMetaHumanAssetManager::GetWardrobeItemPackage(FName MainAssetPackage)
 
 TArray<FMetaHumanAssetDescription> UMetaHumanAssetManager::FindAssetsForPackaging(EMetaHumanAssetType AssetType)
 {
+	using namespace UE::MetaHuman;
+
 	TArray<FMetaHumanAssetDescription> FoundAssets;
 	if (AssetType == EMetaHumanAssetType::CharacterAssembly)
 	{
-		FString CharactersRoot;;
+		FString CharactersRoot;
 		if (FPackageName::TryConvertLongPackageNameToFilename(GetPackagingFolderForAssetType(EMetaHumanAssetType::CharacterAssembly), CharactersRoot))
 		{
 			const FString CharactersRootSearchpath = CharactersRoot / TEXT("*");
@@ -567,65 +657,22 @@ bool UMetaHumanAssetManager::IsAssetOfType(const FName& RootPackage, EMetaHumanA
 	return true;
 }
 
-static bool IsSkeletonCompatible(const USkeleton* ToTest, const TMap<FName, FName>& TestHierarchy)
-{
-	FReferenceSkeleton ReferenceSkeleton = ToTest->GetReferenceSkeleton();
-	int FoundMHBones = 0;
-	for (int BoneIndex = 1; BoneIndex < ReferenceSkeleton.GetNum(); BoneIndex++)
-	{
-		FName BoneName = ReferenceSkeleton.GetBoneName(BoneIndex);
-		// If the skeleton has a bone from the MH hierarchy, then the nearest ancestor also from the MH hierarchy
-		// must be its direct parent in the MH hierarchy. This allows for bones to be added and the tree to be pruned
-		// but not for the tree to be re-ordered or for bits of the hierarchy to be removed from the middle.
-		if (TestHierarchy.Contains(BoneName))
-		{
-			FoundMHBones += 1;
-			bool FoundParent = false;
-			FName ExpectedParent = TestHierarchy[ReferenceSkeleton.GetBoneName(BoneIndex)];
-			int ParentIndex = BoneIndex;
-			do
-			{
-				if (ParentIndex == 0)
-				{
-					// Got all the way to the top looking for the parent.
-					return false;
-				}
-				ParentIndex = ReferenceSkeleton.GetParentIndex(ParentIndex);
-				FName ParentBone = ReferenceSkeleton.GetBoneName(ParentIndex);
-				if (ExpectedParent == ParentBone)
-				{
-					FoundParent = true;
-				}
-				else if (TestHierarchy.Contains(ParentBone))
-				{
-					// Found another MH bone before we found the parent
-					return false;
-				}
-			}
-			while (!FoundParent);
-		}
-	}
-
-	// This is totally arbitrary - we want it to match more than none, but we don't need it to match the entire skeleton
-	// If we require the new skeleton to be a strict super-set of the MH base skeleton then we can set this to be the
-	// number of bones in TestHierarchy
-	static constexpr int RequiredMHBoneMatches = 4;
-	return FoundMHBones > RequiredMHBoneMatches;
-}
-
-
 bool UMetaHumanAssetManager::IsMetaHumanBodyCompatibleSkeleton(const USkeleton* ToTest)
 {
-	return IsSkeletonCompatible(ToTest, MetaHumanBodyHierarchy);
+	using namespace UE::MetaHuman;
+	return Private::IsSkeletonCompatible(ToTest, MetaHumanBodyHierarchy);
 }
 
 bool UMetaHumanAssetManager::IsMetaHumanFaceCompatibleSkeleton(const USkeleton* ToTest)
 {
-	return IsSkeletonCompatible(ToTest, MetaHumanFacialHierarchy);
+	using namespace UE::MetaHuman;
+	return Private::IsSkeletonCompatible(ToTest, MetaHumanFacialHierarchy);
 }
 
 TFuture<bool> UMetaHumanAssetManager::ImportArchive(const FString& ArchivePath, const FMetaHumanImportOptions& ImportOptions, UMetaHumanAssetReport* Report)
 {
+	using namespace UE::MetaHuman;
+
 	// Read the manifest from the archive
 	IFileHandle* ArchiveFile = FPlatformFileManager::Get().GetPlatformFile().OpenRead(*ArchivePath);
 	TSharedPtr<FZipArchiveReader> ZipReader = MakeShared<FZipArchiveReader>(ArchiveFile);

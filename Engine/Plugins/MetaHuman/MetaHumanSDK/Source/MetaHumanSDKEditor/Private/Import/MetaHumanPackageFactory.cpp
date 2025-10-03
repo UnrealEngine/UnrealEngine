@@ -9,15 +9,17 @@
 #include "UI/SImportSummary.h"
 
 #include "EngineAnalytics.h"
+#include "Engine/Texture.h"
 #include "FileUtilities/ZipArchiveReader.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "GroomBindingAsset.h"
 #include "HAL/PlatformFileManager.h"
+#include "Interfaces/IMainFrameModule.h"
 #include "JsonObjectConverter.h"
 #include "Logging/StructuredLog.h"
-#include "Framework/Application/SlateApplication.h"
-#include "Interfaces/IMainFrameModule.h"
 #include "Misc/Paths.h"
+#include "RenderUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanPackageFactory)
 
@@ -61,6 +63,7 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 	if (!ArchiveFile)
 	{
 		UE_LOGFMT(LogMetaHumanSDK, Error, "Can not open the requested archive file {0}", Filename);
+		return nullptr;
 	}
 
 	TSharedPtr<FZipArchiveReader> ZipReader = MakeShared<FZipArchiveReader>(ArchiveFile);
@@ -86,7 +89,7 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 	UObject* MainObject = nullptr;
 	TArray<TSharedPtr<FImportResult>> ImportResults;
 
-	if(ZipReader->GetFileNames().ContainsByPredicate([](const FString& PackageName){ return FPaths::GetBaseFilename(PackageName).StartsWith(TEXT("WI_"));}) && !FModuleManager::Get().IsModuleLoaded(TEXT("MetaHumanCharacterEditor")))
+	if (ZipReader->GetFileNames().ContainsByPredicate([](const FString& PackageName) { return FPaths::GetBaseFilename(PackageName).StartsWith(TEXT("WI_")); }) && !FModuleManager::Get().IsModuleLoaded(TEXT("MetaHumanCharacterEditor")))
 	{
 		TStrongObjectPtr<UMetaHumanAssetReport> Report(NewObject<UMetaHumanAssetReport>());
 		Report->AddError({LOCTEXT("WardrobeItemPluginsNotLoaded", "This package contains a MetaHuman Wardrobe Item and can not be imported without the MetaHuman Creator plugin enabled. Open the Plugin Editor and enable the \"MetaHuman Creator\" plugin to allow the import of this asset.")});
@@ -151,6 +154,16 @@ UObject* UMetaHumanPackageFactory::ImportObject(UClass* InClass, UObject* InOute
 			Report->AddError({LOCTEXT("OutfitPluginsNotLoaded", "Outfit Assets can not be imported without the Chaos Outfit Asset plugin enabled. Open the Plugin Editor and enable the \"Chaos Outfit Asset\" plugin to allow the import of this asset.")});
 			UnProcessedFiles.Empty();
 			break;
+		}
+
+		if (SourceDescription.Details.NumSubstrateMaterials != 0 && !Substrate::IsSubstrateEnabled())
+		{
+			Report->AddWarning({LOCTEXT("SubstrateNotEnabled", "This package uses Substrate materials, however the current project does not have Substrate material support enabled. Please enable Substrate material support in the project settings, otherwise some materials will not display correctly.")});
+		}
+
+		if (SourceDescription.Details.NumVirtualTextures != 0 && !UTexture::IsVirtualTexturingEnabled())
+		{
+			Report->AddWarning({LOCTEXT("VirtualTexturesNotEnabled", "This package uses Virtual Textures, however the current project does not have Virtual Texture support enabled. Please enable Virtual Texture support in the project settings, otherwise some textures may not display correctly.")});
 		}
 
 		if (SourceDescription.AssetType == EMetaHumanAssetType::CharacterAssembly)

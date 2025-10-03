@@ -57,6 +57,7 @@ public class MetaHumanSDKEditor : ModuleRules
 				"MeshDescription",
 				"StaticMeshDescription",
 				"Projects",
+				"RenderCore",
 				"RigLogicModule",
 				"RigLogicDeveloper",
 				"RigVMDeveloper",
