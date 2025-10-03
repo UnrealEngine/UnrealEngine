@@ -111,6 +111,9 @@ namespace UE::MetaHuman
 		case ELodUpdateOption::LOD0Only:
 			// the default
 			break;
+		case ELodUpdateOption::LOD0AndLOD1Only:
+			LODRangeSize = FMath::Min(2, ImportedModel->LODModels.Num());
+			break;
 		case ELodUpdateOption::LOD1AndHigher:
 			LODStart = 1;
 			LODRangeSize = ImportedModel->LODModels.Num();
@@ -385,6 +388,10 @@ namespace UE::MetaHuman
 		else if (InUpdateOption == ELodUpdateOption::LOD0Only && LODRangeSize > 0)
 		{
 			LODRangeSize = 1;
+		}
+		else if (InUpdateOption == ELodUpdateOption::LOD0Only && LODRangeSize > 1)
+		{
+			LODRangeSize = 2;
 		}
 
 		// Expects vertex map to be initialized beforehand

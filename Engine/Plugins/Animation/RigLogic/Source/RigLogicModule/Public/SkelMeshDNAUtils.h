@@ -18,6 +18,7 @@ UENUM()
 enum class ELodUpdateOption : uint8
 {
 	LOD0Only, 		// LOD0 Only
+	LOD0AndLOD1Only,// LOD0 and LOD1 Only
 	LOD1AndHigher, 	// LOD1 and higher
 	All				// All LODs
 };
@@ -84,6 +85,10 @@ private:
 		else if (InUpdateOption == ELodUpdateOption::LOD0Only && OutLODRangeSize > 0)
 		{
 			OutLODRangeSize = 1;
+		}
+		else if (InUpdateOption == ELodUpdateOption::LOD0AndLOD1Only && OutLODRangeSize > 1)
+		{
+			OutLODRangeSize = 2;
 		}
 	}
 };
