@@ -9,6 +9,8 @@
 DECLARE_LOG_CATEGORY_EXTERN(LogAutomatedPerfTest, Log, All)
 CSV_DECLARE_CATEGORY_EXTERN(AutomatedPerfTest);
 
+class FAutomatedPerfTestLaunchExtension;
+
 class FAutomatedPerfTestingModule : public IModuleInterface
 {
 public:
@@ -16,4 +18,9 @@ public:
 	/** IModuleInterface implementation */
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
+
+private:
+#if WITH_EDITOR
+	TSharedPtr<FAutomatedPerfTestLaunchExtension> LaunchExtension;
+#endif
 };

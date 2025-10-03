@@ -2,6 +2,8 @@
 
 #pragma once
 
+#if WITH_EDITOR
+
 #include "Extension/LaunchExtension.h"
 #include "Templates/UnrealTemplate.h"
 
@@ -76,3 +78,5 @@ public:
 	virtual const TCHAR* GetInternalName() const override;
 	virtual FText GetDisplayName() const override;
 };
+
+#endif // #if WITH_EDITOR
