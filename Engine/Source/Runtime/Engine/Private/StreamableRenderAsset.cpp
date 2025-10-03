@@ -475,18 +475,18 @@ bool UStreamableRenderAsset::IsReadyForFinishDestroy()
 
 	if (PendingUpdate)
 	{
-		// To avoid async tasks from timing-out the GC, we tick as Async to force completion if this is relevant.
-		// This could lead the asset from releasing the PendingUpdate, which will be deleted once the async task completes.
-		if (PendingUpdate->GetRelevantThread() == FRenderAssetUpdate::TT_Async)
+		bool bCanBeReleased = false;
+		if (GEnableAssetUpdateAbandons && PendingUpdate->CanAbandon())
 		{
-			PendingUpdate->Tick(FRenderAssetUpdate::TT_GameRunningAsync);
+			IStreamingManager::Get().GetRenderAssetStreamingManager().OnRenderAssetUpdateAbandoned(this, PendingUpdate);
+			bCanBeReleased = true;
 		}
-		else
+		else if(FRenderAssetUpdateHelper::TickRenderAssetUpdateForGarbageCollection(PendingUpdate))
 		{
-			PendingUpdate->Tick(GIsThreadedRendering ? FRenderAssetUpdate::TT_None : FRenderAssetUpdate::TT_Render);
+			bCanBeReleased = true;
 		}
 
-		if (PendingUpdate->IsCompleted())
+		if (bCanBeReleased)
 		{
 			PendingUpdate.SafeRelease();
 		}

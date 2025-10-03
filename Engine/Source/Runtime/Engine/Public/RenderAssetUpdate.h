@@ -21,6 +21,14 @@ class UStreamableRenderAsset;
 
 ENGINE_API bool IsAssetStreamingSuspended();
 
+extern ENGINE_API bool GEnableAssetUpdateAbandons;
+
+class FRenderAssetUpdate;
+namespace FRenderAssetUpdateHelper
+{
+	bool TickRenderAssetUpdateForGarbageCollection(TRefCountPtr<FRenderAssetUpdate> RenderAssetUpdate);
+}
+
 /**
 * This class provides a framework for loading and unloading the texture/mesh LODs.
 * Each thread essentially calls Tick() until the job is done.
@@ -73,6 +81,25 @@ public:
 	virtual void Abort()
 	{
 		MarkAsCancelled();
+	}
+
+	/**
+	* Allows the update to be decoupled from its UStreamableRenderAsset so it can be independently garbage collected.
+	* This is called when we query IsReadyForFinishDestroy on the UStreamableRenderAsset.
+	* Returns true if the asset update can handle being abandoned.
+	*/
+	virtual bool CanAbandon() const
+	{
+		return false;
+	}
+
+	/**
+	* Called when the asset update is being abandoned. Execute any task abandon specific cleanup here.
+	*/
+	virtual void OnAbandoned()
+	{
+		check(CanAbandon());
+		StreamableAsset = nullptr;
 	}
 
 	/** Returns whether the task was aborted through Abort() or cancelled.  */

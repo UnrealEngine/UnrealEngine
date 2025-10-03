@@ -27,6 +27,13 @@ static TAutoConsoleVariable<int32> CVarStreamingStressTestExtraAsyncLatency(
 	TEXT("An extra latency in milliseconds for each async task when doing the stress test."),
 	ECVF_Cheat);
 
+ENGINE_API bool GEnableAssetUpdateAbandons = false;
+static FAutoConsoleVariableRef CVarEnableAssetUpdateAbandons(
+	TEXT("r.Streaming.EnableAssetUpdateAbandons"),
+	GEnableAssetUpdateAbandons,
+	TEXT("Enable asset update abandon support, enables calls to FRenderAssetUpdate::TryAbandon & FRenderAssetUpdate::OnAbandon which can then be used to optionally decouple Asset Update internals that stall/prevent objects from being GC'd"),
+	ECVF_Default
+);
 
 std::atomic<int32> GRenderAssetStreamingSuspension = 0;
 
@@ -124,6 +131,24 @@ void SuspendRenderAssetStreaming()
 void ResumeRenderAssetStreaming()
 {
 	GRenderAssetStreamingSuspension.fetch_sub(1, std::memory_order_relaxed);
+}
+
+namespace FRenderAssetUpdateHelper
+{
+	bool TickRenderAssetUpdateForGarbageCollection(TRefCountPtr<FRenderAssetUpdate> RenderAssetUpdate)
+	{
+		// To avoid async tasks from timing-out the GC, we tick as Async to force completion if this is relevant.
+		// This could lead the asset from releasing the PendingUpdate, which will be deleted once the async task completes.
+		if (RenderAssetUpdate->GetRelevantThread() == FRenderAssetUpdate::TT_Async)
+		{
+			RenderAssetUpdate->Tick(FRenderAssetUpdate::TT_GameRunningAsync);
+		}
+		else
+		{
+			RenderAssetUpdate->Tick(GIsThreadedRendering ? FRenderAssetUpdate::TT_None : FRenderAssetUpdate::TT_Render);
+		}
+		return RenderAssetUpdate->IsCompleted();
+	}
 }
 
 FRenderAssetUpdate::FRenderAssetUpdate(const UStreamableRenderAsset* InAsset)

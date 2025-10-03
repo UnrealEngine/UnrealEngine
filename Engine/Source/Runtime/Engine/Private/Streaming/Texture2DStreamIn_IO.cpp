@@ -22,6 +22,15 @@ CSV_DECLARE_CATEGORY_EXTERN(TextureStreaming);
 #include "RenderUtils.h"
 #endif
 
+#if !UE_BUILD_SHIPPING
+float GTextureStreamInAbandonCallbackIOLatency = 0.0f;
+static FAutoConsoleVariableRef CVarTextureStreamInFastCancelCallbackIOLatency(
+	TEXT("r.Streaming.TextureStreamInAbandonCallbackIOLatency"),
+	GTextureStreamInAbandonCallbackIOLatency,
+	TEXT("Texture stream in latency (in ms), only applied to the bulk request callkbacks when abandons are enabled, useful to induce a case where CanAbandon is called while the IO request is in flight"),
+	ECVF_Default);
+#endif // #if !UE_BUILD_SHIPPING
+
 FTexture2DStreamIn_IO::FTexture2DStreamIn_IO(UTexture2D* InTexture, bool InPrioritizedIORequest)
 	: FTexture2DStreamIn(InTexture)
 	, bPrioritizedIORequest(InPrioritizedIORequest)
@@ -116,6 +125,16 @@ void FTexture2DStreamIn_IO::SetIORequests(const FContext& Context)
 
 	Batch.Issue([this, InFlightBulkSize](FBulkDataBatchRequest::EStatus Status)
 	{
+#if !UE_BUILD_SHIPPING
+		// This is separate from FRenderAssetStreamingSettings::ExtraIOLatency to make it easier to test abandons.
+		// FRenderAssetStreamingSettings::ExtraIOLatency is applied to many parts of the asset update that can in turn stall GC.
+		// Stalled GCs would not trigger the call to CanAbandon, testing which is the purpose of this CVar.
+		if (GTextureStreamInAbandonCallbackIOLatency > 0)
+		{
+			FPlatformProcess::Sleep(GTextureStreamInAbandonCallbackIOLatency * .001f); // Slow down the streaming.
+		}
+#endif // !UE_BUILD_SHIPPING
+
 		TaskSynchronization.Decrement();
 
 		if (Status != FBulkDataBatchRequest::EStatus::Ok && !bIsCancelled)
@@ -183,6 +202,14 @@ void FTexture2DStreamIn_IO::Abort()
 			(new FAsyncCancelIORequestsTask(this))->StartBackgroundTask();
 		}
 	}
+}
+
+bool FTexture2DStreamIn_IO::CanAbandon() const
+{
+	check(GEnableAssetUpdateAbandons);
+	// Abandon if we have any in flight IO.
+	return (FTexture2DStreamIn::CanAbandon()) 
+			|| (!IsCompleted() && IsCancelled() && BatchRequest.IsPending() && TaskSynchronization.GetValue() > 0);
 }
 
 void FTexture2DStreamIn_IO::FCancelIORequestsTask::DoWork()

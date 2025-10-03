@@ -42,6 +42,7 @@ class UTexture2D;
 class UStaticMesh;
 class USkeletalMesh;
 class UStreamableRenderAsset;
+class FRenderAssetUpdate;
 class FSoundSource;
 class FAudioStreamCacheMemoryHandle;
 struct FWaveInstance;
@@ -496,6 +497,8 @@ struct IRenderAssetStreamingManager : public IStreamingManager
 	virtual void MarkMountedStateDirty(FIoFilenameHash FilenameHash) = 0;
 
 	virtual void AddRenderedTextureStats(TMap<FString, FRenderedTextureStats>& InOutRenderedTextureAssets) = 0;
+
+	virtual void OnRenderAssetUpdateAbandoned(UStreamableRenderAsset* OwningRenderAsset, TRefCountPtr<FRenderAssetUpdate>& RenderAssetUpdate) = 0;
 };
 
 enum class EAudioChunkLoadResult : uint8
