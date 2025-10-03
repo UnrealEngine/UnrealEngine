@@ -137,7 +137,9 @@ extern "C"
 
 	uba::LogWriter* CreateCallbackLogWriter(uba::CallbackLogWriter::BeginScopeCallback begin, uba::CallbackLogWriter::EndScopeCallback end, uba::CallbackLogWriter::LogCallback log)
 	{
+		#if !PLATFORM_LINUX
 		uba::AddExceptionHandler();
+		#endif
 		uba::InitMemory();
 
 		return new uba::CallbackLogWriter(begin, end, log);
