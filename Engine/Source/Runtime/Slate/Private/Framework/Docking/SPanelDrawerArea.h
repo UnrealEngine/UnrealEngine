@@ -7,8 +7,12 @@
 #include "Framework/Docking/TabManager.h"
 #include "Widgets/SCompoundWidget.h"
 
-class SDockingArea;
+class FWeakWidgetPath;
+class FWidgetPath;
 class SDockTab;
+class SDockingArea;
+
+struct FFocusEvent;
 
 namespace UE::Slate::Private
 {
@@ -66,10 +70,15 @@ private:
 	EVisibility GetAnimatedSpacerVisibility() const;
 	EVisibility GetAnimatedDrawerPanelVisibility() const;
 
+	void SetPanelDrawerData(TSharedPtr<UE::Slate::Private::FPanelDrawerData>&& InNewData);
+	TSharedRef<SWidget> MakePanelDrawerContent() const;
+	void OnFocusChanging(const FWeakWidgetPath& PreviousFocusPath, const FWidgetPath& NewWidgetPath, const FFocusEvent& InFocusEvent);
+
 
 	bool bIsOpen = false;
 
 	TSharedPtr<SWidget> AreaContent;
+	TSharedPtr<SWidget> PanelDrawerContent;
 	TSharedPtr<UE::Slate::Private::FPanelDrawerData> PanelDrawerData;
 
 	// Animation Data

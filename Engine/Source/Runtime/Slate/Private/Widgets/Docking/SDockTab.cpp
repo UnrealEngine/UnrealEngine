@@ -280,9 +280,10 @@ ETabRole SDockTab::GetVisualTabRole() const
 		{
 			bNomadMajorStyle = GetParent()->GetDockArea()->GetTabManager() == FGlobalTabmanager::Get();
 		}
-		else
+		// If we have a parent docking area but no docking tab well. We are in drawer. In this case we will not use the major style.
+		else if (!GetParent().IsValid() && !ParentDockingAreaPtr.IsValid())
 		{
-			// We are dragging or have no parent, but we are not dragging over anything, assume major
+			// We are dragging, but we are not dragging over anything, assume major
 			bNomadMajorStyle = true;
 		}
 
@@ -373,6 +374,12 @@ void SDockTab::RemoveTabFromParent()
 	if (ParentPtr.IsValid())
 	{
 		ParentPtr.Pin()->RemoveAndDestroyTab(SharedThis(this), SDockingNode::TabRemoval_Closed);
+	}
+	else if (TSharedPtr<SDockingArea> DockingArea = ParentDockingAreaPtr.Pin())
+	{
+		// Tab is hosted in a panel drawer
+		DockingArea->ClosePanelDrawerForTransfer();
+		DockingArea->RemoveHiddenInactivePanelDrawerTab(SharedThis(this));
 	}
 }
 
