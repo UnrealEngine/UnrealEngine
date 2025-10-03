@@ -1166,9 +1166,6 @@ void UPCGLandscapeCache::CacheLayerNames()
 void UPCGLandscapeCache::RemoveComponentFromCache(const ALandscapeProxy* LandscapeProxy)
 {
 	check(LandscapeProxy);
-
-	FWriteScopeLock Lock(CacheLock);
-
 	LandscapeProxy->ForEachComponent<ULandscapeComponent>(/*bIncludeFromChildActors=*/false, [this, LandscapeProxy](const ULandscapeComponent* LandscapeComponent)
 	{
 		if (LandscapeComponent)
