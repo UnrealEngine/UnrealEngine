@@ -65,7 +65,7 @@ FCameraCutViewportPreviewer::FCameraCutViewportPreviewer()
 
 FCameraCutViewportPreviewer::~FCameraCutViewportPreviewer()
 {
-	if (!ensure(!bViewportModifiersRegistered))
+	if (bViewportModifiersRegistered)
 	{
 		ToggleViewportPreviewModifiers(false);
 	}
