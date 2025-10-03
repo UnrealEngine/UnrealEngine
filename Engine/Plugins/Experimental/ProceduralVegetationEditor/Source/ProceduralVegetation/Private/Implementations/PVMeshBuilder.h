@@ -41,13 +41,13 @@ struct FPVMeshBuilderParams
 
 	UPROPERTY(EditAnywhere, Category="Mesh Settings", DisplayName="Point Removal",
 		meta=(ClampMin=0.0f, ClampMax=0.1f, UIMin=0.0f, UIMax=0.1f, Tooltip=
-			"Removes small points to simplify the mesh.\n\nDefines the strength of point removal. Higher values eliminate more minor vertices or detail points to reduce complexity at the cost of fine detail."
+			"Removes small points to simplify the mesh.\n\nPoints are used to define the tree structure and used as basis for generating the mesh. This does not remove points but reduces the points considered for mesh generation. The impact is dependent on Hull, Main Trunk, Ground and Scale Retention settings."
 		))
 	float PointRemoval = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category="Mesh Settings", DisplayName="Segment Reduction",
 		meta=(ClampMin=0.0f, ClampMax=1.0f, UIMin=0.0f, UIMax=1.0f, Tooltip=
-			"Controls how aggressively segments are reduced.\n\nSets the strength of segment merging/decimation. Higher values reduce edge count for lighter meshes; lower values preserve detail."
+			"Controls how aggressively segments are reduced.\n\nSegments are created based on the number of points required to represent the shape of the plant. The algorithm tries to simplify the polyline by reducing the number of points required to represent it, while maintaining its overall shape. The impact is dependent on Hull, Main Trunk, Ground and Scale Retention settings.\nHigher values reduce edge count for lighter meshes; lower values preserve detail."
 		))
 	float SegmentReduction = 0.0f;
 
@@ -71,7 +71,7 @@ struct FPVMeshBuilderParams
 
 	UPROPERTY(EditAnywhere, Category="Mesh Settings|Advanced", DisplayName="Longest Segment Allowed (meters)",
 		meta=(ClampMin=0.0f, ClampMax=50.0f, UIMin=0.0f, UIMax=10.0f, Tooltip=
-			"Maximum allowed segment length.\n\nCaps segment length after simplification to maintain even geometry and prevent stretched polygons. Specified in mesh units."
+			"Maximum allowed segment length.\n\nCaps segment length after simplification to maintain even geometry and prevent stretched polygons."
 		))
 	float LongestSegmentLength = 10.0f;
 
@@ -136,7 +136,8 @@ struct FPVMeshBuilderParams
 	FPVFloatRamp ScaleRetentionGradient;
 
 	UPROPERTY(EditAnywhere, Category="Plant Profile Settings", DisplayName="Profile",
-		meta=(EditCondition="bIsPlantProfileDropdownEnabled", EditConditionHides, HideEditConditionToggle, GetOptions="GetPlantProfileOptions"))
+		meta=(EditCondition="bIsPlantProfileDropdownEnabled", EditConditionHides, HideEditConditionToggle, GetOptions="GetPlantProfileOptions",
+			Tooltip="Select a profile (cross sectional shape) from predefined options\n\nNone applies a simple circular cross sectional shape"))
 	FString SelectedPlantProfile = "None";
 
 	UPROPERTY(Transient)
@@ -147,16 +148,19 @@ struct FPVMeshBuilderParams
 
 	UPROPERTY(EditAnywhere, Category="Plant Profile Settings", DisplayName="Profile Falloff",
 		meta=(XAxisMin=0.0f, XAxisMax=1.0f, YAxisMin=0.0f, YAxisMax=1.0f, EditCondition="bIsPlantProfileDropdownEnabled", EditConditionHides,
-			HideEditConditionToggle))
+			HideEditConditionToggle, Tooltip=
+			"Gradient controlling how the profile shape is applied across the length of the trunk and branches\n\nCan be used to create a base where the trunk widens and transitions into main roots (Root Flare)"
+		))
 	FPVFloatRamp PlantProfileFallOff;
 
 	UPROPERTY(EditAnywhere, Category="Plant Profile Settings", DisplayName="Profile Scale",
 		meta=(ClampMin=0.0f, ClampMax=10.0f, UIMin=0.0f, UIMax=10.0f, EditCondition="bIsPlantProfileDropdownEnabled", EditConditionHides,
-			HideEditConditionToggle))
+			HideEditConditionToggle, Tooltip="Scale of the profile applied\n\nCan be used to create a wider base in conjection with Profile Falloff"))
 	float PlantProfileScale = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category="Plant Profile Settings",
-		meta=(EditCondition="bIsPlantProfileDropdownEnabled", EditConditionHides, HideEditConditionToggle))
+		meta=(EditCondition="bIsPlantProfileDropdownEnabled", EditConditionHides, HideEditConditionToggle, Tooltip=
+			"Should the profile be applied to branches or just the trunk"))
 	bool bApplyProfileToBranches = false;
 
 	UPROPERTY(EditAnywhere, Category = "Displacement Settings",

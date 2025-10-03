@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "1.0",
 	"FriendlyName": "Procedural Vegetation Editor",
-	"Description": "Procedural vegetation generation and editing tool for editor",
+	"Description": "Node Graph based Editor that allows users to create Nanite Foliage ready vegetation directly in the engine. Users can load Procedural Vegetation Presets that contain prebuilt data for a species, and customize/create variations using the node graph.",
 	"Category": "Other",
 	"CreatedBy": "",
 	"CreatedByURL": "",
