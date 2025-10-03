@@ -31,6 +31,7 @@ namespace CompositePassTree
 {
 	static const FName PassTreeColumn_Enabled = "Enabled";
 	static const FName PassTreeColumn_Name = "Name";
+	static const FName PassTreeColumn_Type = "Type";
 }
 
 /**
@@ -551,6 +552,15 @@ public:
 		
 		SMultiColumnTableRow::Construct(Args, InOwnerTable);
 	}
+
+	/** Sets the name text block to be in edit mode */
+	void RequestRename()
+	{
+		if (NameTextBlock.IsValid())
+		{
+			NameTextBlock->EnterEditingMode();
+		}
+	}
 	
 private:
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName) override
@@ -595,7 +605,20 @@ private:
 				+SHorizontalBox::Slot()
 				.VAlign(VAlign_Center)
 				[
-					SNew(STextBlock).Text(this, &SCompositePassTreeItemRow::GetItemName)
+					SAssignNew(NameTextBlock, SInlineEditableTextBlock)
+					.Text(this, &SCompositePassTreeItemRow::GetItemName)
+					.OnTextCommitted(this, &SCompositePassTreeItemRow::SetItemName)
+					.IsReadOnly(this, &SCompositePassTreeItemRow::IsItemNameReadOnly)
+					.IsSelected(FIsSelected::CreateSP(this, &SCompositePassTreeItemRow::IsSelectedExclusively))
+				];
+		}
+		if (InColumnName == CompositePassTree::PassTreeColumn_Type)
+		{
+			return SNew(SBorder)
+				.BorderImage(FAppStyle::GetBrush("NoBorder"))
+				.Padding(4.5f, 0.0f)
+				[
+					SNew(STextBlock).Text(this, &SCompositePassTreeItemRow::GetItemType)
 				];
 		}
 		
@@ -733,11 +756,11 @@ private:
 		{
 			if (UCompositePassBase* Pass = TreeItem->GetPass())
 			{
-				return Pass->GetClass()->GetDisplayNameText();
+				return FText::FromString(Pass->GetDisplayName());
 			}
 			
 			// In the case where there is a valid pass index, but the pass itself is null
-			return LOCTEXT("NoneTypeLabel", "None");
+			return LOCTEXT("PassNotSetLabel", "Pass not set");
 		}
 
 		// Tree item is a pass type group item, so return label for pass type
@@ -749,6 +772,67 @@ private:
 		};
 		
 		return PassTypeLabels[(int32)TreeItem->PassType];
+	}
+
+	/** Sets this row item's display name */
+	void SetItemName(const FText& InNewText, ETextCommit::Type InCommitType)
+	{
+		if (!TreeItem->Plate.IsValid())
+		{
+			return;
+		}
+		
+		if (TreeItem->HasValidPassIndex())
+		{
+			if (UCompositePassBase* Pass = TreeItem->GetPass())
+			{
+				FScopedTransaction SetPassNameTransaction(LOCTEXT("SetPassNameTransaction", "Set Name"));
+				Pass->Modify();
+
+				Pass->SetDisplayName(InNewText.ToString());
+			}
+		}
+	}
+
+	/** Gets whether the row item's display name can be changed */
+	bool IsItemNameReadOnly() const
+	{
+		if (!TreeItem->Plate.IsValid())
+		{
+			return true;
+		}
+
+		if (TreeItem->HasValidPassIndex())
+		{
+			if (UCompositePassBase* Pass = TreeItem->GetPass())
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+	
+	/** Gets the row item's display name */
+	FText GetItemType() const
+	{
+		if (!TreeItem->Plate.IsValid())
+		{
+			return FText::GetEmpty();
+		}
+		
+		if (TreeItem->HasValidPassIndex())
+		{
+			if (UCompositePassBase* Pass = TreeItem->GetPass())
+			{
+				return Pass->GetClass()->GetDisplayNameText();
+			}
+			
+			// In the case where there is a valid pass index, but the pass itself is null
+            return LOCTEXT("NoneTypeLabel", "None");
+		}
+		
+		return FText::GetEmpty();
 	}
 
 	/** Raised when a drag start has been detected on this row item */
@@ -838,6 +922,9 @@ private:
 	/** The tree item this widget is outputting */
 	FTreeItemPtr TreeItem;
 
+	/** The editable text block displaying the item's name */
+	TSharedPtr<SInlineEditableTextBlock> NameTextBlock;
+	
 	/** Callback that is raised when a layer is moved via a drag and drop operation */
 	FOnPassMoved OnPassMoved;
 };
@@ -911,7 +998,12 @@ void SCompositePassTree::Construct(const FArguments& InArgs, const TWeakObjectPt
 				]
 
 				+SHeaderRow::Column(CompositePassTree::PassTreeColumn_Name)
+				.FillWidth(0.55)
 				.DefaultLabel(LOCTEXT("PassNameColumnLabel", "Pass Name"))
+
+				+SHeaderRow::Column(CompositePassTree::PassTreeColumn_Type)
+				.FillWidth(0.45)
+				.DefaultLabel(LOCTEXT("PassTypeColumnLabel", "Pass Type"))
 			)
 			.OnGenerateRow_Lambda([this](FPassTreeItemPtr InTreeItem, const TSharedRef<STableViewBase>& InOwnerTable)
 			{
@@ -1020,6 +1112,10 @@ void SCompositePassTree::BindCommands()
 		FExecuteAction::CreateSP(this, &SCompositePassTree::DeleteSelectedItems),
 		FCanExecuteAction::CreateSP(this, &SCompositePassTree::CanDeleteSelectedItems));
 
+	CommandList->MapAction(FGenericCommands::Get().Rename,
+			FUIAction(FExecuteAction::CreateSP(this, &SCompositePassTree::RenameSelectedItem),
+			FCanExecuteAction::CreateSP(this, &SCompositePassTree::CanRenameSelectedItem)));
+	
 	CommandList->MapAction(FCompositeEditorCommands::Get().Enable,
 		FExecuteAction::CreateSP(this, &SCompositePassTree::EnableSelectedItems),
 		FCanExecuteAction::CreateSP(this, &SCompositePassTree::CanEnableSelectedItems));
@@ -1144,6 +1240,7 @@ TSharedPtr<SWidget> SCompositePassTree::CreateTreeContextMenu()
 		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Paste);
 		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Duplicate);
 		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
+		MenuBuilder.AddMenuEntry(FGenericCommands::Get().Rename);
 
 		MenuBuilder.AddSeparator();
 
@@ -1800,6 +1897,32 @@ bool SCompositePassTree::CanDeleteSelectedItems()
 	});
 	
 	return bContainsPassInSelection;
+}
+
+void SCompositePassTree::RenameSelectedItem()
+{
+	TArray<FPassTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FPassTreeItemPtr>();
+	if (SelectedItems.Num() != 1 || !SelectedItems[0]->HasValidPassIndex() || !SelectedItems[0]->GetPass())
+	{
+		return;
+	}
+	
+	TSharedPtr<ITableRow> RowWidget = TreeView->WidgetFromItem(SelectedItems[0]);
+	if (TSharedPtr<SCompositePassTreeItemRow> TreeItemRowWidget = StaticCastSharedPtr<SCompositePassTreeItemRow>(RowWidget))
+	{
+		TreeItemRowWidget->RequestRename();
+	}
+}
+
+bool SCompositePassTree::CanRenameSelectedItem()
+{
+	TArray<FPassTreeItemPtr> SelectedItems = TreeView.IsValid() ? TreeView->GetSelectedItems() : TArray<FPassTreeItemPtr>();
+	if (SelectedItems.Num() == 1)
+	{
+		return SelectedItems[0].IsValid() && SelectedItems[0]->HasValidPassIndex() && SelectedItems[0]->GetPass();
+	}
+	
+	return false;
 }
 
 void SCompositePassTree::EnableSelectedItems()

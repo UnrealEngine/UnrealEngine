@@ -136,6 +136,8 @@ private:
 	bool CanDuplicateSelectedItems();
 	void DeleteSelectedItems();
 	bool CanDeleteSelectedItems();
+	void RenameSelectedItem();
+	bool CanRenameSelectedItem();
 	void EnableSelectedItems();
 	bool CanEnableSelectedItems();
 	

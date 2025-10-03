@@ -6,6 +6,9 @@
 
 UCompositePassBase::UCompositePassBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+#if WITH_EDITOR
+	, DisplayName(GetName())
+#endif
 {
 	// Ensure instances are always transactional
 	if (!HasAnyFlags(RF_ClassDefaultObject))
