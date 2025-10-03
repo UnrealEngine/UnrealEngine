@@ -616,15 +616,15 @@ FOutcome FBody::Init(FMutableMemoryView Dest, FTlsPeer& Peer)
 	const char* DataEnd = GetData() + GetSize();
 	const char* MessageEnd = GetMessageRight();
 	uint32 AlreadyReceived = uint32(ptrdiff_t(DataEnd - MessageEnd));
-	if (AlreadyReceived)
-	{
-		Overspill = { (const uint8*)MessageEnd, AlreadyReceived };
-	}
-
 	if (AlreadyReceived < HeaderBufSize)
 	{
 		GetMutableFree(HeaderBufSize, HeaderBufSize);
 		MessageEnd = GetMessageRight();
+	}
+
+	if (AlreadyReceived)
+	{
+		Overspill = { (const uint8*)MessageEnd, AlreadyReceived };
 	}
 
 	Scratch = { (uint8*)MessageEnd, HeaderBufSize };
