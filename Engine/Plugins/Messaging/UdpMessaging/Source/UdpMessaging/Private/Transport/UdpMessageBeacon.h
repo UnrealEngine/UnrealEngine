@@ -14,7 +14,9 @@ enum class EUdpMessageSegments : uint8;
 class FEvent;
 class FInternetAddr;
 class FSocket;
-class FUdpSocketSender;
+
+namespace UE::UdpMessaging { class FSocketSender; }
+
 
 /**
  * Implements a beacon sender thread.
@@ -29,12 +31,16 @@ public:
 	/** 
 	 * Creates and initializes a new beacon sender.
 	 *
-	 * @param InSocket The network socket used to send Hello segments.
+	 * @param InSocketSender The network socket sender used to send Hello segments.
 	 * @param InSocketId The network socket identifier (used to detect unicast endpoint).
 	 * @param InMulticastEndpoint The multicast group endpoint to transport messages to.
 	 * @param InStaticEndpoints The static nodes to broadcast to alongside the multicast.
 	 */
-	FUdpMessageBeacon(FSocket* InSocketSender, const FGuid& InSocketId, const FIPv4Endpoint& InMulticastEndpoint);
+	FUdpMessageBeacon(
+		UE::UdpMessaging::FSocketSender* InSocketSender,
+		const FGuid& InSocketId,
+		const FIPv4Endpoint& InMulticastEndpoint
+	);
 
 	/** Virtual destructor. */
 	virtual ~FUdpMessageBeacon();
@@ -158,8 +164,8 @@ private:
 	/** Holds local node identifier. */
 	FGuid NodeId;
 
-	/** Holds the socket used to send Hello segments. */
-	FSocket* Socket;
+	/** Holds the socket sender used to send Hello segments. */
+	UE::UdpMessaging::FSocketSender* SocketSender;
 
 	/** Holds a flag indicating that the thread is stopping. */
 	bool Stopping;

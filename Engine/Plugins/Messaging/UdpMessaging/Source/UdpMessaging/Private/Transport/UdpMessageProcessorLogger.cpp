@@ -598,14 +598,14 @@ void FUdpMessageProcessorLogger::DumpKnownNodeInfo()
 {
 	auto SnapshotStats = [this](FUdpMessageProcessorLoggerTyped<FNodeInfoStats> & NodeInfo)
 	{
-		TMap<FGuid, FUdpMessageProcessor::FNodeInfo> Snapshot = Processor->GetKnownNodesAsSnapshot();
-		for (auto It = Snapshot.CreateIterator(); It; ++It)
+		TArray<FUdpMessageProcessor::FShallowNodeInfo> Snapshot = Processor->GetKnownNodesAsSnapshot();
+		for (const FUdpMessageProcessor::FShallowNodeInfo& Value : Snapshot)
 		{
 			FNodeInfoStats Stat;
-			Stat.NodeId = It->Value.NodeId;
-			Stat.Endpoint = It->Value.Endpoint;
-			Stat.LastSegmentReceivedTime = It->Value.LastSegmentReceivedTime;
-			Stat.ProtocolVersion = It->Value.ProtocolVersion;
+			Stat.NodeId = Value.NodeId;
+			Stat.Endpoint = Value.Endpoint;
+			Stat.LastSegmentReceivedTime = Value.LastSegmentReceivedTime;
+			Stat.ProtocolVersion = Value.ProtocolVersion;
 
 			NodeInfo.StatUpdated(MoveTemp(Stat));
 		}

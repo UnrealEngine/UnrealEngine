@@ -3,16 +3,15 @@
 #include "Transport/UdpMessageProcessor.h"
 #include "Algo/AllOf.h"
 
-#include "Common/UdpSocketSender.h"
 #include "CoreGlobals.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Serialization/ArrayReader.h"
 #include "Serialization/ArrayWriter.h"
 
 #include "Transport/UdpDeserializedMessage.h"
-#include "UdpCircularQueue.h"
 #include "UdpMessagingPrivate.h"
 #include "UdpMessagingTracing.h"
+#include "Shared/SocketSender.h"
 #include "Shared/UdpMessagingSettings.h"
 #include "Transport/UdpMessageBeacon.h"
 #include "Transport/UdpMessageSegmenter.h"
@@ -45,10 +44,16 @@ TAutoConsoleVariable<FString> CVarConnectionsToError(
 	TEXT("This can be a comma separated list in the form IPAddr2:port,IPAddr3:port"),
 	ECVF_Default);
 
-TAutoConsoleVariable<int32> CVarCheckForExpiredWithFullQueue(
-	TEXT("MessageBus.UDP.CheckForExpiredWithFullQueue"),
-	0,
-	TEXT("Attempts to release pressure on the work queue by checking if inflight segments have expired with no acknowledgement.\n"),
+TAutoConsoleVariable<int32> CVarCheckForExpired(
+	TEXT("MessageBus.UDP.CheckForExpired"),
+	1,
+	TEXT("Attempts to relieve pressure on the work queue by checking if inflight segments have expired with no acknowledgement.\n"),
+	ECVF_Default);
+
+TAutoConsoleVariable<int32> CVarUdpMessagingMaxWindowSize(
+	TEXT("MessageBus.UDP.MaxWindowSize"),
+	2048,
+	TEXT("Maximum window size for sending to endpoints.\n"),
 	ECVF_Default);
 
 
@@ -107,7 +112,7 @@ FUdpMessageProcessor::FNodeInfo::FNodeInfo()
 	, ReliableWorkQueue(UE::Private::MessageProcessor::GetMessageProcessorWorkQueueSize())
 	, UnreliableWorkQueue(UE::Private::MessageProcessor::GetMessageProcessorWorkQueueSize())
 {
-	ComputeWindowSize(0,0);
+	ComputeWindowSize(0, 0);
 }
 
 FUdpMessageProcessor::FUdpMessageProcessor(FSocket& InSocket, const FGuid& InNodeId, const FIPv4Endpoint& InMulticastEndpoint)
@@ -343,9 +348,9 @@ bool FUdpMessageProcessor::Init()
 {
 	if (!bIsInitialized)
 	{
-		SocketSender = MakeUnique<FUdpSocketSender>(Socket, TEXT("FUdpMessageProcessor.Sender"));
+		SocketSender = MakeUnique<UE::UdpMessaging::FSocketSender>(Socket, TEXT("FUdpMessageProcessor.Sender"));
 
-		Beacon = MakeUnique<FUdpMessageBeacon>(Socket, LocalNodeId, MulticastEndpoint);
+		Beacon = MakeUnique<FUdpMessageBeacon>(SocketSender.Get(), LocalNodeId, MulticastEndpoint);
 
 		// Current protocol version 17
 		SupportedProtocolVersions.Add(UDP_MESSAGING_TRANSPORT_PROTOCOL_VERSION);
@@ -469,6 +474,7 @@ void FUdpMessageProcessor::AcknowledgeReceipt(int32 MessageId, const FNodeInfo& 
 		UE_LOG(LogUdpMessaging, Warning, TEXT("FUdpMessageProcessor::AcknowledgeReceipt failed to send %s."), *NodeInfo.Endpoint.ToString());
 		return;
 	}
+
 	UE_LOG(LogUdpMessaging, Verbose, TEXT("Sending EUdpMessageSegments::Acknowledge for msg %d from %s"), MessageId, *NodeInfo.NodeId.ToString());
 }
 
@@ -490,6 +496,7 @@ void FUdpMessageProcessor::ConsumeInboundSegments()
 	FInboundSegment Segment;
 
 	FTimespan MaxWorkTimespan = ComputeMaxWorkTimespan(DeadHelloIntervals, Beacon.Get());
+
 	while (InboundSegments.Dequeue(Segment))
 	{
 		// quick hack for TTP# 247103
@@ -522,7 +529,8 @@ void FUdpMessageProcessor::ConsumeInboundSegments()
 
 			NodeInfo.Endpoint = Segment.Sender;
 			NodeInfo.LastSegmentReceivedTime = CurrentTime;
-
+			NodeInfo.MaxWindowSize = CVarUdpMessagingMaxWindowSize.GetValueOnAnyThread();
+			
 			switch (Header.SegmentType)
 			{
 			case EUdpMessageSegments::Abort:
@@ -581,7 +589,7 @@ void FUdpMessageProcessor::ConsumeInboundSegments()
 	}
 }
 
-bool FUdpMessageProcessor::ConsumeOneOutboundMessage(const FOutboundMessage& OutboundMessage)
+void FUdpMessageProcessor::ConsumeOneOutboundMessage(const FOutboundMessage& OutboundMessage)
 {
 	const auto FindNodeWithLog = [this](const FGuid &Id)
 	{
@@ -598,52 +606,41 @@ bool FUdpMessageProcessor::ConsumeOneOutboundMessage(const FOutboundMessage& Out
 					  [FindNodeWithLog](const FGuid &Id) {return FindNodeWithLog(Id);},
 					  [this](const FGuid &Id) {return KnownNodes.Find(Id);} );
 
-	
-	const bool bCanConsume = Algo::AllOf(Recipients, [this](FNodeInfo *Node)
-		{
-			return Node->CanCommitToWorkQueue(CurrentTime);
-		});
-
 	const bool bIsReliable = EnumHasAnyFlags(OutboundMessage.MessageFlags, EMessageFlags::Reliable);
-	if (bCanConsume)
+
+	++LastSentMessage;
+	if (LastSentMessage < 0)
 	{
-		++LastSentMessage;
-		if (LastSentMessage < 0)
+		// Prevent negative message ids
+		//
+		LastSentMessage = 0;
+	}
+	for (FNodeInfo* RecipientNodeInfo : Recipients)
+	{
+		UE_LOG(LogUdpMessaging, Verbose, TEXT("Passing %" INT64_FMT " byte message to be segment-sent %d to %s with id %s"),
+				OutboundMessage.SerializedMessage->TotalSize(),
+				LastSentMessage,
+				*RecipientNodeInfo->Endpoint.ToString(),
+				*RecipientNodeInfo->NodeId.ToString());
+
+		if (!bIsReliable && !RecipientNodeInfo->CanSendSegments())
 		{
-			// Prevent negative message ids
-			//
-			LastSentMessage = 0;
+			// Discard unreliable messages that cannot be sent.
+			continue;
 		}
-		for (FNodeInfo *RecipientNodeInfo : Recipients)
+
+		TSharedPtr<FUdpMessageSegmenter> Segmenter = MakeShared<FUdpMessageSegmenter>(OutboundMessage.SerializedMessage.ToSharedRef(), UDP_MESSAGING_SEGMENT_SIZE);
+		RecipientNodeInfo->Segmenters.Add(
+			LastSentMessage, Segmenter);
+		if (bIsReliable)
 		{
-			UE_LOG(LogUdpMessaging, Verbose, TEXT("Passing %" INT64_FMT " byte message to be segment-sent %d to %s with id %s"),
-				   OutboundMessage.SerializedMessage->TotalSize(),
-				   LastSentMessage,
-				   *RecipientNodeInfo->Endpoint.ToString(),
-				   *RecipientNodeInfo->NodeId.ToString());
-
-			if (!bIsReliable && !RecipientNodeInfo->CanSendSegments())
-			{
-				// Discard unreliable messages that cannot be sent.
-				continue;
-			}
-
-			TSharedPtr<FUdpMessageSegmenter> Segmenter = MakeShared<FUdpMessageSegmenter>(OutboundMessage.SerializedMessage.ToSharedRef(), UDP_MESSAGING_SEGMENT_SIZE);
-			RecipientNodeInfo->Segmenters.Add(
-				LastSentMessage, Segmenter);
-			if (bIsReliable)
-			{
-				RecipientNodeInfo->ReliableWorkQueue.Enqueue(LastSentMessage);
-			}
-			else
-			{
-				RecipientNodeInfo->UnreliableWorkQueue.Enqueue(LastSentMessage);
-			}
+			RecipientNodeInfo->ReliableWorkQueue.Add(LastSentMessage);
+		}
+		else
+		{
+			RecipientNodeInfo->UnreliableWorkQueue.Add(LastSentMessage);
 		}
 	}
-
-	// Return true that it was consumed or not reliable. Unreliable messages can be discarded.
-	return bCanConsume || !bIsReliable;
 }
 
 void FUdpMessageProcessor::ConsumeOutboundMessages()
@@ -651,26 +648,9 @@ void FUdpMessageProcessor::ConsumeOutboundMessages()
 	SCOPED_MESSAGING_TRACE(FUdpMessageProcessor_ConsumeOutputMessages);
 	
 	FOutboundMessage OutboundMessage;
-
-	if (DeferredOutboundMessage)
-	{
-		if (ConsumeOneOutboundMessage(DeferredOutboundMessage.GetValue()))
-		{
-			DeferredOutboundMessage.Reset();
-		}
-		else
-		{
-			return ;
-		}
-	}
-
 	while (OutboundMessages.Dequeue(OutboundMessage))
 	{
-		if (!ConsumeOneOutboundMessage(OutboundMessage))
-		{
-			DeferredOutboundMessage = OutboundMessage;
-			return ;
-		}
+		ConsumeOneOutboundMessage(OutboundMessage);
 	}
 }
 
@@ -871,7 +851,7 @@ void FUdpMessageProcessor::ProcessPingSegment(FInboundSegment& Segment, FNodeInf
 
 	if (!SocketSender->Send(Writer, NodeInfo.Endpoint))
 	{
-		UE_LOG(LogUdpMessaging, Warning, TEXT("FUdpMessageProcessor::ProcessPingSegment failed to send ping segment %s."), *NodeInfo.Endpoint.ToString());		
+		UE_LOG(LogUdpMessaging, Warning, TEXT("FUdpMessageProcessor::ProcessPingSegment failed to send ping segment %s."), *NodeInfo.Endpoint.ToString());
 	}
 }
 
@@ -1085,6 +1065,7 @@ void FUdpMessageProcessor::SendKnownNodesToKnownNodes()
 
 		OutEndpoints = SlicedEndpointView;
 		OutIds = SlicedIdView;
+
 		UE_LOG(LogUdpMessaging, VeryVerbose, TEXT("FUdpMessageProcessor::SendKnownNodesToKnownNodes Sending updated known nodes."));
 
 		for (const FIPv4Endpoint& Endpoint : Endpoints)
@@ -1095,6 +1076,7 @@ void FUdpMessageProcessor::SendKnownNodesToKnownNodes()
 				*Writer << OutEndpoints;
 				*Writer << OutIds;
 			}
+
 			if (!SocketSender->Send(Writer, Endpoint))
 			{
 				UE_LOG(LogUdpMessaging, Warning, TEXT("FUdpMessageProcessor::SendKnownNodesToKnownNodes failed to share endpoint information to %s."), *Endpoint.ToString());
@@ -1307,10 +1289,15 @@ FSentSegmentInfo FUdpMessageProcessor::SendNextSegmentForMessageId(FNodeInfo& No
 	}
 	else
 	{
-		SentInfo.bIsTraced = EnumHasAnyFlags(Segmenter->GetMessageFlags(), EMessageFlags::Traced);
-		SentInfo.bIsReliable = EnumHasAnyFlags(Segmenter->GetMessageFlags(), EMessageFlags::Reliable);
+		const bool bIsReady = Segmenter->IsInitialized(); 
+		if (bIsReady)
+		{
+			SentInfo.bIsTraced = EnumHasAnyFlags(Segmenter->GetMessageFlags(), EMessageFlags::Traced);
+			SentInfo.bIsReliable = EnumHasAnyFlags(Segmenter->GetMessageFlags(), EMessageFlags::Reliable);
+			SentInfo.bFullySent = Segmenter->IsSendingComplete();
+		}
 		SentInfo.bRequiresRequeue = true;
-		SentInfo.bFullySent = Segmenter->IsInitialized() && Segmenter->IsSendingComplete();
+		SentInfo.bIsReady = bIsReady;
 	}
 
 	NodeInfo.Statistics.TotalBytesSent += SentInfo.BytesSent;
@@ -1318,7 +1305,7 @@ FSentSegmentInfo FUdpMessageProcessor::SendNextSegmentForMessageId(FNodeInfo& No
 	return MoveTemp(SentInfo);
 }
 
-TOptional<FSentSegmentInfoArray> FUdpMessageProcessor::DrainQueue(FNodeInfo& NodeInfo, TUdpCircularQueue<int32>& WorkQueue, int64 DrainCount, const bool bDrainOverflow)
+TOptional<FSentSegmentInfoArray> FUdpMessageProcessor::DrainQueue(FNodeInfo& NodeInfo, FNodeInfo::FWorkQueue& WorkQueue, int64 DrainCount, const bool bDrainOverflow)
 {
 	FUdpMessageSegment::FHeader Header
 	{
@@ -1345,10 +1332,10 @@ TOptional<FSentSegmentInfoArray> FUdpMessageProcessor::DrainQueue(FNodeInfo& Nod
 		}
 	}
 	
-	int32 MessageId;
 	// Process messages in the work queue.
-	while (DrainCount > 0 && NodeInfo.CanSendSegments() && WorkQueue.Dequeue(MessageId))
+	while (DrainCount > 0 && NodeInfo.CanSendSegments() && !WorkQueue.IsEmpty())
 	{
+		int32 MessageId = WorkQueue.PopFrontValue();
 		FSentSegmentInfo Info = SendNextSegmentForMessageId(NodeInfo, Header, MessageId);
 		if (Info.bSendSocketError)
 		{
@@ -1360,19 +1347,18 @@ TOptional<FSentSegmentInfoArray> FUdpMessageProcessor::DrainQueue(FNodeInfo& Nod
 	return ProcessedMessages;
 }
 
-int32 FUdpMessageProcessor::RequeueWork(FNodeInfo& NodeInfo, TUdpCircularQueue<int32>& WorkQueue, const FSentSegmentInfoArray& ProcessedMessages)
+int32 FUdpMessageProcessor::RequeueWork(FNodeInfo& NodeInfo, FNodeInfo::FWorkQueue& WorkQueue, const FSentSegmentInfoArray& ProcessedMessages)
 {
 	int32 BytesSent = 0;
 	for (const FSentSegmentInfo& Info : ProcessedMessages)
 	{
-		if ((Info.bFullySent && Info.bRequiresRequeue) ||
-			(Info.bRequiresRequeue && WorkQueue.IsFull()) )
+		if (Info.bRequiresRequeue && Info.bFullySent)
 		{
 			NodeInfo.OverflowForPendingAck.Add(Info.MessageId);
 		}
 		else if (Info.bRequiresRequeue)
 		{
-			WorkQueue.Enqueue(Info.MessageId);
+			WorkQueue.Add(Info.MessageId);
 		}
 
 		BytesSent += Info.BytesSent;
@@ -1380,12 +1366,12 @@ int32 FUdpMessageProcessor::RequeueWork(FNodeInfo& NodeInfo, TUdpCircularQueue<i
 	return BytesSent;	
 }
 
-bool FUdpMessageProcessor::ProcessQueue(FNodeInfo& NodeInfo, TUdpCircularQueue<int32>& WorkQueue, int64 DrainLimit, int32& BytesSent, bool bShouldDrainOverflowQueue)
+bool FUdpMessageProcessor::ProcessQueue(FNodeInfo& NodeInfo, FNodeInfo::FWorkQueue& WorkQueue, int64 DrainLimit, int32& BytesSent, bool bShouldDrainOverflowQueue)
 {
 	int64 SendCapacity = NodeInfo.SendCapacity();
 	int64 MaxSend = SendCapacity - DrainLimit;
 
-	while (!WorkQueue.IsEmpty() && NodeInfo.CanSendSegments() && SendCapacity > DrainLimit )
+	while (!WorkQueue.IsEmpty() && NodeInfo.CanSendSegments() && SendCapacity > DrainLimit)
 	{
 		if (TOptional<FSentSegmentInfoArray> ProcessedMessages = DrainQueue(NodeInfo, WorkQueue, MaxSend, bShouldDrainOverflowQueue))
 		{
@@ -1440,11 +1426,10 @@ int32 FUdpMessageProcessor::UpdateSegmenters(FNodeInfo& NodeInfo)
 		}
 	}
 	
-	if (CVarCheckForExpiredWithFullQueue.GetValueOnAnyThread() > 0 && !NodeInfo.CanSendSegments() && NodeInfo.ReliableWorkQueue.IsFull())
+	if (CVarCheckForExpired.GetValueOnAnyThread() > 0 && !NodeInfo.CanSendSegments())
 	{
-		UE_LOG(LogUdpMessaging, Warning, TEXT("Work queue is full sending to node at address %s. We cannot send new data. Attempting to expire old inflight segments."), *NodeInfo.Endpoint.ToString());
-		// RemoveLostSegments will clean-up the tracking map that we use to determine what is "inflight". Old data will be expired and scheduled
-		// for resend.
+		// RemoveLostSegments will clean-up the tracking map that we use to determine what is "inflight".
+		// Old data will be expired and scheduled for resend.
 		NodeInfo.RemoveLostSegments(CurrentTime);
 	}
 
