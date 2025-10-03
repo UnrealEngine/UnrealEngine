@@ -102,7 +102,7 @@ private:
 	bool ToggleInternal(bool bEnabled, bool bIssueCallback, const TCHAR** OutReason = nullptr);
 	static void ToggleAllInternal(bool bEnabled, bool bIssueCallback);
 	
-	FChannel* Next;
+	FChannel* volatile Next;
 	struct
 	{
 		const ANSICHAR* Ptr;
