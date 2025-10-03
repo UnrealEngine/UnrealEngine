@@ -7,12 +7,13 @@
 #include "Cluster/Controller/IDisplayClusterClusterNodeController.h"
 #include "Cluster/NetAPI/DisplayClusterNetApiFacade.h"
 #include "Config/IPDisplayClusterConfigManager.h"
-#include "DisplayClusterEnums.h"
 #include "Engine/DynamicBlueprintBinding.h"
+#include "Engine/GameInstance.h"
+#include "Engine/NetDriver.h"
 
-#include "DisplayClusterConfigurationTypes.h"
-#include "DisplayClusterConfigurationVersion.h"
-#include "IDisplayClusterConfiguration.h"
+#include "GameFramework/GameModeBase.h"
+#include "Interfaces/IPv4/IPv4Endpoint.h"
+#include "Kismet/GameplayStatics.h"
 
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
@@ -25,21 +26,23 @@
 #include "Misc/DisplayClusterStrings.h"
 #include "Misc/Parse.h"
 
-#include "SocketSubsystem.h"
-#include "Interfaces/IPv4/IPv4Endpoint.h"
-
-#include "EngineGlobals.h"
-#include "Engine/NetDriver.h"
-#include "Engine/GameInstance.h"
-
-#include "UObject/Linker.h"
-#include "GameMapsSettings.h"
-#include "GameFramework/GameModeBase.h"
+#include "Network/Barrier/IDisplayClusterBarrier.h"
+#include "Network/Configuration/DisplayClusterNetworkConfiguration.h"
+#include "Network/Service/ClusterSync/DisplayClusterClusterSyncService.h"
+#include "Network/Service/DisplayClusterService.h"
 
 #include "Stats/Stats.h"
+#include "UObject/Linker.h"
 
+#include "DisplayClusterConfigurationTypes.h"
+#include "DisplayClusterConfigurationVersion.h"
+#include "DisplayClusterEnums.h"
+#include "EngineGlobals.h"
 #include "GameDelegates.h"
-#include "Kismet/GameplayStatics.h"
+#include "GameMapsSettings.h"
+#include "IDisplayClusterCallbacks.h"
+#include "IDisplayClusterConfiguration.h"
+#include "SocketSubsystem.h"
 
 
 namespace DisplayClusterGameEngineUtils
@@ -179,15 +182,36 @@ bool UDisplayClusterGameEngine::InitializeInternals()
 	// Store diagnostics settings locally
 	Diagnostics = Config->Diagnostics;
 
+	// Listen for JSON sync events
 	FOnClusterEventJsonListener GameSyncTransition = FOnClusterEventJsonListener::CreateUObject(this, &UDisplayClusterGameEngine::GameSyncChange);
 	GDisplayCluster->GetPrivateClusterMgr()->AddClusterEventJsonListener(GameSyncTransition);
 
+	// Enable/disable audio on this node
 	const UDisplayClusterConfigurationClusterNode* CfgLocalNode = GDisplayCluster->GetPrivateConfigMgr()->GetLocalNode();
 	const bool bSoundEnabled = (CfgLocalNode ? CfgLocalNode->bIsSoundEnabled : false);
 	UE_LOG(LogDisplayClusterEngine, Log, TEXT("Configuring sound enabled: %s"), *DisplayClusterTypesConverter::template ToString(bSoundEnabled));
 	if (!bSoundEnabled)
 	{
 		AudioDeviceManager = nullptr;
+	}
+
+	// Use PreSyncEnd delegate of EndFrame barrier for EndFrameSafe_AnyThread callback
+	const FName& ServiceName = UE::nDisplay::Network::Configuration::ClusterSyncServerName;
+	const TSharedPtr<FDisplayClusterService> ClusterSyncServiceBase = GDisplayCluster->GetPrivateClusterMgr()->GetNodeController()->GetService(ServiceName).Pin();
+	const TSharedPtr<FDisplayClusterClusterSyncService> ClusterSyncService = StaticCastSharedPtr<FDisplayClusterClusterSyncService>(ClusterSyncServiceBase);
+	if (ClusterSyncService)
+	{
+		if (IDisplayClusterBarrier* FrameEndBarrier = ClusterSyncService->GetFrameEndBarrier())
+		{
+			// Trigger EndFrameSafe_AnyThread right from the barrier before any clients leave
+			FrameEndBarrier->GetPreSyncEndDelegate().BindLambda([](FDisplayClusterBarrierPreSyncEndDelegateData&)
+				{
+					if (GDisplayCluster)
+					{
+						GDisplayCluster->GetCallbacks().OnDisplayClusterEndFrameSafe_AnyThread().Broadcast(GFrameCounter);
+					}
+				});
+		}
 	}
 
 	return true;
