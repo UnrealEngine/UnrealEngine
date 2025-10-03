@@ -35,6 +35,12 @@ struct FSceneStatePropertyReference
 	/** Max number of indices that can be used */
 	static constexpr uint16 IndexCapacity = std::numeric_limits<uint16>::max();
 
+	/** Returns whether the index is a valid index. Does not guarantee that the reference itself is to a valid property */
+	bool IsValidIndex() const
+	{
+		return ReferenceIndex != IndexCapacity;
+	}
+
 	UPROPERTY()
 	uint16 ReferenceIndex = IndexCapacity;
 };
