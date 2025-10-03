@@ -103556,7 +103556,7 @@
     <File Name="Engine/Plugins/Experimental/HairCardGenerator/Content/Python/Modules/Quantization/__init__.py" Hash="fc63b46166cd63daa83c0fa9d167eccc37d0719d" />
     <File Name="Engine/Plugins/Experimental/HairCardGenerator/Content/Python/Modules/Quantization/data/__init__.py" Hash="bd750bb1618f8574eaf44aac43bd46281ab68e76" />
     <File Name="Engine/Plugins/Experimental/HairCardGenerator/Content/Python/Modules/Quantization/model/__init__.py" Hash="9483ea83c0d544b155b2e649ecb474fcda391e00" />
-    <File Name="Engine/Plugins/Experimental/HairCardGenerator/Content/Python/Modules/Quantization/quantize.py" Hash="e65cb554861f4e8c011ec6756410916b06fe62b4" />
+    <File Name="Engine/Plugins/Experimental/HairCardGenerator/Content/Python/Modules/Quantization/quantize.py" Hash="a9c3ee946899f44fe34a04e89075f31695bf9eb2" />
     <File Name="Engine/Plugins/Experimental/HairCardGenerator/Content/Python/Modules/Texture/__init__.py" Hash="a92ffdbc9538cf0506429f2b1c2e0edd85967972" />
     <File Name="Engine/Plugins/Experimental/HairCardGenerator/Content/Python/Modules/Texture/data/__init__.py" Hash="eab918bde0bfe938d42d1f51b7f8399e6aa71330" />
     <File Name="Engine/Plugins/Experimental/HairCardGenerator/Content/Python/Modules/Texture/data/dataset.py" Hash="cceb2468e1610e5591f01207d7b9edafbaa59311" />
@@ -200647,6 +200647,7 @@
     <Blob Hash="a9c1619da4e17b0f6bda7d0016e84ce04d870c10" Size="418" PackHash="254f0e75ca25ca1b01645ed9d74410afc33f063d" PackOffset="930894" />
     <Blob Hash="a9c2e05a928f3947216671d43b3cff83c1f2dfe2" Size="330184" PackHash="0243c081181caff1aac40782497d57860670c1ca" PackOffset="782726" />
     <Blob Hash="a9c3e7871ce56a1bee12d6c4cfff405241f625b6" Size="1534" PackHash="c4b15be0266ba35ace5ba147609548b8c8783ddb" PackOffset="1916197" />
+    <Blob Hash="a9c3ee946899f44fe34a04e89075f31695bf9eb2" Size="11765" PackHash="f68bec63e934b5c7cdff14afeb0759661f76755c" PackOffset="8" />
     <Blob Hash="a9c43bce9d1c7a95ba08618b0215e7b45004bc49" Size="4531" PackHash="085df615816e25c3d28347fad06392ddf398c167" PackOffset="1338128" />
     <Blob Hash="a9c4b2106ee9992d50dd21f2aad8bfea5e75fba1" Size="14153" PackHash="c9b2fcd153eea60f7889b03617a4935ecd378a7c" PackOffset="64818" />
     <Blob Hash="a9c4d359795f5b83132f6f56947b2474a419b4b8" Size="11424" PackHash="4fd5e6b3e5968fbc7d109a13f1a108502536b346" PackOffset="89237" />
@@ -220246,7 +220247,6 @@
     <Blob Hash="e65bf2f7a910be629af2c691fd7e53a2c6750cc7" Size="8879" PackHash="f3b7b85a14b6fb2f9b5dcde637e36e6d9e8b76dc" PackOffset="926365" />
     <Blob Hash="e65c18fa0e2bd1125e5d3e42d6f6ec078de2dc25" Size="792" PackHash="a40c2da9bc751e5ef872e3cc681149619ad2d0f4" PackOffset="1729712" />
     <Blob Hash="e65c3e99b9d54e789ee6094d0e33138176473d8c" Size="13872" PackHash="273f897c25a7b8478cb21d7063db816f005dcf96" PackOffset="1898392" />
-    <Blob Hash="e65cb554861f4e8c011ec6756410916b06fe62b4" Size="11705" PackHash="956f25a21714162711b4fbe0fc7a38661d6967d1" PackOffset="34809" />
     <Blob Hash="e65e6dcbec50063a12a83998e48d4608d40e2300" Size="1863" PackHash="015adc64cfbaecfa357cacd8ba80b70de10c7ed9" PackOffset="1418092" />
     <Blob Hash="e65f25a33668544c4543ff5873a5775b0a2eac83" Size="3622" PackHash="f29419bac5e0658f29a8574c2f69cef8dc2822a3" PackOffset="511355" />
     <Blob Hash="e66084688c5b733be007edcd768d9d5f58efd894" Size="1732" PackHash="91a86b77db08d2bccb6e84b81fde6e601e296be0" PackOffset="2094329" />
@@ -239413,6 +239413,7 @@
     <Pack Hash="f676371f315d15cc05606c0d6361b038ed1f1b6d" Size="5496152" CompressedSize="2336904" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="f683c6c5d268acbea97b1b35db50413227c49ad0" Size="1942026" CompressedSize="520375" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="f686975a6f5fe60bf15cee0a08fe9d50ae329d13" Size="2096917" CompressedSize="496758" RemotePath="UnrealEngine-26486693" />
+    <Pack Hash="f68bec63e934b5c7cdff14afeb0759661f76755c" Size="11773" CompressedSize="3563" RemotePath="UnrealEngine-46522071" />
     <Pack Hash="f69e2c8a4e16fe70c720a682bc65454d2340076b" Size="2085770" CompressedSize="278198" RemotePath="UnrealEngine-31117086" />
     <Pack Hash="f6a3ed2ad18f04a3c1901116db51ea4bdfaaaae5" Size="2073680" CompressedSize="449082" RemotePath="UnrealEngine-25328963" />
     <Pack Hash="f6ac12bf5d9204e356b1ee5a7ced50508a461db4" Size="2095573" CompressedSize="276930" RemotePath="UnrealEngine-42769245" />

@@ -9,6 +9,30 @@ class UGroomAsset;
 class UHairCardGeneratorPluginSettings;
 class UHairCardGenControllerBase;
 
+struct HAIRCARDGENERATOREDITOR_API FCardsGenerationAdvancedOptions
+{
+	// Use previous LOD generated cards and textures but reduce triangle count and flyaways
+	bool bReduceCardsFromPreviousLOD = false;
+
+	// Generate geometry for all groom groups on group 0
+	bool bGenerateGeometryForAllGroups = true;
+
+	// Seed value for pseudo-random number generation (set to a specific value for repeatable results)
+	int32 RandomSeed = 0;
+
+	// Place new card textures in reserved space from previous LOD
+	bool bUseReservedSpaceFromPreviousLOD = false;
+
+	// Size of hair card texture atlases
+	uint8 AtlasSize = 12;
+
+	// Percentage of texture atlas space to reserve for higher LODs 
+	int32 ReserveTextureSpaceLOD = 0;
+
+	// Use strand width
+	bool bUseGroomAssetStrandWidth = true;
+};
+
 /** FHairCardGeneratorUtils has static interface functions to be used in other modules */
 struct HAIRCARDGENERATOREDITOR_API FHairCardGeneratorUtils
 {
@@ -17,7 +41,7 @@ struct HAIRCARDGENERATOREDITOR_API FHairCardGeneratorUtils
 	
 	/** Build the generation settings for a given grom asset and a cards description */
 	static bool BuildGenerationSettings(const bool bQuerySettings, UGroomAsset* GroomAsset, FHairGroupsCardsSourceDescription& CardsDesc,
-		TObjectPtr<UHairCardGeneratorPluginSettings>& GenerationSettings, uint8& GenerationFlags, uint8& PipelineFlags);
+		TObjectPtr<UHairCardGeneratorPluginSettings>& GenerationSettings, uint8& GenerationFlags, uint8& PipelineFlags, const FCardsGenerationAdvancedOptions& AdvancedOptions);
 
 	/** Load the generation settings for a given grom asset and a cards description */
 	static bool LoadGenerationSettings(const TObjectPtr<UHairCardGeneratorPluginSettings>& GenerationSettings);

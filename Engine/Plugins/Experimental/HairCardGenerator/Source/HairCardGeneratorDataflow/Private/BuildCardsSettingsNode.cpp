@@ -70,65 +70,96 @@ void FBuildCardsSettingsNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 	}
 	else if (Out->IsA<TArray<FGroomCardsSettings>>(&CardsSettings))
 	{
+		const FManagedArrayCollection& GeometryCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
 		UGroomAsset* LocalAsset = GetValue<TObjectPtr<UGroomAsset>>(Context, &GroomAsset);
 		TArray<FGroomCardsSettings> OutputSettings;
-		if(LocalAsset && !LocalAsset->GetHairGroupsCards().IsEmpty())
+		if (LocalAsset)
 		{
-			FManagedArrayCollection GeometryCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
-			for(FHairGroupsCardsSourceDescription& HairCardsDescription : LocalAsset->GetHairGroupsCards())
+			for(const FGroomGenerationSettings& LocalSettings : GenerationSettings)
 			{
-				if(HairCardsDescription.LODIndex != INDEX_NONE)
-				{ 
-					HairCardsDescription.Textures = FHairGroupCardsTextures();
+				FHairGroupsCardsSourceDescription* CardsDescriptionPtr = nullptr;
+				
+				bool bHasCardDescription = false;
+				for(FHairGroupsCardsSourceDescription& HairCardsDescription : LocalAsset->GetHairGroupsCards())
+				{
+					if((LocalSettings.GroupIndex == HairCardsDescription.GroupIndex) &&
+								(LocalSettings.LODIndex == HairCardsDescription.LODIndex) && (HairCardsDescription.LODIndex != INDEX_NONE))
+					{
+						bHasCardDescription = true;
+						CardsDescriptionPtr = &HairCardsDescription;
+						break;
+					}
+				}
+				if (!bHasCardDescription)
+				{
+					FHairGroupsCardsSourceDescription CardsDescription;
+					CardsDescription.LODIndex = LocalSettings.LODIndex;
+					CardsDescription.GroupIndex = LocalSettings.GroupIndex;
+					LocalAsset->GetHairGroupsCards().Add(CardsDescription);
+
+					FHairGroupsCardsSourceDescription& HairCardsDescription = LocalAsset->GetHairGroupsCards().Last();
+					CardsDescriptionPtr = &HairCardsDescription;
+				}
+
+				if (CardsDescriptionPtr)
+				{
+					CardsDescriptionPtr->Textures = FHairGroupCardsTextures();
+
+					FCardsGenerationAdvancedOptions AdvancedOptions;
+					AdvancedOptions.bGenerateGeometryForAllGroups = LocalSettings.AdvancedOptions.bGenerateGeometryForAllGroups;
+					AdvancedOptions.bReduceCardsFromPreviousLOD = LocalSettings.AdvancedOptions.bReduceCardsFromPreviousLOD;
+					AdvancedOptions.RandomSeed = LocalSettings.AdvancedOptions.RandomSeed;
+					AdvancedOptions.bUseReservedSpaceFromPreviousLOD = LocalSettings.AdvancedOptions.bUseReservedSpaceFromPreviousLOD;
+					AdvancedOptions.AtlasSize = static_cast<uint8>(LocalSettings.AdvancedOptions.AtlasSize);
+					AdvancedOptions.ReserveTextureSpaceLOD = LocalSettings.AdvancedOptions.ReserveTextureSpaceLOD;
+					AdvancedOptions.bUseGroomAssetStrandWidth = LocalSettings.AdvancedOptions.bUseGroomAssetStrandWidth;
 				
 					OutputSettings.AddDefaulted();
-					FHairCardGeneratorUtils::BuildGenerationSettings(false, LocalAsset, HairCardsDescription,
-						OutputSettings.Last().GenerationSettings, OutputSettings.Last().GenerationFlags, OutputSettings.Last().PipelineFlags);
-				
-					if(!FilterSettings.IsEmpty())
+					FHairCardGeneratorUtils::BuildGenerationSettings(false, LocalAsset, *CardsDescriptionPtr,
+						OutputSettings.Last().GenerationSettings, OutputSettings.Last().GenerationFlags, OutputSettings.Last().PipelineFlags, AdvancedOptions);
+
+					if(!LocalSettings.FilterSettings.IsEmpty())
 					{
 						TArray<TArray<FName>> FilterCardGroups;
 						TArray<FName> FilterGroupNames;
-						for(const FGroomFilterSettings& LocalSettings : FilterSettings)
+						for(const FGroomFilterSettings& FilterlSettings : LocalSettings.FilterSettings)
 						{
-							if((LocalSettings.GroupIndex == HairCardsDescription.GroupIndex) &&
-								(LocalSettings.LODIndex == HairCardsDescription.LODIndex) && (HairCardsDescription.LODIndex != INDEX_NONE))
-							{
-								FilterCardGroups.Add(LocalSettings.CardGroups);
-								FilterGroupNames.Add(LocalSettings.FilterName);
-							}
+							FilterCardGroups.Add(FilterlSettings.CardGroups);
+							FilterGroupNames.Add(FilterlSettings.FilterName);
 						}
 						OutputSettings.Last().GenerationSettings->BuildFilterGroupSettings(FilterCardGroups, FilterGroupNames);
 	
-						for(const FGroomFilterSettings& LocalSettings : FilterSettings)
+						for(const FGroomFilterSettings& FilterlSettings : LocalSettings.FilterSettings)
 						{
 							for(TObjectPtr<UHairCardGeneratorGroupSettings> FilterGroups : OutputSettings.Last().GenerationSettings->GetFilterGroupSettings())
 							{
 								if (FilterGroups.Get())
 								{
-									if ((LocalSettings.FilterName != NAME_None && FilterGroups->GetFilterName() == LocalSettings.FilterName) || LocalSettings.FilterName == NAME_None)
+									if ((FilterlSettings.FilterName != NAME_None && FilterGroups->GetFilterName() == FilterlSettings.FilterName) || FilterlSettings.FilterName == NAME_None)
 									{
-										FilterGroups->TargetNumberOfCards = LocalSettings.NumClumps * 3;
-										FilterGroups->MaxNumberOfFlyaways = LocalSettings.NumFlyaways;
-										FilterGroups->TargetTriangleCount = LocalSettings.NumTriangles;
-										FilterGroups->NumberOfTexturesInAtlas = LocalSettings.NumTextures;
+										FilterGroups->TargetNumberOfCards = FilterlSettings.NumClumps * 3;
+										FilterGroups->MaxNumberOfFlyaways = FilterlSettings.NumFlyaways;
+										FilterGroups->TargetTriangleCount = FilterlSettings.NumTriangles;
+										FilterGroups->NumberOfTexturesInAtlas = FilterlSettings.NumTextures;
+										
+										// Advanced properties
+										FilterGroups->UseMultiCardClumps = FilterlSettings.AdvancedOptions.bUseMultiCardClumps;
+										FilterGroups->UseAdaptiveSubdivision = FilterlSettings.AdvancedOptions.bUseAdaptiveSubdivision;
+										FilterGroups->MaxVerticalSegmentsPerCard = FilterlSettings.AdvancedOptions.MaxVerticalSegmentsPerCard;
+										FilterGroups->StrandWidthScalingFactor = FilterlSettings.AdvancedOptions.StrandWidthScalingFactor;
+										FilterGroups->UseOptimizedCompressionFactor = FilterlSettings.AdvancedOptions.UseOptimizedCompressionFactor;
 									}
 								}
 							}
 						}
+						FHairCardGeneratorUtils::LoadGroomStrands(LocalAsset, [&GeometryCollection](TArray<TArray<FVector>>& CurvesPositions)
+						{
+							UE::CardGen::Private::BuildStrandsPositions(GeometryCollection, CurvesPositions);
+						});
+						OutputSettings.Last().GenerationSettings->UpdateStrandFilterAssignment();
 					}
-
-					FHairCardGeneratorUtils::LoadGroomStrands(LocalAsset, [&GeometryCollection](TArray<TArray<FVector>>& CurvesPositions)
-					{
-						UE::CardGen::Private::BuildStrandsPositions(GeometryCollection, CurvesPositions);
-					});
-					OutputSettings.Last().GenerationSettings->UpdateStrandFilterAssignment();
 				}
 			}
-		}
-		else
-		{
-			SetError(Context, &CardsSettings, TEXT("No valid groom cards groups. Please add a new group in the groom hair cards tab"));
 		}
 		SetValue(Context, MoveTemp(OutputSettings), &CardsSettings);
 	}

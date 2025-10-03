@@ -6,8 +6,6 @@
 #include "GenerateCardsClumpsNode.h"
 #include "GenerateCardsTexturesNode.h"
 #include "PlanarCut.h"
-#include "Components/SphereComponent.h"
-#include "Components/TextRenderComponent.h"
 #include "Dataflow/DataflowRenderingViewMode.h"
 #include "DataflowRendering/DataflowRenderableComponents.h"
 #include "DataflowRendering/DataflowRenderableType.h"
@@ -125,28 +123,36 @@ namespace UE::CardGen::Private
 	{
 		if(!FilterTransforms.IsEmpty())
 		{
-			int32 FilterIndex = 0;
 			for(const TArray<int32>& TransformsIndices : FilterTransforms)
 			{
-				if (USphereComponent* FilterComponent = OutComponents.AddNewComponent<USphereComponent>())
+				if (!TransformsIndices.IsEmpty())
 				{
-					int32 LocalIndex = 0;
-					for(const int32& TransformIndex : TransformsIndices)
+					int32 TransformIndex = TransformsIndices[0];
+					if (UDynamicMeshComponent* FilterComponent = OutComponents.AddNewComponent<UDynamicMeshComponent>())
 					{
 						if (DynamicMeshes[TransformIndex].VertexCount() > 0)
 						{
-							if (UDynamicMeshComponent* Component = OutComponents.AddNewComponent<UDynamicMeshComponent>(NAME_None, FilterComponent))
+							FilterComponent->SetMesh(MoveTemp(DynamicMeshes[TransformIndex]));
+							FilterComponent->SetOverrideRenderMaterial(Dataflow::Rendering::GetVertexMaterial());
+							FilterComponent->SetCastShadow(false);
+						}
+
+						for (int32 LocalIndex = 1; LocalIndex < TransformsIndices.Num(); ++LocalIndex)
+						{
+							TransformIndex = TransformsIndices[LocalIndex];
+							if (DynamicMeshes[TransformIndex].VertexCount() > 0)
 							{
-								Component->SetupAttachment(FilterComponent);
-								Component->SetMesh(MoveTemp(DynamicMeshes[TransformIndex]));
-								Component->SetOverrideRenderMaterial(Dataflow::Rendering::GetVertexMaterial());
-								Component->SetCastShadow(false);
+								if (UDynamicMeshComponent* Component = OutComponents.AddNewComponent<UDynamicMeshComponent>(NAME_None, FilterComponent))
+								{
+									Component->SetupAttachment(FilterComponent);
+									Component->SetMesh(MoveTemp(DynamicMeshes[TransformIndex]));
+									Component->SetOverrideRenderMaterial(Dataflow::Rendering::GetVertexMaterial());
+									Component->SetCastShadow(false);
+								}
 							}
 						}
-						++LocalIndex;
 					}
 				}
-				++FilterIndex;
 			}
 		}
 		else
@@ -594,7 +600,6 @@ namespace UE::CardGen::Private
 		{
 			TArray<Geometry::FDynamicMesh3> DynamicMeshes;
 			TArray<TArray<int32>> FilterCardsIndices;
-			FilterCardsIndices.SetNum(2);
 			if (Instance.HasUptoDateCachedValue())
 			{
 				DynamicMeshes = Instance.GetCachedValue<TArray<Geometry::FDynamicMesh3>>();
@@ -620,19 +625,32 @@ namespace UE::CardGen::Private
 							FGenerateCardsTexturesNode::ObjectTextureIndicesAttribute, FName(CardsObjectsLODGroup));
 				
 						DynamicMeshes.SetNum(NumCards);
+						
+						TArray<int32> TextureIndices;
+						TextureIndices.Init(INDEX_NONE, NumCards);
+						FilterCardsIndices.SetNum(NumCards);
+						
+						int32 NumTextures = 0;
+						for(int32 CardIndex = 0; CardIndex < NumCards; ++CardIndex)
+						{
+							if (CardsTextureArray.IsValidIndex(CardIndex) && CardsTextureArray[CardIndex] == CardIndex)
+							{
+								TextureIndices[CardIndex] = NumTextures;
+								FilterCardsIndices[NumTextures].Add(CardIndex);
+								++NumTextures;
+							}
+						}
+						FilterCardsIndices.SetNum(NumTextures);
+						
 						for(int32 CardIndex = 0; CardIndex < NumCards; ++CardIndex)
 						{
 							const int32 TextureIndex = (CardIndex < CardsTextureArray.Num()) ? CardsTextureArray[CardIndex] : INDEX_NONE;
 							FLinearColor CardColor = (TextureIndex != INDEX_NONE) ? FLinearColor::IntToDistinctColor(TextureIndex, 0.75f, 1.0f, 90.0f) : FLinearColor::Black;
 							CardColor *= (TextureIndex == CardIndex) ? 1.0 : GGroomDataflowCardsAlpha;
 
-							if(TextureIndex == CardIndex)
+							if(TextureIndex != CardIndex && TextureIndices.IsValidIndex(TextureIndex) && FilterCardsIndices.IsValidIndex(TextureIndices[TextureIndex]))
 							{
-								FilterCardsIndices[0].Add(CardIndex);
-							}
-							else
-							{
-								FilterCardsIndices[1].Add(CardIndex);
+								FilterCardsIndices[TextureIndices[TextureIndex]].Add(CardIndex);
 							}
 
 							TArray<FLinearColor> VertexColors;

@@ -33,6 +33,34 @@ struct FGroomCardsSettings
     TObjectPtr<UGroomAsset> GroomAsset = nullptr;
 };
 
+
+USTRUCT()
+struct FGroomAdvancedFilterSettings
+{
+	GENERATED_BODY()
+	
+	// Generate multiple cards (3) per strand clump to give the appearance of volume
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category="Cards Filter")
+	bool bUseMultiCardClumps = true;
+
+	// Use adaptive subdivision when generating card geometry
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category="Cards Filter")
+	bool bUseAdaptiveSubdivision = true;
+
+	// Maximum number of segments along each card (aligned with the strands), ignored for adaptive subdivision
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category="Cards Filter")
+	int32 MaxVerticalSegmentsPerCard = 10;
+
+	// Scaling factor mapping strand-width to pixel-size for coverage texture
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category="Cards Filter")
+	float StrandWidthScalingFactor = 1.0f;
+
+	// Compress textures along strand direction to save vertical redolution,
+	// if strands are all moving in nearly the same direction
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category="Cards Filter")
+	bool UseOptimizedCompressionFactor = true;
+};
+
 USTRUCT()
 struct FGroomFilterSettings
 {
@@ -41,14 +69,6 @@ struct FGroomFilterSettings
 	// Filter group name to be identified in the override settings
 	UPROPERTY(EditAnywhere, Category="Groom Cards")
 	FName FilterName;
-	
-	// LOD index of the filter group settings
-	UPROPERTY(EditAnywhere, Category="Groom Cards")
-	int32 LODIndex = -1;
-
-	// Group index of the filter group settings
-	UPROPERTY(EditAnywhere, Category="Groom Cards")
-	int32 GroupIndex = 0;
 
 	// Total number of cards to generate for this LOD settings
 	UPROPERTY(EditAnywhere, Category="Groom Cards", meta=(ClampMin="1", ClampMax="100000", DisplayName = "Num Clumps"))
@@ -69,6 +89,66 @@ struct FGroomFilterSettings
 	// Card group names that will belong to the filter group settings
 	UPROPERTY(EditAnywhere, Category="Groom Cards")
 	TArray<FName> CardGroups;
+
+	// Advanced options for the filter group settings
+	UPROPERTY(EditAnywhere, Category="Groom Cards")
+	FGroomAdvancedFilterSettings AdvancedOptions;
+};
+
+USTRUCT()
+struct FGroomAdvancedGenerationSettings
+{
+	GENERATED_BODY()
+	
+	// Use previous LOD generated cards and textures but reduce triangle count and flyaways
+	UPROPERTY(EditAnywhere, AdvancedDisplay,Category="Cards Generation")
+	bool bReduceCardsFromPreviousLOD = false;
+
+	// Generate geometry for all groom groups on group 0
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category="Cards Generation", meta=(AllowPrivateAccess))
+	bool bGenerateGeometryForAllGroups = true;
+
+	// Seed value for pseudo-random number generation (set to a specific value for repeatable results)
+	UPROPERTY(EditAnywhere, AdvancedDisplay,Category="Cards Generation", meta=(ClampMin="0", ClampMax="10000"))
+	int32 RandomSeed = 0;
+
+	// Place new card textures in reserved space from previous LOD
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category="Texture Rendering")
+	bool bUseReservedSpaceFromPreviousLOD = false;
+
+	// Size of hair card texture atlases
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category="Texture Rendering")
+	EHairCardAtlasSize AtlasSize = EHairCardAtlasSize::AtlasSize4096;
+
+	// Percentage of texture atlas space to reserve for higher LODs 
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category="Texture Rendering", meta=(ClampMin="0", ClampMax="75"))
+	int32 ReserveTextureSpaceLOD = 0;
+
+	// Use strand width
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category="Texture Rendering")
+	bool bUseGroomAssetStrandWidth = true;
+};
+
+USTRUCT()
+struct FGroomGenerationSettings
+{
+	GENERATED_BODY()
+	
+	// LOD index of the filter group settings
+	UPROPERTY(EditAnywhere, Category="Groom Cards")
+	int32 LODIndex = 0;
+
+	// Group index of the filter group settings
+	UPROPERTY(EditAnywhere, Category="Groom Cards")
+	int32 GroupIndex = 0;
+
+	// Lisdt of filter settings to use for that generation
+	UPROPERTY(EditAnywhere, Category="Groom Cards")
+	TArray<FGroomFilterSettings> FilterSettings;
+
+	// Advanced options for the generation settings
+	UPROPERTY(EditAnywhere, AdvancedDisplay,Category="Groom Cards")
+	FGroomAdvancedGenerationSettings AdvancedOptions;
 };
 
 /** Build the cards generation settings */
@@ -108,6 +188,6 @@ private:
 	
 	/** List of filter settings to override */
 	UPROPERTY(EditAnywhere, Category = "Groom Cards")
-	TArray<FGroomFilterSettings> FilterSettings;
+	TArray<FGroomGenerationSettings> GenerationSettings;
 };
 
