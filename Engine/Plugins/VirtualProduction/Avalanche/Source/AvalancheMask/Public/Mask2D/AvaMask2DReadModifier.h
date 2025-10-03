@@ -65,7 +65,10 @@ protected:
 	virtual void SetupMaskComponent(UActorComponent* InComponent) override;
 	void SetupMaskReadComponent(IGeometryMaskReadInterface* InMaskReader);
 
+	UE_DEPRECATED(5.7, "Use ApplyRead that takes in a fail reason")
 	bool ApplyRead(AActor* InActor, FAvaMask2DActorData& InActorData);
+
+	bool ApplyRead(AActor* InActor, FAvaMask2DActorData& InActorData, FText& OutFailReason);
 
 	/** Base opacity/alpha to use in Read mode */
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Getter, Setter, Category = "Mask2D", meta = (ClampMin = 0.0, ClampMax = 1.0, AllowPrivateAccess = "true"))
