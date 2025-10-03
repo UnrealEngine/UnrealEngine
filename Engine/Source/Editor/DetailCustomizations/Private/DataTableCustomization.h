@@ -49,11 +49,16 @@ private:
 	/** Gets currently selected row display string */
 	FString OnGetRowValueString() const;
 
+	/** Enables previewing of a selected row value **/
+	FText GetPreviewText() const;
+
 	/** Handle to the struct properties being customized */
 	TSharedPtr<IPropertyHandle> StructPropertyHandle;
 	TSharedPtr<IPropertyHandle> DataTablePropertyHandle;
 	TSharedPtr<IPropertyHandle> RowNamePropertyHandle;
 	/** The MetaData derived filter for the row type */
 	FName RowTypeFilter;
+	FName RowPreviewPropertyName;
 	UScriptStruct* RowFilterStruct;
+	bool bShowOnlyInnerProperties = false;
 };
