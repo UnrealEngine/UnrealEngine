@@ -3085,6 +3085,8 @@ namespace UE::Audio::Insights
 	{
 		using namespace FSoundDashboardViewFactoryPrivate;
 
+		TSet<uint32> ActiveSoundsToggledOff;
+
 		for (const TSharedPtr<IDashboardDataTreeViewEntry>& Entry : InEntries)
 		{
 			if (!Entry.IsValid())
@@ -3093,19 +3095,25 @@ namespace UE::Audio::Insights
 			}
 
 			FSoundDashboardEntry& SoundEntry = CastEntry(*Entry);
-			if (SoundEntry.bIsCategory)
+			if (SoundEntry.bIsCategory && bIgnoreCategories)
 			{
-				if (bIgnoreCategories)
-				{
-					continue;
-				}
-
-				SetShowPlotRecursive(Entry, bShowPlot);
+				continue;
 			}
 			else
 			{
-				SetShowPlot(Entry, bShowPlot);
+				SetShowPlotRecursive(Entry, bShowPlot);
+
+				if (!bShowPlot && !SoundEntry.bIsCategory)
+				{
+					ActiveSoundsToggledOff.Add(SoundEntry.ActiveSoundPlayOrder);
+				}
 			}
+		}
+
+		// Clean up any parent Is Plotting states if a child has been disabled
+		if (!bShowPlot && ActiveSoundsToggledOff.Num() > 0)
+		{
+			CleanUpParentPlotEnabledStates(ActiveSoundsToggledOff);
 		}
 
 		if (FilteredEntriesListView.IsValid())
@@ -3161,6 +3169,65 @@ namespace UE::Audio::Insights
 				FSoundDashboardEntry& OriginalSoundEntry = CastEntry(*OriginalEntry);
 
 				OriginalSoundEntry.bIsPlotActive = bShowPlot;
+			}
+		}
+	}
+
+	void FSoundDashboardViewFactory::CleanUpParentPlotEnabledStates(const TSet<uint32>& ActiveSoundsToggledOff)
+	{
+		using namespace FSoundDashboardViewFactoryPrivate;
+
+		for (const TSharedPtr<IDashboardDataTreeViewEntry>& CategoryEntry : FullTree)
+		{
+			if (!CategoryEntry.IsValid())
+			{
+				continue;
+			}
+
+			const FSoundDashboardEntry& CategorySoundEntry = CastEntry(*CategoryEntry);
+
+			if (CategorySoundEntry.EntryType == ESoundDashboardEntryType::Pinned)
+			{
+				for (const TSharedPtr<IDashboardDataTreeViewEntry>& PinnedCategoryEntry : CategoryEntry->Children)
+				{
+					if (!PinnedCategoryEntry.IsValid())
+					{
+						continue;
+					}
+
+					for (const TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : PinnedCategoryEntry->Children)
+					{
+						if (!ChildEntry.IsValid())
+						{
+							continue;
+						}
+
+						const FSoundDashboardEntry& ActiveSoundEntry = CastEntry(*ChildEntry);
+						if (ActiveSoundsToggledOff.Contains(ActiveSoundEntry.ActiveSoundPlayOrder))
+						{
+							SetShowPlot(CategoryEntry, false);
+							SetShowPlot(PinnedCategoryEntry, false);
+							SetShowPlot(ChildEntry, false);
+						}
+					}
+				}
+			}
+			else
+			{
+				for (const TSharedPtr<IDashboardDataTreeViewEntry>& ChildEntry : CategoryEntry->Children)
+				{
+					if (!ChildEntry.IsValid())
+					{
+						continue;
+					}
+
+					const FSoundDashboardEntry& ActiveSoundEntry = CastEntry(*ChildEntry);
+					if (ActiveSoundsToggledOff.Contains(ActiveSoundEntry.ActiveSoundPlayOrder))
+					{
+						SetShowPlot(CategoryEntry, false);
+						SetShowPlot(ChildEntry, false);
+					}
+				}
 			}
 		}
 	}
