@@ -522,9 +522,19 @@ bool SDockingArea::RemoveTabFromSidebar(TSharedRef<SDockTab> Tab)
 	return LeftSidebar->RemoveTab(Tab) || RightSidebar->RemoveTab(Tab);
 }
 
-bool SDockingArea::TryOpenSidebarDrawer(TSharedRef<SDockTab> TabToOpen) const
+bool SDockingArea::TryOpenSidebarDrawer(TSharedRef<SDockTab> TabToModify) const
 {
-	return LeftSidebar->TryOpenSidebarDrawer(TabToOpen) || RightSidebar->TryOpenSidebarDrawer(TabToOpen);
+	return LeftSidebar->TryOpenSidebarDrawer(TabToModify) || RightSidebar->TryOpenSidebarDrawer(TabToModify);
+}
+
+bool SDockingArea::TryDismissSidebarDrawer(TSharedRef<SDockTab> TabToModify) const
+{
+	return LeftSidebar->TryDismissSidebarDrawer(TabToModify) || RightSidebar->TryDismissSidebarDrawer(TabToModify);
+}
+
+bool SDockingArea::TryToggleSidebarDrawer(TSharedRef<SDockTab> TabToModify) const
+{
+	return LeftSidebar->TryToggleSidebarDrawer(TabToModify) || RightSidebar->TryToggleSidebarDrawer(TabToModify);
 }
 
 void SDockingArea::AddSidebarTabsFromRestoredLayout(const FSidebarTabLists& SidebarTabs)

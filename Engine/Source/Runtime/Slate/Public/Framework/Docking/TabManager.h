@@ -396,11 +396,12 @@ namespace ETabState
 		OpenedTab = 0x1 << 0,
 		ClosedTab = 0x1 << 1,
 		SidebarTab = 0x1 << 2,
+		StatusbarTab = 0x1 << 3,
 
 		/**
 		 * InvalidTab refers to tabs that were not recognized by the Editor (e.g., LiveLink when its plugin its disabled).
 		 */
-		InvalidTab = 0x1 << 3
+		InvalidTab = 0x1 << 4
 	};
 }
 
@@ -475,7 +476,7 @@ class FTabManager : public TSharedFromThis<FTabManager>
 				, bPinnedInSidebar(false)
 				, bIsLockedInPlace(TOptional<bool>())
 			{
-				check(InTabState != ETabState::SidebarTab);
+				checkf(InTabState != ETabState::SidebarTab, TEXT("Cannot add sidebar tab without specifying sidebar location."));
 			}
 
 			FTab(const FTabId& InTabId, ETabState::Type InTabState, ESidebarLocation InSidebarLocation, float InSidebarSizeCoefficient, bool bInPinnedInSidebar)
@@ -486,7 +487,7 @@ class FTabManager : public TSharedFromThis<FTabManager>
 				, bPinnedInSidebar(bInPinnedInSidebar)
 				, bIsLockedInPlace(TOptional<bool>())
 			{
-				check(InTabState != ETabState::SidebarTab || InSidebarLocation != ESidebarLocation::None);
+				checkf(InTabState != ETabState::SidebarTab || InSidebarLocation != ESidebarLocation::None, TEXT("Cannot add sidebar tab without specifying sidebar location."));
 			}
 
 			bool operator==( const FTab& Other ) const
@@ -1048,6 +1049,22 @@ class FTabManager : public TSharedFromThis<FTabManager>
 		 * @return The existing or newly spawned tab instance if successful.
 		 */
 		SLATE_API virtual TSharedPtr<SDockTab> TryInvokeTab(const FTabId& TabId, bool bInvokeAsInactive = false);
+
+		/**
+		 * Try to toggle a sidebar tab. 
+		 *
+		 * @param TabId The tab identifier.
+		 * @return The toggled tab if toggling was sucessful.
+		 */
+		SLATE_API virtual TSharedPtr<SDockTab> TryToggleSidebarTab(const FTabId& TabId);
+
+		/**
+		 * Try to dissmiss a sidebar tab.
+		 *
+		 * @param TabId The tab identifier.
+		 * @return The toggled tab if dissmissing was successful
+		 */
+		SLATE_API virtual TSharedPtr<SDockTab> TryDismissSidebarTab(const FTabId& TabId);
 
 		/**
 		 * Finds the first instance of an existing tab with the given tab id.

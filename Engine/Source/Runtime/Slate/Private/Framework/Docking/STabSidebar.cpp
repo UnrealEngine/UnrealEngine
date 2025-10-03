@@ -575,21 +575,59 @@ bool STabSidebar::TryOpenSidebarDrawer(TSharedRef<SDockTab> ForTab)
 	return false;
 }
 
-void STabSidebar::OnTabDrawerButtonPressed(TSharedRef<SDockTab> ForTab)
+bool STabSidebar::TryDismissSidebarDrawer(TSharedRef<SDockTab> ForTab)
 {
-	if (ForTab->IsActive())
+	int32 FoundIndex = Tabs.IndexOfByPredicate(
+		[ForTab](auto TabPair)
+		{
+			return TabPair.Key == ForTab;
+		});
+
+	if (FoundIndex != INDEX_NONE)
 	{
-		// When clicking on the button of an active (but unpinned) tab, close that tab drawer
 		if (!IsTabPinned(ForTab))
 		{
 			CloseDrawerInternal(ForTab);
+			return true;
 		}
 	}
-	else
+
+	return false;
+}
+
+bool STabSidebar::TryToggleSidebarDrawer(TSharedRef<SDockTab> ForTab)
+{
+	int32 FoundIndex = Tabs.IndexOfByPredicate(
+		[ForTab](auto TabPair)
+		{
+			return TabPair.Key == ForTab;
+		});
+
+	if (FoundIndex != INDEX_NONE)
 	{
-		// Otherwise clicking on an inactive tab should open the drawer
-		OpenDrawerInternal(ForTab, /*bAnimateOpen=*/ true);
+		if (ForTab->IsActive())
+		{
+			// When clicking on the button of an active (but unpinned) tab, close that tab drawer
+			if (!IsTabPinned(ForTab))
+			{
+				CloseDrawerInternal(ForTab);
+				return true;
+			}
+		}
+		else
+		{
+			// Otherwise clicking on an inactive tab should open the drawer
+			OpenDrawerInternal(ForTab, /*bAnimateOpen=*/ true);
+			return true;
+		}
 	}
+
+	return false;
+}
+
+void STabSidebar::OnTabDrawerButtonPressed(TSharedRef<SDockTab> ForTab)
+{
+	TryToggleSidebarDrawer(ForTab);
 }
 
 void STabSidebar::OnTabDrawerPinButtonToggled(TSharedRef<SDockTab> ForTab, bool bIsPinned)

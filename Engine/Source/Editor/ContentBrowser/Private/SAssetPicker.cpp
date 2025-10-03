@@ -401,6 +401,7 @@ void SAssetPicker::Construct( const FArguments& InArgs )
 		]	
 	];
 
+	InArgs._AssetPickerConfig.OnExtendAssetPickerTopBar.ExecuteIfBound(HorizontalBox);
 
 	LoadSettings();
 

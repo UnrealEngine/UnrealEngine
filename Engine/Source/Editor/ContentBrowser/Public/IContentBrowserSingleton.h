@@ -334,6 +334,16 @@ struct FAssetPickerConfig
 
 	/** Can be used to freely change the Add Filter menu. This is executed on the dynamically instanced menu, not the registered menu. */
 	TDelegate<void(UToolMenu*)> OnExtendAddFilterMenu;
+
+	/**
+	 * Can be used to extend the asset picker top bar via slot manipulation. Current default slots are as follows:
+	 * 
+	 * 0. Add Filter Menu
+	 * 1. SearchBar
+	 * 2. Show Developer Content Checkbox
+	 * 3. Asset View Options
+	 */
+	TDelegate<void(TSharedRef<SHorizontalBox>)> OnExtendAssetPickerTopBar;
 	
 	/** Override the default filter context menu layout */
 	EAssetTypeCategories::Type DefaultFilterMenuExpansion;

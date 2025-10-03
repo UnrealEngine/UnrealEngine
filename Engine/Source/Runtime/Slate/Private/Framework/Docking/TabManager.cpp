@@ -1555,6 +1555,50 @@ TSharedPtr<SDockTab> FTabManager::TryInvokeTab(const FTabId& TabId, bool bInvoke
 	return NewTab;
 }
 
+TSharedPtr<SDockTab> FTabManager::TryToggleSidebarTab(const FTabId& TabId)
+{
+	if (!InvokeTab_CanInvokeTab(TabId))
+	{
+		return {};
+	}
+
+	TSharedPtr<SDockTab> ExistingTab = InvokeTab_FindOrReuseExistingTab(TabId);
+
+	bool bToggled = false;
+	if (ExistingTab.IsValid())
+	{
+		const TSharedPtr<SDockingArea> DockingArea = ExistingTab->GetDockArea();
+		if (DockingArea.IsValid())
+		{
+			bToggled = DockingArea->TryToggleSidebarDrawer(ExistingTab.ToSharedRef());
+		}
+	}
+
+	return bToggled ? ExistingTab : TSharedPtr<SDockTab>();
+}
+
+TSharedPtr<SDockTab> FTabManager::TryDismissSidebarTab(const FTabId& TabId)
+{
+	if (!InvokeTab_CanInvokeTab(TabId))
+	{
+		return {};
+	}
+
+	TSharedPtr<SDockTab> ExistingTab = InvokeTab_FindOrReuseExistingTab(TabId);
+
+	bool bDismissed = false;
+	if (ExistingTab.IsValid())
+	{
+		const TSharedPtr<SDockingArea> DockingArea = ExistingTab->GetDockArea();
+		if (DockingArea.IsValid())
+		{
+			bDismissed = DockingArea->TryDismissSidebarDrawer(ExistingTab.ToSharedRef());
+		}
+	}
+
+	return bDismissed ? ExistingTab : TSharedPtr<SDockTab>();
+}
+
 bool FTabManager::InvokeTab_CanInvokeTab(const FTabId& TabId) const
 {
 	if (!IsAllowedTab(TabId))
