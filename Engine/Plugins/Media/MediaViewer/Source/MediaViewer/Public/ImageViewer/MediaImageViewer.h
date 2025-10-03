@@ -31,7 +31,9 @@ class FUICommandList;
 class FWidgetStyle;
 class SWidget;
 class UCanvas;
+class UMaterialInstanceDynamic;
 class UTexture;
+class UTextureRenderTarget2D;
 struct FFloatRange;
 struct FGeometry;
 struct FInputEventState;
@@ -90,18 +92,38 @@ struct FMediaImagePaintSettings
 	UPROPERTY(EditAnywhere, Config, Category = "Media")
 	float Scale = 1.f;
 
+	/** Whether to enable the MipOverride */
+	UPROPERTY(EditAnywhere, Config, Category = "Media", meta = (nlineEditConditionToggle))
+	bool bEnableMipOverride = false;
+
 	/**
 	 * The requested mip level. If the mip isn't available, the highest available value will be used.
-	 * Not currently used.
 	 */
-	UPROPERTY(Config)
-	uint8 MipLevel = 0;
+	UPROPERTY(EditAnywhere, Config, Category = "Media", meta = (EditCondition = "bEnableMipOverride", UIMin = 0, ClampMin = 0, UIMax = 10, ClampMax = 10))
+	uint8 MipOverride = 0;
 
 	/**
 	 * Color to tint the image brush with.
 	 */
 	UPROPERTY(EditAnywhere, Config, Category = "Media")
 	FLinearColor Tint = FLinearColor::White;
+
+	/** Returns a Mip value, if enabled. */
+	TOptional<uint8> GetMipOverride() const
+	{
+		if (bEnableMipOverride)
+		{
+			return MipOverride;
+		}
+
+		return {};
+	}
+
+	/** Always returns a Mip value, even if unset, will default to 0. */
+	uint8 GetMipLevel() const
+	{
+		return GetMipOverride().Get(0);
+	}
 };
 
 namespace UE::MediaViewer
@@ -214,6 +236,8 @@ public:
 	const FMediaImageViewerInfo& GetInfo() const { return ImageInfo; }
 
 	virtual bool IsValid() const { return ImageInfo.Id.IsValid(); }
+
+	virtual bool SupportsMip() const { return true; }
 	
 	/** 
 	 * Called, for instance, when an image is dropped into the viewer and it creates an image viewer,
@@ -324,6 +348,11 @@ protected:
 	FSlateImageBrush BackgroundImageBrush;
 	TSharedPtr<FSlateBrush> Brush;
 	ESlateDrawEffect DrawEffects = ESlateDrawEffect::NoPixelSnapping;
+	TStrongObjectPtr<UMaterialInstanceDynamic> MipAdjustedMaterial;
+	TStrongObjectPtr<UTextureRenderTarget2D> MipAdjustedRenderTarget;
+	TSharedPtr<FSlateBrush> MipAdjustedBrush;
+
+	bool UpdateMipBrush();
 
 	FSlateClippingZone CreateSlateClippingZone(const FSlateRect& InCullingRect, float InDPIScale, const FVector2D& InViewerPosition, 
 		EOrientation InOrientation, const FFloatRange& InUVRange) const;

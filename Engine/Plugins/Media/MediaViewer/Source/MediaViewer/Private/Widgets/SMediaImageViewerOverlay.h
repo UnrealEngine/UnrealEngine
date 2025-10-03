@@ -7,6 +7,7 @@
 class FUICommandList;
 class SOverlay;
 class SVerticalBox;
+enum class ECheckBoxState : uint8;
 struct FMediaViewerLibraryItem;
 
 namespace UE::MediaViewer
@@ -146,6 +147,11 @@ protected:
 	void ScaleDown();
 	void Try_MultipyScale(float InMultiple);
 	void MultiplyScale(float InMultiple);
+
+	ECheckBoxState GetMipOverrideState() const;
+	void ToggleMipOverride();
+	void IncreaseMipLevel();
+	void DecreaseMipLevel();
 
 	/** Interact with the image viewer's entire transform. */
 	void ResetTransform();

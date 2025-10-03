@@ -462,6 +462,16 @@ void SMediaImageViewerOverlay::BindCommands()
 	CommandList->MapAction(Commands.ScaleDown, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::ScaleDown));
 
 	CommandList->MapAction(
+		Commands.ToggleMipOverride,
+		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::ToggleMipOverride),
+		FCanExecuteAction(),
+		FGetActionCheckState::CreateSP(this, &SMediaImageViewerOverlay::GetMipOverrideState)
+	);
+
+	CommandList->MapAction(Commands.IncreaseMipLevel, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::IncreaseMipLevel));
+	CommandList->MapAction(Commands.DecreaseMipLevel, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::DecreaseMipLevel));
+
+	CommandList->MapAction(
 		Commands.ScaleToFit, 
 		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::ScaleToFit, /* Use transform lock */ true)
 	);
@@ -896,6 +906,48 @@ void SMediaImageViewerOverlay::ScaleToFit(bool bInUseTransformLock)
 	}
 }
 
+ECheckBoxState SMediaImageViewerOverlay::GetMipOverrideState() const
+{
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
+	{
+		return ImageViewer->GetPaintSettings().bEnableMipOverride
+			? ECheckBoxState::Checked
+			: ECheckBoxState::Unchecked;
+	}
+
+	return ECheckBoxState::Undetermined;
+}
+
+void SMediaImageViewerOverlay::ToggleMipOverride()
+{
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
+	{
+		ImageViewer->GetPaintSettings().bEnableMipOverride = !ImageViewer->GetPaintSettings().bEnableMipOverride;
+	}
+}
+
+void SMediaImageViewerOverlay::IncreaseMipLevel()
+{
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
+	{
+		if (ImageViewer->GetPaintSettings().MipOverride < 10)
+		{
+			ImageViewer->GetPaintSettings().MipOverride++;
+		}
+	}
+}
+
+void SMediaImageViewerOverlay::DecreaseMipLevel()
+{
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
+	{
+		if (ImageViewer->GetPaintSettings().MipOverride > 0)
+		{
+			ImageViewer->GetPaintSettings().MipOverride--;
+		}
+	}
+}
+
 void SMediaImageViewerOverlay::Try_ResetTransform()
 {
 	if (Delegates->AreTransformsLocked.Execute())
@@ -936,7 +988,7 @@ uint8 SMediaImageViewerOverlay::GetMipLevel() const
 {
 	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
 	{
-		return ImageViewer->GetPaintSettings().MipLevel;
+		return ImageViewer->GetPaintSettings().GetMipLevel();
 	}
 
 	return 0;
@@ -962,7 +1014,7 @@ void SMediaImageViewerOverlay::SetMipLevel(uint8 InMipLevel)
 	{
 		if (InMipLevel < ImageViewer->GetInfo().MipCount)
 		{
-			ImageViewer->GetPaintSettings().MipLevel = InMipLevel;
+			ImageViewer->GetPaintSettings().MipOverride = InMipLevel;
 		}
 	}
 }
@@ -990,7 +1042,7 @@ void SMediaImageViewerOverlay::CopyColor()
 		return;
 	}
 
-	const TOptional<TVariant<FColor, FLinearColor>> PixelColor = ImageViewer->GetPixelColor(PixelCoordinates, ImageViewer->GetPaintSettings().MipLevel);
+	const TOptional<TVariant<FColor, FLinearColor>> PixelColor = ImageViewer->GetPixelColor(PixelCoordinates, ImageViewer->GetPaintSettings().GetMipLevel());
 
 	if (!PixelColor.IsSet())
 	{
@@ -1043,6 +1095,10 @@ TSharedRef<SWidget> SMediaImageViewerOverlay::CreateMenu()
 		MenuBuilder.AddMenuEntry(Commands.ResetTransform);
 		MenuBuilder.AddMenuEntry(Commands.CopyTransform);
 		MenuBuilder.AddMenuEntry(Commands.AddToLibrary);
+		MenuBuilder.AddSeparator();
+		MenuBuilder.AddMenuEntry(Commands.ToggleMipOverride);
+		MenuBuilder.AddMenuEntry(Commands.IncreaseMipLevel);
+		MenuBuilder.AddMenuEntry(Commands.DecreaseMipLevel);
 	}
 	MenuBuilder.EndSection();
 

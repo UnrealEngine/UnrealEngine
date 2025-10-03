@@ -306,8 +306,15 @@ FMediaSourceImageViewer::FMediaSourceImageViewer(const FGuid& InId, TNotNull<UMe
 
 		if (TScriptInterface<IMediaStreamPlayer> Player = MediaStream->GetPlayer())
 		{
+			FMediaStreamTextureConfig TextureConfig = Player->GetTextureConfig();
+			TextureConfig.bEnableMipGen = true;
+			
+			Player->SetTextureConfig(TextureConfig);
+
 			if (UMediaTexture* MediaTexture = Player->GetMediaTexture())
 			{
+				MediaTexture->MipGenSettings = TextureMipGenSettings::TMGS_Unfiltered;
+
 				ImageInfo.Size.X = MediaTexture->GetSurfaceWidth();
 				ImageInfo.Size.Y = MediaTexture->GetSurfaceHeight();
 
@@ -516,6 +523,8 @@ void FMediaSourceImageViewer::PaintImage(FMediaImageSlatePaintParams& InPaintPar
 		{
 			ImageInfo.Size.X = MediaTexture->GetSurfaceWidth();
 			ImageInfo.Size.Y = MediaTexture->GetSurfaceHeight();
+
+			MediaTexture->MipGenSettings = MediaSourceSettings.MipGenType;
 		}
 	}
 

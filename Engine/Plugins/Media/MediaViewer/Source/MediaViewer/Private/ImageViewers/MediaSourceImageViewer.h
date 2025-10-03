@@ -7,6 +7,7 @@
 #include "Library/MediaViewerLibraryItem.h"
 #include "UObject/GCObject.h"
 
+#include "Engine/TextureDefines.h"
 #include "ImageViewers/TextureSampleCache.h"
 #include "Math/Color.h"
 #include "Misc/Optional.h"
@@ -26,6 +27,9 @@ struct FMediaSourceImageViewerSettings
 
 	UPROPERTY(VisibleAnywhere, Category = "Texture")
 	TObjectPtr<UMediaSource> MediaSource = nullptr;
+
+	UPROPERTY(VisibleAnywhere, Category = "Texture")
+	TEnumAsByte<TextureMipGenSettings> MipGenType = TextureMipGenSettings::TMGS_Unfiltered;
 };
 
 namespace UE::MediaViewer::Private
