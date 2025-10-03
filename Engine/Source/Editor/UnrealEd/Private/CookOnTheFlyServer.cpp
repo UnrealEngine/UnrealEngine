@@ -6324,23 +6324,29 @@ void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfi
 	// The rest of this function parses config settings that are reparsed on every CookDirector and CookWorker rather than
 	// being replicated from CookDirector to CookWorker
 
-	UE_LOG(LogCook, Display, TEXT("CookSettings for Memory:%s"), *GetCookSettingsForMemoryLogText());
 
 	const TCHAR* CommandLine = FCommandLine::Get();
+
+	// Parse -cookshow... flags
+	bool bShowRemaining = !!(GCookProgressDisplay & (int32)ECookProgressDisplayMode::RemainingPackages);
+	bool bShowPackageNames = !!(GCookProgressDisplay & (int32)ECookProgressDisplayMode::PackageNames);
+	bool bShowInstigators = !!(GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators);
+	ParseBoolParamOrValue(CommandLine, TEXT("cookshowremaining"), bShowRemaining);
+	ParseBoolParamOrValue(CommandLine, TEXT("cookshowpackagenames"), bShowPackageNames);
+	ParseBoolParamOrValue(CommandLine, TEXT("cookshowinstigators"), bShowInstigators);
+	GCookProgressDisplay = 0;
+	GCookProgressDisplay |= bShowRemaining ? (int32)ECookProgressDisplayMode::RemainingPackages : 0;
+	GCookProgressDisplay |= bShowPackageNames ? (int32)ECookProgressDisplayMode::PackageNames : 0;
+	GCookProgressDisplay |= bShowInstigators ? (int32)ECookProgressDisplayMode::Instigators : 0;
+
+	// Report the memory settings
+	UE_LOG(LogCook, Display, TEXT("CookSettings for Memory:%s"), *GetCookSettingsForMemoryLogText());
 
 	// Debugging hidden dependencies
 	bOnlyEditorOnlyDebug = FParse::Param(CommandLine, TEXT("OnlyEditorOnlyDebug"));
 	bSkipOnlyEditorOnly = false;
 	GConfig->GetBool(TEXT("CookSettings"), TEXT("SkipOnlyEditorOnly"), bSkipOnlyEditorOnly, GEditorIni);
-	FString ParamText;
-	if (FParse::Value(CommandLine, TEXT("-SkipOnlyEditorOnly="), ParamText))
-	{
-		LexFromString(bSkipOnlyEditorOnly, *ParamText);
-	}
-	else if (FParse::Param(CommandLine, TEXT("SkipOnlyEditorOnly")))
-	{
-		bSkipOnlyEditorOnly = true;
-	}
+	ParseBoolParamOrValue(CommandLine, TEXT("SkipOnlyEditorOnly"), bSkipOnlyEditorOnly);
 	bSkipOnlyEditorOnly |= bOnlyEditorOnlyDebug;
 	if (bSkipOnlyEditorOnly)
 	{
