@@ -124,7 +124,7 @@ struct FRigUnit_HierarchySetJointEnabled : public FRigUnit_PhysicsBaseMutable
 	FRigComponentKey PhysicsJointComponentKey;
 
 	UPROPERTY(meta = (Input))
-	bool bEnabled;
+	bool bEnabled = true;
 };
 
 // Sets the joint drive for a physics component body
