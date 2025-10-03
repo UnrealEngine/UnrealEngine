@@ -5217,6 +5217,13 @@ USubsurfaceProfile* UMaterialInstance::GetSubsurfaceProfile_Internal() const
 	return Parent ? Parent->GetSubsurfaceProfile_Internal() : 0;
 }
 
+USubsurfaceProfile* UMaterialInstance::GetSubsurfaceProfileRoot_Internal() const
+{
+	// Return the subsurface profile form the root material to create named parameters.
+	checkSlow(IsInGameThread());
+	return Parent ? Parent->GetSubsurfaceProfileRoot_Internal() : 0;
+}
+
 uint32 UMaterialInstance::NumSubsurfaceProfileRoot_Internal() const
 {
 	// Return the subsurface profile count form the root material.

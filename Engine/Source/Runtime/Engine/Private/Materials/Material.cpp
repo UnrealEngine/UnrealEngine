@@ -7502,6 +7502,12 @@ USubsurfaceProfile* UMaterial::GetSubsurfaceProfile_Internal() const
 	return SubsurfaceProfile; 
 }
 
+USubsurfaceProfile* UMaterial::GetSubsurfaceProfileRoot_Internal() const
+{
+	checkSlow(IsInGameThread());
+	return SubsurfaceProfile; 
+}
+
 uint32 UMaterial::NumSubsurfaceProfileRoot_Internal() const
 {
 	return SubsurfaceProfiles.Num();
