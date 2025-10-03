@@ -5,8 +5,23 @@
 #include "ShowFlags.h"
 #include "SceneView.h"
 #include "Misc/App.h"
+#include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(BlueprintThumbnailRenderer)
+
+static FAutoConsoleCommand CVarClearCachedBPThumbnailScenes(
+	TEXT("Editor.Thumbnails.ClearCachedBPThumbnailScenes"),
+	TEXT("Clears cached scenes used for Blueprint thumbnail rendering."),
+	FConsoleCommandDelegate::CreateLambda([]()
+	{
+		for (TObjectIterator<UBlueprintThumbnailRenderer> ThumbnailRendererIt; ThumbnailRendererIt; ++ThumbnailRendererIt)
+		{
+			if (UBlueprintThumbnailRenderer* ThumbnailRenderer = *ThumbnailRendererIt)
+			{
+				ThumbnailRenderer->ClearThumbnailScenes();
+			}
+		}
+	}));
 
 UBlueprintThumbnailRenderer::UBlueprintThumbnailRenderer(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -86,4 +101,9 @@ void UBlueprintThumbnailRenderer::OnBlueprintUnloaded(UBlueprint* Blueprint)
 	{
 		ThumbnailScenes.RemoveThumbnailScene(Blueprint->GeneratedClass);
 	}
+}
+
+void UBlueprintThumbnailRenderer::ClearThumbnailScenes()
+{
+	ThumbnailScenes.Clear();
 }
