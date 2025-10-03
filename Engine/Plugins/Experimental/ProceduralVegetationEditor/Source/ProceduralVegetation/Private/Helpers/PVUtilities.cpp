@@ -238,8 +238,7 @@ namespace PV::Utilities
 				return false;
 			}
 
-			if (OutAssets.Num() != 1
-				|| OutAssets[0].AssetClassPath == AssetClass->GetClassPathName())
+			if (OutAssets[0].AssetClassPath == AssetClass->GetClassPathName())
 			{
 				return true;
 			}
