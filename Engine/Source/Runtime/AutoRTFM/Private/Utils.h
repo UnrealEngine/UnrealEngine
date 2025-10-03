@@ -16,7 +16,7 @@
 // If 0 then verbose logging is compiled-out.
 #define AUTORTFM_VERBOSE_ENABLED 0
 
-// AutoRTFM internal-runtime-only attribute that can be applied to classes, 
+// AutoRTFM internal-runtime-only attribute that can be applied to classes,
 // methods or functions to prevent AutoRTFM closed function(s) from being
 // generated. Applying the annotation to a class is equivalent to applying the
 // annotation to each method of the class.
@@ -31,7 +31,7 @@ namespace AutoRTFM
 {
 
 // Reports an internal AutoRTFM issue. The behavior of this function will vary
-// based on ForTheRuntime::GetInternalAbortAction() and 
+// based on ForTheRuntime::GetInternalAbortAction() and
 // ForTheRuntime::GetEnsureOnInternalAbort().
 // If ProgramCounter is null, then the return address of the call will be used.
 AUTORTFM_DISABLE __attribute__((__format__(__printf__, 4, 5)))
@@ -236,7 +236,7 @@ inline constexpr T Lerp(T Start, T End, T Fraction)
 		}(); \
 	} } while(false)
 
-#define AUTORTFM_DUMP_STACKTRACE(Message) ::AutoRTFM::Log(Message, ##__VA_ARGS__)
+#define AUTORTFM_DUMP_STACKTRACE(Message, ...) ::AutoRTFM::LogWithCallstack(autortfm_log_error, Message, ##__VA_ARGS__)
 
 // This is all a bit funky - but for good reason! We want `AUTORTFM_ASSERT`
 // to be as close to *zero* cost if the assert wouldn't trigger.
