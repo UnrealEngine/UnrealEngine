@@ -23,9 +23,13 @@ bool UGameFeaturesSubsystemSettings::IsValidGameFeaturePlugin(const FString& Plu
 	{
 		FBuiltInGameFeaturePluginsFolders()
 		{
+			const FPaths::EGetExtensionDirsFlags ExtensionFlags =
+				FPaths::EGetExtensionDirsFlags::WithBase |
+				FPaths::EGetExtensionDirsFlags::WithRestricted;
+
 			// Get all the existing game feature paths
-			TArray<FString> RelativePaths = FPaths::GetNonPlatformExtensionDirs(
-				FPaths::ProjectDir(), FPaths::Combine(TEXT("Plugins"), TEXT("GameFeatures")));
+			TArray<FString> RelativePaths = FPaths::GetExtensionDirs(
+				FPaths::ProjectDir(), FPaths::Combine(TEXT("Plugins"), TEXT("GameFeatures")), ExtensionFlags);
 
 			// The base directory may not exist yet, add it if empty
 			if (RelativePaths.IsEmpty())
