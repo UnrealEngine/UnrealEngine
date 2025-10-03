@@ -229,7 +229,7 @@ namespace PhysicsReplicationCVars
 		static FAutoConsoleVariableRef CVarPostResimWaitForUpdate(TEXT("np2.PredictiveInterpolation.PostResimWaitForUpdate"), bPostResimWaitForUpdate, TEXT("After a resimulation, wait for replicated states that correspond to post-resim state before processing replication again."));
 		
 		bool bVelocityBased = true;
-		static FAutoConsoleVariableRef CVarVelocityBased(TEXT("np2.PredictiveInterpolation.VelocityBased"), bVelocityBased, TEXT("When true, predictive interpolation replication mode will only apply linear velocity and angular velocity"));
+		static FAutoConsoleVariableRef CVarVelocityBased(TEXT("np2.PredictiveInterpolation.VelocityBased"), bVelocityBased, TEXT("When true, predictive interpolation replication mode will move objects replicate by applying linear velocity and angular velocity. When false, objects will move by transform shifting towards the target state."));
 		
 		bool bCorrectionAsVelocity = false;
 		static FAutoConsoleVariableRef CVarCorrectionAsVelocity(TEXT("np2.PredictiveInterpolation.CorrectionAsVelocity"), bCorrectionAsVelocity, TEXT("When true, predictive interpolation will apply positional and rotational offset correction as a velocity instead of as a transform shift."));
@@ -1917,7 +1917,7 @@ bool FPhysicsReplicationAsync::PredictiveInterpolation(Chaos::FPBDRigidParticleH
 	/** If target velocities are low enough, check the traveled direction and distance from previous frame and compare with replicated linear velocity.
 	* If the object isn't moving enough along the replicated velocity it's considered stuck and needs reconciliation.
 	* SoftSnap is performed each tick while there is a registered error, if enough time pass HardSnap forces the object into the correct state. */
-	bool bSoftSnap = !PhysicsReplicationCVars::PredictiveInterpolationCVars::bVelocityBased;
+	bool bSoftSnap = false;
 
 	if (PhysicsReplicationCVars::PredictiveInterpolationCVars::bDisableErrorVelocityLimits ||
 		(TargetLinVel.Size() < PhysicsReplicationCVars::PredictiveInterpolationCVars::ErrorAccLinVelMaxLimit && TargetAngVel.Size() < PhysicsReplicationCVars::PredictiveInterpolationCVars::ErrorAccAngVelMaxLimit))
@@ -1945,7 +1945,7 @@ bool FPhysicsReplicationAsync::PredictiveInterpolation(Chaos::FPBDRigidParticleH
 		Target.AccumulatedErrorSeconds = 0;
 	}
 
-	if (SettingsCurrent.PredictiveInterpolationSettings.GetDisableSoftSnap() && PhysicsReplicationCVars::PredictiveInterpolationCVars::bVelocityBased)
+	if (SettingsCurrent.PredictiveInterpolationSettings.GetDisableSoftSnap())
 	{
 		bSoftSnap = false;
 	}
@@ -2003,7 +2003,7 @@ bool FPhysicsReplicationAsync::PredictiveInterpolation(Chaos::FPBDRigidParticleH
 			return EndReplicationHelper(Target, true);
 		}
 	}
-	else // Velocity-based Replication
+	else // Dynamic Replication
 	{
 		// Wake up if sleeping
 		if (bIsSleeping)
@@ -2011,137 +2011,142 @@ bool FPhysicsReplicationAsync::PredictiveInterpolation(Chaos::FPBDRigidParticleH
 			RigidsSolver->GetEvolution()->SetParticleObjectState(Handle, Chaos::EObjectStateType::Dynamic);
 		}
 
-		// Calculate interpolation time based on current average receive rate
-		const float AverageReceiveIntervalSeconds = Target.AverageReceiveInterval * DeltaSeconds;
-		const float InterpolationTime = AverageReceiveIntervalSeconds * SettingsCurrent.PredictiveInterpolationSettings.GetPosInterpolationTimeMultiplier();
+		// Velocity-based Replication
+		if (SettingsCurrent.PredictiveInterpolationSettings.GetVelocityBased())
+		{
+			// Calculate interpolation time based on current average receive rate
+			const float AverageReceiveIntervalSeconds = Target.AverageReceiveInterval * DeltaSeconds;
+			const float InterpolationTime = AverageReceiveIntervalSeconds * SettingsCurrent.PredictiveInterpolationSettings.GetPosInterpolationTimeMultiplier();
 
-		// Calculate position correction time based on current Round Trip Time
-		const float RTT = LatencyOneWay * 2.f;
-		const float PosCorrectionTime = FMath::Max(SettingsCurrent.PredictiveInterpolationSettings.GetPosCorrectionTimeBase() + AverageReceiveIntervalSeconds + RTT * SettingsCurrent.PredictiveInterpolationSettings.GetPosCorrectionTimeMultiplier(),
-			DeltaSeconds + SettingsCurrent.PredictiveInterpolationSettings.GetPosCorrectionTimeMin());
-		const float RotCorrectionTime = FMath::Max(SettingsCurrent.PredictiveInterpolationSettings.GetRotCorrectionTimeBase() + AverageReceiveIntervalSeconds + RTT * SettingsCurrent.PredictiveInterpolationSettings.GetRotCorrectionTimeMultiplier(),
-			DeltaSeconds + SettingsCurrent.PredictiveInterpolationSettings.GetRotCorrectionTimeMin());
+			// Calculate position correction time based on current Round Trip Time
+			const float RTT = LatencyOneWay * 2.f;
+			const float PosCorrectionTime = FMath::Max(SettingsCurrent.PredictiveInterpolationSettings.GetPosCorrectionTimeBase() + AverageReceiveIntervalSeconds + RTT * SettingsCurrent.PredictiveInterpolationSettings.GetPosCorrectionTimeMultiplier(),
+				DeltaSeconds + SettingsCurrent.PredictiveInterpolationSettings.GetPosCorrectionTimeMin());
+			const float RotCorrectionTime = FMath::Max(SettingsCurrent.PredictiveInterpolationSettings.GetRotCorrectionTimeBase() + AverageReceiveIntervalSeconds + RTT * SettingsCurrent.PredictiveInterpolationSettings.GetRotCorrectionTimeMultiplier(),
+				DeltaSeconds + SettingsCurrent.PredictiveInterpolationSettings.GetRotCorrectionTimeMin());
 
-		FVector CorrectionX = CurrentState.Position;
-		if ((bXCanEarlyOut && SettingsCurrent.PredictiveInterpolationSettings.GetSkipVelocityRepOnPosEarlyOut()) == false)
-		{	// --- Velocity Replication ---
+			FVector CorrectionX = CurrentState.Position;
+			if ((bXCanEarlyOut && SettingsCurrent.PredictiveInterpolationSettings.GetSkipVelocityRepOnPosEarlyOut()) == false)
+			{	// --- Velocity Replication ---
 
-			// Get PosDiff
-			const FVector PosDiff = TargetPos - CurrentState.Position;
+				// Get PosDiff
+				const FVector PosDiff = TargetPos - CurrentState.Position;
 
-			// Get LinVelDiff by adding inverted CurrentState.LinVel to TargetLinVel
-			const FVector LinVelDiff = -CurrentState.LinVel + TargetLinVel;
+				// Get LinVelDiff by adding inverted CurrentState.LinVel to TargetLinVel
+				const FVector LinVelDiff = -CurrentState.LinVel + TargetLinVel;
 
-			// Calculate velocity blend amount for this tick as an alpha value
-			const float VelocityAlpha = FMath::Clamp(DeltaSeconds / InterpolationTime, 0.0f, 1.0f);
+				// Calculate velocity blend amount for this tick as an alpha value
+				const float VelocityAlpha = FMath::Clamp(DeltaSeconds / InterpolationTime, 0.0f, 1.0f);
 
-			FVector RepLinVel;
-			if (PhysicsReplicationCVars::PredictiveInterpolationCVars::bCorrectionAsVelocity)
-			{
-				// Convert PosDiff to a velocity
-				const FVector PosDiffVelocity = PosDiff / PosCorrectionTime;
+				FVector RepLinVel;
+				if (SettingsCurrent.PredictiveInterpolationSettings.GetCorrectionAsVelocity())
+				{
+					// Convert PosDiff to a velocity
+					const FVector PosDiffVelocity = PosDiff / PosCorrectionTime;
 
-				// Add PosDiffVelocity to LinVelDiff to get BlendedTargetVelocity
-				const FVector BlendedTargetVelocity = LinVelDiff + PosDiffVelocity;
+					// Add PosDiffVelocity to LinVelDiff to get BlendedTargetVelocity
+					const FVector BlendedTargetVelocity = LinVelDiff + PosDiffVelocity;
 
-				// Add BlendedTargetVelocity onto current velocity
-				RepLinVel = CurrentState.LinVel + (BlendedTargetVelocity * VelocityAlpha); // Same as (BlendedTargetVelocity / InterpolationTime) * DeltaSeconds
+					// Add BlendedTargetVelocity onto current velocity
+					RepLinVel = CurrentState.LinVel + (BlendedTargetVelocity * VelocityAlpha); // Same as (BlendedTargetVelocity / InterpolationTime) * DeltaSeconds
+				}
+				else // Positional correction as transform shift
+				{
+					// Add velocity diff onto current velocity
+					RepLinVel = CurrentState.LinVel + (LinVelDiff * VelocityAlpha); // Same as (LinVelDiff / InterpolationTime) * DeltaSeconds
+
+					// Calculate correction blend amount for this tick as an alpha value
+					const float CorrectionAlpha = FMath::Clamp(DeltaSeconds / PosCorrectionTime, 0.0f, 1.0f);
+
+					// Calculate the PosDiff amount to correct this tick
+					const FVector PosDiffVelocityDelta = PosDiff * CorrectionAlpha; // Same as (PosDiff / PosCorrectionTime) * DeltaSeconds
+
+					// The new position after correction
+					CorrectionX = Handle->GetX() + PosDiffVelocityDelta;
+				}
+
+				// Apply velocity replication
+				Handle->SetV(RepLinVel);
+
+	#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+				if (PhysicsReplicationCVars::PredictiveInterpolationCVars::bDrawDebugVectors)
+				{
+					const FVector Offset = FVector(0.0f, 0.0f, PhysicsReplicationCVars::PredictiveInterpolationCVars::DrawDebugZOffset);
+					const FVector OffsetAdd = FVector(0.0f, 0.0f, 10.0f);
+					const FVector StartPos = TargetPos + Offset;
+					FVector Direction = TargetLinVel;
+					Direction.Normalize();
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 0), (StartPos + OffsetAdd * 0) + TargetLinVel * 0.5f, 5.0f, FColor::Green, false, -1.0f, 0, 2.0f);
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 1), (StartPos + OffsetAdd * 1) + CurrentState.LinVel * 0.5f, 5.0f, FColor::Blue, false, -1.0f, 0, 2.0f);
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 2), (StartPos + OffsetAdd * 2) + (Target.PrevLinVel - CurrentState.LinVel) * 0.5f, 5.0f, FColor::Red, false, -1.0f, 0, 2.0f);
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 3), (StartPos + OffsetAdd * 3) + RepLinVel * 0.5f, 5.0f, FColor::Magenta, false, -1.0f, 0, 2.0f);
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 4), (StartPos + OffsetAdd * 4) + (Target.PrevLinVel - RepLinVel) * 0.5f, 5.0f, FColor::Orange, false, -1.0f, 0, 2.0f);
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 5), (StartPos + OffsetAdd * 5) + Direction * RTT, 5.0f, FColor::White, false, -1.0f, 0, 2.0f);
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 6), (StartPos + OffsetAdd * 6) + Direction * InterpolationTime, 5.0f, FColor::Yellow, false, -1.0f, 0, 2.0f);
+				}
+	#endif
+				// Cache data for next replication
+				Target.PrevLinVel = FVector(RepLinVel);
 			}
-			else // Positional correction as transform shift
-			{
-				// Add velocity diff onto current velocity
-				RepLinVel = CurrentState.LinVel + (LinVelDiff * VelocityAlpha); // Same as (LinVelDiff / InterpolationTime) * DeltaSeconds
 
-				// Calculate correction blend amount for this tick as an alpha value
-				const float CorrectionAlpha = FMath::Clamp(DeltaSeconds / PosCorrectionTime, 0.0f, 1.0f);
+			FQuat CorrectionR = CurrentState.Quaternion;
+			{	// --- Angular Velocity Replication ---
 
-				// Calculate the PosDiff amount to correct this tick
-				const FVector PosDiffVelocityDelta = PosDiff * CorrectionAlpha; // Same as (PosDiff / PosCorrectionTime) * DeltaSeconds
+				// Get AngVelDiff by adding inverted CurrentState.AngVel to TargetAngVel
+				const FVector AngVelDiff = -CurrentState.AngVel + TargetAngVel;
 
-				// The new position after correction
-				CorrectionX = Handle->GetX() + PosDiffVelocityDelta;
+				// Calculate velocity blend amount for this tick as an alpha value
+				const float VelocityAlpha = FMath::Clamp(DeltaSeconds / InterpolationTime, 0.0f, 1.0f);
+
+				FVector RepAngVel;
+				if (SettingsCurrent.PredictiveInterpolationSettings.GetCorrectionAsVelocity())
+				{
+					// Get RotDiff
+					const FQuat RotDiff = TargetRot * CurrentState.Quaternion.Inverse();
+
+					// Convert RotDiff to a velocity
+					float WAngle;
+					FVector WAxis;
+					RotDiff.ToAxisAndAngle(WAxis, WAngle);
+					WAngle = FMath::UnwindRadians(WAngle);
+					const FVector RotDiffVelocity = FVector(WAxis * (WAngle / RotCorrectionTime));
+
+					// Add RotDiffVelocity to AngVelDiff to get BlendedTargetVelocity
+					const FVector BlendedTargetVelocity = AngVelDiff + RotDiffVelocity;
+
+					// Add BlendedTargetVelocity to CurrentState.AngVel
+					RepAngVel = CurrentState.AngVel + (BlendedTargetVelocity * VelocityAlpha); // Same as (BlendedTargetVelocity / InterpolationTime) * DeltaSeconds
+				}
+				else // Rotational correction as transform shift
+				{
+					// Add velocity diff onto current velocity
+					RepAngVel = CurrentState.AngVel + (AngVelDiff * VelocityAlpha); // Same as (AngVelDiff / InterpolationTime) * DeltaSeconds
+
+					// Calculate correction blend amount for this tick as an alpha value
+					const float CorrectionAlpha = FMath::Clamp(DeltaSeconds / RotCorrectionTime, 0.0f, 1.0f);
+
+					// The new position after correction
+					CorrectionR = FQuat::Slerp(Handle->GetR(), TargetRot, CorrectionAlpha);
+				}
+
+				// Apply velocity replication
+				Handle->SetW(RepAngVel);
 			}
 
-			// Apply velocity replication
-			Handle->SetV(RepLinVel);
-
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-			if (PhysicsReplicationCVars::PredictiveInterpolationCVars::bDrawDebugVectors)
-			{
-				const FVector Offset = FVector(0.0f, 0.0f, PhysicsReplicationCVars::PredictiveInterpolationCVars::DrawDebugZOffset);
-				const FVector OffsetAdd = FVector(0.0f, 0.0f, 10.0f);
-				const FVector StartPos = TargetPos + Offset;
-				FVector Direction = TargetLinVel;
-				Direction.Normalize();
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 0), (StartPos + OffsetAdd * 0) + TargetLinVel * 0.5f, 5.0f, FColor::Green, false, -1.0f, 0, 2.0f);
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 1), (StartPos + OffsetAdd * 1) + CurrentState.LinVel * 0.5f, 5.0f, FColor::Blue, false, -1.0f, 0, 2.0f);
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 2), (StartPos + OffsetAdd * 2) + (Target.PrevLinVel - CurrentState.LinVel) * 0.5f, 5.0f, FColor::Red, false, -1.0f, 0, 2.0f);
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 3), (StartPos + OffsetAdd * 3) + RepLinVel * 0.5f, 5.0f, FColor::Magenta, false, -1.0f, 0, 2.0f);
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 4), (StartPos + OffsetAdd * 4) + (Target.PrevLinVel - RepLinVel) * 0.5f, 5.0f, FColor::Orange, false, -1.0f, 0, 2.0f);
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 5), (StartPos + OffsetAdd * 5) + Direction * RTT, 5.0f, FColor::White, false, -1.0f, 0, 2.0f);
-				Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow((StartPos + OffsetAdd * 6), (StartPos + OffsetAdd * 6) + Direction * InterpolationTime, 5.0f, FColor::Yellow, false, -1.0f, 0, 2.0f);
-			}
-#endif
 			// Cache data for next replication
-			Target.PrevLinVel = FVector(RepLinVel);
-		}
+			Target.PrevPos = FVector(CurrentState.Position);
 
-		FQuat CorrectionR = CurrentState.Quaternion;
-		{	// --- Angular Velocity Replication ---
-
-			// Get AngVelDiff by adding inverted CurrentState.AngVel to TargetAngVel
-			const FVector AngVelDiff = -CurrentState.AngVel + TargetAngVel;
-
-			// Calculate velocity blend amount for this tick as an alpha value
-			const float VelocityAlpha = FMath::Clamp(DeltaSeconds / InterpolationTime, 0.0f, 1.0f);
-
-			FVector RepAngVel;
-			if (PhysicsReplicationCVars::PredictiveInterpolationCVars::bCorrectionAsVelocity)
-			{
-				// Get RotDiff
-				const FQuat RotDiff = TargetRot * CurrentState.Quaternion.Inverse();
-
-				// Convert RotDiff to a velocity
-				float WAngle;
-				FVector WAxis;
-				RotDiff.ToAxisAndAngle(WAxis, WAngle);
-				WAngle = FMath::UnwindRadians(WAngle);
-				const FVector RotDiffVelocity = FVector(WAxis * (WAngle / RotCorrectionTime));
-
-				// Add RotDiffVelocity to AngVelDiff to get BlendedTargetVelocity
-				const FVector BlendedTargetVelocity = AngVelDiff + RotDiffVelocity;
-
-				// Add BlendedTargetVelocity to CurrentState.AngVel
-				RepAngVel = CurrentState.AngVel + (BlendedTargetVelocity * VelocityAlpha); // Same as (BlendedTargetVelocity / InterpolationTime) * DeltaSeconds
+			// Apply correction as a transform shift
+			if (SettingsCurrent.PredictiveInterpolationSettings.GetCorrectionAsVelocity() == false)
+			{	
+				const bool bCorrectConnectedBodies = SettingsCurrent.PredictiveInterpolationSettings.GetCorrectConnectedBodies();
+				const bool bCorrectConnectedBodiesFriction = SettingsCurrent.PredictiveInterpolationSettings.GetCorrectConnectedBodiesFriction();
+				RigidsSolver->GetEvolution()->ApplyParticleTransformCorrection(Handle, CorrectionX, CorrectionR, bCorrectConnectedBodies, bCorrectConnectedBodiesFriction, ReplicatedParticleIDs);
 			}
-			else // Positional correction as transform shift
-			{
-				// Add velocity diff onto current velocity
-				RepAngVel = CurrentState.AngVel + (AngVelDiff * VelocityAlpha); // Same as (AngVelDiff / InterpolationTime) * DeltaSeconds
-
-				// Calculate correction blend amount for this tick as an alpha value
-				const float CorrectionAlpha = FMath::Clamp(DeltaSeconds / RotCorrectionTime, 0.0f, 1.0f);
-
-				// The new position after correction
-				CorrectionR = FQuat::Slerp(Handle->GetR(), TargetRot, CorrectionAlpha);
-			}
-
-			// Apply velocity replication
-			Handle->SetW(RepAngVel);
 		}
 
-		// Cache data for next replication
-		Target.PrevPos = FVector(CurrentState.Position);
-
-		// Apply correction as a transform shift
-		if (!PhysicsReplicationCVars::PredictiveInterpolationCVars::bCorrectionAsVelocity)
-		{	
-			const bool bCorrectConnectedBodies = SettingsCurrent.PredictiveInterpolationSettings.GetCorrectConnectedBodies();
-			const bool bCorrectConnectedBodiesFriction = SettingsCurrent.PredictiveInterpolationSettings.GetCorrectConnectedBodiesFriction();
-			RigidsSolver->GetEvolution()->ApplyParticleTransformCorrection(Handle, CorrectionX, CorrectionR, bCorrectConnectedBodies, bCorrectConnectedBodiesFriction, ReplicatedParticleIDs);
-		}
-
-		if (bSoftSnap)
+		// Transform shift replication, if either soft-snap is needed or velocity-based replication is false
+		if (bSoftSnap || SettingsCurrent.PredictiveInterpolationSettings.GetVelocityBased() == false)
 		{
 			const FVector SoftSnapPos = FMath::Lerp(FVector(CurrentState.Position),
 				SettingsCurrent.PredictiveInterpolationSettings.GetSoftSnapToSource() ? Target.PrevPosTarget : Target.TargetState.Position,
