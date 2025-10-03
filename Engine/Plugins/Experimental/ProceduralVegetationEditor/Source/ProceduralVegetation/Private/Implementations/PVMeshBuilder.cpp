@@ -827,8 +827,8 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 		PreviousAimVector = UpdatedAimVector;
 		PreviousUpVector = PointUp;
 
-		const float PlantGradient = PointFacade.GetPlantGradient(PointIndex);
-		const float ProfileFallOff = MeshBuilderParams.PlantProfileFallOff.GetRichCurveConst()->Eval(PlantGradient);
+		const float BranchGradient = PointFacade.GetBranchGradient(PointIndex);
+		const float ProfileFallOff = MeshBuilderParams.PlantProfileFallOff.GetRichCurveConst()->Eval(BranchGradient);
 		if (PointScale == 0.0f)
 		[[unlikely]]
 		{
@@ -850,8 +850,7 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 				if (bShouldApplyProfile)
 				{
 					ProfileMultiplier = GetProfileMultiplier(ProfilePoints, Displacement_UV_U);
-					ProfileMultiplier = FMath::Lerp(1.0f, ProfileMultiplier, ProfileFallOff);
-					ProfileMultiplier = ProfileMultiplier * MeshBuilderParams.PlantProfileScale;
+					ProfileMultiplier = FMath::Lerp(1.0f, ProfileMultiplier * MeshBuilderParams.PlantProfileScale, ProfileFallOff);
 				}
 
 				const FVector3f Direction = FQuat4f(UpdatedAimVector, RotationDelta * Division).RotateVector(PointUp).GetSafeNormal();
