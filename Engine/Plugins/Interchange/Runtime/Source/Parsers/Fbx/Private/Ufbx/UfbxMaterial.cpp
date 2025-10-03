@@ -54,9 +54,9 @@ namespace UE::Interchange::Private
 		{
 		}
 
-		FString FindTextureFile(ufbx_texture* Texture)
+		FString FindTextureFile(const ufbx_texture& Texture)
 		{
-			FString TextureFilepath = Convert::ToUnrealString(Texture->absolute_filename);
+			FString TextureFilepath = Convert::ToUnrealString((&Texture)->absolute_filename);
 			FPaths::NormalizeFilename(TextureFilepath);
 			if(FPaths::FileExists(TextureFilepath))
 			{
@@ -64,15 +64,22 @@ namespace UE::Interchange::Private
 			}
 			FString FileBasePath = FPaths::GetPath(Parser.SourceFilename);
 
-			FString RelativeToFBXTextureFilepath = FileBasePath / Convert::ToUnrealString(Texture->relative_filename);
+			FString RelativeToFBXTextureFilepath = FileBasePath / Convert::ToUnrealString(Texture.relative_filename);
 			FPaths::NormalizeFilename(RelativeToFBXTextureFilepath);
 			if( FPaths::FileExists(RelativeToFBXTextureFilepath) )
 			{
 				return RelativeToFBXTextureFilepath;
 			}
 
+			FString FilenameToFBXTextureFilepath = FileBasePath / Convert::ToUnrealString(Texture.filename);
+			FPaths::NormalizeFilename(FilenameToFBXTextureFilepath);
+			if( FPaths::FileExists(FilenameToFBXTextureFilepath) )
+			{
+				return FilenameToFBXTextureFilepath;
+			}
+
 			// Some fbx files do not store the actual absolute filename as absolute and it is actually relative.  Try to get it relative to the FBX file we are importing
-			FString AbsoluteAsRelativeToFBXTextureFilepath = Convert::ToUnrealString(Texture->filename);
+			FString AbsoluteAsRelativeToFBXTextureFilepath = FileBasePath / Convert::ToUnrealString(Texture.absolute_filename);
 			FPaths::NormalizeFilename(AbsoluteAsRelativeToFBXTextureFilepath );
 			if( FPaths::FileExists(AbsoluteAsRelativeToFBXTextureFilepath ) )
 			{
@@ -82,12 +89,12 @@ namespace UE::Interchange::Private
 			if (TextureFilepath.IsEmpty())
 			{
 				// Make a name so it could be used as a key or in a message
-				return FString::Printf(TEXT("Texture_%d"), Texture->element_id);
+				return FString::Printf(TEXT("Texture_%d"), Texture.element_id);
 			}
 			return TextureFilepath;
 		}
 
-		const UInterchangeTexture2DNode* CreateTexture2DNode(ufbx_texture* Texture)
+		const UInterchangeTexture2DNode* CreateTexture2DNode(const ufbx_texture& Texture)
 		{
 			const FString TextureFilename = FindTextureFile(Texture);
 			if (TextureFilename.IsEmpty() || !FPaths::FileExists(TextureFilename))
@@ -177,13 +184,13 @@ namespace UE::Interchange::Private
 
 			auto SetTextureFromMap = [&MaterialInstanceNode, &MaterialMapConverter, &bHasUVTransform](FName InputName, const ufbx_material_map& Map, float Factor) -> bool
 			{
-				ufbx_texture* Texture = Map.texture_enabled ? Map.texture : nullptr;
+				const ufbx_texture* Texture = Map.texture_enabled ? Map.texture : nullptr;
 				if (!Texture)
 				{
 					return false;	
 				}
 
-				const UInterchangeTexture2DNode* TextureNode = MaterialMapConverter.CreateTexture2DNode(Texture);
+				const UInterchangeTexture2DNode* TextureNode = MaterialMapConverter.CreateTexture2DNode(*Texture);
 
 				if (!TextureNode)
 				{
