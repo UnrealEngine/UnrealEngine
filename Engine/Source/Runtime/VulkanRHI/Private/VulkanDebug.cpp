@@ -4477,6 +4477,17 @@ void FWrapLayer::CmdSetDescriptorBufferOffsetsEXT(VkResult Result, VkCommandBuff
 	}
 }
 
+void FWrapLayer::CmdSetDescriptorBufferOffsets2EXT(VkResult Result, VkCommandBuffer CommandBuffer, const VkSetDescriptorBufferOffsetsInfoEXT* SetDescriptorBufferOffsetsInfo)
+{
+	if (Result == VK_RESULT_MAX_ENUM)
+	{
+#if VULKAN_ENABLE_DUMP_LAYER
+		PrintfBeginResult(FString::Printf(TEXT("CmdSetDescriptorBufferOffsets2EXT(CommandBuffer=0x%p, SetDescriptorBufferOffsetsInfo=0x%p)"), 
+			CommandBuffer, SetDescriptorBufferOffsetsInfo));
+#endif
+	}
+}
+
 void FWrapLayer::GetDescriptorEXT(VkResult Result, VkDevice Device, const VkDescriptorGetInfoEXT* DescriptorInfo, size_t DataSize, void* Descriptor)
 {
 	if (Result == VK_RESULT_MAX_ENUM)

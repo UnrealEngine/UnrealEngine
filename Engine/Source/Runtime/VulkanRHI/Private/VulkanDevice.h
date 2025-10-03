@@ -110,6 +110,7 @@ struct FOptionalVulkanDeviceExtensions
 
 			// Promoted to 1.4
 			uint64 HasKHRMaintenance5 : 1;
+			uint64 HasKHRMaintenance6 : 1;
 			uint64 HasEXTLoadStoreOpNone : 1;
 			uint64 HasEXTHostImageCopy : 1;
 		};

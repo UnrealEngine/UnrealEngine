@@ -288,7 +288,42 @@ private:
 	VkPhysicalDeviceMaintenance5FeaturesKHR Maintenance5Features;
 };
 
+// ***** VK_KHR_maintenance6
+class FVulkanKHRMaintenance6Extension : public FVulkanDeviceExtension
+{
+public:
 
+	FVulkanKHRMaintenance6Extension(FVulkanDevice* InDevice)
+		: FVulkanDeviceExtension(InDevice, VK_KHR_MAINTENANCE_6_EXTENSION_NAME, VULKAN_EXTENSION_ENABLED, VK_API_VERSION_1_4)
+	{
+	}
+
+	virtual void PrePhysicalDeviceFeatures(VkPhysicalDeviceFeatures2KHR& PhysicalDeviceFeatures2) override final
+	{
+		ZeroVulkanStruct(Maintenance6Features, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_6_FEATURES_KHR);
+		AddToPNext(PhysicalDeviceFeatures2, Maintenance6Features);
+	}
+
+	virtual void PostPhysicalDeviceFeatures(FOptionalVulkanDeviceExtensions& ExtensionFlags) override final
+	{
+		bRequirementsPassed = (Maintenance6Features.maintenance6 == VK_TRUE);
+		if (bRequirementsPassed)
+		{
+			ExtensionFlags.HasKHRMaintenance6 = true;
+		}
+	}
+
+	virtual void PreCreateDevice(VkDeviceCreateInfo& DeviceCreateInfo) override final
+	{
+		if (bRequirementsPassed)
+		{
+			AddToPNext(DeviceCreateInfo, Maintenance6Features);
+		}
+	}
+
+private:
+	VkPhysicalDeviceMaintenance6FeaturesKHR Maintenance6Features;
+};
 // ***** VK_KHR_maintenance7
 class FVulkanKHRMaintenance7Extension : public FVulkanDeviceExtension
 {
