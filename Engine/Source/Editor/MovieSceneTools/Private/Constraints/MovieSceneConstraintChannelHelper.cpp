@@ -1586,7 +1586,7 @@ void FMovieSceneConstraintChannelHelper::HandleOffsetChanged(
 	}
 
 	const TArrayView<const FFrameNumber> Times = InActiveChannel.GetTimes();
-	if (Times.IsEmpty())
+	if (Times.IsEmpty() && !InActiveChannel.IsInfinite())
 	{
 		return;
 	}
