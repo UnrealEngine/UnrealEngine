@@ -2325,16 +2325,38 @@ void FGeometryCollectionPhysicsProxy::GetRelevantParticleHandles(
 
 		for (FClusterHandle* ClusterHandle : SolverParticleHandles)
 		{
-			if (ClusterHandle && !ClusterHandle->Disabled())
+			if (ClusterHandle)
 			{
-				Handles.Add(ClusterHandle);
-				if (ClusterHandle->ClusterIds().NumChildren)
+				FClusterHandle* HandleToAdd = nullptr;
+				if (ClusterHandle->Disabled())
 				{
-					if (ClusterMap.Contains(ClusterHandle))
+					if (FClusterHandle* ParentHandle = ClusterHandle->Parent())
 					{
-						for (Chaos::TPBDRigidParticleHandle<Chaos::FReal, 3> * Child : ClusterMap[ClusterHandle])
+						bool bHasPartialClusterParent = ParentHandle->InternalCluster() && !ParentHandle->Disabled() && (ParentHandle->PhysicsProxy() == ClusterHandle->PhysicsProxy());
+						if (bHasPartialClusterParent)
 						{
-							Handles.Add(Child);
+							HandleToAdd = ParentHandle;
+						}
+					}
+				}
+				else
+				{
+					HandleToAdd = ClusterHandle;
+				}
+				if (HandleToAdd)
+				{
+					Handles.Add(HandleToAdd);
+					if (HandleToAdd->ClusterIds().NumChildren)
+					{
+						if (ClusterMap.Find(HandleToAdd))
+						{
+							for (Chaos::FPBDRigidParticleHandle* ChildHandle : ClusterMap[HandleToAdd])
+							{
+								if (ChildHandle->Disabled())
+								{
+									Handles.Add(ChildHandle);
+								}
+							}
 						}
 					}
 				}
