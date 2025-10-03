@@ -170,7 +170,7 @@ int32 FChaosVDRecording::FindFirstSolverKeyFrameNumberFromFrame_AssumesLocked(in
 		const int32 IndexFound = Algo::LowerBound(KeyFrameNumbers, StartFrameNumber);
 		
 		// If StartFrameNumber is larger than the last keyframe recorded
-		// IndexFound will be outside of the array's bounds. In that case we want to use the last key frame available
+		// IndexFound will be outside the array's bounds. In that case we want to use the last key frame available
 		if (IndexFound >= KeyFrameNumbers.Num())
 		{
 			return KeyFrameNumbers.Last();
@@ -394,24 +394,27 @@ void FChaosVDRecording::CollapseSolverFramesRange_AssumesLocked(int32 SolverID, 
 	
 	for (int32 CurrentFrameNumber = StartFrame; CurrentFrameNumber <= EndFrame; CurrentFrameNumber++)
 	{
+		auto ProcessDestroyedParticles = [](const TSet<int32>& InDestroyedParticleIDs, TMap<int32, TSharedPtr<FChaosVDParticleDataWrapper>>& InOutParticlesMap)
+		{
+			for (int32 DestroyedPArticleID : InDestroyedParticleIDs)
+			{
+				InOutParticlesMap.Remove(DestroyedPArticleID);
+			}
+		};
+	
 		const bool bRequestingKeyFrameOnly = CurrentFrameNumber == StartFrame;
 		if (const FChaosVDSolverFrameData* SolverFrameData = GetSolverFrameData_AssumesLocked(SolverID, CurrentFrameNumber, bRequestingKeyFrameOnly))
 		{
-			OutCollapsedFrameData.ParticlesDestroyedIDs.Append(SolverFrameData->ParticlesDestroyedIDs);
-
 			if (SolverFrameData->SolverSteps.Num() > 0)
 			{
-				for (const FChaosVDFrameStageData& StepData : SolverFrameData->SolverSteps)
+				for (const FChaosVDFrameStageData& SolverStageData : SolverFrameData->SolverSteps)
 				{
-					for (const TSharedPtr<FChaosVDParticleDataWrapper>& ParticleData : StepData.RecordedParticlesData)
+					for (const TSharedPtr<FChaosVDParticleDataWrapper>& ParticleData : SolverStageData.RecordedParticlesData)
 					{
 						if (!ParticleData)
 						{
 							continue;
 						}
-
-						// The index could have been re-used after the particle was destroyed
-						OutCollapsedFrameData.ParticlesDestroyedIDs.Remove(ParticleData->ParticleIndex);
 
 						if (TSharedPtr<FChaosVDParticleDataWrapper>* FoundParticleData = ParticlesOnCurrentGeneratedKeyframe.Find(ParticleData->ParticleIndex))
 						{
@@ -421,9 +424,15 @@ void FChaosVDRecording::CollapseSolverFramesRange_AssumesLocked(int32 SolverID, 
 						{
 							ParticlesOnCurrentGeneratedKeyframe.Add(ParticleData->ParticleIndex, ParticleData);
 						}
+
+						// Remove any particle data that was remoted in this stage
+						ProcessDestroyedParticles(SolverStageData.ParticlesDestroyedIDs, ParticlesOnCurrentGeneratedKeyframe);	
 					}
 				}
 			}
+
+			// Remove any particle data that was remove outside a recorded stage
+			ProcessDestroyedParticles(SolverFrameData->ParticlesDestroyedIDs, ParticlesOnCurrentGeneratedKeyframe);
 
 			// If this is the end frame, Copy all the "metadata" for the generated frame, and generate the Solver step
 			if (CurrentFrameNumber == EndFrame)

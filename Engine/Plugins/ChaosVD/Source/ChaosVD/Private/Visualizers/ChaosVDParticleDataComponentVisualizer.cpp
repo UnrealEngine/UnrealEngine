@@ -257,7 +257,10 @@ void FChaosVDParticleDataComponentVisualizer::DrawVisualizationForParticleData(c
 		return;
 	}
 
-
+	if (!InParticleInstance.IsVisible())
+	{
+		return;
+	}
 
 	FBox ParticleBounds = InParticleInstance.GetBoundingBox();
 
