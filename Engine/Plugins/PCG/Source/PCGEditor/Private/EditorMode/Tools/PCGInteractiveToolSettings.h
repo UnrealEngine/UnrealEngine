@@ -49,8 +49,10 @@ public:
 	virtual void RegisterPropertyWatchers();
 	
 	/** Initializes or finds the working data associated with the data instance identifier.
-	 * If NAME_None, the ToolTag is used as identifier. */
-	void InitializeWorkingData(FName DataInstanceIdentifier = NAME_None);
+	 * If NAME_None, the ToolTag is used as identifier.
+	 * @returns Whether new working data was created and initialized.
+	 * False does not imply working data is invalid; just that it didn't get created. */
+	bool InitializeWorkingData(FName DataInstanceIdentifier = NAME_None);
 	
 	UPCGGraphInterface* GetToolGraph() const { return ToolGraph; }
 	void SetToolGraph(UPCGGraphInterface* InGraph);
