@@ -991,7 +991,7 @@ void Evaluate(UE::Shader::FPreshaderDataContext& DataContext, const FMaterialRen
 		int32 AInc;
 		int32 BInc;
 
-		switch (Opcode)
+		switch (Opcode)		//-V501 //-V521
 		{
 			#include "Shader/Preshader2Opcodes.inl"
 		}
