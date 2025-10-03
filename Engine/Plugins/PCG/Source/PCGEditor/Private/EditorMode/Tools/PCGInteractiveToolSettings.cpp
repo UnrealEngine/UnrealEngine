@@ -279,35 +279,29 @@ void UPCGInteractiveToolSettings::InitializeWorkingData(FName DataInstanceIdenti
 	Context.OwningActor = (Context.OwningPCGComponent.IsValid() ? Context.OwningPCGComponent->GetOwner() : nullptr);
 	Context.InteractiveTool = GetTypedOuter<UInteractiveTool>();
 	Context.PCGSettings = this;
-	
-	FName WorkingDataIdentifier = GetWorkingDataIdentifier(DataInstanceIdentifier);
+	Context.WorkingDataIdentifier = GetWorkingDataIdentifier(DataInstanceIdentifier);
+
+	FPCGInteractiveToolWorkingData* WorkingData = PCGComponent->ToolDataContainer.GetMutableTypedWorkingData<FPCGInteractiveToolWorkingData>(Context.WorkingDataIdentifier);
 	
 	if (EditActor.IsValid() && PCGComponent)
 	{
-		// If we don't find the requested working data, we create it
-		if(PCGComponent->ToolDataContainer.ToolData.Contains(WorkingDataIdentifier) == false)
+		// If we don't find the requested working data, we create and initialize it
+		if(WorkingData == nullptr)
 		{
 			TInstancedStruct<FPCGInteractiveToolWorkingData> NewToolWorkingData;
 			NewToolWorkingData.InitializeAsScriptStruct(Struct);
 			
-			PCGComponent->ToolDataContainer.ToolData.Add(WorkingDataIdentifier, MoveTemp(NewToolWorkingData));
-			GeneratedResources.AddedWorkingDataIdentifiers.Add(WorkingDataIdentifier);
+			NewToolWorkingData.GetMutablePtr<>()->Initialize(Context);
+			PostWorkingDataInitialized(NewToolWorkingData.GetMutablePtr<>());
+			
+			PCGComponent->ToolDataContainer.ToolData.Add(MoveTemp(NewToolWorkingData));
+			GeneratedResources.AddedWorkingDataIdentifiers.Add(Context.WorkingDataIdentifier);
 		}
 	}
 
-	FPCGInteractiveToolWorkingData* WorkingData = GetMutableTypedWorkingData(DataInstanceIdentifier);
+	WorkingData = GetMutableTypedWorkingData(DataInstanceIdentifier);
 	
-	// If it was freshly constructed, we initialize it. This will allow the structs to create or find components to work with.
-	if(ensureMsgf(WorkingData, TEXT("Working Data has to be allocated at this point!.")))
-	{
-		if(WorkingData->IsInitialized() == false)
-		{
-			WorkingData->OnInitialized().BindUObject(this, &UPCGInteractiveToolSettings::OnWorkingDataInitialized);
-			WorkingData->Initialize(Context);
-			WorkingData->OnInitialized().Unbind();
-		}
-	}
-	else
+	if(!ensureMsgf(WorkingData, TEXT("Working Data has to be allocated at this point!.")))
 	{
 		return;
 	}
@@ -328,7 +322,7 @@ void UPCGInteractiveToolSettings::InitializeWorkingData(FName DataInstanceIdenti
 		WorkingData->OnToolCancel(Context);
 		if (PCGComponent)
 		{
-			PCGComponent->ToolDataContainer.ToolData.Remove(WorkingDataIdentifier);
+			PCGComponent->ToolDataContainer.RemoveToolData(Context.WorkingDataIdentifier);
 		}
 
 		// In which case, requesting new working data will recreate a new spline
@@ -412,7 +406,7 @@ void UPCGInteractiveToolSettings::DeleteGeneratedResources() const
 	{
 		for(const FName& AddedWorkingDataIdentifier : GeneratedResources.AddedWorkingDataIdentifiers)
 		{
-			PCGComponent->ToolDataContainer.ToolData.Remove(AddedWorkingDataIdentifier);
+			PCGComponent->ToolDataContainer.RemoveToolData(AddedWorkingDataIdentifier);
 		}
 	}
 }
@@ -600,7 +594,7 @@ void UPCGInteractiveToolSettings::OnKeyPressed(const FKey& InKeyID)
 	}
 }
 
-void UPCGInteractiveToolSettings::OnWorkingDataInitialized(FPCGInteractiveToolWorkingData* WorkingData) const
+void UPCGInteractiveToolSettings::PostWorkingDataInitialized(FPCGInteractiveToolWorkingData* WorkingData) const
 {
 }
 
@@ -626,7 +620,7 @@ void UPCGInteractiveToolSettings::OnPropertyModified(UObject* Object, FProperty*
 		FName DefaultDataInstanceName = GetDefaultDataInstanceName();
 		SetDataInstance(DefaultDataInstanceName);
 		
-		// Update the working data to the available data instances ones from the graph
+		// Update the working data to the available data instances ones for the current tool from the graph
 		TArray<FName> ValidDataInstanceNames = GetDataInstanceNamesForGraph();
 
 		for (const FName& DataInstanceIdentifier : ValidDataInstanceNames)
@@ -766,7 +760,7 @@ FName UPCGInteractiveToolSettings::GetWorkingDataIdentifier(FName DataInstanceId
 
 	if (DataInstanceIdentifier.IsNone() == false)
 	{
-		DataIdentifierBuilder.AppendChar('_');
+		DataIdentifierBuilder.AppendChar('.');
 		DataIdentifierBuilder.Append(DataInstanceIdentifier.ToString());
 	}
 

@@ -21,6 +21,14 @@ struct FPCGInteractiveToolWorkingBaseData
 
 	FPCGInteractiveToolWorkingBaseData() = default;
 	virtual ~FPCGInteractiveToolWorkingBaseData() = default;
+
+	PCG_API FName GetWorkingDataIdentifier() const;
+
+protected:
+	/** Used to identify this working data struct. Pattern: {ToolTag}.{DataInstanceIdentifier}.
+	 *  If there is no DataInstanceIdentifier, will just use {ToolTag}. Changing this will remap data. */
+	UPROPERTY(EditAnywhere, Category = "Tool")
+	FName WorkingDataIdentifier = NAME_None;
 };
 
 /** The tool data stored on the graph itself. Informs the UI. */
@@ -43,13 +51,52 @@ struct FPCGGraphToolData
 };
 
 USTRUCT(BlueprintType)
-struct FPCGInteractiveToolWorkingDataContainer
+struct FPCGInteractiveToolDataContainer
 {
 	GENERATED_BODY()
 
-	FPCGInteractiveToolWorkingDataContainer() = default;
-	virtual ~FPCGInteractiveToolWorkingDataContainer() = default;
+	FPCGInteractiveToolDataContainer() = default;
+	virtual ~FPCGInteractiveToolDataContainer() = default;
+
+	PCG_API const TInstancedStruct<FPCGInteractiveToolWorkingBaseData>* FindToolDataStruct(FName WorkingDataIdentifier) const;
+	PCG_API TInstancedStruct<FPCGInteractiveToolWorkingBaseData>* FindMutableToolDataStruct(FName WorkingDataIdentifier);
+
+	/** Removes all Tool Data with a given Working Data Identifier.
+	 *  @returns number of elements removed. Should generally not be more than 1. */
+	PCG_API int32 RemoveToolData(FName WorkingDataIdentifier);
+	
+	template<typename T = FPCGInteractiveToolWorkingBaseData>
+	const T* GetTypedWorkingData(FName WorkingDataIdentifier = NAME_None) const
+	{
+		static_assert(TIsDerivedFrom<T, FPCGInteractiveToolWorkingBaseData>::IsDerived, "T needs to be derived from FPCGInteractiveToolWorkingBaseData.");
+
+		if (const TInstancedStruct<FPCGInteractiveToolWorkingBaseData>* Data = FindToolDataStruct(WorkingDataIdentifier))
+		{
+			if (Data->GetScriptStruct()->IsChildOf(T::StaticStruct()) && Data->IsValid())
+			{
+				return Data->GetPtr<T>();
+			}
+		}
+
+		return nullptr;
+	}
+	
+	template<typename T = FPCGInteractiveToolWorkingBaseData>
+	T* GetMutableTypedWorkingData(FName WorkingDataIdentifier = NAME_None)
+	{
+		static_assert(TIsDerivedFrom<T, FPCGInteractiveToolWorkingBaseData>::IsDerived, "T needs to be derived from FPCGInteractiveToolWorkingBaseData.");
+
+		if (TInstancedStruct<FPCGInteractiveToolWorkingBaseData>* Data = FindMutableToolDataStruct(WorkingDataIdentifier))
+		{
+			if (Data->GetScriptStruct()->IsChildOf(T::StaticStruct()) && Data->IsValid())
+			{
+				return Data->GetMutablePtr<T>();
+			}
+		}
+
+		return nullptr;
+	}
 	
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "Tool Data")
-	TMap<FName, TInstancedStruct<FPCGInteractiveToolWorkingBaseData>> ToolData;
+	TArray<TInstancedStruct<FPCGInteractiveToolWorkingBaseData>> ToolData;
 };

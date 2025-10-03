@@ -366,7 +366,7 @@ public:
 
 	/** This stores working data of a tool; runtime property as the PCG Component will rely on the tool's working data to generate properly. */
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Tool Data")
-	FPCGInteractiveToolWorkingDataContainer ToolDataContainer;
+	FPCGInteractiveToolDataContainer ToolDataContainer;
 	
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Editing Settings", meta = (DisplayName = "Regenerate PCG Volume In Editor", DisplayPriority = 400))

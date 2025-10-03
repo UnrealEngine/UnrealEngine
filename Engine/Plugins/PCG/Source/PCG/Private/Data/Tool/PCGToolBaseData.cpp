@@ -14,7 +14,7 @@
 
 bool FPCGInteractiveToolWorkingData::IsInitialized() const
 {
-	return bInitialized;
+	return bInitialized && WorkingDataIdentifier.IsValid() && !WorkingDataIdentifier.IsNone();
 }
 
 bool FPCGInteractiveToolWorkingData::IsValid() const
@@ -30,10 +30,10 @@ void FPCGInteractiveToolWorkingData::InitializeRuntimeElementData(FPCGContext* I
 void FPCGInteractiveToolWorkingData::Initialize(const FPCGInteractiveToolWorkingDataContext& Context)
 {
 	ensureMsgf(Context.OwningPCGComponent.IsValid() && Context.OwningActor.IsValid(), TEXT("Owning PCG Component or Owning Actor invalid! This should never happen so an assumption was hurt."));
-
+	ensureMsgf(Context.WorkingDataIdentifier.IsNone() == false && Context.WorkingDataIdentifier.IsValid(), TEXT("WorkingDataIdentifier needs to be set when initializing tool data."));
+	WorkingDataIdentifier = Context.WorkingDataIdentifier;
+	
 	InitializeInternal(Context);
-
-	OnInitializedDelegate.ExecuteIfBound(this);
 
 	bInitialized = true;
 }
@@ -87,13 +87,4 @@ void FPCGInteractiveToolWorkingDataGeneratedResources::Cleanup()
 	GeneratedComponents.Empty();
 }
 
-FPCGInteractiveToolWorkingDataContext::FPCGInteractiveToolWorkingDataContext(UPCGComponent* InOwningComponent, UInteractiveTool* InInteractiveTool, UInteractiveToolPropertySet* InPropertySet, FName InDataInstanceIdentifier)
-{
-	OwningPCGComponent = InOwningComponent;
-	OwningActor = OwningPCGComponent->GetOwner();
-	DataInstanceIdentifier = InDataInstanceIdentifier;
-	InteractiveTool = InInteractiveTool;
-	PCGSettings = InPropertySet;
-}
 #endif // WITH_EDITOR
-

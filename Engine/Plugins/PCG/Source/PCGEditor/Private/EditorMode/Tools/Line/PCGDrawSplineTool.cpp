@@ -258,7 +258,7 @@ FName UPCGInteractiveToolSettings_Spline::GetToolTag() const
 	return StaticGetToolTag();
 }
 
-void UPCGInteractiveToolSettings_Spline::OnWorkingDataInitialized(FPCGInteractiveToolWorkingData* WorkingData) const
+void UPCGInteractiveToolSettings_Spline::PostWorkingDataInitialized(FPCGInteractiveToolWorkingData* WorkingData) const
 {
 	if(USplineComponent* SplineComponent = GetWorkingSplineComponent(DataInstance))
 	{
