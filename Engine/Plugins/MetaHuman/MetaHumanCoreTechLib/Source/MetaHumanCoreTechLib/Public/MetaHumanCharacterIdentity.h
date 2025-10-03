@@ -156,7 +156,10 @@ public:
 	UE_API void GetRawBindPose(const TArray<FVector3f>& InVertices, TArray<float>& OutBindPose) const;
 
 	/** Get the coefficients of the underlying model */
-	UE_API void GetCoefficients(TArray<float>& OutCoefficients) const;
+	UE_API void GetFaceModelCoefficients(TArray<float>& OutCoefficients) const;
+
+	/** Set the coefficients of the underlying model */
+	UE_API void SetFaceModelCoefficients(const TArray<float>& InCoefficients);
 
 	/** Get the identifier of the underlying model */
 	UE_API void GetModelIdentifier(FString& OutModelIdentifier) const;

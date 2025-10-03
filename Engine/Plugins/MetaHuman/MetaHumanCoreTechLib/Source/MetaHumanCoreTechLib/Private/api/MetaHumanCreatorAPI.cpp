@@ -40,6 +40,7 @@
 #include <filesystem>
 #include <map>
 #include <numeric>
+#include <memory>
 #include <mutex>
 #include <random>
 
@@ -1788,6 +1789,22 @@ bool MetaHumanCreatorAPI::GetParameters(const State& State, Eigen::VectorXf& Out
     catch (const std::exception& e)
     {
         TITAN_HANDLE_EXCEPTION("failure to get state parameters: {}", e.what());
+    }
+}
+
+bool MetaHumanCreatorAPI::SetParameters(State& state, const Eigen::VectorXf& inParameters) const
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        auto pbmStateConst = state.m->State();
+        auto pbmState = std::const_pointer_cast<PatchBlendModel<float>::State>(pbmStateConst);
+        pbmState->DeserializeFromVector(inParameters);
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to set state parameters: {}", e.what());
     }
 }
 

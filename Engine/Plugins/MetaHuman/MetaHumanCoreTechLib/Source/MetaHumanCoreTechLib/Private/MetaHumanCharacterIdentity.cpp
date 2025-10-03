@@ -433,7 +433,7 @@ void FMetaHumanCharacterIdentity::FState::GetRawBindPose(const TArray<FVector3f>
 	OutBindPoseMap = BindPose;
 }
 
-void FMetaHumanCharacterIdentity::FState::GetCoefficients(TArray<float>& OutCoefficients) const
+void FMetaHumanCharacterIdentity::FState::GetFaceModelCoefficients(TArray<float>& OutCoefficients) const
 {
 	check(Impl->MHCAPI);
 	Eigen::VectorXf Coefficients;
@@ -441,6 +441,16 @@ void FMetaHumanCharacterIdentity::FState::GetCoefficients(TArray<float>& OutCoef
 	OutCoefficients.SetNumUninitialized(static_cast<int32>(Coefficients.size()));
 	Eigen::Map< Eigen::VectorXf> OutCoefficientsMap(OutCoefficients.GetData(), Coefficients.size());
 	OutCoefficientsMap = Coefficients;
+}
+
+void FMetaHumanCharacterIdentity::FState::SetFaceModelCoefficients(const TArray<float>& InCoefficients)
+{
+	check(Impl->MHCAPI && Impl->MHCState);
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorAPI::State> NewMHCState = Impl->MHCState->Clone();
+	Eigen::Map<const Eigen::VectorXf> InCoefficientsMap(InCoefficients.GetData(), InCoefficients.Num());
+	ensure(Impl->MHCAPI->SetParameters(*NewMHCState, InCoefficientsMap));
+	Impl->MHCState = NewMHCState;
+	Impl->CachedEvaluatedState.Reset();
 }
 
 void FMetaHumanCharacterIdentity::FState::GetModelIdentifier(FString& OutModelIdentifier) const

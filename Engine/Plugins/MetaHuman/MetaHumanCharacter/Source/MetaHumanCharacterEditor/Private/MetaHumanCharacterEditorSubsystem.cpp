@@ -2575,6 +2575,47 @@ void UMetaHumanCharacterEditorSubsystem::TranslateFaceLandmarks(const UMetaHuman
 	CharacterData->OnFaceStateChangedDelegate.Broadcast();
 }
 
+void UMetaHumanCharacterEditorSubsystem::GetFaceModelCoefficients(const UMetaHumanCharacter* InCharacter, TArray<float>& OutCoefficients) const
+{
+	if (!IsValid(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "GetFaceModelCoefficients called with an invalid character");
+		return;
+	}
+
+	if (!IsObjectAddedForEditing(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "GetFaceModelCoefficients called with a character that was not opened for edit. Make sure to call TryAddObjectToEdit before calling this function");
+		return;
+	}
+
+	TSharedRef<const FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+	CharacterData->FaceState->GetFaceModelCoefficients(OutCoefficients);
+}
+
+void UMetaHumanCharacterEditorSubsystem::SetFaceModelCoefficients(const UMetaHumanCharacter* InCharacter, const TArray<float>& InCoefficients)
+{
+	if (!IsValid(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "SetFaceModelCoefficients called with an invalid character");
+		return;
+	}
+
+	if (!IsObjectAddedForEditing(InCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "SetFaceModelCoefficients called with {Character} that is not added for editing", InCharacter->GetName());
+		return;
+	}
+
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InCharacter];
+	CharacterData->FaceState->SetFaceModelCoefficients(InCoefficients);
+
+	const FMetaHumanRigEvaluatedState FaceVerticesAndVertexNormals = CharacterData->FaceState->Evaluate();
+	UpdateFaceMeshInternal(CharacterData, FaceVerticesAndVertexNormals, GetUpdateOptionForEditing());
+
+	CharacterData->OnFaceStateChangedDelegate.Broadcast();
+}
+
 int32 UMetaHumanCharacterEditorSubsystem::SelectFaceVertex(TNotNull<const UMetaHumanCharacter*> InCharacter, const FRay& InRay, FVector& OutHitVertex, FVector& OutHitNormal)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UMetaHumanCharacterEditorSubsystem::SelectFaceVertex");

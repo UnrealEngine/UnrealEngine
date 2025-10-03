@@ -1162,6 +1162,28 @@ public:
 	void TranslateFaceLandmarks(const UMetaHumanCharacter* InCharacter, const TArray<int32>& InLandmarkIndices, const TArray<FVector>& InDeltas);
 
 	/**
+	 * @brief Gets the coefficients of the underlying face model for the given character.
+	 *
+	 * Requires the character to be added for edit using TryAddObjectToEdit
+	 *
+	 * @param InCharacter The character to obtain the coefficients for
+	 * @param OutCoefficients The coefficients array to fill
+	 */
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Sculpting")
+	void GetFaceModelCoefficients(const UMetaHumanCharacter* InCharacter, TArray<float>& OutCoefficients) const;
+
+	/**
+	 * @brief Sets the coefficients of the underlying face model for the given character.
+	 *
+	 * Requires the character to be added for edit using TryAddObjectToEdit
+	 *
+	 * @param InCharacter The character to update
+	 * @param InCoefficients The coefficients to apply
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Sculpting")
+	void SetFaceModelCoefficients(const UMetaHumanCharacter* InCharacter, const TArray<float>& InCoefficients);
+
+	/**
 	 * Selects a vertex on the face by intersecting the ray with the current face mesh.
 	 */
 	int32 SelectFaceVertex(TNotNull<const UMetaHumanCharacter*> InCharacter, const FRay& InRay, FVector& OutHitVertex, FVector& OutHitNormal);

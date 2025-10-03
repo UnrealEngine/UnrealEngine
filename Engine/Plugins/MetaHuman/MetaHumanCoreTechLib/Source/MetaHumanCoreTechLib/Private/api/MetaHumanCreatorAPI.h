@@ -97,6 +97,9 @@ public:
     //! Gets the state parameters @p OutParameters based on @p State
     bool TITAN_API GetParameters(const State& State, Eigen::VectorXf& OutParameters) const;
 
+    //! Sets the state parameters @p InParameters into @p State
+    bool TITAN_API SetParameters(State& State, const Eigen::VectorXf& InParameters) const;
+
     //! Gets the model identifier
     bool TITAN_API GetModelIdentifier(const State& State, std::string& OutIdentifier) const;
 

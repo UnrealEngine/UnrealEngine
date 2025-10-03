@@ -125,7 +125,7 @@ void FMetaHumanCharacterEditorCloudRequests::InitFaceAutoRigParams(const FMetaHu
 	const TArray<FVector3f> ConformedVertices = InFaceState.Evaluate().Vertices;
 
 	InFaceState.GetRawBindPose(ConformedVertices, OutAutoRigParameters.BindPose);
-	InFaceState.GetCoefficients(OutAutoRigParameters.Coefficients);
+	InFaceState.GetFaceModelCoefficients(OutAutoRigParameters.Coefficients);
 	InFaceState.GetModelIdentifier(OutAutoRigParameters.ModelIdentifier);
 	InFaceState.GetGlobalScale(OutAutoRigParameters.Scale);
 	OutAutoRigParameters.HighFrequency = InFaceState.GetHighFrequencyVariant();

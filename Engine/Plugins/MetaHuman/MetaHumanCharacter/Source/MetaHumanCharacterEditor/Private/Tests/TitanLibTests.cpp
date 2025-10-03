@@ -424,9 +424,9 @@ bool FTestMetaHumanCharacterIdentityTest::RunTest(const FString& InParameters)
 								State->SetVariant("teeth", TeethVariantsWeights);
 
 
-								// simple test of GetCoefficients
+								// simple test of GetFaceModelCoefficients
 								TArray<float> Coefficients;
-								State->GetCoefficients(Coefficients);
+								State->GetFaceModelCoefficients(Coefficients);
 								const int32 ExpectedNumCoefficients = 1397;
 								if (Coefficients.Num() != ExpectedNumCoefficients)
 								{
