@@ -8,7 +8,6 @@
 
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Async/TaskGraphInterfaces.h"
-#include "AutoRTFM.h"
 #include "CookOnTheSide/CookOnTheFlyServer.h"
 #include "Cooker/CookImportsChecker.h"
 #include "Cooker/CookProfiling.h"
@@ -176,12 +175,6 @@ bool UCookCommandlet::CookOnTheFly( FGuid InstanceId, int32 Port, int32 Timeout,
 
 int32 UCookCommandlet::Main(const FString& CmdLineParams)
 {
-#if WITH_VERSE_VM
-	AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_Enabled);
-#else
-	AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_Disabled);
-#endif
-
 	COOK_STAT(DetailedCookStats::CookStartTime = FPlatformTime::Seconds());
 	Params = CmdLineParams;
 	ParseCommandLine(*Params, Tokens, Switches);
@@ -214,7 +207,7 @@ int32 UCookCommandlet::Main(const FString& CmdLineParams)
 
 	COOK_STAT(FParse::Value(*Params, TEXT("CookCultures="), DetailedCookStats::CookCultures));
 	COOK_STAT(FParse::Value(*Params, TEXT("CookLabel="), DetailedCookStats::CookLabel));
-
+	
 	ITargetPlatformManagerModule& TPM = GetTargetPlatformManagerRef();
 	if ( bCookOnTheFly )
 	{
@@ -319,7 +312,7 @@ bool UCookCommandlet::CookByTheBook(const TArray<ITargetPlatform*>& Platforms)
 	CookFlags |= Switches.Contains(TEXT("IgnoreScriptPackagesOutOfDate")) || CookerSettings->bIgnoreScriptPackagesOutOfDateForIteration ? ECookInitializationFlags::IgnoreScriptPackagesOutOfDate : ECookInitializationFlags::None;
 
 	//////////////////////////////////////////////////////////////////////////
-	// parse commandline options
+	// parse commandline options 
 
 	FString DLCName;
 	FParse::Value(*Params, TEXT("DLCNAME="), DLCName);
@@ -426,7 +419,7 @@ bool UCookCommandlet::CookByTheBook(const TArray<ITargetPlatform*>& Platforms)
 		(Switches.Contains(TEXT("ZenStore")) || PackagingSettings->GetUseZenStoreEffective());
 
 	//////////////////////////////////////////////////////////////////////////
-	// start cook by the book
+	// start cook by the book 
 	ECookByTheBookOptions CookOptions = ECookByTheBookOptions::None;
 
 	CookOptions |= bCookAll ? ECookByTheBookOptions::CookAll : ECookByTheBookOptions::None;
