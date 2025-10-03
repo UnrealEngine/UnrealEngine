@@ -67,8 +67,9 @@
 #include "Algo/AnyOf.h"
 #include "Filters/CurveEditorEulerFilter.h"
 #include "Filters/PromotedFilterContainer.h"
-#include "Misc/AttributeAccumulationUtils.h"
 #include "Misc/ResizeParamUtils.h"
+#include "Misc/Attributes/AttributeAccumulationUtils.h"
+#include "Misc/Attributes/SharedCurveInfoModel.h"
 #include "Modification/Utils/ScopedCurveChange.h"
 #include "Modification/Utils/ScopedSelectionChange.h"
 #include "Styling/AppStyle.h"
@@ -137,7 +138,6 @@ SCurveEditorPanel::SCurveEditorPanel()
 	, CachedActiveCurvesSerialNumber(-1)
 {
 	EditObjects = MakeUnique<FCurveEditorEditObjectContainer>();
-	bSelectionSupportsWeightedTangents = false;
 }
 
 SCurveEditorPanel::~SCurveEditorPanel()
@@ -151,6 +151,7 @@ void SCurveEditorPanel::Construct(const FArguments& InArgs, TSharedRef<FCurveEdi
 	GridLineTintAttribute = InArgs._GridLineTint;
 	DisabledTimeSnapTooltipAttribute = InArgs._DisabledTimeSnapTooltip;
 	WeakTabManager = InArgs._TabManager;
+	SharedCurveInfo = MakePimpl<UE::CurveEditor::FSharedCurveInfoModel>(InCurveEditor);
 
 	CachedSelectionSerialNumber = 0;
 
@@ -529,7 +530,6 @@ void SCurveEditorPanel::Tick(const FGeometry& AllottedGeometry, const double InC
 		CachedActiveCurvesSerialNumber = CurveEditor->GetActiveCurvesSerialNumber();
 	}
 
-	UE::CurveEditor::UpdateCommonCurveInfo(*CurveEditor, bSelectionSupportsWeightedTangents, CachedCommonCurveAttributes, CachedCommonKeyAttributes);
 	UpdateEditBox();
 	UpdateTime();
 
@@ -1033,6 +1033,36 @@ void SCurveEditorPanel::SetCurveAttributes(FCurveAttributes CurveAttributes, FTe
 	}
 }
 
+bool SCurveEditorPanel::CompareCommonInterpolationMode(ERichCurveInterpMode InterpMode) const
+{
+	const FKeyAttributes& CachedCommonKeyAttributes = SharedCurveInfo->GetCachedCommonKeyAttributes();
+	return CachedCommonKeyAttributes.HasInterpMode() && CachedCommonKeyAttributes.GetInterpMode() == InterpMode;
+}
+
+bool SCurveEditorPanel::CompareCommonTangentMode(ERichCurveInterpMode InterpMode, ERichCurveTangentMode TangentMode) const
+{
+	const FKeyAttributes& CachedCommonKeyAttributes = SharedCurveInfo->GetCachedCommonKeyAttributes();
+	return CompareCommonInterpolationMode(InterpMode) && CachedCommonKeyAttributes.HasTangentMode() && CachedCommonKeyAttributes.GetTangentMode() == TangentMode;
+}
+
+bool SCurveEditorPanel::CompareCommonTangentWeightMode(ERichCurveInterpMode InterpMode, ERichCurveTangentWeightMode TangentWeightMode) const
+{
+	const FKeyAttributes& CachedCommonKeyAttributes = SharedCurveInfo->GetCachedCommonKeyAttributes();
+	return CompareCommonInterpolationMode(InterpMode) && CachedCommonKeyAttributes.HasTangentWeightMode() && CachedCommonKeyAttributes.GetTangentWeightMode() == TangentWeightMode;
+}
+
+bool SCurveEditorPanel::CompareCommonPreExtrapolationMode(ERichCurveExtrapolation PreExtrapolationMode) const
+{
+	const FCurveAttributes& CachedCommonCurveAttributes = SharedCurveInfo->GetCachedCommonCurveAttributes();
+	return CachedCommonCurveAttributes.HasPreExtrapolation()  && CachedCommonCurveAttributes.GetPreExtrapolation() == PreExtrapolationMode;
+}
+
+bool SCurveEditorPanel::CompareCommonPostExtrapolationMode(ERichCurveExtrapolation PostExtrapolationMode) const
+{
+	const FCurveAttributes& CachedCommonCurveAttributes = SharedCurveInfo->GetCachedCommonCurveAttributes();
+	return CachedCommonCurveAttributes.HasPostExtrapolation() && CachedCommonCurveAttributes.GetPostExtrapolation() == PostExtrapolationMode;
+}
+
 void SCurveEditorPanel::ToggleWeightedTangents()
 {
 	using namespace UE::CurveEditor;
@@ -1089,7 +1119,7 @@ void SCurveEditorPanel::ToggleWeightedTangents()
 
 bool SCurveEditorPanel::CanToggleWeightedTangents() const
 {
-	return bSelectionSupportsWeightedTangents && CanSetKeyInterpolation();
+	return SharedCurveInfo->DoesSelectionSupportWeightedTangents() && CanSetKeyInterpolation();
 }
 
 bool SCurveEditorPanel::CanSetKeyInterpolation() const

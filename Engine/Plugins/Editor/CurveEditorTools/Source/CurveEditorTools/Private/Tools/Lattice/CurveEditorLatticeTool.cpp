@@ -297,7 +297,7 @@ FCurveEditorLatticeTool::FLatticeDeformerState::FLatticeDeformerState(const FLat
 		)
 	, GlobalDeformer(1, 1, Lattice.MinValues, Lattice.MaxValues)
 	, PerCurveData(BuildPerLatticeData(Lattice, *InCurveEditor))
-	, CurveChangeListener(InCurveEditor)
+	, CurveChangeListener(CurveEditor::FCurveChangeListener::MakeForAllCurves(InCurveEditor))
 	, PanelRebuildListener(InCurveEditor)
 {}
 	

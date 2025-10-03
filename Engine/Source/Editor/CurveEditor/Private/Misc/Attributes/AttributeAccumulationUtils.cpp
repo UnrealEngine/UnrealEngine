@@ -4,6 +4,7 @@
 
 #include "CurveEditor.h"
 #include "CurveEditorSelectionPrivate.h"
+#include "CurveEditorTrace.h"
 #include "CurveModel.h"
 
 namespace UE::CurveEditor
@@ -11,7 +12,9 @@ namespace UE::CurveEditor
 void UpdateCommonCurveInfo(
 	const FCurveEditor& InCurveEditor, bool& bOutSelectionSupportsWeightedTangents,
 	FCurveAttributes& OutCachedCommonCurveAttributes, FKeyAttributes& OutCachedCommonKeyAttributes)
-{	
+{
+	SCOPED_CURVE_EDITOR_TRACE(UpdateCommonCurveInfo);
+	
 	FAccumulatedCurveInfo AccumulatedCurveInfo = InCurveEditor.Selection.IsEmpty() ?
 		AccumulateAllCurvesInfo(InCurveEditor) :
 		AccumulateSelectedCurvesInfo(InCurveEditor);
@@ -20,7 +23,6 @@ void UpdateCommonCurveInfo(
 	bOutSelectionSupportsWeightedTangents = AccumulatedCurveInfo.bSelectionSupportsWeightedTangents;
 	OutCachedCommonCurveAttributes = AccumulatedCurveInfo.CurveAttributes.Get(FCurveAttributes());
 	OutCachedCommonKeyAttributes = AccumulatedCurveInfo.KeyAttributes.Get(FKeyAttributes());
-	
 }
 
 FAccumulatedCurveInfo AccumulateSelectedCurvesInfo(const FCurveEditor& InCurveEditor)

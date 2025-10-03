@@ -115,7 +115,7 @@ private:
 		TMap<FCurveModelID, FPerCurveLatticeData> PerCurveData; 
 
 		/** Tells us when a curve is externally modified, so we can update the bounds. */
-		FCurveChangeListener CurveChangeListener;
+		CurveEditor::FCurveChangeListener CurveChangeListener;
 		/** Tells us when the panel is regenerated, in which case we must regenerate the lattice shape (e.g. could go from absolute -> normalized mode). */
 		FCurveViewRebuildListener PanelRebuildListener;
 		
