@@ -171,6 +171,10 @@ void FChaosClothAssetUSDImportNode::Serialize(FArchive& Ar)
 		{
 			ClothFacade.DefineSchema();
 		}
+
+		// Also apply any required fixup (e.g. soft object path names)
+		ClothFacade.PostSerialize(Ar);
+
 		CollectionCache = MoveTemp(*ClothCollection);
 
 		if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::ChaosClothAssetUSDImportNodeAddAssetDependencies)

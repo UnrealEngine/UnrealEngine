@@ -6,16 +6,7 @@
 #include "Dataflow/DataflowFunctionProperty.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-#include "Misc/SecureHash.h"
-#endif
 #include "USDImportNode_v2.generated.h"
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
-namespace Dataflow = UE::Dataflow;
-#else
-namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
-#endif
 
 class UStaticMesh;
 
@@ -29,15 +20,11 @@ struct FChaosClothAssetUsdClothData final
 	TMap<FName, TSet<FIntVector2>> Sewings;
 	TMap<FName, TSet<int32>> RenderPatterns;
 	TMap<FName, TSet<FName>> RenderToSimPatterns;
+	TMap<FName, int32> SimPatternFabricIndices;
+	FManagedArrayCollection SimulationCollection;
 
-	bool Serialize(FArchive& Ar)
-	{
-		Ar << SimPatterns;
-		Ar << Sewings;
-		Ar << RenderPatterns;
-		Ar << RenderToSimPatterns;
-		return true;
-	}
+	void Reset();
+	bool Serialize(FArchive& Ar);
 };
 
 template<> struct TStructOpsTypeTraits<FChaosClothAssetUsdClothData> : public TStructOpsTypeTraitsBase2<FChaosClothAssetUsdClothData>
@@ -110,12 +97,6 @@ private:
 
 	// Find the two imported static meshes
 	void UpdateImportedAssets(const FString& SimMeshName, const FString& RenderMeshName);
-
-	// Find an imported static mesh from the given usd prim path
-	TObjectPtr<UStaticMesh> FindImportedStaticMesh(const TArrayView<TObjectPtr<UObject>> ImportedAssetsconst, const FString& MeshPrimPath);
-
-	// Find the asset dependencies for the specified static mesh
-	TArray<TObjectPtr<UObject>> GetImportedAssetDependencies(const UObject* StaticMesh);
 
 	/** Content folder where all the USD assets are imported. */
 	UPROPERTY(VisibleAnywhere, Category = "USD Import")
