@@ -2348,12 +2348,17 @@ bool FControlRigEditMode::ShouldDrawWidget() const
 	{
 		if (UControlRig* ControlRig = RuntimeRigPtr.Get())
 		{
-			if (AreRigElementSelectedAndMovable(ControlRig))
+			const TSharedPtr<IControlRigObjectBinding>& Binding = ControlRig->GetObjectBinding();
+			if (Binding && Binding->GetBoundObject())
 			{
-				return true;
+				if (AreRigElementSelectedAndMovable(ControlRig))
+				{
+					return true;
+				}
 			}
 		}
 	}
+
 	return FEdMode::ShouldDrawWidget();
 }
 
