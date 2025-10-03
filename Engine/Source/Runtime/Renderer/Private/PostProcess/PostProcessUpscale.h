@@ -15,6 +15,7 @@ enum class EUpscaleMethod : uint8
 	Lanczos,
 	Gaussian,
 	SmoothStep,
+	Area,
 	MAX
 };
 

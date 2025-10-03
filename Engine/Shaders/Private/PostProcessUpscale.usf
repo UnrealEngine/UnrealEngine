@@ -15,6 +15,7 @@
 #define UPSCALE_METHOD_LANCZOS 5
 #define UPSCALE_METHOD_GAUSSIAN 6
 #define UPSCALE_METHOD_SMOOTHSTEP 7
+#define UPSCALE_METHOD_AREA 8
 
 #define METHOD_SET_SIMPLE 1
 #define METHOD_SET_COMPLEX 2
@@ -37,11 +38,14 @@
 	#define INCLUDE_UPSCALE_METHOD_GAUSSIAN 1
 #elif DIM_METHOD == UPSCALE_METHOD_SMOOTHSTEP
 	#define INCLUDE_UPSCALE_METHOD_SMOOTHSTEP 1
+#elif DIM_METHOD == UPSCALE_METHOD_AREA
+	#define INCLUDE_UPSCALE_METHOD_AREA 1
 // see GetMethodSet
 #elif DIM_METHODSET == METHOD_SET_SIMPLE
 	#define INCLUDE_UPSCALE_METHOD_NEAREST 1
 	#define INCLUDE_UPSCALE_METHOD_BILINEAR 1
 	#define INCLUDE_UPSCALE_METHOD_SMOOTHSTEP 1
+	#define INCLUDE_UPSCALE_METHOD_AREA 1
 #elif DIM_METHODSET == METHOD_SET_COMPLEX
 	#define INCLUDE_UPSCALE_METHOD_DIRECTIONAL 1
 	#define INCLUDE_UPSCALE_METHOD_CATMULL_ROM 1
@@ -91,6 +95,21 @@ float2 GetSmoothstepUV(float2 LinearUV, float2 TextureSize, float2 TextureInvSiz
 
 	// Returns new UV coordinate.
 	return TextureInvSize * (TopLeftPixelCoord + SmoothPixelInterp + 0.5);
+}
+
+float2 GetAreaUV(float2 LinearCoord, float2 TextureSize, float2 TextureInvSize)
+{
+	float2 MinCoord = mad(-0.5, Output_ViewportSizeInverse, LinearCoord);
+	float2 MaxCoord = MinCoord + Output_ViewportSizeInverse;
+	float2 FirstIndex = floor(MinCoord * TextureSize);
+	float2 LastIndex = ceil(MaxCoord * TextureSize) - 1.;
+	float2 LastCoord = LastIndex * TextureInvSize;
+	float2 bSameTexel = step(LastIndex, FirstIndex);
+	float2 AdjustmentInTexels = lerp(
+		(LinearCoord - LastCoord) * Output_ViewportSize, // Fair filter
+		.5, // Sample center
+		bSameTexel);
+	return mad(TextureInvSize, AdjustmentInTexels, LastCoord);
 }
 
 float Luma(float3 Color) 
@@ -334,6 +353,13 @@ float4 Upsample(float2 InputUV, uint EyeIndex, uint Method)
 	case UPSCALE_METHOD_SMOOTHSTEP:
 	{
 		OutColor = SampleSceneColorRGBA(GetSmoothstepUV(InputUV, Input_Extent, Input_ExtentInverse));
+	}
+	break;
+#endif
+#if INCLUDE_UPSCALE_METHOD_AREA
+	case UPSCALE_METHOD_AREA:
+	{
+		OutColor = SampleSceneColorRGBA(GetAreaUV(InputUV, Input_Extent, Input_ExtentInverse));
 	}
 	break;
 #endif
