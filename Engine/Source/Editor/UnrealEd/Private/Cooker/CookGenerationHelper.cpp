@@ -1554,7 +1554,7 @@ void FGenerationHelper::OnRequestFencePassed(UCookOnTheFlyServer& COTFS)
 		OnNumSavedUpdated();
 
 		FName PackageName = GetOwner().GetPackageName();
-		constexpr bool bShouldSkipCookSaveGeneratorPackageIfBaseGamePartiallyCooked = false;
+		constexpr bool bShouldSkipCookSaveGeneratorPackageIfBaseGamePartiallyCooked = true;
 		if (bShouldSkipCookSaveGeneratorPackageIfBaseGamePartiallyCooked)
 		{
 			auto IsCookedElsewhere = [](const FPackageData& PackageData)
