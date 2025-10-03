@@ -598,7 +598,7 @@ namespace uba
 
 
 				CasEntry* casEntryPtr = nullptr;
-				bool has = HasCasFile(casKey, &casEntryPtr); // HasCasFile also writes deferred cas entries if in queue
+				bool has = HasCasFile(casKey, &casEntryPtr); // HasCasFile writes deferred cas entries if in queue. Also increase CasEntry refcount
 				if (!has)
 				{
 					todoRemoveMe(3);
@@ -659,17 +659,19 @@ namespace uba
 
 				CasEntry& casEntry = *casEntryPtr;
 				SCOPED_WRITE_LOCK(casEntry.lock, entryLock);
+				if (!has) // HasCasFile increase refcount, otherwise we have to do it manually
+					++casEntry.refCount;
+				if (!casEntry.refCount)
+					m_logger.Error(TC("CasEntry refcount wrap-around during fetch. This is bad, report to uba devs"));
+				entryLock.Leave();
+				auto rlg = MakeGuard([&]() { entryLock.Enter(); ReleaseCasEntryNoLock(casEntry); });
+
 				if (!casEntry.exists)
 				{
 					m_logger.Info(TC("Client %u failed FetchBegin for cas file %s (%s). Cas was deleted"), connectionInfo.GetId(), CasKeyString(casKey).str, hint.data);
 					writer.WriteU16(0);
 					return true;
 				}
-				++casEntry.refCount;
-				if (!casEntry.refCount)
-					m_logger.Error(TC("CasEntry refcount wrap-around during fetch. This is bad, report to uba devs"));
-				entryLock.Leave();
-				auto rlg = MakeGuard([&]() { entryLock.Enter(); ReleaseCasEntryNoLock(casEntry); });
 
 				todoRemoveMe(4);
 
