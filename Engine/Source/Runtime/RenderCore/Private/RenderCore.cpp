@@ -520,7 +520,7 @@ inline FHDRMetaData HDRGetDefaultMetaData()
 		.MaximumFullFrameLuminanceInNits = bHDRSupported ?
 			static_cast<float>(CVarHDRDisplayMaxLuminance.GetValueOnAnyThread()) :
 			100.f,
-		.LimitingColorSpace = bHDRSupported ? UE::Color::FColorSpace::GetRec2020() : UE::Color::FColorSpace::GetSRGB(),
+		.LimitingColorSpace = bHDRSupported ? UE::Color::FColorSpace::GetP3D65() : UE::Color::FColorSpace::GetSRGB(),
 		.bHDRSupported = bHDRSupported,
 	};
 }
@@ -547,7 +547,7 @@ RENDERCORE_API void HDRAddCustomMetaData(void* OSWindow, EDisplayOutputFormat Di
 	HDRMetaData.DisplayColorGamut = DisplayColorGamut;
 	// TODO: Plumb color space.
 	HDRMetaData.LimitingColorSpace = bHDREnabled ?
-		UE::Color::FColorSpace::GetRec2020() :
+		UE::Color::FColorSpace::GetP3D65() :
 		UE::Color::FColorSpace::GetSRGB();
 	HDRMetaData.MinimumLuminanceInNits = bHDREnabled ?
 		FMath::Pow(10.f, static_cast<float>(CVarHDRDisplayMinLuminanceLog10.GetValueOnAnyThread())) :

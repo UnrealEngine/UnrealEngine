@@ -657,7 +657,7 @@ bool FD3D12DynamicRHI::SetupDisplayHDRMetaData()
 				DisplayInformation.LimitingColorSpace = bIsGamutValid ?
 					MakeColorSpaceFromDXGI(OutputDesc) :
 					(bDisplaySupportsHDROutput ?
-						UE::Color::FColorSpace::GetRec2020() :
+						UE::Color::FColorSpace::GetP3D65() :
 						UE::Color::FColorSpace::GetSRGB());
 			}
 		}
