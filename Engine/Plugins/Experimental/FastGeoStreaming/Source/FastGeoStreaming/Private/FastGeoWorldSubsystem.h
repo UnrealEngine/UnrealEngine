@@ -37,7 +37,6 @@ public:
 	//~ End UTickableWorldSubsystem interface
 
 	void AddToComponentsPendingRecreate(FFastGeoPrimitiveComponent* InComponentPendingRecreate);
-	void RemoveFromComponentsPendingRecreate(FFastGeoPrimitiveComponent* InComponentPendingRecreate);
 	void ProcessPendingRecreate();
 
 	/**
@@ -99,7 +98,26 @@ private:
 	FDelegateHandle Handle_OnLevelBeginRemoveFromWorld;
 	FDelegateHandle Handle_OnForEachHLODObjectInCell;
 
-	TArray<FWeakFastGeoComponent> ComponentsPendingRecreate;
+	struct FPendingRecreateComponent
+	{
+		FPendingRecreateComponent(FFastGeoComponent* InComponent)
+			: Component(InComponent)
+		{
+			check(InComponent);
+			check(InComponent->GetOwnerContainer());
+			RegistrationEpoch = InComponent->GetOwnerContainer()->RegistrationEpoch;
+		}
+
+		FWeakFastGeoComponent Component;
+		int32 RegistrationEpoch = -1;
+
+		FORCEINLINE bool operator==(const FPendingRecreateComponent& Other) const
+		{
+			return Component == Other.Component && RegistrationEpoch == Other.RegistrationEpoch;
+		}
+	};
+
+	TArray<FPendingRecreateComponent> ComponentsPendingRecreate;
 	static bool bEnableDebugView;
 
 	FRWLock Lock;

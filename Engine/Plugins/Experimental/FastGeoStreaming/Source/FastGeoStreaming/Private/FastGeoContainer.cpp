@@ -170,6 +170,7 @@ void UFastGeoContainer::Register()
 
 	if (!bIsRegistered)
 	{
+		++RegistrationEpoch;
 		PendingCreate.Reset();
 
 		check(GetWorld()->IsGameWorld());
@@ -242,10 +243,7 @@ void UFastGeoContainer::Unregister()
 
 			ComponentCluster.ForEachComponent<FFastGeoPrimitiveComponent>([this](FFastGeoPrimitiveComponent& Component)
 			{
-				if (Component.IsRenderStateCreated())
-				{
-					PendingDestroy.RenderState.ComponentsToProcess.Add(&Component);
-				}
+				PendingDestroy.RenderState.ComponentsToProcess.Add(&Component);
 			});
 		});
 

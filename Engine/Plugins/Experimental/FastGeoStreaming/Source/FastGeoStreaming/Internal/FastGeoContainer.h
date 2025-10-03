@@ -292,8 +292,10 @@ private:
 	TArray<FNavigationElementHandle> NavigationElementHandles;
 
 	bool bIsRegistered = false;
+	int32 RegistrationEpoch = 0;
 
 	FRenderCommandFence DestroyFence;
 
 	friend class FFastGeoGatherFastGeoContainerAssetRefsArchive;
+	friend class UFastGeoWorldSubsystem;
 };

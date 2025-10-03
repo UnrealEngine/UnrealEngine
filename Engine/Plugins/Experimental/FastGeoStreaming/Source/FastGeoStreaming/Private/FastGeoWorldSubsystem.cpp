@@ -316,12 +316,7 @@ void UFastGeoWorldSubsystem::OnUpdateLevelStreaming()
 
 void UFastGeoWorldSubsystem::AddToComponentsPendingRecreate(FFastGeoPrimitiveComponent* InComponentPendingRecreate)
 {
-	ComponentsPendingRecreate.Add(InComponentPendingRecreate);
-}
-
-void UFastGeoWorldSubsystem::RemoveFromComponentsPendingRecreate(FFastGeoPrimitiveComponent* InComponentPendingRecreate)
-{
-	ComponentsPendingRecreate.Remove(InComponentPendingRecreate);
+	ComponentsPendingRecreate.Emplace(InComponentPendingRecreate);
 }
 
 void UFastGeoWorldSubsystem::ProcessPendingRecreate()
@@ -331,21 +326,22 @@ void UFastGeoWorldSubsystem::ProcessPendingRecreate()
 	CSV_CUSTOM_STAT(FastGeo, PendingRecreate, ComponentsPendingRecreate.Num(), ECsvCustomStatOp::Set);
 
 	int32 NumPrimitiveDelayed = 0;
-	for (FWeakFastGeoComponent WeakComponentPendingRecreate : ComponentsPendingRecreate)
+	for (const FPendingRecreateComponent& PendingRecreateComponent : ComponentsPendingRecreate)
 	{
-		if (FFastGeoPrimitiveComponent* ComponentPendingRecreate = WeakComponentPendingRecreate.Get<FFastGeoPrimitiveComponent>())
+		if (FFastGeoPrimitiveComponent* Component = PendingRecreateComponent.Component.Get<FFastGeoPrimitiveComponent>())
 		{
+			// Skip component if its container was unregistered or re-registered before we process it
+			if (Component->GetOwnerContainer()->IsRegistered() &&
+				(PendingRecreateComponent.RegistrationEpoch == Component->GetOwnerContainer()->RegistrationEpoch))
+			{
 #if CSV_PROFILER && !CSV_PROFILER_MINIMAL
-			if (ComponentPendingRecreate->IsRenderStateDelayed())
-			{
-				++NumPrimitiveDelayed;
-			}
+				if (Component->IsRenderStateDelayed())
+				{
+					++NumPrimitiveDelayed;
+				}
 #endif
-			// Skip component if its container was unregistered before we process it
-			if (ComponentPendingRecreate->GetOwnerContainer()->IsRegistered())
-			{
-				ComponentPendingRecreate->DestroyRenderState(nullptr);
-				ComponentPendingRecreate->CreateRenderState(nullptr);
+				Component->DestroyRenderState(nullptr);
+				Component->CreateRenderState(nullptr);
 			}
 		}
 	}
