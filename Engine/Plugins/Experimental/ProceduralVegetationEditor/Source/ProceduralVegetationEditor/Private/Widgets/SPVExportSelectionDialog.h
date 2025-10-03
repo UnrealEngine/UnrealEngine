@@ -4,6 +4,7 @@
 #include "Input/Reply.h"
 #include "Widgets/SWindow.h"
 
+class UPCGEditorGraphNodeBase;
 class UPVOutputSettings;
 class SScrollBox;
 class UProceduralVegetationGraph;
@@ -18,7 +19,7 @@ class SPVExportSelectionDialog : public SWindow
 	SLATE_ARGUMENT(FText, Title)
 	SLATE_ARGUMENT(const UProceduralVegetationGraph*, Graph)
 	SLATE_ARGUMENT(TArray<FText>, ExportItems)
-	SLATE_ARGUMENT(UPCGNode*, SelectedNode)
+	SLATE_ARGUMENT(TArray<TObjectPtr<UPCGEditorGraphNodeBase>>, SelectedNodes)
 	SLATE_END_ARGS()
 
 public:
@@ -35,7 +36,7 @@ private:
 	TSharedPtr<SScrollBox> ScrollBox;
 	TSharedPtr<SPrimaryButton> ExportButton;
 	const UProceduralVegetationGraph* Graph = nullptr;
-	const UPCGNode* SelectedNode = nullptr;
+	TArray<TObjectPtr<UPCGEditorGraphNodeBase>> SelectedNodes;
 
 	TArray<TSharedPtr<FString>> ExportTypes;
 	TSharedPtr<FString> CurrentExportType;

@@ -95,8 +95,11 @@ namespace PV::Facades
 				else if (InBasis == ERemoveBranchesBasis::Generation)
 				{
 					const int32 BranchHierarchyGeneration =  InBranchFacade.GetHierarchyGenerationNumber(BranchIndex);
-					
-					OutRemovalData[BranchIndex] = RootHierarchyGeneration / static_cast<float>(BranchHierarchyGeneration);
+
+					if (BranchHierarchyGeneration > 0)
+					{
+						OutRemovalData[BranchIndex] = RootHierarchyGeneration / static_cast<float>(BranchHierarchyGeneration);
+					}
 				}
 
 				MaxValue = FMath::Max(OutRemovalData[BranchIndex], MaxValue);

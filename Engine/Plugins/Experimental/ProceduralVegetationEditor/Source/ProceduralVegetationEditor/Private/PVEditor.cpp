@@ -326,29 +326,32 @@ void FPVEditor::OnSelectedNodesChanged(const TSet<UObject*>& InNewSelection)
 
 	UPCGEditorGraphNodeBase* EdNode = nullptr;
 
-	if (!InNewSelection.IsEmpty())
+	SelectedNodes.Empty();
+
+	for(UObject* Selection: InNewSelection)
 	{
-		EdNode = Cast<UPCGEditorGraphNodeBase>(*InNewSelection.CreateConstIterator());
+		EdNode = Cast<UPCGEditorGraphNodeBase>(Selection);
 
 		if (EdNode && EdNode->GetPCGNode())
 		{
-			UPCGNode* Node = EdNode->GetPCGNode();
-
-			UpdateCollectionSpreadSheet(Node);
-
-			if (UPVBaseSettings* Settings = Cast<UPVBaseSettings>(Node->GetSettings()))
-			{
-				const UPVBaseSettings* InspectionSettings = GetNodeSettings(NodeBeingInspected);
-				
-				if (!InspectionSettings || !InspectionSettings->bLockInspection)
-				{
-					ChangeNodeInspection(EdNode);
-				}
-			}
+			SelectedNodes.Add(EdNode);
 		}
 	}
 
-	SelectedNode = EdNode;
+	if (UPCGNode* SelectedNode = GetSelectedNode() ? GetSelectedNode()->GetPCGNode() : nullptr)
+	{
+		UpdateCollectionSpreadSheet(SelectedNode);
+		
+		if (UPVBaseSettings* Settings = Cast<UPVBaseSettings>(SelectedNode->GetSettings()))
+		{
+			const UPVBaseSettings* InspectionSettings = GetNodeSettings(NodeBeingInspected);
+				
+			if (!InspectionSettings || !InspectionSettings->bLockInspection)
+			{
+				ChangeNodeInspection(EdNode);
+			}
+		}	
+	}
 }
 
 void FPVEditor::OnExport_Clicked()
@@ -364,7 +367,7 @@ FReply FPVEditor::ExportInternal()
 		SNew(SPVExportSelectionDialog)
 		.Title(LOCTEXT("Export Selection", "Choose outputs to export"))
 		.Graph(ProceduralVegetationGraph)
-		.SelectedNode(SelectedNode ? SelectedNode->GetPCGNode() : nullptr);
+		.SelectedNodes(SelectedNodes);
 
 	if (ExportSelectionWidget->ShowModal() != EAppReturnType::Ok)
 	{
@@ -601,11 +604,15 @@ FReply FPVEditor::ExportInternal()
 	if (EditorSettings->ExportType == EPVExportType::Selection)
 	{
 		UE_LOG(LogProceduralVegetationEditor, Log, TEXT("Exporting the selected nodes"));
-		if (SelectedNode != nullptr && SelectedNode->GetPCGNode())
+		
+		for (int i = 0; i < SelectedNodes.Num(); i++)
 		{
-			if (const UPVOutputSettings* OutputSettings = Cast<UPVOutputSettings>(SelectedNode->GetPCGNode()->GetSettings()))
+			if (UPCGNode* Node = SelectedNodes[i] ?  SelectedNodes[i]->GetPCGNode() : nullptr)
 			{
-				NodesToExport.Add(SelectedNode->GetPCGNode());
+				if (const UPVOutputSettings* OutputSettings = Cast<UPVOutputSettings>(Node->GetSettings()))
+				{
+					NodesToExport.Add(Node);
+				}	
 			}
 		}
 	}
@@ -743,19 +750,19 @@ FReply FPVEditor::ExportInternal()
 void FPVEditor::OnLockNodeSelection()
 {
 	auto NodeBeingInspectedSettings = GetNodeSettings(NodeBeingInspected);
-	auto SelectedNodeSettings = GetNodeSettings(SelectedNode);
+	auto SelectedNodeSettings = GetNodeSettings(GetSelectedNode());
 
 	if (NodeBeingInspectedSettings)
 	{
 		NodeBeingInspectedSettings->bLockInspection = !NodeBeingInspectedSettings->bLockInspection;
 	}
 
-	if (NodeBeingInspected != SelectedNode)
+	if (NodeBeingInspected != GetSelectedNode())
 	{
-		if (SelectedNode)
+		if (GetSelectedNode())
 		{
 			SelectedNodeSettings->bLockInspection = true;
-			ChangeNodeInspection(SelectedNode);
+			ChangeNodeInspection(GetSelectedNode());
 		}
 	}
 }
@@ -819,6 +826,16 @@ const UPVData* FPVEditor::GetPVDataFromNode(const UPCGNode* InNode, FName& OutPi
 bool FPVEditor::CanToggleInspected() const
 {
 	return false;
+}
+
+UPCGEditorGraphNodeBase* FPVEditor::GetSelectedNode()
+{
+	if (SelectedNodes.Num())
+	{
+		return SelectedNodes[0];
+	}
+
+	return nullptr;
 }
 
 bool FPVEditor::GetCollectionFromNode(const UPCGNode* InNode, FName& OutPinName, FManagedArrayCollection& OutCollection) const

@@ -31,6 +31,7 @@ FText UPVOutputSettings::GetNodeTooltipText() const
 		"- Skeletal Mesh with Nanite Foliage enabled\n\n"
 
 		"If the foliage meshes do not contain skeletal data and Skeletal mesh export is selected, it will build the skeletal data for foliage meshes"
+		"\n\nPress Ctrl + L to lock/unlock node output"
 	); 
 }
 #endif
@@ -39,7 +40,7 @@ UPVOutputSettings::UPVOutputSettings()
 {
 	if (PCGHelpers::IsNewObjectAndNotDefault(this))
 	{
-		static FString DefaultMeshName = "ProceduralVegetationOutput";
+		static FString DefaultMeshName = "Output";
 		static FString DefaultAssetPath = "/Game/ProceduralVegetation/";
 		static FString DefaultWindSettingsPath = "/ProceduralVegetationEditor/SampleAssets/WindSettings/DefaultTreeWindSettings.DefaultTreeWindSettings";
 		ExportSettings.Initialize(DefaultAssetPath, DefaultMeshName, DefaultWindSettingsPath);

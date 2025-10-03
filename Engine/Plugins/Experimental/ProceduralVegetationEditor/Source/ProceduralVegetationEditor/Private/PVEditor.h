@@ -53,7 +53,8 @@ private:
 	static const FName CollectionSpreadSheetTabId;
 	
 	TObjectPtr<UProceduralVegetation> ProceduralVegetationBeingEdited = nullptr;
-	TObjectPtr<UPCGEditorGraphNodeBase> SelectedNode = nullptr;
+
+	TArray<TObjectPtr<UPCGEditorGraphNodeBase>> SelectedNodes;
 	TObjectPtr<UPCGEditorGraphNodeBase> NodeBeingInspected = nullptr;
 	
 	TArray<TSharedRef<SPVEditorViewport>> ViewportWidgets;
@@ -83,4 +84,6 @@ protected:
 	const UPVData* GetPVDataFromNode(const UPCGNode* InNode, FName& OutPinName) const;
 	virtual bool CanToggleInspected() const override;
 	bool GetCollectionFromNode(const UPCGNode* InNode, FName& OutPinName, FManagedArrayCollection& OutCollection) const;
+
+	UPCGEditorGraphNodeBase* GetSelectedNode();
 };
