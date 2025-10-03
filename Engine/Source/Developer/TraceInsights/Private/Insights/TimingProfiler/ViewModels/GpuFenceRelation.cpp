@@ -83,8 +83,16 @@ void FGpuFenceRelation::Draw(const FDrawContext& DrawContext, const FTimingTrack
 	{
 		int32 ActualSourceDepth = FMath::Min(SourceDepth, MaxEventDepth);
 		Y1 = SourceTrackShared->GetPosY();
-		Y1 += Viewport.GetLayout().GetLaneY(ActualSourceDepth) + Viewport.GetLayout().EventH / 2.0f;
-		Y1 += SourceTrackShared->GetChildTracksTopHeight(Viewport.GetLayout());
+		float ChildTracksHeight = SourceTrackShared->GetChildTracksTopHeight(Viewport.GetLayout());
+		if (ActualSourceDepth >= 0)
+		{
+			Y1 += Viewport.GetLayout().GetLaneY(ActualSourceDepth) + Viewport.GetLayout().EventH / 2.0f;
+		}
+		else if(ChildTracksHeight > 0.0f)
+		{
+			Y1 -= Viewport.GetLayout().EventH / 2.0f;
+		}
+		Y1 += ChildTracksHeight;
 	}
 	else
 	{
@@ -95,8 +103,16 @@ void FGpuFenceRelation::Draw(const FDrawContext& DrawContext, const FTimingTrack
 	{
 		int32 ActualTargetDepth = FMath::Min(TargetDepth, MaxEventDepth);
 		Y2 = TargetTrackShared->GetPosY();
-		Y2 += Viewport.GetLayout().GetLaneY(ActualTargetDepth) + Viewport.GetLayout().EventH / 2.0f;
-		Y2 += TargetTrackShared->GetChildTracksTopHeight(Viewport.GetLayout());
+		float ChildTracksHeight = TargetTrackShared->GetChildTracksTopHeight(Viewport.GetLayout());
+		if (ActualTargetDepth >= 0)
+		{
+			Y2 += Viewport.GetLayout().GetLaneY(ActualTargetDepth) + Viewport.GetLayout().EventH / 2.0f;
+		}
+		else if (ChildTracksHeight > 0.0f)
+		{
+			Y2 -= Viewport.GetLayout().EventH / 2.0f;
+		}
+		Y2 += ChildTracksHeight;
 	}
 	else
 	{
