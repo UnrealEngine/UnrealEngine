@@ -28,7 +28,7 @@ class UPropertyAnimatorClock : public UPropertyAnimatorTextBase
 public:
 	static void RegisterFormat(TCHAR InChar, TFunction<FString(const FDateTime&)> InFormatter);
 	static void UnregisterFormat(TCHAR InChar);
-	static FString FormatDateTime(const FDateTime& InDateTime, const FString& InDisplayFormat);
+	static FString FormatDateTime(const FDateTime& InDateTime, const FString& InDisplayFormat, const FString& InMask);
 
 	UPropertyAnimatorClock();
 
@@ -36,6 +36,12 @@ public:
 	const FString& GetDisplayFormat() const
 	{
 		return DisplayFormat;
+	}
+
+	PROPERTYANIMATOR_API void SetDisplayMask(const FString& InPadding);
+	const FString& GetDisplayMask() const
+	{
+		return DisplayMask;
 	}
 
 protected:
@@ -65,16 +71,26 @@ protected:
 	 * %I - 12h Hour, 01-12
 	 * %H - 24h Hour, 00-23
 	 * %h - 24h Hour, 0-23
+	 * %o - Hour, 0-inf
 	 * %M - Minute, 00-59
 	 * %N - Minute, 0-59
+	 * %i - Minute, 0-inf
 	 * %S - Second, 00-60
 	 * %s - Second, 0-60
+	 * %c - Second, 0-inf
 	 * %f - Millisecond, 000-999
 	 * %F - Millisecond, 0-999
 	 * %p - AM or PM
 	 * %P - am or PM
 	 * %t - Ticks since midnight, January 1, 0001
 	 */
-	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Setter, Getter, Category="Animator")
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator")
 	FString DisplayFormat = TEXT("%H:%M:%S");
+
+	/**
+	 * Used as padding to complete the display format
+	 * eg: DisplayMask=****** and DisplayFormat=%c would result in ***999
+	 */
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Animator")
+	FString DisplayMask = TEXT("");
 };
