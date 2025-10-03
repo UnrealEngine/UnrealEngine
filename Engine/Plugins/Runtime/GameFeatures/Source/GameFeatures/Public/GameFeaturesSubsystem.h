@@ -245,16 +245,36 @@ enum class EGameFeatureTargetState : uint8
 const FString GAMEFEATURES_API LexToString(const EGameFeatureTargetState GameFeatureTargetState);
 void GAMEFEATURES_API LexFromString(EGameFeatureTargetState& Value, const TCHAR* StringIn);
 
+// TODO: clean this up in 5.10 because we can't neatly deprecate it without breaking external projects
+// So the Editor has to have this optimization disabled until 5.10 can enable it by default
+#ifndef UE_GAME_FEATURE_PLUGIN_DETAILS_USE_UTF8_STRING
+//	Do not trigger deprecated warning for Editor builds, only for clients
+#	if !WITH_EDITOR
+	UE_DEPRECATED(5.8, "Please set UE_GAME_FEATURE_PLUGIN_DETAILS_USE_UTF8_STRING to 1 in your project settings and migrate to UTF8 implementation")
+#endif
+	typedef FString FPluginString;
+#	define UE_GAME_FEATURE_PLUGIN_DETAILS_USE_UTF8_STRING 0
+#endif
+
+#if UE_GAME_FEATURE_PLUGIN_DETAILS_USE_UTF8_STRING
+	typedef FUtf8String FPluginString;
+#	define PLUGIN_TEXT(x) UTF8TEXT(x)
+#	define TO_PLUGIN_STRING(x) FUtf8String(x)
+#else
+#	define PLUGIN_TEXT(x) TEXT(x)
+#	define TO_PLUGIN_STRING(x) x
+#endif
+
 struct FGameFeaturePluginReferenceDetails
 {
-	FString PluginName;
+	FPluginString PluginName;
 	bool bShouldActivate = false;
 };
 
 struct FGameFeaturePluginDetails
 {
 	TArray<FGameFeaturePluginReferenceDetails> PluginDependencies;
-	TMap<FString, TSharedPtr<class FJsonValue>> AdditionalMetadata;
+	TMap<FPluginString, TSharedPtr<class FJsonValue>> AdditionalMetadata;
 	bool bHotfixable = false;
 	EBuiltInAutoState BuiltInAutoState = EBuiltInAutoState::Invalid;
 };
@@ -632,6 +652,7 @@ public:
 	 * @return true if the plugin exists, false if it was not found
 	 */
 	UE_API bool GetPluginURLByName(FStringView PluginName, FString& OutPluginURL) const;
+	UE_API bool GetPluginURLByName(FUtf8StringView PluginName, FString& OutPluginURL) const;
 
 	/** If the specified plugin is a built-in plugin, return the URL used to identify it. Returns true if the plugin exists, false if it was not found */
 	UE_DEPRECATED(5.1, "Use GetPluginURLByName instead")
@@ -931,7 +952,7 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UGameFeaturePluginStateMachine>> TerminalGameFeaturePluginStateMachines;
 
-	TMap<FString, FString> GameFeaturePluginNameToPathMap;
+	TMap<FPluginString, FPluginString> GameFeaturePluginNameToPathMap;
 
 	struct FCachedGameFeaturePluginDetails
 	{

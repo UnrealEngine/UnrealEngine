@@ -1190,7 +1190,7 @@ void UGameFeaturesSubsystem::OnGameFeatureTerminating(const FString& PluginName,
 	if (!PluginName.IsEmpty())
 	{
 		// Unmap plugin name to plugin URL
-		GameFeaturePluginNameToPathMap.Remove(PluginName);
+		GameFeaturePluginNameToPathMap.Remove(TO_PLUGIN_STRING(PluginName));
 	}
 }
 
@@ -1201,10 +1201,11 @@ void UGameFeaturesSubsystem::OnGameFeatureCheckingStatus(const FGameFeaturePlugi
 
 void UGameFeaturesSubsystem::OnGameFeatureStatusKnown(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier)
 {
+	FPluginString Name = TO_PLUGIN_STRING(PluginName);
 	// Map plugin name to plugin URL
-	if (ensure(!GameFeaturePluginNameToPathMap.Contains(PluginName)))
+	if (ensure(!GameFeaturePluginNameToPathMap.Contains(Name)))
 	{
-		GameFeaturePluginNameToPathMap.Add(PluginName, PluginIdentifier.GetFullPluginURL());
+		GameFeaturePluginNameToPathMap.Add(MoveTemp(Name), TO_PLUGIN_STRING(PluginIdentifier.GetFullPluginURL()));
 	}
 }
 
@@ -2680,9 +2681,20 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePluginsInternal(FBuiltInPlugi
 
 bool UGameFeaturesSubsystem::GetPluginURLByName(FStringView PluginName, FString& OutPluginURL) const
 {
-	if (const FString* PluginURL = GameFeaturePluginNameToPathMap.FindByHash(GetTypeHash(PluginName), PluginName))
+	if (const FPluginString* PluginURL = GameFeaturePluginNameToPathMap.FindByHash(GetTypeHash(PluginName), TO_PLUGIN_STRING(PluginName)))	//TODO: GetTypeHash for utf8 strings only that doesn't match Tchar strings
 	{
-		OutPluginURL = *PluginURL;
+		OutPluginURL = FString(*PluginURL);
+		return true;
+	}
+
+	return false;
+}
+
+bool UGameFeaturesSubsystem::GetPluginURLByName(FUtf8StringView PluginName, FString& OutPluginURL) const
+{
+	if (const FPluginString* PluginURL = GameFeaturePluginNameToPathMap.FindByHash(GetTypeHash(PluginName), FPluginString(PluginName)))
+	{
+		OutPluginURL = FString(*PluginURL);
 		return true;
 	}
 
@@ -2924,11 +2936,11 @@ bool UGameFeaturesSubsystem::GetGameFeaturePluginDetailsInternal(const FString& 
 		TSharedPtr<FJsonValue> Field = ObjectPtr->TryGetField(ExtraKey);
 		if (Field.IsValid())
 		{
-			OutPluginDetails.AdditionalMetadata.Add(ExtraKey, Field);
+			OutPluginDetails.AdditionalMetadata.Add(TO_PLUGIN_STRING(ExtraKey), Field);
 		}
 		else
 		{
-			OutPluginDetails.AdditionalMetadata.Add(ExtraKey, MakeShared<FJsonValueString>(TEXT("")));
+			OutPluginDetails.AdditionalMetadata.Add(TO_PLUGIN_STRING(ExtraKey), MakeShared<FJsonValueString>(TEXT("")));
 		}
 	}
 
@@ -2976,7 +2988,7 @@ bool UGameFeaturesSubsystem::GetGameFeaturePluginDetailsInternal(const FString& 
 			ElementObject->TryGetBoolField(ActivateField, bElementActivate);
 
 			FGameFeaturePluginReferenceDetails& RefDetails = OutPluginDetails.PluginDependencies.Emplace_GetRef();
-			RefDetails.PluginName = MoveTemp(DependencyName);
+			RefDetails.PluginName = TO_PLUGIN_STRING(DependencyName);
 			RefDetails.bShouldActivate = bElementActivate;
 		}
 	}
@@ -3808,9 +3820,10 @@ bool UGameFeaturesSubsystem::FindOrCreatePluginDependencyStateMachines(const FSt
 	FGameFeaturePluginDetails Details;
 	if (GetGameFeaturePluginDetailsInternal(PluginFilename, Details))
 	{
+		FString DependencyName;
 		for (const FGameFeaturePluginReferenceDetails& PluginDependency : Details.PluginDependencies)
 		{
-			const FString& DependencyName = PluginDependency.PluginName;
+			DependencyName = FString(PluginDependency.PluginName);
 			FPluginDependencyDetails DependencyDetails;
 			TValueOrError<FString, FString> DependencyURLInfo = GameSpecificPolicies->ResolvePluginDependency(PluginURL, DependencyName, DependencyDetails);
 			if (DependencyURLInfo.HasError())
@@ -3965,11 +3978,12 @@ bool UGameFeaturesSubsystem::EnumeratePluginDependenciesWithShouldActivate(const
 	FGameFeaturePluginDetails Details;
 	if (GetGameFeaturePluginDetailsInternal(PluginFilename, Details))
 	{
+		FString DependencyName;
 		for (const FGameFeaturePluginReferenceDetails& PluginDependency : Details.PluginDependencies)
 		{
 			if (PluginDependency.bShouldActivate)
 			{
-				const FString& DependencyName = PluginDependency.PluginName;
+				DependencyName = FString(PluginDependency.PluginName);
 				TValueOrError<FString, FString> DependencyURLInfo = GameSpecificPolicies->ResolvePluginDependency(PluginURL, DependencyName);
 				if (DependencyURLInfo.HasError())
 				{

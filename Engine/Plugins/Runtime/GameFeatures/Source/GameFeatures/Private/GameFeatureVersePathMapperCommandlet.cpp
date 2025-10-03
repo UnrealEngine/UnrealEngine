@@ -569,7 +569,7 @@ namespace GameFeatureVersePathMapper
 					FGameFeaturePluginDetails PluginDetails;
 					if (UGameFeaturesSubsystem::Get().GetBuiltInGameFeaturePluginDetails(Plugin, PluginDetails))
 					{
-						const TSharedPtr<FJsonValue>& CookBehavior = PluginDetails.AdditionalMetadata.FindRef(TEXT("CookBehavior"));
+						const TSharedPtr<FJsonValue>& CookBehavior = PluginDetails.AdditionalMetadata.FindRef(PLUGIN_TEXT("CookBehavior"));
 						if (CookBehavior.IsValid() && CookBehavior->Type == EJson::Object)
 						{
 							FString CookType;
