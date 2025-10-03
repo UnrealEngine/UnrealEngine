@@ -488,6 +488,8 @@ namespace Chaos
 			return false;
 		}
 
+		const Chaos::FRealSingle LerpAlpha = RenderInterpolationCVars::bSnapToLatest ? 1.0f : *Alpha;
+		
 		FProxyInterpolationBase* InterpData = GetInterpolationData();
 		if (Error)
 		{
@@ -522,7 +524,7 @@ namespace Chaos
 				RenderInterpErrorCorrectionDurationTicks = FMath::FloorToInt32(ErrorCorrectionDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
 			}
 
-			InterpData->AccumlateErrorXR(Error->ErrorX, Error->ErrorR, SolverSyncTimestamp, RenderInterpErrorCorrectionDurationTicks);
+			InterpData->AccumulateErrorXR(Error->ErrorX, Error->ErrorR, SolverSyncTimestamp, RenderInterpErrorCorrectionDurationTicks);
 		}
 		const bool bHasInterpolationData = InterpData != nullptr;
 
@@ -610,8 +612,8 @@ namespace Chaos
 				}
 
 				const FVec3 NewX = bIsReplicationErrorSmoothing ?
-					FMath::Lerp(*Prev, NextPullData->X, *Alpha) + InterpData->GetErrorX(*Alpha) :
-					FMath::Lerp(*Prev, NextPullData->X, *Alpha);
+					FMath::Lerp(*Prev, NextPullData->X, LerpAlpha) + InterpData->GetErrorX(LerpAlpha) :
+					FMath::Lerp(*Prev, NextPullData->X, LerpAlpha);
 
 				Particle_External->SetX(NewX, false);
 			}
@@ -619,21 +621,21 @@ namespace Chaos
 			if (const FQuat* Prev = LerpHelper(PullData.R, ProxyTimestamp->OverWriteR))
 			{
 				const FQuat NewR = bIsReplicationErrorSmoothing ? 
-					FMath::Lerp(*Prev, NextPullData->R, *Alpha) * InterpData->GetErrorR(*Alpha) :
-					FMath::Lerp(*Prev, NextPullData->R, *Alpha); // Add rotational error offset in local space
+					FMath::Lerp(*Prev, NextPullData->R, LerpAlpha) * InterpData->GetErrorR(LerpAlpha) :
+					FMath::Lerp(*Prev, NextPullData->R, LerpAlpha); // Add rotational error offset in local space
 
 				Particle_External->SetR(NewR, false);
 			}
 
 			if (const FVec3* Prev = LerpHelper(PullData.V, ProxyTimestamp->OverWriteV))
 			{
-				const FVec3 NewV = FMath::Lerp(*Prev, NextPullData->V, *Alpha);
+				const FVec3 NewV = FMath::Lerp(*Prev, NextPullData->V, LerpAlpha);
 				Particle_External->SetV(NewV, false);
 			}
 
 			if (const FVec3* Prev = LerpHelper(PullData.W, ProxyTimestamp->OverWriteW))
 			{
-				const FVec3 NewW = FMath::Lerp(*Prev, NextPullData->W, *Alpha);
+				const FVec3 NewW = FMath::Lerp(*Prev, NextPullData->W, LerpAlpha);
 				Particle_External->SetW(NewW, false);
 			}
 
@@ -653,7 +655,7 @@ namespace Chaos
 						Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(ZOffset + (PullData.X + Error->ErrorX), ZOffset + PullData.X, 1, FColor::Red, false, 5.0f, 0, 0.5f);
 					}
 
-					Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(ZOffset + (Particle_External->GetX() - InterpData->GetErrorX(*Alpha)), ZOffset + Particle_External->GetX(), 1, FColor::Blue, false, 5.0f, 0, 0.5f);
+					Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(ZOffset + (Particle_External->GetX() - InterpData->GetErrorX(LerpAlpha)), ZOffset + Particle_External->GetX(), 1, FColor::Blue, false, 5.0f, 0, 0.5f);
 				}
 			}
 #endif // CHAOS_DEBUG_DRAW

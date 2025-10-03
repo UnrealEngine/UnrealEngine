@@ -4399,6 +4399,8 @@ bool FGeometryCollectionPhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyGe
 {
 	if(IsObjectDeleting) return false;
 
+	const Chaos::FRealSingle LerpAlpha = RenderInterpolationCVars::bSnapToLatest ? 1.0f : *Alpha;
+
 	/**
 	 * CONTEXT: GAMETHREAD (Read Locked)
 	 * Perform a similar operation to Sync, but take the data from a gamethread-safe buffer. This will be called
@@ -4421,7 +4423,7 @@ bool FGeometryCollectionPhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyGe
 
 	if (NumTransforms != GameThreadCollection.GetNumTransforms())
 	{
-		// At this point teh component may be gone and we have no way to get the name of the asset/component
+		// At this point the component may be gone and we have no way to get the name of the asset/component
 		UE_LOG(LogChaos, Error, 
 			TEXT("Attempt to update physics state on thegamethread where the number of transform (%d) does not match anymore the rest collection (%d) - skipping physics update"),
 			NumTransforms, 
@@ -4450,7 +4452,7 @@ bool FGeometryCollectionPhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyGe
 		{
 			RenderInterpErrorCorrectionDurationTicks = FMath::FloorToInt32(ErrorCorrectionDuration / AsyncFixedTimeStep); // Convert duration from seconds to simulation ticks
 		}
-		InterpData->AccumlateErrorXR(Error->ErrorX, Error->ErrorR, SolverSyncTimestamp, RenderInterpErrorCorrectionDurationTicks);
+		InterpData->AccumulateErrorXR(Error->ErrorX, Error->ErrorR, SolverSyncTimestamp, RenderInterpErrorCorrectionDurationTicks);
 	}
 	const bool bHasInterpolationData = InterpData != nullptr;
 
@@ -4512,7 +4514,7 @@ bool FGeometryCollectionPhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyGe
 				}
 
 				FParticle& GTParticle = *GTParticles[ParticleIndex];
-				const FResultInterpolator ResultInterpolator(TransformGroupIndex, PrevResults, NextResults, GTParticle, *Alpha);
+				const FResultInterpolator ResultInterpolator(TransformGroupIndex, PrevResults, NextResults, GTParticle, LerpAlpha);
 				if (ResultInterpolator.HasNoEntry())
 				{
 					continue;
@@ -4530,8 +4532,8 @@ bool FGeometryCollectionPhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyGe
 
 					if (bIsReplicationErrorSmoothing)
 					{
-						NewX = NewX + InterpData->GetErrorX(*Alpha);
-						NewR = NewR * InterpData->GetErrorR(*Alpha); // Add rotational error offset in local space
+						NewX = NewX + InterpData->GetErrorX(LerpAlpha);
+						NewR = NewR * InterpData->GetErrorR(LerpAlpha); // Add rotational error offset in local space
 					}
 
 #if CHAOS_DEBUG_DRAW
@@ -4559,7 +4561,7 @@ bool FGeometryCollectionPhysicsProxy::PullFromPhysicsState(const Chaos::FDirtyGe
 									Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(ZOffset + PullDataT.ParticleX + Error->ErrorX, ZOffset + PullDataT.ParticleX, 1, FColor::Red, false, 3.0f, 0, 0.5f);
 								}
 
-								Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(ZOffset + (NewX - InterpData->GetErrorX(*Alpha)), ZOffset + NewX, 1, FColor::Blue, false, 3.0f, 0, 0.5f);
+								Chaos::FDebugDrawQueue::GetInstance().DrawDebugDirectionalArrow(ZOffset + (NewX - InterpData->GetErrorX(LerpAlpha)), ZOffset + NewX, 1, FColor::Blue, false, 3.0f, 0, 0.5f);
 							}
 						}
 					}

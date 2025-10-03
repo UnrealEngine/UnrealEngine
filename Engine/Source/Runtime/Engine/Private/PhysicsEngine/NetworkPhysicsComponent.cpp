@@ -2139,14 +2139,14 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 						const int32 LastFrame = PhysicsData->LocalFrame;
 						for (; NextExpectedLocalFrame <= LastFrame; NextExpectedLocalFrame++)
 						{
-							// Perform input decay on sim-proxy runtime (non-resim) input
-							if (bApplySimProxyInput && ComponentSettings.GetApplyInputDecaySimProxyInputAtRuntime())
-							{
-								PhysicsData->DecayData(ComponentSettings.GetInputDecaySimProxyInputAtRuntime());
-							}
-
 							if (InputHistory->ExtractData(NextExpectedLocalFrame, bIsSolverReset, PhysicsData, true) && NextExpectedLocalFrame < LastFrame)
 							{
+								// Perform input decay on sim-proxy runtime (non-resim) input
+								if (bApplySimProxyInput && ComponentSettings.GetApplyInputDecaySimProxyInputAtRuntime())
+								{
+									PhysicsData->DecayData(ComponentSettings.GetInputDecaySimProxyInputAtRuntime());
+								}
+
 								if (bIsUsingLegacyData)
 								{
 									if (ensure(ActorComponent.IsValid() && ActorComponent.Get()->IsBeingDestroyed() == false))

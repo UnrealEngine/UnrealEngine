@@ -43,6 +43,7 @@ namespace RenderInterpolationCVars
 	extern float RenderInterpExponentialDecayAngularHalfLife;
 	extern float RenderInterpMinimumLinearThreshold;
 	extern float RenderInterpMinimumAngularThreshold;
+	extern bool bSnapToLatest;
 }
 
 enum class EProxyInterpolationType : uint32
@@ -291,7 +292,7 @@ public:
 	virtual const FQuat GetErrorR(const Chaos::FRealSingle Alpha) const { return FQuat::Identity; }
 
 	/** Add X and R error onto current error to correct through interpolation */
-	virtual void AccumlateErrorXR(const Chaos::FVec3 X, const FQuat R, const int32 CurrentSimTick, const int32 ErrorSmoothDuration) { }
+	virtual void AccumulateErrorXR(const Chaos::FVec3 X, const FQuat R, const int32 CurrentSimTick, const int32 ErrorSmoothDuration) { }
 
 	/** Tick current error data and decay error */
 	virtual const bool UpdateError(const int32 CurrentSimTick, const Chaos::FReal AsyncFixedTimeStep) { return false; }
@@ -338,7 +339,7 @@ struct FProxyInterpolationError : FProxyInterpolationBase
 
 	virtual const FQuat GetErrorR(const Chaos::FRealSingle Alpha) const override { return FQuat::Slerp(ErrorRPrev, ErrorR, Alpha); }
 
-	CHAOS_API virtual void AccumlateErrorXR(const Chaos::FVec3 X, const FQuat R, const int32 CurrentSimTick, const int32 ErrorSmoothDuration) override;
+	CHAOS_API virtual void AccumulateErrorXR(const Chaos::FVec3 X, const FQuat R, const int32 CurrentSimTick, const int32 ErrorSmoothDuration) override;
 
 	CHAOS_API virtual const bool UpdateError(const int32 CurrentSimTick, const Chaos::FReal AsyncFixedTimeStep) override;
 

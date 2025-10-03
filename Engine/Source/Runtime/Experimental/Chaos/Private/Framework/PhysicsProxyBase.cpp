@@ -46,6 +46,9 @@ namespace RenderInterpolationCVars
 
 	float RenderInterpMinimumAngularThreshold = 0.001f;
 	static FAutoConsoleVariableRef CVarRenderInterpMinimumAngularThreshold(TEXT("p.RenderInterp.MinimumAngularThreshold"), RenderInterpMinimumAngularThreshold, TEXT("When the remaining render error angle is below this we clear it, if ApplyExponentialDecay is enabled."));
+
+	bool bSnapToLatest = false;
+	static FAutoConsoleVariableRef CVarRenderInterpSnapToLatest(TEXT("p.RenderInterp.SnapToLatest"), bSnapToLatest, TEXT("Always snap to the latest physics state, instead of interpolating."));
 }
 
 IPhysicsProxyBase::~IPhysicsProxyBase()
@@ -82,7 +85,7 @@ const bool FProxyInterpolationError::IsErrorSmoothing() const
 }
 
 
-void FProxyInterpolationError::AccumlateErrorXR(const Chaos::FVec3 X, const FQuat R, const int32 CurrentSimTick, const int32 ErrorSmoothDuration)
+void FProxyInterpolationError::AccumulateErrorXR(const Chaos::FVec3 X, const FQuat R, const int32 CurrentSimTick, const int32 ErrorSmoothDuration)
 {
 	LastSimTick = CurrentSimTick - 1; // Error is from the previous simulation tick, not the current
 	EndDecayTick = LastSimTick + ErrorSmoothDuration;
