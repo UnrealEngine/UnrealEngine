@@ -531,7 +531,8 @@ float GetTemporalAAHistoryUpscaleFactor(const FViewInfo& View)
 
 bool DoesTemporalAAUseComputeShader(EShaderPlatform Platform)
 {
-	return !IsMobilePlatform(Platform) || CVarTemporalAAMobileUseCompute.GetValueOnAnyThread() > 0;
+	static FShaderPlatformCachedIniValue<int32> TemporalAAMobileUseCompute(TEXT("r.TemporalAA.Mobile.UseCompute"));
+	return !IsMobilePlatform(Platform) || (TemporalAAMobileUseCompute.Get(Platform) > 0);
 }
 
 FIntPoint FTAAPassParameters::GetOutputExtent() const
