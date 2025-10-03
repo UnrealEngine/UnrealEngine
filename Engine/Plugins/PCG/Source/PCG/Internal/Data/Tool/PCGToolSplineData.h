@@ -7,8 +7,10 @@
 
 #include "PCGToolSplineData.generated.h"
 
-/** The working data for splines. */
-USTRUCT(BlueprintType, DisplayName = "Spline Tool Data")
+/** [EXPERIMENTAL]
+* Tool-created working data for spline interaction.
+*/
+USTRUCT(DisplayName = "Spline Tool Data")
 struct FPCGInteractiveToolWorkingData_Spline : public FPCGInteractiveToolWorkingData
 {
 	GENERATED_BODY()
@@ -16,17 +18,16 @@ public:
 	FPCGInteractiveToolWorkingData_Spline() = default;
 	virtual ~FPCGInteractiveToolWorkingData_Spline() override = default;
 
-	PCG_API virtual void InitializeRuntimeElementData(FPCGContext* InContext) const override;
-
 	PCG_API virtual bool IsValid() const override;
+	virtual void InitializeRuntimeElementData(FPCGContext* InContext) const override;
 
 	PCG_API USplineComponent* GetSplineComponent() const;
 
 #if WITH_EDITOR
 public:
-	virtual void OnToolStart(const FPCGInteractiveToolWorkingDataContext& Context) override;
-	virtual void OnToolCancel(const FPCGInteractiveToolWorkingDataContext& Context) override;
-	virtual void OnResetToolDataRequested(const FPCGInteractiveToolWorkingDataContext& Context) override;
+	PCG_API virtual void OnToolStart(const FPCGInteractiveToolWorkingDataContext& Context) override;
+	PCG_API virtual void OnToolCancel(const FPCGInteractiveToolWorkingDataContext& Context) override;
+	PCG_API virtual void OnResetToolDataRequested(const FPCGInteractiveToolWorkingDataContext& Context) override;
 private:
 	virtual void InitializeInternal(const FPCGInteractiveToolWorkingDataContext& Context) override;
 
@@ -38,14 +39,16 @@ private:
 #endif
 
 protected:
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Working Data")
+	/** Spline this working data interacts with. */
+	UPROPERTY(VisibleAnywhere, Category = "Working Data")
 	TWeakObjectPtr<USplineComponent> SplineComponent;
 
+	/** Copy of the spline at the beginning of the interaction, for rollback purposes. */
 	UPROPERTY(Transient)
 	TObjectPtr<USplineComponent> OnToolStartSplineComponent;
 };
 
-USTRUCT(BlueprintType, DisplayName = "Spline Surface Tool Data")
+USTRUCT(DisplayName = "Spline Surface Tool Data")
 struct FPCGInteractiveToolWorkingData_SplineSurface : public FPCGInteractiveToolWorkingData_Spline
 {
 	GENERATED_BODY()

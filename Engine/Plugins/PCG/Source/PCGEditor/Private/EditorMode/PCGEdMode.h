@@ -17,7 +17,7 @@ class UPCGEditorMode : public UEdMode
 
 public:
 	/** Unique name for PCG Editor Mode */
-	PCGEDITOR_API const static FEditorModeID EM_PCGEditorModeId;
+	const static FEditorModeID EM_PCGEditorModeId;
 
 	UPCGEditorMode();
 

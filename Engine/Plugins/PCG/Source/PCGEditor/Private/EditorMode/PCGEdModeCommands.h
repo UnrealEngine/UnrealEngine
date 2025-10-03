@@ -6,7 +6,7 @@
 #include "Tools/InteractiveToolsCommands.h"
 
 /** General actions related to the PCG Editor Mode. */
-class PCGEDITOR_API FPCGEditorModeCommands : public TCommands<FPCGEditorModeCommands>
+class FPCGEditorModeCommands : public TCommands<FPCGEditorModeCommands>
 {
 public:
 	FPCGEditorModeCommands();
@@ -17,7 +17,7 @@ public:
 };
 
 /** Actions related to the PCG Editor Mode Toolkit Palette. */
-class PCGEDITOR_API FPCGEditorModePaletteCommands : public TCommands<FPCGEditorModePaletteCommands>
+class FPCGEditorModePaletteCommands : public TCommands<FPCGEditorModePaletteCommands>
 {
 public:
 	FPCGEditorModePaletteCommands();
