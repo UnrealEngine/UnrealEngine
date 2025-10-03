@@ -76,16 +76,9 @@ namespace EpicGames.UHT.Types
 			{
 				innerDefaultValue.Append("None");
 			}
-			else if (defaultValueReader.TryOptional("FName"))
-			{
-				defaultValueReader.Require('(');
-				StringView value = defaultValueReader.GetWrappedConstString();
-				defaultValueReader.Require(')');
-				innerDefaultValue.Append(value);
-			}
 			else
 			{
-				StringView value = defaultValueReader.GetWrappedConstString();
+				StringView value = defaultValueReader.GetTypedConstString("FName");
 				innerDefaultValue.Append(value);
 			}
 			return true;

@@ -72,18 +72,8 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override bool SanitizeDefaultValue(IUhtTokenReader defaultValueReader, StringBuilder innerDefaultValue)
 		{
-			if (defaultValueReader.TryOptional("FString"))
-			{
-				defaultValueReader.Require('(');
-				StringView value = defaultValueReader.GetWrappedConstString();
-				defaultValueReader.Require(')');
-				innerDefaultValue.Append(value);
-			}
-			else
-			{
-				StringView value = defaultValueReader.GetWrappedConstString();
-				innerDefaultValue.Append(value);
-			}
+			StringView value = defaultValueReader.GetTypedConstString("FString");
+			innerDefaultValue.Append(value);
 			return true;
 		}
 
