@@ -1292,7 +1292,7 @@ public:
 
 		if (Num != OtherNum)
 		{
-			// Handle special case where FString() == FString()
+			// Handle special case where FString() == FString("")
 			return Num + OtherNum == 1;
 		}
 		else if (Num > 1)

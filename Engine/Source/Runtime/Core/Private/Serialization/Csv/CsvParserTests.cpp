@@ -123,7 +123,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEmptyStringTest, "System.Core.CSV Parser.Empty
 bool FEmptyStringTest::RunTest(const FString& Parameters)
 {
 	return	FCsvParser(FString()).GetRows().Num() == 0 &&
-			FCsvParser(FString()).GetRows().Num() == 0;
+			FCsvParser(FString("")).GetRows().Num() == 0;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOnlyNewLinesTest, "System.Core.CSV Parser.Only Newlines", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
