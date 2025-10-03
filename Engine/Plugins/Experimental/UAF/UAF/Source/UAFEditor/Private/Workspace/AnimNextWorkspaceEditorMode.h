@@ -5,6 +5,7 @@
 #include "AnimNextWorkspaceState.h"
 #include "EdMode.h"
 #include "IAssetCompilationHandler.h"
+
 #include "AnimNextWorkspaceEditorMode.generated.h"
 
 class UAnimNextWorkspaceSchema;
@@ -22,6 +23,8 @@ class IWorkspaceEditor;
 namespace UE::UAF::Editor
 {
 	class FAssetWizard;
+	class FRewindDebuggerWorkspaceExtension;
+	class IDebugObjectSelector;
 }
 
 UCLASS(Transient)
@@ -39,6 +42,10 @@ public:
 
 	// Get the currently stored workspace state
 	const FAnimNextWorkspaceState& GetState() const { return State; } 
+
+	TSharedPtr<UE::UAF::Editor::FRewindDebuggerWorkspaceExtension> GetRewindDebuggerExtension();
+
+	TSharedPtr<UE::UAF::Editor::IDebugObjectSelector> GetDebugObjectSelector();
 
 private:
 	// UEdMode interface
@@ -76,6 +83,8 @@ private:
 	// Lazily construct an asset compiler for the supplied asset
 	TSharedPtr<UE::UAF::Editor::IAssetCompilationHandler> GetAssetCompiler(UObject* InAsset);
 
+	void GetDebugObjects(TArray<UObject*>& OutObjects);
+
 	friend UAnimNextWorkspaceSchema;
 	friend UE::UAF::Editor::FAssetWizard;
 
@@ -93,4 +102,8 @@ private:
 
 	// Flag to update the latest compile status
 	bool bUpdateCompileStatus = false;
+
+	TSharedPtr<UE::UAF::Editor::FRewindDebuggerWorkspaceExtension> RewindDebuggerExtension;
+
+	TSharedPtr<UE::UAF::Editor::IDebugObjectSelector> DebugObjectSelector;
 };

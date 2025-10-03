@@ -224,12 +224,13 @@ void FWorkspaceEditor::PostInitAssetEditor()
 		}
 	}
 	
+	ExtendMenu();
+	ExtendToolbar();
+	
 	Workspace->LoadState();
 	GetSchema()->OnLoadWorkspaceState(SharedThis(this), Workspace->GetState()->UserState);
 	RestoreEditedObjectState();
 
-	ExtendMenu();
-	ExtendToolbar();
 	RegenerateMenusAndToolbars();
 
 	// Default pin the document that was opened (the root-most asset)
