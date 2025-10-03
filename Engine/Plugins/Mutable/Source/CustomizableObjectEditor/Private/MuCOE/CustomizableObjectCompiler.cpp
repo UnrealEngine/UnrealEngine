@@ -1544,7 +1544,7 @@ void FCustomizableObjectCompiler::FinishLoadingModelDataFromDDC()
 					if (CVarMutableUseBulkData.GetValueOnAnyThread())
 					{
 						const uint32 NumBulkDataFilesPerBucket = MAX_uint8;
-						UE::Mutable::Private::GenerateBulkDataFilesListWithFileLimit(GenerateIdentifier(*CustomizableObject), PlatformData->Model, *PlatformData->ModelStreamableBulkData.Get(),
+						UE::Mutable::Private::GenerateBulkDataFilesListWithFileLimit(GenerateDataDistributionIdentifier(*CustomizableObject), PlatformData->Model, *PlatformData->ModelStreamableBulkData.Get(),
 							NumBulkDataFilesPerBucket, Options.bIsCooking, false, *Options.TargetPlatform, PlatformData->BulkDataFiles);
 					}
 					else
