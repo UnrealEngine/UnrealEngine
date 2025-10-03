@@ -11,7 +11,7 @@ class UMaterialInterface;
 class UTexture2D;
 
 UCLASS(BlueprintType, Config = CineCameraRigs)
-class CINECAMERARIGS_API UCineCameraRigRailSettings : public UObject
+class UCineCameraRigRailSettings : public UObject
 {
 	GENERATED_BODY()
 public:

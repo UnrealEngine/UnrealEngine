@@ -9,6 +9,8 @@
 
 #include "CineSplineMetadata.generated.h"
 
+#define UE_API CINECAMERARIGS_API
+
 USTRUCT()
 struct FCineSplineCurveDefaults
 {
@@ -39,21 +41,21 @@ struct FCineSplineCurveDefaults
 };
 
 UCLASS()
-class CINECAMERARIGS_API UCineSplineMetadata : public USplineMetadata
+class UCineSplineMetadata : public USplineMetadata
 {
 	GENERATED_BODY()
 	
 public:
 	/** Insert point before index, lerping metadata between previous and next key values */
-	virtual void InsertPoint(int32 Index, float Alpha, bool bClosedLoop) override;
+	UE_API virtual void InsertPoint(int32 Index, float Alpha, bool bClosedLoop) override;
 	/** Update point at index by lerping metadata between previous and next key values */
-	virtual void UpdatePoint(int32 Index, float Alpha, bool bClosedLoop) override;
-	virtual void AddPoint(float InputKey) override;
-	virtual void RemovePoint(int32 Index) override;
-	virtual void DuplicatePoint(int32 Index) override;
-	virtual void CopyPoint(const USplineMetadata* FromSplineMetadata, int32 FromIndex, int32 ToIndex) override;
-	virtual void Reset(int32 NumPoints) override;
-	virtual void Fixup(int32 NumPoints, USplineComponent* SplineComp) override;
+	UE_API virtual void UpdatePoint(int32 Index, float Alpha, bool bClosedLoop) override;
+	UE_API virtual void AddPoint(float InputKey) override;
+	UE_API virtual void RemovePoint(int32 Index) override;
+	UE_API virtual void DuplicatePoint(int32 Index) override;
+	UE_API virtual void CopyPoint(const USplineMetadata* FromSplineMetadata, int32 FromIndex, int32 ToIndex) override;
+	UE_API virtual void Reset(int32 NumPoints) override;
+	UE_API virtual void Fixup(int32 NumPoints, USplineComponent* SplineComp) override;
 
 	UPROPERTY(EditAnywhere, Category = "Point")
 	FInterpCurveFloat AbsolutePosition;
@@ -70,3 +72,5 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Camera")
 	FInterpCurveQuat PointRotation;
 };
+
+#undef UE_API

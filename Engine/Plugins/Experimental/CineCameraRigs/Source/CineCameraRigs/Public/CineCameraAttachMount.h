@@ -9,6 +9,8 @@
 
 #include "CineCameraAttachMount.generated.h"
 
+#define UE_API CINECAMERARIGS_API
+
 class USpringArmComponent;
 class UBillboardComponent;
 class UTickableParentConstraint;
@@ -19,11 +21,11 @@ class ACineCameraAttachMount : public AActor
 	GENERATED_BODY()
 
 public:
-	ACineCameraAttachMount(const FObjectInitializer& ObjectInitializer);
+	UE_API ACineCameraAttachMount(const FObjectInitializer& ObjectInitializer);
 
-	virtual void Tick(float DeltaTime) override;
-	virtual bool ShouldTickIfViewportsOnly() const override;
-	virtual class USceneComponent* GetDefaultAttachComponent() const override;
+	UE_API virtual void Tick(float DeltaTime) override;
+	UE_API virtual bool ShouldTickIfViewportsOnly() const override;
+	UE_API virtual class USceneComponent* GetDefaultAttachComponent() const override;
 
 	/** Constraint target actor */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Constraint")
@@ -59,23 +61,23 @@ public:
 
 	/** Set bEnableLocationLag */
 	UFUNCTION(BlueprintSetter)
-	void SetEnableLocationLag(bool bEnabled);
+	UE_API void SetEnableLocationLag(bool bEnabled);
 
 	/** Set bEnableRotationLag */
 	UFUNCTION(BlueprintSetter)
-	void SetEnableRotationLag(bool bEnabled);
+	UE_API void SetEnableRotationLag(bool bEnabled);
 
 	/** Set LocationLagSpeed */
 	UFUNCTION(BlueprintSetter)
-	void SetLocationLagSpeed(float Speed);
+	UE_API void SetLocationLagSpeed(float Speed);
 
 	/** Set RotationLagSpeed*/
 	UFUNCTION(BlueprintSetter)
-	void SetRotationLagSpeed(float Speed);
+	UE_API void SetRotationLagSpeed(float Speed);
 
 	/** Set TransformFilter for the internal constraint*/
 	UFUNCTION(BlueprintSetter)
-	void SetTransformFilter(const FTransformFilter& InFilter);
+	UE_API void SetTransformFilter(const FTransformFilter& InFilter);
 
 
 #if WITH_EDITORONLY_DATA
@@ -102,29 +104,29 @@ public:
 #endif 
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
 #endif
 
 	/** Get ParentConstraint object. Returns nullptr if there is no constraint*/
 	UFUNCTION(BlueprintPure, Category = "Constraint")
-	UTickableParentConstraint* GetConstraint();
+	UE_API UTickableParentConstraint* GetConstraint();
 
 	/** Reset constraint offset for location */
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Constraint")
-	void ResetLocationOffset();
+	UE_API void ResetLocationOffset();
 
 	/** Reset constraint offset for rotation */
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Constraint")
-	void ResetRotationOffset();
+	UE_API void ResetRotationOffset();
 
 	/** Zero out rotationX in world space. This can help setting the mount parallel to the ground. */
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Constraint")
-	void ZeroRoll();
+	UE_API void ZeroRoll();
 
 	/** Zero out rotationY in world space. This can help setting the mount parallel to the ground. */
 	UFUNCTION(BlueprintCallable, CallInEditor, Category = "Constraint")
-	void ZeroTilt();
+	UE_API void ZeroTilt();
 
 private:
 	bool bConstraintUpdated = false;
@@ -139,3 +141,4 @@ private:
 
 };
 
+#undef UE_API

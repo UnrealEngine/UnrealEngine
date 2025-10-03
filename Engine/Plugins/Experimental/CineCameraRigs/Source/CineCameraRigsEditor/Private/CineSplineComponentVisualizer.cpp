@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CineSplineComponentVisualizer.h"
+#include "CineSplineComponent.h"
 #include "Internationalization/Text.h"
 #include "Math/Color.h"
 #include "CanvasTypes.h"

@@ -10,6 +10,8 @@
 
 #include "CineCameraRigRail.generated.h"
 
+#define UE_API CINECAMERARIGS_API
+
 class UMovieSceneSequence;
 class UMovieSceneFloatTrack;
 
@@ -40,15 +42,15 @@ enum class ECineCameraRigRailLoopMode : uint8
 };
 
 UCLASS(Blueprintable, Category = "VirtualProduction")
-class CINECAMERARIGS_API ACineCameraRigRail : public ACameraRig_Rail
+class ACineCameraRigRail : public ACameraRig_Rail
 {
 	GENERATED_BODY()
 
 public:
-	ACineCameraRigRail(const FObjectInitializer& ObjectInitializer);
+	UE_API ACineCameraRigRail(const FObjectInitializer& ObjectInitializer);
 
-	virtual void Tick(float DeltaTime) override;
-	virtual void PostLoad() override;
+	UE_API virtual void Tick(float DeltaTime) override;
+	UE_API virtual void PostLoad() override;
 
 	/* Returns CineSplineComponent*/
 	UFUNCTION(BlueprintPure, Category = "Rail Components")
@@ -151,34 +153,34 @@ public:
 
 	/* Set spline mesh material*/
 	UFUNCTION(BlueprintSetter)
-	void SetSplineMeshMaterial(UMaterialInterface* InMaterial);
+	UE_API void SetSplineMeshMaterial(UMaterialInterface* InMaterial);
 
 	/* Set texture used in the spline mesh material */
 	UFUNCTION(BlueprintSetter)
-	void SetSplineMeshTexture(UTexture2D* InTexture);
+	UE_API void SetSplineMeshTexture(UTexture2D* InTexture);
 
 	/* Calculate internal velocity at the given position */
 	UFUNCTION(BlueprintCallable, Category = "CineCameraRigRail")
-	FVector GetVelocityAtPosition(const float InPosition, const float delta = 0.001) const;
+	UE_API FVector GetVelocityAtPosition(const float InPosition, const float delta = 0.001) const;
 
 	/* Set drive mode*/
 	UFUNCTION(BlueprintSetter)
-	void SetDriveMode(ECineCameraRigRailDriveMode InMode);
+	UE_API void SetDriveMode(ECineCameraRigRailDriveMode InMode);
 
 	/* Enable display speed heatmap*/
 	UFUNCTION(BlueprintSetter)
-	void SetDisplaySpeedHeatmap(bool bEnable);
+	UE_API void SetDisplaySpeedHeatmap(bool bEnable);
 
 	/* Returns true if the rig rail is driven by Sequencer */
 	UFUNCTION()
-	bool IsSequencerDriven();
+	UE_API bool IsSequencerDriven();
 
 	/* Set AbsolutePositionOnRail value*/
 	UFUNCTION(BlueprintSetter)
-	void SetAbsolutePositionOnRail(float Value);
+	UE_API void SetAbsolutePositionOnRail(float Value);
 
 #if WITH_EDITOR
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
 protected:
@@ -217,3 +219,5 @@ protected:
 #endif
 
 };
+
+#undef UE_API
