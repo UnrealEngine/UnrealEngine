@@ -568,7 +568,7 @@ void FSceneRenderer::RenderVelocities(
 	{
 		FViewInfo& View = InViews[ViewIndex];
 
-		checkf(!View.Family->EngineShowFlags.StereoMotionVectors,
+		checkf(!(View.Family->EngineShowFlags.StereoMotionVectors && PlatformSupportsOpenXRMotionVectors(View.GetShaderPlatform())),
 			TEXT("Normal velocity rendering is not supported alongside motion vector rendering. If this is causing problems in your project, disable r.Velocity.DirectlyRenderOpenXRMotionVectors."));
 
 		if (View.ShouldRenderView())
@@ -738,7 +738,7 @@ void FSceneRenderer::RenderVelocities(
 void FMobileSceneRenderer::RenderVelocityPass(FRHICommandList& RHICmdList, const FViewInfo& View, const FInstanceCullingDrawParams* InstanceCullingDrawParams)
 {
 	checkSlow(RHICmdList.IsInsideRenderPass());
-	checkf(!View.Family->EngineShowFlags.StereoMotionVectors,
+	checkf(!(View.Family->EngineShowFlags.StereoMotionVectors && PlatformSupportsOpenXRMotionVectors(View.GetShaderPlatform())),
 		TEXT("Normal velocity rendering is not supported alongside motion vector rendering. If this is causing problems in your project, disable r.Velocity.DirectlyRenderOpenXRMotionVectors."));
 
 	if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::Velocity])
