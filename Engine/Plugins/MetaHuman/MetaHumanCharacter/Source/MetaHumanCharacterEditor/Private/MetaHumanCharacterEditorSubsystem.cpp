@@ -4744,7 +4744,7 @@ EImportErrorCode UMetaHumanCharacterEditorSubsystem::ConformBodyFromTemplate(UMe
 		if (ErrorCodeHead != EImportErrorCode::Success)
 		{
 			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Selected head asset must be a SkelMesh or Static Mesh consistent with MetaHuman topology to be imported into MetaHumanCharacter asset"));
-			return ErrorCode;
+			return ErrorCodeHead;
 		}
 		HeadVertices = MeshesMap[EHeadFitToTargetMeshes::Head];
 	}
