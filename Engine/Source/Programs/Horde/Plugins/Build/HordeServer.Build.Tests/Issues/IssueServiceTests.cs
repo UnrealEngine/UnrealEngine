@@ -616,6 +616,9 @@ namespace HordeServer.Tests.Issues
 				IUser john = await UserCollection.FindOrAddUserByLoginAsync("John");
 				_perforce.AddChange(MainStreamId, 160, john, "Description", new string[] { "Engine/Foo/Baz.txt" });
 
+				IUser anne = await UserCollection.FindOrAddUserByLoginAsync("Anne");
+				_perforce.AddChange(MainStreamId, 170, anne, "Description", new string[] { "Engine/Foo/Baz.txt" });
+
 				IJob job = CreateJob(MainStreamId, 170, "Test Build", Graph);
 				await using (TestJsonLogger logger = await CreateLoggerAsync(job, 0, 0))
 				{
@@ -668,6 +671,9 @@ namespace HordeServer.Tests.Issues
 
 				IUser john = await UserCollection.FindOrAddUserByLoginAsync("John");
 				_perforce.AddChange(MainStreamId, 160, john, "Description", new string[] { "Engine/Foo/Baz.txt" });
+
+				IUser anne = await UserCollection.FindOrAddUserByLoginAsync("Anne");
+				_perforce.AddChange(MainStreamId, 170, anne, "Description", new string[] { "Engine/Foo/Baz.txt" });
 
 				IJob job = CreateJob(MainStreamId, 170, "Test Build", Graph);
 				await ParseEventsAsync(job, 0, 0, lines);
@@ -1038,7 +1044,7 @@ namespace HordeServer.Tests.Issues
 		}
 
 		[TestMethod]
-		public async Task EnsureWarningTestAsync()
+		public async Task EnsureNoWarningTestAsync()
 		{
 			// #1
 			// Scenario: Job step completes successfully at CL 105
@@ -1070,7 +1076,7 @@ namespace HordeServer.Tests.Issues
 				Assert.AreEqual(1, anchors[0].LineCount);
 
 				IReadOnlyList<IIssue> issues = await IssueCollection.FindIssuesAsync();
-				Assert.AreEqual(1, issues.Count);
+				Assert.AreEqual(0, issues.Count);
 			}
 		}
 

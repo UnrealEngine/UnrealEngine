@@ -191,7 +191,7 @@ namespace HordeServer.Issues
 		/// <summary>
 		/// Maximum number of changes to query from Perforce in one go
 		/// </summary>
-		const int MaxChanges = 1000;
+		const int MaxChanges = 500;
 
 		record class CompleteStep(JobId JobId, JobStepBatchId BatchId, JobStepId StepId);
 
@@ -1374,7 +1374,7 @@ namespace HordeServer.Issues
 		/// <summary>
 		/// Maximum number of files to look at when looking for suspects
 		/// </summary>
-		const int MaxFilesForSuspects = 1000;
+		const int MaxFilesForSuspects = 100;
 
 		/// <summary>
 		/// Find suspects that can match a given span
@@ -1390,102 +1390,136 @@ namespace HordeServer.Issues
 			using TelemetrySpan span = _tracer.StartActiveSpan($"{nameof(IssueService)}.{nameof(FindSuspectsForSpanAsync)}");
 			
 			List<NewIssueSpanSuspectData> suspects = new List<NewIssueSpanSuspectData>();
-			if (!String.IsNullOrEmpty(fingerprint.ChangeFilter))
+
+			try
 			{
-				_logger.LogDebug("Querying for changes in {StreamName} between {LastSuccess} and {FirstFailure}", streamConfig.Name, lastSuccess, firstFailure);
-
-				// Use fingerprint type to get commit tags and narrow search window
-				List<CommitTag>? tags = null;
-				if (fingerprint.Type.StartsWith("Compile", StringComparison.OrdinalIgnoreCase))
+				if (!String.IsNullOrEmpty(fingerprint.ChangeFilter))
 				{
-					tags = [CommitTag.Code];
-				}
+					ICommit? firstFailureCommit = await _commitService.GetCollection(streamConfig).GetAsync(firstFailure, cancellationToken);
+					ICommit? lastSuccessCommit = await _commitService.GetCollection(streamConfig).GetAsync(lastSuccess, cancellationToken);
 
-				// Get the submitted changes before this job
-				List<ICommit> changes = await _commitService.GetCollection(streamConfig).FindAsync(lastSuccess, includeMinCommit: false, firstFailure, includeMaxCommit: true, MaxChanges, tags, cancellationToken: cancellationToken).ToListAsync(cancellationToken);
-				_logger.LogDebug("Found {NumResults} changes", changes.Count);
-
-				// Get all the parameters used to rank suspects
-				FileFilter filter = new FileFilter(fingerprint.ChangeFilter.Split(";", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
-
-				// Build a set of all the files to include as suspects
-				HashSet<string> suspectFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-				foreach (IssueKey key in fingerprint.Keys)
-				{
-					if (key.Type == IssueKeyType.File)
+					if (firstFailureCommit == null || lastSuccessCommit == null)
 					{
-						suspectFiles.Add(key.Name);
+						_logger.LogError("Failed to get commits for {StreamName}: {LastSuccess} and {FirstFailure}", streamConfig.Name, lastSuccess, firstFailure);
+						return suspects;
 					}
-				}
 
-				if (fingerprint.Metadata != null)
-				{
-					foreach (IssueMetadata metadata in fingerprint.Metadata)
+					TimeSpan delta = lastSuccessCommit.DateUtc - firstFailureCommit.DateUtc;
+					
+					if (delta.TotalDays >= 7)
 					{
-						if (metadata.Key == "File")
+						_logger.LogInformation("Ignoring commits for {StreamName}: {LastSuccess} and {FirstFailure}, delta is {DeltaDays}", streamConfig.Name, lastSuccess, firstFailure.Name, delta.TotalDays);
+						return suspects;
+					}
+
+					_logger.LogDebug("Querying for changes in {StreamName} between {LastSuccess} and {FirstFailure}", streamConfig.Name, lastSuccess, firstFailure);
+
+					// Use fingerprint type to get commit tags and narrow search window
+					List<CommitTag>? tags = null;
+					if (fingerprint.Type.StartsWith("Compile", StringComparison.OrdinalIgnoreCase))
+					{
+						tags = [CommitTag.Code];
+					}
+
+					// Get the submitted changes before this job
+					List<ICommit> changes = await _commitService.GetCollection(streamConfig).FindAsync(lastSuccess, includeMinCommit: false, firstFailure, includeMaxCommit: true, MaxChanges, tags, cancellationToken: cancellationToken).ToListAsync(cancellationToken);
+					_logger.LogDebug("Found {NumResults} changes", changes.Count);
+
+					// Get all the parameters used to rank suspects
+					FileFilter filter = new FileFilter(fingerprint.ChangeFilter.Split(";", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+
+					// Build a set of all the files to include as suspects
+					HashSet<string> suspectFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+					foreach (IssueKey key in fingerprint.Keys)
+					{
+						if (key.Type == IssueKeyType.File)
 						{
-							suspectFiles.Add(metadata.Value);
+							suspectFiles.Add(key.Name);
+						}
+					}
+
+					if (fingerprint.Metadata != null)
+					{
+						foreach (IssueMetadata metadata in fingerprint.Metadata)
+						{
+							if (metadata.Key == "File")
+							{
+								suspectFiles.Add(metadata.Value);
+							}
+						}
+					}
+
+					// Build a set of 'notes' to include as suspects
+					HashSet<string> suspectNotes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+					foreach (IssueKey key in fingerprint.Keys)
+					{
+						if (key.Type == IssueKeyType.Note)
+						{
+							suspectNotes.Add(key.Name);
+						}
+					}
+
+					// Build a set of symbols to include as suspects
+					HashSet<string> suspectSymbols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+					foreach (IssueKey key in fingerprint.Keys)
+					{
+						if (key.Type == IssueKeyType.Symbol)
+						{
+							suspectSymbols.UnionWith(key.Name.Split("::", StringSplitOptions.RemoveEmptyEntries));
+						}
+					}
+
+					DateTime scoringStart = DateTime.Now;
+
+					// Get the filter for changes to include in the suspect list
+					int maxRank = -1;
+					foreach (ICommit commit in changes)
+					{
+						TimeSpan scoringDuration = DateTime.Now - scoringStart;
+						if (scoringDuration.TotalSeconds >= 10)
+						{
+							_logger.LogWarning("Scoring suspect commits took longer than 10 seconds, giving up");
+							break;
+						}
+
+						int rank = -1;
+						try
+						{
+							rank = await GetChangeScoreAsync(commit, filter, suspectFiles, suspectNotes, suspectSymbols, _tracer);
+						}
+						catch (NullReferenceException nullRefEx)
+						{
+							_logger.LogError("Exception ranking suspect change {Commit}: {Message} - {Callstack}", commit.Id, nullRefEx.Message, nullRefEx.StackTrace);
+
+						}
+						catch (EpicGames.Perforce.PerforceException perforceEx)
+						{
+							_logger.LogError("Exception ranking suspect change {Commit}: {Message} - {Callstack}", commit.Id, perforceEx.Message, perforceEx.StackTrace);
+
+							// re-throw any perforce exceptions that aren't known or expected here
+							if (!perforceEx.Message.Contains("does not contain any files in", System.StringComparison.OrdinalIgnoreCase))
+							{
+								throw;
+							}
+						}
+						if (rank > maxRank)
+						{
+							suspects.Clear();
+							maxRank = rank;
+						}
+
+						if (rank == maxRank)
+						{
+							NewIssueSpanSuspectData suspect = new NewIssueSpanSuspectData(commit.Id, commit.AuthorId == UserId.Empty || commit.AuthorId == UserId.Anonymous ? commit.OwnerId : commit.AuthorId);
+							suspect.SourceCommitId = commit.OriginalCommitId;
+							suspects.Add(suspect);
 						}
 					}
 				}
-
-				// Build a set of 'notes' to include as suspects
-				HashSet<string> suspectNotes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-				foreach (IssueKey key in fingerprint.Keys)
-				{
-					if (key.Type == IssueKeyType.Note)
-					{
-						suspectNotes.Add(key.Name);
-					}
-				}
-
-				// Build a set of symbols to include as suspects
-				HashSet<string> suspectSymbols = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-				foreach (IssueKey key in fingerprint.Keys)
-				{
-					if (key.Type == IssueKeyType.Symbol)
-					{
-						suspectSymbols.UnionWith(key.Name.Split("::", StringSplitOptions.RemoveEmptyEntries));
-					}
-				}
-
-				// Get the filter for changes to include in the suspect list
-				int maxRank = -1;
-				foreach (ICommit commit in changes)
-				{
-					int rank = -1;
-					try
-					{
-						rank = await GetChangeScoreAsync(commit, filter, suspectFiles, suspectNotes, suspectSymbols, _tracer);
-					}
-					catch (NullReferenceException nullRefEx)
-					{
-						_logger.LogError("Exception ranking suspect change {Commit}: {Message} - {Callstack}", commit.Id, nullRefEx.Message, nullRefEx.StackTrace);
-
-					}
-					catch (EpicGames.Perforce.PerforceException perforceEx)
-					{
-						_logger.LogError("Exception ranking suspect change {Commit}: {Message} - {Callstack}", commit.Id, perforceEx.Message, perforceEx.StackTrace);
-
-						// re-throw any perforce exceptions that aren't known or expected here
-						if (!perforceEx.Message.Contains("does not contain any files in", System.StringComparison.OrdinalIgnoreCase))
-						{
-							throw;
-						}
-					}
-					if (rank > maxRank)
-					{
-						suspects.Clear();
-						maxRank = rank;
-					}
-
-					if (rank == maxRank)
-					{
-						NewIssueSpanSuspectData suspect = new NewIssueSpanSuspectData(commit.Id, commit.AuthorId == UserId.Empty || commit.AuthorId == UserId.Anonymous ? commit.OwnerId : commit.AuthorId);
-						suspect.SourceCommitId = commit.OriginalCommitId;
-						suspects.Add(suspect);
-					}
-				}
+			}
+			catch (Exception ex)
+			{
+				_logger.LogError(ex, "Exception finding suspects for {StreamName}: {LastSuccess} and {FirstFailure}", streamConfig.Name, lastSuccess, firstFailure.Name);
 			}
 			return suspects;
 		}
