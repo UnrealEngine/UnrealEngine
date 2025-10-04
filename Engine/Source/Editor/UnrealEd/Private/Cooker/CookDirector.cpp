@@ -391,8 +391,6 @@ TMap<FPackageData*, FAssignPackageExtraData> FCookDirector::GetAssignPackageExtr
 		if (GenerationHelper)
 		{
 			ExtraData = GetOrAllocateExtraData(Request);
-			ExtraData->bSkipSaveExistingGenerator = GenerationHelper->IsSkipSaveExistingGenerator();
-			ExtraData->bQueuedGeneratedPackagesFencePassed = GenerationHelper->IsQueuedGeneratedPackagesFencePassed();
 			ExtraData->GeneratorPerPlatformPreviousGeneratedPackages.Reserve(SessionPlatforms.Num());
 			for (const ITargetPlatform* TargetPlatform : SessionPlatforms)
 			{

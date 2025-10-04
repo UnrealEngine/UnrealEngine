@@ -254,11 +254,6 @@ public:
 	 * if not initialized. Does not call Initialize. 
 	 */
 	bool IsSaveGenerator() const;
-	/**
-	 * True if we detected that we need to skip save of the generator package because it was already cooked in the
-	 * basegame and we only need to cook any new generated packages that it has.
-	 */
-	bool IsSkipSaveExistingGenerator() const;
 	/** Accessor for the packages to generate, empty if invalid or TryReportGenerationManifest was not yet called. */
 	TArrayView<FCookGenerationInfo> GetPackagesToGenerate();
 	/** Return the GenerationInfo used to save the generator package's UPackage. Does not call Initialize. */
@@ -308,11 +303,6 @@ public:
 	 * Does not call initialize.
 	 */
 	TArray<FName> ReleaseExternalActorDependencies();
-	/**
-	 * Return whether PumpRequests on the director has processed all of the generated package requests, and we have
-	 * done any followup configuration based on data about those generated packages in previous cooks.
-	 */
-	bool IsQueuedGeneratedPackagesFencePassed() const;
 
 	/**
 	 * Call the Splitter's ReportGenerationManifest and create the PackageDatas. Logs errors and returns false
@@ -357,11 +347,6 @@ public:
 	 * Calls the proper followup events locally and on all Workers. Does not call Initialize.
 	 */
 	void OnRequestFencePassed(UCookOnTheFlyServer& COTFS);
-	/**
-	 * Called on Directors and CookWorkers when we discover that the generator was saved in the basegame and we should
-	 * skip its save in this session but still save any new generatedpackages.
-	 */
-	void OnSkipSaveExistingGenerator();
 	/**
 	 * Called on Directors and Workers when the RequestFence added from EndQueueGeneratedPackages has passed.
 	 * Does not call Initialize.
@@ -622,14 +607,12 @@ private:
 	bool bRequiresGeneratorPackageDestructBeforeResplit = false;
 	bool bReportedManifest = false;
 	bool bSaveGenerator = true;
-	bool bSkipSaveExistingGenerator = false;
 	bool bCurrentGCHasKeptGeneratorPackage = false;
 	bool bCurrentGCHasKeptGeneratorKeepPackages = false;
 	bool bKeepForAllSavedOrGC = false;
 	bool bKeepForCompletedAllSavesMessage = false;
 	bool bNeedConfirmGeneratorPackageDestroyed = false;
 	bool bHasFinishedQueueGeneratedPackages = false;
-	bool bQueuedGeneratedPackagesFencePassed = false;
 	bool bDeferEvents = false;
 	bool bSentAllSavesCompleted = false;
 
@@ -827,11 +810,6 @@ inline bool FGenerationHelper::IsSaveGenerator() const
 	return bSaveGenerator;
 }
 
-inline bool FGenerationHelper::IsSkipSaveExistingGenerator() const
-{
-	return bSkipSaveExistingGenerator;
-}
-
 inline TArrayView<UE::Cook::FCookGenerationInfo> FGenerationHelper::GetPackagesToGenerate()
 {
 	ConditionalInitialize();
@@ -903,11 +881,6 @@ inline TArray<FName> FGenerationHelper::ReleaseExternalActorDependencies()
 	TArray<FName> Result = MoveTemp(ExternalActorDependencies);
 	ExternalActorDependencies.Empty();
 	return Result;
-}
-
-inline bool FGenerationHelper::IsQueuedGeneratedPackagesFencePassed() const
-{
-	return bQueuedGeneratedPackagesFencePassed;
 }
 
 inline const TMap<FName, FAssetPackageData>& FGenerationHelper::GetPreviousGeneratedPackages(
