@@ -390,7 +390,18 @@ bool FMediaPlateEditorToolkit::CanHandleMediaPlateEvent(EMediaPlateEventState In
 {
 	if (MediaPlate)
 	{
-		return FMediaPlateCustomization::IsMediaPlateEventAllowedForPlayer(InState, MediaPlate->GetMediaPlayer());
+		switch (InState)
+		{
+			case EMediaPlateEventState::Next:
+				return (MediaPlate->GetMediaPlaylist() != nullptr)
+					&& (MediaPlate->GetMediaPlaylist()->Num() > 1);
+			case EMediaPlateEventState::Previous:
+				return (MediaPlate->GetMediaPlaylist() != nullptr)
+					&& (MediaPlate->GetMediaPlaylist()->Num() > 1)
+					&& (MediaPlate->PlaylistIndex > 0); // Match UMediaPlateComponent::Previous() conditions.
+		default:
+			return FMediaPlateCustomization::IsMediaPlateEventAllowedForPlayer(InState, MediaPlate->GetMediaPlayer());	
+		}
 	}
 	return false;
 }
