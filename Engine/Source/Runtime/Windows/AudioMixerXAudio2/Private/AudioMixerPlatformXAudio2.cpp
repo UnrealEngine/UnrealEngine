@@ -226,6 +226,9 @@ namespace Audio
 	
 	bool FMixerPlatformXAudio2::PostDeviceSwap()
 	{
+		// Once the context is handed off to the device swap routine (either async or synchronous),
+		// it should no longer be valid.
+		check(!DeviceSwapContext.IsValid());
 		bool bDidSucceed = false;
 		const FXAudio2DeviceSwapResult* DeviceSwapResult = static_cast<const FXAudio2DeviceSwapResult*>(GetDeviceSwapResult());
 		
@@ -280,19 +283,6 @@ namespace Audio
 		return bDidSucceed;
 	}
 	
-	void FMixerPlatformXAudio2::ResumePlaybackOnNewDevice()
-	{
-		if (DeviceSwapContext.IsValid())
-		{
-			// If another device swap was requested, don't bother resuming playback
-			AudioStreamInfo.StreamState = EAudioOutputStreamState::SwappingDevice;
-			UE_LOG(LogAudioMixer, Display, TEXT("FMixerPlatformXAudio2::ResumePlaybackOnNewDevice - device swap requested during previous device swap...not resuming audio"));
-		}
-		else
-		{
-			FAudioMixerPlatformSwappable::ResumePlaybackOnNewDevice();
-		}
-	}
 
 	void FMixerPlatformXAudio2::SynchronousDeviceSwap()
 	{

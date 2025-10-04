@@ -227,25 +227,6 @@ namespace Audio
 
 	enum class EDeviceEndpointType { Unknown, Render, Capture };
 
-	enum class EAudioDeviceRole
-	{
-		Console,
-		Multimedia,
-		Communications,
-
-		COUNT,
-	};
-
-	enum class EAudioDeviceState
-	{
-		Active,
-		Disabled,
-		NotPresent,
-		Unplugged,
-
-		COUNT,
-	};
-
 	// Interface for Caching Device Info.
 	class IAudioPlatformDeviceInfoCache
 	{
@@ -253,7 +234,6 @@ namespace Audio
 		// Pure Interface. 
 		virtual ~IAudioPlatformDeviceInfoCache() = default;
 			
-		virtual FName GetDefaultOutputDevice(EAudioDeviceRole InRole) const = 0;
 		virtual TOptional<FAudioPlatformDeviceInfo> FindActiveOutputDevice(FName InDeviceID) const = 0;
 		virtual TArray<FAudioPlatformDeviceInfo> GetAllActiveOutputDevices() const = 0;
 		virtual TOptional<FAudioPlatformDeviceInfo> FindDefaultOutputDevice() const = 0;
@@ -263,9 +243,6 @@ namespace Audio
 
 		/** Returns an array of logical audio devices which, when combined, form an aggregate device. */
 		virtual TArray<FAudioPlatformDeviceInfo> GetLogicalAggregateDevices(const FName InHardwareId, const EDeviceEndpointType InEndpointType) const = 0;
-
-		/** Refresh the data in the cache */
-		virtual void Refresh() = 0;
 	};
 
 	/** Defines parameters needed for opening a new audio stream to device. */
@@ -348,6 +325,25 @@ namespace Audio
 			NumBuffers = 2;
 			NumOutputFrames = 0;
 		}
+	};
+
+	enum class EAudioDeviceRole
+	{
+		Console,
+		Multimedia,
+		Communications,
+
+		COUNT,
+	};
+
+	enum class EAudioDeviceState
+	{
+		Active,
+		Disabled,
+		NotPresent,
+		Unplugged,
+
+		COUNT,
 	};
 
 	/** Struct used to store render time analysis data. */
@@ -548,12 +544,6 @@ namespace Audio
 
 		/** Sends a command to swap which output device is being used */
 		virtual bool RequestDeviceSwap(const FString& DeviceID, bool bInForce, const TCHAR* InReason = nullptr) { return false; }
-
-		/** Protects device swap related resources during device swaps */
-		virtual void LockDeviceSwap() {}
-
-		/** Unprotects device swap resources. Balance with LockDeviceSwap() */
-		virtual void UnlockDeviceSwap() {}
 
 		/** Returns the platform device info of the currently open audio stream. */
 		virtual FAudioPlatformDeviceInfo GetPlatformDeviceInfo() const = 0;
@@ -816,8 +806,6 @@ namespace Audio
 
 		//~ Begin IAudioMixerPlatformInterface
 		UE_API virtual bool RequestDeviceSwap(const FString& DeviceID, const bool bInForce, const TCHAR* InReason) override;
-		virtual void LockDeviceSwap() override { DeviceSwapCriticalSection.Lock(); }
-		virtual void UnlockDeviceSwap() override { DeviceSwapCriticalSection.Unlock(); }
 		UE_API virtual bool CheckAudioDeviceChange() override;
 		UE_API virtual bool MoveAudioStreamToNewAudioDevice() override;
 		UE_API virtual void ResumePlaybackOnNewDevice() override;
@@ -870,30 +858,6 @@ namespace Audio
 		double LastDeviceSwapTime = 0.0;
 	};
 
-	class FScopedDeviceSwapLock final
-	{
-	public:
-		FScopedDeviceSwapLock() = delete;
-		explicit FScopedDeviceSwapLock(IAudioMixerPlatformInterface* InPlatform)
-			: AudioMixerPlatform(InPlatform)
-		{
-			if (AudioMixerPlatform)
-			{
-				AudioMixerPlatform->LockDeviceSwap();
-			}
-		}
-
-		~FScopedDeviceSwapLock()
-		{
-			if (AudioMixerPlatform)
-			{
-				AudioMixerPlatform->UnlockDeviceSwap();
-			}
-		}
-
-	private:
-		IAudioMixerPlatformInterface* AudioMixerPlatform = nullptr;
-	};
 }
 
 /**
