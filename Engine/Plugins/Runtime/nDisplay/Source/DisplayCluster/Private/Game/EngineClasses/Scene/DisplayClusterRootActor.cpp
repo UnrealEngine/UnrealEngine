@@ -1206,20 +1206,20 @@ void ADisplayClusterRootActor::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 }
 
-void ADisplayClusterRootActor::TickPreviewRenderer()
+bool ADisplayClusterRootActor::PreparePreviewRendererSettings(FDisplayClusterViewport_PreviewSettings& OutPreviewSettings) const
 {
 	const bool bIsPrimaryRootActor = IsPrimaryRootActor();
 	const bool bIsRunningDisplayCluster = IsRunningDisplayCluster();
 
 	// Get preview settings from the this actor current source
 	// as they may already be configured externally, so just get the preview settings from the current source
-	FDisplayClusterViewport_PreviewSettings NewPreviewSettings = GetPreviewSettings();
+	OutPreviewSettings = GetPreviewSettings();
 
 	const bool bIsRunningPIE = IsRunningPIE();
 	const bool bIsRunningGame = IsRunningGame();
 
 	// RootActor can have a preview in the scene
-	bool bEnablePreviewInScene = NewPreviewSettings.bPreviewEnable;
+	bool bEnablePreviewInScene = OutPreviewSettings.bPreviewEnable;
 	bool bPreviewInGame = false;
 
 	if (bIsRunningPIE)
@@ -1229,11 +1229,14 @@ void ADisplayClusterRootActor::TickPreviewRenderer()
 		if (IsPrimaryRootActorForPIE())
 		{
 			bEnablePreviewInScene = false;
+
+			// Disable frustum rendering in PIE
+			OutPreviewSettings.bPreviewICVFXFrustums = false;
 		}
 		else
 		{
 			// When running in a game or PIE, a special flag is required to show a preview for PIE/Standalone/Package
-			bEnablePreviewInScene = NewPreviewSettings.bPreviewEnable && NewPreviewSettings.bPreviewInGameEnable;
+			bEnablePreviewInScene = OutPreviewSettings.bPreviewEnable && OutPreviewSettings.bPreviewInGameEnable;
 		}
 	}
 	else if (bIsRunningGame || bIsRunningDisplayCluster)
@@ -1249,17 +1252,9 @@ void ADisplayClusterRootActor::TickPreviewRenderer()
 		else
 		{
 			// When running in a game or PIE, a special flag is required to show a preview for PIE/Standalone/Package
-			bEnablePreviewInScene = NewPreviewSettings.bPreviewEnable && NewPreviewSettings.bPreviewInGameEnable;
+			bEnablePreviewInScene = OutPreviewSettings.bPreviewEnable && OutPreviewSettings.bPreviewInGameEnable;
 		}
 	}
-
-#if WITH_EDITOR
-	if (bMoviePipelineRenderPass)
-	{
-		// Disable preview rendering for RootActor used in MRQ
-		bEnablePreviewInScene = false;
-	}
-#endif
 
 	if (GetGameInstance() && GetGameInstance()->IsDedicatedServerInstance())
 	{
@@ -1267,32 +1262,57 @@ void ADisplayClusterRootActor::TickPreviewRenderer()
 		bEnablePreviewInScene = false;
 	}
 
-	if (bPreviewInGame && !NewPreviewSettings.bPreviewInGameRenderFrustum)
+	if (bPreviewInGame && !OutPreviewSettings.bPreviewInGameRenderFrustum)
 	{
 		// Disable frustum preview rendering in game
-		NewPreviewSettings.bPreviewICVFXFrustums = false;
+		OutPreviewSettings.bPreviewICVFXFrustums = false;
 	}
 
 	if (!bEnablePreviewInScene)
 	{
 		// Disable preview rendering
-		NewPreviewSettings.bPreviewEnable = false;
+		OutPreviewSettings.bPreviewEnable = false;
 	}
 
 	// To use the `HoldoutComposite` plugin, a post-process is required
-	if (!NewPreviewSettings.bPreviewEnablePostProcess)
+	if (!OutPreviewSettings.bPreviewEnablePostProcess)
 	{
-		NewPreviewSettings.bPreviewEnableHoldoutComposite = false;
+		OutPreviewSettings.bPreviewEnableHoldoutComposite = false;
 	}
 
 	// The HoldoutComposite plugin requires special project settings.
-	if (NewPreviewSettings.bPreviewEnableHoldoutComposite
-	&& !UCompositeCoreSubsystem::IsProjectSettingsValid())
+	if (OutPreviewSettings.bPreviewEnableHoldoutComposite
+		&& !UCompositeCoreSubsystem::IsProjectSettingsValid())
 	{
-		NewPreviewSettings.bPreviewEnableHoldoutComposite = false;
+		OutPreviewSettings.bPreviewEnableHoldoutComposite = false;
 
 		// In this particular case, also disable the postprocess.
-		NewPreviewSettings.bPreviewEnablePostProcess = false;
+		OutPreviewSettings.bPreviewEnablePostProcess = false;
+	}
+
+	return bEnablePreviewInScene;
+}
+
+void ADisplayClusterRootActor::TickPreviewRenderer()
+{
+	FDisplayClusterViewport_PreviewSettings NewPreviewSettings;
+	bool bEnablePreviewInScene = PreparePreviewRendererSettings(NewPreviewSettings);
+
+	if (IDisplayClusterViewportManager* ViewportManager = bEnablePreviewInScene ? GetOrCreateViewportManager() : GetViewportManager())
+	{
+		// Disable preview rendering if this DCRA is under an exclusive lock.
+		if (ViewportManager->GetConfiguration().IsExclusiveLocked())
+		{
+			// Disable preview in scene
+			NewPreviewSettings.bPreviewEnable = false;
+			bEnablePreviewInScene = false;
+		}
+
+		// Update preview settings to new
+		ViewportManager->GetConfiguration().SetPreviewSettings(NewPreviewSettings);
+
+		// Stop preview rendering
+		ViewportManager->GetViewportManagerPreview().UpdateEntireClusterPreviewRender(bEnablePreviewInScene);
 	}
 
 #if WITH_EDITOR
@@ -1303,16 +1323,6 @@ void ADisplayClusterRootActor::TickPreviewRenderer()
 		StageIsosphereComponent->SetVisibility(bShowStageIsosphere);
 	}
 #endif
-
-	// Update entire cluster preview rendering
-	if (IDisplayClusterViewportManager* ViewportManager = bEnablePreviewInScene ? GetOrCreateViewportManager() : GetViewportManager())
-	{
-		// Update preview settings to new
-		ViewportManager->GetConfiguration().SetPreviewSettings(NewPreviewSettings);
-
-		// Stop preview rendering
-		ViewportManager->GetViewportManagerPreview().UpdateEntireClusterPreviewRender(bEnablePreviewInScene);
-	}
 
 	// Update RootActor visibility for game
 	SetActorHiddenInGame(!bEnablePreviewInScene);

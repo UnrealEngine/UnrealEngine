@@ -324,6 +324,24 @@ EDisplayClusterRenderFrameMode FDisplayClusterViewportConfiguration::GetRenderMo
 	return EDisplayClusterRenderFrameMode::PIE_Mono;
 }
 
+bool FDisplayClusterViewportConfiguration::IsExclusiveLocked() const
+{
+#if WITH_EDITOR
+	// Use the DCRA in scene to ensure that all proxies comply with its rules.
+	// (ICVFX Panel, EpicStageApp, etc.)
+	if (ADisplayClusterRootActor* SceneRootActor = GetRootActor(EDisplayClusterRootActorType::Scene))
+	{
+		// MRQ requires exclusivity: preview and proxies cannot use or modify the DCRA in scene.
+		if (SceneRootActor->bMoviePipelineRenderPass)
+		{
+			return true;
+		}
+	}
+#endif
+
+	return false;
+}
+
 bool FDisplayClusterViewportConfiguration::IsMediaAvailable() const
 {
 	// Media is not available in DCRA preview.

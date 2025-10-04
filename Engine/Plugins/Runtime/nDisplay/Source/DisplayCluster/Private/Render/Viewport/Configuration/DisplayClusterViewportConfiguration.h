@@ -100,6 +100,8 @@ public:
 		return RenderFrameSettings.IsPreviewInGameEnabled();
 	}
 
+	virtual bool IsExclusiveLocked() const override;
+
 	virtual const float GetWorldToMeters() const override;
 	// ~~END IDisplayClusterViewportConfiguration
 

@@ -458,6 +458,16 @@ public:
 	*/
 	FDisplayClusterViewport_PreviewSettings GetPreviewSettings(bool bIgnorePreviewSetttingsSource = false) const;
 
+private:
+	/**
+	* Prepares new preview settings.
+	* (Access preview settings as read-only data; does not alter DCRA)
+	*
+	* @param OutPreviewSettings  Filled with the prepared settings.
+	* @return True if preview rendering should proceed, false otherwise.
+	*/
+	bool PreparePreviewRendererSettings(FDisplayClusterViewport_PreviewSettings& OutPreviewSettings) const;
+
 //////////////////////////////////////////////////////////////////////////////////////////////
 // EDITOR RELATED SETTINGS
 //////////////////////////////////////////////////////////////////////////////////////////////

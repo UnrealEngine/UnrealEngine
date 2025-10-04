@@ -108,8 +108,13 @@ void FDisplayClusterViewportConfigurationHelpers::UpdateBaseViewportSetting(FDis
 		InOutRenderSettings.GPUIndex = InConfigurationViewport.GPUIndex;
 		InOutRenderSettings.OverlapOrder = InConfigurationViewport.OverlapOrder;
 
+		if (DstViewport.Configuration->GetRenderFrameSettings().bEnableAlphaOutput)
+		{
+			InOutRenderSettings.bWarpBlendRenderAlphaChannel = true;
+		}
+
 		// update viewport remap data
-		DstViewport.UpdateConfiguration_ViewportRemap(InConfigurationViewport.ViewportRemap);
+		DstViewport.UpdateConfiguration_ViewportRemap(InConfigurationViewport.ViewportRemap); 
 	}
 
 	const FDisplayClusterConfigurationViewport_RenderSettings& InRenderSettings = InConfigurationViewport.RenderSettings;

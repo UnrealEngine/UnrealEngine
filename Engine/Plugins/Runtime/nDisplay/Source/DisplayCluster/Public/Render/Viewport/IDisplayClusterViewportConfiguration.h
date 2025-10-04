@@ -143,6 +143,18 @@ public:
 	virtual bool IsPreviewInGameEnabled() const = 0;
 
 	/**
+	* Returns true if this DCRA is under an exclusive lock.
+	* While exclusively locked:
+	*  - No proxy actors may use this DCRA simultaneously.
+	*  - Default scene preview rendering is disabled.
+	*  - PIE rendering is disabled.
+	*
+	* Intended for scenarios where a system (e.g. Movie Render Queue) requires
+	* sole ownership of the DCRA without interference.
+	*/
+	virtual bool IsExclusiveLocked() const = 0;
+
+	/**
 	 * Checks whether the current cluster node is rendering offscreen (headless).
 	 * 
 	 * Note: The DCRA can render in both Preview and Runtime Cluster modes at the same time.

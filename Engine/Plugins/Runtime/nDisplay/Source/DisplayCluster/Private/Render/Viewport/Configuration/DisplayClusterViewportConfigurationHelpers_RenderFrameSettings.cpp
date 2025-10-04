@@ -80,21 +80,51 @@ static FAutoConsoleVariableRef CVarDisplayClusterAlphaChannelCaptureMode(
 	ECVF_RenderThreadSafe
 );
 
+int32 GDisplayClusterEnableAlphaChannelRendering = 0;
+static FAutoConsoleVariableRef CVarDisplayClusterEnableAlphaChannelRendering(
+	TEXT("DC.EnableAlphaChannelRendering"),
+	GDisplayClusterEnableAlphaChannelRendering,
+	TEXT("Enable alpha output for all viewports (0 = disabled, 1 = enabled)\n")
+	TEXT("Requires CVar 'r.PostProcessing.PropagateAlpha' to be enabled.\n"),
+	ECVF_RenderThreadSafe
+);
+
+namespace UE::DisplayClusterViewport::Configuration::RenderFrameSettings
+{
+	/**
+	* Returns true if "Alpha Output" is enabled in Project Settings
+	* (backed by the CVar r.PostProcessing.PropagateAlpha).
+	*/
+	static bool IsProjectSettingAlphaOutputEnabled()
+	{
+		static const auto CVarPropagateAlpha = IConsoleManager::Get().FindConsoleVariable(TEXT("r.PostProcessing.PropagateAlpha"));
+		if (CVarPropagateAlpha)
+		{
+			const bool bPropagateAlpha = CVarPropagateAlpha->GetBool();
+
+			return bPropagateAlpha;
+		}
+
+		return false;
+	}
+};
+
 ///////////////////////////////////////////////////////////////////
 // FDisplayClusterViewportConfiguration
 ///////////////////////////////////////////////////////////////////
 EDisplayClusterRenderFrameAlphaChannelCaptureMode FDisplayClusterViewportConfigurationHelpers_RenderFrameSettings::GetAlphaChannelCaptureMode()
 {
-	ECVarDisplayClusterAlphaChannelCaptureMode AlphaChannelCaptureMode = (ECVarDisplayClusterAlphaChannelCaptureMode)FMath::Clamp(GDisplayClusterAlphaChannelCaptureMode, 0, (int32)ECVarDisplayClusterAlphaChannelCaptureMode::COUNT - 1);
+	using namespace UE::DisplayClusterViewport::Configuration::RenderFrameSettings;
 
-	static const auto CVarPropagateAlpha = IConsoleManager::Get().FindConsoleVariable(TEXT("r.PostProcessing.PropagateAlpha"));
-	const bool bPropagateAlpha = CVarPropagateAlpha->GetBool();
-
+	const ECVarDisplayClusterAlphaChannelCaptureMode AlphaChannelCaptureMode = (ECVarDisplayClusterAlphaChannelCaptureMode)FMath::Clamp(GDisplayClusterAlphaChannelCaptureMode, 0, (int32)ECVarDisplayClusterAlphaChannelCaptureMode::COUNT - 1);
 	switch (AlphaChannelCaptureMode)
 	{
 	case ECVarDisplayClusterAlphaChannelCaptureMode::ThroughTonemapper:
-		// Disable alpha capture if PropagateAlpha not valid
-		return bPropagateAlpha ? EDisplayClusterRenderFrameAlphaChannelCaptureMode::ThroughTonemapper : EDisplayClusterRenderFrameAlphaChannelCaptureMode::None;
+		return IsProjectSettingAlphaOutputEnabled()
+			// Capture alpha as processed through the tonemapper.
+			? EDisplayClusterRenderFrameAlphaChannelCaptureMode::ThroughTonemapper
+			// Disable alpha capture when r.PostProcessing.PropagateAlpha is not enabled.
+			: EDisplayClusterRenderFrameAlphaChannelCaptureMode::None;
 
 	case ECVarDisplayClusterAlphaChannelCaptureMode::FXAA:
 		return EDisplayClusterRenderFrameAlphaChannelCaptureMode::FXAA;
@@ -118,6 +148,8 @@ bool FDisplayClusterViewportConfigurationHelpers_RenderFrameSettings::UpdateRend
 	const FString& InClusterNodeId,
 	FDisplayClusterViewportConfiguration& InOutConfiguration)
 {
+	using namespace UE::DisplayClusterViewport::Configuration::RenderFrameSettings;
+
 	ADisplayClusterRootActor* ConfigurationRootActor = InOutConfiguration.GetRootActor(EDisplayClusterRootActorType::Configuration);
 	if (!(ConfigurationRootActor))
 	{
@@ -144,6 +176,12 @@ bool FDisplayClusterViewportConfigurationHelpers_RenderFrameSettings::UpdateRend
 
 	// Support alpha channel capture
 	NewRenderFrameSettings.AlphaChannelCaptureMode = GetAlphaChannelCaptureMode();
+
+	// True if alpha channel should be written to all viewport outputs.
+	// Note: Controlled by "DC.EnableAlphaChannelRendering" and "r.PostProcessing.PropagateAlpha".
+	NewRenderFrameSettings.bEnableAlphaOutput =
+		GDisplayClusterEnableAlphaChannelRendering
+		&& IsProjectSettingAlphaOutputEnabled();
 
 	// Update RenderFrame configuration
 	const FDisplayClusterConfigurationRenderFrame& InRenderFrameConfiguration = ConfigurationRootActor->GetRenderFrameSettings();

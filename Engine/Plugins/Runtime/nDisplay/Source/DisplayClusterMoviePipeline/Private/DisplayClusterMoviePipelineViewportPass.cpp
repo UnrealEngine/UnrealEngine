@@ -94,16 +94,16 @@ UDisplayClusterMoviePipelineViewportPassBase::UDisplayClusterMoviePipelineViewpo
 	bAllowCameraAspectRatio = false;
 }
 
+ADisplayClusterRootActor* UDisplayClusterMoviePipelineViewportPassBase::GetRootActor() const
+{
+	return RootActorWeakPtr.Get();
+}
+
 void UDisplayClusterMoviePipelineViewportPassBase::SetupImpl(const MoviePipeline::FMoviePipelineRenderPassInitSettings& InPassInitSettings)
 {
 	if (InitializeDisplayCluster())
 	{
-		check(DCRootActor);
-
-#if WITH_EDITORONLY_DATA
-		// Save current DCRA preview settings, and disable preview rendering until MRQ render is done
-		DCRootActor->bMoviePipelineRenderPass = true;
-#endif
+		check(GetRootActor());
 	}
 
 	Super::SetupImpl(InPassInitSettings);
@@ -111,14 +111,6 @@ void UDisplayClusterMoviePipelineViewportPassBase::SetupImpl(const MoviePipeline
 
 void UDisplayClusterMoviePipelineViewportPassBase::TeardownImpl()
 {
-	// Restore original preview value for DCRA actor
-	if (DCRootActor)
-	{
-#if WITH_EDITORONLY_DATA
-		DCRootActor->bMoviePipelineRenderPass = false;
-#endif
-	}
-
 	ReleaseDisplayCluster();
 
 	Super::TeardownImpl();
@@ -296,6 +288,8 @@ FSceneView* UDisplayClusterMoviePipelineViewportPassBase::GetSceneViewForSampleS
 
 	const int32 InViewportIndex = InOutSampleState.OutputState.CameraIndex;
 	FString ViewportId;
+
+	ADisplayClusterRootActor* DCRootActor = GetRootActor();
 	if (DCRootActor && GetViewportId(InViewportIndex, ViewportId))
 	{
 		UMoviePipelineExecutorShot* CurrentShot = GetPipeline()->GetActiveShotList()[GetPipeline()->GetCurrentShotIndex()];
@@ -356,6 +350,8 @@ void UDisplayClusterMoviePipelineViewportPassBase::PostRendererSubmission(const 
 	{
 		const int32 InViewportIndex = InSampleState.OutputState.CameraIndex;
 		FString ViewportId;
+
+		ADisplayClusterRootActor* DCRootActor = GetRootActor();
 		if (DCRootActor && GetViewportId(InViewportIndex, ViewportId))
 		{
 			if (FRenderTarget* RenderTarget = InCanvas.GetRenderTarget())
@@ -436,14 +432,20 @@ void UDisplayClusterMoviePipelineViewportPassBase::GetViewportCutOffset(const FM
 
 void UDisplayClusterMoviePipelineViewportPassBase::ReleaseDisplayCluster()
 {
+	ADisplayClusterRootActor* DCRootActor = GetRootActor();
 	if (DCRootActor)
 	{
 		// Delete all used rendering resources
 		DCRootActor->RemoveViewportManager();
+
+#if WITH_EDITORONLY_DATA
+		// Exit from the exclusive mode for MRQ rendering.
+		DCRootActor->bMoviePipelineRenderPass = false;
+#endif
 	}
 
 	// Reset all runtime values
-	DCRootActor = nullptr;
+	RootActorWeakPtr.Reset();
 
 	bFrameWarpBlend = false;
 
@@ -470,7 +472,7 @@ bool UDisplayClusterMoviePipelineViewportPassBase::InitializeDisplayCluster()
 	{
 		if (UDisplayClusterMoviePipelineSettings* DCMoviePipelineSettings = GetPipeline()->FindOrAddSettingForShot<UDisplayClusterMoviePipelineSettings>(CurrentShot))
 		{
-			DCRootActor = DCMoviePipelineSettings->GetRootActor(CurrentWorld);
+			ADisplayClusterRootActor* DCRootActor = DCMoviePipelineSettings->GetRootActor(CurrentWorld);
 			if (DCRootActor == nullptr)
 			{
 				UE_LOG(LogMovieRenderPipeline, Error, TEXT("Failed to find nDisplay RootActor"));
@@ -487,16 +489,18 @@ bool UDisplayClusterMoviePipelineViewportPassBase::InitializeDisplayCluster()
 
 			if (IDisplayClusterViewportManager* ViewportManager = DCRootActor->GetOrCreateViewportManager())
 			{
-				// Get preview settings from DCRootActor properties
-				FDisplayClusterViewport_PreviewSettings NewPreviewSettings = DCRootActor->GetPreviewSettings(true);
-				NewPreviewSettings.bPreviewEnable = false;
-
-				// Don't use preview settings for MRQ rendering (same as for game)
-				ViewportManager->GetConfiguration().SetPreviewSettings(NewPreviewSettings);
-
 				// Update local node viewports (update\create\delete) and build new render frame
 				if (ViewportManager->GetConfiguration().UpdateConfigurationForViewportsList(EDisplayClusterRenderFrameMode::MRQ_Mono, GetWorld(), DisplayClusterViewports))
 				{
+
+#if WITH_EDITORONLY_DATA
+					// Enter to the exclusive mode for MRQ rendering.
+					DCRootActor->bMoviePipelineRenderPass = true;
+#endif
+
+					// Finally set this DCRA for rendering
+					RootActorWeakPtr = DCRootActor;
+
 					return true;
 				}
 			}
@@ -511,6 +515,7 @@ bool UDisplayClusterMoviePipelineViewportPassBase::InitializeDisplayCluster()
 
 bool UDisplayClusterMoviePipelineViewportPassBase::GetViewportId(int32 InViewportIndex, FString& OutViewportId) const
 {
+	ADisplayClusterRootActor* DCRootActor = GetRootActor();
 	if (DCRootActor && InViewportIndex >= 0 && InViewportIndex < DisplayClusterViewports.Num())
 	{
 		OutViewportId = DisplayClusterViewports[InViewportIndex];
@@ -523,6 +528,7 @@ bool UDisplayClusterMoviePipelineViewportPassBase::GetViewportId(int32 InViewpor
 
 IDisplayClusterViewport* UDisplayClusterMoviePipelineViewportPassBase::GetAndCalculateDisplayClusterViewport(const FMoviePipelineRenderPassMetrics& InSampleState, const FString& InViewportId, const FIntPoint& InDestSize, const uint32 InContextNum, FDisplayClusterViewInfo& OutView)
 {
+	ADisplayClusterRootActor* DCRootActor = GetRootActor();
 	check(DCRootActor);
 	
 	UWorld* CurrentWorld = GetWorld();
@@ -558,12 +564,18 @@ IDisplayClusterViewport* UDisplayClusterMoviePipelineViewportPassBase::GetAndCal
 			RenderSettings.bDisableCustomFrustumFeature = true;
 			RenderSettings.bDisableFrustumOverscanFeature = true;
 
+			// Preserve AlphaOutput for MRQ (based on bAccumulatorIncludesAlpha).
+			RenderSettings.bWarpBlendRenderAlphaChannel = bAccumulatorIncludesAlpha;
+
 			DCViewport->SetRenderSettings(RenderSettings);
 		}
 
 		FDisplayClusterRenderFrame RenderFrame;
 		if (ViewportManager->BeginNewFrame(GameViewportClient->Viewport, RenderFrame))
 		{
+			// Initialize frame for render (update proxies data)
+			ViewportManager->InitializeNewFrame();
+
 			// Obtaining the internal viewpoint for a given viewport with stereo eye offset distance.
 			FMinimalViewInfo ViewInfo;
 			if (!DCViewport->SetupViewPoint(InContextNum, ViewInfo))
