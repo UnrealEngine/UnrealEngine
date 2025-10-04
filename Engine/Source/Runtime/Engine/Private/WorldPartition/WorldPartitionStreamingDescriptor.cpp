@@ -318,7 +318,10 @@ TMap<FName, TArray<FName>> FStreamingDescriptor::GenerateWorldPluginPackagesList
 			FName PluginName = FName(FPathViews::GetMountPointNameFromPath(ExternalStreamingObject));			
 			FName PackageName = FName(ExternalStreamingObject);
 
-			PluginPackages.FindOrAdd(PluginName).Add(PackageName);
+			// Temporary Workaround to avoid cooker crash: Remove the addition of these packages since it affects
+			// package contents and causes the two cook sessions to disagree about the .umap or .uasset extension
+			// and triggers a cooker assertion in the second cook that finds the discrepency
+			// PluginPackages.FindOrAdd(PluginName).Add(PackageName);
 		}
 	}
 
