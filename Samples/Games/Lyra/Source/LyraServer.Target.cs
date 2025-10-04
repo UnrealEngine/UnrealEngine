@@ -15,5 +15,7 @@ public class LyraServerTarget : TargetRules
 		LyraGameTarget.ApplySharedLyraTargetSettings(this);
 
 		bUseChecksInShipping = true;
+
+		GlobalDefinitions.Add("UE_GAME_FEATURE_PLUGIN_DETAILS_USE_UTF8_STRING=1");
 	}
 }
