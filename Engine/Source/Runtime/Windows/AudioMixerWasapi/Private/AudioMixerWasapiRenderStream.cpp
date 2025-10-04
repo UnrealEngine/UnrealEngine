@@ -50,7 +50,6 @@ namespace Audio
 			return false;
 		}
 
-#if PLATFORM_WINDOWS
 		AudioClientProperties ClientProperties = {};
 		ClientProperties.cbSize = sizeof(AudioClientProperties);
 		ClientProperties.bIsOffload = false;
@@ -64,7 +63,6 @@ namespace Audio
 			// Not all clients support raw mode. Log warning and continue.
 			UE_LOG(LogAudioMixerWasapi, Warning, TEXT("InitializeHardware failed SetClientProperties %s"), *AudioClientErrorToFString(Result));
 		}
-#endif //PLATFORM_WINDOWS
 		
 		WAVEFORMATEX* MixFormat = nullptr;
 		Result = TempAudioClient->GetMixFormat(&MixFormat);
