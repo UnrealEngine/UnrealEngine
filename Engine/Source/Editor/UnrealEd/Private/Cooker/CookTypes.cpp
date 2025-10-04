@@ -1163,20 +1163,3 @@ const TCHAR* LexToString(UE::Cook::ECookResult CookResult)
 		return TEXT("Invalid");
 	}
 }
-
-void ParseBoolParamOrValue(const TCHAR* CommandLine, const TCHAR* ParamNameNoDashOrEquals, bool& bInOutValue)
-{
-	FString ParamText;
-	TStringBuilder<256> ParamStr(InPlace, TEXT("-"), ParamNameNoDashOrEquals, TEXT("="));
-	if (FParse::Value(CommandLine, *ParamStr, ParamText))
-	{
-		LexFromString(bInOutValue, *ParamText);
-		return;
-	}
-	bool bParamWithNoValuePresent = FParse::Param(CommandLine, ParamNameNoDashOrEquals);
-	if (bParamWithNoValuePresent)
-	{
-		bInOutValue = true;
-		return;
-	}
-}

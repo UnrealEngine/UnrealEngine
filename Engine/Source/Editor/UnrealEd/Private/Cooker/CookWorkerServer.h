@@ -53,8 +53,6 @@ struct FAssignPackageExtraData
 {
 	TMap<const ITargetPlatform*, TMap<FName, FAssetPackageData>> GeneratorPerPlatformPreviousGeneratedPackages;
 	TArray<UE::CompactBinaryTCP::FMarshalledMessage> PerPackageCollectorMessages;
-	bool bSkipSaveExistingGenerator = false;
-	bool bQueuedGeneratedPackagesFencePassed = false;
 };
 
 /** Class in a Director process that communicates over a Socket with FCookWorkerClient in a CookWorker process. */
@@ -269,8 +267,6 @@ struct FAssignPackageData
 	TArray<UE::CompactBinaryTCP::FMarshalledMessage> PerPackageCollectorMessages;
 	ICookPackageSplitter::EGeneratedRequiresGenerator DoesGeneratedRequireGenerator
 		= ICookPackageSplitter::EGeneratedRequiresGenerator::None;
-	bool bSkipSaveExistingGenerator = false;
-	bool bQueuedGeneratedPackagesFencePassed = false;
 
 private:
 	void Write(FCbWriter& Writer, TConstArrayView<const ITargetPlatform*> OrderedSessionPlatforms) const;
@@ -471,12 +467,7 @@ enum class EGeneratorEvent
 	Invalid,
 	/** Sent from Worker to Director to let the Director know to start waiting for AllSavesCompleted. */
 	QueuedGeneratedPackages,
-	/** Broadcast to Workers to set their value of bSkipSaveExistingGenerator when it is first set. */
-	SkipSaveExistingGenerator,
-	/**
-	 * Broadcast to Workers so any waiting to save or waiting on the fence to pass before clearing their data can save
-	 * or clear their data.
-	 */
+	/** Broadcast to Workers so any waiting on the fence to pass before clearing their data can clear their data. */
 	QueuedGeneratedPackagesFencePassed,
 	/** Broadcast to Workers to unconditionally clear their data. */
 	AllSavesCompleted,

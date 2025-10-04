@@ -2,7 +2,6 @@
 
 #include "Cooker/CookGenerationHelper.h"
 
-#include "Algo/AnyOf.h"
 #include "Algo/Unique.h"
 #include "AssetRegistry/AssetData.h"
 #include "Cooker/CookDirector.h"
@@ -330,15 +329,11 @@ void FGenerationHelper::Uninitialize()
 	// Keep bRequiresGeneratorPackageDestructBeforeResplit; it is allowed in the uninitialized state
 	bReportedManifest = false;
 	bSaveGenerator = true;
-	// Keep bSkipSaveExistingGenerator; we need to preserve it across the uninitialized state
 	bCurrentGCHasKeptGeneratorPackage = false;
 	bCurrentGCHasKeptGeneratorKeepPackages = false;
 	// Keep bKeepForAllSavedOrGC ; it is allowed in the uninitialized state
 	// Keep bKeepForCompletedAllSavesMessage; it is allowed in the uninitialized state
 	// Keep bNeedConfirmGeneratorPackageDestroyed; it is allowed in the uninitialized state
-	// Keep bHasFinishedQueueGeneratedPackages; we need to preserve it across the uninitialized state
-	// Keep bQueuedGeneratedPackagesFencePassed; we need to preserve it across the uninitialized state
-	// Keep bDeferEvents; we need to preserve it across the uninitialized state
 	// Keep bSentAllSavesCompleted; it is allowed in the uninitialized state
 }
 
@@ -1012,7 +1007,7 @@ bool FGenerationHelper::TryReportGenerationManifest()
 		}
 	}
 
-	bSaveGenerator = Manifest.bCookSaveGeneratorPackage && !bSkipSaveExistingGenerator;
+	bSaveGenerator = Manifest.bCookSaveGeneratorPackage;
 
 	TMap<FPackageData*, int32> AlreadyExistingInfoPackageToIndex;
 	int32 NumAlreadyExisting = PackagesToGenerate.Num();
@@ -1553,52 +1548,9 @@ void FGenerationHelper::OnRequestFencePassed(UCookOnTheFlyServer& COTFS)
 		// out for saving before receiving the EndQueueGeneratedPackagesOnDirector message.
 		OnNumSavedUpdated();
 
-		FName PackageName = GetOwner().GetPackageName();
-		constexpr bool bShouldSkipCookSaveGeneratorPackageIfBaseGamePartiallyCooked = true;
-		if (bShouldSkipCookSaveGeneratorPackageIfBaseGamePartiallyCooked)
-		{
-			auto IsCookedElsewhere = [](const FPackageData& PackageData)
-				{
-					for (const TPair<const ITargetPlatform*, FPackagePlatformData>& PlatformPair
-						: PackageData.GetPlatformDatas())
-					{
-						if (PlatformPair.Value.GetWhereCooked() != EWhereCooked::ThisSession)
-						{
-							return true;
-						}
-					}
-					return false;
-				};
-			if (!IsCookedElsewhere(GetOwner()))
-			{
-				// This is a temporary solution for MultiProductBuilds that want to recook a Generator with extra
-				// GeneratedPackages inserted by plugins, but do not want to duplicate the cook of the generator
-				// package. MultiProductBuild implements that case by adding the generated packages into the
-				// basegame's DevelopmentAssetRegistry, but NOT adding the generator package, so that in
-				// RecordDLCPackagesFromBaseGame we marked the generated packages as
-				// SetWhereCooked(EWhereCooked::BaseGame), but did not mark the generator.
-				// Detect that case and suppress the save of the generator package via bSaveGenerator=false.
-				bool bAnyCookedElsewhere = Algo::AnyOf(PackagesToGenerate,
-					[&IsCookedElsewhere](const FCookGenerationInfo& Info)
-					{
-						return IsCookedElsewhere(*Info.PackageData);
-					});
-				if (bAnyCookedElsewhere)
-				{
-					// OnSkipSaveExistingGenerator, and the broadcast of it to CookWorkers, should be called before
-					// OnQueuedGeneratedPackagesFencePassed because Generators wait for
-					// OnQueuedGeneratedPackagesFencePassed and then execute code that uses this value if set.
-					OnSkipSaveExistingGenerator();
-					if (COTFS.CookDirector)
-					{
-						FGeneratorEventMessage Message(EGeneratorEvent::SkipSaveExistingGenerator, PackageName);
-						COTFS.CookDirector->BroadcastMessage(MoveTemp(Message), ECookBroadcastTiming::AfterAssignPackages);
-					}
-				}
-			}
-		}
 		if (COTFS.CookDirector)
 		{
+			FName PackageName = GetOwner().GetPackageName();
 			FGeneratorEventMessage Message(EGeneratorEvent::QueuedGeneratedPackagesFencePassed, PackageName);
 			COTFS.CookDirector->BroadcastMessage(MoveTemp(Message), ECookBroadcastTiming::AfterAssignPackages);
 		}
@@ -1614,20 +1566,11 @@ void FGenerationHelper::OnRequestFencePassed(UCookOnTheFlyServer& COTFS)
 	}
 }
 
-void FGenerationHelper::OnSkipSaveExistingGenerator()
-{
-	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: SkipSaveExistingGenerator."),
-		*WriteToString<256>(GetOwner().GetPackageName()));
-	bSkipSaveExistingGenerator = true;
-	bSaveGenerator = false;
-}
-
 void FGenerationHelper::OnQueuedGeneratedPackagesFencePassed(UCookOnTheFlyServer& COTFS)
 {
 	UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: RequestFencePassed, and HasFinishedQueueGeneratedPackages."),
 		*WriteToString<256>(GetOwner().GetPackageName()));
 
-	bQueuedGeneratedPackagesFencePassed = true;
 	ClearKeepForQueueResults();
 	// We no longer need PreviousGeneratedPackages or KeepForIncremental, because they are used only in 
 	// StartQueueGeneratedPackages or the request cluster that they end up in in PumpRequests, both of which
