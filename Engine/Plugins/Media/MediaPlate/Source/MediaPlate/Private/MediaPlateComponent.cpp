@@ -1884,18 +1884,12 @@ void UMediaPlateComponent::SwitchStates(EMediaPlateEventState State)
 		break;
 	case EMediaPlateEventState::Next:
 		{
-			if (MediaPlayer != nullptr)
-			{
-				MediaPlayer->Next();
-			}
+			Next();
 		}
 		break;
 	case EMediaPlateEventState::Previous:
 		{
-			if (MediaPlayer != nullptr)
-			{
-				MediaPlayer->Previous();
-			}
+			Previous();
 		}
 		break;
 	case EMediaPlateEventState::MAX:
