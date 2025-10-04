@@ -26,7 +26,7 @@ struct FDisplayClusterMoviePipelineConfiguration
 	bool bRenderAllViewports = true;
 
 	// Render only viewports from this list.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "nDisplay", meta = (DisplayName = "Allowed Viewport Names List"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "nDisplay", meta = (DisplayName = "Allowed Viewport Names List", EditCondition = "!bRenderAllViewports && DCRootActor != nullptr"))
 	TArray<FString> AllowedViewportNamesList;
 };
 

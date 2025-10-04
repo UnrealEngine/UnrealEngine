@@ -66,6 +66,9 @@ protected:
 
 	void GetViewportCutOffset(const FMoviePipelineRenderPassMetrics& InSampleState, FIntPoint& OutOffsetMin, FIntPoint& OutOffsetMax) const;
 
+	/** Return current DCRA. */
+	ADisplayClusterRootActor* GetRootActor() const;
+
 public:
 	// Allow warp blend for this pass
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "nDisplay")
@@ -75,8 +78,8 @@ private:
 	// Render pass name
 	const FString RenderPassName;
 
-	// DCRA for current shot
-	ADisplayClusterRootActor* DCRootActor = nullptr;
+	// Scene DCRA.
+	TWeakObjectPtr<ADisplayClusterRootActor> RootActorWeakPtr;
 
 	// Names of viewports to render in the current shot
 	TArray<FString> DisplayClusterViewports;
@@ -87,7 +90,7 @@ private:
 	TMap<int32, FDisplayClusterViewInfo> DCPrevViews;
 
 	// Runtime flags
-	bool bFrameWarpBlend = false;
+	uint8 bFrameWarpBlend : 1 = 0;
 };
 
 /**

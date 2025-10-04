@@ -29,8 +29,11 @@ ADisplayClusterRootActor* UDisplayClusterMoviePipelineSettings::GetRootActor(con
 
 bool UDisplayClusterMoviePipelineSettings::GetViewports(const UWorld* InWorld, TArray<FString>& OutViewports, TArray<FIntPoint>& OutViewportResolutions) const
 {
-	// When DCRA not selected we get first suitable actor from scene, but always render all viewports
-	const bool bForceRenderAllViewports = !Configuration.DCRootActor.IsValid() || Configuration.bRenderAllViewports;
+	OutViewports.Reset();
+	OutViewportResolutions.Reset();
+
+	// Treat an empty list of allowed viewports as "allow all"
+	const bool bRenderAllViewports = Configuration.bRenderAllViewports || Configuration.AllowedViewportNamesList.IsEmpty();
 
 	if (ADisplayClusterRootActor* RootActorPtr = GetRootActor(InWorld))
 	{
@@ -50,7 +53,7 @@ bool UDisplayClusterMoviePipelineSettings::GetViewports(const UWorld* InWorld, T
 								if (InConfigurationViewport->bAllowRendering)
 								{
 									const FString& InViewportId = InConfigurationViewportIt.Key;
-									if (bForceRenderAllViewports || Configuration.AllowedViewportNamesList.Find(InViewportId) != INDEX_NONE)
+									if (bRenderAllViewports || Configuration.AllowedViewportNamesList.Find(InViewportId) != INDEX_NONE)
 									{
 										OutViewports.Add(InViewportId);
 

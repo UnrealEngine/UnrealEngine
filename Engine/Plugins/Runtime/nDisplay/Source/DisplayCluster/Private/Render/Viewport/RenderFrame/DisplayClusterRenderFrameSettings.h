@@ -53,6 +53,10 @@ struct FDisplayClusterRenderFrameSettings
 	// Allow warpblend render
 	uint8 bAllowWarpBlend : 1 = 1;
 
+	// True if alpha channel should be written to all viewport outputs.
+	// Note: Controlled by "DC.EnableAlphaChannelRendering" and "r.PostProcessing.PropagateAlpha".
+	uint8 bEnableAlphaOutput : 1 = 0;
+
 	// Use DC render device for rendering
 	uint8 bUseDisplayClusterRenderDevice : 1 = 1;
 

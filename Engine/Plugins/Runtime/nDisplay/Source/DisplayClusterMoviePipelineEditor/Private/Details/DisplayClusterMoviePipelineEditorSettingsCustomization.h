@@ -27,7 +27,7 @@ protected:
 	virtual void SetChildren(const TSharedRef<IPropertyHandle>& InPropertyHandle, IDetailChildrenBuilder& InChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils) override;
 	//~ FDisplayClusterConfiguratorBaseTypeCustomization overrides end
 
-	void OnRootActorReferencedPropertyValueChanged();
+	void OnRootActorReferencedPropertyValueChanged(TSharedPtr<IPropertyHandle> PropertyHandle);
 	void OnAllowedViewportNamesListHandleChanged();
 private:
 	/** The helper object used to generate the custom array widget to display in place of a string list for the AllowedViewportNamesList property */

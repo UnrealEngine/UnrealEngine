@@ -28,17 +28,6 @@
 #include "Render/Viewport/LightCard/DisplayClusterViewportLightCardManager.h"
 #include "Render/Viewport/RenderFrame/DisplayClusterRenderFrameSettings.h"
 
-
-////////////////////////////////////////////////////////////////////////////////
-int32 GDisplayClusterEnableAlphaChannelRendering = 0;
-static FAutoConsoleVariableRef CVarDisplayClusterEnableAlphaChannelRendering(
-	TEXT("DC.EnableAlphaChannelRendering"),
-	GDisplayClusterEnableAlphaChannelRendering,
-	TEXT("Enable alpha channel rendering to backbuffer (0 == disabled, 1 == enabled)"),
-	ECVF_RenderThreadSafe
-);
-
-
 ///////////////////////////////////////////////////////////////////
 // FDisplayClusterViewportConfiguration_ICVFX
 ///////////////////////////////////////////////////////////////////
@@ -85,9 +74,8 @@ void FDisplayClusterViewportConfiguration_ICVFX::Update()
 	const FDisplayClusterConfigurationICVFX_StageSettings* StageSettings = Configuration.GetStageSettings();
 	FDisplayClusterViewportManager* ViewportManager = Configuration.GetViewportManagerImpl();
 
-	// Disable ICVFX if cluster node rendering is not used
-	const FString& ClusterNodeId = RenderFrameSettings.CurrentNode.Id;
-	if (!(ViewportManager && StageSettings && !ClusterNodeId.IsEmpty()))
+	// ICVFX is node-based; requires a defined cluster node to create viewports
+	if (Configuration.GetClusterNodeId().IsEmpty() || !ViewportManager || !StageSettings)
 	{
 		// The nDisplay viewport should now always have the name of the cluster node.
 		// When rendering MRQ viewports, the list of viewports is used without cluster node names.
@@ -186,26 +174,12 @@ void FDisplayClusterViewportConfiguration_ICVFX::Update()
 
 void FDisplayClusterViewportConfiguration_ICVFX::PostUpdate()
 {
-	if(FDisplayClusterViewportManager* ViewportManager = Configuration.GetViewportManagerImpl())
-	{
 		// Update visibility for icvfx viewports and cameras
 		ImplUpdateVisibility();
 
-		// Support alpha channel rendering for WarpBlend
-		if (GDisplayClusterEnableAlphaChannelRendering != 0)
-		{
-			for (const TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe>& ViewportIt : ViewportManager->ImplGetCurrentRenderFrameViewports())
-			{
-				if (ViewportIt.IsValid())
-				{
-					// Gain direct access to internal settings of the viewport:
-					FDisplayClusterViewport_RenderSettings& InOutRenderSettings = ViewportIt->GetRenderSettingsImpl();
-
-					InOutRenderSettings.bWarpBlendRenderAlphaChannel = true;
-				}
-			}
-		}
-	}
+	// Note: Alpha-output configuration for rendering (unrelated to ICVFX)
+	//       has been moved to FDisplayClusterRenderFrameSettings::bEnableAlphaOutput.
+	// see FDisplayClusterViewportConfigurationHelpers::UpdateBaseViewportSetting().
 }
 
 void FDisplayClusterViewportConfiguration_ICVFX::ImplUpdateVisibility()

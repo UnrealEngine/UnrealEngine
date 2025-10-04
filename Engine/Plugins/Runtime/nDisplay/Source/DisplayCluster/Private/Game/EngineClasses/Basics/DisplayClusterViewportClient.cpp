@@ -929,13 +929,13 @@ bool UDisplayClusterViewportClient::Draw_PIE(FViewport* InViewport, FCanvas* Sce
 	// When the PIE is used by this DCRA, we must create a new ViewportManager
 	if(IDisplayClusterViewportManager* ViewportManager = RootActor->GetOrCreateViewportManager())
 	{
-		FDisplayClusterViewport_PreviewSettings NewPreviewSettings = RootActor->GetPreviewSettings();
-		{
-			// Disable frustum preview rendering in PIE
-			NewPreviewSettings.bPreviewICVFXFrustums = false;
+		// Note: Logic that disable frustum preview rendering in PIE has been moved
+		//       to the ADisplayClusterRootActor::PreparePreviewRendererSettings()
 
-			// Note: Normally these settings are not used for previewing in PIE and are ignored.
-			ViewportManager->GetConfiguration().SetPreviewSettings(NewPreviewSettings);
+		// Do nothing if this DCRA is under an exclusive lock.
+		if (ViewportManager->GetConfiguration().IsExclusiveLocked())
+		{
+			return false;
 		}
 
 		const EDisplayClusterRenderFrameMode RenderFrameMode = ViewportManager->GetConfiguration().GetRenderModeForPIE();

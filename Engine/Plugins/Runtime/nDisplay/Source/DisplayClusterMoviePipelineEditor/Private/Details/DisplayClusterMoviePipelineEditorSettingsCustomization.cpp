@@ -26,7 +26,9 @@ void FDisplayClusterMoviePipelineEditorSettingsCustomization::Initialize(const T
 	TSharedPtr<IPropertyHandle> DCRootActorHandle = GET_CHILD_HANDLE(FDisplayClusterMoviePipelineConfiguration, DCRootActor);
 	check(DCRootActorHandle.IsValid());
 
-	DCRootActorHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateSP(this, &FDisplayClusterMoviePipelineEditorSettingsCustomization::OnRootActorReferencedPropertyValueChanged));
+	DCRootActorHandle->SetOnPropertyValueChanged(
+		FSimpleDelegate::CreateSP(
+			this, &FDisplayClusterMoviePipelineEditorSettingsCustomization::OnRootActorReferencedPropertyValueChanged, DCRootActorHandle));
 
 	TSharedPtr<IPropertyHandle> AllowedViewportNamesListHandle = GET_CHILD_HANDLE(FDisplayClusterMoviePipelineConfiguration, AllowedViewportNamesList);
 	check(AllowedViewportNamesListHandle);
@@ -42,8 +44,35 @@ void FDisplayClusterMoviePipelineEditorSettingsCustomization::OnAllowedViewportN
 		NodeSelection->ResetOptionsList();
 	}
 }
-void FDisplayClusterMoviePipelineEditorSettingsCustomization::OnRootActorReferencedPropertyValueChanged()
+void FDisplayClusterMoviePipelineEditorSettingsCustomization::OnRootActorReferencedPropertyValueChanged(TSharedPtr<IPropertyHandle> PropertyHandle)
 {
+	UObject* CurrentValue = nullptr;
+	if (PropertyHandle.IsValid()
+	&& FPropertyAccess::Success == PropertyHandle->GetValue(CurrentValue)
+	&& !CurrentValue)
+	{
+		/**
+		* Do not reset the viewport list when the DCRA reference is cleared.
+		*
+		* Behavior:
+		* - An empty DCRA reference means: use any available DCRA in the scene.
+		* - Allows configuring specific viewports to render even when the DCRA is undefined.
+		*
+		* Example:
+		* - A DCRA class defines 10 viewports.
+		* - Rendering is distributed across 10 computers.
+		* - The scene may change during rendering.
+		* - Multiple DCRA instances (of the same class) can be used interchangeably.
+		*
+		* Expectation:
+		* - The user creates 10 different configurations (one per viewport).
+		* - The DCRA reference is reset to detach from the scene, so each configuration
+		*   can pick up any available DCRA instance dynamically.
+		*/
+
+		return;
+	}
+
 	// When a referenced property is changed, we have to trigger layout refresh
 	if (NodeSelection.IsValid())
 	{
@@ -80,21 +109,26 @@ void FDisplayClusterMoviePipelineEditorSettingsCustomization::SetChildren(const 
 
 	if (NodeSelection.IsValid())
 	{
-		const TAttribute<bool> IsEnabledEditCondition = TAttribute<bool>::Create([this, IsRenderAllViewportsHandle]()
+		const TAttribute<bool> IsEnabledEditCondition = TAttribute<bool>::Create([this, IsRenderAllViewportsHandle, DCRootActorHandle]()
 			{
-				bool bCond1 = false;
-				IsRenderAllViewportsHandle->GetValue(bCond1);
-				return bCond1 == false;
-			});
+				bool bIsRenderAllViewportsHandleValue = false;
+				const bool bRenderAllViewports = 
+					IsRenderAllViewportsHandle.IsValid()
+					&& FPropertyAccess::Success == IsRenderAllViewportsHandle->GetValue(bIsRenderAllViewportsHandleValue)
+					&& bIsRenderAllViewportsHandleValue;
+				
+				UObject* DCRootActorHandleValue = nullptr;
+				const bool bHasRootActor =
+					DCRootActorHandle.IsValid()
+					&& FPropertyAccess::Success == DCRootActorHandle->GetValue(DCRootActorHandleValue)
+					&& DCRootActorHandleValue;
 
+				return !bRenderAllViewports && bHasRootActor;
+			});
 
 		ArrayHandle->SetInstanceMetaData(FDisplayClusterMoviePipelineEditorNodeSelection::NAME_ElementToolTip, ArrayHandle->GetPropertyDisplayName().ToString());
 
-		const TAttribute<bool> IsArrayHandleEnabledEditCondition = TAttribute<bool>::Create([this]()
-			{
-				return true;
-			});
-		NodeSelection->IsEnabled(IsArrayHandleEnabledEditCondition);
+		NodeSelection->IsEnabled(IsEnabledEditCondition);
 		NodeSelection->CreateArrayBuilder(ArrayHandle.ToSharedRef(), InChildBuilder);
 	}
 }
