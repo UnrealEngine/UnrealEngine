@@ -147,7 +147,8 @@ export class StepOutcomeDataHandler extends PollBase {
         if (this.activeRefresh ||
             this.activeFilter === undefined ||
             !this.activeFilter.streams?.length ||
-            !this.activeFilter.jobs?.length
+            !this.activeFilter.jobs?.length ||
+            !this.activeFilter.steps?.length
         ) {
             this.stepOutcomeTableData.reset();
             this.setUpdated();
@@ -277,16 +278,14 @@ export class StepOutcomeDataHandler extends PollBase {
                         let streamStepSet = stepMap.get(jobResponse.streamId);
                         let templateStepSet = streamStepSet ? streamStepSet.get(jobResponse.templateId!) : undefined;
                         if (
-                            !templateStepSet ||
-                            templateStepSet.size === 0 ||
+                            templateStepSet &&
+                            templateStepSet.size >= 0 &&
                             templateStepSet.has(fullyQualifiedStepName)
                         ) {
                             this.stepOutcomeTableData.addEntry(new StepOutcomeTableEntry(step, jobResponse.id, jobResponse.name, jobResponse.streamId, jobResponse.createTime.toString(), jobResponse.change, this.changeData.get(jobResponse.change!)?.dateUtc));
                         }
                     }
                 }
-
-                // Summarize each row
             }
         }
 

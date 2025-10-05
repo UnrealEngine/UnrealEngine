@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { action, makeObservable, observable, runInAction } from "mobx";
-import { INCLUDE_PREFLIGHT_PARAM, PROJECTS_URL_PARAM_NAME, STEPS_URL_PARAM_NAME, STREAMS_URL_PARAM_NAME, TEMPLATES_URL_PARAM_NAME, TIME_SPAN_URL_PARAM } from "../buildhealth/BuildHealthDataTypes";
+import { makeObservable, observable, runInAction } from "mobx";
+import { INCLUDE_PREFLIGHT_PARAM, PROJECTS_URL_PARAM_NAME, QUERY_SCHEMA_PARAM_NAME, STEPS_URL_PARAM_ALL_STEPS, STEPS_URL_PARAM_NAME, STREAMS_URL_PARAM_NAME, TEMPLATES_URL_PARAM_NAME, TIME_SPAN_URL_PARAM } from "../buildhealth/BuildHealthDataTypes";
 import { BuildHealthDataHandler } from "./BuildHealthDataHandler";
 import { decodeStepKey, decodeTemplateKey, encodeStepKey, encodeStepNameFromStringsPreserveCase, encodeTemplateKey, encodeTemplateKeyFromStrings } from "./BuildHealthUtilities";
 import { Location } from 'react-router-dom';
 import LZString from "lz-string"
+import { BuildHealthOptionsController, IBuildHealthOptionWriter } from "./BuildHealthOptionsController";
 
 // #region -- Options Utilities & Data Types --
 
@@ -19,6 +20,7 @@ type BuildHealthQueryParams = {
     stepNames: string[];
     timeSpanKey: string;
     includePreflight: boolean;
+    querySchemaVersion: number;
 };
 
 /**
@@ -63,12 +65,120 @@ export const JobHistoryTimeSpans: TimeSpan[] = [
 export const DEFAULT_JOB_HISTORY_TIME_SPAN: TimeSpan = JobHistoryTimeSpans[1];
 
 /**
+ * Obtains a URLSearchParams representation of the current options.
+ * @returns The URLSearchParams representation of the current options.
+ */
+export function toNavigationQuery(optionsState: BuildHealthOptionsState, querySchemaVersion: number, buildHealthDataHandler: BuildHealthDataHandler): URLSearchParams {
+
+    // Internal helper method to compress keys to the comrpessed representation.
+    // e.g. stream-id::template-id::stepname-1,stream-id::template-id::stepname-2 -> stream-id::template-id(stepname-1;stepname-2)
+    function compressKeys(keys: string[], encode: (k: string) => { prefix: string, suffix: string }, groupSummarizer?: (prefix: string, suffixes: string[]) => string | undefined): string {
+        const groups: Record<string, string[]> = {};
+
+        for (const key of keys) {
+            const { prefix, suffix } = encode(key);
+            if (!groups[prefix]) {
+                groups[prefix] = [];
+            }
+            groups[prefix].push(suffix);
+        }
+
+        return Object.entries(groups)
+            .map(([prefix, suffixes]) => {
+                let summarizedSuffix = groupSummarizer ? groupSummarizer(prefix, suffixes) : undefined;
+                let finalSuffix = summarizedSuffix ?? suffixes.join(",");
+
+                return `${prefix}(${finalSuffix})`;
+            })
+            .join(";");
+    }
+
+    const params = new URLSearchParams(location.search);
+    let projects: string = "";
+    let streams: string = "";
+    let jobs: string = "";
+    let steps: string = "";
+
+    projects = Object.keys(optionsState.enabledProjects).join(",");
+    streams = optionsState.stepOutcomeEnabledStreamKeys.join(",");
+    const lastTimeRange = optionsState.jobHistoryTimeSpan.key.toString();
+    const includePreflight = optionsState.includePreflight;
+
+    if (querySchemaVersion === 1) {
+        jobs = optionsState.stepOutcomeEnabledJobKeys.join(",");
+        steps = optionsState.stepOutcomeEnabledStepKeys.join(",");
+    }
+    else if (querySchemaVersion === 2) {
+
+        jobs = compressKeys(optionsState.stepOutcomeEnabledJobKeys, (key: string) => {
+            let { streamId, templateId } = decodeTemplateKey(key);
+
+            return { prefix: streamId, suffix: templateId };
+        });
+
+        steps = compressKeys(optionsState.stepOutcomeEnabledStepKeys,
+            (key: string) => {
+                let { streamId, templateId, stepName } = decodeStepKey(key);
+
+                return { prefix: encodeTemplateKeyFromStrings(streamId, templateId), suffix: stepName };
+            },
+            (prefix: string, suffixes: string[]) => {
+                let { streamId, templateId } = decodeTemplateKey(prefix);
+                let summarized = buildHealthDataHandler.getCachedTemplateStepData(streamId, templateId)?.length == suffixes.length ? STEPS_URL_PARAM_ALL_STEPS : undefined;
+
+                return summarized;
+            });
+    }
+
+    params.set(PROJECTS_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(projects));
+    params.set(STREAMS_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(streams));
+    params.set(TEMPLATES_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(jobs));
+    params.set(STEPS_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(steps));
+    params.set(TIME_SPAN_URL_PARAM, LZString.compressToEncodedURIComponent(lastTimeRange));
+    params.set(INCLUDE_PREFLIGHT_PARAM, LZString.compressToEncodedURIComponent(String(includePreflight)));
+    params.set(QUERY_SCHEMA_PARAM_NAME, querySchemaVersion.toString());
+
+    return params;
+}
+
+/**
  * Parses the Build Health options from the query params.
  * @param location Location object.
  * @returns Parsed Build Health Query Params.
  */
 export function parseBuildHealthQueryParams(location: Location): BuildHealthQueryParams {
+
+    // Internal helper method to expand keys from the comrpessed representation.
+    // e.g. stream-id::template-id(stepname-1;stepname-2) -> stream-id::template-id::stepname-1,stream-id::template-id::stepname-2
+    function expandKeys(encoded: string, decode: (prefix: string, suffix: string) => string): string[] {
+        if (!encoded || !encoded.trim()) return [];
+
+        const result: string[] = [];
+
+        const groups = encoded.split(";");
+
+        for (const group of groups) {
+            const match = group.match(/^([^()]+)\((.*)\)$/);
+            if (match) {
+                const prefix = match[1];
+                const suffixes = match[2].split(",");
+                for (const suffix of suffixes) {
+                    result.push(decode(prefix, suffix));
+                }
+            } else {
+                console.warn("Failed to decode parameter: " + group);
+            }
+        }
+
+        return result;
+    }
+
     const searchParams = new URLSearchParams(location.search);
+    let projectIds: string[] = [];
+    let streamIds: string[] = [];
+    let templateIds: string[] = [];
+    let stepNames: string[] = [];
+
     const getList = (key: string) => {
         const raw = searchParams.get(key);
         if (!raw) return [];
@@ -79,10 +189,39 @@ export function parseBuildHealthQueryParams(location: Location): BuildHealthQuer
         return decompressed.split(",").filter(Boolean);
     };
 
-    const projectIds = getList(PROJECTS_URL_PARAM_NAME);
-    const streamIds = getList(STREAMS_URL_PARAM_NAME);
-    const templateIds = getList(TEMPLATES_URL_PARAM_NAME);
-    const stepNames = getList(STEPS_URL_PARAM_NAME);
+    const querySchemaVersion = Number(searchParams.get(QUERY_SCHEMA_PARAM_NAME)) || 1;
+    projectIds = getList(PROJECTS_URL_PARAM_NAME);
+    streamIds = getList(STREAMS_URL_PARAM_NAME);
+
+    if (querySchemaVersion === 1) {
+        templateIds = getList(TEMPLATES_URL_PARAM_NAME);
+        stepNames = getList(STEPS_URL_PARAM_NAME);
+    }
+    else if (querySchemaVersion === 2) {
+        const rawTemplates = searchParams.get(TEMPLATES_URL_PARAM_NAME);
+        if (!rawTemplates) {
+            templateIds = [];
+        }
+        else {
+            let decompressedTemplates = LZString.decompressFromEncodedURIComponent(rawTemplates);
+            templateIds = expandKeys(decompressedTemplates, (prefix, suffix) => {
+                return encodeTemplateKeyFromStrings(prefix, suffix);
+            });
+        }
+
+        const rawSteps = searchParams.get(STEPS_URL_PARAM_NAME);
+        if (!rawSteps) {
+            stepNames = [];
+        }
+        else {
+            let decompressedSteps = LZString.decompressFromEncodedURIComponent(rawSteps);
+            stepNames = expandKeys(decompressedSteps, (prefix, suffix) => {
+                let { streamId, templateId } = decodeTemplateKey(prefix);
+
+                return encodeStepNameFromStringsPreserveCase(streamId, templateId, suffix);
+            });
+        }
+    }
 
     let timeSpanKey: string = (() => {
         const raw = searchParams.get(TIME_SPAN_URL_PARAM);
@@ -96,7 +235,7 @@ export function parseBuildHealthQueryParams(location: Location): BuildHealthQuer
     // Read from URLSearchParams
     const includePreflight = (searchParams.get(INCLUDE_PREFLIGHT_PARAM) ? LZString.decompressFromEncodedURIComponent(searchParams.get(INCLUDE_PREFLIGHT_PARAM)!) : "false") === "true";
 
-    return { projectIds, streamIds, templateIds: templateIds, stepNames, timeSpanKey, includePreflight };
+    return { projectIds, streamIds, templateIds: templateIds, stepNames, timeSpanKey, includePreflight, querySchemaVersion };
 }
 
 /**
@@ -109,14 +248,15 @@ export async function loadBuildHealthOptionsFromParams(
     params: BuildHealthQueryParams,
     options: BuildHealthOptionsController,
     handler: BuildHealthDataHandler) {
+    let optionsWriter: IBuildHealthOptionWriter = options.getTransactionSession();
 
     runInAction(() => {
-        options.setIncludePreflight(params.includePreflight);
+        optionsWriter.setIncludePreflight(params.includePreflight);
     })
 
     if (params.timeSpanKey) {
         runInAction(() => {
-            options.setJobHistoryTimeSpan(JobHistoryTimeSpans.find(ts => ts.key === params.timeSpanKey)!);
+            optionsWriter.setJobHistoryTimeSpan(JobHistoryTimeSpans.find(ts => ts.key === params.timeSpanKey)!);
         });
     }
 
@@ -124,11 +264,11 @@ export async function loadBuildHealthOptionsFromParams(
     await handler.requestHierarchicalRefresh();
 
     runInAction(() => {
-        options.clearProjects();
+        optionsWriter.clearProjects();
         params.projectIds.forEach(pid => {
             const project = handler.projectsData.find(p => p.id === pid);
             if (project) {
-                options.toggleProject(pid, project.name, true);
+                optionsWriter.toggleProject(pid, project.name, true);
             }
             else {
                 console.warn(`Project parameter provided in URL query (${pid}) that could not be matched to underlying data - discarding.`);
@@ -139,11 +279,11 @@ export async function loadBuildHealthOptionsFromParams(
     await handler.getStreamData({ streams: true });
 
     runInAction(() => {
-        options.clearStreams();
+        optionsWriter.clearStreams();
         params.streamIds.forEach(sid => {
             const stream = handler.streamsData.find(s => s.id === sid);
             if (stream) {
-                options.toggleStream(sid, stream.name, true);
+                optionsWriter.toggleStream(sid, stream.name, true);
             }
             else {
                 console.warn(`Stream parameter provided in URL query (${sid}) that could not be matched to underlying data - discarding.`);
@@ -154,13 +294,13 @@ export async function loadBuildHealthOptionsFromParams(
     await handler.getTemplateData({ jobs: true });
 
     runInAction(() => {
-        options.clearTemplates();
+        optionsWriter.clearTemplates();
         const decodedTemplates = params.templateIds.map(templateKey => decodeTemplateKey(templateKey));
 
         decodedTemplates.forEach(tid => {
             const template = handler.templatesData.find(t => t.id === tid.templateId && t.streamId == tid.streamId);
             if (template) {
-                options.toggleTemplate(encodeTemplateKey(template), template.name, true);
+                optionsWriter.toggleTemplate(encodeTemplateKey(template), template.name, true);
             }
             else {
                 console.warn(`Template parameter provided in URL query (${tid}) that could not be matched to underlying data - discarding.`);
@@ -171,20 +311,24 @@ export async function loadBuildHealthOptionsFromParams(
     await handler.getStepData({ steps: true });
 
     runInAction(() => {
-        options.clearSteps();
+        optionsWriter.clearSteps();
         const decodedStepNames = params.stepNames.map(stepNameKey => decodeStepKey(stepNameKey));
+
         decodedStepNames.forEach(stepData => {
             const step = handler.stepData.find(s => s.name.toLowerCase() === stepData.stepName.toLowerCase() && s.streamId == stepData.streamId && s.templateId == stepData.templateId);
             if (step) {
-                options.toggleStep(encodeStepKey(step), step.name, true);
+                optionsWriter.toggleStep(encodeStepKey(step), step.name, true);
+            } else if (stepData.stepName === STEPS_URL_PARAM_ALL_STEPS) {
+                let stepNames = handler.getCachedTemplateStepNames(stepData.streamId, stepData.templateId)
+                optionsWriter.toggleAllSteps(stepData.streamId, stepData.templateId, stepNames, true);
             }
             else {
-                console.warn(`Step name parameter provided in URL query (${name}) that could not be matched to underlying data - discarding.`);
+                console.warn(`Step name parameter provided in URL query (${stepData.stepName}) that could not be matched to underlying data - discarding.`);
             }
         });
-
-        options.synchronizeDerivedKeys();
     });
+
+    options.commitTransactionSession();
 }
 
 // #endregion -- Options Utilities & Data Types --
@@ -198,6 +342,95 @@ export class BuildHealthUIOptionsState {
 
     constructor() {
         makeObservable(this);
+    }
+}
+
+/**
+ * Interface that describes the difference between a property of type T.
+ */
+export interface FlagDiff<T> {
+    old: T;
+    new: T;
+}
+
+/**
+ * Interface that describes the difference between two option states.
+ */
+export interface BuildHealthOptionStateDiff {
+    added?: BuildHealthOptionStateReceipt;
+    removed?: BuildHealthOptionStateReceipt;
+    enabledPreflight?: FlagDiff<boolean>;
+    timespan?: FlagDiff<TimeSpan>;
+}
+
+/**
+ * A snapshot of the build health options.
+ */
+export class BuildHealthOptionStateReceipt {
+    enabledProjects: ReadonlySet<string>;
+    enabledStreams: ReadonlySet<string>;
+    enabledTemplates: ReadonlySet<string>;
+    enabledSteps: ReadonlySet<string>;
+    enabledPreflight: boolean;
+    timespan: TimeSpan;
+
+    constructor(
+        projects: Iterable<string> = [],
+        streams: Iterable<string> = [],
+        templates: Iterable<string> = [],
+        steps: Iterable<string> = [],
+        enabledPreflight: boolean,
+        timespan: TimeSpan
+    ) {
+        this.enabledProjects = new Set(projects);
+        this.enabledStreams = new Set(streams);
+        this.enabledTemplates = new Set(templates);
+        this.enabledSteps = new Set(steps);
+        this.enabledPreflight = enabledPreflight;
+        this.timespan = timespan;
+    }
+
+    /**
+     * Produces a build health option state diff between two provided receipts.
+     * @param prev The previous option state.
+     * @param next The next option state.
+     * @returns The diff between the two receipts.
+     */
+    static diff(
+        prev: BuildHealthOptionStateReceipt,
+        next: BuildHealthOptionStateReceipt
+    ): BuildHealthOptionStateDiff {
+
+        const added = new BuildHealthOptionStateReceipt(
+            BuildHealthOptionStateReceipt.difference(next.enabledProjects, prev.enabledProjects),
+            BuildHealthOptionStateReceipt.difference(next.enabledStreams, prev.enabledStreams),
+            BuildHealthOptionStateReceipt.difference(next.enabledTemplates, prev.enabledTemplates),
+            BuildHealthOptionStateReceipt.difference(next.enabledSteps, prev.enabledSteps),
+            next.enabledPreflight,
+            next.timespan
+        );
+
+        const removed = new BuildHealthOptionStateReceipt(
+            BuildHealthOptionStateReceipt.difference(prev.enabledProjects, next.enabledProjects),
+            BuildHealthOptionStateReceipt.difference(prev.enabledStreams, next.enabledStreams),
+            BuildHealthOptionStateReceipt.difference(prev.enabledTemplates, next.enabledTemplates),
+            BuildHealthOptionStateReceipt.difference(prev.enabledSteps, next.enabledSteps),
+            prev.enabledPreflight,
+            prev.timespan
+        );
+
+        const enabledPreflight: FlagDiff<boolean> = { old: prev.enabledPreflight, new: next.enabledPreflight };
+        const timespan: FlagDiff<TimeSpan> = { old: prev.timespan, new: next.timespan };
+
+        return { added, removed, enabledPreflight, timespan };
+    }
+
+    private static difference<T>(a: ReadonlySet<T>, b: ReadonlySet<T>): Set<T> {
+        const out = new Set<T>();
+        for (const item of a) {
+            if (!b.has(item)) out.add(item);
+        }
+        return out;
     }
 }
 
@@ -240,400 +473,24 @@ export class BuildHealthOptionsState {
     }
 
     // #endregion -- Constructor --
-}
-
-/**
- * An interface that can provide hierarchy checks on stream, template, and step relationships.
- */
-export interface IHierarchyValidator {
-    /**
-     * Determines whether a stream & template combination is valid (in that it exists).
-     * @param streamId The stream.
-     * @param templateId The template.
-     * @returns True if this stream has a template of the given id, false otherwise.
-     */
-    isValidTemplate(streamId: string, templateId: string): boolean;
-
-/**
-     * Determines whether a stream, template, and step combination is valid (in that it exists).
-     * @param streamId The stream.
-     * @param templateId The template.
-     * @param stepName The step name.
-     * @returns True if this stream has a template of the given id, which has a step of the given name, false otherwise.
-     */
-    isValidStep(streamId: string, templateId: string, stepName: string): boolean;
-}
-
-/**
- * Controller responsible for modifying the underlying BuildHealthOptionsState.
- */
-export class BuildHealthOptionsController {
-    // #region -- Private Members --
-
-    readonly state: BuildHealthOptionsState;
-    readonly uiState: BuildHealthUIOptionsState;
-    readonly handler: BuildHealthDataHandler;
-    private hierarchyValidator?: IHierarchyValidator;
-    private lastSynchronize = -1;
-
-    // #endregion -- Private Members --
-
-    // #region -- Public Members --
-
-    optionsChangeVersion = 0;
-
-    // #endregion -- Public Members --
-
-    // #region -- Constructor --
-
-    constructor(state: BuildHealthOptionsState, uiState: BuildHealthUIOptionsState) {
-        this.state = state;
-        this.uiState = uiState;
-        makeObservable(this);
-    }
-
-    private setOptionsChanged() {
-        this.optionsChangeVersion++;
-    }
-
-    // #endregion -- Constructor --
-
-    // #region -- Private API --
-
-    private toggleTemplateInternal(id: string, name: string, enabled: boolean) {
-        if (enabled) {
-            this.state.enabledTemplates[id] = name;
-        } else {
-            delete this.state.enabledTemplates[id];
-            let { streamId, templateId } = decodeTemplateKey(id);
-            this.clearSteps({ streamId, templateId });
-        }
-    }
-
-    private toggleLinkedTemplates(sourceId: string, name: string, enabled: boolean) {
-        let { streamId, templateId } = decodeTemplateKey(sourceId);
-        Object.keys(this.state.enabledStreams).forEach(streamKey => {
-            if (streamKey !== streamId) {
-                let linkedTempalteId = encodeTemplateKeyFromStrings(streamKey, templateId);
-                if (this.hierarchyValidator?.isValidTemplate(streamKey, templateId)) { // we need to see if this is a valid pair?
-                    this.toggleTemplateInternal(linkedTempalteId, name, enabled);
-                }
-            }
-        });
-    }
-
-    private toggleStepInternal(id: string, name: string, enabled: boolean) {
-        if (enabled) {
-            this.state.enabledSteps[id] = name;
-        } else {
-            delete this.state.enabledSteps[id];
-        }
-    }
-
-    private toggleLinkedSteps(sourceId: string, name: string, enabled: boolean) {
-        let sourceDecodedStepKey = decodeStepKey(sourceId);
-        Object.keys(this.state.enabledTemplates).forEach(key => {
-            let targetDecodedTempalteKey = decodeTemplateKey(key);
-            // Set this step on every other enabled template, except the narrow case of the stream-template-step - we've just come from there.
-            if (targetDecodedTempalteKey.templateId !== sourceDecodedStepKey.templateId || targetDecodedTempalteKey.streamId !== sourceDecodedStepKey.streamId) {
-                let linkedEncodedStepId = encodeStepNameFromStringsPreserveCase(targetDecodedTempalteKey.streamId, targetDecodedTempalteKey.templateId, sourceDecodedStepKey.stepName);
-                if (this.hierarchyValidator?.isValidStep(targetDecodedTempalteKey.streamId, targetDecodedTempalteKey.templateId, sourceDecodedStepKey.stepName)) { // we need to see if this is a valid pair?
-                    this.toggleStepInternal(linkedEncodedStepId, name, enabled);
-                }
-            }
-        });
-    }
-
-    // #endregion -- Private API --
 
     // #region -- Public API --
 
     /**
-     * Sets the hierarchy validator for the controller.
-     * @param validator The hierarchy valildator to us.
+     * Generates a state receipt for the options in it's current state.
+     * @returns A receipt representation of the current build health options.
      */
-    setHierarchyValidator(validator: IHierarchyValidator) {
-        this.hierarchyValidator = validator;
-    }
+    generateStateReceipt(): BuildHealthOptionStateReceipt {
+        let receipt: BuildHealthOptionStateReceipt = new BuildHealthOptionStateReceipt(
+            Object.keys(this.enabledProjects),
+            Object.keys(this.enabledStreams),
+            Object.keys(this.enabledTemplates),
+            Object.keys(this.enabledSteps),
+            this.includePreflight,
+            this.jobHistoryTimeSpan
+        );
 
-    /**
-     * Toggles the state of the provided project. Will clear all other set projects.
-     * @param id The id of the project to toggle.
-     * @param name The name of the project.
-     * @param enabled Whether it's enabled or not.
-     */
-    @action
-    toggleSingleProject(id: string, name: string) {
-        this.state.enabledProjects = { [id]: name };
-        this.clearStreams(true);
-        this.setOptionsChanged();
-    }
-
-    /**
-     * Clears all currently selected options.
-     */
-    @action
-    clearAll() {
-        Object.keys(this.state.enabledProjects).forEach(key => {
-            delete this.state.enabledProjects[key];
-        });
-        this.clearStreams(true);
-        this.setOptionsChanged();
-    }
-
-    /**
-     * Toggles the state of the provided project.
-     * @param id The id of the project to toggle.
-     * @param name The name of the project.
-     * @param enabled Whether it's enabled or not.
-     */
-    @action
-    toggleProject(id: string, name: string, enabled: boolean) {
-        if (enabled) {
-            this.state.enabledProjects[id] = name;
-        } else {
-            delete this.state.enabledProjects[id];
-            this.clearStreams(true);
-        }
-        this.setOptionsChanged();
-    }
-
-    /**
-     * Toggles the state of the provided stream. Will clear all other set streams.
-     * @param id The id of the stream to toggle.
-     * @param name The name of the stream.
-     * @param enabled Whether it's enabled or not.
-     */
-    @action
-    toggleSingleStream(id: string, name: string) {
-        this.clearStreams(true);
-        this.state.enabledStreams[id] = name;
-        this.setOptionsChanged();
-    }
-
-    /**
-     * Toggles the state of the provided stream.
-     * @param id The id of the stream to toggle.
-     * @param name The name of the stream.
-     * @param enabled Whether it's enabled or not.
-     */
-    @action
-    toggleStream(id: string, name: string, enabled: boolean) {
-        if (enabled) {
-            this.state.enabledStreams[id] = name;
-        } else {
-            delete this.state.enabledStreams[id];
-            this.clearTemplates(true, id);
-        }
-        this.setOptionsChanged();
-    }
-
-    /**
-     * Toggles the state of the provided template.
-     * @param id The id of the template to toggle.
-     * @param name The name of the template.
-     * @param enabled Whether it's enabled or not.
-     */
-    @action
-    toggleTemplate(id: string, name: string, enabled: boolean) {
-        this.toggleTemplateInternal(id, name, enabled);
-        if (this.state.linkedSelectionModeEnabled) {
-            this.toggleLinkedTemplates(id, name, enabled);
-        }
-        this.setOptionsChanged();
-    }
-
-    /**
-     * Toggles all linkedable templates, for all active streams.
-     * @param enabled True if we want to enable, false otherwise.
-     */
-    @action
-    toggleAllLinkableTemplates(enabled: boolean) {
-        if (this.state.linkedSelectionModeEnabled) {
-            Object.keys(this.state.enabledTemplates).forEach(templateKey => {
-                let templateName = this.state.enabledTemplates[templateKey];
-                this.toggleLinkedTemplates(templateKey, templateName, enabled);
-            });
-            this.setOptionsChanged();
-        }
-    }
-
-    /**
-     * Toggles all linkedable steps, for all active templates.
-     * @param enabled True if we want to enable, false otherwise.
-     */
-    @action
-    toggleAllLinkableSteps(enabled: boolean) {
-        if (this.state.linkedSelectionModeEnabled) {
-            Object.keys(this.state.enabledSteps).forEach(stepKey => {
-                let stepName = this.state.enabledSteps[stepKey];
-                this.toggleLinkedSteps(stepKey, stepName, enabled);
-            });
-            this.setOptionsChanged();
-        }
-    }
-
-    /**
-     * Toggles the state of the provided step.
-     * @param id The id of the step to toggle.
-     * @param name The name of the step.
-     * @param enabled Whether it's enabled or not.
-     */
-    @action
-    toggleStep(id: string, name: string, enabled: boolean) {
-        this.toggleStepInternal(id, name, enabled);
-        if (this.state.linkedSelectionModeEnabled) {
-            this.toggleLinkedSteps(id, name, enabled);
-        }
-        this.setOptionsChanged();
-    }
-
-    /**
-     * Sets the current job history time span to utilize.
-     * @param time The time span to utilize.
-     */
-    @action
-    setJobHistoryTimeSpan(time: TimeSpan) {
-        this.state.jobHistoryTimeSpan = time;
-        this.setOptionsChanged();
-    }
-
-    /**
-     * Sets whether to filter out preflight jobs, or not.
-     * @param includePreflight True to include preflight job instances, false otherwise.
-     */
-    @action
-    setIncludePreflight(includePreflight: boolean) {
-        this.state.includePreflight = includePreflight;
-        this.setOptionsChanged();
-    }
-
-    /**
-     * Sets whether to enter into linked selection mode, or not.
-     * @param linkedSelectionModeEnabled True to enter linked selection mode, false otherwise.
-     */
-    @action
-    setLinkedSelectionMode(linkedSelectionModeEnabled: boolean) {
-        this.state.linkedSelectionModeEnabled = linkedSelectionModeEnabled;
-        this.setOptionsChanged();
-    }
-
-    /**
-     * Sets whether the date anchors should be used when visualizing the table.
-     * @param includeDateAnchors 
-     */
-    @action
-    setHideDateAnchors(includeDateAnchors: boolean) {
-        this.uiState.includeDateAnchors = includeDateAnchors;
-    }
-
-    /**
- * Sets whether summary rows should consider warnings as a success, or failure.
- * @param warningsAsSummaryFailure False to include warnings in the numerator of success ratio, true otherwise.
- */
-    @action
-    setWarningsAsSummaryFailure(warningsAsSummaryFailure: boolean) {
-        this.uiState.warningsAsSummaryFailure = warningsAsSummaryFailure;
-    }
-
-    /**
-      * Clear all the projects tracked by the options.
-      * @param cascade Whether to cascade this down to dependent options.
-      */
-    clearProjects(cascade?: boolean) {
-        Object.keys(this.state.enabledProjects).forEach(key => {
-            delete this.state.enabledProjects[key];
-        });
-
-        if (cascade) {
-            this.clearStreams(cascade);
-        }
-    }
-
-    /**
-      * Clear all the streams tracked by the options.
-      * @param cascade Whether to cascade this down to dependent options.
-      */
-    clearStreams(cascade?: boolean) {
-        Object.keys(this.state.enabledStreams).forEach(key => {
-            delete this.state.enabledStreams[key];
-
-            if (cascade) {
-                this.clearTemplates(cascade, key);
-            }
-        });
-    }
-
-    /**
-      * Clear all the templates tracked by the options.
-      * @param cascade Whether to cascade this down to dependent options.
-      * @param owningStreamId Whether to clear an item if it belongs to a stream. If not provided, will remove any template.
-      */
-    clearTemplates(cascade?: boolean, owningStreamId?: string) {
-        Object.keys(this.state.enabledTemplates).forEach(key => {
-            let { streamId, templateId } = decodeTemplateKey(key);
-            if (!owningStreamId || (streamId === owningStreamId)) {
-                delete this.state.enabledTemplates[key];
-
-                if (cascade) {
-                    this.clearSteps(owningStreamId ? { streamId: owningStreamId!, templateId: templateId } : undefined);
-                }
-            }
-        });
-    }
-
-    /**
-     * Clear all the steps tracked by the options.
-     * @param owningHierarchy Whether to clear an item if it belongs to a stream & template. If not provided, will remove any step.
-     */
-    clearSteps(owningHierarchy?: { streamId: string; templateId: string }) {
-        Object.keys(this.state.enabledSteps).forEach(key => {
-            let { streamId, templateId, stepName } = decodeStepKey(key);
-            if ((!owningHierarchy) || (streamId === owningHierarchy.streamId && templateId === owningHierarchy.templateId)) {
-                delete this.state.enabledSteps[key];
-            }
-        });
-    }
-
-    /**
-     * Sycnrhonizes the options that are bound to UI elements, with the data observed by consumers of the option set.
-     * This is important to keep separate as it allows us to control when we signal/flush a finalized set of options to the consumers.
-     */
-    @action
-    synchronizeDerivedKeys() {
-        if (this.lastSynchronize < this.optionsChangeVersion) {
-            this.state.stepOutcomeEnabledStreamKeys = Object.keys(this.state.enabledStreams);
-            this.state.stepOutcomeEnabledJobKeys = Object.keys(this.state.enabledTemplates);
-            this.state.stepOutcomeEnabledStepKeys = Object.keys(this.state.enabledSteps);
-            this.state.startDate = new Date(new Date().valueOf() - (this.state.jobHistoryTimeSpan.minutes * 60000));
-            this.state.endDate = new Date();
-
-            this.lastSynchronize = this.optionsChangeVersion;
-        }
-    }
-
-    /**
-     * Obtains a URLSearchParams representation of the current options.
-     * @returns The URLSearchParams representation of the current options.
-     */
-    toNavigationQuery(): URLSearchParams {
-        const params = new URLSearchParams(location.search);
-
-        const projects = Object.keys(this.state.enabledProjects).join(",");
-        const streams = this.state.stepOutcomeEnabledStreamKeys.join(",");
-        const jobs = this.state.stepOutcomeEnabledJobKeys.join(",");
-        const steps = this.state.stepOutcomeEnabledStepKeys.join(",");
-        const lastTimeRange = this.state.jobHistoryTimeSpan.key.toString();
-        const includePreflight = this.state.includePreflight;
-
-        params.set(PROJECTS_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(projects));
-        params.set(STREAMS_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(streams));
-        params.set(TEMPLATES_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(jobs));
-        params.set(STEPS_URL_PARAM_NAME, LZString.compressToEncodedURIComponent(steps));
-        params.set(TIME_SPAN_URL_PARAM, LZString.compressToEncodedURIComponent(lastTimeRange));
-        params.set(INCLUDE_PREFLIGHT_PARAM, LZString.compressToEncodedURIComponent(String(includePreflight)));
-
-        return params;
+        return receipt;
     }
 
     // #endregion -- Public API --

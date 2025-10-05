@@ -3,10 +3,10 @@
 import backend from "horde/backend";
 import { JobData, JobStreamQuery, ProjectData, StreamData } from "horde/backend/Api";
 import { makeObservable, observable, runInAction } from "mobx";
-import { BuildHealthOptionsController, BuildHealthOptionsState, IHierarchyValidator } from "./BuildHealthOptions";
+import { BuildHealthOptionsState } from "./BuildHealthOptions";
 import { StepRefData, TemplateRefData } from "./BuildHealthDataTypes";
-import { decodeTemplateKey, encodeTemplateKey, encodeTemplateKeyFromStrings } from "./BuildHealthUtilities";
-import { find } from "@fluentui/react";
+import { decodeTemplateKey, encodeTemplateKeyFromStrings } from "./BuildHealthUtilities";
+import { BuildHealthOptionsController, IHierarchyValidator } from "./BuildHealthOptionsController";
 
 // #region -- API Data Types & Utilities --
 
@@ -47,6 +47,14 @@ export function expandRefreshRequest(request: DataHandlerRefreshRequest): DataHa
 // #endregion -- API Data Types & Utilities --
 
 /**
+ * Represents a cache entry for step ref data.
+ */
+interface StepCacheEntry {
+    timestamp: number;
+    steps: StepRefData[];
+}
+
+/**
  * Data handler for all build health data used for dropdowns.
  * @todo Data sharing & caching would ideally occur between the BuildHealth View & Step Outcome.
  */
@@ -60,7 +68,7 @@ export class BuildHealthDataHandler implements IHierarchyValidator {
     private buildHealthOptions: BuildHealthOptionsState;
     private buildHealthOptionsController: BuildHealthOptionsController;
     private cachedStreamToTemplatesData: Map<string, TemplateRefData[]> = new Map<string, TemplateRefData[]>();
-    private cachedStreamTempalteIdToSteps: Map<string, StepRefData[]> = new Map<string, StepRefData[]>();
+    private cachedStreamTempalteIdToSteps: Map<string, StepCacheEntry> = new Map<string, StepCacheEntry>();
 
     // #endregion -- Private Members --
 
@@ -114,11 +122,13 @@ export class BuildHealthDataHandler implements IHierarchyValidator {
      * Requests a hierarchical data refresh. Refreshw ill occur if the options have changed since last refresh.
      * @param request The data refresh request message to use in order to control refresh depth.
      * @param force Whether to force the teh refresh or not. If false, will only refresh if the options have changed since last refresh.
+     * @param onComplete Delegate that will be invoked upon completion of the hierarchical refresh.
      */
-    async requestHierarchicalRefresh(request: DataHandlerRefreshRequest = DEFAULT_REFRESH_REQUEST, force?: boolean) {
+    async requestHierarchicalRefresh(request: DataHandlerRefreshRequest = DEFAULT_REFRESH_REQUEST, force?: boolean, onComplete?: (request: DataHandlerRefreshRequest) => void) {
         if (this.lastRefresh < this.buildHealthOptionsController.optionsChangeVersion || force) {
             this.lastRefresh = this.buildHealthOptionsController.optionsChangeVersion;
             await this.refreshData(request);
+            onComplete?.(request);
         }
     }
 
@@ -203,9 +213,10 @@ export class BuildHealthDataHandler implements IHierarchyValidator {
      */
     async getStepData(request: DataHandlerRefreshRequest) {
         const entries = Object.entries(this.buildHealthOptions.enabledTemplates);
-        this.cachedStreamTempalteIdToSteps.clear();
         if (request.steps && entries.length > 0) {
-            const results = await Promise.all(entries.map(async ([key]) => {
+            const enabledIds = new Set(entries.map(([id]) => id));
+
+            await Promise.all(entries.filter(([key, _value]) => !this.cachedStreamTempalteIdToSteps.has(key)).map(async ([key]) => {
                 const templateData = decodeTemplateKey(key);
 
                 const query: JobStreamQuery = {
@@ -230,21 +241,52 @@ export class BuildHealthDataHandler implements IHierarchyValidator {
                 }
 
                 const distinctSteps = [...stepMap.values()];
-                this.cachedStreamTempalteIdToSteps.set(key, distinctSteps);
+
+                this.cachedStreamTempalteIdToSteps.set(key, { timestamp: Date.now(), steps: distinctSteps });
 
                 return distinctSteps;
             }));
 
-            const allSteps = results.flat();
-
             runInAction(() => {
-                this.stepData = [...allSteps.values()];
+                this.stepData = Array.from(this.cachedStreamTempalteIdToSteps.entries())
+                    .filter(([templateId]) => enabledIds.has(templateId))
+                    .flatMap(([_, entry]) => entry.steps);
             });
-        } else if (request.steps) {  // We have no enabled templates, so we should have no step data showing.
+        } else if (request.steps) { // We have no enabled templates, so we should have no step data showing.
+
             runInAction(() => {
                 this.stepData = [];
             });
         }
+    }
+
+    /**
+     * Obtains all the currently known step names for a given stream & template.
+     * @param streamId The stream.
+     * @param templateId The template.
+     * @returns An array representing all the known step names for a given stream & template pair.
+     */
+    getCachedTemplateStepNames(streamId: string, templateId: string): string[] {
+        let returnArray: string[] = [];
+
+        let encodedTemplateKey: string = encodeTemplateKeyFromStrings(streamId, templateId);
+
+        if (this.cachedStreamTempalteIdToSteps.has(encodedTemplateKey)) {
+            returnArray = this.cachedStreamTempalteIdToSteps.get(encodedTemplateKey)!.steps.map(x => x.name);
+        }
+
+        return returnArray;
+    }
+
+    /**
+     * Obtains all the StepRefData for a given stream & template.
+     * @param streamId The stream.
+     * @param templateId The template.
+     * @returns An array representing all the StepRefData for a given stream & template pair.
+     */
+    getCachedTemplateStepData(streamId: string, templateId: string): StepRefData[] | undefined {
+        let encodedTemplateKey: string = encodeTemplateKeyFromStrings(streamId, templateId);
+        return this.cachedStreamTempalteIdToSteps.get(encodedTemplateKey)?.steps;
     }
 
     /**
@@ -268,13 +310,14 @@ export class BuildHealthDataHandler implements IHierarchyValidator {
         if (!this.cachedStreamToTemplatesData.has(streamId)) {
             return false;
         }
+
         let template = this.cachedStreamToTemplatesData.get(streamId)?.find(x => x.id === templateId)
 
         if (template === undefined) {
             return false;
         }
         let encodedTemplateKey: string = encodeTemplateKeyFromStrings(streamId, templateId);
-        if (!this.cachedStreamTempalteIdToSteps.get(encodedTemplateKey)?.find(x => x.name == stepName)) {
+        if (!this.cachedStreamTempalteIdToSteps.get(encodedTemplateKey)?.steps.find(x => x.name == stepName)) {
             return false;
         }
 

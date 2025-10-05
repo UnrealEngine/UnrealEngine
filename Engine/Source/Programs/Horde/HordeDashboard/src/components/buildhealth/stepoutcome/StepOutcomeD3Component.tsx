@@ -565,9 +565,9 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                                 })
                         getCellClasses(entry, handler.getJobResponseData(entry.jobId)).forEach(cls => div.classed(cls, true));
                     } else if (isSummary(entry)) { // SummaryTableEntry
-                        let ratio: number = 0;
+                        let ratio: number = -1;
 
-                        if (entry.steps > 0) {
+                        if (entry.steps > 0 && entry.stepsCompleted > 0) {
                             let numerator: number = entry.stepsPass
 
                             if (!stepOutcomeTable.viewModelOptions.warningsAsSummaryFailure) {
@@ -577,7 +577,7 @@ function GenerateD3Table(stepOutcomeTable: StepOutcomeTable, handler: StepOutcom
                             ratio = numerator / entry.stepsCompleted;
                         }
 
-                        let ratioStr: string = `${(ratio * 100).toFixed(1)}%`;
+                        let ratioStr: string = ratio === -1 ? "N/A" : `${(ratio * 100).toFixed(1)}%`;
 
                         div.style("cursor", "default")
                             .style("background-color", summaryColorScale(ratio))
