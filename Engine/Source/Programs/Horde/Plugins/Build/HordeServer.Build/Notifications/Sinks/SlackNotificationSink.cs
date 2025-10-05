@@ -3559,7 +3559,7 @@ namespace HordeServer.Notifications.Sinks
 				dupeBlock.BlockId = "rootcause_dupeid";
 				dupeBlock.Optional = true;
 
-				if (issue.DuplicateIssueId != null)
+				if (issue?.DuplicateIssueId != null)
 				{
 					dupeBlock.Hint = "Issue ID of the source issue this issue duplicates.  Root cause inputs hidden for duplicate issue, leave blank and update to clear";
 				}
