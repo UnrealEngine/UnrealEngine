@@ -2315,7 +2315,7 @@ const rcaCategoryOptions: IDropdownOption[] = [
    { key: 'rca_ui', text: 'UI/Localization' },
    { key: 'rca_deployment', text: 'Build/Deployment/Version' },
    { key: 'rca_data', text: 'Configuration/Data' },
-   { key: 'rca_gameplay', text: 'Gameplay/Engine ' },
+   { key: 'rca_gameplay', text: 'Gameplay/Engine' },
    { key: 'rca_backend', text: 'Backend/Server/Network' },
    { key: 'rca_monitoring', text: 'Monitoring/No Code Change' },
    { key: 'rca_use', text: 'Unintended Side Effect' },
