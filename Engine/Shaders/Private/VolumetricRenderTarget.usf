@@ -695,7 +695,7 @@ float4 ApplyFogToCloudSampleFromVPosAndDepth(float2 SVPos, float DepthKilometer,
 #endif
 
 #if PERMUTATION_APPLY_LOCAL_FOG_VOLUME
-	uint2 TilePos = SVPosition / LFVTilePixelSize.xx;
+	uint2 TilePos = (SVPosition - View.ViewRectMin.xy) / LFVTilePixelSize.xx; // Remove view rect min as we take the view pixel to sample the tiled LFV culling result
 	float4 LFVContribution = GetLFVContribution(PrimaryView, TilePos, FogSampleWorldPositionRelativeToCameraCm);
 	if (LFVRenderInVolumetricFog > 0)
 	{
