@@ -28,9 +28,10 @@ void FD3D11DynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 	// End Frame
 #if RHI_NEW_GPU_PROFILER
 	{
-		// End GPU work
+		// End GPU work.
+		// The EndWork query is always the last timestamp query of the frame. Keep a reference to it, so we can poll for frame completion below.
 		auto& EndWork = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndWork>();
-		InsertProfilerTimestamp(&EndWork.GPUTimestampBOP);
+		Profiler.Current.EndFrameQuery.Ptr = InsertProfilerTimestamp(&EndWork.GPUTimestampBOP, true);
 
 		uint64 Timestamp = FPlatformTime::Cycles64();
 
@@ -44,49 +45,27 @@ void FD3D11DynamicRHI::RHIEndFrame(const FRHIEndFrameArgs& Args)
 	#endif
 		);
 
-		// Issue a completion query so we know when to readback these profiler results.
-		{
-			if (Profiler.EventPool.IsEmpty())
-			{
-				D3D11_QUERY_DESC QueryDesc {};
-				QueryDesc.Query = D3D11_QUERY_EVENT;
-				VERIFYD3D11RESULT(Direct3DDevice->CreateQuery(&QueryDesc, Profiler.Current.CompletionQuery.GetInitReference()));
-			}
-			else
-			{
-				Profiler.Current.CompletionQuery = Profiler.EventPool.Pop();
-			}
-
-			Direct3DDeviceIMContext->End(Profiler.Current.CompletionQuery);
-			Profiler.Pending.Enqueue(MakeUnique<FProfiler::FFrame>(MoveTemp(Profiler.Current)));
-		}
+		Profiler.Pending.Enqueue(MakeUnique<FProfiler::FFrame>(MoveTemp(Profiler.Current)));
 
 		// Attempt to process historic results
 		while (TUniquePtr<FProfiler::FFrame>* PreviousFramePtr = Profiler.Pending.Peek())
 		{
 			TUniquePtr<FProfiler::FFrame>& PreviousFrame = *PreviousFramePtr;
-
-			BOOL EventComplete = false;
-			VERIFYD3D11RESULT(Direct3DDeviceIMContext->GetData(PreviousFrame->CompletionQuery, &EventComplete, sizeof(EventComplete), 0));
-			if (!EventComplete)
+			if (!PollQueryResultsForEndFrame(PreviousFrame->EndFrameQuery.Ptr))
 			{
 				// Frame not yet finished on the GPU
 				break;
 			}
 
-			// Ensure we have the latest timestamp data
-			PollQueryResults();
-
 			// Previous frame has completed and the data is available. Publish the profiler events.
 			UE::RHI::GPUProfiler::ProcessEvents(MakeArrayView(&PreviousFrame->EventStream, 1));
 
-			Profiler.EventPool.Push(MoveTemp(PreviousFrame->CompletionQuery));
 			Profiler.Pending.Pop();
 		}
 
 		// Start the next frame's GPU work
 		auto& BeginWork = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginWork>(Timestamp);
-		InsertProfilerTimestamp(&BeginWork.GPUTimestampTOP);
+		InsertProfilerTimestamp(&BeginWork.GPUTimestampTOP, false);
 	}
 
 #else
@@ -715,18 +694,26 @@ void FD3D11DynamicRHI::RHIVerifyResult(ID3D11Device* Device, HRESULT Result, con
 }
 
 #if RHI_NEW_GPU_PROFILER
-void FD3D11DynamicRHI::InsertProfilerTimestamp(uint64* Target)
+FD3D11RenderQuery* FD3D11DynamicRHI::InsertProfilerTimestamp(uint64* Target, bool bEndFrame)
 {
+	TArray<FD3D11RenderQuery*>& Pool = bEndFrame
+		? Profiler.TimestampPoolEndFrame
+		: Profiler.TimestampPool;
+
 	FD3D11RenderQuery* Query;
-	if (Profiler.TimestampPool.IsEmpty())
+	if (Pool.IsEmpty())
 	{
-		Query = new FD3D11RenderQuery(FD3D11RenderQuery::EType::Profiler);
+		Query = new FD3D11RenderQuery(bEndFrame
+			? FD3D11RenderQuery::EType::ProfilerEndFrame
+			: FD3D11RenderQuery::EType::Profiler
+		);
 	}
 	else
 	{
-		Query = Profiler.TimestampPool.Pop();
+		Query = Pool.Pop();
 	}
 
 	Query->End(Direct3DDeviceIMContext, Target);
+	return Query;
 }
 #endif // RHI_NEW_GPU_PROFILER

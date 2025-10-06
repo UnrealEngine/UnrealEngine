@@ -585,6 +585,7 @@ public:
 #endif
 
 	D3D11RHI_API void PollQueryResults();
+	D3D11RHI_API bool PollQueryResultsForEndFrame(FD3D11RenderQuery* Query);
 
 	// *_RenderThread functions. Command lists call these functions on RT. You can implement your own behavior inside these functions.
 	// For example, deferring the actual creation to RHI thread by sending an RHI command.
@@ -799,7 +800,18 @@ protected:
 	{
 		struct FFrame
 		{
-			TRefCountPtr<ID3D11Query> CompletionQuery;
+			struct FEndFrameQuery
+			{
+				FD3D11RenderQuery* Ptr = nullptr;
+
+				FEndFrameQuery() = default;
+				FEndFrameQuery(FEndFrameQuery&& Other)
+					: Ptr(Other.Ptr)
+				{
+					Other.Ptr = nullptr;
+				}
+
+			} EndFrameQuery;
 
 		#if RHI_NEW_GPU_PROFILER
 			UE::RHI::GPUProfiler::FEventStream EventStream;
@@ -820,7 +832,7 @@ protected:
 		TQueue<TUniquePtr<FFrame>> Pending;
 
 		TArray<FD3D11RenderQuery*> TimestampPool;
-		TArray<TRefCountPtr<ID3D11Query>> EventPool;
+		TArray<FD3D11RenderQuery*> TimestampPoolEndFrame;
 
 	} Profiler;
 
@@ -831,7 +843,7 @@ protected:
 		return Profiler.Current.EventStream.Emplace<TEventType>(Forward<TArgs>(Args)...);
 	}
 
-	D3D11RHI_API void InsertProfilerTimestamp(uint64* Target);
+	D3D11RHI_API FD3D11RenderQuery* InsertProfilerTimestamp(uint64* Target, bool bEndFrame);
 
 	void FlushProfilerStats()
 	{
