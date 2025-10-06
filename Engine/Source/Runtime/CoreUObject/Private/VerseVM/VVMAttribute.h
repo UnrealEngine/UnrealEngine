@@ -4,6 +4,7 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "Containers/ContainersFwd.h"
+#include "VerseVM/VVMClass.h"
 
 class UStruct;
 class FProperty;
