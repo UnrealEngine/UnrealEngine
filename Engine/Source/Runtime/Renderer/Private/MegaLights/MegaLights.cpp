@@ -10,6 +10,13 @@
 #include "HairStrands/HairStrandsData.h"
 #include "StochasticLighting/StochasticLighting.h"
 
+static TAutoConsoleVariable<bool> CVarMegaLightsSupported(
+	TEXT("r.MegaLights.Supported"),
+	true,
+	TEXT("Whether MegaLights is supported at all for the project, regardless of platform. This can be used to avoid compiling MegaLights shaders."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarMegaLightsProjectSetting(
 	TEXT("r.MegaLights.EnableForProject"),
 	0,
@@ -467,6 +474,11 @@ namespace MegaLights
 	bool ShouldCompileShaders(EShaderPlatform ShaderPlatform)
 	{
 		if (IsMobilePlatform(ShaderPlatform))
+		{
+			return false;
+		}
+
+		if (!CVarMegaLightsSupported.GetValueOnRenderThread())
 		{
 			return false;
 		}
