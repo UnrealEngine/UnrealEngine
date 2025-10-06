@@ -32,7 +32,11 @@ FD3D11RenderQuery::FD3D11RenderQuery(EType Type)
 	{
 	case EType::Occlusion: Desc.Query = D3D11_QUERY_OCCLUSION; break;
 	case EType::Timestamp: Desc.Query = D3D11_QUERY_TIMESTAMP; break;
-	case EType::Profiler : Desc.Query = D3D11_QUERY_TIMESTAMP; break;
+
+	case EType::Profiler:
+	case EType::ProfilerEndFrame:
+		Desc.Query = D3D11_QUERY_TIMESTAMP;
+		break;
 
 	default:
 		checkNoEntry();
@@ -192,6 +196,7 @@ bool FD3D11RenderQuery::CacheResult(FD3D11DynamicRHI& RHI, bool bWait)
 	{
 #if RHI_NEW_GPU_PROFILER
 	case EType::Profiler:
+	case EType::ProfilerEndFrame:
 		{
 			// Convert from GPU timestamp to CPU timestamp (relative to FPlatformTime::Cycles64())
 			uint64 GPUDelta = Temp - RHI.TimestampCalibration->GPUTimestamp;
@@ -221,6 +226,9 @@ bool FD3D11RenderQuery::CacheResult(FD3D11DynamicRHI& RHI, bool bWait)
 	LastCachedBOPCounter.store(BOPCounter, std::memory_order_release);
 
 #if RHI_NEW_GPU_PROFILER
+	// Don't return ProfilerEndFrame queries to the pool yet.
+	// References to these are held by historic GPU profiler frames, and are used to determine when it is safe to process the timestamp data.
+	// They are returned to the pool manually in PollQueryResultsForEndFrame(...).
 	if (Type == EType::Profiler)
 	{
 		// Return the query to the pool
@@ -300,6 +308,28 @@ void FD3D11DynamicRHI::PollQueryResults()
 	{
 		if (!ActiveQueries.First->CacheResult(*this, /*bWait = */ false))
 			break;
+	}
+}
+
+bool FD3D11DynamicRHI::PollQueryResultsForEndFrame(FD3D11RenderQuery* Query)
+{
+	check(Query->Type == FD3D11RenderQuery::EType::ProfilerEndFrame);
+
+	// Poll as many query results as possible.
+	PollQueryResults();
+
+	if (Query->IsLinked())
+	{
+		// The end-frame query is still linked. The results have not arrived yet.
+		return false;
+	}
+	else
+	{
+		// An unlinked end-frame query indicates the results have arrived.
+		// Return the query to the pool for reuse.
+		Profiler.TimestampPoolEndFrame.Push(Query);
+
+		return true;
 	}
 }
 

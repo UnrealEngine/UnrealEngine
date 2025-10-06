@@ -294,7 +294,7 @@ void FD3D11DynamicRHI::Shutdown()
 		FlushProfilerStats();
 
 		auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginBreadcrumb>(Breadcrumb);
-		InsertProfilerTimestamp(&Event.GPUTimestampTOP);
+		InsertProfilerTimestamp(&Event.GPUTimestampTOP, false);
 	#else
 		if (GPUProfilingData.IsProfilingGPU())
 		{
@@ -313,7 +313,7 @@ void FD3D11DynamicRHI::Shutdown()
 		FlushProfilerStats();
 
 		auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FEndBreadcrumb>(Breadcrumb);
-		InsertProfilerTimestamp(&Event.GPUTimestampBOP);
+		InsertProfilerTimestamp(&Event.GPUTimestampBOP, false);
 	#else
 		if (GPUProfilingData.IsProfilingGPU())
 		{
@@ -605,7 +605,7 @@ void FD3D11DynamicRHI::SetupAfterDeviceCreation()
 	//
 	{
 		auto& Event = EmplaceProfilerEvent<UE::RHI::GPUProfiler::FEvent::FBeginWork>(FPlatformTime::Cycles64());
-		InsertProfilerTimestamp(&Event.GPUTimestampTOP);
+		InsertProfilerTimestamp(&Event.GPUTimestampTOP, false);
 	}
 #endif
 }

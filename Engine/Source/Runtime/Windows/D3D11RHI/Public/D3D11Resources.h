@@ -340,7 +340,8 @@ public:
 	{
 		Timestamp,
 		Occlusion,
-		Profiler
+		Profiler,
+		ProfilerEndFrame
 	} const Type;
 
 	FD3D11RenderQuery(EType Type);
