@@ -459,6 +459,7 @@ class FTranslucencyVolumeTraceVoxelsCS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenTranslucencyLightingVolumeParameters, VolumeParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenTranslucencyLightingVolumeTraceSetupParameters, TraceSetupParameters)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
+		SHADER_PARAMETER(FVector3f, TargetFormatQuantizationError)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FDynamicSkyLight : SHADER_PERMUTATION_BOOL("ENABLE_DYNAMIC_SKY_LIGHT");
@@ -512,6 +513,7 @@ class FTranslucencyVolumeSpatialSeparableFilterCS : public FGlobalShader
 		SHADER_PARAMETER(FIntVector3, SpatialFilterDirection)
 		SHADER_PARAMETER(FVector3f, SpatialFilterGaussParams)
 		SHADER_PARAMETER(int32, SpatialFilterSampleCount)
+		SHADER_PARAMETER(FVector3f, TargetFormatQuantizationError)
 	END_SHADER_PARAMETER_STRUCT()
 
 	using FPermutationDomain = TShaderPermutationDomain<>;
@@ -553,6 +555,7 @@ class FTranslucencyVolumeIntegrateCS : public FGlobalShader
 		SHADER_PARAMETER(float, HistoryWeight)
 		SHADER_PARAMETER(FVector3f, PreviousFrameJitterOffset)
 		SHADER_PARAMETER(FMatrix44f, UnjitteredPrevWorldToClip)
+		SHADER_PARAMETER(FVector3f, TargetFormatQuantizationError)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TranslucencyGIHistory0)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture3D, TranslucencyGIHistory1)
 		SHADER_PARAMETER_SAMPLER(SamplerState, TranslucencyGIHistorySampler)
@@ -662,6 +665,7 @@ void TraceVoxelsTranslucencyVolume(
 	PassParameters->RadianceCacheParameters = RadianceCacheParameters;
 	PassParameters->VolumeParameters = VolumeParameters;
 	PassParameters->TraceSetupParameters = TraceSetupParameters;
+	PassParameters->TargetFormatQuantizationError = Lumen::GetLightingQuantizationError();
 
 	PassParameters->SceneTexturesStruct = View.GetSceneTextures().UniformBuffer;
 
@@ -850,6 +854,8 @@ void FDeferredShadingSceneRenderer::ComputeLumenTranslucencyGIVolume(
 
 					const float GaussianFilterStandardDev = FMath::Max(0.1, CVarTranslucencyVolumeSpatialFilterStandardDeviation.GetValueOnRenderThread());
 					PassParameters->SpatialFilterGaussParams = FVector3f(GaussianFilterStandardDev, 1.0f/(2.0f*GaussianFilterStandardDev*GaussianFilterStandardDev), 1.0/(GaussianFilterStandardDev*FMath::Sqrt(2.0f*PI)));
+					
+					PassParameters->TargetFormatQuantizationError = Lumen::GetLightingQuantizationError();
 
 					FTranslucencyVolumeSpatialSeparableFilterCS::FPermutationDomain PermutationVector;
 					auto ComputeShader = View.ShaderMap->GetShader<FTranslucencyVolumeSpatialSeparableFilterCS>(PermutationVector);
@@ -915,6 +921,7 @@ void FDeferredShadingSceneRenderer::ComputeLumenTranslucencyGIVolume(
 				const int32 PreviousFrameIndexOffset = View.bStatePrevViewInfoIsReadOnly ? 0 : 1;
 				PassParameters->PreviousFrameJitterOffset = (FVector3f)TranslucencyVolumeTemporalRandom(View.ViewState ? View.ViewState->GetFrameIndex() - PreviousFrameIndexOffset : 0);
 				PassParameters->UnjitteredPrevWorldToClip = UnjitteredPrevWorldToClip;
+				PassParameters->TargetFormatQuantizationError = Lumen::GetLightingQuantizationError();
 				PassParameters->TranslucencyGIHistory0 = TranslucencyGIVolumeHistory0;
 				PassParameters->TranslucencyGIHistory1 = TranslucencyGIVolumeHistory1;
 				PassParameters->TranslucencyGIHistorySampler = TStaticSamplerState<SF_Trilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();

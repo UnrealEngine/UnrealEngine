@@ -95,6 +95,7 @@ namespace LumenRadianceCache
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenIndirectTracingParameters, IndirectTracingParameters)
 		SHADER_PARAMETER_STRUCT_ARRAY(FRadianceCacheTracingParameters, RadianceCache, [MaxBatchSize])
 		SHADER_PARAMETER(uint32, TempAtlasNumTraceTiles)
+		SHADER_PARAMETER(FVector3f, TargetFormatQuantizationError)
 	END_SHADER_PARAMETER_STRUCT()
 }
 
@@ -249,6 +250,7 @@ class FSplatRadianceCacheIntoAtlasCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV_ARRAY(RWTexture2D, RWRadianceProbeAtlasTexture, [LumenRadianceCache::MaxBatchSize])
 		SHADER_PARAMETER_RDG_TEXTURE_UAV_ARRAY(RWTexture2D, RWSkyVisibilityProbeAtlasTexture, [LumenRadianceCache::MaxBatchSize])
 		SHADER_PARAMETER_RDG_TEXTURE_UAV_ARRAY(RWTexture2D, RWDepthProbeAtlasTexture, [LumenRadianceCache::MaxBatchSize])
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_STRUCT_INCLUDE(LumenRadianceCache::FBatchRadianceCacheTracingParameters, BatchTracingParameters)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, TraceHitTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, TraceRadianceTexture)
@@ -526,6 +528,7 @@ void LumenRadianceCache::RenderLumenHardwareRayTracingRadianceCache(
 		LumenRadianceCache::FBatchRadianceCacheTracingParameters BatchTracingParameters;
 		SetupLumenDiffuseTracingParametersForProbe(View, BatchTracingParameters.IndirectTracingParameters, /*DiffuseConeHalfAngle*/ -1.0f);
 		BatchTracingParameters.TempAtlasNumTraceTiles = TempAtlasNumTraceTiles;
+		BatchTracingParameters.TargetFormatQuantizationError = Lumen::GetLightingQuantizationError();
 
 		bool bUseFarField = false;
 		bool bSkyVisibility0 = InputArray[BaseRadianceCacheIndex + 0].Configuration.bSkyVisibility;
@@ -750,6 +753,7 @@ void LumenRadianceCache::RenderLumenHardwareRayTracingRadianceCache(
 				PassParameters->RWSkyVisibilityProbeAtlasTexture[IndexInBatch] = Setup.SkyVisibilityProbeAtlasTextureSource ? GraphBuilder.CreateUAV(Setup.SkyVisibilityProbeAtlasTextureSource) : nullptr;
 				PassParameters->RWDepthProbeAtlasTexture[IndexInBatch] = GraphBuilder.CreateUAV(Setup.DepthProbeAtlasTexture);
 			}
+			PassParameters->View = View.ViewUniformBuffer;
 			PassParameters->BatchTracingParameters = BatchTracingParameters;
 			PassParameters->TraceRadianceTexture = TraceRadianceTexture;
 			PassParameters->TraceSkyVisibilityTexture = TraceSkyVisibilityTexture;

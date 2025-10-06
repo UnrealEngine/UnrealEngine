@@ -149,7 +149,7 @@ void ScreenProbeCompositeTracesWithScatterCS(
 				}
 
 				uint2 GatherTexelCoord = ScreenProbeAtlasCoord * ScreenProbeGatherOctahedronResolution + ProbeTexelCoord;
-				RWScreenProbeRadiance[GatherTexelCoord] = Lighting;
+				RWScreenProbeRadiance[GatherTexelCoord] = QuantizeForFloatRenderTarget(Lighting, int3(GatherTexelCoord, View.StateFrameIndexMod8));
 				RWScreenProbeHitDistance[GatherTexelCoord] = EncodeProbeHitDistanceForFiltering(MinHitDistance);
 				RWScreenProbeTraceMoving[GatherTexelCoord] = TexelMoving;
 				#if SCREEN_PROBE_EXTRA_AO
@@ -730,7 +730,7 @@ void ScreenProbeConvertToIrradianceCS(
 
 					if (ThreadIndex == 0)
 					{
-						RWScreenProbeRadianceSHAmbient[ScreenProbeAtlasCoord] = AmbientRGB;
+						RWScreenProbeRadianceSHAmbient[ScreenProbeAtlasCoord] = QuantizeForFloatRenderTarget(AmbientRGB, int3(ScreenProbeAtlasCoord, View.StateFrameIndexMod8));
 					}
 
 					float4 DirectionalSH0[3];
@@ -785,7 +785,8 @@ void ScreenProbeConvertToIrradianceCS(
 
 							#if PROBE_IRRADIANCE_FORMAT == PROBE_IRRADIANCE_FORMAT_OCT
 								float3 Irradiance = 4.0f * PI * DotSH3(RadianceSH, DiffuseTransferSH);
-								RWScreenProbeIrradianceWithBorder[ScreenProbeAtlasCoord * IRRADIANCE_PROBE_WITH_BORDER_RES + IrradianceProbeTexelCoord] = Irradiance;
+								uint2 TexelAtlasCoord = ScreenProbeAtlasCoord * IRRADIANCE_PROBE_WITH_BORDER_RES + IrradianceProbeTexelCoord;
+								RWScreenProbeIrradianceWithBorder[TexelAtlasCoord] = QuantizeForFloatRenderTarget(Irradiance, int3(TexelAtlasCoord, View.StateFrameIndexMod8));
 							#endif
 
 							#if SCREEN_PROBE_EXTRA_AO
@@ -849,7 +850,7 @@ void ScreenProbeConvertToIrradianceCS(
 
 				if (ThreadIndex == 0)
 				{
-					RWScreenProbeRadianceSHAmbient[ScreenProbeAtlasCoord] = AmbientRGB;
+					RWScreenProbeRadianceSHAmbient[ScreenProbeAtlasCoord] = QuantizeForFloatRenderTarget(AmbientRGB, int3(ScreenProbeAtlasCoord, View.StateFrameIndexMod8));
 				}
 
 				if (ThreadIndex < 3)
@@ -918,7 +919,8 @@ void ScreenProbeConvertToIrradianceCS(
 							RadianceSH3.B.V2 = SharedSums[8 + 2 * NUM_LIGHTING_SH_COEFFICIENTS] * NormalizeWeight;
 
 							float3 Irradiance = 4.0f * PI * DotSH3(RadianceSH3, DiffuseTransferSH);
-							RWScreenProbeIrradianceWithBorder[ScreenProbeAtlasCoord * IRRADIANCE_PROBE_WITH_BORDER_RES + IrradianceProbeTexelCoord] = Irradiance;
+							uint2 TexelAtlasCoord = ScreenProbeAtlasCoord * IRRADIANCE_PROBE_WITH_BORDER_RES + IrradianceProbeTexelCoord;
+							RWScreenProbeIrradianceWithBorder[TexelAtlasCoord] = QuantizeForFloatRenderTarget(Irradiance, int3(TexelAtlasCoord, View.StateFrameIndexMod8));
 						#endif
 
 						#if SCREEN_PROBE_EXTRA_AO
@@ -1081,7 +1083,7 @@ void ScreenProbeFixupBordersCS(
 			ProbeRadiance = ScreenProbeRadiance.Load(int3(ReadIndex, 0)).xyz;
 		}
 
-		RWScreenProbeRadiance[DispatchThreadId.xy] = ProbeRadiance;
+		RWScreenProbeRadiance[DispatchThreadId.xy] = QuantizeForFloatRenderTarget(ProbeRadiance, int3(DispatchThreadId.xy, View.StateFrameIndexMod8));
 	}
 }
 

@@ -1464,12 +1464,14 @@ void ScreenProbeIntegrateCS(
 				DiffuseIndirectOutput = AO * View.PreExposure;
 			#endif
 
+			float RandomScalar = BlueNoiseScalar(IntegrateCoord.xy, View.StateFrameIndexMod8);
+
 			// FDiffuseIndirectCompositePS applies DiffuseColor
-			RWDiffuseIndirect[IntegrateCoord] = DiffuseIndirectOutput;
+			RWDiffuseIndirect[IntegrateCoord] = QuantizeForFloatRenderTarget(DiffuseIndirectOutput, RandomScalar);
 			RWLightIsMoving[IntegrateCoord] = EncodedAlpha;
 
 			#if SUPPORT_BACKFACE_DIFFUSE
-				RWBackfaceDiffuseIndirect[IntegrateCoord] = BackfaceDiffuseLighting;
+				RWBackfaceDiffuseIndirect[IntegrateCoord] = QuantizeForFloatRenderTarget(BackfaceDiffuseLighting, RandomScalar);
 			#endif
 
 		#if ROUGH_SPECULAR_ALONG_REFLECTION_DIRECTION
@@ -1540,7 +1542,7 @@ void ScreenProbeIntegrateCS(
 				SpecularLighting = TileClassificationColoring;
 			#endif
 
-			RWRoughSpecularIndirect[IntegrateCoord] = SpecularLighting;
+			RWRoughSpecularIndirect[IntegrateCoord] = QuantizeForFloatRenderTarget(SpecularLighting, RandomScalar);
 		}
 		else
 		{

@@ -18,6 +18,7 @@
 #include "LumenTracingCommon.ush"
 #include "LumenRadianceCacheCommon.ush"
 #include "LumenTranslucencyVolumeLightingShared.ush"
+#include "LumenFloatQuantization.ush"
 
 #if LUMEN_HARDWARE_RAYTRACING
 #include "LumenHardwareRayTracingCommon.ush"
@@ -177,7 +178,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenTranslucencyVolumeHardwareRayTracing)
 		}
 
 		uint3 WriteCoord = uint3(GridCoordinate.xy * TranslucencyVolumeTracingOctahedronResolution + TraceTexelCoord, GridCoordinate.z);
-		RWVolumeTraceRadiance[WriteCoord] = TraceLightingResult.Radiance;
+		RWVolumeTraceRadiance[WriteCoord] = QuantizeForFloatRenderTarget(TraceLightingResult.Radiance, int3(WriteCoord.xy, WriteCoord.z * 8 + View.StateFrameIndexMod8));
 		RWVolumeTraceHitDistance[WriteCoord] = min(TraceLightingResult.TraceHitDistance, MaxHalfFloat);
 	}
 }

@@ -356,6 +356,7 @@ class FScreenProbeFixupBordersCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWScreenProbeRadiance)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ScreenProbeRadiance)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeParameters, ScreenProbeParameters)
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -689,6 +690,7 @@ void FilterScreenProbes(
 		PassParameters->RWScreenProbeRadiance = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ScreenProbeRadianceWithBorder));
 		PassParameters->ScreenProbeRadiance = ScreenProbeRadiance;
 		PassParameters->ScreenProbeParameters = ScreenProbeParameters;
+		PassParameters->View = View.ViewUniformBuffer;
 
 		auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeFixupBordersCS>(0);
 

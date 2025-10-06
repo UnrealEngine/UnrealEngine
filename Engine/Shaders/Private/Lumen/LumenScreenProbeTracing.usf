@@ -877,7 +877,7 @@ void TraceVoxels(
 			#if DEBUG_VISUALIZE_TRACE_TYPES
 				RWTraceRadiance[TraceBufferCoord] = float3(0, 0, .5f) * View.PreExposure;
 			#else
-				RWTraceRadiance[TraceBufferCoord] = TraceResult.Lighting;
+				RWTraceRadiance[TraceBufferCoord] = QuantizeForFloatRenderTarget(TraceResult.Lighting, int3(TraceBufferCoord, View.StateFrameIndexMod8));
 			#endif
 		}
 

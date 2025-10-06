@@ -14,6 +14,7 @@
 #include "LumenScreenProbeCommon.ush"
 #include "LumenScreenProbeImportanceSamplingShared.ush"
 #include "LumenRadianceCacheUpdate.ush"
+#include "LumenFloatQuantization.ush"
 
 #ifndef THREADGROUP_SIZE
 #define THREADGROUP_SIZE 1
@@ -1024,7 +1025,8 @@ void FilterProbeRadianceWithGatherCS(
 		float LightingDequantizeScale = MAX_RAY_INTENSITY / MaxValuePerThread;
 		float3 Lighting = QuantizedLighting * LightingDequantizeScale;
 		float TotalWeight = SharedRadiance[3][GroupThreadId.y][GroupThreadId.x] / MaxValuePerThread;
-		RWRadianceProbeAtlasTexture[ProbeTexelCoord + ProbeAtlasBaseCoord] = Lighting / TotalWeight;
+		float RandomScalar = BlueNoiseScalar(ProbeTexelCoord + ProbeAtlasBaseCoord, View.StateFrameIndexMod8);
+		RWRadianceProbeAtlasTexture[ProbeTexelCoord + ProbeAtlasBaseCoord] = QuantizeForFloatRenderTarget(Lighting / TotalWeight, RandomScalar);
 	}
 #else
 
@@ -1125,7 +1127,8 @@ void FilterProbeRadianceWithGatherCS(
 			}
 		}
 
-		RWRadianceProbeAtlasTexture[ProbeTexelCoord + ProbeAtlasBaseCoord] = Lighting / TotalWeight;
+		float RandomScalar = BlueNoiseScalar(ProbeTexelCoord + ProbeAtlasBaseCoord, View.StateFrameIndexMod8);
+		RWRadianceProbeAtlasTexture[ProbeTexelCoord + ProbeAtlasBaseCoord] = QuantizeForFloatRenderTarget(Lighting / TotalWeight, RandomScalar);
 #if RADIANCE_CACHE_SKY_VISIBILITY
 		RWSkyVisibilityProbeAtlasTexture[ProbeTexelCoord + ProbeAtlasBaseCoord] = SkyVisibility / TotalWeight;
 #endif
@@ -1323,7 +1326,7 @@ void FixupBordersAndGenerateMipsCS(
 		uint2 FinalAtlasCoord = FinalProbeTexelCoord + FinalProbeResolution * ProbeCoord;
 
 		float3 Lighting = RadianceProbeAtlasTexture.Load(uint3(AtlasCoord, 0)).xyz;
-		RWFinalRadianceAtlasMip0[FinalAtlasCoord] = Lighting;
+		RWFinalRadianceAtlasMip0[FinalAtlasCoord] = QuantizeForFloatRenderTarget(Lighting, int3(AtlasCoord, View.StateFrameIndexMod8));
 
 #if RADIANCE_CACHE_SKY_VISIBILITY
 		float SkyVisibility = SkyVisibilityProbeAtlasTexture.Load(uint3(AtlasCoord, 0)).x;
@@ -1365,7 +1368,7 @@ void FixupBordersAndGenerateMipsCS(
 
 			SharedLightingMip1[GroupThreadId.y][GroupThreadId.x] = Lighting;
 			uint2 FinalAtlasCoord = MipProbeTexelCoord + MipSize * ProbeCoord;
-			RWFinalRadianceAtlasMip1[FinalAtlasCoord] = Lighting;
+			RWFinalRadianceAtlasMip1[FinalAtlasCoord] = QuantizeForFloatRenderTarget(Lighting, int3(FinalAtlasCoord, View.StateFrameIndexMod8));
 		}
 	}
 
@@ -1395,7 +1398,7 @@ void FixupBordersAndGenerateMipsCS(
 			Lighting += SharedLightingMip1[GroupThreadId.y * 2 + 1][GroupThreadId.x * 2 + 1];
 
 			uint2 FinalAtlasCoord = MipProbeTexelCoord + MipSize * ProbeCoord;
-			RWFinalRadianceAtlasMip2[FinalAtlasCoord] = Lighting / 4;
+			RWFinalRadianceAtlasMip2[FinalAtlasCoord] = QuantizeForFloatRenderTarget(Lighting / 4, int3(FinalAtlasCoord, View.StateFrameIndexMod8));
 		}
 	}
 #endif
