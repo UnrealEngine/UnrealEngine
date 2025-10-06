@@ -6,6 +6,15 @@
 
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
+FText FAssetTypeActions_SoundControlBus::GetAssetDescription(const FAssetData& AssetData) const
+{
+	if (USoundControlBus* Bus = Cast<USoundControlBus>(AssetData.GetAsset()))
+	{
+		return FText::FromString(Bus->Description);
+	}
+	return FText::GetEmpty();
+}
+
 UClass* FAssetTypeActions_SoundControlBus::GetSupportedClass() const
 {
 	return USoundControlBus::StaticClass();
