@@ -449,8 +449,8 @@ void SBindingsList::Refresh()
 				return false;
 			}
 
-			const struct FBPVariableDescription* FoundVariable = WidgetBlueprint->NewVariables.FindByPredicate(
-				[Field = Fields[0]](const struct FBPVariableDescription& NewVariable)
+			const FBPVariableDescription* FoundVariable = WidgetBlueprint->NewVariables.FindByPredicate(
+				[Field = Fields[0]](const FBPVariableDescription& NewVariable)
 				{
 					return NewVariable.VarName == Field.GetName();
 				}
