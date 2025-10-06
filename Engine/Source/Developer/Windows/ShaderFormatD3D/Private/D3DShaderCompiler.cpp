@@ -16,6 +16,7 @@
 #include "SpirvCommon.h"
 #include "Algo/Transform.h"
 #include "HlslParserInternal.h"
+#include "ShaderSDCE.h"
 
 #define DEBUG_SHADERS 0
 
@@ -1466,7 +1467,10 @@ void CompileD3DShader(const FShaderCompilerInput& Input, const FShaderPreprocess
 		return;
 	}
 
-	if (ShaderParameterParser.DidModifyShader())
+	// Perform symbolic elimination
+	bool bSDCEMinified = UE::ShaderMinifier::SDCE::MinifyInPlace(Input, InPreprocessOutput, PreprocessedSource);
+
+	if (ShaderParameterParser.DidModifyShader() || bSDCEMinified)
 	{
 		Output.ModifiedShaderSource = PreprocessedSource;
 	}
