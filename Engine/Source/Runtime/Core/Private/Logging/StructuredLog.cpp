@@ -7,6 +7,7 @@
 #include "Algo/Find.h"
 #include "Algo/NoneOf.h"
 #include "Async/Mutex.h"
+#include "Async/TransactionallySafeMutex.h"
 #include "Async/UniqueLock.h"
 #include "AutoRTFM.h"
 #include "Containers/AnsiString.h"
@@ -384,7 +385,7 @@ public:
 
 private:
 	TSparseArray<FTextFormat> Table;
-	mutable FMutex Mutex;
+	mutable FTransactionallySafeMutex Mutex;
 };
 
 static FLocalizedLogFormatTable& GetLocalizedLogFormatTable()
