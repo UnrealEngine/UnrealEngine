@@ -3,8 +3,9 @@
 #pragma once
 
 #include "Math/MathFwd.h"
-#include "Affine.h"
-#include "DisplacementMap.h"
+#include "Tessellation/Affine.h"
+#include "Tessellation/AdaptiveMetrics.h"
+#include "Image/DisplacementMap.h"
 #include "LerpVert.h"
 
 #include "AdaptiveTessellatorMesh.h"
@@ -34,50 +35,12 @@ inline FVector2f GetErrorBounds(
 	const FVector3f VertexNormals[3],
 	const FVector2f VertexUVs[3],
 	const FVector3f Displacements[3],
-	const FDisplacementMap& DisplacementMap)
+	const UE::Geometry::FDisplacementMap& DisplacementMap)
 {
-	float MinBarycentric0 = FMath::Min3(Barycentrics[0].X, Barycentrics[1].X, Barycentrics[2].X);
-	float MaxBarycentric0 = FMath::Max3(Barycentrics[0].X, Barycentrics[1].X, Barycentrics[2].X);
-
-	float MinBarycentric1 = FMath::Min3(Barycentrics[0].Y, Barycentrics[1].Y, Barycentrics[2].Y);
-	float MaxBarycentric1 = FMath::Max3(Barycentrics[0].Y, Barycentrics[1].Y, Barycentrics[2].Y);
-
-	TAffine<float, 2> Barycentric0(MinBarycentric0, MaxBarycentric0, 0);
-	TAffine<float, 2> Barycentric1(MinBarycentric1, MaxBarycentric1, 1);
-	TAffine<float, 2> Barycentric2 = TAffine< float, 2 >(1.0f) - Barycentric0 - Barycentric1;
-
-	TAffine<FVector3f, 2> LerpedDisplacement;
-	LerpedDisplacement  = TAffine<FVector3f, 2>(Displacements[0]) * Barycentric0;
-	LerpedDisplacement += TAffine<FVector3f, 2>(Displacements[1]) * Barycentric1;
-	LerpedDisplacement += TAffine<FVector3f, 2>(Displacements[2]) * Barycentric2;
-
-	TAffine<FVector3f, 2> Normal;
-	Normal  = TAffine<FVector3f, 2>(VertexNormals[0]) * Barycentric0;
-	Normal += TAffine<FVector3f, 2>(VertexNormals[1]) * Barycentric1;
-	Normal += TAffine<FVector3f, 2>(VertexNormals[2]) * Barycentric2;
-	Normal = Normalize(Normal);
-
-	FVector2f MinUV = { std::numeric_limits<float>::max(),  std::numeric_limits<float>::max() };
-	FVector2f MaxUV = { -std::numeric_limits<float>::max(), -std::numeric_limits<float>::max() };
-	for (int k = 0; k < 3; k++)
-	{
-		FVector2f UV;
-		UV =  VertexUVs[0] * Barycentrics[k].X;
-		UV += VertexUVs[1] * Barycentrics[k].Y;
-		UV += VertexUVs[2] * Barycentrics[k].Z;
-
-		MinUV = FVector2f::Min(MinUV, UV);
-		MaxUV = FVector2f::Max(MaxUV, UV);
-	}
-
-	const FVector2f DisplacementBounds = DisplacementMap.Sample(MinUV, MaxUV);
-
-	Normal.SizeSquared();
-
-	TAffine<float, 2> Displacement(DisplacementBounds.X, DisplacementBounds.Y);
-	TAffine<float, 2> Error = (Normal * Displacement - LerpedDisplacement).SizeSquared();
-
-	return FVector2f(Error.GetMin(), Error.GetMax());
+	return UE::Geometry::TessellationUtil::CalculateErrorBounds(
+		Barycentrics, VertexNormals, VertexUVs, Displacements, DisplacementMap, 
+		0.f, FVector2f(1.f), // here, handle center and magnitude in displacement map
+		0);
 }
 
 inline FVector2f GetErrorBounds(
@@ -88,7 +51,7 @@ inline FVector2f GetErrorBounds(
 	const FVector3f& Displacement0,
 	const FVector3f& Displacement1,
 	const FVector3f& Displacement2,
-	const FDisplacementMap& DisplacementMap)
+	const UE::Geometry::FDisplacementMap& DisplacementMap)
 {
 	const FVector3f VertexNormals[] = { Vert0.TangentZ, Vert1.TangentZ, Vert2.TangentZ };
 	const FVector2f VertexUVs[] = { Vert0.UVs[0], Vert1.UVs[0], Vert2.UVs[0] };

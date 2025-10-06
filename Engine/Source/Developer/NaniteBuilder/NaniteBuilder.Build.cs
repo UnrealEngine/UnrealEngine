@@ -17,9 +17,11 @@ namespace UnrealBuildTool.Rules
 					"Core",
 					"CoreUObject",
 					"Engine",
+					"GeometryCore",
+					"ImageCore",
 					"RenderCore",
 					"NaniteUtilities",
-					"QuadricMeshReduction",
+					"QuadricMeshReduction"
 				}
 			);
 

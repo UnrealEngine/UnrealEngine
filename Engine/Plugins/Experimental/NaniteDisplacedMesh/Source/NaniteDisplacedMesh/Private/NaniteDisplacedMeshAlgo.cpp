@@ -7,12 +7,13 @@
 #include "Async/ParallelFor.h"
 #include "EngineLogs.h"
 #include "NaniteDisplacedMesh.h"
-#include "DisplacementMap.h"
+#include "Image/DisplacementMap.h"
 #include "Engine/Texture2D.h"
-#include "Affine.h"
+#include "Tessellation/Affine.h"
 #include "LerpVert.h"
 #include "AdaptiveTessellator.h"
 #include "Math/Bounds.h"
+#include "ImageCoreUtils.h"
 
 template <typename T>
 inline T FallOff1D(const T Value, const T FallOffDist)
@@ -38,7 +39,7 @@ static FVector3f UserGetDisplacement(
 	const FLerpVert& Vert1,
 	const FLerpVert& Vert2,
 	int32 MaterialIndex,
-	TArrayView< Nanite::FDisplacementMap > DisplacementMaps,
+	TArrayView< UE::Geometry::FDisplacementMap > DisplacementMaps,
 	EDisplaceNaniteMeshOptions::Type Options )
 {
 	int32 DisplacementIndex = FMath::FloorToInt( Vert0.UVs[1].X );
@@ -92,8 +93,9 @@ static FVector2f UserGetErrorBounds(
 	const FVector3f& Displacement1,
 	const FVector3f& Displacement2,
 	int32 MaterialIndex,
-	TArrayView< Nanite::FDisplacementMap > DisplacementMaps )
+	TArrayView< UE::Geometry::FDisplacementMap > DisplacementMaps )
 {
+	using namespace UE::Geometry;
 #if 1
 	float MinBarycentric0 = FMath::Min3( Barycentrics[0].X, Barycentrics[1].X, Barycentrics[2].X );
 	float MaxBarycentric0 = FMath::Max3( Barycentrics[0].X, Barycentrics[1].X, Barycentrics[2].X );
@@ -196,7 +198,7 @@ static int32 UserGetNumSamples(
 	const FLerpVert& Vert1,
 	const FLerpVert& Vert2,
 	int32 MaterialIndex,
-	TArrayView< Nanite::FDisplacementMap > DisplacementMaps )
+	TArrayView< UE::Geometry::FDisplacementMap > DisplacementMaps )
 {
 	// Assume index is constant across triangle
 	int32 DisplacementIndex = FMath::FloorToInt( Vert0.UVs[1].X );
@@ -210,8 +212,8 @@ static int32 UserGetNumSamples(
 			UVs[k] += Vert1.UVs[0] * Barycentrics[k].Y;
 			UVs[k] += Vert2.UVs[0] * Barycentrics[k].Z;
 
-			UVs[k].X *= (float)DisplacementMaps[ DisplacementIndex ].SizeX;
-			UVs[k].Y *= (float)DisplacementMaps[ DisplacementIndex ].SizeY;
+			UVs[k].X *= (float)DisplacementMaps[ DisplacementIndex ].GetSizeX();
+			UVs[k].Y *= (float)DisplacementMaps[ DisplacementIndex ].GetSizeY();
 		}
 
 		FVector2f Edge01 = UVs[1] - UVs[0];
@@ -316,7 +318,7 @@ bool DisplaceNaniteMesh(
 	// Overtessellate by 50% and simplify down
 	TargetError *= 1.5f;
 
-	TArray< Nanite::FDisplacementMap > DisplacementMaps;
+	TArray< UE::Geometry::FDisplacementMap > DisplacementMaps;
 	for( auto& DisplacementMap : Parameters.DisplacementMaps )
 	{
 
@@ -327,8 +329,11 @@ bool DisplaceNaniteMesh(
 				FImage FirstMipImage;
 				if (DisplacementMap.Texture->Source.GetMipImage(FirstMipImage, 0))
 				{
-					DisplacementMaps.Add(Nanite::FDisplacementMap(
-						MoveTemp(FirstMipImage),
+					DisplacementMaps.Add(UE::Geometry::FDisplacementMap(
+						MoveTemp(FirstMipImage.RawData),
+						FImageCoreUtils::ConvertToTextureSourceFormat(FirstMipImage.Format),
+						FirstMipImage.SizeX,
+						FirstMipImage.SizeY, 
 						DisplacementMap.Magnitude,
 						DisplacementMap.Center,
 						DisplacementMap.Texture->AddressX,

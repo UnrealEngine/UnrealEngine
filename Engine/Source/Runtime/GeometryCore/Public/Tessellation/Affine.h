@@ -3,12 +3,32 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "VectorUtil.h"
+#include "Math/Vector.h"
 
-#include <Templates/EnableIf.h>
-#include <Templates/IsFloatingPoint.h>
-#include <Templates/IsMemberPointer.h>
+#include "Templates/EnableIf.h"
+#include "Templates/IsFloatingPoint.h"
+#include "Templates/IsMemberPointer.h"
 
+namespace UE {
+namespace Geometry {
+
+namespace Affine
+{
+
+template <typename T> using TVector2 = UE::Math::TVector2<T>;
+template <typename T> using TVector  = UE::Math::TVector<T>;
+template <typename T> using TVector4 = UE::Math::TVector4<T>;
+
+template< typename T > FORCEINLINE T Abs(const T A) { return FMath::Abs(A); }
+template< typename T > FORCEINLINE TVector2<T> Abs(const TVector2<T>& V) { return TVector2<T>(FMath::Abs(V.X), FMath::Abs(V.Y)); }
+template< typename T > FORCEINLINE TVector <T> Abs(const TVector <T>& V) { return TVector <T>(FMath::Abs(V.X), FMath::Abs(V.Y), FMath::Abs(V.Z)); }
+template< typename T > FORCEINLINE TVector4<T> Abs(const TVector4<T>& V) { return TVector4<T>(FMath::Abs(V.X), FMath::Abs(V.Y), FMath::Abs(V.Z), FMath::Abs(V.W)); }
+
+} // namespace Affine
+
+
+// Affine arithmetic
+// 
 // [ Thonat et al. 2021, "Tessellation-Free Displacement Mapping for Ray Tracing" ]
 // [ de Figueiredo and Stolf 2004, "Affine Arithmetic: Concepts and Applications" ]
 // [ Rump and Kashiwagi 2015, "Implementation and improvements of affine arithmetic" ]
@@ -78,22 +98,18 @@ struct TAffine
 
 	FORCEINLINE T GetMin() const
 	{
-		using namespace UE::Math::Scalar;
-
-		T Result = c - Abs(K);
+		T Result = c - Affine::Abs(K);
 		for( uint32 i = 0; i < Num; i++ )
-			Result -= Abs( e[i] );
+			Result -= Affine::Abs( e[i] );
 
 		return Result;
 	}
 
 	FORCEINLINE T GetMax() const
 	{
-		using namespace UE::Math::Scalar;
-		
-		T Result = c + Abs(K);
+		T Result = c + Affine::Abs(K);
 		for( uint32 i = 0; i < Num; i++ )
-			Result += Abs( e[i] );
+			Result += Affine::Abs( e[i] );
 
 		return Result;
 	}
@@ -104,17 +120,16 @@ struct TAffine
 	typename TEnableIf<TIsFloatingPoint<typename Q::FReal>::Value && TIsMemberPointer<decltype(&Q::SizeSquared)>::Value, TAffine<typename Q::FReal, Num>>::type
 	SizeSquared() const
 	{
-		using namespace UE::Math::Scalar;
 		using FReal = typename Q::FReal;
 
 		TAffine< FReal, Num > Result;
 		Result.c = c.SizeSquared();
-		Result.K = FReal(2.0) * Abs( c | K );
+		Result.K = FReal(2.0) * Affine::Abs( c | K );
 
 		T Extent = K;
 		for( uint32 i = 0; i < Num; i++ )
 		{
-			Extent += Abs( e[i] );
+			Extent += Affine::Abs( e[i] );
 			Result.e[i] = FReal(2.0) * ( c | e[i] );
 		}
 
@@ -128,21 +143,19 @@ struct TAffine
 template< typename T, typename U, uint32 Num >
 FORCEINLINE TAffine< T, Num > operator*( const TAffine< T, Num >& A, const TAffine< U, Num >& B )
 {
-	using namespace UE::Math::Scalar;
-
 	TAffine< T, Num > Result;
 	Result.c = A.c * B.c;
 	Result.K =
-		Abs( A.K * B.c ) +
-		Abs( A.c * B.K );
+		Affine::Abs( A.K * B.c ) +
+		Affine::Abs( A.c * B.K );
 
 	T AK = A.K;
 	U BK = B.K;
 	for( uint32 i = 0; i < Num; i++ )
 	{
 		Result.e[i] = A.e[i] * B.c + A.c * B.e[i];
-		AK += Abs( A.e[i] );
-		BK += Abs( B.e[i] );
+		AK += Affine::Abs( A.e[i] );
+		BK += Affine::Abs( B.e[i] );
 	}
 	Result.K += AK * BK;
 
@@ -152,29 +165,28 @@ FORCEINLINE TAffine< T, Num > operator*( const TAffine< T, Num >& A, const TAffi
 template< typename T, uint32 Num >
 FORCEINLINE TAffine< float, Num > operator|( const TAffine< T, Num >& A, const TAffine< T, Num >& B )
 {
-	using namespace UE::Math::Scalar;
-
 	TAffine< float, Num > Result;
 	Result.c = A.c | B.c;
 	Result.K =
-		Abs( A.K | B.c ) +
-		Abs( A.c | B.K );
+		Affine::Abs( A.K | B.c ) +
+		Affine::Abs( A.c | B.K );
 
 	T AK = A.K;
 	T BK = B.K;
 	for( uint32 i = 0; i < Num; i++ )
 	{
 		Result.e[i] = ( A.e[i] | B.c ) + ( A.c | B.e[i] );
-		AK += Abs( A.e[i] );
-		BK += Abs( B.e[i] );
+		AK += Affine::Abs( A.e[i] );
+		BK += Affine::Abs( B.e[i] );
 	}
 	Result.K += AK | BK;
 
 	return Result;
 }
 
-template< typename T, uint32 Num >
-FORCEINLINE TAffine< T, Num > Clamp( const TAffine< T, Num >& x, T Min, T Max )
+template <typename T, uint32 Num> FORCEINLINE
+typename TEnableIf<TIsFloatingPoint<T>::Value, TAffine<T, Num>>::type
+Clamp( const TAffine< T, Num >& x, T Min, T Max )
 {
 	// Using Chebyshev approximation
 	T xMin = x.GetMin();
@@ -190,8 +202,8 @@ FORCEINLINE TAffine< T, Num > Clamp( const TAffine< T, Num >& x, T Min, T Max )
 		return TAffine< T, Num >( Max );
 
 	T Alpha = ( FuncMax - FuncMin ) / ( xMax - xMin );
-	T Gamma = 0.5f * ( 1.0f - Alpha ) * ( FuncMax + FuncMin );
-	T Delta = ( 1.0f - Alpha ) * FuncMax - Gamma;
+	T Gamma = T(0.5) * ( T(1.) - Alpha ) * ( FuncMax + FuncMin );
+	T Delta = ( T(1.) - Alpha ) * FuncMax - Gamma;
 
 	TAffine<T, Num > Result;
 	Result.c = Alpha * x.c + Gamma;
@@ -202,8 +214,9 @@ FORCEINLINE TAffine< T, Num > Clamp( const TAffine< T, Num >& x, T Min, T Max )
 	return Result;
 }
 
-template<typename T, uint32 Num >
-FORCEINLINE TAffine< T, Num > InvSqrt( const TAffine< T, Num >& x )
+template <typename T, uint32 Num> FORCEINLINE
+typename TEnableIf<TIsFloatingPoint<T>::Value, TAffine<T, Num>>::type
+InvSqrt( const TAffine< T, Num >& x )
 {
 	// Using min range approximation
 	T xMin = FMath::Max( T(1.e-4), x.GetMin() );
@@ -211,14 +224,15 @@ FORCEINLINE TAffine< T, Num > InvSqrt( const TAffine< T, Num >& x )
 	T FuncMin = FMath::InvSqrt( xMin );
 	T FuncMax = FMath::InvSqrt( xMax );
 
-	T Alpha = -0.5f * FuncMax * FuncMax * FuncMax;
-	T Gamma = 0.5f * ( FuncMin + FuncMax - Alpha * ( xMin + xMax ) );
-	T Delta = FMath::Abs( 0.5f * ( FuncMin - FuncMax - Alpha * ( xMin - xMax ) ) );
+	T Alpha = -T(0.5) * FuncMax * FuncMax * FuncMax;
+	T Gamma = T(0.5) * ( FuncMin + FuncMax - Alpha * ( xMin + xMax ) );
+	T Delta = FMath::Abs( T(0.5) * ( FuncMin - FuncMax - Alpha * ( xMin - xMax ) ) );
 
 	TAffine< T, Num > Result;
 	Result.c = Alpha * x.c + Gamma;
 	Result.K = FMath::Abs( Alpha * x.K ) + Delta;
-	for( uint32 i = 0; i < Num; i++ )
+
+	for( uint32 i = 0; i < Num; i++ ) 
 		Result.e[i] = Alpha * x.e[i];
 
 	return Result;
@@ -230,3 +244,6 @@ FORCEINLINE TAffine< T, Num > Normalize( const TAffine< T, Num >& x )
 	using FReal = typename T::FReal;
 	return x * InvSqrt( Clamp<FReal, Num>( x.SizeSquared(), FReal(1.e-4), FReal(1.0) ) );
 }
+
+} // namespace Geometry
+} // namespace UE
