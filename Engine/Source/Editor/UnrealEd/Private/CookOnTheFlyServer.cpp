@@ -3632,6 +3632,17 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::PrepareSaveGenerationPackage(UE::Cook
 	}
 	FCookGenerationInfo& Info(*InfoPtr);
 
+	if (PackageData.GetSaveSubState() <= ESaveSubState::CheckForIsGenerated)
+	{
+		// We cannot proceed with Populate,PreSave,Save,PostSave on the generator until after
+		// QueuedGeneratedPackagesFencePassed, because we might discover during processing of that fence that we are
+		// not allowed to save the generator package.
+		if (Info.IsGenerator() && !GenerationHelper.IsQueuedGeneratedPackagesFencePassed())
+		{
+			return EPollStatus::Incomplete;
+		}
+	}
+
 	if (PackageData.GetSaveSubState() <= ESaveSubState::Generation_PreMoveCookedPlatformData_WaitingForIsLoaded)
 	{
 		// Both Generator packages and Generated packages should wait for all IsCachedCookedPlatformData
@@ -6313,23 +6324,29 @@ void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfi
 	// The rest of this function parses config settings that are reparsed on every CookDirector and CookWorker rather than
 	// being replicated from CookDirector to CookWorker
 
-	UE_LOG(LogCook, Display, TEXT("CookSettings for Memory:%s"), *GetCookSettingsForMemoryLogText());
 
 	const TCHAR* CommandLine = FCommandLine::Get();
+
+	// Parse -cookshow... flags
+	bool bShowRemaining = !!(GCookProgressDisplay & (int32)ECookProgressDisplayMode::RemainingPackages);
+	bool bShowPackageNames = !!(GCookProgressDisplay & (int32)ECookProgressDisplayMode::PackageNames);
+	bool bShowInstigators = !!(GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators);
+	ParseBoolParamOrValue(CommandLine, TEXT("cookshowremaining"), bShowRemaining);
+	ParseBoolParamOrValue(CommandLine, TEXT("cookshowpackagenames"), bShowPackageNames);
+	ParseBoolParamOrValue(CommandLine, TEXT("cookshowinstigators"), bShowInstigators);
+	GCookProgressDisplay = 0;
+	GCookProgressDisplay |= bShowRemaining ? (int32)ECookProgressDisplayMode::RemainingPackages : 0;
+	GCookProgressDisplay |= bShowPackageNames ? (int32)ECookProgressDisplayMode::PackageNames : 0;
+	GCookProgressDisplay |= bShowInstigators ? (int32)ECookProgressDisplayMode::Instigators : 0;
+
+	// Report the memory settings
+	UE_LOG(LogCook, Display, TEXT("CookSettings for Memory:%s"), *GetCookSettingsForMemoryLogText());
 
 	// Debugging hidden dependencies
 	bOnlyEditorOnlyDebug = FParse::Param(CommandLine, TEXT("OnlyEditorOnlyDebug"));
 	bSkipOnlyEditorOnly = false;
 	GConfig->GetBool(TEXT("CookSettings"), TEXT("SkipOnlyEditorOnly"), bSkipOnlyEditorOnly, GEditorIni);
-	FString ParamText;
-	if (FParse::Value(CommandLine, TEXT("-SkipOnlyEditorOnly="), ParamText))
-	{
-		LexFromString(bSkipOnlyEditorOnly, *ParamText);
-	}
-	else if (FParse::Param(CommandLine, TEXT("SkipOnlyEditorOnly")))
-	{
-		bSkipOnlyEditorOnly = true;
-	}
+	ParseBoolParamOrValue(CommandLine, TEXT("SkipOnlyEditorOnly"), bSkipOnlyEditorOnly);
 	bSkipOnlyEditorOnly |= bOnlyEditorOnlyDebug;
 	if (bSkipOnlyEditorOnly)
 	{
@@ -6758,10 +6775,10 @@ UE::Cook::ECookingDLC UCookOnTheFlyServer::GetCookingDLC()
 	}
 	if (bCookingDLCBaseGamePlugin)
 	{
-		// Temporary solution to support MultiProductBuild: separate cooks that will be welded together into the
-		// basegame BuildLayer should not be treated as the legacy idea of DLC. We plan to change this later into a
-		// new concept - BuildLayers - and replace the ECookingDLC API with functions that read properties about
-		// the BuildLayer being cooked from project-specific code in AssetManager.
+		// Temporary solution to support ExperimentalFeature MultiProductBuild: separate cooks that will be welded
+		// together into the basegame BuildLayer should not be treated as the legacy idea of DLC. We plan to change
+		// this later into a new concept - BuildLayers - and replace the ECookingDLC API with functions that read
+		// properties about the BuildLayer being cooked from project-specific code in AssetManager.
 		return ECookingDLC::No;
 	}
 	return ECookingDLC::Yes;
