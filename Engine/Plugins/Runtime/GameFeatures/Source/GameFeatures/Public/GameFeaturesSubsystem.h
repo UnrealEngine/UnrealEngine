@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Containers/Union.h"
-#include "Delegates/Delegate.h"
 #include "Engine/Engine.h"
 #include "GameFeatureTypesFwd.h"
 #include "Misc/TransactionallySafeRWLock.h"
@@ -463,8 +462,6 @@ public:
 	//~End of UEngineSubsystem interface
 
 	static UGameFeaturesSubsystem& Get() { return *GEngine->GetEngineSubsystem<UGameFeaturesSubsystem>(); }
-
-	UE_API static FSimpleMulticastDelegate OnGameFeaturePolicyPreInit;
 
 public:
 	/** Loads the specified game feature data and its bundles */
