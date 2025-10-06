@@ -490,15 +490,17 @@ void DenoiserTemporalCS(
 					SpecularMoments = 0.0;
 				}
 			}
+
+			const uint Random = Rand3DPCG16(int3(ScreenCoord, MegaLightsStateFrameIndex)).x;
+			const float QuantizationRand = Rand16ToFloat(Random);
+			DiffuseLighting = QuantizeFloatColor(DiffuseLighting, TargetFormatQuantizationError, QuantizationRand);
+			SpecularLighting = QuantizeFloatColor(SpecularLighting, TargetFormatQuantizationError, QuantizationRand);
 		}
 
 		AddTextBackground(DebugContext, FontBackground);
 
-		const uint Random = Rand3DPCG16(int3(ScreenCoord, MegaLightsStateFrameIndex)).x;
-		const float QuantizationRand = Rand16ToFloat(Random);
-
-		RWDiffuseLighting[ScreenCoord] = QuantizeFloatColor(DiffuseLighting, TargetFormatQuantizationError, QuantizationRand);
-		RWSpecularLighting[ScreenCoord] = QuantizeFloatColor(SpecularLighting, TargetFormatQuantizationError, QuantizationRand);
+		RWDiffuseLighting[ScreenCoord] = DiffuseLighting;
+		RWSpecularLighting[ScreenCoord] = SpecularLighting;
 		RWLightingMoments[ScreenCoord] = float4(DiffuseMoments, SpecularMoments);
 		RWNumFramesAccumulated[ScreenCoord] = PackNumFramesAccumulated(NumFramesAccumulated);
 	}
