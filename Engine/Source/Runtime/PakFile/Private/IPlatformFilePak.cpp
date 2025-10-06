@@ -6086,7 +6086,7 @@ bool FPakPlatformFile::Mount(const FPakMountArgs& MountArgs, FIoStatus* OutIoMou
 					else
 					{
 						UE_LOG(LogPakFile, Warning, TEXT("Failed to mount IoStore container \"%s\" [%s]"), *UtocPath, *MountResult.Status().ToString()); 
-						FCoreDelegates::PakFileMountFailedDelegate.Broadcast(InPakFilename);
+						FCoreDelegates::PakFileMountFailedDelegate.Broadcast(UtocPath);
 					}
 				}
 				else
