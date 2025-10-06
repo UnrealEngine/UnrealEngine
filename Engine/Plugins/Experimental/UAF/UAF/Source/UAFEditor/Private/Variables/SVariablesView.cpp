@@ -93,11 +93,10 @@ void SVariablesView::OnEditorDataModified(UAnimNextRigVMAssetEditorData* InEdito
 	case EAnimNextEditorDataNotifType::VariableCategoryChanged:
 	case EAnimNextEditorDataNotifType::CategoryAdded:
 	case EAnimNextEditorDataNotifType::CategoryChanged:
-	case EAnimNextEditorDataNotifType::CategoryRemoved:
-		VariablesOutliner->FullRefresh();
-		break;
+	case EAnimNextEditorDataNotifType::CategoryRemoved:	
 	case EAnimNextEditorDataNotifType::EntryRemoved:
 		VariablesOutliner->UpdateAssets();
+		VariablesOutliner->FullRefresh();
 		break;
 	default:
 		break;
