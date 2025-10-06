@@ -22,6 +22,7 @@ class ULevel;
 class URuntimeVirtualTexture;
 class UStaticMesh;
 class UMaterialInterface;
+class UNavigationSystemBase;
 class FFastGeoComponent;
 class FChaosUserDefinedEntity;
 
@@ -194,6 +195,7 @@ private:
 	void SerializeComponentClusters(FArchive& Ar);
 	void RegisterToNavigationSystem();
 	void UnregisterFromNavigationSystem();
+	void OnNavigationInitDone(const UNavigationSystemBase& NavSys);
 
 	template <typename ThisType, typename TComponentCluster, typename TFunc>
 	static void ForEachComponentCluster(ThisType* Self, TFunc&& InFunc)
