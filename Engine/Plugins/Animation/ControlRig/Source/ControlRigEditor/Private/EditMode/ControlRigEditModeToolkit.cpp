@@ -399,7 +399,7 @@ void FControlRigEditModeToolkit::RequestModeUITabs()
 			.SetDisplayName(LOCTEXT("ControlRigSnapperTab", "Control Rig Snapper"))
 			.SetTooltipText(LOCTEXT("ControlRigSnapperTabTooltip", "Snap child objects to a parent object over a set of frames."))
 			.SetGroup(MenuGroup)
-			.SetIcon(FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.SnapperTool")));
+			.SetIcon(FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.ConstraintTools")));
 		ModeUILayerPtr->GetTabManager()->RegisterDefaultTabWindowSize(SnapperTabName, FVector2D(300, 325));
 
 		ModeUILayerPtr->GetTabManager()->UnregisterTabSpawner(PoseTabName);
@@ -686,7 +686,7 @@ void FControlRigEditModeToolkit::BuildToolBar(FToolBarBuilder& InToolBarBuilder)
 		NAME_None,
 		LOCTEXT("Constrain", "Constrain"),
 		LOCTEXT("SnapperTooltip", "Tools for constraining, such as snapping, space picker, and constraints edition."),
-		FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.SnapperTool")),
+		FSlateIcon(TEXT("ControlRigEditorStyle"), TEXT("ControlRig.ConstraintTools")),
 		EUserInterfaceActionType::ToggleButton
 	);
 	
