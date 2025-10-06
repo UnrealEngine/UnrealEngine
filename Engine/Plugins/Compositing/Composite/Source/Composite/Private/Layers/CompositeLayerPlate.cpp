@@ -100,11 +100,8 @@ UCompositeLayerPlate::~UCompositeLayerPlate() = default;
 void UCompositeLayerPlate::SetEnabled(bool bInEnabled)
 {
 	Super::SetEnabled(bInEnabled);
-
-	const ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
-	const bool bIsRendering = IsValid(CompositeActor) ? CompositeActor->IsRendering() : false;
 	
-	PropagateStateChange(IsEnabled() && bIsRendering);
+	PropagateStateChange(bInEnabled, GetWorld());
 }
 
 void UCompositeLayerPlate::Tick(float DeltaTime)
@@ -169,12 +166,12 @@ void UCompositeLayerPlate::Tick(float DeltaTime)
 
 ETickableTickType UCompositeLayerPlate::GetTickableTickType() const
 {
-	return HasAnyFlags(RF_ClassDefaultObject) ? ETickableTickType::Never : ETickableTickType::Always;
+	return HasAnyFlags(RF_ClassDefaultObject) ? ETickableTickType::Never : ETickableTickType::Conditional;
 }
 
 bool UCompositeLayerPlate::IsTickable() const
 {
-	return (HasAnyFlags(RF_ClassDefaultObject) == false);
+	return !HasAnyFlags(RF_ClassDefaultObject) && GetTypedOuter<ACompositeActor>();
 }
 
 UWorld* UCompositeLayerPlate::GetTickableGameObjectWorld() const
@@ -198,33 +195,36 @@ void UCompositeLayerPlate::PostLoad()
 	}
 }
 
-void UCompositeLayerPlate::OnRemoved()
+void UCompositeLayerPlate::OnRemoved(const UWorld* World)
 {
 	FCompositeRenderTargetPool::Get().ReleaseTarget(MediaRenderTarget);
 	FCompositeRenderTargetPool::Get().ReleaseTarget(SceneRenderTarget);
 
-	// If we are not the class default object...
-	if (!HasAnyFlags(RF_ClassDefaultObject))
-	{
-		TryCloseMediaProfileSource();
-		
-#if WITH_EDITOR
-		FEditorDelegates::PreSaveWorldWithContext.RemoveAll(this);
-		FEditorDelegates::PostSaveWorldWithContext.RemoveAll(this);
-#endif // WITH_EDITOR
-	}
+	TryCloseMediaProfileSource();
+
+	constexpr bool bApply = false;
+	PropagateStateChange(bApply, World);
 }
 
-void UCompositeLayerPlate::OnOwnerRenderingStateChange()
+void UCompositeLayerPlate::OnRenderingStateChange(bool bApply)
 {
-	SetEnabled(IsEnabled());
+	PropagateStateChange(bApply, GetWorld());
 }
 
 void UCompositeLayerPlate::BeginDestroy()
 {
 	Super::BeginDestroy();
 
-	OnRemoved(); // Redundant remove call for safety
+#if WITH_EDITOR
+	// Only remove delegates on final destruction to preserve them for undo operations.
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		FEditorDelegates::PreSaveWorldWithContext.RemoveAll(this);
+		FEditorDelegates::PostSaveWorldWithContext.RemoveAll(this);
+	}
+#endif // WITH_EDITOR
+
+	OnRemoved(GetWorld()); // Redundant remove call for safety
 }
 
 const TArray<TSoftObjectPtr<AActor>> UCompositeLayerPlate::GetCompositeMeshes() const
@@ -244,10 +244,7 @@ void UCompositeLayerPlate::SetCompositeMeshes(TArray<TSoftObjectPtr<AActor>> InC
 
 void UCompositeLayerPlate::SetPlateMode(ECompositePlateMode InPlateMode)
 {
-	if (PlateMode != InPlateMode)
-	{
-		PlateMode = InPlateMode;
-	}
+	PlateMode = InPlateMode;
 }
 
 UTexture* UCompositeLayerPlate::GetCompositeTexture() const
@@ -733,16 +730,18 @@ void UCompositeLayerPlate::UpdatePrimitiveComponent(UPrimitiveComponent& InPrimi
 	}
 }
 
-void UCompositeLayerPlate::PropagateStateChange(bool bInEnabled) const
+void UCompositeLayerPlate::PropagateStateChange(bool bApply, const UWorld* SourceWorld) const
 {
 	if (CompositeMeshes.IsEmpty())
 	{
 		return;
 	}
 
-	UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld());
+	UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(SourceWorld ? SourceWorld : GetWorld());
+	const ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+	const bool bIsRendering = IsValid(CompositeActor) ? CompositeActor->IsRendering() : false;
 
-	if (bInEnabled)
+	if (bApply && IsEnabled() && bIsRendering)
 	{
 		constexpr bool bRegisterOnly = true;
 		UpdateCompositeMeshes(bRegisterOnly);

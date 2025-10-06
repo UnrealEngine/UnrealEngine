@@ -17,7 +17,7 @@ UCompositeLayerShadowReflection::UCompositeLayerShadowReflection(const FObjectIn
 
 UCompositeLayerShadowReflection::~UCompositeLayerShadowReflection() = default;
 
-void UCompositeLayerShadowReflection::OnRemoved()
+void UCompositeLayerShadowReflection::OnRemoved(const UWorld* World)
 {
 	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
 	// Note: We don't use IsValid(..) since destruction should proceed even if the actor is pending kill.
@@ -33,7 +33,7 @@ void UCompositeLayerShadowReflection::BeginDestroy()
 {
 	Super::BeginDestroy();
 
-	OnRemoved(); // Redundant remove call for safety
+	OnRemoved(GetWorld()); // Redundant remove call for safety
 }
 
 #if WITH_EDITOR

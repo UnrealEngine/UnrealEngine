@@ -26,7 +26,7 @@ public:
 	/** Destructor. */
 	UE_API virtual ~UCompositeLayerSceneCapture();
 	
-	UE_API virtual void OnRemoved() override;
+	UE_API virtual void OnRemoved(const UWorld* World) override;
 
 	//~ Begin UObject Interface
 	UE_API virtual void BeginDestroy() override;

@@ -1872,7 +1872,18 @@ void SCompositePassTree::DeleteSelectedItems()
 			
 			for (int32 Index = PassIndicesToDelete.Num() - 1; Index >= 0; --Index)
 			{
-				PassList.RemoveAt(PassIndicesToDelete[Index], EAllowShrinking::No);
+				const int32 PassIndex = PassIndicesToDelete[Index];
+
+				// Here we replicate details panels instanced property array removal code.
+				// The removed instanced pass objects must be moved to the transient package.
+				TObjectPtr<UCompositePassBase>& PassToRemove = PassList[PassIndex];
+				if (IsValid(PassToRemove))
+				{
+					PassToRemove->Modify();
+					PassToRemove->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+				}
+
+				PassList.RemoveAt(PassIndex, EAllowShrinking::No);
 			}
 
 			PassList.Shrink();

@@ -187,11 +187,12 @@ public:
 	UE_API void JoinConcertSession();
 
 private:
-	/** Apply all actor state to the composite subsystem. */
-	void ApplyAllState();
-
-	/** Remove all actor state from the composite subsystem. */
-	void RemoveAllState();
+	/**
+	* Propagate rendering state changes to layers and the composite core subsystem.
+	* 
+	* @param bApply - Apply or remove external rendering state.
+	*/
+	void PropagateStateChange(bool bApply);
 
 	/** Layer-managed scene capture components. */
 	UPROPERTY()
