@@ -36,11 +36,23 @@ class IPhysicsBodyInstanceOwner
 public:
 	virtual ~IPhysicsBodyInstanceOwner() = default;
 
+	UE_DEPRECATED(5.8, "Use GetPhysicsBodyInstanceOwnerFromHitResult instead.")
+	static IPhysicsBodyInstanceOwner* GetPhysicsBodyInstandeOwnerFromHitResult(const FHitResult& Result)
+	{
+		return GetPhysicsBodyInstanceOwnerFromHitResult(Result);
+	}
+
+	UE_DEPRECATED(5.8, "Use GetPhysicsBodyInstanceOwnerFromOverlapResult instead.")
+	static IPhysicsBodyInstanceOwner* GetPhysicsBodyInstandeOwnerFromOverlapResult(const FOverlapResult& OverlapResult)
+	{
+		return GetPhysicsBodyInstanceOwnerFromOverlapResult(OverlapResult);
+	}
+
 	/** Returns the IPhysicsBodyInstanceOwner based on a given hit result. */
-	static ENGINE_API IPhysicsBodyInstanceOwner* GetPhysicsBodyInstandeOwnerFromHitResult(const FHitResult& Result);
+	static ENGINE_API IPhysicsBodyInstanceOwner* GetPhysicsBodyInstanceOwnerFromHitResult(const FHitResult& Result);
 
 	/** Returns the IPhysicsBodyInstanceOwner based on a given overlap result. */
-	static ENGINE_API IPhysicsBodyInstanceOwner* GetPhysicsBodyInstandeOwnerFromOverlapResult(const FOverlapResult& OverlapResult);
+	static ENGINE_API IPhysicsBodyInstanceOwner* GetPhysicsBodyInstanceOwnerFromOverlapResult(const FOverlapResult& OverlapResult);
 
 	/** Whether the physics is static. */
 	virtual bool IsStaticPhysics() const = 0;
