@@ -124,6 +124,34 @@ FString UPCGPlatformSwitchSettings::GetAdditionalTitleInformation() const
 }
 
 #if WITH_EDITOR
+void UPCGPlatformSwitchSettings::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	SetupPreviewPlatformChangeEvents();
+}
+
+void UPCGPlatformSwitchSettings::PostLoad()
+{
+	Super::PostLoad();
+
+	SetupPreviewPlatformChangeEvents();
+}
+
+void UPCGPlatformSwitchSettings::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+
+	SetupPreviewPlatformChangeEvents();
+}
+
+void UPCGPlatformSwitchSettings::PostEditImport()
+{
+	Super::PostEditImport();
+
+	SetupPreviewPlatformChangeEvents();
+}
+
 void UPCGPlatformSwitchSettings::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
@@ -132,6 +160,13 @@ void UPCGPlatformSwitchSettings::PreSave(FObjectPreSaveContext ObjectSaveContext
 	{
 		ensure(PCGPlatformSwitch::GetCurrentPlatformInfoFromEditor(CookedPlatform, CookedPlatformGroup));
 	}
+}
+
+void UPCGPlatformSwitchSettings::BeginDestroy()
+{
+	TearDownPreviewPlatformChangeEvents();
+
+	Super::BeginDestroy();
 }
 
 FText UPCGPlatformSwitchSettings::GetNodeTooltipText() const
@@ -150,6 +185,50 @@ EPCGChangeType UPCGPlatformSwitchSettings::GetChangeTypeForProperty(const FName&
 	}
 
 	return ChangeType;
+}
+
+void UPCGPlatformSwitchSettings::SetupPreviewPlatformChangeEvents()
+{
+	if (GEditor)
+	{
+		if (!PreviewPlatformChangedHandle.IsValid())
+		{
+			PreviewPlatformChangedHandle = GEditor->OnPreviewPlatformChanged().AddUObject(this, &UPCGPlatformSwitchSettings::OnPreviewPlatformChanged);
+		}
+
+		if (!PreviewFeatureLevelChangedHandle.IsValid())
+		{
+			PreviewFeatureLevelChangedHandle = GEditor->OnPreviewFeatureLevelChanged().AddUObject(this, &UPCGPlatformSwitchSettings::OnPreviewFeatureLevelChanged);
+		}
+	}
+}
+
+void UPCGPlatformSwitchSettings::TearDownPreviewPlatformChangeEvents()
+{
+	if (GEditor)
+	{
+		if (PreviewPlatformChangedHandle.IsValid())
+		{
+			GEditor->OnPreviewPlatformChanged().Remove(PreviewPlatformChangedHandle);
+		}
+
+		if (PreviewFeatureLevelChangedHandle.IsValid())
+		{
+			GEditor->OnPreviewFeatureLevelChanged().Remove(PreviewFeatureLevelChangedHandle);
+		}
+	}
+}
+
+void UPCGPlatformSwitchSettings::OnPreviewPlatformChanged()
+{
+	// We don't broadcast structural from here. The PCGSubsystem will refresh all runtime gen components when preview platform changes.
+	OnSettingsChangedDelegate.Broadcast(this, EPCGChangeType::Cosmetic);
+}
+
+void UPCGPlatformSwitchSettings::OnPreviewFeatureLevelChanged(ERHIFeatureLevel::Type)
+{
+	// We don't broadcast structural from here. The PCGSubsystem will refresh all runtime gen components when preview platform changes.
+	OnSettingsChangedDelegate.Broadcast(this, EPCGChangeType::Cosmetic);
 }
 
 TArray<FName> UPCGPlatformSwitchSettings::GetPlatformOptions() const

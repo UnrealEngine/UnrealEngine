@@ -6,6 +6,8 @@
 
 #include "PCGPlatformSwitch.generated.h"
 
+namespace ERHIFeatureLevel { enum Type : int; }
+
 /** Statically activates/deactivates output pins based on the current platform/platform group. */
 UCLASS(BlueprintType, ClassGroup = (Procedural), meta=(Keywords = "if branch platform"))
 class UPCGPlatformSwitchSettings : public UPCGControlFlowSettings
@@ -15,7 +17,12 @@ class UPCGPlatformSwitchSettings : public UPCGControlFlowSettings
 public:
 	//~ Begin UObject interface
 #if WITH_EDITOR
+	virtual void PostInitProperties();
+	virtual void PostLoad() override;
+	virtual void PostDuplicate(bool bDuplicateForPIE) override;
+	virtual void PostEditImport() override;
 	virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+	virtual void BeginDestroy() override;
 #endif
 	//~ End UObject interface
 
@@ -41,6 +48,13 @@ protected:
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual FPCGElementPtr CreateElement() const override;
 	//~ End UPCGSettings interface
+
+#if WITH_EDITOR
+	void SetupPreviewPlatformChangeEvents();
+	void TearDownPreviewPlatformChangeEvents();
+	void OnPreviewPlatformChanged();
+	void OnPreviewFeatureLevelChanged(ERHIFeatureLevel::Type);
+#endif
 
 public:
 	/** Get the users selection, sanitized to remove None and duplicates. */
@@ -71,6 +85,12 @@ protected:
 	/** The current platform group used in cooked builds. */
 	UPROPERTY()
 	FName CookedPlatformGroup;
+
+private:
+#if WITH_EDITOR
+	FDelegateHandle PreviewPlatformChangedHandle;
+	FDelegateHandle PreviewFeatureLevelChangedHandle;
+#endif
 };
 
 class FPCGPlatformSwitchElement : public IPCGElement
