@@ -423,6 +423,25 @@ void AAIController::ActorsPerceptionUpdated(const TArray<AActor*>& UpdatedActors
 
 DEFINE_LOG_CATEGORY_STATIC(LogTestAI, All, All);
 
+void AAIController::SetControlRotation(const FRotator& NewRotation)
+{
+	if (!IsValidControlRotation(NewRotation))
+	{
+		logOrEnsureNanError(TEXT("AAIController::SetControlRotation attempted to apply NaN-containing or NaN-causing rotation! (%s)"), *NewRotation.ToString());
+		return;
+	}
+
+	if (!ControlRotation.Equals(NewRotation, 1e-3f))
+	{
+		ControlRotation = NewRotation;
+
+		if (!bSkipRootComponentUpdate && RootComponent && RootComponent->IsUsingAbsoluteRotation())
+		{
+			RootComponent->SetWorldRotation(GetControlRotation());
+		}
+	}
+}
+
 void AAIController::UpdateControlRotation(float DeltaTime, bool bUpdatePawn)
 {
 	APawn* const MyPawn = GetPawn();
