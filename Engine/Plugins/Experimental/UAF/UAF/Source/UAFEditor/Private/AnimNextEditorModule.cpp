@@ -81,6 +81,7 @@
 #include "Wizard/AssetWizard.h"
 #include "Interfaces/IPluginManager.h"
 #include "AssetToolsModule.h"
+#include "UAF/Debug/VariableWatchTabSummoner.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextEditorModule"
 
@@ -216,6 +217,10 @@ void FAnimNextEditorModule::StartupModule()
 			TSharedRef<FAnimNextFindAndReplaceTabSummoner> FindAndReplaceTabSummoner = MakeShared<FAnimNextFindAndReplaceTabSummoner>(InEditorPtr);
 			TabFactories.RegisterFactory(FindAndReplaceTabSummoner);
 			FindAndReplaceTabSummoner->RegisterTabSpawner(InTabManager, nullptr);
+
+			TSharedRef<FVariableWatchTabSummoner> VariableWatchTabSummoner = MakeShared<FVariableWatchTabSummoner>(InEditorPtr);
+			TabFactories.RegisterFactory(VariableWatchTabSummoner);
+			VariableWatchTabSummoner->RegisterTabSpawner(InTabManager, nullptr);
 		});
 
 	WorkspaceEditorModule.OnExtendTabs().AddLambda([](FLayoutExtender& InLayoutExtender, TSharedPtr<UE::Workspace::IWorkspaceEditor> InEditorPtr)
