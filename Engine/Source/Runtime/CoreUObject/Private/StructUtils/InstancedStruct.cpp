@@ -513,7 +513,7 @@ bool FInstancedStruct::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSu
 	{
 		if (Ar.IsLoading())
 		{
-			UScriptStruct* SerializedScriptStruct = nullptr;
+			TObjectPtr<UScriptStruct> SerializedScriptStruct = nullptr;
 
 			Ar << SerializedScriptStruct;
 
