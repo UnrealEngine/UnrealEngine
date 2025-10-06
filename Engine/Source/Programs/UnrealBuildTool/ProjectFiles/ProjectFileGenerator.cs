@@ -864,25 +864,29 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Generate a mapping for source file directories when using VFS for debugger configuration 
 		/// </summary>
+		/// <param name="InTargetRules">Target the debugging settings are being generated for</param>
 		/// <param name="UProjectFile">Path to uproject file for the target we're generating debugger config for</param>
 		/// <returns>A mapping where keys are VFS paths and values are disk paths</returns>
-		public static Dictionary<DirectoryReference, DirectoryReference> GenerateSourceMap(FileReference? UProjectFile)
+		public static Dictionary<DirectoryReference, DirectoryReference> GenerateSourceMap(TargetRules InTargetRules, FileReference? UProjectFile)
 		{
 			Dictionary<DirectoryReference, DirectoryReference> SourceFileMap = new();
 			if (Unreal.OriginalCompilationRootDirectory != Unreal.RootDirectory)
 			{
 				SourceFileMap.Add(Unreal.OriginalCompilationRootDirectory, Unreal.RootDirectory);
 			}
-			CppRootPaths RootPaths = new();
-			RootPaths[CppRootPathFolder.Root] = Unreal.RootDirectory;
-			if (UProjectFile != null)
+			if (InTargetRules.bUseVFS)
 			{
-				RootPaths[CppRootPathFolder.Project] = UProjectFile.Directory;
-			}
+				CppRootPaths RootPaths = new() { bUseVfs = InTargetRules.bUseVFS };
+				RootPaths[CppRootPathFolder.Root] = Unreal.RootDirectory;
+				if (UProjectFile != null)
+				{
+					RootPaths[CppRootPathFolder.Project] = UProjectFile.Directory;
+				}
 
-			foreach ((uint id, DirectoryReference vfs, DirectoryReference local) entry in RootPaths)
-			{
-				SourceFileMap.Add(entry.vfs, entry.local);
+				foreach ((uint id, DirectoryReference vfs, DirectoryReference local) entry in RootPaths)
+				{
+					SourceFileMap.Add(entry.vfs, entry.local);
+				}
 			}
 			return SourceFileMap;
 		}

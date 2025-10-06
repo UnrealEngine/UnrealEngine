@@ -198,7 +198,7 @@ namespace UnrealBuildTool
 				StringBuilder Out = new StringBuilder();
 				Out.AppendLine("  <PropertyGroup " + InConditionString + ">");
 
-				Dictionary<DirectoryReference, DirectoryReference> SourceFileMap = ProjectFileGenerator.GenerateSourceMap(InTargetRules.ProjectFile);
+				Dictionary<DirectoryReference, DirectoryReference> SourceFileMap = ProjectFileGenerator.GenerateSourceMap(InTargetRules, InTargetRules.ProjectFile);
 				Out.Append("    <AndroidLldbStartupCommands>");
 				Out.Append($"command script import \"{Path.Combine(Unreal.EngineDirectory.FullName, "Extras", "LLDBDataFormatters", "UEDataFormatters_2ByteChars.py")}\";");
 				Out.AppendJoin(';', SourceFileMap.Select(from_to => $"setting append target.source-map {from_to.Key} {from_to.Value}"));
