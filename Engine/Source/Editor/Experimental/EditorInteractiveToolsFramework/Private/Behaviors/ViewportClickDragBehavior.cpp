@@ -84,6 +84,11 @@ FInputCaptureRequest UViewportClickDragBehavior::WantsCapture(const FInputDevice
 
 FInputCaptureUpdate UViewportClickDragBehavior::BeginCapture(const FInputDeviceState& InputState, EInputCaptureSide eSide)
 {
+	if (Target)
+	{
+		Target->OnBeginCapture(GetDeviceRay(InputState));
+	}
+
 	OnStateUpdatedInternal(InputState);
 	return FInputCaptureUpdate::Begin(this, EInputCaptureSide::Any);
 }

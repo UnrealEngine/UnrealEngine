@@ -33,6 +33,14 @@ FInputRayHit UViewportDragInteraction::CanBeginClickDragSequence(const FInputDev
 	return FInputRayHit();
 }
 
+void UViewportDragInteraction::OnBeginCapture(const FInputDeviceRay& InClickPressPos)
+{
+	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
+	{
+		BehaviorSource->SetMouseCursorOverride(EMouseCursor::Crosshairs);
+	}
+}
+
 void UViewportDragInteraction::OnDragStart(const FInputDeviceRay& InDragStartPos)
 {
 	if (!IsEnabled())

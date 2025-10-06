@@ -1,11 +1,13 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorDragTools/EditorDragToolBehaviorTarget.h"
+#include "ContextObjectStore.h"
 #include "Editor.h"
 #include "EditorDragTools/EditorViewportClientProxy.h"
 #include "EditorModeManager.h"
 #include "EditorViewportClient.h"
 #include "InputCoreTypes.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 
 namespace UE::Editor::DragTools
 {
@@ -76,6 +78,11 @@ void FEditorDragToolBehaviorTarget::OnStateUpdated(const FInputDeviceState& InIn
 
 void FEditorDragToolBehaviorTarget::OnDragEnd(const FInputDeviceRay& InDragEndPos)
 {
+	if (UToolsContextCursorAPI* const ToolsContextCursorAPI = GetCursorAPI())
+	{
+		ToolsContextCursorAPI->ClearCursorOverride();
+	}
+
 	Start = End = FVector::ZeroVector;
 	bIsDragging = false;
 
@@ -90,6 +97,11 @@ void FEditorDragToolBehaviorTarget::OnForceEndCapture()
 
 void FEditorDragToolBehaviorTarget::OnTerminateDragSequence()
 {
+	if (UToolsContextCursorAPI* const ToolsContextCursorAPI = GetCursorAPI())
+	{
+		ToolsContextCursorAPI->ClearCursorOverride();
+	}
+
 	Start = End = FVector::ZeroVector;
 	bIsDragging = false;
 
@@ -117,4 +129,20 @@ bool FEditorDragToolBehaviorTarget::IsCurrentModeSupported()
 	}
 
 	return true;
+}
+
+UToolsContextCursorAPI* FEditorDragToolBehaviorTarget::GetCursorAPI() const
+{
+	if (ModeTools)
+	{
+		if (const UModeManagerInteractiveToolsContext* const InteractiveToolsContext = ModeTools->GetInteractiveToolsContext())
+		{
+			if (const UContextObjectStore* const ContextObjectStore = InteractiveToolsContext->ContextObjectStore)
+			{
+				return ContextObjectStore->FindContext<UToolsContextCursorAPI>();
+			}
+		}
+	}
+
+	return nullptr;
 }

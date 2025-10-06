@@ -4,6 +4,7 @@
 
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
+#include "ContextObjectStore.h"
 #include "Components/PrimitiveComponent.h"
 #include "Editor/UnrealEdEngine.h"
 #include "EditorDragTools/EditorViewportClientProxy.h"
@@ -23,6 +24,7 @@
 #include "SnappingUtils.h"
 #include "Subsystems/BrushEditingSubsystem.h"
 #include "UnrealEdGlobals.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 
 namespace UE::EditorDragTools
 {
@@ -145,6 +147,11 @@ FInputRayHit FEditorFrustumSelect::CanBeginClickDragSequence(const FInputDeviceR
 
 void FEditorFrustumSelect::OnDragStart(const FInputDeviceRay& InPressPos)
 {
+	if (UToolsContextCursorAPI* const ToolsContextCursorAPI = GetCursorAPI())
+	{
+		ToolsContextCursorAPI->SetCursorOverride(EMouseCursor::Default);
+	}
+
 	// Signal that this tool is now active
 	OnActivateTool().Broadcast();
 
@@ -174,6 +181,11 @@ void FEditorFrustumSelect::OnDrag(const FInputDeviceRay& InDragPos)
 
 void FEditorFrustumSelect::OnDragEnd(const FInputDeviceRay& InReleasePos)
 {
+	if (UToolsContextCursorAPI* const ToolsContextCursorAPI = GetCursorAPI())
+	{
+		ToolsContextCursorAPI->ClearCursorOverride();
+	}
+
 	End = FVector(InReleasePos.ScreenPosition.X, InReleasePos.ScreenPosition.Y, 0);
 
 	if (!EditorViewportClientProxy)

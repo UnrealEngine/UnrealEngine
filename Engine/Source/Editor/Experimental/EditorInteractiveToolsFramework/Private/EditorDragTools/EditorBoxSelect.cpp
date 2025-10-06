@@ -83,6 +83,11 @@ FInputRayHit FEditorBoxSelect::CanBeginClickDragSequence(const FInputDeviceRay& 
 
 void FEditorBoxSelect::OnDragStart(const FInputDeviceRay& InPressPos)
 {
+	if (UToolsContextCursorAPI* const ToolsContextCursorAPI = GetCursorAPI())
+	{
+		ToolsContextCursorAPI->SetCursorOverride(EMouseCursor::Default);
+	}
+
 	if (!EditorViewportClientProxy)
 	{
 		return;
@@ -220,6 +225,11 @@ void FEditorBoxSelect::OnDrag(const FInputDeviceRay& InDragPos)
 
 void FEditorBoxSelect::OnDragEnd(const FInputDeviceRay& InReleasePos)
 {
+	if (UToolsContextCursorAPI* const ToolsContextCursorAPI = GetCursorAPI())
+	{
+		ToolsContextCursorAPI->ClearCursorOverride();
+	}
+
 	if (EditorViewportClientProxy)
 	{
 		if (FEditorViewportClient* const EditorViewportClient = EditorViewportClientProxy->GetEditorViewportClient())

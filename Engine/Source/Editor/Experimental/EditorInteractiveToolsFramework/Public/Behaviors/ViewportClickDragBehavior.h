@@ -20,6 +20,12 @@ public:
 	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) = 0;
 
 	/**
+	 * Notify Target that capture has started
+	 * @param InClickPressPos device position/ray at click press point
+	 */
+	virtual void OnBeginCapture(const FInputDeviceRay& InClickPressPos) {}
+
+	/**
 	 * Notify Target that drag has started
 	 * @param InDragStartPos device position/ray at drag start point
 	 */

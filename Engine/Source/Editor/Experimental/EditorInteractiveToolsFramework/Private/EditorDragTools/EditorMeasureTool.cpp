@@ -106,6 +106,11 @@ FInputRayHit FEditorMeasureTool::CanBeginClickDragSequence(const FInputDeviceRay
 
 void FEditorMeasureTool::OnDragStart(const FInputDeviceRay& InPressPos)
 {
+	if (UToolsContextCursorAPI* const ToolsContextCursorAPI = GetCursorAPI())
+	{
+		ToolsContextCursorAPI->SetCursorOverride(EMouseCursor::Default);
+	}
+
 	FEditorViewportClient* const EditorViewportClient = EditorViewportClientProxy->GetEditorViewportClient();
 	if (EditorViewportClient && EditorViewportClient->Viewport)
 	{

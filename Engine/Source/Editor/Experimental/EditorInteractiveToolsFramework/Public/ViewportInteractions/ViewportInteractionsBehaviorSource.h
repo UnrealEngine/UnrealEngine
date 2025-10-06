@@ -171,6 +171,8 @@ public:
 	 */
 	void SetMouseCursorOverride(EMouseCursor::Type InMouseCursor);
 
+	void ClearMouseCursorOverride();
+
 	/**
 	 * Use the templated version in case there is some class specific initialization required by the newly created interaction,
 	 * since this method will return the newly instantiated interaction
@@ -254,7 +256,7 @@ private:
 	bool bIsMiddleMouseButtonDown;
 	bool bIsRightMouseButtonDown;
 
-	EMouseCursor::Type CursorOverride = EMouseCursor::None;
+	EMouseCursor::Type CursorOverride = EMouseCursor::Default;
 
 	UPROPERTY(Transient)
 	TWeakObjectPtr<const UEditorInteractiveToolsContext> EditorInteractiveToolsContextWeak;

@@ -22,11 +22,21 @@ UViewportClickInteraction::UViewportClickInteraction()
 
 FInputRayHit UViewportClickInteraction::IsHitByClick(const FInputDeviceRay& InClickPos)
 {
+	if (UViewportInteractionsBehaviorSource* const ViewportInteractionBehaviorSource = GetViewportInteractionsBehaviorSource())
+	{
+		ViewportInteractionBehaviorSource->SetMouseCursorOverride(EMouseCursor::Crosshairs);
+	}
+
 	return FInputRayHit(0.0f);
 }
 
 void UViewportClickInteraction::OnClicked(const FInputDeviceRay& InClickPos)
 {
+	if (UViewportInteractionsBehaviorSource* const ViewportInteractionBehaviorSource = GetViewportInteractionsBehaviorSource())
+	{
+		ViewportInteractionBehaviorSource->ClearMouseCursorOverride();
+	}
+
 	// Make sure this release is not happening while user is moving the viewport camera - in that case, this is not considered a click.
 	if (IsMouseLooking())
 	{

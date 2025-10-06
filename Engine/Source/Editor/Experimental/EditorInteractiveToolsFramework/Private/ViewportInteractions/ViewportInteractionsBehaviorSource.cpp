@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
+
+#include "ContextObjectStore.h"
 #include "BaseBehaviors/KeyAsModifierInputBehavior.h"
 #include "EditorModeManager.h"
 #include "EditorViewportClient.h"
@@ -101,6 +103,25 @@ static constexpr int MODIFIERS_PRIORITY = VIEWPORT_INTERACTIONS_DEFAULT_PRIORITY
 static const FString ViewportInteractionsGroupName = TEXT("ViewportInteractions");
 
 } // namespace UE::Editor::ViewportInteractions
+
+UToolsContextCursorAPI* GetCursorAPI(const FEditorViewportClient* InViewportClient)
+{
+	if (InViewportClient)
+	{
+		if (FEditorModeTools* ModeTools = InViewportClient->GetModeTools())
+		{
+			if (const UModeManagerInteractiveToolsContext* const InteractiveToolsContext = ModeTools->GetInteractiveToolsContext())
+			{
+				if (const UContextObjectStore* const ContextObjectStore = InteractiveToolsContext->ContextObjectStore)
+				{
+					return ContextObjectStore->FindContext<UToolsContextCursorAPI>();
+				}
+			}
+		}
+	}
+
+	return nullptr;
+}
 
 void UViewportInteractionsBehaviorSource::OnUpdateModifierState(int InModifierID, bool bInIsOn)
 {
@@ -286,6 +307,31 @@ void UViewportInteractionsBehaviorSource::Reset()
 void UViewportInteractionsBehaviorSource::SetMouseCursorOverride(EMouseCursor::Type InMouseCursor)
 {
 	CursorOverride = InMouseCursor;
+
+	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	{
+		if (UToolsContextCursorAPI* ToolsContextCursorAPI =  GetCursorAPI(EditorViewportClient))
+		{
+			ToolsContextCursorAPI->SetCursorOverride(CursorOverride);
+		}
+
+		EditorViewportClient->SetRequiredCursorOverride(true, CursorOverride);
+	}
+}
+
+void UViewportInteractionsBehaviorSource::ClearMouseCursorOverride()
+{
+	CursorOverride = EMouseCursor::Default;
+
+	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	{
+		if (UToolsContextCursorAPI* ToolsContextCursorAPI =  GetCursorAPI(EditorViewportClient))
+		{
+			ToolsContextCursorAPI->ClearCursorOverride();
+		}
+
+		EditorViewportClient->SetRequiredCursorOverride(false);
+	}
 }
 
 bool UViewportInteractionsBehaviorSource::IsMouseLooking() const
@@ -304,11 +350,11 @@ void UViewportInteractionsBehaviorSource::SetIsMouseLooking(bool bInIsLooking)
 	{
 		if (bInIsLooking)
 		{
-			EditorViewportClient->SetRequiredCursorOverride(true, CursorOverride);
+			SetMouseCursorOverride(CursorOverride);
 		}
 		else
 		{
-			EditorViewportClient->SetRequiredCursorOverride(false);
+			ClearMouseCursorOverride();
 		}
 
 		EditorViewportClient->GetViewportNavigationHelper()->bIsMouseLooking = bInIsLooking;

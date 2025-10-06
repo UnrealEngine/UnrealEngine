@@ -106,6 +106,8 @@ protected:
 
 	bool IsCurrentModeSupported();
 
+	UToolsContextCursorAPI* GetCursorAPI() const;
+
 	FEditorModeTools* ModeTools;
 
 	/** The start/end location of the current drag. */
