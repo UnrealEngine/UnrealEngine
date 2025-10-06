@@ -1920,7 +1920,11 @@ FReply SCompositePanelLayerTree::OnLayerSoloToggled(const FCompositeActorTreeIte
 		{
 			if (OtherLayer != CompositeLayer)
 			{
-				OtherLayer->bIsSolo = false;
+				if (IsValid(OtherLayer))
+				{
+					OtherLayer->Modify();
+					OtherLayer->bIsSolo = false;
+				}
 			}
 		}
 	}
@@ -2281,15 +2285,26 @@ void SCompositePanelLayerTree::DeleteSelectedItems()
 			CompositeActor->Modify();
 			
 			// Delete the layers in reverse order so that indices don't get messed up as we delete
-			TArray<int32>& Layers = CompositeActorLayerList.Value;
-			Layers.Sort();
+			TArray<int32>& LayerIndices = CompositeActorLayerList.Value;
+			LayerIndices.Sort();
 
 			FProperty* CompositeLayersProperty = FindFProperty<FProperty>(ACompositeActor::StaticClass(), GET_MEMBER_NAME_CHECKED(ACompositeActor, CompositeLayers));
 			CompositeActor->PreEditChange(CompositeLayersProperty);
 			
-			for (int32 Index = Layers.Num() - 1; Index >= 0; --Index)
+			for (int32 Index = LayerIndices.Num() - 1; Index >= 0; --Index)
 			{
-				CompositeActor->CompositeLayers.RemoveAt(Layers[Index]);
+				const int32 LayerIndex = LayerIndices[Index];
+
+				// Here we replicate details panels instanced property array removal code.
+				// The removed instanced layer objects must be moved to the transient package.
+				TObjectPtr<UCompositeLayerBase>& LayerToRemove = CompositeActor->CompositeLayers[LayerIndex];
+				if (IsValid(LayerToRemove))
+				{
+					LayerToRemove->Modify();
+					LayerToRemove->Rename(nullptr, GetTransientPackage(), REN_DontCreateRedirectors);
+				}
+
+				CompositeActor->CompositeLayers.RemoveAt(LayerIndex);
 			}
 
 			FEditPropertyChain EditChain;

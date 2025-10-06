@@ -342,7 +342,7 @@ void ACompositeActor::PostRegisterAllComponents()
 
 	if (IsRendering())
 	{
-		ApplyAllState();
+		PropagateStateChange(true);
 	}
 }
 
@@ -356,8 +356,9 @@ void ACompositeActor::UnregisterAllComponents(bool bForReregister)
 	{
 		return;
 	}
-
-	RemoveAllState();
+	
+	// State removal is done without any conditions to prevent stale state
+	PropagateStateChange(false);
 }
 
 void ACompositeActor::PostUnregisterAllComponents()
@@ -399,7 +400,7 @@ void ACompositeActor::Destroyed()
 		// Note: We don't use IsValid(..) since destruction should proceed even if the actor is pending kill.
 		if (Layer != nullptr)
 		{
-			Layer->OnRemoved();
+			Layer->OnRemoved(GetWorld());
 		}
 	}
 }
@@ -505,7 +506,7 @@ void ACompositeActor::PostEditChangeChainProperty(struct FPropertyChangedChainEv
 				{
 					if (!CompositeLayers.Contains(PreEditCompositeLayer))
 					{
-						PreEditCompositeLayer->OnRemoved();
+						PreEditCompositeLayer->OnRemoved(GetWorld());
 					}
 				}
 			}
@@ -551,7 +552,7 @@ void ACompositeActor::PostEditUndo()
 		{
 			if (!CompositeLayers.Contains(PreEditCompositeLayer))
 			{
-				PreEditCompositeLayer->OnRemoved();
+				PreEditCompositeLayer->OnRemoved(GetWorld());
 			}
 		}
 	}
@@ -587,14 +588,7 @@ void ACompositeActor::SetIsTemporarilyHiddenInEditor(bool bIsHidden)
 {
 	Super::SetIsTemporarilyHiddenInEditor(bIsHidden);
 
-	if (IsRendering())
-	{
-		ApplyAllState();
-	}
-	else
-	{
-		RemoveAllState();
-	}
+	PropagateStateChange(IsRendering());
 }
 
 bool ACompositeActor::ShouldTickIfViewportsOnly() const
@@ -612,14 +606,7 @@ void ACompositeActor::SetActive(bool bInActive)
 {
 	bIsActive = bInActive;
 
-	if (IsRendering())
-	{
-		ApplyAllState();
-	}
-	else
-	{
-		RemoveAllState();
-	}
+	PropagateStateChange(IsRendering());
 
 	// Deactivate all other composite actors
 	const UWorld* World = GetWorld();
@@ -631,7 +618,7 @@ void ACompositeActor::SetActive(bool bInActive)
 			if (*It != this)
 			{
 				It->bIsActive = false;
-				It->RemoveAllState();
+				It->PropagateStateChange(false);
 			}
 		}
 	}
@@ -652,14 +639,7 @@ void ACompositeActor::SetEnabled(bool bInEnabled)
 {
 	bIsEnabled = bInEnabled;
 
-	if (IsRendering())
-	{
-		ApplyAllState();
-	}
-	else
-	{
-		RemoveAllState();
-	}
+	PropagateStateChange(IsRendering());
 }
 
 FComponentReference& ACompositeActor::GetCamera()
@@ -695,7 +675,7 @@ void ACompositeActor::SetCompositeLayers(TArray<UCompositeLayerBase*> InLayers)
 		{
 			if (!InLayers.Contains(PreviousLayer))
 			{
-				PreviousLayer->OnRemoved();
+				PreviousLayer->OnRemoved(GetWorld());
 			}
 		}
 	}
@@ -849,32 +829,25 @@ void ACompositeActor::JoinConcertSession()
 	OnJoinMultiUserSession.Broadcast();
 }
 
-void ACompositeActor::ApplyAllState()
+void ACompositeActor::PropagateStateChange(bool bApply)
 {
 	for (TObjectPtr<UCompositeLayerBase>& Layer : CompositeLayers)
 	{
 		if (IsValid(Layer))
 		{
-			Layer->OnOwnerRenderingStateChange();
+			Layer->OnRenderingStateChange(bApply);
 		}
 	}
-}
 
-void ACompositeActor::RemoveAllState()
-{
-	for (TObjectPtr<UCompositeLayerBase>& Layer : CompositeLayers)
+	// Remove state case
+	if (!bApply)
 	{
-		if (IsValid(Layer))
+		UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld());
+		if (IsValid(Subsystem))
 		{
-			Layer->OnOwnerRenderingStateChange();
+			Subsystem->ResetRenderWork();
+			Subsystem->ResetBuiltInRenderPassOptions();
 		}
-	}
-	
-	UCompositeCoreSubsystem* Subsystem = UWorld::GetSubsystem<UCompositeCoreSubsystem>(GetWorld());
-	if (IsValid(Subsystem))
-	{
-		Subsystem->ResetRenderWork();
-		Subsystem->ResetBuiltInRenderPassOptions();
 	}
 }
 

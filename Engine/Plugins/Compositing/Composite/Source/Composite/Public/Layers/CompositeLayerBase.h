@@ -14,6 +14,7 @@
 #define UE_API COMPOSITE_API
 
 class ACompositeActor;
+class UWorld;
 
 /** Base class for defining a pass object, and its associated render proxy. */
 UCLASS(MinimalAPI, Abstract, EditInlineNew)
@@ -52,11 +53,19 @@ public:
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
-	/** Called when composite actor rendering state changes. */
-	UE_API virtual void OnOwnerRenderingStateChange() {}
+	/**
+	* Called when composite actor rendering state changes.
+	* 
+	* @param bApply - Apply or remove external rendering state.
+	*/
+	UE_API virtual void OnRenderingStateChange(bool bApply) {}
 
-	/** Called when the layer is removed or composite actor is destroyed. */
-	UE_API virtual void OnRemoved() {}
+	/**
+	* Called when the layer is removed or composite actor is destroyed.
+	*
+	* @param World - World from which the layer is removed. Ignore if null.
+	*/
+	UE_API virtual void OnRemoved(const UWorld* World) {}
 
 	/** Getter function to override, returning pass layer proxies to be passed to the render thread. (Proxy objects should be allocated from the provided allocator.) */
 	UE_API virtual bool GetProxy(FTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const { return false; };
