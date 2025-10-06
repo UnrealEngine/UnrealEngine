@@ -313,6 +313,16 @@ FFastGeoComponentCluster* UFastGeoContainer::GetComponentCluster(uint32 InCompon
 	return nullptr;
 }
 
+TArray<void*> UFastGeoContainer::GetPrimitiveComponents() const
+{
+	return PrimitiveComponents;
+}
+
+TArray<void*> UFastGeoContainer::GetStaticMeshComponents() const
+{
+	return StaticMeshComponents;
+}
+
 ULevel* UFastGeoContainer::GetLevel() const
 {
 	return GetOuterULevel();
@@ -516,6 +526,19 @@ void UFastGeoContainer::BeginDestroy()
 {
 	Super::BeginDestroy();
 	DestroyFence.BeginFence();
+
+#if WITH_EDITOR
+	if (!IsTemplate())
+	{
+		ForEachComponentCluster([](FFastGeoComponentCluster& ComponentCluster)
+		{
+			ComponentCluster.ForEachComponent<FFastGeoPrimitiveComponent>([](FFastGeoPrimitiveComponent& Component)
+			{
+				Component.NotifyRenderStateChanged();
+			});
+		});
+	}
+#endif
 }
 
 bool UFastGeoContainer::IsReadyForFinishDestroy()
@@ -543,23 +566,6 @@ void UFastGeoContainer::AddComponentCluster(FFastGeoComponentCluster* ComponentC
 }
 
 #if WITH_EDITOR
-void UFastGeoContainer::CreateEditorProxyObjects()
-{
-	ForEachComponentCluster([this](FFastGeoComponentCluster& ComponentCluster)
-	{
-		ComponentCluster.ForEachComponent([this](FFastGeoComponent& Component)
-		{
-			if (UClass* EditorProxyClass = Component.GetEditorProxyClass())
-			{
-				UFastGeoComponentEditorProxy* ComponentEditorProxy = NewObject<UFastGeoComponentEditorProxy>(this, EditorProxyClass);
-				ComponentEditorProxy->SetFastGeoComponent(&Component);
-				Component.SetEditorProxy(ComponentEditorProxy);
-				EditorProxyObjects.Add(ComponentEditorProxy);
-			}
-		});
-	});
-}
-
 void UFastGeoContainer::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
@@ -642,11 +648,6 @@ void UFastGeoContainer::OnCreated(bool bCollectReferences)
 	// Initialize component clusters & components dynamic properties
 	InitializeDynamicProperties(bIsGameWorld);
 
-#if WITH_EDITOR
-	// In editor, we need a UObject representation of the components for some operations
-	CreateEditorProxyObjects();
-#endif
-
 	// Always collect references outside of game worlds.
 	if (bCollectReferences || !bIsGameWorld)
 	{
@@ -725,6 +726,8 @@ void UFastGeoContainer::InitializeDynamicProperties(bool bInitForPlay)
 
 	if (bInitForPlay)
 	{
+		PrimitiveComponents.Reset();
+		StaticMeshComponents.Reset();
 		CollisionComponents.Reset();
 		ForEachComponentCluster([this](FFastGeoComponentCluster& ComponentCluster)
 		{
@@ -733,6 +736,15 @@ void UFastGeoContainer::InitializeDynamicProperties(bool bInitForPlay)
 				if (Component.IsCollisionEnabled())
 				{
 					CollisionComponents.Add(&Component);
+				}
+
+				if (FFastGeoPrimitiveComponent* PrimitiveComponent = Component.CastTo<FFastGeoPrimitiveComponent>())
+				{
+					PrimitiveComponents.Add(PrimitiveComponent->GetPrimitiveComponentInterface());
+				}
+				if (FFastGeoStaticMeshComponent* StaticMeshComponent = Component.CastTo<FFastGeoStaticMeshComponent>())
+				{
+					StaticMeshComponents.Add(StaticMeshComponent->GetStaticMeshComponentInterface());
 				}
 			});
 		});

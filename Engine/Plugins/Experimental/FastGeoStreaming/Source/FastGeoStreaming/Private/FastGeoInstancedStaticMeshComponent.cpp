@@ -69,11 +69,6 @@ void FFastGeoInstancedStaticMeshComponent::InitializeFromComponent(UActorCompone
 	NavigationBounds = CalculateBounds(EBoundsType::NavigationBounds).GetBox();
 }
 
-UClass* FFastGeoInstancedStaticMeshComponent::GetEditorProxyClass() const
-{
-	return UFastGeoInstancedStaticMeshComponentEditorProxy::StaticClass();
-}
-
 void FFastGeoInstancedStaticMeshComponent::ResetSceneProxyDescUnsupportedProperties()
 {
 	Super::ResetSceneProxyDescUnsupportedProperties();

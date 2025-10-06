@@ -114,6 +114,9 @@ public:
 	ULevel* GetLevel() const;
 	FFastGeoComponentCluster* GetComponentCluster(uint32 InComponentClusterTypeID, int32 InComponentClusterIndex);
 
+	TArray<void*> GetPrimitiveComponents() const;
+	TArray<void*> GetStaticMeshComponents() const;
+
 	//~ Begin UObject Interface
 	virtual void BeginDestroy() override;
 	virtual bool IsReadyForFinishDestroy() override;
@@ -187,9 +190,6 @@ protected:
 
 private:
 
-#if WITH_EDITOR
-	void CreateEditorProxyObjects();
-#endif
 	void CollectAssetReferences();
 	void SerializeComponentClusters(FArchive& Ar);
 	void RegisterToNavigationSystem();
@@ -277,17 +277,14 @@ private:
 	UPROPERTY()
 	TArray<TObjectPtr<UObject>> Assets;
 
-#if WITH_EDITORONLY_DATA
-	UPROPERTY(Transient)
-	TSet<TObjectPtr<UObject>> EditorProxyObjects;
-#endif
-
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	bool bPrecachedPSOs = false;
 	UE::Tasks::TTask<void> PrecachePSOsTask;
 #endif
 
 	// Transient data
+	TArray<void*> PrimitiveComponents;
+	TArray<void*> StaticMeshComponents;
 	TArray<FFastGeoComponent*> CollisionComponents;
 	TArray<FNavigationElementHandle> NavigationElementHandles;
 

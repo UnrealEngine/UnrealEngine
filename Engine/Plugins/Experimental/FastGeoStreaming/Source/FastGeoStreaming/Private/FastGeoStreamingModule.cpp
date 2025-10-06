@@ -12,39 +12,23 @@ IMPLEMENT_MODULE(FFastGeoStreamingModule, FastGeoStreaming);
 
 void FFastGeoStreamingModule::StartupModule()
 {
-#if WITH_EDITOR
-	IPrimitiveComponent::AddImplementer({ UFastGeoStaticMeshComponentEditorProxy::StaticClass(),  [](UObject* Obj)
+	IPrimitiveComponent::AddImplementer(FComponentInterfaceImplementation(UFastGeoContainer::StaticClass(),  [](UObject* Obj)
 	{
-		return static_cast<IPrimitiveComponent*>(static_cast<UFastGeoPrimitiveComponentEditorProxy*>(Obj));
-	}});
+		return CastChecked<UFastGeoContainer>(Obj)->GetPrimitiveComponents();
+	}));
 
-	IStaticMeshComponent::AddImplementer({ UFastGeoStaticMeshComponentEditorProxy::StaticClass(), [](UObject* Obj)
+	IStaticMeshComponent::AddImplementer(FComponentInterfaceImplementation(UFastGeoContainer::StaticClass(),  [](UObject* Obj)
 	{
-		return static_cast<IStaticMeshComponent*>(static_cast<UFastGeoStaticMeshComponentEditorProxy*>(Obj));
-	}});
-
-	IPrimitiveComponent::AddImplementer({ UFastGeoInstancedStaticMeshComponentEditorProxy::StaticClass(), [](UObject* Obj)
-	{
-		return static_cast<IPrimitiveComponent*>(static_cast<UFastGeoPrimitiveComponentEditorProxy*>(Obj));
-	}});
-
-	IStaticMeshComponent::AddImplementer({ UFastGeoInstancedStaticMeshComponentEditorProxy::StaticClass(), [](UObject* Obj)
-	{
-		return static_cast<IStaticMeshComponent*>(static_cast<UFastGeoStaticMeshComponentEditorProxy*>(Obj));
-	}});
-#endif
+		return CastChecked<UFastGeoContainer>(Obj)->GetStaticMeshComponents();
+	}));
 
 	Handle_OnWorldPreSendAllEndOfFrameUpdates = FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.AddRaw(this, &FFastGeoStreamingModule::OnWorldPreSendAllEndOfFrameUpdates);
 }
 
 void FFastGeoStreamingModule::ShutdownModule()
 {
-#if WITH_EDITOR
-	IPrimitiveComponent::RemoveImplementer(UFastGeoStaticMeshComponentEditorProxy::StaticClass());
-	IStaticMeshComponent::RemoveImplementer(UFastGeoStaticMeshComponentEditorProxy::StaticClass());
-	IPrimitiveComponent::RemoveImplementer(UFastGeoInstancedStaticMeshComponentEditorProxy::StaticClass());
-	IStaticMeshComponent::RemoveImplementer(UFastGeoInstancedStaticMeshComponentEditorProxy::StaticClass());
-#endif
+	IPrimitiveComponent::RemoveImplementer(UFastGeoContainer::StaticClass());
+	IStaticMeshComponent::RemoveImplementer(UFastGeoContainer::StaticClass());
 
 	FWorldDelegates::OnWorldPreSendAllEndOfFrameUpdates.Remove(Handle_OnWorldPreSendAllEndOfFrameUpdates);
 }

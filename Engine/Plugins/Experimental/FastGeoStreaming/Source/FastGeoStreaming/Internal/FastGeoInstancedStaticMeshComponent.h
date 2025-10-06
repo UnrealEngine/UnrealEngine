@@ -4,7 +4,6 @@
 
 #include "FastGeoStaticMeshComponent.h"
 #include "InstancedStaticMeshSceneProxyDesc.h"
-#include "FastGeoInstancedStaticMeshComponent.generated.h"
 
 class FASTGEOSTREAMING_API FFastGeoInstancedStaticMeshComponent : public FFastGeoStaticMeshComponentBase
 {
@@ -25,7 +24,6 @@ public:
 	virtual void OnAsyncDestroyPhysicsStateEnd_GameThread() override;
 #if WITH_EDITOR
 	virtual void InitializeFromComponent(UActorComponent* Component) override;
-	virtual UClass* GetEditorProxyClass() const override;
 #endif
 	//~ End FFastGeoComponent Interface
 
@@ -90,14 +88,4 @@ private:
 	TArray<FBodyInstance*> AsyncDestroyPhysicsStatePayload;
 
 	friend class FInstancedStaticMeshComponentHelper;
-};
-
-UCLASS()
-class UFastGeoInstancedStaticMeshComponentEditorProxy : public UFastGeoStaticMeshComponentEditorProxy
-{
-	GENERATED_BODY()
-
-#if WITH_EDITOR
-	typedef FFastGeoInstancedStaticMeshComponent ComponentType;
-#endif
 };

@@ -88,6 +88,15 @@ UBodySetup* FFastGeoStaticMeshComponentBase::GetBodySetup() const
 	return GetStaticMesh() ? GetStaticMesh()->GetBodySetup() : nullptr;
 }
 
+#if WITH_EDITOR
+void FFastGeoStaticMeshComponentBase::NotifyRenderStateChanged()
+{
+	Super::NotifyRenderStateChanged();
+
+	FObjectCacheEventSink::NotifyStaticMeshChanged_Concurrent(GetStaticMeshComponentInterface());
+}
+#endif
+
 bool FFastGeoStaticMeshComponentBase::IsNavigationRelevant() const
 {
 	return FStaticMeshComponentHelper::IsNavigationRelevant(*this);
@@ -169,11 +178,6 @@ void FFastGeoStaticMeshComponentBase::InitializeFromComponent(UActorComponent* C
 	bUseDefaultCollision = StaticMeshComponent->bUseDefaultCollision;
 	LocalBounds = GetStaticMesh()->GetBounds();
 	WorldBounds = LocalBounds.TransformBy(WorldTransform);
-}
-
-UClass* FFastGeoStaticMeshComponentBase::GetEditorProxyClass() const
-{
-	return UFastGeoStaticMeshComponentEditorProxy::StaticClass();
 }
 
 void FFastGeoStaticMeshComponentBase::ResetSceneProxyDescUnsupportedProperties()
@@ -448,36 +452,6 @@ void FFastGeoStaticMeshComponentBase::CollectPSOPrecacheData(const FPSOPrecacheP
 {
 	FStaticMeshComponentHelper::CollectPSOPrecacheData(*this, BasePrecachePSOParams, OutParams);
 }
-#endif
-
-#if WITH_EDITOR
-
-void UFastGeoStaticMeshComponentEditorProxy::NotifyRenderStateChanged()
-{
-	Super::NotifyRenderStateChanged();
-
-	FObjectCacheEventSink::NotifyStaticMeshChanged_Concurrent(this);
-}
-
-//~ Begin IStaticMeshComponent interface
-void UFastGeoStaticMeshComponentEditorProxy::OnMeshRebuild(bool bRenderDataChanged)
-{
-}
-
-void UFastGeoStaticMeshComponentEditorProxy::PreStaticMeshCompilation()
-{
-}
-
-void UFastGeoStaticMeshComponentEditorProxy::PostStaticMeshCompilation()
-{
-}
-
-UStaticMesh* UFastGeoStaticMeshComponentEditorProxy::GetStaticMesh() const
-{
-	return GetComponent<ComponentType>().GetStaticMesh();
-}
-//~ End IStaticMeshComponent interface
-
 #endif
 
 const FFastGeoElementType FFastGeoStaticMeshComponent::Type(&FFastGeoStaticMeshComponentBase::Type);

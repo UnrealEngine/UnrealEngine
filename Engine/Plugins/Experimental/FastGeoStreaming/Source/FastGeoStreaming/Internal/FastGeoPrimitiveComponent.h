@@ -3,8 +3,8 @@
 #pragma once
 
 #include "FastGeoComponent.h"
+#include "FastGeoPrimitiveComponentInterface.h"
 #include "Components/PrimitiveComponent.h"
-#include "Components/ComponentInterfaces.h"
 #include "Engine/EngineTypes.h"
 #include "PrimitiveSceneInfoData.h"
 #include "PrimitiveSceneProxy.h"
@@ -14,7 +14,6 @@
 #include "Chaos/ChaosUserEntity.h"
 #include "PSOPrecacheFwd.h"
 #include "Templates/DontCopy.h"
-#include "FastGeoPrimitiveComponent.generated.h"
 
 class FPrimitiveSceneProxy;
 class UPrimitiveComponent;
@@ -67,9 +66,9 @@ private:
 
 class FASTGEOSTREAMING_API FFastGeoPrimitiveComponent : public FFastGeoComponent
 {
+	FASTGEO_DECLARE_COMPONENT_INTERFACE(PrimitiveComponent)
 public:
 	typedef FFastGeoComponent Super;
-	typedef UFastGeoPrimitiveComponentEditorProxy EditorProxyType;
 
 	/** Static type identifier for this element class */
 	static const FFastGeoElementType Type;
@@ -110,6 +109,9 @@ public:
 	};
 
 	virtual void DestroyRenderState(FFastGeoDestroyRenderStateContext* Context);
+#if WITH_EDITOR
+	virtual void NotifyRenderStateChanged();
+#endif
 	bool IsRenderStateCreated() const;
 	bool IsRenderStateDelayed() const;
 	bool IsRenderStateDirty() const;
@@ -134,7 +136,6 @@ public:
 	virtual bool IsCollisionEnabled() const override;
 #if WITH_EDITOR
 	virtual void InitializeFromComponent(UActorComponent* Component) override;
-	virtual UClass* GetEditorProxyClass() const override;
 #endif
 	//~End FFastGeoComponent interface
 
@@ -242,7 +243,6 @@ protected:
 	friend class FPrimitiveComponentHelper;
 	friend class FFastGeoPhysicsBodyInstanceOwner;
 	friend class UFastGeoContainer;
-	friend class UFastGeoPrimitiveComponentEditorProxy;
 };
 
 // Dummy type to use as base class in non editor builds
@@ -253,52 +253,3 @@ class IFastGeoDummyInterface {};
 // Would have been easier with a #ifdef in the class declaration, but UHT doesn't allow it.
 template <typename TInterface>
 class IFastGeoEditorInterface : public std::conditional<WITH_EDITOR, TInterface, IFastGeoDummyInterface<TInterface>>::type {};
-
-UCLASS()
-class UFastGeoPrimitiveComponentEditorProxy : public UFastGeoComponentEditorProxy, public IFastGeoEditorInterface<IPrimitiveComponent>
-{
-	GENERATED_BODY()
-
-#if WITH_EDITOR
-	typedef FFastGeoPrimitiveComponent ComponentType;
-
-public:
-	virtual void NotifyRenderStateChanged();
-	virtual IPrimitiveComponent* GetPrimitiveComponentInterface();
-
-protected:
-	//~ Begin UObject interface
-	virtual void BeginDestroy() override;
-	//~ End UObject interface
-
-	//~ Begin IPrimitiveComponent interface
-	virtual bool IsRenderStateCreated() const override;
-	virtual bool IsRenderStateDirty() const override;
-	virtual bool ShouldCreateRenderState() const override;
-	virtual bool IsRegistered() const override;
-	virtual bool IsUnreachable() const override;
-	virtual UWorld* GetWorld() const override;
-	virtual FSceneInterface* GetScene() const override;
-	virtual FPrimitiveSceneProxy* GetSceneProxy() const override;
-	virtual void GetStreamableRenderAssetInfo(TArray<FStreamingRenderAssetPrimitiveInfo>& ) const override {} 
-	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
-	virtual void MarkRenderStateDirty() override;
-	virtual void DestroyRenderState() override;
-	virtual void CreateRenderState(FRegisterComponentContext* Context) override;
-	virtual FString GetName() const override;
-	virtual FString GetFullName() const override;
-	virtual FTransform GetTransform() const override;
-	virtual FBoxSphereBounds GetBounds() const override;
-	virtual float GetLastRenderTimeOnScreen() const override;
-	virtual void GetPrimitiveStats(FPrimitiveStats& PrimitiveStats) const override;
-	virtual UObject* GetUObject() override;
-	virtual const UObject* GetUObject() const override;
-	virtual void PrecachePSOs() override;
-	virtual UObject* GetOwner() const override;
-	virtual FString GetOwnerName() const override;
-	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
-	virtual HHitProxy* CreateMeshHitProxy(int32 SectionIndex, int32 MaterialIndex) override;
-	virtual HHitProxy* CreatePrimitiveHitProxies(TArray<TRefCountPtr<HHitProxy> >& OutHitProxies) override;
-	//~ End IPrimitiveComponent interface
-#endif
-};

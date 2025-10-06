@@ -21,11 +21,6 @@ FFastGeoComponent::FFastGeoComponent(int32 InComponentIndex, FFastGeoElementType
 void FFastGeoComponent::InitializeFromComponent(UActorComponent* InComponent)
 {
 }
-
-UClass* FFastGeoComponent::GetEditorProxyClass() const
-{
-	return UFastGeoComponentEditorProxy::StaticClass();
-}
 #endif
 
 FArchive& operator<<(FArchive& Ar, FFastGeoComponent& Component)

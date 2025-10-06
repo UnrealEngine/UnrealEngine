@@ -6,6 +6,7 @@
 #include "IFastGeoElement.h"
 #include "FastGeoElementType.h"
 #include "Physics/Experimental/AsyncPhysicsStateProcessorInterface.h"
+#include "Components/ComponentInterfaces.h"
 #include "FastGeoComponent.generated.h"
 
 class UWorld;
@@ -16,6 +17,12 @@ class UFastGeoContainer;
 class FSceneInterface;
 class FPrimitiveSceneProxy;
 class FRegisterComponentContext;
+
+#define FASTGEO_DECLARE_COMPONENT_INTERFACE_INTERNAL(ComponentName, BasePrefix, ...)\
+	UE_DECLARE_COMPONENT_INTERFACE_INTERNAL(BasePrefix##ComponentName##__VA_ARGS__, I##ComponentName , BasePrefix##ComponentName##Interface, ComponentName##Interface, ComponentName)
+
+#define FASTGEO_DECLARE_COMPONENT_INTERFACE(ComponentName, ...)\
+	FASTGEO_DECLARE_COMPONENT_INTERFACE_INTERNAL(ComponentName, FFastGeo, __VA_ARGS__)
 
 class FASTGEOSTREAMING_API FFastGeoComponent : public IFastGeoElement
 {
@@ -30,7 +37,6 @@ public:
 
 #if WITH_EDITOR
 	virtual void InitializeFromComponent(UActorComponent* Component);
-	virtual UClass* GetEditorProxyClass() const;
 #endif
 
 	int32 GetComponentIndex() const { return ComponentIndex; }

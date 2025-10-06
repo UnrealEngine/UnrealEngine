@@ -23,6 +23,10 @@
 #include "PrimitiveComponentHelper.h"
 #include "UnrealEngine.h"
 
+#if WITH_EDITOR
+#include "ObjectCacheEventSink.h"
+#endif
+
 #if !UE_BUILD_SHIPPING
 namespace FastGeo
 {
@@ -227,11 +231,6 @@ void FFastGeoPrimitiveComponent::InitializeFromComponent(UActorComponent* Compon
 	ResetSceneProxyDescUnsupportedProperties();
 }
 
-UClass* FFastGeoPrimitiveComponent::GetEditorProxyClass() const
-{
-	return UFastGeoPrimitiveComponentEditorProxy::StaticClass();
-}
-
 void FFastGeoPrimitiveComponent::ResetSceneProxyDescUnsupportedProperties()
 {
 	// Unsupported properties
@@ -312,7 +311,7 @@ void FFastGeoPrimitiveComponent::InitializeSceneProxyDescDynamicProperties()
 	SceneProxyDesc.CustomPrimitiveData = &CustomPrimitiveData;
 	SceneProxyDesc.Scene = GetScene();
 #if WITH_EDITOR
-	SceneProxyDesc.PrimitiveComponentInterface = GetEditorProxy<UFastGeoPrimitiveComponentEditorProxy>()->GetPrimitiveComponentInterface();
+	SceneProxyDesc.PrimitiveComponentInterface = GetPrimitiveComponentInterface();
 #endif
 	SceneProxyDesc.FeatureLevel = SceneProxyDesc.Scene->GetFeatureLevel();
 	TArray<URuntimeVirtualTexture*> const& VirtualTextures = GetRuntimeVirtualTextures();
@@ -352,7 +351,7 @@ void FFastGeoPrimitiveComponent::CreateRenderState(FRegisterComponentContext* Co
 	bRenderStateDirty = false;
 
 #if WITH_EDITOR
-	GetEditorProxy<EditorProxyType>()->NotifyRenderStateChanged();
+	NotifyRenderStateChanged();
 #endif
 	
 	FSceneInterface* Scene = GetScene();
@@ -424,7 +423,7 @@ void FFastGeoPrimitiveComponent::DestroyRenderState(FFastGeoDestroyRenderStateCo
 		bRenderStateDirty = false;
 
 #if WITH_EDITOR
-		GetEditorProxy<EditorProxyType>()->NotifyRenderStateChanged();
+		NotifyRenderStateChanged();
 #endif
 	}
 	else
@@ -433,6 +432,13 @@ void FFastGeoPrimitiveComponent::DestroyRenderState(FFastGeoDestroyRenderStateCo
 		ProxyState = EProxyCreationState::None;
 	}
 }
+
+#if WITH_EDITOR
+void FFastGeoPrimitiveComponent::NotifyRenderStateChanged()
+{
+	FObjectCacheEventSink::NotifyRenderStateChanged_Concurrent(GetPrimitiveComponentInterface());
+}
+#endif
 
 void FFastGeoPrimitiveComponent::OnAsyncCreatePhysicsState()
 {
@@ -586,6 +592,7 @@ FPrimitiveSceneProxy* FFastGeoPrimitiveComponent::GetSceneProxy() const
 
 void FFastGeoPrimitiveComponent::MarkRenderStateDirty()
 {
+	FReadScopeLock ReadLock(*Lock.Get());
 	if ((IsRenderStateCreated() || IsRenderStateDelayed()) && !IsRenderStateDirty())
 	{
 		bRenderStateDirty = true;
@@ -773,7 +780,11 @@ void FFastGeoPrimitiveComponent::PrecachePSOs()
 {
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
 	TRACE_CPUPROFILER_EVENT_SCOPE(FFastGeoPrimitiveComponent::PrecachePSOs);
-	check(bPSOPrecacheRequired);
+
+	if (!bPSOPrecacheRequired)
+	{
+		return;
+	}
 
 	// Clear the current request data
 	MaterialPSOPrecacheRequestIDs.Empty();
@@ -940,156 +951,3 @@ void FFastGeoPhysicsBodyInstanceOwner::GetComplexPhysicalMaterials(TArray<UPhysi
 	check(OwnerContainer.IsValid());
 	return OwnerComponent->GetComplexPhysicalMaterials(OutPhysMaterials, OutPhysMaterialMasks);
 }
-
-#if WITH_EDITOR
-void UFastGeoPrimitiveComponentEditorProxy::NotifyRenderStateChanged()
-{
-	FObjectCacheEventSink::NotifyRenderStateChanged_Concurrent(this);
-}
-
-IPrimitiveComponent* UFastGeoPrimitiveComponentEditorProxy::GetPrimitiveComponentInterface()
-{
-	return this;
-}
-
-void UFastGeoPrimitiveComponentEditorProxy::BeginDestroy()
-{
-	Super::BeginDestroy();
-
-	if (!IsTemplate())
-	{
-		NotifyRenderStateChanged();
-	}
-}
-
-//~ Begin IPrimitiveComponent interface
-bool UFastGeoPrimitiveComponentEditorProxy::IsRenderStateCreated() const
-{
-	return GetComponent<ComponentType>().IsRenderStateCreated();
-}
-
-bool UFastGeoPrimitiveComponentEditorProxy::IsRenderStateDirty() const
-{
-	return GetComponent<ComponentType>().IsRenderStateDirty();
-}
-
-bool UFastGeoPrimitiveComponentEditorProxy::ShouldCreateRenderState() const
-{
-	return GetComponent<ComponentType>().ShouldCreateRenderState();
-}
-
-bool UFastGeoPrimitiveComponentEditorProxy::IsRegistered() const
-{
-	return GetComponent<ComponentType>().IsRegistered();
-}
-
-bool UFastGeoPrimitiveComponentEditorProxy::IsUnreachable() const
-{
-	return Super::IsUnreachable();
-}
-
-UWorld* UFastGeoPrimitiveComponentEditorProxy::GetWorld() const
-{
-	return GetComponent<ComponentType>().GetWorld();
-}
-
-FSceneInterface* UFastGeoPrimitiveComponentEditorProxy::GetScene() const
-{
-	return GetComponent<ComponentType>().GetScene();
-}
-
-FPrimitiveSceneProxy* UFastGeoPrimitiveComponentEditorProxy::GetSceneProxy() const
-{
-	return GetComponent<ComponentType>().GetSceneProxy();
-}
-
-void UFastGeoPrimitiveComponentEditorProxy::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const
-{
-	GetComponent<ComponentType>().GetUsedMaterials(OutMaterials, bGetDebugMaterials);
-}
-
-void UFastGeoPrimitiveComponentEditorProxy::MarkRenderStateDirty()
-{
-	GetComponent<ComponentType>().MarkRenderStateDirty();
-}
-
-void UFastGeoPrimitiveComponentEditorProxy::DestroyRenderState()
-{
-	GetComponent<ComponentType>().DestroyRenderState(nullptr);
-}
-
-void UFastGeoPrimitiveComponentEditorProxy::CreateRenderState(FRegisterComponentContext* Context)
-{
-	GetComponent<ComponentType>().CreateRenderState(Context);
-}
-
-FString UFastGeoPrimitiveComponentEditorProxy::GetName() const
-{
-	return GetUObject()->GetName();
-}
-
-FString UFastGeoPrimitiveComponentEditorProxy::GetFullName() const
-{
-	return GetUObject()->GetFullName();
-}
-
-FTransform UFastGeoPrimitiveComponentEditorProxy::GetTransform() const
-{
-	return GetComponent<ComponentType>().GetTransform();
-}
-
-FBoxSphereBounds UFastGeoPrimitiveComponentEditorProxy::GetBounds() const
-{
-	return GetComponent<ComponentType>().GetBounds();
-}
-
-float UFastGeoPrimitiveComponentEditorProxy::GetLastRenderTimeOnScreen() const
-{
-	return GetComponent<ComponentType>().GetLastRenderTimeOnScreen();
-}
-
-void UFastGeoPrimitiveComponentEditorProxy::GetPrimitiveStats(FPrimitiveStats& PrimitiveStats) const
-{
-}
-
-UObject* UFastGeoPrimitiveComponentEditorProxy::GetUObject()
-{
-	return this;
-}
-
-const UObject* UFastGeoPrimitiveComponentEditorProxy::GetUObject() const
-{
-	return this;
-}
-
-void UFastGeoPrimitiveComponentEditorProxy::PrecachePSOs()
-{
-	GetComponent<ComponentType>().PrecachePSOs();
-}
-
-UObject* UFastGeoPrimitiveComponentEditorProxy::GetOwner() const
-{
-	return GetOuter();
-}
-
-FString UFastGeoPrimitiveComponentEditorProxy::GetOwnerName() const
-{
-	return GetOwner()->GetName();
-}
-
-FPrimitiveSceneProxy* UFastGeoPrimitiveComponentEditorProxy::CreateSceneProxy()
-{
-	return GetComponent<ComponentType>().CreateSceneProxy();
-}
-
-HHitProxy* UFastGeoPrimitiveComponentEditorProxy::CreateMeshHitProxy(int32 SectionIndex, int32 MaterialIndex)
-{
-	return nullptr;
-}
-
-HHitProxy* UFastGeoPrimitiveComponentEditorProxy::CreatePrimitiveHitProxies(TArray<TRefCountPtr<HHitProxy>>& OutHitProxies)
-{
-	return nullptr;
-}
-//~ End IPrimitiveComponent interface
-#endif

@@ -52,8 +52,19 @@ struct FPrimitiveStats
 
 struct FComponentInterfaceImplementation
 {
-	UClass*	Class;
+	FComponentInterfaceImplementation(UClass* InClass, TFunction<void* (UObject*)> InResolver)
+		: Class(InClass)
+		, Resolver(InResolver)
+	{}
+
+	FComponentInterfaceImplementation(UClass* InClass, TFunction<TArray<void*>(UObject*)> InCollectionResolver)
+		: Class(InClass)
+		, CollectionResolver(InCollectionResolver)
+	{}
+
+	UClass*	Class = nullptr;
 	TFunction<void*(UObject*)> Resolver;
+	TFunction<TArray<void*> (UObject*)> CollectionResolver;
 };
 
 class IPrimitiveComponent

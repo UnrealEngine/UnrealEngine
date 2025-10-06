@@ -4,7 +4,7 @@
 
 #include "FastGeoMeshComponent.h"
 #include "StaticMeshSceneProxyDesc.h"
-#include "FastGeoStaticMeshComponent.generated.h"
+#include "FastGeoStaticMeshComponentInterface.h"
 
 class UBodySetup;
 class UMaterialInterface;
@@ -22,6 +22,8 @@ namespace Nanite
 
 class FASTGEOSTREAMING_API FFastGeoStaticMeshComponentBase : public FFastGeoMeshComponent
 {
+	FASTGEO_DECLARE_COMPONENT_INTERFACE(StaticMeshComponent, Base)
+
 public:
 	typedef FFastGeoMeshComponent Super;
 
@@ -57,7 +59,6 @@ public:
 	virtual UBodySetup* GetBodySetup() const override;
 #if WITH_EDITOR
 	virtual void InitializeFromComponent(UActorComponent* Component) override;
-	virtual UClass* GetEditorProxyClass() const override;
 #endif
 	//~ End FFastGeoComponent interface
 
@@ -69,6 +70,9 @@ public:
 	virtual UMaterialInterface* GetMaterial(int32 MaterialIndex) const override;
 	virtual int32 GetNumMaterials() const override;
 	virtual void GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials = false) const override;
+#if WITH_EDITOR
+	virtual void NotifyRenderStateChanged() override;
+#endif
 	//~ End FFastGeoPrimitiveComponent interface
 
 protected:
@@ -140,32 +144,4 @@ protected:
 
 private:
 	FStaticMeshSceneProxyDesc SceneProxyDesc{};
-};
-
-UCLASS()
-class UFastGeoStaticMeshComponentEditorProxy : public UFastGeoPrimitiveComponentEditorProxy, public IFastGeoEditorInterface<IStaticMeshComponent>
-{
-	GENERATED_BODY()
-
-#if WITH_EDITOR
-	typedef FFastGeoStaticMeshComponentBase ComponentType;
-
-public:
-	//~ Begin UFastGeoPrimitiveComponentEditorProxy interface
-	virtual void NotifyRenderStateChanged() override;
-	//~ End UFastGeoPrimitiveComponentEditorProxy interface
-
-protected:
-	//~ Begin IStaticMeshComponent interface
-	virtual void OnMeshRebuild(bool bRenderDataChanged) override;
-	virtual void PreStaticMeshCompilation() override;
-	virtual void PostStaticMeshCompilation() override;
-	virtual UStaticMesh* GetStaticMesh() const override;
-	
-	virtual IPrimitiveComponent* GetPrimitiveComponentInterface() override
-	{
-		return UFastGeoPrimitiveComponentEditorProxy::GetPrimitiveComponentInterface();
-	}
-	//~ End IStaticMeshComponent interface
-#endif
 };
