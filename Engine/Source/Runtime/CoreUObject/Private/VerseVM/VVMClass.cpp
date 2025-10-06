@@ -884,16 +884,14 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 		Prepare(Context, InitOrValidate, VerseClass);
 	}
 
-	TArray<TPair<int32, FAttributeElement>> AttributeElements;
-	AttributeElements.Reserve(Archetype->NumEntries);
-
-	AttributeElements.Emplace(0, FAttributeElement(NativeStruct));
+	TArray<TPair<int32, FClassEntryAttributeElement>> EntryAttributeElements;
+	EntryAttributeElements.Reserve(Archetype->NumEntries);
 
 	// Populate shape and class members
 	VShape* Shape = nullptr;
 	{
 		FField::FLinkedListBuilder PropertyListBuilder(&NativeStruct->ChildProperties);
-		auto CreateProperty = [this, Context, bImported, Environment, NativeStruct, &AttributeElements, &PropertyListBuilder, VerseClass](VArchetype::VEntry& Entry, int32 Index) {
+		auto CreateProperty = [this, Context, bImported, Environment, NativeStruct, &EntryAttributeElements, &PropertyListBuilder, VerseClass](VArchetype::VEntry& Entry, int32 Index) {
 			bool bHasAttributes = AttributeIndices
 							   && 1 + Index + 1 < AttributeIndices->Num()
 							   && AttributeIndices->GetValue(1 + Index + 0).AsInt32() < AttributeIndices->GetValue(1 + Index + 1).AsInt32();
@@ -922,7 +920,7 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 
 				if (bHasAttributes)
 				{
-					AttributeElements.Emplace(1 + Index, FAttributeElement(FieldProperty));
+					EntryAttributeElements.Emplace(Index, FClassEntryAttributeElement(FieldProperty));
 				}
 
 				// Link the newly created property to the property list
@@ -1002,15 +1000,35 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 		TArray<FString> Errors;
 		V_DIE_UNLESS(Attributes->GetArrayType() == Verse::EArrayType::VValue || Attributes->GetArrayType() == Verse::EArrayType::None);
 		VValue* AttributeValues = Attributes->GetData<VValue>();
-		for (TPair<int32, FAttributeElement>& Element : AttributeElements)
+
+		// Handle class attributes first
 		{
-			int32 Begin = AttributeIndices->GetValue(Element.Key + 0).AsInt32();
-			int32 End = AttributeIndices->GetValue(Element.Key + 1).AsInt32();
+			// Attributes at index 0 relate to the actual Verse Class definition
+			const int32 Begin = AttributeIndices->GetValue(0).AsInt32();
+			const int32 End = AttributeIndices->GetValue(1).AsInt32();
 			for (VValue AttributeValue : TArrayView<VValue>(AttributeValues + Begin, End - Begin))
 			{
-				Element.Value.Apply(Context, AttributeValue.Follow(), Errors);
+				FClassAttribute::ApplyClassAttribute(Context, AttributeValue.Follow(), *this, NativeStruct, Errors);
 			}
 		}
+
+		// Then handle field attributes
+		for (TPair<int32, FClassEntryAttributeElement>& Element : EntryAttributeElements)
+		{
+			// Class attributes precede class entry attributes in the AttributeValues so we offset the attribute index to account for this
+			const int32 EntryIndex = Element.Key;
+			const int32 AttributeIndex = EntryIndex + 1;
+
+			const int32 Begin = AttributeIndices->GetValue(AttributeIndex + 0).AsInt32();
+			const int32 End = AttributeIndices->GetValue(AttributeIndex + 1).AsInt32();
+
+			VArchetype::VEntry& Entry = Archetype->Entries[EntryIndex];
+			for (VValue AttributeValue : TArrayView<VValue>(AttributeValues + Begin, End - Begin))
+			{
+				Element.Value.Apply(Context, AttributeValue.Follow(), Entry, Errors);
+			}
+		}
+
 		FStringBuilderBase ErrorMessages;
 		for (const FString& Error : Errors)
 		{

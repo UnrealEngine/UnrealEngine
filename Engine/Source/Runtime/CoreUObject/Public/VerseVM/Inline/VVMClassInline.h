@@ -7,6 +7,7 @@
 #include "UObject/Class.h"
 #include "VerseVM/Inline/VVMNativeStructInline.h"
 #include "VerseVM/VVMClass.h"
+#include "VerseVM/VVMCustomAttributeHandler.h"
 #include "VerseVM/VVMEmergentTypeCreator.h"
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMPackage.h"

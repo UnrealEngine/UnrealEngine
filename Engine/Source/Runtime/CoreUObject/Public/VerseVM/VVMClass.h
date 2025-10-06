@@ -57,7 +57,9 @@ enum class EArchetypeEntryFlags : uint8
 	/// If the field has the <predicts> attribute (for data) or effect (for functions)
 	Predicts = 1 << 4,
 	/// If the field is a var
-	Var = 1 << 5
+	Var = 1 << 5,
+	/// If the field is accessible from engine gameplay systems
+	AccessibleFromEngineGameplay = 1 << 6,
 };
 ENUM_CLASS_FLAGS(EArchetypeEntryFlags)
 

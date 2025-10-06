@@ -16,23 +16,22 @@ namespace Verse
 struct FAllocationContext;
 struct VValue;
 class CAttributeValue;
+class FDefinition;
 class ICustomAttributeHandler;
 
-struct FAttributeElement
+struct FClassAttribute
 {
-	void* UeDefinition;
-	bool (*InvokeHandler)(FAllocationContext Context, ICustomAttributeHandler* Handler, const CAttributeValue& Payload, void* UeDefinition, TArray<FString>& OutErrors);
-
-	template <typename DefinitionType>
-	FAttributeElement(DefinitionType* InUeDefinition);
-
-	void Apply(FAllocationContext Context, VValue AttributeValue, TArray<FString>& OutErrors);
+	static void ApplyClassAttribute(FAllocationContext Context, VValue AttributeValue, VClass& Class, UStruct* Struct, TArray<FString>& OutErrors);
 };
 
-extern template FAttributeElement::FAttributeElement(UStruct* InUeDefinition);
-extern template FAttributeElement::FAttributeElement(FProperty* InUeDefinition);
-extern template FAttributeElement::FAttributeElement(UFunction* InUeDefinition);
-extern template FAttributeElement::FAttributeElement(UEnum* InUeDefinition);
+struct FClassEntryAttributeElement
+{
+	FClassEntryAttributeElement(FProperty* InUeDefinition);
+
+	void Apply(FAllocationContext Context, VValue AttributeValue, VArchetype::VEntry& Entry, TArray<FString>& OutErrors) const;
+
+	FProperty* UeDefinition;
+};
 
 };     // namespace Verse
 #endif // WITH_VERSE_VM
