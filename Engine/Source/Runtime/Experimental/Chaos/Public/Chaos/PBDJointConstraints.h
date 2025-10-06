@@ -113,6 +113,7 @@ namespace Private
 		CHAOS_API void SetEnabledDuringResim(bool bEnabled);
 		CHAOS_API bool IsEnabledDuringResim() const;
 		CHAOS_API EResimType ResimType() const;
+		CHAOS_API void SetResimType(EResimType ResimType);
 
 		UE_DEPRECATED(5.2, "No longer used")
 		CHAOS_API int32 GetConstraintIsland() const;
@@ -384,6 +385,7 @@ namespace Private
 		CHAOS_API bool IsConstraintEnabledDuringResim(int32 ConstraintIndex) const;
 		
 		CHAOS_API EResimType GetConstraintResimType(int32 ConstraintIndex) const;
+		CHAOS_API void SetConstraintResimType(int32 ConstraintIndex, EResimType ResimType);
 
 		//
 		// FConstraintContainer Implementation
