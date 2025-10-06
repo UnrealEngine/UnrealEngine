@@ -70,7 +70,7 @@ protected:
 	}
 
 	/** Default constructor. */
-	[[nodiscard]] TSparseArrayBase()
+	[[nodiscard]] constexpr TSparseArrayBase()
 		: FirstFreeIndex(-1)
 		, NumFreeIndices(0)
 	{
@@ -863,7 +863,7 @@ public:
 	}
 
 	/** Default constructor. */
-	[[nodiscard]] TSparseArray() = default;
+	[[nodiscard]] constexpr TSparseArray() = default;
 
 	[[nodiscard]] explicit consteval TSparseArray(EConstEval)
 		: SuperType(ConstEval)
