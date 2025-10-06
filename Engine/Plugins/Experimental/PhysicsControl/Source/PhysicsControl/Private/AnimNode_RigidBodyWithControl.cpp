@@ -146,6 +146,9 @@ FAnimNode_RigidBodyWithControl::FAnimNode_RigidBodyWithControl()
 	, bMakeKinematicConstraints(true)
 	, ResetSimulatedTeleportType(ETeleportType::None)
 	, bEnableWorldGeometry(false)
+	, bWorldGeometryCollisionEnabledHasPhysics(true)
+	, bWorldGeometryCollisionEnabledHasQuery(false)
+	, bWorldGeometryCollisionEnabledHasProbe(false)
 	, bOverrideWorldGravity(false)
 	, bTransferBoneVelocities(false)
 	, bFreezeIncomingPoseOnStart(false)
@@ -1624,7 +1627,16 @@ void FAnimNode_RigidBodyWithControl::UpdateClothColliderObjects(const FTransform
 	}
 }
 
-inline bool IsComponentDesiredInSim(const UPrimitiveComponent* Component)
+inline bool IsComponentCollisionEnabled(const FAnimNode_RigidBodyWithControl* Node, const UPrimitiveComponent* const Component)
+{
+	const ECollisionEnabled::Type CollisionEnabled = Component->GetBodyInstance()->GetCollisionEnabled();
+
+	return (Node->bWorldGeometryCollisionEnabledHasPhysics && CollisionEnabledHasPhysics(CollisionEnabled))
+		|| (Node->bWorldGeometryCollisionEnabledHasQuery && CollisionEnabledHasQuery(CollisionEnabled))
+		|| (Node->bWorldGeometryCollisionEnabledHasProbe && CollisionEnabledHasProbe(CollisionEnabled));
+}
+
+inline bool IsComponentDesiredInSim(const FAnimNode_RigidBodyWithControl* Node, const UPrimitiveComponent* Component)
 {
 	if (!IsValid(Component))
 	{
@@ -1638,7 +1650,7 @@ inline bool IsComponentDesiredInSim(const UPrimitiveComponent* Component)
 	{
 		return false;
 	}
-	if (!CollisionEnabledHasPhysics(Component->GetBodyInstance()->GetCollisionEnabled()))
+	if(!IsComponentCollisionEnabled(Node, Component))
 	{
 		return false;
 	}
@@ -1671,7 +1683,7 @@ void FAnimNode_RigidBodyWithControl::CollectWorldObjects()
 				{
 					// New object - add it to the sim
 					const bool bIsSelf = (UnsafeOwner == OverlapComp->GetOwner());
-					if (!bIsSelf && IsComponentDesiredInSim(OverlapComp))
+					if (!bIsSelf && IsComponentDesiredInSim(this, OverlapComp))
 					{
 						// Note that the TM here isn't correct unless we are actually using
 						// world-space simulation, but it will be updated.
@@ -1708,7 +1720,7 @@ void FAnimNode_RigidBodyWithControl::ExpireWorldObjects()
 		// Do we need to expire this object?
 		const int32 ExpireTickCount = RBANWithControl_WorldObjectExpiry;
 		if (((ComponentsInSimTick - WorldObject.LastSeenTick) > ExpireTickCount)	// Haven't seen this object for a while
-			|| !IsComponentDesiredInSim(WorldComp))
+			|| !IsComponentDesiredInSim(this, WorldComp))
 		{
 			WorldObject.bExpired = true;
 		}

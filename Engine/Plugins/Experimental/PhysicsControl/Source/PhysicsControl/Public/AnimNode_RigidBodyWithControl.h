@@ -246,8 +246,17 @@ private:
 	ETeleportType ResetSimulatedTeleportType;
 
 public:
-	UPROPERTY(EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category = Settings)
 	uint8 bEnableWorldGeometry : 1;
+
+	UPROPERTY(EditAnywhere, Category = Settings)
+	uint8 bWorldGeometryCollisionEnabledHasPhysics : 1;
+	
+	UPROPERTY(EditAnywhere, Category = Settings)
+	uint8 bWorldGeometryCollisionEnabledHasQuery : 1;
+	
+	UPROPERTY(EditAnywhere, Category = Settings)
+	uint8 bWorldGeometryCollisionEnabledHasProbe : 1;
 
 	UPROPERTY(EditAnywhere, Category = Settings, meta = (InlineEditConditionToggle))
 	uint8 bOverrideWorldGravity : 1;
@@ -535,7 +544,7 @@ private:
 		const MapConstraintsBehaviorType OrientationBehavior,
 		TArray<FConstraintInstance*>& ConstraintInstances);
 
-	// Gather cloth collision sources from the supplied Skeltal Mesh and add a kinematic actor
+	// Gather cloth collision sources from the supplied Skeletal Mesh and add a kinematic actor
 	// representing each one of them to the sim.
 	UE_API void CollectClothColliderObjects(const USkeletalMeshComponent* SkeletalMeshComp);
 	

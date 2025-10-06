@@ -18,6 +18,7 @@
 #include "DetailWidgetRow.h"
 #include "DetailCategoryBuilder.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Text/STextBlock.h"
 #include "PrimitiveDrawingUtils.h"
 
@@ -224,6 +225,94 @@ void UAnimGraphNode_RigidBodyWithControl::CustomizeDetails(IDetailLayoutBuilder&
 					]
 				]
 			];
+	}
+
+	// World Collision Enable checkbox and collision type flags.
+	{
+		IDetailCategoryBuilder& Category = DetailBuilder.EditCategory("Settings");
+
+		TSharedPtr<IPropertyHandle> NodeHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UAnimGraphNode_RigidBodyWithControl, Node), UAnimGraphNode_RigidBodyWithControl::StaticClass());
+
+		if(ensure(NodeHandle.IsValid()))
+		{
+			TSharedPtr<IPropertyHandle> EnableWorldCollision = NodeHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FAnimNode_RigidBodyWithControl, bEnableWorldGeometry));
+																																			
+			TSharedPtr<IPropertyHandle> HasPhysics = NodeHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FAnimNode_RigidBodyWithControl, bWorldGeometryCollisionEnabledHasPhysics));
+			TSharedPtr<IPropertyHandle> HasQuery = NodeHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FAnimNode_RigidBodyWithControl, bWorldGeometryCollisionEnabledHasQuery));
+			TSharedPtr<IPropertyHandle> HasProbe = NodeHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FAnimNode_RigidBodyWithControl, bWorldGeometryCollisionEnabledHasProbe));
+
+			if(ensure(EnableWorldCollision) && ensure(HasPhysics) && ensure(HasQuery) && ensure(HasProbe))
+			{
+				DetailBuilder.HideProperty(EnableWorldCollision);
+				DetailBuilder.HideProperty(HasPhysics);
+				DetailBuilder.HideProperty(HasQuery);
+				DetailBuilder.HideProperty(HasProbe);
+
+				auto MakeCheckbox = [EnableWorldCollision](const FString& Name, TSharedPtr<IPropertyHandle> Property, const bool IsCollisionType = true) -> TSharedRef<SCheckBox>
+				{
+					FString ToolTipText = "Enable collision with world geometry";
+				
+					if(IsCollisionType)
+					{
+						ToolTipText += FString::Printf(TEXT(" with %s collision type"), *Name);
+					}
+					
+					return SNew(SCheckBox)
+						.IsChecked_Lambda([Property]()  -> ECheckBoxState { bool bValue = false; Property->GetValue(bValue); return (bValue)? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+						.OnCheckStateChanged_Lambda([Property](ECheckBoxState InState) { Property->SetValue(InState == ECheckBoxState::Checked); })
+						.ToolTipText(FText::FromString(ToolTipText))
+						[
+							SNew(STextBlock)
+								.Text(FText::FromString(Name))
+						];
+				};
+
+				auto IsCheckboxEnabled = [EnableWorldCollision]() -> bool 
+				{ 
+					bool bValue = false; 
+					EnableWorldCollision->GetValue(bValue); 
+					return bValue; 
+				};
+
+				const float CheckBoxPadding = 2.0f;
+
+				TSharedRef<SCheckBox> PhysicsWidget = MakeCheckbox("Physics", HasPhysics);
+				PhysicsWidget->SetEnabled(TAttribute<bool>::CreateLambda(IsCheckboxEnabled));
+				TSharedRef<SCheckBox> QueryWidget = MakeCheckbox("Query", HasQuery);
+				QueryWidget->SetEnabled(TAttribute<bool>::CreateLambda(IsCheckboxEnabled));
+				TSharedRef<SCheckBox> ProbeWidget = MakeCheckbox("Probe", HasProbe);
+				ProbeWidget->SetEnabled(TAttribute<bool>::CreateLambda(IsCheckboxEnabled));
+
+				// Add them to the same row
+				Category.AddCustomRow(LOCTEXT("WorldCollisionRow", "WorldCollision"))
+					.NameContent()
+					[
+						MakeCheckbox("World Collision", EnableWorldCollision, false)
+					]
+					.ValueContent()
+					[
+						SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							.Padding(CheckBoxPadding)
+							[
+								PhysicsWidget
+							]
+							+ SHorizontalBox::Slot()
+							.AutoWidth()
+							.Padding(CheckBoxPadding)
+							[
+								QueryWidget
+							]
+							+ SHorizontalBox::Slot()							
+							.AutoWidth()
+							.Padding(CheckBoxPadding)
+							[
+								ProbeWidget
+							]
+					];
+			}
+		}
 	}
 }
 
