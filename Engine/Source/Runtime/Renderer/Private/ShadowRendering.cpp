@@ -1473,7 +1473,8 @@ void FProjectedShadowInfo::RenderProjectionInternal(
 		}
 	}
 
-	uint32 NumberOfInstances = View->GetStereoPassInstanceFactor();
+	const bool bIsInstancedStereoBypassed = View->bIsInstancedStereoEnabled && !View->bIsMobileMultiViewEnabled && IStereoRendering::IsStereoEyeView(*View);
+	const uint32 NumberOfInstances = bIsInstancedStereoBypassed ? 1 : View->GetStereoPassInstanceFactor();
 	if (IsWholeSceneDirectionalShadow())
 	{
 		RHICmdList.SetStreamSource(0, GClearVertexBuffer.VertexBufferRHI, 0);
