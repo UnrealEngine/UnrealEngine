@@ -33,7 +33,12 @@ class FSkinnedMeshDrawLineVS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+#if !GPUSKIN_USE_SCENE_EXTENSION
+		// TODO: Have an animation bank test
+		return DoesPlatformSupportNanite(Parameters.Platform);
+#else
 		return true;
+#endif
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -47,7 +52,6 @@ class FSkinnedMeshDrawLineVS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FBatchedPrimitiveParameters, BatchedPrimitive)
-		SHADER_PARAMETER(uint32, bPreviousTransform)
 		SHADER_PARAMETER(uint32, PersistentPrimitiveIndex)
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -59,7 +63,12 @@ class FSkinnedMeshDrawLinePS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+#if !GPUSKIN_USE_SCENE_EXTENSION
+		// TODO: Have an animation bank test
+		return DoesPlatformSupportNanite(Parameters.Platform);
+#else
 		return true;
+#endif
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -161,7 +170,7 @@ void FSkinnedMeshDebugViewExtension::RenderSkeletons(FRDGBuilder& GraphBuilder, 
 
 		FSkinningSceneExtensionProxy* Proxy = SceneInfo->Proxy->GetSkinningSceneExtensionProxy();
 
-		if (!Proxy || Proxy->GetBoneTransformStorageMode() == EBoneTransformStorageMode::BoneMap)
+		if (!Proxy || Proxy->GetBoneTransformStorageMode() == EBoneTransformStorageMode::IndirectBoneMap)
 		{
 			continue;
 		}
@@ -223,27 +232,18 @@ void FSkinnedMeshDebugViewExtension::RenderSkeletons(FRDGBuilder& GraphBuilder, 
 
 			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
 
-			const auto DrawPrimitives = [&]
+			for (const FSkinnedMeshPrimitive& Primitive : Primitives)
 			{
-				for (const FSkinnedMeshPrimitive& Primitive : Primitives)
-				{
-					const uint32 BoneCount = Primitive.BoneCount;
-					const uint32 InstanceCount = Primitive.InstanceCount;
+				const uint32 BoneCount = Primitive.BoneCount;
+				const uint32 InstanceCount = Primitive.InstanceCount;
 
-					check(Primitive.Index.Index != INDEX_NONE);
-					PassParameters->VSParameters.PersistentPrimitiveIndex = uint32(Primitive.Index.Index);
+				check(Primitive.Index.Index != INDEX_NONE);
+				PassParameters->VSParameters.PersistentPrimitiveIndex = uint32(Primitive.Index.Index);
 
-					SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), PassParameters->VSParameters);
-					SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PSParameters);
-					RHICmdList.DrawPrimitive(0, BoneCount, InstanceCount);
-				}
-			};
-
-			PassParameters->VSParameters.bPreviousTransform = true;
-			DrawPrimitives();
-
-			PassParameters->VSParameters.bPreviousTransform = false;
-			DrawPrimitives();
+				SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), PassParameters->VSParameters);
+				SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PSParameters);
+				RHICmdList.DrawPrimitive(0, BoneCount, InstanceCount);
+			}
 		}
 	);
 }

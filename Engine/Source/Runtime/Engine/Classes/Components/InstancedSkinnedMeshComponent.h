@@ -150,7 +150,6 @@ public:
 	/**
 	 * Called by the asset compilers (FAnimBankCompilingManager / FSkinnedAssetCompilingManager) when done to allow render state to be created.
 	 */
-	virtual void PreAssetCompilation();
 	virtual void PostAssetCompilation();
 
 #endif

@@ -172,10 +172,8 @@ public:
 	/** GPU buffer for half edge data of an LOD, useful for mesh deformers */
 	FSkeletalMeshHalfEdgeBuffer HalfEdgeBuffer;
 
-#if GPUSKIN_TRANSFORM_STORAGE_DIRECT_ENABLED
 	/** Buffer containing bone indices laid out by section. */
 	FSectionBoneMapBuffer SectionBoneMapBuffer;
-#endif
 
 	TArray<FBoneIndexType> ActiveBoneIndices;
 

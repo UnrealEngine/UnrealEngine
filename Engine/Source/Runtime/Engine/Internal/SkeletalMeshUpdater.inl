@@ -23,15 +23,13 @@ inline void FSkeletalMeshUpdateHandle::Release()
 ///////////////////////////////////////////////////////////////////////////////
 
 template <typename SkeletalMeshUpdatePacketType>
-void FSkeletalMeshUpdateChannel::Replay(FRHICommandList& RHICmdList, SkeletalMeshUpdatePacketType& UpdatePacket, TArray<FSkeletalMeshUpdateEvent, FConcurrentLinearArrayAllocator>& Events)
+void FSkeletalMeshUpdateChannel::Replay(FRHICommandList& RHICmdList, SkeletalMeshUpdatePacketType& UpdatePacket, TArray<FSkeletalMeshLODChange, FConcurrentLinearArrayAllocator>& LODChanges)
 {
 	check(IsInParallelRenderingThread());
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSkeletalMeshUpdateChannel::Replay);
 
 	using MeshObjectType      = typename SkeletalMeshUpdatePacketType::MeshObjectType;
 	using MeshDynamicDataType = typename SkeletalMeshUpdatePacketType::MeshDynamicDataType;
-
-	Events.Reserve(OpStream.NumUpdates);
 
 	for (FOp Op : OpStream.Ops)
 	{
@@ -65,7 +63,7 @@ void FSkeletalMeshUpdateChannel::Replay(FRHICommandList& RHICmdList, SkeletalMes
 			check(Slot.MeshObject);
 			const int32 LODIndex = Op.Data_Update.MeshDynamicData->LODIndex;
 			Slot.DynamicData = Op.Data_Update.MeshDynamicData;
-			Slot.LODIndex = LODIndex;
+			Slot.PendingLODIndex = LODIndex;
 			SlotRegistry.SlotBits[Op.HandleIndex] = true;
 		}
 		break;
@@ -78,13 +76,17 @@ void FSkeletalMeshUpdateChannel::Replay(FRHICommandList& RHICmdList, SkeletalMes
 		auto* MeshObject = static_cast<MeshObjectType*>(Slot.MeshObject);
 		UpdatePacket.Add(MeshObject, static_cast<MeshDynamicDataType*>(Slot.DynamicData));
 
-		Events.Emplace(FSkeletalMeshUpdateEvent
+		if (Slot.PendingLODIndex != Slot.CurrentLODIndex && UpdatePacket.ShouldRecordLODChanges(MeshObject))
 		{
-			  .MeshObject = Slot.MeshObject
-			, .LODIndex   = Slot.LODIndex
-		});
+			LODChanges.Emplace(FSkeletalMeshLODChange
+			{
+				  .MeshObject = Slot.MeshObject
+				, .LODIndex   = (uint16)Slot.PendingLODIndex
+			});
+		}
 
 		Slot.DynamicData = nullptr;
+		Slot.CurrentLODIndex = Slot.PendingLODIndex;
 	}
 
 	SlotRegistry.SlotBits.Init(false, SlotRegistry.SlotBits.Num());

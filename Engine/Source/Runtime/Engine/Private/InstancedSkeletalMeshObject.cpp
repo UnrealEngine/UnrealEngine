@@ -24,7 +24,8 @@ FInstancedSkeletalMeshObject::FInstancedSkeletalMeshObject(
 		LODs.Emplace(InRenderData, LODIndex, InFeatureLevel);
 	}
 
-	BoneTransformStorageMode = Type == EType::GPUSkin ? ::GetBoneTransformStorageMode() : EBoneTransformStorageMode::Direct;
+	BoneTransformAllocationMode = EBoneTransformAllocationMode::Scene;
+	BoneTransformStorageMode    = Type == EType::GPUSkin ? ::GetBoneTransformStorageMode() : EBoneTransformStorageMode::Direct;
 
 	InitResources(InMeshDesc);
 
@@ -35,12 +36,6 @@ FInstancedSkeletalMeshObject::FInstancedSkeletalMeshObject(
 		NaniteMaterials = MakeUnique<Nanite::FMaterialAudit>();
 		AuditMaterials(&InMeshDesc, *NaniteMaterials, true /* Set material usage flags */);
 	}
-}
-
-FInstancedSkeletalMeshObject::~FInstancedSkeletalMeshObject()
-{
-	delete DynamicData;
-	DynamicData = nullptr;
 }
 
 void FInstancedSkeletalMeshObject::InitResources(const FSkinnedMeshSceneProxyDesc& InMeshDesc)
@@ -61,7 +56,7 @@ void FInstancedSkeletalMeshObject::InitResources(const FSkinnedMeshSceneProxyDes
 				InitLODInfo = &InMeshDesc.LODInfo[LODIndex];
 			}
 
-			LOD.InitResources(InitLODInfo, FeatureLevel, Type, BoneTransformStorageMode);
+			LOD.InitResources(InitLODInfo, FeatureLevel, BoneTransformStorageMode);
 		}
 	}
 }
@@ -100,23 +95,6 @@ FSkinningSceneExtensionProxy* FInstancedSkeletalMeshObject::CreateSceneExtension
 	return nullptr;
 }
 
-void FInstancedSkeletalMeshObject::UpdateSceneExtensionHeader(FRHICommandListBase& RHICmdList, const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV) const
-{
-	if (Type == EType::GPUSkin)
-	{
-		check(DynamicData);
-		const FLOD& LOD = LODs[DynamicData->LODIndex];
-
-		for (const TUniquePtr<FGPUBaseSkinVertexFactory>& VertexFactory : LOD.VertexFactories)
-		{
-			if (VertexFactory)
-			{
-				VertexFactory->UpdateUniformBuffer(RHICmdList, &SkinningHeader, TransformDataBufferSRV);
-			}
-		}
-	}
-}
-
 void FInstancedSkeletalMeshObject::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(sizeof(*this));
@@ -139,12 +117,7 @@ const FVertexFactory* FInstancedSkeletalMeshObject::GetSkinVertexFactory(const F
 	}
 #endif
 
-	if (LOD.VertexFactories.IsValidIndex(ChunkIdx))
-	{
-		return LOD.VertexFactories[ChunkIdx].Get();
-	}
-
-	return nullptr;
+	return LOD.VertexFactories[ChunkIdx].Get();
 }
 
 const FVertexFactory* FInstancedSkeletalMeshObject::GetStaticSkinVertexFactory(int32 LODIndex, int32 ChunkIdx, ESkinVertexFactoryMode VFMode) const
@@ -166,7 +139,7 @@ FInstancedSkeletalMeshObject::FLOD::FLOD(FSkeletalMeshRenderData* InRenderData, 
 	, LODIndex(InLOD)
 {}
 
-void FInstancedSkeletalMeshObject::FLOD::InitResources(const FSkelMeshComponentLODInfo* InLODInfo, ERHIFeatureLevel::Type InFeatureLevel, EType InType, EBoneTransformStorageMode InBoneTransformStorageMode)
+void FInstancedSkeletalMeshObject::FLOD::InitResources(const FSkelMeshComponentLODInfo* InLODInfo, ERHIFeatureLevel::Type InFeatureLevel, EBoneTransformStorageMode InBoneTransformStorageMode)
 {
 	check(RenderData);
 	check(RenderData->LODRenderData.IsValidIndex(LODIndex));
@@ -174,9 +147,7 @@ void FInstancedSkeletalMeshObject::FLOD::InitResources(const FSkelMeshComponentL
 	FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
 
 	FSkeletalMeshObjectGPUSkin::FVertexFactoryBuffers VertexBuffers;
-#if GPUSKIN_TRANSFORM_STORAGE_DIRECT_ENABLED
 	VertexBuffers.SectionBoneMapBuffer = InBoneTransformStorageMode == EBoneTransformStorageMode::Direct ? &LODData.SectionBoneMapBuffer : nullptr;
-#endif
 	VertexBuffers.StaticVertexBuffers = &LODData.StaticVertexBuffers;
 	VertexBuffers.ColorVertexBuffer = FSkeletalMeshObject::GetColorVertexBuffer(LODData, InLODInfo);
 	VertexBuffers.SkinWeightVertexBuffer = FSkeletalMeshObject::GetSkinWeightVertexBuffer(LODData, InLODInfo);
@@ -194,50 +165,46 @@ void FInstancedSkeletalMeshObject::FLOD::InitResources(const FSkelMeshComponentL
 #endif
 
 	ENQUEUE_RENDER_COMMAND(FInstancedSkeletalMeshObjectLOD_InitResources)(UE::RenderCommandPipe::SkeletalMesh,
-		[this, &LODData, VertexBuffers, bRayTracingEnabled, InFeatureLevel, InType](FRHICommandList& RHICmdList)
+		[this, &LODData, VertexBuffers, bRayTracingEnabled, InFeatureLevel](FRHICommandList& RHICmdList)
 	{
-		if (InType == EType::GPUSkin)
+		TConstArrayView<FSkelMeshRenderSection> Sections = LODData.RenderSections;
+		VertexFactories.Empty(Sections.Num());
+		uint32 BoneOffset = 0;
+
+		for (const FSkelMeshRenderSection& Section : Sections)
 		{
-			TConstArrayView<FSkelMeshRenderSection> Sections = LODData.RenderSections;
-			VertexFactories.Empty(Sections.Num());
-			uint32 BoneOffset = 0;
+			FGPUBaseSkinVertexFactory* VertexFactory = nullptr;
 
-			for (const FSkelMeshRenderSection& Section : Sections)
+			if (Section.IsValid())
 			{
-				FGPUBaseSkinVertexFactory* VertexFactory = nullptr;
-
-				if (Section.IsValid())
+				const FGPUBaseSkinVertexFactory::FInitializer Initializer
 				{
-					const FGPUBaseSkinVertexFactory::FInitializer Initializer
-					{
-						  .FeatureLevel    = InFeatureLevel
-						, .NumBones        = (uint32)Section.BoneMap.Num()
-						, .BoneOffset      = BoneOffset
-						, .NumVertices     = VertexBuffers.NumVertices
-						, .BaseVertexIndex = Section.BaseVertexIndex
-					};
+					  .FeatureLevel    = InFeatureLevel
+					, .NumBones        = (uint32)Section.BoneMap.Num()
+					, .BoneOffset      = BoneOffset
+					, .NumVertices     = VertexBuffers.NumVertices
+					, .BaseVertexIndex = Section.BaseVertexIndex
+				};
 
-					if (VertexBuffers.SkinWeightVertexBuffer->GetBoneInfluenceType() == GPUSkinBoneInfluenceType::DefaultBoneInfluence)
-					{
-						VertexFactory = new TGPUSkinVertexFactory<GPUSkinBoneInfluenceType::DefaultBoneInfluence>(Initializer);
-					}
-					else
-					{
-						VertexFactory = new TGPUSkinVertexFactory<GPUSkinBoneInfluenceType::UnlimitedBoneInfluence>(Initializer);
-					}
-
-					VertexFactory->GetShaderData().UpdatedFrameNumber = ~0u;
-
-					FGPUSkinDataType Data;
-					InitGPUSkinVertexFactoryComponents(&Data, VertexBuffers, VertexFactory);
-					VertexFactory->SetData(RHICmdList, &Data);
-					VertexFactory->InitResource(RHICmdList);
-
-					BoneOffset += Section.BoneMap.Num();
+				if (VertexBuffers.SkinWeightVertexBuffer->GetBoneInfluenceType() == GPUSkinBoneInfluenceType::DefaultBoneInfluence)
+				{
+					VertexFactory = new TGPUSkinVertexFactory<GPUSkinBoneInfluenceType::DefaultBoneInfluence>(Initializer);
+				}
+				else
+				{
+					VertexFactory = new TGPUSkinVertexFactory<GPUSkinBoneInfluenceType::UnlimitedBoneInfluence>(Initializer);
 				}
 
-				VertexFactories.Emplace(VertexFactory);
+				FGPUSkinDataType Data;
+				InitGPUSkinVertexFactoryComponents(&Data, VertexBuffers, VertexFactory);
+				VertexFactory->SetData(RHICmdList, &Data);
+				VertexFactory->InitResource(RHICmdList);
+				VertexFactory->UpdateUniformBuffer(RHICmdList);
+
+				BoneOffset += Section.BoneMap.Num();
 			}
+
+			VertexFactories.Emplace(VertexFactory);
 		}
 
 #if RHI_RAYTRACING
@@ -299,6 +266,13 @@ public:
 	void Free(FInstancedSkeletalMeshObject::FDynamicData* MeshDynamicData)
 	{
 		FInstancedSkeletalMeshObject::FDynamicData::Release(MeshDynamicData);
+	}
+
+	bool ShouldRecordLODChanges(FInstancedSkeletalMeshObject* MeshObject) const
+	{
+		return MeshObject->GetType() == FInstancedSkeletalMeshObject::EType::GPUSkin
+			&& MeshObject->GetBoneTransformAllocationMode() == EBoneTransformAllocationMode::Scene
+			&& MeshObject->GetBoneTransformStorageMode() == EBoneTransformStorageMode::IndirectBoneMap;
 	}
 };
 

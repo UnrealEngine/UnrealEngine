@@ -103,7 +103,7 @@ private:
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FDynamicWindSkeletonData>, SkeletonBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FDynamicWindBlockHeader>, HeaderBuffer)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, BoneDataBuffer)
-		SHADER_PARAMETER_RDG_COMPRESSED_BONE_TRANSFORM_UAV(TransformBuffer)
+		SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, TransformBuffer)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float4>, WindTexture)
 		SHADER_PARAMETER_SAMPLER(SamplerState, WindSampler)
 		SHADER_PARAMETER(float, Time)
@@ -312,7 +312,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 				const uint32 FullBlockCount = TransformCount / BonesPerGroup;
 				const uint32 PartialTransformCount = TransformCount - (FullBlockCount * BonesPerGroup);
 
-				uint32 DstTransformOffset = Indirection.CurrentTransformOffset;
+				uint32 DstTransformOffset = Indirection.TransformOffset;
 
 				FSetElementId SkeletonId = SkeletonLookup.FindId(SkinnedAnimationBatch.SkeletonGuid);
 
@@ -431,7 +431,7 @@ void FDynamicWindTransformProvider::ProvideTransforms(FSkinningTransformProvider
 		PassParameters->SkeletonBuffer = GraphBuilder.CreateSRV(SkeletonBuffer);
 		PassParameters->HeaderBuffer = GraphBuilder.CreateSRV(BlockHeaderBuffer);
 		PassParameters->BoneDataBuffer = GraphBuilder.CreateSRV(BoneDataBufferRDG);
-		PassParameters->TransformBuffer = GetCompressedBoneTransformUAV(GraphBuilder, Context.TransformBuffer);
+		PassParameters->TransformBuffer = GraphBuilder.CreateUAV(Context.TransformBuffer);
 		PassParameters->WindTexture = GraphBuilder.CreateSRV(WindTextureRef);
 		PassParameters->WindSampler = WindSampler;
 		PassParameters->Time = Scene.GetWorld()->GetTimeSeconds();

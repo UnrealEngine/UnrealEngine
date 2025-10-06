@@ -52,7 +52,7 @@ public:
 
 	uint32 GetMaxBoneObjectSpaceCount() const
 	{
-		return GetBoneTransformStorageMode() == EBoneTransformStorageMode::BoneMap ? 0 : MaxBoneTransformCount;
+		return GetBoneTransformStorageMode() == EBoneTransformStorageMode::IndirectBoneMap ? 0 : MaxBoneTransformCount;
 	}
 
 	uint32 GetMaxBoneInfluenceCount() const
@@ -65,10 +65,10 @@ public:
 		return UniqueAnimationCount;
 	}
 
-	uint32 GetLOD() const
+	uint32 GetSectionBoneMapLOD() const
 	{
-		check(LODIndex != InvalidLODIndex);
-		return LODIndex;
+		check(SectionBoneMapLOD != INDEX_NONE);
+		return SectionBoneMapLOD;
 	}
 
 	bool HasScale() const
@@ -97,17 +97,7 @@ public:
 		return 4 /* quat */ + 3 /* XYZ translation */ + (HasScale() ? 3 : 0 /* XYZ scale */);
 	}
 
-	bool SetLOD(int32 InLODIndex)
-	{
-		const bool bInitForBoneMap = BoneTransformStorageMode == EBoneTransformStorageMode::BoneMap && LODIndex != InLODIndex;
-		LODIndex = (uint16)InLODIndex;
-		if (bInitForBoneMap)
-		{
-			InitForBoneMapStorage();
-			return true;
-		}
-		return false;
-	}
+	ENGINE_API void SetSectionBoneMapLOD(int32 LODIndex);
 
 	virtual void CreateRenderThreadResources(FSceneInterface& Scene, FRHICommandListBase& RHICmdList) {}
 
@@ -118,11 +108,6 @@ public:
 	virtual TConstArrayView<uint64> GetAnimationProviderData(bool &bOutValid) const;
 
 protected:
-	void InitForDirectStorage(bool bAllowScaling);
-	ENGINE_API void InitForBoneMapStorage();
-
-	static const uint16 InvalidLODIndex = TNumericLimits<uint16>::Max();
-
 	const USkinnedAsset* SkinnedAsset = nullptr;
 	const FSkeletalMeshObject* MeshObject = nullptr;
 
@@ -132,7 +117,7 @@ protected:
 	uint16 MaxBoneTransformCount        = 0u;
 	uint16 MaxBoneInfluenceCount        = 0u;
 	uint16 UniqueAnimationCount         = 1u;
-	uint16 LODIndex                     = InvalidLODIndex;
+	uint16 SectionBoneMapLOD            = (uint16)INDEX_NONE;
 
 	EBoneTransformStorageMode BoneTransformStorageMode = EBoneTransformStorageMode::Direct;
 

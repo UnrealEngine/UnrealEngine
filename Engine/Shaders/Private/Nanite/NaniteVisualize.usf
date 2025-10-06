@@ -911,8 +911,6 @@ void PickingCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 			SkinningHeader = LoadSkinningHeader(InstanceData.PrimitiveId);
 			FBoneInfluenceHeader BoneInfluenceHeader = GetBoneInfluenceHeader(Cluster);
 
-			uint BoneTransformOffset = GetSkinningBoneTransformOffset(SkinningHeader, InstanceData.SkinningData, false);
-
 			float3 MinBounds = float( 999999999.0f).xxx;
 			float3 MaxBounds = float(-999999999.0f).xxx;
 
@@ -928,7 +926,7 @@ void PickingCS(uint3 DTID : SV_DispatchThreadID, uint3 GID : SV_GroupID)
 					float BoneWeight = 0.0f;
 					DecodeVertexBoneInfluence(BoneInfluenceHeader, VertexID, InfluenceIndex, BoneIndex, BoneWeight);
 
-					float4x3 CurrentBoneTransform = LoadSkinningBoneTransform(BoneTransformOffset + BoneIndex);
+					float4x3 CurrentBoneTransform = LoadSkinningBoneTransform(SkinningHeader.TransformBufferOffset + (InstanceData.SkinningData * SkinningHeader.MaxTransformCount) + BoneIndex);
 					PointSkinned += mul(float4(PointLocal, 1.0f), CurrentBoneTransform) * BoneWeight;
 				}
 

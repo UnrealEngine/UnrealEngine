@@ -24,7 +24,6 @@ class FVertexFactory;
 class UMorphTarget;
 struct FSkelMeshRenderSection;
 struct FCachedGeometry;
-struct FSkinningHeader;
 struct FRWBuffer;
 class FGPUSkinCacheEntry;
 class FMeshDeformerGeometry;
@@ -86,7 +85,7 @@ enum class EBoneTransformStorageMode : uint8
 	Direct,
 
 	// Transforms are stored with a built-in bone map indirection for the specific LOD. This representation is only valid for the current LOD.
-	BoneMap
+	IndirectBoneMap
 };
 
 // Returns the globally configured bone transform storage mode.
@@ -219,23 +218,48 @@ public:
 
 	struct FBoneTransforms
 	{
+		FBoneTransforms() = default;
+
+		FBoneTransforms(TConstArrayView<FMatrix44f> InCurrentTransforms, uint32 InCurrentRevisionNumber)
+			: CurrentTransforms(InCurrentTransforms)
+			, CurrentRevisionNumber(InCurrentRevisionNumber)
+		{
+		}
+
+		FBoneTransforms(
+			TConstArrayView<FMatrix44f> InCurrentTransforms,
+			uint32 InCurrentRevisionNumber,
+			TConstArrayView<FMatrix44f> InPreviousTransforms,
+			uint32 InPreviousRevisionNumber,
+			uint32 InBoneUpdatedFrameNumber,
+			uint32 InCurrentFrameNumber,
+			bool bInWorldIsPaused)
+			: CurrentTransforms(InCurrentTransforms)
+			, CurrentRevisionNumber(InCurrentRevisionNumber)
+			, PreviousRevisionNumber(InPreviousRevisionNumber)
+		{
+			if (InCurrentRevisionNumber - InPreviousRevisionNumber == 1 && InBoneUpdatedFrameNumber == InCurrentFrameNumber && !bInWorldIsPaused)
+			{
+				PreviousTransforms = InPreviousTransforms;
+			}
+			else
+			{
+				PreviousTransforms = InCurrentTransforms;
+			}
+		}
+
 		TConstArrayView<FMatrix44f> CurrentTransforms;
 		TConstArrayView<FMatrix44f> PreviousTransforms;
 		uint32 CurrentRevisionNumber = 0;
 		uint32 PreviousRevisionNumber = 0;
-		EPreviousBoneTransformUpdateMode UpdateMode = EPreviousBoneTransformUpdateMode::None;
 	};
 
-	virtual FBoneTransforms GetBoneTransforms() const
+	virtual FBoneTransforms GetBoneTransforms(uint32 CurrentFrameNumber, bool bWorldIsPaused) const
 	{
 		return FBoneTransforms{};
 	}
 
-	/** Called when creating a new scene extension proxy object. */
 	virtual FSkinningSceneExtensionProxy* CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling) const { return nullptr; }
-
-	/** Called when the scene extension updates the skinning header for the current mesh. */
-	virtual void UpdateSceneExtensionHeader(FRHICommandListBase& RHICmdList, const FSkinningHeader& SkinningHeader, FRHIShaderResourceView* TransformDataBufferSRV) const {}
 
 	/**
 	 * If we are caching geometry deformation through skin-cache/mesh-deformers or other, then this returns the currently cached geoemtry.
@@ -298,6 +322,12 @@ public:
 	EBoneTransformStorageMode GetBoneTransformStorageMode() const
 	{
 		return BoneTransformStorageMode;
+	}
+
+	/** Returns the mode for allocating transforms on the GPU. */
+	EBoneTransformAllocationMode GetBoneTransformAllocationMode() const
+	{
+		return BoneTransformAllocationMode;
 	}
 
 	/** Returns the size of memory allocated by render data */
@@ -473,15 +503,6 @@ public:
 	/** Get the offset in the dynamic mesh bounds buffer for the current LOD. Only needed for GPU skin cache. */
 	virtual int32 GetDynamicBoundsStartOffset(int32 LODIndex) const { return -1; }
 
-	/** Private data for the skinning scene extension. */
-	mutable class FSkinningSceneExtensionPrivateData
-	{
-	private:
-		friend class FSkinningSceneExtension;
-		int32 CachedPrimitiveIndex = INDEX_NONE;
-
-	} SkinningSceneExtensionPrivateData;
-
 protected:
 	/** The skeletal mesh resource with which to render. */
 	FSkeletalMeshRenderData* SkeletalMeshRenderData;
@@ -504,6 +525,7 @@ protected:
 	bool bSupportsStaticRelevance = false;
 
 	EBoneTransformStorageMode BoneTransformStorageMode = EBoneTransformStorageMode::Direct;
+	EBoneTransformAllocationMode BoneTransformAllocationMode = EBoneTransformAllocationMode::VertexFactory;
 
 	/** Used for dynamic stats */
 	TStatId StatId;

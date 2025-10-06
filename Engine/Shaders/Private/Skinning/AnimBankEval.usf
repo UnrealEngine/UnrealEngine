@@ -10,9 +10,9 @@
 
 ByteAddressBuffer HeaderBuffer;
 ByteAddressBuffer BankBuffer;
-FCompressedBoneTransformBuffer SrcTransformBuffer;
+ByteAddressBuffer SrcTransformBuffer;
 ByteAddressBuffer SrcBoneMapBuffer;
-FCompressedBoneTransformRWBuffer TransformBuffer;
+RWByteAddressBuffer TransformBuffer;
 
 float DeltaTime;
 

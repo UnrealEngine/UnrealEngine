@@ -293,19 +293,14 @@ EResourceType GetResourceType(FRDGViewableResource* Resource)
 	return EResourceType::BUFFER;
 }
 
-EPixelFormat GetBufferPixelFormat(FRDGBuffer* Buffer)
-{
-	return EnumHasAnyFlags(Buffer->Desc.Usage, EBufferUsageFlags::ByteAddressBuffer | EBufferUsageFlags::StructuredBuffer) ? PF_Unknown : PF_A32B32G32R32F;
-}
-
 void MemsetResource(FRDGBuilder& GraphBuilder, FRDGBuffer* DstResource, const FMemsetResourceParams& Params)
 {
-	MemsetResource(GraphBuilder, GraphBuilder.CreateUAV(DstResource, GetBufferPixelFormat(DstResource), ERDGUnorderedAccessViewFlags::SkipBarrier), Params);
+	MemsetResource(GraphBuilder, GraphBuilder.CreateUAV(DstResource, ERDGUnorderedAccessViewFlags::SkipBarrier), Params);
 }
 
 void MemcpyResource(FRDGBuilder& GraphBuilder, FRDGBuffer* DstResource, FRDGBuffer* SrcResource, const FMemcpyResourceParams& Params)
 {
-	MemcpyResource(GraphBuilder, GraphBuilder.CreateUAV(DstResource, GetBufferPixelFormat(DstResource), ERDGUnorderedAccessViewFlags::SkipBarrier), GraphBuilder.CreateSRV(SrcResource, GetBufferPixelFormat(SrcResource)), Params);
+	MemcpyResource(GraphBuilder, GraphBuilder.CreateUAV(DstResource, ERDGUnorderedAccessViewFlags::SkipBarrier), GraphBuilder.CreateSRV(SrcResource), Params);
 }
 
 static EByteBufferStructuredSize GetStructuredBufferElementSize(FRDGBufferUAV * RDGBufferUAV)
@@ -757,7 +752,7 @@ static void GetScatterCopyParamsAndPermutation(
 
 		OutParameters.UploadStructuredBuffer4x = UploadBufferSRV;
 		OutParameters.ScatterStructuredBuffer = ScatterBufferSRV;
-		OutParameters.Common.DstBuffer = GraphBuilder.CreateUAV(GetAsBuffer(DstResource), PF_A32B32G32R32F, ERDGUnorderedAccessViewFlags::SkipBarrier);
+		OutParameters.Common.DstBuffer = GraphBuilder.CreateUAV(GetAsBuffer(DstResource), ERDGUnorderedAccessViewFlags::SkipBarrier);
 	}
 
 	OutPermutationVector.Set<FRDGScatterCopyCS::ResourceTypeDim>((int)ResourceTypeEnum);

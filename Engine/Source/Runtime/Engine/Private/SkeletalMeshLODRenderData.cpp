@@ -254,10 +254,8 @@ void FSkeletalMeshLODRenderData::InitResources(bool bNeedsVertexColors, int32 LO
 		IncrementMemoryStats(bNeedsVertexColors);
 	}
 
-#if GPUSKIN_TRANSFORM_STORAGE_DIRECT_ENABLED
 	SectionBoneMapBuffer.Init(RenderSections);
 	BeginInitResource(OwnerName, &SectionBoneMapBuffer, &UE::RenderCommandPipe::SkeletalMesh);
-#endif
 
 	MultiSizeIndexContainer.SetOwnerName(OwnerName);
 	MultiSizeIndexContainer.InitResources();
@@ -355,10 +353,8 @@ void FSkeletalMeshLODRenderData::ReleaseResources()
 	DecrementMemoryStats();
 
 	MultiSizeIndexContainer.ReleaseResources();
-	
-#if GPUSKIN_TRANSFORM_STORAGE_DIRECT_ENABLED
+
 	BeginReleaseResource(&SectionBoneMapBuffer, &UE::RenderCommandPipe::SkeletalMesh);
-#endif
 	BeginReleaseResource(&StaticVertexBuffers.PositionVertexBuffer, &UE::RenderCommandPipe::SkeletalMesh);
 	BeginReleaseResource(&StaticVertexBuffers.StaticMeshVertexBuffer, &UE::RenderCommandPipe::SkeletalMesh);
 	SkinWeightVertexBuffer.BeginReleaseResources();
@@ -389,9 +385,7 @@ void FSkeletalMeshLODRenderData::ReleaseResources()
 void FSkeletalMeshLODRenderData::IncrementMemoryStats(bool bNeedsVertexColors)
 {
 	INC_DWORD_STAT_BY(STAT_SkeletalMeshIndexMemory, MultiSizeIndexContainer.IsIndexBufferValid() ? (MultiSizeIndexContainer.GetIndexBuffer()->Num() * MultiSizeIndexContainer.GetDataTypeSize()) : 0);
-#if GPUSKIN_TRANSFORM_STORAGE_DIRECT_ENABLED
 	INC_DWORD_STAT_BY(STAT_SkeletalMeshVertexMemory, SectionBoneMapBuffer.GetSize());
-#endif
 	INC_DWORD_STAT_BY(STAT_SkeletalMeshVertexMemory, StaticVertexBuffers.PositionVertexBuffer.GetStride() * StaticVertexBuffers.PositionVertexBuffer.GetNumVertices());
 	INC_DWORD_STAT_BY(STAT_SkeletalMeshVertexMemory, StaticVertexBuffers.StaticMeshVertexBuffer.GetResourceSize());
 	INC_DWORD_STAT_BY(STAT_SkeletalMeshVertexMemory, SkinWeightVertexBuffer.GetVertexDataSize());
@@ -410,9 +404,8 @@ void FSkeletalMeshLODRenderData::IncrementMemoryStats(bool bNeedsVertexColors)
 void FSkeletalMeshLODRenderData::DecrementMemoryStats()
 {
 	DEC_DWORD_STAT_BY(STAT_SkeletalMeshIndexMemory, MultiSizeIndexContainer.IsIndexBufferValid() ? (MultiSizeIndexContainer.GetIndexBuffer()->Num() * MultiSizeIndexContainer.GetDataTypeSize()) : 0);
-#if GPUSKIN_TRANSFORM_STORAGE_DIRECT_ENABLED
+
 	DEC_DWORD_STAT_BY(STAT_SkeletalMeshVertexMemory, SectionBoneMapBuffer.GetSize());
-#endif
 	DEC_DWORD_STAT_BY(STAT_SkeletalMeshVertexMemory, StaticVertexBuffers.PositionVertexBuffer.GetStride() * StaticVertexBuffers.PositionVertexBuffer.GetNumVertices());
 	DEC_DWORD_STAT_BY(STAT_SkeletalMeshVertexMemory, StaticVertexBuffers.StaticMeshVertexBuffer.GetResourceSize());
 

@@ -14,7 +14,7 @@
 StructuredBuffer<FDynamicWindSkeletonData> SkeletonBuffer;
 StructuredBuffer<FDynamicWindBlockHeader> HeaderBuffer;
 ByteAddressBuffer BoneDataBuffer;
-FCompressedBoneTransformRWBuffer TransformBuffer;
+RWByteAddressBuffer TransformBuffer;
 Texture2D<float4> WindTexture;
 SamplerState WindSampler;
 

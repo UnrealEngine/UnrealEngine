@@ -349,11 +349,6 @@ const Nanite::FResources* UInstancedSkinnedMeshComponent::GetNaniteResources() c
 
 #if WITH_EDITOR
 
-void UInstancedSkinnedMeshComponent::PreAssetCompilation()
-{
-	MarkRenderStateDirty();
-}
-
 void UInstancedSkinnedMeshComponent::PostAssetCompilation()
 {
 	InstanceDataManager.ClearChangeTracking();

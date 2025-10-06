@@ -505,8 +505,23 @@ bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, cons
 	const FBoxSphereBounds AssetBounds = AnimBank->Asset->GetBounds();
 
 	const FReferenceSkeleton& MeshRefSkeleton = AnimBank->Asset->GetRefSkeleton();
+	const FReferenceSkeleton& AnimRefSkeleton = AnimBank->Asset->GetSkeleton()->GetReferenceSkeleton();
+
+	// Get the skeleton reference pose in local space
 	const TArray<FTransform>& MeshLocalRefPose = MeshRefSkeleton.GetRawRefBonePose();
+	const TArray<FTransform>& AnimLocalRefPose = AnimRefSkeleton.GetRawRefBonePose();
+
+#if 0
+	// Get the skeleton reference pose in global space (needed for delta bounds)
+	TArray<FTransform> RefBoneGlobalSpace;
+	GetRefBoneGlobalSpace(AnimRefSkeleton, RefBoneGlobalSpace);
+#endif
+
 	const int32 NumMeshBones = MeshRefSkeleton.GetRawBoneNum();
+	const int32 NumAnimBones = AnimRefSkeleton.GetRawBoneNum();
+
+	// Scratch memory
+	BoneTrackArray TrackToBoneIndexMap;
 
 	Data->Entries.SetNum(AnimBank->Sequences.Num());
 	for (int32 ItemIndex = 0; ItemIndex < AnimBank->Sequences.Num(); ++ItemIndex)
@@ -536,6 +551,35 @@ bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, cons
 			return false;
 		}
 
+		// Set up mapping tables for the decompressor to map internal tracks to the pose array (which is in bone order).
+		const int32 NumTracks = PlatformCompressedData.CompressedTrackToSkeletonMapTable.Num();
+
+		TrackToBoneIndexMap.Reset(NumTracks);
+		for (int32 TrackIndex = 0; TrackIndex < NumTracks; ++TrackIndex)
+		{
+			const int32 BoneIndex = PlatformCompressedData.GetSkeletonIndexFromTrackIndex(TrackIndex);
+
+			// We only care about raw bones.
+			if (BoneIndex < NumAnimBones)
+			{
+				TrackToBoneIndexMap.Add(BoneTrackPair(BoneIndex, TrackIndex));
+			}
+		}
+
+		// Prep to uncompress a non-additive animation.
+		FAnimSequenceDecompressionContext DecompressionContext(
+			Sequence->GetSamplingFrameRate(),
+			Sequence->GetSamplingFrameRate().AsFrameTime(Sequence->GetPlayLength()).RoundToFrame().Value,
+			EAnimInterpolationType::Linear,
+			Sequence->GetRetargetTransformsSourceName(),
+			*PlatformCompressedData.CompressedDataStructure,
+			AnimRefSkeleton.GetRefBonePose(),
+			PlatformCompressedData.CompressedTrackToSkeletonMapTable,
+			nullptr,
+			false,
+			AAT_None
+		);
+
 		BankEntry.FrameCount = Sequence->GetSamplingFrameRate().AsFrameTime(Sequence->GetPlayLength()).RoundToFrame().Value;
 		check(BankEntry.FrameCount > 0);
 
@@ -546,7 +590,13 @@ bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, cons
 		BankEntry.Position = BankSequence.Position;
 		BankEntry.PlayRate = BankSequence.PlayRate;
 
+		// The sampled pose transforms from the sequence are in bone (parent) space. We need to convert them
+		// to local space (component space) to retarget to the mesh and create ref -> anim pose transform.  
+		TArray<FTransform> SampledLocalAnimPose = AnimRefSkeleton.GetRawRefBonePose();
+		TArray<FTransform> SampledLocalMeshPose;
 		TArray<FTransform> SampledGlobalMeshPose;
+
+		SampledLocalMeshPose.SetNumUninitialized(NumMeshBones);
 		SampledGlobalMeshPose.SetNumUninitialized(NumMeshBones);
 
 		BankEntry.PositionKeys.SetNumUninitialized(BankEntry.KeyCount);
@@ -559,15 +609,6 @@ bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, cons
 		VectorRegister4Float VecAnimatedBoundsMin = VectorLoadFloat3(&AnimatedBoundsMin.X);
 		VectorRegister4Float VecAnimatedBoundsMax = VectorLoadFloat3(&AnimatedBoundsMax.X);
 
-		TArray<FBoneIndexType> BoneIndices;
-		BoneIndices.SetNumUninitialized(NumMeshBones);
-		for (int32 Index = 0; Index < NumMeshBones; ++Index)
-		{
-			BoneIndices[Index] = (FBoneIndexType)Index;
-		}
-
-		FBoneContainer BoneContainer(BoneIndices, UE::Anim::FCurveFilterSettings(), *AnimBank->Asset);
-
 		int32 KeyIndex = 0;
 
 		for (uint32 Frame = 0; Frame < BankEntry.FrameCount; ++Frame)
@@ -576,30 +617,36 @@ bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, cons
 			FMemMark Mark(FMemStack::Get());
 
 			const double SeekTime = Sequence->GetSamplingFrameRate().AsSeconds(FFrameTime(int32(Frame)));
+			DecompressionContext.Seek(SeekTime);
 
-			FCompactPose AnimPose;
-			AnimPose.SetBoneContainer(&BoneContainer);
-			FBlendedCurve AnimCurve;
-			AnimCurve.InitFrom(BoneContainer);
-			UE::Anim::FStackAttributeContainer AnimAttributes;
+			TArrayView<FTransform> SampledLocalPoseView(SampledLocalAnimPose);
+			PlatformCompressedData.BoneCompressionCodec->DecompressPose(DecompressionContext, TrackToBoneIndexMap, TrackToBoneIndexMap, TrackToBoneIndexMap, SampledLocalPoseView);
 
-			FAnimExtractContext ExtractionContext(SeekTime);
-			FAnimationPoseData AnimationPoseData(AnimPose, AnimCurve, AnimAttributes);
-			Sequence->GetAnimationPose(AnimationPoseData, ExtractionContext);
-
+			// Retarget from the anim skeleton to the mesh skeleton.
 			for (int32 MeshBoneIndex = 0; MeshBoneIndex < NumMeshBones; ++MeshBoneIndex)
 			{
-				const FCompactPoseBoneIndex CompactIndex = BoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(MeshBoneIndex));
-				const int32 ParentIndex = MeshRefSkeleton.GetParentIndex(MeshBoneIndex);
-				if (SampledGlobalMeshPose.IsValidIndex(ParentIndex) && ParentIndex < MeshBoneIndex)
+				const int32 AnimBoneIndex = Data->Mapping.MeshToAnimIndexMap[MeshBoneIndex];
+				if (AnimBoneIndex != INDEX_NONE)
 				{
-					SampledGlobalMeshPose[MeshBoneIndex] = AnimationPoseData.GetPose()[CompactIndex] * SampledGlobalMeshPose[ParentIndex];
+					const TTuple<FQuat, FQuat>& RetargetingItem = Data->Mapping.RetargetingTable[MeshBoneIndex];
+					FTransform SourceToTargetTransform(
+						RetargetingItem.Get<0>() * AnimLocalRefPose[AnimBoneIndex].GetRotation() * RetargetingItem.Get<1>(),
+						RetargetingItem.Get<0>().RotateVector(AnimLocalRefPose[AnimBoneIndex].GetTranslation()),
+						FVector::OneVector
+					);
+			
+					SampledLocalMeshPose[MeshBoneIndex].SetRotation(SampledLocalAnimPose[AnimBoneIndex].GetRotation() * SourceToTargetTransform.GetRotation().Inverse() * MeshLocalRefPose[MeshBoneIndex].GetRotation());
+					SampledLocalMeshPose[MeshBoneIndex].SetTranslation(SampledLocalAnimPose[AnimBoneIndex].GetTranslation() + (MeshLocalRefPose[MeshBoneIndex].GetTranslation() - SourceToTargetTransform.GetTranslation()));
+					SampledLocalMeshPose[MeshBoneIndex].SetScale3D(FVector::OneVector);
 				}
 				else
 				{
-					SampledGlobalMeshPose[MeshBoneIndex] = MeshLocalRefPose[MeshBoneIndex];
+					SampledLocalMeshPose[MeshBoneIndex] = FTransform::Identity;
 				}
 			}
+		
+			// Convert local pose from the sequence to global pose (in the animation skeleton's space -- we retarget below to the mesh skeleton's space, as needed).
+			UE::AnimBank::ConvertLocalToGlobalSpaceTransforms(MeshRefSkeleton, SampledLocalMeshPose, SampledGlobalMeshPose);
 
 			for (int32 MeshBoneIndex = 0; MeshBoneIndex < NumMeshBones; ++MeshBoneIndex)
 			{
@@ -759,6 +806,9 @@ void UAnimBank::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 	Super::GetResourceSizeEx(CumulativeResourceSize);
 
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Data.Mapping.MeshGlobalRefPose.GetAllocatedSize());
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Data.Mapping.AnimGlobalRefPose.GetAllocatedSize());
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Data.Mapping.MeshToAnimIndexMap.GetAllocatedSize());
+	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Data.Mapping.RetargetingTable.GetAllocatedSize());
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Data.Mapping.PositionKeys.GetAllocatedSize());
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(Data.Mapping.RotationKeys.GetAllocatedSize());
 
@@ -1007,7 +1057,7 @@ FIoHash UAnimBank::CreateDerivedDataKeyHash(const ITargetPlatform* TargetPlatfor
 	}
 
 	FMemoryHasherBlake3 Writer;
-	FGuid AnimBankVersionGuid(0x51842261, 0xDBAF4D8C, 0xB14ABA3D, 0xC9A914B5);
+	FGuid AnimBankVersionGuid(0x51842261, 0xDBAF4D8C, 0xB13ABA3C, 0x40EC7666);
 	Writer << AnimBankVersionGuid;
 
 	if (IsValid(Asset))
@@ -1447,17 +1497,58 @@ void ConvertLocalToGlobalSpaceTransforms(
 void BuildSkinnedAssetMapping(const USkinnedAsset& Asset, FSkinnedAssetMapping& Mapping)
 {
 	const FReferenceSkeleton& MeshRefSkeleton = Asset.GetRefSkeleton();
+	const FReferenceSkeleton& AnimRefSkeleton = Asset.GetSkeleton()->GetReferenceSkeleton();
 
 	const int32 NumMeshBones = MeshRefSkeleton.GetRawBoneNum();
+	const int32 NumAnimBones = AnimRefSkeleton.GetRawBoneNum();
 
 	// Get Number of RawBones (no virtual)
 	Mapping.BoneCount = NumMeshBones;
 
 	// Get the skeleton reference pose in local space;
 	const TArray<FTransform>& MeshLocalRefPose = MeshRefSkeleton.GetRawRefBonePose();
+	const TArray<FTransform>& AnimLocalRefPose = AnimRefSkeleton.GetRawRefBonePose();
 
 	// Get the bone transforms in global pose.
 	ConvertLocalToGlobalSpaceTransforms(MeshRefSkeleton, MeshRefSkeleton.GetRawRefBonePose(), Mapping.MeshGlobalRefPose);
+	ConvertLocalToGlobalSpaceTransforms(AnimRefSkeleton, AnimRefSkeleton.GetRawRefBonePose(), Mapping.AnimGlobalRefPose);
+
+	// A map to go from the mesh skeleton bone index to anim skeleton bone index.
+	Mapping.MeshToAnimIndexMap.SetNumUninitialized(NumMeshBones);
+	for (int32 MeshBoneIndex = 0; MeshBoneIndex < NumMeshBones; ++MeshBoneIndex)
+	{
+		Mapping.MeshToAnimIndexMap[MeshBoneIndex] = AnimRefSkeleton.FindRawBoneIndex(MeshRefSkeleton.GetBoneName(MeshBoneIndex));
+	}
+
+	// Construct a retargeting table to go from the anim skeleton to the mesh skeleton.
+	Mapping.RetargetingTable.SetNumUninitialized(NumMeshBones);
+	Mapping.RetargetingTable[0] = MakeTuple(FQuat::Identity, AnimRefSkeleton.GetRawRefBonePose()[0].GetRotation().Inverse() * MeshRefSkeleton.GetRawRefBonePose()[0].GetRotation());
+	for (int32 MeshBoneIndex = 1; MeshBoneIndex < NumMeshBones; ++MeshBoneIndex)
+	{
+		const int32 AnimBoneIndex = Mapping.MeshToAnimIndexMap[MeshBoneIndex];
+		if (AnimBoneIndex != INDEX_NONE)
+		{
+			const int32 AnimParentIndex = AnimRefSkeleton.GetParentIndex(AnimBoneIndex);
+			const int32 MeshParentIndex = MeshRefSkeleton.GetParentIndex(MeshBoneIndex);
+			check(AnimParentIndex != INDEX_NONE);
+			check(MeshParentIndex != INDEX_NONE);
+
+			const FQuat Pa = Mapping.AnimGlobalRefPose[AnimParentIndex].GetRotation();
+			const FQuat Pm = Mapping.MeshGlobalRefPose[MeshParentIndex].GetRotation();
+
+			const FQuat Ra = AnimLocalRefPose[AnimBoneIndex].GetRotation();
+			const FQuat Rm = MeshLocalRefPose[MeshBoneIndex].GetRotation();
+
+			const FQuat Q0 = Pm.Inverse() * Pa;
+			const FQuat Q1 = Ra.Inverse() * Pa.Inverse() * Pm * Rm;
+
+			Mapping.RetargetingTable[MeshBoneIndex] = MakeTuple(Q0, Q1);
+		}
+		else
+		{
+			Mapping.RetargetingTable[MeshBoneIndex] = MakeTuple(FQuat::Identity, FQuat::Identity);
+		}
+	}
 
 	Mapping.PositionKeys.AddUninitialized(NumMeshBones);
 	Mapping.RotationKeys.AddUninitialized(NumMeshBones);

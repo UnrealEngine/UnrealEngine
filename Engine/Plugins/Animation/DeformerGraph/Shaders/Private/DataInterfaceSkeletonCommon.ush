@@ -61,9 +61,10 @@ float ReadBoneWeight(
 #endif
 }
 
-float3x4 GetBoneMatrix(FCompressedBoneTransformBuffer BoneMatrices, uint BoneIndex)
+float3x4 GetBoneMatrix(Buffer<float4> BoneMatrices, uint BoneIndex)
 {
-	return LoadCompressedBoneTransformTransposed(BoneMatrices, 0, BoneIndex);
+	uint BufferIndex = BoneIndex * 3;
+	return float3x4(BoneMatrices[BufferIndex], BoneMatrices[BufferIndex + 1], BoneMatrices[BufferIndex + 2]);
 }
 
 float3x4 ReadBoneMatrix(
@@ -71,7 +72,7 @@ float3x4 ReadBoneMatrix(
 	uint InputWeightIndexSize,
 	Buffer<uint> InputWeightStream,
 	uint InputWeightStride,
-	FCompressedBoneTransformBuffer BoneMatrices,	
+	Buffer<float4> BoneMatrices,	
 	uint VertexIndex,
 	uint BoneIndex
 	)
@@ -109,7 +110,7 @@ float3x4 ReadWeightedBoneMatrix(
 	Buffer<uint> InputWeightStream,
 	uint InputWeightStride,
 	uint NumBoneInfluences,
-	FCompressedBoneTransformBuffer BoneMatrices,
+	Buffer<float4> BoneMatrices,		
 	uint VertexIndex
 	)
 {
