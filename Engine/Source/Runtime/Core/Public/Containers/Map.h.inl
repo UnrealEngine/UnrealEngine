@@ -37,7 +37,7 @@ public:
 	typedef TPair<KeyType, ValueType> ElementType;
 
 protected:
-	[[nodiscard]] TMAPBASE() = default;
+	[[nodiscard]] constexpr TMAPBASE() = default;
 	[[nodiscard]] explicit consteval TMAPBASE(EConstEval)
 	: Pairs(ConstEval)
 	{
@@ -1054,7 +1054,7 @@ class TSORTABLEMAPBASE : public TMAPBASE<KeyType, ValueType, SetAllocator, KeyFu
 protected:
 	typedef TMAPBASE<KeyType, ValueType, SetAllocator, KeyFuncs> Super;
 
-	[[nodiscard]] TSORTABLEMAPBASE() = default;
+	[[nodiscard]] constexpr TSORTABLEMAPBASE() = default;
 	[[nodiscard]] explicit consteval TSORTABLEMAPBASE(EConstEval)
 	: Super(ConstEval)
 	{
@@ -1223,7 +1223,7 @@ public:
 	typedef typename Super::KeyInitType KeyInitType;
 	typedef typename Super::KeyConstPointerType KeyConstPointerType;
 
-	[[nodiscard]] TMAP() = default;
+	[[nodiscard]] constexpr TMAP() = default;
 	[[nodiscard]] explicit consteval TMAP(EConstEval)
 	: Super(ConstEval)
 	{
@@ -1450,7 +1450,7 @@ public:
 	typedef typename Super::KeyInitType KeyInitType;
 	typedef typename Super::ValueInitType ValueInitType;
 
-	[[nodiscard]] TMULTIMAP() = default;
+	[[nodiscard]] constexpr TMULTIMAP() = default;
 	[[nodiscard]] TMULTIMAP(TMULTIMAP&&) = default;
 	[[nodiscard]] TMULTIMAP(const TMULTIMAP&) = default;
 	TMULTIMAP& operator=(TMULTIMAP&&) = default;

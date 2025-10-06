@@ -634,7 +634,7 @@ public:
 
 	public:
 		/** Default constructor. */
-		ForAnyElementType()
+		constexpr ForAnyElementType()
 			: Data(nullptr)
 		{}
 
@@ -907,8 +907,15 @@ public:
 	public:
 
 		/** Default constructor. */
-		ForElementType()
+		constexpr ForElementType()
 		{
+			UE_IF_CONSTEVAL
+			{
+				for (uint8& Byte : InlineData)
+				{
+					Byte = 0;
+				}
+			}
 		}
 
 		explicit consteval ForElementType(EConstEval)

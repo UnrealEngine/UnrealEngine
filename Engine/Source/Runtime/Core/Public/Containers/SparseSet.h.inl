@@ -73,7 +73,7 @@ private:
 
 public:
 	/** Initialization constructor. */
-	[[nodiscard]] UE_FORCEINLINE_HINT UE_TSPARSE_SET() = default;
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr UE_TSPARSE_SET() = default;
 
 	[[nodiscard]] explicit consteval UE_TSPARSE_SET(EConstEval)
 	: Elements(ConstEval)

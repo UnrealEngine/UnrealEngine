@@ -303,7 +303,7 @@ public:
 
 	/* Constructors */
 
-	[[nodiscard]] UE_FORCEINLINE_HINT UE_TCOMPACT_SET() = default;
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr UE_TCOMPACT_SET() = default;
 
 	[[nodiscard]] explicit consteval UE_TCOMPACT_SET(EConstEval)
 		: Super(ConstEval)

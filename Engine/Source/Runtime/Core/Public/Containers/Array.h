@@ -691,7 +691,7 @@ public:
 	/**
 	 * Constructor, initializes element number counters.
 	 */
-	[[nodiscard]] UE_FORCEINLINE_HINT TArray()
+	[[nodiscard]] UE_FORCEINLINE_HINT constexpr TArray()
 		: ArrayNum(0)
 		, ArrayMax(AllocatorInstance.GetInitialCapacity())
 	{
