@@ -323,6 +323,11 @@ namespace HordeServer
 		public int JwtExpiryTimeHours { get; set; } = 8;
 
 		/// <summary>
+		/// Length of time before extended JWT tokens expire, in hours, defaults to 1 week
+		/// </summary>
+		public int ExtendedJwtExpiryTimeHours { get; set; } = 168;
+
+		/// <summary>
 		/// The claim type for administrators
 		/// </summary>
 		public string? AdminClaimType { get; set; }
