@@ -3,15 +3,15 @@
 
 #include "CoreMinimal.h"
 #include "RewindDebuggerRuntimeInterface/IRewindDebuggerRuntimeExtension.h"
-#include "RewindDebugger/AnimNextTrace.h"
+#include "RewindDebugger/UAFTrace.h"
 
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 // Rewind debugger extension for Chooser support
 
 namespace UE::UAF
 {
 
-class FRewindDebuggerAnimNextRuntime : public IRewindDebuggerRuntimeExtension
+class FRewindDebuggerUAFRuntime : public IRewindDebuggerRuntimeExtension
 {
 public:
 	virtual void RecordingStarted() override;

@@ -6,7 +6,7 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextModuleTrack)
 
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 #include "AnimNextProvider.h"
 #include "Editor.h"
 #include "IGameplayProvider.h"
@@ -36,7 +36,7 @@ FText FAnimNextModuleTrack::GetDisplayNameInternal() const
 	if (DisplayNameCache.IsEmpty())
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*IRewindDebugger::Instance()->GetAnalysisSession());
-		const FAnimNextProvider* AnimNextProvider = IRewindDebugger::Instance()->GetAnalysisSession()->ReadProvider<FAnimNextProvider>("AnimNextProvider");
+		const FUAFProvider* UAFProvider = IRewindDebugger::Instance()->GetAnalysisSession()->ReadProvider<FUAFProvider>("UAFProvider");
 		const IGameplayProvider* GameplayProvider = IRewindDebugger::Instance()->GetAnalysisSession()->ReadProvider<IGameplayProvider>("GameplayProvider");
 
 		if (InstanceId != 0)
@@ -119,7 +119,7 @@ bool FAnimNextModuleTrack::UpdateInternal()
 
 	bool bChanged = false;
 
-	if (const FAnimNextProvider* AnimNextProvider = IRewindDebugger::Instance()->GetAnalysisSession()->ReadProvider<FAnimNextProvider>("AnimNextProvider"))
+	if (const FUAFProvider* UAFProvider = IRewindDebugger::Instance()->GetAnalysisSession()->ReadProvider<FUAFProvider>("UAFProvider"))
 	{
 		double CurrentScrubTime = IRewindDebugger::Instance()->CurrentTraceTime();
 
@@ -135,7 +135,7 @@ bool FAnimNextModuleTrack::UpdateInternal()
 
 		if (InstanceId != 0)
 		{
-			if (const FDataInterfaceData* Data = AnimNextProvider->GetDataInterfaceData(InstanceId))
+			if (const FDataInterfaceData* Data = UAFProvider->GetDataInterfaceData(InstanceId))
 			{
 				if (PreviousScrubTime != CurrentScrubTime)
 				{
@@ -151,13 +151,13 @@ bool FAnimNextModuleTrack::UpdateInternal()
 					TraceServices::FFrame MarkerFrame;
 					if (FramesProvider.GetFrameFromTime(ETraceFrameType::TraceFrameType_Game, CurrentScrubTime, MarkerFrame))
 					{
-						Data->VariablesTimeline.EnumerateEvents(MarkerFrame.StartTime, MarkerFrame.EndTime, [AnimNextProvider, DetailsObject, AnalysisSession, this](double InStartTime, double InEndTime, uint32 InDepth, const FPropertyVariableData& VariableListData)
+						Data->VariablesTimeline.EnumerateEvents(MarkerFrame.StartTime, MarkerFrame.EndTime, [UAFProvider, DetailsObject, AnalysisSession, this](double InStartTime, double InEndTime, uint32 InDepth, const FPropertyVariableData& VariableListData)
 						{
 							const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
 							if (VariableListData.ValueType == EPropertyVariableDataType::PropertyBag)
 							{
 								// First look up property description
-								const FPropertyDescriptionData* DescriptionData = AnimNextProvider->GetPropertyDescriptionData(VariableListData.DescriptionHash);
+								const FPropertyDescriptionData* DescriptionData = UAFProvider->GetPropertyDescriptionData(VariableListData.DescriptionHash);
 								if (DescriptionData == nullptr)
 								{
 									// Can't do anything without a description
@@ -167,7 +167,7 @@ bool FAnimNextModuleTrack::UpdateInternal()
 								// Load the property descriptions
 								FMemoryReader DescriptionReader(DescriptionData->Data);
 								FObjectAsTraceIdProxyArchiveReader DescriptionReaderProxy(DescriptionReader, GameplayProvider);
-								DescriptionReaderProxy.UsingCustomVersion(UE::UAF::FAnimNextTrace::CustomVersionGUID);
+								DescriptionReaderProxy.UsingCustomVersion(UE::UAF::FUAFTrace::CustomVersionGUID);
 								DescriptionReaderProxy << PropertyDescriptions;
 								DetailsObject->Properties.SetNum(DetailsObject->Properties.Num() + 1);
 								FInstancedPropertyBag& PropertyBag = DetailsObject->Properties.Last();
@@ -224,7 +224,7 @@ bool FAnimNextModuleTrack::HandleDoubleClickInternal()
 			TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 
 			const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
-			const FAnimNextProvider* AnimNextProvider = IRewindDebugger::Instance()->GetAnalysisSession()->ReadProvider<FAnimNextProvider>("AnimNextProvider");
+			const FUAFProvider* AnimNextProvider = IRewindDebugger::Instance()->GetAnalysisSession()->ReadProvider<FUAFProvider>("UAFProvider");
 
 			if (const FDataInterfaceData* ModuleData = AnimNextProvider->GetDataInterfaceData(InstanceId))
 			{
@@ -254,4 +254,4 @@ bool FAnimNextModuleTrackCreator::HasDebugInfoInternal(const RewindDebugger::FOb
 
 #undef LOCTEXT_NAMESPACE
 
-#endif // ANIMNEXT_TRACE_ENABLED
+#endif // UAF_TRACE_ENABLED

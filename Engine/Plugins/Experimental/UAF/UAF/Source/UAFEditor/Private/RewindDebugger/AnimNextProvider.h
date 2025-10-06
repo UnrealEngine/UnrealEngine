@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include "RewindDebugger/AnimNextTrace.h"
+#include "RewindDebugger/UAFTrace.h"
 
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 #include "Engine/EngineBaseTypes.h"
 #include "Model/PointTimeline.h"
 #include "Containers/Map.h"
@@ -58,12 +58,12 @@ struct FDataInterfaceData
 	double EndTime;
 };
 
-class FAnimNextProvider : public TraceServices::IProvider
+class FUAFProvider : public TraceServices::IProvider
 {
 public:
 	static FName ProviderName;
 
-	FAnimNextProvider(TraceServices::IAnalysisSession& InSession);
+	FUAFProvider(TraceServices::IAnalysisSession& InSession);
 
 	void AppendInstance(uint64 InstanceId, uint64 HostInstanceId,  uint64 AssetId, uint64 OuterObjectId);
 	void AppendVariables(double ProfileTime, double RecordingTime, uint64 InModuleInstanceId, EPropertyVariableDataType PropertyVariableDataType, uint32 PropertyDescriptionHash, const TArrayView<const uint8>& VariableData);
@@ -84,4 +84,4 @@ private:
 	TMap<uint64, TArray<TSharedRef<FDataInterfaceData>>> HostToChildDataMap;
 	TMap<uint32, FPropertyDescriptionData> HashToPropertyDescriptionDataMap;
 };
-#endif //ANIMNEXT_TRACE_ENABLED
+#endif //UAF_TRACE_ENABLED

@@ -19,7 +19,7 @@
 #include "Module/RigUnit_AnimNextModuleEvents.h"
 #include "Module/ModuleTickFunction.h"
 #include "UObject/UObjectIterator.h"
-#include "RewindDebugger/AnimNextTrace.h"
+#include "RewindDebugger/UAFTrace.h"
 #include "Script/UAFScriptComponent.h"
 #include "Variables/AnimNextVariableReference.h"
 
@@ -420,12 +420,12 @@ void FAnimNextModuleInstance::CopyProxyVariables()
 	ProxyVariablesRead.CopyDirty();
 }
 
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 void FAnimNextModuleInstance::Trace()
 {
 	if (!bTracedThisFrame)
 	{
-		TRACE_ANIMNEXT_VARIABLES(this, Object);
+		TRACE_UAF_VARIABLES(this, Object);
 		bTracedThisFrame = true;
 	}
 }

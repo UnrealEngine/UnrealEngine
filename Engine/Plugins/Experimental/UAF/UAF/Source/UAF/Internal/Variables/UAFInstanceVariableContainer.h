@@ -21,7 +21,7 @@ namespace UE::UAF
 	struct FVariableOverridesCollection;
 	struct FVariableOverrides;
 	struct FStructDataCache;
-	struct FAnimNextTrace;
+	struct FUAFTrace;
 }
 
 // A 'shared' variable container, either a user-defined FInstancedPropertyBag or a natively-defined struct wrapped in a FInstancedStruct
@@ -47,7 +47,7 @@ private:
 	friend FUAFInstanceVariableDataProxy;
 	template<typename, ESPMode>
 	friend class SharedPointerInternals::TIntrusiveReferenceController;
-	friend UE::UAF::FAnimNextTrace;
+	friend UE::UAF::FUAFTrace;
 	friend FUAFRigVMComponent;
 
 	// Construct from struct data, copying the defaults. Optional overrides provided.

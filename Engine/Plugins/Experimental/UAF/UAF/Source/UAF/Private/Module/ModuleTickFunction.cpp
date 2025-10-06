@@ -197,7 +197,7 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 
 	if (bFirstUserEvent)
 	{
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 		ModuleInstance->bTracedThisFrame = false;
 #endif
 

@@ -125,8 +125,8 @@ FRigUnit_AnimNextRunAnimationGraph_v2_Execute()
 	EvaluateGraphContext.SetBindingObject(RefPose.SkeletalMeshComponent);
 	EvaluateGraph(EvaluateGraphContext, Result);
 
-	TRACE_ANIMNEXT_MODULE(ModuleInstance);
-	TRACE_ANIMNEXT_GRAPHINSTANCES(HostInstance);
+	TRACE_UAF_MODULE(ModuleInstance);
+	TRACE_UAF_GRAPHINSTANCES(HostInstance);
 
 	// We might have appended new input/output events, append them
 	{

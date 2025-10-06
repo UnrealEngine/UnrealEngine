@@ -12,10 +12,10 @@
 #include "IWorkspaceEditorModule.h"
 #include "ObjectAsTraceIdProxyArchiveReader.h"
 #include "ObjectTrace.h"
-#include "RewindDebugger/AnimNextTrace.h"
-#if ANIMNEXT_TRACE_ENABLED
+#include "RewindDebugger/UAFTrace.h"
+#if UAF_TRACE_ENABLED
 #include "RewindDebugger/AnimNextProvider.h"
-#endif // ANIMNEXT_TRACE_ENABLED
+#endif // UAF_TRACE_ENABLED
 #include "SceneOutlinerPublicTypes.h"
 #include "SSceneOutliner.h"
 #include "TraceServices/Model/AnalysisSession.h"
@@ -181,7 +181,7 @@ namespace UE::UAF::Editor
 	
 	void SVariableWatch::RegenerateDebugInstances(const bool bForceRegenerate)
 	{
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 		if (!RewindDebugger)
 		{
 			return;
@@ -205,7 +205,7 @@ namespace UE::UAF::Editor
 		}
 
 		const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
-		const FAnimNextProvider* UAFProvider = AnalysisSession->ReadProvider<FAnimNextProvider>("AnimNextProvider");
+		const FUAFProvider* UAFProvider = AnalysisSession->ReadProvider<FUAFProvider>("UAFProvider");
 		
 		if (!GameplayProvider || !UAFProvider)
 		{
@@ -298,7 +298,7 @@ namespace UE::UAF::Editor
 		}
 		
 		OnDebugInstanceChanged();
-#endif // ANIMNEXT_TRACE_ENABLED
+#endif // UAF_TRACE_ENABLED
 	}
 
 	void SVariableWatch::HandleFocusedDocumentChanged(const UE::Workspace::FWorkspaceDocument& InDocument)
@@ -322,7 +322,7 @@ namespace UE::UAF::Editor
 	
 	void SVariableWatch::OnDebugInstanceChanged()
 	{
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 		VariablesBoxSource.Empty();
 	
 		const TraceServices::IAnalysisSession* AnalysisSession = RewindDebugger->GetAnalysisSession();
@@ -332,7 +332,7 @@ namespace UE::UAF::Editor
 		const double CurrentTraceTime  = RewindDebugger->CurrentTraceTime();
 				
 		const IGameplayProvider* GameplayProvider = AnalysisSession->ReadProvider<IGameplayProvider>("GameplayProvider");
-		const FAnimNextProvider* UAFProvider = AnalysisSession->ReadProvider<FAnimNextProvider>("AnimNextProvider");
+		const FUAFProvider* UAFProvider = AnalysisSession->ReadProvider<FUAFProvider>("UAFProvider");
         if (!GameplayProvider || !UAFProvider)
         {
 	        return;
@@ -369,7 +369,7 @@ namespace UE::UAF::Editor
 				TArray<FPropertyBagPropertyDesc> PropertyDescriptions;
 				FMemoryReader DescriptionReader(DescriptionData->Data);
 				FObjectAsTraceIdProxyArchiveReader DescriptionReaderProxy(DescriptionReader, GameplayProvider);
-				DescriptionReaderProxy.UsingCustomVersion(UE::UAF::FAnimNextTrace::CustomVersionGUID);
+				DescriptionReaderProxy.UsingCustomVersion(UE::UAF::FUAFTrace::CustomVersionGUID);
 				DescriptionReaderProxy << PropertyDescriptions;
 				
 				//Properties->Properties.SetNum(Properties->Properties.Num() + 1);
@@ -411,7 +411,7 @@ namespace UE::UAF::Editor
 		}
 		
 		VariablesBox->RequestListRefresh();
-#endif // ANIMNEXT_TRACE_ENABLED
+#endif // UAF_TRACE_ENABLED
 	}
 
 	void SVariableWatch::HandleWorkspaceEditorModeChanged(const FEditorModeID& EditorModeId, bool bIsEnteringMode)

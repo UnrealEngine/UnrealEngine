@@ -230,7 +230,7 @@ namespace UE::UAF
 
 		const FEvaluationProgram EvaluationProgram = EvaluateGraph(EvaluateGraphContext);
 
-		TRACE_ANIMNEXT_EVALUATIONPROGRAM(EvaluationProgram, GraphInstance);
+		TRACE_UAF_EVALUATIONPROGRAM(EvaluationProgram, GraphInstance);
 
 		{
 			SCOPED_NAMED_EVENT(UAF_EvaluatePose, FColor::Orange);

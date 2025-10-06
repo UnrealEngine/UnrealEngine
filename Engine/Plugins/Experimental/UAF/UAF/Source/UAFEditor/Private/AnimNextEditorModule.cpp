@@ -85,14 +85,14 @@
 
 #define LOCTEXT_NAMESPACE "AnimNextEditorModule"
 
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 namespace
 {
-	FRewindDebuggerAnimNext GRewindDebuggerAnimNext;
-#if ANIMNEXT_TRACE_ENABLED
+	FRewindDebuggerUAF GRewindDebuggerUAF;
+#if UAF_TRACE_ENABLED
 	UE::UAF::Editor::FAnimNextModuleTrackCreator GAnimNextModulesTrackCreator;
 #endif
-	FAnimNextTraceModule GAnimNextTraceModule;
+	FUAFTraceModule GUAFTraceModule;
 }
 #endif
 
@@ -153,13 +153,13 @@ void FAnimNextEditorModule::StartupModule()
 			UAF::Editor::FAssetWizard::Launch();
 		})});
 
-#if ANIMNEXT_TRACE_ENABLED
-	IModularFeatures::Get().RegisterModularFeature(IRewindDebuggerExtension::ModularFeatureName, &GRewindDebuggerAnimNext);
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
+	IModularFeatures::Get().RegisterModularFeature(IRewindDebuggerExtension::ModularFeatureName, &GRewindDebuggerUAF);
+#if UAF_TRACE_ENABLED
 	IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GAnimNextModulesTrackCreator);
 #endif
-	IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, &GAnimNextTraceModule);
-#endif // ANIMNEXT_TRACE_ENABLED
+	IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, &GUAFTraceModule);
+#endif // UAF_TRACE_ENABLED
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
@@ -608,13 +608,11 @@ void FAnimNextEditorModule::ShutdownModule()
 	}
 	UnregisterAssetCompilationHandler(FTopLevelAssetPath(TEXT("/Script/UAF.AnimNextModule")));
 
-#if ANIMNEXT_TRACE_ENABLED
-	IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerExtension::ModularFeatureName, &GRewindDebuggerAnimNext);
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
+	IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerExtension::ModularFeatureName, &GRewindDebuggerUAF);
 	IModularFeatures::Get().UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GAnimNextModulesTrackCreator);
-#endif
-	IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, &GAnimNextTraceModule);
-#endif // ANIMNEXT_TRACE_ENABLED
+	IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, &GUAFTraceModule);
+#endif // UAF_TRACE_ENABLED
 
 	FEdGraphUtilities::UnregisterVisualPinFactory(GraphPanelPinFactory);
 

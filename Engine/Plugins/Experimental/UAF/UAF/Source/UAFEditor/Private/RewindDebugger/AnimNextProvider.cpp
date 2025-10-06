@@ -1,19 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNextProvider.h"
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 #include "ObjectTrace.h"
 
-FName FAnimNextProvider::ProviderName("AnimNextProvider");
+FName FUAFProvider::ProviderName("AnimNextProvider");
 
 #define LOCTEXT_NAMESPACE "AnimNextProvider"
 
-FAnimNextProvider::FAnimNextProvider(TraceServices::IAnalysisSession& InSession)
+FUAFProvider::FUAFProvider(TraceServices::IAnalysisSession& InSession)
 	: Session(InSession)
 {
 }
 
-void FAnimNextProvider::AppendInstance(uint64 InstanceId, uint64 HostInstanceId, uint64 AssetId, uint64 OuterObjectId)
+void FUAFProvider::AppendInstance(uint64 InstanceId, uint64 HostInstanceId, uint64 AssetId, uint64 OuterObjectId)
 {
 	Session.WriteAccessCheck();
 
@@ -34,7 +34,7 @@ void FAnimNextProvider::AppendInstance(uint64 InstanceId, uint64 HostInstanceId,
 	ChildList.AddUnique(Data);
 }
 
-void FAnimNextProvider::AppendVariables(double ProfileTime, double RecordingTime, uint64 DataInterfaceId, EPropertyVariableDataType PropertyVariableDataType, uint32 PropertyDescriptionHash, const TArrayView<const uint8>& VariableData)
+void FUAFProvider::AppendVariables(double ProfileTime, double RecordingTime, uint64 DataInterfaceId, EPropertyVariableDataType PropertyVariableDataType, uint32 PropertyDescriptionHash, const TArrayView<const uint8>& VariableData)
 {
 	Session.WriteAccessCheck();
 	
@@ -52,7 +52,7 @@ void FAnimNextProvider::AppendVariables(double ProfileTime, double RecordingTime
 	}
 }
 
-void FAnimNextProvider::AppendVariableDescriptions(uint32 PropertyDescriptionHash, const TArrayView<const uint8>& VariableDescriptionData)
+void FUAFProvider::AppendVariableDescriptions(uint32 PropertyDescriptionHash, const TArrayView<const uint8>& VariableDescriptionData)
 {
 	Session.WriteAccessCheck();
 	
@@ -66,7 +66,7 @@ void FAnimNextProvider::AppendVariableDescriptions(uint32 PropertyDescriptionHas
 }
 
 
-bool FAnimNextProvider::GetModuleId(uint64 ComponentId, uint64& OutModuleId) const
+bool FUAFProvider::GetModuleId(uint64 ComponentId, uint64& OutModuleId) const
 {
 	Session.ReadAccessCheck();
 	
@@ -78,7 +78,7 @@ bool FAnimNextProvider::GetModuleId(uint64 ComponentId, uint64& OutModuleId) con
 	return false;
 }
 
-const FDataInterfaceData* FAnimNextProvider::GetDataInterfaceData(uint64 DataInterfaceId) const
+const FDataInterfaceData* FUAFProvider::GetDataInterfaceData(uint64 DataInterfaceId) const
 {
 	const TSharedRef<FDataInterfaceData>* Data = DataInterfaceData.Find(DataInterfaceId);
 	if (Data)
@@ -88,7 +88,7 @@ const FDataInterfaceData* FAnimNextProvider::GetDataInterfaceData(uint64 DataInt
 	return nullptr;
 }
 
-void FAnimNextProvider::EnumerateChildInstances(uint64 InstanceId, TFunctionRef<void(const FDataInterfaceData&)> Callback) const
+void FUAFProvider::EnumerateChildInstances(uint64 InstanceId, TFunctionRef<void(const FDataInterfaceData&)> Callback) const
 {
 	Session.ReadAccessCheck();
 
@@ -103,7 +103,7 @@ void FAnimNextProvider::EnumerateChildInstances(uint64 InstanceId, TFunctionRef<
 
 }
 
-void FAnimNextProvider::EnumerateDataInterfaces(const double InStartTime, TFunctionRef<void(const TSharedRef<const FDataInterfaceData>)> Callback) const
+void FUAFProvider::EnumerateDataInterfaces(const double InStartTime, TFunctionRef<void(const TSharedRef<const FDataInterfaceData>)> Callback) const
 {
 	Session.ReadAccessCheck();
 
@@ -117,4 +117,4 @@ void FAnimNextProvider::EnumerateDataInterfaces(const double InStartTime, TFunct
 }
 
 #undef LOCTEXT_NAMESPACE
-#endif // ANIMNEXT_TRACE_ENABLED
+#endif // UAF_TRACE_ENABLED

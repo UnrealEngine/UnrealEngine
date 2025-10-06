@@ -7,8 +7,9 @@
 #include "Script/UAFScriptComponent.h"
 #include "Param/ParamType.h"
 #include "StructUtils/PropertyBag.h"
-#include "RewindDebugger/AnimNextTrace.h"
+#include "RewindDebugger/UAFTrace.h"
 #include "Variables/UAFInstanceVariableData.h"
+
 #include "UAFAssetInstance.generated.h"
 
 #define UE_API UAF_API
@@ -24,7 +25,7 @@ namespace UE::UAF
 {
 	struct FPoolHandle;
 	struct FInjectionInfo;
-	struct FAnimNextTrace;
+	struct FUAFTrace;
 	struct FInstanceTaskContext;
 	struct FVariableOverridesCollection;
 }
@@ -214,7 +215,7 @@ struct FUAFAssetInstance
 
 	uint64 GetUniqueId() const
 	{
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 		return UniqueId;
 #else
 		return 0;
@@ -322,20 +323,20 @@ protected:
 	friend FAnimNextModuleInjectionComponent;
 	friend FAnimNextModuleContextData;
 	friend FUAFInstanceVariableData;
-	friend UE::UAF::FAnimNextTrace;
+	friend UE::UAF::FUAFTrace;
 	friend UE::UAF::FInstanceTaskContext;
 	friend FUAFRigVMComponent;
 
 	void SetDebugName(FName Name)
 	{
-	#if ANIMNEXT_TRACE_ENABLED
+	#if UAF_TRACE_ENABLED
 		DebugName = Name;
 	#endif
 	}
 	
 	FName GetDebugName() const
 	{
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 		if (!DebugName.IsNone())
 		{
 			return DebugName;
@@ -344,7 +345,7 @@ protected:
 		return GetAssetName();
 	}
 
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 	FName DebugName;
 	uint64 UniqueId;
 	UE_API volatile static int64 NextUniqueId;

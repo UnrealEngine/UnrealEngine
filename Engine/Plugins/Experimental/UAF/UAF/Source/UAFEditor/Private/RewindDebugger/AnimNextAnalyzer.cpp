@@ -2,7 +2,7 @@
 
 #include "AnimNextAnalyzer.h"
 
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 
 #include "HAL/LowLevelMemTracker.h"
 #include "Serialization/MemoryReader.h"
@@ -12,13 +12,13 @@
 #include "StructUtils/PropertyBag.h"
 #include "Serialization/ObjectReader.h"
 
-FAnimNextAnalyzer::FAnimNextAnalyzer(TraceServices::IAnalysisSession& InSession, FAnimNextProvider& InProvider)
+FUAFAnalyzer::FUAFAnalyzer(TraceServices::IAnalysisSession& InSession, FUAFProvider& InProvider)
 	: Session(InSession)
 	, Provider(InProvider)
 {
 }
 
-void FAnimNextAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
+void FUAFAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 {
 	auto& Builder = Context.InterfaceBuilder;
 
@@ -28,9 +28,9 @@ void FAnimNextAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	Builder.RouteEvent(RouteId_InstanceVariableDescriptions, "UAF", "InstanceVariableDescriptions");
 }
 
-bool FAnimNextAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
+bool FUAFAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
 {
-	LLM_SCOPE_BYNAME(TEXT("Insights/FAnimNextAnalyzer"));
+	LLM_SCOPE_BYNAME(TEXT("Insights/FUAFAnalyzer"));
 
 	TraceServices::FAnalysisSessionEditScope _(Session);
 
@@ -79,4 +79,4 @@ bool FAnimNextAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCont
 
 	return true;
 }
-#endif // ANIMNEXT_TRACE_ENABLED
+#endif // UAF_TRACE_ENABLED

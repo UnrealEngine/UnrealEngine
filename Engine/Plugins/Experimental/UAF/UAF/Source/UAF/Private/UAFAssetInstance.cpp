@@ -52,7 +52,7 @@ FUAFAssetInstance::FUAFAssetInstance(UScriptStruct* InScriptStruct)
 	: ScriptStruct(InScriptStruct)
 {
 	check(ScriptStruct != nullptr);
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 	UniqueId = FObjectTrace::AllocateInstanceId();
 #endif
 }

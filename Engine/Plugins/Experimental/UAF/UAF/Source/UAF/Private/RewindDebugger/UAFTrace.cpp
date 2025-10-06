@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RewindDebugger/AnimNextTrace.h"
+#include "RewindDebugger/UAFTrace.h"
 
 #include "ObjectTrace.h"
 #include "Chaos/ParticleDirtyFlags.h"
@@ -13,7 +13,7 @@
 #include "Variables/VariableOverrides.h"
 #include "Variables/StructDataCache.h"
 
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 
 
 UE_TRACE_EVENT_BEGIN(UAF, Instance)
@@ -54,9 +54,9 @@ TSet<uint64> GTracedInstances;
 FRWLock GTracedPropertiesRWLock;
 TMap<uint32, const UPropertyBag*> GTracedPropertyDescs;
 
-const FGuid FAnimNextTrace::CustomVersionGUID = FGuid(0x83E9BE13, 0xB1C845DC, 0x86C4D3E5, 0xE66CBE91);
+const FGuid FUAFTrace::CustomVersionGUID = FGuid(0x83E9BE13, 0xB1C845DC, 0x86C4D3E5, 0xE66CBE91);
 
-namespace FAnimNextTraceCustomVersion
+namespace FUAFTraceCustomVersion
 {
 enum CustomVersionIndex
 {
@@ -69,15 +69,15 @@ enum CustomVersionIndex
 };
 }
 
-FCustomVersionRegistration GPropertyBagCustomVersion(FAnimNextTrace::CustomVersionGUID, FAnimNextTraceCustomVersion::FirstVersion, TEXT("FAnimNextTraceCustomVersion"));
+FCustomVersionRegistration GPropertyBagCustomVersion(FUAFTrace::CustomVersionGUID, FUAFTraceCustomVersion::FirstVersion, TEXT("FUAFTraceCustomVersion"));
 
-void FAnimNextTrace::Reset()
+void FUAFTrace::Reset()
 {
 	GTracedInstances.Empty();
 	GTracedPropertyDescs.Empty();
 }
 
-void FAnimNextTrace::OutputAnimNextInstance(const FUAFAssetInstance* AnimNextInstance, const UObject* OuterObject)
+void FUAFTrace::OutputUAFInstance(const FUAFAssetInstance* AnimNextInstance, const UObject* OuterObject)
 {
 	bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(UAFChannel);
 	if (!bChannelEnabled || AnimNextInstance == nullptr)
@@ -111,7 +111,7 @@ void FAnimNextTrace::OutputAnimNextInstance(const FUAFAssetInstance* AnimNextIns
 	{
 		if (AnimNextInstance->GetHost())
 		{
-			OutputAnimNextInstance(AnimNextInstance->GetHost(), OuterObject);
+			OutputUAFInstance(AnimNextInstance->GetHost(), OuterObject);
 		}
 
 		const FUAFAssetInstance* HostInstance = AnimNextInstance->GetHost();
@@ -145,7 +145,7 @@ uint32 GetPropertyDescHash(const TConstArrayView<FPropertyBagPropertyDesc>& Desc
 	return HashBuilder.GetHash();
 }
 
-void FAnimNextTrace::OutputAnimNextVariables(const FUAFAssetInstance* Instance, const UObject* OuterObject)
+void FUAFTrace::OutputUAFVariables(const FUAFAssetInstance* Instance, const UObject* OuterObject)
 {
 	bool bChannelEnabled = UE_TRACE_CHANNELEXPR_IS_ENABLED(UAFChannel);
 	if (!bChannelEnabled || Instance == nullptr || OuterObject == nullptr)
@@ -160,14 +160,14 @@ void FAnimNextTrace::OutputAnimNextVariables(const FUAFAssetInstance* Instance, 
 		return;
 	}
 
-	OutputAnimNextInstance(Instance, OuterObject);
+	OutputUAFInstance(Instance, OuterObject);
 
 	bool bVariablesOutput = false;
 	if (Instance->Variables.AllSharedVariableContainers.Num() > 0)
 	{
 		for (const TWeakPtr<FUAFInstanceVariableContainer>& OwnedVariableSet : Instance->Variables.AllSharedVariableContainers)
 		{
-			if (OutputAnimNextVariableSet(OwnedVariableSet.Pin().ToSharedRef(), InstanceId, OuterObject))
+			if (OutputUAFVariableSet(OwnedVariableSet.Pin().ToSharedRef(), InstanceId, OuterObject))
 			{
 				bVariablesOutput = true;
 			}
@@ -184,7 +184,7 @@ void FAnimNextTrace::OutputAnimNextVariables(const FUAFAssetInstance* Instance, 
 	}
 }
 
-bool FAnimNextTrace::OutputAnimNextVariableSet(const TSharedRef<FUAFInstanceVariableContainer>& InVariableSet, uint64 InstanceId, const UObject* OuterObject)
+bool FUAFTrace::OutputUAFVariableSet(const TSharedRef<FUAFInstanceVariableContainer>& InVariableSet, uint64 InstanceId, const UObject* OuterObject)
 {
 	bool bOutputAnything = false;
 	switch (InVariableSet->VariablesContainer.GetIndex())

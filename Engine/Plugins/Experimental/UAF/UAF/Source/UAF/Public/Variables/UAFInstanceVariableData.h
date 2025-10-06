@@ -25,7 +25,7 @@ namespace UE::UAF
 {
 	struct FVariableOverrides;
 	struct FVariableOverridesCollection;
-	struct FAnimNextTrace;
+	struct FUAFTrace;
 	struct FInstanceTaskContext;
 }
 
@@ -45,7 +45,7 @@ private:
 	friend FAnimNextModuleInstance;
 	friend FAnimNextGraphInstance;
 	friend FUAFInstanceVariableDataProxy;
-	friend UE::UAF::FAnimNextTrace;
+	friend UE::UAF::FUAFTrace;
 	friend UE::UAF::FInstanceTaskContext;
 	friend FUAFRigVMComponent;
 

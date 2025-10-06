@@ -30,14 +30,14 @@
 #include "Factory/SystemFactory.h"
 #include "Features/IModularFeatures.h"
 #include "RewindDebuggerRuntimeInterface/IRewindDebuggerRuntimeExtension.h"
-#include "RewindDebugger/RewindDebuggerAnimNextRuntime.h"
+#include "RewindDebugger/RewindDebuggerUAFRuntime.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextModule"
 
 namespace UE::UAF
 {
-#if ANIMNEXT_TRACE_ENABLED
-	FRewindDebuggerAnimNextRuntime GRewindDebuggerAnimNextRuntime;
+#if UAF_TRACE_ENABLED
+	FRewindDebuggerUAFRuntime GRewindDebuggerUAFRuntime;
 #endif
 	
 	void FAnimNextModuleImpl::StartupModule()
@@ -83,8 +83,8 @@ namespace UE::UAF
 
 		FSystemFactory::Init();
 
-#if ANIMNEXT_TRACE_ENABLED
-		IModularFeatures::Get().RegisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, &GRewindDebuggerAnimNextRuntime);
+#if UAF_TRACE_ENABLED
+		IModularFeatures::Get().RegisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, &GRewindDebuggerUAFRuntime);
 #endif
 
 		UE::UniversalObjectLocator::IUniversalObjectLocatorModule& UolModule = FModuleManager::Get().LoadModuleChecked<UE::UniversalObjectLocator::IUniversalObjectLocatorModule>("UniversalObjectLocator");
@@ -122,8 +122,8 @@ namespace UE::UAF
 
 	void FAnimNextModuleImpl::ShutdownModule()
 	{
-#if ANIMNEXT_TRACE_ENABLED
-		IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, &GRewindDebuggerAnimNextRuntime);
+#if UAF_TRACE_ENABLED
+		IModularFeatures::Get().UnregisterModularFeature(IRewindDebuggerRuntimeExtension::ModularFeatureName, &GRewindDebuggerUAFRuntime);
 #endif
 		
 		FRigVMRuntimeDataRegistry::Destroy();

@@ -147,7 +147,7 @@ private:
 	// Flip proxy variable buffers then copy any dirty values
 	void CopyProxyVariables();
 
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 	// trace this module if it hasn't already been traced this frame
 	UAF_API void Trace();
 #endif
@@ -270,7 +270,7 @@ private:
 #endif
 
 private:
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 	bool bTracedThisFrame = false;
 #endif
 };
@@ -285,8 +285,8 @@ struct TStructOpsTypeTraits<FAnimNextModuleInstance> : public TStructOpsTypeTrai
 };
 
 
-#if ANIMNEXT_TRACE_ENABLED
-#define TRACE_ANIMNEXT_MODULE(ModuleInstance) ModuleInstance.Trace();
+#if UAF_TRACE_ENABLED
+#define TRACE_UAF_MODULE(ModuleInstance) ModuleInstance.Trace();
 #else
-#define TRACE_ANIMNEXT_MODULE(ModuleInstance)
+#define TRACE_UAF_MODULE(ModuleInstance)
 #endif

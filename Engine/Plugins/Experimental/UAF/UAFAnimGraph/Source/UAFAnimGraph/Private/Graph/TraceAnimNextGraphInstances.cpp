@@ -13,7 +13,7 @@
 #include "TraitCore/NodeInstance.h"
 #include "TraitInterfaces/IHierarchy.h"
 
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 
 UE_TRACE_EVENT_BEGIN(UAFAnimGraph, EvaluationProgram)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)
@@ -56,7 +56,7 @@ namespace UE::UAF
 				FAnimNextGraphInstance& Graph = Trait.GetNodeInstance()->GetOwner();
 				if (!TracedInstances.Contains(Graph.GetUniqueId()))
 				{
-					TRACE_ANIMNEXT_VARIABLES(&Graph, Graph.GetModuleInstance() ? Graph.GetModuleInstance()->GetObject() : nullptr);
+					TRACE_UAF_VARIABLES(&Graph, Graph.GetModuleInstance() ? Graph.GetModuleInstance()->GetObject() : nullptr);
 				}
 
 				FTraitStackBinding TraitStack;

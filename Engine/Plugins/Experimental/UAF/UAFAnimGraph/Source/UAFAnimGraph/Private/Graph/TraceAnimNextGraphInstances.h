@@ -2,9 +2,9 @@
 #pragma once
 
 #include "EvaluationVM/EvaluationProgram.h"
-#include "RewindDebugger/AnimNextTrace.h"
+#include "RewindDebugger/UAFTrace.h"
 
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 
 struct FAnimNextGraphInstance;
 
@@ -16,12 +16,12 @@ namespace UE::UAF
 	void TraceEvaluationProgram(const FEvaluationProgram& Program, const FAnimNextGraphInstance& RootGraph);
 }
 
-#define TRACE_ANIMNEXT_GRAPHINSTANCES(RootGraph) UE::UAF::TraceGraphInstances(RootGraph);
-#define TRACE_ANIMNEXT_EVALUATIONPROGRAM(Program, RootGraph) UE::UAF::TraceEvaluationProgram(Program, RootGraph);
+#define TRACE_UAF_GRAPHINSTANCES(RootGraph) UE::UAF::TraceGraphInstances(RootGraph);
+#define TRACE_UAF_EVALUATIONPROGRAM(Program, RootGraph) UE::UAF::TraceEvaluationProgram(Program, RootGraph);
 
 #else
 
-#define TRACE_ANIMNEXT_GRAPHINSTANCES(RootGraph)
-#define TRACE_ANIMNEXT_EVALUATIONPROGRAM(Program, RootGraph)
+#define TRACE_UAF_GRAPHINSTANCES(RootGraph)
+#define TRACE_UAF_EVALUATIONPROGRAM(Program, RootGraph)
 
 #endif

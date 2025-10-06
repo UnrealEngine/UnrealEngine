@@ -2,33 +2,33 @@
 
 #include "AnimNextTraceModule.h"
 
-#if ANIMNEXT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 #include "AnimNextProvider.h"
 #include "AnimNextAnalyzer.h"
 
-FName FAnimNextTraceModule::ModuleName("UAF");
+FName FUAFTraceModule::ModuleName("UAF");
 
-void FAnimNextTraceModule::GetModuleInfo(TraceServices::FModuleInfo& OutModuleInfo)
+void FUAFTraceModule::GetModuleInfo(TraceServices::FModuleInfo& OutModuleInfo)
 {
 	OutModuleInfo.Name = ModuleName;
 	OutModuleInfo.DisplayName = TEXT("UAF");
 }
 
-void FAnimNextTraceModule::OnAnalysisBegin(TraceServices::IAnalysisSession& InSession)
+void FUAFTraceModule::OnAnalysisBegin(TraceServices::IAnalysisSession& InSession)
 {
-	TSharedPtr<FAnimNextProvider> AnimNextProvider = MakeShared<FAnimNextProvider>(InSession);
-	InSession.AddProvider(FAnimNextProvider::ProviderName, AnimNextProvider);
+	TSharedPtr<FUAFProvider> UAFProvider = MakeShared<FUAFProvider>(InSession);
+	InSession.AddProvider(FUAFProvider::ProviderName, UAFProvider);
 
-	InSession.AddAnalyzer(new FAnimNextAnalyzer(InSession, *AnimNextProvider));
+	InSession.AddAnalyzer(new FUAFAnalyzer(InSession, *UAFProvider));
 }
 
-void FAnimNextTraceModule::GetLoggers(TArray<const TCHAR *>& OutLoggers)
+void FUAFTraceModule::GetLoggers(TArray<const TCHAR *>& OutLoggers)
 {
 	OutLoggers.Add(TEXT("UAF"));
 }
 
-void FAnimNextTraceModule::GenerateReports(const TraceServices::IAnalysisSession& Session, const TCHAR* CmdLine, const TCHAR* OutputDirectory)
+void FUAFTraceModule::GenerateReports(const TraceServices::IAnalysisSession& Session, const TCHAR* CmdLine, const TCHAR* OutputDirectory)
 {
 
 }
-#endif //ANIMNEXT_TRACE_ENABLED
+#endif //UAF_TRACE_ENABLED
